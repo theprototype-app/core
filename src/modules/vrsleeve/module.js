@@ -14,6 +14,7 @@ export default {
 	version: '1.0.0',
 	description:
 		'Experimental VR forearm palette: grip or trigger a ghost primitive (or a captured prefab slot) off your sleeve and pull it out to full size to place it. Enable it in Settings > VR.',
+	sdk: 2,
 	/** @param {any} api */
 	register(api) {
 		// the sleeve is LOCAL-ONLY (nothing replicates through the module channel);

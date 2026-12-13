@@ -89,7 +89,7 @@ h.run(async () => {
 			'assets/tiny.glb': toBlobUrl(tiny.buffer)
 		};
 		s.moduleSDK.registerModuleAssets('mltest', assets);
-		await s.moduleSDK.initModules([{ id: 'mltest', name: 'Model loader test', version: '1.0.0', description: 'api.loadModel', register: (api) => (window.__mlapi = api) }]);
+		await s.moduleSDK.initModules([{ id: 'mltest', name: 'Model loader test', version: '1.0.0', description: 'api.loadModel', sdk: 2, register: (api) => (window.__mlapi = api) }]);
 		const read = (store) => {
 			let v;
 			store.subscribe((x) => (v = x))();
@@ -400,7 +400,7 @@ h.run(async () => {
 		const u8 = new Uint8Array(bin.length);
 		for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
 		s.moduleSDK.registerModuleAssets('mltest2', { 'assets/tiny.glb': URL.createObjectURL(new Blob([u8])) });
-		await s.moduleSDK.initModules([{ id: 'mltest2', name: 'In flight', version: '1.0.0', description: '', register: (api) => (window.__mlapi2 = api) }]);
+		await s.moduleSDK.initModules([{ id: 'mltest2', name: 'In flight', version: '1.0.0', description: '', sdk: 2, register: (api) => (window.__mlapi2 = api) }]);
 		const p = window.__mlapi2.loadModel('assets/tiny.glb').then(
 			() => 'resolved',
 			(e) => String(e?.message ?? e)
@@ -418,7 +418,7 @@ h.run(async () => {
 		const u8 = new Uint8Array(bin.length);
 		for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
 		s.moduleSDK.registerModuleAssets('mltest3', { 'assets/tiny.glb': URL.createObjectURL(new Blob([u8])) });
-		await s.moduleSDK.initModules([{ id: 'mltest3', name: 'Midway', version: '1.0.0', description: '', register: (api) => (window.__mlapi3 = api) }]);
+		await s.moduleSDK.initModules([{ id: 'mltest3', name: 'Midway', version: '1.0.0', description: '', sdk: 2, register: (api) => (window.__mlapi3 = api) }]);
 		const p = window.__mlapi3.loadModel('assets/tiny.glb').then(
 			() => 'resolved',
 			(e) => String(e?.message ?? e)

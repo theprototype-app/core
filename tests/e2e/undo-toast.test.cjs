@@ -177,7 +177,7 @@ h.run(async () => {
 	// ---- 4. remove a module, then Undo (record back, running again) ----------------------
 	const mod = zipSync({
 		'manifest.json': strToU8(JSON.stringify({ id: 'r25-probe', name: 'R25 Probe', version: '1.0.0', entry: 'module.js' })),
-		'module.js': strToU8('export default { id: "r25-probe", name: "R25 Probe", version: "1.0.0", register(api) {} };\n')
+		'module.js': strToU8('export default { id: "r25-probe", name: "R25 Probe", version: "1.0.0", sdk: 2, register(api) {} };\n')
 	});
 	await pa.evaluate(async (bytes) => window.__tp.test.v1.userModules.installZip(new File([new Uint8Array(bytes)], 'r25-probe.zip')), Array.from(mod));
 	const modState = () =>

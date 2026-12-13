@@ -2,7 +2,7 @@ import { get } from 'svelte/store';
 import { customNodeDefs } from '../stores/flowStore';
 import { noteNodeVersion, defVersionKey, cleanDefinitionV } from './nodes/nodeVersions.js';
 
-// The palette's "Custom" entries a module ships (Module SDK registerNodeDefs): {id, name, params[], code}.
+// The palette's "Custom" entries a module ships (a `provides.nodes` row whose `run` is text): {id, name, params[], code}.
 // Session-only and local: each peer's own modules fill its own list. Adding one to a graph makes an
 // ordinary code node that holds its own node({...}) text (NODE-06), so nothing here is saved or sent.
 

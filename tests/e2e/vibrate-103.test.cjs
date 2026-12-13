@@ -197,7 +197,7 @@ h.run(async () => {
 	console.log('\n=== 6. api.feel and api.hapticPattern in a module ===');
 	const mod = await page.evaluate(async () => {
 		const sdk = window.__tp.test.v1.moduleSDK;
-		await sdk.initModules([{ id: 'vib103', name: 'Vibrate test', version: '1.0.0', description: 'inline', register: (api) => (window.__vibApi = api) }]);
+		await sdk.initModules([{ id: 'vib103', name: 'Vibrate test', version: '1.0.0', description: 'inline', sdk: 2, register: (api) => (window.__vibApi = api) }]);
 		const api = window.__vibApi;
 		const m1 = await window.__tp.test.v1.gameKit.gameFeelActions.hapticOutputModule();
 		const m2 = await import('/src/lib/hapticOutput.js').catch((e) => ({ err: String(e) }));

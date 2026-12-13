@@ -710,7 +710,7 @@ export default {
 				{ key: 'peer', kind: 'text', placeholder: 'peer id (read: peer)', maxLength: 64 }
 			],
 			// 21-F3's `collectcount` MOVED to the collectible module (R3a); a module value
-			// node's socket type comes from its registerValueNode `vtype`, so no entry here.
+			// node's socket type comes from its manifest row's output type, so no entry here.
 			// 21-G4: one player's own number (mine / a named peer / the sum / the max)
 			sockets: { out: 'number' },
 			// 21-F3's `collectcount` card MOVED to the collectible module (R3a) — an old

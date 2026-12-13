@@ -58,12 +58,70 @@ const V = {
 };
 const STATUS = { none: 0, playing: 1, won: 2, lost: 3 };
 
+// what the nodes in `provides` call: filled by register(), which runs right after core reads the list
+/** @type {Record<string, any>} */
+const live = {};
+
 export default {
 	id: 'targettoss',
 	name: 'Target Toss',
 	version: '2.0.0',
 	description: 'The Target Toss game: throw balls at tin-can pyramids, swinging targets, pop-ups and a moving cart. Five stages, combos, stars saved on this device.',
 
+	sdk: 2,
+	// the nodes this module adds; their run-time parts are set on `live` in register()
+	provides: {
+		nodes: [
+			{
+				type: 'tossinfo',
+				group: 'Target Toss',
+				label: 'Target Toss info',
+				def: {
+					outputs: { out: { id: 'out', type: 'any' } },
+					params: { read: 'title', level: 1 },
+					controls: [
+						{ key: 'read', kind: 'select', options: ['title', 'targets', 'progress', 'score', 'combo', 'clock', 'charge', 'hint', 'result', 'resultStars', 'resultLine', 'best', 'levelStars', 'menuLine'] },
+						{ key: 'level', kind: 'range', min: 1, max: STAGE_COUNT, step: 1 }
+					],
+					// an EMPTY string would reach HUD Text as an empty format, which prints the value ("0"); a space draws nothing
+					eval: (/** @type {any} */ _inputs, /** @type {any} */ params) => {
+						const out = live.info?.(params);
+						return { out: out === '' ? ' ' : out };
+					}
+				}
+			},
+			{
+				type: 'tossswing',
+				group: 'Target Toss',
+				label: 'Swinging target',
+				def: {
+					params: { index: 1 },
+					controls: [{ key: 'index', kind: 'range', min: 1, max: SWING_COUNT, step: 1 }],
+					run: (/** @type {any} */ _inputs, /** @type {any} */ params, /** @type {any} */ { object, base, time }) => live.tossswing?.(object, base, params, time)
+				}
+			},
+			{
+				type: 'tosspopup',
+				group: 'Target Toss',
+				label: 'Pop-up target',
+				def: {
+					params: { index: 1 },
+					controls: [{ key: 'index', kind: 'range', min: 1, max: POPUP_COUNT, step: 1 }],
+					run: (/** @type {any} */ _inputs, /** @type {any} */ params, /** @type {any} */ { object, base, time }) => live.tosspopup?.(object, base, params, time)
+				}
+			},
+			{
+				type: 'tosscart',
+				group: 'Target Toss',
+				label: 'Moving cart',
+				def: {
+					params: {},
+					controls: [],
+					run: (/** @type {any} */ _inputs, /** @type {any} */ params, /** @type {any} */ { object, base, time }) => live.tosscart?.(object, base, params, time)
+				}
+			}
+		]
+	},
 	/** @param {any} api */
 	register(api) {
 		/** @type {any} */ let gs = null;
@@ -478,7 +536,7 @@ export default {
 
 		// ---- the moving targets: module effects (kinematic, LOCAL pose per peer) ---------------
 		const HIDDEN_DROP = 30;
-		api.registerEffect('tossswing', (/** @type {any} */ object, /** @type {any} */ base, /** @type {any} */ data, /** @type {number} */ time) => {
+		live.tossswing = (/** @type {any} */ object, /** @type {any} */ base, /** @type {any} */ data, /** @type {number} */ time) => {
 			const s = stage();
 			const i = Math.max(0, (Number(data?.index) || 1) - 1);
 			const pos = base?.pos ?? [0, 0, 0];
@@ -487,8 +545,8 @@ export default {
 			const off = swingOffset(i, time, s?.swingSpeed ?? 1);
 			object.position.set(pos[0] + off.x, (on ? pos[1] : pos[1] - HIDDEN_DROP) + off.y, pos[2]);
 			object.rotation.set(rot[0], rot[1], rot[2] + off.rz);
-		});
-		api.registerEffect('tosspopup', (/** @type {any} */ object, /** @type {any} */ base, /** @type {any} */ data) => {
+		};
+		live.tosspopup = (/** @type {any} */ object, /** @type {any} */ base, /** @type {any} */ data) => {
 			const s = stage();
 			const i = Math.max(0, (Number(data?.index) || 1) - 1);
 			const pos = base?.pos ?? [0, 0, 0];
@@ -500,8 +558,8 @@ export default {
 				up = ups.includes(i) && !(downMask & (1 << i));
 			}
 			object.position.set(pos[0], up ? pos[1] : pos[1] - 1.1, pos[2]);
-		});
-		api.registerEffect('tosscart', (/** @type {any} */ object, /** @type {any} */ base, /** @type {any} */ data, /** @type {number} */ time) => {
+		};
+		live.tosscart = (/** @type {any} */ object, /** @type {any} */ base, /** @type {any} */ data, /** @type {number} */ time) => {
 			const s = stage();
 			const pos = base?.pos ?? [0, 0, 0];
 			const on = !!s && s.cart > 0 && v(V.status) === STATUS.playing;
@@ -509,7 +567,7 @@ export default {
 			const x = cartOffset(time, s?.cartSpeed || 0.7);
 			object.position.set(pos[0] + x, on ? pos[1] - (done ? 0.6 : 0) : pos[1] - HIDDEN_DROP, pos[2]);
 			void data;
-		});
+		};
 
 		// ---- the HUD's words ----------------------------------------------------------------
 		/** @param {any} data */
@@ -578,31 +636,7 @@ export default {
 			if (c !== comboSeen.value) comboSeen = { value: c, at: elapsed() };
 			return comboSeen.at;
 		};
-		api.registerValueNode(
-			'tossinfo',
-			(/** @type {any} */ data) => {
-				const out = info(data);
-				return out === '' ? ' ' : out;
-			},
-			{ vtype: 'any' }
-		);
-		api.registerNodeGroup({
-			group: 'Target Toss',
-			items: [
-				{
-					type: 'tossinfo',
-					label: 'Target Toss info',
-					defaults: { read: 'title', level: 1 },
-					params: [
-						{ key: 'read', kind: 'select', options: ['title', 'targets', 'progress', 'score', 'combo', 'clock', 'charge', 'hint', 'result', 'resultStars', 'resultLine', 'best', 'levelStars', 'menuLine'] },
-						{ key: 'level', kind: 'range', min: 1, max: STAGE_COUNT, step: 1 }
-					]
-				},
-				{ type: 'tossswing', label: 'Swinging target', defaults: { index: 1 }, params: [{ key: 'index', kind: 'range', min: 1, max: SWING_COUNT, step: 1 }] },
-				{ type: 'tosspopup', label: 'Pop-up target', defaults: { index: 1 }, params: [{ key: 'index', kind: 'range', min: 1, max: POPUP_COUNT, step: 1 }] },
-				{ type: 'tosscart', label: 'Moving cart', defaults: {}, params: [] }
-			]
-		});
+		live.info = info;
 
 		const HELP = [
 			'Knock down every target before the clock runs out: tin cans (off the table or over), swinging targets, pop-ups and a moving cart.',

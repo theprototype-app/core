@@ -660,7 +660,7 @@ export function paletteGroups() {
 		items: HUD_KIND_DEFS.filter((def) => def.group === group)
 	})).filter((entry) => entry.items.length > 0);
 	// 21-E7.4: a module's kinds come AFTER the built-ins, grouped under the module's own
-	// name — the registerNodeGroup convention, so a user reads "Racing HUD" rather than
+	// name — the module node group convention, so a user reads "Racing HUD" rather than
 	// finding a stranger's element filed under Display.
 	/** @type {{group: string, items: any[]}[]} */
 	const mods = [];

@@ -20,7 +20,7 @@
 // The core chains live in this file, not in the family files, so the door stays a leaf; each
 // family definition takes its `v` and `upgrade` from here (`...CORE_NODE_VERSIONS.onimpact`) and
 // the registry check holds the two equal. A module's node definition declares the same two keys
-// (api.registerNodeGroup items).
+// (`provides.nodes` rows).
 //
 // A LEAF: no imports.
 

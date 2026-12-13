@@ -10,7 +10,7 @@ import { peers } from '../stores/appStore';
 import { recordEntry, recordObjectPresence } from './history';
 import { ensureAudioContext } from './audioEngine';
 // 23-B3: the Device Level value node registers through the same leaf registry a module's
-// api.registerValueNode uses (moduleNodeIO imports nothing, so this is cycle-free)
+// a module's value node uses (moduleNodeIO imports nothing, so this is cycle-free)
 import { registerModuleValueNode, registerModuleNodeInputs } from './moduleNodeIO';
 import { registerSceneAssetSource } from './sceneAssets';
 

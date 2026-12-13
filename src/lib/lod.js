@@ -38,7 +38,7 @@ import {
 // WHAT IS LEFT ALONE: skinned meshes and morph targets (the simplifier cannot carry
 // weights/deltas), instanced meshes in AUTO mode (one centre for instances spread across a
 // dungeon means nothing), and anything under `minTriangles`. A module can still ask for
-// any of its own meshes through `api.lod(object, opts)`.
+// any of its own meshes through `lodObject(object, opts)` (core only since 2.0).
 //
 // LOCAL, like every quality decision: nothing here replicates, saves or undoes. The
 // `lodEnabled` pref (default ON) is the opt-out; the quality governor's `lodBias` pulls the
@@ -195,7 +195,7 @@ export function swapGeometryForPass(mesh, geometry) {
 	mesh.geometry = geometry;
 }
 
-/** A LOCAL forced level per explicit mesh (`api.lod(...).force(n)`). @type {WeakMap<any, number>} */
+/** A LOCAL forced level per explicit mesh (the explicit handle's `force(n)`). @type {WeakMap<any, number>} */
 const forcedMeshes = new WeakMap();
 
 /**
@@ -469,7 +469,7 @@ function unregisterMesh(mesh) {
 }
 
 /**
- * Levels for every eligible mesh under `object` — the `api.lod` seam. Options are
+ * Levels for every eligible mesh under `object` — the explicit LOD seam (core only since 2.0). Options are
  * `{ratios?, distances?, minTriangles?}` (see lodCore.DEFAULT_LOD). Returns a handle whose
  * `remove()` gives the meshes their plain geometry back for good, and `ready` resolves once
  * every level has been built (or failed).

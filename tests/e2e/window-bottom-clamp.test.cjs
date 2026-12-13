@@ -18,7 +18,7 @@ async function installToolbox(page, tallBody = false) {
 				name: 'Clamp toolbox',
 				version: '1.0.0',
 				description: 'proves the 24-B3 clamp',
-				register(api) {
+				sdk: 2, register(api) {
 					api.registerToolbox({
 						id: 'panel',
 						title: 'Clamp Panel',

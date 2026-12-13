@@ -122,13 +122,9 @@ h.run(async () => {
 				id: 'latemod',
 				name: 'Late module',
 				version: '1.0.0',
-				register(api) {
-					api.registerNodeGroup({
-						group: 'Late module',
-						items: [{ type: 'lateknob', label: 'Late knob', params: [] }]
-					});
-					api.registerEffect('lateknob', () => {});
-				}
+				sdk: 2,
+				provides: { nodes: [{ type: 'lateknob', group: 'Late module', label: 'Late knob', def: { controls: [], run() {} } }] },
+				register() {}
 			}
 		]);
 	});
@@ -181,13 +177,9 @@ h.run(async () => {
 				id: 'shadowmod',
 				name: 'Shadow module',
 				version: '1.0.0',
-				register(api) {
-					api.registerNodeGroup({
-						group: 'Shadow module',
-						items: [{ type: 'counter', label: 'Not the real counter', params: [] }]
-					});
-					api.registerEffect('counter', () => {});
-				}
+				sdk: 2,
+				provides: { nodes: [{ type: 'counter', group: 'Shadow module', label: 'Not the real counter', def: { controls: [], run() {} } }] },
+				register() {}
 			}
 		]);
 		await new Promise((r) => setTimeout(r, 900));

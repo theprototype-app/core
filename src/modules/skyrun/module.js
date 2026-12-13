@@ -43,6 +43,10 @@ const formatTime = (s) => {
 	return m + ':' + (r < 10 ? '0' : '') + r.toFixed(1);
 };
 
+// what the nodes in `provides` call: filled by register(), which runs right after core reads the list
+/** @type {Record<string, any>} */
+const live = {};
+
 export default {
 	id: 'skyrun',
 	name: 'Sky Run',
@@ -50,6 +54,47 @@ export default {
 	description:
 		'The Sky Run game: three stages of floating platforms: moving platforms, vanishing tiles, spinners, checkpoints, coins and a finish portal. Best times saved on this device.',
 
+	sdk: 2,
+	// the nodes this module adds; their run-time parts are set on `live` in register()
+	provides: {
+		nodes: [
+			{
+				type: 'skyruninfo',
+				group: 'Sky Run',
+				label: 'Sky Run info',
+				def: {
+					outputs: { out: { id: 'out', type: 'any' } },
+					params: { read: 'title', level: '1' },
+					controls: [
+						{ key: 'read', kind: 'select', options: ['title', 'clock', 'coins', 'checkpoint', 'best', 'result', 'resultLine', 'countdown', 'stageBest'] },
+						{ key: 'level', kind: 'select', options: ['1', '2', '3'] }
+					],
+					// an EMPTY string would reach HUD Text as an empty format, which prints the value ("0"); a space draws nothing
+					eval: (/** @type {any} */ _inputs, /** @type {any} */ params) => {
+						const out = live.info?.(params);
+						return { out: out === '' ? ' ' : out };
+					}
+				}
+			},
+			{
+				type: 'skyrunmove',
+				group: 'Sky Run',
+				label: 'Sky Run mover',
+				def: {
+					params: { kind: 'slide', axis: 'x', distance: 3, period: 4, phase: 0, dir: 1 },
+					controls: [
+						{ key: 'kind', kind: 'select', options: ['slide', 'spin', 'blink', 'coin'] },
+						{ key: 'axis', kind: 'select', options: ['x', 'y', 'z'] },
+						{ key: 'distance', kind: 'range', min: 0, max: 12, step: 0.5 },
+						{ key: 'period', kind: 'range', min: 0.5, max: 20, step: 0.5 },
+						{ key: 'phase', kind: 'range', min: 0, max: 20, step: 0.1 },
+						{ key: 'dir', kind: 'range', min: -1, max: 1, step: 2 }
+					],
+					run: (/** @type {any} */ _inputs, /** @type {any} */ params, /** @type {any} */ { object, base, time }) => live.skyrunmove?.(object, base, params, time)
+				}
+			}
+		]
+	},
 	/** @param {any} api */
 	register(api) {
 		const THREE = api.THREE;
@@ -273,7 +318,7 @@ export default {
 		};
 
 		// ---- the mover effect: slide / bob / spin / blink, from the synced clock ---------------
-		api.registerEffect('skyrunmove', (/** @type {any} */ object, /** @type {any} */ base, /** @type {any} */ data, /** @type {number} */ time) => {
+		live.skyrunmove = (/** @type {any} */ object, /** @type {any} */ base, /** @type {any} */ data, /** @type {number} */ time) => {
 			const pos = base?.pos ?? [object.position.x, object.position.y, object.position.z];
 			const rot = base?.rot ?? [0, 0, 0];
 			const period = Math.max(0.5, Number(data?.period ?? 4) || 4);
@@ -302,7 +347,7 @@ export default {
 				// player took stays hidden here, and only here
 				if (run.taken.has(object.uuid)) object.visible = false;
 			}
-		});
+		};
 
 		// ---- the HUD words ---------------------------------------------------------------------
 		const info = (/** @type {any} */ data) => {
@@ -334,41 +379,7 @@ export default {
 					return '';
 			}
 		};
-		api.registerValueNode(
-			'skyruninfo',
-			(/** @type {any} */ data) => {
-				const out = info(data);
-				return out === '' ? ' ' : out;
-			},
-			{ vtype: 'any' }
-		);
-		api.registerNodeGroup({
-			group: 'Sky Run',
-			items: [
-				{
-					type: 'skyruninfo',
-					label: 'Sky Run info',
-					defaults: { read: 'title', level: '1' },
-					params: [
-						{ key: 'read', kind: 'select', options: ['title', 'clock', 'coins', 'checkpoint', 'best', 'result', 'resultLine', 'countdown', 'stageBest'] },
-						{ key: 'level', kind: 'select', options: ['1', '2', '3'] }
-					]
-				},
-				{
-					type: 'skyrunmove',
-					label: 'Sky Run mover',
-					defaults: { kind: 'slide', axis: 'x', distance: 3, period: 4, phase: 0, dir: 1 },
-					params: [
-						{ key: 'kind', kind: 'select', options: ['slide', 'spin', 'blink', 'coin'] },
-						{ key: 'axis', kind: 'select', options: ['x', 'y', 'z'] },
-						{ key: 'distance', kind: 'range', min: 0, max: 12, step: 0.5 },
-						{ key: 'period', kind: 'range', min: 0.5, max: 20, step: 0.5 },
-						{ key: 'phase', kind: 'range', min: 0, max: 20, step: 0.1 },
-						{ key: 'dir', kind: 'range', min: -1, max: 1, step: 2 }
-					]
-				}
-			]
-		});
+		live.info = info;
 
 		// ---- levels + round ---------------------------------------------------------------------
 		// ---- the engine piece the rules drive -------------------------------------------------

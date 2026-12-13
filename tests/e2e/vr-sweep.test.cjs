@@ -36,7 +36,7 @@ h.run(async () => {
 				name: 'Sweep test',
 				version: '1.0.0',
 				description: 'the 30b sweep',
-				register(api) {
+				sdk: 2, register(api) {
 					window.__api = api;
 					// a keyboard of five keys: this handler plays them, sweeps included
 					api.registerClickHandler((object, ctx) => {

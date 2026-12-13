@@ -19,6 +19,7 @@ import { APP_VERSION } from './version.js';
 import { log } from './diagnostics';
 import { safeStorage } from './safeStorage';
 import { makeApi } from './sdk/index.js';
+import { readProvides, moduleSdkProblem, REMOVED_NODE_CALLS } from './sdk/nodes.js';
 import { loadedModules, messageHandlers, stateSyncs, moduleAssets } from './sdk/registries.js';
 import { disposeRegistrations, track } from './sdk/lifecycle.js';
 import { moduleScopeOf } from './sdk/moduleScope.js';
@@ -73,15 +74,25 @@ export function initModules(modules) {
 			// T2: an installed module's timers + window/document listeners (sdk/moduleScope.js)
 			// join its registry now — at REGISTRATION, so a live update's new entry, evaluated
 			// before the old one unloads, never has its timers taken down with the old one's
+			// NODE-15: a 1.x module (no `sdk: 2`) is refused whole, with words its author can act on
+			const problem = moduleSdkProblem(mod);
+			if (problem) {
+				log('warn', 'module', mod.id + ' ' + problem);
+				showToast('Module "' + (mod.name || mod.id) + '" needs updating for this version', undefined, { play: 'triangle-alert' });
+				return;
+			}
 			moduleScopeOf(mod)?.adopt((kind, undo) => track(mod.id, kind, undo));
-			mod.register(makeApi(mod.id, mod.name || mod.id));
+			// the manifest first: its nodes exist before register() runs, and register() cannot add any
+			readProvides(mod);
+			mod.register?.(makeApi(mod.id, mod.name || mod.id));
 			loadedModules.push({ id: mod.id, name: mod.name, version: mod.version, description: mod.description });
 			log('info', 'module', 'loaded ' + mod.id + ' v' + mod.version);
 		} catch (error) {
 			// T2: whatever register() managed before it threw is still registered — take it
 			// down, or a half-registered module keeps its handlers with no way to unload them
 			disposeRegistrations(mod.id);
-			log('warn', 'module', mod.id + ' failed to register', String(error));
+			const removed = REMOVED_NODE_CALLS.find((name) => String(error).includes(name));
+			log('warn', 'module', mod.id + ' failed to register' + (removed ? ' (it calls ' + removed + ', removed in 2.0: list nodes under provides.nodes)' : ''), String(error));
 			showToast('Module "' + mod.id + '" failed to load', undefined, { play: 'triangle-alert' });
 		}
 	});

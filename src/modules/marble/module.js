@@ -64,12 +64,53 @@ const formatTime = (s) => {
 };
 /** the stars a finished run earns @param {any} maze @param {{time: number, coins: number}} r */
 
+// what the nodes in `provides` call: filled by register(), which runs right after core reads the list
+/** @type {Record<string, any>} */
+const live = {};
+
 export default {
 	id: 'marble',
 	name: 'Marble Maze',
 	version: '2.0.0',
 	description: 'The Marble Maze game: tilt the board and roll the marble to the goal. Five mazes, holes, coins, gates and stars saved on this device.',
 
+	sdk: 2,
+	// the nodes this module adds; their run-time parts are set on `live` in register()
+	provides: {
+		nodes: [
+			{
+				type: 'marbleinfo',
+				group: 'Marble Maze',
+				label: 'Marble info',
+				def: {
+					outputs: { out: { id: 'out', type: 'any' } },
+					params: { read: 'title', level: 1 },
+					controls: [
+						{ key: 'read', kind: 'select', options: ['title', 'clock', 'coins', 'falls', 'hint', 'result', 'resultStars', 'resultLine', 'resultBest', 'levelStars', 'menuLine'] },
+						{ key: 'level', kind: 'range', min: 1, max: MAZE_COUNT, step: 1 }
+					],
+					// an EMPTY string would reach HUD Text as an empty format, which prints the value ("0"); a space draws nothing
+					eval: (/** @type {any} */ _inputs, /** @type {any} */ params) => {
+						const out = live.info?.(params);
+						return { out: out === '' ? ' ' : out };
+					}
+				}
+			},
+			{
+				type: 'marbletilt',
+				group: 'Marble Maze',
+				label: 'Marble tilt',
+				def: {
+					params: { maze: 1, gate: false, lx: 0, lz: 0, phase: 0 },
+					controls: [
+						{ key: 'maze', kind: 'range', min: 1, max: MAZE_COUNT, step: 1 },
+						{ key: 'phase', kind: 'range', min: 0, max: 1, step: 0.05 }
+					],
+					run: (/** @type {any} */ _inputs, /** @type {any} */ params, /** @type {any} */ { object, base, time }) => live.marbletilt?.(object, base, params, time)
+				}
+			}
+		]
+	},
 	/** @param {any} api */
 	register(api) {
 		/** @type {any} */ let gs = null;
@@ -257,7 +298,7 @@ export default {
 			if (t < 0.9) return 1;
 			return 1 - s((t - 0.9) / 0.1);
 		};
-		api.registerEffect('marbletilt', (/** @type {any} */ object, /** @type {any} */ base, /** @type {any} */ data, /** @type {number} */ time) => {
+		live.marbletilt = (/** @type {any} */ object, /** @type {any} */ base, /** @type {any} */ data, /** @type {number} */ time) => {
 			if (!active()) return;
 			const k = Number(data?.maze) || 1;
 			if (k !== shownMaze()) {
@@ -277,7 +318,7 @@ export default {
 			local.applyQuaternion(q);
 			object.position.set(BOARD[0] + local.x, BOARD[1] + local.y, BOARD[2] + local.z);
 			object.quaternion.copy(q);
-		});
+		};
 
 		// ---- the judge (authority) -----------------------------------------------------------
 		const maze = () => byName('Maze ' + shownMaze());
@@ -589,37 +630,7 @@ export default {
 					return '';
 			}
 		};
-		api.registerValueNode(
-			'marbleinfo',
-			(/** @type {any} */ data) => {
-				const out = info(data);
-				return out === '' ? ' ' : out;
-			},
-			{ vtype: 'any' }
-		);
-		api.registerNodeGroup({
-			group: 'Marble Maze',
-			items: [
-				{
-					type: 'marbleinfo',
-					label: 'Marble info',
-					defaults: { read: 'title', level: 1 },
-					params: [
-						{ key: 'read', kind: 'select', options: ['title', 'clock', 'coins', 'falls', 'hint', 'result', 'resultStars', 'resultLine', 'resultBest', 'levelStars', 'menuLine'] },
-						{ key: 'level', kind: 'range', min: 1, max: MAZE_COUNT, step: 1 }
-					]
-				},
-				{
-					type: 'marbletilt',
-					label: 'Marble tilt',
-					defaults: { maze: 1, gate: false, lx: 0, lz: 0, phase: 0 },
-					params: [
-						{ key: 'maze', kind: 'range', min: 1, max: MAZE_COUNT, step: 1 },
-						{ key: 'phase', kind: 'range', min: 0, max: 1, step: 0.05 }
-					]
-				}
-			]
-		});
+		live.info = info;
 
 		// a marble you GRAB is no marble maze: refuse it (and the boards) on every grab path
 		kit.rules.onGrabRequest?.((/** @type {any} */ req) => {

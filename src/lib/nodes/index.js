@@ -3,7 +3,7 @@
 // flowSockets (OUTPUT / INPUT / OUTPUT_HANDLES), Nodes.svelte (the card map) and flowRuntime
 // (evalNodeBody dispatches `eval`). Adding a node = one entry in its family file; adding a GROUP =
 // one file plus one line here. Kit nodes stay generated from the piece specs (kit/catalog.js), and
-// module nodes keep registerNodeDefs / registerValueNode / registerEffect as adapters onto the same
+// module nodes come from `provides.nodes` rows (sdk/nodes.js registerNode), adapters onto the same
 // lookups (moduleSDK, moduleNodeIO).
 import input from './families/input.js';
 import scene from './families/scene.js';

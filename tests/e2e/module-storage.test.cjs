@@ -23,7 +23,7 @@ const registerModules = (page) =>
 			name: 'Storage test ' + id,
 			version: '1.0.0',
 			description: 'inline',
-			register(api) {
+			sdk: 2, register(api) {
 				window['__' + id] = api.storage;
 			}
 		});

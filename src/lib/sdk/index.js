@@ -9,7 +9,6 @@
 // heavy or cyclic edges stay DYNAMIC (`import('../x')`, or a primed ref in sdk/refs.js);
 // every registration journals its undo through `onDispose`.
 import { makeModuleContext } from './context.js';
-import { sdkNodes } from './nodes.js';
 import { sdkScene } from './scene.js';
 import { sdkPlayer } from './player.js';
 import { sdkNet } from './net.js';
@@ -34,7 +33,6 @@ import { sdkCore, SDK_API_VERSION } from './core.js';
 export { SDK_API_VERSION };
 import { sdkBackends } from './backends.js';
 import { sdkAudio } from './audio.js';
-import { sdkPost } from './post.js';
 import { sdkHud } from './hud.js';
 import { sdkOwn } from './own.js';
 import { sdkKit } from './kit.js';
@@ -46,37 +44,35 @@ import { sdkValues } from './values.js';
 
 /** The api, slice by slice, in key order. @type {[string, (ctx: import('./context.js').SdkContext) => object][]} */
 export const SDK_TABLE = [
-	['nodes', sdkNodes], // registerNodeGroup, registerEffect, registerValueNode, registerNodeDefs
-	['scene', sdkScene], // registerPrimitive … onSceneClear, inScene, editorMode
+	['scene', sdkScene], // registerPrimitive … onSceneClear, editorMode
 	['player', sdkPlayer], // setSpawn, respawnPlayer, pointerRay
 	['net', sdkNet], // onMessage, send, registerStateSync
 	['ui', sdkUi], // registerMenu, *Toolbox, registerVRMenuEntry
-	['input', sdkInput], // registerBindings, input, keyOf, letterOf, onInput, claim/releaseInput
+	['input', sdkInput], // registerBindings, input, onInput, claim/releaseInput
 	['physics', sdkPhysics], // api.physics
-	['feel', sdkFeel], // haptic, hapticPattern, feel (vibrate / stop / outputs, 103), onHit, hitLog
+	['feel', sdkFeel], // haptic, hapticPattern, feel (vibrate / stop / outputs, 103), onHit
 	['world', sdkWorld], // locomotion, isVR, isPlaying, peerIds, peerNames, create, moveObject, flyTo
 	['sound', sdkSound], // playSound, effects, announce, music
 	['view', sdkView], // followCam, stopFollowCam, vrHand, vrPanel
 	['flowTriggers', sdkFlowTriggers], // fireObjectClick, fireNodeTrigger
 	['viewer', sdkViewer], // playerPosition, selectObject, selectedUuids
 	['game', sdkGame], // api.game
-	['storage', sdkStorage], // api.storage, lod
+	['storage', sdkStorage], // api.storage
 	['behavior', sdkBehavior], // api.behavior
 	['quality', sdkQuality], // api.quality
 	['peerVars', sdkPeerVars], // api.peerVars
 	['flow', sdkFlow], // api.flow
 	['possess', sdkPossess], // possess, releasePossess, possessModes
-	['core', sdkCore], // version (101 F6), selectedUuid, scene, objectsGroup, sceneAssets, peerId, toast, now, THREE, assetUrl
-	['backends', sdkBackends], // registerUnwrapBackend, registerShaderBackend, registerAudioDevice
+	['core', sdkCore], // version (101 F6), selectedUuid, scene, objectsGroup, peerId, toast, now, THREE, assetUrl
+	['backends', sdkBackends], // registerUnwrapBackend, registerAudioDevice
 	['audio', sdkAudio], // api.audio
-	['post', sdkPost], // registerPostEffect, registerPostBackend
 	['hud', sdkHud], // api.hud, registerHudElement
 	['kit', sdkKit], // api.kit (34 R2: the game kit, one namespace per piece)
 	['own', sdkOwn], // onUnload, timers, listen, own (34 R6)
 	['models', sdkModels], // loadModel (34 R7)
 	['water', sdkWater], // api.water (36-water: W1 volumes + W2 disturbances)
-	['pointerSeam', sdkPointerSeam], // registerPointerHandler, onClickMiss, camera, onPlayMode, inGame (37: DEVX #29/#31/#11)
-	['gameWorld', sdkGameWorld], // paths, colliderGeometry, players, isAuthority, isExport, registerViewToggle, registerObjectAction (61-nav)
+	['pointerSeam', sdkPointerSeam], // camera (37: DEVX #31)
+	['gameWorld', sdkGameWorld], // paths, colliderGeometry, players, isExport, registerViewToggle, registerObjectAction (61-nav)
 	['values', sdkValues] // api.values (102b-hud: published values for the Game Value node)
 ];
 

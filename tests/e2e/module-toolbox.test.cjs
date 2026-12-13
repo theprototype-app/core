@@ -28,7 +28,7 @@ h.run(async () => {
 					name: 'Test toolbox',
 					version: '1.0.0',
 					description: 'proves the A5 seam',
-					register(api) {
+					sdk: 2, register(api) {
 						window.__tbxId = api.registerToolbox({
 							id: 'panel',
 							title: 'Test Panel',
@@ -320,7 +320,7 @@ h.run(async () => {
 				name: 'Play toolbox',
 				version: '1.0.0',
 				description: 'playMode opt-in',
-				register(api) {
+				sdk: 2, register(api) {
 					api.registerToolbox({
 						id: 'hostsettings',
 						title: 'Host settings',
@@ -359,7 +359,7 @@ h.run(async () => {
 				name: 'Quiet toolbox',
 				version: '1.0.0',
 				description: 'sidebar opt-out + the open API',
-				register(api) {
+				sdk: 2, register(api) {
 					window.__quiet.id = api.registerToolbox({
 						id: 'panel',
 						title: 'Quiet Panel',
@@ -442,8 +442,8 @@ h.run(async () => {
 				id: 'testquiet2',
 				name: 'Quiet 2',
 				version: '1.0.0',
-				description: 'close + toggle',
-				register(a) {
+				description: 'open',
+				sdk: 2, register(a) {
 					api = a;
 					window.__quiet.id2 = a.registerToolbox({
 						id: 'p',
@@ -457,21 +457,12 @@ h.run(async () => {
 		api.openToolbox(id);
 		await new Promise((r) => setTimeout(r, 400));
 		const opened = !!document.querySelector('#' + id);
-		api.closeToolbox(id);
-		await new Promise((r) => setTimeout(r, 400));
-		const closed = !document.querySelector('#' + id);
-		api.toggleToolbox(id);
-		await new Promise((r) => setTimeout(r, 400));
-		const toggledOn = !!document.querySelector('#' + id);
-		api.toggleToolbox(id);
-		await new Promise((r) => setTimeout(r, 400));
-		return { opened, closed, toggledOn, toggledOff: !document.querySelector('#' + id) };
+		return { opened };
 	});
 	h.check(
-		closeApi.opened && closeApi.closed,
-		`api.openToolbox / closeToolbox drive the real window (${JSON.stringify(closeApi)})`
+		closeApi.opened,
+		`api.openToolbox drives the real window (${JSON.stringify(closeApi)})`
 	);
-	h.check(closeApi.toggledOn && closeApi.toggledOff, 'and toggleToolbox flips it both ways');
 
 	// ---- 8. cloudMount is genuinely SHARED, not copied -----------------------
 	// CloudSlot.svelte was the only consumer; the action moved into $lib/cloudMount and

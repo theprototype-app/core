@@ -18,7 +18,7 @@ h.run(async () => {
 			mapLinksFull: mapText.includes('/llms-full.txt'),
 			fullStatus: full.status,
 			fullStarts: fullText.startsWith('# theprototype.app'),
-			fullHasAnchor: fullText.includes('registerEffect'),
+			fullHasAnchor: fullText.includes('provides: {'),
 			fullHasRule: fullText.includes('runs on every peer'),
 			// 55 A1: how an agent joins a session
 			mapAgents: mapText.includes('## Agents: join a session') && mapText.includes('@theprototype/agent mcp'),
@@ -29,7 +29,7 @@ h.run(async () => {
 	h.check(res.mapStarts, 'llms.txt starts with the "# theprototype.app" H1');
 	h.check(res.mapLinksFull, 'llms.txt links the inlined SDK guide (/llms-full.txt)');
 	h.check(res.fullStatus === 200 && res.fullStarts, 'llms-full.txt serves + shares the map header');
-	h.check(res.fullHasAnchor, 'llms-full.txt inlines the real SDK API (registerEffect anchor)');
+	h.check(res.fullHasAnchor, 'llms-full.txt inlines the real SDK API (provides anchor)');
 	h.check(res.fullHasRule, 'llms-full.txt carries the one-rule-that-matters (runs on every peer)');
 	h.check(res.mapAgents, 'llms.txt has "Agents: join a session" with the one-line setup (55 A1)');
 	h.check(res.fullAgents, 'llms-full.txt inlines the agent guide: the tpAgent contract and the view-only trap (55 A1)');

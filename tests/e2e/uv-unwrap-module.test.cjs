@@ -46,7 +46,7 @@ h.run(async () => {
 				name: 'Test unwrap',
 				version: '1.0.0',
 				description: 'a fake backend, to prove the seam',
-				register(api) {
+				sdk: 2, register(api) {
 					// ASYNC on purpose: a wasm backend cannot answer synchronously
 					// the seam RETURNS its promise (it resolves a dynamic import inside), so a module
 					// can await registration — and a test must, or it reads the registry too early

@@ -861,7 +861,7 @@
 		if (type === 'dialogue') void import('$lib/dialogue/hint.js').then((h) => h.dialogueHintOnce({ show: showToastById }));
 	}
 
-	// NODE-06: a custom node is its own code node; a palette entry (a module's registerNodeDefs)
+	// NODE-06: a custom node is its own code node; a palette entry (a module's code-editable `provides.nodes` row)
 	// is a template, written out as the node({...}) text the node then owns
 	function addCustomNode(def: any, position: { x: number; y: number }) {
 		ensureCodeNodes().then((m) => addNode('script', def.name, position, { code: m.customModuleText(def) }));

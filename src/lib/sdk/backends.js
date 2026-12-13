@@ -37,45 +37,6 @@ export function sdkBackends(ctx) {
 			});
 		},
 
-		/**
-		 * SH6: supply a shader-graph COMPILE BACKEND. `compile(ir, ctx)` receives the same IR
-		 * the built-ins get — `{uniforms, prelude, body, defines, albedo?, emissive?,
-		 * roughness?, metalness?, normal?, opacity?, ao?, vertex?}` — plus `{object, scene,
-		 * camera, renderer, baseMaterial}`, and returns a three Material (async allowed).
-		 * That is how a module ships a different lighting model, a TSL path or a wasm
-		 * compiler without core carrying any of it.
-		 *
-		 * A graph names its backend in its own document, so one authored against a module's
-		 * backend keeps working for peers that have the module, and a peer without it falls
-		 * back to the built-in with the reason surfaced per graph.
-		 *
-		 * RETURNS THE PROMISE, like registerUnwrapBackend — await it rather than sleeping on
-		 * it (the documented uv-unwrap-module lesson).
-		 * @param {string} key @param {string} label
-		 * @param {(ir: any, ctx: any) => any} compile
-		 * @returns {Promise<void>}
-		 */
-		registerShaderBackend: (key, label, compile) => {
-			const full = `mod-${moduleId}-${key}`;
-			// T2: journaled SYNCHRONOUSLY (the registerPostEffect shape). Recording the
-			// disposer inside the `.then` put it into the module's NEXT journal whenever an
-			// unload landed first — the backend stayed registered after the unload.
-			let off = /** @type {(() => void)|null} */ (null);
-			let disposed = false;
-			onDispose(() => {
-				disposed = true;
-				if (off) off();
-				// a graph still naming this backend must not be left compiling against
-				// nothing: re-compile those graphs so they fall back to the built-in rather
-				// than silently keeping a stale material
-				import('../shaderGraph').then((m) => m.fallBackFromBackend(full, label));
-			}, 'shaderBackend');
-			// dynamic for the same cycle reason as every other late import here
-			return import('../shaderBackends').then((m) => {
-				off = m.registerShaderBackend(full, label, compile);
-				if (disposed) off();
-			});
-		},
 
 		/**
 		 * 23-A5: supply an AUDIO DEVICE kind — an instrument, an effect, a speaker — the
@@ -124,6 +85,5 @@ export function sdkBackends(ctx) {
  * teardown path; a member missing here fails it. */
 sdkBackends.surface = {
 	registerUnwrapBackend: 'registers',
-	registerShaderBackend: 'registers',
 	registerAudioDevice: 'registers'
 };

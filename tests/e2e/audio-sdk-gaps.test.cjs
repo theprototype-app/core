@@ -32,7 +32,7 @@ const installGapsModule = (page) =>
 				name: 'SDK gaps test',
 				version: '1.0.0',
 				description: 'proves the 75 MU3 audio seams',
-				register(api) {
+				sdk: 2, register(api) {
 					window.__gaps.api = api;
 					api.audio.onTransport((t) => window.__gaps.calls.push({ playing: t.playing, bpm: t.bpm, startedAt: t.startedAt }));
 				}

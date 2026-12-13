@@ -59,7 +59,7 @@ export const SOCKET_TYPES = Object.freeze([
  *   min/max/step (range, number) · options (select) · placeholder/maxLength (text)
  *   socket? false = never offer an input socket for it (a range gets one by default when the
  *           spec has `inputs`; any key named in `inputs` is wire-overridable via resolveInputs)
- * Module nodes declare the same list in `api.registerNodeGroup` items (`params`).
+ * Module nodes declare the same list in their `provides.nodes` rows (`def.controls`).
  * @typedef {{
  *   key: string,
  *   kind: 'range' | 'number' | 'select' | 'toggle' | 'text' | 'color' | 'vector3' | 'code',
@@ -71,7 +71,7 @@ export const SOCKET_TYPES = Object.freeze([
 
 /**
  * VALUE SOCKETS. Inputs: a spec's `inputs: string[]` (+ optional `inputTypes: {name: type}`);
- * a module's `registerValueNode(type, fn, {inputs: {name: type}})`; a v2 script's
+ * a module row's `def.inputs` (`{key: {id, type}}`); a v2 script's
  * `data.inputs: [{name, type, value?}]` (`value` = the property used while unwired).
  * Outputs: one unnamed output (the node's value), or several NAMED outputs carried as a
  * handle map `{__handles: {name: value}, __default?}` and picked per edge by

@@ -30,7 +30,7 @@ const entries = [];
 let owner = null;
 
 /**
- * Register a handler (api.registerPointerHandler). `modes` default ['interact', 'play'] —
+ * Register a handler (core only since 2.0: the vector tools). `modes` default ['interact', 'play'] —
  * the registerClickHandler default: a game piece is quiet in Edit, where a press selects.
  * @param {PointerHandler} handler @param {{modes?: PointerMode[]}} [opts] @returns {() => void} off
  */

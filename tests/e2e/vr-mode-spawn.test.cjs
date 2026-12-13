@@ -91,7 +91,7 @@ h.run(async () => {
 
 	// ---- 4. a module's api.setSpawn overrides the scene's; teleport moves you now --------------
 	await A.page.evaluate(() => {
-		window.__tp.test.v1.moduleSDK.initModules([{ id: 'spawntest', name: 'Spawn test', version: '1', register(api) { window.__spawnApi = api; } }]);
+		window.__tp.test.v1.moduleSDK.initModules([{ id: 'spawntest', name: 'Spawn test', version: '1', sdk: 2, register(api) { window.__spawnApi = api; } }]);
 	});
 	const ok = await A.page.evaluate(() => window.__spawnApi.setSpawn([-5, 0, 2], Math.PI));
 	h.check(ok === true, 'api.setSpawn accepts [x, y, z] + yaw');

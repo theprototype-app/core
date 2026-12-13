@@ -66,8 +66,8 @@ file order), `Nodes.svelte` CORE_NODE_TYPES (card KEYS → components), `flowSoc
 INPUT / OUTPUT_HANDLES, and `evalNodeBody` dispatches `def.eval(node, x)` (x = the old switch's
 locals: `d`, `input`, `time`, `ctx`, graph arrays, and `rt`, flowRuntime's helper bag — so a
 family file stays a LEAF and the tick model is untouched). Kit nodes are already generated
-(`kit/catalog.js`) and module nodes keep `registerNodeDefs / registerValueNode / registerEffect` as
-adapters onto the same lookups. A def missing `spec`, `group`, `out` or `card`, or a non-effect
+(`kit/catalog.js`) and module nodes come from `provides.nodes` rows in the same node shape (one internal
+`registerNode`, `sdk/nodes.js`), adapted onto the same lookups. A def missing `spec`, `group`, `out` or `card`, or a non-effect
 `out` with no `eval`, fails `npm run build` (vite plugin `node-registry-check`). There is no per-type wire row (`nodecreate/nodedata` validate shape only).
 
 ## 4. What an agent writes (N3, not built here)

@@ -5,10 +5,7 @@ import { modulesOpen } from '../../stores/appStore';
 import {
 	registerModuleToolbox,
 	unregisterModuleToolbox,
-	openModuleToolbox,
-	closeModuleToolbox,
-	toggleModuleToolbox,
-	isToolboxOpen
+	openModuleToolbox
 } from '../moduleToolboxes';
 import { moduleMenuItems } from './registries.js';
 
@@ -113,16 +110,6 @@ export function sdkUi(ctx) {
 			modulesOpen.set(false);
 			return openModuleToolbox(id);
 		},
-		/** @param {string} id */
-		closeToolbox(id) {
-			return closeModuleToolbox(id);
-		},
-		/** Open it if closed, close it if open — what a menu row or a card button wants.
-		 * @param {string} id */
-		toggleToolbox(id) {
-			if (!isToolboxOpen(id)) modulesOpen.set(false);
-			return toggleModuleToolbox(id);
-		},
 		/**
 		 * Add a sector to the VR radial menu (74). group 'root' extends the base
 		 * ring; any other group name becomes a sub-ring reachable via a nav
@@ -154,7 +141,5 @@ sdkUi.surface = {
 	registerMenu: 'registers',
 	registerToolbox: 'registers',
 	openToolbox: 'action',
-	closeToolbox: 'action',
-	toggleToolbox: 'action',
 	registerVRMenuEntry: 'registers'
 };

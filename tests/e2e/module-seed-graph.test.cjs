@@ -12,8 +12,9 @@ const MODULE = (key) => `({
 	id: 'seedtest',
 	name: 'Seed test',
 	version: '1.0.0',
+	sdk: 2,
+	provides: { nodes: [{ type: 'seedthing', group: 'Seed test', label: 'Seed thing', def: {} }] },
 	register(api) {
-		api.registerNodeGroup({ group: 'Seed test', items: [{ type: 'seedthing', label: 'Seed thing', defaults: {} }] });
 		window.__seedResult = api.flow.seedGraph({
 			key: '${key}',
 			nodes: [

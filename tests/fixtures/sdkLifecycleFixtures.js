@@ -132,24 +132,6 @@
 				present: (t) => M.engines.enginesDebug().some((p) => p.piece === 'lc' + String(t.id).replace(/[^a-z0-9]/gi, '').toLowerCase())
 			},
 			// ---- nodes ---------------------------------------------------------------------
-			registerNodeGroup: {
-				call: (api, t) => api.registerNodeGroup({ group: 'LC ' + t.id, items: [{ type: 'lc-node-' + t.id, label: 'x' }] }),
-				present: (t) => get(R.moduleNodeGroups).some((g) => g.items.some((i) => i.type === 'lc-node-' + t.id))
-			},
-			registerEffect: {
-				call: (api, t) => api.registerEffect('lc-eff-' + t.id, () => {}, { inputs: { target: 'object' } }),
-				present: (t) => !!R.moduleEffects['lc-eff-' + t.id]
-			},
-			registerValueNode: {
-				needs: ['moduleNodeIO'],
-				call: (api, t) => api.registerValueNode('lc-val-' + t.id, () => 1),
-				present: (t) => !!M.moduleNodeIO.moduleValueNodes['lc-val-' + t.id]
-			},
-			registerNodeDefs: {
-				needs: ['customNodes'],
-				call: (api, t) => api.registerNodeDefs([{ key: 'k', name: 'LC', params: [], code: '' }]),
-				present: (t) => !!M.customNodes.findNodeDef('mod-' + t.id + '-k')
-			},
 			// ---- scene ---------------------------------------------------------------------
 			registerPrimitive: {
 				needs: ['customGeometries'],
@@ -336,32 +318,6 @@
 				cleanup: dropScratch
 			},
 			// ---- 37: the pointer seam, the click miss, the play-mode signal -----------------------
-			registerPointerHandler: {
-				needs: ['modulePointer'],
-				call(api, t) {
-					t.data.before = M.modulePointer.modulePointerDebug().handlers;
-					api.registerPointerHandler({ down: () => false }, { modes: ['play'] });
-				},
-				present: (t) => M.modulePointer.modulePointerDebug().handlers === t.data.before + 1,
-				absent: (t) => M.modulePointer.modulePointerDebug().handlers === t.data.before
-			},
-			onClickMiss: {
-				needs: ['sdkRegistries'],
-				call(api, t) {
-					t.data.before = M.sdkRegistries.moduleClickMissHandlers.length;
-					api.onClickMiss(() => {});
-				},
-				present: (t) => M.sdkRegistries.moduleClickMissHandlers.length === t.data.before + 1,
-				absent: (t) => M.sdkRegistries.moduleClickMissHandlers.length === t.data.before
-			},
-			onPlayMode: {
-				needs: ['pointerSeam'],
-				call(api, t) {
-					t.data.fn = () => {};
-					api.onPlayMode(t.data.fn);
-				},
-				present: (t) => M.pointerSeam.playModeWatchers.has(t.data.fn)
-			},
 			vrSeat: {
 				// 37: reached through the primed vrControls ref, which only the app's boot primes
 				needs: ['vrSeat', 'objects', 'browser'],
@@ -422,14 +378,6 @@
 				present: () => M.gameShell.gameShellDebug().forcedGame === true
 			},
 			// ---- storage / lod / quality / peerVars / flow ---------------------------------
-			lod: {
-				needs: ['lod', 'browser'],
-				call(api, t) {
-					t.data.mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), new THREE.MeshBasicMaterial());
-					api.lod(t.data.mesh, { minTriangles: 100 });
-				},
-				present: (t) => M.lod.lodStats().meshes.some((m) => m.uuid === t.data.mesh.uuid)
-			},
 			'quality.onChange': {
 				needs: ['qualityGovernor'],
 				call(api, t) {
@@ -496,11 +444,6 @@
 				call: (api) => api.registerUnwrapBackend('lc', 'LC', () => ({ uvs: [], islands: 0 })),
 				present: (t) => M.uvUnwrap.unwrapBackends().some((b) => b.key === 'mod-' + t.id + '-lc')
 			},
-			registerShaderBackend: {
-				needs: ['shaderBackends'],
-				call: (api) => api.registerShaderBackend('lc', 'LC', () => null),
-				present: (t) => M.shaderBackends.shaderBackendList().some((b) => b.key === 'mod-' + t.id + '-lc')
-			},
 			// 77 C2: a speech-to-text engine (the Captions module's Moonshine)
 			'captions.registerEngine': {
 				needs: ['captionEngines'],
@@ -511,16 +454,6 @@
 				needs: ['audioDevices'],
 				call: (api) => api.registerAudioDevice({ kind: 'lc', label: 'LC', build: () => ({}) }),
 				present: (t) => !!M.audioDevices.deviceSpec('mod-' + t.id + '-lc')
-			},
-			registerPostEffect: {
-				needs: ['scenePost'],
-				call: (api) => api.registerPostEffect('lc', { label: 'LC', make: () => null }),
-				present: (t) => M.scenePost.postEffectKinds().some((k) => k.kind === 'mod-' + t.id + '-lc')
-			},
-			registerPostBackend: {
-				needs: ['postBackends'],
-				call: (api) => api.registerPostBackend('lc', 'LC', () => null),
-				present: (t) => M.postBackends.postBackendList().some((b) => b.key === 'mod-' + t.id + '-lc')
 			},
 			// ---- audio ---------------------------------------------------------------------
 			'audio.voice': {
@@ -789,6 +722,7 @@
 					id,
 					name: 'Lifecycle ' + path,
 					version: '0.0.0',
+					sdk: 2,
 					register(api) {
 						t.api = api;
 						t.ret = fx.call(api, t);

@@ -43,7 +43,7 @@ const MODULE =
 	'window.__sdkEvents = [];' +
 	'return {' +
 	"  id: 'sdktest', name: 'SDK test', version: '1.0.0', description: 'registers two devices'," +
-	'  register(api) {' +
+	'  sdk: 2, register(api) {' +
 	'    window.__sdkApi = api;' +
 	'    window.__sdkKindPromise = api.registerAudioDevice({' +
 	"      kind: 'osc', label: 'SDK osc', ports: { in: [], out: [{ id: 'out', kind: 'audio' }] }," +
@@ -172,7 +172,7 @@ h.run(async () => {
 	h.check(!reloaded.silent && Math.abs(hzR - 660) < 50, '7.2 the cable still routes them: sound at the authored pitch (' + Math.round(hzR) + ' Hz)');
 
 	// a teardown landing right after a registration must leave nothing behind
-	const race = await inPage(page, "const m = { id: 'sdkrace', name: 'Race', version: '1', register(api) { api.registerAudioDevice({ kind: 'x', label: 'X', build: () => ({ dispose() {} }) }); } }; s.moduleSDK.initModules([m]); s.moduleSDK.deactivateModule('sdkrace'); await new Promise((r) => setTimeout(r, 500)); return ad.devicesDebug().kinds.includes('mod-sdkrace-x')");
+	const race = await inPage(page, "const m = { id: 'sdkrace', name: 'Race', version: '1', sdk: 2, register(api) { api.registerAudioDevice({ kind: 'x', label: 'X', build: () => ({ dispose() {} }) }); } }; s.moduleSDK.initModules([m]); s.moduleSDK.deactivateModule('sdkrace'); await new Promise((r) => setTimeout(r, 500)); return ad.devicesDebug().kinds.includes('mod-sdkrace-x')");
 	h.check(race === false, '7.3 a registration followed by an immediate teardown leaves no kind behind (the late-registration guard)');
 
 	console.log('\n=== 8. Explorer drops onto a module object (23-C2 registerDropHandler) ===');

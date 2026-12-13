@@ -1,5 +1,5 @@
 // NODE-06: a custom node is a code node that holds its own node({...}) text. The definition list is
-// only the palette's "Custom" entries a module ships (registerNodeDefs): session-only, never saved, never sent.
+// only the palette's "Custom" entries a module ships (a provides.nodes row whose `run` is text): session-only, never saved, never sent.
 // Counterfactual: put `nodeDefs` back into a save path or a `nodedef` message back on the wire and a row is red.
 import { describe, test, expect, beforeEach } from 'vitest';
 import { readFileSync } from 'node:fs';

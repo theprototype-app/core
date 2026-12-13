@@ -41,7 +41,7 @@ const MOD = { id: 'gizmomod', version: '2.1.0' };
 const MODULE_JS = [
 	'export default {',
 	`  id: '${MOD.id}', name: 'Gizmo Module', version: '${MOD.version}', description: 'mocked gallery module',`,
-	"  register(api) { api.registerNodeGroup({ group: 'Gizmo', items: [{ type: 'gizmoknob', label: 'Gizmo knob', params: [] }] }); api.registerEffect('gizmoknob', () => {}); }",
+	"  sdk: 2, provides: { nodes: [{ type: 'gizmoknob', group: 'Gizmo', label: 'Gizmo knob', def: { controls: [], run() {} } }] }, register() {}",
 	'};'
 ].join('\n');
 const MANIFEST = JSON.stringify({ id: MOD.id, name: 'Gizmo Module', version: MOD.version, format: 1, entry: 'module.js', files: ['module.js'] });

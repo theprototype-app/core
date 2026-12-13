@@ -388,7 +388,7 @@ h.run(async () => {
 	const sdk = await A.page.evaluate(async (uuid) => {
 		const s = window.__tp?.test.v1;
 		await s.moduleSDK.initModules([
-			{ id: 'behavior33', name: 'Behavior test', version: '1.0.0', description: '33 P2 seam', register(api) { window.__bapi = api; } }
+			{ id: 'behavior33', name: 'Behavior test', version: '1.0.0', description: '33 P2 seam', sdk: 2, register(api) { window.__bapi = api; } }
 		]);
 		await new Promise((r) => setTimeout(r, 300));
 		const api = window.__bapi;

@@ -23,10 +23,10 @@ const PROBE = () => {
 			id: 'bhvprobe',
 			name: 'Behaviour probe',
 			version: '1.0.0',
+			sdk: 2,
+			provides: { nodes: [{ type: 'bhvprobe', group: 'Behaviour probe', label: 'Probe pulse', def: { outputs: { out: { id: 'out', type: 'event' } }, eval: () => ({ out: 0 }) } }] },
 			register(/** @type {any} */ api) {
 				/** @type {any} */ (window).__bApi = api;
-				api.registerNodeGroup({ group: 'Behaviour probe', items: [{ type: 'bhvprobe', label: 'Probe pulse', defaults: {} }] });
-				api.registerValueNode('bhvprobe', () => 0, { vtype: 'event' });
 			}
 		}
 	]);

@@ -17,7 +17,7 @@ h.run(async () => {
 	console.log('\n=== 1. a device KIND is a requirement signal ===');
 	const none = await inPage(page, 'return mr.moduleRequirements()');
 	h.check(none.length === 0, '1.0 (premise) an empty scene requires nothing');
-	await inPage(page, "await s.moduleSDK.initModules([{ id: 'tonemod', name: 'Tone Module', version: '3.2.0', register(api) { window.__toneKind = api.registerAudioDevice({ kind: 'tone', label: 'Tone', ports: { in: [], out: [{ id: 'out', kind: 'audio' }] }, params: [], build(ctx) { const g = ctx.createGain(); return { output: g, dispose() {} }; } }); } }]); await window.__toneKind; return 1");
+	await inPage(page, "await s.moduleSDK.initModules([{ id: 'tonemod', name: 'Tone Module', version: '3.2.0', sdk: 2, register(api) { window.__toneKind = api.registerAudioDevice({ kind: 'tone', label: 'Tone', ports: { in: [], out: [{ id: 'out', kind: 'audio' }] }, params: [], build(ctx) { const g = ctx.createGain(); return { output: g, dispose() {} }; } }); } }]); await window.__toneKind; return 1");
 	const installed = await inPage(page, "return { req: mr.moduleRequirements(), kind: await window.__toneKind, spec: ad.deviceSpec(await window.__toneKind)?.moduleId ?? null }");
 	h.check(installed.req.length === 0 && installed.kind === 'mod-tonemod-tone' && installed.spec === 'tonemod', '1.1 an installed but UNUSED device kind is not a requirement; the registry knows its module (' + JSON.stringify(installed) + ')');
 	const used = await inPage(page, "const o = ad.addDevice('mod-tonemod-tone', { position: [0, 0, 0] }); return { uuid: o.uuid, req: mr.moduleRequirements(), payload: s.sessions.buildSessionPayload('room').modules ?? null }");

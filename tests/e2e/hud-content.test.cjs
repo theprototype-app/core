@@ -253,7 +253,7 @@ h.run(async () => {
 				name: 'Rows module',
 				version: '1.0.0',
 				description: 'proves api.hud.rows',
-				register(api) {
+				sdk: 2, register(api) {
 					window.__rowsApi = api;
 					api.hud.rows('board', ['from a module', 'second']);
 				}
@@ -307,7 +307,7 @@ h.run(async () => {
 				name: 'Names',
 				version: '1.0.0',
 				description: 'peerNames',
-				register(a) {
+				sdk: 2, register(a) {
 					api = a;
 				}
 			}
@@ -351,14 +351,25 @@ h.run(async () => {
 				name: 'Roster',
 				version: '1.0.0',
 				description: 'the peer roster as an option list',
+				sdk: 2,
+				// a module VALUE NODE is the practical source of an option list: there is no
+				// string socket type, so a `number` node would COERCE the list to 0 (measured -
+				// the dropdown then offered one option called '0'). Pure function of its inputs,
+				// the script-node rule; every peer derives the same list from the same roster.
+				provides: {
+					nodes: [
+						{
+							type: 'peerlist',
+							label: 'Peer list',
+							def: {
+								outputs: { out: { id: 'out', type: 'number' } },
+								eval: () => ({ out: (window.__rosterApi?.peerNames() ?? []).map((p) => p.label).join(', ') })
+							}
+						}
+					]
+				},
 				register(api) {
-					// a module VALUE NODE is the practical source of an option list: there is no
-					// string socket type, so a `number` node would COERCE the list to 0 (measured -
-					// the dropdown then offered one option called '0'). Pure function of its inputs,
-					// the script-node rule; every peer derives the same list from the same roster.
-					api.registerValueNode('peerlist', () => api.peerNames().map((p) => p.label).join(', '), {
-						vtype: 'number'
-					});
+					window.__rosterApi = api;
 				}
 			}
 		]);
@@ -1069,7 +1080,7 @@ h.run(async () => {
 				name: 'HUD extras',
 				version: '1.0.0',
 				description: 'proves registerHudElement',
-				register(api) {
+				sdk: 2, register(api) {
 					kindName = api.registerHudElement('gauge', {
 						label: 'Gauge',
 						icon: 'gauge',

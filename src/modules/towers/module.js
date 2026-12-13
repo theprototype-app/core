@@ -72,6 +72,10 @@ const V = {
 	dealt: 'twDealt' // the round the pieces were dealt for
 };
 
+// what the nodes in `provides` call: filled by register(), which runs right after core reads the list
+/** @type {Record<string, any>} */
+const live = {};
+
 export default {
 	id: 'towers',
 	name: 'Towers',
@@ -79,6 +83,43 @@ export default {
 	description:
 		'The Towers game: twelve levels of stacking with different shapes, limited reach, jumping, wind and a wobbling plate. Stars and unlocks saved on this device.',
 
+	sdk: 2,
+	// the nodes this module adds; their run-time parts are set on `live` in register()
+	provides: {
+		nodes: [
+			{
+				type: 'towersinfo',
+				group: 'Towers',
+				label: 'Towers info',
+				def: {
+					outputs: { out: { id: 'out', type: 'any' } },
+					params: { read: 'title', level: 1 },
+					controls: [
+						{ key: 'read', kind: 'select', options: ['title', 'goalText', 'goal', 'height', 'progress', 'pieces', 'clock', 'hold', 'rule', 'result', 'resultStars', 'resultLine', 'resultBest', 'bestTower', 'levelName', 'levelStars', 'menuLine'] },
+						{ key: 'level', kind: 'range', min: 1, max: LEVELS.length, step: 1 }
+					],
+					// an EMPTY string would reach HUD Text as an empty format, which prints the value ("0"); a space draws nothing
+					eval: (/** @type {any} */ _inputs, /** @type {any} */ params) => {
+						const out = live.info?.(params);
+						return { out: out === '' ? ' ' : out };
+					}
+				}
+			},
+			{
+				type: 'towerswobble',
+				group: 'Towers',
+				label: 'Towers wobble',
+				def: {
+					params: { amplitude: 0.07, period: 3.4 },
+					controls: [
+						{ key: 'amplitude', kind: 'range', min: 0, max: 0.2, step: 0.01 },
+						{ key: 'period', kind: 'range', min: 1, max: 10, step: 0.1 }
+					],
+					run: (/** @type {any} */ _inputs, /** @type {any} */ params, /** @type {any} */ { object, base, time }) => live.towerswobble?.(object, base, params, time)
+				}
+			}
+		]
+	},
 	/** @param {any} api */
 	register(api) {
 		// ---- primed core internals (see the header) -----------------------------------------
@@ -632,17 +673,10 @@ export default {
 		};
 		// an EMPTY string would reach HUD Text as an empty format, which prints the value ("0");
 		// a space draws nothing and the VR overlay drops whitespace-only lines
-		api.registerValueNode(
-			'towersinfo',
-			(/** @type {any} */ data) => {
-				const out = info(data);
-				return out === '' ? ' ' : out;
-			},
-			{ vtype: 'any' }
-		);
+		live.info = info;
 
 		// ---- the wobble plate: a module effect, so the runtime makes it KINEMATIC -------------
-		api.registerEffect('towerswobble', (/** @type {any} */ object, /** @type {any} */ base, /** @type {any} */ data, /** @type {number} */ time) => {
+		live.towerswobble = (/** @type {any} */ object, /** @type {any} */ base, /** @type {any} */ data, /** @type {number} */ time) => {
 			const level = currentLevel();
 			const on = level?.zone === 'wobble' && game()?.state === 'playing';
 			const amp = on ? Number(data?.amplitude ?? 0.07) || 0 : 0;
@@ -651,31 +685,8 @@ export default {
 			const rot = base?.rot ?? [0, 0, 0];
 			object.rotation.x = rot[0] + amp * Math.sin((2 * Math.PI * time) / period);
 			object.rotation.z = rot[2] + amp * 0.7 * Math.sin((2 * Math.PI * time) / (period * 1.37) + 1.1);
-		});
+		};
 
-		api.registerNodeGroup({
-			group: 'Towers',
-			items: [
-				{
-					type: 'towersinfo',
-					label: 'Towers info',
-					defaults: { read: 'title', level: 1 },
-					params: [
-						{ key: 'read', kind: 'select', options: ['title', 'goalText', 'goal', 'height', 'progress', 'pieces', 'clock', 'hold', 'rule', 'result', 'resultStars', 'resultLine', 'resultBest', 'bestTower', 'levelName', 'levelStars', 'menuLine'] },
-						{ key: 'level', kind: 'range', min: 1, max: LEVELS.length, step: 1 }
-					]
-				},
-				{
-					type: 'towerswobble',
-					label: 'Towers wobble',
-					defaults: { amplitude: 0.07, period: 3.4 },
-					params: [
-						{ key: 'amplitude', kind: 'range', min: 0, max: 0.2, step: 0.01 },
-						{ key: 'period', kind: 'range', min: 1, max: 10, step: 0.1 }
-					]
-				}
-			]
-		});
 
 		// ---- the levels: kit.levels (the table, unlocks, stars, the K3 picker) -----------------
 		/** Towers' saved row: the most stars, the fastest time, the fewest pieces; a loss changes

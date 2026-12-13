@@ -168,7 +168,7 @@ const host = {
 /** THE kit of this app */
 export const kit = createKit(host, KIT_PIECES);
 
-/** 61-nav: is THIS peer the kit authority? (api.isAuthority — a module stepping a shared simulation) */
+/** 61-nav: is THIS peer the kit authority? (a module stepping a shared simulation) */
 export function kitIsAuthority() {
 	return host.isAuthority();
 }

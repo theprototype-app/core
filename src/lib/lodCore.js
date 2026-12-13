@@ -22,7 +22,7 @@ export const DEFAULT_LOD = Object.freeze({
 	ratios: [0.5, 0.25, 0.1],
 	/** distance / world radius at which level i+1 takes over from level i */
 	distances: [8, 20, 50],
-	/** auto LOD only considers a mesh at least this dense (explicit `api.lod` passes its own) */
+	/** auto LOD only considers a mesh at least this dense (an explicit request passes its own) */
 	minTriangles: 3000,
 	/** a level must come back inside its edge by this share of it before detail returns */
 	hysteresis: 0.12,
@@ -30,7 +30,7 @@ export const DEFAULT_LOD = Object.freeze({
 	floorTriangles: 120
 });
 
-/** The minimum an EXPLICIT `api.lod(object)` asks of a mesh: the module said so, but a
+/** The minimum an EXPLICIT LOD request asks of a mesh: the caller said so, but a
  * 12-triangle box has nothing to take away. */
 export const EXPLICIT_MIN_TRIANGLES = 300;
 

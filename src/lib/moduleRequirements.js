@@ -31,7 +31,7 @@ export const GAME_MARKERS = {
 //
 // One derivation signal, riding data that already replicates and already saves:
 // a node TYPE registered by a module (moduleNodeGroups items carry moduleId).
-// (A module's registerNodeDefs entry is no signal: placing one makes a code node
+// (A module's code-editable node row is no signal: placing one makes a code node
 // that holds its own text and needs no module, NODE-06.)
 // Deliberately NOT a signal: scene-root viewport content. That lives at the scene
 // root by golden rule 5, so it is never in the saved objects — a module that only
@@ -40,7 +40,7 @@ export const GAME_MARKERS = {
 // A LEAF by construction (two stores + moduleSDK, nothing that reaches history),
 // so sessions.js can import it without opening a cycle.
 
-// `mod-<moduleId>-<key>` is the registerNodeDefs id format (H2/A1) — and it is
+// `mod-<moduleId>-<key>` is the id format of a module's code-editable node (H2/A1) — and it is
 // AMBIGUOUS on its own, because module ids contain hyphens too ('flow-toolkit',
 // 'dungeon-realms'): a regex split would read `mod-flow-toolkit-greet` as module
 // "flow". It is resolved against the ids we actually know instead, longest first,

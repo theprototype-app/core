@@ -22,7 +22,6 @@ import { get } from 'svelte/store';
 import { objectsGroup, globalScene, globalCamera } from '../../stores/sceneStore';
 import { peers, peerPlayModes } from '../../stores/appStore';
 import { pathOf, pathObjectsIn } from '../path/pathRuntime.js';
-import { kitIsAuthority } from '../kit/runtime.js';
 import { exportMode } from '../export/exportBoot.js';
 import { addViewToggle, addObjectAction } from '../moduleWorldItems.js';
 
@@ -99,10 +98,6 @@ export function sdkGameWorld(ctx) {
 		}),
 		colliderGeometry,
 		players,
-		/** is THIS peer the kit authority (physics initiator, else the lowest peer id; alone = yes)? */
-		isAuthority() {
-			return kitIsAuthority();
-		},
 		/** an exported game (the play-only runtime)? Debug views never draw there. */
 		isExport() {
 			return !!exportMode;
@@ -169,7 +164,6 @@ sdkGameWorld.surface = {
 	'paths.create': 'content',
 	colliderGeometry: 'read',
 	players: 'read',
-	isAuthority: 'read',
 	isExport: 'read',
 	registerViewToggle: 'registers',
 	registerObjectAction: 'registers'

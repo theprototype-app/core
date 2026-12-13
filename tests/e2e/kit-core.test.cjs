@@ -14,10 +14,10 @@ const PROBE = () => {
 			id: 'kitprobe',
 			name: 'Kit probe',
 			version: '1.0.0',
+			sdk: 2,
+			provides: { nodes: [{ type: 'kitprobe', group: 'Kit probe', label: 'Kit probe pulse', def: { outputs: { out: { id: 'out', type: 'event' } }, eval: () => ({ out: 0 }) } }] },
 			register(/** @type {any} */ api) {
 				/** @type {any} */ (window).__kitApi = api;
-				api.registerNodeGroup({ group: 'Kit probe', items: [{ type: 'kitprobe', label: 'Kit probe pulse', defaults: {} }] });
-				api.registerValueNode('kitprobe', () => 0, { vtype: 'event' });
 			}
 		}
 	]);

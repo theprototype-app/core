@@ -38,6 +38,7 @@ import { scriptInputs, scriptOutputs, codeNode, looksLikeNodeModule } from '$lib
 import { ensureCodeNodes, codeNodesNow } from '$lib/nodes/library/libraryState.js'; // LIB-01
 import { importLibraryNodeNow, shareLibrary, updateLibrary } from '$lib/nodes/library/libraryEdit.js'; // LIB-03
 import { searchPalette } from '$lib/nodes/library/paletteSearch.js';
+import { INPUT_LETTERS } from '$lib/variadicNodes.js'; // LIB-05
 import { pruneScriptEdges } from '$lib/scriptSockets';
 import { edgeHandleProblems, edgeTypeProblem, knownInputs, knownMapOutputs } from './edgeHandles.js';
 import { lockSkip } from './lockNote.js';
@@ -285,11 +286,17 @@ function libraryCards() {
 	return m.libraryCatalog().map((item) => libraryCard(item, updates.find((u) => u.lib === item.lib)));
 }
 
-/** LIB-03: an agent's `params` (by name) and `values` (by socket id, or the name the code reads) onto a fresh instance
- * @param {any} data the instance's data @param {any} item @param {any} raw @param {string[]} errors */
+/** LIB-03: an agent's `data` onto a fresh instance. `params` and `values` (by socket id, or by the name the code reads);
+ * LIB-05: the built-in's flat form is read too (`{ op: "mul", b: 3 }`: a param name is a param, an input name a value),
+ * and a key that is neither is refused by name, never dropped.
+ * @param {any} data @param {any} item @param {any} raw @param {string[]} errors */
 function applyInstanceData(data, item, raw, errors) {
 	if (!raw || typeof raw !== 'object') return;
 	if (typeof raw.label === 'string' && raw.label) data.label = raw.label;
+	/** @param {string} k */
+	const socketOf = (k) => item.inputs.find((/** @type {any} */ s) => s.id === k) ?? item.inputs.find((/** @type {any} */ s) => s.name === k);
+	const paramNames = Object.keys(item.params).join(', ') || 'none';
+	const inputNames = item.inputs.map((/** @type {any} */ s) => s.id).join(', ') || 'none';
 	for (const key of ['params', 'values']) {
 		const value = raw[key];
 		if (value === undefined) continue;
@@ -300,14 +307,41 @@ function applyInstanceData(data, item, raw, errors) {
 		for (const [k, v] of Object.entries(value)) {
 			if (key === 'params') {
 				if (Object.hasOwn(item.params, k)) data.params[k] = v;
-				else errors.push(item.lib + ' has no param "' + k + '" (params: ' + (Object.keys(item.params).join(', ') || 'none') + ')');
+				else errors.push(item.lib + ' has no param "' + k + '" (params: ' + paramNames + ')');
 				continue;
 			}
-			const socket = item.inputs.find((/** @type {any} */ s) => s.id === k) ?? item.inputs.find((/** @type {any} */ s) => s.name === k);
+			const socket = socketOf(k);
 			if (socket) data.values[socket.id] = v;
-			else errors.push(item.lib + ' has no input "' + k + '" (inputs: ' + (item.inputs.map((/** @type {any} */ s) => s.id).join(', ') || 'none') + ')');
+			else errors.push(item.lib + ' has no input "' + k + '" (inputs: ' + inputNames + ')');
 		}
 	}
+	for (const [k, v] of Object.entries(raw)) {
+		if (k === 'params' || k === 'values' || k === 'label' || k === 'use' || k === 'type') continue;
+		if (Object.hasOwn(item.params, k)) {
+			if (!Object.hasOwn(data.params, k)) data.params[k] = v;
+		} else if (socketOf(k)) {
+			const id = socketOf(k).id;
+			if (!Object.hasOwn(data.values, id)) data.values[id] = v;
+		} else errors.push(item.lib + ' has no param or input "' + k.slice(0, 40) + '" (params: ' + paramNames + '; inputs: ' + inputNames + ')');
+	}
+}
+
+/**
+ * LIB-05: Math and Gate read their extra inputs (c to h) and Select its slots (c, d) only when a param says they are in
+ * use (`extras`, `last`): the built-in sets that as its sockets grow. An instance placed with a value or a wire on such
+ * an input gets the same param here, from the reference shape itself, unless the caller set it.
+ * @param {any} data the fresh instance @param {string} use @param {Set<string>} wired the input ids this call wires
+ */
+function markInputsInUse(data, use, wired) {
+	const m = codeNodesNow();
+	const type = m?.STD_TYPES.find((t) => m.stdUseOf(t) === use);
+	if (!m || !type) return;
+	const used = new Set([...wired, ...Object.keys(data.values)]);
+	const top = Math.max(-1, ...[...used].map((k) => INPUT_LETTERS.indexOf(k)));
+	const shape = m.stdInstance(type, { sockets: top + 1 }, used);
+	const plain = m.stdInstance(type, {});
+	for (const [k, v] of Object.entries(shape?.params ?? {}))
+		if (!Object.hasOwn(data.params, k) && JSON.stringify(v) !== JSON.stringify(plain?.params?.[k])) data.params[k] = v;
 }
 
 /**
@@ -412,7 +446,7 @@ export async function describeNodeTypesTool(args, opts) {
 	/** @type {(type: string) => string} */
 	let nodeDoc = () => '';
 	let docsMissing = false;
-	if (wantsLibrary(args)) await ensureCodeNodes().catch(() => {}); // LIB-03: the standard library joins a search
+	await ensureCodeNodes().catch(() => {}); // LIB-03 / LIB-05: the standard library joins every answer (search, cards, the list)
 	try {
 		({ nodeDoc } = await ensureNodeDocs());
 	} catch {
@@ -447,7 +481,9 @@ function describeNodeTypesAnswer(args, opts, nodeDoc) {
 		},
 		match: (raw) => normalizeNodeType(raw),
 		search: searchPalette,
-		library: libraryCards
+		library: libraryCards,
+		// LIB-05: `math` -> `std/math` for the six types the standard library holds
+		libraryForm: (t) => codeNodesNow()?.stdUseOf(t)?.replace(/@[^@]*$/, '') ?? null
 	});
 }
 
@@ -468,6 +504,11 @@ export function createFlowNodesTool(args, opts) {
 	if ('error' in fromText) return { error: fromText.error };
 	const specs = [...(Array.isArray(args?.nodes) ? args.nodes : []), ...fromText.nodes];
 	const textEdges = fromText.edges;
+	// LIB-05: the inputs this call wires, per new node (a library node marks its extra inputs in use)
+	/** @type {Map<string, Set<string>>} */
+	const wiredInto = new Map();
+	for (const e of [...(Array.isArray(args?.edges) ? args.edges : []), ...textEdges])
+		if (typeof e?.to === 'string' && typeof e?.toHandle === 'string') wiredInto.set(e.to, (wiredInto.get(e.to) ?? new Set()).add(e.toHandle));
 	// 110-arrange (row 13c): an edges-only call wires nodes that already exist (it used to be refused as "no nodes")
 	const onlyEdges = Array.isArray(args?.edges) && args.edges.length > 0;
 	if (!specs.length && !textEdges.length && !onlyEdges)
@@ -514,6 +555,7 @@ export function createFlowNodesTool(args, opts) {
 				continue;
 			}
 			applyInstanceData(made.data, made.item, rawSpec?.data, errors);
+			markInputsInUse(made.data, made.use, wiredInto.get(typeof rawSpec?.ref === 'string' ? rawSpec.ref : '') ?? new Set());
 			const node = { id: genUuid(), type: 'script', position: gridPosition(existing + createdNodes.length), data: made.data, class: 'w-[150px]' };
 			createFlowNode(node, graphId);
 			const serialized = serializeNode(node);

@@ -6,19 +6,19 @@ import { findNodeSpec } from '../../src/lib/nodeCatalog';
 // 2.0-n3b step 3: six short recipes behind describe_node_types {recipe} (+ undo-extrude, edit-mesh-hints: a mesh repair)
 const src = { vocabulary: [{ group: 'Logic', types: ['latch'] }], match: (/** @type {string} */ t) => t, doc: () => '' };
 describe('2.0-n3b recipes', () => {
-	it('seven, each with a name, a when and steps', () => {
-		expect(RECIPES).toHaveLength(8);
+	it('nine, each with a name, a when and steps', () => {
+		expect(RECIPES).toHaveLength(9);
 		for (const r of RECIPES) expect(r.name && r.when && r.steps.length).toBeTruthy();
 	});
 	it('describe_node_types: no args names them; recipe "" lists them; a name gives steps; unknown says which exist', () => {
 		expect(describeNodeTypes({}, /** @type {any} */ (src)).recipes).toContain('pause-key');
-		expect(describeNodeTypes({ recipe: '' }, /** @type {any} */ (src)).recipes).toHaveLength(8);
+		expect(describeNodeTypes({ recipe: '' }, /** @type {any} */ (src)).recipes).toHaveLength(9);
 		expect(describeNodeTypes({ recipe: 'Pickup' }, /** @type {any} */ (src)).steps.join(' ')).toMatch(/kit-pickups-collect/);
 		expect(recipeAnswer('nope').error).toMatch(/pause-key/);
 	});
 	it('every node type a recipe names exists', () => {
 		const types = new Set();
-		for (const r of RECIPES) for (const step of r.steps.filter((s) => s.includes('create_flow_nodes'))) for (const m of step.matchAll(/= ([a-z][a-z0-9-]+) ?\{?/g)) types.add(m[1]);
+		for (const r of RECIPES) for (const step of r.steps.filter((s) => s.includes('create_flow_nodes'))) for (const m of step.matchAll(/= ([a-z][a-z0-9-]+)(?![\w/-]) ?\{?/g)) types.add(m[1]); // a library id (std/…) is not a built-in type: LIB-05's own test covers it
 		const missing = [...types].filter((t) => !findNodeSpec(t));
 		expect(missing).toEqual([]);
 		expect(types.size).toBeGreaterThan(8);

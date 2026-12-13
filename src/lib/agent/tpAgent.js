@@ -479,7 +479,7 @@ function agentTools(opts) {
 }
 
 /** A6: generate_mesh goes to the host's provider when this page has none
- * @param {string} name @param {any} args @param {{physics?: boolean, localSim?: boolean, by?: string, owner?: string, personTab?: boolean}} [opts]
+ * @param {string} name @param {any} args @param {{physics?: boolean, localSim?: boolean, by?: string, owner?: string, personTab?: boolean, agentPage?: boolean}} [opts]
  *   `personTab` (110-mesh-session): a connector call, run in the person's own tab. `owner`: who the call is (a connector call's "connector:<grant>"): it goes on with the call, or the call's gates and
  *   questions would take it for this tab's own assistant */
 async function agentRun(name, args, opts) {
@@ -508,7 +508,7 @@ async function agentRun(name, args, opts) {
 		if (!host) return { error: 'no host to run the simulation — an agent page never simulates (status().host)' };
 		return requestHostSim(host, String(repairToolCall(name, args).args?.action ?? ''));
 	}
-	return executeAiTool(name, args, { physics: opts?.physics, by: opts?.by, ...(opts?.owner ? { owner: opts.owner } : {}), ...(opts?.personTab ? { personTab: true } : {}) });
+	return executeAiTool(name, args, { physics: opts?.physics, by: opts?.by, ...(opts?.owner ? { owner: opts.owner } : {}), ...(opts?.personTab ? { personTab: true } : {}), ...(opts?.agentPage === true && !opts?.personTab ? { agentPage: true } : {}) });
 }
 
 /**
@@ -526,7 +526,8 @@ export function createTpAgent(extra = {}) {
 	// list offers the behaviour tools once their host has registered, so start loading them with the agent
 	loadBehaviours();
 	/** @type {{physics: boolean, localSim: boolean, by?: string}} */
-	const toolOpts = { physics: !!extra.physics, localSim: !!extra.localSim };
+	// agentPage: this page is a local agent's own (never a person's connector tab): the one caller import takes any file from
+	const toolOpts = { physics: !!extra.physics, localSim: !!extra.localSim, ...(extra.connector ? {} : { agentPage: true }) };
 	// 89 x 104: the connector names the AI app at work ("ChatGPT moved your view · Back"), read per call; 'Claude' before 89's Worker
 	const by = () => (typeof extra.who === 'function' && extra.who()) || 'Claude';
 	if (extra.connector) Object.defineProperty(toolOpts, 'by', { get: by, enumerable: true });

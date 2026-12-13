@@ -71,6 +71,16 @@ export function sniffFile(b) {
 }
 
 /**
+ * 2.0 AGEN-17: may this call import a file that is NOT a model (an image, JSON, a clip, a font)? PURE. Only a call
+ * that says it comes from a local agent page (`agentPage: true`, set by that page alone): every other caller, and a
+ * call path that carries no options at all, gets models only.
+ * @param {any} opts the call's options @returns {boolean}
+ */
+export function takesAnyFile(opts) {
+	return !!opts && typeof opts === 'object' && opts.agentPage === true;
+}
+
+/**
  * 2.0 AGEN-17: which importer a file's bytes go to. PURE. A model (GLB that is not a clip, glTF JSON, an .obj with
  * v and f lines) goes to the model importer, which owns its refusals; everything else to the file importer.
  * @param {Uint8Array} b @returns {'model' | 'file'}

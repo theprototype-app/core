@@ -23,7 +23,7 @@ import { peers, userdata } from '../../stores/appStore.js';
 import { rolesInfo } from '$lib/cloudHooks';
 import { beginHistoryBatch, endHistoryBatch, historyBatchOpen } from '$lib/history';
 import { APP_VERSION } from '$lib/version.js';
-import { addChunk, importRoute, MAX_FILE_BYTES } from './importFileCore.js';
+import { addChunk, importRoute, takesAnyFile, MAX_FILE_BYTES } from './importFileCore.js';
 import { checkTextureUrl } from './lookToolsCore.js';
 import { FETCH_TIMEOUT_MS } from './imageToolCore.js';
 import { parentTarget } from './parentTarget.js';
@@ -208,7 +208,7 @@ const assetUploads = new Map();
 /**
  * 2.0 AGEN-17, assets {action: "import"}: one file, routed by its bytes. Never throws.
  * @param {any} args the catalog's import_asset fields
- * @param {{personTab?: boolean}} [opts] personTab = a connector call (models only)
+ * @param {{agentPage?: boolean}} [opts] agentPage = a local agent page's call (any file); every other caller: models only
  */
 export async function importAssetTool(args = {}, opts) {
 	// a viewer is refused before a single part is kept
@@ -233,7 +233,7 @@ export async function importAssetTool(args = {}, opts) {
 	}
 	const { chunk: _part, ...whole } = { ...args, data };
 	if (importRoute(bytes) === 'model') return importShapeTool(whole);
-	if (opts?.personTab) return { error: 'import takes a model file here (.glb, .gltf or .obj). Send an image with assets {action: "image"}, a sound or an HDR sky with assets {action: "upload"}.' };
+	if (!takesAnyFile(opts)) return { error: 'import takes a model file here (.glb, .gltf or .obj). Send an image with assets {action: "image"}, a sound or an HDR sky with assets {action: "upload"}.' };
 	// the card's rotation is radians here like every other tool; the file importer keeps degrees inside
 	const rotation = Array.isArray(args.rotation) ? args.rotation.map((/** @type {any} */ r) => (typeof r === 'number' ? (r * 180) / Math.PI : r)) : args.rotation;
 	const m = await import('./importFile.js');

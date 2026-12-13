@@ -1342,7 +1342,7 @@ export function repairToolCall(rawName, rawArgs) {
 const PHYSICS_DISABLED =
 	'physics tools are disabled — enable "Physics tools" for this provider in Settings → AI';
 
-/** @typedef {{physics?: boolean, by?: string, person?: boolean, owner?: string, personTab?: boolean, compact?: boolean}} ToolOpts `physics`: offer + run the physics tools for THIS caller whatever the
+/** @typedef {{physics?: boolean, by?: string, person?: boolean, owner?: string, personTab?: boolean, agentPage?: boolean, compact?: boolean}} ToolOpts `physics`: offer + run the physics tools for THIS caller whatever the
  * provider's checkbox says (86-fix B1: the Claude connector; the person's own assistant keeps its setting).
  * `by` (78-int PL13): who the scene panel says made the edit ("Claude" for the connector; absent = "AI assistant").
  * `person` (104): the caller sits in the person's own tab (the in-app assistant), so it gets files / show / scene.

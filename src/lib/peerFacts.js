@@ -76,7 +76,7 @@ const logs = {};
 export function notePeerActivity(peerId, data, now = Date.now()) {
 	const verb = ACTIVITY_VERBS[data?.type];
 	if (!verb || !peerId) return false;
-	// node messages name their object by the graph they edit (85 R6: undo_last reads this)
+	// node messages name their object by the graph they edit (85 R6: history reads this)
 	const uuid = typeof data.uuid === 'string' ? data.uuid : typeof data.graphId === 'string' ? data.graphId : '';
 	const log = (logs[peerId] ??= []);
 	const top = log[0];

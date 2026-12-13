@@ -375,7 +375,7 @@ export const TOOL_ANNOTATIONS = freeze({
 		"title": "Clear the scene",
 		"destructive": true
 	},
-	"undo_last": {
+	"history": {
 		"title": "Undo your last change",
 		"destructive": true
 	},
@@ -526,9 +526,9 @@ export const GUIDANCE = freeze([
 		"standing": true
 	},
 	{
-		"line": "When the person says \"undo that\" or \"take that back\", call undo_last; if it refuses, say who changed what.",
+		"line": "When the person says \"undo that\" or \"take that back\", call history {action: \"undo\"}; if it refuses, say who changed what.",
 		"on": [
-			"undo_last"
+			"history"
 		],
 		"standing": true
 	},
@@ -597,7 +597,7 @@ export const CONNECTOR_STANDALONE = freeze([
 	"group_objects",
 	"clear_scene",
 	"animate_parts",
-	"undo_last",
+	"history",
 	"probe",
 	"rig",
 	"what_can_you_do",
@@ -749,7 +749,7 @@ export const BASIC_TOOLS = freeze([
 	"update_objects",
 	"delete_objects",
 	"group_objects",
-	"undo_last",
+	"history",
 	"probe",
 	"what_can_you_do",
 	"scene"

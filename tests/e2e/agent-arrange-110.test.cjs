@@ -6,7 +6,7 @@
 //      front: ONE align_objects {along: wall}; on the host the five stand at one distance in front of the wall,
 //      1.2 m apart, in order; drop: true rests lifted ones on the ground (row 7)
 //   3  architecture by name: StairsL, WallDoor with a length, DoubleDoor (row 14)
-//   4  a live array: duplicate {array: {shape: circle, count: 6}} reaches the host; undo_last takes it back
+//   4  a live array: duplicate {array: {shape: circle, count: 6}} reaches the host; history takes it back
 //   5  the paper cuts: (a) select.mode edges refused, host unchanged; (b) rotation [0, 90, 0] refused with rotationDeg,
 //      rotationDeg [0, 90, 0] turns it a quarter; (c) edges-only create_flow_nodes wires existing nodes on the host;
 //      (d) describe_node_types toggleanim says what poses hold; (e) inset {distance: 0.25} on a 2 m top = 1.5 m inside
@@ -139,9 +139,9 @@ h.run(async () => {
 		const ar = json(await call(B.client, 'duplicate', { uuid: post, array: { shape: 'circle', count: 6, radius: 2 } }));
 		h.check(ar.summary === '6 in a circle' && ar.changed?.copiesDrawn === 5, '4. duplicate {array} answers the array: ' + short(ar));
 		await h.eventually(() => onHost(A.page, post), (o) => o?.array?.mode === 'circle' && o.array.count === 6 && o.array.radius === 2, '4. the host draws the live array (circle of 6)', 20000);
-		const un = json(await call(B.client, 'undo_last', {}));
-		h.check(!un.error, '4. undo_last: ' + short(un));
-		await h.eventually(() => onHost(A.page, post), (o) => o && o.array === null, '4. undo_last takes the array back on the host', 20000);
+		const un = json(await call(B.client, 'history', { action: 'undo' }));
+		h.check(!un.error, '4. history: ' + short(un));
+		await h.eventually(() => onHost(A.page, post), (o) => o && o.array === null, '4. history takes the array back on the host', 20000);
 
 		console.log('\n=== 5. the paper cuts ===');
 		const cube = json(await call(B.client, 'create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', params: [2, 1, 2], name: 'Block', position: [-6, 0.5, 0] }] })).created?.[0]?.uuid;

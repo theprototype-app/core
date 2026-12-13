@@ -1,5 +1,5 @@
 // @ts-nocheck — test fixture (the checkJs rule for test fixtures)
-// Follow-up to the 114 review: the Undo / Redo question (undo_last {press}) keeps its page answers per app, and an app
+// Follow-up to the 114 review: the Undo / Redo question (history {press}) keeps its page answers per app, and an app
 // with no name of its own (every such app shows the same name) keeps them per connection, as show's answers do.
 // The Play, game-press and hand-over questions have the same rows in play107b.test.js and handover108.test.js.
 import { describe, it, expect, beforeEach } from 'vitest';

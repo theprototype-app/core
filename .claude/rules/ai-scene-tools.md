@@ -60,7 +60,7 @@ The AI tools that read and edit a scene: setup tools, property paths, history, t
 - **A tool does not measure its own change.** `runAiTool` wraps `dispatchAiTool` with `beginChanged` / `endChanged`; in `mergeChanged` a tool's own counts and box win (edit_mesh counts faces, a snapshot counts triangles). Unit `narrowAnswer110`, `changedProbe110`.
 - **The probe never costs a call its answer.** It stays in try / catch on both sides; a question (`needsConfirm`) gets no block, a failed call gets one only when something changed.
 - **Read an object under a running flow at its authored pose.** Otherwise every call reports a spinner as moved. Call `updateMatrixWorld()` on the group before the first read.
-- **A real undo forgets the kept calls it took back.** `undo_last {preview}` and `screenshot {compare: "undo"}` both read those kept snapshots (`lastChange`).
+- **A real undo forgets the kept calls it took back.** `history {action: "undo", preview: true}` and `screenshot {compare: "undo"}` both read those kept snapshots (`lastChange`).
 
 ## Reads: list_scene, probe, check
 - **`list_scene {since}` never errors on a forgotten or foreign token.** It answers the whole scene with a `note`. A repeated identical read is noted (`repeat`), never refused. Unit `sceneSince`, e2e `agent-list-since`.

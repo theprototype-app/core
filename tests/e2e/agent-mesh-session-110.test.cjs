@@ -10,11 +10,11 @@
 //   2  the person's own pick: they pick a face in their tab; "keep" with no select extrudes THEIR face; select
 //      {picked: true, grow: 1} reads it grown
 //   3  vertices: the vertex session opens on the box (the toolbox's Vertices tab), the transform runs
-//   4  close = Done: Edit Mesh leaves the tab; undo_last then takes the session back
+//   4  close = Done: Edit Mesh leaves the tab; history then takes the session back
 //   5  refusals change nothing: Play, and Edit Mesh open on another object
 //   6  the agent package: session is a note, the person's tab opens nothing, the edit lands on the host
 //   8  (Q10 part 2) the agent's edit_mesh crosses the person's commits: both end on the person's mesh, the agent log has
-//      one "lost its edit" line, undo_last is refused with words, the next edit_mesh answer carries `replaced` once
+//      one "lost its edit" line, history is refused with words, the next edit_mesh answer carries `replaced` once
 // Run: e2e-slot --dev <tree> <port> -- node tests/e2e/agent-mesh-session-110.test.cjs
 const path = require('path');
 const h = require('./helpers.cjs');
@@ -166,14 +166,14 @@ h.run(async () => {
 	h.check(t3.vertex === boxId && t3.face === null && t3.tabs.vertices === true, '3. the vertex session is open on the box, the toolbox on its Vertices tab (' + short(t3) + ')');
 	h.check(r3?.updated?.[0]?.ok === true && r3.updated[0].ops?.[0]?.vertices === 4 && r3.session?.mode === 'vertices', '3. the transform ran on the cap\'s 4 corners and the answer says vertices (' + short(r3?.session ? { mode: r3.session.mode, count: r3.session.picked?.count } : r3) + ')');
 
-	console.log('\n=== 4. close = Done; undo_last ===');
+	console.log('\n=== 4. close = Done; history ===');
 	const r4 = await call('edit_mesh', { object: boxId, session: 'close' });
 	const t4 = await tab(page);
 	h.check(r4?.session?.open === false && t4.face === null && t4.vertex === null, '4. close: Edit Mesh has left the person\'s tab (' + short(t4) + ')');
 	h.check(!(await page.evaluate(() => !!document.querySelector('#mesh-mode-faces'))), '4. ...and the toolbox with it');
-	const u4 = await call('undo_last', {});
+	const u4 = await call('history', { action: 'undo' });
 	const box4 = await mesh(page, boxId);
-	h.check(box4?.triangles === box0.triangles && box4.max[1] === box0.max[1], '4. undo_last takes the session back whole: the box as it was (' + short(box4) + ', ' + short(u4).slice(0, 100) + ')');
+	h.check(box4?.triangles === box0.triangles && box4.max[1] === box0.max[1], '4. history takes the session back whole: the box as it was (' + short(box4) + ', ' + short(u4).slice(0, 100) + ')');
 
 	console.log('\n=== 5. refusals change nothing ===');
 	await page.evaluate(() => window.__tp.test.v1.isLocked.set(true));
@@ -215,7 +215,7 @@ h.run(async () => {
 		});
 		h.check(tC === null, '6. and nobody\'s Edit Mesh was opened by it (the host\'s tab: none)');
 
-		console.log('\n=== 7. the person changed the mesh after the agent\'s step: undo_last is refused with words ===');
+		console.log('\n=== 7. the person changed the mesh after the agent\'s step: history is refused with words ===');
 		// the person at the host moves the whole box 1 m along x (a snapshot commit: one meshgeo to the agent's page)
 		await C.page.evaluate((u) => {
 			const s = window.__tp.test.v1;
@@ -229,10 +229,10 @@ h.run(async () => {
 		const moved = await mesh(C.page, cId);
 		h.check(moved?.min?.[0] === 0.5 && moved.max[1] === 1, 'premise: the person moved the extruded box (' + short(moved) + ')');
 		await sleep(3000); // the agent's page has no read hook here: give the meshgeo time to land
-		const u7 = json(await mcpCall(B.client, 'undo_last', {}));
+		const u7 = json(await mcpCall(B.client, 'history', { action: 'undo' }));
 		// a connected AI's own steps are guarded one level up (the "someone changed these since" check names who and
-		// what); the Q10 words are what a step gets when that guard does not see it (undo_last press, unit-tested)
-		h.check(/not undone: someone changed these since|skipped: someone else changed this mesh/.test(String(u7?.error)) && !u7.undone?.length, '7. undo_last is refused with words, nothing undone (' + short(u7) + ')');
+		// what); the Q10 words are what a step gets when that guard does not see it (history press, unit-tested)
+		h.check(/not undone: someone changed these since|skipped: someone else changed this mesh/.test(String(u7?.error)) && !u7.undone?.length, '7. history is refused with words, nothing undone (' + short(u7) + ')');
 		await sleep(1500);
 		const kept = await mesh(C.page, cId);
 		h.check(kept?.min?.[0] === 0.5 && kept.max[1] === 1, '7. ...and the person\'s edit (and the extrude under it) is still there (' + short(kept) + ')');
@@ -286,8 +286,8 @@ h.run(async () => {
 		h.check(/^lost its edit of the mesh of Box: .+ changed it at the same moment, and that edit is kept$/.test(String(line8?.text)) && line8.ok === false && line8.undoable === false && line8.tool === 'edit_mesh', '8. ...with the words, not undoable (' + short(line8) + ')');
 		const host8 = await mesh(C.page, cId);
 		h.check(host8?.min?.[0] === person8.min[0] && host8.max[1] === person8.max[1] && host8.triangles === person8.triangles, '8. the host keeps the person\'s mesh (' + short(host8) + ')');
-		const u8 = json(await mcpCall(B.client, 'undo_last', {}));
-		h.check(/not undone: someone changed these since|skipped: someone else changed this mesh/.test(String(u8?.error)) && !u8.undone?.length, '8. undo_last of the replaced edit is refused with words, nothing undone (' + short(u8) + ')');
+		const u8 = json(await mcpCall(B.client, 'history', { action: 'undo' }));
+		h.check(/not undone: someone changed these since|skipped: someone else changed this mesh/.test(String(u8?.error)) && !u8.undone?.length, '8. history of the replaced edit is refused with words, nothing undone (' + short(u8) + ')');
 		const r8b = json(await mcpCall(B.client, 'edit_mesh', { object: cId, select: { normal: 'top' }, ops: [{ op: 'extrude', distance: 0.25 }] }));
 		h.check(r8b?.updated?.[0]?.ok === true && r8b.updated[0].trianglesBefore === person8.triangles, '8. the agent\'s next edit_mesh works on the person\'s mesh: both ended the same (' + short(r8b?.updated?.[0]?.trianglesBefore) + ' triangles before)');
 		h.check(/changed this mesh at the same moment: their edit is kept, yours was replaced\. That was the edit before this one/.test(String(r8b?.replaced)), '8. ...and its answer says the edit before it was replaced (' + short(r8b?.replaced) + ')');

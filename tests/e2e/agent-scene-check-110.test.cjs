@@ -10,10 +10,10 @@
 //   3  the request: check_shapes {rank: true} finds the five, worst first, each with its OWN fix (one update_objects,
 //      one row, its own object)
 //   3a one thing asked about (110-scene-check-2): ONE finding's fix alone moves only that object, the other four
-//      remain, and one undo_last puts it back
+//      remain, and one history puts it back
 //   3b fix everything: update_objects with the answer's fixAll applies all five; the host holds the repaired scene;
 //      a second check finds nothing
-//   4  the fix was ONE undo step: undo_last puts the five faults back and the check finds them again
+//   4  the fix was ONE undo step: history puts the five faults back and the check finds them again
 //   5  the answer is narrow: limit 2 = two items, more, next; from = the next page
 //   6  scope: a part's uuid judges its whole group; check_shapes {} (no rank) answers as before
 // Run: e2e-slot --dev <tree> 8112 -- node tests/e2e/agent-scene-check-110.test.cjs
@@ -155,7 +155,7 @@ h.run(async () => {
 		h.check(moved.length === 1 && moved[0] === byName['Crate floating'] && near(after[moved[0]]?.min[1], 0), '3a. on the host: only the floating crate changed, and it stands on the ground: ' + short(moved.map((u) => FAULTS[faultIds.indexOf(u)]?.name ?? u)));
 		const rOne = json(await call(B.client, 'check_shapes', { rank: true }));
 		h.check(rOne.count === 4 && !rOne.items.some((/** @type {any} */ f) => f.name === 'Crate floating'), '3a. a check: the other four are still there: ' + short(rOne.summary));
-		const undoOne = json(await call(B.client, 'undo_last', {}));
+		const undoOne = json(await call(B.client, 'history', { action: 'undo' }));
 		const rBack = json(await call(B.client, 'check_shapes', { rank: true }));
 		// the undo runs on the agent's page and reaches the host over the wire: read the host until it lands (5 s)
 		const wasAt = before[byName['Crate floating']];
@@ -189,8 +189,8 @@ h.run(async () => {
 		h.check(r2.count === 0 && !r2.fixAll, '3. a second check: nothing looks wrong: ' + short(r2.summary));
 
 		console.log('\n=== 4. the fix was one undo step ===');
-		const undo = json(await call(B.client, 'undo_last', {}));
-		h.check(!undo.error, '4. undo_last: ' + short(undo).slice(0, 160));
+		const undo = json(await call(B.client, 'history', { action: 'undo' }));
+		h.check(!undo.error, '4. history: ' + short(undo).slice(0, 160));
 		const r3 = json(await call(B.client, 'check_shapes', { rank: true }));
 		h.check(r3.count === 5, '4. … and the five are back in one step: ' + short(r3.summary));
 

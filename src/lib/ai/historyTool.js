@@ -1,9 +1,9 @@
-// Roadmap 107b H1 — HISTORY AND CHANGES for an agent (a lazy chunk: assistTools loads it on the first `undo_last`
+// Roadmap 107b H1 — HISTORY AND CHANGES for an agent (a lazy chunk: assistTools loads it on the first `history`
 // history / press call). The pure half is historyWords.js.
 //
-//   undo_last {history: true}            this tab's undo list in words, newest first, each with who and when; what
+//   history {action: "list"}            this tab's undo list in words, newest first, each with who and when; what
 //                                         Redo would bring back. Reads only.
-//   undo_last {press: "undo" | "redo"}   the PERSON's own Undo / Redo (their Ctrl+Z / Ctrl+Y) pressed for them:
+//   history {action: "undo" | "redo", person: true}   the PERSON's own Undo / Redo (their Ctrl+Z / Ctrl+Y) pressed for them:
 //     count, or to: <a step id>          linear only — always the top of the stack, in order ("undo back to here" =
 //                                         every step down to and including that one). Never one old step out of order.
 //   · Its own first-use question ("press your Undo and Redo"): Always / This time / No, per app, shown in the tab and
@@ -68,7 +68,7 @@ export async function historyList(args) {
 		undoCount: get(undoStack).length,
 		redoCount: redoSteps().length,
 		note:
-			'Newest first. by "you" = the person at this tab. undo_last takes back only your own calls; to press the person\'s own Undo / Redo: undo_last {press: "undo", count} or {press: "undo", to: <id>} (undo back to that step, linear).'
+			'Newest first. by "you" = the person at this tab. history {action: "undo"} takes back only your own calls; to press the person\'s own Undo / Redo: history {action: "undo", person: true, count} or {action: "undo", person: true, to: <id>} (undo back to that step, linear).'
 	};
 }
 
@@ -93,7 +93,7 @@ export async function pressTool(args, ctx = {}) {
 	if ('error' in checked) return checked;
 	const run = () => doPress(which, args);
 	if (sessionAnswers.get(answerKey(by, ctx.owner)) === 'session' || (trustedApp(by) && alwaysAllowed(UNDO_KIND, by))) return run();
-	return askPerson('undo_last', args, {
+	return askPerson('history', args, {
 		owner: ctx.owner,
 		summary: 'press your ' + (which === 'undo' ? 'Undo' : 'Redo') + ': ' + checked.words,
 		prompt: 'Let ' + by.replace(/^An /, 'an ') + ' press your Undo and Redo? Now it would ' + (which === 'undo' ? 'undo' : 'redo') + ': ' + checked.words + '.',

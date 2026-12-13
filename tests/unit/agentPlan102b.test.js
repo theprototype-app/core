@@ -161,10 +161,10 @@ describe('the plan card and the turn', () => {
 		expect(saved).toEqual([['Before: a roof', 'connector:a']]);
 		expect(turn.openTurnName(A.owner)).toBe('Before: a roof');
 	});
-	it('item 5: plain undo_last takes the turn back through the checkpoint restore (the host question), never around it', async () => {
+	it('item 5: plain history takes the turn back through the checkpoint restore (the host question), never around it', async () => {
 		await okPlan({ request: 'a roof', add: ['Roof'] });
 		const asked = [];
-		// another caller has no turn: its undo_last is the old one
+		// another caller has no turn: its history is the old one
 		expect(await turn.undoTurn({}, B, async (a) => asked.push(a))).toBeNull();
 		// other people are here: the restore asks the host, so nothing is taken back and the turn stays open
 		const wait = await turn.undoTurn({}, A, async (a) => (asked.push(a), { needsConfirm: true, confirmId: 'c1' }));
@@ -198,10 +198,10 @@ describe('the plan card and the turn', () => {
 		expect(cards.length).toBe(1);
 	});
 	it('the agent log has a line for the plan, the answer and the turn taken back', () => {
-		expect(summarizeToolCall('undo_last', { plan: {} }, { needsConfirm: true, plan: 'Claude plans to add 1 object (A), for "x".' })).toBe('proposed a plan: Claude plans to add 1 object (A), for "x".');
-		expect(summarizeToolCall('undo_last', { confirmId: 'p1' }, { ok: true, status: 'ok', turn: 'Before: x', answer: 'OK' })).toBe('the person said OK to the plan (Before: x)');
-		expect(summarizeToolCall('undo_last', { plan: {}, confirmId: 'p1' }, { cancelled: true, status: 'cancelled', answer: 'No' })).toBe('the person said no to the plan');
-		expect(summarizeToolCall('undo_last', {}, { restored: 'Before: x', turn: 'Before: x', undone: [{}, {}] })).toBe('took back the whole turn “Before: x” (2 calls)');
+		expect(summarizeToolCall('history', { action: 'plan', plan: {} }, { needsConfirm: true, plan: 'Claude plans to add 1 object (A), for "x".' })).toBe('proposed a plan: Claude plans to add 1 object (A), for "x".');
+		expect(summarizeToolCall('history', { action: 'undo', confirmId: 'p1' }, { ok: true, status: 'ok', turn: 'Before: x', answer: 'OK' })).toBe('the person said OK to the plan (Before: x)');
+		expect(summarizeToolCall('history', { action: 'plan', plan: {}, confirmId: 'p1' }, { cancelled: true, status: 'cancelled', answer: 'No' })).toBe('the person said no to the plan');
+		expect(summarizeToolCall('history', { action: 'undo' }, { restored: 'Before: x', turn: 'Before: x', undone: [{}, {}] })).toBe('took back the whole turn “Before: x” (2 calls)');
 	});
 });
 
@@ -437,7 +437,7 @@ describe('an agent page: the person is the host', () => {
 		const r = await turn.planTool({ plan: { request: 'a roof', add: ['Roof'] } }, A);
 		expect(r).toMatchObject({ needsConfirm: true, confirmId: 'c-relay' });
 		expect(cards.length).toBe(0);
-		expect(relayed[0]).toMatchObject({ tool: 'undo_last', summary: 'add 1 object (Roof), for "a roof"' });
+		expect(relayed[0]).toMatchObject({ tool: 'history', summary: 'add 1 object (Roof), for "a roof"' });
 		expect(turn.isPlanCall({ confirmId: 'c-relay' })).toBe(true);
 		// the host's Allow runs the OK: the turn opens
 		await relayed[0].apply();
@@ -479,7 +479,7 @@ describe('an agent page: the person is the host', () => {
 		fill(12);
 		turn.grantRelayPress('clear_scene', {}, 'joiner-peer');
 		expect((await turn.pressGate('clear_scene', {}, undefined, run)).needsConfirm).toBe(true);
-		expect(relayed[0]).toMatchObject({ tool: 'undo_last', only: { hostOnly: true } });
+		expect(relayed[0]).toMatchObject({ tool: 'history', only: { hostOnly: true } });
 		turn.grantRelayPress('delete_objects', { uuids: ids(12) }, 'host-peer');
 		host.set('new-host');
 		expect((await turn.pressGate('delete_objects', { uuids: ids(12) }, undefined, run)).needsConfirm).toBe(true);

@@ -858,7 +858,7 @@ async function replaceAction(args, by) {
 		const ok = rm.replaceWithPackItem(uuid, { glbUrl: src.payload.url, name: src.payload.name, label: src.name, packName: src.payload.packName });
 		if (!ok) return fail('that pack item cannot be referenced here');
 		showToast(by + ' replaced "' + (before.name || 'the model') + '" with ' + src.name);
-		return { replaced: before.name || uuid, object: uuid, with: src.name, from: 'pack', sameObject: true, note: 'The same object (uuid, pose, flows, data): its new pack file loads on every peer. One undo step (undo_last).' };
+		return { replaced: before.name || uuid, object: uuid, with: src.name, from: 'pack', sameObject: true, note: 'The same object (uuid, pose, flows, data): its new pack file loads on every peer. One undo step (history {action: "undo"}).' };
 	}
 	if (src.kind === 'lib' && placeholder) {
 		const fresh = await rm.replaceWithLibraryItem(uuid, src.item);
@@ -893,7 +893,7 @@ async function replaceAction(args, by) {
 		...(report.dropped.length ? { clipsDropped: report.dropped.map((d) => d.name) } : {}),
 		...(report.issues.length ? { issues: report.issues.map((i) => i.message), fixed: report.fixed } : {}),
 		...(report.materials ? { materialsKept: report.materials } : {}),
-		note: 'The same object (uuid, name, pose, flows, data); only the model changed, for everyone. One undo step (undo_last).' + (report.issues.length && !report.fixed ? ' Replaced as it is (fix: false).' : '')
+		note: 'The same object (uuid, name, pose, flows, data); only the model changed, for everyone. One undo step (history {action: "undo"}).' + (report.issues.length && !report.fixed ? ' Replaced as it is (fix: false).' : '')
 	};
 }
 

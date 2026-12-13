@@ -1,6 +1,6 @@
 {
 	"screenshot": {
-		"description": "930b1128f65e",
+		"description": "6d1aaf106f7d",
 		"brief": "cce4129cd5fb"
 	},
 	"status": {
@@ -12,7 +12,7 @@
 		"brief": "dece1494e42b"
 	},
 	"edit_mesh": {
-		"description": "bb6db8ec6553",
+		"description": "0a619a9b7cd6",
 		"brief": "57badf153d9d"
 	},
 	"create_sequence": {
@@ -32,7 +32,7 @@
 		"brief": "d4c5a4a23aef"
 	},
 	"create_objects": {
-		"description": "dedf410655a4",
+		"description": "c1e8fdf961bd",
 		"brief": "5e9417ae55c4"
 	},
 	"update_objects": {
@@ -43,9 +43,9 @@
 		"description": "68597b64db77",
 		"brief": "94b18f89749e"
 	},
-	"undo_last": {
-		"description": "048224d15460",
-		"brief": "5330cb95710a"
+	"history": {
+		"description": "702128084666",
+		"brief": "94acdc7561dd"
 	},
 	"probe": {
 		"description": "a77f159c71ba",

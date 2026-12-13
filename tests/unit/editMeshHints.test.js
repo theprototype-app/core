@@ -149,7 +149,7 @@ describe('easeOps', () => {
 	it('an op name the tool does not have', () => {
 		expect(words.opNameHint('Extrude Faces', OPS)).toBe('write {"op":"extrude","distance":0.5}');
 		expect(words.opNameHint('scale', OPS)).toMatch(/"op": "transform", "scale"/);
-		expect(words.opNameHint('undo', OPS)).toMatch(/undo_last.*recipe: "undo-extrude"/);
+		expect(words.opNameHint('undo', OPS)).toMatch(/history.*recipe: "undo-extrude"/);
 		expect(words.opNameHint('frobnicate', OPS)).toBe('');
 	});
 });

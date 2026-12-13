@@ -2,14 +2,14 @@
 // its step in a history lane of its own and tool calls take turns, so:
 //   1  between two tool calls of a prompt the app builds and the person adds a box by hand: nobody waits for the whole
 //      prompt, the prompt is ONE step, the app's calls are the app's steps, the person's box is the person's; no step
-//      "Batch"; the app's undo_last takes back only its own call, the person's Undo takes the prompt back whole
+//      "Batch"; the app's history takes back only its own call, the person's Undo takes the prompt back whole
 //   2  a call waits for the other writer's running call: the Assistant's status line says "Waiting for the other
 //      writer", status.writers says who writes and who waits (both ways round); a wait past the limit is refused
 //      "busy" and nothing was changed
 //   3  both building for real with no holds (a prompt of three calls beside a five-part build with a rig and a clip):
 //      one step each, nothing crossed
 // Counterfactual: on lane/195-int 92b0b19f0 round 1 has a step "Batch" (the prompt's first half, flushed by the app's
-// call), the prompt is three steps, and the app's undo_last takes the Assistant's box with its own.
+// call), the prompt is three steps, and the app's history takes the Assistant's box with its own.
 // Run: APP_URL=https://theprototype.app:<port>/ e2e-slot -- node tests/e2e/two-writers.test.cjs
 const h = require('./helpers.cjs');
 const { installProvider, fakeRelay, connectorPhase } = require('./connectorFake.cjs');
@@ -154,16 +154,16 @@ h.run(async () => {
 	h.check(s1.length === 4, 'four steps in all: two of the app, the person\'s box, the prompt', String(s1.length));
 	h.check(s1[s1.length - 1].lane === 'assistant', 'the prompt\'s step is the newest (it ended last)');
 	// each undoes only its own
-	const u1 = await call('undo_last', {});
+	const u1 = await call('history', { action: 'undo' });
 	const after1 = await names();
-	h.check(u1?.result?.count === 1 && !after1.includes('C2'), 'the app\'s undo_last took back its own newest call', short(u1?.result ?? u1?.error));
+	h.check(u1?.result?.count === 1 && !after1.includes('C2'), 'the app\'s history took back its own newest call', short(u1?.result ?? u1?.error));
 	h.check(['ONE-A1', 'ONE-A2', 'ONE-A3', 'C1'].every((n) => after1.includes(n)) && (await page.evaluate((u) => { let g; window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))(); return !!g.getObjectByProperty('uuid', u); }, mine)), 'and nothing of the Assistant\'s or the person\'s');
 	await page.evaluate(() => window.__tp.test.v1.history.undo());
 	const after2 = await names();
 	h.check(!after2.some((n) => /^ONE-A/.test(n)), 'the person\'s Undo took the prompt back whole (three boxes in one step)', after2.join(' '));
 	h.check(after2.includes('C1'), 'and left the app\'s box');
-	const u2 = await call('undo_last', {});
-	h.check(u2?.result?.count === 1 && !(await has('C1')), 'the app\'s undo_last still takes back its older call', short(u2?.result ?? u2?.error));
+	const u2 = await call('history', { action: 'undo' });
+	h.check(u2?.result?.count === 1 && !(await has('C1')), 'the app\'s history still takes back its older call', short(u2?.result ?? u2?.error));
 
 	console.log('\n=== 2. a call waits for the other writer\'s running call ===');
 	// a connected app's call is running (a stand-in holds its turn): the Assistant's first tool call waits
@@ -226,9 +226,9 @@ h.run(async () => {
 	const app3 = s3.filter((s) => s.actor && !s.lane);
 	h.check(app3.length === 1 && app3[0].n > 3 * perBox, 'the build is one step of the app', short(app3));
 	h.check(s3.length === 2 && !s3.some((s) => s.label === 'Batch'), 'two steps, no "Batch"', String(s3.length));
-	const u3 = await call('undo_last', {});
+	const u3 = await call('history', { action: 'undo' });
 	const after3 = await names();
-	h.check(u3?.result?.count === 1 && !after3.some((n) => /^L-/.test(n)), 'the app\'s undo_last took its whole build back', short(u3?.result ?? u3?.error));
+	h.check(u3?.result?.count === 1 && !after3.some((n) => /^L-/.test(n)), 'the app\'s history took its whole build back', short(u3?.result ?? u3?.error));
 	h.check(['SIX-A1', 'SIX-A2', 'SIX-A3'].every((n) => after3.includes(n)), 'and none of the prompt\'s boxes');
 
 	await h.finish(browser);

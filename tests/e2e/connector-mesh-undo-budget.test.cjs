@@ -7,7 +7,7 @@
 //      the stack stays inside the budget, the answer says how many of its steps are left once one was dropped; the
 //      tab's array memory (CDP Runtime.getHeapUsage backingStorageSize, after a collection) grows by no more than the
 //      budget: a dropped step is really let go (the agent log's lines do not keep it)
-//   3  undo_last still answers right: Claude Code takes back its own step; Claude takes back its newest; asked for
+//   3  history still answers right: Claude Code takes back its own step; Claude takes back its newest; asked for
 //      more than it has left, it says how many could be undone; the person's Ctrl+Z still reaches their steps
 //   4  the count: 60 cheap steps from one app leave the person's steps and the other app's on the stack
 // Run: APP_URL=https://theprototype.app:<port>/ e2e-slot -- node tests/e2e/connector-mesh-undo-budget.test.cjs
@@ -186,17 +186,17 @@ h.run(async () => {
 	h.check(saidLeft !== null && saidLeft.undo?.left >= 1 && saidLeft.undo?.dropped >= 1, `2. the answer says it once a step was dropped: how many of its steps are left (${short(saidLeft)})`);
 
 	// ---- 3 ----------------------------------------------------------------------------------------------------
-	console.log('\n=== 3. undo_last answers right ===');
+	console.log('\n=== 3. history answers right ===');
 	const lampBefore = await tris(mine2);
-	const u2 = await call('undo_last', {}, CODE);
+	const u2 = await call('history', { action: 'undo' }, CODE);
 	h.check(!err(u2) && res(u2).undone?.length === 1 && (await tris(mine2)) < lampBefore, `3. Claude Code takes back its own newest step, the Lamp's second extrude (${short(res(u2)).slice(0, 160)}; ${err(u2)})`);
-	const u1 = await call('undo_last', {}, CLAUDE, 240000);
+	const u1 = await call('history', { action: 'undo' }, CLAUDE, 240000);
 	h.check(!err(u1) && res(u1).undone?.length === 1, `3. Claude takes back its newest edit of Heavy (${short(res(u1)).slice(0, 160)}; ${err(u1)})`);
 	const left = byCount(await stack())[CLAUDE_BY] ?? 0;
-	const uMany = await call('undo_last', { count: 20 }, CLAUDE, 240000);
+	const uMany = await call('history', { action: 'undo', count: 20 }, CLAUDE, 240000);
 	const took = res(uMany).undone?.length ?? 0;
 	h.check(!err(uMany) && left < 20 && took === left && /Only \d+ of yours/.test(String(res(uMany).note ?? '')), `3. asked for 20, Claude takes back the ${left} it has left and says so (${took}; ${short(res(uMany).note ?? err(uMany))})`);
-	const uNone = await call('undo_last', {}, CLAUDE);
+	const uNone = await call('history', { action: 'undo' }, CLAUDE);
 	h.check(/nothing of yours left/i.test(String(res(uNone).note ?? '')) && !(res(uNone).undone?.length > 0), `3. then there is nothing of Claude's left to undo, said in words (${short(res(uNone))})`);
 	const sAfter = byCount(await stack());
 	h.check(sAfter.you === 3 && sAfter[CODE_BY] === 2, `3. none of that touched the person's steps or Claude Code's other steps (${short(sAfter)})`);

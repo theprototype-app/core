@@ -48,7 +48,7 @@ describe('the agent start page', () => {
 			'create_flow_nodes',
 			'create_behaviour',
 			'describe_node_types',
-			'undo_last'
+			'history'
 		])
 			expect(start, `the start page names ${name}`).toContain('`' + name);
 		const called = [...start.matchAll(/`([a-z]+(?:_[a-z]+)+)[` ]/g)].map((m) => m[1]);

@@ -53,7 +53,7 @@
 	}
 
 	// 113 row 7 (flag ai-together-3, Q8): the person's own "Undo <agent>'s steps" on an agent's group. Steps
-	// someone changed since stay (the confirm says how many); the agent still undoes only its own with undo_last.
+	// someone changed since stay (the confirm says how many); the agent still undoes only its own with history.
 	const together3 = together3On();
 	/** @param {any[]} entries */
 	const anyUndoable = (entries) => entries.some((e) => e.undoable && !e.undone);

@@ -26,7 +26,7 @@ The one page an agent, or the person setting one up, reads first. Everything bel
    [Code nodes](https://github.com/theprototype-app/core/blob/main/NODES.md#code-nodes).
 6. **Check, then say what changed.** Read the edit's `changed`; take a `screenshot` when the look
    matters. In a voice chat answer in one or two short sentences, with no uuids.
-7. **"Undo that" is `undo_last`.** It takes back your own last call (`count` for several). Every peer
+7. **"Undo that" is `history {action: "undo"}`.** It takes back your own last call (`count` for several). Every peer
    can undo your edits too: there is no private side channel.
 
 Units: Y is up, metres, radians (tool fields named in degrees say so). The ground is y = 0, so an object
@@ -80,7 +80,7 @@ and ask it to join your link. Claude Desktop starts the bridge in a folder of it
 folder it may read files from with `--allow-dir` (see *Local files* below).
 
 A small local model does better with a short list: `--tools basic` lists 16 tools (create, update, delete,
-group, duplicate, align, list_scene, probe, check_shapes, set_geometry / material / light / sky, undo_last,
+group, duplicate, align, list_scene, probe, check_shapes, set_geometry / material / light / sky, history,
 scene, what_can_you_do) plus connect and status, and names the rest in what_can_you_do. The list is the only
 thing that changes: every other tool still runs when called, with the same checks, and a failed call to one answers
 with its fields. A made-up tool name answers with the real one to use.
@@ -119,7 +119,7 @@ the tool catalog by `npm run catalog`, never edited by hand:
 | `hud` | Game HUD | `create`, `list`, `update`, `panel`, `select` |
 | `game_setup` | Game setup: spawn, play camera, levels, portals, checkpoints, loading, enemies, title screen, pause, saves, dialogue | `spawn`, `play_camera`, `levels`, `portal`, `checkpoint`, `loading`, `npc`, `title`, `pause`, `saves`, `dialogue` |
 | `timeline` | Timeline, clips and keys | `list`, `create`, `edit`, `keys`, `clips`, `play`, `clip_file`, `open` |
-| `undo_last` | Undo your last change |  |
+| `history` | Undo your last change |  |
 | `playtest` | Play the game as a test player |  |
 | `probe` | Read the ground and water under a point |  |
 | `rig` | Rig parts: aim, follow, limit and IK |  |
@@ -394,6 +394,7 @@ The `permission` rows today (made from the catalog):
 | `delete_objects` | free; more than 10 objects in all, counting what is inside each = prepare only |
 | `edit_shader` | free; the scene default ("scene") or a post graph ("post:…") = prepare only |
 | `files` | free; delete: a folder with files in it, or with the Deleted bin switched off = prepare only |
+| `history` | free; person: true, the person's own Undo / Redo = ask once |
 | `join_session` | prepare only |
 | `play_mode` | ask once |
 | `press_game` | ask once |
@@ -409,7 +410,6 @@ The `permission` rows today (made from the catalog):
 | `show` | ask once; a read (state, list, check) = free; guide marks = free; publish: the form is filled, never sent = prepare only; preference: a row of the prepare tier (a card asks, their Apply changes it) = prepare only; layout: applying one over unsaved Code tabs = prepare only; fullscreen and popout: a button for the person = prepare only |
 | `show_timeline` | free; a preview that looks through camera shots (it moves their view) = ask once |
 | `ui_tree` | ask once |
-| `undo_last` | free; press: the person's own Undo / Redo = ask once |
 | `update_objects` | free; uuid "scene": the session's Physics and Play settings, for everyone = prepare only; taking more than 10 objects out of view (hidden, scale 0, moved over 100 m) = prepare only |
 <!-- /catalog -->
 

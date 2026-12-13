@@ -10,7 +10,7 @@
 //      edges, one closed loop), then the scout's call; on the host the wall's top is 2 cm lower
 //   4  request 7, "add three loop cuts around the arm and pull the middle one out": one call, two ops; on the host
 //      three closed rings and the middle one 1.5 times as wide
-//   5  one call = one undo step on the host (undo_last), and a wrong mode changes nothing
+//   5  one call = one undo step on the host (history), and a wrong mode changes nothing
 // Run: e2e-slot --dev <tree> 8052 -- node tests/e2e/agent-mesh-words-110.test.cjs
 const path = require('path');
 const h = require('./helpers.cjs');
@@ -147,8 +147,8 @@ h.run(async () => {
 		h.check(same(ringAt(0), [[0.15, 0.15], [0.15, 0.15], [0.15, 0.15], [0.15, 0.15]]) && same(ringAt(0.25), [[0.1, 0.1], [0.1, 0.1], [0.1, 0.1], [0.1, 0.1]]) && same(ringAt(-0.5), [[0.1, 0.1], [0.1, 0.1], [0.1, 0.1], [0.1, 0.1]]), '4. on the host: the middle ring is 1.5 times as wide, its neighbours and the ends as they were');
 
 		console.log('\n=== 5. one undo step per call; a wrong mode changes nothing ===');
-		const undone = json(await call(B.client, 'undo_last'));
-		await h.eventually(() => onHost(A.page, armId), (o) => o?.triangles === 12 && same(o.max, [0.5, 0.1, 0.1]), '5. undo_last takes request 7 back whole on the host (both ops, one step): ' + short(undone).slice(0, 100), 20000);
+		const undone = json(await call(B.client, 'history'));
+		await h.eventually(() => onHost(A.page, armId), (o) => o?.triangles === 12 && same(o.max, [0.5, 0.1, 0.1]), '5. history takes request 7 back whole on the host (both ops, one step): ' + short(undone).slice(0, 100), 20000);
 		const bad = json(await call(B.client, 'edit_mesh', { object: armId, select: { mode: 'edge', normal: 'top' }, ops: [{ op: 'bevel', width: 0.05 }] }));
 		h.check(/select\.mode: "faces" \(the default\), "vertices" or "edges", got "edge"/.test(String(bad.error)), '5. a mode that does not exist is said, not read as faces: ' + short(bad.error));
 		await new Promise((r) => setTimeout(r, 1000));

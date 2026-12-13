@@ -28,7 +28,7 @@ import { meshRevHooks } from './meshGeoApply.js';
 const historyOf = new Map();
 // mesh-undo-agents: a step the history limits pushed off the stack must not live on in this map (a 100,000-triangle
 // edit holds about 16 MB: with the lines keeping them, the 256 MiB budget freed nothing for an agent's steps). The
-// line keeps an empty list: its Undo press still marks it, undo_last no longer counts it.
+// line keeps an empty list: its Undo press still marks it, history no longer counts it.
 onHistoryDrop((dropped) => {
 	const gone = new Set(dropped);
 	const redo = new Set(redoSteps());
@@ -45,7 +45,7 @@ const ownLines = (owner) => {
 };
 /** the undo steps of `owner`'s own calls @param {string} owner */
 const ownSteps = (owner) => new Set([...historyOf].filter(([id]) => lineOwner.get(id) === owner).flatMap(([, steps]) => steps));
-/** mesh-tools-tail: the calls undo_last took back that Redo can still bring back, oldest first: the line, its
+/** mesh-tools-tail: the calls history took back that Redo can still bring back, oldest first: the line, its
  * history entries (now on history's redo stack), whose call it was and when it was undone (local, never sent)
  * @type {{line: any, steps: any[], owner: string, at: number}[]} */
 const undoneCalls = [];
@@ -103,7 +103,7 @@ export function startAgentRecorder(opts = {}) {
 	});
 	setAiToolObserver((/** @type {string} */ tool, /** @type {any} */ args, /** @type {string | undefined} */ by, /** @type {string | undefined} */ owner) => {
 		if (opts.accept && !opts.accept(by, owner)) return;
-		// whose line it is, fixed when the call starts: undo_last and checkpoints take back only that caller's own
+		// whose line it is, fixed when the call starts: history and checkpoints take back only that caller's own
 		const callOwner = ownerOf(owner);
 		const label = typeof opts.name === 'function' ? opts.name(by) : opts.name;
 		const before = new Set(get(undoStack));
@@ -204,7 +204,7 @@ export function recordingThisCall(owner) {
 }
 
 /**
- * R6 `undo_last`: take back this agent's own last call(s). All or nothing: if a person has since edited
+ * R6 `history`: take back this agent's own last call(s). All or nothing: if a person has since edited
  * anything those calls touched, nothing is undone and the answer lists it.
  * @param {number} count
  * @returns {Promise<any>}
@@ -247,12 +247,12 @@ export async function undoLastCalls(count, opts = /** @type {{preview?: boolean,
 }
 
 /**
- * 107b H1: a preview's answer — what a plain undo_last would take back, or why it would refuse. Nothing changed.
+ * 107b H1: a preview's answer — what a plain history would take back, or why it would refuse. Nothing changed.
  * @param {{tool: string, text: string}[]} would @param {any[]} conflicts
  */
 export function previewAnswer(would, conflicts) {
 	if (conflicts.length) return { preview: true, wouldRefuse: true, conflicts, note: conflictWords(conflicts) };
-	return { preview: true, wouldUndo: would, count: would.length, note: 'Nothing changed yet. Call undo_last without preview to take ' + (would.length === 1 ? 'it' : 'these') + ' back.' };
+	return { preview: true, wouldUndo: would, count: would.length, note: 'Nothing changed yet. Call history {action: "undo"} without preview to take ' + (would.length === 1 ? 'it' : 'these') + ' back.' };
 }
 
 /** 107b H1: an agent call's own words for each step it made (the history list says "added 3 boxes", not "ran create_objects") */
@@ -393,7 +393,7 @@ function undoLine(line) {
 }
 
 /**
- * mesh-tools-tail `undo_last {redo: true}`: bring back this agent's OWN last undone call(s), newest undone first.
+ * mesh-tools-tail `history {redo: true}`: bring back this agent's OWN last undone call(s), newest undone first.
  * Only what history's Redo would do next: the call's steps must be the top of the redo stack (any newer change at
  * this tab cleared them), and nobody else may have changed the same objects since the undo. All or nothing per call.
  * @param {number} count @returns {Promise<any>}
@@ -417,7 +417,7 @@ export async function redoLastCalls(count, opts = /** @type {{preview?: boolean,
 		stack = stack.slice(0, -call.steps.length);
 		take.push(call);
 	}
-	if (!take.length) return { redone: [], note: 'There is nothing of yours to redo (only a call undo_last just took back, with no change since).' };
+	if (!take.length) return { redone: [], note: 'There is nothing of yours to redo (only a call history {action: "undo"} just took back, with no change since).' };
 	const conflicts = undoConflicts(
 		take.map((c) => ({ line: { ...c.line, at: c.at }, uuids: c.steps.reduce((set, s) => entryUuids(s, set), new Set(c.line.uuids ?? [])), local: [] })),
 		peerEditLog(),
@@ -447,7 +447,7 @@ export async function redoLastCalls(count, opts = /** @type {{preview?: boolean,
 
 /**
  * 104 C3: the scene was replaced (the person's `scene` tool): every recorded step addresses objects that are
- * gone, so undo_last and checkpoints end here. The lines stay in the log as a record.
+ * gone, so history and checkpoints end here. The lines stay in the log as a record.
  */
 export function sceneSwitched() {
 	undoneCalls.length = 0;

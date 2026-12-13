@@ -1,4 +1,4 @@
-// Roadmap 85 (owner's 85a additions) — undo_last, set_pivot, set_pivot, add_image END TO END: a REAL MCP
+// Roadmap 85 (owner's 85a additions) — history, set_pivot, set_pivot, add_image END TO END: a REAL MCP
 // stdio client spawns `tools/agent/src/cli.js mcp <link>`, the host approves, and every result is read back
 // on the HOST page (a second peer), where it has to be true:
 //   1  the four tools are listed, schemas verbatim from the host app's shared registry
@@ -6,7 +6,7 @@
 //   3  set_pivot: a group at the point on the host, its members in it, world poses kept; turning it swings them
 //   4  add_image: a canvas, base64 in chunks, a URL (a JPEG with a planted EXIF block comes back as pixels
 //      only), each in the host's library by hash; the hash goes on a material; SVG / http / a web page refused
-//   5  undo_last: takes back the last call on the host, count takes several, a person's later edit of the same
+//   5  history: takes back the last call on the host, count takes several, a person's later edit of the same
 //      object refuses with their name, one A8 line, per-line Undo works on the new tools
 //   6  the connector's shape (the agent in a PERSON's tab): Ctrl+Z-able edits by the person refuse it too
 //   7  a viewer's page refuses all four
@@ -19,7 +19,7 @@ const h = require('./helpers.cjs');
 const root = path.resolve(__dirname, '../..');
 const { startBridge, call, json, bounded } = require('./lib/agentBridge.cjs');
 const BASE = h.URL.replace(/\/+$/, '');
-const TOOLS = ['undo_last', 'set_pivot', 'set_pivot', 'add_image'];
+const TOOLS = ['history', 'set_pivot', 'set_pivot', 'add_image'];
 
 const read = (page, expr) =>
 	page.evaluate(
@@ -202,22 +202,22 @@ h.run(async () => {
 		noCors.close();
 		if (publicName && !reachable) h.sectionNotRun('the no-CORS row', 'deck-local', 'the browser cannot reach this machine on a free port (a remote / pc slot)');
 
-		console.log('\n=== 5. undo_last ===');
+		console.log('\n=== 5. history ===');
 		const a = await make('UndoMe', [6, 0.5, 0]);
-		const u1 = json(await call(B.client, 'undo_last', {}));
-		h.check(u1.undone?.length === 1 && /UndoMe/.test(u1.undone[0].text), 'undo_last names what it took back: ' + short(u1));
+		const u1 = json(await call(B.client, 'history', { action: 'undo' }));
+		h.check(u1.undone?.length === 1 && /UndoMe/.test(u1.undone[0].text), 'history names what it took back: ' + short(u1));
 		await h.eventually(() => onHost(A.page, a), (o) => o === null, '5. the object is gone from the host', 20000);
 
 		// a canvas add is one step too: its file goes to the bin on the host
 		const temp = json(await call(B.client, 'add_image', { name: 'temp', canvas: { width: 8, height: 8, background: '#123456' } }));
 		await h.eventually(() => inLibrary(A.page, temp.hash), (x) => x === true, '5. premise: the temp image reached the host', 40000);
-		const u2 = json(await call(B.client, 'undo_last', {}));
-		h.check(u2.undone?.length === 1, 'undo_last takes an image back: ' + short(u2));
+		const u2 = json(await call(B.client, 'history', { action: 'undo' }));
+		h.check(u2.undone?.length === 1, 'history takes an image back: ' + short(u2));
 		await h.eventually(() => inLibrary(A.page, temp.hash), (x) => x === false, '5. the image left the host\'s library', 40000);
 
 		const c1 = await make('One', [7, 0.5, 0]);
 		const c2 = await make('Two', [8, 0.5, 0]);
-		const u3 = json(await call(B.client, 'undo_last', { count: 2 }));
+		const u3 = json(await call(B.client, 'history', { action: 'undo', count: 2 }));
 		h.check(u3.count === 2, 'count: 2 takes back two: ' + short(u3));
 		await h.eventually(() => onHost(A.page, c1), (o) => o === null, '5. count: the first object is gone', 20000);
 		await h.eventually(() => onHost(A.page, c2), (o) => o === null, '5. count: the second too', 20000);
@@ -226,14 +226,14 @@ h.run(async () => {
 		await new Promise((r) => setTimeout(r, 200));
 		await exec('update_objects', { updates: [{ uuid: shared, position: [9, 3, 0] }] }); // the PERSON moves it
 		await new Promise((r) => setTimeout(r, 1500));
-		const u4 = json(await call(B.client, 'undo_last', {}));
+		const u4 = json(await call(B.client, 'history', { action: 'undo' }));
 		h.check(u4.refused === true && u4.conflicts?.[0]?.uuid === shared && /Shared/.test(u4.error) && !u4.error.includes(shared), '5. COUNTERFACTUAL: a person\'s later edit refuses it, in words: ' + String(u4.error).slice(0, 110));
 		h.check(!!(await onHost(A.page, shared)), '5. the object stayed');
 		h.check(near((await onHost(A.page, shared)).pos, [9, 3, 0]), '5. and the person\'s edit stands');
 
 		await h.eventually(
 			() => read(A.page, 'agentLog.agentLog'),
-			(l) => ['set_pivot', 'set_pivot', 'add_image', 'undo_last'].every((t) => (l || []).some((e) => e.tool === t)),
+			(l) => ['set_pivot', 'set_pivot', 'add_image', 'history'].every((t) => (l || []).some((e) => e.tool === t)),
 			'5. the host\'s A8 log has a line for each tool',
 			20000
 		);
@@ -286,9 +286,9 @@ h.run(async () => {
 		const uuid = made.created[0].uuid;
 		await new Promise((r) => setTimeout(r, 100));
 		await tools.executeAiTool('update_objects', { updates: [{ uuid, position: [0, 4, 0] }] }); // the person, by hand
-		const refused = await relayed('undo_last', {});
+		const refused = await relayed('history', { action: 'undo' });
 		window.__tp.test.v1.history.undo(); // their own step off the stack
-		const undone = await relayed('undo_last', {});
+		const undone = await relayed('history', { action: 'undo' });
 		await new Promise((r) => setTimeout(r, 500)); // the line lands a beat after the result
 		/** @type {any} */ let group;
 		window.__tp.test.v1.objectsGroup.subscribe((g) => (group = g))();
@@ -309,7 +309,7 @@ h.run(async () => {
 	);
 	const before = await A.page.evaluate(() => new Promise((r) => window.__tp.test.v1.objectsGroup.subscribe((g) => r(g.children.length))()));
 	for (const [tool, args] of [
-		['undo_last', {}],
+		['history', { action: 'undo' }],
 		['set_pivot', { updates: [{ uuid: 'x', at: [0, 0, 0] }] }],
 		['set_pivot', { objects: ['x'], at: [0, 0, 0] }],
 		['add_image', { canvas: { width: 4, height: 4, background: 'red' } }]

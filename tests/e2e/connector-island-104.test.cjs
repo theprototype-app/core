@@ -5,7 +5,7 @@
 //   2. A1 "on the ground": a box made at y 0 and a Campfire group stand on the ISLAND (they stood on the sea at 0.4 m);
 //      out at sea a box passes through the water
 //   3. A3 flatten through the assistant: pad {y, radius}; the host's terrain keeps 4,608 upward triangles (base: 800
-//      junk ones, no index) and still fills a top-view picture; undo_last brings back a whole island
+//      junk ones, no index) and still fills a top-view picture; history brings back a whole island
 //   4. A4 the default iso shot frames the content (the ocean is left out and named); subject "scene" frames it all
 //   5. A5 the Ocean row is water {preset, colours, level, surface, waves}, not its box colour; a screenshot answers
 //      frame: the picture in words
@@ -171,9 +171,9 @@ h.run(async () => {
 	const cover = topImg ? await coverOf(A.page, topImg) : 0;
 	// the land above the sea (the rim is under it now) is about a third of the framed square; the broken soup is a few %
 	h.check(cover > 0.15, '3. A3 pixels: the island still shows in a top-view picture framed on it (' + Math.round(cover * 100) + ' % of it differs from the corner colour)');
-	const back = await call('undo_last', {});
+	const back = await call('history', { action: 'undo' });
 	const undone = await terrainOf(A.page, T);
-	h.check(!back?.error && undone?.tris === 4608 && undone.up === 4608, '3. A3 undo_last brings back a whole island: ' + short(undone));
+	h.check(!back?.error && undone?.tris === 4608 && undone.up === 4608, '3. A3 history brings back a whole island: ' + short(undone));
 
 	// ---- 4. A4: the content, not the ocean -----------------------------------------------------------------------
 	const iso = await call('screenshot', { view: 'iso', size: 512 });

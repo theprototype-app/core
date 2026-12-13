@@ -18,7 +18,7 @@ function dispatch() {
 	const d = createDispatcher({
 		agent: {
 			tools: () => [
-				{ type: 'function', function: { name: 'undo_last', parameters: SCHEMA } },
+				{ type: 'function', function: { name: 'history', parameters: SCHEMA } },
 				{ type: 'function', function: { name: 'set_sky', parameters: { type: 'object', properties: {} } } }
 			],
 			exec: async (/** @type {string} */ tool, /** @type {any} */ _args, /** @type {any} */ call) => {
@@ -53,16 +53,16 @@ describe('a queued connector call keeps its own app', () => {
 	it('a call queued behind another app keeps its own connection, whoever calls after it', async () => {
 		const x = dispatch();
 		x.d.handle(/** @type {any} */ (frame('c1', 'set_sky', 'g_1'))); // Claude's call runs (held)
-		x.d.handle(/** @type {any} */ (frame('c2', 'undo_last', 'g_2', { press: 'undo' }))); // ChatGPT's waits behind it
+		x.d.handle(/** @type {any} */ (frame('c2', 'history', 'g_2', { action: 'undo', person: true }))); // ChatGPT's waits behind it
 		x.d.handle(/** @type {any} */ (frame('c3', 'status', 'g_1'))); // then Claude again (not queued)
-		x.d.handle(/** @type {any} */ (frame('c4', 'undo_last', 'g_1', { press: 'undo' }))); // and a Claude call queued last
+		x.d.handle(/** @type {any} */ (frame('c4', 'history', 'g_1', { action: 'undo', person: true }))); // and a Claude call queued last
 		await vi.waitFor(() => expect(x.ran.length).toBe(1));
 		x.release();
 		await vi.waitFor(() => expect(x.ran.length).toBe(3));
 		expect(x.ran.map((r) => [r.tool, r.call?.connection])).toEqual([
 			['set_sky', 'g_1'],
-			['undo_last', 'g_2'],
-			['undo_last', 'g_1']
+			['history', 'g_2'],
+			['history', 'g_1']
 		]);
 	});
 	it('a frame without a connection (a Worker before per-app grants) runs with none: the link\'s own app', async () => {

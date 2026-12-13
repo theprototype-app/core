@@ -20,8 +20,8 @@ export default [
 	},
 	{ line: 'Call status first: it says whether you may edit (a viewer can only look).', on: ['status'], standing: true },
 	{
-		line: 'When the person says "undo that" or "take that back", call undo_last; if it refuses, say who changed what.',
-		on: ['undo_last'],
+		line: 'When the person says "undo that" or "take that back", call history {action: "undo"}; if it refuses, say who changed what.',
+		on: ['history'],
 		standing: true
 	},
 	{

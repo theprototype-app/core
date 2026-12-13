@@ -77,10 +77,10 @@ check('join_session (86-fix N2) is listed as an edit that asks the person', c.to
 // 85a TB: the connector's families (owner tool budget 2026-11-01)
 {
 	const fine = (name, extra = {}) => annotate({ name, description: 'about ' + name + ', see set_pivot', inputSchema: { type: 'object', properties: { x: { type: 'number' } } }, ...extra });
-	const plain = [fine('list_scene'), fine('create_lathe'), fine('set_pivot'), fine('get_material'), fine('set_material'), fine('undo_last'), fine('import_file')];
+	const plain = [fine('list_scene'), fine('create_lathe'), fine('set_pivot'), fine('get_material'), fine('set_material'), fine('history'), fine('import_file')];
 	const v = connectorView(plain, ['import_file']);
 	const names = v.tools.map((t) => t.name);
-	check('TB: family members are replaced by their family, standalone + excluded tools stay', names.join() === 'list_scene,create_shape,edit_shape,set_look,undo_last,import_file');
+	check('TB: family members are replaced by their family, standalone + excluded tools stay', names.join() === 'list_scene,create_shape,edit_shape,set_look,history,import_file');
 	check('TB: a family lists only the actions whose tool exists', JSON.stringify(v.families.create_shape) === '{"lathe":"create_lathe"}' && Object.keys(v.families.set_look).join() === 'material,get_material');
 	const look = v.tools.find((t) => t.name === 'set_look');
 	// 2.0 connector-trim: every set_look action lists no fields (ASKED_FIRST); a described action (lathe) and a kept one (pivot) carry the tool's own
@@ -133,7 +133,7 @@ check('join_session (86-fix N2) is listed as an edit that asks the person', c.to
 		check('batch: create_shapes is said the connector\'s way', sayFamilyNames('use create_shapes or create_mesh') === "use create_shape {shapes: […]} or create_shape {action: 'mesh'}");
 		check('batch: a family with a batch keeps the other families required:[action]', withBatch.tools.find((t) => t.name === 'set_look').inputSchema.required.join() === 'action');
 	}
-	check('TB: the 22 published tools + undo_last are standalone', ['list_scene', 'create_objects', 'update_objects', 'delete_objects', 'group_objects', 'clear_scene', 'animate_parts', 'create_flow_nodes', 'update_flow_nodes', 'describe_node_types', 'create_behaviour', 'edit_behaviour', 'set_physics', 'create_joints', 'control_simulation', 'what_can_you_do', 'status', 'screenshot', 'wait_for_edit', 'join_session', 'where_are_users', 'undo_last'].every((n) => CONNECTOR_STANDALONE.includes(n)));
+	check('TB: the 22 published tools + history are standalone', ['list_scene', 'create_objects', 'update_objects', 'delete_objects', 'group_objects', 'clear_scene', 'animate_parts', 'create_flow_nodes', 'update_flow_nodes', 'describe_node_types', 'create_behaviour', 'edit_behaviour', 'set_physics', 'create_joints', 'control_simulation', 'what_can_you_do', 'status', 'screenshot', 'wait_for_edit', 'join_session', 'where_are_users', 'history'].every((n) => CONNECTOR_STANDALONE.includes(n)));
 	// 110 row 3: one family may open the same tool by two actions (create_shape vector and from_image = create_vector);
 	// two FAMILIES never share a tool (a call's family is still one), and a family member is never standalone
 	check('TB: no tool is in two families, and none is also standalone', (() => {
@@ -174,7 +174,7 @@ check('catalog.json carries the connector view: the 5 new names of 1.56 and ever
 	const v = committed.connector;
 	const names = v.tools.map((t) => t.name);
 	const fine = new Set(committed.tools.map((t) => t.name));
-	return ['create_shape', 'edit_shape', 'set_look', 'assets', 'undo_last'].every((n) => names.includes(n)) && Object.values(v.families).every((a) => Object.values(a).every((t) => fine.has(t))) && guidanceGaps(v).length === 0;
+	return ['create_shape', 'edit_shape', 'set_look', 'assets', 'history'].every((n) => names.includes(n)) && Object.values(v.families).every((a) => Object.values(a).every((t) => fine.has(t))) && guidanceGaps(v).length === 0;
 })());
 
 check('catalog.json: 85-scene adds hud + game_setup and set_look {sky, light, environment}', (() => {
@@ -546,7 +546,7 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 		const fake = { ...pins, [n0]: { ...pins[n0], description: 'not-the-hash' } };
 		check('diet: the pin catches a changed description with its brief untouched (counterfactual)', staleOf(fake).join() === n0);
 	}
-	check('diet: the connector\'s instructions keep the standing lines only, each still in a description', v.instructions.split('\n').length === 6 && /VOICE/.test(v.instructions) && /undo_last/.test(v.instructions) && /Call status first/.test(v.instructions) && guidanceGaps(v).length === 0 && committed.instructions.split('\n').length > 6);
+	check('diet: the connector\'s instructions keep the standing lines only, each still in a description', v.instructions.split('\n').length === 6 && /VOICE/.test(v.instructions) && /history/.test(v.instructions) && /Call status first/.test(v.instructions) && guidanceGaps(v).length === 0 && committed.instructions.split('\n').length > 6);
 }
 
 // 102b-publish (AI tier "prepare only, the person presses", claude:9 1 Dec; canonical cloud #563): the connector may run

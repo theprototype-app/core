@@ -5,7 +5,7 @@
 //   2  the flood: both agents edit the shared mesh back to back at the same time (and their own mesh now and then);
 //      every call answers (an edit or a refusal in words); once an agent's history is full its answers say how many
 //      of its steps are left; the person's steps are untouched; host and agents end on the same mesh
-//   3  undo_last still answers right: each agent takes back its own-mesh edit; taking back a shared-mesh edit the
+//   3  history still answers right: each agent takes back its own-mesh edit; taking back a shared-mesh edit the
 //      other agent edited after is refused in words (or done), never silent; the history list is inside 50 steps
 // Run: APP_URL=https://theprototype.app:<port>/ e2e-slot -- node tests/e2e/agent-mesh-undo-budget.test.cjs
 const path = require('path');
@@ -177,20 +177,20 @@ h.run(async () => {
 		h.check(arrays1 - arrays0 < 96 * MIB, `2. the person's tab keeps none of the agents' steps (+${((arrays1 - arrays0) / MIB).toFixed(0)} MiB)`);
 
 		// ---- 3 ------------------------------------------------------------------------------------------------
-		console.log('\n=== 3. undo_last answers right ===');
+		console.log('\n=== 3. history answers right ===');
 		for (const [i, B, own] of [[1, B1, own1], [2, B2, own2]]) {
-			const hist = json(await call(B, 'undo_last', { history: true }));
+			const hist = json(await call(B, 'history', { action: 'list' }));
 			const rows = hist.undo ?? [];
 			console.log(`    agent ${i} history: ${rows.length} steps (${short(rows[0], 160)})`);
 			h.check(rows.length >= 2 && rows.length <= 50, `3. agent ${i}: its history list holds its steps, inside 50 (${rows.length})`);
 			const before = await onHost(own);
-			const u = json(await call(B, 'undo_last', {}));
-			h.check(!u.error && u.undone?.length === 1 && /edit_mesh/.test(u.undone[0].tool), `3. agent ${i}: undo_last takes back its newest call, the edit of its own mesh (${short(u, 200)})`);
+			const u = json(await call(B, 'history', { action: 'undo' }));
+			h.check(!u.error && u.undone?.length === 1 && /edit_mesh/.test(u.undone[0].tool), `3. agent ${i}: history takes back its newest call, the edit of its own mesh (${short(u, 200)})`);
 			await h.eventually(() => onHost(own), (x) => x && before && x.sum !== before.sum, `3. agent ${i}: the host sees its own mesh go back`, 20000);
-			const shared = json(await call(B, 'undo_last', {}));
+			const shared = json(await call(B, 'history', { action: 'undo' }));
 			const said = shared.undone?.length === 1 || (typeof shared.error === 'string' && shared.error.length > 20);
 			h.check(said, `3. agent ${i}: taking back its newest edit of the shared mesh is done or refused in words (${short(shared, 240)})`);
-			const many = json(await call(B, 'undo_last', { count: 40 }));
+			const many = json(await call(B, 'history', { action: 'undo', count: 40 }));
 			const saidMany = Array.isArray(many.undone) && (many.undone.length > 0 ? many.undone.length <= 17 : typeof (many.error ?? many.note) === 'string');
 			h.check(saidMany, `3. agent ${i}: asked for 40, it answers with what it could take back or why not (${many.undone?.length} undone; ${short(many.note ?? many.error, 200)})`);
 		}

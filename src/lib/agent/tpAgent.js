@@ -518,7 +518,7 @@ export function createTpAgent(extra = {}) {
 			])
 		);
 	/** 107b F1: a person-tool call that makes a SCENE undo step (files {replace}) runs as every other connector edit does:
-	 * inside one history batch and under the action log's observer, so undo_last takes it back and sees it as the agent's
+	 * inside one history batch and under the action log's observer, so history takes it back and sees it as the agent's
 	 * own step (an unobserved entry read as "the person at this tab changed it" and blocked undoing the call before it)
 	 * @param {string} name @param {any} args @param {import('./agentCore.js').AgentCall} [call] the call's own app (1.88.1: by + owner per call) */
 	const personSceneEdit = async (name, args, /** @type {import('./agentCore.js').AgentCall | undefined} */ call) => {

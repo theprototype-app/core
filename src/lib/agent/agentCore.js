@@ -314,10 +314,10 @@ export function createAgentCore(deps) {
 		if (!READ_ONLY_TOOLS.has(real) && room && !room.withHost)
 			return { error: leftBehindRefusal(room.hostScene, room.following), refused: true, withHost: false };
 		const readOnly = READ_ONLY_TOOLS.has(real);
-		// 85 R6: undo_last takes steps back and makes none, and an open batch would keep the line of the
+		// 85 R6: history takes steps back and makes none, and an open batch would keep the line of the
 		// call just before it from settling (agentLogRecorder waits for "no batch open")
-		const batched = !readOnly && real !== 'undo_last';
-		// two-writers: an editing call is one turn (the other writer's call ends first; undo_last too: it moves steps)
+		const batched = !readOnly && real !== 'history';
+		// two-writers: an editing call is one turn (the other writer's call ends first; history too: it moves steps)
 		if (!readOnly && deps.turn) return deps.turn(call, real, () => work(name, args, call, real, readOnly, batched));
 		return work(name, args, call, real, readOnly, batched);
 	}
@@ -343,7 +343,7 @@ export function createAgentCore(deps) {
 				if (batched) {
 					try {
 						// mesh-undo-agents: the undo history is full and this call's step pushed the caller's own oldest
-						// ones off: the answer says so (how many of its steps undo_last can still take back)
+						// ones off: the answer says so (how many of its steps history can still take back)
 						const full = deps.endBatch('Agent: ' + real, call);
 						if (full && answer && typeof answer === 'object' && !Array.isArray(answer) && answer.undo === undefined)
 							answer.undo = { left: full.left, dropped: full.dropped, note: 'undo history full: your oldest step' + (full.dropped === 1 ? ' was' : 's were') + ' dropped' };

@@ -274,7 +274,7 @@ function committedTable() {
 /** The connector's families as the committed catalog has them: title, summary, actions, batch. */
 export const CONNECTOR_FAMILIES = committedTable();
 
-/** Connector tools that are not in a family: the 22 published ones + undo_last (1.56). A tool in none of these,
+/** Connector tools that are not in a family: the 22 published ones + history (1.56). A tool in none of these,
  * no family and not left out on purpose fails the generator: a new connector name needs an owner row. */
 export { CONNECTOR_STANDALONE };
 

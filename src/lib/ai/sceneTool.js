@@ -11,7 +11,7 @@
 //   · hosting with others -> the dialog ALWAYS shows, whatever the request said ("3 other people are here").
 //   · a guest -> refused: the session's world is the host's (Explorer's C13 rule, without its Leave route).
 // The switch is the person's Explorer Open (`travelToLevel`, a local replace: the page, and so the
-// connector, stays up); the answer tells the agent to read the scene again, and undo_last / checkpoints
+// connector, stays up); the answer tells the agent to read the scene again, and history / checkpoints
 // from before the switch end there (agentLogRecorder.sceneSwitched).
 //
 // 2.0 TEMP-02: `templates` lists the built-in starting scenes (the Templates window's Templates, Examples and
@@ -198,7 +198,7 @@ async function doSwitch(target, unsaved, by) {
 		opened: target.name,
 		...(saved ? { saved } : {}),
 		...(unsaved === 'discard' ? { discarded: here, keptInSessions: kept } : {}),
-		note: 'The scene changed: call list_scene before editing (every uuid from before is gone). undo_last and checkpoints from before the switch end here.'
+		note: 'The scene changed: call list_scene before editing (every uuid from before is gone). Your undo steps and checkpoints (history) from before the switch end here.'
 	};
 }
 
@@ -432,13 +432,13 @@ async function restoreAction(args, by, owner) {
 				if (r === 'applied') await switched();
 				return r === 'proposed'
 					? { restored: 'proposed', version: CHECKPOINT_PREFIX + v.id, note: 'Everyone in the session is asked to accept it; the scene changes for all when they have. Call list_scene after it applied.' }
-					: { restored: true, version: CHECKPOINT_PREFIX + v.id, note: 'The scene changed: call list_scene before editing (every uuid from before is gone). undo_last and checkpoints from before the switch end here.' };
+					: { restored: true, version: CHECKPOINT_PREFIX + v.id, note: 'The scene changed: call list_scene before editing (every uuid from before is gone). Your undo steps and checkpoints (history) from before the switch end here.' };
 			}
 			const lv = await import('../levels');
 			if (!crowd) {
 				if (!(await lv.restoreSceneVersion(v.name, v.hash))) return fail('that version could not be opened (its file may not be on this device yet: try again once it has arrived)');
 				await switched();
-				return { restored: true, scene: v.name, version: v.hash.slice(0, 12), note: 'The scene changed: call list_scene before editing (every uuid from before is gone). undo_last and checkpoints from before the switch end here.' };
+				return { restored: true, scene: v.name, version: v.hash.slice(0, 12), note: 'The scene changed: call list_scene before editing (every uuid from before is gone). Your undo steps and checkpoints (history) from before the switch end here.' };
 			}
 			// with others in the scene a local load does not hold (the room re-syncs its live objects back), so the row's
 			// rule: the restore is the room's PROPOSAL, a session load everybody accepts; the pointer moves when it applies
@@ -482,7 +482,7 @@ async function proposeVersion(v, lv) {
 	return { restored: 'proposed', scene: v.name, version: v.hash.slice(0, 12), note: 'Everyone in the scene is asked to accept it (a session load); it applies for all when they have, and the version becomes the current one. The scene on screen was kept as a version first.' };
 }
 
-/** the agent log's scene-switch line (undo_last ends at a switch) */
+/** the agent log's scene-switch line (history ends at a switch) */
 async function switched() {
 	debug.opened++;
 	try {

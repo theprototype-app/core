@@ -252,11 +252,11 @@ describe('an animated object is read at its authored pose', () => {
 	});
 });
 
-describe('undo_last', () => {
+describe('history', () => {
 	it('the undo itself answers what it put back', () => {
 		const a = box('Box');
 		call('update_objects', { updates: [{ uuid: a.uuid }] }, () => a.position.setX(2), { updated: [{ uuid: a.uuid, ok: true }] }, { owner: 'c1' });
-		const r = call('undo_last', {}, () => a.position.setX(0), { undone: [{ tool: 'update_objects', text: 'moved Box' }], count: 1 }, { owner: 'c1' });
+		const r = call('history', { action: 'undo' }, () => a.position.setX(0), { undone: [{ tool: 'update_objects', text: 'moved Box' }], count: 1 }, { owner: 'c1' });
 		expect(r.changed.say).toBe('Box: moved by [-2, 0, 0] m');
 	});
 
@@ -266,20 +266,20 @@ describe('undo_last', () => {
 		const made = call('create_objects', { objects: [{}] }, () => box('Lamp', 5), (m) => ({ created: [{ uuid: m.uuid }] }), { owner: 'c1' });
 		expect(made.changed.added).toBe(1);
 		const preview = { preview: true, wouldUndo: [{ tool: 'create_objects', text: 'created 1 object (Lamp)' }, { tool: 'update_objects', text: 'moved Box' }], count: 2 };
-		const r = call('undo_last', { preview: true, count: 2 }, null, preview, { owner: 'c1' });
+		const r = call('history', { action: 'undo', preview: true, count: 2 }, null, preview, { owner: 'c1' });
 		expect(r.changed.preview).toBe(true);
 		expect(r.changed.say).toBe('if undone: Lamp: removed; Box: moved by [-2, 0, 0] m');
 		expect([r.changed.added, r.changed.removed]).toEqual([0, 1]);
 		expect(a.position.x).toBe(2);
 		// another caller's preview sees none of it
-		expect('changed' in call('undo_last', { preview: true }, null, preview, { owner: 'c2' })).toBe(false);
+		expect('changed' in call('history', { action: 'undo', preview: true }, null, preview, { owner: 'c2' })).toBe(false);
 	});
 
 	it('after a real undo the kept call is gone: the next preview does not offer it again', () => {
 		const a = box('Box');
 		call('update_objects', { updates: [{ uuid: a.uuid }] }, () => a.position.setX(2), { updated: [{ uuid: a.uuid, ok: true }] });
-		call('undo_last', {}, () => a.position.setX(0), { undone: [{ tool: 'update_objects', text: 'moved Box' }], count: 1 });
-		const r = call('undo_last', { preview: true }, null, { preview: true, wouldUndo: [{ tool: 'update_objects', text: 'x' }], count: 1 });
+		call('history', { action: 'undo' }, () => a.position.setX(0), { undone: [{ tool: 'update_objects', text: 'moved Box' }], count: 1 });
+		const r = call('history', { action: 'undo', preview: true }, null, { preview: true, wouldUndo: [{ tool: 'update_objects', text: 'x' }], count: 1 });
 		expect('changed' in r).toBe(false);
 	});
 });

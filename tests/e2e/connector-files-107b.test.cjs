@@ -11,7 +11,7 @@
 //      folder; next / previous walk it in the Explorer's order and stop at the ends; back; a .tpscene is refused; B
 //      has no Preview
 //   5. files replace: the model of a placed object swapped for another Library model, the same uuid on A and B, the
-//      geometry changed on B; one undo_last puts the old model back on B
+//      geometry changed on B; one history puts the old model back on B
 //   6. prefab: tags, move, rename, list; update from an object brings its copies in the scene along (one undo step)
 // Nothing here asserts on a frame: both pages stop drawing once B has the scene (the 206b94a5 pattern).
 // Run: APP_URL='https://localhost:7390/' npm run e2e -- connector-files-107b
@@ -244,8 +244,8 @@ h.run(async () => {
 	const rp = await call('files', { action: 'replace', object: target, path: 'tank.glb' });
 	h.check(rp?.sameObject === true && rp.object === target && rp.with === 'tank.glb', `replace keeps the object (${short(rp)})`);
 	await h.eventually(() => verts(B, target), (n) => n > 0 && n !== v0, 'B: the same uuid, the new model', 20000);
-	const u = await call('undo_last', {});
-	h.check(u?.undone?.length === 1, `one undo_last takes the replace back (${short(u)})`);
+	const u = await call('history', { action: 'undo' });
+	h.check(u?.undone?.length === 1, `one history takes the replace back (${short(u)})`);
 	await h.eventually(() => verts(B, target), (n) => n === v0, 'B: the old model is back', 20000);
 	const notFile = await call('files', { action: 'replace', object: target, path: 'Scripts/score.js' });
 	h.check(/not a 3D model/.test(errOf(notFile)), `a script is not a model (${short(notFile)})`);

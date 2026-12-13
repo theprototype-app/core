@@ -79,7 +79,7 @@ export default [
 	'water',
 	'place_sound',
 	'set_music',
-	'undo_last',
+	'history',
 	'set_pivot',
 	'add_image',
 	'inspect_runtime',

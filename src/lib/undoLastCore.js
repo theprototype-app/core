@@ -1,4 +1,4 @@
-// Roadmap 85 R6 — `undo_last`, the PURE half (imports nothing; the unit layer runs it).
+// Roadmap 85 R6 — `history`, the PURE half (imports nothing; the unit layer runs it).
 //
 // A voice client cannot see each call, so "undo that" has to mean the agent's own last tool call and
 // nothing else. One call is already one undo step (agentCore's batch), and the recorder keeps each A8
@@ -8,7 +8,7 @@
 //   · WHO GOT THERE FIRST: a person who has since edited one of those objects wins. Undoing would write
 //     the state from before their edit over it, so the whole call is refused and the list says why.
 
-/** the most calls one undo_last takes back */
+/** the most calls one history takes back */
 export const UNDO_LAST_MAX = 20;
 
 /** @param {any} v @returns {number} 1..UNDO_LAST_MAX */
@@ -130,7 +130,7 @@ export function linesSince(log, me, since, stepsOf, stack) {
 }
 
 /**
- * 113 row 7 (Q8): the person's own "Undo <agent>'s steps". Unlike undo_last (all or nothing), the steps others
+ * 113 row 7 (Q8): the person's own "Undo <agent>'s steps". Unlike history (all or nothing), the steps others
  * changed since STAY and the clean ones go: each of the agent's lines (undoable, not undone) is checked on its own,
  * by the same rule as a refusal (another peer's later edit of what it touched, or a later step on this tab's stack
  * that is not an agent's own).

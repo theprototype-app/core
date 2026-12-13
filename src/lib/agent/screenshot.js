@@ -495,14 +495,14 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 		if (!through) return refuse('view camera: ' + opts.uuid + ' is not a camera in the scene (list_scene shows the cameras)');
 		if (opts.aspect === undefined || opts.aspect === null) opts = { ...opts, aspect: co.aspectRatio(co.cameraSpec(through).aspect) || canvasAspect };
 	}
-	// 110 (110-data-eyes-2): compare "undo" = the last AI edit undo_last would take back, framed on what it changed
+	// 110 (110-data-eyes-2): compare "undo" = the last AI edit history {action: "undo"} would take back, framed on what it changed
 	/** @type {any} */
 	let compare = null;
 	if (/** @type {any} */ (opts).compare === 'undo') {
 		// handed in by tpAgent like uvPicture (changedProbe is in the tool chunk; an import here would split it)
 		if (!deps.lastChange) return refuse('compare "undo" is answered by an agent or a connector tab only');
 		compare = deps.lastChange();
-		if (!compare) return refuse('compare "undo": no AI edit in this tab to compare yet (undo_last has nothing to take back)');
+		if (!compare) return refuse('compare "undo": no AI edit in this tab to compare yet (history {action: "undo"} has nothing to take back)');
 		const there = compare.objects.filter((/** @type {any} */ o) => o.after && group?.getObjectByProperty?.('uuid', o.uuid)).map((/** @type {any} */ o) => o.uuid);
 		const aimed = opts.uuid || (Array.isArray(opts.uuids) && opts.uuids.length) || opts.camera || opts.view;
 		if (!aimed && there.length) opts = { ...opts, view: 'focus', uuids: there, margin: opts.margin ?? 1.6 };

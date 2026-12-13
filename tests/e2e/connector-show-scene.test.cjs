@@ -8,7 +8,7 @@
 //   scene 6. list: the scenes + which is open + unsaved
 //         7. unsaved + nothing said -> the person's dialog; Cancel = nothing changed (counterfactual for the guard)
 //         8. unsaved: "save" -> no dialog, saved through the normal save path, opened; the connector still answers,
-//            list_scene sees the new scene, undo_last has nothing from before the switch
+//            list_scene sees the new scene, history has nothing from before the switch
 //         9. new: makes and opens an empty scene; a taken name is refused
 //        10. a guest and a viewer are refused; list still reads
 //        11. hosting with someone connected: the dialog shows even with unsaved: "discard"
@@ -192,8 +192,8 @@ h.run(async () => {
 	h.check(st?.type === 'result', `the connector survives the switch: status answers (${short(st).slice(0, 120)})`);
 	const lsc = await call('list_scene', {}, 'read');
 	h.check(!JSON.stringify(lsc?.result ?? {}).includes('Unsaved ball'), 'list_scene sees Harbour, not Island');
-	const un = await call('undo_last', {});
-	h.check(/nothing of yours left/i.test(JSON.stringify(un)), `undo_last ends at the switch (${short(un)})`);
+	const un = await call('history', { action: 'undo' });
+	h.check(/nothing of yours left/i.test(JSON.stringify(un)), `history ends at the switch (${short(un)})`);
 	await page.evaluate(() => window.__tp.test.v1.sceneTool.sceneToolResetForTest());
 	const isl = await page.evaluate(() => window.__tp.test.v1.projectManifest.manifestSceneNames());
 	h.check(isl.includes('Island'), `Island was saved into the project (${JSON.stringify(isl)})`);

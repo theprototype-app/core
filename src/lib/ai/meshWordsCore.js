@@ -1232,8 +1232,8 @@ const OP_OTHER_NAMES = /** @type {Record<string, string>} */ ({
 	remove: '{"op": "delete"}',
 	loopcut: '{"op": "loop_cut", "around": "y", "cuts": 1}',
 	cut: '{"op": "loop_cut", "around": "y", "cuts": 1} or bisect {point, normal}',
-	undo: 'undo is its own tool, undo_last; to repair an edit that is not yours: describe_node_types {recipe: "undo-extrude"}',
-	revert: 'undo is its own tool, undo_last; to repair an edit that is not yours: describe_node_types {recipe: "undo-extrude"}'
+	undo: 'undo is its own tool, history {action: "undo"}; to repair an edit that is not yours: describe_node_types {recipe: "undo-extrude"}',
+	revert: 'undo is its own tool, history {action: "undo"}; to repair an edit that is not yours: describe_node_types {recipe: "undo-extrude"}'
 });
 
 /** @param {string} s */

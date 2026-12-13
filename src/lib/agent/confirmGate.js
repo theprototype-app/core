@@ -156,7 +156,7 @@ function pendingResult(ask) {
 		summary: ask.summary,
 		note:
 			'Nothing has changed yet: ' +
-			(ask.tool === 'undo_last' ? 'going back to a checkpoint undoes work other people can see' : 'this changes the whole scene\'s look') +
+			(ask.tool === 'history' ? 'going back to a checkpoint undoes work other people can see' : 'this changes the whole scene\'s look') +
 			', so the host was asked (Allow / Deny). Call this tool again with {"confirmId": "' +
 			ask.id +
 			'", "wait": 30} to get the answer: it applies the moment they press Allow.'
@@ -168,7 +168,7 @@ function pendingResult(ask) {
  * @param {string} tool @param {string} summary
  */
 export function askLine(tool, summary) {
-	return tool === 'undo_last' ? ' wants to ' + summary : ' wants to change the whole scene: ' + summary;
+	return tool === 'history' ? ' wants to ' + summary : ' wants to change the whole scene: ' + summary;
 }
 
 /** team-demo-fixes: the owner's card, short and plain: "Blender was asked by Builder to clear the whole scene."

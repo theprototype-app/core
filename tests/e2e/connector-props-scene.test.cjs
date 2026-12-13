@@ -2,7 +2,7 @@
 // with a second tab in the session. For each area (one table row each): read, write, undo, and the second tab sees it.
 //   1. scene world (Configure Scene ▸ Physics): describe "scene"; an all-wrong set asks nobody and says the range;
 //      a good set asks the person first (Allow / Deny, set_sky's question) and applies only on the re-call after
-//      Allow; B gets the same scenephysics message; undo_last puts it back on both; Deny changes nothing.
+//      Allow; B gets the same scenephysics message; history puts it back on both; Deny changes nothing.
 //   2. scene play (Configure Scene ▸ Play): reach, flying (the Inspector's locomotion), the banner, moments refused
 //      (read-only), one undo step for the whole set.
 //   3. camera objects: create_objects kind camera (the Add menu's command, B builds it), describe lists camera.*,
@@ -58,7 +58,7 @@ h.run(async () => {
 	const short = (x) => JSON.stringify(x).slice(0, 700);
 	const row = (res) => res?.updated?.[0] ?? res;
 	const field = (desc, path) => desc?.areas?.flatMap((a) => a.fields).find((f) => f.path === path);
-	const undo = () => call('undo_last', {});
+	const undo = () => call('history', { action: 'undo' });
 
 	// ---- 1: the scene's physics world ----------------------------------------------------------------------------
 	console.log('\n=== 1. scene world ===');
@@ -84,7 +84,7 @@ h.run(async () => {
 	h.check(a1.gravity === -3 && a1.ground.height === 0.5 && a1.knock.enabled === true, '1. A holds it');
 	await h.eventually(() => phys(B), (s) => s.gravity === -3 && s.ground.height === 0.5 && s.knock.enabled === true, '1. B gets it (the Inspector\'s scenephysics message)', 10000);
 	const u1 = await undo();
-	h.check(!u1?.error, '1. undo_last: ' + short(u1));
+	h.check(!u1?.error, '1. history: ' + short(u1));
 	a1 = await phys(A);
 	h.check(a1.gravity === -9.81 && a1.ground.height === 0 && a1.knock.enabled === false, '1. undo puts every touched key back in ONE step: ' + short({ g: a1.gravity, h: a1.ground.height, k: a1.knock.enabled }));
 	await h.eventually(() => phys(B), (s) => s.gravity === -9.81 && s.ground.height === 0, '1. ... on B too', 10000);

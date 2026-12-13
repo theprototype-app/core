@@ -11,7 +11,7 @@
 // PINNED at ask until it leaves or the host grants again: the invite's level does not come back for it.
 // FAIL CLOSED: no record, no invite id, a dead invite, a tool outside the tables, an unknown level / duration, a time
 // that is not a finite number, a wall clock seen to go backwards = ask.
-// Never covered, by any level: undo_last (undo, a plan, a mass delete ride it), the relay question, the Chat question,
+// Never covered, by any level: history (undo, a plan, a mass delete ride it), the relay question, the Chat question,
 // a reference image's picture. They never reach `allows` with a covered tool name, and the tables do not list them.
 
 import { LOOK_GRANT_KINDS, LOOK_KIND_WORDS, lookKindOf, LOOK_KIND_OF_TOOL } from './confirmCore.js';

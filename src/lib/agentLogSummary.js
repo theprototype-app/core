@@ -64,18 +64,19 @@ export function summarizeToolCall(tool, args, result, nameOf = () => '') {
 	if (tool === 'import_file' && result?.partial) return null; // 66 S4b: a chunk of an upload is not an action
 	// 102b: the plan, the person's answer, and a whole turn taken back each get a line (plan, answer, result)
 	const planAnswer = result?.status === 'ok' || result?.status === 'change' || (result?.cancelled === true && result?.answer === 'No');
-	if (tool === 'undo_last' && (args?.plan !== undefined || planAnswer) && result && typeof result === 'object') {
+	if (tool === 'history' && (args?.plan !== undefined || planAnswer) && result && typeof result === 'object') {
 		const said = String(result.plan ?? result.summary ?? '').slice(0, 300);
 		if (result.needsConfirm && !result.reused) return said ? 'proposed a plan: ' + said : null;
 		if (result.ok === true) return 'the person said OK to the plan' + (result.turn ? ' (' + String(result.turn).slice(0, 40) + ')' : '');
 		if (result.change === true) return 'the person asked for a change to the plan';
 		if (result.cancelled === true) return 'the person said no to the plan';
 	}
-	if (tool === 'undo_last' && typeof result?.turn === 'string' && typeof result?.restored === 'string' && arr(result.undone).length)
+	if (tool === 'history' && typeof result?.turn === 'string' && typeof result?.restored === 'string' && arr(result.undone).length)
 		return 'took back the whole turn “' + result.turn.slice(0, 40) + '” (' + count(arr(result.undone).length, 'call') + ')';
 	if (result?.needsConfirm || result?.alreadyApplied) return null; // 85: a question so far, or a repeat of an answered one — the call that applied it has the line
 	const failed = !result || typeof result !== 'object' || (result.error && !result.created && !result.updated);
-	if (failed) return 'tried ' + tool.replace(/_/g, ' ') + ' — ' + String(result?.error ?? 'it failed').slice(0, 80);
+	// 2.0 AGEN-25: history's line names its action ("tried history undo")
+	if (failed) return 'tried ' + tool.replace(/_/g, ' ') + (tool === 'history' && typeof args?.action === 'string' ? ' ' + args.action.slice(0, 12) : '') + ' — ' + String(result?.error ?? 'it failed').slice(0, 80);
 	switch (tool) {
 		case 'create_objects': {
 			// build-one-call: a whole build (name -> uuid maps)
@@ -162,7 +163,7 @@ export function summarizeToolCall(tool, args, result, nameOf = () => '') {
 		case 'edit_mesh': {
 			const row = arr(result.updated)[0];
 			// 110-mesh-session: a session closed (Done) is a step: the session's edits sealed into one undo entry, which
-			// this line then owns (undo_last takes it back). A note-only answer (the local agent) closes nothing.
+			// this line then owns (history takes it back). A note-only answer (the local agent) closes nothing.
 			if (!row && args?.session === 'close' && result.session?.open === false && /closed/.test(String(result.note ?? ''))) {
 				const on = nameOf(String(result.object ?? args?.object ?? ''));
 				return 'closed Edit Mesh' + (on ? ' on ' + on : '') + ' (Done)';
@@ -271,7 +272,7 @@ export function summarizeToolCall(tool, args, result, nameOf = () => '') {
 			const fired = arr(result.fired).length;
 			return 'playtested (' + count(arr(result.steps).length, 'step') + ', ' + count(fired, 'node') + ' fired)';
 		}
-		case 'undo_last': {
+		case 'history': {
 			// 85b R6b: checkpoints
 			if (result.saved && typeof result.checkpoint === 'string') return 'saved checkpoint “' + result.checkpoint.slice(0, 40) + '”';
 			if (result.checkpoints) return null;

@@ -563,13 +563,13 @@ async function prefabLibraryTool(mode, args) {
 		if (sources.length) await links.updateInstances(p.id, { uuids: sources, fallback, quiet: true });
 		showToast('Updated "' + p.name + '" from ' + uuids.length + ' object' + (uuids.length === 1 ? '' : 's'), before ? [{ label: 'Undo', action: () => void pf.restorePrefabBytes(before) }] : undefined);
 		out.updatedFrom = uuids.length;
-		out.undoOnScreen = 'The person has an Undo on their screen for the prefab itself (a library edit, not in undo_last).';
+		out.undoOnScreen = 'The person has an Undo on their screen for the prefab itself (a library edit, not in history).';
 	}
 	const others = links.prefabInstances(p.id).filter((o) => !uuids.includes(o.uuid)).map((o) => o.uuid);
 	if (how) {
 		const r = others.length ? await links.updateInstances(p.id, { uuids: others, fallback, reset: how === 'reset', quiet: true }) : { updated: 0, overrides: 0, total: 0 };
 		out.instances = { updated: r.updated, ...(r.overrides ? { overridesKept: r.overrides } : {}), reset: how === 'reset' };
-		if (r.updated) out.note = 'The copies in the scene changed for everyone: one undo step (undo_last).';
+		if (r.updated) out.note = 'The copies in the scene changed for everyone: one undo step (history {action: "undo"}).';
 	} else if (others.length) out.otherInstances = others.length + ' other cop' + (others.length === 1 ? 'y' : 'ies') + ' in the scene still show the old version: mode "update" with instances: "update" brings them along';
 	return out;
 }

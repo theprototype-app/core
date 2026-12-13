@@ -134,10 +134,10 @@ h.run(async () => {
 		h.check(worst(after.world, want) < 1e-4 && worst(after.world, wantLocalFrame) > 0.05, `5. the world frame, not the object's (world ${worst(after.world, want).toExponential(2)}, object-frame answer off by ${worst(after.world, wantLocalFrame).toFixed(3)}): ${short(e.error ?? e.updated?.[0]?.ops)}`);
 
 		console.log('\n=== 6. one undo step per shear ===');
-		const u = json(await call(B.client, 'undo_last', {}));
+		const u = json(await call(B.client, 'history', { action: 'undo' }));
 		await h.eventually(() => meshOnHost(A.page, tId), (o) => !!o && worst(o.local, before.local) < 1e-6, '6. premise: the undo reached the host', 20000);
 		after = await meshOnHost(A.page, tId);
-		h.check(u.undone?.length === 1 && worst(after.local, before.local) < 1e-6, `6. undo_last takes the shear back in one step, the mesh is as it was (${short(u.undone)})`);
+		h.check(u.undone?.length === 1 && worst(after.local, before.local) < 1e-6, `6. history takes the shear back in one step, the mesh is as it was (${short(u.undone)})`);
 
 		console.log('\n=== 7. refusals change nothing ===');
 		before = await meshOnHost(A.page, tId);

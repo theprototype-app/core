@@ -143,7 +143,7 @@ h.run(async () => {
 		await h.eventually(() => boneDir(P, 'Ana', 'mixamorigLeftArm', 'mixamorigLeftForeArm'), down, `${who}: the left arm comes down`, 60000);
 		h.check(up(await boneDir(P, 'Ana', 'mixamorigRightArm', 'mixamorigRightForeArm')), `${who}: the wave the first call made is kept`);
 	}
-	const undo = await ex('undo_last', {});
+	const undo = await ex('history', { action: 'undo' });
 	h.check(!undo?.error, `Claude's undo takes one call back (${JSON.stringify(undo).slice(0, 160)})`);
 	for (const [P, who] of [[A.page, 'A'], [B.page, 'B']]) {
 		await h.eventually(() => boneDir(P, 'Ana', 'mixamorigLeftArm', 'mixamorigLeftForeArm'), (d) => along(d, [1, 0, 0]), `${who}: the undo puts the left arm back level`, 30000);
@@ -174,7 +174,7 @@ h.run(async () => {
 	const loco = await ex('animate_parts', { action: 'locomotion', object: 'Knight' });
 	h.check(loco?.ok === true && loco.states?.includes('Move'), `the Locomotion preset (${JSON.stringify(loco).slice(0, 240)})`);
 	for (const [P, who] of [[A.page, 'A'], [B.page, 'B']]) await h.eventually(() => facts(P, 'Knight'), (f) => f?.graph, `${who}: the Knight has the states graph`, 30000);
-	await ex('undo_last', {});
+	await ex('history', { action: 'undo' });
 	for (const [P, who] of [[A.page, 'A'], [B.page, 'B']]) await h.eventually(() => facts(P, 'Knight'), (f) => f && !f.graph, `${who}: one undo takes the whole preset back`, 30000);
 
 	// ---- 6. a character prefab ----------------------------------------------------------------------------------
@@ -190,7 +190,7 @@ h.run(async () => {
 	}
 	const cf = await facts(A.page, copy);
 	h.check(cf.refs.includes('Pose') && cf.clips.includes(kick.clip), `the copy keeps its clips (${cf.refs.join(', ')} | ${cf.clips.join(', ')})`);
-	await ex('undo_last', {});
+	await ex('history', { action: 'undo' });
 	for (const [P, who] of [[A.page, 'A'], [B.page, 'B']]) await h.eventually(() => facts(P, copy), (f) => !f, `${who}: one undo takes the placed copy away`, 30000);
 	if (O) {
 		const errs = h.pageErrors(O).filter((e) => !/WebGL|GPU|ResizeObserver/i.test(e));

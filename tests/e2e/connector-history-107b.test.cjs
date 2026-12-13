@@ -1,9 +1,9 @@
 // 107b H1 — HISTORY AND CHANGES through a real connector tab (the fake relay), with a second person in the session.
-//   1. every step on the person's stack says what / who / when: undo_last {history} lists Claude's call and the
+//   1. every step on the person's stack says what / who / when: history {history} lists Claude's call and the
 //      person's own hand edits (a rename, a scene physics change), newest first; nothing new on the wire
 //   2. hand edits get ONE undo step: a gravity scrub (three writes) and an exposure change; Ctrl+Z puts them back
 //      here and on Ana's tab
-//   3. preview says what undo_last would take back and changes nothing
+//   3. preview says what history would take back and changes nothing
 //   4. press: the person's own Undo asks first (its own first-use question); This time runs it; it is listed in
 //      Settings > Privacy (showGrants) and revoke asks again
 //   5. THE PROOF ROW: Ana moves the Crate; pressing Undo of the person's rename of it is refused, names Ana, and
@@ -46,7 +46,7 @@ h.run(async () => {
 	await page.evaluate(() => { const s = window.__tp.test.v1; s.showGrants.revokeAllGrants(); s.showGrants.sessionAnswers.clear(); s.history.undoStack.set([]); });
 
 	const hello = relay.frames.find((x) => x.f.type === 'hello')?.f;
-	h.check(hello?.tools?.includes('undo_last') && hello?.tools?.includes('wait_for_edit'), 'the connector tab answers undo_last and wait_for_edit');
+	h.check(hello?.tools?.includes('history') && hello?.tools?.includes('wait_for_edit'), 'the connector tab answers history and wait_for_edit');
 
 	// ---- 1 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 1. the list in words ===');
@@ -57,7 +57,7 @@ h.run(async () => {
 	const sentBefore = await page.evaluate(() => window.__tp.test.v1.wireStats?.()?.sent ?? null);
 	await page.evaluate((u) => window.__tp.test.v1.objectActions.renameObject(u, 'Big crate'), uuid);
 	await h.eventually(() => objOf(B, uuid), (o) => o?.name === 'Big crate', 'Ana sees the rename', 15000);
-	const hist = await call('undo_last', { history: true });
+	const hist = await call('history', { action: 'list' });
 	const rows = hist?.result?.undo ?? [];
 	h.check(rows[0]?.what === 'renamed Crate to Big crate' && rows[0]?.by === 'you', `the newest step is the person's rename, by "you" (${short(rows[0])})`);
 	h.check(/Claude/.test(rows[1]?.by ?? '') && rows[1]?.id, `under it, Claude's create_objects with its app name (${short(rows[1])})`);
@@ -83,7 +83,7 @@ h.run(async () => {
 
 	// ---- 3 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 3. preview ===');
-	const pv = await call('undo_last', { preview: true });
+	const pv = await call('history', { action: 'undo', preview: true });
 	// Claude's create is under the person's rename of the Crate: its own undo would refuse, and the preview says so
 	h.check(pv?.result?.preview === true && pv.result.wouldRefuse === true && pv.result.conflicts?.[0]?.name === 'Big crate', `preview says Claude's undo would refuse over the person's rename (${short(pv)})`);
 	h.check((await objOf(A, uuid))?.name === 'Big crate', 'and changes nothing');
@@ -91,22 +91,22 @@ h.run(async () => {
 	// ---- 4 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 4. the person\'s own Undo: its own question ===');
 	await page.evaluate((u) => window.__tp.test.v1.objectActions.renameObject(u, 'Huge crate'), uuid);
-	const q = await call('undo_last', { press: 'undo' });
+	const q = await call('history', { action: 'undo', person: true });
 	h.check(q?.result?.needsConfirm === true && /Undo/.test(q.result.summary ?? ''), `the first press asks the person (${short(q)})`);
 	h.check((await objOf(A, uuid))?.name === 'Huge crate', 'nothing is undone while it asks');
 	h.check((await press('This time')) !== 'none', 'the person answers This time');
-	const r4 = await call('undo_last', { press: 'undo', confirmId: q?.result?.confirmId, wait: 10 });
+	const r4 = await call('history', { action: 'undo', person: true, confirmId: q?.result?.confirmId, wait: 10 });
 	h.check(r4?.result?.undone?.[0]?.what === 'renamed Big crate to Huge crate', `This time: the rename is undone (${short(r4)})`);
 	await h.eventually(() => objOf(B, uuid), (o) => o?.name === 'Big crate', 'for Ana too', 10000);
 	const grants = await page.evaluate(() => window.__tp.test.v1.showGrants.showGrants());
 	h.check(grants.some((g) => g.kind === 'undo' && g.answer === 'this time' && /Undo and Redo/.test(g.what)), `Settings > Privacy lists it (${short(grants)})`);
-	const redo = await call('undo_last', { press: 'redo' });
+	const redo = await call('history', { action: 'redo', person: true });
 	h.check(redo?.result?.redone?.length === 1 && !redo.result.needsConfirm, `the next press does not ask: Redo (${short(redo)})`);
 	await page.evaluate(() => window.__tp.test.v1.showGrants.revokeGrant('undo', 'Claude'));
-	const again = await call('undo_last', { press: 'undo' });
+	const again = await call('history', { action: 'undo', person: true });
 	h.check(again?.result?.needsConfirm === true, 'after Revoke it asks again');
 	await press('This time');
-	await call('undo_last', { press: 'undo', confirmId: again?.result?.confirmId, wait: 10 });
+	await call('history', { action: 'undo', person: true, confirmId: again?.result?.confirmId, wait: 10 });
 	await h.eventually(() => objOf(A, uuid), (o) => o?.name === 'Big crate', 'undone once more', 10000);
 
 	// ---- 5 ----------------------------------------------------------------------------------------------------
@@ -124,7 +124,7 @@ h.run(async () => {
 		p.send({ type: 'move', uuid: u, pos: o.position.toArray(), rot: [0, 0, 0], scale: [1, 1, 1] });
 	}, uuid);
 	await h.eventually(() => objOf(A, uuid), (o) => o?.x === 2.5, 'Ana\'s move reaches the person', 10000);
-	const refused = await call('undo_last', { press: 'undo' });
+	const refused = await call('history', { action: 'undo', person: true });
 	h.check(refused?.result?.refused === true || /Ana|someone/.test(refused?.error?.message ?? refused?.result?.error ?? ''), `pressing Undo over Ana's move is refused (${short(refused)})`);
 	const why = refused?.error?.message ?? refused?.result?.error ?? '';
 	// the dispatcher scrubs other people's names out of ERROR text for the AI app (dispatcher.js); results keep them

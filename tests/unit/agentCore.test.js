@@ -503,7 +503,7 @@ describe('86 B3: inSession (the Claude connector in a PERSON’s tab)', () => {
 });
 
 describe('two-writers: an editing call is one turn beside the tab\'s other writer', () => {
-	it('an edit (and undo_last) runs inside deps.turn with its call and tool; a read takes no turn; a busy turn answers and nothing runs', async () => {
+	it('an edit (and history) runs inside deps.turn with its call and tool; a read takes no turn; a busy turn answers and nothing runs', async () => {
 		/** @type {any[]} */ const turns = [];
 		let busy = false;
 		const app = fakeApp({

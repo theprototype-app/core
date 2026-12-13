@@ -269,7 +269,7 @@ function stateBytes(state, seen) {
 // A tab's undo stack is shared by the person at it and by every AI app connected to it (the connector runs in the
 // person's tab), and an agent edits faster than a person: twenty edits of a 100,000-triangle mesh are 300 MB of
 // steps in a minute. Dropping "the oldest step" then drops SOMEONE ELSE's: the person's own Ctrl+Z, or the other
-// app's undo_last, emptied by a flood they had no part in. So both limits (the step count and HISTORY_BYTES) are
+// app's history, emptied by a flood they had no part in. So both limits (the step count and HISTORY_BYTES) are
 // shared fairly: when the stack is over, the step that goes is the oldest one of whoever holds the MOST. An actor
 // under an equal share is never touched by another's flood (the largest holder is always over the equal share when
 // the whole is over the limit), and a stack with one actor behaves as it always did: oldest first.

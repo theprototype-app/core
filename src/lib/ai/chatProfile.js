@@ -36,7 +36,7 @@ export const MAX_REVEALED = 6;
 const BARE_FIELDS = /** @type {Record<string, string[]>} */ (
 	Object.freeze({
 		create_objects: ['groups', 'rig', 'clip'],
-		undo_last: ['plan', 'restore'],
+		history: ['plan'],
 		set_material: ['maps', 'noise'],
 		list_scene: ['near', 'bounds']
 	})

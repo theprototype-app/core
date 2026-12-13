@@ -44,7 +44,7 @@ describe('policy', () => {
 	it('every look tool has a kind from the five; other tools have none', () => {
 		expect([...LOOK_GRANT_KINDS]).toEqual(['sky', 'light', 'post', 'bake', 'preset']);
 		for (const [tool, kind] of Object.entries(LOOK_KIND_OF_TOOL)) expect(lookKindOf(tool)).toBe(kind);
-		for (const t of ['edit_shader', 'create_shader', 'undo_last', 'set_quality', 'show', 'files', 'toString', '__proto__', '', null]) expect(lookKindOf(t)).toBe(null);
+		for (const t of ['edit_shader', 'create_shader', 'history', 'set_quality', 'show', 'files', 'toString', '__proto__', '', null]) expect(lookKindOf(t)).toBe(null);
 	});
 	it('no kind or its words is a refused surface', () => {
 		const all = [...LOOK_GRANT_KINDS, ...Object.values(LOOK_KIND_WORDS)].join(' ');

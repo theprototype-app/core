@@ -1976,7 +1976,7 @@ async function bakeLightTool(args, opts) {
 	return gateScenewide('bake_light', args, {
 		summary,
 		apply: async () => {
-			if (what === 'clear') return { cleared: runner.clearBake(), ...status(), undo: 'undo_last' };
+			if (what === 'clear') return { cleared: runner.clearBake(), ...status(), undo: 'history {action: "undo"}' };
 			if (what === 'strength') {
 				const patch = {};
 				if (args.light !== undefined) /** @type {any} */ (patch).light = Math.min(3, Math.max(0, Number(args.light) || 0));
@@ -1992,7 +1992,7 @@ async function bakeLightTool(args, opts) {
 			if (!r.ok) return { error: r.cancelled ? 'the bake was cancelled — nothing changed' : 'the bake failed: ' + r.error };
 			// the atlas is decoded onto the materials just after the record lands: answer with what this screen shows
 			for (let i = 0; i < 25 && sb.sceneBakeDebug().shown.map === 'none'; i++) await new Promise((res) => setTimeout(res, 200));
-			return { ...status(), ms: r.ms, undo: 'undo_last', how: 'take a screenshot to see it; if things move later, bake again' };
+			return { ...status(), ms: r.ms, undo: 'history {action: "undo"}', how: 'take a screenshot to see it; if things move later, bake again' };
 		}
 	});
 }
@@ -2018,7 +2018,7 @@ async function setLookPresetTool(/** @type {any} */ args, /** @type {import('./t
 			const { applyProPreset } = await import('$lib/post/proPresets.js');
 			const done = await applyProPreset(key);
 			if (!done.ok) return { error: done.error };
-			return { updated: [{ preset: key, ok: true }], label: done.label, effects: done.effects, undo: 'undo_last, or the Undo on the person\'s card', ...(await shownHere()) };
+			return { updated: [{ preset: key, ok: true }], label: done.label, effects: done.effects, undo: 'history {action: "undo"}, or the Undo on the person\'s card', ...(await shownHere()) };
 		}
 	});
 }

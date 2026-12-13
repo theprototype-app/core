@@ -187,9 +187,11 @@ function answer(tool, args) {
 			if (args?.action === 'clear_guide_marks') return { cleared: true };
 			if (args?.action && args.action !== 'code') return { ok: true, action: args.action, changed: true, visible: true, front: true };
 			return { opened: 'door.js', line: Number(args?.line) || 1 };
-		case 'undo_last':
+		case 'history':
 			// 107b H1: the list in words, a preview, the person's own Undo (asked once on their screen)
-			if (args?.history === true)
+			// 2.0 AGEN-25: history {action}; no action is refused as the tab refuses it
+			if (typeof args?.action !== 'string') return { error: 'action: undo, redo, list, checkpoint, restore or plan ("undo that" is history {action: "undo"})' };
+			if (args.action === 'list')
 				return {
 					undo: [
 						{ id: 'h7', what: 'moved Crate', by: 'you', ago: 'just now' },
@@ -202,8 +204,8 @@ function answer(tool, args) {
 					redoCount: 0
 				};
 			if (args?.preview === true) return { preview: true, wouldUndo: [{ tool: 'set_look', text: 'changed the floor colour' }], count: 1, note: 'Nothing changed yet.' };
-			if (args?.press && !args?.confirmId) return { needsConfirm: true, confirmId: 'p-1', summary: 'press your Undo', note: 'The person was asked on their own screen. Call again with confirmId.' };
-			if (args?.press) return { undone: [{ id: 'h6', what: 'moved Crate', by: 'you' }], count: 1 };
+			if (args?.person === true && !args?.confirmId) return { needsConfirm: true, confirmId: 'p-1', summary: 'press your Undo', note: 'The person was asked on their own screen. Call again with confirmId.' };
+			if (args?.person === true) return { undone: [{ id: 'h6', what: 'moved Crate', by: 'you' }], count: 1 };
 			return { undone: [{ text: 'changed the floor colour' }] };
 		case 'animate_parts': {
 			// 108 C1: joints answers the scene's characters table; pose / apply / locomotion answer as the tab does; 108 clip-keys: clip
@@ -301,7 +303,7 @@ server.setRequestHandler(CallToolRequestSchema, async (/** @type {any} */ r) => 
 	}
 	// 107 T0: a family's batch ({shapes: [{action: 'tube', …}]}) has no action of its own; its entries' actions are logged
 	const list = typeof args.action !== 'string' ? Object.values(args).find((v) => Array.isArray(v) && v.some((x) => typeof x?.action === 'string')) : undefined;
-	// 107b H1: the argument names (a request can ask for undo_last {press} rather than plain undo_last)
+	// 107b H1: the argument names (a request can ask for history {person} rather than its plain undo)
 	// 65 walk: rig {constraints: [{mode}]} carries `mode` one level in, like update_objects' updates
 	// 107b-nodes / 107b-faces / 107b-play: `inner` = the fine tool's own argument names (run {play: {here}} carries `here` one level in); play_mode's `do`; 107b-layout: show's `state`
 	const row = { t: Date.now(), tool: name, action: typeof args.action === 'string' ? args.action : undefined, keys: Object.keys(args), ...(call.tool === 'play_mode' || call.tool === 'perf_recording' ? { do: String(call.args?.do ?? 'status') } : {}), ...(list ? { batch: [...new Set(list.map((/** @type {any} */ x) => x?.action).filter((/** @type {any} */ a) => typeof a === 'string'))] } : {}), fine: call.tool, error: call.error, ...(call.args && typeof call.args === 'object' && !Array.isArray(call.args) ? { inner: Object.keys(call.args) } : {}), ...(call.tool === 'update_objects' && setPaths(call.args).length ? { sets: setPaths(call.args) } : {}), ...(call.tool === 'update_objects' && Array.isArray(call.args?.updates) ? { inner: [...Object.keys(call.args), ...new Set(call.args.updates.flatMap((/** @type {any} */ u) => (u && typeof u === 'object' ? Object.keys(u) : [])))] } : {}), ...(call.tool === 'rig' && Array.isArray(call.args?.constraints) ? { inner: [...Object.keys(call.args), ...new Set(call.args.constraints.flatMap((/** @type {any} */ u) => (u && typeof u === 'object' ? Object.keys(u) : [])))] } : {}), ...(call.tool === 'list_scene' && typeof call.args?.describe === 'string' ? { describe: call.args.describe } : {}), ...(name === 'show' && typeof args.state === 'string' ? { state: args.state } : {}), ...(name === 'screenshot' && typeof args.view === 'string' ? { view: args.view } : {}) };

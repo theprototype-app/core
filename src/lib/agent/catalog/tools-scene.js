@@ -60,7 +60,7 @@ export default [
 		title: 'Add objects',
 		marks: { destructive: false },
 		brief: 'Create one or more primitives, lights, empty groups, decals or cameras (kind camera) in a single call; returns the new uuids. A lamp, point, spot or area light is made HERE (kind light) and changed with update_objects. Ground is the y=0 plane; place objects so they rest ON it (a box of height h sits at y=h/2). To copy an existing object instead (a row of fence posts), pass from: its uuid, count, offset [x,y,z]. lookAt turns an object so its front (local +Z; a camera: its view) faces a point or another object. rotation is radians. A decal (kind decal) is an image projected onto the object `on`. kind measurement: points ([x,y,z] or "uuid:top") = a dimension line for the person. A whole build in one call: objects, then groups [{name, members, pivot}], rig (rig set constraints) and clip (animate_parts fields), all by name; one undo step.',
-		description: 'Create one or more primitives, lights, empty groups, decals or cameras in a single call. Every light with a place (a lamp, a point, spot or area light) is made HERE, kind light, and changed with update_objects; set_light is only the scene\'s sun and ambient. A camera (kind camera, orthographic: true for a flat one) is a viewpoint object: set its lens with update_objects set camera.*, look through it with screenshot {view: "camera"}. A decal (kind decal) is an image projected onto the surface of the object `on`: give point + normal (world) or just normal (aimed at that object\'s middle from that side; default from above). Ground is the y=0 plane; place objects so they rest ON it (a box of height h sits at y=h/2). Returns the new uuids. To copy an existing object instead (a row of fence posts, a ring of chairs), pass from: its uuid, count, offset [x,y,z] between one copy and the next, and optionally randomRot / randomScale with a seed: deep copies (children, materials, flows), one undo step, uuids in order, in the source\'s own group. lookAt turns an object so its local +Z axis (its front; a camera: the way it looks) faces a point or another object, +Y kept up. kind measurement leaves a MEASUREMENT for the person (the Measure tool\'s own item: dimension lines with their lengths, seen by everyone, in the object list): points = 2 to 64 places in a chain, each [x, y, z] or a named point "uuid:top" / "uuid:bottom-front-left" (probe {measure} names them); for the number alone use probe {measure}. A WHOLE BUILD IN ONE CALL: beside objects give groups [{name, members, pivot?}] (members = names from this call or object uuids; pivot = set_pivot {group: true}\'s at: [x, y, z] world or "center" / "bottom" / "top", without it the group_objects way; built children first, whatever the order), rig (the constraints of rig set, exactly) and clip (ONE animate_parts parts clip: object, clip, tracks, loop, mode, play). Every reference may name an item of this call (call names first, then uuid, then exact scene name; a call name that is also in the scene is reported in shadowed). Order: everything is checked first (shapes, duplicate names, unknown references, a group cycle, an empty group, the limits: a refused check answers {error, at} and changes nothing), then objects, groups, rig, clip; ONE undo step ("AI: build <its outer group>") and one line for undo_last. onError (what a failure while running does): rollback (the default with groups, rig or clip) = everything this call made is taken back, answer {error, failedAt, rolledBack: true} (rolledBack: false + kept when a part could not be taken back); stop = what ran stays, nothing after it runs, answer {created, groups, stoppedAt, notRun}; skip = the failed item is left out and the rest goes on (a group loses that member, a constraint or clip on a skipped thing is skipped), answer {..., skipped: [{at, why}]}. Objects only with no onError = as before (bad items skipped, the rest made). Limits of a build: 200 objects, 50 groups nested 8 deep, 32 constraints (16 per object), 1 clip of 64 tracks, 512 keys a track, 2,000 keys in all, 64 KB of arguments. The answer: {created: {name: uuid}, groups: {name: uuid}, rig: [ids], clip: {clip, parts, missing}}. Undoing it leaves the clip file in the Explorer; the object stops playing it. A desk lamp that nods: {objects: [{kind: "primitive", primitive: "Cylinder", name: "base", params: [0.2, 0.2, 0.05], position: [0, 0.025, 0]}, {kind: "primitive", primitive: "Box", name: "arm", params: [0.05, 0.6, 0.05], position: [0, 0.35, 0]}, {kind: "primitive", primitive: "Cone", name: "shade", params: [0.15, 0.2], position: [0, 0.7, 0]}], groups: [{name: "head", members: ["shade"], pivot: [0, 0.65, 0]}, {name: "lamp", members: ["base", "arm", "head"]}], rig: [{object: "head", kind: "limit", x: [-40, 40]}], clip: {object: "lamp", clip: "Nod", tracks: [{part: "head", keys: [{t: 0, rot: [0, 0, 0]}, {t: 1, rot: [30, 0, 0]}]}], loop: true}}.',
+		description: 'Create one or more primitives, lights, empty groups, decals or cameras in a single call. Every light with a place (a lamp, a point, spot or area light) is made HERE, kind light, and changed with update_objects; set_light is only the scene\'s sun and ambient. A camera (kind camera, orthographic: true for a flat one) is a viewpoint object: set its lens with update_objects set camera.*, look through it with screenshot {view: "camera"}. A decal (kind decal) is an image projected onto the surface of the object `on`: give point + normal (world) or just normal (aimed at that object\'s middle from that side; default from above). Ground is the y=0 plane; place objects so they rest ON it (a box of height h sits at y=h/2). Returns the new uuids. To copy an existing object instead (a row of fence posts, a ring of chairs), pass from: its uuid, count, offset [x,y,z] between one copy and the next, and optionally randomRot / randomScale with a seed: deep copies (children, materials, flows), one undo step, uuids in order, in the source\'s own group. lookAt turns an object so its local +Z axis (its front; a camera: the way it looks) faces a point or another object, +Y kept up. kind measurement leaves a MEASUREMENT for the person (the Measure tool\'s own item: dimension lines with their lengths, seen by everyone, in the object list): points = 2 to 64 places in a chain, each [x, y, z] or a named point "uuid:top" / "uuid:bottom-front-left" (probe {measure} names them); for the number alone use probe {measure}. A WHOLE BUILD IN ONE CALL: beside objects give groups [{name, members, pivot?}] (members = names from this call or object uuids; pivot = set_pivot {group: true}\'s at: [x, y, z] world or "center" / "bottom" / "top", without it the group_objects way; built children first, whatever the order), rig (the constraints of rig set, exactly) and clip (ONE animate_parts parts clip: object, clip, tracks, loop, mode, play). Every reference may name an item of this call (call names first, then uuid, then exact scene name; a call name that is also in the scene is reported in shadowed). Order: everything is checked first (shapes, duplicate names, unknown references, a group cycle, an empty group, the limits: a refused check answers {error, at} and changes nothing), then objects, groups, rig, clip; ONE undo step ("AI: build <its outer group>") and one line for history. onError (what a failure while running does): rollback (the default with groups, rig or clip) = everything this call made is taken back, answer {error, failedAt, rolledBack: true} (rolledBack: false + kept when a part could not be taken back); stop = what ran stays, nothing after it runs, answer {created, groups, stoppedAt, notRun}; skip = the failed item is left out and the rest goes on (a group loses that member, a constraint or clip on a skipped thing is skipped), answer {..., skipped: [{at, why}]}. Objects only with no onError = as before (bad items skipped, the rest made). Limits of a build: 200 objects, 50 groups nested 8 deep, 32 constraints (16 per object), 1 clip of 64 tracks, 512 keys a track, 2,000 keys in all, 64 KB of arguments. The answer: {created: {name: uuid}, groups: {name: uuid}, rig: [ids], clip: {clip, parts, missing}}. Undoing it leaves the clip file in the Explorer; the object stops playing it. A desk lamp that nods: {objects: [{kind: "primitive", primitive: "Cylinder", name: "base", params: [0.2, 0.2, 0.05], position: [0, 0.025, 0]}, {kind: "primitive", primitive: "Box", name: "arm", params: [0.05, 0.6, 0.05], position: [0, 0.35, 0]}, {kind: "primitive", primitive: "Cone", name: "shade", params: [0.15, 0.2], position: [0, 0.7, 0]}], groups: [{name: "head", members: ["shade"], pivot: [0, 0.65, 0]}, {name: "lamp", members: ["base", "arm", "head"]}], rig: [{object: "head", kind: "limit", x: [-40, 40]}], clip: {object: "lamp", clip: "Nod", tracks: [{part: "head", keys: [{t: 0, rot: [0, 0, 0]}, {t: 1, rot: [30, 0, 0]}]}], loop: true}}.',
 		standalone: true,
 		basic: true,
 		lean: ['groups', 'rig', 'clip', 'onError'],
@@ -450,7 +450,7 @@ export default [
 		name: 'delete_objects',
 		title: 'Delete objects',
 		marks: { destructive: true },
-		description: 'Delete objects by uuid. Past 10 in all, counting what is inside each, the person is asked first (on an agent page, the host), or a plan lists them (see undo_last). A joint goes the same way: "joint:<id>" (the ids list_scene lists under joints) removes only that joint; "note:<id>" a note, "layer:<name>" a layer.',
+		description: 'Delete objects by uuid. Past 10 in all, counting what is inside each, the person is asked first (on an agent page, the host), or a plan lists them (see history). A joint goes the same way: "joint:<id>" (the ids list_scene lists under joints) removes only that joint; "note:<id>" a note, "layer:<name>" a layer.',
 		permission: { default: 'free', cases: { 'more than 10 objects in all, counting what is inside each': 'prepare only' } },
 		standalone: true,
 		basic: true,
@@ -477,7 +477,7 @@ export default [
 		name: 'clear_scene',
 		title: 'Clear the scene',
 		marks: { destructive: true },
-		description: 'Delete ALL objects in the scene. Use only when the user clearly asks to start over: the person is asked first (on an agent page, the host) (or OKs a plan with clear: true, see undo_last).',
+		description: 'Delete ALL objects in the scene. Use only when the user clearly asks to start over: the person is asked first (on an agent page, the host) (or OKs a plan with clear: true, see history).',
 		permission: 'prepare only',
 		standalone: true,
 		parameters: { type: 'object', properties: { confirm: { type: 'boolean' }, confirmId: { type: 'string' }, wait: { type: 'number' } } }
@@ -531,35 +531,38 @@ export default [
 		}
 	},
 	{
-		name: 'undo_last',
+		name: 'history',
+		was: ['undo_last'],
 		title: 'Undo your last change',
 		marks: { destructive: true },
-		brief: 'Take back your own last tool call (count for several, newest first); only ever YOUR calls. If someone has since changed the same objects it refuses, lists them and changes nothing. …',
-		description: 'Take back your own last tool call (count for several, newest first). Use it whenever the person says "undo that" or "take that back": they may be talking and cannot see each call. Only ever undoes YOUR calls. If someone has since changed the same objects it refuses and lists them, and nothing changes: tell the person who changed what. Before a big change, save a checkpoint ({checkpoint: "before the roof"}); {restore: "before the roof"} goes back to it (up to 10 names). preview: true says what it would take back, changing nothing. redo: true brings your last undone call back (count). Before a change of more than 3 objects send plan first: the person answers OK / Change / No in the tab; after OK, undo_last with no count takes back the whole turn. Removing more than 10 objects in all (delete, hide, scale 0, move far away; what is inside each counts), and clear_scene, ask the person first (on an agent page, the host), unless an OK\'d plan lists them (plan.delete / plan.hide: uuids). history: true lists this tab\'s undo steps in words (what, who, when, id). press "undo" / "redo" presses the PERSON\'s own Undo / Redo, for "undo what I did" (count, or to: a step id = undo back to here; in order only, refused over someone else\'s newer change); the first time the person is asked (needsConfirm, then call again with confirmId).',
-		permission: { default: 'free', cases: { 'press: the person\'s own Undo / Redo': 'ask once' } },
+		brief: 'Undo that: {action: "undo"} takes back your own last tool call (count for several, newest first); only ever YOUR calls. If someone has since changed the same objects it refuses, lists them and changes nothing. …',
+		description: 'Undo that: {action: "undo"} takes back your own last tool call (count for several, newest first). Use it whenever the person says "undo that" or "take that back": they may be talking and cannot see each call. Only ever undoes YOUR calls. If someone has since changed the same objects it refuses and lists them, and nothing changes: tell the person who changed what. preview: true says what it would take back, changing nothing. redo brings your last undone call back (count). Before a big change, save a checkpoint ({action: "checkpoint", name: "before the roof"}); {action: "restore", name: "before the roof"} goes back to it (up to 10 names). Before a change of more than 3 objects send {action: "plan", plan} first: the person answers OK / Change / No in the tab; after OK, {action: "undo"} with no count takes back the whole turn. Removing more than 10 objects in all (delete, hide, scale 0, move far away; what is inside each counts), and clear_scene, ask the person first (on an agent page, the host), unless an OK\'d plan lists them (plan.delete / plan.hide: uuids). list = this tab\'s undo steps in words (what, who, when, id), or with checkpoints: true your checkpoints. person: true with undo / redo presses the PERSON\'s own Undo / Redo, for "undo what I did" (count, or to: a step id = undo back to here; in order only, refused over someone else\'s newer change); the first time the person is asked (needsConfirm, then call again with confirmId).',
+		permission: { default: 'free', cases: { 'person: true, the person\'s own Undo / Redo': 'ask once' } },
 		standalone: true,
 		basic: true,
 		parameters: {
 			type: 'object',
 			properties: {
+				action: {
+					type: 'string',
+					enum: ['undo', 'redo', 'list', 'checkpoint', 'restore', 'plan'],
+					description: 'undo / redo: your own last call(s); list: the undo steps in words; checkpoint: save this moment under name; restore: go back to the checkpoint name; plan: ask the person before a big change'
+				},
 				count: {
 					type: 'integer',
 					minimum: 1,
 					maximum: 20,
-					description: 'how many of your calls to take back (default 1); with press, how many steps; with history, how many rows'
+					description: 'undo / redo: how many of your calls (default 1), or with person how many steps; list: how many rows'
 				},
-				preview: { type: 'boolean', description: 'true = say what this undo would take back (or why it would refuse); nothing changes' },
-				redo: { type: 'boolean' },
-				history: { type: 'boolean', description: 'true = the undo list in words, newest first: {id, what, by, ago}, and what Redo would bring back' },
-				press: { type: 'string', enum: ['undo', 'redo'], description: 'press the person\'s own Undo or Redo (their Ctrl+Z / Ctrl+Y), top of the list first' },
-				to: { type: 'string', description: 'with press: a step id from history; every step down to and including it' },
-				checkpoint: { type: 'string', maxLength: 40, description: 'save this moment under a name ("before the roof") to come back to; nothing is undone' },
-				restore: {
+				preview: { type: 'boolean', description: 'undo / redo: true = say what it would take back or bring back (or why it would refuse); nothing changes' },
+				person: { type: 'boolean', description: 'undo / redo: true = press the person\'s own Undo or Redo (their Ctrl+Z / Ctrl+Y), top of the list first' },
+				to: { type: 'string', description: 'with person: a step id from list; every step down to and including it' },
+				name: {
 					type: 'string',
 					maxLength: 40,
-					description: 'go back to a checkpoint you saved: takes back every one of your calls since it, in one call. With other people here the host is asked first (needsConfirm, then call again with confirmId)'
+					description: 'checkpoint: the name to save this moment under ("before the roof"), nothing is undone; restore: the checkpoint to go back to, which takes back every one of your calls since it in one call. With other people here the host is asked first (needsConfirm, then call again with confirmId)'
 				},
-				checkpoints: { type: 'boolean', description: 'true = list your checkpoints' },
+				checkpoints: { type: 'boolean', description: 'list: true = your checkpoints instead of the undo steps' },
 				plan: {
 					type: 'object',
 					description: 'what this turn will do; nothing changes until the person says OK. hide / delete: uuids',
@@ -574,9 +577,10 @@ export default [
 					},
 					required: ['request']
 				},
-				confirmId: { type: 'string', description: 'with restore or press: the confirmId a needsConfirm answer gave' },
+				confirmId: { type: 'string', description: 'with restore, plan or person: the confirmId a needsConfirm answer gave' },
 				wait: { type: 'number', description: 'with confirmId: seconds to wait for the host\'s answer (at most 60)' }
-			}
+			},
+			required: ['action']
 		}
 	},
 	{

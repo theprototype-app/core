@@ -1,7 +1,7 @@
 // Roadmap 107 part 2 N1 (lane 107b-nodes) — THE NODE EDITORS' HAND ACTIONS BY TOOL through a real connector tab (fake
 // relay), with a second tab connected as a peer. The row's proof: a wire deleted by tool is gone in the second tab,
 // and one undo step puts it back. Then the rest of the row the same way (A writes, B reads its replicated copy, one
-// undo_last restores both):
+// history restores both):
 //   1. flow: disconnect · move · tidy · mute / collapse · group / ungroup · a note · refusals (a wire that is not
 //      there, a move with no place)
 //   2. shader: disconnect · move · tidy · get_material {positions}
@@ -44,8 +44,8 @@ h.run(async () => {
 			};
 		}, gid);
 	const undo = async (what) => {
-		const u = await call('undo_last', {});
-		h.check(u?.undone?.length === 1, `${what}: undo_last takes back that one call (${short(u)})`);
+		const u = await call('history', { action: 'undo' });
+		h.check(u?.undone?.length === 1, `${what}: history takes back that one call (${short(u)})`);
 		return u;
 	};
 	const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);

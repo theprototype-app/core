@@ -68,7 +68,7 @@ export const TIP_AGENT_SHAPES = 'agent-shapes-looks';
 export const AGENT_TIP_TOOLS = new Set([
 	...['set_geometry', 'create_lathe', 'create_tube', 'extrude_shape', 'edit_mesh', 'create_mesh', 'create_shapes', 'update_mesh', 'duplicate', 'align_objects', 'boolean_objects', 'convert_to_mesh'], // 107b-small: align / boolean / convert
 	...['set_material', 'create_shader', 'edit_shader', 'assign_shader', 'preview_shader', 'shader_code', 'set_post', 'create_post_graph', 'uv_unwrap', 'set_uv', 'transform_uv', 'set_quality', 'set_look_preset', 'bake_light'],
-	...['undo_last', 'set_pivot', 'add_image']
+	...['history', 'set_pivot', 'add_image']
 ]);
 
 /** 85b (1.60): Claude builds worlds and games now (the Connect Claude row, shown before the 85a hint; retires on the

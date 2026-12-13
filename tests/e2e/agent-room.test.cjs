@@ -9,7 +9,7 @@
 //   3  the host runs them: a click opens the door on its hinge and switches the lamp off, the button goes in,
 //      the cat walks, the plant and the pond carry their shader effects, the mug and the cushion are a
 //      Grabbable and a Sit Spot
-//   4  one undo_last takes the last call back on the host
+//   4  one history takes the last call back on the host
 // Run: e2e-slot --dev <tree> 5878 -- node tests/e2e/agent-room.test.cjs
 const path = require('path');
 const h = require('./helpers.cjs');
@@ -173,10 +173,10 @@ h.run(async () => {
 		const decl = await A.page.evaluate((ids) => ({ mug: window.__tp.test.v1.flowRuntime.kinematicGrab(ids.Mug), seat: window.__tp.test.v1.flowRuntime.sitSpotFor(ids.Cushion) }), id);
 		h.check(decl.mug?.release === 'return' && decl.seat?.facing === '+z', '3. the mug is a Grabbable (return) and the cushion a Sit Spot: ' + short(decl));
 
-		console.log('\n=== 4. undo_last ===');
-		const undo = json(await call(B.client, 'undo_last', {}));
-		console.log('  undo_last: ' + short(undo));
-		await h.eventually(() => graphTypes(A.page, id.Mug), (t) => !t.includes('grabbable'), '4. undo_last takes the agent\'s last call (the mug\'s Grabbable) back on the host', 20000);
+		console.log('\n=== 4. history ===');
+		const undo = json(await call(B.client, 'history', { action: 'undo' }));
+		console.log('  history: ' + short(undo));
+		await h.eventually(() => graphTypes(A.page, id.Mug), (t) => !t.includes('grabbable'), '4. history takes the agent\'s last call (the mug\'s Grabbable) back on the host', 20000);
 
 		const errs = h.pageErrors(A);
 		h.check(errs.length === 0, 'no page errors on the host: ' + JSON.stringify(errs.slice(0, 3)));

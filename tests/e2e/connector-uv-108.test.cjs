@@ -138,8 +138,8 @@ h.run(async () => {
 	const onB = await islandsOn(B, slab);
 	h.check(JSON.stringify(onB?.list?.[k]?.bounds) === JSON.stringify(after), `2. B reads island ${k} turned (${short(onB?.list?.[k])})`);
 	if (O) await h.eventually(() => uvsOn(O, slab), (u) => u === turnedUvs, '2. the built 1.84 peer applies the turn (the meshgeo message it knows)', 15000);
-	await call('undo_last', {});
-	await h.eventually(() => uvsOn(B, slab), (u) => u === unwrappedUvs, '2. undo_last takes it back on B', 15000);
+	await call('history', { action: 'undo' });
+	await h.eventually(() => uvsOn(B, slab), (u) => u === unwrappedUvs, '2. history takes it back on B', 15000);
 	h.check((await uvsOn(A, slab)) === unwrappedUvs, '2. ... and on A');
 	if (O) await h.eventually(() => uvsOn(O, slab), (u) => u === unwrappedUvs, '2. ... and on the 1.84 peer', 15000);
 	const again = await call('transform_uv', { object: slab, islands: [k], degrees: 90 });

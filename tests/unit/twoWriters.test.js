@@ -127,7 +127,7 @@ describe('two-writers: lanes', () => {
 		history.closeHistoryLane(A, 'AI: prompt');
 		const [app, prompt] = stackFrom(d);
 		seen.length = 0;
-		history.undoEntry(app); // the app's undo_last: its own step, from under the prompt's
+		history.undoEntry(app); // the app's history: its own step, from under the prompt's
 		expect(seen).toEqual(['c1:b']);
 		expect(names(stackFrom(d))).toBe('[a1,a2]');
 		seen.length = 0;

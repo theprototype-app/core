@@ -103,7 +103,7 @@ describe('107b F1 scene versions: the rows Version history shows', () => {
 import { personToolEdits } from '../../src/lib/ai/personToolNames.js';
 import { summarizeToolCall } from '../../src/lib/agentLogSummary.js';
 
-describe('107b F1 replace is an agent step undo_last owns', () => {
+describe('107b F1 replace is an agent step history owns', () => {
 	it('only files {replace} makes a scene undo step among the person tools', () => {
 		expect(personToolEdits('files', { action: 'replace' })).toBe(true);
 		for (const a of ['rename', 'move', 'save', 'find', 'write']) expect(personToolEdits('files', { action: a })).toBe(false);

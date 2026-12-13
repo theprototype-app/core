@@ -10,7 +10,7 @@
 //   6  a campfire with particles and a crackle (an https sound copied into the library)
 //   7  a lathed vase, a tube rail along a path, an extruded sign
 //   8  four gems with collect chains; validate_scene has no error; playtest collects every gem (the host sees it)
-//   9  undo_last reverts the last call; the host's A8 log has a line per writing call
+//   9  history reverts the last call; the host's A8 log has a line per writing call
 //  10  a viewer is refused (and may still read)
 // Not here (85-away moved to roadmap 90): the host-leaves / draft / accept-half flow.
 // Run: e2e-slot --dev <tree> 5870 -- node tests/e2e/agent-level-proof.test.cjs
@@ -216,13 +216,13 @@ h.run(async () => {
 		h.check(GEMS.every((g) => firedOn.includes(g)), '8. each gem\'s On Click fired: ' + short(firedOn));
 		for (const g of GEMS) await h.eventually(() => onHost(A.page, id[g]), (o) => o && o.visible === false, '8. the host sees ' + g + ' collected', 20000);
 
-		console.log('\n=== 9. undo_last + the A8 log ===');
+		console.log('\n=== 9. history + the A8 log ===');
 		const tower = json(await call(B.client, 'create_objects', { objects: [{ kind: 'primitive', primitive: 'Cylinder', name: 'Tower', params: [1, 1, 6], position: [8, 5, -8] }] }));
 		id.tower = uuidOf(tower);
 		await h.eventually(() => onHost(A.page, id.tower), (o) => !!o, '9. premise: the host has the tower', 20000);
-		const u = json(await call(B.client, 'undo_last', {}));
-		h.check(!u.error, '9. undo_last: ' + short(u));
-		await h.eventually(() => onHost(A.page, id.tower), (o) => o === null, '9. undo_last took the tower away on the host', 20000);
+		const u = json(await call(B.client, 'history', { action: 'undo' }));
+		h.check(!u.error, '9. history: ' + short(u));
+		await h.eventually(() => onHost(A.page, id.tower), (o) => o === null, '9. history took the tower away on the host', 20000);
 		h.check((await onHost(A.page, id.sign)) !== null, '9. …and only the tower (the sign stays)');
 		await h.eventually(() => read(A.page, 'agentLog.agentLog'), (l) => WRITERS.every((tl) => (l || []).some((e) => e.tool === tl && e.ok !== false)), '9. the host\'s A8 log has a line for each writing tool', 30000);
 		const log = await read(A.page, 'agentLog.agentLog');

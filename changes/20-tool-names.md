@@ -8,3 +8,4 @@
 | `set_look.uv` | `edit_shape.uv` |
 | `set_look.uv_islands` | `edit_shape.uv_islands` |
 | `set_look.uv_transform` | `edit_shape.uv_transform` |
+| `undo_last` | `history` |

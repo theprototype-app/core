@@ -3,7 +3,7 @@
 // peer solves the replicated stack itself; no pose travels):
 //   1. the connector lists rig, and what_can_you_do {tool: "rig"} answers both recipes;
 //   2. HYDRAULIC ARM from plain parts (create_objects + set_pivot + one rig set of three): a call is ONE undo step
-//      (undo_last takes all three off on both tabs); turned past its stop the shoulder holds at 60 degrees, and the
+//      (history takes all three off on both tabs); turned past its stop the shoulder holds at 60 degrees, and the
 //      barrel and the rod stay on the line between their mounts;
 //   3. LEG REACHES A POINT: Hip > Knee > Ankle pivot groups, two-bone IK to a target with a pole: the ankle is on the
 //      target on both tabs, follows a moved target, and rig list says "out of reach by …" when it cannot;
@@ -92,8 +92,8 @@ h.run(async () => {
 	h.check(set?.ok === true && set.set?.length === 3, `rig set: three constraints in one call (${JSON.stringify(set).slice(0, 300)})`);
 	h.check(set.set?.every((s) => s.status === 'on target' || s.status === 'active'), `each answers its status this frame (${set.set?.map((s) => s.status)})`);
 	await h.eventually(() => read(B.page, 'Shoulder'), (r) => r?.constraints === 1, 'B holds the shoulder\'s limit');
-	const undone = await ex('undo_last', {});
-	h.check(!undone?.error, `undo_last (${JSON.stringify(undone).slice(0, 160)})`);
+	const undone = await ex('history', { action: 'undo' });
+	h.check(!undone?.error, `history (${JSON.stringify(undone).slice(0, 160)})`);
 	const gone = async (page) => [await read(page, 'Barrel mount'), await read(page, 'Rod mount'), await read(page, 'Shoulder')].every((r) => r?.constraints === 0);
 	h.check(await gone(A.page), 'ONE undo step takes all three constraints off (A)');
 	await h.eventually(() => gone(B.page), (x) => x === true, 'and off B');

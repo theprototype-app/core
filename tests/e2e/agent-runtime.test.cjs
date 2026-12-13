@@ -2,7 +2,7 @@
 // client spawns `tools/agent/src/cli.js mcp <link>`, the host approves, and every result is read back on the HOST
 // page (a second peer), where it has to be true. THE GEM ARENA PROOF (78-nodes' scene, mocked with core nodes until
 // feat/78 lands: On Click → Latch → Not → Visibility per gem):
-//   1  inspect_runtime / validate_scene / logs / playtest are listed; undo_last carries checkpoint / restore
+//   1  inspect_runtime / validate_scene / logs / playtest are listed; history carries checkpoint / restore
 //   2  validate_scene finds the deliberately broken gate (an Object Selector wired INTO an On Click) and says how
 //      to fix it; inspect_runtime explains why that gate never fires; after the fix validate is clean
 //   3  playtest clicks every gem in the agent's own Play: each gem's On Click fired, and the HOST sees every gem
@@ -67,8 +67,8 @@ h.run(async () => {
 		await h.eventually(async () => changed, (n) => n > 0, 'the host tools arrived (tools/list_changed)', 60000);
 		const tools = (await B.client.listTools()).tools;
 		h.check(TOOLS.every((n) => tools.some((t) => t.name === n)), '1. the four runtime tools are listed');
-		const undo = tools.find((t) => t.name === 'undo_last');
-		h.check(!!undo?.inputSchema?.properties?.checkpoint && !!undo.inputSchema.properties.restore, '1. undo_last takes checkpoint / restore');
+		const undo = tools.find((t) => t.name === 'history');
+		h.check(!!undo?.inputSchema?.properties?.checkpoint && !!undo.inputSchema.properties.restore, '1. history takes checkpoint / restore');
 		const create = tools.find((t) => t.name === 'create_objects');
 		h.check(JSON.stringify(create?.inputSchema ?? {}).includes('"face_user"'), '1. create_objects takes at / align / snap / face_user');
 		let st = null;
@@ -179,16 +179,16 @@ h.run(async () => {
 		h.check(inBox.matched === 3, '4. bounds finds the three gems: ' + short(inBox.objects?.map((o) => o.name)));
 
 		console.log('\n=== 5. named checkpoints (R6b) ===');
-		const cp = json(await call(B.client, 'undo_last', { checkpoint: 'arena' }));
+		const cp = json(await call(B.client, 'history', { action: 'checkpoint', name: 'arena' }));
 		h.check(!cp.error, '5. checkpoint saved: ' + short(cp));
 		const junk = json(await call(B.client, 'create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'Junk', position: [0, 0.5, 6] }] }));
 		const junkId = junk.created?.[0]?.uuid;
 		await h.eventually(() => onHost(A.page, junkId), (o) => !!o, '5. the junk box reached the host', 20000);
-		const ask = json(await call(B.client, 'undo_last', { restore: 'arena' }));
+		const ask = json(await call(B.client, 'history', { action: 'restore', name: 'arena' }));
 		h.check(ask.needsConfirm === true && !!ask.confirmId, '5. with a person here, restore asks the host first: ' + short(ask));
 		const allow = A.page.locator('.tp-toast', { hasText: 'wants to go back to a checkpoint' }).getByText('Allow', { exact: true });
 		await allow.first().click({ timeout: 30000 });
-		const done = json(await call(B.client, 'undo_last', { restore: 'arena', confirmId: ask.confirmId, wait: 10 }));
+		const done = json(await call(B.client, 'history', { action: 'restore', name: 'arena', confirmId: ask.confirmId, wait: 10 }));
 		h.check(!done.error, '5. allowed: restored in one call: ' + short(done));
 		await h.eventually(() => onHost(A.page, junkId), (o) => o === null, '5. the junk box is gone on the host', 20000);
 
@@ -264,7 +264,7 @@ h.run(async () => {
 	for (const [tool, args] of [
 		['playtest', { steps: [{ wait: 0.1 }] }],
 		['create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', at: { ping: 'latest' } }] }],
-		['undo_last', { checkpoint: 'x' }]
+		['history', { action: 'checkpoint', name: 'x' }]
 	]) {
 		const r = await V.page.evaluate(([t, a]) => window.tpAgent.exec(t, a), [tool, args]);
 		h.check(r?.refused === true || r?.viewOnly === true || /viewer|view only|look/i.test(String(r?.error)), '8. a viewer\'s ' + tool + ' is refused: ' + String(r?.error).slice(0, 70));

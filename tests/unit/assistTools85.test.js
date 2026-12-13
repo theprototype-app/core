@@ -1,5 +1,5 @@
 // @ts-nocheck — scene fixtures built ad hoc (the checkJs rule for test fixtures)
-// Roadmap 85 (owner's 85a additions): undo_last, set_pivot, set_pivot, add_image.
+// Roadmap 85 (owner's 85a additions): history, set_pivot, set_pivot, add_image.
 // Handlers on a real objectsGroup, the real history and a recording peer; the A8 recorder driven through
 // its observer seam exactly as executeAiTool drives it. Mocked only because they reach
 // `geometries.svelte.js` (runes need the svelte compiler): createGroup, objectActions, physics, tools.js.
@@ -113,9 +113,9 @@ const move = (m, to) => {
 	history.recordTransform({ uuid: m.uuid, before, after: { pos: to, rot: [0, 0, 0], scale: [1, 1, 1] } });
 };
 const moveCall = (m, to) => call('update_objects', { updates: [{ uuid: m.uuid, position: to }] }, () => (move(m, to), { updated: [{ uuid: m.uuid, ok: true }] }));
-const undoLast = (args = {}) => call('undo_last', args, () => assistTool('undo_last', args));
+const undoLast = (args = { action: 'undo' }) => call('history', args, () => assistTool('history', args));
 
-describe('undo_last on the A8 recorder', () => {
+describe('history on the A8 recorder', () => {
 	beforeEach(() => {
 		recorder.stopAgentRecorder();
 		recorder.startAgentRecorder();
@@ -138,12 +138,12 @@ describe('undo_last on the A8 recorder', () => {
 		const a = box('A');
 		for (const x of [1, 2, 3]) await moveCall(a, [x, 0, 0]);
 		const before = get(agentLog).length;
-		const r = await undoLast({ count: 2 });
+		const r = await undoLast({ action: 'undo', count: 2 });
 		expect(r.count).toBe(2);
 		expect(a.position.x).toBe(1);
-		expect(get(agentLog).filter((l) => l.tool === 'undo_last').length).toBe(1);
+		expect(get(agentLog).filter((l) => l.tool === 'history').length).toBe(1);
 		expect(get(agentLog).length).toBe(before + 1);
-		expect(get(agentLog).find((l) => l.tool === 'undo_last').undoable).toBe(false);
+		expect(get(agentLog).find((l) => l.tool === 'history').undoable).toBe(false);
 	});
 
 	it('COUNTERFACTUAL: a peer who edited the object since refuses it, whole; nothing changes', async () => {
@@ -154,7 +154,7 @@ describe('undo_last on the A8 recorder', () => {
 		await new Promise((r) => setTimeout(r, 5));
 		notePeerActivity('host', { type: 'color', uuid: b.uuid });
 		// the newest call touched only the lamp: alone it goes through…
-		const r1 = await undoLast({ count: 2 });
+		const r1 = await undoLast({ action: 'undo', count: 2 });
 		expect(r1.refused).toBe(true);
 		expect(r1.conflicts[0]).toMatchObject({ uuid: b.uuid, name: 'Rock', what: 'recoloured' });
 		expect(r1.error).not.toContain(b.uuid); // said out loud
@@ -216,13 +216,13 @@ describe('undo_last on the A8 recorder', () => {
 		move(a, [1, 0, 0]);
 		history.endHistoryBatch('Agent: update_objects');
 		done({ updated: [{ uuid: a.uuid, ok: true }] }); // not awaited: the result went out
-		const r = await assistTool('undo_last', {});
+		const r = await assistTool('history', { action: 'undo' });
 		expect(r.undone?.length).toBe(1);
 		expect(a.position.x).toBe(0);
 	});
 });
 
-describe('85b R6b named checkpoints (undo_last {checkpoint, restore})', () => {
+describe('85b R6b named checkpoints (history {checkpoint, restore})', () => {
 	beforeEach(() => {
 		recorder.stopAgentRecorder();
 		recorder.startAgentRecorder();
@@ -234,64 +234,64 @@ describe('85b R6b named checkpoints (undo_last {checkpoint, restore})', () => {
 		const a = box('A');
 		await moveCall(a, [1, 0, 0]);
 		await tick();
-		expect((await undoLast({ checkpoint: 'before roof' })).saved).toBe(true);
+		expect((await undoLast({ action: 'checkpoint', name: 'before roof' })).saved).toBe(true);
 		await tick();
 		await moveCall(a, [2, 0, 0]);
 		await moveCall(a, [3, 0, 0]);
-		const r = await undoLast({ restore: 'before roof' });
+		const r = await undoLast({ action: 'restore', name: 'before roof' });
 		expect(r).toMatchObject({ restored: 'before roof', count: 2 });
 		expect(a.position.x).toBe(1);
 		expect(get(agentLog).filter((l) => l.tool === 'update_objects').map((l) => !!l.undone)).toEqual([false, true, true]);
 		// nothing since: a calm answer, no error
-		expect((await undoLast({ restore: 'before roof' })).undone).toEqual([]);
+		expect((await undoLast({ action: 'restore', name: 'before roof' })).undone).toEqual([]);
 	});
 
 	it('refuses, whole, when someone edited those objects since; an unknown name lists the real ones', async () => {
 		const a = box('Lamp');
-		await undoLast({ checkpoint: 'cp' });
+		await undoLast({ action: 'checkpoint', name: 'cp' });
 		await tick();
 		await moveCall(a, [2, 0, 0]);
 		await tick();
 		notePeerActivity('host', { type: 'color', uuid: a.uuid });
-		const r = await undoLast({ restore: 'cp' });
+		const r = await undoLast({ action: 'restore', name: 'cp' });
 		expect(r.refused).toBe(true);
 		expect(r.error).toMatch(/Lamp/);
 		expect(a.position.x).toBe(2);
-		expect((await undoLast({ restore: 'nope' })).error).toMatch(/there are: cp/);
-		expect((await undoLast({ checkpoints: true })).checkpoints.map((c) => c.name)).toEqual(['cp']);
+		expect((await undoLast({ action: 'restore', name: 'nope' })).error).toMatch(/there are: cp/);
+		expect((await undoLast({ action: 'list', checkpoints: true })).checkpoints.map((c) => c.name)).toEqual(['cp']);
 	});
 
 	it('with other people here the host is asked first; the call with confirmId applies it', async () => {
 		const a = box('A');
-		await undoLast({ checkpoint: 'cp' });
+		await undoLast({ action: 'checkpoint', name: 'cp' });
 		await tick();
 		await moveCall(a, [2, 0, 0]);
 		peers.set({ peer: { id: 'agent' }, send: (m) => sent.push(m), openedPeers: new Set(['host']) });
-		const q = await undoLast({ restore: 'cp' });
+		const q = await undoLast({ action: 'restore', name: 'cp' });
 		expect(q.needsConfirm).toBe(true);
 		expect(asked[0].summary).toMatch(/^go back to a checkpoint "cp" \(undo its last 1 change\)/); // mcp-diorama2 17
 		expect(a.position.x).toBe(2); // nothing yet
-		const r = await undoLast({ restore: 'cp', confirmId: q.confirmId });
+		const r = await undoLast({ action: 'restore', name: 'cp', confirmId: q.confirmId });
 		expect(r.restored).toBe('cp');
 		expect(a.position.x).toBe(0);
 	});
 
 	it('names: 1-40 characters; at most CHECKPOINT_MAX kept, the oldest goes', async () => {
-		expect((await undoLast({ checkpoint: '' })).error).toBeTruthy();
-		expect((await undoLast({ checkpoint: 'x'.repeat(41) })).error).toBeTruthy();
-		for (let i = 0; i <= core.CHECKPOINT_MAX; i++) await undoLast({ checkpoint: 'n' + i });
-		const names = (await undoLast({ checkpoints: true })).checkpoints.map((c) => c.name);
+		expect((await undoLast({ action: 'checkpoint', name: '' })).error).toBeTruthy();
+		expect((await undoLast({ action: 'checkpoint', name: 'x'.repeat(41) })).error).toBeTruthy();
+		for (let i = 0; i <= core.CHECKPOINT_MAX; i++) await undoLast({ action: 'checkpoint', name: 'n' + i });
+		const names = (await undoLast({ action: 'list', checkpoints: true })).checkpoints.map((c) => c.name);
 		expect(names.length).toBe(core.CHECKPOINT_MAX);
 		expect(names[0]).toBe('n1');
 	});
 
 	it('the in-app assistant has no checkpoints', async () => {
 		recorder.stopAgentRecorder();
-		expect((await assistTool('undo_last', { checkpoint: 'x' })).error).toMatch(/agent/);
+		expect((await assistTool('history', { action: 'checkpoint', name: 'x' })).error).toMatch(/agent/);
 	});
 });
 
-describe('several apps in one tab: undo_last and checkpoints are each app\'s own', () => {
+describe('several apps in one tab: history and checkpoints are each app\'s own', () => {
 	const A = 'connector:g_1';
 	const B = 'connector:g_2';
 	beforeEach(() => {
@@ -309,9 +309,9 @@ describe('several apps in one tab: undo_last and checkpoints are each app\'s own
 		return result;
 	}
 	const moveAs = (owner, m, to) => callAs(owner, 'update_objects', { updates: [{ uuid: m.uuid, position: to }] }, () => (move(m, to), { updated: [{ uuid: m.uuid, ok: true }] }));
-	const undoAs = (owner, args = {}) => callAs(owner, 'undo_last', args, () => assistTool('undo_last', args, { owner }));
+	const undoAs = (owner, args = { action: 'undo' }) => callAs(owner, 'history', args, () => assistTool('history', args, { owner }));
 
-	it('an app\'s undo_last takes back its own call, never the other app\'s', async () => {
+	it('an app\'s history takes back its own call, never the other app\'s', async () => {
 		const a = box('A');
 		const b = box('B');
 		await moveAs(A, a, [1, 0, 0]);
@@ -338,29 +338,29 @@ describe('several apps in one tab: undo_last and checkpoints are each app\'s own
 
 	it('checkpoints: an app sees, restores and lists only its own', async () => {
 		const a = box('A');
-		await undoAs(A, { checkpoint: 'mine' });
+		await undoAs(A, { action: 'checkpoint', name: 'mine' });
 		await tick();
 		await moveAs(A, a, [1, 0, 0]);
-		expect((await undoAs(B, { checkpoints: true })).checkpoints).toEqual([]);
-		const other = await undoAs(B, { restore: 'mine' });
+		expect((await undoAs(B, { action: 'list', checkpoints: true })).checkpoints).toEqual([]);
+		const other = await undoAs(B, { action: 'restore', name: 'mine' });
 		expect(other.error).toMatch(/no checkpoint named "mine"/);
 		expect(other.error).not.toMatch(/there are/);
 		expect(a.position.x).toBe(1);
 		// B's own checkpoint of the same name takes back only B's calls since
-		await undoAs(B, { checkpoint: 'mine' });
+		await undoAs(B, { action: 'checkpoint', name: 'mine' });
 		await tick();
 		const b = box('B');
 		await moveAs(B, b, [3, 0, 0]);
-		expect((await undoAs(B, { restore: 'mine' })).count).toBe(1);
+		expect((await undoAs(B, { action: 'restore', name: 'mine' })).count).toBe(1);
 		expect(a.position.x).toBe(1);
 		expect(b.position.x).toBe(0);
-		expect((await undoAs(A, { checkpoints: true })).checkpoints.map((c) => c.name)).toEqual(['mine']);
-		expect((await undoAs(A, { restore: 'mine' })).count).toBe(1);
+		expect((await undoAs(A, { action: 'list', checkpoints: true })).checkpoints.map((c) => c.name)).toEqual(['mine']);
+		expect((await undoAs(A, { action: 'restore', name: 'mine' })).count).toBe(1);
 		expect(a.position.x).toBe(0);
 	});
 });
 
-describe('undo_last for the in-app assistant (no recorder)', () => {
+describe('history for the in-app assistant (no recorder)', () => {
 	beforeEach(() => recorder.stopAgentRecorder());
 	const prompt = (m, to) => {
 		history.beginHistoryBatch();
@@ -372,24 +372,24 @@ describe('undo_last for the in-app assistant (no recorder)', () => {
 		const a = box('A');
 		prompt(a, [1, 0, 0]);
 		move(a, [4, 0, 0]);
-		const r = await assistTool('undo_last', {});
+		const r = await assistTool('history', { action: 'undo' });
 		expect(r.refused).toBe(true);
 		expect(r.conflicts[0].by).toBe('you');
 		history.undo();
-		expect((await assistTool('undo_last', {})).undone[0].text).toBe('move it');
+		expect((await assistTool('history', { action: 'undo' })).undone[0].text).toBe('move it');
 		expect(a.position.x).toBe(0);
 	});
 
 	it('never touches a person\'s own steps', async () => {
 		const a = box('A');
 		move(a, [4, 0, 0]);
-		expect((await assistTool('undo_last', {})).undone).toEqual([]);
+		expect((await assistTool('history', { action: 'undo' })).undone).toEqual([]);
 		expect(a.position.x).toBe(4);
 	});
 });
 
-describe('agentCore runs undo_last with no batch of its own', () => {
-	it('COUNTERFACTUAL: begin/end batch wrap an edit, not undo_last', async () => {
+describe('agentCore runs history with no batch of its own', () => {
+	it('COUNTERFACTUAL: begin/end batch wrap an edit, not history', async () => {
 		const begun = [];
 		const c = createAgentCore({
 			appVersion: 't', getTools: () => [], runTool: async () => ({ ok: 1 }), resolveName: (n, a) => ({ name: n, args: a }), systemPrompt: () => '', summarize: () => ({}),
@@ -397,7 +397,7 @@ describe('agentCore runs undo_last with no batch of its own', () => {
 			hostAway: () => null, loading: () => null, room: () => null, waiting: () => false, openPeers: () => [], inVR: () => false, missingTools: () => [], missingModules: () => [],
 			onSceneChange: () => () => {}, screenshot: async () => null, leave: async () => {}, extraTools: {}, inSession: () => true
 		});
-		await c.agent.exec('undo_last', {});
+		await c.agent.exec('history', { action: 'undo' });
 		expect(begun).toEqual([]);
 		await c.agent.exec('update_objects', {});
 		expect(begun).toEqual(['begin', 'Agent: update_objects']);
@@ -621,15 +621,15 @@ describe('the tool contract', () => {
 	it('every tool has a schema in the shared registry, limits and catalog words', () => {
 		expect(ASSIST_AI_TOOLS.map((t) => t.function.name)).toEqual(ASSIST_TOOL_NAMES);
 		for (const n of ASSIST_TOOL_NAMES) expect(TOOL_ANNOTATIONS[n]?.title, n).toBeTruthy();
-		expect(connectorInstructions(['undo_last'])).toMatch(/undo_last/);
-		expect(connectorInstructions(['status'])).not.toMatch(/undo_last/);
+		expect(connectorInstructions(['history'])).toMatch(/history/);
+		expect(connectorInstructions(['status'])).not.toMatch(/history/);
 	});
 
 	it('one A8 line each, in words; a part of an upload and an empty undo get none', () => {
-		expect(summarizeToolCall('undo_last', {}, { undone: [{ text: 'moved Lamp' }] })).toBe('undid “moved Lamp”');
-		expect(summarizeToolCall('undo_last', {}, { undone: [{}, {}] })).toBe('undid 2 of its calls');
-		expect(summarizeToolCall('undo_last', {}, { undone: [] })).toBe(null);
-		expect(summarizeToolCall('undo_last', {}, { error: 'not undone: x', undone: [] })).toMatch(/^tried undo last/);
+		expect(summarizeToolCall('history', { action: 'undo' }, { undone: [{ text: 'moved Lamp' }] })).toBe('undid “moved Lamp”');
+		expect(summarizeToolCall('history', { action: 'undo' }, { undone: [{}, {}] })).toBe('undid 2 of its calls');
+		expect(summarizeToolCall('history', { action: 'undo' }, { undone: [] })).toBe(null);
+		expect(summarizeToolCall('history', { action: 'undo' }, { error: 'not undone: x', undone: [] })).toMatch(/^tried history undo — not undone/);
 		expect(summarizeToolCall('set_pivot', {}, { updated: [{ uuid: 'a', ok: true }] }, () => 'Head')).toBe('set the pivot of 1 object (Head)');
 		expect(summarizeToolCall('set_pivot', {}, { name: 'Neck', members: ['a', 'b'] })).toBe('made a pivot (Neck) for 2 objects');
 		expect(summarizeToolCall('add_image', {}, { name: 'wood.png' })).toBe('added the image wood.png');
@@ -655,8 +655,8 @@ describe('undoLastCore', () => {
 	});
 });
 
-// mesh-tools-tail (6 Dec): undo_last {redo: true} = the agent's own undone call(s) again
-describe('undo_last {redo: true} (mesh-tools-tail)', () => {
+// mesh-tools-tail (6 Dec): history {action: "redo"} = the agent's own undone call(s) again
+describe('history {action: "redo"} (mesh-tools-tail)', () => {
 	beforeEach(() => {
 		recorder.stopAgentRecorder();
 		recorder.startAgentRecorder();
@@ -667,7 +667,7 @@ describe('undo_last {redo: true} (mesh-tools-tail)', () => {
 		await moveCall(a, [1, 0, 0]);
 		await undoLast();
 		expect(a.position.x).toBe(0);
-		const r = await undoLast({ redo: true });
+		const r = await undoLast({ action: 'redo' });
 		expect(r.redone).toHaveLength(1);
 		expect(a.position.x).toBe(1);
 		const line = get(agentLog).find((l) => /^redo: /.test(l.text));
@@ -681,12 +681,12 @@ describe('undo_last {redo: true} (mesh-tools-tail)', () => {
 	it('count: several, in the order Redo would take them; preview changes nothing', async () => {
 		const a = box('A');
 		for (const x of [1, 2, 3]) await moveCall(a, [x, 0, 0]);
-		await undoLast({ count: 2 });
+		await undoLast({ action: 'undo', count: 2 });
 		expect(a.position.x).toBe(1);
-		const p = await undoLast({ redo: true, count: 2, preview: true });
+		const p = await undoLast({ action: 'redo', count: 2, preview: true });
 		expect(p).toMatchObject({ preview: true, count: 2 });
 		expect(a.position.x).toBe(1);
-		const r = await undoLast({ redo: true, count: 2 });
+		const r = await undoLast({ action: 'redo', count: 2 });
 		expect(r.count).toBe(2);
 		expect(a.position.x).toBe(3);
 	});
@@ -694,12 +694,12 @@ describe('undo_last {redo: true} (mesh-tools-tail)', () => {
 	it('COUNTERFACTUAL: nothing undone = nothing to redo; a newer change at this tab ends it', async () => {
 		const a = box('A');
 		await moveCall(a, [1, 0, 0]);
-		const none = await undoLast({ redo: true });
+		const none = await undoLast({ action: 'redo' });
 		expect(none.redone).toEqual([]);
 		expect(a.position.x).toBe(1);
 		await undoLast();
 		move(box('B'), [0, 0, 9]); // the person's own edit clears Redo
-		const r = await undoLast({ redo: true });
+		const r = await undoLast({ action: 'redo' });
 		expect(r.redone).toEqual([]);
 		expect(a.position.x).toBe(0);
 	});
@@ -710,7 +710,7 @@ describe('undo_last {redo: true} (mesh-tools-tail)', () => {
 		await undoLast();
 		await new Promise((r) => setTimeout(r, 5));
 		notePeerActivity('host', { type: 'color', uuid: a.uuid });
-		const r = await undoLast({ redo: true });
+		const r = await undoLast({ action: 'redo' });
 		expect(r.refused).toBe(true);
 		expect(r.error).toMatch(/^not redone/);
 		expect(a.position.x).toBe(0);
@@ -721,14 +721,16 @@ describe('undo_last {redo: true} (mesh-tools-tail)', () => {
 		await moveCall(a, [1, 0, 0]);
 		move(a, [2, 0, 0]);
 		history.undo(); // the person's Ctrl+Z: on the redo stack, not the agent's
-		const r = await undoLast({ redo: true });
+		const r = await undoLast({ action: 'redo' });
 		expect(r.redone).toEqual([]);
 		expect(a.position.x).toBe(1);
 	});
 
-	it('the schema takes redo', () => {
-		const t = ASSIST_AI_TOOLS.find((x) => x.function.name === 'undo_last');
-		expect(t.function.parameters.properties.redo).toEqual({ type: 'boolean' });
+	it('the schema takes the redo action, and the old redo field is gone (2.0 AGEN-25)', () => {
+		const t = ASSIST_AI_TOOLS.find((x) => x.function.name === 'history');
+		expect(t.function.parameters.properties.action.enum).toContain('redo');
+		expect(t.function.parameters.properties.redo).toBe(undefined);
+		expect(t.function.parameters.required).toEqual(['action']);
 	});
 });
 

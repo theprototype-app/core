@@ -9,7 +9,7 @@
 //      host reads the same value from both; a third Math input and a third Select slot join in (library only)
 //   4  the scene embeds the six modules once each; the nodes hold a pin and no code
 //   5  flat data (the built-in's way) is read; a wrong key and a wrong id are refused by name
-//   6  library_update finds nothing to move (1.0.0 is the newest); undo_last takes the last create back
+//   6  library_update finds nothing to move (1.0.0 is the newest); history takes the last create back
 // Not here (on paper, from the LIB-02 parity grid): -0 / NaN / an infinity never leave a number output of
 // an instance, and sin / cos / pow may differ in the last digit between two builds.
 // Run: e2e-slot --remote-only --dev <tree> <port> -- node tests/e2e/agent-std-library.test.cjs
@@ -157,14 +157,14 @@ h.run(async () => {
 		h.check(/no library node "std\/math@9\.0\.0"/.test(said(future)), '5. a version the app does not ship is refused: ' + short(future));
 		h.check(Object.keys(await library(A.page)).length === 6, '5. the refusals embedded nothing');
 
-		console.log('\n=== 6. library_update and undo_last ===');
+		console.log('\n=== 6. library_update and history ===');
 		const up = json(await call(B.client, 'update_flow_nodes', { graph: 'scene', library_update: {} }));
 		h.check(up.library_update?.updated === 0 && /newest/.test(up.library_update.note ?? ''), '6. nothing to move: 1.0.0 is the newest this app has: ' + short(up));
 		const before = (await nodes(A.page, 'scene')).length;
 		const one = json(await call(B.client, 'create_flow_nodes', { graph: 'scene', nodes: [{ ref: 'u', type: 'std/gate' }] }));
 		await h.eventually(async () => (await nodes(A.page, 'scene')).length, (n) => n === before + 1, '6. premise: one more library node on the host', 20000);
-		const undone = json(await call(B.client, 'undo_last'));
-		h.check(!undone.error, '6. undo_last is accepted: ' + short(undone));
+		const undone = json(await call(B.client, 'history'));
+		h.check(!undone.error, '6. history is accepted: ' + short(undone));
 		await h.eventually(async () => (await nodes(A.page, 'scene')).some((n) => n.id === one.created?.[0]?.id), (there) => !there, '6. the node is gone on the host', 20000);
 		await h.eventually(() => value(A.page, id.Lmul), (v) => v === 21, '6. the nodes placed before still run', 20000);
 	} finally {

@@ -7,7 +7,7 @@
 //   3  an unknown library id and an unknown param are refused by name
 //   4  a newer version in the app shows as "1.0.0 here, 1.1.0 available"; nothing changes on its own
 //   5  library_update re-pins the node and runs the upgrade step (the param is renamed), one undo step
-//   6  undo_last brings the old version back
+//   6  history brings the old version back
 // Run: e2e-slot --remote-only --dev <tree> <port> -- node tests/e2e/agent-node-library.test.cjs
 const fs = require('fs');
 const os = require('os');
@@ -143,9 +143,9 @@ h.run(async () => {
 		const again = json(await call(B.client, 'update_flow_nodes', { graph: 'scene', library_update: { ids: [id.s] } }));
 		h.check(again.library_update?.updated === 0 && /newest/.test(again.library_update.note ?? ''), '5. a second ask finds nothing to do: ' + short(again));
 
-		console.log('\n=== 6. undo_last ===');
-		const undone = json(await call(B.client, 'undo_last'));
-		h.check(!undone.error, '6. undo_last is accepted: ' + short(undone));
+		console.log('\n=== 6. history ===');
+		const undone = json(await call(B.client, 'history'));
+		h.check(!undone.error, '6. history is accepted: ' + short(undone));
 		await h.eventually(() => node(A.page, id.s), (x) => x.use === 'std/scale@1.0.0' && x.params.gain === 4, '6. the node pins 1.0.0 with gain 4 again', 20000);
 		await h.eventually(() => value(A.page, id.s), (v) => v === 20, '6. and reads 20', 20000);
 	} finally {

@@ -166,7 +166,7 @@ describe('110 mesh-session: edit_mesh {session} in the person\'s Edit Mesh', () 
 		expect(src).toMatch(/opts\?\.personTab \? \{ personTab: true \}/);
 	});
 
-	it('a session closed by the AI is a line of its own (its Done step is what undo_last takes back); a preview is not', async () => {
+	it('a session closed by the AI is a line of its own (its Done step is what history takes back); a preview is not', async () => {
 		const { summarizeToolCall } = await import('../../src/lib/agentLogSummary.js');
 		const b = box();
 		await call(b, { session: 'open', select: { normal: 'top' }, ops: [{ op: 'extrude', distance: 0.2 }] });

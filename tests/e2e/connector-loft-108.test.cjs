@@ -136,7 +136,7 @@ h.run(async () => {
 	const after = await meshOn(A, pipe);
 	h.check(after !== before, 'A: the mesh was rebuilt from the record');
 	await sameEverywhere(pipe, '2');
-	await call('undo_last', {});
+	await call('history', { action: 'undo' });
 	h.check((await meshOn(A, pipe)) === before, '2. one undo step takes it back on A');
 	await sameEverywhere(pipe, '2 (undone)');
 	await call('set_geometry', { updates: [{ uuid: pipe, params: { scaleEnd: 0.5 } }] });
@@ -184,7 +184,7 @@ h.run(async () => {
 			const made = tooBig?.result ?? tooBig;
 			h.check(made?.ok && made.triangles <= 200000, `without an older peer it is made, at most 200,000 triangles (${made?.triangles})`);
 			await sameEverywhere(made?.uuid, '5');
-			await call('undo_last', {});
+			await call('history', { action: 'undo' });
 		}
 
 		// ---- 6. the older peer edits a sweep's mesh ----------------------------------------------------------
@@ -223,7 +223,7 @@ h.run(async () => {
 		const made = tooBig?.result ?? tooBig;
 		h.check(made?.ok && made.triangles <= 200000, `5. it is made, at most 200,000 triangles (${made?.triangles})`);
 		await sameEverywhere(made?.uuid, '5');
-		await call('undo_last', {});
+		await call('history', { action: 'undo' });
 
 	}
 

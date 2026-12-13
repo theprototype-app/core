@@ -1,6 +1,6 @@
 // Roadmap 108 A1 (lane 108-assistant) — HAND A TASK TO THE PERSON'S OWN ASSISTANT, the runtime. Rides the connector's
 // chunk (connector.js imports it; the chat client loads by the dynamic import the Assistant already uses). The rules are
-// in handoverCore.js; the dispatcher answers `assistant_task` (run {action: "assistant"}) through `run` here.
+// in handoverCore.js; the dispatcher answers `assistant_task` (inspect {action: "assistant"}) through `run` here.
 //
 //   CONSENT   its own first-use kind `assistant`, keyed app + kind (Always for a named app / This time / No), listed in
 //             Settings > Privacy with Revoke, never part of show's combined question, so no "Allow everything" covers it.
@@ -115,7 +115,7 @@ export function createHandOver(deps) {
 			running: true,
 			busy: true,
 			steps: run.steps.slice(0, 40),
-			note: 'The Assistant is still working on it. Call run {action: "assistant", reply: true} to wait for the reply (up to 90 s a call). Your own edits wait until it ends; the person can Stop it.'
+			note: 'The Assistant is still working on it. Call inspect {action: "assistant", reply: true} to wait for the reply (up to 90 s a call). Your own edits wait until it ends; the person can Stop it.'
 		};
 	}
 

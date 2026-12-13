@@ -13,7 +13,7 @@
 
 /** the first-use kind (showGrants GRANT_KINDS) */
 export const ASSISTANT_KIND = 'assistant';
-/** the tab's own tool (the connector lists it as run {action: "assistant"}) */
+/** the tab's own tool (the connector lists it as inspect {action: "assistant"}) */
 export const HANDOVER_TOOL = 'assistant_task';
 /** the longest task, in characters */
 export const TASK_MAX = 2000;

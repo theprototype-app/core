@@ -1,5 +1,5 @@
 // Roadmap 85 R1-R4 + R8 (85b, lane 85-runtime) — SEE WHAT THE GAME DOES. The connector groups them as
-// `run {inspect, validate, logs, playtest}`; local agents keep the fine names.
+// `inspect {inspect, validate, logs, playtest}`; local agents keep the fine names.
 //
 //   inspect_runtime  the sanctioned, read-only, agent-scoped version of the debugStores hook: FIXED read
 //                    projections (the trigger log, the game shell, the kit's document + authority, behaviour
@@ -449,7 +449,7 @@ export async function runtimeTool(name, args, opts) {
 }
 
 /**
- * 98 P2 (98-photo): a path-traced still of the person's CURRENT view (connector `run {action: 'photo'}`).
+ * 98 P2 (98-photo): a path-traced still of the person's CURRENT view (connector `inspect {action: 'photo'}`).
  * Runs in this tab (or a PC peer's when this is a Quest / weak phone; else a plain raster still), never
  * moves anybody's view; `save` files the PNG in the Library under Scene shots/<scene>.
  * @param {any} args

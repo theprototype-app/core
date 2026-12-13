@@ -138,7 +138,7 @@ check('join_session (86-fix N2) is listed as an edit that asks the person', c.to
 	check('TB: sayFamilyNames leaves other words alone', sayFamilyNames('use set_material, not set_materials or list_scene') === "use set_look {action: 'material'}, not set_materials or list_scene");
 	// mcp-diorama2 item 4: the 1.60 rewrite replaced English words that are also tool names and JSON keys
 	check('diorama2: a one-word tool name in prose stays a word', sayFamilyNames('Build a campfire with logs and a warm light; scatter rocks on the terrain by the water, keep it as a prefab') === 'Build a campfire with logs and a warm light; scatter rocks on the terrain by the water, keep it as a prefab');
-	check('diorama2: a one-word tool name written as code is rewritten', sayFamilyNames('read `logs` for the error') === "read `run {action: 'logs'}` for the error");
+	check('diorama2: a one-word tool name written as code is rewritten', sayFamilyNames('read `logs` for the error') === "read `inspect {action: 'logs'}` for the error");
 	check('diorama2: a JSON key and a JSON value that IS the name are data', sayFamilyNames('{"logs":[],"tool":"create_mesh","note":"use set_geometry"}') === '{"logs":[],"tool":"create_mesh","note":"use edit_shape {action: \'params\'}"}');
 	check('diorama2: the longest name wins (create_shapes, not create_shape + s)', sayToolNames('create_shapes', new Map([['create_shape', 'A'], ['create_shapes', 'B']])) === 'B');
 }
@@ -180,11 +180,12 @@ check('catalog.json: 85-scene adds hud + game_setup and set_look {sky, light, en
 })());
 
 // 85b (1.60): `run` joins; playtest stays agent-page only (B4b) — out of the family, left out by the Worker.
-// 107b P1 (roadmap 107 Q5, owner 29 Nov): run {play} = play_mode, the person's OWN Play (a person tool, its own first-use
-// question, never VR / AR), and run {press} = press_game; never playtest, which drives the page it runs in
-check('catalog.json: the run family = inspect / validate / logs + play / press on the person\'s own Play, playtest left out of the connector', (() => {
-	const run = committed.connector.families.run ?? {};
-	return run.inspect === 'inspect_runtime' && run.validate === 'validate_scene' && run.logs === 'logs' && run.play === 'play_mode' && run.press === 'press_game' && !Object.values(run).includes('playtest') && (committed.connectorExcluded ?? []).includes('playtest');
+// 107b P1 (roadmap 107 Q5, owner 29 Nov): play {play} = play_mode, the person's OWN Play (a person tool, its own first-use
+// question, never VR / AR), and play {press} = press_game; never playtest, which drives the page it runs in
+check('catalog.json: the inspect and play families (2.0, were run) = inspect / validate / logs + play / press on the person\'s own Play, playtest left out of the connector', (() => {
+	const inspect = committed.connector.families.inspect ?? {};
+	const play = committed.connector.families.play ?? {};
+	return inspect.inspect === 'inspect_runtime' && inspect.validate === 'validate_scene' && inspect.logs === 'logs' && play.play === 'play_mode' && play.press === 'press_game' && !Object.values(play).includes('playtest') && committed.connector.families.run === undefined && (committed.connectorExcluded ?? []).includes('playtest');
 })());
 
 // 2.0 arg-coerce (TEST-21): an action's fields or a batch list written as JSON text resolve as the object / list would.
@@ -313,7 +314,7 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 		const tiersOf = (/** @type {any} */ row) => (typeof row === 'string' ? [row] : [row.default, ...Object.values(row.cases ?? {})]);
 		check('AGEN-49: the catalog has a permission table; every row is a tool that exists, with the three tiers only', Object.keys(perm).length > 20 && Object.entries(perm).every(([name, row]) => fineBy.has(name) && tiersOf(row).every((x) => TIERS.includes(x))));
 		check('AGEN-49: a tool with no row is free; clear_scene only prepares; this device\'s quality asks once', permissionOf(committed, 'create_objects') === 'free' && permissionOf(committed, 'clear_scene') === 'prepare only' && permissionOf(committed, 'set_quality') === 'ask once');
-		check('AGEN-49: a family is asked with its action (set_look quality / post / material)', permissionOf(committed, 'set_look', 'quality') === 'ask once' && permissionOf(committed, 'set_look', 'post') === 'prepare only' && permissionOf(committed, 'set_look', 'material') === 'free' && permissionOf(committed, 'run', 'play') === 'ask once');
+		check('AGEN-49: a family is asked with its action (set_look quality / post / material)', permissionOf(committed, 'set_look', 'quality') === 'ask once' && permissionOf(committed, 'set_look', 'post') === 'prepare only' && permissionOf(committed, 'set_look', 'material') === 'free' && permissionOf(committed, 'play', 'play') === 'ask once');
 		check('AGEN-49: a tool whose calls differ answers its default, or the case asked for', permissionOf(committed, 'delete_objects') === 'free' && permissionOf(committed, 'delete_objects', 'more than 10') === 'prepare only' && permissionOf(committed, 'show') === 'ask once' && permissionOf(committed, 'show', 'publish') === 'prepare only' && permissionOf(committed, 'show', 'nothing like it') === 'ask once');
 		const asking = committed.tools.filter((/** @type {any} */ t) => JSON.stringify(t.inputSchema).includes('"confirmId"')).map((/** @type {any} */ t) => t.name);
 		check('AGEN-49: every tool that takes a confirmId has a row', asking.length > 20 && asking.every((/** @type {string} */ n) => n in perm));
@@ -650,10 +651,10 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 	const cat = JSON.parse(fs.readFileSync(new URL('../catalog.json', import.meta.url), 'utf8'));
 	const fams = cat.connector.families;
 	const tools = Object.fromEntries(cat.connector.tools.map((t) => [t.name, t]));
-	const say = resolveFamilyCall(fams, 'run', { action: 'say', say: { to: 'chat', text: 'Done with the bridge' } });
-	check('113-consent row 5: run {say} reaches chat_say with to + text', JSON.stringify(say) === '{"tool":"chat_say","args":{"to":"chat","text":"Done with the bridge"}}');
-	check('113-consent row 5: flattened run {action: "say", to, text} too', resolveFamilyCall(fams, 'run', { action: 'say', to: 'chat', text: 'hi' })?.tool === 'chat_say');
-	check('113-consent row 3: run {ui} (the open dialogs ride ui_state) is ui_state', resolveFamilyCall(fams, 'run', { action: 'ui' })?.tool === 'ui_state');
+	const say = resolveFamilyCall(fams, 'inspect', { action: 'say', say: { to: 'chat', text: 'Done with the bridge' } });
+	check('113-consent row 5: inspect {say} reaches chat_say with to + text', JSON.stringify(say) === '{"tool":"chat_say","args":{"to":"chat","text":"Done with the bridge"}}');
+	check('113-consent row 5: flattened inspect {action: "say", to, text} too', resolveFamilyCall(fams, 'inspect', { action: 'say', to: 'chat', text: 'hi' })?.tool === 'chat_say');
+	check('113-consent row 3: inspect {ui} (the open dialogs ride ui_state) is ui_state', resolveFamilyCall(fams, 'inspect', { action: 'ui' })?.tool === 'ui_state');
 	const sp = tools.show?.inputSchema?.properties ?? {};
 	check('113-consent rows 1, 3, 4: show lists pace tour, action dialog + choice, state close_tab', sp.pace?.enum?.includes('tour') && sp.action?.enum?.includes('dialog') && JSON.stringify(sp.choice?.enum) === '["save","cancel","discard"]' && sp.state?.enum?.includes('close_tab'));
 	check('113-consent row 6: update_objects lists lock', /only you may change these objects/.test(tools.update_objects?.inputSchema?.properties?.lock?.description ?? ''));

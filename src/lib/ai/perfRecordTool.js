@@ -1,4 +1,4 @@
-// Roadmap 107 part 2, row R1 (lane 107b-perf) — `perf_recording`, the connector's run {action: "record"}: Profiler
+// Roadmap 107 part 2, row R1 (lane 107b-perf) — `perf_recording`, the connector's inspect {action: "record"}: Profiler
 // recordings in the person's OWN tab. Rides uiStateTool.js's chunk (statically imported there: no new build file);
 // the recorder and the Profiler's model are reached the way the Profiler reaches them. The pure rules: perfRecordCore.js.
 //

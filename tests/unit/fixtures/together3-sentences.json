@@ -8,7 +8,7 @@
 	"Q3 server refusal (59 s)": "Too many screen actions from this connection: wait 59 s",
 	"Q4 dialog question (Always / This time / No)": "Let Claude answer the app's Save changes questions for you (Save or Cancel)?",
 	"Q4 discard question (asked each time)": "Let Claude discard your changes to Scripts/door.js? They cannot be got back.",
-	"Q4 a private dialog in run ui": "a question only you can answer",
+	"Q4 a private dialog in inspect ui": "a question only you can answer",
 	"Q5 code question, widened": "Let Claude open and close code tabs for you?",
 	"Q6 chat question": "Let Claude post in this session's Chat? Everyone here sees its messages, marked as from Claude (agent).",
 	"Q7 lock question": "Let Claude lock the objects it is working on? Nobody else can change a locked object until it unlocks; you and the host can always unlock it.",

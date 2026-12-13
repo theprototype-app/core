@@ -1,12 +1,12 @@
 // Roadmap 104 — the person's tools by NAME, and which calls only read: the few hundred bytes the connector
 // dispatcher needs on every call, apart from the schemas (personTools.js) so nothing else rides along.
 
-// 107-ui-state: ui_state + scene_stats (the connector's run {ui, stats})
+// 107-ui-state: ui_state + scene_stats (the connector's inspect {ui, stats})
 // 107b-timeline: show_timeline (the connector's timeline {action: "open"})
-// 107b-nodes: flow_debug (the connector's run {action: "debug"}), select_hud (hud {action: "select"})
-// 107b-play: play_mode + press_game (the connector's run {play, press})
-// 107b-perf: perf_recording (the connector's run {action: "record"})
-// 108 U1: ui_tree + point_at (the connector's run {tree, point})
+// 107b-nodes: flow_debug (the connector's inspect {action: "debug"}), select_hud (hud {action: "select"})
+// 107b-play: play_mode + press_game (the connector's play {play, press})
+// 107b-perf: perf_recording (the connector's inspect {action: "record"})
+// 108 U1: ui_tree + point_at (the connector's inspect {tree, point})
 export const PERSON_TOOL_NAMES = /** @type {const} */ (['files', 'show', 'scene', 'ui_state', 'scene_stats', 'show_timeline', 'flow_debug', 'select_hud', 'play_mode', 'press_game', 'perf_recording', 'ui_tree', 'point_at', 'chat_say']);
 
 /** 107b-int-3 (claude:9): one call per read branch of personToolReads, so the read-scope id scan (connector-read-ids-107b)

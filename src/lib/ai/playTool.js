@@ -123,9 +123,9 @@ async function playStatus() {
 		...(playing() ? { here: get(playingHere), startedBy: started ? started.by : 'person' } : {}),
 		note: playing()
 			? started
-				? 'Stop: run {action: "play", do: "stop"}.'
-				: 'The person started this Play themselves: stop it only when they ask (run {action: "play", do: "stop"}).'
-			: 'Start: run {action: "play", do: "start"} (here: true = where their view is; from: "start" | "here" | "look" for this run only).'
+				? 'Stop: play {action: "play", do: "stop"}.'
+				: 'The person started this Play themselves: stop it only when they ask (play {action: "play", do: "stop"}).'
+			: 'Start: play {action: "play", do: "start"} (here: true = where their view is; from: "start" | "here" | "look" for this run only).'
 	};
 }
 
@@ -182,7 +182,7 @@ async function startPlay(here, by, from = null) {
 					: (playMode.requestPlay({ flat: true }), true);
 	if (!started_) return fail('Play here could not start (the 3D view is not ready, or the person is in a headset)');
 	for (let i = 0; i < 30 && !playing(); i++) await sleep(50);
-	if (!playing()) return fail('Play did not start (the person may have pressed something at the same time): run {action: "play", do: "status"}');
+	if (!playing()) return fail('Play did not start (the person may have pressed something at the same time): play {action: "play", do: "status"}');
 	started = { view, selection, by, here };
 	debug.starts++;
 	debug.last = { did: 'start', here, from };
@@ -194,7 +194,7 @@ async function startPlay(here, by, from = null) {
 		// where this run started: start (the scene's start point), here, look (a start point picked on this device = start)
 		from: ph.playHereDebug().round ? (ph.playHereDebug().last?.from ?? 'here') : 'start',
 		say: 'Play started' + (here ? ' where your view was' : '') + ' on your screen only.',
-		note: 'Nobody else entered Play. A press counts for everyone in the session: run {action: "press", hud | click}. Stop puts your editor view back.'
+		note: 'Nobody else entered Play. A press counts for everyone in the session: play {action: "press", hud | click}. Stop puts your editor view back.'
 	};
 }
 
@@ -250,7 +250,7 @@ export async function pressGameTool(args = {}, ctx = {}) {
 	const by = String(ctx.by || 'The assistant');
 	const target = pressTarget(args);
 	if ('error' in target) return fail(target.error);
-	if (!playing()) return fail('the person is not in Play: a player presses only in Play (in the editor the game\'s screens are inert). Start it with run {action: "play", do: "start"}, or ask them to press Play.', { refused: true, notPlaying: true });
+	if (!playing()) return fail('the person is not in Play: a player presses only in Play (in the editor the game\'s screens are inert). Start it with play {action: "play", do: "start"}, or ask them to press Play.', { refused: true, notPlaying: true });
 	if (sessionAnswers.get(answerKey(PRESS_KIND, by, ctx.owner)) === 'no')
 		return fail('the person said no to letting you press game buttons in this session: ask them to press it', { refused: true, denied: true });
 	if (headset()) return fail('the person is in a VR headset: presses there are theirs', { refused: true, vr: true });
@@ -319,7 +319,7 @@ async function doPress(act, words, by) {
 		game: { before: gameBefore, after: gameFacts(get(gameState)) },
 		hud: hudFacts(/** @type {any} */ (get(hudRuntime))),
 		say: words.charAt(0).toUpperCase() + words.slice(1) + ' as a player' + (fired.length ? '; ' + fired.length + ' node(s) fired.' : '; nothing fired.'),
-		...(fired.length ? {} : { note: 'Nothing fired. run {action: "inspect", node} says why a node did not.' })
+		...(fired.length ? {} : { note: 'Nothing fired. inspect {action: "inspect", node} says why a node did not.' })
 	};
 }
 

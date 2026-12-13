@@ -1,6 +1,6 @@
 // Roadmap 98 P2 (lane 98-photo) — PHOTO MODE, the controller: the panel's state, Start / Stop, Download,
 // "Save to scene shots", and the HAND-OFF (a Quest or a weak phone asks a PC peer to render its view and
-// send the PNG back). Reached by dynamic import only (the Look panel button, the agent's `run {photo}`, a
+// send the PNG back). Reached by dynamic import only (the Look panel button, the agent's `inspect {photo}`, a
 // peer's `photoreq`), so none of it is in the editor's first load; the tracer itself is a further chunk
 // (photoRender.loadTracer).
 //

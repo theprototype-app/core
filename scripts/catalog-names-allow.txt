@@ -3,3 +3,5 @@
 wait_for_message   # the bridge's chat tools (tools/agent/src/chat.js) are not catalog entries yet
 get_thread
 image_url          # a message part of the OpenAI chat format
+play.cursor        # the module API of a game module (MODULES.md), not the play family
+play.spawn

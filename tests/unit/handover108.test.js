@@ -1,5 +1,5 @@
 // @ts-nocheck — fakes built ad hoc (the checkJs rule for test fixtures)
-// Roadmap 108 A1 (lane 108-assistant) — hand a task to the person's own Assistant: run {action: "assistant"} =
+// Roadmap 108 A1 (lane 108-assistant) — hand a task to the person's own Assistant: inspect {action: "assistant"} =
 // the dispatcher's own `assistant_task`. Real dispatcher, real showGrants / personAsk / history; the agent and the
 // Assistant's model (runChat) are fakes with the real seams' shape; no provider is ever called.
 //   · consent: its own kind `assistant`, asked once, keyed app + kind; an "Allow everything" saved on 1.87.0 does not

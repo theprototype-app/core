@@ -113,7 +113,8 @@ the tool catalog by `npm run catalog`, never edited by hand:
 | `create_shape` | Make a shape | `lathe`, `tube`, `extrude`, `mesh`, `text`, `import`, `path`, `vector`, `loft`, `from_image`, `shapes` |
 | `edit_shape` | Reshape or model objects | `params`, `mesh`, `update`, `duplicate`, `pivot`, `pivot_group`, `simplify`, `align`, `boolean`, `convert`, `check`, `bones`, `deform`, `form` |
 | `set_look` | Materials, shaders, sky, light and post effects | `material`, `list_materials`, `get_material`, `shader`, `edit_shader`, `assign_shader`, `shader_nodes`, `shader_preview`, `shader_code`, `shader_glsl`, `post`, `get_post`, `post_graph`, `unwrap`, `uv`, `uv_islands`, `uv_transform`, `sky`, `light`, `environment`, `quality`, `preset`, `bake` |
-| `run` | See and check what the game does | `inspect`, `validate`, `logs`, `photo`, `ui`, `stats`, `debug`, `play`, `press`, `record`, `tree`, `point`, `assistant`, `say` |
+| `inspect` | See and check what the game does | `inspect`, `validate`, `logs`, `photo`, `ui`, `stats`, `debug`, `record`, `tree`, `point`, `assistant`, `say` |
+| `play` | Play on the person's screen | `play`, `press` |
 | `assets` | Images and assets | `search`, `place`, `prefab`, `image`, `upload`, `fonts`, `reference` |
 | `effects` | Terrain, scatter, water, particles and sound | `terrain`, `scatter`, `water`, `particles`, `sound`, `music` |
 | `hud` | Game HUD | `create`, `list`, `update`, `panel`, `select` |

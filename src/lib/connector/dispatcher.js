@@ -113,7 +113,7 @@ export const CONNECTOR_SCHEMAS = /** @type {Record<string, any>} */ ({
 		type: 'object',
 		properties: { pings: { type: 'boolean', description: 'also list the recent pings (85b S2): id, who, how long ago, position, surface normal, the object it is on' } }
 	},
-	// 108 A1: the connector's run {action: "assistant"}
+	// 108 A1: the connector's inspect {action: "assistant"}
 	assistant_task: {
 		type: 'object',
 		properties: {
@@ -638,7 +638,7 @@ export function createDispatcher(deps) {
 			}
 			// 108 A1: while a handed-over run goes, the app's own edits wait for it (the run is one undo step)
 			if (deps.handOver?.busy() && tool !== 'assistant_task' && !READ_TOOLS.has(tool) && !personToolReads(tool, args)) {
-				early(fail('busy', 'busy: the person\'s Assistant is working on a handed-over task, so ' + tool + ' was not run. Wait for it with run {action: "assistant", reply: true}, then call again.'));
+				early(fail('busy', 'busy: the person\'s Assistant is working on a handed-over task, so ' + tool + ' was not run. Wait for it with inspect {action: "assistant", reply: true}, then call again.'));
 				return;
 			}
 			inFlight.set(id, { tool, cancelled: false, wake: null, scope: frame.scope });

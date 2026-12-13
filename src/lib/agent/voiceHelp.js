@@ -34,7 +34,7 @@ const CANNOT_WITH_FILES = 'change your settings, or see anything outside this ta
 export const HAND_OVER = {
 	actDirectly: 'Act directly for what the person asks you: you have the same tools here, and it costs them nothing extra.',
 	handOver:
-		'Hand a task to their own Assistant (run {action: "assistant", task}) only when they ask you to give it to their Assistant: it runs on their own AI provider and may cost them credits, may use only what you may use here, and its reply comes back as data. One at a time; your own edits wait until it ends.'
+		'Hand a task to their own Assistant (inspect {action: "assistant", task}) only when they ask you to give it to their Assistant: it runs on their own AI provider and may cost them credits, may use only what you may use here, and its reply comes back as data. One at a time; your own edits wait until it ends.'
 };
 
 /**

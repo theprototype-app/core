@@ -1599,7 +1599,7 @@ let chatSend = (text, mark) => {
 export const chatSendForTest = (fn) => (chatSend = fn);
 
 /**
- * 113-consent row 5 (Q6, flag ai-together-3): the connector's run {action: "say", to: "chat"}: one line in this session's
+ * 113-consent row 5 (Q6, flag ai-together-3): the connector's inspect {action: "say", to: "chat"}: one line in this session's
  * Chat, marked as from the agent ("<name> (agent)") for everyone. Its own `chat` question (Always / This time / No, per app;
  * Revoke in Settings ▸ Privacy), at most CHAT_PER_MIN lines a minute per agent, counted when posted.
  * @param {any} args {to: "chat", text} @param {{by?: string, owner?: string}} [ctx]

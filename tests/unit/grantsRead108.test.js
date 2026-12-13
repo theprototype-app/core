@@ -219,12 +219,12 @@ describe('108: guide marks anchor only on ui_tree ids', () => {
 });
 
 describe('108: the listing', () => {
-	it('ui_tree and point_at are person tools, run {tree, point}; the tree reads, the ring needs the edit scope', () => {
+	it('ui_tree and point_at are person tools, inspect {tree, point}; the tree reads, the ring needs the edit scope', () => {
 		const names = PERSON_AI_TOOLS.map((t) => t.function.name);
 		expect(names).toContain('ui_tree');
 		expect(names).toContain('point_at');
-		expect(FAMILY_ACTIONS.run.tree).toBe('ui_tree');
-		expect(FAMILY_ACTIONS.run.point).toBe('point_at');
+		expect(FAMILY_ACTIONS.inspect.tree).toBe('ui_tree');
+		expect(FAMILY_ACTIONS.inspect.point).toBe('point_at');
 		expect(personToolReads('ui_tree', {})).toBe(true);
 		expect(personToolReads('point_at', { id: 'x' })).toBe(false);
 		const tree = PERSON_AI_TOOLS.find((t) => t.function.name === 'ui_tree');

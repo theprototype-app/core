@@ -75,7 +75,7 @@ export async function runPersonTool(name, args, opts) {
 	// 107b P1: playTool.js rides showTool's chunk (export files, union rule 7)
 	if (name === 'play_mode') return (await import('./showTool.js')).playModeTool(args, { by: byOf(opts), owner: opts?.owner });
 	if (name === 'press_game') return (await import('./showTool.js')).pressGameTool(args, { by: byOf(opts), owner: opts?.owner });
-	// 113-consent row 5: the connector's run {action: "say", to: "chat"} (flag ai-together-3; the `chat` kind's own question)
+	// 113-consent row 5: the connector's inspect {action: "say", to: "chat"} (flag ai-together-3; the `chat` kind's own question)
 	if (name === 'chat_say') return (await import('./showTool.js')).chatSayTool(args, { by: byOf(opts), owner: opts?.owner });
 	// 108 U1: the tree rides the uiStateTool chunk; its gates (the `read` question, the Guide marks switch) ride showTool's
 	if (name === 'ui_tree' || name === 'point_at') {

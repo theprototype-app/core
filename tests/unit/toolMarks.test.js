@@ -81,7 +81,7 @@ describe('toolMarks: permission (AGEN-49)', () => {
 		expect(catalogPermission(catalogJson, 'set_look', 'post')).toBe('prepare only');
 		expect(catalogPermission(catalogJson, 'set_look', 'material')).toBe('free');
 		expect(catalogPermission(catalogJson, 'set_look', 'shader')).toBe('free');
-		expect(catalogPermission(catalogJson, 'run', 'play')).toBe('ask once');
+		expect(catalogPermission(catalogJson, 'play', 'play')).toBe('ask once');
 		expect(catalogPermission(catalogJson, 'timeline', 'open')).toBe('free');
 		expect(catalogPermission(catalogJson, 'show', 'publish')).toBe('prepare only');
 		expect(catalogPermission({}, 'clear_scene')).toBe('free');

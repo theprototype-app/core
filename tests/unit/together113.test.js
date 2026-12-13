@@ -195,7 +195,7 @@ const btn = (/** @type {string} */ t, /** @type {string} */ c) => new El({ 'data
 const unsaved = (/** @type {string} */ file) =>
 	new El({ role: 'alertdialog', 'aria-modal': 'true', 'aria-label': 'Save changes?', 'data-ai-dialog': 'unsaved', 'data-file': file }, 'Save changes to ' + file + '?', [btn('Save', 'save'), btn('Cancel', 'cancel'), btn('Discard', 'discard')]);
 
-describe('113-consent row 3: run {action: "ui"} lists open dialogs; a private question is only named', () => {
+describe('113-consent row 3: inspect {action: "ui"} lists open dialogs; a private question is only named', () => {
 	it('lists the app\'s own dialog with title, text and buttons; a sign-in / consent / password one without any text', () => {
 		const signIn = new El({ role: 'dialog', 'aria-label': 'Sign in' }, 'Sign in with your email', [new El({ type: 'password' }, '', [], 'input'), btn('Continue', '')]);
 		const consent = new El({ role: 'dialog', 'data-ai-dialog': 'private' }, 'Keep these rooms?', [btn('Yes', '')]);
@@ -337,7 +337,7 @@ import { createInbox, CHAT_SAY_PER_MIN } from '../../src/lib/agent/agentInboxCor
 import { CHAT_PER_MIN } from '../../src/lib/ai/together3.js';
 import { validateWireMessage as validateWire } from '../../src/lib/wireValidate.js';
 
-describe('113-consent row 5: run {action: "say", to: "chat"} (connector, the person\'s tab)', () => {
+describe('113-consent row 5: inspect {action: "say", to: "chat"} (connector, the person\'s tab)', () => {
 	/** @type {any[]} */ let lines;
 	beforeEach(async () => {
 		showToolResetForTest();
@@ -705,7 +705,7 @@ describe('113-consent: every new sentence is pinned (tests/unit/fixtures/togethe
 			'Q3 server refusal (59 s)': W.serverCap(59),
 			'Q4 dialog question (Always / This time / No)': ask('dialog'),
 			'Q4 discard question (asked each time)': W.discardPrompt('Claude', 'Scripts/door.js'),
-			'Q4 a private dialog in run ui': W.dialogHidden,
+			'Q4 a private dialog in inspect ui': W.dialogHidden,
 			'Q5 code question, widened': ask('code'),
 			'Q6 chat question': ask('chat', W.chatTail('Claude')),
 			'Q7 lock question': ask('lock', W.lockTail),

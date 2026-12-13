@@ -24,7 +24,8 @@
 import createShape from './create_shape.js';
 import editShape from './edit_shape.js';
 import setLook from './set_look.js';
-import run from './run.js';
+import inspect from './inspect.js';
+import play from './play.js';
 import assets from './assets.js';
 import effects from './effects.js';
 import hud from './hud.js';
@@ -50,7 +51,7 @@ const freeze = (/** @type {any} */ o) => {
 };
 
 /** the families, in listing order @type {readonly any[]} */
-export const FAMILIES = freeze([createShape, editShape, setLook, run, assets, effects, hud, gameSetup, timeline]);
+export const FAMILIES = freeze([createShape, editShape, setLook, inspect, play, assets, effects, hud, gameSetup, timeline]);
 /** the standalone groups @type {readonly CatalogEntry[][]} */
 export const STANDALONE = freeze([scene, session, flow, physics, person, bridge]);
 

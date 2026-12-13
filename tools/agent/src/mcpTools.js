@@ -208,7 +208,7 @@ export const WHERE_ARE_USERS_TOOL = {
 	}
 };
 
-/** 108 A1: hand a task to the person's own Assistant — answered by a connector tab (the connector's run {action: "assistant"}) */
+/** 108 A1: hand a task to the person's own Assistant — answered by a connector tab (the connector's inspect {action: "assistant"}) */
 export const ASSISTANT_TASK_TOOL = {
 	name: 'assistant_task',
 	description:

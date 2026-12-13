@@ -145,7 +145,7 @@
 			}
 		},
 		{
-			"tool": "run",
+			"tool": "inspect",
 			"args": {
 				"action": "validate"
 			}

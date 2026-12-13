@@ -52,7 +52,7 @@ export const TOGETHER3_WORDS = Object.freeze({
 	// Q4: the app's Save changes questions (kind `dialog`); Discard asks each time
 	dialog: "answer the app's Save changes questions for you (Save or Cancel)",
 	discardPrompt: (/** @type {unknown} */ who, /** @type {string} */ file) => 'Let ' + nm(who) + ' discard your changes to ' + file + '? They cannot be got back.',
-	// a sign-in / consent / permission dialog in run {action: "ui"}: no title, no text, no buttons
+	// a sign-in / consent / permission dialog in inspect {action: "ui"}: no title, no text, no buttons
 	dialogHidden: 'a question only you can answer',
 	// Q5: the code kind, widened
 	code: 'open and close code tabs for you',

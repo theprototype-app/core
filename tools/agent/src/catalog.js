@@ -196,14 +196,18 @@ const FAMILY_TEXT = /** @type {Readonly<Record<string, {title: string, summary: 
 	},
 	// 85b R1-R4 (lane 85-runtime): playtest is agent-page only (B4b), so the connector's `run` has no playtest;
 	// play / stop stay control_simulation's (K1: start Play only when the person asks)
-	run: {
+	inspect: {
 		title: 'See and check what the game does',
 		summary:
-			"What the game does when it runs (inspect, validate, logs), a path-traced photo of the person's view, and what the person's own screen shows: ui = what their tab shows (read-only), stats = their Statistics and Profiler numbers, debug = their node Debugger; play = start / stop Play on their screen, press = press a HUD control or click an object as a player, with the nodes that fired; record = Profiler recordings of their device; assistant = hand a task to the person's own Assistant (their AI provider), the reply as data.",
-		// 107-ui-state: ui / stats are new ACTIONS on run, no new connector tool name
-		// 107b-nodes: debug = the person's node Debugger (breakpoints, step, watches); 107b-play: play / press; 107b-perf: record; 108 U1: tree / point
+			"What the game does when it runs (inspect, validate, logs), a path-traced photo of the person's view, and what the person's own screen shows: ui = what their tab shows (read-only), stats = their Statistics and Profiler numbers, debug = their node Debugger; record = Profiler recordings of their device; assistant = hand a task to the person's own Assistant (their AI provider), the reply as data."
+		// 2.0 AGEN-21: the run family split into inspect (look, check) and play (act as a player)
 		// 108 A1: assistant = the dispatcher's own assistant_task (a connector tab answers it)
 		// 113-consent row 5: say {to: "chat", text} = one line in the session's Chat (flag ai-together-3; the `chat` kind)
+	},
+	play: {
+		title: 'Play on the person\'s screen',
+		summary:
+			'Play on the person\'s own screen: play = start / stop Play there, press = press a HUD control or click an object as a player, with the nodes that fired. Start Play only when the person asks.'
 	},
 	assets: {
 		title: 'Images and assets',

@@ -19,7 +19,7 @@ export { ALLOW_ALL_WORDS } from './showCore.js';
  * `undo` (undo_last {press}: the person's own Undo / Redo, asked on its own question, never folded into show's), then
  * 107b P1's `play` (start and stop Play for you) and `press` (press game buttons for you), each its own question too;
  * 108's `read` (ui_tree: see the names and values of controls in your open panels, its own question too), then
- * 108 A1's `assistant` (give tasks to your Assistant: the connector's run {assistant}; its own question, never covered by
+ * 108 A1's `assistant` (give tasks to your Assistant: the connector's inspect {assistant}; its own question, never covered by
  * an older or a newer "Allow everything"), then 110's `prefs` (this device's own preferences: show {preference} and
  * set_quality ask it, ONE question of its own; the list of rows is prefsCore.PREFS and nothing else), then 113-consent's
  * `dialog` (show {action: "dialog"}: Save / Cancel on the app's own unsaved-changes questions), `chat` (post in the session's

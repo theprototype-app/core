@@ -1,5 +1,5 @@
 import { sayCall } from '../agent/toolFamilies.js'; // result-hints-profile
-// Roadmap 107 part 2, row R1 (lane 107b-perf) — the pure half of `perf_recording` (the connector's run {record}):
+// Roadmap 107 part 2, row R1 (lane 107b-perf) — the pure half of `perf_recording` (the connector's inspect {record}):
 // which recording a name means, which device's limits a recording is judged by, and a recording (or two) in words.
 // No stores, no recorder, no DOM: the tool (perfRecordTool.js) reads the recorder and hands the documents in.
 //

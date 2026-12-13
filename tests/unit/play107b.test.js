@@ -291,7 +291,7 @@ describe('press_game: as a player, in Play, its own question', () => {
 	it('refused outside Play (the HUD is inert in the editor), with the next call named', async () => {
 		const r = await press({ hud: 'start' });
 		expect(r).toMatchObject({ refused: true, notPlaying: true });
-		expect(r.error).toMatch(/run \{action: "play", do: "start"\}/);
+		expect(r.error).toMatch(/play \{action: "play", do: "start"\}/);
 		expect(P.fired).toEqual([]);
 	});
 	it('a button press pulses and lists the nodes that fired', async () => {

@@ -92,7 +92,7 @@
 
 		<!-- 219: in-window unsaved-changes dialog (was a toast) -->
 		{#if showSavePrompt}
-			<!-- 113-consent: the app's own unsaved-changes question (run ui lists it, show dialog answers it) -->
+			<!-- 113-consent: the app's own unsaved-changes question (inspect ui lists it, show dialog answers it) -->
 			<div class="absolute inset-0 z-10 flex items-center justify-center bg-scrim" role="alertdialog" aria-modal="true" aria-labelledby="text-editor-save-title" data-ai-dialog="unsaved" data-file={$textEditorTarget.title}>
 				<div class="ui-panel w-72 rounded-lg p-4 text-sm shadow-2xl">
 					<p id="text-editor-save-title" class="mb-3 font-semibold text-text">Save changes to {$textEditorTarget.title}?</p>

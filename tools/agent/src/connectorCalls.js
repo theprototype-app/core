@@ -11,7 +11,7 @@ export const helpCall = (tool, action) => 'what_can_you_do {"tool": "' + tool + 
  * mcp-diorama2 (item 4) — THE ONE REWRITE RULE for "a fine tool name in a text → the connector's family wording",
  * shared by the catalog (descriptions) and the Worker (tool results; cloud worker-mcp/src/catalog.js keeps a copy and
  * a test pins the two). The 1.60 rewrite replaced every WORD that is also a tool name, so status answered a key named
- * "run {action: 'logs'}" and a tip said "a campfire with run {action: 'logs'}". It touches TOOL REFERENCES only:
+ * "inspect {action: 'logs'}" and a tip said "a campfire with inspect {action: 'logs'}". It touches TOOL REFERENCES only:
  *   - a name with an underscore (set_geometry, create_mesh) is an identifier, never English — rewritten in prose;
  *   - a one-word name (logs, scatter, terrain, water, prefab) is rewritten only written as code: `logs`;
  *   - never a JSON key ("logs": …) and never a JSON string that IS the name ("tool": "create_mesh" is data).

@@ -142,7 +142,7 @@
 			}
 		},
 		{
-			"tool": "run",
+			"tool": "inspect",
 			"args": {
 				"action": "validate"
 			}
@@ -190,7 +190,7 @@
 			}
 		},
 		{
-			"tool": "run",
+			"tool": "inspect",
 			"args": {
 				"action": "validate"
 			}
@@ -251,7 +251,7 @@
 			}
 		},
 		{
-			"tool": "run",
+			"tool": "inspect",
 			"args": {
 				"action": "validate"
 			}
@@ -307,7 +307,7 @@
 			}
 		},
 		{
-			"tool": "run",
+			"tool": "inspect",
 			"args": {
 				"action": "validate"
 			}
@@ -329,7 +329,7 @@
 			}
 		},
 		{
-			"tool": "run",
+			"tool": "inspect",
 			"args": {
 				"action": "validate"
 			}

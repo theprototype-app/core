@@ -77,7 +77,7 @@ h.run(async () => {
 	// ---- 1 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 1. a press needs Play ===');
 	const early = await call('press_game', { hud: 'start' });
-	h.check(early?.error?.code === 'refused' && /not in Play/.test(err(early)) && /run \{action: "play"/.test(err(early)), `outside Play a press is refused and names run {play} (${short(early)})`);
+	h.check(early?.error?.code === 'refused' && /not in Play/.test(err(early)) && /play \{action: "play"/.test(err(early)), `outside Play a press is refused and names play {play} (${short(early)})`);
 
 	// ---- 2 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 2. play start: its own question; only this tab ===');

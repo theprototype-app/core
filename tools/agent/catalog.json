@@ -14263,7 +14263,7 @@
 				"preset": "set_look_preset",
 				"bake": "bake_light"
 			},
-			"run": {
+			"inspect": {
 				"inspect": "inspect_runtime",
 				"validate": "validate_scene",
 				"logs": "logs",
@@ -14271,13 +14271,15 @@
 				"ui": "ui_state",
 				"stats": "scene_stats",
 				"debug": "flow_debug",
-				"play": "play_mode",
-				"press": "press_game",
 				"record": "perf_recording",
 				"tree": "ui_tree",
 				"point": "point_at",
 				"assistant": "assistant_task",
 				"say": "chat_say"
+			},
+			"play": {
+				"play": "play_mode",
+				"press": "press_game"
 			},
 			"assets": {
 				"search": "search_assets",
@@ -15852,9 +15854,9 @@
 				}
 			},
 			{
-				"name": "run",
+				"name": "inspect",
 				"title": "See and check what the game does",
-				"description": "What the game does when it runs (inspect, validate, logs), a path-traced photo of the person's view, and what the person's own screen shows: ui = what their tab shows (read-only), stats = their Statistics and Profiler numbers, debug = their node Debugger; play = start / stop Play on their screen, press = press a HUD control or click an object as a player, with the nodes that fired; record = Profiler recordings of their device; assistant = hand a task to the person's own Assistant (their AI provider), the reply as data.\nCall it as {\"action\": \"inspect\", \"inspect\": {…}}. An action with field names only, or with no fields, wants what_can_you_do {\"tool\": \"run\", \"action\": \"<action>\"} first: its full schema.\nThe same in every action that has it: confirmId = from a needsConfirm answer; wait = with confirmId: seconds to wait (at most 60).",
+				"description": "What the game does when it runs (inspect, validate, logs), a path-traced photo of the person's view, and what the person's own screen shows: ui = what their tab shows (read-only), stats = their Statistics and Profiler numbers, debug = their node Debugger; record = Profiler recordings of their device; assistant = hand a task to the person's own Assistant (their AI provider), the reply as data.\nCall it as {\"action\": \"inspect\", \"inspect\": {…}}. An action with field names only, or with no fields, wants what_can_you_do {\"tool\": \"inspect\", \"action\": \"<action>\"} first: its full schema.\nThe same in every action that has it: confirmId = from a needsConfirm answer; wait = with confirmId: seconds to wait (at most 60).",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -15868,8 +15870,6 @@
 								"ui",
 								"stats",
 								"debug",
-								"play",
-								"press",
 								"record",
 								"tree",
 								"point",
@@ -15959,44 +15959,6 @@
 							"type": "object",
 							"description": "The person's node Debugger (their tab, Play only)."
 						},
-						"play": {
-							"properties": {
-								"do": {
-									"enum": [
-										"start",
-										"stop",
-										"status"
-									]
-								},
-								"here": {},
-								"from": {
-									"enum": [
-										"start",
-										"here",
-										"look"
-									]
-								},
-								"confirmId": {},
-								"wait": {}
-							},
-							"description": "Start / stop Play on the person's own screen, never VR / AR; Stop puts their view back. Stop a Play they started only when they ask. from: start | here | look sets where this run starts; their own choice stays. The first time the person is asked on their screen (Always / This time / No, per app): call again with the confirmId."
-						},
-						"press": {
-							"properties": {
-								"hud": {},
-								"value": {
-									"anyOf": [
-										{},
-										{},
-										{}
-									]
-								},
-								"click": {},
-								"confirmId": {},
-								"wait": {}
-							},
-							"description": "As a player in their Play: a HUD control (hud + value) or an object (click). Counts for everyone. The first time the person is asked (Always / This time / No): call again with the confirmId."
-						},
 						"record": {
 							"type": "object",
 							"description": "Profiler recordings of the person's own device."
@@ -16056,6 +16018,73 @@
 					"readOnlyHint": false,
 					"destructiveHint": true,
 					"openWorldHint": true
+				}
+			},
+			{
+				"name": "play",
+				"title": "Play on the person's screen",
+				"description": "Play on the person's own screen: play = start / stop Play there, press = press a HUD control or click an object as a player, with the nodes that fired. Start Play only when the person asks.\nCall it as {\"action\": \"play\", \"play\": {…}}. An action with field names only, or with no fields, wants what_can_you_do {\"tool\": \"play\", \"action\": \"<action>\"} first: its full schema.\nThe same in every action that has it: confirmId = from a needsConfirm answer; wait = with confirmId: seconds to wait (at most 60).",
+				"inputSchema": {
+					"type": "object",
+					"properties": {
+						"action": {
+							"type": "string",
+							"enum": [
+								"play",
+								"press"
+							]
+						},
+						"play": {
+							"properties": {
+								"do": {
+									"enum": [
+										"start",
+										"stop",
+										"status"
+									]
+								},
+								"here": {},
+								"from": {
+									"enum": [
+										"start",
+										"here",
+										"look"
+									]
+								},
+								"confirmId": {},
+								"wait": {}
+							},
+							"description": "Start / stop Play on the person's own screen, never VR / AR; Stop puts their view back. Stop a Play they started only when they ask. from: start | here | look sets where this run starts; their own choice stays. The first time the person is asked on their screen (Always / This time / No, per app): call again with the confirmId."
+						},
+						"press": {
+							"properties": {
+								"hud": {},
+								"value": {
+									"anyOf": [
+										{},
+										{},
+										{}
+									]
+								},
+								"click": {},
+								"confirmId": {},
+								"wait": {}
+							},
+							"description": "As a player in their Play: a HUD control (hud + value) or an object (click). Counts for everyone. The first time the person is asked (Always / This time / No): call again with the confirmId."
+						},
+						"wait": {
+							"type": "number"
+						}
+					},
+					"required": [
+						"action"
+					]
+				},
+				"annotations": {
+					"title": "Play on the person's screen",
+					"readOnlyHint": false,
+					"destructiveHint": true,
+					"openWorldHint": false
 				}
 			},
 			{
@@ -18697,5 +18726,21 @@
 				}
 			}
 		]
+	},
+	"renamed": {
+		"run.assistant": "inspect.assistant",
+		"run.debug": "inspect.debug",
+		"run.inspect": "inspect.inspect",
+		"run.logs": "inspect.logs",
+		"run.photo": "inspect.photo",
+		"run.play": "play.play",
+		"run.point": "inspect.point",
+		"run.press": "play.press",
+		"run.record": "inspect.record",
+		"run.say": "inspect.say",
+		"run.stats": "inspect.stats",
+		"run.tree": "inspect.tree",
+		"run.ui": "inspect.ui",
+		"run.validate": "inspect.validate"
 	}
 }

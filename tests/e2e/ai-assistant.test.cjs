@@ -131,7 +131,7 @@ h.run(async () => {
 	// broadcast the standard replicated messages so peers rebuild it
 	const msgs = await captured(A);
 	const typeCount = (t) => msgs.filter((m) => m && m.type === t).length;
-	h.check(typeCount('create') === 3, 'broadcast 3 create messages (replicated)');
+	h.check(msgs.filter((m) => m && m.type === 'object' && m.made === true).length === 3, 'broadcast 3 new objects (replicated)');
 	h.check(typeCount('color') === 3, 'broadcast 3 color messages');
 	h.check(typeCount('move') >= 3, 'broadcast move messages for placement');
 
@@ -147,7 +147,7 @@ h.run(async () => {
 	await A.page.evaluate(() => window.__tp.test.v1.history.redo());
 	await h.eventually(() => count(A), (n) => n === base0 + 3, 'redo restored 3 boxes');
 	const redoMsgs = (await captured(A)).slice(beforeRedo);
-	h.check(redoMsgs.filter((m) => m && (m.type === 'object' || m.type === 'create')).length >= 3, 'redo re-broadcast the objects');
+	h.check(redoMsgs.filter((m) => m && m.type === 'object').length >= 3, 'redo re-broadcast the objects');
 
 	await h.finish(browser);
 });

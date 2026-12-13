@@ -386,8 +386,7 @@ const chatRelay = createChatRelay({
 	selfId: myPeerId,
 	isAgent: (id) => isAgentPeer(id),
 	linked: (id) => !!openConn(id),
-	muted: (id) => agentMutedPeer(id) || connectorMutedPeer(id),
-	announced: announcedRelay
+	muted: (id) => agentMutedPeer(id) || connectorMutedPeer(id)
 });
 
 /**
@@ -406,15 +405,6 @@ function hostingNow() {
 		hostAway: !!pc.hostAway,
 		asking: (/** @type {any[]} */ (get(waitingForApproval)) ?? []).some((w) => Array.isArray(w) && w[1] === 'pending' && !!conns[w[0]])
 	});
-}
-
-/** that peer announced the `af` capability on its own link to this page (wireProto.myCaps) @param {string} id */
-function announcedRelay(id) {
-	const caps = /** @type {any} */ (link())?.peerCaps;
-	if (!caps?.entries) return false;
-	const want = String(id).toLowerCase();
-	for (const [k, v] of caps.entries()) if (String(k).toLowerCase() === want) return !!v?.af && !!openConn(k);
-	return false;
 }
 
 /** this page's open connection to a peer (ids compared without case) @param {string} id */
@@ -453,13 +443,12 @@ export function forwardAgentChat(fromPeer, data) {
 export const relayedSender = (connPeer, data) =>
 	acceptRelayed(connPeer, data, get(sessionHost), myPeerId(), {
 		agentPage: isAgentSession(),
-		hostAnnounced: announcedRelay(connPeer),
 		listed: (id) => isAgentPeer(id)
 	});
 
 /** whether a refusal notice is this page's to believe @param {string} connPeer @param {any} data */
 export const relayRefused = (connPeer, data) =>
-	acceptRefusal(connPeer, data, get(sessionHost), { agentPage: isAgentSession(), hostAnnounced: announcedRelay(connPeer) });
+	acceptRefusal(connPeer, data, get(sessionHost), { agentPage: isAgentSession() });
 
 /** forwarded / refused counts on this page (a debug read) */
 export const chatRelayStats = () => chatRelay.stats();

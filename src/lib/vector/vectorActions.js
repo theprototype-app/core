@@ -69,9 +69,6 @@ export function addVectorShape(params, opts = {}) {
 	// a heavy shape (a gradient, a stroke) goes without its triangles — vectorWire.js
 	const element = vectorWireElement(mesh) ?? mesh.toJSON();
 	if (peer) peer.send({ type: 'object', element });
-	// 64-extrude: a heavy shape went without its triangles — a build without vector shapes gets the mesh itself
-	if (peer && !element.geometries?.[0]?.data?.attributes?.position)
-		void import('./vectorOldPeers.js').then((m) => m.scheduleOldPeerSolid(mesh.uuid));
 	if (opts.select !== false) selectObject(mesh.uuid);
 	return mesh;
 }

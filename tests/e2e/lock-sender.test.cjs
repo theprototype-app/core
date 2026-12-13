@@ -119,7 +119,7 @@ h.run(async () => {
 
 	// --- 4. a sender that may not lock adds nothing, even for itself ---------------------
 	await H.page.evaluate((fid) => {
-		const allowed = new Set(['sent', 'info', 'ping', 'camera', 'specator']);
+		const allowed = new Set(['chat', 'info', 'ping', 'camera', 'spectator']);
 		window.__tp.test.v1.cloudHooks.setCapabilityProvider((peer, type) => peer !== fid || allowed.has(type));
 	}, F.id);
 	await sendRaw(F, H.id, { type: 'locked', lockeditems: [[F.id, Z]] });

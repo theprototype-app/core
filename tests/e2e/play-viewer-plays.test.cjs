@@ -580,7 +580,7 @@ h.run(async () => {
 		await sendRaw(B, A.id, [
 			{ type: 'move', uuid: ids.dummy, pos: [0, 9, 0], rot: [0, 0, 0], scale: [1, 1, 1] },
 			{ type: 'transformset', uuid: ids.dummy, pos: [0, 9, 0], rot: [0, 0, 0], scale: [1, 1, 1] },
-			{ type: 'create', command: '/create Box 3 3 3', uuid: '00000000-e2e0-4000-8000-000000000001' },
+			{ type: 'object', made: true, element: { metadata: { version: 4.7, type: 'Object', generator: 'Object3D.toJSON' }, geometries: [{ uuid: '00000000-e2e0-4000-8000-000000000002', type: 'BoxGeometry', width: 3, height: 3, depth: 3 }], materials: [{ uuid: '00000000-e2e0-4000-8000-000000000003', type: 'MeshStandardMaterial', color: 16777215 }], object: { uuid: '00000000-e2e0-4000-8000-000000000001', type: 'Mesh', name: 'Box', layers: 1, matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], geometry: '00000000-e2e0-4000-8000-000000000002', material: '00000000-e2e0-4000-8000-000000000003' } } },
 			{ type: 'delete', uuid: ids.dummy2 },
 			{ type: 'nodedata', id: 'count-s1', data: { label: 'Counter', op: 'up', step: 100 }, graphId: 'scene' },
 			{ type: 'gamevarop', rid: 'e2e:gv:1', name: 'hacked', op: 'set', value: 42 },

@@ -50,7 +50,7 @@ function send(message) {
 function commitScatter(uuid, before, sets, bounds) {
 	applyTerrainScatter(uuid, blockOf(sets, bounds));
 	const after = objectOf(uuid)?.userData?.terrainScatter ?? null;
-	send({ type: 'objectParameters', parameter: 'terrainScatter', uuid, terrainScatter: after });
+	send({ type: 'objectparams', parameter: 'terrainScatter', uuid, terrainScatter: after });
 	recordEntry({ kind: 'terrainScatter', uuid, before: { block: before }, after: { block: after ? JSON.parse(JSON.stringify(after)) : null } });
 }
 

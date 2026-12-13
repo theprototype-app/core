@@ -13,7 +13,7 @@ import { refProblem } from './objectRefScene.js';
 import * as THREE from 'three';
 import { objectsGroup, lockedObjects, pokeScene } from '../../stores/sceneStore.js';
 import { peers } from '../../stores/appStore.js';
-import { createGroup } from '$lib/geometries.svelte.js';
+import { createGroup, sendCreated } from '$lib/geometries.svelte.js';
 import { undoStack, undoEntry, recordObjectPresence, refusalOf } from '$lib/history';
 import { moveObjectToGroup, renameObject } from '$lib/objectActions';
 import { withWireBatch } from '$lib/wireBatch';
@@ -142,7 +142,7 @@ function createPivotTool(args) {
 	const uuid = withWireBatch(() => {
 		const made = createGroup('/group Pivot');
 		const pivot = objectOf(made);
-		if (peer) peer.send({ type: 'group', command: '/group Pivot', uuid: made });
+		sendCreated(made);
 		recordObjectPresence('create', pivot);
 		renameObject(made, name);
 		pivot.position.copy(at);

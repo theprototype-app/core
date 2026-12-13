@@ -44,20 +44,18 @@ export function acceptsGoneReport(peerId, { from, speaksForSession }) {
 }
 
 /**
- * Messages that speak for ONE peer, and the field that names it. Every sender writes its own id there and
- * nothing relays them (a late joiner is answered with each peer's own state), so the field is read as the
- * peer the message came from: a message naming somebody else speaks for its sender, never for them. (Not a
- * drop: a peer whose signaling id was re-rolled while its links stayed up still writes its new id, and the
- * mesh still knows it by the old one.)
+ * Messages that speak for ONE peer, and the field their handlers read it from. Under protocol 2 no sender writes
+ * that field: the link says who speaks, and the receive path fills the field with the peer the message came on
+ * (nothing relays these; a late joiner is answered with each peer's own state). A field that does arrive is
+ * overwritten the same way, so a message naming somebody else still speaks for its sender, never for them.
  * @type {Record<string, string>}
  */
 export const SELF_SPOKEN = wireMap('sender');
 
 
 /**
- * 80a K12: requests (`get…`) and the clock handshake name the asker in `sender`, and the answer goes there. Every
- * sender writes its own id, nothing relays a request, so the field is read as the connection the request came on:
- * the answer goes back to whoever asked.
+ * 80a K12: requests (`get…`) and the clock handshake are answered to the asker. Protocol 2: the request carries no
+ * `sender`; the receive path fills it with the connection the request came on, so the answer goes back to whoever asked.
  * @param {string} type
  */
 export function repliesToSender(type) {

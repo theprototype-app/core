@@ -56,8 +56,8 @@ describe('normalizeVariants (the one check)', () => {
 	});
 });
 
-describe('the wire: objectParameters variants', () => {
-	const msg = (/** @type {any} */ variants) => ({ type: 'objectParameters', parameter: 'variants', uuid: UUID, variants });
+describe('the wire: objectparams variants', () => {
+	const msg = (/** @type {any} */ variants) => ({ type: 'objectparams', parameter: 'variants', uuid: UUID, variants });
 	it('accepts a good list and null', () => {
 		expect(validateWireMessage(msg(good()))).toBe(true);
 		expect(validateWireMessage(msg(null))).toBe(true);

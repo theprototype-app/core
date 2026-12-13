@@ -3,7 +3,7 @@
 // assets are the same dynamic imports clipAssets / the Animation window already make), so no new chunk file.
 //
 // NO NEW MESSAGE, NO NEW HISTORY KIND — every write is the editor's own path:
-//   · pose      = a humanoid .tpanim (poseCore.js) written by clipEdit.saveClip + ONE setClipRefs (one `objectParameters
+//   · pose      = a humanoid .tpanim (poseCore.js) written by clipEdit.saveClip + ONE setClipRefs (one `objectparams
 //                 'clipRefs'` message, one `clipRefs` undo entry) + setAnimationState: a 1.84 peer binds it through the
 //                 roadmap 57 path like any clip file. Refused BEFORE anything is written when a joint is unknown, the
 //                 character is not a mapped humanoid, the name belongs to a clip that is not a pose, or the model is

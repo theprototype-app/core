@@ -145,7 +145,7 @@ export function estimateSnapshotBytes(snapshot) {
 		for (const image of entry?.element?.images ?? []) bytes += image?.url?.length ?? 0;
 	// structure: node/mesh/accessor metadata, and the graph documents beside it
 	bytes += (scene?.nodes?.length ?? 0) * 400;
-	bytes += (snapshot?.nodes?.length ?? 0) * 300;
+	for (const g of Object.values(snapshot?.graphs ?? {})) bytes += (g?.nodes?.length ?? 0) * 300;
 	return bytes;
 }
 
@@ -317,8 +317,7 @@ async function writeSnapshot() {
 	// and clearing `dirty` unconditionally at the end would mark it saved.
 	const markAtStart = get(dirtyPulse);
 	// H1: persist EVERY graph document; orphan object graphs (owner object gone)
-	// are pruned from the OUTPUT only. Legacy nodes/edges fields keep carrying the
-	// scene graph so an old build can still restore this snapshot.
+	// are pruned from the OUTPUT only.
 	const group = get(objectsGroup);
 	const graphs = captureGraphs(group);
 	const nodes = graphs[SCENE_GRAPH]?.nodes ?? [];
@@ -511,7 +510,9 @@ export function restoreSettled() {
 async function checkRestore() {
 	try {
 		const snapshot = await idbGet('latest');
-		if (!snapshot || (!snapshot.scene && !snapshot.nodes?.length)) return settleRestore();
+		// a snapshot of graphs alone is worth offering (2.0 writes `graphs`; an older one holds top-level `nodes`)
+		const holdsNodes = snapshot?.nodes?.length || Object.values(snapshot?.graphs ?? {}).some((g) => g?.nodes?.length);
+		if (!snapshot || (!snapshot.scene && !holdsNodes)) return settleRestore();
 		// fix-agenttest 6: a reload while joined goes back to the session (rejoin.js) — offer our
 		// own copy only when there is no live session to go back to
 		if ((await rejoinOutcome()) === 'joined') return settleRestore();

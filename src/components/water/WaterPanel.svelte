@@ -2,7 +2,7 @@
 	// 36-water — the Inspector's Water section, for ANY single object: make it water from a
 	// preset, then every knob of the blob (waves, look, flow, physics, bubbles), Save as
 	// preset, Remove. Or a standalone bubble emitter on an object that is not water.
-	// Every write goes through waterActions (local apply + objectParameters + ONE props undo
+	// Every write goes through waterActions (local apply + objectparams + ONE props undo
 	// entry per settled gesture); the panel only renders from the object's userData.
 	import Button from '../ui/Button.svelte';
 	import Icon from '../ui/Icon.svelte';

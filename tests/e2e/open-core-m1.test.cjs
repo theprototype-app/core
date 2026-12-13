@@ -11,7 +11,7 @@ h.run(async () => {
 	const def = await A.page.evaluate(() => {
 		const c = window.__tp.test.v1.cloudHooks;
 		return {
-			create: c.canApply('peer1', 'create'),
+			create: c.canApply('peer1', 'object'),
 			move: c.canApply('peer1', 'move'),
 			hasProvider: c.hasCapabilityProvider(),
 			auth: c.getAuthProvider()
@@ -35,17 +35,17 @@ h.run(async () => {
 		const auth = c.getAuthProvider();
 		return {
 			hasProvider: c.hasCapabilityProvider(),
-			viewerCreate: c.canApply('viewer1', 'create'), // mutation -> dropped
-			viewerChat: c.canApply('viewer1', 'sent'), // chat -> allowed
+			viewerCreate: c.canApply('viewer1', 'object'), // mutation -> dropped
+			viewerChat: c.canApply('viewer1', 'chat'), // chat -> allowed
 			viewerUserdata: c.canApply('viewer1', 'userdata'), // core floor -> always allowed
-			editorCreate: c.canApply('editor1', 'create'), // non-viewer -> allowed
+			editorCreate: c.canApply('editor1', 'object'), // non-viewer -> allowed
 			authOk: !!auth && auth.authorize('cloud42') === true,
 			authNo: !!auth && auth.authorize('rando') === false
 		};
 	});
 	h.check(withPlugin.hasProvider === true, 'M1a: plugin installs a capability provider');
-	h.check(withPlugin.viewerCreate === false, 'M1a: viewer mutation (create) is dropped');
-	h.check(withPlugin.viewerChat === true, 'M1a: viewer chat (sent) is allowed');
+	h.check(withPlugin.viewerCreate === false, 'M1a: viewer mutation (a new object) is dropped');
+	h.check(withPlugin.viewerChat === true, 'M1a: viewer chat is allowed');
 	h.check(withPlugin.viewerUserdata === true, 'M1a: core control floor (userdata) always allowed');
 	h.check(withPlugin.editorCreate === true, 'M1a: non-viewer mutation is allowed');
 	h.check(withPlugin.authOk === true && withPlugin.authNo === true, 'M1b: plugin auth provider authorizes as configured');
@@ -99,7 +99,7 @@ h.run(async () => {
 	await A.page.waitForTimeout(300);
 	const back = await A.page.evaluate(() => ({
 		hasProvider: window.__tp.test.v1.cloudHooks.hasCapabilityProvider(),
-		create: window.__tp.test.v1.cloudHooks.canApply('viewer1', 'create'),
+		create: window.__tp.test.v1.cloudHooks.canApply('viewer1', 'object'),
 		slots: document.querySelectorAll('.cloud-slot').length
 	}));
 	h.check(back.hasProvider === false && back.create === true && back.slots === 0, 'unloading the plugin restores inert defaults');

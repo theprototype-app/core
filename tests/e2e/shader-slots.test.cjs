@@ -2,8 +2,8 @@
 // plain `<uuid>` key draws on every slot without its own; the scene default reaches material lists. Checks: a shader
 // on one slot + the pixels of two faces, the all-slots key on a two-slot box, move between the keys (one undo), remove
 // slot + undo, off + shader, duplicate (two peers agree on the copy's slot ids), merge import, reload (autosave), a
-// saved scene reopened, two peers, a late joiner, the older-peer note (a page dialling without `slotShaders`), the
-// Shader editor chip, and a single-material object staying on today's path.
+// saved scene reopened, two peers, a late joiner, the Shader editor chip, and a single-material object staying on
+// today's path.
 //
 // Optional E2E_BASE_URL = the previous release (the compat tier): §11 joins a page there and opens a file saved by
 // this build there. Without it §11 is SECTION NOT RUN (runs in compat).
@@ -258,24 +258,6 @@ h.run(async () => {
 	await h.connect(C, A);
 	await h.eventually(() => snap(C), (x) => same(x?.by, ['cO', 'cB2']), '7h a late joiner draws the shader per slot', 40000);
 	await C.ctx.close();
-
-	// ---- 8. the older-peer note: a page dialling without slotShaders ----------------------------------------------------
-	const O = await h.setupPageQuiet(browser, 'O', [A, B], { context: { viewport: { width: 900, height: 640 } }, storage: { debugCapsOff: 'slotShaders' } });
-	await h.answerRestore(O);
-	await h.connect(O, A);
-	await h.eventually(() => snap(O), (x) => x?.ids?.length === 2, '8a a peer without slotShaders joins', 40000);
-	const note = await A.page.evaluate(async () => {
-		document.getElementById('peers-trigger')?.click();
-		for (let i = 0; i < 30; i++) {
-			const el = document.getElementById('peers-older-slots');
-			if (el) return el.textContent?.trim() ?? '';
-			await new Promise((r) => setTimeout(r, 200));
-		}
-		return null;
-	});
-	h.check(!!note && /older version/.test(note) && /per-slot shaders/.test(note), '8b People says so: ' + JSON.stringify(note));
-	await A.page.keyboard.press('Escape');
-	await O.ctx.close();
 
 	// ---- 9. reload = autosave, then a saved scene reopened ---------------------------------------------------------------
 	await B.ctx.close();

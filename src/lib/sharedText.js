@@ -207,7 +207,7 @@ export async function acquire(key, sourceText) {
 		if (!others.length) seed(e);
 		else {
 			for (const id of others) e.asked.add(id);
-			broadcast({ type: 'getytext', key, sv: libs?.Y.encodeStateVector(e.doc), sender: myId() });
+			broadcast({ type: 'getytext', key, sv: libs?.Y.encodeStateVector(e.doc) });
 			setTimeout(() => {
 				if (!e.settled) seed(e);
 			}, SEED_WAIT_MS);
@@ -443,7 +443,7 @@ function watchPeers() {
 		// They ask us the same for the documents THEY hold, so both directions converge.
 		for (const id of now) {
 			if (lastOpen.has(id)) continue;
-			for (const entry of docs.values()) if (entry.settled && libs) sendTo(id, { type: 'getytext', key: entry.key, sv: libs.Y.encodeStateVector(entry.doc), sender: myId() });
+			for (const entry of docs.values()) if (entry.settled && libs) sendTo(id, { type: 'getytext', key: entry.key, sv: libs.Y.encodeStateVector(entry.doc) });
 		}
 		lastOpen = now;
 	});

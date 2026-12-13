@@ -11,7 +11,6 @@ import { ensureAudioContext } from './audioEngine';
 import { deviceHandle, deviceSpec, isDeviceObject } from './audioDevices';
 import { wireframeActive } from './viewMode';
 import { safeStorage } from './safeStorage';
-import { retryUntilOpen } from './netBackoff.js';
 
 // THE PATCH (roadmap #23 A4, cloud plans-core/pending/23-a-audio-engine.md).
 //
@@ -20,7 +19,7 @@ import { retryUntilOpen } from './netBackoff.js';
 //
 //   { cables: [{ id, from: {uuid, port}, to: {uuid, port}, gain }], changedAt }
 //
-// — ONE normalizePatch at every boundary, the monotonic stamp, `patch`/`getpatch`
+// — ONE normalizePatch at every boundary, the monotonic stamp, `patch`
 // on the wire, a 'patch' history kind, and a snapshot/restore pair for the four
 // save paths. It is fork 3 of the roadmap made concrete: cables are their OWN
 // store, not flow edges, because `graphOutputs` is a tick stale by design and an
@@ -262,21 +261,6 @@ export function applyRemotePatch(data) {
 	if (incoming.changedAt < (get(patch).changedAt || 0)) return false;
 	patch.set(incoming);
 	return true;
-}
-
-/** Answer a `getpatch` re-pull, retrying until the conn opens. A never-touched patch
- * says nothing. @param {string} peerId */
-export function sendPatch(peerId, attempt = 0) {
-	/** @type {any} */
-	const peer = get(peers);
-	if (!peer) return;
-	if (!(get(patch).changedAt > 0)) return;
-	const conn = peer.connections[peerId];
-	if (!conn || !conn.open) {
-		retryUntilOpen(attempt, 20, 500, (n) => sendPatch(peerId, n));
-		return;
-	}
-	conn.send(patchState());
 }
 
 // ---- persistence ------------------------------------------------------------------

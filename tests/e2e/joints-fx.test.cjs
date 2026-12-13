@@ -48,7 +48,7 @@ h.run(async () => {
 		const peer = await new Promise((r) => s.peers.subscribe(r)());
 		for (const o of [a, b]) {
 			peer.send({ type: 'move', uuid: o.uuid, pos: o.position.toArray(), rot: [0, 0, 0], scale: [1, 1, 1] });
-			peer.send({ type: 'objectParameters', parameter: 'physics', uuid: o.uuid, physics: o.userData.physics ?? null });
+			peer.send({ type: 'objectparams', parameter: 'physics', uuid: o.uuid, physics: o.userData.physics ?? null });
 		}
 		return { a: a.uuid, b: b.uuid };
 	});

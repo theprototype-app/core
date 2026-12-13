@@ -46,8 +46,8 @@ older app opens keeps the keys the older app does not know.
 | `nodeDefs` | when set | minor 3 | The custom node definitions of a scene saved before 2.0. Read only: when the scene is opened each custom node becomes a code node (step U09) and the key is not written again. | the same |
 | `seed` | when set | minor 7 | The number that random() in scene code rolls from, so every device and a reloaded save roll the same. Saved only when a node holds code. | the same |
 | `nodeLibrary` | when set | minor 7 | The library node modules the graphs use, by name and version: each holds its code and the hash its nodes pin. Saved only when a node uses one. | the same |
-| `nodes` | always |  | A copy of the scene graph nodes for apps from before `graphs`. Read only when `graphs` is absent. | the same |
-| `edges` | always |  | A copy of the scene graph edges, as `nodes`. | the same |
+| `nodes` | no (older files only) |  | The scene graph nodes in a file from before `graphs`. Not written since 2.0; read only when `graphs` is absent. | the same |
+| `edges` | no (older files only) |  | The scene graph edges in a file from before `graphs`, as `nodes`. | the same |
 | `shaderGraphs` | always |  | The shader graphs, by object id. | the same |
 | `annotations` | always |  | Drawings and notes placed in the scene. | the same |
 | `joints` | always |  | Physics joints between two objects: welds, hinges, ropes. | the same |

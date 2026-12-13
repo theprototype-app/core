@@ -628,7 +628,7 @@ async function copyMaterialTool(args) {
 			if (plan.payload.materials.length > 1 && unlinkMaterial(uuid)) {
 				/** @type {any} */
 				const peer = get(peers);
-				peer?.send({ type: 'objectParameters', parameter: 'materialUnlink', uuid });
+				peer?.send({ type: 'objectparams', parameter: 'materialUnlink', uuid });
 				share = { madeUnique: true, sharedWith: names.slice(0, 6) };
 			} else share = { alsoChanged: names.slice(0, 6) };
 		}
@@ -2314,7 +2314,7 @@ async function setUvTool(args) {
 			else if (unlinkMaterial(uuid)) {
 				/** @type {any} */
 				const peer = get(peers);
-				peer?.send({ type: 'objectParameters', parameter: 'materialUnlink', uuid });
+				peer?.send({ type: 'objectparams', parameter: 'materialUnlink', uuid });
 				share = { madeUnique: true, sharedWith: names, note: 'it shared its material with ' + names.slice(0, 6).join(', ') + ': this object has its own copy now and only it was retiled (pass shared: true to retile them all)' };
 			}
 		}

@@ -55,7 +55,7 @@ h.run(async () => {
 	h.check(Math.abs(carried.roughness - 0.2) < 1e-6, `roughness carries Standard -> Physical (${carried.roughness})`);
 	h.check(carried.hasClearcoat, 'Physical gains its clearcoat/transmission params');
 
-	// --- a type switch replicates as an objectParameters/material message ---
+	// --- a type switch replicates as an objectparams/material message ---
 	const sent = await A.page.evaluate(() => {
 		const s = window.__tp?.test.v1;
 		const captured = [];
@@ -64,10 +64,10 @@ h.run(async () => {
 		s.peers.set({ ...(original ?? {}), peer: { id: 'me' }, send: (m) => captured.push(m) });
 		s.materialsHandler.switchMaterialType(window.__box.uuid, 'MeshToonMaterial', true);
 		s.peers.set(original);
-		const msg = captured.find((m) => m.type === 'objectParameters' && m.parameter === 'material');
+		const msg = captured.find((m) => m.type === 'objectparams' && m.parameter === 'material');
 		return { has: !!msg, material: msg && msg.material };
 	});
-	h.check(sent.has && sent.material === 'MeshToonMaterial', 'a type switch replicates via objectParameters');
+	h.check(sent.has && sent.material === 'MeshToonMaterial', 'a type switch replicates via objectparams');
 
 	// --- and it is undoable through the shared material history ---
 	const undo = await A.page.evaluate(() => {

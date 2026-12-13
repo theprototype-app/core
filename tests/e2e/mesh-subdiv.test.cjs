@@ -1,7 +1,7 @@
 // fw-mesh-features stage 1: SUBDIVISION AS AN OBJECT PROPERTY, end to end.
 //
 //   PROPERTY — levels 2 on a box: the geometry stays the 12-triangle cage, the view draws a 96-quad surface.
-//   PEERS    — B gets the property (one objectParameters message) and derives the same surface itself.
+//   PEERS    — B gets the property (one objectparams message) and derives the same surface itself.
 //   UNDO     — one undo clears it on both; redo brings it back.
 //   EXPORT   — a GLB of the object carries the surface (384 corners), not the cage; the live object keeps its cage.
 //   REFUSAL  — Boolean on a subdivided object is refused with words, nothing changes.

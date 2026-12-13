@@ -23,7 +23,7 @@ describe('graph tombstones', () => {
 	it('a stale snapshot does not bring back a graph deleted here', () => {
 		removeGraphDocument('obj-1');
 		expect(has('obj-1')).toBe(false);
-		N.applyNodesSnapshot(undefined, undefined, { 'obj-1': doc('n1') });
+		N.applyNodesSnapshot({ 'obj-1': doc('n1') });
 		expect(has('obj-1')).toBe(false);
 		expect(graphTombstoned('obj-1')).toBe(true);
 	});
@@ -32,7 +32,7 @@ describe('graph tombstones', () => {
 		removeGraphDocument('obj-1');
 		updateGraph('obj-1', (g) => g); // applyGraphCreate's shape
 		expect(graphTombstoned('obj-1')).toBe(false);
-		N.applyNodesSnapshot(undefined, undefined, { 'obj-1': doc('n2') });
+		N.applyNodesSnapshot({ 'obj-1': doc('n2') });
 		let all;
 		flowGraphs.subscribe((v) => (all = v))();
 		expect(all['obj-1'].nodes.map((n) => n.id)).toEqual(['n2']);
@@ -43,7 +43,7 @@ describe('graph tombstones', () => {
 		vi.setSystemTime(1_000_000);
 		removeGraphDocument('obj-1');
 		vi.setSystemTime(1_000_000 + 60_001);
-		N.applyNodesSnapshot(undefined, undefined, { 'obj-1': doc('n1') });
+		N.applyNodesSnapshot({ 'obj-1': doc('n1') });
 		expect(has('obj-1')).toBe(true);
 	});
 
@@ -51,7 +51,7 @@ describe('graph tombstones', () => {
 		removeGraphDocument('obj-1');
 		restoreGraphs({});
 		expect(graphTombstoned('obj-1')).toBe(false);
-		N.applyNodesSnapshot(undefined, undefined, { 'obj-9': doc('n9') });
+		N.applyNodesSnapshot({ 'obj-9': doc('n9') });
 		expect(has('obj-9')).toBe(true);
 	});
 });

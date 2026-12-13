@@ -105,7 +105,7 @@ h.run(async () => {
 
 	// ---------------------------------------------------------------- section 4
 	console.log('\n=== 4. a scrub: throttled previews, ONE commit, undo to the start ===');
-	await page.evaluate(() => { window.__sent = 0; let peerRef; window.__tp.test.v1.peers.subscribe((p) => (peerRef = p))(); const orig = peerRef.send.bind(peerRef); window.__origSend = orig; peerRef.send = (d) => { if (d?.type === 'objectParameters' && d.parameter === 'device') window.__sent++; return orig(d); }; });
+	await page.evaluate(() => { window.__sent = 0; let peerRef; window.__tp.test.v1.peers.subscribe((p) => (peerRef = p))(); const orig = peerRef.send.bind(peerRef); window.__origSend = orig; peerRef.send = (d) => { if (d?.type === 'objectparams' && d.parameter === 'device') window.__sent++; return orig(d); }; });
 	const startDoc = await docOf(page, ids.osc);
 	const before4 = await undoLen(page);
 	const wrap = page.locator('#music-tbx .music-param[data-key="freq"] .dn-wrap');

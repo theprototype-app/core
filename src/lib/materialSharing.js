@@ -4,7 +4,7 @@
 // WHY IT WAITED, and what changed. Sharing is one line locally — skip `detachMaterials`
 // and the clone keeps the source's material instance. The reason that was refused is
 // REPLICATION: every material change is broadcast PER OBJECT (`materialParam`,
-// `objectParameters`, `map`), so two objects sharing an instance locally would diverge
+// `objectparams`, `map`), so two objects sharing an instance locally would diverge
 // the instant a peer applied one — the sender sees both change, the receiver sees one.
 // A late joiner would receive two independent materials and never share them again, and
 // toJSON/GLTF each lose it differently.

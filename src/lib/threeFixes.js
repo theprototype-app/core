@@ -30,74 +30,14 @@ if (!proto[KEY]) {
 	proto.toJSON = function (meta) {
 		const data = toJSON.call(this, meta);
 		if (data && 'attenuationDistance' in data && !Number.isFinite(data.attenuationDistance)) delete data.attenuationDistance;
-		if (data) asR186Material(data);
 		return data;
 	};
 }
 
-// r187-reds: SAVES STAY BYTE-STABLE ACROSS THE r187 BUMP. r187's toJSON writes fields r186 never
-// wrote: diffuseRoughness on every physical material, the film thickness pair as ...Minimum /
-// ...Maximum (r186 wrote one ...Range array, and r186 builds and peers read only that), a
-// Texture's mipmapsAutoUpdate and a LightShadow's mapType. At their defaults they change nothing a
-// reader shows (a missing key IS that default on r187, and r186 knows no other), so they are left
-// out and a scene saved on r187 is the same bytes as on r186: no false "changed" on a scene
-// signature, no churn in a file diff, an old build reads what it always read. A value someone
-// set (diffuseRoughness 0.4, a float shadow map) is kept.
-/** @param {any} data */
-function asR186Material(data) {
-	if (data.diffuseRoughness === 0 && data.diffuseRoughnessMap === undefined) delete data.diffuseRoughness;
-	const lo = data.iridescenceThicknessMinimum;
-	const hi = data.iridescenceThicknessMaximum;
-	if (lo === undefined || hi === undefined) return;
-	// rebuild in key order, the array where r186 put it (r187 reads ...Range as the deprecated alias)
-	const entries = Object.entries(data);
-	for (const [k] of entries) delete data[k];
-	for (const [k, v] of entries) {
-		if (k === 'iridescenceThicknessMinimum') data.iridescenceThicknessRange = [lo, hi];
-		else if (k !== 'iridescenceThicknessMaximum') data[k] = v;
-	}
-}
-
-const TEX_KEY = '__tpR186Json';
-const texProto = /** @type {any} */ (THREE.Texture.prototype);
-if (!texProto[TEX_KEY]) {
-	texProto[TEX_KEY] = true;
-	const toJSON = texProto.toJSON;
-	/** @this {any} @param {any} meta */
-	texProto.toJSON = function (meta) {
-		const out = toJSON.call(this, meta);
-		if (out && out.mipmapsAutoUpdate === true) delete out.mipmapsAutoUpdate;
-		return out;
-	};
-}
-
-const shadowProto = /** @type {any} */ (THREE.LightShadow.prototype);
-if (!shadowProto[TEX_KEY]) {
-	shadowProto[TEX_KEY] = true;
-	const toJSON = shadowProto.toJSON;
-	/** @this {any} */
-	shadowProto.toJSON = function () {
-		const out = toJSON.call(this);
-		if (out && out.mapType === THREE.UnsignedByteType) delete out.mapType;
-		return out;
-	};
-}
-
-// A Sprite's anchor: r187 writes `center` on every sprite (r186 wrote none and read none). The
-// middle, [0.5, 0.5], is what a missing key means on every reader, so it is left out; a moved
-// anchor is kept (r187 reads it back; sceneSchema knows the field).
-const spriteProto = /** @type {any} */ (THREE.Sprite.prototype);
-if (!spriteProto[TEX_KEY]) {
-	spriteProto[TEX_KEY] = true;
-	const toJSON = spriteProto.toJSON;
-	/** @this {any} @param {any} meta */
-	spriteProto.toJSON = function (meta) {
-		const out = toJSON.call(this, meta);
-		const c = out?.object?.center;
-		if (Array.isArray(c) && c[0] === 0.5 && c[1] === 0.5) delete out.object.center;
-		return out;
-	};
-}
+// 2.0 (FORM-22): the r187 fields (diffuseRoughness, the film thickness pair, a Texture's mipmapsAutoUpdate, a
+// LightShadow's mapType, a Sprite's center) are written as three writes them. 1.94 to 1.99 left them out so a save
+// kept the bytes an r186 build wrote and read; protocol 2 refuses every such build, so nothing reads the old shape.
+// A file from then still loads: a missing key is three's default, and ...ThicknessRange is read as the pair.
 
 /** for tests: is the fix installed */
 export const threeFixesInstalled = true;

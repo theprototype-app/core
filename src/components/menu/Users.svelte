@@ -120,7 +120,6 @@
 	import { buildPeerMenuItems } from '$lib/peerMenu';
 	import { removePeer, allowBack, blockedPeers, inviteStoreModule } from '$lib/peerModeration';
 	import { olderPeers } from '$lib/wireProto'; // 101 F1: peers on an older protocol, refused here
-	import { shaderGraphs, shaderKeyParts } from '$lib/shaderGraph'; // 105-slot-shaders: the older-peer note
 	import { copyLookOf } from '$lib/peerActions';
 	import { canModerateWith } from '$lib/peerModerationCore';
 	import { hiddenPeers, setPeerHidden } from '$lib/peerHide';
@@ -505,28 +504,6 @@
 	/** cloud roles bridge (null without the cloud plugin) */
 	const ri = $derived($rolesInfo);
 	/** may WE moderate — the menu's Moderation group (peerModerationCore.canModerateWith) */
-	// 105-slot-shaders: connected peers whose build has no per-slot shaders (no `slotShaders` cap) — counted only
-	// while this scene holds a slot shader, since that is the one thing they would not see
-	const noSlotShaderPeers = $derived.by(() => {
-		const pc: any = $peers;
-		void $userdata;
-		if (!Object.keys($shaderGraphs).some((k) => shaderKeyParts(k).slot)) return 0;
-		const links = pc?.connections ?? {};
-		return Object.keys(links).filter((id) => links[id]?.open && !pc?.peerCaps?.get?.(id)?.slotShaders).length;
-	});
-	// 111 deform-ui (claude:9 ruling 3): connected peers whose build has no lattice (no `lat` cap) — counted only while
-	// this scene holds a deformation: they keep the shape they joined with and do not see later deform changes
-	const noLatticePeers = $derived.by(() => {
-		const pc: any = $peers;
-		void $sceneRevision;
-		let any = false;
-		($objectsGroup as any)?.traverse?.((o: any) => {
-			if (!any && o.userData?.lattice) any = true;
-		});
-		if (!any) return 0;
-		const links = pc?.connections ?? {};
-		return Object.keys(links).filter((id) => links[id]?.open && !pc?.peerCaps?.get?.(id)?.lat).length;
-	});
 	const mayModerate = $derived(canModerateWith({ host: $sessionHost, amAdmin: ri?.amAdmin, hasRoles: !!ri, connected: !!($peers as any)?.openedPeers?.size }));
 	// 21-G5 (F7): the project's OTHER rooms — mine is excluded, and a room with no
 	// members to show is skipped rather than rendering an empty header
@@ -857,10 +834,10 @@
 	}
 
 	 function specate(user) {
-		// $peers.send({ type: 'specator', peerId: $peers.peer.id });
+		// $peers.send({ type: 'spectator', peerId: $peers.peer.id });
 		// console.log($peers.connections);
 		// const conn = $peers.connections[user];
-		// conn.send({ type: 'specator', peerId: $peers.peer.id });
+		// conn.send({ type: 'spectator', peerId: $peers.peer.id });
 		// console.log('clicked ' + user);
 		if($specatorMode)
 			return;
@@ -889,7 +866,7 @@
 			
 			$globalCamera.updateProjectionMatrix()
 			//send to peers that you are spectating
-			$peers.send({ type: 'specator', peerId: $peers.peer.id, watching: user });
+			$peers.send({ type: 'spectator', watching: user });
 
 		}
 	 }
@@ -1580,24 +1557,8 @@
 					{/if}
 					<!-- 101 F1: a peer on an OLDER session protocol was refused before any scene data moved;
 					     this is the one place it shows on this side (it sees "Reload to update"). -->
-					{#if $olderPeers.length || noSlotShaderPeers || noLatticePeers}
+					{#if $olderPeers.length}
 						<div id="peers-older" class="mt-1 border-t border-border pt-1">
-							{#if noSlotShaderPeers}
-								<div id="peers-older-slots" class="peers-row peers-older-row rounded">
-									<Icon name="refresh-cw" size={16} aria-hidden="true" />
-									<div class="peer-info">
-										<div class="peer-meta"><span class="truncate">{noSlotShaderPeers + (noSlotShaderPeers === 1 ? ' person here uses' : ' people here use') + ' an older version, so they do not see per-slot shaders'}</span></div>
-									</div>
-								</div>
-							{/if}
-							{#if noLatticePeers}
-								<div id="peers-older-deform" class="peers-row peers-older-row rounded">
-									<Icon name="refresh-cw" size={16} aria-hidden="true" />
-									<div class="peer-info">
-										<div class="peer-meta"><span class="truncate" title="They see each object as it was bent when they joined, and Apply waits until everyone is on this version">{noLatticePeers + (noLatticePeers === 1 ? ' person here uses' : ' people here use') + ' an older version, so they do not see deform changes'}</span></div>
-									</div>
-								</div>
-							{/if}
 							{#each $olderPeers as o (o.peerId)}
 								<div class="peers-row peers-older-row rounded" data-peer-id={o.peerId}>
 									<Icon name="refresh-cw" size={16} aria-hidden="true" />

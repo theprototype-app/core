@@ -147,7 +147,7 @@ export function exitVectorEdit() {
 	}
 	/** @type {any} */
 	const peer = get(peers);
-	if (peer && !isAgentPinned(uuid)) peer.send({ type: 'unlock', uuid, peerId: peer.peer.id }); // 113-consent row 6: an agent's lock stays
+	if (peer && !isAgentPinned(uuid)) peer.send({ type: 'unlock', uuid }); // 113-consent row 6: an agent's lock stays
 	edited = null;
 	working = [];
 	setPicks([]);

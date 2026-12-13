@@ -10,7 +10,7 @@
 // Columns (absent = no / none):
 //   layer        'link' = read before the dispatcher and never dispatched; 'gone' = no applier in this build
 //   ask          a request: the answer goes to the asker, so `sender` is read as the connection it came on
-//   sender       the field naming the speaker, overwritten with the connection's peer id (rosterTrust.js)
+//   sender       the field handlers read the speaker from: not sent under protocol 2, filled with the connection's peer id on receive (rosterTrust.js)
 //   room         scene content: not sent to, and not applied from, a peer standing in another scene (peerScenes.js)
 //   heldPrivate  mesh-wide, but not sent while editing privately (peerScenes.js)
 //   lock         the field naming the object an edit touches, checked against locks (lockTrust.js)
@@ -44,18 +44,16 @@ export const WIRE = Object.freeze({
 	batch: { room: true },
 	hosts: {},
 	ratelimited: {},
-	sent: { sender: 'sender', rate: 'chat', stat: true, floor: 'anyone' },
+	chat: { sender: 'sender', rate: 'chat', stat: true, floor: 'anyone' },
 	getchat: { ask: true },
 	chathistory: {},
 	info: { sender: 'sender', floor: 'anyone' },
-	create: { room: true, create: true, rate: 'edit', stat: true, presence: 'uuid' },
-	light: { room: true, create: true, rate: 'edit', presence: 'uuid' },
 	group: { room: true, replaces: true, create: true, rate: 'edit', stat: true, presence: 'uuid' },
 	name: { room: true, lock: 'uuid', rate: 'edit', stat: true, presence: 'uuid' },
 	move: { room: true, lock: 'uuid', pose: true, presence: 'uuid', floor: 'playing' },
 	throw: { room: true, floor: 'playing' },
 	hit: { room: true },
-	simulate: { room: true, floor: 'playing' },
+	simulate: { sender: 'peerId', room: true, floor: 'playing' },
 	simvote: { room: true },
 	simhandoff: { room: true },
 	jointcreate: { room: true, rate: 'edit' },
@@ -80,13 +78,11 @@ export const WIRE = Object.freeze({
 	scenebake: { room: true },
 	getscenebake: { ask: true, agentAnswers: false },
 	transport: { room: true },
-	gettransport: { ask: true, agentAnswers: false },
 	kick: {},
 	joinresult: {},
 	clockping: { ask: true },
 	clockpong: { ask: true },
 	patch: { room: true },
-	getpatch: { ask: true, agentAnswers: false },
 	devicenote: { room: true },
 	shadergraph: { room: true, lock: 'key' },
 	shadergraphdelete: { room: true, lock: 'key' },
@@ -115,7 +111,6 @@ export const WIRE = Object.freeze({
 	hudvalues: { room: true },
 	gethudvalues: { ask: true, agentAnswers: false },
 	game: { room: true, floor: 'player' },
-	getgame: { ask: true, agentAnswers: false },
 	gamevarop: { room: true },
 	underlay: { room: true },
 	underlaydelete: { room: true },
@@ -125,14 +120,13 @@ export const WIRE = Object.freeze({
 	bhv: { room: true },
 	kitentity: { room: true },
 	getkitentities: { ask: true, room: true, agentAnswers: false },
-	envpresets: {},
-	matpresets: {},
+	envpresets: { sender: 'from' },
+	matpresets: { sender: 'from' },
 	getmatpreset: { ask: true },
-	matpresetpart: {},
+	matpresetpart: { sender: 'from' },
 	geometry: { room: true, lock: 'uuid', rate: 'edit', presence: 'uuid' },
-	lighttarget: { room: true, lock: 'uuid' },
-	sessionproposal: { room: true },
-	sessionanswer: { room: true },
+	sessionproposal: { sender: 'from', room: true },
+	sessionanswer: { sender: 'from', room: true },
 	drawlive: { room: true },
 	drawend: { room: true },
 	lockrequest: { room: true },
@@ -144,15 +138,15 @@ export const WIRE = Object.freeze({
 	lockmode: {},
 	locked: { room: true },
 	userdata: {},
-	specator: { sender: 'peerId', floor: 'anyone' },
-	cameraSettings: { sender: 'peerId' },
+	spectator: { sender: 'peerId', floor: 'anyone' },
+	camerasettings: { sender: 'peerId' },
 	camera: { sender: 'peerId', stream: true, pose: true, floor: 'anyone' },
 	sceneaccess: {},
 	getobjects: { ask: true, agentAnswers: false },
 	objectfile: { room: true, replaces: true, create: true, presence: 'uuid' },
 	behavior: { room: true },
 	object: { room: true, replaces: true, create: true },
-	objectParameters: { room: true, lock: 'uuid', presence: 'uuid' },
+	objectparams: { room: true, lock: 'uuid', presence: 'uuid' },
 	duplicate: { room: true, create: true, rate: 'edit' },
 	clearscene: { room: true, rate: 'edit' },
 	delete: { room: true, lock: 'uuid', rate: 'edit', presence: 'uuid' },
@@ -161,7 +155,7 @@ export const WIRE = Object.freeze({
 	disconnected: { budgetExempt: true },
 	getnodes: { ask: true, agentAnswers: false },
 	nodes: { room: true },
-	nodesync: { room: true },
+	nodesync: { sender: 'peerId', room: true },
 	graphcreate: { room: true, lock: 'uuid', presence: 'uuid' },
 	graphdelete: { room: true, lock: 'uuid', rate: 'edit', presence: 'uuid' },
 	nodecreate: { room: true, lock: 'graphId', rate: 'edit', presence: 'flow' },
@@ -247,9 +241,9 @@ export const WIRE = Object.freeze({
 
 const own = (/** @type {object} */ o, /** @type {string} */ k) => Object.prototype.hasOwnProperty.call(o, k);
 
-// OBJECT PARAMETERS (2.0, NET-11): an `objectParameters` message sets ONE property of one object; `parameter`
+// OBJECT PARAMETERS (2.0, NET-11): an `objectparams` message sets ONE property of one object; `parameter`
 // names the kind. One row per kind, in applier order. Every kind goes through the gates of the
-// `objectParameters` row above (room, lock on `uuid`, presence) and none is rate counted: a per-kind gate
+// `objectparams` row above (room, lock on `uuid`, presence) and none is rate counted: a per-kind gate
 // would be a column here. A kind is ONE row plus its shape test (wireValidate.js PARAM_SHAPES) and its
 // applier (commandsHandler.svelte.js PARAM_APPLY); tests/unit/objectParams.test.js fails when a row lacks
 // either, or either lacks a row, and pins the list to the 1.99 kinds.

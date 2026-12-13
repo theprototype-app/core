@@ -1,9 +1,9 @@
 // 101 F1 — A SESSION THAT CAN SAY NO: the protocol number in the handshake, and the refusal path.
 //
-// Production stays on protocol 1, so nothing is refused there yet. The path is proven by making ONE
-// page speak protocol 2 (`debugWireProto`, honoured only beside debugStores, or the runtime hook
+// 2.0 speaks protocol 2: a 1.x tab (protocol 1, or no number at all) is refused both ways. The path is proven by
+// making ONE page speak protocol 1 (`debugWireProto`, honoured only beside debugStores, or the runtime hook
 // `__stores.wireProto.setProto`, which applies to links made from then on):
-//   1  same protocol: dial metadata + `modules` carry proto/caps, both sides agree, nothing refused
+//   1  same protocol: dial metadata + `modules` carry proto/features, both sides agree, nothing refused
 //   2  older joins newer: the host refuses before any card; the joiner is told to reload; 0 applied
 //   3  reconnect after refusal: the refused joiner (now on the host's protocol) joins normally
 //   4  newer joins older: the older host is told to reload; the joiner sees "needs to reload"; 0 applied
@@ -51,10 +51,10 @@ h.run(async () => {
 		await inPage(B, SPY_DIALS);
 		await h.connect(B, A);
 		const dial = await inPage(B, 'return window.__dials.find((d) => d.id === arg)', A.id);
-		h.check(dial?.meta?.proto === 1 && dial?.meta?.jr === 1 && dial?.meta?.caps?.wb === 1, `the dial says proto 1 + caps (${JSON.stringify(dial?.meta)})`);
-		await h.eventually(() => inPage(A, 'return s.wireProto.peerProto()'), (m) => m?.[B.id] === 1, 'A agreed protocol 1 with B', 15000);
-		await h.eventually(() => inPage(B, 'return s.wireProto.peerProto()'), (m) => m?.[A.id] === 1, 'B agreed protocol 1 with A', 15000);
-		await h.eventually(() => inPage(B, 'return s.wireProto.peerCaps()'), (m) => m?.[A.id]?.wb === 1 && m?.[A.id]?.dev === 1, "B holds A's caps", 15000);
+		h.check(dial?.meta?.proto === 2 && dial?.meta?.jr === 1 && Array.isArray(dial?.meta?.features) && dial.meta.features.includes('fc') && dial?.meta?.caps === undefined, `the dial says proto 2 + a features list, no 1.x caps (${JSON.stringify(dial?.meta)})`);
+		await h.eventually(() => inPage(A, 'return s.wireProto.peerProto()'), (m) => m?.[B.id] === 2, 'A agreed protocol 2 with B', 15000);
+		await h.eventually(() => inPage(B, 'return s.wireProto.peerProto()'), (m) => m?.[A.id] === 2, 'B agreed protocol 2 with A', 15000);
+		await h.eventually(() => inPage(B, 'return s.wireProto.peerFeatures()'), (m) => Array.isArray(m?.[A.id]) && m[A.id].includes('fc'), "B holds A's features", 15000);
 		h.check(Object.keys(await inPage(A, 'return s.wireProto.refused()')).length === 0, 'nothing refused on A');
 		h.check(!(await notes(B)).some((t) => t.includes(STALE)), 'no reload notice');
 		h.check((await applied(A, B.id)) > 5 && (await applied(B, A.id)) > 5, 'messages flow both ways');
@@ -64,8 +64,8 @@ h.run(async () => {
 
 	// ---- 2. older joins newer ---------------------------------------------------------------
 	console.log('\n=== 2. older joins newer ===');
-	const N = await h.setupPage(browser, 'N', { storage: { debugWireProto: '2' } });
-	const O = await h.setupPage(browser, 'O');
+	const N = await h.setupPage(browser, 'N');
+	const O = await h.setupPage(browser, 'O', { storage: { debugWireProto: '1' } }); // a 1.x tab
 	h.check((await inPage(N, 'return s.wireProto.proto()')) === 2 && (await inPage(O, 'return s.wireProto.proto()')) === 1, 'premise: N speaks 2, O speaks 1');
 	await inPage(N, 'window.__mk = () => s.commandsHandler.sceneCommand("/create Box 1 1 1"); window.__mk();');
 	await dialVia(O, N.id);
@@ -104,8 +104,8 @@ h.run(async () => {
 
 	// ---- 4. newer joins older ---------------------------------------------------------------
 	console.log('\n=== 4. newer joins older ===');
-	const O2 = await h.setupPage(browser, 'O2');
-	const N2 = await h.setupPage(browser, 'N2', { storage: { debugWireProto: '2' } });
+	const O2 = await h.setupPage(browser, 'O2', { storage: { debugWireProto: '1' } });
+	const N2 = await h.setupPage(browser, 'N2');
 	await dialVia(N2, O2.id);
 	await h.eventually(() => notes(O2), (t) => t.some((x) => x.includes(STALE)), 'the OLDER host is the one told to reload', 20000);
 	await h.eventually(() => notes(N2), (t) => t.some((x) => /needs to reload \(older version\)/.test(x)), 'the newer joiner is told the host needs to reload', 20000);
@@ -122,8 +122,8 @@ h.run(async () => {
 	const H = await h.setupPage(browser, 'H');
 	const A5 = await h.setupPage(browser, 'A5');
 	await h.connect(A5, H);
-	// A5's links from now on speak 2 (its link to H stays agreed on 1)
-	await inPage(A5, 's.wireProto.setProto(2)');
+	// A5's links from now on speak 3 (its link to H stays agreed on 2)
+	await inPage(A5, 's.wireProto.setProto(3)');
 	const L = await h.setupPageQuiet(browser, 'L', [H, A5]);
 	await inPage(L, SPY_DIALS);
 	await h.connect(L, H);
@@ -159,12 +159,11 @@ h.run(async () => {
 	const old = await inPage(G, FAKE, { peer: 'zold1', msgs: [...early, { type: 'modules', versions: [], appVersion: '1.65.0' }] });
 	h.check(old.applied === 0 && old.refused === 1, `an older peer's link: everything held, then dropped; refused as protocol 1 (${JSON.stringify(old)})`);
 	h.check(old.sent.includes('refuse:2') && old.closed, 'it was sent `refuse {need: 2}` and closed');
-	const same = await inPage(G, FAKE, { peer: 'zsame1', msgs: [...early.map((m) => ({ ...m, peerId: 'zsame1', sender: 'zsame1' })), { type: 'modules', versions: [], appVersion: '1.66.0', proto: 2, caps: {} }] });
+	const same = await inPage(G, FAKE, { peer: 'zsame1', msgs: [...early.map((m) => ({ ...m, peerId: 'zsame1', sender: 'zsame1' })), { type: 'modules', versions: [], appVersion: '2.0.0', proto: 2, features: ['fc', 'some-later-feature'] }] });
 	h.check(same.applied === 4 && same.refused === null && !same.closed, `a same-protocol link: the held messages went on in order (${JSON.stringify(same)})`);
 	// a `refuse` on a link agreed on our protocol contradicts its own dial: ignored
 	const contra = await inPage(G, 'const f = window.__fake_zsame1; for (const fn of f.handlers.data) fn({ type: "refuse", reason: "proto", need: 3 }); return { closed: f.closed, refused: s.wireProto.refused().zsame1 ?? null };');
 	h.check(!contra.closed && contra.refused === null, `a refuse that contradicts an agreed link is ignored (${JSON.stringify(contra)})`);
-	await inPage(G, 's.wireProto.setProto(1)');
 
 	await h.finish(browser);
 });

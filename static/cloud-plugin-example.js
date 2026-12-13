@@ -17,7 +17,7 @@ export function register(cloudApi) {
 	//    message type from a peer. Here: demo "viewer" peers (id starts with
 	//    "viewer") may chat/voice/ping but cannot mutate the scene. Connection /
 	//    handshake messages are always allowed by core, so they're safe to omit.
-	const VIEWER_ALLOWED = new Set(['sent', 'info', 'ping', 'camera', 'specator']);
+	const VIEWER_ALLOWED = new Set(['chat', 'info', 'ping', 'camera', 'spectator']);
 	cloudApi.setCapabilityProvider((peerId, msgType) => {
 		if (String(peerId).startsWith('viewer')) return VIEWER_ALLOWED.has(msgType);
 		return true; // editors/admins: allow everything

@@ -810,7 +810,7 @@ export function unlinkForEveryone(uuid) {
 	if (!unlinkMaterial(uuid)) return false;
 	/** @type {any} */
 	const peer = get(peers);
-	peer?.send({ type: 'objectParameters', parameter: 'materialUnlink', uuid });
+	peer?.send({ type: 'objectparams', parameter: 'materialUnlink', uuid });
 	return true;
 }
 
@@ -1075,7 +1075,7 @@ function commit(s) {
 		if (s.ch === 'color') {
 			recordMaterialChange(s.uuid, 'map', null, s.before, url, s.slot);
 			applyMap(s.object, url, s.slot);
-			broadcastMaterial({ type: 'objectParameters', parameter: 'map', uuid: s.uuid, map: url, ...(s.slot ? { slot: s.slot } : {}) });
+			broadcastMaterial({ type: 'objectparams', parameter: 'map', uuid: s.uuid, map: url, ...(s.slot ? { slot: s.slot } : {}) });
 			s.surface.seededFrom = url;
 			return true;
 		}

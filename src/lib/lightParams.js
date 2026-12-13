@@ -166,20 +166,6 @@ export function aimLight(light, point) {
 	return !before.equals(light.quaternion);
 }
 
-/**
- * Receiver side of `lighttarget` — kept in the dispatcher for one release (an older
- * peer still sends it for a spot). It used to persist `userData.spotTarget` and enforce
- * it per frame; now it performs the same one-shot `lookAt`, so an old peer's aim lands
- * as a rotation here. @param {any} data
- */
-export function applyLightTarget(data) {
-	const group = get(objectsGroup);
-	const light = group?.getObjectByProperty('uuid', data.uuid);
-	if (!light || !Array.isArray(data.pos)) return;
-	aimLight(light, data.pos);
-	delete light.userData.spotTarget;
-}
-
 let started = false;
 export function startLightParams() {
 	if (started || typeof window === 'undefined') return;

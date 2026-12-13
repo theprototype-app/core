@@ -128,22 +128,6 @@ h.run(async () => {
 	// the light's -Z (the third column of its matrix, negated) points where the old point was
 	const aimed = norm([-saved.matrix[8], -saved.matrix[9], -saved.matrix[10]]);
 	h.check(Math.abs(dot(aimed, norm(sub([2, 0, -2], s.pos))) - 1) < 1e-3, `...and the spot aims where the old point was (${fmt(aimed)})`);
-	// (b) an OLD peer's `lighttarget` message lands as the same one-shot lookAt
-	// 232a2bb6 (80a K3): `lighttarget` is lock-gated on the receiving side, and A still holds the Spot it
-	// created (selected = locked), so B's edit would be rejected by design. A lets go first.
-	await A.page.evaluate(() => window.__tp.test.v1.objectActions.deselectObject());
-	await A.page.waitForTimeout(300);
-	await B.page.evaluate((uuid) => {
-		let p;
-		window.__tp.test.v1.peers.subscribe((x) => (p = x))();
-		p.send({ type: 'lighttarget', uuid, pos: [-4, 0, 2] });
-	}, s.uuid);
-	await h.eventually(
-		() => lightInfo(A.page, 'Spot'),
-		(x) => !!x && x.spotTarget === null && Math.abs(dot(x.forward, norm(sub([-4, 0, 2], x.pos))) - 1) < 1e-3,
-		"an old peer's lighttarget aims the spot by rotation, no userData",
-		15000
-	);
 
 	// ---- 4. a light gets an Origin: with it at world zero, Rotate orbits the light ----
 	await A.page.evaluate((uuid) => {

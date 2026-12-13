@@ -1,13 +1,10 @@
-// 111 deform-core: A PEER ON AN OLDER BUILD (the release before the lattice: v1.89). Needs OLD_APP_URL = that build,
+// 111 deform-core: A SCENE FILE THROUGH AN OLDER BUILD (the release before the lattice: v1.89). Needs OLD_APP_URL = that build,
 // served beside this one (a lane proof with two builds: not a battery suite, see battery.json "exclude").
 //
 //   file     the older build OPENS a scene with lattices (a built shape with forms, a group, an imported model, an
 //            animated model) and SAVES it again: every `userData.lattice` comes back byte for byte in this build,
 //            and bends its object on the first frame
-//   session  the older build JOINS a session with lattices: it holds the blocks it joined with and saves them;
-//            what it does not hear (it has no applier for the lattice messages) is measured and printed as INFO
-//   apply    Apply made here WAITS while the older build is linked (it would take the baked mesh and keep the block:
-//            a scene saved there would be bent twice in a newer build), and goes through once it has left
+// Protocol 2 refuses a 1.x tab, so the mixed-version session and the Apply wait that this suite once proved are gone.
 const { h, watchConsole, tool, primitive, frames, lat, lookFrom, installPage } = require('./lib/lattice.cjs');
 
 const OLD_URL = process.env.OLD_APP_URL;
@@ -181,44 +178,6 @@ h.run(async () => {
 	const plain = await N.page.evaluate(() => window.__lx.plainDraws);
 	h.check(back.ok !== false && st.owners === 4, `file.5 opened here again, all four are bent (${st.owners} owners, ${st.meshes} meshes)`);
 	h.check(plain === 0, `file.6 on the first frame (${plain} plain draws in 45 frames)`);
-
-	// ------------------------------------------------------------------------------------------------------------
-	console.log('== session: the older build joins');
-	await O.page.evaluate(() => {
-		const s = window.__tp.test.v1;
-		const all = window.__ox.read(s.objectsGroup).children.map((c) => c.uuid);
-		if (all.length) s.objectActions.deleteObjectsByUuid(all);
-	});
-	await h.connect(O, N);
-	await h.eventually(() => O.page.evaluate(() => window.__ox.names()), (names) => NAMES.every((n) => names.includes(n)), 'session.1 the older build receives the four objects', 90000);
-	await O.page.waitForTimeout(1500);
-	const joined = await O.page.evaluate(() => window.__ox.blocks());
-	for (const n of NAMES) h.check(!!after[n] && JSON.stringify(joined[n]) === JSON.stringify(after[n]), `session.2 ${n}: it holds the block it joined with`);
-	const ballNow = await N.page.evaluate(() => window.__lx.byName('Ball'));
-	// a live edit here: the older build has no applier for it
-	await lat(N.page, 'latticeActions', 'presetLattice', ballNow, 'twist', 0.7, 'y');
-	await O.page.waitForTimeout(2500);
-	const stale = await O.page.evaluate(() => window.__ox.blocks().Ball);
-	const fresh = (await blocksOf(N.page)).Ball;
-	console.log('INFO a live lattice edit made here ' + (JSON.stringify(stale) === JSON.stringify(fresh) ? 'REACHED' : 'did NOT reach') + ' the older build (it keeps the block it joined with; nothing breaks: ' + h.pageErrors(O).length + ' page errors there)');
-	h.check(h.pageErrors(O).length === 0, 'session.3 the lattice messages it does not know raise no error on the older build');
-
-	// ------------------------------------------------------------------------------------------------------------
-	console.log('== apply: it waits for the older peer, so no copy ever holds a block beside a baked mesh');
-	const pairNow = await N.page.evaluate(() => window.__lx.byName('Pair'));
-	const older = await lat(N.page, 'latticeActions', 'latticeOlderPeers');
-	h.check(Array.isArray(older) && older.length === 1 && older[0] === O.id, 'apply.1 this build sees that the linked peer has no lattice (its dial carries no `lat` capability)');
-	const meshBefore = await O.page.evaluate(() => window.__ox.hash('Pair'));
-	const held = await lat(N.page, 'latticeActions', 'applyLattice', pairNow, { quiet: true });
-	h.check(held?.ok === false && /older version/.test(held.why ?? ''), 'apply.2 Apply is refused with the reason while it is linked: "' + (held?.why ?? '') + '"');
-	await O.page.waitForTimeout(1500);
-	const meshAfter = await O.page.evaluate(() => window.__ox.hash('Pair'));
-	h.check(JSON.stringify(meshAfter) === JSON.stringify(meshBefore) && meshAfter.lattice === true, 'apply.3 the older build still holds the plain meshes and the block it joined with');
-	// the older peer leaves; Apply goes through; a save made there afterwards cannot exist, and one it rejoins with is baked
-	await h.closePeer(O);
-	await h.eventually(() => lat(N.page, 'latticeActions', 'latticeOlderPeers'), (ids) => Array.isArray(ids) && ids.length === 0, 'apply.4 the older peer has left', 60000);
-	const applied = await lat(N.page, 'latticeActions', 'applyLattice', pairNow, { quiet: true });
-	h.check(applied?.ok === true && applied.meshes === 2, 'apply.5 then Apply goes through: ' + JSON.stringify(applied));
 
 	h.check(bad.length === 0, 'no shader error in either console' + (bad.length ? ': ' + bad[0].slice(0, 300) : ''));
 	h.check(h.pageErrors(N).length === 0, 'no page error on this build (' + h.pageErrors(N).map((e) => String(e).slice(0, 160)).join(' | ') + ')');

@@ -97,7 +97,7 @@ h.run(async () => {
 	});
 	h.check((await waitMarked(A, false)) && (await isVisible(A)) === true, 'flow: removing the node hands the box back visible, marker cleared');
 
-	// 4. a PEER: B hides the box (objectParameters 'visible'); A's row follows with no local action
+	// 4. a PEER: B hides the box (objectparams 'visible'); A's row follows with no local action
 	const B = await h.setupPage(browser, 'B');
 	await h.connect(B, A);
 	await h.eventually(

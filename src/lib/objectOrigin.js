@@ -106,7 +106,7 @@ export function setOriginFor(uuid, local) {
 	recordEntry({ kind: 'props', uuid, before: { origin: before }, after: { origin: next } });
 	/** @type {any} */
 	const peer = get(peers);
-	peer?.send({ type: 'objectParameters', parameter: 'origin', uuid, origin: next });
+	peer?.send({ type: 'objectparams', parameter: 'origin', uuid, origin: next });
 	pokeScene();
 	return next;
 }

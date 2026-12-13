@@ -152,7 +152,7 @@ h.run(async () => {
 	);
 	const tagsB = await waitFor(() => userDataOf(B, ids.stars.concat(ids.box), 'tags'), (t) => JSON.stringify(t) === JSON.stringify(tagsA), 20000);
 	h.check(!!tagsB, '1.2 B: tags arrived with the object sync ' + JSON.stringify(tagsB ?? (await userDataOf(B, ids.stars, 'tags'))));
-	// a live edit replicates as objectParameters 'tags' (one undo, one wire batch)
+	// a live edit replicates as objectparams 'tags' (one undo, one wire batch)
 	await A.page.evaluate((u) => import('/src/lib/objectTags.js').then((m) => m.addTag([u], 'bright')), s2);
 	const liveB = await waitFor(() => userDataOf(B, [s2], 'tags'), (t) => JSON.stringify(t[0]) === '["Star","bright"]', 15000);
 	h.check(!!liveB, '1.3 B: the live tag edit arrived ' + JSON.stringify(await userDataOf(B, [s2], 'tags')));
@@ -212,7 +212,7 @@ h.run(async () => {
 		S.peers.subscribe((v) => (pr = v))();
 		pr.send({ type: 'graphcreate', uuid: u });
 		const g = S.graphOf(u);
-		pr.send({ type: 'nodes', nodes: [], edges: [], graphs: { [u]: { nodes: g.nodes.map(S.nodesHandler.serializeNode), edges: g.edges.map(S.nodesHandler.serializeEdge) } } });
+		pr.send({ type: 'nodes', graphs: { [u]: { nodes: g.nodes.map(S.nodesHandler.serializeNode), edges: g.edges.map(S.nodesHandler.serializeEdge) } } });
 	}, s1);
 	await h.eventually(() => graphSummary(B, s1), (g) => g?.nodes === 5, 'premise: B holds star 1\'s flow', 15000);
 

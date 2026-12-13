@@ -266,8 +266,6 @@ async function setLoftOne(uuid, object, current, u) {
 	const { patch, errors, warnings } = cleanParamPatch(LOFT_GTYPE, u.params);
 	if (errors.length) return { uuid, ok: false, errors };
 	if (!Object.keys(patch).length) return { uuid, ok: false, errors: ['nothing to change: give params (twist, scaleStart, scaleEnd, segments, samples, smooth, caps, closed)'] };
-	const refusal = (await import('$lib/vector/vectorActions.js')).oldPeerRefusal(core.cleanLoft({ ...current.params, ...patch }));
-	if (refusal) return { uuid, ok: false, errors: [refusal] };
 	if (!applyGeometry(uuid, patch)) return { uuid, ok: false, errors: ['the loft could not be built from those params'] };
 	const after = objectOf(uuid);
 	const p = after?.userData?.geometryParams?.params ?? {};
@@ -2008,7 +2006,7 @@ function setShading(fe, object, smooth) {
 	object.geometry.attributes.normal.needsUpdate = true;
 	/** @type {any} */
 	const peer = get(peers);
-	if (peer) peer.send({ type: 'objectParameters', parameter: 'shading', uuid: object.uuid, shading: object.userData.shading });
+	if (peer) peer.send({ type: 'objectparams', parameter: 'shading', uuid: object.uuid, shading: object.userData.shading });
 	pokeScene();
 }
 
@@ -2369,7 +2367,7 @@ async function convertToMeshTool(args) {
 /**
  * 110-arrange: `duplicate {array}` = a LIVE array on the object, the Inspector's Array section: drawn copies whose
  * count, spacing and shape stay editable (update_objects {array} / {makeReal: true} edit it and turn it into objects).
- * `shape` is taken for `mode`; null removes the array. One undo step; the ordinary objectParameters message.
+ * `shape` is taken for `mode`; null removes the array. One undo step; the ordinary objectparams message.
  * @param {any} source @param {any} args
  */
 async function liveArrayTool(source, args) {

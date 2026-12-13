@@ -18,7 +18,7 @@ import { waterClock } from './waterRuntime.js';
 
 // 36-water — the REPLICATING write path for water (W1: userData.water) and standalone
 // bubble emitters (userData.bubbles). Same shape as particleActions: apply locally +
-// `objectParameters` (no new message type) + ONE `props` undo entry. A slider drag edits
+// `objectparams` (no new message type) + ONE `props` undo entry. A slider drag edits
 // locally per move, streams at most every 150 ms and commits ONE undo entry when it settles
 // (`gesture`), so a scrub is one Ctrl+Z and not sixty.
 //
@@ -44,7 +44,7 @@ const clone = (v) => (v == null ? null : JSON.parse(JSON.stringify(v)));
 function send(uuid, key, value) {
 	/** @type {any} */
 	const peer = get(peers);
-	if (peer) peer.send({ type: 'objectParameters', parameter: key, uuid, [key]: value ?? null });
+	if (peer) peer.send({ type: 'objectparams', parameter: key, uuid, [key]: value ?? null });
 }
 
 /** @type {Map<string, {before: any, streamTimer: any, settleTimer: any, lastSent: number}>} */
@@ -233,9 +233,9 @@ export function makePour(object) {
 	if (peer) peer.send({ type: 'name', uuid: object.uuid, name: object.name });
 	object.castShadow = false;
 	object.userData.shadow = false;
-	if (peer) peer.send({ type: 'objectParameters', parameter: 'castShadow', uuid: object.uuid, castShadow: false });
+	if (peer) peer.send({ type: 'objectparams', parameter: 'castShadow', uuid: object.uuid, castShadow: false });
 	delete object.userData.physics;
-	if (peer) peer.send({ type: 'objectParameters', parameter: 'physics', uuid: object.uuid, physics: null });
+	if (peer) peer.send({ type: 'objectparams', parameter: 'physics', uuid: object.uuid, physics: null });
 	object.userData.pour = normalizePour({});
 	send(object.uuid, 'pour', clone(object.userData.pour));
 	poke();
@@ -335,7 +335,7 @@ export function makeWater(object, kindKey) {
 	object.userData.shadow = false;
 	if (peer)
 		peer.send({
-			type: 'objectParameters',
+			type: 'objectparams',
 			parameter: 'castShadow',
 			uuid: object.uuid,
 			castShadow: false
@@ -343,7 +343,7 @@ export function makeWater(object, kindKey) {
 	object.userData.physics = { mode: 'static', sensor: true };
 	if (peer)
 		peer.send({
-			type: 'objectParameters',
+			type: 'objectparams',
 			parameter: 'physics',
 			uuid: object.uuid,
 			physics: object.userData.physics
@@ -366,14 +366,14 @@ export function makeBubbles(object) {
 	object.userData.shadow = false;
 	if (peer)
 		peer.send({
-			type: 'objectParameters',
+			type: 'objectparams',
 			parameter: 'castShadow',
 			uuid: object.uuid,
 			castShadow: false
 		});
 	delete object.userData.physics;
 	if (peer)
-		peer.send({ type: 'objectParameters', parameter: 'physics', uuid: object.uuid, physics: null });
+		peer.send({ type: 'objectparams', parameter: 'physics', uuid: object.uuid, physics: null });
 	object.userData.bubbles = { ...BUBBLE_DEFAULTS, ...STANDALONE_BUBBLES, enabled: true, spread: 0.3 };
 	send(object.uuid, 'bubbles', clone(object.userData.bubbles));
 	poke();

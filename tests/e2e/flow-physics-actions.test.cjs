@@ -543,7 +543,7 @@ h.run(async () => {
 	const unexpected = types.filter(
 		(t) =>
 			// + `camera`: the presence stream (where a peer is looking), which flows whenever a peer is in
-			!['move', 'nodetrigger', 'nodechange', 'nodesync', 'nodes', 'simulate', 'objectParameters', 'camera'].includes(
+			!['move', 'nodetrigger', 'nodechange', 'nodesync', 'nodes', 'simulate', 'objectparams', 'camera'].includes(
 				t
 			)
 	);

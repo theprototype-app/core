@@ -1,6 +1,6 @@
 // Roadmap 107 part 2, I1 (107b-scene) — a CAMERA OBJECT's lens and framing by path (`camera.*`), Properties ▸ Camera.
 // A camera is a replicated marker mesh whose settings live on `userData.camera` (cameraObjects.js), so a write is
-// one `setCameraFor(uuid, patch)`: the Inspector's own setter = one `props` undo entry + the `objectParameters`
+// one `setCameraFor(uuid, patch)`: the Inspector's own setter = one `props` undo entry + the `objectparams`
 // message a 1.84 peer applies. `setCameraFor` stores what it is given, so the core checks the Inspector's ranges
 // first (sceneFieldsCore.js). `camera.fromView: true` is the Inspector's "Set from view" — the marker moves to the
 // person's view (THIS tab's camera) and takes its FOV — recorded as a transform undo entry, which the button never was.

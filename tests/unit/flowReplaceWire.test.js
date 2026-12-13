@@ -23,24 +23,26 @@ beforeEach(() => {
 
 describe('replaceGraphs on a nodes snapshot', () => {
 	it('a listed object graph is replaced whole; an unlisted one still merges', () => {
-		N.applyNodesSnapshot([], [], { 'obj-1': { nodes: [node('new1')], edges: [] }, 'obj-2': { nodes: [node('add')], edges: [] } }, ['obj-1']);
+		N.applyNodesSnapshot({ 'obj-1': { nodes: [node('new1')], edges: [] }, 'obj-2': { nodes: [node('add')], edges: [] } }, ['obj-1']);
 		expect(all()['obj-1'].nodes.map((n) => n.id)).toEqual(['new1']);
 		expect(all()['obj-2'].nodes.map((n) => n.id)).toEqual(['keep', 'add']);
 	});
 	it('without the list the merge is unchanged (old nodes stay)', () => {
-		N.applyNodesSnapshot([], [], { 'obj-1': { nodes: [node('new1')], edges: [] } });
+		N.applyNodesSnapshot({ 'obj-1': { nodes: [node('new1')], edges: [] } });
 		expect(all()['obj-1'].nodes.map((n) => n.id)).toEqual(['old1', 'old2', 'new1']);
 	});
 	it('never replaces the scene graph', () => {
-		N.applyNodesSnapshot([], [], { scene: { nodes: [node('x')], edges: [] } }, ['scene']);
+		N.applyNodesSnapshot({ scene: { nodes: [node('x')], edges: [] } }, ['scene']);
 		expect(all().scene.nodes.map((n) => n.id)).toEqual(['s1', 'x']);
 	});
 	it('the wire shape: a list of up to 64 ids', () => {
-		expect(validateWireMessage({ type: 'nodes', nodes: [], edges: [], graphs: {}, replaceGraphs: ['a'] })).toBe(true);
-		expect(validateWireMessage({ type: 'nodes', nodes: [], edges: [], graphs: {}, replaceGraphs: 'a' })).toBe(false);
-		expect(validateWireMessage({ type: 'nodes', nodes: [], edges: [], graphs: {}, replaceGraphs: [1] })).toBe(false);
-		expect(validateWireMessage({ type: 'nodes', nodes: [], edges: [], graphs: {}, replaceGraphs: Array(65).fill('a') })).toBe(false);
-		expect(validateWireMessage({ type: 'nodes', nodes: [], edges: [] })).toBe(true);
+		expect(validateWireMessage({ type: 'nodes', graphs: {}, replaceGraphs: ['a'] })).toBe(true);
+		expect(validateWireMessage({ type: 'nodes', graphs: {}, replaceGraphs: 'a' })).toBe(false);
+		expect(validateWireMessage({ type: 'nodes', graphs: {}, replaceGraphs: [1] })).toBe(false);
+		expect(validateWireMessage({ type: 'nodes', graphs: {}, replaceGraphs: Array(65).fill('a') })).toBe(false);
+		expect(validateWireMessage({ type: 'nodes', graphs: {} })).toBe(true);
+		// protocol 2: the graphs map is the message; the 1.x top-level copy alone is not one
+		expect(validateWireMessage({ type: 'nodes', nodes: [], edges: [] })).toBe(false);
 	});
 	it('a replacing nodes message is one edit; a plain one is full state', () => {
 		expect(rateKind('nodes', { replaceGraphs: ['a'] })).toBe('edit');

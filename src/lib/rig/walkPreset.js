@@ -1,6 +1,6 @@
 // 65 WALK — "MAKE IT WALK": find the legs of a body in its REST pose and write the walk. The pure half (`findLegs`)
 // takes a three tree and answers the legs, the hull and the feel; `planWalk` builds the new stack; constraintEdit's
-// `makeItWalk` writes it (the Inspector's own path: one `objectParameters` 'constraints' message, one undo step). No
+// `makeItWalk` writes it (the Inspector's own path: one `objectparams` 'constraints' message, one undo step). No
 // write here, so the module rides constraintEdit's chunk (an exported game's file count is at its ceiling).
 //
 // WHAT A LEG IS. The body's skeleton is its bones when it has any, else its nodes that are joints: every group / empty,

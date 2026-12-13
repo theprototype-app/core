@@ -39,8 +39,8 @@ describe('a play guest spends the edit bucket (peerRateLimit.takeKind)', () => {
 		for (let i = 0; i < burst + 50; i++) if (limiter.takeKind('v', 'edit', 'strict') === 'ok') ok++;
 		expect(ok).toBe(burst);
 		// the same bucket an edit would use: it is empty for that peer now, and untouched for another
-		expect(limiter.take('v', 'create', 'strict')).toBe('edit');
-		expect(limiter.take('w', 'create', 'strict')).toBe('ok');
+		expect(limiter.take('v', 'duplicate', 'strict')).toBe('edit');
+		expect(limiter.take('w', 'duplicate', 'strict')).toBe('ok');
 		// chat is its own bucket
 		expect(limiter.take('v', 'sent', 'strict')).toBe('ok');
 		t += 1000;

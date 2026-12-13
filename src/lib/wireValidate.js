@@ -275,7 +275,7 @@ export function cleanListing(l) {
 
 // ── 2.0 NET-11: one shape test per object parameter ────────────────────────────────────────────
 // The kinds are the rows of OBJECT_PARAMS (wire/registry.js), in the same order. The tests are the
-// branches of the former `objectParameters` test, unchanged. A kind that had none (it "predates the
+// branches of the former `objectparams` test, unchanged. A kind that had none (it "predates the
 // entry") now gets the shallow one every kind already had in common: `uuid` is an id string. A kind this
 // build does not know (a newer peer's) is still allowed.
 const hasUuid = (/** @type {any} */ d) => isUuid(d.uuid);
@@ -439,7 +439,7 @@ const PARAM_SHAPES = {
 export const shapedObjectParams = () => Object.keys(PARAM_SHAPES);
 
 /**
- * Why an `objectParameters` message is refused: null = it is fine, else the kind and the fields to look at,
+ * Why an `objectparams` message is refused: null = it is fine, else the kind and the fields to look at,
  * for the log line and for a sender that asks. A kind this build does not know (a newer peer's) is allowed.
  * 105-slots: `slot`, where a message carries one, is a small index (whatever the kind, known or not).
  * @param {any} d @returns {{parameter: string, fields: string[]} | null}
@@ -461,7 +461,7 @@ export function objectParameterRefusal(d) {
 
 /** the sentence for the wire log: which kind, which fields @param {any} d @returns {string | undefined} */
 export function objectParameterRefusalText(d) {
-	const r = d?.type === 'objectParameters' ? objectParameterRefusal(d) : null;
+	const r = d?.type === 'objectparams' ? objectParameterRefusal(d) : null;
 	return r ? 'parameter ' + r.parameter + ': check ' + (r.fields.join(', ') || 'uuid') : undefined;
 }
 
@@ -490,7 +490,7 @@ export const VALIDATORS = {
 	// 37 R15: a chat history reply — a bounded list (each entry is checked again on merge)
 	chathistory: (d) => isArray(d.messages) && d.messages.length <= 500,
 	// a chat line: text, at most the saved history's own cap (anything else is dropped and counted)
-	sent: (d) =>
+	chat: (d) =>
 		typeof d.message === 'string' &&
 		d.message.length <= CHAT_TEXT_MAX &&
 		(d.id === undefined || (typeof d.id === 'string' && d.id.length <= 128)) &&
@@ -557,7 +557,7 @@ export const VALIDATORS = {
 				isFiniteArray(d.q, 4) &&
 				(d.fov === undefined || (typeof d.fov === 'number' && Number.isFinite(d.fov))) &&
 				(d.roll === undefined || (typeof d.roll === 'number' && Number.isFinite(d.roll))))),
-	lookstate: (d) => typeof d.peerId === 'string' && (d.overrides === undefined || typeof d.overrides === 'object'),
+	lookstate: (d) => optStr(d.peerId, PEER_ID_MAX) && (d.overrides === undefined || typeof d.overrides === 'object'),
 	simulate: (d) => typeof d.running === 'boolean' || typeof d.paused === 'boolean',
 	// 78 F25: a spectator's frame time, and the initiator handing the world over
 	simvote: (d) => typeof d.frameMs === 'number' && Number.isFinite(d.frameMs) && d.frameMs > 0,
@@ -575,9 +575,9 @@ export const VALIDATORS = {
 	duplicate: (d) => isUuid(d.sourceUuid) && isArray(d.uuids),
 	// 102-int-3: `replaceGraphs` (optional) = object graph ids this message REPLACES whole instead of merging
 	// ggp-reply-mark: `re` (optional) = the id of the getnodes this answers, 0 = nobody asked; absent from an older peer
+	// protocol 2: the message IS the graphs map (the 1.x second copy of the scene graph, top-level nodes / edges, is gone)
 	nodes: (d) =>
-		isArray(d.nodes) &&
-		isArray(d.edges) &&
+		!!d.graphs && typeof d.graphs === 'object' && !isArray(d.graphs) &&
 		(d.re === undefined || (Number.isSafeInteger(d.re) && d.re >= 0)) &&
 		(d.replaceGraphs === undefined ||
 			(isArray(d.replaceGraphs) && d.replaceGraphs.length <= 64 && d.replaceGraphs.every((/** @type {any} */ g) => typeof g === 'string' && g.length <= 64))),
@@ -620,14 +620,14 @@ export const VALIDATORS = {
 	assetfile: (d) => typeof d.hash === 'string',
 	manifest: (d) => !!d.manifest && typeof d.manifest === 'object',
 	// 37 R5: a person's material-preset library; every entry is re-normalised on arrival
-	matpresets: (d) => typeof d.from === 'string' && isArray(d.presets) && d.presets.length <= 200,
+	matpresets: (d) => optStr(d.from, PEER_ID_MAX) && isArray(d.presets) && d.presets.length <= 200,
 	// 48 F2: a pull of one referenced preset, and one part of the answer (re-checked by hash on reassembly)
 	getmatpreset: (d) => typeof d.ref === 'string' && d.ref.length <= 32,
-	matpresetpart: (d) => typeof d.from === 'string' && typeof d.ref === 'string' && Number.isInteger(d.i) && Number.isInteger(d.n) && d.n >= 1 && d.n <= 256 && d.i >= 0 && d.i < d.n && typeof d.data === 'string' && d.data.length <= 300_000,
+	matpresetpart: (d) => optStr(d.from, PEER_ID_MAX) && typeof d.ref === 'string' && Number.isInteger(d.i) && Number.isInteger(d.n) && d.n >= 1 && d.n <= 256 && d.i >= 0 && d.i < d.n && typeof d.data === 'string' && d.data.length <= 300_000,
 	environment: (d) => !!d && typeof d === 'object',
 	// 98 P1: the scene's bake record (null = cleared) on a latest-wins stamp; the record itself is normalized by sceneBake
 	scenebake: (d) => Number.isFinite(Number(d.changedAt)) && (d.record === null || (!!d.record && typeof d.record === 'object' && !Array.isArray(d.record))),
-	atscene: (d) => typeof d.peerId === 'string',
+	atscene: (d) => optStr(d.peerId, PEER_ID_MAX),
 	// 55 A6: the agent mesh relay (agent/hostRelay.js) — the host re-checks everything that matters
 	meshgenask: () => true,
 	meshgenstate: (d) => typeof d.ready === 'boolean',
@@ -682,8 +682,8 @@ export const VALIDATORS = {
 	annotations: (d) => isArray(d.annotations),
 	joints: (d) => isArray(d.joints),
 	triggers: (d) => !!d.triggers && typeof d.triggers === 'object',
-	peervars: (d) => typeof d.peerId === 'string',
-	playmode: (d) => typeof d.peerId === 'string',
+	peervars: (d) => optStr(d.peerId, PEER_ID_MAX),
+	playmode: (d) => optStr(d.peerId, PEER_ID_MAX),
 	// 77 C3: live subtitles — a consent row, or one caption line (≤ 300 chars are shown)
 	livecap: (d) => d.op === 'state' || (d.op === 'line' && typeof d.speaker === 'string' && d.speaker.length <= 64 && typeof d.text === 'string' && d.text.length <= 2000),
 	// 33 P2: a functional pack item was triggered (a door opened). The state is evaluated
@@ -814,7 +814,7 @@ export const VALIDATORS = {
 		}
 	},
 	camera: (d) =>
-		typeof d.peerId === 'string' &&
+		optStr(d.peerId, PEER_ID_MAX) &&
 		isVec3(d.position) &&
 		isFiniteArray(d.rotation, 3) &&
 		(d.feet === undefined || Number.isFinite(d.feet)) &&
@@ -854,7 +854,7 @@ export const VALIDATORS = {
 		return true;
 	},
 	// one property of one object: the shape test of its kind (PARAM_SHAPES above; NET-11)
-	objectParameters: (d) => objectParameterRefusal(d) === null,
+	objectparams: (d) => objectParameterRefusal(d) === null,
 
 	// ── 2.0 NET-02: every dispatched type carries a shape test ─────────────────────────────────
 	// The 90 below had none. Each is SHALLOW on purpose: it refuses only a field whose TYPE the
@@ -869,14 +869,11 @@ export const VALIDATORS = {
 	getproject: isPull,
 	getscenepost: isPull,
 	getscenebake: isPull,
-	gettransport: isPull,
-	getpatch: isPull,
 	getshadergraphs: isPull,
 	gethuds: isPull,
 	getseqs: isPull,
 	gettpchats: isPull,
 	gethudvalues: isPull,
-	getgame: isPull,
 	getunderlays: isPull,
 	getkitentities: isPull,
 	gettriggers: isPull,
@@ -895,7 +892,7 @@ export const VALIDATORS = {
 	fastchan: (d) => optNum(d.v),
 	ratelimited: (d) => optStr(d.kind, 16),
 	joinresult: (d) => optStr(d.result, 32),
-	modules: (d) => (d.versions === undefined || d.versions === null || isArray(d.versions)) && optStr(d.appVersion, 64) && optNum(d.wb) && optNum(d.fc),
+	modules: (d) => (d.versions === undefined || d.versions === null || isArray(d.versions)) && optStr(d.appVersion, 64) && (d.features === undefined || isArray(d.features)),
 	module: (d) => typeof d.moduleId === 'string' && d.moduleId.length <= 128 && !(d.moduleId in {}),
 	modulestate: (d) => optRecord(d.states),
 	sceneaccess: (d) => optStr(d.op, 32) && optStr(d.peerId, PEER_ID_MAX),
@@ -907,8 +904,8 @@ export const VALIDATORS = {
 	handmodel: (d) => optStr(d.peerId, PEER_ID_MAX) && optStr(d.hash, 256),
 	campreview: (d) => optStr(d.peerId, PEER_ID_MAX) && optKey(d.uuid),
 	colocated: (d) => optStr(d.peerId, PEER_ID_MAX),
-	specator: (d) => optStr(d.peerId, PEER_ID_MAX) && optStr(d.watching, PEER_ID_MAX),
-	cameraSettings: (d) => optStr(d.peerId, PEER_ID_MAX) && optNum(d.fov),
+	spectator: (d) => optStr(d.peerId, PEER_ID_MAX) && optStr(d.watching, PEER_ID_MAX),
+	camerasettings: (d) => optStr(d.peerId, PEER_ID_MAX) && optNum(d.fov),
 	vrhands: (d) => optStr(d.peerId, PEER_ID_MAX) && optObject(d.left) && optObject(d.right),
 	envpresets: (d) => optStr(d.from, PEER_ID_MAX) && (d.presets === undefined || d.presets === null || isArray(d.presets)),
 	lockrequest: (d) => optKey(d.uuid) && optStr(d.from, PEER_ID_MAX),
@@ -916,10 +913,7 @@ export const VALIDATORS = {
 	flowcursor: (d) => optKey(d.id) && optNum(d.x) && optNum(d.y),
 
 	// objects
-	create: (d) => isCommand(d.command) && optKey(d.uuid),
-	light: (d) => isCommand(d.command) && optKey(d.uuid),
 	color: (d) => optKey(d.uuid) && (d.color === undefined || d.color === null || typeof d.color === 'string' || typeof d.color === 'number') && optNum(d.near) && optNum(d.far),
-	lighttarget: (d) => optKey(d.uuid) && (d.pos === undefined || isVec3(d.pos)),
 	objectfile: (d) => optKey(d.uuid) && optStr(d.name, 1024),
 	splineedit: (d) => optKey(d.uuid) && optRecord(d.spline),
 	particleburst: (d) => optKey(d.uuid) && optNum(d.t),

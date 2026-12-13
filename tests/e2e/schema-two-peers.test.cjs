@@ -100,7 +100,7 @@ h.run(async () => {
 		const textured = meshes[10];
 		M.applyMap(textured, url, 0, null);
 		const pc = await new Promise((r) => s.peers.subscribe(r)());
-		pc.send({ type: 'objectParameters', parameter: 'map', uuid: textured.uuid, map: url });
+		pc.send({ type: 'objectparams', parameter: 'map', uuid: textured.uuid, map: url });
 		const slotted = meshes[11];
 		await s.materialMaps.setObjectsMapSlot([slotted.uuid], 'normalMap', new File([blob], 'n_normal.png', { type: 'image/png' }), 0);
 		s.materialMaps.setTexTransform(slotted.uuid, { repeat: [2, 3], offset: [0.1, 0.2], rotation: 0.3 }, 0);

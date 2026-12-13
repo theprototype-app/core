@@ -60,8 +60,8 @@ h.run(async () => {
 		const peer = await new Promise((r) => window.__tp.test.v1.peers.subscribe(r)());
 		peer.send({ type: 'move', uuid: slab.uuid, pos: [0, 1, 0], rot: [0, 0, 0], scale: [1, 1, 1] });
 		peer.send({ type: 'move', uuid: box.uuid, pos: [2, 1.75, 0], rot: [0, 0, 0], scale: [1, 1, 1] });
-		peer.send({ type: 'objectParameters', parameter: 'physics', uuid: box.uuid, physics: box.userData.physics });
-		peer.send({ type: 'objectParameters', parameter: 'physics', uuid: slab.uuid, physics: null });
+		peer.send({ type: 'objectparams', parameter: 'physics', uuid: box.uuid, physics: box.userData.physics });
+		peer.send({ type: 'objectparams', parameter: 'physics', uuid: slab.uuid, physics: null });
 		// spin effect on the slab -> it becomes a KINEMATIC platform mid-sim
 		const nodes = [
 			{ id: 'sp1', type: 'spin', position: { x: 0, y: 0 }, data: { type: 'spin', axis: 'y', speed: 2 }, class: 'w-[150px]' },

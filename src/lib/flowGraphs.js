@@ -133,12 +133,8 @@ export function copyGraphFrom(doc, toUuid) {
 	const peer = get(peers);
 	if (peer) {
 		peer.send({ type: 'graphcreate', uuid: toUuid });
-		// flow-copy-wire: wireValidate's `nodes` rule wants top-level nodes + edges arrays (every peer since 27-A);
-		// without them the copy was refused as invalid:nodes. Empty: with `graphs` present they are ignored.
 		peer.send({
 			type: 'nodes',
-			nodes: [],
-			edges: [],
 			re: 0, // ggp-reply-mark: nobody asked for this
 			graphs: { [toUuid]: { nodes: nodes.map(serializeNode), edges: edges.map(serializeEdge) } }
 		});
@@ -202,8 +198,6 @@ registerHistoryKind('flowgraph', (entry, state) => {
 			if (entry.graph.nodes.length || entry.graph.edges.length)
 				peer.send({
 					type: 'nodes',
-					nodes: [], // flow-copy-wire: the validator's required arrays (copyGraphFrom's note)
-					edges: [],
 					re: 0,
 					graphs: { [entry.uuid]: { nodes: entry.graph.nodes.map(serializeNode), edges: entry.graph.edges.map(serializeEdge) } }
 				});

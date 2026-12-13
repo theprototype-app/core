@@ -118,7 +118,6 @@ function broadcast(where) {
 	if (!peer?.peer?.id) return;
 	peer.send({
 		type: 'atscene',
-		peerId: peer.peer.id,
 		// R22 round 35: `mySceneWire` is the ONE builder — spread it rather than picking
 		// fields off it, so the `private` flag cannot be dropped by this hand-list (the
 		// `scenePostState` lesson: a field that hand-lists what it sends drops the next one)
@@ -578,10 +577,10 @@ export function roomsOfSession(map, mine, host) {
 //     identity somebody already has, while this one CONFERS one.
 //
 // MESH-WIDE, deliberately, and the reasons are not interchangeable:
-//   CHAT ('sent'/'info') - the session is one conversation. Splitting it by room is how
+//   CHAT ('chat'/'info') - the session is one conversation. Splitting it by room is how
 //     you make people shout into an empty scene.
-//   ALL PRESENCE ('playmode','campreview','colocated','handmodel','specator',
-//     'cameraSettings','camera','vrhands') - presence is a fact about a PERSON, and the
+//   ALL PRESENCE ('playmode','campreview','colocated','handmodel','spectator',
+//     'camerasettings','camera','vrhands') - presence is a fact about a PERSON, and the
 //     peer list has to be able to say "they are in Beta" at all. `atscene` above all:
 //     it is THE GATE'S OWN EVIDENCE, so gating it would make the gate decide with the
 //     information it just refused - a peer that travelled away could never be seen to

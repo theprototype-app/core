@@ -196,15 +196,14 @@ function quietFor(key, now = Date.now()) {
 /**
  * What only the peer layer can do (peerHandler registers them; absent = nothing is sent):
  * - `me()`: this peer's id; - `newer(to, uuid, rev)`: tell the author of a dropped commit what we hold;
- * - `heal(to, uuid)`: the object as it is here, to one peer; - `toOld(msg)`: down the links without the `mr` cap.
+ * - `heal(to, uuid)`: the object as it is here, to one peer.
  * - `replaced(uuid, words, name)`: my commit of that mesh was replaced by `name`'s (the agent recorder's log line).
- * @type {{ me: () => string, newer: ((to: string, uuid: string, rev: MeshRev) => void) | null, heal: ((to: string, uuid: string) => void) | null, toOld: ((msg: any) => void) | null, replaced: ((uuid: string, words: string, name: string) => void) | null, holder: ((uuid: string) => string | null) | null, timer: (fn: () => void, ms: number) => any }}
+ * @type {{ me: () => string, newer: ((to: string, uuid: string, rev: MeshRev) => void) | null, heal: ((to: string, uuid: string) => void) | null, replaced: ((uuid: string, words: string, name: string) => void) | null, holder: ((uuid: string) => string | null) | null, timer: (fn: () => void, ms: number) => any }}
  */
 export const meshRevHooks = {
 	me: () => /** @type {any} */ (get(peers))?.peer?.id ?? '',
 	newer: null,
 	heal: null,
-	toOld: null,
 	replaced: null,
 	/** who holds the object's lock right now, us included (null = nobody) */
 	holder: (/** @type {string} */ uuid) => holderNow(uuid),
@@ -224,8 +223,6 @@ export function meshReplacedNote(uuid, withinMs = 30000) {
 const stats = { stale: 0, notices: 0, heals: 0 };
 /** diagnostics (and the suites) @returns {{ stale: number, notices: number, heals: number }} */
 export const meshRevStats = () => ({ ...stats });
-/** my last stamped commit, kept for the one re-send to older builds after a crossing I won @type {{ uuid: string, msg: any } | null} */
-let lastCommit = null;
 
 /**
  * Stamp MY commit of a mesh (meshCommit's `sendMeshGeo`, the one sender): n + 1 over what I hold, built on its author.
@@ -238,7 +235,6 @@ export function stampMeshCommit(msg, me) {
 	msg.rev = cur.n + 1;
 	msg.on = cur.by;
 	setMeshRev(msg.uuid, cur.n + 1, me);
-	lastCommit = { uuid: msg.uuid, msg };
 	if (lastReplaced?.uuid === msg.uuid) lastReplaced = null; // a new commit of mine: the note was about the one before
 }
 
@@ -272,12 +268,7 @@ export function receivePeerMeshGeo(from, stamp, ...args) {
 	const order = rev - live.n || (from === live.by ? 0 : holder === from ? 1 : holder && holder === live.by ? -1 : from < live.by ? 1 : -1);
 	if (order <= 0) {
 		stats.stale++;
-		if (live.by === me && rev === live.n && from !== me && !quietFor(`kept|${from}|${uuid}`)) {
-			showToast(meshKeptWords(from));
-			// an older build that watched may hold the loser's mesh: my commit once more, down those links only
-			const mine = lastCommit;
-			if (mine && mine.uuid === uuid && mine.msg.rev === live.n) meshRevHooks.timer(() => meshRevHooks.toOld?.(mine.msg), 1000);
-		}
+		if (live.by === me && rev === live.n && from !== me && !quietFor(`kept|${from}|${uuid}`)) showToast(meshKeptWords(from));
 		// "I hold a newer one": the author heals us if that state never reached it (a real crossing: it has it, nothing happens)
 		if (!(rev === live.n && from === live.by) && !quietFor(`newer|${from}|${uuid}`)) {
 			stats.notices++;

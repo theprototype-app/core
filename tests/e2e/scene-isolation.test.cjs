@@ -28,8 +28,8 @@
 //       independently by disarming the RECEIVER instead, and a real replicated clear
 //       from a peer whose send gate is off.
 //   §5  Travelling in: the traveller loads a SNAPSHOT and the re-sync converges it on
-//       the live room, uuid for uuid, with `getgame` pulling what the handshake only
-//       ever pushed.
+//       the live room, uuid for uuid (the game state is the one domain it does not
+//       pull).
 //   §6  Leaving RE-ARMS the gate, and coming back re-runs the re-sync.
 //   §7  A second empty joiner still adopts — no verdict anybody recorded strands it.
 //
@@ -242,17 +242,17 @@ h.run(async () => {
 	//
 	// COUNTERFACTUAL, measured with the guards removed: each of these three raw messages
 	// threw out of `conn.on('data')` — which has no try/catch — and landed as a page error.
-	// `specator` with an unknown peer id read `users[-1][3]` and, on the watching branch,
-	// dereferenced an avatar mesh that is not in the scene; `cameraSettings` read
+	// `spectator` with an unknown peer id read `users[-1][3]` and, on the watching branch,
+	// dereferenced an avatar mesh that is not in the scene; `camerasettings` read
 	// `users[-1][4]`. Harmless today only because nothing sends those; load-bearing the
 	// moment room gating hides a peer standing somewhere else.
 	const errorsBefore = (await h.pageErrors(D)).length;
 	h.check(
-		(await sendRaw(C, D.id, { type: 'specator', peerId: 'ghost-123', watching: 'x' })) === true,
+		(await sendRaw(C, D.id, { type: 'spectator', peerId: 'ghost-123', watching: 'x' })) === true,
 		'premise: a raw message really went down the wire'
 	);
-	await sendRaw(C, D.id, { type: 'specator', peerId: 'ghost-123', watching: 'false' });
-	await sendRaw(C, D.id, { type: 'cameraSettings', peerId: 'ghost-123', fov: 55 });
+	await sendRaw(C, D.id, { type: 'spectator', peerId: 'ghost-123', watching: 'false' });
+	await sendRaw(C, D.id, { type: 'camerasettings', peerId: 'ghost-123', fov: 55 });
 	await D.page.waitForTimeout(1500);
 	const after = await h.pageErrors(D);
 	h.check(
@@ -444,15 +444,15 @@ h.run(async () => {
 	h.check((await roomScoped(E, 'add', 'clearscene')) === true, 'the guard is armed again');
 
 	// (c) the SEND side, proven the same way: disarm the RECEIVER so it would accept a
-	//     create, and the object still never arrives — because it never left.
-	h.check((await roomScoped(F, 'delete', 'create')) === false, 'premise: the joiner would now accept a create');
+	//     new object, and it still never arrives, because it never left.
+	h.check((await roomScoped(F, 'delete', 'object')) === false, 'premise: the joiner would now accept a new object');
 	await addBox(E);
 	await E.page.waitForTimeout(1800);
 	h.check(
 		(await objectCount(F)) === 1,
 		`the SEND gate withholds it independently — a willing receiver still gets nothing (${await objectCount(F)})`
 	);
-	h.check((await roomScoped(F, 'add', 'create')) === true, 'restored');
+	h.check((await roomScoped(F, 'add', 'object')) === true, 'restored');
 
 	// (d) and a REAL replicated clear, sent by a peer whose send gate is disarmed: the
 	//     receive guard alone is enough. The two halves are not one mechanism twice.

@@ -13,7 +13,6 @@ import { get } from 'svelte/store';
 import { sessionNow } from './sessionClock'; // 25-E: stamps another peer compares
 import { peers } from '../stores/appStore';
 import { registerHistoryKind, recordEntry } from './history';
-import { retryUntilOpen } from './netBackoff.js';
 import {
 	gameState,
 	normalizeGameState,
@@ -35,23 +34,6 @@ function broadcast(next) {
 /** Handshake payload (singleton push, like environmentState / scenePhysicsState). */
 export function gameStatePayload() {
 	return { type: 'game', ...normalizeGameState(get(gameState)) };
-}
-
-/**
- * Full-state reply for a late joiner. Retries until the conn is OPEN — peerjs silently drops
- * anything sent before that (golden rule 2, the sendScenePost pattern).
- * @param {string} peerId @param {number} [attempt]
- */
-export function sendGameState(peerId, attempt = 0) {
-	/** @type {any} */
-	const peer = get(peers);
-	const conn = peer?.peer?.connections?.[peerId]?.[0] ?? peer?.connections?.[peerId];
-	if (!conn) return;
-	if (!conn.open) {
-		retryUntilOpen(attempt, 40, 250, (n) => sendGameState(peerId, n));
-		return;
-	}
-	conn.send(gameStatePayload());
 }
 
 // ---- inbound -------------------------------------------------------------------

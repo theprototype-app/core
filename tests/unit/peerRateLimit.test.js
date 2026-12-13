@@ -7,15 +7,18 @@ const STRICT = /** @type {NonNullable<typeof RATE_PRESETS.strict>} */ (RATE_PRES
 
 describe('peer rate limits', () => {
 	it('counts discrete edits and chat, never a stream or a state reply', () => {
-		for (const t of ['create', 'delete', 'clearscene', 'nodecreate']) expect(rateKind(t)).toBe('edit');
-		expect(rateKind('sent')).toBe('chat');
+		for (const t of ['duplicate', 'delete', 'clearscene', 'nodecreate']) expect(rateKind(t)).toBe('edit');
+		expect(rateKind('chat')).toBe('chat');
 		for (const t of ['move', 'camera', 'object', 'objectfile', 'nodes', 'hosts', 'cloud', 'getobjects', 'drawlive', 'kick', undefined]) expect(rateKind(t)).toBe(null);
 	});
 
 	it("71-int: a scene transfer's groups are full state; a grouping edit still counts", () => {
 		const transfer = { type: 'group', name: 'G', uuid: 'u', groupparent: null, pos: [0, 0, 0], rot: [0, 0, 0, 'XYZ'], scale: [1, 1, 1] };
 		expect(rateKind('group', transfer)).toBe(null);
-		expect(rateKind('group', { type: 'group', command: '/group Selection', uuid: 'u' })).toBe('edit');
+		// protocol 2: a thing just made says so (`made`), and counts as one edit whatever it carries
+		expect(rateKind('group', { ...transfer, made: true })).toBe('edit');
+		expect(rateKind('object', { type: 'object', made: true, element: {} })).toBe('edit');
+		expect(rateKind('object', { type: 'object', element: {} })).toBe(null);
 		expect(rateKind('group', { type: 'group', uuid: 'u', group: 'up' })).toBe('edit');
 		expect(rateKind('group')).toBe('edit'); // no message = the old answer
 		expect(rateKind('graphcreate', { type: 'graphcreate', uuid: 'u' })).toBe(null);
@@ -25,7 +28,7 @@ describe('peer rate limits', () => {
 		for (let i = 0; i < 500; i++) if (l.take('j', 'group', 'strict', transfer) !== 'ok') refused++;
 		expect(refused).toBe(0);
 		// counterfactual: the same count as grouping edits runs out at the burst
-		for (let i = 0; i < 500; i++) if (l.take('j', 'group', 'strict', { type: 'group', command: '/group x', uuid: 'u' }) !== 'ok') refused++;
+		for (let i = 0; i < 500; i++) if (l.take('j', 'group', 'strict', { ...transfer, made: true }) !== 'ok') refused++;
 		expect(refused).toBe(500 - STRICT.edit.burst);
 	});
 
@@ -33,23 +36,23 @@ describe('peer rate limits', () => {
 		let t = 1000;
 		const l = createRateLimiter(() => t);
 		const { burst } = NORMAL.chat;
-		for (let i = 0; i < burst; i++) expect(l.take('a', 'sent', 'normal')).toBe('ok');
-		expect(l.take('a', 'sent', 'normal')).toBe('chat');
+		for (let i = 0; i < burst; i++) expect(l.take('a', 'chat', 'normal')).toBe('ok');
+		expect(l.take('a', 'chat', 'normal')).toBe('chat');
 		t += 1000;
-		expect(l.take('a', 'sent', 'normal')).toBe('ok');
-		expect(l.take('a', 'sent', 'normal')).toBe('chat');
+		expect(l.take('a', 'chat', 'normal')).toBe('ok');
+		expect(l.take('a', 'chat', 'normal')).toBe('chat');
 		t += 3600000;
-		for (let i = 0; i < burst; i++) expect(l.take('a', 'sent', 'normal')).toBe('ok');
-		expect(l.take('a', 'sent', 'normal')).toBe('chat');
+		for (let i = 0; i < burst; i++) expect(l.take('a', 'chat', 'normal')).toBe('ok');
+		expect(l.take('a', 'chat', 'normal')).toBe('chat');
 	});
 
 	it('keeps a bucket per peer and per kind', () => {
 		const t = 0;
 		const l = createRateLimiter(() => t);
-		for (let i = 0; i < NORMAL.chat.burst; i++) l.take('a', 'sent', 'normal');
-		expect(l.take('a', 'sent', 'normal')).toBe('chat');
-		expect(l.take('a', 'create', 'normal')).toBe('ok');
-		expect(l.take('b', 'sent', 'normal')).toBe('ok');
+		for (let i = 0; i < NORMAL.chat.burst; i++) l.take('a', 'chat', 'normal');
+		expect(l.take('a', 'chat', 'normal')).toBe('chat');
+		expect(l.take('a', 'duplicate', 'normal')).toBe('ok');
+		expect(l.take('b', 'chat', 'normal')).toBe('ok');
 	});
 
 	it('a big paste passes on normal and is stopped on strict; off stops nothing', () => {
@@ -57,7 +60,7 @@ describe('peer rate limits', () => {
 		const count = (/** @type {string} */ preset) => {
 			const l = createRateLimiter(() => t);
 			let n = 0;
-			for (let i = 0; i < 2000; i++) if (l.take('a', 'create', preset) === 'ok') n++;
+			for (let i = 0; i < 2000; i++) if (l.take('a', 'duplicate', preset) === 'ok') n++;
 			return n;
 		};
 		expect(count('normal')).toBe(NORMAL.edit.burst);
@@ -68,9 +71,9 @@ describe('peer rate limits', () => {
 	it('an unknown preset limits nothing; the map stays bounded', () => {
 		const t = 0;
 		const l = createRateLimiter(() => t);
-		expect(l.take('a', 'sent', 'nonsense')).toBe('ok');
-		for (let i = 0; i < 2000; i++) l.take('p' + i, 'sent', 'normal');
-		expect(l.take('p1999', 'sent', 'normal')).toBe('ok');
+		expect(l.take('a', 'chat', 'nonsense')).toBe('ok');
+		for (let i = 0; i < 2000; i++) l.take('p' + i, 'chat', 'normal');
+		expect(l.take('p1999', 'chat', 'normal')).toBe('ok');
 	});
 });
 
@@ -81,7 +84,7 @@ describe('build-one-call: the sender pacer mirrors a Normal receiver', () => {
 		const rx = createRateLimiter(() => t);
 		expect(pacer.waitMs(600)).toBe(0);
 		const send = (/** @type {any} */ m) => { pacer.note(m); return rx.take('agent', m.type, 'normal', m); };
-		for (let i = 0; i < 590; i++) send({ type: 'create', command: '/create Box', uuid: 'u' + i });
+		for (let i = 0; i < 590; i++) send({ type: 'name', name: 'Box', uuid: 'u' + i });
 		pacer.note({ type: 'batch', items: [] });
 		pacer.note({ type: 'move', uuid: 'u1' });
 		expect(pacer.waitMs(10)).toBe(0);
@@ -98,7 +101,7 @@ describe('build-one-call: the sender pacer mirrors a Normal receiver', () => {
 		const rx = createRateLimiter(() => t);
 		// a flood far past the burst (a pasted scene): the receiver drops the tail and sits at empty, and so does the copy
 		for (let i = 0; i < 3000; i++) {
-			const m = { type: 'create', command: '/create Box', uuid: 'f' + i };
+			const m = { type: 'name', name: 'Box', uuid: 'f' + i };
 			pacer.note(m);
 			rx.take('agent', m.type, 'normal', m);
 		}
@@ -111,7 +114,7 @@ describe('build-one-call: the sender pacer mirrors a Normal receiver', () => {
 	});
 	it('counterfactual: the same 660 edits at once lose the tail at the receiver', () => {
 		const rx = createRateLimiter(() => 0);
-		const refused = Array.from({ length: 660 }, (_, i) => rx.take('agent', 'create', 'normal', { uuid: 'u' + i })).filter((r) => r !== 'ok').length;
+		const refused = Array.from({ length: 660 }, (_, i) => rx.take('agent', 'name', 'normal', { uuid: 'u' + i })).filter((r) => r !== 'ok').length;
 		expect(refused).toBe(60);
 	});
 });

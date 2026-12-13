@@ -135,7 +135,7 @@ h.run(async () => {
 	h.check(set3?.errors?.some((e) => /near \(3\) must be less than far \(2\)/.test(e)), '3. near >= far refused: ' + short(set3?.errors));
 	const c3 = await camOf(A, cam);
 	h.check(c3.fov === 35 && c3.aspect === '2.39:1' && c3.near === 0.1 && c3.far === 1000, '3. A holds fov 35, 2.39:1, near/far untouched: ' + short(c3));
-	await h.eventually(() => camOf(B, cam), (c) => c?.fov === 35 && c.aspect === '2.39:1', '3. B gets it (objectParameters camera)', 10000);
+	await h.eventually(() => camOf(B, cam), (c) => c?.fov === 35 && c.aspect === '2.39:1', '3. B gets it (objectparams camera)', 10000);
 	const out3 = row(await call('update_objects', { updates: [{ uuid: cam, set: { 'camera.fov': 200 } }] }));
 	h.check(out3?.errors?.some((e) => /camera\.fov: 10 to 140 deg/.test(e)), '3. fov 200 refused with the range: ' + short(out3));
 	await undo(); // the fov 200 call changed nothing, so this undoes the fov 35 + framing call

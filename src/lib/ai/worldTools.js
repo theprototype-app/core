@@ -71,12 +71,12 @@ function makeScenery(object) {
 	if (before) {
 		delete object.userData.physics;
 		recordEntry({ kind: 'props', uuid: object.uuid, before: { physics: before }, after: { physics: null } });
-		send({ type: 'objectParameters', parameter: 'physics', uuid: object.uuid, physics: null });
+		send({ type: 'objectparams', parameter: 'physics', uuid: object.uuid, physics: null });
 	}
 	if (object.isMesh) {
 		object.castShadow = false;
 		object.userData.shadow = false;
-		send({ type: 'objectParameters', parameter: 'castShadow', uuid: object.uuid, castShadow: false });
+		send({ type: 'objectparams', parameter: 'castShadow', uuid: object.uuid, castShadow: false });
 	}
 }
 
@@ -1089,7 +1089,7 @@ async function waterTool(args, createBase) {
 		// makeWater's steps, each recorded: a STATIC SENSOR body (bodies fall in, buoyancy floats them), no shadow
 		object.castShadow = false;
 		object.userData.shadow = false;
-		send({ type: 'objectParameters', parameter: 'castShadow', uuid: object.uuid, castShadow: false });
+		send({ type: 'objectparams', parameter: 'castShadow', uuid: object.uuid, castShadow: false });
 		const { setPhysicsFor } = await import('$lib/physics');
 		setPhysicsFor(object.uuid, { mode: 'static', sensor: true });
 		const { waterPreset } = await import('$lib/water/presets.js');

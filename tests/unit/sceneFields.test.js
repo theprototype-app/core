@@ -35,7 +35,7 @@ describe('the scene field table', () => {
 		expect(new Set(keys).size).toBe(keys.length);
 		expect(keys.length).toBe(44);
 		for (const row of SCENE_FIELDS) {
-			expect(['always', 'null', 'set'], row.key).toContain(row.write);
+			expect(['always', 'null', 'set', 'read'], row.key).toContain(row.write); // 'read': older files hold it, 2.0 never writes it
 			expect(['same', 'own', 'no'], row.key).toContain(row.autosave);
 			expect(Number.isInteger(row.minor) && row.minor >= 0 && row.minor <= SESSION_FORMAT_MINOR, row.key).toBe(true);
 			expect(row.owner.length > 0 && row.what.length > 0, row.key).toBe(true);
@@ -145,9 +145,12 @@ describe('the readers of the table', () => {
 		const builder = fnBody(sessions, 'export function buildSessionPayload(');
 		const text = fnBody(capture, 'export function captureSceneFields(') + builder;
 		const elsewhere = ['gameId', 'parentGameId', 'template', 'chat', 'library', 'sharedGeometries', 'nodeDefs']; // gameFields() and the writers named in their rows; nodeDefs is read only (step U09)
-		const missing = SCENE_FIELDS.filter((row) => !elsewhere.includes(row.key) && !new RegExp('^\\t+' + row.key + '[:,]', 'm').test(text)).map((row) => row.key);
+		const missing = SCENE_FIELDS.filter((row) => row.write !== 'read' && !elsewhere.includes(row.key) && !new RegExp('^\\t+' + row.key + '[:,]', 'm').test(text)).map((row) => row.key);
 		expect(missing).toEqual([]);
 		expect(text).toContain('gameFields()');
+		// FORM-06: the pre-`graphs` copy of the scene graph is read, never written
+		expect(SCENE_FIELDS.filter((row) => row.write === 'read').map((row) => row.key)).toEqual(['nodes', 'edges']);
+		expect(writeSceneFields('scene', { graphs: {}, nodes: [{ id: 'a' }], edges: [] })).toEqual({ graphs: {} });
 	});
 
 	test("a scene coming in calls every row's restore: the session apply, and the snapshot restore for the rows it carries", () => {

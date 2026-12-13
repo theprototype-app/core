@@ -16,11 +16,11 @@
 //  * A NEGOTIATED channel (`negotiated: true, id: FAST_CHANNEL_ID`) on the PeerJS connection's
 //    own RTCPeerConnection: no extra signaling, no second ICE run, no renegotiation (an SCTP
 //    association that exists takes more streams without one). Both sides must create it, so it
-//    is created only after the OTHER side said it can (`fc: 1` in the `modules` handshake, then
+//    is created only after the OTHER side said it can (the `fc` feature in the `modules` handshake, then
 //    a `fastchan` hello down the same conn so both ends pick the same RTCPeerConnection).
-//  * GRACEFUL FALLBACK: a peer that never said `fc: 1` (an older build), a channel that is not
+//  * GRACEFUL FALLBACK: a peer without the `fc` feature (wireProto.FEATURES), a channel that is not
 //    open yet, a message too big for one unreliable datagram — all go down the reliable conn
-//    exactly as before. The wire to an older peer is byte-identical except one additive field.
+//    exactly as before.
 //  * SEQUENCE NUMBERS: every pose message carries `ps`, one monotonic counter per sender. A
 //    receiver keeps the newest `ps` per (sender, key) and drops anything older — so an
 //    unordered datagram never moves an avatar backwards, and a late streamed `move` never
@@ -30,7 +30,7 @@
 //    quiet after a fast send, its last payload is re-sent once on the reliable channel with
 //    the SAME `ps` — dropped as a duplicate where the datagram arrived, applied where it didn't.
 //
-// Kill switch: `safeStorage.fastChannel = 'off'` (the e2e's "before" and "older build").
+// Kill switch: `safeStorage.fastChannel = 'off'` (the e2e's "before"; this page then leaves `fc` out of its features).
 import { safeStorage } from './safeStorage';
 import { wireSet } from './wire/registry.js';
 

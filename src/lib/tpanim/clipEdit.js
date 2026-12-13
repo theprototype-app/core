@@ -276,21 +276,6 @@ async function whyNotBound(root, ref) {
 	return { why: '"' + ref.name + '" is not playing on ' + who + ' yet. Try again in a moment.' };
 }
 
-/** 107b-int-3 (claude:9 on #698): what Edit as keys tells the person when someone in the session cannot see node keys */
-export const OLDER_KEYS_LINE = 'People on older versions will not see this motion until you save it as a clip file.';
-
-/**
- * 107b-int-3: how many open links are to a build without the `ck` flag (before 1.89): they keep a clip of node keys and
- * do not pose it. @returns {number}
- */
-export function olderKeyPeers() {
-	const pc = /** @type {any} */ (get(peers));
-	const caps = pc?.peerCaps;
-	const conns = pc?.connections ?? {};
-	if (!caps || typeof caps.get !== 'function') return 0;
-	return Object.keys(conns).filter((id) => conns[id]?.open && !caps.get(id)?.ck).length;
-}
-
 /**
  * EDIT AS KEYS: the clip `name` this model plays — a clip file, one of its own clips, an applied
  * clip — becomes an authored keyframe clip on the model (node channels on its root, see
@@ -358,9 +343,8 @@ export async function editClipAsKeys(uuid, name) {
 	if (playing) ap.play(uuid, id, { from: 0 });
 	else ap.scrub(uuid, 0, id);
 	const summary = keysSummary(stats, rig ? 'joint' : 'part');
-	const older = olderKeyPeers();
-	showToast('Opened "' + name + '" as keys: ' + summary + '. The clip file stays in the Explorer.' + (older ? ' ' + OLDER_KEYS_LINE : ''));
-	return { ok: true, clipId: id, name: label, summary, stats, ...(older ? { olderPeers: older, olderLine: OLDER_KEYS_LINE } : {}) };
+	showToast('Opened "' + name + '" as keys: ' + summary + '. The clip file stays in the Explorer.');
+	return { ok: true, clipId: id, name: label, summary, stats };
 }
 
 /**

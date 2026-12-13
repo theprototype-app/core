@@ -7,13 +7,13 @@ import { createDialBackQueue, DIAL_BACK_QUEUE_CAP } from '../../src/lib/dialBack
 describe('dialBackQueue', () => {
 	it('flushes in order, once, per peer', () => {
 		const q = createDialBackQueue();
-		q.hold('b', { type: 'create', uuid: '1' });
-		q.hold('c', { type: 'create', uuid: 'x' });
-		q.hold('b', { type: 'objectParameters', uuid: '1' });
+		q.hold('b', { type: 'delete', uuid: '1' });
+		q.hold('c', { type: 'delete', uuid: 'x' });
+		q.hold('b', { type: 'objectparams', uuid: '1' });
 		expect(q.size('b')).toBe(2);
-		expect(q.take('b').map((p) => p.type)).toEqual(['create', 'objectParameters']);
+		expect(q.take('b').map((p) => p.type)).toEqual(['delete', 'objectparams']);
 		expect(q.take('b')).toEqual([]);
-		expect(q.take('c')).toEqual([{ type: 'create', uuid: 'x' }]);
+		expect(q.take('c')).toEqual([{ type: 'delete', uuid: 'x' }]);
 	});
 
 	it('abandons the WHOLE queue past the cap, and holds nothing more for that peer', () => {

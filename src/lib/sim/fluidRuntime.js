@@ -29,7 +29,7 @@ const ALL_WALLS = [true, true, true, true, true, true]; // the solver keeps the 
 // 36-sim U2b: FLUID TANKS — the runtime between a tank object (`userData.fluid`, made by
 // Create ▸ Simulation ▸ Fluid tank), the solver (a Web Worker running fluidCore) and the
 // visual (fluidRender). Every peer, every frame, LOCAL:
-//   · the particles are each peer's own: only `userData.fluid` replicates (objectParameters
+//   · the particles are each peer's own: only `userData.fluid` replicates (objectparams
 //     'fluid', undo kind 'props'), so every peer pours the same fluid with the same settings;
 //   · a tank off-screen (or in a hidden tab) is PAUSED — no steps, no worker traffic;
 //   · moving the tank sloshes it (the tank's acceleration is folded into gravity);

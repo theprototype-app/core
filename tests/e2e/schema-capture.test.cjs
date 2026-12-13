@@ -6,7 +6,7 @@
 // in one page and writes three files the schema's "0 drops on real content" proof runs over:
 //
 //   <out>/capture.tpscene   — the scene saved exactly as the user's Save writes it
-//   <out>/wire.json         — every `object` / `objectParameters` message the edits and a full
+//   <out>/wire.json         — every `object` / `objectparams` message the edits and a full
 //                             handshake sync (sendObjects) put on the wire, in order
 //   <out>/prefab.json       — a prefab element (the library snapshot shape)
 //
@@ -39,7 +39,7 @@ h.run(async () => {
 		window.__captureOne = (payload) => {
 			try {
 				const t = payload?.type;
-				if (t === 'object' || t === 'objectParameters' || t === 'group' || t === 'duplicate' || t === 'batch' || t === 'objectfile') {
+				if (t === 'object' || t === 'objectparams' || t === 'group' || t === 'duplicate' || t === 'batch' || t === 'objectfile') {
 					const el = payload.element;
 					// a GLTF binary element is bytes: keep its size, not the bytes
 					const clone =
@@ -107,7 +107,7 @@ h.run(async () => {
 		if (s.peers) {
 			let pc = null;
 			s.peers.subscribe((v) => (pc = v))();
-			pc.send({ type: 'objectParameters', parameter: 'map', uuid: textured.uuid, map: url });
+			pc.send({ type: 'objectparams', parameter: 'map', uuid: textured.uuid, map: url });
 		}
 		const slotted = meshes[11] ?? meshes[1];
 		try {

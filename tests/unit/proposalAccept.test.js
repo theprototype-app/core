@@ -290,8 +290,8 @@ describe('#768 row 4: a decline stops the load for everyone; the accepters are t
 	const src = readFileSync(new URL('../../src/lib/sessions.js', import.meta.url), 'utf8');
 	const ans = src.slice(src.indexOf('export function applySessionAnswer('));
 	it('the stop message is the sessionanswer stop with no `to`', () => {
-		const m = stopMessage({ from: 'A', pid: 'p1', name: 'Arena', peers: ['B'] });
-		expect(m).toEqual({ type: 'sessionanswer', stopped: true, pid: 'p1', name: 'Arena', from: 'A', peers: ['B'] });
+		const m = stopMessage({ pid: 'p1', name: 'Arena', peers: ['B'] });
+		expect(m).toEqual({ type: 'sessionanswer', stopped: true, pid: 'p1', name: 'Arena', peers: ['B'] });
 		expect('to' in m).toBe(false);
 	});
 	it('a closed proposal is remembered (for a late accept), at most 8', () => {
@@ -305,7 +305,7 @@ describe('#768 row 4: a decline stops the load for everyone; the accepters are t
 		const dec = ans.slice(ans.indexOf('if (!data.accept) {'));
 		expect(dec).toMatch(/if \(!pendingProposal\.needed\.includes\(link\)\) return;/);
 		// #768-3: every peer the proposal asked except the one who declined: the accepters are told, an open prompt closes
-		expect(dec).toMatch(/closeProposal\(pid, name\);\s*(?:\/\/[^\n]*\s*)?const others = needed\.filter\(\(id\) => id !== link\);\s*if \(others\.length\) peer\.send\(stopMessage\(\{ from: peer\.peer\.id, pid, name, peers: others \}\)\);\s*pendingProposal = null;/);
+		expect(dec).toMatch(/closeProposal\(pid, name\);\s*(?:\/\/[^\n]*\s*)?const others = needed\.filter\(\(id\) => id !== link\);\s*if \(others\.length\) peer\.send\(stopMessage\(\{ pid, name, peers: others \}\)\);\s*pendingProposal = null;/);
 	});
 	it('an accept that arrives after the proposal closed is answered with the stop, and never counted', () => {
 		const late = ans.slice(ans.indexOf('if (data.accept && typeof data.pid'), ans.indexOf('if (!pendingProposal) return;'));
@@ -314,8 +314,8 @@ describe('#768 row 4: a decline stops the load for everyone; the accepters are t
 		expect(late).toMatch(/return;\s*\}\s*$/);
 	});
 	it('the proposal names itself (pid) and the receiver echoes it on its answer', () => {
-		expect(src).toMatch(/type: 'sessionproposal',[\s\S]{0,80}pid,/);
-		expect(src).toMatch(/peer\.send\(\{ type: 'sessionanswer', accept, pid, from: peer\.peer\.id, to: data\.from \}\)/);
+		expect(src).toMatch(/type: 'sessionproposal',[\s\S]{0,80}pid\n/);
+		expect(src).toMatch(/peer\.send\(\{ type: 'sessionanswer', accept, pid, to: data\.from \}\)/);
 	});
 });
 

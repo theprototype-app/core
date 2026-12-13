@@ -7,7 +7,7 @@ The link between this tab and the person's AI app. Tool rules load from `.claude
 - **The press is one-shot.** It answers one replace question of its own attempt, is cleared when the attempt ends (connected, idle, closed, error) and on Disconnect, and is never older than `TAKE_OVER_MS`. (`connector.js`)
 - Suites: unit `connectorTakeOver`; e2e `connector-ai-building`. The card: `src/components/menu/connect/CLAUDE.md`.
 
-## `where_are_users` people fields
+## `status {users: true}` people fields
 - **Keep `peopleCore.js` pure: it imports nothing.** Store reads live in `addPeopleFields`. (`whereAreUsers.js`)
 - **`kind` is the roster row's own word (userdata slot 6), never the name.** A peer that calls itself an AI with no kind on its row is a person. (`peopleCore.js`: `kindOf`)
 - **`role` uses `youOf`'s words.** `host` only if the person has no sessionHost or the peer is sessionHost; with no rolesInfo everyone else is `guest`. (`connector.js`: `youOf`)

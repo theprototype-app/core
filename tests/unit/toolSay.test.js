@@ -55,9 +55,10 @@ describe('sayCall / sayTool: per profile, every tool name', () => {
 			expect(bad).toEqual([]);
 		});
 	}
-	it('basic: a listed alternative, else the unlisted words and the gap is noted once', () => {
+	it('basic: a listed tool stays (2.0 AGEN-13: status {users: true} needs no alternative), else the unlisted words and the gap is noted once', () => {
 		setCallerListing({ profile: 'basic', tools: LISTINGS.basic });
-		expect(sayTool('where_are_users')).toBe(ALTERNATIVE.where_are_users);
+		expect(sayTool('status')).toBe('status');
+		expect(Object.keys(ALTERNATIVE)).toEqual([]);
 		expect(takeProfileGap()).toBe(false);
 		expect(sayCall('animate_parts', ' {object: "x"}')).toBe(UNLISTED_WORDS);
 		expect(takeProfileGap()).toBe(true);

@@ -114,25 +114,25 @@ h.run(async () => {
 	await B.page.waitForTimeout(500);
 	h.check(j2?.result?.joined === true && j2.result.already === true && (await B.page.locator(CARD).count()) === 0 && String((await sessionHostOf(B)) || '').toLowerCase() === aId.toLowerCase(), `join_session twice: joined, no card, still in A's session (${JSON.stringify(j2).slice(0, 160)})`);
 
-	// ---- where_are_users: the person from this tab's camera, A from the avatar A's camera stream poses -------
+	// ---- status {users: true}: the person from this tab's camera, A from the avatar A's camera stream poses -------
 	const camOf = (peer) => peer.page.evaluate(() => new Promise((r) => window.__tp.test.v1.globalCamera.subscribe((c) => { c.updateWorldMatrix(true, false); r(Array.from(c.matrixWorld.elements)); })()));
 	let w = null, n = 0;
 	await h.eventually(async () => {
 		const id = 'w' + n++;
-		relay.call(id, 'where_are_users', {}, 'edit');
+		relay.call(id, 'status', { users: true }, 'edit');
 		return (w = (await relay.answer(id))?.result);
 	}, (r) => !!r?.users?.find((u) => u.id === aId)?.position, 'A has a live pose on B', 20000);
 	const lookId = 'w' + n++;
-	relay.call(lookId, 'where_are_users', {}, 'read');
+	relay.call(lookId, 'status', { users: true }, 'read');
 	const look = (await relay.answer(lookId))?.result;
 	h.check(look?.users?.length === 1 && look.users[0].you === true, 'a look-only grant reads only the person themself');
 	const near = (p, q, tol = 0.15) => !!p && p.every((v, i) => Math.abs(v - q[i]) <= tol);
 	// 107-int-2: a joiner's view moves to the host's a beat after the join, so `w` (taken while waiting for A's pose) can
-	// predate it: read where_are_users and B's camera TOGETHER until they agree (red on production 1.85.0 the same way)
+	// predate it: read status {users: true} and B's camera TOGETHER until they agree (red on production 1.85.0 the same way)
 	let bm = await camOf(B);
 	await h.eventually(async () => {
 		const id = 'w' + n++;
-		relay.call(id, 'where_are_users', {}, 'edit');
+		relay.call(id, 'status', { users: true }, 'edit');
 		const r = (await relay.answer(id))?.result;
 		bm = await camOf(B);
 		if (r?.users) w = r;

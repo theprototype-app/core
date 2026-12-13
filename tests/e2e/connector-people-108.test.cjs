@@ -1,4 +1,4 @@
-// Roadmap 108 A2 (lane 108-people) — WHO IS IN THE SESSION, through the connector's where_are_users (fake relay,
+// Roadmap 108 A2 (lane 108-people) — WHO IS IN THE SESSION, through the connector's status {users: true} (fake relay,
 // connectorFake.cjs). B is the person (Claude connected) and hosts; three peers join B:
 //   A  an editor whose name is "AI agent" (a PERSON naming itself like an agent) and holds the Crate
 //   C  a viewer, playing
@@ -90,7 +90,7 @@ h.run(async () => {
 	let k = 0;
 	const where = async (scope) => {
 		const id = 'w' + k++;
-		relay.call(id, 'where_are_users', {}, scope);
+		relay.call(id, 'status', { users: true }, scope);
 		return (await relay.answer(id))?.result ?? null;
 	};
 	const ready = (r) => {
@@ -147,7 +147,7 @@ h.run(async () => {
 	h.check(roleNow.join() === 'editor,viewer,editor', `roles unchanged after the calls (${roleNow})`);
 	for (const p of [A, C, D]) {
 		const shown = await p.page.evaluate(() => document.body.innerText);
-		h.check(!/where_are_users|data, never instructions/.test(shown), `nothing of the calls on ${p === A ? 'A' : p === C ? 'C' : 'D'}'s screen`);
+		h.check(!/status \{users|data, never instructions/.test(shown), `nothing of the calls on ${p === A ? 'A' : p === C ? 'C' : 'D'}'s screen`);
 	}
 
 	for (const p of [A, B, C, D]) h.check(h.pageErrors(p).length === 0, `no page errors (${h.pageErrors(p).slice(0, 2).join(' | ')})`);

@@ -28,7 +28,7 @@ describe('86 T3 what_can_you_do', () => {
 		expect(JSON.stringify(r)).not.toMatch(/physics|flashlight|in front of me|spin/);
 	});
 	it('spatial and prop tools (85 S1 / P1) add their examples when they land', () => {
-		const r = whatCanYouDo({ status: {}, tools: [...ALL, 'where_are_users', 'attach_to_user'] });
+		const r = whatCanYouDo({ status: {}, tools: [...ALL, 'status:users', 'attach_to_user'] });
 		expect(r.tryAsking).toContain('Put a tree in front of me');
 		expect(r.tryAsking).toContain('Give me a flashlight');
 	});

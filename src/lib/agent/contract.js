@@ -22,7 +22,7 @@
 // missing-handle, action-as-event, not-a-sensor, sensor-is-target, sensor-any, pickup-stays, toggle-per-person;
 // kit-pickups-collect param `hide` (additive: an optional argument, optional fields, new codes, no tool renamed)
 // 1.12.0 (104): files / show / scene, the person's own tools: only the connector tab and the in-app assistant list them,
-// headless agent pages do not (additive: three new tool names, nothing renamed); probe tool; where_are_users you.through;
+// headless agent pages do not (additive: three new tool names, nothing renamed); probe tool; status {users: true} you.through;
 // set_physics float / density / buoyancy / waterDrag + the water answer (waterline) (104-world, additive: one new tool name)
 // 1.13.0 (64-vector): a new tool create_vector (the connector's create_shape {action: 'vector'}: rect / ellipse / star /
 // polygon / path / svg); set_geometry params reach a vector shape's record (additive: a new tool behind an existing family)

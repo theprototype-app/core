@@ -1,5 +1,5 @@
 // 104 B2 (lane 104-world) — THE CAMERA A PERSON LOOKS THROUGH, through the Claude connector (fake relay).
-// where_are_users' "you" row gains through {uuid, name, kind} and reports that camera's pose while it fills the
+// status {users: true}'s "you" row gains through {uuid, name, kind} and reports that camera's pose while it fills the
 // screen; screenshot {view: "current"} names it and takes its framing. One check per source:
 //   preview    Preview on a camera (cameraPreview.startCameraPreview, what the button calls)
 //   play       Play mode looking through it (what a Look Through Camera / Game Camera node calls)
@@ -43,7 +43,7 @@ h.run(async () => {
 		const a = await relay.answer(id, 120000);
 		return a ? (a.type === 'result' ? a.result : { error: a.error }) : { error: 'no answer' };
 	};
-	const me = async () => (await ex('where_are_users'))?.users?.find((u) => u.you) ?? null;
+	const me = async () => (await ex('status', { users: true }))?.users?.find((u) => u.you) ?? null;
 
 	// a camera at (6, 2, 8) looking down -Z, 16:9, and a box in front of it
 	const cam = await page.evaluate(async () => {

@@ -146,11 +146,10 @@ the tool catalog by `npm run catalog`, never edited by hand:
 | `scene` | Save and open the person's scenes |  |
 | `generate_mesh` | Generate a 3D model |  |
 | `connect` | Join a session |  |
-| `status` | Session status |  |
+| `status` | Session status and where people are |  |
 | `screenshot` | Take a picture of the scene |  |
 | `wait_for_edit` | Wait for someone to edit |  |
 | `join_session` | Join a session (asks the person) |  |
-| `where_are_users` | Where the people are |  |
 <!-- /catalog -->
 
 Beside them, four of the bridge's own (plus the chat tools below):

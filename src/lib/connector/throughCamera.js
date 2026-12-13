@@ -1,8 +1,8 @@
-// 104 B2 (lane 104-world) — WHICH CAMERA THE PERSON LOOKS THROUGH (or records from), for where_are_users and
+// 104 B2 (lane 104-world) — WHICH CAMERA THE PERSON LOOKS THROUGH (or records from), for status {users: true} and
 // screenshot {view: "current"}. Every way of looking through a scene camera ends in ONE store, cameraPreview
 // (the Preview button, a game's Look Through Camera / Game Camera node, a sequence shot, Film mode), and
 // while it is set that camera IS the render camera (CameraPreview.svelte makes it threlte's default), so the
-// pose where_are_users reads is already the camera's. What was missing is the NAME of the source, which only
+// pose status {users: true} reads is already the camera's. What was missing is the NAME of the source, which only
 // the source knows: this reads the leaf flags each one leaves (none of them is imported here but the sequence
 // player, which the app's own graph already holds).
 //

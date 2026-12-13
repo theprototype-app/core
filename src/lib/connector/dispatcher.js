@@ -30,7 +30,14 @@ export const SHOT_MAX = 1024;
 
 /** the bridge tools' own schemas — the 55 bridge's (tools/agent/src/mcpTools.js bridgeTools), kept in step by a unit test */
 export const BRIDGE_SCHEMAS = /** @type {Record<string, any>} */ ({
-	status: { type: 'object', properties: {} },
+	// 2.0 AGEN-13: users / pings = where each person is (was the tool where_are_users)
+	status: {
+		type: 'object',
+		properties: {
+			users: { type: 'boolean', description: 'true = also where each person is and looks, as users (position, facing, floor, spots in front, body, hands in VR, who they are)' },
+			pings: { type: 'boolean', description: 'with users: also list the recent pings (85b S2): id, who, how long ago, position, surface normal, the object it is on' }
+		}
+	},
 	screenshot: {
 		type: 'object',
 		properties: {
@@ -109,10 +116,6 @@ export const CONNECTOR_SCHEMAS = /** @type {Record<string, any>} */ ({
 		properties: { link: { type: 'string', description: 'the session link, invite link or session id the person gave you' } },
 		required: ['link']
 	},
-	where_are_users: {
-		type: 'object',
-		properties: { pings: { type: 'boolean', description: 'also list the recent pings (85b S2): id, who, how long ago, position, surface normal, the object it is on' } }
-	},
 	// 108 A1: the connector's run {action: "assistant"}
 	assistant_task: {
 		type: 'object',
@@ -131,7 +134,7 @@ export const CONNECTOR_SCHEMAS = /** @type {Record<string, any>} */ ({
 export const helpHint = (tool, ownTool) => (ownTool ? '' : ' Every field of it: what_can_you_do {"tool": "' + tool + '"}.');
 
 /** tools that change nothing: allowed under a read scope */
-const READ_TOOLS = new Set([...READ_ONLY_TOOLS, ...BRIDGE_TOOLS, 'where_are_users']);
+const READ_TOOLS = new Set([...READ_ONLY_TOOLS, ...BRIDGE_TOOLS]);
 /** 107b-int-3: every call a read scope may make, from the catalog itself (READ_TOOLS with no arguments + one call per
  * personToolReads branch): what the read-scope id scan walks, so a tool added later is scanned too
  * @returns {[string, Record<string, any>][]} */
@@ -251,7 +254,6 @@ export function createDispatcher(deps) {
 	/** the connector-only tools this tab answers (each when the tab hands it in) @returns {string[]} */
 	const ownTools = () => [
 		...(typeof deps.joinSession === 'function' ? ['join_session'] : []),
-		...(typeof deps.whereAreUsers === 'function' ? ['where_are_users'] : []),
 		...(deps.handOver ? ['assistant_task'] : [])
 	];
 
@@ -267,7 +269,6 @@ export function createDispatcher(deps) {
 		if (!('error' in a)) return void broken.delete(tool);
 		const message = String(a.error?.message ?? '');
 		if (CODE_LOAD_FAILED.test(message)) broken.set(tool, CODE_WORDS);
-		else if (tool === 'where_are_users') broken.set(tool, message);
 	}
 	/** lazily-loaded tool code, tried once when the first status asks, so it is reported before anyone calls the tool */
 	/** @type {Promise<void> | null} */
@@ -354,7 +355,7 @@ export function createDispatcher(deps) {
 		// 86-fix: Claude acts AS this person — say who that is, and list them among the users
 		const you = deps.you?.() ?? null;
 		const others = Array.isArray(rest.peers) ? rest.peers : [];
-		// 107b-int-3 (claude:9 on 108-people): a look-only connection gets the same people list as where_are_users —
+		// 107b-int-3 (claude:9 on 108-people): a look-only connection gets the same people list as status {users: true} —
 		// the person it acts as, and only a COUNT of everyone else (no other person's id or name, the host's included)
 		const look = scope === 'read';
 		const counted = look && Array.isArray(rest.peers);
@@ -560,13 +561,20 @@ export function createDispatcher(deps) {
 
 	/** 86-fix: read-only, answered from this tab's own scene */
 	/** @param {'read'|'edit'} scope a look-only grant gets the person's own pose, nobody else's @param {any} [args] */
-	async function whereCall(scope, args) {
-		const r = /** @type {NonNullable<typeof deps.whereAreUsers>} */ (deps.whereAreUsers)(args && typeof args === 'object' ? args : {});
-		if (isError(r)) return fail('failed', String(r.error));
-		if (scope === 'edit') return { result: r };
+	function where(scope, args) {
+		if (typeof deps.whereAreUsers !== 'function') return { usersError: 'this tab cannot say where people are' };
+		let r;
+		try {
+			r = deps.whereAreUsers({ pings: args?.pings === true });
+		} catch (e) {
+			return { usersError: e instanceof Error ? e.message : String(e) };
+		}
+		// status still answers when the people cannot be read: the reason rides along
+		if (isError(r)) return { usersError: String(r.error) };
+		if (scope === 'edit') return r;
 		// a read scope sees only the person it acts as — their pings too
 		const you = r.users.find((/** @type {any} */ u) => u.you);
-		return { result: { ...r, users: you ? [you] : [], ...(r.pings ? { pings: r.pings.filter((/** @type {any} */ p) => p.by === you?.id) } : {}) } };
+		return { ...r, users: you ? [you] : [], ...(r.pings ? { pings: r.pings.filter((/** @type {any} */ p) => p.by === you?.id) } : {}) };
 	}
 
 	/** the DO cancelled one call @param {string} id */
@@ -648,18 +656,16 @@ export function createDispatcher(deps) {
 			/** @type {Promise<any>} */
 			const run =
 				tool === 'status'
-					? Promise.all([probeToolCode(), deps.openQuestions?.(connection).catch(() => []) ?? Promise.resolve(undefined)]).then(([, q]) => ({ result: status(frame.scope, q) }))
+					? Promise.all([probeToolCode(), deps.openQuestions?.(connection).catch(() => []) ?? Promise.resolve(undefined)]).then(([, q]) => ({ result: { ...status(frame.scope, q), ...(args?.users === true ? where(frame.scope, args) : {}) } }))
 					: tool === 'screenshot'
 						? screenshot(id, args, connection)
 						: tool === 'wait_for_edit'
 							? waitForEdit(id, args, connection)
-							: tool === 'where_are_users'
-								? whereCall(frame.scope, args)
-								: tool === 'assistant_task'
-									? handOverCall(frame, args)
-									: own
-										? joinCall(id, args, connection)
-										: sceneCall(id, tool, args, connection);
+							: tool === 'assistant_task'
+								? handOverCall(frame, args)
+								: own
+									? joinCall(id, args, connection)
+									: sceneCall(id, tool, args, connection);
 			run.then(
 				// 107b-int-3 (claude:9): a look-only reply names nobody but the person, in any field
 				(a) => answer(id, withCoerced(a, coerced)),

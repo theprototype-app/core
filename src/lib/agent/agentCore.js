@@ -145,7 +145,7 @@ export function toolName(tool) {
  * @property {(cb: () => void) => () => void} onSceneChange
  * @property {(since: number, call?: AgentCall) => Array<{by: string, what: string, object?: string, uuid?: string, at: number}>} [changesSince] (107b H1)
  *   who changed what since a moment (other people, and the person at this tab), newest first, this agent's own left out
- * @property {(cb: (ping: any) => void) => () => void} [onPing] mcp-diorama2 (19): a person's NEW ping (as where_are_users
+ * @property {(cb: (ping: any) => void) => () => void} [onPing] mcp-diorama2 (19): a person's NEW ping (as status {users: true}
  *   reads one) — wait_for_edit wakes on it, because "build here" starts with a ping and changes nothing
  * @property {(opts: any, call?: AgentCall) => Promise<string|null>} screenshot `call`: whose shot it is (110: a reference image's picture asks per app)
  * @property {() => any} [lastShot] what the last screenshot used

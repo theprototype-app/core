@@ -42,7 +42,7 @@ export const FLY_SECONDS = 1.5;
  */
 /** @type {import('svelte/store').Writable<TakeUi>} */
 export const take = writable(idleUi());
-// 104 B2: the leaf flag where_are_users reads (the take store lives in this lazy chunk)
+// 104 B2: the leaf flag status {users: true} reads (the take store lives in this lazy chunk)
 take.subscribe((t) => filmRecording.set(t.state === 'recording'));
 
 function idleUi() {

@@ -31,8 +31,8 @@ export const REPLY_MAX = 4000;
 export const STEP_LIMIT = 12;
 
 /** what a hand-over run is never offered: itself (no hand-over from a hand-over), the connector's own tools (status,
- * screenshot, wait_for_edit, join_session, where_are_users: a run cannot call the connector) and the help */
-export const INNER_LEFT_OUT = Object.freeze([HANDOVER_TOOL, 'status', 'screenshot', 'wait_for_edit', 'join_session', 'where_are_users', 'what_can_you_do']);
+ * screenshot, wait_for_edit, join_session: a run cannot call the connector) and the help */
+export const INNER_LEFT_OUT = Object.freeze([HANDOVER_TOOL, 'status', 'screenshot', 'wait_for_edit', 'join_session', 'what_can_you_do']);
 
 /** the words of the first-use question and the Privacy row (the task's own sentence) */
 export const KIND_SENTENCE = 'Give tasks to your Assistant. It uses your own AI provider and may cost you credits.';

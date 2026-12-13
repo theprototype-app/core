@@ -689,7 +689,7 @@ export function createTpAgent(extra = {}) {
 			const mine = extra.connector ? get(undoStack).filter((e) => !own.has(String(e?.by ?? ''))) : [];
 			return changesSinceCore(since, peerEditLog(), mine, { nameOf, peerName });
 		},
-		// mcp-diorama2 (19): a person's new ping wakes wait_for_edit, said the way where_are_users says it
+		// mcp-diorama2 (19): a person's new ping wakes wait_for_edit, said the way status {users: true} says it
 		onPing: (cb) => {
 			const seen = new Set((/** @type {any[]} */ (get(pingLog)) ?? []).map((p) => p.id));
 			const me = String(/** @type {any} */ (get(peers))?.peer?.id ?? '');
@@ -734,11 +734,11 @@ export function createTpAgent(extra = {}) {
 				run: (args) =>
 					// 107 T0: {tool, action} = that tool's full text (the connector lists a short form of every tool)
 					helpArgs(args)
-						? toolHelp(extra.connector ? [...core.agent.tools().filter((/** @type {any} */ t) => !CONNECTOR_BLOCKED_TOOLS.has(t?.function?.name ?? t?.name)), ...helpTools()] : core.agent.tools(), helpArgs(args) ?? args, undefined, ['status', 'screenshot', 'wait_for_edit', ...(extra.connector ? ['where_are_users', 'join_session'] : [])])
+						? toolHelp(extra.connector ? [...core.agent.tools().filter((/** @type {any} */ t) => !CONNECTOR_BLOCKED_TOOLS.has(t?.function?.name ?? t?.name)), ...helpTools()] : core.agent.tools(), helpArgs(args) ?? args, undefined, ['status', 'screenshot', 'wait_for_edit', ...(extra.connector ? ['join_session'] : [])])
 						: whatCanYouDo({
 						status: core.agent.status(),
 						// 108 A1: the dispatcher's own hand-over, so the answer says when to hand over and when to act directly
-						tools: [...core.agent.tools().map((/** @type {any} */ t) => t?.function?.name ?? t?.name), 'screenshot', ...(extra.connector ? ['where_are_users'] : []), ...(extra.handOver ? ['assistant_task'] : [])]
+						tools: [...core.agent.tools().map((/** @type {any} */ t) => t?.function?.name ?? t?.name), 'screenshot', ...(extra.connector ? ['status:users'] : []), ...(extra.handOver ? ['assistant_task'] : [])]
 					})
 			},
 			// 56 C12, 2.0 AGEN-14: keep this scene (the person's Library; a guest's goes to the host's). At a person's tab it is

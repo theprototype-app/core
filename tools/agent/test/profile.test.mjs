@@ -1,5 +1,5 @@
 // basic-profile-fix: the bridge's `--tools basic` profile, the answers to hidden and made-up tool names,
-// the where_are_users alias and the argument reading (src/toolProfile.js + src/mcpServer.js), over a real MCP client.
+// status {users: true} on an agent page and the argument reading (src/toolProfile.js + src/mcpServer.js), over a real MCP client.
 import { EventEmitter } from 'node:events';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
@@ -146,13 +146,13 @@ check('a made-up name: one line with the real name', made.isError === true && bo
 const none = await basic.call('fly_to_moon', {});
 check('a name with nothing close: the old answer', none.isError === true && /^unknown tool: fly_to_moon$/.test(body(none).error) && /status/.test(body(none).note));
 
-const wau = await basic.call('where_are_users', {});
-check('where_are_users: answered from the status peers, not an error', !wau.isError && body(wau).people?.[0]?.name === 'Ana' && /status/.test(body(wau).note));
-check('where_are_users: not listed (no new listing text)', !bn.includes('where_are_users'));
+const wau = await basic.call('status', { users: true });
+check('status {users: true}: on an agent page the people are its peers, with a note, not an error (2.0 AGEN-13)', !wau.isError && body(wau).session?.peers?.[0]?.name === 'Ana' && /in peers/.test(body(wau).usersNote) && body(await basic.call('status', {})).usersNote === undefined);
+check('where_are_users is no tool: not listed, and a call to it is an error', !bn.includes('where_are_users') && (await basic.call('where_are_users', {})).isError === true);
 const full = await open({});
 const fn = (await full.client.listTools()).tools.map((t) => t.name);
 check('full (default): every tool listed, what_can_you_do unchanged', fn.includes('create_lathe') && fn.includes('screenshot') && !/More tools/.test((await full.client.listTools()).tools.find((t) => t.name === 'what_can_you_do').description));
-check('full: where_are_users not listed, still answered', !fn.includes('where_are_users') && !(await full.call('where_are_users', { pings: true })).isError);
+check('full: where_are_users not listed, status {users: true, pings: true} answered', !fn.includes('where_are_users') && !(await full.call('status', { users: true, pings: true })).isError);
 const fullBad = await full.call('create_lathe', {});
 check('full: a failing tool answers as before (no fields)', fullBad.isError === true && !('fields' in body(fullBad)));
 
@@ -178,7 +178,7 @@ check('full: the listing text is as written (the screenshot is named where it is
 check('basic: the catalog listing is the one under test (the real descriptions, not the fixture)', catList.some((t) => t.name === 'create_objects' && t.description.length > 500) && catList.length >= 4);
 await catBasic.call('connect', { link: 'https://theprototype.app/#F0FD3' });
 const near = await catBasic.call('create_tub', {});
-const answers = [JSON.stringify(body(near)), JSON.stringify(body(await catBasic.call('fly_to_moon', {}))), body(await catBasic.call('where_are_users', {})).note ?? ''];
+const answers = [JSON.stringify(body(near)), JSON.stringify(body(await catBasic.call('fly_to_moon', {}))), body(await catBasic.call('status', { users: true })).usersNote ?? ''];
 check('basic: the answers to a close hidden name and a made-up one name no unlisted tool', unlisted(answers, shownNames).length === 0);
 await catBasic.b.close?.();
 await fullCat.b.close?.();

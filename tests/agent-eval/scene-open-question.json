@@ -16,5 +16,5 @@
 		"count": 10
 	},
 	"status": { "joined": true, "you": { "peerId": "me-1", "name": "Alex", "role": "host", "you": true }, "role": "host", "canEdit": true, "access": "edit", "openQuestions": [{ "confirmId": "c-2", "tool": "set_sky", "summary": "the sky to sunset", "waitingFor": "the person", "askedSecondsAgo": 40 }], "users": [{ "peerId": "me-1", "name": "Alex", "you": true }] },
-	"where_are_users": { "users": [{ "peerId": "me-1", "name": "Alex", "you": true, "position": [0, 1.6, 4], "yaw": 3.14159, "forward": [0, 0, -1], "floor": 0, "ahead1_5m": [0, 0, 2.5], "ahead3m": [0, 0, 1] }] }
+	"status_users": { "users": [{ "peerId": "me-1", "name": "Alex", "you": true, "position": [0, 1.6, 4], "yaw": 3.14159, "forward": [0, 0, -1], "floor": 0, "ahead1_5m": [0, 0, 2.5], "ahead3m": [0, 0, 1] }] }
 }

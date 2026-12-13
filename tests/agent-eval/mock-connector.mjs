@@ -73,9 +73,8 @@ function answer(tool, args) {
 			}
 			return scene.list_scene;
 		case 'status':
-			return scene.status;
-		case 'where_are_users':
-			return scene.where_are_users;
+			// 2.0 AGEN-13: users: true adds where each person is (was the tool where_are_users)
+			return args?.users === true ? { ...scene.status, ...scene.status_users } : scene.status;
 		case 'screenshot':
 			// 108 V1: view uv = one object's UV map, with what is in it
 			if (args?.view === 'uv') return { uv: { object: args.uuid ?? '', slot: args.uv?.slot ?? 0, show: args.uv?.show ?? 'texture', islands: 3, triangles: 12, view: [0, 0, 1, 1], how: 'v up; each island in its own colour with its uv_islands number' } };

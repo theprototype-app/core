@@ -23,8 +23,8 @@ import { compactView, resolveFamilyCall, listedBridgeTools, listedCatalogTools, 
 import { announcePanels, machineName, readToolManifests } from './panels.js';
 import { parseProfile, listed as profileListed, namesLine, nearestTool, fieldsOf, coerceArgs, basicText, mapStrings, NOT_IN_PROFILE } from './toolProfile.js';
 
-/** basic-profile-fix: what the local where_are_users answer is */
-export const WHERE_NOTE = 'the people in the session, as status lists them (each one\'s selection and latest ping); where they stand and look comes with an AI app connected to a person\'s tab';
+/** basic-profile-fix, 2.0 AGEN-13: what status {users: true} says on an agent page of its own (no person's tab) */
+export const WHERE_NOTE = 'the people in the session are in peers (each one\'s selection and latest ping); where they stand and look comes with an AI app connected to a person\'s tab';
 
 /** basic-hints-926: a made-up name that is close to a tool the basic list does not show */
 const NOT_IN_PROFILE_NOTE = 'that tool is ' + NOT_IN_PROFILE;
@@ -394,7 +394,7 @@ export function createBridgeServer(opts) {
 				if (!r?.ok) return textResult(r, true);
 				return textResult({ ...(await statusInfo()), identity: r });
 			}
-			if (name === 'status' || (name === 'get_status' && opts.kind === 'wire')) return textResult(await statusInfo());
+			if (name === 'status' || (name === 'get_status' && opts.kind === 'wire')) return textResult({ ...(await statusInfo()), ...(a.users === true ? { usersNote: WHERE_NOTE } : {}) });
 			if (!engine) return textResult({ error: 'not connected — join first', note: 'call connect with the session link first' }, true);
 			if (name === 'screenshot' && reserved.includes('screenshot')) {
 				if (!engineReady()) return textResult({ error: 'the agent page is not up yet (' + engine.state + ')' }, true);
@@ -424,12 +424,6 @@ export function createBridgeServer(opts) {
 			if (name === 'wait_for_message' || name === 'reply' || name === 'ask' || name === 'get_thread') {
 				if (!engineReady()) return textResult({ error: 'the agent page is not up yet (' + engine.state + ')' }, true);
 				return await chatCall(name, a, extra?.signal);
-			}
-			// basic-profile-fix: where_are_users is the connector's (a person's tab); every local model guesses it. Here it
-			// answers with the session's own people list (status peers: name, selection, latest ping), unlisted.
-			if (name === 'where_are_users' && engineReady() && !hostTools.some((t) => t.name === name)) {
-				const st = /** @type {any} */ (await engine.status());
-				return textResult({ people: st?.peers ?? [], ...(st?.dataNote ? { dataNote: st.dataNote } : {}), note: WHERE_NOTE });
 			}
 			// local-tool-compact: a family call is the fine tool's call (the Worker's resolveCall, same words)
 			if (compact && families[name]) {

@@ -231,7 +231,7 @@ export async function busyCamera() {
 	try {
 		const { lookingThrough } = await import('../connector/throughCamera.js');
 		const kind = lookingThrough()?.kind;
-		if (kind === 'recording') return 'the person is recording a video: wait until the recording stops (' + sayTool('where_are_users') + ' says when)';
+		if (kind === 'recording') return 'the person is recording a video: wait until the recording stops (' + sayTool('status') + ' {users: true} says when)';
 		if (kind === 'phone') return 'the person is filming with their phone (Film): wait until they close Film';
 		if (kind === 'sequence') return 'a sequence is playing its shots: wait until it ends';
 	} catch {}
@@ -734,7 +734,7 @@ function cameraPose() {
 
 /** @param {any} args @param {string} by */
 async function cameraAction(args, by) {
-	if (inVR()) return fail('the person is in a VR headset: show does not move a headset\'s view in this release (it would be uncomfortable). Ask them where to look, or use where_are_users.', { refused: true, vr: true });
+	if (inVR()) return fail('the person is in a VR headset: show does not move a headset\'s view in this release (it would be uncomfortable). Ask them where to look, or use status {users: true}.', { refused: true, vr: true });
 	if (get(isLocked) === true) return fail('the person is playing (Play mode): their camera belongs to the game. Ask them to press Esc first.', { refused: true });
 	if (get(specatorMode)) return fail('the person is watching someone else\'s view: ask them to press Exit first.', { refused: true });
 	// 104-int (104-world x 104-show): a recording, Film on the phone or a sequence shot owns the view; moving it would cut the take

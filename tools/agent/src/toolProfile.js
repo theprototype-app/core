@@ -1,6 +1,6 @@
 // basic-profile-fix (6 Dec 2026): a short tool list for small local models, and the bridge's answers to the calls
 // those models make anyway. Measured (tool-map rerun, 84 cases, qwen38 / qwen36): with the 16-tool list a model
-// calls a tool it was not shown in 21-39 runs, guesses `where_are_users` in every tree, and spends its turns
+// calls a tool it was not shown in 21-39 runs, guessed `where_are_users` in every tree (2.0: status {users: true}, a listed tool), and spends its turns
 // re-sending a hidden tool's lists as JSON strings it never saw a schema for.
 //   - The profile shortens the LIST only, never what may run: every tool stays callable with the same checks
 //     the full list has (the tab checks each call; consent asks the person the same way).
@@ -56,12 +56,12 @@ export function fieldsOf(schema) {
 }
 
 // basic-hints-926 (7 Dec 2026): a listed tool's text must name only tools the profile lists. The texts are written
-// for the full list (screenshot, list_materials, where_are_users ...); in basic the bridge says what the person
+// for the full list (screenshot, list_materials ...); in basic the bridge says what the person
 // can do instead, once per text, and never names a tool the model was not shown.
 /** bare words that are also tool names: only these count as a tool name without an underscore */
 const BARE_NAMES = ['screenshot', 'scatter'];
 /** the listed tool that answers where an unlisted one is named (else: not in this profile) */
-const ALTERNATIVE = Object.freeze({ where_are_users: 'status (its peers: name, selection, latest ping)' });
+const ALTERNATIVE = Object.freeze({});
 export const NOT_IN_PROFILE = 'not in this profile: ask the person to connect with --tools full';
 
 /** the tool names a text mentions that the profile does not list @param {string} text @param {Iterable<string>} all @param {Set<string>} shown */

@@ -15,7 +15,8 @@ const CAN = /** @type {[string, string][]} */ ([
 	['set_material', 'change materials, textures and the look of the scene'],
 	['set_sky', 'set the sky, the background colour and fog'],
 	['set_play_camera', 'choose the opening view players start the game with'],
-	['where_are_users', 'build right where you are standing or looking'],
+	// 2.0 AGEN-13: a person's tab says where they stand (status {users: true}); tpAgent names it 'status:users'
+	['status:users', 'build right where you are standing or looking'],
 	['attach_to_user', 'hand you props, like a flashlight'],
 	// 2.0 AGEN-14: saving is scene {action: "save"}; an agent page has `scene` for the save alone, a person's tab (it
 	// has `files` too) for their other scenes as well
@@ -52,7 +53,7 @@ export function whatCanYouDo(facts) {
 	/** @type {string[]} */
 	const tryAsking = ['Build a campfire with logs and a warm light'];
 	if (names.has('create_flow_nodes')) tryAsking.push('Make the box spin slowly');
-	if (names.has('where_are_users')) tryAsking.push('Put a tree in front of me');
+	if (names.has('status:users')) tryAsking.push('Put a tree in front of me');
 	else if (names.has('set_physics')) tryAsking.push('Drop a ball onto the table');
 	if (names.has('attach_to_user')) tryAsking.push('Give me a flashlight');
 	if (names.has('set_sky')) tryAsking.push('Make it a sunset with a little fog');

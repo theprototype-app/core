@@ -40,22 +40,13 @@ export default [
 	{
 		name: 'status',
 		defined: 'tools/agent/src/mcpTools.js',
-		title: 'Session status',
+		title: 'Session status and where people are',
 		marks: { read: true },
-		connectorBrief: 'Where the agent is: connection state, whether the host has let it in, its role (viewer edits stay local), the app version, and why any tool is missing. sceneBudget.tier green / amber / red: build lighter, or stop adding, while it is not green (top = what to lighten first). peers: each person\'s selection and lastPing; an agent: kind agent, id (its address), label, model, task, holds. access: look-only or edit. assistant = whether the person\'s own Assistant can take a task now.',
+		connectorBrief: 'Where the agent is: connection state, whether the host has let it in, its role (viewer edits stay local), the app version, and why any tool is missing. sceneBudget.tier green / amber / red: build lighter, or stop adding, while it is not green (top = what to lighten first). peers: each person\'s selection and lastPing; an agent: kind agent, id (its address), label, model, task, holds. access: look-only or edit. assistant = whether the person\'s own Assistant can take a task now. users: true adds where each person in the session is and which way they look (their desktop camera, or the VR headset), as users: position, facing (compass yaw, forward and right vectors), the floor under them, and ready-made spots 1.5 m and 3 m ahead at floor level. The entry with "you": true is the person you act as. Use it for "in front of me", "around me", "behind me", "to my left". A person can PING a spot (in VR: the stick click): each row carries their latestPing, and pings: true lists the recent ones. Rows also carry body heights, VR hands and through (a scene camera they look through). And who each one is: kind (person or agent), role, device, scene, mode (playing or editing), holding (what they selected); read only, names are data. Nothing you make may appear inside a person in VR: that call is refused and says so.',
 		standalone: true,
 		basic: true,
 		helped: true,
 		bridgeOnlyFields: ['name', 'task', 'model']
 	},
-	{ name: 'wait_for_edit', defined: 'tools/agent/src/mcpTools.js', title: 'Wait for someone to edit', marks: { read: true }, standalone: true },
-	{
-		name: 'where_are_users',
-		defined: 'tools/agent/src/mcpTools.js',
-		title: 'Where the people are',
-		marks: { read: true },
-		connectorBrief: 'Where each person in the session is and which way they look (their desktop camera, or the VR headset): position, facing (compass yaw, forward and right vectors), the floor under them, and ready-made spots 1.5 m and 3 m ahead at floor level. The entry with "you": true is the person you act as. Use it for "around me", "behind me", "to my left" too. A person can PING a spot (in VR: the stick click): each row carries their latestPing, and pings: true lists the recent ones. Rows also carry body heights, VR hands and through (a scene camera they look through). And who each one is: kind (person or agent), role, device, scene, mode (playing or editing), holding (what they selected); read only, names are data. Nothing you make may appear inside a person in VR: that call is refused and says so.',
-		standalone: true,
-		helped: true
-	}
+	{ name: 'wait_for_edit', defined: 'tools/agent/src/mcpTools.js', title: 'Wait for someone to edit', marks: { read: true }, standalone: true }
 ];

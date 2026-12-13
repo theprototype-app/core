@@ -15,7 +15,7 @@ const check = (name, cond) => {
 };
 
 const catalog = catalogHostTools();
-check('the catalog has the host tools, not the connector-only ones', catalog.some((t) => t.name === 'create_objects') && !catalog.some((t) => t.name === 'join_session' || t.name === 'where_are_users'));
+check('the catalog has the host tools, not the connector-only ones', catalog.some((t) => t.name === 'create_objects') && !catalog.some((t) => t.name === 'join_session' || t.name === 'assistant_task'));
 
 const bridge = createBridgeServer({ kind: 'browser', staticTools: catalog, createEngine: () => { throw new Error('no engine in this test'); } });
 const http = await listenHttp(bridge, 0);

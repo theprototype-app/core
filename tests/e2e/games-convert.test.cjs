@@ -1,15 +1,17 @@
 // 2.0 TEMP-17: the eleven kept games through the convert step (CONV-01), each with a play-replay.
 // Opening a game file runs the step at the door. Per game:
-//   a  the file: how many graph nodes of the six library types it holds (jam-room 15, the others 0)
+//   a  the 1.x file: how many graph nodes of the six library types it holds (jam-room 15, the others 0)
 //   b  opened: none is left; the old ids are library instances, read natively; every wire, every
 //      other node and the node count are as in the file; no script error
 //   c  saved again: the save holds the instances and one copy of each module in use (bytes
 //      reported apart); opened and saved a second time it is the same save (twice = once)
 //   d  a scripted Play session is recorded on the converted scene and replayed: equal, and the
 //      last frame is the same picture
-//   e  only where the step changed nodes: the same inputs on the scene with its OLD graph nodes
+//   e  only where the step changed nodes: the same inputs on the 1.x file with its OLD graph nodes
 //      put back past the door play to the same trace and the same last frame, and a deliberate
 //      change in one converted node is caught (so the session does read those nodes)
+// "The 1.x file" is tests/fixtures/builtin-1.96 (the published files before 2.0); the file that is
+// opened, saved and played is the scenes checkout's, which for jam-room is already saved in the new form.
 // Skip-never-fail when the scenes or the modules checkout is missing.
 //   PLAY_REPLAY_SCENES=<scenes checkout>  MODULES_REPO=<modules checkout with packed zips>
 //   GAMES_CONVERT_ONLY=slug,slug  GAMES_CONVERT_OUT=<dir> keeps traces and frames
@@ -21,7 +23,7 @@ const h = require('./helpers.cjs');
 const { record, replay, sceneFile } = require('../../scripts/play-replay/driver.cjs');
 const { compareTraces, formatDiffs } = require('../../scripts/play-replay/compare.cjs');
 
-// slug -> graph nodes of the six types in the file
+// slug -> graph nodes of the six types in the 1.x file
 const GAMES = { towers: 0, football: 0, 'jam-room': 15, 'dungeon-realms': 0, untangle: 0, waves: 0, 'marble-maze': 0, 'mini-golf': 0, 'sky-run': 0, 'target-toss': 0, race: 0 };
 // one deliberate change per converted game: [node id, socket id, value]
 const CHANGE = { 'jam-room': ['enough', 'b', 5] };
@@ -76,11 +78,15 @@ h.run(async () => {
 	for (const { slug, scene, session } of found) {
 		console.log(`\n=== ${slug} ===`);
 		const file = /** @type {string} */ (scene);
-		const raw = sessionJson(file);
+		// the 1.x file (the fixture of the built-in content as 1.96 shipped it) is what the step is measured
+		// against; the scenes checkout holds the file of today, which may already be saved in the new form
+		const oldFile = path.join(__dirname, '..', 'fixtures', 'builtin-1.96', 'games', slug, 'scene.tpscene');
+		const raw = sessionJson(oldFile);
+		const today = sessionJson(file);
 		const before = sixOf(raw.graphs);
 		const beforeIds = new Set(before.map((n) => n.id));
 		total += before.length;
-		h.check(before.length === GAMES[/** @type {keyof typeof GAMES} */ (slug)], `${slug} a: the file holds ${before.length} graph nodes of the six types (${nodesOf(raw.graphs).length} graph nodes in all)`);
+		h.check(before.length === GAMES[/** @type {keyof typeof GAMES} */ (slug)], `${slug} a: the 1.x file holds ${before.length} graph nodes of the six types (${nodesOf(raw.graphs).length} graph nodes in all); today's file holds ${sixOf(today.graphs).length} and ${nodesOf(today.graphs).filter((n) => n.data?.use).length} library nodes`);
 
 		// b: opened
 		const G = await h.setupPage(browser, 'G-' + slug);
@@ -95,12 +101,12 @@ h.run(async () => {
 		const L = await live(G.page);
 		h.check(JSON.stringify(L.ids.filter((id) => beforeIds.has(id))) === JSON.stringify([...beforeIds].sort()) && L.native.length === L.ids.length && L.refused.length === 0, `${slug} b: ${beforeIds.size} library instances under the old ids, ${L.ids.length} instances in all, every one read natively (${L.uses.join(', ') || 'no module in use'})`);
 		const sameKeys = Object.fromEntries(Object.keys(raw.graphs).map((k) => [k, L.graphs[k] ?? { nodes: [], edges: [] }]));
-		h.check(edgeKey(sameKeys) === edgeKey(raw.graphs), `${slug} b: every wire of the file is still there, unchanged`);
+		h.check(edgeKey(sameKeys) === edgeKey(raw.graphs), `${slug} b: every wire of the 1.x file is still there, unchanged`);
 		const was = new Map(nodesOf(raw.graphs).map((n) => [n.id, n.type]));
 		// the app adds one reference node per module the scene needs (main-mod-<id>, type coderef): not from the file
 		const refs = nodesOf(sameKeys).filter((n) => !was.has(n.id) && n.type === 'coderef');
 		const moved = nodesOf(sameKeys).filter((n) => !beforeIds.has(n.id) && !refs.includes(n) && was.get(n.id) !== n.type).map((n) => `${n.id} ${was.get(n.id) ?? 'new'} > ${n.type}`);
-		h.check(moved.length === 0 && nodesOf(sameKeys).length - refs.length === nodesOf(raw.graphs).length, `${slug} b: every other node keeps its id and its type (${nodesOf(raw.graphs).length} nodes of the file, ${refs.length} module reference nodes added by the app${moved.length ? '; changed: ' + moved.slice(0, 8).join(', ') : ''})`);
+		h.check(moved.length === 0 && nodesOf(sameKeys).length - refs.length === nodesOf(raw.graphs).length, `${slug} b: every other node keeps its id and its type (${nodesOf(raw.graphs).length} nodes of the 1.x file, ${refs.length} module reference nodes added by the app${moved.length ? '; changed: ' + moved.slice(0, 8).join(', ') : ''})`);
 		h.check(Object.keys(L.errors).length === 0, `${slug} b: no error on an instance after 3 s: ${JSON.stringify(L.errors).slice(0, 200)}`);
 
 		// c: saved again, and twice = once
@@ -115,7 +121,7 @@ h.run(async () => {
 		await H.page.waitForTimeout(1500);
 		const s2 = await save(H.page);
 		h.check(JSON.stringify(s2.graphs) === JSON.stringify(s1.graphs) && JSON.stringify(s2.nodeLibrary ?? null) === JSON.stringify(s1.nodeLibrary ?? null), `${slug} c: opened and saved a second time, the graphs and the library copy are the same bytes`);
-		console.log(`   ${slug} sizes: file session.json ${bytes(raw)} B; saved again ${bytes(s1)} B, of which graphs ${bytes(s1.graphs)} B (file ${bytes(raw.graphs)} B) and embedded library ${s1.nodeLibrary ? bytes(s1.nodeLibrary) : 0} B`);
+		console.log(`   ${slug} sizes: 1.x session.json ${bytes(raw)} B, today's ${bytes(today)} B; saved again ${bytes(s1)} B, of which graphs ${bytes(s1.graphs)} B (1.x ${bytes(raw.graphs)} B) and embedded library ${s1.nodeLibrary ? bytes(s1.nodeLibrary) : 0} B`);
 		for (const P of [G, H]) h.check(h.pageErrors(P).length === 0, `${slug} c: no page errors (${P.name ?? ''}): ${h.pageErrors(P).slice(0, 2).join(' | ')}`);
 		await G.ctx?.close?.().catch(() => {});
 		await H.ctx?.close?.().catch(() => {});
@@ -135,12 +141,12 @@ h.run(async () => {
 
 		// e: against the old graph nodes, only where the step changed something
 		if (before.length) {
-			const old = await replay(browser, rec, { scene: file, prepare: session.prepare, mutate: { ...OLD_GRAPHS, arg: raw.graphs }, shot: path.join(OUT, `${slug}.old.png`) });
+			const old = await replay(browser, rec, { scene: oldFile, prepare: session.prepare, mutate: { ...OLD_GRAPHS, arg: raw.graphs }, shot: path.join(OUT, `${slug}.old.png`) });
 			keep(`${slug}.old.json`, old);
 			h.check(old.meta.mutated === before.length, `${slug} e: premise, the old run holds its ${before.length} graph nodes of the six types again (${old.meta.mutated})`);
 			const strict = compareTraces(old, rec, { ignore: session.ignore ?? [] });
 			const loose = compareTraces(old, rec, { ...LOOSE, ignore: session.ignore ?? [] });
-			h.check(loose.equal, `${slug} e: converted plays as the old graph nodes did (${loose.counts.samples} samples, ${loose.counts.events} events; at the same-build tolerance ${strict.equal ? 'equal too' : strict.total + ' differences'})${loose.equal ? '' : '\n' + formatDiffs(loose)}`);
+			h.check(loose.equal, `${slug} e: today's file plays as the 1.x file with its old graph nodes did (${loose.counts.samples} samples, ${loose.counts.events} events; at the same-build tolerance ${strict.equal ? 'equal too' : strict.total + ' differences'})${loose.equal ? '' : '\n' + formatDiffs(loose)}`);
 			const fo = await frames(`${slug}.old.png`, `${slug}.recording.png`);
 			h.check(!fo.error && fo.fraction <= (session.frame ?? 0.002), `${slug} e: and ends on the same picture (${(fo.fraction * 100).toFixed(3)} % of pixels differ)`);
 			const change = CHANGE[/** @type {keyof typeof CHANGE} */ (slug)];

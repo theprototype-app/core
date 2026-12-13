@@ -8,9 +8,12 @@ module.exports = {
 	// the kit generates the dungeon after the file loaded; the adventure cannot start before it has a seed
 	ready: '() => window.__dungeonRealms?.game?.state?.seed != null',
 	probe: '() => { const g = window.__dungeonRealms.game; return { floor: g.state.floorIndex, gems: g.gemTotals(), started: !!g.state.started }; }',
+	// the last frame of two equal runs differed in 1.1 % of pixels (measured, 14 Dec): the dungeon's sparks and
+	// torch light move with rendered frames, not with the clock. The trace (objects, state, events) is equal.
+	frame: 0.03,
 	/** @param {any} api */
 	async script(api) {
-		await api.play();
+		await api.play({ sim: false }); // the kit moves the player itself: Play starts no physics
 		await api.wait(1500);
 		await api.hud('Join as Player 1');
 		await api.wait(1000);

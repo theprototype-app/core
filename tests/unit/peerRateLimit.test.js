@@ -15,7 +15,10 @@ describe('peer rate limits', () => {
 	it("71-int: a scene transfer's groups are full state; a grouping edit still counts", () => {
 		const transfer = { type: 'group', name: 'G', uuid: 'u', groupparent: null, pos: [0, 0, 0], rot: [0, 0, 0, 'XYZ'], scale: [1, 1, 1] };
 		expect(rateKind('group', transfer)).toBe(null);
-		expect(rateKind('group', { type: 'group', command: '/group Selection', uuid: 'u' })).toBe('edit');
+		// protocol 2: a thing just made says so (`made`), and counts as one edit whatever it carries
+		expect(rateKind('group', { ...transfer, made: true })).toBe('edit');
+		expect(rateKind('object', { type: 'object', made: true, element: {} })).toBe('edit');
+		expect(rateKind('object', { type: 'object', element: {} })).toBe(null);
 		expect(rateKind('group', { type: 'group', uuid: 'u', group: 'up' })).toBe('edit');
 		expect(rateKind('group')).toBe('edit'); // no message = the old answer
 		expect(rateKind('graphcreate', { type: 'graphcreate', uuid: 'u' })).toBe(null);
@@ -25,7 +28,7 @@ describe('peer rate limits', () => {
 		for (let i = 0; i < 500; i++) if (l.take('j', 'group', 'strict', transfer) !== 'ok') refused++;
 		expect(refused).toBe(0);
 		// counterfactual: the same count as grouping edits runs out at the burst
-		for (let i = 0; i < 500; i++) if (l.take('j', 'group', 'strict', { type: 'group', command: '/group x', uuid: 'u' }) !== 'ok') refused++;
+		for (let i = 0; i < 500; i++) if (l.take('j', 'group', 'strict', { ...transfer, made: true }) !== 'ok') refused++;
 		expect(refused).toBe(500 - STRICT.edit.burst);
 	});
 

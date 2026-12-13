@@ -31,6 +31,9 @@ export function rateKind(type, msg) {
 	if (CHAT_TYPES.has(type)) return 'chat';
 	// a `group` carrying a pose is a scene transfer's group (full state, one per Group of a shared or joined
 	// scene, like `object`); a person's grouping edit carries `command` / `group` and no pose
+	// protocol 2: a thing just made here (geometries.sendCreated) says so with `made`: one edit, whatever it carries.
+	// A peer that leaves the flag out is counted as before protocol 2: not at all (full state never was).
+	if ((type === 'object' || type === 'group') && msg?.made === true) return 'edit';
 	if (type === 'group' && Array.isArray(msg?.pos)) return null;
 	// 102-int-3: a `nodes` that REPLACES object flows (give a flow / update all copies, up to 64 graphs a message)
 	// is an edit, one token a message — not a full-state reply

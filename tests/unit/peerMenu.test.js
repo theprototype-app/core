@@ -94,11 +94,11 @@ describe('peer activity', () => {
 	it('records edits, folds a burst, caps, ignores non-edits', () => {
 		const P = 'pact1';
 		expect(notePeerActivity(P, { type: 'camera' }, 1)).toBe(false);
-		notePeerActivity(P, { type: 'create', uuid: 'a' }, 1);
+		notePeerActivity(P, { type: 'object', made: true, element: { object: { uuid: 'a' } } }, 1);
 		for (let i = 0; i < 5; i++) notePeerActivity(P, { type: 'move', uuid: 'a' }, 2 + i);
 		const log = peerActivity(P);
 		expect(log[0]).toMatchObject({ verb: 'moved', uuid: 'a', n: 5, at: 6 });
-		expect(log[1]).toMatchObject({ verb: 'added', n: 1 });
+		expect(log[1]).toMatchObject({ verb: 'added', uuid: 'a', n: 1 });
 		for (let i = 0; i < ACTIVITY_CAP + 5; i++) notePeerActivity(P, { type: 'delete', uuid: 'x' + i }, 10 + i);
 		expect(peerActivity(P)).toHaveLength(ACTIVITY_CAP);
 		dropPeerFacts(P);

@@ -348,7 +348,9 @@ export function createGroup(command, uuid, groupuuid, name, groupparent, pos, ro
  * object as JSON, a group as its record), never the command that made it, so every peer holds the same name,
  * parameters and data whatever its own defaults are. Sent at once, in the caller's order: the lock, the pose and the
  * edits that follow find the object there. A fresh object is unedited, so `toJSON` is exact for every kind (a
- * parametric geometry rides as its parameters, a built one as its arrays).
+ * parametric geometry rides as its parameters, a built one as its arrays). `made: true` marks it as one thing a
+ * person or an agent just made (counted by the edit limit and the build pacer, like every other edit); the same
+ * types without it are full state (a join, a paste, a heal) and are not counted.
  * @param {string | null | undefined} uuid the object made
  * @param {(message: any) => void} [send] the sender to use; default every peer
  * @returns {boolean} sent
@@ -364,6 +366,7 @@ export function sendCreated(uuid, send) {
     if (element.type === 'Group') {
         out({
             type: 'group',
+            made: true,
             name: element.name,
             uuid: element.uuid,
             groupparent: inside ?? null,
@@ -373,7 +376,7 @@ export function sendCreated(uuid, send) {
         });
     } else {
         // a fresh object has no revision stamps yet, so the message needs no `revs`
-        out({ type: 'object', element: element.toJSON(), groupuuid: inside, ...pose });
+        out({ type: 'object', made: true, element: element.toJSON(), groupuuid: inside, ...pose });
     }
     return true;
 }

@@ -159,7 +159,7 @@ describe('after the outermost close', () => {
 			for (let i = 0; i < 200; i++) {
 				if (!kinds.length) afterWireBatch(() => broadcast({ type: 'info', message: createdNote(kinds.splice(0)) }, false));
 				kinds.push('box');
-				broadcast({ type: 'create', uuid: 'u' + i, command: 'create box' });
+				broadcast({ type: 'object', made: true, element: { object: { uuid: 'u' + i } } });
 			}
 		});
 		expect(wire.map((m) => m.type)).toEqual(['batch', 'info']);

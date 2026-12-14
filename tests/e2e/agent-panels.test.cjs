@@ -252,7 +252,7 @@ h.run(async () => {
 		h.check(/^1\.([2-9]|\d{2,})\./.test(st?.session?.version ?? ''), 'tpAgent 1.2+ (agent panels): ' + st?.session?.version);
 		// the page's tools reach the bridge's list once it joined (tools.listChanged)
 		const listed = await poll(async () => (await B.client.listTools()).tools.map((t) => t.name), (l) => l.includes('panels'), 30000);
-		h.check(['panels', 'import_asset'].every((n) => listed.includes(n)), `the panel tools are listed by the bridge (${listed.filter((n) => /panel/.test(n)).join(', ')})`);
+		h.check(listed.includes('panels') && (listed.includes('import_asset') || listed.includes('assets')), `the panel tools are listed by the bridge, import under assets in the short list (${listed.filter((n) => /panel/.test(n)).join(', ')})`);
 		// E and V hear the agent over their own connections: wait for the mesh before reading what they heard
 		for (const [who, P] of [['E', E], ['V', V]])
 			await h.eventually(() => inPage(P, `return [...(pc?.openedPeers ?? [])].map((x) => String(x).toLowerCase());`), (l) => l.includes(agentId), 'the agent is in the mesh with ' + who, 60000);

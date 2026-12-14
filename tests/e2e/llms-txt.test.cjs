@@ -22,7 +22,7 @@ h.run(async () => {
 			fullHasRule: fullText.includes('runs on every peer'),
 			// 55 A1: how an agent joins a session
 			mapAgents: mapText.includes('## Agents: join a session') && mapText.includes('@theprototype/agent mcp'),
-			fullAgents: fullText.includes('# Agents: join a session and build') && fullText.includes('window.tpAgent') && fullText.includes('View-only')
+			fullAgents: fullText.includes('# @theprototype/agent') && fullText.includes('window.tpAgent') && fullText.includes('view-only')
 		};
 	});
 	h.check(res.mapStatus === 200, 'GET /llms.txt returns 200');

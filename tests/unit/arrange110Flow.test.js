@@ -38,7 +38,7 @@ describe('110 row 13c create_flow_nodes edges only', () => {
 		expect(get(history.undoStack).length).toBe(steps + 1);
 	});
 	it('still refuses an empty call, and edges on an object with no flow yet make nothing', () => {
-		expect(flow.createFlowNodesTool({ graph: 'scene' }).error).toMatch(/edges alone wire existing nodes/);
+		expect(flow.createFlowNodesTool({ graph: 'scene' }).error).toMatch(/wire lines alone join nodes that exist/);
 		expect(flow.createFlowNodesTool({ graph: 'scene', edges: [] }).error).toMatch(/no nodes provided/);
 	});
 });

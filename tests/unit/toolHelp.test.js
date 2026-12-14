@@ -99,7 +99,7 @@ describe('toolHelp (107 T0)', () => {
 	});
 
 	it('what_can_you_do takes tool and action, both optional', () => {
-		expect(Object.keys(WHAT_CAN_YOU_DO_SCHEMA.parameters.properties)).toEqual(['tool', 'action']);
+		expect(Object.keys(WHAT_CAN_YOU_DO_SCHEMA.parameters.properties)).toEqual(['tool', 'action', 'recipe']);
 		expect(WHAT_CAN_YOU_DO_SCHEMA.parameters.required).toBeUndefined();
 	});
 

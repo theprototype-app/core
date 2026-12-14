@@ -515,6 +515,7 @@ function describeNodeTypesAnswer(args, opts, nodeDoc) {
 		match: (raw) => normalizeNodeType(raw),
 		search: searchPalette,
 		library: libraryCards,
+		formerTypes: LIBRARY_TYPES,
 		// LIB-05: `math` -> `std/math` for the six types the standard library holds
 		libraryForm: (t) => codeNodesNow()?.stdUseOf(t)?.replace(/@[^@]*$/, '') ?? null
 	});

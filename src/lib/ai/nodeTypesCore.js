@@ -23,7 +23,8 @@ export const MAX_TYPES = 12;
  *   behaviourGap?: string,
  *   search?: (entries: any[], query: string) => any[],
  *   library?: () => any[],
- *   libraryForm?: (type: string) => string | null
+ *   libraryForm?: (type: string) => string | null,
+ *   formerTypes?: readonly string[]
  * }} NodeTypeSource
  */
 
@@ -155,6 +156,10 @@ function searchAnswer(query, src) {
 	for (const g of src.vocabulary)
 		for (const t of g.types)
 			entries.push({ type: t, label: src.spec(t)?.label ?? t, group: g.group, doc: src.doc(t) || '', sockets: [...src.inputs(t), ...src.namedOutputs(t)].map((s) => s.name), form: formOf(t) });
+	// NODE-08: the old types the library stands for are not in the vocabulary, but their words still find the library node
+	const listed = new Set(src.vocabulary.flatMap((g) => g.types));
+	for (const t of src.formerTypes ?? [])
+		if (!listed.has(t) && formOf(t)) entries.push({ type: t, label: src.spec(t)?.label ?? t, group: '', doc: src.doc(t) || '', sockets: [], form: formOf(t) });
 	// a built-in type that has a library form answers AS its library node (once): the library node is the one to place
 	/** @type {any[]} */
 	const found = [];

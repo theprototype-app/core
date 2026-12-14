@@ -23,7 +23,7 @@ export function answerShape(v) {
 const fine = [{ name: 'demo', description: 'Does the demo. More words.', parameters: { type: 'object', properties: {} } }];
 /** tool -> { v: the answer version declared for it, answer: a real answer built by the app's own code } */
 const SAMPLES = {
-	'recipes:one': { v: 1, answer: () => recipeAnswer(/** @type {any} */ (RECIPES[0]).recipe ?? RECIPES[0].name) },
+	'recipes:one': { v: 2, answer: () => recipeAnswer(/** @type {any} */ (RECIPES[0]).recipe ?? RECIPES[0].name) },
 	'recipes:all': { v: 1, answer: () => recipeAnswer(undefined) },
 	'what_can_you_do:tool': { v: 1, answer: () => toolHelp(fine, { tool: 'demo' }) },
 	'settings:closest': { v: 1, answer: () => closestSettings('shadow') },

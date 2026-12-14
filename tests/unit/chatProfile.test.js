@@ -98,8 +98,15 @@ describe('chatProfileFor', () => {
 });
 
 describe('chatTools', () => {
-	it('full is the list itself', () => {
-		expect(chatTools(ALL, 'full')).toBe(ALL);
+	it('full is the list itself, then the worked builds (AGEN-31: what_can_you_do {recipe} only)', () => {
+		const list = chatTools(ALL, 'full');
+		expect(list.slice(0, -1)).toEqual(ALL);
+		expect(list.at(-1).function.name).toBe(HELP_TOOL);
+		expect(Object.keys(list.at(-1).function.parameters.properties)).toEqual(['recipe']);
+	});
+	it('compact: the help tool takes a tool or a recipe', () => {
+		const help = chatTools(ALL, 'compact').find((t) => t.function.name === HELP_TOOL);
+		expect(Object.keys(help.function.parameters.properties)).toEqual(['tool', 'recipe']);
 	});
 	it('compact lists the everyday tools short, then the help tool', () => {
 		const list = chatTools(ALL, 'compact');

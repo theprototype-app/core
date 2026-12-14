@@ -98,23 +98,22 @@ h.run(async () => {
 		await h.eventually(() => Promise.all(Object.values(id).map((u) => onHost(A.page, u))), (all) => all.every(Boolean), 'premise: the host has every piece', 30000);
 
 		/** one create_flow_nodes in the object's own graph, with everyday words as node types */
-		const flow = async (name, args) => {
-			const r = json(await call(B.client, 'create_flow_nodes', { graph: id[name], ...args }));
-			h.check(!r.error && !(r.errors ?? []).length && (r.created ?? []).length === (args.nodes ?? []).length, `2. ${name}: ${short(r.created?.map((c) => c.type))}${r.error || r.errors?.length ? ' ERR ' + short(r.error ?? r.errors) : ''}`);
+		// 2.0 (D3 #1125): create_flow_nodes reads graph lines only (one line per node, one per wire)
+		const flow = async (name, text) => {
+			const nodeLines = text.split('\n').filter((l) => / = /.test(l)).length;
+			const r = json(await call(B.client, 'create_flow_nodes', { graph: id[name], text }));
+			h.check(!r.error && !(r.errors ?? []).length && (r.created ?? []).length === nodeLines, `2. ${name}: ${short(r.created?.map((c) => c.type))}${r.error || r.errors?.length ? ' ERR ' + short(r.error ?? r.errors) : ''}`);
 			return r;
 		};
-		await flow('Door', { nodes: [{ ref: 'c', type: 'onclick' }, { ref: 'd', type: 'door', data: { angle: 90, axis: 'y', pivot: 'left', duration: 0.6 } }], edges: [{ from: 'c', to: 'd', toHandle: 'toggle' }] });
-		await flow('Lamp', { nodes: [{ ref: 'c', type: 'onclick' }, { ref: 'l', type: 'lamp', data: { fade: 0.2 } }], edges: [{ from: 'c', to: 'l', toHandle: 'toggle' }] });
-		await flow('Doorbell', {
-			nodes: [{ ref: 'h', type: 'hover' }, { ref: 'c', type: 'onclick' }, { ref: 'p', type: 'button', data: { axis: '-z', depth: 0.05, hold: 0.5 } }],
-			edges: [{ from: 'c', to: 'p', toHandle: 'trigger' }]
-		});
-		await flow('Cushion', { nodes: [{ type: 'seat', data: { facing: '+z' } }] });
-		await flow('Cat', { nodes: [{ type: 'cat', data: { rx: 2, rz: 2, rest: 0.3, restTime: 1, speed: 0.8, clips: false } }] });
-		await flow('Plant', { nodes: [{ type: 'wind', data: { mode: 'plant', anchor: 'bottom', strength: 0.2 } }] });
-		await flow('Flag', { nodes: [{ type: 'wind', data: { mode: 'flag', anchor: 'left' } }] });
-		await flow('Pond', { nodes: [{ type: 'river', data: { speed: 0.2 } }] });
-		await flow('Mug', { nodes: [{ type: 'pickup', data: { release: 'return', returnAfter: 1 } }] });
+		await flow('Door', 'c = onclick\nd = door {angle: 90, axis: "y", pivot: "left", duration: 0.6}\nc -> d.toggle');
+		await flow('Lamp', 'c = onclick\nl = lamp {fade: 0.2}\nc -> l.toggle');
+		await flow('Doorbell', 'h = hover\nc = onclick\np = button {axis: "-z", depth: 0.05, hold: 0.5}\nc -> p.trigger');
+		await flow('Cushion', 's = seat {facing: "+z"}');
+		await flow('Cat', 'k = cat {rx: 2, rz: 2, rest: 0.3, restTime: 1, speed: 0.8, clips: false}');
+		await flow('Plant', 'w = wind {mode: "plant", anchor: "bottom", strength: 0.2}');
+		await flow('Flag', 'w = wind {mode: "flag", anchor: "left"}');
+		await flow('Pond', 'r = river {speed: 0.2}');
+		await flow('Mug', 'p = pickup {release: "return", returnAfter: 1}');
 		const want = { Door: 'rotateto', Lamp: 'lightswitch', Doorbell: 'pressbutton', Cushion: 'sitspot', Cat: 'ambientanimal', Plant: 'windsway', Flag: 'windsway', Pond: 'waterflow', Mug: 'grabbable' };
 		await h.eventually(
 			() => Promise.all(Object.keys(want).map((n) => graphTypes(A.page, id[n]))),

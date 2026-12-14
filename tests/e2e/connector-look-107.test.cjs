@@ -200,7 +200,7 @@ h.run(async () => {
 	h.check(/while a round is playing/.test(s1?.shows?.play ?? '') && /not over the editor view/.test(s1?.shows?.editor ?? ''), '5. a playing-only screen says so: ' + short(s1));
 	h.check(/the HUD editor is closed/.test(hud1.hudEditor ?? ''), '5. a closed HUD Editor is a note: ' + hud1.hudEditor);
 	// 107-int (claude:9): the note names the panel the way the panel registry does, so show {panel} takes the same word
-	h.check(/show \{action: "panel", name: "HUD editor"\}/.test(hud1.hudEditor ?? ''), '5. the note names the panel by its registry title: ' + hud1.hudEditor);
+	h.check(/show \{action: "panel", panel: \{name: "HUD editor"\}\}/.test(hud1.hudEditor ?? ''), '5. the note names the panel by its registry title: ' + hud1.hudEditor);
 	await A.page.evaluate(() => window.__tp.test.v1.hudDocs.openHudEditor());
 	await A.page.locator('.hud-screen-row').first().waitFor({ timeout: 20000 });
 	const hud2 = await call('create_hud', { screens: [{ name: 'Pause card', active: false, elements: [{ kind: 'text', text: 'Paused' }] }] });

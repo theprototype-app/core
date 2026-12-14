@@ -74,7 +74,10 @@ export function resolveFamilyCall(families, name, args, batch = {}) {
 	if (batchKey) return { tool: actions[batchKey], args: { [batchKey]: spelled(args[batchKey], '['), ...(args.verbose === true ? { verbose: true } : {}) } };
 	const action = typeof args?.action === 'string' ? args.action : '';
 	const listKey = batch?.[name];
-	if (listKey && action === listKey) return { error: name + ' has no action "' + listKey + '": send ' + name + ' {"' + listKey + '": [{"action": …}, …]} with no action. ' + helpCall(name) + ' says more.' };
+	// 2.0 D9 (round 4): a batch key (shapes) is its list, never an action, also when the caller passed no batch map and the
+	// list rides beside the action: the Worker's words (worker-mcp/src/catalog.js), so both runtimes answer the same
+	if (action && (action === listKey || (Object.hasOwn(actions, action) && Array.isArray(args?.[action]))))
+		return { error: action + ' is not an action of ' + name + ': send the list as {"' + action + '": [...]} with no action. Its actions in full: ' + helpCall(name) + '.' };
 	const tool = actions[action];
 	// 107-int-2 (claude:9 Q5): the refusal names the help call
 	if (!tool) return { error: name + ' needs an action: one of ' + Object.keys(actions).filter((k) => k !== listKey).join(', ') + '. Its actions in full: ' + helpCall(name) + '.' };

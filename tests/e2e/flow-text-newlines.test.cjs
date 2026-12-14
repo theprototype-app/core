@@ -68,7 +68,7 @@ h.run(async () => {
 		const beh = await ask('create_behaviour', { name: 'counter-ftn', target: btn, source: src });
 		const bid = beh.created?.[0]?.id;
 		h.check(!!bid, '2. create_behaviour answers through the bridge (a behaviour on the button): ' + short(beh));
-		const spec = { nodes: [{ ref: 'e', type: 'onenter', data: { who: 'player' } }], edges: [{ from: 'e', to: bid + '.hit' }] };
+		const spec = { text: 'e = onenter {who: "player"}\ne -> ' + bid + '.hit' }; // NODE-08: text only (the wire line names the input after the id)
 		const cross = await ask('create_flow_nodes', { graph: 'scene', ...spec });
 		const crossText = JSON.stringify(cross);
 		h.check(crossText.includes('Put the trigger in graph \\"' + btn + '\\"') && !crossText.includes('unknown node ref/id'), '3. edges [{to: "<uuid>.hit"}] from the scene graph gets the cross-graph text naming the button graph: ' + short(cross));

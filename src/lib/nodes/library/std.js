@@ -11,7 +11,7 @@
 //
 // The save stays the authority: a scene runs the entry IT carries. `stdLibrary()` is only what
 // the app offers to put into a scene (the palette, the agent tools, the convert step).
-import { STD_MODULES } from './std.generated.js';
+import { STD_MODULES, STD_GAME_MODULES } from './std.generated.js';
 import { registerNative } from './nativeTable.js';
 import { referenceShape } from '../referenceShape.js';
 
@@ -25,10 +25,20 @@ for (const m of STD_MODULES) {
 	library[m.use] = Object.freeze({ code: m.code, hash: registerNative(m.use, m.code, m.native) });
 	newest.set(m.type, m.use);
 }
+/** TEMP-24: the shared game nodes (Timer, Pickup, Tally). They stand for no old built-in type, so they are NOT in
+ * `newest` / STD_TYPES: the convert step and stdUseOf keep reading "old type names only". @type {string[]} */
+const game = [];
+for (const m of STD_GAME_MODULES) {
+	library[m.use] = Object.freeze({ code: m.code, hash: registerNative(m.use, m.code, m.native) });
+	game.push(m.use);
+}
 Object.freeze(library);
 
 /** the built-in types that have a library form, in palette order @type {readonly string[]} */
 export const STD_TYPES = Object.freeze([...newest.keys()]);
+
+/** the shared game nodes the app ships, as `lib@version`, in palette order @type {readonly string[]} */
+export const STD_GAME = Object.freeze(game);
 
 /** every module the app ships: `{ 'std/math@1.0.0': { code, hash } }` (frozen) */
 export const stdLibrary = () => library;

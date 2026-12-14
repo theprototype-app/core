@@ -52,7 +52,8 @@ h.run(async () => {
 
 		console.log('\n=== 1. describe_node_types: library first ===');
 		const list = json(await call(B.client, 'describe_node_types', {}));
-		h.check(JSON.stringify([...(list.library ?? [])].sort()) === JSON.stringify(SIX.map((t) => 'std/' + t).sort()), '1. no arguments lists the six library ids: ' + short(list.library));
+		// the shared game nodes (TEMP-24) are listed too: agent-shared-nodes.test.cjs holds them
+		h.check(JSON.stringify((list.library ?? []).filter((x) => SIX.includes(x.replace('std/', ''))).sort()) === JSON.stringify(SIX.map((t) => 'std/' + t).sort()), '1. no arguments lists the six library ids: ' + short(list.library));
 		h.check(/Library first/.test(list.library_rule ?? '') && /only when no result fits/.test(list.library_rule), '1. with the rule: search, place, write your own last');
 		h.check((list.recipes ?? []).includes('library-value'), '1. and the library-value recipe');
 		for (const t of SIX) {

@@ -6,7 +6,8 @@ import { describe, it, expect } from 'vitest';
 import { describeNodeTypes, LIBRARY_RULE } from '../../src/lib/ai/nodeTypesCore.js';
 import { searchPalette } from '../../src/lib/nodes/library/paletteSearch.js';
 import { libraryCatalog } from '../../src/lib/nodes/library/libraryCatalog.js';
-import { STD_TYPES, stdUseOf } from '../../src/lib/nodes/library/std.js';
+import { STD_TYPES, STD_GAME, stdUseOf } from '../../src/lib/nodes/library/std.js';
+const GAME = STD_GAME.map((u) => u.replace(/@.*$/, ''));
 import { parseGraphText, graphsToText } from '../../src/lib/graphText.js';
 import { recipeAnswer } from '../../src/lib/ai/recipes.js';
 
@@ -33,7 +34,7 @@ const src = {
 describe('LIB-05: the six std modules in describe_node_types', () => {
 	it('premise: the app ships six modules, one per built-in value type', () => {
 		expect(STD_TYPES).toEqual(['math', 'compare', 'gate', 'select', 'maprange', 'random']);
-		expect(cards().map((c) => c.type).sort()).toEqual(STD_TYPES.map((t) => 'std/' + t).sort());
+		expect(cards().map((c) => c.type).sort()).toEqual([...STD_TYPES.map((t) => 'std/' + t), ...GAME].sort());
 	});
 	it.each(STD_TYPES)('search "%s": the library node leads and the built-in of that name is not offered beside it', (t) => {
 		const r = describeNodeTypes({ search: t }, src).results;
@@ -55,6 +56,15 @@ describe('LIB-05: the six std modules in describe_node_types', () => {
 		expect(first('index')).toBe('std/select');
 		expect(first('gte')).toBe('std/compare');
 	});
+	it('TEMP-24: the shared game nodes are found by the words a person or an agent would use', () => {
+		const first = (q) => describeNodeTypes({ search: q }, src).results[0];
+		expect(first('timer')).toMatchObject({ type: 'std/timer', library: 'std/timer@1.0.0' });
+		expect(first('pickup')).toMatchObject({ type: 'std/pickup', library: 'std/pickup@1.0.0' });
+		expect(first('tally')).toMatchObject({ type: 'std/tally', library: 'std/tally@1.0.0' });
+		expect(first('coin')?.type).toBe('std/pickup');
+		expect(first('time left')?.type).toBe('std/timer');
+		expect(first('targets hit')?.type).toBe('std/tally');
+	});
 	it('a built-in without a library form answers as itself; the answer says when to write your own', () => {
 		const a = describeNodeTypes({ search: 'slider' }, src);
 		expect(a.results).toEqual([{ type: 'slider', label: 'Slider', group: 'Logic', doc: 'A number you drag.' }]);
@@ -62,7 +72,7 @@ describe('LIB-05: the six std modules in describe_node_types', () => {
 	});
 	it('no arguments: the library is listed beside the groups, with the rule', () => {
 		const a = describeNodeTypes({}, src);
-		expect(a.library.sort()).toEqual(STD_TYPES.map((t) => 'std/' + t).sort());
+		expect(a.library.sort()).toEqual([...STD_TYPES.map((t) => 'std/' + t), ...GAME].sort());
 		expect(a.library_rule).toBe(LIBRARY_RULE);
 		expect(a.next).toMatch(/^pass search:/);
 		expect(a.recipes).toContain('library-value');

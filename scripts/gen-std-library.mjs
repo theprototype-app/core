@@ -32,6 +32,97 @@ const MODULES = [
 	{ type: 'random', name: 'Random', wide: [{}], ctx: ['time', 'api'], doc: 'A number between min and max, the same on every device. A new roll every interval seconds (0 = never) and on a reroll pulse.' }
 ];
 
+/**
+ * TEMP-24: the SHARED GAME NODES. No built-in stands behind these: the body is written here, once, and printed
+ * the same two ways (text + native). Each is a pure function of its inputs, the pulse stamps on its event inputs
+ * (api.stamp, replicated) and the synced clock, so every peer reads the same value with no state of its own.
+ * An output of type `event` fires when its value turns true. Socket id = socket name.
+ * The clock and the stamps are synced seconds that wrap at midnight: `since` is the signed gap across the wrap.
+ */
+const SINCE = 'const since = (a, b) => { let d = a - b; if (d > 43200) d -= 86400; else if (d < -43200) d += 86400; return d; };';
+const LETTERS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+export const GAME_MODULES = [
+	{
+		lib: 'std/timer',
+		name: 'Timer',
+		doc: 'On for a number of seconds after a start pulse, the same on every device. A stop pulse ends it early. Gives the time left, the progress from 0 to 1, and a done pulse when the time runs out.',
+		inputs: [
+			{ name: 'start', type: 'event' },
+			{ name: 'stop', type: 'event' }
+		],
+		outputs: [
+			{ name: 'on', type: 'boolean' },
+			{ name: 'left', type: 'number' },
+			{ name: 'progress', type: 'number' },
+			{ name: 'done', type: 'event' }
+		],
+		params: { seconds: 5 },
+		ctx: ['time', 'api'],
+		body: [
+			'// on from the newest start pulse for params.seconds, unless a stop pulse came at or after it.',
+			'// Nothing is kept: the two stamps and the synced clock say it all, so a late joiner reads the same.',
+			SINCE,
+			"const start = api.stamp('start');",
+			"const stop = api.stamp('stop');",
+			'const seconds = Math.max(0, Number(params.seconds) || 0);',
+			"const started = typeof start === 'number';",
+			"const stopped = started && typeof stop === 'number' && since(stop, start) >= 0;",
+			'const age = started ? Math.max(0, since(time, start)) : 0;',
+			'const running = started && !stopped;',
+			'const on = running && age < seconds;',
+			'return { on, left: on ? seconds - age : 0, progress: !running ? 0 : seconds > 0 ? Math.min(1, age / seconds) : 1, done: running && !on };'
+		].join('\n')
+	},
+	{
+		lib: 'std/pickup',
+		name: 'Pickup',
+		doc: 'Remembers that something was taken: true from a take pulse until a reset pulse, the same on every device. The first pulse fires once per take, so a coin scores once however often it is touched.',
+		inputs: [
+			{ name: 'take', type: 'event' },
+			{ name: 'reset', type: 'event' }
+		],
+		outputs: [
+			{ name: 'taken', type: 'boolean' },
+			{ name: 'free', type: 'boolean' },
+			{ name: 'first', type: 'event' }
+		],
+		params: {},
+		ctx: ['api'],
+		body: [
+			'// taken = a take pulse newer than the newest reset pulse. A reset in the same instant wins.',
+			SINCE,
+			"const take = api.stamp('take');",
+			"const reset = api.stamp('reset');",
+			"const taken = typeof take === 'number' && !(typeof reset === 'number' && since(reset, take) >= 0);",
+			'return { taken, free: !taken, first: taken };'
+		].join('\n')
+	},
+	{
+		lib: 'std/tally',
+		name: 'Tally',
+		doc: 'Counts how many of its inputs are true: pickups taken, targets hit, switches on. Gives the count, the score (count times points, plus what add carries in), how many are left, all when every wired input is true, and a done pulse at the moment the last one turns true.',
+		inputs: [...LETTERS.map((name) => ({ name, type: 'any' })), { name: 'add', type: 'number', value: 0 }],
+		outputs: [
+			{ name: 'count', type: 'number' },
+			{ name: 'score', type: 'number' },
+			{ name: 'left', type: 'number' },
+			{ name: 'all', type: 'boolean' },
+			{ name: 'done', type: 'event' }
+		],
+		params: { points: 1 },
+		ctx: [],
+		body: [
+			'// an input with no wire and no value reads undefined and is not counted, in the total either',
+			"const wired = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map((k) => inputs[k]).filter((v) => v !== undefined && v !== null);",
+			'const count = wired.filter((v) => v === true || (typeof v === \'number\' && v > 0)).length;',
+			'const points = Number(params.points);',
+			'const add = Number(inputs.add) || 0;',
+			'const all = wired.length > 0 && count === wired.length;',
+			'return { count, score: count * (Number.isFinite(points) ? points : 1) + add, left: wired.length - count, all, done: all };'
+		].join('\n')
+	}
+];
+
 const indent = (/** @type {string} */ text, /** @type {string} */ by) =>
 	text.replace(/\s+$/, '').split('\n').map((l) => (l ? by + l : l)).join('\n');
 
@@ -67,6 +158,27 @@ export function generate() {
 				`\t\tnative(${args}) {\n${indent(body, '\t\t\t')}\n\t\t}\n\t}`
 		);
 	}
+	const game = [];
+	for (const m of GAME_MODULES) {
+		const args = ['inputs', 'params', m.ctx.length ? `{ ${m.ctx.join(', ')} }` : ''].filter(Boolean).join(', ');
+		const code = canonical(
+			printNodeModule({
+				lib: m.lib,
+				version: VERSION,
+				name: m.name,
+				doc: m.doc,
+				inputs: m.inputs.map((s) => ({ name: s.name, id: s.name, type: s.type, ...('value' in s ? { value: s.value } : {}) })),
+				outputs: m.outputs.map((s) => ({ name: s.name, id: s.name, type: s.type })),
+				params: m.params,
+				fn: { key: 'eval', args, body: m.body }
+			})
+		);
+		game.push(
+			`\t{\n\t\tuse: ${JSON.stringify(`${m.lib}@${VERSION}`)},\n` +
+				`\t\tcode: ${JSON.stringify(code)},\n` +
+				`\t\tnative(${args}) {\n${indent(m.body, '\t\t\t')}\n\t\t}\n\t}`
+		);
+	}
 	return (
 		'// GENERATED by scripts/gen-std-library.mjs from src/lib/nodes/reference.js (npm run gen:std). Do not edit by hand:\n' +
 		'// tests/unit/stdLibrary.test.js fails when this file and the generator disagree.\n' +
@@ -78,6 +190,11 @@ export function generate() {
 		'/* prettier-ignore */\n' +
 		'export const STD_MODULES = [\n' +
 		parts.join(',\n') +
+		'\n];\n' +
+		'\n// TEMP-24: the shared game nodes (no built-in behind them; the body lives in the generator)\n' +
+		'/* prettier-ignore */\n' +
+		'export const STD_GAME_MODULES = [\n' +
+		game.join(',\n') +
 		'\n];\n'
 	);
 }

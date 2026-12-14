@@ -14,7 +14,7 @@
 //
 // 30 visuals-core: a START screen (Start round / Free play — free play is a game state of
 // its own, `free`), a two-minute round, Round over written from STORED values (every
-// perRound latch reads un-lit the instant the round ends), the best round saved on this
+// round's count reads 0 the instant the round ends), the best round saved on this
 // device, glass walls that clicks pass through, a starfield, and ONE pooled burst emitter a
 // Script node moves onto the star just hit — the fix for the emitter-cap toast on load.
 const h = require('./helpers.cjs');
@@ -140,6 +140,13 @@ h.run(async () => {
 	});
 	h.check(!!chime.hash && /^[0-9a-f]{16,}$/.test(chime.hash) && chime.held, `the chime's hash was remapped and its bytes rode the file into the Explorer (${chime.hash?.slice(0, 8)}, held ${chime.held})`);
 	h.check(chime.nodes > 200, `the graph is there (${chime.nodes} nodes)`);
+	// TEMP-14: the rebuild holds no old value or logic node: they are library nodes now
+	const oldTypes = await page.evaluate(() => {
+		const n = window.__tp.test.v1.allNodes();
+		const old = ['math', 'compare', 'gate', 'select', 'maprange', 'random', 'latch', 'once', 'delay'];
+		return { old: n.filter((x) => old.includes(x.type)).length, lib: [...new Set(n.map((x) => x.data?.use).filter(Boolean).map((u) => String(u).split('@')[0]))].sort() };
+	});
+	h.check(oldTypes.old === 0 && ['std/pickup', 'std/tally', 'std/timer'].every((u) => oldTypes.lib.includes(u)), `TEMP-14: no old value or logic node, and Pickup, Tally and Timer come from the library (${JSON.stringify(oldTypes)})`);
 
 	// 1b — 30: the look and the emitter budget, measured
 	const look = await page.evaluate(() => {
@@ -289,11 +296,11 @@ h.run(async () => {
 	});
 	h.check(lit3.toLowerCase() === '#ffe08a', `...and Star 3 is painted lit (${lit3})`);
 	// the TRIGGER LOG, not the count: the instant the last star lights, `allplayers` flips
-	// the round to `over`, and in `over` the round cutoff is Infinity, so every perRound
-	// latch READS un-lit again and `sum24` drops to 0 — while flowValues publishes only
+	// the round to `over`, and in `over` the count (`roundlit`: the Tally score WHILE PLAYING)
+	// drops to 0, while flowValues publishes only
 	// every 150ms, so a poll (or even a subscription) can miss the one window where the
-	// count read 24. What a perRound latch reads as lit is its set-source stamp at or after
-	// the round's startedAt, so assert THAT for all 24; the `over` check below is what
+	// count read 24. What a Pickup reads as taken is its take stamp after the round-start
+	// reset, so assert the hit stamps at or after the round's startedAt for all 24; the `over` check below is what
 	// proves the count chain itself reached 24, and `Lit: 1 / 24` above its readout.
 	const litThisRound = () => page.evaluate(() => {
 		const st = /** @type {any} */ (window).__tp?.test.v1;
@@ -330,10 +337,10 @@ h.run(async () => {
 	// the count node itself, for the NEW round below (playing, so its cutoff is finite)
 	const litCount = () => page.evaluate(() => {
 		let v; window.__tp.test.v1.flowValues.subscribe((x) => (v = x))();
-		const r = v['sum24'] ?? 0; // CONV-01: a converted math publishes a handle map for its card
+		const r = v['roundlit'] ?? 0; // a library node publishes a handle map for its card
 		return r && typeof r === 'object' && r.__handles ? r.__default : r;
 	});
-	await h.eventually(litThisRound, (n) => n >= 24, 'all 24 latches were set this round (hit stamps at or after startedAt)', 10000);
+	await h.eventually(litThisRound, (n) => n >= 24, 'all 24 pickups were taken this round (hit stamps at or after startedAt)', 10000);
 	await h.eventually(() => snap().then((v) => v.state), (v) => v === 'over', 'every star lit ends the round (over)', 10000);
 	// 30b: the round ends in confetti and a cheer, and the win is announced
 	await h.eventually(() => feel(), (f) => f.last.some((e) => e.type === 'effectburst' && e.kind === 'confetti') && f.last.some((e) => e.sound === 'cheer') && (f.sounds.levelup ?? 0) === 1, '30b: over = confetti, a cheer and the win fanfare', 4000);
@@ -341,6 +348,12 @@ h.run(async () => {
 	const coins = (await feel()).sounds.coin ?? 0;
 	h.check(coins === 24, `30b: the sweep paid exactly one coin per star lit (${coins} / 24)`);
 	await h.eventually(async () => await hud(), (t) => /EVERY STAR LIT/.test(t) && /Every star lit in \d+s/.test(t) && /Your best: 24 \/ 24/.test(t), 'the over screen names the time and the best, from storage');
+	// TEMP-14: a Pickup keeps its star lit on the over screen (the old per-round latch went dark)
+	const over3 = await page.evaluate(() => {
+		let group; window.__tp.test.v1.objectsGroup.subscribe((v) => (group = v))();
+		return '#' + group.getObjectByName('Star 3').material.color.getHexString();
+	});
+	h.check(over3.toLowerCase() === '#ffe08a', `TEMP-14: the stars stay lit on the over screen (${over3})`);
 	const storedStars = await page.evaluate(() => {
 		const out = {};
 		for (let i = 0; i < localStorage.length; i++) {
@@ -363,7 +376,7 @@ h.run(async () => {
 	await h.eventually(() => snap().then((v) => v.screen), (v) => v === 'pause', 'the menu opens again', 6000);
 	await clickBtn('Start round: light every star');
 	await h.eventually(() => snap().then((v) => v.state), (v) => v === 'playing', 'a new round starts', 8000);
-	await h.eventually(litCount, (n) => n === 0, 'the new round un-lights every star (perRound)', 8000);
+	await h.eventually(litCount, (n) => n === 0, 'the new round un-lights every star (the round-start reset)', 8000);
 	await page.waitForTimeout(800);
 	const dim3 = await page.evaluate(() => {
 		let group; window.__tp.test.v1.objectsGroup.subscribe((v) => (group = v))();

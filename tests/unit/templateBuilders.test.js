@@ -91,9 +91,9 @@ describe('N: a built-in core node', () => {
 		g.N('x', 'math', 'X', 0, 0, { op: 'add' });
 		expect(g.nodes[0].type).toBe('math');
 	});
-	it('only the two defs waiting for their rebuild or re-save say so', () => {
+	it('only the def waiting for its re-save says so', () => {
 		const dir = new URL('../../scripts/templates/', import.meta.url);
 		const waiting = TEMPLATE_FILES.filter((f) => /legacyValueNodes/.test(fs.readFileSync(new URL(f + '.cjs', dir), 'utf8')));
-		expect(waiting.sort()).toEqual(['jam-room', 'stars-room']);
+		expect(waiting.sort()).toEqual(['jam-room']);
 	});
 });

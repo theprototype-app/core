@@ -61,7 +61,7 @@
 		{
 			"slug": "starter-recipes",
 			"title": "Doors, a bell and a guard",
-			"description": "The starter recipes at work: click a door, walk up to the other, ring the bell, and keep away from the guard",
+			"description": "The starter recipes at work, and a small key hunt: ring the bell, find three keys before the time runs out, and keep away from the guard",
 			"author": "theprototype",
 			"license": "CC0-1.0",
 			"tags": [
@@ -69,7 +69,7 @@
 				"recipes",
 				"nodes"
 			],
-			"bytes": 15351,
+			"bytes": 21049,
 			"scene": "/templates/starter-recipes/scene.tpscene",
 			"thumb": "/templates/starter-recipes/thumb.webp"
 		}

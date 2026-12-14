@@ -58,7 +58,7 @@ h.run(async () => {
 	// LIB-05 (the LIB-02 + LIB-03 seam): the app ships the six std modules, so they are listed from the start; the
 	// test's own module is not, until it is shipped below
 	const first = (await palette(A.page)).filter((p) => p.type.startsWith('library:')).map((p) => p.type).sort();
-	h.check(JSON.stringify(first) === JSON.stringify(['compare', 'gate', 'maprange', 'math', 'random', 'select'].map((t) => 'library:std/' + t)), '1. premise: the six standard library nodes are listed, and nothing else from a library: ' + JSON.stringify(first));
+	h.check(JSON.stringify(first) === JSON.stringify(['compare', 'gate', 'maprange', 'math', 'pickup', 'random', 'select', 'tally', 'timer'].map((t) => 'library:std/' + t)), '1. premise: the nine standard library nodes are listed, and nothing else from a library: ' + JSON.stringify(first));
 	await ship(A.page, 'std/scale@1.0.0', V1, 'v1');
 	await h.eventually(() => palette(A.page), (p) => p.some((x) => x.type === 'library:std/scale'), '1. Scale is listed once the module is shipped', 30000);
 	const entry = (await palette(A.page)).find((x) => x.type === 'library:std/scale');

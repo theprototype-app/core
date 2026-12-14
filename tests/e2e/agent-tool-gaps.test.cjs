@@ -80,8 +80,8 @@ h.run(async () => {
 		const crossText = JSON.stringify(cross);
 		h.check(crossText.includes('is in the flow of \\"ButtonATG\\" (graph \\"' + btn + '\\")') && crossText.includes('Put the trigger in graph \\"' + btn + '\\"') && crossText.includes('or the behaviour on the object'), '2. a cross-graph edge names the button\'s graph and the fix: ' + short(cross.errors ?? cross));
 		h.check(crossText.includes('touch-behaviour'), '2. ... and points at the touch-behaviour recipe');
-		const recipe = await ask('describe_node_types', { recipe: 'touch-behaviour' });
-		h.check(Array.isArray(recipe.steps) && recipe.steps.some((s) => /onenter/.test(s) && /<behaviour>\.hit/.test(s)), '2. describe_node_types {recipe: "touch-behaviour"} answers the steps: ' + short(recipe.steps));
+		const recipe = await ask('what_can_you_do', { recipe: 'touch-behaviour' });
+		h.check(Array.isArray(recipe.steps) && recipe.steps.some((s) => s?.call === 'create_flow_nodes' && /onenter/.test(s.args?.text ?? '') && /<behaviour>\.hit/.test(s.args.text)), '2. what_can_you_do {recipe: "touch-behaviour"} answers the steps: ' + short(recipe.steps));
 
 		const byName = await ask('create_flow_nodes', { graph: 'ButtonATG', text });
 		// AGEN-05: an object field takes the object's uuid or its exact name, so the button's name is its graph

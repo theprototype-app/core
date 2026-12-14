@@ -775,7 +775,7 @@ h.run(async () => {
 		await new Promise((r) => setTimeout(r, 400));
 		const res = await s.aiTools.executeAiTool('create_flow_nodes', {
 			graph: 'scene',
-			nodes: [{ type: 'flipflop' }, { type: 'wait' }, { type: 'one shot' }, { type: 'steps' }]
+			text: 'a = flipflop\nb = wait\nc = One-Shot\nd = steps'
 		});
 		await new Promise((r) => setTimeout(r, 500));
 		let nodes;
@@ -784,7 +784,7 @@ h.run(async () => {
 	});
 	h.check(
 		['latch', 'delay', 'once', 'sequence'].every((t) => aliased.types.includes(t)),
-		`flipflop/wait/"one shot"/steps all normalize home — including the whitespace flattening (${JSON.stringify(aliased.types)})`
+		`flipflop/wait/One-Shot/steps all normalize home, case and hyphen folded (${JSON.stringify(aliased.types)})`
 	);
 
 	// ---- 13. TWO PEERS: one stamp, the same state ---------------------------

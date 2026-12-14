@@ -55,7 +55,11 @@ h.run(async () => {
 		// the shared game nodes (TEMP-24) are listed too: agent-shared-nodes.test.cjs holds them
 		h.check(JSON.stringify((list.library ?? []).filter((x) => SIX.includes(x.replace('std/', ''))).sort()) === JSON.stringify(SIX.map((t) => 'std/' + t).sort()), '1. no arguments lists the six library ids: ' + short(list.library));
 		h.check(/Library first/.test(list.library_rule ?? '') && /only when no result fits/.test(list.library_rule), '1. with the rule: search, place, write your own last');
-		h.check((list.recipes ?? []).includes('library-value'), '1. and the library-value recipe');
+		// AGEN-31: the recipes are in what_can_you_do; NODE-08: the six old names are not in the built-in groups
+		const recipes = json(await call(B.client, 'what_can_you_do', { recipe: '' }));
+		h.check(!('recipes' in list) && (recipes.recipes ?? []).some((r) => r.name === 'library-value'), '1. what_can_you_do {recipe: ""} lists the library-value recipe (describe_node_types no longer does): ' + short((recipes.recipes ?? []).map((r) => r.name)));
+		const grouped = Object.values(list.groups ?? {}).flat();
+		h.check(grouped.includes('latch') && !SIX.some((t) => grouped.includes(t)), '1. the built-in groups hold latch and none of the six old names');
 		for (const t of SIX) {
 			const r = json(await call(B.client, 'describe_node_types', { search: t === 'maprange' ? 'map range' : t })).results ?? [];
 			h.check(r[0]?.type === 'std/' + t && r[0].library === 'std/' + t + '@1.0.0' && !r.some((x) => x.type === t), `1. search "${t}": std/${t} leads, the built-in ${t} is not offered: ` + short(r.map((x) => x.type)));
@@ -69,15 +73,18 @@ h.run(async () => {
 		h.check(mathCard?.inputs?.map((s) => s.name).join() === 'a,b,c,d,e,f,g,h' && mathCard.outputs?.[0]?.name === 'out' && mathCard.params?.some((p) => p.key === 'op' && p.default === 'add'), '1. the card has the sockets and params: ' + short(mathCard?.params));
 		h.check(/create_flow_nodes/.test(mathCard?.create ?? '') && !mathCard.update, '1. it says how to place it and offers no update');
 		const old = json(await call(B.client, 'describe_node_types', { types: ['math', 'latch'] }));
-		h.check(old.types?.find((c) => c.type === 'math')?.library_form === 'std/math' && !('library_form' in (old.types?.find((c) => c.type === 'latch') ?? { library_form: 1 })), '1. the built-in Math card names std/math; Latch (built in) names none');
+		h.check(old.types?.[0]?.type === 'std/math' && old.types[0].library === 'std/math@1.0.0' && old.resolved?.math === 'std/math' && !old.unknown, '1. the old name math answers as the std/math card: ' + short({ types: old.types?.map((c) => c.type), resolved: old.resolved, unknown: old.unknown }));
+		h.check(old.types?.[1]?.type === 'latch' && !('library' in old.types[1]) && !/library_form/.test(JSON.stringify(old)), '1. Latch (built in) answers as itself');
+		const moved = json(await call(B.client, 'describe_node_types', { recipe: 'library-value' }));
+		h.check(/what_can_you_do \{recipe: "library-value"\}/.test(moved.error ?? ''), '1. a recipe asked of describe_node_types is sent to what_can_you_do: ' + short(moved));
 		const slider = json(await call(B.client, 'describe_node_types', { search: 'slider' }));
 		h.check(slider.results?.[0]?.type === 'slider' && !slider.results[0].library, '1. a node the library does not hold answers as the built-in');
 
 		console.log('\n=== 2. the library-value recipe, as written ===');
-		const recipe = json(await call(B.client, 'describe_node_types', { recipe: 'library-value' }));
-		const step = (recipe.steps ?? []).find((s) => /^create_flow_nodes <graph>: /.test(s)) ?? '';
-		const text = step.replace(/^create_flow_nodes <graph>: /, '').replace(/ \(the library id is the type.*$/, '').split('; ').join('\n');
-		h.check(/m = std\/maprange \{/.test(text) && /m\.out -> r\.speed/.test(text), '2. premise: the recipe gives graph lines with a library id: ' + short(text));
+		const recipe = json(await call(B.client, 'what_can_you_do', { recipe: 'library-value' }));
+		const step = (recipe.steps ?? []).find((s) => s?.call === 'create_flow_nodes' && /std\/maprange/.test(s.args?.text ?? ''));
+		const text = step?.args?.text ?? '';
+		h.check(step?.args?.graph === '<graph>' && /^m = std\/maprange \{/m.test(text) && /^m\.out -> r\.speed$/m.test(text), '2. premise: the recipe step is a call whose text has a library id: ' + short(step));
 		const box = json(await call(B.client, 'create_objects', { objects: [{ type: 'box', name: 'Spinner', position: [0, 1, 0] }] }));
 		const boxId = box.created?.[0]?.uuid ?? box.objects?.[0]?.uuid ?? box.uuids?.[0];
 		h.check(typeof boxId === 'string', '2. premise: a box to spin: ' + short(box));
@@ -101,7 +108,7 @@ h.run(async () => {
 		const pairs = [['mul', 21, '7 * 3'], ['cmp', true, '7 >= 7'], ['gate', true, 'true xor false'], ['sel', 20, 'slot b at index 1'], ['map', 70, '7 of 0..10 onto 0..100']];
 		for (const [k, want, why] of pairs) {
 			await h.eventually(() => value(A.page, id['L' + k]), (v) => v === want, `3. std ${k} reads ${want} on the host: ${why}`, 30000);
-			await h.eventually(() => value(A.page, id['B' + k]), (v) => v === want, `3. the built-in beside it reads ${want} too`, 30000);
+			await h.eventually(() => value(A.page, id['B' + k]), (v) => v === want, `3. the old name beside it (now the same library node) reads ${want} too`, 30000);
 		}
 		await h.eventually(() => value(A.page, id.Ladd3), (v) => v === 17, '3. std math with a third input reads 17: 7 + 3 + 7 (c joined in)', 30000);
 		await h.eventually(() => value(A.page, id.Lsel3), (v) => v === 30, '3. std select with a third slot reads 30: slot c at index 2', 30000);
@@ -118,7 +125,9 @@ h.run(async () => {
 		const lib = await library(A.page);
 		h.check(JSON.stringify(Object.keys(lib).sort()) === JSON.stringify(SIX.map((t) => 'std/' + t + '@1.0.0').sort()), '4. the scene holds six modules, once each: ' + short(Object.keys(lib).sort()));
 		const inst = [...scene, ...(await nodes(A.page, boxId))].filter((n) => n.use);
-		h.check(inst.length === 9 && inst.every((n) => n.type === 'script' && !n.hasCode && lib[n.use]?.hash === n.hash), '4. nine instances, each a pin on the scene\'s copy, none with code');
+		// NODE-08: the five made by their old names (Bmul, Bcmp, Bgate, Bsel, Bmap) are instances too
+		h.check(inst.length === 14 && inst.every((n) => n.type === 'script' && !n.hasCode && lib[n.use]?.hash === n.hash), '4. fourteen instances (nine by library id, five by old name), each a pin on the scene\'s copy, none with code: ' + inst.length);
+		h.check(!scene.some((n) => SIX.includes(n.type)), '4. no graph node of an old type was made');
 		h.check(Object.values(lib).every((e) => /^export default node\(\{/.test(e.code) && /^sha256-\S{40,}$/.test(e.hash)), '4. each entry is the module text and its SHA-256');
 
 		console.log('\n=== 5. flat data is read; wrong keys and ids are refused by name ===');

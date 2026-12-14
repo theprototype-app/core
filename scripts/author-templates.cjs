@@ -1331,7 +1331,10 @@ async function runAgentSteps(page, def) {
 				s.objectsGroup.update((v) => v);
 				await new Promise((r) => setTimeout(r, 300));
 			}
-			const payload = s.sessions.buildSessionPayload(d.title);
+			// 2.0 TEMP-17: the builders put their graphs in past the door (restoreGraphs), so a def that still
+			// writes Math / Compare / Gate / Select / Map Range / Random graph nodes is saved here the way the
+			// app saves it after opening it: library instances and one copy of each module in nodeLibrary
+			const payload = (await s.nodeLibrary.ensureCodeNodes()).convertPayload(s.sessions.buildSessionPayload(d.title));
 			// TEMP-01: THE FILE, as it will be written, whatever made its graphs (the def, agentSteps, a
 			// module's seed): every library instance has its module in the file's own nodeLibrary and
 			// every code node resolves, else nothing is written. An old value node that came from

@@ -45,6 +45,7 @@ const r1 = (n) => Math.round(n * 10) / 10;
  *   isSource: (type: string) => boolean,
  *   isAction: (type: string) => boolean,
  *   isObjectEffect?: (type: string) => boolean,
+ *   isScriptValue?: (data: any) => boolean,
  *   knownType?: (type: string) => boolean,
  *   inputsOf: (type: string) => {name: string, type: string}[],
  *   edgeTypeProblem?: (source: any, target: any, sourceHandle?: string, targetHandle?: string) => ({refuse?: string, warn?: string} | null),
@@ -105,6 +106,14 @@ function sourcesUpstream(w, ix, id) {
 		}
 	}
 	return found;
+}
+
+/** a Collect's touch input: on unless its data turns it off, or a wire drives it (then the wire decides)
+ * @param {any} n @param {ReturnType<typeof index>} ix */
+function touchOn(n, ix) {
+	if (ix.into(n.id).some((/** @type {any} */ e) => e.targetHandle === 'touch')) return false;
+	const t = n.data?.touch ?? n.data?.values?.touch;
+	return !(t === false || t === 0 || t === 'false');
 }
 
 /** the object an On Click / On Grab … answers to: selectors downstream, else the owner of its object graph
@@ -189,7 +198,9 @@ export function validateScene(w) {
 		// Selector picking one, no target of its own) does nothing — the node editor card says so too
 		if (
 			w.isObjectEffect?.(n.type) &&
-			!(n.type === 'script' && Array.isArray(n.data?.outputs) && n.data.outputs.length) &&
+			!(n.type === 'script' && (w.isScriptValue ? w.isScriptValue(n.data) : Array.isArray(n.data?.outputs) && n.data.outputs.length)) &&
+			// a library instance (std/compare, std/math …) wired onward hands a value on; it is not an effect
+			!(n.type === 'script' && typeof n.data?.use === 'string' && n.data.use && ix.out(n.id).length) &&
 			(!n.__graph || n.__graph === 'scene') &&
 			!(typeof n.data?.target === 'string' && n.data.target && n.data.target !== '-None-') &&
 			!ix.out(n.id).some((/** @type {any} */ e) => {
@@ -206,7 +217,8 @@ export function validateScene(w) {
 				fix: 'Wire it into an Object Selector naming the object, or move it into that object\'s own graph.'
 			});
 		// an ACTION with no source upstream never runs (kit actions, setgamestate, travel, spawn …)
-		if (w.isAction(n.type) && !w.isSource(n.type)) {
+		// a Collect with touch on is its own source: walking over the pickup takes it, no wire needed
+		if (w.isAction(n.type) && !w.isSource(n.type) && !(n.type === 'kit-pickups-collect' && touchOn(n, ix))) {
 			const triggerWired = ix.into(n.id).length > 0;
 			if (!triggerWired || !sourcesUpstream(w, ix, n.id).length)
 				add({

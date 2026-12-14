@@ -56,10 +56,10 @@ const triggerNow = () => (sessionNow() % 86400000) / 1000;
 const objectOf = (uuid) => /** @type {any} */ (get(objectsGroup))?.getObjectByProperty?.('uuid', uuid);
 
 /** the socket tables, loaded once (flowSockets is a leaf; the kit's action set needs the kit catalog) */
-/** @type {Promise<{isSource: (t: string) => boolean, isAction: (t: string) => boolean, isObjectEffect: (t: string) => boolean, inputsOf: (t: string) => {name: string, type: string}[]}> | null} */
+/** @type {Promise<{isSource: (t: string) => boolean, isAction: (t: string) => boolean, isObjectEffect: (t: string) => boolean, isScriptValue: (data: any) => boolean, inputsOf: (t: string) => {name: string, type: string}[]}> | null} */
 let typeInfoP = null;
 function typeInfo() {
-	typeInfoP ??= Promise.all([import('$lib/flowSockets'), import('$lib/kit/nodes.js').catch(() => null), import('./edgeHandles.js'), import('$lib/nodeCatalog'), import('$lib/moduleSDK')]).then(([s, kit, eh, cat, sdk]) => {
+	typeInfoP ??= Promise.all([import('$lib/flowSockets'), import('$lib/kit/nodes.js').catch(() => null), import('./edgeHandles.js'), import('$lib/nodeCatalog'), import('$lib/moduleSDK'), import('$lib/scriptIO')]).then(([s, kit, eh, cat, sdk, sio]) => {
 		/** @param {string} t */
 		const inputsOf = (t) => s.inputHandles(t).map((name) => ({ name, type: s.inputType(t, name) }));
 		/** @param {string} t */
@@ -71,7 +71,7 @@ function typeInfo() {
 		// 102b-papercuts: the per-frame effects that act only through an Object Selector (or their own graph's object)
 		/** @param {string} t */
 		const isObjectEffect = (t) => cat.animationTypes.includes(t) || !!sdk.moduleEffects[t] || t === 'script';
-		return { isSource, isAction, inputsOf, isObjectEffect, knownType: (/** @type {string} */ t) => !!cat.findNodeSpec(t), edgeTypeProblem: eh.edgeTypeProblem, edgeHandleProblems: eh.edgeHandleProblems };
+		return { isSource, isAction, inputsOf, isObjectEffect, isScriptValue: sio.isScriptValue, knownType: (/** @type {string} */ t) => !!cat.findNodeSpec(t), edgeTypeProblem: eh.edgeTypeProblem, edgeHandleProblems: eh.edgeHandleProblems };
 	});
 	return typeInfoP;
 }

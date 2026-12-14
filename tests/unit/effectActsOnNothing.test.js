@@ -42,6 +42,20 @@ describe('validate_scene: effect-no-object', () => {
 	it('a Script with outputs is a value, not an effect', () => {
 		expect(codes(validateScene(world({ nodes: [{ id: 's', type: 'script', data: { outputs: [{ name: 'n', type: 'number' }] } }] })))).not.toContain('effect-no-object');
 	});
+	it('a library instance wired onward is a value, not an effect (std/compare into a HUD node)', () => {
+		const nodes = [{ id: 'c', type: 'script', data: { use: 'std/compare@1.0.0', params: { op: 'gte' } } }, { id: 'h', type: 'hudvisible' }];
+		expect(codes(validateScene(world({ nodes, edges: [{ source: 'c', sourceHandle: 'out', target: 'h', targetHandle: 'visible' }] })))).not.toContain('effect-no-object');
+	});
+	it('the World probe for a code node value (the card rule) wins over the outputs list', () => {
+		const nodes = [{ id: 'c', type: 'script', data: { use: 'std/compare@1.0.0' } }];
+		expect(codes(validateScene(world({ nodes, isScriptValue: () => true })))).not.toContain('effect-no-object');
+		expect(codes(validateScene(world({ nodes, isScriptValue: () => false })))).toContain('effect-no-object');
+	});
+	it('a library instance wired nowhere, or a plain Script with no outputs, still acts on nothing', () => {
+		expect(codes(validateScene(world({ nodes: [{ id: 'c', type: 'script', data: { use: 'std/compare@1.0.0' } }] })))).toContain('effect-no-object');
+		const nodes = [{ id: 's', type: 'script', data: {} }, { id: 'h', type: 'hudvisible' }];
+		expect(codes(validateScene(world({ nodes, edges: [{ source: 's', target: 'h' }] })))).toContain('effect-no-object');
+	});
 	it('a World without the probe (an older caller) is unchanged', () => {
 		const w = world({ nodes: [{ id: 's', type: 'spin' }] });
 		delete w.isObjectEffect;

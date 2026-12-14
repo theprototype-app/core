@@ -177,7 +177,7 @@ import * as testSeams from './testPlayers/seams.js'; // 61 G3: peerWrap / botAdm
  * (see the dispatch gate). Not getasset/getproject/getchat/getmodulestate: bytes, the manifest,
  * chat and module versions are not a world, and a getasset answer is how a scene's files reach the room. */
 export const AGENT_UNANSWERED = wireSet('agentAnswers', false);
-import { wireSet } from './wire/registry.js';
+import { wireSet, STATE_PULLS } from './wire/registry.js';
 
 /**
  * 36-export: the Peer an exported game holds — the same shape the rest of the app reads
@@ -427,6 +427,20 @@ const APPLY = {
 				dispatch(item);
 			} catch (error) {
 				noteWireError(conn.peer, item.type, error);
+			}
+		}
+	},
+	getstate(self, conn, data, dispatch) {
+		// the `getstate` FEATURE: ONE ask for the kinds of state in STATE_PULLS. Like a batch, each kind goes back
+		// through the WHOLE chain as the request it stands for (roles, room, privacy, share-or-stash, the agent
+		// rule), so this ask can never be answered with what the separate requests would not have got.
+		// In order and in one task: the replies leave in the order the separate requests were answered.
+		for (const type of STATE_PULLS) {
+			const item = type === 'getnodes' ? { type, ask: data.ask } : { type };
+			try {
+				dispatch(item);
+			} catch (error) {
+				noteWireError(conn.peer, type, error);
 			}
 		}
 	},
@@ -2764,6 +2778,14 @@ export class PeerConnection {
 		this.sendMyScene(conn)
 		conn.send({type: 'getobjects', count: localSceneCount(), ...(opts.arriving ? { arriving: true } : {})})
 		noteSnapshotAsked(conn.peer)
+		// the `getstate` FEATURE: toward a peer whose link has it, ONE ask stands for every request below, answered
+		// in the same order. A link whose features are not heard yet (our own dial, before its `modules`) has no
+		// feature, so a first handshake we dial sends the requests one by one, as every link did before.
+		if (peerHas(conn.peer, 'getstate') && myFeatures().includes('getstate')) {
+			conn.send({type: 'getstate', ask: noteNodesAsked(conn.peer)})
+			noteNodeSyncHandshake(conn.peer)
+			return
+		}
 		conn.send({type: 'gettriggers'})
 		// a reply never reverts a data write we make after this ask; `ask` = the id the reply echoes (ggp-reply-mark)
 		conn.send({type: 'getnodes', ask: noteNodesAsked(conn.peer)})

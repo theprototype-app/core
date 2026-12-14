@@ -881,6 +881,8 @@ export const VALIDATORS = {
 	getannotations: isPull,
 	getobjects: (d) => isPull(d) && optNum(d.count),
 	getnodes: (d) => isPull(d) && (d.ask === undefined || d.ask === null || typeof d.ask === 'string' || typeof d.ask === 'number'),
+	// the `getstate` feature: `ask` is the id its `getnodes` part echoes
+	getstate: (d) => isPull(d) && (d.ask === undefined || d.ask === null || typeof d.ask === 'string' || typeof d.ask === 'number'),
 	getasset: (d) => isPull(d) && optKey(d.hash),
 	clockping: (d) => Number.isFinite(d.t0) && optStr(d.sender, PEER_ID_MAX),
 	clockpong: (d) => Number.isFinite(d.t0) && Number.isFinite(d.t1) && Number.isFinite(d.t2) && optStr(d.sender, PEER_ID_MAX),

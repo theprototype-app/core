@@ -41,8 +41,9 @@ const appliers = () => {
 };
 
 describe('wire registry', () => {
-	// types added after 1.99 (each with its own row, shape test and applier): seed = LIB-01 (c), the session seed
-	const ADDED = ['seed'];
+	// types added after 1.99 (each with its own row, shape test and applier): seed = LIB-01 (c), the session seed;
+	// getstate = the `getstate` feature's one ask
+	const ADDED = ['seed', 'getstate'];
 	test('the same rows as 1.99 (198 the dispatcher or the protocol gate reads, 3 of the rejoin proof, 2 gone names), plus the 2.0 additions', () => {
 		const types = Object.keys(WIRE);
 		expect(types.length).toBe(203 - REMOVED.length + ADDED.length);

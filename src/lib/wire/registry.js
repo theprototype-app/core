@@ -42,6 +42,9 @@
 export const WIRE = Object.freeze({
 	cloud: {},
 	batch: { room: true },
+	// the `getstate` FEATURE (wireProto.FEATURES): one ask for every kind in STATE_PULLS. Gates nothing itself: each kind
+	// goes back through the whole chain as its own request, so an agent's page and a peer in another scene answer as before
+	getstate: { ask: true },
 	hosts: {},
 	ratelimited: {},
 	chat: { sender: 'sender', rate: 'chat', stat: true, floor: 'anyone' },
@@ -388,3 +391,26 @@ export function gateTable(has = {}) {
 	}
 	return table;
 }
+
+/**
+ * THE `getstate` FEATURE: the requests one `getstate` stands for, in the order they are answered (the order
+ * `requestFullState` sends them toward a peer without the feature). `gettriggers` stays AHEAD of `getnodes`: a node
+ * lands in a complete trigger history. `getobjects` is not here: it carries its own fields and leads the burst.
+ * A kind added here is asked for by every `getstate` already on the wire, so add only a request with no fields.
+ */
+export const STATE_PULLS = Object.freeze([
+	'gettriggers',
+	'getnodes',
+	'getannotations',
+	'getjoints',
+	'getanim',
+	'getscenepost',
+	'getscenebake',
+	'getroomanchor',
+	'getshadergraphs',
+	'gethuds',
+	'gethudvalues',
+	'getseqs',
+	'gettpchats',
+	'getunderlays'
+]);

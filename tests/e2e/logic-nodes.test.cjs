@@ -718,7 +718,7 @@ h.run(async () => {
 		const enumTypes = logicLine;
 		return {
 			enumHas: ['latch', 'delay', 'sequence', 'once'].filter((t) => enumTypes.includes(t)),
-			dataHint: flow?.function?.parameters?.properties?.nodes?.items?.properties?.data?.description ?? '',
+			dataHint: flow?.function?.description ?? '' /* NODE-08: the param examples are in the tool text (the arrays and their data field are gone) */,
 			promptNames: ['latch', 'delay', 'sequence', 'once'].filter((t) => prompt.includes(t)),
 			promptWarnsUnwired: prompt.includes('do nothing unwired')
 		};
@@ -733,7 +733,7 @@ h.run(async () => {
 	);
 	h.check(
 		aiView.promptNames.length === 4 && aiView.promptWarnsUnwired,
-		`the system prompt names them AND warns they do nothing unwired — the "usually OMIT edges" rule is actively wrong for these (${JSON.stringify(aiView.promptNames)})`
+		`the system prompt names them AND warns they do nothing unwired — the "no wire lines is the normal case" rule is actively wrong for these (${JSON.stringify(aiView.promptNames)})`
 	);
 
 	// the executor, through the real dispatcher: a latch wired from an On Click

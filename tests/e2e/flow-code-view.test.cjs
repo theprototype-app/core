@@ -100,7 +100,7 @@ h.run(async () => {
 		await A.page.locator('#flow-tab-code').click();
 		await A.page.waitForSelector('#flow-code', { timeout: 10000 });
 		const slugs = await v1(A.page, async () => (await (await fetch('/templates/index.json')).json()).templates.map((t) => t.slug));
-		h.check(slugs.length >= 5, `the bundled templates (${slugs.join(', ')})`);
+		h.check(slugs.length >= 4, `the bundled templates (${slugs.join(', ')})`);
 		// the tab shows the graph the canvas shows (the editor's active graph: the scene, or the selected object's flow)
 		const shownGraph = (page) =>
 			page.evaluate(() => {

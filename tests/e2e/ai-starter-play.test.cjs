@@ -172,7 +172,7 @@ h.run(async () => {
 			});
 		h.check(made?.created?.[0]?.placed?.on === 'Table', '5. the answer says where it stands: on the Table (' + JSON.stringify(made?.created?.[0]?.placed).slice(0, 160) + ')');
 		await h.eventually(vaseY, (v) => !!v && Math.abs(v.base - 0.85) < 0.03 && Math.abs(v.top - 1.25) < 0.03, '5. it stands ON the table (snap: floor; base at the table top 0.85, 0.4 m tall)', 10000);
-		json(await call(B.client, 'undo_last', {}));
+		json(await call(B.client, 'history', { action: 'undo' }));
 		await h.eventually(() => objects(page), (o) => !o['Vase'], '5. "undo that": the vase is gone again');
 	} finally {
 		await bounded(B.client.close().catch(() => {}), 10000);

@@ -1,13 +1,13 @@
-// THE ALCHEMIST'S ESCAPE — THE RULES. What every drawer, key, dial, lever, crank and pedestal
+// THE ALCHEMIST'S ESCAPE: THE RULES. What every drawer, key, dial, lever, crank and pedestal
 // does when a player uses it, the dial code, the lever order and how many turns lift the iron
 // gate. Change anything here and press Ctrl+S: the house works by your rules on every screen.
 //
 // How it plugs into the Main graph:
 //   kit.escape.*   the ENGINE (the escape module): it tells these rules what a player USED
-//                  (`escape.use` — a click, a VR trigger, a held crank, walking into the portal)
+//                  (`escape.use`: a click, a VR trigger, a held crank, walking into the portal)
 //                  and when a fresh round starts (`escape.roundStarted`); it draws the whole
-//                  house from the puzzle state these rules write (`kit.escape.setVars`) — a door
-//                  slides, a gem appears, a banner and a sound on every screen — and says what
+//                  house from the puzzle state these rules write (`kit.escape.setVars`): a door
+//                  slides, a gem appears, a banner and a sound on every screen, and says what
 //                  these rules tell a player (`kit.escape.tell`) on that player's screen
 //   outputs        `escaped` ends the round (wired to Set Game State ▸ over · won); `roomOpened`
 //                  and `gemPlaced` buzz the controllers
@@ -16,7 +16,7 @@
 // The rules run on ONE player's machine (the session's authority); the puzzle state they write
 // is the game's replicated variables, so a late joiner walks into the same house.
 
-/** THE DIAL CODE (written on the alchemist's note) — three digits, 0-9 */
+/** THE DIAL CODE (written on the alchemist's note): three digits, 0-9 */
 const CODE = [3, 7, 1];
 /** the order the levers must be pulled in */
 const LEVER_ORDER = ['right', 'left', 'middle'];
@@ -89,7 +89,7 @@ export default behaviour({
 					return;
 				case 'Old note':
 					if (!has(F.note)) gain(F.note);
-					tell('The note reads: "DIALS ' + CODE.join(' · ') + ' — LEVERS ' + LEVER_ORDER.join(', ') + ' — the crank lifts the gate."', { ms: 6500, color: '#f3e3b8', sound: 'pop', at: 'Old note' });
+					tell('The note reads: "DIALS ' + CODE.join(' · ') + '. LEVERS ' + LEVER_ORDER.join(', ') + '. The crank lifts the gate."', { ms: 6500, color: '#f3e3b8', sound: 'pop', at: 'Old note' });
 					return;
 				case 'Sun gem':
 					if (!has(F.sun)) gain(F.sun);
@@ -125,7 +125,7 @@ export default behaviour({
 						kit.escape.setVars(lev >= LEVER_ORDER.length ? { lev, flags: v.flags | F.levers } : { lev });
 					} else {
 						kit.escape.setVars({ lev: 0 });
-						tell('Clunk — the levers spring back.', { sub: 'Wrong order.', color: '#ffb86b', sound: 'fail', at: name });
+						tell('Clunk. The levers spring back.', { sub: 'Wrong order.', color: '#ffb86b', sound: 'fail', at: name });
 					}
 					return;
 				}

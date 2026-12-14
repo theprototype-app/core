@@ -169,3 +169,24 @@ describe('battery-tiers: the next release gate', () => {
 		expect(releaseCheck(rows).pop()).toMatch(/^WIDEN TIER 1: tier 2 found 2 real bugs/);
 	});
 });
+
+// TEST-11: tier 1 is picked by tests/e2e/coverage-map.json, and every battery suite the map does not know falls into
+// tier 1 whatever changed. The map was regenerated at v1.99.1 from a full coverage battery (939 suites mapped). A red
+// here means "regenerate the map" (battery-desk.cjs map build over a full E2E_COVERAGE=1 battery, no --merge).
+// Unmapped at v1.99.1: 55 of 994 (5.5 %): the suites a dev battery does not run (export, built, compat, safari), 19 that
+// hand in no app files (map build names them), shader-compile (writes no record) and the two that end with the browser
+// closed under JS coverage (dock-on-demand, test-players-devices).
+const UNMAPPED_MAX = 0.1;
+describe('battery-tiers: the committed coverage map knows the battery (TEST-11)', () => {
+	const map = require('../../tests/e2e/coverage-map.json');
+	const suites = Object.keys(battery.suites);
+	it('the share of battery suites with no map entry stays under the limit', () => {
+		const unmapped = suites.filter((n) => !(n in map.suites));
+		expect(unmapped.length / suites.length, `${unmapped.length} of ${suites.length} battery suites have no coverage-map entry`).toBeLessThanOrEqual(UNMAPPED_MAX);
+	});
+	it('the map names almost no suite the battery no longer has', () => {
+		const mapped = Object.keys(map.suites);
+		const gone = mapped.filter((n) => !(n in battery.suites));
+		expect(gone.length / mapped.length, `map entries without a battery suite: ${gone.join(' ')}`).toBeLessThanOrEqual(0.05);
+	});
+});

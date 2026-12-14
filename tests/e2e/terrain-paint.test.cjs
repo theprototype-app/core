@@ -44,9 +44,11 @@ async function look(page, pos, target) {
 /** Share of MAGENTA pixels (r and b well above g) in a small square around the terrain centre.
  * @param {any} peer */
 let shotN = 0;
-async function magentaShare(peer) {
+/** @param {any} peer @param {number} [dx] screen px to the right of the terrain's centre (see B_OFF) */
+async function magentaShare(peer, dx = 0) {
 	await peer.page.waitForTimeout(400); // a couple of frames: the upload + recompile land
 	const clip = await h.centeredClip(peer, [0, 0, 0], 60);
+	clip.x += dx;
 	const png = await h.grabFrame(peer, clip);
 	if (SHOTS) await peer.page.screenshot({ path: `${SHOTS}/dbg-${++shotN}-${peer.name ?? ''}.png` });
 	return peer.page.evaluate(async (b64) => {
@@ -67,6 +69,13 @@ async function magentaShare(peer) {
 		return hit / (d.length / 4);
 	}, png.toString('base64'));
 }
+
+// B sees a "held by A" sprite (LockHighlights: A's initial on a disc in A's colour, ~45 px, constant screen size)
+// over the terrain's centre while A sculpts. A's colour is a hash of its peer id, new every run; when it comes out
+// purple the disc itself counts as magenta: 0.22 of the 60 px clip, which read as "the stroke is half gone" after
+// an undo (3 batteries) and as 0.76 instead of 1.00 on the painted row. B's reads sit beside the disc, still
+// well inside the 4 m brush.
+const B_OFF = 70;
 
 h.run(async () => {
 	const browser = await h.launch();
@@ -141,7 +150,7 @@ h.run(async () => {
 
 	const aMag = await magentaShare(A);
 	h.check(aMag > 0.5, `A's canvas shows layer 3 at the brush (${aMag.toFixed(2)} magenta)`);
-	const bMag = await magentaShare(B);
+	const bMag = await magentaShare(B, B_OFF);
 	h.check(bMag > 0.5, `B's canvas shows it too (${bMag.toFixed(2)} magenta)`);
 	if (SHOTS) await A.page.screenshot({ path: SHOTS + '/01-paint-layer3.png' });
 
@@ -149,10 +158,8 @@ h.run(async () => {
 	await A.page.evaluate(() => window.__tp.test.v1.history.undo());
 	await h.eventually(() => digest(A.page, uuid), (d) => d === null, 'one undo removes the stroke on A (back to unpainted)');
 	await h.eventually(() => digest(B.page, uuid), (d) => d === null, '...and on B', 10000);
-	// the bytes land first and the splat texture is redrawn on a later frame: one read at that instant caught the
-	// stroke half gone (0.21-0.23 magenta in two batteries). The row is that the canvas FOLLOWS, so it waits for it;
-	// a canvas that keeps the stroke is still red after 5 s
-	await h.eventually(() => magentaShare(B), (m) => m < 0.05, "B's canvas is back to the material", 5000);
+	// the bytes land first and the splat texture is redrawn on a later frame: the row is that the canvas FOLLOWS
+	await h.eventually(() => magentaShare(B, B_OFF), (m) => m < 0.05, "B's canvas is back to the material", 5000);
 	await A.page.evaluate(() => window.__tp.test.v1.history.redo());
 	await h.eventually(() => digest(B.page, uuid), (d) => d === aDigest, 'redo brings the same bytes back on B', 10000);
 

@@ -316,7 +316,9 @@ h.run(async () => {
 	if (want(3)) {
 		await page.evaluate(() => {
 			// counters installed NOW: everything that already exists is baseline
-			const live = { timeouts: new Set(), intervals: new Set() };
+			// timeouts: handle -> the stack that set it, so a pending one can be told apart by WHO set it
+			const live = { timeouts: new Map(), intervals: new Set() };
+			window.__lcLive = live;
 			const st = window.setTimeout;
 			const si = window.setInterval;
 			const ct = window.clearTimeout;
@@ -331,7 +333,7 @@ h.run(async () => {
 					ms,
 					...a
 				);
-				live.timeouts.add(handle);
+				live.timeouts.set(handle, String(new Error().stack));
 				return handle;
 			};
 			window.clearTimeout = (handle) => {
@@ -408,6 +410,8 @@ h.run(async () => {
 					audioEdges: edges,
 					intervals: live.intervals.size,
 					timeouts: live.timeouts.size,
+					// set from a module's own file (any frame): the app's own timers (toasts, saves, pings) are not in it
+					moduleTimeouts: [...live.timeouts.values()].filter((s) => s.includes('/src/modules/')).length,
 					meshes,
 					materials: materials.size,
 					sceneGeometries: geometries.size,
@@ -448,6 +452,18 @@ h.run(async () => {
 			'gpuTextures',
 			'journal'
 		];
+		// counterfactual for 3.3: a timer set from a file under /src/modules/ IS counted (and one set by the page is not)
+		const probe = await page.evaluate(() => {
+			const before = window.__lcMeasure();
+			const mine = (0, eval)('setTimeout(() => {}, 60000)\n//# sourceURL=' + location.origin + '/src/modules/__probe__/leak.js');
+			const other = setTimeout(() => {}, 60000);
+			const during = window.__lcMeasure();
+			clearTimeout(mine);
+			clearTimeout(other);
+			const after = window.__lcMeasure();
+			return [during.moduleTimeouts - before.moduleTimeouts, during.timeouts - before.timeouts, after.moduleTimeouts - before.moduleTimeouts];
+		});
+		h.check(probe[0] === 1 && probe[1] === 2 && probe[2] === 0, '3.3a the timer count tells a module-file timer from the page\'s own', JSON.stringify(probe));
 		const coreIds = await page.evaluate(() => window.__lcEnv.coreModules.map((m) => m.id));
 		h.check(coreIds.length >= 5, '3.0 the bundled modules: ' + coreIds.join(', '));
 		evidence.leak = {};
@@ -508,20 +524,24 @@ h.run(async () => {
 						: '')
 			);
 			// the noisy ones (the app's own timers, toasts, GC timing): a LEAK rises on EVERY
-			// cycle, noise does not — so a metric that climbs at each of the three unloads fails
+			// cycle, noise does not — so a metric that climbs at each of the three unloads fails.
+			// Timeouts: the total is 1-3 pending app timers at any instant, and three draws from that read 1,2,3 about
+			// once per battery (red on `race` and `pong` with no module timer pending). The row is about the MODULE,
+			// so it judges the timers set from module files (3.3a proves the count sees one); the total stays in the label.
 			const NOISY = ['timeouts', 'domNodes', 'jsListeners', 'heapMB'];
+			const judged = (/** @type {string} */ k) => (k === 'timeouts' ? 'moduleTimeouts' : k);
 			const rising = NOISY.filter(
-				(k) =>
+				(k0) => ((k) =>
 					unloaded[1][k] > unloaded[0][k] &&
-					unloaded[2][k] > unloaded[1][k] &&
-					(k !== 'heapMB' || unloaded[2][k] - unloaded[0][k] > 0.25)
+					unloaded[2][k] > unloaded[1][k])(judged(k0)) &&
+					(k0 !== 'heapMB' || unloaded[2][k0] - unloaded[0][k0] > 0.25)
 			);
 			h.check(
 				rising.length === 0,
 				'3.3 ' +
 					id +
 					': timeouts, DOM nodes, JS listeners and the heap after GC do not climb cycle over cycle ' +
-					JSON.stringify(Object.fromEntries(NOISY.map((k) => [k, unloaded.map((u) => u[k])])))
+					JSON.stringify(Object.fromEntries([...NOISY, 'moduleTimeouts'].map((k) => [k, unloaded.map((u) => u[k])])))
 			);
 			if (id === 'pong') {
 				h.check(

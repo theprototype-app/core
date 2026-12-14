@@ -66,6 +66,14 @@ h.run(async () => {
 	let st = await snap();
 	const need = ['Escape game', 'Study door', 'Workshop gate', 'Vault door', 'Desk drawer', 'Brass key', 'Chest lid', 'Crank', 'Old note', 'Sun gem', 'Dial 1', 'Dial 2', 'Dial 3', 'Dial hatch', 'Moon gem', 'Lever left', 'Lever middle', 'Lever right', 'Star gem', 'Crank socket', 'Fitted crank', 'Pedestal sun', 'Pedestal moon', 'Pedestal star', 'Exit portal', 'Hint crystal 1', 'Crate'];
 	h.check(need.every((n) => st.names.includes(n)), `every puzzle piece is in the scene (${need.filter((n) => !st.names.includes(n)).join(', ') || 'all present'})`);
+	// 1b (TEMP-15) the rooms are furnished from the kits: every dressing piece is there with its model loaded
+	const dressing = ['Study fireplace', 'Study bookcase', 'Study armchair', 'Crystal ball', 'Study chandelier', 'Rug', 'Alchemist table', 'Potion shelf', 'Cauldron', 'Workshop chandelier', 'Vault rug', 'Vault armillary', 'Vault lectern', 'Vault telescope', 'Vault chandelier'];
+	await h.eventually(
+		() => page.evaluate((names) => { let g; window.__tp.test.v1.objectsGroup.subscribe((v) => (g = v))(); return names.filter((n) => { let m = 0; g.getObjectByName(n)?.traverse((c) => { if (c.isMesh) m++; }); return !m; }).join(', '); }, dressing),
+		(missing) => missing === '',
+		'the three rooms are furnished: 15 named kit pieces are in the scene with their models loaded',
+		30000
+	);
 	h.check(st.play?.simOnPlay === true && st.play?.locomotion?.teleport === true && Array.isArray(st.play?.spawn?.position), `play block: sim on play, teleport, a spawn (${JSON.stringify(st.play)})`);
 	h.check(st.state === 'menu' && st.screen === 'menu', `starts on the Start menu (${st.state}/${st.screen})`);
 	h.check(!(await visible('Brass key')) && !(await visible('Crank')) && !(await visible('Exit portal')), 'hidden things are hidden at rest: the key, the crank, the exit');

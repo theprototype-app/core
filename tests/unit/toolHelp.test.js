@@ -2,7 +2,7 @@
 // Roadmap 107 T0 — what_can_you_do {tool, action}: the full text of one tool, the part the connector's listing
 // shortens; and the two copies the app keeps of tables that live in the agent package.
 import { describe, it, expect } from 'vitest';
-import { toolHelp, registerHelpTools, helpTools } from '../../src/lib/agent/toolHelp.js';
+import { toolHelp, registerHelpTools, helpTools, helpArgs } from '../../src/lib/agent/toolHelp.js';
 import { FAMILY_ACTIONS, FAMILY_BATCH } from '../../src/lib/agent/toolFamilies.js';
 import { BRIDGE_HELP } from '../../src/lib/connector/bridgeHelp.js';
 import { WHAT_CAN_YOU_DO_SCHEMA } from '../../src/lib/agent/voiceHelp.js';
@@ -151,5 +151,24 @@ describe('fw-mcp-enhance M2: the tool a help call names, however it is written',
 		expect(helpArgs({})).toBeNull();
 		expect(helpArgs({ tool: '  ' })).toBeNull();
 		expect(helpArgs(undefined)).toBeNull();
+	});
+});
+
+// 20-agent-papercuts (connector bench): what_can_you_do {tool: "game_setup"[, action]} answers that family, never the summary
+describe('help for a family asked by its listed name', () => {
+	const tools = catalogJson.tools.map((/** @type {any} */ t) => ({ name: t.name, description: t.description, parameters: t.inputSchema }));
+	it('game_setup lists its actions; with an action, that tool\'s full text and fields', () => {
+		const fam = toolHelp(tools, helpArgs({ tool: 'game_setup' }));
+		expect(fam.error).toBeUndefined();
+		expect(Object.keys(fam.actions)).toEqual(expect.arrayContaining(['spawn', 'play_camera']));
+		const one = toolHelp(tools, helpArgs({ tool: 'game_setup', action: 'spawn' }));
+		expect(one.help).toMatch(/Where Play starts/);
+		expect(Object.keys(one.fields.properties)).toEqual(expect.arrayContaining(['position', 'facing', 'clear']));
+		expect(toolHelp(tools, helpArgs({ tool: 'game_setup.spawn' })).help).toBe(one.help);
+	});
+	it('the connector checks the help call against the schema and keeps tool and action', () => {
+		const check = validateArgs(WHAT_CAN_YOU_DO_SCHEMA.parameters, { tool: 'game_setup', action: 'spawn' });
+		expect(check.ok).toBe(true);
+		expect(helpArgs(check.args)).toEqual({ tool: 'game_setup', action: 'spawn' });
 	});
 });

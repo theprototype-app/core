@@ -101,6 +101,16 @@ describe('85b validate_scene', () => {
 		]);
 	});
 
+	it('a Collect with touch on has its source; touch off with nothing wired never runs', () => {
+		const w = (/** @type {any} */ x) => ({ ...world(x), isAction: (/** @type {string} */ t) => t === 'kit-pickups-collect' || ACTIONS.has(t) });
+		const rows = (/** @type {any} */ r) => r.issues.filter((/** @type {any} */ i) => i.code === 'action-no-source').map((/** @type {any} */ i) => [i.node, i.level]);
+		expect(rows(validateScene(w({ nodes: [{ id: 'a', type: 'kit-pickups-collect', data: { score: 1 } }, { id: 'b', type: 'kit-pickups-collect', data: { touch: true } }] })))).toEqual([]);
+		expect(rows(validateScene(w({ nodes: [{ id: 'c', type: 'kit-pickups-collect', data: { touch: false } }] })))).toEqual([['c', 'error']]);
+		// touch driven by a wire: the wire decides, so only a value upstream is a warning
+		const nodes = [{ id: 'd', type: 'kit-pickups-collect' }, { id: 'n', type: 'boolean' }];
+		expect(rows(validateScene(w({ nodes, edges: [{ source: 'n', target: 'd', targetHandle: 'touch' }] })))).toEqual([['d', 'warning']]);
+	});
+
 	it('Game Start wired as an event, HUD bindings, walk without spawn, unlit, behaviour issues', () => {
 		const r = validateScene(
 			world({

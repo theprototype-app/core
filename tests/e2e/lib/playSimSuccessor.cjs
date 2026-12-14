@@ -13,7 +13,7 @@
 //   offline  A loses its network for SS_OFF_MS (30 s): signaling and every peer link cut, then back
 //   reload   A reloads (and comes back on its id: the host-reload relink)
 //   three    close, with three peers (B and C remain)
-//   starter  the physics-playground template (SCENES_DIR) + a bouncer, the run started with P; A closes
+//   starter  the topple-tower template (SCENES_DIR) + a bouncer, the run started with P; A closes
 //   playlink a play link (/play, what /p/<id> frames) opened by two people; A closes
 //   takeover A present: B asks to take the world over (the successor path and Play) -> refused
 //   askinplay (mac-play-sim-successor-2) A hosts IN PLAY and B, holding work of its own, joins: A's share-or-stash
@@ -150,8 +150,8 @@ async function waitNoticed(others, t0, gone, settle = 6000) {
 }
 const STARTER = [
 	process.env.STARTER_TPSCENE,
-	process.env.SCENES_DIR && path.join(process.env.SCENES_DIR, 'templates/physics-playground/scene.tpscene'),
-	path.resolve(__dirname, '../../../../scenes/templates/physics-playground/scene.tpscene')
+	process.env.SCENES_DIR && path.join(process.env.SCENES_DIR, 'templates/topple-tower/scene.tpscene'),
+	path.resolve(__dirname, '../../../../scenes/templates/topple-tower/scene.tpscene')
 ].find((p) => p && fs.existsSync(p));
 
 /** runs before any app code on the page that will go offline: its network can be cut and given back. What a real
@@ -781,7 +781,7 @@ h.run(async () => {
 		if (kase === 'playlink' || kase === 'askinplay' || kase === 'gatedjoin') continue;
 		// #814 rule (191-int): a missing fixture is RED. play-sim-successor-starter runs this case alone, so without the
 		// scene it proved nothing; in a whole-matrix run by hand it stops there too, saying what to set
-		if (kase === 'starter' && !STARTER) h.fixtureMissing('starter: the physics-playground scene (STARTER_TPSCENE or SCENES_DIR)');
+		if (kase === 'starter' && !STARTER) h.fixtureMissing('starter: the topple-tower scene (STARTER_TPSCENE or SCENES_DIR)');
 		const label = kase;
 		console.log(`\n--- ${label}  [suite +${Math.round((Date.now() - SUITE_T0) / 1000)} s]`);
 		const A = await h.setupPage(browser, 'A', kase === 'offline' ? { ...view, init: offShim } : kase.startsWith('away') || KIT_CASES.includes(kase) ? { ...view, init: awayShim } : view);

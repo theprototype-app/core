@@ -347,7 +347,7 @@ h.run(async () => {
 	check(provided.submitTag === 'BUTTON' && provided.submitText === 'Publish from the app (example)', 'A6: "Submit yours on GitHub" is swapped for the provider\'s submit action');
 	check(provided.prCopy === false, 'A6: the pull-request copy stands down while a provider is installed');
 	check(provided.likes === bundled && provided.remix === 1, `A6: cards render likeCount/remixOf only when present (${provided.likes} likes badges, ${provided.remix} remix)`);
-	check(provided.slugs.includes('level-blockout') && provided.slugs.includes('physics-playground'), 'A6: the rows are the bundled index entries');
+	check(provided.slugs.includes('level-blockout') && provided.slugs.includes('architecture-shell'), 'A6: the rows are the bundled index entries');
 	galleryFetches = 0;
 
 	// swap the provider LIVE while the tab shows: the list follows, and a click reaches

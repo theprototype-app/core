@@ -13,7 +13,6 @@
 /** the template files, in authoring order (each exports ONE def) */
 const TEMPLATE_FILES = [
 	'level-blockout',
-	'physics-playground',
 	// 33-integrate: the ONLINE 'Architecture shell' is the kit room (architecture-shell.cjs); this
 	// greybox stays the OFFLINE seed's copy (remote: false — never written to --out)
 	'architecture-shell-greybox',
@@ -25,7 +24,6 @@ const TEMPLATE_FILES = [
 	'guard-patrol',
 	// 92 GC7: the starter that feels like a finished game (title, pause, third person, two save slots, a talking NPC)
 	'starter-game',
-	'lighthouse-island',
 	// 23-D3's Jam Room, a game since 30 visuals-core
 	'jam-room',
 	'towers',

@@ -42,7 +42,6 @@ export const DEFAULT_QUESTS = {
 	race: 'Make it yours: add a ramp or a cone on the track.',
 	// templates
 	'level-blockout': 'Add a cover block to the level, then walk around it.',
-	'physics-playground': 'Add a box on top of the ramp and watch it slide.',
 	'architecture-shell': 'Add a column or a wall to the room.',
 	'castle-courtyard': 'Add a crate or a barrel to the courtyard.',
 	'forest-clearing': 'Add a rock or a tree to the clearing.',

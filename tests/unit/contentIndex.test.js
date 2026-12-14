@@ -4,8 +4,8 @@ import { resolve, join } from 'node:path';
 import { fetchIndex, onContentStale, markContentStale } from '../../src/lib/contentBase.js';
 
 // 1.19.1: "1.19.0 is out, why are the two new example levels not seen?" The CDN was
-// right; the BROWSER was not. jsDelivr answers a branch ref (`scenes@format-2`,
-// `packs@format-1`, `modules@format-1`) with `cache-control: max-age=604800`, and every
+// right; the BROWSER was not. jsDelivr answers a branch ref (`scenes@format-3`,
+// `packs@format-1`, `modules@format-2`) with `cache-control: max-age=604800`, and every
 // index fetch used the default cache mode, so a device that had opened the tab in the
 // last week kept the old list for up to seven days. Every CDN LIST now goes through
 // `fetchIndex` (cache: 'no-cache' = revalidate; a 304 on the ETag when unchanged), and
@@ -34,10 +34,10 @@ describe('fetchIndex', () => {
 				return new Response('[]');
 			}
 		);
-		const res = await fetchIndex('https://cdn.jsdelivr.net/gh/theprototype-app/scenes@format-2/index.json');
+		const res = await fetchIndex('https://cdn.jsdelivr.net/gh/theprototype-app/scenes@format-3/index.json');
 		expect(await res.json()).toEqual([]);
 		expect(calls).toHaveLength(1);
-		expect(calls[0][0]).toBe('https://cdn.jsdelivr.net/gh/theprototype-app/scenes@format-2/index.json');
+		expect(calls[0][0]).toBe('https://cdn.jsdelivr.net/gh/theprototype-app/scenes@format-3/index.json');
 		expect(calls[0][1]?.cache).toBe('no-cache');
 	});
 });
@@ -60,7 +60,7 @@ describe('the CDN lists use fetchIndex', () => {
 		});
 	}
 
-	it('installUrl revalidates the files a manifest lists (they change in place on modules@format-1)', () => {
+	it('installUrl revalidates the files a manifest lists (they change in place on modules@format-2)', () => {
 		expect(source('lib/userModules.js')).toContain("fetch(base + '/' + path, { cache: 'no-cache' })");
 	});
 

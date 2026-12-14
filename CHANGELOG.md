@@ -126,6 +126,7 @@
 - A scene saved by this version still opens in 1.96 to 1.99 with the same lights, animations, Play and colliders.
 - The node library modules a scene uses are saved through the same field table as every other part of the scene, in a scene file and in the crash-recovery draft alike.
 - Custom node definitions from a scene saved before 2.0 are still read when the scene is opened, and are not written again: each custom node is a code node of its graph.
+- Templates, examples and games now come from the 2.0 scene set (`scenes@format-3`) and the module gallery from the sdk 2 modules (`modules@format-2`). The 1.x refs stay as they were.
 
 ### Agents and the connected AI
 - **For agents: one start page.** The README of `@theprototype/agent` now opens with "Start here": seven steps from a link to a checked build (connect, `status`, `what_can_you_do`, `list_scene`, nodes and code, check, `undo_last`). `AGENT-SESSIONS.md` points to it, its reference sections moved there, and `/llms-full.txt` inlines the README.

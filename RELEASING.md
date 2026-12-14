@@ -197,17 +197,20 @@ released version instead of drifting (it carried a stale 1.8.0 before 1.11.0).
   --title="<roadmap title>"` — one Telegram message with the preview and device-checklist
   links; it refuses a version production does not serve yet. `--dry-run` prints it. What
   else alerts and how to mute it: the cloud repo's `docs/alerts.md`.
-- Content refs (jsDelivr, read off-bundle — `src/lib/contentBase.js`): scenes
-  `format-2`, packs `format-1` and, since 1.27, modules `format-1`. Each is a MOVING tag
-  (never semver-looking — jsDelivr resolves a version once and a retag of it is a no-op
-  forever). Whenever that repo's `main` changes for a release, retag it and purge:
+- Content refs (jsDelivr, read off-bundle: `src/lib/contentBase.js`): scenes
+  `format-3`, packs `format-1` and modules `format-2` (2.0 took new tags: scenes `format-2` and modules
+  `format-1` stay where 1.x left them). Each is a MOVING tag (never semver-looking: jsDelivr resolves a
+  version once and a retag of it is a no-op forever). Whenever that repo's `main` changes for a release,
+  retag it and purge:
   ```sh
-  git -C ../modules fetch origin && git -C ../modules tag -f format-1 origin/main
-  git -C ../modules push -f origin format-1
-  curl -s https://purge.jsdelivr.net/gh/theprototype-app/modules@format-1/index.json
+  git -C ../modules fetch origin && git -C ../modules tag -f format-2 origin/main
+  git -C ../modules push -f origin format-2
+  curl -s https://purge.jsdelivr.net/gh/theprototype-app/modules@format-2/index.json
   ```
-  (plus every changed module file; the same three lines with `scenes`/`format-2` and
+  (plus every changed module file; the same three lines with `scenes`/`format-3` and
   `packs`/`format-1`). A modules merge alone no longer reaches production's gallery.
+  A change that the previous major cannot read takes a NEW tag (`format-N+1`) and moves the app's fallback in
+  `sceneTemplates.js` / `moduleGallery.js`, never a retag of the old one.
 - **Record the release's known reds** (the desk battery's baseline, pipeline-1): right after the tag, run the
   battery once ON THE TAG — two halves, each on a pc slot where the e2e-slot setup has them — and save it:
   ```sh

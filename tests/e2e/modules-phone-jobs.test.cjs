@@ -28,7 +28,7 @@ export default {
 	id: '${id}', name: '${id}', version: '9.0.0', description: 'e2e',
 	sdk: 2, register(api) { (window.__jobsLoaded ??= []).push('${id}'); api.registerMenu('${id} action', () => {}); }
 };`;
-	await p.route('**/gh/theprototype-app/modules@format-1/**', (route) => {
+	await p.route('**/gh/theprototype-app/modules@format-2/**', (route) => {
 		const url = route.request().url();
 		if (url.includes('index.json'))
 			return route.fulfill({
@@ -133,7 +133,7 @@ export default {
 		// a second click on a RUNNING install joins it (one promise per id)
 		const joined = await p.evaluate(async () => {
 			const j = window.__tp.test.v1.moduleInstallJobs;
-			const url = 'https://cdn.jsdelivr.net/gh/theprototype-app/modules@format-1/modules/waves';
+			const url = 'https://cdn.jsdelivr.net/gh/theprototype-app/modules@format-2/modules/waves';
 			return j.installModuleJob('waves', url) === j.installModuleJob('waves', url);
 		});
 		h.check(joined, 'H9: a second install of the same id returns the running job');

@@ -9,12 +9,12 @@ import { contentBase, fetchIndex, onContentStale } from './contentBase';
 // record keeps a real URL — Update and the A2 dev reload work unchanged.
 
 /** Off-bundle base for the community modules repo. 1.27 (21-C risk 6): pinned to the
- * moving tag `format-1` — the scenes/packs rule — instead of `@main`, so a modules merge
+ * moving tag `format-2` — the scenes/packs rule — instead of `@main`, so a modules merge
  * no longer reaches production before its release: every modules release retags it
- * (`git tag -f format-1 && git push -f origin format-1`, then purge — RELEASING.md). Not
+ * (`git tag -f format-2 && git push -f origin format-2`, then purge — RELEASING.md). Not
  * semver-looking on purpose (jsDelivr resolves a version ONCE). Module CODE is still
  * versioned by each manifest, and installs snapshot the fetched bytes. */
-export const MODULES_BASE = contentBase(import.meta.env.VITE_MODULES_BASE, 'https://cdn.jsdelivr.net/gh/theprototype-app/modules@format-1');
+export const MODULES_BASE = contentBase(import.meta.env.VITE_MODULES_BASE, 'https://cdn.jsdelivr.net/gh/theprototype-app/modules@format-2');
 
 /** normalized gallery entries @type {import('svelte/store').Writable<any[]>} */
 export const galleryModules = writable([]);

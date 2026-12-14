@@ -31,7 +31,7 @@ import { normalizeQuest } from './onboarding/quests.js';
 // clear+rebuild, and the sessionproposal peer-consent flow all come for free.
 
 /** Off-bundle base for curated templates/examples/games. A content release re-points
- * the ref in the scenes repo (`git tag -f format-2 && git push -f origin format-2`,
+ * the ref in the scenes repo (`git tag -f format-3 && git push -f origin format-3`,
  * then purge) — jsDelivr caches a ref for up to 12 hours, so released builds stay
  * stable and the app picks the change up without a redeploy.
  *
@@ -44,11 +44,11 @@ import { normalizeQuest } from './onboarding/quests.js';
  * VERSION (`x-jsd-version-type: version`, `cache-control: immutable` for a year), so a
  * retag of `v2` was a no-op forever and four purges changed nothing — the Games tab
  * shipped three games while the feed had six. A ref jsDelivr cannot parse as a version
- * (`format-2`, tag or branch) is reported as type `branch` with a 12-hour s-maxage,
+ * (`format-3`, tag or branch) is reported as type `branch` with a 12-hour s-maxage,
  * which is what makes the retag-and-purge ritual work. `scenes@v2` is a dead ref, left
  * where jsDelivr first resolved it for the builds that shipped against it;
  * `tests/unit/contentBase.test.js` asserts no semver-looking ref comes back. */
-export const SCENES_BASE = contentBase(import.meta.env.VITE_SCENES_BASE, 'https://cdn.jsdelivr.net/gh/theprototype-app/scenes@format-2');
+export const SCENES_BASE = contentBase(import.meta.env.VITE_SCENES_BASE, 'https://cdn.jsdelivr.net/gh/theprototype-app/scenes@format-3');
 /** Community manifest (raw = fresh + CORS; see header note). */
 export const GALLERY_JSON_URL =
 	'https://raw.githubusercontent.com/theprototype-app/community-gallery/main/gallery.json';

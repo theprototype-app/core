@@ -4,14 +4,14 @@
 		{
 			"slug": "level-blockout",
 			"title": "Level blockout",
-			"description": "Greybox kit: floor, ramp to a platform, steps, walls and cover blocks",
+			"description": "A greybox course you can walk: a ramp and steps up to a platform, three markers to find and a goal at the top",
 			"author": "theprototype",
 			"license": "CC0-1.0",
 			"tags": [
 				"greybox",
 				"level design"
 			],
-			"bytes": 3279,
+			"bytes": 8582,
 			"scene": "/templates/level-blockout/scene.tpscene",
 			"thumb": "/templates/level-blockout/thumb.webp"
 		},

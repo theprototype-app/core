@@ -1,10 +1,12 @@
 // 63 PG4 — the authoring steps of "Starter Dash" (starter-dash.cjs; the runner runs them through the
-// app's agent tools). The game, built only from the Game Kit and the HUD (no module, no behaviour code):
+// app's agent tools). The game, built only from the Game Kit and the HUD (no module, no behaviour code; two kinds of node from the node library):
 //   · an arena (a floor, four low walls) and five gold coins on posts of light;
-//   · each coin is a sensor + Kit: Pickups "collect" (touch on, hide on, 1 point);
+//   · each coin is a sensor + a Pickup from the node library (2.0, TEMP-16: `std/pickup`; walking into the
+//     coin takes it, taken = hidden); a Tally (`std/tally`) counts the five;
 //   · Kit: Round runs the shell: a Start screen (menu), the score while playing, "You win!" + Restart
-//     when the last coin is taken (pickups allCollected -> round win);
-//   · the score is Kit: Score total -> a HUD text ("Coins 3 / 5");
+//     when the last coin is taken (the Tally's done pulse -> round win); Start and Play again put
+//     every coin back (the Pickups' reset);
+//   · the score is the Tally's count -> a HUD text ("Coins 3 / 5");
 //   · Play is first-person walking (WASD / the touch stick; Space / the touch jump button).
 /** @typedef {(name: string, args: any) => Promise<any>} Tool */
 
@@ -58,7 +60,7 @@ module.exports = [
 	/** @param {Tool} tool @param {any} ctx */
 	async (tool, ctx) => {
 		await tool('set_physics', { updates: ctx.coins.map((/** @type {string} */ uuid) => ({ uuid, sensor: true })) });
-		for (const uuid of ctx.coins) await tool('create_flow_nodes', { graph: uuid, text: 'c = kit-pickups-collect {score: 1, touch: true, hide: true}\ns = spin {speed: 1.5}' });
+		for (const uuid of ctx.coins) await tool('create_flow_nodes', { graph: uuid, text: 's = spin {speed: 1.5}' });
 		await tool('place_spawn', { position: [0, 0, 7.5], facing: [0, 0.9, 0] });
 		await tool('set_play_camera', { mode: 'first' });
 	},
@@ -98,22 +100,42 @@ module.exports = [
 		const start = ctx.hud['Start'];
 		const again = ctx.hud['Play again'];
 		const score = ctx.hud['Coins 0 / 5'];
-		await tool('create_flow_nodes', {
-			graph: 'scene',
-			text: [
-				`b = hudbutton {element: "${start}"}`,
-				`r = kit-round-start`,
-				`b -> r`,
-				`a = hudbutton {element: "${again}"}`,
-				`rr = kit-round-restart`,
-				`a -> rr`,
-				`all = kit-pickups-allCollected`,
-				`w = kit-round-win {reason: "all coins"}`,
-				`all -> w`,
-				`t = kit-score-total`,
-				`h = hudtext {element: "${score}", format: "Coins {v} / 5"}`,
-				`t -> h.value`
-			].join('\n')
+		// A trigger answers for every Object Selector it can reach downstream, so the only selector wire of a
+		// coin is its own touch -> its own selector; Visibility names its coin in `target`.
+		/** @type {any[]} */ const nodes = [
+			{ ref: 'b', type: 'hudbutton', data: { element: start } },
+			{ ref: 'r', type: 'kit-round-start' },
+			{ ref: 'a', type: 'hudbutton', data: { element: again } },
+			{ ref: 'rr', type: 'kit-round-restart' },
+			{ ref: 'coins', type: 'std/tally', data: { label: 'Coins taken' } },
+			{ ref: 'w', type: 'kit-round-win', data: { reason: 'all coins' } },
+			{ ref: 'h', type: 'hudtext', data: { element: score, format: 'Coins {v} / 5' } }
+		];
+		/** @type {any[]} */ const edges = [
+			{ from: 'b', to: 'r' },
+			{ from: 'a', to: 'rr' },
+			{ from: 'coins', fromHandle: 'done', to: 'w' },
+			{ from: 'coins', fromHandle: 'count', to: 'h', toHandle: 'value' }
+		];
+		ctx.coins.forEach((/** @type {string} */ uuid, /** @type {number} */ i) => {
+			const n = i + 1;
+			nodes.push(
+				{ ref: 'sel' + n, type: 'objectselector', data: { selected: uuid } },
+				{ ref: 'touch' + n, type: 'onenter', data: { who: 'player' } },
+				{ ref: 'pick' + n, type: 'std/pickup', data: { label: 'Coin ' + n + ' taken' } },
+				{ ref: 'show' + n, type: 'visibility', data: { on: true, target: uuid } }
+			);
+			edges.push(
+				{ from: 'touch' + n, to: 'sel' + n },
+				{ from: 'touch' + n, to: 'pick' + n, toHandle: 'take' },
+				{ from: 'b', to: 'pick' + n, toHandle: 'reset' },
+				{ from: 'a', to: 'pick' + n, toHandle: 'reset' },
+				{ from: 'pick' + n, fromHandle: 'free', to: 'show' + n, toHandle: 'on' },
+				{ from: 'pick' + n, fromHandle: 'taken', to: 'coins', toHandle: 'abcde'[i] }
+			);
 		});
+		const made = await tool('create_flow_nodes', { graph: 'scene', nodes, edges });
+		if (made?.error || made?.partial || made?.created?.length !== nodes.length || made?.edges !== edges.length)
+			throw new Error('starter-dash: the scene graph was not made whole: ' + JSON.stringify({ error: made?.error, errors: made?.errors, n: made?.created?.length, edges: made?.edges }).slice(0, 600));
 	}
 ];

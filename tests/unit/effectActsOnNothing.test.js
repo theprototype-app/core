@@ -42,6 +42,13 @@ describe('validate_scene: effect-no-object', () => {
 	it('a Script with outputs is a value, not an effect', () => {
 		expect(codes(validateScene(world({ nodes: [{ id: 's', type: 'script', data: { outputs: [{ name: 'n', type: 'number' }] } }] })))).not.toContain('effect-no-object');
 	});
+	it('a library instance wired onward is a value, not an effect (its outputs are its module\'s)', () => {
+		const tally = { id: 't', type: 'script', data: { use: 'std/tally@1.0.0', hash: 'h' } };
+		const wired = validateScene(world({ nodes: [tally, { id: 'a', type: 'announce', data: {} }], edges: [{ source: 't', target: 'a', sourceHandle: 'count', targetHandle: 'value' }], isObjectEffect: (/** @type {string} */ t) => t === 'script' }));
+		expect(codes(wired)).not.toContain('effect-no-object');
+		// wired to nothing it still says so: nothing reads it
+		expect(codes(validateScene(world({ nodes: [tally], isObjectEffect: (/** @type {string} */ t) => t === 'script' })))).toContain('effect-no-object');
+	});
 	it('a World without the probe (an older caller) is unchanged', () => {
 		const w = world({ nodes: [{ id: 's', type: 'spin' }] });
 		delete w.isObjectEffect;

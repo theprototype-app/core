@@ -10,6 +10,8 @@
 const h = require('./helpers.cjs');
 
 const TYPES = ['math', 'compare', 'gate', 'select', 'maprange', 'random'];
+/** TEMP-24: the shared game nodes ship beside the six; no built-in stands behind them */
+const GAME = ['timer', 'pickup', 'tally'];
 
 /** one pair per row: the built-in `b-<key>` and the instance `i-<key>`, the same data and the same wires */
 const PAIRS = [
@@ -70,8 +72,8 @@ h.run(async () => {
 		return { version: t.STD_VERSION, types: [...t.STD_TYPES], uses: Object.keys(lib), hashes: Object.values(lib).map((e) => e.hash), native: t.nativeEntries().map((e) => e.hash) };
 	});
 	h.check(shipped.version === '1.0.0' && JSON.stringify(shipped.types) === JSON.stringify(TYPES), '1. STD_VERSION 1.0.0 and the six types: ' + shipped.types.join(' '));
-	h.check(JSON.stringify(shipped.uses) === JSON.stringify(TYPES.map((t) => `std/${t}@1.0.0`)), '1. named std/<old type name>@1.0.0');
-	h.check(shipped.hashes.length === 6 && shipped.hashes.every((x) => /^sha256-[\w-]{43}$/.test(x) && shipped.native.includes(x)), '1. each hash is in the native table');
+	h.check(JSON.stringify(shipped.uses) === JSON.stringify([...TYPES, ...GAME].map((t) => `std/${t}@1.0.0`)), '1. named std/<old type name>@1.0.0, then the three game nodes: ' + shipped.uses.slice(6).join(' '));
+	h.check(shipped.hashes.length === 9 && shipped.hashes.every((x) => /^sha256-[\w-]{43}$/.test(x) && shipped.native.includes(x)), '1. each hash is in the native table');
 
 	const doc = await A.page.evaluate(
 		({ PAIRS }) => {
@@ -102,7 +104,12 @@ h.run(async () => {
 	h.check((await values(A.page))['i-mul'] === undefined, '1. it has no value (the app did not swap its own copy in)');
 
 	console.log('\n=== 2. with the entries in the scene every instance reads what its built-in reads ===');
-	await A.page.evaluate(() => window.__tp.test.v1.nodeLibrary.addToNodeLibrary(window.__tp.test.v1.nativeTable.stdLibrary()));
+	// only the six this scene uses: a save and a snapshot carry the entries in use, so an unused one
+	// (a game node) on A alone would make the two digests differ
+	await A.page.evaluate((uses) => {
+		const lib = window.__tp.test.v1.nativeTable.stdLibrary();
+		window.__tp.test.v1.nodeLibrary.addToNodeLibrary(Object.fromEntries(uses.map((u) => [u, lib[u]])));
+	}, TYPES.map((t) => `std/${t}@1.0.0`));
 	await h.eventually(() => values(A.page), (v) => agree(v, false), '2. eight pairs agree exactly (mul 10, fold 12, sin(time), pow, gt, xor, pick 33, map 150)', 30000);
 	let sinMoves = [];
 	for (let k = 0; k < 6; k++) {

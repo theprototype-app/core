@@ -132,7 +132,7 @@ h.run(async () => {
 	await page.keyboard.up('KeyW');
 	h.check(took, '3. held W: walking into Gem 1 is announced, "Gem 1 of 4" (' + JSON.stringify(await said(page)) + ')');
 	await h.eventually(() => objects(page), (o) => o['Gem 1'].visible === false, '3. the gem is gone from the plot');
-	h.check((await handles(page, tally))?.count === 1, '3. the tally reads 1');
+	await h.eventually(() => handles(page, tally), (v) => v?.count === 1, '3. the tally reads 1', 5000);
 
 	console.log('\n=== 4. the other three: the goal ===');
 	for (let i = 1; i < 4; i++) await walkInto(page, obj[GEMS[i]].uuid);

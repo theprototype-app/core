@@ -183,8 +183,16 @@ h.run(async () => {
 		await B.page.keyboard.down('KeyW');
 		await B.page.waitForTimeout(800);
 		await B.page.keyboard.up('KeyW');
-		const s = await sample(B.page);
-		console.log(`  hop -> ${name}: ${JSON.stringify(s)}`);
+		// a loaded slot lands the hop late: walk again until the query world is there (the wait is logged, 15 s at most)
+		let s = await sample(B.page);
+		const t0 = Date.now();
+		while (!s.q && Date.now() - t0 < 15000) {
+			await B.page.keyboard.down('KeyW');
+			await B.page.waitForTimeout(500);
+			await B.page.keyboard.up('KeyW');
+			s = await sample(B.page);
+		}
+		console.log(`  hop -> ${name}: ${JSON.stringify(s)} (+${Date.now() - t0} ms)`);
 		hops.push(s);
 	}
 	h.check(

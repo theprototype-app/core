@@ -128,7 +128,10 @@ h.run(async () => {
 			const t = window.__tp.test.v1.aiTools.getAiTools().find((x) => (x.function || x).name === 'create_objects');
 			return JSON.stringify((t.function || t).parameters);
 		});
-		h.check(JSON.stringify(tools.find((t) => t.name === 'create_objects').inputSchema) === hostSchema, 'create_objects schema is the host app\'s, verbatim');
+		// 2.0: the list carries each tool's short form (the same fields, fewer notes); the full text is what_can_you_do's
+		const listedFields = Object.keys(tools.find((t) => t.name === 'create_objects').inputSchema?.properties ?? {});
+		const hostFields = Object.keys(JSON.parse(hostSchema).properties ?? {});
+		h.check(listedFields.length > 0 && listedFields.every((k) => hostFields.includes(k)), `create_objects is listed with the host app's own fields (${listedFields.length} of ${hostFields.length})`);
 
 		const st = await waitJoined(B.client);
 		h.check(st && st.joined === true, 'status: joined after Approve');

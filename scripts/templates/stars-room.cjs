@@ -11,11 +11,11 @@ const { graphBuilder } = require('./_builders.cjs');
 //     screen is state-bound and the P menu's Resume (a `hide`) falls back to it; a screen
 //     OVERRIDE would have fallen back to the start screen instead. A round is two minutes:
 //     light every star, or run out of time — Round over names which, from STORED values,
-//     because every perRound latch reads un-lit the instant the round ends;
+//     because the round's count reads 0 the instant the round ends (it counts while playing);
 //   · the default free screen is `input: 'game'` — a `menu`-input screen visible while
 //     playing releases the pointer lock (21-E3), which would make free play unplayable
 //     on desktop; every button lives on the P menu, plus two onclick PADS for VR;
-//   · the lit colour rides latch -> Select -> Set Color. The editor would refuse to draw
+//   · the lit colour rides Pickup -> Select -> Set Color. The editor would refuse to draw
 //     Select (number) into Set Color's colour input, but the runtime reads whatever the
 //     wire resolves to and Select passes a string through raw — recorded as a follow-up
 //     (a Select typed by its wired inputs, or a Select Colour node). The Round-over title
@@ -90,8 +90,9 @@ function starObjects() {
 }
 
 function starsGraph() {
-	const g = graphBuilder({ legacyValueNodes: true }) // TEMP-14: the rebuild writes library nodes with L();
-	const { N, E } = g;
+	// TEMP-14: no old value or logic node. Compare, Gate, Select, Timer, Pickup and Tally are library nodes (L())
+	const g = graphBuilder();
+	const { N, E, L } = g;
 	// ---- the start screen: Start round or Free play -----------------------------------
 	N('bstart0', 'hudbutton', 'Start screen: Start', 40, 40, { element: 'go-btn' });
 	N('gostart', 'setgamestate', 'Start round', 280, 40, { state: 'playing', outcome: '', reset: false });
@@ -122,15 +123,15 @@ function starsGraph() {
 	E('bresume', 'resumehide', 'trigger');
 	N('brestart', 'hudbutton', 'Restart button', 40, 640, { element: 'restart-btn' });
 	N('restartreset', 'setgamestate', 'Restart: to menu', 280, 640, { state: 'menu', outcome: '', reset: true });
-	N('restartdelay', 'delay', 'Restart: wait', 520, 640, { seconds: 0.2, pulse: 0.3 });
+	L('restartdelay', 'std/timer', 'Restart: wait', 520, 640, { params: { seconds: 0.2 } });
 	N('restartplay', 'setgamestate', 'Restart: play', 760, 640, { state: 'playing', outcome: '', reset: false });
 	N('restarthide', 'hudscreen', 'Close menu on restart', 280, 760, { screen: 'pause', action: 'hide' });
 	E('brestart', 'restartreset', 'trigger');
-	E('brestart', 'restartdelay', 'trigger');
-	E('restartdelay', 'restartplay', 'trigger');
+	E('brestart', 'restartdelay', 'start');
+	E('restartdelay', 'restartplay', 'trigger', 'done');
 	E('brestart', 'restarthide', 'trigger');
 	E('breplay', 'restartreset', 'trigger');
-	E('breplay', 'restartdelay', 'trigger');
+	E('breplay', 'restartdelay', 'start');
 	N('bquit', 'hudbutton', 'Quit to menu button', 40, 840, { element: 'quit-btn' });
 	N('doquit', 'setgamestate', 'Quit to menu', 280, 840, { state: 'menu', outcome: '', reset: true });
 	N('quithide', 'hudscreen', 'Close menu on quit', 520, 840, { screen: 'pause', action: 'hide' });
@@ -205,19 +206,18 @@ function starsGraph() {
 	N('hclock', 'hudtext', 'HUD clock', 280, 1690, { element: 'clock', format: '{v}s left', decimals: 0, value: 0 });
 	E('clock', 'hclock', 'value');
 	N('elapsed', 'gametime', 'Round time', 40, 1760, { read: 'elapsed', length: STARS_ROUND });
-	N('timeup', 'compare', 'Time up?', 280, 1760, { op: 'lte', a: 0, b: 0 });
+	L('timeup', 'std/compare', 'Time up?', 280, 1760, { params: { op: 'lte' }, values: { b: 0 } });
 	E('clock', 'timeup', 'a');
 	N('playing', 'gametime', 'Is playing', 40, 1830, { read: 'playing', length: 60 });
-	N('timeandplay', 'gate', 'Time up & playing', 520, 1760, { op: 'and', a: false, b: false });
+	L('timeandplay', 'std/gate', 'Time up & playing', 520, 1760, { params: { op: 'and' } });
 	E('timeup', 'timeandplay', 'a');
 	E('playing', 'timeandplay', 'b');
 	N('alltime', 'allplayers', 'Everyone out of time', 760, 1760, { pulse: 0.3 });
 	E('timeandplay', 'alltime', 'condition');
 	N('gotime', 'setgamestate', 'Time over', 1000, 1760, { state: 'over', outcome: "Time's up!", reset: false });
 	E('alltime', 'gotime', 'trigger');
-	// ---- per star: a chime on any hit, a per-player touch on MY hit, and a perRound latch
-	// that paints the star lit during a round ------------------------------------------------
-	let prevSum = '';
+	// ---- per star: a chime on any hit, a per-player touch on MY hit, and a Pickup that the
+	// first hit takes: it paints the star lit until the next round (or the start screen) resets it
 	for (let i = 1; i <= 24; i++) {
 		const y = 1900 + (i - 1) * 180;
 		N('sel' + i, 'objectselector', 'Star ' + i, 1000, y, { selected: 'Star ' + i });
@@ -231,27 +231,28 @@ function starsGraph() {
 		N('me' + i, 'onhit', 'Star ' + i + ' my hit', 40, y + 90, { pulse: 0.3, minSpeed: 0.3, who: 'me' });
 		E('me' + i, 'sel' + i);
 		E('me' + i, 'touch', 'trigger');
-		N('lat' + i, 'latch', 'Star ' + i + ' lit', 1240, y, { initial: false, perRound: true });
-		E('hit' + i, 'lat' + i, 'set');
-		N('lit' + i, 'select', 'Star ' + i + ' colour', 1480, y, { index: 0, a: STAR_DIM, b: STAR_LIT });
-		E('lat' + i, 'lit' + i, 'index');
+		L('pick' + i, 'std/pickup', 'Star ' + i + ' lit', 1240, y);
+		E('hit' + i, 'pick' + i, 'take');
+		E('onround', 'pick' + i, 'reset');
+		E('onmenu', 'pick' + i, 'reset');
+		L('lit' + i, 'std/select', 'Star ' + i + ' colour', 1480, y, { values: { a: STAR_DIM, b: STAR_LIT } });
+		E('pick' + i, 'lit' + i, 'index', 'taken');
 		N('col' + i, 'setcolor', 'Star ' + i + ' paint', 1720, y, { color: STAR_DIM, whilePlaying: true });
 		E('lit' + i, 'col' + i, 'color');
 		E('col' + i, 'sel' + i);
-		if (i === 2) {
-			N('sum2', 'math', 'Lit 1-2', 1960, y, { op: 'add', a: 0, b: 0 });
-			E('lat1', 'sum2', 'a');
-			E('lat2', 'sum2', 'b');
-			prevSum = 'sum2';
-		} else if (i > 2) {
-			N('sum' + i, 'math', 'Lit 1-' + i, 1960, y, { op: 'add', a: 0, b: 0 });
-			E(prevSum, 'sum' + i, 'a');
-			E('lat' + i, 'sum' + i, 'b');
-			prevSum = 'sum' + i;
-		}
 	}
-	// ---- 30b: each star SPARKLES where it is hit, and LIGHTING it (the first hit of the round,
-	// a perRound Once) pays a coin chime and a haptic tap. The Game Feel burst is POOLED by
+	// the lit count: three Tallies of eight stars, each carrying the one before in `add`. A star
+	// knocked in free play lights too, so what the ROUND reads is the count while playing.
+	for (let t = 1; t <= 3; t++) {
+		L('tally' + t, 'std/tally', 'Lit ' + (t * 8 - 7) + '-' + t * 8, 1960, 1900 + (t - 1) * 8 * 180);
+		for (let j = 0; j < 8; j++) E('pick' + ((t - 1) * 8 + j + 1), 'tally' + t, 'abcdefgh'[j], 'taken');
+		if (t > 1) E('tally' + (t - 1), 'tally' + t, 'add', 'score');
+	}
+	L('roundlit', 'std/select', 'Lit this round', 1960, 1700, { values: { a: 0 } });
+	E('playing', 'roundlit', 'index');
+	E('tally3', 'roundlit', 'b', 'score');
+	// ---- 30b: each star SPARKLES where it is hit, and LIGHTING it (the Pickup's `first`
+	// pulse) pays a coin chime and a haptic tap. The Game Feel burst is POOLED by
 	// the core (twelve short-lived systems at the scene root, no emitter slot), so 24 of them
 	// cost nothing between hits — which retires 30's one-emitter-plus-Script anchor trick.
 	N('buzzlit', 'hapticpulse', 'Buzz: a star lit', 1960, 1400, { pattern: 'tap', hand: 'both' });
@@ -260,34 +261,39 @@ function starsGraph() {
 		N('fx' + i, 'effectburst', 'Star ' + i + ' sparkle', 2200, y, { kind: 'sparkle', count: 28, lift: 0, color: '' });
 		E('hit' + i, 'fx' + i, 'trigger');
 		E('sel' + i, 'fx' + i, 'at');
-		N('first' + i, 'once', 'Star ' + i + ' first lit', 2440, y, { perRound: true, pulse: 0.3 });
-		E('hit' + i, 'first' + i, 'trigger');
-		N('coin' + i, 'gamesound', 'Star ' + i + ' coin', 2680, y, { sound: 'coin' });
-		E('first' + i, 'coin' + i, 'trigger');
+		N('coin' + i, 'gamesound', 'Star ' + i + ' coin', 2440, y, { sound: 'coin' });
+		E('pick' + i, 'coin' + i, 'trigger', 'first');
 		E('sel' + i, 'coin' + i, 'at');
-		E('first' + i, 'buzzlit', 'trigger');
+		E('pick' + i, 'buzzlit', 'trigger', 'first');
 	}
 	// ---- the round's result, kept where the round's end cannot erase it ------------------
 	N('hlit', 'hudtext', 'HUD lit', 2200, 2000, { element: 'lit-read', format: 'Lit: {v} / 24', decimals: 0, value: 0 });
-	E('sum24', 'hlit', 'value');
-	N('alllit', 'compare', 'All lit?', 2200, 2150, { op: 'gte', a: 0, b: 24 });
-	E('sum24', 'alllit', 'a');
+	E('roundlit', 'hlit', 'value');
+	L('alllit', 'std/compare', 'All lit?', 2200, 2150, { params: { op: 'gte' }, values: { b: 24 } });
+	E('roundlit', 'alllit', 'a');
+	// a round that starts with stars still lit from free play reads their count for an instant,
+	// before the reset lands: a win counts from the round's first second on
+	L('settled', 'std/compare', 'Round under way?', 2200, 2220, { params: { op: 'gte' }, values: { b: 1 } });
+	E('elapsed', 'settled', 'a');
+	L('winok', 'std/gate', 'All lit in a round', 2320, 2150, { params: { op: 'and' } });
+	E('alllit', 'winok', 'a');
+	E('settled', 'winok', 'b');
 	N('allwin', 'allplayers', 'Everyone agrees', 2440, 2150, { pulse: 0.3 });
-	E('alllit', 'allwin', 'condition');
+	E('winok', 'allwin', 'condition');
 	N('gowin', 'setgamestate', 'Round won', 2680, 2150, { state: 'over', outcome: 'Every star lit!', reset: false });
 	E('allwin', 'gowin', 'trigger');
-	// Stored on every hit (never on `over`, when every perRound latch reads un-lit): the
+	// Stored on every hit (never on `over`, when the round's count reads 0): the
 	// best round and this round's count as `max`, so a star knocked on the over screen
 	// (the sim still runs) cannot wipe them; the win time is `max` of a value that is 0
 	// until the 24th star lights. Each round zeroes its own two by `set` nodes.
-	N('winat', 'select', 'Time if every star is lit', 2200, 2300, { index: 0, a: 0, b: 0 });
-	E('alllit', 'winat', 'index');
+	L('winat', 'std/select', 'Time if every star is lit', 2200, 2300, { values: { a: 0 } });
+	E('winok', 'winat', 'index');
 	E('elapsed', 'winat', 'b');
 	N('storebest', 'storevalue', 'Save best round', 2440, 2300, { key: 'stars-best', mode: 'max', value: 0 });
 	N('storelast', 'storevalue', 'Save this round', 2440, 2380, { key: 'stars-last', mode: 'max', value: 0 });
 	N('storetime', 'storevalue', 'Save the win time', 2440, 2460, { key: 'stars-time', mode: 'max', value: 0 });
-	E('sum24', 'storebest', 'value');
-	E('sum24', 'storelast', 'value');
+	E('roundlit', 'storebest', 'value');
+	E('roundlit', 'storelast', 'value');
 	E('winat', 'storetime', 'value');
 	for (let i = 1; i <= 24; i++) {
 		E('hit' + i, 'storebest', 'trigger');
@@ -297,20 +303,21 @@ function starsGraph() {
 	N('onround', 'ongamestate', 'When a round starts', 2200, 2540, { state: 'playing', edge: 'enter', pulse: 0.3 });
 	N('zerolast', 'storevalue', 'New round: zero the count', 2440, 2540, { key: 'stars-last', mode: 'set', value: 0 });
 	N('zerotime', 'storevalue', 'New round: zero the time', 2440, 2620, { key: 'stars-time', mode: 'set', value: 0 });
+	N('onmenu', 'ongamestate', 'Back on the start screen', 2200, 2700, { state: 'menu', edge: 'enter', pulse: 0.3 });
 	E('onround', 'zerolast', 'trigger');
 	E('onround', 'zerotime', 'trigger');
 	N('storedlast', 'storedvalue', 'This round', 2680, 2380, { key: 'stars-last', output: 'number', fallback: 0 });
 	N('storedtime', 'storedvalue', 'Win time', 2680, 2460, { key: 'stars-time', output: 'number', fallback: 0 });
 	N('storedbest', 'storedvalue', 'Best round', 2680, 2300, { key: 'stars-best', output: 'number', fallback: 0 });
-	N('won', 'compare', 'Won?', 2920, 2380, { op: 'gte', a: 0, b: 24 });
+	L('won', 'std/compare', 'Won?', 2920, 2380, { params: { op: 'gte' }, values: { b: 24 } });
 	E('storedlast', 'won', 'a');
-	N('titlepick', 'select', 'Over title', 3160, 2300, { index: 0, a: "TIME'S UP", b: 'EVERY STAR LIT' });
+	L('titlepick', 'std/select', 'Over title', 3160, 2300, { values: { a: "TIME'S UP", b: 'EVERY STAR LIT' } });
 	E('won', 'titlepick', 'index');
 	N('htitle', 'hudtext', 'HUD over title', 3400, 2300, { element: 'over-title', format: 'ROUND OVER', decimals: 0, value: 0 });
 	E('titlepick', 'htitle', 'format');
-	N('linepick', 'select', 'Over line', 3160, 2460, { index: 0, a: 'Lit {v} / 24 in time', b: 'Every star lit in {v}s' });
+	L('linepick', 'std/select', 'Over line', 3160, 2460, { values: { a: 'Lit {v} / 24 in time', b: 'Every star lit in {v}s' } });
 	E('won', 'linepick', 'index');
-	N('pickvalue', 'select', 'Over number', 3160, 2540, { index: 0, a: 0, b: 0 });
+	L('pickvalue', 'std/select', 'Over number', 3160, 2540);
 	E('won', 'pickvalue', 'index');
 	E('storedlast', 'pickvalue', 'a');
 	E('storedtime', 'pickvalue', 'b');
@@ -350,21 +357,20 @@ function starsGraph() {
 	// them, each with a note, and the author script's Tidy lays them out. Groups are views (N1):
 	// every node and wire above is unchanged.
 	const perStar = (/** @type {string[]} */ prefixes) => prefixes.flatMap((p) => Array.from({ length: 24 }, (_, i) => p + (i + 1)));
-	const sums = Array.from({ length: 23 }, (_, i) => 'sum' + (i + 2));
 	const GX = -2200;
 	g.T('n-readme', 'Stars Room — read me first', '**24 crystal stars** float in a glass room. Knock one (a hand in VR, your body on desktop) and it chimes; during a **round** each star you hit lights up, and lighting all 24 before the two-minute clock runs out wins. **Free play** has no clock. Clap both hands to make a new star.', GX, -1900, { color: 'blue', w: 340, h: 200 });
 	g.T('n-menus', 'Menus & buttons', 'The start screen, the **P** menu (resume, restart, quit, more stars) and the round-over buttons, each into its game state or screen, with the click sound.', GX, -1640, { color: 'gray', w: 300, h: 120 });
 	g.G('g-menus', 'Menus & buttons', ['bstart0', 'gostart', 'bfree', 'gofree', 'bstart', 'padstart', 'selstartpad', 'starthide', 'bagain', 'gomenu', 'breplay', 'pkey', 'pausetoggle', 'bresume', 'resumehide', 'brestart', 'restartreset', 'restartdelay', 'restartplay', 'restarthide', 'bquit', 'doquit', 'quithide', 'click', 'sayfree'], GX, -1500);
 	g.T('n-more', 'More stars & clap', '**More stars** (button or pad) spawns three copies of the template; a **clap** makes one between your hands. The two player settings switch pointing-to-move and clapping. A copy answers to the template, so its hits count too.', GX, -1300, { color: 'purple', w: 300, h: 140 });
 	g.G('g-more', 'More stars & clap', ['bmore', 'padmore', 'selmorepad', 'seltpl', 'spawn', 'setpoint', 'setclap', 'pointgrab', 'clap', 'clapme', 'clapspawn', 'clapfx', 'clapfx2', 'clapsnd', 'clapbuzz', 'tplhit', 'tplme', 'tplsnd'], GX, -1140);
-	g.T('n-stars', 'The 24 stars', 'One row per star: a hit **chimes** and **sparkles**; MY hit counts a **touch**; the first hit of a round **lights** it (a per-round latch → its colour) and pays a coin. The lit count adds down the column (Lit 1-24) and every hit saves the best round.', GX, -940, { color: 'green', w: 300, h: 150 });
-	g.G('g-stars', 'The 24 stars', [...perStar(['sel', 'hit', 'snd', 'me', 'lat', 'lit', 'col', 'fx', 'first', 'coin']), ...sums, 'buzzlit', 'touch', 'storebest', 'storelast', 'storetime', 'winat'], GX, -770);
+	g.T('n-stars', 'The 24 stars', 'One row per star: a hit **chimes** and **sparkles**; MY hit counts a **touch**; the first hit **lights** it (a **Pickup** from the node library, reset when a round starts) and pays a coin. Three **Tally** nodes count the lit stars and every hit saves the best round.', GX, -940, { color: 'green', w: 300, h: 150 });
+	g.G('g-stars', 'The 24 stars', [...perStar(['sel', 'hit', 'snd', 'me', 'pick', 'lit', 'col', 'fx', 'coin']), 'tally1', 'tally2', 'tally3', 'roundlit', 'buzzlit', 'touch', 'storebest', 'storelast', 'storetime', 'winat'], GX, -770);
 	g.T('n-touch', 'Touches & leaderboard', 'Each player counts their own touches (one writer per row); the HUD shows yours, the total and the leaderboards.', GX, -560, { color: 'gray', w: 300, h: 110 });
 	g.G('g-touch', 'Touches & leaderboard', ['mytouch', 'hmine', 'hmine2', 'sumtouch', 'hsum', 'board', 'board2', 'board3'], GX, -430);
 	g.T('n-clock', 'Round clock', 'Two minutes counting down; when everyone playing is out of time the round is over (with a whistle).', GX, -300, { color: 'yellow', w: 300, h: 100 });
 	g.G('g-clock', 'Round clock', ['clock', 'hclock', 'elapsed', 'timeup', 'playing', 'timeandplay', 'alltime', 'gotime', 'upwhistle'], GX, -180);
-	g.T('n-result', 'Round result & best', 'All 24 lit (everyone agreeing) wins; the results screen reads the STORED count, time and best (a per-round latch reads un-lit once the round ends), with confetti and a cheer.', GX, -40, { color: 'yellow', w: 300, h: 130 });
-	g.G('g-result', 'Round result & best', ['hlit', 'alllit', 'allwin', 'gowin', 'onround', 'zerolast', 'zerotime', 'storedlast', 'storedtime', 'storedbest', 'won', 'titlepick', 'htitle', 'linepick', 'pickvalue', 'hfinal', 'hbest', 'hbest0', 'saygo', 'whistle', 'fanfare', 'onover', 'confetti', 'cheer'], GX, 120);
+	g.T('n-result', 'Round result & best', 'All 24 lit (everyone agreeing) wins; the results screen reads the STORED count, time and best (the count of the round reads 0 once the round ends), with confetti and a cheer.', GX, -40, { color: 'yellow', w: 300, h: 130 });
+	g.G('g-result', 'Round result & best', ['hlit', 'alllit', 'settled', 'winok', 'allwin', 'gowin', 'onround', 'onmenu', 'zerolast', 'zerotime', 'storedlast', 'storedtime', 'storedbest', 'won', 'titlepick', 'htitle', 'linepick', 'pickvalue', 'hfinal', 'hbest', 'hbest0', 'saygo', 'whistle', 'fanfare', 'onover', 'confetti', 'cheer'], GX, 120);
 	return g.done();
 }
 

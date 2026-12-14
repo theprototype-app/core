@@ -1,0 +1,4 @@
+- The node library gains three game nodes: Timer (on for some seconds after a pulse, with the time left and a pulse when it runs out), Pickup (taken until reset, with a pulse once per take) and Tally (counts what is taken, with a score, how many are left and a pulse when it has them all). They work the same on every device, and the connected AI finds them with `describe_node_types` and places them with `create_flow_nodes`.
+- The "Doors, a bell and a guard" template is now a small game built from them: ring the bell, find three keys before the time runs out, and the vault opens.
+- Stars Room is rebuilt from library nodes: each star is a Pickup, three Tally nodes count the lit stars and a Timer holds the short wait of a restart. A star now lights in free play too, and the stars stay lit on the Round over screen. A new round or the start screen puts them out.
+- Fixed: a pulse output of a library node did not reach the nodes wired to it.

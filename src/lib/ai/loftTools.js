@@ -11,71 +11,15 @@ import { checkBuild, sceneUnits, solidOverlap, NAMES_NOTE } from '../loft/shapeC
 import { rankScene } from '../loft/sceneCheckCore.js';
 import { narrowAnswer, narrowLimit } from '../agent/narrowAnswer.js';
 import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
+import { aiTool } from '../agent/catalog/index.js';
 
 export const LOFT_TOOL_NAMES = ['create_loft', 'check_shapes'];
 
 const P2 = { type: 'array', items: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 } };
-const P3 = { type: 'array', items: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 } };
-const OUTLINE = {
-	description:
-		'a vector shape\'s uuid (its outline), or {shape: circle (radius, sides) | rect (width, height) | polygon (radius, sides)}, or {points: [[x, y], ...] metres in its own plane, closed}',
-	anyOf: [{ type: 'string' }, { type: 'object' }]
-};
 
 export const LOFT_AI_TOOLS = [
-	{
-		type: 'function',
-		function: {
-			name: 'create_loft',
-			description:
-				'Make a SWEEP or a LOFT, a shape the basic objects cannot. mode sweep = a profile (a circle, a square, any vector shape) carried along a path: a rail, a bent pipe, a handle, a cable, a frame moulding, a twisted column (twist degrees over the length, scaleStart / scaleEnd taper it). mode loft = a surface through two or more sections in order: a vase, a bottle, a boat hull, a lampshade, a transition between two shapes (closed: back to the first, a ring). Profiles and sections are vector shapes in the scene (by uuid, where they stand) or numbers; the path is a vector shape, a Path or tube object (uuid) or world points. A path\'s corners are mitred; smooth runs a curve through the points. caps close the two ends. The result is a mesh with editable params: change twist, scaleStart, scaleEnd, segments, smooth, caps, closed, samples later with set_geometry params, one undo step each. The sources stay. The answer says what it built and checks it in words (floating, inside another object, open edges, size against the scene).',
-			parameters: {
-				type: 'object',
-				properties: {
-					mode: { type: 'string', enum: ['sweep', 'loft'] },
-					profile: { ...OUTLINE, description: 'sweep: ' + OUTLINE.description + ' (default a circle of radius 0.05 m)' },
-					path: {
-						description: 'sweep: a vector shape, Path or tube object uuid, or {points: [[x, y, z], ...] world metres, closed}',
-						anyOf: [{ type: 'string' }, { type: 'object', properties: { points: P3, closed: { type: 'boolean' } } }]
-					},
-					sections: {
-						type: 'array',
-						description:
-							'loft: in order, each a vector shape uuid (where it stands), or {shape | points as profile, at: [x, y, z] world centre, facing: up (default, lying flat) | forward | right, or rotation: [x, y, z] radians}; the shapes picked in the scene are put in order along the line they make unless closed',
-						items: { anyOf: [{ type: 'string' }, { type: 'object' }] }
-					},
-					twist: { type: 'number', description: 'sweep: degrees the profile turns over the whole path' },
-					scaleStart: { type: 'number', description: 'sweep: profile size at the start (1 = as given)' },
-					scaleEnd: { type: 'number', description: 'sweep: profile size at the end' },
-					segments: { type: 'number', description: 'sweep: rings along the path (2..1024, default by path); loft: rows between two sections (1..32, default 8)' },
-					samples: { type: 'number', description: 'loft: points around each section when their point counts differ (3..128)' },
-					smooth: { type: 'boolean', description: 'a curve through the path points or the sections (false = straight between them)' },
-					caps: { type: 'boolean', description: 'close the two ends (default true for closed outlines)' },
-					closed: { type: 'boolean', description: 'loft: join the last section back to the first' },
-					color: { type: 'string', description: 'hex #rrggbb (default the first shape\'s fill)' },
-					name: { type: 'string' }
-				},
-				required: ['mode']
-			}
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'check_shapes',
-			description:
-				'Check a build in words before you say it is done: which parts float (and how far above what), which are inside another object or under the floor, which have open edges or loose pieces, and each part\'s size against the scene\'s typical object and a person. uuids = the parts (default the whole scene, at most 50). Names and counts only, capped at 10 per finding. rank: true = what looks wrong in the whole scene, worst first, each with its own fix (one update_objects); fixAll = all on the page. Prefer single fixes when the person asked about one thing, fixAll when they said fix everything. Changes nothing.',
-			parameters: {
-				type: 'object',
-				properties: {
-					uuids: { type: 'array', items: { type: 'string' }, description: 'the parts to check (default the whole scene); with rank: the things to judge (a part = its top-level thing), default the whole scene' },
-					rank: { type: 'boolean', description: 'the whole scene as ONE list ranked by severity (high, medium, low): floating, sunk into a floor, intersecting side by side, off-scale against a named real size or the scene; each finding with its own fix (one update_objects), and fixAll = one update_objects for the page. Cameras, lights, text, measurements, paths and sensors are skipped; a group is one thing' },
-					limit: { type: 'number', description: 'rank: findings a page (20, at most 100)' },
-					from: { type: 'number', description: 'rank: the first finding of the page (an answer\'s next)' }
-				}
-			}
-		}
-	}
+	aiTool('create_loft'),
+	aiTool('check_shapes')
 ];
 
 export const LOFT_PROMPT =

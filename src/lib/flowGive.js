@@ -12,7 +12,7 @@
 //   first given from), saved and replicated like any object field (additive; old builds keep it and
 //   ignore it). Any member can then update all the others.
 // - ONE undo step for the whole give, replayed through the `flowreplace` kind below. No new wire
-//   type: graphcreate / edgedelete / nodedelete / a whole-document `nodes`, and objectParameters.
+//   type: graphcreate / edgedelete / nodedelete / a whole-document `nodes`, and objectparams.
 
 import { get } from 'svelte/store';
 import { objectsGroup, lockedObjects, pokeScene } from '../stores/sceneStore';
@@ -100,7 +100,7 @@ function flushReplaced(queue) {
 		const graphs = {};
 		for (const id of part) graphs[id] = queue.get(id);
 		// `nodes`/`edges` are the scene graph's slot in this message (the validator wants both arrays); empty = untouched
-		peer.send({ type: 'nodes', nodes: [], edges: [], graphs, replaceGraphs: part, re: 0 });
+		peer.send({ type: 'nodes', graphs, replaceGraphs: part, re: 0 });
 	}
 }
 
@@ -131,7 +131,7 @@ function writeFlowFrom(uuid, root) {
 	else delete object.userData.flowFrom;
 	/** @type {any} */
 	const peer = get(peers);
-	peer?.send({ type: 'objectParameters', parameter: 'flowFrom', uuid, flowFrom: root ?? null });
+	peer?.send({ type: 'objectparams', parameter: 'flowFrom', uuid, flowFrom: root ?? null });
 	pokeScene();
 }
 

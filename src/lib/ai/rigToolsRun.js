@@ -1,6 +1,6 @@
 // Roadmap 107 part 2 K1 (lane 107b-rig) — the work of the `rig` tool (rigTools.js is the boot-light half). Every write
 // is rig/constraintEdit.js `setConstraintsFor`, once per owner object, so a call is the Inspector's own edit: one
-// `objectParameters` 'constraints' message per object, a `props` undo entry each, and the call's history batch makes
+// `objectparams` 'constraints' message per object, a `props` undo entry each, and the call's history batch makes
 // them ONE undo step (the connector's agentCore opens it; a caller without one gets ours).
 //
 // WHERE A CONSTRAINT LIVES (the one decision this file makes): a constraint is stored on the object it poses, with

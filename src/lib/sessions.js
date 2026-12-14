@@ -386,8 +386,6 @@ export function buildSelectionPayload(name, uuids) {
 				)
 			))),
 			...usedNodeLibrary(selGraphs),
-			nodes: [],
-			edges: [],
 			shaderGraphs: shaderGraphsSnapshot({ pruneMissing: missing }),
 			annotations: annotationsSnapshot().filter((/** @type {any} */ note) => inSet.has(note.objectUuid)),
 			// a joint with one end outside the set would arrive attached to nothing
@@ -422,8 +420,6 @@ export function emptySessionPayload(name) {
 		animated: [],
 		animations: {},
 		graphs: {},
-		nodes: [],
-		edges: [],
 		shaderGraphs: {},
 		annotations: [],
 		joints: [],
@@ -929,7 +925,10 @@ export async function exportSessionZip(payload, opts = { assets: true, packs: fa
 	// it, because the requirement is DERIVED from the flow: keeping it would prompt
 	// for a module the exported file no longer uses.
 	if (opts.flow === false) {
-		payload = { ...payload, nodes: [], edges: [], graphs: {} };
+		// 2.0: top-level nodes / edges are never written (a payload read from an older file may still hold them)
+		payload = { ...payload, graphs: {} };
+		delete payload.nodes;
+		delete payload.edges;
 		delete payload.modules;
 	}
 	// 37 R15: a saved session's chat stays on this device — a file is for sharing
@@ -1740,8 +1739,6 @@ async function applySessionNow(payload, opts, job) {
 			peer.send({
 				type: 'nodes',
 				graphs: sent,
-				nodes: sent[SCENE_GRAPH]?.nodes ?? [],
-				edges: sent[SCENE_GRAPH]?.edges ?? [],
 				re: 0 // ggp-reply-mark: a scene load is nobody's reply
 			});
 		}
@@ -1985,8 +1982,7 @@ export async function requestLoadPayload(payload, opts = {}) {
 		type: 'sessionproposal',
 		name: payload.name,
 		objects: payload.count ?? 0,
-		pid,
-		from: peer.peer.id
+		pid
 	});
 	showToast('Asked ' + connected.length + ' peer' + (connected.length === 1 ? '' : 's') + ' to load "' + payload.name + '"…');
 	if (outcome) outcome.proposed = true;
@@ -2006,7 +2002,7 @@ export function applySessionProposal(data, link = data?.from) {
 	if (!peer) return;
 	const pid = typeof data.pid === 'string' ? data.pid : undefined;
 	const answer = (/** @type {boolean} */ accept) =>
-		peer.send({ type: 'sessionanswer', accept, pid, from: peer.peer.id, to: data.from });
+		peer.send({ type: 'sessionanswer', accept, pid, to: data.from });
 	const name = cleanName(data.name);
 	const accept = () =>
 		void acceptProposal({
@@ -2947,7 +2943,7 @@ async function applyAcceptedProposal(proposal) {
 		/** @type {any} */
 		const peer = get(peers);
 		if (peer && proposal.accepts?.size)
-			peer.send(stopMessage({ from: peer.peer.id, pid: proposal.pid, name, peers: [...proposal.accepts] }));
+			peer.send(stopMessage({ pid: proposal.pid, name, peers: [...proposal.accepts] }));
 		return;
 	}
 	if (!isLive(job)) return;
@@ -2979,7 +2975,7 @@ export function applySessionAnswer(data, link = data?.from) {
 	// 141.186 row 4: an accept for a proposal that already closed (another peer declined) is told it stopped
 	if (data.accept && typeof data.pid === 'string' && data.pid !== pendingProposal?.pid) {
 		const closedAs = closedName(data.pid);
-		if (closedAs !== undefined) peer.send(stopMessage({ from: peer.peer.id, pid: data.pid, name: closedAs, peers: [link] }));
+		if (closedAs !== undefined) peer.send(stopMessage({ pid: data.pid, name: closedAs, peers: [link] }));
 		return;
 	}
 	if (!pendingProposal) return;
@@ -2993,7 +2989,7 @@ export function applySessionAnswer(data, link = data?.from) {
 		closeProposal(pid, name);
 		// #768-3: every other peer it asked: an accepter is told and its backup goes, an open prompt closes
 		const others = needed.filter((id) => id !== link);
-		if (others.length) peer.send(stopMessage({ from: peer.peer.id, pid, name, peers: others }));
+		if (others.length) peer.send(stopMessage({ pid, name, peers: others }));
 		pendingProposal = null;
 		return;
 	}

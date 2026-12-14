@@ -219,7 +219,7 @@ describe('requestLoadPayload: the backup comes before the module switch, so a st
 		// 141.186: the one send is the stop notice to every peer who accepted (no `to`: an older build drops it)
 		expect(stop.match(/\.send\(/g)?.length).toBe(1);
 		// #768 row 1: the stop names its proposal (pid); stopMessage builds the same sessionanswer, no `to`
-		expect(stop).toMatch(/peer\.send\(stopMessage\(\{ from: peer\.peer\.id, pid: proposal\.pid, name, peers: \[\.\.\.proposal\.accepts\] \}\)\)/);
+		expect(stop).toMatch(/peer\.send\(stopMessage\(\{ pid: proposal\.pid, name, peers: \[\.\.\.proposal\.accepts\] \}\)\)/);
 		expect(stop).not.toMatch(/\bto:/);
 		expect(accepted.slice(accepted.indexOf('if (!isLive(job)) return;'))).not.toMatch(/\.send\(/);
 		// quiet: the notice is the one message, no timed toast beside it

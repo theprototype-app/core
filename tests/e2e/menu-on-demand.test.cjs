@@ -20,8 +20,8 @@
 //   5. two peers, the receiver COLD with the vector core chunk THROTTLED (4 s): the FIRST vector messages from a
 //      sender arrive before the check has loaded -- a heavy shape (record only), two edits of a light shape, a
 //      HOSTILE raw record -- nothing is built while held, and after the load every shape is built from the CHECKED
-//      record, the edits in order (the last wins), nothing lost; from this branch (5a) and from a built 1.84 peer
-//      (5b, OLD_APP_URL; SKIP without it); 5c the core chunk ABORTED: the shape stays unbuilt (keeps refusing).
+//      record, the edits in order (the last wins), nothing lost; from this branch (5a); 5c the core
+//      chunk ABORTED: the shape stays unbuilt (keeps refusing). (5b, a 1.84 peer, is gone in 2.0: a 1.x tab cannot link.)
 // Counterfactual (base 9c09dd83): objectMenu sits in an editor boot chunk -- 0b and 2 are red.
 // Chunk detection (builtChunks.cjs): the served bundle's import graph + a module marker on a built app, the module path on
 // a dev server -- never a local manifest or a source file name. 0-2 and 4 are build properties (h.sectionNotRun on dev = red; the suite is built-app only); the
@@ -33,21 +33,7 @@ const h = require('./helpers.cjs');
 const { check } = h;
 const { discover } = require('./builtChunks.cjs');
 const ROOT = path.resolve(__dirname, '../..');
-const OLD_URL = process.env.OLD_APP_URL;
 const COLD = { debugFirstUse: 'cold', debugPanelPrefetch: 'off', debugLazyPanels: 'cold' };
-
-/** a second copy of the helpers whose URL is the old tree's (helpers.cjs reads APP_URL at load) */
-function helpersFor(url) {
-	const file = require.resolve('./helpers.cjs');
-	const keep = process.env.APP_URL;
-	const cached = require.cache[file];
-	delete require.cache[file];
-	process.env.APP_URL = url;
-	const copy = require(file);
-	process.env.APP_URL = keep;
-	require.cache[file] = cached;
-	return copy;
-}
 
 /** a fresh context without the debug hooks; every request's path + time */
 async function plainPage(browser, query, storage = {}) {
@@ -300,7 +286,7 @@ h.run(async () => {
 
 	// ---- 5. two peers: the first vector messages arrive before the check has loaded -------------------------
 	/**
-	 * @param {string} label @param {any} sender a setupPage peer (this branch or the 1.84 tree) @param {{abort?: boolean}} [opts]
+	 * @param {string} label @param {any} sender a setupPage peer  @param {{abort?: boolean}} [opts]
 	 */
 	async function holdRow(label, sender, opts = {}) {
 		const R = await coldPage(browser, 'R' + label);
@@ -383,13 +369,5 @@ h.run(async () => {
 	await holdRow('a', S);
 	await holdRow('c', S, { abort: true });
 	await h.closePeer(S);
-	if (!OLD_URL) h.sectionNotRun('5b the 1.84 peer', 'compat', 'OLD_APP_URL not set (desk.compat serves a built v1.84.0)');
-	else {
-		const hOld = helpersFor(OLD_URL);
-		const O = await hOld.setupPage(browser, 'O');
-		check(await O.page.evaluate(() => !!window.__tp.test.v1.vectorActions?.placeVectorShape), '5b premise: the 1.84 peer has vector shapes');
-		await holdRow('b', O);
-		await hOld.closePeer(O);
-	}
 	await h.finish(browser);
 });

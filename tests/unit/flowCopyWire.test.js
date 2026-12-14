@@ -47,7 +47,7 @@ describe('flow copy / undo on the wire', () => {
 		const mine = graphs()['obj-copy'];
 		flowGraphs.set({ scene: { nodes: [{ id: 's1', type: 'number', position: { x: 0, y: 0 }, data: {} }], edges: [] } });
 		F.applyGraphCreate('obj-copy');
-		N.applyNodesSnapshot(msg.nodes, msg.edges, msg.graphs, msg.replaceGraphs, 'peer-a');
+		N.applyNodesSnapshot(msg.graphs, msg.replaceGraphs, 'peer-a');
 		const got = graphs();
 		expect(got['obj-copy'].nodes.map((n) => n.id).sort()).toEqual(mine.nodes.map((n) => n.id).sort());
 		expect(got['obj-copy'].edges.map((e) => e.id)).toEqual(mine.edges.map((e) => e.id));
@@ -77,7 +77,7 @@ describe('flow copy / undo on the wire', () => {
 		flowGraphs.set({ scene: { nodes: [], edges: [] }, 'obj-1': doc() });
 		F.applyGraphDelete('obj-1');
 		F.applyGraphCreate('obj-1');
-		N.applyNodesSnapshot(msg.nodes, msg.edges, msg.graphs, msg.replaceGraphs, 'peer-a');
+		N.applyNodesSnapshot(msg.graphs, msg.replaceGraphs, 'peer-a');
 		expect(graphs()['obj-1'].nodes.map((n) => n.id).sort()).toEqual(['a', 'b']);
 	});
 });

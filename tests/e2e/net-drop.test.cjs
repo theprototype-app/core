@@ -332,9 +332,9 @@ h.run(async () => {
 						out.push(k + '=ERR ' + String(e).slice(0, 50));
 					}
 				};
-				safe('withholdFrom(create)', () => pc.withholdFrom(pid, { type: 'create' }));
-				safe('canApply(create)', () => S.cloudHooks?.canApply?.(pid, 'create'));
-				safe('canApplyByRoom(create)', () => S.peerScenes?.canApplyByRoom?.(pid, 'create'));
+				safe('withholdFrom(object)', () => pc.withholdFrom(pid, { type: 'object' }));
+				safe('canApply(object)', () => S.cloudHooks?.canApply?.(pid, 'object'));
+				safe('canApplyByRoom(object)', () => S.peerScenes?.canApplyByRoom?.(pid, 'object'));
 				safe('gateHolds', () => S.sessions?.gateHolds?.(pid));
 				safe('amPrivate', () => S.peerScenes?.amPrivate?.());
 				safe('myScene', () => S.peerScenes?.myScene?.());

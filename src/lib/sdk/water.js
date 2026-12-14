@@ -3,7 +3,7 @@
 // (sdk/index.js, the ONE table).
 //
 // Water is ordinary SHARED content: a volume a module creates or configures replicates
-// through userData like a user's edit (objectParameters, undoable), so nothing here needs a
+// through userData like a user's edit (objectparams, undoable), so nothing here needs a
 // teardown — except `onChange`, which is journalled (34 R6 / T2). `disturb` is LOCAL and
 // visual only: call it on every peer from shared physics (a splash), never from one.
 

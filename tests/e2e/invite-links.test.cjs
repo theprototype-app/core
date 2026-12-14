@@ -39,7 +39,7 @@ const inPage = (peer, body, arg) =>
 const read = (peer, store) => inPage(peer, `let v; s.${store}.subscribe((x) => (v = x))(); return v;`);
 
 const EMIT = `
-	const fake = { peer: arg.peer, metadata: arg.metadata, open: false, closed: false, handlers: {},
+	const fake = { peer: arg.peer, metadata: { proto: 2, features: ['fc'], ...(arg.metadata ?? {}) }, open: false, closed: false, handlers: {},
 		on(ev, fn) { this.handlers[ev] = fn; }, close() { this.closed = true; }, send() {} };
 	pc.peer.emit('connection', fake);
 	return { closed: fake.closed };`;

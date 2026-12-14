@@ -125,7 +125,7 @@ h.run(async () => {
 			s.objectsGroup.subscribe((x) => (g = x))();
 			s.peers.subscribe((x) => (pc = x))();
 			g.getObjectByProperty('uuid', u).userData.lattice = JSON.parse(JSON.stringify(block));
-			pc.send({ type: 'objectParameters', parameter: 'lattice', uuid: u, lattice: block });
+			pc.send({ type: 'objectparams', parameter: 'lattice', uuid: u, lattice: block });
 		}, { u: boxId, block: newer });
 		let r2 = null;
 		await h.eventually(async () => (r2 = json(await call(B.client, 'deform_shape', { object: boxId, preset: 'squash' }))), (r) => typeof r?.error === 'string' && /newer version/.test(r.error), '4.3 a block made with a newer version is not touched, and the agent is told why', 20000);

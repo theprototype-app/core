@@ -160,7 +160,7 @@ class EyedEngine extends FakeEngine {
 		return this.answer;
 	}
 }
-const mcpShot = bridgeTools('browser').find((t) => t.name === 'screenshot');
+const mcpShot = bridgeTools().find((t) => t.name === 'screenshot');
 const cfgEye = { ...cfg, model: 'eye-1' };
 
 const vEye = await modelTakesImages(cfgEye);
@@ -169,7 +169,7 @@ const vNone = await modelTakesImages({ ...cfg, model: 'mystery-1' }, { timeoutMs
 check('eyes: the endpoint\'s model list says eye-1 takes images', vEye.images === true);
 check('eyes: ... and stub-1 does not', vText.images === false && /does not take images/.test(vText.why));
 check('eyes: an unlisted model is unknown, not offered', vNone.images === null && (await decideEyes(new EyedEngine(), { ...cfg, model: 'mystery-1' }, 'auto')).on === false);
-check('eyes: --vision on / off decide it; the wire engine has none', (await decideEyes(new EyedEngine(), cfg, 'on')).on === true && (await decideEyes(new EyedEngine(), cfgEye, 'off')).on === false && (await decideEyes(Object.assign(new FakeEngine(), { kind: 'wire' }), cfgEye, 'on')).on === false);
+check('eyes: --vision on / off decide it', (await decideEyes(new EyedEngine(), cfg, 'on')).on === true && (await decideEyes(new EyedEngine(), cfgEye, 'off')).on === false);
 
 const logsOn = [];
 const e6 = new EyedEngine();

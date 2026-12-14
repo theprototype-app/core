@@ -100,7 +100,7 @@ function broadcast(mode) {
 	// map is empty, so an F3-only peer's messages are byte-identical and an F3-only
 	// READER simply ignores a field it never looks at.
 	const conds = mode === 'playing' && Object.keys(myConds).length ? { conds: { ...myConds } } : {};
-	peer.send({ type: 'playmode', peerId: peer.peer.id, mode, ...conds });
+	peer.send({ type: 'playmode', mode, ...conds });
 }
 
 /** Publish our mode when it CHANGES. @param {boolean} [force] send even if unchanged */

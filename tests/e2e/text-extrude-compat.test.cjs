@@ -4,7 +4,7 @@
 // on 1.61-1.79 open on this build looking the same, building no slower and no heavier, and Bake still gives the
 // same kind of mesh. If old text looks different, the fix would be to keep the old builder path for old records.
 //
-// TWO TREES (the vector-old-peer pattern): the RELEASE is a v1.78.0 production build at OLD_APP_URL (its text
+// TWO TREES (two builds side by side): the RELEASE is a v1.78.0 production build at OLD_APP_URL (its text
 // builder is the 1.61 one: ExtrudeGeometry), the UNION is APP_URL. Without OLD_APP_URL the suite is RED (FIXTURE MISSING, rc 2):
 // the compat tier keeps the old build cached and sets it.
 //   §0 premise: the release builds an ExtrudeGeometry, the union a plain BufferGeometry with the kernel's face

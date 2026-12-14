@@ -18,7 +18,7 @@ import { setBaseVisible } from './flowRuntime';
 // Kept out of objectActions on purpose: its 'props' kind is the merge hot spot every lane
 // extends, and these two need nothing from it.
 
-/** the object flags this kind replays; each travels as `objectParameters` */
+/** the object flags this kind replays; each travels as `objectparams` */
 export const OBJECT_FLAGS = ['visible', 'castShadow', 'receiveShadow', 'renderOrder', 'frustumCulled'];
 
 /** @param {string} uuid */
@@ -60,7 +60,7 @@ function writeFlag(object, parameter, value) {
 	}
 	/** @type {any} */
 	const peer = get(peers);
-	peer?.send({ type: 'objectParameters', parameter, uuid: object.uuid, [parameter]: value });
+	peer?.send({ type: 'objectparams', parameter, uuid: object.uuid, [parameter]: value });
 	pokeScene();
 }
 

@@ -13,18 +13,17 @@ import { refProblem } from './objectRefScene.js';
 import * as THREE from 'three';
 import { objectsGroup, lockedObjects, pokeScene } from '../../stores/sceneStore.js';
 import { peers } from '../../stores/appStore.js';
-import { createGroup } from '$lib/geometries.svelte.js';
+import { createGroup, sendCreated } from '$lib/geometries.svelte.js';
 import { undoStack, undoEntry, recordObjectPresence, refusalOf } from '$lib/history';
 import { moveObjectToGroup, renameObject } from '$lib/objectActions';
 import { withWireBatch } from '$lib/wireBatch';
 import { originOf, originWorld, originPreset, setOriginFor, setOriginFromWorld, resetOrigin } from '$lib/objectOrigin';
 import { physicsShapeChanged } from '$lib/physics';
 import { lockSkip } from './lockNote.js';
-import { entryUuids, undoCount, conflictWords, personEntriesAbove, undoConflicts, UNDO_LAST_MAX, checkpointName, CHECKPOINT_MAX } from '$lib/undoLastCore.js';
-import { IMAGE_CANVAS_SCHEMA, IMAGE_LIMITS_TEXT } from './imageToolCore.js';
+import { entryUuids, undoCount, conflictWords, personEntriesAbove, undoConflicts, checkpointName } from '$lib/undoLastCore.js';
 import * as historyTool from './historyTool.js'; // 107b-int-1: static (one lazy file fewer for the export limit)
-import { isPlanCall, planTool, undoTurn, PLAN_RULE_WORDS } from './planTurn.js'; // 102b: plan first, a turn is one undo
-import { PLAN_SMALL } from '../agent/planCore.js';
+import { isPlanCall, planTool, undoTurn } from './planTurn.js'; // 102b: plan first, a turn is one undo
+import { aiTool } from '../agent/catalog/index.js';
 
 /** the tool names this module answers */
 export const ASSIST_TOOL_NAMES = ['undo_last', 'set_pivot', 'create_pivot', 'add_image'];
@@ -142,7 +141,7 @@ function createPivotTool(args) {
 	const uuid = withWireBatch(() => {
 		const made = createGroup('/group Pivot');
 		const pivot = objectOf(made);
-		if (peer) peer.send({ type: 'group', command: '/group Pivot', uuid: made });
+		sendCreated(made);
 		recordObjectPresence('create', pivot);
 		renameObject(made, name);
 		pivot.position.copy(at);
@@ -296,133 +295,10 @@ export async function assistTool(name, args, opts) {
 
 /** the assistant's OpenAI-format schemas */
 export const ASSIST_AI_TOOLS = [
-	{
-		type: 'function',
-		function: {
-			name: 'undo_last',
-			description:
-				'Take back your own last tool call (count for several, newest first). Use it whenever the person says "undo that" or "take that back": they may be talking and cannot see each call. ' +
-				'Only ever undoes YOUR calls. If someone has since changed the same objects it refuses and lists them, and nothing changes: tell the person who changed what. ' +
-				'Before a big change, save a checkpoint ({checkpoint: "before the roof"}); {restore: "before the roof"} goes back to it (up to ' +
-				CHECKPOINT_MAX +
-				' names). preview: true says what it would take back, changing nothing. redo: true brings your last undone call back (count). ' +
-				'Before a change of more than ' + PLAN_SMALL + ' objects send plan first: the person answers OK / Change / No in the tab; after OK, undo_last with no count takes back the whole turn. ' + PLAN_RULE_WORDS + ', unless an OK\'d plan lists them (plan.delete / plan.hide: uuids). ' +
-				'history: true lists this tab\'s undo steps in words (what, who, when, id). press "undo" / "redo" presses the PERSON\'s own Undo / Redo, for "undo what I did" (count, or to: a step id = undo back to here; in order only, refused over someone else\'s newer change); the first time the person is asked (needsConfirm, then call again with confirmId).',
-			parameters: {
-				type: 'object',
-				properties: {
-					count: { type: 'integer', minimum: 1, maximum: UNDO_LAST_MAX, description: 'how many of your calls to take back (default 1); with press, how many steps; with history, how many rows' },
-					preview: { type: 'boolean', description: 'true = say what this undo would take back (or why it would refuse); nothing changes' },
-					redo: { type: 'boolean' },
-					history: { type: 'boolean', description: 'true = the undo list in words, newest first: {id, what, by, ago}, and what Redo would bring back' },
-					press: { type: 'string', enum: ['undo', 'redo'], description: 'press the person\'s own Undo or Redo (their Ctrl+Z / Ctrl+Y), top of the list first' },
-					to: { type: 'string', description: 'with press: a step id from history; every step down to and including it' },
-					checkpoint: { type: 'string', maxLength: 40, description: 'save this moment under a name ("before the roof") to come back to; nothing is undone' },
-					restore: {
-						type: 'string',
-						maxLength: 40,
-						description: 'go back to a checkpoint you saved: takes back every one of your calls since it, in one call. With other people here the host is asked first (needsConfirm, then call again with confirmId)'
-					},
-					checkpoints: { type: 'boolean', description: 'true = list your checkpoints' },
-					plan: {
-						type: 'object',
-						description: 'what this turn will do; nothing changes until the person says OK. hide / delete: uuids',
-						properties: {
-							request: { type: 'string', description: 'the person\'s request in a few words' },
-							add: { type: 'array', items: { type: 'string' }, description: 'names to add' },
-							change: { type: 'array', items: { type: 'string' } },
-							hide: { type: 'array', items: { type: 'string' } },
-							delete: { type: 'array', items: { type: 'string' } },
-							clear: { type: 'boolean' },
-							shots: { type: 'integer', minimum: 0, description: 'screenshots' }
-						},
-						required: ['request']
-					},
-					confirmId: { type: 'string', description: 'with restore or press: the confirmId a needsConfirm answer gave' },
-					wait: { type: 'number', description: 'with confirmId: seconds to wait for the host\'s answer (at most 60)' }
-				}
-			}
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'set_pivot',
-			description:
-				"Set the point an object turns and scales about, without moving it: a head that nods at the neck, a lamp that tilts at its joint, a door on its hinge. After this, update_objects rotation and scale, clips and Spin nodes all turn it about that point. list_scene reports it as `pivot`.",
-			parameters: {
-				type: 'object',
-				properties: {
-					updates: {
-						type: 'array',
-						maxItems: MAX_PIVOT_UPDATES,
-						items: {
-							type: 'object',
-							properties: {
-								uuid: { type: 'string' },
-								at: { type: 'array', items: { type: 'number' }, description: '[x,y,z] world metres' },
-								local: { type: 'array', items: { type: 'number' }, description: "[x,y,z] in the object's own space" },
-								preset: { type: 'string', enum: PIVOT_PRESETS, description: 'bottom = on its footprint, center = its box, median = its vertices, world = the scene origin, children = the middle of a group' },
-								reset: { type: 'boolean', description: "true = back to the object's own centre" }
-							},
-							required: ['uuid']
-						}
-					}
-				},
-				required: ['updates']
-			}
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'create_pivot',
-			description:
-				'Make a group at a point and put objects in it, so turning the group swings them about that point: arm parts about a shoulder, several parts of a lamp about one joint. The objects stay where they are. Give the point as at (world) or local (in the group the objects are already in — the numbers list_scene shows inside it). For one object, set_pivot needs no extra group. Returns groupUuid.',
-			parameters: {
-				type: 'object',
-				properties: {
-					objects: { type: 'array', items: { type: 'string' }, maxItems: MAX_PIVOT_MEMBERS, description: 'the uuids to swing' },
-					at: { description: 'the point: [x,y,z] world metres, or "center" / "bottom" / "top" of the objects together' },
-					local: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description: 'instead of at: [x,y,z] in the space of the group the objects are in (world space at the scene root)' },
-					name: { type: 'string', description: 'the group\'s name (default "Pivot")' }
-				},
-				required: ['objects']
-			}
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'add_image',
-			description:
-				'Put an image into the shared library (Explorer) and get its hash, for texture slots (update_objects materialParams.map, set_material) and image nodes. Give exactly one source: `url` (https, the site must allow other origins), `data` (base64, also how to pass an image you generated), or `canvas` (draw one from shapes, gradients, checkers and noise: textures, signs, labels). ' +
-				'It is re-encoded here, so nothing in the file survives but its pixels. ' +
-				IMAGE_LIMITS_TEXT +
-				' One undo step; editors and admins only.',
-			parameters: {
-				type: 'object',
-				properties: {
-					url: { type: 'string', description: 'https address of a PNG, JPEG, WebP, GIF or AVIF' },
-					data: { type: 'string', description: 'the image as base64, or this part of it' },
-					chunk: {
-						type: 'object',
-						description: 'a large image in parts: every part has the same id; it is added when the last part arrives',
-						properties: { id: { type: 'string' }, index: { type: 'number' }, total: { type: 'number' } }
-					},
-					canvas: IMAGE_CANVAS_SCHEMA,
-					name: { type: 'string', description: 'the file name in the library' },
-					folder: { type: 'string', description: 'library folder, "A/B" for nested (default "Generated")' },
-					prompt: { type: 'string', description: 'a generated image: the request it was made for' },
-					source: { type: 'string', description: 'where it came from, e.g. the generator' },
-					licence: { type: 'string', description: 'its licence, e.g. CC0, "own work"' },
-					place: { type: 'boolean', description: 'also place it in the scene as a card (default false)' },
-					position: { type: 'array', items: { type: 'number' }, description: 'the card: [x,y,z] metres' },
-					height: { type: 'number', description: 'the card: height in metres' }
-				}
-			}
-		}
-	}
+	aiTool('undo_last'),
+	aiTool('set_pivot'),
+	aiTool('create_pivot'),
+	aiTool('add_image')
 ];
 
 /** the assistant's system prompt lines */

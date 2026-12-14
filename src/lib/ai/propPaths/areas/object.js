@@ -1,5 +1,5 @@
 // 107b-props (I1): area `object` — the Inspector's Identity + Object rows: name, visible, shadows, render order,
-// culling, click-through. Writes: renameObject, setObjectFlag (a `flags` undo entry + objectParameters each),
+// culling, click-through. Writes: renameObject, setObjectFlag (a `flags` undo entry + objectparams each),
 // applyShadowFlags (a group or model: every mesh inside, the update_objects rule), setPickThrough.
 import { registerArea } from '../core.js';
 import { setObjectFlag } from '$lib/multiEdit';

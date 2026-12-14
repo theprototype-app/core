@@ -50,7 +50,7 @@ h.run(async () => {
 
 	// a stale snapshot (a peer that still held the wire) and the gone socket
 	await A.page.evaluate(() => {
-		window.__tp.test.v1.nodesHandler.applyNodesSnapshot([], [{ id: 'e-n1-cn1.size', source: 'n1', target: 'cn1', targetHandle: 'size' }]);
+		window.__tp.test.v1.nodesHandler.applyNodesSnapshot({ scene: { nodes: [], edges: [{ id: 'e-n1-cn1.size', source: 'n1', target: 'cn1', targetHandle: 'size' }] } });
 	});
 	await A.page.waitForTimeout(600);
 	const healed = await edges();

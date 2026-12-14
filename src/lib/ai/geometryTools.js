@@ -41,7 +41,7 @@ import { readStoredFaces } from '$lib/meshTopology';
 import { paletteColorFor } from '$lib/palette';
 import { lockSkip } from './lockNote.js';
 import { aiCreatePhysics } from './aiPhysicsDefault.js';
-import { shapePose, checkShapes, SHAPES_MAX, SHAPE_ACTIONS } from './shapeBatchCore.js';
+import { shapePose, checkShapes } from './shapeBatchCore.js';
 import { applyShadowFlags } from './shadowFlags.js';
 import { meshOffsetLocal, orientationOf } from './orientTransform.js';
 import { frameFromNormal } from '../gizmo/gizmoFrames.js';
@@ -50,7 +50,6 @@ import { MAX_SNAPSHOT } from '../meshBudget';
 import {
 	bindSlot,
 	bindPart,
-	DIRECTION_WORDS,
 	vertexKey,
 	applySelect,
 	previewOf,
@@ -62,7 +61,7 @@ import {
 	slotOfTri
 } from './meshSelectCore.js';
 // 110-mesh-words: edges mode, selection by words, the transform op, the pick as data
-import { SELECT_MODES, SELECT_WORDS_HELP, edgeKey, meshTopo, parseSelectWords, pickByWords, describePick, parseTransform, transformPoints, softWeights, namedSetsOn, NAMED_MAX_TRIANGLES, easeSelect, easeOps, opNameHint, objectNameRefusal } from './meshWordsCore.js';
+import { SELECT_MODES, edgeKey, meshTopo, parseSelectWords, pickByWords, describePick, parseTransform, transformPoints, softWeights, namedSetsOn, NAMED_MAX_TRIANGLES, easeSelect, easeOps, opNameHint, objectNameRefusal } from './meshWordsCore.js';
 import { islandsOf } from './uvToolsCore.js';
 import { changedBlock } from '$lib/agent/narrowAnswer.js';
 import { uiStateViews } from './uiStateCore.js';
@@ -70,6 +69,7 @@ import { meshFacts } from './meshFactsCore.js'; // 110: edit_mesh {summary: true
 import { slotIndexOf } from '$lib/materialSlotsCore.js';
 import { readParts, lostPartsOf, withPart, withoutPart, renamedPart, beginPartFold, endPartFold } from '$lib/meshParts.js';
 import { partsSummary, suggestParts } from './meshPartsCore.js';
+import { aiTool } from '../agent/catalog/index.js';
 
 /** the tool names this module answers */
 export const GEOMETRY_TOOL_NAMES = ['set_geometry', 'create_lathe', 'create_tube', 'extrude_shape', 'edit_mesh', 'create_mesh', 'create_shapes', 'update_mesh', 'duplicate', 'align_objects', 'boolean_objects', 'convert_to_mesh'];
@@ -266,8 +266,6 @@ async function setLoftOne(uuid, object, current, u) {
 	const { patch, errors, warnings } = cleanParamPatch(LOFT_GTYPE, u.params);
 	if (errors.length) return { uuid, ok: false, errors };
 	if (!Object.keys(patch).length) return { uuid, ok: false, errors: ['nothing to change: give params (twist, scaleStart, scaleEnd, segments, samples, smooth, caps, closed)'] };
-	const refusal = (await import('$lib/vector/vectorActions.js')).oldPeerRefusal(core.cleanLoft({ ...current.params, ...patch }));
-	if (refusal) return { uuid, ok: false, errors: [refusal] };
 	if (!applyGeometry(uuid, patch)) return { uuid, ok: false, errors: ['the loft could not be built from those params'] };
 	const after = objectOf(uuid);
 	const p = after?.userData?.geometryParams?.params ?? {};
@@ -2008,7 +2006,7 @@ function setShading(fe, object, smooth) {
 	object.geometry.attributes.normal.needsUpdate = true;
 	/** @type {any} */
 	const peer = get(peers);
-	if (peer) peer.send({ type: 'objectParameters', parameter: 'shading', uuid: object.uuid, shading: object.userData.shading });
+	if (peer) peer.send({ type: 'objectparams', parameter: 'shading', uuid: object.uuid, shading: object.userData.shading });
 	pokeScene();
 }
 
@@ -2369,7 +2367,7 @@ async function convertToMeshTool(args) {
 /**
  * 110-arrange: `duplicate {array}` = a LIVE array on the object, the Inspector's Array section: drawn copies whose
  * count, spacing and shape stay editable (update_objects {array} / {makeReal: true} edit it and turn it into objects).
- * `shape` is taken for `mode`; null removes the array. One undo step; the ordinary objectParameters message.
+ * `shape` is taken for `mode`; null removes the array. One undo step; the ordinary objectparams message.
  * @param {any} source @param {any} args
  */
 async function liveArrayTool(source, args) {
@@ -2757,428 +2755,22 @@ export async function geometryTool(name, args, createBase, opts) {
 
 // ---- schemas (the shared registry: the assistant and every agent get these) -------------------------
 
-const V3 = { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 };
-const V2 = { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 };
-/** where a created shape goes — create_objects' fields */
-/** diorama2: a vertex colour: [r, g, b] or a hex string */
-const VCOLOR = { anyOf: [{ type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 }, { type: 'string', description: '#rrggbb' }] };
-const COLOR_SPACE = { type: 'string', enum: ['srgb', 'linear'], description: 'how [r, g, b] colors numbers are meant: "srgb" (default — like a colour picker, as material colours are) or "linear"; hex is always sRGB' };
 
-const PLACE = {
-	name: { type: 'string' },
-	position: V3,
-	rotation: { ...V3, description: 'Euler radians' },
-	scale: V3,
-	color: { type: 'string', description: 'hex #rrggbb' },
-	parentUuid: {
-		type: 'string',
-		description: 'uuid of a group (or any object, not a light or camera) to nest under — position / rotation / scale AND the shape\'s own points are then LOCAL to it (no position = its origin), so the part moves and turns with it. A uuid that is not in the scene is an error and nothing is made'
-	},
-	physics: { type: 'string', enum: ['static', 'dynamic'], description: 'default static' },
-	castShadow: { type: 'boolean', description: 'cast a shadow (on by default)' },
-	receiveShadow: { type: 'boolean', description: 'shadows fall on it (on by default)' }
-};
-const SELECT = {
-	type: 'object',
-	description:
-		'which part of the mesh, in its OWN (local) space; filters AND together. mode "faces" (default), "vertices" or "edges" (the real edges: a quad\'s diagonal is not one). indices = face / vertex / edge numbers from a preview (edit_mesh with ops: []; on a slot list each face says its slot); normal = a direction ([x,y,z] or a word: ' + DIRECTION_WORDS + ') within angle degrees (default 30; in edges mode: the edges of the faces facing that way); box = {min, max} (an edge: both ends inside); slot = the faces one material slot draws (index, id or name); part = the faces of a named part; all: true. Then the ' + SELECT_WORDS_HELP + '. They apply in this order: the filters, linked, loop / ring, border, grow, shrink, invert',
-	properties: {
-		mode: { type: 'string', enum: SELECT_MODES },
-		indices: { type: 'array', items: { type: 'integer' } },
-		normal: { description: '[x, y, z] or top | bottom | front | back | right | left (local +y -y +z -z +x -x)' },
-		angle: { type: 'number', description: 'degrees, default 30' },
-		box: { type: 'object', properties: { min: V3, max: V3 } },
-		slot: { type: ['integer', 'string'], description: 'faces of this material slot (index, id or name)' },
-		part: { type: 'string' },
-		all: { type: 'boolean' }
-	}
-};
 
-/** fw-mesh-tools T3: edit_mesh's select may be a list of selects (their union) */
-// edit-mesh-hints: a word ("top") and a list of numbers pass the schema too, so the tool reads or refuses them itself
-const SELECT_OR_LIST = { ...SELECT, type: ['object', 'array', 'string'], items: {} };
 
 export const GEOMETRY_AI_TOOLS = [
-	{
-		type: 'function',
-		function: {
-			name: 'set_geometry',
-			description:
-				'Reshape existing objects in place (they keep uuid, transform, material and flows): change a primitive\'s params (the keys list_scene shows under geometry, e.g. {width, height, depth} for a Box (plus {radius, radiusSegments} to round its edges and corners: a rounded box, saved as two numbers), {radiusTop, radiusBottom, height, radialSegments} for a Cylinder, {segments, phiLength} for a Lathe, {depth, bevel} for an extrusion), or its TYPE (box → Cylinder) with params on top of the new type\'s defaults. A tube (create_tube) takes path, radius / radii, closed. A 3D text (create_text) takes its text fields as params (text, font, size, depth, bevel, align, maxWidth, anchor, color …). An object whose vertices were hand-edited refuses unless force: true (the rebuild replaces those edits). Up to ' +
-				MAX_UPDATES +
-				' objects per call, one undo step.',
-			parameters: {
-				type: 'object',
-				properties: {
-					updates: {
-						type: 'array',
-						maxItems: MAX_UPDATES,
-						items: {
-							type: 'object',
-							properties: {
-								uuid: { type: 'string' },
-								type: { type: 'string', enum: TYPE_TARGETS, description: 'change the primitive type in place' },
-								params: { type: 'object', description: 'param name → value; sizes from 0.001 m to 1 km (the same for every primitive), segment counts to their range' },
-								path: { type: 'array', items: V3, description: 'tubes: a new path in the space the tube lives in (the scene, or its group)' },
-								radius: { type: 'number', description: 'tubes: one radius for every point' },
-								radii: { type: 'array', items: { type: 'number' }, description: 'tubes: one radius per point' },
-								closed: { type: 'boolean', description: 'tubes: join the ends' },
-								radialSegments: { type: 'integer', description: 'tubes: 3-32' },
-								force: { type: 'boolean', description: 'rebuild even though the vertices were hand-edited' }
-							},
-							required: ['uuid']
-						}
-					}
-				},
-				required: ['updates']
-			}
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'create_lathe',
-			description:
-				'A lathed (turned) object, always ROUND — vase, bowl, bottle, column, lamp shade: revolve a 2D profile around the Y axis. profile = [[radius, height], …] from bottom to top (radius ≥ 0; start and end at radius 0 to close the bottom / top). Editable afterwards with set_geometry (segments, phiLength). Returns the uuid.',
-			parameters: {
-				type: 'object',
-				properties: {
-					profile: { type: 'array', items: V2, minItems: 2, maxItems: PROFILE_MAX_POINTS, description: '[[radius, height], …] in metres' },
-					segments: { type: 'integer', description: 'around the axis, 3-128 (default 12; 32+ looks round)' },
-					phiStart: { type: 'number', description: 'radians' },
-					phiLength: { type: 'number', description: 'radians, default 2π (a full turn)' },
-					on: { type: 'object', description: 'a SIDE VIEW reference: {reference, axis, size, snap} as screenshot {reference} answered it; profile is then PICTURE PIXELS along one side of the outline and axis the x pixel it turns about. It stands on the picture at its scale; no position or rotation. snap: true moves each point onto the nearest edge' },
-					...PLACE
-				},
-				required: ['profile']
-			}
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'create_tube',
-			description:
-				'A ROUND tube through 3D points, from a radius and no profile — pipe, cable, handrail, tentacle (a profile of your own carried along a path is create_loft mode sweep). path = [[x, y, z], …] in SCENE space, or in the group\'s own space with parentUuid (the object is placed at the path\'s centre); radius for all points or radii per point (tapers). ring = a closed ring from a few numbers, no point list. Editable with set_geometry (path, radii, closed). Returns the uuid.',
-			parameters: {
-				type: 'object',
-				properties: {
-					path: { type: 'array', items: V3, minItems: 2, maxItems: TUBE_MAX_POINTS },
-					ring: { type: 'object', description: 'no path: shape, size, at, axis, flatten. shape = ellipse | superellipse | roundedRect; size [w, h]; at = centre [x, y, z]; axis = its normal x | y | z (default z); flatten 0-0.9 = flat top; corner (roundedRect), power (superellipse)' },
-					tubularSegments: { type: 'integer', description: 'samples along the path' },
-					radius: { type: 'number', description: 'metres, default 0.05' },
-					radii: { type: 'array', items: { type: 'number' }, description: 'one radius per path point' },
-					closed: { type: 'boolean', description: 'a loop (3+ points)' },
-					radialSegments: { type: 'integer', description: '3-32, default 8' },
-					name: { type: 'string' },
-					color: { type: 'string', description: 'hex #rrggbb' },
-					parentUuid: { type: 'string', description: "uuid of a group to nest under — path points are then LOCAL to that group, so the tube moves and turns with it" },
-					physics: { type: 'string', enum: ['static', 'dynamic'] },
-					castShadow: PLACE.castShadow,
-					receiveShadow: PLACE.receiveShadow
-				}
-			}
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'extrude_shape',
-			description:
-				'A SOLID with thickness from a 2D outline — sign, letter, floor plan, gear, cookie (a flat 2D shape or an SVG is create_vector): points = [[x, y], …] (x right, y up), extruded along +Z by depth and centred on it, so it stands upright facing +Z (rotate [-1.5708, 0, 0] to lay it flat). holes = outlines cut through it (a window, the inside of an O). bevel rounds the edges. Editable with set_geometry (depth, bevel …). Returns the uuid.',
-			parameters: {
-				type: 'object',
-				properties: {
-					points: { type: 'array', items: V2, minItems: 3, maxItems: OUTLINE_MAX_POINTS },
-					holes: { type: 'array', items: { type: 'array', items: V2 }, maxItems: OUTLINE_MAX_HOLES },
-					depth: { type: 'number', description: 'metres, default 0.2' },
-					bevel: {
-						description: 'true, or {thickness, size, segments}',
-						anyOf: [{ type: 'boolean' }, { type: 'object', properties: { thickness: { type: 'number' }, size: { type: 'number' }, segments: { type: 'integer' } } }]
-					},
-					curveSegments: { type: 'integer', description: '1-32' },
-					on: { type: 'object', description: '{reference, size, snap} as screenshot {reference} answered it: points and holes are then that picture\'s PIXELS (x right, y down) and the slab lies on the picture, in its frame and scale; no position or rotation. snap: true moves each point onto the nearest edge' },
-					...PLACE
-				},
-				required: ['points']
-			}
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'edit_mesh',
-			description:
-				'Model an existing mesh like Edit Mesh does: run ops on a selection of its faces, edges or vertices. Face ops: extrude {distance}, inset {distance m, or amount 0-1}, move {distance} along the normal, bevel {width, segments, profile}, subdivide (each quad into four, flat; repeat for more), subdivide_smooth {levels 1-3} (Catmull-Clark on the picked faces; select all for the whole mesh), bisect {point, normal, clear: below|above, fill} (cut the picked faces, or with no select all of them, with a plane in the object\'s local coordinates (as the preview reports them); clear removes the side behind the normal (below = inner) or in front (above = outer), fill closes the cut), delete, flip, duplicate {offset: [x, y, z], or distance along the normal} (a copy of the picked faces, set off by that; it stays selected), separate (the picked faces leave the mesh as a new object: created {uuid, name}), knife {points: [[x, y, z], ...], along: "x" | "y" | "z", or normal: [x, y, z]} (cuts new edges along a line of 2-20 object-local points, looked at along that direction: everything the line crosses from there is cut, the far side too; its own select or only_selected: true = those faces alone; nothing is removed), loop_cut {cuts 1-20, amount = where one cut sits 0-1} three ways: around: "x" | "y" | "z" = edge loops that go AROUND that axis of the object, through every picked quad whose edges run along it (no select = the whole mesh; "three loop cuts around the arm" = {op: "loop_cut", around: "x", cuts: 3} on an arm long in x), through: n = loops that cross edge number n and its ring, or neither = Edit Mesh\'s own Loop cut, which slices each quad of the loop through the picked quad across the way the loop runs (across = the other loop). The new band stays selected, and select {mode: "edges", newLoop: n} picks the n-th new loop (0 first, from the low end of the axis) for the next op, bridge {cuts 0-20, twist, invert} (two separate picked pieces joined by a tunnel), solidify {distance} (the picked surface gets a back that far in, - = out). Whole mesh, no select needed: symmetrize {axis x|y|z, keep + | -} (mirror one half onto the other), merge {distance} (vertices closer than that, default 0.001 m), recalc_normals (point every shell outward), triangulate, quads (pair triangles into quads), shading {smooth} (true = rounded, false = flat), repair {distance} (weld, drop slivers, fix normals; answers report: what changed + health), subdivision {levels 0-3, uv, apply} (the smooth surface drawn over this cage; 0 = off; apply: true makes it the mesh), modifier {type: mirror {axis, merge m, clip} | bevel {width, segments 1-6, from: angle (angle 30) | sharp (marked edges) | all} | solidify {distance = thickness, amount -1 in..1 out, even}; at: stack position (replace); remove; apply} (a live stack over the mesh, under the subdivision; apply makes it the mesh), derive_marks {from: angle {angle 30} = sharp edges | uv_islands = seams | sharp = crease the sharp}. Vertex ops: weld (to their centre), move {offset [x,y,z]}, shear {axis, along, amount, pivot} (also on faces: x += amount * (y - pivot.y) for axis x along y, in orientation), smooth {factor, iterations}, dissolve, bevel {width}, delete, connect (2 vertices), create_face (3-4 vertices). Edge ops (select mode "edges"): bevel {width in metres, segments 1-8, profile: 0 flat, about 0.3 round, - hollow} (the edge becomes a strip; edges sharing vertices bevel as ONE mitered run: "bevel the top edges" = select {mode: "edges", normal: "top"}; a cylinder\'s top rim = select {mode: "edges", border: "top"}), dissolve (remove an edge between two flat faces), slide {factor -1..1} (a loop along the edges either side), extrude {distance} (a border edge grows a strip), subdivide (a vertex at the middle), fill (close the hole the picked border edges ring), delete (the faces along them), crease {amount 0-1} (how tight a Subdivision surface keeps them), mark {sharp, seam: true | false}. Every mode: transform {scale: n or [x,y,z], rotate: {axis, angle in degrees}, offset [x,y,z], along: "normals" with distance, pivot: "center" (of the picked vertices, the default) | "origin" | [x,y,z]} moves the picked elements\' vertices: scale, then rotate, then the shifts ("pull the ring out" = scale [1, 1.5, 1.5] on a loop around x). A transform with falloff (a radius in metres, or {radius, curve: smooth | linear | sharp | root | sphere | constant, connected: true = along the edges}) is a SOFT move: the vertices around the pick go part of the way (soft = how many). play: true or {seconds (2), speed (1), step: true = wait for each Step} plays the ops in the person\'s view over time, one step per op (moves and transforms animate, extrude / inset appear at once; the mesh is the end shape at once: one undo step); play: "pause" | "resume" | "slower" | "faster" | "step" | "skip" | "replay" | "stop" (no ops) steers it, as the person\'s bar does. An op without its own select goes on with what the previous op left selected (after extrude / inset / move / flip / transform: the same faces; after a loop cut: the new band; after an edge extrude / slide / subdivide: the new edges), like Edit Mesh; otherwise the select is read again on the mesh as it is at that op (indices too). Call with ops: [] first to preview faces / vertices: each a count, a summary (faces by direction, the box) and 20 rows (index, normal, centre); limit (up to 100) and from page the rows; with a select it answers picked: what the select picks as data ({count, summary, items (20; limit up to 100, from = the next page), more, next}, its bounds (local and world), area or length, and the closed loops and open chains its edges or rim form). An edit answers changed: the faces / vertices / triangles and the world bounds before and after; read that to check the result, and take a picture only when looks matter. Afterwards the object counts as hand-edited (set_geometry then needs force). One undo step per call, all or nothing: when an op fails, the ops before it are taken back (onError: "skip" takes back that op alone, goes on and names it in skipped). NAMED PARTS (a selection saved on the mesh under a name, not a material: a face can be in several; vertices and edges of a part are those of its faces): {name, select} saves the faces the select picks (how: "replace" (default) | "add" | "remove"), {name, rename} renames, {forget: name} drops one, {parts: "suggest"} = the app\'s own guess (shells, else the regions creases bound, left / right by the mirror; nothing saved). select {part: name} works in every select (edit_mesh, set_material faces). Faces an op makes from a part\'s faces join it (inset, extrude, subdivide, bevel, loop cut), deleted ones leave it, an undo brings it back; an edit that does not carry parts (simplify, an older app) leaves partsLost, said in the preview. The preview (no select) lists parts {name, faces, triangles, area, bounds} and a slot list\'s slotNames. A named material slot is a part too (select {slot}). In the person\'s own tab (the connector), session works in THEIR Edit Mesh so they watch it: "open" opens Edit Mesh on the object in the select\'s mode (faces, edges or vertices), lights each op\'s pick as their own pick is lit, runs the op, leaves what it made selected and stays open (ops: [] = open it and show the pick); "keep" is the same, and with no select the ops start from what the PERSON has picked; "close" does the same and then presses Done (the session = one undo step; close alone = Done). select {picked: true, ...} = their pick (ui_state.editing shows it) as the start of the other words, e.g. {picked: true, grow: 1}. keepMode (on unless false) = their Edit Mesh stays in the mode THEY chose (an op in another mode runs; nothing lit or switched there); view: faces | edges | vertices = the mode tab it shows. The answer carries session {open, object, mode, picked, counts}. Refused, with nothing changed, while they play, wear a headset, drag or have Edit Mesh open on another object. Without session (and for the local agent) the edit is made without opening Edit Mesh. ' +
-				'summary: true answers what the mesh is MADE OF as facts, no lists: counts, quads / triangles / n-gons, size, area, faces by direction with their area, closed edge loops and face rings (where each lies), open borders, loose vertices (on a neighbouring face\'s edge: that face was not cut), sharp edges, pieces, symmetry, parts by name, shading. With ops it is the mesh AFTER them, in the same answer: use it in place of the full preview or a picture; every edit\'s answer also carries changed (size, box and counts before and after). A wrong extrude that is not your own last call (undo_last takes that back): describe_node_types {recipe: "undo-extrude"}. A select given as a direction word ("top") or a list of numbers, and ops given as one op object, are read as {normal}, {indices} and a list of one; the answer\'s read says so.',
-			parameters: {
-				type: 'object',
-				properties: {
-					object: { type: 'string', description: 'the mesh uuid' },
-					summary: { type: 'boolean' }, // 110: said in the description (the listing's 600 bytes)
-					onError: { enum: ['stop', 'skip'] }, // fw-mesh-tools T4: said in the description
-					select: SELECT_OR_LIST,
-					// 110-mesh-words: a preview's page (the listing allowance keeps their words in the description above)
-					from: { type: 'integer' },
-					limit: { type: 'integer' },
-					// 110-named-parts: save / rename / forget a part, the app's guess (words in the description above)
-					name: { type: 'string' },
-					how: { enum: ['replace', 'add', 'remove'] },
-					rename: { type: 'string' },
-					forget: { type: 'string' },
-					parts: { enum: ['suggest'] },
-					// 110-mesh-session: the person's own Edit Mesh (said in the description)
-					session: { enum: SESSION_WORDS },
-					keepMode: { type: 'boolean' }, // fw-mesh-tools T1: said in the description
-					view: { enum: VIEW_WORDS },
-					// 110-live-edits: the ops played over time (said in the description)
-					play: {},
-					ops: {
-						type: ['array', 'object'], // edit-mesh-hints: one op object is read as a list of one
-						maxItems: MAX_OPS,
-						items: {
-							type: ['object', 'string'], // a bare word reaches the tool, whose refusal shows the op object
-							properties: {
-								op: { type: 'string', enum: ALL_MESH_OPS },
-								select: SELECT_OR_LIST,
-								distance: { type: 'number' },
-								amount: { type: 'number' },
-								width: { type: 'number' },
-								segments: { type: 'integer' },
-								profile: { type: 'number', description: '-1..1' },
-								direction: { type: 'string', enum: ['out', 'in'] },
-								offset: V3,
-								orientation: { description: '"local" | "world" | "normal" | {face}. The frame of a vertex move\'s offset or a shear: normal = Z along the pick\'s normal; a face as in update_objects.' },
-								factor: { type: 'number' },
-								iterations: { type: 'integer' },
-								levels: { type: 'integer', minimum: 0, maximum: 3, description: 'subdivide_smooth, subdivision' },
-								// mesh-ai-subdiv: subdivision {levels, uv, apply} (said in the description)
-								uv: { enum: ['linear', 'smooth'] },
-								apply: { type: 'boolean' },
-								point: { ...V3, description: 'bisect: a point on the plane (object-local)' },
-								normal: { ...V3, description: 'bisect: the plane normal (object-local); knife: the view direction' },
-								clear: { type: 'string', enum: ['inner', 'outer', 'below', 'above'], description: 'bisect: remove the side behind (inner = below) or in front of (outer = above) the normal' },
-								fill: { type: 'boolean', description: 'bisect: close the cut with a face (with clear)' },
-								only_selected: { type: 'boolean' },
-								cuts: { type: 'integer' },
-								across: { type: 'boolean' },
-								// 110-mesh-words: loop_cut {around | through}, transform {scale, rotate, pivot, along} (said in the description)
-								around: { enum: ['x', 'y', 'z'] },
-								through: { type: 'integer' },
-								scale: {},
-								rotate: { type: 'object' },
-								// transform's pivot and along; shear (#830) reads the same two: along x | y | z, pivot "center" or [x,y,z]
-								pivot: {},
-								along: { enum: ['normals', 'x', 'y', 'z'] },
-								points: { type: 'array', items: V3 },
-								// 110-live-edits: transform's soft move (said in the description)
-								falloff: {},
-								twist: { type: 'integer' },
-								invert: { type: 'boolean' },
-								axis: { enum: ['x', 'y', 'z'] },
-								keep: { enum: ['+', '-'] },
-								// fw-mesh-features stage 3: mark {sharp, seam}, derive_marks {from, angle} (said in the description)
-								sharp: { type: 'boolean' },
-								seam: { type: 'boolean' },
-								from: { enum: ['angle', 'uv_islands', 'sharp', 'all'] },
-								angle: { type: 'number' },
-								// modifier-stack: the `modifier` op (said in the description)
-								type: { enum: MODIFIER_KINDS },
-								at: { type: 'integer' },
-								remove: { type: 'boolean' },
-								merge: { type: 'number' },
-								clip: { type: 'boolean' },
-								even: { type: 'boolean' }
-							},
-							required: ['op']
-						}
-					}
-				},
-				required: ['object']
-			}
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'align_objects',
-			description:
-				'Line objects up or space them evenly on one WORLD axis (x right, y up, z towards the front), by their bounds, like the Inspector\'s Arrange: align = every object\'s min / center / max edge to the same line (default the group\'s own bounds; to = an object they line up WITH, which stays); distribute = 3+ objects evenly by centers or by equal gaps, the two outermost staying. along = a line at ANY angle instead of an axis: a wall\'s uuid (its length, turned with it) or {from, to}; the objects stand in a row on one side (side: front = the wall\'s own +Z face, back, on, or toward [x, z]; default the side they are on now), gap metres off its face, spread even over its length (or metres centre to centre, or keep), keeping their order; the answer gives the line, the distance out and the steps between neighbours, so check those numbers. drop: true then rests each on the surface below it (alone: drop only). Rotated and nested objects are measured by their world bounds. One undo step.',
-			parameters: {
-				type: 'object',
-				properties: {
-					objects: { type: 'array', items: { type: 'string' }, description: 'the uuids' },
-					axis: { type: 'string', enum: ['x', 'y', 'z'] },
-					edge: { type: 'string', enum: ['min', 'center', 'max'], description: 'align: default center' },
-					to: { type: 'string', description: 'align: line up with this object (it stays)' },
-					distribute: { type: 'string', enum: ['centers', 'gaps'] },
-					along: { description: 'a wall uuid, or {from: [x, z], to: [x, z]}' },
-					side: { description: '"front" / "back" / "on", or toward [x, z]' },
-					gap: { type: 'number', description: 'metres off the face (0.02)' },
-					spread: { description: '"even" / "keep" / metres' },
-					drop: { type: 'boolean' }
-				},
-				required: ['objects']
-			}
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'boolean_objects',
-			description:
-				'Combine two MESH objects like Mesh ▸ Boolean (two vector shapes combine as a Shape op and stay vector shapes): subtract = cut the cutter out of the object (a window out of a wall), union = one solid, intersect = only where they overlap. The object keeps its uuid and first material; the cutter is deleted unless keepCutter. Closed meshes give clean results (the answer says closed: true / false and counts open edges). Edit Mesh open on either is Done first (its edits kept). One undo step brings both back.',
-			parameters: {
-				type: 'object',
-				properties: {
-					object: { type: 'string', description: 'the mesh that keeps the result' },
-					cutter: { type: 'string' },
-					op: { type: 'string', enum: ['union', 'subtract', 'intersect'] },
-					keepCutter: { type: 'boolean' }
-				},
-				required: ['object', 'cutter', 'op']
-			}
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'convert_to_mesh',
-			description:
-				'Merge a group, or two or more objects, into ONE new mesh like Convert to mesh: shapes baked where they stand, every material kept as a slot, the originals deleted (a new uuid; rigged models are refused). Needed before edit_mesh or a boolean on a group. One undo step.',
-			parameters: {
-				type: 'object',
-				properties: { objects: { type: 'array', items: { type: 'string' }, description: 'one group, or the objects to merge' }, name: { type: 'string', description: 'the new mesh\'s name (default: the first object\'s name)' } },
-				required: ['objects']
-			}
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'create_mesh',
-			description:
-				'A mesh from RAW vertices and faces, for a shape no other tool makes (a pane, a roof, a rock, a hull): vertices [[x, y, z], …] and faces [[i, j, k] or [i, j, k, l] …] (indices into vertices, counter-clockwise seen from outside; polygons of up to 32 corners are fanned, so keep them convex), optional uvs (one [u, v] per vertex; without them it is unwrapped at its sharp edges, unwrap: false skips that). Up to ' +
-				MESH_MAX_VERTICES +
-				' vertices and ' +
-				MESH_MAX_FACES +
-				' faces; normals are computed (smooth: true for smooth shading, flatShading: true for hard facets). Colour it as you make it: materials [{color, roughness, metalness, …}] (up to ' +
-				MESH_MAX_MATERIALS +
-				' slots) with faceMaterials [slot per face, same order as faces] for parts in different colours; or colors (one per vertex: [r, g, b] 0-1 meant as sRGB, the way a colour picker or a hex code means them, or a "#rrggbb" string; colorSpace: "linear" takes the numbers as linear) for a painted gradient — they multiply the material colour, which is white when you give colors and no color. Material slots last through edit_mesh; vertex colours last only while an edit keeps the vertex count. subdivide: 1 or 2 smooths it (Catmull-Clark: a box of six quads becomes a rounded pebble, a few quads become a soft organic shape; each level about four times the faces, checked against the caps). Edit it afterwards with edit_mesh, or send new vertices with update_mesh. Returns the uuid.',
-			parameters: {
-				type: 'object',
-				properties: {
-					vertices: { type: 'array', items: V3, maxItems: MESH_MAX_VERTICES },
-					faces: { type: 'array', items: { type: 'array', items: { type: 'integer' } }, maxItems: MESH_MAX_FACES },
-					uvs: { type: 'array', items: V2 },
-					unwrap: { type: 'boolean' },
-					smooth: { type: 'boolean' },
-					flatShading: { type: 'boolean', description: 'true = one flat normal per triangle (low-poly look)' },
-					colors: { type: 'array', items: VCOLOR, maxItems: MESH_MAX_VERTICES, description: 'one colour per vertex, in the order of vertices: [r, g, b] (0-1, sRGB unless colorSpace is "linear") or "#rrggbb"' },
-					colorSpace: COLOR_SPACE,
-					materials: {
-						type: 'array',
-						minItems: 1,
-						maxItems: MESH_MAX_MATERIALS,
-						description: 'material slots faceMaterials points into',
-						items: {
-							type: 'object',
-							properties: {
-								color: { type: 'string', description: 'hex like "#aa6633"' },
-								roughness: { type: 'number', minimum: 0, maximum: 1 },
-								metalness: { type: 'number', minimum: 0, maximum: 1 },
-								opacity: { type: 'number', minimum: 0, maximum: 1 },
-								emissive: { type: 'string', description: 'hex glow colour' },
-								emissiveIntensity: { type: 'number', minimum: 0, maximum: 100 },
-								name: { type: 'string' }
-							}
-						}
-					},
-					faceMaterials: { type: 'array', items: { type: 'integer', minimum: 0 }, maxItems: MESH_MAX_FACES, description: 'the materials slot of each face (0 = the first), one per face' },
-					subdivide: { type: 'integer', minimum: 0, maximum: 2, description: 'smooth the mesh 1 or 2 levels (Catmull-Clark); smooth shading follows unless smooth: false' },
-					...PLACE
-				},
-				required: ['vertices', 'faces']
-			}
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'duplicate',
-			description:
-				'Copy an object you built (its children, materials, behaviour and physics come along; nothing is resent): count copies stepping by offset [x, y, z] metres in its parent\'s space (default: a row to the side), or mirror "x"|"y"|"z" = the mirror image across that plane through the PARENT\'s centre (in a group: its centre line — a left arm or ear becomes the right one; at the scene root: the world\'s), its triangles re-wound so normals stay right (Box and even-segment round shapes keep their params). parentUuid nests the copies (they keep their place in the world). One undo step; everyone sees it. For tens to hundreds of copies spread over a terrain or mesh, use scatter with source: <uuid>.',
-			parameters: {
-				type: 'object',
-				properties: {
-					uuid: { type: 'string', description: 'the object to copy' },
-					count: { type: 'integer', minimum: 1, maximum: DUPLICATE_MAX, description: 'copies (default 1)' },
-					offset: { ...V3, description: '[x, y, z] metres between copies in the parent\'s space; with mirror it moves the mirror image (default [0, 0, 0])' },
-					mirror: { type: 'string', enum: ['x', 'y', 'z'], description: 'the axis the mirror flips: x makes a left part the right one' },
-					parentUuid: { type: 'string', description: 'a group (or any object) to put the copies in' },
-					name: { type: 'string', description: 'the copies\' name (numbered when several)' },
-					array: { type: 'object', description: 'a LIVE array instead: {mode line/grid/circle/path, count, step, ...}; null removes' }
-				},
-				required: ['uuid']
-			}
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'update_mesh',
-			description:
-				'New data for a mesh create_mesh made, by uuid, as ONE undo step: mode "replace" sends every vertex and face again (the same fields and caps as create_mesh, subdivide included); mode "patch" replaces vertices from offset on (vertices[0] lands on index offset) and keeps the faces — for moving part of a mesh made in this tab (after a reload, send "replace"). uvs/colors patch the same way. Primitives use set_geometry; to model any mesh use edit_mesh.',
-			parameters: {
-				type: 'object',
-				properties: {
-					uuid: { type: 'string' },
-					mode: { type: 'string', enum: ['replace', 'patch'] },
-					offset: { type: 'integer', minimum: 0, description: 'patch: the first vertex index the new vertices replace' },
-					vertices: { type: 'array', items: V3, maxItems: MESH_MAX_VERTICES },
-					faces: { type: 'array', items: { type: 'array', items: { type: 'integer' } }, maxItems: MESH_MAX_FACES },
-					uvs: { type: 'array', items: V2 },
-					colors: { type: 'array', items: VCOLOR, maxItems: MESH_MAX_VERTICES, description: 'as create_mesh: [r, g, b] (sRGB unless colorSpace is "linear") or "#rrggbb" per vertex' },
-					colorSpace: COLOR_SPACE,
-					faceMaterials: { type: 'array', items: { type: 'integer', minimum: 0 }, maxItems: MESH_MAX_FACES },
-					smooth: { type: 'boolean' },
-					subdivide: { type: 'integer', minimum: 0, maximum: 2 }
-				},
-				required: ['uuid', 'vertices']
-			}
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'create_shapes',
-			description:
-				'Make up to ' +
-				SHAPES_MAX +
-				' shapes in ONE call and ONE undo step: shapes = [{action: "mesh", mesh: {…create_mesh\'s fields…}}, {action: "lathe", lathe: {…}}, …] with action one of ' +
-				Object.keys(SHAPE_ACTIONS).join(', ') +
-				' (the same fields as create_mesh / create_lathe / extrude_shape / create_tube, parentUuid included). Every entry is checked first and nothing is made if one is wrong (the error names its index, shapes[3]); the uuids come back in the order given.',
-			parameters: {
-				type: 'object',
-				properties: {
-					shapes: {
-						type: 'array',
-						minItems: 1,
-						maxItems: SHAPES_MAX,
-						items: {
-							type: 'object',
-							properties: {
-								action: { type: 'string', enum: Object.keys(SHAPE_ACTIONS) },
-								...Object.fromEntries(Object.entries(SHAPE_ACTIONS).map(([a, tool]) => [a, { type: 'object', description: tool + '\'s fields' }]))
-							},
-							required: ['action']
-						}
-					}
-				},
-				required: ['shapes']
-			}
-		}
-	}
+	aiTool('set_geometry'),
+	aiTool('create_lathe'),
+	aiTool('create_tube'),
+	aiTool('extrude_shape'),
+	aiTool('edit_mesh'),
+	aiTool('align_objects'),
+	aiTool('boolean_objects'),
+	aiTool('convert_to_mesh'),
+	aiTool('create_mesh'),
+	aiTool('duplicate'),
+	aiTool('update_mesh'),
+	aiTool('create_shapes')
 ];
 
 /** a short block for the assistant's system prompt */

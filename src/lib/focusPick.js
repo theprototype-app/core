@@ -1,7 +1,7 @@
 // 77 L1 — TAP TO FOCUS: arm a pick for a camera, click (or tap) the picture, and that camera
 // keeps the clicked point sharp — the point is stored in the hit object's LOCAL frame, so focus
 // follows the object as it (or the camera) moves. Alt-click (or `distanceOnly`) sets a plain
-// distance instead. The write goes through setCameraFor (props undo + objectParameters), so
+// distance instead. The write goes through setCameraFor (props undo + objectparams), so
 // every peer's DOF follows; the arm itself is LOCAL.
 import { writable, get } from 'svelte/store';
 import * as THREE from 'three';

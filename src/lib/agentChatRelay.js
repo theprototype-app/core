@@ -7,15 +7,14 @@
 // The rules (they hold whatever a peer sends):
 //   - the sender is the connection: a `from` that is not the connection's id is refused, never rewritten;
 //   - both ends are agents by the host's own admission record, both linked to the host, neither muted;
-//   - both ends announced the `af` capability on their own link to the host: a page that did not is never sent a copy;
 //   - whole text only: nothing but id, chatId, to, text, replyTo and ownerAnswer is copied;
 //   - 30 a minute per sender, 120 a minute per target; over = dropped; a window ends with time, not with a link;
-//   - REFUSAL NOTICE: a well-formed request from a sender that may use the path (an agent, announced, not muted),
+//   - REFUSAL NOTICE: a well-formed request from a sender that may use the path (an agent, not muted),
 //     refused for anything about the target, is answered with `{type, id, refused: 'unreachable'}`: one fixed word for every cause (nothing about
 //     the other page), counted in the sender's window; over that window = no notice. The sender believes it only
 //     on its link to the host it joined (acceptRefusal);
-//   - the receiver believes `relayed` only on an agent page, on its link to the host it joined, when that host
-//     announced `af`, and for a sender its session list marks as an agent (acceptRelayed).
+//   - the receiver believes `relayed` only on an agent page, on its link to the host it joined,
+//     and for a sender its session list marks as an agent (acceptRelayed).
 
 /** forwarded messages one sender may ask for in a minute (the inbox's own AGENT_RATE_MAX) */
 export const RELAY_PER_SENDER = 30;
@@ -51,7 +50,6 @@ const low = (v) => String(v ?? '').toLowerCase();
  * @property {(id: string) => boolean} isAgent by the host's admission record
  * @property {(id: string) => boolean} linked an open link from the host to that peer
  * @property {(id: string) => boolean} muted host Mute in the agent chat, or a muted connector
- * @property {(id: string) => boolean} announced that peer announced the `af` capability on its link to the host
  */
 
 /**
@@ -101,7 +99,6 @@ export function createChatRelay(facts, now = Date.now) {
 		if (data.ownerAnswer !== undefined && !ANSWERS.has(data.ownerAnswer)) return no('shape');
 		// the sender may use the path at all (nobody else is ever answered)
 		if (!facts.isAgent(from)) return no('not an agent');
-		if (facts.announced?.(from) !== true) return no('sender older');
 		// a sender the host muted is not answered either
 		if (facts.muted(from)) return no('muted');
 		const t = now();
@@ -118,8 +115,6 @@ export function createChatRelay(facts, now = Date.now) {
 		if (!facts.isAgent(to)) return told('not an agent');
 		if (facts.muted(to)) return told('muted');
 		if (!facts.linked(to)) return told('target not linked');
-		// only between pages that announced it (asked of the host's own record of each link; absent = no)
-		if (facts.announced?.(to) !== true) return told('target older');
 		const got = recent(byTarget, to, t);
 		if (got.length >= RELAY_PER_TARGET) return told('target rate');
 		if (!byTarget.has(to) && !room(byTarget, t)) return told('busy');
@@ -170,16 +165,16 @@ export function hostsSession(f) {
 
 /**
  * THE RECEIVER's rule for a hop-2 message: who it is from, or null (drop it). Believed only on an AGENT page, on
- * the link to the host this page joined, when that host announced `af`, for a sender this page's session list
+ * the link to the host this page joined, for a sender this page's session list
  * marks as an agent and that is neither that host nor this page; addressed to this page or to "agents".
  * @param {string} connPeer the CONNECTION's peer id @param {any} data
  * @param {string | null} host the host this page joined (null on the host itself) @param {string | null} selfId
- * @param {{agentPage: boolean, hostAnnounced: boolean, listed: (id: string) => boolean}} [scope] this page's own facts (absent = drop)
+ * @param {{agentPage: boolean, listed: (id: string) => boolean}} [scope] this page's own facts (absent = drop)
  * @returns {string | null}
  */
 export function acceptRelayed(connPeer, data, host, selfId, scope) {
 	if (!data || data.relayed !== true || data.relayTo !== undefined) return null;
-	if (!scope || scope.agentPage !== true || scope.hostAnnounced !== true) return null;
+	if (!scope || scope.agentPage !== true) return null;
 	const via = low(connPeer);
 	if (!host || via !== low(host)) return null;
 	// whole text only, as the host builds it: nothing else rides a forwarded copy
@@ -209,12 +204,12 @@ export function refusalShapeOk(d) {
 
 /**
  * THE SENDER's rule for a refusal notice: believed only on an agent page, on the link to the host this page
- * joined, when that host announced `af`. Which message it names is the inbox's to check.
+ * joined. Which message it names is the inbox's to check.
  * @param {string} connPeer @param {any} data @param {string | null} host
- * @param {{agentPage: boolean, hostAnnounced: boolean}} [scope] @returns {boolean}
+ * @param {{agentPage: boolean}} [scope] @returns {boolean}
  */
 export function acceptRefusal(connPeer, data, host, scope) {
-	if (!scope || scope.agentPage !== true || scope.hostAnnounced !== true) return false;
+	if (!scope || scope.agentPage !== true) return false;
 	return !!host && low(connPeer) === low(host) && refusalShapeOk(data);
 }
 

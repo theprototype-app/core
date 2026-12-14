@@ -1,6 +1,6 @@
 // Phase 147: the object-properties audit. Material toggles (wireframe,
 // flatShading, side, emissive) and object-level props (renderOrder,
-// frustumCulled) apply through the shared setMaterialParam / objectParameters
+// frustumCulled) apply through the shared setMaterialParam / objectparams
 // path — replicated + (material) undoable. Type-gating hides params the active
 // material has no slot for. UI layout/sections are a manual eyeball.
 const h = require('./helpers.cjs');
@@ -30,7 +30,7 @@ h.run(async () => {
 		s.materialsHandler.setMaterialParam(box.uuid, 'emissive', '#ff0000', true);
 		s.materialsHandler.setMaterialParam(box.uuid, 'wireframe', true, true);
 		s.peers.set(original);
-		const paramMsgs = captured.filter((m) => m.type === 'objectParameters' && m.parameter === 'materialParam').map((m) => m.key);
+		const paramMsgs = captured.filter((m) => m.type === 'objectparams' && m.parameter === 'materialParam').map((m) => m.key);
 		return {
 			flat: box.material.flatShading,
 			side: box.material.side,
@@ -94,7 +94,7 @@ h.run(async () => {
 		input.value = '3';
 		input.dispatchEvent(new Event('change', { bubbles: true }));
 		s.peers.set(original);
-		const msg = captured.find((m) => m.type === 'objectParameters' && m.parameter === 'renderOrder');
+		const msg = captured.find((m) => m.type === 'objectparams' && m.parameter === 'renderOrder');
 		return { present: true, applied: box.renderOrder, sent: msg?.renderOrder };
 	});
 	h.check(dom.present, 'the Inspector shows the Object section (render order input)');

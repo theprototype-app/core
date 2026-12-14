@@ -1,6 +1,6 @@
 // 107b-props (I1): area `physics` — the Inspector's object Physics section: body, mass, bounciness, friction,
 // collider, sensor, collision group, lock axes, continuous collision, gravity scale, damping. ONE setPhysicsFor
-// call per update (one `props` undo entry, the objectParameters 'physics' message, a live collider rebuild).
+// call per update (one `props` undo entry, the objectparams 'physics' message, a live collider rebuild).
 // Not here: joints (107b-scene's `joint` area), floating (set_physics float), a hand-drawn custom collider
 // (Edit collider in the Inspector: a person's drawing).
 import { registerArea } from '../core.js';

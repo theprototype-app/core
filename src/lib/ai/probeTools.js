@@ -16,7 +16,8 @@ import { objectsGroup } from '../../stores/sceneStore.js';
 import { scenePhysicsGround } from '$lib/scenePhysics.js';
 import { waterVolumes, isWaterBlob } from '$lib/water/volumes.js';
 import { waterHoles } from '$lib/sim/groundHoles.js';
-import { relateScene, measureScene, RELATE_MAX } from './relateCore.js'; // 110: two things related, measure
+import { relateScene, measureScene } from './relateCore.js'; // 110: two things related, measure
+import { aiTool } from '../agent/catalog/index.js';
 
 export const PROBE_TOOL_NAMES = ['probe'];
 export const PROBE_MAX_POINTS = 64;
@@ -229,54 +230,7 @@ export async function probeTool(name, args) {
 
 /** the assistant's OpenAI-format schema */
 export const PROBE_AI_TOOLS = [
-	{
-		type: 'function',
-		function: {
-			name: 'probe',
-			description:
-				'Read what is UNDER a point, without changing anything: the height of the ground (a terrain, a floor, a table top, the ground plane) straight under an x/z, its surface normal and which object it is, and the water there (its still surface level and how deep it is). Use it before placing things "on the ground", "on the beach", "on the water" or along a slope: put an object\'s base at y, or a floating thing at water.surface. ' +
-				'at: [x, z] for one point, points: [[x, z], …] (up to ' +
-				PROBE_MAX_POINTS +
-				') for many (a row of posts, a path), ray: {from, dir, max} for the first thing a ray meets (what is in front of a door, under a lamp). ' +
-				'Water bodies and trigger volumes are looked through unless include is "all". ' +
-				'probe answers "what is under this point"; list_scene {near} answers "which objects are around here". ' +
-				'RELATE and MEASURE, as numbers (no picture needed): relate: [a, b] = how a stands to b: relation (on, above, under, in front of, behind, left of, right of, against, overlapping, inside, around, sunk into, apart), distance, gap [x, y, z] between their boxes (below 0 = they overlap on that axis), clearance, a in b\'s own frame (inB {along, across, up} from b\'s centre, gapInB = the gap to b\'s faces), each one\'s size, up axis, tiltDeg and lies (flat / upright / tilted), and say = the sentence. b may be "ground" (is it flat on the ground, floating, sunk). relate: [a1, a2, …, b] (up to ' +
-				RELATE_MAX +
-				') = each against the LAST plus the row they make: straight, even, spacing, angleToB, sameGap. ' +
-				'measure: [a, b] = distance, delta [x, y, z], level distance, pitchDeg / yawDeg of the line (two objects: also gap, clearance, turnDeg); a third thing = angleDeg at b; one object alone = its width / height / depth and its named points. ' +
-				'A thing is an object uuid (or name), a point [x, y, z] or a NAMED POINT "uuid:top" (center, top, bottom, front, back, left, right, origin, or joined: "uuid:top-front-left"). Front is the object\'s own +Z, right its +X (your right as you face its front), top its side that is up; an object stands for its box.',
-			parameters: {
-				type: 'object',
-				properties: {
-					at: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 3, description: '[x, z] in metres (the frame create_objects builds in)' },
-					points: {
-						type: 'array',
-						maxItems: PROBE_MAX_POINTS,
-						items: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 3 },
-						description: 'many [x, z] at once; the answer lists them in the same order'
-					},
-					ray: {
-						type: 'object',
-						description: 'instead of at / points: the first surface along a ray, {uuid, name, surface, point, normal, distance}',
-						properties: {
-							from: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description: '[x, y, z]' },
-							dir: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description: 'direction [x, y, z] (any length)' },
-							max: { type: 'number', description: 'metres, default and at most ' + RAY_MAX }
-						},
-						required: ['from', 'dir']
-					},
-					// 110: no field text here (the listing's 600 bytes): the description above says both
-					relate: { type: 'array' },
-					measure: { type: 'array' },
-					include: {
-						type: 'string',
-						enum: ['solid', 'all'],
-						description: 'solid (default) = ground only: water and trigger volumes are looked through; all = they count too, and each point also lists every surface top-down (hits)'
-					}
-				}
-			}
-		}
-	}
+	aiTool('probe')
 ];
 
 /** one line of the assistant's system prompt */

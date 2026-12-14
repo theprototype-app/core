@@ -21,7 +21,7 @@ const KINDS_199 =
 	);
 
 const uuid = '3f1c9a52-0000-4000-8000-000000000001';
-const msg = (parameter, rest = {}) => ({ type: 'objectParameters', parameter, uuid, ...rest });
+const msg = (parameter, rest = {}) => ({ type: 'objectparams', parameter, uuid, ...rest });
 /** one shape a real sender sends, per kind */
 const REAL = {
 	visible: { visible: false },
@@ -178,7 +178,7 @@ describe('object parameters table (NET-11)', () => {
 
 	test('a kind this build does not know is allowed (a newer peer), and names nothing', () => {
 		expect(validateWireMessage(msg('newerKind', { newerKind: 1 }))).toBe(true);
-		expect(validateWireMessage({ type: 'objectParameters', parameter: 'constructor', uuid })).toBe(true);
+		expect(validateWireMessage({ type: 'objectparams', parameter: 'constructor', uuid })).toBe(true);
 		expect(objectParameterRefusalText(msg('newerKind'))).toBe(undefined);
 		expect(objectParameterRefusalText({ type: 'move', uuid })).toBe(undefined);
 	});

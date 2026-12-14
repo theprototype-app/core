@@ -4,7 +4,7 @@
 // driver, speed / vy / grounded read from how the object moves — steps its machine (animGraph.js)
 // and feeds the result to its pose driver. Every peer does this itself from the same inputs:
 // nothing per frame or per state travels. A parameter set outside a graph (the window, the API) is
-// ONE `objectParameters 'animParam'` message, latest-wins by its stamp.
+// ONE `objectparams 'animParam'` message, latest-wins by its stamp.
 //
 // Lazy: animatedImports loads it only when a model carries a graph.
 
@@ -79,7 +79,7 @@ export function setAnimParam(uuid, name, value, opts = {}) {
 	if (opts.replicate !== false) {
 		/** @type {any} */
 		const peer = get(peers);
-		if (peer) peer.send({ type: 'objectParameters', parameter: 'animParam', uuid, name, value, at });
+		if (peer) peer.send({ type: 'objectparams', parameter: 'animParam', uuid, name, value, at });
 	}
 	return true;
 }

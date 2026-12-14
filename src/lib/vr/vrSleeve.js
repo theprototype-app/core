@@ -14,7 +14,7 @@ import { peers, showToast } from '../../stores/appStore';
 import { parkEditOverlays } from '../editOverlays';
 import { snapEnabled, snapSettings, dropToSurface } from '../snapping';
 import { beginHistoryBatch, endHistoryBatch, recordTransform, recordObjectPresence } from '../history';
-import { createGeometry } from '../geometries.svelte';
+import { createGeometry, sendCreated } from '../geometries.svelte';
 import { customGeometryBuilders } from '../customGeometries';
 // vr-primes-out: from the boot halves, never the vrControls barrel (a static edge to it fetched the whole VR chunk on every page)
 import { controllerIndexFor, axesForSlot } from './core.js';
@@ -511,7 +511,7 @@ export function releaseSleeveHold(place = true) {
 			createGeometry(command, uuid);
 			created = get(objectsGroup)?.getObjectByProperty('uuid', uuid) ?? null;
 			if (created) {
-				if (peer) peer.send({ type: 'create', command, uuid });
+				sendCreated(uuid);
 				recordObjectPresence('create', created);
 				applyPlacement(created, pose, scale);
 			}

@@ -231,7 +231,7 @@ function setMarkerHidden(object, hide) {
 function broadcast(uuid) {
 	/** @type {any} */
 	const peer = get(peers);
-	if (peer?.peer?.id) peer.send({ type: 'campreview', peerId: peer.peer.id, uuid });
+	if (peer?.peer?.id) peer.send({ type: 'campreview', uuid });
 }
 
 /** @param {string} uuid */

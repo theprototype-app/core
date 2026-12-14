@@ -969,7 +969,7 @@ export function applyTerrainScatter(uuid, block) {
 
 // ---- remote applier (commandsHandler objectParameters, dynamic import) ----------------
 
-/** @param {any} data an `objectParameters` message with parameter terrainSplat / terrainLayers / terrainScatter */
+/** @param {any} data an `objectparams` message with parameter terrainSplat / terrainLayers / terrainScatter */
 export async function applyRemoteTerrainParam(data) {
 	if (data.parameter === 'terrainSplat') {
 		if (data.bytes == null) return applyTerrainSplat(data.uuid, null);

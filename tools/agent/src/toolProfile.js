@@ -10,34 +10,17 @@
 //     are read as what they say ("[[0,0,0],[1,0,0]]" for a list); one word where a list of words is wanted is
 //     a list of that word. A string field is never touched.
 import { leanSchema } from './listingDiet.js';
+import { BASIC_TOOLS, BASIC_BRIDGE } from './catalogTables.js';
 
 /**
  * the basic profile: the 16 of lane local-tool-profile (1 Dec; the fw-mcp-local-map suite's BASIC) + key_object
  * (agent-tool-gaps, 7 Dec: with no animation tool listed, "animate it / make it slower" was 1 of 8 done in basic vs
  * 8 of 8 in full; the models reached for animate_parts, which needs parts)
  */
-export const BASIC_TOOLS = Object.freeze([
-	'create_objects',
-	'update_objects',
-	'delete_objects',
-	'group_objects',
-	'duplicate',
-	'align_objects',
-	'list_scene',
-	'probe',
-	'check_shapes',
-	'set_geometry',
-	'set_material',
-	'set_light',
-	'set_sky',
-	'key_object',
-	'undo_last',
-	'save_scene',
-	'what_can_you_do'
-]);
+export { BASIC_TOOLS };
 
 /** bridge tools the basic profile keeps listed (the others stay callable) */
-export const BASIC_BRIDGE = Object.freeze(['connect', 'status']);
+export { BASIC_BRIDGE };
 
 export const PROFILES = Object.freeze(['full', 'basic']);
 

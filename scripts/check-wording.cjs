@@ -5,7 +5,7 @@
 // rule; the count may only go down. Lower the baseline in the same commit that removes the dashes
 // (`node scripts/check-wording.cjs --write`).
 //   node scripts/check-wording.cjs [--write] [--list] [dir ...]   (default: src)
-// Counted: UI text, string literals, markup attributes. NOT counted: comments, src/lib/ai (model-facing),
+// Counted: UI text, string literals, markup attributes. NOT counted: comments, src/lib/ai and src/lib/agent/catalog (model-facing),
 // the bare "—" value glyph, "— none —" style placeholders (a whole string or text node), en-dash ranges
 // console.* lines, en-dash ranges and the U+2212 minus (different characters). `wording-ok` on a line keeps it out of the count.
 const fs = require('fs');
@@ -113,6 +113,7 @@ function walk(dir, out) {
 		if (e.isDirectory()) {
 			if (e.name === 'node_modules' || e.name.startsWith('.')) continue;
 			if (p.split(path.sep).slice(-3).join('/') === 'src/lib/ai') continue; // model-facing
+			if (p.split(path.sep).slice(-4).join('/') === 'src/lib/agent/catalog') continue; // the same model-facing text, moved (2.0 D0)
 			walk(p, out);
 		} else if (EXT.test(e.name)) out.push(p);
 	}

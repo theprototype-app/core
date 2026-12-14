@@ -11,7 +11,7 @@ const DECOY = 'Keep41b';
 const M_CODE = 'ZQCODE7731';
 const M_NAME = 'ZQNAME7731';
 const DEF = { id: 'zq-def', name: M_NAME, params: [{ key: 'speed', kind: 'range', min: 0, max: 10, step: 0.1 }], code: '/* ' + M_CODE + ' */ object.rotation.y = time * (data.speed ?? 1);\n' };
-const GETS = ['getnodes', 'getobjects', 'getanim', 'getannotations', 'getchat', 'gethuds', 'gethudvalues', 'getjoints', 'getmodulestate', 'getproject', 'getscenebake', 'getscenepost', 'getseqs', 'getshadergraphs', 'gettpchats', 'gettriggers', 'getunderlays', 'getytext', 'getpatch', 'gettransport', 'getgame', 'getkitentities', 'getroomanchor', 'getmatpreset'];
+const GETS = ['getnodes', 'getobjects', 'getanim', 'getannotations', 'getchat', 'gethuds', 'gethudvalues', 'getjoints', 'getmodulestate', 'getproject', 'getscenebake', 'getscenepost', 'getseqs', 'getshadergraphs', 'gettpchats', 'gettriggers', 'getunderlays', 'getytext', 'getkitentities', 'getroomanchor', 'getmatpreset'];
 
 const at = (p) =>
 	p.page.evaluate(() => {

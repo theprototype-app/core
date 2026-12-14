@@ -2,7 +2,7 @@ import { get } from 'svelte/store';
 import { objectsGroup } from '../stores/sceneStore';
 
 // Shadows on by default (V-1). threlte's <Canvas> already enables the shadow map
-// (PCFSoft), and castShadow/receiveShadow are already replicated objectParameters
+// (PCFSoft), and castShadow/receiveShadow are already replicated objectparams
 // + Inspector checkboxes — so "shadows by default" is purely about turning on the
 // per-mesh FLAGS. Rather than touch every creation site (createGeometry, GLTF
 // receive, explorerDrop, prefabs, sessions, animatedImports, history re-adds) we

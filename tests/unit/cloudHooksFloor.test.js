@@ -56,7 +56,7 @@ describe('cloudHooks ALWAYS_ALLOWED floor', () => {
 		const answered = [...new Set([...src.matchAll(/^\t(get[a-z]+)\(self, conn, data, dispatch\) \{$/gm)].map((m) => m[1]))];
 		expect(answered.length).toBeGreaterThan(10);
 		// still off the floor, recorded for the orchestrator (fix-live STATUS): each needs its own look
-		const KNOWN_OFF = ['gettransport', 'getgame', 'getkitentities', 'getpatch'];
+		const KNOWN_OFF = ['getkitentities'];
 		setCapabilityProvider(() => false);
 		for (const t of answered) expect(canApply('v', t), t).toBe(!KNOWN_OFF.includes(t));
 	});

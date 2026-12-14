@@ -48,7 +48,7 @@ describe('checkMaterialParam', () => {
 });
 
 describe('the receiving side', () => {
-	const msg = (/** @type {string} */ key, /** @type {any} */ value) => ({ type: 'objectParameters', parameter: 'materialParam', uuid: 'u1', key, value });
+	const msg = (/** @type {string} */ key, /** @type {any} */ value) => ({ type: 'objectparams', parameter: 'materialParam', uuid: 'u1', key, value });
 	it('drops a bad replicated material parameter, passes a good one', () => {
 		expect(validateWireMessage(msg('map', 'https://example.com/a.png'))).toBe(false);
 		expect(validateWireMessage(msg('notAKey', 1))).toBe(false);
@@ -107,7 +107,7 @@ describe('map slot rules', () => {
 	});
 	it('the wire refuses a bad slot message and lets a good one through', () => {
 		const uuid = '11111111-1111-4111-8111-111111111111';
-		const check = (/** @type {any} */ m) => validateWireMessage({ type: 'objectParameters', uuid, ...m });
+		const check = (/** @type {any} */ m) => validateWireMessage({ type: 'objectparams', uuid, ...m });
 		expect(check({ parameter: 'mapSlot', key: 'normalMap', map: 'data:image/png;base64,AA' })).toBe(true);
 		expect(check({ parameter: 'mapSlot', key: 'normalMap', map: null })).toBe(true);
 		expect(check({ parameter: 'mapSlot', key: 'normalMap', map: 'http://attacker.example/x.png' })).toBe(false);

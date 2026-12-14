@@ -394,8 +394,8 @@ describe('113-consent row 5: run {action: "say", to: "chat"} (connector, the per
 		expect((await say({ to: 'agent2', text: 'x' })).error).toMatch(/to: "chat"/);
 	});
 	it('the wire takes the agent mark (at most 64 characters)', () => {
-		expect(validateWire({ type: 'sent', message: 'hi', agent: 'Claude' })).toBe(true);
-		expect(validateWire({ type: 'sent', message: 'hi', agent: 'x'.repeat(65) })).toBe(false);
+		expect(validateWire({ type: 'chat', message: 'hi', agent: 'Claude' })).toBe(true);
+		expect(validateWire({ type: 'chat', message: 'hi', agent: 'x'.repeat(65) })).toBe(false);
 	});
 });
 
@@ -416,19 +416,19 @@ describe('113-consent row 5: the bridge (reply {to: "chat"}) and messages from t
 	}
 	it('a Chat line that @mentions the agent (or @agents) arrives in wait_for_message; others, agents\' and muted ones do not', async () => {
 		const { inbox } = fake();
-		expect(inbox.receiveChatLine('host1', { type: 'sent', message: 'nice work everyone', sender: 'host1', id: 'host1-a-1' })).toBe(false);
-		expect(inbox.receiveChatLine('host1', { type: 'sent', message: 'hey @claude, make it red', sender: 'host1', id: 'host1-a-2' })).toBe(true);
-		expect(inbox.receiveChatLine('agent2', { type: 'sent', message: '@claude hi', sender: 'agent2', agent: 'Voice', id: 'agent2-a-3' })).toBe(false);
-		expect(inbox.receiveChatLine('host1', { type: 'sent', message: '@claude spoof', sender: 'someone-else', id: 'host1-a-4' })).toBe(false);
+		expect(inbox.receiveChatLine('host1', { type: 'chat', message: 'nice work everyone', sender: 'host1', id: 'host1-a-1' })).toBe(false);
+		expect(inbox.receiveChatLine('host1', { type: 'chat', message: 'hey @claude, make it red', sender: 'host1', id: 'host1-a-2' })).toBe(true);
+		expect(inbox.receiveChatLine('agent2', { type: 'chat', message: '@claude hi', sender: 'agent2', agent: 'Voice', id: 'agent2-a-3' })).toBe(false);
+		expect(inbox.receiveChatLine('host1', { type: 'chat', message: '@claude spoof', sender: 'someone-else', id: 'host1-a-4' })).toBe(false);
 		const m = await inbox.next(0);
 		expect(m).toMatchObject({ from: 'host1', text: 'hey @claude, make it red', via: 'chat', chatId: 'session' });
-		expect(inbox.receiveChatLine('host1', { type: 'sent', message: '@agents stop', sender: 'host1', id: 'host1-a-5' })).toBe(true);
+		expect(inbox.receiveChatLine('host1', { type: 'chat', message: '@agents stop', sender: 'host1', id: 'host1-a-5' })).toBe(true);
 		inbox.receive('host1', { type: 'agentchat', from: 'host1', to: 'agent1', mute: true });
-		expect(inbox.receiveChatLine('host1', { type: 'sent', message: '@claude now', sender: 'host1', id: 'host1-a-6' })).toBe(false);
+		expect(inbox.receiveChatLine('host1', { type: 'chat', message: '@claude now', sender: 'host1', id: 'host1-a-6' })).toBe(false);
 	});
 	it('flag off: no Chat line is delivered', () => {
 		const { inbox } = fake({ together3: () => false });
-		expect(inbox.receiveChatLine('host1', { type: 'sent', message: '@claude hi', sender: 'host1', id: 'host1-b-1' })).toBe(false);
+		expect(inbox.receiveChatLine('host1', { type: 'chat', message: '@claude hi', sender: 'host1', id: 'host1-b-1' })).toBe(false);
 	});
 	it('reply {to: "chat"} is refused without the person\'s yes (not wired yet), and while muted', () => {
 		const { inbox, chat } = fake();

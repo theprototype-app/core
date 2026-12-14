@@ -8,7 +8,7 @@ import { receiveMapSlot, receiveTexTransform, receiveNormalStrength } from '$lib
 import { unlinkMaterial } from '$lib/materialSharing';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { createGeometry, createLight, createGroup } from '$lib/geometries.svelte'
+import { createGeometry, createLight, createGroup, sendCreated } from '$lib/geometries.svelte'
 import { applyMap, switchMaterialType, setMaterialParam, applyMaterials, isMultiMaterial, serializeMeshWithGroups } from '$lib/materialsHandler'
 import { recordObjectPresence } from '$lib/history'
 import { receiveSubdiv, receiveModifiers } from '$lib/subdivProp'
@@ -109,7 +109,7 @@ globalCamera.subscribe(value => { camera = value });
 export function userData(data) {
     // 27-A (audit H1): the roster applier called .forEach on whatever arrived. A malformed
     // `userdata` threw out of the dispatcher, which had no try/catch — the A1 note below
-    // records the same class of failure in `specator`.
+    // records the same class of failure in `spectator`.
     if (!Array.isArray(data)) return;
     data.forEach(element => {
         if (!Array.isArray(element) || typeof element[0] !== 'string') return;
@@ -151,8 +151,8 @@ export function userData(data) {
 // connection handler down. Load-bearing the moment room gating hides a peer standing
 // in another scene: their avatar is legitimately not in the scene, and their watch
 // message must land harmlessly rather than crash the page.
-export function specator(data, specator) {
-    if ( specator === 'false') {
+export function spectator(data, spectator) {
+    if ( spectator === 'false') {
         let index = users.findIndex(u => u[0] === data.peerId);
         if (index < 0) return;
         users[index][3] = null;
@@ -163,7 +163,7 @@ export function specator(data, specator) {
     if (avatar) avatar.position.set(0, 1000, 0);
     let index = users.findIndex(u => u[0] === data.peerId);
     if (index < 0) return;
-    users[index][3] = specator;
+    users[index][3] = spectator;
 }
 
 export function cameraSettings(data) {
@@ -225,7 +225,7 @@ export function sceneCommand(command) {
                 let uuid = createGeometry(command);
                 console.log(uuid + ' created');
                 if(uuid != null) {
-                peer.send({type: 'create', command: command, uuid: uuid});
+                sendCreated(uuid);
                 recordObjectPresence('create', sceneObjects.getObjectByProperty('uuid', uuid));
                 }
                 if (uuid != null) peer.send(lockMessage([uuid], peer.peer.id));
@@ -245,7 +245,7 @@ export function sceneCommand(command) {
                 let uuid = createLight(command);
                 console.log(uuid + ' created');
                 if(uuid != null) {
-                peer.send({type: 'light', command: command, uuid: uuid});
+                sendCreated(uuid);
                 recordObjectPresence('create', sceneObjects.getObjectByProperty('uuid', uuid));
                 }
                 if (uuid != null) peer.send(lockMessage([uuid], peer.peer.id));
@@ -254,7 +254,7 @@ export function sceneCommand(command) {
                 let uuid = createGroup(command);
                 console.log(uuid + ' created');
                 if(uuid != null) {
-                peer.send({type: 'group', command: command, uuid: uuid});
+                sendCreated(uuid);
                 recordObjectPresence('create', sceneObjects.getObjectByProperty('uuid', uuid));
                 }
                 if (uuid != null) peer.send(lockMessage([uuid], peer.peer.id));
@@ -1226,18 +1226,8 @@ async function drainIngest() {
                     job.resolve(undefined);
                     continue;
                 }
-                try {
-                    lookAheadIngest();
-                    const [a0, a1, a2, a3, a4, a5, a6, a7] = job.args;
-                    // Q10 part 2: the stamps of the geometry this message puts here (a peer's message only); a mesh that
-                    // is here before a handshake is not replaced by it, so it keeps its own stamp (or none)
-                    const fromPeer = typeof a7 === 'string' && a7 !== 'peer';
-                    const had = fromPeer ? heldBeforeObject(a0, !!a2) : null;
-                    const made = await applyCreateObject(a0, a1, a2, a3, a4, a5, a6, a7, /** @type {any} */ (job).parsed);
-                    if (fromPeer) adoptObjectRevs(a0, !!a2, a7, had);
-                    job.resolve(made);
-                    if (Number.isFinite(ingestCap)) ingestCap--;
-                } catch (error) {
+                /** @param {any} error */
+                const failed = (error) => {
                     // a parse that rejects is still an ARRIVAL as far as the progress bar
                     // is concerned, or the batch waits out the full 60s stall
                     console.log('Failed to create an incoming object: ' + error);
@@ -1246,6 +1236,32 @@ async function drainIngest() {
                     // a refusal is counted and told once by the check; it is not a failure to raise
                     if (/** @type {any} */ (error)?.loadCheck) job.resolve(undefined);
                     else job.reject(error);
+                };
+                try {
+                    lookAheadIngest();
+                    const [a0, a1, a2, a3, a4, a5, a6, a7] = job.args;
+                    // Q10 part 2: the stamps of the geometry this message puts here (a peer's message only); a mesh that
+                    // is here before a handshake is not replaced by it, so it keeps its own stamp (or none)
+                    const fromPeer = typeof a7 === 'string' && a7 !== 'peer';
+                    const had = fromPeer ? heldBeforeObject(a0, !!a2) : null;
+                    const landing = applyCreateObject(a0, a1, a2, a3, a4, a5, a6, a7, /** @type {any} */ (job).parsed);
+                    // Protocol 2 (NET-10): an object that travels as JSON is in the scene when the call returns (only a
+                    // glTF parse and a slots rejoin wait). Not waiting for it keeps the drain in the message's own task,
+                    // so the rename, the grouping and the pose that follow a just made object in the same envelope find
+                    // it here (waiting one tick dropped them: an agent's build kept its default names, ungrouped).
+                    if (a1 == null && !a0?.slots && !Number.isFinite(ingestCap)) {
+                        landing.then((made) => {
+                            if (fromPeer) adoptObjectRevs(a0, !!a2, a7, had);
+                            job.resolve(made);
+                        }, failed);
+                        continue;
+                    }
+                    const made = await landing;
+                    if (fromPeer) adoptObjectRevs(a0, !!a2, a7, had);
+                    job.resolve(made);
+                    if (Number.isFinite(ingestCap)) ingestCap--;
+                } catch (error) {
+                    failed(error);
                 }
             }
             if (ingestQueue.length && !ingestHeld) await yieldToEventLoop();
@@ -1730,11 +1746,6 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
                 scale: element.scale.toArray(),
                 ...heal
             }));
-            // 64-extrude: a build without vector shapes cannot rebuild a heavy one — it gets the mesh itself
-            if (!vectorElement.geometries?.[0]?.data?.attributes?.position) {
-                const uuid = element.uuid;
-                void import('$lib/vector/vectorOldPeers.js').then((m) => m.sendOldPeerSolid(uuid, [conn.peer]));
-            }
         } else if (multiMaterialSyncable(element)) {
             // A MATERIAL ARRAY cannot survive the GLTF round trip: the exporter
             // splits geometry.groups into one primitive per material and the loader

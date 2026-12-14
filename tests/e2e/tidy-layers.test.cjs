@@ -31,7 +31,7 @@ async function spyWire(page) {
 	});
 }
 const wire = (page) => page.evaluate(() => (window.__wire = window.__wire ?? []).splice(0));
-const SCENE_TYPES = new Set(['objectParameters', 'name', 'move', 'batch', 'scenephysics']);
+const SCENE_TYPES = new Set(['objectparams', 'name', 'move', 'batch', 'scenephysics']);
 
 const obj = (peer, uuid, fn) =>
 	peer.page.evaluate(

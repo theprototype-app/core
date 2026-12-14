@@ -455,7 +455,7 @@ and is **1**; a peer that sends no `proto` speaks 1 (every build up to 1.65).
   `agentchat` with `relayTo` / `relayed`; the host forwards only between two pages that announced it, and an agent
   page offers the host path only when its host did. A request the host cannot pass on is answered to its sender with
   `{type: 'agentchat', id, refused: 'unreachable'}`, one word for every cause), `lat` (111 deform: an object may carry a lattice deformation in `userData.lattice`, edited
-  through `objectParameters` with `parameter: 'lattice' | 'latticePt' | 'latticeForm'`; a peer without it keeps the
+  through `objectparams` with `parameter: 'lattice' | 'latticePt' | 'latticeForm'`; a peer without it keeps the
   block an object arrived with, saves it back untouched, draws the plain mesh and hears none of those edits, so
   Apply, which bakes the shape into the mesh and removes the block, is refused in words while one is linked).
   Read a flag from `peerCaps`; absent =

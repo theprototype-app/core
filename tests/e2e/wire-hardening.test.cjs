@@ -65,6 +65,8 @@ h.run(async () => {
 			const conn = { peer: 'badpeer1', open: true, on: (ev, fn) => (handlers[ev] = fn), send() {} };
 			pc.wireData(conn);
 			window.__wire = { deliver: (m) => handlers.data(m) };
+			// protocol 2: a link is held until its `modules` has said its protocol, so the stub says it first
+			window.__wire.deliver({ type: 'modules', versions: [], appVersion: '2.0.0', proto: 2, features: ['fc'] });
 			// order matters only in that the VALID move comes last: if the handler had been
 			// taken down by any earlier message, that one could not land.
 			window.__wire.deliver(null);

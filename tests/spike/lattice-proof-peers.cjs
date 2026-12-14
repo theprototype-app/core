@@ -80,7 +80,7 @@ h.run(async () => {
 		const all = await A.page.evaluate(() => window.__msgs.splice(0));
 		return all.filter(filter ?? (() => true));
 	};
-	const isLat = (m) => m.type === 'objectParameters' && /^lattice/.test(m.parameter ?? '');
+	const isLat = (m) => m.type === 'objectparams' && /^lattice/.test(m.parameter ?? '');
 	const wire = () => A.page.evaluate(() => ({ ...window.__wire }));
 	const grabB = async () => {
 		await frames(B.page, 6);

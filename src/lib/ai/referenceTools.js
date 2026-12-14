@@ -25,6 +25,7 @@ import { gateReferencePicture, pictureSummary } from './referenceAsk.js';
 import { callerOf } from '../agent/confirmCore.js';
 import { callerApp, gateOwner } from '../agent/confirmGate.js';
 import { REFERENCE_PICTURE_SIDE, REFERENCE_PICTURE_MAX, pictureSize, sourceWindow, metresPerPixel, pixelToPlane, planeToPixel, gridStep, levelQuaternion, latheProfile, snapToEdge, snapRadius } from './referenceCore.js';
+import { aiTool } from '../agent/catalog/index.js';
 
 export const REFERENCE_TOOL_NAMES = ['edit_reference'];
 
@@ -616,38 +617,8 @@ export function changedByCreating(uuids, counts = {}) {
 	};
 }
 
-const XY = { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 };
-
 export const REFERENCE_AI_TOOLS = [
-	{
-		type: 'function',
-		function: {
-			name: 'edit_reference',
-			description:
-				'Change a REFERENCE IMAGE the person laid in the scene (list_scene {references: true} lists them). set = {position [x, y, z], rotation [x, y, z] in DEGREES, width in metres, opacity 0.02-1, visible, locked: true, mode: "ground" (lay it flat) or "view" (stand it up)}. calibrate {a, b, metres} = two PICTURE PIXELS (as screenshot {reference} shows them) that are `metres` apart in the real thing: the picture is resized about a, and outlines traced afterwards come out at true size. level {a, b} = two picture pixels on a line that should be level (a horizon, a floor line; on a plan lying flat: a wall, along X): the picture turns about its own centre; vertical: true = the line should be upright. Pass size as the screenshot answered it. Only the person who holds the reference changes it, in their own tab: for another person\'s the answer says the values to tell them. A locked reference keeps its place and size. add {file, mode} = a NEW reference from a picture already in the Library (its hash, id or name; never a URL), laid in front of the view (ground = flat, view = standing, for a side view); this tab holds it, unshared, and set / calibrate / level in the same call apply to it. The answer carries `changed` (before and after).',
-			parameters: {
-				type: 'object',
-				properties: {
-					id: { type: 'string', description: 'the reference (omit when there is one)' },
-					set: {
-						type: 'object',
-						properties: {
-							position: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 },
-							rotation: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description: 'DEGREES, X / Y / Z' },
-							width: { type: 'number', description: 'metres' },
-							opacity: { type: 'number' },
-							visible: { type: 'boolean' },
-							locked: { type: 'boolean' },
-							mode: { type: 'string', enum: ['ground', 'view'] }
-						}
-					},
-					calibrate: { type: 'object', properties: { a: XY, b: XY, metres: { type: 'number' }, size: { type: 'number' } }, required: ['a', 'b', 'metres'] },
-					level: { type: 'object', properties: { a: XY, b: XY, vertical: { type: 'boolean' }, size: { type: 'number' } }, required: ['a', 'b'] },
-					add: { type: 'object', properties: { file: { type: 'string' }, mode: { type: 'string', enum: ['ground', 'view'] } }, required: ['file'] }
-				}
-			}
-		}
-	}
+	aiTool('edit_reference')
 ];
 
 /** a row's pose and look as an answer states them (before and after a change) @param {any} u */

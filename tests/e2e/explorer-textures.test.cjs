@@ -115,7 +115,7 @@ const mapMessages = (page) =>
 	page.evaluate(() =>
 		(window.__sent105 ?? [])
 			.flatMap((m) => (m.type === 'batch' && Array.isArray(m.items) ? m.items : [m]))
-			.filter((m) => m.type === 'objectParameters' && (m.parameter === 'map' || m.parameter === 'mapSlot'))
+			.filter((m) => m.type === 'objectparams' && (m.parameter === 'map' || m.parameter === 'mapSlot'))
 			.map((m) => ({ keys: Object.keys(m).sort().join(','), parameter: m.parameter, slot: m.slot ?? 0, key: m.key ?? null, isData: /^data:image\//.test(m.map ?? '') }))
 	);
 

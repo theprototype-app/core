@@ -43,7 +43,7 @@ function objectOf(uuid) {
 
 /** @param {string} uuid @param {string} key @param {string | null} url @param {number} slot */
 function sendSlot(uuid, key, url, slot) {
-	broadcastMaterial({ type: 'objectParameters', parameter: 'mapSlot', uuid, key, map: url, ...(slot ? { slot } : {}) });
+	broadcastMaterial({ type: 'objectparams', parameter: 'mapSlot', uuid, key, map: url, ...(slot ? { slot } : {}) });
 }
 
 registerHistoryKind('materialmaps', (entry, state) => {
@@ -60,7 +60,7 @@ registerHistoryKind('materialmaps', (entry, state) => {
 		sendTransform(entry.uuid, material, state.value, entry.slot ?? 0);
 	} else if (entry.param === 'normalStrength') {
 		applyNormalStrength(material, object, state.value);
-		broadcastMaterial({ type: 'objectParameters', parameter: 'normalStrength', uuid: entry.uuid, value: state.value, ...(entry.slot ? { slot: entry.slot } : {}) });
+		broadcastMaterial({ type: 'objectparams', parameter: 'normalStrength', uuid: entry.uuid, value: state.value, ...(entry.slot ? { slot: entry.slot } : {}) });
 	}
 	pokeScene();
 	return true;
@@ -79,7 +79,7 @@ registerHistoryMerge('materialmaps', {
 /** @param {string} uuid @param {any} material @param {any} transform @param {number} slot */
 function sendTransform(uuid, material, transform, slot) {
 	applyTexTransform(material, transform);
-	broadcastMaterial({ type: 'objectParameters', parameter: 'texTransform', uuid, transform, ...(slot ? { slot } : {}) });
+	broadcastMaterial({ type: 'objectparams', parameter: 'texTransform', uuid, transform, ...(slot ? { slot } : {}) });
 }
 
 /**
@@ -231,7 +231,7 @@ function setNormalStrengthOne(uuid, value, slot) {
 	recordEntry({ kind: 'materialmaps', uuid, param: 'normalStrength', ...(slot ? { slot } : {}), before: { value: normalStrengthOf(material) }, after: { value: next } });
 	applyNormalStrength(material, object, next);
 	material.userData.tpEdited = true;
-	broadcastMaterial({ type: 'objectParameters', parameter: 'normalStrength', uuid, value: next, ...(slot ? { slot } : {}) });
+	broadcastMaterial({ type: 'objectparams', parameter: 'normalStrength', uuid, value: next, ...(slot ? { slot } : {}) });
 	return true;
 }
 
@@ -264,7 +264,7 @@ export async function setObjectsMapSet(uuids, files, materialSlot = 0) {
 
 // ---- the receive side ----------------------------------------------------------------------------
 
-/** @param {any} data an objectParameters message that wireValidate has passed */
+/** @param {any} data an objectparams message that wireValidate has passed */
 export function receiveMapSlot(data) {
 	const object = objectOf(data.uuid);
 	if (!object || !isMapSlotKey(data.key) || !isMapSlotImage(data.map)) return;

@@ -1,6 +1,6 @@
 // PFX-A: particle emitters — preset attach via userData.particles, the
 // analytic runtime builds one THREE.Points per emitter at the scene root
-// (never inside sceneObjects), edits replicate via objectParameters, bursts
+// (never inside sceneObjects), edits replicate via objectparams, bursts
 // ride the replicated `particleburst` timestamp, undo/redo works through the
 // props kind, and the emitter cap holds. Visual look is the user's manual check.
 const h = require('./helpers.cjs');
@@ -66,7 +66,7 @@ h.run(async () => {
 		return captured.map((m) => m.type + ':' + (m.parameter ?? ''));
 	});
 	h.check(
-		sent.includes('objectParameters:particles') && sent.includes('particleburst:'),
+		sent.includes('objectparams:particles') && sent.includes('particleburst:'),
 		`emitter edits + bursts replicate (${sent.join(', ')})`
 	);
 	await h.eventually(
@@ -75,7 +75,7 @@ h.run(async () => {
 		'burst timestamp reaches the shader uniform'
 	);
 
-	// 5) receive path: a remote peer's objectParameters lands on userData
+	// 5) receive path: a remote peer's objectparams lands on userData
 	await A.page.evaluate(() => {
 		window.__tp.test.v1.commandsHandler.sceneCommand('/create sphere');
 	});
@@ -90,7 +90,7 @@ h.run(async () => {
 		});
 		return sphere.userData.particles?.preset;
 	});
-	h.check(remoteOk === 'fire', 'remote objectParameters(particles) applies without re-broadcast');
+	h.check(remoteOk === 'fire', 'remote objectparams(particles) applies without re-broadcast');
 	await h.eventually(
 		() => entriesOn(A.page),
 		(e) => e.length === 2,

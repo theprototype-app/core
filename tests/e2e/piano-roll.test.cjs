@@ -98,7 +98,7 @@ h.run(async () => {
 
 	// ---------------------------------------------------------------- section 3
 	console.log('\n=== 3. a drag: throttled previews, ONE commit, undo to the start ===');
-	await page.evaluate(() => { window.__sent = 0; let peerRef; window.__tp.test.v1.peers.subscribe((p) => (peerRef = p))(); const orig = peerRef.send.bind(peerRef); window.__origSend = orig; peerRef.send = (d) => { if (d?.type === 'objectParameters' && d.parameter === 'device') window.__sent++; return orig(d); }; });
+	await page.evaluate(() => { window.__sent = 0; let peerRef; window.__tp.test.v1.peers.subscribe((p) => (peerRef = p))(); const orig = peerRef.send.bind(peerRef); window.__origSend = orig; peerRef.send = (d) => { if (d?.type === 'objectparams' && d.parameter === 'device') window.__sent++; return orig(d); }; });
 	before = await undoLen(page);
 	const nb = await noteEl(page, 67, 2).boundingBox();
 	await page.mouse.move(nb.x + 6, nb.y + nb.height / 2);

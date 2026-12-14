@@ -235,7 +235,7 @@ function applyRootData(root, data) {
 // `userData.clipRefs = [{hash, name}]` on the root — the model's bytes never change, the clip's
 // bytes travel once by content hash (assetShare), and every peer binds it to its own parse of the
 // model. The refs ride the objectfile message / save entry / undo entry (rootDataFields) and a
-// change is ONE `objectParameters 'clipRefs'` message + ONE `clipRefs` undo entry. Binding lives
+// change is ONE `objectparams 'clipRefs'` message + ONE `clipRefs` undo entry. Binding lives
 // in tpanim/clipAssets.js, loaded only when a model has refs (nothing enters the boot graph).
 
 const MAX_CLIP_REFS = 64;
@@ -415,7 +415,7 @@ export function setClipRefs(uuid, refs, opts = {}) {
 	if (opts.replicate !== false) {
 		/** @type {any} */
 		const peer = get(peers);
-		if (peer) peer.send({ type: 'objectParameters', parameter: 'clipRefs', uuid, clipRefs: after, ...(offAfter || offBefore ? { clipsOff: offAfter } : {}) });
+		if (peer) peer.send({ type: 'objectparams', parameter: 'clipRefs', uuid, clipRefs: after, ...(offAfter || offBefore ? { clipsOff: offAfter } : {}) });
 	}
 	return true;
 }
@@ -723,7 +723,7 @@ export function setVrmExpression(uuid, name, weight, replicate = true) {
 	if (replicate) {
 		/** @type {any} */
 		const peer = get(peers);
-		peer?.send({ type: 'objectParameters', parameter: 'expression', uuid, name, weight: w });
+		peer?.send({ type: 'objectparams', parameter: 'expression', uuid, name, weight: w });
 	}
 	return true;
 }
@@ -982,7 +982,7 @@ export function syncSocketFollower(object) {
 /**
  * Attach an object to a model's socket (a named node), or detach it (`socket` null). `snap` puts
  * it ON the socket; otherwise it keeps where it stands relative to the socket. Applied here and —
- * unless `replicate` / `record` is false — ONE `objectParameters 'attachTo'` message and ONE
+ * unless `replicate` / `record` is false — ONE `objectparams 'attachTo'` message and ONE
  * `attachTo` undo entry. A detach leaves the object where it was last placed.
  * @param {string} itemUuid @param {string | null} modelUuid @param {string | null} socket
  * @param {{snap?: boolean, replicate?: boolean, record?: boolean, spec?: any}} [opts] `spec` = an exact stored spec (undo / a peer)
@@ -1026,7 +1026,7 @@ export function attachToSocket(itemUuid, modelUuid, socket, opts = {}) {
 	if (opts.replicate !== false) {
 		/** @type {any} */
 		const peer = get(peers);
-		if (peer) peer.send({ type: 'objectParameters', parameter: 'attachTo', uuid: item.uuid, attachTo: after });
+		if (peer) peer.send({ type: 'objectparams', parameter: 'attachTo', uuid: item.uuid, attachTo: after });
 	}
 	return true;
 }
@@ -1088,7 +1088,7 @@ const DRIVER_MIN_WEIGHT = 0.01;
 
 // ---- 57 M11: the ANIMATION STATES graph on a model -----------------------------------------
 // `userData.animGraph` (tpanim/animGraph.js's shape) is config: it rides the objectfile message,
-// saves and undo (rootDataFields), a change is ONE `objectParameters 'animGraph'` message + ONE
+// saves and undo (rootDataFields), a change is ONE `objectparams 'animGraph'` message + ONE
 // `animGraph` undo entry, and every peer evaluates it itself (tpanim/animGraphRuntime.js, loaded
 // only when a model has one) into the model's pose driver.
 
@@ -1130,7 +1130,7 @@ export async function setAnimGraph(uuid, graph, opts = {}) {
 	if (opts.replicate !== false) {
 		/** @type {any} */
 		const peer = get(peers);
-		if (peer) peer.send({ type: 'objectParameters', parameter: 'animGraph', uuid, animGraph: after });
+		if (peer) peer.send({ type: 'objectparams', parameter: 'animGraph', uuid, animGraph: after });
 	}
 	return true;
 }
@@ -1252,7 +1252,7 @@ export function setClipPlayback(uuid, refs) {
 }
 
 /**
- * Apply clip/playing/speed (local UI and remote objectParameters both land here).
+ * Apply clip/playing/speed (local UI and remote objectparams both land here).
  * @param {string} uuid @param {{clip?: string, playing?: boolean, speed?: number, at?: number, fade?: number, from?: string, fromSpeed?: number}} next @param {boolean} replicate
  */
 export function setAnimationState(uuid, next, replicate = true) {
@@ -1316,7 +1316,7 @@ export function setAnimationState(uuid, next, replicate = true) {
 		const peer = get(peers);
 		if (peer)
 			peer.send({
-				type: 'objectParameters',
+				type: 'objectparams',
 				parameter: 'animation',
 				uuid: uuid,
 				clip: state.clip,

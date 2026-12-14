@@ -451,8 +451,8 @@ describe('dispatcher', () => {
 			const drop = /** @type {Record<string, string[]>} */ (BRIDGE_ONLY_FIELDS)[t.name] ?? [];
 			return { ...t.inputSchema, properties: Object.fromEntries(Object.entries(t.inputSchema.properties ?? {}).filter(([k]) => !drop.includes(k))) };
 		};
-		for (const t of bridgeTools('browser').filter((t) => t.name !== 'connect')) expect(BRIDGE_SCHEMAS[t.name]).toEqual(own(t));
-		expect(Object.keys(bridgeTools('browser').find((t) => t.name === 'status')?.inputSchema.properties ?? {})).toEqual(['name', 'task', 'model']);
+		for (const t of bridgeTools().filter((t) => t.name !== 'connect')) expect(BRIDGE_SCHEMAS[t.name]).toEqual(own(t));
+		expect(Object.keys(bridgeTools().find((t) => t.name === 'status')?.inputSchema.properties ?? {})).toEqual(['name', 'task', 'model']);
 	});
 
 	// 86-fix N2

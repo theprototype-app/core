@@ -244,17 +244,6 @@ h.run(async () => {
 	await mc(B.page, 'mc.setSwing(0.4)');
 	await h.eventually(readA, (t) => t.swing === 0.4 && t.bpm === 96, '5.7 an edit from B lands on A without clobbering A\'s tempo');
 
-	// the explicit re-pull: wipe B locally, ask A for it
-	await B.page.evaluate((aId) => {
-		const mcl = window.__tp.test.v1.musicClock;
-		mcl.transport.set(mcl.normalizeTransport(null)); // stamp 0, a local wipe with no broadcast
-		const peer = window.__tp.test.v1.peers;
-		let p;
-		peer.subscribe((v) => (p = v))();
-		p.connections[aId].send({ type: 'gettransport', sender: p.peer.id });
-	}, A.id);
-	await h.eventually(readB, (t) => t.bpm === 96 && t.swing === 0.4, '5.8 `gettransport` re-pulls the document');
-
 	// a stale document is refused
 	const stale = await mc(B.page, 'const cur = mc.clockDebug().transport; const took = mc.applyRemoteTransport({ ...cur, bpm: 50, changedAt: cur.changedAt - 1 }); return { took, bpm: mc.clockDebug().transport.bpm }');
 	h.check(stale.took === false && stale.bpm === 96, '5.9 a strictly OLDER document is refused');

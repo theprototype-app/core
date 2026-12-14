@@ -137,11 +137,11 @@ export function buildAddChildren(pointOf) {
 					// keeps the opt-out through GLTF sync, V-1)
 					object.castShadow = false;
 					object.userData.shadow = false;
-					if (peer) peer.send({ type: 'objectParameters', parameter: 'castShadow', uuid: object.uuid, castShadow: false });
+					if (peer) peer.send({ type: 'objectparams', parameter: 'castShadow', uuid: object.uuid, castShadow: false });
 					// nor join simulations (primitives spawn dynamic by default now —
 					// an emitter marker must stay scenery, not tumble away)
 					delete object.userData.physics;
-					if (peer) peer.send({ type: 'objectParameters', parameter: 'physics', uuid: object.uuid, physics: null });
+					if (peer) peer.send({ type: 'objectparams', parameter: 'physics', uuid: object.uuid, physics: null });
 					addParticlesPreset(object.uuid, preset.key);
 					// 36 B3: a weather emitter hangs at cloud height over the clicked ground
 					const fall = Number(/** @type {any} */ (preset.config).fall) || 0;

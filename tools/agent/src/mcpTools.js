@@ -57,8 +57,8 @@ export function toolSignature(tools) {
 	return JSON.stringify(tools.map((t) => [t.name, t.description, t.inputSchema]));
 }
 
-/** The bridge's own tools. `engine` = 'browser' | 'wire' (wire has no eyes and no edit wait). */
-export function bridgeTools(engine = 'browser') {
+/** The bridge's own tools. */
+export function bridgeTools() {
 	/** @type {any[]} */
 	const tools = [
 		{
@@ -89,88 +89,86 @@ export function bridgeTools(engine = 'browser') {
 			}
 		}
 	];
-	if (engine === 'browser') {
-		tools.push(
-			{
-				name: 'screenshot',
-				description:
-					'See the scene: a PNG of a clean frame (no gizmos, no people) from a temporary camera, never moving anyone\'s view. view: current | top | front | iso | focus | camera (focus needs uuid or uuids; camera looks through the scene camera uuid, its lens and framing); from = an angle or {yaw, pitch}; camera = a free {position, target}. 4:3 unless aspect says otherwise (current follows the person\'s window, or the framing of the scene camera they look through: where_are_users through). Answers with the camera it used and frame: the picture in words (what is in it by share, the background, what is under the camera, what was left out) for a client that cannot see images. A scene-wide iso / top / front shot frames the content, leaving out a sea or ground plane far bigger than the rest (subject: "scene" frames everything). postEffects: true draws the scene\'s post effects too; hud: true the game HUD on top; avatars: true keeps the people in (current keeps them unless false); bones: true draws the rigged models\' skeletons, weights: "<bone>" paints how much each vertex follows that bone (both in that picture only). view uv + uuid = that one object\'s UV map instead, square: the slot\'s texture (or uv show grid: a labelled test grid) with its islands numbered as uv_islands numbers them, drawn on a canvas of its own, never the screen; the answer\'s uv says what is in it. Picture fallbacks, for when the numbers leave a doubt (an edit\'s changed, probe relate / measure and edit_mesh summary come first): shading: "wireframe" = the edges, not the surfaces; projection: "ortho" = no perspective (a row reads as straight); dims: true = the subject\'s width / height / depth drawn on its box and answered as dims; selection: true = what is selected outlined (this tab\'s selection, what other people hold, an Edit Mesh pick) and answered as selection; only: true = just the subject in the frame, or only: [uuids]. compare: "undo" = the last AI edit undo_last would take back: each changed object\'s box before (dashed amber) and now (green), framed on them, answered as compare; words: true = no picture: the frame as rows (name, uuid, share %, where in the frame, distance), the cheap look. reference: an id (list_scene {references: true}) or {id, size, grid, overlay} = that REFERENCE IMAGE alone (a floor plan, a logo, a side view the person laid in the scene) with its pixel size and metres per pixel, to trace with create_vector / extrude_shape {on}: grid: true draws numbered pixel lines, overlay (a uuid, [uuids] or true) draws those objects over it to check a trace. references: true = an ordinary frame with the reference images in it, as the person sees them; the answer lists the ones left out. A reference image\'s picture leaves the device only after its holder\'s yes, once per image and app. Its holder is asked once per app: needsConfirm, then confirmId.',
-				inputSchema: {
-					type: 'object',
-					properties: {
-						view: { type: 'string', enum: ['current', 'top', 'front', 'iso', 'focus', 'camera', 'uv'] },
-						uuid: { type: 'string', description: 'object to frame, the camera to look through (view camera), or the object whose UVs view uv draws' },
-						uuids: { type: 'array', items: { type: 'string' }, description: 'objects to frame together' },
-						from: {
-							description: 'the angle around the subject, instead of view: front, back, left, right, top, below, iso, or {yaw, pitch} in degrees (yaw 0 = front, 90 = right; pitch 90 = from above)',
-							anyOf: [
-								{ type: 'string', enum: ['front', 'back', 'left', 'right', 'top', 'below', 'iso'] },
-								{ type: 'object', properties: { yaw: { type: 'number' }, pitch: { type: 'number' } }, required: ['yaw', 'pitch'] }
-							]
+	tools.push(
+		{
+			name: 'screenshot',
+			description:
+				'See the scene: a PNG of a clean frame (no gizmos, no people) from a temporary camera, never moving anyone\'s view. view: current | top | front | iso | focus | camera (focus needs uuid or uuids; camera looks through the scene camera uuid, its lens and framing); from = an angle or {yaw, pitch}; camera = a free {position, target}. 4:3 unless aspect says otherwise (current follows the person\'s window, or the framing of the scene camera they look through: where_are_users through). Answers with the camera it used and frame: the picture in words (what is in it by share, the background, what is under the camera, what was left out) for a client that cannot see images. A scene-wide iso / top / front shot frames the content, leaving out a sea or ground plane far bigger than the rest (subject: "scene" frames everything). postEffects: true draws the scene\'s post effects too; hud: true the game HUD on top; avatars: true keeps the people in (current keeps them unless false); bones: true draws the rigged models\' skeletons, weights: "<bone>" paints how much each vertex follows that bone (both in that picture only). view uv + uuid = that one object\'s UV map instead, square: the slot\'s texture (or uv show grid: a labelled test grid) with its islands numbered as uv_islands numbers them, drawn on a canvas of its own, never the screen; the answer\'s uv says what is in it. Picture fallbacks, for when the numbers leave a doubt (an edit\'s changed, probe relate / measure and edit_mesh summary come first): shading: "wireframe" = the edges, not the surfaces; projection: "ortho" = no perspective (a row reads as straight); dims: true = the subject\'s width / height / depth drawn on its box and answered as dims; selection: true = what is selected outlined (this tab\'s selection, what other people hold, an Edit Mesh pick) and answered as selection; only: true = just the subject in the frame, or only: [uuids]. compare: "undo" = the last AI edit undo_last would take back: each changed object\'s box before (dashed amber) and now (green), framed on them, answered as compare; words: true = no picture: the frame as rows (name, uuid, share %, where in the frame, distance), the cheap look. reference: an id (list_scene {references: true}) or {id, size, grid, overlay} = that REFERENCE IMAGE alone (a floor plan, a logo, a side view the person laid in the scene) with its pixel size and metres per pixel, to trace with create_vector / extrude_shape {on}: grid: true draws numbered pixel lines, overlay (a uuid, [uuids] or true) draws those objects over it to check a trace. references: true = an ordinary frame with the reference images in it, as the person sees them; the answer lists the ones left out. A reference image\'s picture leaves the device only after its holder\'s yes, once per image and app. Its holder is asked once per app: needsConfirm, then confirmId.',
+			inputSchema: {
+				type: 'object',
+				properties: {
+					view: { type: 'string', enum: ['current', 'top', 'front', 'iso', 'focus', 'camera', 'uv'] },
+					uuid: { type: 'string', description: 'object to frame, the camera to look through (view camera), or the object whose UVs view uv draws' },
+					uuids: { type: 'array', items: { type: 'string' }, description: 'objects to frame together' },
+					from: {
+						description: 'the angle around the subject, instead of view: front, back, left, right, top, below, iso, or {yaw, pitch} in degrees (yaw 0 = front, 90 = right; pitch 90 = from above)',
+						anyOf: [
+							{ type: 'string', enum: ['front', 'back', 'left', 'right', 'top', 'below', 'iso'] },
+							{ type: 'object', properties: { yaw: { type: 'number' }, pitch: { type: 'number' } }, required: ['yaw', 'pitch'] }
+						]
+					},
+					camera: {
+						type: 'object',
+						description: 'a free camera, instead of view and from',
+						properties: {
+							position: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description: '[x,y,z]' },
+							target: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description: '[x,y,z]' }
 						},
-						camera: {
-							type: 'object',
-							description: 'a free camera, instead of view and from',
-							properties: {
-								position: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description: '[x,y,z]' },
-								target: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description: '[x,y,z]' }
-							},
-							required: ['position', 'target']
-						},
-						aspect: { description: 'width to height: "4:3" (default), "1:1", "16:9" or a number. view current defaults to the person\'s window', anyOf: [{ type: 'string' }, { type: 'number' }] },
-						zoom: { type: 'number', description: 'above 1 is closer, 0.1 to 10' },
-						margin: { type: 'number', description: 'room around the subject: 1 touches the frame, default 1.15' },
-						suggest: { type: ['integer', 'boolean'], description: 'rank n (1-8) viewpoints of uuid or the scene: data, no picture' },
-						subject: {
-							type: 'string',
-							enum: ['content', 'scene'],
-							description: 'what a scene-wide shot frames: content leaves a sea or ground plane far bigger than the rest out (the default for iso, top and front when one is there; camera.subject.leftOut names it), scene frames everything'
-						},
-						size: { type: 'number', description: 'longest side in pixels' },
-						uv: {
-							type: 'object',
-							description: 'with view uv: slot (index, id or name; default 0) and show: texture (the slot\'s image, default) or grid (a labelled test grid)',
-							properties: { slot: { type: ['integer', 'string'] }, show: { type: 'string', enum: ['texture', 'grid'] } }
-						},
-						// 110 picture fallbacks: no field text (the connector listing's 600 bytes); the description says each
-						shading: { type: 'string' },
-						projection: { type: 'string' },
-						dims: { type: 'boolean' },
-						selection: { type: 'boolean' },
-						only: { type: ['boolean', 'array'] },
-						compare: { type: 'string' },
-						words: { type: 'boolean' },
-						hud: { type: 'boolean', description: 'true = draw the game HUD this screen shows on top (score, timer, menus), laid out as on screen' },
-						bones: { type: 'boolean', description: 'Rig skeletons on top. True = draw the skeletons of the rigged models in the frame on top of them, in this picture only (left side cyan, right orange, the middle yellow); the answer\'s rig.bones counts them' },
-						weights: { type: 'string', description: 'A bone: paint its skin weights. Give a bone name (rig list names them): every mesh skinned to that bone is painted by how much it follows it, blue 0 to red 1, in this picture only; the answer\'s rig.weights names the meshes and how many vertices follow it. Frame the model: view focus with its uuid' },
-						reference: { description: 'its id, or {id, size, grid, overlay}' },
-						references: { type: 'boolean' },
-						confirmId: { type: 'string' },
-						wait: { type: 'number' },
-						avatars: { type: 'boolean', description: 'true = keep the people (avatars, an agent\'s camera marker) in the frame; default leaves them out, except view current' },
-						postEffects: {
-							type: 'boolean',
-							description:
-								'true = draw it through the scene\'s post effects (bloom, vignette, colour grade …) as this screen shows them. The answer says postEffects "applied", or "unavailable" with a reason ("quality tier" = this device turned them off to keep its frame rate, usual on a phone — `how` says where the person raises it, or ask the person for higher quality: set_look action "quality" — set_quality for a local agent)'
-						}
-					}
-				}
-			},
-			{
-				name: 'wait_for_edit',
-				description: 'Wait until someone in the session changes the scene or PINGS a spot, or the timeout passes. A ping answers {changed: true, ping: {id, position, normal, on}}: build there with at: {ping: id}. A change answers by / what and changes: [{by, what, object, at}]; since: a time = what changed since then, at once.',
-				inputSchema: {
-					type: 'object',
-					properties: {
-						timeout_ms: { type: 'number', description: 'default 30000, at most 120000' },
-						since: { type: 'number', description: "a time (ms, an answer's `at`)" },
-						// 113 row 4: answered by a person's tab (the connector); an agent page has no Library of theirs
-						path: { type: 'string', description: 'a Library file: wait for it to change (answers path, version, by)' }
+						required: ['position', 'target']
+					},
+					aspect: { description: 'width to height: "4:3" (default), "1:1", "16:9" or a number. view current defaults to the person\'s window', anyOf: [{ type: 'string' }, { type: 'number' }] },
+					zoom: { type: 'number', description: 'above 1 is closer, 0.1 to 10' },
+					margin: { type: 'number', description: 'room around the subject: 1 touches the frame, default 1.15' },
+					suggest: { type: ['integer', 'boolean'], description: 'rank n (1-8) viewpoints of uuid or the scene: data, no picture' },
+					subject: {
+						type: 'string',
+						enum: ['content', 'scene'],
+						description: 'what a scene-wide shot frames: content leaves a sea or ground plane far bigger than the rest out (the default for iso, top and front when one is there; camera.subject.leftOut names it), scene frames everything'
+					},
+					size: { type: 'number', description: 'longest side in pixels' },
+					uv: {
+						type: 'object',
+						description: 'with view uv: slot (index, id or name; default 0) and show: texture (the slot\'s image, default) or grid (a labelled test grid)',
+						properties: { slot: { type: ['integer', 'string'] }, show: { type: 'string', enum: ['texture', 'grid'] } }
+					},
+					// 110 picture fallbacks: no field text (the connector listing's 600 bytes); the description says each
+					shading: { type: 'string' },
+					projection: { type: 'string' },
+					dims: { type: 'boolean' },
+					selection: { type: 'boolean' },
+					only: { type: ['boolean', 'array'] },
+					compare: { type: 'string' },
+					words: { type: 'boolean' },
+					hud: { type: 'boolean', description: 'true = draw the game HUD this screen shows on top (score, timer, menus), laid out as on screen' },
+					bones: { type: 'boolean', description: 'Rig skeletons on top. True = draw the skeletons of the rigged models in the frame on top of them, in this picture only (left side cyan, right orange, the middle yellow); the answer\'s rig.bones counts them' },
+					weights: { type: 'string', description: 'A bone: paint its skin weights. Give a bone name (rig list names them): every mesh skinned to that bone is painted by how much it follows it, blue 0 to red 1, in this picture only; the answer\'s rig.weights names the meshes and how many vertices follow it. Frame the model: view focus with its uuid' },
+					reference: { description: 'its id, or {id, size, grid, overlay}' },
+					references: { type: 'boolean' },
+					confirmId: { type: 'string' },
+					wait: { type: 'number' },
+					avatars: { type: 'boolean', description: 'true = keep the people (avatars, an agent\'s camera marker) in the frame; default leaves them out, except view current' },
+					postEffects: {
+						type: 'boolean',
+						description:
+							'true = draw it through the scene\'s post effects (bloom, vignette, colour grade …) as this screen shows them. The answer says postEffects "applied", or "unavailable" with a reason ("quality tier" = this device turned them off to keep its frame rate, usual on a phone — `how` says where the person raises it, or ask the person for higher quality: set_look action "quality" — set_quality for a local agent)'
 					}
 				}
 			}
-		);
-	}
+		},
+		{
+			name: 'wait_for_edit',
+			description: 'Wait until someone in the session changes the scene or PINGS a spot, or the timeout passes. A ping answers {changed: true, ping: {id, position, normal, on}}: build there with at: {ping: id}. A change answers by / what and changes: [{by, what, object, at}]; since: a time = what changed since then, at once.',
+			inputSchema: {
+				type: 'object',
+				properties: {
+					timeout_ms: { type: 'number', description: 'default 30000, at most 120000' },
+					since: { type: 'number', description: "a time (ms, an answer's `at`)" },
+					// 113 row 4: answered by a person's tab (the connector); an agent page has no Library of theirs
+					path: { type: 'string', description: 'a Library file: wait for it to change (answers path, version, by)' }
+				}
+			}
+		}
+	);
 	return tools;
 }
 
@@ -281,5 +279,5 @@ export function screenshotContent(shot, postEffects) {
 
 /** The bridge's screenshot tool, as MCP mode lists it (the repl offers the same one to a model that takes images). */
 export function screenshotTool() {
-	return bridgeTools('browser').find((t) => t.name === 'screenshot');
+	return bridgeTools().find((t) => t.name === 'screenshot');
 }

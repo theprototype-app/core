@@ -14,7 +14,7 @@ import { carrierKindOf } from './proxyCarrier.js'; // 102-int-2
 
 // 102b-arrange row 2 — TIDY BIG SCENES, the write path (a lazy chunk: the Inspector's Layers and Tidy
 // sections, the object menu and the agent reach it). Layers: the table rides the scenePhysics
-// singleton (no new message), an object's layer is `userData.layer` (objectParameters 'layer', props
+// singleton (no new message), an object's layer is `userData.layer` (objectparams 'layer', props
 // undo). Every multi-object op is ONE history batch and ONE wire envelope.
 
 /** @param {string} uuid */
@@ -111,7 +111,7 @@ export function setObjectsLayer(uuids, id) {
 				if (id) o.userData.layer = id;
 				else delete o.userData.layer;
 				recordEntry({ kind: 'props', uuid: o.uuid, before: { layer: before }, after: { layer: id ?? null } });
-				peer?.send?.({ type: 'objectParameters', parameter: 'layer', uuid: o.uuid, layer: id ?? null });
+				peer?.send?.({ type: 'objectparams', parameter: 'layer', uuid: o.uuid, layer: id ?? null });
 			}
 		});
 	} finally {

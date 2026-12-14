@@ -1,6 +1,6 @@
 // 102 M7 — the ONE write path for an object's `userData.constraints` (the setFluidFor shape):
 // normalize, one `props` undo entry per edit (one per scrub through a gesture), the existing
-// `objectParameters` message (parameter 'constraints'), a rescan, a poke. Every peer evaluates
+// `objectparams` message (parameter 'constraints'), a rescan, a poke. Every peer evaluates
 // the stack itself from this record and the synced targets; no pose travels.
 
 import { get } from 'svelte/store';
@@ -36,7 +36,7 @@ const lastSend = new Map();
 function send(uuid, list) {
 	/** @type {any} */
 	const peer = get(peers);
-	peer?.send?.({ type: 'objectParameters', parameter: 'constraints', uuid, constraints: list.length ? list : null });
+	peer?.send?.({ type: 'objectparams', parameter: 'constraints', uuid, constraints: list.length ? list : null });
 	lastSend.set(uuid, performance.now());
 }
 
@@ -156,7 +156,7 @@ export function moveConstraint(uuid, id, dir) {
 	return setConstraintsFor(uuid, next);
 }
 
-/** The receive side (objectParameters 'constraints'): normalized, never recorded, never re-sent. @param {string} uuid @param {any} list */
+/** The receive side (objectparams 'constraints'): normalized, never recorded, never re-sent. @param {string} uuid @param {any} list */
 export function applyRemoteConstraints(uuid, list) {
 	return setConstraintsFor(uuid, Array.isArray(list) ? list : [], { record: false, replicate: false, stamp: false });
 }

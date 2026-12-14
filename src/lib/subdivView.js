@@ -900,7 +900,7 @@ registerHistoryKind('subdivShading', (entry, state) => {
 	const object = get(deps.objectsGroup)?.getObjectByProperty('uuid', entry.uuid);
 	if (!object) return false;
 	setShadingFlag(object, state ?? null);
-	/** @type {any} */ (get(peers))?.send({ type: 'objectParameters', parameter: 'shading', uuid: entry.uuid, shading: state ?? 'flat' });
+	/** @type {any} */ (get(peers))?.send({ type: 'objectparams', parameter: 'shading', uuid: entry.uuid, shading: state ?? 'flat' });
 	return true;
 });
 
@@ -940,7 +940,7 @@ export async function applySubdivision(uuid) {
 		}
 		if (switchShading) {
 			recordEntry({ kind: 'subdivShading', uuid, before: shadingBefore, after: 'smooth' });
-			/** @type {any} */ (get(peers))?.send({ type: 'objectParameters', parameter: 'shading', uuid, shading: 'smooth' });
+			/** @type {any} */ (get(peers))?.send({ type: 'objectparams', parameter: 'shading', uuid, shading: 'smooth' });
 		}
 		deps.setSubdivision(uuid, null);
 		return { ok: true, triangles: r.triangles };

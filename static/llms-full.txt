@@ -64,6 +64,12 @@
 - Setup status: [Tools & connections](https://docs.theprototype.app/tools-and-connections/); an agent reads
   what is missing from `status().missingTools`.
 
+Tool names as the Claude connector lists them (made from the tool catalog; a family takes an `action`):
+
+<!-- catalog:names -->
+`list_scene`, `create_objects`, `update_objects`, `delete_objects`, `group_objects`, `clear_scene`, `animate_parts`, `create_shape`, `edit_shape`, `set_look`, `run`, `assets`, `effects`, `hud`, `game_setup`, `timeline`, `undo_last`, `playtest`, `probe`, `rig`, `create_flow_nodes`, `update_flow_nodes`, `describe_node_types`, `create_behaviour`, `edit_behaviour`, `set_physics`, `create_joints`, `control_simulation`, `import_model`, `import_file`, `install_modules`, `pending_offers`, `open_panel`, `update_panel`, `close_panel`, `list_panels`, `accept_offer`, `what_can_you_do`, `save_scene`, `files`, `show`, `scene`, `generate_mesh`, `connect`, `status`, `screenshot`, `wait_for_edit`, `join_session`, `where_are_users`
+<!-- /catalog -->
+
 ## Key concepts
 
 - Everything replicates over the peer mesh: apply the change locally, then
@@ -195,6 +201,63 @@ Objects, lights, materials, groups, behaviour (flow) nodes, physics and joints, 
 generation when the host has a mesh provider ready. Each tool's JSON schema is passed through
 unchanged. When the host's set changes (a provider comes online, a role changes) the client is
 told (`tools/list_changed`).
+
+The tools as the Claude connector lists them (a family is one tool with an `action`). This table is made from
+the tool catalog by `npm run catalog`, never edited by hand:
+
+<!-- catalog:tools -->
+| tool | what it is | actions |
+|---|---|---|
+| `list_scene` | Read the scene |  |
+| `create_objects` | Add objects |  |
+| `update_objects` | Change objects |  |
+| `delete_objects` | Delete objects |  |
+| `group_objects` | Group objects |  |
+| `clear_scene` | Clear the scene |  |
+| `animate_parts` | Animate parts |  |
+| `create_shape` | Make a shape | `lathe`, `tube`, `extrude`, `mesh`, `text`, `import`, `path`, `vector`, `loft`, `from_image`, `shapes` |
+| `edit_shape` | Reshape or model objects | `params`, `mesh`, `update`, `duplicate`, `pivot`, `pivot_group`, `simplify`, `align`, `boolean`, `convert`, `check`, `bones`, `deform`, `form` |
+| `set_look` | Materials, shaders, sky, light and post effects | `material`, `list_materials`, `get_material`, `shader`, `edit_shader`, `assign_shader`, `shader_nodes`, `shader_preview`, `shader_code`, `shader_glsl`, `post`, `get_post`, `post_graph`, `unwrap`, `uv`, `uv_islands`, `uv_transform`, `sky`, `light`, `environment`, `quality`, `preset`, `bake` |
+| `run` | See and check what the game does | `inspect`, `validate`, `logs`, `photo`, `ui`, `stats`, `debug`, `play`, `press`, `record`, `tree`, `point`, `assistant`, `say` |
+| `assets` | Images and assets | `search`, `place`, `prefab`, `image`, `upload`, `fonts`, `reference` |
+| `effects` | Terrain, scatter, water, particles and sound | `terrain`, `scatter`, `water`, `particles`, `sound`, `music` |
+| `hud` | Game HUD | `create`, `list`, `update`, `panel`, `select` |
+| `game_setup` | Game setup: spawn, play camera, levels, portals, checkpoints, loading, enemies, title screen, pause, saves, dialogue | `spawn`, `play_camera`, `levels`, `portal`, `checkpoint`, `loading`, `npc`, `title`, `pause`, `saves`, `dialogue` |
+| `timeline` | Timeline, clips and keys | `list`, `create`, `edit`, `keys`, `clips`, `play`, `clip_file`, `open` |
+| `undo_last` | Undo your last change |  |
+| `playtest` | Play the game as a test player |  |
+| `probe` | Read the ground and water under a point |  |
+| `rig` | Rig parts: aim, follow, limit and IK |  |
+| `create_flow_nodes` | Add and wire flow nodes |  |
+| `update_flow_nodes` | Change or remove flow nodes |  |
+| `describe_node_types` | Look up flow node types |  |
+| `create_behaviour` | Write game logic as code (a behaviour) |  |
+| `edit_behaviour` | Edit a code behaviour |  |
+| `set_physics` | Set physics |  |
+| `create_joints` | Add physics joints |  |
+| `control_simulation` | Run or stop the simulation |  |
+| `import_model` | Import a 3D model |  |
+| `import_file` | Import a file |  |
+| `install_modules` | Install modules |  |
+| `pending_offers` | List questions the app is asking |  |
+| `open_panel` | Open panel |  |
+| `update_panel` | Update panel |  |
+| `close_panel` | Close panel |  |
+| `list_panels` | List panels |  |
+| `accept_offer` | Answer a question the app asks |  |
+| `what_can_you_do` | What can you do here |  |
+| `save_scene` | Save the scene |  |
+| `files` | Work with the person's files |  |
+| `show` | Show the person something on their screen |  |
+| `scene` | Open the person's scenes |  |
+| `generate_mesh` | Generate a 3D model |  |
+| `connect` | Join a session |  |
+| `status` | Session status |  |
+| `screenshot` | Take a picture of the scene |  |
+| `wait_for_edit` | Wait for someone to edit |  |
+| `join_session` | Join a session (asks the person) |  |
+| `where_are_users` | Where the people are |  |
+<!-- /catalog -->
 
 Beside them, four of the bridge's own (plus the chat tools below):
 
@@ -356,25 +419,11 @@ yourself; env `AGENT_VISION`). A turn makes at most 12 model calls; `--max-steps
 `AGENT_MAX_STEPS`) raises it for slow local models that need more steps. At the cap the reply ends
 with a line saying so, and typing `continue` goes on from there.
 
-### The wire engine
-
-`--engine=wire` skips the browser: a light Node peer (`@roamhq/wrtc` + peerjs, an optional
-dependency) that speaks the peer protocol directly. It can create, move, colour, group and
-delete objects, but it cannot read the full scene, build behaviours or physics, or take
-screenshots, and its catalogs are fixed to this package's version. It also takes the link's
-signaling server and fetches TURN from the deployment's `/api/tp/turn` when it can.
-
-It has no page, so it cannot ask the person: once it has removed 10 objects on one connection
-(deleted, hidden, scaled to nothing or moved far away; what is inside a group counts) the next
-removal is refused whole, and so is clearing the scene. Use the browser engine for those.
-
 ## Flags
 
 | flag | meaning |
 |---|---|
-| `--engine browser\|wire` | browser (default): the real app in headless Chromium; wire: the light Node peer |
 | `--name <display>` | your name in the session (MCP default: from the client) |
-| `--compat` | browser engine against an app older than 1.48 (no `window.tpAgent`): drives the app's debug hooks instead |
 | `--headed` | show the browser window |
 | `--insecure` | accept any TLS certificate (automatic for `localhost` / `127.0.0.1`, and for a theprototype.app dev server port this machine's hosts file points at itself) |
 | `--link-file <file>` | read the session link from a file only you can read (`chmod 600`); or set `TP_AGENT_LINK` |
@@ -382,9 +431,6 @@ removal is refused whole, and so is clearing the scene. Use the browser engine f
 | `--allow-origin <origin>` | open a session on a server other than theprototype.app or this machine (repeatable) |
 | `--share-imports` | share the files the agent imports with the session (default: they stay on this device) |
 | `--no-install` | never download a browser; `TP_AGENT_BROWSER=/path/to/chrome` picks one |
-| `--peer-server host[:port[:insecure]]` \| `public` | wire: signaling server override (default: from the link; `public` = the public PeerJS cloud) |
-| `--turn-url <url>` \| `--no-turn` | wire: TURN credential endpoint (default: from the link) |
-| `--id <id>` | wire: a stable peer id |
 | `--approval-timeout <s>` | repl / smoke: how long to wait to be let in (default 120) |
 | `--max-steps <n>` | repl: model calls per turn (default 12; env `AGENT_MAX_STEPS`); at the cap, type `continue` |
 | `--vision auto\|on\|off` | repl: offer the model the `screenshot` tool (auto, the default: when the endpoint says the model takes images; env `AGENT_VISION`) |
@@ -402,13 +448,11 @@ deployment (`https://preview-1-45.theprototype.pages.dev/#F0FD3`), a local dev s
 
 ## How it works
 
-- `link.js`: parse a link or id; the page to open; signaling / STUN / TURN for the link's origin.
+- `link.js`: parse a link or id; the page to open.
 - `browserEngine.js`: launch Chromium, open the link with `&agent`, drive `window.tpAgent`
   (`tools`, `exec`, `status`, `systemPrompt`, `waitForEdit`, `screenshot`, `leave`).
 - `mcpServer.js` + `mcpTools.js`: the MCP server: host tools mapped one to one, the four bridge
   tools, list refresh, the not-yet-in-the-session gate, graceful shutdown.
-- `wireEngine.js` + `peerBridge.js` + `turn.js` + `messages.js` + `registry.js` + `tools.js`:
-  the wire engine: the approval dance, the minimal handshake, TURN, the goodbye.
 - `chat.js`: the chat tools, the image temp files, `import_model`'s / `import_file`'s local paths (chunking).
 - `repl.js` + `llmClient.js`: the REPL driver (terminal + app messages, one transcript, SSE).
 
@@ -423,14 +467,69 @@ deployment (`https://preview-1-45.theprototype.pages.dev/#F0FD3`), a local dev s
 - `audience`: a tool with no row is for everyone. `agent page` = only an agent's own page answers it; `local` = this
   CLI's own.
 
+The `permission` rows today (made from the catalog):
+
+<!-- catalog:permission -->
+| tool | needs |
+|---|---|
+| `assistant_task` | ask once |
+| `bake_light` | free; do: bake = prepare only |
+| `chat_say` | ask once |
+| `clear_scene` | prepare only |
+| `create_post_graph` | prepare only |
+| `create_shader` | free; scene: true, the default for every object = prepare only |
+| `delete_objects` | free; more than 10 objects in all, counting what is inside each = prepare only |
+| `edit_shader` | free; the scene default ("scene") or a post graph ("post:…") = prepare only |
+| `files` | free; delete: a folder with files in it, or with the Deleted bin switched off = prepare only |
+| `join_session` | prepare only |
+| `play_mode` | ask once |
+| `press_game` | ask once |
+| `scene` | free; open or new over unsaved changes, or with others in the session = prepare only; versions restore = prepare only |
+| `screenshot` | free; a reference image in the picture: its holder, once per image = ask once |
+| `select_hud` | ask once |
+| `set_light` | prepare only |
+| `set_look_preset` | prepare only |
+| `set_post` | prepare only |
+| `set_quality` | ask once |
+| `set_sky` | prepare only |
+| `shader_code` | free; scene: true, the default for every object = prepare only |
+| `show` | ask once; a read (state, list, check) = free; guide marks = free; publish: the form is filled, never sent = prepare only; preference: a row of the prepare tier (a card asks, their Apply changes it) = prepare only; layout: applying one over unsaved Code tabs = prepare only; fullscreen and popout: a button for the person = prepare only |
+| `show_timeline` | free; a preview that looks through camera shots (it moves their view) = ask once |
+| `ui_tree` | ask once |
+| `undo_last` | free; press: the person's own Undo / Redo = ask once |
+| `update_objects` | free; uuid "scene": the session's Physics and Play settings, for everyone = prepare only; taking more than 10 objects out of view (hidden, scale 0, moved over 100 m) = prepare only |
+<!-- /catalog -->
+
 `permissionOf(catalog, name, action)` and `audienceOf(catalog, name)` (`src/connectorCalls.js`) read them; a family is
 asked with its action, e.g. `permissionOf(catalog, 'set_look', 'quality')` is `ask once`. The tables describe what
 the app does; the app itself asks the question.
 
+## Writing about the tools: blocks, name scan, lock
+
+A page that describes the tools (docs, a skill, a README) takes its tables from `catalog.json` instead of a copy:
+
+```md
+<!-- catalog:fields edit_shape.pivot -->
+<!-- /catalog -->
+```
+
+`theprototype-agent catalog blocks <files or folders>` fills every marked block of the `.md`, `.mdx` and `.txt`
+pages under them; `--check` fails when one is stale. Kinds: `tools` (the list a connected assistant gets), `names`
+(the same on one line), `families`, `fields <tool>` or `fields <family>.<action>`, `permission`, `renamed` (old name,
+new name). The text around a block stays yours.
+
+`theprototype-agent catalog scan <files or folders> [--allow <file>]` is the name scan: a backticked tool, family,
+action or field name in hand-written text must exist in the catalog, and a renamed one is reported with its new
+name. The allow file lists words that are right but not the catalog's, one per line.
+
+`theprototype-agent catalog lock` writes `catalog.lock` (sha256 of the catalog these pages were made from);
+`catalog lock --check` fails when the installed package carries another catalog. A repo's CI runs the three checks.
+`--catalog <catalog.json>` reads another file than the package's own.
+
 ## Tests
 
 ```
-npm test    # link parsing, tool mapping + the MCP server over a fake engine, chat, REPL vs a stub endpoint, the wire engine (no network)
+npm test    # link parsing, tool mapping + the MCP server over a fake engine, chat, REPL vs a stub endpoint, the watch hub (no network)
 ```
 
 End to end (in the app repo, against a dev server): `tests/e2e/agent-mcp.test.cjs`: a real MCP
@@ -1425,7 +1524,7 @@ mesh.userData.lod = false; // keep one mesh out of auto LOD
 SIZE (the share of the viewport height the object covers). It is scene data (saved, replicated,
 undone) and drawn at render time like `api.lod` — the tree never holds a level. A module that
 builds scene objects can write one through the same path the panel uses
-(`objectParameters {parameter: 'lod'}` is the wire shape); module-only geometry keeps `api.lod`.
+(`objectparams {parameter: 'lod'}` is the wire shape); module-only geometry keeps `api.lod`.
 
 Both are LOCAL (a fact about this machine) — never let them change replicated state, or two
 peers on different hardware disagree about the game. Skinned meshes and morph targets get no

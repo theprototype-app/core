@@ -11,7 +11,7 @@ export const DEBUG_FLAGS = Object.freeze([
 	{ key: 'debugFirstUse', what: "'cold' runs the first-use path" },
 	{ key: 'debugSeqCold', what: "'cold' leaves the sequence file unloaded" },
 	{ key: 'debugWireProto', what: 'forces the wire protocol version (needs debugStores)' },
-	{ key: 'debugCapsOff', what: 'comma list of peer capabilities to switch off' },
+	{ key: 'debugFeaturesOff', what: 'comma list of wire features to switch off' },
 	{ key: 'debugNoGenPrune', what: "'1' stops render generations from being pruned" },
 	{ key: 'debugCinematicSoftware', what: "'1' pretends the adapter is software" },
 	{ key: 'debugCinematicNoWater', what: "'1' turns the cinematic water off" },

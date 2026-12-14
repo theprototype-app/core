@@ -1,7 +1,7 @@
 // 36-water — contracts W1 (water volumes) + W2 (surface disturbances).
 //
 // W1: an object is water iff `userData.water` holds a water blob (plain JSON — it replicates
-// through the normal objectParameters path and rides GLTF extras / sessions / autosave like
+// through the normal objectparams path and rides GLTF extras / sessions / autosave like
 // userData.physics; NO new message type). This module is the ONE reader everybody shares:
 // the renderer (waterRuntime), buoyancy (36-sim), colliders (36-colliders) and modules
 // (`api.water.*`). It imports NOTHING (unit layer, workers, the headless sim) and duck-types

@@ -391,7 +391,7 @@
 			const pose = poses[i];
 			if (pose) lastHandPositions[i].fromArray(pose.pos);
 		}
-		$peers.send({ type: 'vrhands', peerId: $peers.peer.id, left, right, active: true }, { fast: sameRep });
+		$peers.send({ type: 'vrhands', left, right, active: true }, { fast: sameRep });
 	}
 
 	useTask((delta) => {
@@ -427,7 +427,7 @@
 		if (camera.current.fov !== fov) {
 			// console.log('fov changed')
 			fov = camera.current.fov;
-			$peers.send({ type: 'cameraSettings', peerId: $peers.peer.id, fov: fov });
+			$peers.send({ type: 'camerasettings', fov: fov });
 			// console.log(camera.current.rotation)
 		}
 		if (resetSettings == true) {
@@ -474,7 +474,7 @@
 				camContentEuler.setFromQuaternion(camContentQuat);
 				// 60 Q2: a pose of the stream rides the fast channel; a change of the extras (seat,
 				// feet, knocked…) is state and goes reliable, or a lost datagram could strand it
-				$peers.send({ type: 'camera', peerId: $peers.peer.id, position: camContentPos.toArray(), rotation: [camContentEuler.x, camContentEuler.y, camContentEuler.z], ...camExtras }, { fast: camExtrasKey === lastCameraExtras });
+				$peers.send({ type: 'camera', position: camContentPos.toArray(), rotation: [camContentEuler.x, camContentEuler.y, camContentEuler.z], ...camExtras }, { fast: camExtrasKey === lastCameraExtras });
 				lastCameraExtras = camExtrasKey;
 				lastCameraPosition.copy(camContentPos);
 				lastCameraQuaternion.copy(camContentQuat);
@@ -865,7 +865,7 @@
 			exitSplineEdit(); // and any spline session (57.4)
 			$isVRMode = false; // back to the editor whichever way the session ended
 			$vrControlsModule?.resetWorldRig(); // the grabbed world snaps back to 1:1 (least surprise)
-			$peers?.send({ type: 'vrhands', peerId: $peers.peer.id, left: null, right: null, active: false });
+			$peers?.send({ type: 'vrhands', left: null, right: null, active: false });
 			import('$lib/vr/agentComfort.js').then((m) => m.stopAgentComfort()).catch(() => {}); // 85b S5
 		};
 		renderer.xr.addEventListener('sessionend', onSessionEnd);

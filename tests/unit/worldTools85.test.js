@@ -215,7 +215,7 @@ describe('W5 particles (+ W5b fireflies)', () => {
 		const o = find(r.created[0].uuid);
 		expect(o.userData.particles).toMatchObject({ preset: 'fireflies', count: 50 });
 		expect(o.isGroup).toBe(true); // mcp-diorama2 21: nothing drawn but the particles
-		expect(sent.some((m) => m.type === 'objectParameters' && m.parameter === 'particles' && m.uuid === o.uuid)).toBe(true);
+		expect(sent.some((m) => m.type === 'objectparams' && m.parameter === 'particles' && m.uuid === o.uuid)).toBe(true);
 		expect(stack().length).toBe(1);
 		await history.undo();
 		expect(find(r.created[0].uuid)).toBeUndefined();

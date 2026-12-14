@@ -52,7 +52,7 @@ export function sendClockPing(peerId) {
 	/** @type {any} */
 	const peer = get(peers);
 	setClockSelf(peer?.peer?.id ?? null);
-	conn.send({ type: 'clockping', sender: peer.peer.id, t0: Date.now() });
+	conn.send({ type: 'clockping', t0: Date.now() });
 	return true;
 }
 
@@ -73,7 +73,6 @@ export function answerClockPing(data, arrivedOn) {
 	if (!conn) return;
 	conn.send({
 		type: 'clockpong',
-		sender: peer?.peer?.id ?? '',
 		t0: data.t0,
 		t1,
 		t2: Date.now(),

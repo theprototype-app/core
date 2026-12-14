@@ -19,8 +19,8 @@ import {
 describe('agentPresenceCore: editTargetOf', () => {
 	it('reads the uuid of object edits', () => {
 		expect(editTargetOf({ type: 'move', uuid: 'u1', pos: [0, 0, 0] })).toEqual({ uuid: 'u1' });
-		expect(editTargetOf({ type: 'create', uuid: 'u2', command: {} })).toEqual({ uuid: 'u2' });
-		expect(editTargetOf({ type: 'objectParameters', uuid: 'u3', parameter: 'lod' })).toEqual({ uuid: 'u3' });
+		expect(editTargetOf({ type: 'name', uuid: 'u2', name: 'n' })).toEqual({ uuid: 'u2' });
+		expect(editTargetOf({ type: 'objectparams', uuid: 'u3', parameter: 'lod' })).toEqual({ uuid: 'u3' });
 		expect(editTargetOf({ type: 'color', uuid: 'u4', color: '#fff' })).toEqual({ uuid: 'u4' });
 	});
 	it('reads an object element and a duplicate', () => {

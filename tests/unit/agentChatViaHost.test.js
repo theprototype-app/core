@@ -6,14 +6,13 @@ import { validateWireMessage } from '../../src/lib/wireValidate.js';
 // agentchat-via-host: in a star session (every page linked to the host only) an agent's whole message to another
 // agent goes sender -> host (`relayTo`) -> target (`relayed`, `from` stamped by the host from the connection).
 
-/** an agent page whose host announced the capability, with a1..a3 listed as agents */
-const SCOPE = { agentPage: true, hostAnnounced: true, listed: (/** @type {string} */ id) => ['a1', 'a2', 'a3'].includes(id) };
-/** a host page: agents a1, a2, a3 and a person p1 linked @param {{muted?: Set<string>, unlinked?: Set<string>, clock?: {t: number}, hosting?: boolean, older?: Set<string>, agents?: Set<string>, noAnnounced?: boolean}} [o] */
+/** an agent page, with a1..a3 listed as agents */
+const SCOPE = { agentPage: true, listed: (/** @type {string} */ id) => ['a1', 'a2', 'a3'].includes(id) };
+/** a host page: agents a1, a2, a3 and a person p1 linked @param {{muted?: Set<string>, unlinked?: Set<string>, clock?: {t: number}, hosting?: boolean, agents?: Set<string>}} [o] */
 function host(o = {}) {
 	const agents = o.agents ?? new Set(['a1', 'a2', 'a3']);
 	return createChatRelay(
 		/** @type {any} */ ({
-			...(o.noAnnounced ? {} : { announced: (/** @type {string} */ id) => !o.older?.has(id) }),
 			hosting: () => o.hosting ?? true,
 			selfId: () => 'host1',
 			isAgent: (/** @type {string} */ id) => agents.has(id),
@@ -79,7 +78,7 @@ describe('agentchat-via-host: the host forwards', () => {
 	});
 	it('rate: 120 a minute per target from all senders together', () => {
 		const agents = Array.from({ length: 6 }, (_, i) => 's' + i);
-		const h = createChatRelay({ hosting: () => true, selfId: () => 'host1', isAgent: () => true, linked: () => true, muted: () => false, announced: () => true }, () => 1000);
+		const h = createChatRelay({ hosting: () => true, selfId: () => 'host1', isAgent: () => true, linked: () => true, muted: () => false }, () => 1000);
 		let ok = 0;
 		for (const s of agents) for (let i = 0; i < 25; i++) if (h.forward(s, hop1({ from: s, id: s + '-' + i })).ok) ok++;
 		expect(ok).toBe(RELAY_PER_TARGET);
@@ -92,19 +91,19 @@ describe('agentchat-via-host: the host forwards', () => {
 	});
 });
 
-describe('agentchat-via-host: forwarding only between pages that announce it', () => {
-	it('a target that did not announce it is never sent a copy (a mixed-version session)', () => {
-		const h = host({ older: new Set(['a2']) });
+describe('agentchat-via-host: a target the host cannot reach', () => {
+	it('a target with no link to the host is never sent a copy, and the sender is told', () => {
+		const h = host({ unlinked: new Set(['a2']) });
 		const r = h.forward('a1', hop1());
-		expect(r).toEqual({ ok: false, why: 'target older', notice: { type: 'agentchat', id: 'm1', refused: 'unreachable' } });
+		expect(r).toEqual({ ok: false, why: 'target not linked', notice: { type: 'agentchat', id: 'm1', refused: 'unreachable' } });
 		expect(/** @type {any} */ (r).msg).toBeUndefined();
-		expect(h.stats()).toMatchObject({ forwarded: 0, refused: 1, why: { 'target older': 1 } });
-		// to "agents": one request per target, the older one refused, the other forwarded
+		expect(h.stats()).toMatchObject({ forwarded: 0, refused: 1, why: { 'target not linked': 1 } });
+		// to "agents": one request per target, the unlinked one refused, the other forwarded
 		expect(h.forward('a1', hop1({ to: 'agents', relayTo: 'a2' })).ok).toBe(false);
 		expect(h.forward('a1', hop1({ to: 'agents', relayTo: 'a3' })).ok).toBe(true);
 	});
 	it('a refusal with a notice uses the sender window and not the target one; over the window = no notice', () => {
-		const h = host({ older: new Set(['a2']) });
+		const h = host({ unlinked: new Set(['a2']) });
 		for (let i = 0; i < RELAY_PER_SENDER; i++) expect(/** @type {any} */ (h.forward('a1', hop1({ id: 'm' + i }))).notice?.id).toBe('m' + i);
 		expect(h.forward('a1', hop1({ id: 'over' }))).toEqual({ ok: false, why: 'sender rate' });
 		expect(h.forward('a1', hop1({ id: 'n', to: 'a3', relayTo: 'a3' }))).toEqual({ ok: false, why: 'sender rate' });
@@ -113,7 +112,6 @@ describe('agentchat-via-host: forwarding only between pages that announce it', (
 	});
 	it('every cause about the target gives the same notice: three fields, one word', () => {
 		const cases = [
-			host({ older: new Set(['a2']) }),
 			host({ muted: new Set(['a2']) }),
 			host({ unlinked: new Set(['a2']) }),
 			host({ agents: new Set(['a1', 'a3']) })
@@ -126,15 +124,14 @@ describe('agentchat-via-host: forwarding only between pages that announce it', (
 		}
 	});
 	it('no notice for a bad shape, a forged from, a sender that may not use the path, or a page that does not host', () => {
-		const older = new Set(['a2']);
+		const unlinked = new Set(['a2']);
 		const quiet = [
-			host({ older }).forward('a1', hop1({ extra: 1 })),
-			host({ older }).forward('a1', hop1({ text: '' })),
-			host({ older }).forward('a1', hop1({ from: 'a3' })),
-			host({ older }).forward('p1', hop1({ from: 'p1' })),
-			host({ older: new Set(['a1', 'a2']) }).forward('a1', hop1()),
-			host({ older, muted: new Set(['a1']) }).forward('a1', hop1()),
-			host({ older, hosting: false }).forward('a1', hop1())
+			host({ unlinked }).forward('a1', hop1({ extra: 1 })),
+			host({ unlinked }).forward('a1', hop1({ text: '' })),
+			host({ unlinked }).forward('a1', hop1({ from: 'a3' })),
+			host({ unlinked }).forward('p1', hop1({ from: 'p1' })),
+			host({ unlinked, muted: new Set(['a1']) }).forward('a1', hop1()),
+			host({ unlinked, hosting: false }).forward('a1', hop1())
 		];
 		for (const r of quiet) {
 			expect(r.ok).toBe(false);
@@ -148,13 +145,7 @@ describe('agentchat-via-host: forwarding only between pages that announce it', (
 		muted.delete('a1');
 		expect(h.forward('a1', hop1()).ok).toBe(true);
 	});
-	it('a sender that did not announce it is refused too', () => {
-		expect(host({ older: new Set(['a1']) }).forward('a1', hop1())).toEqual({ ok: false, why: 'sender older' });
-	});
-	it('a host that cannot ask (no record of what a link announced) forwards nothing', () => {
-		expect(host({ noAnnounced: true }).forward('a1', hop1()).ok).toBe(false);
-	});
-	it('the sender side: a host that did not announce it is not offered as a path (the agent page lists no far agent)', () => {
+	it('the sender side: no open link to the host is no path (the agent page lists no far agent)', () => {
 		// agentInbox.hostReachableAgents is empty then, so the inbox has no `via: host` peer and no sendVia path
 		const p = page('a1', { hostUp: { v: false }, far: false });
 		expect(p.inbox.reply({ to: 'a2', text: 'hello' }).ok).toBe(false);
@@ -224,10 +215,9 @@ describe('agentchat-via-host: the receiver believes a forwarded copy only from i
 		expect(acceptRelayed('a3', hop2(), 'host1', 'a2', SCOPE)).toBe(null);
 		expect(acceptRelayed('a3', hop2(), null, 'host1', SCOPE)).toBe(null);
 	});
-	it('receiver scope: only an agent page, only when its host announced it, only from a listed agent, only to this page', () => {
+	it('receiver scope: only an agent page, only from a listed agent, only to this page', () => {
 		expect(acceptRelayed('host1', hop2(), 'host1', 'a2')).toBe(null); // no facts = drop
 		expect(acceptRelayed('host1', hop2(), 'host1', 'a2', { ...SCOPE, agentPage: false })).toBe(null); // a person's page
-		expect(acceptRelayed('host1', hop2(), 'host1', 'a2', { ...SCOPE, hostAnnounced: false })).toBe(null);
 		expect(acceptRelayed('host1', hop2({ from: 'p1' }), 'host1', 'a2', SCOPE)).toBe(null); // not listed as an agent
 		expect(acceptRelayed('host1', hop2({ to: 'a3' }), 'host1', 'a2', SCOPE)).toBe(null); // for another page
 		expect(acceptRelayed('host1', hop2({ to: 'agents' }), 'host1', 'a2', SCOPE)).toBe('a1');
@@ -473,7 +463,7 @@ describe('agentchat-via-host r2: answers, counts', () => {
 
 describe('relay-older-notice: the wire shape and who believes a notice', () => {
 	const notice = (/** @type {any} */ extra = {}) => ({ type: 'agentchat', id: 'm1', refused: 'unreachable', ...extra });
-	const MINE = { agentPage: true, hostAnnounced: true };
+	const MINE = { agentPage: true };
 	it('strict: an id, the one word, nothing else', () => {
 		expect(validateWireMessage(notice())).toBeTruthy();
 		for (const bad of [
@@ -491,12 +481,11 @@ describe('relay-older-notice: the wire shape and who believes a notice', () => {
 			expect(validateWireMessage(bad)).toBeFalsy();
 		}
 	});
-	it('believed only on an agent page, from the host it joined, when that host announced it', () => {
+	it('believed only on an agent page, from the host it joined', () => {
 		expect(acceptRefusal('HOST1', notice(), 'host1', MINE)).toBe(true);
 		expect(acceptRefusal('a2', notice(), 'host1', MINE)).toBe(false);
 		expect(acceptRefusal('host1', notice(), null, MINE)).toBe(false);
 		expect(acceptRefusal('host1', notice(), 'host1', { ...MINE, agentPage: false })).toBe(false);
-		expect(acceptRefusal('host1', notice(), 'host1', { ...MINE, hostAnnounced: false })).toBe(false);
 		expect(acceptRefusal('host1', notice({ text: 'x' }), 'host1', MINE)).toBe(false);
 	});
 });

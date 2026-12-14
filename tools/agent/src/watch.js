@@ -57,7 +57,7 @@ export async function startWatchHub(o) {
 	/** @param {{id: string, kind: string, path: string, c: any, armedOn: any, told?: boolean}} sub */
 	async function arm(sub) {
 		const e = o.engine();
-		if (e && typeof e.watch !== 'function') return end(sub.c, { event: 'error', error: 'watch needs the browser engine (this bridge runs --engine wire)' });
+		if (e && typeof e.watch !== 'function') return end(sub.c, { event: 'error', error: 'watch needs the browser engine' });
 		if (!e || e.state !== 'ready') {
 			if (!sub.told) send(sub.c, { event: 'waiting', note: 'the agent has not opened a session yet: events start when it does' });
 			sub.told = true;

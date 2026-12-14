@@ -3,7 +3,7 @@
 	// tap-to-focus, distance, aperture, pull time) and the letterbox matte.
 	//
 	// Two homes, both already shared: the LENS is camera data (`userData.camera`, written through
-	// setCameraFor — props undo + objectParameters, the FOV row's path), and DOF / letterbox are
+	// setCameraFor — props undo + objectparams, the FOV row's path), and DOF / letterbox are
 	// entries in this camera's OWN look document (scenePost keyed by the camera's uuid), so they
 	// render only while someone looks through this camera — switching shots switches them.
 	import Section from '../../ui/Section.svelte';

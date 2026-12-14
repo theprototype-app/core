@@ -14,7 +14,7 @@ import { bridgeTools } from '../../tools/agent/src/mcpTools.js';
 import { chatTools } from '../../tools/agent/src/chat.js';
 
 const catalog = JSON.parse(readFileSync(new URL('../../tools/agent/catalog.json', import.meta.url), 'utf8'));
-const builtins = [...bridgeTools('browser'), ...chatTools()];
+const builtins = [...bridgeTools(), ...chatTools()];
 const fine = catalog.tools;
 /** every tool name a hint could name: the host catalog, the bridge's own, every family member, the alternatives */
 const ALL = [...new Set([...fine.map((/** @type {any} */ t) => t.name), ...builtins.map((t) => t.name), ...Object.values(FAMILY_ACTIONS).flatMap((a) => Object.values(a)), ...Object.keys(ALTERNATIVE)])];

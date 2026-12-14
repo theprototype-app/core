@@ -32,8 +32,6 @@ export function myDevice(inVR) {
 /** What a replicated edit SAYS in words, by message type. A type not listed is not an
  * "edit" anybody reads as one (presence, requests, replies), so it is not recorded. */
 export const ACTIVITY_VERBS = /** @type {Record<string, string>} */ ({
-	create: 'added',
-	light: 'added a light',
 	group: 'grouped',
 	object: 'added',
 	objectfile: 'imported',
@@ -43,7 +41,7 @@ export const ACTIVITY_VERBS = /** @type {Record<string, string>} */ ({
 	color: 'recoloured',
 	map: 'textured',
 	materials: 'changed the materials of',
-	objectParameters: 'changed',
+	objectparams: 'changed',
 	geometry: 'reshaped',
 	meshgeo: 'edited the mesh of',
 	verts: 'edited the mesh of',
@@ -74,10 +72,14 @@ const logs = {};
  * @returns {boolean} whether it was recorded
  */
 export function notePeerActivity(peerId, data, now = Date.now()) {
-	const verb = ACTIVITY_VERBS[data?.type];
+	let verb = ACTIVITY_VERBS[data?.type];
 	if (!verb || !peerId) return false;
+	// protocol 2: a light arrives as an `object` like everything else made; the note still says which
+	if (data.type === 'object' && data.made === true && /Light$/.test(String(data.element?.object?.type ?? ''))) verb = 'added a light';
 	// node messages name their object by the graph they edit (85 R6: undo_last reads this)
-	const uuid = typeof data.uuid === 'string' ? data.uuid : typeof data.graphId === 'string' ? data.graphId : '';
+	// an `object` names its object inside its JSON
+	const inner = data.type === 'object' ? data.element?.object?.uuid : undefined;
+	const uuid = typeof data.uuid === 'string' ? data.uuid : typeof data.graphId === 'string' ? data.graphId : typeof inner === 'string' ? inner : '';
 	const log = (logs[peerId] ??= []);
 	const top = log[0];
 	if (top && top.verb === verb && top.uuid === uuid) {

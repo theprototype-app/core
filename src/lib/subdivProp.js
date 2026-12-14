@@ -2,7 +2,7 @@
 //
 // `object.userData.subdiv = { levels: 1..3, uv: 'linear' | 'smooth' }` (absent = off). The geometry stays the CAGE
 // (with `__topo` / `__edges`); every peer derives the surface locally from cage + property, so the wire carries the
-// property only: `objectParameters` with `parameter: 'subdiv'` (an older peer falls through its if-chain, ignores it
+// property only: `objectparams` with `parameter: 'subdiv'` (an older peer falls through its if-chain, ignores it
 // and draws the cage). Saved with userData (a plain key, no `__`). Undoable as ONE 'subdiv' history step.
 //
 // This module is the EAGER half (boot): property, undo, wire, discovery, and the words the property row shows. The
@@ -116,7 +116,7 @@ export function setSubdivision(uuid, value, opts = {}) {
 	if (opts.replicate !== false) {
 		/** @type {any} */
 		const peer = get(peers);
-		peer?.send({ type: 'objectParameters', parameter: 'subdiv', uuid, subdiv: after });
+		peer?.send({ type: 'objectparams', parameter: 'subdiv', uuid, subdiv: after });
 	}
 	pokeScene();
 	return true;
@@ -149,7 +149,7 @@ export function subdivRefusal(object) {
 // ---- modifier-stack (1.96): Mirror / Bevel / Solidify as a stored stack ------------------------------------------
 // `object.userData.modifiers = [{ type, ...params }]` (absent = none), evaluated in order on the cage by
 // meshOps/modifiers.js (lazy, with the view); a subdivision, when set, is built over the result. Same contract as
-// `subdiv`: the wire carries the stack only (`objectParameters`, parameter 'modifiers'; an older peer ignores it and
+// `subdiv`: the wire carries the stack only (`objectparams`, parameter 'modifiers'; an older peer ignores it and
 // draws the cage), saved with userData, ONE 'modifiers' history step per change.
 // AI: edit_mesh ops `modifier` / `apply_modifiers` call these cores; tier Free.
 
@@ -179,7 +179,7 @@ export function setModifiers(uuid, value, opts = {}) {
 	if (opts.replicate !== false) {
 		/** @type {any} */
 		const peer = get(peers);
-		peer?.send({ type: 'objectParameters', parameter: 'modifiers', uuid, modifiers: after });
+		peer?.send({ type: 'objectparams', parameter: 'modifiers', uuid, modifiers: after });
 	}
 	pokeScene();
 	return true;

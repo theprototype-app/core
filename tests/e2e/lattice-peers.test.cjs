@@ -235,7 +235,7 @@ h.run(async () => {
 	await A.page.evaluate(({ u, block }) => {
 		const s = window.__tp.test.v1;
 		window.__lx.obj(u).userData.lattice = JSON.parse(JSON.stringify(block));
-		window.__lx.read(s.peers).send({ type: 'objectParameters', parameter: 'lattice', uuid: u, lattice: block });
+		window.__lx.read(s.peers).send({ type: 'objectparams', parameter: 'lattice', uuid: u, lattice: block });
 	}, { u: box, block: NEWER_BLOCK });
 	await h.eventually(() => B.page.evaluate((u) => window.__lx.block(u), box), (b) => JSON.stringify(b) === JSON.stringify(NEWER_BLOCK), '4.1 B stores the block as it came (unknown mode, unknown field)', 20000);
 	await frames(B.page, 10);
@@ -251,23 +251,6 @@ h.run(async () => {
 		return find(payload.objects) ?? null;
 	});
 	h.check(JSON.stringify(savedB) === JSON.stringify(NEWER_BLOCK), '4.4 a save made on B holds the block byte for byte');
-
-	// ------------------------------------------------------------------------------------------------------------
-	console.log('== 5 Apply waits while a peer on an older version is linked');
-	// E dials as a build without the lattice does: the same caps without `lat` (what A holds for E is all A reads)
-	const E = await h.setupPage(browser, 'E', { ...view, storage: { debugCapsOff: 'lat' } });
-	await h.connect(E, A);
-	await h.eventually(() => lat(A.page, 'latticeActions', 'latticeOlderPeers'), (ids) => Array.isArray(ids) && ids.length === 1 && ids[0] === E.id, '5.1 A counts one linked peer without the lattice', 30000);
-	const before5 = await shape(A, ball);
-	const s5 = await A.page.evaluate(() => window.__lx.undoCount());
-	const held = await lat(A.page, 'latticeActions', 'applyLattice', ball, { quiet: true });
-	const why5 = await lat(A.page, 'latticeActions', 'latticeRefusal', ball);
-	h.check(held?.ok === false && /older version/.test(held.why ?? '') && (held.why ?? '').endsWith(' Apply when everyone is on this version, or keep it as a live deform.') && why5 === held.why, '5.2 Apply is refused with the reason and claude:9\'s sentence: "' + (held?.why ?? '') + '"');
-	h.check(sameShape(await shape(A, ball), before5) && (await A.page.evaluate(() => window.__lx.undoCount())) === s5, '5.3 and nothing changed: the lattice still bends the ball, no undo step');
-	await h.closePeer(E);
-	await h.eventually(() => lat(A.page, 'latticeActions', 'latticeOlderPeers'), (ids) => Array.isArray(ids) && ids.length === 0, '5.4 once that peer has left, nobody is in the way', 60000);
-	const now5 = await lat(A.page, 'latticeActions', 'applyLattice', ball, { quiet: true });
-	h.check(now5?.ok === true, '5.5 and Apply goes through: ' + JSON.stringify(now5));
 
 	h.check(bad.length === 0, 'no shader error in any console' + (bad.length ? ': ' + bad[0].slice(0, 300) : ''));
 	for (const [P, n] of [[A, 'A'], [B, 'B']]) {

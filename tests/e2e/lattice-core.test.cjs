@@ -606,7 +606,7 @@ h.run(async () => {
 		// as a peer on a newer build would send it
 		await ev(({ u, block }) => {
 			const s = window.__tp.test.v1;
-			s.latticeActions.applyLatticeMessage(window.__lx.obj(u), { type: 'objectParameters', parameter: 'lattice', uuid: u, lattice: block });
+			s.latticeActions.applyLatticeMessage(window.__lx.obj(u), { type: 'objectparams', parameter: 'lattice', uuid: u, lattice: block });
 		}, { u: box, block: NEWER_BLOCK });
 		await frames(page, 6);
 		const kept = await ev((u) => window.__lx.obj(u).userData.lattice, box);

@@ -206,7 +206,8 @@ describe('the library broadcast', () => {
 	it('the wire validator takes a library and refuses a malformed one', () => {
 		expect(validateWireMessage({ type: 'matpresets', from: 'peer-a', presets: [] })).toBe(true);
 		expect(validateWireMessage({ type: 'matpresets', from: 'peer-a', presets: 'x' })).toBe(false);
-		expect(validateWireMessage({ type: 'matpresets', presets: [] })).toBe(false);
+		expect(validateWireMessage({ type: 'matpresets', presets: [] })).toBe(true); // protocol 2: the link says who, no `from` on the wire
+		expect(validateWireMessage({ type: 'matpresets', from: 7, presets: [] })).toBe(false);
 		expect(validateWireMessage({ type: 'matpresets', from: 'a', presets: new Array(201).fill({}) })).toBe(false);
 		// 48 F2: the pull and its parts
 		expect(validateWireMessage({ type: 'getmatpreset', ref: '0123456789abcd' })).toBe(true);

@@ -3,9 +3,8 @@
 //
 // Creation is vectorActions.addVectorShape's shape: build locally, `recordObjectPresence('create')`, one `object`
 // message (vectorWireElement: a heavy loft goes without its triangles and every new peer rebuilds it from the
-// record), and the mesh itself to the peers without the `lf` cap (vectorOldPeers: `loftFallback`). After that
-// everything is the existing machinery: a parameter edit is `applyGeometry` -> the `geometry` message + one
-// `'geometry'` undo entry, and an older build simply ignores that message and gets the mesh again.
+// record). After that everything is the existing
+// machinery: a parameter edit is `applyGeometry` -> the `geometry` message + one `'geometry'` undo entry.
 //
 // THE RECORD IS SELF-CONTAINED: the outlines and the path are read from the source objects ONCE, in the frame of
 // objectsGroup, and copied in relative to the new object's position. The sources stay where they are.
@@ -17,12 +16,10 @@ import { objectsGroup, pokeScene } from '../../stores/sceneStore';
 import { peers, showToast } from '../../stores/appStore';
 import { recordObjectPresence } from '../history';
 import { selectObject } from '../objectActions';
-import { MAX_SNAPSHOT } from '../meshBudget';
 import { paletteColorFor } from '../palette';
 import { vectorWireElement, isVectorObject, LOFT_GTYPE, loadVectorCore, vectorCore } from '../vector/vectorGate.js';
 import { vectorSubpaths, cleanVector } from '../vector/vectorRecord.js';
 import { outerSubpath, subpathToCurvePoints } from '../vector/vectorCurve.js';
-import { oldPeerIds } from '../vector/vectorOldPeers.js';
 
 // The builder (loftCore / loftMesh) is reached ONLY through the vector core chunk (`core()`), never imported here:
 // a static import from this chunk too made rollup split the two into a shared chunk of their own (one more export
@@ -36,8 +33,6 @@ async function core() {
 	return vectorCore() ?? (await loadVectorCore());
 }
 
-/** the triangles an older peer can be sent as one mesh (meshBudget's commit ceiling, 3 floats a corner) */
-export const OLD_PEER_TRIANGLES = Math.floor(MAX_SNAPSHOT / 9);
 
 /** @param {any} o */
 const isPathLike = (o) => !!o?.userData?.spline?.points?.length;
@@ -116,22 +111,6 @@ export function pathOf(o) {
 const nameFor = (mode) => (mode === 'loft' ? 'Loft' : 'Sweep');
 
 /**
- * Is there someone here who gets this as a plain mesh, and is it too big to send them? null = fine.
- * @param {Record<string, any>} clean @returns {string | null}
- */
-export function oldPeerRefusal(clean) {
-	const b = /** @type {any} */ (vectorCore()).loftBudget(clean);
-	if (b.triangles <= OLD_PEER_TRIANGLES) return null;
-	const old = oldPeerIds(get(peers), 'lf').length;
-	if (!old) return null;
-	return (
-		`${old === 1 ? 'Someone' : old + ' people'} in this session use${old === 1 ? 's' : ''} an older version of the app, which gets a sweep or loft as a plain mesh, ` +
-		`and at ${b.triangles.toLocaleString('en-US')} triangles this one is over the ${OLD_PEER_TRIANGLES.toLocaleString('en-US')} one mesh can carry to them. ` +
-		'Lower segments or points (or samples), or make it after they update.'
-	);
-}
-
-/**
  * Add a loft from a record whose coordinates are relative to `position` (objectsGroup frame): one create undo
  * entry, one `object` message. @param {Record<string, any>} params
  * @param {{position?: number[], name?: string, color?: string, select?: boolean}} [opts]
@@ -143,8 +122,6 @@ export async function addLoft(params, opts = {}) {
 	const { cleanLoft, loftReady, buildLoftGeometry } = await core();
 	const clean = cleanLoft(params);
 	if (!loftReady(clean)) return { error: clean.mode === 'sweep' ? 'a sweep needs a profile (2 points or more) and a path (2 points or more)' : 'a loft needs two sections or more' };
-	const refusal = oldPeerRefusal(clean);
-	if (refusal) return { error: refusal };
 	const geometry = buildLoftGeometry(clean);
 	if (!geometry.attributes.position?.count) return { error: 'nothing to build from these outlines' };
 	const open = !(clean.profileClosed && (clean.mode === 'sweep' ? clean.pathClosed || clean.caps : clean.closed || clean.caps));
@@ -161,8 +138,6 @@ export async function addLoft(params, opts = {}) {
 	const peer = get(peers);
 	const element = vectorWireElement(mesh) ?? mesh.toJSON();
 	if (peer) peer.send({ type: 'object', element });
-	// a heavy loft went without its triangles: the peers without lofts get the mesh itself
-	if (peer && !element.geometries?.[0]?.data?.attributes?.position) void import('../vector/vectorOldPeers.js').then((m) => m.scheduleOldPeerSolid(mesh.uuid));
 	if (opts.select !== false) selectObject(mesh.uuid);
 	return { mesh };
 }

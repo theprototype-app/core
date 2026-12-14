@@ -645,7 +645,7 @@ function sizeVerdict(json) {
 
 /**
  * Validate a `{materials, textures, images, mapDataUrls?, mapSources?, groups?}` payload (the
- * `objectParameters` materials message) IN PLACE.
+ * `objectparams` materials message) IN PLACE.
  * @param {any} payload @returns {SchemaResult}
  */
 export function validateMaterialSet(payload) {
@@ -744,7 +744,7 @@ export function objectJsonVerdict(json) {
 }
 
 /**
- * The receive-side verdict for a `materials` payload (wireValidate's objectParameters `materials` row).
+ * The receive-side verdict for a `materials` payload (wireValidate's objectparams `materials` row).
  * @param {any} payload @returns {boolean}
  */
 export function materialSetVerdict(payload) {

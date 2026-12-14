@@ -127,7 +127,7 @@ export function broadcastPeerVars(force = false) {
 	const id = peer?.peer?.id;
 	if (!id) return false;
 	sentAt = Math.max(sessionNow(), sentAt + 1);
-	peer.send({ type: 'peervars', peerId: id, vars: { ...vars }, at: sentAt });
+	peer.send({ type: 'peervars', vars: { ...vars }, at: sentAt });
 	return true;
 }
 
@@ -361,7 +361,7 @@ export function clearPeerVars(announce = true) {
 		if (id) {
 			sentJson = '{}';
 			sentAt = Math.max(sessionNow(), sentAt + 1);
-			peer.send({ type: 'peervars', peerId: id, vars: {}, at: sentAt });
+			peer.send({ type: 'peervars', vars: {}, at: sentAt });
 			return;
 		}
 	}

@@ -38,7 +38,7 @@ describe('toolHelp (107 T0)', () => {
 	});
 
 	it('the dispatcher\'s own tools the listing shortens keep their full text in the app, word for word', () => {
-		const theirs = [...bridgeTools('browser'), ...connectorOnlyTools()];
+		const theirs = [...bridgeTools(), ...connectorOnlyTools()];
 		expect(Object.keys(BRIDGE_HELP).sort()).toEqual([...HELPED].sort());
 		for (const [name, text] of Object.entries(BRIDGE_HELP)) {
 			expect(text).toBe(theirs.find((t) => t.name === name).description);

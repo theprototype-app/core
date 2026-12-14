@@ -58,9 +58,9 @@ export function closedName(pid) {
 }
 
 /** The stop the proposer sends to the peers that accepted (no `to`: an older build drops it).
- * @param {{from: string, pid?: string, name: string, peers: string[]}} p */
-export function stopMessage({ from, pid, name, peers }) {
-	return { type: 'sessionanswer', stopped: true, pid, name, from, peers };
+ * @param {{pid?: string, name: string, peers: string[]}} p */
+export function stopMessage({ pid, name, peers }) {
+	return { type: 'sessionanswer', stopped: true, pid, name, peers };
 }
 
 /** The "Backup before" stash name: the same as the proposer's (sessions.js backupBeforeLoad). @param {string} name */

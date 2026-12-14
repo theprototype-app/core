@@ -246,9 +246,9 @@ h.run(async () => {
 			tank: !!o?.userData.water,
 			deep: o?.userData.water.look.deepColor,
 			list: a.water.list().length,
-			okNull: wv.validateWireMessage({ type: 'objectParameters', parameter: 'water', uuid: 'x', water: null }),
-			badArray: wv.validateWireMessage({ type: 'objectParameters', parameter: 'water', uuid: 'x', water: [1, 2] }),
-			badStr: wv.validateWireMessage({ type: 'objectParameters', parameter: 'bubbles', uuid: 'x', bubbles: 'no' })
+			okNull: wv.validateWireMessage({ type: 'objectparams', parameter: 'water', uuid: 'x', water: null }),
+			badArray: wv.validateWireMessage({ type: 'objectparams', parameter: 'water', uuid: 'x', water: [1, 2] }),
+			badStr: wv.validateWireMessage({ type: 'objectparams', parameter: 'bubbles', uuid: 'x', bubbles: 'no' })
 		};
 	});
 	h.check(api.q, 'api.water.query finds the pool with a depth');

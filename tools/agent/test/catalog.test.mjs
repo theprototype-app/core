@@ -612,7 +612,7 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 	check('AGEN-46: appTexts = the descriptions that differ', (() => { const m = appTexts([{ name: 'a', description: 'short' }, { name: 'b', description: 'same' }], [{ name: 'a', description: 'long' }, { name: 'b', description: 'same' }]); return m.size === 1 && m.get('a') === 'short'; })());
 	check('AGEN-46: a description that already names its help call is listed whole (a list that came from a page)', (() => { const d = 'x'.repeat(900) + ' More: ' + helpCall('long_one') + '.'; return listedTool(annotate({ name: 'long_one', description: d, inputSchema: { type: 'object', properties: {} } })).description === d; })());
 	// the bridge's own tools
-	const own = bridgeTools('browser');
+	const own = bridgeTools();
 	const shown = listedBridgeTools(own);
 	const shot = shown.find((t) => t.name === 'screenshot');
 	const fullShot = own.find((t) => t.name === 'screenshot');

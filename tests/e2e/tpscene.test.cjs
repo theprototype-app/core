@@ -41,12 +41,12 @@ h.run(async () => {
 	});
 	const allEntries = unzipSync(new Uint8Array(zips.all));
 	const sessionAll = JSON.parse(strFromU8(allEntries['session.json']));
-	h.check(sessionAll.objects.length >= 1 && sessionAll.nodes.length === 1, 'bundle carries objects + flow');
+	h.check(sessionAll.objects.length >= 1 && sessionAll.graphs?.scene?.nodes?.length === 1 && sessionAll.nodes === undefined, 'bundle carries objects + flow (the graphs map alone: no top-level nodes)');
 	h.check(!!allEntries['packs/index.json'], 'packs checkbox bundles a packs section');
 	const packIdx = JSON.parse(strFromU8(allEntries['packs/index.json']));
 	h.check(packIdx.packs.some((p) => p.name === 'tp-pack') && packIdx.items.length === 1, 'imported pack + item blob included');
 	const noFlowSession = JSON.parse(strFromU8(unzipSync(new Uint8Array(zips.noFlow))['session.json']));
-	h.check(noFlowSession.nodes.length === 0 && noFlowSession.edges.length === 0, 'flow OFF strips nodes/edges');
+	h.check(Object.keys(noFlowSession.graphs ?? { x: 1 }).length === 0 && noFlowSession.nodes === undefined && noFlowSession.edges === undefined, 'flow OFF strips every graph (and writes no top-level nodes / edges)');
 
 	// wipe local state, re-import the bundle -> objects + flow + pack restored
 	const restored = await A.page.evaluate(async (zipArr) => {

@@ -41,7 +41,8 @@ const lastDial = async (peer, id) => (await dials(peer)).filter((d) => d.id === 
 
 /** an incoming conn as peerjs hands it to the `connection` event */
 const EMIT = `
-	const fake = { peer: arg.peer, metadata: arg.metadata, open: false, closed: false, handlers: {},
+	// protocol 2: a dial that does not say proto 2 is a 1.x tab and is refused before any provider is asked
+	const fake = { peer: arg.peer, metadata: arg.metadata && { proto: 2, features: ['fc'], ...arg.metadata }, open: false, closed: false, handlers: {},
 		on(ev, fn) { this.handlers[ev] = fn; }, close() { this.closed = true; }, send() {} };
 	pc.peer.emit('connection', fake);
 	return { closed: fake.closed, wired: Object.keys(fake.handlers) };`;
@@ -90,9 +91,9 @@ h.run(async () => {
 	h.check((await inPage(J, 'return s.cloudPlugin.makeCloudApi().dialMeta')) === true, 'cloudApi.dialMeta === true is the probe for this engine');
 	await dialVia(J, 'aaaa1');
 	const plain = await lastDial(J, 'aaaa1');
-	// 101 F1: every dial also says its session protocol and capabilities (proto + caps), and nothing else
+	// 101 F1 / protocol 2: every dial also says its session protocol and its features list, and nothing else
 	const m = plain?.opts?.metadata ?? {};
-	h.check(Object.keys(plain?.opts ?? {}).join() === 'metadata' && Object.keys(m).sort().join() === 'caps,jr,proto' && m.jr === 1 && m.proto === 1 && m.caps?.wb === 1, `a pill dial carries exactly {jr:1, proto:1, caps} and nothing else (${JSON.stringify(plain?.opts)})`);
+	h.check(Object.keys(plain?.opts ?? {}).join() === 'metadata' && Object.keys(m).sort().join() === 'features,jr,proto' && m.jr === 1 && m.proto === 2 && Array.isArray(m.features), `a pill dial carries exactly {jr:1, proto:2, features} and nothing else (${JSON.stringify(plain?.opts)})`);
 
 	console.log('\n=== 2. metadata rides the dial ===');
 	const META = { v: 1, room: 'amber-mesa', name: 'Ada', proof: 'abc123' };

@@ -1,0 +1,1 @@
+- Behind the scenes: the checks that run two builds side by side now pair this build with the 2.0 line instead of the last 1.x release, because a 1.x tab can no longer join a 2.0 session. A new check, "proto-refusal", opens a real 1.99.1 tab and a 2.0 tab and confirms each tells the other to reload, with no half-joined session. Nothing changes in the app.

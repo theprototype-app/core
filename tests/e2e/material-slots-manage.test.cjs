@@ -1,11 +1,10 @@
 // 105-slots: material slots you can manage — phase 1, the core (no UI): per-slot values (colour, roughness, type,
 // preset) with undo/redo; the list operations (rename, move, duplicate, remove, remove-to-one) as ONE `materials`
 // commit and ONE undo step each; "off" drawing the plain default while every serializer keeps the slot's own
-// material; the Edit Mesh refusal; two peers, reload = autosave, a saved scene reopened; the heal for a peer without
-// the `slots2` cap; an old scene loads unchanged.
+// material; the Edit Mesh refusal; two peers, reload = autosave, a saved scene reopened; an old scene loads unchanged.
 //
 // Optional E2E_BASE_URL = a dev server running the release before this one (scripts/ci/battery-snapshot.sh): §7
-// joins a page there to this build (list changes land, the heal brings a per-slot value), and opens a file saved by
+// joins a page there to this build (list changes land, a per-slot value lands), and opens a file saved by
 // this build there. Without it §7 is SECTION NOT RUN (runs in compat).
 //
 // Counterfactual (the base, v1.74.0 + 103-uv-touch + slot-save-fix): §0 stops at "materialSlots hook" (no module);
@@ -461,7 +460,7 @@ h.run(async () => {
 	);
 	h.check((await snap(A))?.n === 3, '4 the list is unchanged after the refusals');
 
-	// ---- 5. two peers, the heal for a peer without slots2, reload = autosave, a saved scene reopened ------------------
+	// ---- 5. two peers, reload = autosave, a saved scene reopened ------------------------------------------------------
 	const B = await h.setupPageQuiet(browser, 'B', [A], {
 		context: { viewport: { width: 1280, height: 800 } }
 	});
@@ -498,54 +497,6 @@ h.run(async () => {
 		15000
 	);
 
-	// the sender's rule: a current peer gets no whole-list heal; a peer without slots2 gets exactly one per gesture
-	await A.page.evaluate(() => {
-		/** @type {any} */ let p;
-		window.__tp.test.v1.peers.subscribe((v) => (p = v))();
-		/** @type {any} */ (window).__heals = [];
-		const real = p.sendReliableTo.bind(p);
-		p.sendReliableTo = (/** @type {any} */ payload, /** @type {string[]} */ ids) => {
-			if (payload?.parameter === 'materials') /** @type {any} */ (window).__heals.push(ids.slice());
-			return real(payload, ids);
-		};
-	});
-	await call(A, `w.materialsHandler.setMaterialParam(uuid, 'roughness', 0.4, true, 1);`);
-	await A.page.waitForTimeout(1200);
-	const noHeal = await A.page.evaluate(() => /** @type {any} */ (window).__heals.length);
-	h.check(
-		noHeal === 0,
-		'5e with only slots2 peers connected, no whole-list heal is sent: ' + noHeal
-	);
-	const C = await h.setupPageQuiet(browser, 'C', [A, B], {
-		context: { viewport: { width: 1000, height: 700 } },
-		storage: { debugCapsOff: 'slots2' }
-	});
-	await h.answerRestore(C);
-	await h.connect(C, A);
-	await h.eventually(
-		() => snap(C),
-		(x) => x?.n === 3,
-		'5f a peer dialling without slots2 joins and has the box',
-		30000
-	);
-	await call(
-		A,
-		`const M = w.materialsHandler; M.setMaterialParam(uuid, 'roughness', 0.5, true, 1); M.setMaterialParam(uuid, 'roughness', 0.6, true, 1); M.setMaterialParam(uuid, 'roughness', 0.7, true, 1);`
-	);
-	await A.page.waitForTimeout(1500);
-	const heals = await A.page.evaluate(() => /** @type {any} */ (window).__heals);
-	h.check(
-		heals.length === 1 && heals[0].length === 1 && heals[0][0] === C.id,
-		'5g three quick per-slot edits = ONE whole-list heal, to the peer without slots2 only: ' +
-			JSON.stringify({ heals, C: C.id })
-	);
-	await h.eventually(
-		() => snap(C),
-		(x) => x?.rough[1] === 0.7,
-		'5g that peer ends on the final value',
-		10000
-	);
-	await C.ctx.close();
 
 	await A.page.evaluate(() => window.__tp.test.v1.autosave.saveNow());
 	const beforeReload = await snap(A);
@@ -686,7 +637,7 @@ h.run(async () => {
 		await h.eventually(
 			() => snap(O),
 			(x) => x?.rough[2] === 0.81,
-			'7b the heal brings a per-slot value to the older peer',
+			'7b a per-slot value reaches the older peer',
 			15000
 		);
 		await call(A, `w.materialSlots.removeSlot(uuid, 0, 1);`);

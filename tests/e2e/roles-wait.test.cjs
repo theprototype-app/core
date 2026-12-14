@@ -12,7 +12,7 @@ const h = require('./helpers.cjs');
 
 const STUB = `
 await globalThis.__pluginGate;
-const VIEWER = new Set(['sent', 'info', 'ping', 'camera', 'specator', 'agentview']);
+const VIEWER = new Set(['sent', 'info', 'ping', 'camera', 'spectator', 'agentview']);
 export function register(api) {
 	globalThis.__pluginRegistered = true;
 	api.setCapabilityProvider((id, type) => globalThis.__pluginSays === 'editor' || VIEWER.has(type));

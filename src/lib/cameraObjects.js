@@ -71,7 +71,7 @@ export function findCameraObject(uuid) {
 
 /**
  * THE write path for camera settings — mirrors `setPhysicsFor` (CL-A): one props
- * history entry, one replicated `objectParameters` message, and a poke so the
+ * history entry, one replicated `objectparams` message, and a poke so the
  * viz + any live preview rebuild.
  * 77 L1: the patch may carry the lens fields too (focus, aperture, focusTarget, focusPoint,
  * focusPull — filmLookCore), which ride the same message and undo entry.
@@ -86,13 +86,13 @@ export function setCameraFor(uuid, patch) {
 	recordEntry({ kind: 'props', uuid, before: { camera: before }, after: { camera: next } });
 	/** @type {any} */
 	const peer = get(peers);
-	if (peer) peer.send({ type: 'objectParameters', parameter: 'camera', uuid, camera: next });
+	if (peer) peer.send({ type: 'objectparams', parameter: 'camera', uuid, camera: next });
 	// THREE trees are not reactive — poke so the list/viz/preview see it
 	pokeScene();
 	return next;
 }
 
-/** Applier for a remote `objectParameters` camera write. @param {any} data */
+/** Applier for a remote `objectparams` camera write. @param {any} data */
 export function applyRemoteCamera(data) {
 	const object = get(objectsGroup)?.getObjectByProperty('uuid', data.uuid);
 	if (!object) return;

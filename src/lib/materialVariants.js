@@ -1,6 +1,6 @@
 // 102b-embed row 16 — MATERIAL VARIANTS, the runtime half: save the current look as a named variant,
 // switch (ONE undo step, the existing `materials` message per mesh), rename / remove, and the
-// `variants` list's own replication (objectParameters 'variants', checked by wireValidate with
+// `variants` list's own replication (objectparams 'variants', checked by wireValidate with
 // materialVariantsCore.variantsVerdict). The data shape and the check: materialVariantsCore.js.
 import { get } from 'svelte/store';
 import { objectsGroup, pokeScene } from '../stores/sceneStore';
@@ -35,7 +35,7 @@ function writeVariants(object, value) {
 	else delete object.userData.variants;
 	/** @type {any} */
 	const peer = get(peers);
-	peer?.send({ type: 'objectParameters', parameter: 'variants', uuid: object.uuid, variants: clean });
+	peer?.send({ type: 'objectparams', parameter: 'variants', uuid: object.uuid, variants: clean });
 	pokeScene();
 }
 

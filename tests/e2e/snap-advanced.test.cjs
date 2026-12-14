@@ -530,7 +530,7 @@ h.run(async () => {
 	);
 	h.check(anchorDrag.origin === null, 'userData.origin stays ABSENT — the anchor never became a real origin');
 	h.check(
-		anchorDrag.sent.includes('move') && !anchorDrag.sent.includes('objectParameters'),
+		anchorDrag.sent.includes('move') && !anchorDrag.sent.includes('objectparams'),
 		`only normal move broadcasts left the machine (${anchorDrag.sent.join(',')})`
 	);
 	// one undo entry reverts the whole snap drag (the property, not the count)
@@ -1176,7 +1176,7 @@ h.run(async () => {
 		`the picked point became the object's own origin (${saved.origin})`
 	);
 	h.check(
-		saved.sent.includes('objectParameters'),
+		saved.sent.includes('objectparams'),
 		`saving REPLICATES it, unlike the transient anchor (${saved.sent.join(',')})`
 	);
 	h.check(

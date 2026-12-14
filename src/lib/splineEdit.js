@@ -291,7 +291,7 @@ export function exitSplineEdit() {
 	}
 	/** @type {any} */
 	const peer = get(peers);
-	if (peer && edited && !isAgentPinned(edited.uuid)) peer.send({ type: 'unlock', uuid: edited.uuid, peerId: peer.peer.id }); // 113-consent row 6
+	if (peer && edited && !isAgentPinned(edited.uuid)) peer.send({ type: 'unlock', uuid: edited.uuid }); // 113-consent row 6
 	if (typeof window !== 'undefined') window.removeEventListener('keydown', onKeydown, true);
 	edited = null;
 	proxy = null;

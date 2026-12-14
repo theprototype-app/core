@@ -21,7 +21,8 @@ const sendN = (peer, make, n) => inPage(peer, `for (let i = 0; i < arg.n; i++) p
 const chatCount = (peer, tag) => inPage(peer, `let v; s.messages.subscribe((x) => (v = x))(); return (v || []).filter((m) => String(m.text).startsWith(arg)).length;`, tag);
 const objects = (peer) => inPage(peer, `let g; s.objectsGroup.subscribe((v) => (g = v))(); return g.children.length;`);
 const toast = (peer, re) => peer.page.evaluate((r) => [...document.querySelectorAll('.tp-toast')].some((t) => new RegExp(r).test(t.textContent || '')), re);
-const box = (base) => `(i) => ({ type: 'create', command: '/create box', uuid: '${base}' + String(i).padStart(4, '0') + '-0000-4000-8000-000000000000' })`;
+// protocol 2: a new object travels as itself (`object` + `made`, geometries.sendCreated), counted as one edit
+const box = (base) => `(i) => { const id = (k) => '${base}' + String(i).padStart(4, '0') + '-000' + k + '-4000-8000-000000000000'; return { type: 'object', made: true, element: { metadata: { version: 4.7, type: 'Object', generator: 'Object3D.toJSON' }, geometries: [{ uuid: id(1), type: 'BoxGeometry', width: 1, height: 1, depth: 1 }], materials: [{ uuid: id(2), type: 'MeshStandardMaterial', color: 16777215 }], object: { uuid: id(0), type: 'Mesh', name: 'Box', layers: 1, matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], geometry: id(1), material: id(2) } }, pos: [0, 0, 0], rot: [0, 0, 0], scale: [1, 1, 1] }; }`;
 
 h.run(async () => {
 	const browser = await h.launch();
@@ -32,7 +33,7 @@ h.run(async () => {
 	h.check(hostOfA === B.id, `setup: B hosts (${hostOfA})`);
 
 	// ---- 1 chat
-	const chat = (tag) => `(i) => ({ type: 'sent', message: '${tag}' + i, sender: 'A', id: '${tag}' + i, at: Date.now() })`;
+	const chat = (tag) => `(i) => ({ type: 'chat', message: '${tag}' + i, sender: 'A', id: '${tag}' + i, at: Date.now() })`;
 	await sendN(A, chat('flood-'), 60);
 	await h.eventually(() => chatCount(B, 'flood-'), (n) => n >= 12, '1.1 the burst of chat arrives');
 	await B.page.waitForTimeout(1500);

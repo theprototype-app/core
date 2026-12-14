@@ -2,7 +2,7 @@
 //
 // THE CONFIG is `root.userData.character = {map?: {bone: nodeName | ''}, clips?: [{name, src}]}` —
 // the user's map FIXES on top of the detected map, and the clips applied to this character. It is
-// replicated (`objectParameters` parameter 'character'), saved, sent with the bytes (rootDataFields)
+// replicated (`objectparams` parameter 'character'), saved, sent with the bytes (rootDataFields)
 // and undoable. What it NAMES is computed here, on every peer: the source clip is retargeted onto
 // this rig and added to its mixer as a RUNTIME clip. The model's bytes never change.
 //
@@ -255,7 +255,7 @@ export function applyHumanoidConfig(uuid, cfg, opts = {}) {
 	if (opts.replicate !== false) {
 		/** @type {any} */
 		const peer = get(peers);
-		peer?.send({ type: 'objectParameters', parameter: 'character', uuid, character: next });
+		peer?.send({ type: 'objectparams', parameter: 'character', uuid, character: next });
 	}
 	void rebuildHumanoidClips(uuid);
 	pokeScene();
@@ -271,7 +271,7 @@ registerHistoryKind('humanoidcfg', (entry, state) => {
 	return true;
 });
 
-/** the wire applier (commandsHandler `objectParameters`) @param {any} data */
+/** the wire applier (commandsHandler `objectparams`) @param {any} data */
 export function receiveHumanoid(data) {
 	applyHumanoidConfig(data.uuid, data.character, { replicate: false });
 }

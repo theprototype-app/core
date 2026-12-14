@@ -223,7 +223,7 @@ export function applyRemoteUnderlay(data, from) {
 		const src = rec.src ?? old?.src;
 		if (!src) {
 			// an update for a row we never got the image of (we joined between): ask for the lot
-			send({ type: 'getunderlays', sender: myId() });
+			send({ type: 'getunderlays' });
 			return all;
 		}
 		const next = /** @type {Underlay} */ ({ ...rec, src, shared: true, scene: '', owner: from });

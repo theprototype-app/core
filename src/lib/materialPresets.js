@@ -8,7 +8,7 @@
 // row in peerScenes' list), never saved into a scene and never undone.
 //
 // APPLYING ONE IS NOT A NEW MESSAGE. A preset becomes an ordinary material replace through
-// UV4's `objectParameters / materials` payload — the slot list as three's own material JSON,
+// UV4's `objectparams / materials` payload — the slot list as three's own material JSON,
 // textures riding as data-URLs — so the receiver, undo (the `material` history kind's
 // 'materials' param), a late joiner (the object sync carries the material) and an older peer
 // all already understand it. ONE undo entry per object, ONE message per object (plus the D2
@@ -269,7 +269,7 @@ export function replaceMaterials(uuid, build) {
 	/** @type {any} */
 	const peer = get(peers);
 	if (peer) {
-		const message = { type: 'objectParameters', parameter: 'materials', uuid, payload: after };
+		const message = { type: 'objectparams', parameter: 'materials', uuid, payload: after };
 		peer.send(message);
 		for (const other of fanTargets(uuid)) peer.send({ ...message, uuid: other });
 	}
@@ -471,7 +471,7 @@ export function materialPresetsState() {
 	const peer = get(peers);
 	const plan = planBroadcast(get(materialPresets).map((p) => wirePayload(p.payload)), { stringify: stringifyPreset, keyOf: keyOfPreset });
 	outgoing = plan.json;
-	return { type: 'matpresets', from: peer?.peer?.id, presets: plan.presets };
+	return { type: 'matpresets', presets: plan.presets };
 }
 
 export function broadcastMaterialPresets() {
@@ -542,15 +542,13 @@ export async function answerMaterialPresetRequest(data, peerId) {
 	if (!outgoing.has(ref)) materialPresetsState(); // a save since the last plan: re-plan before refusing
 	const json = outgoing.get(ref);
 	if (!json) return;
-	/** @type {any} */
-	const me = get(peers)?.peer?.id;
 	const parts = splitParts(json);
 	for (let i = 0; i < parts.length; i++) {
 		/** @type {any} */
 		const conn = get(peers)?.connections?.[peerId];
 		if (!conn?.open) return;
 		await pace(conn);
-		conn.send({ type: 'matpresetpart', from: me, ref, i, n: parts.length, data: parts[i] });
+		conn.send({ type: 'matpresetpart', ref, i, n: parts.length, data: parts[i] });
 	}
 }
 

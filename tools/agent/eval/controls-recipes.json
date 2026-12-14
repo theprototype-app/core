@@ -1,5 +1,5 @@
 {
-	"_about": "2.0-n3b: the six describe_node_types recipes (src/lib/ai/recipes.js), each followed step by step against the eval task it was written for, with no model (`npm run eval:recipes`, all must score 1; late-joiner also needs the joiner's object load inside its window, Q9). A red = the recipe an agent is handed does not build the thing.",
+	"_about": "The what_can_you_do recipes (src/lib/ai/recipes.js; AGEN-31 moved them from describe_node_types), each followed step by step against the eval task it was written for, with no model (`npm run eval:recipes`, all must score 1; late-joiner also needs the joiner's object load inside its window, Q9). A red = the recipe an agent is handed does not build the thing. late-joiner replays the library-first form (a library Pickup per lantern).",
 	"pause-p": [
 		{
 			"tool": "create_behaviour",
@@ -322,13 +322,6 @@
 	],
 	"late-joiner": [
 		{
-			"tool": "create_behaviour",
-			"args": {
-				"name": "Lanterns",
-				"source": "export default behaviour({\n  name: 'Lanterns',\n  state: { lit1: false, lit2: false, lit3: false },\n  inputs: ['click1', 'click2', 'click3'],\n  outputs: ['lit1', 'lit2', 'lit3'],\n  on: {\n    click1() { this.state.lit1 = true; },\n    click2() { this.state.lit2 = true; },\n    click3() { this.state.lit3 = true; }\n  }\n});"
-			}
-		},
-		{
 			"tool": "create_objects",
 			"args": {
 				"objects": [
@@ -411,22 +404,22 @@
 		{
 			"tool": "create_flow_nodes",
 			"args": {
-				"graph": "scene",
-				"text": "c = onclick\np = objectselector {selected: \"$Lantern 1\"}\nv = visibility {target: \"$Glow 1\", on: false}\nc -> p\nc -> $@0.created.0.id.click1\n$@0.created.0.id.lit1 -> v.on"
+				"graph": "$Lantern 1",
+				"text": "c = onclick\np = std/pickup\nv = visibility {target: \"$Glow 1\", on: false}\nc -> p.take\np.taken -> v.on"
 			}
 		},
 		{
 			"tool": "create_flow_nodes",
 			"args": {
-				"graph": "scene",
-				"text": "c = onclick\np = objectselector {selected: \"$Lantern 2\"}\nv = visibility {target: \"$Glow 2\", on: false}\nc -> p\nc -> $@0.created.0.id.click2\n$@0.created.0.id.lit2 -> v.on"
+				"graph": "$Lantern 2",
+				"text": "c = onclick\np = std/pickup\nv = visibility {target: \"$Glow 2\", on: false}\nc -> p.take\np.taken -> v.on"
 			}
 		},
 		{
 			"tool": "create_flow_nodes",
 			"args": {
-				"graph": "scene",
-				"text": "c = onclick\np = objectselector {selected: \"$Lantern 3\"}\nv = visibility {target: \"$Glow 3\", on: false}\nc -> p\nc -> $@0.created.0.id.click3\n$@0.created.0.id.lit3 -> v.on"
+				"graph": "$Lantern 3",
+				"text": "c = onclick\np = std/pickup\nv = visibility {target: \"$Glow 3\", on: false}\nc -> p.take\np.taken -> v.on"
 			}
 		},
 		{

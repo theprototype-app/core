@@ -5,6 +5,9 @@ import { describe, it, expect, vi } from 'vitest';
 vi.mock('../../src/stores/appStore', () => ({ showToast: vi.fn() }));
 vi.mock('../../src/lib/peerModeration', () => ({ canModerate: () => false, peerLabel: (/** @type {string} */ id) => id, removePeer: vi.fn() }));
 
+// one still clock for the file, set before the gate is imported (its limiter and transfer book keep Date.now): a
+// bucket refills 120 tokens a second, so on a loaded runner the exact token counts below moved by one (596 vs 595)
+vi.useFakeTimers({ toFake: ['Date'] });
 const { admitRate, rateGateStats, noteSentEdit, noteLoadAccepted, peerRateLimits } = await import('../../src/lib/peerRateGate.js');
 const { noteSnapshotAsked, noteSnapshotAnswered, sessionHost } = await import('../../src/lib/connectionState.js');
 const { RATE_PRESETS } = await import('../../src/lib/peerRateLimit.js');
@@ -148,30 +151,25 @@ describe('new objects and the edit limit, decided by the receiver', () => {
 		noteSentEdit({ type: 'name', uuid: 5 });
 	});
 	it('the answer to our edit is bounded: a chain of healed Groups stops at the count, and never outlives our edit', () => {
-		vi.useFakeTimers({ toFake: ['Date'] });
-		try {
-			const conn = peerOf();
-			left(conn);
-			noteSentEdit({ type: 'move', uuid: 'root1' });
-			let free = 0;
-			let parent = 'root1';
-			for (let i = 0; i < 1000; i++) {
-				if (admitRate(conn, 'group', { type: 'group', uuid: 'c' + i, pos: [0, 0, 0], groupparent: parent, override: true })) free++;
-				parent = 'c' + i;
-			}
-			expect(free).toBe(64);
-			// a child healed late does not move the window: it ends 10 s after the edit we sent
-			const late = peerOf();
-			noteSentEdit({ type: 'move', uuid: 'root2' });
-			vi.advanceTimersByTime(9000);
-			left(late);
-			expect(admitRate(late, 'group', { type: 'group', uuid: 'd1', pos: [0, 0, 0], groupparent: 'root2', override: true })).toBe(true);
-			vi.advanceTimersByTime(1500);
-			left(late);
-			expect(admitRate(late, 'group', { type: 'group', uuid: 'd2', pos: [0, 0, 0], groupparent: 'd1', override: true })).toBe(false);
-		} finally {
-			vi.useRealTimers();
+		const conn = peerOf();
+		left(conn);
+		noteSentEdit({ type: 'move', uuid: 'root1' });
+		let free = 0;
+		let parent = 'root1';
+		for (let i = 0; i < 1000; i++) {
+			if (admitRate(conn, 'group', { type: 'group', uuid: 'c' + i, pos: [0, 0, 0], groupparent: parent, override: true })) free++;
+			parent = 'c' + i;
 		}
+		expect(free).toBe(64);
+		// a child healed late does not move the window: it ends 10 s after the edit we sent
+		const late = peerOf();
+		noteSentEdit({ type: 'move', uuid: 'root2' });
+		vi.advanceTimersByTime(9000);
+		left(late);
+		expect(admitRate(late, 'group', { type: 'group', uuid: 'd1', pos: [0, 0, 0], groupparent: 'root2', override: true })).toBe(true);
+		vi.advanceTimersByTime(1500);
+		left(late);
+		expect(admitRate(late, 'group', { type: 'group', uuid: 'd2', pos: [0, 0, 0], groupparent: 'd1', override: true })).toBe(false);
 	});
 	it('a refused announcement adds nothing and keeps what was already open', () => {
 		const conn = peerOf();

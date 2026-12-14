@@ -1,0 +1,1 @@
+- [fix] Every new object a peer sends counts toward its edit rate. What your device expects is still not counted: the scene you get when you join or follow the room, an announced import or shared scene, a scene load you accepted, and the copy a peer sends back when it holds the object you edited.

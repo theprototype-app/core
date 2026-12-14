@@ -5,7 +5,9 @@ import { describe, it, expect, vi } from 'vitest';
 vi.mock('../../src/stores/appStore', () => ({ showToast: vi.fn() }));
 vi.mock('../../src/lib/peerModeration', () => ({ canModerate: () => false, peerLabel: (/** @type {string} */ id) => id, removePeer: vi.fn() }));
 
-const { admitRate, rateGateStats } = await import('../../src/lib/peerRateGate.js');
+const { admitRate, rateGateStats, noteSentEdit, noteLoadAccepted, peerRateLimits } = await import('../../src/lib/peerRateGate.js');
+const { noteSnapshotAsked, noteSnapshotAnswered, sessionHost } = await import('../../src/lib/connectionState.js');
+const { RATE_PRESETS } = await import('../../src/lib/peerRateLimit.js');
 
 describe('peer rate gate stats', () => {
 	it('a hostile type string cannot reach Object.prototype, and junk types are not kept', () => {
@@ -55,5 +57,97 @@ describe('chargePlayGuest floor', () => {
 		for (let i = 0; i < burst + 100; i++) if (chargePlayGuest('flood-strict')) ok++;
 		expect(ok).toBeGreaterThanOrEqual(burst);
 		expect(ok).toBeLessThan(burst + 10);
+	});
+});
+
+// Every new object a peer sends counts toward its edit rate, unless this device expects it. One row per flow.
+describe('new objects and the edit limit, decided by the receiver', () => {
+	const BURST = /** @type {any} */ (RATE_PRESETS.normal).edit.burst;
+	let n = 0;
+	const peerOf = () => ({ peer: 'flow-' + n++, send: vi.fn() });
+	const obj = (/** @type {string} */ uuid, /** @type {any} */ more = {}) => ({ type: 'object', element: { object: { uuid } }, ...more });
+	/** how many of `count` messages pass @param {any} conn @param {(i: number) => any} make @param {number} count */
+	const pass = (conn, make, count) => {
+		let ok = 0;
+		for (let i = 0; i < count; i++) {
+			const msg = make(i);
+			if (admitRate(conn, msg.type, msg)) ok++;
+		}
+		return ok;
+	};
+	/** the edit tokens the peer has left right now (spends them) @param {any} conn */
+	const left = (conn) => pass(conn, () => ({ type: 'name', uuid: 'x' }), BURST + 10);
+
+	it('counted: objects nobody asked for, with or without the made flag, and bare Group records', () => {
+		peerRateLimits.set('normal');
+		const a = peerOf();
+		expect(pass(a, (i) => obj('a' + i), BURST + 50)).toBe(BURST);
+		expect(a.send).toHaveBeenCalledWith({ type: 'ratelimited', kind: 'edit' });
+		const b = peerOf();
+		expect(pass(b, (i) => ({ type: 'group', uuid: 'g' + i, pos: [0, 0, 0], rot: [0, 0, 0], scale: [1, 1, 1] }), BURST + 50)).toBe(BURST);
+		const c = peerOf();
+		expect(pass(c, (i) => obj('c' + i, { made: true }), BURST + 50)).toBe(BURST);
+	});
+	it('counted one each: paste, undo of a delete, a shared object, a selective import (single messages)', () => {
+		const conn = peerOf();
+		expect(pass(conn, (i) => obj('single' + i, { groupuuid: undefined }), 5)).toBe(5);
+		expect(left(conn)).toBe(BURST - 5);
+	});
+	it('free: the answer to our own request for objects (a join, a rejoin, following the room to a scene)', () => {
+		const conn = peerOf();
+		const uuids = Array.from({ length: 2000 }, (_, i) => 'j' + i);
+		noteSnapshotAsked(conn.peer);
+		expect(admitRate(conn, 'loading', { type: 'loading', count: 2000, uuids })).toBe(true);
+		noteSnapshotAnswered(conn.peer); // createLoader does this when the announcement lands
+		expect(pass(conn, (i) => obj('j' + i), 2000)).toBe(2000);
+		expect(left(conn)).toBe(BURST); // the announcement was free too
+	});
+	it('free: an announced transfer nobody asked for (an import, a shared scene, a replaced model); the announcement is one edit', () => {
+		const conn = peerOf();
+		const uuids = Array.from({ length: 1500 }, (_, i) => 'm' + i);
+		// the root Group of an import goes out before the announcement: one edit
+		expect(admitRate(conn, 'group', { type: 'group', uuid: 'root', pos: [0, 0, 0], groupparent: null })).toBe(true);
+		expect(admitRate(conn, 'loading', { type: 'loading', count: 1500, uuids })).toBe(true);
+		expect(pass(conn, (i) => (i % 2 ? obj('m' + i, { groupuuid: 'root' }) : { type: 'group', uuid: 'm' + i, pos: [0, 0, 0], groupparent: 'root' }), 1500)).toBe(1500);
+		expect(left(conn)).toBe(BURST - 2);
+	});
+	it('counted: what an announcement did not list, and a listed uuid sent twice', () => {
+		const conn = peerOf();
+		expect(admitRate(conn, 'loading', { type: 'loading', count: 1, uuids: ['only'] })).toBe(true);
+		expect(pass(conn, () => obj('only'), 3)).toBe(3);
+		expect(left(conn)).toBe(BURST - 1 - 2);
+	});
+	it('an announcement refused at the limit opens nothing', () => {
+		const conn = peerOf();
+		left(conn); // empty bucket
+		expect(admitRate(conn, 'loading', { type: 'loading', count: 2, uuids: ['r1', 'r2'] })).toBe(false);
+		expect(admitRate(conn, 'object', obj('r1'))).toBe(false);
+	});
+	it('free: the scene load this device accepted, once it begins', () => {
+		const conn = peerOf();
+		noteLoadAccepted(conn.peer);
+		expect(pass(conn, (i) => obj('s' + i), 3000)).toBe(3000);
+		expect(left(conn)).toBe(BURST);
+	});
+	it("free: the answer to our own refused edit (the holder's copy, with its children); not another object's", () => {
+		const conn = peerOf();
+		left(conn); // empty: anything counted is refused
+		noteSentEdit({ type: 'name', uuid: 'mine', name: 'x' });
+		expect(admitRate(conn, 'group', { type: 'group', uuid: 'mine', pos: [0, 0, 0], override: true })).toBe(true);
+		expect(admitRate(conn, 'object', obj('child', { groupuuid: 'mine', override: true }))).toBe(true);
+		expect(admitRate(conn, 'object', obj('other', { override: true }))).toBe(false);
+		expect(admitRate(conn, 'object', obj('mine'))).toBe(false); // no override = not an answer
+		noteSentEdit({ type: 'move', uuid: 'stream' }); // not an edit that can be refused for a lock... or is not a string uuid
+		noteSentEdit({ type: 'name', uuid: 5 });
+	});
+	it('the host is not counted, and limits off counts nothing', () => {
+		const conn = peerOf();
+		sessionHost.set(conn.peer);
+		expect(pass(conn, (i) => obj('h' + i), BURST + 100)).toBe(BURST + 100);
+		sessionHost.set('');
+		peerRateLimits.set('off');
+		const other = peerOf();
+		expect(pass(other, (i) => obj('o' + i), BURST + 100)).toBe(BURST + 100);
+		peerRateLimits.set('normal');
 	});
 });

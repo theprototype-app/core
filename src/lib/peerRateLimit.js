@@ -2,8 +2,10 @@
 // floods a session with new objects or chat is dropped on every receiver before anything is applied.
 //
 // WHAT COUNTS: discrete things a person does. NOT the streams (a pose, a drag, a live stroke: they replace
-// themselves, so a flood harms nothing and limiting them only stutters), and NOT full state (`object`,
-// `objectfile`, `nodes` and the other replies: a join legitimately pours thousands of them at once).
+// themselves, so a flood harms nothing and limiting them only stutters), and NOT full state the receiver
+// expects (`objectfile`, `nodes` and the other replies; an `object` / `group` of a transfer the receiver knows
+// about: a join legitimately pours thousands of them at once). Every other new object is one edit: the RECEIVER
+// decides which it is (createTransferBook below), never a flag the sender sets.
 // `normal` sits far above what people and agents do: 600 at once covers a pasted scene or a big agent batch.
 
 import { wireSet } from './wire/registry.js';
@@ -22,23 +24,123 @@ export const DEFAULT_RATE_PRESET = 'normal';
 const EDIT_TYPES = wireSet('rate', 'edit');
 const CHAT_TYPES = wireSet('rate', 'chat');
 
+/** an `object`, or a `group` that carries a pose (a Group's record; a grouping edit carries `command` / `group` and no pose)
+ * @param {any} type @param {any} [msg] */
+export const isCreation = (type, msg) => type === 'object' || (type === 'group' && Array.isArray(msg?.pos));
+
+/** the uuid a creation names (an object's record, a glTF's `uuids`, a group's own), or null @param {any} msg @returns {string | null} */
+export function createdUuid(msg) {
+	const u = msg?.type === 'group' ? msg.uuid : (msg?.element?.object?.uuid ?? (Array.isArray(msg?.uuids) ? msg.uuids[0] : undefined) ?? msg?.element?.uuid);
+	return typeof u === 'string' ? u : null;
+}
+
 /**
  * @param {any} type @param {any} [msg] the message, when the type alone cannot tell
+ * @param {boolean} [expected] the receiver knows this creation as part of a transfer (createTransferBook.covers)
  * @returns {'edit'|'chat'|null}
  */
-export function rateKind(type, msg) {
+export function rateKind(type, msg, expected = false) {
 	// a photo request asks for a render: counted like a chat line (one person sends a few a minute)
 	if (CHAT_TYPES.has(type)) return 'chat';
-	// a `group` carrying a pose is a scene transfer's group (full state, one per Group of a shared or joined
-	// scene, like `object`); a person's grouping edit carries `command` / `group` and no pose
 	// protocol 2: a thing just made here (geometries.sendCreated) says so with `made`: one edit, whatever it carries.
-	// A peer that leaves the flag out is counted as before protocol 2: not at all (full state never was).
 	if ((type === 'object' || type === 'group') && msg?.made === true) return 'edit';
-	if (type === 'group' && Array.isArray(msg?.pos)) return null;
+	// every other new object is one edit too, unless the receiver expects it: a transfer it asked for, one that was
+	// announced, a scene load it accepted, the answer to its own refused edit. The flag above is not what decides.
+	if (isCreation(type, msg)) return expected ? null : 'edit';
 	// 102-int-3: a `nodes` that REPLACES object flows (give a flow / update all copies, up to 64 graphs a message)
 	// is an edit, one token a message — not a full-state reply
 	if (type === 'nodes' && Array.isArray(msg?.replaceGraphs)) return 'edit';
 	return EDIT_TYPES.has(type) ? 'edit' : null;
+}
+
+/** how long an announced or accepted transfer stays open */
+export const TRANSFER_MS = 600000;
+/** the most uuids one peer's open transfers hold */
+export const TRANSFER_MAX = 100000;
+/** new objects an accepted scene load may bring (one message per top-level object) */
+export const LOAD_FREE = 20000;
+
+/**
+ * THE RECEIVER'S BOOK OF TRANSFERS IT EXPECTS, per peer. A new object counts as an edit unless it is in here:
+ *  - announced: the peer's `loading` line listed its uuid (a shared or imported scene, the answer to our
+ *    `getobjects`, a replaced model). What sits under a listed object (a mesh's own children, which the list never
+ *    names) rides with it, up to four per listed uuid plus 64.
+ *  - load: a scene load we accepted from this peer (it sends one object per top-level entry, no list).
+ * An announcement nobody asked for costs its sender one edit (peerRateGate.admitRate).
+ * @param {() => number} [now]
+ */
+export function createTransferBook(now = Date.now) {
+	/** @type {Map<string, {pending: Set<string>, members: Set<string>, kids: number, loose: number, until: number}>} */
+	const open = new Map();
+	const rowOf = (/** @type {string} */ peerId) => {
+		const row = open.get(peerId);
+		if (row && now() > row.until) open.delete(peerId);
+		return open.get(peerId) ?? null;
+	};
+	const fresh = (/** @type {string} */ peerId) => {
+		let row = rowOf(peerId);
+		if (!row) {
+			// a peer id is whatever a dialler says: forget the oldest rather than grow without bound
+			if (open.size >= 64) open.delete(/** @type {string} */ (open.keys().next().value));
+			row = { pending: new Set(), members: new Set(), kids: 0, loose: 0, until: 0 };
+			open.set(peerId, row);
+		}
+		row.until = now() + TRANSFER_MS;
+		return row;
+	};
+	return {
+		/** this peer announced a transfer @param {string} peerId @param {any} uuids */
+		announce(peerId, uuids) {
+			const list = Array.isArray(uuids) ? uuids : [];
+			if (!list.length) return;
+			const row = fresh(peerId);
+			let added = 0;
+			for (const u of list) {
+				if (row.pending.size + row.members.size >= TRANSFER_MAX) break;
+				if (typeof u === 'string' && !row.pending.has(u)) {
+					row.pending.add(u);
+					added++;
+				}
+			}
+			row.kids = Math.min(TRANSFER_MAX, row.kids + 4 * added + 64);
+		},
+		/** we accepted a scene load from this peer, and it began @param {string} peerId @param {number} [count] */
+		load(peerId, count = LOAD_FREE) {
+			const row = fresh(peerId);
+			row.loose = Math.max(row.loose, Math.min(LOAD_FREE, Math.max(0, Number(count) || 0)));
+		},
+		/** Is this creation part of a transfer we expect from this peer? Spends its place when it is.
+		 * @param {string} peerId @param {any} msg @returns {boolean} */
+		covers(peerId, msg) {
+			const row = rowOf(peerId);
+			if (!row) return false;
+			const uuid = createdUuid(msg);
+			if (uuid && row.pending.delete(uuid)) {
+				row.members.add(uuid);
+				return true;
+			}
+			const parent = msg?.type === 'group' ? msg.groupparent : msg?.groupuuid;
+			if (uuid && typeof parent === 'string' && row.kids > 0 && row.members.has(parent) && !row.members.has(uuid)) {
+				row.kids--;
+				row.members.add(uuid);
+				return true;
+			}
+			if (!uuid && row.pending.size) {
+				// a record with no readable uuid takes one announced place
+				row.pending.delete(/** @type {string} */ (row.pending.values().next().value));
+				return true;
+			}
+			if (row.loose > 0) {
+				row.loose--;
+				return true;
+			}
+			return false;
+		},
+		/** @param {string} peerId */
+		forget(peerId) {
+			open.delete(peerId);
+		}
+	};
 }
 
 /** @param {() => number} [now] */
@@ -95,6 +197,8 @@ export function createSendPacer(now = Date.now) {
 	const { burst, perSec } = /** @type {{edit: Bucket}} */ (RATE_PRESETS.normal).edit;
 	let tokens = burst;
 	let at = now();
+	// our own announced transfers and accepted loads, as every receiver books them
+	const book = createTransferBook(now);
 	const refill = () => {
 		const t = now();
 		tokens = Math.min(burst, tokens + ((t - at) / 1000) * perSec);
@@ -103,11 +207,19 @@ export function createSendPacer(now = Date.now) {
 	return {
 		/** count one outgoing message (an envelope is counted by its items, each passing here) @param {any} msg */
 		note(msg) {
-			if (!msg || msg.type === 'batch' || rateKind(msg.type, msg) !== 'edit') return;
+			if (!msg || msg.type === 'batch') return;
+			// an announcement nobody asked for is one edit at every receiver; what it lists is not
+			const announced = msg.type === 'loading';
+			if (announced) book.announce('me', msg.uuids);
+			else if (rateKind(msg.type, msg, isCreation(msg.type, msg) && msg.made !== true && book.covers('me', msg)) !== 'edit') return;
 			refill();
 			// never below empty: a receiver refuses past its limit WITHOUT spending, so its bucket is never in debt, and
 			// a copy that was would hold the next build for as long as the flood was large (one wait is at most burst / perSec)
 			tokens = Math.max(0, tokens - 1);
+		},
+		/** the scene load the peers accepted starts now: its objects are not counted by them */
+		loadStarts() {
+			book.load('me');
 		},
 		/** how long to wait before `edits` more fit (0 = now); asking for more than the burst waits for a full bucket
 		 * @param {number} edits @returns {number} ms */

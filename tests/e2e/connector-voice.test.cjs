@@ -65,13 +65,12 @@ h.run(async () => {
 	h.check(cards.types?.length === 4 && cards.types.every((/** @type {any} */ c) => c.doc && c.output), 'four full cards, each with a doc and an output');
 	const latch = cards.types?.find((/** @type {any} */ c) => c.type === 'latch');
 	h.check(['set', 'reset', 'toggle'].every((n) => latch?.inputs?.some((/** @type {any} */ i) => i.name === n)), 'latch lists set/reset/toggle as inputs');
-	const flow = await turn('make the flame flicker', 'create_flow_nodes', { graph: flame?.uuid, nodes: [{ type: 'pulse' }] }, 'executor');
+	const flow = await turn('make the flame flicker', 'create_flow_nodes', { graph: flame?.uuid, text: 'n1 = pulse' }, 'executor');
 	h.check(!flow.error, `the flame gets a pulse node (${JSON.stringify(flow).slice(0, 160)})`);
 	// D24 + T1 agree: a handle describe_node_types names is accepted, one it does not name is refused
 	const wired = await turn('click to toggle the light', 'create_flow_nodes', {
 		graph: 'scene',
-		nodes: [{ ref: 'c', type: 'onclick' }, { ref: 'l', type: 'latch' }],
-		edges: [{ from: 'c', to: 'l', toHandle: latch?.inputs?.[2]?.name ?? 'toggle' }]
+		text: `c = onclick\nl = latch\nc -> l.${latch?.inputs?.[2]?.name ?? 'toggle'}`
 	}, 'executor');
 	h.check(!wired.error && !wired.partial, `an edge on a described handle lands (${JSON.stringify(wired).slice(0, 200)})`);
 

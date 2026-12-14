@@ -62,7 +62,7 @@ h.run(async () => {
 	const made = await call('create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'Cold Box', position: [0, 1, 0] }] });
 	const box = made?.result?.created?.[0]?.uuid;
 	h.check(!!box, `create_objects made a box (${short(made)})`);
-	const fn = await call('create_flow_nodes', { graph: box, nodes: [{ type: 'spin', data: { speed: 1 } }, { type: 'bounce' }] });
+	const fn = await call('create_flow_nodes', { graph: box, text: 'n1 = spin {speed: 1}\nn2 = bounce' });
 	h.check(!fn?.error && fn?.type !== 'error', `create_flow_nodes accepted with the panel closed (${short(fn)})`);
 	const g1 = await graphOf(box);
 	const spin = g1?.nodes.find((n) => n.type === 'spin');

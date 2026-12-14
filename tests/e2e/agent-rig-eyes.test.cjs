@@ -161,10 +161,7 @@ h.run(async () => {
 	h.check(fW.red >= 8 && fW.red < fLeft.red / 4 && differ(fLeft.sig, fW.sig) > 150, `4. only the leg's middle is painted red (a thin leg in a shot of the whole fox), the rest of the fox blue (${fW.red} red pixels; the plain orange fox ${fLeft.red}; ${differ(fLeft.sig, fW.sig)} pixels differ)`);
 	const flow = await ex('create_flow_nodes', {
 		graph: fox,
-		nodes: [
-			{ ref: 'path', type: 'followpath', data: { points: walkLoop(), speed: WALK_SPEED, closed: true, smooth: true, align: true, pitch: false, bank: 0 } },
-			{ ref: 'walk', type: 'script', data: { label: 'Fox walk', inputs: [], code: WALK } }
-		]
+		text: `path = followpath {points: ${JSON.stringify(walkLoop())}, speed: ${JSON.stringify(WALK_SPEED)}, closed: true, smooth: true, align: true, pitch: false, bank: 0}\nwalk = script {label: "Fox walk", inputs: [], code: ${JSON.stringify(WALK)}}`
 	});
 	h.check(!flow?.error && !flow?.partial, '4. Follow Path + the walk Script are created: ' + short(flow, 160));
 	const FEET = ['legFL3', 'legFR3', 'legHL3', 'legHR3'];

@@ -324,11 +324,7 @@ h.run(async () => {
 	console.log('\n=== 6. Script event ===');
 	const scr = await exec(A, 'create_flow_nodes', {
 		graph: 'scene',
-		nodes: [
-			{ ref: 'tick', type: 'script', data: { code: 'return { hit: Math.floor(time / 2) % 2 === 0 };', outputs: [{ name: 'hit', type: 'event' }] } },
-			{ ref: 'count', type: 'counter' }
-		],
-		edges: [{ from: 'tick', fromHandle: 'hit', to: 'count', toHandle: 'pulse' }]
+		text: 'tick = script {code: "return { hit: Math.floor(time / 2) % 2 === 0 };", outputs: [{name: "hit", type: "event"}]}\ncount = counter\ntick.hit -> count.pulse'
 	});
 	console.log("   create_flow_nodes: " + JSON.stringify(scr).slice(0, 900));
 	const countId = scr?.created?.find?.((c) => c.ref === 'count')?.id ?? scr?.created?.[1]?.id;
@@ -347,14 +343,14 @@ h.run(async () => {
 
 	// ---- 7. an effect that acts on nothing
 	console.log('\n=== 7. acts on nothing ===');
-	const spin = await exec(A, 'create_flow_nodes', { graph: 'scene', nodes: [{ ref: 's', type: 'spin' }] });
+	const spin = await exec(A, 'create_flow_nodes', { graph: 'scene', text: 's = spin' });
 	const spinId = spin?.created?.[0]?.id;
 	await A.page.evaluate(() => window.__tp.test.v1.nodeLiveState.liveStateGraph.set('scene'));
 	const lineOf = () => A.page.evaluate((id) => { let m; window.__tp.test.v1.nodeLiveState.nodeLiveStates.subscribe((x) => (m = x))(); return m?.[id] ?? null; }, spinId);
 	await h.eventually(lineOf, (t) => t === 'acts on nothing: add an Object Selector', '7. an unwired Spin in the scene graph says "acts on nothing" on its card', 10000);
 	const lint = await exec(A, 'validate_scene', {});
 	h.check(JSON.stringify(lint).includes('effect-no-object'), '7. validate_scene lists it (effect-no-object)');
-	const wire = await exec(A, 'create_flow_nodes', { graph: 'scene', nodes: [{ ref: 'sel', type: 'objectselector', data: { selected: plain } }], edges: [{ from: spinId, to: 'sel' }] });
+	const wire = await exec(A, 'create_flow_nodes', { graph: 'scene', text: `sel = objectselector {selected: ${JSON.stringify(plain)}}\n${spinId} -> sel` });
 	h.check(!wire?.error, '7. wiring it to an Object Selector: ' + short(wire?.error ?? 'ok'));
 	await h.eventually(lineOf, (t) => t !== 'acts on nothing: add an Object Selector', '7. ...and the line goes', 10000);
 	await A.page.evaluate(() => window.__tp.test.v1.nodeLiveState.liveStateGraph.set(null));

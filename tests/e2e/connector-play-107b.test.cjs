@@ -66,7 +66,7 @@ h.run(async () => {
 			active: 'menu'
 		});
 	});
-	const flow = await call('create_flow_nodes', { graph: 'scene', nodes: [{ ref: 'b', type: 'hudbutton', data: { element: 'start' } }, { ref: 'c', type: 'counter' }], edges: [{ from: 'b', to: 'c' }] });
+	const flow = await call('create_flow_nodes', { graph: 'scene', text: 'b = hudbutton {element: "start"}\nc = counter\nb -> c' });
 	const ids = flow?.result?.created?.map((n) => n.id) ?? [];
 	h.check(ids.length === 2, `a HUD Button node on Start feeds a Counter (${short(flow)})`);
 	const pressNode = ids[0];

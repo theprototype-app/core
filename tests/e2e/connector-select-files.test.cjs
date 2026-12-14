@@ -186,7 +186,7 @@ h.run(async () => {
 
 	// ---- 5 ----------------------------------------------------------------------------------------------------
 	await resetShow();
-	const fn = await call('create_flow_nodes', { graph: a, nodes: [{ type: 'spin', data: { speed: 1 } }] });
+	const fn = await call('create_flow_nodes', { graph: a, text: 'n1 = spin {speed: 1}' });
 	const spinId = fn?.result?.created?.[0]?.id ?? fn?.result?.nodes?.[0]?.id ?? (await page.evaluate((u) => { let g; window.__tp.test.v1.flowGraphs.subscribe((v) => (g = v))(); return g[u]?.nodes?.[0]?.id; }, a));
 	h.check(!!spinId, `a spin node on Sel A (${short(fn)})`);
 	await page.evaluate(() => window.__tp.test.v1.objectActions.deselectObject());

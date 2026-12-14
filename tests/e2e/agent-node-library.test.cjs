@@ -97,12 +97,7 @@ h.run(async () => {
 		console.log('\n=== 2. create_flow_nodes by library id ===');
 		const made = json(await call(B.client, 'create_flow_nodes', {
 			graph: 'scene',
-			nodes: [
-				{ ref: 'n', type: 'number', data: { value: 5 } },
-				{ ref: 's', type: 'std/scale', data: { params: { gain: 4 } } },
-				{ ref: 'k', type: 'math', data: { op: 'add' } }
-			],
-			edges: [{ from: 'n', to: 's', toHandle: 'a' }, { from: 's', to: 'k', fromHandle: 'out', toHandle: 'a' }]
+			text: 'n = number {value: 5}\ns = std/scale {params: {gain: 4}}\nk = math {op: "add"}\nn -> s.a\ns.out -> k.a'
 		}));
 		h.check(!made.error && !made.partial && made.created?.length === 3 && made.edges === 2, '2. three nodes and two wires created: ' + short(made));
 		const id = Object.fromEntries((made.created ?? []).map((c) => [c.ref, c.id]));
@@ -113,19 +108,19 @@ h.run(async () => {
 		h.check(lib['std/scale@1.0.0']?.code === V1 && lib['std/scale@1.0.0'].hash === n.hash, '2. the scene embeds the module the node pins');
 		await h.eventually(() => value(A.page, id.s), (v) => v === 20, '2. the host runs it: 5 * 4 = 20', 30000);
 		await h.eventually(() => value(A.page, id.k), (v) => v === 20, '2. its consumer reads 20 through the out socket');
-		const byName = json(await call(B.client, 'create_flow_nodes', { graph: 'scene', nodes: [{ ref: 'v', type: 'std/scale', data: { values: { speed: 7 } } }] }));
+		const byName = json(await call(B.client, 'create_flow_nodes', { graph: 'scene', text: 'v = std/scale {values: {speed: 7}}' }));
 		const vid = byName.created?.[0]?.id;
 		h.check((await node(A.page, vid))?.values?.a === 7, '2. an input value given by the name the code reads lands on its socket id');
 		await h.eventually(() => value(A.page, vid), (v) => v === 21, '2. and runs: 7 * 3 = 21', 20000);
 
 		console.log('\n=== 3. refusals by name ===');
-		const unknown = json(await call(B.client, 'create_flow_nodes', { graph: 'scene', nodes: [{ type: 'std/nope' }] }));
+		const unknown = json(await call(B.client, 'create_flow_nodes', { graph: 'scene', text: 'n1 = std/nope' }));
 		h.check(/no library node "std\/nope"/.test(said(unknown)) && /search/.test(said(unknown)), '3. an unknown library id is refused and points at search: ' + short(unknown));
-		const badParam = json(await call(B.client, 'create_flow_nodes', { graph: 'scene', nodes: [{ type: 'std/scale', data: { params: { gian: 2 } } }] }));
+		const badParam = json(await call(B.client, 'create_flow_nodes', { graph: 'scene', text: 'n1 = std/scale {params: {gian: 2}}' }));
 		h.check(/no param "gian" \(params: gain\)/.test(said(badParam)), '3. an unknown param is named with the real ones: ' + short(badParam));
 
 		console.log('\n=== 4. a newer version is offered, not applied ===');
-		const mark = json(await call(B.client, 'create_flow_nodes', { graph: 'scene', nodes: [{ type: 'number', data: { label: SHIP_V2 } }] }));
+		const mark = json(await call(B.client, 'create_flow_nodes', { graph: 'scene', text: `n1 = number {label: ${JSON.stringify(SHIP_V2)}}` }));
 		h.check(!mark.error, '4. premise: the marker node that makes the agent\'s app ship 1.1.0');
 		let offer = null;
 		await h.eventually(async () => (offer = json(await call(B.client, 'describe_node_types', { search: 'scale' }))).results?.[0]?.library, (l) => l === 'std/scale@1.1.0', '4. the agent\'s app now ships 1.1.0', 30000);

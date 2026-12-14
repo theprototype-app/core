@@ -164,7 +164,7 @@ h.run(async () => {
 		await h.eventually(() => onHost(A.page, sign), (o) => o?.driven === true, '3. the host\'s Sign wears the shader', 20000);
 		await h.eventually(() => uniformOnHost(A.page, sign, 'u_glow_value'), (v) => v === 2, '3. the host compiled it: u_glow_value = 2', 30000);
 
-		const flow = json(await call(B.client, 'create_flow_nodes', { graph: sign, nodes: [{ type: 'setuniform', data: { uniform: 'u_glow_value', value: 7 } }] }));
+		const flow = json(await call(B.client, 'create_flow_nodes', { graph: sign, text: 'n1 = setuniform {uniform: "u_glow_value", value: 7}' }));
 		h.check(!flow.error && !flow.partial, '3. a setuniform node in the Sign\'s flow: ' + short(flow));
 		await h.eventually(() => uniformOnHost(A.page, sign, 'u_glow_value'), (v) => v === 7, '3. the flow node DRIVES the uniform on the host (2 → 7)', 30000);
 

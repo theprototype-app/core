@@ -92,30 +92,7 @@ h.run(async () => {
 		console.log('\n=== 3. the six by library id, beside their built-ins ===');
 		const made = json(await call(B.client, 'create_flow_nodes', {
 			graph: 'scene',
-			nodes: [
-				{ ref: 'n7', type: 'number', data: { value: 7 } },
-				{ ref: 'n3', type: 'number', data: { value: 3 } },
-				{ ref: 'i2', type: 'number', data: { value: 2 } },
-				// library                                                              built-in
-				{ ref: 'Lmul', type: 'std/math', data: { params: { op: 'mul' } } }, { ref: 'Bmul', type: 'math', data: { op: 'mul' } },
-				{ ref: 'Ladd3', type: 'std/math' }, // (the built-in takes no third input from this tool)
-				{ ref: 'Lcmp', type: 'std/compare', data: { params: { op: 'gte' }, values: { b: 7 } } }, { ref: 'Bcmp', type: 'compare', data: { op: 'gte', b: 7 } },
-				{ ref: 'Lgate', type: 'std/gate', data: { params: { op: 'xor' } } }, { ref: 'Bgate', type: 'gate', data: { op: 'xor' } },
-				{ ref: 'Lsel3', type: 'std/select', data: { values: { a: 10, b: 20, c: 30 } } },
-				{ ref: 'i1', type: 'number', data: { value: 1 } },
-				{ ref: 'Lsel', type: 'std/select', data: { values: { a: 10, b: 20 } } }, { ref: 'Bsel', type: 'select', data: { a: 10, b: 20 } },
-				{ ref: 'Lmap', type: 'std/maprange', data: { params: { inMin: 0, inMax: 10, outMin: 0, outMax: 100 } } }, { ref: 'Bmap', type: 'maprange', data: { inMin: 0, inMax: 10, outMin: 0, outMax: 100 } },
-				{ ref: 'Lrnd', type: 'std/random', data: { params: { min: 1, max: 6, integer: true } } }
-			],
-			edges: [
-				{ from: 'n7', to: 'Lmul', toHandle: 'a' }, { from: 'n3', to: 'Lmul', toHandle: 'b' },
-				{ from: 'n7', to: 'Bmul', toHandle: 'a' }, { from: 'n3', to: 'Bmul', toHandle: 'b' },
-				{ from: 'n7', to: 'Ladd3', toHandle: 'a' }, { from: 'n3', to: 'Ladd3', toHandle: 'b' }, { from: 'n7', to: 'Ladd3', toHandle: 'c' },
-				{ from: 'n7', to: 'Lcmp', toHandle: 'a' }, { from: 'n7', to: 'Bcmp', toHandle: 'a' },
-				{ from: 'Lcmp', to: 'Lgate', fromHandle: 'out', toHandle: 'a' }, { from: 'Bcmp', to: 'Bgate', toHandle: 'a' },
-				{ from: 'i2', to: 'Lsel3', toHandle: 'index' }, { from: 'i1', to: 'Lsel', toHandle: 'index' }, { from: 'i1', to: 'Bsel', toHandle: 'index' },
-				{ from: 'n7', to: 'Lmap', toHandle: 'a' }, { from: 'n7', to: 'Bmap', toHandle: 'a' }
-			]
+			text: 'n7 = number {value: 7}\nn3 = number {value: 3}\ni2 = number {value: 2}\nLmul = std/math {params: {op: "mul"}}\nBmul = math {op: "mul"}\nLadd3 = std/math\nLcmp = std/compare {params: {op: "gte"}, values: {b: 7}}\nBcmp = compare {op: "gte", b: 7}\nLgate = std/gate {params: {op: "xor"}}\nBgate = gate {op: "xor"}\nLsel3 = std/select {values: {a: 10, b: 20, c: 30}}\ni1 = number {value: 1}\nLsel = std/select {values: {a: 10, b: 20}}\nBsel = select {a: 10, b: 20}\nLmap = std/maprange {params: {inMin: 0, inMax: 10, outMin: 0, outMax: 100}}\nBmap = maprange {inMin: 0, inMax: 10, outMin: 0, outMax: 100}\nLrnd = std/random {params: {min: 1, max: 6, integer: true}}\nn7 -> Lmul.a\nn3 -> Lmul.b\nn7 -> Bmul.a\nn3 -> Bmul.b\nn7 -> Ladd3.a\nn3 -> Ladd3.b\nn7 -> Ladd3.c\nn7 -> Lcmp.a\nn7 -> Bcmp.a\nLcmp.out -> Lgate.a\nBcmp -> Bgate.a\ni2 -> Lsel3.index\ni1 -> Lsel.index\ni1 -> Bsel.index\nn7 -> Lmap.a\nn7 -> Bmap.a'
 		}));
 		h.check(!made.error && !made.partial && made.created?.length === 17 && made.edges === 16, '3. seventeen nodes and sixteen wires created: ' + short({ error: made.error, errors: made.errors, n: made.created?.length, edges: made.edges }));
 		const id = Object.fromEntries((made.created ?? []).map((c) => [c.ref, c.id]));
@@ -150,11 +127,11 @@ h.run(async () => {
 		h.check(!flat.error && !flat.partial && flat.created?.length === 2 && flat.edges === 1, '5. graph text with flat data and a pinned version is taken: ' + short(flat));
 		await h.eventually(() => value(A.page, fid.f), (v) => v === 5, '5. op and b given the built-in\'s way: 7 - 2 = 5', 30000);
 		await h.eventually(() => value(A.page, fid.g), (v) => v === true, '5. std/compare@1.0.0: 1 < 2', 30000);
-		const bad = json(await call(B.client, 'create_flow_nodes', { graph: 'scene', nodes: [{ type: 'std/math', data: { gain: 2 } }] }));
+		const bad = json(await call(B.client, 'create_flow_nodes', { graph: 'scene', text: 'n1 = std/math {gain: 2}' }));
 		h.check(/std\/math has no param or input "gain" \(params: op, extras; inputs: a, b, c, d, e, f, g, h\)/.test(said(bad)), '5. a key that is neither is named with the real ones: ' + short(bad));
-		const nope = json(await call(B.client, 'create_flow_nodes', { graph: 'scene', nodes: [{ type: 'std/clamp' }] }));
+		const nope = json(await call(B.client, 'create_flow_nodes', { graph: 'scene', text: 'n1 = std/clamp' }));
 		h.check(/no library node "std\/clamp"/.test(said(nope)) && /search/.test(said(nope)), '5. an unknown library id is refused and points at search: ' + short(nope));
-		const future = json(await call(B.client, 'create_flow_nodes', { graph: 'scene', nodes: [{ type: 'std/math@9.0.0' }] }));
+		const future = json(await call(B.client, 'create_flow_nodes', { graph: 'scene', text: 'n1 = std/math@9.0.0' }));
 		h.check(/no library node "std\/math@9\.0\.0"/.test(said(future)), '5. a version the app does not ship is refused: ' + short(future));
 		h.check(Object.keys(await library(A.page)).length === 6, '5. the refusals embedded nothing');
 
@@ -162,7 +139,7 @@ h.run(async () => {
 		const up = json(await call(B.client, 'update_flow_nodes', { graph: 'scene', library_update: {} }));
 		h.check(up.library_update?.updated === 0 && /newest/.test(up.library_update.note ?? ''), '6. nothing to move: 1.0.0 is the newest this app has: ' + short(up));
 		const before = (await nodes(A.page, 'scene')).length;
-		const one = json(await call(B.client, 'create_flow_nodes', { graph: 'scene', nodes: [{ ref: 'u', type: 'std/gate' }] }));
+		const one = json(await call(B.client, 'create_flow_nodes', { graph: 'scene', text: 'u = std/gate' }));
 		await h.eventually(async () => (await nodes(A.page, 'scene')).length, (n) => n === before + 1, '6. premise: one more library node on the host', 20000);
 		const undone = json(await call(B.client, 'undo_last'));
 		h.check(!undone.error, '6. undo_last is accepted: ' + short(undone));

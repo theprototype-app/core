@@ -58,7 +58,7 @@ h.run(async () => {
 	const decalMade = await call('create_objects', { objects: [{ kind: 'decal', on: box, normal: [0, 1, 0], size: 0.5 }] });
 	const decal = decalMade?.created?.[0]?.uuid;
 	h.check(!!decal, `a decal on the box (${short(decalMade)})`);
-	const flow = await call('create_flow_nodes', { graph: box, nodes: [{ type: 'script', data: { code: 'return 1;\n// two lines' } }] });
+	const flow = await call('create_flow_nodes', { graph: box, text: 'n1 = script {code: "return 1;\\n// two lines"}' });
 	const scriptId = flow?.created?.[0]?.id ?? flow?.nodes?.[0]?.id ?? flow?.ids?.[0];
 	h.check(!!scriptId, `a Script node in the box's flow (${short(flow)})`);
 	await h.eventually(() => readOn(B, decal, 'decal.opacity'), (r) => r.v === 1, 'B has the decal', 20000);

@@ -142,7 +142,7 @@ h.run(async () => {
 		await call('clear_scene', { confirm: true, confirmId: clr.confirmId, wait: 5 });
 	}
 	const spinner = await mk('Spinner', [0, 2, 0]);
-	await call('create_flow_nodes', { graph: spinner, nodes: [{ type: 'spin', data: { axis: 'y', speed: 40 } }] });
+	await call('create_flow_nodes', { graph: spinner, text: 'n1 = spin {axis: "y", speed: 40}' });
 	await A.page.evaluate((id) => window.__tp.test.v1.objectActions.selectObject(id, false), spinner);
 	const st = await call('control_simulation', { action: 'start' });
 	console.log('   start: ' + short(st));
@@ -153,7 +153,7 @@ h.run(async () => {
 	} else h.check(false, '2. the simulation started on the selection: ' + short(st));
 	// a spinning object with dynamic physics, nothing selected
 	const wheel = await mk('Wheel', [3, 2, 0]);
-	await call('create_flow_nodes', { graph: wheel, nodes: [{ type: 'spin', data: { axis: 'y', speed: 40 } }] });
+	await call('create_flow_nodes', { graph: wheel, text: 'n1 = spin {axis: "y", speed: 40}' });
 	await call('set_physics', { updates: [{ uuid: wheel, mode: 'dynamic', mass: 2 }] });
 	await A.page.evaluate(() => window.__tp.test.v1.objectActions.deselectObject());
 	const st2 = await call('control_simulation', { action: 'start' });

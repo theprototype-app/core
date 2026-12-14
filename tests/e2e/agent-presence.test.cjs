@@ -114,7 +114,7 @@ h.run(async () => {
 
 	// ---- G. logic ---------------------------------------------------------------------------------------
 	console.log('\n=== G. editing an object graph ===');
-	await tool('create_flow_nodes', { graph: crate, nodes: [{ ref: 's', type: 'spin' }] });
+	await tool('create_flow_nodes', { graph: crate, text: 's = spin' });
 	m = await until(markerOf, (x) => x && x.uuid === crate, 'an edit in the box\'s own flow puts the marker on the box', 8000);
 	h.check(!!m, `uuid ${m?.uuid}`);
 

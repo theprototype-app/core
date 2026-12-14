@@ -100,8 +100,7 @@ h.run(async () => {
 			const f = json(
 				await call(B.client, 'create_flow_nodes', {
 					graph: id[g],
-					nodes: [{ ref: 'c', type: 'onclick' }, { ref: 'l', type: 'latch' }, { ref: 'n', type: 'gate', data: { op: 'not' } }, { ref: 'v', type: 'visibility' }],
-					edges: [{ from: 'c', to: 'l', toHandle: 'set' }, { from: 'l', to: 'n', toHandle: 'a' }, { from: 'n', to: 'v', toHandle: 'on' }]
+					text: 'c = onclick\nl = latch\nn = gate {op: "not"}\nv = visibility\nc -> l.set\nl -> n.a\nn -> v.on'
 				})
 			);
 			h.check(!f.error && !f.partial, g + ': collect chain wired: ' + short(f.errors ?? f.error));
@@ -110,8 +109,7 @@ h.run(async () => {
 		const gate = json(
 			await call(B.client, 'create_flow_nodes', {
 				graph: 'scene',
-				nodes: [{ ref: 's', type: 'objectselector', data: { selected: id.Gate } }, { ref: 'c', type: 'onclick', data: { label: 'Gate click' } }],
-				edges: [{ from: 's', to: 'c' }]
+				text: `s = objectselector {selected: ${JSON.stringify(id.Gate)}}\nc = onclick {label: "Gate click"}\ns -> c`
 			})
 		);
 		const gateClick = (gate.created ?? []).find((n) => n.type === 'onclick')?.id;
@@ -121,8 +119,7 @@ h.run(async () => {
 		const btn = json(
 			await call(B.client, 'create_flow_nodes', {
 				graph: id.Button,
-				nodes: [{ ref: 'c', type: 'onclick' }, { ref: 'l', type: 'latch' }, { ref: 'n', type: 'gate', data: { op: 'not' } }, { ref: 'v', type: 'visibility', data: { target: id.Door } }],
-				edges: [{ from: 'c', to: 'l', toHandle: 'set' }, { from: 'l', to: 'n', toHandle: 'a' }, { from: 'n', to: 'v', toHandle: 'on' }]
+				text: `c = onclick\nl = latch\nn = gate {op: "not"}\nv = visibility {target: ${JSON.stringify(id.Door)}}\nc -> l.set\nl -> n.a\nn -> v.on`
 			})
 		);
 		h.check(!btn.error && !btn.partial, 'R10: a Visibility with a direct target is accepted: ' + short(btn.errors ?? btn.error));

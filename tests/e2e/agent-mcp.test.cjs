@@ -156,7 +156,7 @@ h.run(async () => {
 		const uuid = made?.created?.[0]?.uuid;
 		h.check(!!uuid, 'create_objects returned a uuid');
 		await h.eventually(() => objectByUuid(A.page, uuid), (o) => o && o.name === 'McpBox', 'the agent\'s box is in the HOST scene, same uuid', 20000);
-		const flow = json(await call(B.client, 'create_flow_nodes', { graph: uuid, nodes: [{ type: 'spin' }] }));
+		const flow = json(await call(B.client, 'create_flow_nodes', { graph: uuid, text: 'n1 = spin' }));
 		h.check(!flow.error, 'create_flow_nodes accepted: ' + JSON.stringify(flow).slice(0, 120));
 		await h.eventually(
 			() => read(A.page, 'flowGraphs'),
@@ -165,11 +165,11 @@ h.run(async () => {
 			20000
 		);
 		// 55 owner findings 2+3: a kit node by its exact type; a mixed call says it was partial
-		const kit = json(await call(B.client, 'create_flow_nodes', { graph: 'scene', nodes: [{ type: 'kit-rules-setJump' }] }));
+		const kit = json(await call(B.client, 'create_flow_nodes', { graph: 'scene', text: 'n1 = kit-rules-setJump' }));
 		h.check(!kit.error && kit.created?.[0]?.type === 'kit-rules-setJump', 'a kit-* node is created by its exact type: ' + JSON.stringify(kit).slice(0, 120));
 		// in the SCENE graph: in the box's own graph the bounce would move the box (an unwired behaviour node drives
 		// its graph's object) and the move check below would read a bounce phase
-		const mixed = await call(B.client, 'create_flow_nodes', { graph: 'scene', nodes: [{ type: 'bounce' }, { type: 'no-such-node' }] });
+		const mixed = await call(B.client, 'create_flow_nodes', { graph: 'scene', text: 'n1 = bounce\nn2 = no-such-node' });
 		const mixedBody = json(mixed);
 		h.check(
 			mixed.isError !== true && mixedBody.partial === true && /1 of 2 nodes/.test(mixedBody.warning || '') && mixedBody.created?.length === 1,

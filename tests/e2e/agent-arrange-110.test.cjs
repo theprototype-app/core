@@ -157,10 +157,10 @@ h.run(async () => {
 		const b2 = json(await call(B.client, 'update_objects', { updates: [{ uuid: cube, rotationDeg: [0, 90, 0] }] }));
 		h.check(!/error/.test(JSON.stringify(b2)), '5b. rotationDeg [0, 90, 0] is taken: ' + short(b2));
 		await h.eventually(() => onHost(A.page, cube), (o) => near(o?.r?.[1], Math.PI / 2, 1e-3), '5b. the host block is turned a quarter', 20000);
-		const fl = json(await call(B.client, 'create_flow_nodes', { graph: 'scene', nodes: [{ ref: 'k', type: 'keypress' }, { ref: 'c', type: 'counter' }] }));
+		const fl = json(await call(B.client, 'create_flow_nodes', { graph: 'scene', text: 'k = keypress\nc = counter' }));
 		const [k, c] = (fl.created ?? []).map((x) => x.id);
 		h.check(!!k && !!c, 'premise: two flow nodes made: ' + short(fl));
-		const ce = json(await call(B.client, 'create_flow_nodes', { graph: 'scene', edges: [{ from: k, to: c, toHandle: 'pulse' }] }));
+		const ce = json(await call(B.client, 'create_flow_nodes', { graph: 'scene', text: `${k} -> ${c}.pulse` }));
 		h.check(!ce.error, '5c. an edges-only create_flow_nodes is taken: ' + short(ce));
 		await h.eventually(() => hostEdges(A.page), (es) => es.some((e) => e.s === k && e.t === c), '5c. the host has the new wire', 20000);
 		const dn = json(await call(B.client, 'describe_node_types', { types: ['toggleanim'] }));

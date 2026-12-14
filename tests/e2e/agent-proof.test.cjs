@@ -173,9 +173,9 @@ h.run(async () => {
 		// created[i] answers objects[i]: 0-5 rocks, 6 flame, 7 light, 8 sign
 		const lightU = created[7]?.uuid;
 		const signU = created[8]?.uuid;
-		const fl = json(await call(B.client, 'create_flow_nodes', { graph: lightU, nodes: [{ type: 'pulse', data: { amount: 0.6, speed: 6 } }] }));
+		const fl = json(await call(B.client, 'create_flow_nodes', { graph: lightU, text: 'n1 = pulse {amount: 0.6, speed: 6}' }));
 		h.check(!fl.error, 'a pulse node makes the light flicker: ' + JSON.stringify(fl).slice(0, 100));
-		const sp = json(await call(B.client, 'create_flow_nodes', { graph: signU, nodes: [{ type: 'spin' }] }));
+		const sp = json(await call(B.client, 'create_flow_nodes', { graph: signU, text: 'n1 = spin' }));
 		h.check(!sp.error, 'a spin node turns the sign: ' + JSON.stringify(sp).slice(0, 100));
 		const st2 = json(await call(B.client, 'set_physics', { updates: created.filter((c, i) => i !== 7).map((c) => ({ uuid: c.uuid, mode: 'static' })) })).error;
 		h.check(!st2, 'set_physics static on the scenery (A6: physics tools offered to an agent)' + (st2 ? ': ' + st2 : ''));

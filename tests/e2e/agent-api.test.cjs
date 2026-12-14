@@ -440,8 +440,7 @@ h.run(async () => {
 	const wired = await B.page.evaluate(() =>
 		window.tpAgent.exec('create_flow_nodes', {
 			graph: 'scene',
-			nodes: [{ ref: 'c', type: 'onclick' }, { ref: 'l', type: 'latch' }, { ref: 'n', type: 'counter' }],
-			edges: [{ from: 'c', to: 'l', toHandle: 'sett' }, { from: 'c', to: 'n', toHandle: 'pulse' }]
+			text: 'c = onclick\nl = latch\nn = counter\nc -> l.sett\nc -> n.pulse'
 		})
 	);
 	h.check(

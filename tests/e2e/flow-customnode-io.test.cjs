@@ -76,11 +76,7 @@ h.run(async () => {
 	});
 	const made = await call('create_flow_nodes', {
 		graph: 'scene',
-		nodes: [
-			{ ref: 'v', type: 'number', data: { value: 4 } },
-			{ ref: 'c', type: 'script', data: { code: AI_CODE, label: 'AiLift', lift: 1 } }
-		],
-		edges: [{ from: 'v', to: 'c', toHandle: 'lift' }]
+		text: `v = number {value: 4}\nc = script {code: ${JSON.stringify(AI_CODE)}, label: "AiLift", lift: 1}\nv -> c.lift`
 	});
 	h.check(!made?.error && made?.type !== 'error', `create_flow_nodes accepts a Script with controls and a wire into its control (${short(made)})`);
 	const ai = () =>

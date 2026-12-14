@@ -71,11 +71,7 @@ h.run(async () => {
 		box.name = 'Spinner';
 		const res = await window.__tp.test.v1.aiTools.executeAiTool('create_flow_nodes', {
 			graph: box.uuid,
-			nodes: [
-				{ ref: 'n', type: 'number', data: { value: 1, step: 1 } },
-				{ ref: 's', type: 'spin' },
-				{ ref: 'c', type: 'compare' }
-			]
+			text: 'n = number {value: 1, step: 1}\ns = spin\nc = compare'
 		});
 		const parsed = typeof res === 'string' ? JSON.parse(res) : res;
 		const byRef = Object.fromEntries((parsed.created ?? []).map((c) => [c.ref, c.id]));

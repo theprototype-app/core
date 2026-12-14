@@ -226,7 +226,7 @@ h.run(async () => {
 		[-2, 0.5, -2]
 	];
 	const legacy = await A.page.evaluate(
-		([old, pts]) => window.__tp.test.v1.aiTools.executeAiTool('create_flow_nodes', { graph: old, nodes: [{ type: 'pathpatrol', data: { points: pts, speed: 1, mode: 'loop' } }] }),
+		([old, pts]) => window.__tp.test.v1.aiTools.executeAiTool('create_flow_nodes', { graph: old, text: `n1 = pathpatrol {points: ${JSON.stringify(pts)}, speed: 1, mode: "loop"}` }),
 		[old, oldPts]
 	);
 	h.check(!legacy?.error, '§5 an old clicked-waypoint patrol on box 2 ' + JSON.stringify(legacy).slice(0, 120));

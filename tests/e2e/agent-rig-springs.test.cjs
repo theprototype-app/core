@@ -219,7 +219,7 @@ h.run(async () => {
 	const tipRest = still.frames?.at(-1)?.tip;
 	const stillSpread = max((still.frames ?? []).map((f) => dist(f.tip, tipRest)));
 	h.check(!!tipRest && stillSpread < 0.005, `2. a still fox: the tail hangs still (tip moves ${r2(stillSpread * 1000)} mm against the hips)`);
-	const flow = await ex('create_flow_nodes', { graph: fox, nodes: [{ ref: 'path', type: 'followpath', data: { points: walkLoop(), speed: WALK_SPEED * 4, closed: true, smooth: true, align: true, pitch: false, bank: 0 } }] });
+	const flow = await ex('create_flow_nodes', { graph: fox, text: `path = followpath {points: ${JSON.stringify(walkLoop())}, speed: ${JSON.stringify(WALK_SPEED * 4)}, closed: true, smooth: true, align: true, pitch: false, bank: 0}` });
 	h.check(!flow?.error && !flow?.partial, '2. a Follow Path carries the fox: ' + short(flow, 160));
 	await A.page.waitForTimeout(1500);
 	const swings = {};

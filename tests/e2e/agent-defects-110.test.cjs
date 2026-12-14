@@ -122,10 +122,10 @@ h.run(async () => {
 		});
 
 		await section('3. create_flow_nodes: wire two existing nodes', async () => {
-			const made = json(await call(B.client, 'create_flow_nodes', { graph: 'scene', nodes: [{ ref: 'b', type: 'hudbutton', data: { element: 'start' } }, { ref: 'c', type: 'counter' }] }));
+			const made = json(await call(B.client, 'create_flow_nodes', { graph: 'scene', text: 'b = hudbutton {element: "start"}\nc = counter' }));
 			const [b, c] = (made.created ?? []).map((x) => x.id);
 			h.check(!!b && !!c, '3. premise: two nodes made: ' + short(made));
-			const r = json(await call(B.client, 'create_flow_nodes', { graph: 'scene', edges: [{ from: b, to: c }] }));
+			const r = json(await call(B.client, 'create_flow_nodes', { graph: 'scene', text: `${b} -> ${c}` }));
 			h.check(r.edges === 1 && !r.error, '3. an edges-only call wires them (was "no nodes provided"): ' + short(r));
 		});
 

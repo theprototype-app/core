@@ -745,11 +745,7 @@ h.run(async () => {
 		await new Promise((r) => setTimeout(r, 400));
 		const res = await s.aiTools.executeAiTool('create_flow_nodes', {
 			graph: 'scene',
-			nodes: [
-				{ ref: 'c', type: 'onclick' },
-				{ ref: 'l', type: 'latch', data: { initial: false } }
-			],
-			edges: [{ from: 'c', to: 'l', toHandle: 'set' }]
+			text: 'c = onclick\nl = latch {initial: false}\nc -> l.set'
 		});
 		await new Promise((r) => setTimeout(r, 600));
 		let nodes, edges;

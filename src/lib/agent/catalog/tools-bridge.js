@@ -12,6 +12,7 @@ export default [
 	},
 	{
 		name: 'screenshot',
+		was: ['take_photo'],
 		defined: 'tools/agent/src/mcpTools.js',
 		title: 'Take a picture of the scene',
 		marks: { read: true },
@@ -30,6 +31,7 @@ export default [
 	},
 	{
 		name: 'status',
+		was: ['where_are_users'],
 		defined: 'tools/agent/src/mcpTools.js',
 		title: 'Session status and where people are',
 		marks: { read: true },

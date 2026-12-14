@@ -26,9 +26,12 @@
 | `run.stats` | `inspect.stats` |
 | `run.tree` | `inspect.tree` |
 | `run.validate` | `inspect.validate` |
+| `save_scene` | `scene` |
 | `set_look.unwrap` | `edit_shape.unwrap` |
 | `set_look.uv` | `edit_shape.uv` |
 | `set_look.uv_islands` | `edit_shape.uv_islands` |
 | `set_look.uv_transform` | `edit_shape.uv_transform` |
+| `take_photo` | `screenshot` |
 | `undo_last` | `history` |
 | `update_panel` | `panels` |
+| `where_are_users` | `status` |

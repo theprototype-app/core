@@ -297,6 +297,11 @@ export const SNAPSHOT_ASK_MS = 20000;
 export function noteSnapshotAsked(peerId) {
 	if (peerId) snapshotAsked.set(peerId, Date.now());
 }
+/** @param {string} peerId @returns {boolean} we asked THIS peer for its objects and its answer has not begun */
+export function snapshotAskedOf(peerId) {
+	const at = snapshotAsked.get(peerId);
+	return at !== undefined && Date.now() - at <= SNAPSHOT_ASK_MS;
+}
 /** @returns {boolean} a full-state request is still waiting for its first answer */
 export function snapshotPending() {
 	const now = Date.now();

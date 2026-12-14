@@ -1,6 +1,8 @@
 import { parseCheckedObject } from './loadGuard.js';
 import { sessionTooLarge, TOO_LARGE_TOAST } from './sessionSize.js'; // 141.2: the size gate, a leaf
 import { showProposalStopped } from './proposalStopped.js'; // 141.2 sweep 3: a leaf (appStore only)
+import { noteLoadAccepted } from './peerRateGate';
+import { sendPacer } from './peerRateLimit';
 import { acceptProposal, proposalStoppedByPeer, proposalLoadArrived, backupName, cleanName, newPid, closeProposal, closedName, stopMessage, askProposal, proposalAskStopped } from './proposalAccept.js'; // 141.186: a leaf (appStore only)
 import { openPayload } from './format/open.js'; // 2.0: the one door a payload comes in through
 import { upgradePayload, SESSION_FORMAT, SESSION_FORMAT_MINOR } from './format/upgrades.js';
@@ -2948,13 +2950,17 @@ async function applyAcceptedProposal(proposal) {
 	}
 	if (!isLive(job)) return;
 	proposal.beforeApply?.();
+	sendPacer.loadStarts(); // the peers accepted: they do not count this load's objects
 	if (await applySession(payload, { ...opts, backup: false, backedUp: backup, job })) proposal.afterApply?.();
 }
 
 /** 141.186 row 3: a peer cleared the scene (the proposer's load is arriving): an accept open for that peer's
- * proposal is settled, and its backup stays. @param {string} link */
-export function noteSceneClearedBy(link) {
-	proposalLoadArrived(link);
+ * proposal is settled, and its backup stays. @param {string} link @param {number} [held] objects this device held before the clear */
+export function noteSceneClearedBy(link, held = 0) {
+	// the load this device accepted: its objects are expected, not that peer's edits (peerRateGate.js)
+	if (proposalLoadArrived(link)) noteLoadAccepted(link);
+	// a clear nobody proposed: its Undo puts back at most what it took away here
+	else if (held > 0) noteLoadAccepted(link, held);
 }
 
 /** Proposer side: collect answers, apply when everyone accepted.

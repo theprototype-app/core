@@ -3,15 +3,19 @@
 // sends on a join is what everyone came for. Rules: peerRateLimit.js.
 import { writable, get } from 'svelte/store';
 import { safeStorage } from './safeStorage';
-import { createRateLimiter, RATE_PRESETS, DEFAULT_RATE_PRESET } from './peerRateLimit';
+import { createRateLimiter, createTransferBook, createdUuid, isCreation, rateKind, RATE_PRESETS, DEFAULT_RATE_PRESET } from './peerRateLimit';
 import { showToast } from '../stores/appStore';
-import { sessionHost } from './connectionState';
+import { sessionHost, snapshotAskedOf } from './connectionState';
 import { canModerate, peerLabel, removePeer } from './peerModeration';
 import { wireSet } from './wire/registry.js';
 
 const KEY = 'connect:rateLimits';
 const NOTICE_MS = 30000;
 const STAT_TYPES = wireSet('stat');
+const LOCK_TYPES = wireSet('lock', 'uuid');
+const HEAL_MS = 10000;
+/** the most new objects one sent edit's answer may bring free (the copy and what sits under it) */
+const HEAL_FREE = 64;
 
 const stored = safeStorage.getItem(KEY);
 /** @type {import('svelte/store').Writable<string>} */
@@ -19,6 +23,67 @@ export const peerRateLimits = writable(stored && stored in RATE_PRESETS ? stored
 peerRateLimits.subscribe((v) => safeStorage.setItem(KEY, v));
 
 const limiter = createRateLimiter();
+// the transfers this device expects, per peer (peerRateLimit.createTransferBook)
+const book = createTransferBook();
+/** uuids this device just sent an edit about: uuid -> when, and how many free objects its answer may still bring.
+ * A peer that holds the object answers a refused edit with its own copy (`override`), which is the answer to our
+ * message, not a new object of its making.
+ * @typedef {{t: number, left: number}} SentEdit
+ * @type {Map<string, SentEdit>} */
+const sentEdits = new Map();
+/** what such an answer brought under the copy: child uuid -> the edit it answers. A child never gets a time or a
+ * count of its own, so the answer ends with the edit's window and count. @type {Map<string, SentEdit>} */
+const healed = new Map();
+/** @template V @param {Map<string, V>} map @param {string} key @param {V} value */
+function remember(map, key, value) {
+	map.delete(key);
+	if (map.size >= 256) map.delete(/** @type {string} */ (map.keys().next().value));
+	map.set(key, value);
+}
+
+/** PeerConnection.broadcast: an edit of ours that names an object went out @param {any} payload */
+export function noteSentEdit(payload) {
+	const uuid = payload?.uuid;
+	if (typeof uuid !== 'string' || !LOCK_TYPES.has(payload.type)) return;
+	remember(sentEdits, uuid, { t: Date.now(), left: HEAL_FREE });
+}
+
+/** The scene load this device accepted from that peer has begun (its `clearscene` arrived): up to LOAD_FREE new
+ * objects. With `count`: the peer cleared the scene on its own, and may put that many back (its Undo of the clear).
+ * @param {string} peerId @param {number} [count] */
+export function noteLoadAccepted(peerId, count) {
+	if (peerId) book.load(peerId, count);
+}
+
+/** @param {any} msg the answer to an edit of ours: an `override` copy of the object we named, and what sits under it */
+function answersOurEdit(msg) {
+	if (msg?.override !== true) return false;
+	const uuid = createdUuid(msg);
+	if (typeof uuid !== 'string') return false;
+	const parent = msg.type === 'group' ? msg.groupparent : msg.groupuuid;
+	const own = sentEdits.get(uuid);
+	const edit = own ?? (typeof parent === 'string' ? (sentEdits.get(parent) ?? healed.get(parent)) : undefined);
+	// bounded by the edit we sent: its window and its count, never extended by what the answer brings
+	if (!edit || Date.now() - edit.t > HEAL_MS || edit.left <= 0) return false;
+	edit.left--;
+	// a healed Group brings its children: each is then known as the parent of the next level, under the same edit
+	if (!own) remember(healed, uuid, edit);
+	return true;
+}
+
+/**
+ * What this message costs its sender. A new object the receiver expects (its own request, an announced transfer,
+ * an accepted scene load, the answer to its own edit) costs nothing; every other one is an edit.
+ * @param {string} peerId @param {any} type @param {any} msg @returns {'edit'|'chat'|null}
+ */
+function kindFor(peerId, type, msg) {
+	if (type === 'loading') {
+		// the answer to our own `getobjects` is free; a transfer nobody asked for is one edit, however much it lists
+		return snapshotAskedOf(peerId) ? null : 'edit';
+	}
+	if (!isCreation(type, msg) || msg?.made === true) return rateKind(type, msg);
+	return rateKind(type, msg, book.covers(peerId, msg) || answersOurEdit(msg));
+}
 /** @type {Map<string, number>} */
 const told = new Map();
 
@@ -42,7 +107,11 @@ export function admitRate(conn, type, msg) {
 		return true;
 	}
 	const preset = get(peerRateLimits);
-	const over = limiter.take(peerId, type, preset, msg);
+	const kind = kindFor(peerId, type, msg);
+	const over = limiter.takeKind(peerId, kind, preset);
+	// an announcement that was refused opens nothing (what it listed is counted object by object) and closes
+	// nothing that was open
+	if (type === 'loading' && over === 'ok') book.announce(peerId, msg?.uuids);
 	stats.last = { peerId, type, preset };
 	// only the few types the seam reports: the type is whatever a peer sent (never a key on a plain object)
 	const row = typeof type === 'string' && STAT_TYPES.has(type) && (stats.byType[type] ??= { ok: 0, refused: 0, first: Date.now(), last: 0 });

@@ -280,7 +280,7 @@ describe('#768 row 3: a stopped load deletes the backup it took; an applied one 
 	});
 	it('the peer handler settles the accept on the proposer\'s scene clear', () => {
 		const ph = readFileSync(new URL('../../src/lib/peerHandler.svelte.js', import.meta.url), 'utf8');
-		expect(ph).toMatch(/applyClearScene\(conn\.peer\);\s*noteSceneClearedBy\(conn\.peer\);/);
+		expect(ph).toMatch(/applyClearScene\(conn\.peer\);\s*noteSceneClearedBy\(conn\.peer, held\);/);
 		expect(ph).toMatch(/applySessionProposal\(data, conn\.peer\)/);
 		expect(ph).toMatch(/applySessionAnswer\(data, conn\.peer\)/);
 	});

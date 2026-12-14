@@ -80,7 +80,9 @@ describe('wire registry', () => {
 		expect(LOCK_GATED).toEqual(Object.fromEntries(Object.entries(base).filter(([, r]) => r.lock).map(([t, r]) => [t, r.lock])));
 		expect(Object.keys(SELF_SPOKEN).sort()).toEqual(Object.keys(base).filter((t) => base[t].sender && !repliesToSender(t)).sort());
 		for (const type of Object.keys(base)) {
-			expect(rateKind(type), type).toBe(base[type].rate);
+			// 2.0: a new object is one edit unless the receiver expects it (peerRateLimit.createTransferBook); its column
+			// stays empty, as in 1.99, because the type alone does not decide
+			expect(rateKind(type), type).toBe(type === 'object' ? 'edit' : base[type].rate);
 			expect(POSE_TYPES.has(type), type).toBe(base[type].pose);
 			expect(PLAY_GUEST_TYPES.has(type), type).toBe(base[type].playGuest);
 			expect(PROOF_TYPES.has(type), type).toBe(base[type].rejoinProof);

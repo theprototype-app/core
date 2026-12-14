@@ -21,7 +21,7 @@ import { partsFromWire } from '$lib/meshPartsBase.js'; // 110-named-parts
 import { applySplineEdit } from '$lib/splineTool';
 import { initVoiceChat, attachVoiceToPeer, voicePeerConnected, releaseMic } from '$lib/voiceChat';
 import { resolvePeerOptions, describePeerServer, peerServerStatus, parseInviteHash, decodeInviteServer, applyInviteServerOverride, inviteServerOverride } from '$lib/peerServer';
-import { admitRate, applyRateNotice } from '$lib/peerRateGate';
+import { admitRate, applyRateNotice, noteSentEdit } from '$lib/peerRateGate';
 import { sendPacer } from '$lib/peerRateLimit';
 import { admitPlayGuest, playGuestPose, playGuestLeave } from '$lib/playGuest';
 import { hideMyIp, applyHideMyIp, whenRelayReady, relayDialWait, RELAY_DIAL_FAILED } from '$lib/hideMyIp';
@@ -1007,8 +1007,9 @@ const APPLY = {
 		applyRemoteDuplicate(data.sourceUuid, data.uuids, data.name, data.pos, data.transient, data.shareMaterial);
 	},
 	clearscene(self, conn, data, dispatch) {
+		const held = localSceneCount(); // what this peer may put back uncounted (its Undo of the clear)
 		applyClearScene(conn.peer);
-		noteSceneClearedBy(conn.peer); // 141.186: a proposal's load arrived, its accept is settled
+		noteSceneClearedBy(conn.peer, held); // 141.186: a proposal's load arrived, its accept is settled
 	},
 	delete(self, conn, data, dispatch) {
 		deleteObject(data.uuid);
@@ -3789,6 +3790,7 @@ export class PeerConnection {
 		stampPose(payload);
 		// build-one-call: the sender's copy of every receiver's edit bucket for us (peerRateLimit.sendPacer)
 		sendPacer.note(payload);
+		noteSentEdit(payload);
 		// 37 R1: inside a multi-object edit, room content is HELD and leaves as one envelope
 		// when the edit closes (wireBatch.js); anything else flushes the held edit first
 		if (holdForWireBatch(payload, ROOM_SCOPED.has(payload?.type), (out) => this.broadcast(out))) return;

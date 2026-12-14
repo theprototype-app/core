@@ -164,7 +164,7 @@
 	import { beginHistoryBatch, endHistoryBatch } from '$lib/history';
 	import { nodeHasCode as nodeUxHasCode, openNodeCode } from '$lib/nodeCode';
 	// 36 B7: the node manager (types switched off on this device) + the .tpnode group file
-	import { disabledNodeTypes, enabledCatalog } from '$lib/nodeTypePrefs';
+	import { disabledNodeTypes, enabledCatalog, paletteCatalog, libraryIdFor } from '$lib/nodeTypePrefs';
 	import { buildTpnode, parseTpnode, tpnodeFileName } from '$lib/tpnode';
 	import { APP_VERSION } from '$lib/version';
 	import { nodeEditorOpens, openingView, rememberView, flowViewEpoch, viewportOf, viewOf } from '$lib/flowView';
@@ -841,6 +841,9 @@
 	}
 
 	function addNode(type: string, label: string, position: { x: number; y: number }, extraDefaults: any = null) {
+		// NODE-08: a type the library holds is placed as its library node, from every list that still names it
+		const lib = libraryIdFor(type, libraryItems);
+		if (lib) return void addLibraryNode(lib, position);
 		const spec = findNodeSpec(type);
 		const newNode = {
 			id: crypto.randomUUID(),
@@ -1155,13 +1158,17 @@
 		from.side === 'source' ? groupSocketType(from.node, from.handle, 'out') : resolvedInputType(from.node, from.handle);
 
 	/** Add `type` at `at` wired to `from` through `handle` — ONE undo step (and the wire it replaces). */
-	function placeWired(type: string, label: string, handle: string | null, from: WireEnd, at: { x: number; y: number }) {
+	async function placeWired(type: string, label: string, handle: string | null, from: WireEnd, at: { x: number; y: number }) {
 		const spec = findNodeSpec(type);
+		// NODE-08: the wire search fits a library type by its built-in sockets (the library node has the same); what lands is the library node
+		const lib = libraryIdFor(type, libraryItems);
+		const made = lib ? await importLibraryNode(lib) : null;
+		if (made && !made.ok) return showToast(made.error);
 		const node = {
 			id: crypto.randomUUID(),
-			type,
+			type: made ? 'script' : type,
 			position: from.side === 'source' ? { x: Math.round(at.x), y: Math.round(at.y - 20) } : { x: Math.round(at.x - 170), y: Math.round(at.y - 20) },
-			data: { label, type, ...(spec?.defaults ?? {}) },
+			data: made ? made.data : { label, type, ...(spec?.defaults ?? {}) },
 			class: 'w-[150px]'
 		} as any;
 		const conn =
@@ -1173,6 +1180,7 @@
 			if (stale.length) commitDelete([], stale);
 			commitCreate([node], [makeEdge(conn)]);
 		});
+		if (made) shareLibrary(); // after the node exists here: the snapshot carries the modules in use
 	}
 
 	/** The wire search's rows. @param showAll the full catalog under the fitting rows */
@@ -1999,7 +2007,7 @@
 
 	function addNodeItems(flowPos: { x: number; y: number }) {
 		return [
-			...enabledCatalog([...nodeCatalog, ...$moduleNodeGroups], $disabledNodeTypes).map((group) => ({
+			...paletteCatalog([...nodeCatalog, ...$moduleNodeGroups], $disabledNodeTypes, libraryItems).map((group) => ({
 				label: group.group,
 				children: group.items.map((item: any) => ({
 					label: item.label,

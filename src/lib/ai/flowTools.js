@@ -34,6 +34,7 @@ import { bodyTuningPatch, jointKindOf } from '$lib/physicsTuning.js'; // 102b
 import { scriptNodeWarnings } from './scriptNotes.js';
 import { isGroupId, normalizeCollidesWith } from '$lib/collisionGroups'; // 36 X5
 import { parseGraphText, unescapeLineBreaks } from '$lib/graphText';
+import { LIBRARY_TYPES } from '$lib/format/upgrades.js';
 import { scriptInputs, scriptOutputs, codeNode, looksLikeNodeModule } from '$lib/scriptIO';
 import { ensureCodeNodes, codeNodesNow } from '$lib/nodes/library/libraryState.js'; // LIB-01
 import { importLibraryNodeNow, shareLibrary, updateLibrary } from '$lib/nodes/library/libraryEdit.js'; // LIB-03
@@ -47,6 +48,7 @@ import { matchNodeType } from './nodeTypeMatch.js';
 import { describeNodeTypes, paramsOf, paramValue } from './nodeTypesCore.js';
 import { ensureNodeDocs } from '$lib/nodeDocsLazy.js'; // the manual loads on first use, not in the boot
 import { behaviourHost } from './aiExtensions.js'; // flow-text-newlines: recipes say when create_behaviour is not here
+import { recipeAnswer } from './recipes.js';
 import { behavioursLoading } from '$lib/behaviours/load.js'; // a leaf
 import { BEHAVIOURS_LOADING } from '$lib/agent/toolPolicy.js'; // imports nothing
 import { inputType, outputType, outputHandleType, groupSocketType } from '$lib/flowSockets';
@@ -106,9 +108,13 @@ const NODE_TYPE_ALIASES = coreNodeAliases();
  * @returns {string[]}
  */
 export function aiNodeTypes(physics) {
+	// NODE-08: a type the standard library holds (math, compare, gate, select, maprange, random) is listed as its library node
 	return ALL_CATALOG_TYPES.filter(
 		(type) =>
-			!EXCLUDED_NODE_TYPES.includes(type) && !HIDDEN_NODE_TYPES.includes(type) && (physics || !PHYSICS_NODE_TYPES.includes(type))
+			!EXCLUDED_NODE_TYPES.includes(type) &&
+			!HIDDEN_NODE_TYPES.includes(type) &&
+			!LIBRARY_TYPES.includes(type) &&
+			(physics || !PHYSICS_NODE_TYPES.includes(type))
 	);
 }
 
@@ -125,6 +131,13 @@ export function aiNodeVocabulary(physics) {
 	return nodeCatalog
 		.map((g) => ({ group: g.group, types: g.items.map((i) => i.type).filter((t) => allowed.has(t)) }))
 		.filter((g) => g.types.length);
+}
+
+/** NODE-08: the library ids the node reference lists beside the built-in groups: every module the app ships once the
+ * library chunk is in, the six that stand for an old type before that @returns {string[]} */
+export function aiLibraryTypes() {
+	const shipped = codeNodesNow()?.libraryCatalog?.().map((/** @type {any} */ m) => m.lib) ?? [];
+	return shipped.length ? shipped : LIBRARY_TYPES.map((t) => 'std/' + t);
 }
 
 /** @param {any} raw @returns {string|null} a real catalog type or null (exact first — kit-* types keep their case and hyphens) */
@@ -244,7 +257,22 @@ function controlWrite(data, key, value) {
  * @param {any} args create_flow_nodes / update_flow_nodes arguments */
 export async function codeModulesReady(args) {
 	const list = [...(Array.isArray(args?.nodes) ? args.nodes : []), ...(Array.isArray(args?.updates) ? args.updates : [])];
-	if (list.some((x) => looksLikeNodeModule(x?.data?.code) || libraryIdOf(x)) || wantsLibrary(args)) await ensureCodeNodes().catch(() => {});
+	if (list.some((x) => looksLikeNodeModule(x?.data?.code) || libraryIdOf(x)) || wantsLibrary(args) || textWantsCodeNodes(args?.text)) await ensureCodeNodes().catch(() => {});
+}
+
+/** NODE-08: a create text that names a library node (`= std/math`), an old name the library holds (`= math`) or carries a
+ * node({...}) module. A loose read on purpose: a false yes only loads the chunk early. @param {any} text */
+const textWantsCodeNodes = (text) => typeof text === 'string' && (/=\s*[\w$.:-]+\//.test(text) || /\bnode\s*\(/.test(text) || LIBRARY_TEXT.test(text));
+const LIBRARY_TEXT = new RegExp('=\\s*(' + LIBRARY_TYPES.join('|') + ')\\b', 'i');
+
+/** create_flow_nodes takes graph lines only (NODE-08): what a call that still sends the 1.x arrays is told @param {any} args */
+export function arraysGone(args) {
+	const sent = ['nodes', 'edges'].filter((k) => args?.[k] !== undefined && args[k] !== null);
+	if (!sent.length) return null;
+	return (
+		'create_flow_nodes reads graph lines in text; ' + sent.join(' and ') + ' as ' + (sent.length > 1 ? 'arrays are' : 'an array is') + ' not read. ' +
+		'Send text: "c = onclick\\nm = std/math {params: {op: \\"mul\\"}, values: {b: 2}}\\nc -> m.a" (one node or one wire per line; a wire alone joins nodes that exist, by id)'
+	);
 }
 
 const LIBRARY_ID = /^[a-z][a-z0-9-]*\/[a-z][a-z0-9-]*(@\d+\.\d+\.\d+)?$/;
@@ -252,11 +280,17 @@ const LIBRARY_ID = /^[a-z][a-z0-9-]*\/[a-z][a-z0-9-]*(@\d+\.\d+\.\d+)?$/;
 function libraryIdOf(spec) {
 	const type = typeof spec?.type === 'string' ? spec.type.trim() : '';
 	if (LIBRARY_ID.test(type)) return type;
+	// NODE-08: an old name the library holds (`math`, or a near miss of it) IS its library node: no refusal, it is imported
+	const old = type ? normalizeNodeType(type) : null;
+	if (old && LIBRARY_TYPES.includes(old)) return 'std/' + old;
 	const use = typeof spec?.data?.use === 'string' ? spec.data.use.trim() : '';
 	return type.toLowerCase() === 'script' && LIBRARY_ID.test(use) ? use : '';
 }
 /** @param {any} args does this call read or change library nodes? */
-const wantsLibrary = (args) => (args?.library_update !== undefined && args.library_update !== false) || typeof args?.search === 'string' || [args?.types].flat().some((t) => typeof t === 'string' && LIBRARY_ID.test(t.trim()));
+const wantsLibrary = (args) =>
+	(args?.library_update !== undefined && args.library_update !== false) ||
+	typeof args?.search === 'string' ||
+	[args?.types].flat().some((t) => typeof t === 'string' && (LIBRARY_ID.test(t.trim()) || LIBRARY_TYPES.includes(normalizeNodeType(t) ?? '')));
 
 /** LIB-03: a shipped library module as a describe_node_types card (wires hold the socket id = `name`; the code reads `reads`)
  * @param {any} m @param {{ here: string, available: string } | undefined} update */
@@ -272,7 +306,7 @@ function libraryCard(m, update) {
 		inputs: m.inputs.map(socket),
 		outputs: m.outputs.map(socket),
 		...(Object.keys(m.params).length ? { params: Object.entries(m.params).map(([key, value]) => ({ key, default: value })) } : {}),
-		create: 'create_flow_nodes { nodes: [{ type: "' + m.lib + '", data: { params: {…}, values: { <input name>: … } } }] }; edges use the socket names above',
+		create: 'create_flow_nodes { text: "n = ' + m.lib + ' {params: {…}, values: {<input name>: …}}" }; wires use the socket names above',
 		...(update ? { update: update.here + ' here, ' + update.available + ' available: update_flow_nodes { library_update: { lib: "' + m.lib + '" } } moves this scene\'s nodes (one undo step)' } : {})
 	};
 }
@@ -463,7 +497,6 @@ export async function describeNodeTypesTool(args, opts) {
 function describeNodeTypesAnswer(args, opts, nodeDoc) {
 	return describeNodeTypes(args, {
 		vocabulary: aiNodeVocabulary(!!opts?.physics || physicsToolsEnabled()),
-		...(behaviourHost() ? {} : { behaviourGap: behavioursLoading() ? BEHAVIOURS_LOADING : 'code behaviours did not load in this page' }),
 		spec: (t) => withDirectTarget(t, findNodeSpec(t)),
 		doc: (t) => nodeDoc(t),
 		// D24's own lists (edgeHandles.js), so what this tool says is exactly what an edge is checked against;
@@ -485,6 +518,13 @@ function describeNodeTypesAnswer(args, opts, nodeDoc) {
 		// LIB-05: `math` -> `std/math` for the six types the standard library holds
 		libraryForm: (t) => codeNodesNow()?.stdUseOf(t)?.replace(/@[^@]*$/, '') ?? null
 	});
+}
+
+/** AGEN-31: what_can_you_do {recipe} in the person's own chat. It says so when create_behaviour is not in this page's tools
+ * @param {any} args */
+export function recipeToolAnswer(args) {
+	const gap = behaviourHost() ? undefined : behavioursLoading() ? BEHAVIOURS_LOADING : 'code behaviours did not load in this page';
+	return recipeAnswer(args?.recipe === true ? '' : args?.recipe, gap);
 }
 
 /**
@@ -512,7 +552,7 @@ export function createFlowNodesTool(args, opts) {
 	// 110-arrange (row 13c): an edges-only call wires nodes that already exist (it used to be refused as "no nodes")
 	const onlyEdges = Array.isArray(args?.edges) && args.edges.length > 0;
 	if (!specs.length && !textEdges.length && !onlyEdges)
-		return { error: 'no nodes provided — pass text: \'id = type {params}\' lines, or nodes: [{ type, data? }] (one graph per call); edges alone wire existing nodes' };
+		return { error: 'no nodes provided: pass text, one line per node (id = type {params}) and per wire (a.out -> b.in), one graph per call; wire lines alone join nodes that exist' };
 
 	const physics = !!opts?.physics || physicsToolsEnabled();
 	// 85-world W6: a tool that made the Explorer asset first may create a node the assistant may not (`sound`)

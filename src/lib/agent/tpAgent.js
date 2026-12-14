@@ -18,8 +18,9 @@ import { PERSON_AI_TOOLS, runPersonTool, personToolEdits, watchLibraryFile } fro
 import { physicsToolsEnabled, forcePhysicsTools } from '$lib/ai/flowTools.js';
 import { meshGenReady } from '$lib/ai/meshProviders.js';
 import { behaviourHost } from '$lib/ai/aiExtensions.js';
-import { missingToolsFor } from './toolPolicy.js';
+import { missingToolsFor, BEHAVIOURS_LOADING } from './toolPolicy.js';
 import { whatCanYouDo, WHAT_CAN_YOU_DO_SCHEMA } from './voiceHelp.js';
+import { recipeAnswer, wantsRecipe } from '$lib/ai/recipes.js'; // AGEN-31 (a leaf)
 import { toolHelp, helpTools, helpArgs } from './toolHelp.js'; // 107 T0
 import { setCallerListing, sayTool } from './toolFamilies.js'; // result-hints-profile
 import { CONNECTOR_BLOCKED_TOOLS } from '$lib/connector/protocol.js'; // 107 T0: no help for a tool the connector never runs
@@ -778,8 +779,11 @@ export function createTpAgent(extra = {}) {
 			what_can_you_do: {
 				schema: WHAT_CAN_YOU_DO_SCHEMA,
 				run: (args) =>
-					// 107 T0: {tool, action} = that tool's full text (the connector lists a short form of every tool)
-					helpArgs(args)
+					// AGEN-31: {recipe} = a worked build ("" lists them); it says so when create_behaviour is not in this page's tools
+					wantsRecipe(args)
+						? recipeAnswer(args.recipe === true ? '' : args.recipe, behaviourHost() ? undefined : behavioursLoading() ? BEHAVIOURS_LOADING : 'code behaviours did not load in this page')
+						: // 107 T0: {tool, action} = that tool's full text (the connector lists a short form of every tool)
+						helpArgs(args)
 						? toolHelp(extra.connector ? [...core.agent.tools().filter((/** @type {any} */ t) => !CONNECTOR_BLOCKED_TOOLS.has(t?.function?.name ?? t?.name)), ...helpTools()] : core.agent.tools(), helpArgs(args) ?? args, undefined, ['status', 'screenshot', 'wait_for_edit', ...(extra.connector ? ['where_are_users', 'join_session'] : [])])
 						: whatCanYouDo({
 						status: core.agent.status(),

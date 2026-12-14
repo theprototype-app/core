@@ -307,6 +307,6 @@ export function crossGraphEdgeText(from, to, here, other) {
 	return (
 		'edge "' + from + '" -> "' + to + '": "' + other.id + '" is in ' + where + ', this call wires graph "' + here + '"; an edge stays in one graph. ' +
 		'Put the trigger in graph "' + other.graph + '" (create_flow_nodes {graph: "' + other.graph + '", ...} with this same edge), or the behaviour on the object whose flow this is' +
-		' (describe_node_types {recipe: "touch-behaviour"})'
+		' (what_can_you_do {recipe: "touch-behaviour"})'
 	);
 }

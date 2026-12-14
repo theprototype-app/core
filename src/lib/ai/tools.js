@@ -59,8 +59,10 @@ import { loadBehaviours } from '../behaviours/load.js';
 import {
 	physicsToolsEnabled,
 	aiNodeVocabulary,
+	aiLibraryTypes,
 	createFlowNodesTool,
 	codeModulesReady,
+	arraysGone,
 	updateFlowNodesTool,
 	describeNodeTypesTool,
 	setPhysicsTool,
@@ -1766,8 +1768,10 @@ async function dispatchCases(name, args, opts, rawName, physics) {
 			return await assistTool(name, args, opts);
 
 		case 'create_flow_nodes':
+			// NODE-08: text only. The arrays are an inside form now (other tools build with them); a call that sends them is told the text form
+			if (arraysGone(args)) return { error: arraysGone(args) };
 			await codeModulesReady(args); // LIB-01: a node({...}) module in `code`
-			return createFlowNodesTool(args, { physics });
+			return createFlowNodesTool({ graph: args?.graph, text: args?.text }, { physics });
 
 		case 'describe_node_types':
 			return await describeNodeTypesTool(args, { physics });
@@ -2089,7 +2093,8 @@ export function buildSystemPrompt(opts) {
 		'normal case, so usually OMIT edges.',
 		'Node types by group:',
 		...aiNodeVocabulary(physics).map((g) => '  ' + g.group + ': ' + g.types.join(', ')),
-		'GRAPH TEXT — the scene summary shows graphs, and create_flow_nodes accepts `text`, as lines:',
+		'  Library: ' + aiLibraryTypes().join(', '),
+		'GRAPH TEXT: the scene summary shows graphs, and create_flow_nodes takes `text`, as lines:',
 		'  id = type "label" {params}   one node; params omitted = the node\'s defaults',
 		'  a.out -> b.in                one wire, from a node\'s output to another\'s input',
 		'pathpatrol walks a Path object: make one with create_path (or pass walkers there), then pathpatrol {path: "<uuid>"}; the old points = [[x,y,z],…] form still walks straight lines.',
@@ -2110,7 +2115,8 @@ export function buildSystemPrompt(opts) {
 		'to rename a socket change its key and keep its id. An existing socket keeps its id for ever.',
 		'LIBRARY FIRST: before you write a script, search (describe_node_types { search: "clamp" }). A result with `library` is placed by its type,',
 		'e.g. `m = std/math {params: {op: "mul"}, values: {b: 2}}` and wired by its socket names. The scene keeps a copy of the module, so it',
-		'runs the same for everyone. Math, compare, gate, select, map range and random are library nodes (std/…): place those, not the old types.',
+		'runs the same for everyone. Math, compare, gate, select, map range and random are library nodes (std/…); an old name (math) places the same node.',
+		'Worked builds, step by step: what_can_you_do {recipe: ""} lists them.',
 		'Write your own node only when no result fits.',
 		'Moving-creature recipe (e.g. "a moving spider"): create the body parts, group them, put',
 		"ONE pathpatrol node on the GROUP's graph, and a bounce node on each leg's graph.",

@@ -167,14 +167,18 @@ export default [
 		name: 'what_can_you_do',
 		title: 'What can you do here',
 		marks: { read: true },
-		description: 'Answer "what can you do here?": a short spoken summary of what you can build in this tab, what you cannot do, and example requests. With tool (and action, for a tool that takes one): the FULL description, fields, limits and examples of that one tool. Changes nothing.',
+		description: 'Answer "what can you do here?": a short spoken summary of what you can build in this tab, what you cannot do, and example requests. With tool (and action, for a tool that takes one): the FULL description, fields, limits and examples of that one tool. With recipe: a worked build, step by step ("" lists them). Changes nothing.',
 		standalone: true,
 		basic: true,
 		parameters: {
 			type: 'object',
 			properties: {
 				tool: { type: 'string', description: 'a tool name: answers that tool\'s full description and fields instead of the summary' },
-				action: { type: 'string', description: 'with tool: one of its actions (set_look "material"); left out = the list of its actions' }
+				action: { type: 'string', description: 'with tool: one of its actions (set_look "material"); left out = the list of its actions' },
+				recipe: {
+					type: 'string',
+					description: 'a worked build, as tool calls to send: "pause-key", "shared-toggle", "pickup", "once-per-round", "zone-damage", "touch-behaviour", "remembered-state", "library-value" (flow and code), "undo-extrude" (a mesh); "" lists them'
+				}
 			}
 		}
 	},

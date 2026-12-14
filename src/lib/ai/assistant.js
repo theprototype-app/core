@@ -10,6 +10,8 @@ import { coerceArgs, hasText } from '../connector/argsSchema.js'; // 2.0 arg-coe
 import { userContent, limitPictures, hasPictures, isVisionRefusal } from './visionParts.js';
 import { visionSupport } from './visionLimits.js'; // 73 AI4
 import { chatProfileFor, chatTools, chatSystemPrompt, chatHelp, revealTool, withFields, HELP_TOOL } from './chatProfile.js'; // 197 chat-compact
+import { wantsRecipe } from './recipes.js'; // AGEN-31 (a leaf)
+import { recipeToolAnswer } from './flowTools.js'; // in this graph through tools.js
 import { newStats, waitLine, stoppedLine, emptyReplyLine, trimTranscript, TRANSCRIPT_MAX } from './chatWaitCore.js'; // 197-chat-wait: a leaf
 import { openHistoryLane, enterHistoryLane, leaveHistoryLane, closeHistoryLane, writerTurn, ASSISTANT_WRITER, otherWriterWords } from '$lib/history';
 
@@ -327,6 +329,7 @@ export async function runPrompt(text, images = []) {
 			// as text is recovered
 			known: profile === 'compact' ? [...getAiTools({ person: true }).map((t) => t.function.name), HELP_TOOL] : undefined,
 			executeTool: async (name, args) => {
+				if (name === HELP_TOOL && wantsRecipe(args)) return recipeToolAnswer(args); // AGEN-31: a worked build, in both lists
 				if (profile !== 'compact') return assistantCall(name, args);
 				const all = getAiTools({ person: true });
 				if (name === HELP_TOOL) {
@@ -347,8 +350,8 @@ export async function runPrompt(text, images = []) {
 			onTurnText: (text) => replaceStreaming(text),
 			onToolStart: (name, args) => {
 				// 197 chat-compact: the lookup is not a scene tool (repairToolCall would guess one from its arguments)
-				if (profile === 'compact' && name === HELP_TOOL) {
-					const looking = 'Looking up ' + String(args?.tool ?? 'a tool');
+				if (name === HELP_TOOL && (profile === 'compact' || wantsRecipe(args))) {
+					const looking = 'Looking up ' + (wantsRecipe(args) ? 'a worked build' : String(args?.tool ?? 'a tool'));
 					setWait({ phase: 'tool', detail: looking });
 					return push({ role: 'tool-status', content: looking });
 				}
@@ -363,7 +366,7 @@ export async function runPrompt(text, images = []) {
 					failed++;
 					push({ role: 'error', content: String(error).slice(0, 300) });
 				} else {
-					if (!(profile === 'compact' && name === HELP_TOOL)) tallyChanges(repairToolCall(name, {}).name, res, tally);
+					if (name !== HELP_TOOL) tallyChanges(repairToolCall(name, {}).name, res, tally);
 				}
 			},
 			signal: controller.signal

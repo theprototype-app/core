@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { nodeCatalog } from '$lib/nodeCatalog';
-	import { disabledNodeTypes, enabledCatalog } from '$lib/nodeTypePrefs'; // 36 B7: the node manager
+	import { disabledNodeTypes, paletteCatalog } from '$lib/nodeTypePrefs'; // 36 B7: the node manager
 	import { nodeDocOrLoading, nodeDocIfLoaded, nodeDocsReady } from '$lib/nodeDocsLazy.js'; // lazy manual: a short loading line first
 	import { searchPalette } from '$lib/nodes/library/paletteSearch.js'; // LIB-03: one ranked search over built-in + library
 	// the ready flag is an argument so the title re-reads when the manual arrives (a comma expression here breaks svelte-check)
@@ -113,7 +113,7 @@
 
 	$: groups = withLibrary(
 		[
-			...enabledCatalog([...nodeCatalog, ...$moduleNodeGroups], $disabledNodeTypes),
+			...paletteCatalog([...nodeCatalog, ...$moduleNodeGroups], $disabledNodeTypes, library),
 			...($customNodeDefs.length > 0
 				? [
 						{

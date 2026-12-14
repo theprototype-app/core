@@ -8643,7 +8643,7 @@
 		{
 			"name": "create_flow_nodes",
 			"title": "Add and wire flow nodes",
-			"description": "Add flow nodes to a node graph and WIRE them — this is how objects get MOTION and interactivity: spin, bounce, patrol a path, pulse, blink, react to clicks. graph is \"scene\" or an object uuid (ONE graph per call). KEY RULE: a motion or effect node placed in an OBJECT's graph with no edges automatically drives that object — most motions are one node, zero edges, so usually OMIT edges. A script node runs every frame FROM THE BASE POSE, so object.rotation.y += 0.02 lands at base + 0.02 and stays: write object.rotation.y = base.rot[1] + elapsed * speed (base has pos, rot, scale as arrays; elapsed = seconds since Play started, time = the shared clock, seconds of the day, a large number). Particle gravity is the acceleration along world Y: negative falls, positive rises. Describe nodes EITHER as text (graph lines, see the system prompt) OR as nodes/edges arrays. A call with some bad nodes still creates the good ones and returns partial:true + errors[] — resend only what errors[] names. GAME RULES (state, scoring, rounds, toggles two people press) are LOGIC: code, in create_behaviour; nodes only WIRE it (an event into its inputs, its outputs into Visibility / HUD / Set Game State). An action needs an EVENT: a value (latch, gate, compare) wired into a trigger is refused. Worked builds: describe_node_types {recipe: \"\"}. LIBRARY FIRST for a value worked out of other values (math, compare, pick, map a range, a random number): describe_node_types {search} finds the library node, and its id is the type (\"std/math\"); write a script only when nothing fits.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.",
+			"description": "Add flow nodes to a node graph and WIRE them — this is how objects get MOTION and interactivity: spin, bounce, patrol a path, pulse, blink, react to clicks. graph is \"scene\" or an object uuid (ONE graph per call). KEY RULE: a motion or effect node placed in an OBJECT's graph with no edges automatically drives that object — most motions are one node, zero wires, so usually send no wire lines. A script node runs every frame FROM THE BASE POSE, so object.rotation.y += 0.02 lands at base + 0.02 and stays: write object.rotation.y = base.rot[1] + elapsed * speed (base has pos, rot, scale as arrays; elapsed = seconds since Play started, time = the shared clock, seconds of the day, a large number). Particle gravity is the acceleration along world Y: negative falls, positive rises. Nodes and wires are graph lines in text: `ref = type \"label\" {params}` per new node, `ref.out -> other.in` per wire (refs of this call, or ids of nodes that exist). Params, e.g.: spin {axis: \"y\", speed: 2}; bounce {amplitude: 0.5, speed: 2}; pathpatrol {path: \"<Path object uuid from create_path>\", offset: 0, face: true} (walks the Path: its waits, speeds and events live on the Path); onpathevent {path, event} fires when a walker arrives at a point carrying that event; setcolor {color: \"#ff0000\"}; latch {initial: false}; delay {seconds: 3}; sequence {delay1: 0, delay2: 0.5, delay3: 0.5, delay4: 0.5} (delays are CUMULATIVE). A call with some bad nodes still creates the good ones and returns partial:true + errors[] — resend only what errors[] names. GAME RULES (state, scoring, rounds, toggles two people press) are LOGIC: code, in create_behaviour; nodes only WIRE it (an event into its inputs, its outputs into Visibility / HUD / Set Game State). An action needs an EVENT: a value (latch, gate, compare) wired into a trigger is refused. Worked builds: what_can_you_do {recipe: \"\"}. LIBRARY FIRST for a value worked out of other values (math, compare, pick, map a range, a random number), a timer, a pickup or a count: describe_node_types {search} finds the library node, and its id is the type (\"std/math\", set with {params: {…}, values: {<input>: …}}); an old name (math, compare, gate, select, maprange, random) places the same library node. Write a script only when nothing fits.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -8653,59 +8653,12 @@
 					},
 					"text": {
 						"type": "string",
-						"description": "graph lines: `ref = type \"label\" {params}` per new node (omitted params = defaults), `ref.out -> other.in` per wire (refs or existing node ids). e.g. \"c = onclick\\nl = latch {initial: false}\\nc -> l.set\""
-					},
-					"nodes": {
-						"type": "array",
-						"items": {
-							"type": "object",
-							"properties": {
-								"ref": {
-									"type": "string",
-									"description": "local key so edges in THIS call can reference the new node"
-								},
-								"type": {
-									"type": "string",
-									"description": "a node type from the system prompt's Node types, or a library id from describe_node_types {search} (\"std/math\"; its data: {params: {…}, values: {<input>: …}})"
-								},
-								"data": {
-									"type": "object",
-									"description": "node params, e.g. spin {axis:\"y\",speed:2}; bounce {amplitude:0.5,speed:2}; pathpatrol {path:\"<Path object uuid from create_path>\", offset:0, face:true} (walks the Path: its waits/speeds/events live on the Path; legacy {points:[[x,y,z],…], speed, mode} still works); onpathevent {path, event} fires when a walker arrives at a point carrying that event; setcolor {color:\"#ff0000\"}; latch {initial:false}; delay {seconds:3}; sequence {delay1:0,delay2:0.5,delay3:0.5,delay4:0.5} (delays are CUMULATIVE). Omit for defaults."
-								}
-							},
-							"required": [
-								"type"
-							]
-						}
-					},
-					"edges": {
-						"type": "array",
-						"description": "optional wires between nodes (by ref or existing node id). Usually OMIT — unwired motion and effect nodes already drive their graph's object.",
-						"items": {
-							"type": "object",
-							"properties": {
-								"from": {
-									"type": "string"
-								},
-								"to": {
-									"type": "string"
-								},
-								"fromHandle": {
-									"type": "string"
-								},
-								"toHandle": {
-									"type": "string"
-								}
-							},
-							"required": [
-								"from",
-								"to"
-							]
-						}
+						"description": "graph lines: `ref = type \"label\" {params}` per new node (omitted params = defaults; type = a node type from the system prompt's Node types, or a library id from describe_node_types {search} such as std/math), `ref.out -> other.in` per wire (refs or existing node ids; wire lines alone join nodes that exist). e.g. \"c = onclick\\nl = latch {initial: false}\\nc -> l.set\""
 					}
 				},
 				"required": [
-					"graph"
+					"graph",
+					"text"
 				]
 			},
 			"annotations": {
@@ -8871,7 +8824,7 @@
 		{
 			"name": "describe_node_types",
 			"title": "Look up flow node types",
-			"description": "Look up flow node types before wiring them: per type its inputs (toHandle names + socket types), its output type and named outputs (fromHandle), its params with types and defaults, and one line on what it does. No arguments = every type name by group (+ the recipe names); group = that group with one-line docs; types = full details (up to 12); recipe = a worked build (pause on a key, a shared toggle, a pickup, once per round, zone damage + respawn, state a late joiner sees); search = the best matches by name, description, family or socket over the built-in types AND the library nodes (std/…), library first: search before you write a node of your own. Changes nothing.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.",
+			"description": "Look up flow node types before wiring them: per type its inputs (the names a wire ends on + socket types), its output type and named outputs (the names a wire starts from), its params with types and defaults, and one line on what it does. No arguments = every built-in type name by group and the library nodes; group = that group with one-line docs; types = full details (up to 12; an old name the library holds, such as math, answers as its library node); search = the best matches by name, description, family or socket over the built-in types AND the library nodes (std/…), library first: search before you write a node of your own. Worked builds are in what_can_you_do {recipe}. Changes nothing.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -8889,10 +8842,6 @@
 					"search": {
 						"type": "string",
 						"description": "words to find a node by, e.g. \"clamp\" or \"random number\"; a library result carries `library` and is created by its type (\"std/math\")"
-					},
-					"recipe": {
-						"type": "string",
-						"description": "a recipe name (\"pause-key\", \"shared-toggle\", \"pickup\", \"once-per-round\", \"zone-damage\", \"remembered-state\", \"library-value\", \"undo-extrude\" for a mesh), or \"\" for the list"
 					}
 				}
 			},
@@ -9744,7 +9693,7 @@
 		{
 			"name": "what_can_you_do",
 			"title": "What can you do here",
-			"description": "Answer \"what can you do here?\": a short spoken summary of what you can build in this tab, what you cannot do, and example requests. With tool (and action, for a tool that takes one): the FULL description, fields, limits and examples of that one tool. Changes nothing.\nYou are building in the person's own open theprototype.app tab: a live, shared 3D scene. Every change shows for everyone in the session and can be undone.\nThis may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words (\"Added three trees by the fire\"). Never read out uuids, lists of numbers or JSON.\nWhen asked what you can do here, call what_can_you_do and say its \"say\" line.",
+			"description": "Answer \"what can you do here?\": a short spoken summary of what you can build in this tab, what you cannot do, and example requests. With tool (and action, for a tool that takes one): the FULL description, fields, limits and examples of that one tool. With recipe: a worked build, step by step (\"\" lists them). Changes nothing.\nYou are building in the person's own open theprototype.app tab: a live, shared 3D scene. Every change shows for everyone in the session and can be undone.\nThis may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words (\"Added three trees by the fire\"). Never read out uuids, lists of numbers or JSON.\nWhen asked what you can do here, call what_can_you_do and say its \"say\" line.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -9755,6 +9704,10 @@
 					"action": {
 						"type": "string",
 						"description": "with tool: one of its actions (set_look \"material\"); left out = the list of its actions"
+					},
+					"recipe": {
+						"type": "string",
+						"description": "a worked build, as tool calls to send: \"pause-key\", \"shared-toggle\", \"pickup\", \"once-per-round\", \"zone-damage\", \"touch-behaviour\", \"remembered-state\", \"library-value\" (flow and code), \"undo-extrude\" (a mesh); \"\" lists them"
 					}
 				}
 			},
@@ -13164,7 +13117,7 @@
 			}
 		},
 		"create_flow_nodes": {
-			"description": "Add flow nodes to a node graph and WIRE them: this is how objects get MOTION and interactivity: spin, bounce, patrol a path, pulse, blink, react to clicks. graph is \"scene\" or an object uuid (ONE graph per call). KEY RULE: a motion or effect node placed in an OBJECT's graph with no edges automatically drives that object: most motions are one node, zero edges, so usually OMIT edges. Nodes as text graph lines OR nodes/edges arrays. A call with some bad nodes still creates the good ones and returns partial:true + errors[]: resend only what errors[] names. An action needs an EVENT wired into its trigger; game rules (state, scoring, rounds) are LOGIC: code, in create_behaviour. Worked builds: describe_node_types {recipe: \"\"}. LIBRARY FIRST for a value worked out of other values (math, compare, pick, map a range, random): describe_node_types {search} finds the library node, its id is the type (\"std/math\"); write a script only when nothing fits. More: what_can_you_do {\"tool\": \"create_flow_nodes\"}.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.",
+			"description": "Add flow nodes to a node graph and WIRE them: this is how objects get MOTION and interactivity: spin, bounce, patrol a path, pulse, blink, react to clicks. graph is \"scene\" or an object uuid (ONE graph per call). KEY RULE: a motion or effect node placed in an OBJECT's graph with no edges automatically drives that object: most motions are one node, zero edges, so usually send no wires. Nodes and wires are graph lines in text. A call with some bad nodes still creates the good ones and returns partial:true + errors[]: resend only what errors[] names. An action needs an EVENT wired into its trigger; game rules (state, scoring, rounds) are LOGIC: code, in create_behaviour. Worked builds: what_can_you_do {recipe: \"\"}. LIBRARY FIRST for a value worked out of other values (math, compare, pick, map a range, random), a timer, a pickup or a count: describe_node_types {search} finds the library node, its id is the type (\"std/math\"); write a script only when nothing fits. More: what_can_you_do {\"tool\": \"create_flow_nodes\"}.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -13174,59 +13127,12 @@
 					},
 					"text": {
 						"type": "string",
-						"description": "graph lines: `ref = type \"label\" {params}` per new node (omitted params = defaults), `ref.out -> other.in` per wire (refs or existing node ids). e.g. \"c = onclick\\nl = latch {initial: false}\\nc -> l.set\""
-					},
-					"nodes": {
-						"type": "array",
-						"items": {
-							"type": "object",
-							"properties": {
-								"ref": {
-									"type": "string",
-									"description": "local key so edges in THIS call can reference the new node"
-								},
-								"type": {
-									"type": "string",
-									"description": "a node type from the system prompt's Node types, or a library id from describe_node_types {search} (\"std/math\"; its data: {params: {…}, values: {<input>: …}})"
-								},
-								"data": {
-									"type": "object",
-									"description": "node params, e.g. spin {axis:\"y\",speed:2}; bounce {amplitude:0.5,speed:2}; pathpatrol {path:\"<Path object uuid from create_path>\", offset:0, face:true} (walks the Path: its waits/speeds/events live on the Path; legacy {points:[[x,y,z],…], speed, mode} still works); onpathevent {path, event} fires when a walker arrives at a point carrying that event; setcolor {color:\"#ff0000\"}; latch {initial:false}; delay {seconds:3}; sequence {delay1:0,delay2:0.5,delay3:0.5,delay4:0.5} (delays are CUMULATIVE). Omit for defaults."
-								}
-							},
-							"required": [
-								"type"
-							]
-						}
-					},
-					"edges": {
-						"type": "array",
-						"description": "optional wires between nodes (by ref or existing node id). Usually OMIT — unwired motion and effect nodes already drive their graph's object.",
-						"items": {
-							"type": "object",
-							"properties": {
-								"from": {
-									"type": "string"
-								},
-								"to": {
-									"type": "string"
-								},
-								"fromHandle": {
-									"type": "string"
-								},
-								"toHandle": {
-									"type": "string"
-								}
-							},
-							"required": [
-								"from",
-								"to"
-							]
-						}
+						"description": "graph lines: `ref = type \"label\" {params}` per new node (omitted params = defaults; type = a node type from the system prompt's Node types, or a library id from describe_node_types {search} such as std/math), `ref.out -> other.in` per wire (refs or existing node ids; wire lines alone join nodes that exist). e.g. \"c = onclick\\nl = latch {initial: false}\\nc -> l.set\""
 					}
 				},
 				"required": [
-					"graph"
+					"graph",
+					"text"
 				]
 			}
 		},
@@ -17152,7 +17058,7 @@
 			{
 				"name": "create_flow_nodes",
 				"title": "Add and wire flow nodes",
-				"description": "Add flow nodes to a node graph and WIRE them: this is how objects get MOTION and interactivity: spin, bounce, patrol a path, pulse, blink, react to clicks. graph is \"scene\" or an object uuid (ONE graph per call). KEY RULE: a motion or effect node placed in an OBJECT's graph with no edges automatically drives that object: most motions are one node, zero edges, so usually OMIT edges. Nodes as text graph lines OR nodes/edges arrays. A call with some bad nodes still creates the good ones and returns partial:true + errors[]: resend only what errors[] names. An action needs an EVENT wired into its trigger; game rules (state, scoring, rounds) are LOGIC: code, in create_behaviour. Worked builds: describe_node_types {recipe: \"\"}. LIBRARY FIRST for a value worked out of other values (math, compare, pick, map a range, random): describe_node_types {search} finds the library node, its id is the type (\"std/math\"); write a script only when nothing fits. More: what_can_you_do {\"tool\": \"create_flow_nodes\"}.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.",
+				"description": "Add flow nodes to a node graph and WIRE them: this is how objects get MOTION and interactivity: spin, bounce, patrol a path, pulse, blink, react to clicks. graph is \"scene\" or an object uuid (ONE graph per call). KEY RULE: a motion or effect node placed in an OBJECT's graph with no edges automatically drives that object: most motions are one node, zero edges, so usually send no wires. Nodes and wires are graph lines in text. A call with some bad nodes still creates the good ones and returns partial:true + errors[]: resend only what errors[] names. An action needs an EVENT wired into its trigger; game rules (state, scoring, rounds) are LOGIC: code, in create_behaviour. Worked builds: what_can_you_do {recipe: \"\"}. LIBRARY FIRST for a value worked out of other values (math, compare, pick, map a range, random), a timer, a pickup or a count: describe_node_types {search} finds the library node, its id is the type (\"std/math\"); write a script only when nothing fits. More: what_can_you_do {\"tool\": \"create_flow_nodes\"}.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -17160,45 +17066,12 @@
 							"description": "\"scene\" or an existing object uuid (nodes in an object's graph drive that object)"
 						},
 						"text": {
-							"description": "graph lines: `ref = type \"label\" {params}` per new node (omitted params = defaults)…"
-						},
-						"nodes": {
-							"items": {
-								"properties": {
-									"ref": {
-										"description": "local key so edges in THIS call can reference the new node"
-									},
-									"type": {
-										"description": "a node type from the system prompt's Node types…"
-									},
-									"data": {
-										"type": "object",
-										"description": "node params, e.g. spin {axis:\"y\",speed:2}…"
-									}
-								},
-								"required": [
-									"type"
-								]
-							}
-						},
-						"edges": {
-							"description": "optional wires between nodes (by ref or existing node id). …",
-							"items": {
-								"properties": {
-									"from": {},
-									"to": {},
-									"fromHandle": {},
-									"toHandle": {}
-								},
-								"required": [
-									"from",
-									"to"
-								]
-							}
+							"description": "graph lines: `ref = type \"label\" {params}` per new node (omitted params = defaults…"
 						}
 					},
 					"required": [
-						"graph"
+						"graph",
+						"text"
 					]
 				},
 				"annotations": {
@@ -17318,7 +17191,7 @@
 			{
 				"name": "describe_node_types",
 				"title": "Look up flow node types",
-				"description": "Look up flow node types before wiring them: per type its inputs (toHandle names + socket types), its output type and named outputs (fromHandle), its params with types and defaults, and one line on what it does. … More: what_can_you_do {\"tool\": \"describe_node_types\"}.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.",
+				"description": "Look up flow node types before wiring them: per type its inputs (the names a wire ends on + socket types), its output type and named outputs (the names a wire starts from), its params with types and defaults, and one line on what it does. … More: what_can_you_do {\"tool\": \"describe_node_types\"}.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -17331,9 +17204,6 @@
 						},
 						"search": {
 							"description": "words to find a node by, e.g. \"clamp\" or \"random number\"…"
-						},
-						"recipe": {
-							"description": "a recipe name (\"pause-key\", \"shared-toggle\", \"pickup\", \"once-per-round\", \"zone-damage\"…"
 						}
 					}
 				},
@@ -17929,7 +17799,7 @@
 			{
 				"name": "what_can_you_do",
 				"title": "What can you do here",
-				"description": "Answer \"what can you do here?\": a short spoken summary of what you can build in this tab, what you cannot do, and example requests. With tool (and action, for a tool that takes one): the FULL description, fields, limits and examples of that one tool. Changes nothing.\nYou are building in the person's own open theprototype.app tab: a live, shared 3D scene. Every change shows for everyone in the session and can be undone.\nThis may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words (\"Added three trees by the fire\"). Never read out uuids, lists of numbers or JSON.\nWhen asked what you can do here, call what_can_you_do and say its \"say\" line.",
+				"description": "Answer \"what can you do here?\": a short spoken summary of what you can build in this tab, what you cannot do, and example requests. With tool (and action, for a tool that takes one): the FULL description, fields, limits and examples of that one tool. With recipe: a worked build, step by step (\"\" lists them). Changes nothing.\nYou are building in the person's own open theprototype.app tab: a live, shared 3D scene. Every change shows for everyone in the session and can be undone.\nThis may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words (\"Added three trees by the fire\"). Never read out uuids, lists of numbers or JSON.\nWhen asked what you can do here, call what_can_you_do and say its \"say\" line.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -17940,6 +17810,10 @@
 						"action": {
 							"type": "string",
 							"description": "with tool: one of its actions (set_look \"material\"); left out = the list of its actions"
+						},
+						"recipe": {
+							"type": "string",
+							"description": "a worked build, as tool calls to send: \"pause-key\", \"shared-toggle\", \"pickup\", \"once-per-round\", \"zone-damage\", \"touch-behaviour\", \"remembered-state\", \"library-value\" (flow and code), \"undo-extrude\" (a mesh); \"\" lists them"
 						}
 					}
 				},

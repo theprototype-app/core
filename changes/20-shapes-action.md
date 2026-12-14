@@ -1,1 +1,0 @@
-- The local connector (`theprototype-agent mcp`) answers a `create_shape` call that names `shapes` as its action the way the hosted connector does: "shapes is not an action of create_shape: send the list as {"shapes": [...]} with no action". Before, a list sent that way could be dropped.

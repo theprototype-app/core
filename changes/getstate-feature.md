@@ -1,1 +1,0 @@
-- A tab that joins a room, or comes back to one, can ask for the current state of the scene in one request (`getstate`, a protocol 2 feature) where it used to send 14. The answer is the same, in the same order, and a tab without the feature is still asked and answered the old way. Nothing changes for people; later 2.x releases can build on it without a new protocol number.

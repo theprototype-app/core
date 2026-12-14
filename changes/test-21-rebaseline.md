@@ -1,1 +1,0 @@
-The agent score has a new baseline for 2.0: 20.15 of 23 build tasks (10 runs, claude-sonnet-5-5), with a spread per task. The earlier 18.65 stays as a second row for one release. Without the fix for arguments sent as JSON text the same model scored 9.40 of 23, with 39.5% of calls refused.

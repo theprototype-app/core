@@ -1,1 +1,0 @@
-- The app loads the same code in fewer files: small pieces that load on first use now share a file per place that loads them (865 build files instead of 898). Nothing loads at start-up that did not before.

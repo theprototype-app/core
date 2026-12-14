@@ -1,1 +1,0 @@
-- Scene check (run validate) no longer reports a Collect with "Collect on touch" on as an action with no source, and no longer reports a library value node such as Compare, wired on to another node, as an effect that acts on nothing.

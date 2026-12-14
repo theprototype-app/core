@@ -1,1 +1,0 @@
-- Where the Cinematic view is not available (for example in Safari, on a phone or in a headset), the Preview menu now shows a greyed-out "Cinematic view" row with the reason beside it, instead of leaving the section out.

@@ -1,1 +1,0 @@
-- Built-in scenes are authored with library nodes: a scene's Math, Compare, Gate, Select, Map Range and Random nodes are written as standard-library nodes, with the module text stored once in the file and each node pinned to it. A scene that would hold a node that cannot run is not written.

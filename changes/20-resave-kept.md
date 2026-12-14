@@ -1,1 +1,0 @@
-- **Two starter scenes retire**: the Physics playground and Lighthouse island cards are gone. Topple tower and Island ocean show the same ideas, newer and better looking.

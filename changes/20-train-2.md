@@ -1,2 +1,0 @@
-- The node library modules a scene uses are saved through the same field table as every other part of the scene, in a scene file and in the crash-recovery draft alike.
-- Custom node definitions from a scene saved before 2.0 are still read when the scene is opened, and are not written again: each custom node is a code node of its graph.

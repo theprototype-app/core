@@ -48,7 +48,7 @@ h.run(async () => {
 	const page = A.page;
 	await page.evaluate(async (doc) => {
 		const s = window.__tp?.test.v1;
-		await s.moduleSDK.initModules([{ id: 'sharpall', name: 'Sharpness fixture', version: '1.0.0', description: '33-games', register() {} }]);
+		await s.moduleSDK.initModules([{ id: 'sharpall', name: 'Sharpness fixture', version: '1.0.0', sdk: 2, description: '33-games', register() {} }]);
 		s.gameKit.gameSettings.forceGameId('sharp-all');
 		s.hudDocs.setHudDocFor('scene', doc);
 		s.gameState.setGameState('menu');

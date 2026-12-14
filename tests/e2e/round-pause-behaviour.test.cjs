@@ -17,6 +17,7 @@ const PROBE = () => {
 			id: 'pauseprobe',
 			name: 'Pause probe',
 			version: '1.0.0',
+			sdk: 2,
 			register(/** @type {any} */ api) {
 				/** @type {any} */ (window).__pApi = api;
 			}

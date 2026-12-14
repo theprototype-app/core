@@ -16,6 +16,7 @@ const PROBE = () => {
 			id: 'kitprobe',
 			name: 'Kit probe',
 			version: '1.0.0',
+			sdk: 2,
 			register(/** @type {any} */ api) {
 				/** @type {any} */ (window).__kitApi = api;
 			}

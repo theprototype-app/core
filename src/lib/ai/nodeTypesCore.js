@@ -6,7 +6,7 @@
 // Results stay SMALL (a voice conversation reads them): no arguments = the type names by group; a
 // group = its types with their one-line docs; named types = the full card, at most MAX_TYPES per call.
 
-import { RECIPES, RECIPE_RULE, recipeAnswer } from './recipes.js';
+import { RECIPE_RULE, wantsRecipe } from './recipes.js';
 
 /** Most types described in full per call (a card is ~300-600 characters). */
 export const MAX_TYPES = 12;
@@ -23,7 +23,8 @@ export const MAX_TYPES = 12;
  *   behaviourGap?: string,
  *   search?: (entries: any[], query: string) => any[],
  *   library?: () => any[],
- *   libraryForm?: (type: string) => string | null
+ *   libraryForm?: (type: string) => string | null,
+ *   formerTypes?: readonly string[]
  * }} NodeTypeSource
  */
 
@@ -155,6 +156,10 @@ function searchAnswer(query, src) {
 	for (const g of src.vocabulary)
 		for (const t of g.types)
 			entries.push({ type: t, label: src.spec(t)?.label ?? t, group: g.group, doc: src.doc(t) || '', sockets: [...src.inputs(t), ...src.namedOutputs(t)].map((s) => s.name), form: formOf(t) });
+	// NODE-08: the old types the library stands for are not in the vocabulary, but their words still find the library node
+	const listed = new Set(src.vocabulary.flatMap((g) => g.types));
+	for (const t of src.formerTypes ?? [])
+		if (!listed.has(t) && formOf(t)) entries.push({ type: t, label: src.spec(t)?.label ?? t, group: '', doc: src.doc(t) || '', sockets: [], form: formOf(t) });
 	// a built-in type that has a library form answers AS its library node (once): the library node is the one to place
 	/** @type {any[]} */
 	const found = [];
@@ -169,7 +174,7 @@ function searchAnswer(query, src) {
 	const out = { search: query, results: found.slice(0, MAX_SEARCH) };
 	if (found.length > MAX_SEARCH) out.note = `the best ${MAX_SEARCH} of ${found.length}; narrow the search for the rest`;
 	if (!found.length) out.note = 'nothing matches. Try another word, or write the node yourself: a script node whose code is one node({...}) module';
-	else out.next = 'a result with `library` is a library node: create_flow_nodes { nodes: [{ type: "<its type>" }] } places it (wire by socket name; data.params and data.values set it). For a built-in pass types:[…] for the full card. Write your own node({...}) only when no result fits';
+	else out.next = 'a result with `library` is a library node: a create_flow_nodes line places it (m = <its type> {params: {…}, values: {<input>: …}}; wire by socket name). For a built-in pass types:[…] for the full card. Write your own node({...}) only when no result fits';
 	return out;
 }
 
@@ -180,8 +185,8 @@ function searchAnswer(query, src) {
  * @param {any} args @param {NodeTypeSource} src
  */
 export function describeNodeTypes(args, src) {
-	// 2.0-n3b step 3: the six recipes (behaviour vs nodes) — `recipe: true` lists them, a name gives its steps
-	if (args?.recipe !== undefined && args?.recipe !== false && args?.recipe !== null) return recipeAnswer(args.recipe === true ? '' : args.recipe, src?.behaviourGap);
+	// AGEN-31: the recipes moved to what_can_you_do {recipe}; a call that still asks here is told where they are
+	if (wantsRecipe(args)) return { error: 'recipes are in what_can_you_do now: what_can_you_do {recipe: ' + JSON.stringify(typeof args.recipe === 'string' ? args.recipe.slice(0, 40) : '') + '}' };
 	const groupOf = new Map();
 	for (const g of src.vocabulary) for (const t of g.types) groupOf.set(t, g.group);
 	// LIB-03: one search over the built-in types and the standard library (name, doc, family, sockets)
@@ -197,42 +202,49 @@ export function describeNodeTypes(args, src) {
 		/** @type {Record<string, string>} */
 		const resolved = {};
 		for (const r of raw.slice(0, MAX_TYPES)) {
-			const lib = library.find((m) => m.type === r || m.library === r);
+			const hit = src.match(r);
+			// NODE-08: an old name the library holds (`math`) answers as its library node, the one a create places
+			const form = hit ? formOf(hit) : null;
+			const lib = library.find((m) => m.type === r || m.library === r || m.type === form);
 			if (lib) {
+				if (form && lib.type !== r) resolved[String(r).slice(0, 64)] = lib.type;
 				if (!cards.some((c) => c.type === lib.type)) cards.push(lib);
 				continue;
 			}
-			const hit = src.match(r);
 			if (!hit || !groupOf.has(hit)) {
 				unknown.push(String(r).slice(0, 64));
 				continue;
 			}
 			if (hit !== r) resolved[String(r).slice(0, 64)] = hit;
-			// LIB-05: the built-in's card stays (old graphs hold it), and names the library node to place instead
-			if (!cards.some((c) => c.type === hit)) cards.push({ ...describeType(hit, groupOf.get(hit), src), ...(formOf(hit) ? { library_form: formOf(hit) } : {}) });
+			if (!cards.some((c) => c.type === hit)) cards.push(describeType(hit, groupOf.get(hit), src));
 		}
 		/** @type {any} */
 		const out = { types: cards };
 		if (Object.keys(resolved).length) out.resolved = resolved;
 		if (unknown.length) out.unknown = unknown;
-		if (cards.some((c) => c.library_form)) out.library = 'a card with library_form has a library node with the same sockets and params: place that one (create_flow_nodes type = its library_form)';
+		if (cards.some((c) => c.library)) out.library = 'a card with library is a library node: its type is what a create_flow_nodes line names (m = std/math {params: {…}, values: {<input>: …}})';
 		if (raw.length > MAX_TYPES) out.note = `only the first ${MAX_TYPES} types are described per call; ask again for the rest`;
 		out.code = 'code: how each type reads in list_scene {flow} → code — `const x = type({ params that differ from the defaults }, { input: source, input2: other.namedOutput })`; an unnamed input reads `in`; `// #id` = the node id.';
-		out.wiring = 'edges: toHandle = an input name (or a param key, which a wire then drives); fromHandle only for namedOutputs (omit it for the plain output). Types must match, or number→boolean/vector3, boolean→number, event→number/boolean, vector3↔object.';
+		out.wiring = 'wires: a -> b.<input name> (or a param key, which the wire then drives); a.<output name> only for namedOutputs (a alone is the plain output). Types must match, or number→boolean/vector3, boolean→number, event→number/boolean, vector3↔object.';
 		return out;
 	}
 	const wanted = typeof args?.group === 'string' ? args.group.trim().toLowerCase() : '';
 	if (wanted) {
 		const g = src.vocabulary.find((x) => x.group.toLowerCase() === wanted);
-		if (!g) return { error: 'no node group "' + args.group + '". Groups: ' + src.vocabulary.map((x) => x.group).join(', ') };
-		return { group: g.group, types: g.types.map((t) => ({ type: t, doc: src.doc(t) || undefined, ...(formOf(t) ? { library_form: formOf(t) } : {}) })), next: 'pass types:[…] for inputs, outputs and params' };
+		// NODE-08: a group lists its built-in types and the library nodes of that family
+		const mine = library.filter((m) => String(m.group ?? '').toLowerCase() === wanted);
+		if (!g && !mine.length) return { error: 'no node group "' + args.group + '". Groups: ' + src.vocabulary.map((x) => x.group).join(', ') };
+		return {
+			group: g?.group ?? mine[0].group,
+			types: [...(g?.types ?? []).map((t) => ({ type: t, doc: src.doc(t) || undefined })), ...mine.map((m) => ({ type: m.type, library: m.library, doc: m.doc || undefined }))],
+			next: 'pass types:[…] for inputs, outputs and params'
+		};
 	}
 	return {
 		groups: Object.fromEntries(src.vocabulary.map((g) => [g.group, g.types])),
 		rule: RECIPE_RULE,
-		recipes: RECIPES.map((r) => r.name),
 		// LIB-05: the standard library beside the built-in types, and the rule that goes with it
 		...(library.length ? { library: library.map((m) => m.type), library_rule: LIBRARY_RULE } : {}),
-		next: 'pass search:"<words>" to find a node (library nodes lead), group:"<name>" for one-line docs, types:[…] (up to ' + MAX_TYPES + ') for inputs, outputs and params, or recipe:"<name>" for a worked build'
+		next: 'pass search:"<words>" to find a node (library nodes lead), group:"<name>" for one-line docs, types:[…] (up to ' + MAX_TYPES + ') for inputs, outputs and params. Worked builds: what_can_you_do {recipe: ""}'
 	};
 }

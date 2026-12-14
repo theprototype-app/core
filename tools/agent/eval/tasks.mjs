@@ -421,7 +421,7 @@ export const TASKS = [
 			);
 			await S.call('create_flow_nodes', {
 				graph: S.refs.Fan.uuid,
-				nodes: [{ type: 'spin', data: { axis: 'y', speed: 0.5 } }]
+				text: 'n1 = spin {axis: "y", speed: 0.5}'
 			});
 		},
 		check: async (C) => {

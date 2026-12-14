@@ -53,7 +53,7 @@ describe('86 T1 describe_node_types', () => {
 		]);
 		// a default the editor draws no row for still shows (Path patrol's waypoints)
 		expect(patrol.params.find((/** @type {any} */ p) => p.key === 'points')).toEqual({ key: 'points', type: 'array', default: [] });
-		expect(r.wiring).toMatch(/fromHandle only for namedOutputs/);
+		expect(r.wiring).toMatch(/only for namedOutputs/);
 	});
 	it('near-misses resolve and say so; unknown names do not fail the call', () => {
 		const r = describeNodeTypes({ types: ['Latch', 'teleporter'] }, SRC);

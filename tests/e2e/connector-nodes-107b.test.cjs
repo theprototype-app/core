@@ -127,7 +127,7 @@ h.run(async () => {
 	await h.eventually(() => graphOn(B, lamp), (g) => !g.nodes.some((n) => n.type === 'group'), 'B: and undo of the group takes it away', 15000);
 
 	// a note framing the spin
-	const nt = await call('create_flow_nodes', { graph: lamp, nodes: [{ type: 'note', data: { title: 'TODO', text: 'a hum when it spins', frame: [id.s] } }] });
+	const nt = await call('create_flow_nodes', { graph: lamp, text: `n1 = note {title: "TODO", text: "a hum when it spins", frame: ${JSON.stringify([id.s])}}` });
 	const noteId = nt?.created?.[0]?.id;
 	h.check(nt?.created?.[0]?.type === 'note' && !nt.partial, `a note is made (${short(nt)})`);
 	await h.eventually(() => graphOn(B, lamp), (g) => g.nodes.some((n) => n.id === noteId && n.type === 'note' && n.text === 'a hum when it spins' && same(n.frame, [id.s])), 'B: the note frames the spin', 15000);

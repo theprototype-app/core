@@ -17,7 +17,7 @@ async function boxWithSpin(page, name) {
 		const t = window.__tp.test.v1.aiTools;
 		const made = await t.executeAiTool('create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: nm, position: [0, 0.5, 0] }] });
 		const uuid = made?.created?.[0]?.uuid;
-		const flow = await t.executeAiTool('create_flow_nodes', { graph: uuid, nodes: [{ type: 'spin' }] });
+		const flow = await t.executeAiTool('create_flow_nodes', { graph: uuid, text: 'n1 = spin' });
 		return { uuid, spin: flow?.created?.[0]?.id };
 	}, name);
 }

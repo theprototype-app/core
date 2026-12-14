@@ -373,10 +373,7 @@ h.run(async () => {
 		console.log('\n=== 4. one Script node walks it: api.bone / bones / ik / ground / motion ===');
 		const flow = await ex('create_flow_nodes', {
 			graph: fox,
-			nodes: [
-				{ ref: 'path', type: 'followpath', data: { points: walkLoop(), speed: WALK_SPEED, closed: true, smooth: true, align: true, pitch: false, bank: 0 } },
-				{ ref: 'walk', type: 'script', data: { label: 'Fox walk', inputs: [], code: WALK } }
-			]
+			text: `path = followpath {points: ${JSON.stringify(walkLoop())}, speed: ${JSON.stringify(WALK_SPEED)}, closed: true, smooth: true, align: true, pitch: false, bank: 0}\nwalk = script {label: "Fox walk", inputs: [], code: ${JSON.stringify(WALK)}}`
 		});
 		walkId = flow?.created?.find?.((c) => c.ref === 'walk')?.id ?? '';
 		h.check(!flow?.error && !flow?.partial && !!walkId, '4. Follow Path + the walk Script are created: ' + short(flow, 200));
@@ -421,14 +418,14 @@ h.run(async () => {
 		const deleted = await restFacts(page, fox);
 		h.check(deleted?.turn === 0, '5. deleted: all 21 bones are back at rest (largest turn ' + deleted?.turn + ' degrees)');
 		// a script that throws lets go too, and says why
-		const bad = await ex('create_flow_nodes', { graph: fox, nodes: [{ ref: 'bad', type: 'script', data: { label: 'Bad', inputs: [], code: "api.bone('tail1').rotateY(1); api.bone('nope').rotateY(1);" } }] });
+		const bad = await ex('create_flow_nodes', { graph: fox, text: 'bad = script {label: "Bad", inputs: [], code: "api.bone(\'tail1\').rotateY(1); api.bone(\'nope\').rotateY(1);"}' });
 		const badId = bad?.created?.find?.((c) => c.ref === 'bad')?.id ?? '';
 		await h.eventually(() => scriptErrorsOf(page).then((e) => Object.keys(e ?? {}).length), (n) => n > 0, '5. a script that throws shows its error', 8000);
 		const thrown = await restFacts(page, fox);
 		h.check(thrown?.turn === 0 && thrown.posed === 0, '5. and keeps none of its pose: ' + short(thrown));
 		await ex('update_flow_nodes', { graph: fox, remove: [badId] });
 		// the walk comes back for 6 and 7 (ONE undo step each way would do too; a fresh node is the plain way)
-		const again = await ex('create_flow_nodes', { graph: fox, nodes: [{ ref: 'walk', type: 'script', data: { label: 'Fox walk', inputs: [], code: WALK } }] });
+		const again = await ex('create_flow_nodes', { graph: fox, text: `walk = script {label: "Fox walk", inputs: [], code: ${JSON.stringify(WALK)}}` });
 		walkId = again?.created?.find?.((c) => c.ref === 'walk')?.id ?? '';
 		await h.eventually(() => restFacts(page, fox).then((f) => f?.turn), (t) => t > 5, '5. the walk Script is back', 8000);
 	}

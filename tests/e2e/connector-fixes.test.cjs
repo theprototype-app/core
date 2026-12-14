@@ -156,7 +156,7 @@ h.run(async () => {
 		await call('set_physics', { updates: [{ uuid: box, mode: 'static' }] });
 		if (dynamicFirst) await call('set_physics', { updates: [{ uuid: ball, mode: 'dynamic', mass: 1 }] });
 		if (spin) {
-			const f = await call('create_flow_nodes', { graph: box, nodes: [{ type: 'spin', data: { speed: 1 } }] });
+			const f = await call('create_flow_nodes', { graph: box, text: 'n1 = spin {speed: 1}' });
 			h.check(f?.type === 'result' && !f.result?.error, `${label}: spin node (${JSON.stringify(f).slice(0, 120)})`);
 		}
 		const j = await call('create_joints', { joints: [{ kind: 'fixed', a: box, b: ball, ...(anchor ? { anchor } : {}) }] });
@@ -212,7 +212,7 @@ h.run(async () => {
 	// Where particles really go: the render path's own vertex math is the GPU's, so read the frame from above + the side.
 	const emitter = await mk('Emitter', 'Circle', [0, 2, -8]);
 	await call('update_objects', { updates: [{ uuid: emitter, rotation: [-Math.PI / 2, 0, 0] }] });
-	const fx = await call('create_flow_nodes', { graph: emitter, nodes: [{ type: 'particle', data: { space: 'world', mode: 'continuous', gravity: -2, speed: 2, spread: 5 } }] });
+	const fx = await call('create_flow_nodes', { graph: emitter, text: 'n1 = particle {space: "world", mode: "continuous", gravity: -2, speed: 2, spread: 5}' });
 	const nodeId = fx?.result?.created?.[0]?.id;
 	h.check(fx?.type === 'result' && !!nodeId, `particle node on a turned Circle (${JSON.stringify(fx).slice(0, 180)})`);
 	const entries = () => A.page.evaluate(() => window.__tp.test.v1.particleRuntime.particleEntries());
@@ -227,7 +227,7 @@ h.run(async () => {
 	const sparks = async (name, data) => {
 		const id = await mk(name, 'Circle', [20, 3, 0]);
 		await call('update_objects', { updates: [{ uuid: id, rotation: [0, 0, -Math.PI / 2], scale: [0.05, 0.05, 0.05] }] });
-		await call('create_flow_nodes', { graph: id, nodes: [{ type: 'particle', data: { space: 'world', mode: 'continuous', shape: 'cone', angle: 4, radius: 0.01, count: 200, lifetime: 2, size: 0.3, sizeStart: 0.3, sizeEnd: 0.3, drag: 0, turbulence: 0, blending: 'normal', colorStart: '#00ff00', colorEnd: '#00ff00', ...data } }] });
+		await call('create_flow_nodes', { graph: id, text: `n1 = particle ${JSON.stringify({ space: 'world', mode: 'continuous', shape: 'cone', angle: 4, radius: 0.01, count: 200, lifetime: 2, size: 0.3, sizeStart: 0.3, sizeEnd: 0.3, drag: 0, turbulence: 0, blending: 'normal', colorStart: '#00ff00', colorEnd: '#00ff00', ...data })}` });
 		await wait(5000);
 		const shot = await call('screenshot', { view: 'focus', uuid: id, size: 512 });
 		const r = await A.page.evaluate(async (b64) => {
@@ -256,7 +256,7 @@ h.run(async () => {
 
 	// ---- 8 ----------------------------------------------------------------------------------------------------
 	const scripted = await mk('Scripted', 'Box', [6, 1, 0]);
-	const sc = await call('create_flow_nodes', { graph: scripted, nodes: [{ type: 'script', data: { code: 'object.rotation.y = 1.25; object.material.color.setRGB(1, 0, 0); object.material.roughness = 0.11;' } }] });
+	const sc = await call('create_flow_nodes', { graph: scripted, text: 'n1 = script {code: "object.rotation.y = 1.25; object.material.color.setRGB(1, 0, 0); object.material.roughness = 0.11;"}' });
 	h.check(sc?.type === 'result' && !!sc.result?.created?.[0]?.id, `script node made (${JSON.stringify(sc).slice(0, 240)})`);
 	const look = () => A.page.evaluate((id) => {
 		let g;
@@ -270,11 +270,11 @@ h.run(async () => {
 	h.check(Math.abs(seen.ry - 1.25) < 0.01, `a script sets object.rotation (${seen.ry})`);
 	h.check(seen.color === 'ff0000' && Math.abs(seen.rough - 0.11) < 0.01, `a script sets object.material (${seen.color}, ${seen.rough})`);
 
-	const unwired = await call('create_flow_nodes', { graph: 'scene', nodes: [{ type: 'script', data: { code: 'object.rotation.y = 1;' } }] });
+	const unwired = await call('create_flow_nodes', { graph: 'scene', text: 'n1 = script {code: "object.rotation.y = 1;"}' });
 	h.check(/drives nothing/.test(unwired?.result?.warning ?? ''), `a script wired to nothing warns (${JSON.stringify(unwired?.result?.warning).slice(0, 160)})`);
-	const replacing = await call('create_flow_nodes', { graph: scripted, nodes: [{ type: 'script', data: { code: 'object.material = null;' } }] });
+	const replacing = await call('create_flow_nodes', { graph: scripted, text: 'n1 = script {code: "object.material = null;"}' });
 	h.check(/object\.material cannot be replaced/.test(replacing?.result?.warning ?? ''), 'a script replacing the material warns');
-	const failing = await call('create_flow_nodes', { graph: scripted, nodes: [{ type: 'script', data: { code: 'throw new Error("boom");' } }] });
+	const failing = await call('create_flow_nodes', { graph: scripted, text: 'n1 = script {code: "throw new Error(\\"boom\\");"}' });
 	h.check(!!failing?.result?.created?.[0]?.id, 'a failing script');
 	await h.eventually(async () => (await call('status', {}, 'read'))?.result?.scriptErrors ?? [], (r) => r.some((e) => /boom/.test(e.message)), 'status.scriptErrors names the failing script', 30000);
 
@@ -296,7 +296,7 @@ h.run(async () => {
 		return { first, now: first };
 	};
 	const stepper = await mk('Stepper', 'Box', [8, 1, 0]);
-	const stepping = await call('create_flow_nodes', { graph: stepper, nodes: [{ type: 'script', data: { code: 'object.rotation.y += 0.02;' } }] });
+	const stepping = await call('create_flow_nodes', { graph: stepper, text: 'n1 = script {code: "object.rotation.y += 0.02;"}' });
 	h.check(/will not build up/.test(stepping?.result?.warning ?? '') && /base\.rot\[1\] \+ elapsed/.test(stepping?.result?.warning ?? ''), `a += script says why it stays put (${JSON.stringify(stepping?.result?.warning).slice(0, 200)})`);
 	await h.eventually(() => poseOf(stepper), (p) => Math.abs(p.ry - 0.02) < 0.001, 'a += script lands at base + 0.02', 30000);
 	await wait(1500);
@@ -308,7 +308,7 @@ h.run(async () => {
 	// an autosave parks animated objects at their base for the length of its export, so 0 is a fair reading too
 	h.check(steps.every((ry) => ry < 0.021), `and it never builds up: this is the behaviour the warning describes (${steps.map((ry) => ry.toFixed(3)).join(' ')})`);
 	const turner = await mk('Turner', 'Box', [10, 1, 0]);
-	const turning = await call('create_flow_nodes', { graph: turner, nodes: [{ type: 'script', data: { code: 'object.rotation.y = base.rot[1] + elapsed * 2;' } }] });
+	const turning = await call('create_flow_nodes', { graph: turner, text: 'n1 = script {code: "object.rotation.y = base.rot[1] + elapsed * 2;"}' });
 	h.check(!!turning?.result?.created?.[0]?.id && !turning?.result?.warning, `the documented form does not warn (${JSON.stringify(turning?.result?.warning)})`);
 	const turned = await moved(turner, poseOf);
 	h.check(turned.now.ry !== turned.first.ry, `the documented form keeps turning (${turned.first.ry} -> ${turned.now.ry})`);
@@ -320,7 +320,7 @@ h.run(async () => {
 	// ---- 10: a Spin stays inside a turn; list_scene and update_objects work on the authored pose ----------------
 	const spinner = await mk('Spinner', 'Box', [12, 2, 0]);
 	await call('update_objects', { updates: [{ uuid: spinner, rotation: [0, 0.5, 0] }] });
-	await call('create_flow_nodes', { graph: spinner, nodes: [{ type: 'spin', data: { axis: 'y', speed: 40 } }] });
+	await call('create_flow_nodes', { graph: spinner, text: 'n1 = spin {axis: "y", speed: 40}' });
 	const spun = await moved(spinner, poseOf);
 	h.check(spun.now.ry !== spun.first.ry, `the spin runs (${spun.first.ry} -> ${spun.now.ry})`);
 	let widest = 0;
@@ -335,7 +335,7 @@ h.run(async () => {
 	h.check(typeof spinRow?.live?.rotation?.[1] === 'number', `and this frame beside it (${JSON.stringify(spinRow?.live?.rotation)})`);
 
 	const bouncer = await mk('Bouncer', 'Box', [14, 3, 0]);
-	const bounceMade = await call('create_flow_nodes', { graph: bouncer, nodes: [{ type: 'bounce', data: { amplitude: 1, speed: 3 } }] });
+	const bounceMade = await call('create_flow_nodes', { graph: bouncer, text: 'n1 = bounce {amplitude: 1, speed: 3}' });
 	const bounceId = bounceMade?.result?.created?.[0]?.id;
 	const bounced = await moved(bouncer, poseOf);
 	h.check(bounced.now.y !== bounced.first.y, `the bounce runs (${bounced.first.y} -> ${bounced.now.y})`);
@@ -382,7 +382,7 @@ h.run(async () => {
 
 	// ---- 15+16: a script's elapsed, next to time ---------------------------------------------------------------------
 	const clockBox = await mk('ClockBox', 'Box', [0, 6, 30]);
-	const clockNode = await call('create_flow_nodes', { graph: clockBox, nodes: [{ type: 'script', data: { code: 'object.position.y = elapsed; object.rotation.y = time;' } }] });
+	const clockNode = await call('create_flow_nodes', { graph: clockBox, text: 'n1 = script {code: "object.position.y = elapsed; object.rotation.y = time;"}' });
 	h.check(clockNode?.type === 'result' && !JSON.stringify(clockNode.result).includes('error'), `a script reading elapsed and time is accepted (${JSON.stringify(clockNode?.result)?.slice(0, 120)})`);
 	const clocks = () => poseOf(clockBox).then((p) => ({ elapsed: p.y, time: p.ry }));
 	await h.eventually(clocks, (c) => c.time > 0 && c.elapsed > 0, 'in the editor both clocks run', 30000);
@@ -394,7 +394,7 @@ h.run(async () => {
 	await h.eventually(clocks, (c) => c.elapsed > inPlay.elapsed, 'and it counts up', 15000);
 	await A.page.evaluate(() => window.__tp.test.v1.isLocked.set(null));
 	const oldStyle = await mk('OldStyleBox', 'Box', [4, 6, 30]);
-	await call('create_flow_nodes', { graph: oldStyle, nodes: [{ type: 'script', data: { code: 'const elapsed = 2; object.position.y = elapsed;' } }] });
+	await call('create_flow_nodes', { graph: oldStyle, text: 'n1 = script {code: "const elapsed = 2; object.position.y = elapsed;"}' });
 	await h.eventually(() => poseOf(oldStyle), (p) => p.y === 2, "an older script's own const elapsed still works", 15000);
 	const particleCard = await call('describe_node_types', { types: ['particle'] }, 'read');
 	h.check(/world Y/.test(JSON.stringify(particleCard?.result ?? '')) && /negative falls/.test(JSON.stringify(particleCard?.result ?? '')), 'describe_node_types says which way particle gravity goes');

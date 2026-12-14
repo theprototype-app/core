@@ -173,7 +173,8 @@ h.run(async () => {
 	await prompt('hello');
 	const full = offered(seen[0]);
 	h.check(
-		full.length > 80 && full.includes('create_lathe') && !full.includes('what_can_you_do'),
+		// AGEN-31: the full list ends with what_can_you_do, for recipes only (the compact one has it as the help tool)
+		full.length > 80 && full.includes('create_lathe') && full.at(-1) === 'what_can_you_do',
 		`Full sends the whole list (${full.length} tools)`
 	);
 	h.check(

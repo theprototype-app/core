@@ -98,10 +98,25 @@ function helpTool() {
 			parameters: {
 				type: 'object',
 				properties: {
-					tool: { type: 'string', description: 'a tool name, or a word to search for' }
-				},
-				required: ['tool']
+					tool: { type: 'string', description: 'a tool name, or a word to search for' },
+					recipe: RECIPE_FIELD
+				}
 			}
+		}
+	};
+}
+
+/** AGEN-31: the worked builds, where they are asked for */
+const RECIPE_FIELD = { type: 'string', description: 'instead of tool: a worked build as tool calls to send ("pause-key", "pickup", "zone-damage", "library-value" …); "" lists them' };
+
+/** AGEN-31: the full list has every tool, so its lookup answers recipes only @returns {ChatTool} */
+function recipeTool() {
+	return {
+		type: 'function',
+		function: {
+			name: HELP_TOOL,
+			description: 'Worked builds, step by step, as the tool calls to send: a pause key, a shared toggle, a pickup, once per round, zone damage, state a late joiner sees, library nodes. Changes nothing.',
+			parameters: { type: 'object', properties: { recipe: RECIPE_FIELD }, required: ['recipe'] }
 		}
 	};
 }
@@ -114,7 +129,7 @@ function helpTool() {
  * @returns {any[]}
  */
 export function chatTools(all, profile, revealed = []) {
-	if (profile !== 'compact') return all;
+	if (profile !== 'compact') return [...all, recipeTool()];
 	const shown = new Set(compactNames(all));
 	const extra = revealed.filter((n) => !shown.has(n));
 	return [

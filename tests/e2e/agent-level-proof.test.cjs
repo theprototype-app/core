@@ -200,8 +200,7 @@ h.run(async () => {
 			const f = json(
 				await call(B.client, 'create_flow_nodes', {
 					graph: id[g],
-					nodes: [{ ref: 'c', type: 'onclick' }, { ref: 'l', type: 'latch' }, { ref: 'n', type: 'gate', data: { op: 'not' } }, { ref: 'v', type: 'visibility' }],
-					edges: [{ from: 'c', to: 'l', toHandle: 'set' }, { from: 'l', to: 'n', toHandle: 'a' }, { from: 'n', to: 'v', toHandle: 'on' }]
+					text: 'c = onclick\nl = latch\nn = gate {op: "not"}\nv = visibility\nc -> l.set\nl -> n.a\nn -> v.on'
 				})
 			);
 			h.check(!f.error && !f.partial, '8. ' + g + ' collect chain: ' + short(f.errors ?? f.error));

@@ -46,12 +46,7 @@ h.run(async () => {
 		console.log('\n=== 1. create_flow_nodes takes a node({...}) module in `code` ===');
 		const made = json(await call(B.client, 'create_flow_nodes', {
 			graph: 'scene',
-			nodes: [
-				{ ref: 'n', type: 'number', data: { value: 5 } },
-				{ ref: 'm', type: 'script', data: { code: MOD('speed', 2) } },
-				{ ref: 'k', type: 'math', data: { op: 'add' } }
-			],
-			edges: [{ from: 'n', to: 'm', toHandle: 'a' }, { from: 'm', to: 'k', fromHandle: 'out', toHandle: 'a' }]
+			text: `n = number {value: 5}\nm = script {code: ${JSON.stringify(MOD('speed', 2))}}\nk = math {op: "add"}\nn -> m.a\nm.out -> k.a`
 		}));
 		h.check(!made.error && !made.partial && made.created?.length === 3 && made.edges === 2, '1. three nodes and two wires created: ' + short(made));
 		const id = Object.fromEntries((made.created ?? []).map((c) => [c.ref, c.id]));

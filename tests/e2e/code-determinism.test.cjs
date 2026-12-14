@@ -104,7 +104,7 @@ h.run(async () => {
 		return relay.answer(id, timeout);
 	};
 	const AI_CODE = "return { v: random('ai') };";
-	const made = await call('create_flow_nodes', { graph: 'scene', nodes: [{ type: 'script', data: { code: AI_CODE, outputs: [OUT[0]] } }] });
+	const made = await call('create_flow_nodes', { graph: 'scene', text: `n1 = script {code: ${JSON.stringify(AI_CODE)}, outputs: ${JSON.stringify([OUT[0]])}}` });
 	h.check(!made?.error && made?.type !== 'error', `create_flow_nodes accepts a Script that calls random() (${short(made)})`);
 	const aiId = await A.page.evaluate((code) => new Promise((r) => window.__tp.test.v1.flowNodes.subscribe((n) => r(n.find((x) => x.data?.code === code)?.id ?? null))()), AI_CODE);
 	h.check(!!aiId, `the AI's Script node is in the scene graph (${aiId})`);

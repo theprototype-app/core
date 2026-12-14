@@ -39,7 +39,7 @@ describe('(2) create_flow_nodes names the fix', () => {
 		expect(t).toContain('"B1" is in the flow of "button" (graph "U-1")');
 		expect(t).toContain('Put the trigger in graph "U-1"');
 		expect(t).toContain('or the behaviour on the object');
-		expect(t).toContain('describe_node_types {recipe: "touch-behaviour"}');
+		expect(t).toContain('what_can_you_do {recipe: "touch-behaviour"}');
 		expect(recipeAnswer('touch-behaviour').steps.length).toBeGreaterThan(2);
 	});
 	it('flowTools uses both (red without the wiring)', () => {

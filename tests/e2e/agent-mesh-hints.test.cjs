@@ -11,7 +11,7 @@
 //   B1 select: "top" lands on the host
 //   B2 a name is refused with the uuid, and that uuid then works
 //   B3 a "select" op and an op at the top level are refused with the caller's own op in the right shape; nothing changed
-//   B4 describe_node_types {recipe: "undo-extrude"}, replayed: a bottom pulled 1 m down is flat again, then the top goes up
+//   B4 what_can_you_do {recipe: "undo-extrude"}, replayed: a bottom pulled 1 m down is flat again, then the top goes up
 // Run: APP_URL=https://theprototype.app:<port>/ e2e-slot --dev <tree> <port> -- node tests/e2e/agent-mesh-hints.test.cjs
 const path = require('path');
 const h = require('./helpers.cjs');
@@ -145,9 +145,9 @@ h.run(async () => {
 		const after3 = await mesh(C.page, tower);
 		h.check(after3?.triangles === before3.triangles && after3?.max?.[1] === 2.5, 'B3. the three refusals changed nothing on the host');
 
-		const rec = await ag('describe_node_types', { recipe: 'undo-extrude' });
-		h.check(Array.isArray(rec?.steps) && rec.steps.length >= 4 && /\{op: "move", distance: -1\}, \{op: "repair"\}/.test(rec.steps.join(' ')), 'B4. describe_node_types {recipe: "undo-extrude"} gives the steps (' + short(rec?.error ?? rec?.steps?.length) + ')');
-		const list = await ag('describe_node_types', { recipe: '' });
+		const rec = await ag('what_can_you_do', { recipe: 'undo-extrude' });
+		h.check(Array.isArray(rec?.steps) && rec.steps.length >= 4 && /\{op: "move", distance: -1\}, \{op: "repair"\}/.test(rec.steps.join(' ')), 'B4. what_can_you_do {recipe: "undo-extrude"} gives the steps (' + short(rec?.error ?? rec?.steps?.length) + ')');
+		const list = await ag('what_can_you_do', { recipe: '' });
 		h.check((list?.recipes ?? []).some((r) => r.name === 'undo-extrude'), 'B4. and the list of recipes names it');
 		const wrong = await ag('edit_mesh', { object: pulled, select: { normal: 'bottom' }, ops: [{ op: 'extrude', distance: 1 }] });
 		await h.eventually(() => mesh(C.page, pulled), (m) => m?.min?.[1] === -2 && m?.triangles === 20, 'premise: the wrong extrude is on the host (bottom 1 m down, 20 triangles) (' + short(wrong?.error ?? 'ok') + ')', 20000);

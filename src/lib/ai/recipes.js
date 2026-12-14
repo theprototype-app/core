@@ -1,17 +1,24 @@
-// 2.0-n3b step 3 — SHORT RECIPES (six, + touch-behaviour from agent-tool-gaps), from the tasks the N3a agents failed (tools/agent/eval). A LEAF (data only):
-// describe_node_types {recipe} hands them out, and tools/agent/eval/controls-recipes.json replays each one, step by
-// step, against the eval task it was written for (`npm run eval:recipes` in tools/agent) — a recipe that stops working
-// there is a red, not a stale doc. EDGES STAY IN ONE GRAPH: a behaviour made without a target lives in the scene graph,
-// so every node wired to it goes in the scene graph too (an object is named there with an Object Selector).
+// RECIPES: short worked builds, from the tasks the N3a agents failed (tools/agent/eval). A LEAF (data only).
+// what_can_you_do {recipe} hands them out (AGEN-31: they moved there from describe_node_types), and
+// tools/agent/eval/controls-recipes.json replays them against the eval task each was written for
+// (`npm run eval:recipes` in tools/agent): a recipe that stops working there is a red, not a stale doc.
 //
-// The rule they all follow: RULES, STATE, SCORING, ROUNDS -> a behaviour (one JS module, run on the authority,
-// replicated, late joiners get its state); WIRING, TRIGGERS, WHAT TO SHOW -> nodes (On Click / On Enter / On Key into
-// the behaviour's inputs, its outputs into Visibility / HUD Text / Set Game State).
+// CODE FIRST: a step that calls a tool is { call, args }, and args is what to send, word for word: a behaviour's
+// source is real code, a flow's text is real graph lines. Words in <angle brackets> stand for an id of this scene
+// (a uuid from list_scene, or an id an earlier step answered). A step of plain words is a note.
+// LIBRARY FIRST: a value worked out of other values, a timer, a pickup or a count is a library node (std/...);
+// a behaviour is for rules and state the library has no node for; a script of one's own comes last.
+// EDGES STAY IN ONE GRAPH: a behaviour made without a target lives in the scene graph, so every node wired to it
+// goes in the scene graph too (an object is named there with an Object Selector).
 
 export const RECIPE_RULE =
-	'Behaviour for rules, state, scoring and rounds (one JS module, replicated, late joiners get its state); nodes for wiring, triggers and what to show (an event into a behaviour input, a behaviour output into Visibility / HUD Text / Set Game State). Edges stay in one graph: a behaviour lives in the scene graph, so the nodes wired to it go there too, with an Object Selector naming the object. A VALUE (latch, gate, compare) never fires an event input: an action needs an event.';
+	'Library first: a value worked out of other values, a timer, a pickup or a count is a library node (describe_node_types {search}; its id is the type, "std/timer"). Rules, state, scoring and rounds the library has no node for: a behaviour (one JS module, replicated, late joiners get its state). Nodes wire it and show it (an event into a behaviour input, a behaviour output into Visibility / HUD Text / Set Game State). Edges stay in one graph: a behaviour lives in the scene graph, so the nodes wired to it go there too, with an Object Selector naming the object. A VALUE (latch, gate, compare) never fires an event input: an action needs an event.';
 
-/** @typedef {{name: string, when: string, steps: string[], rule?: false}} Recipe `rule: false` = not a behaviour / nodes build (the rule is left out of its answer) */
+/** @typedef {{ call: string, args: Record<string, any>, note?: string }} RecipeCall a tool call: `args` is what to send */
+/** @typedef {{name: string, when: string, steps: (RecipeCall | string)[], rule?: false}} Recipe `rule: false` = not a behaviour / nodes build (the rule is left out of its answer) */
+
+/** @param {string[]} lines */
+const code = (...lines) => lines.join('\n');
 
 /** @type {Recipe[]} */
 export const RECIPES = [
@@ -19,16 +26,43 @@ export const RECIPES = [
 		name: 'pause-key',
 		when: 'P pauses, P again resumes (any key toggling two actions)',
 		steps: [
-			'create_behaviour PauseKey: state {paused: false}, inputs ["pressed"], outputs ["pause", "resume"], on.pressed() { this.state.paused = !this.state.paused; this.emit(this.state.paused ? "pause" : "resume"); }',
-			'create_flow_nodes scene: k = keypress {code: "KeyP"}; p = setgamestate {state: "paused"}; r = setgamestate {state: "playing"}; k -> <behaviour>.pressed; <behaviour>.pause -> p.trigger; <behaviour>.resume -> r.trigger',
-			'NOT latch -> setgamestate: a latch fires on every change (pause AND resume both fire); a gate/compare never fires'
+			{
+				call: 'create_behaviour',
+				args: {
+					name: 'PauseKey',
+					source: code(
+						'export default behaviour({',
+						"  name: 'PauseKey',",
+						'  state: { paused: false },',
+						"  inputs: ['pressed'],",
+						"  outputs: ['pause', 'resume'],",
+						'  on: {',
+						"    pressed() { this.state.paused = !this.state.paused; this.emit(this.state.paused ? 'pause' : 'resume'); }",
+						'  }',
+						'});'
+					)
+				},
+				note: 'its answer names the node it made: created[0].id is <behaviour> below'
+			},
+			{
+				call: 'create_flow_nodes',
+				args: {
+					graph: 'scene',
+					text: code('k = keypress {code: "KeyP"}', 'p = setgamestate {state: "paused"}', 'r = setgamestate {state: "playing"}', 'k -> <behaviour>.pressed', '<behaviour>.pause -> p.trigger', '<behaviour>.resume -> r.trigger')
+				}
+			},
+			'NOT latch -> setgamestate: a latch fires on every change (pause AND resume both fire); a gate or a compare never fires'
 		]
 	},
 	{
 		name: 'shared-toggle',
 		when: 'a button switches a lamp off / on for everybody',
 		steps: [
-			'create_flow_nodes <button uuid>: c = onclick; l = latch {initial: true}; s = lightswitch {target: "<lamp uuid>"} (or visibility); c -> l.toggle; l -> s.on (all three in the BUTTON\'s graph: edges stay in one graph)',
+			{
+				call: 'create_flow_nodes',
+				args: { graph: '<button uuid>', text: code('c = onclick', 'l = latch {initial: true}', 's = lightswitch {target: "<lamp uuid>"}', 'c -> l.toggle', 'l -> s.on') },
+				note: 'all three in the BUTTON\'s graph (edges stay in one graph); visibility {target, on} in place of lightswitch shows and hides an object'
+			},
 			'keep the click SHARED (no Per-player on it): every person sees one lamp, and a press from anyone flips it for all'
 		]
 	},
@@ -36,26 +70,108 @@ export const RECIPES = [
 		name: 'pickup',
 		when: 'walk into a coin: it disappears for everyone, the walker gets the point',
 		steps: [
-			'set_physics {uuid: <coin>, sensor: true}',
-			'create_flow_nodes <coin uuid>: c = kit-pickups-collect {score: 1} (touch on: walking over it takes it; hide on: it hides while taken, for everybody; the taker gets the point)',
-			'per-person count on screen: hud {action: "create"} with a text element, then create_flow_nodes scene: m = kit-score-mine; h = hudtext {element: "<hud text id>", format: "Coins: {v}"}; m -> h.value'
+			{ call: 'set_physics', args: { updates: [{ uuid: '<coin uuid>', sensor: true }] }, note: 'On Enter fires only for a SENSOR' },
+			{
+				call: 'create_flow_nodes',
+				args: { graph: '<coin uuid>', text: 'c = kit-pickups-collect {score: 1}' },
+				note: 'each person keeps a score of their own: this one node takes the coin on touch, hides it for everybody and gives the taker the point'
+			},
+			{
+				call: 'hud',
+				args: { action: 'create', create: { screens: [{ name: 'Coins', showWhile: 'playing', elements: [{ kind: 'text', text: 'Coins: 0', anchor: 'top-left', x: 20, y: 20 }] }] } },
+				note: 'its answer names the text element: elements[0].id is <hud text id> below'
+			},
+			{ call: 'create_flow_nodes', args: { graph: 'scene', text: code('m = kit-score-mine', 'h = hudtext {element: "<hud text id>", format: "Coins: {v}"}', 'm -> h.value') } },
+			{
+				call: 'create_flow_nodes',
+				args: {
+					graph: 'scene',
+					text: code(
+						's1 = objectselector {selected: "<coin 1 uuid>"}',
+						'e1 = onenter {who: "player"}',
+						'p1 = std/pickup',
+						'v1 = visibility {target: "<coin 1 uuid>"}',
+						't = std/tally {params: {points: 10}}',
+						'h = hudtext {element: "<hud text id>", format: "Team: {v}"}',
+						's1 -> e1.filter',
+						'e1 -> p1.take',
+						'p1.free -> v1.on',
+						'p1.taken -> t.a',
+						't.score -> h.value'
+					)
+				},
+				note: 'INSTEAD of the two kit nodes, when the whole team shares one count: a library Pickup per coin (s2, e2, p2, v2 into t.b, and so on up to t.h) and one Tally. t.done fires when the last coin is taken; a pulse into p1.reset puts a coin back'
+			}
 		]
 	},
 	{
 		name: 'once-per-round',
 		when: 'a star lights once per round (a second click does nothing), and a new round makes it dark again',
 		steps: [
-			'create_objects a glow for each star (a slightly bigger emissive sphere at the star), then create_flow_nodes <star uuid>: c = onclick; l = latch {initial: false, perRound: true}; v = visibility {target: "<glow uuid>", on: false}; c -> l.set; l -> v.on (perRound: true is "Reset each round")',
-			'count them in a behaviour (on.starTaken({by}) { this.state.stars++ }) or kit-score: a Latch is per-round state, the score is the rule'
+			'create_objects a glow for each star first (a slightly bigger emissive sphere at the star)',
+			{
+				call: 'create_flow_nodes',
+				args: { graph: '<star uuid>', text: code('c = onclick', 'l = latch {initial: false, perRound: true}', 'v = visibility {target: "<glow uuid>", on: false}', 'c -> l.set', 'l -> v.on') },
+				note: 'once per star, in that star\'s graph. perRound: true is "Reset each round"'
+			},
+			'how many are lit: with the latches in ONE graph (the scene graph, each On Click behind an Object Selector), wire them into a library Tally: t = std/tally, l1 -> t.a, l2 -> t.b, t.count -> a hudtext value, t.done when all are lit. A score with rules of its own is a behaviour (on.starTaken() { this.state.stars++ })'
 		]
 	},
 	{
 		name: 'zone-damage',
 		when: 'standing in spikes drains health, at 0 health the player respawns',
 		steps: [
-			'set_physics {uuid: <spikes>, sensor: true} (On Enter / On Exit fire only for SENSORS); hud {action: "create"} with a bar element (min 0, max 100)',
-			'create_behaviour PlayerHealth: state {hp: 100, on: false}, inputs ["enter", "exit"], outputs ["hp", "died"], on.enter() { if (!this.state.on) { this.state.on = true; this.after(0.25, "tick"); } }, on.exit() { this.state.on = false; }, tick() { if (!this.state.on) return; this.state.hp = Math.max(0, this.state.hp - 5); if (!this.state.hp) { this.state.hp = 100; this.state.on = false; this.emit("died"); return; } this.after(0.25, "tick"); }',
-			'create_flow_nodes scene: s = objectselector {selected: "<spikes uuid>"}; e = onenter {who: "player"}; x = onexit {who: "player"}; b = hudbar {element: "<bar id>"}; r = kit-levels-respawn; s -> e.filter; s -> x.filter; e -> <behaviour>.enter; x -> <behaviour>.exit; <behaviour>.hp -> b.value; <behaviour>.died -> r.trigger (the behaviour is in scene, so the On Enter goes there too; its filter names the spikes)'
+			{ call: 'set_physics', args: { updates: [{ uuid: '<spikes uuid>', sensor: true }] }, note: 'On Enter / On Exit fire only for SENSORS' },
+			{
+				call: 'hud',
+				args: { action: 'create', create: { screens: [{ name: 'Health', showWhile: 'playing', elements: [{ kind: 'bar', anchor: 'top-left', x: 20, y: 20, w: 240, h: 20, min: 0, max: 100, value: 100 }] }] } },
+				note: 'elements[0].id of its answer is <bar id> below'
+			},
+			{
+				call: 'create_behaviour',
+				args: {
+					name: 'PlayerHealth',
+					source: code(
+						'export default behaviour({',
+						"  name: 'PlayerHealth',",
+						'  state: { hp: 100, on: false },',
+						"  inputs: ['enter', 'exit'],",
+						"  outputs: ['hp', 'died'],",
+						'  on: {',
+						"    enter() { if (!this.state.on) { this.state.on = true; this.after(0.25, 'tick'); } },",
+						'    exit() { this.state.on = false; }',
+						'  },',
+						'  tick() {',
+						'    if (!this.state.on) return;',
+						'    this.state.hp = Math.max(0, this.state.hp - 5);',
+						"    if (!this.state.hp) { this.state.hp = 100; this.state.on = false; this.emit('died'); return; }",
+						"    this.after(0.25, 'tick');",
+						'  }',
+						'});'
+					)
+				},
+				note: 'health that drains over time is state with a rule: code. created[0].id of its answer is <behaviour> below'
+			},
+			{
+				call: 'create_flow_nodes',
+				args: {
+					graph: 'scene',
+					text: code(
+						's = objectselector {selected: "<spikes uuid>"}',
+						'e = onenter {who: "player"}',
+						'x = onexit {who: "player"}',
+						'b = hudbar {element: "<bar id>"}',
+						'r = kit-levels-respawn',
+						's -> e.filter',
+						's -> x.filter',
+						'e -> <behaviour>.enter',
+						'x -> <behaviour>.exit',
+						'<behaviour>.hp -> b.value',
+						'<behaviour>.died -> r.trigger'
+					)
+				},
+				note: 'the behaviour is in the scene graph, so the On Enter goes there too; its filter names the spikes'
+			}
 		]
 	},
 	{
@@ -63,32 +179,108 @@ export const RECIPES = [
 		name: 'touch-behaviour',
 		when: 'walking into an object fires a behaviour input (a button, a pressure plate, a trap)',
 		steps: [
-			'create_behaviour Counter {target: "<button uuid>"}: state {hits: 0}, inputs ["hit"], outputs ["hits"], on.hit() { this.state.hits++; this.emit("hits", this.state.hits); } (made ON the button: its node is in the BUTTON\'s graph)',
-			'set_physics {updates: [{uuid: <button uuid>, sensor: true}]} (On Enter fires only for a SENSOR)',
-			'create_flow_nodes <button uuid>: e = onenter {who: "player"}; e -> <behaviour>.hit (the graph the behaviour is in; an On Enter in an object\'s graph watches that object)',
-			'a behaviour made with no target is in the scene graph: then create_flow_nodes scene: s = objectselector {selected: "<button uuid>"}; e = onenter {who: "player"}; s -> e.filter; e -> <behaviour>.hit'
+			{
+				call: 'create_behaviour',
+				args: {
+					name: 'Counter',
+					target: '<button uuid>',
+					source: code(
+						'export default behaviour({',
+						"  name: 'Counter',",
+						'  state: { hits: 0 },',
+						"  inputs: ['hit'],",
+						"  outputs: ['hits'],",
+						'  on: {',
+						"    hit() { this.state.hits++; this.emit('hits', this.state.hits); }",
+						'  }',
+						'});'
+					)
+				},
+				note: 'made ON the button (target): its node is in the BUTTON\'s graph. created[0].id of its answer is <behaviour> below'
+			},
+			{ call: 'set_physics', args: { updates: [{ uuid: '<button uuid>', sensor: true }] }, note: 'On Enter fires only for a SENSOR' },
+			{
+				call: 'create_flow_nodes',
+				args: { graph: '<button uuid>', text: code('e = onenter {who: "player"}', 'e -> <behaviour>.hit') },
+				note: 'the graph the behaviour is in; an On Enter in an object\'s graph watches that object'
+			},
+			{
+				call: 'create_flow_nodes',
+				args: { graph: 'scene', text: code('s = objectselector {selected: "<button uuid>"}', 'e = onenter {who: "player"}', 's -> e.filter', 'e -> <behaviour>.hit') },
+				note: 'INSTEAD of the step before, when the behaviour was made with no target: it is in the scene graph, so the trigger goes there'
+			}
 		]
 	},
 	{
 		name: 'remembered-state',
 		when: 'clicked lanterns stay lit, and someone joining later sees exactly the lit ones',
 		steps: [
-			'create_behaviour Lanterns: state {lit1: false, lit2: false, lit3: false}, inputs ["click1", "click2", "click3"], outputs ["lit1", "lit2", "lit3"], on.click1() { this.state.lit1 = true } (…2, 3)',
-			'create_objects a glow sphere at each lantern (emissive), then for each lantern n, create_flow_nodes scene (the behaviour\'s graph): c = onclick; p = objectselector {selected: "<lantern n uuid>"}; v = visibility {target: "<glow n uuid>", on: false}; c -> p; c -> <behaviour>.clickN; <behaviour>.litN -> v.on (behaviour STATE replicates to a late joiner; a node chain re-derives from the trigger log)'
+			'create_objects a glow sphere at each lantern first (emissive)',
+			{
+				call: 'create_flow_nodes',
+				args: { graph: '<lantern uuid>', text: code('c = onclick', 'p = std/pickup', 'v = visibility {target: "<glow uuid>", on: false}', 'c -> p.take', 'p.taken -> v.on') },
+				note: 'once per lantern, in that lantern\'s graph. The library Pickup remembers the click on every device, and a late joiner reads the same; a pulse into p.reset makes it dark again'
+			},
+			{
+				call: 'create_behaviour',
+				args: {
+					name: 'Lanterns',
+					source: code(
+						'export default behaviour({',
+						"  name: 'Lanterns',",
+						'  state: { lit1: false, lit2: false, lit3: false },',
+						"  inputs: ['click1', 'click2', 'click3'],",
+						"  outputs: ['lit1', 'lit2', 'lit3'],",
+						'  on: {',
+						'    click1() { this.state.lit1 = true; },',
+						'    click2() { this.state.lit2 = true; },',
+						'    click3() { this.state.lit3 = true; }',
+						'  }',
+						'});'
+					)
+				},
+				note: 'INSTEAD, when what is remembered has a rule (an order, a limit, a code to match): behaviour STATE also reaches a late joiner'
+			},
+			{
+				call: 'create_flow_nodes',
+				args: {
+					graph: 'scene',
+					text: code('c = onclick', 'p = objectselector {selected: "<lantern 1 uuid>"}', 'v = visibility {target: "<glow 1 uuid>", on: false}', 'c -> p', 'c -> <behaviour>.click1', '<behaviour>.lit1 -> v.on')
+				},
+				note: 'the wiring for that behaviour, once per lantern (click2 / lit2, and so on), in the scene graph where it lives'
+			}
 		]
 	},
 	{
 		// LIB-05: library first. The six value nodes an agent reached for most (math, compare, gate, select, maprange,
-		// random) are library nodes; a script of one's own comes last. agent-std-library.test.cjs replays these steps.
+		// random) and the three game nodes (timer, pickup, tally) are library nodes; a script of one's own comes last.
+		// agent-std-library.test.cjs replays these steps.
 		name: 'library-value',
-		when: 'a number or a yes / no worked out of other values: scale or clamp a speed, compare a score, pick one of two, map a range, a random number everyone shares',
+		when: 'a number or a yes / no worked out of other values: scale or clamp a speed, compare a score, pick one of two, map a range, a random number everyone shares, a countdown',
 		rule: false,
 		steps: [
-			'describe_node_types {search: "clamp"} (or "compare", "pick one", "map range", "random number"): a result with `library` is a ready node; its card names its inputs, outputs and params',
-			'create_flow_nodes <graph>: s = slider {min: 0, max: 10}; m = std/maprange {params: {inMin: 0, inMax: 10, outMin: 0, outMax: 3}}; r = spin {axis: "y"}; s -> m.a; m.out -> r.speed (the library id is the type; wire by the socket names on its card)',
-			'set it with data {params: {…}, values: {<input name>: …}}: m = std/math {params: {op: "mul"}, values: {b: 2}}. A third input of Math or Gate (c to h) joins in once it has a wire or a value',
-			'the scene keeps its own copy of the module (the same result on every device); a newer version is never taken on its own: update_flow_nodes {library_update: {}} moves the scene when you ask',
-			'only when no result fits: a script node whose code is ONE node({ inputs, outputs, params, eval }) module'
+			{ call: 'describe_node_types', args: { search: 'map range' }, note: 'or "clamp", "compare", "pick one", "random number", "timer", "count": a result with library is a ready node; its card names its inputs, outputs and params' },
+			{
+				call: 'create_flow_nodes',
+				args: { graph: '<graph>', text: code('s = slider {min: 0, max: 10}', 'm = std/maprange {params: {inMin: 0, inMax: 10, outMin: 0, outMax: 3}}', 'r = spin {axis: "y"}', 's -> m.a', 'm.out -> r.speed') },
+				note: 'the library id is the type; wire by the socket names on its card'
+			},
+			{
+				call: 'create_flow_nodes',
+				args: { graph: '<graph>', text: 'm = std/math {params: {op: "mul"}, values: {b: 2}}' },
+				note: 'params set it, values give an input that has no wire. A third input of Math or Gate (c to h) joins in once it has a wire or a value. An old name (math, compare, gate, select, maprange, random) places the same library node'
+			},
+			{
+				call: 'create_flow_nodes',
+				args: { graph: 'scene', text: code('k = keypress {code: "KeyG"}', 't = std/timer {params: {seconds: 30}}', 'h = hudtext {element: "<hud text id>", format: "Time: {v}"}', 'e = setgamestate {state: "lost"}', 'k -> t.start', 't.left -> h.value', 't.done -> e.trigger') },
+				note: 'a countdown everyone shares: the library Timer gives left, progress, on and a done pulse'
+			},
+			'the scene keeps its own copy of each module (the same result on every device); a newer version is never taken on its own: update_flow_nodes {library_update: {}} moves the scene when you ask',
+			{
+				call: 'create_flow_nodes',
+				args: { graph: '<graph>', text: 'd = script {code: "export default node({\\n  name: \\"Double\\",\\n  inputs: { a: { type: \\"number\\", value: 0 } },\\n  outputs: { out: { type: \\"number\\" } },\\n  eval(inputs) { return { out: inputs.a * 2 }; }\\n});"}' },
+				note: 'only when no result fits: a script node whose code is ONE node({ inputs, outputs, params, eval }) module'
+			}
 		]
 	},
 	{
@@ -107,8 +299,14 @@ export const RECIPES = [
 	}
 ];
 
+/** was a recipe asked for? (`recipe: ""` and `recipe: true` ask for the list) @param {any} args */
+export const wantsRecipe = (args) => !!args && typeof args === 'object' && args.recipe !== undefined && args.recipe !== false && args.recipe !== null;
+
+/** a step as one line of words (tests and logs read recipes this way) @param {RecipeCall | string} step */
+export const stepText = (step) => (typeof step === 'string' ? step : step.call + ' ' + JSON.stringify(step.args) + (step.note ? ' (' + step.note + ')' : ''));
+
 /**
- * describe_node_types {recipe}: '' / true = the list (name + when), a name = that recipe's steps.
+ * what_can_you_do {recipe}: '' / true = the list (name + when), a name = that recipe's steps.
  * @param {any} which @param {string} [gap] flow-text-newlines: why create_behaviour is not in the caller's tools (none = it is) @returns {any}
  */
 export function recipeAnswer(which, gap) {
@@ -118,8 +316,15 @@ export function recipeAnswer(which, gap) {
 		return { rule: RECIPE_RULE, recipes: RECIPES.map((r) => ({ name: r.name, when: r.when })), next: 'pass recipe:"<name>" for its steps', ...(note ? { note } : {}) };
 	const r = RECIPES.find((x) => x.name === name);
 	if (!r) return { error: 'no recipe "' + String(which).slice(0, 40) + '". Recipes: ' + RECIPES.map((x) => x.name).join(', ') };
-	const names = note && r.steps.some((s) => /\bcreate_behaviour\b/.test(s));
-	return { recipe: r.name, when: r.when, steps: r.steps, ...(r.rule === false ? {} : { rule: RECIPE_RULE }), ...(names ? { note } : {}) };
+	const names = note && r.steps.some((s) => typeof s !== 'string' && s.call === 'create_behaviour');
+	return {
+		recipe: r.name,
+		when: r.when,
+		steps: r.steps,
+		how: 'a step with call is a tool call: send its args as they are, with each <name> replaced by that id of this scene; a step of words is a note',
+		...(r.rule === false ? {} : { rule: RECIPE_RULE }),
+		...(names ? { note } : {})
+	};
 }
 
 /**

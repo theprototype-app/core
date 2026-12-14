@@ -9,7 +9,7 @@ import { libraryCatalog } from '../../src/lib/nodes/library/libraryCatalog.js';
 import { STD_TYPES, STD_GAME, stdUseOf } from '../../src/lib/nodes/library/std.js';
 const GAME = STD_GAME.map((u) => u.replace(/@.*$/, ''));
 import { parseGraphText, graphsToText } from '../../src/lib/graphText.js';
-import { recipeAnswer } from '../../src/lib/ai/recipes.js';
+import { recipeAnswer, stepText } from '../../src/lib/ai/recipes.js';
 
 const cards = () =>
 	libraryCatalog().map((m) => ({
@@ -19,7 +19,9 @@ const cards = () =>
 const DOCS = { math: 'Adds, multiplies or clamps two numbers.', compare: 'Is a greater than b?', gate: 'and / or of two flags.', select: 'Picks one of its inputs.', maprange: 'Remaps a number.', random: 'A random number.', slider: 'A number you drag.', spin: 'Turns an object at a speed.' };
 const LABELS = { maprange: 'Map Range' };
 const src = {
-	vocabulary: [{ group: 'Logic', types: ['math', 'compare', 'gate', 'select', 'maprange', 'random', 'slider'] }, { group: 'Effects', types: ['spin'] }],
+	// NODE-08: as the app lists them: the six old types are not in the vocabulary, the library stands for them
+	vocabulary: [{ group: 'Logic', types: ['slider'] }, { group: 'Effects', types: ['spin'] }],
+	formerTypes: STD_TYPES,
 	spec: (t) => ({ label: LABELS[t] ?? t[0].toUpperCase() + t.slice(1) }),
 	doc: (t) => DOCS[t],
 	inputs: (t) => (t === 'spin' ? [{ name: 'speed', type: 'number' }] : []),
@@ -75,20 +77,30 @@ describe('LIB-05: the six std modules in describe_node_types', () => {
 		expect(a.library.sort()).toEqual([...STD_TYPES.map((t) => 'std/' + t), ...GAME].sort());
 		expect(a.library_rule).toBe(LIBRARY_RULE);
 		expect(a.next).toMatch(/^pass search:/);
-		expect(a.recipes).toContain('library-value');
+		expect(a.recipes).toBeUndefined(); // AGEN-31: the recipes are in what_can_you_do
+		expect(a.next).toMatch(/what_can_you_do \{recipe: ""\}/);
+		expect(Object.values(a.groups).flat()).not.toContain('math');
 		const bare = describeNodeTypes({}, { ...src, library: undefined });
 		expect('library' in bare || 'library_rule' in bare).toBe(false);
 	});
-	it('a built-in card and a group row name the library form; a type without one does not', () => {
-		const a = describeNodeTypes({ types: ['math', 'slider'] }, src);
-		expect(a.types.map((c) => [c.type, c.library_form])).toEqual([['math', 'std/math'], ['slider', undefined]]);
-		expect(a.library).toMatch(/library_form/);
+	it('NODE-08: an old name answers as its library node; a group lists the library nodes of its family', () => {
+		const a = describeNodeTypes({ types: ['math', 'slider', 'std/gate'] }, src);
+		expect(a.types.map((c) => [c.type, c.library])).toEqual([['std/math', 'std/math@1.0.0'], ['slider', undefined], ['std/gate', 'std/gate@1.0.0']]);
+		expect(a.resolved).toEqual({ math: 'std/math' });
+		expect(a.unknown).toBeUndefined();
+		expect(a.library).toMatch(/library node/);
+		expect(JSON.stringify(a)).not.toMatch(/library_form|toHandle|fromHandle/);
 		expect(describeNodeTypes({ types: ['slider'] }, src).library).toBeUndefined();
-		const g = describeNodeTypes({ group: 'logic' }, src).types;
-		expect(g.find((x) => x.type === 'gate').library_form).toBe('std/gate');
-		expect('library_form' in g.find((x) => x.type === 'slider')).toBe(false);
-		// an app that does not ship the module (the lazy half is not in) offers no form
-		expect(describeNodeTypes({ types: ['math'] }, { ...src, library: () => [] }).types[0].library_form).toBeUndefined();
+		const family = cards().find((c) => c.type === 'std/gate').group;
+		const g = describeNodeTypes({ group: family }, src).types;
+		expect(g.find((x) => x.type === 'std/gate')).toMatchObject({ library: 'std/gate@1.0.0' });
+		expect(g.some((x) => x.type === 'gate')).toBe(false);
+		// an app that does not have the library in (the lazy half failed) names the old type as unknown, never a wrong card
+		expect(describeNodeTypes({ types: ['math'] }, { ...src, library: () => [] }).unknown).toEqual(['math']);
+	});
+	it('AGEN-31: a recipe asked for here is sent to what_can_you_do', () => {
+		expect(describeNodeTypes({ recipe: 'pickup' }, src).error).toMatch(/what_can_you_do \{recipe: "pickup"\}/);
+		expect(describeNodeTypes({ recipe: '' }, src).error).toMatch(/what_can_you_do \{recipe: ""\}/);
 	});
 });
 
@@ -116,9 +128,9 @@ describe('LIB-05: a library id is a type in graph text', () => {
 describe('LIB-05: the library-value recipe names what the app ships', () => {
 	const steps = recipeAnswer('library-value').steps;
 	it('every std id in it is a shipped module, every socket and param it uses exists', () => {
-		const text = steps.join('\n');
+		const text = steps.map(stepText).join('\n');
 		const ids = [...new Set([...text.matchAll(/\bstd\/[a-z]+/g)].map((m) => m[0]))];
-		expect(ids.length).toBeGreaterThanOrEqual(2);
+		expect(ids.length).toBeGreaterThanOrEqual(3);
 		const cat = libraryCatalog();
 		for (const id of ids) expect(cat.some((m) => m.lib === id), id).toBe(true);
 		const map = cat.find((m) => m.lib === 'std/maprange');
@@ -129,6 +141,7 @@ describe('LIB-05: the library-value recipe names what the app ships', () => {
 	});
 	it('it is not a behaviour / nodes build (no rule), and ends with the own-node step', () => {
 		expect(recipeAnswer('library-value').rule).toBeUndefined();
-		expect(steps.at(-1)).toMatch(/only when no result fits/);
+		expect(steps.at(-1).note).toMatch(/only when no result fits/);
+		expect(steps.at(-1).args.text).toMatch(/export default node\(\{/);
 	});
 });

@@ -72,21 +72,7 @@ h.run(async () => {
 		console.log('\n=== 2. the three placed by library id ===');
 		const made = json(await call(B.client, 'create_flow_nodes', {
 			graph: 'scene',
-			nodes: [
-				{ ref: 'take', type: 'onclick' }, { ref: 'take2', type: 'onclick' }, { ref: 'reset', type: 'onclick' },
-				{ ref: 'p', type: 'std/pickup' }, { ref: 'p2', type: 'std/pickup' }, { ref: 'firsts', type: 'counter' },
-				{ ref: 'start', type: 'onclick' }, { ref: 'stop', type: 'onclick' },
-				{ ref: 't', type: 'std/timer', data: { seconds: 4 } }, { ref: 'dones', type: 'counter' },
-				{ ref: 'sum', type: 'std/tally', data: { points: 10 } }
-			],
-			edges: [
-				{ from: 'take', to: 'p', toHandle: 'take' }, { from: 'reset', to: 'p', toHandle: 'reset' },
-				{ from: 'take2', to: 'p2', toHandle: 'take' }, { from: 'reset', to: 'p2', toHandle: 'reset' },
-				{ from: 'p', fromHandle: 'first', to: 'firsts', toHandle: 'pulse' },
-				{ from: 'start', to: 't', toHandle: 'start' }, { from: 'stop', to: 't', toHandle: 'stop' },
-				{ from: 't', fromHandle: 'done', to: 'dones', toHandle: 'pulse' },
-				{ from: 'p', fromHandle: 'taken', to: 'sum', toHandle: 'a' }, { from: 'p2', fromHandle: 'taken', to: 'sum', toHandle: 'b' }
-			]
+			text: 'take = onclick\ntake2 = onclick\nreset = onclick\np = std/pickup\np2 = std/pickup\nfirsts = counter\nstart = onclick\nstop = onclick\nt = std/timer {seconds: 4}\ndones = counter\nsum = std/tally {points: 10}\ntake -> p.take\nreset -> p.reset\ntake2 -> p2.take\nreset -> p2.reset\np.first -> firsts.pulse\nstart -> t.start\nstop -> t.stop\nt.done -> dones.pulse\np.taken -> sum.a\np2.taken -> sum.b'
 		}));
 		h.check(!made.error && !made.partial && made.created?.length === 11 && made.edges === 10, '2. eleven nodes and ten wires created: ' + short({ error: made.error, errors: made.errors, n: made.created?.length, edges: made.edges }));
 		const id = Object.fromEntries((made.created ?? []).map((c) => [c.ref, c.id]));

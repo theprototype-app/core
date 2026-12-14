@@ -140,10 +140,7 @@ h.run(async () => {
 	);
 	const flow = await ex('create_flow_nodes', {
 		graph: fox,
-		nodes: [
-			{ ref: 'path', type: 'followpath', data: { points: walkLoop(), speed: WALK_SPEED, closed: true, smooth: true, align: true, pitch: false, bank: 0 } },
-			{ ref: 'walk', type: 'script', data: { label: 'Fox walk', inputs: [], code: WALK } }
-		]
+		text: `path = followpath {points: ${JSON.stringify(walkLoop())}, speed: ${JSON.stringify(WALK_SPEED)}, closed: true, smooth: true, align: true, pitch: false, bank: 0}\nwalk = script {label: "Fox walk", inputs: [], code: ${JSON.stringify(WALK)}}`
 	});
 	const walkId = flow?.created?.find?.((c) => c.ref === 'walk')?.id ?? '';
 	h.check(!flow?.error && !!walkId, '1. Follow Path + the walk Script: ' + short(flow, 160));

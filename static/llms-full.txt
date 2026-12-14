@@ -124,11 +124,14 @@ The one page an agent, or the person setting one up, reads first. Everything bel
    With `tool` (and `action`) it returns that tool's full text, so a short tool list costs nothing.
 4. **Call `list_scene` before you edit,** so every edit names a real uuid. Put all objects of one request
    in one call: one undo step, one burst on the wire.
-5. **Motion and interaction are flow nodes; values and rules are code nodes.** A spin, a bounce or a
-   patrol is one `create_flow_nodes` node in the object's graph with no edges. A value is a `script`
-   node; game rules (score, rounds, win and lose) are one `create_behaviour`. Call `describe_node_types`
-   before wiring, and `describe_node_types {"recipe": "..."}` for a worked build (a pickup, a shared
-   toggle, once per round, zone damage and respawn). Definition:
+5. **Motion and interaction are flow nodes; values are library nodes; rules are code.** A spin, a
+   bounce or a patrol is one `create_flow_nodes` line in the object's graph with no wires
+   (`text: "s = spin {speed: 2}"`; the tool reads graph lines only). A value worked out of other
+   values, a timer, a pickup or a count is a library node: `describe_node_types {"search": "..."}`
+   finds it and its id is the type (`m = std/math {params: {op: "mul"}}`). Write a `script` node of
+   your own only when nothing fits; game rules (score, rounds, win and lose) are one
+   `create_behaviour`. `what_can_you_do {"recipe": ""}` lists worked builds (a pickup, a shared
+   toggle, once per round, zone damage and respawn), each as the calls to send. Definition:
    [Code nodes](https://github.com/theprototype-app/core/blob/main/NODES.md#code-nodes).
 6. **Check, then say what changed.** Read the edit's `changed`; take a `screenshot` when the look
    matters. In a voice chat answer in one or two short sentences, with no uuids.
@@ -579,8 +582,8 @@ keys into the page — and the host sees who asked and can cancel). `control_sim
 the HOST: an agent page never steps the physics itself (its result carries `onHost: true`).
 `status().missingTools` says why any tool is absent. `update_objects` reports a field that does not
 apply (a light field on a mesh, a bad material value) in that row's `errors` with `ok: false`.
-`create_flow_nodes` refuses a wire whose `toHandle` (or, on a node with several outputs, `fromHandle`) the node
-does not have; the error lists the node's real socket names and the call's other wires are still made.
+`create_flow_nodes` refuses a wire that ends on an input (`a -> b.speed`) or, on a node with several outputs,
+starts from an output (`a.done -> b`) the node does not have; the error lists the node's real socket names and the call's other wires are still made.
 `create_behaviour`'s description carries the behaviour format and a working example; its checker refuses an
 unknown `this.` member, an unknown event and a hook-named method nothing calls (there is no per-frame hook).
 `list_scene` gives a primitive's shape as `geometry {type, sizes}` (a wall's thickness, a box's depth) and can be

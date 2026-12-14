@@ -231,7 +231,7 @@ describe('words a snapshot cannot show', () => {
 	it('key_object is keyed, create_flow_nodes wired (on the graph owner)', () => {
 		const a = box('Lid');
 		expect(call('key_object', { object: a.uuid, at: 1 }, null, { object: a.uuid, keyed: ['rot'] }).changed.objects[0].what).toEqual(['keyed']);
-		const r = call('create_flow_nodes', { graph: a.uuid, nodes: [] }, null, { graph: a.uuid, created: [] });
+		const r = call('create_flow_nodes', { graph: a.uuid, text: '' }, null, { graph: a.uuid, created: [] });
 		expect(r.changed.say).toBe('Lid: wired');
 		// a scene-graph edit names no object: the block is there and says so
 		expect(call('create_flow_nodes', { nodes: [] }, null, { graph: 'scene', created: [] }).changed).toEqual({ say: "no object's pose, shape, colour or name changed", objects: [], added: 0, removed: 0, more: 0 });

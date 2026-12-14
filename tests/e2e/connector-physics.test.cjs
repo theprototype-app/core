@@ -79,7 +79,7 @@ h.run(async () => {
 	relayA.call('sp', 'set_physics', { updates: [{ uuid: ballId, mode: 'dynamic', mass: 1 }] });
 	const sp = await relayA.answer('sp');
 	h.check(sp?.type === 'result' && !sp.result?.error, `set_physics runs through the connector (${JSON.stringify(sp).slice(0, 160)})`);
-	relayA.call('fn', 'create_flow_nodes', { graph: ballId, nodes: [{ type: 'bounciness', data: { value: 0.1 } }] });
+	relayA.call('fn', 'create_flow_nodes', { graph: ballId, text: 'n1 = bounciness {value: 0.1}' });
 	const fn = await relayA.answer('fn');
 	h.check(fn?.type === 'result' && !fn.result?.error, `a physics node lands through the connector (${JSON.stringify(fn).slice(0, 160)})`);
 	const fall = timeFall(A, ballId, 4, 1.05);

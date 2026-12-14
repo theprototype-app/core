@@ -718,7 +718,7 @@ h.run(async () => {
 		const enumTypes = logicLine;
 		return {
 			enumHas: ['latch', 'delay', 'sequence', 'once'].filter((t) => enumTypes.includes(t)),
-			dataHint: flow?.function?.parameters?.properties?.nodes?.items?.properties?.data?.description ?? '',
+			dataHint: flow?.function?.description ?? '' /* NODE-08: the param examples are in the tool text (the arrays and their data field are gone) */,
 			promptNames: ['latch', 'delay', 'sequence', 'once'].filter((t) => prompt.includes(t)),
 			promptWarnsUnwired: prompt.includes('do nothing unwired')
 		};
@@ -733,7 +733,7 @@ h.run(async () => {
 	);
 	h.check(
 		aiView.promptNames.length === 4 && aiView.promptWarnsUnwired,
-		`the system prompt names them AND warns they do nothing unwired — the "usually OMIT edges" rule is actively wrong for these (${JSON.stringify(aiView.promptNames)})`
+		`the system prompt names them AND warns they do nothing unwired — the "no wire lines is the normal case" rule is actively wrong for these (${JSON.stringify(aiView.promptNames)})`
 	);
 
 	// the executor, through the real dispatcher: a latch wired from an On Click
@@ -745,11 +745,7 @@ h.run(async () => {
 		await new Promise((r) => setTimeout(r, 400));
 		const res = await s.aiTools.executeAiTool('create_flow_nodes', {
 			graph: 'scene',
-			nodes: [
-				{ ref: 'c', type: 'onclick' },
-				{ ref: 'l', type: 'latch', data: { initial: false } }
-			],
-			edges: [{ from: 'c', to: 'l', toHandle: 'set' }]
+			text: 'c = onclick\nl = latch {initial: false}\nc -> l.set'
 		});
 		await new Promise((r) => setTimeout(r, 600));
 		let nodes, edges;
@@ -779,7 +775,7 @@ h.run(async () => {
 		await new Promise((r) => setTimeout(r, 400));
 		const res = await s.aiTools.executeAiTool('create_flow_nodes', {
 			graph: 'scene',
-			nodes: [{ type: 'flipflop' }, { type: 'wait' }, { type: 'one shot' }, { type: 'steps' }]
+			text: 'a = flipflop\nb = wait\nc = One-Shot\nd = steps'
 		});
 		await new Promise((r) => setTimeout(r, 500));
 		let nodes;
@@ -788,7 +784,7 @@ h.run(async () => {
 	});
 	h.check(
 		['latch', 'delay', 'once', 'sequence'].every((t) => aliased.types.includes(t)),
-		`flipflop/wait/"one shot"/steps all normalize home — including the whitespace flattening (${JSON.stringify(aliased.types)})`
+		`flipflop/wait/One-Shot/steps all normalize home, case and hyphen folded (${JSON.stringify(aliased.types)})`
 	);
 
 	// ---- 13. TWO PEERS: one stamp, the same state ---------------------------

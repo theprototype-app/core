@@ -55,14 +55,12 @@ const TEMPLATE_FILES = [
 	'water-works',
 	// 73 AI6: the 1.55 starter — three objects in your own GLSL
 	'shader-garden',
-	// 85a-int: the 1.56 starter — a plain room for the agent's shape, look and undo tools
-	'agent-workshop',
+	// 2.0 (TEMP-12): the one place to start with the AI (took over from agent-workshop and game-plot)
+	'ai-starter',
 	// 94-int: the 1.57 starter — a tiny game set up for sharing (no module, no pack: its play link starts fast)
 	'topple-tower',
 	// 68-int: the 1.58 starter — a stage that keeps moving and a camera to film it with
 	'film-set',
-	// 85b-int: the 1.60 starter — an empty plot for the agent's world, HUD, sky and game-check tools
-	'game-plot',
 	// 1.61: 3D text
 	'text-sign',
 	// 1.63: the pro look

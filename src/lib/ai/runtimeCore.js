@@ -190,6 +190,8 @@ export function validateScene(w) {
 		if (
 			w.isObjectEffect?.(n.type) &&
 			!(n.type === 'script' && Array.isArray(n.data?.outputs) && n.data.outputs.length) &&
+			// a library instance holds no `outputs` of its own (they are its module's): wired onward, it is a value
+			!(n.type === 'script' && typeof n.data?.use === 'string' && n.data.use && ix.out(n.id).length) &&
 			(!n.__graph || n.__graph === 'scene') &&
 			!(typeof n.data?.target === 'string' && n.data.target && n.data.target !== '-None-') &&
 			!ix.out(n.id).some((/** @type {any} */ e) => {

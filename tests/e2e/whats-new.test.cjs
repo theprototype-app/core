@@ -114,7 +114,9 @@ h.run(async () => {
 			bullets: sections[0]?.querySelectorAll('li').length ?? 0
 		};
 	});
-	h.check(folds.count >= 4, `RW: one foldable section per release (${folds.count})`);
+	// From 2.0 the app ships only the 2.x releases plus an "Older releases" link section (changelogTrim.js),
+	// so the first 2.x build shows two sections; a 1.x build kept three releases and the link.
+	h.check(folds.count >= 2, `RW: one foldable section per release (${folds.count})`);
 	h.check(
 		folds.open[0] === true && folds.open.slice(1).every((o) => o === false),
 		`RW: the newest release is open, the rest folded (${JSON.stringify(folds.open)})`

@@ -22,6 +22,9 @@ process.on('exit', (c) => c && process.kill(process.pid, 'SIGKILL'));
 const SCENES_REPO = [path.resolve(__dirname, '../../../theprototype.app-scenes'), path.resolve(__dirname, '../../../scenes')].find((p) => fs.existsSync(p));
 const SLUG = process.env.PLAY_SLUG || 'stars-room';
 const oldScene = (() => {
+	// the published 1.96 file first: the scenes checkout holds the 2.0 re-save, which is not an old scene any more
+	const kept = path.join(__dirname, '..', 'fixtures', 'builtin-1.96', 'games', SLUG, 'scene.tpscene');
+	if (!process.env.PLAY_SLUG && fs.existsSync(kept)) return kept;
 	const dir = process.env.SHELL_SCENES_DIR;
 	const p = dir ? path.join(dir, SLUG, 'scene.tpscene') : SCENES_REPO && path.join(SCENES_REPO, 'games', SLUG, 'scene.tpscene');
 	return p && fs.existsSync(p) ? p : null;

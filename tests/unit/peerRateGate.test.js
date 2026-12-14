@@ -147,6 +147,40 @@ describe('new objects and the edit limit, decided by the receiver', () => {
 		noteSentEdit({ type: 'move', uuid: 'stream' }); // not an edit that can be refused for a lock... or is not a string uuid
 		noteSentEdit({ type: 'name', uuid: 5 });
 	});
+	it('the answer to our edit is bounded: a chain of healed Groups stops at the count, and never outlives our edit', () => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		try {
+			const conn = peerOf();
+			left(conn);
+			noteSentEdit({ type: 'move', uuid: 'root1' });
+			let free = 0;
+			let parent = 'root1';
+			for (let i = 0; i < 1000; i++) {
+				if (admitRate(conn, 'group', { type: 'group', uuid: 'c' + i, pos: [0, 0, 0], groupparent: parent, override: true })) free++;
+				parent = 'c' + i;
+			}
+			expect(free).toBe(64);
+			// a child healed late does not move the window: it ends 10 s after the edit we sent
+			const late = peerOf();
+			noteSentEdit({ type: 'move', uuid: 'root2' });
+			vi.advanceTimersByTime(9000);
+			left(late);
+			expect(admitRate(late, 'group', { type: 'group', uuid: 'd1', pos: [0, 0, 0], groupparent: 'root2', override: true })).toBe(true);
+			vi.advanceTimersByTime(1500);
+			left(late);
+			expect(admitRate(late, 'group', { type: 'group', uuid: 'd2', pos: [0, 0, 0], groupparent: 'd1', override: true })).toBe(false);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+	it('a refused announcement adds nothing and keeps what was already open', () => {
+		const conn = peerOf();
+		expect(admitRate(conn, 'loading', { type: 'loading', count: 1, uuids: ['k1'] })).toBe(true);
+		left(conn);
+		expect(admitRate(conn, 'loading', { type: 'loading', count: 1, uuids: ['k2'] })).toBe(false);
+		expect(admitRate(conn, 'object', obj('k1'))).toBe(true);
+		expect(admitRate(conn, 'object', obj('k2'))).toBe(false);
+	});
 	it('the host is not counted, and limits off counts nothing', () => {
 		const conn = peerOf();
 		sessionHost.set(conn.peer);

@@ -1,6 +1,6 @@
 // 71 TR7: the token buckets.
 import { describe, it, expect } from 'vitest';
-import { createRateLimiter, createSendPacer, createTransferBook, createdUuid, rateKind, RATE_PRESETS, LOAD_FREE, TRANSFER_MS } from '../../src/lib/peerRateLimit.js';
+import { createRateLimiter, createSendPacer, createTransferBook, createdUuid, rateKind, RATE_PRESETS, LOAD_FREE, TRANSFER_MS, UNDO_CLEAR_MS } from '../../src/lib/peerRateLimit.js';
 
 const NORMAL = /** @type {NonNullable<typeof RATE_PRESETS.normal>} */ (RATE_PRESETS.normal);
 const STRICT = /** @type {NonNullable<typeof RATE_PRESETS.strict>} */ (RATE_PRESETS.strict);
@@ -154,6 +154,25 @@ describe('the transfers a receiver expects (createTransferBook)', () => {
 		let free = 2;
 		for (let i = 0; i < 500; i++) if (book.covers('p', obj('k' + i, { groupuuid: 'root' }))) free++;
 		expect(free).toBe(4 * 1 + 64);
+	});
+	it('the 64 loose places come once per open transfer, not once per announcement', () => {
+		const book = createTransferBook(() => 0);
+		for (let i = 0; i < 10; i++) {
+			book.announce('p', ['r' + i]);
+			expect(book.covers('p', obj('r' + i))).toBe(true);
+		}
+		let free = 0;
+		for (let i = 0; i < 2000; i++) if (book.covers('p', obj('k' + i, { groupuuid: 'r' + (i % 10) }))) free++;
+		expect(free).toBe(4 * 10 + 64);
+	});
+	it('the Undo of a Clear is open briefly; an accepted load as long as a transfer', () => {
+		let t = 0;
+		const book = createTransferBook(() => t);
+		book.load('u', 50);
+		book.load('a');
+		t = UNDO_CLEAR_MS + 1;
+		expect(book.covers('u', obj('x'))).toBe(false);
+		expect(book.covers('a', obj('y'))).toBe(true);
 	});
 	it('a record with no readable uuid takes one announced place', () => {
 		const book = createTransferBook(() => 0);

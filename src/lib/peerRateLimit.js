@@ -59,18 +59,20 @@ export const TRANSFER_MS = 600000;
 export const TRANSFER_MAX = 100000;
 /** new objects an accepted scene load may bring (one message per top-level object) */
 export const LOAD_FREE = 20000;
+/** how long the Undo of a peer's Clear may put objects back uncounted (the Undo is offered for a few seconds) */
+export const UNDO_CLEAR_MS = 60000;
 
 /**
  * THE RECEIVER'S BOOK OF TRANSFERS IT EXPECTS, per peer. A new object counts as an edit unless it is in here:
  *  - announced: the peer's `loading` line listed its uuid (a shared or imported scene, the answer to our
  *    `getobjects`, a replaced model). What sits under a listed object (a mesh's own children, which the list never
- *    names) rides with it, up to four per listed uuid plus 64.
+ *    names) rides with it, up to four per listed uuid, plus 64 once per open transfer.
  *  - load: a scene load we accepted from this peer (it sends one object per top-level entry, no list).
  * An announcement nobody asked for costs its sender one edit (peerRateGate.admitRate).
  * @param {() => number} [now]
  */
 export function createTransferBook(now = Date.now) {
-	/** @type {Map<string, {pending: Set<string>, members: Set<string>, kids: number, loose: number, until: number}>} */
+	/** @type {Map<string, {pending: Set<string>, members: Set<string>, kids: number, based: boolean, loose: number, looseUntil: number, until: number}>} */
 	const open = new Map();
 	const rowOf = (/** @type {string} */ peerId) => {
 		const row = open.get(peerId);
@@ -82,7 +84,7 @@ export function createTransferBook(now = Date.now) {
 		if (!row) {
 			// a peer id is whatever a dialler says: forget the oldest rather than grow without bound
 			if (open.size >= 64) open.delete(/** @type {string} */ (open.keys().next().value));
-			row = { pending: new Set(), members: new Set(), kids: 0, loose: 0, until: 0 };
+			row = { pending: new Set(), members: new Set(), kids: 0, based: false, loose: 0, looseUntil: 0, until: 0 };
 			open.set(peerId, row);
 		}
 		row.until = now() + TRANSFER_MS;
@@ -102,12 +104,16 @@ export function createTransferBook(now = Date.now) {
 					added++;
 				}
 			}
-			row.kids = Math.min(TRANSFER_MAX, row.kids + 4 * added + 64);
+			// the 64 loose places come once per open transfer, not once per announcement
+			row.kids = Math.min(TRANSFER_MAX, row.kids + 4 * added + (row.based ? 0 : 64));
+			row.based = true;
 		},
 		/** we accepted a scene load from this peer, and it began @param {string} peerId @param {number} [count] */
-		load(peerId, count = LOAD_FREE) {
+		load(peerId, count) {
 			const row = fresh(peerId);
-			row.loose = Math.max(row.loose, Math.min(LOAD_FREE, Math.max(0, Number(count) || 0)));
+			row.loose = Math.max(row.loose, Math.min(LOAD_FREE, Math.max(0, Number(count ?? LOAD_FREE) || 0)));
+			// an accepted load stays open as long as a transfer; the Undo of a Clear (a count) only briefly
+			row.looseUntil = Math.max(row.looseUntil, now() + (count === undefined ? TRANSFER_MS : UNDO_CLEAR_MS));
 		},
 		/** Is this creation part of a transfer we expect from this peer? Spends its place when it is.
 		 * @param {string} peerId @param {any} msg @returns {boolean} */
@@ -130,7 +136,7 @@ export function createTransferBook(now = Date.now) {
 				row.pending.delete(/** @type {string} */ (row.pending.values().next().value));
 				return true;
 			}
-			if (row.loose > 0) {
+			if (row.loose > 0 && now() <= row.looseUntil) {
 				row.loose--;
 				return true;
 			}

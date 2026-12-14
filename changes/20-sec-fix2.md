@@ -1,1 +1,2 @@
 - [fix] Every new object a peer sends counts toward its edit rate. What your device expects is still not counted: the scene you get when you join or follow the room, an announced import or shared scene, a scene load you accepted, and the copy a peer sends back when it holds the object you edited.
+- [fix] The copy a peer sends back for an object you edited is free only for a short time and a limited count, and a free reply cannot extend its own time window. The Undo of a peer's Clear is free for one minute.

@@ -129,6 +129,13 @@ describe('new objects and the edit limit, decided by the receiver', () => {
 		expect(pass(conn, (i) => obj('s' + i), 3000)).toBe(3000);
 		expect(left(conn)).toBe(BURST);
 	});
+	it('free: the Undo of a clear puts back what the clear took away here, and no more', () => {
+		const conn = peerOf();
+		noteLoadAccepted(conn.peer, 900); // this device held 900 objects when that peer cleared the scene
+		expect(pass(conn, (i) => obj('u' + i), 900)).toBe(900);
+		expect(left(conn)).toBe(BURST);
+		expect(pass(conn, (i) => obj('v' + i), 50)).toBe(0); // past what was cleared: counted (the bucket is empty)
+	});
 	it("free: the answer to our own refused edit (the holder's copy, with its children); not another object's", () => {
 		const conn = peerOf();
 		left(conn); // empty: anything counted is refused

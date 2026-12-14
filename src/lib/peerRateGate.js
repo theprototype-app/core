@@ -37,9 +37,11 @@ export function noteSentEdit(payload) {
 	sentEdits.set(uuid, Date.now());
 }
 
-/** the scene load this device accepted from that peer has begun (its `clearscene` arrived) @param {string} peerId */
-export function noteLoadAccepted(peerId) {
-	if (peerId) book.load(peerId);
+/** The scene load this device accepted from that peer has begun (its `clearscene` arrived): up to LOAD_FREE new
+ * objects. With `count`: the peer cleared the scene on its own, and may put that many back (its Undo of the clear).
+ * @param {string} peerId @param {number} [count] */
+export function noteLoadAccepted(peerId, count) {
+	if (peerId) book.load(peerId, count);
 }
 
 /** @param {any} msg the answer to an edit of ours: an `override` copy of the object we named, and what sits under it */

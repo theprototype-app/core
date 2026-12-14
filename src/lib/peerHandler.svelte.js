@@ -993,8 +993,9 @@ const APPLY = {
 		applyRemoteDuplicate(data.sourceUuid, data.uuids, data.name, data.pos, data.transient, data.shareMaterial);
 	},
 	clearscene(self, conn, data, dispatch) {
+		const held = localSceneCount(); // what this peer may put back uncounted (its Undo of the clear)
 		applyClearScene(conn.peer);
-		noteSceneClearedBy(conn.peer); // 141.186: a proposal's load arrived, its accept is settled
+		noteSceneClearedBy(conn.peer, held); // 141.186: a proposal's load arrived, its accept is settled
 	},
 	delete(self, conn, data, dispatch) {
 		deleteObject(data.uuid);

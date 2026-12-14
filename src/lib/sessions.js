@@ -2955,10 +2955,12 @@ async function applyAcceptedProposal(proposal) {
 }
 
 /** 141.186 row 3: a peer cleared the scene (the proposer's load is arriving): an accept open for that peer's
- * proposal is settled, and its backup stays. @param {string} link */
-export function noteSceneClearedBy(link) {
+ * proposal is settled, and its backup stays. @param {string} link @param {number} [held] objects this device held before the clear */
+export function noteSceneClearedBy(link, held = 0) {
 	// the load this device accepted: its objects are expected, not that peer's edits (peerRateGate.js)
 	if (proposalLoadArrived(link)) noteLoadAccepted(link);
+	// a clear nobody proposed: its Undo puts back at most what it took away here
+	else if (held > 0) noteLoadAccepted(link, held);
 }
 
 /** Proposer side: collect answers, apply when everyone accepted.

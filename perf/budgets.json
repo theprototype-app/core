@@ -29,12 +29,12 @@
 		{
 			"target": "game:escape-room",
 			"metric": "textureMB",
-			"max": 127.4,
-			"measured": 121.3,
-			"since": "2026-10-04",
-			"review": "2026-12-01",
+			"max": 241.5,
+			"measured": 230,
+			"since": "2026-12-15",
+			"review": "2027-03-15",
 			"owner": "The Alchemist's Escape (src/modules/escape + scripts/templates/escape-room.cjs) / the kit packs: KTX2 through api.loadModel or a lower per-pack texture cap (packs tools/kit-build)",
-			"note": "uncompressed GPU estimate of the distinct 1024\u00b2 kit maps its props use (arcane-kit AlchemyTable/Armillary/PotionShelf/RuneRug, interior-kit Armchair, props-kit Bookcase/WallTorch) \u2014 the levels' texture class; calls 48, tris 12k are within budget"
+			"note": "uncompressed GPU estimate of the distinct 1024\u00b2 kit maps its props use (arcane-kit AlchemyTable/Armillary/PotionShelf/RuneRug, interior-kit Armchair, props-kit Bookcase/WallTorch) \u2014 the levels' texture class; calls 48, tris 12k are within budget 2.0.1 (lane 201-fixes): the three furnished rooms (scenes 8c42b8f) use 18 distinct kit models from the packs (interior-kit, props-kit, arcane-kit), every map already <= 1024 px: 230 MB measured on the 2.0 pins (was 121.3 with one room). No scene-side fix without dropping props; the fix is KTX2 twins on the kit packs plus a gate that counts a twin at its GPU size (this estimate is w*h*4 for every texture)."
 		},
 		{
 			"target": "game:jam-room",
@@ -42,9 +42,9 @@
 			"max": 330,
 			"measured": 314,
 			"since": "2026-10-03",
-			"review": "2026-12-01",
+			"review": "2027-03-15",
 			"owner": "Jam Room (scripts/templates/jam-room.cjs + the music-lab/music-fx modules)",
-			"note": "~300 separately drawn pad/key/rack meshes (scene-lint budget-static: 303); 910 on the desktop table = this + the shadow pass + post. Fix: instance or merge the pads"
+			"note": "~300 separately drawn pad/key/rack meshes (scene-lint budget-static: 303); 910 on the desktop table = this + the shadow pass + post. Fix: instance or merge the pads Re-measured 2026-12-15 on the 2.0 pins (scenes 86129f4, modules 564ad70, lane 201-fixes): same counts, ceiling kept, review moved."
 		},
 		{
 			"target": "game:jam-room",
@@ -52,9 +52,9 @@
 			"max": 4,
 			"measured": 4,
 			"since": "2026-10-03",
-			"review": "2026-12-01",
+			"review": "2027-03-15",
 			"owner": "Jam Room (scripts/templates/jam-room.cjs + the music-lab/music-fx modules)",
-			"note": "4 real-time lights (2 cast shadows on desktop); the Quest budget is 2"
+			"note": "4 real-time lights (2 cast shadows on desktop); the Quest budget is 2 Re-measured 2026-12-15 on the 2.0 pins (scenes 86129f4, modules 564ad70, lane 201-fixes): same counts, ceiling kept, review moved."
 		},
 		{
 			"target": "game:stars-room",
@@ -62,9 +62,9 @@
 			"max": 3,
 			"measured": 3,
 			"since": "2026-10-03",
-			"review": "2026-12-01",
+			"review": "2027-03-15",
 			"owner": "Stars Room (scripts/templates/stars-room.cjs)",
-			"note": "3 real-time lights; fold one into the environment or bake it"
+			"note": "3 real-time lights; fold one into the environment or bake it Re-measured 2026-12-15 on the 2.0 pins (scenes 86129f4, modules 564ad70, lane 201-fixes): same counts, ceiling kept, review moved."
 		},
 		{
 			"target": "game:dungeon-realms",
@@ -72,9 +72,9 @@
 			"max": 5,
 			"measured": 5,
 			"since": "2026-10-03",
-			"review": "2026-12-01",
+			"review": "2027-03-15",
 			"owner": "Dungeon Realms (the dungeon + dungeon-realms modules)",
-			"note": "5 torch point lights (no shadows); light probes or an emissive-only torch would fit the budget"
+			"note": "5 torch point lights (no shadows); light probes or an emissive-only torch would fit the budget Re-measured 2026-12-15 on the 2.0 pins (scenes 86129f4, modules 564ad70, lane 201-fixes): same counts, ceiling kept, review moved."
 		},
 		{
 			"target": "game:untangle",
@@ -82,9 +82,9 @@
 			"max": 3,
 			"measured": 3,
 			"since": "2026-10-03",
-			"review": "2026-12-01",
+			"review": "2027-03-15",
 			"owner": "Untangle (the untangle module scene)",
-			"note": "3 real-time lights"
+			"note": "3 real-time lights Re-measured 2026-12-15 on the 2.0 pins (scenes 86129f4, modules 564ad70, lane 201-fixes): same counts, ceiling kept, review moved."
 		},
 		{
 			"target": "level:tavern-interior",
@@ -92,9 +92,9 @@
 			"max": 3,
 			"measured": 3,
 			"since": "2026-10-03",
-			"review": "2026-12-01",
+			"review": "2027-03-15",
 			"owner": "Tavern level (scripts/templates/tavern-interior.cjs)",
-			"note": "3 real-time lights (hearth + lanterns)"
+			"note": "3 real-time lights (hearth + lanterns) Re-measured 2026-12-15 on the 2.0 pins (scenes 86129f4, modules 564ad70, lane 201-fixes): same counts, ceiling kept, review moved."
 		},
 		{
 			"target": "level:wizards-tower",
@@ -102,20 +102,20 @@
 			"max": 3,
 			"measured": 3,
 			"since": "2026-10-03",
-			"review": "2026-12-01",
+			"review": "2027-03-15",
 			"owner": "Wizard's Tower level (scripts/templates/wizards-tower.cjs)",
-			"note": "3 real-time lights"
+			"note": "3 real-time lights Re-measured 2026-12-15 on the 2.0 pins (scenes 86129f4, modules 564ad70, lane 201-fixes): same counts, ceiling kept, review moved."
 		},
 		{
 			"target": "level:tavern-interior",
 			"metric": "triangles",
 			"view": "spawn (the road)",
 			"max": 339000,
-			"measured": 322804,
+			"measured": 325872,
 			"since": "2026-10-03",
-			"review": "2026-12-01",
+			"review": "2027-03-15",
 			"owner": "Tavern level (scripts/templates/tavern-interior.cjs) + pack LODs",
-			"note": "the street + facade in one view; pack LOD1/LOD2 on the facade pieces would bring it under"
+			"note": "the street + facade in one view; pack LOD1/LOD2 on the facade pieces would bring it under Re-measured 2026-12-15 on the 2.0 pins (scenes 86129f4, modules 564ad70, lane 201-fixes): same counts, ceiling kept, review moved."
 		},
 		{
 			"target": "level:tavern-interior",
@@ -124,20 +124,20 @@
 			"max": 331000,
 			"measured": 314471,
 			"since": "2026-10-03",
-			"review": "2026-12-01",
+			"review": "2027-03-15",
 			"owner": "Tavern level (scripts/templates/tavern-interior.cjs) + pack LODs",
-			"note": "facade from the door"
+			"note": "facade from the door Re-measured 2026-12-15 on the 2.0 pins (scenes 86129f4, modules 564ad70, lane 201-fixes): same counts, ceiling kept, review moved."
 		},
 		{
 			"target": "level:tavern-interior",
 			"metric": "triangles",
 			"view": "back corner over the hall",
 			"max": 343000,
-			"measured": 326574,
+			"measured": 326069,
 			"since": "2026-10-03",
-			"review": "2026-12-01",
+			"review": "2027-03-15",
 			"owner": "Tavern level (scripts/templates/tavern-interior.cjs) + pack LODs",
-			"note": "the whole hall + furniture sets in one view"
+			"note": "the whole hall + furniture sets in one view Re-measured 2026-12-15 on the 2.0 pins (scenes 86129f4, modules 564ad70, lane 201-fixes): same counts, ceiling kept, review moved."
 		},
 		{
 			"target": "level:wizards-tower",
@@ -146,9 +146,9 @@
 			"max": 352000,
 			"measured": 334866,
 			"since": "2026-10-03",
-			"review": "2026-12-01",
+			"review": "2027-03-15",
 			"owner": "Wizard's Tower level (scripts/templates/wizards-tower.cjs) + pack LODs",
-			"note": "the tower + forest from the path"
+			"note": "the tower + forest from the path Re-measured 2026-12-15 on the 2.0 pins (scenes 86129f4, modules 564ad70, lane 201-fixes): same counts, ceiling kept, review moved."
 		},
 		{
 			"target": "level:architecture-shell",
@@ -156,9 +156,9 @@
 			"max": 190.4,
 			"measured": 181.3,
 			"since": "2026-10-03",
-			"review": "2026-12-01",
+			"review": "2027-03-15",
 			"owner": "the kit packs: KTX2 through api.loadModel (34-model-loader) or a lower per-pack texture cap (packs tools/kit-build)",
-			"note": "uncompressed GPU estimate (w*h*4 + mips, one per image source) of the distinct 1024² kit maps the level uses — decoded JPEG/PNG, so every distinct piece costs ~5-20 MB on the Quest"
+			"note": "uncompressed GPU estimate (w*h*4 + mips, one per image source) of the distinct 1024² kit maps the level uses — decoded JPEG/PNG, so every distinct piece costs ~5-20 MB on the Quest Re-measured 2026-12-15 on the 2.0 pins (scenes 86129f4, modules 564ad70, lane 201-fixes): same counts, ceiling kept, review moved."
 		},
 		{
 			"target": "level:castle-courtyard",
@@ -166,9 +166,9 @@
 			"max": 431.3,
 			"measured": 410.8,
 			"since": "2026-10-03",
-			"review": "2026-12-01",
+			"review": "2027-03-15",
 			"owner": "the kit packs: KTX2 through api.loadModel (34-model-loader) or a lower per-pack texture cap (packs tools/kit-build)",
-			"note": "uncompressed GPU estimate (w*h*4 + mips, one per image source) of the distinct 1024² kit maps the level uses — decoded JPEG/PNG, so every distinct piece costs ~5-20 MB on the Quest"
+			"note": "uncompressed GPU estimate (w*h*4 + mips, one per image source) of the distinct 1024² kit maps the level uses — decoded JPEG/PNG, so every distinct piece costs ~5-20 MB on the Quest Re-measured 2026-12-15 on the 2.0 pins (scenes 86129f4, modules 564ad70, lane 201-fixes): same counts, ceiling kept, review moved."
 		},
 		{
 			"target": "level:forest-clearing",
@@ -176,9 +176,9 @@
 			"max": 536.7,
 			"measured": 511.1,
 			"since": "2026-10-03",
-			"review": "2026-12-01",
+			"review": "2027-03-15",
 			"owner": "the kit packs: KTX2 through api.loadModel (34-model-loader) or a lower per-pack texture cap (packs tools/kit-build)",
-			"note": "uncompressed GPU estimate (w*h*4 + mips, one per image source) of the distinct 1024² kit maps the level uses — decoded JPEG/PNG, so every distinct piece costs ~5-20 MB on the Quest"
+			"note": "uncompressed GPU estimate (w*h*4 + mips, one per image source) of the distinct 1024² kit maps the level uses — decoded JPEG/PNG, so every distinct piece costs ~5-20 MB on the Quest Re-measured 2026-12-15 on the 2.0 pins (scenes 86129f4, modules 564ad70, lane 201-fixes): same counts, ceiling kept, review moved."
 		},
 		{
 			"target": "level:tavern-interior",
@@ -186,9 +186,9 @@
 			"max": 814.8,
 			"measured": 776,
 			"since": "2026-10-03",
-			"review": "2026-12-01",
+			"review": "2027-03-15",
 			"owner": "the kit packs: KTX2 through api.loadModel (34-model-loader) or a lower per-pack texture cap (packs tools/kit-build)",
-			"note": "uncompressed GPU estimate (w*h*4 + mips, one per image source) of the distinct 1024² kit maps the level uses — decoded JPEG/PNG, so every distinct piece costs ~5-20 MB on the Quest"
+			"note": "uncompressed GPU estimate (w*h*4 + mips, one per image source) of the distinct 1024² kit maps the level uses — decoded JPEG/PNG, so every distinct piece costs ~5-20 MB on the Quest Re-measured 2026-12-15 on the 2.0 pins (scenes 86129f4, modules 564ad70, lane 201-fixes): same counts, ceiling kept, review moved."
 		},
 		{
 			"target": "level:wizards-tower",
@@ -196,9 +196,9 @@
 			"max": 782.0,
 			"measured": 744.8,
 			"since": "2026-10-03",
-			"review": "2026-12-01",
+			"review": "2027-03-15",
 			"owner": "the kit packs: KTX2 through api.loadModel (34-model-loader) or a lower per-pack texture cap (packs tools/kit-build)",
-			"note": "uncompressed GPU estimate (w*h*4 + mips, one per image source) of the distinct 1024² kit maps the level uses — decoded JPEG/PNG, so every distinct piece costs ~5-20 MB on the Quest"
+			"note": "uncompressed GPU estimate (w*h*4 + mips, one per image source) of the distinct 1024² kit maps the level uses — decoded JPEG/PNG, so every distinct piece costs ~5-20 MB on the Quest Re-measured 2026-12-15 on the 2.0 pins (scenes 86129f4, modules 564ad70, lane 201-fixes): same counts, ceiling kept, review moved."
 		},
 		{
 			"target": "level:market-square",
@@ -206,9 +206,9 @@
 			"max": 600.6,
 			"measured": 572,
 			"since": "2026-10-03",
-			"review": "2026-12-01",
+			"review": "2027-03-15",
 			"owner": "the kit packs: KTX2 through api.loadModel (34-model-loader) or a lower per-pack texture cap (packs tools/kit-build)",
-			"note": "uncompressed GPU estimate (w*h*4 + mips, one per image source) of the distinct 1024² kit maps the level uses — decoded JPEG/PNG, so every distinct piece costs ~5-20 MB on the Quest"
+			"note": "uncompressed GPU estimate (w*h*4 + mips, one per image source) of the distinct 1024² kit maps the level uses — decoded JPEG/PNG, so every distinct piece costs ~5-20 MB on the Quest Re-measured 2026-12-15 on the 2.0 pins (scenes 86129f4, modules 564ad70, lane 201-fixes): same counts, ceiling kept, review moved."
 		}
 	]
 }

@@ -43,7 +43,7 @@
 	 *
 	 * 105-slots: `menu` = a function returning the section's own ⋯ menu items (the shared ContextMenu shape) — a panel
 	 * section then shows a ⋯ button at the end of its header. Absent (every other section): the header is unchanged.
-	 * @type {{label?: string, aliases?: string[], collapsible?: boolean, open?: boolean, closed?: boolean, variant?: 'legacy'|'card'|'panel', badge?: string, note?: string, children?: any, clip?: any, menu?: (() => any[]) | null}}
+	 * @type {{label?: string, aliases?: string[], collapsible?: boolean, open?: boolean, closed?: boolean, variant?: 'legacy'|'card'|'panel', badge?: string, note?: string, children?: any, clip?: any, menu?: (() => any[]) | null, help?: string}}
 	 */
 	let {
 		label = '',

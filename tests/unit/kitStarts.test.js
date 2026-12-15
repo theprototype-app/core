@@ -93,11 +93,11 @@ describe('kit.starts', () => {
 		expect(normalizeStartRef({ position: [100000.5, 0, 0] })).toBe(null);
 		expect(normalizeStartRef({ position: [0, -1e300, 0] })).toBe(null);
 		expect(normalizeStartRef({ position: [0, 0, Infinity] })).toBe(null);
-		const w = normalizeStartRef({ position: [0, 0, 0], yaw: 3 * Math.PI + 0.25 });
-		expect(w.yaw).toBeCloseTo(-Math.PI + 0.25, 9);
-		expect(normalizeStartRef({ position: [0, 0, 0], yaw: -Math.PI }).yaw).toBe(Math.PI);
-		expect(normalizeStartRef({ position: [0, 0, 0], yaw: 1e12 }).yaw).toBeGreaterThanOrEqual(-Math.PI);
-		expect(Math.abs(normalizeStartRef({ position: [0, 0, 0], yaw: -1e12 }).yaw)).toBeLessThanOrEqual(Math.PI);
+		const yawOf = (/** @type {any} */ v) => /** @type {any} */ (normalizeStartRef(v))?.yaw;
+		expect(yawOf({ position: [0, 0, 0], yaw: 3 * Math.PI + 0.25 })).toBeCloseTo(-Math.PI + 0.25, 9);
+		expect(yawOf({ position: [0, 0, 0], yaw: -Math.PI })).toBe(Math.PI);
+		expect(yawOf({ position: [0, 0, 0], yaw: 1e12 })).toBeGreaterThanOrEqual(-Math.PI);
+		expect(Math.abs(yawOf({ position: [0, 0, 0], yaw: -1e12 }))).toBeLessThanOrEqual(Math.PI);
 		// through the op: a far start is refused and the player's existing start is kept
 		starts().setStart({ position: [1, 2, 3] }, 'peer-far');
 		const res = starts().setStart({ position: [1e9, 0, 0] }, 'peer-far');

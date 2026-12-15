@@ -257,7 +257,7 @@ async function placeSpawnTool(args) {
 	}
 	const startsAfter = normalizeStarts(/** @type {any} */ (get(scenePhysicsState_)).play?.starts);
 	const rule = rulePlan.points.length || rulePlan.starts ? { starts: startsAfter, startPoints: startPointRows() } : {};
-	if (ruleOnly) return { updated: [{ starts: true, ok: true }], ...rule, note: 'Start rule ' + startsAfter.rule + ': ' + rule.startPoints.length + ' start point(s).' + (startsAfter.rule === 'ring' ? ' Under ring, players start around the spawn; slots / random / team deal them onto the start points.' : '') };
+	if (ruleOnly) return { updated: [{ starts: true, ok: true }], ...rule, note: 'Start rule ' + startsAfter.rule + ': ' + (rule.startPoints ?? []).length + ' start point(s).' + (startsAfter.rule === 'ring' ? ' Under ring, players start around the spawn; slots / random / team deal them onto the start points.' : '') };
 	return plan.spawn
 		? { updated: [{ spawn: true, ok: true }], spawn: plan.spawn, ...rule, note: 'Play starts here, facing yaw ' + plan.spawn.yaw + ' rad (0 faces -Z).' }
 		: { updated: [{ spawn: true, ok: true }], spawn: null, ...rule, note: 'No spawn: Play starts where the editor camera is.' };

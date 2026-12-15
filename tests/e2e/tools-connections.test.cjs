@@ -14,6 +14,7 @@
 // Run: APP_URL=https://theprototype.app:5442/ npm run e2e -- tools-connections
 const h = require('./helpers.cjs');
 const { AxeBuilder } = require('@axe-core/playwright');
+const { startMockOpenAi } = require('./mockOpenAi.cjs');
 
 const GET = `(s) => { let v; s.subscribe((x) => (v = x))(); return v; }`;
 
@@ -246,6 +247,35 @@ h.run(async () => {
 	});
 	t = await runTest(comfyDom);
 	h.check(t.startsWith('✗') && /workflow/.test(t), `ComfyUI without a workflow: ✗ says so (${t})`);
+	// keyed-fetch-redirects: a mesh provider whose server answers with a redirect to another origin.
+	// The Test carries the key, so it stops there: "Redirect refused", and nothing reaches the other address.
+	const other = await startMockOpenAi();
+	const hop = await startMockOpenAi({ redirectTo: `https://localhost:${other.port}/ok` });
+	await page.evaluate((base) => {
+		window.__tp.test.v1.meshProviders.addMeshProvider({ kind: 'meshy', label: 'Hop mock', baseUrl: base, apiKey: 'msy-e2e-secret' });
+	}, `https://localhost:${hop.port}/redirect`);
+	await page.waitForTimeout(200);
+	const hopDom = await page.evaluate(() => {
+		const r = [...document.querySelectorAll('[data-tool-row^="mesh:"]')].find((e) => /Hop mock/.test(e.textContent ?? ''));
+		return r?.id?.replace(/^tool-/, '') ?? '';
+	});
+	t = await runTest(hopDom);
+	h.check(t.startsWith('✗') && /Redirect refused: localhost:\d+ answered with a redirect/.test(t), `mesh Test with a key stops at a redirect and says so (${t})`);
+	h.check(!/Could not reach|HTTP \d|msy-e2e-secret/.test(t), '... not "Could not reach" or an HTTP status, and no key in the words');
+	h.check(
+		hop.requests.some((q) => q.method === 'GET' && q.headers.authorization === 'Bearer msy-e2e-secret'),
+		`... the keyed request reached the typed server (${hop.requests.map((q) => q.method + ' ' + q.path).join(', ')})`
+	);
+	h.check(other.requests.length === 0, `... and nothing reached the address redirected to (${other.requests.length} requests)`);
+	await page.evaluate(() => {
+		const st = window.__tp.test.v1.meshProviders;
+		let list;
+		st.meshProviders.subscribe((v) => (list = v))();
+		const hopRow = list.find((m) => m.label === 'Hop mock');
+		if (hopRow) st.removeMeshProvider(hopRow.id);
+	});
+	await hop.close();
+	await other.close();
 	await page.evaluate(
 		(o) => window.__tp.test.v1.aiProviders.updateAiProvider('p-good', { baseUrl: o + '/mock-ai/v1' }),
 		origin

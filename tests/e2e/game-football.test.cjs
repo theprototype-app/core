@@ -316,6 +316,33 @@ h.run(async () => {
 	const bSim = await simOf(B.page);
 	h.check(bSim.own === false && bSim.remote === A.id, `2.2b B entering play does NOT start a second simulation (${JSON.stringify(bSim)})`);
 	await h.eventually(() => snap(A.page), (s) => s?.authority === true, '2.3 A is the match authority');
+	// 201-football-live: live 2.0.0 never counted a goal (77/20) because the cloud roles made the ADMIN the kit
+	// authority over the peer stepping the physics: the rules behaviour ran on the admin and the module took goals only
+	// on its stepper. Open source has no roles, so with no plugin this suite fakes the live shape (B the admin, A an
+	// editor) on both peers; a cloud build keeps its real roles. Either way the rules must run where the sim steps.
+	const fakedRoles = await Promise.all(
+		[A, B].map((p) =>
+			p.page.evaluate(
+				({ admin }) => {
+					const rolesInfo = window.__tp.test.v1.cloudHooks.rolesInfo;
+					let cur;
+					rolesInfo.subscribe((v) => (cur = v))();
+					if (cur) return false;
+					const me = window.__tp.test.v1.kit.kitAuthorityFacts().me;
+					const roleOf = (id) => (id === admin ? 'admin' : 'editor');
+					rolesInfo.set({ myId: me, myRole: roleOf(me), amAdmin: me === admin, order: [], roleOf, setRole() {} });
+					return true;
+				},
+				{ admin: B.id }
+			)
+		)
+	);
+	console.log('  (roles) ' + (fakedRoles.every(Boolean) ? 'faked: B admin, A editor (no roles plugin)' : 'the build\'s own roles plugin'));
+	await h.eventually(
+		() => Promise.all([A, B].map((p) => p.page.evaluate(() => window.__tp.test.v1.kit.kitAuthorityId()))),
+		(ids) => ids[0] === A.id && ids[1] === A.id,
+		'2.3b the kit authority is A, the peer stepping the physics, on both peers (not the admin B)'
+	);
 	await h.eventually(() => screenOf(A.page), (v) => v === 'menu', '2.4 A sees the menu screen', 6000);
 	h.check(/FOOTBALL/.test(await hudText(A.page)) && /Join RED/.test(await hudText(A.page)), '2.5 the menu renders its title and the Join buttons');
 

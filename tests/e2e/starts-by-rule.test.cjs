@@ -284,7 +284,8 @@ h.run(async () => {
 		const n0 = await undos(A);
 		await A.page.locator('#physics-play-starts-rule-random').click();
 		await h.eventually(() => playBlock(A), (b) => b?.starts?.rule === 'random', '7.1 the Random press sets the rule', 10000);
-		h.check((await undos(A)) === n0 + 1, `7.1 one undo step (${n0} -> ${await undos(A)})`);
+		// a hand edit becomes its undo step when its burst seals (sceneSetupHistory handSeal), a moment after the write
+		await h.eventually(() => undos(A), (n) => n === n0 + 1, `7.1 one undo step (from ${n0})`, 10000);
 		for (const Q of [J0, P]) await h.eventually(() => playBlock(Q), (b) => b?.starts?.rule === 'random', `7.1 ${Q.id} holds the random rule`, 30000);
 		await undo(A);
 		h.check((await playBlock(A))?.starts?.rule === 'team', '7.1 one undo puts the team rule back: ' + short((await playBlock(A))?.starts));
@@ -297,7 +298,7 @@ h.run(async () => {
 		await P.page.locator('#physics-play-starts-teams').click();
 		await P.page.locator('[role="listbox"] [role="option"]', { hasText: '8 teams' }).click();
 		await h.eventually(() => playBlock(P), (b) => b?.starts?.teams === 8, '7.2 the phone picks 8 teams', 10000);
-		h.check((await undos(P)) === n1 + 1, `7.2 one undo step on the phone (${n1} -> ${await undos(P)})`);
+		await h.eventually(() => undos(P), (n) => n === n1 + 1, `7.2 one undo step on the phone (from ${n1})`, 10000);
 		await h.eventually(() => playBlock(A), (b) => b?.starts?.rule === 'team' && b?.starts?.teams === 8, '7.2 the host holds 8 teams', 30000);
 		await P.page.locator('#physics-play-starts-fall').click();
 		await h.eventually(() => playBlock(A), (b) => b?.starts && b.starts.fall === null, '7.2 the fall switch off reaches the host (fall null)', 30000);
@@ -321,7 +322,7 @@ h.run(async () => {
 			const rows = (await /** @type {any} */ (window).__tp.test.v1.objectMenu).buildObjectMenuItems(id).find((r) => r.label === 'Start point').children;
 			rows.find((r) => r.label === 'Team').children.find((k) => k.label === 'Team 7').action();
 		}, uuids['Start south east']);
-		h.check((await undos(A)) === n2 + 1, '7.3 Team 7 is one undo step');
+		await h.eventually(() => undos(A), (n) => n === n2 + 1, '7.3 Team 7 is one undo step', 10000);
 		for (const Q of [A, J0, P]) await h.eventually(() => marksOn(Q), (m) => m['Start south east']?.team === 7 && m['Start south east']?.order === 4, `7.3 ${Q.id} holds team 7 on the box (order kept)`, 30000);
 		await undo(A);
 		await h.eventually(() => marksOn(J0), (m) => m['Start south east']?.team === 2, '7.3 one undo gives team 2 back, on the peers too', 30000);

@@ -46,6 +46,29 @@ export class AiIdleTimeout extends Error {
 	}
 }
 
+/**
+ * provider-redirect: a request that carries the API key met a redirect and was not sent on (the key
+ * must not travel to an address the person did not type). Raised by ai/client.js `keyedFetch`.
+ */
+export class AiRedirectError extends Error {
+	/** @param {string} host the host that answered with the redirect */
+	constructor(host) {
+		super('AI request refused a redirect');
+		this.name = 'AiRedirectError';
+		this.host = host;
+	}
+}
+
+/** @param {string} [host] */
+export function redirectRefusedMessage(host) {
+	return (
+		'Redirect refused: ' +
+		(host || 'the server') +
+		' answered with a redirect to another address, and a request that carries your API key is not sent on.' +
+		' Set the base URL to the address it redirects to (check http or https, and the path).'
+	);
+}
+
 /** fix-batch-2 B3: every Test stage gives up after this long instead of "Testing…" forever */
 export const TEST_TIMEOUT_MS = 10000;
 
@@ -119,6 +142,7 @@ function describePlain(error, config) {
 				? ' — the connection stopped sending, so the request was ended; what arrived is kept. Send it again, or switch model.'
 				: ' — the server sent nothing at all (no text, no thinking). Send it again or switch model; a slow server can be given longer in Settings ▸ AI ▸ Stop after silence.')
 		);
+	if (error instanceof AiRedirectError) return redirectRefusedMessage(error.host);
 	if (error instanceof Error) {
 		if (error.name === 'AbortError') return 'Cancelled';
 		if (error.name === 'TimeoutError') return 'No answer within ' + TEST_TIMEOUT_MS / 1000 + ' s — the server is slow or unreachable';

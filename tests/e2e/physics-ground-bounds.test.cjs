@@ -86,7 +86,15 @@ h.run(async () => {
 	let [box] = await makeBoxes(page, [{ name: 'Dropper', pos: [0, 6, 0] }]);
 	await sp(page, 'sp.setScenePhysics({ ground: { enabled: true, height: 2 } })');
 	await run(page, 3500);
-	const restedAt = await yOf(page, box);
+	// a slow remote page simulates fewer steps per second, so 3.5 s may still be mid-fall: wait until the box stops moving
+	let restedAt = await yOf(page, box);
+	for (let i = 0; i < 40; i++) {
+		await page.waitForTimeout(500);
+		const next = await yOf(page, box);
+		const settled = Math.abs(next - restedAt) < 0.005;
+		restedAt = next;
+		if (settled) break;
+	}
 	h.check(
 		Math.abs(restedAt - 2.5) < 0.15,
 		'1.1 a 1m box dropped onto height 2 rests at 2.5 (got ' + restedAt.toFixed(3) + ')'

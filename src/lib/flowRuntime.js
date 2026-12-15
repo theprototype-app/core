@@ -5352,6 +5352,8 @@ export function poseStageDebug() {
 	return [...poseStage.keys()];
 }
 
+/** NODE-01: the locals applyAnimation hands a definition's `tick`, reused @type {import('./nodes/registry.js').TickLocals} */
+const tickLocals = { object: null, base: null, data: null, time: 0, ctx: null };
 /** NODE-01: the core types with a keyed runtime (sound, particle), palette order */
 const PAIR_TICKS = corePairTicks();
 
@@ -5432,7 +5434,13 @@ function applyAnimation(object, base, anim, time, ctx) {
 	// NODE-01: a core effect whose apply lives on its definition (`tick`, families/<group>.js)
 	const tick = nodeTickOf(anim.type);
 	if (tick) {
-		tick(anim, { object, base, data, time, ctx }, RT);
+		// one locals object, refilled per call: a tick reads it and never keeps it (no per-call allocation)
+		tickLocals.object = object;
+		tickLocals.base = base;
+		tickLocals.data = data;
+		tickLocals.time = time;
+		tickLocals.ctx = ctx;
+		tick(anim, tickLocals, RT);
 		return;
 	}
 	// 17-D: spin and orbit turn about the object's ORIGIN when it carries one, so a

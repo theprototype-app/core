@@ -58,7 +58,7 @@
  * `eval: null` = a non-effect output with NO pulled value: consumers read its trigger log
  * (a stamp-edge source) — declared, so the check can tell it from a forgotten eval.
  * `tick` / `trigger` are the optional runtime slots (NODE-01 moves the effect APPLY path into them,
- * one family at a time): `tick` = what an effect does to ONE object it drives this frame (TickLocals).
+ * one family at a time): `tick` = what an effect does to ONE object it drives this frame (TickLocals: one object refilled per call, so a tick reads it and never keeps it).
  * `tickPairs` = a node with its own keyed runtime (sound, particles): the runtime gathers
  * the live (node, object) pairs once a frame and hands them to `run(pairs, time, rt)`; `stamp: true`
  * puts each pair's wired event stamp on it as `trigger`.

@@ -106,7 +106,7 @@ h.run(async () => {
 	// keeps the history behind its heading. <details> does the folding, so keyboard
 	// and screen readers get it without any open/closed state of ours.
 	const folds = await B.page.evaluate(() => {
-		const sections = [...document.querySelectorAll('#whats-new-window details.wn-release')];
+		const sections = [...document.querySelectorAll('#whats-new-window details.wn-release:not(.wn-cloud)')];
 		return {
 			count: sections.length,
 			first: sections[0]?.querySelector('h2')?.textContent?.trim() ?? '',
@@ -114,6 +114,8 @@ h.run(async () => {
 			bullets: sections[0]?.querySelectorAll('li').length ?? 0
 		};
 	});
+	// The cloud plugin's own section (production) is open by design and sits first: whats-new-cloud covers it, so the
+	// release folds skip it (:not(.wn-cloud)).
 	// From 2.0 the app ships only the 2.x releases plus an "Older releases" link section (changelogTrim.js),
 	// so the first 2.x build shows two sections; a 1.x build kept three releases and the link.
 	h.check(folds.count >= 2, `RW: one foldable section per release (${folds.count})`);
@@ -127,7 +129,7 @@ h.run(async () => {
 	);
 	await B.page.evaluate(() =>
 		/** @type {any} */ (
-			document.querySelectorAll('#whats-new-window details.wn-release')[1]
+			document.querySelectorAll('#whats-new-window details.wn-release:not(.wn-cloud)')[1]
 		).querySelector('summary').click()
 	);
 	await B.page.waitForTimeout(250);
@@ -135,7 +137,7 @@ h.run(async () => {
 		await B.page.evaluate(
 			() =>
 				/** @type {any} */ (
-					document.querySelectorAll('#whats-new-window details.wn-release')[1]
+					document.querySelectorAll('#whats-new-window details.wn-release:not(.wn-cloud)')[1]
 				).open
 		),
 		'RW: clicking an older heading expands that release'

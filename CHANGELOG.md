@@ -115,7 +115,7 @@
 - Crash recovery now keeps the same scene data as a saved scene, from the same code. A sound you trimmed is still trimmed after a reload and Restore; before, the trim was lost.
 - Trimming a sound now counts as a change, so the scene is marked as edited and crash recovery saves it.
 - A crash-recovery copy left by an older version is brought up to date the same way its scene file would be when it opens.
-- New page [`SCENE-FORMAT.md`](SCENE-FORMAT.md): every top-level field of a scene file, when it is written and since which revision. It is generated from the table the app itself saves through.
+- New page [`SCENE-FORMAT.md`](https://github.com/theprototype-app/core/blob/main/SCENE-FORMAT.md): every top-level field of a scene file, when it is written and since which revision. It is generated from the table the app itself saves through.
 - Saved scenes are unchanged: same fields, same order, same values. A brand new empty scene no longer writes an empty `sequences` field.
 - 
 - Four old ways a scene could say something are now brought up to date once, as the scene opens, and the scene is then saved in the new shape. It looks and plays as it did before.

@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { get } from 'svelte/store';

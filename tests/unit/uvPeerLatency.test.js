@@ -1,3 +1,4 @@
+// @ts-nocheck
 // uv-peer-latency: a peer keeps its decoded paint surface across commits. After a peer's commit lands, the kept
 // canvas is re-seeded from the new map AHEAD of the next live stroke (decoded with createImageBitmap, off the main
 // thread), so that stroke's first segment draws without a decode. Also: two segments landing during a decode

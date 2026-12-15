@@ -13,7 +13,7 @@ export default [
 		parameters: {
 			type: 'object',
 			properties: {
-				flow: { type: 'string', description: 'optional: read one flow graph ("scene" or an object uuid) page by page instead of the scene summary' },
+				flow: { type: 'string', description: 'optional: read one flow graph ("scene", an object uuid or its exact name) page by page instead of the scene summary' },
 				page: { type: 'number', description: 'with flow: which page (1-based)' },
 				positions: { type: 'boolean', description: 'with flow: also each card\'s [x, y] in the Node editor' },
 				brief: { type: 'boolean', description: 'optional: only uuid, name, type, parentUuid per object (cheap on a big scene)' },

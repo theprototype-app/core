@@ -141,6 +141,7 @@
 	import PingHighlights from './PingHighlights.svelte';
 	import PathWaypoints from './PathWaypoints.svelte';
 	import LockHighlights from './LockHighlights.svelte';
+	import GrabIndicators from './GrabIndicators.svelte'; // SR2: who carries what (Play too)
 	import Grid from '../extensions/Grid.svelte';
 	import { safeStorage } from '$lib/safeStorage';
 	import { myKind } from '$lib/inviteStore';
@@ -2132,6 +2133,7 @@
 	<PingHighlights />
 	<PathWaypoints />
 	<LockHighlights />
+	<GrabIndicators />
 
 	<!-- PFX-A: particle Points live here at the scene root (never inside
 	     sceneObjects — they'd leak into GLTF sync). oncreate passes the ref

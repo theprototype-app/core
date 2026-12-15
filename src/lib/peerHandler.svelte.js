@@ -101,6 +101,7 @@ import { gatedUuid, gatedUuids, addressedUuids } from '$lib/lockTrust';
 import { applyDrawLive, applyDrawEnd } from '$lib/drawMode';
 import { applySimulate, applySimVote, applySimHandoff, physicsExternalMove, noteRunPose, yieldOrphanedRun, simEpoch, applyThrow, applyHit, simulating, simPaused, remoteSimulating } from '$lib/physics';
 import { noteRemoteMove } from '$lib/moveSmoothing';
+import { noteRemoteHold } from '$lib/remoteHolds'; // SR2: the grab indicator
 import { noteRemoteHit, endKnockPrediction } from '$lib/knock';
 import { applyJointCreate, applyJointDelete, applyJointsSnapshot, sendJoints } from '$lib/joints';
 import { applyAnimData, applyAnimPlay, applyAnimationsSnapshot, sendAnimations } from '$lib/animationPreview';
@@ -552,6 +553,8 @@ const APPLY = {
 			: null;
 		moveGeometry(data.uuid, data.pos, data.rot, data.scale);
 		if (movedFrom) noteRemoteMove(data.uuid, movedObject, movedFrom);
+		// SR2: a carrier marks its stream `held` (the speaker is the connection, never the payload)
+		noteRemoteHold(data.uuid, conn.peer, data.held === true, performance.now());
 		// P-A: mid-sim, a peer's move stream on a dynamic body becomes a
 		// kinematic hold (drops back to dynamic after 250ms of silence).
 		// B5: the sending peer is the CLAIM, so two carry streams cannot
@@ -563,6 +566,7 @@ const APPLY = {
 		// B5: a peer's EXACT release. Initiator-only, never re-broadcast —
 		// the flight itself replicates through the existing move stream.
 		applyThrow(data);
+		noteRemoteHold(data.uuid, conn.peer, false, performance.now()); // SR2: let go, the indicator goes
 	},
 	hit(self, conn, data, dispatch) {
 		// 24-A A1: a peer's hand (or head) KNOCKED a body — the throw's sibling.

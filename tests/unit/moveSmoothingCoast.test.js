@@ -32,14 +32,15 @@ function receive(o, x, yaw = 0) {
 	o.rotation.set(0, yaw, 0);
 	return noteRemoteMove('u1', o, before);
 }
-/** run frames at 60 Hz for `ms` */
+/** run frames at 60 Hz for `ms` @param {number} ms */
 function frames(ms) {
 	for (let t = 0; t < ms; t += 16) {
 		clock += 16;
 		tickMoveSmoothing();
 	}
 }
-/** a 10 Hz stream at `speed` m/s for `n` packets, frames between; returns the last authority x */
+/** a 10 Hz stream at `speed` m/s for `n` packets, frames between; returns the last authority x
+ * @param {THREE.Object3D} o @param {number} speed @param {number} n @param {number} [spin] */
 function stream(o, speed, n, spin = 0) {
 	let x = 0;
 	receive(o, x);

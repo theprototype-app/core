@@ -114,7 +114,9 @@ export function broadcastMove(object, force = false) {
 				uuid: object.uuid,
 				pos: object.position.toArray(),
 				rot: object.rotation.toArray(),
-				scale: object.scale.toArray()
+				scale: object.scale.toArray(),
+				// SR2: the held stream names itself so peers show who holds it; the forced release does not
+				...(force ? {} : { held: true })
 			},
 			{ fast: !force }
 		);

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { imagePlaneSize, yawToward, DROP_PLANE_MAX_M } from '../../src/lib/explorerImagePlane.js';
+import { imagePlaneSize, yawToward, looksLikePanorama, DROP_PLANE_MAX_M } from '../../src/lib/explorerImagePlane.js';
 
 describe('imagePlaneSize', () => {
 	it('is 1 px = 1 cm with the true aspect', () => {
@@ -25,5 +25,17 @@ describe('yawToward', () => {
 	});
 	it('turns toward a viewer on +X', () => {
 		expect(yawToward([0, 0, 0], { x: 5, z: 0 })).toBeCloseTo(Math.PI / 2);
+	});
+});
+
+describe('looksLikePanorama', () => {
+	it('takes a 2:1 png or webp', () => {
+		expect(looksLikePanorama(4096, 2048, 'sky.png')).toBe(true);
+		expect(looksLikePanorama(2048, 1024, 'sky.WEBP')).toBe(true);
+	});
+	it('leaves jpg (the UltraHDR path), other shapes and tiny images', () => {
+		expect(looksLikePanorama(4096, 2048, 'sky.jpg')).toBe(false);
+		expect(looksLikePanorama(1000, 1000, 'a.png')).toBe(false);
+		expect(looksLikePanorama(64, 32, 'a.png')).toBe(false);
 	});
 });

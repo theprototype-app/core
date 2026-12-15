@@ -303,6 +303,7 @@ export const OBJECT_PARAMS = Object.freeze({
 	flowFrom: {},
 	pick: {},
 	lod: {},
+	spawnPoint: {},
 	origin: {},
 	particles: {},
 	water: {},

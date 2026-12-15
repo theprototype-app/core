@@ -1122,7 +1122,7 @@ registerHistoryKind('props', (entry, state) => {
 		// roadmap 112: the start mark (setStartMark is the write path)
 		if (state.spawnPoint) object.userData.spawnPoint = state.spawnPoint;
 		else delete object.userData.spawnPoint;
-		if (peer) peer.send({ type: 'objectParameters', parameter: 'spawnPoint', uuid: entry.uuid, spawnPoint: state.spawnPoint ?? null });
+		if (peer) peer.send({ type: 'objectparams', parameter: 'spawnPoint', uuid: entry.uuid, spawnPoint: state.spawnPoint ?? null });
 	}
 	if ('origin' in state) {
 		// 17-D: the per-object transform origin (pivot offset) is scene data, so
@@ -1890,7 +1890,7 @@ export function setStartMark(uuid, mark) {
 	recordEntry({ kind: 'props', uuid, before: { spawnPoint: before }, after: { spawnPoint: next } });
 	/** @type {any} */
 	const peer = get(peers);
-	peer?.send({ type: 'objectParameters', parameter: 'spawnPoint', uuid, spawnPoint: next });
+	peer?.send({ type: 'objectparams', parameter: 'spawnPoint', uuid, spawnPoint: next });
 	pokeScene();
 	return next;
 }

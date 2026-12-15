@@ -409,6 +409,17 @@ const PARAM_SHAPES = {
 	flowFrom: (d) => isUuid(d.uuid) && (d.flowFrom === null || isUuid(d.flowFrom)),
 	pick: hasUuid,
 	lod: (d) => isUuid(d.uuid) && (d.lod === null || (!!d.lod && typeof d.lod === 'object' && isArray(d.lod.levels))),
+	// roadmap 112: a start mark, null (not a start point), true or {team 0-8, order} (normalized again on apply)
+	spawnPoint: (d) =>
+		isUuid(d.uuid) &&
+		(d.spawnPoint === null ||
+			d.spawnPoint === true ||
+			(!!d.spawnPoint &&
+				typeof d.spawnPoint === 'object' &&
+				!isArray(d.spawnPoint) &&
+				Object.keys(d.spawnPoint).every((k) => k === 'team' || k === 'order') &&
+				(d.spawnPoint.team === undefined || (Number.isInteger(d.spawnPoint.team) && d.spawnPoint.team >= 0 && d.spawnPoint.team <= 8)) &&
+				(d.spawnPoint.order === undefined || Number.isFinite(d.spawnPoint.order)))),
 	origin: hasUuid,
 	particles: hasUuid,
 	water: (d) => {

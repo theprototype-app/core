@@ -4,7 +4,7 @@
 //   1  OLD SCENE: one start, no rule, no marks: the players start around it as before (the ring), and the scene's
 //      play block carries no `starts` key
 //   2  AI: a real MCP client on the agent package marks the four boxes as start points (order + team) and sets the
-//      rule with place_spawn; get_environment reads both back; the host and a joiner hold the marks
+//      rule with game_setup {action: 'spawn'}; set_look {action: 'environment'} reads both back; the host and a joiner hold the marks
 //   3  SLOTS: two players who press Play together stand on two different start points
 //   4  LATE JOINER: a third page joins the game under way and starts clear of both, on a start point
 //   5  TEAMS: the kit's Set team puts both joiners on team 2: both start on team 2's points; moved to team 1,
@@ -166,21 +166,21 @@ h.run(async () => {
 			for (const P of [J0, J1]) await h.eventually(() => links(P), (n) => n >= 3, `${P.id} is linked to the host, the other joiner and the agent`, 60000);
 			await h.eventually(() => others(A), (ids) => ids.length === 3, 'the host lists the agent beside the two joiners', 30000);
 			h.check((await others(A, true)).length === 2, '2. the agent is not one of the people the rules deal (two, of three peers)');
-			const set = json(await call(B.client, 'place_spawn', { points: POINTS.map((p) => ({ object: uuids[p.name], team: p.team, order: p.order })), rule: 'slots' }));
-			h.check(!set.error && set.starts?.rule === 'slots' && set.startPoints?.length === 4, '2. place_spawn answers the rule and four start points: ' + short(set));
+			const set = json(await call(B.client, 'game_setup', { action: 'spawn', points: POINTS.map((p) => ({ object: uuids[p.name], team: p.team, order: p.order })), rule: 'slots' }));
+			h.check(!set.error && set.starts?.rule === 'slots' && set.startPoints?.length === 4, '2. game_setup spawn answers the rule and four start points: ' + short(set));
 			h.check((await playBlock(A))?.spawn?.position?.join() === '0,0,0', "2. the scene's own start is left alone");
 			await h.eventually(() => marksOn(A), (m) => POINTS.every((p) => m[p.name]?.team === p.team && m[p.name]?.order === p.order), '2. the host holds the four marks (team + order)', 20000);
 			await h.eventually(() => marksOn(J0), (m) => POINTS.every((p) => m[p.name]?.team === p.team && m[p.name]?.order === p.order), '2. a joiner holds the four marks', 30000);
 			await h.eventually(() => playBlock(J0), (b) => b?.starts?.rule === 'slots', '2. a joiner holds the rule', 30000);
-			const env = json(await call(B.client, 'get_environment'));
-			h.check(env.play?.starts?.rule === 'slots' && env.play?.startPoints?.length === 4 && env.play.startPoints.some((p) => p.uuid === uuids['Start south east'] && p.team === 2 && p.order === 4), '2. get_environment reads them back: ' + short(env.play));
-			const team = json(await call(B.client, 'place_spawn', { rule: 'team', teams: 3 }));
-			h.check(team.starts?.rule === 'team' && team.starts?.teams === 3, '2. place_spawn sets the team rule and the team count: ' + short(team.starts));
-			const bad = json(await call(B.client, 'place_spawn', { rule: 'nearest' }));
+			const env = json(await call(B.client, 'set_look', { action: 'environment' }));
+			h.check(env.play?.starts?.rule === 'slots' && env.play?.startPoints?.length === 4 && env.play.startPoints.some((p) => p.uuid === uuids['Start south east'] && p.team === 2 && p.order === 4), '2. set_look environment reads them back: ' + short(env.play));
+			const team = json(await call(B.client, 'game_setup', { action: 'spawn', rule: 'team', teams: 3 }));
+			h.check(team.starts?.rule === 'team' && team.starts?.teams === 3, '2. game_setup spawn sets the team rule and the team count: ' + short(team.starts));
+			const bad = json(await call(B.client, 'game_setup', { action: 'spawn', rule: 'nearest' }));
 			h.check(typeof bad.error === 'string' && /ring/.test(bad.error), '2. an unknown rule is refused in words: ' + short(bad));
-			const gone = json(await call(B.client, 'place_spawn', { points: [{ object: uuids['Start north west'], remove: true }], rule: 'slots', teams: 2 }));
+			const gone = json(await call(B.client, 'game_setup', { action: 'spawn', points: [{ object: uuids['Start north west'], remove: true }], rule: 'slots', teams: 2 }));
 			h.check(gone.startPoints?.length === 3 && gone.starts?.rule === 'slots', '2. remove: true takes a mark off: ' + short(gone.startPoints));
-			const back = json(await call(B.client, 'place_spawn', { points: [{ object: uuids['Start north west'], team: 1, order: 1 }] }));
+			const back = json(await call(B.client, 'game_setup', { action: 'spawn', points: [{ object: uuids['Start north west'], team: 1, order: 1 }] }));
 			h.check(back.startPoints?.length === 4, '2. and it is marked again');
 		} finally {
 			await bounded(B.client.close().catch(() => {}), 10000);

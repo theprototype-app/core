@@ -227,7 +227,7 @@ describe('U05 walker-explicit', () => {
 	});
 	test('the wire, until protocol 2: a message that does not say comes from an older build and means off', () => {
 		const src = source('lib/scenePhysics.js');
-		expect(src).toMatch(/export function applyRemoteScenePhysics\(data\) \{[\s\S]{0,700}?if \(typeof play\.walker !== 'boolean'\) data = \{ \.\.\.data, play: \{ \.\.\.play, walker: false \} \};/);
+		expect(src).toMatch(/export function applyRemoteScenePhysics\(data, fromHost = false\) \{[\s\S]{0,1300}?if \(typeof play\.walker !== 'boolean'\) data = \{ \.\.\.data, play: \{ \.\.\.play, walker: false \} \};/);
 	});
 	test('an autosave snapshot from an older build: its physics runs the step, a snapshot of today does not', () => {
 		expect(upgradeSnapshotFields({ ts: 1, physics: { play: { grounded: true } } }).physics.play).toEqual({ grounded: true, walker: false });

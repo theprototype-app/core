@@ -229,10 +229,14 @@ h.run(async () => {
 	{
 		await A.page.evaluate(async (ids) => {
 			const s = /** @type {any} */ (window).__tp.test.v1;
-			(await s.scenePhysics).setScenePhysics({ play: { starts: { rule: 'team', teams: 2, fall: -50 } } });
+			(await s.scenePhysics).setScenePhysics({ play: { starts: { rule: 'team', teams: 3, fall: -50 } } });
 			const starts = (await s.kit).kit.impls.starts;
-			for (const id of ids) starts.setTeam(2, id);
-		}, [J0.id, J1.id]);
+			for (const id of ids.play) starts.setTeam(2, id);
+			// the team rule deals every person in the session, playing or not, by peer id: the host and the idle J2 go to
+			// team 3 (no points), so team 1 below is J0 alone and team 2 is J0 + J1 whatever the ids (else a third team 1
+			// member takes a point about one run in three)
+			for (const id of ids.idle) starts.setTeam(3, id);
+		}, { play: [J0.id, J1.id], idle: [A.id, J2.id] });
 		for (const P of [J0, J1]) {
 			await h.eventually(() => playBlock(P), (b) => b?.starts?.rule === 'team', `${P.id} holds the team rule`, 30000);
 			await h.eventually(() => kitSlice(P), (k) => k.team?.[J0.id] === 2 && k.team?.[J1.id] === 2, `${P.id} holds both team rows`, 30000);

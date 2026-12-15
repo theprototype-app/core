@@ -260,7 +260,8 @@
 		importEnvPreset,
 		applyCustomPreset,
 		editEnvSky,
-		resetEnvParts
+		resetEnvParts,
+		previewEnvironment
 	} from '$lib/environment';
 	import {
 		globalScene,
@@ -2188,7 +2189,7 @@
 			     what only this device keeps. Environment + Scene look start open, the rest closed (remembered
 			     per device by Section). Deep links and the filter key off the labels / aliases, unchanged. -->
 			<h3 id="scene-group-shared" class="ins-group-label">The scene <span class="ins-group-who">· everyone sees it</span></h3>
-			<Section variant="panel" label="Environment" aliases={['Background', 'Fog']} note={sectionNote('Environment')}>
+			<Section variant="panel" help="camera/#environment-presets" label="Environment" aliases={['Background', 'Fog']} note={sectionNote('Environment')}>
 				<!-- 38 R5: the presets are Chips in the one accent; a press re-applies the
 				     preset even when it is already selected, exactly as the old buttons did -->
 				<Chips
@@ -2197,6 +2198,7 @@
 					options={envPresetOptions}
 					value={envPillValue}
 					onpress={applyEnvKey}
+					onpreview={previewEnvironment}
 				/>
 				<!-- 78-int PL16 (scene panel item 4): what the applied preset is for and what it sets (read only;
 				     editing a preset is the presets lane's file), then what changed since + Reset -->
@@ -2239,6 +2241,7 @@
 								options={g.keys.map(envOption)}
 								value={envPillValue}
 								onpress={applyEnvKey}
+								onpreview={previewEnvironment}
 							/>
 						{/each}
 						{#if $environment.customPreset && !envPresetOptions.some((o) => o.value === 'custom') && !($environment.preset === 'custom' && envState.basedOn)}
@@ -2473,7 +2476,7 @@
 
 			<!-- 106 S1: Lights ▸ Shadow quality (scene data, lazy row); collapsed at first like every section but Environment
 				 and Scene look (78-int PL17, owner-approved) -->
-			<Section variant="panel" label="Lights" closed aliases={['Shadow quality', 'Shadows', 'Soft shadows', 'Far shadows']}><Lazy load={() => import('./inspector/SceneShadowSection.svelte')} /></Section>
+			<Section variant="panel" help="camera/#lights" label="Lights" closed aliases={['Shadow quality', 'Shadows', 'Soft shadows', 'Far shadows']}><Lazy load={() => import('./inspector/SceneShadowSection.svelte')} /></Section>
 
 			<!-- P6 — ONE STORY, not three. The post stack, the scene default material and
 				 per-object shaders are three LAYERS of one authored look (the look plan's own
@@ -2484,7 +2487,7 @@
 				 The LABEL changed and the deep-link name did not: `openSceneSection` matches
 				 on it, so both names resolve (the 21-G1 rule — the user-visible word moves,
 				 the identifier already written down does not). -->
-			<Section variant="panel" label="Scene look" aliases={['Post-processing']} note={sectionNote('Scene look')}>
+			<Section variant="panel" help="post-processing/" label="Scene look" aliases={['Post-processing']} note={sectionNote('Scene look')}>
 				<p class="mb-1 text-[length:var(--fs-badge)] text-text-muted">
 					Three layers, all of them scene data that everyone sees: effects over the
 					finished frame (below), a default material every object without its own
@@ -2642,14 +2645,14 @@
 			</Section>
 
 			<!-- 102b-arrange row 2: the scene's layers (a lazy chunk) -->
-			<Section variant="panel" label="Layers" closed aliases={['Layer', 'Hide layer', 'Lock layer']}><Lazy load={() => import('./inspector/LayersSection.svelte')} /></Section>
+			<Section variant="panel" help="arrange/#layers" label="Layers" closed aliases={['Layer', 'Hide layer', 'Lock layer']}><Lazy load={() => import('./inspector/LayersSection.svelte')} /></Section>
 
-			<Section variant="panel" label="Levels" closed aliases={['Level', 'Portals', 'Checkpoints', 'Loading screen', 'Keep across levels']} note={sectionNote('Levels')}><LevelsSection /></Section>
+			<Section variant="panel" help="levels-and-progress/#the-levels-table" label="Levels" closed aliases={['Level', 'Portals', 'Checkpoints', 'Loading screen', 'Keep across levels']} note={sectionNote('Levels')}><LevelsSection /></Section>
 
 			<!-- 92 (GC1/GC2/GC5/GC8): title screen, pause, save slots, auto-admit (a lazy chunk) -->
 			<Section variant="panel" label="Game menus" closed aliases={['Title screen', 'Start screen', 'Pause menu', 'Save slots', 'Auto-admit']}><Lazy load={() => import('./scene/GameMenusSection.svelte')} /></Section>
 
-			<Section variant="panel" label="Physics" closed note={sectionNote('Physics')}>
+			<Section variant="panel" help="physics/" label="Physics" closed note={sectionNote('Physics')}>
 				<!-- B4: ONE section, three labelled sub-blocks (the Snapping section's
 					 internal grouping). Splitting it would break its collapse state, the
 					 openSceneSection('Physics') deep link AND inspectorFilter, all three
@@ -2903,7 +2906,7 @@
 
 			</Section>
 
-			<Section variant="panel" label="Music" closed note={sectionNote('Music')}>
+			<Section variant="panel" help="audio/#scene-music" label="Music" closed note={sectionNote('Music')}>
 				<p class="ui-section-label">Scene track (shared)</p>
 				<!-- 38 NOTES-38 #24 (design page): the track and its Play/Stop on one row -->
 				<div class="flex items-center gap-2">
@@ -3177,7 +3180,7 @@
 
 			<!-- 16-P3: grid + snapping are LOCAL view prefs (like the clip planes and
 			     the render mode above) — peers each get their own. -->
-			<Section variant="panel" label="Grid" closed>
+			<Section variant="panel" help="camera/#the-grid" label="Grid" closed>
 				<InsToggle
 					id="grid-show"
 					checked={!!$showGrid}
@@ -3320,7 +3323,7 @@
 				</div>
 			</Section>
 
-			<Section variant="panel" label="Snapping" closed>
+			<Section variant="panel" help="snapping/" label="Snapping" closed>
 				<InsToggle
 					id="snap-enabled"
 					checked={$snapEnabled}
@@ -4182,7 +4185,7 @@
 
 			{#if !isLight && !multiCount && $selectedObject?.uuid}
 				<!-- 33 (K6): the object's LOD GROUP — levels, transitions, Force LOD, edit a level -->
-				<Section variant="panel" label="LOD">
+				<Section variant="panel" help="lod/" label="LOD">
 					<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./LodGroupPanel.svelte')} uuid={$selectedObject.uuid} />
 				</Section>
 			{/if}
@@ -5050,7 +5053,7 @@
 			{#if $sceneRevision >= 0 && offers2dLayer($selectedObject)}<Lazy load={() => import('../sprite2d/Layer2dSection.svelte')} object={$selectedObject} />{/if}<!-- 64-2d: lazy -->
 			{#if $selectedObject.userData?.splat}<Lazy load={() => import('./inspector/SplatSection.svelte')} object={$selectedObject} />{/if}<!-- 102: a lazy chunk (off the boot path) -->
 			{#if !$selectedObject.isLight && !$selectedObject.userData?.splat}
-				<Section variant="panel" label="Physics" clip={{ count: () => insTargets.length, fans: true }}>
+				<Section variant="panel" help="physics/#giving-an-object-physics" label="Physics" clip={{ count: () => insTargets.length, fans: true }}>
 					{#if multiCount}
 						<p id="physics-multi-note" class="text-[length:var(--fs-badge)] italic text-text-muted">
 							Applies to {multiCount} selected objects.

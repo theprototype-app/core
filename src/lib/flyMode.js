@@ -53,11 +53,13 @@ export function lookBy(camera, controls, dx, dy) {
 
 /**
  * The DOM half, started while the mode is on. Returns what stops it.
- * @param {HTMLElement} el the viewport canvas
+ * @param {HTMLElement} canvas the viewport canvas. The lock goes on its PARENT: play mode treats a locked
+ *   canvas as "playing" (PointerLockControls sets isLocked), and fly mode must never start play.
  * @param {() => {camera: any, controls: any}} rig
  * @param {(text: string) => void} [say] one line for the person
  */
-export function startFlyDom(el, rig, say) {
+export function startFlyDom(canvas, rig, say) {
+	const el = canvas.parentElement ?? document.body;
 	let locked = false;
 	const onMove = (/** @type {MouseEvent} */ e) => {
 		if (document.pointerLockElement !== el) return;

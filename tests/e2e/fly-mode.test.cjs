@@ -36,6 +36,9 @@ h.run(async () => {
 	await page.locator('#fly-mode-hud').waitFor({ state: 'visible', timeout: 8000 });
 	h.check(true, '§1 the speed chip shows');
 
+	// the pointer lock must not start PLAY (a locked canvas is play mode's own signal)
+	const playing = await page.evaluate(() => new Promise((r) => window.__tp.test.v1.isLocked.subscribe((v) => r(v))()));
+	h.check(playing !== true, `§1 fly mode does not start play (isLocked ${playing})`);
 	const slow = await fly(page, 500);
 	h.check(slow > 0.1, `§2 W flies in fly mode (moved ${slow.toFixed(2)})`);
 

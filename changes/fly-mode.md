@@ -1,0 +1,1 @@
+- **Fly mode (Shift+F)**: press Shift+F in the viewport to fly the editor camera. The mouse looks (the pointer is locked), W A S D move, Q and E go down and up, the wheel sets the speed and a small chip shows it. Shift+F, Enter or Esc leave and keep the view.

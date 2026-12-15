@@ -346,6 +346,7 @@ export const DEBUG_HOOKS = [
 	['dockHost', () => import('./dockHost')],
 	['focusMode', () => import('./focusMode')],
 	['explorerDrop', () => import('./explorerDrop')],
+	['flyMode', () => import('./flyMode')],
 	// 105 T1: the Explorer drop target (desktop drag + touch long-press drop) and the shared Explorer picker
 	['explorerDropTarget', () => import('./explorerDropTarget.js')],
 	['explorerPick', () => import('./explorerPick.js')],

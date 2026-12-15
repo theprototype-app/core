@@ -56,6 +56,7 @@ import { safeStorage } from './safeStorage';
 import { tabEditsMesh, trackViewClaim } from './keyboardNav';
 // 103 H5/H10: fly prefs (a leaf) — the Blender preset's bare S depends on 'Fly with WASD'
 import { flyWithWasd, flyDirection, rightButtonHeld } from './flyPrefs';
+import { toggleFlyMode } from './flyMode'; // 81 X5
 
 // Single source of truth for keyboard shortcuts: the same registry binds the keys
 // and renders the list in Settings -> Shortcuts. Other modules push entries via
@@ -383,6 +384,14 @@ export const shortcuts = [
 		alsoScopes: ['objects'],
 		label: 'Focus selected object',
 		action: () => focusObject()
+	},
+	{
+		id: 'camera.fly-mode',
+		keys: 'Shift+F',
+		group: 'Camera',
+		scope: 'viewport',
+		label: 'Fly mode: look with the mouse, W A S D and Q / E to move, wheel for speed (Shift+F, Enter or Esc leave)',
+		action: () => toggleFlyMode()
 	},
 	{
 		id: 'objects.duplicate',

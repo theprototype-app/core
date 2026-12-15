@@ -54,11 +54,11 @@ Person tools that drive the app itself: Play and test input, layouts, performanc
 - **Refuse a find regex with a nested repeat.** It runs in the person's tab. (`filesCore.js`: `findQueryProblem`)
 - **Restore always asks, and with others present it is the room proposal.** A local version load does not hold with a peer in the room: the re-sync brings the peer's objects back. Viewers and guests are refused. (`sceneTool.js`: `requestLoadPayload`; e2e `connector-files-107b`)
 
-## Interface tree and point_at
+## Interface tree and show point
 - **Read only under `ROOTS`.** Toasts (every consent card), modals and the top bar are never under a root; inside one, a dialog, toast, hidden or refused subtree is skipped whole. (`uiTree.js`: `readTree`)
 - **Keep `refusedText` / `refusedEl` equal to show's refused names plus the ways to them** (sign-in, Settings > AI, `connect-claude-*` / `settings-*` ids). Secrets read "(hidden)"; code editor text is never read. (`uiTreeCore.js`)
 - **Close the dock before a suite reads a sidebar panel.** A free-space rule hides the column, so it reads empty. (e2e `connector-ui-tree-108`)
-- **`point_at` takes only ids a read on this page issued**, re-checked at point time. No press, focus or scroll; refused under a modal and when Guide marks is off (`setPointGate`).
+- **`show {action: "point"}` takes only ids a read on this page issued**, re-checked at point time. No press, focus or scroll; refused under a modal and when Guide marks is off (`setPointGate`).
 - **Keep the ring a `pointer-events: none` DOM overlay at `--z-chrome-top`, outside the canvas.** No recording or export then holds it.
 
 ## Hand-over to the person's Assistant

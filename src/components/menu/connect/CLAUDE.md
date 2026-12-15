@@ -3,7 +3,7 @@
 The Connect pill, its drawer and the "AI building" card.
 
 ## The "AI building" card
-- **Keep the card, its switch and its label out of the interface tree.** `uiTree.refusedHere(el, root)` is asked by `point_at` and the guide-mark resolver, so a node moved into the card is refused too. (`ConnectClaude.svelte`: `data-tree-skip`; `src/lib/ai/uiTree.js`: `refusedHere`)
+- **Keep the card, its switch and its label out of the interface tree.** `uiTree.refusedHere(el, root)` is asked by `show {action: "point"}` and the guide-mark resolver, so a node moved into the card is refused too. (`ConnectClaude.svelte`: `data-tree-skip`; `src/lib/ai/uiTree.js`: `refusedHere`)
 - **Keep the phrase "turn on AI building" equal in three places.** The card, the AI's instructions and the cloud worker's own words must match; unit `catalog.test` asserts the phrase. (`tools/agent/src/catalog.js`)
 - **The [Use this tab] press is the person's confirm.** One tab per account holds the connector; a second tab switched on stays off until that press, with no dialog. Take-over rules: `src/lib/connector/CLAUDE.md`.
 - **Use the same kit Toggle in the card and in Settings.** Both write one switch. (`src/components/menu/settings/ConnectedAppsSettings.svelte`)

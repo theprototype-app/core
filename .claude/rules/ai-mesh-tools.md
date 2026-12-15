@@ -28,7 +28,7 @@ edit_mesh (selection by words, edge ops, loop cut, transform, the person's sessi
 - **edit_mesh `ops: []` previews answer `faces` and `vertices` as narrow objects, not arrays.** One owner for the preview shape; do not bring back a capped array with `truncated`.
 - **Keep the `summary: true` hook in `editMeshTool` a few lines.** The function is shared.
 - **Mesh symmetry checks vertices and face centres.** A box without its top is not symmetric top to bottom. (`meshFactsCore.js`)
-- **The person's pick reaches ui_state by registration (`uiStateViews.editing`), never by import.** A dynamic import of geometryTools or meshWordsCore from the lazy ui_state tool splits chunks, and a static import from personTools breaks unit suites that load it without the scene mocks. e2e `connector-ui-state`.
+- **The person's pick reaches `show {action: "panels"}` (screen.editing) by registration (`uiStateViews.editing`), never by import.** A dynamic import of geometryTools or meshWordsCore from the lazy panels read splits chunks, and a static import from personTools breaks unit suites that load it without the scene mocks. e2e `connector-ui-state`.
 
 ## Edge ops
 - **A bevel of a connected run of edges goes through `bevelEdgeChains`, lone edges through the kernel bevel first.** The kernel `bevelEdges` works one edge at a time and does only every other edge of a run. Unit `meshChainBevel110`.

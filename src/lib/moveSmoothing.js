@@ -49,8 +49,8 @@ import { objectsGroup, pokeScene } from '../stores/sceneStore';
  * two authority poses; `coast` is how long (ms) it may keep moving on them after `to` (0 = it stops). */
 /** @type {Map<string, Ease>} */
 const eases = new Map();
-/** @type {Map<string, {last: number, interval: number, pos?: THREE.Vector3, quat?: THREE.Quaternion}>}
- * `pos` / `quat`: the last AUTHORITY pose (SR2: the velocity is measured between two of them) */
+/** @type {Map<string, {last: number, interval: number, pos?: THREE.Vector3, quat?: THREE.Quaternion, vel?: THREE.Vector3|null}>}
+ * `pos` / `quat`: the last AUTHORITY pose (SR2: the velocity is measured between two of them); `vel` the step before */
 const cadence = new Map();
 /** @type {Map<string, any>} the belt-and-braces landing timers */
 const landings = new Map();
@@ -91,7 +91,12 @@ export function noteRemoteMove(uuid, object, before) {
 		? Math.min(MAX_MS, Math.max(MIN_MS, beat.interval * 0.7 + gap * 0.3))
 		: MAX_MS / 2;
 	const target = { pos: object.position.clone(), quat: object.quaternion.clone() };
-	cadence.set(uuid, { last: now, interval, pos: target.pos, quat: target.quat });
+	// SR2: the motion of THIS step, and whether it agrees with the step before. One step is not a flight: a
+	// park or a respawn under SNAP_DISTANCE is a single jump, and coasting on it would carry the body past
+	// where it was put (knock-node 3.1: the parked ball drifted off the probe's line)
+	const motion = gap < STREAM_MS && beat?.pos && beat.quat ? motionBetween(beat.pos, beat.quat, target, gap) : null;
+	const steady = !!motion && !!beat?.vel && sameFlight(beat.vel, motion.vel);
+	cadence.set(uuid, { last: now, interval, pos: target.pos, quat: target.quat, vel: motion?.vel ?? null });
 	// Gate on the STREAM itself, not on a session flag. remoteSimulating is the
 	// obvious test and the wrong one: a late joiner is never told that a sim is
 	// already running, so the peer most in need of this would be the one peer
@@ -116,7 +121,6 @@ export function noteRemoteMove(uuid, object, before) {
 		eases.delete(uuid);
 		return false;
 	}
-	const motion = beat?.pos && beat.quat ? motionBetween(beat.pos, beat.quat, target, gap) : null;
 	eases.set(uuid, {
 		from,
 		to: target,
@@ -124,9 +128,9 @@ export function noteRemoteMove(uuid, object, before) {
 		dur: interval,
 		object,
 		drawn: { pos: from.pos.clone(), quat: from.quat.clone() },
-		vel: motion?.vel ?? null,
-		spin: motion?.spin ?? null,
-		coast: motion ? COAST_MS : 0
+		vel: steady && motion ? motion.vel : null,
+		spin: steady && motion ? motion.spin : null,
+		coast: steady ? COAST_MS : 0
 	});
 	// rewind: the ease starts where the eye should see it now
 	object.position.copy(from.pos);
@@ -168,6 +172,15 @@ function motionBetween(pos, quat, to, gap) {
 	const s = Math.sqrt(Math.max(0, 1 - delta.w * delta.w));
 	const spin = angle > 1e-4 && s > 1e-6 ? { axis: new THREE.Vector3(delta.x / s, delta.y / s, delta.z / s), rate: angle / gap } : null;
 	return { vel, spin };
+}
+
+/** SR2: two consecutive steps of one flight: the same way (within ~45 degrees) at a similar speed (within 2x)
+ * @param {THREE.Vector3} a @param {THREE.Vector3} b */
+function sameFlight(a, b) {
+	const la = a.length();
+	const lb = b.length();
+	if (!(la > 0 && lb > 0)) return false;
+	return a.dot(b) / (la * lb) > 0.7 && lb / la < 2 && la / lb < 2;
 }
 
 /** SR2: how long after its ease an entry may still move (coast, then settle back) @param {Ease|undefined} ease */

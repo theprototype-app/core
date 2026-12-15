@@ -109,4 +109,29 @@ describe('SR2 dead-reckoning on a remote throw', () => {
 		expect(yaw - yawAt).toBeGreaterThan(0.2); // ~0.3 rad in 100 ms
 		expect(yaw - yawAt).toBeLessThan(0.5);
 	});
+
+	it('does not coast on ONE jump (a park after rest): the body stays where it was put', () => {
+		const o = body();
+		receive(o, 0);
+		frames(100);
+		receive(o, 0); // at rest, a stream
+		frames(100);
+		receive(o, 1.5); // the park: one 1.5 m jump in 100 ms (15 m/s, under SNAP_DISTANCE)
+		frames(300);
+		expect(o.position.x).toBeCloseTo(1.5, 6);
+		expect(moveSmoothingDebug().coasting).toBe(0);
+	});
+
+	it('does not coast on a jump that turns the flight around (a park mid-roll)', () => {
+		const o = body();
+		const last = stream(o, 2, 4); // rolling +x at 2 m/s
+		frames(100);
+		const before = { pos: o.position.clone(), quat: o.quaternion.clone() };
+		o.position.set(last - 1.5, 0, 0); // parked back the other way
+		noteRemoteMove('u1', o, before);
+		frames(100);
+		expect(moveSmoothingDebug().coasting).toBe(0);
+		frames(300);
+		expect(o.position.x).toBeCloseTo(last - 1.5, 6);
+	});
 });

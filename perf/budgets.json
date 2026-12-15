@@ -3,12 +3,12 @@
 	"comment": "34 B2 — the Quest budget per Games-tab game and General-tab level, held by `node scripts/perf-games.cjs --check` (CI: .github/workflows/perf-budget.yml). Counts only, in the headset-analogue profile. See perf/README.md.",
 	"scenes": {
 		"repo": "theprototype-app/scenes",
-		"ref": "62858c6d477ef4515eb6020998510b1bd1571c1e",
-		"comment": "a full commit SHA, never a branch: a branch sweep in the scenes repo once deleted the branch named here and turned perf-budget + scene-lint red on every PR. This is the head of what was preview-1-26-r37 (the games as 1.26 ships them) and it is an ancestor of scenes main, so it stays fetchable. perfBudget.cjs refuses anything but a 40-hex SHA"
+		"ref": "86129f4bda3b7660a0be57a621b2517b9016083f",
+		"comment": "a full commit SHA, never a branch: a branch sweep in the scenes repo once deleted the branch named here and turned perf-budget + scene-lint red on every PR. This is scenes main at the 2.0.0 release (tag format-3), the games as 2.0 ships them; a 1.x pin cannot load in 2.0 (its module games never start). perfBudget.cjs refuses anything but a 40-hex SHA"
 	},
 	"modules": {
 		"repo": "theprototype-app/modules",
-		"ref": "80fca17f7cd963cf698d6b5f29beaff14f28f9e1",
+		"ref": "564ad70bbfe424c11ae3b13b82388f5b9ec4f2b2",
 		"comment": "68-int refactor slot: pinned to the commit the e2e battery runs (tests/e2e/battery.json refs.modules) instead of the moving dev branch, so a red perf gate is about this tree and not about a module edit made since; move it with the battery refs"
 	},
 	"defaults": {

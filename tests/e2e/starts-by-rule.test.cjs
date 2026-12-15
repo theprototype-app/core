@@ -86,7 +86,7 @@ const playBlock = (P) =>
 const marksOn = (P) =>
 	P.page.evaluate(() => {
 		let g;
-		/** @type {any} */ (window).__stores.objectsGroup.subscribe((v) => (g = v))();
+		/** @type {any} */ (window).__tp.test.v1.objectsGroup.subscribe((v) => (g = v))();
 		/** @type {Record<string, any>} */
 		const out = {};
 		g.traverse((o) => {
@@ -109,7 +109,7 @@ h.run(async () => {
 		const sp = await s.scenePhysics;
 		sp.setScenePhysics({ play: { spawn: { position: [0, 0, 0], yaw: 0 } } });
 		let g;
-		/** @type {any} */ (window).__stores.objectsGroup.subscribe((v) => (g = v))();
+		/** @type {any} */ (window).__tp.test.v1.objectsGroup.subscribe((v) => (g = v))();
 		const floor = new THREE.Mesh(new THREE.BoxGeometry(30, 0.2, 30), new THREE.MeshStandardMaterial({ color: 0x888888 }));
 		floor.name = 'Floor';
 		floor.position.set(0, -0.1, 0);
@@ -132,7 +132,7 @@ h.run(async () => {
 	await h.connect(J0, A);
 	const J1 = await h.setupPageQuiet(browser, 'J1', [A, J0]);
 	await h.connect(J1, A);
-	await h.eventually(() => marksOn(J1).then(() => J1.page.evaluate(() => { let g; /** @type {any} */ (window).__stores.objectsGroup.subscribe((v) => (g = v))(); return !!g.getObjectByName('Start south east'); })), (v) => v === true, 'premise: the second joiner holds the four boxes', 60000);
+	await h.eventually(() => marksOn(J1).then(() => J1.page.evaluate(() => { let g; /** @type {any} */ (window).__tp.test.v1.objectsGroup.subscribe((v) => (g = v))(); return !!g.getObjectByName('Start south east'); })), (v) => v === true, 'premise: the second joiner holds the four boxes', 60000);
 
 	console.log('\n=== 1. an old scene: one start, no rule ===');
 	{

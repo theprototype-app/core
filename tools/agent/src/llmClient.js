@@ -2,6 +2,8 @@
 // global fetch. With `onDelta` it streams (SSE, `stream: true`) so the app's AI assistant window watches the
 // reply grow; an endpoint that answers a stream request with plain JSON still works.
 
+import { keyedFetch } from './keyedFetch.js';
+
 /**
  * Read an SSE body into one assistant message, calling onDelta per content chunk.
  * @param {any} res @param {(t: string) => void} onDelta
@@ -61,7 +63,7 @@ async function readStream(res, onDelta) {
  */
 export async function chatOnce(cfg, messages, tools, onDelta) {
 	const base = cfg.apiUrl.replace(/\/+$/, '');
-	const res = await fetch(base + '/chat/completions', {
+	const res = await keyedFetch(base + '/chat/completions', {
 		method: 'POST',
 		headers: {
 			'Content-Type': 'application/json',
@@ -207,7 +209,7 @@ export async function modelTakesImages(cfg, io = {}) {
 	/** @param {string} url @param {any} [body] */
 	const get = async (url, body) => {
 		try {
-			const res = await f(url, { method: body ? 'POST' : 'GET', headers, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(ms) });
+			const res = await keyedFetch(url, { method: body ? 'POST' : 'GET', headers, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(ms) }, f);
 			return res.ok ? await res.json() : null;
 		} catch {
 			return null;

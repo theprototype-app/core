@@ -25,20 +25,22 @@ describe('sessionTooLarge (141.2)', () => {
 });
 
 describe('the save path uses it, and a failed backup never sweeps (141.2)', () => {
-	const src = readFileSync(new URL('../../src/lib/sessions.js', import.meta.url), 'utf8');
+	// FORM-08: persistSession lives in sessionFormat.js, the share-or-stash and connect paths in sessionHandshake.js
+	const src = readFileSync(new URL('../../src/lib/sessionFormat.js', import.meta.url), 'utf8');
+	const handshake = readFileSync(new URL('../../src/lib/sessionHandshake.js', import.meta.url), 'utf8');
 	it('persistSession gates on sessionTooLarge, not a bare JSON.stringify', () => {
 		const body = src.slice(src.indexOf('async function persistSession('), src.indexOf('export async function saveSessionWithLibrary'));
 		expect(body).toMatch(/if \(sessionTooLarge\(payload\)\) \{\s*showToast\(TOO_LARGE_TOAST\);\s*return null;/);
 		expect(body).not.toMatch(/JSON\.stringify\(payload\)/);
 	});
 	it('stashAndJoin returns before sweepGateWork when the stash was not written', () => {
-		const body = src.slice(src.indexOf('async function stashAndJoin('));
+		const body = handshake.slice(handshake.indexOf('async function stashAndJoin('));
 		const guard = body.search(/if \(!\(await persistSession\(payload\)\)\) return/);
 		expect(guard).toBeGreaterThan(-1);
 		expect(guard).toBeLessThan(body.indexOf('sweepGateWork()'));
 	});
 	it('dismissAndJoin falls back to Disconnect (scene unchanged) when the backup was not written', () => {
-		const body = src.slice(src.indexOf('async function dismissAndJoin('));
+		const body = handshake.slice(handshake.indexOf('async function dismissAndJoin('));
 		const guard = body.search(/if \(!\(await persistSession\(payload\)\)\) return disconnectFromDecision\(sender\);/);
 		expect(guard).toBeGreaterThan(-1);
 		expect(guard).toBeLessThan(body.indexOf('sweepGateWork()'));

@@ -28,7 +28,7 @@ describe('the palette list of custom node definitions', () => {
 		expect(src('customNodes.js')).not.toMatch(/peers|\.send\(/);
 	});
 	test('no save path writes or restores nodeDefs', () => {
-		for (const f of ['autosave.js', 'sessions.js', 'levels.js']) expect(src(f), f).not.toMatch(/nodeDefs|customNodeDefs/);
+		for (const f of ['autosave.js', 'sessions.js', 'sessionFormat.js', 'sessionZip.js', 'sessionApply.js', 'sessionHandshake.js', 'levels.js']) expect(src(f), f).not.toMatch(/nodeDefs|customNodeDefs/);
 	});
 	test('no definition message is on the wire', () => {
 		for (const f of ['peerHandler.svelte.js', 'wireValidate.js', 'cloudHooks.js', 'peerScenes.js', 'testPlayers/roles.js']) expect(src(f), f).not.toMatch(/nodedef/i);

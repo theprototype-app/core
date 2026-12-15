@@ -246,7 +246,7 @@ describe('a clear takes the embed lists with it (embed-followups)', () => {
 		const cmd = readFileSync(new URL('../../src/lib/commandsHandler.svelte.js', import.meta.url), 'utf8');
 		const clear = cmd.slice(cmd.indexOf('export function clearSceneLocal'), cmd.indexOf('export function applyClearScene'));
 		expect(clear).toContain('embedRestore(null);');
-		const ses = readFileSync(new URL('../../src/lib/sessions.js', import.meta.url), 'utf8');
+		const ses = readFileSync(new URL('../../src/lib/sessionHandshake.js', import.meta.url), 'utf8');
 		const adopt = ses.slice(ses.indexOf('if (fromHost && theirName) {'), ses.indexOf('adoptSceneIdentity(theirName'));
 		expect(adopt).toContain('embedRestore(null);');
 	});

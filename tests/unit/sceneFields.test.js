@@ -125,7 +125,7 @@ describe('a snapshot is restored through the same steps as a file', () => {
 });
 
 describe('the readers of the table', () => {
-	const sessions = src('sessions.js');
+	const sessions = src('sessionFormat.js'); // FORM-08: the builders live there, the apply in sessionApply.js
 	const autosave = src('autosave.js');
 	const capture = src('sceneCapture.js');
 
@@ -154,7 +154,7 @@ describe('the readers of the table', () => {
 	});
 
 	test("a scene coming in calls every row's restore: the session apply, and the snapshot restore for the rows it carries", () => {
-		const door = sessions + src('format/open.js');
+		const door = src('sessionApply.js') + src('format/open.js');
 		expect(SCENE_FIELDS.filter((row) => row.restore && !door.includes(row.restore + '(')).map((row) => row.key)).toEqual([]);
 		const restore = fnBody(autosave, 'async function applyRestore(');
 		expect(SCENE_FIELDS.filter((row) => row.autosave === 'same' && row.restore && !restore.includes(row.restore + '(')).map((row) => row.key)).toEqual([]);

@@ -33,8 +33,11 @@ export const MAX_START_COORD = 100000;
 
 /** an angle in radians wrapped to -pi..pi @param {number} a */
 const wrapYaw = (a) => {
-	const w = a - 2 * Math.PI * Math.floor((a + Math.PI) / (2 * Math.PI));
-	return w === -Math.PI ? Math.PI : w;
+	// remainder first: exact for any finite a, where a - 2pi * floor(...) loses every digit past ~1e15
+	let w = a % (2 * Math.PI);
+	if (w > Math.PI) w -= 2 * Math.PI;
+	else if (w <= -Math.PI) w += 2 * Math.PI;
+	return w;
 };
 
 /**

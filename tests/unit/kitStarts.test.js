@@ -98,6 +98,10 @@ describe('kit.starts', () => {
 		expect(yawOf({ position: [0, 0, 0], yaw: -Math.PI })).toBe(Math.PI);
 		expect(yawOf({ position: [0, 0, 0], yaw: 1e12 })).toBeGreaterThanOrEqual(-Math.PI);
 		expect(Math.abs(yawOf({ position: [0, 0, 0], yaw: -1e12 }))).toBeLessThanOrEqual(Math.PI);
+		for (const yaw of [1e16, -1e16, 1.7e308, -1.7e308, Number.MAX_VALUE, -Number.MAX_VALUE]) {
+			const y = yawOf({ position: [0, 0, 0], yaw });
+			expect(Number.isFinite(y) && y > -Math.PI && y <= Math.PI, 'yaw ' + yaw + ' -> ' + y).toBe(true);
+		}
 		// through the op: a far start is refused and the player's existing start is kept
 		starts().setStart({ position: [1, 2, 3] }, 'peer-far');
 		const res = starts().setStart({ position: [1e9, 0, 0] }, 'peer-far');

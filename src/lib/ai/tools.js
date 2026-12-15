@@ -1285,6 +1285,9 @@ export function repairToolCall(rawName, rawArgs) {
 	const args = rawArgs && typeof rawArgs === 'object' ? rawArgs : {};
 	const original = String(rawName || '');
 	if (TOOL_NAMES.includes(original)) return { name: original, args, repaired: false };
+	// person tools (files, show, scene, play_mode…) keep their own name: their args look like edit-tool args
+	// (`uuids`, `action`) and must never be re-routed by the alias step or the argument-shape guess below
+	if (/** @type {readonly string[]} */ (PERSON_TOOL_NAMES).includes(original)) return { name: original, args, repaired: false };
 	const hasHost = !!behaviourHost();
 
 	// `functions.create_objects`, `tool:create_objects`, "Create Objects", camelCase…

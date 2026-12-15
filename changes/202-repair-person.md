@@ -1,0 +1,1 @@
+- **Person tools are no longer renamed by the call repair**: a call to `show`, `files`, `scene` or `play_mode` keeps its own name, even when its arguments (such as `uuids`) look like those of an edit tool.

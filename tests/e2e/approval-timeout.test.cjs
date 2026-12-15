@@ -141,10 +141,12 @@ h.run(async () => {
 		let pc = null;
 		window.__tp.test.v1.peers.subscribe((v) => (pc = v))();
 		const handlers = {};
+		// 2.0: the dial says protocol 2 (metadata.proto), as every 2.0 dial does; without it the host refuses it as a 1.x
+		// build before the approval queue, and the bound below is never reached.
 		// 107-int-2: close() ends the link the way PeerJS's DataConnection.close() does (open = false, synchronously).
 		// The no-op close() of before left this fake open after the host refused it, and 1.78.1 (f076783b: an inbound
 		// conn that is ALREADY open is adopted at once) then counted it, which turned section 8 red on CI since 24 Nov.
-		const conn = { peer: 'newcomer', open: true, on: (e, f) => (handlers[e] = f), close() { this.open = false; window.__newcomerClosed = true; }, send() {} };
+		const conn = { peer: 'newcomer', open: true, metadata: { proto: 2 }, on: (e, f) => (handlers[e] = f), close() { this.open = false; window.__newcomerClosed = true; }, send() {} };
 		pc.peer.emit('connection', conn);
 	});
 	await page.waitForTimeout(500);

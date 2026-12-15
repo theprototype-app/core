@@ -26,7 +26,7 @@
 // the cloud roles every peer drops a viewer's kit / behaviour / simulation messages at the capability gate, so a viewer
 // that won the smallest-id tier decided for nobody and the round stalled. `roleOf` reads the roles map every peer
 // holds (the same answer everywhere): viewers leave the eligible set, then an ADMIN (the host, or whoever the host
-// handed the room to) is tier 0. No roles (open source, no plugin) = no viewers = the rule as it was.
+// handed the room to) is tier 0, after the physics initiator (201-football-live: the authority follows the run). No roles (open source, no plugin) = no viewers = the rule as it was.
 
 // host-away-followups: A PAGE THAT IS AWAY STANDS ASIDE. A phone whose player switched apps keeps its links up but its
 // page is hidden (no frames, so no kit tick) or frozen: as the authority it decided for nobody and the round stood still.
@@ -68,14 +68,17 @@ export function pickAuthority(facts) {
 	const away = new Set((facts?.away ?? []).filter(Boolean).map(String));
 	const here = [...eligible].filter((id) => !away.has(id));
 	const standing = here.length ? new Set(here) : eligible;
+	// 201-football-live: the peer stepping the physics decides BEFORE the admin. A module's own authority is
+	// `api.physics.isInitiator()` while a run is live, so an admin tier above it split the room in two: the
+	// behaviour ran on the admin, the module refused its call there (not the stepper), and no goal ever counted.
+	const initiator = facts?.initiator ? String(facts.initiator) : null;
+	if (initiator && eligible.has(initiator)) return initiator;
 	if (roleOf) {
 		const admins = [...standing].filter((id) => role(id) === 'admin').sort();
 		if (admins.length) return admins[0];
 	}
 	const host = facts?.host ? String(facts.host) : null;
 	if (host && standing.has(host)) return host;
-	const initiator = facts?.initiator ? String(facts.initiator) : null;
-	if (initiator && eligible.has(initiator)) return initiator;
 	const incumbent = facts?.incumbent ? String(facts.incumbent) : null;
 	if (incumbent && standing.has(incumbent)) return incumbent;
 	const ids = [...standing].sort();

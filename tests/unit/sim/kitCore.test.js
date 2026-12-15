@@ -80,6 +80,23 @@ describe('authority — one peer decides, everyone agrees who', () => {
 		// no roles (no plugin): unchanged
 		expect(pickAuthority({ me: 'z', peers: ['y', 'x'], roleOf: null })).toBe('x');
 	});
+	it('201-football-live: the editor stepping the physics decides before the admin (one authority for module + behaviour)', () => {
+		// the live 2.0.0 report: the guest A (editor) pressed Play and steps the sim, B is the admin. The rules behaviour ran
+		// on B, the football module accepted goals only on its stepper A: nobody scored. Both now read A, on every peer.
+		/** @type {Record<string, string>} */
+		const roles = { a: 'editor', b: 'admin' };
+		const roleOf = (/** @type {string} */ id) => roles[id];
+		expect(pickAuthority({ me: 'a', peers: ['b'], roleOf, initiator: 'a' })).toBe('a');
+		expect(pickAuthority({ me: 'b', peers: ['a'], roleOf, initiator: 'a' })).toBe('a');
+		expect(isAuthorityFor({ me: 'b', peers: ['a'], roleOf, initiator: 'a' })).toBe(false);
+		// counterfactual: no run, the admin still comes first
+		expect(pickAuthority({ me: 'a', peers: ['b'], roleOf, initiator: null })).toBe('b');
+		// a viewer that steps the physics never decides while an editor is here
+		const withViewer = /** @type {Record<string, string>} */ ({ v: 'viewer', b: 'admin' });
+		expect(pickAuthority({ me: 'b', peers: ['v'], roleOf: (id) => withViewer[id], initiator: 'v' })).toBe('b');
+		// an initiator that left the room is no tier
+		expect(pickAuthority({ me: 'a', peers: ['b'], roleOf, initiator: 'gone' })).toBe('b');
+	});
 	it('55: an AI agent page is never the authority while a person is present (41\'s gem test)', () => {
 		// the report: agent '1e16b' < host 'ff637', so the lowest-id fallback chose the agent
 		const host = { me: 'ff637', peers: ['1e16b'], agents: ['1e16b'] };

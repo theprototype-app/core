@@ -6,6 +6,11 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 2.0.1 — Football goals count online
+
+- **Football counts goals on theprototype.app**: in a hosted room, football (and any game whose rules are a behaviour that calls a module during play) never counted a goal when the room's host was not the player who pressed Play. The player running the physics now decides the game rules, so goals, the score and the final whistle work for everyone in the room.
+- **Under the hood**: the release checks measure the 2.0 games again (Escape Room's texture ceiling now covers its three furnished rooms until the kit textures ship compressed), and the AI guidance files use the 2.0 tool names.
+
 ## 2.0.0 — One language for tools, nodes and sessions
 
 - **New to 2.0? Start here**: [What is new in 2.0](https://docs.theprototype.app/whats-new-2-0/) is the short tour in plain words, and [Upgrade to 2.0](https://docs.theprototype.app/upgrade-to-2-0/) lists everything that changed name or stopped working, with what to do about each. Everyone in a session needs 2.0: a tab on 1.x is told to reload.

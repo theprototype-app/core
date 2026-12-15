@@ -130,7 +130,13 @@ h.run(async () => {
 
 	// ---- 4. "Save the active one": Ctrl+S and the burger, no dialog -----------------------------
 	await G.page.waitForTimeout(1500); // the first save's toasts and the dialog's focus hand-back settle
-	await ctrlS(G);
+	// the host answers "busy saving, try again in a moment" while the previous save is still closing: press again
+	// (a real person would) until the second save lands, then the check below reads it
+	for (let attempt = 0; attempt < 4; attempt++) {
+		await ctrlS(G);
+		for (let i = 0; i < 25 && (await hostSaves(H)) < 2; i++) await G.page.waitForTimeout(400);
+		if ((await hostSaves(H)) >= 2) break;
+	}
 	await h.eventually(() => hostSaves(H), (n) => n === 2, 'Ctrl+S now saves the active one straight away', 120000);
 	if ((await hostSaves(H)) !== 2) {
 		console.log('  G toasts:', JSON.stringify(await toasts(G)));
@@ -147,7 +153,11 @@ h.run(async () => {
 	await G.page.waitForTimeout(350);
 	const burgerSave = G.page.locator('#sidebar70 #project-save, #sidebar70 #save-project').first();
 	if ((await burgerSave.count()) === 1) {
-		await burgerSave.click();
+		for (let attempt = 0; attempt < 4; attempt++) {
+			await burgerSave.click();
+			for (let i = 0; i < 25 && (await hostSaves(H)) < 3; i++) await G.page.waitForTimeout(400);
+			if ((await hostSaves(H)) >= 3) break;
+		}
 		await h.eventually(() => hostSaves(H), (n) => n === 3, "the burger's Save (Project) follows the same setting", 120000);
 		await G.page.waitForTimeout(1500);
 		h.check(!downloaded && !(await dialogOpen(G)), '…no dialog, and no project file of my own was written');

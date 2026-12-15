@@ -9,7 +9,39 @@
 // modules, a split with no change in behaviour: sessionFormat.js (store, payloads, storage, format and
 // module checks), sessionZip.js (.zip export and import, file and object lists), sessionApply.js
 // (applying a payload, the load proposal) and sessionHandshake.js (share-or-stash, the connect decision).
+// The order below is the order the modules land in the boot chunk: measured, this one keeps the
+// boot's gzip size where the single file had it (the opposite order cost about 0.25 KB).
 
+export {
+	UNNAMED_ROOM_TOKEN,
+	registerWorldStatePush,
+	localSceneCount,
+	gateHolds,
+	noteHandshakeDeferred,
+	deferUntilShareChoice,
+	connectDecisionApplies
+} from './sessionHandshake.js';
+export {
+	applySession,
+	BACKUP_NOT_SAVED,
+	requestLoadSession,
+	countPayloadObjects,
+	requestLoadPayload,
+	applySessionProposal,
+	noteSceneClearedBy,
+	applySessionAnswer
+} from './sessionApply.js';
+export {
+	exportSessionZip,
+	readSessionZip,
+	importSessionZip,
+	sessionFileList,
+	sessionLibraryTree,
+	importSessionFiles,
+	sessionFilePayload,
+	sessionObjectList,
+	importObjects
+} from './sessionZip.js';
 export {
 	sessions,
 	viewportThumbnail,
@@ -31,33 +63,3 @@ export {
 	importSession,
 	importSessionPayload
 } from './sessionFormat.js';
-export {
-	exportSessionZip,
-	readSessionZip,
-	importSessionZip,
-	sessionFileList,
-	sessionLibraryTree,
-	importSessionFiles,
-	sessionFilePayload,
-	sessionObjectList,
-	importObjects
-} from './sessionZip.js';
-export {
-	applySession,
-	BACKUP_NOT_SAVED,
-	requestLoadSession,
-	countPayloadObjects,
-	requestLoadPayload,
-	applySessionProposal,
-	noteSceneClearedBy,
-	applySessionAnswer
-} from './sessionApply.js';
-export {
-	UNNAMED_ROOM_TOKEN,
-	registerWorldStatePush,
-	localSceneCount,
-	gateHolds,
-	noteHandshakeDeferred,
-	deferUntilShareChoice,
-	connectDecisionApplies
-} from './sessionHandshake.js';

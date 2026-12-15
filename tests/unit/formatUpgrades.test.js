@@ -76,7 +76,9 @@ describe('the registry list', () => {
 	test('the format numbers: format stays 1, sessions.js re-exports these very constants', () => {
 		expect(SESSION_FORMAT).toBe(1);
 		expect(Number.isInteger(SESSION_FORMAT_MINOR)).toBe(true);
-		const src = readFileSync(new URL('../../src/lib/sessions.js', import.meta.url), 'utf8');
+		// FORM-08: sessions.js re-exports them from sessionFormat.js, which imports them from the registry
+		const src = readFileSync(new URL('../../src/lib/sessionFormat.js', import.meta.url), 'utf8');
+		expect(readFileSync(new URL('../../src/lib/sessions.js', import.meta.url), 'utf8')).toMatch(/\tSESSION_FORMAT,\n\tSESSION_FORMAT_MINOR,\n[^}]*\} from '\.\/sessionFormat\.js'/);
 		expect(src).toMatch(/import \{[^}]*SESSION_FORMAT, SESSION_FORMAT_MINOR[^}]*\} from '\.\/format\/upgrades\.js'/);
 		expect(src).toMatch(/export \{ SESSION_FORMAT, SESSION_FORMAT_MINOR \}/);
 		expect(src).not.toMatch(/const SESSION_FORMAT(_MINOR)? =/);
@@ -254,18 +256,18 @@ describe('openPayload: the one door', () => {
 describe('every reader goes through the door', () => {
 	const read = (rel) => readFileSync(new URL('../../src/lib/' + rel, import.meta.url), 'utf8');
 	test('no reader inflates or folds on its own', () => {
-		for (const file of ['sessions.js', 'projectFile.js', 'checkpoints.js', 'levels.js', 'autosave.js']) {
+		for (const file of ['sessions.js', 'sessionFormat.js', 'sessionZip.js', 'sessionApply.js', 'sessionHandshake.js', 'projectFile.js', 'checkpoints.js', 'levels.js', 'autosave.js']) {
 			const src = read(file);
 			expect(src, file).not.toMatch(/inflateSharedGeometries\(/);
 			expect(src, file).not.toMatch(/ensureMainGraph\(/);
 		}
 	});
 	test('the file, project, stored-session and checkpoint readers call openPayload; every apply upgrades', () => {
-		const sessions = read('sessions.js');
+		const sessions = read('sessionFormat.js');
 		expect(sessions).toMatch(/function parseSessionJson\(json\) \{[^}]*return openPayload\(json\);/);
 		expect(sessions).toMatch(/async function readPayload\(key\) \{\s+return openPayload\(await readStored\(key\)\);/);
 		expect(sessions).toMatch(/return readPayload\(KEY \+ id\);/); // getSession
-		expect(sessions).toMatch(/async function applySessionNow\(payload, opts, job\) \{[\s\S]{0,700}?payload = upgradePayload\(payload, \{ apply: true \}\);/);
+		expect(read('sessionApply.js')).toMatch(/async function applySessionNow\(payload, opts, job\) \{[\s\S]{0,700}?payload = upgradePayload\(payload, \{ apply: true \}\);/);
 		expect(read('projectFile.js')).toMatch(/payload = openPayload\(strFromU8\(json\)\)/);
 		expect(read('checkpoints.js').match(/openPayload\b/g)?.length).toBe(3); // the import + the restore + the compare view
 	});

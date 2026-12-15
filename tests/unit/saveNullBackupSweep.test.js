@@ -175,7 +175,7 @@ describe('checkpoint restore: a restore the backup stopped says so, never "asked
 });
 
 describe('session load: a "Backup before" stash that was not written stops before the clear (141.2)', () => {
-	const src = readFileSync(new URL('../../src/lib/sessions.js', import.meta.url), 'utf8');
+	const src = readFileSync(new URL('../../src/lib/sessionApply.js', import.meta.url), 'utf8');
 	const body = src.slice(src.indexOf('async function applySessionNow('), src.indexOf('beginStartView(job, payload.camera'));
 	const helper = src.slice(src.indexOf('async function backupBeforeLoad('), src.indexOf('async function applySessionNow('));
 	it('the backup result is kept and checked', () => {
@@ -193,7 +193,7 @@ describe('session load: a "Backup before" stash that was not written stops befor
 });
 
 describe('requestLoadPayload: the backup comes before the module switch, so a stopped load changes nothing (141.2)', () => {
-	const src = readFileSync(new URL('../../src/lib/sessions.js', import.meta.url), 'utf8');
+	const src = readFileSync(new URL('../../src/lib/sessionApply.js', import.meta.url), 'utf8');
 	const load = src.slice(src.indexOf('export async function requestLoadPayload('), src.indexOf('/** Receiver side: Accept/Decline toast'));
 	const accepted = src.slice(src.indexOf('async function applyAcceptedProposal('), src.indexOf('/** Proposer side: collect answers'));
 	it('alone: backup, then (only if it was written) the module switch, then an apply that takes no second backup', () => {

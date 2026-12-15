@@ -149,9 +149,9 @@ describe('session proposal, receiver side: the proposer stopped (141.186, sweep 
 	});
 });
 
-describe('sessions.js wiring (141.186)', () => {
-	const src = readFileSync(new URL('../../src/lib/sessions.js', import.meta.url), 'utf8');
-	const recv = src.slice(src.indexOf('export function applySessionProposal('), src.indexOf('// ---- share-or-stash on connect'));
+describe('sessionApply.js wiring (141.186)', () => {
+	const src = readFileSync(new URL('../../src/lib/sessionApply.js', import.meta.url), 'utf8');
+	const recv = src.slice(src.indexOf('export function applySessionProposal('), src.indexOf('async function applyAcceptedProposal('));
 	const ans = src.slice(src.indexOf('export function applySessionAnswer('));
 	it('Accept goes through acceptProposal with the "Backup before" save, never a bare answer(true)', () => {
 		expect(recv).toMatch(/askProposal\(\{[\s\S]*?\n\t\taccept,\n/);
@@ -237,9 +237,9 @@ describe('#768 row 2: the name a peer sent is plain text, 80 characters, no cont
 		expect(cleanName(undefined)).toBe('scene');
 		expect(cleanName(String.fromCharCode(0x202e, 0x202e))).toBe('scene');
 	});
-	it('sessions.js cleans the name before the prompt and the backup see it', () => {
-		const src = readFileSync(new URL('../../src/lib/sessions.js', import.meta.url), 'utf8');
-		const recv = src.slice(src.indexOf('export function applySessionProposal('), src.indexOf('// ---- share-or-stash on connect'));
+	it('sessionApply.js cleans the name before the prompt and the backup see it', () => {
+		const src = readFileSync(new URL('../../src/lib/sessionApply.js', import.meta.url), 'utf8');
+		const recv = src.slice(src.indexOf('export function applySessionProposal('), src.indexOf('async function applyAcceptedProposal('));
 		expect(recv).toMatch(/const name = cleanName\(data\.name\);/);
 		expect(recv).toMatch(/wants to load session "' \+ name \+ '"/);
 		expect(recv).not.toMatch(/data\.name \+/);
@@ -287,7 +287,7 @@ describe('#768 row 3: a stopped load deletes the backup it took; an applied one 
 });
 
 describe('#768 row 4: a decline stops the load for everyone; the accepters are told the same', () => {
-	const src = readFileSync(new URL('../../src/lib/sessions.js', import.meta.url), 'utf8');
+	const src = readFileSync(new URL('../../src/lib/sessionApply.js', import.meta.url), 'utf8');
 	const ans = src.slice(src.indexOf('export function applySessionAnswer('));
 	it('the stop message is the sessionanswer stop with no `to`', () => {
 		const m = stopMessage({ pid: 'p1', name: 'Arena', peers: ['B'] });
@@ -385,9 +385,9 @@ describe('#768-3: the proposal prompt waits for the person', () => {
 		expect(card.id).toBe(askIdFor(L('A'), undefined));
 		expect(proposalAskStopped({ pid: undefined }, L('A'))).toBe(false);
 	});
-	it('sessions.js asks through askProposal (no plain showToast), and a stop that is not for an accept goes to the prompt', () => {
-		const src = readFileSync(new URL('../../src/lib/sessions.js', import.meta.url), 'utf8');
-		const prop = src.slice(src.indexOf('export function applySessionProposal('), src.indexOf('// ---- share-or-stash on connect'));
+	it('sessionApply.js asks through askProposal (no plain showToast), and a stop that is not for an accept goes to the prompt', () => {
+		const src = readFileSync(new URL('../../src/lib/sessionApply.js', import.meta.url), 'utf8');
+		const prop = src.slice(src.indexOf('export function applySessionProposal('), src.indexOf('async function applyAcceptedProposal('));
 		expect(prop).toMatch(/askProposal\(\{/);
 		expect(prop).not.toMatch(/showToast\(/);
 		const ans = src.slice(src.indexOf('export function applySessionAnswer('));

@@ -15,8 +15,8 @@ describe('walker-feet-above-ground: play.walker', () => {
 		expect(NEW_SCENE_PHYSICS.play.walker).toBe(true);
 	});
 	it('a new empty scene payload carries it, and restoring it turns it on', () => {
-		// sessions.js does not load under vitest (runes): read emptySessionPayload's source (sessionTooLarge's precedent)
-		const src = readFileSync(new URL('../../src/lib/sessions.js', import.meta.url), 'utf8');
+		// sessionFormat.js does not load under vitest (runes): read emptySessionPayload's source (sessionTooLarge's precedent)
+		const src = readFileSync(new URL('../../src/lib/sessionFormat.js', import.meta.url), 'utf8');
 		const body = src.slice(src.indexOf('export function emptySessionPayload'), src.indexOf('export function emptySessionPayload') + 1200);
 		expect(body).toMatch(/physics: \{ play: \{ \.\.\.NEW_SCENE_PHYSICS\.play \} \}/);
 		scenePhysicsRestore(walkerExplicit({ objects: [] }).physics); // a file with no physics key, as the door hands it on

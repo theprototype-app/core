@@ -93,7 +93,10 @@ const SITES = {
 	'src/lib/scenePrivacy.js': { person: 2 },
 	'src/lib/sceneSwitch.js': { person: 1 },
 	'src/lib/sceneTemplates.js': { person: 1 },
-	'src/lib/sessions.js': { person: 4, 'scene-share': 1 },
+	// FORM-08: sessions.js's 4 + 1 split across its modules, unchanged
+	'src/lib/sessionApply.js': { person: 2 },
+	'src/lib/sessionFormat.js': { person: 1 },
+	'src/lib/sessionHandshake.js': { person: 1, 'scene-share': 1 },
 	'src/lib/settings/settingsImportNotice.js': { person: 1 }, // settings-export-import: Undo import (settings tier: never an agent's)
 	'src/lib/shortcuts.js': { person: 1 },
 	'src/lib/staleModules.js': { person: 1 },

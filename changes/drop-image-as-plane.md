@@ -1,0 +1,1 @@
+- **Drop an image on empty space to place it as a picture**: the picture keeps its true shape, one pixel is one centimetre, the larger side is capped at 5 m, and it stands facing you. One Undo takes it back. Dropping on an object still textures it.

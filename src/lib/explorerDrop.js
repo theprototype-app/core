@@ -17,6 +17,7 @@ import { topLevelObjectOf } from './objectActions';
 import { sceneHits, hitWorldNormal } from './scenePick';
 import { snapTargets } from './snapping';
 import { ndcFromClient } from './canvasRect';
+import { placeImagePlane } from './explorerImagePlane';
 
 // Explorer -> scene drops (96): place objects/prefabs at the pointed spot,
 // texture the mesh under the cursor with a dropped image. Everything goes
@@ -380,7 +381,9 @@ async function placeExplorerPayload(payload, target) {
 		if (!hit || !(await openClipOn(hit.uuid, { hash: item.hash, name: item.name }, { play: !target.noPlay }))) showToast(CLIP_NEEDS_TARGET);
 	} else if (item.kind === 'image') {
 		if (!target.object) {
-			showToast('Drop the image ON an object to texture it');
+			// 81 round 2: empty space makes a flat picture with the image's true aspect
+			const file = await explorerImageFile(item.id);
+			if (file) await placeImagePlane(file, item.name.replace(/\.\w+$/, ''), target.point, item.hash ?? null);
 			return;
 		}
 		// 105 T1: the slot under the pointer of the mesh under the pointer (a group's child, a multi-slot face)

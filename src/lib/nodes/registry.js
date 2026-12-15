@@ -50,8 +50,12 @@
  * One node type: its palette spec (every key that is not a half below) plus its halves.
  * `eval: null` = a non-effect output with NO pulled value: consumers read its trigger log
  * (a stamp-edge source) — declared, so the check can tell it from a forgotten eval.
- * `tick` / `trigger` are the optional slots N3 fills (the effect APPLY
- * path still lives in flowRuntime).
+ * `tick` / `trigger` are the optional runtime slots (NODE-01 moves the effect APPLY path into them,
+ * one family at a time). `tick(object, base, data, time, anim, ctx, rt)` = what an effect does to ONE
+ * object it drives this frame (data = the node's resolved inputs; positional, so a frame allocates
+ * nothing). `tickPairs` = a node with its own keyed runtime (sound, particles): the runtime gathers
+ * the live (node, object) pairs once a frame and hands them to `run(pairs, time, rt)`; `stamp: true`
+ * puts each pair's wired event stamp on it as `trigger`.
  * `referenceJs: true` = this type has a reference body (its built-in rule as a code node's JS) and so
  * converts to code. Only the FLAG is here: the bodies are ~10 KB of source that load with Convert
  * (nodes/reference.js), and the check below holds the flags, the bodies and the list in step.
@@ -59,7 +63,9 @@
  * looked up only after the exact, case-only and flattened matches against the real types failed
  * (ai/nodeTypeMatch.js), with whitespace, `_` and `-` already removed from the agent's word: so an alias
  * is written flattened, and it may not be a real type's name (the type would always win).
- * @typedef {NodeSpec & { sockets: NodeSockets, card: string, eval?: NodeEval | null, tick?: any, trigger?: any, referenceJs?: true, v?: number, upgrade?: Record<number, (node: any) => any>, aliases?: string[], flags?: NodeFlag[] }} NodeDef
+ * @typedef {(object: any, base: any, data: any, time: number, anim: any, ctx: any, rt: import('../flowRuntime.js').FlowRuntimeHelpers) => void} NodeTick
+ * @typedef {{ stamp: boolean, run: (pairs: { node: any, uuid: string, trigger?: number | null }[], time: number, rt: import('../flowRuntime.js').FlowRuntimeHelpers) => void }} NodePairTick
+ * @typedef {NodeSpec & { sockets: NodeSockets, card: string, eval?: NodeEval | null, tick?: NodeTick, tickPairs?: NodePairTick, trigger?: any, referenceJs?: true, v?: number, upgrade?: Record<number, (node: any) => any>, aliases?: string[], flags?: NodeFlag[] }} NodeDef
  * @typedef {{ group: string, nodes: NodeDef[] }} NodeFamily
  */
 
@@ -78,7 +84,7 @@ export const NODE_FLAGS = /** @type {const} */ (['constraintEffect', 'poseFree',
 /** @typedef {(typeof NODE_FLAGS)[number]} NodeFlag */
 
 /** the keys of a definition that are NOT its palette spec */
-export const HALVES = ['sockets', 'card', 'eval', 'tick', 'trigger', 'referenceJs', 'v', 'aliases', 'flags'];
+export const HALVES = ['sockets', 'card', 'eval', 'tick', 'tickPairs', 'trigger', 'referenceJs', 'v', 'aliases', 'flags'];
 
 /** the socket types a definition may name */
 export const SOCKET_TYPES = [
@@ -251,6 +257,11 @@ export function registryErrors(families) {
 				errors.push(`${where}: card "${def.card}" is not one of CARD_KEYS`);
 			if (def.eval != null && typeof def.eval !== 'function')
 				errors.push(`${where}: eval is not a function`);
+			if (def.tick !== undefined && typeof def.tick !== 'function') errors.push(`${where}: tick is not a function`);
+			if (def.tickPairs !== undefined && (typeof def.tickPairs?.run !== 'function' || typeof def.tickPairs.stamp !== 'boolean'))
+				errors.push(`${where}: tickPairs needs run (a function) and stamp (a boolean)`);
+			if (def.tick && def.tickPairs) errors.push(`${where}: tick and tickPairs are two runtimes for one node; pick one`);
+			if ((def.tick || def.tickPairs) && def.sockets?.out !== 'effect') errors.push(`${where}: only an effect output has a tick`);
 			if (def.aliases !== undefined && !Array.isArray(def.aliases)) errors.push(`${where}: aliases is not an array`);
 			else
 				for (const alias of def.aliases ?? []) {

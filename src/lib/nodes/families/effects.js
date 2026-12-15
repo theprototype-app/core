@@ -2,6 +2,9 @@
 // entry (label, defaults, params, inputs, note — exactly what nodeCatalog lists) plus the halves that
 // used to live elsewhere: `sockets` (flowSockets OUTPUT / INPUT / OUTPUT_HANDLES), `card` (the
 // Nodes.svelte component key) and `eval` (evalNodeBody's case; runtime helpers come in as `rt`).
+// NODE-01: what an effect DOES lives here too: `tick` (applyAnimation's per-object case) or
+// `tickPairs` (a keyed runtime: sound, particles); the runtime's helpers come in as `rt`. Jiggle runs
+// in sim/jiggleRuntime.js and needs neither.
 // A LEAF: nothing here imports the runtime. Adding a node = one entry in this file.
 import { particlePreset } from '../../particlePresets';
 
@@ -18,6 +21,12 @@ export default {
 				{ key: 'speed', kind: 'range', min: 0, max: 10, step: 0.1 }
 			],
 			sockets: { out: 'effect' },
+			tick(object, base, data, time) {
+				const amount = data.amount ?? 0.2;
+				const speed = data.speed ?? 2;
+				const factor = 1 + Math.sin(time * speed) * amount;
+				object.scale.set(base.scale[0] * factor, base.scale[1] * factor, base.scale[2] * factor);
+			},
 			card: 'AnimationNode'
 		},
 		{
@@ -27,6 +36,10 @@ export default {
 			params: [{ key: 'speed', kind: 'range', min: 0.2, max: 10, step: 0.1 }],
 			sockets: { out: 'effect' },
 			aliases: ['flash'],
+			tick(object, base, data, time) {
+				const speed = data.speed ?? 2;
+				object.visible = Math.sin(time * speed * Math.PI) > 0;
+			},
 			card: 'AnimationNode'
 		},
 		// 85 N4: LIGHT CONTROL — a lamp you switch, a light that fades, a colour cycle. Drives every
@@ -47,6 +60,19 @@ export default {
 			// 85 N4
 			aliases: ['lighttoggle', 'lightonoff', 'lamp'],
 			flags: ['poseFree', 'directTarget', 'toggleTween'],
+			tick(object, base, data, time, anim, ctx, rt) {
+				const key = anim.id + '|' + object.uuid;
+				rt.noteLiveLight(key);
+				const s = rt.tweenStamps(anim, ctx, data.on !== false && !rt.edgesInto(rt.edges, anim.id).some((/** @type {any} */ e) => e.targetHandle === 'on') ? 1 : 0);
+				/** @type {any[]} */
+				let open = [];
+				if (s.onWired) {
+					const next = rt.openEvent(rt.lightOpens.get(key), data.on, time);
+					rt.lightOpens.set(key, next);
+					open = next.events;
+				}
+				rt.applyLightSwitch(object, data, time, key, { ...s, open });
+			},
 			card: 'AnimationNode'
 		},
 		{
@@ -61,6 +87,11 @@ export default {
 			sockets: { out: 'effect', in: { level: 'number', fade: 'number' } },
 			aliases: ['dim', 'dimmer', 'lightfade'],
 			flags: ['poseFree', 'directTarget'],
+			tick(object, base, data, time, anim, ctx, rt) {
+				const key = anim.id + '|' + object.uuid;
+				rt.noteLiveLight(key);
+				rt.applyLightIntensity(object, data, time, key);
+			},
 			card: 'AnimationNode'
 		},
 		{
@@ -78,6 +109,11 @@ export default {
 			sockets: { out: 'effect', in: { period: 'number', saturation: 'number' } },
 			aliases: ['colorcycle', 'colourcycle', 'disco'],
 			flags: ['poseFree', 'directTarget'],
+			tick(object, base, data, time, anim, ctx, rt) {
+				const key = anim.id + '|' + object.uuid;
+				rt.noteLiveLight(key);
+				rt.applyLightCycle(object, data, time, key);
+			},
 			card: 'AnimationNode'
 		},
 		// 85 I2: a HOVER HIGHLIGHT and a PRESS BUTTON. Highlight glows while this person points at
@@ -101,6 +137,13 @@ export default {
 			// 85 I2
 			aliases: ['hover', 'hoverhighlight', 'glow'],
 			flags: ['poseFree', 'directTarget'],
+			// 85 I2: per peer, the wired `on`, else "this person points at it"
+			tick(object, base, data, time, anim, ctx, rt) {
+				const key = anim.id + '|' + object.uuid;
+				rt.noteLiveHighlight(key);
+				const onWired = rt.edgesInto(rt.edges, anim.id).some((/** @type {any} */ e) => e.targetHandle === 'on');
+				rt.applyHighlight(object, data, time, key, onWired ? !!data.on : rt.isHovered(object.uuid));
+			},
 			card: 'AnimationNode'
 		},
 		{
@@ -119,6 +162,9 @@ export default {
 			sockets: { out: 'effect', in: { trigger: 'event', depth: 'number' } },
 			aliases: ['button', 'press', 'pushbutton'],
 			flags: ['directTarget'],
+			tick(object, base, data, time, anim, ctx, rt) {
+				rt.applyPress(object, data, time, rt.triggerStampFor(anim.id, ctx));
+			},
 			card: 'AnimationNode'
 		},
 		{
@@ -129,6 +175,10 @@ export default {
 			// 21-E4: `trigger` was the whole reason play-a-sound-on-press was not authorable
 			// by ANY means - the node had `playing` (a continuous state) and nothing else.
 			sockets: { out: 'effect', in: { volume: 'number', trigger: 'event' } },
+			// sound keeps its own audio chains (97): the runtime hands over the live (node, object) pairs.
+			// 21-E4: `stamp` = each pair carries its wired event's STAMP (null when nothing is wired);
+			// soundRuntime plays one shot per NEW stamp, not one per frame of a ~0.3 s pulse.
+			tickPairs: { stamp: true, run: (pairs, time, rt) => rt.updateSounds(pairs, rt.sceneObjects, rt.effectTime(time)) },
 			card: 'SoundNode'
 		},
 		{
@@ -156,6 +206,9 @@ export default {
 			// a burst fired from any event (On Click / Key Press / On Impact)
 			sockets: { out: 'effect', in: { count: 'number', color: 'color', offset: 'vector3', speed: 'number', gravity: 'number', size: 'number', trigger: 'event' } },
 			aliases: ['particles', 'emitter'],
+			// PFX-A: emitters, the same keyed-runtime lifecycle as sound (updateParticles also sweeps
+			// the userData.particles emitters)
+			tickPairs: { stamp: false, run: (pairs, time, rt) => rt.updateParticles(pairs, rt.sceneObjects, rt.effectTime(time)) },
 			card: 'ParticleNode'
 		},
 		// 36-sim U2b: secondary motion + soft-body wobble on the connected object (or the

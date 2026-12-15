@@ -1,0 +1,1 @@
+- **Effects nodes moved into their definitions** (internal, no change to how scenes play): Pulse, Blink, the three light nodes, Highlight, Press Button, Sound and Particles now keep what they do in their own node definition instead of the shared flow runtime file. Saves, sync and the AI tools are unchanged.

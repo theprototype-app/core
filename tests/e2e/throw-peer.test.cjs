@@ -148,6 +148,9 @@ h.run(async () => {
 		'1.4 (premise) A released its lock, so the crate is grabbable at all'
 	);
 	h.check(aimed, '1.5 (premise) B crosshair is on the crate');
+	// the aim must still hold at the PRESS: the lock wait above can outlast a crate that drifts off the crosshair
+	// (the press then lands on nothing: state idle, no carry), so aim once more right before it
+	await aimAtCrate(B.page, crate, 3.5);
 	await pointer(B.page, 'pointerdown');
 	// the pickup lands a frame or more after the press on a slow remote page: wait for it, not a fixed 400 ms
 	for (let i = 0; i < 20; i++) {

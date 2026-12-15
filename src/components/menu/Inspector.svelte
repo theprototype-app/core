@@ -260,7 +260,8 @@
 		importEnvPreset,
 		applyCustomPreset,
 		editEnvSky,
-		resetEnvParts
+		resetEnvParts,
+		previewEnvironment
 	} from '$lib/environment';
 	import {
 		globalScene,
@@ -2197,6 +2198,7 @@
 					options={envPresetOptions}
 					value={envPillValue}
 					onpress={applyEnvKey}
+					onpreview={previewEnvironment}
 				/>
 				<!-- 78-int PL16 (scene panel item 4): what the applied preset is for and what it sets (read only;
 				     editing a preset is the presets lane's file), then what changed since + Reset -->
@@ -2239,6 +2241,7 @@
 								options={g.keys.map(envOption)}
 								value={envPillValue}
 								onpress={applyEnvKey}
+								onpreview={previewEnvironment}
 							/>
 						{/each}
 						{#if $environment.customPreset && !envPresetOptions.some((o) => o.value === 'custom') && !($environment.preset === 'custom' && envState.basedOn)}

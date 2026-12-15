@@ -457,13 +457,26 @@ function toneMappingConstant(mode) {
 	return THREE.ACESFilmicToneMapping;
 }
 
+/** 202 G6: a preset shown while the pointer rests on its chip. LOCAL only: the store, storage and peers never see it;
+ * the scene just renders it until the preview ends or a real write lands @type {any} */
+let previewState = null;
+
+/** 202 G6: preview a plain preset key (null = back to the real state). Returns whether a preview is showing.
+ * Pro looks, custom and saved presets are not previewed (they are a stack / payload write, not a key).
+ * @param {string | null} key */
+export function previewEnvironment(key) {
+	previewState = key && PRESETS[key] && key !== get(environment).preset ? { ...get(environment), preset: key, customPreset: null } : null;
+	applyEnvironment();
+	return !!previewState;
+}
+
 /** Re-apply the current environment to the scene/renderer */
 export function applyEnvironment() {
 	const scene = get(globalScene);
 	/** @type {any} */
 	const renderer = get(globalRenderer);
 	if (!scene) return;
-	const state = get(environment);
+	const state = previewState ?? get(environment);
 	const preset = presetPayload(state);
 
 	// 37-hdri: the HDRI layer first — when its PMREM is ready it owns the sky (unless the payload
@@ -606,6 +619,7 @@ export function watchEnvironmentWrites(fn) {
 
 /** Apply a state change locally, persist and replicate @param {any} partial @param {boolean} [replicate] */
 function commit(partial, replicate = true) {
+	previewState = null;
 	if (replicate) localWrite?.();
 	const state = { ...get(environment), ...partial, changedAt: sessionNow() };
 	environment.set(state);

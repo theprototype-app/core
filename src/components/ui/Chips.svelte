@@ -8,14 +8,19 @@
 	// `onpress(value)` fires on EVERY press, the selected chip included — for a preset row whose
 	// re-press re-applies the preset (the Inspector's environment chips). An option may carry
 	// its own `id`.
+	// 202-panel-help G6: `onpreview(value | null)` = a LOCAL, look-only preview. A mouse resting on a chip for 250 ms
+	// (or a touch / pen held on it for 450 ms) calls onpreview(value); leaving, letting go or any press calls
+	// onpreview(null) and the caller puts the real state back. A hold that previewed swallows its release click, so
+	// looking never applies. Keyboard focus never previews, and Quest (a browser with no hover) gets nothing.
 	// mac-keyboard-path (G5): ONE tab stop per row (roving tabindex, the pressed chip first), arrows
 	// MOVE between chips in visual order and Enter / Space press one — a press re-applies a preset
 	// and replicates, so an arrow must never press (unlike Segmented's select-on-arrow).
 	import Icon from './Icon.svelte';
+	import { onDestroy } from 'svelte';
 	import { roving } from '$lib/keyboardNav';
 
 	/** @typedef {{value: string, label: string, id?: string, icon?: string, count?: number|string, disabled?: boolean, title?: string, kitState?: string}} ChipOption */
-	/** @type {{options?: ChipOption[], value?: string|null, values?: string[], multiple?: boolean, deselectable?: boolean, label?: string, size?: 'md'|'sm', disabled?: boolean, onchange?: (next: any) => void, onpress?: (value: string) => void} & Record<string, any>} */
+	/** @type {{options?: ChipOption[], value?: string|null, values?: string[], multiple?: boolean, deselectable?: boolean, label?: string, size?: 'md'|'sm', disabled?: boolean, onchange?: (next: any) => void, onpress?: (value: string) => void, onpreview?: ((value: string | null) => void) | null} & Record<string, any>} */
 	let {
 		options = [],
 		value = $bindable(null),
@@ -27,6 +32,7 @@
 		disabled = false,
 		onchange = () => {},
 		onpress = () => {},
+		onpreview = null,
 		...rest
 	} = $props();
 
@@ -35,8 +41,41 @@
 	/** @param {string} v */
 	const isOn = (v) => (multiple ? values.includes(v) : value === v);
 
+	const previewOk = () => !!onpreview && !(typeof navigator !== 'undefined' && /OculusBrowser|Quest/i.test(navigator.userAgent));
+	/** @type {ReturnType<typeof setTimeout> | 0} */
+	let previewTimer = 0;
+	let previewing = false;
+	let swallowClick = false;
+	function endPreview() {
+		if (previewTimer) clearTimeout(previewTimer);
+		previewTimer = 0;
+		if (previewing) {
+			previewing = false;
+			onpreview?.(null);
+		}
+	}
+	onDestroy(endPreview);
+	/** @param {PointerEvent} e @param {ChipOption} o */
+	function previewStart(e, o) {
+		if (!previewOk() || o.disabled || disabled || isOn(o.value)) return;
+		endPreview();
+		const held = e.type === 'pointerdown';
+		if (held && e.pointerType === 'mouse') return;
+		if (!held && e.pointerType !== 'mouse') return;
+		previewTimer = setTimeout(() => {
+			previewTimer = 0;
+			previewing = true;
+			if (held) swallowClick = true;
+			onpreview?.(o.value);
+		}, held ? 450 : 250);
+	}
 	/** @param {ChipOption} o */
 	function press(o) {
+		if (swallowClick) {
+			swallowClick = false;
+			return;
+		}
+		endPreview();
 		if (o.disabled || disabled) return;
 		onpress(o.value);
 		if (multiple) {
@@ -63,6 +102,12 @@
 			title={o.title}
 			data-kit-state={o.kitState}
 			onclick={() => press(o)}
+			onpointerenter={onpreview ? (e) => previewStart(e, o) : undefined}
+			onpointerdown={onpreview ? (e) => previewStart(e, o) : undefined}
+			onpointerleave={onpreview ? endPreview : undefined}
+			onpointerup={onpreview ? () => { endPreview(); setTimeout(() => (swallowClick = false), 0); } : undefined}
+			onpointercancel={onpreview ? () => { swallowClick = false; endPreview(); } : undefined}
+			oncontextmenu={onpreview ? (e) => { if (previewing || previewTimer) e.preventDefault(); } : undefined}
 		>
 			{#if o.icon}<Icon name={o.icon} size={16} />{/if}
 			<span>{o.label}</span>

@@ -28,6 +28,10 @@ const TICKS = Number(arg('--ticks', '600'));
 const ROUNDS = Number(arg('--rounds', '7'));
 // --profile <file.cpuprofile>: a V8 CPU profile of the idle rounds (open it in DevTools, or diff two)
 const PROFILE = arg('--profile', null);
+// --effects: each chain also drives the Effects family on its box (Pulse from its Map Range, Light Switch, Press
+// Button and Sound from its click, Light Intensity, Highlight, Particles), so the definitions' `tick` / `tickPairs`
+// (NODE-01) are in the measured tick too
+const EFFECTS = process.argv.includes('--effects');
 
 (async () => {
 	const browser = await chromium.launch({ args: ['--ignore-gpu-blocklist', '--enable-gpu', '--use-angle=default'] });
@@ -41,7 +45,7 @@ const PROFILE = arg('--profile', null);
 	await page.goto(URL, { waitUntil: 'domcontentloaded', timeout: 120000 });
 	await page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.flowRuntime && !!window.__tp.test.v1.moduleSDK, null, { timeout: 120000 });
 	await page.waitForTimeout(3000);
-	const info = await page.evaluate(async (chains) => {
+	const info = await page.evaluate(async ({ chains, effects }) => {
 		const s = window.__tp?.test.v1;
 		const boxes = [];
 		for (let i = 0; i < chains; i++) {
@@ -75,13 +79,29 @@ const PROFILE = arg('--profile', null);
 			E('d' + i, 'g' + i, 'b');
 			E('g' + i, 's' + i, 'speed'); // pulled every tick: the whole chain evaluates
 			E('s' + i, 'o' + i);
+			if (effects) {
+				const fx = [
+					['pu', 'pulse', { amount: 0.1, speed: 2 }, 'm', 'speed'],
+					['ls', 'lightswitch', { on: true, fade: 0.3, glow: true }, 'c', 'trigger'],
+					['li', 'lightintensity', { level: 1, fade: 0.5, glow: true }],
+					['hl', 'highlight', {}],
+					['pb', 'pressbutton', {}, 'c', 'trigger'],
+					['so', 'sound', { volume: 0 }, 'c', 'trigger'],
+					['pa', 'particle', {}]
+				];
+				for (const [id, type, data, from, handle] of fx) {
+					N(id + i, type, data);
+					if (from) E(from + i, id + i, handle);
+					E(id + i, 'o' + i);
+				}
+			}
 		}
 		s.flowGraphs.update((g) => ({ ...g, scene: { nodes, edges } }));
 		s.flowNodes.set(nodes);
 		s.flowEdges.set(edges);
 		s.isLocked.set(true); // Play: the debugger only arms there
-		return { nodes: nodes.length, edges: edges.length, boxes: boxes.length, debugger: !!s.flowDebug };
-	}, CHAINS);
+		return { nodes: nodes.length, edges: edges.length, boxes: boxes.length, debugger: !!s.flowDebug, effects };
+	}, { chains: CHAINS, effects: EFFECTS });
 	await page.waitForTimeout(1500);
 	console.log(`${LABEL}: graph ${info.nodes} nodes / ${info.edges} edges on ${info.boxes} boxes; debugger ${info.debugger ? 'present' : 'absent'}`);
 

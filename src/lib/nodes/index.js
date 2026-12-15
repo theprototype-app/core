@@ -62,7 +62,7 @@ export function nodeEvalOf(type) {
 	return registry.defs.get(type)?.eval ?? undefined;
 }
 
-/** NODE-01: a core effect's per-object apply (applyAnimation's dispatch); undefined = not moved / none @param {string} type */
+/** NODE-01: a core effect type's apply (applyAnimation's dispatch); undefined = the apply still lives in flowRuntime @param {string} type */
 export function nodeTickOf(type) {
 	return registry.defs.get(type)?.tick ?? undefined;
 }

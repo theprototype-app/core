@@ -40,6 +40,13 @@
  */
 
 /**
+ * NODE-01: the locals of an effect's apply (applyAnimation's case), handed to a definition's `tick`: the target
+ * object, its base pose, the node's resolved data (wired inputs already in), the effect clock and the tick context.
+ * @typedef {{ object: any, base: any, data: any, time: number, ctx: any }} TickLocals
+ * @typedef {(node: any, x: TickLocals, rt: import('../flowRuntime.js').FlowRuntimeHelpers) => void} NodeTick
+ */
+
+/**
  * `out` = the type of the node's unnamed output (`effect` = it drives an Object Selector, the old
  * fallback, now said out loud); `in` = typed named inputs (`_default` = an unnamed target handle);
  * `outHandles` = named outputs whose type is not the node's.
@@ -51,9 +58,8 @@
  * `eval: null` = a non-effect output with NO pulled value: consumers read its trigger log
  * (a stamp-edge source) — declared, so the check can tell it from a forgotten eval.
  * `tick` / `trigger` are the optional runtime slots (NODE-01 moves the effect APPLY path into them,
- * one family at a time). `tick(object, base, data, time, anim, ctx, rt)` = what an effect does to ONE
- * object it drives this frame (data = the node's resolved inputs; positional, so a frame allocates
- * nothing). `tickPairs` = a node with its own keyed runtime (sound, particles): the runtime gathers
+ * one family at a time): `tick` = what an effect does to ONE object it drives this frame (TickLocals).
+ * `tickPairs` = a node with its own keyed runtime (sound, particles): the runtime gathers
  * the live (node, object) pairs once a frame and hands them to `run(pairs, time, rt)`; `stamp: true`
  * puts each pair's wired event stamp on it as `trigger`.
  * `referenceJs: true` = this type has a reference body (its built-in rule as a code node's JS) and so
@@ -63,7 +69,6 @@
  * looked up only after the exact, case-only and flattened matches against the real types failed
  * (ai/nodeTypeMatch.js), with whitespace, `_` and `-` already removed from the agent's word: so an alias
  * is written flattened, and it may not be a real type's name (the type would always win).
- * @typedef {(object: any, base: any, data: any, time: number, anim: any, ctx: any, rt: import('../flowRuntime.js').FlowRuntimeHelpers) => void} NodeTick
  * @typedef {{ stamp: boolean, run: (pairs: { node: any, uuid: string, trigger?: number | null }[], time: number, rt: import('../flowRuntime.js').FlowRuntimeHelpers) => void }} NodePairTick
  * @typedef {NodeSpec & { sockets: NodeSockets, card: string, eval?: NodeEval | null, tick?: NodeTick, tickPairs?: NodePairTick, trigger?: any, referenceJs?: true, v?: number, upgrade?: Record<number, (node: any) => any>, aliases?: string[], flags?: NodeFlag[] }} NodeDef
  * @typedef {{ group: string, nodes: NodeDef[] }} NodeFamily

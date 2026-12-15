@@ -32,13 +32,13 @@ describe('Effects family: the apply lives in the definition', () => {
 
 	it('pulse scales from the base pose, blink toggles visibility (the old case bodies)', () => {
 		const o = obj();
-		def('pulse').tick(o, { scale: [1, 2, 3] }, { amount: 0.5, speed: 1 }, Math.PI / 2);
+		def('pulse').tick({}, { object: o, base: { scale: [1, 2, 3] }, data: { amount: 0.5, speed: 1 }, time: Math.PI / 2 });
 		expect([o.scale.x, o.scale.y, o.scale.z]).toEqual([1.5, 3, 4.5]);
-		def('pulse').tick(o, { scale: [1, 1, 1] }, {}, 0);
+		def('pulse').tick({}, { object: o, base: { scale: [1, 1, 1] }, data: {}, time: 0 });
 		expect(o.scale.x).toBe(1);
-		def('blink').tick(o, null, { speed: 1 }, 0.5);
+		def('blink').tick({}, { object: o, base: null, data: { speed: 1 }, time: 0.5 });
 		expect(o.visible).toBe(true);
-		def('blink').tick(o, null, { speed: 1 }, 1.5);
+		def('blink').tick({}, { object: o, base: null, data: { speed: 1 }, time: 1.5 });
 		expect(o.visible).toBe(false);
 	});
 
@@ -54,11 +54,11 @@ describe('Effects family: the apply lives in the definition', () => {
 			applyLightSwitch: (/** @type {any[]} */ ...a) => calls.push(a)
 		};
 		const anim = { id: 'n1' };
-		def('lightswitch').tick(obj(), null, { on: true }, 0, anim, {}, rt);
+		def('lightswitch').tick(anim, { object: obj(), base: null, data: { on: true }, time: 0, ctx: {} }, rt);
 		expect(rt.noteLiveLight).toHaveBeenCalledWith('n1|o1');
 		expect(calls[0][4]).toEqual({ rest: 1, onWired: false, open: [] });
 		rt.edges = [{ target: 'n1', targetHandle: 'on' }];
-		def('lightswitch').tick(obj(), null, { on: true }, 0, anim, {}, rt);
+		def('lightswitch').tick(anim, { object: obj(), base: null, data: { on: true }, time: 0, ctx: {} }, rt);
 		expect(calls[1][4].rest).toBe(0);
 		expect(rt.openEvent).not.toHaveBeenCalled();
 	});
@@ -72,9 +72,9 @@ describe('Effects family: the apply lives in the definition', () => {
 			isHovered: () => true,
 			applyHighlight: (/** @type {any[]} */ ...a) => lit.push(a[4])
 		};
-		def('highlight').tick(obj(), null, { on: false }, 0, { id: 'h' }, {}, rt);
+		def('highlight').tick({ id: 'h' }, { object: obj(), base: null, data: { on: false }, time: 0, ctx: {} }, rt);
 		rt.edges = [{ target: 'h', targetHandle: 'on' }];
-		def('highlight').tick(obj(), null, { on: false }, 0, { id: 'h' }, {}, rt);
+		def('highlight').tick({ id: 'h' }, { object: obj(), base: null, data: { on: false }, time: 0, ctx: {} }, rt);
 		expect(lit).toEqual([true, false]);
 		expect(rt.noteLiveHighlight).toHaveBeenCalledWith('h|o1');
 	});

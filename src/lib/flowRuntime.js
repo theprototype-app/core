@@ -5429,10 +5429,10 @@ function applyAnimation(object, base, anim, time, ctx) {
 		}
 		return;
 	}
-	// NODE-01: an effect whose apply moved into its definition (`tick`, nodes/families/*.js)
-	const defTick = nodeTickOf(anim.type);
-	if (defTick) {
-		defTick(object, base, data, time, anim, ctx, RT);
+	// NODE-01: a core effect whose apply lives on its definition (`tick`, families/<group>.js)
+	const tick = nodeTickOf(anim.type);
+	if (tick) {
+		tick(anim, { object, base, data, time, ctx }, RT);
 		return;
 	}
 	// 17-D: spin and orbit turn about the object's ORIGIN when it carries one, so a

@@ -21,7 +21,7 @@ export default {
 				{ key: 'speed', kind: 'range', min: 0, max: 10, step: 0.1 }
 			],
 			sockets: { out: 'effect' },
-			tick(object, base, data, time) {
+			tick(node, { object, base, data, time }) {
 				const amount = data.amount ?? 0.2;
 				const speed = data.speed ?? 2;
 				const factor = 1 + Math.sin(time * speed) * amount;
@@ -36,7 +36,7 @@ export default {
 			params: [{ key: 'speed', kind: 'range', min: 0.2, max: 10, step: 0.1 }],
 			sockets: { out: 'effect' },
 			aliases: ['flash'],
-			tick(object, base, data, time) {
+			tick(node, { object, data, time }) {
 				const speed = data.speed ?? 2;
 				object.visible = Math.sin(time * speed * Math.PI) > 0;
 			},
@@ -60,7 +60,7 @@ export default {
 			// 85 N4
 			aliases: ['lighttoggle', 'lightonoff', 'lamp'],
 			flags: ['poseFree', 'directTarget', 'toggleTween'],
-			tick(object, base, data, time, anim, ctx, rt) {
+			tick(anim, { object, data, time, ctx }, rt) {
 				const key = anim.id + '|' + object.uuid;
 				rt.noteLiveLight(key);
 				const s = rt.tweenStamps(anim, ctx, data.on !== false && !rt.edgesInto(rt.edges, anim.id).some((/** @type {any} */ e) => e.targetHandle === 'on') ? 1 : 0);
@@ -87,7 +87,7 @@ export default {
 			sockets: { out: 'effect', in: { level: 'number', fade: 'number' } },
 			aliases: ['dim', 'dimmer', 'lightfade'],
 			flags: ['poseFree', 'directTarget'],
-			tick(object, base, data, time, anim, ctx, rt) {
+			tick(anim, { object, data, time, ctx }, rt) {
 				const key = anim.id + '|' + object.uuid;
 				rt.noteLiveLight(key);
 				rt.applyLightIntensity(object, data, time, key);
@@ -109,7 +109,7 @@ export default {
 			sockets: { out: 'effect', in: { period: 'number', saturation: 'number' } },
 			aliases: ['colorcycle', 'colourcycle', 'disco'],
 			flags: ['poseFree', 'directTarget'],
-			tick(object, base, data, time, anim, ctx, rt) {
+			tick(anim, { object, data, time, ctx }, rt) {
 				const key = anim.id + '|' + object.uuid;
 				rt.noteLiveLight(key);
 				rt.applyLightCycle(object, data, time, key);
@@ -138,7 +138,7 @@ export default {
 			aliases: ['hover', 'hoverhighlight', 'glow'],
 			flags: ['poseFree', 'directTarget'],
 			// 85 I2: per peer, the wired `on`, else "this person points at it"
-			tick(object, base, data, time, anim, ctx, rt) {
+			tick(anim, { object, data, time, ctx }, rt) {
 				const key = anim.id + '|' + object.uuid;
 				rt.noteLiveHighlight(key);
 				const onWired = rt.edgesInto(rt.edges, anim.id).some((/** @type {any} */ e) => e.targetHandle === 'on');
@@ -162,7 +162,7 @@ export default {
 			sockets: { out: 'effect', in: { trigger: 'event', depth: 'number' } },
 			aliases: ['button', 'press', 'pushbutton'],
 			flags: ['directTarget'],
-			tick(object, base, data, time, anim, ctx, rt) {
+			tick(anim, { object, data, time, ctx }, rt) {
 				rt.applyPress(object, data, time, rt.triggerStampFor(anim.id, ctx));
 			},
 			card: 'AnimationNode'

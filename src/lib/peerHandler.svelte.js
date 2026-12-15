@@ -633,7 +633,7 @@ const APPLY = {
 		applyRemoteSoundEdits(data); // 102b-sound: a scene's trims and fades
 	},
 	scenephysics(self, conn, data, dispatch) {
-		applyRemoteScenePhysics(data, get(sessionHost) === conn.peer); // roadmap 112: the host's start seed
+		applyRemoteScenePhysics(data);
 		noteSceneEditFrom(data, conn.peer);
 	},
 	roomanchor(self, conn, data, dispatch) {

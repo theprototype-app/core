@@ -62,16 +62,11 @@ export function startsValue(v) {
 	return s.rule === 'ring' && s.teams === 2 && s.fall === FALL_DEPTH ? null : s;
 }
 
-// THE SESSION'S START SEED (the random rule): every page starts with one of its own; a joiner takes the host's,
-// which rides the scene settings message as `play.starts.seed` (scenePhysics: never kept in the scene state, never
-// saved). So every page in a session agrees where a player's first random start is.
-const SEED_WORD = /^[0-9a-z]{1,16}$/;
-let startSeed_ = Math.random().toString(36).slice(2, 10) || 'seed';
-/** this session's start seed */
-export const startSeed = () => startSeed_;
-/** take the host's seed (a well-formed word only) @param {any} v @returns {boolean} taken */
-export function adoptStartSeed(v) {
-	if (typeof v !== 'string' || !SEED_WORD.test(v)) return false;
-	startSeed_ = v;
-	return true;
+// THE SESSION'S START SEED (the random rule): the session host's peer id (this page's own id while it hosts or plays
+// alone). Every page in a session already agrees on it, so a player's first random start is the same everywhere with
+// nothing on the wire and nothing in the scene state or the file.
+/** @param {unknown} host the session host's id (null = this page hosts) @param {unknown} me this page's id @returns {string} */
+export function sessionStartSeed(host, me) {
+	if (typeof host === 'string' && host) return host.slice(0, 64);
+	return typeof me === 'string' ? me.slice(0, 64) : '';
 }

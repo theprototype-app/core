@@ -6,7 +6,8 @@ import { objectsGroup } from '../stores/sceneStore';
 import { peers, peerPlayModes } from '../stores/appStore';
 import { globalScene, playerCam } from '../stores/sceneStore';
 import { startFor, normalizeStartMark, autoTeam } from './startRule';
-import { startSeed } from './startSettings';
+import { sessionStartSeed } from './startSettings';
+import { sessionHost } from './connectionState';
 import { kitStarts } from './kit/runtime.js';
 import { resolvePlaySettings } from './playSettings';
 import { currentSpawn, playHereSpawn, otherPlayerIds, avatarPositions, SPAWN_EYE } from './playSpawn';
@@ -105,8 +106,9 @@ export function mySpawn(spawn) {
 	// the rule deals players only onto the scene's starts
 	if (mine || playHereSpawn() || facts.spawnFrom === 'runtime') rule = 'ring';
 	if (mine) points = [];
-	// the session's seed (the host's): every page agrees on a player's random Play start; a respawn moves on
-	const seed = respawning ? startSeed() + ':' + respawns : startSeed();
+	// the session's seed (the host's id): every page agrees on a player's random Play start; a respawn moves on
+	const session = sessionStartSeed(get(sessionHost), facts.me);
+	const seed = respawning ? session + ':' + respawns : session;
 	const res = startFor({
 		rule,
 		teams: facts.teams,

@@ -28,13 +28,28 @@ const teamNo = (v) => {
 /** @param {any} v */
 const peerKey = (v) => (typeof v === 'string' ? v.slice(0, 64) : '');
 
-/** a start as the slice keeps it: a name / id, or `{position, yaw}`; null = none @param {any} v */
+/** the farthest a `{position}` start may be from the origin on any axis, in metres */
+export const MAX_START_COORD = 100000;
+
+/** an angle in radians wrapped to -pi..pi @param {number} a */
+const wrapYaw = (a) => {
+	const w = a - 2 * Math.PI * Math.floor((a + Math.PI) / (2 * Math.PI));
+	return w === -Math.PI ? Math.PI : w;
+};
+
+/**
+ * a start as the slice keeps it: a name / id, or `{position, yaw}` (every axis within MAX_START_COORD, yaw wrapped to
+ * -pi..pi); null = none, and also what anything else answers (a position out of range is refused, never moved)
+ * @param {any} v
+ */
 export function normalizeStartRef(v) {
 	if (typeof v === 'string') return v.trim().slice(0, 120) || null;
 	const p = v?.position;
-	if (!Array.isArray(p) || p.length < 3 || !p.slice(0, 3).every((x) => Number.isFinite(Number(x)))) return null;
+	if (!Array.isArray(p) || p.length < 3) return null;
+	const xyz = p.slice(0, 3).map(Number);
+	if (!xyz.every((x) => Number.isFinite(x) && Math.abs(x) <= MAX_START_COORD)) return null;
 	const yaw = Number(v.yaw);
-	return { position: p.slice(0, 3).map(Number), yaw: Number.isFinite(yaw) ? yaw : 0 };
+	return { position: xyz, yaw: Number.isFinite(yaw) ? wrapYaw(yaw) : 0 };
 }
 
 /** @param {any} raw @param {(v: any) => any} each */
@@ -99,6 +114,8 @@ export default {
 			const who = peerKey(player) || peerKey(ctx.from);
 			if (!who) return { result: { ok: false, reason: 'no player' } };
 			const ref = normalizeStartRef(point);
+			// a start that does not read (a position past MAX_START_COORD, not a number) is refused, never a clear
+			if (!ref && point != null && point !== '') return { result: { ok: false, reason: 'a start is an object name or {position: [x, y, z] within ' + MAX_START_COORD + ' m, yaw}' } };
 			if (JSON.stringify(s.start[who] ?? null) === JSON.stringify(ref)) return { result: { ok: true } };
 			const map = withRow(s.start, who, ref);
 			return map ? { slice: { ...s, start: map } } : { result: { ok: false, reason: 'too many players' } };

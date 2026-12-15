@@ -443,6 +443,12 @@ h.run(async () => {
 		await A.page.waitForTimeout(2000);
 		const s1 = await gateStats(A), d1 = await slices();
 		row('4 direct kit asks', d0 === d1 && dr(s0, s1, 'kit-op') === asks.length, `kit document ${d0 === d1 ? 'unchanged' : 'CHANGED ' + d0.slice(0, 120) + ' -> ' + d1.slice(0, 120)}, kit-op +${dr(s0, s1, 'kit-op')} of ${asks.length}`);
+		// roadmap 112: the start rule, a team and a start are the game's; a viewer's ask for any of them is refused
+		const startAsks = [['starts', 'setRule', ['random', 4]], ['starts', 'setTeam', [3, B.id]], ['starts', 'setStart', [{ position: [5, 0, 5], yaw: 0 }, A.id]]];
+		await sendRaw(B, A.id, startAsks.map(([piece, op, args], i) => ({ type: 'kitreq', rid: 'e2e:starts:' + i, piece, op, args, from: B.id })));
+		await A.page.waitForTimeout(2000);
+		const s2 = await gateStats(A), d2 = await slices();
+		row('4 start rule asks', d1 === d2 && dr(s1, s2, 'kit-op') === startAsks.length, `kit document ${d1 === d2 ? 'unchanged' : 'CHANGED ' + d1.slice(0, 120) + ' -> ' + d2.slice(0, 120)}, kit-op +${dr(s1, s2, 'kit-op')} of ${startAsks.length}`);
 	}
 
 	// 5. On Enter by id from 20 m

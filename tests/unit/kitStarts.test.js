@@ -88,6 +88,24 @@ describe('kit.starts', () => {
 		expect(normalizeStartRef('  ')).toBe(null);
 		expect(normalizeStartRef({ position: [1, 2, 3] })).toEqual({ position: [1, 2, 3], yaw: 0 });
 	});
+	it('a {position} start stays within the world range and its yaw is wrapped (out of range is refused, not cleared)', () => {
+		expect(normalizeStartRef({ position: [100000, -100000, 0] })).toEqual({ position: [100000, -100000, 0], yaw: 0 });
+		expect(normalizeStartRef({ position: [100000.5, 0, 0] })).toBe(null);
+		expect(normalizeStartRef({ position: [0, -1e300, 0] })).toBe(null);
+		expect(normalizeStartRef({ position: [0, 0, Infinity] })).toBe(null);
+		const w = normalizeStartRef({ position: [0, 0, 0], yaw: 3 * Math.PI + 0.25 });
+		expect(w.yaw).toBeCloseTo(-Math.PI + 0.25, 9);
+		expect(normalizeStartRef({ position: [0, 0, 0], yaw: -Math.PI }).yaw).toBe(Math.PI);
+		expect(normalizeStartRef({ position: [0, 0, 0], yaw: 1e12 }).yaw).toBeGreaterThanOrEqual(-Math.PI);
+		expect(Math.abs(normalizeStartRef({ position: [0, 0, 0], yaw: -1e12 }).yaw)).toBeLessThanOrEqual(Math.PI);
+		// through the op: a far start is refused and the player's existing start is kept
+		starts().setStart({ position: [1, 2, 3] }, 'peer-far');
+		const res = starts().setStart({ position: [1e9, 0, 0] }, 'peer-far');
+		expect(kitStarts().start['peer-far']).toEqual({ position: [1, 2, 3], yaw: 0 });
+		expect(res === undefined || res?.ok === false || typeof res?.then === 'function').toBe(true);
+		// a peer document carrying one is dropped on read
+		expect(startsPiece.normalize({ start: { a: { position: [0, 2e5, 0] }, b: { position: [0, 2, 0], yaw: 7 } } }).start).toEqual({ b: { position: [0, 2, 0], yaw: 7 - 2 * Math.PI } });
+	});
 	it('respawn asks the app host and is false without one; respawned is a local event', () => {
 		const extra = starts().extra;
 		extra.attach(null);

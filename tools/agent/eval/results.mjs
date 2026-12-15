@@ -32,6 +32,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { TASKS } from './tasks.mjs';
 import * as P from './player.mjs';
+import * as W from './connectorWindow.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CORE = path.resolve(HERE, '..', '..', '..');
@@ -62,6 +63,18 @@ const SCRIPT = opt('--script', '')
 // --expect <score>: exit 1 when any row scores below it (the controls smoke: a hand build that fails = a broken check)
 const EXPECT = opt('--expect', '') === '' ? null : Number(opt('--expect', ''));
 const REPLAY = opt('--replay', '') ? path.resolve(opt('--replay', '')) : '';
+// --connector: the agent is a fresh interactive Claude Code window on the app's CONNECTOR (connectorWindow.mjs), the
+// checks run in a page that joins that session. APP_URL = the deployed site, TP_EVAL_SESSION = the session (environment
+// only), --agent-dir = a small folder whose settings switch on that one connector, EVAL_AGENT_ARGS = extra `claude` arguments.
+const CONNECTOR = flag('--connector');
+const AGENT_DIR = path.resolve(opt('--agent-dir', '.'));
+const AGENT_ARGS = (process.env.EVAL_AGENT_ARGS ?? '--tools ToolSearch').split(' ').filter(Boolean);
+const EFFORT = opt('--effort', 'medium');
+const SERVER = opt('--server', 'prototype');
+/** nothing written in connector mode may hold a session address */
+// no TP_EVAL_SESSION: the page stays in its own session (a --script proof of the checks on a deployed build, no host)
+const SOLO = CONNECTOR && !W.SESSION;
+const clean = (/** @type {string} */ s) => (CONNECTOR ? W.scrub(s) : s);
 const CLOUD = opt('--cloud', path.resolve(CORE, '..', 'cloud'));
 const CLOUD_REF = opt('--cloud-ref', 'origin/main');
 /** a smaller page renders faster on a software-GL box; the checks read the scene, not pixels */
@@ -106,13 +119,15 @@ function systemPrompt(/** @type {string} */ instructions) {
 	);
 }
 
-const FILES = catalogFiles();
-const CATALOG = JSON.parse(fs.readFileSync(FILES.tools, 'utf8'));
+// connector mode needs the catalog only for a --script / --replay (their family names resolve through it)
+const NEED_CATALOG = !CONNECTOR || !!SCRIPT || !!REPLAY;
+const FILES = NEED_CATALOG ? catalogFiles() : { tools: '', policy: '', ref: 'the connector under test' };
+const CATALOG = NEED_CATALOG ? JSON.parse(fs.readFileSync(FILES.tools, 'utf8')) : {};
 const SYSTEM = systemPrompt(CATALOG.instructions ?? '');
 // scripts and replays call the tab the way the connector does: a family name (hud, run, set_look…) resolves to one
 // fine tool first, by the Worker's own catalog.js
-const POLICY = await import(pathToFileURL(path.resolve(FILES.policy)).href);
-const COMPILED = POLICY.compileCatalog(CATALOG);
+const POLICY = NEED_CATALOG ? await import(pathToFileURL(path.resolve(FILES.policy)).href) : null;
+const COMPILED = NEED_CATALOG ? POLICY.compileCatalog(CATALOG) : null;
 /** @param {any} tab @param {string} name @param {any} args */
 async function familyCall(tab, name, args) {
 	if (!COMPILED.byName.has(name))
@@ -120,6 +135,36 @@ async function familyCall(tab, name, args) {
 	const call = POLICY.resolveCall(COMPILED, name, args);
 	if ('error' in call) return { type: 'error', error: { code: 'refused', message: call.error } };
 	return tab.call(call.tool, call.args);
+}
+
+/** @type {any} */
+let joined = null;
+/** connector mode: ONE page for the whole run, joined to the session once (the host lets it in once), emptied per task */
+async function connectorTab(/** @type {any} */ browser) {
+	if (!joined) {
+		const A = await h.setupPage(browser, 'scorer', { init: P.evalInit, context: { viewport: VIEWPORT } });
+		if (!SOLO) await W.join(A.page);
+		joined = { A, relay: null, call: W.pageCall(A.page), left: 0 };
+	}
+	await P.leavePlay(joined.A.page).catch(() => {});
+	if (!SOLO && !(await W.linked(joined.A.page))) await W.join(joined.A.page);
+	joined.left = await W.emptyScene(joined.A.page);
+	return joined;
+}
+
+/** connector mode: one fresh Claude Code window does the task; what it called and spent is read from its transcript */
+async function connectorAgent(/** @type {string} */ say, /** @type {string} */ id) {
+	const win = await W.runWindow({ dir: AGENT_DIR, prompt: W.PREFACE + say, model: MODEL, effort: EFFORT, args: AGENT_ARGS, timeoutS: AGENT_TIMEOUT_S, name: id });
+	const t = win.transcript ? W.readTranscript(win.transcript, SERVER) : null;
+	return {
+		code: win.problem ? 1 : 0,
+		wallS: t?.wallS ?? 0,
+		timedOut: win.timedOut,
+		out: { subtype: win.problem || (win.timedOut ? 'timeout' : 'success'), result: t?.said ?? '' },
+		calls: t?.calls ?? [],
+		tokens: t?.tokens,
+		window: t ? { claudeCode: t.claudeCode, models: t.models, effort: t.effort, otherToolCalls: t.otherToolCalls } : null
+	};
 }
 
 /** a bridge the connector stand-in posts fine calls to; `target` is the page's relay of the run in progress */
@@ -163,6 +208,7 @@ function startBridge() {
 
 /** the person's tab with its connector paired to the fake relay @param {any} browser @param {string} name */
 async function personTab(browser, name) {
+	if (CONNECTOR) return connectorTab(browser);
 	const A = await h.setupPage(browser, name, { init: P.evalInit, context: { viewport: VIEWPORT } });
 	await A.page.evaluate(() => window.__tp.test.v1.aiAssistantHidden.set(''));
 	const relay = await fakeRelay(A.page);
@@ -504,6 +550,8 @@ async function runOne(browser, bridge, task, k) {
 				});
 			}
 			agent = { code: 0, wallS: 0, out: null, calls, scripted: true };
+		} else if (CONNECTOR && !NO_AGENT && !REPLAY) {
+			agent = await connectorAgent(task.say, task.id);
 		} else if (!NO_AGENT && !REPLAY) {
 			bridge.set({ call: tab.call });
 			agent = await runAgent(task.say, bridge.url, stem);
@@ -511,7 +559,7 @@ async function runOne(browser, bridge, task, k) {
 		}
 		await A.page.waitForTimeout(1500);
 		await P.leavePlay(A.page);
-		await A.page.screenshot({ path: stem + '.built.png' }).catch(() => {});
+		await (CONNECTOR ? W.shot(A.page, stem + '.built.png') : A.page.screenshot({ path: stem + '.built.png' }).catch(() => {}));
 		/** join B to A (A out of Play) */
 		const joinB = async () => {
 			await P.leavePlay(A.page);
@@ -519,8 +567,12 @@ async function runOne(browser, bridge, task, k) {
 				init: P.evalInit,
 				context: { viewport: VIEWPORT }
 			});
-			await h.connect(B, A);
-			await h.caughtUp?.(A, B, 60000).catch(() => {});
+			// connector mode: the second player joins the same session (the host lets it in), it is not dialled from A
+			if (CONNECTOR && !SOLO) await W.join(B.page);
+			else {
+				await h.connect(B, A);
+				await h.caughtUp?.(A, B, 60000).catch(() => {});
+			}
 			// 2.0-eval2: a joined player plays once its LOAD is done (the object batch landed, every start-scene
 			// object there), not after a fixed 2 s — on a 3 fps page a scene of 7 objects takes ~20 s to apply
 			const load = await P.joinLoaded(B.page, Object.values(refs), 120000);
@@ -539,13 +591,16 @@ async function runOne(browser, bridge, task, k) {
 			joinB,
 			reload: async () => {
 				await h.freshReload(A);
-				await h.answerRestore(A, 'restore', 20000).catch(() => false);
+				// connector mode: the reloaded page comes back to the SESSION (its scene is the host's), not to its own copy
+				await h.answerRestore(A, CONNECTOR && !SOLO ? 'dismiss' : 'restore', 20000).catch(() => false);
+				if (CONNECTOR && !SOLO) await W.join(A.page);
 				await A.page.waitForTimeout(3000);
 			}
 		};
 		notes.push('fps ' + (await fpsOf(A.page)));
 		verdict = await runCheck(task, C);
-		if (verdict.score === 0 && !task.sync && task.reloadRetry !== false) {
+		// (not in connector mode: the scene is the host's, a reload of the joined page restores nothing of its own)
+		if (verdict.score === 0 && !task.sync && task.reloadRetry !== false && !CONNECTOR) {
 			notes.push('first try: ' + verdict.why);
 			await P.leavePlay(A.page).catch(() => {});
 			await A.page.evaluate(() => window.__tp.test.v1.autosave.saveNow?.()).catch(() => {});
@@ -564,8 +619,8 @@ async function runOne(browser, bridge, task, k) {
 		};
 	}
 	const errors = h.pageErrors?.(A) ?? [];
-	await A.page.screenshot({ path: stem + '.checked.png' }).catch(() => {});
-	for (const p of [A, B]) await p?.ctx?.close().catch(() => {});
+	await (CONNECTOR ? W.shot(A.page, stem + '.checked.png') : A.page.screenshot({ path: stem + '.checked.png' }).catch(() => {}));
+	for (const p of [CONNECTOR ? null : A, B]) await p?.ctx?.close().catch(() => {});
 	const calls = agent?.calls ?? [];
 	const row = {
 		task: task.id,
@@ -586,7 +641,8 @@ async function runOne(browser, bridge, task, k) {
 		agentTimedOut: !!agent?.timedOut,
 		agentStop: agent?.out?.subtype ?? null,
 		agentSaid: String(agent?.out?.result ?? '').slice(0, 400),
-		tokens: tokensOf(agent?.out),
+		tokens: agent?.tokens ?? tokensOf(agent?.out),
+		window: agent?.window ?? undefined,
 		totalWallS: Math.round((Date.now() - t0) / 1000),
 		pageErrors: errors.slice(0, 5),
 		refs,
@@ -594,9 +650,9 @@ async function runOne(browser, bridge, task, k) {
 			.filter((/** @type {any} */ c) => c.error)
 			.map((/** @type {any} */ c) => c.tool + ': ' + String(c.error).slice(0, 200))
 	};
-	fs.writeFileSync(stem + '.json', JSON.stringify(row, null, '\t'));
+	fs.writeFileSync(stem + '.json', clean(JSON.stringify(row, null, '\t')));
 	console.log(
-		`${LABEL} ${task.id.padEnd(15)} r${k}  ${String(row.score).padEnd(4)} ${row.why}  [${row.calls} calls, ${row.refused} refused, ${row.agentWallS}s, ${row.tokens.total} tok, form ${row.form.join('+') || '-'}]`
+		clean(`${LABEL} ${task.id.padEnd(15)} r${k}  ${String(row.score).padEnd(4)} ${row.why}  [${row.calls} calls, ${row.refused} refused, ${row.agentWallS}s, ${row.tokens.total} tok, form ${row.form.join('+') || '-'}]`)
 	);
 	return row;
 }
@@ -643,12 +699,13 @@ function table(rows) {
 
 // ------------------------------------------------------------------------------------------------ main
 const todo = TASKS.filter((t) => !ONLY || ONLY.has(t.id));
-const bridge = /** @type {any} */ (await startBridge());
+const bridge = /** @type {any} */ (CONNECTOR ? { url: '', set() {}, close() {} } : await startBridge());
 const browser = await h.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
 const meta = {
 	label: LABEL,
 	model: NO_AGENT ? null : REPLAY ? 'replay ' + REPLAY : SCRIPT ? 'script' : MODEL,
 	appUrl: h.URL,
+	connector: CONNECTOR || undefined,
 	catalog: FILES.ref,
 	catalogTools: CATALOG.tools?.length,
 	// the catalog's own build stamp (which core it was generated from) vs the app actually under test
@@ -673,15 +730,16 @@ const rows = [];
 for (let k = 1; k <= RUNS; k++)
 	for (const task of todo) {
 		rows.push(await runOne(browser, bridge, task, k));
-		fs.writeFileSync(path.join(OUT, 'score.json'), JSON.stringify({ ...meta, rows }, null, '\t'));
+		fs.writeFileSync(path.join(OUT, 'score.json'), clean(JSON.stringify({ ...meta, rows }, null, '\t')));
 	}
+if (joined) await W.emptyScene(joined.A.page).catch(() => {});
 await browser.close();
 bridge.close();
-const md = `# N3a results — ${LABEL}\n\n${JSON.stringify(meta)}\n\n${table(rows)}\n`;
+const md = clean(`# N3a results — ${LABEL}\n\n${JSON.stringify(meta)}\n\n${table(rows)}\n`);
 fs.writeFileSync(path.join(OUT, 'table.md'), md);
 fs.writeFileSync(
 	path.join(OUT, 'score.json'),
-	JSON.stringify({ ...meta, finished: new Date().toISOString(), rows }, null, '\t')
+	clean(JSON.stringify({ ...meta, finished: new Date().toISOString(), rows }, null, '\t'))
 );
 console.log(md);
 if (EXPECT !== null) {

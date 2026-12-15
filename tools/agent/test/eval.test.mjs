@@ -3,6 +3,10 @@
 // Run: node test/eval.test.mjs
 import { opened, closedAgain, lit, numbersIn, clocksIn, turned } from '../eval/player.mjs';
 import { TASKS, rose, teamScore, showsOwnTeam } from '../eval/tasks.mjs';
+import { readTranscript } from '../eval/connectorWindow.mjs';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 let pass = 0;
 let fail = 0;
@@ -105,6 +109,29 @@ check('teamScore: "Blue team: 0 points"', teamScore('Blue team: 0 points', 'blue
 check('showsOwnTeam: "You are on Red | Red: 1 | Blue: 2"', showsOwnTeam('You are on Red | Red: 1 | Blue: 2', 'red'));
 check('showsOwnTeam: scores alone tell nobody their team', !showsOwnTeam('Red: 1 | Blue: 2', 'red'));
 check('showsOwnTeam: the other team named is not mine', !showsOwnTeam('Team Blue | Red: 1 | Blue: 2', 'red'));
+
+// connector mode: tokens and calls from a Claude Code transcript (one usage per message.id, the largest of each field)
+{
+	const a = (/** @type {string} */ id, /** @type {any} */ usage, /** @type {any[]} */ content, t = '2026-01-01T00:00:10Z') => ({ type: 'assistant', timestamp: t, version: '9.9.9', message: { id, model: 'm-1', usage, content } });
+	const lines = [
+		{ type: 'user', timestamp: '2026-01-01T00:00:00Z', message: { content: 'build it' } },
+		a('m1', { input_tokens: 10, cache_read_input_tokens: 100, cache_creation_input_tokens: 5, output_tokens: 1 }, [{ type: 'text', text: 'ok' }]),
+		a('m1', { input_tokens: 10, cache_read_input_tokens: 100, cache_creation_input_tokens: 5, output_tokens: 40 }, [{ type: 'tool_use', id: 't1', name: 'mcp__claude_ai_ThePrototype__hud', input: { action: 'add' } }]),
+		{ type: 'user', timestamp: '2026-01-01T00:00:11Z', message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: [{ type: 'text', text: '{"error":"no"}' }] }] } },
+		a('m2', { input_tokens: 3, cache_read_input_tokens: 200, output_tokens: 7 }, [{ type: 'tool_use', id: 't2', name: 'ToolSearch', input: {} }, { type: 'tool_use', id: 't3', name: 'mcp__theprototype-preview__status', input: {} }], '2026-01-01T00:00:30Z'),
+		{ type: 'assistant', timestamp: '2026-01-01T00:00:31Z', message: { id: 'x', model: '<synthetic>', usage: { input_tokens: 999, output_tokens: 999 }, content: [] } },
+		a('m3', { input_tokens: 1, output_tokens: 2 }, [{ type: 'text', text: 'DONE' }], '2026-01-01T00:00:40Z')
+	];
+	const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tp-eval-')), 't.jsonl');
+	fs.writeFileSync(file, lines.map((l) => JSON.stringify(l)).join('\n') + '\nnot json\n');
+	const t = readTranscript(file);
+	check('transcript: one usage per message id, summed', t.tokens.input === 14 && t.tokens.output === 49);
+	check('transcript: cache read and cache write kept apart', t.tokens.cacheRead === 300 && t.tokens.cacheWrite === 5);
+	check('transcript: connector calls in order, other tools counted apart', t.calls.map((c) => c.tool).join() === 'hud,status' && t.otherToolCalls === 1);
+	check('transcript: an {"error"} answer marks its call, the action is kept', t.calls[0].error === 'refused' && t.calls[0].action === 'add' && !t.calls[1].error);
+	check('transcript: the last words and the wall time', t.said === 'DONE' && t.wallS === 40);
+	fs.rmSync(path.dirname(file), { recursive: true });
+}
 
 console.log(`\n${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

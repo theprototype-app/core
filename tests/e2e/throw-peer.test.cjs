@@ -149,7 +149,11 @@ h.run(async () => {
 	);
 	h.check(aimed, '1.5 (premise) B crosshair is on the crate');
 	await pointer(B.page, 'pointerdown');
-	await B.page.waitForTimeout(400);
+	// the pickup lands a frame or more after the press on a slow remote page: wait for it, not a fixed 400 ms
+	for (let i = 0; i < 20; i++) {
+		await B.page.waitForTimeout(400);
+		if ((await B.page.evaluate(() => window.__tp.test.v1.playInteract.playInteractDebug())).carrying === crate) break;
+	}
 	const carried = await B.page.evaluate(() => window.__tp.test.v1.playInteract.playInteractDebug());
 	h.check(carried.carrying === crate, '1.6 B is carrying the crate');
 	h.check(carried.held === false, '1.7 ...WITHOUT a local body — B is not the initiator');

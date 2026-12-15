@@ -62,6 +62,19 @@ export function nodeEvalOf(type) {
 	return registry.defs.get(type)?.eval ?? undefined;
 }
 
+/** NODE-01: a core effect type's apply (applyAnimation's dispatch); undefined = the apply still lives in flowRuntime @param {string} type */
+export function nodeTickOf(type) {
+	return registry.defs.get(type)?.tick ?? undefined;
+}
+
+/** NODE-01: the core types with their own keyed runtime, palette order, each with its `tickPairs` @returns {[string, import('./registry.js').NodePairTick][]} */
+export function corePairTicks() {
+	/** @type {[string, import('./registry.js').NodePairTick][]} */
+	const out = [];
+	for (const [type, def] of registry.defs) if (def.tickPairs) out.push([type, def.tickPairs]);
+	return out;
+}
+
 /** type -> card key, for Nodes.svelte's CORE_NODE_TYPES @returns {Record<string, string>} */
 export function coreCardKeys() {
 	return Object.fromEntries([...registry.defs].map(([type, def]) => [type, def.card]));

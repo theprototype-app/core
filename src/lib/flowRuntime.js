@@ -18,7 +18,7 @@ import { objectsGroup, isLocked, sceneRevision, globalScene, noteVisibility } fr
 import { peers, showToast, showInfoToast, dismissToastById} from '../stores/appStore';
 import { animationTypes, findNodeSpec } from './nodeCatalog';
 import { num, bool } from './nodes/coerce.js'; // NODE-13: the built-ins' value rules, one copy
-import { nodeEvalOf, coreTypesFlagged } from './nodes/index.js'; // 2.0 N1: evalNodeBody dispatches through the definitions
+import { nodeEvalOf, nodeTickOf, corePairTicks, coreTypesFlagged } from './nodes/index.js'; // 2.0 N1: evalNodeBody dispatches through the definitions
 // 21-E7.6: hudKinds is a leaf (it reads only moduleHudKinds, itself svelte/store-only)
 import { isIndexValuedKind } from './hudKinds';
 import { moduleEffects, moduleFrameTasks } from './moduleSDK';
@@ -5352,6 +5352,43 @@ export function poseStageDebug() {
 	return [...poseStage.keys()];
 }
 
+/** NODE-01: the locals applyAnimation hands a definition's `tick`, reused @type {import('./nodes/registry.js').TickLocals} */
+const tickLocals = { object: null, base: null, data: null, time: 0, ctx: null };
+/** NODE-01: the core types with a keyed runtime (sound, particle), palette order */
+const PAIR_TICKS = corePairTicks();
+
+/**
+ * NODE-01: the live (node, object) pairs of one keyed-runtime type this frame: every wired Object
+ * Selector's objects, plus the graph owner of an unwired node in an object graph (H1).
+ * `stamp` = each pair carries the node's wired event STAMP as `trigger` (21-E4: sound plays one shot
+ * per NEW stamp; the pulse's 0/1 value is high ~0.3 s, eighteen frames of the same sound).
+ * Inputs resolve here (133), so the keyed runtimes never read the graph.
+ * @param {string} type @param {boolean} stamp @param {number} time @param {any} ctx
+ * @returns {{node: any, uuid: string, trigger?: number|null}[]}
+ */
+function tickPairsOf(type, stamp, time, ctx) {
+	/** @type {{node: any, uuid: string, trigger?: number|null}[]} */
+	const pairs = [];
+	edges.forEach((edge) => {
+		const source = nodeById(nodes, edge.source);
+		if (source?.type !== type) return;
+		/** @type {any[]} */
+		const made = [];
+		pushSelectorPairs(made, edge, source, () => resolveInputs(source, nodes, edges, time, ctx), stamp ? { trigger: triggerStampFor(source.id, ctx) } : undefined);
+		// 102b-flows: a runtime keys its voice / emitter by node.id: a set member's copy gets its own
+		for (const pair of made)
+			pairs.push(pair.key ? (stamp ? { node: { ...pair.node, id: pair.key }, uuid: pair.uuid, trigger: pair.trigger } : { node: { ...pair.node, id: pair.key }, uuid: pair.uuid }) : pair);
+	});
+	nodes.forEach((node) => {
+		if (node.type !== type) return;
+		const uuid = implicitOwnerOf(node);
+		if (!uuid) return;
+		const data = resolveInputs(node, nodes, edges, time, ctx);
+		pairs.push(stamp ? { node: { ...node, data }, uuid, trigger: triggerStampFor(node.id, ctx) } : { node: { ...node, data }, uuid });
+	});
+	return pairs;
+}
+
 /** @param {any} object @param {any} base @param {any} anim @param {number} time @param {any} ctx */
 function applyAnimation(object, base, anim, time, ctx) {
 	const data = resolveInputs(anim, nodes, edges, time, ctx);
@@ -5394,6 +5431,18 @@ function applyAnimation(object, base, anim, time, ctx) {
 		}
 		return;
 	}
+	// NODE-01: a core effect whose apply lives on its definition (`tick`, families/<group>.js)
+	const tick = nodeTickOf(anim.type);
+	if (tick) {
+		// one locals object, refilled per call: a tick reads it and never keeps it (no per-call allocation)
+		tickLocals.object = object;
+		tickLocals.base = base;
+		tickLocals.data = data;
+		tickLocals.time = time;
+		tickLocals.ctx = ctx;
+		tick(anim, tickLocals, RT);
+		return;
+	}
 	// 17-D: spin and orbit turn about the object's ORIGIN when it carries one, so a
 	// hinged door swings on its hinge and a wheel turns on its axle. Still a pure
 	// function of (base pose, time) — determinism IS the netcode for these.
@@ -5431,32 +5480,6 @@ function applyAnimation(object, base, anim, time, ctx) {
 		applyTween(anim.type, object, base, data, read.pos, { root: sceneObjects });
 		return;
 	}
-	if (anim.type === 'lightswitch') {
-		const key = anim.id + '|' + object.uuid;
-		liveLights.add(key);
-		const s = tweenStamps(anim, ctx, data.on !== false && !edgesInto(edges, anim.id).some((/** @type {any} */ e) => e.targetHandle === 'on') ? 1 : 0);
-		/** @type {any[]} */
-		let open = [];
-		if (s.onWired) {
-			const next = openEvent(lightOpens.get(key), data.on, time);
-			lightOpens.set(key, next);
-			open = next.events;
-		}
-		applyLightSwitch(object, data, time, key, { ...s, open });
-		return;
-	}
-	if (anim.type === 'highlight') {
-		// 85 I2: per peer — the wired `on`, else "this person points at it"
-		const key = anim.id + '|' + object.uuid;
-		liveHighlights.add(key);
-		const onWired = edgesInto(edges, anim.id).some((/** @type {any} */ e) => e.targetHandle === 'on');
-		applyHighlight(object, data, time, key, onWired ? !!data.on : isHovered(object.uuid));
-		return;
-	}
-	if (anim.type === 'pressbutton') {
-		applyPress(object, data, time, triggerStampFor(anim.id, ctx));
-		return;
-	}
 	if (anim.type === 'ambientanimal') {
 		if (!tickPlayers) tickPlayers = playerPositions();
 		applyAmbientAnimal(object, base, data, time, { root: sceneObjects, key: anim.id + '|' + object.uuid, players: tickPlayers });
@@ -5467,13 +5490,6 @@ function applyAnimation(object, base, anim, time, ctx) {
 		liveSway.add(key);
 		if (anim.type === 'windsway') applyWindSway(object, data, time, { key });
 		else applyWaterFlow(object, data, time, { key });
-		return;
-	}
-	if (anim.type === 'lightintensity' || anim.type === 'lightcycle') {
-		const key = anim.id + '|' + object.uuid;
-		liveLights.add(key);
-		if (anim.type === 'lightintensity') applyLightIntensity(object, data, time, key);
-		else applyLightCycle(object, data, time, key);
 		return;
 	}
 	// 36-fb F25/F24: the water machinery (sim/motionNodes.js, a leaf)
@@ -5537,14 +5553,6 @@ function applyAnimation(object, base, anim, time, ctx) {
 		const speed = data.speed ?? 1;
 		object.position.x += Math.cos(time * speed) * radius;
 		object.position.z += Math.sin(time * speed) * radius;
-	} else if (anim.type === 'pulse') {
-		const amount = data.amount ?? 0.2;
-		const speed = data.speed ?? 2;
-		const factor = 1 + Math.sin(time * speed) * amount;
-		object.scale.set(base.scale[0] * factor, base.scale[1] * factor, base.scale[2] * factor);
-	} else if (anim.type === 'blink') {
-		const speed = data.speed ?? 2;
-		object.visible = Math.sin(time * speed * Math.PI) > 0;
 	} else if (anim.type === 'pathpatrol') {
 		// fix-batch-2: the node whose waypoints are being placed holds still at its base
 		// pose, so the object stays where you can click it
@@ -6428,56 +6436,9 @@ function runTick(now) {
 	tickAmbientNodes();
 	tickPlayers = null;
 
-	// sound nodes keep their own audio chains (97) — hand over the live pairs
-	// 21-E4: `trigger` is the wired event's STAMP (null when nothing is wired)
-	/** @type {{node: any, uuid: string, trigger?: number|null}[]} */
-	const soundPairs = [];
-	edges.forEach((edge) => {
-		const source = nodeById(nodes, edge.source);
-		if (source?.type !== 'sound') return;
-		// resolve input-driven volume/radius (133) without touching soundRuntime
-		// 21-E4: `trigger` rides the pair as the STAMP, not as the pulse's 0/1 value -
-		// soundRuntime plays one shot per NEW stamp, and a pulse is high for ~0.3s, which
-		// at 60fps is eighteen copies of the same sound.
-		/** @type {any[]} */
-		const made = [];
-		pushSelectorPairs(made, edge, source, () => resolveInputs(source, nodes, edges, time, ctx), { trigger: triggerStampFor(source.id, ctx) });
-		// 102b-flows: soundRuntime keys a voice by node.id — a set member's copy gets its own voice
-		for (const pair of made) soundPairs.push(pair.key ? { node: { ...pair.node, id: pair.key }, uuid: pair.uuid, trigger: pair.trigger } : pair);
-	});
-	// H1: sound nodes in object graphs attach to their owner when unwired
-	nodes.forEach((node) => {
-		if (node.type !== 'sound') return;
-		const uuid = implicitOwnerOf(node);
-		if (uuid)
-			soundPairs.push({
-				node: { ...node, data: resolveInputs(node, nodes, edges, time, ctx) },
-				uuid,
-				trigger: triggerStampFor(node.id, ctx)
-			});
-	});
-	updateSounds(soundPairs, sceneObjects, effectTime(time));
-
-	// PFX-A: particle emitters — same keyed-runtime lifecycle as sound. Node
-	// pairs (the `particle` node ships in PFX-B) plus the runtime's own sweep
-	// of userData.particles emitters happen in updateParticles.
-	/** @type {{node: any, uuid: string}[]} */
-	const particlePairs = [];
-	edges.forEach((edge) => {
-		const source = nodeById(nodes, edge.source);
-		if (source?.type !== 'particle') return;
-		/** @type {any[]} */
-		const made = [];
-		pushSelectorPairs(made, edge, source, () => resolveInputs(source, nodes, edges, time, ctx));
-		// 102b-flows: particleRuntime keys an emitter by node.id — a member's copy gets its own
-		for (const pair of made) particlePairs.push(pair.key ? { node: { ...pair.node, id: pair.key }, uuid: pair.uuid } : pair);
-	});
-	nodes.forEach((node) => {
-		if (node.type !== 'particle') return;
-		const uuid = implicitOwnerOf(node);
-		if (uuid) particlePairs.push({ node: { ...node, data: resolveInputs(node, nodes, edges, time, ctx) }, uuid });
-	});
-	updateParticles(particlePairs, sceneObjects, effectTime(time));
+	// NODE-01: the nodes with their own keyed runtime (sound, particles: `tickPairs` on the definition),
+	// in palette order; each gets this frame's live (node, object) pairs
+	for (const [type, pairTick] of PAIR_TICKS) pairTick.run(tickPairsOf(type, pairTick.stamp, time, ctx), time, RT);
 
 	// 17-E A5: Play Animation. Same pair collection as sound/particles, then a
 	// RISING-EDGE read of the wired event (the pulse is high ~0.3s; act once).
@@ -7037,6 +6998,24 @@ export function startFlowRuntime() {
  */
 const RT = {
 	DEFAULT_FLY_SPEED,
+	// NODE-01: what the Effects family's `tick` / `tickPairs` reach
+	applyHighlight,
+	applyLightCycle,
+	applyLightIntensity,
+	applyLightSwitch,
+	applyPress,
+	effectTime,
+	isHovered,
+	lightOpens,
+	/** @param {string} key a light (node, object) key driven this frame */
+	noteLiveLight: (key) => liveLights.add(key),
+	/** @param {string} key a Highlight (node, object) key driven this frame */
+	noteLiveHighlight: (key) => liveHighlights.add(key),
+	openEvent,
+	triggerStampFor,
+	tweenStamps,
+	updateParticles,
+	updateSounds,
 	OVER_WINDOW,
 	SEQUENCE_STEPS,
 	bodyDistance,
@@ -7128,5 +7107,9 @@ const RT = {
 	},
 	get sceneObjects() {
 		return sceneObjects;
+	},
+	/** NODE-01: the live edges (a tick's wiring reads; reassigned on every rebuild) */
+	get edges() {
+		return edges;
 	}
 };

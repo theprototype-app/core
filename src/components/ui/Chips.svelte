@@ -18,6 +18,7 @@
 	import Icon from './Icon.svelte';
 	import { onDestroy } from 'svelte';
 	import { roving } from '$lib/keyboardNav';
+	import { ownMenu } from '$lib/ui/ownMenu.js';
 
 	/** @typedef {{value: string, label: string, id?: string, icon?: string, count?: number|string, disabled?: boolean, title?: string, kitState?: string}} ChipOption */
 	/** @type {{options?: ChipOption[], value?: string|null, values?: string[], multiple?: boolean, deselectable?: boolean, label?: string, size?: 'md'|'sm', disabled?: boolean, onchange?: (next: any) => void, onpress?: (value: string) => void, onpreview?: ((value: string | null) => void) | null} & Record<string, any>} */
@@ -89,6 +90,12 @@
 		} else value = o.value;
 		onchange(value);
 	}
+
+	/** a chip with a preview owns its context menu while a preview runs (long press must not open the pane menu); others stay unmarked */
+	function previewMenu(/** @type {HTMLElement} */ node, /** @type {unknown} */ on) {
+		if (!on) return {};
+		return ownMenu(node, (/** @type {MouseEvent} */ e) => { if (previewing || previewTimer) e.preventDefault(); });
+	}
 </script>
 
 <div class="tp-ui chips" class:chips-sm={size === 'sm'} role="group" aria-label={label || undefined} {...rest} use:roving={PILL_ROW}>
@@ -107,7 +114,7 @@
 			onpointerleave={onpreview ? endPreview : undefined}
 			onpointerup={onpreview ? () => { endPreview(); setTimeout(() => (swallowClick = false), 0); } : undefined}
 			onpointercancel={onpreview ? () => { swallowClick = false; endPreview(); } : undefined}
-			oncontextmenu={onpreview ? (e) => { if (previewing || previewTimer) e.preventDefault(); } : undefined}
+			use:previewMenu={onpreview}
 		>
 			{#if o.icon}<Icon name={o.icon} size={16} />{/if}
 			<span>{o.label}</span>

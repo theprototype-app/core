@@ -1,7 +1,10 @@
 // Phase 58: dungeon playable layer — the raster publishes for collision
 // (slide along walls), spawns are seed-deterministic per peer, the minimap
-// shows in play mode, and the key→door objective replicates (incl. a late
-// joiner). On-device VR walking is the user's manual check.
+// shows in play mode, and a late joiner rebuilds the same raster. On-device VR
+// walking is the user's manual check.
+// 2.0: the sdk 2 Dungeon Kit opens a toolbox from its 'Dungeon Kit' menu item (#dk-seed,
+// #dk-generate); the old key→door objective left the Kit with sdk 2 (the game is Dungeon
+// Realms: gems, portals, victory and its late joiner live in game-dungeon-realms).
 const h = require('./helpers.cjs');
 
 const playData = (page) =>
@@ -20,45 +23,6 @@ const playData = (page) =>
 			})
 	);
 
-const keyVisible = (page) =>
-	page.evaluate(
-		() =>
-			new Promise((resolve) => {
-				window.__tp.test.v1.globalScene.subscribe((scene) => {
-					resolve(scene?.getObjectByName('dungeon-key')?.visible ?? null);
-				})();
-			})
-	);
-
-const barVisible = (page) =>
-	page.evaluate(
-		() =>
-			new Promise((resolve) => {
-				window.__tp.test.v1.globalScene.subscribe((scene) => {
-					resolve(scene?.getObjectByName('dungeon-door-bar')?.visible ?? null);
-				})();
-			})
-	);
-
-const clickMesh = (page, name) =>
-	page.evaluate(
-		(name) =>
-			new Promise((resolve) => {
-				window.__tp.test.v1.globalScene.subscribe((scene) => {
-					const mesh = scene?.getObjectByName(name);
-					let consumed = false;
-					for (const handler of window.__tp.test.v1.moduleSDK.moduleClickHandlers) {
-						if (handler(mesh)) {
-							consumed = true;
-							break;
-						}
-					}
-					resolve(consumed);
-				})();
-			}),
-		name
-	);
-
 h.run(async () => {
 	const browser = await h.launch();
 	const A = await h.setupPage(browser, 'A');
@@ -73,19 +37,21 @@ h.run(async () => {
 	await h.installModule(A, 'dungeon');
 	await h.installModule(B, 'dungeon');
 
-	// generate on A through the module panel
+	// generate on A through the Kit's toolbox (sdk 2: registerToolbox, opened by its menu item)
 	await A.page.evaluate(
 		() =>
 			new Promise((resolve) => {
 				window.__tp.test.v1.moduleSDK.moduleMenuItems.subscribe((items) => {
-					items.find((i) => i.label === 'Dungeon generator').action();
+					items.find((i) => i.label === 'Dungeon Kit').action();
 					resolve();
 				})();
 			})
 	);
 	await A.page.waitForTimeout(500);
-	await A.page.locator('#dungeon-seed').fill('4242');
-	await A.page.locator('#dungeon-generate').click();
+	// the seed input commits on change (not input): fill, then leave the field
+	await A.page.locator('#dk-seed').fill('4242');
+	await A.page.locator('#dk-seed').dispatchEvent('change');
+	await A.page.locator('#dk-generate').click();
 	await A.page.waitForTimeout(1500);
 
 	const a = await playData(A.page);
@@ -107,20 +73,28 @@ h.run(async () => {
 					// find the wall west of the room: walk left until blocked
 					let x = c.x;
 					let steps = 0;
-					while (steps < 40 && window.__tp.test.v1.dungeonPlay.walkable(d, x - 0.2, c.z)) {
+					while (steps < 400 && window.__tp.test.v1.dungeonPlay.walkable(d, x - 0.2, c.z)) {
 						x -= 0.2;
 						steps++;
 					}
 					const blocked = window.__tp.test.v1.dungeonPlay.slideMove(d, x, c.z, -1, 0);
 					const open = window.__tp.test.v1.dungeonPlay.slideMove(d, c.x, c.z, 0.3, 0.2);
+					// slideMove sub-steps a move (mac-walk-sweep), so it may creep up to the wall but never
+					// as far as the first blocked probe (0.2 m west), and it ends on walkable floor
 					resolve({
-						blockedStays: Math.abs(blocked.x - x) < 0.001,
+						x,
+						blockedX: blocked.x,
+						blockedStays:
+							steps < 400 &&
+							blocked.x > x - 0.2 &&
+							blocked.x <= x + 1e-9 &&
+							window.__tp.test.v1.dungeonPlay.walkable(d, blocked.x, c.z),
 						openMoves: Math.abs(open.x - (c.x + 0.3)) < 0.001 && Math.abs(open.z - (c.z + 0.2)) < 0.001
 					});
 				})();
 			})
 	);
-	h.check(collide.blockedStays, 'a step into the wall is blocked');
+	h.check(collide.blockedStays, `a step into the wall is blocked (${JSON.stringify(collide)})`);
 	h.check(collide.openMoves, 'open floor passes');
 
 	// spawns: both peers agree on the assignment, one room apart
@@ -179,21 +153,7 @@ h.run(async () => {
 	h.check(inPlay.minimap, 'minimap shows in play mode');
 	await A.page.evaluate(() => window.__tp.test.v1.isLocked.set(false));
 
-	// key -> door: B cannot open without the key; A picks it up and opens
-	const denied = await clickMesh(B.page, 'dungeon-door-bar');
-	h.check(denied === false, 'door refuses without the key');
-	const picked = await clickMesh(A.page, 'dungeon-key');
-	h.check(picked === true, 'key picks up on click');
-	await h.eventually(() => keyVisible(B.page), (v) => v === false, 'key pickup replicated to B');
-	const deniedB = await clickMesh(B.page, 'dungeon-door-bar');
-	h.check(deniedB === false, 'non-holder still cannot open');
-	const opened = await clickMesh(A.page, 'dungeon-door-bar');
-	h.check(opened === true, 'the key holder opens the door');
-	await h.eventually(() => barVisible(B.page), (v) => v === false, 'door opening replicated to B');
-	const winToast = await B.page.getByText(/dungeon escaped/i).first().isVisible().catch(() => false);
-	h.check(winToast, 'everyone gets the win toast');
-
-	// late joiner: gets the dungeon AND the objective state
+	// late joiner: rebuilds the same dungeon from the replicated {seed, params}
 	const C = await h.setupPage(browser, 'C');
 	// the late joiner needs the module too - a peer without it cannot rebuild
 	// the dungeon from the replicated {seed, params} (that IS the netcode)
@@ -204,8 +164,6 @@ h.run(async () => {
 		(c) => c && c.checksum === a.checksum,
 		'late joiner rebuilt the dungeon'
 	);
-	await h.eventually(() => keyVisible(C.page), (v) => v === false, 'late joiner sees the key taken');
-	await h.eventually(() => barVisible(C.page), (v) => v === false, 'late joiner sees the door open');
 
 	await h.finish(browser);
 });

@@ -1,2 +1,0 @@
-- **Help links on Configure Scene sections**: Environment, Lights, Scene look, Layers, Levels, Physics, Music, Grid and Snapping (and the object Physics and LOD sections) show a small (i) at the end of the header that opens the matching docs section in a new tab.
-- **Preview an environment preset by hovering it**: rest the mouse on a preset chip (or hold a finger on it) to see that sky, and move away to put yours back. The preview is only on your screen, never saved and never sent to peers. Pressing the chip still applies it.

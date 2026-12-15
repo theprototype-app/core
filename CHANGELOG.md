@@ -6,6 +6,18 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 2.0.2 — Help where you configure the scene
+
+- **Help links on Configure Scene sections**: Environment, Lights, Scene look, Layers, Levels, Physics, Music, Grid and Snapping (and the object Physics and LOD sections) show a small (i) at the end of the header that opens the matching docs section in a new tab.
+- **Preview an environment preset by hovering it**: rest the mouse on a preset chip (or hold a finger on it) to see that sky, and move away to put yours back. The preview is only on your screen, never saved and never sent to peers. Pressing the chip still applies it.
+- **Drop an image on empty space to place it as a picture**: the picture keeps its true shape, one pixel is one centimetre, the larger side is capped at 5 m, and it stands facing you. One Undo takes it back. Dropping on an object still textures it.
+- **Painting together feels quicker**: paint strokes from others land about a frame after they arrive, and the painting, decal, photo and level tools load only when they are first used.
+- **Asking to take over an AI's edit**: an AI agent can answer your request to take over the object it is holding, and hands it to you within a minute.
+- **Keyed AI requests stay on their address**: requests that carry your own AI key (chat, speech, transcription, captions, mesh generation and the agent package) stop instead of following a redirect.
+- **Person tools keep their names**: a call to `show`, `files`, `scene` or `play_mode` is no longer renamed by the call repair, even when its arguments look like those of an edit tool.
+- **Clearer AI tool text**: `edit_shape` and the flow tools say how to name objects and how mesh edits behave.
+- **Under the hood**: the effects nodes keep their behaviour in their own definitions, the session library and the template author script are split into smaller files, the flow editor library is updated (2.0.3), a texture upload loop is logged once, and the agent results eval can run through a connector window.
+
 ## 2.0.1 — Football goals count online
 
 - **Football counts goals on theprototype.app**: in a hosted room, football (and any game whose rules are a behaviour that calls a module during play) never counted a goal when the room's host was not the player who pressed Play. The player running the physics now decides the game rules, so goals, the score and the final whistle work for everyone in the room.

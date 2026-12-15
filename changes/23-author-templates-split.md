@@ -1,1 +1,0 @@
-- **Author script split (TEMP-21)**: `scripts/author-templates.cjs` is now the runner and schema reference only. Its flags, node-side steps, the in-page build (one file per stage, `scripts/author/page/`) and the file writing live in `scripts/author/`. The authored templates, thumbnails and index files are unchanged.

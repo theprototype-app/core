@@ -37,6 +37,10 @@
 	 * An ALIAS that names a `data-anchor` inside the section lands on that sub-heading (Background and
 	 * Fog live inside Environment now; `openSceneSection('Fog')` still lands on the fog rows).
 	 *
+	 * 202-panel-help G3: `help` = a docs path (and anchor) under the docs site, e.g. 'camera/#lights'. A panel-variant
+	 * section then shows a small (i) link at the end of its header that opens that docs section in a new tab.
+	 * Absent (every other section): the header is unchanged.
+	 *
 	 * 105-slots: `menu` = a function returning the section's own ⋯ menu items (the shared ContextMenu shape) — a panel
 	 * section then shows a ⋯ button at the end of its header. Absent (every other section): the header is unchanged.
 	 * @type {{label?: string, aliases?: string[], collapsible?: boolean, open?: boolean, closed?: boolean, variant?: 'legacy'|'card'|'panel', badge?: string, note?: string, children?: any, clip?: any, menu?: (() => any[]) | null}}
@@ -52,7 +56,8 @@
 		note = '',
 		children = null,
 		clip = undefined,
-		menu = null
+		menu = null,
+		help = ''
 	} = $props();
 
 	/** 105-slots: open the section's own ⋯ menu under its button @param {MouseEvent} e */
@@ -63,6 +68,7 @@
 		fieldMenu.set({ x: r.right, y: r.bottom, items });
 	}
 	const isCard = $derived(variant === 'card');
+	const helpHref = $derived(help ? 'https://docs.theprototype.app/' + help.replace(/^\/+/, '') : '');
 
 	// 43 J3: rows inside join this section's clipboard registry (a Settings card stays out)
 	// svelte-ignore state_referenced_locally
@@ -208,16 +214,23 @@
 	</section>
 {:else if variant === 'panel'}
 	<section class="tp-ui sec-panel" class:hidden={filtering && !match} bind:this={root}>
-		{#if collapsible && !filtering && menu}
+		{#if collapsible && !filtering && (menu || helpHref)}
 			<div class="sec-panel-headrow">
 				<button type="button" class="sec-panel-head" aria-expanded={showContent} onclick={toggle} use:fieldClip={sectionClip}>
 					<span class="sec-chev" class:sec-chev-open={showContent} aria-hidden="true"><Icon name="chevron-right" size={16} /></span>
 					<span class="sec-title ui-section-label">{label}</span>
 					{#if badge}<Badge tone="scope" text={badge} />{/if}
 				</button>
-				<button type="button" class="sec-menu-btn" data-section-menu={label} aria-haspopup="menu" aria-label="{label} options" title="{label} options" onclick={openSectionMenu}>
-					<Icon name="ellipsis" size={16} aria-hidden="true" />
-				</button>
+				{#if helpHref}
+					<a class="sec-menu-btn sec-help-btn" data-section-help={label} href={helpHref} target="_blank" rel="noopener" aria-label="{label} help" title="Open the {label} help in a new tab">
+						<Icon name="info" size={16} aria-hidden="true" />
+					</a>
+				{/if}
+				{#if menu}
+					<button type="button" class="sec-menu-btn" data-section-menu={label} aria-haspopup="menu" aria-label="{label} options" title="{label} options" onclick={openSectionMenu}>
+						<Icon name="ellipsis" size={16} aria-hidden="true" />
+					</button>
+				{/if}
 			</div>
 		{:else if collapsible && !filtering}
 			<button type="button" class="sec-panel-head" aria-expanded={showContent} onclick={toggle} use:fieldClip={sectionClip}>

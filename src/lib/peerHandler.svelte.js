@@ -248,7 +248,9 @@ const photoModeLazy = lazyOnce(() => import('$lib/photo/photoMode.js'));
 const scenePrivacyLazy = lazyOnce(() => import('$lib/scenePrivacy'));
 const hostRelayLazy = lazyOnce(() => import('$lib/agent/hostRelay.js'));
 const levelsLazy = lazyOnce(() => import('$lib/levels'));
-const sessionVolumesLazy = lazyOnce(() => import('$lib/sessionVolumes.js'));
+// through sessionVolumesNow: the leave / close paths unmount via sessionVolumesMod, so a module first loaded by a
+// message must land there too (else leaving a session keeps the guest's volume mounted)
+const sessionVolumesLazy = lazyOnce(() => sessionVolumesNow());
 const agentPanelsLazy = lazyOnce(() => import('$lib/agentPanels.js'));
 const DIAL_GRACE_MS = 10000;
 /** test-health-1: what the reconnect window's FINAL verdict gives a dial still negotiating (either

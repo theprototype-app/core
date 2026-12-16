@@ -17,7 +17,7 @@ const { peers } = await import('../../src/stores/appStore');
 const { flowGraphs } = await import('../../src/stores/flowStore');
 const { sdkFlow } = await import('../../src/lib/sdk/flow.js');
 const { moduleNodeGroups } = await import('../../src/lib/sdk/registries.js');
-const { previewNodeData } = await import('../../src/lib/nodesHandler.js');
+const { previewNodeData, isNodePreviewing, withoutPreview, updateFlowNodeData } = await import('../../src/lib/nodesHandler.js');
 const { get } = await import('svelte/store');
 
 /** a recipe "box W" with one slider for W, like the Sculpt part module's */
@@ -137,5 +137,29 @@ describe('live drag + module bookkeeping', () => {
 		for (const d of back) previewNodeData(d.id, d.before, d.graphId);
 		expect(data('n1').recipe).toBe('box 1');
 		expect(drags.release()).toEqual([]);
+	});
+	test('2.1.1: a preview never leaves the tab: snapshots carry the value from before; a commit or put-back ends it', () => {
+		const api = sdkFlow({ moduleId: 'sculpt-part', owned: (_k, off) => off }).flow;
+		updateFlowNodeData('n2', { recipe: 'box 4' }, 'scene'); // any earlier test's open preview of n2 ends
+		previewNodeData('n2', { recipe: 'box 4.5' }, 'scene');
+		previewNodeData('n2', { recipe: 'box 5' }, 'scene');
+		expect(isNodePreviewing('n2')).toBe(true);
+		expect(api.previewing('n2')).toBe(true);
+		const node = get(flowGraphs).scene.nodes.find((n) => n.id === 'n2');
+		expect(node.data.recipe).toBe('box 5');
+		expect(withoutPreview('scene', node).data.recipe).toBe('box 4');
+		// the drag end commits: the preview is over, the snapshot is the committed value
+		api.setNodeData('n2', { recipe: 'box 5' });
+		expect(api.previewing('n2')).toBe(false);
+		expect(withoutPreview('scene', get(flowGraphs).scene.nodes.find((n) => n.id === 'n2')).data.recipe).toBe('box 5');
+		// a drag put back to its value from before ends the preview too
+		previewNodeData('n2', { recipe: 'box 6' }, 'scene');
+		expect(api.previewing('n2')).toBe(true);
+		previewNodeData('n2', { recipe: 'box 5' }, 'scene');
+		expect(api.previewing('n2')).toBe(false);
+		// a peer's edit of the key ends it as well
+		previewNodeData('n2', { recipe: 'box 7' }, 'scene');
+		updateFlowNodeData('n2', { recipe: 'box 8' }, 'scene');
+		expect(api.previewing('n2')).toBe(false);
 	});
 });

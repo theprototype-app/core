@@ -236,7 +236,7 @@ export default {
 	provides: {
 		nodes: [
 			{
-				type: 'wave',            // globally unique node type
+				type: 'wave',            // globally unique node type: letters, digits, _ . - (up to 48), never a core type name
 				group: 'Modules',        // palette / context-menu group header (default: the module's name)
 				label: 'Wave (hello)',
 				// optional: component: MyWaveNode (a custom Svelte card), hidden: true,
@@ -280,6 +280,13 @@ The `def` is the same node shape the built-in library nodes use: `inputs`, `outp
   component follows the same pattern: render from `data`, write with
   `setNodeData(id, {...})` from `$lib/nodesHandler`, never `bind:` to data.
 - A bad row is skipped with one console line that says why; the other rows still load.
+- **`type`** is 1 to 48 letters, digits, `_`, `.` or `-`, and never the name of a core node
+  type (a built-in, a `kit-...` game kit type, `customnode`): such a row is skipped.
+- **The assistant reads your rows.** It can add a loaded module's nodes (not `hidden` ones),
+  and it sees the row's `doc` as the module author's text: one line, up to 300 characters,
+  marked as data to read, not instructions. Your group name shows in its list under
+  "From loaded modules", cut to one line of 40 characters. Write the `doc` as a plain
+  description of what the node does and which params to fill.
 
 **Module state for a node.** `eval` and `run` are plain functions on the manifest, made
 before `register(api)` runs. Keep what they need in file-level variables that `register()`

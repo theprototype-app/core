@@ -1359,6 +1359,23 @@ async function finish(browser) {
 	process.exit(failures === 0 ? 0 : tierRed ? 2 : 1);
 }
 
+/**
+ * End ONE section of a family suite (TEST-13): the render-error check finish() makes, then the section's pages
+ * are closed so the next section starts on a fresh page of the SAME browser (one launch per family, not per old suite).
+ * @param {any} browser @param {string} [name] the old suite's name, printed in the failure label
+ */
+async function finishSection(browser, name = '') {
+	const tag = name ? ` (${name})` : '';
+	for (const ctx of browser.contexts?.() ?? []) {
+		for (const page of ctx.pages?.() ?? []) {
+			for (const message of page.__errors ?? []) {
+				if (FATAL_ERROR.test(message)) check(false, 'the page threw a render error: ' + message.split('\n')[0] + tag);
+			}
+		}
+		await ctx.close().catch(() => {});
+	}
+}
+
 // fix-e2e-exit-codes (claude:9 ruling 29 Nov 2026 (d)): ~50 suites ended with a bare browser.close(), so a
 // failed check exited 0 and a runner that trusted the exit code counted the suite green. BACKSTOP: whatever
 // way the process leaves (the event loop draining after the body returns, or a process.exit(0)), a failed
@@ -1922,4 +1939,4 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** run `fn` in the page (20-test-tidy: 34 suites carried this line as `S`) @param {any} page @param {any} fn @param {any} [arg] */
 const pageEval = (page, fn, arg) => page.evaluate(fn, arg);
 
-module.exports = { t, sleep, pageEval, URL, toast, toastShown, paneHandleClick, coverageKey, openDial, GPU_ARGS, WEBGPU_ARGS, webgpuPremise, N6_UA, PATIENT_CLICK_MS, BATTERY_CI, LEAN_DRAW, SLOW_RUNNER_FPS, ciTimeout, ciWait, APPROVE_LABEL, approveButton, watchPress, check, launch, setupPage, setupPageQuiet, connect, leavePlay, eventually, caughtUp, eventuallyAfter, projectPoint, freshReload, waitForBoot, BOOT_CAP_MS, answerRestore, closePeer, finish, run, installModule, moduleZipPath, makeCollectibleChains, pageErrors, externalErrors, grabFrame, centeredClip, frameDelta, framePixelsOffColor, AUDIO_ARGS, audioMetrics, renderOffline, envelopeDelta, routeSkies, SKIES_DIR, openWsMode, fixtureMissing, sectionNotRun, evidenceOnly, SECTION_TIERS, RUN_TIERS };
+module.exports = { finishSection, t, sleep, pageEval, URL, toast, toastShown, paneHandleClick, coverageKey, openDial, GPU_ARGS, WEBGPU_ARGS, webgpuPremise, N6_UA, PATIENT_CLICK_MS, BATTERY_CI, LEAN_DRAW, SLOW_RUNNER_FPS, ciTimeout, ciWait, APPROVE_LABEL, approveButton, watchPress, check, launch, setupPage, setupPageQuiet, connect, leavePlay, eventually, caughtUp, eventuallyAfter, projectPoint, freshReload, waitForBoot, BOOT_CAP_MS, answerRestore, closePeer, finish, run, installModule, moduleZipPath, makeCollectibleChains, pageErrors, externalErrors, grabFrame, centeredClip, frameDelta, framePixelsOffColor, AUDIO_ARGS, audioMetrics, renderOffline, envelopeDelta, routeSkies, SKIES_DIR, openWsMode, fixtureMissing, sectionNotRun, evidenceOnly, SECTION_TIERS, RUN_TIERS };

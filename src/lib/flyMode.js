@@ -3,7 +3,6 @@
 // the wheel sets the speed, and a small chip shows it. Shift+F, Enter or Esc leaves it with the view kept.
 // A person's view control: local, never replicated, never saved. A leaf (svelte/store + three).
 import { writable, get } from 'svelte/store';
-import * as THREE from 'three';
 
 /** @type {import('svelte/store').Writable<boolean>} */
 export const flyModeOn = writable(false);
@@ -30,24 +29,31 @@ export function stepFlySpeed(speed, deltaY) {
 	return Math.min(FLY_SPEED_MAX, Math.max(FLY_SPEED_MIN, Math.round(next * 1000) / 1000));
 }
 
-const dir = new THREE.Vector3();
-const sph = new THREE.Spherical();
-
 /**
  * Turn the view by a mouse movement: the camera stays where it is and the orbit target swings round it
  * (the editor camera is an OrbitControls whose target is what it looks at). Pitch stops short of straight
- * up and down.
+ * up and down. Plain spherical maths, so this file needs no three import.
  * @param {any} camera @param {any} controls @param {number} dx @param {number} dy
  */
 export function lookBy(camera, controls, dx, dy) {
-	dir.copy(controls.target).sub(camera.position);
-	const dist = Math.max(dir.length(), 0.5);
-	sph.setFromVector3(dir.lengthSq() < 1e-8 ? dir.set(0, 0, -1) : dir);
-	sph.theta -= dx * LOOK_RAD_PER_PX;
-	sph.phi = Math.min(Math.PI - 0.02, Math.max(0.02, sph.phi + dy * LOOK_RAD_PER_PX));
-	sph.radius = dist;
-	dir.setFromSpherical(sph);
-	controls.target.copy(camera.position).add(dir);
+	const p = camera.position;
+	const t = controls.target;
+	let x = t.x - p.x;
+	let y = t.y - p.y;
+	let z = t.z - p.z;
+	let len = Math.hypot(x, y, z);
+	if (len < 1e-4) {
+		x = 0;
+		y = 0;
+		z = -1;
+		len = 1;
+	}
+	const dist = Math.max(len, 0.5);
+	// the same angles three's Spherical uses: theta round Y from +Z, phi down from +Y
+	let theta = Math.atan2(x, z) - dx * LOOK_RAD_PER_PX;
+	const phi = Math.min(Math.PI - 0.02, Math.max(0.02, Math.acos(Math.min(1, Math.max(-1, y / len))) + dy * LOOK_RAD_PER_PX));
+	const sinPhi = Math.sin(phi);
+	t.set(p.x + dist * sinPhi * Math.sin(theta), p.y + dist * Math.cos(phi), p.z + dist * sinPhi * Math.cos(theta));
 	controls.update?.();
 }
 

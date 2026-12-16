@@ -1,0 +1,1 @@
+- **Internal: the Music nodes hold their own behaviour.** Device Param and Note Trigger now keep what they do each frame in their own node definition instead of in the shared flow runtime. Nothing changes for scenes or players.

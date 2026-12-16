@@ -32,6 +32,9 @@ const PROFILE = arg('--profile', null);
 // Button and Sound from its click, Light Intensity, Highlight, Particles), so the definitions' `tick` / `tickPairs`
 // (NODE-01) are in the measured tick too
 const EFFECTS = process.argv.includes('--effects');
+// --music: each chain also drives a Note Trigger (from its click) and a Device Param (from its Map Range) on its
+// box, so the Music family's effect apply (NODE-01: the definition's `tick`) is in the measured tick too
+const MUSIC = process.argv.includes('--music');
 
 (async () => {
 	const browser = await chromium.launch({ args: ['--ignore-gpu-blocklist', '--enable-gpu', '--use-angle=default'] });
@@ -45,7 +48,7 @@ const EFFECTS = process.argv.includes('--effects');
 	await page.goto(URL, { waitUntil: 'domcontentloaded', timeout: 120000 });
 	await page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.flowRuntime && !!window.__tp.test.v1.moduleSDK, null, { timeout: 120000 });
 	await page.waitForTimeout(3000);
-	const info = await page.evaluate(async ({ chains, effects }) => {
+	const info = await page.evaluate(async ({ chains, effects, music }) => {
 		const s = window.__tp?.test.v1;
 		const boxes = [];
 		for (let i = 0; i < chains; i++) {
@@ -95,13 +98,21 @@ const EFFECTS = process.argv.includes('--effects');
 					E(id + i, 'o' + i);
 				}
 			}
+			if (music) {
+				N('nt' + i, 'notetrigger', { note: 60 + (i % 12), velocity: 0.8 });
+				N('dp' + i, 'deviceparam', { key: 'level', value: 0 });
+				E('c' + i, 'nt' + i, 'trigger');
+				E('m' + i, 'dp' + i, 'value');
+				E('nt' + i, 'o' + i);
+				E('dp' + i, 'o' + i);
+			}
 		}
 		s.flowGraphs.update((g) => ({ ...g, scene: { nodes, edges } }));
 		s.flowNodes.set(nodes);
 		s.flowEdges.set(edges);
 		s.isLocked.set(true); // Play: the debugger only arms there
-		return { nodes: nodes.length, edges: edges.length, boxes: boxes.length, debugger: !!s.flowDebug, effects };
-	}, { chains: CHAINS, effects: EFFECTS });
+		return { nodes: nodes.length, edges: edges.length, boxes: boxes.length, debugger: !!s.flowDebug, effects, music };
+	}, { chains: CHAINS, effects: EFFECTS, music: MUSIC });
 	await page.waitForTimeout(1500);
 	console.log(`${LABEL}: graph ${info.nodes} nodes / ${info.edges} edges on ${info.boxes} boxes; debugger ${info.debugger ? 'present' : 'absent'}`);
 

@@ -61,6 +61,8 @@ const SITES = {
 	'src/lib/chunkReload.js': { person: 1 },
 	'src/lib/connector/handover.js': { person: 2 },
 	'src/lib/explorerDrop.js': { person: 1 },
+	// 81 X3: a 2:1 picture asks sky or picture (the person drops it)
+	'src/lib/explorerImagePlane.js': { person: 1 },
 	'src/lib/faceEditState.js': { person: 1 },
 	'src/lib/fileHandler.svelte.js': { person: 1 },
 	'src/lib/film/filmMode.js': { person: 1 },

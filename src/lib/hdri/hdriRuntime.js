@@ -376,6 +376,34 @@ async function fetchSource(src) {
 	return got;
 }
 
+/**
+ * 81 X3: a plain 360 photo (png / webp) as the sky: 8-bit sRGB to linear floats. Rows run top-down, as
+ * the .hdr parse's do. A .jpg is never read here (it is the UltraHDR path).
+ * @param {ArrayBuffer} buffer
+ */
+async function ldrToFloat(buffer) {
+	const bitmap = await createImageBitmap(new Blob([buffer]));
+	const { width, height } = bitmap;
+	const canvas = new OffscreenCanvas(width, height);
+	const ctx = /** @type {OffscreenCanvasRenderingContext2D} */ (canvas.getContext('2d'));
+	ctx.drawImage(bitmap, 0, 0);
+	bitmap.close?.();
+	const px = ctx.getImageData(0, 0, width, height).data;
+	const lut = new Float32Array(256);
+	for (let i = 0; i < 256; i++) {
+		const c = i / 255;
+		lut[i] = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+	}
+	const data = new Float32Array(px.length);
+	for (let i = 0; i < px.length; i += 4) {
+		data[i] = lut[px[i]];
+		data[i + 1] = lut[px[i + 1]];
+		data[i + 2] = lut[px[i + 2]];
+		data[i + 3] = 1;
+	}
+	return { data, width, height, flipY: true };
+}
+
 /** Parse .hdr / .exr bytes to RGBA floats @param {ArrayBuffer} buffer @param {string} name */
 async function parse(buffer, name) {
 	if (/\.exr$/i.test(name)) {
@@ -385,6 +413,7 @@ async function parse(buffer, name) {
 		if (t.format !== THREE.RGBAFormat) throw new Error('only RGBA .exr files are supported');
 		return { data: /** @type {Float32Array} */ (t.data), width: t.width, height: t.height, flipY: t.flipY ?? false };
 	}
+	if (/\.(png|webp)$/i.test(name)) return ldrToFloat(buffer);
 	const { HDRLoader } = await import('three/addons/loaders/HDRLoader.js');
 	const loader = new HDRLoader().setDataType(THREE.FloatType);
 	const t = /** @type {any} */ (loader.parse(buffer));

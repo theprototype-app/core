@@ -68,6 +68,7 @@ const REAL = {
 	flowFrom: { flowFrom: null },
 	pick: { pick: 'through' },
 	lod: { lod: { levels: [] } },
+	spawnPoint: { spawnPoint: { team: 2, order: 1 } },
 	origin: { origin: null },
 	particles: { particles: null },
 	water: { water: {} },
@@ -110,6 +111,7 @@ const WRONG = {
 	variants: [{ variants: { looks: [] } }, 'variants'],
 	flowFrom: [{ flowFrom: 5 }, 'flowFrom'],
 	lod: [{ lod: { levels: 1 } }, 'lod'],
+	spawnPoint: [{ spawnPoint: { team: 9 } }, 'spawnPoint'],
 	water: [{ water: [] }, 'water'],
 	bubbles: [{ bubbles: 1 }, 'bubbles'],
 	pour: [{ pour: 'x' }, 'pour'],
@@ -120,10 +122,13 @@ const WRONG = {
 	materials: [{ payload: 5 }, 'payload']
 };
 
+// 2.1 (roadmap 112): the start mark joins after lod
+const KINDS = KINDS_199.flatMap((k) => (k === 'lod' ? [k, 'spawnPoint'] : [k]));
+
 describe('object parameters table (NET-11)', () => {
-	test('the same 57 kinds as the 1.99 chain, in its order', () => {
-		expect(objectParamKinds()).toEqual(KINDS_199);
-		expect(objectParamKinds().length).toBe(57);
+	test('the 57 kinds of the 1.99 chain, in its order, plus the start mark', () => {
+		expect(objectParamKinds()).toEqual(KINDS);
+		expect(objectParamKinds().length).toBe(58);
 	});
 
 	test('every row has ONE applier and ONE shape test, and neither table has a kind with no row', () => {
@@ -144,8 +149,8 @@ describe('object parameters table (NET-11)', () => {
 	});
 
 	test('a real sender shape of every kind passes', () => {
-		expect(Object.keys(REAL)).toEqual(KINDS_199);
-		for (const kind of KINDS_199) {
+		expect(Object.keys(REAL)).toEqual(KINDS);
+		for (const kind of KINDS) {
 			if (REAL[kind] === null) continue;
 			expect(validateWireMessage(msg(kind, REAL[kind])), kind).toBe(true);
 		}
@@ -160,7 +165,7 @@ describe('object parameters table (NET-11)', () => {
 	});
 
 	test('every kind needs an id string in uuid (the 22 kinds with no test in 1.99 too)', () => {
-		for (const kind of KINDS_199) {
+		for (const kind of KINDS) {
 			const m = { ...msg(kind, REAL[kind] ?? {}), uuid: 5 };
 			expect(validateWireMessage(m), kind).toBe(false);
 			expect(objectParameterRefusal(m), kind).toEqual({ parameter: kind, fields: ['uuid'] });
@@ -169,7 +174,7 @@ describe('object parameters table (NET-11)', () => {
 
 	test('slot, where a message carries one, is a small index (every kind, a newer one too)', () => {
 		expect(validateWireMessage(msg('newerKind', { slot: 'x' }))).toBe(false);
-		for (const kind of KINDS_199) {
+		for (const kind of KINDS) {
 			if (REAL[kind] === null) continue;
 			expect(objectParameterRefusal(msg(kind, { ...REAL[kind], slot: -1 })), kind).toEqual({ parameter: kind, fields: ['slot'] });
 			expect(objectParameterRefusal(msg(kind, { ...REAL[kind], slot: 255 })), kind).toBe(null);

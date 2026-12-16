@@ -8,7 +8,7 @@ export default {
 			full: 'place_spawn',
 			title: 'Set where Play starts',
 			marks: { destructive: true },
-			description: 'Where Play starts: position [x, y, z] of the player\'s feet (or object: a uuid to stand on top of), facing a point [x, y, z] or an object uuid (or yaw in radians, 0 faces -Z); clear: true removes it. One undo step.',
+			description: 'Where Play starts: position [x, y, z] of the player\'s feet (or object: a uuid to stand on top of), facing a point [x, y, z] or an object uuid (or yaw in radians, 0 faces -Z); clear: true removes it. Several players: points marks objects as start points and rule deals players onto them (ring = around the spawn, the default; slots = one each in order; random; team = their team\'s points). fall: the height below which a fallen player goes back to their start (default -50, null = never). One undo step.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -16,7 +16,11 @@ export default {
 					object: { type: 'string' },
 					facing: { type: ['array', 'string'], items: { type: 'number' } },
 					yaw: { type: 'number' },
-					clear: { type: 'boolean' }
+					clear: { type: 'boolean' },
+					points: { type: 'array', items: { type: 'object', properties: { object: { type: 'string' }, team: { type: 'integer' }, order: { type: 'number' }, remove: { type: 'boolean' } }, required: ['object'] } },
+					rule: { type: 'string', enum: ['ring', 'slots', 'random', 'team'] },
+					teams: { type: 'integer' },
+					fall: { type: ['number', 'null'] }
 				}
 			}
 		},

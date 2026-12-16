@@ -112,6 +112,9 @@ h.run(async () => {
 
 	// §11 provider-redirect: the server answers the keyed request with a redirect to another origin.
 	// Before: the browser followed it and the Test said "Configuration OK" off the other server.
+	// the key goes in BEFORE the redirecting URL: typing the URL lists the models, and a list request made
+	// while the key field is still empty (cleared in §10) carries no key, so it may follow the redirect by design
+	await page.locator('#ai-form-key').fill('sk-e2e-secret');
 	const before11 = mock.requests.length;
 	r = await test(mock.bare('redirect'), 'mock-model', 'sk-e2e-secret');
 	h.check(/Redirect refused: localhost:\d+ answered with a redirect/.test(r.text), `§11 a keyed request that meets a redirect reads "Redirect refused" (${r.text})`);

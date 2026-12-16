@@ -118,6 +118,7 @@
 	import { derived } from 'svelte/store';
 	import { dictation, startDictation, stopDictation } from '$lib/ai/sttCapture';
 	import { phoneFirstDetents } from '$lib/ui/phoneShell.js';
+	import { appleTouchDevice } from '$lib/deviceClass.js'; // voice-hf-vr-phones: no hands-free on iPhone / iPad yet
 	import { onDestroy } from 'svelte';
 
 	let { visible = true, historyOpen = false, welcome = $bindable(false) }: { visible?: boolean; historyOpen?: boolean; welcome?: boolean } = $props();
@@ -280,7 +281,10 @@
 	// (speech.handsFree) loads with the speech modules on the first press; nothing of it is on the boot. Never
 	// started by an app, never stored: it ends with this tab going out of sight, and a reload starts with it off.
 	let hf: any = $state.raw(null);
-	let hfView = $state.raw({ state: 'off', ask: false, notice: '', headphones: false });
+	let hfView = $state.raw({ state: 'off', ask: false, notice: '', headphones: false, owner: '' });
+	// a session the VR AI panel started is the panel's: this window's out-of-sight and busy rules leave it alone
+	const hfMine = $derived(hfView.owner !== 'vr');
+	const hfOffered = !appleTouchDevice();
 	let hfUnsub: (() => void) | null = null;
 	const hfOn = $derived(hfView.state !== 'off');
 	const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
@@ -317,15 +321,15 @@
 	}
 	$effect(() => {
 		const busy = agentId ? !!running : $aiBusy;
-		if (hfOn) hf?.setBusy(busy);
+		if (hfOn && hfMine) hf?.setBusy(busy);
 	});
 	// out of sight = off: the microphone is never open behind a hidden tab of this window
 	$effect(() => {
 		// (the AI window closing hides it without unmounting this tab: aiAssistantHidden says so)
-		if ((!visible || $aiAssistantHidden !== '') && (hfOn || hfView.ask)) hf?.stopHandsFree();
+		if ((!visible || $aiAssistantHidden !== '') && (hfOn || hfView.ask) && hfMine) hf?.stopHandsFree();
 	});
 	onDestroy(() => {
-		hf?.stopHandsFree();
+		if (hfMine) hf?.stopHandsFree();
 		hfUnsub?.();
 	});
 	const hfLine = $derived(
@@ -609,7 +613,7 @@
 				>
 			{/if}
 		</div>
-		{#if hfView.ask}
+		{#if hfView.ask && hfMine}
 			<!-- the first start on this device: what an open microphone means, before it opens -->
 			<div id="ai-handsfree-ask" class="ai-hf-ask" role="group" aria-label="Start hands-free">
 				<p>Hands-free keeps the microphone on. What it hears is sent to your voice typing service and then to the assistant as your message. People near you are heard too.</p>
@@ -664,6 +668,7 @@
 			>
 				<Icon name={$speakReplies ? 'volume-2' : 'volume-x'} size={16} />
 			</button>
+			{#if hfOffered}
 			<button
 				id="ai-handsfree"
 				class="ai-mic shrink-0"
@@ -676,6 +681,7 @@
 			>
 				<Icon name="audio-lines" size={16} />
 			</button>
+			{/if}
 			<button
 				id="ai-mic"
 				class="ai-mic shrink-0"
@@ -844,6 +850,13 @@
 		text-align: left;
 		text-decoration: underline;
 		cursor: pointer;
+	}
+	/* voice-hf-vr-phones: on a touch screen the Speaking line is the stop control, so it gets a full-size target (it was 18 px) */
+	@media (pointer: coarse) {
+		.ai-hf-stop {
+			min-height: 44px;
+			width: 100%;
+		}
 	}
 	.ai-hf-phones {
 		display: inline-flex;

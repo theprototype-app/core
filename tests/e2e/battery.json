@@ -619,6 +619,7 @@
 		"mesh-multislot-size": 102,
 		"team-demo-fixes": 210,
 		"ai-handsfree": 240,
+		"vr-handsfree": 300,
 		"activity-phone-stop": 160,
 		"agent-status-rows": 50,
 		"agent-diorama2": 388,

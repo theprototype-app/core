@@ -1,0 +1,1 @@
+- **Modules can place a model they made**: `api.placeModel(bytes, {name, at})` puts a module-built `.glb` in the shared scene the same way a dropped `.glb` lands (peers receive the mesh, it saves with the scene, one undo step). The Sculpt part module in the modules repo uses it.

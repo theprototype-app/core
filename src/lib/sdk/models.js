@@ -1,4 +1,5 @@
-// Module SDK — api.loadModel (34 R7 / E1): a glTF through the app's own loader.
+// Module SDK: api.loadModel (34 R7 / E1): a glTF through the app's own loader; api.placeModel: a
+// module-made .glb into the shared scene.
 // One slice of the api object makeApi() assembles (sdk/index.js, the ONE table).
 
 import { moduleAssets } from './registries.js';
@@ -57,6 +58,31 @@ export function sdkModels(ctx) {
 				throw unloaded();
 			}
 			return handle;
+		},
+		/**
+		 * PLACE A MODEL the module MADE (a .glb as bytes) in the SHARED scene: the same path a
+		 * dropped .glb and a generated mesh take, so peers receive the mesh itself (a peer
+		 * without the module sees it too), it saves with the scene, it is one undo entry, and
+		 * the device budget check asks first when the model is big. Resolves to the new
+		 * object's uuid; rejects when the bytes are not a glTF binary or the person cancels.
+		 * The object is the scene's: it stays when the module unloads.
+		 * @param {ArrayBuffer | Uint8Array} bytes
+		 * @param {{name?: string, at?: number[]}} [opts]
+		 * @returns {Promise<string>}
+		 */
+		async placeModel(bytes, opts) {
+			if (dead) throw new Error('placeModel: the module was unloaded');
+			const buffer =
+				bytes instanceof ArrayBuffer
+					? bytes
+					: ArrayBuffer.isView(bytes)
+						? bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
+						: null;
+			if (!buffer) throw new Error('placeModel: pass the .glb bytes (ArrayBuffer or Uint8Array)');
+			const files = await import('../fileHandler.svelte');
+			if (dead) throw new Error('placeModel: the module was unloaded');
+			const at = Array.isArray(opts?.at) && opts.at.length === 3 && opts.at.every(Number.isFinite) ? opts.at : undefined;
+			return files.importGeneratedGlb(/** @type {ArrayBuffer} */ (buffer), { name: String(opts?.name ?? moduleId).slice(0, 80), position: at });
 		}
 	};
 }
@@ -64,5 +90,6 @@ export function sdkModels(ctx) {
 /** 34 R6 (T2): what each member does to the module's lifecycle — see SURFACE_KINDS in
  * sdk/lifecycle.js. A loaded model is held per module and released on unload. */
 sdkModels.surface = {
-	loadModel: 'registers'
+	loadModel: 'registers',
+	placeModel: 'content'
 };

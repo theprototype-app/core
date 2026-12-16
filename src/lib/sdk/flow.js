@@ -19,7 +19,8 @@ import {
 	deleteFlowEdges,
 	serializeNode,
 	serializeEdge,
-	setNodeData as sendNodeData
+	setNodeData as sendNodeData,
+	isNodePreviewing
 } from '../nodesHandler';
 import { get } from 'svelte/store';
 import { moduleNodeGroups } from './registries.js'; // 36 (DEVX #10): which node types are this module's
@@ -156,6 +157,15 @@ export function sdkFlow(ctx) {
 			 */
 			onChange(fn) {
 				return owned('flow.onChange', coalescedSubscribe([flowGraphs, flowTriggers], fn));
+			},
+			/**
+			 * Is a live-slider drag on this node previewing in THIS tab? Its data then holds a value
+			 * only this tab has (no peer, no undo entry yet; the drag end commits it or puts it back).
+			 * A module that writes shared results from node data waits for the commit.
+			 * @param {string} id @returns {boolean}
+			 */
+			previewing(id) {
+				return isNodePreviewing(String(id ?? ''));
 			},
 			/** Every edge, graph-tagged: `{id, source, target, sourceHandle, targetHandle,
 			 * graphId}`. @returns {any[]} */
@@ -375,6 +385,7 @@ sdkFlowTriggers.surface = {
 sdkFlow.surface = {
 	'flow.nodes': 'read',
 	'flow.freeRegion': 'read',
+	'flow.previewing': 'read',
 	'flow.onChange': 'registers',
 	'flow.edges': 'read',
 	'flow.nodeValue': 'read',

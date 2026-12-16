@@ -8,6 +8,8 @@ const CAN = /** @type {[string, string][]} */ ([
 	['update_objects', 'move, resize, recolour, rename or hide things'],
 	['delete_objects', 'delete things'],
 	['create_flow_nodes', 'make things move and react, like spinning, bouncing, following a path or opening on a click'],
+	// parametric-part-12: the Parametric modelling module's parts (recipe "parametric-part")
+	['create_part', 'build parametric parts from a recipe, like a mug, a bolt or a bracket with holes'],
 	['create_behaviour', 'write small game rules'],
 	['set_physics', 'add physics like gravity, bounce and hinges, and run the simulation'],
 	['generate_mesh', 'generate a 3D model from a description'],
@@ -77,7 +79,7 @@ export const WHAT_CAN_YOU_DO_SCHEMA = {
 			action: { type: 'string', description: 'with tool: one of its actions (set_look "material"); left out = the list of its actions' },
 			recipe: {
 				type: 'string',
-				description: 'a worked build, as tool calls to send: "pause-key", "shared-toggle", "pickup", "once-per-round", "zone-damage", "touch-behaviour", "remembered-state", "library-value" (flow and code), "undo-extrude" (a mesh); "" lists them'
+				description: 'a worked build, as tool calls to send: "pause-key", "shared-toggle", "pickup", "once-per-round", "zone-damage", "touch-behaviour", "remembered-state", "library-value" (flow and code), "undo-extrude" (a mesh), "parametric-part" (a part from a recipe); "" lists them'
 			}
 		}
 	}

@@ -73,8 +73,19 @@ export function moveFlowNode(id, position, graphId = SCENE_GRAPH) {
 	}));
 }
 
+/** Live-slider previews: per `graphId\nid`, each previewed key's value from before the drag
+ * (previewNodeData). A sent snapshot (sendNodes) carries these, never the preview; any other
+ * write to a key (the drag's commit, a peer's edit) ends its preview. @type {Map<string, Record<string, any>>} */
+const previewBefore = new Map();
+let previewWrite = false;
+
 /** @param {string} id @param {any} data @param {string} [graphId] */
 export function updateFlowNodeData(id, data, graphId = SCENE_GRAPH) {
+	const entry = previewWrite ? null : previewBefore.get(graphId + '\n' + id);
+	if (entry) {
+		for (const k of Object.keys(data ?? {})) delete entry[k];
+		if (!Object.keys(entry).length) previewBefore.delete(graphId + '\n' + id);
+	}
 	updateGraph(graphId, (g) => ({
 		nodes: g.nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, ...data } } : n)),
 		edges: g.edges
@@ -455,7 +466,40 @@ export function setNodeData(id, data, graphId) {
  * @param {string} id @param {Record<string, any>} data @param {string} [graphId]
  */
 export function previewNodeData(id, data, graphId) {
-	updateFlowNodeData(id, data, graphId ?? get(activeGraphId));
+	const target = graphId ?? get(activeGraphId);
+	const key = target + '\n' + id;
+	const node = /** @type {any} */ (get(flowGraphs))?.[target]?.nodes?.find((/** @type {any} */ n) => n.id === id);
+	const entry = previewBefore.get(key) ?? {};
+	for (const k of Object.keys(data ?? {})) {
+		if (!Object.hasOwn(entry, k)) entry[k] = node?.data?.[k];
+		// a drag put back to its value from before is no longer a preview
+		else if (entry[k] === data[k]) delete entry[k];
+	}
+	if (Object.keys(entry).length) previewBefore.set(key, entry);
+	else previewBefore.delete(key);
+	previewWrite = true;
+	try {
+		updateFlowNodeData(id, data, target);
+	} finally {
+		previewWrite = false;
+	}
+}
+
+/**
+ * Is a live-slider preview of this node open in THIS tab (its data holds values nobody else has)?
+ * @param {string} id @param {string} [graphId] any graph when absent
+ */
+export function isNodePreviewing(id, graphId) {
+	if (graphId) return previewBefore.has(graphId + '\n' + id);
+	for (const key of previewBefore.keys()) if (key.endsWith('\n' + id)) return true;
+	return false;
+}
+
+/** a node as peers last heard of it: an open preview's keys back to their values from before
+ * @param {string} graphId @param {any} node */
+export function withoutPreview(graphId, node) {
+	const entry = previewBefore.get(graphId + '\n' + node?.id);
+	return entry ? { ...node, data: { ...node.data, ...entry } } : node;
 }
 
 /**
@@ -477,7 +521,8 @@ export function sendNodes(peerId, attempt = 0, re = 0) {
 	const orphans = orphanGraphIds(); // 55 Q1: a deleted object's flow is not sent (the savers prune it too)
 	for (const [graphId, graph] of Object.entries(all)) {
 		if (orphans.has(graphId)) continue;
-		const nodes = graph.nodes.map(serializeNode);
+		// 2.1.1: a live slider's preview stays in this tab (the snapshot carries the value from before it)
+		const nodes = graph.nodes.map((n) => serializeNode(withoutPreview(graphId, n)));
 		const edges = graph.edges.map(serializeEdge);
 		if (nodes.length === 0 && edges.length === 0) continue;
 		graphs[graphId] = { nodes, edges };

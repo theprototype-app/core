@@ -766,6 +766,40 @@ Rejects when the bytes are not a glTF binary, when the person cancels the budget
 module unloaded. The object is the scene's: it stays when the module unloads. Core never runs your
 generator: it only receives bytes. Feature-detect it (`typeof api.placeModel === 'function'`).
 
+**Models your module owns (2.x).** Pass `data` and the object carries your stamp
+(`userData.moduleModel = {module: <your id>, data}`, JSON, at most 16 KB, saved and synced with it).
+Only your module can rebuild such an object, and only while the stamp names it:
+
+```js
+const uuid = await api.placeModel(glb, { name: 'Mug', at: [0, 0, 0], data: { recipe: 'cyl 0.4 0.9' } });
+await api.replaceModel(uuid, newGlb, { data: { recipe: 'cyl 0.5 1' }, label: 'Edit recipe' }); // same uuid + transform, one undo step
+api.modelData(uuid);  // your own data (a copy), or null for an object you did not stamp
+```
+
+`replaceModel` refuses an object another module stamped, one a peer is holding, and any object while a
+simulation runs; `history: false` skips the undo entry (when your own step already holds one). A model
+file never brings a stamp: a Replace from a file and a dropped or imported model file drop it (an object
+you placed and someone round-trips through Blender comes back as a plain model). A peer without your
+module sees the latest mesh as a plain model.
+
+The stamp is not a proof of ownership: a saved scene or a peer can carry it, with any `data`. Treat
+`modelData` as input (cap and validate it) before you build from it.
+
+**Inspector buttons, Code documents, Add rows, recipe makers (2.x).**
+
+```js
+api.registerObjectAction({ id: 'edit', label: 'Edit recipe', where: 'inspector', when: (uuid) => !!api.modelData(uuid), open: openRecipe });
+await api.openDocument({ key: uuid, title: 'Mug recipe', text, apply: async (text) => ({ ok: true }) }); // a LOCAL Code tab; Save calls apply, {error: {message, line}} shows inline
+api.registerAddItem({ id: 'mug', group: 'Parametric part', label: 'Mug', place: (point) => makeMug(point) }); // Add menu row
+api.registerRecipeMaker({ create: async ({ recipe, name, position, template }) => ({ uuid, status }), edit: async (uuid, { recipe, parametric }) => ({ uuid, status }) });
+```
+
+`where: 'inspector'` shows the action as a button in the Inspector's Model section of an object `when`
+accepts ('both' = menu and Inspector). A document tab is this device's only (never shared) and closes
+when your module unloads. An Add row sits under your module's name unless `group` is given. A recipe maker
+is what the assistant's `create_part` calls, and `set_geometry {uuid, recipe | parametric}` on an object you
+stamped; answer `{uuid, status}` or `{error}`. Feature-detect each.
+
 ### Performance: quality level, LOD, budgets (1.18, roadmap 31)
 
 ```js

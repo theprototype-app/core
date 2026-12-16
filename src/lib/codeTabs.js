@@ -17,14 +17,14 @@
 // not (102-boot-diet).
 
 /**
- * @typedef {'node' | 'file' | 'behaviour' | 'module' | 'graph'} TabKind
+ * @typedef {'node' | 'file' | 'behaviour' | 'module' | 'graph' | 'moduledoc'} TabKind
  * @typedef {{ message: string, line: number, col?: number }} CodeError
  * @typedef {{
  *   id: string, kind: TabKind, title: string, lang: 'js' | 'json' | 'text', code: string, saved: string,
  *   readOnly?: boolean, stale?: boolean, external?: string, error?: CodeError | null,
  *   nodeId?: string, graphId?: string, itemId?: string | null, hash?: string, name?: string,
  *   moduleId?: string, line?: number, fromNode?: { nodeId: string, graphId: string } | null,
- *   nodeType?: string, format?: 'json' | 'text'
+ *   nodeType?: string, format?: 'json' | 'text', docKey?: string
  * }} CodeTab
  */
 
@@ -42,6 +42,9 @@ export function tabMatches(tab, spec) {
 			return !!spec.hash && tab.hash === spec.hash;
 		case 'module':
 			return tab.moduleId === spec.moduleId && (tab.name ?? '') === (spec.name ?? '');
+		case 'moduledoc':
+			// a module's own document (api.openDocument): its module and its key
+			return tab.moduleId === spec.moduleId && tab.docKey === spec.docKey;
 		case 'graph':
 			// showhide-v8 §4: one graph opens two ways — graph.json and the compact flow code text
 			return (tab.graphId ?? 'scene') === (spec.graphId ?? 'scene') && (tab.format ?? 'json') === (spec.format ?? 'json');

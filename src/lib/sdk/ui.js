@@ -12,7 +12,30 @@ import { moduleMenuItems } from './registries.js';
 /** @param {import('./context.js').SdkContext} ctx */
 export function sdkUi(ctx) {
 	const { moduleId, onDispose } = ctx;
+	/** the Code workspace once this module opened a document there (teardown closes them) @type {any} */
+	let docs = null;
 	return {
+		/**
+		 * YOUR OWN TEXT IN THE CODE TAB: opens (or raises) a Code tab holding `text`, titled `title`,
+		 * that the person edits; their Save/Apply (Ctrl+S) calls `apply(text)`. Answer
+		 * `{error: {message, line?}}` to keep their edit with the error shown inline, anything else
+		 * when it is applied (then the tab is clean). `key` names the document within your module
+		 * (opening the same key again raises its tab; a clean tab takes the new text, an edited one
+		 * is marked as changed elsewhere). `raise: false` only refreshes an already open tab.
+		 * LOCAL: the tab is this person's; what `apply` does is yours to sync. Your tabs close when
+		 * the module unloads. Resolves to the tab id (null when `raise: false` found no tab).
+		 * @param {{key: string, title?: string, text?: string, apply: (text: string) => any, raise?: boolean}} doc
+		 * @returns {Promise<string | null>}
+		 */
+		async openDocument(doc) {
+			if (typeof doc?.apply !== 'function') throw new Error('openDocument: pass apply(text)');
+			if (!doc.key) throw new Error('openDocument: pass a key');
+			if (!docs) {
+				docs = await import('../codeWorkspace');
+				onDispose(() => docs.closeModuleDocuments(moduleId), 'document');
+			}
+			return docs.openModuleDocument(moduleId, doc);
+		},
 		/** Adds a button to the sidebar "Modules" section @param {string} label @param {() => void} action */
 		registerMenu(label, action) {
 			const item = { moduleId, label, action };
@@ -138,6 +161,7 @@ export function sdkUi(ctx) {
  * sdk/lifecycle.js. tests/unit/moduleLifecycle.test.js holds every 'registers' member to a
  * teardown path; a member missing here fails it. */
 sdkUi.surface = {
+	openDocument: 'registers',
 	registerMenu: 'registers',
 	registerToolbox: 'registers',
 	openToolbox: 'action',

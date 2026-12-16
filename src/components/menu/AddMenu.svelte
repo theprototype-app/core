@@ -7,6 +7,7 @@
 	import { addMenu, aiAssistantHidden } from '../../stores/appStore.js';
 	import { primitivesCatalog } from '$lib/primitivesCatalog';
 	import { spawnAtPoint } from '$lib/addObjects';
+	import { moduleAddItems, runModuleCallback } from '$lib/moduleWorldItems.js';
 	import { rightDragMove, inputContextMenu } from '$lib/searchMenuUx';
 	import Icon from '../ui/Icon.svelte';
 	import { openAssetBrowser } from '$lib/cc0/assetBrowserState.js'; // 47-cc0
@@ -116,14 +117,25 @@
 		close();
 	}
 
+	/** a core row runs its /create command; a module row its place(point) @param {any} entry */
+	function pick(entry) {
+		if (!entry.place) return spawn(entry.command);
+		const menu = $addMenu;
+		close();
+		runModuleCallback(entry.label ?? 'Add item', entry.place, menu?.point ?? null);
+	}
+
 	// focus the input whenever the popover opens
 	$effect(() => {
 		if ($addMenu) setTimeout(() => inputEl?.focus(), 0);
 	});
 
-	const entries = primitivesCatalog.flatMap((group) =>
-		group.items.map((item) => ({ ...item, group: group.group }))
-	);
+	// parametric-part-12: a module's Add items (api.registerAddItem) follow the core groups; `place`
+	// makes the object (the key stands in for a command)
+	const entries = $derived([
+		...primitivesCatalog.flatMap((group) => group.items.map((item) => ({ ...item, group: group.group, place: null }))),
+		...$moduleAddItems.map((item) => ({ label: item.label, command: item.key, group: item.group, place: item.place }))
+	]);
 	const browsing = $derived(!query.trim());
 	const results = $derived.by(() => {
 		const q = query.trim().toLowerCase();
@@ -141,7 +153,7 @@
 			event.stopPropagation();
 			close();
 		} else if (event.key === 'Enter' && results[selectedIndex]) {
-			spawn(results[selectedIndex].command);
+			pick(results[selectedIndex]);
 		} else if (event.key === 'ArrowDown') {
 			event.preventDefault();
 			selectedIndex = Math.min(selectedIndex + 1, results.length - 1);
@@ -196,7 +208,7 @@
 					class:add-row-on={index === selectedIndex}
 					data-selected={index === selectedIndex}
 					onmouseenter={() => (selectedIndex = index)}
-					onclick={() => spawn(entry.command)}
+					onclick={() => pick(entry)}
 				>
 					<span class="add-ico" aria-hidden="true"><Icon name={GROUP_ICONS[entry.group] ?? 'box'} size={16} /></span>
 					<span class="add-label">{entry.label}</span>

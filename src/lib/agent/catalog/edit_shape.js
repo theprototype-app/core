@@ -8,7 +8,7 @@ export default {
 			full: 'set_geometry',
 			title: 'Reshape objects',
 			marks: { destructive: true },
-			actionBrief: 'Reshape objects in place (uuid, transform, material and flows kept): a primitive\'s params (the keys list_scene shows under geometry) or its TYPE (box → Cylinder). A hand-edited mesh needs force: true.',
+			actionBrief: 'Reshape in place (transform, material, flows kept): a primitive\'s params, its TYPE (box → Cylinder) or a part\'s recipe. Hand-edited mesh: force: true.',
 			description: 'Reshape existing objects in place (they keep uuid, transform, material and flows): change a primitive\'s params (the keys list_scene shows under geometry, e.g. {width, height, depth} for a Box (plus {radius, radiusSegments} to round its edges and corners: a rounded box, saved as two numbers), {radiusTop, radiusBottom, height, radialSegments} for a Cylinder, {segments, phiLength} for a Lathe, {depth, bevel} for an extrusion), or its TYPE (box → Cylinder) with params on top of the new type\'s defaults. A tube (create_tube) takes path, radius / radii, closed. A 3D text (create_text) takes its text fields as params (text, font, size, depth, bevel, align, maxWidth, anchor, color …). An object whose vertices were hand-edited refuses unless force: true (the rebuild replaces those edits). Up to 100 objects per call, one undo step.',
 			everyday: true,
 			parameters: {
@@ -61,7 +61,9 @@ export default {
 								radii: { type: 'array', items: { type: 'number' }, description: 'tubes: one radius per point' },
 								closed: { type: 'boolean', description: 'tubes: join the ends' },
 								radialSegments: { type: 'integer', description: 'tubes: 3-32' },
-								force: { type: 'boolean', description: 'rebuild even though the vertices were hand-edited' }
+								force: { type: 'boolean', description: 'rebuild even though the vertices were hand-edited' },
+								recipe: { type: 'string', description: 'a parametric part: new recipe, rebuilt in place' },
+								parametric: { type: 'string', enum: ['convert', 'restore'], description: 'a parametric part: convert = plain mesh (recipe kept), restore = rebuild' }
 							},
 							required: ['uuid']
 						}

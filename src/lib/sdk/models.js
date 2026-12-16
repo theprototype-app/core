@@ -2,7 +2,14 @@
 // module-made .glb into the shared scene.
 // One slice of the api object makeApi() assembles (sdk/index.js, the ONE table).
 
+import { get } from 'svelte/store';
+import { objectsGroup } from '../../stores/sceneStore';
 import { moduleAssets } from './registries.js';
+
+/** @param {string} uuid @returns {any} the scene object at uuid, or null */
+function objectOf(uuid) {
+	return /** @type {any} */ (get(objectsGroup))?.getObjectByProperty?.('uuid', uuid) ?? null;
+}
 
 /** @param {import('./context.js').SdkContext} ctx */
 export function sdkModels(ctx) {
@@ -66,30 +73,93 @@ export function sdkModels(ctx) {
 		 * the device budget check asks first when the model is big. Resolves to the new
 		 * object's uuid; rejects when the bytes are not a glTF binary or the person cancels.
 		 * The object is the scene's: it stays when the module unloads.
+		 * The object is stamped as THIS module's (`userData.moduleModel = {module, data}`, synced and
+		 * saved with it): `data` is the module's own JSON rows (a recipe), at most 16 KB. Only the
+		 * module that placed an object may `replaceModel` it.
 		 * @param {ArrayBuffer | Uint8Array} bytes
-		 * @param {{name?: string, at?: number[]}} [opts]
+		 * @param {{name?: string, at?: number[], data?: any}} [opts]
 		 * @returns {Promise<string>}
 		 */
 		async placeModel(bytes, opts) {
 			if (dead) throw new Error('placeModel: the module was unloaded');
-			const buffer =
-				bytes instanceof ArrayBuffer
-					? bytes
-					: ArrayBuffer.isView(bytes)
-						? bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
-						: null;
-			if (!buffer) throw new Error('placeModel: pass the .glb bytes (ArrayBuffer or Uint8Array)');
+			const buffer = glbBuffer(bytes, 'placeModel');
+			const data = modelDataRow(opts?.data, 'placeModel');
 			const files = await import('../fileHandler.svelte');
 			if (dead) throw new Error('placeModel: the module was unloaded');
 			const at = Array.isArray(opts?.at) && opts.at.length === 3 && opts.at.every(Number.isFinite) ? opts.at : undefined;
-			return files.importGeneratedGlb(/** @type {ArrayBuffer} */ (buffer), { name: String(opts?.name ?? moduleId).slice(0, 80), position: at });
+			const stamp = { moduleModel: { module: moduleId, ...(data === undefined ? {} : { data }) } };
+			return files.importGeneratedGlb(buffer, { name: String(opts?.name ?? moduleId).slice(0, 80), position: at, stamp });
+		},
+		/**
+		 * REBUILD A MODEL THIS MODULE PLACED, IN PLACE: the object at `uuid` (placed by this
+		 * module's placeModel) takes the new .glb's mesh and keeps its uuid, name, transform,
+		 * parent, links, flows and physics rows; materials a person changed stay. Synced (peers
+		 * without the module see the new mesh as a normal object) and ONE undo step; pass
+		 * `history: false` when the edit that caused it is already an undo step of yours (your
+		 * node's data). `data` replaces the object's module data rows (absent = kept).
+		 * Rejects for an object this module did not place, one another person holds, or while
+		 * the simulation runs. Static meshes only (no animations, no skin).
+		 * @param {string} uuid @param {ArrayBuffer | Uint8Array} bytes
+		 * @param {{data?: any, label?: string, history?: boolean}} [opts]
+		 * @returns {Promise<string>} the uuid (unchanged)
+		 */
+		async replaceModel(uuid, bytes, opts) {
+			if (dead) throw new Error('replaceModel: the module was unloaded');
+			const buffer = glbBuffer(bytes, 'replaceModel');
+			const data = modelDataRow(opts?.data, 'replaceModel');
+			const id = String(uuid ?? '');
+			if (objectOf(id)?.userData?.moduleModel?.module !== moduleId) throw new Error('replaceModel: that object was not placed by this module');
+			const [files, replace] = await Promise.all([import('../fileHandler.svelte'), import('../modelReplace')]);
+			const root = await files.parseGeneratedGlb(buffer);
+			if (dead) throw new Error('replaceModel: the module was unloaded');
+			replace.replaceModuleModel(moduleId, id, root, {
+				data,
+				label: opts?.label ? String(opts.label).slice(0, 60) : undefined,
+				history: opts?.history === false ? false : undefined
+			});
+			return id;
+		},
+		/**
+		 * The data rows this module stored on an object it placed (a copy), or null when the
+		 * object is gone or is not this module's. Works for a copy a person duplicated too.
+		 * @param {string} uuid @returns {any}
+		 */
+		modelData(uuid) {
+			const obj = objectOf(String(uuid ?? ''));
+			const row = obj?.userData?.moduleModel;
+			if (!row || row.module !== moduleId) return null;
+			return row.data === undefined ? null : JSON.parse(JSON.stringify(row.data));
 		}
 	};
+}
+
+/** the .glb bytes as an ArrayBuffer of their own @param {any} bytes @param {string} who @returns {ArrayBuffer} */
+function glbBuffer(bytes, who) {
+	const buffer =
+		bytes instanceof ArrayBuffer ? bytes : ArrayBuffer.isView(bytes) ? bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) : null;
+	if (!buffer) throw new Error(who + ': pass the .glb bytes (ArrayBuffer or Uint8Array)');
+	return /** @type {ArrayBuffer} */ (buffer);
+}
+
+/** a module's data rows: plain JSON, at most 16 KB (undefined = none) @param {any} data @param {string} who */
+export function modelDataRow(data, who) {
+	if (data === undefined) return undefined;
+	let text;
+	try {
+		text = JSON.stringify(data);
+	} catch {
+		throw new Error(who + ': data must be plain JSON');
+	}
+	if (text === undefined) throw new Error(who + ': data must be plain JSON');
+	if (text.length > 16384) throw new Error(who + ': data is over 16 KB');
+	return JSON.parse(text);
 }
 
 /** 34 R6 (T2): what each member does to the module's lifecycle — see SURFACE_KINDS in
  * sdk/lifecycle.js. A loaded model is held per module and released on unload. */
 sdkModels.surface = {
 	loadModel: 'registers',
-	placeModel: 'content'
+	placeModel: 'content',
+	replaceModel: 'content',
+	modelData: 'read'
 };

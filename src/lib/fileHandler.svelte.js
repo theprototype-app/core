@@ -1,4 +1,5 @@
 import { embeddedOnlyManager, checkFbx, refusal, checkStl, checkGltf } from './loadGuard.js';
+import { dropModuleStamps } from './moduleWorldItems.js'; // pp12: a model file never brings a module's stamp
 import { addProvenance } from '$lib/provenance';
 import { lockMessage } from './lockHeld';
 import { APP_VERSION } from '$lib/version';
@@ -597,7 +598,7 @@ export function addImported(imported, name, position) {
  * root (survives GLTF sync + .tpscene), then place + replicate + record undo via the
  * SAME addImported path a dropped .glb uses. Returns the placed object's uuid.
  * @param {ArrayBuffer} buffer
- * @param {{name?: string, position?: number[], provenance?: any}} [opts]
+ * @param {{name?: string, position?: number[], provenance?: any, stamp?: Record<string, any>}} [opts]
  * @returns {Promise<string>}
  */
 export function importGeneratedGlb(buffer, opts = {}) {
@@ -626,6 +627,8 @@ export function importGeneratedGlb(buffer, opts = {}) {
 							reject(new Error('Import cancelled: the model is above this device\'s budget'));
 							return;
 						}
+						// a module-made model (api.placeModel): which module owns it and its own data rows
+						if (opts.stamp) root.userData = { ...(root.userData || {}), ...opts.stamp };
 						if (opts.provenance) {
 							root.userData = { ...(root.userData || {}), aiGen: opts.provenance };
 							// 57 M7: the shared provenance record beside the legacy aiGen stamp
@@ -656,6 +659,34 @@ export function importGeneratedGlb(buffer, opts = {}) {
 					} catch (e) {
 						reject(e instanceof Error ? e : new Error(String(e)));
 					}
+				},
+				(/** @type {any} */ error) => reject(error instanceof Error ? error : new Error('GLB parse failed'))
+			);
+		} catch (e) {
+			reject(e instanceof Error ? e : new Error(String(e)));
+		}
+	});
+}
+
+/**
+ * A module's REBUILD of a model it placed (api.replaceModel): the same checks a generated .glb
+ * gets (size, embedded data only, no external URIs), parsed to a static tree. Animated or
+ * skinned bytes are refused (a rebuild swaps a mesh, it does not bring a rig).
+ * @param {ArrayBuffer} buffer @returns {Promise<any>} the parsed root
+ */
+export function parseGeneratedGlb(buffer) {
+	return new Promise((resolve, reject) => {
+		try {
+			if (!checkGltf(buffer, 'file', 'model', { uris: false })) {
+				reject(refusal('model'));
+				return;
+			}
+			createGltfLoader(embeddedOnlyManager('file', 'model')).parse(
+				buffer,
+				'',
+				(/** @type {any} */ result) => {
+					if (result.animations?.length > 0 || hasSkin(result.scene)) reject(new Error('a rebuilt model may not carry animations or a skin'));
+					else resolve(result.scene);
 				},
 				(/** @type {any} */ error) => reject(error instanceof Error ? error : new Error('GLB parse failed'))
 			);
@@ -963,6 +994,8 @@ export async function importFile(file, name, ext, position, extras, opts = {}) {
 	let parsed;
 	try {
 		parsed = await parseModelFile(file, extension, extras);
+		dropModuleStamps(parsed?.root);
+		dropModuleStamps(parsed?.animated?.result?.scene);
 	} catch (error) {
 		console.error('Error importing file:', error);
 		showToast('Could not import ' + (name ?? file.name ?? 'file') + '. The file may be corrupt or an unsupported version');

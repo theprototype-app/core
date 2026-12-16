@@ -107,6 +107,10 @@
 		"description": "96673a150d15",
 		"brief": "f2d7856ebfe8"
 	},
+	"create_part": {
+		"description": "e97a66ab1a2c",
+		"brief": "d5d41f337d74"
+	},
 	"create_shape.from_image": {
 		"description": "e3b0c44298fc",
 		"brief": "6df8bc01ad07"
@@ -117,7 +121,7 @@
 	},
 	"set_geometry": {
 		"description": "61061e08687e",
-		"brief": "ab14c67b4e66"
+		"brief": "c55420e2123f"
 	},
 	"duplicate": {
 		"description": "2c25dee712f4",

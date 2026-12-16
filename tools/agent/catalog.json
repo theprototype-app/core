@@ -3,7 +3,7 @@
 	"format": 2,
 	"generator": {
 		"source": "tpAgent.tools() via core scripts/agent-tool-catalog.cjs, mapped by tools/agent/src/catalog.js",
-		"hostTools": 120,
+		"hostTools": 121,
 		"dropped": []
 	},
 	"instructions": "You are building in the person's own open theprototype.app tab: a live, shared 3D scene. Every change shows for everyone in the session and can be undone.\nThis may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words (\"Added three trees by the fire\"). Never read out uuids, lists of numbers or JSON.\nIf a tool says the tab is closed or not connected, tell the person to open theprototype.app, open the AI window and turn on AI building, then wait; do not retry in a loop.\nCall status first: it says whether you may edit (a viewer can only look).\nWhen the person says \"undo that\" or \"take that back\", call history {action: \"undo\"}; if it refuses, say who changed what.\nYou act as this person in their own tab: status \"you\" is them (their peer id, name and role); the other users are everyone else.\nCall list_scene before editing so you use real uuids; batch many objects into one call.\nFor \"in front of me\", call status {users: true} and build at the spots it gives, facing the person (face_user: true). For \"here\" or \"this\", build at the person's latest ping: at: {ping: \"latest\"}; ask them to ping (Ctrl+Alt+click, or Ping in the menu) if they have none.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.\nCheck an edit by its answer's `changed` (short; `verbose: true` on the edit adds boxes, sizes and counts): take a screenshot when the look matters, not after every change.\nWhen asked what you can do here, call what_can_you_do and say its \"say\" line.",
@@ -1489,6 +1489,18 @@
 								"force": {
 									"type": "boolean",
 									"description": "rebuild even though the vertices were hand-edited"
+								},
+								"recipe": {
+									"type": "string",
+									"description": "a parametric part: new recipe, rebuilt in place"
+								},
+								"parametric": {
+									"type": "string",
+									"enum": [
+										"convert",
+										"restore"
+									],
+									"description": "a parametric part: convert = plain mesh (recipe kept), restore = rebuild"
 								}
 							},
 							"required": [
@@ -2616,6 +2628,49 @@
 			},
 			"annotations": {
 				"title": "Make a mesh from data",
+				"readOnlyHint": false,
+				"destructiveHint": false,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "create_part",
+			"title": "Make a parametric part",
+			"description": "Make a PARAMETRIC part: a real scene object built from a short Y-up recipe (shapes box w h d, sphere r, cyl r h, cone r1 r2 h, torus R r, pipe ro ri h, each with at x y z and rot x y z; steps | bevel w segs, shell t, cut <shape>, union <shape>, move, rotate, scale, subsurf n crease, unwrap, decimate k). template = mug | bolt | pipe | frame | table leg | blank box instead of a recipe. Answers the uuid and a status: triangles, closed or not, size and world bounds (check it without a screenshot). Change it later with set_geometry {uuid, recipe} (rebuilds in place, transform kept) or {uuid, parametric: \"convert\"} (a plain mesh, recipe kept) / \"restore\". what_can_you_do {recipe: \"parametric-part\"} has the whole syntax. Needs the Parametric modelling module (Modules); without it the answer says so and nothing is made.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"recipe": {
+						"type": "string",
+						"description": "Y-up, metres; or template"
+					},
+					"template": {
+						"type": "string",
+						"enum": [
+							"mug",
+							"bolt",
+							"pipe",
+							"frame",
+							"table leg",
+							"blank box"
+						]
+					},
+					"name": {
+						"type": "string"
+					},
+					"position": {
+						"type": "array",
+						"items": {
+							"type": "number"
+						},
+						"minItems": 3,
+						"maxItems": 3,
+						"description": "world [x, y, z] (default origin)"
+					}
+				}
+			},
+			"annotations": {
+				"title": "Make a parametric part",
 				"readOnlyHint": false,
 				"destructiveHint": false,
 				"openWorldHint": false
@@ -9499,7 +9554,7 @@
 					},
 					"recipe": {
 						"type": "string",
-						"description": "a worked build, as tool calls to send: \"pause-key\", \"shared-toggle\", \"pickup\", \"once-per-round\", \"zone-damage\", \"touch-behaviour\", \"remembered-state\", \"library-value\" (flow and code), \"undo-extrude\" (a mesh); \"\" lists them"
+						"description": "a worked build, as tool calls to send: \"pause-key\", \"shared-toggle\", \"pickup\", \"once-per-round\", \"zone-damage\", \"touch-behaviour\", \"remembered-state\", \"library-value\" (flow and code), \"undo-extrude\" (a mesh), \"parametric-part\" (a part from a recipe); \"\" lists them"
 					}
 				}
 			},
@@ -14158,6 +14213,7 @@
 				"path": "create_path",
 				"vector": "create_vector",
 				"loft": "create_loft",
+				"part": "create_part",
 				"from_image": "create_vector",
 				"shapes": "create_shapes"
 			},
@@ -14997,6 +15053,7 @@
 								"path",
 								"vector",
 								"loft",
+								"part",
 								"from_image"
 							]
 						},
@@ -15251,6 +15308,26 @@
 							],
 							"description": "mode sweep = a profile (a circle, a square, any vector shape) carried along a path (a rail, a moulding, a twisted column), loft = a surface through sections (a vase through rings); shapes in the scene by uuid or numbers; params editable later. Answers with checks in words."
 						},
+						"part": {
+							"properties": {
+								"recipe": {},
+								"template": {
+									"enum": [
+										"mug",
+										"bolt",
+										"pipe",
+										"frame",
+										"table leg",
+										"blank box"
+									]
+								},
+								"name": {},
+								"position": {
+									"type": "array"
+								}
+							},
+							"description": "A PARAMETRIC part from a recipe (\"cyl 0.4 0.9 | cut cyl 0.35 0.9 at 0 0.08 0\") or a template; needs the Parametric modelling module."
+						},
 						"from_image": {
 							"type": "object",
 							"description": "Trace a reference image: kind trace, on, trace {at}."
@@ -15375,7 +15452,14 @@
 											},
 											"closed": {},
 											"radialSegments": {},
-											"force": {}
+											"force": {},
+											"recipe": {},
+											"parametric": {
+												"enum": [
+													"convert",
+													"restore"
+												]
+											}
 										},
 										"required": [
 											"uuid"
@@ -15386,7 +15470,7 @@
 							"required": [
 								"updates"
 							],
-							"description": "Reshape objects in place (uuid, transform, material and flows kept): a primitive's params (the keys list_scene shows under geometry) or its TYPE (box → Cylinder). A hand-edited mesh needs force: true."
+							"description": "Reshape in place (transform, material, flows kept): a primitive's params, its TYPE (box → Cylinder) or a part's recipe. Hand-edited mesh: force: true."
 						},
 						"mesh": {
 							"type": "object",
@@ -17644,7 +17728,7 @@
 						},
 						"recipe": {
 							"type": "string",
-							"description": "a worked build, as tool calls to send: \"pause-key\", \"shared-toggle\", \"pickup\", \"once-per-round\", \"zone-damage\", \"touch-behaviour\", \"remembered-state\", \"library-value\" (flow and code), \"undo-extrude\" (a mesh); \"\" lists them"
+							"description": "a worked build, as tool calls to send: \"pause-key\", \"shared-toggle\", \"pickup\", \"once-per-round\", \"zone-damage\", \"touch-behaviour\", \"remembered-state\", \"library-value\" (flow and code), \"undo-extrude\" (a mesh), \"parametric-part\" (a part from a recipe); \"\" lists them"
 						}
 					}
 				},

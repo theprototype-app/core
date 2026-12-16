@@ -19,6 +19,7 @@ import {
 } from './animatedImports';
 import { sendObjects, sendObject } from './commandsHandler.svelte';
 import { parseModelFile } from './fileHandler.svelte';
+import { dropModuleStamps } from './moduleWorldItems.js'; // pp12
 import { parseGltfSceneSafe } from './ktx2Twins';
 import { simulating, physicsShapeChanged } from './physics';
 import { isGlb, transformRootNodes, appendAnimations } from './glbEdit';
@@ -53,7 +54,8 @@ import { showChoiceEx } from './confirmDialog';
 
 /** userData rows that describe the old FILE, not the object — the new file brings its own */
 // 96 R1: `builtBones` says what create_bones built INTO the file, so it leaves with the file (a replace, an undo)
-const MODEL_BOUND = ['animatedClips', 'reduced', 'simplified', 'optimized', 'lod', 'packRef', 'packStub', 'animRef', 'aiGen', 'source', 'theprototype', 'vrmLicence', 'builtBones'];
+// `moduleModel` (api.placeModel / api.replaceModel): the module that made the file and its data rows (a recipe)
+const MODEL_BOUND = ['moduleModel', 'animatedClips', 'reduced', 'simplified', 'optimized', 'lod', 'packRef', 'packStub', 'animRef', 'aiGen', 'source', 'theprototype', 'vrmLicence', 'builtBones'];
 
 /** material.userData stamps that say "a person changed this in the app" */
 const OVERRIDE_STAMPS = ['materialPreset', 'mapSource', 'mapDataUrl', 'cc0Source', 'tpEdited'];
@@ -429,6 +431,7 @@ export async function replaceModelFromFile(uuid, file, opts = {}) {
 	let parsed;
 	try {
 		parsed = await parseReplacement(file, extension, opts.companions ?? []);
+		dropModuleStamps(parsed?.root); // pp12: a Replace from a file drops the stamp (the file's own too)
 	} catch (error) {
 		console.error('Replace model: could not read the file', error);
 		showToast('Could not read ' + (file?.name ?? 'that file') + '. The file may be corrupt or an unsupported version.');
@@ -557,8 +560,10 @@ export async function replaceModelFromFile(uuid, file, opts = {}) {
  * geometry replace (`delete replacing` + the object's own sync). `root` must already carry the
  * live tree's uuids; `anim` is the new file part for an animated import (null for a static one).
  * The `.tpanim` refs and the provenance stay the object's.
- * @param {string} uuid @param {any} root @param {{label?: string, anim?: AnimPart | null, provenance?: any, stamp?: any}} [opts]
- * @returns {any} the history entry, or null when the object is gone
+ * `history: false` swaps and replicates with NO undo entry (a module rebuild that follows an
+ * edit already recorded elsewhere, e.g. its node's data).
+ * @param {string} uuid @param {any} root @param {{label?: string, anim?: AnimPart | null, provenance?: any, stamp?: any, history?: boolean}} [opts]
+ * @returns {any} the history entry (null when the object is gone; {} when history is off)
  */
 export function installRebuild(uuid, root, opts = {}) {
 	const current = objectOf(uuid);
@@ -569,6 +574,7 @@ export function installRebuild(uuid, root, opts = {}) {
 	/** @type {ModelVersion} */
 	const next = { root, anim: opts.anim ?? null, refs: before.refs, provenance: opts.provenance ?? before.provenance, stamp: opts.stamp };
 	installVersion(current, next);
+	if (opts.history === false) return {};
 	const entry = {
 		kind: 'modelreplace',
 		label: opts.label ?? 'Replace model',
@@ -579,6 +585,36 @@ export function installRebuild(uuid, root, opts = {}) {
 	};
 	recordEntry(entry);
 	return entry;
+}
+
+/**
+ * api.replaceModel (module SDK): put a module's REBUILT model (already parsed, static) at `uuid`,
+ * which must be an object THAT module placed (userData.moduleModel.module === moduleId). The
+ * object keeps its uuid, name, transform, parent and every identity row; materials a person
+ * changed carry to the same-named parts. Replicated as one geometry replace (peers without the
+ * module see the new mesh); one `modelreplace` undo entry unless `history: false`.
+ * Throws a sentence when the object is gone, not the module's, held by another peer or the
+ * simulation runs.
+ * @param {string} moduleId @param {string} uuid @param {any} parsed
+ * @param {{data?: any, label?: string, history?: boolean}} [opts]
+ */
+export function replaceModuleModel(moduleId, uuid, parsed, opts = {}) {
+	const current = objectOf(uuid);
+	if (!current) throw new Error('replaceModel: no object ' + uuid + ' in the scene');
+	if (current.userData?.moduleModel?.module !== moduleId) throw new Error('replaceModel: that object was not placed by this module');
+	if (lockedByOther(uuid)) throw new Error('replaceModel: another person is editing that object');
+	if (get(simulating)) throw new Error('replaceModel: stop the simulation first');
+	let root = parsed;
+	if (root.type !== 'Group') {
+		const wrap = new THREE.Group();
+		wrap.add(root);
+		root = wrap;
+	}
+	keepChildIdentity(current, root);
+	carryMaterialOverrides(current, root);
+	const data = opts.data === undefined ? current.userData.moduleModel.data : opts.data;
+	root.userData = { ...(root.userData ?? {}), moduleModel: { module: moduleId, ...(data === undefined ? {} : { data }) } };
+	return installRebuild(uuid, root, { label: opts.label ?? 'Rebuild model', history: opts.history });
 }
 
 /** who other than me holds a lock on `uuid` (null = nobody) — the replace's own guard, shared */

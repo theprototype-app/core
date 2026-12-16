@@ -40,7 +40,7 @@ import { hasOriginal } from './decimate';
 import { linkOf } from './prefabSync';
 import { prefabById } from './prefabs';
 import { isReplaceableModel } from './modelTarget'; // 59 T1/T2
-import { moduleObjectActions, ENEMY_ACTION_KEY } from './moduleWorldItems.js'; // 61-nav (G10: npcEntry.js loads on the press)
+import { moduleObjectActions, ENEMY_ACTION_KEY, objectActionsFor, runModuleCallback } from './moduleWorldItems.js'; // 61-nav (G10: npcEntry.js loads on the press)
 
 /** @param {any} object */
 function hasMesh(object) {
@@ -144,13 +144,7 @@ function prefabInstanceMenu(object, group) {
  * @param {string} uuid @returns {any[]}
  */
 function objectActionRows(uuid) {
-	const list = get(moduleObjectActions).filter((a) => {
-		try {
-			return !a.when || a.when(uuid);
-		} catch {
-			return false;
-		}
-	});
+	const list = objectActionsFor(get(moduleObjectActions), uuid, 'menu');
 	const enemy = list.find((a) => a.key === ENEMY_ACTION_KEY);
 	return [
 		{
@@ -161,7 +155,7 @@ function objectActionRows(uuid) {
 		},
 		...list
 			.filter((a) => a !== enemy)
-			.map((a) => ({ label: a.label, icon: a.icon || 'box', tooltip: a.tooltip || '', action: () => a.open(uuid) }))
+			.map((a) => ({ label: a.label, icon: a.icon || 'box', tooltip: a.tooltip || '', action: () => runModuleCallback(a.label, a.open, uuid) }))
 	];
 }
 

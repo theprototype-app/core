@@ -1492,7 +1492,7 @@
 								},
 								"recipe": {
 									"type": "string",
-									"description": "a parametric part (create_part): its new recipe; rebuilds in place, transform kept, one undo step"
+									"description": "a parametric part: new recipe, rebuilt in place"
 								},
 								"parametric": {
 									"type": "string",
@@ -1500,7 +1500,7 @@
 										"convert",
 										"restore"
 									],
-									"description": "a parametric part: convert = a plain editable mesh (recipe kept), restore = rebuild it from the kept recipe"
+									"description": "a parametric part: convert = plain mesh (recipe kept), restore = rebuild"
 								}
 							},
 							"required": [
@@ -2642,7 +2642,7 @@
 				"properties": {
 					"recipe": {
 						"type": "string",
-						"description": "the recipe (Y-up, metres); or give template"
+						"description": "Y-up, metres; or template"
 					},
 					"template": {
 						"type": "string",
@@ -2665,7 +2665,7 @@
 						},
 						"minItems": 3,
 						"maxItems": 3,
-						"description": "world [x, y, z] of the part's origin (default the origin)"
+						"description": "world [x, y, z] (default origin)"
 					}
 				}
 			},
@@ -15326,7 +15326,7 @@
 									"type": "array"
 								}
 							},
-							"description": "A PARAMETRIC part from a short recipe (a mug, a bolt, a bracket, a frame): \"cyl 0.4 0.9 | cut cyl 0.35 0.9 at 0 0.08 0 | bevel 0.01 3\"; a real object you can move, change later with edit_shape {action: 'params'} {uuid, recipe}. Needs the Parametric modelling module."
+							"description": "A PARAMETRIC part from a recipe (\"cyl 0.4 0.9 | cut cyl 0.35 0.9 at 0 0.08 0\") or a template; needs the Parametric modelling module."
 						},
 						"from_image": {
 							"type": "object",
@@ -15470,7 +15470,7 @@
 							"required": [
 								"updates"
 							],
-							"description": "Reshape objects in place (uuid, transform, material and flows kept): a primitive's params (the keys list_scene shows under geometry) or its TYPE (box → Cylinder). A hand-edited mesh needs force: true."
+							"description": "Reshape in place (transform, material, flows kept): a primitive's params, its TYPE (box → Cylinder) or a part's recipe. Hand-edited mesh: force: true."
 						},
 						"mesh": {
 							"type": "object",

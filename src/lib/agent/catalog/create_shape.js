@@ -393,15 +393,15 @@ export default {
 			full: 'create_part',
 			title: 'Make a parametric part',
 			marks: { destructive: false },
-			actionBrief: 'A PARAMETRIC part from a short recipe (a mug, a bolt, a bracket, a frame): "cyl 0.4 0.9 | cut cyl 0.35 0.9 at 0 0.08 0 | bevel 0.01 3"; a real object you can move, change later with set_geometry {uuid, recipe}. Needs the Parametric modelling module.',
+			actionBrief: 'A PARAMETRIC part from a recipe ("cyl 0.4 0.9 | cut cyl 0.35 0.9 at 0 0.08 0") or a template; needs the Parametric modelling module.',
 			description: 'Make a PARAMETRIC part: a real scene object built from a short Y-up recipe (shapes box w h d, sphere r, cyl r h, cone r1 r2 h, torus R r, pipe ro ri h, each with at x y z and rot x y z; steps | bevel w segs, shell t, cut <shape>, union <shape>, move, rotate, scale, subsurf n crease, unwrap, decimate k). template = mug | bolt | pipe | frame | table leg | blank box instead of a recipe. Answers the uuid and a status: triangles, closed or not, size and world bounds (check it without a screenshot). Change it later with set_geometry {uuid, recipe} (rebuilds in place, transform kept) or {uuid, parametric: "convert"} (a plain mesh, recipe kept) / "restore". what_can_you_do {recipe: "parametric-part"} has the whole syntax. Needs the Parametric modelling module (Modules); without it the answer says so and nothing is made.',
 			parameters: {
 				type: 'object',
 				properties: {
-					recipe: { type: 'string', description: 'the recipe (Y-up, metres); or give template' },
+					recipe: { type: 'string', description: 'Y-up, metres; or template' },
 					template: { type: 'string', enum: ['mug', 'bolt', 'pipe', 'frame', 'table leg', 'blank box'] },
 					name: { type: 'string' },
-					position: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description: 'world [x, y, z] of the part\'s origin (default the origin)' }
+					position: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description: 'world [x, y, z] (default origin)' }
 				}
 			}
 		},

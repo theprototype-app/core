@@ -1,3 +1,4 @@
+// @ts-nocheck
 // TEST-24: the public-runner optional set holds only renderer-neutral suites (a pixel suite cannot gate on the
 // software renderer, so it runs on the GPU slots only); the required set and the local desk batteries are unchanged.
 import { describe, it, expect } from 'vitest';

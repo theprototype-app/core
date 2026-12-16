@@ -6,6 +6,21 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 2.2.0: Beat nodes, hands-free in VR and module parts
+
+- **On Beat node.** Pulses on the shared music transport every N beats or bars, with an offset in beats. Every player gets the same beats, and a Note Trigger wired to it plays exactly on the beat (the note goes to the audio clock just ahead of time).
+- **Note Trigger: snap to beat.** A pulse from anywhere (a click, a key, a hit) can wait for the next 1/16, 1/8, beat or bar of the transport, so played notes land in time.
+- **Pattern nodes in the Music group.** Euclidean Rhythm (k hits over n steps, with rotation), Scale Note (a note from a scale degree, or a chord tone on it), Arpeggio (a chord's notes in turn: up, down, up and down, or a seeded shuffle) and Random in Key (a random note of a scale from a seed that is part of the node, so every player hears the same melody). The connected AI can place and wire them with the flow tools.
+- **Hands-free in the VR AI panel.** Press Hands-free in the panel's header: it listens, answers aloud and listens again.
+- **In VR the talk button stops the voice** while the assistant speaks; it never turns hands-free on or off. Closing the panel or leaving VR ends it.
+- **Hands-free is not on iPhone and iPad yet**: Safari can make the reply quiet or move it to the earpiece while the microphone is open. On Android, Bluetooth headphones switch to call quality while hands-free listens.
+- **Modules can work like built-in parts.** A module can add its own rows to the Add menu and the Add search, rebuild a model it placed in place (one undo step, synced), show buttons in Inspector > Model, and open its own text in a Code tab where Save applies it. The Parametric modelling module uses these seams.
+- **Parametric parts for the connected AI.** create_part makes a part from one of its six templates and goes to the Parametric modelling module when it is on; set_geometry with a recipe rebuilds a part. list_scene shows a part's recipe on one line with a short note that it is text stored on the object, and create_part and set_geometry answers name the module that made the part.
+- **Model files come in as plain models.** Dropping, importing or using Replace from a file with a model that was once a parametric part (for example after an edit in Blender) gives a plain model: its old recipe no longer travels with the file, so Edit recipe does not rebuild over the outside edit.
+- **Slider previews stay on your screen.** Dragging a live slider on a module node previews only in your tab; someone who joins mid-drag gets the last saved value, and the shared result follows when you let go.
+- **Module buttons that fail stay quiet.** An Inspector button, an object menu row or an Add menu row from a module that fails now only logs a warning about that module.
+- **New in the module gallery: Captions.** Captions the speech in your audio clips on this device (English, nothing is uploaded) and can caption voice chat for people who switch it on. Install it from Modules.
+
 ## 2.1.0 — Start points, fly mode and module models
 
 - **Starts by rule**: mark any object as a start point (right-click > Start point, with a team from 1 to 8) and choose how players start in Configure Scene > Play: ring (around the start, as before), slots (one start point each, in order), random (every screen in a session agrees) or team (each team on its own points, 2 to 8 teams). A player who falls out of the world goes back to their start; switch it off in the same rows. Game logic can set starts too: kit.starts sets the start rule, a player's team and a player's own start, and respawns a player, as behaviour calls and flow nodes.

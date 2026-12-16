@@ -28,6 +28,7 @@ import { moduleNodeGroups, moduleEffects, moduleNodeComponents } from './registr
 import { track } from './lifecycle.js';
 import { noteNodeVersion, versionChainErrors, defVersionKey, cleanDefinitionV } from '../nodes/nodeVersions.js';
 import { upgradeLiveNodes } from '../../stores/flowStore';
+import { nodeDef } from '../nodes/index.js';
 
 /**
  * FORM-23: note a module definition's `v` + `upgrade` (the rule core definitions follow: v above 1
@@ -60,6 +61,15 @@ function socketsOf(sockets) {
 	return Object.entries(sockets).map(([key, s]) => ({ key, id: String(/** @type {any} */ (s)?.id ?? key), type: String(/** @type {any} */ (s)?.type ?? 'number'), value: /** @type {any} */ (s)?.value }));
 }
 
+/** The shape a module node `type` must have: it is listed to the assistant and in its prompt as is. */
+export const MODULE_NODE_TYPE_SHAPE = /^[A-Za-z0-9_.-]{1,48}$/;
+
+/** A core node type name (built-in, game kit, or the code node core runs itself): core owns these, a module row
+ * cannot take one. @param {string} type */
+export function isCoreNodeType(type) {
+	return !!nodeDef(type) || type.startsWith('kit-') || type === 'customnode';
+}
+
 /**
  * What is wrong with a manifest row ('' = fine). Checked without running anything of the module's.
  * @param {any} row
@@ -67,6 +77,8 @@ function socketsOf(sockets) {
 export function nodeRowProblem(row) {
 	if (!row || typeof row !== 'object') return 'a node row must be an object';
 	if (typeof row.type !== 'string' || !row.type) return 'a node row needs a `type`';
+	if (!MODULE_NODE_TYPE_SHAPE.test(row.type)) return 'a node `type` is 1 to 48 letters, digits, `_`, `.` or `-` (' + JSON.stringify(row.type.slice(0, 48)) + ')';
+	if (isCoreNodeType(row.type)) return row.type + ': a core node type has that name; pick another `type`';
 	const def = row.def;
 	if (!def || typeof def !== 'object') return row.type + ': `def` must be an object in the node shape';
 	if (def.eval !== undefined && typeof def.eval !== 'function') return row.type + ': `def.eval` must be a function';

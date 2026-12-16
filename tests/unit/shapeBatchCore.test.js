@@ -80,9 +80,11 @@ describe('create_shapes batch (mcp-shapes item 2)', () => {
 	it("the actions are the connector's create_shape family", () => {
 		// 64-text: `text` (create_text) is a family action made one per call, not a batch entry
 		// 2.0 AGEN-17: the model import left this family (assets {action: "import"})
-		const { shapes: _batch, text: _text, path: _path, vector: _vector, loft: _loft, from_image: _fromImage, ...actions } = CONNECTOR_FAMILIES.create_shape.actions;
+		const { shapes: _batch, text: _text, path: _path, vector: _vector, loft: _loft, from_image: _fromImage, part: _part, ...actions } = CONNECTOR_FAMILIES.create_shape.actions;
 		// 110 row 3: `from_image` is create_vector's trace, one shape per call, not a batch entry
 		expect(_fromImage).toBe('create_vector');
+		// parametric-part-12: `part` (create_part) is a module's part, one per call, not a batch entry
+		expect(_part).toBe('create_part');
 		// 108 M3: `loft` (create_loft) is one sweep or loft per call, not a batch entry
 		expect(_loft).toBe('create_loft');
 		// 64-vector: `vector` (create_vector) is one shape (or one SVG) per call, not a batch entry

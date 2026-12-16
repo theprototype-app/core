@@ -562,6 +562,16 @@
 				call: (api) => api.registerObjectAction({ id: 'lc', label: 'LC', open: () => {} }),
 				present: (t) => env.get(M.moduleWorldItems.moduleObjectActions).some((a) => a.moduleId === t.id)
 			},
+			registerAddItem: {
+				needs: ['moduleWorldItems'],
+				call: (api) => api.registerAddItem({ id: 'lc', label: 'LC', place: () => {} }),
+				present: (t) => env.get(M.moduleWorldItems.moduleAddItems).some((a) => a.moduleId === t.id)
+			},
+			registerRecipeMaker: {
+				needs: ['moduleWorldItems'],
+				call: (api) => api.registerRecipeMaker({ create: async () => ({}), edit: async () => ({}) }),
+				present: (t) => env.get(M.moduleWorldItems.moduleRecipeMakers).some((m) => m.moduleId === t.id)
+			},
 			// ---- ui: a module's own document in the Code tab --------------------------------
 			openDocument: {
 				needs: ['codeWorkspace'],

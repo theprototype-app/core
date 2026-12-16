@@ -18,6 +18,11 @@ function stubRt(over = {}) {
 		audioDevicesRef: devices,
 		triggerStampFor: () => stamp,
 		sessionNow: () => 3 * 86400000 + 5000,
+		// sound-nodes-a: the beat look-ahead, snap and read-at-moment helpers (inert here)
+		stampWall: (/** @type {number} */ s) => 3 * 86400000 + s * 1000,
+		upcomingBeatStamp: () => null,
+		snapStamp: (/** @type {number} */ s) => s,
+		inputAt: () => undefined,
 		...over
 	};
 	return { rt, calls, setStamp: (/** @type {any} */ s) => (stamp = s) };
@@ -81,5 +86,47 @@ describe('NODE-01 Music: notetrigger tick', () => {
 		setStamp(2);
 		tick({ id: 'nt-b' }, { object: obj, data: { note: 'x', velocity: '1' }, ctx: {} }, rt);
 		expect(calls).toEqual([['note', 'o1', { note: 60, velocity: 0.9, at: 3 * 86400000 + 2000 }, { replicate: false }]]);
+	});
+});
+
+describe('sound-nodes-a: notetrigger on the beat', () => {
+	const tick = /** @type {any} */ (nodeTickOf('notetrigger'));
+	const obj = { uuid: 'o1', userData: {} };
+	const at = (/** @type {number} */ s) => 3 * 86400000 + s * 1000;
+	test('a beat source is played AHEAD with the exact beat time, and not again when its stamp lands', () => {
+		let next = /** @type {number|null} */ (null);
+		const { rt, calls, setStamp } = stubRt({ upcomingBeatStamp: () => next });
+		setStamp(10);
+		tick({ id: 'nt-c' }, { object: obj, data: { note: 62 }, ctx: {} }, rt); // seed
+		next = 10.5; // the next beat is inside the look-ahead window
+		tick({ id: 'nt-c' }, { object: obj, data: { note: 62 }, ctx: {} }, rt);
+		tick({ id: 'nt-c' }, { object: obj, data: { note: 62 }, ctx: {} }, rt); // same beat again: no second note
+		expect(calls.map((c) => c[2].at)).toEqual([at(10.5)]);
+		next = null;
+		setStamp(10.5); // the beat itself arrives on the stamp log
+		tick({ id: 'nt-c' }, { object: obj, data: { note: 62 }, ctx: {} }, rt);
+		expect(calls.length).toBe(1);
+		setStamp(10.8); // a pulse from another source (a click) still plays
+		tick({ id: 'nt-c' }, { object: obj, data: { note: 62 }, ctx: {} }, rt);
+		expect(calls.map((c) => c[2].at)).toEqual([at(10.5), at(10.8)]);
+	});
+	test('snap moves a pulse to the grid point the runtime answers', () => {
+		const { rt, calls, setStamp } = stubRt({ snapStamp: (/** @type {number} */ s, /** @type {string} */ snap) => (snap === 'beat' ? Math.ceil(s) : s) });
+		tick({ id: 'nt-d' }, { object: obj, data: { snap: 'beat' }, ctx: {} }, rt);
+		setStamp(4.2);
+		tick({ id: 'nt-d' }, { object: obj, data: { snap: 'beat' }, ctx: {} }, rt);
+		expect(calls[0][2].at).toBe(at(5));
+	});
+	test('a wired note is read AT the note moment, not at this frame', () => {
+		/** @type {any[]} */
+		const reads = [];
+		const { rt, calls, setStamp } = stubRt({
+			inputAt: (/** @type {string} */ _id, /** @type {string} */ handle, /** @type {number} */ t) => (reads.push([handle, t]), handle === 'note' ? 70 : undefined)
+		});
+		tick({ id: 'nt-e' }, { object: obj, data: { note: 60 }, ctx: {} }, rt);
+		setStamp(7.25);
+		tick({ id: 'nt-e' }, { object: obj, data: { note: 60 }, ctx: {} }, rt);
+		expect(calls[0][2].note).toBe(70);
+		expect(reads).toContainEqual(['note', 7.25]);
 	});
 });

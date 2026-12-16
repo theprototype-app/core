@@ -6,7 +6,7 @@
 	import Section from '../../ui/Section.svelte';
 	import UiButton from '../../ui/Button.svelte';
 	import { watchedModels } from '$lib/modelWatch';
-	import { moduleObjectActions, objectActionsFor } from '$lib/moduleWorldItems.js';
+	import { moduleObjectActions, objectActionsFor, runModuleCallback } from '$lib/moduleWorldItems.js';
 	import { sceneRevision } from '../../../stores/sceneStore';
 
 	/** @type {{ object: any, locked?: boolean }} */
@@ -45,7 +45,7 @@
 				icon={a.icon || 'box'}
 				disabled={locked}
 				title={a.tooltip || a.label}
-				onclick={() => a.open(object.uuid)}>{a.label}</UiButton
+				onclick={() => runModuleCallback(a.label, a.open, object.uuid)}>{a.label}</UiButton
 			>
 		{/each}
 	</div>

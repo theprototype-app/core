@@ -123,3 +123,17 @@ export function dropModuleStamps(root) {
 		if (o.userData && 'moduleModel' in o.userData) delete o.userData.moduleModel;
 	});
 }
+
+/**
+ * pp12: run a module's callback (an Add row's place, an object action's open) so a throw or a rejected
+ * promise stays a warning about that module, never an app error.
+ * @param {string} what for the warning @param {(...a: any[]) => any} fn @param {...any} args
+ */
+export function runModuleCallback(what, fn, ...args) {
+	const warn = (/** @type {any} */ e) => console.warn('[module] ' + what + ' failed', e);
+	try {
+		Promise.resolve(fn(...args)).catch(warn);
+	} catch (e) {
+		warn(e);
+	}
+}

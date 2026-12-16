@@ -7,7 +7,7 @@
 	import { addMenu, aiAssistantHidden } from '../../stores/appStore.js';
 	import { primitivesCatalog } from '$lib/primitivesCatalog';
 	import { spawnAtPoint } from '$lib/addObjects';
-	import { moduleAddItems } from '$lib/moduleWorldItems.js';
+	import { moduleAddItems, runModuleCallback } from '$lib/moduleWorldItems.js';
 	import { rightDragMove, inputContextMenu } from '$lib/searchMenuUx';
 	import Icon from '../ui/Icon.svelte';
 	import { openAssetBrowser } from '$lib/cc0/assetBrowserState.js'; // 47-cc0
@@ -122,11 +122,7 @@
 		if (!entry.place) return spawn(entry.command);
 		const menu = $addMenu;
 		close();
-		try {
-			entry.place(menu?.point ?? null);
-		} catch (e) {
-			console.warn('[add] module item failed', e);
-		}
+		runModuleCallback(entry.label ?? 'Add item', entry.place, menu?.point ?? null);
 	}
 
 	// focus the input whenever the popover opens

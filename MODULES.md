@@ -733,6 +733,21 @@ put back, it is picked up again. A load still in flight when the module unloads 
 Rejects with the reason when the file is missing or cannot be parsed — keep a fallback look.
 Feature-detect it (`typeof api.loadModel === 'function'`): 1.19 and older cores do not have it.
 
+### Placing a model the module made: `api.placeModel`
+
+A module that BUILDS a mesh (a generator, a CSG kernel in a worker) hands the `.glb` bytes to core,
+and core places it in the shared scene the way a dropped `.glb` lands: peers receive the mesh itself
+(a peer without your module sees it too), it saves with the scene, it is one undo entry, and the
+device budget check asks first when the model is big.
+
+```js
+const uuid = await api.placeModel(glbBytes, { name: 'Bracket', at: [0, 0.5, 0] }); // Uint8Array or ArrayBuffer
+```
+
+Rejects when the bytes are not a glTF binary, when the person cancels the budget ask, or after your
+module unloaded. The object is the scene's: it stays when the module unloads. Core never runs your
+generator: it only receives bytes. Feature-detect it (`typeof api.placeModel === 'function'`).
+
 ### Performance: quality level, LOD, budgets (1.18, roadmap 31)
 
 ```js

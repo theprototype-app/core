@@ -227,6 +227,10 @@ async function setGeometryOne(u) {
 	if (lock) return { uuid, skipped: lock };
 	// 64-text TX7: a text's shape IS its record (words, font, depth, bevel …) — textTools edits it
 	if (object.userData?.textPath) return await (await import('./textTools.js')).setTextOne(uuid, u.params);
+	// parametric-part-12: a module's model (api.placeModel) is rebuilt by its module, not reshaped here
+	const madeBy = object.userData?.moduleModel?.module;
+	if (madeBy && !object.userData.moduleModel.data?.converted)
+		return { uuid, error: 'made by the ' + String(madeBy).slice(0, 40) + ' module: change it there, e.g. a parametric part\'s recipe with update_flow_nodes on the node whose data.part is this uuid (it rebuilds in place); edit_mesh changes the mesh itself' };
 	if (!object.geometry || !object.isMesh) return { uuid, error: 'not a mesh — set_geometry reshapes primitives, lathes, tubes and extrusions' };
 	// a spline tube: its record is the shape (57.1), edited through the spline path
 	if (object.userData?.spline?.points?.length) return await setSplineShape(uuid, object, u);

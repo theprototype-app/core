@@ -155,6 +155,9 @@ export function sdkFlow(ctx) {
 			 * calling the returned `off` (a toolbox that mounts and unmounts).
 			 * @param {() => void} fn @returns {() => void} off
 			 */
+			onChange(fn) {
+				return owned('flow.onChange', coalescedSubscribe([flowGraphs, flowTriggers], fn));
+			},
 			/**
 			 * Is a live-slider drag on this node previewing in THIS tab? Its data then holds a value
 			 * only this tab has (no peer, no undo entry yet; the drag end commits it or puts it back).
@@ -163,9 +166,6 @@ export function sdkFlow(ctx) {
 			 */
 			previewing(id) {
 				return isNodePreviewing(String(id ?? ''));
-			},
-			onChange(fn) {
-				return owned('flow.onChange', coalescedSubscribe([flowGraphs, flowTriggers], fn));
 			},
 			/** Every edge, graph-tagged: `{id, source, target, sourceHandle, targetHandle,
 			 * graphId}`. @returns {any[]} */

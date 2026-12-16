@@ -15,7 +15,10 @@
 	const watch = $derived(object ? $watchedModels[object.uuid] : null);
 	// a module's buttons for this object (api.registerObjectAction with where 'inspector' / 'both':
 	// e.g. "Edit recipe" on a part the module placed); re-read when the scene changes (a rebuild)
-	const moduleButtons = $derived(($sceneRevision, object ? objectActionsFor($moduleObjectActions, object.uuid, 'inspector') : []));
+	const moduleButtons = $derived.by(() => {
+		void $sceneRevision;
+		return object ? objectActionsFor($moduleObjectActions, object.uuid, 'inspector') : [];
+	});
 </script>
 
 <Section variant="panel" label="Model" aliases={['Replace model', 'Edit in Blender', 'Reimport', 'Reload']}>

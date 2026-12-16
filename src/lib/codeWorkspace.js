@@ -324,6 +324,7 @@ export function openModuleDocument(moduleId, doc) {
 	const title = String(doc.title ?? key).slice(0, 80);
 	moduleDocs.set(docId(moduleId, key), { apply: doc.apply });
 	const held = findTab(get(codeTabs), { kind: 'moduledoc', moduleId, docKey: key });
+	/** @type {string} */
 	let tabId;
 	if (held) {
 		patchTab(held.id, (t) => ({ ...reconcileExternal(t, text), title }));

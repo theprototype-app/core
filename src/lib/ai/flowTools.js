@@ -501,12 +501,19 @@ export async function describeNodeTypesTool(args, opts) {
 	return answer;
 }
 
+/** a loaded module row's `doc` ('' for a core type) @param {string} type */
+function moduleDoc(type) {
+	const spec = /** @type {any} */ (findNodeSpec(type));
+	return spec?.moduleId && typeof spec.doc === 'string' ? spec.doc : '';
+}
+
 /** @param {any} args @param {{physics?: boolean} | undefined} opts @param {(type: string) => string} nodeDoc */
 function describeNodeTypesAnswer(args, opts, nodeDoc) {
 	return describeNodeTypes(args, {
 		vocabulary: aiNodeVocabulary(!!opts?.physics || physicsToolsEnabled()),
 		spec: (t) => withDirectTarget(t, findNodeSpec(t)),
-		doc: (t) => nodeDoc(t),
+		// a module row's own `doc` when core has no line for the type (the AI reads how to fill the node)
+		doc: (t) => nodeDoc(t) || moduleDoc(t),
 		// D24's own lists (edgeHandles.js), so what this tool says is exactly what an edge is checked against;
 		// params are listed separately (a wire into a param key drives it)
 		inputs: (t) => {

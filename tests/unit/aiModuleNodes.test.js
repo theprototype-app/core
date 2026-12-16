@@ -52,6 +52,12 @@ describe('AI flow tool + module node types', () => {
 		expect(r.error).toBeUndefined();
 		expect(r.created.map((n) => n.type)).toEqual(['sculptpart']);
 	});
+	it('describe_node_types gives a module row its own doc line', async () => {
+		moduleNodeGroups.set([{ group: 'Modules', items: [{ type: 'sculptpart', label: 'Sculpt part', doc: 'Builds a solid part from a recipe.', moduleId: 'sculpt-part', defaults: { recipe: 'box' } }] }]);
+		const r = await flow.describeNodeTypesTool({ types: ['sculptpart'] });
+		const row = r.types?.find((t) => t.type === 'sculptpart');
+		expect(row?.doc ?? row?.description ?? JSON.stringify(row)).toMatch(/Builds a solid part from a recipe/);
+	});
 	it('keeps a hidden module row out', () => {
 		loaded();
 		const r = flow.createFlowNodesTool({ graph: 'scene', nodes: [{ ref: 'x', type: 'secretnode' }] });

@@ -1,0 +1,1 @@
+- **CI logs show page boot times for a red suite**: when an end-to-end smoke suite fails (or is green only on its retry), the log now lists each page's boot time, so a boot-wait miss on a slow runner can be told from a real failure.

@@ -39,7 +39,7 @@ const BATTERY = path.join(ROOT, 'tests', 'e2e', 'battery.json');
  *   pc?: {games: string[], levels: string[]}, skip: Record<string, string>, optional: Record<string, string>, setup: Record<string, string>,
  *   suites: Record<string, number>, modules?: Record<string, number>, desk?: Record<string, string[]>, exclude?: Record<string, string[]>,
  *   tiers?: string, tier1_always?: string[], tier1_always_files?: string[], tier1_cap?: number, tier1_shared_suites?: number,
- *   ci?: {comment?: string, timeouts?: Record<string, number>, fullDraw?: Record<string, string>, pauseIdle?: Record<string, string>, optionalTags?: Record<string, string>, keepRequired?: Record<string, string>} }} Battery
+ *   ci?: {comment?: string, optionalNeutralOnly?: string, timeouts?: Record<string, number>, fullDraw?: Record<string, string>, pauseIdle?: Record<string, string>, optionalTags?: Record<string, string>, keepRequired?: Record<string, string>} }} Battery
  * @typedef {{ name: string, status: 'pass'|'flaky'|'quarantined'|'fail'|'timeout'|'gone'|'notrun', required: boolean, rc: number|null, secs: number,
  *   retrySecs?: number, pass: number, fail: number, last: string, shard: number, minFps?: number, slow?: boolean, slowWaits?: number }} SuiteResult
  */
@@ -77,7 +77,11 @@ function ciOptional(b) {
 /** the runnable suites of one set, longest first @param {Battery} b @param {BatterySet} set @returns {[string, number][]} */
 function suitesOf(b, set) {
 	const opt = ciOptional(b);
-	return runnable(b).filter(([n]) => set === 'all' || (set === 'optional') === n in opt);
+	// TEST-24: on the runner an optional suite that is not renderer-neutral cannot gate (software draw), so it is not run there
+	const neutral = b.ci?.optionalNeutralOnly ? /** @type {Record<string, boolean>} */ (/** @type {any} */ (b).rendererNeutral ?? {}) : null;
+	return runnable(b)
+		.filter(([n]) => set === 'all' || (set === 'optional') === n in opt)
+		.filter(([n]) => !neutral || !(n in opt) || neutral[n]);
 }
 
 /** @param {Battery} b @param {BatterySet} [set] @returns {number} */

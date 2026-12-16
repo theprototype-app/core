@@ -1,5 +1,5 @@
 {
-	"recordedAt": "2026-12-09T20:09:40.492Z",
+	"recordedAt": "2026-12-16T14:55:48.078Z",
 	"settings": {
 		"Theme": {
 			"rows": [
@@ -424,12 +424,14 @@
 		},
 		"Look speed": {
 			"rows": [
+				"Fly mode: look with the mouse, W A S D and Q / E to move, wheel for speed (Shift+F, Enter or Esc leave)",
 				"Look sensitivity",
 				"Look speed"
 			],
 			"sections": [
 				"Input",
-				"Touch controls"
+				"Touch controls",
+				"Shortcuts"
 			]
 		},
 		"Layout": {
@@ -3623,6 +3625,7 @@
 				"Allow browser pinch zoom",
 				"Double-click to open notes",
 				"Editor tour",
+				"Fly mode: look with the mouse, W A S D and Q / E to move, wheel for speed (Shift+F, Enter or Esc leave)",
 				"Fly with WASD",
 				"Gizmo style",
 				"Handle size",
@@ -3707,6 +3710,7 @@
 				"Fly direction",
 				"Fly direction: switch between Level and Where I look",
 				"Fly down / up",
+				"Fly mode: look with the mouse, W A S D and Q / E to move, wheel for speed (Shift+F, Enter or Esc leave)",
 				"Fly the camera (horizontal)",
 				"Fly with WASD",
 				"Focus mode: maximize the area under the pointer (the viewport alone, or a docked window filling the window); again to restore",
@@ -4282,6 +4286,7 @@
 				"Fly direction",
 				"Fly direction: switch between Level and Where I look",
 				"Fly down / up",
+				"Fly mode: look with the mouse, W A S D and Q / E to move, wheel for speed (Shift+F, Enter or Esc leave)",
 				"Fly the camera (horizontal)",
 				"Fly with WASD",
 				"Focus mode: maximize the area under the pointer (the viewport alone, or a docked window filling the window); again to restore",
@@ -4453,6 +4458,7 @@
 				"Fly direction",
 				"Fly direction: switch between Level and Where I look",
 				"Fly down / up",
+				"Fly mode: look with the mouse, W A S D and Q / E to move, wheel for speed (Shift+F, Enter or Esc leave)",
 				"Fly the camera (horizontal)",
 				"Fly with WASD",
 				"Focus mode: maximize the area under the pointer (the viewport alone, or a docked window filling the window); again to restore",
@@ -4621,6 +4627,7 @@
 				"Fly direction",
 				"Fly direction: switch between Level and Where I look",
 				"Fly down / up",
+				"Fly mode: look with the mouse, W A S D and Q / E to move, wheel for speed (Shift+F, Enter or Esc leave)",
 				"Fly the camera (horizontal)",
 				"Fly with WASD",
 				"Focus mode: maximize the area under the pointer (the viewport alone, or a docked window filling the window); again to restore",
@@ -5081,6 +5088,7 @@
 		},
 		"wheel": {
 			"rows": [
+				"Fly mode: look with the mouse, W A S D and Q / E to move, wheel for speed (Shift+F, Enter or Esc leave)",
 				"Stance",
 				"Trackpad gestures",
 				"Two-finger pan",
@@ -5088,6 +5096,7 @@
 			],
 			"sections": [
 				"Controls",
+				"Shortcuts",
 				"VR"
 			]
 		},

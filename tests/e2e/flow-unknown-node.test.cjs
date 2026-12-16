@@ -168,9 +168,15 @@ h.run(async () => {
 		const s = window.__tp?.test.v1;
 		const logs = [];
 		const orig = console.log;
+		const origWarn = console.warn;
 		console.log = (...args) => {
 			logs.push(args.join(' '));
 			orig(...args);
+		};
+		// 2.1.0 (#1144): the SDK refuses a row named like a core type at registration, with one console.warn line
+		console.warn = (...args) => {
+			logs.push(args.join(' '));
+			origWarn(...args);
 		};
 		await s.moduleSDK.initModules([
 			{
@@ -184,7 +190,8 @@ h.run(async () => {
 		]);
 		await new Promise((r) => setTimeout(r, 900));
 		console.log = orig;
-		return { warned: logs.some((l) => /shadow core types/i.test(l)) };
+		console.warn = origWarn;
+		return { warned: logs.some((l) => /shadow core types|node skipped: counter: a core node type has that name/i.test(l)) };
 	});
 	h.check(shadow.warned, 'a colliding module type WARNS instead of silently winning');
 	// the core Counter card must still be the one that renders

@@ -715,7 +715,8 @@ async function section_4(browser) {
 	// 107-int-2 (QUESTIONS Q2): describe_node_types {} is the node VOCABULARY (every type by group + the recipe rule),
 	// read once like list_scene; 4454 chars since 1.84. Its own budget keeps the growth guard without a contract major.
 	// 20-w3-int-3: 5019 chars with the three shared game nodes (timer, pickup, tally) of 2.0; budget 5200.
-	const BUDGET = { default: 4000, list_scene: 8000, describe_node_types: 5200 };
+	// 210-release (2.1.0): 5350 chars once loaded modules' nodes are listed (#1144: "From loaded modules" + the module-text note); budget 5600.
+	const BUDGET = { default: 4000, list_scene: 8000, describe_node_types: 5600 };
 
 			const A = await h.setupPage(browser, 'A', { storage: { agentApi: '1' } });
 		await A.page.waitForFunction(() => typeof window.tpAgent?.exec === 'function', undefined, { timeout: 60000 });

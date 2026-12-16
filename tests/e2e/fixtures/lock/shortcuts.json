@@ -1,5 +1,5 @@
 {
-	"recordedAt": "2026-12-09T20:11:26.530Z",
+	"recordedAt": "2026-12-16T14:56:55.647Z",
 	"registry": [
 		{
 			"id": "transform.move",
@@ -298,6 +298,16 @@
 			"group": "Camera",
 			"scope": "viewport",
 			"label": "Focus selected object",
+			"kind": "action",
+			"when": false
+		},
+		{
+			"id": "camera.fly-mode",
+			"keys": "Shift+F",
+			"defaultKeys": "Shift+F",
+			"group": "Camera",
+			"scope": "viewport",
+			"label": "Fly mode: look with the mouse, W A S D and Q / E to move, wheel for speed (Shift+F, Enter or Esc leave)",
 			"kind": "action",
 			"when": false
 		},
@@ -1452,36 +1462,6 @@
 			"when": false
 		},
 		{
-			"id": "module:module-race:race-drive-brake",
-			"keys": "W / S",
-			"defaultKeys": "W / S",
-			"group": "Module: race",
-			"scope": "global",
-			"label": "Race: drive / brake",
-			"kind": "none",
-			"when": false
-		},
-		{
-			"id": "module:module-race:race-steer",
-			"keys": "A / D",
-			"defaultKeys": "A / D",
-			"group": "Module: race",
-			"scope": "global",
-			"label": "Race: steer",
-			"kind": "none",
-			"when": false
-		},
-		{
-			"id": "module:module-race:race-back-on-the-road",
-			"keys": "R",
-			"defaultKeys": "R",
-			"group": "Module: race",
-			"scope": "global",
-			"label": "Race: back on the road",
-			"kind": "none",
-			"when": false
-		},
-		{
 			"id": "vector.pen-finish",
 			"keys": "Enter",
 			"defaultKeys": "Enter",
@@ -1580,6 +1560,36 @@
 			"label": "Edit points: nudge down (Shift = 10x)",
 			"kind": "external",
 			"when": false
+		},
+		{
+			"id": "module:module-race:race-drive-brake",
+			"keys": "W / S",
+			"defaultKeys": "W / S",
+			"group": "Module: race",
+			"scope": "global",
+			"label": "Race: drive / brake",
+			"kind": "none",
+			"when": false
+		},
+		{
+			"id": "module:module-race:race-steer",
+			"keys": "A / D",
+			"defaultKeys": "A / D",
+			"group": "Module: race",
+			"scope": "global",
+			"label": "Race: steer",
+			"kind": "none",
+			"when": false
+		},
+		{
+			"id": "module:module-race:race-back-on-the-road",
+			"keys": "R",
+			"defaultKeys": "R",
+			"group": "Module: race",
+			"scope": "global",
+			"label": "Race: back on the road",
+			"kind": "none",
+			"when": false
 		}
 	],
 	"routing": {
@@ -1664,6 +1674,7 @@
 			"Shift+ArrowRight": null,
 			"Shift+ArrowUp": null,
 			"Shift+E": null,
+			"Shift+F": "camera.fly-mode",
 			"Shift+L": null,
 			"Shift+N": null,
 			"Shift+Q": null,
@@ -1760,6 +1771,7 @@
 			"Shift+ArrowRight": "nodes.nudge-right-far",
 			"Shift+ArrowUp": "nodes.nudge-up-far",
 			"Shift+E": "nodes.distribute-h",
+			"Shift+F": null,
 			"Shift+L": "nodes.tidy-keep",
 			"Shift+N": "nodes.note-around",
 			"Shift+Q": "nodes.distribute-v",
@@ -1856,6 +1868,7 @@
 			"Shift+ArrowRight": null,
 			"Shift+ArrowUp": null,
 			"Shift+E": null,
+			"Shift+F": null,
 			"Shift+L": null,
 			"Shift+N": null,
 			"Shift+Q": null,
@@ -1952,6 +1965,7 @@
 			"Shift+ArrowRight": null,
 			"Shift+ArrowUp": null,
 			"Shift+E": null,
+			"Shift+F": null,
 			"Shift+L": null,
 			"Shift+N": null,
 			"Shift+Q": null,
@@ -2048,6 +2062,7 @@
 			"Shift+ArrowRight": null,
 			"Shift+ArrowUp": null,
 			"Shift+E": null,
+			"Shift+F": null,
 			"Shift+L": null,
 			"Shift+N": null,
 			"Shift+Q": null,
@@ -2144,6 +2159,7 @@
 			"Shift+ArrowRight": null,
 			"Shift+ArrowUp": null,
 			"Shift+E": null,
+			"Shift+F": null,
 			"Shift+L": null,
 			"Shift+N": null,
 			"Shift+Q": null,
@@ -2240,6 +2256,7 @@
 			"Shift+ArrowRight": null,
 			"Shift+ArrowUp": null,
 			"Shift+E": null,
+			"Shift+F": null,
 			"Shift+L": null,
 			"Shift+N": null,
 			"Shift+Q": null,
@@ -2336,6 +2353,7 @@
 			"Shift+ArrowRight": null,
 			"Shift+ArrowUp": null,
 			"Shift+E": null,
+			"Shift+F": null,
 			"Shift+L": null,
 			"Shift+N": null,
 			"Shift+Q": null,

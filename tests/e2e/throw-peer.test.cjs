@@ -169,11 +169,13 @@ h.run(async () => {
 	);
 	h.check(!!claimed?.holdPeer, '1.9 ...claimed by B\'s peer id, so a second stream cannot fight it');
 	// SR2: B's carry stream says `held`, so A draws B's avatar over the crate (the grab indicator, in Play too)
-	const shown = await h.eventually(
+	await h.eventually(
 		() => grabAvatars(A.page),
 		(v) => v.avatars.length === 1,
 		'1.10 A shows ONE grab indicator while B carries the crate'
 	);
+	// h.eventually returns the check, not the polled value: read the avatars again
+	const shown = await grabAvatars(A.page);
 	h.check(shown?.avatars[0] === claimed?.holdPeer, '1.11 ...and it is B\'s avatar (' + shown?.avatars[0] + ')');
 	const mineShown = await grabAvatars(B.page);
 	h.check(mineShown.avatars.length === 0, '1.12 B draws no indicator over its own carry');

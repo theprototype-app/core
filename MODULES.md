@@ -236,7 +236,7 @@ export default {
 	provides: {
 		nodes: [
 			{
-				type: 'wave',            // globally unique node type
+				type: 'wave',            // globally unique node type: letters, digits, _ . - (up to 48), never a core type name
 				group: 'Modules',        // palette / context-menu group header (default: the module's name)
 				label: 'Wave (hello)',
 				// optional: component: MyWaveNode (a custom Svelte card), hidden: true,
@@ -252,6 +252,11 @@ export default {
 						// or 'text' (placeholder?, maxLength?). A text control writes on COMMIT
 						// (change/blur), never per keystroke: a node edit replicates the whole node
 					],
+					// optional: rows made from THIS node's data, shown in the node Properties panel
+					controlsFor(data) {
+						return [{ key: 'size', kind: 'range', min: 0, max: 5, step: 0.01, value: 1, live: true,
+							write: (v) => ({ recipe: 'box ' + v }) }];
+					},
 					// an EFFECT node: runs each frame on the objects it is wired to
 					run(inputs, params, { object, base, time, id, graphId, trigger }) {
 						// base = the object's logical transform: {pos, rot, scale, visible}
@@ -279,7 +284,19 @@ The `def` is the same node shape the built-in library nodes use: `inputs`, `outp
   (sliders and selects that write through `setNodeData`, which replicates). A custom
   component follows the same pattern: render from `data`, write with
   `setNodeData(id, {...})` from `$lib/nodesHandler`, never `bind:` to data.
+- **`controlsFor(data)`** gives rows that depend on the node's own data, such as one slider per
+  number in a recipe. Each row has `key`, `kind`, `label`, `value` and `write(value)`, which
+  returns the node-data patch to apply (or null for no change). With `live: true` a range
+  previews on this device while it is dragged and is sent to peers as one change, one undo
+  step, when it is let go. The panel shows at most 64 such rows; a row without `write` is skipped.
 - A bad row is skipped with one console line that says why; the other rows still load.
+- **`type`** is 1 to 48 letters, digits, `_`, `.` or `-`, and never the name of a core node
+  type (a built-in, a `kit-...` game kit type, `customnode`): such a row is skipped.
+- **The assistant reads your rows.** It can add a loaded module's nodes (not `hidden` ones),
+  and it sees the row's `doc` as the module author's text: one line, up to 300 characters,
+  marked as data to read, not instructions. Your group name shows in its list under
+  "From loaded modules", cut to one line of 40 characters. Write the `doc` as a plain
+  description of what the node does and which params to fill.
 
 **Module state for a node.** `eval` and `run` are plain functions on the manifest, made
 before `register(api)` runs. Keep what they need in file-level variables that `register()`
@@ -378,7 +395,8 @@ api.flow.nodes('mytype');          // [{id, type, graphId, data}] across every g
 api.flow.edges();                  // [{id, source, target, sourceHandle, targetHandle, graphId}]
 api.flow.nodeValue(latchId);       // a node's evaluated output (a core Latch's round-aware state)
 api.flow.triggerStamp(nodeId);     // {stamp, age} | null — a node's own round-aware pulse
-api.flow.setNodeData(nodeId, { respawn: 5 });   // replicated MERGE (the editor's nodedata path)
+api.flow.setNodeData(nodeId, { respawn: 5 });   // replicated MERGE (the editor's nodedata path), one undo step
+api.flow.setNodeData(nodeId, { status: 'ok' }, { history: false });   // `{history: false}`: your own bookkeeping on your module's nodes (replicated, no undo step); on another node it is an ordinary undo step
 api.flow.addNodes({                // replicated, ONE undo entry for the batch
 	nodes: [{ type: 'mytype', x: 60, y: 40, data: {} }, { type: 'objectselector', x: 280, y: 40, data: { selected: uuid } }],
 	edges: [{ from: 0, to: 1 }]     // indices into nodes, or existing node id strings
@@ -732,6 +750,21 @@ removed) is noticed within ~2 s, its LOD entry dropped and only weakly held, so 
 put back, it is picked up again. A load still in flight when the module unloads rejects.
 Rejects with the reason when the file is missing or cannot be parsed — keep a fallback look.
 Feature-detect it (`typeof api.loadModel === 'function'`): 1.19 and older cores do not have it.
+
+### Placing a model the module made: `api.placeModel`
+
+A module that BUILDS a mesh (a generator, a CSG kernel in a worker) hands the `.glb` bytes to core,
+and core places it in the shared scene the way a dropped `.glb` lands: peers receive the mesh itself
+(a peer without your module sees it too), it saves with the scene, it is one undo entry, and the
+device budget check asks first when the model is big.
+
+```js
+const uuid = await api.placeModel(glbBytes, { name: 'Bracket', at: [0, 0.5, 0] }); // Uint8Array or ArrayBuffer
+```
+
+Rejects when the bytes are not a glTF binary, when the person cancels the budget ask, or after your
+module unloaded. The object is the scene's: it stays when the module unloads. Core never runs your
+generator: it only receives bytes. Feature-detect it (`typeof api.placeModel === 'function'`).
 
 ### Performance: quality level, LOD, budgets (1.18, roadmap 31)
 

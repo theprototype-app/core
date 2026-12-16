@@ -18,7 +18,8 @@ const CALLS = /** @type {Record<string, {actions: number, opts: number}>} */ ({
 	showLastingToast: { actions: 1, opts: 2 },
 	showToastById: { actions: 2, opts: 3 },
 	showInfoToast: { actions: 2, opts: 5 },
-	// #776 (191-int): a person's ask card (never an agent offer); its opts carry only `play`
+	// #776 (191-int): a person's ask card; decision-toasts-sweep-2 (claude:9): an ask an agent page may answer names
+	// its kind in opts (`offer`), and only the kinds tests/unit/decisionToasts.test.js allows
 	showAskToast: { actions: 2, opts: 4 }
 });
 
@@ -60,6 +61,8 @@ const SITES = {
 	'src/lib/chunkReload.js': { person: 1 },
 	'src/lib/connector/handover.js': { person: 2 },
 	'src/lib/explorerDrop.js': { person: 1 },
+	// 81 X3: a 2:1 picture asks sky or picture (the person drops it)
+	'src/lib/explorerImagePlane.js': { person: 1 },
 	'src/lib/faceEditState.js': { person: 1 },
 	'src/lib/fileHandler.svelte.js': { person: 1 },
 	'src/lib/film/filmMode.js': { person: 1 },
@@ -68,7 +71,8 @@ const SITES = {
 	'src/lib/importOptimize.js': { person: 1 },
 	'src/lib/launchInbox.js': { person: 1 },
 	'src/lib/levels.js': { person: 1 },
-	'src/lib/lockControl.js': { person: 2 },
+	// decision-toasts-sweep-2 (claude:9): the take-control ask is answered by an agent page for its own lock
+	'src/lib/lockControl.js': { person: 1, 'take-control': 1 },
 	'src/lib/meshSimplifyAction.js': { person: 1 },
 	'src/lib/modelReplace.js': { person: 1 },
 	'src/lib/modelWatch.js': { person: 1 },

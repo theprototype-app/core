@@ -11,6 +11,8 @@
 //       outputs: { out: { id: 'out', type: 'number' } },      // one output in 2.0
 //       params: { amplitude: 0.4 },                           // the node's own values and their defaults
 //       controls: [{ key: 'amplitude', kind: 'range', min: 0, max: 1.5, step: 0.05 }],
+//       controlsFor(data) { return [{ key: 'size', kind: 'range', min: 0, max: 5, value: 1, live: true,
+//         write: (v) => ({ recipe: '...' }) }]; },        // optional: rows made from THIS node's data (Properties)
 //       eval(inputs, params, { time, id, graphId, trigger }) { return { out: 1 }; },          // a value node
 //       run(inputs, params, { object, base, data, time, id, graphId, trigger }) { ... }       // an effect node
 //     }
@@ -28,6 +30,7 @@ import { moduleNodeGroups, moduleEffects, moduleNodeComponents } from './registr
 import { track } from './lifecycle.js';
 import { noteNodeVersion, versionChainErrors, defVersionKey, cleanDefinitionV } from '../nodes/nodeVersions.js';
 import { upgradeLiveNodes } from '../../stores/flowStore';
+import { nodeDef } from '../nodes/index.js';
 
 /**
  * FORM-23: note a module definition's `v` + `upgrade` (the rule core definitions follow: v above 1
@@ -60,6 +63,15 @@ function socketsOf(sockets) {
 	return Object.entries(sockets).map(([key, s]) => ({ key, id: String(/** @type {any} */ (s)?.id ?? key), type: String(/** @type {any} */ (s)?.type ?? 'number'), value: /** @type {any} */ (s)?.value }));
 }
 
+/** The shape a module node `type` must have: it is listed to the assistant and in its prompt as is. */
+export const MODULE_NODE_TYPE_SHAPE = /^[A-Za-z0-9_.-]{1,48}$/;
+
+/** A core node type name (built-in, game kit, or the code node core runs itself): core owns these, a module row
+ * cannot take one. @param {string} type */
+export function isCoreNodeType(type) {
+	return !!nodeDef(type) || type.startsWith('kit-') || type === 'customnode';
+}
+
 /**
  * What is wrong with a manifest row ('' = fine). Checked without running anything of the module's.
  * @param {any} row
@@ -67,6 +79,8 @@ function socketsOf(sockets) {
 export function nodeRowProblem(row) {
 	if (!row || typeof row !== 'object') return 'a node row must be an object';
 	if (typeof row.type !== 'string' || !row.type) return 'a node row needs a `type`';
+	if (!MODULE_NODE_TYPE_SHAPE.test(row.type)) return 'a node `type` is 1 to 48 letters, digits, `_`, `.` or `-` (' + JSON.stringify(row.type.slice(0, 48)) + ')';
+	if (isCoreNodeType(row.type)) return row.type + ': a core node type has that name; pick another `type`';
 	const def = row.def;
 	if (!def || typeof def !== 'object') return row.type + ': `def` must be an object in the node shape';
 	if (def.eval !== undefined && typeof def.eval !== 'function') return row.type + ': `def.eval` must be a function';
@@ -103,7 +117,7 @@ export function registerNode(moduleId, moduleName, row) {
 	};
 
 	// the palette row. Tagged with its module: moduleRequirements() walks a graph's node types back to their owner
-	const item = { label: type, ...rest, defaults: { ...(def.params ?? {}) }, ...(Array.isArray(def.controls) ? { params: def.controls } : {}), ...(def.doc ? { doc: def.doc } : {}), moduleId };
+	const item = { label: type, ...rest, defaults: { ...(def.params ?? {}) }, ...(Array.isArray(def.controls) ? { params: def.controls } : {}), ...(typeof def.controlsFor === 'function' ? { paramsFor: def.controlsFor } : {}), ...(def.doc ? { doc: def.doc } : {}), moduleId };
 	// FORM-23: a row may carry `v` + `upgrade: {1: (node) => node, ...}`; nodes saved before run the steps once
 	const versioned = noteModuleVersion(type, type, row);
 	if (versioned) upgradeLiveNodes([type]);

@@ -238,6 +238,20 @@ export function createPeer() {
 // mesh formation shredded itself above ~5 peers.
 /** 85 rule 7 / 110: the confirm relay (agentconfirmreq / agentconfirmans), loaded at its first message and kept */
 const confirmRelay = lazyOnce(() => import('$lib/agent/confirmGate.js'));
+// uv-peer-latency: a remote's uvpaint stroke, likewise (a re-import per segment cost 1.2-2.0 s on a busy peer: lazyOnce.js)
+const uvEditorLazy = lazyOnce(() => import('$lib/uvEditor'));
+// meshpaint-lazyonce: every other message kind that loads a module per message, likewise (kept once loaded, same task per message)
+const meshPaintLazy = lazyOnce(() => import('$lib/meshPaint'));
+const decalStampLazy = lazyOnce(() => import('$lib/decalStamp.js'));
+const agentInboxLazy = lazyOnce(() => import('$lib/agent/agentInbox.js'));
+const photoModeLazy = lazyOnce(() => import('$lib/photo/photoMode.js'));
+const scenePrivacyLazy = lazyOnce(() => import('$lib/scenePrivacy'));
+const hostRelayLazy = lazyOnce(() => import('$lib/agent/hostRelay.js'));
+const levelsLazy = lazyOnce(() => import('$lib/levels'));
+// through sessionVolumesNow: the leave / close paths unmount via sessionVolumesMod, so a module first loaded by a
+// message must land there too (else leaving a session keeps the guest's volume mounted)
+const sessionVolumesLazy = lazyOnce(() => sessionVolumesNow());
+const agentPanelsLazy = lazyOnce(() => import('$lib/agentPanels.js'));
 const DIAL_GRACE_MS = 10000;
 /** test-health-1: what the reconnect window's FINAL verdict gives a dial still negotiating (either
  * direction). Longer than DIAL_GRACE_MS on purpose: a redial after a 5 s drop starts late (when the
@@ -481,7 +495,7 @@ const APPLY = {
 		const { sender, agent } = receivedChatAuthor(conn.peer, data);
 		if (!(agent && agentMutedPeer(conn.peer))) {
 			addMessage({message: data.message, type: 'received', sender, id: data.id, at: data.at, ...(agent ? { agent } : {})});
-			if (isAgentSession()) import('$lib/agent/agentInbox.js').then((m) => m.receiveChatLine(conn.peer, data)).catch(() => {});
+			if (isAgentSession()) agentInboxLazy((m) => m.receiveChatLine(conn.peer, data));
 		}
 	},
 	getchat(self, conn, data, dispatch) {
@@ -746,7 +760,7 @@ const APPLY = {
 	},
 	photoreq(self, conn, data, dispatch) {
 		// 98 P2: Photo mode's hand-off (a Quest / phone asks a PC to path-trace its view); lazy
-		import('$lib/photo/photoMode.js').then((m) => m.onPhotoMessage(data, conn.peer)).catch(() => {});
+		photoModeLazy((m) => m.onPhotoMessage(data, conn.peer));
 	},
 	photores(self, conn, data, dispatch) {
 		APPLY.photoreq(self, conn, data, dispatch);
@@ -940,7 +954,7 @@ const APPLY = {
 		// DYNAMIC, the `sceneadopt` precedent one case below: scenePrivacy sits on
 		// top of levels.js, and this dispatcher has never had a static edge into
 		// that subtree.
-		import('$lib/scenePrivacy').then((m) => m.applySceneAccess(conn.peer, data)).catch(() => {});
+		scenePrivacyLazy((m) => m.applySceneAccess(conn.peer, data));
 	},
 	getobjects(self, conn, data, dispatch) {
 		// share-or-stash (50): the reply may wait for the user's choice.
@@ -1132,7 +1146,7 @@ const APPLY = {
 	},
 	decalstamp(self, conn, data, dispatch) {
 			// 102 M3: a mark the stepping peer stamped — every peer draws the same one
-			void import('$lib/decalStamp.js').then((m) => m.applyRemoteDecalStamp(data));
+			decalStampLazy((m) => m.applyRemoteDecalStamp(data));
 	},
 	particleburst(self, conn, data, dispatch) {
 			// PFX-A: shared-timestamp burst — every peer seeds the identical
@@ -1175,7 +1189,7 @@ const APPLY = {
 		// bytes; an older peer never sets it and is unaffected.
 		// The current share settings decide per request (sessionVolumes.answerAssetAsk).
 		const from = conn.peer;
-		sessionVolumesNow().then((m) => m.answerAssetAsk(from, data)).catch(() => {});
+		sessionVolumesLazy((m) => m.answerAssetAsk(from, data));
 	},
 	module(self, conn, data, dispatch) {
 		applyModuleMessage(data);
@@ -1183,7 +1197,7 @@ const APPLY = {
 	volidx(self, conn, data, dispatch) {
 		// 56 C13: the host's files as a read-only Explorer volume — lazy, like the mesh relay
 		const from = conn.peer;
-		sessionVolumesNow().then((m) => m.handleVolumeMessage(from, data)).catch(() => {});
+		sessionVolumesLazy((m) => m.handleVolumeMessage(from, data));
 	},
 	volthumbs(self, conn, data, dispatch) {
 		APPLY.volidx(self, conn, data, dispatch);
@@ -1210,7 +1224,7 @@ const APPLY = {
 		// 55 A6 + NET-19: what an agent asks the host to do for it (a mesh on the host's provider, the simulation):
 		// ONE relay module, lazy, so a session with no agent never loads it
 		const from = conn.peer;
-		import('$lib/agent/hostRelay.js').then((m) => m.handleHostRelay(from, data)).catch(() => {});
+		hostRelayLazy((m) => m.handleHostRelay(from, data));
 	},
 	meshgenstate(self, conn, data, dispatch) {
 		APPLY.meshgenask(self, conn, data, dispatch);
@@ -1315,7 +1329,7 @@ const APPLY = {
 		// ever had a static edge into it. The module is already resolved in
 		// practice (App.svelte's debug hook imports it at boot), and a message
 		// that arrives before it is not one anybody is waiting on.
-		import('$lib/levels').then((m) => m.applyRemoteSceneAdopt(data)).catch(() => {});
+		levelsLazy((m) => m.applyRemoteSceneAdopt(data));
 	},
 	modulestate(self, conn, data, dispatch) {
 		applyModuleStates(data.states);
@@ -1349,19 +1363,21 @@ const APPLY = {
 		receivePeerMeshGeo(conn.peer, data, data.uuid, data.positions, data.groups, data.uvs, data.faceCounts, data.faceTris, data.colors, partsFromWire(data.partNames, data.partBits) ?? undefined, data.edges, data.normals);
 	},
 	uvpaint(self, conn, data, dispatch) {
-		// boot-diet-191: a remote's UV-paint stroke loads the UV editor on its first message (as meshpaint
-		// below: one import() promise, so the stroke's messages apply in the order they came)
+		// boot-diet-191: a remote's UV-paint stroke loads the UV editor on its first message (one load, so the
+		// stroke's messages apply in the order they came)
 		const kind = data.type;
 		// a failed load is a wire error (claude:9 on #822): a peer whose strokes never land shows in diagnostics
-		import('$lib/uvEditor').then((m) => (kind == 'uvpaint' ? m.applyUvPaint(data) : m.applyUvPaintEnd(data))).catch((e) => noteWireError(conn.peer, 'lazy:' + kind, e));
+		// uv-peer-latency: kept once loaded, so a segment draws in the task it arrived in (lazyOnce.js)
+		uvEditorLazy((m) => (kind == 'uvpaint' ? m.applyUvPaint(data) : m.applyUvPaintEnd(data)), (e) => noteWireError(conn.peer, 'lazy:' + kind, e));
 	},
 	uvpaintend(self, conn, data, dispatch) {
 		APPLY.uvpaint(self, conn, data, dispatch);
 	},
 	meshpaint(self, conn, data, dispatch) {
-		// 102 M6: a live mesh-paint stroke (a lazy chunk; import() keeps the messages in order once loaded)
+		// 102 M6: a live mesh-paint stroke (a lazy chunk). meshpaint-lazyonce: kept once loaded, so a segment draws in the
+		// task it arrived in (a per-message import().then waited 1+ s on a busy page); a failed load is a wire error
 		const kind = data.type;
-		import('$lib/meshPaint').then((m) => (kind == 'meshpaint' ? m.applyMeshPaint(data) : m.applyMeshPaintEnd(data))).catch(() => {});
+		meshPaintLazy((m) => (kind == 'meshpaint' ? m.applyMeshPaint(data) : m.applyMeshPaintEnd(data)), (e) => noteWireError(conn.peer, 'lazy:' + kind, e));
 	},
 	meshpaintend(self, conn, data, dispatch) {
 		APPLY.meshpaint(self, conn, data, dispatch);
@@ -1396,12 +1412,12 @@ const APPLY = {
 		// `refused` = the host could not pass one of ours on: the inbox's alone, never the window's
 		if (data.relayTo !== undefined) forwardAgentChat(conn.peer, data);
 		else if (data.refused !== undefined) {
-			if (relayRefused(conn.peer, data)) import('$lib/agent/agentInbox.js').then((m) => m.receiveRefusal(data.id)).catch(() => {});
+			if (relayRefused(conn.peer, data)) agentInboxLazy((m) => m.receiveRefusal(data.id));
 		} else {
 			const from = data.relayed === undefined ? conn.peer : relayedSender(conn.peer, data);
 			if (from) {
 				applyAgentChatMessage(from, data);
-				if (isAgentSession()) import('$lib/agent/agentInbox.js').then((m) => m.receiveAgentChat(from, data)).catch(() => {});
+				if (isAgentSession()) agentInboxLazy((m) => m.receiveAgentChat(from, data));
 			}
 		}
 	},
@@ -1409,8 +1425,8 @@ const APPLY = {
 		// 67: agent panels — a person's page draws the copies an agent sent it; an AGENT page is the
 		// authority for its own panels (events, Share, reopen). Both halves load on first use.
 		const from = conn.peer;
-		import('$lib/agentPanels.js').then((m) => m.applyAgentPanelMessage(from, data)).catch(() => {});
-		if (isAgentSession()) import('$lib/agentPanels.js').then((m) => m.receivePanelMessage(from, data)).catch(() => {});
+		agentPanelsLazy((m) => m.applyAgentPanelMessage(from, data));
+		if (isAgentSession()) agentPanelsLazy((m) => m.receivePanelMessage(from, data));
 	},
 	vrhands(self, conn, data, dispatch) {
 		peerHands.update((map) => ({
@@ -2871,7 +2887,7 @@ export class PeerConnection {
 		// 56 C13: a HOST hands every guest its session volume (rows + thumbnails, no bytes)
 		if (!get(sessionHost)) sessionVolumesNow().then((m) => m.volumePeerOpened(peerId, conn)).catch(() => {});
 		// 67: an agent page hands a (re)connected person their panels back, and its declared tools
-		if (isAgentSession()) import('$lib/agentPanels.js').then((m) => m.panelsPeerOpened(peerId, conn)).catch(() => {});
+		if (isAgentSession()) agentPanelsLazy((m) => m.panelsPeerOpened(peerId, conn));
 		// 55 A9: a moderator hands its block list on, so a blocked re-dial is refused by
 		// whichever peer it reaches — including one that joined after the block
 		for (const k of blockReplay()) conn.send(k);
@@ -3682,7 +3698,7 @@ export class PeerConnection {
 		agentChatPeerGone(peerId); // 56: an agent that left is away
 		chatRelayPeerGone(peerId);
 		// 67: its panels stay up read-only, "waiting for <agent>" (only loaded once a panel was shown)
-		if (get(agentPanelsLive) > 0) import('$lib/agentPanels.js').then((m) => m.agentPanelPeerGone(peerId)).catch(() => {});
+		if (get(agentPanelsLive) > 0) agentPanelsLazy((m) => m.agentPanelPeerGone(peerId));
 		dropPeerFacts(peerId); // 55 A9
 		dropPeerUnderlays(peerId); // 60 Q5
 		sessionVolumesMod?.then((m) => m.dropSessionVolume(peerId)).catch(() => {}); // 56 C13: its volume unmounts

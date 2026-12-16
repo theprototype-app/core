@@ -51,11 +51,20 @@ export function yawToward(at, from) {
 }
 
 /**
+ * A 360 photo is 2:1 (equirectangular) and a lossless picture file (a .jpg stays the UltraHDR path).
+ * @param {number} w @param {number} h @param {string} fileName
+ */
+export function looksLikePanorama(w, h, fileName) {
+	return h > 0 && w >= 512 && Math.abs(w / h - 2) < 0.02 && /\.(png|webp)$/i.test(fileName);
+}
+
+/**
  * Place an image File as a plane at a world point.
  * @param {File} file @param {string} name @param {number[] | null} point @param {string | null} [hash]
+ * @param {{offerSky?: boolean}} [opts] `offerSky`: a 2:1 picture asks first (sky or picture) instead of placing
  * @returns {Promise<string | null>} the new object's uuid
  */
-export async function placeImagePlane(file, name, point, hash = null) {
+export async function placeImagePlane(file, name, point, hash = null, opts = {}) {
 	/** @type {ImageBitmap | null} */
 	let bitmap = null;
 	try {
@@ -65,7 +74,21 @@ export async function placeImagePlane(file, name, point, hash = null) {
 		return null;
 	}
 	const { w, h, capped } = imagePlaneSize(bitmap.width, bitmap.height);
+	const pano = looksLikePanorama(bitmap.width, bitmap.height, file.name || name);
 	bitmap.close?.();
+	if (opts.offerSky && pano && hash) {
+		showToast(name + ' looks like a 360 photo', [
+			{
+				label: 'Use as sky',
+				action: async () => {
+					const { editEnvSky } = await import('./environment');
+					editEnvSky({ hdri: { src: 'hash:' + hash, name: file.name || name } });
+				}
+			},
+			{ label: 'Place as picture', action: () => void placeImagePlane(file, name, point, hash) }
+		]);
+		return null;
+	}
 	const base = point ?? [0, 0, 0];
 	const cam = get(globalCamera)?.position;
 	// the Add menu's own replicated path (a plain Plane primitive every peer builds from the same uuid),

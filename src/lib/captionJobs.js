@@ -13,6 +13,7 @@
 import { get } from 'svelte/store';
 import { sttConfig, sttReady, describeSttError } from './ai/stt.js';
 import { AiHttpError } from './ai/client.js';
+import { fetchKeyed } from './ai/aiErrors.js'; // a keyed request stops at a redirect
 import { captionEngines, registerCaptionEngine, pickCaptionEngine, captionLanguage } from './captionEngines';
 import { sequenceOf, addCues, sequenceSelection, findItem } from './sequences';
 import { cuesFromSegments, cuesOfSequence, formatSrt, formatVtt, parseSubtitles } from './subtitleFormat';
@@ -97,7 +98,7 @@ const whisperEngine = {
 		/** @type {Record<string, string>} */
 		const headers = {};
 		if (config.apiKey) headers['Authorization'] = 'Bearer ' + config.apiKey;
-		const res = await fetch(config.baseUrl.replace(/\/+$/, '') + '/audio/transcriptions', { method: 'POST', headers, body: form, signal: job.signal });
+		const res = await fetchKeyed(config.baseUrl.replace(/\/+$/, '') + '/audio/transcriptions', { method: 'POST', headers, body: form, signal: job.signal });
 		if (!res.ok) throw new AiHttpError(res.status, await res.text().catch(() => ''));
 		const kind = res.headers.get('content-type') || '';
 		const data = kind.includes('application/json') ? await res.json() : await res.text();

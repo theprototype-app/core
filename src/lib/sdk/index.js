@@ -69,7 +69,7 @@ export const SDK_TABLE = [
 	['hud', sdkHud], // api.hud, registerHudElement
 	['kit', sdkKit], // api.kit (34 R2: the game kit, one namespace per piece)
 	['own', sdkOwn], // onUnload, timers, listen, own (34 R6)
-	['models', sdkModels], // loadModel (34 R7)
+	['models', sdkModels], // loadModel (34 R7), placeModel
 	['water', sdkWater], // api.water (36-water: W1 volumes + W2 disturbances)
 	['pointerSeam', sdkPointerSeam], // camera (37: DEVX #31)
 	['gameWorld', sdkGameWorld], // paths, colliderGeometry, players, isExport, registerViewToggle, registerObjectAction (61-nav)

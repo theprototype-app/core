@@ -7,13 +7,17 @@
 // Part 1 is the GUARD: it reads every timed toast call in src (showToast / showLastingToast / showToastById with
 // buttons) and fails when one of them is an ask with a waiting side: answer buttons (Accept / Decline / Approve / Deny /
 // Allow), "asks to" / "wants to" words, or a known waiting site. The only exceptions are the consent / permission
-// prompts claude:9 reads (CONSENT_LEFT), each named with its reason; a stale exception fails too.
+// prompts claude:9 reads (CONSENT_LEFT), each named with its reason; a stale exception fails too. Since
+// decision-toasts-sweep-2 the list is EMPTY: confirmGate's Allow / Deny is a sticky ask too (claude:9 row 1).
+// Part 1b (claude:9 row 4): an ask an agent may answer (agentMayAnswer true) names one of the kinds AGENT_ASK_KINDS
+// allows; everything unmarked is the person's.
 // Part 2 drives the helper and the swept sites: sticky past 15 s, one card per id, gone on the answer or withdrawal.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
 import { get } from 'svelte/store';
+import { AGENT_OFFER_KINDS } from '../../src/lib/agent/offerKinds.js';
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
 
@@ -73,8 +77,9 @@ const WAITING_SITES = [
 	{ file: 'src/lib/proposalAccept.js', text: 'text', waits: 'the proposer (#768-3)' }
 ];
 /** consent / permission prompts LEFT AS THEY ARE by claude:9's ruling (theirs to read); file + text fragment */
+/** @type {{file: string, text: string, why: string}[]} */
 const CONSENT_LEFT = [
-	{ file: 'src/lib/agent/confirmGate.js', text: 'text', why: 'promptHere: Allow / Deny of an agent change (scene-wide, device settings)' }
+	// decision-toasts-sweep-2 (claude:9 row 1): confirmGate.promptHere left this list; it is a sticky ask now
 ];
 
 /** @param {Call} c */
@@ -112,8 +117,19 @@ describe('guard: an ask with a waiting side cannot use a plain timed toast', () 
 	});
 
 	it('the swept sites ask through showAskToast', () => {
-		for (const f of ['src/lib/ai/personAsk.js', 'src/lib/lockControl.js', 'src/lib/photo/photoMode.js'])
+		for (const f of ['src/lib/ai/personAsk.js', 'src/lib/lockControl.js', 'src/lib/photo/photoMode.js', 'src/lib/agent/confirmGate.js', 'src/lib/proposalAccept.js'])
 			expect(fs.readFileSync(path.join(ROOT, f), 'utf8'), f).toMatch(/showAskToast\(/);
+	});
+
+	it('claude:9 row 1: no ask button is focused and Enter answers none (the card, the bell, the gate\'s prompt)', () => {
+		for (const f of ['src/components/menu/Toasts.svelte', 'src/components/menu/NotificationCenter.svelte']) {
+			const src = fs.readFileSync(path.join(ROOT, f), 'utf8');
+			expect(src, f).not.toMatch(/autofocus|\.focus\(|['"]Enter['"]/);
+		}
+		const gate = fs.readFileSync(path.join(ROOT, 'src/lib/agent/confirmGate.js'), 'utf8');
+		const prompt = gate.slice(gate.indexOf('function promptHere('), gate.indexOf('let promptSeq = 0;')).replace(/^\s*\/\/.*$/gm, '');
+		expect(prompt).toMatch(/showAskToast\(/);
+		expect(prompt).not.toMatch(/\bkey\s*:|focus|Enter|offer\s*:/);
 	});
 
 	it('fail proof: the old take-control and askPerson calls are caught', () => {
@@ -129,6 +145,99 @@ describe('guard: an ask with a waiting side cannot use a plain timed toast', () 
 			expect(isAsk(found[0])).toBe(true);
 			expect(leftForConsent(found[0])).toBe(false);
 		});
+	});
+});
+
+// ------------------------------------------------------------------------- 1b: which asks an agent may answer
+
+/** claude:9 row 4: the only kinds an ask an agent may answer can name. Key = offerKinds.js's kind, value = the ruling's
+ * words for it. A kind added to offerKinds.js, or an ask naming any other kind, fails here until claude:9 adds it. */
+const AGENT_ASK_KINDS = Object.freeze({
+	'role-offer': 'role-offer-to-me',
+	'scene-share': 'share-or-stash-own',
+	'session-load': 'session-load',
+	'take-control': 'take-control'
+});
+
+/** every showAskToast call in `s` that names an agent kind (or passes options it cannot read), with that kind
+ * @param {string} file @param {string} s @returns {{file: string, line: number, kind: string}[]} */
+export function agentAsks(file, s) {
+	const out = [];
+	const re = /\bshowAskToast\s*\(/g;
+	let m;
+	while ((m = re.exec(s))) {
+		if (/function\s+$/.test(s.slice(Math.max(0, m.index - 20), m.index))) continue;
+		let i = m.index + m[0].length;
+		let depth = 1;
+		/** @type {string | null} */
+		let q = null;
+		const args = [''];
+		for (; i < s.length && depth > 0; i++) {
+			const c = s[i];
+			if (q) {
+				if (c === '\\') {
+					args[args.length - 1] += c + s[++i];
+					continue;
+				}
+				if (c === q) q = null;
+				args[args.length - 1] += c;
+				continue;
+			}
+			if (c === '"' || c === "'" || c === '`') q = c;
+			else if ('([{'.includes(c)) depth++;
+			else if (')]}'.includes(c)) depth--;
+			if (depth === 0) break;
+			if (c === ',' && depth === 1) {
+				args.push('');
+				continue;
+			}
+			args[args.length - 1] += c;
+		}
+		const opts = (args[4] ?? '').trim();
+		if (!opts || opts === 'undefined') continue;
+		const kind = /\boffer\s*:\s*(['"`])([^'"`]*)\1/.exec(opts);
+		// options that are not a literal, or an `offer` that is not a plain string, cannot be read: they fail as '?'
+		const unread = !opts.startsWith('{') || /\.\.\./.test(opts) || (/\boffer\b/.test(opts) && !kind);
+		if (kind || unread) out.push({ file, line: s.slice(0, m.index).split('\n').length, kind: kind ? kind[2] : '?' });
+	}
+	return out;
+}
+const notAllowed = (/** @type {{kind: string}} */ a) => !Object.prototype.hasOwnProperty.call(AGENT_ASK_KINDS, a.kind);
+
+describe('guard (claude:9 row 4): an ask an agent may answer names an allowed kind', () => {
+	const files = execSync("git ls-files src | grep -E '\\.(js|ts|svelte)$'", { cwd: ROOT }).toString().trim().split('\n');
+	const asks = files.filter((f) => f !== 'src/stores/appStore.js').flatMap((f) => agentAsks(f, fs.readFileSync(path.join(ROOT, f), 'utf8')));
+
+	it('every ask that names a kind names an allowed one (the scan is alive: the two known ones are found)', () => {
+		expect(asks.filter(notAllowed).map((a) => `${a.file}:${a.line} ${a.kind}`)).toEqual([]);
+		expect(asks.map((a) => a.file + ' ' + a.kind).sort()).toEqual(['src/lib/lockControl.js take-control', 'src/lib/proposalAccept.js session-load']);
+	});
+
+	it('the table agentMayAnswer reads (offerKinds.js) holds only allowed kinds', () => {
+		expect(Object.keys(AGENT_OFFER_KINDS).filter((k) => !Object.prototype.hasOwnProperty.call(AGENT_ASK_KINDS, k))).toEqual([]);
+	});
+
+	it('agentMayAnswer: true only for an allowed listed kind; unmarked, unknown or a wrong-origin kind is the person\'s', () => {
+		const row = (/** @type {any} */ extra) => ({ id: 'x', text: 'Q?', actions: [{ label: 'Yes', action: () => {} }], ask: true, ...extra });
+		expect(app.agentMayAnswer(row({}))).toBe(false);
+		expect(app.agentMayAnswer(row({ offer: 'session-load' }))).toBe(true);
+		expect(app.agentMayAnswer(row({ offer: 'take-control' }))).toBe(true);
+		expect(app.agentMayAnswer(row({ offer: 'scene-wide-change' }))).toBe(false);
+		expect(app.agentMayAnswer(row({ offer: 'role-offer' }))).toBe(false); // the plugin's kind, raised from core
+	});
+
+	it('fail proof: an ask naming another kind, or options it cannot read, is caught', () => {
+		const bad = [
+			"showAskToast(id, text, [{ label: 'Allow', action: () => a() }], undefined, { offer: 'agent-confirm' });",
+			"showAskToast(id, text, [{ label: 'Allow', action: () => a() }], undefined, opts);",
+			"showAskToast(id, text, [{ label: 'Allow', action: () => a() }], undefined, { play: 'hand', offer: kindOf(x) });"
+		];
+		for (const src of bad) {
+			const found = agentAsks('src/lib/x.js', src);
+			expect(found.length, src).toBe(1);
+			expect(notAllowed(found[0]), src).toBe(true);
+		}
+		expect(agentAsks('src/lib/x.js', "showAskToast(id, text, [], undefined, { play: 'hand' });")).toEqual([]);
 	});
 });
 

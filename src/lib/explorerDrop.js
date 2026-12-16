@@ -383,7 +383,7 @@ async function placeExplorerPayload(payload, target) {
 		if (!target.object) {
 			// 81 round 2: empty space makes a flat picture with the image's true aspect
 			const file = await explorerImageFile(item.id);
-			if (file) await placeImagePlane(file, item.name.replace(/\.\w+$/, ''), target.point, item.hash ?? null);
+			if (file) await placeImagePlane(file, item.name.replace(/\.\w+$/, ''), target.point, item.hash ?? null, { offerSky: true });
 			return;
 		}
 		// 105 T1: the slot under the pointer of the mesh under the pointer (a group's child, a multi-slot face)
@@ -433,12 +433,11 @@ async function placeExplorerPayload(payload, target) {
 				console.log('module drop handler failed', e);
 			}
 		}
-		// fix-batch-2 (1.45.1): an HDRI used to get the audio/text line. It lights the scene as
-		// its sky from Configure Scene ▸ Environment (a direct "Use as sky" on drop is roadmap 81)
+		// 81 X3: an HDRI dropped on the viewport lights the scene as its sky (one environment edit)
 		if (item.kind === 'hdri') {
-			showToast('An HDRI lights the whole scene as its sky. Pick it in Configure Scene ▸ Environment', [
-				{ label: 'Open Environment', action: () => openSceneSection('Environment') }
-			]);
+			const { editEnvSky } = await import('./environment');
+			editEnvSky({ hdri: { src: 'hash:' + item.hash, name: item.name } });
+			showToast(item.name + ' is now the sky', [{ label: 'Open Environment', action: () => openSceneSection('Environment') }]);
 			return;
 		}
 		showToast('Audio/text items are used where they plug in (sound nodes, scripts)');

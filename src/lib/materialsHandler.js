@@ -435,6 +435,26 @@ function autoKeyMaterial(uuid) {
 
 export { copyTextureParams };
 
+/** uv-peer-latency: who hears that a slot's map changed (the paint surface module keeps its decoded canvas in step).
+ * A Set of callbacks, not an import, so this module stays free of the lazy UV editor.
+ * @type {Set<(object: any, slot: number, dataURL: string|null, texture: any) => void>} */
+const mapListeners = new Set();
+/** @param {(object: any, slot: number, dataURL: string|null, texture: any) => void} fn @returns {() => boolean} */
+export function onMapApplied(fn) {
+	mapListeners.add(fn);
+	return () => mapListeners.delete(fn);
+}
+/** @param {any} object @param {number} slot @param {string|null} dataURL @param {any} texture */
+function tellMapListeners(object, slot, dataURL, texture) {
+	for (const fn of mapListeners) {
+		try {
+			fn(object, slot, dataURL, texture);
+		} catch (error) {
+			console.log(error);
+		}
+	}
+}
+
 /**
  * Apply (or remove, with null) a texture dataURL to one material SLOT of an
  * object. The dataURL is kept in material.userData so the UI can show a
@@ -463,6 +483,7 @@ export function applyMap(object, dataURL, slot = 0, source = null) {
 		delete material.userData.mapDataUrl;
 		material.needsUpdate = true;
 		pokeScene();
+		tellMapListeners(object, slot, null, null);
 		return;
 	}
 	// set synchronously so the UI thumbnail appears immediately
@@ -485,6 +506,8 @@ export function applyMap(object, dataURL, slot = 0, source = null) {
 		material.map = texture;
 		material.needsUpdate = true;
 		pokeScene();
+		// only while it is still the slot's map: a newer applyMap may have landed first
+		if (material.userData.mapDataUrl === dataURL) tellMapListeners(object, slot, dataURL, texture);
 	});
 }
 

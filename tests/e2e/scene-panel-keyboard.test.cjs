@@ -273,6 +273,11 @@ h.run(async () => {
 	const env0 = await store(page, 's => s.environment.environment');
 	await press(page, 'Tab');
 	a = await active(page);
+	// the header's (i) docs link (202 G3) is its own stop after the header: step past it
+	if (a.tag === 'a' && /help/i.test(a.lbl || '')) {
+		await press(page, 'Tab');
+		a = await active(page);
+	}
 	h.check(a.rowSize >= 4 && a.rowStops === 1 && a.tag === 'button', `Tab lands on the preset row as ONE stop (${a.lbl}, ${a.rowStops} of ${a.rowSize})`);
 	const firstPill = a.lbl;
 	await shoot(page, 'pill');

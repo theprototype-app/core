@@ -21,7 +21,10 @@ export const AGENT_OFFER_KINDS = Object.freeze({
 	/** share or stash this page's own scene when it meets a session */
 	'scene-share': 'core',
 	/** a peer proposes to load a session into the scene this page is in */
-	'session-load': 'core'
+	'session-load': 'core',
+	/** a peer asks to take control of an object this page holds the lock on (the agent answers for its own lock;
+	 * unanswered for 60 s, a person who may edit gets it: lockControl.applyLockRequest) */
+	'take-control': 'core'
 });
 
 /** The sentence an agent reads when it tries to answer a question that is not its own. */

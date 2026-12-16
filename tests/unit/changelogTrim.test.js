@@ -23,6 +23,9 @@ describe('trimChangelog (DOCS-24)', () => {
 	});
 	it('the real file trims and stays smaller', () => {
 		const full = fs.readFileSync('CHANGELOG.md', 'utf8');
-		expect(trimChangelog(full).length).toBeLessThan(full.length / 10);
+		const trimmed = trimChangelog(full);
+		// 2.x entries grow with every release: the trim drops all of 1.x, so check that, not a fixed ratio
+		expect(trimmed).not.toMatch(/^## v?1\./m);
+		expect(trimmed.length).toBeLessThan(full.length / 5);
 	});
 });

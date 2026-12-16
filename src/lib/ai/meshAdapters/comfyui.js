@@ -19,6 +19,7 @@
 // GET /view?filename=&subfolder=&type=, POST /upload/image). Last checked 2026-07-19.
 
 import { fromBase64 } from '$lib/chat/attachCore.js';
+import { AiRedirectError, fetchKeyed } from '../aiErrors.js'; // a leaf: a keyed request stops at a redirect
 
 /** @param {any} config @param {boolean} [json] */
 function headers(config, json) {
@@ -58,7 +59,7 @@ function substitute(node, prompt, seed, image = '') {
 async function uploadImage(config, image) {
 	const form = new FormData();
 	form.append('image', new Blob([/** @type {any} */ (fromBase64(image.data))], { type: image.mimeType }), 'picture.' + (/png/.test(image.mimeType) ? 'png' : /webp/.test(image.mimeType) ? 'webp' : 'jpg')); // never the person's own file name
-	const res = await fetch(config.baseUrl.replace(/\/+$/, '') + '/upload/image', { method: 'POST', headers: headers(config, false), body: form });
+	const res = await fetchKeyed(config.baseUrl.replace(/\/+$/, '') + '/upload/image', { method: 'POST', headers: headers(config, false), body: form });
 	if (!res.ok) throw new Error(describeError(res.status, await res.text().catch(() => '')));
 	/** @type {any} */
 	const json = await res.json().catch(() => ({}));
@@ -88,7 +89,7 @@ export async function submit(config, params) {
 	graph = substitute(graph, params.prompt, seed, params.image ? await uploadImage(config, params.image) : '');
 
 	const clientId = 'tpp-' + Math.random().toString(36).slice(2);
-	const res = await fetch(config.baseUrl.replace(/\/+$/, '') + '/prompt', {
+	const res = await fetchKeyed(config.baseUrl.replace(/\/+$/, '') + '/prompt', {
 		method: 'POST',
 		headers: headers(config, true),
 		body: JSON.stringify({ prompt: graph, client_id: clientId })
@@ -112,9 +113,17 @@ export async function submit(config, params) {
  * @returns {Promise<{status: string, progress?: number, error?: string, resultRef?: any}>}
  */
 export async function poll(config, ref) {
-	const res = await fetch(config.baseUrl.replace(/\/+$/, '') + '/history/' + encodeURIComponent(ref.promptId), {
-		headers: headers(config, false)
-	});
+	/** @type {Response} */
+	let res;
+	try {
+		res = await fetchKeyed(config.baseUrl.replace(/\/+$/, '') + '/history/' + encodeURIComponent(ref.promptId), {
+			headers: headers(config, false)
+		});
+	} catch (e) {
+		// a redirect will not go away: an error, not a blip the job keeps polling through
+		if (e instanceof AiRedirectError) return { status: 'error', error: e.message };
+		throw e;
+	}
 	if (!res.ok) return { status: 'running' }; // transient — keep polling
 	/** @type {any} */
 	const json = await res.json().catch(() => ({}));
@@ -168,7 +177,7 @@ export async function fetchResult(config, resultRef) {
 		subfolder: resultRef.subfolder || '',
 		type: resultRef.type || 'output'
 	});
-	const res = await fetch(config.baseUrl.replace(/\/+$/, '') + '/view?' + q.toString(), {
+	const res = await fetchKeyed(config.baseUrl.replace(/\/+$/, '') + '/view?' + q.toString(), {
 		headers: headers(config, false)
 	});
 	if (!res.ok) throw new Error(describeError(res.status, 'downloading the generated GLB'));

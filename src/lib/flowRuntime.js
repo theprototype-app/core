@@ -4,6 +4,7 @@ import { normalizeLattice, formOffsets } from './lattice/latticeCore.js'; // 111
 import { blendLatticeTo } from './lattice/latticeRuntime.js';
 // `{v}` labels for the HUD — 'Gems: {v}' needs no string node and no string socket type
 import { hudFormat } from './hudFormat.js';
+import { beatAtWall, wallAtBeat, runAnchor, onBeatGrid, lastGridBeat, nextGridBeat, euclidSpec, lastEuclidBeat, nextEuclidBeat, snapBeat } from './musicPatterns.js'; // sound-nodes-a: a leaf
 import { gameValueOf, gameValueMax } from './gameValues.js';
 import { cameraShake, screenFlash, hitPause } from './gameFeelFx.js'; // 102b-hud row 19 // 102b-hud: the Game Value node's published source
 import { sessionNow, onSessionClockJump } from './sessionClock'; // 25-E: the synced clock is the SESSION's
@@ -459,6 +460,7 @@ function pruneActionSeenAt() {
 /** @type {any} */ let shaderRef = null;
 // 23-B3: the audio devices and the musical clock, PRIMED — both reach history
 /** @type {any} */ let audioDevicesRef = null;
+/** sound-nodes-a: the music clock, PRIMED (its static edge into history is the TDZ hazard) @type {any} */ let musicClockRef = null;
 /** L-C: reached by PRIMED dynamic import, never statically — scenePost imports
  * history, and history imports THIS module, so a static edge closes the cycle that
  * TDZ-crashes the SSR prerender. @type {any} */
@@ -2844,7 +2846,9 @@ function updateCharNodes(time, ctx) {
 // maintained in applyNodeTrigger, which every peer runs from the same stamp.
 
 /** node types whose output stamp is DERIVED rather than logged @type {string[]} */
-const SCHEDULED_TYPES = ['delay', 'sequence'];
+const SCHEDULED_TYPES = ['delay', 'sequence', 'onbeat', 'euclid'];
+/** sound-nodes-a: scheduled nodes whose moment comes off the shared transport grid, not a trigger */
+const BEAT_SOURCE_TYPES = ['onbeat', 'euclid'];
 /** Sequence's fixed output handles, in order @type {string[]} */
 const SEQUENCE_STEPS = ['step1', 'step2', 'step3', 'step4'];
 
@@ -2910,6 +2914,7 @@ function scheduledFireAt(node, handle, ctx, seen = new Set()) {
 
 /** @param {any} node @param {string|null|undefined} handle @param {any} ctx @param {Set<string>} seen */
 function scheduledMoment(node, handle, ctx, seen) {
+	if (BEAT_SOURCE_TYPES.includes(node.type)) return beatSourceMoment(node, logicNow(), 0);
 	const inT = handleStamp(node, 'trigger', ctx, seen);
 	if (inT === null) return null;
 	const d = node.data ?? {};
@@ -2935,6 +2940,100 @@ function pulseAt(at, time, pulse) {
 	if (at === null) return 0;
 	const dt = time - at;
 	return dt >= 0 && dt < pulse ? 1 : 0;
+}
+
+// ---- sound-nodes-a: the transport grid as stamps ------------------------------------------------
+// On Beat and Euclidean Rhythm are SCHEDULED nodes with no trigger: their moment is the newest beat
+// of their grid, read off the shared transport document (bpm, startedAt) and the synced clock, so
+// every peer derives the same stamp and nothing is sent. A stamp is seconds into the UTC day (the
+// tick clock); its wall time is the day base plus the stamp, the Note Trigger dating rule.
+
+/** the current UTC day's base, wall ms */
+function dayBaseMs() {
+	return Math.floor(sessionNow() / 86400000) * 86400000;
+}
+
+/** A flow stamp's wall time, ms. @param {number} stamp */
+function stampWall(stamp) {
+	return dayBaseMs() + stamp * 1000;
+}
+
+/** the transport document, or null before the music clock loaded */
+function transportDoc() {
+	return musicClockRef ? get(musicClockRef.transport) : null;
+}
+
+/**
+ * A beat source's moment as a stamp. `ahead` 0: the newest grid beat at or before `nowT` (null
+ * before the first, while stopped, or when that beat belongs to the run before a tempo change).
+ * `ahead` > 0 (seconds): the NEXT grid beat, if it falls inside that window; Note Trigger hands it
+ * to the audio clock early, which is what makes the note land on the beat to the sample. Unsynced
+ * graphs (a local clock) have no shared grid and answer null.
+ * @param {any} node @param {number} nowT @param {number} ahead
+ */
+function beatSourceMoment(node, nowT, ahead) {
+	if (!synced) return null;
+	const state = transportDoc();
+	if (!state?.playing) return null;
+	const base = dayBaseMs();
+	const nowWall = base + nowT * 1000;
+	const beat = beatAtWall(state, nowWall);
+	if (beat === null) return null;
+	const d = node.data ?? {};
+	const euclidean = node.type === 'euclid';
+	const b = ahead > 0
+		? euclidean ? nextEuclidBeat(beat, euclidSpec(d)) : nextGridBeat(beat, onBeatGrid(d))
+		: euclidean ? lastEuclidBeat(beat, euclidSpec(d)) : lastGridBeat(beat, onBeatGrid(d));
+	if (b === null) return null;
+	const wall = wallAtBeat(state, b);
+	if (ahead > 0 ? wall <= nowWall || wall > nowWall + ahead * 1000 : wall > nowWall) return null;
+	if (wall < runAnchor(state) - 0.5) return null;
+	return (wall - base) / 1000;
+}
+
+/** The next beat-source stamp wired into a node's `trigger`, inside `ahead` seconds of now (the
+ * soonest, with several fanned in), or null. @param {string} nodeId @param {number} ahead */
+function upcomingBeatStamp(nodeId, ahead) {
+	let soonest = null;
+	for (const edge of edgesInto(edges, nodeId)) {
+		if (edge.targetHandle && edge.targetHandle !== 'trigger') continue;
+		const source = nodeById(nodes, edge.source);
+		if (!source || !BEAT_SOURCE_TYPES.includes(source.type)) continue;
+		const at = beatSourceMoment(source, logicNow(), ahead);
+		if (at !== null && (soonest === null || at < soonest)) soonest = at;
+	}
+	return soonest;
+}
+
+/** Note Trigger's snap: the stamp moved forward to the next grid point of `snap` ('1/16', '1/8',
+ * 'beat', 'bar'), or unchanged when off, stopped or unsynced. @param {number} stamp @param {string} snap */
+function snapStamp(stamp, snap) {
+	const state = transportDoc();
+	if (!synced || !state?.playing || !snap || snap === 'off') return stamp;
+	const base = dayBaseMs();
+	const beat = beatAtWall(state, base + stamp * 1000);
+	if (beat === null || beat < 0) return stamp;
+	return (wallAtBeat(state, snapBeat(beat, snap)) - base) / 1000;
+}
+
+/** The transport beat at a flow time (0 while stopped): the pattern nodes step on it.
+ * @param {number} time */
+function transportBeatAt(time) {
+	const state = transportDoc();
+	if (!state?.playing) return 0;
+	const beat = beatAtWall(state, synced ? stampWall(time) : sessionNow());
+	return beat === null ? 0 : Math.max(0, beat);
+}
+
+/** One wired input's value at another moment (a note read at its own beat, not at this frame);
+ * undefined when the handle is not wired. @param {string} nodeId @param {string} handle
+ * @param {number} time @param {any} ctx */
+function inputAt(nodeId, handle, time, ctx) {
+	const edge = edgesInto(edges, nodeId).find((e) => e.targetHandle === handle);
+	if (!edge) return undefined;
+	const source = nodeById(nodes, edge.source);
+	if (!source) return undefined;
+	return unwrapHandle(evalNode(source, nodes, edges, time, new Set([nodeId]), ctx), edge);
 }
 
 /** derived moments already pushed, keyed `nodeId|handle` (48 D1: the paused view dedupes in its
@@ -6876,6 +6975,7 @@ export function startFlowRuntime() {
 	// animationPreview, so flowRuntime keeps no static edge into it
 	import('./shaderGraph').then((m) => (shaderRef = m));
 	import('./audioDevices').then((m) => (audioDevicesRef = m)); // 23-B3
+	import('./musicClock').then((m) => (musicClockRef = m)); // sound-nodes-a: On Beat and the pattern nodes read the transport
 	import('./scenePost').then((m) => (postRef = m));
 	import('./cameraPreview').then((m) => (previewRef = m));
 	import('./animatedImports').then((m) => (animImportsRef = m));
@@ -7043,6 +7143,11 @@ const RT = {
 	switcherItems,
 	switcherRadioIndex,
 	sessionNow, // NODE-01 music: Note Trigger dates a note by its stamp
+	stampWall, // sound-nodes-a: a stamp's wall time (a note's `at`)
+	upcomingBeatStamp, // sound-nodes-a: the look-ahead that puts a note on the beat
+	snapStamp, // sound-nodes-a: Note Trigger's snap
+	transportBeatAt, // sound-nodes-a: the pattern nodes' step clock
+	inputAt, // sound-nodes-a: a wired input read at the note's own moment
 	triggerPoints,
 	typedFallback,
 	variadicExtras,

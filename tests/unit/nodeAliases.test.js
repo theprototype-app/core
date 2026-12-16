@@ -104,7 +104,30 @@ const PINNED = {
 	onlyonce: 'once',
 	triggeronce: 'once',
 	firsttime: 'once',
-	single: 'once'
+	single: 'once',
+	// sound-nodes-a: the beat and pattern nodes
+	beat: 'onbeat',
+	metronome: 'onbeat',
+	clock: 'onbeat',
+	tempo: 'onbeat',
+	bar: 'onbeat',
+	beatpulse: 'onbeat',
+	euclidean: 'euclid',
+	bjorklund: 'euclid',
+	rhythm: 'euclid',
+	pattern: 'euclid',
+	drumpattern: 'euclid',
+	scale: 'scalenote',
+	chord: 'scalenote',
+	degree: 'scalenote',
+	scaledegree: 'scalenote',
+	arp: 'arpeggio',
+	arpeggiator: 'arpeggio',
+	brokenchord: 'arpeggio',
+	randomnote: 'randomkey',
+	melody: 'randomkey',
+	generative: 'randomkey',
+	randommelody: 'randomkey'
 };
 
 describe('node aliases come from the definitions', () => {

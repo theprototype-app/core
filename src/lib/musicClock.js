@@ -81,6 +81,7 @@ import { syncedAnimations } from '../stores/flowStore';
  * @property {number} swing        0..1 — how far the off-eighth is pushed late (1 = a 16th)
  * @property {number} barsPerLoop  1..64, the pattern length devices loop over
  * @property {number} changedAt    monotonic latest-wins stamp
+ * @property {number} [anchoredAt] when a tempo change last re-anchored the run (absent until one does)
  */
 
 /** Fixed for A2 — a `beatsPerBar` field can join the document later through
@@ -98,7 +99,7 @@ export const DEFAULT_TRANSPORT = Object.freeze({
 	changedAt: 0
 });
 
-const CLAIMED = ['bpm', 'startedAt', 'playing', 'swing', 'barsPerLoop', 'changedAt', 'type'];
+const CLAIMED = ['bpm', 'startedAt', 'playing', 'swing', 'barsPerLoop', 'changedAt', 'anchoredAt', 'type'];
 
 /** @param {any} v @param {number} lo @param {number} hi @param {number} fallback */
 function num(v, lo, hi, fallback) {
@@ -126,6 +127,10 @@ export function normalizeTransport(raw) {
 		barsPerLoop: Math.round(num(source.barsPerLoop, 1, 64, d.barsPerLoop)),
 		changedAt: typeof source.changedAt === 'number' && Number.isFinite(source.changedAt) ? source.changedAt : 0
 	};
+	// sound-nodes-a: when a tempo change last re-anchored the run (absent until one does, so a
+	// document that never changed tempo mid-run keeps its old shape). The beat nodes treat a
+	// grid beat before it as history (musicPatterns.js: runAnchor).
+	if (typeof source.anchoredAt === 'number' && Number.isFinite(source.anchoredAt)) state.anchoredAt = source.anchoredAt;
 	for (const key of Object.keys(source)) if (!CLAIMED.includes(key)) state[key] = source[key];
 	return state;
 }
@@ -285,6 +290,7 @@ export function setTransport(patch) {
 			const bpm = num(patch.bpm, 20, 300, state.bpm);
 			merged.bpm = bpm;
 			merged.startedAt = now - (beatAt(state, now) * 60000) / bpm;
+			merged.anchoredAt = now;
 		}
 		return merged;
 	});

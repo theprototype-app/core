@@ -97,6 +97,8 @@ export const NODE_VERDICTS = /** @type {Record<string, 'enter' | 'exit' | 'deny'
 	hudbutton: 'deny',
 	dialogue: 'deny',
 	delay: 'deny',
+	onbeat: 'deny', // sound-nodes-a: the shared transport's beat, not a contact
+	euclid: 'deny', // sound-nodes-a: the same
 	sequence: 'deny',
 	once: 'deny',
 	onclick: 'deny', // a reach-checked click is a later change

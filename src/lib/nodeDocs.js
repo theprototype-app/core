@@ -175,7 +175,12 @@ export const NODE_DOCS = {
 	deviceparam: "Writes a number into one parameter of the connected audio device every frame - an LFO on a cutoff, a fader on a level.",
 	devicelevel: "The live output level of the connected audio device (or a wired one) as a number - a meter you can drive anything with.",
 	transportbeat: "The shared music transport as a number - beat, bar, phase, bpm or playing - identical on every peer.",
-	notetrigger: "Plays a note on the connected audio device when a pulse arrives - a drum pad, a sampler pad, a synth key."
+	notetrigger: "Plays a note on the connected audio device when a pulse arrives - a drum pad, a sampler pad, a synth key. Snap moves the note to the next beat or step of the shared transport.",
+	onbeat: "Pulses on the shared music transport: every N beats or bars, shifted by an offset in beats. Every peer gets the same beats, and a wired Note Trigger plays exactly on the beat.",
+	euclid: "A Euclidean rhythm on the shared transport: k hits spread as evenly as possible over n steps, turned by a rotation (3 of 8 is x..x..x.).",
+	scalenote: "A MIDI note from a scale degree (0 is the root), or the third, fifth or seventh of the chord built on that degree.",
+	arpeggio: "Plays a chord's notes in turn, one per step of the shared transport (or a wired step): up, down, up and down, or a seeded shuffle.",
+	randomkey: "A random note of a scale, one per step of the shared transport. The seed is part of the node, so every player hears the same notes."
 };
 
 /** the one-line manual for a node type, or '' for a type without one (a module's node) @param {string} type */

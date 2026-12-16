@@ -385,6 +385,7 @@ export const DEBUG_HOOKS = [
 	['toolLinks', () => import('./tools/toolLinks.js')],
 	['meshJobs', () => import('./ai/meshJobs')],
 	['flowGraphsCtl', () => import('./flowGraphs')],
+	['aiFlowTools', () => import('./ai/flowTools')],
 	// 37 (R6): socket add/remove + the switcher type
 	['variadic', () => import('./variadicEdit.js')],
 	// 36 F10: where the node editor opens (saved views, the setting)

@@ -1,0 +1,2 @@
+- Module nodes can show controls made from the node's own data in the node Properties panel (for example one slider per number in a recipe). A live slider previews while you drag and is one undo step when you let go.
+- Module SDK: `api.flow.setNodeData(id, patch, {history: false})` writes a module's own bookkeeping on its node (a build status) without adding an undo step.

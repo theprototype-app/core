@@ -20,6 +20,9 @@
 // A LEAF: it imports nothing; the caller passes the spec, the node's edges and (for a behaviour)
 // the analyzed model, so the whole decision is a unit-testable pure function.
 
+/** most rows one node's `controlsFor` adds (a long recipe stays a usable panel) */
+export const MAX_DERIVED = 64;
+
 /** data keys that are never a property row */
 const BOOKKEEPING = new Set([
 	'label', 'type', 'note', 'code', 'inputs', 'outputs', 'src', 'main', 'class', 'defId',
@@ -31,8 +34,8 @@ const BOOKKEEPING = new Set([
  * @typedef {{
  *   key: string, kind: string, label: string, value: any, group: string,
  *   min?: number, max?: number, step?: number, options?: string[], doc?: string,
- *   placeholder?: string, maxLength?: number,
- *   wired: boolean, source: 'spec' | 'input' | 'behaviour' | 'default'
+ *   placeholder?: string, maxLength?: number, live?: boolean, write?: (value: any) => any,
+ *   wired: boolean, source: 'spec' | 'input' | 'behaviour' | 'derived' | 'default'
  * }} PropRow
  */
 
@@ -96,6 +99,37 @@ export function propertyRows(node, spec, edges, extra = {}) {
 			wired: wiredKeys.has(p.key),
 			source: 'spec'
 		});
+	}
+
+	// a module node's rows made from THIS node's data (sdk/nodes.js `controlsFor`): e.g. one slider
+	// per number in a recipe. `write(value)` turns the edit into the node-data patch; `live` previews
+	// while a range is dragged. A row that throws or is malformed is left out.
+	if (typeof spec?.paramsFor === 'function') {
+		let derived = [];
+		try {
+			derived = spec.paramsFor(data);
+		} catch {
+			derived = [];
+		}
+		for (const p of Array.isArray(derived) ? derived.slice(0, MAX_DERIVED) : []) {
+			if (!p || typeof p.key !== 'string' || !p.key || typeof p.kind !== 'string' || typeof p.write !== 'function') continue;
+			add({
+				key: p.key,
+				kind: p.kind,
+				label: String(p.label ?? p.key).slice(0, 80),
+				value: p.value,
+				group: String(p.group ?? '').slice(0, 40),
+				min: typeof p.min === 'number' ? p.min : undefined,
+				max: typeof p.max === 'number' ? p.max : undefined,
+				step: typeof p.step === 'number' ? p.step : undefined,
+				options: Array.isArray(p.options) ? p.options.map(String) : undefined,
+				doc: typeof p.doc === 'string' ? p.doc.slice(0, 300) : undefined,
+				live: p.live === true,
+				write: p.write,
+				wired: false,
+				source: 'derived'
+			});
+		}
 	}
 
 	if (node.type === 'script' && Array.isArray(data.inputs))
@@ -185,6 +219,17 @@ export function coerceProp(row, raw) {
  */
 export function propPatch(node, row, value) {
 	if (row.source === 'behaviour') return null;
+	if (row.source === 'derived') {
+		// the module's write(): a plain object of data keys, or nothing (a toggle turned off may mean "no change")
+		let patch = null;
+		try {
+			patch = row.write?.(value);
+		} catch {
+			return null;
+		}
+		if (!patch || typeof patch !== 'object' || Array.isArray(patch) || !Object.keys(patch).length) return null;
+		return { ...patch };
+	}
 	if (row.source === 'input') {
 		const inputs = (node.data?.inputs ?? []).map((/** @type {any} */ s) => (s?.name === row.key ? { ...s, value } : s));
 		return { inputs };

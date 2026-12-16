@@ -186,12 +186,15 @@ export function sdkFlow(ctx) {
 			 * same merge) that is ALSO one undo step: a `flownodes` data entry holding the
 			 * patched keys' previous values, attributed to this module (R29 S3 — before it,
 			 * a module's write left the stack untouched and the next Ctrl+Z undid whatever
-			 * came before). The manager toolbox's inline param edit. @param {string} id
-			 * @param {Record<string, any>} patch @returns {boolean} found */
-			setNodeData(id, patch) {
+			 * came before). The manager toolbox's inline param edit.
+			 * `{history: false}`: the module's OWN bookkeeping on its node (a build status, the
+			 * uuid of a part it placed), derived from what the person did, so Ctrl+Z skips it and
+			 * undoes the person's change instead; the write still replicates. @param {string} id
+			 * @param {Record<string, any>} patch @param {{history?: boolean}} [options] @returns {boolean} found */
+			setNodeData(id, patch, options) {
 				const item = writeNodeData(id, patch);
 				if (!item) return false;
-				recordNodeData([item]);
+				if (options?.history !== false) recordNodeData([item]);
 				return true;
 			},
 			/**

@@ -6,10 +6,13 @@
 	//   - a data row: setNodeData({key: value}) + one 'flownodes' undo entry (replicates, hashes and
 	//     undoes like any node edit — the card's own widget writes the same key)
 	//   - a behaviour row: the knob path — setParamLiteral rewrites ONE literal in the source
+	//   - a LIVE range row (a module's controlsFor, e.g. a recipe number): each input event is a local
+	//     preview (previewNodeData: this tab only, no wire, no undo); the drag end commits once, with
+	//     the data from before the drag as the undo entry's `before`
 	// A row whose key has a wire into it shows the live value instead of the control: the wire
 	// overrides the property (resolveInputs), so editing it would change nothing visible.
 	import { flowEdges, flowValues, activeGraphId } from '../../stores/flowStore';
-	import { setNodeData } from '$lib/nodesHandler';
+	import { setNodeData, previewNodeData } from '$lib/nodesHandler';
 	import { findNodeSpec } from '$lib/nodeCatalog';
 	import { recordFlowNodesEntry } from '$lib/flowGraphs';
 	import { propertyRows, coerceProp, propPatch, type PropRow } from '$lib/nodeProps';
@@ -47,7 +50,25 @@
 		return String(v);
 	}
 
+	/** a live drag under way: the node data as it was before it began, by row key */
+	let dragBefore: Record<string, Record<string, any>> = {};
+	function preview(row: PropRow, raw: any) {
+		if (!row.live) return;
+		const value = coerceProp(row, raw);
+		if (value === undefined) return;
+		const patch = propPatch(node, row, value);
+		if (!patch) return;
+		if (!dragBefore[row.key]) {
+			const before: Record<string, any> = {};
+			for (const k of Object.keys(patch)) before[k] = node.data?.[k];
+			dragBefore[row.key] = before;
+		}
+		previewNodeData(node.id, patch, $activeGraphId);
+	}
+
 	function commit(row: PropRow, raw: any) {
+		const started = dragBefore[row.key];
+		delete dragBefore[row.key];
 		const value = coerceProp(row, raw);
 		if (value === undefined) return;
 		const graphId = $activeGraphId; // the panel edits the ACTIVE graph's selected node
@@ -63,7 +84,7 @@
 		const patch = propPatch(node, row, value);
 		if (!patch) return;
 		const before: Record<string, any> = {};
-		for (const k of Object.keys(patch)) before[k] = node.data?.[k];
+		for (const k of Object.keys(patch)) before[k] = started && k in started ? started[k] : node.data?.[k];
 		if (JSON.stringify(before) === JSON.stringify(patch)) return;
 		setNodeData(node.id, patch, graphId);
 		recordFlowNodesEntry({ op: 'data', graphId, items: [{ id: node.id, before, after: patch }] });
@@ -94,7 +115,8 @@
 					{#if !row.wired}
 						{#if row.kind === 'range' && typeof row.min === 'number' && typeof row.max === 'number'}
 							<input class="w-full" type="range" min={row.min} max={row.max} step={row.step ?? 0.01} value={row.value ?? row.min}
-								aria-label={row.label} onchange={(e) => commit(row, +e.currentTarget.value)} />
+								aria-label={row.label} data-prop-range={row.key}
+								oninput={(e) => preview(row, +e.currentTarget.value)} onchange={(e) => commit(row, +e.currentTarget.value)} />
 						{:else if row.kind === 'select'}
 							<select id={id(row)} class="ui-input" value={row.value ?? row.options?.[0]} onchange={(e) => commit(row, e.currentTarget.value)}>
 								{#each row.options ?? [] as option (option)}<option value={option}>{option}</option>{/each}

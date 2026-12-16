@@ -448,6 +448,17 @@ export function setNodeData(id, data, graphId) {
 }
 
 /**
+ * A LOCAL preview of a node-data patch while a person drags a live slider: this tab's graph
+ * changes (its module rebuilds, its card redraws), nothing is sent and nothing is recorded.
+ * The drag end commits the value with setNodeData + one undo entry, which brings every peer
+ * (and this tab's own copy, if the drag was abandoned) to the same data.
+ * @param {string} id @param {Record<string, any>} data @param {string} [graphId]
+ */
+export function previewNodeData(id, data, graphId) {
+	updateFlowNodeData(id, data, graphId ?? get(activeGraphId));
+}
+
+/**
  * Sends ALL node graphs to the given peer (late-joiner full state / drift heal).
  * The message is the {graphs} map (protocol 2: no second copy of the scene graph beside it). Waits for our outgoing connection to exist and open --
  * messages sent earlier are dropped by peerjs.

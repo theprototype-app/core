@@ -97,9 +97,9 @@ h.run(async () => {
 	await inPage(
 		A.page,
 		"window.__bnNotes.length = 0; window.__mk({ id: 'kp', type: 'keypress', position: { x: 0, y: 320 }, data: { type: 'keypress', key: 'k' } }, arg);" +
-			"window.__mk({ id: 'nt2', type: 'notetrigger', position: { x: 260, y: 320 }, data: { type: 'notetrigger', note: 72, velocity: 0.8, snap: 'beat' } }, arg);" +
+			"window.__mk({ id: 'nt2', type: 'notetrigger', position: { x: 260, y: 320 }, data: { type: 'notetrigger', note: 100, velocity: 0.8, snap: 'beat' } }, arg);" +
 			"window.__wire({ id: 'e-kp-nt2.trigger', source: 'kp', target: 'nt2', targetHandle: 'trigger' }, arg);" +
-			"window.__mk({ id: 'nt3', type: 'notetrigger', position: { x: 260, y: 480 }, data: { type: 'notetrigger', note: 73, velocity: 0.8 } }, arg);" +
+			"window.__mk({ id: 'nt3', type: 'notetrigger', position: { x: 260, y: 480 }, data: { type: 'notetrigger', note: 101, velocity: 0.8 } }, arg);" +
 			"window.__wire({ id: 'e-kp-nt3.trigger', source: 'kp', target: 'nt3', targetHandle: 'trigger' }, arg);",
 		osc
 	);
@@ -109,11 +109,11 @@ h.run(async () => {
 	await inPage(A.page, 'fr.applyNodeTrigger(\'kp\', (window.__tp.test.v1.sessionClock.sessionNow() % 86400000) / 1000 + 0.0, true)');
 	await A.page.waitForTimeout(1500);
 	const snapDoc = await inPage(A.page, 'const t = mc.clockDebug().transport; mc.stopTransport(); return t');
-	const sn = (await notes(A.page)).filter((n) => n.note === 72 || n.note === 73);
-	const snapped = sn.find((n) => n.note === 72);
-	const free = sn.find((n) => n.note === 73);
+	const sn = (await notes(A.page)).filter((n) => n.note === 100 || n.note === 101);
+	const snapped = sn.find((n) => n.note === 100);
+	const free = sn.find((n) => n.note === 101);
 	const bOf = (at) => ((at - snapDoc.startedAt) / 60000) * snapDoc.bpm;
-	h.check(!!snapped && !!free, '3.1 (premise) one pulse played both Note Triggers (' + sn.length + ')');
+	h.check(!!snapped && !!free && sn.length === 2, '3.1 (premise) one pulse played both Note Triggers, once each (' + sn.length + ')');
 	if (snapped && free) {
 		h.check(Math.abs(bOf(free.at) - Math.round(bOf(free.at))) > 0.01, '3.2 (premise) the unsnapped note sits off the grid (beat ' + bOf(free.at).toFixed(3) + ')');
 		h.check(Math.abs(bOf(snapped.at) - Math.round(bOf(snapped.at))) < 1e-6 && snapped.at > free.at && bOf(snapped.at) - bOf(free.at) <= 1, '3.3 the snapped one waits for the next beat (beat ' + bOf(snapped.at).toFixed(3) + ')');

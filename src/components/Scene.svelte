@@ -125,6 +125,7 @@
 	import CameraPreview from './CameraPreview.svelte';
 	import { startEditorNavigation, updateEditorNavigation } from '$lib/editorNavigation';
 	import { flewThisHold } from '$lib/flyPrefs'; // 103 H5
+	import { flyModeOn, startFlyDom } from '$lib/flyMode'; // 81 X5
 	import { notePointer } from '$lib/pointerAt'; // 103 H4
 	import { vrMenuOpen } from '../stores/sceneStore';
 	// play-diet-195: VRMenu/VRStats/VRKeyboard/VRChatPanel/VRSettingsPanel/VRPeerApprove/TourVRPanel: play/VRPanels.svelte (lazy)
@@ -196,7 +197,7 @@
 	const orbitStoodDown = new Set<any>();
 	function syncOrbitForPlay() {
 		const controls: any = $activeOrbit;
-		if ($isLocked === true) {
+		if ($isLocked === true || $flyModeOn) {
 			if (controls && controls.enabled !== false) {
 				controls.enabled = false;
 				orbitStoodDown.add(controls);
@@ -206,6 +207,24 @@
 			orbitStoodDown.clear();
 		}
 	}
+
+	// 81 X5: editor fly mode (Shift+F): pointer lock + mouse look + wheel speed while it is on
+	let stopFlyDom: (() => void) | null = null;
+	const stopFlyWatch = flyModeOn.subscribe((on) => {
+		stopFlyDom?.();
+		stopFlyDom = null;
+		if (!on) return;
+		if ($isLocked === true || $isVRMode || $specatorMode) return flyModeOn.set(false);
+		stopFlyDom = startFlyDom(
+			renderer.domElement,
+			() => ({ camera: camera.current, controls: $activeOrbit }),
+			(text) => showToast(text)
+		);
+	});
+	onDestroy(() => {
+		stopFlyWatch();
+		stopFlyDom?.();
+	});
 
 	// 26-D: the quality governor's two knobs that live here. Resolution goes through
 	// threlte's OWN dpr (renderer.setPixelRatio directly would be undone by threlte's resize
@@ -2086,7 +2105,7 @@
 	     then a `true` from execute_effect_teardown). It never touches `enableZoom`.
 	     isLocked is three-state: null editor / true playing / false just exited. -->
 	{#if !$specatorMode && !$cameraPreview && !($view2d.on && $isLocked !== true)}
-		<OrbitControls bind:ref={$orbitControls} enableZoom={$isLocked !== true} enableDamping autoRotateSpeed={0.5} target.y={1.5} />
+		<OrbitControls bind:ref={$orbitControls} enableZoom={$isLocked !== true && !$flyModeOn} enableDamping autoRotateSpeed={0.5} target.y={1.5} />
 	{/if}
 </T.PerspectiveCamera>
 

@@ -215,6 +215,7 @@ import { startMusicToolbox } from './lib/musicToolbox'
   import CaptionOverlay from './components/play/CaptionOverlay.svelte' // 53 (A6): captions over a game
   import PlayerColorFilter from './components/play/PlayerColorFilter.svelte' // 53 (A6): the colour-blind filter
   import FpsCounter from './components/hud/FpsCounter.svelte'
+  import FlyModeHud from './components/hud/FlyModeHud.svelte' // 81 X5
   import { startGameShell } from '$lib/gameShellWire'
   // 33 (L2-L4): keep/unload modules on a scene switch, and the scope a kept module lives in
   import { startSceneSwitch } from '$lib/sceneSwitch'
@@ -705,6 +706,7 @@ import { startMusicToolbox } from './lib/musicToolbox'
 <CaptionOverlay />
 <PlayerColorFilter />
 <FpsCounter />
+<FlyModeHud />
 
 <!-- W9: THE VIEWPORT IS A LAYOUT REGION.
      threlte's Canvas fills its parent (`width/height: 100%`) and sizes the renderer

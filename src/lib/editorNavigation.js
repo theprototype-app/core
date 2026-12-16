@@ -15,6 +15,8 @@ import { letterOf } from './keyOf';
 import { viewportHasKeys } from './keyScope'; // 36 U11
 // 103 H5/H10: fly-with-WASD + fly-direction prefs (a leaf)
 import { flyWithWasd, flyDirection, setRightHeld, rightButtonHeld, noteFlew } from './flyPrefs';
+// 81 X5: Shift+F fly mode owns the keys and sets the speed (a leaf)
+import { flyModeOn, flySpeed } from './flyMode';
 
 // WASD fly-panning for the desktop editor, Q down / E up, Shift = 3x.
 // Camera position and orbit target move together. Inert while typing, in
@@ -73,12 +75,12 @@ export function startEditorNavigation() {
 		if (guarded(event) || event.ctrlKey || event.metaKey || event.altKey || get(anyModalOpen)) return;
 		// 36 U11: the camera flies only while the VIEWPORT has the keyboard — A frames
 		// all nodes and Q/E align them in the node editor, and must not strafe the camera
-		if (!viewportHasKeys(event)) return;
+		if (!viewportHasKeys(event) && !get(flyModeOn)) return;
 		const key = letterOf(event);
 		if (event.shiftKey && isShiftCommand(key)) return; // a command, not movement
 		// 103 H5: 'only while holding the right mouse button' — a bare W / S outside a hold is a
 		// command key (the Blender preset's S resizes), never movement
-		if (get(flyWithWasd) === 'rmb' && !rightButtonHeld()) return;
+		if (get(flyWithWasd) === 'rmb' && !rightButtonHeld() && !get(flyModeOn)) return;
 		if (KEYS.includes(key)) pressed.add(key);
 	});
 	// 103 H5: the right-button hold that 'rmb' fly mode waits for. Capture phase on window:
@@ -156,7 +158,7 @@ export function updateEditorNavigation(delta, camera, controls) {
 	if (pressed.has('q')) movement.y -= 1;
 	if (movement.lengthSq() === 0) return;
 
-	movement.normalize().multiplyScalar(delta * SPEED * (pressed.has('shift') ? 3 : 1));
+	movement.normalize().multiplyScalar(delta * SPEED * get(flySpeed) * (pressed.has('shift') ? 3 : 1));
 	if (rightButtonHeld()) noteFlew();
 	camera.position.add(movement);
 	controls.target.add(movement);

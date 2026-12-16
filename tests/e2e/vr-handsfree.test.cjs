@@ -191,6 +191,10 @@ h.run(async () => {
 	const until = (page, pred, label, ms = 15000) =>
 		h.eventually(() => hfState(page), pred, label, ms);
 	const turn = async (page, words, ms = 900) => {
+		// half-duplex: a voice played while the last reply is spoken is dropped by design, so speak only once the
+		// mode listens again (and past the tail guard)
+		await until(page, (s) => s.state === 'listening', 'premise: listening before "' + words + '"');
+		await sleep(1000);
 		sttText = words;
 		const before = (await users(page)).length;
 		await say(page, ms);

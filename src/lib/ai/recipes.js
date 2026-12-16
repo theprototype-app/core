@@ -308,7 +308,7 @@ export const RECIPES = [
 			{
 				call: 'create_flow_nodes',
 				args: { graph: 'scene', text: code('m = parametricpart {name: "Mug", recipe: "cyl 0.4 0.9 48 | union torus 0.22 0.05 rot 90 0 0 at 0.45 0 0 | cut cyl 0.35 0.9 48 at 0 0.08 0"}') },
-				note: 'needs the Parametric modelling module (Modules). Recipes are Y-up: a shape (box w h d, sphere r, cyl r h, cone r1 r2 h, torus R r, pipe ro ri h) with at x y z / rot x y z, then steps after |: bevel w [segs], shell t, cut|union|intersect <shape>, move, rotate, scale, mirror, array, subsurf n [crease], unwrap, decimate keep. describe_node_types parametricpart has the full list'
+				note: 'needs the Parametric modelling module (Modules). Recipes are Y-up: a shape (box w h d, sphere r, cyl r h, cone r1 r2 h, torus R r, pipe ro ri h) with at x y z / rot x y z, then steps after |: bevel w [segs], shell t, cut|union|intersect <shape>, move, rotate, scale, mirror, array, subsurf n [crease], unwrap, decimate keep; also inset w, mirror x|y|z, array n dx dy dz, cyl/cone axis word x|y|z. Code with ( ) is raw Sculta script, Z-up'
 			},
 			'the node places the part ONCE as a real object (data.part = its uuid, bottom on the floor at data.at); move it with update_objects like any object. data.status: triangles, closed or NOT closed, size and world bounds: check it there, no screenshot needed',
 			{ call: 'update_flow_nodes', args: { graph: 'scene', updates: [{ id: '<m id>', data: { recipe: 'cyl 0.45 1 48 | cut cyl 0.4 1 48 at 0 0.08 0' } }] }, note: 'a recipe change rebuilds the same object in place (same uuid and transform), one undo step' },

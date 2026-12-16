@@ -562,6 +562,12 @@
 				call: (api) => api.registerObjectAction({ id: 'lc', label: 'LC', open: () => {} }),
 				present: (t) => env.get(M.moduleWorldItems.moduleObjectActions).some((a) => a.moduleId === t.id)
 			},
+			// ---- ui: a module's own document in the Code tab --------------------------------
+			openDocument: {
+				needs: ['codeWorkspace'],
+				call: (api) => api.openDocument({ key: 'lc', title: 'LC', text: 'x', apply: () => null }),
+				present: (t) => env.get(M.codeWorkspace.codeTabs).some((/** @type {any} */ c) => c.kind === 'moduledoc' && c.moduleId === t.id)
+			},
 			// ---- own (34 R6) ---------------------------------------------------------------
 			onUnload: {
 				call(api, t) {

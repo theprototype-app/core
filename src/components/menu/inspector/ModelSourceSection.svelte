@@ -6,11 +6,16 @@
 	import Section from '../../ui/Section.svelte';
 	import UiButton from '../../ui/Button.svelte';
 	import { watchedModels } from '$lib/modelWatch';
+	import { moduleObjectActions, objectActionsFor } from '$lib/moduleWorldItems.js';
+	import { sceneRevision } from '../../../stores/sceneStore';
 
 	/** @type {{ object: any, locked?: boolean }} */
 	let { object, locked = false } = $props();
 
 	const watch = $derived(object ? $watchedModels[object.uuid] : null);
+	// a module's buttons for this object (api.registerObjectAction with where 'inspector' / 'both':
+	// e.g. "Edit recipe" on a part the module placed); re-read when the scene changes (a rebuild)
+	const moduleButtons = $derived(($sceneRevision, object ? objectActionsFor($moduleObjectActions, object.uuid, 'inspector') : []));
 </script>
 
 <Section variant="panel" label="Model" aliases={['Replace model', 'Edit in Blender', 'Reimport', 'Reload']}>
@@ -32,6 +37,17 @@
 			title="Download it as a .glb to edit in Blender (or any glTF tool), then drop the exported file back"
 			onclick={() => import('$lib/editInBlender').then((m) => m.editInBlender(object.uuid))}>Edit in Blender…</UiButton
 		>
+		{#each moduleButtons as a (a.key)}
+			<UiButton
+				id={'model-module-' + a.key.replace(/[^a-z0-9-]/gi, '-')}
+				size="sm"
+				variant="outline"
+				icon={a.icon || 'box'}
+				disabled={locked}
+				title={a.tooltip || a.label}
+				onclick={() => a.open(object.uuid)}>{a.label}</UiButton
+			>
+		{/each}
 	</div>
 	{#if watch}
 		<div id="model-source-watch" class="mt-1 flex flex-wrap items-center gap-2 text-xs">

@@ -132,9 +132,10 @@ export function sdkGameWorld(ctx) {
 		/**
 		 * A row in the object menu ("Make this an enemy…"): `open(uuid)` is the person's door (your
 		 * sheet), `apply(uuid, spec)` the same recipe without UI (the agent tools call it), `when(uuid)`
-		 * hides the row for objects it does not fit. The key is `<moduleId>:<id>`.
+		 * hides the row for objects it does not fit. The key is `<moduleId>:<id>`. `where`: 'menu'
+		 * (default), 'inspector' (a button in the Inspector's Model section of a fitting object) or 'both'.
 		 * @param {{id: string, label: string, icon?: string, tooltip?: string, when?: (uuid: string) => boolean,
-		 *   open: (uuid: string) => void, apply?: (uuid: string, spec: any) => any}} spec
+		 *   open: (uuid: string) => void, apply?: (uuid: string, spec: any) => any, where?: 'menu' | 'inspector' | 'both'}} spec
 		 * @returns {string}
 		 */
 		registerObjectAction(spec) {
@@ -149,7 +150,8 @@ export function sdkGameWorld(ctx) {
 				tooltip: spec?.tooltip ? String(spec.tooltip).slice(0, 200) : '',
 				when: typeof spec?.when === 'function' ? spec.when : undefined,
 				open: spec.open,
-				apply: typeof spec?.apply === 'function' ? spec.apply : undefined
+				apply: typeof spec?.apply === 'function' ? spec.apply : undefined,
+				where: spec?.where === 'inspector' || spec?.where === 'both' ? spec.where : 'menu'
 			});
 			onDispose(off, 'objectAction', { key: 'objectAction:' + key });
 			return key;

@@ -301,6 +301,75 @@ export async function openCode(request) {
 	return tabId;
 }
 
+// ---------------------------------------------------------------- a module's own documents
+
+/** api.openDocument: the Apply hook of each open module document, by `moduleId + '\n' + key`
+ * @type {Map<string, {apply: (text: string) => any}>} */
+const moduleDocs = new Map();
+/** @param {string} moduleId @param {string} key */
+const docId = (moduleId, key) => moduleId + '\n' + key;
+
+/**
+ * A MODULE'S OWN TEXT in a Code tab (api.openDocument): plain text the person edits; Save/Apply
+ * (Ctrl+S) hands it to the module's `apply(text)`, which answers `{error: {message, line?}}` to
+ * keep the tab dirty with the error inline, or anything else for done. Opening the same key again
+ * raises the tab; a clean tab takes the new text, a dirty one is marked stale (never overwritten).
+ * Not shared with peers (the module syncs what Apply does). Returns the tab id.
+ * @param {string} moduleId @param {{key: string, title?: string, text?: string, apply: (text: string) => any, raise?: boolean}} doc
+ */
+export function openModuleDocument(moduleId, doc) {
+	startCodeWorkspace();
+	const key = String(doc.key ?? '').slice(0, 120);
+	const text = String(doc.text ?? '');
+	const title = String(doc.title ?? key).slice(0, 80);
+	moduleDocs.set(docId(moduleId, key), { apply: doc.apply });
+	const held = findTab(get(codeTabs), { kind: 'moduledoc', moduleId, docKey: key });
+	let tabId;
+	if (held) {
+		patchTab(held.id, (t) => ({ ...reconcileExternal(t, text), title }));
+		tabId = held.id;
+		if (doc.raise === false) return tabId;
+		codeWorkspaceRaise.update((n) => n + 1);
+	} else {
+		if (doc.raise === false) return null;
+		tabId = 'code-' + ++seq;
+		codeTabs.update((list) => [...list, { id: tabId, kind: 'moduledoc', moduleId, docKey: key, title, lang: 'text', code: text, saved: text }]);
+	}
+	activeCodeTab.set(tabId);
+	codeWorkspaceClose.set(false);
+	import('./bottomDock').then((m) => m.activateDock('code')).catch(() => {});
+	return tabId;
+}
+
+/** a module unloaded: its documents close (unsaved text with them) and their hooks go @param {string} moduleId */
+export function closeModuleDocuments(moduleId) {
+	for (const k of [...moduleDocs.keys()]) if (k.startsWith(moduleId + '\n')) moduleDocs.delete(k);
+	for (const t of get(codeTabs)) if (t.kind === 'moduledoc' && t.moduleId === moduleId) closeCodeTab(t.id, { force: true });
+}
+
+/** Save of a module document: the module's apply answers @param {string} id @param {CodeTab} tab
+ * @returns {Promise<{ok: boolean, error?: import('./codeTabs').CodeError}>} */
+async function saveModuleDocument(id, tab) {
+	const code = tab.code;
+	const hook = moduleDocs.get(docId(tab.moduleId ?? '', tab.docKey ?? ''));
+	/** @type {any} */
+	let out;
+	try {
+		if (!hook) throw new Error('The module that opened this text is not loaded');
+		out = await hook.apply(code);
+	} catch (e) {
+		out = { error: { message: String(/** @type {any} */ (e)?.message ?? e) } };
+	}
+	if (out && typeof out === 'object' && out.error) {
+		const raw = out.error;
+		const error = { message: String(raw?.message ?? raw).slice(0, 300), line: Math.max(1, Math.floor(Number(raw?.line) || 1)) };
+		patchTab(id, (t) => ({ ...t, error }));
+		return { ok: false, error };
+	}
+	patchTab(id, (t) => ({ ...t, saved: code, error: null, stale: false, external: undefined }));
+	return { ok: true };
+}
+
 // ---------------------------------------------------------------- editing / closing
 
 /** @param {string} id @param {(t: CodeTab) => CodeTab} fn */
@@ -503,6 +572,7 @@ async function saveNow(id, opts) {
 		if (!opts.quiet) showToast('This source is read-only. Use "Make editable copy" to change it');
 		return { ok: false };
 	}
+	if (tab.kind === 'moduledoc') return saveModuleDocument(id, tab);
 	const code = tab.code;
 	const bound = boundNodesOf(tab);
 	const ids = bound.map((b) => b.node.id);

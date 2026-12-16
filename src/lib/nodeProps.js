@@ -236,3 +236,48 @@ export function propPatch(node, row, value) {
 	}
 	return { [row.key]: value };
 }
+
+/**
+ * The open live drags of the Properties panel (a module's range row previewing on input): the data
+ * from before each drag, keyed by NODE and row, so a commit on another node of the same type never
+ * takes this node's `before`. A drag that ends with no commit (another node selected, the panel
+ * closed, a cancelled touch) is put back with `release`, so no unsent preview stays in this tab.
+ */
+export function createLiveDrags() {
+	/** @type {Map<string, {id: string, graphId: string, before: Record<string, any>}>} */
+	const open = new Map();
+	/** @param {string} id @param {string} rowKey */
+	const keyOf = (id, rowKey) => id + '\n' + rowKey;
+	return {
+		/** Note the data from before a drag, once per drag (later inputs keep the first `before`).
+		 * @param {string} id @param {string} graphId @param {string} rowKey
+		 * @param {Record<string, any>} patch @param {Record<string, any> | undefined} data */
+		begin(id, graphId, rowKey, patch, data) {
+			const k = keyOf(id, rowKey);
+			if (open.has(k)) return;
+			/** @type {Record<string, any>} */
+			const before = {};
+			for (const key of Object.keys(patch)) before[key] = data?.[key];
+			open.set(k, { id, graphId, before });
+		},
+		/** The commit: this node's own `before` for the row (undefined: no drag), and the drag is closed.
+		 * @param {string} id @param {string} rowKey */
+		take(id, rowKey) {
+			const k = keyOf(id, rowKey);
+			const entry = open.get(k);
+			open.delete(k);
+			return entry?.before;
+		},
+		/** Close every open drag NOT on `keepId` and return what to put back, newest first, so the
+		 * oldest `before` of a key is applied last. @param {string} [keepId] */
+		release(keepId) {
+			const out = [];
+			for (const [k, entry] of open) {
+				if (entry.id === keepId) continue;
+				open.delete(k);
+				out.push(entry);
+			}
+			return out.reverse();
+		}
+	};
+}

@@ -12,10 +12,11 @@ vi.mock('../../src/lib/sdk/refs.js', () => ({
 	nodeCatalogRef: null
 }));
 
-const { propertyRows, propPatch, MAX_DERIVED } = await import('../../src/lib/nodeProps.js');
+const { propertyRows, propPatch, MAX_DERIVED, createLiveDrags } = await import('../../src/lib/nodeProps.js');
 const { peers } = await import('../../src/stores/appStore');
 const { flowGraphs } = await import('../../src/stores/flowStore');
 const { sdkFlow } = await import('../../src/lib/sdk/flow.js');
+const { moduleNodeGroups } = await import('../../src/lib/sdk/registries.js');
 const { previewNodeData } = await import('../../src/lib/nodesHandler.js');
 const { get } = await import('svelte/store');
 
@@ -59,9 +60,20 @@ describe('live drag + module bookkeeping', () => {
 		sent = [];
 		recorded.length = 0;
 		peers.set({ peer: { id: 'me' }, send: (m) => sent.push(m) });
-		flowGraphs.set({ scene: { nodes: [{ id: 'n1', type: 'sculptpart', data: { recipe: 'box 1' } }], edges: [] } });
+		moduleNodeGroups.set([{ items: [{ type: 'sculptpart', moduleId: 'sculpt-part' }] }, { items: [{ type: 'otherpart', moduleId: 'other' }] }]);
+		flowGraphs.set({
+			scene: {
+				nodes: [
+					{ id: 'n1', type: 'sculptpart', data: { recipe: 'box 1' } },
+					{ id: 'n2', type: 'sculptpart', data: { recipe: 'box 4' } },
+					{ id: 's1', type: 'script', data: { code: 'a' } },
+					{ id: 'o1', type: 'otherpart', data: { note: '' } }
+				],
+				edges: []
+			}
+		});
 	});
-	const data = () => get(flowGraphs).scene.nodes[0].data;
+	const data = (id = 'n1') => get(flowGraphs).scene.nodes.find((n) => n.id === id).data;
 
 	test('previewNodeData changes this tab only: nothing sent, nothing recorded', () => {
 		previewNodeData('n1', { recipe: 'box 1.5' }, 'scene');
@@ -79,5 +91,51 @@ describe('live drag + module bookkeeping', () => {
 		expect(recorded).toHaveLength(1);
 		expect(sent.filter((m) => m.type === 'nodedata').map((m) => m.data)).toEqual([{ recipe: 'box 3' }, { status: 'live: 12 triangles' }]);
 		expect(data()).toMatchObject({ recipe: 'box 3', status: 'live: 12 triangles' });
+	});
+	test('{history: false} is honoured only on the module\'s own node types', () => {
+		const api = sdkFlow({ moduleId: 'sculpt-part', owned: (_k, off) => off }).flow;
+		expect(api.setNodeData('s1', { code: 'b' }, { history: false })).toBe(true);
+		expect(recorded).toHaveLength(1);
+		expect(recorded[0].items[0]).toMatchObject({ id: 's1', before: { code: 'a' }, after: { code: 'b' } });
+		expect(api.setNodeData('o1', { note: 'x' }, { history: false })).toBe(true);
+		expect(recorded).toHaveLength(2);
+		expect(api.setNodeData('n2', { status: 'ok' }, { history: false })).toBe(true);
+		expect(recorded).toHaveLength(2);
+		expect(data('s1').code).toBe('b');
+	});
+	test('a drag is keyed by node: switching nodes puts the preview back, a commit on B takes B\'s before', () => {
+		const drags = createLiveDrags();
+		const previewOn = (id, recipe) => {
+			const patch = { recipe };
+			drags.begin(id, 'scene', 'step0.a0', patch, data(id));
+			previewNodeData(id, patch, 'scene');
+		};
+		previewOn('n1', 'box 2');
+		previewOn('n1', 'box 3');
+		expect(data('n1').recipe).toBe('box 3');
+		// the panel switches to n2 with no change event: n1 goes back, nothing sent or recorded
+		for (const d of drags.release('n2')) previewNodeData(d.id, d.before, d.graphId);
+		expect(data('n1').recipe).toBe('box 1');
+		previewOn('n2', 'box 5');
+		expect(drags.take('n2', 'step0.a0')).toEqual({ recipe: 'box 4' });
+		expect(drags.take('n1', 'step0.a0')).toBeUndefined();
+		// keyed by node even when both drags are open: n1's before never reaches n2's commit
+		previewOn('n1', 'box 2');
+		previewOn('n2', 'box 6');
+		expect(drags.take('n2', 'step0.a0')).toEqual({ recipe: 'box 5' });
+		expect(drags.take('n1', 'step0.a0')).toEqual({ recipe: 'box 1' });
+		expect(sent).toEqual([]);
+		expect(recorded).toEqual([]);
+	});
+	test('closing the panel puts every open drag back; the kept node\'s drag stays open', () => {
+		const drags = createLiveDrags();
+		drags.begin('n1', 'scene', 'a', { recipe: 'box 2' }, data('n1'));
+		previewNodeData('n1', { recipe: 'box 2' }, 'scene');
+		expect(drags.release('n1')).toEqual([]);
+		const back = drags.release();
+		expect(back).toEqual([{ id: 'n1', graphId: 'scene', before: { recipe: 'box 1' } }]);
+		for (const d of back) previewNodeData(d.id, d.before, d.graphId);
+		expect(data('n1').recipe).toBe('box 1');
+		expect(drags.release()).toEqual([]);
 	});
 });

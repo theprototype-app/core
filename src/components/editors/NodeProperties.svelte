@@ -15,7 +15,8 @@
 	import { setNodeData, previewNodeData } from '$lib/nodesHandler';
 	import { findNodeSpec } from '$lib/nodeCatalog';
 	import { recordFlowNodesEntry } from '$lib/flowGraphs';
-	import { propertyRows, coerceProp, propPatch, type PropRow } from '$lib/nodeProps';
+	import { propertyRows, coerceProp, propPatch, createLiveDrags, type PropRow } from '$lib/nodeProps';
+	import { onDestroy } from 'svelte';
 	// 102-boot-diet: the analyzer (acorn) is not on the editor's boot; it is in by the time a behaviour
 	// node exists (behaviours/load.js), and this panel asks for it too in case it is not
 	import { analyzeLib, loadAnalyzer } from '$lib/behaviours/load.js';
@@ -50,25 +51,31 @@
 		return String(v);
 	}
 
-	/** a live drag under way: the node data as it was before it began, by row key */
-	let dragBefore: Record<string, Record<string, any>> = {};
+	/** the open live drags: the data from before each one, by node and row */
+	const drags = createLiveDrags();
+	/** put back every drag that ended without a commit (keepId's own drags stay open) */
+	function putBack(keepId?: string) {
+		for (const d of drags.release(keepId)) previewNodeData(d.id, d.before, d.graphId);
+	}
+	// another node selected mid-drag: the first node's preview goes back to its data from before
+	$effect(() => {
+		const id = node?.id;
+		putBack(id);
+	});
+	onDestroy(() => putBack());
 	function preview(row: PropRow, raw: any) {
 		if (!row.live) return;
 		const value = coerceProp(row, raw);
 		if (value === undefined) return;
 		const patch = propPatch(node, row, value);
 		if (!patch) return;
-		if (!dragBefore[row.key]) {
-			const before: Record<string, any> = {};
-			for (const k of Object.keys(patch)) before[k] = node.data?.[k];
-			dragBefore[row.key] = before;
-		}
-		previewNodeData(node.id, patch, $activeGraphId);
+		const graphId = $activeGraphId;
+		drags.begin(node.id, graphId, row.key, patch, node.data);
+		previewNodeData(node.id, patch, graphId);
 	}
 
 	function commit(row: PropRow, raw: any) {
-		const started = dragBefore[row.key];
-		delete dragBefore[row.key];
+		const started = drags.take(node.id, row.key);
 		const value = coerceProp(row, raw);
 		if (value === undefined) return;
 		const graphId = $activeGraphId; // the panel edits the ACTIVE graph's selected node

@@ -396,7 +396,7 @@ api.flow.edges();                  // [{id, source, target, sourceHandle, target
 api.flow.nodeValue(latchId);       // a node's evaluated output (a core Latch's round-aware state)
 api.flow.triggerStamp(nodeId);     // {stamp, age} | null — a node's own round-aware pulse
 api.flow.setNodeData(nodeId, { respawn: 5 });   // replicated MERGE (the editor's nodedata path), one undo step
-api.flow.setNodeData(nodeId, { status: 'ok' }, { history: false });   // your own bookkeeping: replicated, no undo step
+api.flow.setNodeData(nodeId, { status: 'ok' }, { history: false });   // `{history: false}`: your own bookkeeping on your module's nodes (replicated, no undo step); on another node it is an ordinary undo step
 api.flow.addNodes({                // replicated, ONE undo entry for the batch
 	nodes: [{ type: 'mytype', x: 60, y: 40, data: {} }, { type: 'objectselector', x: 280, y: 40, data: { selected: uuid } }],
 	edges: [{ from: 0, to: 1 }]     // indices into nodes, or existing node id strings

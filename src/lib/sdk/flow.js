@@ -93,6 +93,14 @@ export function sdkFlow(ctx) {
 		if (!items.length) return;
 		flowGraphsRef?.recordFlowNodesEntry({ op: 'data', graphId: items[0].graphId, items, moduleId });
 	};
+	/** The node types THIS module registered (its rows in the node menu). @returns {Set<string>} */
+	const ownNodeTypes = () => {
+		/** @type {Set<string>} */
+		const mine = new Set();
+		for (const group of get(moduleNodeGroups))
+			for (const item of group.items ?? []) if (item.moduleId === moduleId) mine.add(item.type);
+		return mine;
+	};
 	return {
 		/**
 		 * R3a: THE GRAPH, for modules whose node needs neighbours — a manager toolbox
@@ -187,14 +195,17 @@ export function sdkFlow(ctx) {
 			 * patched keys' previous values, attributed to this module (R29 S3 — before it,
 			 * a module's write left the stack untouched and the next Ctrl+Z undid whatever
 			 * came before). The manager toolbox's inline param edit.
-			 * `{history: false}`: the module's OWN bookkeeping on its node (a build status, the
+			 * `{history: false}`: the module's OWN bookkeeping on its OWN node (a build status, the
 			 * uuid of a part it placed), derived from what the person did, so Ctrl+Z skips it and
-			 * undoes the person's change instead; the write still replicates. @param {string} id
+			 * undoes the person's change instead; the write still replicates. It applies only to
+			 * a node of one of this module's types: on any other node the write is an ordinary
+			 * undo step. @param {string} id
 			 * @param {Record<string, any>} patch @param {{history?: boolean}} [options] @returns {boolean} found */
 			setNodeData(id, patch, options) {
+				const skip = options?.history === false && ownNodeTypes().has(findNodeAnyGraph((n) => n.id === id)?.node?.type);
 				const item = writeNodeData(id, patch);
 				if (!item) return false;
-				if (options?.history !== false) recordNodeData([item]);
+				if (!skip) recordNodeData([item]);
 				return true;
 			},
 			/**
@@ -229,10 +240,7 @@ export function sdkFlow(ctx) {
 			 */
 			seedGraph(spec) {
 				const mark = moduleId + ':' + String(spec?.key ?? 'example');
-				/** @type {Set<string>} */
-				const mine = new Set();
-				for (const group of get(moduleNodeGroups))
-					for (const item of group.items ?? []) if (item.moduleId === moduleId) mine.add(item.type);
+				const mine = ownNodeTypes();
 				for (const n of allNodes()) if (n.data?.seed === mark || mine.has(n.type)) return [];
 				return this.addNodes({
 					graphId: spec?.graphId,

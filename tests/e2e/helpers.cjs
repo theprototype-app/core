@@ -431,7 +431,7 @@ async function setupPage(browser, name, options = {}) {
 	// the THIRD argument: passed second (as this line did) they are the page-function's `arg`, and
 	// Playwright's default 30 s applied whatever the number said.
 	// freshreload-wait: the same boot wait as freshReload (waitForBoot), at least the 90 s above
-	await waitForBoot(page, name + ' setup', { since: bootStart, atLeast: 90000 });
+	await waitForBoot(page, name + ' setup', { since: bootStart, atLeast: Math.max(90000, options.atLeast ?? 0) });
 	if (CLOUD_PLUGIN)
 		await page
 			.waitForFunction(() => window.__tp.test.v1.cloudHooks?.hasCapabilityProvider?.(), null, { timeout: 30000 })

@@ -238,7 +238,10 @@ h.run(async () => {
 	);
 
 	// ---- 5. safe mode boots paused -------------------------------------------------------
-	const S = await h.setupPage(browser, 'S', { hash: '#safe' });
+	// the slow-node page above is still alive and busy: close it so the boot below has the runner to itself, and give the
+	// boot its own floor (CI red 3 times on main at this line on a slow runner boot, green on rerun)
+	await A.ctx.close().catch(() => {});
+	const S = await h.setupPage(browser, 'S', { hash: '#safe', atLeast: 180000 });
 	const paused = await S.page.evaluate(() => {
 		let v = { paused: false, reason: '' };
 		window.__tp.test.v1.flowPaused.subscribe((p) => (v = p))();

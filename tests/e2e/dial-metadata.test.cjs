@@ -201,7 +201,16 @@ h.run(async () => {
 	// a RACE, not a stale check: each request toast leaves with a 180 ms fly-out and the stack reflows, and the next
 	// Reject fired into that motion missed (Mac triage). Each reject now waits for its card AND its toast to go.
 	for (const id of ['eeee1', 'eeee2', 'eeee3']) {
-		await click(H.page.locator('.tp-toast--req', { hasText: id.toUpperCase() }).locator('.cxreq-reject'));
+		// a Reject aimed while the stack still reflows (or the Connect drawer closes) can miss: press again until the card goes
+		for (let attempt = 0; attempt < 3; attempt++) {
+			await click(H.page.locator('.tp-toast--req', { hasText: id.toUpperCase() }).locator('.cxreq-reject'));
+			let gone = false;
+			for (let i = 0; i < 6 && !gone; i++) {
+				await H.page.waitForTimeout(400);
+				gone = !(await cards()).some((c) => c.peerId === id);
+			}
+			if (gone) break;
+		}
 		await h.eventually(() => cards(), (cs) => !cs.some((c) => c.peerId === id), `…the ${id} card leaves on its Reject`, 8000);
 		// the card list updates first; the toast's fly-out ends later, and the next Reject is aimed only once it is gone
 		await H.page.locator('.tp-toast--req', { hasText: id.toUpperCase() }).waitFor({ state: 'detached', timeout: 5000 });

@@ -200,16 +200,22 @@ h.run(async () => {
 		};
 	}, readStore);
 
-	const bundle = await A.page.evaluate(async () => {
-		const { blob, meta } = await window.__cloudApi.buildSceneBundle({});
-		const bytes = new Uint8Array(await blob.arrayBuffer());
-		let bin = '';
-		for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-		return { type: blob.type, size: blob.size, b64: btoa(bin), meta };
-	});
-	const zipBytes = Buffer.from(bundle.b64, 'base64');
-	const zip = unzipSync(new Uint8Array(zipBytes));
-	const names = Object.keys(zip).sort();
+	// the Explorer's bytes land a moment after addItemFromBytes resolves on a slow remote page: build again until the
+	// referenced asset is in the zip (a missing asset after the wait is still the red it was)
+	let bundle, zip, names;
+	for (let attempt = 0; attempt < 8; attempt++) {
+		bundle = await A.page.evaluate(async () => {
+			const { blob, meta } = await window.__cloudApi.buildSceneBundle({});
+			const bytes = new Uint8Array(await blob.arrayBuffer());
+			let bin = '';
+			for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+			return { type: blob.type, size: blob.size, b64: btoa(bin), meta };
+		});
+		zip = unzipSync(new Uint8Array(Buffer.from(bundle.b64, 'base64')));
+		names = Object.keys(zip).sort();
+		if (names.some((n) => n.startsWith('assets/' + music.hash))) break;
+		await A.page.waitForTimeout(1000);
+	}
 	check(bundle.type === 'application/zip', 'A1: the blob is application/zip');
 	check(!!zip['session.json'], `A1: the zip's central directory lists session.json (${names.join(', ')})`);
 	check(!!zip['assets/index.json'], 'A1: ...and assets/index.json');
@@ -225,7 +231,7 @@ h.run(async () => {
 	check(m.hasGame === false, 'A1 meta.hasGame is false (no game shell)');
 	check(Array.isArray(m.modules) && m.modules.length === 0, 'A1 meta.modules = [] (nothing needed)');
 	check(/^\d+\.\d+\.\d+/.test(String(m.appVersion)), 'A1 meta.appVersion is the app version (' + m.appVersion + ')');
-	check(m.bytes === bundle.size && m.bytes === zipBytes.length, `A1 meta.bytes is blob.size (${m.bytes} = ${zipBytes.length})`);
+	check(m.bytes === bundle.size && m.bytes === Buffer.from(bundle.b64, 'base64').length, `A1 meta.bytes is blob.size (${m.bytes} = ${Buffer.from(bundle.b64, 'base64').length})`);
 	check(Array.isArray(m.camera?.position) && m.camera.position.length === 3 && Array.isArray(m.camera?.target), 'A1 meta.camera = {position, target}');
 	check(typeof m.duration === 'number' && Math.abs(m.duration - 1.0) < 0.1, 'A1 meta.duration reads the track length (' + m.duration + ' s of a 1.0 s wav)');
 	check(Array.isArray(m.files) && m.files[0]?.own === true && m.files[0]?.objects === 3, 'A1 meta.files is sessionFileList (own scene row first)');

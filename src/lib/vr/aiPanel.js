@@ -93,6 +93,8 @@ sttConfig.subscribe((config) => vrSttReady.set(sttReady(config)));
 /** voice-hf-vr-phones: hands-free's VR side lives in VRAiPanel (a lazy chunk; nothing of it on a boot), which sets
  * these on mount: `toggle` = the header button, `talk` = a talk-binding press (true when it cut the voice) @type {{toggle?: () => void, talk?: () => boolean}} */
 export const vrHf = {};
+/** the agent the panel talks to (null = the app's own assistant): hands-free's chat target is built in the panel */
+export const vrAiAgent = () => agentMode;
 
 /** a one-line note the panel shows for a few seconds (a refused press, a failed transcription) */
 export const vrAiNotice = writable('');

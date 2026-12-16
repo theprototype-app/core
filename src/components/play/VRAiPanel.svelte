@@ -8,7 +8,10 @@
 	import { Text } from '@threlte/extras'
 	import { vrAiPanelOpen, vrMenuHand } from '../../stores/sceneStore'
 	import { vrHovered, controllerIndexFor } from '$lib/vr/vrControls'
-	import { vrAiGroup, vrAiMessages, vrAiBusy, vrAiStatus, vrAiReady, vrSttReady, vrAiNotice, vrAiTitle, vrAiHint, mountVRAiPanel, talkBindingLabel, vrHf, askAi } from '$lib/vr/aiPanel.js'
+	import { vrAiGroup, vrAiMessages, vrAiBusy, vrAiStatus, vrAiReady, vrSttReady, vrAiNotice, vrAiTitle, vrAiHint, mountVRAiPanel, talkBindingLabel, vrHf, askAi, vrAiAgent } from '$lib/vr/aiPanel.js'
+	import { aiReady } from '$lib/ai/providers.js'
+	import { agentChatState, agentTargets, agentStatusOf, peerLabel } from '$lib/agentChat.js'
+	import { samePeer } from '$lib/agentChatCore.js'
 	import { dictation } from '$lib/ai/sttCapture.js'
 	import { speakReplies, loadSpeech } from '$lib/ai/aiState.js'
 	import { hapticPulse } from '$lib/vr/haptics.js'
@@ -70,6 +73,15 @@
 		clearTimeout(hfNoteTimer)
 		hfNoteTimer = setTimeout(() => (hfNote = ''), 6000)
 	})
+	// where a spoken turn goes now (main's 197 rule: hands-free does not start without one), the same shape as the AI
+	// window's: the agent the panel talks to, or the app's own assistant
+	function hfTarget() {
+		const id = vrAiAgent()
+		if (!id) return { agent: null, aiReady: aiReady() }
+		const row = get(agentTargets).find((t: any) => samePeer(t.id, id))
+		const st = agentStatusOf(get(agentChatState), id)
+		return { agent: { name: row?.name ?? peerLabel(id), present: !!row, muted: !!st?.muted }, aiReady: aiReady() }
+	}
 	async function hfToggle() {
 		if (!$vrAiReady) return hapticPulse(0.4, 80)
 		let m: any
@@ -85,7 +97,7 @@
 		if (view.state !== 'off') return m.stopHandsFree()
 		// the first start on this device shows what an open microphone means; a second press agrees
 		const agreed = view.ask && view.owner === 'vr'
-		await m.startHandsFree({ send: askAi, canSend: () => !get(vrAiBusy), busy: () => get(vrAiBusy), agreed, owner: 'vr' })
+		await m.startHandsFree({ send: askAi, canSend: () => !get(vrAiBusy), busy: () => get(vrAiBusy), target: hfTarget, agreed, owner: 'vr' })
 	}
 	vrHf.toggle = () => void hfToggle()
 	vrHf.talk = () => (hfMine && hfView.state === 'speaking' ? hf.stopPress() : false)

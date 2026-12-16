@@ -61,7 +61,9 @@ export default {
 								radii: { type: 'array', items: { type: 'number' }, description: 'tubes: one radius per point' },
 								closed: { type: 'boolean', description: 'tubes: join the ends' },
 								radialSegments: { type: 'integer', description: 'tubes: 3-32' },
-								force: { type: 'boolean', description: 'rebuild even though the vertices were hand-edited' }
+								force: { type: 'boolean', description: 'rebuild even though the vertices were hand-edited' },
+								recipe: { type: 'string', description: 'a parametric part (create_part): its new recipe; rebuilds in place, transform kept, one undo step' },
+								parametric: { type: 'string', enum: ['convert', 'restore'], description: 'a parametric part: convert = a plain editable mesh (recipe kept), restore = rebuild it from the kept recipe' }
 							},
 							required: ['uuid']
 						}

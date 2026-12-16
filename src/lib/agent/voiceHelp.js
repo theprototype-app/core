@@ -8,8 +8,8 @@ const CAN = /** @type {[string, string][]} */ ([
 	['update_objects', 'move, resize, recolour, rename or hide things'],
 	['delete_objects', 'delete things'],
 	['create_flow_nodes', 'make things move and react, like spinning, bouncing, following a path or opening on a click'],
-	// parametric-part-12: a flow node of the Parametric modelling module (recipe "parametric-part")
-	['create_flow_nodes', 'build parametric parts from a recipe, like a mug, a bolt or a bracket with holes'],
+	// parametric-part-12: the Parametric modelling module's parts (recipe "parametric-part")
+	['create_part', 'build parametric parts from a recipe, like a mug, a bolt or a bracket with holes'],
 	['create_behaviour', 'write small game rules'],
 	['set_physics', 'add physics like gravity, bounce and hinges, and run the simulation'],
 	['generate_mesh', 'generate a 3D model from a description'],

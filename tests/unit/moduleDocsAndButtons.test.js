@@ -3,7 +3,7 @@
 // as Inspector buttons (`where`).
 import { describe, expect, test } from 'vitest';
 import { get } from 'svelte/store';
-import { objectActionsFor } from '../../src/lib/moduleWorldItems.js';
+import { objectActionsFor, moduleAddItems, addAddItem, addItemGroups, moduleRecipeMakers, addRecipeMaker, recipeMakerFor } from '../../src/lib/moduleWorldItems.js';
 import { tabMatches } from '../../src/lib/codeTabs.js';
 
 const ws = await import('../../src/lib/codeWorkspace.js');
@@ -67,5 +67,41 @@ describe('module object actions: menu vs Inspector', () => {
 		expect(objectActionsFor(list, 'part', 'inspector').map((a) => a.key)).toEqual(['m:insp', 'm:both']);
 		expect(objectActionsFor(list, 'other', 'inspector').map((a) => a.key)).toEqual(['m:both']);
 		expect(objectActionsFor(list, 'part', 'menu').map((a) => a.key)).toEqual(['m:menu', 'm:both']);
+	});
+});
+
+describe('module Add items + recipe makers (parametric-part-12)', () => {
+	test('Add items group by their group in order; the remover takes only its own row', () => {
+		const place = () => 'made';
+		const offA = addAddItem({ key: 'pm:mug', moduleId: 'pm', id: 'mug', group: 'Parametric part', label: 'Mug', place });
+		addAddItem({ key: 'pm:bolt', moduleId: 'pm', id: 'bolt', group: 'Parametric part', label: 'Bolt', place });
+		addAddItem({ key: 'x:one', moduleId: 'x', id: 'one', group: 'Other', label: 'One', place });
+		// the same key replaces, never doubles
+		addAddItem({ key: 'pm:bolt', moduleId: 'pm', id: 'bolt', group: 'Parametric part', label: 'Bolt 2', place });
+		const groups = addItemGroups(get(moduleAddItems));
+		expect(groups.map((g) => [g.group, g.items.map((i) => i.label)])).toEqual([
+			['Parametric part', ['Mug', 'Bolt 2']],
+			['Other', ['One']]
+		]);
+		offA();
+		expect(get(moduleAddItems).map((i) => i.key)).toEqual(['x:one', 'pm:bolt']);
+		moduleAddItems.set([]);
+	});
+
+	test('one maker per module; by stamp or the first one; the remover takes only its own', () => {
+		const a = { moduleId: 'pm', label: 'A', create: async () => ({ uuid: 'u' }), edit: async () => ({}) };
+		const b = { moduleId: 'other', label: 'B', create: async () => ({}), edit: async () => ({}) };
+		addRecipeMaker(a);
+		const offB = addRecipeMaker(b);
+		const a2 = { ...a, label: 'A2' };
+		const offA2 = addRecipeMaker(a2);
+		expect(get(moduleRecipeMakers).length).toBe(2);
+		expect(recipeMakerFor(get(moduleRecipeMakers), 'pm')?.label).toBe('A2');
+		expect(recipeMakerFor(get(moduleRecipeMakers))?.moduleId).toBe('other');
+		expect(recipeMakerFor(get(moduleRecipeMakers), 'nope')).toBeNull();
+		offB();
+		expect(recipeMakerFor(get(moduleRecipeMakers))?.label).toBe('A2');
+		offA2();
+		expect(get(moduleRecipeMakers)).toEqual([]);
 	});
 });

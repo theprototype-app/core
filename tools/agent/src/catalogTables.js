@@ -43,6 +43,10 @@ export const TOOL_ANNOTATIONS = freeze({
 		"title": "Sweep a profile along a path, or loft through sections",
 		"destructive": false
 	},
+	"create_part": {
+		"title": "Make a parametric part",
+		"destructive": false
+	},
 	"set_geometry": {
 		"title": "Reshape objects",
 		"destructive": true
@@ -683,6 +687,7 @@ export const ACTION_BRIEF = freeze({
 	"create_path": "A Path object, a ROUTE and not a visible shape: guards patrol it, animals wander it, a camera rides it; points are WORLD positions (each may wait, set a speed, jump or fire an event); walkers = object uuids that walk it at once.",
 	"create_vector": "A FLAT 2D vector shape standing in the scene (a star, a logo; a solid with depth is extrude): kind rect / ellipse / star / polygon, path = your own outline, or svg = an SVG file as text; fill, stroke, depth.",
 	"create_loft": "mode sweep = a profile (a circle, a square, any vector shape) carried along a path (a rail, a moulding, a twisted column), loft = a surface through sections (a vase through rings); shapes in the scene by uuid or numbers; params editable later. Answers with checks in words.",
+	"create_part": "A PARAMETRIC part from a short recipe (a mug, a bolt, a bracket, a frame): \"cyl 0.4 0.9 | cut cyl 0.35 0.9 at 0 0.08 0 | bevel 0.01 3\"; a real object you can move, change later with set_geometry {uuid, recipe}. Needs the Parametric modelling module.",
 	"create_shape.from_image": "Trace a reference image: kind trace, on, trace {at}.",
 	"create_shapes": "Up to 50 shapes in ONE call and ONE undo step: shapes = [{action: \"mesh\", mesh: {…}}, {action: \"lathe\", lathe: {…}}, …], action one of lathe, tube, extrude, mesh. One wrong entry makes nothing.",
 	"set_geometry": "Reshape objects in place (uuid, transform, material and flows kept): a primitive's params (the keys list_scene shows under geometry) or its TYPE (box → Cylinder). A hand-edited mesh needs force: true.",

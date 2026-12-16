@@ -298,21 +298,22 @@ export const RECIPES = [
 		]
 	},
 	{
-		// parametric-part-12: the Parametric modelling module's node (the agent found it only when told)
+		// parametric-part-12: the Parametric modelling module's parts (the agent found the 1.1 node only when told)
 		name: 'parametric-part',
-		// its node type is a module's (Parametric modelling), not built in
+		// made by a module (Parametric modelling), not built in
 		module: 'parametric-modelling',
 		when: 'a solid part with exact sizes, holes, bevels or a shell (a mug, a bolt, a pipe, a frame, a table leg): a real object rebuilt from a recipe',
 		rule: false,
 		steps: [
 			{
-				call: 'create_flow_nodes',
-				args: { graph: 'scene', text: code('m = parametricpart {name: "Mug", recipe: "cyl 0.4 0.9 48 | union torus 0.22 0.05 rot 90 0 0 at 0.45 0 0 | cut cyl 0.35 0.9 48 at 0 0.08 0"}') },
-				note: 'needs the Parametric modelling module (Modules). Recipes are Y-up: a shape (box w h d, sphere r, cyl r h, cone r1 r2 h, torus R r, pipe ro ri h) with at x y z / rot x y z, then steps after |: bevel w [segs], shell t, cut|union|intersect <shape>, move, rotate, scale, mirror, array, subsurf n [crease], unwrap, decimate keep; also inset w, mirror x|y|z, array n dx dy dz, cyl/cone axis word x|y|z. Code with ( ) is raw Sculta script, Z-up'
+				call: 'create_part',
+				args: { name: 'Mug', recipe: 'cyl 0.4 0.9 48 | union torus 0.22 0.05 rot 90 0 0 at 0.45 0 0 | cut cyl 0.35 0.9 48 at 0 0.08 0', position: [0, 0, 0] },
+				note: 'needs the Parametric modelling module (Modules). Recipes are Y-up: a shape (box w h d, sphere r, cyl r h, cone r1 r2 h, torus R r, pipe ro ri h) with at x y z / rot x y z, then steps after |: bevel w [segs], shell t, cut|union|intersect <shape>, move, rotate, scale, mirror x|y|z, array n dx dy dz, subsurf n [crease], unwrap, decimate keep, inset w; cyl/cone axis word x|y|z. Code with ( ) is raw Sculta script, Z-up. template: mug | bolt | pipe | frame | table leg | blank box instead of recipe'
 			},
-			'the node places the part ONCE as a real object (data.part = its uuid, bottom on the floor at data.at); move it with update_objects like any object. data.status: triangles, closed or NOT closed, size and world bounds: check it there, no screenshot needed',
-			{ call: 'update_flow_nodes', args: { graph: 'scene', updates: [{ id: '<m id>', data: { recipe: 'cyl 0.45 1 48 | cut cyl 0.4 1 48 at 0 0.08 0' } }] }, note: 'a recipe change rebuilds the same object in place (same uuid and transform), one undo step' },
-			'data {convert: true} makes it a normal editable mesh (the recipe stays with it); data {restore: true} rebuilds it from the recipe. Exports (STEP, 3MF, STL) are the person\'s Inspector buttons',
+			'the answer has the uuid and a status: triangles, closed or NOT closed, size and world bounds (check it there, no screenshot needed). It is a real object: move it with update_objects, paint it, list_scene shows it with its recipe',
+			{ call: 'set_geometry', args: { updates: [{ uuid: '<part uuid>', recipe: 'cyl 0.45 1 48 | cut cyl 0.4 1 48 at 0 0.08 0' }] }, note: 'rebuilds the same object in place (same uuid and transform), one undo step' },
+			'set_geometry {uuid, parametric: "convert"} makes it a normal editable mesh (the recipe stays with it); "restore" rebuilds it from the recipe. Exports (STEP, 3MF, STL) are the person\'s Inspector buttons',
+			'at play time a Set part value node changes one number of a part\'s recipe (a lid opening, a bar growing): create_flow_nodes "s = setpartvalue {part: \"<uuid>\", index: 1, value: 0.5}" fed by a trigger',
 			'templates: bolt "cyl 0.18 0.12 6 | bevel 0.01 | move 0 0.56 0 | union cyl 0.08 1 24", pipe "pipe 0.3 0.25 2 | rotate 0 0 90", frame "box 1 1.4 0.06 | cut box 0.8 1.2 0.2 | bevel 0.01 2", table leg "cone 0.05 0.035 0.72 24 | union box 0.14 0.06 0.14 at 0 0.33 0"'
 		]
 	}

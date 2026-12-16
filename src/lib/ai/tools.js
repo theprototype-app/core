@@ -231,6 +231,10 @@ function describeObject(object) {
  * @param {any} object @returns {any}
  */
 function geometrySummary(object) {
+	// parametric-part-12: a part a module builds from a recipe (create_part): its recipe, set_geometry {recipe} changes it
+	const mm = object.userData?.moduleModel;
+	if (mm && typeof mm.data?.recipe === 'string')
+		return { type: 'recipe', module: String(mm.module).slice(0, 40), recipe: mm.data.recipe.slice(0, 400), ...(mm.data.converted ? { converted: true } : {}) };
 	const gp = object.userData?.geometryParams;
 	if (!gp?.gtype || !gp.params) return null;
 	const spec = geometrySpec(gp.gtype);
@@ -1842,6 +1846,7 @@ async function dispatchCases(name, args, opts, rawName, physics) {
 		case 'extrude_shape':
 		case 'edit_mesh':
 		case 'create_mesh':
+		case 'create_part':
 		case 'create_shapes':
 		case 'update_mesh':
 		case 'duplicate': // diorama2 item 8

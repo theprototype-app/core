@@ -3,6 +3,7 @@ import { selectedObject } from '../stores/sceneStore';
 import { peers, meshGenModalOpen, showSidebar, inspectorClose } from '../stores/appStore';
 import { sceneCommand } from './commandsHandler.svelte';
 import { primitivesCatalog } from './primitivesCatalog';
+import { moduleAddItems, addItemGroups } from './moduleWorldItems.js';
 import { meshGenReady } from './ai/meshProviders';
 import { featureStatus } from './tools/toolStatus.js';
 import { explainMissing } from './tools/toolLinks.js'; // 59 T5
@@ -95,6 +96,11 @@ export function buildAddChildren(pointOf) {
 				label: item.label,
 				action: () => spawnAtPoint(item.command, pointOf())
 			}))
+		})),
+		// parametric-part-12: a module's Add items (api.registerAddItem), one group per module
+		...addItemGroups(get(moduleAddItems)).map((g) => ({
+			label: g.group,
+			children: g.items.map((item) => ({ label: item.label, tooltip: item.tooltip, action: () => item.place(pointOf()) }))
 		})),
 		{ label: 'Group', tooltip: 'Create an empty group', action: () => spawnAtPoint('/group New', null) },
 		// 64 D1: flat vector shapes (a toJSON create, never /create — the record carries the colours; a lazy chunk)

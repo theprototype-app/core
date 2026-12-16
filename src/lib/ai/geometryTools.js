@@ -21,6 +21,7 @@ import { checksFor } from './loftTools.js'; // 108 M3: the result in words
 import { parentTarget } from './parentTarget.js';
 import { refProblem } from './objectRefScene.js';
 import { get } from 'svelte/store';
+import { moduleRecipeMakers, recipeMakerFor } from '../moduleWorldItems.js'; // parametric-part-12
 import { aiAutoUnwrap, readAutoUnwrapOff } from './providers.js'; // fw-mesh-features stage 4: auto unwrap of created meshes
 import * as THREE from 'three';
 import { objectsGroup, pokeScene, isLocked, isVRMode, globalRenderer, TControls, marqueeRect } from '../../stores/sceneStore.js';
@@ -72,7 +73,7 @@ import { partsSummary, suggestParts } from './meshPartsCore.js';
 import { aiTool } from '../agent/catalog/index.js';
 
 /** the tool names this module answers */
-export const GEOMETRY_TOOL_NAMES = ['set_geometry', 'create_lathe', 'create_tube', 'extrude_shape', 'edit_mesh', 'create_mesh', 'create_shapes', 'update_mesh', 'duplicate', 'align_objects', 'boolean_objects', 'convert_to_mesh'];
+export const GEOMETRY_TOOL_NAMES = ['set_geometry', 'create_lathe', 'create_tube', 'extrude_shape', 'edit_mesh', 'create_mesh', 'create_shapes', 'update_mesh', 'duplicate', 'align_objects', 'boolean_objects', 'convert_to_mesh', 'create_part'];
 
 /** how many objects one set_geometry call reshapes, and ops one edit_mesh call runs */
 const MAX_UPDATES = 100;
@@ -216,6 +217,47 @@ function shapeOf(object) {
 	return out;
 }
 
+// ---- parametric-part-12: parts a module builds from a recipe (api.registerRecipeMaker) ---------------
+
+const NO_MAKER = 'parametric parts need the Parametric modelling module: ask the person to turn it on in Modules';
+
+/** the module's answer, kept to plain short fields @param {any} res @param {string} [uuid] */
+function makerAnswer(res, uuid) {
+	if (!res || typeof res !== 'object') return { ...(uuid ? { uuid } : {}), error: 'the module gave no answer' };
+	if (res.error) return { ...(uuid ? { uuid } : {}), error: String(res.error?.message ?? res.error).slice(0, 300) };
+	return { uuid: String(res.uuid ?? uuid ?? ''), ...(res.status ? { status: String(res.status).slice(0, 400) } : {}), ...(res.recipe ? { recipe: String(res.recipe).slice(0, 2000) } : {}) };
+}
+
+/** @param {any} args */
+async function createPartTool(args) {
+	const maker = recipeMakerFor(get(moduleRecipeMakers));
+	if (!maker) return { error: NO_MAKER };
+	const recipe = typeof args?.recipe === 'string' ? args.recipe.slice(0, 4000) : '';
+	const template = typeof args?.template === 'string' ? args.template : '';
+	if (!recipe.trim() && !template) return { error: 'recipe: a recipe like "box 1 0.5 1 | bevel 0.05 3", or template' };
+	const pos = args?.position;
+	if (pos !== undefined && !(Array.isArray(pos) && pos.length === 3 && pos.every((v) => Number.isFinite(Number(v)))))
+		return { error: 'position: [x, y, z]' };
+	try {
+		return makerAnswer(await maker.create({ recipe, ...(template ? { template } : {}), ...(args?.name ? { name: String(args.name).slice(0, 80) } : {}), ...(pos ? { position: pos.map(Number) } : {}) }));
+	} catch (e) {
+		return { error: String(/** @type {any} */ (e)?.message ?? e).slice(0, 300) };
+	}
+}
+
+/** set_geometry {recipe | parametric} on a module's part @param {string} uuid @param {string} moduleId @param {any} u */
+async function recipeEdit(uuid, moduleId, u) {
+	const maker = recipeMakerFor(get(moduleRecipeMakers), moduleId);
+	if (!maker) return { uuid, error: 'made by the ' + moduleId.slice(0, 40) + ' module, which is not on here: ' + NO_MAKER };
+	if (u.parametric !== undefined && u.parametric !== 'convert' && u.parametric !== 'restore') return { uuid, error: 'parametric: "convert" or "restore"' };
+	if (u.recipe !== undefined && typeof u.recipe !== 'string') return { uuid, error: 'recipe: a string' };
+	try {
+		return makerAnswer(await maker.edit(uuid, { ...(u.recipe !== undefined ? { recipe: u.recipe.slice(0, 4000) } : {}), ...(u.parametric ? { parametric: u.parametric } : {}) }), uuid);
+	} catch (e) {
+		return { uuid, error: String(/** @type {any} */ (e)?.message ?? e).slice(0, 300) };
+	}
+}
+
 // ---- G1 set_geometry -----------------------------------------------------------------------------
 
 /** @param {any} u @returns {Promise<any>} */
@@ -227,10 +269,14 @@ async function setGeometryOne(u) {
 	if (lock) return { uuid, skipped: lock };
 	// 64-text TX7: a text's shape IS its record (words, font, depth, bevel …) — textTools edits it
 	if (object.userData?.textPath) return await (await import('./textTools.js')).setTextOne(uuid, u.params);
-	// parametric-part-12: a module's model (api.placeModel) is rebuilt by its module, not reshaped here
+	// parametric-part-12: a module's model (api.placeModel) is rebuilt by its module (api.registerRecipeMaker)
 	const madeBy = object.userData?.moduleModel?.module;
+	if (madeBy && (u?.recipe !== undefined || u?.parametric !== undefined))
+		return await recipeEdit(uuid, String(madeBy), u);
 	if (madeBy && !object.userData.moduleModel.data?.converted)
-		return { uuid, error: 'made by the ' + String(madeBy).slice(0, 40) + ' module: change it there, e.g. a parametric part\'s recipe with update_flow_nodes on the node whose data.part is this uuid (it rebuilds in place); edit_mesh changes the mesh itself' };
+		return { uuid, error: 'made by the ' + String(madeBy).slice(0, 40) + ' module: set_geometry {uuid, recipe} rebuilds a parametric part in place; edit_mesh changes the mesh itself' };
+	if (u?.recipe !== undefined || u?.parametric !== undefined)
+		return { uuid, error: 'recipe / parametric: only for a parametric part (create_part)' };
 	if (!object.geometry || !object.isMesh) return { uuid, error: 'not a mesh — set_geometry reshapes primitives, lathes, tubes and extrusions' };
 	// a spline tube: its record is the shape (57.1), edited through the spline path
 	if (object.userData?.spline?.points?.length) return await setSplineShape(uuid, object, u);
@@ -2740,6 +2786,8 @@ export async function geometryTool(name, args, createBase, opts) {
 			}
 		case 'create_mesh':
 			return createMeshTool(args ?? {});
+		case 'create_part':
+			return createPartTool(args ?? {});
 		case 'create_shapes':
 			return createShapesTool(args ?? {}, createBase);
 		case 'update_mesh':
@@ -2772,6 +2820,7 @@ export const GEOMETRY_AI_TOOLS = [
 	aiTool('boolean_objects'),
 	aiTool('convert_to_mesh'),
 	aiTool('create_mesh'),
+	aiTool('create_part'),
 	aiTool('duplicate'),
 	aiTool('update_mesh'),
 	aiTool('create_shapes')

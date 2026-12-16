@@ -16,6 +16,8 @@
 //   isExport()                      an exported game (debug views must never draw there).
 //   registerViewToggle(spec)        a row in the viewport menu's View submenu (LOCAL state).
 //   registerObjectAction(spec)      a row in the object menu + a UI-less `apply` for the agent tools.
+//   registerAddItem(spec)           a row in the Add menu (module group): place(point) makes the object.
+//   registerRecipeMaker(spec)       objects from a text recipe: the agent's create_part / set_geometry {recipe}.
 
 import * as THREE from 'three';
 import { get } from 'svelte/store';
@@ -23,7 +25,7 @@ import { objectsGroup, globalScene, globalCamera } from '../../stores/sceneStore
 import { peers, peerPlayModes } from '../../stores/appStore';
 import { pathOf, pathObjectsIn } from '../path/pathRuntime.js';
 import { exportMode } from '../export/exportBoot.js';
-import { addViewToggle, addObjectAction } from '../moduleWorldItems.js';
+import { addViewToggle, addObjectAction, addAddItem, addRecipeMaker } from '../moduleWorldItems.js';
 
 /** `api.colliderGeometry` — the reader lives in a lazy chunk (gameWorldColliders.js)
  * @param {{exclude?: string[], maxTriangles?: number, signatureOnly?: boolean}} [opts] */
@@ -64,7 +66,7 @@ function players() {
 
 /** @param {import('./context.js').SdkContext} ctx */
 export function sdkGameWorld(ctx) {
-	const { moduleId, onDispose } = ctx;
+	const { moduleId, moduleName, onDispose } = ctx;
 	return {
 		/** 61-nav: 78's Path objects, read through pathOf (F9) — `{uuid, name, points: [{pos (WORLD), …extras}], closed, mode,
 		 * speed, length, period, poseAt(t, {start, offset}), eventsBetween(a, b, o)}` or null. */
@@ -155,6 +157,47 @@ export function sdkGameWorld(ctx) {
 			});
 			onDispose(off, 'objectAction', { key: 'objectAction:' + key });
 			return key;
+		},
+		/**
+		 * A row in the Add menu (the viewport's Add ▸ and the Add search box), under `group` (default
+		 * the module's name): `place(point)` makes the object; `point` is where the menu was opened
+		 * ([x, y, z]) or null. The key is `<moduleId>:<id>`.
+		 * @param {{id: string, label: string, group?: string, tooltip?: string, place: (point: number[] | null) => any}} spec
+		 * @returns {string}
+		 */
+		registerAddItem(spec) {
+			if (typeof spec?.place !== 'function') throw new Error('registerAddItem: place(point) is required');
+			const id = String(spec?.id ?? 'item');
+			const key = moduleId + ':' + id;
+			const off = addAddItem({
+				key,
+				moduleId,
+				id,
+				group: String(spec?.group ?? moduleName ?? moduleId).slice(0, 60),
+				label: String(spec?.label ?? id).slice(0, 60),
+				tooltip: spec?.tooltip ? String(spec.tooltip).slice(0, 200) : '',
+				place: (point) => spec.place(Array.isArray(point) ? point.slice(0, 3).map(Number) : null)
+			});
+			onDispose(off, 'addItem', { key: 'addItem:' + key });
+			return key;
+		},
+		/**
+		 * Objects made from a text recipe. The agent's create_part calls `create({recipe, name?,
+		 * position?, template?})`; set_geometry {uuid, recipe} or {uuid, parametric: 'convert' |
+		 * 'restore'} on an object THIS module stamped (api.placeModel {data}) calls `edit(uuid, spec)`.
+		 * Both answer {uuid?, status?} or {error}. One per module.
+		 * @param {{create: (spec: any) => Promise<any>, edit: (uuid: string, spec: any) => Promise<any>}} spec
+		 */
+		registerRecipeMaker(spec) {
+			if (typeof spec?.create !== 'function' || typeof spec?.edit !== 'function')
+				throw new Error('registerRecipeMaker: create(spec) and edit(uuid, spec) are required');
+			const off = addRecipeMaker({
+				moduleId,
+				label: String(moduleName ?? moduleId).slice(0, 60),
+				create: (s) => spec.create(s),
+				edit: (uuid, s) => spec.edit(uuid, s)
+			});
+			onDispose(off, 'recipeMaker', { key: 'recipeMaker:' + moduleId });
 		}
 	};
 }
@@ -168,5 +211,7 @@ sdkGameWorld.surface = {
 	players: 'read',
 	isExport: 'read',
 	registerViewToggle: 'registers',
-	registerObjectAction: 'registers'
+	registerObjectAction: 'registers',
+	registerAddItem: 'registers',
+	registerRecipeMaker: 'registers'
 };

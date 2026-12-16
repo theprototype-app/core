@@ -672,7 +672,8 @@ export function tickPlayInteract(delta, camera) {
 						uuid: grab.object.uuid,
 						pos: grab.object.position.toArray(),
 						rot: [grab.object.rotation.x, grab.object.rotation.y, grab.object.rotation.z],
-						scale: grab.object.scale.toArray()
+						scale: grab.object.scale.toArray(),
+						held: true // SR2: peers draw our avatar over it while the stream lasts (remoteHolds.js)
 					},
 					{ fast: true }
 				);

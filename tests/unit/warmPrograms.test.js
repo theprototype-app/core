@@ -158,14 +158,14 @@ describe('warmPrograms (joiner-avatar-precompile)', () => {
 		await warmAvatar(r, pre, cam, scene, fade);
 		expect(calls).toEqual([]);
 	});
-	it('warmLockStand compiles a box helper and a sprite with the flags of the holder avatar LockHighlights draws', async () => {
+	it('warmLockStand compiles a box helper and a sprite with the flags of the holder avatar LockHighlights and GrabIndicators draw (holderAvatar.js)', async () => {
 		const r = fakeRenderer();
 		const scene = new THREE.Scene();
 		setTimeout(() => frame(scene, null), 0);
 		const res = await warmLockStand(r, cam, scene);
 		expect(res.programs).toBe(2);
 		const flags = '{ map: tex, depthTest: false, depthWrite: false, sizeAttenuation: false, transparent: true }';
-		for (const f of ['src/components/LockHighlights.svelte', 'src/lib/render/warm.js']) {
+		for (const f of ['src/lib/holderAvatar.js', 'src/lib/render/warm.js']) {
 			const src = readFileSync(f, 'utf8');
 			expect(src, f).toContain('new THREE.SpriteMaterial(' + flags + ')');
 			expect(src, f).toContain('tex.colorSpace = THREE.SRGBColorSpace');

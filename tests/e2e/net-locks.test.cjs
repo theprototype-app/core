@@ -105,5 +105,52 @@ h.run(async () => {
 		'B still sees A after C drops'
 	);
 
+	// ---- SR2 (2.0.2): the grab indicator, host-independent (throw-peer's carry needs a local GPU slot)
+	console.log('\n=== SR2. the grab indicator follows a peer\'s held stream ===');
+	const grabAvatars = (p) =>
+		p.page.evaluate(() => {
+			let scene;
+			window.__tp.test.v1.globalScene.subscribe((s) => (scene = s))();
+			const g = scene?.getObjectByName('grab-indicators');
+			return { group: !!g, avatars: (g?.children ?? []).filter((c) => c.name === 'grab-avatar').map((c) => c.userData.grabAvatar) };
+		});
+	/** B streams `move` of the box for `ms` at 20 Hz, `held` as asked (what a carry sends) */
+	const stream = (held, ms) =>
+		B.page.evaluate(
+			({ u, held, ms }) =>
+				new Promise((resolve) => {
+					let pc;
+					window.__tp.test.v1.peers.subscribe((p) => (pc = p))();
+					let x = 0;
+					const t = setInterval(() => {
+						x += 0.02;
+						pc.send({ type: 'move', uuid: u, pos: [x, 0.5, 0], rot: [0, 0, 0], scale: [1, 1, 1], ...(held ? { held: true } : {}) }, { fast: true });
+					}, 50);
+					setTimeout(() => (clearInterval(t), resolve(true)), ms);
+				}),
+			{ u: uuid, held, ms }
+		);
+	// B still holds the lock: A's lock box already shows B there, so no second avatar
+	const whileLocked = stream(true, 1500);
+	await A.page.waitForTimeout(700);
+	const lockedView = await grabAvatars(A);
+	h.check(lockedView.group && lockedView.avatars.length === 0, `SR2.1 no grab avatar where A's lock box already shows B (${JSON.stringify(lockedView)})`);
+	await whileLocked;
+	await B.page.evaluate(() => window.__tp.test.v1.objectActions.deselectObject());
+	await h.eventually(() => locksOn(A), (l) => !l.some((x) => x[1] === uuid), "SR2.2 (premise) B let go of the box's lock");
+	const carrying = stream(true, 1500);
+	await h.eventually(() => grabAvatars(A), (v) => v.avatars.length === 1, 'SR2.3 A shows ONE grab avatar while B streams the box held');
+	const shown = await grabAvatars(A); // h.eventually returns no value
+	h.check(shown?.avatars[0] === B.id, `SR2.4 ...and it is B's (${shown?.avatars[0]})`);
+	h.check((await grabAvatars(B)).avatars.length === 0, 'SR2.5 B draws none over its own carry');
+	await carrying;
+	await stream(false, 200); // the release pose: not held
+	await h.eventually(() => grabAvatars(A), (v) => v.avatars.length === 0, "SR2.6 B's un-held pose ends the indicator on A");
+	await stream(true, 500);
+	await h.eventually(() => grabAvatars(A), (v) => v.avatars.length === 1, 'SR2.7 (premise) shown again for a new held stream');
+	const t0 = Date.now();
+	await h.eventually(() => grabAvatars(A), (v) => v.avatars.length === 0, 'SR2.8 a held stream that just stops ends the indicator by itself');
+	h.check(Date.now() - t0 < 3000, `SR2.9 ...within the hold timeout plus a frame or two (${Date.now() - t0} ms)`);
+
 	await h.finish(browser);
 });

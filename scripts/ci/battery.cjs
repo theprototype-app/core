@@ -391,6 +391,12 @@ async function run(argv) {
 			const last = quarantinedChecks.length ? 'quarantined: ' + quarantinedChecks.join(' | ').slice(0, 140) : r.last;
 			results.push({ name, status, required, rc: r.rc, secs: r.secs, retrySecs, pass: r.pass, fail: r.fail, last, shard, minFps: r.minFps, slow: r.slow, slowWaits: r.slowWaits });
 			save();
+			// a red (or a flaky first run) says how long each page took to boot: the CI log otherwise shows only the
+			// summary line, and a boot-cap miss (script-guard, 78 s of 90 s) cannot be told from a slow runner
+			if (status !== 'pass') {
+				const boots = String(r.text || '').split('\n').filter((l) => l.startsWith('[helpers] boot'));
+				for (const l of boots.slice(0, 12)) console.log(`  ${name} ${l}`);
+			}
 			if (status === 'pass' || status === 'flaky' || status === 'quarantined') fs.rmSync(path.join(out, 'evidence', name), { recursive: true, force: true });
 			console.log(`${name} ${status}${required ? '' : ' (optional)'} rc=${r.rc} pass~${r.pass} fail~${r.fail} ${r.secs}s${retrySecs ? ` retry ${retrySecs}s` : ''}${slowRunner(r)}${r.slowWaits ? ` slow-waits=${r.slowWaits}` : ''} :: ${last}`);
 		}

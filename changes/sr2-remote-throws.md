@@ -1,2 +1,0 @@
-- **Smoother throws on other people's screens**: a thrown object keeps flying through a late network update instead of stopping for a moment, then settles exactly where it landed.
-- **See who is carrying what**: while someone else carries an object (Play grab, Interact carry, VR grip), their avatar dot floats over it, in Play too.

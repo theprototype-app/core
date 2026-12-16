@@ -1,1 +1,0 @@
-- **Steadier end-to-end tests**: a sweep of tests that went red only on a slow page, with no change to the app. The Reject press in the join-request test, the box-settling read in the ground-bounds test, the scene-bundle asset check, the inspector drag-scrub read and the save-project Ctrl+S / burger Save steps now wait for what they check, instead of reading after a fixed delay.

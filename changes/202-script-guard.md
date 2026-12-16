@@ -1,1 +1,0 @@
-- **Steadier script-guard smoke test**: the safe-mode page now boots after the slow-script page is closed, with its own boot wait, so a slow CI runner no longer fails it. The test helper also honours a suite's own boot floor.

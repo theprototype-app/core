@@ -1,1 +1,0 @@
-- **Drop a sky on the scene and it becomes the sky**: an HDRI dragged from the Explorer onto the viewport now lights the scene at once. A 2:1 PNG or WebP picture dropped on empty space asks whether it is a 360 photo: Use as sky, or Place as picture. Other images still become a picture.

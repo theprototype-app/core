@@ -6,6 +6,19 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 2.1.0 — Start points, fly mode and module models
+
+- **Starts by rule**: mark any object as a start point (right-click > Start point, with a team from 1 to 8) and choose how players start in Configure Scene > Play: ring (around the start, as before), slots (one start point each, in order), random (every screen in a session agrees) or team (each team on its own points, 2 to 8 teams). A player who falls out of the world goes back to their start; switch it off in the same rows. Game logic can set starts too: kit.starts sets the start rule, a player's team and a player's own start, and respawns a player, as behaviour calls and flow nodes.
+- **Fly mode (Shift+F)**: press Shift+F in the viewport to fly the editor camera. The mouse looks (the pointer is locked), W A S D move, Q and E go down and up, the wheel sets the speed and a small chip shows it. Shift+F, Enter or Esc leave and keep the view.
+- **Drop a sky on the scene and it becomes the sky**: an HDRI dragged from the Explorer onto the viewport now lights the scene at once. A 2:1 PNG or WebP picture dropped on empty space asks whether it is a 360 photo: Use as sky, or Place as picture. Other images still become a picture.
+- **Smoother throws on other people's screens**: a thrown object keeps flying through a late network update instead of stopping for a moment, then settles exactly where it landed.
+- **See who is carrying what**: while someone else carries an object (Play grab, Interact carry, VR grip), their avatar dot floats over it, in Play too.
+- **Modules can place a model they made**: `api.placeModel(bytes, {name, at})` puts a module-built `.glb` in the shared scene the same way a dropped `.glb` lands (peers receive the mesh, it saves with the scene, one undo step). The Sculpt part module in the modules repo uses it.
+- **Live controls on module nodes**: a module node can show controls made from its own data in the node Properties panel (for example one slider per number in a recipe). A slider previews while you drag and is one undo step when you let go. Module SDK: `api.flow.setNodeData(id, patch, {history: false})` writes a module's own bookkeeping on one of its own nodes without an undo step.
+- **The assistant can add a loaded module's nodes**: node types from modules you have loaded are listed for the assistant (under "From loaded modules") and accepted by its flow edits, the same nodes you can place from the palette. describe_node_types gives a loaded module node its author's doc as one short line, marked as module text.
+- **AI**: `game_setup {action: 'spawn'}` takes `points` (objects to mark, with team and order), `rule`, `teams` and `fall`; `set_look {action: 'environment'}` reads them back.
+- **Under the hood**: the Music nodes keep their behaviour in their own definitions, 18 short end-to-end suites are folded into four family suites, a sweep of tests that went red only on a slow page now wait for what they check, the script-guard smoke test boots its safe-mode page on its own, and CI logs list page boot times for a red suite. No change to scenes or players.
+
 ## 2.0.2 — Help where you configure the scene
 
 - **Help links on Configure Scene sections**: Environment, Lights, Scene look, Layers, Levels, Physics, Music, Grid and Snapping (and the object Physics and LOD sections) show a small (i) at the end of the header that opens the matching docs section in a new tab.

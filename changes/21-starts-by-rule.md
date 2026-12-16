@@ -1,3 +1,0 @@
-- **Starts by rule**: mark any object as a start point (right-click > Start point, with a team from 1 to 8) and choose how players start in Configure Scene > Play: ring (around the start, as before), slots (one start point each, in order), random (every screen in a session agrees) or team (each team on its own points, 2 to 8 teams). A player who falls out of the world goes back to their start; switch it off in the same rows.
-- **Game logic can set starts too**: kit.starts sets the start rule, a player's team and a player's own start, and respawns a player, as behaviour calls and flow nodes.
-- **AI**: `game_setup {action: 'spawn'}` takes `points` (objects to mark, with team and order), `rule`, `teams` and `fall`; `set_look {action: 'environment'}` reads them back.

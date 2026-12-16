@@ -19,6 +19,7 @@ import {
 } from './animatedImports';
 import { sendObjects, sendObject } from './commandsHandler.svelte';
 import { parseModelFile } from './fileHandler.svelte';
+import { dropModuleStamps } from './moduleWorldItems.js'; // pp12
 import { parseGltfSceneSafe } from './ktx2Twins';
 import { simulating, physicsShapeChanged } from './physics';
 import { isGlb, transformRootNodes, appendAnimations } from './glbEdit';
@@ -430,6 +431,7 @@ export async function replaceModelFromFile(uuid, file, opts = {}) {
 	let parsed;
 	try {
 		parsed = await parseReplacement(file, extension, opts.companions ?? []);
+		dropModuleStamps(parsed?.root); // pp12: a Replace from a file drops the stamp (the file's own too)
 	} catch (error) {
 		console.error('Replace model: could not read the file', error);
 		showToast('Could not read ' + (file?.name ?? 'that file') + '. The file may be corrupt or an unsupported version.');

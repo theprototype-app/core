@@ -1571,8 +1571,13 @@ api.modelData(uuid);  // your own data (a copy), or null for an object you did n
 ```
 
 `replaceModel` refuses an object another module stamped, one a peer is holding, and any object while a
-simulation runs; `history: false` skips the undo entry (when your own step already holds one). A Replace
-from a file drops the stamp. A peer without your module sees the latest mesh as a plain model.
+simulation runs; `history: false` skips the undo entry (when your own step already holds one). A model
+file never brings a stamp: a Replace from a file and a dropped or imported model file drop it (an object
+you placed and someone round-trips through Blender comes back as a plain model). A peer without your
+module sees the latest mesh as a plain model.
+
+The stamp is not a proof of ownership: a saved scene or a peer can carry it, with any `data`. Treat
+`modelData` as input (cap and validate it) before you build from it.
 
 **Inspector buttons, Code documents, Add rows, recipe makers (2.x).**
 

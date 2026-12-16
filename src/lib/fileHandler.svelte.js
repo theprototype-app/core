@@ -1,4 +1,5 @@
 import { embeddedOnlyManager, checkFbx, refusal, checkStl, checkGltf } from './loadGuard.js';
+import { dropModuleStamps } from './moduleWorldItems.js'; // pp12: a model file never brings a module's stamp
 import { addProvenance } from '$lib/provenance';
 import { lockMessage } from './lockHeld';
 import { APP_VERSION } from '$lib/version';
@@ -993,6 +994,8 @@ export async function importFile(file, name, ext, position, extras, opts = {}) {
 	let parsed;
 	try {
 		parsed = await parseModelFile(file, extension, extras);
+		dropModuleStamps(parsed?.root);
+		dropModuleStamps(parsed?.animated?.result?.scene);
 	} catch (error) {
 		console.error('Error importing file:', error);
 		showToast('Could not import ' + (name ?? file.name ?? 'file') + '. The file may be corrupt or an unsupported version');

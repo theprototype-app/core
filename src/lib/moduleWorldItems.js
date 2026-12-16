@@ -109,5 +109,17 @@ export function addRecipeMaker(entry) {
 /** the maker for a module (the stamp on an object), or with no id the first one registered
  * @param {RecipeMaker[]} list @param {string} [moduleId] */
 export function recipeMakerFor(list, moduleId) {
-	return (moduleId ? list.find((m) => m.moduleId === moduleId) : list[0]) ?? null;
+	// pp12: no id (create_part) = the Parametric modelling module's maker when it is on, else the first one
+	return (moduleId ? list.find((m) => m.moduleId === moduleId) : (list.find((m) => m.moduleId === 'parametric-modelling') ?? list[0])) ?? null;
+}
+
+/**
+ * pp12: a model file never brings a module's stamp (`userData.moduleModel`, api.placeModel): only the
+ * module's own placeModel / replaceModel write it (a saved scene and a peer's sync keep theirs).
+ * @param {any} root a parsed model's root (its whole tree is cleared)
+ */
+export function dropModuleStamps(root) {
+	root?.traverse?.((/** @type {any} */ o) => {
+		if (o.userData && 'moduleModel' in o.userData) delete o.userData.moduleModel;
+	});
 }

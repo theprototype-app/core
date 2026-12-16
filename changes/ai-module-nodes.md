@@ -1,0 +1,1 @@
+- **The assistant can add a loaded module's nodes**: node types from modules you have loaded are listed for the assistant and accepted by its flow edits, the same nodes you can place from the palette.

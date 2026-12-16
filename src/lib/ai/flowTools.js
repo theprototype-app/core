@@ -15,6 +15,7 @@ import {
 } from '$lib/nodesHandler';
 import { createObjectGraph, recordFlowNodesEntry } from '$lib/flowGraphs';
 import { nodeCatalog, findNodeSpec } from '$lib/nodeCatalog';
+import { moduleNodeGroups } from '$lib/moduleSDK';
 import { coreNodeAliases, coreTypesFlagged } from '$lib/nodes/index.js';
 import {
 	setPhysicsFor,
@@ -115,7 +116,14 @@ export function aiNodeTypes(physics) {
 			!HIDDEN_NODE_TYPES.includes(type) &&
 			!LIBRARY_TYPES.includes(type) &&
 			(physics || !PHYSICS_NODE_TYPES.includes(type))
-	);
+	).concat(moduleNodeTypes());
+}
+
+/** The node types of the modules this person has LOADED (their `provides.nodes` rows), read live: a module
+ * loads after this file. A person places them from the palette, so the assistant may too (free tier: scene
+ * building); a `hidden` row stays out. @returns {string[]} */
+export function moduleNodeTypes() {
+	return get(moduleNodeGroups).flatMap((/** @type {any} */ g) => g.items.filter((/** @type {any} */ i) => !i.hidden).map((/** @type {any} */ i) => String(i.type)));
 }
 
 /**
@@ -128,8 +136,8 @@ export function aiNodeTypes(physics) {
  */
 export function aiNodeVocabulary(physics) {
 	const allowed = new Set(aiNodeTypes(physics));
-	return nodeCatalog
-		.map((g) => ({ group: g.group, types: g.items.map((i) => i.type).filter((t) => allowed.has(t)) }))
+	return [...nodeCatalog, ...get(moduleNodeGroups)]
+		.map((/** @type {any} */ g) => ({ group: String(g.group), types: g.items.map((/** @type {any} */ i) => String(i.type)).filter((/** @type {string} */ t) => allowed.has(t)) }))
 		.filter((g) => g.types.length);
 }
 
@@ -142,7 +150,7 @@ export function aiLibraryTypes() {
 
 /** @param {any} raw @returns {string|null} a real catalog type or null (exact first — kit-* types keep their case and hyphens) */
 function normalizeNodeType(raw) {
-	return matchNodeType(raw, ALL_CATALOG_TYPES, NODE_TYPE_ALIASES);
+	return matchNodeType(raw, [...ALL_CATALOG_TYPES, ...moduleNodeTypes()], NODE_TYPE_ALIASES);
 }
 
 /** A fresh uuid (crypto — same helper shape as tools.js). @returns {string} */
@@ -609,7 +617,7 @@ export function createFlowNodesTool(args, opts) {
 			continue;
 		}
 		const type = normalizeNodeType(rawSpec?.type);
-		if (!type || !ALL_CATALOG_TYPES.includes(type)) {
+		if (!type || !(ALL_CATALOG_TYPES.includes(type) || moduleNodeTypes().includes(type))) {
 			errors.push('unknown node type "' + rawSpec?.type + '"');
 			continue;
 		}

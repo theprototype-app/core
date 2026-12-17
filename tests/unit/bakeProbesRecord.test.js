@@ -1,3 +1,4 @@
+// @ts-nocheck: geometry fixtures built from plain arrays
 // Light probes: the bake record's `probes` field is additive (old records load unchanged) and checked at the one boundary.
 import { describe, it, expect } from 'vitest';
 import { normalizeBakeRecord, bakeBudget, BAKE_VERSION } from '../../src/lib/bake/bakeRecordCore.js';

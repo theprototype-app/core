@@ -57,7 +57,7 @@ export function bakeBudget(tier, quality = 'normal', cores = 4) {
 	const pad = Math.max(2, Math.ceil((2 * atlas) / LITE_SIDE));
 	const p = PROBE_TIERS[tier] ?? PROBE_TIERS.pc;
 	const probeRays = q === 'draft' ? Math.max(32, p.rays / 2) : q === 'high' ? p.rays * 2 : p.rays;
-	const probes = { rays: probeRays, maxProbes: p.maxProbes, spacing: p.spacing, timeCapMs: p.timeCapMs };
+	const probes = { rays: /** @type {number} */ (probeRays), maxProbes: /** @type {number} */ (p.maxProbes), spacing: /** @type {number} */ (p.spacing), timeCapMs: /** @type {number} */ (p.timeCapMs) };
 	return { tier, quality: q, atlas, rays, timeCapMs: t.timeCapMs, maxDensity: t.maxDensity, workers, pad, probes };
 }
 

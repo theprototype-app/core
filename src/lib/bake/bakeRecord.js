@@ -33,9 +33,9 @@ function vec3(v) {
  */
 function probesOf(p) {
 	if (!p || typeof p !== 'object' || !hashOk(p.hash)) return null;
-	const dims = Array.isArray(p.dims) && p.dims.length === 3 ? p.dims.map((d) => Math.round(Number(d))) : null;
+	const dims = Array.isArray(p.dims) && p.dims.length === 3 ? p.dims.map((/** @type {unknown} */ d) => Math.round(Number(d))) : null;
 	const origin = vec3(p.origin), step = vec3(p.step);
-	if (!dims || !origin || !step || dims.some((d) => !(d >= 1 && d <= 4096)) || step.some((x) => x < 0)) return null;
+	if (!dims || !origin || !step || dims.some((/** @type {number} */ d) => !(d >= 1 && d <= 4096)) || step.some((x) => x < 0)) return null;
 	const count = dims[0] * dims[1] * dims[2];
 	if (count > MAX_PROBES) return null;
 	return {

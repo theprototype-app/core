@@ -1,3 +1,4 @@
+// @ts-nocheck: geometry fixtures built from plain arrays
 // Light probes: the probe bake's maths, in node.
 import { describe, it, expect } from 'vitest';
 import { buildBvh } from '../../src/lib/bake/bakeTraceCore.js';

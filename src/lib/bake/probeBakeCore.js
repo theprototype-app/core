@@ -36,7 +36,7 @@ export function sphereDirs(n) {
 	return out;
 }
 
-/** three's SphericalHarmonics3.getBasisAt, into `b` (9) */
+/** three's SphericalHarmonics3.getBasisAt, into `b` (9) @param {number} x @param {number} y @param {number} z @param {Float32Array} b */
 export function shBasis(x, y, z, b) {
 	b[0] = 0.282095;
 	b[1] = 0.488603 * y;
@@ -50,7 +50,10 @@ export function shBasis(x, y, z, b) {
 	return b;
 }
 
-/** three's shGetIrradianceAt (the GLSL), for tests: irradiance at unit normal n from sh (27, offset o) */
+/**
+ * three's shGetIrradianceAt (the GLSL), for tests: irradiance at unit normal n from sh (27, offset o)
+ * @param {ArrayLike<number>} sh @param {number} o @param {number} x @param {number} y @param {number} z @param {number[]} out
+ */
 export function shIrradiance(sh, o, x, y, z, out) {
 	const k = [
 		0.886227,
@@ -89,6 +92,10 @@ export function planProbeGrid(bounds, spacing, maxProbes, lift = 0.25) {
 	}
 }
 
+export const PROBE_VALID = 1;
+/** BLOCKED bit for the edge to the +x (axis 0), +y (1), +z (2) neighbour */
+export const PROBE_BLOCKED = /** @type {const} */ ([2, 4, 8]);
+
 /**
  * Bake every probe of `grid` (or the range [from, to)). Returns per-probe SH (27 floats each) and
  * flags (PROBE_VALID, PROBE_BLOCKED per axis). Stops early past `deadline` (ms from now()), returning how many it did.
@@ -98,10 +105,6 @@ export function planProbeGrid(bounds, spacing, maxProbes, lift = 0.25) {
  * @param {Float32Array} sh out, count*27 @param {Uint8Array} valid out, count: flags
  * @param {number} [from] @param {number} [to] @param {number} [deadline] @param {() => number} [now]
  */
-export const PROBE_VALID = 1;
-/** BLOCKED bit for the edge to the +x (axis 0), +y (1), +z (2) neighbour */
-export const PROBE_BLOCKED = /** @type {const} */ ([2, 4, 8]);
-
 export function bakeProbes(scene, grid, sh, valid, from = 0, to = grid.count, deadline = Infinity, now = () => 0) {
 	const { bvh, albedo, lights, dirs, bias, far } = scene;
 	const rays = dirs.length / 3;

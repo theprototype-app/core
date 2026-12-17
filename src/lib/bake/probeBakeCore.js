@@ -1,4 +1,4 @@
-// SPIKE (light-probes-spike): a fixed light-probe grid baked ONCE, sampled per object.
+// LIGHT PROBES: a fixed light-probe grid baked ONCE (in the Bake light run), sampled per moving object.
 // ZERO three.js imports (runs in a Worker and in node tests), built on the lightmap bake's tracer.
 //
 // WHAT IS BAKED: at each grid point, the RADIANCE arriving from every direction after ONE BOUNCE
@@ -9,8 +9,14 @@
 // spherical harmonics L2 (9 coefficients x rgb = 27 floats) in three's SphericalHarmonics3 layout,
 // so three's own shGetIrradianceAt() turns it into irradiance at a normal.
 //
-// Probes inside geometry (most rays hit back faces) are marked invalid; sampling skips them and
-// renormalises the trilinear weights, which is what stops dark leaks from inside walls.
+// Each probe has one FLAGS byte: VALID (a probe inside geometry, where most rays hit back faces, is
+// not), and one BLOCKED bit per axis: something solid lies between it and its +x / +y / +z neighbour.
+// Sampling skips invalid corners and corners it cannot reach from the nearest valid corner without
+// crossing a blocked edge, then renormalises the weights: that stops dark leaks out of walls and
+// light leaking through a thin wall into the room behind it.
+//
+// THE BLOB (Explorer content, rides the bake record as `probes.hash`): a 16-byte header
+// ('TPLP', version, count), count * 27 float16 SH numbers, then count flag bytes. Little-endian.
 
 import { traceFirst, hit, faceNormal } from './bakeTraceCore.js';
 import { directAt } from './bakeKernelCore.js';
@@ -85,20 +91,24 @@ export function planProbeGrid(bounds, spacing, maxProbes, lift = 0.25) {
 
 /**
  * Bake every probe of `grid` (or the range [from, to)). Returns per-probe SH (27 floats each) and
- * validity (1 = usable). Stops early past `deadline` (ms from now()), returning how many it did.
+ * flags (PROBE_VALID, PROBE_BLOCKED per axis). Stops early past `deadline` (ms from now()), returning how many it did.
  * @param {{ bvh: import('./bakeTraceCore.js').Bvh, albedo: Float32Array, lights: import('./bakeKernelCore.js').BakeLight[],
  *   dirs: Float32Array, bias: number, far: number }} scene
  * @param {{ origin: number[], step: number[], dims: number[], count: number }} grid
- * @param {Float32Array} sh out, count*27 @param {Uint8Array} valid out, count
+ * @param {Float32Array} sh out, count*27 @param {Uint8Array} valid out, count: flags
  * @param {number} [from] @param {number} [to] @param {number} [deadline] @param {() => number} [now]
  */
+export const PROBE_VALID = 1;
+/** BLOCKED bit for the edge to the +x (axis 0), +y (1), +z (2) neighbour */
+export const PROBE_BLOCKED = /** @type {const} */ ([2, 4, 8]);
+
 export function bakeProbes(scene, grid, sh, valid, from = 0, to = grid.count, deadline = Infinity, now = () => 0) {
 	const { bvh, albedo, lights, dirs, bias, far } = scene;
 	const rays = dirs.length / 3;
 	const direct = new Float64Array(3);
 	const N = new Float32Array(3);
 	const b = new Float32Array(9);
-	const [nx, ny] = grid.dims;
+	const [nx, ny, nz] = grid.dims;
 	const w = (4 * Math.PI) / rays; // Monte Carlo weight for a uniform sphere
 	for (let p = from; p < to; p++) {
 		if ((p & 15) === 0 && p > from && now() > deadline) return p - from;
@@ -139,20 +149,34 @@ export function bakeProbes(scene, grid, sh, valid, from = 0, to = grid.count, de
 		}
 		// thin-sided pieces (single-sided planes) also give back hits, so only call a probe buried
 		// when a clear share of ALL rays hit back faces
-		valid[p] = back > rays * 0.25 ? 0 : 1;
+		let flags = back > rays * 0.25 ? 0 : PROBE_VALID;
 		void hits;
+		// thin walls: is the straight line to each + neighbour clear?
+		const idx = [ix, iy, iz], n = [nx, ny, nz];
+		for (let a = 0; a < 3; a++) {
+			if (idx[a] + 1 >= n[a] || !(grid.step[a] > 0)) continue;
+			const len = grid.step[a];
+			const d = [0, 0, 0];
+			d[a] = 1;
+			// both ways: a ray starting on a surface could slip past it in one direction
+			const qx = px + d[0] * len, qy = py + d[1] * len, qz = pz + d[2] * len;
+			const reach = len - bias * 2;
+			if (reach > 0 && (traceFirst(bvh, px, py, pz, d[0], d[1], d[2], reach, true) || traceFirst(bvh, qx, qy, qz, -d[0], -d[1], -d[2], reach, true))) flags |= PROBE_BLOCKED[a];
+		}
+		valid[p] = flags;
 	}
 	return to - from;
 }
 
 /**
- * Trilinear sample of the grid at a world point, into `out` (27). Invalid probes are skipped and
- * the remaining weights renormalised; with no valid corner the nearest valid probe of the cell
- * block is not searched (spike): `out` is zero. Returns the weight that was used (0..1).
- * @param {{ origin: number[], step: number[], dims: number[] }} grid @param {Float32Array} sh @param {Uint8Array} valid
+ * Trilinear sample of the grid at a world point, into `out` (27). Invalid corners are skipped; so are
+ * corners the NEAREST valid corner cannot reach along the cell's edges without crossing a blocked one
+ * (a wall between them). The remaining weights are renormalised. With no usable corner `out` is zero.
+ * Returns the weight that was used (0..1).
+ * @param {{ origin: number[], step: number[], dims: number[] }} grid @param {Float32Array} sh @param {Uint8Array} flags
  * @param {number} x @param {number} y @param {number} z @param {Float32Array} out
  */
-export function sampleProbes(grid, sh, valid, x, y, z, out) {
+export function sampleProbes(grid, sh, flags, x, y, z, out) {
 	for (let k = 0; k < 27; k++) out[k] = 0;
 	const [nx, ny, nz] = grid.dims;
 	const f = [x, y, z].map((v, a) => {
@@ -161,17 +185,119 @@ export function sampleProbes(grid, sh, valid, x, y, z, out) {
 	});
 	const i0 = f.map(Math.floor);
 	const t = f.map((v, a) => v - i0[a]);
-	let wsum = 0;
+	const probe = new Int32Array(8);
+	const wgt = new Float64Array(8);
+	let anchor = -1;
 	for (let c = 0; c < 8; c++) {
 		const cx = Math.min(nx - 1, i0[0] + (c & 1)), cy = Math.min(ny - 1, i0[1] + ((c >> 1) & 1)), cz = Math.min(nz - 1, i0[2] + ((c >> 2) & 1));
-		const p = cx + cy * nx + cz * nx * ny;
-		if (!valid[p]) continue;
-		const wgt = (c & 1 ? t[0] : 1 - t[0]) * ((c >> 1) & 1 ? t[1] : 1 - t[1]) * ((c >> 2) & 1 ? t[2] : 1 - t[2]);
-		if (!(wgt > 0)) continue;
-		wsum += wgt;
-		const o = p * 27;
-		for (let k = 0; k < 27; k++) out[k] += sh[o + k] * wgt;
+		probe[c] = cx + cy * nx + cz * nx * ny;
+		wgt[c] = (c & 1 ? t[0] : 1 - t[0]) * ((c >> 1) & 1 ? t[1] : 1 - t[1]) * ((c >> 2) & 1 ? t[2] : 1 - t[2]);
+		if (flags[probe[c]] & PROBE_VALID && (anchor < 0 || wgt[c] > wgt[anchor])) anchor = c;
+	}
+	if (anchor < 0) return 0;
+	// flood from the anchor over the cell's 12 edges, through valid corners only
+	let reached = 1 << anchor;
+	const stack = [anchor];
+	while (stack.length) {
+		const c = /** @type {number} */ (stack.pop());
+		for (let a = 0; a < 3; a++) {
+			const d = c ^ (1 << a);
+			if (reached & (1 << d)) continue;
+			if (probe[d] === probe[c]) continue; // clamped at the grid's edge: the same probe
+			const lower = c & (1 << a) ? d : c;
+			if (flags[probe[lower]] & PROBE_BLOCKED[a]) continue;
+			if (!(flags[probe[d]] & PROBE_VALID)) continue;
+			reached |= 1 << d;
+			stack.push(d);
+		}
+	}
+	let wsum = 0;
+	for (let c = 0; c < 8; c++) {
+		if (!(reached & (1 << c)) || !(wgt[c] > 0)) continue;
+		wsum += wgt[c];
+		const o = probe[c] * 27;
+		for (let k = 0; k < 27; k++) out[k] += sh[o + k] * wgt[c];
 	}
 	if (wsum > 0 && wsum < 1) for (let k = 0; k < 27; k++) out[k] /= wsum;
 	return wsum;
+}
+
+/** the grid bounds of a triangle soup (9 floats per triangle) @param {Float32Array} tris */
+export function boundsOfTris(tris) {
+	const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+	for (let i = 0; i < tris.length; i += 3)
+		for (let a = 0; a < 3; a++) {
+			const v = tris[i + a];
+			if (v < min[a]) min[a] = v;
+			if (v > max[a]) max[a] = v;
+		}
+	return { min, max };
+}
+
+// ---- float16 + the blob -------------------------------------------------------------------------
+
+const f32 = new Float32Array(1);
+const u32 = new Uint32Array(f32.buffer);
+/** float -> IEEE half bits (round to nearest, overflow to the largest finite, NaN to 0) @param {number} v */
+export function toHalf(v) {
+	if (!Number.isFinite(v)) return v > 0 ? 0x7bff : v < 0 ? 0xfbff : 0;
+	f32[0] = v;
+	const x = u32[0];
+	const sign = (x >>> 16) & 0x8000;
+	const e = (x >>> 23) & 0xff;
+	let m = x & 0x7fffff;
+	if (e < 103) return sign; // too small even for a subnormal half
+	if (e > 142) return sign | 0x7bff; // past 65504: clamp
+	if (e < 113) {
+		// subnormal half
+		m |= 0x800000;
+		const shift = 126 - e;
+		let h = m >> shift;
+		if ((m >> (shift - 1)) & 1) h++;
+		return sign | h;
+	}
+	let h = ((e - 112) << 10) | (m >> 13);
+	if (m & 0x1000) h++; // round (may carry into the exponent, which is still right)
+	return sign | Math.min(h, 0x7bff);
+}
+/** IEEE half bits -> float @param {number} h */
+export function fromHalf(h) {
+	const s = h & 0x8000 ? -1 : 1;
+	const e = (h >> 10) & 0x1f;
+	const m = h & 0x3ff;
+	if (e === 0) return s * m * 2 ** -24;
+	if (e === 31) return m ? NaN : s * Infinity;
+	return s * (1 + m / 1024) * 2 ** (e - 15);
+}
+
+const MAGIC = 0x504c5054; // 'TPLP' little-endian
+export const PROBE_BLOB_VERSION = 1;
+
+/** pack a baked grid into the blob @param {Float32Array} sh count*27 @param {Uint8Array} flags count @returns {ArrayBuffer} */
+export function packProbeBlob(sh, flags) {
+	const count = flags.length;
+	const buf = new ArrayBuffer(16 + count * 27 * 2 + count);
+	const dv = new DataView(buf);
+	dv.setUint32(0, MAGIC, true);
+	dv.setUint32(4, PROBE_BLOB_VERSION, true);
+	dv.setUint32(8, count, true);
+	for (let i = 0; i < count * 27; i++) dv.setUint16(16 + i * 2, toHalf(sh[i]), true);
+	new Uint8Array(buf, 16 + count * 54, count).set(flags);
+	return buf;
+}
+
+/**
+ * read a blob back; null when it is not one, or its count is not `expect` (the record's dims)
+ * @param {ArrayBuffer} buf @param {number} [expect] @returns {{ sh: Float32Array, flags: Uint8Array } | null}
+ */
+export function unpackProbeBlob(buf, expect) {
+	if (!buf || buf.byteLength < 16) return null;
+	const dv = new DataView(buf);
+	if (dv.getUint32(0, true) !== MAGIC || dv.getUint32(4, true) > PROBE_BLOB_VERSION) return null;
+	const count = dv.getUint32(8, true);
+	if ((expect !== undefined && count !== expect) || buf.byteLength < 16 + count * 55) return null;
+	const sh = new Float32Array(count * 27);
+	for (let i = 0; i < count * 27; i++) sh[i] = fromHalf(dv.getUint16(16 + i * 2, true));
+	const flags = new Uint8Array(buf.slice(16 + count * 54, 16 + count * 55));
+	return { sh, flags };
 }

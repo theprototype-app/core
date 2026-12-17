@@ -1,7 +1,7 @@
-// SPIKE (light-probes-spike): the probe bake's maths, in node.
+// Light probes: the probe bake's maths, in node.
 import { describe, it, expect } from 'vitest';
 import { buildBvh } from '../../src/lib/bake/bakeTraceCore.js';
-import { sphereDirs, bakeProbes, sampleProbes, planProbeGrid, shIrradiance } from '../../src/lib/bake/probeBakeCore.js';
+import { sphereDirs, bakeProbes, sampleProbes, planProbeGrid, shIrradiance, toHalf, fromHalf, packProbeBlob, unpackProbeBlob, PROBE_VALID, PROBE_BLOCKED } from '../../src/lib/bake/probeBakeCore.js';
 
 /** two triangles of a quad, wound so the normal points away from `away` */
 function quad(a, b, c, d, away) {
@@ -41,10 +41,10 @@ function bake(tris, triAlbedo, grid, lights = [sun], rays = 2048) {
 }
 const one = (p) => ({ origin: p, step: [1, 1, 1], dims: [1, 1, 1], count: 1 });
 
-describe('probe bake (spike)', () => {
+describe('probe bake', () => {
 	it('a probe over a sunlit red floor gets red light from below and none from above', () => {
 		const { sh, valid } = bake(floor, () => [1, 0, 0], one([0, 1, 0]));
-		expect(valid[0]).toBe(1);
+		expect(valid[0]).toBe(PROBE_VALID);
 		const down = shIrradiance(sh, 0, 0, -1, 0, [0, 0, 0]);
 		const up = shIrradiance(sh, 0, 0, 1, 0, [0, 0, 0]);
 		// an infinite Lambert floor of albedo 1 under E = 1 has radiance 1/PI; a face looking at it gets E = 1
@@ -70,7 +70,8 @@ describe('probe bake (spike)', () => {
 		const tris = [...floor, ...box([1.5, 0, -0.5], [2.5, 2, 0.5])];
 		const grid = { origin: [0, 1, 0], step: [2, 1, 1], dims: [2, 1, 1], count: 2 };
 		const { sh, valid } = bake(tris, () => [1, 1, 1], grid, [sun], 512);
-		expect(Array.from(valid)).toEqual([1, 0]);
+		expect(Array.from(valid, (f) => f & PROBE_VALID)).toEqual([1, 0]);
+		expect(valid[0] & PROBE_BLOCKED[0]).toBeTruthy(); // the box wall sits between them
 		const out = new Float32Array(27);
 		const w = sampleProbes(grid, sh, valid, 1, 1, 0, out); // halfway: only the open probe counts
 		expect(w).toBeCloseTo(0.5, 3);
@@ -92,5 +93,46 @@ describe('probe bake (spike)', () => {
 		expect(g.count).toBeLessThanOrEqual(300);
 		expect(g.dims[0] * g.dims[1] * g.dims[2]).toBe(g.count);
 		expect(g.origin[1]).toBeCloseTo(0.25);
+	});
+
+	it('a thin wall blocks the edge between two probes and the dark side stays dark', () => {
+		// a 4 cm wall at x = 1 and a roof over x > 1: left lit, right in shade
+		const wall = box([0.98, 0, -50], [1.02, 10, 50]);
+		const roof = quad([1, 3, -50], [60, 3, -50], [60, 3, 50], [1, 3, 50], [5, 4, 0]);
+		const grid = { origin: [0.5, 1, 0], step: [1, 1, 1], dims: [2, 1, 1], count: 2 };
+		const { sh, valid } = bake([...floor, ...wall, ...roof], () => [1, 1, 1], grid, [sun], 1024);
+		expect(valid[0] & PROBE_VALID).toBeTruthy();
+		expect(valid[1] & PROBE_VALID).toBeTruthy();
+		expect(valid[0] & PROBE_BLOCKED[0]).toBeTruthy();
+		const down = (out) => shIrradiance(out, 0, 0, -1, 0, [0, 0, 0])[0];
+		const left = down(sh), right = down(sh.subarray(27));
+		expect(right).toBeLessThan(left * 0.3);
+		const out = new Float32Array(27);
+		sampleProbes(grid, sh, valid, 1.4, 1, 0, out); // just behind the wall, on the dark side
+		expect(down(out)).toBeCloseTo(right, 4);
+		sampleProbes(grid, sh, valid, 0.6, 1, 0, out);
+		expect(down(out)).toBeCloseTo(left, 4);
+		// counterfactual: without the blocked bit the dark side takes 10 % of the lit probe
+		const open = Uint8Array.from(valid, (f) => f & PROBE_VALID);
+		sampleProbes(grid, sh, open, 1.4, 1, 0, out);
+		expect(down(out)).toBeGreaterThan(right + (left - right) * 0.05);
+	});
+
+	it('float16 keeps light values to 0.1 % and the blob round-trips', () => {
+		for (const v of [0, 1, -1, 0.5, 0.001, 3.14159, 1234.5, -0.0721, 1e-6]) {
+			const back = fromHalf(toHalf(v));
+			expect(Math.abs(back - v)).toBeLessThanOrEqual(Math.max(Math.abs(v) * 1e-3, 6e-8));
+		}
+		expect(fromHalf(toHalf(1e6))).toBe(65504);
+		expect(fromHalf(toHalf(NaN))).toBe(0);
+		const sh = Float32Array.from({ length: 3 * 27 }, (_, i) => Math.sin(i) * 0.3);
+		const flags = new Uint8Array([PROBE_VALID, 0, PROBE_VALID | PROBE_BLOCKED[2]]);
+		const buf = packProbeBlob(sh, flags);
+		expect(buf.byteLength).toBe(16 + 3 * 55);
+		const got = unpackProbeBlob(buf, 3);
+		expect(Array.from(got.flags)).toEqual(Array.from(flags));
+		for (let i = 0; i < sh.length; i++) expect(got.sh[i]).toBeCloseTo(sh[i], 3);
+		expect(unpackProbeBlob(buf, 4)).toBe(null); // the record says another grid
+		expect(unpackProbeBlob(new ArrayBuffer(40))).toBe(null); // not a probe blob
 	});
 });

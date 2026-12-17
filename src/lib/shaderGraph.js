@@ -1098,6 +1098,15 @@ function detachTarget(target) {
 }
 
 /**
+ * bake-slot-shader: the compiled material drawing one target right now (also while this device has the shader
+ * layer switched off), or null. `slotId` = one slot of a material list; absent = a single-material object.
+ * @param {string} uuid @param {string | null} [slotId] @returns {any}
+ */
+export function shaderProductOf(uuid, slotId) {
+	return installed.get(slotShaderKey(uuid, slotId)) ?? null;
+}
+
+/**
  * Is this object currently shader-driven? 105-slot-shaders: `slotId` asks about one slot
  * (a single-material object's one slot = the object); absent = any part of the object.
  * @param {string} uuid @param {string | null} [slotId]

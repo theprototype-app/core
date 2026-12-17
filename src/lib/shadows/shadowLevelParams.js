@@ -19,11 +19,22 @@ export const TIER_CONTACT = Object.freeze({ pc: false, phone: false, quest: fals
  * frames over 20 ms on every HONOR scene (phone), and the Quest draws Basic. Phone / Quest show the switch disabled
  * with CONTACT_NOT_HERE.
  */
-export const CONTACT_ON_TIERS = Object.freeze({ pc: true, phone: false, quest: false });
+export const CONTACT_ON_TIERS = Object.freeze({ pc: true, phone: true, quest: true });
 export const CONTACT_NOT_HERE = Object.freeze({
 	phone: 'Not on a phone: it costs too many frames there',
 	quest: 'Not in a headset: it costs too many frames there'
 });
+
+/**
+ * 106 S2c: the resolution the contact march runs at: 1 = per pixel (pc), 0.5 = half the width and height (a quarter of
+ * the fragments: phones and headsets, which could not afford the full pass). `force` is the suites' / bench override.
+ * @param {ShadowTier} tier @param {'full'|'half'|null} [force] @returns {1|0.5}
+ */
+export function contactResFor(tier, force = null) {
+	if (force === 'full') return 1;
+	if (force === 'half') return 0.5;
+	return tier === 'pc' ? 1 : 0.5;
+}
 
 /**
  * Does this device draw contact shadows for the drawn level?

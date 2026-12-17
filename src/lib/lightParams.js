@@ -105,6 +105,9 @@ export function asContactMode(v) {
 	return v === 'on' || v === 'off' ? v : 'auto';
 }
 
+/** 106 S2c: the resolution the contact pass draws at (1 = per pixel, 0.5 = half; shadowLevels.js writes it by tier). Never saved. */
+export const contactShadowsRes = writable(/** @type {1 | 0.5} */ (1));
+
 /** 106 S2b: the lazy cost meter's frame seam around the composer's render (Outline.svelte; null = no meter). */
 export const contactFrameProbe = { on: /** @type {null | { begin: (r: any) => void, end: (drawn: boolean) => void }} */ (null) };
 

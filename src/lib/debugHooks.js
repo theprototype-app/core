@@ -490,6 +490,8 @@ export const DEBUG_HOOKS = [
 	['sceneBake', () => import('./sceneBake')],
 	['bakeRunner', () => import('./bake/bakeRunner.js')],
 	['bakeApply', () => import('./bake/bakeApply.js')],
+	// SPIKE light-probes-spike (not for merge)
+	['probeSpike', () => import('./bake/probeSpike.js')],
 	['postEffects', () => import('./postEffects')],
 	['proPresets', () => import('./post/proPresets.js')],
 	['finishCore', () => import('./post/finishCore.js')],

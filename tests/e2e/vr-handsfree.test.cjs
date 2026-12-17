@@ -14,6 +14,14 @@
 const h = require('./helpers.cjs');
 const iwer = require('./iwer.cjs');
 
+/**
+ * The mocked assistant, speech and transcription servers live on ANOTHER origin, as a person's own server does. On a
+ * deployed build /sw.js answers same-origin requests itself, and page.route() never sees a request a service worker
+ * re-issues: the POST reached the real site (405) and no turn was ever sent (221-hf-live). Another origin it leaves alone.
+ */
+const MOCK = 'https://hands-free.example.test';
+const CORS = { 'access-control-allow-origin': '*' };
+
 const ev = (obj) => 'data: ' + JSON.stringify(obj) + '\n\n';
 const answer = (text) =>
 	ev({ choices: [{ delta: { content: text } }] }) +
@@ -134,15 +142,16 @@ h.run(async () => {
 	const sttCalls = [];
 	const routes = async (p) => {
 		await p.route('**/mock-ai/v1/chat/completions', (route) =>
-			route.fulfill({ status: 200, contentType: 'text/event-stream', body: answer(aiText) })
+			route.fulfill({ status: 200, headers: CORS, contentType: 'text/event-stream', body: answer(aiText) })
 		);
 		await p.route('**/mock-tts/v1/audio/speech', (route) =>
-			route.fulfill({ status: 200, contentType: 'audio/wav', body: wav(ttsSeconds) })
+			route.fulfill({ status: 200, headers: CORS, contentType: 'audio/wav', body: wav(ttsSeconds) })
 		);
 		await p.route('**/mock-stt/v1/audio/transcriptions', (route) => {
 			sttCalls.push(Date.now());
 			return route.fulfill({
 				status: 200,
+				headers: CORS,
 				contentType: 'application/json',
 				body: JSON.stringify({ text: sttText })
 			});
@@ -150,7 +159,6 @@ h.run(async () => {
 	};
 	/** providers, voice typing and a speech server; the AI window open or not */
 	const setup = async (page, windowOpen) => {
-		const origin = new URL(page.url()).origin;
 		await routes(page);
 		await page.evaluate(
 			(o) => {
@@ -170,7 +178,7 @@ h.run(async () => {
 				});
 				v.aiAssistantHidden.set(o.windowOpen ? '' : 'hidden');
 			},
-			{ origin, windowOpen }
+			{ origin: MOCK, windowOpen }
 		);
 		// the speech modules load lazily: the assistant chunk first (the AI window or the VR panel's first press)
 		await h.eventually(
@@ -184,7 +192,7 @@ h.run(async () => {
 			T.applyTtsPreset('custom');
 			T.setTtsConfig({ baseUrl: o + '/mock-tts/v1', model: 'kokoro', length: 'full', speed: 1 });
 			T.setTtsVoice('en', { voice: 'af_heart' });
-		}, origin);
+		}, MOCK);
 		h.check((await installFakeMic(page)) === 'running', 'premise: the fake microphone runs');
 	};
 	const settle = () => sleep(3600);

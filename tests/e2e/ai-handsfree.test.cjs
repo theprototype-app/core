@@ -35,6 +35,14 @@ setTimeout(() => {
 	process.exit(2);
 }, CAP_MS).unref();
 
+/**
+ * The mocked assistant, speech and transcription servers live on ANOTHER origin, as a person's own server does. On a
+ * deployed build /sw.js answers same-origin requests itself, and page.route() never sees a request a service worker
+ * re-issues: the POST reached the real site (405) and no turn was ever sent (221-hf-live). Another origin it leaves alone.
+ */
+const MOCK = 'https://hands-free.example.test';
+const CORS = { 'access-control-allow-origin': '*' };
+
 const ev = (obj) => 'data: ' + JSON.stringify(obj) + '\n\n';
 const answer = (text) => ev({ choices: [{ delta: { content: text } }] }) + ev({ choices: [{ delta: {}, finish_reason: 'stop' }] }) + 'data: [DONE]\n\n';
 
@@ -154,7 +162,6 @@ h.run(async () => {
 	const browser = await h.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
 	const A = await h.setupPage(browser, 'A');
 	let page = A.page;
-	const origin = new URL(page.url()).origin;
 
 	// ---- the stand-ins: the assistant's model, the speech server, the transcription server ----
 	let aiText = 'Done.';
@@ -164,21 +171,21 @@ h.run(async () => {
 	const sttCalls = [];
 	const ttsCalls = [];
 	const routes = async (p) => {
-		await p.route('**/mock-ai/v1/chat/completions', (route) => route.fulfill({ status: 200, contentType: 'text/event-stream', body: answer(aiText) }));
+		await p.route('**/mock-ai/v1/chat/completions', (route) => route.fulfill({ status: 200, headers: CORS, contentType: 'text/event-stream', body: answer(aiText) }));
 		await p.route('**/mock-tts/v1/audio/speech', async (route) => {
 			let body = null;
 			try {
 				body = JSON.parse(route.request().postData() || 'null');
 			} catch {}
 			ttsCalls.push(body);
-			await route.fulfill({ status: 200, contentType: 'audio/wav', body: wav(ttsSeconds) });
+			await route.fulfill({ status: 200, headers: CORS, contentType: 'audio/wav', body: wav(ttsSeconds) });
 		});
 		await p.route('**/mock-stt/v1/audio/transcriptions', (route) => {
 			const raw = route.request().postDataBuffer() ?? Buffer.alloc(0);
 			const at = raw.indexOf('RIFF');
 			sttCalls.push({ type: route.request().headers()['content-type'] ?? '', wav: at >= 0 && raw.indexOf('WAVEfmt ', at) === at + 8, name: /filename="speech\.wav"/.test(raw.toString('latin1', 0, 400)), rate: at >= 0 ? raw.readUInt32LE(at + 24) : 0, samples: at >= 0 ? raw.readUInt32LE(at + 40) / 2 : 0 });
 			const said = sttTexts.length > 1 ? sttTexts.shift() : sttTexts[0];
-			return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ text: said }) });
+			return route.fulfill({ status: 200, headers: CORS, contentType: 'application/json', body: JSON.stringify({ text: said }) });
 		});
 	};
 	await routes(page);
@@ -192,7 +199,7 @@ h.run(async () => {
 				if (o.withStt) v.aiStt.setSttConfig({ preset: 'custom', baseUrl: o.origin + '/mock-stt/v1', model: 'whisper-1' });
 				v.aiAssistantHidden.set('');
 			},
-			{ origin, withStt, first: withStt === false }
+			{ origin: MOCK, withStt, first: withStt === false }
 		);
 		await p.waitForSelector('#ai-handsfree', { state: 'visible', timeout: 20000 });
 	};
@@ -202,7 +209,7 @@ h.run(async () => {
 			T.applyTtsPreset('custom');
 			T.setTtsConfig({ baseUrl: o + '/mock-tts/v1', model: 'kokoro', length: 'full', speed: 1 });
 			T.setTtsVoice('en', { voice: 'af_heart' });
-		}, origin);
+		}, MOCK);
 	/** the floor needs its 3 s window after the microphone opens before a voice counts */
 	const settle = () => sleep(3600);
 	/** one spoken turn; resolves when its message is in the chat */
@@ -221,7 +228,7 @@ h.run(async () => {
 	await page.locator('#ai-handsfree').click();
 	await h.eventually(() => page.locator('#ai-handsfree-notice').innerText().catch(() => ''), (t) => t === TEXT.needsStt, 'no voice typing: it does not start and says "' + TEXT.needsStt + '"', 20000);
 	h.check((await liveTrack(page)) === null && (await hfState(page)).state === 'off', 'nothing was opened');
-	await page.evaluate((o) => window.__tp.test.v1.aiStt.setSttConfig({ preset: 'custom', baseUrl: o + '/mock-stt/v1', model: 'whisper-1' }), origin);
+	await page.evaluate((o) => window.__tp.test.v1.aiStt.setSttConfig({ preset: 'custom', baseUrl: o + '/mock-stt/v1', model: 'whisper-1' }), MOCK);
 	h.check((await store(page, 'aiAssistant.speech.tts.ttsConfig')).preset === 'browser', 'premise: the voice engine is the Browser voice');
 	await page.locator('#ai-handsfree').click();
 	await h.eventually(() => page.locator('#ai-handsfree-notice').innerText().catch(() => ''), (t) => t === TEXT.needsServer, 'the Browser voice engine: it does not start and says "' + TEXT.needsServer + '"', 10000);
@@ -420,8 +427,17 @@ h.run(async () => {
 	h.check((await hfState(page)).state === 'off' && (await page.getAttribute('#ai-handsfree', 'aria-pressed')) === 'false', 'opening the window again does not bring it back');
 
 	// ================= 11. voice chat with push-to-talk =================
-	await page.evaluate(() => window.__tp.test.v1.aiAssistant.speech.handsFree.handsFreeTest.setMicSource(null));
-	await page.evaluate(() => window.__tp.test.v1.voiceChat.setPttHeld(true));
+	// Voice chat opens the microphone itself, and hands-free borrows that track. The browser's own fake device BEEPS every
+	// second: once the 3 s floor window has passed a beep is a voice, so a reply slower than that met "hearing", not
+	// "speaking" (221-hf-live: 2 of 3 live runs). The quiet room is the device here.
+	await installFakeMic(page);
+	await page.evaluate(() => {
+		const w = /** @type {any} */ (window);
+		w.__gum = navigator.mediaDevices.getUserMedia;
+		navigator.mediaDevices.getUserMedia = async () => w.__mic.stream.clone();
+		w.__tp.test.v1.aiAssistant.speech.handsFree.handsFreeTest.setMicSource(null);
+		w.__tp.test.v1.voiceChat.setPttHeld(true);
+	});
 	await h.eventually(() => page.evaluate(() => window.__tp.test.v1.voiceChat.voiceDebug()), (d) => d.live === 1 && d.enabled === 1, 'premise: voice chat holds the microphone, push-to-talk held', 10000);
 	await page.locator('#ai-handsfree').click();
 	await listening('hands-free starts beside voice chat');
@@ -442,7 +458,10 @@ h.run(async () => {
 	h.check(vc2.enabled === 0 && (await liveTrack(page))?.enabled === true, 'push-to-talk released: the voice-chat track is muted by voice chat alone; the hands-free clone still listens');
 	await page.locator('#ai-handsfree').click();
 	await h.eventually(() => hfState(page), (s) => s.state === 'off', 'premise: off', 3000);
-	await page.evaluate(() => window.__tp.test.v1.voiceChat.releaseMic());
+	await page.evaluate(() => {
+		window.__tp.test.v1.voiceChat.releaseMic();
+		navigator.mediaDevices.getUserMedia = /** @type {any} */ (window).__gum;
+	});
 
 	// ================= B. the agent package =================
 	await installFakeMic(page);

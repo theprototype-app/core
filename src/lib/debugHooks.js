@@ -514,6 +514,7 @@ export const DEBUG_HOOKS = [
 	['postprocessing', () => import('postprocessing')],
 	['shaderBackends', () => import('./shaderBackends')],
 	['shaderGraph', () => import('./shaderGraph')],
+	['shaderBake', () => import('./shaderBake.js')],
 	['shaderCodeGuard', () => import('./shaderCodeGuard')],
 	['shaderCodeReach', () => import('./shaderCodeReach.js')],
 	['shaderSync', () => import('./shaderSync')],

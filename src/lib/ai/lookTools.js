@@ -2610,6 +2610,7 @@ export const LOOK_AI_TOOLS = [
 	aiTool('create_shader'),
 	aiTool('edit_shader'),
 	aiTool('assign_shader'),
+	aiTool('bake_shader'),
 	aiTool('describe_shader_nodes'),
 	// 108 M2: the picture, your own GLSL, the generated GLSL
 	aiTool('preview_shader'),

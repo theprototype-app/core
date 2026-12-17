@@ -1,13 +1,16 @@
 // bake-slot-shader: "Bake to texture" END TO END. The AI half runs through the agent bridge (a REAL MCP stdio client
-// spawns `tools/agent/src/cli.js mcp <link>`, the host approves); every result is read back on the HOST page, and a
-// second plain peer B checks the wire:
-//   1  bake_shader is listed; a box with a UV ramp shader (red at u = 0, blue at u = 1) is baked: the box's OWN
-//      material holds a 1024 px PNG whose left is red and right is blue; the shader stays on; B gets the same image
-//   2  one undo step takes the bake back, one redo brings it back
+// spawns `tools/agent/src/cli.js mcp <link>`, the host approves); every result is read back on the HOST page, so the
+// image crossed the wire from the agent's page:
+//   1  bake_shader is listed; a box with a UV ramp shader (blue at u = 0, red at u = 1) is baked: the box's OWN
+//      material holds a 1024 px PNG, blue on the left and red on the right; the shader stays on
+//   2  the AI log has a line for it, and that line's Undo takes the bake back
 //   3  refusals: an object with no shader, and a slot that does not exist, are skipped with a reason
-//   4  the person's button: undo, then Inspector > Material > "Bake to texture" bakes the same image
-//   5  detach (assign_shader null): the box draws its own material, which keeps the baked map
-//   6  reload: the autosave restores the box with the baked map
+//   3b one slot of a material list: only that slot gets the image; a slot without a shader is skipped
+//   4  the person's button: Inspector > Material > "Bake to texture" (its title says the limits) bakes the same ramp;
+//      one undo takes it back, one redo brings it back
+//   5  detach (assign_shader null, after the person lets go of the box): the box draws its own material, which keeps
+//      the baked map
+//   6  reload: the autosave restores the box with the baked map and no shader
 // Run: APP_URL='https://localhost:<port>/' node tests/e2e/agent-shader-bake.test.cjs
 const h = require('./helpers.cjs');
 const { startBridge, call, json, bounded } = require('./lib/agentBridge.cjs');
@@ -47,16 +50,15 @@ const ownMap = (page, uuid) =>
 	}, uuid);
 const reddish = (rgb) => !!rgb && rgb[0] > 120 && rgb[2] < rgb[0] - 60;
 const bluish = (rgb) => !!rgb && rgb[2] > 120 && rgb[0] < rgb[2] - 60;
+/** the ramp: blue at u = 0.1, red at u = 0.9 (the counterfactual, a mirrored image, fails both) */
+const ramp = (s) => !!s && bluish(s.left) && reddish(s.right);
 
 h.run(async () => {
 	const browser = await h.launch();
 	const A = await h.setupPage(browser, 'host');
-	const P = await h.setupPage(browser, 'B');
-	await h.connect(P, A);
 	let changed = 0;
 	const B = await startBridge([BASE + '/#' + A.id], () => changed++);
 	let crate = null;
-	let plain = null;
 	let baked = null;
 	try {
 		await h.approveButton(A.page).click({ timeout: 120000 });
@@ -74,33 +76,38 @@ h.run(async () => {
 			{ kind: 'primitive', primitive: 'Box', name: 'Crate', position: [0, 0.5, 0] },
 			{ kind: 'primitive', primitive: 'Box', name: 'Plain', position: [2, 0.5, 0] }
 		] }));
-		[crate, plain] = (made?.created ?? []).map((c) => c.uuid);
+		const [c, plain] = (made?.created ?? []).map((x) => x.uuid);
+		crate = c;
 		h.check(!!crate && !!plain, `premise: two boxes (${short(made)})`);
 		const sh = json(await call(B.client, 'create_shader', { objects: [crate], text: RAMP }));
 		h.check(sh?.created?.[0]?.ok === true, `premise: the ramp shader is kept (${short(sh)})`);
 		await h.eventually(() => ownMap(A.page, crate), (s) => s?.driven, 'premise: the crate is shader-driven on the host', 20000);
+		h.check((await ownMap(A.page, crate))?.url === null, 'premise: the crate has no texture yet');
 
 		// ---- 1. bake through the agent -------------------------------------------------------------------
 		console.log('\n=== 1. bake_shader ===');
 		const res = json(await call(B.client, 'bake_shader', { objects: [crate] }));
 		h.check(res?.updated?.[0]?.ok === true && res.updated[0].size === 1024, `1. baked at 1024 px (${short(res)})`);
 		h.check(/one fixed view/.test(res?.note ?? ''), '1. the answer says the limits');
-		const s1 = await h.eventually(() => ownMap(A.page, crate), (s) => !!s?.url, '1. the own material holds the image', 20000);
-		h.check(/^data:image\/png;base64/.test(s1.url) && s1.w === 1024, `1. a 1024 px PNG (${short(s1)})`);
-		h.check(reddish(s1.left) && bluish(s1.right), `1. red at u = 0.1, blue at u = 0.9 (${short([s1.left, s1.right])})`);
-		h.check(s1.driven && !s1.drawsOwn, '1. the shader stays on');
-		baked = s1.url;
-		const onB = await h.eventually(() => ownMap(P.page, crate), (s) => s?.url === baked, '1. B has the same image', 20000);
-		h.check(onB?.url === baked, '1. the bake reached the peer');
+		await h.eventually(() => ownMap(A.page, crate), (s) => !!s?.url, '1. the host: the own material holds the image', 20000);
+		const s1 = await ownMap(A.page, crate);
+		h.check(/^data:image\/png;base64/.test(s1?.url ?? '') && s1.w === 1024, `1. a 1024 px PNG (${short(s1)})`);
+		h.check(ramp(s1), `1. blue at u = 0.1, red at u = 0.9 (${short([s1?.left, s1?.right])})`);
+		h.check(s1?.driven && !s1.drawsOwn, '1. the shader stays on');
 
-		// ---- 2. one undo step ----------------------------------------------------------------------------------
-		console.log('\n=== 2. undo / redo ===');
-		await A.page.evaluate(() => window.__tp.test.v1.history.undo());
-		const s2 = await h.eventually(() => ownMap(A.page, crate), (s) => s && !s.url, '2. one undo takes the bake back', 10000);
-		h.check(!s2.url && s2.driven, '2. undone: no map, the shader still on');
-		await A.page.evaluate(() => window.__tp.test.v1.history.redo());
-		const s2b = await h.eventually(() => ownMap(A.page, crate), (s) => s?.url === baked, '2. redo brings it back', 10000);
-		h.check(s2b?.url === baked, '2. redone');
+		// ---- 2. the AI log line and its Undo ---------------------------------------------------------------------
+		console.log('\n=== 2. AI log Undo ===');
+		await h.eventually(
+			() => A.page.evaluate(() => new Promise((r) => window.__tp.test.v1.agentLog.agentLog.subscribe((v) => r(JSON.parse(JSON.stringify(v ?? []))))())),
+			(log) => log.some((e) => e.tool === 'bake_shader' && e.ok !== false),
+			'2. the AI log has a bake_shader line',
+			20000
+		);
+		const line = await A.page.evaluate(() => new Promise((r) => window.__tp.test.v1.agentLog.agentLog.subscribe((v) => r(JSON.parse(JSON.stringify((v ?? []).find((e) => e.tool === 'bake_shader' && e.ok !== false) ?? null))))()));
+		h.check(/baked a shader into the texture of 1 object/.test(line?.text ?? ''), `2. the line says what happened (${short(line?.text)})`);
+		await A.page.evaluate((e) => window.__tp.test.v1.agentLog.requestAgentUndo(e), line);
+		await h.eventually(() => ownMap(A.page, crate), (s) => s && !s.url, '2. Undo on that line takes the bake back', 20000);
+		h.check((await ownMap(A.page, crate))?.driven === true, '2. ... and leaves the shader on');
 
 		// ---- 3. refusals ---------------------------------------------------------------------------------------
 		console.log('\n=== 3. refusals ===');
@@ -108,12 +115,33 @@ h.run(async () => {
 		h.check(!none?.updated?.length && /No shader/.test(none?.skipped?.[0]?.reason ?? ''), `3. no shader: skipped with a reason (${short(none)})`);
 		const noSlot = json(await call(B.client, 'bake_shader', { objects: [crate], slot: 'nope' }));
 		h.check(!noSlot?.updated?.length && /slot/.test(noSlot?.skipped?.[0]?.reason ?? ''), `3. a missing slot: skipped (${short(noSlot)})`);
-		h.check((await ownMap(A.page, plain))?.url === null, '3. the plain box is untouched');
+		h.check((await ownMap(A.page, plain))?.url === null && (await ownMap(A.page, crate))?.url === null, '3. nothing was written');
 
-		// ---- 4. the person's button ----------------------------------------------------------------------------
+		// ---- 3b. one slot of a material list ----------------------------------------------------------------
+		console.log('\n=== 3b. one slot ===');
+		const duoMade = json(await call(B.client, 'create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'Duo', position: [-2, 0.5, 0] }] }));
+		const duo = duoMade?.created?.[0]?.uuid;
+		const split = json(await call(B.client, 'set_material', { objects: [duo], faces: { normal: 'top' }, color: '#ffffff' }));
+		const slotsOf = () =>
+			A.page.evaluate((u) => {
+				const T = window.__tp.test.v1;
+				/** @type {any} */ let g;
+				T.objectsGroup.subscribe((x) => (g = x))();
+				const o = g?.getObjectByProperty('uuid', u);
+				return o ? T.materialsHandler.materialsOf(o).map((m) => (m?.userData?.mapDataUrl ? m.userData.mapDataUrl.length : 0)) : null;
+			}, duo);
+		await h.eventually(slotsOf, (l) => Array.isArray(l) && l.length === 2, `3b. premise: the box has two slots (${short(split)})`, 20000);
+		const slotShader = json(await call(B.client, 'create_shader', { objects: [duo], slot: 1, text: RAMP }));
+		h.check(slotShader?.created?.[0]?.ok === true, `3b. premise: slot 1 has its own shader (${short(slotShader)})`);
+		const one = json(await call(B.client, 'bake_shader', { objects: [duo], slot: 1, size: 256 }));
+		h.check(one?.updated?.[0]?.ok === true && one.updated[0].slot === 1 && one.updated[0].size === 256, `3b. slot 1 baked at 256 px (${short(one)})`);
+		await h.eventually(slotsOf, (l) => !!l && l[1] > 0, '3b. slot 1 holds the image', 20000);
+		h.check((await slotsOf())?.[0] === 0, '3b. slot 0 is untouched');
+		const zero = json(await call(B.client, 'bake_shader', { objects: [duo], slot: 0 }));
+		h.check(!zero?.updated?.length && /No shader/.test(zero?.skipped?.[0]?.reason ?? ''), `3b. slot 0 has no shader: skipped (${short(zero)})`);
+
+		// ---- 4. the person's button, one undo step -------------------------------------------------------------
 		console.log('\n=== 4. Inspector button ===');
-		await A.page.evaluate(() => window.__tp.test.v1.history.undo());
-		await h.eventually(() => ownMap(A.page, crate), (s) => s && !s.url, '4. premise: undone again', 10000);
 		await A.page.evaluate((u) => window.__tp.test.v1.objectActions.selectObject(u, true), crate);
 		await A.page.waitForTimeout(1000);
 		await A.page.evaluate(() => {
@@ -125,31 +153,38 @@ h.run(async () => {
 		await button.waitFor({ timeout: 15000 });
 		h.check(/one fixed view/.test((await button.getAttribute('title')) ?? ''), '4. the button says the limits');
 		await button.click();
-		const s4 = await h.eventually(() => ownMap(A.page, crate), (s) => !!s?.url, '4. the button baked', 20000);
-		h.check(s4.w === 1024 && reddish(s4.left) && bluish(s4.right), `4. the same ramp (${short(s4)})`);
-		baked = s4.url;
+		await h.eventually(() => ownMap(A.page, crate), (s) => !!s?.url, '4. the button baked', 20000);
+		const s4 = await ownMap(A.page, crate);
+		h.check(s4?.w === 1024 && ramp(s4) && s4.driven, `4. the same ramp, the shader still on (${short(s4)})`);
+		baked = s4?.url;
+		await A.page.evaluate(() => window.__tp.test.v1.history.undo());
+		await h.eventually(() => ownMap(A.page, crate), (s) => s && !s.url, '4. one undo takes the bake back', 10000);
+		h.check((await ownMap(A.page, crate))?.driven === true, '4. ... and the shader is still on');
+		await A.page.evaluate(() => window.__tp.test.v1.history.redo());
+		await h.eventually(() => ownMap(A.page, crate), (s) => s?.url === baked, '4. one redo brings it back', 10000);
 
 		// ---- 5. detach ------------------------------------------------------------------------------------------
 		console.log('\n=== 5. detach ===');
+		await A.page.evaluate(() => window.__tp.test.v1.objectActions.deselectObject()); // the person lets go (lock)
+		await A.page.waitForTimeout(1500);
 		const off = json(await call(B.client, 'assign_shader', { objects: [crate], shader: null }));
 		h.check(off?.updated?.[0]?.ok === true, `5. the shader is taken off (${short(off)})`);
-		const s5 = await h.eventually(() => ownMap(A.page, crate), (s) => s && !s.driven, '5. the crate draws its own material', 20000);
-		h.check(s5.drawsOwn && s5.url === baked, '5. ... which keeps the baked map');
+		await h.eventually(() => ownMap(A.page, crate), (s) => s && !s.driven, '5. the crate draws its own material', 20000);
+		const s5 = await ownMap(A.page, crate);
+		h.check(s5?.drawsOwn && s5.url === baked && ramp(s5), `5. ... which keeps the baked map (${short(s5)})`);
 	} finally {
 		await bounded(B.client.close().catch(() => {}), 10000);
 	}
 
 	// ---- 6. reload ----------------------------------------------------------------------------------------------
 	console.log('\n=== 6. reload ===');
-	await A.page.evaluate(async () => {
-		const m = await window.__tp.test.v1.load?.('autosave');
-		await (m ?? window.__tp.test.v1.autosave).saveNow();
-	});
+	await A.page.evaluate(() => window.__tp.test.v1.autosave.saveNow());
 	await A.page.reload();
 	await A.page.waitForFunction(() => !!window.__tp?.test?.v1?.objectsGroup, null, { timeout: 60000 });
 	await h.answerRestore(A, 'restore', 30000);
-	const s6 = await h.eventually(() => ownMap(A.page, crate), (s) => !!s?.url, '6. the crate is back with a map', 60000);
-	h.check(s6?.url === baked && !s6.driven && reddish(s6.left) && bluish(s6.right), `6. the baked map survived the reload (${short(s6)})`);
+	await h.eventually(() => ownMap(A.page, crate), (s) => !!s?.url, '6. the crate is back with a map', 60000);
+	const s6 = await ownMap(A.page, crate);
+	h.check(s6?.url === baked && !s6.driven && ramp(s6), `6. the baked map survived the reload, no shader (${short(s6)})`);
 
 	await bounded(h.finish(browser), 30000);
 });

@@ -93,6 +93,9 @@ function bakeMaterialFor(product) {
 	} finally {
 		product.userData = userData;
 	}
+	// three's MeshStandardMaterial.copy resets `defines`: a graph reading UV needs its USE_UV (shaderBackends)
+	material.defines = { ...(product.defines ?? {}) };
+	material.transparent = false;
 	const compile = product.onBeforeCompile;
 	material.onBeforeCompile = (/** @type {any} */ shader, /** @type {any} */ renderer) => {
 		if (typeof compile === 'function') compile.call(product, shader, renderer);

@@ -9,7 +9,8 @@
 // `contactShadowsWanted`, written by shadowLevels.js; Outline.svelte prepends the entry), so a device whose
 // tier leaves it out pays nothing and a peer's document is untouched. Lazy: loaded with Soft / Far only.
 import { BlendFunction, Effect, EffectAttribute } from 'postprocessing';
-import { BufferGeometry, Float32BufferAttribute, LinearFilter, Matrix4, Mesh, OrthographicCamera, ShaderMaterial, Uniform, UnsignedByteType, Vector2, Vector3, WebGLRenderTarget } from 'three';
+import { BufferGeometry, Float32BufferAttribute, LinearFilter, Matrix4, Mesh, OrthographicCamera, ShaderMaterial, Uniform, UnsignedByteType, Vector2, Vector3 } from 'three';
+import { createRenderTarget } from '../render/renderTargets.js';
 import { registerPostEffect } from '../scenePost';
 import { ENV_RIG_SUN } from '../shadowFitCore.js';
 
@@ -163,7 +164,7 @@ class ContactShadowEffect extends Effect {
 	/** the half-size occlusion pass: build once, on the first frame that has the depth texture */
 	#ensureHalf() {
 		if (this.rt) return;
-		this.rt = new WebGLRenderTarget(Math.max(1, Math.round(this.size.x * HALF_SCALE)), Math.max(1, Math.round(this.size.y * HALF_SCALE)), {
+		this.rt = createRenderTarget(Math.max(1, Math.round(this.size.x * HALF_SCALE)), Math.max(1, Math.round(this.size.y * HALF_SCALE)), {
 			type: UnsignedByteType,
 			minFilter: LinearFilter,
 			magFilter: LinearFilter,

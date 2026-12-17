@@ -2055,6 +2055,8 @@ async function bakeLightTool(args, opts) {
 			aoOnly: r?.objects.filter((/** @type {any} */ o) => o.mode === 'ao').length ?? 0,
 			stale: d.stale.stale,
 			strength: r?.intensity ?? null,
+			// light probes: moving objects lit from the baked grid (count, or off / none)
+			probes: r?.probes ? (r.probes.off ? 'off' : r.probes.count) : 'none',
 			stats: r?.stats ?? null,
 			running: d.job.running,
 			progress: Math.round(d.job.progress * 100),
@@ -2066,11 +2068,18 @@ async function bakeLightTool(args, opts) {
 	if (what === 'status') return status();
 	const runner = await import('$lib/bake/bakeRunner.js');
 	if (what === 'cancel') return { cancelled: runner.cancelBake(), ...status() };
-	if (what === 'strength' && args.light === undefined && args.ao === undefined) return { error: 'strength: give light (0-3) and/or ao (0-1)' };
+	if (what === 'strength' && args.light === undefined && args.ao === undefined && args.probes === undefined)
+		return { error: 'strength: give light (0-3), ao (0-1) and/or probes (true / false)' };
+	if (what === 'strength' && args.probes !== undefined && !sb.sceneBakeDebug().record?.probes)
+		return { error: 'the bake has no light probes: bake again with probes true' };
 	if (what !== 'bake' && !sb.sceneBakeDebug().record) return { error: 'the scene has no baked light' };
 	const gateScenewide = gateFor(opts);
 	const summary =
-		what === 'bake' ? 'bake the light (' + String(args.quality ?? 'normal') + ' quality)' : what === 'clear' ? 'remove the baked light' : 'change the baked light strength';
+		what === 'bake' ? 'bake the light (' + String(args.quality ?? 'normal') + ' quality)' : what === 'clear'
+				? 'remove the baked light'
+				: args.light === undefined && args.ao === undefined
+					? 'turn the baked light on moving objects ' + (args.probes === false || args.probes === 'false' ? 'off' : 'on')
+					: 'change the baked light strength';
 	return gateScenewide('bake_light', args, {
 		summary,
 		apply: async () => {
@@ -2079,11 +2088,12 @@ async function bakeLightTool(args, opts) {
 				const patch = {};
 				if (args.light !== undefined) /** @type {any} */ (patch).light = Math.min(3, Math.max(0, Number(args.light) || 0));
 				if (args.ao !== undefined) /** @type {any} */ (patch).ao = Math.min(1, Math.max(0, Number(args.ao) || 0));
-				runner.setBakeIntensity(patch);
+				if (Object.keys(patch).length) runner.setBakeIntensity(patch);
+				if (args.probes !== undefined) runner.setBakeProbes(args.probes !== false && args.probes !== 'false');
 				return { updated: true, ...status() };
 			}
 			const wait = Math.min(120, Math.max(0, Number(args.wait ?? 60)));
-			const run = runner.runBake({ quality: typeof args.quality === 'string' ? args.quality : 'normal' });
+			const run = runner.runBake({ quality: typeof args.quality === 'string' ? args.quality : 'normal', probes: args.probes !== false && args.probes !== 'false' });
 			const done = await Promise.race([run, new Promise((resolve) => setTimeout(() => resolve(null), wait * 1000))]);
 			if (!done) return { ...status(), how: 'still baking: call set_look {action: "bake", bake: {do: "status"}} in a few seconds' };
 			const r = /** @type {any} */ (done);

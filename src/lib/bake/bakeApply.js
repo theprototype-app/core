@@ -177,8 +177,21 @@ let newerNoticed = false;
  * @param {any} record
  */
 export function applyBakeRecord(record) {
-	applying = applying.then(() => applyNow(record)).catch((error) => console.warn('bake apply', error));
+	applying = applying
+		.then(() => applyNow(record))
+		.then(() => syncProbes(record))
+		.catch((error) => console.warn('bake apply', error));
 	return applying;
+}
+
+// ---- light probes (probeApply.js, lazy: only a record with a grid loads it) ------------------------
+/** @type {typeof import('./probeApply.js') | null} */
+let probeMod = null;
+/** @param {any} record */
+async function syncProbes(record) {
+	if (!record?.probes && !probeMod) return;
+	probeMod ??= await import('./probeApply.js');
+	await probeMod.syncProbes(record);
 }
 
 /** @param {any} record */
@@ -474,6 +487,7 @@ function startWatching() {
 			}
 		}
 		refresh(index);
+		probeMod?.rescanProbes();
 	}, 1000);
 }
 
@@ -499,8 +513,8 @@ function updateStale(index) {
 	bakeStale.set({ stale: s.stale, moved: s.moved.length, missing: s.missing.length, lights: s.lights });
 }
 
-/** test / debug view */
-export function bakeApplyDebug() {
+/** test / debug view; `probeUuid` = also the probe light that mesh draws with @param {string} [probeUuid] */
+export function bakeApplyDebug(probeUuid = '') {
 	return {
 		tier,
 		textureHash,
@@ -509,6 +523,7 @@ export function bakeApplyDebug() {
 		channels: [...meshes.values()].map((m) => m.attr),
 		kitBaked: kitInfo.size,
 		kitLayouts: [...kitLayouts.values()].reduce((n, m) => n + m.size, 0),
-		kitMaterials: kitMaterials.size
+		kitMaterials: kitMaterials.size,
+		probes: probeMod ? probeMod.probeApplyDebug(probeUuid) : null
 	};
 }

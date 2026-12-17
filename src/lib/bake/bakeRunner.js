@@ -315,6 +315,16 @@ export function clearBake() {
 	return setBakeRecord(null, { label: 'Clear baked light' });
 }
 
+/**
+ * Light probes on or off for the scene (one Undo step, replicated). Off keeps the grid in the record,
+ * so On again needs no new bake. @param {boolean} on
+ */
+export function setBakeProbes(on) {
+	const record = get(bakeRecord);
+	if (!record?.probes || record.probes.off === !on) return false;
+	return setBakeRecord({ ...record, probes: { ...record.probes, off: !on } }, { label: on ? 'Light moving objects' : 'Moving objects without baked light' });
+}
+
 /** Change the baked light / AO strength (one Undo step, replicated). @param {{ light?: number, ao?: number }} patch */
 export function setBakeIntensity(patch) {
 	const record = get(bakeRecord);

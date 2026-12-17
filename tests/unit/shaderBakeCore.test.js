@@ -86,19 +86,21 @@ describe('bake output', () => {
 });
 
 describe('refusals', () => {
-	const ok = { desktop: true, driven: true, hasUv: true, tiled: false, hasMap: false, mapImage: true };
+	const ok = { desktop: true, shadersOn: true, driven: true, codeReady: true, hasUv: true, tiled: false, hasMap: false, mapImage: true };
 	it('lets a desktop bake a driven, unwrapped, untiled slot', () => {
 		expect(bakeRefusal(ok)).toBeNull();
 	});
 	it('says why not, one reason at a time', () => {
 		expect(bakeRefusal({ ...ok, desktop: false })).toMatch(/desktop only/);
+		expect(bakeRefusal({ ...ok, shadersOn: false })).toMatch(/switched off on this device/);
 		expect(bakeRefusal({ ...ok, driven: false })).toMatch(/No shader/);
+		expect(bakeRefusal({ ...ok, codeReady: false })).toMatch(/not drawn on this device yet/);
 		expect(bakeRefusal({ ...ok, hasUv: false })).toMatch(/no UVs/);
 		expect(bakeRefusal({ ...ok, tiled: true })).toMatch(/tiling/);
 		expect(bakeRefusal({ ...ok, hasMap: true, mapImage: false })).toMatch(/compressed/);
 	});
 	it('has no em dash in what it says', () => {
-		for (const k of ['desktop', 'driven', 'hasUv']) expect(bakeRefusal({ ...ok, [k]: false })).not.toMatch(/\u2014/);
+		for (const k of ['desktop', 'shadersOn', 'driven', 'codeReady', 'hasUv']) expect(bakeRefusal({ ...ok, [k]: false })).not.toMatch(/\u2014/);
 	});
 });
 

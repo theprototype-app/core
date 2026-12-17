@@ -304,6 +304,39 @@ function watchFence(material, hash, began, onFail) {
 	poll();
 }
 
+/**
+ * bake-slot-shader: one more draw of code this device already runs (a bake into a render target), under the same
+ * rules as its first frame. A hash on the block list does not draw. The journal holds the hash for the whole draw,
+ * so a session that ends inside it blocks the code at the next boot; a program the driver refuses, or a draw past
+ * the first-frame box, puts the hash on the block list. `draw` must have finished on the GPU when it returns (a
+ * pixel read waits for it). Returns '' or why the draw does not count.
+ * @param {any} material the material `draw` renders @param {string} hash @param {() => void} draw
+ * @returns {string}
+ */
+export function guardedCodeDraw(material, hash, draw) {
+	const refused = shaderCodeRefusal(hash);
+	if (refused) return refused;
+	const had = active.has(hash);
+	active.add(hash);
+	journalAdd(hash);
+	const began = performance.now();
+	let reason = '';
+	try {
+		draw();
+		const renderer = /** @type {any} */ (get(globalRenderer));
+		const program = renderer?.properties?.get?.(material)?.currentProgram;
+		if (program?.diagnostics && program.diagnostics.runnable === false) {
+			const log = [program.diagnostics.vertexShader?.log, program.diagnostics.fragmentShader?.log, program.diagnostics.programLog].filter(Boolean).join(' ').trim();
+			reason = 'This shader did not compile on this device. ' + log.slice(0, 400);
+		} else if (fenceStuck || performance.now() - began > firstFrameMs) reason = 'This shader took more than ' + firstFrameMs / 1000 + ' s to draw, so it stays off on this device.';
+	} finally {
+		journalStrike(hash);
+		if (!had) active.delete(hash);
+	}
+	if (reason) blockShaderCode(hash, reason);
+	return reason;
+}
+
 /** A material left the scene: nothing about it is ours to answer for any more. @param {any} material @param {boolean} [stillUsed] another object still runs this hash */
 export function forgetCodeMaterial(material, stillUsed = false) {
 	const hash = material?.userData?.shaderCodeHash;

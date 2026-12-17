@@ -1548,7 +1548,7 @@ async function editShaderTool(args, opts) {
 	});
 }
 
-/** bake-slot-shader: how many objects one bake call takes (each is one GPU draw and a 1024 px PNG on the wire) */
+/** bake-slot-shader: how many objects one bake call takes (each is one GPU draw and a 1024 px image on the wire) */
 const MAX_BAKE_OBJECTS = 10;
 
 /**

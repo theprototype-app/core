@@ -4,12 +4,13 @@
 // target. A graph shader writes the surface colour (three's diffuseColor, its albedo tap included) with the base
 // colour set to white, so base colour x baked map is the look; own GLSL writes its own output. View-dependent parts
 // see one fixed camera in front of the object; time is what it is at the bake. The image goes in through
-// setObjectsTexture: the texture path every map takes (one undo step, every peer, the save).
+// setObjectsTexture: the texture path every map takes (one undo step, every peer, the save), encoded like a picked map.
 import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { objectsGroup, globalRenderer, isVRMode } from '../stores/sceneStore.js';
 import { phoneShellActive } from './ui/phoneShell.js';
-import { isShaderDriven, shaderProductOf, baseMaterialOf } from './shaderGraph.js';
+import { isShaderDriven, shaderProductOf, baseMaterialOf, shaderLayerOn } from './shaderGraph.js';
+import { guardedCodeDraw } from './shaderCodeGuard.js';
 import { slotIdsOf, ownMaterialsOf } from './slotDraw.js';
 import { materialAt, setObjectsTexture } from './materialsHandler.js';
 import { texTransformOf } from './materialMapTextures.js';
@@ -50,9 +51,13 @@ export function bakeTarget(uuid, slot = 0) {
 	const driven = !!product && (multi ? isShaderDriven(uuid, slotId) : isShaderDriven(uuid));
 	const own = multi ? materialAt(object, slot) : (baseMaterialOf(uuid) ?? materialAt(object, 0));
 	const map = own?.map;
+	// own GLSL: only once its first frame passed the guard here (the program the view runs, not only the worker test)
+	const code = product?.userData?.shaderCodeHash;
 	const refusal = bakeRefusal({
 		desktop: bakeDesktop(),
+		shadersOn: shaderLayerOn(),
 		driven,
+		codeReady: !code || Number.isFinite(product.userData.shaderCodeFirstFrameMs),
 		hasUv: !!object.geometry.attributes?.uv,
 		tiled: !!own && !isIdentityTexTransform(texTransformOf(own)),
 		hasMap: !!map,
@@ -156,6 +161,8 @@ export function renderBake(t, asked) {
 	const camera = bakeCamera(t.object);
 	const target = new THREE.WebGLRenderTarget(size, size, { depthBuffer: false, type: THREE.UnsignedByteType });
 	const pixels = new Uint8Array(size * size * 4);
+	const hash = t.product?.userData?.shaderCodeHash;
+	let refused = '';
 	const before = {
 		target: renderer.getRenderTarget(),
 		autoClear: renderer.autoClear,
@@ -167,8 +174,13 @@ export function renderBake(t, asked) {
 		renderer.setClearColor(0x000000, 0);
 		renderer.clear(true, false, false);
 		renderer.autoClear = false;
-		renderer.render(scene, camera);
-		renderer.readRenderTargetPixels(target, 0, 0, size, size, pixels);
+		const draw = () => {
+			renderer.render(scene, camera);
+			renderer.readRenderTargetPixels(target, 0, 0, size, size, pixels);
+		};
+		// own GLSL draws inside the first-frame guard and its journal, like every other draw of it
+		if (hash) refused = guardedCodeDraw(material, hash, draw);
+		else draw();
 	} finally {
 		renderer.setRenderTarget(before.target);
 		renderer.autoClear = before.autoClear;
@@ -176,6 +188,7 @@ export function renderBake(t, asked) {
 		target.dispose();
 		material.dispose();
 	}
+	if (refused) return { error: refused };
 	// the image shows through a texture that inherits the old map's flipY (applyMap): a glTF map does not flip
 	const flipY = t.own.map ? t.own.map.flipY !== false : true;
 	const image = bakedImage(pixels, size, { flipY });
@@ -206,7 +219,8 @@ export async function bakeSlotShader(uuid, slot = 0, opts = {}) {
 	if ('error' in image) return image;
 	const png = await pngOf(image);
 	if (!png) return { error: 'The baked image could not be saved' };
-	const applied = await setObjectsTexture([uuid], png, slot, { lossless: true });
+	// the bake is opaque: it takes the compact encoding every picked map takes (downscaleImage), not a lossless PNG
+	const applied = await setObjectsTexture([uuid], png, slot, { lossless: false });
 	if (!applied) return { error: 'The baked image could not be set as the texture' };
 	return { size: image.size, covered: Math.round(image.covered * 1000) / 1000 };
 }

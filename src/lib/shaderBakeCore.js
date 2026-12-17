@@ -26,12 +26,16 @@ export function bakeSizeFor(asked, gpuMax = BAKE_SIZE) {
 
 /**
  * Why this target cannot be baked, or null when it can. The order is the order a person fixes them in.
- * @param {{desktop?: boolean, driven?: boolean, hasUv?: boolean, tiled?: boolean, hasMap?: boolean, mapImage?: boolean}} f
+ * `shadersOn` = this device draws shaders (the person's switch); `codeReady` = not own GLSL, or own GLSL that has
+ * drawn its first frame here inside the guard (shaderCodeGuard watchFirstFrame).
+ * @param {{desktop?: boolean, shadersOn?: boolean, driven?: boolean, codeReady?: boolean, hasUv?: boolean, tiled?: boolean, hasMap?: boolean, mapImage?: boolean}} f
  * @returns {string | null}
  */
 export function bakeRefusal(f) {
 	if (!f.desktop) return 'Baking a shader works on a desktop only';
+	if (!f.shadersOn) return 'Shaders are switched off on this device; switch them on to bake';
 	if (!f.driven) return 'No shader draws this material, so there is nothing to bake';
+	if (!f.codeReady) return 'This shader has not drawn on this device yet; let it show in the view, then bake';
 	if (!f.hasUv) return 'This mesh has no UVs to bake into; unwrap it first';
 	if (f.tiled) return 'This material has tiling, offset or rotation set; reset them before baking';
 	if (f.hasMap && !f.mapImage) return 'This material has a compressed texture, which a bake cannot replace';

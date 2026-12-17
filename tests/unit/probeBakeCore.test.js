@@ -136,4 +136,15 @@ describe('probe bake', () => {
 		expect(unpackProbeBlob(buf, 4)).toBe(null); // the record says another grid
 		expect(unpackProbeBlob(new ArrayBuffer(40))).toBe(null); // not a probe blob
 	});
+
+	it('a blob with non-finite halves decodes to finite numbers', () => {
+		const buf = packProbeBlob(new Float32Array(27), new Uint8Array([PROBE_VALID]));
+		const dv = new DataView(buf);
+		dv.setUint16(16, 0x7c00, true); // Infinity
+		dv.setUint16(18, 0xfc00, true); // -Infinity
+		dv.setUint16(20, 0x7e00, true); // NaN
+		const got = unpackProbeBlob(buf, 1);
+		for (const v of got.sh) expect(Number.isFinite(v)).toBe(true);
+		expect(Array.from(got.sh.slice(0, 3))).toEqual([0, 0, 0]);
+	});
 });

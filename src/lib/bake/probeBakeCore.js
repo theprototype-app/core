@@ -269,7 +269,7 @@ export function fromHalf(h) {
 	const e = (h >> 10) & 0x1f;
 	const m = h & 0x3ff;
 	if (e === 0) return s * m * 2 ** -24;
-	if (e === 31) return m ? NaN : s * Infinity;
+	if (e === 31) return 0; // NaN / Infinity: never reaches the uniform
 	return s * (1 + m / 1024) * 2 ** (e - 15);
 }
 
@@ -300,7 +300,10 @@ export function unpackProbeBlob(buf, expect) {
 	const count = dv.getUint32(8, true);
 	if ((expect !== undefined && count !== expect) || buf.byteLength < 16 + count * 55) return null;
 	const sh = new Float32Array(count * 27);
-	for (let i = 0; i < count * 27; i++) sh[i] = fromHalf(dv.getUint16(16 + i * 2, true));
+	for (let i = 0; i < count * 27; i++) {
+		const v = fromHalf(dv.getUint16(16 + i * 2, true));
+		sh[i] = Number.isFinite(v) ? Math.max(-65504, Math.min(65504, v)) : 0;
+	}
 	const flags = new Uint8Array(buf.slice(16 + count * 54, 16 + count * 55));
 	return { sh, flags };
 }

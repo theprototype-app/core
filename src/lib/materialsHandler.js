@@ -97,6 +97,16 @@ export function materialAt(object, slot = 0) {
 }
 
 /**
+ * bake-slot-shader: the material a map write lands on. Under a whole-object shader that is the object's OWN
+ * material (the one a Detach puts back and a save writes), never the compiled material the next recompile
+ * discards; so the undo record reads its old map from the same place.
+ * @param {any} object @param {number} [slot] @returns {any}
+ */
+export function mapMaterialAt(object, slot = 0) {
+	return !slot && wholeShaderBase.has(object?.material) ? wholeShaderBase.get(object.material) : materialAt(object, slot);
+}
+
+/**
  * Send a material message — and, for a SHARED material (D2), the same message again for
  * every other object wearing it.
  *
@@ -470,9 +480,7 @@ function tellMapListeners(object, slot, dataURL, texture) {
  * @param {any} object @param {string | null} dataURL @param {number} [slot] @param {string | null} [source]
  */
 export function applyMap(object, dataURL, slot = 0, source = null) {
-	// bake-slot-shader: under a whole-object shader the texture belongs to the object's OWN material (the one a
-	// Detach puts back and a save writes), never the compiled clone the next recompile discards
-	const material = !slot && wholeShaderBase.has(object?.material) ? wholeShaderBase.get(object.material) : materialAt(object, slot);
+	const material = mapMaterialAt(object, slot);
 	if (!material || !('map' in material)) return;
 	// only an embedded image: this address is handed to an image loader, an <img> and a canvas, here
 	// and (re-broadcast) on every peer, so anything else would make each of them request it
@@ -606,7 +614,7 @@ export async function setObjectsTexture(uuids, file, slot = 0, opts = {}) {
 			...linked.map(([u, s]) => [u, s, false])
 		]) {
 			const object = objectOf(/** @type {string} */ (uuid));
-			const material = materialAt(object, /** @type {number} */ (at));
+			const material = mapMaterialAt(object, /** @type {number} */ (at));
 			if (!material) {
 				if (mine && object?.material) missingSlot++;
 				continue;
@@ -701,7 +709,7 @@ export function removeObjectTexture(uuid, slot = 0) {
 function removeObjectTextureOne(uuid, slot) {
 	const object = objectOf(uuid);
 	if (!object) return;
-	const material = materialAt(object, slot);
+	const material = mapMaterialAt(object, slot);
 	if (!material) return;
 	const previous = material.userData?.mapDataUrl ?? null;
 	if (previous) recordMaterialChange(uuid, 'map', null, previous, null, slot);

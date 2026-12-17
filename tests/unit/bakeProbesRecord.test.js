@@ -37,4 +37,11 @@ describe('bake record: light probes', () => {
 		expect(bakeBudget('pc', 'high').probes.rays).toBe(512);
 		expect(bakeBudget('phone', 'draft').probes.rays).toBe(64);
 	});
+
+	it('an unknown field on the grid is dropped', () => {
+		const r = normalizeBakeRecord({ ...base, probes: { ...probes, extra: 'x', nested: { a: 1 } } });
+		expect(r.probes).toBeTruthy();
+		expect('extra' in r.probes).toBe(false);
+		expect('nested' in r.probes).toBe(false);
+	});
 });

@@ -39,7 +39,6 @@ function probesOf(p) {
 	const count = dims[0] * dims[1] * dims[2];
 	if (count > MAX_PROBES) return null;
 	return {
-		...p,
 		hash: p.hash,
 		bytes: Math.round(num(p.bytes, 0, 1e9, 0)),
 		dims,

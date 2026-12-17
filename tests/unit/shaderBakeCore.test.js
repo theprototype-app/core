@@ -12,7 +12,8 @@ import {
 	bakedImage
 } from '../../src/lib/shaderBakeCore.js';
 
-/** an RGBA buffer of `size`, every pixel empty except those `paint` returns a colour for */
+/** an RGBA buffer of `size`, every pixel empty except those `paint` returns a colour for
+ * @param {number} size @param {(x: number, y: number) => number[] | null} paint */
 function gpu(size, paint) {
 	const px = new Uint8Array(size * size * 4);
 	for (let y = 0; y < size; y++)
@@ -51,7 +52,7 @@ describe('bake output', () => {
 	it('flips rows for a flipping texture (v = 1 on top) and keeps them for a glTF map', () => {
 		const size = 64;
 		// the GPU's row 0 is v = 0 (bottom): red there, blue on its top row
-		const px = gpu(size, (x, y) => (y === 0 ? [255, 0, 0] : y === size - 1 ? [0, 0, 255] : [0, 255, 0]));
+		const px = gpu(size, (/** @type {number} */ x, /** @type {number} */ y) => (y === 0 ? [255, 0, 0] : y === size - 1 ? [0, 0, 255] : [0, 255, 0]));
 		const flipped = gpuRowsToImage(px, size, true);
 		expect([...flipped.slice(0, 3)]).toEqual([0, 0, 255]);
 		const kept = gpuRowsToImage(px, size, false);
@@ -60,16 +61,16 @@ describe('bake output', () => {
 	it('pads islands past their edge and fills the rest with the mean colour', () => {
 		const size = 64;
 		// one island: the left half, red
-		const px = gpu(size, (x) => (x < 32 ? [200, 0, 0] : null));
+		const px = gpu(size, (/** @type {number} */ x) => (x < 32 ? [200, 0, 0] : null));
 		const out = bakedImage(px, size, { flipY: false, pad: 4 });
 		expect(out.covered).toBe(0.5);
-		const at = (x, y) => [...out.data.slice((y * size + x) * 4, (y * size + x) * 4 + 4)];
+		const at = (/** @type {number} */ x, /** @type {number} */ y) => [...out.data.slice((y * size + x) * 4, (y * size + x) * 4 + 4)];
 		expect(at(35, 10)).toEqual([200, 0, 0, 255]); // inside the pad
 		expect(at(60, 10)).toEqual([200, 0, 0, 255]); // past it: the mean of the bake
 	});
 	it('pads with neighbour means between two colours', () => {
 		const size = 64;
-		const px = gpu(size, (x) => (x < 10 ? [100, 100, 100] : x > 12 ? [200, 200, 200] : null));
+		const px = gpu(size, (/** @type {number} */ x) => (x < 10 ? [100, 100, 100] : x > 12 ? [200, 200, 200] : null));
 		const data = gpuRowsToImage(px, size, false);
 		padIslands(data, size, 1);
 		const mid = (10 * size + 11) * 4;

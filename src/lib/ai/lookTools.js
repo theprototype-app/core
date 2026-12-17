@@ -1548,7 +1548,6 @@ async function editShaderTool(args, opts) {
 	});
 }
 
-/** @param {any} args */
 /** bake-slot-shader: how many objects one bake call takes (each is one GPU draw and a 1024 px PNG on the wire) */
 const MAX_BAKE_OBJECTS = 10;
 
@@ -1590,6 +1589,7 @@ async function bakeShaderTool(args) {
 	};
 }
 
+/** @param {any} args */
 async function assignShaderTool(args) {
 	const { uuids, error } = targetsOf(args, MAX_SHADER_OBJECTS);
 	if (error) return { error };

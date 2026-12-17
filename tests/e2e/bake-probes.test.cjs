@@ -9,11 +9,15 @@
 //   4. the peer holds the same grid bytes and lights Mover with the same value
 //   5. moving Mover resamples it (a new value), only that mesh
 //   6. ONE undo takes lightmap and grid off together; redo puts both back
-//   7. probes false on a bake: no grid in the record, nothing patched
+//   7. through the AGENT PACKAGE (a real MCP stdio client): bake_light status reports the probes, and
+//      strength probes false switches them off after the host's Allow
+//   8. probes false on a bake: no grid in the record, nothing patched
 //
 // Bake time is printed as `PROBE_MS=` for STATUS.
 
 const h = require('./helpers.cjs');
+const { startBridge, call, json, bounded } = require('./lib/agentBridge.cjs');
+const BASE = h.URL.replace(/\/+$/, '');
 
 /** @param {any} page @param {string} name @param {any} args */
 function tool(page, name, args) {
@@ -238,11 +242,38 @@ h.run(async () => {
 	await A.page.evaluate(() => window.__tp.test.v1.history.redo());
 	await until(() => probeState(A.page), (s) => s.record?.probes?.hash === a1.record.probes.hash && s.probes?.meshes.length > 0 && s.lit.length === a1.lit.length, '6.4 redo puts both back', 15000);
 
-	// ---------------------------------------------------------------- 7. a bake without probes
-	console.log('\n=== 7. probes false ===');
+	// ---------------------------------------------------------------- 7. the agent package
+	console.log('\n=== 7. through the agent package ===');
+	let listed = 0;
+	const bridge = await startBridge([BASE + '/#' + B.id], () => listed++);
+	try {
+		await h.approveButton(B.page).click({ timeout: 120000 });
+		await h.eventually(async () => listed, (n) => n > 0, '7.0 premise: the host tools arrived', 60000);
+		let st = null;
+		for (let i = 0; i < 90 && !(st?.joined && !st.loading); i++) {
+			st = json(await call(bridge.client, 'status'));
+			if (!(st.joined && !st.loading)) await new Promise((r) => setTimeout(r, 1000));
+		}
+		h.check(st?.joined === true, '7.0b premise: the agent joined');
+		const ps = json(await call(bridge.client, 'bake_light', { do: 'status' }));
+		h.check(ps.probes === a1.record.probes.count, '7.1 the agent reads the probe count (' + JSON.stringify(ps).slice(0, 160) + ')');
+		const ask = json(await call(bridge.client, 'bake_light', { do: 'strength', probes: false }));
+		h.check(ask.needsConfirm === true && !!ask.confirmId, '7.2 switching them off asks the host first (' + JSON.stringify(ask).slice(0, 160) + ')');
+		const t = B.page.locator('.tp-toast').filter({ hasText: /moving objects off/ }).last();
+		await t.waitFor({ timeout: 30000 });
+		await t.getByRole('button', { name: 'Allow', exact: true }).click({ timeout: 30000 });
+		const done = json(await call(bridge.client, 'bake_light', { confirmId: ask.confirmId, wait: 30 }));
+		h.check(done.probes === 'off', '7.3 ...and after Allow they are off (' + JSON.stringify(done).slice(0, 160) + ')');
+		await until(() => probeState(A.page), (s) => s.record?.probes?.off === true && (s.probes?.meshes.length ?? 0) === 0, '7.4 A shows the scene without probe light', 15000);
+	} finally {
+		await bounded(bridge.client.close().catch(() => {}), 10000);
+	}
+
+	// ---------------------------------------------------------------- 8. a bake without probes
+	console.log('\n=== 8. probes false ===');
 	const r7 = await allowed(A, B, { do: 'bake', quality: 'draft', probes: false }, /bake the light/);
-	h.check(r7.baked === true && r7.probes === 'none', '7.1 probes false bakes no grid (' + JSON.stringify(r7).slice(0, 200) + ')');
-	await until(() => probeState(A.page), (s) => !s.record?.probes && (s.probes?.meshes.length ?? 0) === 0, '7.2 ...and nothing takes probe light', 10000);
+	h.check(r7.baked === true && r7.probes === 'none', '8.1 probes false bakes no grid (' + JSON.stringify(r7).slice(0, 200) + ')');
+	await until(() => probeState(A.page), (s) => !s.record?.probes && (s.probes?.meshes.length ?? 0) === 0, '8.2 ...and nothing takes probe light', 10000);
 
 	await h.finish(browser);
 });

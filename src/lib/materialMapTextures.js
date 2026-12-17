@@ -6,6 +6,7 @@
 // every save and every GLTF object sync as extras, beside the texture that already carries the same
 // pixels, and five maps would send each image twice. The URL stays in memory; after a reload or a sync
 // it is encoded back from the texture when something needs it.
+import { capTextureImage, localTextureMaxSide } from './textureCap.js';
 import * as THREE from 'three';
 import { pokeScene } from '../stores/sceneStore';
 import { MAP_SLOTS, isMapSlotKey, normalizeTexTransform, isIdentityTexTransform, IDENTITY_TEX_TRANSFORM } from './materialParamRules.js';
@@ -215,6 +216,7 @@ export function applyMapSlotTo(material, key, dataURL, object) {
 				return;
 			}
 			entry.pending = false;
+			capTextureImage(texture); // a desktop peer's 2048 image is redrawn at this device's cap
 			texture.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
 			if (inherit) copyTextureParams(inherit, texture);
 			adoptTexTransform(material, texture);
@@ -258,7 +260,7 @@ function encodeTexture(texture, maxSide) {
 /** The image a slot holds as an inline URL: what undo goes back to, what a saved preset stores. Null when
  * the slot is empty or holds a texture with no drawable image.
  * @param {any} material @param {string} key @param {number} [maxSide] @returns {string | null} */
-export function mapSlotUrl(material, key, maxSide = 1024) {
+export function mapSlotUrl(material, key, maxSide = localTextureMaxSide()) {
 	if (!material || !isMapSlotKey(key)) return null;
 	const entry = slotEntries.get(material)?.[key];
 	if (entry && (entry.pending || material[key])) return entry.url;

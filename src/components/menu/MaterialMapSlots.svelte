@@ -1,4 +1,5 @@
 <script>
+	import { TEXTURE_CAP_HINT } from '$lib/textureCap.js';
 	// 72 LK1: Inspector ▸ Material ▸ Maps. One row per map slot, the strengths that belong to them, then
 	// tiling / offset / rotation for the whole material. Own file so the Inspector carries one line for it.
 	// Every write goes through materialMaps.js, which replicates it and makes it one undo step over the set.
@@ -73,7 +74,7 @@
 
 	/** 105 T1: "From Explorer" — the shared picker, stored exactly like an upload @param {any} slot */
 	async function pickExplorer(slot) {
-		const item = await pickFromExplorer({ title: 'Pick the ' + slot.label + ' map' });
+		const item = await pickFromExplorer({ title: 'Pick the ' + slot.label + ' map', hint: TEXTURE_CAP_HINT });
 		if (item) await dropItem({ id: item.id }, slot.key);
 	}
 

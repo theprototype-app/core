@@ -11,6 +11,7 @@ import { objectsGroup, globalRenderer, isVRMode } from '../stores/sceneStore.js'
 import { phoneShellActive } from './ui/phoneShell.js';
 import { isShaderDriven, shaderProductOf, baseMaterialOf, shaderLayerOn } from './shaderGraph.js';
 import { guardedCodeDraw } from './shaderCodeGuard.js';
+import { createRenderTarget, readPixelsSync } from './render/renderTargets.js';
 import { slotIdsOf, ownMaterialsOf } from './slotDraw.js';
 import { materialAt, setObjectsTexture } from './materialsHandler.js';
 import { texTransformOf } from './materialMapTextures.js';
@@ -159,7 +160,7 @@ export function renderBake(t, asked) {
 	scene.add(new THREE.AmbientLight(0xffffff, 1)); // only for a material with no colour point (lit output)
 	scene.add(mesh);
 	const camera = bakeCamera(t.object);
-	const target = new THREE.WebGLRenderTarget(size, size, { depthBuffer: false, type: THREE.UnsignedByteType });
+	const target = createRenderTarget(size, size, { depthBuffer: false, type: THREE.UnsignedByteType });
 	const pixels = new Uint8Array(size * size * 4);
 	const hash = t.product?.userData?.shaderCodeHash;
 	let refused = '';
@@ -176,7 +177,7 @@ export function renderBake(t, asked) {
 		renderer.autoClear = false;
 		const draw = () => {
 			renderer.render(scene, camera);
-			renderer.readRenderTargetPixels(target, 0, 0, size, size, pixels);
+			readPixelsSync(renderer, target, 0, 0, size, size, pixels); // synchronous: the guard times the whole draw
 		};
 		// own GLSL draws inside the first-frame guard and its journal, like every other draw of it
 		if (hash) refused = guardedCodeDraw(material, hash, draw);

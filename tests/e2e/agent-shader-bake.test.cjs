@@ -232,39 +232,40 @@ h.run(async () => {
 			};
 		}, uuid);
 	const undo = () => A.page.evaluate(() => window.__tp.test.v1.history.undo());
+	// by pixel: ownMap's url is a prefix + length, the same for two flat 64 px images
+	const greenMap = (st) => !!st?.left && st.w === 64 && st.left[1] > 200 && st.left[0] < 60 && st.left[2] < 60;
+	const yellowMap = (st) => !!st?.left && st.w === 64 && st.left[0] > 200 && st.left[1] > 200 && st.left[2] < 60;
 
 	// ---- 7. undo puts the OLD map back under a whole-object shader (code, then graph) ------------------------
 	console.log('\n=== 7. undo restores the old map ===');
 	const coded = await mkBox('Coded', -2);
 	await paint(coded, '#00ff00');
-	await h.eventually(() => ownMap(A.page, coded), (s) => !!s?.url, '7. premise: the code box has a green map', 20000);
-	const green = (await ownMap(A.page, coded)).url;
+	await h.eventually(() => ownMap(A.page, coded), greenMap, '7. premise: the code box has a green map', 20000);
 	await setCode(coded);
 	await h.eventually(() => codeState(coded), (c) => Number.isFinite(c?.firstFrameMs), '7. premise: the code shader drew its first frame here', 30000);
 	const b7 = await exec('bake_shader', { objects: [coded] });
 	h.check(b7?.updated?.[0]?.ok === true, `7. own GLSL bakes once its first frame passed (${short(b7)})`);
-	await h.eventually(() => ownMap(A.page, coded), (s) => !!s?.url && s.url !== green, '7. the bake replaced the map', 20000);
+	await h.eventually(() => ownMap(A.page, coded), (s) => s?.w === 1024, '7. the bake replaced the map', 20000);
 	h.check(ramp(await ownMap(A.page, coded)), '7. the code ramp is in the image');
 	const c7 = await codeState(coded);
 	h.check(!c7.journal && !c7.blocked, `7. the guarded draw left the journal clear and the code unblocked (${short(c7)})`);
 	await undo();
-	await h.eventually(() => ownMap(A.page, coded), (s) => s?.url === green, '7. code shader: undo puts the green map back (not none)', 10000);
+	await h.eventually(() => ownMap(A.page, coded), greenMap, '7. code shader: undo puts the green map back (not none)', 10000);
 
 	const graphed = await mkBox('Graphed', -4);
 	await paint(graphed, '#00ff00');
-	await h.eventually(() => ownMap(A.page, graphed), (s) => !!s?.url, '7. premise: the graph box has a map', 20000);
+	await h.eventually(() => ownMap(A.page, graphed), greenMap, '7. premise: the graph box has a green map', 20000);
 	const sh7 = await exec('create_shader', { objects: [graphed], text: RAMP });
 	h.check(sh7?.created?.[0]?.ok === true, `7. premise: the graph box has the ramp (${short(sh7)})`);
 	await h.eventually(() => ownMap(A.page, graphed), (s) => s?.driven, '7. premise: the graph box is shader-driven', 20000);
 	// a map set AFTER the compile: the compiled copy still remembers the green one
 	await paint(graphed, '#ffff00');
-	await h.eventually(() => ownMap(A.page, graphed), (s) => !!s?.url && s.url !== green, '7. premise: a yellow map under the graph shader', 20000);
-	const yellow = (await ownMap(A.page, graphed)).url;
+	await h.eventually(() => ownMap(A.page, graphed), yellowMap, '7. premise: a yellow map under the graph shader', 20000);
 	const g7 = await exec('bake_shader', { objects: [graphed] });
 	h.check(g7?.updated?.[0]?.ok === true, `7. the graph box bakes (${short(g7)})`);
-	await h.eventually(() => ownMap(A.page, graphed), (s) => !!s?.url && s.url !== yellow, '7. the bake replaced the yellow map', 20000);
+	await h.eventually(() => ownMap(A.page, graphed), (s) => s?.w === 1024, '7. the bake replaced the yellow map', 20000);
 	await undo();
-	await h.eventually(() => ownMap(A.page, graphed), (s) => s?.url === yellow, '7. graph shader: undo puts the yellow map back (not the green one)', 10000);
+	await h.eventually(() => ownMap(A.page, graphed), yellowMap, '7. graph shader: undo puts the yellow map back (not the green one)', 10000);
 
 	// ---- 8. shaders switched off on this device: no bake, from the AI or the button ---------------------------
 	console.log('\n=== 8. shaders off here ===');
@@ -279,7 +280,7 @@ h.run(async () => {
 			await btn.click();
 			await h.eventually(() => h.toastShown(A.page, /switched off on this device/), (v) => v, '8. button: the toast says shaders are off here', 10000);
 		} else h.check(true, '8. button: not offered while shaders are off here');
-		h.check((await ownMap(A.page, graphed))?.url === yellow, '8. nothing was written');
+		h.check(yellowMap(await ownMap(A.page, graphed)), '8. nothing was written');
 		await A.page.evaluate(() => window.__tp.test.v1.objectActions.deselectObject());
 	} finally {
 		await A.page.evaluate(() => window.__tp.test.v1.viewportOverrides.setRenderLayer('shaders', true));

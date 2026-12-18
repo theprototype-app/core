@@ -1,5 +1,5 @@
 <script>
-	// section-cut — the Inspector's SECTION CUT section: On, Flip side, and whether visitors may slide it in
+	// section-cut: the Inspector's SECTION CUT section: On, Flip side, and whether visitors may slide it in
 	// Play. Every write is setSectionCutFor (one props undo step + the objectparams message). Move and turn
 	// the cut with the gizmo like any object.
 	import Section from '../../ui/Section.svelte';

@@ -1,5 +1,5 @@
 <script>
-	// section-cut — the PLAY slider: one range per section cut its author left open to players
+	// section-cut: the PLAY slider: one range per section cut its author left open to players
 	// (userData.sectionCut.visitors, default on). A slide moves the cut along its own arrow on THIS screen
 	// only (sectionSlides: never saved, never sent), in editor Play and on a shared / embedded play page.
 	// Mounted lazily (App + PlayApp) only while such a cut exists in Play. No scoped style (build file count).

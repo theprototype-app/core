@@ -6,7 +6,7 @@ import { sceneFilesScope, setSceneFilesScope, applySceneFilesScope, sceneFilesSc
 import { sessionHost } from '../../src/lib/connectionState.js';
 import { rolesInfo } from '../../src/lib/cloudHooks.js';
 import { VALIDATORS } from '../../src/lib/wireValidate.js';
-import { fileSharedFor, assetAnswerable, sweepListing } from '../../src/lib/sessionVolumeCore.js';
+import { fileSharedFor, assetAnswerable, sweepListing, bulkListings } from '../../src/lib/sessionVolumeCore.js';
 import { readFileSync } from 'node:fs';
 
 /** @type {any[]} */
@@ -100,5 +100,30 @@ describe('"Files you add: always share" and a file received by push', () => {
 		expect(body).toMatch(/const roomOnly = sceneFilesRoomOnly\(\)/);
 		expect(body).toMatch(/sweepListing\([^)]*item[^)]*\)?, roomOnly\)/);
 		expect(body).toMatch(/if \(!listing\) continue;/);
+	});
+});
+
+describe('Bulk answers under Files added to a scene', () => {
+	const recv = { id: 'b1', hash: 'hb1', sharedBy: { id: 'p2', name: 'Guest' } };
+	const own = { id: 'b2', hash: 'hb2' };
+	const src = readFileSync(new URL('../../src/lib/sharedLibrary.js', import.meta.url), 'utf8');
+	const body = (/** @type {string} */ fn, /** @type {string} */ end) => src.slice(src.indexOf(fn), src.indexOf(end, src.indexOf(fn)));
+	it('Only people in that scene: Share all and the ask strip list our own files, never a received one', () => {
+		expect(bulkListings([recv, own], true)).toEqual([{ item: own, sceneShare: false }]);
+	});
+	it('Whole session: a received file is listed as a scene share', () => {
+		expect(bulkListings([recv, own], false)).toEqual([
+			{ item: recv, sceneShare: true },
+			{ item: own, sceneShare: false }
+		]);
+	});
+	it('Share all goes through bulkListings with the room setting and writes sceneShare', () => {
+		const b = body('export function shareAllLocal()', 'publishMine(true);');
+		expect(b).toMatch(/bulkListings\([^;]*sceneFilesRoomOnly\(\)\)/);
+		expect(b).toMatch(/sceneShare: sceneShare \|\| undefined/);
+	});
+	it('the ask strip skips received files under the scene-only value, and its Share follows bulkListings', () => {
+		expect(body('function askCandidates(', 'return true;')).toMatch(/if \(roomOnly && [^)]*\(i\)\.sharedBy\) return false;/);
+		expect(body('export function resolveShareAsk(', 'return n;')).toMatch(/bulkListings\([^;]*sceneFilesRoomOnly\(\)\)/);
 	});
 });

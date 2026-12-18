@@ -71,6 +71,22 @@ export function sweepListing(item, roomOnly) {
 }
 
 /**
+ * The same rule for a person's BULK answers that list files nobody picked one by one: the "Files you add"
+ * strip's Share (and its remember box) and Share all. Received files drop out under "Only people in that
+ * scene"; under Whole session they are listed as scene shares, so a later switch takes them back.
+ * @param {any[]} items @param {boolean} roomOnly
+ * @returns {{item: any, sceneShare: boolean}[]}
+ */
+export function bulkListings(items, roomOnly) {
+	const out = [];
+	for (const item of items ?? []) {
+		const listing = sweepListing(item, roomOnly);
+		if (listing) out.push({ item, sceneShare: listing.sceneShare });
+	}
+	return out;
+}
+
+/**
  * Is this hash the CURRENT version of one of the project's scenes (the newest entry of its history in the
  * replicated manifest)? A peer travelling by name pulls exactly that version from whoever holds it, often
  * before the holder stands in that scene itself. Older versions stay out: travel never asks for them.

@@ -104,16 +104,18 @@ h.run(async () => {
 				let t = 1000 + Math.floor(Math.random() * 1e6);
 				let hits = 0;
 				let atHit = null;
+				let posAt = null;
 				for (let x = cx - 1.2; x <= cx + 1e-9; x += step) {
 					const r = s.knock.feedProbe(probe, [x, cy, cz], t);
 					if (r.hits > 0 && !atHit) {
+						posAt = star.position.toArray();
 						const b = s.physics.physicsDebug().find((entry) => entry.uuid === star.uuid);
 						atHit = b?.linvel ? [b.linvel.x, b.linvel.y, b.linvel.z] : null;
 					}
 					hits += r.hits;
 					t += dt;
 				}
-				return { hits, atHit, uuid: star.uuid };
+				return { hits, atHit, posAt, uuid: star.uuid };
 			},
 			{ name, speed, probe }
 		);
@@ -235,7 +237,7 @@ h.run(async () => {
 	// 30b: the knocked star SPARKLES where it was hit — the core's pooled Effect Burst, at the
 	// star (the 30 anchor-and-Script trick is retired)
 	await page.waitForTimeout(250);
-	const star1At = (await snap()).kids.find((k) => k.name === 'Star 1')?.pos;
+	const star1At = k1.posAt; // where it was at the hit: 250 ms later it has flown on
 	const sparkle = (await feel()).last.filter((e) => e.type === 'effectburst' && e.kind === 'sparkle' && e.fired);
 	const near = sparkle.find((e) => star1At && Math.hypot(e.where[0] - star1At[0], e.where[1] - star1At[1], e.where[2] - star1At[2]) < 1.2);
 	h.check(!!near, `the knocked star sparkled where it was hit (${JSON.stringify(sparkle.map((e) => e.where))}, star ${star1At})`);

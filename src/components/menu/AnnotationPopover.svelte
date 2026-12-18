@@ -30,8 +30,11 @@
 		deleteReply,
 		visibleReplies,
 		openAnnotation,
-		noteWalk
+		noteWalk,
+		noteStatusFilter,
+		setNoteResolved
 	} from '$lib/annotationsHandler';
+	import { matchesNoteFilter } from '$lib/noteReplies';
 	import { globalCamera, globalRenderer, orbitControls } from '../../stores/sceneStore';
 	import { notesDrawerOpen, showToast } from '../../stores/appStore.js';
 
@@ -149,7 +152,9 @@
 	/** the card is a page of the open notes sheet (phone) */
 	const inDrawer = $derived(narrow && $notesDrawerOpen);
 	// 41 G12: ‹ › walk ALL the notes in pin order, wrapping, from whatever opened the card
-	const walk = $derived(existing ? noteWalk($annotations, existing.id) : null);
+	// review-mode (a): inside the Open / Resolved filter, the open card itself kept in place (resolving it under
+	// Open still walks on to the next open note)
+	const walk = $derived(existing ? noteWalk($annotations.filter((a: any) => a.id === existing.id || matchesNoteFilter($noteStatusFilter)(a)), existing.id) : null);
 	function goToNote(id: string | null) {
 		if (id) openAnnotation(id, 'view');
 	}
@@ -468,6 +473,9 @@
 					<span class="note-dot" style="background:{note.color || DEFAULT_NOTE_COLOR}"></span>
 					<span class="truncate">{displayAuthor(note)} · {when(note.ts)}</span>
 				</div>
+				{#if note.resolved}
+					<p class="note-resolved" id="note-resolved-line"><Icon name="circle-check" size={16} aria-hidden="true" /> Resolved by {note.resolved.by} · {when(note.resolved.ts)}</p>
+				{/if}
 				{#if existing}
 					<!-- 37 R16: replies — text nodes only; anyone in the session can answer -->
 					{#if replies.length}
@@ -511,6 +519,19 @@
 					<Icon name="trash-2" size={16} aria-hidden="true" /> Delete
 				</button>
 				<span class="flex-1"></span>
+				<!-- review-mode (a): anyone who may answer the thread may resolve or reopen it (one undo step) -->
+				<button
+					id="note-resolve"
+					class="note-flat"
+					title={note.resolved ? 'Open this thread again' : 'Mark this thread as done'}
+					onclick={() => setNoteResolved(note.id, !note.resolved)}
+				>
+					{#if note.resolved}
+						<Icon name="rotate-ccw" size={16} aria-hidden="true" /> Reopen
+					{:else}
+						<Icon name="circle-check" size={16} aria-hidden="true" /> Resolve
+					{/if}
+				</button>
 				<!-- H11: the follow session outlives this card — closing it keeps riding -->
 				<button
 					class="note-flat"
@@ -538,6 +559,14 @@
 {/if}
 
 <style>
+	.note-resolved {
+		display: flex;
+		align-items: center;
+		gap: 0.375rem;
+		margin: 0.375rem 0 0;
+		font-size: 11px;
+		color: var(--text-faint);
+	}
 	.note-card {
 		position: fixed;
 		/* above the drawers (the docked notes drawer sits at 1000) but below

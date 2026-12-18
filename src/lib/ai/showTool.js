@@ -787,16 +787,29 @@ async function cameraAction(args, by) {
 	if (viewed && 'error' in viewed) return fail(viewed.error);
 	if (viewed) goal = viewed.goal;
 	if (!goal) return fail('camera: nothing to look at');
+	if (viewed && 'open' in viewed && viewed.open) {
+		const open = get((await import('$lib/annotationsHandler')).activeAnnotation);
+		if (open && (open.draft || open.mode === 'edit')) return fail('camera: a note card is open for writing (an unsaved note or edit); save or close it first, the walk would lose it');
+	}
 	const { flyTo, applySelectionSet } = await import('../objectActions');
 	flyTo(goal.position, goal.target, flyMs());
 	// a saved view brings its lens (recallBookmark's rule); Back puts the old one back
 	const unlens = viewed?.lens ? await V.applyLens(viewed.lens) : null;
+	// review-mode (c): a note stop opens its card (Next / Back / Resolve and the reply box are the person's); it never
+	// takes keyboard focus (the card focuses only in edit mode). Back closes it again.
+	const noteCard = viewed && 'open' in viewed && viewed.open ? await import('$lib/annotationsHandler') : null;
+	const cardBefore = noteCard ? get(noteCard.activeAnnotation) : null;
+	if (noteCard) {
+		noteCard.activeAnnotation.set({ id: /** @type {string} */ (viewed?.open), mode: 'view' });
+		noteCard.visitedNote.set(/** @type {string} */ (viewed?.open));
+	}
 	lastCameraAt = Date.now();
 	const prevSel = /** @type {string[]} */ ([...(get(selectedObjects) ?? [])]);
 	const select = args.select === true && uuids.length;
 	if (select) applySelectionSet(uuids, false);
 	push('moved the view', async () => {
 		unlens?.();
+		if (noteCard) noteCard.activeAnnotation.set(cardBefore?.draft ? null : cardBefore);
 		if (select) applySelectionSet(prevSel, false);
 		if (preview?.uuid) startCameraPreview(preview.uuid);
 		else flyTo(before.position, before.target, flyMs());

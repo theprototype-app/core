@@ -1,7 +1,7 @@
 // @ts-nocheck — assertions on plain objects
 // 37 R16: threaded note replies — normalize, the per-reply merge, and the undo re-stamp.
 import { describe, it, expect } from 'vitest';
-import { normalizeReplies, mergeReplies, restampReplies, MAX_REPLIES } from '../../src/lib/noteReplies.js';
+import { normalizeResolved, normalizeReplies, mergeReplies, restampReplies, MAX_REPLIES } from '../../src/lib/noteReplies.js';
 
 const r = (id, text, ts, at = ts, deleted) => ({ id, text, author: 'A', authorKey: 'k', ts, at, ...(deleted ? { deleted: true } : {}) });
 
@@ -59,5 +59,13 @@ describe('an undo step touches only its own replies', () => {
 		const out = restampReplies(current, after, 1000, onlyMine);
 		expect(out.find((x) => x.id === 'theirs').deleted).toBe(true);
 		expect(out.find((x) => x.id === 'mine').deleted).toBeUndefined();
+	});
+});
+
+describe('normalizeResolved by', () => {
+	it('an empty or blank resolver becomes Someone', () => {
+		expect(normalizeResolved({ by: '', ts: 5 })).toEqual({ by: 'Someone', ts: 5 });
+		expect(normalizeResolved({ by: '   ', ts: 5 })?.by).toBe('Someone');
+		expect(normalizeResolved({ by: ' Ana ', ts: 5 })?.by).toBe('Ana');
 	});
 });

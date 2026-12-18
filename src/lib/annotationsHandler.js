@@ -22,7 +22,7 @@ import {
 import { registerAnnotationsPersistence, markAnnotationsDirty } from './autosave';
 import { flyTo } from './objectActions';
 import { safeStorage } from './safeStorage';
-import { normalizeReplies, mergeReplies } from './noteReplies';
+import { normalizeReplies, mergeReplies, normalizeResolved, noteFilterOf, notePointInRange } from './noteReplies';
 import { isSafeCssValue } from './loadGuardCore.js';
 import { retryUntilOpen } from './netBackoff.js';
 import { applyInfoPointFields } from './infoPoints.js'; // 102b-play: info points for visitors (a leaf)
@@ -31,7 +31,7 @@ import { applyInfoPointFields } from './infoPoints.js'; // 102b-play: info point
 // object; one note per pin. Replication mirrors the flow-graph pattern:
 // live CRUD messages + a full-state reply on the connection handshake.
 
-/** @type {import('svelte/store').Writable<{id: string, objectUuid: string, objectName: string, offset: number[], text: string, author: string, authorKey: string, ts: number, name: string, color: string, label: string, shape: string, camera: {position: number[], target: number[]} | null, follow: boolean, replies?: any[]}[]>} */
+/** @type {import('svelte/store').Writable<{id: string, objectUuid: string, objectName: string, offset: number[], text: string, author: string, authorKey: string, ts: number, name: string, color: string, label: string, shape: string, camera: {position: number[], target: number[]} | null, follow: boolean, replies?: any[], resolved?: {by: string, ts: number}}[]>} */
 export const annotations = writable([]);
 /** popover state: { id, mode:'view'|'edit' } for an existing note, { draft: {...} } for a new one, or null */
 /** @type {import('svelte/store').Writable<any>} */
@@ -58,6 +58,14 @@ export const showNotePins = writable(
 );
 if (typeof localStorage !== 'undefined')
 	showNotePins.subscribe((value) => safeStorage.setItem('showNotePins', String(value)));
+
+/** review-mode (a): LOCAL pref — which notes the Notes drawer lists and the scene pins: all | open | resolved (the
+ * editor only: the play app's visitor filter, notePinFilter, ignores it). Not replicated. */
+export const noteStatusFilter = writable(
+	noteFilterOf(typeof localStorage === 'undefined' ? 'all' : safeStorage.getItem('noteStatusFilter'))
+);
+if (typeof localStorage !== 'undefined')
+	noteStatusFilter.subscribe((value) => safeStorage.setItem('noteStatusFilter', value));
 
 /** H9: pin shapes (replicated per note; 'round' = the historical pin) */
 export const NOTE_SHAPES = ['round', 'star', 'square'];
@@ -123,6 +131,10 @@ export function normalizeAnnotation(a) {
 	const replies = normalizeReplies(a?.replies);
 	if (replies.length) out.replies = replies;
 	else delete out.replies;
+	// review-mode (a): Resolved = {by, ts}, present only when resolved (an old save / old peer's copy loads as Open)
+	const resolved = normalizeResolved(a?.resolved);
+	if (resolved) out.resolved = resolved;
+	else delete out.resolved;
 	// 102b-play: an INFO POINT — shown to visitors in the play app, with one picture. Both
 	// present only when set, so every other note is byte-identical to before
 	return applyInfoPointFields(out, a);
@@ -273,8 +285,17 @@ export function displayName(a) {
 	return 'Note ' + (n > 0 ? n : '');
 }
 
+/**
+ * review-mode (c): a note at a POINT in the scene, on no object, hangs on the scene's objects group under this fixed
+ * id (the group's own uuid differs per page and per boot). Its offset is then a scene position.
+ */
+export const SCENE_NOTE_ANCHOR = 'scene';
+
+export { NOTE_RANGE_M, notePointInRange } from './noteReplies';
+
 /** @param {string} uuid */
 function objectOf(uuid) {
+	if (uuid === SCENE_NOTE_ANCHOR) return get(objectsGroup) ?? null;
 	// system/environment objects live at the scene root (annotatable per 87)
 	return (
 		get(objectsGroup)?.getObjectByProperty('uuid', uuid) ??
@@ -355,6 +376,8 @@ export function applyAnnotation(data) {
 		if (get(followingNote)?.id === data.annotation.id) stopNoteFollow();
 	} else {
 		const normalized = normalizeAnnotation(data.annotation);
+		// a scene-anchored note's offset is a scene position: one beyond the range is refused on receive
+		if (normalized.objectUuid === SCENE_NOTE_ANCHOR && !notePointInRange(normalized.offset)) return;
 		annotations.update((list) => {
 			const index = list.findIndex((a) => a.id === normalized.id);
 			if (index >= 0) {
@@ -383,6 +406,19 @@ export function addReply(noteId, text) {
 	const reply = { id: crypto.randomUUID(), text: body, author: myAuthorName(), authorKey: myAuthorKey(), ts: now, at: now };
 	setAnnotation({ ...note, replies: [...(note.replies ?? []), reply] });
 	return reply.id;
+}
+
+/**
+ * review-mode (a): resolve or reopen a note's thread. Anyone who may answer it may (as a reply); it rides the note's
+ * ordinary `annotation` set and is ONE undo step. @param {string} noteId @param {boolean} resolved
+ * @param {string=} by the name on "Resolved by" (default: this person) @returns {boolean} whether anything changed
+ */
+export function setNoteResolved(noteId, resolved, by) {
+	const note = get(annotations).find((a) => a.id === noteId);
+	if (!note || !!note.resolved === !!resolved) return false;
+	const { resolved: _old, ...rest } = note;
+	setAnnotation(resolved ? { ...rest, resolved: { by: by || myAuthorName(), ts: Date.now() } } : rest);
+	return true;
 }
 
 /** 37 R16: take a reply back (a tombstone; undo restores it) @param {string} noteId @param {string} replyId */
@@ -446,11 +482,12 @@ export function addAnnotation(uuid, worldPoint = null) {
 	// H12: a SCENE-ROOT anchor (env rig, module content) is rebuilt with a fresh
 	// uuid every boot — remember its fixed name so the note can re-key instead of
 	// being pruned as an orphan.
-	const inObjects = !!get(objectsGroup)?.getObjectByProperty('uuid', object.uuid);
+	const onScene = targetUuid === SCENE_NOTE_ANCHOR; // review-mode (c): "Add note here" on empty space
+	const inObjects = onScene || !!get(objectsGroup)?.getObjectByProperty('uuid', object.uuid);
 	activeAnnotation.set({
 		draft: normalizeAnnotation({
 			id: crypto.randomUUID(),
-			objectUuid: object.uuid,
+			objectUuid: onScene ? SCENE_NOTE_ANCHOR : object.uuid,
 			objectName: inObjects ? '' : object.name || '',
 			offset,
 			text: '',

@@ -6,6 +6,8 @@
 	import {
 		annotations,
 		notePinFilter,
+		annotationOwner,
+		noteStatusFilter,
 		pinsGroup,
 		showNotePins,
 		noteMarkers,
@@ -17,7 +19,8 @@
 		shadeHex,
 		DEFAULT_NOTE_COLOR
 	} from '$lib/annotationsHandler'
-	import { objectsGroup, globalScene, isVRMode } from '../stores/sceneStore'
+	import { matchesNoteFilter } from '$lib/noteReplies'
+	import { objectsGroup, isVRMode } from '../stores/sceneStore'
 
 	// In-scene note pins — the VR path. Each pin group re-anchors to its object
 	// every frame (objects move) and faces the camera; the GROUP is the note's
@@ -102,7 +105,8 @@
 	const numberBase = new THREE.MeshBasicMaterial({ depthTest: false, transparent: true })
 
 	// 102b-play: the play app pins only the notes shown to visitors (notePinFilter); the editor pins all
-	$: pinned = $notePinFilter ? $annotations.filter($notePinFilter) : $annotations
+	// review-mode (a): in the editor the Open / Resolved / All switch picks which pins show (numbers stay global)
+	$: pinned = $notePinFilter ? $annotations.filter($notePinFilter) : $noteStatusFilter === 'all' ? $annotations : $annotations.filter(matchesNoteFilter($noteStatusFilter))
 
 	const fillOf = (a: any) => a.color || DEFAULT_NOTE_COLOR
 
@@ -125,9 +129,8 @@
 			// annotationsHandler.objectOf. Resolving from objectsGroup only left scene-root
 			// pins stranded; resolving neither (the broken ref capture below) left ALL of
 			// them at the origin, which was the reported "center of world" bug.
-			const owner =
-				$objectsGroup?.getObjectByProperty('uuid', annotation.objectUuid) ??
-				$globalScene?.getObjectByProperty('uuid', annotation.objectUuid)
+			// review-mode (c): annotationOwner also resolves a note at a point on no object (SCENE_NOTE_ANCHOR)
+			const owner = annotationOwner(annotation.objectUuid)
 			if (!owner) {
 				pin.visible = false // orphaned (object gone) — hide rather than sit at origin
 				return

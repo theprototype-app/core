@@ -16,6 +16,7 @@
 	import { buildAddChildren } from '$lib/addObjects';
 	import { loadObjectMenu, objectMenuNow, objectMenuReady } from '$lib/objectMenuLazy.js'; // 102-boot-diet-4 (a lazy chunk)
 	import { sendPing } from '$lib/ping';
+	import { addAnnotation, SCENE_NOTE_ANCHOR } from '$lib/annotationsHandler'; // review-mode (c): Add note here
 	import { moduleToolboxes, openToolboxes, buildToolboxItems } from '$lib/moduleToolboxes';
 	import { moduleViewToggles } from '$lib/moduleWorldItems.js'; // 61-nav: module overlays (navmesh, NPC debug)
 	import { togglePanel } from '$lib/panelToggles';
@@ -151,6 +152,13 @@
 			icon: 'radar',
 			tooltip: 'Everyone sees a pulse at this spot (or Ctrl+Alt+click anywhere)',
 			action: () => sendPing(menu?.point ?? [0, 0, 0])
+		},
+		// review-mode (c): a note at the clicked spot on no object (the AI's update_objects "note:new" with at)
+		{
+			label: 'Add note here',
+			icon: 'sticky-note',
+			tooltip: 'Pin a synced note at this spot',
+			action: () => addAnnotation(SCENE_NOTE_ANCHOR, menu?.point ?? [0, 0, 0])
 		},
 		// 124: everything that acts on the CURRENT SELECTION lives in one submenu.
 		// Fixed "Selected" label (object names get very long — the renderer adds the

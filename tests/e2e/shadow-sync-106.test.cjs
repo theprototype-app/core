@@ -37,7 +37,8 @@ const state = (page) =>
 			sun: sun
 				? {
 						cascaded: !!sun.isSunLight,
-						cls: sh?.constructor?.name,
+						// by flag, not constructor.name: a production build shortens class names
+						cls: sh?.isSunLightShadow ? 'SunLightShadow' : sh ? 'other' : undefined,
 						radius: sh?.radius,
 						map: [sh?.mapSize?.x, sh?.mapSize?.y],
 						far: sh?.camera?.far

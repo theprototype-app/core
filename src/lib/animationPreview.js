@@ -871,13 +871,45 @@ export function ghostBase(uuid, object) {
 
 /** mcp-fix: the pose under a clip, while one holds this object (list_scene's read) @param {string} uuid */
 export function authoredBaseOf(uuid) {
+	followNow(uuid);
 	return bases.get(uuid) ?? null;
+}
+
+/** motion-vs-edits: bring a stored base up to the live object's unkeyed fields NOW (followUnkeyed), before a
+ * reader (list_scene), a park for a save or a release takes it as the authored pose. @param {string} uuid */
+function followNow(uuid) {
+	const base = bases.get(uuid);
+	const object = base?.follows ? objectFor(uuid) : null;
+	if (!object) return;
+	followUnkeyed(object, keyedChannelsOf(clipOf(uuid, get(playback)[uuid]?.clipId)), base);
+}
+
+/**
+ * motion-vs-edits (owner ADD 19 Dec, B): an edit WROTE the transform of an object whose clip is stopped or paused
+ * (an AI update_objects, the Inspector). The stored base survives Stop, so the edit only moved the live pose: list_scene
+ * kept the old place, a save parked the object back there and a reload lost it. The fields the edit changed become the
+ * base (keyed ones too: a stopped clip does not drive them, and the next play replays from there, as rebaseIfMoved does).
+ * While the clip PLAYS nothing is adopted here: unkeyed fields follow on the next pose, keyed ones are the clip's
+ * (clipEditNote says so).
+ * @param {string} uuid @param {{pos?: boolean, rot?: boolean, scale?: boolean}} changed
+ */
+export function adoptEditedPose(uuid, changed) {
+	const base = bases.get(uuid);
+	const object = base ? objectFor(uuid) : null;
+	if (!object || get(playback)[uuid]?.playing) return;
+	if (changed.pos) {
+		base.pos = object.position.toArray();
+		posedPositions.set(uuid, object.position.toArray()); // rebaseIfMoved: this place is no drag to re-anchor from
+	}
+	if (changed.rot) base.rot = [object.rotation.x, object.rotation.y, object.rotation.z];
+	if (changed.scale) base.scale = object.scale.toArray();
 }
 
 /** @param {string} uuid */
 function releaseBase(uuid) {
 	const base = bases.get(uuid);
 	if (!base) return;
+	followNow(uuid); // an edit made since the last pose is the pose to go back to
 	const object = objectFor(uuid);
 	if (object) restoreBase(object, base);
 	bases.delete(uuid);
@@ -2914,6 +2946,7 @@ export function parkAuthoredAtBase() {
 	for (const [uuid, base] of bases) {
 		const object = objectFor(uuid);
 		if (!object) continue;
+		followNow(uuid); // a save keeps an edit made since the last pose (it used to park the object back at the stale base)
 		restoreBase(object, base);
 		parked.push(uuid);
 	}

@@ -24,16 +24,16 @@
 		"brief": "090ef3079530"
 	},
 	"list_scene": {
-		"description": "71bb3b98aefa",
-		"brief": "d4c5a4a23aef"
+		"description": "6af6833b1b0f",
+		"brief": "4d9a91e3f03a"
 	},
 	"create_objects": {
 		"description": "c1e8fdf961bd",
 		"brief": "5e9417ae55c4"
 	},
 	"update_objects": {
-		"description": "3f59b591a649",
-		"brief": "a8fc28b1b6a0"
+		"description": "f6bf4535ac2c",
+		"brief": "053643b7f225"
 	},
 	"animate_parts": {
 		"description": "68597b64db77",
@@ -76,8 +76,8 @@
 		"brief": "e4cf04654165"
 	},
 	"show": {
-		"description": "665ccf841326",
-		"brief": "2600613800d9"
+		"description": "f6eb556ba2db",
+		"brief": "c62e05e0b460"
 	},
 	"create_lathe": {
 		"description": "a19469480583",

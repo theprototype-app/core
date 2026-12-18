@@ -98,6 +98,30 @@ h.run(async () => {
 	await pa.locator('#notes-filter button', { hasText: 'All' }).click();
 	await pa.evaluate(() => window.__tp.test.v1.notesDrawerOpen.set(false));
 
+	// ---- 3b. Add note here: the viewport menu on empty space pins a note at that spot, on no object --
+	const vp = await pa.evaluate(() => { const c = document.querySelector('canvas'); const r = c.getBoundingClientRect(); return { x: Math.round(r.left + r.width * 0.3), y: Math.round(r.top + r.height * 0.6) }; });
+	await pa.evaluate((p) => window.__tp.test.v1.viewportMenu.set({ x: p.x, y: p.y, point: [4, 0, -3] }), vp);
+	await pa.locator('[role="menuitem"]', { hasText: 'Add note here' }).first().click();
+	await h.eventually(() => pa.locator('.note-card textarea').isVisible(), (v) => v, '3b.1 Add note here opens a new note card');
+	await pa.locator('.note-card textarea').fill('A tree here');
+	await pa.locator('.note-card textarea').press('Enter');
+	const placed = (/** @type {any} */ page) =>
+		page.evaluate(() => {
+			const ah = window.__tp.test.v1.annotationsHandler;
+			let v;
+			ah.annotations.subscribe((x) => (v = x))();
+			const n = v.find((a) => a.text === 'A tree here');
+			const at = n && ah.annotationWorldPosition(n);
+			return n ? { on: n.objectUuid, at: at ? at.toArray().map((x) => Math.round(x * 100) / 100) : null } : null;
+		});
+	await h.eventually(() => placed(B.page), (n) => n?.on === 'scene' && JSON.stringify(n.at) === '[4,0,-3]', '3b.2 B has the note at [4, 0, -3] on no object');
+	await pa.evaluate(() => window.__tp.test.v1.annotationsHandler.activeAnnotation.set(null));
+	// the orphan sweep twice, past its grace window: a note on no object must not be taken for an orphan
+	await pa.evaluate(() => window.__tp.test.v1.annotationsHandler.sweepAnnotations());
+	await pa.waitForTimeout(3300);
+	await pa.evaluate(() => window.__tp.test.v1.annotationsHandler.sweepAnnotations());
+	h.check(JSON.stringify((await placed(pa))?.at) === '[4,0,-3]', '3b.3 and it stays (the sweep does not take it for an orphan)');
+
 	// ---- 4. a person who joins later gets the status ---------------------------------------------
 	const C = await h.setupPage(browser, 'C');
 	await h.connect(C, A);

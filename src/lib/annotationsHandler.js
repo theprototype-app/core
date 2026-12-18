@@ -285,8 +285,15 @@ export function displayName(a) {
 	return 'Note ' + (n > 0 ? n : '');
 }
 
+/**
+ * review-mode (c): a note at a POINT in the scene, on no object, hangs on the scene's objects group under this fixed
+ * id (the group's own uuid differs per page and per boot). Its offset is then a scene position.
+ */
+export const SCENE_NOTE_ANCHOR = 'scene';
+
 /** @param {string} uuid */
 function objectOf(uuid) {
+	if (uuid === SCENE_NOTE_ANCHOR) return get(objectsGroup) ?? null;
 	// system/environment objects live at the scene root (annotatable per 87)
 	return (
 		get(objectsGroup)?.getObjectByProperty('uuid', uuid) ??
@@ -471,11 +478,12 @@ export function addAnnotation(uuid, worldPoint = null) {
 	// H12: a SCENE-ROOT anchor (env rig, module content) is rebuilt with a fresh
 	// uuid every boot — remember its fixed name so the note can re-key instead of
 	// being pruned as an orphan.
-	const inObjects = !!get(objectsGroup)?.getObjectByProperty('uuid', object.uuid);
+	const onScene = targetUuid === SCENE_NOTE_ANCHOR; // review-mode (c): "Add note here" on empty space
+	const inObjects = onScene || !!get(objectsGroup)?.getObjectByProperty('uuid', object.uuid);
 	activeAnnotation.set({
 		draft: normalizeAnnotation({
 			id: crypto.randomUUID(),
-			objectUuid: object.uuid,
+			objectUuid: onScene ? SCENE_NOTE_ANCHOR : object.uuid,
 			objectName: inObjects ? '' : object.name || '',
 			offset,
 			text: '',

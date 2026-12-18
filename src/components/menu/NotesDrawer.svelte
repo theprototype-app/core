@@ -28,6 +28,7 @@
 		showNotePins,
 		addAnnotation,
 		noteStatusFilter,
+		SCENE_NOTE_ANCHOR,
 		DEFAULT_NOTE_COLOR
 	} from '$lib/annotationsHandler';
 	import { objectsGroup, selectedObjects } from '../../stores/sceneStore.js';
@@ -54,6 +55,7 @@
 
 	/** @param {string} uuid */
 	function labelFor(uuid) {
+		if (uuid === SCENE_NOTE_ANCHOR) return 'Scene'; // review-mode (c): a note at a point on no object
 		const g = $objectsGroup;
 		const o = g && g.getObjectByProperty ? g.getObjectByProperty('uuid', uuid) : null;
 		return o?.name || o?.type || uuid.slice(0, 8);

@@ -108,7 +108,7 @@ export const SECTIONS = [
 			'placeholderStuckSeconds', 'gridSettings', 'meshEditTriWire', 'meshEditWireframe', 'meshEditOutline', 'meshEditHotkeys',
 			'meshGizmoEnabled', 'faceGizmoSpace', 'vertexHandleScale', 'vertexHandleAdaptive', 'snapEnabled', 'snapSettings',
 			'snapTargets', 'surfaceSnap', 'pivotMode', 'proportionalRadius', 'measure:snap', 'subdivCageOnly', 'showLightHelpers',
-			'showCameraFrustums', 'showColliders', 'showCables', 'showNotePins', 'showOnionSkin', 'gizmoHide', 'viewMode',
+			'showCameraFrustums', 'showColliders', 'showCables', 'showNotePins', 'noteStatusFilter', 'showOnionSkin', 'gizmoHide', 'viewMode',
 			'confirmPrefabUpdate', 'colliderDecomposePieces', 'cameraNear', 'cameraFar', 'disabledNodeTypes', 'disabledModules',
 			'uvFaceFilter', 'uvPenPressure', 'animationFps', 'animationSnap', 'animationMarquee', 'timelineSnap', 'hud:snapGrid',
 			'hud:snapOn', 'hud:snapThreshold', 'hudPreviewInViewport', 'code:applyLive', 'code:findCase', 'code:findModules',

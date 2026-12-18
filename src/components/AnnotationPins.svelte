@@ -6,6 +6,7 @@
 	import {
 		annotations,
 		notePinFilter,
+		annotationOwner,
 		noteStatusFilter,
 		pinsGroup,
 		showNotePins,
@@ -19,7 +20,7 @@
 		DEFAULT_NOTE_COLOR
 	} from '$lib/annotationsHandler'
 	import { matchesNoteFilter } from '$lib/noteReplies'
-	import { objectsGroup, globalScene, isVRMode } from '../stores/sceneStore'
+	import { objectsGroup, isVRMode } from '../stores/sceneStore'
 
 	// In-scene note pins — the VR path. Each pin group re-anchors to its object
 	// every frame (objects move) and faces the camera; the GROUP is the note's
@@ -128,9 +129,8 @@
 			// annotationsHandler.objectOf. Resolving from objectsGroup only left scene-root
 			// pins stranded; resolving neither (the broken ref capture below) left ALL of
 			// them at the origin, which was the reported "center of world" bug.
-			const owner =
-				$objectsGroup?.getObjectByProperty('uuid', annotation.objectUuid) ??
-				$globalScene?.getObjectByProperty('uuid', annotation.objectUuid)
+			// review-mode (c): annotationOwner also resolves a note at a point on no object (SCENE_NOTE_ANCHOR)
+			const owner = annotationOwner(annotation.objectUuid)
 			if (!owner) {
 				pin.visible = false // orphaned (object gone) — hide rather than sit at origin
 				return

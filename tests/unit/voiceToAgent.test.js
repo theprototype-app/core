@@ -10,6 +10,10 @@ import { messageContent, APP_NOTE } from '../../tools/agent/src/chat.js';
 
 const { answerNewestAsk } = await import('../../src/lib/ai/personAsk.js');
 const ST = await import('../../src/lib/ai/showTool.js');
+const { toastStore } = await import('../../src/stores/appStore.js');
+const { get } = await import('svelte/store');
+/** the open ask card's plain-text line under the question */
+const askSub = () => get(toastStore).filter((t) => t?.ask && String(t.id).startsWith('person-ask-')).at(-1)?.sub;
 
 const AGENTS = [
 	{ id: 'agent-a', name: 'Builder' },
@@ -70,6 +74,34 @@ describe('voice-to-agent: show say {to} reaches agents (the person\'s tab)', () 
 		expect(sent[1].chatId).toBe(sent[0].chatId); // one thread per (app, agent)
 		// the Chat's own question was never answered by it
 		expect((await say({ to: 'chat', text: 'hi' })).needsConfirm).toBe(true);
+	});
+
+	it('(c) the question shows the first task as the AI\'s words; later tasks are not asked or shown (4a)', async () => {
+		const r = await say({ to: 'agent-a', text: 'add a\nred <b>cube</b> [here](http://x.y)' });
+		expect(r.needsConfirm).toBe(true);
+		expect(askSub()).toBe('Task, in the AI\'s words: "add a red <b>cube</b> [here](http://x.y)"');
+		answerNewestAsk('This time');
+		await say({ to: 'agent-a', text: 'add a red <b>cube</b> [here](http://x.y)', confirmId: r.confirmId });
+		const before = get(toastStore).length;
+		const r2 = await say({ to: 'agent-b', text: 'now paint it blue' });
+		expect(r2.said).toBe(true);
+		expect(get(toastStore).filter((t) => String(t?.sub ?? '').includes('paint it blue'))).toHaveLength(0);
+		expect(get(toastStore).length).toBeLessThanOrEqual(before);
+	});
+
+	it('(c) a long task is trimmed to TASK_LINE_MAX characters with an ellipsis; the agent still gets it whole', async () => {
+		const long = 'x'.repeat(150) + ' ' + 'y'.repeat(300);
+		expect(ST.TASK_LINE_MAX).toBe(200);
+		const line = ST.taskLine(long);
+		const inner = line.slice(line.indexOf('"') + 1, -1);
+		expect([...inner]).toHaveLength(200);
+		expect(inner.endsWith('…')).toBe(true);
+		expect(ST.taskLine('short')).toBe('Task, in the AI\'s words: "short"');
+		const r = await say({ to: 'agent-a', text: long });
+		expect(askSub()).toBe(line);
+		answerNewestAsk('This time');
+		await say({ to: 'agent-a', text: long, confirmId: r.confirmId });
+		expect(sent.at(-1).text).toBe(long);
 	});
 
 	it('to "agents": every agent, one thread each; only that agent with its id', async () => {

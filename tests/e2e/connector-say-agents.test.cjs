@@ -95,17 +95,28 @@ h.run(async () => {
 	h.check((await askButtons()) === 0, '1 no question on screen');
 
 	// 2 to agent A: asked once, This time, only A gets it
-	const t1 = { action: 'say', say: { to: a.id, text: 'task: add a red cube' } };
+	// (c, owner 18 Dec): the question shows this first task, as plain text (markup shows as typed), trimmed to 200 characters
+	const TAIL = 'z'.repeat(250);
+	const t1 = { action: 'say', say: { to: a.id, text: 'task: add a red cube <b>bold</b> [link](https://example.com) ' + TAIL } };
 	const first = await cc('show', t1);
 	h.check(res(first).needsConfirm === true, `2 to: agent A asks first (${short(first)})`);
 	const shown = (await until(() => visibleText(ASK_WORDS), (v) => v === true)) === true;
 	h.check(shown, '2 the question says "' + ASK_WORDS + '" on the person\'s screen');
 	h.check(await visibleText('marked as coming from your AI app'), '2 the question says the task is marked as coming from your AI app');
+	const sub = await page.evaluate(() => {
+		const el = [...document.querySelectorAll('.tp-toast-sub')].find((e) => /AI's words/.test(e.textContent ?? '') && e.getClientRects().length > 0);
+		return el ? { text: el.textContent ?? '', tags: el.querySelectorAll('*').length } : null;
+	});
+	const subText = String(sub?.text ?? '');
+	h.check(subText.startsWith('Task, in the AI\'s words: "task: add a red cube <b>bold</b> [link](https://example.com) z'), `2c the question shows the task text as the AI's words (${short(sub)})`);
+	h.check(sub?.tags === 0, `2c markup shows as text: no element inside the task line (${short(sub?.tags)})`);
+	const inner = subText.slice(subText.indexOf('"') + 1, -1);
+	h.check([...inner].length === 200 && inner.endsWith('\u2026'), `2c the long task is trimmed to 200 characters with an ellipsis (${[...inner].length})`);
 	await press('This time');
 	const fin = await cc('show', { ...t1, confirmId: res(first).confirmId, wait: 10 });
 	h.check(res(fin).said === true && res(fin).to === a.id && res(fin).sentTo?.length === 1, `2 This time: sent to A only (${short(fin)})`);
 	const ma = await wait(a.agent, 20);
-	h.check(!!ma && /red cube/.test(ma.text), `2 agent A's wait_for_message gets the task (${short(ma)})`);
+	h.check(!!ma && /red cube/.test(ma.text) && String(ma.text).includes(TAIL), `2 agent A's wait_for_message gets the whole task (${short(ma)})`);
 	h.check(ma?.from?.kind === 'app' && String(ma?.from?.id).toLowerCase() === me.toLowerCase(), `2 it reads from: kind app, the person's tab (${short(ma?.from)})`);
 	h.check(/AI app/.test(String(ma?.note ?? '')) && ma?.trust === 'session', `2 with the AI-app note and session trust (${short(ma?.note)})`);
 	const mb = await wait(b.agent, 5);
@@ -115,6 +126,8 @@ h.run(async () => {
 	const all = await cc('show', { action: 'say', say: { to: 'agents', text: 'task: save the scene' } });
 	h.check(res(all).said === true && !res(all).needsConfirm && res(all).sentTo?.length === 2, `3 to: "agents" sent to both, not asked again (${short(all)})`);
 	h.check((await askButtons()) === 0, '3 no second question on screen (no This time button)');
+	const later = await page.evaluate(() => [...document.querySelectorAll('.tp-toast-sub, .notif-sub')].filter((e) => /save the scene/.test(e.textContent ?? '')).length);
+	h.check(later === 0, `3c a later task is not shown in a question or the history (4a) (${later})`);
 	const ma2 = await wait(a.agent, 20);
 	const mb2 = await wait(b.agent, 20);
 	h.check(/save the scene/.test(ma2?.text ?? '') && /save the scene/.test(mb2?.text ?? ''), `3 both agents get it (${short([ma2?.text, mb2?.text])})`);

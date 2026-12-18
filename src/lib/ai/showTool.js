@@ -1555,7 +1555,8 @@ async function allowAllAction(a, by, ctx) {
  * never covered by an older "Allow everything". Not paced here (each row keeps its own limit). A confirmId call reads its
  * own question's answer. `everyTime`: Discard's question (This time / No, asked on each call, never stored).
  * @param {'dialog' | 'chat' | 'lock' | 'agents'} kind @param {string} tool the asking tool @param {any} args @param {string} by
- * @param {() => Promise<any> | any} run @param {{owner?: string, tail?: string, prompt?: string, summary?: string, everyTime?: boolean}} [o]
+ * @param {() => Promise<any> | any} run @param {{owner?: string, tail?: string, prompt?: string, summary?: string, everyTime?: boolean, sub?: string}} [o]
+ * `sub`: a plain-text line shown under the question (voice-to-agent: the first task's text)
  * @returns {Promise<any>}
  */
 export async function gateOwnKind(kind, tool, args, by, run, o = {}) {
@@ -1576,6 +1577,7 @@ export async function gateOwnKind(kind, tool, args, by, run, o = {}) {
 		summary: o.summary ?? KIND_WORDS[kind],
 		prompt: o.prompt ?? 'Let ' + who.replace(/^An /, 'an ') + ' ' + KIND_WORDS[kind] + '?' + (o.tail ?? ''),
 		choices: [...(trustedApp(who) && !o.everyTime ? [{ label: 'Always', value: 'always' }] : []), { label: 'This time', value: 'session' }, { label: 'No', value: 'no', cancel: true }],
+		...(o.sub ? { sub: o.sub } : {}),
 		apply: async (value) => {
 			if (!o.everyTime) {
 				if (value === 'always') setAlways(kind, true, who);
@@ -1698,6 +1700,21 @@ export async function chatSayTool(args, ctx = {}) {
 	return gateOwnKind('chat', 'show.say', args, by, post, { owner: ctx.owner, tail: TOGETHER3_WORDS.chatTail(by) });
 }
 
+/** how many characters of the task the question shows */
+export const TASK_LINE_MAX = 200;
+/**
+ * voice-to-agent (c), owner 18 Dec: the line under the `agents` question, the first task as the AI wrote it. Plain text
+ * (control characters and line breaks fold to spaces; the toast renders it as text, so markup shows as typed), at most
+ * TASK_LINE_MAX characters with an ellipsis, framed as the AI's words. Later tasks under Always / This time are not shown.
+ * @param {string} text
+ */
+export function taskLine(text) {
+	const flat = [...String(text ?? '')].map((c) => (c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127 ? ' ' : c)).join('').replace(/\s+/g, ' ').trim();
+	const chars = [...flat];
+	const shown = chars.length > TASK_LINE_MAX ? chars.slice(0, TASK_LINE_MAX - 1).join('').trimEnd() + '…' : flat;
+	return 'Task, in the AI\'s words: "' + shown + '"';
+}
+
 /** the seams a task to an agent goes through (agentChat); a suite swaps them @type {{targets: () => {id: string, name: string, muted?: boolean}[], send: typeof sendToAgent, me: () => string | null, muted: (id: string) => boolean}} */
 let agentSeams = { targets: () => get(agentTargets), send: sendToAgent, me: myPeerId, muted: agentMutedPeer };
 /** @param {Partial<typeof agentSeams> | null} o null = the real ones */
@@ -1761,7 +1778,7 @@ async function agentSay(to, args, by, ctx) {
 		};
 	};
 	// sec read: its own asking-tool name, so a confirm down the Chat path never files a No under `chat`
-	return gateOwnKind('agents', 'show.say.agents', args, by, send, { owner: ctx.owner, tail: TOGETHER3_WORDS.agentsTail });
+	return gateOwnKind('agents', 'show.say.agents', args, by, send, { owner: ctx.owner, tail: TOGETHER3_WORDS.agentsTail, ...(text ? { sub: taskLine(text) } : {}) });
 }
 
 /** @type {Map<string, (() => void) | null>} agent -> its disconnect watch (row 6) */

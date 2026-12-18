@@ -145,6 +145,12 @@ export function levelAnswer(owner, q) {
 }
 
 /** the app a connector owner is now ('' = unknown) @param {string} owner */
+/** the level the app running with this owner holds now (the toast offers no Allow everything to an app that holds one)
+ * @param {string} owner @param {string} app */
+export function heldTrustLevel(owner, app) {
+	return trustLevelOf(app, connectionOf(owner));
+}
+
 export function trustAppOf(owner) {
 	try {
 		return typeof owner === 'string' && owner.startsWith('connector:') ? String(appResolver(owner) || '') : '';

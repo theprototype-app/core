@@ -6,6 +6,7 @@ import { objectsGroup, pokeScene } from '../stores/sceneStore';
 import { fanTargets } from './materialSharing';
 import { peers, showToast } from '../stores/appStore';
 import { heicToJpegFile } from './heic.js';
+import { localTextureMaxSide, capTextureImage, TEXTURE_CAP_SMALL } from './textureCap.js';
 import { checkMaterialParam } from './materialParamRules.js'; // 55: one check for every material parameter
 import {
 	recordEntry,
@@ -509,6 +510,7 @@ export function applyMap(object, dataURL, slot = 0, source = null) {
 		center: previous.center?.clone?.()
 	};
 	new THREE.TextureLoader().load(dataURL, (texture) => {
+		capTextureImage(texture); // a 2048 texture from a desktop peer is redrawn at this device's cap
 		texture.colorSpace = THREE.SRGBColorSpace;
 		if (inherit) copyTextureParams(inherit, texture);
 		adoptTexTransform(material, texture); // 72 LK1: the material's tiling reaches a map set after it
@@ -543,8 +545,10 @@ export async function downscaleImage(file, maxSize, quality = 0.8) {
  * an image a phone can decode at all.
  */
 export const MAX_TEXTURE_SOURCE_BYTES = 64 * 1024 * 1024;
-/** the longest side a texture is stored at (the dataURL rides the wire and every save) */
-export const TEXTURE_MAX_SIDE = 1024;
+/** the longest side a texture is stored at on a phone, tablet or Quest (the dataURL rides the wire and every save);
+ *  desktop stores up to 2048 (textureCap.js, localTextureMaxSide) */
+export const TEXTURE_MAX_SIDE = TEXTURE_CAP_SMALL;
+export { localTextureMaxSide };
 
 /**
  * A picked image as the inline URL a texture stores: size check, HEIC decode, downscale. Null = refused,
@@ -567,7 +571,7 @@ export async function decodeTextureFile(file, quality = 0.8, lossless = false) {
 	if (!decoded) return null;
 	try {
 		// 64-2d: the lossless encoder is a lazy leaf (only a sprite texture needs it)
-		return lossless ? await (await import('./sprite2d/losslessImage.js')).encodeLossless(decoded) : await downscaleImage(decoded, TEXTURE_MAX_SIDE, quality);
+		return lossless ? await (await import('./sprite2d/losslessImage.js')).encodeLossless(decoded) : await downscaleImage(decoded, localTextureMaxSide(), quality);
 	} catch (error) {
 		console.log(error);
 		showToast('Could not read the image file');

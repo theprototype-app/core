@@ -1,4 +1,5 @@
 <script module>
+	import { TEXTURE_CAP_HINT } from '$lib/textureCap.js';
 	import Lazy from '../shared/Lazy.svelte';
 	import { notOnServer } from '$lib/lazyParts'; // 2.0 EDIT-09: first-open panels load on first open
 	import { keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
@@ -5061,7 +5062,7 @@
 								title="Pick the colour map from the Explorer (or drop an Explorer image here)"
 								label="Pick the colour map from the Explorer"
 								onclick={async () => {
-									const item = await pickFromExplorer({ title: 'Pick the colour map' });
+									const item = await pickFromExplorer({ title: 'Pick the colour map', hint: TEXTURE_CAP_HINT });
 									if (item) await fanTexture((uuid) => applyExplorerImage(uuid, { id: item.id }, primaryMulti ? activeSlot : 0), 'Texture');
 								}}
 							/>

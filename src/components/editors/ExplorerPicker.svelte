@@ -10,8 +10,8 @@
 	import { explorerItems, explorerFolders } from '$lib/explorer';
 	import { filterPickerItems, pickerFolders, recentItems } from '$lib/explorerPickerCore.js';
 
-	/** @type {{title: string, accept: string[], dialogId: string, recent: string[], done: (item: any) => void}} */
-	let { title, accept, dialogId, recent, done } = $props();
+	/** @type {{title: string, accept: string[], dialogId: string, recent: string[], hint?: string, done: (item: any) => void}} */
+	let { title, accept, dialogId, recent, hint = '', done } = $props();
 
 	let open = $state(true);
 	let query = $state('');
@@ -59,6 +59,9 @@
 			<ThemedSelect id={dialogId + '-folder'} items={folderItems} bind:value={folder} clip={false} title="Folder" />
 		</div>
 	{/snippet}
+	{#if hint}
+		<p id={dialogId + '-hint'} class="text-xs text-text-muted">{hint}</p>
+	{/if}
 	{#if !everything.length}
 		<EmptyState icon="image" title="No images in the Explorer yet" description="Drop pictures into the Explorer, then pick them here." compact />
 	{:else}

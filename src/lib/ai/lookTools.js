@@ -294,7 +294,7 @@ async function resolveImageInner(source, seen) {
 		name: String(item.name),
 		blob,
 		from,
-		dataUrl: async () => (encoded ??= await mh.downscaleImage(blob, mh.TEXTURE_MAX_SIDE))
+		dataUrl: async () => (encoded ??= await mh.downscaleImage(blob, mh.localTextureMaxSide()))
 	};
 	seen.set(key, out);
 	return out;

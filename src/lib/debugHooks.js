@@ -779,6 +779,7 @@ export const DEBUG_HOOKS = [
 	['lod', () => import('./lod')],
 	['gltfOptimize', () => import('./gltfOptimize.js')],
 	['gltfLoader', () => import('./gltfLoader.js')],
+	['gltfLookBake', () => import('./gltfLookBake.js')],
 	['ktx2Twins', () => import('./ktx2Twins.js')],
 	['importOptimize', () => import('./importOptimize.js')],
 	['lodGroup', () => import('./lodGroup')],

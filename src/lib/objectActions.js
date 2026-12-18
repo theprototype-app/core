@@ -164,6 +164,24 @@ export function selectionTintOriginals(uuid) {
 	return memberTints.get(uuid) ?? null;
 }
 
+// gltf-bake-export: the set tint is a mode-length look, so saves and file exports park it (GLTF wrote the blue
+// highlight as every selected member's emissive)
+registerParkHook(() => {
+	if (!memberTints.size) return null;
+	const group = get(objectsGroup);
+	/** @type {[any, number][]} */
+	const tinted = [];
+	for (const [uuid, original] of memberTints)
+		group?.getObjectByProperty('uuid', uuid)?.traverse((/** @type {any} */ node) => {
+			if (!node.material?.emissive || original[node.uuid] === undefined) return;
+			tinted.push([node.material, node.material.emissive.getHex()]);
+			node.material.emissive.setHex(original[node.uuid]);
+		});
+	return () => {
+		for (const [m, hex] of tinted) m.emissive.setHex(hex);
+	};
+});
+
 /** Re-record the originals of a tinted member whose material was just replaced, and re-tint
  * it, so deselecting restores the NEW look. No-op for an untinted object. @param {string} uuid */
 export function refreshMemberTint(uuid) {

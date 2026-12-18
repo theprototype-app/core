@@ -198,7 +198,8 @@ function draftsLeftOut(roots, keepLocal = false, lookPatch = null) {
 	/** @type {Map<any, any>} */
 	const patch = subdivExportPatches(roots);
 	// gltf-bake-export: a baked look's material copy (the subdivided surface keeps the same UVs)
-	if (lookPatch) for (const [node, own] of lookPatch) patch.set(node, { ...(patch.get(node) ?? {}), ...own });
+	// a subdivided surface wins over a baked light layout (its vertices are not the cage's): that mesh keeps it plain
+	if (lookPatch) for (const [node, own] of lookPatch) if (!(patch.get(node)?.geometry && own.geometry)) patch.set(node, { ...(patch.get(node) ?? {}), ...own });
 	if (!skip.length && !patch.size) return { roots, excluded: 0 };
 	return { roots: roots.map((root) => exportView(root, { skip, patch })), excluded: skip.length };
 }

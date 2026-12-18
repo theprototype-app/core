@@ -18,6 +18,7 @@ import { bakeDesktop, bakeTarget, renderBake } from './shaderBake.js';
 import { isShaderDriven } from './shaderGraph.js';
 import { slotIdsOf, ownMaterialsOf } from './slotDraw.js';
 import { materialAt } from './materialsHandler.js';
+import { selectionTintOriginals } from './objectActions';
 import { createRenderTarget, readPixelsSync } from './render/renderTargets.js';
 import { bakeSizeFor, bakedImage } from './shaderBakeCore.js';
 import {
@@ -34,6 +35,18 @@ import {
 
 /** @param {any} t a texture the scene's Bake light made */
 const isBakeTexture = (t) => !!t?.userData?.bake;
+
+/**
+ * The emissive a mesh has under the selection set's tint (the tint is a selection look, parked for every export),
+ * or null when it is not tinted. @param {any} mesh @returns {number | null}
+ */
+function untintedEmissive(mesh) {
+	for (let o = mesh; o; o = o.parent) {
+		const original = selectionTintOriginals(o.uuid);
+		if (original && original[mesh.uuid] !== undefined) return original[mesh.uuid];
+	}
+	return null;
+}
 
 /** @param {number} ch @returns {string} three's attribute name for a UV channel */
 const uvName = (ch) => (ch ? 'uv' + ch : 'uv');
@@ -108,18 +121,18 @@ function uvMatrix(t) {
 }
 
 /**
- * The light pass: draws the mesh in its UV0 square. mode 0 = the baked light as emissive (encoded e / (1 + e)),
- * mode 1 = the bake's AO (its R channel as it is).
- * @param {{map: any, light: any, ao: any, emissiveMap: any}} maps
+ * The light pass: draws the mesh in the bake's own layout (`tpBakeLayout`: the light atlas island of this mesh,
+ * scaled to fill the square; unlike UV0 it never overlaps, so every face keeps its own light). mode 0 = the baked
+ * light as emissive (encoded e / (1 + e)), mode 1 = the bake's AO (its R channel as it is). The material's own
+ * maps are read on their own channels.
+ * @param {{map: any, light: any, ao: any, aoOnBake: boolean, emissiveMap: any}} maps
  */
 function lightPassMaterial(maps) {
-	const ch = {
-		map: maps.map?.channel ?? 0,
-		light: maps.light?.channel ?? 0,
-		ao: maps.ao?.channel ?? 0,
-		em: maps.emissiveMap?.channel ?? 0
-	};
-	const attrs = [...new Set(['uv', uvName(ch.map), uvName(ch.light), uvName(ch.ao), uvName(ch.em)])];
+	/** @param {any} tex */
+	const own = (tex) => uvName(tex?.channel ?? 0);
+	const ownAttrs = [maps.map, maps.emissiveMap, maps.aoOnBake ? null : maps.ao].filter(Boolean).map(own);
+	const attrs = [...new Set(['tpBakeLayout', 'tpBakeAtlas', ...ownAttrs])];
+	const aoUv = maps.aoOnBake ? 'tpBakeAtlas' : own(maps.ao);
 	return new THREE.RawShaderMaterial({
 		glslVersion: THREE.GLSL3,
 		vertexShader: `precision highp float;
@@ -127,11 +140,11 @@ ${attrs.map((a) => 'in vec2 ' + a + ';').join('\n')}
 uniform mat3 mapT, lightT, aoT, emT;
 out vec2 vMap, vLight, vAo, vEm;
 void main() {
-	vMap = (mapT * vec3(${uvName(ch.map)}, 1.0)).xy;
-	vLight = (lightT * vec3(${uvName(ch.light)}, 1.0)).xy;
-	vAo = (aoT * vec3(${uvName(ch.ao)}, 1.0)).xy;
-	vEm = (emT * vec3(${uvName(ch.em)}, 1.0)).xy;
-	gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0);
+	vMap = (mapT * vec3(${maps.map ? own(maps.map) : 'tpBakeLayout'}, 1.0)).xy;
+	vLight = (lightT * vec3(tpBakeAtlas, 1.0)).xy;
+	vAo = (aoT * vec3(${maps.ao ? aoUv : 'tpBakeLayout'}, 1.0)).xy;
+	vEm = (emT * vec3(${maps.emissiveMap ? own(maps.emissiveMap) : 'tpBakeLayout'}, 1.0)).xy;
+	gl_Position = vec4(tpBakeLayout * 2.0 - 1.0, 0.0, 1.0);
 }`,
 		fragmentShader: `precision highp float;
 uniform sampler2D map, lightMap, aoMap, emissiveMap;
@@ -176,26 +189,84 @@ void main() {
 	});
 }
 
+/** a geometry that shares the live one's buffers (index, groups, every attribute) @param {any} g */
+function shallowGeometry(g) {
+	const c = new THREE.BufferGeometry();
+	for (const name in g.attributes) c.setAttribute(name, g.attributes[name]);
+	for (const name in g.morphAttributes) c.morphAttributes[name] = g.morphAttributes[name];
+	c.morphTargetsRelative = g.morphTargetsRelative;
+	if (g.index) c.setIndex(g.index);
+	for (const group of g.groups) c.addGroup(group.start, group.count, group.materialIndex);
+	c.name = g.name;
+	c.userData = g.userData;
+	if (g.boundingBox) c.boundingBox = g.boundingBox.clone();
+	if (g.boundingSphere) c.boundingSphere = g.boundingSphere.clone();
+	return c;
+}
+
+/**
+ * The bake layout of one mesh, once per mesh: its light atlas island scaled to fill 0..1 (aspect kept), drawn into
+ * by the light pass and written to the file as the copy's next free UV set (uv1 when the mesh has none).
+ * @param {any} mesh @param {any} light the light map texture (its channel = the atlas UV attribute)
+ * @returns {{error: string} | {draw: any, file: any, channel: number}}
+ */
+function bakeLayoutOf(mesh, light) {
+	const g = mesh.geometry;
+	const atlasName = uvName(light.channel ?? 0);
+	const atlas = g.attributes[atlasName];
+	if (!atlas || atlas.itemSize !== 2) return { error: 'its baked light could not be read' };
+	let minU = Infinity, minV = Infinity, maxU = -Infinity, maxV = -Infinity;
+	for (let i = 0; i < atlas.count; i++) {
+		const u = atlas.getX(i), v = atlas.getY(i);
+		if (u < minU) minU = u;
+		if (u > maxU) maxU = u;
+		if (v < minV) minV = v;
+		if (v > maxV) maxV = v;
+	}
+	const span = Math.max(maxU - minU, maxV - minV);
+	if (!(span > 0)) return { error: 'its baked light could not be read' };
+	const layout = new Float32Array(atlas.count * 2);
+	for (let i = 0; i < atlas.count; i++) {
+		layout[i * 2] = (atlas.getX(i) - minU) / span;
+		layout[i * 2 + 1] = (atlas.getY(i) - minV) / span;
+	}
+	let channel = 1;
+	while (channel < 3 && g.attributes[uvName(channel)] && uvName(channel) !== atlasName) channel++;
+	if (g.attributes[uvName(channel)] && uvName(channel) !== atlasName) return { error: 'it has no free UV set for the baked light' };
+	const draw = shallowGeometry(g);
+	draw.setAttribute('tpBakeLayout', new THREE.BufferAttribute(layout, 2));
+	draw.setAttribute('tpBakeAtlas', atlas);
+	const file = shallowGeometry(g);
+	// the atlas UV is the scene's runtime decoration: the file carries the layout instead
+	file.deleteAttribute(atlasName);
+	file.setAttribute(uvName(channel), new THREE.BufferAttribute(layout, 2));
+	return { draw, file, channel };
+}
+
 /**
  * Draw the light pass for one slot. `lit` = the live material with the bake maps; `albedo` = the colour the file
  * will carry (the shader bake's texture, else the material's own map).
- * @param {{mesh: any, slot: number, multi: boolean}} t @param {any} lit @param {any} albedo @param {any} base @param {number} size
+ * @param {{mesh: any, slot: number, multi: boolean}} t @param {any} lit @param {any} albedo @param {any} base
+ * @param {{draw: any, channel: number}} layout @param {number} size
  * @returns {{error: string} | {emissive: {map: any, strength: number}, ao: any}}
  */
-function renderLight(t, lit, albedo, base, size) {
+function renderLight(t, lit, albedo, base, layout, size) {
 	/** @type {any} */
 	const renderer = get(globalRenderer);
 	if (!renderer?.readRenderTargetPixels) return { error: 'baking needs the 3D view' };
 	const light = lit.lightMap;
-	const bakeAo = isBakeTexture(lit.aoMap) ? lit.aoMap : null;
+	const aoOnBake = isBakeTexture(lit.aoMap);
 	// a material with its own AO keeps it, and that AO also scales the baked light (three's aomap does)
 	const ao = lit.aoMap ?? null;
-	for (const tex of [light, ao, albedo, base.emissiveMap])
+	for (const tex of [albedo, base.emissiveMap, aoOnBake ? null : ao])
 		if (tex && !t.mesh.geometry.attributes[uvName(tex.channel ?? 0)]) return { error: 'its baked light could not be read' };
-	const material = lightPassMaterial({ map: albedo, light, ao, emissiveMap: base.emissiveMap });
+	const material = lightPassMaterial({ map: albedo, light, ao, aoOnBake, emissiveMap: base.emissiveMap });
 	const u = material.uniforms;
 	u.color.value.copy(base.color ?? new THREE.Color(1, 1, 1));
-	if (base.emissive) u.emissive.value.copy(base.emissive).multiplyScalar(base.emissiveIntensity ?? 1);
+	const untinted = base === t.mesh.material ? untintedEmissive(t.mesh) : null;
+	if (base.emissive) u.emissive.value.copy(base.emissive);
+	if (untinted !== null) u.emissive.value.setHex(untinted);
+	u.emissive.value.multiplyScalar(base.emissiveIntensity ?? 1);
 	u.lightI.value = lit.lightMapIntensity ?? 1;
 	u.aoI.value = lit.aoMapIntensity ?? 1;
 	u.diffuseK.value = 1 - Math.min(1, Math.max(0, base.metalness ?? 0));
@@ -205,7 +276,7 @@ function renderLight(t, lit, albedo, base, size) {
 		materials = new Array(t.mesh.material.length);
 		materials[t.slot] = material;
 	}
-	const mesh = new THREE.Mesh(t.mesh.geometry, materials);
+	const mesh = new THREE.Mesh(layout.draw, materials);
 	mesh.frustumCulled = false;
 	const scene = new THREE.Scene();
 	scene.add(mesh);
@@ -227,7 +298,7 @@ function renderLight(t, lit, albedo, base, size) {
 	try {
 		renderer.autoClear = false;
 		emissivePx = draw(0);
-		aoPx = bakeAo ? draw(1) : null;
+		aoPx = aoOnBake ? draw(1) : null;
 	} finally {
 		renderer.setRenderTarget(before.target);
 		renderer.autoClear = before.autoClear;
@@ -235,14 +306,25 @@ function renderLight(t, lit, albedo, base, size) {
 		target.dispose();
 		material.dispose();
 	}
+	let peak = 0;
+	for (let i = 0; i < emissivePx.length; i += 4) if (emissivePx[i + 3]) peak = Math.max(peak, emissivePx[i], emissivePx[i + 1], emissivePx[i + 2]);
 	const { strength } = decodeEmissive(emissivePx);
+	lightDebug.push({ name: t.mesh.name, ch: light.channel, out: layout.channel, lightI: u.lightI.value, diffuseK: u.diffuseK.value, ao: !!ao, peak, strength, size });
 	const name = (t.mesh.name || 'object') + (t.multi ? ' slot ' + t.slot : '');
 	const emissiveImage = bakedImage(emissivePx, size, { flipY: false });
 	if (!emissiveImage.covered) return { error: 'its baked light drew nothing' };
-	const emissive = { map: strength > 0 ? textureOf(emissiveImage, { flipY: false, srgb: true, name: name + ' baked light' }) : null, strength };
-	const aoTex = aoPx ? textureOf(bakedImage(aoPx, size, { flipY: false }), { flipY: false, srgb: false, name: name + ' baked AO' }) : null;
+	/** @param {any} tex */
+	const onLayout = (tex) => {
+		if (tex) tex.channel = layout.channel;
+		return tex;
+	};
+	const emissive = { map: strength > 0 ? onLayout(textureOf(emissiveImage, { flipY: false, srgb: true, name: name + ' baked light' })) : null, strength };
+	const aoTex = aoPx ? onLayout(textureOf(bakedImage(aoPx, size, { flipY: false }), { flipY: false, srgb: false, name: name + ' baked AO' })) : null;
 	return { emissive, ao: aoTex };
 }
+
+/** what each light pass saw (the suite and a bug report read it through lastLookBake) @type {any[]} */
+const lightDebug = [];
 
 /** a frame's breath between objects, so the progress row paints and Cancel can land */
 const breathe = () => new Promise((r) => setTimeout(r, 0));
@@ -267,6 +349,8 @@ export async function bakeLooksForExport(roots, opts = {}) {
 	/** @type {Map<any, any[] | any>} mesh -> its export material(s) */
 	const out = new Map();
 	const bakedMeshes = new Set();
+	/** @type {Map<any, any>} mesh -> its bake layout (the light pass draws in it; the file carries it) */
+	const layouts = new Map();
 	const failed = new Set();
 	for (let i = 0; i < targets.length; i++) {
 		if (opts.signal?.aborted) return { patch: new Map(), baked: 0, skipped, cancelled: true };
@@ -280,12 +364,13 @@ export async function bakeLooksForExport(roots, opts = {}) {
 			if (!failed.has(t.mesh)) skipped.push({ name: name + (t.multi ? ' (slot ' + t.slot + ')' : ''), why });
 			failed.add(t.mesh);
 		};
-		if (!t.mesh.geometry.attributes?.uv) {
+		/** @type {any} */
+		let base = t.light && !t.shader ? t.light : materialAt(t.mesh, t.slot);
+		// the shader colour and a colour map live in UV0; baked light alone has its own layout
+		if (!t.mesh.geometry.attributes?.uv && (t.shader || base?.map)) {
 			skip(LOOK_BAKE_NO_UV);
 			continue;
 		}
-		/** @type {any} */
-		let base = t.light && !t.shader ? t.light : materialAt(t.mesh, t.slot);
 		let albedo = null;
 		if (t.shader) {
 			const target = bakeTarget(t.mesh.uuid, t.slot);
@@ -304,13 +389,21 @@ export async function bakeLooksForExport(roots, opts = {}) {
 		/** @type {any} */
 		let lightOut = null;
 		if (t.light) {
-			lightOut = renderLight(t, t.light, albedo ?? base.map ?? null, base, size);
+			let layout = layouts.get(t.mesh);
+			if (!layout) layouts.set(t.mesh, (layout = bakeLayoutOf(t.mesh, t.light.lightMap)));
+			if ('error' in layout) {
+				skip(layout.error);
+				continue;
+			}
+			lightOut = renderLight(t, t.light, albedo ?? base.map ?? null, base, layout, size);
 			if ('error' in lightOut) {
 				skip(lightOut.error);
 				continue;
 			}
 		}
 		const copy = copyOf(base);
+		const untinted = base === t.mesh.material ? untintedEmissive(t.mesh) : null;
+		if (untinted !== null) copy.emissive?.setHex(untinted);
 		const fields = exportMaterialFields({
 			albedo,
 			emissive: lightOut?.emissive ?? null,
@@ -331,7 +424,11 @@ export async function bakeLooksForExport(roots, opts = {}) {
 		} else out.set(t.mesh, copy);
 		bakedMeshes.add(t.mesh);
 	}
-	for (const [mesh, material] of out) patch.set(mesh, { material });
+	for (const [mesh, material] of out) {
+		const layout = layouts.get(mesh);
+		// the draw geometry shares the live buffers: dropped, never disposed (a dispose frees the live mesh's GPU buffers)
+		patch.set(mesh, layout && !('error' in layout) ? { material, geometry: layout.file } : { material });
+	}
 	return { patch, baked: bakedMeshes.size, skipped };
 }
 
@@ -360,7 +457,7 @@ export async function runLookBake(roots, opts = {}) {
 				showInfoToast(progressId, lookBakeProgress(done, total), [{ label: 'Cancel', action: () => controller.abort() }], () => controller.abort(), true);
 			}
 		});
-		lastLookBake = { baked: r.baked, skipped: r.skipped, cancelled: !!r.cancelled, refused: r.refused ?? null, size: opts.size ?? null };
+		lastLookBake = { light: lightDebug.splice(0), baked: r.baked, skipped: r.skipped, cancelled: !!r.cancelled, refused: r.refused ?? null, size: opts.size ?? null };
 		if (r.cancelled) {
 			showToast('Export cancelled: no file was made.');
 			return null;

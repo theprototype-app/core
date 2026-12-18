@@ -57,7 +57,9 @@ const ALL_MAP_KEYS = ['map', ...MAP_SLOTS.map((slot) => slot.key)];
 
 /** @param {any} material */
 export function firstMapOf(material) {
-	for (const key of ALL_MAP_KEYS) if (material?.[key]) return material[key];
+	// a light bake's atlas halves (bakeApply: aoMap / lightMap, offset into the atlas) are runtime decoration, not a map
+	// the person set: their transform is not the material's tiling (it refused a shader bake as "tiling set")
+	for (const key of ALL_MAP_KEYS) if (material?.[key] && !material[key].userData?.bake) return material[key];
 	return null;
 }
 

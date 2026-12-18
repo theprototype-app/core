@@ -132,6 +132,10 @@ export const TOOL_ANNOTATIONS = freeze({
 		"title": "Bake a shader into its texture",
 		"destructive": true
 	},
+	"bake_mesh_maps": {
+		"title": "Bake normal and AO maps from a detailed mesh",
+		"destructive": true
+	},
 	"describe_shader_nodes": {
 		"title": "Look up shader node types",
 		"read": true
@@ -715,6 +719,7 @@ export const ACTION_BRIEF = freeze({
 	"create_shader": "A node shader on objects, written as text like a flow graph.",
 	"edit_shader": "Change a shader graph: params [{node, param, value}] and more.",
 	"bake_shader": "Draw a shader into the colour texture, so the look stays after the shader is taken off.",
+	"bake_mesh_maps": "Bake a detailed mesh into a lighter mesh's normal and AO maps, or an object's own AO.",
 	"describe_shader_nodes": "The shader node catalog: types, params, inputs, outputs.",
 	"preview_shader": "A picture of one shader on a sample sphere. Changes nothing.",
 	"shader_code": "Your own GLSL on objects (vertex + fragment); use: false = back to the graph.",

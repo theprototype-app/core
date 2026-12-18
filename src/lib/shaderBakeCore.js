@@ -12,6 +12,10 @@ export const BAKE_PAD = 4;
 export const BAKE_LIMITS =
 	'Colour only. Parts that depend on the view are baked from one fixed view in front, and time stops at the bake.';
 
+/** bake-ao-normal: the limits of a bake from a detailed mesh (meshBakeCore), said once */
+export const MESH_BAKE_LIMITS =
+	'Normal and ambient occlusion maps, baked from the detailed mesh along the target surface. The target needs UVs with no overlap; parts of the detailed mesh farther than the ray distance are not seen.';
+
 /**
  * The side to bake at: a power of two from 64 to 1024, never past what this GPU can draw into.
  * @param {number | undefined} asked @param {number} [gpuMax] @returns {number}

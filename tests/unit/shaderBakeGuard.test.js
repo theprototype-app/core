@@ -63,4 +63,38 @@ describe('guardedCodeDraw', () => {
 		expect(() => guard.guardedCodeDraw({}, 'h-throw', () => { throw new Error('x'); })).toThrow('x');
 		expect(journal()).not.toContain('h-throw');
 	});
+	// #1157 review follow-ups
+	it('a bake variant the driver refuses says no to the bake only: the code stays on', () => {
+		const material = {};
+		globalRenderer.set(rendererWith(material, false));
+		const why = guard.guardedCodeDraw(material, 'h-variant', () => {}, { variant: true });
+		expect(why).toMatch(/could not be drawn for baking.*bad/);
+		expect(blocked()['h-variant']).toBeUndefined();
+		expect(guard.shaderCodeRefusal('h-variant')).toBe('');
+		expect(journal()).not.toContain('h-variant');
+	});
+	it('the warm-up compile is journalled but not timed', () => {
+		const material = {};
+		globalRenderer.set(rendererWith(material));
+		guard.shaderCodeGuardForTest.setFirstFrameMs(30);
+		let warmJournalled = null;
+		const why = guard.guardedCodeDraw(material, 'h-warm', () => {}, {
+			warm: () => {
+				warmJournalled = journal().includes('h-warm');
+				const end = performance.now() + 60; // a compile longer than the box
+				while (performance.now() < end);
+			}
+		});
+		expect(warmJournalled).toBe(true);
+		expect(why).toBe('');
+		expect(blocked()['h-warm']).toBeUndefined();
+	});
+	it('a block from a bake draw reaches the live materials at once (the hash is handed on)', () => {
+		/** @type {[string, string | undefined][]} */
+		const heard = [];
+		guard.startShaderCodeGuard((reason, hash) => heard.push([reason, hash]));
+		guard.shaderCodeGuardForTest.setFenceStuck(true);
+		guard.guardedCodeDraw({}, 'h-handoff', () => {});
+		expect(heard.some(([reason, hash]) => hash === 'h-handoff' && /took more than/.test(reason))).toBe(true);
+	});
 });

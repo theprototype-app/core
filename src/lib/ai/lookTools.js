@@ -71,6 +71,7 @@ export const LOOK_TOOL_NAMES = [
 	'edit_shader',
 	'assign_shader',
 	'bake_shader',
+	'bake_mesh_maps',
 	'describe_shader_nodes',
 	'preview_shader',
 	'shader_code',
@@ -1589,6 +1590,61 @@ async function bakeShaderTool(args) {
 	};
 }
 
+/** bake-ao-normal: how many targets one call takes (each bake is seconds of work in every core) */
+const MAX_MESH_BAKE_OBJECTS = 4;
+
+/**
+ * bake-ao-normal: bake a detailed mesh (`from`) into each target's normal and AO maps (one slot with `slot`), or
+ * each target's own AO without `from`, through the path a person's Bake detail button takes (one undo step per
+ * object, every peer, the save). @param {any} args
+ */
+async function bakeMeshMapsTool(args) {
+	const { uuids, error } = targetsOf(args, MAX_MESH_BAKE_OBJECTS);
+	if (error) return { error };
+	const from = args?.from == null ? null : String(args.from);
+	if (from) {
+		const source = objectOf(from);
+		if (!source) return { error: 'No object ' + JSON.stringify(from) + ' to bake from (list_scene names them)' };
+		if (uuids.includes(from)) return { error: 'The detailed object cannot also be a target' };
+	}
+	const maps = Array.isArray(args?.maps) ? args.maps.filter((/** @type {any} */ m) => m === 'normal' || m === 'ao') : undefined;
+	if (Array.isArray(args?.maps) && !maps?.length) return { error: 'maps takes "normal", "ao" or both' };
+	const { bakeMeshMaps, MESH_BAKE_LIMITS } = await import('$lib/meshBake.js');
+	const mh = await import('$lib/materialsHandler');
+	/** @type {any[]} */
+	const updated = [];
+	/** @type {any[]} */
+	const skipped = [];
+	for (const uuid of uuids) {
+		const object = objectOf(uuid);
+		const locked = object ? lockSkip(uuid, object) : refProblem(uuid);
+		if (locked) {
+			skipped.push({ uuid, reason: locked });
+			continue;
+		}
+		const list = mh.materialsOf(object);
+		const slot = args?.slot === undefined || args?.slot === null ? 0 : slotRefIndex(list, args.slot);
+		if (slot < 0) {
+			skipped.push({ uuid, reason: 'no material slot ' + JSON.stringify(args.slot) + ' (list_materials names them)' });
+			continue;
+		}
+		const done = await bakeMeshMaps(uuid, from, {
+			slot,
+			want: maps,
+			size: typeof args?.size === 'number' ? args.size : undefined,
+			samples: typeof args?.samples === 'number' ? args.samples : undefined,
+			distance: typeof args?.distance === 'number' && args.distance > 0 ? args.distance : undefined
+		});
+		if ('error' in done) skipped.push({ uuid, reason: done.error });
+		else updated.push({ uuid, ...(slot ? { slot } : {}), ok: true, maps: done.maps, size: done.size, covered: done.covered, hitShare: done.hitShare, ms: done.ms });
+	}
+	return {
+		updated,
+		...(skipped.length ? { skipped } : {}),
+		...(updated.length ? { note: MESH_BAKE_LIMITS + (from ? ' The detailed object is still in the scene: hide or delete it when the look is right.' : '') } : {})
+	};
+}
+
 /** @param {any} args */
 async function assignShaderTool(args) {
 	const { uuids, error } = targetsOf(args, MAX_SHADER_OBJECTS);
@@ -2567,6 +2623,8 @@ export async function lookTool(name, args, opts) {
 			return assignShaderTool(args ?? {});
 		case 'bake_shader':
 			return bakeShaderTool(args ?? {});
+		case 'bake_mesh_maps':
+			return bakeMeshMapsTool(args ?? {});
 		case 'describe_shader_nodes':
 			return describeShaderNodesTool(args ?? {});
 		case 'preview_shader':
@@ -2611,6 +2669,7 @@ export const LOOK_AI_TOOLS = [
 	aiTool('edit_shader'),
 	aiTool('assign_shader'),
 	aiTool('bake_shader'),
+	aiTool('bake_mesh_maps'),
 	aiTool('describe_shader_nodes'),
 	// 108 M2: the picture, your own GLSL, the generated GLSL
 	aiTool('preview_shader'),

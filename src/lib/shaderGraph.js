@@ -569,8 +569,10 @@ async function compileCodeAndApply(key, doc) {
 
 let reachWatched = false;
 function startCodeGuard() {
-	startShaderCodeGuard(() => {
-		for (const [key, doc] of Object.entries(get(shaderGraphs))) if (usesShaderCode(doc)) scheduleCompile(key, 0);
+	// all code after a context loss; one hash after a bake draw blocked it (its live materials step down now)
+	startShaderCodeGuard((_reason, hash) => {
+		for (const [key, doc] of Object.entries(get(shaderGraphs)))
+			if (usesShaderCode(doc) && (!hash || shaderCodeHash(/** @type {any} */ (doc).code) === hash)) scheduleCompile(key, 0);
 	});
 	if (reachWatched) return;
 	reachWatched = true;

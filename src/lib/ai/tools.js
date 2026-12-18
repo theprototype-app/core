@@ -1922,6 +1922,7 @@ async function dispatchCases(name, args, opts, rawName, physics) {
 		case 'edit_shader':
 		case 'assign_shader':
 		case 'bake_shader': // bake-slot-shader: set_look {action: 'shader_bake'}
+		case 'bake_mesh_maps': // bake-ao-normal: set_look {action: 'mesh_bake'}
 		case 'describe_shader_nodes':
 		case 'preview_shader': // 108 M2: a graph on a sample sphere, as a picture
 		case 'shader_code': // 108 M2: Your GLSL by tool (tested first)

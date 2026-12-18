@@ -40,6 +40,7 @@ export default [
 	'edit_shader',
 	'assign_shader',
 	'bake_shader',
+	'bake_mesh_maps',
 	'describe_shader_nodes',
 	'preview_shader',
 	'shader_code',

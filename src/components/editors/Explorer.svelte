@@ -51,6 +51,7 @@
 		moveItem,
 		importFiles,
 		revealItemId,
+		openItemRequest,
 		explorerExpandTo,
 		deleteItem,
 		renameItem,
@@ -1552,6 +1553,17 @@
 		}
 		showToast('That file is no longer in your library');
 	}
+
+	// keyboard-nav: the palette's Ctrl+Enter, run through the card's own opener (its guards with it)
+	$effect(() => {
+		const id = $openItemRequest;
+		if (!id) return;
+		untrack(() => {
+			openItemRequest.set(null);
+			const item = $explorerItems.find((i) => i.id === id);
+			if (item) void openItem(item);
+		});
+	});
 
 	// loose-scenes fix (bug 2a): Reveal, asked for from the import-duplicates modal.
 	// A request store rather than a callback because the asker lives at the App root

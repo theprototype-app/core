@@ -161,7 +161,7 @@ h.run(async () => {
 	const input = P.locator('#command-palette-input');
 	// the palette's code loads on its first open (boot-diet-190): wait for it, isVisible() does not wait
 	if (await input.waitFor({ state: 'visible', timeout: 15000 }).then(() => true, () => false)) {
-		await input.fill('AI apps that work in your scene');
+		await input.fill('>AI apps that work in your scene');
 		await P.waitForTimeout(300);
 		await P.locator('#command-palette-list .cp-item[data-command="setting:AI:AI apps that work in your scene"]').first().click();
 		await P.waitForSelector('#ai-card-in-scene', { timeout: 15000 });

@@ -65,7 +65,7 @@ h.run(async () => {
 		await page.locator('body').click({ position: { x: 5, y: 5 } }).catch(() => {});
 		await page.keyboard.press('ControlOrMeta+k');
 		await page.waitForSelector('#command-palette-input', { timeout: 10000 });
-		await page.fill('#command-palette-input', 'Profiler');
+		await page.fill('#command-palette-input', '>Profiler');
 		await page.waitForTimeout(400);
 		await page.keyboard.press('Enter');
 	};
@@ -117,7 +117,7 @@ h.run(async () => {
 		if (await onToast.isVisible().catch(() => false)) await onToast.click({ timeout: 5000 }).catch(() => {});
 		else {
 			await page.keyboard.press('ControlOrMeta+k');
-			await page.fill('#command-palette-input', 'Notifications');
+			await page.fill('#command-palette-input', '>Notifications');
 			await page.waitForTimeout(400);
 			await page.keyboard.press('Enter');
 			await page.locator('.notif-act', { hasText: 'Reload' }).first().click({ timeout: 8000 }).catch(() => {});

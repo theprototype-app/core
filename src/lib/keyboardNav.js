@@ -220,7 +220,7 @@ export function trapTab(node, e) {
  * been in the row (a pill row's chosen pill: Tab lands on what is on, the ARIA radio rule) — the
  * first item when none matches. Once an item has had focus, that one keeps the stop.
  * @param {HTMLElement} node
- * @param {{ item: string, axis?: 'x' | 'y' | 'both', wrap?: boolean, selected?: string }} options
+ * @param {{ item: string, axis?: 'x' | 'y' | 'both', wrap?: boolean, selected?: string, watch?: boolean }} options
  */
 export function roving(node, options) {
 	let opts = options;
@@ -307,7 +307,7 @@ export function roving(node, options) {
 	// mac-keyboard-path-2: a row with a `selected` rule also hears the attributes that move the selection or take an
 	// item out (the pressed pill, a class-driven `on`, a disabled pill) — never `tabindex`, which apply() itself writes.
 	// A toolbar without one (the top-right group) stays on childList only: its cells' classes change often.
-	const attrs = opts.selected ? { attributes: true, attributeFilter: ['aria-pressed', 'class', 'disabled', 'aria-disabled'] } : {};
+	const attrs = opts.selected || opts.watch ? { attributes: true, attributeFilter: ['aria-pressed', 'class', 'disabled', 'aria-disabled'] } : {};
 	mo?.observe(node, { childList: true, subtree: true, ...attrs });
 	// mac-keyboard-path-2: a row that mounts HIDDEN (a docked window not on screen yet, a pane behind a tab) has no
 	// shown items, so apply() left every pill a tab stop of its own; showing it changes nothing in the row's subtree,

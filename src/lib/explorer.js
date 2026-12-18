@@ -1190,6 +1190,14 @@ export function revealItem(id) {
 	revealItemId.set(String(id ?? '') || null);
 }
 
+/** keyboard-nav: open an item the way its card does (the palette's Ctrl+Enter); the Explorer consumes and clears it.
+ * @type {import('svelte/store').Writable<string | null>} */
+export const openItemRequest = writable(null);
+/** @param {string} id */
+export function requestOpenItem(id) {
+	openItemRequest.set(String(id ?? '') || null);
+}
+
 /**
  * 107 — EXPAND THE TREE DOWN TO A FOLDER (the assistant's show {reveal}, beside revealItem): a request the
  * Explorer consumes and clears, because the tree's expansion is the component's own (`explorerExpanded`) and the

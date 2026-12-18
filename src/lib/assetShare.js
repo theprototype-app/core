@@ -615,7 +615,7 @@ let sending = 0;
 
 /** Wait for the send buffer to drain enough. Resolves immediately when the channel does
  * not expose one (a stubbed conn in a test, a future transport).
- * @param {any} conn */
+ * @param {any} conn @param {(waits: number) => boolean} [stopped] */
 async function pace(conn, stopped = () => false) {
 	const ch = conn?.dataChannel;
 	if (!ch || typeof ch.bufferedAmount !== 'number') return;

@@ -39,7 +39,7 @@ import { sessionHost } from './connectionState';
 
 /** How many peers are actually here — `openedPeers`, never `userdata.length` (the roster is
  * populated at DIAL time, the documented trap). @returns {number} */
-function openPeerCount() {
+export function openPeerCount() {
 	/** @type {any} */
 	const peer = get(peers);
 	return peer?.openedPeers?.size ?? 0;

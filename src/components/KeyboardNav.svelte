@@ -41,6 +41,7 @@
 		'#inspector',
 		'.tp-window:not(#object-list)',
 		'.tp-dock-panel',
+		'.toolbox',
 		'#controls-pill',
 		'#hud-stack-left',
 		'#hud-stack-right',

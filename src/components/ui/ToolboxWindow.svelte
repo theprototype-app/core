@@ -50,6 +50,7 @@
 	import { notesDrawerOpen, inspectorClose } from '../../stores/appStore';
 	import { safeStorage } from '$lib/safeStorage';
 	import { minimalScroll } from '$lib/ui/minimalScroll.js';
+	import { roving } from '$lib/keyboardNav';
 
 	/** @type {{ id: string, title: string, key: string,
 	 *   defaultRect?: { left?: number, top?: number, right?: number, bottom?: number },
@@ -141,7 +142,8 @@
 			{@render tabs()}
 		</div>
 	{/if}
-	<div class="toolbox-body" use:minimalScroll>
+	<!-- keyboard-nav: the tool buttons are ONE tab stop (arrows move along them); fields, sliders and section heads keep their own -->
+	<div class="toolbox-body" use:minimalScroll use:roving={{ item: '.tbx-btn, .tbx-cmd', axis: 'both', wrap: true }}>
 		{@render children()}
 	</div>
 	{#if status}

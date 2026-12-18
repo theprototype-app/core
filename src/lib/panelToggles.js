@@ -136,6 +136,22 @@ function openInLastMode(cfg) {
 	});
 }
 
+/** keyboard-nav: open a panel, or bring an open one forward; unlike togglePanel it never closes.
+ * @param {string} key 'flow' | 'explorer' | 'objects' */
+export function showPanel(key) {
+	const cfg = PANELS[key];
+	if (!cfg) return;
+	if (get(cfg.openStore)) return openInLastMode(cfg);
+	if (isDockedPresent(key)) {
+		if (!isVisibleInDock(cfg)) activateDock(key);
+		return;
+	}
+	if (sidebarTabCovered(key)) return activateSidebarTab(key);
+	const group = groupOfKey(key);
+	if (group && group.active !== key) activateTab(group.id, key);
+	raiseWindow(key);
+}
+
 /**
  * The Controls toolbar button / keyboard shortcut for one panel.
  * @param {string} key 'flow' | 'explorer' | 'objects'

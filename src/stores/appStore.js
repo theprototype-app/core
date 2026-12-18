@@ -20,6 +20,9 @@ export const settingsSearchSeed = writable('');
  *  $lib/settings/openSettingsAt.js. @type {import('svelte/store').Writable<string | null>} */
 export const settingsAnchor = writable(/** @type {string | null} */ (null));
 /** 38 R8 (NOTES-38 #14): the Ctrl+K command palette (CommandPalette.svelte) */
+// keyboard-nav: the object the palette's highlighted row points at; the 3D view outlines it, nothing is selected
+/** @type {import('svelte/store').Writable<string | null>} */
+export const paletteGlow = writable(null);
 export const commandPaletteOpen = writable(false);
 // unified inspector (phase 64): one drawer serves the selection (mesh/light/
 // group) and the scene. `inspectorKind` picks the content, `inspectorClose`

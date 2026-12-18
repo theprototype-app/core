@@ -36,7 +36,7 @@
 	// Phone: one finger along an empty lane pans, two pinch the zoom, the bar carries split /
 	// ripple / marker / jump buttons. A track kind from a NEWER build draws read-only.
 	import { untrack } from 'svelte';
-	import { escapeReverts } from '$lib/keyboardNav'; // mac-keyboard-path-2: Escape in a field leaves it without committing
+	import { escapeReverts, roving } from '$lib/keyboardNav'; // mac-keyboard-path-2: Escape in a field leaves it without committing
 	import { get } from 'svelte/store';
 	import Icon from '../ui/Icon.svelte';
 	import HeadDockPop from '../ui/HeadDockPop.svelte'; // uir-polish G2/G3
@@ -1281,7 +1281,7 @@
 
 <!-- TOP of the middle pane: the transport and the view tools -->
 {#snippet tlBar()}
-	<div class="tl-bar tp-noscrollbar">
+	<div class="tl-bar tp-noscrollbar" role="toolbar" aria-label="Timeline tools" use:roving={{ item: 'button', axis: 'x' }}>
 		<!-- a phone or a handheld opens with the side panes put away: the picker keeps switching one tap away -->
 		<div class="tl-seq-pick tl-phone-only" title="Sequence">
 			<ThemedSelect

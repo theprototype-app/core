@@ -61,7 +61,7 @@ export function fileSharedFor(items, rows, hash, elsewhere) {
  * in that scene" is on: the sweep skips it. With Whole session it lists it, marked `sceneShare` when the bytes
  * came from someone else, so a later switch to the narrow value takes the row back like the pusher's own.
  * Our own files (no `sharedBy`) are always the person's choice.
- * @param {{sharedBy?: any}} item @param {boolean} roomOnly
+ * @param {any} item a library record @param {boolean} roomOnly
  * @returns {null | {sceneShare: boolean}} null = leave it
  */
 export function sweepListing(item, roomOnly) {

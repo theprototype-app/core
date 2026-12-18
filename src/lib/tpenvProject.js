@@ -10,8 +10,9 @@
 import { writable, get } from 'svelte/store';
 import { explorerItems, loadExplorer, addItemFromBytes, updateItemBytes, itemBlob } from './explorer.js';
 import { idbKeys, idbGet, idbDelete } from './idb';
-import { parseTpenv, serializeTpenv, migrateOldPresets, sanitizePayload, lookNameOf, PROJECT_TPENV, MAX_LOOKS } from './tpenvCore.js';
-import { setProjectDefaultLook, envPresets, environmentSnapshot, environmentRestore, registerProjectLooks, broadcastEnvPresets, setProjectLooks } from './environment';
+import { parseTpenv, serializeTpenv, migrateOldPresets, sanitizePayload, lookNameOf, sceneTpenvName, PROJECT_TPENV, MAX_LOOKS } from './tpenvCore.js';
+import { registerSceneEntrySource, refreshSceneAssets } from './sceneAssets.js';
+import { environment, setProjectDefaultLook, envPresets, environmentSnapshot, environmentRestore, registerProjectLooks, broadcastEnvPresets, setProjectLooks } from './environment';
 import { peers } from '../stores/appStore';
 
 /** the project's named looks, validated @type {import('svelte/store').Writable<Record<string, any>>} */
@@ -104,7 +105,7 @@ export async function migrateOldEnvPresets() {
 	/** @type {string[]} */
 	let keys = [];
 	try {
-		keys = (await idbKeys()).map(String).filter((k) => k.startsWith(OLD_PRESET_KEY));
+		keys = (await idbKeys()).map(String).filter((/** @type {string} */ k) => k.startsWith(OLD_PRESET_KEY));
 	} catch {
 		return [];
 	}
@@ -125,6 +126,13 @@ function alone() {
 	return !peer || (peer.openedPeers?.size ?? Object.keys(peer.connections ?? {}).length) === 0;
 }
 
+/** the Explorer row for the scene's looks file: a reading of scene data (no bytes of its own) */
+export function sceneTpenvEntries() {
+	const looks = get(environment)?.looks;
+	if (!looks || !Object.keys(looks).length) return [];
+	return [{ id: 'config:looks', group: 'config', name: sceneTpenvName(null), kind: 'text', looksFile: true, derived: true }];
+}
+
 let started = false;
 /** Boot (after first paint, App.svelte): read the file, migrate old presets, follow edits */
 export async function startProjectTpenv() {
@@ -136,6 +144,16 @@ export async function startProjectTpenv() {
 	await migrateOldEnvPresets();
 	// a scene still at the stock look, alone, opens with the project's look now that it is known
 	if (get(projectLook) && !environmentSnapshot() && alone()) environmentRestore(null);
+	// Explorer Scene > config: the scene's own scene.tpenv, once it holds named looks (opens the Code tab's Looks tab)
+	registerSceneEntrySource(sceneTpenvEntries);
+	let lastLooks = '';
+	environment.subscribe((s) => {
+		const key = Object.keys(s?.looks ?? {}).join('\n');
+		if (key !== lastLooks) {
+			lastLooks = key;
+			refreshSceneAssets();
+		}
+	});
 	// the Code tab saves through updateItemBytes: the record's hash changes, the file is read again
 	explorerItems.subscribe(() => {
 		const rec = projectRecord();

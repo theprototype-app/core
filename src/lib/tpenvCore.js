@@ -64,6 +64,7 @@ const SHAPES = {
 const LIGHT = { id: STR, kind: STR, color: COLOR, groundColor: COLOR, intensity: NUM, position: VEC3, castShadow: BOOL, name: STR };
 const LIGHT_KINDS = ['hemisphere', 'directional', 'point', 'spot', 'ambient'];
 /** top-level payload keys besides the SHAPES ones */
+/** @type {Record<string, string>} */
 const TOP = { label: STR, basedOn: STR, background: COLOR, exposure: NUM, pro: BOOL, preset: STR };
 
 /** a colour: hex (#rgb .. #rrggbbaa) or a CSS name / rgb() in a short string @param {unknown} v */
@@ -377,7 +378,7 @@ function rgbOf(hex) {
 function hexOf(rgb) {
 	return '#' + rgb.map((c) => Math.round(Math.max(0, Math.min(255, c))).toString(16).padStart(2, '0')).join('');
 }
-/** @param {any} a @param {any} b @param {number} t */
+/** @param {any} a @param {any} b @param {number} t @returns {any} */
 function mixValue(a, b, t) {
 	if (typeof a === 'number' && typeof b === 'number') return a + (b - a) * t;
 	if (typeof a === 'string' && typeof b === 'string') {

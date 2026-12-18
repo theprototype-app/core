@@ -4,7 +4,7 @@
 /** @type {((name: string, seconds: unknown) => boolean) | null} */
 let handler = null;
 
-/** @param {typeof handler} fn */
+/** @param {((name: string, seconds: unknown) => boolean) | null} fn */
 export function setPlayLookHandler(fn) {
 	handler = fn;
 }

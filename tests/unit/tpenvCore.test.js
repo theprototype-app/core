@@ -119,9 +119,9 @@ describe('state and look', () => {
 	it('a preset with changes becomes custom, based on it', () => {
 		const st = stateFromLook({ preset: 'night', fog: { color: '#000000', near: 1, far: 9 } }, BUILTINS);
 		expect(st.preset).toBe('custom');
-		expect(st.customPreset.basedOn).toBe('night');
-		expect(st.customPreset.fog.far).toBe(9);
-		expect(st.customPreset.sun).toEqual(BUILTINS.night.sun);
+		expect(st.customPreset?.basedOn).toBe('night');
+		expect(st.customPreset?.fog.far).toBe(9);
+		expect(st.customPreset?.sun).toEqual(BUILTINS.night.sun);
 	});
 });
 

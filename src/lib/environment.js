@@ -484,6 +484,10 @@ let projectLooksMap = {};
 export function setProjectLooks(map) {
 	projectLooksMap = map ?? {};
 }
+/** tpenv-v1: the project's named looks now (global.tpenv), for the AI's look tools */
+export function projectLooksNow() {
+	return projectLooksMap;
+}
 
 /** the blend's state now, or null when no play look runs */
 function playState() {
@@ -721,7 +725,7 @@ function commit(partial, replicate = true) {
 /**
  * 85 H4 / H5 / H7: a whole environment state through the one write path — the agent's set_sky / set_light
  * and their undo (the `environment` history kind, ai/sceneSetupHistory.js). Persists, applies, replicates.
- * @param {{preset?: string, exposure?: number, customPreset?: any, lights?: any[], lodBias?: number, shadowLevel?: string}} state
+ * @param {{preset?: string, exposure?: number, customPreset?: any, lights?: any[], lodBias?: number, shadowLevel?: string, looks?: any}} state
  */
 export function commitEnvironment(state) {
 	commit({
@@ -965,7 +969,7 @@ export function snapshotPreset(name) {
 /** tpenv-v1: the project's looks file (tpenvProject.js registers it after boot): saved presets live in
  * global.tpenv now, not in `envpreset:` records @type {{save: (name: string, payload: any) => Promise<any>, remove: (name: string) => Promise<any>} | null} */
 let projectLooksApi = null;
-/** @param {typeof projectLooksApi} api */
+/** @param {{save: (name: string, payload: any) => Promise<any>, remove: (name: string) => Promise<any>} | null} api */
 export function registerProjectLooks(api) {
 	projectLooksApi = api;
 }

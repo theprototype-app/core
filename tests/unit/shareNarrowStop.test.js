@@ -18,7 +18,7 @@ vi.mock('../../src/lib/explorer.js', () => ({
 	explorerItems: writable([]),
 	itemBlob: async (/** @type {string} */ id) => {
 		const f = [...held.values()].find((x) => x.id === id);
-		return f ? new Blob([f.bytes]) : null;
+		return f ? new Blob([/** @type {any} */ (f.bytes)]) : null;
 	},
 	itemByHash: (/** @type {string} */ hash) => {
 		const f = held.get(hash);
@@ -161,7 +161,7 @@ describe('the guest whose pull the host stopped', () => {
 		expect((await again)?.byteLength).toBe(f.bytes.byteLength);
 	});
 
-	it('a third peer cannot stop somebody else's transfer', async () => {
+	it('a third peer cannot stop the transfer of another peer', async () => {
 		const f = file(3, 6);
 		const pull = share.pullVolumeBytes(HOST, f.hash, { name: f.name, size: f.bytes.byteLength });
 		announce(f);

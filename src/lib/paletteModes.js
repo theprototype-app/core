@@ -23,6 +23,11 @@ export function parsePaletteText(text) {
 	return hit ? { mode: hit.id, query: s.slice(1) } : { mode: 'all', query: s };
 }
 
+/** the palette opens with '>' typed: '@' or '#' typed straight after it takes its place @param {string} text */
+export function tidyPaletteText(text) {
+	return /^>[@#]/.test(text) ? text.slice(1) : text;
+}
+
 /** the same search, in another mode @param {string} text @param {string} id */
 export function textInMode(text, id) {
 	return modeInfo(id).prefix + parsePaletteText(text).query;

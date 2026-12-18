@@ -1281,7 +1281,7 @@
 
 <!-- TOP of the middle pane: the transport and the view tools -->
 {#snippet tlBar()}
-	<div class="tl-bar tp-noscrollbar" role="toolbar" aria-label="Timeline tools" use:roving={{ item: 'button', axis: 'x' }}>
+	<div class="tl-bar tp-noscrollbar" role="toolbar" aria-label="Timeline tools" use:roving={{ item: ':scope > button', axis: 'x', watch: true }}>
 		<!-- a phone or a handheld opens with the side panes put away: the picker keeps switching one tap away -->
 		<div class="tl-seq-pick tl-phone-only" title="Sequence">
 			<ThemedSelect

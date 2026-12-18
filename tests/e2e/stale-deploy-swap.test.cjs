@@ -159,7 +159,7 @@ h.run(async () => {
 			await page.locator('body').click({ position: { x: 5, y: 5 } }).catch(() => {});
 			await page.keyboard.press('ControlOrMeta+k');
 			await page.waitForSelector('#command-palette-input', { timeout: 10000 });
-			await page.fill('#command-palette-input', 'Profiler');
+			await page.fill('#command-palette-input', '>Profiler');
 			await page.waitForTimeout(400);
 			await page.keyboard.press('Enter');
 		};

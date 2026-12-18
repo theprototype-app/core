@@ -14,7 +14,7 @@
 	import { commandPaletteOpen, paletteGlow } from '../../stores/appStore';
 	import { buildCommands } from '$lib/commandPalette';
 	import { rankCommands } from '$lib/commandRank';
-	import { PALETTE_MODES, modeInfo, nextMode, parsePaletteText, textInMode } from '$lib/paletteModes';
+	import { PALETTE_MODES, modeInfo, nextMode, parsePaletteText, textInMode, tidyPaletteText } from '$lib/paletteModes';
 	import { objectEntries, fileEntries, pickObject, showFile, openFile } from '$lib/paletteSearch';
 	import { rememberFocus } from '$lib/keyboardNav';
 
@@ -68,7 +68,8 @@
 		return () => paletteGlow.set(null);
 	});
 	$effect(() => {
-		void text;
+		const tidy = tidyPaletteText(text);
+		if (tidy !== text) text = tidy;
 		active = 0;
 	});
 	$effect(() => {

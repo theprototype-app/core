@@ -143,7 +143,7 @@
 		</div>
 	{/if}
 	<!-- keyboard-nav: the tool buttons are ONE tab stop (arrows move along them); fields, sliders and section heads keep their own -->
-	<div class="toolbox-body" use:minimalScroll use:roving={{ item: '.tbx-btn, .tbx-cmd', axis: 'both', wrap: true }}>
+	<div class="toolbox-body" use:minimalScroll use:roving={{ item: '.tbx-btn, .tbx-cmd', axis: 'both', wrap: true, watch: true }}>
 		{@render children()}
 	</div>
 	{#if status}

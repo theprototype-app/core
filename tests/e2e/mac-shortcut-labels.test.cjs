@@ -103,7 +103,7 @@ async function readLabels(page) {
 	// 3 — a palette row
 	await set(page, 'commandPaletteOpen', true);
 	await page.waitForSelector('#command-palette-input', { timeout: 5000 });
-	await page.locator('#command-palette-input').fill('Duplicate');
+	await page.locator('#command-palette-input').fill('>Duplicate');
 	const row = page.locator('#command-palette-list [data-command="shortcut:objects.duplicate"] .cp-keys').first();
 	await row.waitFor({ timeout: 5000 });
 	out.palette = (await row.textContent())?.trim();

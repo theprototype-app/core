@@ -70,7 +70,7 @@ h.run(async () => {
 		await page.evaluate(() => [...document.querySelectorAll('#command-palette .cp-item')].some((b) => b.dataset.kind === 'menu' && b.querySelector('.cp-label')?.textContent === 'Modules')),
 		'typing "Modules" offers the Modules menu entry'
 	);
-	await page.fill('#command-palette-input', '');
+	await page.fill('#command-palette-input', '>');
 
 	// --- a tool: "scale" ranks the Scale shortcut first and Enter runs it ---
 	await page.keyboard.type('scale');
@@ -90,8 +90,8 @@ h.run(async () => {
 	await page.keyboard.press('ControlOrMeta+K');
 	await h.eventually(isOpen, (v) => v === true, 'Ctrl+K reopens the palette');
 	h.check(
-		await page.evaluate(() => document.querySelector('#command-palette-input').value === ''),
-		'a reopened palette starts with an empty query'
+		await page.evaluate(() => document.querySelector('#command-palette-input').value === '>'),
+		"a reopened palette starts on '>' (commands) with an empty query"
 	);
 	await page.keyboard.press('ArrowDown');
 	const sel = await page.evaluate(() =>

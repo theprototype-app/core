@@ -86,6 +86,9 @@
 	/** @param {HTMLElement} el */
 	function focusRegion(el) {
 		if (el.id === 'viewport') return enterViewport(/** @type {HTMLElement} */ (document.activeElement));
+		// keyboard-nav: a toolbox is entered on its tools (arrows move, Enter picks), not on its header buttons
+		const tool = el.matches('.toolbox') ? /** @type {HTMLElement | null} */ (el.querySelector('.toolbox-body :is(.tbx-btn, .tbx-cmd)[tabindex="0"]')) : null;
+		if (tool) return tool.focus();
 		const target = el.matches('a[href], button, input, select, textarea, [tabindex]') && el.getAttribute('tabindex') !== '-1' ? el : (focusablesIn(el).find((n) => n.getAttribute('tabindex') !== '-1') ?? focusablesIn(el)[0]);
 		if (target) target.focus();
 		else {

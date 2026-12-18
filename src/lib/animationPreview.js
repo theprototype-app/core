@@ -2304,6 +2304,7 @@ export function keyChannelsNow(uuid, channels, seconds) {
 			const clip = activeClip(uuid);
 			const current = channelValue(object, channel);
 			const track = clip?.tracks.find((entry) => entry.channel === channel);
+			/** @type {string} */
 			let id;
 			if (track) {
 				id = track.id;

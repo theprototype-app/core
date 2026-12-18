@@ -1,3 +1,4 @@
+// @ts-nocheck: three objects and fixture stubs read as plain data
 // AA2 "Animate this": an Inspector value keyed at the playhead (keyChannelsNow), the field menu item, and the
 // Animation window focus it leaves behind.
 import { describe, it, expect, beforeEach } from 'vitest';

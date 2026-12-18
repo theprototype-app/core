@@ -140,12 +140,13 @@ function pending(ask) {
  * @param {string} tool the tool name (a confirmId only answers the tool that asked)
  * @param {any} args the call's arguments (`confirmId`, `wait` are read here)
  * @param {{summary: string, prompt: string, choices: Choice[], apply: (value: string) => Promise<any> | any, onAnswer?: (value: string) => void, owner?: string,
- *   present?: (id: string, prompt: string, choices: {label: string, action: () => void}[]) => () => void}} q
+ *   sub?: string, present?: (id: string, prompt: string, choices: {label: string, action: () => void}[]) => () => void}} q
  *   `apply` runs once, with the chosen value, for a non-cancel choice; `onAnswer` (optional) hears every press, when it is made.
  *   `owner`: the asking call's own identity (its connection for a connector call; absent = this tab's own assistant): a
  *   confirmId is read only by its owner, and another owner's is refused in the words of an id that does not exist.
  *   `present` (114): the question goes on a card of its own instead of a toast (toasts can be hidden); it returns
- *   what takes the card down (at the press or at the question's end of life)
+ *   what takes the card down (at the press or at the question's end of life). `sub`: one plain-text line under the
+ *   question (never markup)
  * @returns {Promise<any>}
  */
 export async function askPerson(tool, args, q) {
@@ -198,7 +199,8 @@ export async function askPerson(tool, args, q) {
 	// per ask id) and stays until the press or the ask's own end of life; it used to close after 15 s
 	const buttons = q.choices.map((c) => ({ label: c.label, action: () => answer(ask, c.value) }));
 	if (q.present) ask.drop = q.present(ask.toastId, q.prompt, buttons);
-	else showAskToast(ask.toastId, q.prompt, buttons, undefined, { holds: 'Your AI app' });
+	// voice-to-agent (c): `sub` is a plain-text line under the question (the toast and the history render it as text)
+	else showAskToast(ask.toastId, q.prompt, buttons, undefined, { holds: 'Your AI app', sub: q.sub });
 	setTimeout(() => statusOf(ask), ASK_TTL_MS + 50);
 	return pending(ask);
 }

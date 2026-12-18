@@ -46,6 +46,7 @@ import { together3On, TOGETHER3_WORDS, createTour, tourChip, tourStopper, openDi
 import { connectorMutedPeer } from '../connectorMute.js'; // 113-final Q6b
 import { pinAgentLock, locksOf, lockingAgents, idleAgentLocks, agentPinned, resetAgentLocksForTest } from '../agentLocks.js';
 import { isAgentSession } from '../inviteStore.js';
+import { agentTargets, sendToAgent, myPeerId, agentMutedPeer } from '../agentChat.js'; // voice-to-agent: say {to}
 // 107b-small (S1): the view by voice (notes, saved views, relative moves, view mode, grid, snapping), in this chunk too
 import * as V from './showView.js';
 // 108 U1b: guide marks ride this chunk (no lazy chunk of their own); the layer mounts on the first set
@@ -1553,8 +1554,9 @@ async function allowAllAction(a, by, ctx) {
  * No, answered in this tab by the person only; Settings ▸ Privacy lists it with Revoke), never show's combined question and
  * never covered by an older "Allow everything". Not paced here (each row keeps its own limit). A confirmId call reads its
  * own question's answer. `everyTime`: Discard's question (This time / No, asked on each call, never stored).
- * @param {'dialog' | 'chat' | 'lock'} kind @param {string} tool the asking tool @param {any} args @param {string} by
- * @param {() => Promise<any> | any} run @param {{owner?: string, tail?: string, prompt?: string, summary?: string, everyTime?: boolean}} [o]
+ * @param {'dialog' | 'chat' | 'lock' | 'agents'} kind @param {string} tool the asking tool @param {any} args @param {string} by
+ * @param {() => Promise<any> | any} run @param {{owner?: string, tail?: string, prompt?: string, summary?: string, everyTime?: boolean, sub?: string}} [o]
+ * `sub`: a plain-text line shown under the question (voice-to-agent: the first task's text)
  * @returns {Promise<any>}
  */
 export async function gateOwnKind(kind, tool, args, by, run, o = {}) {
@@ -1575,6 +1577,7 @@ export async function gateOwnKind(kind, tool, args, by, run, o = {}) {
 		summary: o.summary ?? KIND_WORDS[kind],
 		prompt: o.prompt ?? 'Let ' + who.replace(/^An /, 'an ') + ' ' + KIND_WORDS[kind] + '?' + (o.tail ?? ''),
 		choices: [...(trustedApp(who) && !o.everyTime ? [{ label: 'Always', value: 'always' }] : []), { label: 'This time', value: 'session' }, { label: 'No', value: 'no', cancel: true }],
+		...(o.sub ? { sub: o.sub } : {}),
 		apply: async (value) => {
 			if (!o.everyTime) {
 				if (value === 'always') setAlways(kind, true, who);
@@ -1678,14 +1681,15 @@ export const chatSendForTest = (fn) => (chatSend = fn);
 export async function chatSayTool(args, ctx = {}) {
 	const by = String(ctx.by || 'The assistant');
 	if (!together3On()) return fail('say to the Chat is not available in this app yet', { refused: true });
-	if (String(args?.to ?? 'chat') !== 'chat') return fail('to: "chat" (this session\'s Chat; another agent is reached with its own reply / ask)');
+	const to = String(args?.to ?? 'chat').trim();
+	if (to.toLowerCase() !== 'chat') return agentSay(to, args, by, ctx);
 	const text = String(args?.text ?? '').trim().slice(0, CHAT_SAY_MAX);
 	if (!text && !(args?.confirmId)) return fail('text: what to say in the Chat');
 	if (text.startsWith('/')) return fail('a Chat line from an agent is never a / command');
 	const post = () => {
 		const now = clock();
 		const times = (chatTimes.get(by) ?? []).filter((t) => now - t < 60_000);
-		if (times.length >= CHAT_PER_MIN) return fail('at most ' + CHAT_PER_MIN + ' Chat messages a minute: wait', { limited: true, retryAfterMs: 60_000 - (now - times[0]) });
+		if (times.length >= CHAT_PER_MIN) return fail('at most ' + CHAT_PER_MIN + ' say messages a minute (Chat and agents together): wait', { limited: true, retryAfterMs: 60_000 - (now - times[0]) });
 		if (!chatSend(text, { agent: by.slice(0, 64) })) return fail('not in a session: there is no Chat to post in');
 		times.push(now);
 		chatTimes.set(by, times);
@@ -1694,6 +1698,87 @@ export async function chatSayTool(args, ctx = {}) {
 		return { said: true, to: 'chat', as: by + ' (agent)', left: CHAT_PER_MIN - times.length, ...(muted ? { mutedByHost: true, note: 'the host has muted your Chat lines: the others in the session do not see them' } : {}) };
 	};
 	return gateOwnKind('chat', 'show.say', args, by, post, { owner: ctx.owner, tail: TOGETHER3_WORDS.chatTail(by) });
+}
+
+/** how many characters of the task the question shows */
+export const TASK_LINE_MAX = 200;
+/**
+ * voice-to-agent (c), owner 18 Dec: the line under the `agents` question, the first task as the AI wrote it. Plain text
+ * (control characters and line breaks fold to spaces; the toast renders it as text, so markup shows as typed), at most
+ * TASK_LINE_MAX characters with an ellipsis, framed as the AI's words. Later tasks under Always / This time are not shown.
+ * @param {string} text
+ */
+export function taskLine(text) {
+	const flat = [...String(text ?? '')].map((c) => (c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127 ? ' ' : c)).join('').replace(/\s+/g, ' ').trim();
+	const chars = [...flat];
+	const shown = chars.length > TASK_LINE_MAX ? chars.slice(0, TASK_LINE_MAX - 1).join('').trimEnd() + '…' : flat;
+	return 'Task, in the AI\'s words: "' + shown + '"';
+}
+
+/** the seams a task to an agent goes through (agentChat); a suite swaps them @type {{targets: () => {id: string, name: string, muted?: boolean}[], send: typeof sendToAgent, me: () => string | null, muted: (id: string) => boolean}} */
+let agentSeams = { targets: () => get(agentTargets), send: sendToAgent, me: myPeerId, muted: agentMutedPeer };
+/** @param {Partial<typeof agentSeams> | null} o null = the real ones */
+export const agentSeamsForTest = (o) => (agentSeams = o ? { ...agentSeams, ...o } : { targets: () => get(agentTargets), send: sendToAgent, me: myPeerId, muted: agentMutedPeer });
+/** one conversation per (app, agent) on this page, so an agent sees the app's earlier tasks in its thread @type {Map<string, string>} */
+const agentChats = new Map();
+const chatIdFor = (/** @type {string} */ by, /** @type {string | undefined} */ owner, /** @type {string} */ id) => {
+	// sec read: an unnamed app's thread is its own connection's (as its This time is), never another unnamed app's
+	const key = by + '\n' + (trustedApp(by) ? '' : String(owner ?? '')) + '\n' + id.toLowerCase();
+	let c = agentChats.get(key);
+	if (!c) agentChats.set(key, (c = globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2, 10)));
+	return c;
+};
+
+/**
+ * voice-to-agent (owner 18 Dec): show {action: "say", say: {to: <agent peer id> | "agents", text}}: the person's AI app gives
+ * a task to one agent (or every agent) in this session, sent from the person's tab as a request through their AI (`via: 'ai'`,
+ * the app's name): the agent reads it as an AI's words, never as the person's own, and replies to the person's tab as to
+ * any of their requests. Its own `agents` question (Always / This time / No, per app); 6 lines a minute shared with the
+ * Chat line. Only an agent in the roster is reached: a person's id, an unknown id or no agent at all is refused.
+ * @param {string} to @param {any} args @param {string} by @param {{owner?: string}} ctx
+ */
+async function agentSay(to, args, by, ctx) {
+	const text = String(args?.text ?? '').trim().slice(0, CHAT_SAY_MAX);
+	const confirming = args?.confirmId !== undefined && args?.confirmId !== null && args?.confirmId !== '';
+	if (!text && !confirming) return fail('text: the task for the agent');
+	if (!agentSeams.me()) return fail('not in a session: there is no agent to give a task to');
+	const pick = () => {
+		const all = agentSeams.targets() ?? [];
+		if (!all.length) return { error: 'no agent is in this session: ' + sayTool('status') + ' {users: true} lists who is here' };
+		if (to.toLowerCase() === 'agents') return { list: all };
+		const one = all.find((a) => String(a.id).toLowerCase() === to.toLowerCase());
+		if (!one)
+			return { error: '"' + to.slice(0, 64) + '" is not an agent in this session: to = an agent\'s peer id (' + sayTool('status') + ' {users: true}, kind agent), "agents" for every agent, or "chat"' };
+		return { list: [one] };
+	};
+	const first = pick();
+	if (first.error) return fail(first.error, { refused: true });
+	const send = () => {
+		const now = clock();
+		const times = (chatTimes.get(by) ?? []).filter((t) => now - t < 60_000);
+		if (times.length >= CHAT_PER_MIN) return fail('at most ' + CHAT_PER_MIN + ' say messages a minute (Chat and agents together): wait', { limited: true, retryAfterMs: 60_000 - (now - times[0]) });
+		// read again after the question: an agent may have left (or a new one come) while the person answered
+		const now2 = pick();
+		if (now2.error) return fail(now2.error, { refused: true });
+		const list = /** @type {{id: string, name: string}[]} */ (now2.list);
+		const live = list.filter((a) => !agentSeams.muted(a.id));
+		if (!live.length) return fail('the host has muted ' + (list.length > 1 ? 'every agent here' : list[0].name) + ': it takes no tasks now', { refused: true });
+		const sent = live.filter((a) => agentSeams.send(text, { agentId: a.id, chatId: chatIdFor(by, ctx.owner, a.id), aiName: by.slice(0, 32), quiet: true }));
+		if (!sent.length) return fail('not sent: the session link is down', { retryAfterMs: 5_000 });
+		times.push(now);
+		chatTimes.set(by, times);
+		return {
+			said: true,
+			to: to.toLowerCase() === 'agents' ? 'agents' : sent[0].id,
+			sentTo: sent.map((a) => ({ id: a.id, name: a.name })),
+			...(sent.length < list.length ? { skipped: list.filter((a) => !sent.includes(a)).map((a) => a.name), note: 'muted by the host or not reached' } : {}),
+			as: 'a request through ' + by + ', from the person\'s tab',
+			replies: 'come to the person\'s tab (their agent chat); you do not receive them',
+			left: CHAT_PER_MIN - times.length
+		};
+	};
+	// sec read: its own asking-tool name, so a confirm down the Chat path never files a No under `chat`
+	return gateOwnKind('agents', 'show.say.agents', args, by, send, { owner: ctx.owner, tail: TOGETHER3_WORDS.agentsTail, ...(text ? { sub: taskLine(text) } : {}) });
 }
 
 /** @type {Map<string, (() => void) | null>} agent -> its disconnect watch (row 6) */
@@ -1801,6 +1886,7 @@ export function showToolResetForTest() {
 	tour.reset();
 	tourBucket = null;
 	chatTimes.clear();
+	agentChats.clear();
 	resetAgentLocksForTest();
 	for (const stop of lockWatch.values()) stop?.();
 	lockWatch.clear();

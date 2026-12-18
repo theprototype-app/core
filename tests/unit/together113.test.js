@@ -380,7 +380,7 @@ describe('113-consent row 5: show {action: "say", say: {text}} (connector, the p
 		expect(ok).toMatchObject({ said: true, to: 'chat', as: 'Claude (agent)' });
 		expect(lines).toEqual([{ text: 'The bridge is done', agent: 'Claude' }]);
 	});
-	it(`at most ${CHAT_PER_MIN} a minute; never a / command; to must be "chat"`, async () => {
+	it(`at most ${CHAT_PER_MIN} a minute; never a / command; to other than "chat" is an agent's`, async () => {
 		setTogether3ForTest(true);
 		setAlways('chat', true, 'Claude');
 		for (let i = 0; i < CHAT_PER_MIN; i++) expect((await say({ to: 'chat', text: 'line ' + i })).said).toBe(true);
@@ -391,7 +391,8 @@ describe('113-consent row 5: show {action: "say", say: {text}} (connector, the p
 		showToolClockForTest(9_000_000 + 60_001);
 		expect((await say({ to: 'chat', text: 'later' })).said).toBe(true);
 		expect((await say({ to: 'chat', text: '/clear' })).error).toMatch(/never a \/ command/);
-		expect((await say({ to: 'agent2', text: 'x' })).error).toMatch(/to: "chat"/);
+		// voice-to-agent: any other `to` is a task for an agent (here: no session, so refused)
+		expect((await say({ to: 'agent2', text: 'x' })).error).toMatch(/not in a session/);
 	});
 	it('the wire takes the agent mark (at most 64 characters)', () => {
 		expect(validateWire({ type: 'chat', message: 'hi', agent: 'Claude' })).toBe(true);

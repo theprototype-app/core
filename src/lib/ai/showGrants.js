@@ -23,10 +23,11 @@ export { ALLOW_ALL_WORDS } from './showCore.js';
  * an older or a newer "Allow everything"), then 110's `prefs` (this device's own preferences: show {preference} and
  * set_quality ask it, ONE question of its own; the list of rows is prefsCore.PREFS and nothing else), then 113-consent's
  * `dialog` (show {action: "dialog"}: Save / Cancel on the app's own unsaved-changes questions), `chat` (post in the session's
- * Chat) and `lock` (update_objects {lock}), each its own question (flag ai-together-3), then 114's `all`
+ * Chat), `lock` (update_objects {lock}) and voice-to-agent's `agents` (show {say: {to}}: a task to an agent here), each its
+ * own question (flag ai-together-3), then 114's `all`
  * ("allow everything", behind the flag ai-allow-all: show {preference, name: "all"} asks it on a card of its own; it
  * covers the ask-once rows and panel / camera / code, never the kinds above it that ask on their own; allowAll.js) */
-export const GRANT_KINDS = /** @type {const} */ (['panel', 'camera', 'code', 'undo', 'play', 'press', 'read', 'assistant', 'prefs', 'dialog', 'chat', 'lock', 'all']);
+export const GRANT_KINDS = /** @type {const} */ (['panel', 'camera', 'code', 'undo', 'play', 'press', 'read', 'assistant', 'prefs', 'dialog', 'chat', 'lock', 'agents', 'all']);
 /** the kinds older builds stored as `show:allow:<kind>` (only these three ever were; a later kind is never moved over) */
 const OLD_KINDS = ['panel', 'camera', 'code'];
 /** 107b G1: every kind one answer can grant — the first-use kinds above, then the scene-wide look kinds (agent/confirmCore) */

@@ -55,7 +55,7 @@ describe('voice-to-agent: show say {to} reaches agents (the person\'s tab)', () 
 		expect(r.needsConfirm).toBe(true);
 		expect(r.summary).toBe(W.agents);
 		// the exact question (the owner OKs these words)
-		expect('Let Claude ' + W.agents + '?' + W.agentsTail('Claude')).toBe('Let Claude give tasks to the agents in this session? Each task goes from your tab, marked as coming through Claude, and the agents may change the scene.');
+		expect('Let Claude ' + W.agents + '?' + W.agentsTail).toBe('Let Claude give tasks to the agents in this session? Each task goes from your tab, marked as coming from your AI app, and the agents may change the scene.');
 		expect(r.choices).toEqual(['Always', 'This time', 'No']);
 		expect(sent).toEqual([]);
 		answerNewestAsk('This time');
@@ -134,6 +134,19 @@ describe('voice-to-agent: show say {to} reaches agents (the person\'s tab)', () 
 		expect(sent).toEqual([]);
 	});
 
+	it('an unnamed app: one thread per connection (sec read)', async () => {
+		const as = (/** @type {string} */ owner) => ST.chatSayTool({ to: 'agent-a', text: 'x' }, { by: 'An AI app', owner });
+		const r1 = await as('conn-1');
+		answerNewestAsk('This time');
+		await ST.chatSayTool({ to: 'agent-a', text: 'x', confirmId: r1.confirmId }, { by: 'An AI app', owner: 'conn-1' });
+		const r2 = await as('conn-2');
+		expect(r2.needsConfirm).toBe(true); // its own question too
+		answerNewestAsk('This time');
+		await ST.chatSayTool({ to: 'agent-a', text: 'x', confirmId: r2.confirmId }, { by: 'An AI app', owner: 'conn-2' });
+		expect(sent).toHaveLength(2);
+		expect(sent[0].chatId).not.toBe(sent[1].chatId);
+	});
+
 	it('flag off: refused, nothing asked', async () => {
 		setTogether3ForTest(false);
 		const r = await say({ to: 'agents', text: 'x' });
@@ -149,6 +162,12 @@ describe('voice-to-agent: the agent reads it as a request through the person\'s 
 		expect(out.from).toEqual({ kind: 'app', id: 'person-1', label: 'Sam' });
 		expect(out.note).toBe(APP_NOTE);
 		expect(out.trust).toBe('session');
+	});
+	it('a viewer\'s AI app keeps the app note before the viewer note (sec read)', () => {
+		const msg = { id: 'm2', chatId: 'c1', from: 'person-1', text: 'x', fromKind: 'agent', role: 'viewer', sender: { id: 'person-1', name: 'Sam', kind: 'person', app: true } };
+		const out = JSON.parse(messageContent(msg, null)[0].text);
+		expect(out.note.startsWith(APP_NOTE + ' ')).toBe(true);
+		expect(out.note).toMatch(/VIEWER/);
 	});
 	it('an agent peer stays kind agent', () => {
 		const msg = { id: 'm1', chatId: 'c1', from: 'agent-x', text: 'hi', fromKind: 'agent', name: 'Bot', sender: { id: 'agent-x', name: 'Bot', kind: 'agent' } };

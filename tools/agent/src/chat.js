@@ -260,7 +260,8 @@ export function messageContent(msg, spool) {
 			out.note = APP_NOTE;
 		}
 	}
-	if (msg.role === 'viewer') out.note = 'This person is a VIEWER: they may read and ask, but not change the scene. Edits for this request are refused — say so in your reply.';
+	// voice-to-agent (sec read): a viewer's AI app keeps its note too
+	if (msg.role === 'viewer') out.note = (msg.sender?.app ? APP_NOTE + ' ' : '') + 'This person is a VIEWER: they may read and ask, but not change the scene. Edits for this request are refused — say so in your reply.';
 	if (msg.imagesDropped) out.note = (out.note ? out.note + ' ' : '') + 'They attached images; viewers cannot attach, so they were dropped.';
 	if (msg.kind === 'panel') out.note = PANEL_EVENT_NOTE; // 67
 	if (msg.history?.length) out.historyNote = 'You have not seen this chat in this session: history = its newest messages, summary = the whole of it; get_thread pages back.';

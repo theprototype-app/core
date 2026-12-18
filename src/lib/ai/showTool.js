@@ -1704,8 +1704,9 @@ let agentSeams = { targets: () => get(agentTargets), send: sendToAgent, me: myPe
 export const agentSeamsForTest = (o) => (agentSeams = o ? { ...agentSeams, ...o } : { targets: () => get(agentTargets), send: sendToAgent, me: myPeerId, muted: agentMutedPeer });
 /** one conversation per (app, agent) on this page, so an agent sees the app's earlier tasks in its thread @type {Map<string, string>} */
 const agentChats = new Map();
-const chatIdFor = (/** @type {string} */ by, /** @type {string} */ id) => {
-	const key = by + '\n' + id.toLowerCase();
+const chatIdFor = (/** @type {string} */ by, /** @type {string | undefined} */ owner, /** @type {string} */ id) => {
+	// sec read: an unnamed app's thread is its own connection's (as its This time is), never another unnamed app's
+	const key = by + '\n' + (trustedApp(by) ? '' : String(owner ?? '')) + '\n' + id.toLowerCase();
 	let c = agentChats.get(key);
 	if (!c) agentChats.set(key, (c = globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2, 10)));
 	return c;
@@ -1745,7 +1746,7 @@ async function agentSay(to, args, by, ctx) {
 		const list = /** @type {{id: string, name: string}[]} */ (now2.list);
 		const live = list.filter((a) => !agentSeams.muted(a.id));
 		if (!live.length) return fail('the host has muted ' + (list.length > 1 ? 'every agent here' : list[0].name) + ': it takes no tasks now', { refused: true });
-		const sent = live.filter((a) => agentSeams.send(text, { agentId: a.id, chatId: chatIdFor(by, a.id), aiName: by.slice(0, 32), quiet: true }));
+		const sent = live.filter((a) => agentSeams.send(text, { agentId: a.id, chatId: chatIdFor(by, ctx.owner, a.id), aiName: by.slice(0, 32), quiet: true }));
 		if (!sent.length) return fail('not sent: the session link is down', { retryAfterMs: 5_000 });
 		times.push(now);
 		chatTimes.set(by, times);
@@ -1759,7 +1760,8 @@ async function agentSay(to, args, by, ctx) {
 			left: CHAT_PER_MIN - times.length
 		};
 	};
-	return gateOwnKind('agents', 'show.say', args, by, send, { owner: ctx.owner, tail: TOGETHER3_WORDS.agentsTail(by) });
+	// sec read: its own asking-tool name, so a confirm down the Chat path never files a No under `chat`
+	return gateOwnKind('agents', 'show.say.agents', args, by, send, { owner: ctx.owner, tail: TOGETHER3_WORDS.agentsTail });
 }
 
 /** @type {Map<string, (() => void) | null>} agent -> its disconnect watch (row 6) */

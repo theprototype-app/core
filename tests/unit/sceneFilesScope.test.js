@@ -6,7 +6,8 @@ import { sceneFilesScope, setSceneFilesScope, applySceneFilesScope, sceneFilesSc
 import { sessionHost } from '../../src/lib/connectionState.js';
 import { rolesInfo } from '../../src/lib/cloudHooks.js';
 import { VALIDATORS } from '../../src/lib/wireValidate.js';
-import { fileSharedFor, assetAnswerable } from '../../src/lib/sessionVolumeCore.js';
+import { fileSharedFor, assetAnswerable, sweepListing } from '../../src/lib/sessionVolumeCore.js';
+import { readFileSync } from 'node:fs';
 
 /** @type {any[]} */
 const sent = [];
@@ -75,5 +76,29 @@ describe('an ask by hash for a file a scene pushed', () => {
 	});
 	it('the open scene does not vouch for a file to a peer elsewhere (inScene is false there)', () => {
 		expect(assetAnswerable({ shared: false, inScope: false, sceneOpen: true, inScene: false })).toBe(false);
+	});
+});
+
+describe('"Files you add: always share" and a file received by push', () => {
+	const pushedIn = { id: 'r3', hash: 'h3', sharedBy: { id: 'host-1', name: 'Host' } };
+	const ours = { id: 'r4', hash: 'h4' };
+	it('Only people in that scene: the sweep leaves a received file undecided', () => {
+		expect(sweepListing(pushedIn, true)).toBe(null);
+	});
+	it('our own file stays the person\'s choice under either value', () => {
+		expect(sweepListing(ours, true)).toEqual({ sceneShare: false });
+		expect(sweepListing(ours, false)).toEqual({ sceneShare: false });
+	});
+	it('Whole session lists a received file as a scene share, so a later switch takes it back', () => {
+		expect(sweepListing(pushedIn, false)).toEqual({ sceneShare: true });
+		const listed = { ...pushedIn, share: 'mine', sceneShare: true };
+		expect(fileSharedFor([listed], [{ id: 'r3', hash: 'h3' }], 'h3', true)).toBe(false);
+	});
+	it('the sweep itself asks sweepListing with the room setting', () => {
+		const src = readFileSync(new URL('../../src/lib/sharedLibrary.js', import.meta.url), 'utf8');
+		const body = src.slice(src.indexOf('function sweepInheritance()'), src.indexOf('publishMine();', src.indexOf('function sweepInheritance()')));
+		expect(body).toMatch(/const roomOnly = sceneFilesRoomOnly\(\)/);
+		expect(body).toMatch(/sweepListing\([^)]*item[^)]*\)?, roomOnly\)/);
+		expect(body).toMatch(/if \(!listing\) continue;/);
 	});
 });

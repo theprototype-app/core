@@ -157,7 +157,7 @@
 				id="row-scene-files"
 				label="Files added to a scene:"
 				description={(canSetLocks ? '' : 'The host sets this' + ($sessionHost ? ' (' + nameOf($sessionHost) + ')' : '') + '. ') +
-					'Textures, sounds and other files a scene uses. Whole session: anyone in the session can get them. Only people in that scene: people in other scenes cannot. Files you share in the Explorer reach the whole session either way.'}
+					'Textures, sounds and other files a scene uses. Whole session: anyone in the session can get them. Only people in that scene: people in other scenes do not get them. Files you share in the Explorer reach the whole session either way.'}
 				keywords="share files scene room assets"
 				wide
 			>

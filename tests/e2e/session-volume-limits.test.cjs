@@ -394,8 +394,39 @@ h.run(async () => {
 	const askA1 = await askByHash(G, sceneA, 'scene-a.bin');
 	h.check(askA1 === 'answered', `Whole session: a guest in another scene asking by hash is answered (${askA1})`);
 
+	// a send already running to a guest in another scene stops at the switch (Whole session answered it)
+	const sceneBig = await H.page.evaluate(async () => {
+		const b = crypto.getRandomValues(new Uint8Array(64 * 1024));
+		const big = new Uint8Array(24 * 1024 * 1024);
+		for (let o = 0; o < big.length; o += b.length) big.set(b, o);
+		big[0] = 21;
+		const it = await window.__tp.test.v1.explorer.addItemFromBytes(big.buffer, 'scene-big.bin', null, { imported: true });
+		return it.hash;
+	});
+	await push(sceneBig);
+	await h.eventually(() => inRows(G2, 'scene-big.bin'), (r) => r.at(-1)?.state === 'done', 'premise: the big scene file reached the guest in the scene', 90000);
+	h.check(await manifestHas(G, sceneBig), 'premise: Whole session lists the big pushed file for the whole session');
+	h.check(await holdBuffer(H, G.id, true), 'premise: the guest elsewhere reads slowly');
+	await raw(G, H.id, { type: 'getasset', hash: sceneBig });
+	await h.eventually(
+		() => H.page.evaluate((peer) => {
+			let t;
+			window.__tp.test.v1.transferLedger.transfers.subscribe((v) => (t = v))();
+			return t.some((x) => x.dir === 'out' && x.peer === peer && x.name === 'scene-big.bin' && x.state === 'active');
+		}, G.id),
+		(a) => a === true,
+		'premise: a send of the pushed file to the guest elsewhere is running',
+		30000
+	);
+
 	// the host switches in its own Settings; the guests follow
+	const tSwitch = Date.now();
 	await H.page.click('#scene-files-scene');
+	await h.eventually(() => lastRow(H, 'out', G.id, 'scene-big.bin'), (r) => r?.state === 'failed', 'the switch stops the running send to the guest elsewhere', 15000);
+	const switchStopMs = Date.now() - tSwitch;
+	h.check(switchStopMs < 10000, `...at once, while it still reads slowly (${switchStopMs} ms)`);
+	await h.eventually(() => inRows(G, 'scene-big.bin'), (r) => r.at(-1)?.error === 'Stopped by the sender', 'that guest drops the partial file and reads "Stopped by the sender"', 15000);
+	await holdBuffer(H, G.id, false);
 	await h.eventually(() => filesRow(G2), (r) => r?.checked === 'scene', 'the guest follows the host: Only people in that scene', 15000);
 	await closeSettings(G2);
 	h.check((await filesRow(H))?.checked === 'scene', 'the host row reads Only people in that scene');
@@ -414,6 +445,30 @@ h.run(async () => {
 	const askB2 = await askByHash(G2, sceneB, 'scene-b.bin');
 	h.check(askB2 === 'answered', `a guest in the scene asking by hash is answered (${askB2})`);
 	h.check((await inRows(G, 'scene-b.bin')).every((r) => r.state !== 'done'), '...and the guest elsewhere holds none of it');
+
+	// the guest in the scene has "Files you add: always share" on: a file it got BY PUSH is not its to list
+	await G2.page.evaluate(() => window.__tp.test.v1.sharedLibrary.shareNewFiles.set('always'));
+	await G2.page.waitForTimeout(2000);
+	const g2Rec = await G2.page.evaluate((hash) => {
+		let items;
+		window.__tp.test.v1.explorer.explorerItems.subscribe((v) => (items = v))();
+		const r = items.find((i) => i.hash === hash);
+		return r ? { share: r.share ?? null, from: !!r.sharedBy } : null;
+	}, sceneB);
+	h.check(g2Rec?.from === true && g2Rec.share === null, `a guest's "always share" leaves a file it got by push undecided (${JSON.stringify(g2Rec)})`);
+	h.check(!(await manifestHas(H, sceneB)) && !(await manifestHas(G, sceneB)), '...so no library row names it to the session');
+	await G2.page.evaluate(() => window.__tp.test.v1.sharedLibrary.shareNewFiles.set('never'));
+
+	// a GUEST's "Files added to a scene:" over the wire is ignored by the host and by the other guest
+	for (const to of [H.id, G.id]) await raw(G2, to, { type: 'scenefiles', scope: 'session', at: Date.now() + 1000 });
+	await H.page.waitForTimeout(1500);
+	const scopeOf = async (p) => {
+		const r = await filesRow(p);
+		await closeSettings(p);
+		return r?.checked ?? null;
+	};
+	const [hScope, gScope] = [await scopeOf(H), await scopeOf(G)];
+	h.check(hScope === 'scene' && gScope === 'scene', `a guest's scenefiles message changes nothing (host ${hScope}, guest ${gScope})`);
 
 	// a file shared by hand stays session-wide
 	await H.page.evaluate(async (hash) => {

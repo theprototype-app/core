@@ -55,6 +55,22 @@ export function fileSharedFor(items, rows, hash, elsewhere) {
 }
 
 /**
+ * What this device's own share sweep ("Files you add: always share", or a folder it shares) may do with a
+ * record nobody has decided on yet. A record whose bytes came FROM another participant (`sharedBy`: a scene
+ * push, a copy of someone's file) is not ours to list session-wide while "Files added to a scene: Only people
+ * in that scene" is on: the sweep skips it. With Whole session it lists it, marked `sceneShare` when the bytes
+ * came from someone else, so a later switch to the narrow value takes the row back like the pusher's own.
+ * Our own files (no `sharedBy`) are always the person's choice.
+ * @param {{sharedBy?: any}} item @param {boolean} roomOnly
+ * @returns {null | {sceneShare: boolean}} null = leave it
+ */
+export function sweepListing(item, roomOnly) {
+	const received = !!item?.sharedBy;
+	if (received && roomOnly) return null;
+	return { sceneShare: received };
+}
+
+/**
  * Is this hash the CURRENT version of one of the project's scenes (the newest entry of its history in the
  * replicated manifest)? A peer travelling by name pulls exactly that version from whoever holds it, often
  * before the holder stands in that scene itself. Older versions stay out: travel never asks for them.

@@ -131,6 +131,8 @@ import { transfers, removeTransfer } from './transferLedger';
 // R22 round 33: automatic downloads WAIT while the joiner is being asked what to do with
 // its own scene. A store-only leaf, so this edge closes nothing.
 import { pendingConnectDecision } from './connectionState';
+import { sceneFilesRoomOnly } from './sceneFilesScope';
+import { sweepListing } from './sessionVolumeCore.js';
 import { safeStorage } from './safeStorage';
 import { broughtVerdict } from './broughtFilesCore.js';
 
@@ -2523,11 +2525,16 @@ function sweepInheritance() {
 	// C2 renamed it: `always` is this branch, `never` is silence, and `ask` is the strip
 	// armed by `detectNewShares` below.
 	const everything = get(shareNewFiles) === 'always';
+	const roomOnly = sceneFilesRoomOnly();
 	if (everything) for (const f of get(explorerFolders)) if (!f.share) patchRecord(f.id, { share: 'mine', owner }, 'folder');
 	for (const item of get(explorerItems)) {
 		if (!everything && !shared.has(item.folderId ?? '')) continue;
 		if (item.share) continue; // 'mine' already, 'peer' theirs, 'no' vetoed
-		patchRecord(item.id, { share: 'mine', owner, wasShared: undefined });
+		// "Files added to a scene: Only people in that scene": bytes that came from someone else (a scene
+		// push) are not ours to list session-wide; under Whole session they are listed as a scene share
+		const listing = sweepListing(/** @type {any} */ (item), roomOnly);
+		if (!listing) continue;
+		patchRecord(item.id, { share: 'mine', owner, wasShared: undefined, sceneShare: listing.sceneShare || undefined });
 	}
 	// THE REPORTED BUG, and it read as two separate ones — "cannot drag files into
 	// folders" and "a shared folder's contents do not appear". Both were the same fault:

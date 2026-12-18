@@ -82,14 +82,21 @@
 			type="text"
 			class="ui-input w-full"
 			placeholder="Search scene objects…" aria-label="Search scene objects"
+			role="combobox" aria-autocomplete="list" aria-expanded={results.length > 0} aria-haspopup="listbox"
+			aria-controls="object-search-list"
+			aria-activedescendant={results[selectedIndex] ? 'object-opt-' + selectedIndex : undefined}
 			value={query}
 			use:inputContextMenu
 			oninput={(/** @type {any} */ e) => { query = e.currentTarget.value; selectedIndex = 0; }}
 			onkeydown={onKeydown}
 		/>
-		<div class="mt-1 max-h-64 overflow-y-auto" use:minimalScroll>
+		<div id="object-search-list" class="mt-1 max-h-64 overflow-y-auto" role={results.length ? 'listbox' : undefined} aria-label="Matching objects" use:minimalScroll>
 			{#each results as entry, index (entry.child.uuid)}
 				<button
+					id={'object-opt-' + index}
+					role="option"
+					aria-selected={index === selectedIndex}
+					tabindex="-1"
 					class={'flex w-full items-baseline gap-2 rounded-sm px-2 py-1 text-left ' +
 						(index === selectedIndex ? 'bg-accent-soft text-accent-soft-text' : 'hover:bg-surface-hover')}
 					data-selected={index === selectedIndex}

@@ -192,18 +192,25 @@
 			type="text"
 			class="tp-field w-full"
 			placeholder="Search objects…" aria-label="Search objects"
+			role="combobox" aria-autocomplete="list" aria-expanded={results.length > 0} aria-haspopup="listbox"
+			aria-controls="add-search-list"
+			aria-activedescendant={results[selectedIndex] ? 'add-opt-' + selectedIndex : undefined}
 			value={query}
 			use:inputContextMenu
 			oninput={(e) => { query = e.currentTarget.value; selectedIndex = 0; }}
 			onkeydown={onSearchKeydown}
 		/>
-		<div class="mt-1 max-h-64 overflow-y-auto" use:minimalScroll>
+		<div id="add-search-list" class="mt-1 max-h-64 overflow-y-auto" role={results.length ? 'listbox' : undefined} aria-label="Search results" use:minimalScroll>
 			<!-- 38 R6: menu rows (32px, the shared hover = the keyboard cursor), group on the right -->
 			{#each results as entry, index (entry.command)}
 				{#if browsing && (index === 0 || results[index - 1].group !== entry.group)}
 					<div class="add-section" role="presentation">{entry.group}</div>
 				{/if}
 				<button
+					id={'add-opt-' + index}
+					role="option"
+					aria-selected={index === selectedIndex}
+					tabindex="-1"
 					class="add-row"
 					class:add-row-on={index === selectedIndex}
 					data-selected={index === selectedIndex}

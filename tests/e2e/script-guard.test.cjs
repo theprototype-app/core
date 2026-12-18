@@ -135,13 +135,20 @@ h.run(async () => {
 	// ---- 3. a healthy node beside it still works ---------------------------------------
 	const uuid2 = await makeBox(A);
 	await addScript(A, 'healthy', 'object.position.y = base.pos[1] + Math.sin(time * 3);', uuid2);
-	await A.page.waitForTimeout(1200);
-	const moved = await A.page.evaluate((id) => {
+	// poll, not one read after a fixed wait: a slow CI runner draws ~1 frame/s beside the runaway, so 1200 ms
+	// could pass before the new node's first frame (y=0 exactly, 18 Dec on three PRs while main was green)
+	const readY = () => A.page.evaluate((id) => {
 		let g;
 		window.__tp.test.v1.objectsGroup.subscribe((v) => (g = v))();
 		const o = g.getObjectByProperty('uuid', id);
 		return o ? o.position.y : null;
 	}, uuid2);
+	let moved = null;
+	for (const end = Date.now() + 10000; Date.now() < end; ) {
+		moved = await readY();
+		if (moved !== null && Math.abs(moved) > 0.0001) break;
+		await A.page.waitForTimeout(400);
+	}
 	h.check(
 		moved !== null && Math.abs(moved) > 0.0001,
 		`a healthy script node beside the runaway still animates (y=${moved})`

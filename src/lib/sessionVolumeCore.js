@@ -39,6 +39,22 @@ export function assetAnswerable(facts) {
 }
 
 /**
+ * Is this file shared, for the peer asking? A record of ours shared or received through the index, or a live
+ * index row, names it. With "Files added to a scene: Only people in that scene" and an asker in another scene
+ * (`elsewhere`), only a file shared BY HAND counts: a record listed because a scene pushed it (`sceneShare`),
+ * and the index row of such a record, do not.
+ * @param {any[]} items our library records @param {any[]} rows the index's item rows (already live)
+ * @param {string} hash @param {boolean} elsewhere
+ */
+export function fileSharedFor(items, rows, hash, elsewhere) {
+	const sceneShared = new Set(items.filter((i) => i?.sceneShare).map((i) => i.id));
+	return (
+		items.some((i) => i?.hash === hash && (i.share === 'mine' || i.share === 'peer') && !(elsewhere && i.sceneShare)) ||
+		rows.some((r) => r?.hash === hash && !(elsewhere && sceneShared.has(r.id)))
+	);
+}
+
+/**
  * Is this hash the CURRENT version of one of the project's scenes (the newest entry of its history in the
  * replicated manifest)? A peer travelling by name pulls exactly that version from whoever holds it, often
  * before the holder stands in that scene itself. Older versions stay out: travel never asks for them.

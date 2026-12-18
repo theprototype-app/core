@@ -545,6 +545,8 @@ export const VALIDATORS = {
 	lockreject: (d) => isUuid(d.uuid),
 	// 80a K15: the room's lock mode (only the host's or an admin's is followed: lockMode.js)
 	lockmode: (d) => (d.mode === 'select' || d.mode === 'edit') && Number.isFinite(d.at),
+	// the room's "Files added to a scene:" (only the host's or an admin's is followed: sceneFilesScope.js)
+	scenefiles: (d) => (d.scope === 'session' || d.scope === 'scene') && Number.isFinite(d.at),
 	unlock: (d) => d.peerId === undefined || typeof d.peerId === 'string',
 	clearscene: (d) => typeof d.peerId === 'string',
 	delete: (d) => isUuid(d.uuid),

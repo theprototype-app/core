@@ -14,6 +14,7 @@ import {
 	maxItemBytes
 } from './explorer';
 import { projectManifest, isSyntheticId, itemRowLive } from './projectManifest';
+import { sceneFilesRoomOnly, sceneFilesScope } from './sceneFilesScope';
 import { idbGet, idbPut } from './idb';
 import {
 	beginTransfer,
@@ -175,6 +176,9 @@ async function markSharedForScene(hash) {
 		const item = itemByHash(hash);
 		// only a record with NO decision on it: absent = local and never asked about
 		if (!item || item.share) return;
+		// "Files added to a scene: Only people in that scene": no library row, so nobody elsewhere learns the file
+		// (its hash) from the index; the push itself still reaches the scene's people
+		if (sceneFilesRoomOnly()) return;
 		// ...and only a VISIBLE one. `itemByHash` searches the hidden shelf too, where a
 		// record is either an old scene version or a file somebody deleted for everyone —
 		// and `shareItem` clears the deleted-log entry, so marking one of those would
@@ -182,7 +186,8 @@ async function markSharedForScene(hash) {
 		if (!get(explorerItems).some((i) => i.id === item.id)) return;
 		/** @type {any} */
 		const mod = await import('./sharedLibrary');
-		mod.shareItem?.(item.id);
+		// remembered as shared FOR THE SCENE (not by hand): a later "Only people in that scene" takes its row back
+		mod.shareItem?.(item.id, { forScene: true });
 	} catch {}
 }
 
@@ -233,6 +238,22 @@ let pushAllowed = () => true;
 export function setPushGate(gate, stores = []) {
 	pushAllowed = gate;
 	for (const store of stores) store.subscribe(() => recheckSends());
+	watchSceneFilesScope();
+}
+
+let sceneFilesWatched = false;
+/** "Files added to a scene: Only people in that scene" on (set now, or followed from the host): the rows our
+ * scene pushes added are taken back. The sends answering asks for those files are re-asked by `recheckSends`
+ * (the store is one of the push gate's) and stop for a peer in another scene. */
+function watchSceneFilesScope() {
+	if (sceneFilesWatched) return;
+	sceneFilesWatched = true;
+	sceneFilesScope.subscribe(({ scope }) => {
+		if (scope !== 'scene') return;
+		import('./sharedLibrary')
+			.then((/** @type {any} */ mod) => mod.unshareSceneShares?.())
+			.catch(() => {});
+	});
 }
 
 /** @type {Set<string>} hashes already asked for (one ask per session) */

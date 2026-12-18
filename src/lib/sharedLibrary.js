@@ -704,12 +704,13 @@ function untomb(keys) {
 /**
  * Share one library item. Idempotent, and it clears any earlier VETO — pressing Share
  * on a file you once unshared is a decision, not a no-op.
- * @param {string} id @returns {boolean}
+ * @param {string} id @param {{forScene?: boolean}} [opts] @returns {boolean}
  */
-export function shareItem(id) {
+export function shareItem(id, opts = {}) {
 	const item = get(explorerItems).find((i) => i.id === id);
 	if (!item) return false;
-	patchRecord(id, { share: 'mine', owner: meAsOwner(), wasShared: undefined });
+	// `sceneShare`: listed because a scene pushed it, not by a person's Share (that one clears it)
+	patchRecord(id, { share: 'mine', owner: meAsOwner(), wasShared: undefined, sceneShare: opts.forScene ? true : undefined });
 	// 24-C2: the row is keyed by this record's id; the bare hash is lifted too, because a
 	// tombstone written by an older peer (or before the upgrade) is keyed that way
 	untomb({ items: [item.id, item.hash] });
@@ -722,6 +723,26 @@ export function shareItem(id) {
 	sendAssetThumb(item.hash);
 	publishMine();
 	return true;
+}
+
+/**
+ * "Files added to a scene: Only people in that scene" came on: take back the rows our scene pushes added
+ * (records marked `sceneShare`), so the index stops naming those files to people in other scenes. Not the
+ * `no` veto: the record goes back to "never decided", and a later push under Whole session lists it again.
+ * Files shared by hand stay. @returns {number} how many rows were taken back
+ */
+export function unshareSceneShares() {
+	const ids = get(explorerItems)
+		.filter((i) => i.share === 'mine' && /** @type {any} */ (i).sceneShare)
+		.map((i) => i.id);
+	for (const id of ids) {
+		const item = get(explorerItems).find((i) => i.id === id);
+		if (!item) continue;
+		patchRecord(id, { share: undefined, owner: undefined, wasShared: undefined, sceneShare: undefined });
+		tomb({ items: itemTombKeys(item) });
+	}
+	if (ids.length) publishMine(true);
+	return ids.length;
 }
 
 /**

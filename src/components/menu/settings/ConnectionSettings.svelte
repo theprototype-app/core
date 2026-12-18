@@ -32,6 +32,8 @@
 	import { softPeerCap, HARD_PEER_CAP, SOFT_PEER_CAP_DEFAULT, sessionHost } from '$lib/connectionState';
 	// 80a K15: the room's lock mode, the host's to set (an admin's too under a roles plugin)
 	import { lockMode, setLockMode, maySetLockMode } from '$lib/lockMode';
+	// the room's "Files added to a scene:", the host's to set like the lock mode
+	import { sceneFilesScope, setSceneFilesScope } from '$lib/sceneFilesScope';
 	import { rolesInfo } from '$lib/cloudHooks';
 	import { nameOf } from '$lib/lockHeld';
 	import { agentsAsGuests } from '$lib/inviteStore'; // 55 A4
@@ -70,6 +72,10 @@
 	const LOCK_MODE_OPTIONS = [
 		{ value: 'select', label: 'While selected', title: 'Lock while selected (default)' },
 		{ value: 'edit', label: 'Only while editing', title: 'Lock only while editing: free 3 seconds after the last change' }
+	];
+	const SCENE_FILES_OPTIONS = [
+		{ value: 'session', label: 'Whole session', title: 'Everyone in the session can get them (default)' },
+		{ value: 'scene', label: 'Only people in that scene', title: 'Only people standing in that scene get them' }
 	];
 	const canSetLocks = $derived.by(() => {
 		void $sessionHost;
@@ -144,6 +150,25 @@
 					disabled={!canSetLocks}
 					onchange={(v) => {
 						if (!setLockMode(v === 'edit' ? 'edit' : 'select')) showToast('Only the host can change how this room locks objects');
+					}}
+				/>
+			</SettingRow>
+			<SettingRow
+				id="row-scene-files"
+				label="Files added to a scene:"
+				description={(canSetLocks ? '' : 'The host sets this' + ($sessionHost ? ' (' + nameOf($sessionHost) + ')' : '') + '. ') +
+					'Textures, sounds and other files a scene uses. Whole session: anyone in the session can get them. Only people in that scene: people in other scenes cannot. Files you share in the Explorer reach the whole session either way.'}
+				keywords="share files scene room assets"
+				wide
+			>
+				<Segmented
+					id="scene-files"
+					label="Files added to a scene:"
+					options={SCENE_FILES_OPTIONS}
+					value={$sceneFilesScope.scope}
+					disabled={!canSetLocks}
+					onchange={(v) => {
+						if (!setSceneFilesScope(v === 'scene' ? 'scene' : 'session')) showToast('Only the host can change where scene files go');
 					}}
 				/>
 			</SettingRow>

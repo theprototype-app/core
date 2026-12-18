@@ -37,6 +37,7 @@ import { projectManifest, itemRowLive } from './projectManifest';
 import { sceneAssets } from './sceneAssets';
 import { currentLevel, levelItems } from './levels';
 import { amPrivate, peerScenes, sameRoomOrUnknown } from './peerScenes';
+import { sceneFilesRoomOnly, sceneFilesScope } from './sceneFilesScope';
 import { answerAssetRequest, answerAssetThumbRequest, pullVolumeBytes, cancelPull, volumePullRunning, stopSendingTo, recheckSends, takeStoppedByHost } from './assetShare';
 import { showChoice } from './confirmDialog';
 import {
@@ -44,6 +45,7 @@ import {
 	volumeProjection,
 	projectionHas,
 	assetAnswerable,
+	fileSharedFor,
 	isCurrentProjectScene,
 	projectScenesTravel,
 	needsPullConfirm,
@@ -240,7 +242,7 @@ function watch() {
 	if (watching) return;
 	watching = true;
 	// projectManifest: a file's index row (what makes it shared) can go; currentLevel: going private
-	for (const store of [explorerItems, explorerFolders, currentLevel, sceneAssets, shareScope, rolesInfo, peerScenes, projectManifest])
+	for (const store of [explorerItems, explorerFolders, currentLevel, sceneAssets, shareScope, rolesInfo, peerScenes, projectManifest, sceneFilesScope])
 		/** @type {any} */ (store).subscribe(() => {
 			// a send already running must obey the new sharing at once, not at its next slice or listing:
 			// every send, a volume guest's or any peer's asked file
@@ -312,16 +314,17 @@ function assetFacts(from, hash, wordsAge = SCENE_WORDS_MS) {
 	/** @type {any} */
 	const doc = get(projectManifest);
 	const tombs = doc?.removed?.items ?? {};
+	// "Files added to a scene: Only people in that scene": for a peer in another scene a file counts as shared
+	// only when somebody shared it BY HAND, and the open scene's files are not offered at all
+	const elsewhere = sceneFilesRoomOnly() && !sameRoomOrUnknown(from);
 	return {
-		shared:
-			get(explorerItems).some((i) => i.hash === hash && (i.share === 'mine' || i.share === 'peer')) ||
-			(doc?.items ?? []).some((/** @type {any} */ r) => r?.hash === hash && itemRowLive(r, tombs)),
+		shared: fileSharedFor(get(explorerItems), (doc?.items ?? []).filter((/** @type {any} */ r) => r?.hash === hash && itemRowLive(r, tombs)), hash, elsewhere),
 		inScope:
 			(hostOf(from) && sentTo.has(from) && projectionHas(projectionFor(from), hash)) ||
 			// a travel by name pulls the scene's current version from whoever holds it, wherever that peer stands
 			(projectScenesTravel(get(shareScope), amPrivate()) && isCurrentProjectScene(doc, hash)),
 		sceneOpen: !amPrivate(),
-		inScene: sceneHashes().has(hash) || (Date.now() - sceneWords.at < wordsAge && sceneWords.words.has(hash))
+		inScene: !elsewhere && (sceneHashes().has(hash) || (Date.now() - sceneWords.at < wordsAge && sceneWords.words.has(hash)))
 	};
 }
 

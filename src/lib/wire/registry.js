@@ -139,6 +139,7 @@ export const WIRE = Object.freeze({
 	meshnewer: { room: true },
 	lockreject: { room: true },
 	lockmode: {},
+	scenefiles: {},
 	locked: { room: true },
 	userdata: {},
 	spectator: { sender: 'peerId', floor: 'anyone' },

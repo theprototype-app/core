@@ -88,6 +88,10 @@
 				spellcheck="false"
 				placeholder="Search tools, windows, menus and settings…"
 				aria-label="Search commands"
+				role="combobox"
+				aria-autocomplete="list"
+				aria-expanded="true"
+				aria-haspopup="listbox"
 				aria-controls="command-palette-list"
 				aria-activedescendant={results[active] ? 'cp-item-' + active : undefined}
 				onkeydown={onKey}

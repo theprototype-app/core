@@ -137,6 +137,9 @@
 			     deselect takes you, so it must be reachable even when empty -->
 			<button
 				class="gt-row gt-root"
+				role="treeitem"
+				aria-level={1}
+				aria-selected={!!sceneActive}
 				class:gt-active={sceneActive}
 				id={'graph-tree-' + kind + '-scene'}
 				onclick={() => deselectObject()}
@@ -150,6 +153,9 @@
 			{#each rows as row (row.uuid)}
 				<button
 					class="gt-row gt-child"
+					role="treeitem"
+					aria-level={2}
+					aria-selected={!!isActive(row.uuid)}
 					class:gt-active={isActive(row.uuid)}
 					class:gt-missing={row.missing}
 					onclick={() => !row.missing && applySelectionSet([row.uuid])}
@@ -164,6 +170,9 @@
 				{#each row.slots as slot (slot.key)}
 					<button
 						class="gt-row gt-child gt-slot"
+						role="treeitem"
+						aria-level={3}
+						aria-selected={!!(isActive(row.uuid) && slot.index === $activeMaterialSlot)}
 						class:gt-active={isActive(row.uuid) && slot.index === $activeMaterialSlot}
 						class:gt-missing={slot.missing}
 						data-shader-key={slot.key}

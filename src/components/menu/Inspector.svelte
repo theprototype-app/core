@@ -314,7 +314,7 @@
 	} from '$lib/snapEngine';
 	import { peers, inspectorClose, inspectorKind, showToast, inspectorFilter, userdata, closeSelectionInspector } from '../../stores/appStore.js';
 	import { get as getStore } from 'svelte/store'; // 102 M6: the unlink send reads the peer once
-	import { bakeSlotShader, bakeDesktop, BAKE_LIMITS } from '$lib/shaderBake.js'; // bake-slot-shader
+	import { bakeSlotShader, bakeDesktop, BAKE_LIMITS, MESH_BAKE_LIMITS } from '$lib/shaderBake.js'; // bake-slot-shader, bake-ao-normal
 	// 78-int PL13: "changed by <peer / agent> · time" under the shared Configure Scene sections
 	import { sceneSectionEdits } from '$lib/sceneEditBy.js';
 	import { editLine } from '$lib/sceneEditByCore.js';
@@ -850,6 +850,42 @@
 			showToast('error' in done ? done.error : 'Baked into the texture. Detach the shader to use the texture on its own.');
 		} finally {
 			baking = false;
+		}
+	}
+
+	/** bake-ao-normal: Bake from a detailed mesh. Two meshes selected: the active one takes the other's detail as
+	 * normal + AO maps (its active slot); one mesh: its own AO. A desktop only; the shader case says why in a toast. */
+	const meshBake = $derived.by(() => {
+		$objectsGroup;
+		const target = $selectedObject;
+		if (!target?.isMesh || !target.geometry?.attributes?.uv || !canEditObject(target) || !bakeDesktop()) return null;
+		const meshes = insTargets.filter((/** @type {any} */ o) => o?.isMesh);
+		if (meshes.length !== insTargets.length || meshes.length > 2) return null;
+		const source = meshes.find((/** @type {any} */ o) => o.uuid !== target.uuid) ?? null;
+		return { target, source };
+	});
+	let meshBaking = $state(-1);
+	/** Bake (or, while one runs, cancel it). */
+	async function bakeFromMesh() {
+		const mb = await import('$lib/meshBake.js');
+		if (meshBaking >= 0) return mb.cancelMeshBake();
+		const pair = meshBake;
+		if (!pair) return;
+		meshBaking = 0;
+		try {
+			const done = await mb.bakeMeshMaps(pair.target.uuid, pair.source?.uuid ?? null, {
+				slot: primaryMulti ? activeSlot : 0,
+				onProgress: (share) => (meshBaking = share)
+			});
+			showToast(
+				'error' in done
+					? done.error
+					: done.maps.length > 1
+						? 'Baked the normal and AO maps from ' + (pair.source?.name || 'the detailed mesh') + '. You can hide it now.'
+						: 'Baked the AO map.'
+			);
+		} finally {
+			meshBaking = -1;
 		}
 	}
 
@@ -4794,6 +4830,24 @@
 									<span class="shader-driven-text">Inherited from the scene shader.</span>
 								{/if}
 							</div>
+						</div>
+					{/if}
+					{#if meshBake}
+						<div id="material-bake-mesh-row" class="shader-driven-actions">
+							<button
+								id="material-bake-mesh"
+								class="ui-button-quiet"
+								title={(meshBake.source
+									? 'Bake the detail of ' + (meshBake.source.name || 'the other selected mesh') + ' into this object\'s normal and AO maps. '
+									: 'Bake this object\'s ambient occlusion into its AO map. Select a detailed mesh too to bake its normals. ') + MESH_BAKE_LIMITS}
+								onclick={bakeFromMesh}
+							>
+								{meshBaking >= 0
+									? 'Baking ' + Math.round(meshBaking * 100) + ' % (click to cancel)'
+									: meshBake.source
+										? 'Bake detail from ' + (meshBake.source.name || 'selected mesh')
+										: 'Bake AO'}
+							</button>
 						</div>
 					{/if}
 

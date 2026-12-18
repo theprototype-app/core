@@ -218,6 +218,30 @@ export default {
 				required: ['objects']
 			}
 		},
+		mesh_bake: {
+			full: 'bake_mesh_maps',
+			title: 'Bake normal and AO maps from a detailed mesh',
+			marks: { destructive: true },
+			actionBrief: 'Bake a detailed mesh into a lighter mesh\'s normal and AO maps, or an object\'s own AO.',
+			description:
+				'Bake the surface detail of a detailed mesh (`from`: a sculpt or a high-poly model, placed over the target) into the normal and AO maps of each target object (or of one material slot), so the light mesh looks like the heavy one. Without `from`, bakes the target\'s own ambient occlusion (AO only). Rays go along the target surface to the detailed mesh; the distance is found by itself unless given. Needs UVs with no overlap and no tiling; not under a shader; a desktop only; takes seconds. Both maps are one undo step per object, everyone sees it. The detailed mesh stays: hide or delete it after.',
+			parameters: {
+				type: 'object',
+				properties: {
+					objects: { type: 'array', items: { type: 'string' }, maxItems: 4, description: 'target object uuids (list_scene): the meshes that get the maps' },
+					from: { type: 'string', description: 'the detailed object uuid; absent = each target\'s own AO' },
+					maps: { type: 'array', items: { type: 'string', enum: ['normal', 'ao'] }, description: 'which maps (default: both with `from`, ao without)' },
+					slot: {
+						type: ['integer', 'string'],
+						description: 'one material slot of a multi-material target (index, id or name from list_materials); absent = slot 0'
+					},
+					size: { type: 'integer', minimum: 64, maximum: 1024, description: 'pixels per side (default 1024)' },
+					samples: { type: 'integer', minimum: 1, maximum: 128, description: 'AO rays per pixel (default 24; more is smoother and slower)' },
+					distance: { type: 'number', exclusiveMinimum: 0, description: 'how far (metres) a ray looks for the detailed surface; absent = found by itself' }
+				},
+				required: ['objects']
+			}
+		},
 		shader_nodes: {
 			full: 'describe_shader_nodes',
 			title: 'Look up shader node types',

@@ -3,7 +3,7 @@
 	"format": 2,
 	"generator": {
 		"source": "tpAgent.tools() via core scripts/agent-tool-catalog.cjs, mapped by tools/agent/src/catalog.js",
-		"hostTools": 122,
+		"hostTools": 123,
 		"dropped": []
 	},
 	"instructions": "You are building in the person's own open theprototype.app tab: a live, shared 3D scene. Every change shows for everyone in the session and can be undone.\nThis may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words (\"Added three trees by the fire\"). Never read out uuids, lists of numbers or JSON.\nIf a tool says the tab is closed or not connected, tell the person to open theprototype.app, open the AI window and turn on AI building, then wait; do not retry in a loop.\nCall status first: it says whether you may edit (a viewer can only look).\nWhen the person says \"undo that\" or \"take that back\", call history {action: \"undo\"}; if it refuses, say who changed what.\nYou act as this person in their own tab: status \"you\" is them (their peer id, name and role); the other users are everyone else.\nCall list_scene before editing so you use real uuids; batch many objects into one call.\nFor \"in front of me\", call status {users: true} and build at the spots it gives, facing the person (face_user: true). For \"here\" or \"this\", build at the person's latest ping: at: {ping: \"latest\"}; ask them to ping (Ctrl+Alt+click, or Ping in the menu) if they have none.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.\nCheck an edit by its answer's `changed` (short; `verbose: true` on the edit adds boxes, sizes and counts): take a screenshot when the look matters, not after every change.\nWhen asked what you can do here, call what_can_you_do and say its \"say\" line.",
@@ -4354,6 +4354,72 @@
 			},
 			"annotations": {
 				"title": "Bake a shader into its texture",
+				"readOnlyHint": false,
+				"destructiveHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "bake_mesh_maps",
+			"title": "Bake normal and AO maps from a detailed mesh",
+			"description": "Bake the surface detail of a detailed mesh (`from`: a sculpt or a high-poly model, placed over the target) into the normal and AO maps of each target object (or of one material slot), so the light mesh looks like the heavy one. Without `from`, bakes the target's own ambient occlusion (AO only). Rays go along the target surface to the detailed mesh; the distance is found by itself unless given. Needs UVs with no overlap and no tiling; not under a shader; a desktop only; takes seconds. Both maps are one undo step per object, everyone sees it. The detailed mesh stays: hide or delete it after.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"objects": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"maxItems": 4,
+						"description": "target object uuids (list_scene): the meshes that get the maps"
+					},
+					"from": {
+						"type": "string",
+						"description": "the detailed object uuid; absent = each target's own AO"
+					},
+					"maps": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"enum": [
+								"normal",
+								"ao"
+							]
+						},
+						"description": "which maps (default: both with `from`, ao without)"
+					},
+					"slot": {
+						"type": [
+							"integer",
+							"string"
+						],
+						"description": "one material slot of a multi-material target (index, id or name from list_materials); absent = slot 0"
+					},
+					"size": {
+						"type": "integer",
+						"minimum": 64,
+						"maximum": 1024,
+						"description": "pixels per side (default 1024)"
+					},
+					"samples": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 128,
+						"description": "AO rays per pixel (default 24; more is smoother and slower)"
+					},
+					"distance": {
+						"type": "number",
+						"exclusiveMinimum": 0,
+						"description": "how far (metres) a ray looks for the detailed surface; absent = found by itself"
+					}
+				},
+				"required": [
+					"objects"
+				]
+			},
+			"annotations": {
+				"title": "Bake normal and AO maps from a detailed mesh",
 				"readOnlyHint": false,
 				"destructiveHint": true,
 				"openWorldHint": false
@@ -14284,6 +14350,7 @@
 				"edit_shader": "edit_shader",
 				"assign_shader": "assign_shader",
 				"shader_bake": "bake_shader",
+				"mesh_bake": "bake_mesh_maps",
 				"shader_nodes": "describe_shader_nodes",
 				"shader_preview": "preview_shader",
 				"shader_code": "shader_code",
@@ -15743,6 +15810,7 @@
 								"edit_shader",
 								"assign_shader",
 								"shader_bake",
+								"mesh_bake",
 								"shader_nodes",
 								"shader_preview",
 								"shader_code",
@@ -15807,6 +15875,13 @@
 								"objects"
 							],
 							"description": "Draw a shader into the colour texture, so the look stays after the shader is taken off."
+						},
+						"mesh_bake": {
+							"type": "object",
+							"required": [
+								"objects"
+							],
+							"description": "Bake a detailed mesh into a lighter mesh's normal and AO maps, or an object's own AO."
 						},
 						"shader_nodes": {
 							"type": "object",

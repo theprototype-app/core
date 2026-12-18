@@ -55,7 +55,7 @@ export function copyTextureParams(from, to) {
 const ALL_MAP_KEYS = ['map', ...MAP_SLOTS.map((slot) => slot.key)];
 
 /** @param {any} material */
-function firstMapOf(material) {
+export function firstMapOf(material) {
 	for (const key of ALL_MAP_KEYS) if (material?.[key]) return material[key];
 	return null;
 }

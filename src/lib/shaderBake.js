@@ -19,6 +19,7 @@ import { isIdentityTexTransform } from './materialParamRules.js';
 import { bakeRefusal, bakeSizeFor, bakedImage, uvBakeVertex, albedoBakeFragment, BAKE_LIMITS } from './shaderBakeCore.js';
 
 export { BAKE_LIMITS };
+export { MESH_BAKE_LIMITS } from './shaderBakeCore.js';
 
 /** is this a device a bake runs on (desktop: no phone shell, no coarse pointer, not in VR) */
 export function bakeDesktop() {

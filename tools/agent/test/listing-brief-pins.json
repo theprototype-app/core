@@ -199,6 +199,10 @@
 		"description": "85038bdd5de6",
 		"brief": "d14cc5ded807"
 	},
+	"bake_mesh_maps": {
+		"description": "724a4e436d2a",
+		"brief": "380d738e7f07"
+	},
 	"describe_shader_nodes": {
 		"description": "cf267d478b42",
 		"brief": "5558772724fe"

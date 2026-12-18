@@ -2,7 +2,7 @@
 // is found on the target's surface (position, normal, the tangent frame three's normal map reads), a ray along that
 // normal finds the detailed mesh, and the detailed surface there gives the normal-map texel (in the target's tangent
 // space) and the AO texel (how much of the sky the detailed mesh hides). Runs in a worker (meshBake.worker.js) and
-// in plain Node for the unit tests: imports three and three-mesh-bvh only.
+// in plain Node for the unit tests: imports three, three-mesh-bvh and the import-free shaderBakeCore only.
 import { Vector3, Ray, DoubleSide, Matrix3 } from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
 
@@ -17,9 +17,8 @@ export const MESH_BAKE_PAD = 4;
 /** the most triangles a detailed mesh may have (a bigger one is refused, not baked for minutes) */
 export const MESH_BAKE_MAX_TRIS = 2_000_000;
 
-/** the limits, said once: the Inspector's title, the toast and the AI tool's text use these words */
-export const MESH_BAKE_LIMITS =
-	'Normal and ambient occlusion maps, baked from the detailed mesh along the target surface. The target needs UVs with no overlap; parts of the detailed mesh farther than the ray distance are not seen.';
+/** the limits, said once (shaderBakeCore: no imports, so the Inspector reads them without the BVH) */
+export { MESH_BAKE_LIMITS } from './shaderBakeCore.js';
 
 /**
  * The side to bake at: a power of two from 64 to 1024.
@@ -236,9 +235,10 @@ export function tangentSpaceOf(n, T, B, N) {
  * `aoDistance` = how far an AO ray looks for something in the way.
  * `flipY` = the map will be shown flipped on upload (three's default); a glTF-style map (false) also stores its
  * green channel inverted, matching alignNormalScale's negative normalScale.y when the mesh has no tangents.
- * @param {{target: BakeMesh, source: BakeMesh, size: number, want: string[], distance: number, aoDistance: number,
+ * @param {{target: BakeMesh, source: BakeMesh, size: number, want: string[], distance?: number, aoDistance?: number,
  *   samples?: number, flipY?: boolean, rows?: [number, number], progress?: (done: number) => void}} job
- * @returns {Promise<{normal?: Uint8ClampedArray, ao?: Uint8ClampedArray, covered: number, hits: number, rays: number, ms: number}>}
+ * A distance of 0 or less (or absent) is worked out: bakeReach.
+ * @returns {Promise<{normal?: Uint8ClampedArray, ao?: Uint8ClampedArray, covered: number, hits: number, rays: number, distance: number, aoDistance: number, ms: number}>}
  */
 export async function bakeMeshMaps(job) {
 	const t0 = Date.now();
@@ -248,6 +248,9 @@ export async function bakeMeshMaps(job) {
 	const wantAo = job.want.includes('ao');
 	const samples = Math.max(1, Math.min(AO_SAMPLES_MAX, Math.round(job.samples ?? AO_SAMPLES)));
 	const bvh = new MeshBVH(await geometryOf(source));
+	const reach = bakeReach(bvh, source, job.target);
+	const distance = (job.distance ?? 0) > 0 ? /** @type {number} */ (job.distance) : reach.distance;
+	const aoDistance = (job.aoDistance ?? 0) > 0 ? /** @type {number} */ (job.aoDistance) : reach.aoDistance;
 	const sp = source.position, sn = source.normal;
 	const tp = target.position, tn = target.normal, tuv = /** @type {Float32Array} */ (target.uv), tt = target.tangent;
 	const ti = target.index ?? Uint32Array.from({ length: tp.length / 3 }, (_, i) => i);
@@ -255,12 +258,13 @@ export async function bakeMeshMaps(job) {
 	const normal = wantNormal ? new Uint8ClampedArray(size * size * 4) : undefined;
 	const ao = wantAo ? new Uint8ClampedArray(size * size * 4) : undefined;
 	const dirs = hemisphereDirections(samples);
+	const done = new Uint8Array(size * size);
 	const ray = new Ray();
 	const P = new Vector3(), N = new Vector3(), T = new Vector3(), B = new Vector3(), H = new Vector3(), HN = new Vector3();
 	const e1 = new Vector3(), e2 = new Vector3(), a = new Vector3(), b = new Vector3(), c = new Vector3(), d = new Vector3();
 	const u1 = new Vector3(), v1 = new Vector3();
 	let covered = 0, hits = 0, rays = 0;
-	const eps = Math.max(job.aoDistance, job.distance) * 1e-3 + 1e-6;
+	const eps = Math.max(aoDistance, distance) * 1e-3 + 1e-6;
 	for (let t = 0; t + 2 < ti.length; t += 3) {
 		const i0 = ti[t], i1 = ti[t + 1], i2 = ti[t + 2];
 		const uv = [tuv[i0 * 2], tuv[i0 * 2 + 1], tuv[i1 * 2], tuv[i1 * 2 + 1], tuv[i2 * 2], tuv[i2 * 2 + 1]];
@@ -275,15 +279,18 @@ export async function bakeMeshMaps(job) {
 		v1.copy(e2).multiplyScalar(du1).addScaledVector(e1, -du2).divideScalar(r); // dp/dv
 		rasterUvTriangle(uv, size, flipY, (x, y, w0, w1, w2) => {
 			if (y < rowFrom || y >= rowTo) return;
+			// a texel on an edge two triangles share is baked once (the first triangle's)
+			if (done[y * size + x]) return;
+			done[y * size + x] = 1;
 			const o = (y * size + x) * 4;
 			P.set(0, 0, 0).addScaledVector(a.fromArray(tp, i0 * 3), w0).addScaledVector(b.fromArray(tp, i1 * 3), w1).addScaledVector(c.fromArray(tp, i2 * 3), w2);
 			N.set(0, 0, 0).addScaledVector(a.fromArray(tn, i0 * 3), w0).addScaledVector(b.fromArray(tn, i1 * 3), w1).addScaledVector(c.fromArray(tn, i2 * 3), w2).normalize();
 			covered++;
 			// find the detailed surface: from outside the cage, inwards along the normal
-			ray.origin.copy(P).addScaledVector(N, job.distance);
+			ray.origin.copy(P).addScaledVector(N, distance);
 			ray.direction.copy(N).negate();
 			rays++;
-			const hit = bvh.raycastFirst(ray, DoubleSide, 0, job.distance * 2);
+			const hit = bvh.raycastFirst(ray, DoubleSide, 0, distance * 2);
 			if (hit && hit.face) {
 				hits++;
 				H.copy(hit.point);
@@ -341,7 +348,7 @@ export async function bakeMeshMaps(job) {
 					ray.direction.set(0, 0, 0).addScaledVector(e1, rx).addScaledVector(e2, ry).addScaledVector(HN, lz);
 					ray.origin.copy(H).addScaledVector(HN, eps);
 					rays++;
-					if (!bvh.raycastFirst(ray, DoubleSide, 0, job.aoDistance)) open++;
+					if (!bvh.raycastFirst(ray, DoubleSide, 0, aoDistance)) open++;
 				}
 				const v = Math.round((open / samples) * 255);
 				// three reads AO from the red channel; grey keeps the image readable
@@ -351,7 +358,7 @@ export async function bakeMeshMaps(job) {
 		});
 		if (job.progress && (t / 3) % 256 === 0) job.progress(t / ti.length);
 	}
-	return { normal, ao, covered, hits, rays, ms: Date.now() - t0 };
+	return { normal, ao, covered, hits, rays, distance, aoDistance, ms: Date.now() - t0 };
 }
 
 /** barycentric weights of p in triangle (a, b, c), into out.xyz @param {Vector3} p @param {Vector3} a @param {Vector3} b @param {Vector3} c @param {Vector3} out */
@@ -365,6 +372,35 @@ function barycentric(p, a, b, c, out) {
 	if (!den) return out.set(1, 0, 0);
 	const v = (d11 * d20 - d01 * d21) / den, w = (d00 * d21 - d01 * d20) / den;
 	return out.set(1 - v - w, v, w);
+}
+
+/**
+ * The distances a bake needs when none is given. `distance`: the farthest any target corner is from the detailed
+ * surface, plus a quarter (so a ray from outside the cage meets it), never under 0.1 % of the detailed mesh's size.
+ * `aoDistance`: a fifth of the detailed mesh's radius (creases and contact, not the whole object's shadow).
+ * Every worker works these out alike, so the bands agree.
+ * @param {any} bvh @param {BakeMesh} source @param {BakeMesh} target @returns {{distance: number, aoDistance: number}}
+ */
+export function bakeReach(bvh, source, target) {
+	const lo = [Infinity, Infinity, Infinity];
+	const hi = [-Infinity, -Infinity, -Infinity];
+	const sp = source.position;
+	for (let i = 0; i < sp.length; i += 3)
+		for (let k = 0; k < 3; k++) (lo[k] = Math.min(lo[k], sp[i + k])), (hi[k] = Math.max(hi[k], sp[i + k]));
+	const radius = Math.max(1e-6, Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2);
+	const p = new Vector3();
+	/** @type {any} */
+	const hit = {};
+	let far = 0;
+	const tp = target.position;
+	// at most ~20k corners: enough to find the gap, cheap on a dense target
+	const step = Math.max(1, Math.floor(tp.length / 3 / 20000));
+	for (let i = 0; i < tp.length / 3; i += step) {
+		p.fromArray(tp, i * 3);
+		if (bvh.closestPointToPoint(p, hit, 0, radius * 2)) far = Math.max(far, hit.distance);
+		else far = Math.max(far, radius * 2);
+	}
+	return { distance: Math.max(far * 1.25, radius * 1e-3), aoDistance: radius * 0.2 };
 }
 
 /**

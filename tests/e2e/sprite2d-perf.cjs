@@ -17,6 +17,15 @@ const CROWD = Number(process.env.CROWD || 200);
 const BASELINE_ONLY = process.env.BASELINE_ONLY === '1';
 
 /** p50/p95 of frame intervals over `ms`, plus renderer.info (per frame) — in XR on the session's rAF */
+/** sprites-one-draw: the batch pass off (the old path, one draw per sprite) or on @param {any} page @param {boolean} on */
+const batching = (page, on) =>
+	page.evaluate(async (on) => {
+		const rt = window.__tp.test.v1.sprite2d;
+		rt.setSpriteBatching(on);
+		await new Promise((ok) => setTimeout(ok, 300));
+		return rt.spriteBatchStats();
+	}, on);
+
 const measure = (page, ms = 3000) =>
 	page.evaluate(async (ms) => {
 		let r;
@@ -24,6 +33,11 @@ const measure = (page, ms = 3000) =>
 		const session = r.xr.isPresenting ? r.xr.getSession() : null;
 		const raf = (cb) => (session ? session.requestAnimationFrame(cb) : requestAnimationFrame(cb));
 		await new Promise((ok) => setTimeout(ok, 1000));
+		// calls/tris for the WHOLE frame: with autoReset each render call (a composer pass, the final
+		// composite) resets the counters, so a desktop frame read 1 call; summed between two ticks here
+		const autoReset = r.info.autoReset;
+		r.info.autoReset = false;
+		r.info.reset();
 		const times = [];
 		let last = 0;
 		let calls = 0;
@@ -32,16 +46,20 @@ const measure = (page, ms = 3000) =>
 		await new Promise((done) => {
 			const end = performance.now() + ms;
 			const tick = (t) => {
-				if (last) times.push(t - last);
+				if (last) {
+					times.push(t - last);
+					calls += r.info.render.calls;
+					tris += r.info.render.triangles;
+					n++;
+				}
 				last = t;
-				calls += r.info.render.calls;
-				tris += r.info.render.triangles;
-				n++;
+				r.info.reset();
 				if (performance.now() < end) raf(tick);
 				else done();
 			};
 			raf(tick);
 		});
+		r.info.autoReset = autoReset;
 		times.sort((a, b) => a - b);
 		const q = (p) => +times[Math.min(times.length - 1, Math.floor(times.length * p))].toFixed(2);
 		return { frames: times.length, p50: q(0.5), p95: q(0.95), calls: Math.round(calls / n), tris: Math.round(tris / n) };
@@ -125,7 +143,15 @@ h.run(async () => {
 	row('desktop', '2D template, perspective editor view', await measure(page));
 	const n = await addCrowd(page);
 	h.check(n === CROWD, `desktop: ${CROWD} crowd sprites (${n})`);
+	await batching(page, false);
+	row('desktop', `2D template + ${CROWD} animated sprites, batching off`, await measure(page));
+	await batching(page, true);
 	row('desktop', `2D template + ${CROWD} animated sprites`, await measure(page));
+	const st = await page.evaluate(() => window.__tp.test.v1.sprite2d.spriteBatchStats());
+	// the perspective view leaves part of the crowd off screen (culled, no call), so: every on-screen
+	// crowd sprite is one call fewer, and at least half the crowd is in the batch
+	const [offRow, onRow] = rows.slice(-2);
+	h.check(st.batches >= 1 && st.members >= CROWD / 2 && onRow.calls <= offRow.calls - st.members + st.batches * 4, `desktop: the crowd draws batched (${offRow.calls} -> ${onRow.calls} calls, ${JSON.stringify(st)})`);
 	}
 	await D.ctx.close().catch(() => {});
 
@@ -143,15 +169,21 @@ h.run(async () => {
 	row('quest', '2D template (flat layers in 3D)', await measure(page));
 	await addCrowd(page);
 	await iwer.frames(page, 30);
+	await batching(page, false);
+	row('quest', `2D template + ${CROWD} animated sprites, batching off`, await measure(page));
+	await batching(page, true);
+	await iwer.frames(page, 30);
 	row('quest', `2D template + ${CROWD} animated sprites`, await measure(page));
 	const xr = await page.evaluate(() => window.__tp.test.v1.sprite2d.sprite2dDebug());
 	h.check(xr.xr && xr.sprites >= CROWD, 'quest: the sprites tick inside the XR session, parallax off in the headset (' + JSON.stringify({ xr: xr.xr, sprites: xr.sprites, layers: xr.layers }) + ')');
+	h.check(xr.batch?.members >= CROWD, 'quest: the crowd draws batched in the headset (' + JSON.stringify(xr.batch) + ')');
 
 	}
-	// the crowd is a STRESS row (one draw per sprite per eye until sprites batch, QUESTIONS Q7): recorded, not gated
-	const budget = rows.filter((r) => r.profile === 'quest' && !/animated sprites/.test(r.what));
+	// sprites-one-draw: the batched crowd is GATED on the Quest budget; the batching-off row is the old
+	// path (one draw per sprite per eye), recorded for the comparison
+	const budget = rows.filter((r) => r.profile === 'quest' && !/batching off/.test(r.what));
 	for (const r of budget) h.check(r.calls <= 150 && r.tris <= 300000, `Quest budget calls/tris: ${r.what} (${r.calls} calls, ${r.tris} tris)`);
-	for (const r of rows.filter((r) => /animated sprites/.test(r.what))) console.log(`  stress row (not gated): ${r.profile} ${r.what}: ${r.calls} calls, p50 ${r.p50} ms`);
+	for (const r of rows.filter((r) => /batching off/.test(r.what))) console.log(`  old-path row (not gated): ${r.profile} ${r.what}: ${r.calls} calls, p50 ${r.p50} ms`);
 	if (process.env.OUT) fs.writeFileSync(process.env.OUT, JSON.stringify(rows, null, 2));
 	await h.finish(browser);
 });

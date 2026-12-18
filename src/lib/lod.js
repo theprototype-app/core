@@ -143,12 +143,20 @@ export function registerLodPass(pass) {
 // will actually draw with — its LOD level, not its source). Its `after` runs FIRST on the
 // way out, so every bracket unwinds in reverse.
 /** @typedef {{before: (camera: any) => void, after: () => void}} BatchPass */
-/** @type {BatchPass | null} */
-let batchPass = null;
-/** @param {BatchPass} pass */
-export function registerBatchPass(pass) {
-	batchPass = pass;
+// sprites-one-draw: a LIST (kit pieces, then sprite sheets); each pass registers once under its own
+// name (a re-register replaces it), `before` runs in order and `after` in reverse.
+/** @type {{name: string, pass: BatchPass}[]} */
+const batchPasses = [];
+/** @param {BatchPass} pass @param {string} [name] */
+export function registerBatchPass(pass, name = 'kit') {
+	const at = batchPasses.findIndex((p) => p.name === name);
+	if (at >= 0) batchPasses[at].pass = pass;
+	else batchPasses.push({ name, pass });
 	installHooks();
+}
+/** every batch pass's `after`, last registered first */
+function batchAfter() {
+	for (let i = batchPasses.length - 1; i >= 0; i--) batchPasses[i].pass.after();
 }
 
 // 46 P1: the KTX2 TWIN pass (ktx2Twins.js) lends textures their compressed twin for the render.
@@ -533,12 +541,12 @@ function beforeRender(renderer, scene, camera) {
 	// a render that threw (or a compile that never closes its bracket) skips afterRender, and the depth would
 	// read "nested" for every render after it: a render is synchronous, so what is still open next tick is stale
 	queueMicrotask(closeUnfinished);
-	batchPass?.after(); // a render that threw last time left members hidden: never keep that
+	batchAfter(); // a render that threw last time left members hidden: never keep that
 	restoreSwapped(); // a render that threw last time left a swap behind: never keep it
 	twinPass?.after();
 	twinPass?.before(renderer);
 	swapLevels(camera);
-	if (batchPass && camera?.matrixWorld) batchPass.before(camera);
+	if (camera?.matrixWorld) for (let i = 0; i < batchPasses.length; i++) batchPasses[i].pass.before(camera);
 }
 
 /** The level swaps of one render call (beforeRender's body). @param {any} camera */
@@ -637,7 +645,7 @@ function afterRender(...args) {
 /** end the outermost pass: every swap goes back */
 function closePass() {
 	renderDepth = 0;
-	batchPass?.after();
+	batchAfter();
 	groupPass?.after();
 	restoreSwapped();
 	twinPass?.after();
@@ -659,7 +667,7 @@ function installHooks() {
 }
 
 function uninstallHooks() {
-	batchPass?.after();
+	batchAfter();
 	restoreSwapped();
 	twinPass?.after();
 	if (!hookedScene) return;

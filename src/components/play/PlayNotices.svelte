@@ -17,9 +17,11 @@
 	import { isLocked, isVRMode } from '../../stores/sceneStore';
 	import { toastStore } from '../../stores/appStore';
 	import { embedMode } from '$lib/playMode';
-	import { worldHold } from '$lib/charController';
+	import { worldHold, walkerState } from '$lib/charController';
 	import { playNotices, playNoticeMs, playNoticeSource, queuePlayNotice, dropPlayNotice, dropTransientPlayNotices, dropBelow } from '$lib/play/playNotices.js';
 
+	/** how long the player may be held at Play entry before the reason is said */
+	const WORLD_NOTICE_MS = 700;
 	const shown = $derived(!$isVRMode && ($isLocked === true || !!$embedMode));
 	const head = $derived(shown ? $playNotices[0] : null);
 	const waiting = $derived($playNotices.length - 1);
@@ -46,6 +48,21 @@
 			text: `Physics stopped: ${hold.reason === 'error' ? 'a physics step failed' : 'the simulation was too slow for this device'}. You are held in place, so no wall lets you through.`,
 			actions: [{ label: 'Resume', key: 'KeyP', keepOpen: true, action: () => import('$lib/physics').then((m) => m.toggleSimulation()) }]
 		});
+	});
+
+	// Play entry holds the player still until the physics world has stepped (walker source 'wait'): say so, once it
+	// has taken long enough to be noticed
+	const worldLoading = $derived($isLocked === true && $walkerState.source === 'wait');
+	$effect(() => {
+		if (!worldLoading) return;
+		const t = setTimeout(
+			() => queuePlayNotice({ key: 'world-loading', icon: 'loader-circle', sticky: true, noClose: true, text: 'Loading physics. You can move in a moment.' }),
+			WORLD_NOTICE_MS
+		);
+		return () => {
+			clearTimeout(t);
+			dropPlayNotice('world-loading');
+		};
 	});
 
 	// the shown notice's own clock starts when it is on screen; a reworded id'd notice gets its full time again

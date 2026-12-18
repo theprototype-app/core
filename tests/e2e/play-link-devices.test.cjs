@@ -76,6 +76,8 @@ async function playPage(browser, name, opts = {}) {
 			}).observe(document, { childList: true, subtree: true });
 		});
 		if (opts.init) await ctx.addInitScript(opts.init);
+		// IWER's runtime reports its own (headset) user agent; a test that emulates another device pins its UA after it
+		if (opts.ua) await ctx.addInitScript((ua) => Object.defineProperty(Navigator.prototype, 'userAgent', { get: () => ua, configurable: true }), opts.ua);
 		const plain = sceneOf(SLUG);
 		const modded = withModule(plain);
 		await ctx.route('**/e2e-scenes/*.tpscene', (route) =>
@@ -228,10 +230,12 @@ h.run(async () => {
 
 	// a phone that can do immersive-vr (Chrome on Android): the card leads with Play, Enter VR second
 	const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36';
-	const Ph = await playPage(browser, 'Ph', { context: { userAgent: PHONE_UA }, init: iwer.initScript(), query: plainQ });
+	const Ph = await playPage(browser, 'Ph', { context: { userAgent: PHONE_UA }, init: iwer.initScript(), ua: PHONE_UA, query: plainQ });
 	await waitApi(Ph.page);
 	await loadedOf(Ph.page);
 	await h.eventually(() => Ph.page.evaluate(() => !!document.querySelector('#embed-vr')), (v) => v === true, 'Ph: the card offers Enter VR', 15000);
+	const phUa = await Ph.page.evaluate(() => navigator.userAgent);
+	check(/Android/.test(phUa) && !/Oculus|Quest/.test(phUa), `Ph: the page sees the phone user agent (${phUa.slice(0, 60)})`);
 	const ph = await Ph.page.evaluate(() => ({
 		ids: [...document.querySelectorAll('.embed-actions button')].map((b) => b.id),
 		vrFirst: !!document.querySelector('.embed-actions[data-vr-first]')

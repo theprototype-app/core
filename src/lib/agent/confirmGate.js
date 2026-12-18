@@ -27,6 +27,8 @@ const whoAsks = (caller) => caller.who || get(connectorState).who || 'Claude';
 import { confirmRoute, confirmTargets, askRefusal, cleanSummary, CONFIRM_TTL_MS, CONFIRM_MAX_WAIT_S, lookKindOf, askKey, cleanWho, LOOK_KIND_WORDS, ownerOf, questionId } from './confirmCore.js';
 /** @typedef {{connector: boolean, owner: string, who?: string}} Caller who a gated call is (confirmCore callerOf: its own options) */
 import * as grants from '$lib/ai/showGrants.js';
+import { levelAnswer } from '$lib/ai/trustLevel.js';
+import { trustToastChoice, trustNote } from '$lib/ai/trustToast.js';
 import { ownerPictureAsk } from '$lib/ai/referenceAsk.js'; // 110: the owner's half of a reference image's picture question
 import { together3On, TOGETHER3_WORDS } from '$lib/ai/together3.js'; // owner Q6a: an invited agent's Chat question
 
@@ -287,6 +289,11 @@ export async function gateScenewide(tool, args, change, caller, only) {
 		const grant = grants.sessionAllowed(kind, who, conn) ? 'session' : namedApp(who) && grants.alwaysAllowed(kind, who) ? 'always' : '';
 		if (grant) return withStatus(await change.apply(), grantNote(grant));
 	}
+	// ai-trust-toast: the asking app's level (Settings ▸ AI) answers a question in the person's own tab by itself
+	if (route === 'local') {
+		const byLevel = levelAnswer(owner, { tool, who });
+		if (byLevel) return trustNote(await change.apply(), byLevel.level);
+	}
 	// 107b G1: the same call while its question is open gets that question back, not a second card
 	const key = askKey(tool, args) + '\n' + route + '\n' + who;
 	const already = openAskFor(key, owner);
@@ -314,6 +321,9 @@ export async function gateScenewide(tool, args, change, caller, only) {
 					...(namedApp(who) ? [{ label: 'Always', action: () => { grants.setAlways(kind, true, who); ask.grant = 'always'; settle(ask, 'allowed'); } }] : [])
 				]
 			: [];
+		// ai-trust-toast: "Allow everything" (this app, this session, then this question allowed)
+		const everything = trustToastChoice(owner, tool, undefined, () => settle(ask, 'allowed'), who);
+		if (everything) more.push(everything);
 		const entry = promptHere(who + askLine(tool, ask.summary), (allow) => settle(ask, allow ? 'allowed' : 'denied'), 'Deny', more, '', 'Allow', who.trim() || 'Your AI app');
 		// 1.92.1 (4): the history entry holding its buttons is what keeps it open (no entry = the old 10-minute life)
 		if (typeof entry === 'string' && entry) ask.entry = entry;

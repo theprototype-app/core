@@ -17,7 +17,7 @@
 	import { minimalScroll } from '$lib/ui/minimalScroll.js';
 	import Button from '../../ui/Button.svelte';
 	import { get } from 'svelte/store';
-	import { saveOptions, saveOptionsOpen, setSaveOptions, visibleFormat, SAVE_FORMATS, EXPORT_PRESET_OPTIONS } from '$lib/saveOptions';
+	import { saveOptions, saveOptionsOpen, setSaveOptions, visibleFormat, SAVE_FORMATS, EXPORT_PRESET_OPTIONS, BAKE_LOOK_SIZE_OPTIONS } from '$lib/saveOptions';
 	import { save } from '$lib/fileHandler.svelte';
 
 	/** @type {import('$lib/saveOptions').SaveOptions} */
@@ -101,6 +101,15 @@
 			<SettingRow id="row-bake-constraints" label="Bake constraints" description="GLTF keeps the pose your constraints and IK make right now. Off exports the pose you set by hand.">
 				<Toggle id="bake-constraints" label="Bake constraints" checked={draft.bakeConstraints} onchange={(v) => edit({ bakeConstraints: v })} />
 			</SettingRow>
+			<!-- gltf-bake-export: shader looks and baked light leave as textures (the scene is not changed) -->
+			<SettingRow id="row-bake-looks" label="Bake looks into textures" description="GLTF carries shader looks and baked light as plain textures, so other tools show what you see. Off exports plain materials.">
+				<Toggle id="bake-looks" label="Bake looks into textures" checked={draft.bakeLooks} onchange={(v) => edit({ bakeLooks: v })} />
+			</SettingRow>
+			{#if draft.bakeLooks}
+				<SettingRow id="row-bake-look-size" label="Texture size">
+					<Segmented id="bake-look-size" label="Texture size" options={BAKE_LOOK_SIZE_OPTIONS} value={String(draft.bakeLookSize)} onchange={(v) => edit({ bakeLookSize: /** @type {any} */ (Number(v)) })} />
+				</SettingRow>
+			{/if}
 		</Section>
 		<Section variant="card" label="A scene (.tpscene) includes">
 			<SettingRow id="row-tpscene-assets" label="Assets" description="Audio, textures and configs the scene uses.">

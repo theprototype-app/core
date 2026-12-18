@@ -189,12 +189,16 @@ function bakedForExporter(roots) {
  * EXPORT VIEW (exportView.js). They used to be spliced out of the LIVE tree until the async parse
  * finished, so an autosave in that window lost them from the recovery snapshot and a delete in it was
  * undone by the put-back. `excluded` counts every draft in the scene, as the lift did.
- * @param {any[]} roots @returns {{roots: any[], excluded: number}}
+ * @param {any[]} roots @param {boolean} [keepLocal] @param {Map<any, any> | null} [lookPatch] gltf-bake-export
+ * @returns {{roots: any[], excluded: number}}
  */
-function draftsLeftOut(roots, keepLocal = false) {
+function draftsLeftOut(roots, keepLocal = false, lookPatch = null) {
 	const skip = keepLocal ? [] : localOnlyRoots();
 	// fw-mesh-features: a subdivided mesh exports its SURFACE (a GLTF is for other tools; a scene save keeps the cage)
+	/** @type {Map<any, any>} */
 	const patch = subdivExportPatches(roots);
+	// gltf-bake-export: a baked look's material copy (the subdivided surface keeps the same UVs)
+	if (lookPatch) for (const [node, own] of lookPatch) patch.set(node, { ...(patch.get(node) ?? {}), ...own });
 	if (!skip.length && !patch.size) return { roots, excluded: 0 };
 	return { roots: roots.map((root) => exportView(root, { skip, patch })), excluded: skip.length };
 }
@@ -210,13 +214,28 @@ const withVariants = (exporter) => (variantsChunk ? variantsChunk.withVariants(e
 
 /** Run the GLTFExporter over a root (or array of roots) and download it.
  * @param {string} format @param {any} input
- * @param {{filename?: string, onlyVisible?: boolean, shaderNote?: boolean, excludeLocal?: boolean}=} opts (`excludeLocal`, fix-batch-2: a whole-scene export leaves local objects out)
+ * @param {{filename?: string, onlyVisible?: boolean, shaderNote?: boolean, excludeLocal?: boolean, bakeLooks?: boolean, lookPatch?: Map<any, any> | null}=} opts (`excludeLocal`, fix-batch-2: a whole-scene export leaves local objects out)
  *   21-H2 (all three default to the pre-existing behaviour, so every old call site is
  *   byte-identical): `filename` names the download, `onlyVisible` reaches GLTFExporter,
  *   `shaderNote:false` suppresses the scene-wide shader warning for a tree that is not
  *   in the scene. */
 function exportGltf(format, input, opts = {}) {
-	void loadLookExport().then(() => exportGltfNow(format, input, opts));
+	const roots = (Array.isArray(input) ? input : [input]).filter(Boolean);
+	void loadLookExport()
+		.then(() => (opts.bakeLooks === false ? new Map() : lookPatchFor(roots)))
+		.then((lookPatch) => lookPatch && exportGltfNow(format, input, { ...opts, lookPatch }));
+}
+
+/**
+ * gltf-bake-export: "Bake looks into textures" (Save options, on by default). Shader looks and baked light become
+ * texture copies of the materials, for the export view only: the scene is never changed. Resolves the patch
+ * (empty when the option is off or nothing needs it), or null when the person cancelled: no file then.
+ * @param {any[]} roots @returns {Promise<Map<any, any> | null>}
+ */
+export function lookPatchFor(roots) {
+	const o = get(saveOptions);
+	if (!o.bakeLooks) return Promise.resolve(new Map());
+	return import('./gltfLookBake.js').then((m) => m.runLookBake(roots, { size: o.bakeLookSize }));
 }
 /** exportGltf once the look writer had its chance to load @param {string} format @param {any} input @param {any} [opts] */
 function exportGltfNow(format, input, opts = {}) {
@@ -230,10 +249,12 @@ function exportGltfNow(format, input, opts = {}) {
 	// the Quest preset leaving look animation out.
 	// `shaderDrivenCount` counts the SCENE's graphs, which says nothing about a detached
 	// tree, so the prefab path opts out rather than warning about somebody else's object.
-	const shaderDriven = opts.shaderNote === false ? 0 : shaderDrivenCount();
-	const shaderSlots = opts.shaderNote === false ? 0 : shaderDrivenSlotCount(); // 105-slot-shaders
+	// gltf-bake-export: with "Bake looks into textures" on, the bake's own summary names every shader left plain
+	const noShaderNote = opts.shaderNote === false || (opts.bakeLooks !== false && get(saveOptions).bakeLooks);
+	const shaderDriven = noShaderNote ? 0 : shaderDrivenCount();
+	const shaderSlots = noShaderNote ? 0 : shaderDrivenSlotCount(); // 105-slot-shaders
 	// fix-batch-2 (1.45.1): a WHOLE-SCENE export leaves local objects (drafts) out
-	const drafts = draftsLeftOut(Array.isArray(input) ? input : [input], !opts.excludeLocal);
+	const drafts = draftsLeftOut(Array.isArray(input) ? input : [input], !opts.excludeLocal, opts.lookPatch);
 	noteLocalObjectsExcluded(drafts?.excluded ?? 0);
 	// saves store animation BASE poses, not the current swing (88)
 	// 102 M7: "Bake constraints" keeps the constrained pose (everything else still parks)
@@ -323,7 +344,7 @@ function exportGltfNow(format, input, opts = {}) {
  * it, and dropping it silently is the documented GLTFExporter trap (options are parse()'s
  * FOURTH argument, and onlyVisible defaults to TRUE).
  * @param {any} roots one root or an array of them
- * @param {{binary?: boolean, excludeLocal?: boolean, dropLocal?: boolean, lookAnimation?: boolean, bakeConstraints?: boolean}} [opts] `excludeLocal` (fix-batch-2) = a
+ * @param {{binary?: boolean, excludeLocal?: boolean, dropLocal?: boolean, lookAnimation?: boolean, bakeConstraints?: boolean, lookPatch?: Map<any, any> | null}} [opts] `excludeLocal` (fix-batch-2) = a
  *   whole-scene export: local objects stay out; `lookAnimation: false` (72 LK4) = no pointer channels or cameras
  * @returns {Promise<ArrayBuffer|null>}
  */
@@ -339,7 +360,7 @@ function gltfBytesNow(roots, opts = {}) {
 	// fix-batch-2 (1.45.1): the whole-scene export leaves local objects out (see exportGltf);
 	// `dropLocal` leaves them out without the note (saveAs says it once for the whole save)
 	{
-		const drafts = draftsLeftOut(list, !(opts.excludeLocal || opts.dropLocal));
+		const drafts = draftsLeftOut(list, !(opts.excludeLocal || opts.dropLocal), opts.lookPatch); // gltf-bake-export: lookPatchFor's copies
 		if (opts.excludeLocal) noteLocalObjectsExcluded(drafts.excluded);
 		list = drafts.roots;
 	}
@@ -399,7 +420,9 @@ export const lastExportReport = writable(null);
  * @param {any[]} roots @param {string} [filename] @param {boolean} [excludeLocal] fix-batch-2: a whole-scene export
  */
 export async function exportGltfQuest(roots, filename, excludeLocal = false) {
-	const bytes = await gltfBytesFor(roots, { binary: true, excludeLocal, lookAnimation: false });
+	const lookPatch = await lookPatchFor(Array.isArray(roots) ? roots : [roots]); // gltf-bake-export
+	if (!lookPatch) return null; // cancelled: said so
+	const bytes = await gltfBytesFor(roots, { binary: true, excludeLocal, lookAnimation: false, lookPatch });
 	if (lookExport?.hasLookAnimation(Array.isArray(roots) ? roots : [roots]))
 		showToast('Note: look animation (material, light, field of view) is left out of the Quest / web file. A plain GLB keeps it.');
 	if (!bytes) {
@@ -450,7 +473,7 @@ export async function exportGltfQuest(roots, filename, excludeLocal = false) {
 export function exportObjectsAsGltf(roots, filename) {
 	const list = (Array.isArray(roots) ? roots : [roots]).filter(Boolean);
 	if (!list.length) return false;
-	exportGltf('gltf', list, { filename, onlyVisible: false, shaderNote: false });
+	exportGltf('gltf', list, { filename, onlyVisible: false, shaderNote: false, bakeLooks: false });
 	return true;
 }
 
@@ -490,7 +513,7 @@ export function save(format) {
 		return;
 	}
 	// JSON (legacy, whole scene)
-	exportGltf(format, sceneObjects, { excludeLocal: true });
+	exportGltf(format, sceneObjects, { excludeLocal: true, bakeLooks: false });
 }
 
 export async function loadFile(url, name) {

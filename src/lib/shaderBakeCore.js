@@ -17,12 +17,13 @@ export const MESH_BAKE_LIMITS =
 	'Normal and ambient occlusion maps, baked from the detailed mesh along the target surface. The target needs UVs with no overlap; parts of the detailed mesh farther than the ray distance are not seen.';
 
 /**
- * The side to bake at: a power of two from 64 to 1024, never past what this GPU can draw into.
- * @param {number | undefined} asked @param {number} [gpuMax] @returns {number}
+ * The side to bake at: a power of two from 64 to 1024 (`ceiling`: the export's 2048), never past what this GPU can draw into.
+ * @param {number | undefined} asked @param {number} [gpuMax] @param {number} [ceiling] @returns {number}
  */
-export function bakeSizeFor(asked, gpuMax = BAKE_SIZE) {
+export function bakeSizeFor(asked, gpuMax = BAKE_SIZE, ceiling = BAKE_SIZE) {
 	const want = Number.isFinite(asked) && /** @type {number} */ (asked) > 0 ? /** @type {number} */ (asked) : BAKE_SIZE;
-	const cap = Math.max(BAKE_MIN_SIZE, Math.min(BAKE_SIZE, Number.isFinite(gpuMax) && gpuMax > 0 ? gpuMax : BAKE_SIZE));
+	const top = Number.isFinite(ceiling) && ceiling > 0 ? ceiling : BAKE_SIZE;
+	const cap = Math.max(BAKE_MIN_SIZE, Math.min(top, Number.isFinite(gpuMax) && gpuMax > 0 ? gpuMax : BAKE_SIZE));
 	let size = BAKE_MIN_SIZE;
 	while (size * 2 <= Math.min(want, cap)) size *= 2;
 	return size;

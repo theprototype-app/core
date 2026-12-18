@@ -135,14 +135,15 @@ function bakeCamera(object) {
 /**
  * Draw the target's shader in UV space and read it back as an image (top row first, padded, opaque).
  * @param {{object: any, slot: number, product: any, own: any}} t @param {number} [asked] pixels
- * @returns {{error: string} | {data: Uint8ClampedArray, size: number, covered: number}}
+ * @param {number} [ceiling] the largest side (the glTF export offers 2048; the Inspector bake stays at 1024)
+ * @returns {{error: string} | {data: Uint8ClampedArray, size: number, covered: number, flipY: boolean}}
  */
-export function renderBake(t, asked) {
+export function renderBake(t, asked, ceiling) {
 	/** @type {any} */
 	const renderer = get(globalRenderer);
 	if (!renderer?.readRenderTargetPixels) return { error: 'Baking needs the 3D view' };
 	if (renderer.xr?.isPresenting) return { error: 'Baking a shader works on a desktop only' };
-	const size = bakeSizeFor(asked, renderer.capabilities?.maxTextureSize);
+	const size = bakeSizeFor(asked, renderer.capabilities?.maxTextureSize, ceiling);
 	const material = bakeMaterialFor(t.product);
 	if (!material) return { error: 'This shader could not be drawn for baking' };
 	const multi = Array.isArray(t.object.material);
@@ -196,7 +197,7 @@ export function renderBake(t, asked) {
 	const flipY = t.own.map ? t.own.map.flipY !== false : true;
 	const image = bakedImage(pixels, size, { flipY });
 	if (!image.covered) return { error: 'The bake drew nothing: check the UVs and the shader' };
-	return image;
+	return { ...image, flipY };
 }
 
 /** @param {{data: Uint8ClampedArray, size: number}} image @returns {Promise<Blob | null>} */

@@ -10,7 +10,7 @@ import { safeStorage } from './safeStorage';
 // 56 C13 (addendum 2026-10-28f): "When several libraries are open" — Ask (default) / Save the active one / Save all I can
 import { normalizeSaveMany, SAVE_MANY_KEY } from './sessionVolumeCore';
 
-/** @typedef {{format: string, showGltf: boolean, showJson: boolean, tpAssets: boolean, tpPacks: boolean, tpFlow: boolean, tpProjectVersions: boolean, tpChats: 'none' | 'all' | 'pick', tpChatIds: string[], exportPreset: 'full' | 'quest', saveMany: 'ask' | 'active' | 'all', bakeConstraints: boolean}} SaveOptions */
+/** @typedef {{format: string, showGltf: boolean, showJson: boolean, tpAssets: boolean, tpPacks: boolean, tpFlow: boolean, tpProjectVersions: boolean, tpChats: 'none' | 'all' | 'pick', tpChatIds: string[], exportPreset: 'full' | 'quest', saveMany: 'ask' | 'active' | 'all', bakeConstraints: boolean, bakeLooks: boolean, bakeLookSize: 1024 | 2048}} SaveOptions */
 
 /** 46 P3: the export presets a GLTF / .tpscene save (and the Publish / Export bundle) is made with.
  * `exportPreset` is the LAST CHOICE, remembered on this device. */
@@ -58,6 +58,17 @@ function readIds(raw) {
 	}
 }
 
+/** the texture side "Bake looks into textures" draws at @param {unknown} v @returns {1024 | 2048} */
+export function normalizeBakeLookSize(v) {
+	return Number(v) === 2048 ? 2048 : 1024;
+}
+
+/** gltf-bake-export: the two sides offered (2048: a desktop, where the bake runs) */
+export const BAKE_LOOK_SIZE_OPTIONS = [
+	{ value: '1024', label: '1024 px', title: 'Smaller files' },
+	{ value: '2048', label: '2048 px', title: 'Sharper textures, files about four times larger' }
+];
+
 /** @returns {SaveOptions} */
 export function readSaveOptions() {
 	const showJson = readBool('showJsonFormat', false);
@@ -77,7 +88,10 @@ export function readSaveOptions() {
 		// absent (every device before 56) = Ask, the default — no migration step
 		saveMany: normalizeSaveMany(typeof localStorage !== 'undefined' ? safeStorage.getItem(SAVE_MANY_KEY) : null),
 		// 102 M7: a GLTF export keeps the constrained pose (off = the authored pose, like every save)
-		bakeConstraints: readBool('gltfBakeConstraints', false)
+		bakeConstraints: readBool('gltfBakeConstraints', false),
+		// gltf-bake-export: shader looks and baked light leave as textures (on by default), at 1024 or 2048 px
+		bakeLooks: readBool('gltfBakeLooks', true),
+		bakeLookSize: normalizeBakeLookSize(typeof localStorage !== 'undefined' ? safeStorage.getItem('gltfBakeLookSize') : null)
 	};
 }
 
@@ -111,6 +125,10 @@ export function setSaveOptions(patch) {
 	safeStorage.setItem(SAVE_MANY_KEY, next.saveMany);
 	next.bakeConstraints = next.bakeConstraints === true;
 	safeStorage.setItem('gltfBakeConstraints', String(next.bakeConstraints));
+	next.bakeLooks = next.bakeLooks !== false;
+	safeStorage.setItem('gltfBakeLooks', String(next.bakeLooks));
+	next.bakeLookSize = normalizeBakeLookSize(next.bakeLookSize);
+	safeStorage.setItem('gltfBakeLookSize', String(next.bakeLookSize));
 	saveOptions.set(next);
 	return next;
 }

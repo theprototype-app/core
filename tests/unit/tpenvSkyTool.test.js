@@ -1,4 +1,4 @@
-// tpenv-v1: set_sky's named looks (preset = a scene / project look, saveLook) — the pure planner half
+// tpenv-v1: set_sky's named looks (preset = a scene / project look, saveLook): the pure planner half
 import { describe, it, expect } from 'vitest';
 import { planNamedLook, looksWithSaved } from '../../src/lib/ai/sceneSetupCore.js';
 

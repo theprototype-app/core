@@ -573,10 +573,24 @@ export function itemsFor(node, spec, target) {
 		const wraps = [...node.querySelectorAll('.dn-wrap')];
 		const box = el?.closest('.dn-wrap');
 		const i = box ? wraps.indexOf(box) : -1;
-		if (i >= 0 && i < 3 && !el?.closest('.pr-label')) return axisItems(spec, i);
-		return vectorItems(spec);
+		if (i >= 0 && i < 3 && !el?.closest('.pr-label')) return [...axisItems(spec, i), ...animateItems(spec, i)];
+		return [...vectorItems(spec), ...animateItems(spec)];
 	}
-	return valueItems(spec);
+	return [...valueItems(spec), ...animateItems(spec)];
+}
+
+/**
+ * AA2: a row that can be keyed says so with `animate(axis?)` in its spec (the Inspector supplies it, so this
+ * module never imports the animation code). One item, "Animate this": a key at the playhead, the Animation
+ * window opens at that track. On a vector's axis box only that axis is keyed. @param {any} spec @param {number} [axis]
+ */
+function animateItems(spec, axis) {
+	if (typeof spec.animate !== 'function') return [];
+	const name = axis === undefined ? spec.name : `${spec.name} ${'XYZ'[axis]}`;
+	return [
+		{ section: 'Animation' },
+		{ label: 'Animate this', icon: 'keyframe', tooltip: `Key ${name} at the playhead`, disabled: spec.disabled, action: () => spec.animate(axis) }
+	];
 }
 
 /** @param {number} x @param {number} y @param {() => any[]|null} build the items (built once the text forms are in) */

@@ -29,7 +29,7 @@
 		beginAnimGesture, endAnimGesture, play, pause, stop, resetPreview, scrub, setSpeed, setRange,
 		PRESETS, applyPreset, autoKeyFor, setAutoKey, rememberAutoKeyReference, captureAutoKey,
 		bakeAnimations,
-		addMarker, updateMarker, removeMarker
+		addMarker, updateMarker, removeMarker, animFocus
 	} from '$lib/animationPreview';
 	import { showToast, openSceneSection, animationRevealClips } from '../../stores/appStore.js';
 	import { explorerItems as styleLibrary } from '$lib/explorer';
@@ -1052,6 +1052,19 @@
 	}
 	/** which pane a compact editor shows @type {'list'|'plot'|'key'|'clip'} */
 	let phonePane = $state('plot');
+	// AA2 "Animate this": an Inspector value was keyed; show its track (selected, its curve pane on a phone).
+	// Waits for the selection to be that object, then clears, so it fires once.
+	$effect(() => {
+		const f = $animFocus;
+		const uuid = target?.uuid;
+		if (!f || f.uuid !== uuid || !tracks.some((t) => t.id === f.trackId)) return;
+		untrack(() => {
+			selId = f.trackId;
+			selKeys = [];
+			if (compact) phonePane = 'plot';
+			animFocus.set(null);
+		});
+	});
 	// showhide-v8 (owner 2026-11-09): on a wider body the two side panes hide behind ARROW handles like every other
 	// tabbed window (per device; a phone-narrow body keeps its pane switch, the header model)
 	let listOpen = $state(readPanelOpen('animationListOpen', true));

@@ -2276,6 +2276,57 @@ function writeAutoKeys(uuid, object, hadClip, at, writes) {
 }
 
 /**
+ * AA2 "Animate this": the track the Animation window shows next ({uuid, trackId}), set when an Inspector value
+ * was keyed from its field menu. Local only (a look, like a scrub); the window clears it once it has shown it.
+ * @type {import('svelte/store').Writable<{uuid: string, trackId: string} | null>}
+ */
+export const animFocus = writable(/** @type {{uuid: string, trackId: string} | null} */ (null));
+
+/**
+ * AA2 "Animate this" on an Inspector value: a key at `seconds` on each of `channels` with the value the object
+ * holds now, as ONE `Animate this` gesture (one undo, one broadcast). A channel with a track gets a key there
+ * (through keyValueOf, as auto-key writes it); a channel with none gets a track holding just this key. With no
+ * clip yet the first write creates the object's default clip. Channels the object does not have are skipped.
+ * Returns the first channel's track id (the one the window opens at), or null when nothing was keyed.
+ * @param {string} uuid @param {string[]} channels @param {number} seconds @returns {string|null}
+ */
+export function keyChannelsNow(uuid, channels, seconds) {
+	const object = objectFor(uuid);
+	if (!object) return null;
+	const want = (Array.isArray(channels) ? channels : []).filter((c) => CHANNELS.includes(c) && channelApplies(object, c));
+	if (!want.length) return null;
+	const at = Math.max(0, num(seconds));
+	/** @type {string|null} */
+	let first = null;
+	beginAnimGesture(uuid, 'Animate this');
+	try {
+		for (const channel of want) {
+			const clip = activeClip(uuid);
+			const current = channelValue(object, channel);
+			const track = clip?.tracks.find((entry) => entry.channel === channel);
+			let id;
+			if (track) {
+				id = track.id;
+				addKey(uuid, id, at, keyValueOf(clip, channel, current, bases.get(uuid)?.pos ?? object.position.toArray()));
+			} else {
+				// addTrack seeds a two-key demo movement: keep one key, the value now at the playhead
+				id = addTrack(uuid, channel, object);
+				const fresh = activeClip(uuid)?.tracks.find((entry) => entry.id === id);
+				if (fresh) for (let i = fresh.keys.length - 1; i > 0; i--) removeKey(uuid, id, i);
+				updateKey(uuid, id, 0, { t: at, v: current });
+			}
+			first ??= id;
+		}
+	} finally {
+		endAnimGesture();
+	}
+	// the edit is now IN the clip, not an unrecorded move: the next scrub must not re-anchor onto it
+	posedPositions.set(uuid, object.position.toArray());
+	if (first) animFocus.set({ uuid, trackId: first });
+	return first;
+}
+
+/**
  * 111 deform-motion (roadmap 110's card "record a played edit as keys"): with REC armed for this object, a control
  * point the person let go of becomes keys on `lat.<i>.<x|y|z>` at `seconds` (the playhead, also while the clip
  * plays); an axis that did not move and has no track gets none. `from` = the point's offset before the drag.

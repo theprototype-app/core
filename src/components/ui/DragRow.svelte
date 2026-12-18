@@ -52,10 +52,12 @@
 	// (measured: the card jumped from (60,40) to (125,50) while the value scrubbed).
 	// node-drag-fields section 7 is that case; a suite that only drags a cold field
 	// passes with the class removed.
-	/** @type {{label?: string, value?: number, step?: number, snap?: number, decimals?: number, min?: number, max?: number, accent?: string, id?: string, title?: string, ariaLabel?: string, mixed?: boolean, disabled?: boolean, nodrag?: boolean, unit?: 'length'|'angle'|'angleDeg'|'', scale?: 'log'|'linear'|'', onchange?: (next: number) => void, onrelative?: ((apply: (old: number) => number) => void) | null, onscrubstart?: () => void, onscrubend?: () => void, detents?: number[]}} */
+	/** @type {{label?: string, value?: number, step?: number, snap?: number, decimals?: number, min?: number, max?: number, accent?: string, id?: string, title?: string, ariaLabel?: string, mixed?: boolean, disabled?: boolean, nodrag?: boolean, unit?: 'length'|'angle'|'angleDeg'|'', scale?: 'log'|'linear'|'', onchange?: (next: number) => void, onrelative?: ((apply: (old: number) => number) => void) | null, onscrubstart?: () => void, onscrubend?: () => void, detents?: number[], animate?: ((axis?: number) => void) | null}} */
 	let {
 		label = '',
 		value = 0,
+		// AA2: the field menu's "Animate this" for a box standing on its own (null = not keyable)
+		animate = null,
 		step = 0.01, // units per pixel of horizontal drag
 		snap = 0.5, // Ctrl rounds a DRAG to multiples of this
 		decimals = 2,
@@ -454,7 +456,8 @@
 			unit,
 			min,
 			max,
-			disabled
+			disabled,
+			...(animate ? { animate } : {})
 		};
 	}
 	$effect(() => clipScope?.section?.add(clipSpec));

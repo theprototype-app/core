@@ -3269,6 +3269,7 @@
 			"rows": [
 				"Apply changes",
 				"Cached downloads",
+				"Files added to a scene:",
 				"Let AI agents join as guests",
 				"Limit floods from peers",
 				"Locks",
@@ -3936,6 +3937,7 @@
 				"Delete without asking",
 				"Deleted files log",
 				"Download shared files automatically",
+				"Files added to a scene:",
 				"Keep a recycle bin",
 				"Keep deleted files after a reload",
 				"Keep versions per scene",
@@ -3948,7 +3950,8 @@
 			],
 			"sections": [
 				"Explorer",
-				"Storage"
+				"Storage",
+				"Connection"
 			]
 		},
 		"library": {
@@ -4090,6 +4093,7 @@
 				"Colocation",
 				"Compress textures (KTX2)",
 				"Diagnostics",
+				"Files added to a scene:",
 				"Keep a recycle bin",
 				"Let AI agents join as guests",
 				"Limit floods from peers",
@@ -4122,6 +4126,7 @@
 				"Always show details line",
 				"Apply changes",
 				"Caption engine",
+				"Files added to a scene:",
 				"Hide my IP",
 				"Let AI agents join as guests",
 				"Limit floods from peers",
@@ -4143,6 +4148,7 @@
 			"rows": [
 				"Apply changes",
 				"Coding agents",
+				"Files added to a scene:",
 				"First-game quest",
 				"Let AI agents join as guests",
 				"Limit floods from peers",
@@ -4162,6 +4168,7 @@
 			"rows": [
 				"Apply changes",
 				"Colocation",
+				"Files added to a scene:",
 				"Ghost hands",
 				"Let AI agents join as guests",
 				"Limit floods from peers",
@@ -4189,6 +4196,7 @@
 				"Change this device’s preferences",
 				"Clear saved session",
 				"Diagnostics",
+				"Files added to a scene:",
 				"Give tasks to my Assistant",
 				"Guide marks from Claude",
 				"Hide my IP",
@@ -4909,6 +4917,7 @@
 			"rows": [
 				"Colocation",
 				"Download shared files automatically",
+				"Files added to a scene:",
 				"LOD 1 keeps",
 				"LOD 2 keeps",
 				"LOD 3 keeps",
@@ -4927,6 +4936,7 @@
 				"Explorer",
 				"Import",
 				"VR",
+				"Connection",
 				"Privacy"
 			]
 		},

@@ -32,8 +32,68 @@ const raw = (from, to, msg) =>
 		{ to, msg }
 	);
 
+/** start pulling one listed file on a guest: resolves the byte count, or null when it did not arrive */
+const pull = (p, name) =>
+	p.page.evaluate(async (name) => {
+		let v;
+		window.__tp.test.v1.sessionVolumes.sessionVolumes.subscribe((x) => (v = x))();
+		const vol = v[0];
+		const row = vol?.items.find((i) => i.name === name);
+		if (!row) return 'no row';
+		const blob = await window.__tp.test.v1.sessionVolumes.sessionVolumeBlob(vol.id, row.id, { confirmed: true });
+		return blob ? blob.size : null;
+	}, name);
+/** the newest ledger row of one direction on a page, to or from one peer (any when `peer` is null) */
+const lastRow = (p, dir, peer = null, name = null) =>
+	p.page.evaluate(
+		({ dir, peer, name }) => {
+			let t;
+			window.__tp.test.v1.transferLedger.transfers.subscribe((v) => (t = v))();
+			const r = t.filter((x) => x.dir === dir && (!peer || x.peer === peer) && (!name || x.name === name)).at(-1);
+			return r ? { state: r.state, error: r.error ?? null, name: r.name } : null;
+		},
+		{ dir, peer, name }
+	);
+/** Make one guest a slow reader as the host sees it: while held, the host's send buffer to it reads full,
+ * so a send waits before its next slice (what a phone on a weak link does). Loopback is otherwise so fast
+ * that a 12 MB send ends before anything can narrow. */
+const holdBuffer = (host, guestId, on) =>
+	host.page.evaluate(
+		({ guestId, on }) => {
+			let p;
+			window.__tp.test.v1.peers.subscribe((x) => (p = x))();
+			const ch = p.connections[guestId]?.dataChannel;
+			if (!ch) return false;
+			if (!ch.__held) {
+				const real = Object.getOwnPropertyDescriptor(RTCDataChannel.prototype, 'bufferedAmount').get;
+				// only the file sender's pacing read (assetShare `pace`) sees a full buffer: peerjs reads the same
+				// value before every message, and holding that would stall the whole link, not one send
+				const fromPace = () => /\bat (async )?pace\b/.test(String(new Error().stack));
+				Object.defineProperty(ch, 'bufferedAmount', { configurable: true, get: () => (ch.__held && fromPace() ? 64 * 1024 * 1024 : real.call(ch)) });
+			}
+			ch.__held = on;
+			return true;
+		},
+		{ guestId, on }
+	);
+/** the names a guest's mounted volume lists */
+const listedNames = (p) =>
+	p.page.evaluate(() => {
+		let v;
+		window.__tp.test.v1.sessionVolumes.sessionVolumes.subscribe((x) => (v = x))();
+		return (v?.[0]?.items ?? []).map((i) => i.name);
+	});
+/** every transfer the host has running out, by guest */
+const runningOut = (p) =>
+	p.page.evaluate(() => {
+		let t;
+		window.__tp.test.v1.transferLedger.transfers.subscribe((v) => (t = v))();
+		return t.filter((x) => x.dir === 'out' && x.state === 'active').map((x) => x.peer);
+	});
+
 h.run(async () => {
-	const browser = await h.launch();
+	// three pages in the last section: the GPU backend (a third software-GL page boots too slowly)
+	const browser = await h.launch({ args: h.GPU_ARGS });
 	const H = await h.setupPage(browser, 'H');
 	const G = await h.setupPage(browser, 'G');
 	for (const p of [H, G]) await p.page.waitForFunction(() => !!window.__tp?.test.v1?.sessionVolumes && !!window.__tp?.test.v1?.levels, null, { timeout: 60000 });
@@ -56,7 +116,14 @@ h.run(async () => {
 		const file = await s.explorer.addItemFromBytes(big.buffer, 'big.bin', null, { imported: true });
 		big[1] = 7;
 		await s.explorer.addItemFromBytes(big.buffer, 'big2.bin', null, { imported: true });
-		return { other: other.hash, open: open.hash, big: file.hash };
+		// the per-guest section's file: as big as a shared file may be, so its sends are still running
+		// when one guest loses access
+		const huge = new Uint8Array(24 * 1024 * 1024);
+		for (let i = 0; i < huge.length; i += 65536) huge.set(bytes.subarray(0, Math.min(65536, huge.length - i)), i);
+		huge[0] = (Date.now() + 1) % 256;
+		huge[2] = 9;
+		const third = await s.explorer.addItemFromBytes(huge.buffer, 'big3.bin', null, { imported: true });
+		return { other: other.hash, open: open.hash, big: file.hash, big3: third.hash };
 	});
 
 	// ---- a tab that asks to join tells the other side nothing -----------------------------------
@@ -117,15 +184,8 @@ h.run(async () => {
 	await H.page.waitForTimeout(1000);
 	await H.page.evaluate(() => window.__tp.test.v1.sessionVolumes.setShareScope('library'));
 	await h.eventually(() => rows(G), (r) => r[0].hashes.length >= 3, 'the listing comes back', 90000);
-	const running = G.page.evaluate(async () => {
-		let v;
-		window.__tp.test.v1.sessionVolumes.sessionVolumes.subscribe((x) => (v = x))();
-		const vol = v[0];
-		const row = vol.items.find((i) => i.name === 'big2.bin');
-		if (!row) return 'no row';
-		const blob = await window.__tp.test.v1.sessionVolumes.sessionVolumeBlob(vol.id, row.id, { confirmed: true });
-		return blob ? blob.size : null;
-	});
+	h.check(await holdBuffer(H, G.id, true), 'premise: the guest reads slowly');
+	const running = pull(G, 'big2.bin');
 	await h.eventually(
 		() => H.page.evaluate(() => {
 			let t;
@@ -136,9 +196,19 @@ h.run(async () => {
 		'premise: a send is running',
 		30000
 	);
+	const t0 = Date.now();
 	await H.page.evaluate(() => window.__tp.test.v1.sessionVolumes.setShareScope('none'));
 	const ended = await Promise.race([running, new Promise((r) => setTimeout(() => r('timeout'), 90000))]);
+	const took = Date.now() - t0;
 	h.check(ended === null, `narrowing to None ends the running send (${ended})`);
+	// at once: not after the slow reader's buffer would have drained (the send's wait is up to 60 s)
+	h.check(took < 10000, `...at once (${took} ms)`);
+	await holdBuffer(H, G.id, false);
+	// the guest is told why, and the file is not called gone (a wider scope later may send it)
+	const gotRow = await lastRow(G, 'in');
+	h.check(gotRow?.state === 'failed' && gotRow?.error === 'Stopped by the host', `the guest reads "Stopped by the host" (${JSON.stringify(gotRow)})`);
+	const hostRow = await lastRow(H, 'out', G.id, 'big2.bin');
+	h.check(hostRow?.state === 'failed', `the host send row ends too (${JSON.stringify(hostRow)})`);
 
 	// a host whose roles plugin is expected but has not arrived treats a guest as view-only
 	const role = () => p_role(G);
@@ -153,7 +223,52 @@ h.run(async () => {
 	});
 	await h.eventually(role, (r) => r === 'editor', '…with no plugin expected, as an editor again', 10000);
 
-	const errs = [...(await h.pageErrors(H)), ...(await h.pageErrors(G))];
+	// ---- one guest loses access: only that guest's send stops ----------------------------------------
+	// Current scene's files go to a guest standing in the host's scene. G2 joins; both guests stand in
+	// the host's scene, both pull the same big file, then G walks to another scene mid-send.
+	const G2 = await h.setupPage(browser, 'G2');
+	await G2.page.waitForFunction(() => !!window.__tp?.test.v1?.sessionVolumes, null, { timeout: 60000 });
+	await h.connect(G2, H);
+	await H.page.evaluate((hash) => {
+		const s = window.__tp.test.v1;
+		// the open scene references the file (as a sound device's sample would)
+		s.sceneAssets.registerSceneAssetSource(() => [{ hash, name: 'big3.bin', kind: 'audio' }]);
+		s.sceneAssets.refreshSceneAssets();
+		s.sessionVolumes.setShareScope('scene');
+	}, fixture.big3);
+	const hostScene = await H.page.evaluate(() => {
+		let c;
+		window.__tp.test.v1.levels.currentLevel.subscribe((v) => (c = v))();
+		return c?.name ?? '';
+	});
+	h.check(!!hostScene, `premise: the host stands in a named scene (${hostScene})`);
+	const t = Date.now();
+	for (const p of [G, G2]) await raw(p, H.id, { type: 'atscene', peerId: p.id, scene: hostScene, hash: '', at: t + 1e12 });
+	for (const p of [G, G2]) await h.eventually(() => listedNames(p), (n) => n.includes('big3.bin'), 'premise: a guest in the host\'s scene lists its file', 60000);
+	// both read slowly, so both sends are mid-file when G walks away
+	h.check((await holdBuffer(H, G.id, true)) && (await holdBuffer(H, G2.id, true)), 'premise: both guests read slowly');
+	const lose = pull(G, 'big3.bin');
+	const keep = pull(G2, 'big3.bin');
+	await h.eventually(() => runningOut(H), (a) => a.includes(G.id) && a.includes(G2.id), 'premise: sends to both guests are running', 30000);
+	const t1 = Date.now();
+	await raw(G, H.id, { type: 'atscene', peerId: G.id, scene: 'Somewhere else', hash: '', at: t + 2e12 });
+	const lostAt = lose.then((v) => [v, Date.now() - t1]);
+	// the guest who stays: its link drains again and its send goes on
+	await H.page.waitForTimeout(1500);
+	await holdBuffer(H, G2.id, false);
+	const [[lost, lostMs], kept] = await Promise.all(
+		[lostAt, keep].map((pr) => Promise.race([pr, new Promise((r) => setTimeout(() => r(['timeout', -1]), 120000))]))
+	);
+	h.check(lost === null, `the guest who left the scene loses its running send (${lost})`);
+	h.check(lostMs >= 0 && lostMs < 10000, `...at once, while it still reads slowly (${lostMs} ms)`);
+	const lostRow = await lastRow(G, 'in');
+	h.check(lostRow?.error === 'Stopped by the host', `that guest reads "Stopped by the host" (${JSON.stringify(lostRow)})`);
+	h.check(kept === 24 * 1024 * 1024, `the guest who still has access gets the whole file (${kept})`);
+	const keptRow = await lastRow(H, 'out', G2.id, 'big3.bin');
+	h.check(keptRow?.state === 'done', `the host send to that guest finished (${JSON.stringify(keptRow)})`);
+	await holdBuffer(H, G.id, false);
+
+	const errs = [...(await h.pageErrors(H)), ...(await h.pageErrors(G)), ...(await h.pageErrors(G2))];
 	h.check(errs.length === 0, `no page errors (${JSON.stringify(errs)})`);
 	await h.finish(browser);
 });

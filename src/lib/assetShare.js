@@ -616,8 +616,8 @@ async function sendSliced(conn, item, blob, peerId, allow) {
 	stoppedSends.delete(stopKey);
 	revokedSends.delete(stopKey);
 	runningSends.add(stopKey);
-	runningChecks.set(stopKey, { conn, hash: item.hash, allow });
 	const tx = beginTransfer({ hash: item.hash, name: item.name, dir: 'out', size, peer: peerId });
+	runningChecks.set(stopKey, { conn, hash: item.hash, allow, tx });
 	/** ends the send when the receiver cancelled it or the sharing no longer lets it go on */
 	const check = () => {
 		if (!conn.open) throw new Error('connection closed');
@@ -667,7 +667,7 @@ async function sendSliced(conn, item, blob, peerId, allow) {
 
 const NO_LONGER_SHARED = 'stopped: no longer shared';
 /** '<peerId> <hash>' -> what a running send asks again when the sharing changes
- * @type {Map<string, {conn: any, hash: string, allow?: () => boolean}>} */
+ * @type {Map<string, {conn: any, hash: string, allow?: () => boolean, tx: string}>} */
 const runningChecks = new Map();
 /** '<peerId> <hash>' running sends the sharing no longer allows (the receiver was already told) */
 const revokedSends = new Set();
@@ -699,6 +699,8 @@ export function recheckSends() {
 		revokedSends.add(key);
 		stoppedSends.add(key);
 		tellStopped(r.conn, r.hash);
+		// the row says so now; the send itself ends at its next step, which no further slice passes
+		failTransfer(r.tx, NO_LONGER_SHARED);
 		n++;
 	}
 	return n;

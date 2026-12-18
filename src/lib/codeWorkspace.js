@@ -31,7 +31,6 @@ import { codeWorkspaceClose, showToast, focusFlowNode } from '../stores/appStore
 import { setNodeData, serializeNode, serializeEdge } from './nodesHandler';
 import { recordFlowNodesEntry } from './flowGraphs';
 import { safeStorage } from './safeStorage';
-import { environment, commitEnvironment, ENVIRONMENT_PRESETS } from './environment';
 import { serializeTpenv, parseTpenv, lookFromState, stateFromLook, sceneTpenvName } from './tpenvCore.js'; // tpenv-v1
 import { flowHolderOf, heldByOther, nameOf } from './lockHeld'; // 80a K4
 import { graphToText, textToGraph } from './graphText';
@@ -220,7 +219,7 @@ async function resolve(req) {
 	}
 	if (req.source === 'looks') {
 		// tpenv-v1: the scene's own looks file, made from the environment state (scene > project > built-in)
-		const text = sceneLooksText();
+		const text = await sceneLooksText();
 		return { id, kind: 'looks', title: sceneTpenvName(null), lang: 'json', code: text, saved: text };
 	}
 	if (req.source === 'module') {
@@ -570,7 +569,9 @@ export function saveCodeTab(id, opts = {}) {
 const saving = new Map();
 
 /** tpenv-v1: the scene's .tpenv text as the environment holds it now */
-export function sceneLooksText() {
+export async function sceneLooksText() {
+	// lazy: environment.js reaches the runes modules, and this file loads in unit tests
+	const { environment } = await import('./environment');
 	const state = get(environment);
 	return serializeTpenv({ look: lookFromState(state), looks: state.looks ?? {} });
 }
@@ -588,9 +589,10 @@ async function saveSceneLooks(id, tab, opts) {
 		return { ok: false, error };
 	}
 	const { envUndoable } = await import('./envPresetActions.js');
+	const { environment, commitEnvironment, ENVIRONMENT_PRESETS } = await import('./environment');
 	const look = parsed.look ? stateFromLook(parsed.look, ENVIRONMENT_PRESETS) : {};
 	await envUndoable(() => commitEnvironment({ ...get(environment), ...look, looks: parsed.looks }));
-	const text = sceneLooksText();
+	const text = await sceneLooksText();
 	patchTab(id, (t) => ({ ...t, code: text, saved: text, error: null }));
 	if (parsed.problems.length && !opts.quiet) showToast(sceneTpenvName(null) + ': ' + parsed.problems.slice(0, 2).join('; '));
 	return { ok: true };

@@ -190,7 +190,7 @@ function listAction(args) {
 		page,
 		pages,
 		...(page < pages ? { next: { action: 'list', path: at ? pathOfFolder(at, folders) + '/' : '/', page: page + 1 } } : {}),
-		note: 'Only text files (txt, json, md, cfg, js) can be read and written here; every file renames and moves (rename, move).'
+		note: 'Only text files (txt, json, md, cfg, js, tpenv) can be read and written here; every file renames and moves (rename, move).'
 	};
 }
 
@@ -270,7 +270,7 @@ async function readAction(args) {
 	if (r.type === 'folder') return fail('that is a folder: list it with files {action: "list", path: "' + (r.id ? pathOfFolder(r.id, folders) : '') + '/"}');
 	if (r.type !== 'file') return fail(notFound(r, 'file'));
 	const item = r.item;
-	if (!isTextName(item.name)) return fail('"' + item.name + '" is not a text file (txt, json, md, cfg, js): files reads text only');
+	if (!isTextName(item.name)) return fail('"' + item.name + '" is not a text file (txt, json, md, cfg, js, tpenv): files reads text only');
 	const blob = await itemBlob(item.id);
 	if (!blob) return fail('the bytes of "' + item.name + '" are not on this device yet (a shared file still arriving): try again in a moment');
 	const text = await blob.text();

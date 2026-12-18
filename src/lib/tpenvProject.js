@@ -11,7 +11,7 @@ import { writable, get } from 'svelte/store';
 import { explorerItems, loadExplorer, addItemFromBytes, updateItemBytes, itemBlob } from './explorer.js';
 import { idbKeys, idbGet, idbDelete } from './idb';
 import { parseTpenv, serializeTpenv, migrateOldPresets, sanitizePayload, lookNameOf, PROJECT_TPENV, MAX_LOOKS } from './tpenvCore.js';
-import { setProjectDefaultLook, envPresets, environmentSnapshot, environmentRestore, registerProjectLooks, broadcastEnvPresets } from './environment';
+import { setProjectDefaultLook, envPresets, environmentSnapshot, environmentRestore, registerProjectLooks, broadcastEnvPresets, setProjectLooks } from './environment';
 import { peers } from '../stores/appStore';
 
 /** the project's named looks, validated @type {import('svelte/store').Writable<Record<string, any>>} */
@@ -46,6 +46,7 @@ export async function readProjectTpenv() {
 	if (!rec) {
 		lastHash = '';
 		projectLooks.set({});
+		setProjectLooks(null);
 		projectLook.set(null);
 		projectProblems.set([]);
 		setProjectDefaultLook(null);
@@ -57,6 +58,7 @@ export async function readProjectTpenv() {
 	projectProblems.set(parsed.problems);
 	if (!parsed.ok) return parsed;
 	projectLooks.set(parsed.looks);
+	setProjectLooks(parsed.looks);
 	projectLook.set(parsed.look);
 	setProjectDefaultLook(parsed.look);
 	publishPresetsList(parsed.looks);

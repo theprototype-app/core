@@ -1,12 +1,13 @@
 import { basedOnOf } from './envPresetCore.js'; // 78-int PL16
-import { sanitizeLooks, sanitizePayload, lookNameOf, stateFromLook, MAX_LOOKS } from './tpenvCore.js'; // tpenv-v1
+import { setPlayLookHandler } from './playLookHook.js';
+import { sanitizeLooks, sanitizePayload, lookNameOf, stateFromLook, resolveLook, blendPayload, blendSecondsOf, MAX_LOOKS } from './tpenvCore.js'; // tpenv-v1
 import * as THREE from 'three';
 // 101 F3: tone curve + exposure go through the renderer seam's hooks
 import { setToneMapping, setExposure } from './render/mainRenderer.js';
 import { markShadowsDirty } from './render/shadowUpdates.js';
 import { sessionNow } from './sessionClock'; // 25-E: stamps another peer compares
 import { writable, get } from 'svelte/store';
-import { globalScene, globalRenderer, objectsGroup, backgroundColor, TControls, passthroughActive, roomLook, skyOverRoom, pokeScene } from '../stores/sceneStore';
+import { isLocked, globalScene, globalRenderer, objectsGroup, backgroundColor, TControls, passthroughActive, roomLook, skyOverRoom, pokeScene } from '../stores/sceneStore';
 import { peers } from '../stores/appStore';
 import { sceneRadius } from './sceneBounds';
 import { fogFarFor, mergeFogPatch } from './fogReach';
@@ -471,13 +472,99 @@ export function previewEnvironment(key) {
 	return !!previewState;
 }
 
+// ---- tpenv-v1: the Set Look Preset node's PLAY LAYER -----------------------------
+// LOCAL per peer (the Set Look rule): the trigger is replicated, so each peer blends its own view. The store,
+// storage and peers never see it; the authored look shows again when Play ends.
+
+/** @type {{from: any, to: any, fromExp: number, toExp: number, lights: any[], t0: number, dur: number} | null} */
+let playLook = null;
+/** the project's named looks (tpenvProject.js keeps it current; /play has none) @type {Record<string, any>} */
+let projectLooksMap = {};
+/** @param {Record<string, any> | null} map */
+export function setProjectLooks(map) {
+	projectLooksMap = map ?? {};
+}
+
+/** the blend's state now, or null when no play look runs */
+function playState() {
+	if (!playLook) return null;
+	const t = playLook.dur > 0 ? Math.min(1, (performance.now() - playLook.t0) / playLook.dur) : 1;
+	return {
+		...get(environment),
+		preset: 'custom',
+		customPreset: blendPayload(playLook.from, playLook.to, t),
+		exposure: playLook.fromExp + (playLook.toExp - playLook.fromExp) * t,
+		lights: playLook.lights
+	};
+}
+
+let playTicking = false;
+let playLastApply = 0;
+function tickPlayLook() {
+	if (playTicking) return;
+	playTicking = true;
+	const step = () => {
+		if (!playLook) return void (playTicking = false);
+		const now = performance.now();
+		const done = now - playLook.t0 >= playLook.dur;
+		// ~30 a second is smooth for sky and light; each apply rebuilds fog and the backdrop
+		if (done || now - playLastApply >= 33) {
+			playLastApply = now;
+			applyEnvironment();
+		}
+		if (done) return void (playTicking = false);
+		requestAnimationFrame(step);
+	};
+	if (typeof requestAnimationFrame === 'undefined') {
+		playTicking = false;
+		applyEnvironment();
+	} else requestAnimationFrame(step);
+}
+
+/**
+ * Blend this peer's view to a named look (scene > project > built-in) over `seconds`. Sky, light, fog and
+ * exposure; a pro look's post effects are not part of it. Returns false for a name nothing holds.
+ * @param {string} name @param {unknown} seconds
+ */
+export function playLookPreset(name, seconds) {
+	const env = get(environment);
+	const hit = resolveLook(name, { scene: env.looks ?? null, project: projectLooksMap, builtins: PRESETS });
+	if (!hit) return false;
+	const look = hit.from === 'builtin' ? hit.look : sanitizePayload(hit.look) ?? {};
+	const target = { ...env, ...stateFromLook(look, PRESETS) };
+	const now = playState() ?? env;
+	playLook = {
+		from: presetPayload(now),
+		to: presetPayload(target),
+		fromExp: now.exposure ?? 1,
+		toExp: target.exposure ?? 1,
+		lights: target.lights ?? [],
+		t0: typeof performance === 'undefined' ? 0 : performance.now(),
+		dur: blendSecondsOf(seconds) * 1000
+	};
+	tickPlayLook();
+	return true;
+}
+
+/** Play ended (or a test): the authored look shows again */
+export function clearPlayLook() {
+	if (!playLook) return;
+	playLook = null;
+	applyEnvironment();
+}
+
+/** the play layer, for the suites: null or {to, t} @returns {any} */
+export function playLookNow() {
+	return playLook ? { to: playLook.to, exposure: playLook.toExp, done: performance.now() - playLook.t0 >= playLook.dur } : null;
+}
+
 /** Re-apply the current environment to the scene/renderer */
 export function applyEnvironment() {
 	const scene = get(globalScene);
 	/** @type {any} */
 	const renderer = get(globalRenderer);
 	if (!scene) return;
-	const state = previewState ?? get(environment);
+	const state = previewState ?? playState() ?? get(environment);
 	const preset = presetPayload(state);
 
 	// 37-hdri: the HDRI layer first — when its PMREM is ready it owns the sky (unless the payload
@@ -1184,6 +1271,11 @@ export function startEnvironment() {
 	passthroughActive.subscribe(() => applyEnvironment());
 	skyOverRoom.subscribe(() => applyEnvironment()); // fix-film
 	roomLook.subscribe(() => applyEnvironment());
+	setPlayLookHandler(playLookPreset); // tpenv-v1: the Set Look Preset node
+	// tpenv-v1: leaving Play drops the Set Look Preset layer
+	isLocked.subscribe((v) => {
+		if (v !== true) clearPlayLook();
+	});
 	// user lights dim the rig so custom lighting reads properly
 	objectsGroup.subscribe((group) => {
 		if (!group) return;

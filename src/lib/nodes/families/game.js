@@ -166,6 +166,22 @@ export default {
 			sockets: { out: 'effect', in: { trigger: 'event', camera: 'object', on: 'boolean' } },
 			card: 'GameCameraNode'
 		},
+		// tpenv-v1: SET LOOK PRESET, a named look (the scene's .tpenv, then the project's global.tpenv, then a
+		// built-in) blended in over `blend` seconds. LOCAL per peer like Set Look: the trigger is replicated, each
+		// peer blends its own view, the authored look is untouched and comes back when Play ends.
+		{
+			type: 'setlookpreset',
+			label: 'Set Look Preset',
+			defaults: { look: '', blend: 1 },
+			inputs: ['trigger'],
+			params: [
+				{ key: 'look', kind: 'text', placeholder: 'Dusk', maxLength: 60, doc: 'a look name: the scene\'s looks, then the project\'s, then a preset (Night, Sunset)' },
+				{ key: 'blend', kind: 'number', min: 0, max: 60, step: 0.1, doc: 'seconds to blend from the look now' }
+			],
+			note: 'Blends to a named look in Play. Each peer blends its own view; the scene look comes back when Play ends.',
+			sockets: { out: 'effect', in: { trigger: 'event' } },
+			card: 'AnimationNode'
+		},
 		// "which camera does the game start from" — placed in the SCENE graph. Every peer
 		// acts on it when the state enters `playing`, including a late joiner, which is
 		// what makes it the answer rather than a one-shot button action.

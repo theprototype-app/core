@@ -150,7 +150,9 @@ describe('projectTree (F6 Project)', () => {
 	};
 	const tree = projectTree({ graphs, scripts: [{ id: 'i1', name: 'door.js', hash: 'h1' }], boundCount: (h) => (h === 'h1' ? 1 : 0), graphTitle: (id) => (id === 'scene' ? 'Main graph' : 'Door object') });
 	it('groups: Graphs (Main first), Files, Module sources', () => {
-		expect(tree.map((g) => g.label)).toEqual(['Graphs', 'Files', 'Module sources']);
+		expect(tree.map((g) => g.label)).toEqual(['Graphs', 'Files', 'Module sources', 'Looks']);
+		// tpenv-v1: the scene's own looks file, opened as its own tab kind
+		expect(tree[3].children?.[0]).toMatchObject({ key: 'looks:scene', label: 'scene.tpenv', request: { source: 'looks' } });
 		expect(tree[0].children?.map((g) => g.label)).toEqual(['Main graph', 'Door object']);
 	});
 	it('Main lists its code nodes (incl. the Player) and the graph JSON', () => {
@@ -259,7 +261,8 @@ describe('quick picks (S7: Ctrl+P / Ctrl+Shift+O)', () => {
 			['Player: walk', 'Main graph'],
 			['flow code', 'Main graph'],
 			['graph.json', 'Main graph'],
-			['score.js', 'kit']
+			['score.js', 'kit'],
+			['scene.tpenv', 'Looks']
 		]);
 	});
 });

@@ -1,4 +1,5 @@
 import { basedOnOf } from './envPresetCore.js'; // 78-int PL16
+import { sanitizeLooks, sanitizePayload, lookNameOf, stateFromLook, MAX_LOOKS } from './tpenvCore.js'; // tpenv-v1
 import * as THREE from 'three';
 // 101 F3: tone curve + exposure go through the renderer seam's hooks
 import { setToneMapping, setExposure } from './render/mainRenderer.js';
@@ -642,8 +643,42 @@ export function commitEnvironment(state) {
 		customPreset: state.customPreset ?? null,
 		lights: Array.isArray(state.lights) ? state.lights : [],
 		lodBias: lodBiasOf(state) === 1 ? undefined : lodBiasOf(state),
-		shadowLevel: shadowLevelOf(state.shadowLevel) === 'basic' ? undefined : shadowLevelOf(state.shadowLevel)
+		shadowLevel: shadowLevelOf(state.shadowLevel) === 'basic' ? undefined : shadowLevelOf(state.shadowLevel),
+		// tpenv-v1: the scene's named looks ride the same step (an entry from before them has none and leaves them alone)
+		...(state.looks !== undefined ? { looks: looksOf(state) } : {})
 	});
+}
+
+/** tpenv-v1: the scene's named looks, validated (a received state is data) or undefined when none @param {any} state */
+export function looksOf(state) {
+	const looks = sanitizeLooks(state?.looks);
+	return Object.keys(looks).length ? looks : undefined;
+}
+
+/** tpenv-v1: save, replace or (payload null) remove one named look of the scene, as a replicated write
+ * @param {string} name @param {any} payload */
+export function setSceneLook(name, payload) {
+	const looks = { ...(get(environment).looks ?? {}) };
+	if (payload == null) delete looks[name];
+	else looks[name] = payload;
+	commit({ looks: looksOf({ looks }) });
+}
+
+/** tpenv-v1: replace every named look of the scene at once (a Code tab save) @param {any} looks */
+export function setSceneLooks(looks) {
+	commit({ looks: looksOf({ looks }) });
+}
+
+/** tpenv-v1: the project's default look (global.tpenv "look"), set by tpenvProject.js; a scene whose file
+ * says nothing about its look opens with it @type {any} */
+let projectDefaultLook = null;
+/** @param {any} look a validated payload, or null */
+export function setProjectDefaultLook(look) {
+	projectDefaultLook = look ?? null;
+}
+/** the state a scene with no look of its own opens with */
+function defaultState() {
+	return projectDefaultLook ? { ...DEFAULT_STATE, ...stateFromLook(projectDefaultLook, PRESETS) } : { ...DEFAULT_STATE };
 }
 
 /** User action: switch preset/exposure (extra lights survive preset switches)
@@ -840,7 +875,16 @@ export function snapshotPreset(name) {
 	return out;
 }
 
+/** tpenv-v1: the project's looks file (tpenvProject.js registers it after boot): saved presets live in
+ * global.tpenv now, not in `envpreset:` records @type {{save: (name: string, payload: any) => Promise<any>, remove: (name: string) => Promise<any>} | null} */
+let projectLooksApi = null;
+/** @param {typeof projectLooksApi} api */
+export function registerProjectLooks(api) {
+	projectLooksApi = api;
+}
+
 export async function loadEnvPresets() {
+	if (projectLooksApi) return; // tpenv-v1: tpenvProject publishes the list from global.tpenv
 	try {
 		const keys = await idbKeys();
 		const names = keys.filter((/** @type {any} */ key) => String(key).startsWith(PRESET_KEY));
@@ -858,14 +902,18 @@ export async function loadEnvPresets() {
 /** @param {string} name */
 export async function saveEnvPreset(name) {
 	const payload = snapshotPreset(name);
-	await idbPut(PRESET_KEY + name, payload);
-	await loadEnvPresets();
+	if (projectLooksApi) await projectLooksApi.save(name, payload);
+	else {
+		await idbPut(PRESET_KEY + name, payload);
+		await loadEnvPresets();
+	}
 	broadcastEnvPresets();
 	return payload;
 }
 
 /** @param {string} name */
 export async function deleteEnvPreset(name) {
+	if (projectLooksApi) await projectLooksApi.remove(name);
 	await idbDelete(PRESET_KEY + name);
 	await loadEnvPresets();
 	broadcastEnvPresets();
@@ -894,7 +942,12 @@ export function broadcastEnvPresets() {
 /** receiver side @param {any} data */
 export function applyRemoteEnvPresets(data) {
 	if (!data?.from) return;
-	peerEnvPresets.update((map) => ({ ...map, [data.from]: data.presets ?? [] }));
+	// tpenv-v1: a peer's library is data: each row validated, at most MAX_LOOKS
+	const rows = (Array.isArray(data.presets) ? data.presets : [])
+		.slice(0, MAX_LOOKS)
+		.map((/** @type {any} */ row) => ({ name: lookNameOf(row?.name), payload: sanitizePayload(row?.payload) }))
+		.filter((/** @type {any} */ row) => row.name && row.payload);
+	peerEnvPresets.update((map) => ({ ...map, [data.from]: rows }));
 }
 
 /** drop a disconnected peer's library @param {string} peerId */
@@ -913,11 +966,16 @@ export function exportEnvPreset(payload) {
 
 /** Import a payload JSON: saves it under its label and applies it @param {string} json */
 export async function importEnvPreset(json) {
-	const payload = JSON.parse(json);
-	if (!payload || typeof payload !== 'object' || !payload.background) throw new Error('not an environment preset');
+	const raw = JSON.parse(json);
+	// tpenv-v1: a file from outside is data: known keys, finite numbers, short strings
+	const payload = raw && typeof raw === 'object' && raw.background ? sanitizePayload(raw) : null;
+	if (!payload || !payload.background) throw new Error('not an environment preset');
 	payload.label = payload.label || 'Imported';
-	await idbPut(PRESET_KEY + payload.label, payload);
-	await loadEnvPresets();
+	if (projectLooksApi) await projectLooksApi.save(payload.label, payload);
+	else {
+		await idbPut(PRESET_KEY + payload.label, payload);
+		await loadEnvPresets();
+	}
 	applyCustomPreset(payload);
 	return payload;
 }
@@ -935,6 +993,7 @@ export function applyRemoteEnvironment(data) {
 		lights: data.lights ?? [],
 		...(lodBiasOf(data) !== 1 ? { lodBias: lodBiasOf(data) } : {}),
 		...(shadowLevelOf(data.shadowLevel) !== 'basic' ? { shadowLevel: shadowLevelOf(data.shadowLevel) } : {}),
+		...(looksOf(data) ? { looks: looksOf(data) } : {}),
 		changedAt: data.changedAt
 	});
 	applyEnvironment();
@@ -1053,7 +1112,8 @@ export function environmentSnapshot() {
 		!state.customPreset &&
 		!(state.lights ?? []).length &&
 		lodBiasOf(state) === 1 &&
-		shadowLevelOf(state.shadowLevel) === 'basic';
+		shadowLevelOf(state.shadowLevel) === 'basic' &&
+		!looksOf(state);
 	if (stock) return null;
 	return {
 		preset: state.preset,
@@ -1062,6 +1122,7 @@ export function environmentSnapshot() {
 		lights: state.lights ?? [],
 		...(lodBiasOf(state) !== 1 ? { lodBias: lodBiasOf(state) } : {}),
 		...(shadowLevelOf(state.shadowLevel) !== 'basic' ? { shadowLevel: shadowLevelOf(state.shadowLevel) } : {}),
+		...(looksOf(state) ? { looks: looksOf(state) } : {}),
 		changedAt: state.changedAt ?? 0
 	};
 }
@@ -1083,9 +1144,10 @@ export function environmentRestore(payload, replicate = false) {
 				lights: payload.lights ?? [],
 				...(lodBiasOf(payload) !== 1 ? { lodBias: lodBiasOf(payload) } : {}),
 				...(shadowLevelOf(payload.shadowLevel) !== 'basic' ? { shadowLevel: shadowLevelOf(payload.shadowLevel) } : {}),
+				...(looksOf(payload) ? { looks: looksOf(payload) } : {}),
 				changedAt: sessionNow()
 			}
-		: { ...DEFAULT_STATE, changedAt: sessionNow() };
+		: { ...defaultState(), ...(looksOf(payload) ? { looks: looksOf(payload) } : {}), changedAt: sessionNow() };
 	environment.set(state);
 	applyEnvironment();
 	if (!replicate) return;

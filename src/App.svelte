@@ -387,6 +387,8 @@ import { startMusicToolbox } from './lib/musicToolbox'
     startHandModels()
     loadUserModules()
     startEnvironment()
+    // tpenv-v1: the project's looks file (global.tpenv) after boot, lazily (it reads the Explorer library)
+    setTimeout(() => import('$lib/tpenvProject.js').then((m) => m.startProjectTpenv()).catch((err) => console.warn('[tpenv] project looks unavailable', err)), 0)
     startSceneMusic()
     startSceneBounds()
     startShortcuts()

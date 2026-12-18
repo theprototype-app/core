@@ -155,6 +155,7 @@ h.run(async () => {
 		check(false, 'a built app (build/play.html + the vite manifest) is beside the suite');
 		process.exit(1);
 	}
+	if (!(await h.servedIsLocalBuild(ROOT))) h.fixtureMissing('the served app is not the build beside this tree (its chunk names cannot be checked)');
 	check(
 		!!files.app && !!files.acorn,
 		`the build names the behaviours chunk (${files.app}) and acorn's (${files.acorn})`

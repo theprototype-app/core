@@ -500,7 +500,28 @@ import { startMusicToolbox } from './lib/musicToolbox'
       import('./lib/explorerDrop').then((m) => m.dropExplorerItem(JSON.parse(explorerPayload), event.clientX, event.clientY))
       return
     }
-    const files = [...(event.dataTransfer?.files ?? [])]
+    routeDroppedFiles([...(event.dataTransfer?.files ?? [])], event.clientX, event.clientY)
+  }
+
+  // plan 81: Ctrl/Cmd+V of a picture or file over the 3D view / Explorer = the same as dropping it there
+  function handlePaste(event) {
+    // the clipboard is only readable inside the event: take the files out now
+    let files = Array.from(event.clipboardData?.files ?? [])
+    if (!files.length) files = Array.from(event.clipboardData?.items ?? []).map((i) => (i.kind === 'file' ? i.getAsFile() : null)).filter(Boolean)
+    if (!files.length) return
+    // a paste into a text field (the chat box has its own) stays the field's
+    const el = document.activeElement
+    if (el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable)) return
+    event.preventDefault()
+    pasteFiles(files)
+  }
+  // the Add menu's Paste row (phones, Quest) sends its files here too
+  function pasteFiles(files) {
+    void import('$lib/clipboardPaste').then((m) => m.routePastedFiles(files, routeDroppedFiles))
+  }
+
+  // the viewport drop router: a drop and a paste both end here
+  function routeDroppedFiles(files, clientX, clientY) {
     if (files.length === 0) return
     const skipped = []
     const modelExt = /\.(glb|gltf|obj|stl|fbx|vrm)$/
@@ -511,7 +532,7 @@ import { startMusicToolbox } from './lib/musicToolbox'
     // 57 M1: animation clip files go to the Explorer (converted to .tpanim) and onto the rig under the cursor
     const clipExt = /\.(tpanim|vrma|bvh)$/i
     const clipFiles = files.filter((file) => clipExt.test(file.name))
-    if (clipFiles.length) import('./lib/explorerDrop').then((m) => m.dropClipFiles(clipFiles, event.clientX, event.clientY))
+    if (clipFiles.length) import('./lib/explorerDrop').then((m) => m.dropClipFiles(clipFiles, clientX, clientY))
     // 60 Q5: a drop of nothing but images is not a model's companions — they used to be
     // dropped silently. Ask what they are for: a reference image to build over, or the Explorer.
     const imageExt = /\.(png|jpe?g|webp|bmp|gif)$/i
@@ -522,7 +543,6 @@ import { startMusicToolbox } from './lib/musicToolbox'
     // 59 T1/T7b: ONE model file may be a new version of an object (its own export back from a tool,
     // or dropped onto the selected object) — modelDrop asks; several are always new objects
     const models = files.filter((file) => modelExt.test(file.name.toLowerCase()))
-    const { clientX, clientY } = event
     // 102: Gaussian splats (.ply / .spz / .splat) go to the Explorer through the splat gate, then into the scene
     const splatExt = /\.(ply|spz|splat)$/i
     const splatFiles = files.filter((file) => splatExt.test(file.name))
@@ -543,7 +563,7 @@ import { startMusicToolbox } from './lib/musicToolbox'
   }
 </script>
 
-<svelte:window on:dragover|preventDefault on:drop|preventDefault={handleDrop} />
+<svelte:window on:dragover|preventDefault on:drop|preventDefault={handleDrop} on:paste={handlePaste} on:tp-paste-files={(e) => pasteFiles(e.detail)} />
 <!-- 53 A3: FIRST in the document, so it is the first thing Tab reaches -->
 <KeyboardNav />
 

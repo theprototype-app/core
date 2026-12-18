@@ -38,12 +38,12 @@ const webgpuLike = {
 };
 
 describe('render seam compileAsync (101 L1a)', () => {
-	it('COUNTERFACTUAL: the raw WebGPU-style compile freezes the LOD pass', async () => {
+	it('even a raw compile cannot freeze the LOD pass: lod.js closes its own open bracket', async () => {
 		const { scene, passes } = lodScene();
 		await webgpuLike.compileAsync(new THREE.Group(), cam, scene);
 		const before = passes();
 		for (let i = 0; i < 3; i++) frame(scene);
-		expect(passes() - before).toBe(0); // every frame reads as nested: LOD never swaps again
+		expect(passes() - before).toBe(3);
 	});
 
 	it('through the seam the bracket is closed and the LOD pass runs every frame', async () => {

@@ -16,7 +16,7 @@ hand, see its header); `gpu` `local` `software` `built` `built-also` `built-serv
 `lock.json`; `quarantine` has a check in `quarantine.json`; `host-skip:<platform>` and
 `host-only:<platform>` come from `battery-host-skip.json`. No tag: an ordinary battery suite.
 
-1473 suites.
+1474 suites.
 
 ## a11y (5)
 a11y-axe: THE AXE GATE. axe-core (via @axe-core/playwright) over...
@@ -1120,8 +1120,9 @@ splats [quarantine]: GAUSSIAN SPLATS: a captured scene (.ply /.spz /.splat)...
 splats-compat [exclude]: GAUSSIAN SPLATS, the SAVE FILE across versions
 splats-reduce: GAUSSIAN SPLATS: REDUCE TO FIT
 
-## sprite2d (4)
+## sprite2d (5)
 sprite2d [optional]: SPRITES, FLIPBOOKS, 2D LAYERS
+sprite2d-batch [gpu]: SPRITES SHARING ONE SHEET ARE ONE DRAW...
 sprite2d-compat [compat optional]: SPRITES CHANGE NOTHING THEY ARE NOT IN, AND A 2D SCENE...
 sprite2d-flat [gpu]: THE FLAT 2D VIEW AND ITS TOOLBAR
 sprite2d-late: a LATE JOINER gets the 2D scene through the full-state...

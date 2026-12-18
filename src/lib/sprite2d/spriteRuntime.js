@@ -20,6 +20,9 @@ import {
 	follow2dStep
 } from './spriteCore.js';
 import { validVec } from '../cameraRig.js';
+import { startSpriteBatch, spriteBatchStats } from './spriteBatch.js';
+
+export { setSpriteBatching, spriteBatchStats } from './spriteBatch.js';
 
 // 64-2d (D4 wave 1): HOW SPRITES AND 2D LAYERS LOOK, on every peer. A LEAF: three, two leaf
 // stores, the session clock and the pure core — no history, no peers (spriteActions.js is the
@@ -436,6 +439,8 @@ export function tickSprites2d(root, camera, renderer) {
 	inXR = !!renderer?.xr?.isPresenting;
 	collect(root);
 	if (!sprites.length && !layers.length) return;
+	// sprites-one-draw: sprites sharing a sheet draw as one instanced call (spriteBatch.js)
+	if (sprites.length) startSpriteBatch(() => sprites);
 	const now = spriteClock();
 	for (const object of sprites) {
 		try {
@@ -462,6 +467,7 @@ export function sprite2dDebug() {
 		layers: layers.length,
 		ortho: !!viewCamera?.isOrthographicCamera,
 		xr: inXR,
+		batch: spriteBatchStats(),
 		playing: [...playback.entries()].map(([uuid, p]) => ({ uuid, ...p }))
 	};
 }

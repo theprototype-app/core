@@ -70,6 +70,18 @@ h.run(async () => {
 	);
 	const e = await eye(page);
 	h.check(Math.abs(e[1] - 11.7) < 0.1, `3.3 the eye is 1.7 m above the tower top (${e.map((v) => v.toFixed(2)).join(', ')})`);
+
+	console.log('\n=== 4. off the edge of the tower ===');
+	await stand(page, [49, 11.7, 0]);
+	await h.eventually(
+		() => walker(page),
+		(s) => s && s.grounded && s.ground > 9.9 && s.ground < 10.1,
+		'4.1 a fall from the tower puts the player back on the tower top (the Tower pad)',
+		20000
+	);
+	const back = await eye(page);
+	h.check(Math.abs(back[0] - 40) < 1.5 && Math.abs(back[2] - 4) < 1.5, `4.2 at the Tower pad (${back.map((v) => v.toFixed(2)).join(', ')})`);
+	h.check((await level(page)) === 'tower-top', '4.3 still on the tower-top level');
 	await h.leavePlay(A);
 	await h.finish(browser);
 });

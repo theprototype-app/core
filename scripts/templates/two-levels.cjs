@@ -2,8 +2,22 @@
 // checkpoint on the way, a kept score and a loading screen. One file per template (34 R4 A3); authored by
 // scripts/author-templates.cjs (the def schema is the comment block at its top); the table is ./index.cjs.
 
-const { gray } = require('./_builders.cjs');
+const { gray, graphBuilder } = require('./_builders.cjs');
 const { walkGraph } = require('./_level-kit.cjs');
+
+/** the walker, and the way back from a fall: the tower top has no rail and the ground below has no way up, so
+ * walking into the catch volume on the ground puts THIS player back at their checkpoint (the Tower pad) */
+function sceneGraph() {
+	const g = graphBuilder();
+	const walk = walkGraph().nodes[0];
+	g.N('walk', 'charcontroller', walk.data.label, 40, 40, { mode: walk.data.mode, speed: walk.data.speed, jumpHeight: walk.data.jumpHeight, eyeHeight: walk.data.eyeHeight, gravity: walk.data.gravity });
+	g.N('catchsel', 'objectselector', 'Fall catch', 40, 180, { selected: 'Fall catch' });
+	g.N('fell', 'onenter', 'Fell off the tower', 40, 280, { who: 'player', perPlayer: true });
+	g.E('fell', 'catchsel');
+	g.N('back', 'kit-levels-respawn', 'Back to checkpoint', 320, 280, {});
+	g.E('fell', 'back', 'trigger');
+	return g.done();
+}
 
 module.exports = {
 	kind: 'template',
@@ -27,7 +41,9 @@ module.exports = {
 		{ type: 'box', name: 'Tower top', color: gray.accent, size: [12, 0.5, 12], pos: [40, 9.75, 0], physics: { mode: 'static' } },
 		{ type: 'cylinder', name: 'Tower', color: gray.wall, r: 4, h: 9.5, pos: [40, 4.75, 0], physics: { mode: 'static' } },
 		{ type: 'checkpoint', name: 'Tower pad', pos: [40, 10, 4], checkpoint: { show: false } },
-		{ type: 'portal', name: 'Back down', pos: [40, 10, -4], portal: { level: 'courtyard', transition: 'fade' } }
+		{ type: 'portal', name: 'Back down', pos: [40, 10, -4], portal: { level: 'courtyard', transition: 'fade' } },
+		// unseen and click-through: the ground around the foot of the tower
+		{ type: 'box', name: 'Fall catch', color: gray.floor, opacity: 0, pick: 'through', shadow: false, size: [36, 1.2, 36], pos: [40, 0.6, 0], physics: { mode: 'static', sensor: true } }
 	],
 	physics: {
 		play: { spawn: { position: [0, 0, 11], yaw: 0 } },
@@ -44,6 +60,6 @@ module.exports = {
 	// 78-int (device-lab A5): the player WALKS: a Character Controller (walk) stands them on the tower top after the
 	// portal hop. Without it walk mode is the eye-height pin over the ground plane (1.64 holds the default walker
 	// back), which put the player inside the tower. All-static, so Play starts its world by itself (78 F11).
-	graphs: { scene: walkGraph() },
+	graphs: { scene: sceneGraph() },
 	view: { pos: [16, 12, 22], target: [6, 1, -2] }
 };

@@ -38,11 +38,11 @@ vi.mock('../../src/lib/idb.js', () => ({ idbGet: async () => null, idbPut: async
 /** peers standing in another scene than ours (a pushed file is scene content) @type {Set<string>} */
 const away = new Set();
 const rooms = writable({});
-vi.mock('../../src/lib/peerScenes.js', () => ({ peerScenes: rooms, sameRoomOrUnknown: (/** @type {string} */ id) => !away.has(id) }));
-vi.mock('../../src/lib/levels.js', () => ({ currentLevel: writable(null) }));
 
 const { peers } = await import('../../src/stores/appStore.js');
 const share = await import('../../src/lib/assetShare.js');
+// peerHandler's registration: a push goes to peers in our scene, re-asked when the rooms change
+share.setPushGate((id) => !away.has(id), [rooms]);
 const { transfers } = await import('../../src/lib/transferLedger.js');
 
 /** @param {number} chunks @param {number} seed */

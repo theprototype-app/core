@@ -15,8 +15,6 @@ import {
 } from './explorer';
 import { projectManifest, isSyntheticId, itemRowLive } from './projectManifest';
 import { idbGet, idbPut } from './idb';
-import { peerScenes, sameRoomOrUnknown } from './peerScenes';
-import { currentLevel } from './levels';
 import {
 	beginTransfer,
 	activateTransfer,
@@ -212,7 +210,6 @@ export async function sendAsset(hash) {
 		return;
 	}
 	const conns = Object.entries(peer.connections ?? {});
-	watchPushRooms();
 	for (const [peerId, conn] of conns) {
 		// a pushed file is scene content: it goes only to a peer that can see our scene, asked again
 		// before every slice and whenever the rooms or our privacy change (`recheckSends`)
@@ -222,18 +219,20 @@ export async function sendAsset(hash) {
 	}
 }
 
-/** May a pushed scene file go to this peer: it stands in our scene (or nobody said otherwise) and we are
- * not private. @param {string} peerId */
-function pushAllowed(peerId) {
-	return sameRoomOrUnknown(peerId);
-}
+/** May a pushed scene file go to this peer (it stands in our scene, we are not private): registered by
+ * peerHandler, which holds the rooms (a static import of them here closes an import cycle).
+ * @type {(peerId: string) => boolean} */
+let pushAllowed = () => true;
 
-let watchingRooms = false;
-/** A peer leaving our scene, or us going private, stops the pushes to it at once. */
-function watchPushRooms() {
-	if (watchingRooms) return;
-	watchingRooms = true;
-	for (const store of [peerScenes, currentLevel]) /** @type {any} */ (store).subscribe(() => recheckSends());
+/**
+ * Register the room check pushes ask, and the stores whose change re-asks it for the pushes running now
+ * (a peer leaving our scene stops its push at once; going private reaches them through sessionVolumes'
+ * watch and the sends' own checks).
+ * @param {(peerId: string) => boolean} gate @param {any[]} [stores]
+ */
+export function setPushGate(gate, stores = []) {
+	pushAllowed = gate;
+	for (const store of stores) store.subscribe(() => recheckSends());
 }
 
 /** @type {Set<string>} hashes already asked for (one ask per session) */

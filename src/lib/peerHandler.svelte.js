@@ -74,7 +74,7 @@ import { createDialBackQueue } from '$lib/dialBackQueue'; // scatter-sync: room 
 import { noteWire } from '$lib/sceneBudget';
 import { applyAnnotation, applyAnnotationsSnapshot, sendAnnotations } from '$lib/annotationsHandler';
 import { applyPing } from '$lib/ping';
-import { applyAssetFile, applyAssetThumb, applyAssetStart, applyAssetChunk, applyAssetMissing } from '$lib/assetShare';
+import { applyAssetFile, applyAssetThumb, applyAssetStart, applyAssetChunk, applyAssetMissing, setPushGate } from '$lib/assetShare';
 import { applyRemoteCameraPreview, clearPeerPreview, sendCameraPreviewState } from '$lib/cameraPreview';
 // 21-F3: play-mode PRESENCE, the campreview shape — a tiny per-peer message, a reply
 // riding the getmodulestate request, and a drop on disconnect (golden rule 3).
@@ -250,6 +250,8 @@ const photoModeLazy = lazyOnce(() => import('$lib/photo/photoMode.js'));
 const scenePrivacyLazy = lazyOnce(() => import('$lib/scenePrivacy'));
 const hostRelayLazy = lazyOnce(() => import('$lib/agent/hostRelay.js'));
 const levelsLazy = lazyOnce(() => import('$lib/levels'));
+// a pushed scene file goes only to peers in our scene (assetShare asks this per peer and per slice)
+setPushGate(sameRoomOrUnknown, [peerScenes]);
 // through sessionVolumesNow: the leave / close paths unmount via sessionVolumesMod, so a module first loaded by a
 // message must land there too (else leaving a session keeps the guest's volume mounted)
 const sessionVolumesLazy = lazyOnce(() => sessionVolumesNow());

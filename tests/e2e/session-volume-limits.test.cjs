@@ -268,6 +268,38 @@ h.run(async () => {
 	h.check(keptRow?.state === 'done', `the host send to that guest finished (${JSON.stringify(keptRow)})`);
 	await holdBuffer(H, G.id, false);
 
+	// ---- a pushed scene file goes only to guests in the host's scene, and stops when one leaves ---------
+	// G stands elsewhere since the section above; G2 is in the host's scene and reads slowly.
+	const push = (hash) => H.page.evaluate((hash) => window.__tp.test.v1.assetShare.sendAsset(hash), hash);
+	const inRows = (p, name) =>
+		p.page.evaluate((name) => {
+			let t;
+			window.__tp.test.v1.transferLedger.transfers.subscribe((v) => (t = v))();
+			return t.filter((x) => x.dir === 'in' && x.name === name).map((x) => ({ state: x.state, error: x.error ?? null }));
+		}, name);
+	// a push also lists the file as shared, which a guest would download by itself: only pushes here
+	for (const p of [G, G2]) await p.page.evaluate(() => window.__tp.test.v1.sharedLibrary.autoDownload.set(false));
+	// G already has a big.bin row from the repeats section: count only what comes from here on
+	const gBefore = (await inRows(G, 'big.bin')).length;
+	h.check(await holdBuffer(H, G2.id, true), 'premise: G2 reads slowly');
+	const pushing = push(fixture.big);
+	await h.eventually(() => runningOut(H), (a) => a.includes(G2.id), 'premise: a push to G2 is running', 30000);
+	const t2 = Date.now();
+	await raw(G2, H.id, { type: 'atscene', peerId: G2.id, scene: 'Somewhere else', hash: '', at: t + 3e12 });
+	await h.eventually(() => lastRow(H, 'out', G2.id, 'big.bin'), (r) => r?.state === 'failed', 'the push to the guest who left the scene stops', 15000);
+	const pushStopMs = Date.now() - t2;
+	h.check(pushStopMs < 10000, `...at once, while it still reads slowly (${pushStopMs} ms)`);
+	await h.eventually(() => inRows(G2, 'big.bin'), (r) => r.at(-1)?.error === 'Stopped by the sender', 'that guest drops the partial push and reads "Stopped by the sender"', 15000);
+	await holdBuffer(H, G2.id, false);
+	await Promise.race([pushing, new Promise((r) => setTimeout(r, 30000))]);
+	h.check((await inRows(G, 'big.bin')).length === gBefore, 'a guest standing elsewhere gets no push at all');
+	// back in the host's scene, a push arrives whole
+	await raw(G2, H.id, { type: 'atscene', peerId: G2.id, scene: hostScene, hash: '', at: t + 4e12 });
+	await H.page.waitForTimeout(1000);
+	await push(fixture.big);
+	await h.eventually(() => inRows(G2, 'big.bin'), (r) => r.at(-1)?.state === 'done', 'a guest in the host\'s scene gets the whole pushed file', 60000);
+	h.check((await inRows(G, 'big.bin')).length === gBefore, '...and the guest elsewhere still nothing');
+
 	const errs = [...(await h.pageErrors(H)), ...(await h.pageErrors(G)), ...(await h.pageErrors(G2))];
 	h.check(errs.length === 0, `no page errors (${JSON.stringify(errs)})`);
 	await h.finish(browser);

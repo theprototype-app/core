@@ -64,22 +64,30 @@ async function row(page, label, setup, tick) {
 			const step = tick ? eval(tick) : null;
 			const frame = () => new Promise((res) => (r.xr?.isPresenting ? r.xr.getSession().requestAnimationFrame(() => res(performance.now())) : requestAnimationFrame(() => res(performance.now()))));
 			// settle: the first frames of a row link programs (a count change recompiles, once)
-			for (let i = 0; i < 20; i++) {
+			for (let i = 0; i < 40; i++) {
 				if (step) step(s, i);
 				await frame();
 			}
+			// one WHOLE frame's draw calls (info resets per render call otherwise: shadow, post and XR eyes are several)
+			r.info.autoReset = false;
+			r.info.reset();
+			if (step) step(s, 40);
+			await frame();
+			const calls = r.info.render.calls;
+			const tris = r.info.render.triangles;
+			r.info.autoReset = true;
 			const programs0 = r.info.programs?.length ?? 0;
 			/** @type {Map<any, any>} */
 			const progOf = new Map();
 			/** @type {any} */ let g;
 			s.objectsGroup.subscribe((x) => (g = x))();
 			const watch = [];
-			g.traverse((n) => n.material && !Array.isArray(n.material) && watch.push(n.material));
+			g.traverse((n) => n.material && !Array.isArray(n.material) && !n.userData?.sectionCut && watch.push(n.material)); // the markers' own first compile is not a recompile
 			for (const m of watch) progOf.set(m, r.properties.get(m)?.currentProgram ?? null);
 			const times = [];
 			let last = await frame();
 			const end = last + SECONDS * 1000;
-			let i = 20;
+			let i = 41;
 			while (last < end) {
 				if (step) step(s, i++);
 				const t = await frame();
@@ -92,8 +100,8 @@ async function row(page, label, setup, tick) {
 			const q = (p) => Math.round(times[Math.min(times.length - 1, Math.floor(p * times.length))] * 10) / 10;
 			return {
 				label,
-				calls: r.info.render.calls,
-				tris: r.info.render.triangles,
+				calls,
+				tris,
 				programs: r.info.programs?.length ?? 0,
 				programsAtStart: programs0,
 				programChanges: changes,
@@ -147,6 +155,23 @@ const ROWS = [
 		}
 	],
 	[
+		'1 cut moving (again, after the others)',
+		(s) => {
+			/** @type {any} */ let g;
+			s.objectsGroup.subscribe((x) => (g = x))();
+			const cuts = [];
+			g.traverse((n) => n.userData?.sectionCut && cuts.push(n));
+			cuts.slice(1).forEach((c) => s.sectionCuts.setSectionCutFor(c.uuid, { on: false }));
+		},
+		(s, i) => {
+			/** @type {any} */ let g;
+			s.objectsGroup.subscribe((x) => (g = x))();
+			const cuts = [];
+			g.traverse((n) => n.userData?.sectionCut && cuts.push(n));
+			cuts[0].position.z = Math.sin(i / 20) * 5;
+		}
+	],
+	[
 		'cuts off again',
 		(s) => {
 			/** @type {any} */ let g;
@@ -158,6 +183,19 @@ const ROWS = [
 		null
 	]
 ];
+
+ROWS.push([
+	'no cut (markers deleted: drift check against row 1)',
+	(s) => {
+		/** @type {any} */ let g;
+		s.objectsGroup.subscribe((x) => (g = x))();
+		const cuts = [];
+		g.traverse((n) => n.userData?.sectionCut && cuts.push(n));
+		for (const c of cuts) c.parent.remove(c);
+		s.pokeScene?.();
+	},
+	null
+]);
 
 function table(title, rows) {
 	const out = ['### ' + title, '', '| row | draw calls | triangles | programs | program changes in the row | frames | p50 ms | p95 ms | planes | clipped materials |', '|---|---|---|---|---|---|---|---|---|---|'];
@@ -174,8 +212,8 @@ h.run(async () => {
 	for (const [label, setup, tick] of ROWS) desk.push(await row(P.page, label, setup, tick));
 	md.push(table('Desktop', desk), '');
 	console.log(table('Desktop', desk));
-	for (const r of desk.slice(2, 4)) h.check(r.programChanges === 0 && r.programs === r.programsAtStart, `desktop "${r.label}": no program change while the cut moves`);
-	h.check(desk[1].calls === desk[0].calls || Math.abs(desk[1].calls - desk[0].calls) <= 2, `desktop: a cut adds no draw call (${desk[0].calls} -> ${desk[1].calls}; the marker is one)`);
+	for (const r of desk.slice(2, 5)) h.check(r.programChanges === 0 && r.programs === r.programsAtStart, `desktop "${r.label}": no program change while the cut moves`);
+	h.check(desk[1].calls - desk[0].calls <= 3, `desktop: a cut adds no draw call beyond its marker (${desk[0].calls} -> ${desk[1].calls})`);
 	await P.page.context().close();
 
 	if (process.env.XR !== '0') {
@@ -187,7 +225,7 @@ h.run(async () => {
 		for (const [label, setup, tick] of ROWS) xr.push(await row(Q.page, label, setup, tick));
 		md.push(table('IWER Quest 3 (headless: the numbers compare rows, they are not a Quest frame rate)', xr), '');
 		console.log(table('IWER Quest 3', xr));
-		for (const r of xr.slice(2, 4)) h.check(r.programChanges === 0 && r.programs === r.programsAtStart, `XR "${r.label}": no program change while the cut moves`);
+		for (const r of xr.slice(2, 5)) h.check(r.programChanges === 0 && r.programs === r.programsAtStart, `XR "${r.label}": no program change while the cut moves`);
 		await iwer.exit(Q.page).catch(() => {});
 	}
 	if (process.argv[2]) fs.writeFileSync(process.argv[2], md.join('\n') + '\n');

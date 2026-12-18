@@ -742,6 +742,16 @@ export function commitEnvironment(state) {
 	});
 }
 
+/** tpenv-v1: a received / loaded custom look (wire, .tpscene, autosave) through the .tpenv sanitizer @param {any} v */
+export function customPresetOf(v) {
+	return v == null ? null : sanitizePayload(v, 'customPreset');
+}
+
+/** tpenv-v1: received / loaded extra lights, validated the same way (known kinds, at most MAX_LIGHTS) @param {any} v */
+export function lightsOf(v) {
+	return Array.isArray(v) ? (sanitizePayload({ lights: v })?.lights ?? []) : [];
+}
+
 /** tpenv-v1: the scene's named looks, validated (a received state is data) or undefined when none @param {any} state */
 export function looksOf(state) {
 	const looks = sanitizeLooks(state?.looks);
@@ -1082,8 +1092,8 @@ export function applyRemoteEnvironment(data) {
 	environment.set({
 		preset: data.preset,
 		exposure: data.exposure ?? 1,
-		customPreset: data.customPreset ?? null,
-		lights: data.lights ?? [],
+		customPreset: customPresetOf(data.customPreset),
+		lights: lightsOf(data.lights),
 		...(lodBiasOf(data) !== 1 ? { lodBias: lodBiasOf(data) } : {}),
 		...(shadowLevelOf(data.shadowLevel) !== 'basic' ? { shadowLevel: shadowLevelOf(data.shadowLevel) } : {}),
 		...(looksOf(data) ? { looks: looksOf(data) } : {}),
@@ -1233,8 +1243,8 @@ export function environmentRestore(payload, replicate = false) {
 		? {
 				preset: payload.preset,
 				exposure: payload.exposure ?? 1,
-				customPreset: payload.customPreset ?? null,
-				lights: payload.lights ?? [],
+				customPreset: customPresetOf(payload.customPreset),
+				lights: lightsOf(payload.lights),
 				...(lodBiasOf(payload) !== 1 ? { lodBias: lodBiasOf(payload) } : {}),
 				...(shadowLevelOf(payload.shadowLevel) !== 'basic' ? { shadowLevel: shadowLevelOf(payload.shadowLevel) } : {}),
 				...(looksOf(payload) ? { looks: looksOf(payload) } : {}),

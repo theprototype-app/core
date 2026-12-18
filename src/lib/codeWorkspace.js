@@ -33,6 +33,7 @@ import { recordFlowNodesEntry } from './flowGraphs';
 import { safeStorage } from './safeStorage';
 import { serializeTpenv, parseTpenv, lookFromState, stateFromLook, sceneTpenvName } from './tpenvCore.js'; // tpenv-v1
 import { flowHolderOf, heldByOther, nameOf } from './lockHeld'; // 80a K4
+import { isViewer } from './objectPermissions'; // tpenv-v1: a viewer's scene look save stays local-only (none)
 import { graphToText, textToGraph } from './graphText';
 import {
 	findTab,
@@ -582,6 +583,11 @@ export async function sceneLooksText() {
  * @param {string} id @param {CodeTab} tab @param {{quiet?: boolean}} opts
  */
 async function saveSceneLooks(id, tab, opts) {
+	// the scene's look is scene data: a viewer's save neither applies here nor goes out (the other scene edits' rule)
+	if (isViewer()) {
+		if (!opts.quiet) showToast('View only: the scene look can be changed by editors (ask the host for editor access)');
+		return { ok: false };
+	}
 	const parsed = parseTpenv(tab.code);
 	if (!parsed.ok) {
 		const error = { message: parsed.problems[0] ?? 'not a looks file', line: 1 };

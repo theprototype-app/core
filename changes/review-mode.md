@@ -1,0 +1,2 @@
+- **Resolve a note thread**: the note card has Resolve and Reopen, and says who resolved it. The Notes drawer has an Open / Resolved / All switch that also picks which pins show in the scene and which notes the card's arrows step through (this device only). Resolving rides the note like a reply, is one undo step and reaches people who join later; notes saved before this load as Open.
+- **Notes in a saved scene work with nobody connected**: open it, read the notes, answer and resolve them; the save keeps it all.

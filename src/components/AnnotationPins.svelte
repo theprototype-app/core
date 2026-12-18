@@ -6,6 +6,7 @@
 	import {
 		annotations,
 		notePinFilter,
+		noteStatusFilter,
 		pinsGroup,
 		showNotePins,
 		noteMarkers,
@@ -17,6 +18,7 @@
 		shadeHex,
 		DEFAULT_NOTE_COLOR
 	} from '$lib/annotationsHandler'
+	import { matchesNoteFilter } from '$lib/noteReplies'
 	import { objectsGroup, globalScene, isVRMode } from '../stores/sceneStore'
 
 	// In-scene note pins — the VR path. Each pin group re-anchors to its object
@@ -102,7 +104,8 @@
 	const numberBase = new THREE.MeshBasicMaterial({ depthTest: false, transparent: true })
 
 	// 102b-play: the play app pins only the notes shown to visitors (notePinFilter); the editor pins all
-	$: pinned = $notePinFilter ? $annotations.filter($notePinFilter) : $annotations
+	// review-mode (a): in the editor the Open / Resolved / All switch picks which pins show (numbers stay global)
+	$: pinned = $notePinFilter ? $annotations.filter($notePinFilter) : $noteStatusFilter === 'all' ? $annotations : $annotations.filter(matchesNoteFilter($noteStatusFilter))
 
 	const fillOf = (a: any) => a.color || DEFAULT_NOTE_COLOR
 

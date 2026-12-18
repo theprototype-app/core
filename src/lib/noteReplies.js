@@ -93,3 +93,29 @@ export function changedReplyIds(a, b) {
 	for (const id of new Set([...ka.keys(), ...kb.keys()])) if ((ka.get(id) ?? null) !== (kb.get(id) ?? null)) out.add(id);
 	return out;
 }
+
+// ---- review-mode (a): a thread is OPEN or RESOLVED --------------------------------------------------------------
+// `resolved` = `{by, ts}` (who resolved it, when) and is PRESENT ONLY WHEN RESOLVED: an open note is byte-identical
+// to before, an old save or an old peer's copy (no field) loads as Open. It rides the note's ordinary `annotation`
+// set (latest-wins on the note's own fields, the replies still merge per reply), so no new message.
+
+/** the Notes drawer's and the pins' filter, in the order the switch shows them */
+export const NOTE_FILTERS = /** @type {const} */ (['all', 'open', 'resolved']);
+
+/** @param {any} v @returns {{by: string, ts: number} | null} */
+export function normalizeResolved(v) {
+	if (!v || typeof v !== 'object' || typeof v.by !== 'string') return null;
+	return { by: v.by.slice(0, 80), ts: Number.isFinite(v.ts) ? v.ts : 0 };
+}
+
+/** @param {any} note */
+export const isResolved = (note) => !!normalizeResolved(note?.resolved);
+
+/** a stored / typed filter name, anything else is All @param {any} v @returns {'all' | 'open' | 'resolved'} */
+export const noteFilterOf = (v) => (NOTE_FILTERS.includes(v) ? v : 'all');
+
+/** a predicate for list.filter @param {any} filter */
+export function matchesNoteFilter(filter) {
+	const f = noteFilterOf(filter);
+	return (/** @type {any} */ note) => f === 'all' || (f === 'resolved') === isResolved(note);
+}

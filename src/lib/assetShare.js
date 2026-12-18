@@ -592,10 +592,12 @@ let sending = 0;
 /** Wait for the send buffer to drain enough. Resolves immediately when the channel does
  * not expose one (a stubbed conn in a test, a future transport).
  * @param {any} conn */
-async function pace(conn) {
+async function pace(conn, stopped = () => false) {
 	const ch = conn?.dataChannel;
 	if (!ch || typeof ch.bufferedAmount !== 'number') return;
 	for (let i = 0; ch.bufferedAmount > BUFFER_HIGH; i++) {
+		// a send stopped while it waits on a full buffer ends now, not after the wait
+		if (stopped()) return;
 		if (i >= 2400) throw new Error('the receiver stopped reading');
 		await new Promise((r) => setTimeout(r, 25));
 	}
@@ -612,12 +614,26 @@ async function sendSliced(conn, item, blob, peerId, allow) {
 	const size = blob.size;
 	const stopKey = peerId + ' ' + item.hash;
 	stoppedSends.delete(stopKey);
+	revokedSends.delete(stopKey);
 	runningSends.add(stopKey);
+	runningChecks.set(stopKey, { conn, hash: item.hash, allow });
 	const tx = beginTransfer({ hash: item.hash, name: item.name, dir: 'out', size, peer: peerId });
+	/** ends the send when the receiver cancelled it or the sharing no longer lets it go on */
+	const check = () => {
+		if (!conn.open) throw new Error('connection closed');
+		if (revokedSends.has(stopKey)) throw new Error(NO_LONGER_SHARED);
+		if (stoppedSends.has(stopKey)) throw new Error('cancelled by the receiver');
+		if (allow && !allow()) {
+			tellStopped(conn, item.hash);
+			throw new Error(NO_LONGER_SHARED);
+		}
+	};
 	try {
 		if (size <= SINGLE_SHOT_BYTES) {
 			activateTransfer(tx, size);
-			conn.send({ type: 'assetfile', hash: item.hash, name: item.name, buffer: await blob.arrayBuffer(), ...(item.kind === 'video' ? { kind: 'video' } : {}) });
+			const buffer = await blob.arrayBuffer();
+			check();
+			conn.send({ type: 'assetfile', hash: item.hash, name: item.name, buffer, ...(item.kind === 'video' ? { kind: 'video' } : {}) });
 			finishTransfer(tx);
 			return;
 		}
@@ -628,15 +644,12 @@ async function sendSliced(conn, item, blob, peerId, allow) {
 		activateTransfer(tx, size);
 		let sent = 0;
 		for (let seq = 0; seq < chunks; seq++) {
-			if (!conn.open) throw new Error('connection closed');
-			if (stoppedSends.has(stopKey)) throw new Error('cancelled by the receiver');
-			if (allow && !allow()) {
-				conn.send({ type: 'assetmissing', hash: item.hash });
-				throw new Error('no longer shared');
-			}
-			await pace(conn);
+			check();
+			await pace(conn, () => stoppedSends.has(stopKey));
+			check();
 			const slice = blob.slice(seq * CHUNK_BYTES, Math.min(size, (seq + 1) * CHUNK_BYTES));
 			const bytes = await slice.arrayBuffer();
+			check();
 			conn.send({ type: 'assetchunk', hash: item.hash, seq, buffer: bytes });
 			sent += slice.size;
 			progressTransfer(tx, sent, size);
@@ -646,8 +659,49 @@ async function sendSliced(conn, item, blob, peerId, allow) {
 		failTransfer(tx, /** @type {any} */ (e)?.message ?? 'send failed');
 	} finally {
 		stoppedSends.delete(stopKey);
+		revokedSends.delete(stopKey);
 		runningSends.delete(stopKey);
+		runningChecks.delete(stopKey);
 	}
+}
+
+const NO_LONGER_SHARED = 'stopped: no longer shared';
+/** '<peerId> <hash>' -> what a running send asks again when the sharing changes
+ * @type {Map<string, {conn: any, hash: string, allow?: () => boolean}>} */
+const runningChecks = new Map();
+/** '<peerId> <hash>' running sends the sharing no longer allows (the receiver was already told) */
+const revokedSends = new Set();
+
+/** Tell the receiver its file stops here: `assetmissing` with `stopped`, so it drops what came so far.
+ * @param {any} conn @param {string} hash */
+function tellStopped(conn, hash) {
+	try {
+		conn.send({ type: 'assetmissing', hash, stopped: true });
+	} catch {}
+}
+
+/**
+ * The sharing changed (the host narrowed its share scope, a file stopped being shared, a guest lost
+ * access): every queued or running send is asked its `allow` again NOW. One that may no longer go is
+ * dropped from the queue or ended before its next slice, and its receiver is told at once.
+ * @returns {number} how many sends were stopped
+ */
+export function recheckSends() {
+	let n = 0;
+	sendQueue = sendQueue.filter((j) => {
+		if (!j.allow || j.allow()) return true;
+		tellStopped(j.conn, j.item?.hash);
+		n++;
+		return false;
+	});
+	for (const [key, r] of runningChecks) {
+		if (!r.allow || revokedSends.has(key) || r.allow()) continue;
+		revokedSends.add(key);
+		stoppedSends.add(key);
+		tellStopped(r.conn, r.hash);
+		n++;
+	}
+	return n;
 }
 
 /** 56 C13: '<peerId> <hash>' sends the receiver cancelled — checked between chunks @type {Set<string>} */
@@ -800,6 +854,16 @@ export function sweepStalledTransfers() {
 	for (const [hash, at] of [...cancelledPulls]) if (now - at > DEAD_MS) cancelledPulls.delete(hash);
 }
 
+/** what a receiver reads when the sender's sharing changed mid-send (a volume pull's sender is its host) */
+export const STOPPED_BY_HOST = 'Stopped by the host';
+const STOPPED_BY_SENDER = 'Stopped by the sender';
+/** volume pulls the host stopped, until the caller asks @type {Set<string>} */
+const stoppedByHost = new Set();
+/** Did the host stop this volume pull (its sharing changed)? Asked once. @param {string} hash */
+export function takeStoppedByHost(hash) {
+	return stoppedByHost.delete(String(hash ?? ''));
+}
+
 /** One pull resolved (or died). @param {string} hash */
 function settlePull(hash) {
 	const state = pullsInFlight.get(hash);
@@ -858,9 +922,37 @@ function askFor(hash) {
  */
 export function applyAssetMissing(peerId, data) {
 	const hash = String(data?.hash ?? '').trim();
+	const from = String(peerId);
+	// a "no" from the peer whose slices are arriving ends that transfer: what came so far is dropped,
+	// never kept to be finished by later slices. Only that peer's own transfer: a third peer cannot end it.
+	const part = hash ? incoming.get(hash) : null;
+	const fromSender = !!part && part.from === from;
+	if (fromSender) incoming.delete(hash);
 	const state = hash ? pullsInFlight.get(hash) : null;
-	if (!state) return;
-	state.waiting.delete(String(peerId));
+	if (!state) {
+		if (fromSender && part) failTransfer(part.tx, data?.stopped === true ? STOPPED_BY_SENDER : 'the sender stopped');
+		return;
+	}
+	// the sender's sharing changed while it sent or queued our file (the host narrowed what it shares):
+	// a deliberate stop, so the file is not marked gone and a later ask may get it
+	if (data?.stopped === true && (fromSender || state.waiting.has(from))) {
+		state.waiting.delete(from);
+		if (state.waiting.size && !fromSender) return; // somebody else may still answer
+		const byHost = volumePulls.get(hash)?.peer === from;
+		failTransfer(state.tx, byHost ? STOPPED_BY_HOST : STOPPED_BY_SENDER);
+		if (byHost) stoppedByHost.add(hash);
+		pendingRequests.delete(hash);
+		settlePull(hash);
+		return;
+	}
+	state.waiting.delete(from);
+	if (fromSender) {
+		// mid-transfer, as a stall would have ended it (the file is not marked gone)
+		failTransfer(state.tx, 'the sender stopped');
+		pendingRequests.delete(hash);
+		settlePull(hash);
+		return;
+	}
 	if (state.waiting.size) return; // somebody may still answer
 	failTransfer(state.tx, 'no peer has this file');
 	pendingRequests.delete(hash);
@@ -914,9 +1006,7 @@ function pumpSendQueue() {
 		if (at < 0) return;
 		const job = sendQueue.splice(at, 1)[0];
 		if (job.allow && !job.allow()) {
-			try {
-				job.conn.send({ type: 'assetmissing', hash: job.item.hash });
-			} catch {}
+			tellStopped(job.conn, job.item?.hash);
 			continue;
 		}
 		sending++;

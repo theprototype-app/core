@@ -37,7 +37,7 @@ import { projectManifest, itemRowLive } from './projectManifest';
 import { sceneAssets } from './sceneAssets';
 import { currentLevel, levelItems } from './levels';
 import { amPrivate, peerScenes, sameRoomOrUnknown } from './peerScenes';
-import { answerAssetRequest, answerAssetThumbRequest, pullVolumeBytes, cancelPull, volumePullRunning, stopSendingTo } from './assetShare';
+import { answerAssetRequest, answerAssetThumbRequest, pullVolumeBytes, cancelPull, volumePullRunning, stopSendingTo, recheckSends, takeStoppedByHost } from './assetShare';
 import { showChoice } from './confirmDialog';
 import {
 	normalizeShareScope,
@@ -240,7 +240,13 @@ function watch() {
 	if (watching) return;
 	watching = true;
 	for (const store of [explorerItems, explorerFolders, currentLevel, sceneAssets, shareScope, rolesInfo, peerScenes])
-		/** @type {any} */ (store).subscribe(() => sentTo.size && scheduleRepublish());
+		/** @type {any} */ (store).subscribe(() => {
+			if (!sentTo.size) return;
+			// a send already running must obey the new sharing at once, not at its next slice or listing
+			const stopped = recheckSends();
+			if (stopped) note('sharing changed: stopped ' + stopped + ' send(s)');
+			scheduleRepublish();
+		});
 }
 
 /**
@@ -517,8 +523,19 @@ export async function sessionVolumeBlob(volumeId, itemId, opts = {}) {
 	note('pull ' + row.name + ' ' + row.hash.slice(0, 12));
 	const hash = await hashOfRow(vol.peerId, row.hash);
 	const buffer = hash ? await pullVolumeBytes(vol.peerId, hash, { name: row.name, size: row.size }) : null;
+	if (hash) {
+		const stopped = takeStoppedByHost(hash);
+		if (!buffer && stopped) stoppedRows.add(volumeId + ' ' + itemId);
+	}
 	note('pulled ' + row.name + ' ' + (buffer ? buffer.byteLength + ' bytes' : 'NOTHING'));
 	return buffer ? new Blob([buffer]) : null;
+}
+
+/** '<volumeId> <itemId>' pulls the host stopped (its sharing changed) @type {Set<string>} */
+const stoppedRows = new Set();
+/** Did the host stop this row's last pull? Asked once. @param {string} volumeId @param {string} itemId */
+export function pullWasStopped(volumeId, itemId) {
+	return stoppedRows.delete(volumeId + ' ' + itemId);
 }
 
 /** '<host> <handle>' -> the file's hash, once told @type {Map<string, string>} */
@@ -599,10 +616,12 @@ export async function copySessionItems(volumeId, itemIds, into = null) {
 	if (!(await confirmPull(totalBytes(rows), vol))) return 0;
 	let copied = 0;
 	let missing = 0;
+	let stopped = 0;
 	for (const row of rows) {
 		const blob = await sessionVolumeBlob(volumeId, row.id, { confirmed: true });
 		if (!blob) {
 			missing++;
+			if (pullWasStopped(volumeId, row.id)) stopped++;
 			continue;
 		}
 		// the bytes are the host's: the copy keeps who they came from (shareDownload.js)
@@ -612,6 +631,7 @@ export async function copySessionItems(volumeId, itemIds, into = null) {
 	}
 	if (copied)
 		showToast(copied + ' file' + (copied === 1 ? '' : 's') + ' copied into your Library from ' + vol.host + (missing ? ' (' + missing + ' could not be fetched)' : ''));
+	else if (stopped === missing && missing) showToast('Stopped by the host: ' + vol.host + ' no longer shares ' + (missing === 1 ? 'that file' : 'those files'));
 	else if (missing) showToast(vol.host + ' did not send ' + (missing === 1 ? 'that file' : 'those files'));
 	return copied;
 }

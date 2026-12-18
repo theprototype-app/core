@@ -1,0 +1,1 @@
+- **Sharing changes apply to sends already running.** When the host shares less (a narrower share scope, None, or a guest who can no longer see a file), a file already on its way to that guest stops at once, and so do its queued files. The guest drops the part that came and reads "Stopped by the host". Guests who still have access keep receiving.

@@ -66,7 +66,8 @@ h.run(async () => {
 	await page.locator('[data-pick-id="' + rec.id + '"]').first().click();
 
 	console.log('\n=== 2. a 2048 slot texture stays 2048 ===');
-	const side = await h.eventually(() => storedSide(page, box), (n) => n > 0, '2.1 the slot has a colour map', 30000);
+	await h.eventually(() => storedSide(page, box), (n) => n > 0, '2.1 the slot has a colour map', 30000);
+	const side = await storedSide(page, box);
 	h.check(side === 2048, '2.2 the stored slot texture is 2048 px on desktop (' + side + ')');
 
 	console.log('\n=== 3. save and reload ===');

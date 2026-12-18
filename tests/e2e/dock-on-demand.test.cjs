@@ -149,7 +149,7 @@ h.run(async () => {
 			.on('error', () => resolve(''));
 	});
 	const built =
-		/_app\/immutable\//.test(html) && !/@vite\/client/.test(html) && fs.existsSync(MANIFEST);
+		/_app\/immutable\//.test(html) && !/@vite\/client/.test(html) && fs.existsSync(MANIFEST) && (await h.servedIsLocalBuild(ROOT)); // another build's chunk names would be looked for
 	const browser = await h.launch();
 
 	if (!built)

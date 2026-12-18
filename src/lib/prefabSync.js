@@ -462,3 +462,75 @@ export function overridesOf(inst, base, prefabId) {
 	if (!base) return [];
 	return mergeInstance(inst, base, base, { prefabId, rev: 0, uuid: () => 'x' }).overrides;
 }
+
+/**
+ * The point a prefab is placed BY (its gizmo), in world space: one object keeps its own origin;
+ * a selection of several turns about the bottom centre of their bounds, so a drop stands it on
+ * the drop point and Place with no point leaves it where it was saved. Without this a selection
+ * kept its scene offset and the gizmo sat metres from the meshes.
+ * @param {THREE.Object3D[]} objects @returns {THREE.Vector3}
+ */
+export function prefabPivot(objects) {
+	const list = (objects ?? []).filter(Boolean);
+	if (list.length === 1) {
+		list[0].updateWorldMatrix(true, false);
+		return new THREE.Vector3().setFromMatrixPosition(list[0].matrixWorld);
+	}
+	const box = new THREE.Box3();
+	for (const object of list) {
+		object.updateWorldMatrix(true, true);
+		box.expandByObject(object);
+	}
+	if (box.isEmpty()) {
+		const sum = new THREE.Vector3();
+		for (const object of list) sum.add(new THREE.Vector3().setFromMatrixPosition(object.matrixWorld));
+		return list.length ? sum.divideScalar(list.length) : sum;
+	}
+	const centre = box.getCenter(new THREE.Vector3());
+	return new THREE.Vector3(centre.x, box.min.y, centre.z);
+}
+
+/**
+ * Move every root node of a binary glTF by `-offset` (the file's own frame), so a prefab's .glb
+ * is written around its pivot. Edits the JSON chunk only: no clone of the objects (a skinned
+ * clone would lose its bones) and nothing live moves while the exporter runs. A root carrying a
+ * matrix gets its translation column moved. Returns the input untouched when it is not a GLB or
+ * the offset is zero.
+ * @param {ArrayBuffer} glb @param {{x: number, y: number, z: number}} offset @returns {ArrayBuffer}
+ */
+export function shiftGlbRoots(glb, offset) {
+	if (!(glb instanceof ArrayBuffer) || glb.byteLength < 20) return glb;
+	if (!offset || (offset.x === 0 && offset.y === 0 && offset.z === 0)) return glb;
+	const view = new DataView(glb);
+	if (view.getUint32(0, true) !== 0x46546c67 || view.getUint32(16, true) !== 0x4e4f534a) return glb; // 'glTF', 'JSON'
+	const jsonLength = view.getUint32(12, true);
+	const json = JSON.parse(new TextDecoder().decode(new Uint8Array(glb, 20, jsonLength)));
+	const roots = new Set();
+	for (const scene of json.scenes ?? []) for (const index of scene.nodes ?? []) roots.add(index);
+	for (const index of roots) {
+		const node = json.nodes?.[index];
+		if (!node) continue;
+		if (Array.isArray(node.matrix)) {
+			node.matrix[12] -= offset.x;
+			node.matrix[13] -= offset.y;
+			node.matrix[14] -= offset.z;
+		} else {
+			const t = node.translation ?? [0, 0, 0];
+			node.translation = [t[0] - offset.x, t[1] - offset.y, t[2] - offset.z];
+		}
+	}
+	const text = new TextEncoder().encode(JSON.stringify(json));
+	const padded = Math.ceil(text.length / 4) * 4;
+	const rest = new Uint8Array(glb, 20 + jsonLength);
+	const out = new Uint8Array(20 + padded + rest.length);
+	const outView = new DataView(out.buffer);
+	outView.setUint32(0, 0x46546c67, true);
+	outView.setUint32(4, view.getUint32(4, true), true);
+	outView.setUint32(8, out.length, true);
+	outView.setUint32(12, padded, true);
+	outView.setUint32(16, 0x4e4f534a, true);
+	out.fill(0x20, 20, 20 + padded); // the spec pads the JSON chunk with spaces
+	out.set(text, 20);
+	out.set(rest, 20 + padded);
+	return out.buffer;
+}

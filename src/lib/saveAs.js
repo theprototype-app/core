@@ -43,6 +43,7 @@ import { get } from 'svelte/store';
 import { objectsGroup } from '../stores/sceneStore';
 import { showToast } from '../stores/appStore';
 import { addPrefabRecord, prefabElementFor, prefabThumbnail, finishPrefabElement, prefabRigFor } from './prefabs';
+import { prefabPivot, shiftGlbRoots } from './prefabSync';
 import { gltfBytesFor } from './fileHandler.svelte.js';
 import { draftsInSelection, isDraftUuid, withoutLocalObjects, noteLocalObjectsExcluded } from './objectPermissions';
 
@@ -216,8 +217,16 @@ async function saveSelectionAsInner(formatId, uuids, name) {
 }
 
 /** @param {string[]} uuids @returns {Promise<ArrayBuffer|null>} */
-export function glbBytes(uuids) {
-	return gltfBytesFor(rootsOf(uuids), { binary: true, dropLocal: true });
+export async function glbBytes(uuids) {
+	const roots = rootsOf(uuids);
+	const bytes = await gltfBytesFor(roots, { binary: true, dropLocal: true });
+	if (!bytes) return bytes;
+	// the file is written around the prefab's pivot, as its snapshot is: one object keeps its own
+	// origin, a selection its bottom centre. The roots' frame is the objects group's.
+	const group = get(objectsGroup);
+	const pivot = prefabPivot(roots);
+	if (group) group.worldToLocal(pivot);
+	return shiftGlbRoots(bytes, pivot);
 }
 
 /** @param {string} name @param {string[]} uuids @returns {Promise<ArrayBuffer|null>} */

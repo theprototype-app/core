@@ -7,6 +7,7 @@ import { registerHistoryKind, recordEntry } from './history';
 import { originWorld } from './objectOrigin';
 import { jointKindOf, jointParamsFor, jointEditPatch, normalizeJointDef, TWO_POINT_KINDS, AXIS_KINDS } from './physicsTuning';
 import { retryUntilOpen } from './netBackoff.js';
+import { heldByOther } from './lockHeld';
 
 // Physics joints (P-B): a REPLICATED list of joint definitions between object
 // pairs (the annotations pattern — a joint references two uuids, so it can't
@@ -211,10 +212,21 @@ export function jointsFor(uuids) {
 	return get(sceneJoints).filter((j) => uuids.includes(j.a) || uuids.includes(j.b));
 }
 
-/** Detach = delete every joint touching the given objects (menu action).
+/** The end of a joint that another person holds ('' = neither). A person's edit of such a joint is
+ * refused, as the connected AI's is; the delete cascade of a removed object is not (cascadeJointDeletes).
+ * @param {{a: string, b: string}} def */
+export function jointHeldEnd(def) {
+	return [def.a, def.b].find((u) => heldByOther(u)) ?? '';
+}
+
+/** Detach = delete every joint touching the given objects (menu action). A joint to an object another
+ * person is editing stays, and the person is told.
  * @param {string[]} uuids @returns {number} */
 export function detachJoints(uuids) {
-	const hits = jointsFor(uuids);
+	const all = jointsFor(uuids);
+	const hits = all.filter((j) => !jointHeldEnd(j));
+	const kept = all.length - hits.length;
+	if (kept) showToast(`${kept === 1 ? '1 joint' : kept + ' joints'} kept: someone else is editing the other object`);
 	hits.forEach((j) => deleteJoint(j.id));
 	return hits.length;
 }

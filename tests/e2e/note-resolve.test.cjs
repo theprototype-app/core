@@ -136,6 +136,10 @@ h.run(async () => {
 		const saved = await pd.evaluate(async (n) => !!(await window.__tp.test.v1.levels.saveSceneAsLevel(n, null)), name);
 		h.check(saved, 'premise: the scene is saved as ' + name);
 		await h.freshReload(D);
+		// since #1164 autosave writes a new object within 2 s, so D's reload finds a snapshot and asks "Restore previous
+		// session?" (a true modal). Unanswered, it took the reply field's focus and the Enter meant for the reply pressed
+		// Restore. A person opening a saved scene declines the old session first; the check below is unchanged.
+		await h.answerRestore(D, 'dismiss');
 		await pd.evaluate((n) => window.__tp.test.v1.levels.travelToLevel(window.__tp.test.v1.projectManifest.latestSceneHash(n), n), name);
 		await pd.waitForTimeout(3000);
 	};

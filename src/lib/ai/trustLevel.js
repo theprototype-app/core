@@ -50,6 +50,12 @@ let expiryTimer = null;
 /** rebuild the rows; wake again when the next stored level runs out */
 function bump() {
 	const all = stored();
+	// a stored level that ran out (or did not read) is dropped, not only ignored
+	let raw = null;
+	try {
+		raw = safeStorage.getItem(TRUST_LEVELS_KEY);
+	} catch {}
+	if (raw !== null && raw !== JSON.stringify(all)) writeStored(all);
 	/** @type {TrustRow[]} */
 	const rows = [];
 	for (const [k, level] of sessionLevels) rows.push({ app: k.split('\n')[0], level, until: -1, session: true });

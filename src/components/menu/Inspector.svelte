@@ -51,6 +51,7 @@
 	 * @param {any} o @param {any} _tick */
 	const scatterHostOk = (o, _tick) => isMeshHost(o);
 	import MeasureSection from './inspector/MeasureSection.svelte'; // 48 B2
+	import SectionCutSection from './inspector/SectionCutSection.svelte'; // section-cut
 	import ModelSourceSection from './inspector/ModelSourceSection.svelte'; // 59 T1/T2/T7a
 	import { isReplaceableModel } from '$lib/modelTarget';
 	import HdriSection from './scene/HdriSection.svelte'; // 37-hdri
@@ -4590,6 +4591,11 @@
 			{#if $selectedObject?.userData?.terrain && !multiCount}
 				<!-- 47 T1/T2: terrain paint layers + scatter sets -->
 				<TerrainPaintSection object={$selectedObject} />
+			{/if}
+
+			{#if $selectedObject?.userData?.sectionCut && !multiCount}
+				<!-- section-cut: On / Flip side / players may slide it -->
+				<SectionCutSection object={$selectedObject} />
 			{/if}
 
 			{#if $selectedObject?.userData?.measure?.points && !multiCount}

@@ -133,7 +133,7 @@ describe('runtime planes never reach a save or the wire', () => {
 		group.add(new THREE.Mesh(new THREE.BoxGeometry(), clipped), new THREE.Mesh(new THREE.BoxGeometry(), authored));
 		noteRuntimeClip(clipped.uuid, false);
 		try {
-			const json = scrubObjectJSON(group.toJSON());
+			const json = /** @type {any} */ (scrubObjectJSON(group.toJSON()));
 			const a = json.materials.find((/** @type {any} */ m) => m.uuid === clipped.uuid);
 			const b = json.materials.find((/** @type {any} */ m) => m.uuid === authored.uuid);
 			expect(a.clippingPlanes).toBeUndefined();
@@ -143,7 +143,7 @@ describe('runtime planes never reach a save or the wire', () => {
 			noteRuntimeClip(clipped.uuid, undefined);
 		}
 		// after the cut is gone the material is the author's again: nothing scrubbed
-		const json = scrubObjectJSON(group.toJSON());
+		const json = /** @type {any} */ (scrubObjectJSON(group.toJSON()));
 		expect(json.materials.find((/** @type {any} */ m) => m.uuid === clipped.uuid).clippingPlanes).toHaveLength(1);
 	});
 });

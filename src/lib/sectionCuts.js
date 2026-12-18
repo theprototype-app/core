@@ -12,9 +12,10 @@
 // userDataKeys scrubs them from every object JSON (save, wire), so nothing ever stores a cut's planes.
 import * as THREE from 'three';
 import { get, writable } from 'svelte/store';
-import { objectsGroup, globalScene, globalRenderer, sceneRevision, pokeScene } from '../stores/sceneStore';
+import { objectsGroup, globalScene, globalRenderer, sceneRevision, pokeScene, isLocked, editorMode } from '../stores/sceneStore';
 import { peers } from '../stores/appStore';
 import { recordEntry } from './history';
+import { canEditObject, warnViewerReadOnly } from './objectPermissions';
 import { registerParkHook } from './parkHooks';
 import { noteRuntimeClip } from './userDataKeys.js';
 import { cleanSectionCut, cutPlaneInto, slideReach } from './sectionCutCore.js';
@@ -54,7 +55,24 @@ function subscribe() {
 	sceneRevision.subscribe(() => {
 		markersDirty = true;
 	});
+	// a slide is a Play view: it ends with Play (the editor shows the cut where its author put it)
+	let locked = /** @type {any} */ (null);
+	let mode = 'edit';
+	const follow = () => {
+		const now = locked === true || mode === 'interact';
+		if (playing && !now && Object.keys(slides).length) sectionSlides.set({});
+		playing = now;
+	};
+	isLocked.subscribe((v) => {
+		locked = v;
+		follow();
+	});
+	editorMode.subscribe((v) => {
+		mode = v;
+		follow();
+	});
 }
+let playing = false;
 
 /** Is this object a section-cut marker? @param {any} object */
 export function isSectionCut(object) {
@@ -80,6 +98,10 @@ function findCut(uuid) {
 export function setSectionCutFor(uuid, patch) {
 	const object = findCut(uuid);
 	if (!object) return null;
+	if (!canEditObject(object)) {
+		warnViewerReadOnly(); // a viewer slides a cut in Play (local); the shared settings are the editors'
+		return null;
+	}
 	const before = sectionCutSpec(object);
 	const next = cleanSectionCut({ ...before, ...patch });
 	object.userData.sectionCut = next;
@@ -195,7 +217,7 @@ export function updateSectionCuts() {
 	for (const { object, spec } of markers) {
 		if (!spec.on || !object.parent) continue;
 		object.updateWorldMatrix(true, false);
-		cutPlaneInto(object.matrixWorld.elements, spec.flip, slides[object.uuid] ?? 0, out);
+		cutPlaneInto(object.matrixWorld.elements, spec.flip, playing && spec.visitors ? (slides[object.uuid] ?? 0) : 0, out);
 		const plane = pool[n] ?? (pool[n] = new THREE.Plane());
 		plane.normal.set(out[0], out[1], out[2]);
 		plane.constant = out[3];

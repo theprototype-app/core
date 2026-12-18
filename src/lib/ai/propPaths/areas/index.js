@@ -13,4 +13,5 @@ import './script.js';
 // (camera) and the joints touching an object (joints, read-only pointers)
 import './scene.js';
 import './camera.js';
+import './sectionCut.js'; // section-cut: a section cut's on / flip / visitors
 import './joint.js';

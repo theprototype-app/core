@@ -44,6 +44,7 @@
   import { shellMenu } from '$lib/gameShell';
   import { titleScreen } from '$lib/gameMenus';
   import CaptionOverlay from './components/play/CaptionOverlay.svelte';
+  import { sectionCutRows } from '$lib/sectionCuts'; // section-cut: the Play slider mounts only while a cut is open to players
   import PlayerColorFilter from './components/play/PlayerColorFilter.svelte';
   import FpsCounter from './components/hud/FpsCounter.svelte';
   import AutoQualityNotice from './components/AutoQualityNotice.svelte';
@@ -208,6 +209,8 @@
   keep
 />
 <CaptionOverlay />
+<!-- section-cut: players slide the cuts their author left open (local view only) -->
+<Lazy load={() => import('./components/play/SectionCutSlider.svelte')} when={($isLocked === true || $editorMode === 'interact') && $sectionCutRows.some((r) => r.on && r.visitors)} />
 <PlayerColorFilter />
 <FpsCounter />
 

@@ -65,6 +65,13 @@ export const CAMERA_FIELDS = Object.freeze([
 	{ path: 'camera.fromView', label: "Set from view: true moves it to the person's view and takes their FOV", type: 'bool', writeOnly: true }
 ]);
 
+/** section-cut: a section cut's settings (sectionCutCore.js SECTION_CUT_KEYS) */
+export const SECTION_CUT_FIELDS = Object.freeze([
+	{ path: 'sectionCut.on', label: 'On', type: 'bool' },
+	{ path: 'sectionCut.flip', label: 'Flip side: keep its -Z side instead of +Z', type: 'bool' },
+	{ path: 'sectionCut.visitors', label: 'Players can slide it in Play', type: 'bool' }
+]);
+
 const TAU = 2 * Math.PI;
 /** physicsTuning's JOINT_RANGE, restated (this file imports nothing; joint.test pins the two equal). */
 export const JOINT_LIMITS = Object.freeze({ hinge: [-TAU, TAU], slide: [-100, 100], rest: [0, 1000], stiffness: [0, 100000], damping: [0, 1000], length: [0.01, 1000] });

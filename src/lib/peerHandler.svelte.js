@@ -3818,14 +3818,14 @@ export class PeerConnection {
 		if (this.rosterReshareTimer || this.askingOnly(fromPeer)) return;
 		const others = [...(this.openedPeers ?? [])].some((id) => id !== fromPeer);
 		if (!others) return;
-		// at most one re-share a second: a peer renaming in a loop must not make the host spend its own message
-		// budget at every receiver (the receivers' rate gate would then drop the host's real edits)
+		// at most one re-share a second, however often peers join or rename: one timer for the session plus a 1 s gap
+		// (userdata has no rate kind of its own, so this cap is the only bound on how often the host resends the roster)
 		const wait = Math.max(ROSTER_RESHARE_MS, (this.rosterReshareAt ?? 0) + ROSTER_RESHARE_GAP_MS - Date.now());
 		this.rosterReshareTimer = setTimeout(() => {
 			this.rosterReshareTimer = null;
 			this.rosterReshareAt = Date.now();
 			if (get(sessionHost) || !this.openedPeers?.size) return;
-			this.broadcast({ type: 'userdata', userdata: rosterRowsOut(shareableRosterRows(get(userdata), get(waitingForApproval)), this.peer.id) });
+			this.broadcast({ type: 'userdata', userdata: rosterRowsOut(shareableRosterRows(get(userdata).filter((/** @type {any} */ u) => !isHeldOut(u[0])), get(waitingForApproval)), this.peer.id) });
 		}, wait);
 	}
 

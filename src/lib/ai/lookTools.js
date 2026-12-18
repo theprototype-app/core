@@ -70,6 +70,7 @@ export const LOOK_TOOL_NAMES = [
 	'create_shader',
 	'edit_shader',
 	'assign_shader',
+	'bake_shader',
 	'describe_shader_nodes',
 	'preview_shader',
 	'shader_code',
@@ -1547,6 +1548,47 @@ async function editShaderTool(args, opts) {
 	});
 }
 
+/** bake-slot-shader: how many objects one bake call takes (each is one GPU draw and a 1024 px image on the wire) */
+const MAX_BAKE_OBJECTS = 10;
+
+/**
+ * bake-slot-shader: draw each object's shader (one slot of a material list with `slot`) into its colour texture,
+ * through the texture path a person's Bake to texture takes (one undo step each, every peer, the save). The shader
+ * stays on. @param {any} args
+ */
+async function bakeShaderTool(args) {
+	const { uuids, error } = targetsOf(args, MAX_BAKE_OBJECTS);
+	if (error) return { error };
+	const { bakeSlotShader, BAKE_LIMITS } = await import('$lib/shaderBake.js');
+	const mh = await import('$lib/materialsHandler');
+	/** @type {any[]} */
+	const updated = [];
+	/** @type {any[]} */
+	const skipped = [];
+	for (const uuid of uuids) {
+		const object = objectOf(uuid);
+		const locked = object ? lockSkip(uuid, object) : refProblem(uuid);
+		if (locked) {
+			skipped.push({ uuid, reason: locked });
+			continue;
+		}
+		const list = mh.materialsOf(object);
+		const slot = args?.slot === undefined || args?.slot === null ? 0 : slotRefIndex(list, args.slot);
+		if (slot < 0) {
+			skipped.push({ uuid, reason: 'no material slot ' + JSON.stringify(args.slot) + ' (list_materials names them)' });
+			continue;
+		}
+		const done = await bakeSlotShader(uuid, slot, { size: typeof args?.size === 'number' ? args.size : undefined });
+		if ('error' in done) skipped.push({ uuid, reason: done.error });
+		else updated.push({ uuid, ...(slot ? { slot } : {}), ok: true, size: done.size, covered: done.covered });
+	}
+	return {
+		updated,
+		...(skipped.length ? { skipped } : {}),
+		...(updated.length ? { note: BAKE_LIMITS + ' The shader stays on: assign_shader with shader null takes it off, then the texture shows alone.' } : {})
+	};
+}
+
 /** @param {any} args */
 async function assignShaderTool(args) {
 	const { uuids, error } = targetsOf(args, MAX_SHADER_OBJECTS);
@@ -2523,6 +2565,8 @@ export async function lookTool(name, args, opts) {
 			return editShaderTool(args ?? {}, opts);
 		case 'assign_shader':
 			return assignShaderTool(args ?? {});
+		case 'bake_shader':
+			return bakeShaderTool(args ?? {});
 		case 'describe_shader_nodes':
 			return describeShaderNodesTool(args ?? {});
 		case 'preview_shader':
@@ -2566,6 +2610,7 @@ export const LOOK_AI_TOOLS = [
 	aiTool('create_shader'),
 	aiTool('edit_shader'),
 	aiTool('assign_shader'),
+	aiTool('bake_shader'),
 	aiTool('describe_shader_nodes'),
 	// 108 M2: the picture, your own GLSL, the generated GLSL
 	aiTool('preview_shader'),

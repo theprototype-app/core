@@ -128,6 +128,10 @@ export const TOOL_ANNOTATIONS = freeze({
 		"title": "Copy or remove a shader",
 		"destructive": true
 	},
+	"bake_shader": {
+		"title": "Bake a shader into its texture",
+		"destructive": true
+	},
 	"describe_shader_nodes": {
 		"title": "Look up shader node types",
 		"read": true
@@ -710,6 +714,7 @@ export const ACTION_BRIEF = freeze({
 	"get_material": "One object's material in full, every slot.",
 	"create_shader": "A node shader on objects, written as text like a flow graph.",
 	"edit_shader": "Change a shader graph: params [{node, param, value}] and more.",
+	"bake_shader": "Draw a shader into the colour texture, so the look stays after the shader is taken off.",
 	"describe_shader_nodes": "The shader node catalog: types, params, inputs, outputs.",
 	"preview_shader": "A picture of one shader on a sample sphere. Changes nothing.",
 	"shader_code": "Your own GLSL on objects (vertex + fragment); use: false = back to the graph.",

@@ -24,7 +24,7 @@ import {
 } from './materialMapTextures.js'; // 72 LK1
 import { objectToJSON, settleSlotGroups } from './slotGroups.js'; // 105: one serializer for slot groups
 // 105-slots: what a slot draws (off, a seated shader) vs what it IS — every read here goes through the own material
-import { ownMaterialsOf, syncSlotDraw, slotIdOf, listOwnOf } from './slotDraw.js';
+import { ownMaterialsOf, syncSlotDraw, slotIdOf, listOwnOf, wholeShaderBase } from './slotDraw.js';
 // 105-slots LINK: a look edit on a linked slot runs on every holder of the link (slotLinks.js)
 import { linkedEdit, linkedOthers, linkHistory } from './slotDraw.js'; // the boot gate of slotLinks.js
 // the fan's history calls (slotLinks.js may not import history: see slotDraw.linkHistory)
@@ -94,6 +94,16 @@ export function materialAt(object, slot = 0) {
 	if (!materials.length) return null;
 	if (!slot) return materials[0];
 	return materials[slot] ?? null;
+}
+
+/**
+ * bake-slot-shader: the material a map write lands on. Under a whole-object shader that is the object's OWN
+ * material (the one a Detach puts back and a save writes), never the compiled material the next recompile
+ * discards; so the undo record reads its old map from the same place.
+ * @param {any} object @param {number} [slot] @returns {any}
+ */
+export function mapMaterialAt(object, slot = 0) {
+	return !slot && wholeShaderBase.has(object?.material) ? wholeShaderBase.get(object.material) : materialAt(object, slot);
 }
 
 /**
@@ -470,7 +480,7 @@ function tellMapListeners(object, slot, dataURL, texture) {
  * @param {any} object @param {string | null} dataURL @param {number} [slot] @param {string | null} [source]
  */
 export function applyMap(object, dataURL, slot = 0, source = null) {
-	const material = materialAt(object, slot);
+	const material = mapMaterialAt(object, slot);
 	if (!material || !('map' in material)) return;
 	// only an embedded image: this address is handed to an image loader, an <img> and a canvas, here
 	// and (re-broadcast) on every peer, so anything else would make each of them request it
@@ -604,7 +614,7 @@ export async function setObjectsTexture(uuids, file, slot = 0, opts = {}) {
 			...linked.map(([u, s]) => [u, s, false])
 		]) {
 			const object = objectOf(/** @type {string} */ (uuid));
-			const material = materialAt(object, /** @type {number} */ (at));
+			const material = mapMaterialAt(object, /** @type {number} */ (at));
 			if (!material) {
 				if (mine && object?.material) missingSlot++;
 				continue;
@@ -699,7 +709,7 @@ export function removeObjectTexture(uuid, slot = 0) {
 function removeObjectTextureOne(uuid, slot) {
 	const object = objectOf(uuid);
 	if (!object) return;
-	const material = materialAt(object, slot);
+	const material = mapMaterialAt(object, slot);
 	if (!material) return;
 	const previous = material.userData?.mapDataUrl ?? null;
 	if (previous) recordMaterialChange(uuid, 'map', null, previous, null, slot);

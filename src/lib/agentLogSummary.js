@@ -219,6 +219,10 @@ export function summarizeToolCall(tool, args, result, nameOf = () => '') {
 			const done = arr(result.updated).filter((r) => r && r.ok);
 			return (args?.shader === null ? 'took the shader off ' : 'copied a shader onto ') + count(done.length, 'object');
 		}
+		case 'bake_shader': {
+			const done = arr(result.updated).filter((r) => r && r.ok);
+			return done.length ? 'baked a shader into the texture of ' + count(done.length, 'object') : null;
+		}
 		case 'set_post': {
 			const effects = nameList(arr(result.effects).map((e) => String(e?.kind ?? '')));
 			return 'changed the scene\'s look' + (effects ? ' (' + effects + ')' : '');

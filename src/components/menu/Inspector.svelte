@@ -314,6 +314,7 @@
 	} from '$lib/snapEngine';
 	import { peers, inspectorClose, inspectorKind, showToast, inspectorFilter, userdata, closeSelectionInspector } from '../../stores/appStore.js';
 	import { get as getStore } from 'svelte/store'; // 102 M6: the unlink send reads the peer once
+	import { bakeSlotShader, bakeDesktop, BAKE_LIMITS } from '$lib/shaderBake.js'; // bake-slot-shader
 	// 78-int PL13: "changed by <peer / agent> · time" under the shared Configure Scene sections
 	import { sceneSectionEdits } from '$lib/sceneEditBy.js';
 	import { editLine } from '$lib/sceneEditByCore.js';
@@ -834,6 +835,22 @@
 		}
 		pokeScene();
 		showToast(own.length === 1 ? 'Shader removed from this object' : 'Shader removed from ' + own.length + ' objects');
+	}
+
+	/** bake-slot-shader: Bake to texture is offered for ONE driven object (its active slot), on a desktop */
+	const canBake = $derived(shaderDriven.length === 1 && matTargets.length === 1 && bakeDesktop());
+	let baking = $state(false);
+	/** Draw the active slot's shader into its colour texture; the shader stays until Detach. */
+	async function bakeShader() {
+		const object = shaderDriven[0];
+		if (!object || baking) return;
+		baking = true;
+		try {
+			const done = await bakeSlotShader(object.uuid, primaryMulti ? activeSlot : 0);
+			showToast('error' in done ? done.error : 'Baked into the texture. Detach the shader to use the texture on its own.');
+		} finally {
+			baking = false;
+		}
 	}
 
 	/** Run a per-object write across `list`; N>1 collapses into ONE undo entry.
@@ -4747,6 +4764,17 @@
 								>
 									Open in Shader editor
 								</button>
+								{#if canBake}
+									<button
+										id="material-bake-shader"
+										class="ui-button-quiet"
+										disabled={baking}
+										title={'Draw this shader into the texture, so the look stays after Detach. ' + BAKE_LIMITS}
+										onclick={bakeShader}
+									>
+										{baking ? 'Baking…' : 'Bake to texture'}
+									</button>
+								{/if}
 								{#if shaderOwn.length}
 									<button
 										id="material-detach-shader"

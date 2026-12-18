@@ -3,7 +3,7 @@
 	"format": 2,
 	"generator": {
 		"source": "tpAgent.tools() via core scripts/agent-tool-catalog.cjs, mapped by tools/agent/src/catalog.js",
-		"hostTools": 121,
+		"hostTools": 122,
 		"dropped": []
 	},
 	"instructions": "You are building in the person's own open theprototype.app tab: a live, shared 3D scene. Every change shows for everyone in the session and can be undone.\nThis may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words (\"Added three trees by the fire\"). Never read out uuids, lists of numbers or JSON.\nIf a tool says the tab is closed or not connected, tell the person to open theprototype.app, open the AI window and turn on AI building, then wait; do not retry in a loop.\nCall status first: it says whether you may edit (a viewer can only look).\nWhen the person says \"undo that\" or \"take that back\", call history {action: \"undo\"}; if it refuses, say who changed what.\nYou act as this person in their own tab: status \"you\" is them (their peer id, name and role); the other users are everyone else.\nCall list_scene before editing so you use real uuids; batch many objects into one call.\nFor \"in front of me\", call status {users: true} and build at the spots it gives, facing the person (face_user: true). For \"here\" or \"this\", build at the person's latest ping: at: {ping: \"latest\"}; ask them to ping (Ctrl+Alt+click, or Ping in the menu) if they have none.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.\nCheck an edit by its answer's `changed` (short; `verbose: true` on the edit adds boxes, sizes and counts): take a screenshot when the look matters, not after every change.\nWhen asked what you can do here, call what_can_you_do and say its \"say\" line.",
@@ -4314,6 +4314,46 @@
 			},
 			"annotations": {
 				"title": "Copy or remove a shader",
+				"readOnlyHint": false,
+				"destructiveHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "bake_shader",
+			"title": "Bake a shader into its texture",
+			"description": "Draw the shader of each object (or of one material slot) into that material's colour texture, so the look stays after the shader is taken off (assign_shader with shader null). The shader stays on until then. Colour only; parts that depend on the view are baked from one fixed view in front, and time stops at the bake. Needs UVs and no tiling; a desktop only. One undo step per object, everyone sees it.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"objects": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"maxItems": 10,
+						"description": "object uuids (list_scene)"
+					},
+					"slot": {
+						"type": [
+							"integer",
+							"string"
+						],
+						"description": "one material slot of a multi-material object (index, id or name from list_materials); absent = slot 0"
+					},
+					"size": {
+						"type": "integer",
+						"minimum": 64,
+						"maximum": 1024,
+						"description": "pixels per side (default 1024)"
+					}
+				},
+				"required": [
+					"objects"
+				]
+			},
+			"annotations": {
+				"title": "Bake a shader into its texture",
 				"readOnlyHint": false,
 				"destructiveHint": true,
 				"openWorldHint": false
@@ -14243,6 +14283,7 @@
 				"shader": "create_shader",
 				"edit_shader": "edit_shader",
 				"assign_shader": "assign_shader",
+				"shader_bake": "bake_shader",
 				"shader_nodes": "describe_shader_nodes",
 				"shader_preview": "preview_shader",
 				"shader_code": "shader_code",
@@ -15701,6 +15742,7 @@
 								"shader",
 								"edit_shader",
 								"assign_shader",
+								"shader_bake",
 								"shader_nodes",
 								"shader_preview",
 								"shader_code",
@@ -15758,6 +15800,13 @@
 								"shader"
 							],
 							"description": "Copy an existing shader graph onto objects (each gets its own copy), or take a shader off with shader: null."
+						},
+						"shader_bake": {
+							"type": "object",
+							"required": [
+								"objects"
+							],
+							"description": "Draw a shader into the colour texture, so the look stays after the shader is taken off."
 						},
 						"shader_nodes": {
 							"type": "object",

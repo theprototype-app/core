@@ -39,6 +39,7 @@ export default [
 	'create_shader',
 	'edit_shader',
 	'assign_shader',
+	'bake_shader',
 	'describe_shader_nodes',
 	'preview_shader',
 	'shader_code',

@@ -199,6 +199,25 @@ export default {
 				required: ['objects', 'shader']
 			}
 		},
+		shader_bake: {
+			full: 'bake_shader',
+			title: 'Bake a shader into its texture',
+			marks: { destructive: true },
+			actionBrief: 'Draw a shader into the colour texture, so the look stays after the shader is taken off.',
+			description: 'Draw the shader of each object (or of one material slot) into that material\'s colour texture, so the look stays after the shader is taken off (assign_shader with shader null). The shader stays on until then. Colour only; parts that depend on the view are baked from one fixed view in front, and time stops at the bake. Needs UVs and no tiling; a desktop only. One undo step per object, everyone sees it.',
+			parameters: {
+				type: 'object',
+				properties: {
+					objects: { type: 'array', items: { type: 'string' }, maxItems: 10, description: 'object uuids (list_scene)' },
+					slot: {
+						type: ['integer', 'string'],
+						description: 'one material slot of a multi-material object (index, id or name from list_materials); absent = slot 0'
+					},
+					size: { type: 'integer', minimum: 64, maximum: 1024, description: 'pixels per side (default 1024)' }
+				},
+				required: ['objects']
+			}
+		},
 		shader_nodes: {
 			full: 'describe_shader_nodes',
 			title: 'Look up shader node types',

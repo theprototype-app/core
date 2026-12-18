@@ -22,6 +22,17 @@ export const BAKE_TIERS = Object.freeze({
 	phone: Object.freeze({ atlas: 512, maxAtlas: 1024, rays: 32, timeCapMs: 60000, maxDensity: 32, workers: 2, downloadBytes: 2 * 1024 * 1024, maxSide: 1024 }),
 	quest: Object.freeze({ atlas: 512, maxAtlas: 512, rays: 24, timeCapMs: 45000, maxDensity: 24, workers: 2, downloadBytes: 1024 * 1024, maxSide: 512 })
 });
+/**
+ * LIGHT PROBES per tier (moving objects take baked light from a grid baked in the same run): rays
+ * per probe, the most probes, the spacing it starts from (metres; it grows until the grid fits),
+ * and the most time the probe step may take (past it the bake keeps no probes, with a note).
+ */
+export const PROBE_TIERS = Object.freeze({
+	pc: Object.freeze({ rays: 256, maxProbes: 4096, spacing: 1, timeCapMs: 30000 }),
+	phone: Object.freeze({ rays: 128, maxProbes: 2048, spacing: 1.5, timeCapMs: 20000 }),
+	quest: Object.freeze({ rays: 96, maxProbes: 1024, spacing: 2, timeCapMs: 15000 })
+});
+
 /** the small copy every bake also writes, for phones and Quest */
 export const LITE_SIDE = 512;
 
@@ -44,7 +55,10 @@ export function bakeBudget(tier, quality = 'normal', cores = 4) {
 	const workers = Math.max(1, Math.min(t.workers, Math.floor(Number(cores) || 2) - 1 || 1));
 	// pad in FULL texels so the small copy still has >= 1 texel between charts
 	const pad = Math.max(2, Math.ceil((2 * atlas) / LITE_SIDE));
-	return { tier, quality: q, atlas, rays, timeCapMs: t.timeCapMs, maxDensity: t.maxDensity, workers, pad };
+	const p = PROBE_TIERS[tier] ?? PROBE_TIERS.pc;
+	const probeRays = q === 'draft' ? Math.max(32, p.rays / 2) : q === 'high' ? p.rays * 2 : p.rays;
+	const probes = { rays: /** @type {number} */ (probeRays), maxProbes: /** @type {number} */ (p.maxProbes), spacing: /** @type {number} */ (p.spacing), timeCapMs: /** @type {number} */ (p.timeCapMs) };
+	return { tier, quality: q, atlas, rays, timeCapMs: t.timeCapMs, maxDensity: t.maxDensity, workers, pad, probes };
 }
 
 /**

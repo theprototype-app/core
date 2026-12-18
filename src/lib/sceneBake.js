@@ -74,6 +74,7 @@ async function pushBytes(record) {
 	const { sendAsset } = await import('./assetShare');
 	sendAsset(record.full.hash);
 	if (record.lite?.hash) sendAsset(record.lite.hash);
+	if (record.probes?.hash) sendAsset(record.probes.hash);
 }
 
 /**
@@ -162,7 +163,8 @@ registerSceneEntrySource(() => {
 	if (!record) return [];
 	return [
 		{ id: 'bake:' + record.full.hash, group: 'textures', name: 'Baked light.png', kind: 'image', hash: record.full.hash, derived: false },
-		...(record.lite?.hash ? [{ id: 'bake:' + record.lite.hash, group: 'textures', name: 'Baked light (small).png', kind: 'image', hash: record.lite.hash, derived: false }] : [])
+		...(record.lite?.hash ? [{ id: 'bake:' + record.lite.hash, group: 'textures', name: 'Baked light (small).png', kind: 'image', hash: record.lite.hash, derived: false }] : []),
+		...(record.probes?.hash ? [{ id: 'bake:' + record.probes.hash, group: 'textures', name: 'Baked light probes.tpprobes', kind: 'probes', hash: record.probes.hash, derived: false }] : [])
 	];
 });
 

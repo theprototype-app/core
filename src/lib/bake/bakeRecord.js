@@ -1,6 +1,7 @@
 // 98 P1 — the BAKE RECORD's ONE boundary (wire, save, undo: normalize + the newer-build test) and the Statistics
 // window's line. ZERO IMPORTS. boot-diet-196: split out of bakeRecordCore.js (which re-exports it) so a page boots
 // only this half; the budget, signatures and staleness load with the bake code that uses them.
+// The record may carry `probes` (the light-probe grid): additive, so BAKE_VERSION stays.
 
 export const BAKE_VERSION = 1;
 const MAX_OBJECTS = 4000;
@@ -18,6 +19,35 @@ function hashOk(v) {
 function mapOf(m) {
 	if (!m || !hashOk(m.hash)) return null;
 	return { hash: m.hash, side: Math.round(num(m.side, 1, 8192, 512)), bytes: Math.round(num(m.bytes, 0, 1e9, 0)) };
+}
+
+const MAX_PROBES = 65536;
+/** @param {unknown} v */
+function vec3(v) {
+	return Array.isArray(v) && v.length === 3 && v.every((x) => Number.isFinite(Number(x)) && Math.abs(Number(x)) < 1e7) ? v.map(Number) : null;
+}
+/**
+ * The light-probe grid (moving objects take baked light from it): a content hash for the blob and
+ * the grid's shape. `off` = the scene shows the bake without it. Unusable = null (no probes).
+ * @param {any} p
+ */
+function probesOf(p) {
+	if (!p || typeof p !== 'object' || !hashOk(p.hash)) return null;
+	const dims = Array.isArray(p.dims) && p.dims.length === 3 ? p.dims.map((/** @type {unknown} */ d) => Math.round(Number(d))) : null;
+	const origin = vec3(p.origin), step = vec3(p.step);
+	if (!dims || !origin || !step || dims.some((/** @type {number} */ d) => !(d >= 1 && d <= 4096)) || step.some((x) => x < 0)) return null;
+	const count = dims[0] * dims[1] * dims[2];
+	if (count > MAX_PROBES) return null;
+	return {
+		hash: p.hash,
+		bytes: Math.round(num(p.bytes, 0, 1e9, 0)),
+		dims,
+		origin,
+		step,
+		count,
+		rays: Math.round(num(p.rays, 0, 1e5, 0)),
+		off: p.off === true
+	};
 }
 
 /**
@@ -65,7 +95,9 @@ export function normalizeBakeRecord(raw) {
 		objects,
 		lightsSig: typeof raw.lightsSig === 'string' ? raw.lightsSig.slice(0, 32) : '',
 		bakedAt: num(raw.bakedAt, 0, 1e15, 0),
-		changedAt: num(raw.changedAt, 0, 1e15, 0)
+		changedAt: num(raw.changedAt, 0, 1e15, 0),
+		// light probes: additive, so a record without them stays exactly as it was
+		...(raw.probes !== undefined ? { probes: probesOf(raw.probes) } : {})
 	};
 }
 

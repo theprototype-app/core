@@ -161,7 +161,7 @@ export const SECTIONS = [
 		device: true,
 		keys: [
 			'autoQuality', 'shadowQuality', 'quality:preset', 'water:quality', 'hdri:quality', 'lodEnabled', 'kitInstancing',
-			'contactShadows', 'bakeQuality', 'budgetTarget', 'fluid:gpu', 'scatterDetail', 'cinematicView', 'postEnabledLocal',
+			'contactShadows', 'bakeQuality', 'bakeProbes', 'budgetTarget', 'fluid:gpu', 'scatterDetail', 'cinematicView', 'postEnabledLocal',
 			'viewportOverrides', 'vrTargetHz', 'vrFaceCap', 'vrVertexCap', 'vrPostEnabled', 'assetCache:capMB'
 		]
 	},

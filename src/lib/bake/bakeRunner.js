@@ -1,5 +1,5 @@
 // 98 P1 — RUN A BAKE on this device: collect → plan (Worker) → trace (N Workers, progress, the
-// tier's time cap) → finish (Worker: denoise, dilate, PNGs) → the PNGs into the Explorer by
+// tier's time cap) → light probes for moving objects (the same Workers, their BVH) → finish (Worker: denoise, dilate, PNGs) → the PNGs into the Explorer by
 // content hash → ONE `setBakeRecord` (one Undo step, replicated, bytes pushed).
 //
 // Never blocks the UI: the main thread only gathers typed arrays and moves them between workers.
@@ -11,6 +11,7 @@ import { bakeJob, bakeRecord, setBakeRecord } from '../sceneBake';
 import { objectsGroup } from '../../stores/sceneStore';
 import { collectBakeScene, deviceBakeTier, freeChannel } from './bakeScene.js';
 import { bakeBudget, objectSig, lightsSig, LITE_SIDE, bakeErrorText } from './bakeRecordCore.js';
+import { planProbeGrid, boundsOfTris, packProbeBlob } from './probeBakeCore.js';
 
 /** @type {Worker[]} */
 let workers = [];
@@ -18,9 +19,10 @@ let cancelled = false;
 let seq = 0;
 /** rejecters of every pending `ask`: a terminated worker never answers, so Cancel settles them @type {Set<(e: Error) => void>} */
 const pending = new Set();
-/** e2e only (via the debug hooks): caps that keep a bake short on a software-GL headless box @type {{ atlas?: number, rays?: number, ms?: number } | null} */
+/** e2e only (via the debug hooks): caps that keep a bake short on a software-GL headless box
+ * @type {{ atlas?: number, rays?: number, ms?: number, probeRays?: number, maxProbes?: number } | null} */
 let testLimits = null;
-/** @param {{ atlas?: number, rays?: number, ms?: number } | null} limits */
+/** @param {{ atlas?: number, rays?: number, ms?: number, probeRays?: number, maxProbes?: number } | null} limits */
 export function setBakeTestLimits(limits) {
 	testLimits = limits && typeof limits === 'object' ? { ...limits } : null;
 }
@@ -79,7 +81,8 @@ export function cancelBake() {
 }
 
 /**
- * @param {{ quality?: string, ms?: number }} [opts] `ms` overrides the tier's time cap (tests)
+ * @param {{ quality?: string, ms?: number, probes?: boolean }} [opts] `ms` overrides the tier's time cap (tests);
+ *   `probes: false` bakes no light-probe grid (moving objects then keep only live light)
  * @returns {Promise<{ ok: true, record: any, notes: string[], ms: number } | { ok: false, cancelled?: boolean, error: string }>}
  */
 export async function runBake(opts = {}) {
@@ -97,6 +100,8 @@ export async function runBake(opts = {}) {
 			budget.pad = Math.max(2, Math.ceil((2 * budget.atlas) / LITE_SIDE));
 		}
 		if (testLimits?.rays) budget.rays = Math.min(budget.rays, testLimits.rays);
+		if (testLimits?.probeRays) budget.probes.rays = Math.min(budget.probes.rays, testLimits.probeRays);
+		if (testLimits?.maxProbes) budget.probes.maxProbes = Math.min(budget.probes.maxProbes, testLimits.maxProbes);
 		const timeCap = Math.min(opts.ms ?? budget.timeCapMs, testLimits?.ms ?? Infinity);
 		const scene = collectBakeScene();
 		// ONE uv channel for the whole bake: uv2 unless some receiver already uses uv2 for itself
@@ -155,12 +160,50 @@ export async function runBake(opts = {}) {
 					(p) => {
 						doneBy[i] = p.done;
 						const total = doneBy.reduce((a, b) => a + b, 0);
-						job({ progress: 0.1 + 0.85 * (total / count) });
+						job({ progress: 0.1 + 0.75 * (total / count) });
 					}
 				).then((r) => ({ ...r, from }));
 			})
 		);
 		if (cancelled) return { ok: false, cancelled: true, error: 'cancelled' };
+
+		// ---- light probes for moving objects: on the same workers (each kept its BVH)
+		/** @type {{ grid: any, sh: Float32Array, flags: Uint8Array, ms: number } | null} */
+		let probes = null;
+		let probeNote = '';
+		if (opts.probes !== false && scene.lights.length) {
+			job({ phase: 'Lighting moving objects', progress: 0.86 });
+			const pb = budget.probes;
+			const grid = planProbeGrid(boundsOfTris(plan.tris), pb.spacing, pb.maxProbes);
+			const pStarted = performance.now();
+			const pPer = Math.ceil(grid.count / tracers.length);
+			const pDone = new Array(tracers.length).fill(0);
+			const parts = await Promise.all(
+				tracers.map((w, i) => {
+					const from = Math.min(grid.count, i * pPer), to = Math.min(grid.count, from + pPer);
+					if (to <= from) return Promise.resolve({ from, done: 0, count: 0, sh: new Float32Array(0), flags: new Uint8Array(0) });
+					return ask(
+						w,
+						{ op: 'probes', grid, from, to, albedo: plan.albedo, lights: scene.lights, rays: pb.rays, bias: plan.bias, far: plan.far, timeLeftMs: pb.timeCapMs },
+						[],
+						(p) => {
+							pDone[i] = p.done;
+							job({ progress: 0.86 + 0.09 * (pDone.reduce((a, b) => a + b, 0) / grid.count) });
+						}
+					).then((r) => ({ ...r, from }));
+				})
+			);
+			if (cancelled) return { ok: false, cancelled: true, error: 'cancelled' };
+			if (parts.every((r) => r.done === r.count)) {
+				const sh = new Float32Array(grid.count * 27);
+				const flags = new Uint8Array(grid.count);
+				for (const r of parts) {
+					sh.set(r.sh, r.from * 27);
+					flags.set(r.flags, r.from);
+				}
+				probes = { grid, sh, flags, ms: Math.round(performance.now() - pStarted) };
+			} else probeNote = 'Moving objects got no baked light: lighting them took longer than this device allows. Bake again on a faster device.';
+		}
 		for (const w of tracers.slice(1)) w.terminate();
 		workers = [planner];
 
@@ -191,6 +234,8 @@ export async function runBake(opts = {}) {
 		const fullItem = await addItemFromBytes(finished.full.png, 'Baked light.png', null, { imported: true });
 		const liteItem = finished.lite ? await addItemFromBytes(finished.lite.png, 'Baked light (small).png', null, { imported: true }) : null;
 		if (!fullItem?.hash) throw new Error('could not store the lightmap');
+		const probeBytes = probes ? packProbeBlob(probes.sh, probes.flags) : null;
+		const probeItem = probeBytes ? await addItemFromBytes(probeBytes, 'Baked light probes.tpprobes', null, { imported: true }) : null;
 
 		/** @type {any} */
 		const root = get(objectsGroup);
@@ -211,6 +256,20 @@ export async function runBake(opts = {}) {
 		const previous = get(bakeRecord);
 		const ms = Math.round(performance.now() - started);
 		const record = {
+			...(probeItem?.hash && probes
+				? {
+						probes: {
+							hash: probeItem.hash,
+							bytes: /** @type {ArrayBuffer} */ (probeBytes).byteLength,
+							dims: probes.grid.dims,
+							origin: probes.grid.origin,
+							step: probes.grid.step,
+							rays: budget.probes.rays,
+							// the switch stays where the person put it
+							off: previous?.probes?.off === true
+						}
+					}
+				: {}),
 			full: { hash: fullItem.hash, side: finished.full.side, bytes: finished.full.png.byteLength },
 			lite: liteItem ? { hash: liteItem.hash, side: finished.lite.side, bytes: finished.lite.png.byteLength } : null,
 			lightScale: finished.lightScale,
@@ -218,7 +277,7 @@ export async function runBake(opts = {}) {
 			objects,
 			lightsSig: lightsSig(scene.lights),
 			bakedAt: Date.now(),
-			stats: { ms, tier, quality: budget.quality, rays: budget.rays, samples: count, traced: done, capped, workers: n, side: plan.side, lights: scene.lights.length }
+			stats: { ms, tier, quality: budget.quality, rays: budget.rays, samples: count, traced: done, capped, workers: n, side: plan.side, lights: scene.lights.length, probeMs: probes?.ms ?? 0 }
 		};
 		setBakeRecord(record, { label: 'Bake light' });
 
@@ -228,6 +287,7 @@ export async function runBake(opts = {}) {
 		const left = [...scene.skipped, ...plan.skipped.map((/** @type {any} */ s) => ({ uuid: s.key, name: '', reason: s.reason }))];
 		if (left.length) notes.push(summarize(left));
 		if (capped) notes.push('The bake hit this device\'s time limit and kept ' + Math.round((100 * done) / count) + '% of the samples; Bake again on a faster device for a cleaner result.');
+		if (probeNote) notes.push(probeNote);
 		if (!scene.lights.length) notes.push('The scene has no lights, so only the corner shadows (AO) were baked.');
 		job({ running: false, phase: '', progress: 1, notes });
 		return { ok: true, record: get(bakeRecord), notes, ms };
@@ -253,6 +313,16 @@ function summarize(list) {
 export function clearBake() {
 	if (!get(bakeRecord)) return false;
 	return setBakeRecord(null, { label: 'Clear baked light' });
+}
+
+/**
+ * Light probes on or off for the scene (one Undo step, replicated). Off keeps the grid in the record,
+ * so On again needs no new bake. @param {boolean} on
+ */
+export function setBakeProbes(on) {
+	const record = get(bakeRecord);
+	if (!record?.probes || record.probes.off === !on) return false;
+	return setBakeRecord({ ...record, probes: { ...record.probes, off: !on } }, { label: on ? 'Light moving objects' : 'Moving objects without baked light' });
 }
 
 /** Change the baked light / AO strength (one Undo step, replicated). @param {{ light?: number, ao?: number }} patch */

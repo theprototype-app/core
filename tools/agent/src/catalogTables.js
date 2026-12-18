@@ -732,7 +732,7 @@ export const ACTION_BRIEF = freeze({
 	"get_environment": "Read the scene's sky and light.",
 	"set_quality": "Ask the person to change THIS device's quality (high, medium, low, auto; hold; full). They are asked on their own screen, once per app; never anyone else's device or the scene.",
 	"set_look_preset": "A pro look in one step: preset product, cinematic or stylised sets sky, light, exposure and post effects together. Replaces the scene's post effects.",
-	"bake_light": "Bake light (Pro look): AO and bounced light for objects that do not move. do: bake, status, cancel, clear, strength.",
+	"bake_light": "Bake light (Pro look): AO and bounced light for objects that do not move, plus light probes for moving ones. do: bake, status, cancel, clear, strength (probes true / false).",
 	"scene_stats": "The person's Statistics and Profiler numbers as text: triangles, draw calls, textures, lights, frame time average and p95, memory, the heaviest objects, the Budget verdict. action read (default), compare, snapshot, diff, target.",
 	"flow_debug": "The person's node Debugger (their tab, Play only).",
 	"perf_recording": "Profiler recordings of the person's own device.",

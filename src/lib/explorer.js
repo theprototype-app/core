@@ -209,6 +209,8 @@ const EXTENSIONS = {
 	splat: ['ply', 'spz', 'splat'],
 	// 107b R1: a Profiler recording kept in the Library (gzip JSON); double-click opens it in the Profiler
 	perf: ['tpprof'],
+	// light probes: the baked grid moving objects take light from (binary; the bake record names it, nothing opens it)
+	probes: ['tpprobes'],
 	// 81 X2: a vector drawing. THE RULE (svgKindOf below): a record is kind `svg` only while its bytes
 	// are exactly what the sanitiser writes; a person's file is sanitised on import, and bytes from
 	// anywhere else that are not already that are kept as `text`, which nothing draws

@@ -200,7 +200,7 @@ export async function askPerson(tool, args, q) {
 	const buttons = q.choices.map((c) => ({ label: c.label, action: () => answer(ask, c.value) }));
 	if (q.present) ask.drop = q.present(ask.toastId, q.prompt, buttons);
 	// voice-to-agent (c): `sub` is a plain-text line under the question (the toast and the history render it as text)
-	else showAskToast(ask.toastId, q.prompt, buttons, undefined, { holds: 'Your AI app', ...(q.sub ? { sub: q.sub } : {}) });
+	else showAskToast(ask.toastId, q.prompt, buttons, undefined, { holds: 'Your AI app', sub: q.sub });
 	setTimeout(() => statusOf(ask), ASK_TTL_MS + 50);
 	return pending(ask);
 }

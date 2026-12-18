@@ -4,10 +4,12 @@
 //   1  bake_mesh_maps is listed; a bumpy sphere (create_mesh, smooth) over a plain UV sphere is baked into the plain
 //      one's normal and AO maps: the normal map varies (the bumps) around a flat blue mean, the AO map has dark
 //      creases; the counterfactual (the plain sphere's own AO) is near white everywhere
-//   2  one undo takes BOTH maps back, one redo brings both back (one step)
+//   2  each bake has its AI log line; Undo on the lone line takes only that AO back, Undo on the pair's line takes
+//      BOTH maps back (one step)
 //   3  refusals: a target with no UVs, the detailed mesh as its own target, a normal map with no detailed mesh
 //   4  the person's button: detailed selected, then the target (active): Inspector > Material shows
-//      "Bake detail from Bumpy" (its title says the limits); it bakes the same maps; one undo takes them back
+//      "Bake detail from Bumpy" (its title says the limits); it bakes the same maps; one undo takes both back, one
+//      redo brings both back
 // Run: APP_URL='https://localhost:<port>/' node tests/e2e/mesh-bake-maps.test.cjs
 const h = require('./helpers.cjs');
 const { startBridge, call, json, bounded } = require('./lib/agentBridge.cjs');
@@ -96,12 +98,12 @@ h.run(async () => {
 		if (st?.joined !== true) throw new Error('the agent never joined: ' + short(st));
 
 		const made = json(await call(B.client, 'create_objects', { objects: [
-			{ kind: 'primitive', primitive: 'Sphere', name: 'Plain', position: [0, 1, 0] },
-			{ kind: 'primitive', primitive: 'Sphere', name: 'Lone', position: [4, 1, 0] }
+			{ kind: 'primitive', primitive: 'Sphere', name: 'Plain', position: [0, 0, 0] },
+			{ kind: 'primitive', primitive: 'Sphere', name: 'Lone', position: [4, 0, 0] }
 		] }));
 		const [plain, lone] = (made?.created ?? []).map((x) => x.uuid);
 		h.check(!!plain && !!lone, `premise: two UV spheres (${short(made)})`);
-		// the detailed mesh is made the size of the plain sphere, in the same place
+		// the detailed mesh is made the size of the plain sphere, in the same place (the origin: see the premise below)
 		const radius = await A.page.evaluate((u) => {
 			/** @type {any} */ let g;
 			window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))();
@@ -110,9 +112,22 @@ h.run(async () => {
 			return o.geometry.boundingSphere.radius * Math.max(o.scale.x, o.scale.y, o.scale.z);
 		}, plain);
 		h.check(radius > 0.1 && radius < 5, `premise: the sphere's radius is read (${radius})`);
-		const mesh = json(await call(B.client, 'create_mesh', { ...bumpy(radius), smooth: true, name: 'Bumpy', position: [0, 1, 0] }));
+		const mesh = json(await call(B.client, 'create_mesh', { ...bumpy(radius), smooth: true, name: 'Bumpy', position: [0, 0, 0] }));
 		const bumpyId = mesh?.uuid ?? mesh?.created?.[0]?.uuid ?? mesh?.object?.uuid;
 		h.check(!!bumpyId, `premise: the bumpy sphere is made (${short(mesh)})`);
+		const centres = () => A.page.evaluate((ids) => {
+			/** @type {any} */ let g;
+			window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))();
+			return ids.map((u) => {
+				const o = g.getObjectByProperty('uuid', u);
+				o.updateWorldMatrix(true, false);
+				o.geometry.computeBoundingBox();
+				const b = o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld);
+				return [...[(b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, (b.min.z + b.max.z) / 2].map((v) => +v.toFixed(3))];
+			});
+		}, [plain, bumpyId]);
+		// the bake looks for the detail where the target is: both must sit together on the HOST too
+		await h.eventually(centres, (c) => !!c && Math.hypot(c[0][0] - c[1][0], c[0][1] - c[1][1], c[0][2] - c[1][2]) < 0.05, 'premise: the host has the bumpy sphere over the plain one', 20000);
 		h.check((await maps(A.page, plain))?.hasNormal === false, 'premise: the plain sphere has no normal map yet');
 
 		// ---- 1. bake through the agent ---------------------------------------------------------------------
@@ -132,18 +147,30 @@ h.run(async () => {
 		const sLone = await maps(A.page, lone);
 		h.check(sLone.ao.dark < 0.01 && !sLone.hasNormal, `1. ... near white, no normal map (${short(sLone)})`);
 
-		// ---- 2. one undo step -----------------------------------------------------------------------------
-		console.log('\n=== 2. one undo ===');
-		await A.page.evaluate(() => window.__tp.test.v1.history.undo()); // the lone AO
-		await h.eventually(() => maps(A.page, lone), (s) => s && !s.hasAo, '2. undo takes the lone AO back', 15000);
-		await A.page.evaluate(() => window.__tp.test.v1.history.undo()); // the pair, as one step
-		await h.eventually(() => maps(A.page, plain), (s) => s && !s.hasNormal && !s.hasAo, '2. one undo takes both maps back', 15000);
-		await A.page.evaluate(() => window.__tp.test.v1.history.redo());
-		await h.eventually(() => maps(A.page, plain), (s) => s?.hasNormal && s?.hasAo, '2. one redo brings both back', 15000);
+		// ---- 2. the AI log lines: one Undo each, both maps as one step ---------------------------------------
+		console.log('\n=== 2. AI log Undo ===');
+		const readLog = () => A.page.evaluate(() => new Promise((r) => window.__tp.test.v1.agentLog.agentLog.subscribe((v) => r(JSON.parse(JSON.stringify(v ?? []))))()));
+		await h.eventually(
+			readLog,
+			(log) => log.filter((e) => e.tool === 'bake_mesh_maps' && e.ok !== false).length >= 2,
+			'2. the AI log has a line per bake',
+			20000
+		);
+		const lines = await readLog();
+		const pairLine = lines.find((e) => e.tool === 'bake_mesh_maps' && /a detailed mesh into the maps of 1 object/.test(e.text ?? ''));
+		const loneLine = lines.find((e) => e.tool === 'bake_mesh_maps' && /the AO of 1 object/.test(e.text ?? ''));
+		h.check(!!pairLine && !!loneLine, `2. the lines say what happened (${short(lines.filter((e) => e.tool === 'bake_mesh_maps').map((e) => e.text))})`);
+		await A.page.evaluate((e) => window.__tp.test.v1.agentLog.requestAgentUndo(e), loneLine);
+		await h.eventually(() => maps(A.page, lone), (s) => s && !s.hasAo, '2. Undo on its line takes the lone AO back', 20000);
+		h.check((await maps(A.page, plain))?.hasNormal === true, '2. ... and leaves the other bake');
+		await A.page.evaluate((e) => window.__tp.test.v1.agentLog.requestAgentUndo(e), pairLine);
+		await h.eventually(() => maps(A.page, plain), (s) => s && !s.hasNormal && !s.hasAo, '2. one Undo takes both maps back', 20000);
 
 		// ---- 3. refusals ----------------------------------------------------------------------------------
 		console.log('\n=== 3. refusals ===');
-		const noUv = json(await call(B.client, 'bake_mesh_maps', { objects: [bumpyId], from: plain }));
+		const flat = json(await call(B.client, 'create_mesh', { vertices: [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]], faces: [[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]], unwrap: false, name: 'NoUv', position: [8, 0, 0] }));
+		const noUvId = flat?.created?.[0]?.uuid;
+		const noUv = json(await call(B.client, 'bake_mesh_maps', { objects: [noUvId], from: bumpyId }));
 		h.check(!noUv?.updated?.length && /no UVs/.test(noUv?.skipped?.[0]?.reason ?? ''), `3. a target with no UVs is skipped (${short(noUv)})`);
 		const self = json(await call(B.client, 'bake_mesh_maps', { objects: [plain], from: plain }));
 		h.check(!!self?.error && /cannot also be a target/.test(self.error), `3. the detailed mesh as its own target is refused (${short(self)})`);
@@ -152,8 +179,7 @@ h.run(async () => {
 
 		// ---- 4. the person's button -----------------------------------------------------------------------
 		console.log('\n=== 4. Inspector button ===');
-		await A.page.evaluate(() => window.__tp.test.v1.history.undo()); // back to no maps on the plain sphere
-		await h.eventually(() => maps(A.page, plain), (s) => s && !s.hasNormal, '4. premise: no maps again', 15000);
+		h.check((await maps(A.page, plain))?.hasNormal === false, '4. premise: no maps on the plain sphere');
 		await A.page.evaluate(([d, t]) => {
 			const act = window.__tp.test.v1.objectActions;
 			act.selectObject(d, true);
@@ -175,6 +201,8 @@ h.run(async () => {
 		h.check(s4.normal.sd[0] > 12 && s4.ao.dark > 0.05, `4. the same detail (${short(s4)})`);
 		await A.page.evaluate(() => window.__tp.test.v1.history.undo());
 		await h.eventually(() => maps(A.page, plain), (s) => s && !s.hasNormal && !s.hasAo, '4. one undo takes the button bake back', 15000);
+		await A.page.evaluate(() => window.__tp.test.v1.history.redo());
+		await h.eventually(() => maps(A.page, plain), (s) => s?.normal?.w === 1024 && s?.ao?.w === 1024, '4. one redo brings both back', 15000);
 	} finally {
 		await bounded(B.transport.close(), 15000).catch(() => {});
 	}

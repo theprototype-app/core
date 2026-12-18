@@ -43,6 +43,7 @@ import { receiveConnectorMute, sendConnectorMutesTo } from '$lib/connectorMute.j
 import { receivedChatAuthor } from '$lib/chatTokens'; // fable-read-193: a marked Chat line is tied to its connection
 import { pauseToastText } from '$lib/inviteLimits';
 import { resumeInviteJoins, resetInviteJoinGate } from '$lib/inviteStore';
+import { ownRowLook } from '$lib/rosterKindCore.js';
 import { captureInviteHash, verifyInviteDial, joinerInviteMeta, dialingWithInvite, myKind, noteDialKind, noteJoinedVia, agentsAsGuests, isAgentSession, isAgentPeer, peerFacts, rosterRowsIn, rosterRowsOut, resetRosterKinds } from '$lib/inviteStore';
 import { applyKick, isBlocked, isHeldOut, resetModeration, blockReplay, requireApproval, peerLabel } from '$lib/peerModeration'; // 55 A9, 71 AS3
 import { notePeerFacts, notePeerActivity, dropPeerFacts, myDevice } from '$lib/peerFacts'; // 55 A9
@@ -284,6 +285,10 @@ selectedObject.subscribe(value => { selected = value });
 let users = $state();
 userdata.subscribe(value => { users = value });
 
+/** people-opens-late: the host's roster re-share waits this long, so a peer's name + avatar + rename burst is one message */
+const ROSTER_RESHARE_MS = 120;
+/** people-opens-late: and never sooner than this after the last one (a rename loop stays one message a second) */
+const ROSTER_RESHARE_GAP_MS = 1000;
 /** how long an invite notice waits for the joiner's roster name before it says "A guest" */
 const ADMIT_NAME_WAIT_MS = 2500;
 /**
@@ -916,7 +921,13 @@ const APPLY = {
 		// agentchat-via-host: was this peer listed as an agent before its own row said so?
 		// (the kind this page holds for the peer: the same record its roster rows are stamped with)
 		const kindBefore = isAgentPeer(conn.peer);
+		const lookBefore = ownRowLook(get(userdata), conn.peer);
 		userData(taken);
+		// people-opens-late: THE HOST passes a peer's own new name or avatar on to everyone else at once. The roster
+		// the host sent at the approval had the newcomer's row without a name (it names itself when its link opens),
+		// and the earlier members heard the name only over their own mesh link to it: 4-9 s of a nameless "Guest"
+		// row in People. Same rows the host shares at the approval; coalesced, so a burst is one message.
+		if (!get(sessionHost) && ownRowLook(get(userdata), conn.peer) !== lookBefore) self.reshareRosterSoon(conn.peer);
 		// agentchat-via-host: THE HOST re-shares the list when a peer's kind first shows (its own row, after the
 		// approval's row went out without it): a peer that joined earlier and has no link to the newcomer hears
 		// of the kind from nobody else, and would not know the newcomer is an agent it can reach through the host
@@ -1549,6 +1560,10 @@ export class PeerConnection {
 		this.removedPeers = new Set();
 		/** agentchat-via-host: the peers whose agent kind this host already re-shared (once per peer) @type {Set<string>} */
 		this.kindReshared = new Set();
+		/** people-opens-late: the pending coalesced roster re-share (reshareRosterSoon) @type {ReturnType<typeof setTimeout> | null} */
+		this.rosterReshareTimer = null;
+		/** people-opens-late: when the last re-share went out (ms) */
+		this.rosterReshareAt = 0;
 		/** @type {Set<string>} peers we mean to exchange FULL STATE with — the
 		 * host we're joining (requestConnect) or a joiner we approved. Mesh-fill
 		 * dials (the `hosts` flow) don't request state, and an adopted inbound
@@ -3792,6 +3807,26 @@ export class PeerConnection {
 		sessionVolumesMod?.then((m) => m.dropAllSessionVolumes()).catch(() => {}); // 56 C13: leaving unmounts every session volume
 		checkLocks();
 		peers.update((value) => value);
+	}
+
+	/**
+	 * people-opens-late: the host re-shares its roster shortly (one message per ROSTER_RESHARE_MS, however many rows
+	 * changed), when a peer's own row brought a new name or avatar. Only when someone besides that peer is linked:
+	 * the peer itself already holds its own row. @param {string} fromPeer
+	 */
+	reshareRosterSoon(fromPeer) {
+		if (this.rosterReshareTimer || this.askingOnly(fromPeer)) return;
+		const others = [...(this.openedPeers ?? [])].some((id) => id !== fromPeer);
+		if (!others) return;
+		// at most one re-share a second, however often peers join or rename: one timer for the session plus a 1 s gap
+		// (userdata has no rate kind of its own, so this cap is the only bound on how often the host resends the roster)
+		const wait = Math.max(ROSTER_RESHARE_MS, (this.rosterReshareAt ?? 0) + ROSTER_RESHARE_GAP_MS - Date.now());
+		this.rosterReshareTimer = setTimeout(() => {
+			this.rosterReshareTimer = null;
+			this.rosterReshareAt = Date.now();
+			if (get(sessionHost) || !this.openedPeers?.size) return;
+			this.broadcast({ type: 'userdata', userdata: rosterRowsOut(shareableRosterRows(get(userdata).filter((/** @type {any} */ u) => !isHeldOut(u[0])), get(waitingForApproval)), this.peer.id) });
+		}, wait);
 	}
 
 	// Broadcast to every OPEN outgoing connection. Guards conn.open (peerjs

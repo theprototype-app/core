@@ -9,6 +9,24 @@
 /** @param {any} v @returns {v is Kind} */
 export const isKind = (v) => v === 'agent' || v === 'person';
 
+/**
+ * people-opens-late: what a peer's OWN row says about how it looks in People (name + avatar), as one comparable
+ * string; '' when the roster has no row for it. The host compares it before and after a peer's roster lands: a
+ * change is news the earlier members would otherwise wait for their own link to the peer to hear.
+ * @param {any[]} rows @param {string} id
+ */
+export function ownRowLook(rows, id) {
+	const row = Array.isArray(rows) ? rows.find((r) => Array.isArray(r) && r[0] === id) : null;
+	if (!row) return '';
+	let avatar = '';
+	try {
+		avatar = row[5] ? JSON.stringify(row[5]).slice(0, 2000) : '';
+	} catch {
+		avatar = '?';
+	}
+	return String(row[1] ?? '') + '\u0000' + avatar;
+}
+
 /** a roster row's `hostKind`, undefined when it has none (or not a known word) @param {any} row @returns {Kind | undefined} */
 export function hostKindOf(row) {
 	const meta = Array.isArray(row) ? row[6] : null;

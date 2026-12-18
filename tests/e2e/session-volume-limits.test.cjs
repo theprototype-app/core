@@ -459,6 +459,39 @@ h.run(async () => {
 	h.check(!(await manifestHas(H, sceneB)) && !(await manifestHas(G, sceneB)), '...so no library row names it to the session');
 	await G2.page.evaluate(() => window.__tp.test.v1.sharedLibrary.shareNewFiles.set('never'));
 
+	// "Files you add: Ask" (the default): the strip asks about the guest's OWN new file, never about one it got
+	// by push, whose Share would list it session-wide (and whose "remember" would turn on always share)
+	const sceneC = await sceneFile('scene-c.bin', 14);
+	await H.page.evaluate(({ a, b, c }) => {
+		const s = window.__tp.test.v1;
+		s.sceneAssets.registerSceneAssetSource(() => [
+			{ hash: a, name: 'scene-a.bin', kind: 'audio' },
+			{ hash: b, name: 'scene-b.bin', kind: 'audio' },
+			{ hash: c, name: 'scene-c.bin', kind: 'audio' }
+		]);
+		s.sceneAssets.refreshSceneAssets();
+	}, { a: sceneA, b: sceneB, c: sceneC });
+	await G2.page.evaluate(() => window.__tp.test.v1.sharedLibrary.shareNewFiles.set('ask'));
+	await push(sceneC);
+	await h.eventually(() => inRows(G2, 'scene-c.bin'), (r) => r.at(-1)?.state === 'done', 'premise: the push reaches the guest in the scene', 30000);
+	const ownC = await G2.page.evaluate(async () => {
+		const b = crypto.getRandomValues(new Uint8Array(4096));
+		return (await window.__tp.test.v1.explorer.addItemFromBytes(b.buffer, 'guest-own.bin', null, { imported: true })).hash;
+	});
+	const askRead = () =>
+		G2.page.evaluate(() => {
+			let v;
+			window.__tp.test.v1.sharedLibrary.pendingShareAsk.subscribe((x) => (v = x))();
+			return (v?.items ?? []).map((r) => r.hash);
+		});
+	await h.eventually(askRead, (r) => r.includes(ownC), 'premise: the strip asks about the guest\'s own new file', 15000);
+	const asked = await askRead();
+	h.check(!asked.includes(sceneC), `the "Files you add" strip does not ask about a file the guest got by push (${asked.length} asked)`);
+	await G2.page.evaluate(() => window.__tp.test.v1.sharedLibrary.resolveShareAsk('share'));
+	await G2.page.waitForTimeout(1500);
+	h.check(!(await manifestHas(H, sceneC)) && !(await manifestHas(G, sceneC)), '...so answering Share lists no row naming it to the session');
+	await G2.page.evaluate(() => window.__tp.test.v1.sharedLibrary.shareNewFiles.set('never'));
+
 	// a GUEST's "Files added to a scene:" over the wire is ignored by the host and by the other guest
 	for (const to of [H.id, G.id]) await raw(G2, to, { type: 'scenefiles', scope: 'session', at: Date.now() + 1000 });
 	await H.page.waitForTimeout(1500);

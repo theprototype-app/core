@@ -17,6 +17,8 @@ import { registerDebugHook } from '../debugHookRegistry.js';
 
 /** @type {Map<string, OpenAsk>} */
 const open = new Map();
+/** when each open ask went up (ms): a spoken answer counts only for an ask that was open before the speech began @type {Map<string, number>} */
+const openedAt = new Map();
 /** set by handsFree.js while hands-free listens: how to speak a text @type {{speak: (text: string) => void} | null} */
 let spoken = null;
 const debug = { sounds: 0, lines: 0, spoken: 0, voiceAnswers: 0, last: /** @type {null | {id: string, text: string}} */ (null) };
@@ -40,12 +42,18 @@ export function parseYesNo(text) {
 	return YES.has(t) ? 'yes' : NO.has(t) ? 'no' : '';
 }
 
-/** @param {Choice} c is it a standing grant (Always, Allow everything, Bypass): a tap only, never by voice */
-const isAlways = (c) => /always|everything|bypass|trust/i.test(c.value + ' ' + c.label);
+/** the only choices a spoken yes may press: one call, one action. Everything else (Always, This time = this page,
+ * This session, Allow everything, Bypass, timed or per-kind grants) is a tap only. An allow-list, so a new standing
+ * choice never becomes voice-pressable by accident. */
+const ONE_TIME = new Set(['once', 'apply']);
+/** @param {Choice} c */
+const isOneTime = (c) => ONE_TIME.has(c.value);
 
 /** which choice a spoken yes / no may press ('' = none: ambiguous) @param {Choice[]} choices @param {'yes' | 'no'} word @returns {Choice | null} */
 export function voiceChoice(choices, word) {
-	const pick = word === 'no' ? choices.filter((c) => c.cancel) : choices.filter((c) => !c.cancel && !isAlways(c));
+	// a no may press the cancel only when a yes could be spoken too (else the question is tap only)
+	if (word === 'no' && !choices.some((c) => !c.cancel && isOneTime(c))) return null;
+	const pick = word === 'no' ? choices.filter((c) => c.cancel) : choices.filter((c) => !c.cancel && isOneTime(c));
 	return pick.length === 1 ? pick[0] : null;
 }
 
@@ -55,7 +63,8 @@ const voiceable = (choices) => !!voiceChoice(choices, 'yes') && !!voiceChoice(ch
 /** @param {OpenAsk} ask */
 export function announceAsk(ask) {
 	open.set(ask.id, ask);
-	for (const [id, old] of open) if (!old.isOpen()) open.delete(id);
+	if (!openedAt.has(ask.id)) openedAt.set(ask.id, Date.now());
+	for (const [id, old] of open) if (!old.isOpen()) (open.delete(id), openedAt.delete(id));
 	try {
 		playPing('pluck');
 		debug.sounds++;
@@ -73,18 +82,21 @@ export function announceAsk(ask) {
 	}
 }
 
-/** hands-free heard `text`: when it is a whole-utterance yes / no for the one open question, press it (true = it was the answer, not a message) @param {string} text */
-export function answerBySpeech(text) {
+/** hands-free heard `text`: when it is a whole-utterance yes / no for the one open question, press it (true = it was the answer, not a message)
+ * @param {string} text @param {number} [heardFrom] when the utterance began (ms, earliest estimate): an ask that went up after it is not answered */
+export function answerBySpeech(text, heardFrom = Infinity) {
 	if (!spoken) return false;
 	const word = parseYesNo(text);
 	if (!word) return false;
 	const live = [...open.values()].filter((a) => a.isOpen());
 	if (live.length !== 1) return false;
+	if (!((openedAt.get(live[0].id) ?? Infinity) < heardFrom)) return false;
 	const choice = voiceChoice(live[0].choices, word);
 	if (!choice) return false;
 	debug.voiceAnswers++;
 	live[0].press(choice.value);
 	open.delete(live[0].id);
+	openedAt.delete(live[0].id);
 	return true;
 }
 

@@ -268,12 +268,14 @@ function begin(ctx, track, hostFns) {
 			},
 			transcribe: (id, pcm, voiceMs) => {
 				trace('transcribe', id + ' ' + voiceMs + 'ms');
+				// the utterance began at least this long ago (voice + the kept silence, rounded up): a question that went up after that is not answered by it
+				const heardFrom = Date.now() - voiceMs - 2000;
 				transcribe(new Blob([pcmToWav(pcm)], { type: 'audio/wav' })).then(
 					(text) =>
 						mine === session &&
 						(trace('text', id + ' ' + JSON.stringify(text)),
 						// ask-visible: a whole-utterance yes / no for the one open AI question answers it, and is not a message
-						core.transcribed(id, answerBySpeech(text) ? '' : text)),
+						core.transcribed(id, answerBySpeech(text, heardFrom) ? '' : text)),
 					(error) => mine === session && stopHandsFree('Hands-free: ' + describeSttError(error))
 				);
 			},

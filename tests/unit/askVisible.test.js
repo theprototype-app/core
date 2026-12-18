@@ -44,6 +44,11 @@ describe('voiceChoice', () => {
 		expect(voiceChoice([{ label: 'Allow everything', value: 'all' }, { label: 'Always for this action', value: 'x' }, { label: 'Allow once', value: 'once' }, { label: 'No', value: 'no', cancel: true }], 'yes')?.value).toBe('once');
 		expect(voiceChoice([{ label: 'Always', value: 'always' }, { label: 'No', value: 'no', cancel: true }], 'yes')).toBeNull();
 		expect(voiceChoice([{ label: 'A', value: 'a' }, { label: 'B', value: 'b' }, { label: 'No', value: 'no', cancel: true }], 'yes')).toBeNull();
+		// standing grants under plain words stay tap only: This time = this page, This session, Only this kind, timed
+		for (const v of ['session', 'one', 'tour', 'all'])
+			expect(voiceChoice([{ label: 'This session', value: v }, { label: 'No', value: 'no', cancel: true }], 'yes')).toBeNull();
+		expect(voiceChoice([{ label: 'This session', value: 'session' }, { label: 'No', value: 'no', cancel: true }], 'no')).toBeNull();
+		expect(voiceChoice([{ label: 'Apply', value: 'apply' }, { label: 'Cancel', value: 'cancel', cancel: true }], 'yes')?.value).toBe('apply');
 	});
 });
 
@@ -100,5 +105,22 @@ describe('an open ask', () => {
 		await ask({ do: 'd' }, { choices: [{ label: 'Always', value: 'always' }, { label: 'No', value: 'no', cancel: true }] });
 		expect(said).toEqual([]);
 		expect(answerBySpeech('yes')).toBe(false);
+	});
+
+	it('a session-long grant is never voice-answerable, and a yes begun before the question went up does not answer it', async () => {
+		const said = /** @type {string[]} */ ([]);
+		setSpokenAskHost({ speak: (t) => said.push(t) });
+		await ask({ do: 'e' }, { choices: [{ label: 'This session', value: 'session' }, { label: 'Always', value: 'always' }, { label: 'No', value: 'no', cancel: true }] });
+		expect(said).toEqual([]);
+		expect(answerBySpeech('yes')).toBe(false);
+	});
+
+	it('a yes whose speech began before the ask appeared is not the answer', async () => {
+		setSpokenAskHost({ speak: () => {} });
+		const apply = vi.fn();
+		const before = Date.now() - 5000;
+		await ask({ do: 'f' }, { apply });
+		expect(answerBySpeech('yes', before)).toBe(false);
+		expect(answerBySpeech('yes', Date.now() + 1)).toBe(true);
 	});
 });

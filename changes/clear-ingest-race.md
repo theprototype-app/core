@@ -1,0 +1,1 @@
+- **Clear all leaves no stray object.** An object that was still being read when the scene was cleared no longer appears afterwards, for you or for anyone in the session.

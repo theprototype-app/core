@@ -12,7 +12,8 @@
 //   §3 on all four pages: the slot's texture transform (rotation, center, offset, repeat) and its UV matrix, and the
 //      map itself rendered offscreen on a unit plane (48 x 48, own renderer, MeshBasicMaterial): union host and union
 //      guest equal what 1.84 showed on the same side (matrix to 1e-4, pixels mean |diff| <= 2 / 255). KNOWN: on 1.84 the
-//      guest already drew an old rotation about the corner (the join sync has no texture centre): printed as a NOTE
+//      guest drew an old rotation about the corner (its join sync dropped the centre): printed as a NOTE; the union
+//      guest is held to the union host's look all the same
 //   §4 a NEW set_uv rotation on the union (corner pivot) looks the same on the union host and the union guest
 // Run: OLD_APP_URL=https://theprototype.app:7265/ APP_URL=https://theprototype.app:7262/ node tests/e2e/uv-rotation-184-compat.test.cjs
 const h = require('./helpers.cjs');
@@ -148,15 +149,13 @@ h.run(async () => {
 	h.check(uni?.rotation === rel.rotation && uni.center.join() === rel.center.join() && uni.offset.join() === rel.offset.join() && uni.repeat.join() === rel.repeat.join(), '§3 union HOST: the same texture transform as 1.84 (rotation, centre, offset, tiling) ' + show(uni));
 	h.check(matDiff(uni, rel) <= 1e-4, `§3 union HOST: the same UV matrix (max diff ${matDiff(uni, rel)})`);
 	h.check(pxDiff(uni, rel) <= 2, `§3 union HOST: the map draws the same (mean |diff| ${pxDiff(uni, rel).toFixed(2)} / 255)`);
-	// a guest is compared with what the RELEASE's own guest saw: if 1.84 itself showed its guest something else, that
-	// is older than 107 and is said, not counted against this build
-	const ref = relGuestSame ? rel : relGuest;
-	console.log(`  release guest ${relGuestSame ? 'matched its host' : 'DIFFERED from its host on 1.84 already'}: the union guest is held to ${relGuestSame ? 'the release host' : 'the release guest'}`);
-	h.check(matDiff(uniGuest, ref) <= 1e-4, `§3 union GUEST: the same UV matrix as on 1.84 (max diff ${matDiff(uniGuest, ref)}) ${show(uniGuest)}`);
-	h.check(pxDiff(uniGuest, ref) <= 2, `§3 union GUEST: the map draws the same (mean |diff| ${pxDiff(uniGuest, ref).toFixed(2)} / 255)`);
-	// KNOWN, older than 107 (measured 27 Nov on v1.84.0): a 1.84 set_uv rotation turned about the middle (centre 0.5), and
-	// the join sync carries no texture centre, so the 1.84 GUEST drew it about the corner. Said, not gated.
-	console.log(`NOTE 1.84 itself: the release guest ${relGuestSame ? 'saw what its host saw' : 'drew the rotation about the corner while its host turned it about the middle (no texture centre on the join sync; older than 107)'}`);
+	// the union guest draws an old rotation the same as the host (the join snapshot keeps the texture centre since
+	// join-drops-texture-center: uvCenterExport.js), whatever the 1.84 guest drew
+	const ref = rel;
+	h.check(matDiff(uniGuest, ref) <= 1e-4, `§3 union GUEST: the same UV matrix as the 1.84 host (max diff ${matDiff(uniGuest, ref)}) ${show(uniGuest)}`);
+	h.check(pxDiff(uniGuest, ref) <= 2, `§3 union GUEST: the map draws as on the 1.84 host (mean |diff| ${pxDiff(uniGuest, ref).toFixed(2)} / 255)`);
+	// 1.84 itself: its guest drew the rotation about the corner (its join sync dropped the centre). Said, not gated.
+	console.log(`NOTE 1.84 itself: the release guest ${relGuestSame ? 'saw what its host saw' : 'drew the rotation about the corner while its host turned it about the middle'}`);
 
 	// ---- §4 a NEW set_uv rotation on the union: host and guest agree (107's corner pivot = what the guest receives) ---
 	const box2 = (await tool(U1.page, 'create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'Rotated185', position: [2, 1, 0] }] }))?.created?.[0]?.uuid;

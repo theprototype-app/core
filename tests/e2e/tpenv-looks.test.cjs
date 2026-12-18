@@ -6,6 +6,10 @@
 //      get_environment lists it, set_sky preset "dusk" applies it again (scene > built-in)
 //   4  the Code tab's scene.tpenv: a save adds a look for everyone; a broken file writes nothing; the Explorer
 //      Scene > config row lists scene.tpenv
+//   2b a broken global.tpenv: save, import, delete preset and the migration all refuse; the file stays as written
+//   2c 40 old presets into the file: 32 move, 8 stay as records (told once), nothing lost
+//   4b a viewer's Code tab save of scene.tpenv applies nothing
+//   4c a received environment message runs its custom look and lights through the sanitizer
 //   5  the Set Look Preset node in Play blends THIS peer to a named look; the host is untouched; leaving Play restores
 // Run: e2e-slot --dev <tree> 5871 -- node tests/e2e/tpenv-looks.test.cjs
 const h = require('./helpers.cjs');
@@ -89,6 +93,79 @@ h.run(async () => {
 	const kept = await A.page.evaluate(() => Object.keys(window.__tp.test.v1.environment.projectLooksNow()));
 	h.check(kept.includes('Warm'), '2. a broken global.tpenv keeps the last good looks: ' + short(kept));
 
+	console.log('\n=== 2b. a broken global.tpenv is never overwritten ===');
+	const rawTpenv = (peer) =>
+		peer.page.evaluate(async () => {
+			const ex = window.__tp.test.v1.explorer;
+			let items = [];
+			ex.explorerItems.subscribe((x) => (items = x))();
+			const rec = items.find((i) => String(i.name).toLowerCase() === 'global.tpenv');
+			const blob = rec ? await ex.itemBlob(rec.id) : null;
+			return blob ? await blob.text() : null;
+		});
+	const brokenText = await rawTpenv(A);
+	h.check(brokenText === '{"tpenv":1,"looks":', 'premise: global.tpenv holds the hand-broken text');
+	const refusals = await A.page.evaluate(async () => {
+		const e = window.__tp.test.v1.environment;
+		const out = [];
+		for (const run of [() => e.saveEnvPreset('While broken'), () => e.importEnvPreset(JSON.stringify({ label: 'Imp', background: '#224466' })), () => e.deleteEnvPreset('Warm')]) {
+			try {
+				await run();
+				out.push('wrote');
+			} catch (err) {
+				out.push(err?.projectFile ? 'refused' : 'other: ' + String(err?.message ?? err));
+			}
+		}
+		return out;
+	});
+	h.check(JSON.stringify(refusals) === '["refused","refused","refused"]', '2b. save, import and delete preset refuse while the file does not parse: ' + short(refusals));
+	h.check((await rawTpenv(A)) === brokenText, '2b. ...and the hand-edited file is untouched');
+	// old records arriving while the file is broken: the migration on the next boot moves nothing and deletes nothing
+	await A.page.evaluate(async () => {
+		const idb = window.__tp.test.v1.idb;
+		for (let i = 0; i < 40; i++) await idb.idbPut('envpreset:m' + String(i).padStart(2, '0'), { label: 'm' + i, background: '#10' + String(i).padStart(2, '0') + '20' });
+	});
+	const oldKeys = () => A.page.evaluate(async () => (await window.__tp.test.v1.idb.idbKeys()).map(String).filter((k) => k.startsWith('envpreset:')));
+	await h.freshReload(A, { label: 'migrate-broken' });
+	await h.eventually(() => A.page.evaluate(() => typeof window.__tp?.test?.v1?.environment?.projectLooksNow === 'function'), (ok) => ok, 'the app is back', 20000);
+	await A.page.waitForTimeout(2500);
+	h.check((await oldKeys()).length === 40, '2b. a broken file: all 40 old records stay: ' + (await oldKeys()).length);
+	h.check((await rawTpenv(A)) === brokenText, '2b. ...and the file is still the hand-edited text');
+
+	console.log('\n=== 2c. 40 old presets into a fixed file: 32 move, 8 stay, nothing lost ===');
+	await A.page.evaluate(async () => {
+		const ex = window.__tp.test.v1.explorer;
+		let items = [];
+		ex.explorerItems.subscribe((x) => (items = x))();
+		const rec = items.find((i) => String(i.name).toLowerCase() === 'global.tpenv');
+		await ex.updateItemBytes(rec.id, JSON.stringify({ tpenv: 1, looks: {} }));
+		localStorage.removeItem('tp-envpreset-kept-told');
+	});
+	await h.freshReload(A, { label: 'migrate-40' });
+	await h.eventually(() => libraryTpenv(A), (f) => Object.keys(f?.looks ?? {}).length === 32, '2c. global.tpenv holds 32 looks', 20000);
+	await h.eventually(oldKeys, (k) => k.length === 8, '2c. 8 old records stay', 10000);
+	const file40 = await libraryTpenv(A);
+	const stay = await oldKeys();
+	const lost = [];
+	for (let i = 0; i < 40; i++) {
+		const n = 'm' + String(i).padStart(2, '0');
+		if (!(n in (file40?.looks ?? {})) && !stay.includes('envpreset:' + n)) lost.push(n);
+	}
+	h.check(lost.length === 0, '2c. every old preset is in the file or still a record: lost ' + short(lost));
+	h.check(file40?.looks?.m00?.background === '#100020', '2c. a moved look kept its background: ' + short(file40?.looks?.m00));
+	h.check((await A.page.evaluate(() => localStorage.getItem('tp-envpreset-kept-told'))) === '8', '2c. the person was told once that 8 stayed');
+	// leave the file as section 3 expects it: Warm in the project layer, no old records
+	await A.page.evaluate(async () => {
+		const ex = window.__tp.test.v1.explorer;
+		const idb = window.__tp.test.v1.idb;
+		for (const k of (await idb.idbKeys()).map(String)) if (k.startsWith('envpreset:')) await idb.idbDelete(k);
+		let items = [];
+		ex.explorerItems.subscribe((x) => (items = x))();
+		const rec = items.find((i) => String(i.name).toLowerCase() === 'global.tpenv');
+		await ex.updateItemBytes(rec.id, JSON.stringify({ tpenv: 1, looks: { Warm: { preset: 'sunset', exposure: 1.2 } } }));
+	});
+	await h.eventually(() => A.page.evaluate(() => Object.keys(window.__tp.test.v1.environment.projectLooksNow())), (k) => k.length === 1 && k[0] === 'Warm', '2c. the project layer is back to Warm', 15000);
+
 	console.log('\n=== 3. the AI saves and applies a named look ===');
 	const J = await h.setupPage(browser, 'joiner');
 	await h.connect(J, A);
@@ -151,6 +228,43 @@ h.run(async () => {
 		'4. Explorer Scene > config lists scene.tpenv',
 		10000
 	);
+
+	console.log('\n=== 4b. a viewer\'s Code tab save of scene.tpenv applies nothing ===');
+	const envJ0 = await env(J);
+	await J.page.evaluate(() => window.__tp.test.v1.cloudHooks.rolesInfo.set({ myId: 'x', myRole: 'viewer', amAdmin: false, order: [], roleOf: () => 'viewer', setRole() {} }));
+	const viewerSave = await J.page.evaluate(async () => {
+		const cw = window.__tp.test.v1.codeWorkspace;
+		const id = await cw.openCode({ source: 'looks', ref: {} });
+		const doc = JSON.parse(cw.tabById(id)?.code ?? '{}');
+		doc.looks = { ...(doc.looks ?? {}), ViewerLook: { background: '#0a0b0c' } };
+		cw.setTabCode(id, JSON.stringify(doc));
+		return cw.saveCodeTab(id, { quiet: true });
+	});
+	await J.page.evaluate(() => window.__tp.test.v1.cloudHooks.rolesInfo.set(null));
+	h.check(viewerSave?.ok === false, '4b. the viewer\'s save is refused: ' + short(viewerSave));
+	await J.page.waitForTimeout(1500);
+	h.check(JSON.stringify(await env(J)) === JSON.stringify(envJ0), '4b. ...the viewer\'s own scene look is unchanged');
+	h.check(!(await env(A))?.looks?.ViewerLook, '4b. ...and the host never got ViewerLook');
+
+	console.log('\n=== 4c. a received environment is sanitized ===');
+	const recv = await J.page.evaluate((cur) => {
+		const e = window.__tp.test.v1.environment;
+		e.applyRemoteEnvironment({
+			...cur,
+			preset: 'custom',
+			customPreset: { label: 'Wire', background: '#203040', evil: { run: 'x' }, exposure: 99, hemi: { sky: '#ffffff', ground: 'javascript:1', intensity: 1 } },
+			lights: [{ id: 'a', kind: 'laser' }, { id: 'b', kind: 'point', color: '#ff0000', intensity: 2, position: [1, 2, 3], extra: 1 }],
+			looks: { ...(cur.looks ?? {}), Junk: 'nope' },
+			changedAt: (cur.changedAt ?? 0) + 1
+		});
+		let v = null;
+		e.environment.subscribe((x) => (v = x))();
+		return JSON.parse(JSON.stringify(v));
+	}, envJ0);
+	h.check(recv?.customPreset?.background === '#203040' && !('evil' in (recv?.customPreset ?? {})), '4c. the custom look arrived without its unknown key: ' + short(recv?.customPreset));
+	h.check(recv?.customPreset?.exposure === 20 && recv?.customPreset?.hemi?.ground === undefined, '4c. ...exposure clamped, a bad colour left out');
+	h.check(recv?.lights?.length === 1 && recv.lights[0].id === 'b' && !('extra' in recv.lights[0]), '4c. lights: an unknown kind and an unknown key left out: ' + short(recv?.lights));
+	h.check(!!recv?.looks?.Night2 && !recv?.looks?.Junk, '4c. named looks validated, the good ones kept');
 
 	console.log('\n=== 5. Set Look Preset in Play: this peer only ===');
 	await A.page.evaluate(() => {

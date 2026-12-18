@@ -21,7 +21,7 @@ import { restoreGltfNames } from './gltfNames';
 // restore them as permanent scene content
 import { isTransient, transientObjects } from './transientObjects';
 import { packStubPatches, fillPackRef, isPristinePackRef, stubElementOf, warmPrograms } from './packRefs';
-import { beginLoad, endLoad, progress, slice, updateLoad, onCancel, isLive, LoadCancelled, throttledPoke, holdFrames, releaseFrames, nextFrames, within, WARM_WAIT_MS, warmComposer, loading as sceneLoading, loadSettled } from './sceneLoader';
+import { beginLoad, endLoad, progress, slice, updateLoad, onCancel, isLive, LoadCancelled, throttledPoke, holdFrames, releaseFrames, nextFrames, within, WARM_WAIT_MS, warmComposer, loading as sceneLoading, loadSettled, sceneLoad } from './sceneLoader';
 // 36 L2: the saved view is applied at the START of a restore (startView.js)
 import { beginStartView, settleStartView, sceneHoldsCamera } from './startView';
 import { startSimOnLoad } from './sim/simOnLoad.js';
@@ -193,6 +193,15 @@ let savedRoots = new Set();
 /** the cheap gate in front of the walk: a new root changes the count or the last child */
 let seenCount = -1;
 let seenLast = '';
+
+/** A scene load just ended: its objects are the scene now, not new ones, and an early save asked
+ * for before it is dropped (the load replaced what it was for). The cadence still saves it. */
+function adoptLoadedRoots() {
+	savedRoots = rootUuids();
+	soonAt = 0;
+	seenCount = -1;
+	seenLast = '';
+}
 
 /** the scene's top-level uuids @returns {Set<string>} */
 function rootUuids() {
@@ -475,7 +484,9 @@ function markDirty() {
 	// 21-G9 + 21-G8 (union): both consumers ride this one funnel — the title's
 	// dirtyPulse counter and the one-shot save-into-project listeners
 	dirtyPulse.update((n) => n + 1);
-	if (!soonAt && hasNewRoot()) soonAt = Date.now() + NEW_OBJECT_SAVE_MS;
+	// what a scene LOAD brings (open, restore, a join) is not new: it came from a file or a peer,
+	// and an early full export there is the long task the load just avoided (see adoptLoadedRoots)
+	if (!soonAt && !sceneLoading() && hasNewRoot()) soonAt = Date.now() + NEW_OBJECT_SAVE_MS;
 	if (dirtyOnce.size)
 		for (const fn of [...dirtyOnce]) {
 			dirtyOnce.delete(fn);
@@ -921,6 +932,13 @@ export function startAutosave() {
 	if (started || typeof window === 'undefined') return;
 	started = true;
 	savedRoots = rootUuids(); // what the page booted with is not new
+	{
+		let wasLoading = false;
+		sceneLoad.subscribe((job) => {
+			if (wasLoading && !job) adoptLoadedRoots();
+			wasLoading = !!job;
+		});
+	}
 	// 61 G3: a "Test with players" bot keeps no autosave — Stop must leave no save behind (its idb is memory)
 	if (storageIsolated) return;
 	objectsGroup.subscribe(() => markDirty());

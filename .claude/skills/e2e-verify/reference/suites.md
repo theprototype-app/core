@@ -16,7 +16,7 @@ hand, see its header); `gpu` `local` `software` `built` `built-also` `built-serv
 `lock.json`; `quarantine` has a check in `quarantine.json`; `host-skip:<platform>` and
 `host-only:<platform>` come from `battery-host-skip.json`. No tag: an ordinary battery suite.
 
-1454 suites.
+1456 suites.
 
 ## a11y (4)
 a11y-axe: THE AXE GATE. axe-core (via @axe-core/playwright) over...
@@ -889,9 +889,10 @@ post-backends: the post backend registry and the two SDK seams
 post-finish [optional]: the lens and film finish (lens flare, god rays...
 post-play-mode [optional]: the post stack renders in PLAY mode
 
-## prefab (3)
+## prefab (4)
 prefab-explorer [exclude]: prefabs come home to the Explorer
 prefab-library [exclude]: FOLDERS, TAGS AND A FILTER IN THE LIBRARY'S PREFAB TAB...
+prefab-pivot: a prefab saved away from the origin kept that offset
 prefab-propagation [exclude]: PREFAB UPDATE PROPAGATION, on two peers
 
 ## preview (3)
@@ -1389,7 +1390,7 @@ wire-hardening [tier1]: ONE BAD MESSAGE USED TO KILL A CONNECTION
 wire-proto [optional]: A SESSION THAT CAN SAY NO: the protocol number in the...
 wire-uuids-shape: An `object` message's id list is one id string per glTF...
 
-## other (329)
+## other (330)
 activity-phone-stop [optional]: in the AI window's Activity tab on a phone, Stop all...
 advanced-mode [exclude]: advanced mode, System filter reveals module/env...
 agents-inbox-113 [optional setup:agent]: two agents in one session talk without files or polling
@@ -1534,6 +1535,7 @@ interact-clean-view: INTERACT AND PLAY DRAW NO EDITOR SCAFFOLDING
 join-prompts-phone: A PHONE STAYS IN THE ROOM, AND ITS JOIN PROMPTS FIT THE...
 join-result [optional tier1]: A REAL "NO", AND A FULL ROOM THAT SAYS SO
 joints-fx [optional]: a joint detached while a simulation runs is dropped from...
+keep-just-imported: a reload a few seconds after importing an object lost it
 keyboard-walk [optional]: FULL KEYBOARD NAVIGATION: a keyboard-only walk through...
 keys-103: keymap presets, start-at-once Move / Rotate / Resize...
 knock-node [optional]: ON HIT, THE SDK FEED, THE HANDSHAKE AND THE INSPECTOR ROWS

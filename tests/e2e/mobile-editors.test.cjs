@@ -323,6 +323,54 @@ h.run(async () => {
 	const clipPane = await page.evaluate(() => !!document.getElementById('animation-length')?.getClientRects().length);
 	h.check(clipPane, 'animation: the Clip pane holds length / speed / fps / step / loop');
 	await page.locator('#animation-pane-plot').tap();
+	await page.waitForTimeout(300);
+
+	// AA4: a FINGER edits a CURVE. Graph view shows the selected channel as one
+	// curve; the selected key's segment carries two tangent handles with coarse
+	// hit circles. Dragging handle 2 with a finger reshapes the ease, one undo.
+	const tapSel = async (/** @type {string} */ sel) => {
+		const st = await swipeUntilInside(touch, page, '#animation-plot-tools', sel);
+		await touch.tap(st?.cx ?? 0, st?.cy ?? 0);
+		await page.waitForTimeout(300);
+	};
+	// a LINEAR segment puts its handles exactly on the two keys (the keys win the
+	// finger), so the selected key gets a real ease first, as animation-curves does
+	await page.evaluate((id) => {
+		const ap = window.__tp.test.v1.animationPreview;
+		const tr = ap.activeClip(id).tracks.find((/** @type {any} */ t) => t.channel === 'pos.y');
+		for (let i = 0; i < tr.keys.length; i++) ap.updateKey(id, tr.id, i, { ease: [0.25, 0.25, 0.75, 0.75] });
+	}, uuid);
+	await page.getByRole('button', { name: 'Graph', exact: true }).last().tap();
+	await page.waitForTimeout(300);
+	await tapSel('#animation-fit');
+	const easeOf = () =>
+		page.evaluate((id) => {
+			const clip = window.__tp.test.v1.animationPreview.activeClip(id);
+			const tr = clip.tracks.find((/** @type {any} */ t) => t.channel === 'pos.y');
+			// every key's ease: the handle belongs to whichever key is selected
+			return JSON.stringify(tr.keys.map((/** @type {any} */ k) => k.ease?.map((/** @type {number} */ x) => +x.toFixed(3)) ?? null));
+		}, uuid);
+	const handle = await page.evaluate(() => {
+		const c = document.getElementById('animation-tangent-2');
+		const svg = document.getElementById('animation-timeline')?.getBoundingClientRect();
+		if (!c || !svg) return null;
+		const r = c.getBoundingClientRect();
+		const x = r.left + r.width / 2, y = r.top + r.height / 2;
+		const hits = [...document.querySelectorAll('[data-anim-tangents] .an-hit')].length;
+		return { x, y, inside: x > svg.left && x < svg.right && y > svg.top && y < svg.bottom, hits };
+	});
+	h.check(!!handle && handle.inside && handle.hits === 2, `animation: Graph view shows the key's two tangent handles with finger-sized hit circles (${JSON.stringify(handle)})`);
+	const ease0 = await easeOf();
+	if (handle) await touch.drag([[handle.x, handle.y], [handle.x - 25, handle.y + 30]], 10);
+	await page.waitForTimeout(400);
+	const ease1 = await easeOf();
+	h.check(ease1 !== ease0, `animation: a finger drags a tangent handle and the curve's ease changes (${ease0} -> ${ease1})`);
+	await page.evaluate(() => window.__tp.test.v1.history.undo());
+	await page.waitForTimeout(300);
+	const ease2 = await easeOf();
+	h.check(ease2 === ease0, `animation: one undo puts the curve back (${ease2})`);
+	await page.getByRole('button', { name: 'Sheet', exact: true }).last().tap();
+	await page.waitForTimeout(200);
 
 	// ---------------- #36 Shader ----------------
 	await open('shader', 'shaderEditorClose');

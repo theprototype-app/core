@@ -16,7 +16,7 @@
 //   the tree    folders nested by `parentId`, text files under their folder, both sorted by name
 
 /** what the Code tab lists as a file: the Explorer's text kind (explorer.js EXTENSIONS.text) */
-export const TEXT_EXTENSIONS = ['js', 'md', 'json', 'txt', 'cfg'];
+export const TEXT_EXTENSIONS = ['js', 'md', 'json', 'txt', 'cfg', 'tpenv'];
 
 /** the longest name the Code tab accepts (a name is also a shared-document key) */
 export const MAX_NAME = 120;

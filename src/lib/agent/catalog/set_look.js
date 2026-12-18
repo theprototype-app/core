@@ -390,8 +390,9 @@ export default {
 				properties: {
 					preset: {
 						type: 'string',
-						description: 'studio, daylight, sunset, night, classic, clearsky, meadow, sunrise, starlight, photostudio, product, cinematic, stylised'
+						description: 'studio, daylight, sunset, night, classic, clearsky, meadow, sunrise, starlight, photostudio, product, cinematic, stylised, or a named look (get_environment looks; scene before project before built-in)'
 					},
+					saveLook: { type: 'string', description: 'also save the resulting look as a scene look by this name (Dusk); alone = save the current look. It saves with the scene and reaches peers' },
 					hdri: {
 						type: ['string', 'object', 'null'],
 						description: 'a sky name (clearsky, meadow, sunrise, starlight, photostudio), a search_assets HDRI id ("cc0:polyhaven/<id>": fetched into the library once, CC0, credited) or "lib:<hash>", null for none, or {name | hash, rotation (degrees), intensity 0-4, blur 0-1, background (false = light only), quality, minQuality}. A sky file you hold yourself: assets upload gives its hash',
@@ -498,8 +499,8 @@ export default {
 			full: 'get_environment',
 			title: 'Read the sky and light',
 			marks: { read: true },
-			actionBrief: 'Read the scene\'s sky and light.',
-			description: 'Read the scene\'s sky and light: the preset, the sky image and its quality, background, fog, exposure, the sun and ambient, the environment lights (ids for set_light), the light objects (uuid, shadows) and the spawn / opening view; plus the preset and sky names. Read this before changing the look.',
+			actionBrief: 'Read the scene\'s sky and light, and its named looks.',
+			description: 'Read the scene\'s sky and light: the preset, the sky image and its quality, background, fog, exposure, the sun and ambient, the environment lights (ids for set_light), the light objects (uuid, shadows) and the spawn / opening view; plus the preset and sky names and the named looks (looks: name + from scene or project). Read this before changing the look.',
 			parameters: { type: 'object', properties: { names: { type: 'boolean', description: 'false = leave out the preset and sky name lists' } } }
 		},
 		quality: {

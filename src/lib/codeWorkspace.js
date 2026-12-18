@@ -31,7 +31,9 @@ import { codeWorkspaceClose, showToast, focusFlowNode } from '../stores/appStore
 import { setNodeData, serializeNode, serializeEdge } from './nodesHandler';
 import { recordFlowNodesEntry } from './flowGraphs';
 import { safeStorage } from './safeStorage';
+import { serializeTpenv, parseTpenv, lookFromState, stateFromLook, sceneTpenvName } from './tpenvCore.js'; // tpenv-v1
 import { flowHolderOf, heldByOther, nameOf } from './lockHeld'; // 80a K4
+import { isViewer } from './objectPermissions'; // tpenv-v1: a viewer's scene look save stays local-only (none)
 import { graphToText, textToGraph } from './graphText';
 import {
 	findTab,
@@ -216,6 +218,11 @@ async function resolve(req) {
 		const text = graphJson(serializedGraph(graphId));
 		return { id, kind: 'graph', title: await graphTitle(graphId), lang: 'json', code: text, saved: text, graphId };
 	}
+	if (req.source === 'looks') {
+		// tpenv-v1: the scene's own looks file, made from the environment state (scene > project > built-in)
+		const text = await sceneLooksText();
+		return { id, kind: 'looks', title: sceneTpenvName(null), lang: 'json', code: text, saved: text };
+	}
 	if (req.source === 'module') {
 		const impl = sources.get('module');
 		/** @type {any} */
@@ -276,7 +283,7 @@ async function resolve(req) {
  * OPEN SOURCE CODE IN THE WORKSPACE — the G1 entry point. Raises an already-open tab.
  * `ref` is an object (`{nodeId, graphId?}` · `{itemId}` · `{hash}` · `{moduleId, name?, code?}`
  * · `{graphId}`) or G1's string form (see `normalizeCodeRequest`).
- * @param {{source: 'script' | 'behaviour' | 'module' | 'graph' | 'flowtext' | 'text', ref: any, graphId?: string, line?: number, readonly?: boolean}} request
+ * @param {{source: 'script' | 'behaviour' | 'module' | 'graph' | 'flowtext' | 'text' | 'looks', ref: any, graphId?: string, line?: number, readonly?: boolean}} request
  * @returns {Promise<string | null>} the tab id
  */
 export async function openCode(request) {
@@ -562,6 +569,41 @@ export function saveCodeTab(id, opts = {}) {
 /** @type {Map<string, Promise<any>>} */
 const saving = new Map();
 
+/** tpenv-v1: the scene's .tpenv text as the environment holds it now */
+export async function sceneLooksText() {
+	// lazy: environment.js reaches the runes modules, and this file loads in unit tests
+	const { environment } = await import('./environment');
+	const state = get(environment);
+	return serializeTpenv({ look: lookFromState(state), looks: state.looks ?? {} });
+}
+
+/**
+ * tpenv-v1: Ctrl+S on the scene's .tpenv: validate, then the look and its named looks as ONE undo step,
+ * replicated like any environment edit. A file that does not parse writes nothing.
+ * @param {string} id @param {CodeTab} tab @param {{quiet?: boolean}} opts
+ */
+async function saveSceneLooks(id, tab, opts) {
+	// the scene's look is scene data: a viewer's save neither applies here nor goes out (the other scene edits' rule)
+	if (isViewer()) {
+		if (!opts.quiet) showToast('View only: the scene look can be changed by editors (ask the host for editor access)');
+		return { ok: false };
+	}
+	const parsed = parseTpenv(tab.code);
+	if (!parsed.ok) {
+		const error = { message: parsed.problems[0] ?? 'not a looks file', line: 1 };
+		patchTab(id, (t) => ({ ...t, error }));
+		return { ok: false, error };
+	}
+	const { envUndoable } = await import('./envPresetActions.js');
+	const { environment, commitEnvironment, ENVIRONMENT_PRESETS } = await import('./environment');
+	const look = parsed.look ? stateFromLook(parsed.look, ENVIRONMENT_PRESETS) : {};
+	await envUndoable(() => commitEnvironment({ ...get(environment), ...look, looks: parsed.looks }));
+	const text = await sceneLooksText();
+	patchTab(id, (t) => ({ ...t, code: text, saved: text, error: null }));
+	if (parsed.problems.length && !opts.quiet) showToast(sceneTpenvName(null) + ': ' + parsed.problems.slice(0, 2).join('; '));
+	return { ok: true };
+}
+
 /** @param {string} id @param {{quiet?: boolean}} opts
  * @returns {Promise<{ok: boolean, error?: import('./codeTabs').CodeError, nodes?: number}>} */
 async function saveNow(id, opts) {
@@ -574,6 +616,7 @@ async function saveNow(id, opts) {
 		return { ok: false };
 	}
 	if (tab.kind === 'moduledoc') return saveModuleDocument(id, tab);
+	if (tab.kind === 'looks') return saveSceneLooks(id, tab, opts);
 	const code = tab.code;
 	const bound = boundNodesOf(tab);
 	const ids = bound.map((b) => b.node.id);

@@ -1,11 +1,13 @@
 import { basedOnOf } from './envPresetCore.js'; // 78-int PL16
+import { setPlayLookHandler } from './playLookHook.js';
+import { sanitizeLooks, sanitizePayload, lookNameOf, stateFromLook, resolveLook, blendPayload, blendSecondsOf, MAX_LOOKS } from './tpenvCore.js'; // tpenv-v1
 import * as THREE from 'three';
 // 101 F3: tone curve + exposure go through the renderer seam's hooks
 import { setToneMapping, setExposure } from './render/mainRenderer.js';
 import { markShadowsDirty } from './render/shadowUpdates.js';
 import { sessionNow } from './sessionClock'; // 25-E: stamps another peer compares
 import { writable, get } from 'svelte/store';
-import { globalScene, globalRenderer, objectsGroup, backgroundColor, TControls, passthroughActive, roomLook, skyOverRoom, pokeScene } from '../stores/sceneStore';
+import { isLocked, globalScene, globalRenderer, objectsGroup, backgroundColor, TControls, passthroughActive, roomLook, skyOverRoom, pokeScene } from '../stores/sceneStore';
 import { peers } from '../stores/appStore';
 import { sceneRadius } from './sceneBounds';
 import { fogFarFor, mergeFogPatch } from './fogReach';
@@ -470,13 +472,105 @@ export function previewEnvironment(key) {
 	return !!previewState;
 }
 
+// ---- tpenv-v1: the Set Look Preset node's PLAY LAYER -----------------------------
+// LOCAL per peer (the Set Look rule): the trigger is replicated, so each peer blends its own view. The store,
+// storage and peers never see it; the authored look shows again when Play ends.
+
+/** @type {{from: any, to: any, fromExp: number, toExp: number, lights: any[], t0: number, dur: number} | null} */
+let playLook = null;
+/** the project's named looks (tpenvProject.js keeps it current; /play has none) @type {Record<string, any>} */
+let projectLooksMap = {};
+/** @param {Record<string, any> | null} map */
+export function setProjectLooks(map) {
+	projectLooksMap = map ?? {};
+}
+/** tpenv-v1: the project's named looks now (global.tpenv), for the AI's look tools */
+export function projectLooksNow() {
+	return projectLooksMap;
+}
+
+/** the blend's state now, or null when no play look runs */
+function playState() {
+	if (!playLook) return null;
+	const t = playLook.dur > 0 ? Math.min(1, (performance.now() - playLook.t0) / playLook.dur) : 1;
+	return {
+		...get(environment),
+		preset: 'custom',
+		customPreset: blendPayload(playLook.from, playLook.to, t),
+		exposure: playLook.fromExp + (playLook.toExp - playLook.fromExp) * t,
+		lights: playLook.lights
+	};
+}
+
+let playTicking = false;
+let playLastApply = 0;
+function tickPlayLook() {
+	if (playTicking) return;
+	playTicking = true;
+	const step = () => {
+		if (!playLook) return void (playTicking = false);
+		const now = performance.now();
+		const done = now - playLook.t0 >= playLook.dur;
+		// ~30 a second is smooth for sky and light; each apply rebuilds fog and the backdrop
+		if (done || now - playLastApply >= 33) {
+			playLastApply = now;
+			applyEnvironment();
+		}
+		if (done) return void (playTicking = false);
+		requestAnimationFrame(step);
+	};
+	if (typeof requestAnimationFrame === 'undefined') {
+		playTicking = false;
+		applyEnvironment();
+	} else requestAnimationFrame(step);
+}
+
+/**
+ * Blend this peer's view to a named look (scene > project > built-in) over `seconds`. Sky, light, fog and
+ * exposure; a pro look's post effects are not part of it. Returns false for a name nothing holds.
+ * @param {string} name @param {unknown} seconds
+ */
+export function playLookPreset(name, seconds) {
+	// a play layer only: a peer still editing gets the replicated trigger too, and keeps the authored look
+	if (get(isLocked) !== true) return false;
+	const env = get(environment);
+	const hit = resolveLook(name, { scene: env.looks ?? null, project: projectLooksMap, builtins: PRESETS });
+	if (!hit) return false;
+	const look = hit.from === 'builtin' ? hit.look : sanitizePayload(hit.look) ?? {};
+	const target = { ...env, ...stateFromLook(look, PRESETS) };
+	const now = playState() ?? env;
+	playLook = {
+		from: presetPayload(now),
+		to: presetPayload(target),
+		fromExp: now.exposure ?? 1,
+		toExp: target.exposure ?? 1,
+		lights: target.lights ?? [],
+		t0: typeof performance === 'undefined' ? 0 : performance.now(),
+		dur: blendSecondsOf(seconds) * 1000
+	};
+	tickPlayLook();
+	return true;
+}
+
+/** Play ended (or a test): the authored look shows again */
+export function clearPlayLook() {
+	if (!playLook) return;
+	playLook = null;
+	applyEnvironment();
+}
+
+/** the play layer, for the suites: null or {to, t} @returns {any} */
+export function playLookNow() {
+	return playLook ? { to: playLook.to, exposure: playLook.toExp, done: performance.now() - playLook.t0 >= playLook.dur } : null;
+}
+
 /** Re-apply the current environment to the scene/renderer */
 export function applyEnvironment() {
 	const scene = get(globalScene);
 	/** @type {any} */
 	const renderer = get(globalRenderer);
 	if (!scene) return;
-	const state = previewState ?? get(environment);
+	const state = previewState ?? playState() ?? get(environment);
 	const preset = presetPayload(state);
 
 	// 37-hdri: the HDRI layer first — when its PMREM is ready it owns the sky (unless the payload
@@ -633,7 +727,7 @@ function commit(partial, replicate = true) {
 /**
  * 85 H4 / H5 / H7: a whole environment state through the one write path — the agent's set_sky / set_light
  * and their undo (the `environment` history kind, ai/sceneSetupHistory.js). Persists, applies, replicates.
- * @param {{preset?: string, exposure?: number, customPreset?: any, lights?: any[], lodBias?: number, shadowLevel?: string}} state
+ * @param {{preset?: string, exposure?: number, customPreset?: any, lights?: any[], lodBias?: number, shadowLevel?: string, looks?: any}} state
  */
 export function commitEnvironment(state) {
 	commit({
@@ -642,8 +736,52 @@ export function commitEnvironment(state) {
 		customPreset: state.customPreset ?? null,
 		lights: Array.isArray(state.lights) ? state.lights : [],
 		lodBias: lodBiasOf(state) === 1 ? undefined : lodBiasOf(state),
-		shadowLevel: shadowLevelOf(state.shadowLevel) === 'basic' ? undefined : shadowLevelOf(state.shadowLevel)
+		shadowLevel: shadowLevelOf(state.shadowLevel) === 'basic' ? undefined : shadowLevelOf(state.shadowLevel),
+		// tpenv-v1: the scene's named looks ride the same step (an entry from before them has none and leaves them alone)
+		...(state.looks !== undefined ? { looks: looksOf(state) } : {})
 	});
+}
+
+/** tpenv-v1: a received / loaded custom look (wire, .tpscene, autosave) through the .tpenv sanitizer @param {any} v */
+export function customPresetOf(v) {
+	return v == null ? null : sanitizePayload(v, 'customPreset');
+}
+
+/** tpenv-v1: received / loaded extra lights, validated the same way (known kinds, at most MAX_LIGHTS) @param {any} v */
+export function lightsOf(v) {
+	return Array.isArray(v) ? (sanitizePayload({ lights: v })?.lights ?? []) : [];
+}
+
+/** tpenv-v1: the scene's named looks, validated (a received state is data) or undefined when none @param {any} state */
+export function looksOf(state) {
+	const looks = sanitizeLooks(state?.looks);
+	return Object.keys(looks).length ? looks : undefined;
+}
+
+/** tpenv-v1: save, replace or (payload null) remove one named look of the scene, as a replicated write
+ * @param {string} name @param {any} payload */
+export function setSceneLook(name, payload) {
+	const looks = { ...(get(environment).looks ?? {}) };
+	if (payload == null) delete looks[name];
+	else looks[name] = payload;
+	commit({ looks: looksOf({ looks }) });
+}
+
+/** tpenv-v1: replace every named look of the scene at once (a Code tab save) @param {any} looks */
+export function setSceneLooks(looks) {
+	commit({ looks: looksOf({ looks }) });
+}
+
+/** tpenv-v1: the project's default look (global.tpenv "look"), set by tpenvProject.js; a scene whose file
+ * says nothing about its look opens with it @type {any} */
+let projectDefaultLook = null;
+/** @param {any} look a validated payload, or null */
+export function setProjectDefaultLook(look) {
+	projectDefaultLook = look ?? null;
+}
+/** the state a scene with no look of its own opens with */
+function defaultState() {
+	return projectDefaultLook ? { ...DEFAULT_STATE, ...stateFromLook(projectDefaultLook, PRESETS) } : { ...DEFAULT_STATE };
 }
 
 /** User action: switch preset/exposure (extra lights survive preset switches)
@@ -840,7 +978,16 @@ export function snapshotPreset(name) {
 	return out;
 }
 
+/** tpenv-v1: the project's looks file (tpenvProject.js registers it after boot): saved presets live in
+ * global.tpenv now, not in `envpreset:` records @type {{save: (name: string, payload: any) => Promise<any>, remove: (name: string) => Promise<any>} | null} */
+let projectLooksApi = null;
+/** @param {{save: (name: string, payload: any) => Promise<any>, remove: (name: string) => Promise<any>} | null} api */
+export function registerProjectLooks(api) {
+	projectLooksApi = api;
+}
+
 export async function loadEnvPresets() {
+	if (projectLooksApi) return; // tpenv-v1: tpenvProject publishes the list from global.tpenv
 	try {
 		const keys = await idbKeys();
 		const names = keys.filter((/** @type {any} */ key) => String(key).startsWith(PRESET_KEY));
@@ -858,14 +1005,18 @@ export async function loadEnvPresets() {
 /** @param {string} name */
 export async function saveEnvPreset(name) {
 	const payload = snapshotPreset(name);
-	await idbPut(PRESET_KEY + name, payload);
-	await loadEnvPresets();
+	if (projectLooksApi) await projectLooksApi.save(name, payload);
+	else {
+		await idbPut(PRESET_KEY + name, payload);
+		await loadEnvPresets();
+	}
 	broadcastEnvPresets();
 	return payload;
 }
 
 /** @param {string} name */
 export async function deleteEnvPreset(name) {
+	if (projectLooksApi) await projectLooksApi.remove(name);
 	await idbDelete(PRESET_KEY + name);
 	await loadEnvPresets();
 	broadcastEnvPresets();
@@ -894,7 +1045,12 @@ export function broadcastEnvPresets() {
 /** receiver side @param {any} data */
 export function applyRemoteEnvPresets(data) {
 	if (!data?.from) return;
-	peerEnvPresets.update((map) => ({ ...map, [data.from]: data.presets ?? [] }));
+	// tpenv-v1: a peer's library is data: each row validated, at most MAX_LOOKS
+	const rows = (Array.isArray(data.presets) ? data.presets : [])
+		.slice(0, MAX_LOOKS)
+		.map((/** @type {any} */ row) => ({ name: lookNameOf(row?.name), payload: sanitizePayload(row?.payload) }))
+		.filter((/** @type {any} */ row) => row.name && row.payload);
+	peerEnvPresets.update((map) => ({ ...map, [data.from]: rows }));
 }
 
 /** drop a disconnected peer's library @param {string} peerId */
@@ -913,11 +1069,16 @@ export function exportEnvPreset(payload) {
 
 /** Import a payload JSON: saves it under its label and applies it @param {string} json */
 export async function importEnvPreset(json) {
-	const payload = JSON.parse(json);
-	if (!payload || typeof payload !== 'object' || !payload.background) throw new Error('not an environment preset');
+	const raw = JSON.parse(json);
+	// tpenv-v1: a file from outside is data: known keys, finite numbers, short strings
+	const payload = raw && typeof raw === 'object' && raw.background ? sanitizePayload(raw) : null;
+	if (!payload || !payload.background) throw new Error('not an environment preset');
 	payload.label = payload.label || 'Imported';
-	await idbPut(PRESET_KEY + payload.label, payload);
-	await loadEnvPresets();
+	if (projectLooksApi) await projectLooksApi.save(payload.label, payload);
+	else {
+		await idbPut(PRESET_KEY + payload.label, payload);
+		await loadEnvPresets();
+	}
 	applyCustomPreset(payload);
 	return payload;
 }
@@ -931,10 +1092,11 @@ export function applyRemoteEnvironment(data) {
 	environment.set({
 		preset: data.preset,
 		exposure: data.exposure ?? 1,
-		customPreset: data.customPreset ?? null,
-		lights: data.lights ?? [],
+		customPreset: customPresetOf(data.customPreset),
+		lights: lightsOf(data.lights),
 		...(lodBiasOf(data) !== 1 ? { lodBias: lodBiasOf(data) } : {}),
 		...(shadowLevelOf(data.shadowLevel) !== 'basic' ? { shadowLevel: shadowLevelOf(data.shadowLevel) } : {}),
+		...(looksOf(data) ? { looks: looksOf(data) } : {}),
 		changedAt: data.changedAt
 	});
 	applyEnvironment();
@@ -1053,7 +1215,8 @@ export function environmentSnapshot() {
 		!state.customPreset &&
 		!(state.lights ?? []).length &&
 		lodBiasOf(state) === 1 &&
-		shadowLevelOf(state.shadowLevel) === 'basic';
+		shadowLevelOf(state.shadowLevel) === 'basic' &&
+		!looksOf(state);
 	if (stock) return null;
 	return {
 		preset: state.preset,
@@ -1062,6 +1225,7 @@ export function environmentSnapshot() {
 		lights: state.lights ?? [],
 		...(lodBiasOf(state) !== 1 ? { lodBias: lodBiasOf(state) } : {}),
 		...(shadowLevelOf(state.shadowLevel) !== 'basic' ? { shadowLevel: shadowLevelOf(state.shadowLevel) } : {}),
+		...(looksOf(state) ? { looks: looksOf(state) } : {}),
 		changedAt: state.changedAt ?? 0
 	};
 }
@@ -1079,13 +1243,14 @@ export function environmentRestore(payload, replicate = false) {
 		? {
 				preset: payload.preset,
 				exposure: payload.exposure ?? 1,
-				customPreset: payload.customPreset ?? null,
-				lights: payload.lights ?? [],
+				customPreset: customPresetOf(payload.customPreset),
+				lights: lightsOf(payload.lights),
 				...(lodBiasOf(payload) !== 1 ? { lodBias: lodBiasOf(payload) } : {}),
 				...(shadowLevelOf(payload.shadowLevel) !== 'basic' ? { shadowLevel: shadowLevelOf(payload.shadowLevel) } : {}),
+				...(looksOf(payload) ? { looks: looksOf(payload) } : {}),
 				changedAt: sessionNow()
 			}
-		: { ...DEFAULT_STATE, changedAt: sessionNow() };
+		: { ...defaultState(), ...(looksOf(payload) ? { looks: looksOf(payload) } : {}), changedAt: sessionNow() };
 	environment.set(state);
 	applyEnvironment();
 	if (!replicate) return;
@@ -1122,6 +1287,11 @@ export function startEnvironment() {
 	passthroughActive.subscribe(() => applyEnvironment());
 	skyOverRoom.subscribe(() => applyEnvironment()); // fix-film
 	roomLook.subscribe(() => applyEnvironment());
+	setPlayLookHandler(playLookPreset); // tpenv-v1: the Set Look Preset node
+	// tpenv-v1: leaving Play drops the Set Look Preset layer
+	isLocked.subscribe((v) => {
+		if (v !== true) clearPlayLook();
+	});
 	// user lights dim the rig so custom lighting reads properly
 	objectsGroup.subscribe((group) => {
 		if (!group) return;

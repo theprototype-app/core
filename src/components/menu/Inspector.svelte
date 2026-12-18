@@ -2070,7 +2070,7 @@
 
 	function savePresetPrompt() {
 		const name = prompt('Preset name', $environment.customPreset?.label ?? 'My preset');
-		if (name) saveEnvPreset(name);
+		if (name) saveEnvPreset(name).catch((/** @type {any} */ err) => showToast(err?.projectFile ? err.message : 'The preset was not saved'));
 	}
 	function exportCurrentPreset() {
 		const payload = snapshotPreset($environment.customPreset?.label ?? envPayload.label ?? 'environment');
@@ -2087,8 +2087,8 @@
 		if (!file) return;
 		try {
 			await importEnvPreset(await file.text());
-		} catch {
-			showToast('That file is not an environment preset');
+		} catch (/** @type {any} */ err) {
+			showToast(err?.projectFile ? err.message : 'That file is not an environment preset');
 		}
 		event.target.value = '';
 	}
@@ -2363,7 +2363,7 @@
 											class="ins-saved-del"
 											aria-label="Delete saved preset {saved.name}"
 											title="Delete saved preset"
-											onclick={() => deleteEnvPreset(saved.name)}>✕</button>
+											onclick={() => deleteEnvPreset(saved.name).catch((/** @type {any} */ err) => showToast(err?.projectFile ? err.message : 'The preset was not deleted'))}>✕</button>
 									</span>
 								{/each}
 							</div>

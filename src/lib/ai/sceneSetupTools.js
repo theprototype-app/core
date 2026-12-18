@@ -13,13 +13,14 @@
 import { get } from 'svelte/store';
 import * as THREE from 'three';
 import { objectsGroup, globalCamera, orbitControls } from '../../stores/sceneStore.js';
-import { ENVIRONMENT_PRESETS, environment, presetPayload, drawnSceneShadowLevel } from '$lib/environment';
+import { ENVIRONMENT_PRESETS, environment, presetPayload, drawnSceneShadowLevel, projectLooksNow } from '$lib/environment';
+import { lookNames } from '$lib/tpenvCore.js'; // tpenv-v1
 import { BUNDLED_HDRIS } from '$lib/hdri/catalog.js';
 import { hdriOf } from '$lib/hdri/hdriCore.js';
 import { scenePhysicsState_ } from '$lib/scenePhysics';
 import { callerOf } from '$lib/agent/confirmCore.js';
 import { normalizeStartMark, normalizeStarts, startsValue } from '$lib/startSettings';
-import { planSky, planLight, planSpawn, planStarts, planOpeningView, planPlayCamera } from './sceneSetupCore.js';
+import { planSky, planNamedLook, looksWithSaved, planLight, planSpawn, planStarts, planOpeningView, planPlayCamera } from './sceneSetupCore.js';
 import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
 import { aiTool } from '../agent/catalog/index.js';
 
@@ -86,20 +87,50 @@ async function setSkyTool(input, opts) {
 	const ref = input?.confirmId === undefined ? await resolveSkyRef(input) : { args: input };
 	if ('error' in ref) return { error: ref.error };
 	const args = ref.args;
-	const plan = planSky(args, { ...envNow(), presets: ENVIRONMENT_PRESETS, hdris: BUNDLED_HDRIS, named });
+	// tpenv-v1: preset may name a scene / project look, saveLook keeps the result as a scene look
+	const layers = () => ({ scene: get(environment).looks ?? null, project: projectLooksNow(), builtins: ENVIRONMENT_PRESETS });
+	const plan = skyPlan(args, layers());
 	if ('error' in plan && args?.confirmId === undefined) return { error: plan.error };
 	const words = 'error' in plan ? [] : plan.words;
 	return gated(opts, 'set_sky', args, 'the sky: ' + words.join(', '), async () => {
 		// planned again: the sky may have moved while the host thought about it
-		const now = planSky(args, { ...envNow(), presets: ENVIRONMENT_PRESETS, hdris: BUNDLED_HDRIS, named });
+		const now = skyPlan(args, layers());
 		if ('error' in now) return { error: now.error };
 		const h = await import('./sceneSetupHistory.js');
 		const { commitEnvironment } = await import('$lib/environment');
 		const before = h.environmentNow();
-		commitEnvironment({ ...before, ...now.state });
+		/** @type {any} */
+		const after = { ...before, ...now.state };
+		if (now.saveAs) after.looks = looksWithSaved(before.looks, now.saveAs, after);
+		commitEnvironment(after);
 		h.recordEnvironment(before);
-		return { updated: [{ environment: true, ok: true }], ...describeEnvironment(), ...(ref.fetched ? { fetched: ref.fetched } : {}), ...(now.warnings.length ? { warnings: now.warnings } : {}) };
+		return { updated: [{ environment: true, ok: true }], ...describeEnvironment(), ...(now.saveAs ? { savedLook: now.saveAs } : {}), ...(ref.fetched ? { fetched: ref.fetched } : {}), ...(now.warnings.length ? { warnings: now.warnings } : {}) };
 	});
+}
+
+/** set_sky's plan: a named look (tpenv-v1) under planSky's own fields
+ * @param {any} args @param {any} layers @returns {{state: any, words: string[], warnings: string[], saveAs: string | null} | {error: string}} */
+function skyPlan(args, layers) {
+	const named_ = planNamedLook(args, layers);
+	if ('error' in named_) return named_;
+	const cur = envNow();
+	const from = named_.base
+		? { preset: named_.base.preset, exposure: named_.base.exposure, payload: named_.base.customPreset ?? /** @type {any} */ (ENVIRONMENT_PRESETS)[named_.base.preset], lights: named_.base.lights }
+		: cur;
+	/** @type {any} */
+	let state = named_.base ? { ...named_.base } : {};
+	/** @type {string[]} */
+	let words = [...named_.words];
+	/** @type {string[]} */
+	let warnings = [];
+	if (named_.more) {
+		const p = planSky(named_.rest, { ...from, presets: ENVIRONMENT_PRESETS, hdris: BUNDLED_HDRIS, named });
+		if ('error' in p) return p;
+		state = { ...state, ...p.state };
+		words = [...words, ...p.words];
+		warnings = p.warnings;
+	}
+	return { state, words, warnings, saveAs: named_.saveAs };
 }
 
 /** @param {any} args @param {import('./tools.js').ToolOpts} [opts] the call's own options */
@@ -177,7 +208,12 @@ function getEnvironmentTool(args) {
 			: {
 					presets: Object.entries(ENVIRONMENT_PRESETS).map(([k, v]) => k + (/** @type {any} */ (v).hdri ? ' (sky image)' : '')),
 					skies: Object.entries(BUNDLED_HDRIS).map(([k, v]) => k + ': ' + v.label)
-				})
+				}),
+		// tpenv-v1: the named looks set_sky preset takes (scene first; a project look the scene redefines shows once)
+		...(() => {
+			const looks = lookNames(get(environment).looks, projectLooksNow());
+			return looks.length ? { looks } : {};
+		})()
 	};
 }
 

@@ -17,7 +17,7 @@
 // not (102-boot-diet).
 
 /**
- * @typedef {'node' | 'file' | 'behaviour' | 'module' | 'graph' | 'moduledoc'} TabKind
+ * @typedef {'node' | 'file' | 'behaviour' | 'module' | 'graph' | 'moduledoc' | 'looks'} TabKind
  * @typedef {{ message: string, line: number, col?: number }} CodeError
  * @typedef {{
  *   id: string, kind: TabKind, title: string, lang: 'js' | 'json' | 'text', code: string, saved: string,
@@ -45,6 +45,8 @@ export function tabMatches(tab, spec) {
 		case 'moduledoc':
 			// a module's own document (api.openDocument): its module and its key
 			return tab.moduleId === spec.moduleId && tab.docKey === spec.docKey;
+		case 'looks':
+			return true; // tpenv-v1: the scene's own .tpenv, one per scene
 		case 'graph':
 			// showhide-v8 §4: one graph opens two ways — graph.json and the compact flow code text
 			return (tab.graphId ?? 'scene') === (spec.graphId ?? 'scene') && (tab.format ?? 'json') === (spec.format ?? 'json');

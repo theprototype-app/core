@@ -11,7 +11,7 @@
 //             read and a write agree on what "line 12" is.
 
 /** the text kinds the tool reads and writes (explorer.js EXTENSIONS.text) */
-export const FILE_TEXT_EXTENSIONS = ['txt', 'json', 'md', 'cfg', 'js'];
+export const FILE_TEXT_EXTENSIONS = ['txt', 'json', 'md', 'cfg', 'js', 'tpenv'];
 export const MAX_FILE_BYTES = 256 * 1024;
 export const MAX_READ_BYTES = 64 * 1024;
 export const WRITES_PER_MINUTE = 20;

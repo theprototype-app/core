@@ -6980,7 +6980,10 @@
 				const backing = $explorerItems.find((i) => i.id === item.itemId);
 				if (backing) void openItem(backing);
 			}
-			else if (item.kind === 'text' && item.nodeId) {
+			else if (item.kind === 'text' && item.looksFile) {
+				// tpenv-v1: the scene's own scene.tpenv opens as the Code tab's Looks tab
+				import('$lib/codeWorkspace').then((m) => m.openCode({ source: 'looks', ref: {} }));
+			} else if (item.kind === 'text' && item.nodeId) {
 				// H1: the script node can live in any graph document; 36-code: its tab in the
 				// code workspace (a node bound to a file opens the FILE's tab)
 				const found = findNodeAnyGraph((n: any) => n.id === item.nodeId);

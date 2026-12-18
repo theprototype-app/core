@@ -1,4 +1,5 @@
 import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
+import { resolveLook, stateFromLook, lookFromState, lookNameOf, sanitizeLooks, MAX_LOOKS } from '../tpenvCore.js'; // tpenv-v1
 // Roadmap 85 H3-H7 — the PURE half of the scene-setup tools (imports nothing; the unit layer runs it).
 //
 //   set_sky          a look preset, an HDRI sky by name (+ rotation, strength, blur, Sky quality, minimum), the
@@ -520,4 +521,52 @@ export function planPlayCamera(args) {
 	}
 	const words = { first: 'first person', third: 'third person (behind the player)', side: 'a side-scroller', top: 'top-down' }[mode];
 	return { controller, words: words + ', ' + controller.mode + 'ing' };
+}
+
+/**
+ * tpenv-v1: set_sky's named looks. `preset` may name a scene or project look (scene > project > built-in; a
+ * built-in stays planSky's own), `saveLook` saves the result as a scene look. Returns the look's state to plan
+ * from (null = the current one), the args left for planSky, and the scene's next looks (when saving).
+ * @param {any} args
+ * @param {{scene?: Record<string, any> | null, project?: Record<string, any> | null, builtins: Record<string, any>}} layers
+ * @returns {{base: any, rest: any, words: string[], saveAs: string | null, more: boolean} | {error: string}}
+ */
+export function planNamedLook(args, layers) {
+	const a = { ...(args ?? {}) };
+	/** @type {string[]} */
+	const words = [];
+	/** @type {string | null} */
+	let saveAs = null;
+	if (a.saveLook !== undefined) {
+		saveAs = lookNameOf(a.saveLook);
+		if (!saveAs) return { error: 'saveLook: a look name (1-60 characters)' };
+		const held = Object.keys(layers.scene ?? {});
+		if (!held.some((k) => k.toLowerCase() === saveAs?.toLowerCase()) && held.length >= MAX_LOOKS) return { error: 'saveLook: the scene already holds ' + MAX_LOOKS + ' looks' };
+		delete a.saveLook;
+		words.push('save it as the look "' + saveAs + '"');
+	}
+	let base = null;
+	if (typeof a.preset === 'string') {
+		const hit = resolveLook(a.preset, layers);
+		if (hit && hit.from !== 'builtin') {
+			base = stateFromLook(hit.look, layers.builtins);
+			delete a.preset;
+			words.unshift('the ' + hit.from + ' look "' + hit.name + '"');
+		}
+	}
+	// planSky runs when there is more to set, or when nothing named was asked (it then says what to give)
+	const more = ['preset', 'hdri', 'sky', 'background', 'gradient', 'fog', 'exposure'].some((k) => a[k] !== undefined) || (!base && !saveAs);
+	return { rest: a, base, words, saveAs, more };
+}
+
+/**
+ * tpenv-v1: the scene's looks after saving `state` as `name` (an existing name, case ignored, is replaced).
+ * @param {Record<string, any> | null | undefined} looks @param {string} name @param {any} state
+ */
+export function looksWithSaved(looks, name, state) {
+	/** @type {Record<string, any>} */
+	const next = {};
+	for (const [k, v] of Object.entries(looks ?? {})) if (k.toLowerCase() !== name.toLowerCase()) next[k] = v;
+	next[name] = lookFromState(state);
+	return sanitizeLooks(next);
 }

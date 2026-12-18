@@ -47,6 +47,7 @@ export const NODE_DOCS = {
 	getvariable: "Reads a named scene variable as a value - the read side of Set Variable, live on every peer.",
 	onpageevent: 'Pulses when the embedding web page fires this event (public in Publish > Embed); value carries what it sent. Embedded copy only.',
 	sendtopage: 'Sends this event name and value to the embedding web page when a pulse arrives (public in Publish > Embed). Not in the editor.',
+	setlookpreset: 'Blends this view to a named look when a pulse arrives: the scene\'s own looks, then the project\'s global.tpenv, then a preset such as Night. Blend is in seconds. This device only; the scene look comes back when Play ends.',
 	setvariant: 'Shows a saved material variant on the wired object when a pulse arrives; the name comes from the variant input, else the field. This device only.',
 	storevalue: "Saves a value on THIS device when a pulse arrives (set, keep the max or min, or add) - a best score or a level reached that survives a reload; never sent to other players.",
 	storedvalue: "Reads what Store Value saved on this device, as a number or text - the read side of a best score; each player sees their own.",

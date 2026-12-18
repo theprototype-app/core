@@ -8,7 +8,7 @@
 
 // the text kinds (filesCore.FILE_TEXT_EXTENSIONS, a unit test keeps the two equal): not imported, so the
 // boot chunk carries no files code
-const FILE_TEXT_EXTENSIONS = ['txt', 'json', 'md', 'cfg', 'js'];
+const FILE_TEXT_EXTENSIONS = ['txt', 'json', 'md', 'cfg', 'js', 'tpenv'];
 
 export { PERSON_TOOL_NAMES, personToolReads, personToolEdits } from './personToolNames.js';
 import { UI_STATE_AI_TOOLS } from './uiStateTools.js'; // 107-ui-state: ui_state, scene_stats

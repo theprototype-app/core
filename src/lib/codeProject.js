@@ -19,6 +19,10 @@ import { openCodeRequestFor, nodeHasCode } from './graphContract.js';
 import { isBuiltinCodeType, BUILTIN_CODE } from './builtinCode.js';
 import { filesTree } from './codeFilesCore.js';
 
+/** tpenv-v1: the scene's own .tpenv in the tree and on its tab */
+export const LOOKS_KEY = 'looks:scene';
+const SCENE_TPENV = 'scene.tpenv';
+
 /**
  * @typedef {{
  *   key: string, label: string, detail?: string,
@@ -54,6 +58,8 @@ export function keyOfTab(tab) {
 			return 'm:' + (tab.moduleId || '') + '/' + (tab.name || '');
 		case 'graph':
 			return (tab.format === 'text' ? 'ft:' : 'g:') + (tab.graphId || SCENE);
+		case 'looks':
+			return LOOKS_KEY;
 	}
 	return '';
 }
@@ -160,6 +166,13 @@ export function projectTree(input) {
 	const tree = [{ key: 'grp:graphs', label: 'Graphs', icon: 'folder', children: graphGroups }];
 	tree.push({ key: 'grp:files', label: 'Files', icon: 'folder', children: files });
 	if (modules.length) tree.push({ key: 'grp:modules', label: 'Module sources', icon: 'folder', children: modules });
+	// tpenv-v1: the scene's own looks file (saved with the scene, sent to peers); the project's global.tpenv is under Files
+	tree.push({
+		key: 'grp:looks',
+		label: 'Looks',
+		icon: 'folder',
+		children: [{ key: LOOKS_KEY, label: SCENE_TPENV, detail: "this scene's look and named looks; global.tpenv in Files is the project's", icon: 'file', request: { source: 'looks', ref: {} } }]
+	});
 	return tree;
 }
 

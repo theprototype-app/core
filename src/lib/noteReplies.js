@@ -121,6 +121,6 @@ export function matchesNoteFilter(filter) {
 }
 
 /** a note may sit at most this far (metres) from the scene origin, as a placed point or a scene-anchored offset */
-export const NOTE_RANGE_M = 100;
+export const NOTE_RANGE_M = 100000;
 /** @param {any} p a [x, y, z] point @returns {boolean} */
 export const notePointInRange = (p) => Array.isArray(p) && p.length === 3 && p.every((v) => Number.isFinite(v)) && Math.hypot(p[0], p[1], p[2]) <= NOTE_RANGE_M;

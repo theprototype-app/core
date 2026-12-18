@@ -65,8 +65,8 @@ h.run(async () => {
 	const roofId = row(third)?.note?.id;
 	const bad = await call('update_objects', { updates: [{ uuid: 'note:new', position: [1, 2], note: 'x' }] });
 	h.check(/position: the point/.test(row(bad)?.error ?? ''), `a point that is not [x, y, z] is refused (${short(bad)})`);
-	const far = await call('update_objects', { updates: [{ uuid: 'note:new', position: [500, 0, 0], note: 'too far' }] });
-	h.check(/within 100 m/.test(row(far)?.error ?? ''), `a point beyond 100 m is refused (${short(far)})`);
+	const far = await call('update_objects', { updates: [{ uuid: 'note:new', position: [500000, 0, 0], note: 'too far' }] });
+	h.check(/within 100000 m/.test(row(far)?.error ?? ''), `a point beyond 100 km is refused (${short(far)})`);
 
 	// 2. resolve, filter, reopen
 	const rs = await call('update_objects', { updates: [{ uuid: 'note:' + doorId, reply: 'Widened to 1.2 m', resolved: true }] });

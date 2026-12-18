@@ -41,6 +41,7 @@ export const TRUST_WORDS = {
 	alwaysAsk: ['Pictures of other people’s references', 'Hand a task to your own Assistant'],
 	/** @param {string} app */
 	badge: (app) => app + ': bypass',
+	badgeTip: 'Asks nothing, removing or replacing work too. Press to change it in Settings ▸ AI.',
 	/** @param {string} app */
 	suggest: (app) =>
 		app + ' can now act without asking, except before it removes or replaces work, until this tab closes. You can also set Bypass in Settings ▸ AI: it asks nothing, removing or replacing work too, for 1 hour or permanently.',

@@ -1864,7 +1864,7 @@
 	function onEditOutside(e: PointerEvent) {
 		if (!editing || editAddMenu || clusterMenu || clusterGrab.active()) return;
 		const t = e.target as Element | null;
-		if (t?.closest?.('#controls-pill, .hud-stack, #hud-tr, #touch-tools, #toolbar-edit-ghost, #connect-edit, [role="menu"], [data-cluster-grip], #cluster-move-hint, .connect-wrap, #budget-edit, #preview-pill, #preview-menu')) return;
+		if (t?.closest?.('#controls-pill, .hud-stack, #hud-tr, #touch-tools, #toolbar-edit-ghost, #connect-edit, [role="menu"], [data-cluster-grip], #cluster-move-hint, .connect-wrap, #budget-edit, #preview-pill, #preview-menu, #bypass-edit, #ai-bypass-badge')) return;
 		cancelEditPositions();
 	}
 
@@ -2091,7 +2091,8 @@
 		touch: '#touch-tools',
 		top: '#hud-tr',
 		connect: '.connect-pill',
-		budget: '#preview-pill'
+		budget: '#preview-pill',
+		bypass: '#ai-bypass-badge'
 	};
 	const CLUSTER_LABEL: Record<string, string> = {
 		bar: 'Toolbar',
@@ -2100,7 +2101,8 @@
 		touch: 'Buttons beside the logo',
 		top: 'Top-right buttons',
 		connect: 'Connect bar',
-		budget: 'Preview and budget'
+		budget: 'Preview and budget',
+		bypass: 'AI Bypass badge'
 	};
 	/** a cluster's home orientation (rotation turns it 90° from this) */
 	const HOME_VERTICAL: Record<string, boolean> = { bar: false, left: true, right: true, touch: false, top: false };
@@ -3250,6 +3252,15 @@
 				tooltip: controlsLayout.clusters?.budget?.hidden ? 'Show the Preview pill at the top right of the 3D view' : 'Hide the Preview pill at the top right of the 3D view',
 				action: () => setCluster('budget', { hidden: !controlsLayout.clusters?.budget?.hidden })
 			},
+			// AI trust level: the "<App>: bypass" badge (drawn only while an AI app is on Bypass)
+			{
+				key: '__bypass',
+				label: 'AI Bypass badge',
+				checked: !controlsLayout.clusters?.bypass?.hidden,
+				keepOpen: true,
+				tooltip: controlsLayout.clusters?.bypass?.hidden ? 'Show the badge while an AI app is on Bypass' : 'Hide the badge while an AI app is on Bypass (Bypass stays listed in Settings ▸ AI)',
+				action: () => setCluster('bypass', { hidden: !controlsLayout.clusters?.bypass?.hidden })
+			},
 			...(offBar.length || controlsLayout.more === false
 				? [
 						{ section: 'Not on the bar' },
@@ -4154,6 +4165,24 @@
 			<button type="button" id="budget-edit-add" class="hud-edit-remove hud-edit-add" tabindex="-1" title="Show the Preview pill" aria-label="Show the Preview pill" use:onPress={() => setCluster('budget', { hidden: false })}><Icon name="plus" size={16} aria-hidden="true" /></button>
 		{:else}
 			<button type="button" id="budget-edit-remove" class="hud-edit-remove" tabindex="-1" title="Hide the Preview pill" aria-label="Hide the Preview pill" use:onPress={() => setCluster('budget', { hidden: true })}><Icon name="minus" size={16} aria-hidden="true" /></button>
+		{/if}
+	</div>
+{/if}
+
+{#if editing && !$phoneShell && clusterRects.bypass}
+	<!-- AI trust level: the Bypass badge in Edit positions, like the Preview pill's outline above -->
+	{@const b = clusterRects.bypass}
+	<div
+		id="bypass-edit"
+		class="tp-ui hud-edit-item hud-edit-connect hud-edit-budget"
+		data-edit-wrap="bypass"
+		style="left: {b.left}px; top: {b.top}px; width: {b.right - b.left}px; height: {b.bottom - b.top}px"
+		use:clusterGrip={'bypass'}
+	>
+		{#if clusterHidden('bypass')}
+			<button type="button" id="bypass-edit-add" class="hud-edit-remove hud-edit-add" tabindex="-1" title="Show the AI Bypass badge" aria-label="Show the AI Bypass badge" use:onPress={() => setCluster('bypass', { hidden: false })}><Icon name="plus" size={16} aria-hidden="true" /></button>
+		{:else}
+			<button type="button" id="bypass-edit-remove" class="hud-edit-remove" tabindex="-1" title="Hide the AI Bypass badge" aria-label="Hide the AI Bypass badge" use:onPress={() => setCluster('bypass', { hidden: true })}><Icon name="minus" size={16} aria-hidden="true" /></button>
 		{/if}
 	</div>
 {/if}

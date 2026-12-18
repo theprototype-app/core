@@ -1,1 +1,0 @@
-- **A just-imported object survives a reload.** A new object in the scene (an import, a drop, a placed prefab, a paste) is now saved within about two seconds, even on a heavy scene where the autosave waits minutes between saves. A page that goes hidden or closes also saves its last change right away, so a reload or a crash soon after a drop still offers it in the restore.

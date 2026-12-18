@@ -42,9 +42,13 @@
 	import { recordingClean } from '$lib/helperLayer';
 	// 41 G10: the character studio hides the scene, so the selection glare stands down with it
 	import { studioIsolating } from '$lib/avatars/avatarState';
-	import { shadowQuality, contactShadowsWanted, contactFrameProbe } from '$lib/lightParams';
+	import { shadowQuality, contactShadowsWanted, contactShadowsRes, contactFrameProbe } from '$lib/lightParams';
 	// 106 S2: the local contact-shadow entry (its kind registers lazily with Soft / Far)
-	const CONTACT_ENTRY = Object.freeze({ id: 'builtin-contact', kind: 'contactshadows', enabled: true, params: { steps: 12 } });
+	// 106 S2c: one frozen entry per resolution (1 = per pixel, 0.5 = half; the tier decides, shadowLevels.js writes it)
+	const CONTACT_ENTRIES = Object.freeze({
+		1: Object.freeze({ id: 'builtin-contact', kind: 'contactshadows', enabled: true, params: { steps: 12, res: 1 } }),
+		0.5: Object.freeze({ id: 'builtin-contact', kind: 'contactshadows', enabled: true, params: { steps: 12, res: 0.5 } })
+	});
 	import { useTask, useThrelte } from '@threlte/core';
 	import { applyShake, frameHeldByHitPause } from '$lib/gameFeelFx';
 	import { applyPlayView } from '$lib/playViewSeam'; // 92-input GC4
@@ -405,7 +409,7 @@
 		setContactLive(contactLive);
 		const contact = contactLive && !reduced.contactOff;
 		contactInStack = contact;
-		const withContact = contact ? [CONTACT_ENTRY, ...entries] : entries;
+		const withContact = contact ? [CONTACT_ENTRIES[$contactShadowsRes === 0.5 ? 0.5 : 1], ...entries] : entries;
 		// 98-int: the governor's "Scene look lighter" step keeps the grade and drops the heavy passes
 		const shown = reduced.lookLite ? liteLook(withContact) : withContact;
 		// boot-diet-195: the film look's per-frame code is a lazy module. Fetch it as soon as ANY look document holds a

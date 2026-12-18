@@ -7,7 +7,7 @@
 //   4. never on the wire: a connected peer receives nothing about it (A's sends spied, with a positive control) and
 //      B's own switch, pass and environment are untouched
 //   5. per device: a reload keeps On (localStorage `contactShadows`), and the pass comes back by itself
-//   6. tier gating: as a phone / a headset (the shadow tier override) the switch offers Auto / Off and On is disabled
+//   6. tier gating: as a phone / a headset (the shadow tier override) the switch offers all three and the pass draws at half resolution (106 S2c)
 //      with the reason (102-int-3: claude:9's Q1 condition), and the
 //      pass is gone even though the stored setting says On; back on the pc tier it returns
 //   7. the governor drops it FIRST: overloaded frames (synthetic clock) take contact off at level 0, the note says
@@ -65,6 +65,7 @@ const state = (page) =>
 			mode: read(S.lightParams.contactShadowsMode),
 			stored: localStorage.getItem('contactShadows'),
 			wanted: read(S.lightParams.contactShadowsWanted),
+			res: read(S.lightParams.contactShadowsRes),
 			live: cs.contactEffectsLive(),
 			tier: S.environment.shadowTier(),
 			drawn: S.environment.drawnSceneShadowLevel(),
@@ -266,17 +267,18 @@ h.run(async () => {
 	await holdQuality();
 	await until(() => state(page), (v) => v.mode === 'on' && v.stored === 'on' && v.live > 0, '5. a reload keeps On and draws the pass again by itself', 60000);
 
-	// ---- 6. tier gating ---------------------------------------------------------------------------------------------------
+	// ---- 6. tier gating (106 S2c: a phone and a headset draw it too, at half resolution) --------------------------------------
+	h.check((await state(page)).res === 1, '6. the pc tier draws at full resolution (res 1)');
 	for (const tier of ['phone', 'quest']) {
 		await page.evaluate((t) => /** @type {any} */ (window).__tp.test.v1.environment.setShadowTierOverride(t), tier);
 		await openMenu(page);
-		const g = await until(() => state(page), (v) => v.tier === tier && !v.wanted && v.live === 0, `6. as a ${tier}: no pass although the setting says On`, 20000);
-		h.check(g.onDisabled && g.autoOffOpen && /^Not (on a phone|in a headset)/.test(g.note ?? '') && /^Not (on a phone|in a headset)/.test(g.onTitle ?? ''), `6. ${tier}: Auto / Off stay offered, On is disabled with the reason ("${g.note}" / "${g.onTitle}")`);
+		const g = await until(() => state(page), (v) => v.tier === tier && v.wanted && v.live > 0 && v.res === 0.5, `6. as a ${tier}: the pass is drawn, at half resolution`, 30000);
+		h.check(!g.onDisabled && g.autoOffOpen && !/^Not /.test(g.note ?? ''), `6. ${tier}: Auto / On / Off are all offered, no refusal note ("${g.note}")`);
 		h.check(g.mode === 'on' && g.stored === 'on', `6. ${tier}: the stored setting is left alone (${g.stored})`);
 		await closeMenu(page);
 	}
 	await page.evaluate(() => /** @type {any} */ (window).__tp.test.v1.environment.setShadowTierOverride(null));
-	await until(() => state(page), (v) => v.tier === 'pc' && v.live > 0, '6. back on the pc tier: the pass returns', 20000);
+	await until(() => state(page), (v) => v.tier === 'pc' && v.live > 0 && v.res === 1, '6. back on the pc tier: the pass returns at full resolution', 20000);
 
 	// ---- 7. the governor drops it first ------------------------------------------------------------------------------------
 	// mac-test-health-3b: the menu opens BEFORE the heavy premise below. That premise (qualityBaseline) is also what the
@@ -396,8 +398,9 @@ h.run(async () => {
 			const load = await page.evaluate((s) => /** @type {any} */ (window).__s0.load(s), slug);
 			console.log(`  frames: ${slug} loaded ${JSON.stringify({ ok: load.ok, objects: load.objects })}`);
 			const rows = [];
-			for (const mode of ['off', 'on', 'off', 'on']) {
-				await page.evaluate((m) => /** @type {any} */ (window).__tp.test.v1.lightParams.contactShadowsMode.set(m), mode);
+			// 106 S2c: Off, On at full resolution, On at half, then the same again (the pairs bracket drift)
+			for (const [mode, res] of [['off', null], ['on', 'full'], ['on', 'half'], ['off', null], ['on', 'full'], ['on', 'half']]) {
+				await page.evaluate(([m, r]) => { const S = /** @type {any} */ (window).__tp.test.v1; S.lightParams.contactShadowsMode.set(m); S.shadowLevels.contactResForTest(r); }, [mode, res]);
 				await page.waitForTimeout(2500);
 				await page.evaluate(async () => (await /** @type {any} */ (window).__tp.test.v1.contactCost).contactMeterReset());
 				const r = await page.evaluate(async (sampleMs) => {
@@ -420,13 +423,13 @@ h.run(async () => {
 					const m = (await S.contactCost).contactMeterDebug();
 					return { live: cs.contactEffectsLive(), frames: xs.length, median: q(0.5), p95: q(0.95), over20: xs.filter((x) => x > 20).length, drawn: S.environment.drawnSceneShadowLevel(), gpuMs: m.onMs ?? m.offMs, gpuSamples: m.on + m.off };
 				}, 6000);
-				rows.push({ mode, ...r });
-				console.log(`  frames: ${slug} contact ${mode}: ${JSON.stringify(r)}`);
+				rows.push({ mode, res, ...r });
+				console.log(`  frames: ${slug} contact ${mode}${res ? ' ' + res : ''}: ${JSON.stringify(r)}`);
 			}
 			result.scenes[slug] = { load: { ok: load.ok, objects: load.objects }, rows };
 			fs.writeFileSync(path.join(OUT, `frames-${DEVICE}.json`), JSON.stringify(result, null, 1));
 		}
-		h.check(Object.values(result.scenes).every((/** @type {any} */ s) => s.rows.some((/** @type {any} */ r) => r.mode === 'on' && r.live > 0)), `FRAMES: rows written to ${path.join(OUT, `frames-${DEVICE}.json`)} (the pass was in the stack for every On row)`);
+		h.check(Object.values(result.scenes).every((/** @type {any} */ s) => s.rows.some((/** @type {any} */ r) => r.mode === 'on' && r.res === 'half' && r.live > 0)), `FRAMES: rows written to ${path.join(OUT, `frames-${DEVICE}.json`)} (the pass was in the stack for every On row)`);
 	}
 
 	h.check((await h.pageErrors(A)).length === 0, `no page errors (${(await h.pageErrors(A)).slice(0, 2).join(' | ')})`);

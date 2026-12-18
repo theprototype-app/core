@@ -83,7 +83,7 @@
 		return cost ? `${state} · costs ${cost}` : state;
 	}
 
-	// ---- 106 S2b: Contact shadows (this device; On on the pc tier only) ----
+	// ---- 106 S2b: Contact shadows (this device; half resolution on phones and headsets) ----
 	const CONTACT_MODES = [
 		{ value: 'auto', label: 'Auto', title: 'What this kind of device draws (off on every device for now)' },
 		{ value: 'on', label: 'On', title: 'On whenever this device draws the scene’s shadows' },

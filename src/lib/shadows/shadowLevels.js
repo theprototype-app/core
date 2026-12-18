@@ -16,9 +16,9 @@ import { SunLightShadow } from 'three/addons/lights/SunLightShadow.js';
 import { get } from 'svelte/store';
 import { objectsGroup, globalRenderer } from '../../stores/sceneStore';
 import { cinematicState } from '../cinematic/cinematicStore.js';
-import { cappedShadowSize, contactShadowsWanted, contactShadowsMode } from '../lightParams';
+import { cappedShadowSize, contactShadowsWanted, contactShadowsMode, contactShadowsRes } from '../lightParams';
 import { registerContactShadows } from './contactShadows.js';
-import { levelParams, cascadeReach, contactShadowsOn, cinematicShadowLevel, kernelRadiusFor } from './shadowLevelParams.js';
+import { levelParams, cascadeReach, contactShadowsOn, contactResFor, cinematicShadowLevel, kernelRadiusFor } from './shadowLevelParams.js';
 
 /** shadow -> its authored radius, while a level overrides it */
 const radiusBack = new WeakMap();
@@ -43,6 +43,8 @@ let cinematicLive = false;
 let wired = false;
 /** the suites' and S0 driver's contact override (null = the tier table) @type {boolean | null} */
 let contactForce = null;
+/** @type {'full'|'half'|null} */
+let resForce = null;
 /** @type {(() => void) | null} */
 let lastReapply = null;
 /** @param {() => void} reapply */
@@ -265,6 +267,8 @@ export function applyShadowLevel({ sun, drawn: tierDrawn, tier, radius, asked, r
 	if (state.contact) registerContactShadows();
 	// 106 S2b: the cost meter runs where On is allowed (lazy, its own chunk)
 	if (tier === 'pc') void import('./contactCost.js').then((m) => m.startContactMeter());
+	const res = contactResFor(tier, resForce);
+	if (get(contactShadowsRes) !== res) contactShadowsRes.set(res);
 	if (get(contactShadowsWanted) !== state.contact) contactShadowsWanted.set(state.contact);
 	if (!lifted) {
 		// Basic / Off: put back everything a level wrote
@@ -292,6 +296,12 @@ export function applyShadowLevel({ sun, drawn: tierDrawn, tier, radius, asked, r
 	}
 	sweepAuthored();
 	if (!state.sweep && typeof setInterval === 'function') state.sweep = setInterval(sweepAuthored, 1000);
+}
+
+/** 106 S2c: forces the contact resolution ('full' | 'half'), null = by tier (the desktop cost rows and the phone check). @param {'full'|'half'|null} r */
+export function contactResForTest(r) {
+	resForce = r;
+	lastReapply?.();
 }
 
 /** The suites' and the S0 driver's contact switch: true / false forces it on a lifted level, null = the tier table. @param {boolean | null} on */

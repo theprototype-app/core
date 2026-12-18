@@ -2,7 +2,7 @@
 // 106 S2b — the Contact shadows switch: tier gating, the governor's pre-step (contact goes FIRST, then the old
 // ladder, unchanged), and the cost meter's arithmetic.
 import { describe, it, expect } from 'vitest';
-import { contactShadowsOn, CONTACT_ON_TIERS, CONTACT_NOT_HERE, TIER_CONTACT } from '../../src/lib/shadows/shadowLevelParams.js';
+import { contactShadowsOn, contactResFor, CONTACT_ON_TIERS, CONTACT_NOT_HERE, TIER_CONTACT } from '../../src/lib/shadows/shadowLevelParams.js';
 import { createGovernor, overridesAt, FULL_QUALITY, TIMING, MAX_LEVEL, CONTACT_STEP_LABEL } from '../../src/lib/qualityGovernorCore.js';
 import { createContactMeter, contactCostText } from '../../src/lib/shadows/contactCost.js';
 
@@ -21,14 +21,22 @@ describe('106 S2b contact switch: tier gating', () => {
 		expect(contactShadowsOn('far', 'pc', 'on')).toBe(true);
 		expect(contactShadowsOn('off', 'pc', 'on')).toBe(false);
 	});
-	it('On is refused on a phone and in a headset, with the reason', () => {
-		for (const tier of ['phone', 'quest']) {
-			expect(CONTACT_ON_TIERS[tier]).toBe(false);
-			for (const lvl of ['basic', 'soft', 'far']) expect(contactShadowsOn(lvl, tier, 'on')).toBe(false);
-			expect(CONTACT_NOT_HERE[tier]).toMatch(/^Not /);
+	it('106 S2c: On is allowed on every tier (half resolution on phones and headsets); drawn off stays off', () => {
+		for (const tier of ['pc', 'phone', 'quest']) {
+			expect(CONTACT_ON_TIERS[tier]).toBe(true);
+			for (const lvl of ['basic', 'soft', 'far']) expect(contactShadowsOn(lvl, tier, 'on')).toBe(true);
+			expect(contactShadowsOn('off', tier, 'on')).toBe(false);
 		}
-		expect(CONTACT_ON_TIERS.pc).toBe(true);
 		expect(contactShadowsOn('far', 'tv', 'on')).toBe(false);
+		expect(CONTACT_NOT_HERE.phone).toMatch(/^Not /);
+	});
+	it('106 S2c: the resolution is full on pc, half on phone and quest, and a force wins', () => {
+		expect(contactResFor('pc')).toBe(1);
+		expect(contactResFor('phone')).toBe(0.5);
+		expect(contactResFor('quest')).toBe(0.5);
+		expect(contactResFor('pc', 'half')).toBe(0.5);
+		expect(contactResFor('phone', 'full')).toBe(1);
+		expect(contactResFor('phone', null)).toBe(0.5);
 	});
 	it('Off is never', () => {
 		for (const tier of ['pc', 'phone', 'quest']) for (const lvl of ['basic', 'soft', 'far']) expect(contactShadowsOn(lvl, tier, 'off')).toBe(false);

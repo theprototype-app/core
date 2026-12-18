@@ -504,27 +504,36 @@ import { startMusicToolbox } from './lib/musicToolbox'
   }
 
   // plan 81: Ctrl/Cmd+V of a picture or file over the 3D view / Explorer = the same as dropping it there
+  /** @param {ClipboardEvent} event */
   function handlePaste(event) {
     // a window that took the paste for itself (chat attach, Generate, a field menu) already handled it
     if (event.defaultPrevented) return
     // the clipboard is only readable inside the event: take the files out now
     let files = Array.from(event.clipboardData?.files ?? [])
-    if (!files.length) files = Array.from(event.clipboardData?.items ?? []).map((i) => (i.kind === 'file' ? i.getAsFile() : null)).filter(Boolean)
+    if (!files.length) files = /** @type {File[]} */ (Array.from(event.clipboardData?.items ?? []).map((i) => (i.kind === 'file' ? i.getAsFile() : null)).filter(Boolean))
     if (!files.length) return
     // a paste into a text field (the chat box has its own) stays the field's
     const el = document.activeElement
-    if (el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable)) return
+    if (el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || /** @type {HTMLElement} */ (el).isContentEditable)) return
     event.preventDefault()
     pasteFiles(files)
   }
-  // the Add menu's Paste row (phones, Quest) sends its files here too
+  // the Add menu's Paste row (phones, Quest) sends its files here too (a window event, so no prop threading)
+  onMount(() => {
+    const onPasteFiles = (/** @type {any} */ e) => pasteFiles(e.detail)
+    window.addEventListener('tp-paste-files', onPasteFiles)
+    return () => window.removeEventListener('tp-paste-files', onPasteFiles)
+  })
+  /** @param {File[]} files */
   function pasteFiles(files) {
     void import('$lib/clipboardPaste').then((m) => m.routePastedFiles(files, routeDroppedFiles))
   }
 
   // the viewport drop router: a drop and a paste both end here
-  function routeDroppedFiles(files, clientX, clientY) {
+  /** @param {File[]} files @param {number} [clientX] @param {number} [clientY] */
+  function routeDroppedFiles(files, clientX = window.innerWidth / 2, clientY = window.innerHeight / 2) {
     if (files.length === 0) return
+    /** @type {string[]} */
     const skipped = []
     const modelExt = /\.(glb|gltf|obj|stl|fbx|vrm)$/
     // 17-D2: a .mtl / texture dropped ALONGSIDE a model is its companion, not
@@ -565,7 +574,7 @@ import { startMusicToolbox } from './lib/musicToolbox'
   }
 </script>
 
-<svelte:window on:dragover|preventDefault on:drop|preventDefault={handleDrop} on:paste={handlePaste} on:tp-paste-files={(e) => pasteFiles(e.detail)} />
+<svelte:window on:dragover|preventDefault on:drop|preventDefault={handleDrop} on:paste={handlePaste} />
 <!-- 53 A3: FIRST in the document, so it is the first thing Tab reaches -->
 <KeyboardNav />
 

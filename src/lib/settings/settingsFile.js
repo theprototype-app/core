@@ -241,6 +241,7 @@ export const EXCLUDED = {
 	avatar: 'data: your character (exported with the character, not settings)',
 	avatarConfig: 'data: your character',
 	avatarReset: 'one-time state',
+	'tp-envpreset-kept-told': 'one-time state: the old-looks migration note was shown',
 	cameraBookmarks: 'data: per-scene camera bookmarks',
 	'checkpoint:': 'data: checkpoints',
 	'checkpoints:index': 'data: checkpoints',

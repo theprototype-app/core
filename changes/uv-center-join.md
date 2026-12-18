@@ -1,0 +1,1 @@
+- **Guests see old texture rotations right.** A texture rotation made before the pivot moved to the corner now looks the same for someone who joins, in an autosave and in a saved GLB.

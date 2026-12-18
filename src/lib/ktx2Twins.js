@@ -5,6 +5,7 @@ import { globalRenderer } from '../stores/sceneStore';
 import { getKtx2Loader, parseGltf, createGltfLoader } from './gltfLoader';
 import { registerTwinPass } from './lod';
 import { unpackGlb, ktx2Textures, asBytes } from './gltfOptimize/glbPost.js';
+import { uvCenterExporterPlugin } from './uvCenterExport.js';
 
 // 46 P1 — KTX2 TWINS: GPU-compressed textures in a scene whose every serializer wants pictures.
 //
@@ -585,6 +586,8 @@ export function twinExporterPlugin(writer) {
  * autosave, gltfBytesFor). @template T @param {T} exporter @returns {T} */
 export function withTwins(exporter) {
 	/** @type {any} */ (exporter).register(twinExporterPlugin);
+	// glTF has no texture centre: the same UV matrix goes out with it folded into the offset (uvCenterExport.js)
+	/** @type {any} */ (exporter).register(uvCenterExporterPlugin);
 	return exporter;
 }
 

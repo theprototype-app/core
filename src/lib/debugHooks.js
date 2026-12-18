@@ -446,7 +446,8 @@ export const DEBUG_HOOKS = [
 	['frameVisible', () => import('./frameVisible')],
 	['cameraBookmarks', () => import('./cameraBookmarks')],
 	['cameraObjects', () => import('./cameraObjects')],
-	['sectionCuts', () => import('./sectionCuts')], // section-cut (already in the boot graph: Scene imports it)
+	// section-cut (already in the boot graph: Scene imports it)
+	['sectionCuts', () => import('./sectionCuts')],
 	['cameraHelpers', () => import('./cameraHelpers')],
 	['onionSkin', () => import('./onionSkin')],
 	['cameraPreview', () => import('./cameraPreview')],

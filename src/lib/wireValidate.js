@@ -431,6 +431,8 @@ const PARAM_SHAPES = {
 	pour: (d) => PARAM_SHAPES.water(d),
 	device: hasUuid,
 	camera: hasUuid,
+	// section-cut: three booleans, or null (removed); anything else is refused before the applier
+	sectionCut: (d) => isUuid(d.uuid) && isSectionCutRecord(d.sectionCut),
 	// 47 T1/T2: splat bytes are raw (ArrayBuffer / typed view) of exactly res² × 4, or null
 	terrainSplat: (d) => {
 		const res = d.res;
@@ -445,8 +447,6 @@ const PARAM_SHAPES = {
 		isUuid(d.uuid) && !!d.measure && typeof d.measure === 'object' && isArray(d.measure.points) && d.measure.points.length <= 64,
 	renderOrder: hasUuid,
 	frustumCulled: hasUuid,
-	// section-cut: three booleans, or null (removed); anything else is refused before the applier
-	sectionCut: (d) => isUuid(d.uuid) && isSectionCutRecord(d.sectionCut),
 };
 
 /** the kinds with a shape test, in table order (the unit test compares them with the registry) */

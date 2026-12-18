@@ -514,11 +514,13 @@ h.run(async () => {
 	await A.page.waitForTimeout(300);
 	h.check((await A.page.locator('#mesh-op-separate').count()) === 1, 'the faces Operations grid has Separate');
 	const preSep = await facts(A.page, uuid);
+	// the piece is the id that was not there before the click: a stray mesh from an earlier section must not be taken
+	const before = await childrenOf(A.page);
 	await A.page.click('#mesh-op-separate');
 	await A.page.waitForTimeout(300);
-	const kids = await childrenOf(A.page);
-	const pieceUuid = kids.find((k) => k !== uuid);
-	h.check(kids.length === 2 && !!pieceUuid, `a NEW object exists beside the box (${kids.length} meshes)`);
+	const fresh = (await childrenOf(A.page)).filter((k) => !before.includes(k));
+	const pieceUuid = fresh[0];
+	h.check(fresh.length === 1, `a NEW object exists beside the box (${fresh.length} new, ${before.length} before)`);
 	const piece = await facts(A.page, pieceUuid);
 	const src = await facts(A.page, uuid);
 	h.check(piece && piece.tris === 2, `the piece holds the top quad's 2 triangles (${piece?.tris})`);

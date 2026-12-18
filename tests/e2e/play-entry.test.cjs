@@ -117,7 +117,9 @@ h.run(async () => {
 	const editorByPath = P.requests.filter((p) => EDITOR_SOURCES.test(p));
 	const built = editorFilesOfBuild();
 	const isBuilt = P.requests.some((p) => p.startsWith('/_app/immutable/'));
-	if (isBuilt && built) {
+	if (isBuilt && built && !(await h.servedIsLocalBuild())) {
+		h.sectionNotRun('a built /play fetches no editor chunk', 'built', 'the served app is not the build beside this tree');
+	} else if (isBuilt && built) {
 		// RUNTIME chunks a player legitimately loads after boot (shared chunks carry only a name):
 		//   addObjects, waterActions — the module SDK's primed refs (src/lib/sdk/refs.js: api.addObject, api.water)
 		//   vrSleeve, vrSleeveMath   — the vrsleeve core module's own runtime (src/modules/vrsleeve) and its

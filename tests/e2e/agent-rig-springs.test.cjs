@@ -251,8 +251,15 @@ h.run(async () => {
 	await tap(A.page, fox);
 	await tap(B.page, fox);
 	await tap(C.page, fox);
-	const sc = await sample(C.page, fox, ball, 4000, axes.aim);
-	const sa = await sample(A.page, fox, ball, 2000, axes.aim);
+	// one shared window for the two pages: only the tab in front draws, so they take turns in half-second slices (the
+	// first frame of a slice is the catch-up frame after coming to the front, not a pose anyone watched)
+	const sc = { frames: [] };
+	const sa = { frames: [] };
+	for (let slice = 0; slice < 6; slice++)
+		for (const [out, page] of [[sc, C.page], [sa, A.page]]) {
+			const s = await sample(page, fox, ball, 600, axes.aim);
+			out.frames.push(...(s.frames ?? []).slice(1));
+		}
 	const fc = sc.frames ?? [];
 	const fa = sa.frames ?? [];
 	const cSpread = max(fc.map((x) => dist(x.tip, tipRest)));

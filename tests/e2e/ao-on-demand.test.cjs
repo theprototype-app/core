@@ -48,7 +48,7 @@ h.run(async () => {
 			res.on('end', () => resolve(body));
 		}).on('error', () => resolve(''));
 	});
-	const built = /_app\/immutable\//.test(html) && !/@vite\/client/.test(html) && fs.existsSync(MANIFEST);
+	const built = /_app\/immutable\//.test(html) && !/@vite\/client/.test(html) && fs.existsSync(MANIFEST) && (await h.servedIsLocalBuild(ROOT)); // another build's chunk names would be looked for
 	const browser = await h.launch();
 	/** the n8ao request test: the chunk's path on a build, the module path on a dev server */
 	let isN8ao = (/** @type {string} */ p) => /n8ao/i.test(p);

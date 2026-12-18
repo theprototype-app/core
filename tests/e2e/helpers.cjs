@@ -1339,6 +1339,33 @@ function sectionNotRun(what, tier, why = '') {
 	sectionsNotRun++;
 }
 
+/**
+ * Is the served app the build beside this tree? A suite that reads chunk names from the LOCAL manifest proves nothing
+ * (or passes vacuously) against another build: a PC slot's own, a preview, the live site. Compares _app/version.json.
+ * @returns {Promise<boolean>} */
+async function servedIsLocalBuild(root, url = URL) {
+	const fs = require('fs');
+	const path = require('path');
+	root ??= path.resolve(__dirname, '../..');
+	const file = path.join(root, 'build/_app/version.json');
+	if (!fs.existsSync(file)) return false;
+	const local = JSON.parse(fs.readFileSync(file, 'utf8')).version;
+	const get = url.startsWith('https') ? require('https') : require('http');
+	return new Promise((resolve) => {
+		get.get(new (require('url').URL)('_app/version.json', url), { rejectUnauthorized: false }, (res) => {
+			let body = '';
+			res.on('data', (d) => (body += d));
+			res.on('end', () => {
+				try {
+					resolve(JSON.parse(body).version === local);
+				} catch {
+					resolve(false);
+				}
+			});
+		}).on('error', () => resolve(false));
+	});
+}
+
 /** Close up and exit with the right code. */
 async function finish(browser) {
 	// collect before the browser goes away
@@ -1939,4 +1966,4 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** run `fn` in the page (20-test-tidy: 34 suites carried this line as `S`) @param {any} page @param {any} fn @param {any} [arg] */
 const pageEval = (page, fn, arg) => page.evaluate(fn, arg);
 
-module.exports = { finishSection, t, sleep, pageEval, URL, toast, toastShown, paneHandleClick, coverageKey, openDial, GPU_ARGS, WEBGPU_ARGS, webgpuPremise, N6_UA, PATIENT_CLICK_MS, BATTERY_CI, LEAN_DRAW, SLOW_RUNNER_FPS, ciTimeout, ciWait, APPROVE_LABEL, approveButton, watchPress, check, launch, setupPage, setupPageQuiet, connect, leavePlay, eventually, caughtUp, eventuallyAfter, projectPoint, freshReload, waitForBoot, BOOT_CAP_MS, answerRestore, closePeer, finish, run, installModule, moduleZipPath, makeCollectibleChains, pageErrors, externalErrors, grabFrame, centeredClip, frameDelta, framePixelsOffColor, AUDIO_ARGS, audioMetrics, renderOffline, envelopeDelta, routeSkies, SKIES_DIR, openWsMode, fixtureMissing, sectionNotRun, evidenceOnly, SECTION_TIERS, RUN_TIERS };
+module.exports = { servedIsLocalBuild, finishSection, t, sleep, pageEval, URL, toast, toastShown, paneHandleClick, coverageKey, openDial, GPU_ARGS, WEBGPU_ARGS, webgpuPremise, N6_UA, PATIENT_CLICK_MS, BATTERY_CI, LEAN_DRAW, SLOW_RUNNER_FPS, ciTimeout, ciWait, APPROVE_LABEL, approveButton, watchPress, check, launch, setupPage, setupPageQuiet, connect, leavePlay, eventually, caughtUp, eventuallyAfter, projectPoint, freshReload, waitForBoot, BOOT_CAP_MS, answerRestore, closePeer, finish, run, installModule, moduleZipPath, makeCollectibleChains, pageErrors, externalErrors, grabFrame, centeredClip, frameDelta, framePixelsOffColor, AUDIO_ARGS, audioMetrics, renderOffline, envelopeDelta, routeSkies, SKIES_DIR, openWsMode, fixtureMissing, sectionNotRun, evidenceOnly, SECTION_TIERS, RUN_TIERS };

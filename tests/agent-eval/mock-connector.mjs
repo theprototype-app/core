@@ -9,7 +9,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const [catalogFile, policyFile, logFile, sceneFile] = process.argv.slice(2);
+const [catalogFile, policyFile, logFile, sceneFile, unrig] = process.argv.slice(2);
 const req = createRequire(path.join(HERE, '..', '..', 'tools', 'agent', 'package.json'));
 const { Server } = await import(pathToFileURL(req.resolve('@modelcontextprotocol/sdk/server/index.js')).href);
 const { StdioServerTransport } = await import(pathToFileURL(req.resolve('@modelcontextprotocol/sdk/server/stdio.js')).href);
@@ -21,6 +21,8 @@ const { refusalFor } = await import(pathToFileURL(path.join(HERE, 'refusal.mjs')
 const catalog = policy.compileCatalog(JSON.parse(fs.readFileSync(catalogFile, 'utf8')));
 // 104 D1: a request may name its own scene (`scene` in requests.json: a file beside scene.json)
 const scene = JSON.parse(fs.readFileSync(path.join(HERE, sceneFile || 'scene.json'), 'utf8'));
+// a request's `unrig` names start without their constraints (a task must not begin already solved)
+if (unrig && scene.rig) scene.rig.objects = scene.rig.objects.filter((o) => !unrig.split(',').includes(o.object));
 const resolve = (/** @type {string} */ name, /** @type {any} */ args) =>
 	typeof policy.resolveCall === 'function' ? policy.resolveCall(catalog, name, args) : { tool: name, args, def: catalog.byName.get(name) };
 

@@ -1082,9 +1082,11 @@ function walkHash(root, keep) {
 	return hash.digest('hex').slice(0, 16);
 }
 
-/** A worker's own copy of the tree: hard links (no disk, under a minute), minus outputs and vite's cache. @param {string} from @param {string} to */
+/** A worker's own copy of the tree: hard links (no disk, under a minute), minus outputs and vite's cache.
+ * tests/fixtures is COPIED: suites write committed files there (sprite2d-flat) and a hard link would change it for every worker. @param {string} from @param {string} to */
 function linkTree(from, to) {
 	fs.rmSync(to, { recursive: true, force: true });
+	const written = path.join(from, 'tests', 'fixtures') + path.sep;
 	/** @param {string} a @param {string} b @param {boolean} top */
 	const walk = (a, b, top) => {
 		fs.mkdirSync(b, { recursive: true });
@@ -1094,7 +1096,7 @@ function linkTree(from, to) {
 			const y = path.join(b, e.name);
 			if (e.isDirectory()) walk(x, y, false);
 			else if (e.isSymbolicLink()) fs.symlinkSync(fs.readlinkSync(x), y);
-			else if (e.isFile()) fs.linkSync(x, y);
+			else if (e.isFile()) x.startsWith(written) ? fs.copyFileSync(x, y) : fs.linkSync(x, y);
 		}
 	};
 	walk(from, to, true);

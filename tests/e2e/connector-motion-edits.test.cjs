@@ -7,6 +7,7 @@
 //      list_scene reads the new place, the answer reports the move, and a save's park keeps it
 //   C. a colour edit made while the clip played marks the scene dirty and survives the save's park (it used to be parked
 //      back to the colour the clip started from, the "reverted to saved grey")
+//   S. save while a clip PLAYS, reload, restore: colour, metalness, scale and the post-Stop pose come back as edited
 //   R. a Rotate / Motor turns ON TOP of a rotation the AI or the Inspector sets: update_objects rotationDeg tilts the
 //      spinning wheel, a typed Inspector rotation too
 // Counterfactual (STATUS motion-vs-edits): on origin/main 0e080c6f7 A, B and C go red; R: see STATUS.
@@ -150,8 +151,9 @@ h.run(async () => {
 	const row = moved?.updated?.[0] ?? {};
 	h.check(row.ok === true, 'B. update_objects after Stop: ok: ' + short(moved));
 	h.check(/position|moved|rotation|turn/i.test(JSON.stringify(moved?.changed ?? moved)), 'B. the answer reports the move / turn: ' + short(moved?.changed ?? moved));
-	const listed = json(await ex('list_scene', { describe: made.lamp }));
-	const lp = listed?.object?.position ?? listed?.position ?? listed?.objects?.[0]?.position;
+	const listed = json(await ex('list_scene', { name: 'Lamp' }));
+	const lrow = listed?.objects?.find((o) => o.uuid === made.lamp) ?? listed?.objects?.[0];
+	const lp = lrow?.position;
 	h.check(Array.isArray(lp) && near(lp, [3, 0.5, 1.5], 0.01), 'B. list_scene reads the new place [3, 0.5, 1.5]: ' + short(lp ?? listed));
 	const parkedB = await pa.evaluate(async (uuid) => {
 		const AP = await window.__tp.test.v1.animationPreview;
@@ -204,20 +206,45 @@ h.run(async () => {
 
 	// the Inspector: type rotation X = 30 on the selected fan
 	await pa.evaluate(async (uuid) => {
-		const S = window.__tp.test.v1;
-		const OA = await S.objectActions;
-		OA.selectObject(uuid);
+		localStorage.setItem('inspector:sec:Transform', 'open');
+		window.__tp.test.v1.objectActions.selectObject(uuid, true);
 	}, made.fan);
 	const hasField = await pa.waitForSelector('#inspector-rotation .dn-input', { timeout: 15000 }).then(() => true, () => false);
 	if (hasField) {
 		await pa.waitForTimeout(300);
 		const xRow = pa.locator('#inspector-rotation .dn-input').nth(0); // the angle field takes degrees
-		await xRow.click();
+		await xRow.evaluate((el) => el.focus()); // a click times out here: the connector's own panel sits over the row
 		await xRow.fill('30');
 		await pa.waitForTimeout(900); // the gesture seals after 500 ms
 		const t2 = await tilt(made.fan);
 		h.check(Math.abs(t2 - 30) < 1, `R. a typed Inspector Rotation X = 30 on the spinning fan stays (${t2.toFixed(2)} degrees)`);
 	} else h.check(false, 'R. the Inspector rotation row shows for the selected fan');
+
+	// ---------- S. save while a clip plays, reopen (ADDENDUM 3: the SAVE wrote the clip's snapshot) ----------
+	const playOn = await ex('play_clip', { object: 'Crate', clip: 'Bob' });
+	h.check(!json(playOn)?.error, 'premise: Bob plays again for the save: ' + short(playOn));
+	const grown = json(await ex('update_objects', { updates: [{ uuid: made.crate, scale: [1.5, 1.5, 1.5] }] }));
+	h.check(grown?.updated?.[0]?.ok === true, 'premise: the crate grows while Bob plays (Bob keys no scale): ' + short(grown));
+	await pa.waitForTimeout(600);
+	h.check(await pa.evaluate((u) => { let p; window.__tp.test.v1.animationPreview.playback.subscribe((v) => (p = v))(); return !!p[u]?.playing; }, made.crate), 'premise: Bob is PLAYING when the scene saves');
+	await pa.evaluate(() => window.__tp.test.v1.autosave.saveNow());
+	await pa.waitForTimeout(1500);
+	await h.freshReload(A);
+	h.check(await h.answerRestore(A, 'restore', 60000), 'S. the scene is offered back and restored');
+	const back = (u) => A.page.evaluate((uuid) => {
+		let g;
+		window.__tp.test.v1.objectsGroup.subscribe((v) => (g = v))();
+		const o = g.getObjectByProperty('uuid', uuid);
+		if (!o) return null;
+		window.__tp.test.v1.animationPreview.resetPreview(uuid); // the AUTHORED pose, whatever a restored clip plays
+		return { color: '#' + o.material.color.getHexString(), metalness: o.material.metalness, pos: o.position.toArray(), rotY: (o.rotation.y * 180) / Math.PI, scale: o.scale.toArray() };
+	}, u);
+	await h.eventually(() => back(made.crate), (o) => !!o, 'S. the crate is back', 30000);
+	const crateBack = await back(made.crate); // h.eventually returns a check, not the value
+	h.check(crateBack?.color === '#00aaff' && Math.abs(crateBack.metalness - 0.9) < 1e-3, 'S. the reopened crate wears the colour edited while its clip played (#00aaff, metalness 0.9): ' + short(crateBack));
+	h.check(crateBack?.scale?.length === 3 && near(crateBack.scale, [1.5, 1.5, 1.5], 0.01), 'S. ...and the scale set while it played: ' + short(crateBack?.scale));
+	const lampBack = await back(made.lamp);
+	h.check(lampBack?.pos?.length === 3 && near(lampBack.pos, [3, 0.5, 1.5], 0.01) && Math.abs((lampBack?.rotY ?? 0) - 45) < 0.1 && lampBack?.scale?.length === 3 && near(lampBack.scale, [2, 2, 2], 0.01), 'S. the reopened lamp stands where it was moved after Stop: ' + short(lampBack));
 
 	h.check(h.pageErrors(A).length === 0, `no page errors (${JSON.stringify(h.pageErrors(A)).slice(0, 200)})`);
 	await h.finish(browser);

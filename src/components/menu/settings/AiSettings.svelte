@@ -97,7 +97,8 @@
 		aiAutoUnwrap,
 		setAiAutoUnwrap
 	} from '$lib/ai/providers';
-	import { chatProfileFor, toolListSetting } from '$lib/ai/url.js'; // 197 chat-compact
+	import { chatProfileFor, toolListSetting, corsHint } from '$lib/ai/url.js'; // 197 chat-compact
+	import { findLocalServers } from '$lib/ai/localServers.js';
 	// sk3-int: the chat client is loaded by the Test / model-list actions, not by the Settings boot
 	const aiClient = () => import('$lib/ai/client');
 	import {
@@ -214,7 +215,27 @@
 		aiModelListOpen = false;
 		aiTestResult = null;
 		aiFormPresetPrev = aiFormPreset;
-		if (aiFormKey.trim() || aiFormPreset === 'custom') aiRefreshModels();
+		if (aiFormKey.trim() || aiFormPreset === 'custom' || presetFor(aiFormPreset).local) aiRefreshModels();
+	}
+	// "Find local servers": only on press; the answers are offered, nothing is saved until Save
+	let aiFinding = $state(false);
+	/** @type {import('$lib/ai/localServers.js').FoundServer[] | null} */
+	let aiFound = $state(null);
+	async function aiFindLocal() {
+		aiFinding = true;
+		aiFound = null;
+		const found = await findLocalServers();
+		aiFinding = false;
+		aiFound = found;
+	}
+	/** @param {import('$lib/ai/localServers.js').FoundServer} server */
+	function aiUseFound(server) {
+		aiFormPreset = server.preset;
+		aiPresetChanged();
+		if (server.models.length) {
+			aiFormModels = server.models;
+			aiFormModel = server.models[0];
+		}
 	}
 	function aiStartAdd() {
 		aiEditId = null;
@@ -233,6 +254,7 @@
 		aiModelListOpen = false;
 		aiFormKeys = {};
 		aiFormPresetPrev = aiFormPreset;
+		aiFound = null;
 		nav.openSub('ai:provider:new', 'Add chat provider', PAGE);
 	}
 	/** @param {any} p */
@@ -255,6 +277,7 @@
 		aiModelListOpen = false;
 		aiFormKeys = { [p.preset]: p.apiKey };
 		aiFormPresetPrev = p.preset;
+		aiFound = null;
 		nav.openSub('ai:provider:' + p.id, p.label, PAGE);
 		aiRefreshModels(); // silent; keeps the picker current without a Test click
 	}
@@ -409,6 +432,32 @@
 					{/each}
 				</select>
 			</SettingRow>
+			<SettingRow id="row-ai-find" label="Local servers" description="Looks for Ollama, LM Studio, llama.cpp and vLLM on this computer at their default ports. Your browser may ask to allow local network access." wide>
+				<Button id="ai-find-local" variant="outline" size="sm" disabled={aiFinding} onclick={aiFindLocal}>{aiFinding ? 'Looking…' : 'Find local servers'}</Button>
+				{#snippet extra()}
+					{#if aiFound}
+						<div id="ai-found" class="ai-found" aria-live="polite">
+							{#each aiFound as server (server.preset)}
+								<div class="ai-found-row" data-server={server.preset} data-state={server.state}>
+									<span>
+										<b>{server.label}</b> <code>{server.baseUrl}</code>
+										{#if server.state === 'ok'}
+											· {server.models.length} {server.models.length === 1 ? 'model' : 'models'}
+										{:else if server.state === 'key'}
+											· needs an API key
+										{:else}
+											· something answers but blocks this site: {corsHint(/** @type {any} */ (server.preset))}
+										{/if}
+									</span>
+									<Button variant="outline" size="sm" onclick={() => aiUseFound(server)}>Use</Button>
+								</div>
+							{:else}
+								<p class="ai-found-none">No local server found. Start one, or pick Custom and type its address.</p>
+							{/each}
+						</div>
+					{/if}
+				{/snippet}
+			</SettingRow>
 			<SettingRow id="row-ai-label" label="Label" wide>
 				<input id="ai-form-label" class="settings-text" placeholder="Label" autocomplete="off" bind:value={aiFormLabel} />
 			</SettingRow>
@@ -424,6 +473,13 @@
 			<SettingRow id="row-ai-key" label="API key" wide>
 				<!-- new-password: keeps Chrome's password manager from saving base-url + key as a login pair -->
 				<input id="ai-form-key" class="settings-text" type="password" placeholder="API key / bearer token" autocomplete="new-password" bind:value={aiFormKey} onchange={aiRefreshModels} />
+				{#snippet extra()}
+					{#if presetFor(aiFormPreset).keyUrl}
+						<a id="ai-key-link" class="ai-key-link" href={presetFor(aiFormPreset).keyUrl} target="_blank" rel="noopener noreferrer">Get a key</a>
+					{:else if presetFor(aiFormPreset).local}
+						<p class="ai-key-link">A local server usually needs no key.</p>
+					{/if}
+				{/snippet}
 			</SettingRow>
 			<SettingRow id="row-ai-model" label="Model" description="Pick from the list or type any id (aliases work)." wide>
 				<input
@@ -735,6 +791,29 @@
 	.ai-result {
 		margin: -8px 0 0;
 		font-size: var(--fs-desc);
+	}
+	.ai-key-link {
+		display: inline-block;
+		margin: 0.25rem 0 0;
+		font-size: 0.75rem;
+	}
+	a.ai-key-link {
+		text-decoration: underline;
+	}
+	.ai-found {
+		margin-top: 0.4rem;
+		font-size: 0.8rem;
+	}
+	.ai-found-row {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem;
+		padding: 0.2rem 0;
+		overflow-wrap: anywhere;
+	}
+	.ai-found-none {
+		margin: 0;
 	}
 	.ai-will-call {
 		margin: 0;

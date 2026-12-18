@@ -14,7 +14,7 @@ import { normalizeEndpointUrl, CHAT_TAILS, willCall, hostOf } from './url.js'; /
 /**
  * @typedef {Object} AiProviderConfig
  * @property {string} id       stable local id
- * @property {string} preset   preset key ('grok' | 'gemini' | 'anthropic' | 'custom')
+ * @property {string} preset   preset key (PROVIDER_PRESETS[].preset)
  * @property {string} label    display name
  * @property {string} baseUrl  OpenAI-compatible base (no trailing /chat/completions)
  * @property {string} apiKey   bearer token (plaintext)
@@ -44,22 +44,26 @@ import { normalizeEndpointUrl, CHAT_TAILS, willCall, hostOf } from './url.js'; /
  */
 
 /**
- * Built-in presets. Grok + Gemini expose OpenAI-compatible endpoints; "custom"
- * is a blank template for a self-hosted vLLM / OpenAI-compatible server.
- * @type {{preset: string, label: string, baseUrl: string, defaultModel: string, models?: string[]}[]}
+ * Built-in presets. Hosted ones carry `keyUrl` (the provider's own page for making a key); `local`
+ * ones are servers on this computer at their default port (localServers.js looks for them) and need no
+ * key. "custom" is a blank template for any other OpenAI-compatible server, and stays last.
+ * OpenAI, OpenRouter and the local ones have no default model: pick from the endpoint's own list.
+ * @type {{preset: string, label: string, baseUrl: string, defaultModel: string, models?: string[], keyUrl?: string, local?: boolean}[]}
  */
 export const PROVIDER_PRESETS = [
 	{
 		preset: 'grok',
 		label: 'Grok (x.ai)',
 		baseUrl: 'https://api.x.ai/v1',
-		defaultModel: 'grok-3-mini'
+		defaultModel: 'grok-3-mini',
+		keyUrl: 'https://console.x.ai/'
 	},
 	{
 		preset: 'gemini',
 		label: 'Gemini (Google)',
 		baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
-		defaultModel: 'gemini-flash-latest'
+		defaultModel: 'gemini-flash-latest',
+		keyUrl: 'https://aistudio.google.com/apikey'
 	},
 	{
 		// 197-anthropic-provider: the native Messages API (anthropicWire.js), straight from the browser
@@ -68,8 +72,27 @@ export const PROVIDER_PRESETS = [
 		baseUrl: 'https://api.anthropic.com/v1',
 		defaultModel: 'claude-opus-5-5',
 		// offered before the models call has answered (it needs the key): the newest of each line
-		models: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2']
+		models: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'],
+		keyUrl: 'https://console.anthropic.com/settings/keys'
 	},
+	{
+		preset: 'openai',
+		label: 'OpenAI',
+		baseUrl: 'https://api.openai.com/v1',
+		defaultModel: '',
+		keyUrl: 'https://platform.openai.com/api-keys'
+	},
+	{
+		preset: 'openrouter',
+		label: 'OpenRouter',
+		baseUrl: 'https://openrouter.ai/api/v1',
+		defaultModel: '',
+		keyUrl: 'https://openrouter.ai/keys'
+	},
+	{ preset: 'ollama', label: 'Ollama', baseUrl: 'http://localhost:11434/v1', defaultModel: '', local: true },
+	{ preset: 'lmstudio', label: 'LM Studio', baseUrl: 'http://localhost:1234/v1', defaultModel: '', local: true },
+	{ preset: 'llamacpp', label: 'llama.cpp', baseUrl: 'http://localhost:8080/v1', defaultModel: '', local: true },
+	{ preset: 'vllm', label: 'vLLM', baseUrl: 'http://localhost:8000/v1', defaultModel: '', local: true },
 	{
 		preset: 'custom',
 		label: 'Custom (vLLM / OpenAI-compatible)',

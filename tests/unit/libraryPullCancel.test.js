@@ -28,6 +28,8 @@ vi.mock('../../src/lib/explorer.js', () => ({
 }));
 vi.mock('../../src/lib/projectManifest.js', () => ({ projectManifest: writable({ items: [] }), isSyntheticId: () => false, itemRowLive: () => true }));
 vi.mock('../../src/lib/idb.js', () => ({ idbGet: async () => null, idbPut: async () => {} }));
+vi.mock('../../src/lib/peerScenes.js', () => ({ peerScenes: writable({}), sameRoomOrUnknown: () => true }));
+vi.mock('../../src/lib/levels.js', () => ({ currentLevel: writable(null) }));
 
 const { peers } = await import('../../src/stores/appStore.js');
 const share = await import('../../src/lib/assetShare.js');

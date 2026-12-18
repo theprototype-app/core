@@ -15,6 +15,8 @@ import {
 } from './explorer';
 import { projectManifest, isSyntheticId, itemRowLive } from './projectManifest';
 import { idbGet, idbPut } from './idb';
+import { peerScenes, sameRoomOrUnknown } from './peerScenes';
+import { currentLevel } from './levels';
 import {
 	beginTransfer,
 	activateTransfer,
@@ -210,8 +212,28 @@ export async function sendAsset(hash) {
 		return;
 	}
 	const conns = Object.entries(peer.connections ?? {});
-	for (const [peerId, conn] of conns)
-		if (/** @type {any} */ (conn)?.open) await sendSliced(conn, item, blob, peerId);
+	watchPushRooms();
+	for (const [peerId, conn] of conns) {
+		// a pushed file is scene content: it goes only to a peer that can see our scene, asked again
+		// before every slice and whenever the rooms or our privacy change (`recheckSends`)
+		const allow = () => pushAllowed(peerId);
+		if (!(/** @type {any} */ (conn)?.open) || !allow() || runningSends.has(peerId + ' ' + item.hash)) continue;
+		await sendSliced(conn, item, blob, peerId, allow);
+	}
+}
+
+/** May a pushed scene file go to this peer: it stands in our scene (or nobody said otherwise) and we are
+ * not private. @param {string} peerId */
+function pushAllowed(peerId) {
+	return sameRoomOrUnknown(peerId);
+}
+
+let watchingRooms = false;
+/** A peer leaving our scene, or us going private, stops the pushes to it at once. */
+function watchPushRooms() {
+	if (watchingRooms) return;
+	watchingRooms = true;
+	for (const store of [peerScenes, currentLevel]) /** @type {any} */ (store).subscribe(() => recheckSends());
 }
 
 /** @type {Set<string>} hashes already asked for (one ask per session) */
@@ -295,6 +317,9 @@ export async function answerAssetRequest(peerId, data, opts = {}) {
 	const conn = peer?.connections?.[peerId];
 	if (!conn?.open) return;
 	const wanted = String(data?.hash ?? '');
+	// a send of this file the sharing (or the receiver) just stopped is still winding down: wait for it to
+	// end, then this new request is answered under the current settings
+	await windDown(peerId + ' ' + wanted);
 	// one send per file per peer: a repeat of a request already being served adds nothing
 	if (runningSends.has(peerId + ' ' + wanted) || sendQueue.some((j) => j.peerId === peerId && j.item?.hash === wanted)) return;
 	if (sendQueue.filter((j) => j.peerId === peerId).length >= QUEUED_PER_PEER) {
@@ -596,8 +621,9 @@ async function pace(conn, stopped = () => false) {
 	const ch = conn?.dataChannel;
 	if (!ch || typeof ch.bufferedAmount !== 'number') return;
 	for (let i = 0; ch.bufferedAmount > BUFFER_HIGH; i++) {
-		// a send stopped while it waits on a full buffer ends now, not after the wait
-		if (stopped()) return;
+		// a send stopped while it waits on a full buffer ends now, not after the wait (`stopped` also asks
+		// the sharing again every few waits, for a change no store watch saw)
+		if (stopped(i)) return;
 		if (i >= 2400) throw new Error('the receiver stopped reading');
 		await new Promise((r) => setTimeout(r, 25));
 	}
@@ -618,6 +644,18 @@ async function sendSliced(conn, item, blob, peerId, allow) {
 	runningSends.add(stopKey);
 	const tx = beginTransfer({ hash: item.hash, name: item.name, dir: 'out', size, peer: peerId });
 	runningChecks.set(stopKey, { conn, hash: item.hash, allow, tx });
+	/** @type {() => void} */
+	let ended = () => {};
+	runningEnds.set(stopKey, new Promise((r) => (ended = () => r(undefined))));
+	/** while the buffer is full: stopped from outside, or (every ~250 ms) no longer allowed
+	 * @param {number} i */
+	const gone = (i) => {
+		if (stoppedSends.has(stopKey) || revokedSends.has(stopKey)) return true;
+		if (i % 10 !== 9 || !allow || allow()) return false;
+		revokedSends.add(stopKey);
+		tellStopped(conn, item.hash);
+		return true;
+	};
 	/** ends the send when the receiver cancelled it or the sharing no longer lets it go on */
 	const check = () => {
 		if (!conn.open) throw new Error('connection closed');
@@ -645,7 +683,7 @@ async function sendSliced(conn, item, blob, peerId, allow) {
 		let sent = 0;
 		for (let seq = 0; seq < chunks; seq++) {
 			check();
-			await pace(conn, () => stoppedSends.has(stopKey));
+			await pace(conn, gone);
 			check();
 			const slice = blob.slice(seq * CHUNK_BYTES, Math.min(size, (seq + 1) * CHUNK_BYTES));
 			const bytes = await slice.arrayBuffer();
@@ -662,7 +700,19 @@ async function sendSliced(conn, item, blob, peerId, allow) {
 		revokedSends.delete(stopKey);
 		runningSends.delete(stopKey);
 		runningChecks.delete(stopKey);
+		runningEnds.delete(stopKey);
+		ended();
 	}
+}
+
+/** '<peerId> <hash>' -> settles when that running send has ended @type {Map<string, Promise<unknown>>} */
+const runningEnds = new Map();
+
+/** A running send that was stopped (by the sharing or the receiver) but has not ended yet: wait for it.
+ * @param {string} key */
+async function windDown(key) {
+	if (!runningSends.has(key) || !(stoppedSends.has(key) || revokedSends.has(key))) return;
+	await runningEnds.get(key);
 }
 
 const NO_LONGER_SHARED = 'stopped: no longer shared';

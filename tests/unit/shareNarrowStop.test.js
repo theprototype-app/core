@@ -35,6 +35,11 @@ vi.mock('../../src/lib/explorer.js', () => ({
 }));
 vi.mock('../../src/lib/projectManifest.js', () => ({ projectManifest: writable({ items: [] }), isSyntheticId: () => false, itemRowLive: () => true }));
 vi.mock('../../src/lib/idb.js', () => ({ idbGet: async () => null, idbPut: async () => {} }));
+/** peers standing in another scene than ours (a pushed file is scene content) @type {Set<string>} */
+const away = new Set();
+const rooms = writable({});
+vi.mock('../../src/lib/peerScenes.js', () => ({ peerScenes: rooms, sameRoomOrUnknown: (/** @type {string} */ id) => !away.has(id) }));
+vi.mock('../../src/lib/levels.js', () => ({ currentLevel: writable(null) }));
 
 const { peers } = await import('../../src/stores/appStore.js');
 const share = await import('../../src/lib/assetShare.js');
@@ -69,6 +74,7 @@ const recheck = () => /** @type {any} */ (share).recheckSends?.();
 beforeEach(() => {
 	held.clear();
 	landed.length = 0;
+	away.clear();
 });
 
 describe('the host narrows its sharing while a send runs', () => {
@@ -122,6 +128,81 @@ describe('the host narrows its sharing while a send runs', () => {
 		expect(kept.got.filter((m) => m.type === 'assetchunk')).toHaveLength(3);
 		// the queued third file never started to the guest who lost access
 		expect(lost.got.filter((m) => m.type === 'assetstart' && m.hash === files[2].hash)).toHaveLength(0);
+	});
+});
+
+describe('a change no store watch saw, and asking again', () => {
+	it('a send behind a full buffer asks the sharing again by itself and ends within a second', async () => {
+		const f = file(4, 7);
+		held.set(f.hash, f);
+		const g = guestConn('g2');
+		peers.set(/** @type {any} */ ({ peer: { id: 'host' }, connections: { g2: g.conn } }));
+		let allowed = true;
+		g.conn.dataChannel.bufferedAmount = 64 * 1024 * 1024;
+		await share.answerAssetRequest('g2', { hash: f.hash }, { allow: () => allowed });
+		expect(await until(() => g.got.some((m) => m.type === 'assetstart'), 2000)).toBe(true);
+		allowed = false; // no recheck: the send's own wait notices
+		expect(await until(() => stoppedMsg(g.got, f.hash).length === 1, 1000)).toBe(true);
+		expect(await until(() => outRow(f.hash, 'g2')?.state === 'failed', 500)).toBe(true);
+	});
+
+	it('asked again while a stopped send winds down, the file is sent once the stop settles', async () => {
+		const f = file(3, 8);
+		held.set(f.hash, f);
+		const g = guestConn('g3');
+		peers.set(/** @type {any} */ ({ peer: { id: 'host' }, connections: { g3: g.conn } }));
+		let allowed = true;
+		g.conn.dataChannel.bufferedAmount = 64 * 1024 * 1024;
+		await share.answerAssetRequest('g3', { hash: f.hash }, { allow: () => allowed });
+		expect(await until(() => g.got.some((m) => m.type === 'assetstart'), 2000)).toBe(true);
+		allowed = false;
+		recheck();
+		allowed = true; // the host widened its sharing again at once, and the guest asks again
+		const again = share.answerAssetRequest('g3', { hash: f.hash }, { allow: () => allowed });
+		g.conn.dataChannel.bufferedAmount = 0;
+		await again;
+		expect(await until(() => outRow(f.hash, 'g3')?.state === 'done', 2000)).toBe(true);
+		expect(g.got.filter((m) => m.type === 'assetstart')).toHaveLength(2);
+	});
+});
+
+describe('pushed scene files', () => {
+	it('go only to peers in our scene, and stop when a peer leaves it mid push', async () => {
+		const f = file(5, 9);
+		held.set(f.hash, f);
+		const leaves = guestConn('leaves');
+		const stays = guestConn('stays');
+		const elsewhere = guestConn('elsewhere');
+		peers.set(/** @type {any} */ ({ peer: { id: 'host' }, connections: { leaves: leaves.conn, stays: stays.conn, elsewhere: elsewhere.conn } }));
+		away.add('elsewhere');
+		leaves.conn.dataChannel.bufferedAmount = 64 * 1024 * 1024;
+		const push = share.sendAsset(f.hash);
+		expect(await until(() => leaves.got.some((m) => m.type === 'assetstart'), 2000)).toBe(true);
+		away.add('leaves'); // that guest went to another scene
+		rooms.set({ leaves: { scene: 'other' } });
+		expect(stoppedMsg(leaves.got, f.hash)).toHaveLength(1);
+		leaves.conn.dataChannel.bufferedAmount = 0;
+		await push;
+		expect(outRow(f.hash, 'leaves')?.state).toBe('failed');
+		expect(leaves.got.filter((m) => m.type === 'assetchunk').length).toBeLessThan(5);
+		expect(stays.got.filter((m) => m.type === 'assetchunk')).toHaveLength(5);
+		expect(outRow(f.hash, 'stays')?.state).toBe('done');
+		// a peer standing elsewhere from the start gets nothing at all
+		expect(elsewhere.got).toHaveLength(0);
+	});
+
+	it('a peer that is not in our scene when a slice is due gets no more slices', async () => {
+		const f = file(4, 10);
+		held.set(f.hash, f);
+		const g = guestConn('slow');
+		peers.set(/** @type {any} */ ({ peer: { id: 'host' }, connections: { slow: g.conn } }));
+		g.conn.dataChannel.bufferedAmount = 64 * 1024 * 1024;
+		const push = share.sendAsset(f.hash);
+		expect(await until(() => g.got.some((m) => m.type === 'assetstart'), 2000)).toBe(true);
+		away.add('slow'); // no room store change seen: the per-slice / wait check catches it
+		await push;
+		expect(stoppedMsg(g.got, f.hash)).toHaveLength(1);
+		expect(g.got.filter((m) => m.type === 'assetchunk')).toHaveLength(0);
 	});
 });
 

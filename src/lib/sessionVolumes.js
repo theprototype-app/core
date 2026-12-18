@@ -239,13 +239,14 @@ let watching = false;
 function watch() {
 	if (watching) return;
 	watching = true;
-	for (const store of [explorerItems, explorerFolders, currentLevel, sceneAssets, shareScope, rolesInfo, peerScenes])
+	// projectManifest: a file's index row (what makes it shared) can go; currentLevel: going private
+	for (const store of [explorerItems, explorerFolders, currentLevel, sceneAssets, shareScope, rolesInfo, peerScenes, projectManifest])
 		/** @type {any} */ (store).subscribe(() => {
-			if (!sentTo.size) return;
-			// a send already running must obey the new sharing at once, not at its next slice or listing
+			// a send already running must obey the new sharing at once, not at its next slice or listing:
+			// every send, a volume guest's or any peer's asked file
 			const stopped = recheckSends();
 			if (stopped) note('sharing changed: stopped ' + stopped + ' send(s)');
-			scheduleRepublish();
+			if (sentTo.size) scheduleRepublish();
 		});
 }
 
@@ -331,6 +332,7 @@ function assetFacts(from, hash, wordsAge = SCENE_WORDS_MS) {
  */
 export async function answerAssetAsk(from, data) {
 	const hash = String(data?.hash ?? '');
+	watch();
 	const refuse = () => {
 		note('refused getasset ' + hash.slice(0, 12) + ' from ' + from);
 		if (!data?.thumb) sendTo(from, { type: 'assetmissing', hash });

@@ -226,6 +226,19 @@ h.run(async () => {
 	check(C.page.__errors.length === 0, `C: no page errors (${C.page.__errors.slice(0, 2).join(' | ')})`);
 	await C.ctx.close();
 
+	// a phone that can do immersive-vr (Chrome on Android): the card leads with Play, Enter VR second
+	const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36';
+	const Ph = await playPage(browser, 'Ph', { context: { userAgent: PHONE_UA }, init: iwer.initScript(), query: plainQ });
+	await waitApi(Ph.page);
+	await loadedOf(Ph.page);
+	await h.eventually(() => Ph.page.evaluate(() => !!document.querySelector('#embed-vr')), (v) => v === true, 'Ph: the card offers Enter VR', 15000);
+	const ph = await Ph.page.evaluate(() => ({
+		ids: [...document.querySelectorAll('.embed-actions button')].map((b) => b.id),
+		vrFirst: !!document.querySelector('.embed-actions[data-vr-first]')
+	}));
+	check(ph.ids[0] === 'embed-play' && ph.ids[1] === 'embed-vr' && !ph.vrFirst, `Ph: a phone leads with Play, Enter VR second (${ph.ids.join(', ')}, data-vr-first ${ph.vrFirst})`);
+	await Ph.ctx.close();
+
 	// flat desktop: the autoplay still plays
 	const Dk = await playPage(browser, 'Dk', { query: plainQ });
 	await waitApi(Dk.page);

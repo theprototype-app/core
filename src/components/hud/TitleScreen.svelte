@@ -14,6 +14,7 @@
 	import { hudImageFor, resolveHudImage } from '$lib/hudImages';
 	import { requestPlay, vrSupported } from '$lib/playMode';
 	import { exportConfig } from '$lib/export/exportBoot.js';
+	import { vrLeadsStartCard } from '$lib/hdri/hdriCore.js';
 	import { bundledLoadingPath } from '$lib/gameLevels/exportLoading.js';
 	import SaveSlotList from './SaveSlotList.svelte';
 	import { shellMenu } from '$lib/gameShell';
@@ -29,6 +30,11 @@
 	const buttons = $derived(buttonsFor(page, $gameMenus, $shellMenu.open));
 	const words = $derived(titleWords());
 	const vrAllowed = exportConfig ? exportConfig.vrButton : true;
+	// Enter VR leads on a headset and a desktop; on a phone that can do VR it follows the game's own buttons
+	const vrLeads = typeof navigator === 'undefined' || vrLeadsStartCard(navigator.userAgent);
+	const vrOffered = $derived(mode === 'start' && vrAllowed && $vrSupported);
+	const vrFirst = $derived(vrOffered && vrLeads);
+	const vrSecond = $derived(vrOffered && !vrLeads);
 	/** the background image: a bundled export path, a URL, or a library image (an Explorer hash) */
 	let libraryImage = $state('');
 	const imageRef = $derived(cfg?.background === 'image' ? String(cfg?.image ?? '') : '');
@@ -126,20 +132,23 @@
 			</div>
 		{:else}
 			<div class="ts-buttons">
-				{#if mode === 'start' && vrAllowed && $vrSupported}
+				{#if vrFirst}
 					<button id="title-vr" type="button" class="ts-btn ts-primary" data-title-focus="" onclick={enterVr}>Enter VR</button>
 				{/if}
 				{#each buttons as item, i (item.id)}
 					<button
 						type="button"
 						class="ts-btn"
-						class:ts-primary={i === 0 && !(mode === 'start' && vrAllowed && $vrSupported)}
+						class:ts-primary={i === 0 && !vrFirst}
 						class:ts-quiet={item.id === 'quit'}
 						data-title-item={item.id}
-						data-title-focus={i === 0 && !(mode === 'start' && vrAllowed && $vrSupported) ? '' : undefined}
+						data-title-focus={i === 0 && !vrFirst ? '' : undefined}
 						onclick={() => runTitleItem(item.id)}>{item.label}</button
 					>
 				{/each}
+				{#if vrSecond}
+					<button id="title-vr" type="button" class="ts-btn" onclick={enterVr}>Enter VR</button>
+				{/if}
 			</div>
 		{/if}
 	</div>

@@ -226,7 +226,8 @@ h.run(async () => {
 		return { out, shared: 'sharedGeometries' in payload };
 	}, b64);
 	h.check(!back.shared && back.out.Crate?.verts === 1764 && back.out.Crate.radius === 0.2 && back.out.Baked?.verts === 900 && back.out['Baked twin']?.verts === 900, '3. the file reads back to the same meshes: ' + short(back.out));
-	if (process.env.OUT) fs.writeFileSync(process.env.OUT + '/102b-saved.tpscene', Buffer.from(b64, 'base64'));
+	// PAPERCUTS_OUT, not OUT: a shell that exports OUT for something else made this write fail
+	if (process.env.PAPERCUTS_OUT) fs.writeFileSync(process.env.PAPERCUTS_OUT + '/102b-saved.tpscene', Buffer.from(b64, 'base64'));
 
 	// two-peer + reload: B reloads, rejoins, and has the rounded box (GLTF sync carries vertices + params)
 	// a loaded machine can take longer than the helper's 30 s to boot the reloaded page

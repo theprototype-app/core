@@ -37,8 +37,8 @@ describe('frame in the visible area: the offset', () => {
 		expect(H / 2 - y).toBeCloseTo(rect.y + rect.h / 2);
 	});
 	it('glides between two offsets', () => {
-		const a = [1200, 800, 0, 0, 1200, 800];
-		const b = [1200, 800, 160, 125, 1200, 800];
+		const a = /** @type {[number, number, number, number, number, number]} */ ([1200, 800, 0, 0, 1200, 800]);
+		const b = /** @type {[number, number, number, number, number, number]} */ ([1200, 800, 160, 125, 1200, 800]);
 		expect(lerpOffset(a, b, 0)).toEqual(a);
 		expect(lerpOffset(a, b, 0.5)[2]).toBe(80);
 		expect(lerpOffset(a, b, 1)).toEqual(b);

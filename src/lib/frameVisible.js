@@ -37,6 +37,7 @@ let glideToken = 0;
 let wired = false;
 /** @type {ResizeObserver | null} */
 let observer = null;
+/** @type {Element | null} */
 let observed = null;
 /** @type {any} */
 let boundControls = null;

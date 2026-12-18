@@ -443,6 +443,7 @@ export const DEBUG_HOOKS = [
 	['vrSleeve', () => import('./vr/vrSleeve')],
 	['gridSettings', () => import('./gridSettings')],
 	['viewPrefs', () => import('./viewPrefs')],
+	['frameVisible', () => import('./frameVisible')],
 	['cameraBookmarks', () => import('./cameraBookmarks')],
 	['cameraObjects', () => import('./cameraObjects')],
 	['cameraHelpers', () => import('./cameraHelpers')],

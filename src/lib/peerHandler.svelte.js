@@ -2214,14 +2214,16 @@ export class PeerConnection {
 					// Show approved toast message
 					// 55 A4: an invite's dial-back says the role it carried — no approval happened
 					const invited = conn?.metadata?.invited;
+					// the host's roster name when its row is here, the short id only as the fallback
+					const hostLabel = (/** @type {any[]} */ (get(userdata)) ?? []).find((/** @type {any} */ u) => Array.isArray(u) && u[0] === element[0])?.[1]?.toString().trim() || String(element[0]).slice(0, 6).toUpperCase();
 					if (invited || dialingWithInvite(conn.peer)) {
-						showToast('Joined ' + String(element[0]).slice(0, 6).toUpperCase() + "'s session by invite" + (invited === 'edit' ? '. You can edit.' : invited === 'view' ? '. View-only.' : '.'));
+						showToast('Joined ' + hostLabel + "'s session by invite" + (invited === 'edit' ? '. You can edit.' : invited === 'view' ? '. View-only.' : '.'));
 					} else
 					// with roles active (cloud), joiners default to view-only — say so + link docs
 					if (get(rolesInfo)) {
-						showToast(String(element[0]).slice(0, 6).toUpperCase() + ' approved your request. You joined with view-only access. An admin can grant edit access.', [{ label: 'Read more', action: () => { try { window.open('https://docs.theprototype.app', '_blank'); } catch {} } }]);
+						showToast(hostLabel + ' approved your request. You joined with view-only access. An admin can grant edit access.', [{ label: 'Read more', action: () => { try { window.open('https://docs.theprototype.app', '_blank'); } catch {} } }]);
 					} else {
-						showToast(String(element[0]).slice(0, 6).toUpperCase() + ' has approved your connection request.');
+						showToast(hostLabel + ' has approved your connection request.');
 					}
 					// waitingForApproval.set(waiting);
 					// waitingForApproval.update((value) => value);

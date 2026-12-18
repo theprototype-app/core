@@ -505,6 +505,8 @@ import { startMusicToolbox } from './lib/musicToolbox'
 
   // plan 81: Ctrl/Cmd+V of a picture or file over the 3D view / Explorer = the same as dropping it there
   function handlePaste(event) {
+    // a window that took the paste for itself (chat attach, Generate, a field menu) already handled it
+    if (event.defaultPrevented) return
     // the clipboard is only readable inside the event: take the files out now
     let files = Array.from(event.clipboardData?.files ?? [])
     if (!files.length) files = Array.from(event.clipboardData?.items ?? []).map((i) => (i.kind === 'file' ? i.getAsFile() : null)).filter(Boolean)
@@ -537,7 +539,7 @@ import { startMusicToolbox } from './lib/musicToolbox'
     // dropped silently. Ask what they are for: a reference image to build over, or the Explorer.
     const imageExt = /\.(png|jpe?g|webp|bmp|gif)$/i
     if (files.every((file) => imageExt.test(file.name))) {
-      underlayDropMenu.set({ x: event.clientX, y: event.clientY, files })
+      underlayDropMenu.set({ x: clientX, y: clientY, files })
       return
     }
     // 59 T1/T7b: ONE model file may be a new version of an object (its own export back from a tool,

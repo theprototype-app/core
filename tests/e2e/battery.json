@@ -1019,6 +1019,7 @@
 		"import-small-skip": 72,
 		"clear-ingest-race": 60,
 		"ingest-gate": 50,
+		"shader-resend": 60,
 		"uv-center-join": 60,
 		"inspector": 106,
 		"interact-clean-view": 62,

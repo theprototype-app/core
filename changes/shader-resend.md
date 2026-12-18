@@ -1,0 +1,1 @@
+- **Shared shaders stay on for people who join.** When an object is sent to someone again (for example after they join), it keeps drawing its shared shader instead of its plain material.

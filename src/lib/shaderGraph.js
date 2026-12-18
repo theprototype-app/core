@@ -91,6 +91,12 @@ const baseMaterials = new Map();
 /** state key -> the last material we successfully compiled and installed. @type {Map<string, any>} */
 const installed = new Map();
 
+/** A whole object's uuid -> the object INSTANCE its compiled material was seated on. A peer's re-send of an
+ * object (an override, a join heal) puts a NEW instance with its plain material under the same uuid: the
+ * uuid alone still read "driven", so the reconcile skipped it and the object drew without its shader until
+ * something recompiled it by hand (card late-joiner-shader-not-compiled). @type {Map<string, any>} */
+const wholeHolder = new Map();
+
 /**
  * What one compile drives: a whole single-material object (`slot` null) or one slot of a
  * material list (`slot` = its id, `index` = where it sits now).
@@ -754,7 +760,7 @@ export function reconcileShaderGraphs() {
  */
 function targetDriven(t) {
 	const key = stateKeyOf(t);
-	if (!t.slot) return installed.has(key);
+	if (!t.slot) return installed.has(key) && wholeHolder.get(key) === t.object;
 	const mine = installed.get(key);
 	if (!mine || slotStates.get(key)?.object !== t.object) return false;
 	if (baseMaterials.get(key) !== ownAt(t.object, t.slot)) return false;
@@ -918,7 +924,12 @@ export function baseMaterialOf(uuid, slotId) {
  * @param {ShaderTarget} t @returns {any}
  */
 function baseFor(t) {
-	if (!t.slot) return captureBase(t.object);
+	if (!t.slot) {
+		// a new instance under a driven uuid (a peer's re-send) brings its own plain material: that is the base now
+		const held = wholeHolder.get(t.object.uuid);
+		if (held && held !== t.object && t.object.material !== installed.get(t.object.uuid)) baseMaterials.set(t.object.uuid, t.object.material);
+		return captureBase(t.object);
+	}
 	const own = ownAt(t.object, t.slot);
 	if (own) baseMaterials.set(stateKeyOf(t), own);
 	return own;
@@ -930,6 +941,7 @@ function applyMaterial(target, material) {
 	const object = target.object;
 	const previous = installed.get(object.uuid);
 	installed.set(object.uuid, material);
+	wholeHolder.set(object.uuid, object);
 	// a slot-list commit on this object reads its own material through this (slotDraw.listOwnOf)
 	const base = baseMaterials.get(object.uuid);
 	if (base) wholeShaderBase.set(material, base);
@@ -1075,6 +1087,7 @@ function detachTarget(target) {
 	if (base && !Array.isArray(object.material)) object.material = base;
 	baseMaterials.delete(object.uuid);
 	installed.delete(object.uuid);
+	wholeHolder.delete(object.uuid);
 	releaseCodeMaterial(mine);
 	forgetShaderContext(object);
 	// dispose only what WE made, never the base (the onionSkin rule)
@@ -1423,4 +1436,5 @@ export function clearShaderGraphs() {
 	slotStates.clear();
 	baseMaterials.clear();
 	installed.clear();
+	wholeHolder.clear();
 }

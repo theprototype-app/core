@@ -181,7 +181,8 @@ export function renderBake(t, asked) {
 			readPixelsSync(renderer, target, 0, 0, size, size, pixels); // synchronous: the guard times the whole draw
 		};
 		// own GLSL draws inside the first-frame guard and its journal, like every other draw of it
-		if (hash) refused = guardedCodeDraw(material, hash, draw);
+		// the bake variant compiles before the clock starts; its own compile failure says no to the bake only
+		if (hash) refused = guardedCodeDraw(material, hash, draw, { warm: () => renderer.compile(scene, camera), variant: true });
 		else draw();
 	} finally {
 		renderer.setRenderTarget(before.target);

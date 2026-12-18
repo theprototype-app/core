@@ -14,7 +14,8 @@
 //   7  undo after a bake puts the OLD map back under a whole-object shader: own GLSL (whose compiled material holds
 //      no map) and a graph (whose compiled copy remembers an older map)
 //   8  shaders switched off on this device: the AI and the button refuse with the reason
-//   9  own GLSL: refused before its first frame passed here; the bake draw is time-boxed and journaled like it
+//   9  own GLSL: refused before its first frame passed here; the bake draw is time-boxed and journaled like it, and a
+//      block from it reaches the live material at once
 // Run: APP_URL='https://localhost:<port>/' node tests/e2e/agent-shader-bake.test.cjs
 const h = require('./helpers.cjs');
 const { startBridge, call, json, bounded } = require('./lib/agentBridge.cjs');
@@ -289,6 +290,8 @@ h.run(async () => {
 	// ---- 9. own GLSL: no bake before its first frame passed; the bake draw itself is time-boxed -----------------
 	console.log('\n=== 9. first-frame guard ===');
 	const fresh = await mkBox('Fresh', -6);
+	/** @type {string | null} */
+	let codeHash = null;
 	await A.page.evaluate(() => {
 		const g = window.__tp.test.v1.shaderCodeGuard.shaderCodeGuardForTest;
 		g.setFirstFrameMs(120000);
@@ -303,19 +306,25 @@ h.run(async () => {
 		await h.eventually(() => codeState(fresh), (c) => Number.isFinite(c?.firstFrameMs), '9. premise: the first frame passes', 30000);
 		// a bake draw past the box counts like a first frame past it: refused, and the code is blocked here
 		await A.page.evaluate(() => window.__tp.test.v1.shaderCodeGuard.shaderCodeGuardForTest.setFirstFrameMs(0));
+		codeHash = (await codeState(fresh)).hash;
 		const slow = await exec('bake_shader', { objects: [fresh] });
 		h.check(!slow?.updated?.length && /took more than/.test(slow?.skipped?.[0]?.reason ?? ''), `9. a bake draw past the box: refused (${short(slow)})`);
-		const c9 = await codeState(fresh);
+		const c9 = await A.page.evaluate((hash) => {
+			/** @type {any} */ let blocked;
+			window.__tp.test.v1.shaderCodeGuard.shaderCodeBlocked.subscribe((v) => (blocked = v))();
+			return { blocked: blocked?.[hash] ?? '', journal: JSON.parse(localStorage.getItem('shaderCodeJournal') || '[]').includes(hash) };
+		}, codeHash);
 		h.check(!!c9.blocked && !c9.journal, `9. ... the code is blocked on this device, the journal clear (${short(c9)})`);
 		h.check((await ownMap(A.page, fresh))?.url === null, '9. nothing was written');
+		// the block reaches the live material at once: it stops drawing the code without waiting for another compile
+		await h.eventually(() => codeState(fresh), (c) => c?.hash !== codeHash, '9. ... and the object stops drawing the blocked code now', 15000);
 	} finally {
-		await A.page.evaluate(async (u) => {
+		await A.page.evaluate(async (hash) => {
 			const T = window.__tp.test.v1;
 			T.shaderCodeGuard.shaderCodeGuardForTest.setFenceStuck(false);
 			T.shaderCodeGuard.shaderCodeGuardForTest.setFirstFrameMs(6000);
-			const hash = T.shaderGraph.shaderProductOf(u)?.userData?.shaderCodeHash;
 			if (hash) T.shaderCodeGuard.retryShaderCode(hash);
-		}, fresh);
+		}, codeHash);
 	}
 
 	await bounded(h.finish(browser), 30000);

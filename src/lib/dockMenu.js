@@ -164,6 +164,18 @@ export function canUndockTab(key) {
 }
 
 /**
+ * AA2 "Animate this": show a window that was asked for from a panel row, without covering that panel. Open
+ * anywhere -> shown there; else a bottom-dock tab (never a floating window over the Inspector, never a sidebar
+ * tab that would take the Inspector's place). The phone shell keeps its own rules (`fallback`).
+ * @param {string} key @param {() => void} fallback
+ */
+export function openInDock(key, fallback) {
+	if (focusWindow(key)) return;
+	if (get(phoneShell)) return fallback();
+	dockView(key);
+}
+
+/**
  * 41b H1 — how a dock key OPENS when its close store cannot say (the phone content tabs). The
  * opener puts the panel in the dock and shows it; `dockView` calls it instead of arming a mode.
  * @type {Record<string, () => void>}

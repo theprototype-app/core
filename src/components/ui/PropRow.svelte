@@ -35,7 +35,7 @@
 	import DragRow from './DragRow.svelte';
 	import { claimFieldScope, fieldClip, fieldClipScope } from '$lib/fieldMenu';
 
-	/** @type {{label?: string, labelFor?: string, value?: number, step?: number, snap?: number, decimals?: number, min?: number, max?: number, unit?: 'length'|'angle'|'angleDeg'|'', mixed?: boolean, disabled?: boolean, nodrag?: boolean, id?: string, ariaLabel?: string, title?: string, slider?: boolean, sliderMin?: number, sliderMax?: number, sliderStep?: number, valueBox?: boolean, onchange?: (next: number) => void, onrelative?: ((apply: (old: number) => number) => void) | null, onscrubstart?: () => void, onscrubend?: () => void, control?: import('svelte').Snippet, clip?: any, clipKey?: string, resetValue?: number, resetLabel?: string, onreset?: (() => void) | null, changed?: boolean} & Record<string, any>} */
+	/** @type {{label?: string, labelFor?: string, value?: number, step?: number, snap?: number, decimals?: number, min?: number, max?: number, unit?: 'length'|'angle'|'angleDeg'|'', mixed?: boolean, disabled?: boolean, nodrag?: boolean, id?: string, ariaLabel?: string, title?: string, slider?: boolean, sliderMin?: number, sliderMax?: number, sliderStep?: number, valueBox?: boolean, onchange?: (next: number) => void, onrelative?: ((apply: (old: number) => number) => void) | null, onscrubstart?: () => void, onscrubend?: () => void, control?: import('svelte').Snippet, clip?: any, clipKey?: string, animate?: ((axis?: number) => void) | null, resetValue?: number, resetLabel?: string, onreset?: (() => void) | null, changed?: boolean} & Record<string, any>} */
 	let {
 		label = '',
 		labelFor = undefined,
@@ -64,6 +64,8 @@
 		control = undefined,
 		clip = undefined,
 		clipKey = undefined,
+		// AA2: the field menu's "Animate this" (keys this value at the playhead); null = not keyable
+		animate = null,
 		resetValue = undefined,
 		resetLabel = '',
 		onreset = null,
@@ -92,7 +94,7 @@
 	/** @returns {any} */
 	function clipSpec() {
 		if (clip === false) return null;
-		if (clip) return { name: ariaLabel || label, key: clipKey, ...clip };
+		if (clip) return { name: ariaLabel || label, key: clipKey, ...clip, ...(animate ? { animate } : {}) };
 		if (!valueBox || !scope?.enabled) return null;
 		return {
 			kind: 'number',
@@ -104,7 +106,8 @@
 			unit,
 			min,
 			max,
-			disabled
+			disabled,
+			...(animate ? { animate } : {})
 		};
 	}
 	$effect(() => scope?.section?.add(clipSpec));

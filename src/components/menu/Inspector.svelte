@@ -148,7 +148,7 @@
 	import { LIGHT_PARAMS, SHADOW_TYPES, SHADOW_SIZES, setShadowMapSize, cappedShadowSize } from '$lib/lightParams';
 	import { animatedObjects, setAnimationState, restRowsOf } from '$lib/animatedImports';
 	import CharacterSection from './inspector/CharacterSection.svelte';
-	import { captureAutoKey, playheadOf } from '$lib/animationPreview';
+	import { captureAutoKey, playheadOf, keyChannelsNow } from '$lib/animationPreview';
 	import { moveObjectToGroup, selectObject, flyTo, setPickThrough, renameObject } from '$lib/objectActions';
 	import { listPhysicsObjects, enablePhysicsOnSelection, setPhysicsFor, PHYSICS_MATERIALS } from '$lib/physics';
 	import {
@@ -558,6 +558,39 @@
 	});
 	/** 0 when a single object is being edited, else the number of targets */
 	const multiCount = $derived(insTargets.length > 1 ? insTargets.length : 0);
+
+	/**
+	 * AA2 "Animate this" (the field menu of a keyable row): a key at the object's playhead with the value now, and the
+	 * Animation window opens at that track. One object only (a set has no single playhead). `channels` are the
+	 * Animation window's channels for the row; on a vector's axis box only that axis is keyed.
+	 * @param {string[]} channels @returns {((axis?: number) => void) | null}
+	 */
+	function animateThis(channels) {
+		if (multiCount) return null;
+		return (axis) => {
+			const uuid = $selectedObject?.uuid;
+			if (!uuid) return;
+			const pick = axis !== undefined && channels.length === 3 ? [channels[axis]] : channels;
+			const trackId = keyChannelsNow(uuid, pick, playheadOf(uuid));
+			if (!trackId) {
+				showToast('This value cannot be animated on this object');
+				return;
+			}
+			Promise.all([import('$lib/dockMenu'), import('$lib/panelToggles'), import('../../stores/appStore.js')]).then(
+				([{ openInDock }, { togglePanel }, app]) =>
+					openInDock('animation', () => {
+						if (getStore(app.animationClose)) togglePanel('animation');
+					})
+			);
+		};
+	}
+	/** a material row keys the FIRST material (what the Animation window drives): offered on slot 0 only @param {string[]} channels */
+	const matAnimate = (channels) => (slotFor($selectedObject) === 0 ? animateThis(channels) : null);
+	const XYZ_CHANNELS = {
+		position: ['pos.x', 'pos.y', 'pos.z'],
+		rotation: ['rot.x', 'rot.y', 'rot.z'],
+		scale: ['scale.x', 'scale.y', 'scale.z']
+	};
 	/** 105-slots: the primary object wears a SLOT LIST (2+ materials). Then the Material section edits that object
 	 * only, at its ACTIVE slot (every fan below is then exactly one slot), and says so when more is selected. */
 	const primaryMulti = $derived.by(() => {
@@ -4012,7 +4045,7 @@
 				<!-- 38 R5: the transform rows are PropRows — a fixed label column and the three
 				     axis fields as its control; every field is the same DragRow as before -->
 				<div class="ins-transform">
-					<PropRow label={multiCount ? 'Origin' : 'Position'} valueBox={false} clip={xformClip('position')}>
+					<PropRow label={multiCount ? 'Origin' : 'Position'} valueBox={false} clip={xformClip('position')} animate={animateThis(XYZ_CHANNELS.position)}>
 					{#snippet control()}
 					<div id="inspector-position" class="ins-axes">
 						<DragRow label="X" accent="ins-axis-x" step={0.02} unit="length"
@@ -4028,7 +4061,7 @@
 					{/snippet}
 					</PropRow>
 					{#if !isLight && !$pivotOnly}
-						<PropRow label="Rotation" valueBox={false} clip={xformClip('rotation')}>
+						<PropRow label="Rotation" valueBox={false} clip={xformClip('rotation')} animate={animateThis(XYZ_CHANNELS.rotation)}>
 						{#snippet control()}
 						<div id="inspector-rotation" class="ins-axes">
 							<DragRow label="X" accent="ins-axis-x" step={0.01} snap={RAD_SNAP} unit="angle"
@@ -4043,7 +4076,7 @@
 						</div>
 						{/snippet}
 						</PropRow>
-						<PropRow label="Scale" valueBox={false} clip={xformClip('scale')}>
+						<PropRow label="Scale" valueBox={false} clip={xformClip('scale')} animate={animateThis(XYZ_CHANNELS.scale)}>
 						{#snippet control()}
 						<div id="inspector-scale" class="ins-axes">
 							<DragRow label="X" accent="ins-axis-x" step={0.01} snap={0.1}
@@ -4634,7 +4667,7 @@
 					<PropRow label="Intensity" valueBox={false}>
 					{#snippet control()}
 						<div id="inspector-intensity" class="ins-axes ins-solo">
-							<DragRow step={0.02} min={0} snap={0.5} ariaLabel="Intensity"
+							<DragRow step={0.02} min={0} snap={0.5} ariaLabel="Intensity" animate={animateThis(['light.intensity'])}
 								value={$selectedObject.intensity}
 								mixed={lightMixed((l) => l.intensity)}
 								onchange={(v) => setLights((light) => (light.intensity = v))}
@@ -4910,7 +4943,7 @@
 								Colour (mixed): picking one sets all {matCount}.
 							</p>
 						{/if}
-						<FieldClip clip={colorClip('Color', () => color, (hex) => { color = hex; fanMat('Colour', (object) => setObjectColor(object.uuid, hex, true, slotFor(object))); })}>
+						<FieldClip clip={{ ...colorClip('Color', () => color, (hex) => { color = hex; fanMat('Colour', (object) => setObjectColor(object.uuid, hex, true, slotFor(object))); }), animate: matAnimate(['color.r', 'color.g', 'color.b']) }}>
 						<ColorPicker
 							isAlpha={false}
 							isTextInput={true}
@@ -5044,10 +5077,10 @@
 					<MaterialMapSlots {material} targets={shaderFree} {matMixed} materialSlot={primaryMulti ? activeSlot : 0} refresh={() => selectedObject.update((s) => s)} />
 
 					{#if material.type === 'MeshStandardMaterial' || material.type === 'MeshPhysicalMaterial'}
-						<SliderRow label="Roughness" resetValue={1} min={0} max={1} step={0.05} value={material.roughness}
+						<SliderRow label="Roughness" animate={matAnimate(['roughness'])} resetValue={1} min={0} max={1} step={0.05} value={material.roughness}
 							mixed={matMixed((o) => matOf(o).roughness)}
 							onchange={(v) => setMat('roughness', v)} onrelative={matRelative('roughness')} />
-						<SliderRow label="Metalness" resetValue={0} min={0} max={1} step={0.05} value={material.metalness}
+						<SliderRow label="Metalness" animate={matAnimate(['metalness'])} resetValue={0} min={0} max={1} step={0.05} value={material.metalness}
 							mixed={matMixed((o) => matOf(o).metalness)}
 							onchange={(v) => setMat('metalness', v)} onrelative={matRelative('metalness')} />
 					{/if}
@@ -5076,7 +5109,7 @@
 						</p>
 					{/if}
 					{#if typeof material.opacity !== 'undefined' && material.type !== 'ShadowMaterial'}
-						<SliderRow label="Opacity" resetValue={1} min={0} max={1} step={0.05} value={material.opacity}
+						<SliderRow label="Opacity" animate={matAnimate(['opacity'])} resetValue={1} min={0} max={1} step={0.05} value={material.opacity}
 							mixed={matMixed((o) => matOf(o).opacity)}
 							onchange={(v) =>
 								fanMat('Opacity', (object) => {
@@ -5128,7 +5161,7 @@
 					     emission however high it goes — hence the note. -->
 					{#if material.emissive}
 						<p class="ui-section-label">Emission</p>
-						<SliderRow label="Strength" resetValue={1} min={0} max={5} step={0.05} value={material.emissiveIntensity ?? 1}
+						<SliderRow label="Strength" animate={matAnimate(['emissive'])} resetValue={1} min={0} max={5} step={0.05} value={material.emissiveIntensity ?? 1}
 							mixed={matMixed((o) => matOf(o).emissiveIntensity)}
 							onchange={(v) => setMat('emissiveIntensity', v)} />
 						<FieldClip clip={colorClip('Emission color', () => '#' + material.emissive.getHexString(), (hex) => setMat('emissive', hex), NO_EMISSION)}>

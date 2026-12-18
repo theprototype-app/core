@@ -2218,6 +2218,7 @@ position={[0, 2, 3]}
 {#if $isVRMode}
 	<Lazy load={() => import('./play/VRAssetBrowser.svelte')} />
 	<Lazy load={() => import('./play/VRLogicPanel.svelte')} />
+	<Lazy load={() => import('./play/VRCurvesPanel.svelte')} />
 {/if}
 {/if}
 

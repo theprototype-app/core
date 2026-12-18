@@ -63,6 +63,8 @@ const TEMPLATE_FILES = [
 	'text-sign',
 	// 1.63: the pro look
 	'product-shot',
+	// AA5: the animation starter (keys, eases, a clicked clip), built with the AI's own tools
+	'motion-starter',
 	// 63 PG4: the smallest complete game (the export suites' starter)
 	'starter-dash'
 ];

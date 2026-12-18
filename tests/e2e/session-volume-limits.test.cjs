@@ -436,7 +436,9 @@ h.run(async () => {
 	const askA2 = await askByHash(G, sceneA, 'scene-a.bin');
 	h.check(askA2 === 'refused', `Only people in that scene: the same ask from another scene is refused (${askA2})`);
 
-	// a new push: no row at all, refused elsewhere, answered in the scene
+	// a new push: no row at all, refused elsewhere, answered in the scene. The guest in the scene has
+	// "Files you add: always share" on: a file it gets BY PUSH is not its to list (its sweep runs on arrival)
+	await G2.page.evaluate(() => window.__tp.test.v1.sharedLibrary.shareNewFiles.set('always'));
 	await push(sceneB);
 	await h.eventually(() => inRows(G2, 'scene-b.bin'), (r) => r.at(-1)?.state === 'done', 'the push still reaches the guest in the scene', 30000);
 	h.check(!(await manifestHas(H, sceneB)) && !(await manifestHas(G, sceneB)), 'a push adds no library row (nobody elsewhere learns its hash)');
@@ -446,9 +448,7 @@ h.run(async () => {
 	h.check(askB2 === 'answered', `a guest in the scene asking by hash is answered (${askB2})`);
 	h.check((await inRows(G, 'scene-b.bin')).every((r) => r.state !== 'done'), '...and the guest elsewhere holds none of it');
 
-	// the guest in the scene has "Files you add: always share" on: a file it got BY PUSH is not its to list
-	await G2.page.evaluate(() => window.__tp.test.v1.sharedLibrary.shareNewFiles.set('always'));
-	await G2.page.waitForTimeout(2000);
+	await G2.page.waitForTimeout(1500);
 	const g2Rec = await G2.page.evaluate((hash) => {
 		let items;
 		window.__tp.test.v1.explorer.explorerItems.subscribe((v) => (items = v))();

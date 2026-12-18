@@ -11,6 +11,7 @@ import { get } from 'svelte/store';
 import { decide, onceValue, readLevels, untilFor, TRUST_LEVELS_KEY, TRUST_HOUR_MS, DESTRUCTIVE_TOOLS, ALWAYS_ASK_TOOLS, TRUST_WORDS } from '../../src/lib/ai/trustLevelCore.js';
 import { setTrustLevel, trustLevelOf, trustLevels, levelAnswer, setTrustAppResolver, trustLevelResetForTest, setTrustBadgeShown, trustBadgeShown } from '../../src/lib/ai/trustLevel.js';
 import { askPerson, answerNewestAsk, personAskDebug } from '../../src/lib/ai/personAsk.js';
+import { trustToastChoice } from '../../src/lib/ai/trustToast.js';
 import { safeStorage } from '../../src/lib/safeStorage';
 import { buildSettingsFile, validateSettingsFile, applyImport, isNeverExport, SECTIONS } from '../../src/lib/settings/settingsFile.js';
 import { toastStore } from '../../src/stores/appStore';
@@ -186,5 +187,17 @@ describe('trust level at the ask point (personAsk)', () => {
 		expect((await askPerson('play', { c: 1 }, q('play'))).allowedBy).toBe('Bypass');
 		now += TRUST_HOUR_MS + 1;
 		expect((await askPerson('play', { c: 2 }, q('play'))).needsConfirm).toBe(true);
+	});
+});
+
+describe('the Allow everything button', () => {
+	beforeEach(() => trustLevelResetForTest());
+	it('is offered while the app asks, and not once it holds a level (counterfactual: Ask offers it)', () => {
+		const choices = [{ value: 'once' }, { value: 'no', cancel: true }];
+		expect(trustToastChoice('connector:L1', 'show', choices, () => {}, 'Claude')?.label).toBe(TRUST_WORDS.everything);
+		setTrustLevel('Claude', 'all', 'session');
+		expect(trustToastChoice('connector:L1', 'history', choices, () => {}, 'Claude')).toBe(null);
+		setTrustLevel('Claude', 'ask', 'session');
+		expect(trustToastChoice('connector:L1', 'history', choices, () => {}, 'Claude')?.label).toBe(TRUST_WORDS.everything);
 	});
 });

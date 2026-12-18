@@ -6,7 +6,7 @@
 
 import { showToastById, settingsOpen, settingsSection, settingsSearchSeed } from '../../stores/appStore.js';
 import { ALWAYS_ASK_TOOLS, TRUST_WORDS, onceValue } from './trustLevelCore.js';
-import { allowEverythingFromToast, trustAppOf } from './trustLevel.js';
+import { allowEverythingFromToast, trustAppOf, heldTrustLevel } from './trustLevel.js';
 
 /** Settings ▸ AI, searched to the AI apps card */
 export function openTrustSettings() {
@@ -32,6 +32,8 @@ export function trustToastChoice(owner, tool, choices, answer, who) {
 	const value = choices ? onceValue(choices) : 'once';
 	const app = who || trustAppOf(owner);
 	if (!value || !app) return null;
+	// already on Allow everything (a removal still asks): the button would change nothing
+	if (heldTrustLevel(owner, app) !== 'ask') return null;
 	return {
 		label: TRUST_WORDS.everything,
 		action: () => {

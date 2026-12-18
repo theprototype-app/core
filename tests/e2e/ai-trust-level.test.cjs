@@ -104,6 +104,10 @@ h.run(async () => {
 		await page.waitForSelector('dialog.settings-dialog .ss-page', { timeout: 15000 });
 		await page.waitForTimeout(300);
 	};
+	const reload = async (o) => {
+		await h.freshReload(A, o);
+		await page.locator('#restore-session-dismiss').click({ timeout: 4000 }).catch(() => {});
+	};
 	const closeSettings = () => page.evaluate(() => window.__tp.test.v1.settingsOpen.set(false));
 	const record = () => page.evaluate(() => JSON.parse(localStorage.getItem('controlsLayout') ?? 'null'));
 	const menuOpen = () => page.evaluate(() => !!document.querySelector('[role="menu"]'));
@@ -136,19 +140,29 @@ h.run(async () => {
 	h.check(b1.includes('This time') && b1.includes('Always'), '1. This time and Always stay: ' + short(b1));
 	await press('This time');
 	const r1 = await call('show', pref('gizmo_style', 'box', { confirmId: q1.confirmId, wait: 10 }));
-	h.check(r1.value === 'box' && !r1.needsConfirm, '1. This time: done once: ' + short(r1));
-	const q2 = await call('show', pref('gizmo_style', 'arrows'));
-	h.check(q2.needsConfirm === true, '1. COUNTERFACTUAL: after This time the next change asks again: ' + short(q2));
+	h.check(r1.value === 'box' && !r1.needsConfirm, '1. This time: done: ' + short(r1));
+	const q2 = await call('show', { action: 'panel', panel: { name: 'Explorer', state: 'open' } });
+	h.check(q2.needsConfirm === true, '1. opening a panel asks: ' + short(q2));
 	await press('No');
-	const r2 = await call('show', pref('gizmo_style', 'arrows', { confirmId: q2.confirmId, wait: 10 }));
+	const r2 = await call('show', { action: 'panel', panel: { name: 'Explorer', state: 'open' }, confirmId: q2.confirmId, wait: 10 });
 	h.check(r2.cancelled === true || /no|declin|refus/i.test(err(r2)), '1. No: not done: ' + short(r2));
+	// Undo: "This time" is this one call (the counterfactual for "asks again"), then Always
+	const mine = (n) => page.evaluate((name) => window.__tp.test.v1.aiTools.executeAiTool('create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name, position: [2, 0.5, 2] }] }), n);
+	await mine('Mine 1');
+	await mine('Mine 2');
+	await mine('Mine 3');
 	const q3 = await call('history', { action: 'undo', person: true });
-	if (q3.needsConfirm) {
-		h.check((await buttonsOf()).includes('Always'), '1. the Undo question offers Always');
-		await press('Always');
-		const r3 = await call('history', { action: 'undo', person: true, confirmId: q3.confirmId, wait: 10 });
-		h.check(!r3.needsConfirm && !r3.cancelled, '1. Always: answered and kept: ' + short(r3));
-	} else h.check(!!q3.error, '1. (Undo had nothing to press: ' + short(q3) + ')');
+	h.check(q3.needsConfirm === true, '1. pressing the person\'s Undo asks: ' + short(q3));
+	await press('This time');
+	const r3 = await call('history', { action: 'undo', person: true, confirmId: q3.confirmId, wait: 10 });
+	h.check(!r3.needsConfirm && r3.count === 1, '1. This time: one Undo pressed: ' + short(r3));
+	const q3b = await call('history', { action: 'undo', person: true });
+	h.check(q3b.needsConfirm === true, '1. COUNTERFACTUAL: after This time the next Undo asks again: ' + short(q3b));
+	h.check((await buttonsOf()).includes('Always'), '1. the Undo question offers Always');
+	await press('Always');
+	await call('history', { action: 'undo', person: true, confirmId: q3b.confirmId, wait: 10 });
+	const q3c = await call('history', { action: 'undo', person: true });
+	h.check(!q3c.needsConfirm && q3c.count === 1, '1. Always: kept, the next Undo asks nothing: ' + short(q3c));
 	await page.evaluate(() => {
 		window.__tp.test.v1.showGrants.revokeAllGrants();
 		window.__tp.test.v1.showGrants.sessionAnswers.clear();
@@ -157,11 +171,11 @@ h.run(async () => {
 
 	console.log('\n=== 2. Allow everything: no second question, a suggestion after ===');
 	const asked2 = (await dbg()).asked;
-	const q4 = await call('show', pref('gizmo_style', 'box'));
+	const q4 = await call('show', pref('gizmo_style', 'separate'));
 	h.check(q4.needsConfirm === true, '2. premise: the change asks: ' + short(q4));
 	await press('Allow everything');
-	const r4 = await call('show', pref('gizmo_style', 'box', { confirmId: q4.confirmId, wait: 10 }));
-	h.check(r4.value === 'box' && !r4.needsConfirm, '2. the open change is done: ' + short(r4));
+	const r4 = await call('show', pref('gizmo_style', 'separate', { confirmId: q4.confirmId, wait: 10 }));
+	h.check(r4.value === 'separate' && !r4.needsConfirm, '2. the open change is done: ' + short(r4));
 	const d2 = await dbg();
 	h.check(d2.open.length === 0 && d2.asked - asked2 === 1, `2. no second question (open ${d2.open.length}, asked ${d2.asked - asked2})`);
 	h.check(d2.trust.rows.length === 1 && d2.trust.rows[0].app === 'Claude' && d2.trust.rows[0].level === 'all' && d2.trust.rows[0].session === true, '2. Claude: Allow everything, this session: ' + short(d2.trust.rows));
@@ -261,7 +275,7 @@ h.run(async () => {
 	await page.waitForTimeout(300);
 	await closeSettings();
 	h.check((await dbg()).trust.rows[0]?.until === 0, '8. premise: Permanent');
-	await h.freshReload(A, { label: 'permanent + hidden' });
+	await reload({ label: 'permanent + hidden' });
 	await page.waitForTimeout(1500);
 	const d8 = await dbg();
 	h.check(d8.trust.rows.length === 1 && d8.trust.rows[0].level === 'bypass' && d8.trust.rows[0].until === 0, '8. Permanent survives the reload: ' + short(d8.trust.rows));
@@ -271,10 +285,10 @@ h.run(async () => {
 	await page.getByRole('menuitem', { name: 'AI Bypass badge', exact: true }).click();
 	await page.waitForTimeout(400);
 	await closeMenus();
-	await h.freshReload(A, { label: 'badge shown' });
+	await reload({ label: 'badge shown' });
 	await h.eventually(() => page.evaluate(() => window.__badgeProbe), (p) => p.seen === true, '8. COUNTERFACTUAL: shown, the same probe sees it after a reload', 15000);
 	await page.evaluate(() => window.__tp.test.v1.trustLevel.setTrustBadgeShown(false));
-	await h.freshReload(A, { label: 'switch off' });
+	await reload({ label: 'switch off' });
 	await page.waitForTimeout(1500);
 	const p8b = await page.evaluate(() => window.__badgeProbe);
 	h.check(!p8b.drawn && (await dbg()).trust.rows[0]?.level === 'bypass', '8. the switch off survives the reload: no badge, Bypass still on: ' + short(p8b));
@@ -282,13 +296,13 @@ h.run(async () => {
 
 	console.log('\n=== 9. expiry back to Ask ===');
 	await page.evaluate(() => localStorage.setItem('ai:trust-levels', JSON.stringify({ Claude: { level: 'bypass', until: Date.now() + 6000 } })));
-	await h.freshReload(A, { label: 'one hour almost out' });
+	await reload({ label: 'one hour almost out' });
 	const d9 = await dbg();
 	h.check(d9.trust.rows[0]?.level === 'bypass' && d9.trust.rows[0].until > 0, '9. premise: Bypass with a time left: ' + short(d9.trust.rows));
 	await h.eventually(() => dbg(), (d) => d.trust.rows.length === 0, '9. it runs out live: back to Ask', 20000);
 	h.check((await badge()) === null && (await page.evaluate(() => window.__tp.test.v1.trustLevel.trustLevelOf('Claude'))) === 'ask', '9. …no badge, Claude asks');
 	await page.evaluate(() => localStorage.setItem('ai:trust-levels', JSON.stringify({ Claude: { level: 'bypass', until: Date.now() - 1000 } })));
-	await h.freshReload(A, { label: 'one hour out' });
+	await reload({ label: 'one hour out' });
 	const d9b = await dbg();
 	const left = await page.evaluate(() => localStorage.getItem('ai:trust-levels'));
 	h.check(d9b.trust.rows.length === 0 && !/Claude/.test(left ?? ''), '9. a reload past its end: Ask, the stale entry dropped: ' + short(left));

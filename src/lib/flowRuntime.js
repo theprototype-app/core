@@ -3561,14 +3561,28 @@ function resetPlayForms() {
  * @param {string} uuid @param {() => void} write
  */
 export function writingBasePose(uuid, write) {
+	const object = sceneObjects?.getObjectByProperty('uuid', uuid);
+	/** @type {any} */ let before = null;
+	// motion-vs-edits (B): a STOPPED clip's base takes the fields this write changed (animationPreview.adoptEditedPose);
+	// `before` is read right before the write (after a flow park), so a frame of a flow effect is no change
+	const adopt = () => {
+		if (!object || !before || !animRef?.adoptEditedPose) return;
+		const after = captureBase(object);
+		const moved = (/** @type {number[]} */ a, /** @type {number[]} */ b) => a.some((v, i) => Math.abs(v - b[i]) > 1e-9);
+		animRef.adoptEditedPose(uuid, { pos: moved(before.pos, after.pos), rot: moved(before.rot, after.rot), scale: moved(before.scale, after.scale) });
+	};
 	if (!baseState.has(uuid) || suspended.has(uuid)) {
+		before = object ? captureBase(object) : null;
 		write();
 		notifyExternalMove(uuid);
+		adopt();
 		return;
 	}
 	suspendAnimation(uuid);
 	try {
+		before = object ? captureBase(object) : null;
 		write();
+		adopt();
 	} finally {
 		resumeAnimation(uuid);
 	}

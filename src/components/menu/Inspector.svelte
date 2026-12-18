@@ -151,6 +151,7 @@
 	import CharacterSection from './inspector/CharacterSection.svelte';
 	import { captureAutoKey, playheadOf, keyChannelsNow } from '$lib/animationPreview';
 	import { moveObjectToGroup, selectObject, flyTo, setPickThrough, renameObject } from '$lib/objectActions';
+	import { writingBasePose } from '$lib/flowRuntime'; // motion-vs-edits: typed transforms write the animation bases
 	import { listPhysicsObjects, enablePhysicsOnSelection, setPhysicsFor, PHYSICS_MATERIALS } from '$lib/physics';
 	import {
 		sceneGravity,
@@ -1594,7 +1595,12 @@
 			// no pivot seated (VR, or a gizmo-suppressed mode): fall through to the plain write
 		}
 		trackTransformGesture(); // capture the BEFORE pose before we write
-		$selectedObject[field][axis] = next;
+		// motion-vs-edits: a flow effect's base (a Rotate / Motor turns ON TOP of the typed rotation) and a stopped
+		// clip's base take the typed value; written straight onto the live pose the next frame put it back
+		const target = $selectedObject;
+		writingBasePose(target.uuid, () => {
+			target[field][axis] = next;
+		});
 		sendMove($selectedObject);
 		selectedObject.update((v) => v); // refresh rows + object list
 		autoKeyAfterEdit([$selectedObject]); // a typed transform keys too (17-E)

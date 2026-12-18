@@ -753,7 +753,8 @@ function captureBase(object) {
 		visible: object.visible !== false,
 		materials,
 		intensity: object.isLight ? object.intensity : undefined,
-		cameraFov: object.userData?.camera?.fov
+		cameraFov: object.userData?.camera?.fov,
+		follows: true // motion-vs-edits: unkeyed fields follow the live object (followUnkeyed)
 	};
 }
 
@@ -870,13 +871,45 @@ export function ghostBase(uuid, object) {
 
 /** mcp-fix: the pose under a clip, while one holds this object (list_scene's read) @param {string} uuid */
 export function authoredBaseOf(uuid) {
+	followNow(uuid);
 	return bases.get(uuid) ?? null;
+}
+
+/** motion-vs-edits: bring a stored base up to the live object's unkeyed fields NOW (followUnkeyed), before a
+ * reader (list_scene), a park for a save or a release takes it as the authored pose. @param {string} uuid */
+function followNow(uuid) {
+	const base = bases.get(uuid);
+	const object = base?.follows ? objectFor(uuid) : null;
+	if (!object) return;
+	followUnkeyed(object, keyedChannelsOf(clipOf(uuid, get(playback)[uuid]?.clipId)), base);
+}
+
+/**
+ * motion-vs-edits (owner ADD 19 Dec, B): an edit WROTE the transform of an object whose clip is stopped or paused
+ * (an AI update_objects, the Inspector). The stored base survives Stop, so the edit only moved the live pose: list_scene
+ * kept the old place, a save parked the object back there and a reload lost it. The fields the edit changed become the
+ * base (keyed ones too: a stopped clip does not drive them, and the next play replays from there, as rebaseIfMoved does).
+ * While the clip PLAYS nothing is adopted here: unkeyed fields follow on the next pose, keyed ones are the clip's
+ * (clipEditNote says so).
+ * @param {string} uuid @param {{pos?: boolean, rot?: boolean, scale?: boolean}} changed
+ */
+export function adoptEditedPose(uuid, changed) {
+	const base = bases.get(uuid);
+	const object = base ? objectFor(uuid) : null;
+	if (!object || get(playback)[uuid]?.playing) return;
+	if (changed.pos) {
+		base.pos = object.position.toArray();
+		posedPositions.set(uuid, object.position.toArray()); // rebaseIfMoved: this place is no drag to re-anchor from
+	}
+	if (changed.rot) base.rot = [object.rotation.x, object.rotation.y, object.rotation.z];
+	if (changed.scale) base.scale = object.scale.toArray();
 }
 
 /** @param {string} uuid */
 function releaseBase(uuid) {
 	const base = bases.get(uuid);
 	if (!base) return;
+	followNow(uuid); // an edit made since the last pose is the pose to go back to
 	const object = objectFor(uuid);
 	if (object) restoreBase(object, base);
 	bases.delete(uuid);
@@ -998,6 +1031,117 @@ export function keyValueOf(clip, channel, current, basePos) {
 	return channelAnchor(clip, channel) + (num(current) - num(basePos[axis]));
 }
 
+/** The channels a clip has keys on (node channels included, they are skipped below).
+ * @param {Clip|null} clip @returns {Set<string>} */
+export function keyedChannelsOf(clip) {
+	const out = new Set();
+	for (const track of clip?.tracks ?? []) if (track.keys?.length) out.add(track.channel);
+	return out;
+}
+
+/** Material fields per look channel group: a clip that keys none of a group's channels leaves those fields alone. */
+const LOOK_GROUPS = /** @type {const} */ ([
+	[['opacity'], ['opacity', 'transparent']],
+	[['color.r', 'color.g', 'color.b'], ['color']],
+	[['metalness'], ['metalness']],
+	[['roughness'], ['roughness']],
+	[['emissive'], ['emissiveIntensity', 'emissive']]
+]);
+const AXES = /** @type {const} */ (['x', 'y', 'z']);
+
+/**
+ * A clip drives ONLY the channels it keys (owner feedback, 19 Dec). The base is the
+ * pose every frame starts from, so a field the clip never keys used to be written back
+ * from the moment playback began: recolour a box whose clip only moves it and the colour
+ * snapped back on the next frame (and set_look answered "recoloured"). So before each
+ * pose the base takes the LIVE value of every field that is neither keyed now nor was
+ * driven by the previous pose; an edit made while the clip plays then stays, through
+ * Stop too (Stop restores this same base).
+ *
+ * "Not driven by the previous pose" matters: a channel whose track was just deleted
+ * still shows its last animated value, which must go back to the base, not become it.
+ * @param {any} obj @param {Set<string>} keyed @param {any} base
+ */
+function followUnkeyed(obj, keyed, base) {
+	const prev = base.driven instanceof Set ? base.driven : null;
+	const free = (/** @type {readonly string[]} */ channels) => channels.every((c) => !keyed.has(c) && !prev?.has(c));
+	const rotFree = ['rot.x', 'rot.y', 'rot.z'].map((c) => free([c]));
+	for (let axis = 0; axis < 3; axis++) {
+		if (rotFree[axis]) base.rot[axis] = obj.rotation[AXES[axis]];
+		// position is only followed while nothing turns the object: an origin pivot moves it as part of a rotation
+		if (rotFree.every(Boolean) && free([['pos.x', 'pos.y', 'pos.z'][axis]])) base.pos[axis] = obj.position.getComponent(axis);
+	}
+	if (free(['scale', 'scale.x', 'scale.y', 'scale.z'])) base.scale = obj.scale.toArray();
+	if (free(['visible'])) base.visible = obj.visible !== false;
+	if (base.intensity !== undefined && obj.isLight && free(['light.intensity'])) base.intensity = obj.intensity;
+	if (base.cameraFov !== undefined && obj.userData?.camera && free(['camera.fov'])) base.cameraFov = obj.userData.camera.fov;
+	if (!base.materials?.length) return;
+	const live = materialsOf(obj);
+	for (let i = 0; i < live.length && i < base.materials.length; i++) {
+		const material = live[i];
+		const saved = base.materials[i];
+		for (const [channels, fields] of LOOK_GROUPS) {
+			if (!free(channels)) continue;
+			for (const field of fields) {
+				if (field === 'color') saved.color = material.color ? [material.color.r, material.color.g, material.color.b] : null;
+				else if (field === 'emissive') saved.emissive = material.emissive ? material.emissive.getHex() : null;
+				else if (field === 'transparent') saved.transparent = !!material.transparent;
+				else saved[field] = material[field];
+			}
+		}
+	}
+}
+
+/**
+ * The playing clip that keys any of `channels` on this object, or null: a tool that
+ * edits a channel a clip drives says so (the clip writes it back every frame).
+ * @param {string} uuid @param {string[]} channels @returns {{clip: string, channels: string[]}|null}
+ */
+export function clipDriving(uuid, channels) {
+	const p = get(playback)[uuid];
+	if (!p?.playing) return null;
+	const clip = clipOf(uuid, p.clipId);
+	if (!clip) return null;
+	const keyed = keyedChannelsOf(clip);
+	const hit = channels.filter((c) => keyed.has(c));
+	return hit.length ? { clip: clip.name ?? 'clip', channels: hit } : null;
+}
+
+/** An edit's field -> the clip channels it is (clipEditNote). */
+const FIELD_CHANNELS = /** @type {Record<string, {say: string, channels: string[]}>} */ ({
+	position: { say: 'position', channels: ['pos.x', 'pos.y', 'pos.z'] },
+	rotation: { say: 'rotation', channels: ['rot.x', 'rot.y', 'rot.z'] },
+	scale: { say: 'scale', channels: ['scale', 'scale.x', 'scale.y', 'scale.z'] },
+	visible: { say: 'visibility', channels: ['visible'] },
+	color: { say: 'colour', channels: ['color.r', 'color.g', 'color.b'] },
+	opacity: { say: 'opacity', channels: ['opacity'] },
+	metalness: { say: 'metalness', channels: ['metalness'] },
+	roughness: { say: 'roughness', channels: ['roughness'] },
+	emissive: { say: 'glow', channels: ['emissive'] },
+	emissiveIntensity: { say: 'glow', channels: ['emissive'] },
+	intensity: { say: 'light intensity', channels: ['light.intensity'] }
+});
+
+/**
+ * One sentence for a tool answer when an edit lands on a channel a PLAYING clip keys:
+ * the clip writes that channel every frame, so the edit is overridden while it plays.
+ * Null when nothing the edit touched is keyed (or nothing plays).
+ * @param {string} uuid @param {string[]} fields edit fields (position, rotation, scale, visible, color, opacity, metalness, roughness, emissive, emissiveIntensity, intensity)
+ * @param {string} [keyTool] how the caller's reader names the keys tool
+ * @returns {string|null}
+ */
+export function clipEditNote(uuid, fields, keyTool = 'key_object') {
+	const known = fields.filter((f) => FIELD_CHANNELS[f]);
+	if (!known.length) return null;
+	const hit = clipDriving(uuid, known.flatMap((f) => FIELD_CHANNELS[f].channels));
+	if (!hit) return null;
+	const says = [...new Set(known.filter((f) => FIELD_CHANNELS[f].channels.some((c) => hit.channels.includes(c))).map((f) => FIELD_CHANNELS[f].say))];
+	return (
+		says.join(', ') + (says.length > 1 ? ' are' : ' is') + ' driven by clip "' + hit.clip + '", which is playing and keys ' + (says.length > 1 ? 'them' : 'it') +
+		': the clip puts its keyed value back every frame. Change the clip\'s keys (' + keyTool + ') or stop the clip to keep this edit.'
+	);
+}
+
 /**
  * Pose the object at `seconds` of clip time. Unkeyed channels return to the base
  * pose first, so a clip is an absolute statement about the channels it drives —
@@ -1005,6 +1149,8 @@ export function keyValueOf(clip, channel, current, basePos) {
  * @param {any} obj @param {Clip} clip @param {number} seconds @param {any} base
  */
 export function poseAt(obj, clip, seconds, base) {
+	const keyed = keyedChannelsOf(clip);
+	if (base?.follows) followUnkeyed(obj, keyed, base); // the stored base only: a ghost's throwaway base never follows
 	restoreBase(obj, base);
 	// STEP quantises the time we sample at, which is what "on twos" means: the keys
 	// keep their own resolution, the LOOK is coarser. Done here, at the single pose
@@ -1018,6 +1164,7 @@ export function poseAt(obj, clip, seconds, base) {
 	}
 	applyOriginPivot(obj, base, values);
 	obj.updateMatrix();
+	if (base?.follows) base.driven = keyed;
 	// remember what we wrote, so a later play/scrub can tell the difference between
 	// "the preview put it there" and "the user dragged it" (rebaseIfMoved)
 	posedPositions.set(obj.uuid, obj.position.toArray());
@@ -2799,6 +2946,7 @@ export function parkAuthoredAtBase() {
 	for (const [uuid, base] of bases) {
 		const object = objectFor(uuid);
 		if (!object) continue;
+		followNow(uuid); // a save keeps an edit made since the last pose (it used to park the object back at the stale base)
 		restoreBase(object, base);
 		parked.push(uuid);
 	}

@@ -7,7 +7,8 @@ import { speaking, speakReplies } from './aiState.js';
 import { sttConfig, sttReady, transcribe, describeSttError } from './stt.js';
 import { ttsConfig, ttsPresetFor, ttsReady } from './tts.js';
 import { dictation } from './sttCapture.js';
-import { setHandsFreeSpeech, stopSpeaking } from './ttsPlayback.js';
+import { setHandsFreeSpeech, stopSpeaking, speak } from './ttsPlayback.js';
+import { setSpokenAskHost, answerBySpeech } from './askVisible.js';
 import workletSource from './handsFree.worklet.js?raw';
 import { appleTouchDevice } from '../deviceClass.js';
 import { aiReady } from './providers';
@@ -270,7 +271,9 @@ function begin(ctx, track, hostFns) {
 				transcribe(new Blob([pcmToWav(pcm)], { type: 'audio/wav' })).then(
 					(text) =>
 						mine === session &&
-						(trace('text', id + ' ' + JSON.stringify(text)), core.transcribed(id, text)),
+						(trace('text', id + ' ' + JSON.stringify(text)),
+						// ask-visible: a whole-utterance yes / no for the one open AI question answers it, and is not a message
+						core.transcribed(id, answerBySpeech(text) ? '' : text)),
 					(error) => mine === session && stopHandsFree('Hands-free: ' + describeSttError(error))
 				);
 			},
@@ -353,6 +356,7 @@ function begin(ctx, track, hostFns) {
 		}
 	};
 	setHandsFreeSpeech((text) => core.spoken(text));
+	setSpokenAskHost({ speak: (text) => speak(text) });
 	core.start();
 	if (get(speaking)) core.speaking(true);
 }
@@ -369,6 +373,7 @@ export function stopHandsFree(notice = '', toast = false) {
 	host = null;
 	if (was) {
 		setHandsFreeSpeech(null);
+		setSpokenAskHost(null);
 		was.core.stop();
 		was.release();
 		if (!get(speakReplies)) stopSpeaking(); // a reply spoken only because hands-free was on does not go on without it

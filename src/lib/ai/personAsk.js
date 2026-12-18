@@ -17,6 +17,7 @@
 
 import { showAskToast, withdrawAskToast } from '../../stores/appStore.js';
 import { askKey, callerOf, ownerOf, questionId } from '../agent/confirmCore.js';
+import { announceAsk } from './askVisible.js';
 
 /** how long a question stays answerable, ms */
 export const ASK_TTL_MS = 2 * 60 * 1000;
@@ -122,12 +123,15 @@ function waitFor(ask, seconds) {
 function pending(ask) {
 	return {
 		needsConfirm: true,
+		// ask-visible: the same shape agentInboxCore answers with: the person has been asked, nothing has changed
+		pending: true,
+		asked: true,
 		status: 'pending',
 		confirmId: ask.id,
 		summary: ask.summary,
 		choices: ask.choices.map((c) => c.label),
 		note:
-			'Nothing has changed yet: the person was asked on their own screen (' +
+			'Waiting for the person on screen. Nothing has changed yet: the person was asked on their own screen (' +
 			ask.choices.map((c) => c.label).join(' / ') +
 			'). Call this tool again with the same arguments plus {"confirmId": "' +
 			ask.id +
@@ -202,6 +206,8 @@ export async function askPerson(tool, args, q) {
 	// voice-to-agent (c): `sub` is a plain-text line under the question (the toast and the history render it as text)
 	else showAskToast(ask.toastId, q.prompt, buttons, undefined, { holds: 'Your AI app', sub: q.sub });
 	setTimeout(() => statusOf(ask), ASK_TTL_MS + 50);
+	// ask-visible: a soft sound, a Chat line, and (hands-free) the question spoken; what is asked is untouched
+	announceAsk({ id: ask.id, prompt: String(q.prompt ?? q.summary ?? ''), choices: q.choices, press: (value) => answer(ask, value), isOpen: () => statusOf(ask) === 'pending' });
 	return pending(ask);
 }
 

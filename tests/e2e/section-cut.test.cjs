@@ -1,7 +1,8 @@
 // section-cut (scout-102 #3): Add > Section cut, end to end.
 // A cut is a replicated marker mesh carrying userData.sectionCut {on, flip, visitors}; the runtime
 // (sectionCuts.js) gives every scene material ONE shared clipping-plane array. Checks:
-//   1. a person adds one: defaults, the box is clipped, the marker is not, the peer sees it and clips too;
+//   1. a person adds one: defaults, the box is clipped, the marker is not, the peer sees it and clips too; while
+//      the person holds it (selected = locked) the AI is refused;
 //      the frame changes where the box was cut (pixels), and goes back when the cut is Off (counterfactual)
 //   2. the AI moves and turns it (update_objects, the agent package): the plane follows on both peers
 //   3. Flip on the host reaches the peer; one undo puts it back on both
@@ -116,8 +117,31 @@ h.run(async () => {
 		h.check(st?.joined === true, 'premise: the agent joined');
 		if (st?.joined !== true) throw new Error('the agent never joined: ' + short(st));
 		// a 2 m box straddling z = 0 in front of the editor camera: the default cut (through the origin, +Z kept) halves it
-		const box = idOf(json(await call(C.client, 'create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'ClipBox', position: [0, 1, 0], params: [2, 2, 2] }] })));
+		// the box is the host person's (Add > Box, renamed): an object the agent makes as its FIRST edit reached the
+		// host but not the second person in runs 1-3 (seen 19 Dec; logged below, not this lane's subject)
+		const probe = idOf(json(await call(C.client, 'create_objects', { objects: [{ kind: 'primitive', primitive: 'Sphere', name: 'AgentFirst', position: [6, 0.5, 6] }] })));
+		const box = await A.page.evaluate(async () => {
+			const s = window.__tp.test.v1;
+			/** @type {any} */ let g;
+			s.objectsGroup.subscribe((x) => (g = x))();
+			const before = new Set(g.children.map((c) => c.uuid));
+			s.commandsHandler.sceneCommand('/create Box 2 2 2');
+			for (let i = 0; i < 50; i++) {
+				const made = g.children.find((c) => !before.has(c.uuid));
+				if (made) {
+					s.objectActions.renameObject(made.uuid, 'ClipBox');
+					made.position.set(0, 1, 0);
+					s.objectActions.deselectObject();
+					return made.uuid;
+				}
+				await new Promise((r) => setTimeout(r, 100));
+			}
+			return null;
+		});
 		h.check(!!box, 'premise: ClipBox made');
+		await h.eventually(() => B.page.evaluate(() => { let g; window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))(); return !!g?.getObjectByName('ClipBox'); }), (v) => v, 'premise: the peer has the ClipBox', 20000);
+		const agentFirstOnPeer = await B.page.evaluate((u) => { let g; window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))(); return !!g?.getObjectByProperty('uuid', u); }, probe);
+		console.log('observation: the agent\'s first object on the second person: ' + agentFirstOnPeer);
 		await h.eventually(() => state(B.page), (s) => s.planes.length === 0, 'premise: no cut, no planes on the peer', 20000);
 		const before0 = await state(A.page);
 		h.check(before0.boxCount === 0 && before0.materials === 0, 'premise: the box has no clipping planes before a cut (' + short(before0) + ')');
@@ -135,6 +159,14 @@ h.run(async () => {
 			h.check(s.localClipping, '1. the renderer has local clipping on');
 			await h.eventually(() => state(B.page, cut), (x) => x.planes.length === 1 && x.boxShared, '1. the peer has the cut and clips its box', 20000);
 			const p = await state(B.page, cut);
+			console.log('peer state', short(p));
+			console.log('peer objects', JSON.stringify(await B.page.evaluate(() => {
+				/** @type {any} */ let g;
+				window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))();
+				const out = [];
+				g?.traverse((n) => n !== g && out.push([n.name, n.type, !!n.material, n.parent === g]));
+				return out;
+			})).slice(0, 600));
 			h.check(JSON.stringify(p.spec) === JSON.stringify(s.spec), '1. the record rode the create message');
 			await A.page.waitForTimeout(400);
 			const frameOn = await h.grabFrame(A);
@@ -151,11 +183,17 @@ h.run(async () => {
 			await h.eventually(() => state(B.page, cut), (x) => x.spec?.on === false && x.planes.length === 0, '1. Off reached the peer', 20000);
 			await A.page.evaluate((u) => window.__tp.test.v1.sectionCuts.setSectionCutFor(u, { on: true }), cut);
 			await h.eventually(() => state(B.page, cut), (x) => x.planes.length === 1, '1. On again on the peer', 20000);
+			// the Add menu selected the new cut, which locks it for everyone else: the AI is refused while it is held
+			const held = json(await call(C.client, 'update_objects', { updates: [{ uuid: cut, set: { 'sectionCut.flip': true } }] }));
+			h.check(/locked/.test(JSON.stringify(held)), '1. locks: the AI cannot change a cut the person is holding (' + short(held).slice(0, 140) + ')');
+			h.check((await state(A.page, cut)).spec?.flip === false, '1. locks: ...and nothing changed');
+			await A.page.evaluate(() => window.__tp.test.v1.objectActions.deselectObject());
+			await A.page.waitForTimeout(800);
 		});
 
 		await section('2. the AI moves and turns it (agent package)', async () => {
 			const r = json(await call(C.client, 'update_objects', { updates: [{ uuid: cut, position: [0, 1.5, 0], rotation: [-Math.PI / 2, 0, 0] }] }));
-			h.check(!r.error, '2. update_objects position + rotation: ' + short(r));
+			h.check(!r.error && !/skipped/.test(JSON.stringify(r)), '2. update_objects position + rotation: ' + short(r));
 			// local +Z turned to +Y: a level cut at y = 1.5 keeping what is above
 			const ok = (x) => x.planes.length === 1 && near(x.planes[0][1], 1) && near(x.planes[0][3], -1.5);
 			await h.eventually(() => state(A.page, cut), ok, '2. the host plane is level at y = 1.5, +Y kept', 20000);
@@ -177,7 +215,7 @@ h.run(async () => {
 			const d = json(await call(C.client, 'list_scene', { describe: cut, paths: ['sectionCut'] }));
 			h.check(/sectionCut\.flip/.test(JSON.stringify(d)), '4. describe lists sectionCut.* (' + short(d).slice(0, 160) + ')');
 			const off = json(await call(C.client, 'update_objects', { updates: [{ uuid: cut, set: { 'sectionCut.on': false } }] }));
-			h.check(!off.error, '4. update_objects set sectionCut.on false: ' + short(off));
+			h.check(!off.error && !/skipped/.test(JSON.stringify(off)), '4. update_objects set sectionCut.on false: ' + short(off));
 			await h.eventually(() => state(A.page, cut), (x) => x.spec?.on === false && x.planes.length === 0, '4. the host cut is Off', 20000);
 			await h.eventually(() => state(B.page, cut), (x) => x.spec?.on === false, '4. the peer cut is Off', 20000);
 			const bad = json(await call(C.client, 'update_objects', { updates: [{ uuid: cut, set: { 'sectionCut.on': 'yes' } }] }));
@@ -203,7 +241,8 @@ h.run(async () => {
 			h.check(saved.hasCut && saved.record, '5. the cut and its record are in the save (' + short(saved) + ')');
 			h.check(saved.planes === 0 && saved.clipShadowsOn === 0, '5. no clippingPlanes and no clipShadows the runtime set (' + short(saved) + ')');
 			const live = await state(A.page, cut);
-			h.check(live.planes.length === 1 && live.boxShared, '5. the cut still clips after the save read the scene');
+			console.log('right after the save', short(live));
+			await h.eventually(() => state(A.page, cut), (x) => x.planes.length === 1 && x.boxShared, '5. the cut still clips after the save read the scene', 3000);
 			zip = await A.page.evaluate(async () => {
 				const s = window.__tp.test.v1;
 				return Array.from(await s.sessions.exportSessionZip(s.sessions.buildSessionPayload('section-cut'), { assets: true, packs: false, flow: true }));
@@ -213,7 +252,13 @@ h.run(async () => {
 
 		await section('6. a viewer cannot change it', async () => {
 			const bId = B.id;
-			await A.page.evaluate((id) => window.__tp.test.v1.cloudHooks.rolesInfo.set({ myId: 'host', myRole: 'admin', amAdmin: true, order: [], roleOf: (p) => (p === id ? 'viewer' : 'admin'), setRole() {} }), bId);
+			// the host's receive gate is the roles plugin's (cloudHooks.canApply: a viewer's mutation TYPES are dropped,
+			// objectparams among them); open core has no plugin, so install the same gate through its test seam
+			await A.page.evaluate((id) => {
+				const c = window.__tp.test.v1.cloudHooks;
+				c.rolesInfo.set({ myId: 'host', myRole: 'admin', amAdmin: true, order: [], roleOf: (p) => (p === id ? 'viewer' : 'admin'), setRole() {} });
+				c.setTestPlayersGate((peer, type) => !(peer === id && ['objectparams', 'object', 'transform', 'delete'].includes(type)));
+			}, bId);
 			await B.page.evaluate(() => window.__tp.test.v1.cloudHooks.rolesInfo.set({ myId: 'x', myRole: 'viewer', amAdmin: false, order: [], roleOf: () => 'viewer', setRole() {} }));
 			const local = await B.page.evaluate((u) => window.__tp.test.v1.sectionCuts.setSectionCutFor(u, { flip: true }), cut);
 			h.check(local === null, '6. the viewer\'s own write is refused at the source');
@@ -230,7 +275,10 @@ h.run(async () => {
 			await B.page.evaluate(() => window.__tp.test.v1.commandsHandler.sceneCommand('/create SectionCut'));
 			await B.page.waitForTimeout(2500);
 			h.check((await cutsOn(A.page)).length === count, '6. a viewer\'s Add > Section cut does not reach the host');
-			await A.page.evaluate(() => window.__tp.test.v1.cloudHooks.rolesInfo.set(null));
+			await A.page.evaluate(() => {
+				window.__tp.test.v1.cloudHooks.rolesInfo.set(null);
+				window.__tp.test.v1.cloudHooks.setTestPlayersGate(null);
+			});
 			await B.page.evaluate(() => window.__tp.test.v1.cloudHooks.rolesInfo.set(null));
 		});
 

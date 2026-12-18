@@ -787,11 +787,22 @@
 	// free "Guest N" once a session forms, and says it on the roster like any name — so the popover, the pill,
 	// the chat and the name tags agree on every screen. Never stored: it is dropped when the session ends.
 	let autoGuest = '';
+	// people-opens-late: a joiner picks its Guest number from the HOST's roster, which lands a moment after the link
+	// opens; picking before it took a number someone already had ("Guest 2"), and every screen showed the rename to
+	// "Guest 3" a moment later. Wait for the host's named row, at most GUEST_PICK_WAIT_MS (an unnamed host row).
+	const GUEST_PICK_WAIT_MS = 1500;
+	let guestWaitSince = 0;
+	let guestWaitTimer: ReturnType<typeof setTimeout> | null = null;
+	let guestPoke = $state(0);
+	$effect(() => () => {
+		if (guestWaitTimer) clearTimeout(guestWaitTimer);
+	});
 	$effect(() => {
 		const pc: any = $peers;
 		const rows: any[] = ($userdata as any[]) ?? [];
 		const host = $sessionHost;
 		void $cloudIdentity;
+		void guestPoke;
 		untrack(() => {
 			const me = pc?.peer?.id;
 			if (!me || myKind()) return;
@@ -804,6 +815,7 @@
 					for (const row of rows) if (row[0] === me) row[1] = '';
 				}
 				autoGuest = '';
+				guestWaitSince = 0;
 				return;
 			}
 			if (cid?.username && !usernameIsCustom()) return;
@@ -811,6 +823,17 @@
 			if (mine && !isAuto) return;
 			// re-pick only when the automatic name no longer fits: a clash, or a joiner holding the host's "Guest 1"
 			if (isAuto && !guestClash(rows, me, mine) && !(host && mine === 'Guest 1')) return;
+			if (!isAuto && host && !rows.some((r) => r[0] === host && String(r[1] ?? '').trim())) {
+				guestWaitSince ||= Date.now();
+				if (Date.now() - guestWaitSince < GUEST_PICK_WAIT_MS) {
+					guestWaitTimer ??= setTimeout(() => {
+						guestWaitTimer = null;
+						guestPoke++;
+					}, GUEST_PICK_WAIT_MS - (Date.now() - guestWaitSince) + 10);
+					return;
+				}
+			}
+			guestWaitSince = 0;
 			const name = nextGuestName(rows, me, !host);
 			if (name === mine) return;
 			autoGuest = name;

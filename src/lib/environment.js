@@ -531,6 +531,8 @@ function tickPlayLook() {
  * @param {string} name @param {unknown} seconds
  */
 export function playLookPreset(name, seconds) {
+	// a play layer only: a peer still editing gets the replicated trigger too, and keeps the authored look
+	if (get(isLocked) !== true) return false;
 	const env = get(environment);
 	const hit = resolveLook(name, { scene: env.looks ?? null, project: projectLooksMap, builtins: PRESETS });
 	if (!hit) return false;

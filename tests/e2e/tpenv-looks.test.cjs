@@ -59,8 +59,9 @@ h.run(async () => {
 	console.log('\n=== 1. old saved preset migrates into global.tpenv ===');
 	await A.page.evaluate(() => window.__tp.test.v1.idb.idbPut('envpreset:OldWarm', { label: 'OldWarm', background: '#553311', exposure: 1.3 }));
 	await h.freshReload(A, { label: 'migrate' });
-	const migrated = await h.eventually(() => libraryTpenv(A), (f) => !!f?.looks?.OldWarm, '1. global.tpenv holds OldWarm after boot', 20000);
-	h.check(migrated()?.looks?.OldWarm?.background === '#553311', '1. the look kept its background: ' + short(migrated()?.looks?.OldWarm));
+	await h.eventually(() => libraryTpenv(A), (f) => !!f?.looks?.OldWarm, '1. global.tpenv holds OldWarm after boot', 20000);
+	const migrated = await libraryTpenv(A);
+	h.check(migrated?.looks?.OldWarm?.background === '#553311', '1. the look kept its background: ' + short(migrated?.looks?.OldWarm));
 	const left = await A.page.evaluate(async () => (await window.__tp.test.v1.idb.idbKeys()).map(String).filter((k) => k.startsWith('envpreset:')));
 	h.check(left.length === 0, '1. the old envpreset: records are gone: ' + short(left));
 
@@ -142,7 +143,7 @@ h.run(async () => {
 	h.check(good?.ok === true, '4. the edited scene.tpenv saves: ' + short(good));
 	await h.eventually(() => env(J), (e) => e?.looks?.Night2?.background === '#010203' && !!e.looks.Dusk, '4. the joiner has Night2 beside Dusk', 20000);
 	await h.eventually(
-		() => A.page.evaluate(() => window.__tp.test.v1.sceneAssets.sceneAssetList().filter((e) => e.group === 'config' && e.looksFile).map((e) => e.name)),
+		() => A.page.evaluate(() => window.__tp.test.v1.sceneAssets.sceneAssetList().filter((e) => e.group === 'config' && /\.tpenv$/.test(e.name)).map((e) => e.name)),
 		(n) => n.length === 1 && n[0] === 'scene.tpenv',
 		'4. Explorer Scene > config lists scene.tpenv',
 		10000
@@ -169,9 +170,10 @@ h.run(async () => {
 	await J.page.evaluate(() => window.__tp.test.v1.isLocked.set(true));
 	await J.page.waitForTimeout(900);
 	await J.page.keyboard.press('n');
-	const now = await h.eventually(() => J.page.evaluate(() => window.__tp.test.v1.environment.playLookNow()), (p) => !!p?.done, '5. the joiner runs a play look', 10000);
-	h.check(now()?.to?.background === '#010203' && now()?.exposure === 0.4, '5. ...to Night2: ' + short(now()));
-	h.check((await A.page.evaluate(() => window.__tp.test.v1.environment.playLookNow())) === null, '5. the host runs no play look');
+	await h.eventually(() => J.page.evaluate(() => window.__tp.test.v1.environment.playLookNow()), (p) => !!p?.done, '5. the joiner runs a play look', 10000);
+	const now = await J.page.evaluate(() => window.__tp.test.v1.environment.playLookNow());
+	h.check(now?.to?.background === '#010203' && now?.exposure === 0.4, '5. ...to Night2: ' + short(now));
+	h.check((await A.page.evaluate(() => window.__tp.test.v1.environment.playLookNow())) === null, '5. the host, still editing, runs no play look (the trigger reached it too)');
 	h.check(JSON.stringify((await env(J))?.looks) === JSON.stringify(authored?.looks) && (await env(J))?.preset === authored?.preset, '5. the authored look is untouched on the joiner');
 	await J.page.evaluate(() => window.__tp.test.v1.isLocked.set(false));
 	await h.eventually(() => J.page.evaluate(() => window.__tp.test.v1.environment.playLookNow()), (p) => p === null, '5. leaving Play drops the play look', 10000);

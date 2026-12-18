@@ -52,6 +52,29 @@ async function build(page) {
 	);
 }
 
+/** before row 1: draw until the linked program count holds for 30 frames (three links programs in parallel and
+ * SKIPS a draw whose program is not ready, so a cold frame counts about half the calls), at most 90 s */
+async function warm(page) {
+	return page.evaluate(async () => {
+		const s = window.__tp.test.v1;
+		/** @type {any} */ let r;
+		s.globalRenderer.subscribe((x) => (r = x))();
+		const G = s.overloadGuard;
+		const end = performance.now() + 90000;
+		let last = -1;
+		let still = 0;
+		while (still < 30 && performance.now() < end) {
+			/** @type {any} */ let p = null;
+			G?.renderPaused?.subscribe((/** @type {any} */ v) => (p = v))();
+			if (p) G.resumeRendering();
+			await new Promise((res) => (r.xr?.isPresenting ? r.xr.getSession().requestAnimationFrame(res) : requestAnimationFrame(res)));
+			const n = r.info.programs?.length ?? 0;
+			still = n === last ? still + 1 : 0;
+			last = n;
+		}
+	});
+}
+
 /** one row: `setup` runs once, `tick` every frame (in page), then SECONDS of frames are measured */
 async function row(page, label, setup, tick) {
 	return page.evaluate(
@@ -62,7 +85,20 @@ async function row(page, label, setup, tick) {
 			const run = setup ? eval(setup) : null;
 			if (run) run(s);
 			const step = tick ? eval(tick) : null;
-			const frame = () => new Promise((res) => (r.xr?.isPresenting ? r.xr.getSession().requestAnimationFrame(() => res(performance.now())) : requestAnimationFrame(() => res(performance.now()))));
+			// the overload guard pauses drawing after 10 frames over 250 ms on a heavy scene (a software GPU here): a
+			// paused frame draws nothing, so every frame of a row resumes it and the row counts how often it tripped
+			const G = s.overloadGuard;
+			let paused = 0;
+			const keepDrawing = () => {
+				/** @type {any} */ let p = null;
+				G?.renderPaused?.subscribe((/** @type {any} */ v) => (p = v))();
+				if (p) {
+					paused++;
+					G.resumeRendering();
+				}
+			};
+			const rawFrame = () => new Promise((res) => (r.xr?.isPresenting ? r.xr.getSession().requestAnimationFrame(() => res(performance.now())) : requestAnimationFrame(() => res(performance.now()))));
+			const frame = () => (keepDrawing(), rawFrame());
 			// settle: the first frames of a row link programs (a count change recompiles, once)
 			for (let i = 0; i < 40; i++) {
 				if (step) step(s, i);
@@ -109,7 +145,8 @@ async function row(page, label, setup, tick) {
 				p50: q(0.5),
 				p95: q(0.95),
 				planes: s.sectionCuts.sectionCutStats().planes.length,
-				clipped: s.sectionCuts.sectionCutStats().materials
+				clipped: s.sectionCuts.sectionCutStats().materials,
+				paused
 			};
 		},
 		{ label, setup: setup ? setup.toString() : null, tick: tick ? tick.toString() : null, SECONDS }
@@ -118,6 +155,14 @@ async function row(page, label, setup, tick) {
 
 const ROWS = [
 	['no cut', null, null],
+	['no cut (again: row 1 links programs)', null, null],
+	[
+		'plain box added and selected, no cut',
+		(s) => {
+			s.commandsHandler.sceneCommand('/create Box');
+		},
+		null
+	],
 	[
 		'1 cut, still',
 		(s) => {
@@ -198,8 +243,8 @@ ROWS.push([
 ]);
 
 function table(title, rows) {
-	const out = ['### ' + title, '', '| row | draw calls | triangles | programs | program changes in the row | frames | p50 ms | p95 ms | planes | clipped materials |', '|---|---|---|---|---|---|---|---|---|---|'];
-	for (const r of rows) out.push(`| ${r.label} | ${r.calls} | ${r.tris} | ${r.programsAtStart} -> ${r.programs} | ${r.programChanges} | ${r.frames} | ${r.p50} | ${r.p95} | ${r.planes} | ${r.clipped} |`);
+	const out = ['### ' + title, '', '| row | draw calls | triangles | programs | program changes in the row | frames | p50 ms | p95 ms | planes | clipped materials | guard resumes |', '|---|---|---|---|---|---|---|---|---|---|---|'];
+	for (const r of rows) out.push(`| ${r.label} | ${r.calls} | ${r.tris} | ${r.programsAtStart} -> ${r.programs} | ${r.programChanges} | ${r.frames} | ${r.p50} | ${r.p95} | ${r.planes} | ${r.clipped} | ${r.paused} |`);
 	return out.join('\n');
 }
 
@@ -209,11 +254,12 @@ h.run(async () => {
 	const P = await h.setupPage(browser, 'perf', { context: { viewport: { width: 1280, height: 720 } } });
 	await build(P.page);
 	const desk = [];
+	await warm(P.page);
 	for (const [label, setup, tick] of ROWS) desk.push(await row(P.page, label, setup, tick));
 	md.push(table('Desktop', desk), '');
 	console.log(table('Desktop', desk));
-	for (const r of desk.slice(2, 5)) h.check(r.programChanges === 0 && r.programs === r.programsAtStart, `desktop "${r.label}": no program change while the cut moves`);
-	h.check(desk[1].calls - desk[0].calls <= 3, `desktop: a cut adds no draw call beyond its marker (${desk[0].calls} -> ${desk[1].calls})`);
+	for (const r of desk.slice(4, 7)) h.check(r.programChanges === 0 && r.programs === r.programsAtStart, `desktop "${r.label}": no program change while the cut moves`);
+	h.check(desk[3].calls - desk[2].calls <= 3, `desktop: a cut adds no draw call beyond its marker (${desk[2].calls} -> ${desk[3].calls})`);
 	await P.page.context().close();
 
 	if (process.env.XR !== '0') {
@@ -222,10 +268,11 @@ h.run(async () => {
 		const st = await iwer.enter(Q.page);
 		h.check(!!st?.presenting || !!st, 'premise: an IWER Quest 3 session is on (' + JSON.stringify(st).slice(0, 120) + ')');
 		const xr = [];
+		await warm(Q.page);
 		for (const [label, setup, tick] of ROWS) xr.push(await row(Q.page, label, setup, tick));
 		md.push(table('IWER Quest 3 (headless: the numbers compare rows, they are not a Quest frame rate)', xr), '');
 		console.log(table('IWER Quest 3', xr));
-		for (const r of xr.slice(2, 5)) h.check(r.programChanges === 0 && r.programs === r.programsAtStart, `XR "${r.label}": no program change while the cut moves`);
+		for (const r of xr.slice(4, 7)) h.check(r.programChanges === 0 && r.programs === r.programsAtStart, `XR "${r.label}": no program change while the cut moves`);
 		await iwer.exit(Q.page).catch(() => {});
 	}
 	if (process.argv[2]) fs.writeFileSync(process.argv[2], md.join('\n') + '\n');

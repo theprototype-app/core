@@ -10,10 +10,10 @@
 import { writable, get } from 'svelte/store';
 import { explorerItems, loadExplorer, addItemFromBytes, updateItemBytes, itemBlob } from './explorer.js';
 import { idbKeys, idbGet, idbDelete } from './idb';
-import { parseTpenv, serializeTpenv, migrateOldPresets, sanitizePayload, lookNameOf, sceneTpenvName, PROJECT_TPENV, MAX_LOOKS } from './tpenvCore.js';
+import { parseTpenv, serializeTpenv, migrateOldPresets, sanitizePayload, lookNameOf, sceneTpenvName, PROJECT_TPENV, MAX_LOOKS, MAX_TPENV_CHARS } from './tpenvCore.js';
 import { registerSceneEntrySource, refreshSceneAssets } from './sceneAssets.js';
 import { environment, setProjectDefaultLook, envPresets, environmentSnapshot, environmentRestore, registerProjectLooks, broadcastEnvPresets, setProjectLooks } from './environment';
-import { peers } from '../stores/appStore';
+import { peers, showToast } from '../stores/appStore';
 
 /** the project's named looks, validated @type {import('svelte/store').Writable<Record<string, any>>} */
 export const projectLooks = writable({});
@@ -67,16 +67,29 @@ export async function readProjectTpenv() {
 	return parsed;
 }
 
+/** what a write says while global.tpenv does not read (the file is kept as the person left it) */
+export const BROKEN_FILE_MESSAGE = 'global.tpenv does not read as a looks file. Fix it in the Code tab first; nothing was saved.';
+
+/** an Error a write refuses with; the UI shows its message as is */
+function refusal(/** @type {string} */ message) {
+	const err = new Error(message);
+	/** @type {any} */ (err).projectFile = true;
+	return err;
+}
+
 /**
- * Write the project file (made when missing). Only the parts given change.
+ * Write the project file (made when missing). Only the parts given change. Refused (throws, file untouched) while the
+ * file on disk does not parse: a hand-edited file with a typo is never overwritten by a save, an import or the migration.
  * @param {{look?: any, looks?: Record<string, any>}} parts
  */
 export async function writeProjectTpenv(parts) {
 	const rec = projectRecord();
 	const now = rec ? parseTpenv(await readText(rec)) : { ok: true, look: null, looks: {} };
-	const look = parts.look !== undefined ? parts.look : now.ok ? now.look : null;
-	const looks = parts.looks !== undefined ? parts.looks : now.ok ? now.looks : {};
+	if (!now.ok) throw refusal(BROKEN_FILE_MESSAGE);
+	const look = parts.look !== undefined ? parts.look : now.look;
+	const looks = parts.looks !== undefined ? parts.looks : now.looks;
 	const text = serializeTpenv({ look, looks });
+	if (text.length > MAX_TPENV_CHARS) throw refusal(`global.tpenv would pass ${MAX_TPENV_CHARS} characters; nothing was saved.`);
 	if (rec) await updateItemBytes(rec.id, text);
 	else await addItemFromBytes(new TextEncoder().encode(text).buffer, PROJECT_TPENV, null);
 	return readProjectTpenv();
@@ -100,7 +113,13 @@ export async function deleteProjectLook(name) {
 	return writeProjectTpenv({ looks });
 }
 
-/** Move the pre-tpenv saved presets into global.tpenv, once. Returns the names moved. */
+const MIGRATE_TOLD_KEY = 'tp-envpreset-kept-told';
+
+/**
+ * Move the pre-tpenv saved presets into global.tpenv, once. Returns the names moved. An old record is deleted only
+ * when the file, read back after the write, holds its look; a record the file could not take (no room, unreadable)
+ * stays where it was, and the person is told once how many stayed. Nothing happens while the file does not parse.
+ */
 export async function migrateOldEnvPresets() {
 	/** @type {string[]} */
 	let keys = [];
@@ -112,11 +131,40 @@ export async function migrateOldEnvPresets() {
 	if (!keys.length) return [];
 	const old = [];
 	for (const key of keys) old.push({ name: key.slice(OLD_PRESET_KEY.length), payload: await idbGet(key) });
-	const { looks, moved } = migrateOldPresets(old, get(projectLooks));
-	await writeProjectTpenv({ looks });
-	// the file holds them now: the old records go (a record the file could not take goes too, it never rendered)
-	for (const key of keys) await idbDelete(key).catch(() => {});
-	return moved;
+	const { looks, moved, movedFrom, kept } = migrateOldPresets(old, get(projectLooks), get(projectLook));
+	/** @type {any} */
+	let back = null;
+	if (moved.length) {
+		try {
+			back = await writeProjectTpenv({ looks });
+		} catch {
+			back = null; // the file is broken or full: every old record stays, the next start tries again
+		}
+	}
+	const held = new Set(back?.ok ? Object.keys(back.looks ?? {}).map((k) => k.toLowerCase()) : []);
+	/** @type {string[]} */
+	const done = [];
+	for (let i = 0; i < moved.length; i++) {
+		if (!held.has(moved[i].toLowerCase())) continue;
+		await idbDelete(OLD_PRESET_KEY + movedFrom[i]).catch(() => {});
+		done.push(moved[i]);
+	}
+	// told only for records the file had no room for (or could not read); a broken file says so in the Code tab
+	if (kept.length && (back?.ok || !moved.length)) tellKeptOnce(kept.length);
+	return done;
+}
+
+/** @param {number} count */
+function tellKeptOnce(count) {
+	try {
+		if (localStorage.getItem(MIGRATE_TOLD_KEY)) return;
+		localStorage.setItem(MIGRATE_TOLD_KEY, String(count));
+	} catch {
+		/* no storage: tell anyway */
+	}
+	showToast(
+		`${count} saved ${count === 1 ? 'preset' : 'presets'} did not fit in global.tpenv (at most ${MAX_LOOKS} looks) and ${count === 1 ? 'stays' : 'stay'} on this device. Delete a look to make room; ${count === 1 ? 'it moves' : 'they move'} on the next start.`
+	);
 }
 
 /** no link to anyone: a joiner takes the host's look, never its own default (the autosave test) */

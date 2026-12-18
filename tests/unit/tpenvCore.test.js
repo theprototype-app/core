@@ -16,6 +16,8 @@ import {
 	isTpenvName,
 	MAX_LOOKS,
 	MAX_TPENV_CHARS,
+	MAX_LOOKS_CHARS,
+	looksChars,
 	MAX_LIGHTS
 } from '../../src/lib/tpenvCore.js';
 
@@ -139,6 +141,55 @@ describe('migration of old saved presets', () => {
 		expect(r.looks.Dusk).toEqual({ background: '#202020' });
 		expect(r.looks.dusk).toBeUndefined();
 		expect(r.moved).toEqual(['Moody', 'dusk']);
+		expect(r.movedFrom).toEqual(['Moody', 'dusk']);
+		expect(r.kept).toEqual(['Broken']);
+	});
+
+	it('migration: 40 old presets, 32 move and 8 are kept (named, never lost)', () => {
+		const old = Array.from({ length: 40 }, (_, i) => ({ name: ` p${i} `, payload: { background: '#112233' } }));
+		const r = migrateOldPresets(old, {});
+		expect(Object.keys(r.looks).length).toBe(MAX_LOOKS);
+		expect(r.moved.length).toBe(32);
+		expect(r.movedFrom[0]).toBe(' p0 '); // the record's own key, not the trimmed look name
+		expect(r.kept).toEqual(old.slice(32).map((o) => o.name));
+		expect(r.moved.length + r.kept.length).toBe(40);
+	});
+
+	it('migration keeps a row that would push the file past its size', () => {
+		const big = { background: '#000000', lights: Array.from({ length: MAX_LIGHTS }, (_, i) => ({ id: 'x'.repeat(190) + i, kind: 'point', name: 'n'.repeat(200) })) };
+		const old = Array.from({ length: 20 }, (_, i) => ({ name: 'big' + i, payload: big }));
+		const r = migrateOldPresets(old, {});
+		expect(r.kept.length).toBeGreaterThan(0);
+		expect(r.moved.length + r.kept.length).toBe(20);
+		expect(serializeTpenv({ looks: r.looks }).length).toBeLessThanOrEqual(MAX_TPENV_CHARS);
+		expect(parseTpenv(serializeTpenv({ looks: r.looks })).ok).toBe(true);
+	});
+
+	it('sanitizeLooks bounds the total size (wire, .tpscene, autosave)', () => {
+		const big = { background: '#000000', lights: Array.from({ length: MAX_LIGHTS }, (_, i) => ({ id: 'x'.repeat(190) + i, kind: 'point', name: 'n'.repeat(200) })) };
+		/** @type {Record<string, any>} */
+		const raw = {};
+		for (let i = 0; i < 30; i++) raw['big' + i] = big;
+		/** @type {string[]} */
+		const problems = [];
+		const looks = sanitizeLooks(raw, problems);
+		expect(Object.keys(looks).length).toBeLessThan(30);
+		expect(Object.keys(looks).length).toBeGreaterThan(0);
+		expect(looksChars(looks)).toBeLessThanOrEqual(MAX_LOOKS_CHARS);
+		expect(problems.some((p) => p.includes('characters'))).toBe(true);
+	});
+
+	it('a full file is written compact rather than past the read limit, and reads back', () => {
+		const big = { background: '#000000', lights: Array.from({ length: 6 }, (_, i) => ({ id: 'x'.repeat(150) + i, kind: 'point', name: 'n'.repeat(150), position: [1, 2, 3] })) };
+		/** @type {Record<string, any>} */
+		const raw = {};
+		for (let i = 0; i < 32; i++) raw['l' + i] = big;
+		const looks = sanitizeLooks(raw);
+		const text = serializeTpenv({ looks });
+		expect(text.length).toBeLessThanOrEqual(MAX_TPENV_CHARS);
+		const back = parseTpenv(text);
+		expect(back.ok).toBe(true);
+		expect(Object.keys(back.looks)).toEqual(Object.keys(looks));
 	});
 });
 

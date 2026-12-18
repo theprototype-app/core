@@ -28,6 +28,8 @@ export const MAX_LOOKS = 32;
 export const MAX_LOOK_NAME = 60;
 /** the largest .tpenv text read (bytes of JSON, roughly) */
 export const MAX_TPENV_CHARS = 64 * 1024;
+/** the largest named-looks map kept anywhere (file, wire, .tpscene, autosave), as compact JSON characters */
+export const MAX_LOOKS_CHARS = MAX_TPENV_CHARS;
 /** extra environment lights a payload may carry */
 export const MAX_LIGHTS = 16;
 /** the longest blend a Set look preset node runs, in seconds */
@@ -51,6 +53,7 @@ const SHAPES = {
 	gradient: { top: COLOR, bottom: COLOR },
 	hdri: {
 		src: STR,
+		name: STR,
 		hash: STR,
 		background: BOOL,
 		blur: NUM,
@@ -207,12 +210,22 @@ export function sanitizeLooks(raw, problems = []) {
 			break;
 		}
 		const p = sanitizePayload(payload, `looks.${name}`, problems);
-		if (p) {
-			out[name] = p;
-			count++;
+		if (!p) continue;
+		out[name] = p;
+		if (looksChars(out) > MAX_LOOKS_CHARS) {
+			delete out[name];
+			problems.push(`looks: more than ${MAX_LOOKS_CHARS} characters, "${name}" and the rest left out`);
+			break;
 		}
+		count++;
 	}
 	return { ...out };
+}
+
+/** a named-looks map's size as compact JSON (what MAX_LOOKS_CHARS bounds); with a look, the whole file's written size
+ * @param {Record<string, any>} looks @param {any} [look] */
+export function looksChars(looks, look) {
+	return look === undefined ? JSON.stringify(looks).length : serializeTpenv({ look, looks }).length;
 }
 
 /**
@@ -260,7 +273,9 @@ export function serializeTpenv({ look = null, looks = null } = {}) {
 	const doc = { tpenv: TPENV_VERSION };
 	if (look) doc.look = look;
 	doc.looks = looks && Object.keys(looks).length ? looks : {};
-	return JSON.stringify(doc, null, 2) + '\n';
+	const text = JSON.stringify(doc, null, 2) + '\n';
+	// a full file is written compact rather than past the read limit (the reader would refuse it)
+	return text.length > MAX_TPENV_CHARS ? JSON.stringify(doc) + '\n' : text;
 }
 
 /**
@@ -342,27 +357,39 @@ export function lookNames(scene, project) {
 /**
  * The old saved presets (IndexedDB `envpreset:<name>` records, [{name, payload}]) as project looks: added to
  * what global.tpenv already holds; a name it already has keeps the file's.
- * @param {{name: string, payload: any}[]} old @param {Record<string, any>} [current]
- * @returns {{looks: Record<string, Record<string, any>>, moved: string[]}}
+ * @param {{name: string, payload: any}[]} old @param {Record<string, any>} [current] @param {any} [look] the file's own look (counted in the size)
+ * `moved` holds the look names, `movedFrom` the old records' own names (row.name, the key to delete) in the same
+ * order; a row left out (no room, no usable name or payload) is in neither and its record stays.
+ * @returns {{looks: Record<string, Record<string, any>>, moved: string[], movedFrom: string[], kept: string[]}}
  */
-export function migrateOldPresets(old, current = {}) {
+export function migrateOldPresets(old, current = {}, look = null) {
 	/** @type {Record<string, Record<string, any>>} */
 	const looks = { ...current };
 	/** @type {string[]} */
 	const moved = [];
+	/** @type {string[]} */
+	const movedFrom = [];
+	/** @type {string[]} */
+	const kept = [];
 	for (const row of old ?? []) {
 		const name = lookNameOf(row?.name);
-		if (!name || Object.keys(looks).length >= MAX_LOOKS) continue;
-		if (Object.keys(looks).some((k) => k.toLowerCase() === name.toLowerCase())) {
+		const from = String(row?.name ?? '');
+		if (name && Object.keys(looks).some((k) => k.toLowerCase() === name.toLowerCase())) {
 			moved.push(name);
+			movedFrom.push(from);
 			continue;
 		}
-		const p = sanitizePayload(row?.payload, `looks.${name}`);
-		if (!p) continue;
+		const p = name && Object.keys(looks).length < MAX_LOOKS ? sanitizePayload(row?.payload, `looks.${name}`) : null;
+		const trial = p ? { ...looks, [name]: p } : null;
+		if (!p || !trial || looksChars(trial) > MAX_LOOKS_CHARS || looksChars(trial, look) > MAX_TPENV_CHARS) {
+			kept.push(from);
+			continue;
+		}
 		looks[name] = p;
 		moved.push(name);
+		movedFrom.push(from);
 	}
-	return { looks, moved };
+	return { looks, moved, movedFrom, kept };
 }
 
 // ---- blending (Set look preset node) ----------------------------------------

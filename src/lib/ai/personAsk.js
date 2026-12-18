@@ -18,6 +18,8 @@
 import { showAskToast, withdrawAskToast } from '../../stores/appStore.js';
 import { askKey, callerOf, ownerOf, questionId } from '../agent/confirmCore.js';
 import { announceAsk } from './askVisible.js';
+import { levelAnswer } from './trustLevel.js';
+import { trustToastChoice, trustNote } from './trustToast.js';
 
 /** how long a question stays answerable, ms */
 export const ASK_TTL_MS = 2 * 60 * 1000;
@@ -26,7 +28,7 @@ export const ASK_MAX_WAIT_S = 60;
 
 /**
  * @typedef {{label: string, value: string, cancel?: boolean}} Choice
- * @typedef {{id: string, tool: string, summary: string, choices: Choice[], status: 'pending'|'answered'|'expired'|'applied',
+ * @typedef {{id: string, tool: string, summary: string, choices: Choice[], everything?: () => void, status: 'pending'|'answered'|'expired'|'applied',
  *   value?: string, apply: (value: string) => Promise<any> | any, result?: any, at: number, waiters: (() => void)[], toastId: string, key?: string,
  *   onAnswer?: (value: string) => void, owner: string, drop?: () => void}} Ask `owner`: the identity of the call that asked (a connector call's own connection, else this tab's
  *   assistant): only a call of the same owner reads the answer
@@ -67,7 +69,7 @@ export async function foreignConfirm(name, args, opts) {
 	return { error: 'no question "' + String(id).slice(0, 40) + '" is open for ' + name + ': call again without confirmId to ask again' };
 }
 /** the suites' view */
-const debug = { asked: 0, answered: 0, applied: 0, last: /** @type {null | {tool: string, value?: string}} */ (null) };
+const debug = { asked: 0, answered: 0, applied: 0, byLevel: 0, last: /** @type {null | {tool: string, value?: string}} */ (null) };
 
 /** @param {Ask} ask @param {string} value */
 function answer(ask, value) {
@@ -143,7 +145,7 @@ function pending(ask) {
  * Ask, or read the answer of an earlier ask.
  * @param {string} tool the tool name (a confirmId only answers the tool that asked)
  * @param {any} args the call's arguments (`confirmId`, `wait` are read here)
- * @param {{summary: string, prompt: string, choices: Choice[], apply: (value: string) => Promise<any> | any, onAnswer?: (value: string) => void, owner?: string,
+ * @param {{summary: string, prompt: string, choices: Choice[], apply: (value: string) => Promise<any> | any, onAnswer?: (value: string) => void, owner?: string, destructive?: boolean,
  *   sub?: string, present?: (id: string, prompt: string, choices: {label: string, action: () => void}[]) => () => void}} q
  *   `apply` runs once, with the chosen value, for a non-cancel choice; `onAnswer` (optional) hears every press, when it is made.
  *   `owner`: the asking call's own identity (its connection for a connector call; absent = this tab's own assistant): a
@@ -179,6 +181,15 @@ export async function askPerson(tool, args, q) {
 	// so a lost confirmId never puts a second card on the person's screen; other arguments are a new question
 	const key = askKey(tool, args) + '\n' + String(q.summary ?? '') + '\n' + String(q.prompt ?? '');
 	for (const old of asks.values()) if (old.key === key && old.owner === owner && statusOf(old) === 'pending') return { ...pending(old), reused: true };
+	// ai-trust-toast: the asking app's level (Settings ▸ AI) answers by itself when it covers this question (never a card's
+	// question of its own: those grant); the answer is the question's narrowest allowing choice, never Always
+	if (!q.present) {
+		const byLevel = levelAnswer(owner, { tool, destructive: q.destructive, choices: q.choices });
+		if (byLevel) {
+			debug.byLevel++;
+			return trustNote(await q.apply(byLevel.value), byLevel.level);
+		}
+	}
 	/** @type {Ask} */
 	const ask = {
 		key,
@@ -202,6 +213,12 @@ export async function askPerson(tool, args, q) {
 	// decision-toasts-sweep: the connector waits on this answer for up to ASK_TTL_MS (2 min), so the card is sticky (one
 	// per ask id) and stays until the press or the ask's own end of life; it used to close after 15 s
 	const buttons = q.choices.map((c) => ({ label: c.label, action: () => answer(ask, c.value) }));
+	// ai-trust-toast: "Allow everything" (this app, this session, then this question as allowed once)
+	const everything = q.present ? null : trustToastChoice(owner, tool, q.choices, (value) => answer(ask, value));
+	if (everything) {
+		buttons.splice(Math.max(0, buttons.length - 1), 0, everything);
+		ask.everything = everything.action;
+	}
 	if (q.present) ask.drop = q.present(ask.toastId, q.prompt, buttons);
 	// voice-to-agent (c): `sub` is a plain-text line under the question (the toast and the history render it as text)
 	else showAskToast(ask.toastId, q.prompt, buttons, undefined, { holds: 'Your AI app', sub: q.sub });
@@ -227,6 +244,10 @@ export function answerNewestAsk(label) {
 	const open = [...asks.values()].filter((a) => a.status === 'pending');
 	const ask = open[open.length - 1];
 	if (!ask) return false;
+	if (ask.everything && label === 'Allow everything') {
+		ask.everything();
+		return ask.status === 'answered';
+	}
 	const c = ask.choices.find((x) => x.label === label || x.value === label);
 	if (!c) return false;
 	answer(ask, c.value);

@@ -5,6 +5,7 @@ import { showConfirm } from './confirmDialog.js';
 import { get } from 'svelte/store';
 import { registerParkHook } from './parkHooks.js'; // fix-autosave-stamp-2: isolation parks for saves
 import { motionMs } from './motion'; // 53 A5
+import { noteFrame } from './frameVisible'; // frame in the visible area (a no-op while the setting is off)
 import { dropToSurface } from './snapping';
 import { startMarkValue } from './startSettings';
 import { recordTransform, recordEntry, recordObjectPresence, registerHistoryKind, registerHistoryMerge, registerPresenceSelection, sameJson, beginHistoryBatch, endHistoryBatch, historyBatchOpen, undoEntry, undoStack } from './history';
@@ -1729,7 +1730,9 @@ export function focusObject(uuid) {
 			const fov = THREE.MathUtils.degToRad(camera.fov);
 			const distance = THREE.MathUtils.clamp((editFocus.radius / Math.tan(fov / 2)) * 1.2, 0.5, 200);
 			const direction = camera.position.clone().sub(controls.target).normalize();
-			flyTo(editFocus.center.clone().add(direction.multiplyScalar(distance)), editFocus.center.clone());
+			const editEnd = editFocus.center.clone().add(direction.multiplyScalar(distance));
+			flyTo(editEnd, editFocus.center.clone());
+			noteFrame(editEnd.toArray(), editFocus.center.toArray());
 			return;
 		}
 	}
@@ -1760,6 +1763,7 @@ export function focusObject(uuid) {
 	const direction = camera.position.clone().sub(controls.target).normalize();
 	const endPosition = center.clone().add(direction.multiplyScalar(distance));
 	flyTo(endPosition, center);
+	noteFrame(endPosition.toArray(), center.toArray());
 }
 
 // ---- Phase 85: selection extras --------------------------------------------

@@ -31,7 +31,9 @@ export const DEFAULT_VIEW_PREFS = {
 	 * this app did before: a full-window canvas with the dock drawn on top of it).
 	 * Default true.
 	 */
-	dockPushesViewport: true
+	dockPushesViewport: true,
+	/** Focus / Frame (and the AI's camera frame) centre the object in the part of the viewport the edge panels leave free. Default off. */
+	frameInVisibleArea: false
 };
 
 function load() {

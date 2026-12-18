@@ -367,6 +367,9 @@
 		<SettingRow id="row-dock-viewport" label="Dock resizes the viewport" description="The 3D view ends where a docked panel begins, so nothing hides behind it.">
 			<Toggle id="dock-pushes-viewport" label="Dock resizes the viewport" checked={$viewPrefs.dockPushesViewport} onchange={(on) => setViewPrefs({ dockPushesViewport: on })} />
 		</SettingRow>
+		<SettingRow id="row-frame-visible-area" label="Frame in the visible area" description="Focus and Frame centre the object in the part of the 3D view that open side panels and the bottom dock leave free. Off keeps it centred on the whole view.">
+			<Toggle id="frame-in-visible-area" label="Frame in the visible area" checked={$viewPrefs.frameInVisibleArea} onchange={(on) => setViewPrefs({ frameInVisibleArea: on })} />
+		</SettingRow>
 	</Section>
 </div>
 

@@ -126,6 +126,8 @@ describe('fetchSpeech: the OpenAI-style /audio/speech call', () => {
 		expect(describeTtsError(new TypeError('Failed to fetch'))).toMatch(/CORS/);
 		expect(describeTtsError(new TypeError('Failed to fetch'))).toMatch(/https or localhost/);
 		expect(describeTtsError(new Error('The speech server answered with no audio'))).toBe('The speech server answered with no audio');
+		expect(describeTtsError(new AiHttpError(503, '{"error":"busy"}'))).toMatch(/busy or not running/);
+		expect(describeTtsError(new AiHttpError(400, '{"detail":"unknown model \'x\'; see /v1/models"}'))).toMatch(/does not know this model name/);
 	});
 });
 

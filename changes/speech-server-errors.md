@@ -1,0 +1,1 @@
+- **Clearer errors from your own speech server**: voice typing and spoken replies now say "The speech server is busy or not running right now" when a self-hosted server answers 503, and "does not know this model name" for an unknown model, instead of a generic provider error.

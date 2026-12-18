@@ -99,7 +99,28 @@ export function scrubObjectJSON(json, wire = false) {
 		if (Array.isArray(node?.children)) for (const c of node.children) stack.push(c);
 	}
 	for (const list of [j.geometries, j.materials]) if (Array.isArray(list)) for (const entry of list) scrubHolder(entry, wire);
+	if (runtimeClip.size && Array.isArray(j.materials)) for (const entry of j.materials) scrubClip(entry);
 	return json;
+}
+
+// section-cut: a material a section cut clips holds the cut's planes (and clipShadows on) only while the
+// runtime runs (sectionCuts.js); no save, wire message or copy keeps them. uuid -> the author's clipShadows.
+/** @type {Map<string, boolean>} */
+const runtimeClip = new Map();
+
+/** sectionCuts.js: a material starts (clipShadows given) or stops (undefined) being clipped at runtime.
+ * @param {string} uuid @param {boolean | undefined} clipShadows */
+export function noteRuntimeClip(uuid, clipShadows) {
+	if (typeof uuid !== 'string') return;
+	if (clipShadows === undefined) runtimeClip.delete(uuid);
+	else runtimeClip.set(uuid, clipShadows);
+}
+
+/** @param {any} entry a material JSON */
+function scrubClip(entry) {
+	if (!entry || typeof entry.uuid !== 'string' || !runtimeClip.has(entry.uuid)) return;
+	delete entry.clippingPlanes;
+	entry.clipShadows = runtimeClip.get(entry.uuid);
 }
 
 /**

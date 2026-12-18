@@ -311,6 +311,7 @@ export const OBJECT_PARAMS = Object.freeze({
 	pour: {},
 	device: {},
 	camera: {},
+	sectionCut: {}, // section-cut: a cut's {on, flip, visitors} (sectionCutCore.js)
 	terrainSplat: { fields: ['res', 'bytes'] },
 	terrainLayers: {},
 	terrainScatter: {},

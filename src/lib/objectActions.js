@@ -1027,6 +1027,12 @@ registerHistoryKind('props', (entry, state) => {
 		if (peer)
 			peer.send({ type: 'objectparams', parameter: 'camera', uuid: entry.uuid, camera: state.camera });
 	}
+	if ('sectionCut' in state) {
+		// section-cut: a cut's settings ride the same kind (the runtime re-reads on the poke below)
+		if (state.sectionCut) object.userData.sectionCut = state.sectionCut;
+		else delete object.userData.sectionCut;
+		if (peer) peer.send({ type: 'objectparams', parameter: 'sectionCut', uuid: entry.uuid, sectionCut: state.sectionCut ?? null });
+	}
 	if ('device' in state) {
 		// 23-A3: a device's document rides the same kind; the audioDevices reconcile
 		// rebuilds/re-params the subgraph from the poke below

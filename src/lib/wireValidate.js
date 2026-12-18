@@ -35,6 +35,7 @@ import { validPhotoRequest, validPhotoResult } from './photo/photoWire.js';
 import { validMeshPaint } from './meshPaintWire.js';
 // NET-02: which types the dispatcher applies (the registry imports nothing)
 import { dispatchedTypes, objectParamFields } from './wire/registry.js';
+import { isSectionCutRecord } from './sectionCutCore.js';
 
 /** @param {unknown} v */
 export function isUuid(v) {
@@ -444,6 +445,8 @@ const PARAM_SHAPES = {
 		isUuid(d.uuid) && !!d.measure && typeof d.measure === 'object' && isArray(d.measure.points) && d.measure.points.length <= 64,
 	renderOrder: hasUuid,
 	frustumCulled: hasUuid,
+	// section-cut: three booleans, or null (removed); anything else is refused before the applier
+	sectionCut: (d) => isUuid(d.uuid) && isSectionCutRecord(d.sectionCut),
 };
 
 /** the kinds with a shape test, in table order (the unit test compares them with the registry) */

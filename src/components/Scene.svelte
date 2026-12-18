@@ -118,6 +118,7 @@
 	import { gizmoPoseStep, noGizmoPose } from '$lib/gizmo/poseGate.js';
 	import { updateJointHelpers } from '$lib/jointHelpers'; // 102b joint gizmos
 	import { startCameraHelpers, updateCameraHelpers } from '$lib/cameraHelpers';
+	import { updateSectionCuts } from '$lib/sectionCuts'; // section-cut: the cut planes follow their markers
 	import { updateOnionSkin } from '$lib/onionSkin';
 	import { startCables, updateCables } from '$lib/audioPatch';
 	import { updateTinyMarkers } from '$lib/tinyMarkers';
@@ -533,6 +534,7 @@
 		updateJointHelpers(); // 102b: joint anchors, axes and limits
 		updateSnapAnchor(); // 19-B P3: the picked snap-anchor marker follows its object
 		updateCameraHelpers(); // 16-P5: camera-object frustums follow their markers
+		updateSectionCuts(); // section-cut: one flag read in a scene without cuts
 		updateCables(); // 23-A4: patch cables follow their plugs; the routing diff runs here too
 		updateOnionSkin(); // 17-E F6: ghosts at the neighbouring keys (local, off by default)
 		updateTinyMarkers(); // R2: a dot to aim at when an object has no size left

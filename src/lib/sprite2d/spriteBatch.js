@@ -104,6 +104,8 @@ function holderParent() {
 /** the shared material of a group: the member's, its map uv read per instance @param {any} source */
 function batchMaterial(source) {
 	const material = source.clone();
+	// a section cut's planes: the SAME array (clone copies it), so the batch follows the cut as it moves
+	if (source.clippingPlanes?.sectionCut) material.clippingPlanes = source.clippingPlanes;
 	material.color.set(0xffffff); // the tint is the instance colour
 	material.forceSinglePass = true;
 	material.onBeforeCompile = (/** @type {any} */ shader) => {
@@ -189,7 +191,8 @@ function keyOf(mesh, camera) {
 	if (!material || Array.isArray(material) || !material.isMeshBasicMaterial || !material.visible) return null;
 	const map = material.map;
 	if (!map?.image || map.rotation !== 0 || material.alphaMap || material.aoMap || material.envMap || material.lightMap || material.specularMap) return null;
-	if (material.clippingPlanes?.length || material.vertexColors || material.wireframe || material.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile) return null;
+	// a section cut's shared planes (sectionCuts.js) do not stop a batch: its holder is clipped the same way
+	if ((material.clippingPlanes?.length && !material.clippingPlanes.sectionCut) || material.vertexColors || material.wireframe || material.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile) return null;
 	if (mesh.castShadow || mesh.isSkinnedMesh || mesh.morphTargetInfluences?.length) return null;
 	// a custom draw hook (a facing image card's is re-done here)
 	if (mesh.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender && !mesh.userData?.imageCard) return null;

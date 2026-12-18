@@ -1080,7 +1080,31 @@ async function updateOne(spec) {
 	const extra = { ...(place.placed ? { placed: place.placed } : {}), ...(unitsOf.units ? { units: unitsOf.units } : {}), ...(made ? { made } : {}), ...(setNow && Object.keys(setNow).length ? { set: setNow } : {}), ...setExtra };
 	const degWarn = degreesWarning(spec.rotation); // 110-defects (5): applied, and said
 	if (degWarn) Object.assign(extra, { warning: degWarn });
+	// motion-vs-edits: an edit to a channel a playing clip keys is overridden every frame; the answer says so
+	const drivenByClip = clipNoteOf(uuid, spec);
+	if (drivenByClip) Object.assign(extra, { drivenByClip });
 	return errors.length ? { uuid, ok: false, errors, ...extra } : { uuid, ok: true, ...extra };
+}
+
+// motion-vs-edits: PRIMED dynamic import, materialsHandler's way (a static edge to animationPreview closes a cycle)
+/** @type {any} */ let animRef = null;
+import('$lib/animationPreview').then((m) => (animRef = m)).catch(() => {});
+
+/** The update_objects fields that are clip channels, said as clipEditNote's fields. @param {string} uuid @param {any} spec */
+function clipNoteOf(uuid, spec) {
+	if (!animRef?.clipEditNote) return null;
+	const has = (/** @type {string[]} */ keys) => keys.some((k) => spec[k] !== undefined);
+	/** @type {string[]} */
+	const fields = [];
+	if (has(['position', 'move', 'at', 'snap'])) fields.push('position');
+	if (has(['rotation', 'turn', 'face_user', 'lookAt'])) fields.push('rotation');
+	if (has(['scale', 'resize'])) fields.push('scale');
+	if (typeof spec.visible === 'boolean') fields.push('visible');
+	if (spec.color) fields.push('color');
+	if (spec.intensity !== undefined) fields.push('intensity');
+	const mp = spec.materialParams;
+	if (mp && typeof mp === 'object') fields.push(...Object.keys(mp));
+	return animRef.clipEditNote(uuid, fields, sayTool('key_object'));
 }
 
 const TOOL_NAMES = [

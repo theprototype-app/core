@@ -53,6 +53,7 @@ import { STARTER_PRESETS } from '$lib/materialPresetsCore.js';
 import { slotIdsOf, slotOffOf, slotIndexOf } from '$lib/materialSlotsCore.js'; // 105-slots: ids, off, slot references
 import { callerOf } from '$lib/agent/confirmCore.js';
 import { aiTool } from '../agent/catalog/index.js';
+import { sayTool } from '../agent/toolFamilies.js'; // motion-vs-edits: the clip note names key_object the reader's way
 
 /** mcp-shapes: the starter presets every scene has, said in the tool text so an agent does not have to guess */
 const STARTER_NAMES = STARTER_PRESETS.map((p) => p.label).join(', ');
@@ -880,7 +881,7 @@ async function setMaterialTool(args) {
 			if (args.slotName !== undefined) ms.renameSlot(uuid, slot, args.slotName);
 			if (args.slotOff !== undefined) ms.setSlotOff(uuid, slot, args.slotOff);
 		} else if (listChange) fieldErrors.push('slotName / slotOff: it has one material slot (add one with faces first)');
-		const row = { uuid, slot, object, material: null, errors: fieldErrors };
+		const row = { uuid, slot, object, material: null, errors: fieldErrors, keys: Object.keys(checked) };
 		rows.push(row);
 		if (maps.slots.map?.clear) mh.removeObjectTexture(uuid, slot);
 		if (images.map) albedoBySlot.set(slot, [...(albedoBySlot.get(slot) ?? []), uuid]);
@@ -896,6 +897,8 @@ async function setMaterialTool(args) {
 
 	// the other five ride a `materials` replace: three has no other message that carries them
 	const otherKeys = Object.keys(maps.slots).filter((k) => k !== 'map');
+	// motion-vs-edits: a field a playing clip keys is overridden every frame; the row says so
+	const anim = rows.length ? await import('$lib/animationPreview') : null;
 	/** @type {Record<string, string>} */
 	const encoded = {};
 	for (const key of otherKeys) if (images[key]) encoded[key] = await images[key].dataUrl();
@@ -943,12 +946,19 @@ async function setMaterialTool(args) {
 			...(await rowTiling(objectOf(row.uuid) ?? row.object, row.slot)),
 			...(made ? { newSlot: made, note: newSlotWords(made) } : {}),
 			...(moved ? { moved: { triangles: moved.triangles, from: moved.from }, note: movedWords(moved, row.object) } : {}),
-			...(row.errors.length ? { errors: row.errors } : {})
+			...(row.errors.length ? { errors: row.errors } : {}),
+			...clipNoteRow(anim, row.uuid, row.keys)
 		});
 	}
 	pokeScene();
 	if (!updated.length) return { error: skipped.map((s) => s.reason).join('; ') || 'nothing was changed', skipped };
 	return { updated, ...(assets.size ? { assets: [...assets.values()] } : {}), ...(skipped.length ? { skipped } : {}), ...(preset ? { preset: preset.label } : {}) };
+}
+
+/** motion-vs-edits: { drivenByClip } when a playing clip keys a field this call set @param {any} anim @param {string} uuid @param {string[]} keys */
+function clipNoteRow(anim, uuid, keys) {
+	const note = anim?.clipEditNote?.(uuid, keys, sayTool('key_object'));
+	return note ? { drivenByClip: note } : {};
 }
 
 // ---- reading materials ----------------------------------------------------------------------

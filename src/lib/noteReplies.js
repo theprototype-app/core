@@ -105,7 +105,7 @@ export const NOTE_FILTERS = /** @type {const} */ (['all', 'open', 'resolved']);
 /** @param {any} v @returns {{by: string, ts: number} | null} */
 export function normalizeResolved(v) {
 	if (!v || typeof v !== 'object' || typeof v.by !== 'string') return null;
-	return { by: v.by.slice(0, 80), ts: Number.isFinite(v.ts) ? v.ts : 0 };
+	return { by: v.by.trim().slice(0, 80) || 'Someone', ts: Number.isFinite(v.ts) ? v.ts : 0 };
 }
 
 /** @param {any} note */
@@ -119,3 +119,8 @@ export function matchesNoteFilter(filter) {
 	const f = noteFilterOf(filter);
 	return (/** @type {any} */ note) => f === 'all' || (f === 'resolved') === isResolved(note);
 }
+
+/** a note may sit at most this far (metres) from the scene origin, as a placed point or a scene-anchored offset */
+export const NOTE_RANGE_M = 100;
+/** @param {any} p a [x, y, z] point @returns {boolean} */
+export const notePointInRange = (p) => Array.isArray(p) && p.length === 3 && p.every((v) => Number.isFinite(v)) && Math.hypot(p[0], p[1], p[2]) <= NOTE_RANGE_M;

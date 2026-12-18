@@ -787,6 +787,10 @@ async function cameraAction(args, by) {
 	if (viewed && 'error' in viewed) return fail(viewed.error);
 	if (viewed) goal = viewed.goal;
 	if (!goal) return fail('camera: nothing to look at');
+	if (viewed && 'open' in viewed && viewed.open) {
+		const open = get((await import('$lib/annotationsHandler')).activeAnnotation);
+		if (open && (open.draft || open.mode === 'edit')) return fail('camera: a note card is open for writing (an unsaved note or edit); save or close it first, the walk would lose it');
+	}
 	const { flyTo, applySelectionSet } = await import('../objectActions');
 	flyTo(goal.position, goal.target, flyMs());
 	// a saved view brings its lens (recallBookmark's rule); Back puts the old one back

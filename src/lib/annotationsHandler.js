@@ -22,7 +22,7 @@ import {
 import { registerAnnotationsPersistence, markAnnotationsDirty } from './autosave';
 import { flyTo } from './objectActions';
 import { safeStorage } from './safeStorage';
-import { normalizeReplies, mergeReplies, normalizeResolved, noteFilterOf } from './noteReplies';
+import { normalizeReplies, mergeReplies, normalizeResolved, noteFilterOf, notePointInRange } from './noteReplies';
 import { isSafeCssValue } from './loadGuardCore.js';
 import { retryUntilOpen } from './netBackoff.js';
 import { applyInfoPointFields } from './infoPoints.js'; // 102b-play: info points for visitors (a leaf)
@@ -291,6 +291,8 @@ export function displayName(a) {
  */
 export const SCENE_NOTE_ANCHOR = 'scene';
 
+export { NOTE_RANGE_M, notePointInRange } from './noteReplies';
+
 /** @param {string} uuid */
 function objectOf(uuid) {
 	if (uuid === SCENE_NOTE_ANCHOR) return get(objectsGroup) ?? null;
@@ -374,6 +376,8 @@ export function applyAnnotation(data) {
 		if (get(followingNote)?.id === data.annotation.id) stopNoteFollow();
 	} else {
 		const normalized = normalizeAnnotation(data.annotation);
+		// a scene-anchored note's offset is a scene position: one beyond the range is refused on receive
+		if (normalized.objectUuid === SCENE_NOTE_ANCHOR && !notePointInRange(normalized.offset)) return;
 		annotations.update((list) => {
 			const index = list.findIndex((a) => a.id === normalized.id);
 			if (index >= 0) {

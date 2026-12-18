@@ -65,6 +65,8 @@ h.run(async () => {
 	const roofId = row(third)?.note?.id;
 	const bad = await call('update_objects', { updates: [{ uuid: 'note:new', position: [1, 2], note: 'x' }] });
 	h.check(/position: the point/.test(row(bad)?.error ?? ''), `a point that is not [x, y, z] is refused (${short(bad)})`);
+	const far = await call('update_objects', { updates: [{ uuid: 'note:new', position: [500, 0, 0], note: 'too far' }] });
+	h.check(/within 100 m/.test(row(far)?.error ?? ''), `a point beyond 100 m is refused (${short(far)})`);
 
 	// 2. resolve, filter, reopen
 	const rs = await call('update_objects', { updates: [{ uuid: 'note:' + doorId, reply: 'Widened to 1.2 m', resolved: true }] });
@@ -91,6 +93,13 @@ h.run(async () => {
 	const s2 = await call('show', { action: 'camera', camera: { note: 'next' } });
 	h.check(s2?.note?.id === roofId, `next skips the resolved door note (${short(s2?.note)})`);
 	await h.eventually(() => cardOn(A), (id) => id === roofId, 'A: the roof note\'s card is open', 5000);
+	// a card open for writing (edit mode) blocks the walk, so nothing unsaved is lost
+	await A.page.evaluate((id) => window.__tp.test.v1.annotationsHandler.activeAnnotation.set({ id, mode: 'edit' }), roofId);
+	await new Promise((r) => setTimeout(r, 2100));
+	const s3 = await call('show', { action: 'camera', camera: { note: 'next' } });
+	h.check(s3?.moved !== true && /open for writing/.test(JSON.stringify(s3)), `the walk refuses while a note card is in edit mode (${short(s3)})`);
+	h.check((await cardOn(A)) === roofId, 'the edit card is still open');
+	await A.page.evaluate((id) => window.__tp.test.v1.annotationsHandler.activeAnnotation.set({ id, mode: 'view' }), roofId);
 	const vw = await call('list_scene', { notes: 'open' }, 'read');
 	h.check(vw?.viewing === roofId, `list_scene says which note the person is at (${short(vw?.viewing)})`);
 	await A.page.locator('#note-resolve').click(); // the person resolves it on the card

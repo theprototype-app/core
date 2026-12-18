@@ -136,6 +136,7 @@ export async function addNoteAt(spec, by) {
 	const at = spec.position;
 	if (!Array.isArray(at) || at.length !== 3 || !at.every((/** @type {any} */ v) => Number.isFinite(v))) return { uuid: spec.uuid, error: 'position: the point [x, y, z] in metres' };
 	const A = await import('$lib/annotationsHandler');
+	if (!A.notePointInRange(at)) return { uuid: spec.uuid, error: 'position: a note goes within ' + A.NOTE_RANGE_M + ' m of the scene origin' };
 	const owner = spec.on === undefined ? A.annotationOwner(A.SCENE_NOTE_ANCHOR) : objectOf(String(spec.on));
 	if (!owner) return { uuid: spec.uuid, error: spec.on === undefined ? 'the scene is not ready yet' : 'on: ' + refProblem(String(spec.on)) };
 	const f = noteFields(spec.note ?? '');

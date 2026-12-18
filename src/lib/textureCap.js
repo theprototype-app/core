@@ -1,7 +1,9 @@
-// Slot texture size cap by device. A LEAF (no imports from the app): the picker text, the decoder and the
-// receive side all read the same numbers.
+// Slot texture size cap by device. A LEAF (only safeStorage, itself import-free): the picker text, the decoder
+// and the receive side all read the same numbers.
 //
 // Desktop keeps 2048 px per slot texture; phones, tablets and Quest keep 1024 px (memory and the wire).
+
+import { safeStorage } from './safeStorage.js';
 
 export const TEXTURE_CAP_DESKTOP = 2048;
 export const TEXTURE_CAP_SMALL = 1024;
@@ -28,12 +30,7 @@ export function localTextureMaxSide() {
 	} catch {
 		/* no matchMedia */
 	}
-	let forced = null;
-	try {
-		forced = localStorage.getItem('deviceClass');
-	} catch {
-		/* no storage */
-	}
+	const forced = safeStorage.getItem('deviceClass');
 	const device = forced === 'desktop' || forced === 'phone' || forced === 'tablet' ? forced : coarse ? 'phone' : 'desktop';
 	return textureMaxSide(device, quest);
 }

@@ -22,7 +22,7 @@ export function suggestBypass(app) {
 
 /**
  * The "Allow everything" button for this question, or null (not a connector call, an always-ask question, no allowing
- * choice, an unknown app). @param {string} owner @param {string} tool @param {{value: string, cancel?: boolean}[]} choices
+ * choice, an unknown app). @param {string} owner @param {string} tool @param {{value: string, cancel?: boolean}[] | undefined} choices
  * @param {(value: string) => void} answer presses the question's own allowing choice @param {string} [who] the app, when the asker knows it
  * @returns {{label: string, action: () => void} | null}
  */

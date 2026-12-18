@@ -1,4 +1,4 @@
-// motion-vs-edits (owner connector feedback + ADD, 19 Dec) — edits made while motion plays, or after it stopped, stay,
+// motion-vs-edits (connector feedback): edits made while motion plays, or after it stopped, stay,
 // through a real connector tab (fake relay):
 //   A. a keys clip that keys only position/rotation, PLAYING: update_objects colour and a material edit (metalness,
 //      roughness) stay frame after frame (get_material reads them), through stop + play; a clip that KEYS colour still

@@ -14,6 +14,7 @@ import { parseTpenv, serializeTpenv, migrateOldPresets, sanitizePayload, lookNam
 import { registerSceneEntrySource, refreshSceneAssets } from './sceneAssets.js';
 import { environment, setProjectDefaultLook, envPresets, environmentSnapshot, environmentRestore, registerProjectLooks, broadcastEnvPresets, setProjectLooks } from './environment';
 import { peers, showToast } from '../stores/appStore';
+import { safeStorage } from './safeStorage.js';
 
 /** the project's named looks, validated @type {import('svelte/store').Writable<Record<string, any>>} */
 export const projectLooks = writable({});
@@ -157,8 +158,8 @@ export async function migrateOldEnvPresets() {
 /** @param {number} count */
 function tellKeptOnce(count) {
 	try {
-		if (localStorage.getItem(MIGRATE_TOLD_KEY)) return;
-		localStorage.setItem(MIGRATE_TOLD_KEY, String(count));
+		if (safeStorage.getItem(MIGRATE_TOLD_KEY)) return;
+		safeStorage.setItem(MIGRATE_TOLD_KEY, String(count));
 	} catch {
 		/* no storage: tell anyway */
 	}

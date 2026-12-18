@@ -499,7 +499,7 @@ export default {
 			full: 'get_environment',
 			title: 'Read the sky and light',
 			marks: { read: true },
-			actionBrief: 'Read the scene\'s sky and light.',
+			actionBrief: 'Read the scene\'s sky and light, and its named looks.',
 			description: 'Read the scene\'s sky and light: the preset, the sky image and its quality, background, fog, exposure, the sun and ambient, the environment lights (ids for set_light), the light objects (uuid, shadows) and the spawn / opening view; plus the preset and sky names and the named looks (looks: name + from scene or project). Read this before changing the look.',
 			parameters: { type: 'object', properties: { names: { type: 'boolean', description: 'false = leave out the preset and sky name lists' } } }
 		},

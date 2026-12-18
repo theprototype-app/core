@@ -1017,6 +1017,7 @@
 		"import-file": 130,
 		"import-optimize": 168,
 		"import-small-skip": 72,
+		"clear-ingest-race": 60,
 		"ingest-gate": 50,
 		"inspector": 106,
 		"interact-clean-view": 62,

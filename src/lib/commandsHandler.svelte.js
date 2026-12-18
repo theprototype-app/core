@@ -1130,6 +1130,10 @@ const INGEST_SLICE_MS = 8;
 /** @type {{args: any[], resolve: (v?: any) => void, reject: (e: any) => void}[]} */
 let ingestQueue = [];
 let ingestDraining = false;
+/** Bumped by every clear (dropIngestQueue). An object whose glTF parse was already running when the scene
+ * was cleared is off the queue, so dropping the queue cannot reach it: it compares this after each await and
+ * lands nothing when a clear came in between (card clear-all-stray-box, suite clear-ingest-race). */
+let ingestEpoch = 0;
 
 // ---------------------------------------------------------------------------
 // 26-C (roadmap 26 Stage 2) — THE INGEST GATE.
@@ -1287,6 +1291,7 @@ async function drainIngest() {
 /** A peer wiped the scene, or we did: whatever is still parked is about to be wrong.
  * (Roadmap 26 section 5 — "the ingest queue drops on clear".) */
 export function dropIngestQueue() {
+    ingestEpoch++; // the object being read now belongs to the wiped scene too
     ingestHeld = false;
     ingestCap = Infinity;
     ingestGate.set(null);
@@ -1389,7 +1394,10 @@ async function applyCreateObject(object, uuid, override, groupuuid, pos, rot, sc
         if (!isObjectUuidList(uuid)) throw refusedObject(from, 'id list');
         if (uuid.includes(sceneObjects.uuid)) throw refusedObject(from, 'names the objects group');
         // fix-late-joiners: parsed ahead by the drainer when it could (parseIncomingGltf), applied here in order
+        const epoch = ingestEpoch;
         const result = await (parsed ?? parseIncomingGltf(object, from));
+        // a clear came in while this was read: it belongs to the wiped scene, nothing lands
+        if (epoch !== ingestEpoch) return undefined;
         if (result.scene.children.length > uuid.length) throw refusedObject(from, 'more nodes than ids');
         // 46: a texture the sender drew from a KTX2 twin arrives with the twin beside its
         // plain image (KHR_texture_basisu + fallback): re-form the twin here
@@ -1401,6 +1409,7 @@ async function applyCreateObject(object, uuid, override, groupuuid, pos, rot, sc
         if (object?.slots && result.scene.children.length === 1) {
             const node = result.scene.children[0];
             const { rejoinSlotPrimitives } = await import('./slotRejoin.js'); // lazy: only a `slots` message pays
+            if (epoch !== ingestEpoch) return undefined;
             const whole = rejoinSlotPrimitives(node, object.slots);
             if (whole) {
                 result.scene.remove(node);

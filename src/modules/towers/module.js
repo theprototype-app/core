@@ -95,7 +95,7 @@ export default {
 					outputs: { out: { id: 'out', type: 'any' } },
 					params: { read: 'title', level: 1 },
 					controls: [
-						{ key: 'read', kind: 'select', options: ['title', 'goalText', 'goal', 'height', 'progress', 'pieces', 'clock', 'hold', 'rule', 'result', 'resultStars', 'resultLine', 'resultBest', 'bestTower', 'levelName', 'levelStars', 'menuLine'] },
+						{ key: 'read', kind: 'select', options: ['title', 'goalText', 'goal', 'height', 'progress', 'pieces', 'clock', 'hold', 'rule', 'result', 'resultStars', 'resultLine', 'resultBest', 'bestTower', 'levelName', 'levelStars', 'menuLine', 'menuHint', 'menuHintVr'] },
 						{ key: 'level', kind: 'range', min: 1, max: LEVELS.length, step: 1 }
 					],
 					// an EMPTY string would reach HUD Text as an empty format, which prints the value ("0"); a space draws nothing
@@ -615,6 +615,15 @@ export default {
 			if (read === 'levelName') {
 				const l = levelById(Number(data?.level) || 0);
 				return l ? l.id + ' · ' + l.name : '';
+			}
+			// the start menu's control lines are read on THIS device (display only): a touch screen is told its
+			// thumbs, never keys or a headset button; a desktop gets the keyboard line and the VR line
+			if (read === 'menuHint' || read === 'menuHintVr') {
+				const touchScreen = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
+				if (read === 'menuHintVr') return touchScreen ? '' : 'VR: grip grabs a piece · left stick walks · A jumps · Y switches to Edit';
+				return touchScreen
+					? 'Touch: left thumb walks · drag on the right to look · Jump jumps · hold Grab to carry a piece'
+					: 'Desktop: hold click to grab · wheel pushes/pulls · WASD walk · Space jumps · P pause';
 			}
 			if (read === 'menuLine') return 'Stars earned: ' + totalStars(prog()) + ' / ' + LEVELS.length * 3;
 			if (!level) return read === 'progress' || read === 'height' || read === 'goal' ? 0 : '';

@@ -122,6 +122,8 @@ function towersGraph() {
 		E(id + 'i', id + 't', 'format');
 	};
 	text('mline', 'menuLine', 'menu-line', 800, 40);
+	text('mhint', 'menuHint', 'menu-hint', 800, 1100);
+	text('mhintvr', 'menuHintVr', 'menu-hint-vr', 800, 1170);
 	for (let i = 1; i <= 12; i++) text('ls' + i, 'levelStars', 'lvl-' + i + '-stars', 800, 110 + (i - 1) * 70, { level: i });
 	text('title', 'title', 'tw-title', 1300, 40);
 	text('goal', 'goalText', 'tw-goal', 1300, 110);
@@ -244,13 +246,12 @@ const TOWERS_DEF = {
 					elements: [
 						{ id: 'menu-panel', kind: 'panel', anchor: 'center', x: 0, y: 20, w: 640, h: 520, z: 0, label: '', style: TOWERS_HUD_PANEL },
 						{ id: 'title', kind: 'text', anchor: 'center', x: 0, y: -206, w: 520, h: 50, z: 1, label: 'TOWERS', style: { size: 40, weight: '700', color: '#ffd45e', align: 'center' } },
-						{ id: 'subtitle', kind: 'text', anchor: 'center', x: 0, y: -154, w: 580, h: 44, z: 1, label: 'Carry pieces from the racks to the glowing zone and build up to the gold ring. You can only grab what is close to you, so build steps and jump to reach higher. The tower must hold still for three seconds.', style: { size: 13, color: '#d8dee9', align: 'center' }, wrap: true },
+						{ id: 'subtitle', kind: 'text', anchor: 'center', x: 0, y: -154, w: 580, h: 56, z: 1, label: 'Carry pieces from the racks to the glowing zone and build up to the gold ring. You can only grab what is close to you, so build steps and jump to reach higher. The tower must hold still for three seconds.', style: { size: 13, color: '#d8dee9', align: 'center' }, wrap: true },
 						{ id: 'menu-line', kind: 'text', anchor: 'center', x: 0, y: -110, w: 420, h: 22, z: 1, label: '', style: { size: 14, weight: '600', color: '#9ee6ff', align: 'center' } },
 						...Array.from({ length: 12 }, (_, k) => towersLevelCell(k + 1)).flat(),
+						// the control lines are read per device from the module (menuHint / menuHintVr): keys on a desktop, thumbs on a touch screen
 						{ id: 'menu-hint', kind: 'text', anchor: 'center', x: 0, y: 184, w: 600, h: 34, z: 1, label: 'Desktop: hold click to grab · wheel pushes/pulls · WASD walk · Space jumps · P pause', style: { size: 12, color: '#8b97a8', align: 'center' }, wrap: true },
-						{ id: 'menu-hint-vr', kind: 'text', anchor: 'center', x: 0, y: 214, w: 600, h: 34, z: 1, label: 'VR: grip grabs a piece · left stick walks · A jumps · Y switches to Edit', style: { size: 12, color: '#8b97a8', align: 'center' }, wrap: true },
-						// phone-polish: the touch row (a finger walks, looks and jumps; carrying is pointer/VR only — playInteract W4)
-						{ id: 'menu-hint-touch', kind: 'text', anchor: 'center', x: 0, y: 244, w: 600, h: 34, z: 1, label: 'Touch: left thumb walks · drag on the right to look · the Jump button jumps · carrying pieces needs a mouse or VR', style: { size: 12, color: '#8b97a8', align: 'center' }, wrap: true }
+						{ id: 'menu-hint-vr', kind: 'text', anchor: 'center', x: 0, y: 214, w: 600, h: 34, z: 1, label: 'VR: grip grabs a piece · left stick walks · A jumps · Y switches to Edit', style: { size: 12, color: '#8b97a8', align: 'center' }, wrap: true }
 					]
 				},
 				{

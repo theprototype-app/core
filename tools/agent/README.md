@@ -384,7 +384,7 @@ The `permission` rows today (made from the catalog):
 | `set_quality` | ask once |
 | `set_sky` | prepare only |
 | `shader_code` | free; scene: true, the default for every object = prepare only |
-| `show` | ask once; a read (state, list, check) = free; guide marks = free; point: a ring, when Guide marks is on = free; say: its own question, once per app = ask once; assistant: asked each time unless Always = ask once; publish: the form is filled, never sent = prepare only; preference: a row of the prepare tier (a card asks, their Apply changes it) = prepare only; layout: applying one over unsaved Code tabs = prepare only; fullscreen and popout: a button for the person = prepare only |
+| `show` | ask once; a read (state, list, check) = free; guide marks = free; point: a ring, when Guide marks is on = free; say: its own question, once per app (Chat, and agents) = ask once; assistant: asked each time unless Always = ask once; publish: the form is filled, never sent = prepare only; preference: a row of the prepare tier (a card asks, their Apply changes it) = prepare only; layout: applying one over unsaved Code tabs = prepare only; fullscreen and popout: a button for the person = prepare only |
 | `show_timeline` | free; a preview that looks through camera shots (it moves their view) = ask once |
 | `ui_tree` | ask once |
 | `update_objects` | free; uuid "scene": the session's Physics and Play settings, for everyone = prepare only; taking more than 10 objects out of view (hidden, scale 0, moved over 100 m) = prepare only |

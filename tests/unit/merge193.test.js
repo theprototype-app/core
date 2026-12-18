@@ -24,8 +24,8 @@ describe('193-int: #857 x #865 hand-merged hunks', () => {
 		expect(KIND_WORDS.all).toBe('change your preferences and screen without asking');
 	});
 	it('showGrants GRANT_KINDS: #865\'s three kinds, then #857\'s all last; allow everything never covers dialog / chat / lock', () => {
-		expect(GRANT_KINDS.slice(-4)).toEqual(['dialog', 'chat', 'lock', 'all']);
-		for (const k of ['dialog', 'chat', 'lock']) expect(ALL_SHOW_KINDS).not.toContain(k);
+		expect(GRANT_KINDS.slice(-5)).toEqual(['dialog', 'chat', 'lock', 'agents', 'all']);
+		for (const k of ['dialog', 'chat', 'lock', 'agents']) expect(ALL_SHOW_KINDS).not.toContain(k);
 	});
 	it('showTool gateOwnKind: an unnamed app\'s This time is its own connection\'s (#857), not another unnamed app\'s', async () => {
 		setTogether3ForTest(true);

@@ -59,6 +59,9 @@ export const TOGETHER3_WORDS = Object.freeze({
 	// Q6: the session Chat (kind `chat`)
 	chat: "post in this session's Chat",
 	chatTail: (/** @type {unknown} */ who) => ' Everyone here sees its messages, marked as from ' + nm(who) + ' (agent).',
+	// voice-to-agent (owner 18 Dec, words his to OK): show {say: {to}} gives a task to an agent here (kind `agents`)
+	agents: 'give tasks to the agents in this session',
+	agentsTail: (/** @type {unknown} */ who) => ' Each task goes from your tab, marked as coming through ' + nm(who) + ', and the agents may change the scene.',
 	// Q7: per-agent locks (kind `lock`)
 	lock: 'lock the objects it is working on',
 	lockTail: ' Nobody else can change a locked object until it unlocks; you and the host can always unlock it.',

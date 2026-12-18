@@ -165,6 +165,8 @@ export const KIND_WORDS = /** @type {Record<string, string>} */ ({
 	dialog: TOGETHER3_WORDS.dialog,
 	chat: TOGETHER3_WORDS.chat,
 	lock: TOGETHER3_WORDS.lock,
+	// voice-to-agent: show {action: "say", say: {to: <agent id> | "agents"}} asks it, on its own question
+	agents: TOGETHER3_WORDS.agents,
 	// 114 (114-allow-all, flag ai-allow-all): show {preference, name: "all"} asks it, on a card of its own (allowAll.js)
 	all: 'change your preferences and screen without asking'
 });

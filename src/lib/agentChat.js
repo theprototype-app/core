@@ -158,19 +158,20 @@ export function newChat() {
 
 /**
  * Send a person's message to an agent (C1). Returns false with nothing sent when there is no
- * agent or no link. `answers` = the ask this is a button press for.
- * @param {string} text @param {{agentId?: string, chatId?: string, images?: any[], answers?: string, aiName?: string}} [opts]
+ * agent or no link. `answers` = the ask this is a button press for. `quiet` (voice-to-agent: the person's AI app sends
+ * through show {say: {to}}): the person's open chat and the voice of the last answer are left as they are.
+ * @param {string} text @param {{agentId?: string, chatId?: string, images?: any[], answers?: string, aiName?: string, quiet?: boolean}} [opts]
  */
 export function sendToAgent(text, opts = {}) {
 	const agentId = opts.agentId ?? get(chatTarget)?.id;
 	const me = myPeerId();
 	if (!agentId || !me) return false;
-	let chatId = opts.chatId ?? get(activeChatId);
+	let chatId = opts.chatId ?? (opts.quiet ? null : get(activeChatId));
 	const chat = chatId ? get(agentChatState).chats[chatId] : null;
 	if (!chatId || (chat && chat.agent && !samePeer(chat.agent, agentId))) {
 		chatId = newId();
 	}
-	activeChatId.set(chatId);
+	if (!opts.quiet) activeChatId.set(chatId);
 	/** @type {any} */
 	const msg = { id: newId(), chatId, from: me, to: agentId, text: String(text ?? ''), at: Date.now() };
 	const name = String(opts.aiName ?? get(username) ?? '').trim();
@@ -179,7 +180,7 @@ export function sendToAgent(text, opts = {}) {
 	if (opts.aiName) msg.via = 'ai';
 	if (opts.images?.length) msg.images = opts.images.slice(0, 4);
 	if (opts.answers) msg.answers = opts.answers;
-	replySpeech.stop(); // a new message from the person ends the voice of the last answer
+	if (!opts.quiet) replySpeech.stop(); // a new message from the person ends the voice of the last answer
 	applyOwn(msg);
 	return broadcast(msg);
 }

@@ -894,3 +894,33 @@
 	left: 50%;
 	z-index: calc(var(--z-chrome-top) + 3);
 }
+
+/* AI trust level: the "<App>: bypass" badge (components/ai/AiBypassBadge.svelte), under the Preview pill; a toolbar
+   cluster (`bypass`): placed in Edit positions = where put, hidden = off (Edit positions' "−", Customize's switch) */
+.ai-bypass-badge {
+	position: fixed;
+	top: calc(var(--connect-bottom, 0px) + 108px);
+	right: calc(var(--hud-inset) + var(--sb-free-right, 0px));
+	z-index: var(--z-chrome);
+	min-height: 28px;
+	padding: 0 12px;
+	border-radius: var(--radius-pill);
+	border: 1px solid var(--border);
+	background: var(--surface-1);
+	color: var(--warn-text);
+	box-shadow: var(--shadow-window);
+	font-size: 12px;
+	white-space: nowrap;
+	cursor: pointer;
+}
+:root.cl-bypass-placed .ai-bypass-badge {
+	left: var(--cl-bypass-x);
+	top: var(--cl-bypass-y);
+	right: auto;
+}
+:root:not(.hud-edit-on).cl-bypass-hidden .ai-bypass-badge {
+	display: none !important;
+}
+:root.hud-edit-on.cl-bypass-hidden .ai-bypass-badge {
+	opacity: 0.35;
+}

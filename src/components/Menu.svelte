@@ -12,6 +12,7 @@
 	import CameraPipWindow from './menu/CameraPipWindow.svelte';
 	import Connect from './menu/connect/Connect.svelte';
 	import Controls from './menu/Controls.svelte';
+	import AiBypassBadge from './ai/AiBypassBadge.svelte';
 	// 103 H11: the Preview pill (it replaced 46 B1's budget chip and 100 C1's Cinematic switch) and the phone
 	// drawer are LAZY; the boot half is the store + the chrome-button entry
 	import * as previewPill from '$lib/previewPill.js';
@@ -168,6 +169,8 @@
 {#if !$phoneShell && !$unfoldedPhone}
 	<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./preview/PreviewPill.svelte')} />
 {/if}
+<!-- AI trust level: "<App>: bypass" while a connected AI app is on Bypass (a toolbar cluster: movable, hideable) -->
+<AiBypassBadge />
 {#if $previewDrawerOpen}
 	<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./preview/PreviewDrawer.svelte')} />
 {/if}

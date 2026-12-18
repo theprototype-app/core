@@ -13,7 +13,8 @@
 //   5. B does the same on its own meshes: A holds the moved geometry;
 //   6. C joins late: it holds all eight, edits and colours included;
 //   7. nobody reported a frame that could not be encoded or was refused (wireErrors).
-// Counterfactual: with peerCodec's FlatPacker off (PeerJS's recursive packer), rows 1 and 2 go red for the mid sizes.
+// Counterfactual (18 Dec, origin/main 2653fd297 with FlatPacker off = PeerJS's recursive packer): rows 1 to 4 are red for
+// the 3k, 7.5k and 14.6k meshes (the other peer never holds them), the 20k one (glTF) passes: the card's symptom.
 // Run: APP_URL=https://theprototype.app:<port>/ e2e-slot --dev . <port> -- node tests/e2e/mesh-multislot-paths.test.cjs
 const h = require('./helpers.cjs');
 const tool = (peer, name, args) =>

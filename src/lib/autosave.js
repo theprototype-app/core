@@ -21,7 +21,7 @@ import { restoreGltfNames } from './gltfNames';
 // restore them as permanent scene content
 import { isTransient, transientObjects } from './transientObjects';
 import { packStubPatches, fillPackRef, isPristinePackRef, stubElementOf, warmPrograms } from './packRefs';
-import { beginLoad, endLoad, progress, slice, updateLoad, onCancel, isLive, LoadCancelled, throttledPoke, holdFrames, releaseFrames, nextFrames, within, WARM_WAIT_MS, warmComposer, loading as sceneLoading, loadSettled } from './sceneLoader';
+import { beginLoad, endLoad, progress, slice, updateLoad, onCancel, isLive, LoadCancelled, throttledPoke, holdFrames, releaseFrames, nextFrames, within, WARM_WAIT_MS, warmComposer, loading as sceneLoading, loadSettled, sceneLoad } from './sceneLoader';
 // 36 L2: the saved view is applied at the START of a restore (startView.js)
 import { beginStartView, settleStartView, sceneHoldsCamera } from './startView';
 import { startSimOnLoad } from './sim/simOnLoad.js';
@@ -78,6 +78,14 @@ const MAX_SNAPSHOT_BYTES = 50 * 1024 * 1024;
  */
 const SLOW_EXPORT_MS = 150;
 const MAX_DEBOUNCE_MS = 300_000;
+/**
+ * A NEW object in the scene (an import, a drop, a prefab placed, a paste) is saved this soon,
+ * whatever the cadence above says. The cadence is for edits that keep coming (a drag, a slider);
+ * a new object is one act, and a reload or a crash inside a 30 s to 5 min wait lost a
+ * just-imported model with no restore offer. A gizmo drag right after the drop does not push
+ * the save out: the deadline holds once set (`soonAt`).
+ */
+const NEW_OBJECT_SAVE_MS = 2000;
 
 /**
  * What autosave is doing and what it last cost. Rendered by the Storage panel, because
@@ -178,6 +186,40 @@ export const dirtyPulse = writable(0);
 let started = false;
 let dirty = false;
 /** @type {any} */ let debounceTimer = null;
+/** when the pending save for a new object is due (0 = none) */
+let soonAt = 0;
+/** top-level uuids the last snapshot started from: a root not in here is new */
+let savedRoots = new Set();
+/** the cheap gate in front of the walk: a new root changes the count or the last child */
+let seenCount = -1;
+let seenLast = '';
+
+/** A scene load just ended: its objects are the scene now, not new ones, and an early save asked
+ * for before it is dropped (the load replaced what it was for). The cadence still saves it. */
+function adoptLoadedRoots() {
+	savedRoots = rootUuids();
+	soonAt = 0;
+	seenCount = -1;
+	seenLast = '';
+}
+
+/** the scene's top-level uuids @returns {Set<string>} */
+function rootUuids() {
+	return new Set((get(objectsGroup)?.children ?? []).map((/** @type {any} */ c) => c.uuid));
+}
+
+/** Is there a top-level object the last snapshot did not start from? Walks only when the
+ * children changed shape, so the per-poke cost stays two reads. @returns {boolean} */
+function hasNewRoot() {
+	const kids = get(objectsGroup)?.children;
+	if (!kids?.length) return false;
+	const last = kids[kids.length - 1]?.uuid ?? '';
+	if (kids.length === seenCount && last === seenLast) return false;
+	seenCount = kids.length;
+	seenLast = last;
+	for (const child of kids) if (!savedRoots.has(child.uuid)) return true;
+	return false;
+}
 
 /**
  * Meshes whose MATERIAL ARRAY the GLTF snapshot cannot carry, as toJSON.
@@ -316,6 +358,9 @@ async function writeSnapshot() {
 	// during it is precisely the one that is NOT in the bytes we are about to store,
 	// and clearing `dirty` unconditionally at the end would mark it saved.
 	const markAtStart = get(dirtyPulse);
+	// this write covers every root there is now; a root added during the export is new again
+	soonAt = 0;
+	savedRoots = rootUuids();
 	// H1: persist EVERY graph document; orphan object graphs (owner object gone)
 	// are pruned from the OUTPUT only.
 	const group = get(objectsGroup);
@@ -439,6 +484,9 @@ function markDirty() {
 	// 21-G9 + 21-G8 (union): both consumers ride this one funnel — the title's
 	// dirtyPulse counter and the one-shot save-into-project listeners
 	dirtyPulse.update((n) => n + 1);
+	// what a scene LOAD brings (open, restore, a join) is not new: it came from a file or a peer,
+	// and an early full export there is the long task the load just avoided (see adoptLoadedRoots)
+	if (!soonAt && !sceneLoading() && hasNewRoot()) soonAt = Date.now() + NEW_OBJECT_SAVE_MS;
 	if (dirtyOnce.size)
 		for (const fn of [...dirtyOnce]) {
 			dirtyOnce.delete(fn);
@@ -455,7 +503,8 @@ function markDirty() {
  */
 function schedule() {
 	clearTimeout(debounceTimer);
-	debounceTimer = setTimeout(scheduledSave, get(autosaveStatus).debounceMs);
+	const cadence = get(autosaveStatus).debounceMs;
+	debounceTimer = setTimeout(scheduledSave, soonAt ? Math.min(cadence, Math.max(0, soonAt - Date.now())) : cadence);
 }
 
 /**
@@ -882,6 +931,14 @@ export async function clearSavedSession() {
 export function startAutosave() {
 	if (started || typeof window === 'undefined') return;
 	started = true;
+	savedRoots = rootUuids(); // what the page booted with is not new
+	{
+		let wasLoading = false;
+		sceneLoad.subscribe((job) => {
+			if (wasLoading && !job) adoptLoadedRoots();
+			wasLoading = !!job;
+		});
+	}
 	// 61 G3: a "Test with players" bot keeps no autosave — Stop must leave no save behind (its idb is memory)
 	if (storageIsolated) return;
 	objectsGroup.subscribe(() => markDirty());
@@ -923,10 +980,17 @@ export function startAutosave() {
 		const state = get(autosaveStatus);
 		if (dirty && Date.now() - state.lastSaveAt >= Math.min(state.debounceMs, INTERVAL_MS)) saveSnapshot();
 	}, INTERVAL_MS);
-	window.addEventListener('beforeunload', () => {
-		// best effort — the async export may not finish, the debounce usually already ran
-		if (dirty) saveSnapshot();
+	// a page that goes hidden (tab or app switch, a phone putting it away, the start of a reload
+	// or close) writes its change NOW: hidden is the last moment a page is sure to run, and a
+	// write that starts there gets the time the page has left. `pagehide` covers a close that
+	// skips the hidden state.
+	const flushOnHide = () => {
+		if (dirty) void saveSnapshot();
+	};
+	document.addEventListener('visibilitychange', () => {
+		if (document.visibilityState === 'hidden') flushOnHide();
 	});
+	window.addEventListener('pagehide', flushOnHide);
 	autosaveEnabled.subscribe((value) => safeStorage.setItem('autosave', String(value)));
 	autoRestoreEnabled.subscribe((value) => safeStorage.setItem('autoRestore', String(value)));
 	// 27-H: the storage story belongs in the bundle a user hands over. "Autosave last

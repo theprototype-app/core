@@ -10,7 +10,7 @@ import { selectObject } from './objectActions';
 import { parkEditOverlays, stripEditOverlays } from './editOverlays';
 import { draftsInSelection, isDraftUuid, liftLocalObjects, noteLocalObjectsExcluded } from './objectPermissions';
 import { idbGet, idbPut, idbDelete } from './idb';
-import { stampElementKeys, linkNode, linkRoot, elementKey } from './prefabSync';
+import { stampElementKeys, linkNode, linkRoot, elementKey, prefabPivot } from './prefabSync';
 import { graphOf } from '../stores/flowStore';
 import { serializeNode, serializeEdge } from './nodesHandler';
 import { objectToJSON } from './slotGroups.js'; // 105: one serializer for slot groups
@@ -240,6 +240,9 @@ function buildPrefabElementInner(uuids, name, opts = {}) {
 	/** clone(true) mints fresh uuids, so the cable capture needs original -> clone
 	 * @type {Record<string, string>} */
 	const remap = {};
+	// the holder sits at the selection's pivot and its children are placed relative to it: a holder
+	// left at the origin kept the scene offset, so a dropped prefab's gizmo sat metres from its meshes
+	const pivot = prefabPivot(list.map((uuid) => group?.getObjectByProperty('uuid', uuid)).filter(Boolean));
 	for (const uuid of list) {
 		const object = group?.getObjectByProperty('uuid', uuid);
 		if (!object) continue;
@@ -268,9 +271,11 @@ function buildPrefabElementInner(uuids, name, opts = {}) {
 		object.updateWorldMatrix(true, false);
 		clone.matrix.copy(object.matrixWorld);
 		clone.matrix.decompose(clone.position, clone.quaternion, clone.scale);
+		clone.position.sub(pivot);
 		holder.add(clone);
 	}
 	if (!holder.children.length) return null;
+	holder.position.copy(pivot);
 	holder.updateMatrixWorld(true);
 	const element = objectToJSON(holder);
 	stampCables(element, cablesWithin(remap));

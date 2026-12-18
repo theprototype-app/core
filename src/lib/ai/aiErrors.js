@@ -138,6 +138,19 @@ export function serverErrorHint(status, body) {
 }
 
 /**
+ * Speech servers (voice typing, spoken replies): the answers a lab or self-hosted OpenAI-style speech server gives that the
+ * chat tables word for a chat model. 503 = busy / models unloaded for a held run / not running; 400 + unknown model.
+ * @param {unknown} error @returns {string | null}
+ */
+export function speechErrorHint(error) {
+	if (!(error instanceof AiHttpError)) return null;
+	if (error.status === 503) return 'The speech server is busy or not running right now: try again in a moment';
+	if (error.status === 400 && /unknown model|model[^\n]{0,80}(not found|not served|does not exist)/i.test(error.body || ''))
+		return 'The speech server does not know this model name: pick one from its model list (the server answers GET /v1/models)';
+	return null;
+}
+
+/**
  * Normalize an error into a short human message.
  * @param {unknown} error
  * @param {AiProviderConfig} [config] when known, network hints name this server's setting

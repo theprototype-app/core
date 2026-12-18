@@ -1,7 +1,7 @@
 import { writable, get } from 'svelte/store';
 import { safeStorage } from '../safeStorage';
 import { registerSecretSource } from '../diagnostics';
-import { AiHttpError, describeAiError, fetchKeyed } from './aiErrors.js'; // sk3-int: the leaf, not the whole chat client (play boot)
+import { AiHttpError, describeAiError, fetchKeyed, speechErrorHint } from './aiErrors.js'; // sk3-int: the leaf, not the whole chat client (play boot)
 import { normalizeEndpointUrl, STT_TAILS } from './url.js'; // fix-batch-2 B1: a leaf
 
 // Speech to text (36-vr-ai, plan F2): voice typing for the AI assistant. ONE local per-device config,
@@ -159,5 +159,5 @@ export function describeSttError(error) {
 		// fix-batch-2 B2: the same TypeError is CORS, a certificate, DNS or a closed port
 		return 'Could not reach the speech server — a network, certificate or CORS problem (a self-hosted one must allow this site as an origin)';
 	}
-	return describeAiError(error);
+	return speechErrorHint(error) ?? describeAiError(error);
 }

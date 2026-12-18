@@ -1,7 +1,7 @@
 import { writable, get } from 'svelte/store';
 import { safeStorage } from '../safeStorage';
 import { registerSecretSource } from '../diagnostics';
-import { AiHttpError, describeAiError, fetchKeyed } from './aiErrors.js';
+import { AiHttpError, describeAiError, fetchKeyed, speechErrorHint } from './aiErrors.js';
 import { normalizeEndpointUrl } from './url.js';
 
 // Text to speech (lane fw-voice-replies): SPOKEN REPLIES for the AI window and the VR AI panel: the engines and
@@ -243,7 +243,7 @@ export function describeTtsError(error) {
 	}
 	if (error instanceof Error && error.name === 'EncodingError') return 'The browser could not play the audio the server sent: try another format';
 	if (error instanceof Error && !(error instanceof AiHttpError) && error.name === 'Error') return error.message;
-	return describeAiError(error);
+	return speechErrorHint(error) ?? describeAiError(error);
 }
 
 /**

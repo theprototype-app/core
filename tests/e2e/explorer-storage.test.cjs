@@ -200,7 +200,9 @@ h.run(async () => {
 			createdAt: Date.now(),
 			element: { type: 'Mesh', name: 'x' }
 		});
-		await window.__tp.test.v1.environment.saveEnvPreset('Suite preset');
+		// a preset saved before scene looks became files: Save preset writes the library's global.tpenv now (a
+		// library row, suite tpenv-looks), and boot moves such records there; one seeded after boot is still listed
+		await window.__tp.test.v1.idb.idbPut('envpreset:Suite preset', { label: 'Suite preset', background: '#123456' });
 	});
 	await page.waitForTimeout(800);
 

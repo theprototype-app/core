@@ -65,6 +65,9 @@ h.run(async () => {
 	const left = await A.page.evaluate(async () => (await window.__tp.test.v1.idb.idbKeys()).map(String).filter((k) => k.startsWith('envpreset:')));
 	h.check(left.length === 0, '1. the old envpreset: records are gone: ' + short(left));
 
+	await A.page.evaluate(() => window.__tp.test.v1.environment.saveEnvPreset('Saved here'));
+	await h.eventually(() => libraryTpenv(A), (f) => !!f?.looks?.['Saved here'] && !!f.looks.OldWarm, '1. Save preset writes global.tpenv beside the migrated look', 15000);
+
 	console.log('\n=== 2. editing global.tpenv feeds the project looks ===');
 	await A.page.evaluate(async () => {
 		const ex = window.__tp.test.v1.explorer;

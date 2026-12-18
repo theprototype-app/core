@@ -500,8 +500,40 @@ import { startMusicToolbox } from './lib/musicToolbox'
       import('./lib/explorerDrop').then((m) => m.dropExplorerItem(JSON.parse(explorerPayload), event.clientX, event.clientY))
       return
     }
-    const files = [...(event.dataTransfer?.files ?? [])]
+    routeDroppedFiles([...(event.dataTransfer?.files ?? [])], event.clientX, event.clientY)
+  }
+
+  // plan 81: Ctrl/Cmd+V of a picture or file over the 3D view / Explorer = the same as dropping it there
+  /** @param {ClipboardEvent} event */
+  function handlePaste(event) {
+    // a window that took the paste for itself (chat attach, Generate, a field menu) already handled it
+    if (event.defaultPrevented) return
+    // the clipboard is only readable inside the event: take the files out now
+    let files = Array.from(event.clipboardData?.files ?? [])
+    if (!files.length) files = /** @type {File[]} */ (Array.from(event.clipboardData?.items ?? []).map((i) => (i.kind === 'file' ? i.getAsFile() : null)).filter(Boolean))
+    if (!files.length) return
+    // a paste into a text field (the chat box has its own) stays the field's
+    const el = document.activeElement
+    if (el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || /** @type {HTMLElement} */ (el).isContentEditable)) return
+    event.preventDefault()
+    pasteFiles(files)
+  }
+  // the Add menu's Paste row (phones, Quest) sends its files here too (a window event, so no prop threading)
+  onMount(() => {
+    const onPasteFiles = (/** @type {any} */ e) => pasteFiles(e.detail)
+    window.addEventListener('tp-paste-files', onPasteFiles)
+    return () => window.removeEventListener('tp-paste-files', onPasteFiles)
+  })
+  /** @param {File[]} files */
+  function pasteFiles(files) {
+    void import('$lib/clipboardPaste').then((m) => m.routePastedFiles(files, routeDroppedFiles))
+  }
+
+  // the viewport drop router: a drop and a paste both end here
+  /** @param {File[]} files @param {number} [clientX] @param {number} [clientY] */
+  function routeDroppedFiles(files, clientX = window.innerWidth / 2, clientY = window.innerHeight / 2) {
     if (files.length === 0) return
+    /** @type {string[]} */
     const skipped = []
     const modelExt = /\.(glb|gltf|obj|stl|fbx|vrm)$/
     // 17-D2: a .mtl / texture dropped ALONGSIDE a model is its companion, not
@@ -511,18 +543,17 @@ import { startMusicToolbox } from './lib/musicToolbox'
     // 57 M1: animation clip files go to the Explorer (converted to .tpanim) and onto the rig under the cursor
     const clipExt = /\.(tpanim|vrma|bvh)$/i
     const clipFiles = files.filter((file) => clipExt.test(file.name))
-    if (clipFiles.length) import('./lib/explorerDrop').then((m) => m.dropClipFiles(clipFiles, event.clientX, event.clientY))
+    if (clipFiles.length) import('./lib/explorerDrop').then((m) => m.dropClipFiles(clipFiles, clientX, clientY))
     // 60 Q5: a drop of nothing but images is not a model's companions — they used to be
     // dropped silently. Ask what they are for: a reference image to build over, or the Explorer.
     const imageExt = /\.(png|jpe?g|webp|bmp|gif)$/i
     if (files.every((file) => imageExt.test(file.name))) {
-      underlayDropMenu.set({ x: event.clientX, y: event.clientY, files })
+      underlayDropMenu.set({ x: clientX, y: clientY, files })
       return
     }
     // 59 T1/T7b: ONE model file may be a new version of an object (its own export back from a tool,
     // or dropped onto the selected object) — modelDrop asks; several are always new objects
     const models = files.filter((file) => modelExt.test(file.name.toLowerCase()))
-    const { clientX, clientY } = event
     // 102: Gaussian splats (.ply / .spz / .splat) go to the Explorer through the splat gate, then into the scene
     const splatExt = /\.(ply|spz|splat)$/i
     const splatFiles = files.filter((file) => splatExt.test(file.name))
@@ -543,7 +574,7 @@ import { startMusicToolbox } from './lib/musicToolbox'
   }
 </script>
 
-<svelte:window on:dragover|preventDefault on:drop|preventDefault={handleDrop} />
+<svelte:window on:dragover|preventDefault on:drop|preventDefault={handleDrop} on:paste={handlePaste} />
 <!-- 53 A3: FIRST in the document, so it is the first thing Tab reaches -->
 <KeyboardNav />
 

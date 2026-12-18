@@ -125,6 +125,19 @@
 		runModuleCallback(entry.label ?? 'Add item', entry.place, menu?.point ?? null);
 	}
 
+	// plan 81: phones / Quest have no Ctrl+V: a Paste row where the browser lets us read the clipboard
+	let canPaste = $state(false);
+	$effect(() => {
+		if (!$addMenu) return;
+		void import('$lib/clipboardPaste').then((m) => m.canReadClipboard()).then((ok) => (canPaste = ok));
+	});
+	async function pasteFromClipboard() {
+		close();
+		const { readClipboardFiles } = await import('$lib/clipboardPaste');
+		const files = await readClipboardFiles();
+		if (files.length) window.dispatchEvent(new CustomEvent('tp-paste-files', { detail: files }));
+	}
+
 	// focus the input whenever the popover opens
 	$effect(() => {
 		if ($addMenu) setTimeout(() => inputEl?.focus(), 0);
@@ -232,6 +245,12 @@
 				<span class="add-ico" aria-hidden="true"><Icon name="sparkles" size={16} /></span>
 				<span class="add-label">Generate with AI…</span>
 			</button>
+			{#if canPaste}
+				<button id="add-paste" class="add-row" onclick={pasteFromClipboard}>
+					<span class="add-ico" aria-hidden="true"><Icon name="clipboard-paste" size={16} /></span>
+					<span class="add-label">Paste picture or file</span>
+				</button>
+			{/if}
 			<!-- 47-cc0: the free CC0 models / skies / materials window -->
 			<button id="add-free-assets" class="add-row" onclick={() => { close(); openWindowHere('assets', openAssetBrowser); }}>
 				<span class="add-ico" aria-hidden="true"><Icon name="package-open" size={16} /></span>

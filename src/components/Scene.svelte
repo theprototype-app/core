@@ -115,6 +115,7 @@
 	import { startLightHelpers, updateLightHelpers, lightProxiesGroup } from '$lib/lightHelpers';
 	import { HELPER_LAYER } from '$lib/helperLayer';
 	import { startColliderHelpers, updateColliderHelpers } from '$lib/colliderHelpers';
+	import { gizmoPoseStep, noGizmoPose } from '$lib/gizmo/poseGate.js';
 	import { updateJointHelpers } from '$lib/jointHelpers'; // 102b joint gizmos
 	import { startCameraHelpers, updateCameraHelpers } from '$lib/cameraHelpers';
 	import { updateOnionSkin } from '$lib/onionSkin';
@@ -1962,16 +1963,13 @@
 		seatedGizmo = $TControls;
 		reseatGizmo();
 	}
-	// 80a K15: the gizmo fires `change` on attach, hover and axis changes too; only a pose that moved
-	// is an edit (a `move` sent on select would take the object in "Lock only while editing")
-	let gizmoPose = { uuid: '', key: '' };
-	/** true = the pose moved since the last one we sent */
+	// 80a K15: only a pose a DRAG moved is an edit (lib/gizmo/poseGate.js)
+	let gizmoPose = noGizmoPose();
+	/** true = send the pose */
 	function gizmoPoseMoved(o: any): boolean {
-		const key = o.position.toArray().join() + '|' + o.rotation.toArray().slice(0, 3).join() + '|' + o.scale.toArray().join();
-		const fresh = gizmoPose.uuid !== o.uuid;
-		const moved = fresh ? !!$TControls.dragging : gizmoPose.key !== key;
-		gizmoPose = { uuid: o.uuid, key };
-		return moved;
+		const step = gizmoPoseStep(gizmoPose, o, !!$TControls.dragging);
+		gizmoPose = step.pose;
+		return step.moved;
 	}
 	function onchange() {
 		// vertex-edit proxy: write through to the geometry, never broadcast a move

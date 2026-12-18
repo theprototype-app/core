@@ -31,21 +31,24 @@ const DEVUI_BUILD = (() => {
  * The init script: IWER's UMD build (global `IWER`), then a Quest 3 (Touch Plus controllers) with the
  * head standing at 1.6 m, installed over `navigator.xr`. Passed as `{content}` so it runs on a deployed
  * build too — a CSP without 'unsafe-eval' never sees an eval.
- * @param {{device?: 'metaQuest3'|'metaQuest2'|'metaQuestPro', devui?: boolean, head?: number[]}} [opts]
+ * @param {{device?: 'metaQuest3'|'metaQuest2'|'metaQuestPro', devui?: boolean, head?: number[], userAgent?: string}} [opts]
+ * userAgent: keep this UA after IWER installs (IWER reports the headset's own UA otherwise)
  */
 function initScript(opts = {}) {
 	const device = opts.device ?? 'metaQuest3';
 	const devui = opts.devui ?? process.env.IWER_DEVUI === '1';
 	const head = opts.head ?? [0, 1.6, 0];
+	const ua = opts.userAgent ? JSON.stringify(String(opts.userAgent)) : null;
 	const parts = [fs.readFileSync(IWER_BUILD, 'utf8')];
 	if (devui && DEVUI_BUILD) parts.push(fs.readFileSync(DEVUI_BUILD, 'utf8'));
 	parts.push(`;(() => {
 	if (window.__iwer || !window.IWER) return;
 	const I = window.IWER;
-	const xrDevice = new I.XRDevice(I[${JSON.stringify(device)}]);
+	const xrDevice = new I.XRDevice(${ua ? `{ ...I[${JSON.stringify(device)}], userAgent: ${ua} }` : `I[${JSON.stringify(device)}]`});
 	// forceInstall: headless Chromium HAS a native navigator.xr (no device behind it), and IWER skips a
 	// native runtime unless forced — the app then reads "VR unsupported" (48 G2 probe 1)
 	xrDevice.installRuntime({ forceInstall: true });
+	${ua ? `try { Object.defineProperty(navigator, 'userAgent', { get: () => ${ua}, configurable: true }); } catch {}` : ''}
 	xrDevice.position.set(${head.map(Number).join(', ')});
 	${devui ? 'if (window.IWER_DevUI) xrDevice.installDevUI(window.IWER_DevUI.DevUI);' : ''}
 	window.__iwer = { device: xrDevice, version: xrDevice.version, sessions: [] };

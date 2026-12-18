@@ -530,6 +530,9 @@ function restoreSwapped() {
 function beforeRender(renderer, scene, camera) {
 	prevBefore?.(renderer, scene, camera);
 	if (renderDepth++ > 0) return; // a nested render (a probe inside a pass) keeps the outer swap
+	// a render that threw (or a compile that never closes its bracket) skips afterRender, and the depth would
+	// read "nested" for every render after it: a render is synchronous, so what is still open next tick is stale
+	queueMicrotask(closeUnfinished);
 	batchPass?.after(); // a render that threw last time left members hidden: never keep that
 	restoreSwapped(); // a render that threw last time left a swap behind: never keep it
 	twinPass?.after();
@@ -627,14 +630,21 @@ function afterRender(...args) {
 	// a nested render still hands on to the hook we wrap: beforeRender always calls prevBefore,
 	// so skipping prevAfter here leaked one depth into it per nested render (40 F14 — the water
 	// reflection pass froze every LOD group after its first frame)
-	if (--renderDepth <= 0) {
-		renderDepth = 0;
-		batchPass?.after();
-		groupPass?.after();
-		restoreSwapped();
-		twinPass?.after();
-	}
+	if (--renderDepth <= 0) closePass();
 	prevAfter?.(...args);
+}
+
+/** end the outermost pass: every swap goes back */
+function closePass() {
+	renderDepth = 0;
+	batchPass?.after();
+	groupPass?.after();
+	restoreSwapped();
+	twinPass?.after();
+}
+
+function closeUnfinished() {
+	if (renderDepth > 0) closePass();
 }
 
 function installHooks() {

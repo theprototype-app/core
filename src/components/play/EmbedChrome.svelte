@@ -19,6 +19,7 @@
 	import CloudSlot from '../CloudSlot.svelte';
 	import { isLocked, isVRMode } from '../../stores/sceneStore';
 	import { exportConfig, exportMode } from '$lib/export/exportBoot.js';
+	import { vrLeadsStartCard } from '$lib/hdri/hdriCore.js';
 	// 36-community (C6): the published scene's heart on the start card (a cloud plugin sets it)
 	import { sceneHeart } from '$lib/cloudHooks';
 	import HeartButton from '../ui/HeartButton.svelte';
@@ -37,6 +38,8 @@
 	const lazyFailed = (error) => (console.error('game menus: the title screen did not load', error), '');
 
 	const vrAllowed = exportConfig ? exportConfig.vrButton : true;
+	// a phone that can do immersive-vr still leads with Play (vrLeadsStartCard)
+	const vrLeads = typeof navigator === 'undefined' || vrLeadsStartCard(navigator.userAgent);
 	/** the same scene opened in the editor as a remix ('' without a scene id; an export has none) */
 	const remixHref = embedSceneId && !exportMode ? appUrl(`/?s=${encodeURIComponent(embedSceneId)}&remix=1`) : '';
 	const title = exportConfig?.title || '';
@@ -105,12 +108,16 @@
 		<div id="embed-start" class="embed-start">
 			{#if title}<div class="embed-title">{title}</div>{/if}
 			<!-- fix-play-link: on a headset Enter VR comes FIRST (data-vr-first) — it is what the device
-			     is for, and nothing autoplays there (playMode.autoPlay) so this card stays until a press -->
-			<div class="embed-actions" data-vr-first={vrAllowed && $vrSupported ? '' : undefined}>
-				{#if vrAllowed && $vrSupported}
+			     is for, and nothing autoplays there (playMode.autoPlay) so this card stays until a press.
+			     A phone that can do VR gets ▶ Play first and Enter VR second -->
+			<div class="embed-actions" data-vr-first={vrAllowed && $vrSupported && vrLeads ? '' : undefined}>
+				{#if vrAllowed && $vrSupported && vrLeads}
 					<button id="embed-vr" type="button" class="embed-play embed-vr" onclick={() => requestPlay()}>Enter VR</button>
 				{/if}
 				<button id="embed-play" type="button" class="embed-play" onclick={play}>▶ Play</button>
+				{#if vrAllowed && $vrSupported && !vrLeads}
+					<button id="embed-vr" type="button" class="embed-play embed-vr" onclick={() => requestPlay()}>Enter VR</button>
+				{/if}
 				{#if $sceneHeart}
 					<HeartButton id="embed-heart" size="md" count={$sceneHeart.count} liked={$sceneHeart.liked} label="Like this game" ontoggle={() => $sceneHeart.toggle()} />
 				{/if}

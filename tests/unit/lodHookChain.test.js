@@ -7,7 +7,7 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { globalScene } from '../../src/stores/sceneStore';
-import { registerLodPass, scanForLod } from '../../src/lib/lod.js';
+import { registerLodPass, scanForLod, lodForTest } from '../../src/lib/lod.js';
 
 /** A wrapped hook with the same depth rule as the water runtime's. */
 function depthHook() {
@@ -43,5 +43,23 @@ describe('scene render hook chain', () => {
 		expect(inner.depth).toBe(0);
 		expect(inner.outer).toBe(5);
 		expect(passes).toBe(5);
+	});
+
+	it('a render that never closes (it threw) does not leave every later render counted as nested', async () => {
+		const scene = new THREE.Scene();
+		globalScene.set(scene);
+		let passes = 0;
+		let closed = 0;
+		registerLodPass({ before: () => passes++, after: () => closed++, owns: () => false });
+		scanForLod();
+		const cam = new THREE.PerspectiveCamera();
+		cam.updateMatrixWorld();
+		scene.onBeforeRender(null, scene, cam); // no afterRender
+		await Promise.resolve();
+		expect(lodForTest.depth()).toBe(0);
+		expect(closed).toBe(1);
+		scene.onBeforeRender(null, scene, cam);
+		scene.onAfterRender(null, scene, cam);
+		expect(passes).toBe(2);
 	});
 });

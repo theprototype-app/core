@@ -300,6 +300,151 @@ h.run(async () => {
 	await h.eventually(() => inRows(G2, 'big.bin'), (r) => r.at(-1)?.state === 'done', 'a guest in the host\'s scene gets the whole pushed file', 60000);
 	h.check((await inRows(G, 'big.bin')).length === gBefore, '...and the guest elsewhere still nothing');
 
+	// ---- "Files added to a scene:" Whole session (default) vs Only people in that scene -------------------
+	// G stands elsewhere, G2 in the host's scene. A pushed scene file is asked for BY HASH from each.
+	/** open Settings > Connection on a page; returns the row's state, or null when it is not there */
+	const filesRow = async (p) => {
+		await p.page.evaluate(() => {
+			const s = window.__tp.test.v1;
+			s.settingsOpen.set(false);
+			s.settingsSection.set('connection');
+			s.settingsOpen.set(true);
+		});
+		await p.page.waitForSelector('#scene-files', { timeout: 15000 }).catch(() => {});
+		return p.page.evaluate(() => {
+			const row = document.querySelector('#row-scene-files');
+			const seg = document.querySelector('#scene-files');
+			if (!row || !seg) return null;
+			const opts = [...seg.querySelectorAll('[role=radio]')];
+			const box = seg.getBoundingClientRect();
+			return {
+				label: (row.textContent ?? '').includes('Files added to a scene:'),
+				options: opts.map((b) => b.textContent?.trim()),
+				checked: opts.find((b) => b.getAttribute('aria-checked') === 'true')?.getAttribute('data-value') ?? null,
+				disabled: seg.getAttribute('aria-disabled') === 'true',
+				inView: box.width > 0 && box.right <= window.innerWidth + 1
+			};
+		});
+	};
+	const closeSettings = (p) => p.page.evaluate(() => window.__tp.test.v1.settingsOpen.set(false));
+	const manifestHas = (p, hash) =>
+		p.page.evaluate((hash) => {
+			let m;
+			window.__tp.test.v1.projectManifest.projectManifest.subscribe((v) => (m = v))();
+			return (m.items ?? []).some((r) => r.hash === hash);
+		}, hash);
+	const hostLog = async () => (await debug(H)).log;
+	/** a peer asks the host for a file by hash; resolves 'answered' (the host's send to it ends done) or 'refused' */
+	const outDone = (p, name) =>
+		H.page.evaluate(
+			({ peer, name }) => {
+				let t;
+				window.__tp.test.v1.transferLedger.transfers.subscribe((v) => (t = v))();
+				return t.filter((x) => x.dir === 'out' && x.peer === peer && x.name === name && x.state === 'done').length;
+			},
+			{ peer: p.id, name }
+		);
+	const askByHash = async (p, hash, name) => {
+		const refusals = async () => (await hostLog()).filter((l) => l.startsWith('refused getasset ' + hash.slice(0, 12) + ' from ' + p.id)).length;
+		const before = await refusals();
+		const doneBefore = await outDone(p, name);
+		await raw(p, H.id, { type: 'getasset', hash });
+		const until = Date.now() + 30000;
+		while (Date.now() < until) {
+			if ((await refusals()) > before) return 'refused';
+			if ((await outDone(p, name)) > doneBefore) return 'answered';
+			await H.page.waitForTimeout(250);
+		}
+		return 'no answer';
+	};
+	const sceneFile = (name, seed) =>
+		H.page.evaluate(
+			async ({ name, seed }) => {
+				const b = crypto.getRandomValues(new Uint8Array(48 * 1024));
+				b[0] = seed;
+				const it = await window.__tp.test.v1.explorer.addItemFromBytes(b.buffer, name, null, { imported: true });
+				return it.hash;
+			},
+			{ name, seed }
+		);
+	const sceneA = await sceneFile('scene-a.bin', 11);
+	const sceneB = await sceneFile('scene-b.bin', 12);
+	const byHand = await sceneFile('by-hand.bin', 13);
+	// the open scene uses both pushed files (a texture, a sound): that is why they are pushed
+	await H.page.evaluate(({ a, b }) => {
+		const s = window.__tp.test.v1;
+		s.sceneAssets.registerSceneAssetSource(() => [
+			{ hash: a, name: 'scene-a.bin', kind: 'audio' },
+			{ hash: b, name: 'scene-b.bin', kind: 'audio' }
+		]);
+		s.sceneAssets.refreshSceneAssets();
+	}, { a: sceneA, b: sceneB });
+
+	// the row, desktop: the host's is live, the default is Whole session; a guest sees it greyed
+	const hRow = await filesRow(H);
+	h.check(!!hRow && hRow.label && JSON.stringify(hRow.options) === '["Whole session","Only people in that scene"]', `the host's Settings show "Files added to a scene:" Whole session / Only people in that scene (${JSON.stringify(hRow)})`);
+	h.check(hRow?.checked === 'session' && !hRow.disabled, `...Whole session by default, the host may change it (${JSON.stringify(hRow)})`);
+	const gRow = await filesRow(G2);
+	h.check(gRow?.checked === 'session' && gRow.disabled, `a guest reads the host's value and cannot change it (${JSON.stringify(gRow)})`);
+	await closeSettings(G2);
+
+	// Whole session: a pushed file is listed, and a guest in another scene gets it by hash
+	await push(sceneA);
+	await h.eventually(() => manifestHas(G, sceneA), (v) => v === true, 'Whole session: a pushed scene file is listed for the whole session (G elsewhere sees its row)', 20000);
+	const askA1 = await askByHash(G, sceneA, 'scene-a.bin');
+	h.check(askA1 === 'answered', `Whole session: a guest in another scene asking by hash is answered (${askA1})`);
+
+	// the host switches in its own Settings; the guests follow
+	await H.page.click('#scene-files-scene');
+	await h.eventually(() => filesRow(G2), (r) => r?.checked === 'scene', 'the guest follows the host: Only people in that scene', 15000);
+	await closeSettings(G2);
+	h.check((await filesRow(H))?.checked === 'scene', 'the host row reads Only people in that scene');
+	await closeSettings(H);
+	// the row the earlier push added is taken back
+	await h.eventually(() => manifestHas(G, sceneA), (v) => v === false, 'switching takes back the library row a scene push added', 20000);
+	const askA2 = await askByHash(G, sceneA, 'scene-a.bin');
+	h.check(askA2 === 'refused', `Only people in that scene: the same ask from another scene is refused (${askA2})`);
+
+	// a new push: no row at all, refused elsewhere, answered in the scene
+	await push(sceneB);
+	await h.eventually(() => inRows(G2, 'scene-b.bin'), (r) => r.at(-1)?.state === 'done', 'the push still reaches the guest in the scene', 30000);
+	h.check(!(await manifestHas(H, sceneB)) && !(await manifestHas(G, sceneB)), 'a push adds no library row (nobody elsewhere learns its hash)');
+	const askB1 = await askByHash(G, sceneB, 'scene-b.bin');
+	h.check(askB1 === 'refused', `a guest in another scene asking for it by hash is refused (${askB1})`);
+	const askB2 = await askByHash(G2, sceneB, 'scene-b.bin');
+	h.check(askB2 === 'answered', `a guest in the scene asking by hash is answered (${askB2})`);
+	h.check((await inRows(G, 'scene-b.bin')).every((r) => r.state !== 'done'), '...and the guest elsewhere holds none of it');
+
+	// a file shared by hand stays session-wide
+	await H.page.evaluate(async (hash) => {
+		const s = window.__tp.test.v1;
+		let items;
+		s.explorer.explorerItems.subscribe((v) => (items = v))();
+		s.sharedLibrary.shareItem(items.find((i) => i.hash === hash).id);
+	}, byHand);
+	const askH = await askByHash(G, byHand, 'by-hand.bin');
+	h.check(askH === 'answered', `a file shared by hand is answered to a guest in another scene either way (${askH})`);
+
+	// phone: the same row, in view, on the guest's narrow screen
+	await G2.page.setViewportSize({ width: 390, height: 844 });
+	await G2.page.waitForTimeout(800);
+	const phone = await filesRow(G2);
+	h.check(!!phone?.label && phone.checked === 'scene' && phone.inView && phone.options.length === 2, `phone: the row shows both choices in view (${JSON.stringify(phone)})`);
+	await closeSettings(G2);
+
+	// back to Whole session: the default behaviour again for the next push
+	await H.page.evaluate(() => {
+		const s = window.__tp.test.v1;
+		s.settingsOpen.set(false);
+		s.settingsSection.set('connection');
+		s.settingsOpen.set(true);
+	});
+	await H.page.waitForSelector('#scene-files-session', { timeout: 15000 });
+	await H.page.click('#scene-files-session');
+	await h.eventually(() => filesRow(G2), (r) => r?.checked === 'session', 'back to Whole session: the guest follows', 15000);
+	await closeSettings(G2);
+	await closeSettings(H);
+
 	const errs = [...(await h.pageErrors(H)), ...(await h.pageErrors(G)), ...(await h.pageErrors(G2))];
 	h.check(errs.length === 0, `no page errors (${JSON.stringify(errs)})`);
 	await h.finish(browser);

@@ -542,7 +542,7 @@ export default {
 		},
 		bake: {
 			full: 'bake_light',
-			actionBrief: 'Bake light (Pro look): AO and bounced light for objects that do not move. do: bake, status, cancel, clear, strength.',
+			actionBrief: 'Bake light (Pro look): AO and bounced light for objects that do not move, plus light probes for moving ones. do: bake, status, cancel, clear, strength (probes true / false).',
 			description: 'Bake light (Pro look): soft shadows in corners (AO) and light bouncing off walls, worked out once for every object that does not move (no physics body that moves, no flow or clip animation) and saved with the scene — everyone sees it, it undoes as one step. do: bake (the default; runs on this device, takes seconds; asks the host first like set_post), status (read: baked?, stale = things moved since, probes = how many light probes light the moving objects, notes such as objects with overlapping UVs that got AO only), cancel, clear (remove it), strength (light 0-3, ao 0-1, probes true / false). probes: moving and animated objects also get the baked bounce light from a grid of light probes the bake makes (default true; false = they keep live light only). quality: draft, normal, high. Bake AFTER the layout is final; bake again when status says stale. wait: seconds to wait for the result (default 60, max 120).',
 			permission: { default: 'free', cases: { 'do: bake': 'prepare only' } },
 			parameters: {

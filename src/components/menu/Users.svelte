@@ -1677,7 +1677,7 @@
 				{@const pid = roleMenuFor}
 				<div use:portal class="role-menu role-menu-portal" role="listbox" style="top:{roleMenuPos.top}px; right:{roleMenuPos.right}px;">
 					{#each ri.order as r}
-						<button type="button" class="role-menu-item" class:sel={ri.roleOf(pid) === r} role="option" aria-selected={ri.roleOf(pid) === r} onclick={(e) => { e.stopPropagation(); ri.setRole(pid, r); roleMenuFor = null; }}><span class="role-badge" data-role={r} style="pointer-events:none">{r}</span>{#if ri.roleOf(pid) === r}<Icon name="check" size={16} class="role-check" aria-hidden="true" />{/if}</button>
+						<button type="button" class="role-menu-item" class:sel={ri.roleOf(pid) === r} role="option" aria-selected={ri.roleOf(pid) === r} title={r === 'editor' ? 'Editors can use any file the scene can reference.' : undefined} onclick={(e) => { e.stopPropagation(); ri.setRole(pid, r); roleMenuFor = null; }}><span class="role-badge" data-role={r} style="pointer-events:none">{r}</span>{#if ri.roleOf(pid) === r}<Icon name="check" size={16} class="role-check" aria-hidden="true" />{/if}</button>
 					{/each}
 				</div>
 			{/if}

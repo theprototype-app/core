@@ -229,6 +229,19 @@ h.run(async () => {
 	const rolesOn = await A.page.evaluate(() => { let r; window.__tp.test.v1.cloudHooks.rolesInfo.subscribe((v) => (r = v))(); return !!r; });
 	if (rolesOn) h.check((await A.page.locator('#invite-role-edit[aria-checked="true"]').count()) === 1, 'a cloud build offers the role, Edit preselected for an agent');
 	else h.check((await A.page.locator('#invite-role-view').count()) === 0, 'no role choice in the OSS build (everyone edits)');
+	if (!rolesOn) {
+		// the Editor role's sentence under Role, only while Edit is picked (roles switched on for these rows, then off again)
+		await A.page.evaluate(() => window.__tp.test.v1.cloudHooks.rolesInfo.set({ myId: '', myRole: 'admin', amAdmin: true, order: ['viewer', 'editor'], roleOf: () => 'admin', setRole() {}, synced: () => true }));
+		await A.page.locator('#invite-role-edit[aria-checked="true"]').waitFor({ timeout: 5000 });
+		const noteText = await A.page.locator('#invite-editor-note').innerText({ timeout: 3000 }).catch(() => null);
+		h.check(noteText === 'Editors can use any file the scene can reference.', `with Edit picked the sheet says what an Editor covers (${noteText})`);
+		await A.page.locator('#invite-role-view').click({ timeout: 3000 });
+		h.check((await A.page.locator('#invite-editor-note').count()) === 0, 'with View picked the line is gone');
+		await A.page.locator('#invite-role-edit').click({ timeout: 3000 });
+		h.check((await A.page.locator('#invite-editor-note').count()) === 1, 'back on Edit it shows again');
+		await A.page.evaluate(() => window.__tp.test.v1.cloudHooks.rolesInfo.set(null));
+		await A.page.locator('#invite-role-view').waitFor({ state: 'detached', timeout: 5000 });
+	}
 	await A.page.locator('#invite-create').click();
 	const link = await A.page.locator('#invite-link').inputValue({ timeout: 5000 });
 	h.check(/#[A-Z0-9]+&agent&invite=[A-Za-z0-9_-]{22}(~srv=[^&]*)?$/.test(link), `the sheet shows the agent link (${link.replace(/invite=.*/, 'invite=…')})`);

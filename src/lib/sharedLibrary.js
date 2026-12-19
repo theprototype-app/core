@@ -1230,7 +1230,8 @@ function binOneItem(item, log, tombs, at, by, keepRow) {
 	// kept `share: 'peer'`, which meant the projection went on carrying the row forward
 	// verbatim (see the foreign-row rule) and the restore rule in `applySharedIndex` —
 	// hidden AND `share: 'no'` AND applied — could never match on the deleter's own machine.
-	if (shared) patchRecord(item.id, { share: 'no', owner: undefined, wasShared: undefined, deletedForAll: true });
+	// the mark remembers OUR share ('mine'), so a restore elsewhere gives the file back as ours, not as a row's card
+	if (shared) patchRecord(item.id, { share: 'no', owner: undefined, wasShared: undefined, deletedForAll: item.share === 'mine' ? 'mine' : true });
 	// a local bin is no deletion for everyone: an older mark (from before the file was taken back) goes
 	else if (item.deletedForAll) patchRecord(item.id, { deletedForAll: undefined });
 	// off the visible shelf, bytes intact — unless the bin is switched off, in which case
@@ -2077,9 +2078,13 @@ export function applySharedIndex(doc) {
 	const itemRows = (doc?.items ?? []).filter((/** @type {any} */ r) => itemRowLive(r, tombAll.items));
 	// OUR OWN row being tombstoned means somebody else unshared our file. Honour it: drop
 	// the mark so we stop republishing, and keep the file (nothing here ever deletes bytes).
+	/** our shares this pass takes back (a deletion below remembers they were ours) @type {Set<string>} */
+	const unsharedOurs = new Set();
 	for (const item of get(explorerItems))
-		if (item.share === 'mine' && itemTombstoneAt({ id: item.id, hash: item.hash }, tombAll.items) !== null)
+		if (item.share === 'mine' && itemTombstoneAt({ id: item.id, hash: item.hash }, tombAll.items) !== null) {
+			unsharedOurs.add(item.id);
 			patchRecord(item.id, { share: 'no', owner: undefined, wasShared: true });
+		}
 	for (const folder of get(explorerFolders))
 		if (folder.share === 'mine' && Number.isFinite(Number(tombAll.folders?.[folder.id])))
 			patchRecord(folder.id, { share: undefined, owner: undefined, wasShared: true }, 'folder');
@@ -2156,6 +2161,8 @@ export function applySharedIndex(doc) {
 	// deletion we applied is the state only a delete-for-everyone can produce.
 	/** the records this pass puts back from a deletion (they are the row's again, below) @type {Set<string>} */
 	const restored = new Set();
+	/** of those, the ones that were OUR share before the deletion: they come back ours @type {Set<string>} */
+	const restoredMine = new Set();
 	for (const row of itemRows) {
 		// 24-C2: the deletion this restores was logged under the RECORD id (or, before rows
 		// had ids, under the hash) — both are checked, because the record may predate C2
@@ -2167,6 +2174,7 @@ export function applySharedIndex(doc) {
 		// or a peer's row we applied); a file kept from sharing ("Do not share") and binned here is not a row's
 		// to surface, mark or move, whatever deletion was seen for its bytes
 		if (!held.deletedForAll) continue;
+		if (held.deletedForAll === 'mine') restoredMine.add(held.id);
 		setItemHidden(held.id, false);
 		restored.add(held.id);
 		forgetApplied(rowKeyOf(row));
@@ -2193,6 +2201,8 @@ export function applySharedIndex(doc) {
 		if (neverShared(item) && !restored.has(item.id) && !openedRecord(item.id)) continue;
 		/** @type {any} */
 		const patch = { share: 'peer', owner: row.owner, wasShared: undefined, deletedForAll: undefined };
+		// our own shared file, deleted for everyone and restored by someone else: it is ours again, shared by us
+		if (restoredMine.has(item.id)) Object.assign(patch, { share: 'mine', owner: meAsOwner() });
 		// place it where the row says, but only into a folder that exists HERE — a row
 		// pointing at a folder nobody shared is placement we cannot honour
 		const dest = row.folderId
@@ -2245,7 +2255,9 @@ export function applySharedIndex(doc) {
 		// patching a record `setItemHidden` has already moved does nothing at all — which
 		// left every applied deletion sitting on the hidden shelf still marked `peer`, and
 		// the restore rule above (hidden AND `share: 'no'` AND applied) unable to fire
-		patchRecord(held.id, { share: 'no', owner: undefined, wasShared: undefined, deletedForAll: true });
+		// ours before the deletion: still `mine`, or taken off our share by this same pass (our row's tombstone)
+		const ours = held.share === 'mine' || unsharedOurs.has(held.id);
+		patchRecord(held.id, { share: 'no', owner: undefined, wasShared: undefined, deletedForAll: ours ? 'mine' : true });
 		if (get(recycleBinEnabled)) setItemHidden(held.id, true);
 		else void import('./explorer').then((m) => m.deleteItem(held.id));
 		noteApplied(key);

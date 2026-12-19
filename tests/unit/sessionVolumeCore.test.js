@@ -22,6 +22,7 @@ import {
 	assetAnswerable,
 	isCurrentProjectScene,
 	isOwnCurrentScene,
+	ownOffer,
 	projectScenesTravel
 } from '../../src/lib/sessionVolumeCore.js';
 
@@ -225,6 +226,17 @@ describe('current project scenes', () => {
 		expect(isOwnCurrentScene(forged, 'h-note', [{ id: 'r2', hash: 'h-note', name: 'note.txt', kind: 'text' }])).toBe(false);
 		expect(isOwnCurrentScene(forged, 'h-hunt-1', [{ id: 'r3', hash: 'h-hunt-1', name: 'Hunt.tpscene', kind: 'scene' }])).toBe(false);
 		expect(isOwnCurrentScene(doc, 'h-hunt-2', [])).toBe(false);
+	});
+	it("a row's card named like a scene is not our scene; nor is a scene kept private here", () => {
+		const card = { id: 'c1', hash: 'h-hunt-2', name: 'Hunt.tpscene', kind: 'scene', share: 'peer' };
+		expect(ownOffer(card)).toBe(false);
+		expect(isOwnCurrentScene(doc, 'h-hunt-2', [card])).toBe(false);
+		expect(isOwnCurrentScene(doc, 'h-hunt-2', [{ ...card, heldBytes: 'h-hunt-2', sharedBy: { id: 'g1', name: 'G' } }])).toBe(false);
+		// a scene somebody sent us travels on (relay)
+		expect(isOwnCurrentScene(doc, 'h-hunt-2', [{ ...card, sharedBy: { id: 'g1', name: 'G' } }])).toBe(true);
+		const ours = { id: 'r1', hash: 'h-hunt-2', name: 'Hunt.tpscene', kind: 'scene' };
+		expect(isOwnCurrentScene(doc, 'h-hunt-2', [ours], (n) => n === 'Hunt')).toBe(false);
+		expect(isOwnCurrentScene(doc, 'h-hunt-2', [ours], (n) => n === 'Lobby')).toBe(true);
 	});
 	it('travel under every scope that shows anything, never at None or from a private scene', () => {
 		for (const s of ['scene', 'project', 'library']) expect(projectScenesTravel(s, false)).toBe(true);

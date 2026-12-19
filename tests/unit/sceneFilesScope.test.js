@@ -116,7 +116,8 @@ describe('answerable files follow our own sharing, never a row on the index', ()
 		const src = readFileSync(new URL('../../src/lib/sessionVolumes.js', import.meta.url), 'utf8');
 		expect(src).toMatch(/shared: fileSharedFor\(get\(explorerItems\), hash, elsewhere\)/);
 		expect(src).toMatch(/if \(recordShared\(i\)\) out\.add\(i\.hash\)/);
-		expect(src).toMatch(/isOwnCurrentScene\(doc, hash, itemsByHash\(hash\)\)/);
+		expect(src).toMatch(/isOwnCurrentScene\(doc, hash, itemsByHash\(hash\), isScenePrivateHere\)/);
+		expect(src).toMatch(/levelItems\(\)\.filter\(ownOffer\)/);
 	});
 });
 

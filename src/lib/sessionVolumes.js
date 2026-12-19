@@ -33,7 +33,7 @@ import { shareScope, setShareScope } from './shareScope';
 import { sessionVolumes, sessionVolumeById, isSessionVolumeId } from './sessionVolumeState';
 import { explorerItems, explorerFolders, addItemFromBytes, createFolder, itemByHash, itemsByHash } from './explorer';
 import { sharerStamp } from './sharerStamp.js';
-import { projectManifest } from './projectManifest';
+import { projectManifest, isScenePrivateHere } from './projectManifest';
 import { sceneAssets } from './sceneAssets';
 import { currentLevel, levelItems } from './levels';
 import { amPrivate, peerScenes, sameRoomOrUnknown } from './peerScenes';
@@ -53,6 +53,7 @@ import {
 	assetAnswerable,
 	fileSharedFor,
 	recordShared,
+	ownOffer,
 	isOwnCurrentScene,
 	projectScenesTravel,
 	needsPullConfirm,
@@ -142,7 +143,8 @@ function projectOnly() {
 /** Project scope's extra hashes: every project scene file and every file the session already shares. */
 function projectHashes() {
 	/** @type {Set<string>} */
-	const out = new Set(levelItems().map((i) => i.hash));
+	// a row's card named like a scene is not one of our scenes (ownOffer)
+	const out = new Set(levelItems().filter(ownOffer).map((i) => i.hash));
 	for (const i of get(explorerItems)) if (recordShared(i)) out.add(i.hash);
 	return out;
 }
@@ -381,7 +383,7 @@ function assetFacts(from, hash, wordsAge = SCENE_WORDS_MS) {
 			(hostOf(from) && sentTo.has(from) && projectionHas(projectionFor(from), hash)) ||
 			// a travel by name pulls the scene's current version from whoever holds it, wherever that peer stands;
 			// (isOwnCurrentScene: the histories are the session's union, so only OUR scene file of that name counts)
-			(projectScenesTravel(get(shareScope), amPrivate()) && isOwnCurrentScene(doc, hash, itemsByHash(hash))),
+			(projectScenesTravel(get(shareScope), amPrivate()) && isOwnCurrentScene(doc, hash, itemsByHash(hash), isScenePrivateHere)),
 		sceneOpen: !amPrivate(),
 		inScene: !elsewhere && (sceneHashes().has(hash) || (Date.now() - sceneWords.at < wordsAge && sceneWords.words.has(hash)))
 	};

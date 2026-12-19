@@ -128,20 +128,34 @@ export function isCurrentProjectScene(doc, hash) {
 }
 
 /**
- * Is this hash the current version of one of OUR scenes? The scene histories are the session's union, so an entry
- * alone is somebody's word: the file must be a scene file of ours (`files`: our records holding this hash) whose
- * name is the scene the entry names, and the entry's newest version.
- * @param {any} doc the project manifest @param {string} hash @param {any[]} files
+ * Are this record's bytes OURS to offer under our own scopes? A card a row made (`share: 'peer'`) holds them only
+ * as that row's word unless its writer sent them (`recordShared`), and a card made from bytes we held privately
+ * (`heldBytes`) never is: a row can name and file our bytes, it cannot publish them.
+ * @param {any} item a library record
  */
-export function isOwnCurrentScene(doc, hash, files) {
+export function ownOffer(item) {
+	if (!item) return false;
+	if (item.heldBytes && item.heldBytes === item.hash) return false;
+	return item.share !== 'peer' || recordShared(item);
+}
+
+/**
+ * Is this hash the current version of one of OUR scenes? The scene histories are the session's union, so an entry
+ * alone is somebody's word: the file must be a scene file of ours (`files`: our records holding this hash, a
+ * row's card excluded by `ownOffer`) whose name is the scene the entry names, and the entry's newest version.
+ * A scene kept private here (`isPrivate`) never travels, open or not.
+ * @param {any} doc the project manifest @param {string} hash @param {any[]} files
+ * @param {(name: string) => boolean} [isPrivate]
+ */
+export function isOwnCurrentScene(doc, hash, files, isPrivate = () => false) {
 	if (!isCurrentProjectScene(doc, hash)) return false;
 	const names = new Set(
 		(files ?? [])
-			.filter((i) => i?.hash === hash && (i.kind === 'scene' || /\.tpscene$/i.test(String(i.name ?? ''))))
+			.filter((i) => i?.hash === hash && ownOffer(i) && (i.kind === 'scene' || /\.tpscene$/i.test(String(i.name ?? ''))))
 			.map((i) => String(i.name ?? '').replace(/\.tpscene$/i, ''))
 	);
 	return Object.entries(doc.scenes).some(
-		([name, e]) => names.has(name) && Array.isArray(e?.history) && e.history[e.history.length - 1] === hash
+		([name, e]) => names.has(name) && !isPrivate(name) && Array.isArray(e?.history) && e.history[e.history.length - 1] === hash
 	);
 }
 

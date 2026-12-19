@@ -7,11 +7,13 @@
 //   2. nor its thumbnail (asked), and none is pushed;
 //   3. under "Every scene on this device, and shared files" such a row does not list the file either;
 //   3b. a scene entry G writes does not make a file of H's travel by name (only H's own scene file of that name);
+//   3c. nor does a row of G's that files H's bytes under a scene's name, with an entry for that name;
 //   4. what H shares by hand still travels, its picture is pushed on share, and an unshare takes it back;
 //   5. a file G shares by hand still reaches K through H (H holds the bytes G sent);
 //   6. G editing its row to name one of H's files does not copy those bytes into G's record on H;
 //   7. a file H deleted for everyone, then took back by importing it again (and later folded off the visible
-//      shelf), is not put back and marked shared by a row G sends for it.
+//      shelf), is not put back and marked shared by a row G sends for it;
+//   8. H's own shared file, deleted for everyone and restored by G, comes back as H's own share.
 //
 // Run: APP_URL='https://localhost:5990/' npm run e2e -- asset-ask-rows
 const h = require('./helpers.cjs');
@@ -96,6 +98,7 @@ h.run(async () => {
 		gfile: await addText(G, 'guest-own.txt', 'the guest shares this one itself'),
 		sceneNamed: await addText(H, 'named-as-scene.txt', 'named by a scene entry G invents'),
 		edited: await addText(H, 'edited-into.txt', 'a row edit names these bytes'),
+		minted: await addText(H, 'minted.txt', 'a row names these bytes as a scene file'),
 		gEdit: await addText(G, 'guest-edits.txt', 'the guest shares this, then edits its row')
 	};
 	// two versions of one scene (the older one is not a current version of anything), then the scene H stands in
@@ -186,6 +189,46 @@ h.run(async () => {
 	}
 	await ask(G, H, saved.hall);
 	await h.eventually(() => holds(G, saved.hall), (x) => x === true, "Hall's current version still travels by name", 20000);
+
+	// ---- 3c. nor a row that files H's bytes under a scene's name ----------------------------------------
+	const mintId = await G.page.evaluate(([host, x]) => {
+		const s = window.__tp.test.v1;
+		let m, peers;
+		s.projectManifest.projectManifest.subscribe((v) => (m = v))();
+		s.peers.subscribe((v) => (peers = v))();
+		const id = crypto.randomUUID();
+		const row = { id, hash: x, name: 'Minted.tpscene', kind: 'scene', folderId: null, at: Date.now() + 1000 };
+		peers.connections[host].send({ type: 'manifest', manifest: { ...m, items: [...(m.items ?? []), row], changedAt: Date.now() + 1000 } });
+		return id;
+	}, [H.id, f.minted]);
+	await h.eventually(() => rowAt(H, f.minted), (x) => x === true, "premise: G's scene-named row reached H's index", 20000);
+	await H.page.waitForTimeout(2500);
+	await G.page.evaluate(([host, x]) => {
+		const s = window.__tp.test.v1;
+		let m, peers;
+		s.projectManifest.projectManifest.subscribe((v) => (m = v))();
+		s.peers.subscribe((v) => (peers = v))();
+		const scenes = { ...(m.scenes ?? {}), Minted: { history: [x], pinned: [] } };
+		peers.connections[host].send({ type: 'manifest', manifest: { ...m, scenes, changedAt: Date.now() + 2000 } });
+	}, [H.id, f.minted]);
+	await h.eventually(
+		() => H.page.evaluate(() => { let m; window.__tp.test.v1.projectManifest.projectManifest.subscribe((v) => (m = v))(); return Object.keys(m.scenes ?? {}); }),
+		(k) => k.includes('Minted'),
+		"premise: G's entry for that name reached H's index",
+		20000
+	);
+	const nMint = await refusals(H, f.minted);
+	await ask(G, H, f.minted);
+	await h.eventually(() => refusals(H, f.minted), (x) => x > nMint, "a row filing H's bytes as a scene does not make them travel by name", 15000);
+	await G.page.waitForTimeout(1500);
+	h.check(!(await holds(G, f.minted)), '…and no bytes of them reached G');
+	await setScope(H, 'project');
+	await H.page.waitForTimeout(1200);
+	const mintListed = await H.page.evaluate((x) => window.__tp.test.v1.sessionVolumes.currentProjection().items.some((i) => i.hash === x), f.minted);
+	h.check(!mintListed, "'Every scene on this device, and shared files': nor listed as one of H's scenes");
+	await setScope(H, 'scene');
+	await H.page.waitForTimeout(800);
+	void mintId;
 
 	// ---- 4. what the host shares by hand still travels ---------------------------------------------------
 	const byHandId = await H.page.evaluate((x) => {
@@ -288,6 +331,38 @@ h.run(async () => {
 		return { share: rec?.share ?? null, visible };
 	}, cameBack.id);
 	h.check(cameBackAfter.share !== 'peer' && !cameBackAfter.visible, `a restore elsewhere does not put back a file H took back as its own (${JSON.stringify(cameBackAfter)})`);
+
+	// ---- 8. H's own file, deleted for everyone and restored elsewhere, is H's share again -------------------------
+	const oursBack = await H.page.evaluate(async () => {
+		const s = window.__tp?.test.v1;
+		const item = await s.explorer.addItemFromBytes(new TextEncoder().encode('shared by H, restored by G').buffer, 'ours-back.txt', null);
+		s.sharedLibrary.shareItem(item.id);
+		s.sharedLibrary.publishMine(true);
+		return { id: item.id, hash: item.hash };
+	});
+	await h.eventually(() => holds(G, oursBack.hash), (x) => x === true, "premise: G holds H's shared file", 30000);
+	await G.page.evaluate((x) => {
+		const s = window.__tp.test.v1;
+		s.sharedLibrary.deleteItemsToBin([s.explorer.itemByHash(x).id]);
+	}, oursBack.hash);
+	await h.eventually(
+		() => H.page.evaluate((id) => { let v; window.__tp.test.v1.explorer.explorerItems.subscribe((x) => (v = x.some((i) => i.id === id)))(); return v; }, oursBack.id),
+		(x) => x === false,
+		"premise: G's deletion for everyone took H's copy off the visible shelf",
+		20000
+	);
+	await h.eventually(
+		() => G.page.evaluate((id) => window.__tp.test.v1.sharedLibrary.restoreDeletedItem(id), oursBack.id),
+		(x) => x === true,
+		'premise: G restores it',
+		20000
+	);
+	await h.eventually(
+		() => H.page.evaluate((id) => window.__tp.test.v1.explorer.itemById(id)?.share ?? null, oursBack.id),
+		(x) => x === 'mine',
+		"H's own file comes back as H's share (it was H's before the deletion)",
+		20000
+	);
 
 	const errs = [...(await h.pageErrors(H)), ...(await h.pageErrors(G)), ...(await h.pageErrors(K))];
 	h.check(errs.length === 0, `no page errors (${JSON.stringify(errs)})`);

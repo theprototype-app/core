@@ -6,8 +6,8 @@
 //  C8 + (b) a handle the lock rules out is dimmed AND inert (All in one): a drag on it moves nothing, no undo step
 //  r4 (4) the free centre is held to the lock too (All in one's touch knob; the separate tools' centre with a mouse)
 //  r4 (3) with a mouse the readout sits UNDER the gizmo (above it near the window's foot), never at the top
-//  C5  a hold (500 ms, still) on the gizmo's CENTRE opens the gizmo menu on every style; a hold on a handle further out
-//      stays the handle's (#803); the menu fits 353 x 681; Reset rotation is one undo step
+//  C5  a hold (500 ms, still) on the gizmo's CENTRE opens the gizmo menu on every style; a hold on one axis handle further
+//      out opens that axis's menu, not the gizmo menu (gizmo-hold-axis); the menu fits 353 x 681; Reset rotation is one undo step
 //  C6  the chip's orientation menu and the gizmo menu's Orientation section are the same rows; notes in the UI font
 // Run: APP_URL=https://theprototype.app:<port>/ node tests/e2e/puck-chips-c7.test.cjs   (PARTS=phone,fold,mouse,menu)
 // the governor's 'Lowered … to keep it smooth' toasts sit at the foot and move the chips' line (by rule) while they stand:
@@ -496,7 +496,7 @@ h.run(async () => {
 			h.check(!!m && WANT.every((w) => m.labels.includes(w)) && m.fits && !moved && s1.depth === s0.depth, `${L}.1.${style} a hold on the gizmo's centre opens the gizmo menu, fits 353x681, moves nothing, no undo step (${JSON.stringify({ g, labels: m?.labels, fits: m?.fits, box: m?.box, rowsH: m?.rowsH, scroll: m?.scroll, moved, depth: [s0.depth, s1.depth] })})`);
 			await closeMenu();
 		}
-		// a hold on a handle further out stays the handle's (#803): All in one's X arrow, out from the centre
+		// a hold on one axis handle further out opens that axis's menu (gizmo-hold-axis): All in one's X arrow, out from the centre
 		await setStyle(page, 'B');
 		await page.waitForTimeout(700);
 		const gB = await gizmoOf();
@@ -524,7 +524,7 @@ h.run(async () => {
 		const far = tip && gB && Math.hypot(tip.x - gB.x, tip.y - gB.y) > 30;
 		if (tip) await hold(tip);
 		const mTip = await menuOf();
-		h.check(!!far && !(mTip && mTip.labels.includes('Gizmo style')), `${L}.2 a hold on a handle away from the centre does not open the gizmo menu (#803) (${JSON.stringify({ tip, far, labels: mTip?.labels ?? null })})`);
+		h.check(!!far && !!mTip && !mTip.labels.includes('Gizmo style') && mTip.labels[0] === 'Type X value…', `${L}.2 a hold on the X arrow away from the centre opens the X axis menu, not the gizmo menu (${JSON.stringify({ tip, far, labels: mTip?.labels ?? null })})`);
 		await closeMenu();
 		// C6: the chip's orientation menu = the gizmo menu's Orientation section; notes in the UI font
 		await setStyle(page, 'C');

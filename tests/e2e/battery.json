@@ -1015,6 +1015,7 @@
 		"gamepad-input": 212,
 		"gem-arena-nodes": 156,
 		"gizmo-handle-long-press": 150,
+		"gizmo-hold-axis": 200,
 		"gizmo-orientations": 76,
 		"gizmo-styles-103": 188,
 		"gizmo-touch-default": 370,

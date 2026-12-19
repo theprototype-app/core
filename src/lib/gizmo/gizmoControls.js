@@ -84,6 +84,8 @@ const driver = {
 			base.pointerHover.call(this, pointer);
 			// 1.92 C8 ruling (b): with a lock on screen, a handle it rules out is inert (no highlight; a press is taken and does nothing)
 			this._inert = !this.dragging && !!this.axis && !!this.axisLock && axisChipsOnScreen() && lockRulesOut(this.mode, this.axis, this.axisLock);
+			// gizmo-hold-axis: the handle an inert press is on (a hold there opens its axis menu, where 'Lock X' frees it)
+			if (!this.dragging) this._inertAxis = this._inert ? this.axis : null;
 			if (this._inert) this.axis = null;
 			// 1.92 ruling r4 (claude:9 3 Dec): the free centre (move freely, the trackball, the view ring, even resize) is
 			// held to a lock on screen too: the drag runs along the lock and the lit handles say so

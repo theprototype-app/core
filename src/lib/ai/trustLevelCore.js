@@ -18,8 +18,26 @@ export const TRUST_BADGE_KEY = 'ai:trust-badge';
 /** questions that still ask under Allow everything: removing or replacing work (clear, delete many and their plan,
  * undo and restore, opening a scene over unsaved work, files to Deleted) */
 export const DESTRUCTIVE_TOOLS = /** @type {readonly string[]} */ (['files', 'history', 'scene']);
-/** questions that ask at every level: other people's pictures, the person's own AI provider (cost) */
-export const ALWAYS_ASK_TOOLS = /** @type {readonly string[]} */ (['screenshot', 'show.assistant']);
+/** the Assistant's level (Settings ▸ AI ▸ AI inside the app): ONE entry, its own key (an outside app's name can never
+ * reach it); never exported, never imported. {level, until, off} */
+export const TRUST_ASSISTANT_KEY = 'ai:trust-assistant';
+
+/** owner 19 Dec, the folded Safety section: asks that stay on above a level, each ON by default (unknown = ON).
+ *   removing  the destructive questions above; Allow everything only (Bypass skips them by its own meaning)
+ *   credits   an outside AI hands a task to the person's in-app Assistant (their provider key); every level
+ *   pictures  an AI sees reference pictures; every level
+ * The Assistant has no credits row (it IS the Assistant). The master "Bypass everything" = every row off. */
+export const SAFETY_ROWS = /** @type {const} */ (['removing', 'credits', 'pictures']);
+export const ASSISTANT_SAFETY_ROWS = /** @type {const} */ (['removing', 'pictures']);
+/** the questions each row (other than removing) keeps */
+export const CREDITS_TOOLS = /** @type {readonly string[]} */ (['show.assistant']);
+export const PICTURE_TOOLS = /** @type {readonly string[]} */ (['screenshot']);
+/** today's every-level pair, now the credits + pictures rows' defaults (kept for the toast and the tests) */
+export const ALWAYS_ASK_TOOLS = /** @type {readonly string[]} */ ([...PICTURE_TOOLS, ...CREDITS_TOOLS]);
+
+/** @typedef {{removing: boolean, credits: boolean, pictures: boolean}} Safety true = that row asks */
+/** every row on (the default, and what anything unreadable reads as) @returns {Safety} */
+export const SAFETY_ON = () => ({ removing: true, credits: true, pictures: true });
 
 /** the answers a level may give for the person, narrowest first; a question with none of them is put as today */
 export const ONCE_VALUES = /** @type {readonly string[]} */ (['once', 'one', 'session', 'yes', 'ok', 'apply', 'tour', 'send', 'restore', 'delete', 'save']);
@@ -38,7 +56,29 @@ export const TRUST_WORDS = {
 	},
 	durations: { session: 'This session', hour: '1 hour', always: 'Permanent' },
 	destructive: ['Clear the scene', 'Delete many things', 'Undo or restore a turn or version', 'Open a scene over unsaved work', 'Move files to Deleted'],
-	alwaysAsk: ['Pictures of other people’s references', 'Hand a task to your own Assistant'],
+	safety: {
+		title: 'Safety',
+		summary: 'Asks that stay on above your level. Turn them off to bypass everything.',
+		master: 'Bypass everything',
+		masterSub: 'On: every row below is off, nothing is ever asked. Off: every row is back on.',
+		rows: {
+			removing: 'Ask before removing or replacing work',
+			credits: 'Ask before spending my AI credits',
+			pictures: 'Ask before an AI looks at other people’s pictures'
+		},
+		rowSub: {
+			removing: 'Clear the scene, delete many things, undo or restore a turn or version, open a scene over unsaved work, move files to Deleted. Applies to Allow everything; Bypass skips it by its own meaning.',
+			credits: 'An outside AI hands a task to your in-app Assistant, which runs on your provider key. Applies to Allow everything and Bypass.',
+			pictures: 'Reference pictures someone else added. Applies to Allow everything and Bypass.'
+		},
+		/** the line under a question a Safety row keeps above the level */
+		stillAsked: 'Still asked: Settings ▸ AI ▸ Safety.'
+	},
+	assistant: {
+		title: 'What your Assistant may do without asking',
+		sub: 'One setting for the Assistant, whichever provider or model it runs on. Only you set it here.',
+		name: 'Assistant'
+	},
 	/** @param {string} app */
 	badge: (app) => app + ': bypass',
 	badgeTip: 'Asks nothing, removing or replacing work too. Press to change it in Settings ▸ AI.',
@@ -56,14 +96,42 @@ export const isDuration = (v) => typeof v === 'string' && /** @type {readonly st
 /**
  * Does `level` answer this question by itself? @param {unknown} level
  * @param {{tool: string, destructive?: boolean}} q `destructive`: the caller marks a removal the tool name does not show
+ * @param {unknown} [safety] the asker's Safety rows (absent or unreadable = every row on)
  * @returns {'go' | 'ask'}
  */
-export function decide(level, q) {
+export function decide(level, q, safety) {
 	if (!isLevel(level) || level === 'ask' || !q || typeof q.tool !== 'string') return 'ask';
-	if (ALWAYS_ASK_TOOLS.includes(q.tool)) return 'ask';
-	if (level === 'bypass') return 'go';
-	return q.destructive === true || DESTRUCTIVE_TOOLS.includes(q.tool) ? 'ask' : 'go';
+	const row = safetyRowOf(q);
+	if (!row) return 'go';
+	// Bypass skips "removing" by its own meaning; credits and pictures keep asking at both levels while their row is on
+	if (row === 'removing' && level === 'bypass') return 'go';
+	return rowOn(safety, row) ? 'ask' : 'go';
 }
+
+/** which Safety row keeps this question (null = none) @param {{tool: string, destructive?: boolean}} q
+ * @returns {'removing' | 'credits' | 'pictures' | null} */
+export function safetyRowOf(q) {
+	if (!q || typeof q.tool !== 'string') return null;
+	if (CREDITS_TOOLS.includes(q.tool)) return 'credits';
+	if (PICTURE_TOOLS.includes(q.tool)) return 'pictures';
+	return q.destructive === true || DESTRUCTIVE_TOOLS.includes(q.tool) ? 'removing' : null;
+}
+
+/** is `row` on (asks)? Fails closed: only an explicit false turns a row off @param {unknown} safety @param {string} row */
+export const rowOn = (safety, row) => !(safety && typeof safety === 'object' && /** @type {any} */ (safety)[row] === false);
+
+/** the stored `off` list read as rows; anything but an array of known rows reads as every row on
+ * @param {unknown} off @param {readonly string[]} [rows] @returns {Safety} */
+export function readSafety(off, rows = SAFETY_ROWS) {
+	const out = SAFETY_ON();
+	if (!Array.isArray(off)) return out;
+	for (const r of rows) if (off.includes(r)) /** @type {any} */ (out)[r] = false;
+	return out;
+}
+/** the rows to store: the known ones that are off @param {Safety} safety @param {readonly string[]} [rows] */
+export const offRows = (safety, rows = SAFETY_ROWS) => rows.filter((r) => !rowOn(safety, r));
+/** the master switch reads on when every row of the list is off @param {Safety} safety @param {readonly string[]} [rows] */
+export const bypassEverything = (safety, rows = SAFETY_ROWS) => rows.every((r) => !rowOn(safety, r));
 
 /** the answer a level gives for the person: the narrowest allowing choice, never Always, never a cancel; none = ask
  * @param {{value: string, cancel?: boolean}[] | undefined} choices @returns {string | null} */
@@ -82,6 +150,39 @@ export function onceValue(choices) {
 export function readLevels(raw, now) {
 	/** @type {Record<string, {level: 'all' | 'bypass', until: number}>} */
 	const out = {};
+	for (const [app, e] of Object.entries(readEntries(raw, now))) if (e.level) out[app] = { level: e.level, until: /** @type {number} */ (e.until) };
+	return out;
+}
+
+/** one stored level entry, cleaned: its level part (dropped when unknown, unreadable or past its time) and its Safety
+ * rows that are off (dropped when not a known row) @param {unknown} e @param {number} now @param {readonly string[]} rows
+ * @returns {{level?: 'all' | 'bypass', until?: number, off?: string[]} | null} null = nothing left */
+export function cleanEntry(e, now, rows = SAFETY_ROWS) {
+	if (!e || typeof e !== 'object' || Array.isArray(e) || !Number.isFinite(now)) return null;
+	const level = /** @type {any} */ (e).level;
+	const until = /** @type {any} */ (e).until;
+	/** @type {{level?: 'all' | 'bypass', until?: number, off?: string[]}} */
+	const out = {};
+	if ((level === 'all' || level === 'bypass') && typeof until === 'number' && Number.isFinite(until) && until >= 0 && (until === 0 || until > now)) {
+		out.level = level;
+		out.until = until;
+	}
+	const off = /** @type {any} */ (e).off;
+	if (Array.isArray(off)) {
+		const known = rows.filter((r) => off.includes(r));
+		if (known.length) out.off = known;
+	}
+	return out.level || out.off ? out : null;
+}
+
+/**
+ * Every stored entry, cleaned (cleanEntry): the level part and the Safety rows that are off.
+ * @param {string | null | undefined} raw @param {number} now
+ * @returns {Record<string, {level?: 'all' | 'bypass', until?: number, off?: string[]}>}
+ */
+export function readEntries(raw, now) {
+	/** @type {Record<string, {level?: 'all' | 'bypass', until?: number, off?: string[]}>} */
+	const out = {};
 	if (!Number.isFinite(now)) return out;
 	let v;
 	try {
@@ -91,15 +192,20 @@ export function readLevels(raw, now) {
 	}
 	if (!v || typeof v !== 'object' || Array.isArray(v)) return out;
 	for (const [app, e] of Object.entries(v)) {
-		if (!app || !e || typeof e !== 'object') continue;
-		const level = /** @type {any} */ (e).level;
-		const until = /** @type {any} */ (e).until;
-		if (level !== 'all' && level !== 'bypass') continue;
-		if (typeof until !== 'number' || !Number.isFinite(until) || until < 0) continue;
-		if (until !== 0 && until <= now) continue;
-		out[app] = { level, until };
+		if (!app) continue;
+		const c = cleanEntry(e, now);
+		if (c) out[app] = c;
 	}
 	return out;
+}
+
+/** the Assistant's one stored entry (TRUST_ASSISTANT_KEY), cleaned; no credits row @param {string | null | undefined} raw @param {number} now */
+export function readAssistantEntry(raw, now) {
+	try {
+		return cleanEntry(JSON.parse(raw ?? 'null'), now, ASSISTANT_SAFETY_ROWS);
+	} catch {
+		return null;
+	}
 }
 
 /** when a level set now for `duration` ends (0 = permanent, -1 = this page only) @param {string} duration @param {number} now */

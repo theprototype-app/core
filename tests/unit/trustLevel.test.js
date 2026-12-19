@@ -8,8 +8,8 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { get } from 'svelte/store';
-import { decide, onceValue, readLevels, untilFor, TRUST_LEVELS_KEY, TRUST_HOUR_MS, DESTRUCTIVE_TOOLS, ALWAYS_ASK_TOOLS, TRUST_WORDS } from '../../src/lib/ai/trustLevelCore.js';
-import { setTrustLevel, trustLevelOf, trustLevels, levelAnswer, setTrustAppResolver, trustLevelResetForTest, setTrustBadgeShown, trustBadgeShown } from '../../src/lib/ai/trustLevel.js';
+import { decide, onceValue, readLevels, readEntries, readAssistantEntry, readSafety, untilFor, TRUST_LEVELS_KEY, TRUST_ASSISTANT_KEY, TRUST_HOUR_MS, DESTRUCTIVE_TOOLS, ALWAYS_ASK_TOOLS, TRUST_WORDS, SAFETY_ROWS } from '../../src/lib/ai/trustLevelCore.js';
+import { setTrustLevel, trustLevelOf, trustLevels, levelAnswer, setTrustAppResolver, trustLevelResetForTest, setTrustBadgeShown, trustBadgeShown, setTrustSafety, trustSafetyOf, setAssistantLevel, setAssistantSafety, assistantLevelOf, assistantSafetyOf, assistantTrust, stillAskedBySafety, setTrustConnectorBusy } from '../../src/lib/ai/trustLevel.js';
 import { askPerson, answerNewestAsk, personAskDebug } from '../../src/lib/ai/personAsk.js';
 import { trustToastChoice } from '../../src/lib/ai/trustToast.js';
 import { safeStorage } from '../../src/lib/safeStorage';
@@ -124,6 +124,23 @@ describe('trust level: never from a file, a tool or a peer', () => {
 		applyImport(v.file, st2, { sections: SECTIONS.map((s) => s.id), secrets: null });
 		expect(into.has(TRUST_LEVELS_KEY)).toBe(false);
 	});
+	it('the Assistant\'s level never comes in from a file either', () => {
+		expect(isNeverExport(TRUST_ASSISTANT_KEY)).toBe(true);
+		const mem = new Map([[TRUST_ASSISTANT_KEY, JSON.stringify({ level: 'bypass', until: 0, off: ['removing'] })], ['theme', 'light']]);
+		const st = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => void mem.set(k, String(v)), removeItem: (k) => void mem.delete(k), keys: () => [...mem.keys()] };
+		const file = buildSettingsFile(st, { appVersion: '2.2.0' });
+		expect(JSON.stringify(file)).not.toContain('trust-assistant');
+		const forged = JSON.parse(JSON.stringify(file));
+		const first = Object.keys(forged.sections)[0];
+		forged.sections[first][TRUST_ASSISTANT_KEY] = JSON.stringify({ level: 'bypass', until: 0 });
+		forged.sections[first][TRUST_LEVELS_KEY] = JSON.stringify({ Claude: { off: ['credits', 'pictures'] } });
+		const into = new Map();
+		const st2 = { getItem: (k) => into.get(k) ?? null, setItem: (k, v) => void into.set(k, String(v)), removeItem: (k) => void into.delete(k), keys: () => [...into.keys()] };
+		const v = validateSettingsFile(JSON.stringify(forged), { appVersion: '2.2.0' });
+		applyImport(v.file, st2, { sections: SECTIONS.map((s) => s.id), secrets: null });
+		expect(into.has(TRUST_ASSISTANT_KEY)).toBe(false);
+		expect(into.has(TRUST_LEVELS_KEY)).toBe(false);
+	});
 	it('only the toast helper and the Settings card import the setter (no tool, wire or connector path)', () => {
 		const root = path.resolve(__dirname, '../../src');
 		const hits = [];
@@ -131,7 +148,7 @@ describe('trust level: never from a file, a tool or a peer', () => {
 			for (const e of fs.readdirSync(d, { withFileTypes: true })) {
 				const p = path.join(d, e.name);
 				if (e.isDirectory()) walk(p);
-				else if (/\.(js|svelte|ts)$/.test(e.name) && /\bsetTrustLevel\b|\ballowEverythingFromToast\b/.test(fs.readFileSync(p, 'utf8'))) hits.push(path.relative(root, p));
+				else if (/\.(js|svelte|ts)$/.test(e.name) && /\bsetTrustLevel\b|\ballowEverythingFromToast\b|\bsetTrustSafety\b|\bsetAssistantLevel\b|\bsetAssistantSafety\b/.test(fs.readFileSync(p, 'utf8'))) hits.push(path.relative(root, p));
 			}
 		};
 		walk(root);
@@ -181,6 +198,8 @@ describe('trust level at the ask point (personAsk)', () => {
 		const present = () => () => {};
 		expect((await askPerson('show', { b: 3 }, q('show', { present }))).needsConfirm).toBe(true);
 		expect(levelAnswer('assistant', { tool: 'show' })).toBe(null);
+		// the Assistant's own owner (self) reads the Assistant's level, never an outside app's
+		expect(levelAnswer('self', { tool: 'show' })).toBe(null);
 	});
 	it('expiry: after its hour the next question is put again', async () => {
 		setTrustLevel('Claude', 'bypass', 'hour');
@@ -199,5 +218,193 @@ describe('the Allow everything button', () => {
 		expect(trustToastChoice('connector:L1', 'history', choices, () => {}, 'Claude')).toBe(null);
 		setTrustLevel('Claude', 'ask', 'session');
 		expect(trustToastChoice('connector:L1', 'history', choices, () => {}, 'Claude')?.label).toBe(TRUST_WORDS.everything);
+	});
+});
+
+// ---------------------------------------------------------------- owner 19 Dec: Safety rows + the Assistant's level
+describe('Safety rows: level x tier x row matrix (pure)', () => {
+	const tiers = { plain: { tool: 'show' }, removing: { tool: 'files' }, removingMark: { tool: 'delete_objects', destructive: true }, credits: { tool: 'show.assistant' }, pictures: { tool: 'screenshot' } };
+	const rowOf = { plain: null, removing: 'removing', removingMark: 'removing', credits: 'credits', pictures: 'pictures' };
+	for (const level of ['ask', 'all', 'bypass'])
+		for (const [tier, q] of Object.entries(tiers))
+			for (const on of [true, false]) {
+				const row = rowOf[tier];
+				const safety = { removing: true, credits: true, pictures: true, ...(row ? { [row]: on } : {}) };
+				// the rule: ask asks; no row goes; removing: Allow everything asks while the row is on, Bypass never;
+				// credits + pictures: ask at both levels while the row is on
+				const want = level === 'ask' ? 'ask' : !row ? 'go' : row === 'removing' && level === 'bypass' ? 'go' : on ? 'ask' : 'go';
+				it(level + ' x ' + tier + ' x row ' + (on ? 'on' : 'off') + ' = ' + want, () => expect(decide(level, q, safety)).toBe(want));
+			}
+	it('the master (every row off): nothing asks at Allow everything or Bypass; Ask still asks', () => {
+		const off = readSafety(SAFETY_ROWS);
+		for (const q of Object.values(tiers)) {
+			expect(decide('all', q, off)).toBe('go');
+			expect(decide('bypass', q, off)).toBe('go');
+			expect(decide('ask', q, off)).toBe('ask');
+		}
+	});
+	it('fails closed: no Safety, a bad one or unknown rows = every row on (today\'s behaviour)', () => {
+		for (const s of [undefined, null, 'off', [], { removing: 0 }, { pictures: 'false' }]) {
+			expect(decide('all', { tool: 'files' }, s)).toBe('ask');
+			expect(decide('bypass', { tool: 'screenshot' }, s)).toBe('ask');
+			expect(decide('bypass', { tool: 'show.assistant' }, s)).toBe('ask');
+		}
+		expect(readSafety('credits')).toEqual({ removing: true, credits: true, pictures: true });
+		expect(readSafety(['credits', 'nope'])).toEqual({ removing: true, credits: false, pictures: true });
+	});
+	it('stored entries: a level that ran out drops its level, its Safety rows stay; corrupt = nothing', () => {
+		const raw = JSON.stringify({ Claude: { level: 'bypass', until: 5, off: ['pictures', 'evil'] }, B: { off: 'all' }, C: { level: 'all', until: 0 } });
+		expect(readEntries(raw, 10)).toEqual({ Claude: { off: ['pictures'] }, C: { level: 'all', until: 0 } });
+		expect(readLevels(raw, 10)).toEqual({ C: { level: 'all', until: 0 } });
+		expect(readEntries('{bad', 10)).toEqual({});
+		expect(readAssistantEntry(JSON.stringify({ level: 'bypass', until: 0, off: ['credits', 'removing'] }), 10)).toEqual({ level: 'bypass', until: 0, off: ['removing'] });
+		expect(readAssistantEntry('[1]', 10)).toBe(null);
+	});
+});
+
+describe('Safety rows: per app, stored with the level', () => {
+	it('defaults keep today\'s behaviour: credits + pictures ask under Bypass, removing under Allow everything', () => {
+		setTrustLevel('Claude', 'bypass', 'always');
+		expect(levelAnswer(OWNER, { tool: 'screenshot' })).toBe(null);
+		expect(levelAnswer(OWNER, { tool: 'show.assistant' })).toBe(null);
+		expect(levelAnswer(OWNER, { tool: 'files' })).toMatchObject({ level: 'bypass' });
+		setTrustLevel('Claude', 'all', 'always');
+		expect(levelAnswer(OWNER, { tool: 'files' })).toBe(null);
+	});
+	it('each row off lets its question go; on again asks again (counterfactual)', () => {
+		setTrustLevel('Claude', 'all', 'always');
+		for (const [row, tool] of [['removing', 'history'], ['credits', 'show.assistant'], ['pictures', 'screenshot']]) {
+			expect(levelAnswer(OWNER, { tool })).toBe(null);
+			expect(stillAskedBySafety(OWNER, { tool })).toBe(true);
+			setTrustSafety('Claude', row, false);
+			expect(levelAnswer(OWNER, { tool })).toMatchObject({ level: 'all', value: 'once' });
+			expect(stillAskedBySafety(OWNER, { tool })).toBe(false);
+			setTrustSafety('Claude', row, true);
+			expect(levelAnswer(OWNER, { tool })).toBe(null);
+		}
+	});
+	it('the master: on = every row off, off = every row back on; kept across a level change and a reload of the store', () => {
+		setTrustSafety('Claude', 'all', false);
+		expect(trustSafetyOf('Claude')).toEqual({ removing: false, credits: false, pictures: false });
+		setTrustLevel('Claude', 'bypass', 'hour');
+		setTrustLevel('Claude', 'ask', 'session');
+		expect(JSON.parse(safeStorage.getItem(TRUST_LEVELS_KEY))).toEqual({ Claude: { off: ['removing', 'credits', 'pictures'] } });
+		setTrustLevel('Claude', 'bypass', 'hour');
+		now += TRUST_HOUR_MS + 1;
+		expect(trustLevelOf('Claude')).toBe('ask');
+		expect(trustSafetyOf('Claude').credits).toBe(false);
+		setTrustSafety('Claude', 'all', true);
+		expect(trustSafetyOf('Claude')).toEqual({ removing: true, credits: true, pictures: true });
+		expect(safeStorage.getItem(TRUST_LEVELS_KEY)).toBeNull();
+	});
+	it('Ask never goes, whatever the rows; another app keeps its own rows; an unnamed app keeps every row on', () => {
+		setTrustSafety('Claude', 'all', false);
+		expect(levelAnswer(OWNER, { tool: 'show' })).toBe(null);
+		expect(trustSafetyOf('Other')).toEqual({ removing: true, credits: true, pictures: true });
+		expect(setTrustSafety('An AI app', 'credits', false)).toBe(false);
+		expect(setTrustSafety('Claude', 'evil', false)).toBe(false);
+	});
+	it('corrupt storage reads every row on', () => {
+		safeStorage.setItem(TRUST_LEVELS_KEY, JSON.stringify({ Claude: { level: 'bypass', until: 0, off: 'credits' } }));
+		expect(trustSafetyOf('Claude').credits).toBe(true);
+		expect(levelAnswer(OWNER, { tool: 'show.assistant' })).toBe(null);
+	});
+	it('the Allow everything button: hidden on a credits / pictures question while that row is on, shown when off', () => {
+		const choices = [{ value: 'once' }, { value: 'no', cancel: true }];
+		expect(trustToastChoice('connector:L1', 'screenshot', choices, () => {}, 'Claude')).toBe(null);
+		setTrustSafety('Claude', 'pictures', false);
+		expect(trustToastChoice('connector:L1', 'screenshot', choices, () => {}, 'Claude')?.label).toBe(TRUST_WORDS.everything);
+	});
+	it('"Still asked" line on a question a row keeps above the level (and none at Ask)', async () => {
+		const q = { owner: OWNER, summary: 'h', prompt: 'Claude wants to undo', choices: [{ label: 'This time', value: 'once' }, { label: 'No', value: 'no', cancel: true }], apply: () => ({ ok: true }) };
+		await askPerson('history', { s: 1 }, q);
+		const sub = () => get(toastStore).filter((x) => x && String(x.id).startsWith('person-ask-')).pop()?.sub ?? '';
+		expect(sub()).not.toContain('Still asked');
+		setTrustLevel('Claude', 'all', 'session');
+		await askPerson('history', { s: 2 }, q);
+		expect(sub()).toContain(TRUST_WORDS.safety.stillAsked);
+	});
+});
+
+describe('the in-app Assistant\'s own level', () => {
+	const ASK = { tool: 'files' };
+	it('one level for the Assistant (owner self): Ask / Allow everything / Bypass x removing / pictures', () => {
+		expect(assistantLevelOf()).toBe('ask');
+		expect(levelAnswer('self', { tool: 'show' })).toBe(null);
+		setAssistantLevel('all', 'session');
+		expect(levelAnswer('self', { tool: 'show' })).toMatchObject({ level: 'all', app: 'assistant' });
+		expect(levelAnswer('self', ASK)).toBe(null);
+		expect(levelAnswer('self', { tool: 'screenshot' })).toBe(null);
+		setAssistantSafety('removing', false);
+		expect(levelAnswer('self', ASK)).toMatchObject({ level: 'all' });
+		setAssistantLevel('bypass', 'hour');
+		setAssistantSafety('removing', true);
+		expect(levelAnswer('self', ASK)).toMatchObject({ level: 'bypass' });
+		expect(levelAnswer('self', { tool: 'screenshot' })).toBe(null);
+		setAssistantSafety('all', false);
+		expect(levelAnswer('self', { tool: 'screenshot' })).toMatchObject({ level: 'bypass' });
+		// the Assistant has no credits row: a hand-over question is never its own, and never answered for it
+		expect(assistantSafetyOf().credits).toBe(true);
+		expect(levelAnswer('self', { tool: 'show.assistant' })).toBe(null);
+		expect(setAssistantSafety('credits', false)).toBe(false);
+	});
+	it('the Assistant\'s level is not an outside app\'s, and an outside app\'s is not the Assistant\'s', () => {
+		setAssistantLevel('bypass', 'always');
+		expect(levelAnswer(OWNER, { tool: 'show' })).toBe(null);
+		expect(levelAnswer('connector:x', { tool: 'show', who: 'Assistant' })).toBe(null);
+		trustLevelResetForTest(() => now);
+		setTrustLevel('Claude', 'bypass', 'always');
+		setTrustLevel('assistant', 'bypass', 'always');
+		expect(levelAnswer('self', { tool: 'show' })).toBe(null);
+	});
+	it('never on an agent page (an invited agent\'s calls are owner self there too)', () => {
+		setAssistantLevel('bypass', 'always');
+		safeStorage.setItem('agentApi', '1');
+		try {
+			expect(levelAnswer('self', { tool: 'show' })).toBe(null);
+		} finally {
+			safeStorage.removeItem('agentApi');
+		}
+		expect(levelAnswer('self', { tool: 'show' })).toMatchObject({ level: 'bypass' });
+	});
+	it('never while an outside app\'s call runs (a connector path that lost its owner reads as self)', () => {
+		setAssistantLevel('bypass', 'always');
+		setTrustConnectorBusy(() => true);
+		try {
+			expect(levelAnswer('self', { tool: 'show' })).toBe(null);
+		} finally {
+			setTrustConnectorBusy(() => false);
+		}
+		expect(levelAnswer('self', { tool: 'show' })).toMatchObject({ level: 'bypass' });
+	});
+	it('durations: this session is page memory; 1 hour runs out; permanent is stored; corrupt reads Ask', () => {
+		setAssistantLevel('all', 'session');
+		expect(safeStorage.getItem(TRUST_ASSISTANT_KEY)).toBeNull();
+		expect(get(assistantTrust)).toMatchObject({ level: 'all', session: true });
+		setAssistantLevel('bypass', 'hour');
+		expect(JSON.parse(safeStorage.getItem(TRUST_ASSISTANT_KEY))).toEqual({ level: 'bypass', until: now + TRUST_HOUR_MS });
+		now += TRUST_HOUR_MS + 1;
+		expect(assistantLevelOf()).toBe('ask');
+		setAssistantLevel('bypass', 'always');
+		expect(assistantLevelOf()).toBe('bypass');
+		safeStorage.setItem(TRUST_ASSISTANT_KEY, '{"level":"everything","until":0}');
+		expect(assistantLevelOf()).toBe('ask');
+		safeStorage.setItem(TRUST_ASSISTANT_KEY, 'not json');
+		expect(assistantLevelOf()).toBe('ask');
+		expect(setAssistantLevel('root', 'always')).toBe(false);
+		expect(setAssistantLevel('bypass', 'forever')).toBe(false);
+	});
+	it('at the ask point: a real Assistant question is answered by its level; the Still-asked line under Allow everything', async () => {
+		const q = { summary: 'u', prompt: 'Undo your last change?', choices: [{ label: 'This time', value: 'once' }, { label: 'No', value: 'no', cancel: true }], apply: (v) => ({ ok: true, v }) };
+		expect((await askPerson('play', { z: 1 }, q)).needsConfirm).toBe(true);
+		setAssistantLevel('all', 'session');
+		expect(await askPerson('play', { z: 2 }, q)).toMatchObject({ ok: true, v: 'once', allowedBy: 'Allow everything' });
+		expect((await askPerson('history', { z: 3 }, q)).needsConfirm).toBe(true);
+		const t = get(toastStore).filter((x) => x && String(x.id).startsWith('person-ask-')).pop();
+		expect(t.sub).toContain(TRUST_WORDS.safety.stillAsked);
+		// no Allow everything button on the Assistant's own questions (its level is set in Settings only)
+		expect(t.actions.map((a) => a.label)).not.toContain(TRUST_WORDS.everything);
+		setAssistantLevel('bypass', 'session');
+		expect(await askPerson('history', { z: 4 }, q)).toMatchObject({ v: 'once', allowedBy: 'Bypass' });
 	});
 });

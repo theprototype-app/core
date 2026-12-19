@@ -51,6 +51,7 @@
   import LiveRegions from './components/ui/LiveRegions.svelte';
   import { probeWebGL2, reportNoWebGL } from '$lib/webglSupport.js';
   import { installChunkReload } from '$lib/chunkReload.js';
+  import { installTouchSlider } from '$lib/touchSlider.js';
   import './lib/overloadGuard';
   import './lib/textSelection';
   import { flowPaused } from './stores/flowStore';
@@ -117,6 +118,7 @@
 
   const webglOk = probeWebGL2();
   installChunkReload();
+  onMount(() => installTouchSlider());
 
   onMount(() => {
     startDiagnostics();

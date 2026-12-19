@@ -135,6 +135,7 @@
   import NoWebGLScreen from './components/NoWebGLScreen.svelte'
   import { probeWebGL2, reportNoWebGL } from '$lib/webglSupport.js'
   import { installChunkReload, setReloadGuard } from '$lib/chunkReload.js'
+  import { installTouchSlider } from '$lib/touchSlider.js'
   // 26-G: the frame-freeze half of Stage 4 (the context-loss half is the overlay above)
   import RenderPausedOverlay from './components/RenderPausedOverlay.svelte'
   import './lib/overloadGuard'
@@ -262,6 +263,7 @@ import { startMusicToolbox } from './lib/musicToolbox'
   // Before the markup too: the {#await import()} panels below start loading as it mounts.
   setReloadGuard(isDirty)
   installChunkReload()
+  onMount(() => installTouchSlider()) // one touch rule for every slider (tap on release, sideways drags, vertical scrolls)
 
   // node graph animations keep running even when the flow drawer is closed
   onMount(() => {

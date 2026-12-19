@@ -161,3 +161,9 @@
 .tbx-cmd.mark-crease { box-shadow: inset 0 -2px 0 #ff2bd6; }
 .tbx-cmd.mark-sharp { box-shadow: inset 0 -2px 0 #00b8ff; }
 .tbx-cmd.mark-seam { box-shadow: inset 0 -2px 0 #ff3b30; }
+
+/* One touch rule for every slider ($lib/touchSlider): a vertical swipe on a range scrolls the
+   panel, a sideways one is the slider's. */
+input[type='range'] {
+	touch-action: pan-y;
+}

@@ -13,6 +13,7 @@
 //   6  S2: the host PINGS the table top; create_objects at: {ping: "latest"} stands a lamp ON the table on the
 //      host; a wall ping + align: "surface" backs a painting onto the wall
 //   7  the host's A8 log has the lines; Undo on the lamp's line takes it away on the host
+//   3b a walk of floor points [x, z] ends on the floor
 //   8  a viewer's page refuses playtest and placement (it may still ping)
 // Run: e2e-slot --dev <tree> 5875 -- node tests/e2e/agent-runtime.test.cjs
 const path = require('path');
@@ -164,6 +165,11 @@ h.run(async () => {
 		for (const g of ['Gem_1', 'Gem_2', 'Gem_3'])
 			await h.eventually(() => onHost(A.page, id[g]), (o) => o && o.visible === false, '3. the host sees ' + g + ' collected', 20000);
 		await h.eventually(() => onHost(A.page, id.Door), (o) => o && o.visible === false, '3. R10: the button hid the Door it names (on the host)', 20000);
+		// gaps-hud-play (G1): a floor point [x, z] stands on the floor there
+		const pt2 = json(await call(B.client, 'playtest', { steps: [{ walk: [[-3, 1], [-3, 3]] }, { wait: 0.3 }] }));
+		h.check(!pt2.error, '3b. playtest takes floor points [x, z]: ' + short(pt2.error ?? pt2.steps));
+		const at = (pt2.steps ?? []).find((st) => st.did === 'walked to')?.at;
+		h.check(Array.isArray(at) && at.length === 3 && Math.abs(at[1]) < 0.5 && at[0] === -3 && at[2] === 3, '3b. ... the walk ends ON the floor at [-3, 3]: ' + short(at));
 		const logs = json(await call(B.client, 'logs', { count: 5 }));
 		h.check(Array.isArray(logs.lines), '3. logs answers its lines: ' + short(logs).slice(0, 80));
 

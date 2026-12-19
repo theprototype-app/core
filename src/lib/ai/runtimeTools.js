@@ -334,6 +334,21 @@ async function playtest(args) {
 	const camera = /** @type {any} */ (get(globalCamera));
 	if (!camera) return { error: 'The 3D view is not ready yet.' };
 	const [flow, playMode, diag] = await Promise.all([import('$lib/flowRuntime'), import('$lib/playMode'), Promise.resolve(diagnosticEntries)]);
+	// gaps-hud-play (G1): a floor point [x, z] stands on the first surface under it (looked for from 2 m over the
+	// walker's own feet, else from high above; nothing there = the walker's own height)
+	if (plan.steps.some((s) => s.walk?.some((/** @type {any} */ p) => p[1] === null))) {
+		const { surfaceBelow } = await import('$lib/playHere');
+		let feet = camera.position.y - EYE;
+		for (const s of plan.steps) {
+			if (!s.walk) continue;
+			s.walk = s.walk.map((/** @type {any} */ p) => {
+				if (p[1] !== null) return ((feet = p[1]), p);
+				const y = surfaceBelow([p[0], feet + 2, p[2]]) ?? surfaceBelow([p[0], 1e4, p[2]]) ?? feet;
+				feet = y;
+				return [p[0], y, p[2]];
+			});
+		}
+	}
 	// budget: the walks at their speeds plus the waits
 	let from = camera.position.toArray();
 	let seconds = plan.seconds;

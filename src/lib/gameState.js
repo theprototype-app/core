@@ -116,8 +116,9 @@ export function registerGameHistory(fn) {
  * THE ONE way the game state changes. Every caller — a node, the applier, undo, a restore —
  * comes through here, so the four never drift.
  * @param {Partial<GameState>} patch
- * @param {{silent?: boolean, stamp?: number, varsAt?: Record<string, number>}} [opts] `silent` skips history + broadcast
- *   (the applier path: a receiver must never re-broadcast, golden rule 1)
+ * @param {{silent?: boolean, noHistory?: boolean, stamp?: number, varsAt?: Record<string, number>}} [opts] `silent` skips history + broadcast
+ *   (the applier path: a receiver must never re-broadcast, golden rule 1); `noHistory` broadcasts but makes no undo step
+ *   (Play's own fresh run: pressing Play is not an edit)
  * @returns {GameState}
  */
 export function commitGameState(patch, opts = {}) {
@@ -133,7 +134,7 @@ export function commitGameState(patch, opts = {}) {
 	after.varsAt = opts.varsAt ?? stampVars(before, after);
 	gameState.set(after);
 	if (!opts.silent) {
-		if (historyHook) historyHook(before, after);
+		if (historyHook && !opts.noHistory) historyHook(before, after);
 		if (broadcastHook) broadcastHook(after);
 	}
 	return after;
@@ -143,7 +144,7 @@ export function commitGameState(patch, opts = {}) {
  * Move to a state. Entering `playing` re-stamps `startedAt` and bumps the round, which is
  * what makes a round timer and "how long have we been playing" derivable by every peer from
  * the same number — the sceneMusic transport shape.
- * @param {string} state @param {{outcome?: string, round?: number}} [opts]
+ * @param {string} state @param {{outcome?: string, round?: number, noHistory?: boolean}} [opts]
  */
 export function setGameState(state, opts = {}) {
 	const before = get(gameState);
@@ -168,7 +169,7 @@ export function setGameState(state, opts = {}) {
 		// leaving the round entirely closes any live pause span
 		patch.pausedAt = 0;
 	}
-	return commitGameState(patch);
+	return commitGameState(patch, opts.noHistory ? { noHistory: true } : {});
 }
 
 /** Seconds since the current round started, off the shared stamp so every peer agrees.

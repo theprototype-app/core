@@ -87,6 +87,7 @@ import {
 } from './charController';
 import { playViewSettings } from './playViewSettings.js'; // 92-input GC4 (a leaf)
 import { gameFeelActive } from './gameFeel'; // 78 F10: a leaf (sceneStore + svelte/store)
+import { scenePhysicsState_ } from './scenePhysics'; // gaps-hud-play: the title screen rule (already in boot)
 // 78 F2/F3/F8: the pure halves of On Hover, Hover Animate and Toggle Animation (a leaf)
 import { hoverEnvelope, ringLength, OVER_WINDOW, doorApply, doorPoseAt, poseIndexOf } from './hoverCore.js';
 import { playGameSound, isGameSound } from './gameSfx';
@@ -2606,6 +2607,7 @@ const playEdgeSeen = { me: /** @type {boolean | null} */ (null), session: /** @t
 function updatePlayEdgeNodes(_time, _ctx) {
 	const me = get(isLocked) === true;
 	const session = me || !!presenceRef?.anyonePlaying?.();
+	freshRunEdges(me, session);
 	/** @type {[('me' | 'session'), boolean][]} */
 	const now = [
 		['me', me],
@@ -2622,6 +2624,73 @@ function updatePlayEdgeNodes(_time, _ctx) {
 			applyNodeTrigger(node.id, logicNow(), false);
 		}
 	}
+}
+
+// --- gaps-hud-play (G1): A FRESH RUN EACH PLAY -------------------------------------------------
+// Plain Play changed no game state, so a scene with no Start button or round node never reached
+// `playing`: a HUD screen shown while playing stayed hidden, and the kit's pickups and score kept what
+// the last Play left (a second Play opened at 5 / 5 with the gems gone). Now, in a scene with a
+// "playing" HUD screen or kit pickup / score nodes, the person who starts the session's Play starts a
+// run: the game goes to `playing` (a fresh core round, no undo step, so `perRound` Latch / Once nodes
+// reset as in any round) and the kit's pickups and score reset. The last one out of Play puts the game
+// back on the menu. A scene that drives its own game (a menu screen, a title screen, a Set Game State
+// or round node, a behaviour that starts rounds) is left exactly as it was. A Latch without "reset
+// each round" keeps its state, as it does across any round (21-F2).
+const DRIVES_GAME_CODE = /\bround\.(start|restart)\b|\bgame\.set\b|setGameState|autoReset/;
+/** the graph the two answers below were computed for */
+let freshRunGraph = /** @type {any[] | null} */ (null);
+let graphDrivesGame = false;
+let graphWantsRun = false;
+/** THIS peer started the run: the game state before it, to put back when Play ends @type {{round: number} | null} */
+let freshRunStarted = null;
+let freshSessionSeen = /** @type {boolean | null} */ (null);
+
+/** should this scene get a fresh run on Play? (exported for the units and the playtest answer) @returns {boolean} */
+export function sceneWantsFreshRun() {
+	if (nodes !== freshRunGraph) {
+		freshRunGraph = nodes;
+		graphDrivesGame = nodes.some(
+			(n) =>
+				n.type === 'setgamestate' ||
+				String(n.type).startsWith('kit-round-') ||
+				String(n.type).startsWith('kit-levels-') ||
+				((n.type === 'behaviour' || n.type === 'script') && DRIVES_GAME_CODE.test(JSON.stringify(n.data ?? {})))
+		);
+		graphWantsRun = nodes.some((n) => String(n.type).startsWith('kit-pickups-') || String(n.type).startsWith('kit-score-'));
+	}
+	if (graphDrivesGame) return false;
+	const title = /** @type {any} */ (get(scenePhysicsState_))?.play?.menus?.title;
+	if (title && typeof title === 'object' && title.on !== false) return false;
+	let playingScreen = false;
+	for (const doc of Object.values(get(hudDocs) ?? {}))
+		for (const screen of /** @type {any} */ (doc)?.screens ?? []) {
+			if (screen?.showWhile === 'menu') return false;
+			if (screen?.showWhile === 'playing') playingScreen = true;
+		}
+	return graphWantsRun || playingScreen;
+}
+
+/** @param {boolean} me this peer plays @param {boolean} session anyone here plays */
+function freshRunEdges(me, session) {
+	const before = freshSessionSeen;
+	freshSessionSeen = session;
+	const game = get(gameState);
+	if (before === false && session && me && (game.state === 'menu' || game.state === 'over') && sceneWantsFreshRun()) {
+		freshRunStarted = { round: game.round ?? 0 };
+		setGameState('playing', { noHistory: true });
+		kit.impls.pickups?.resetPickups?.();
+		kit.impls.score?.reset?.();
+	} else if (before === true && !session && freshRunStarted) {
+		const back = freshRunStarted;
+		freshRunStarted = null;
+		const now = get(gameState);
+		if (now.state === 'playing' || now.state === 'paused') commitGameState({ state: 'menu', startedAt: 0, pausedAt: 0, pausedMs: 0, outcome: '', round: back.round }, { noHistory: true });
+	}
+}
+
+/** test view @returns {{started: boolean, wants: boolean}} */
+export function freshRunState() {
+	return { started: !!freshRunStarted, wants: sceneWantsFreshRun() };
 }
 
 /** A late joiner arrives with the state ALREADY set, so there is no transition to react

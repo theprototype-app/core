@@ -149,3 +149,27 @@ describe('applyGameVarOp across two writers (peers that disagree about the autho
 		expect(mergeGameState(st({ changedAt: 1 }), st({ changedAt: 2, varOps: many })).varOps).toHaveLength(GAMEVAR_RID_SHARED);
 	});
 });
+
+describe('gaps-hud-play: noHistory', () => {
+	it('setGameState with noHistory broadcasts but makes no undo step', async () => {
+		const { registerGameHistory, registerGameBroadcast, setGameState } = await import('../../src/lib/gameState.js');
+		const history = [];
+		const sent = [];
+		const offH = registerGameHistory((b, a) => history.push([b, a]));
+		const offB = registerGameBroadcast((a) => sent.push(a));
+		try {
+			commitGameState({ state: 'menu' });
+			history.length = 0;
+			sent.length = 0;
+			setGameState('playing', { noHistory: true });
+			expect(get(gameState).state).toBe('playing');
+			expect(history.length).toBe(0);
+			expect(sent.length).toBe(1);
+			setGameState('menu');
+			expect(history.length).toBe(1);
+		} finally {
+			offH?.();
+			offB?.();
+		}
+	});
+});

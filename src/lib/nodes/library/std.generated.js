@@ -175,5 +175,37 @@ export const STD_GAME_MODULES = [
 			const all = wired.length > 0 && count === wired.length;
 			return { count, score: count * (Number.isFinite(points) ? points : 1) + add, left: wired.length - count, all, done: all };
 		}
+	},
+	{
+		use: "std/whentrue@1.0.0",
+		code: "export default node({\n\tlib: \"std/whentrue\",\n\tversion: \"1.0.0\",\n\tname: \"When True\",\n\tdoc: \"Turns a true / false value into pulses: on fires at the moment the value turns true (a number counts when it is above 0), off at the moment it turns false. Put it between a Proximity or a Compare and anything that needs an event.\",\n\tinputs: {\n\t\tvalue: { id: \"value\", type: \"any\" }\n\t},\n\toutputs: {\n\t\ton: { id: \"on\", type: \"event\" },\n\t\toff: { id: \"off\", type: \"event\" }\n\t},\n\teval(inputs, params) {\n\t\tconst high = inputs.value === true || (typeof inputs.value === 'number' && inputs.value > 0);\n\t\treturn { on: high, off: !high };\n\t}\n});\n",
+		native(inputs, params) {
+			const high = inputs.value === true || (typeof inputs.value === 'number' && inputs.value > 0);
+			return { on: high, off: !high };
+		}
+	},
+	{
+		use: "std/objectives@1.0.0",
+		code: "export default node({\n\tlib: \"std/objectives\",\n\tversion: \"1.0.0\",\n\tname: \"Objectives\",\n\tdoc: \"A list of steps to finish in any order. Each step input remembers a pulse until a reset pulse, the same on every device (a wired true / false value counts while it is true). Gives a true / false per step, how many are done and how many are left, all when every wired step is done, and a done pulse at the moment the last one is.\",\n\tinputs: {\n\t\tstep1: { id: \"step1\", type: \"any\" },\n\t\tstep2: { id: \"step2\", type: \"any\" },\n\t\tstep3: { id: \"step3\", type: \"any\" },\n\t\tstep4: { id: \"step4\", type: \"any\" },\n\t\tstep5: { id: \"step5\", type: \"any\" },\n\t\tstep6: { id: \"step6\", type: \"any\" },\n\t\tstep7: { id: \"step7\", type: \"any\" },\n\t\tstep8: { id: \"step8\", type: \"any\" },\n\t\treset: { id: \"reset\", type: \"event\" }\n\t},\n\toutputs: {\n\t\tdone1: { id: \"done1\", type: \"boolean\" },\n\t\tdone2: { id: \"done2\", type: \"boolean\" },\n\t\tdone3: { id: \"done3\", type: \"boolean\" },\n\t\tdone4: { id: \"done4\", type: \"boolean\" },\n\t\tdone5: { id: \"done5\", type: \"boolean\" },\n\t\tdone6: { id: \"done6\", type: \"boolean\" },\n\t\tdone7: { id: \"done7\", type: \"boolean\" },\n\t\tdone8: { id: \"done8\", type: \"boolean\" },\n\t\tcount: { id: \"count\", type: \"number\" },\n\t\tleft: { id: \"left\", type: \"number\" },\n\t\tall: { id: \"all\", type: \"boolean\" },\n\t\tdone: { id: \"done\", type: \"event\" }\n\t},\n\teval(inputs, params, { api }) {\n\t\t// a step is done when its newest pulse is newer than the newest reset pulse (a reset in the same instant wins),\n\t\t// or while the value wired into it is true. A step with no wire reads undefined and is not counted.\n\t\tconst since = (a, b) => { let d = a - b; if (d > 43200) d -= 86400; else if (d < -43200) d += 86400; return d; };\n\t\tconst reset = api.stamp('reset');\n\t\tconst out = {};\n\t\tlet total = 0;\n\t\tlet count = 0;\n\t\tfor (let n = 1; n <= 8; n++) {\n\t\t\tconst value = inputs['step' + n];\n\t\t\tconst at = api.stamp('step' + n);\n\t\t\tconst done = value === true || (typeof at === 'number' && !(typeof reset === 'number' && since(reset, at) >= 0));\n\t\t\tout['done' + n] = done;\n\t\t\tif (value === undefined || value === null) continue;\n\t\t\ttotal++;\n\t\t\tif (done) count++;\n\t\t}\n\t\tconst all = total > 0 && count === total;\n\t\treturn { ...out, count, left: total - count, all, done: all };\n\t}\n});\n",
+		native(inputs, params, { api }) {
+			// a step is done when its newest pulse is newer than the newest reset pulse (a reset in the same instant wins),
+			// or while the value wired into it is true. A step with no wire reads undefined and is not counted.
+			const since = (a, b) => { let d = a - b; if (d > 43200) d -= 86400; else if (d < -43200) d += 86400; return d; };
+			const reset = api.stamp('reset');
+			const out = {};
+			let total = 0;
+			let count = 0;
+			for (let n = 1; n <= 8; n++) {
+				const value = inputs['step' + n];
+				const at = api.stamp('step' + n);
+				const done = value === true || (typeof at === 'number' && !(typeof reset === 'number' && since(reset, at) >= 0));
+				out['done' + n] = done;
+				if (value === undefined || value === null) continue;
+				total++;
+				if (done) count++;
+			}
+			const all = total > 0 && count === total;
+			return { ...out, count, left: total - count, all, done: all };
+		}
 	}
 ];

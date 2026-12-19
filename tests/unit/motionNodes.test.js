@@ -3,7 +3,7 @@
 // torque-capped drive) and Float Along Flow (a pure function of base, path and time).
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { rotorAngle, applyRotor, applyFlowFloat, resetMotionNodes } from '../../src/lib/sim/motionNodes.js';
+import { rotorAngle, applyRotor, applyFlowFloat, resetMotionNodes, turntableAsRotor } from '../../src/lib/sim/motionNodes.js';
 import { stampFlowPath, flowPathGeometry } from '../../src/lib/sim/flowPathObject.js';
 
 const base = (o) => ({ pos: o.position.toArray(), rot: [o.rotation.x, o.rotation.y, o.rotation.z], scale: o.scale.toArray() });
@@ -84,6 +84,20 @@ describe('Rotate / Motor', () => {
 		const quiet = [];
 		applyRotor(o, b, { axis: 'z', rpm: 30, torque: 10 }, 5, { suspended: true, physics: { ...physics, isInitiator: () => false, applyTorqueImpulse: (u, j) => quiet.push(j) }, pivot: null, key: 'q', now: 0 });
 		expect(quiet.length).toBe(0);
+	});
+});
+
+describe('gaps-logic-nodes: Turntable', () => {
+	it('is a rotor said in seconds per turn: up axis, eased in, reverse flips it', () => {
+		expect(turntableAsRotor({})).toEqual({ axis: 'y', rpm: 7.5, spinUp: 1, torque: 50, on: undefined });
+		expect(turntableAsRotor({ seconds: 12, reverse: true, ease: 0, axis: 'z', on: false })).toEqual({ axis: 'z', rpm: -5, spinUp: 0, torque: 50, on: false });
+		// a bad time falls back to 8 s, never a division by zero
+		for (const seconds of [0, -3, 'x', NaN]) expect(turntableAsRotor({ seconds }).rpm).toBe(7.5);
+	});
+	it('one full turn takes `seconds` once at speed', () => {
+		const r = turntableAsRotor({ seconds: 10, ease: 0 });
+		expect(rotorAngle(r.rpm, r.spinUp, 10)).toBeCloseTo(Math.PI * 2, 6);
+		expect(rotorAngle(r.rpm, r.spinUp, 2.5)).toBeCloseTo(Math.PI / 2, 6);
 	});
 });
 

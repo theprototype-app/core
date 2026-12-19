@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { handleProblem, knownInputs, knownMapOutputs, edgeHandleProblems } from '../../src/lib/ai/edgeHandles.js';
+import { handleProblem, knownInputs, knownMapOutputs, edgeHandleProblems, edgeTypeProblem, isMainOutputAlias } from '../../src/lib/ai/edgeHandles.js';
 
 // 55 (41's voice-Claude finding): create_flow_nodes accepted any fromHandle/toHandle, so a wrong name made
 // a wire that did nothing. A bad handle is now an error naming the valid ones.
@@ -22,6 +22,30 @@ describe('edge handles', () => {
 		// `a.out -> b.in` is how graph text spells a plain output: the runtime ignores sourceHandle there
 		expect(edgeHandleProblems(node('onclick'), node('counter'), 'out', 'pulse')).toEqual([]);
 		expect(edgeHandleProblems(node('onclick'), node('counter'), undefined, undefined)).toEqual([]);
+	});
+	it('gaps-logic-nodes: .out / .event name the MAIN output of a node that also has named outputs', () => {
+		for (const type of ['onenter', 'onexit', 'onimpact']) {
+			expect(knownMapOutputs(node(type)), type).toEqual(['other']);
+			for (const alias of ['out', 'event', 'main']) {
+				expect(isMainOutputAlias(node(type), alias), type + '.' + alias).toBe(true);
+				expect(edgeHandleProblems(node(type), node('once'), alias, 'trigger')).toEqual([]);
+			}
+			expect(isMainOutputAlias(node(type), 'other')).toBe(false);
+			// a wrong name is still refused, and the answer now names the main output too
+			expect(edgeHandleProblems(node(type), node('once'), 'nope', 'trigger')[0]).toMatch(/its outputs: out \(the main event output\), other/);
+		}
+		// no main output behind the names: nothing to alias
+		expect(isMainOutputAlias(node('script', { outputs: [{ name: 'a', type: 'number' }] }), 'out')).toBe(false);
+		// a plain node needs no alias (its sourceHandle is ignored anyway)
+		expect(isMainOutputAlias(node('onclick'), 'out')).toBe(false);
+	});
+	it('gaps-logic-nodes: the value-into-event refusal names real node types', () => {
+		const text = edgeTypeProblem(node('proximity'), node('once'), undefined, 'trigger')?.refuse ?? '';
+		expect(text).toMatch(/std\/whentrue/);
+		expect(text).toMatch(/onarea/);
+		expect(text).not.toMatch(/On Enter\b/);
+		// On Enter Area is an event: it wires straight in
+		expect(edgeTypeProblem(node('onarea'), node('once'), undefined, 'trigger')).toBe(null);
 	});
 	it('data-declared sockets: script, variadic, switcher', () => {
 		const script = node('script', { inputs: [{ name: 'speed', type: 'number' }], outputs: [{ name: 'out2', type: 'number' }] });

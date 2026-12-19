@@ -43,7 +43,7 @@ import { importLibraryNodeNow, shareLibrary, updateLibrary } from '$lib/nodes/li
 import { searchPalette } from '$lib/nodes/library/paletteSearch.js';
 import { INPUT_LETTERS } from '$lib/variadicNodes.js'; // LIB-05
 import { pruneScriptEdges } from '$lib/scriptSockets';
-import { edgeHandleProblems, edgeTypeProblem, knownInputs, knownMapOutputs } from './edgeHandles.js';
+import { edgeHandleProblems, edgeTypeProblem, isMainOutputAlias, knownInputs, knownMapOutputs } from './edgeHandles.js';
 import { lockSkip } from './lockNote.js';
 import { activeAiConfig } from './providers.js';
 import { matchNodeType } from './nodeTypeMatch.js';
@@ -741,8 +741,10 @@ export function createFlowNodesTool(args, opts) {
 				);
 				continue;
 			}
-			const sourceHandle = typeof e?.fromHandle === 'string' && e.fromHandle ? e.fromHandle : undefined;
+			let sourceHandle = typeof e?.fromHandle === 'string' && e.fromHandle ? e.fromHandle : undefined;
 			const targetHandle = typeof e?.toHandle === 'string' && e.toHandle ? e.toHandle : undefined;
+			// gaps-logic-nodes: `enter.out` / `enter.event` on a node with named outputs = its main output (no handle)
+			if (isMainOutputAlias(graphNodes.find((/** @type {any} */ n) => n.id === source), sourceHandle)) sourceHandle = undefined;
 			// 55 (41's voice-Claude finding): a handle the node does not have made a wire that did nothing
 			const bad = edgeHandleProblems(
 				graphNodes.find((/** @type {any} */ n) => n.id === source),

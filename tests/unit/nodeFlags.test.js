@@ -13,7 +13,7 @@ import { FOLD_MATH, FOLD_GATE } from '../../src/lib/variadicNodes.js';
 /** flag -> the hand-kept list as it read before the move */
 const PINNED = {
 	constraintEffect: ['constraintweight', 'constrainttarget', 'jointtarget'],
-	poseFree: ['setcolor', 'setuniform', 'constraintweight', 'constrainttarget', 'walkonlegs', 'deviceparam', 'notetrigger', 'rotor', 'lightswitch', 'lightintensity', 'lightcycle', 'windsway', 'waterflow', 'highlight', 'jointtarget'],
+	poseFree: ['setcolor', 'setuniform', 'constraintweight', 'constrainttarget', 'walkonlegs', 'deviceparam', 'notetrigger', 'rotor', 'turntable', 'lightswitch', 'lightintensity', 'lightcycle', 'windsway', 'waterflow', 'highlight', 'jointtarget'],
 	directTarget: ['setcolor', 'visibility', 'spin', 'oscillate', 'moveto', 'rotateto', 'scaleto', 'lightswitch', 'lightintensity', 'lightcycle', 'windsway', 'waterflow', 'ambientanimal', 'grabbable', 'highlight', 'pressbutton', 'sitspot'],
 	tween: ['moveto', 'rotateto', 'scaleto'],
 	toggleTween: ['moveto', 'rotateto', 'scaleto', 'lightswitch'],

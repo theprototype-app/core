@@ -126,7 +126,7 @@ import { animateInEditor, EDITOR_MOTION_TYPES } from './editorMotion'; // 78 F6:
 import { publishLiveStates, liveStatesWanted } from './nodeLiveState'; // 78 F7: a leaf
 import { noteCheck, lastCheck, whyCardLine, whySentence, WHY_TYPES } from './triggerWhy.js'; // 78 F26: a leaf
 import { applyPatrolOnPath, pathPreviewHeld } from './path/pathRuntime.js'; // 78 F4: a three leaf
-import { applyRotor, applyFlowFloat } from './sim/motionNodes.js'; // 36-fb F25/F24 (a three leaf)
+import { applyRotor, applyFlowFloat, turntableAsRotor } from './sim/motionNodes.js'; // 36-fb F25/F24 (a three leaf)
 // 85 N1/N2/N4: Oscillate, the tweens and the light nodes (three leaves over a pure core)
 import { applyOscillate, applyTween, tweenPosition, noteTweenRead, tickTweenNodes } from './motion/tweenNodes.js';
 import { applyLightSwitch, applyLightIntensity, applyLightCycle, pruneLightNodes } from './motion/lightNodes.js';
@@ -1292,7 +1292,10 @@ function updateTouchPickupNodes(time, ctx) {
 	for (const node of nodes) {
 		if (node.type !== 'kit-pickups-collect') continue;
 		const d = resolveInputs(node, nodes, edges, time, ctx);
-		if (d.touch === false || d.touch === 0 || d.touch === 'false') continue;
+		// gaps-logic-nodes: a goal pickup is registered even with touch off (the registry is where "goal" lives)
+		const goal = d.goal === true || d.goal === 1 || d.goal === 'true';
+		const touch = !(d.touch === false || d.touch === 0 || d.touch === 'false');
+		if (!touch && !goal) continue;
 		const wired = typeof d.pickup === 'string' && d.pickup && d.pickup !== '-None-' ? d.pickup : null;
 		const owner = node.__graph && node.__graph !== SCENE_GRAPH ? node.__graph : null;
 		const id = wired ?? owner;
@@ -1300,11 +1303,11 @@ function updateTouchPickupNodes(time, ctx) {
 		seen.add(node.id);
 		const score = Number.isFinite(Number(d.score)) ? Number(d.score) : 1;
 		const respawn = Math.max(0, Number(d.respawn) || 0);
-		const sig = id + '|' + score + '|' + respawn;
+		const sig = id + '|' + score + '|' + respawn + (goal ? '|goal' : '') + (touch ? '' : '|wire');
 		const held = touchRegistrations.get(node.id);
 		if (held && held.sig === sig && live.has(id)) continue;
 		held?.off();
-		touchRegistrations.set(node.id, { sig, id, off: pickups.register({ id, score, respawn }) });
+		touchRegistrations.set(node.id, { sig, id, off: pickups.register({ id, score, respawn, ...(goal ? { goal: true } : {}), ...(touch ? {} : { touch: false }) }) });
 	}
 	for (const [nodeId, held] of touchRegistrations) {
 		if (seen.has(nodeId)) continue;
@@ -2693,6 +2696,49 @@ export function freshRunState() {
 	return { started: !!freshRunStarted, wants: sceneWantsFreshRun() };
 }
 
+/** gaps-logic-nodes: each On Enter Area's last reading and, for `once`, the stamp its log entry held when this
+ * Play began (a different stamp since = it fired, here or on another device). LOCAL, rebuilt from the graph.
+ * @type {Map<string, {inside: boolean, base: number | null | undefined}>} */
+const areaSeen = new Map();
+
+/**
+ * gaps-logic-nodes: ON ENTER AREA. Proximity's reading (the node's own data, read as a Proximity) turned true
+ * = one pulse. `to: player` is THIS device's player, so the device that walked in stamps the node and the
+ * pulse is shared like a click (perPlayer keeps it local); `to: object` is a pure reading of replicated
+ * poses, so every device sees the same edge and nothing is sent (the Delay rule). The first reading of an
+ * object pair only seeds; a player who starts Play inside the area does fire (that IS walking in).
+ * `once` = the first time in each Play. Costs one loop over the nodes while no such node exists.
+ * @param {number} time @param {any} ctx
+ */
+function updateAreaNodes(time, ctx) {
+	const playing = gameFeelActive();
+	let any = false;
+	for (const node of nodes) {
+		if (node.type !== 'onarea') continue;
+		any = true;
+		const player = (node.data?.to ?? 'player') === 'player';
+		const inside = !!evalNodeBody({ ...node, type: 'proximity', data: { ...node.data, to: player ? 'player' : 'object' } }, nodes, edges, time, new Set(), ctx);
+		const entry = ctx?.triggers?.[node.id];
+		const stamp = typeof entry?.lastT === 'number' ? entry.lastT : null;
+		const seen = areaSeen.get(node.id);
+		if (!seen) {
+			areaSeen.set(node.id, { inside: player ? false : inside, base: playing ? stamp : undefined });
+			if (!player || !inside) continue;
+		}
+		const state = /** @type {{inside: boolean, base: number | null | undefined}} */ (areaSeen.get(node.id));
+		if (!playing) state.base = undefined;
+		else if (state.base === undefined) state.base = stamp;
+		const was = state.inside;
+		state.inside = inside;
+		if (was || !inside) continue;
+		const once = node.data?.once === true || node.data?.once === 1 || node.data?.once === 'true';
+		if (once && playing && stamp !== state.base) continue;
+		applyNodeTrigger(node.id, syncedNow(), player ? replicatesPulse(node) : false);
+	}
+	if (!any && !areaSeen.size) return;
+	for (const id of [...areaSeen.keys()]) if (!nodes.some((/** @type {any} */ n) => n.id === id)) areaSeen.delete(id);
+}
+
 /** A late joiner arrives with the state ALREADY set, so there is no transition to react
  * to — this is the one-shot catch-up the `gamestart` node needs to work for them too.
  * Called once the graph and the game state have both landed. */
@@ -3689,6 +3735,7 @@ export const valueTypes = [
 	// 21-D6 the game shell
 	'ongamestate', 'getvariable', 'gametime',
 	'onplaystart', 'onplaystop', // 78 F13: Play began / ended (session or me)
+	'onarea', // gaps-logic-nodes: came within a radius (the Proximity reading, as an event)
 	'storedvalue', // 30 P4: what Store Value saved on this device
 	'onpageevent', // 102b-embed: the embedding page fired a public event (a handle map: __default pulse + value)
 	'gamevalue', // 102b-hud: a game value as words (a handle map: __default text + value/max)
@@ -5675,8 +5722,9 @@ function applyAnimation(object, base, anim, time, ctx) {
 		return;
 	}
 	// 36-fb F25/F24: the water machinery (sim/motionNodes.js, a leaf)
-	if (anim.type === 'rotor') {
-		applyRotor(object, base, data, time, {
+	if (anim.type === 'rotor' || anim.type === 'turntable') {
+		// gaps-logic-nodes: a turntable is a rotor in seconds per turn
+		applyRotor(object, base, anim.type === 'turntable' ? turntableAsRotor(data) : data, time, {
 			suspended: suspended.has(object.uuid),
 			physics: physicsRef,
 			pivot: originOffsetOf(object) ? originPivotOf(object, base).clone() : null,
@@ -6720,6 +6768,7 @@ function runTick(now) {
 	// the same replicated trigger stamps, so every peer takes the same decisions.
 	updateGameNodes(time, ctx);
 	updatePlayEdgeNodes(time, ctx); // 78 F13: On Play start / stop
+	if (!paused) updateAreaNodes(time, ctx); // gaps-logic-nodes: On Enter Area
 	if (!paused) updateJointReached(); // 65-servo: a servo finished its move (derived on every peer)
 	updateDialogueNodes(time, ctx); // 92-dialogue GC6 (lazy)
 	hoverTargetUuids(); // 78 F2: cached on the graph; starts the hover input the first time one is watched

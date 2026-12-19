@@ -25,6 +25,7 @@ export const EDITOR_MOTION_TYPES = new Set([
 	'blink',
 	'pathpatrol',
 	'rotor',
+	'turntable',
 	'flowfloat',
 	'followpath',
 	'wander',

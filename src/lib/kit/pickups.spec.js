@@ -19,7 +19,9 @@ export default {
 			// before this has no key and keeps showing (legacy false: no shipped scene changes)
 			nodeArgs: [
 				{ key: 'touch', type: 'boolean', default: true, label: 'Collect on touch' },
-				{ key: 'hide', type: 'boolean', default: true, legacy: false, label: 'Hide when collected' }
+				{ key: 'hide', type: 'boolean', default: true, legacy: false, label: 'Hide when collected' },
+				// gaps-logic-nodes: the pickup that ends the level; it pulses "On goal pickup taken", not "On pickup"
+				{ key: 'goal', type: 'boolean', default: false, label: 'Goal pickup' }
 			],
 			authority: true
 		},
@@ -29,6 +31,7 @@ export default {
 		{ name: 'left', kind: 'value', label: 'Pickups left', vtype: 'number', doc: 'How many registered pickups are still there to take.', args: [] },
 		{ name: 'collected', kind: 'event', label: 'On pickup', doc: 'Pulses when any pickup is taken.', args: [] },
 		{ name: 'respawned', kind: 'event', label: 'On pickup back', doc: 'Pulses when a taken pickup comes back.', args: [] },
-		{ name: 'allCollected', kind: 'event', label: 'On all pickups taken', doc: 'Pulses when the last registered pickup is taken (a "collect them all" win).', args: [] }
+		{ name: 'allCollected', kind: 'event', label: 'On all pickups taken', doc: 'Pulses when the last registered pickup is taken (a "collect them all" win). Goal pickups are not counted.', args: [] },
+		{ name: 'goalCollected', kind: 'event', label: 'On goal pickup taken', doc: 'Pulses when a pickup marked "Goal pickup" is taken (the flag, the key, the exit). A goal pickup does not pulse "On pickup" and is not counted in "Pickups left" or "On all pickups taken", so it can share a scene with coins.', args: [] }
 	]
 };

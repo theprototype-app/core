@@ -97,6 +97,25 @@ export default {
 			flags: ['directTarget'],
 			card: 'AnimationNode'
 		},
+		// gaps-logic-nodes: the product-shot spin, said in seconds per turn (a rotor underneath: local axis,
+		// the object's origin as the pivot, an ease-in from rest)
+		{
+			type: 'turntable',
+			label: 'Turntable',
+			defaults: { seconds: 8, reverse: false, ease: 1, axis: 'y', on: true },
+			inputs: ['on'],
+			inputLabels: { on: 'on: wire a boolean (off rests at its pose)' },
+			params: [
+				{ key: 'seconds', kind: 'range', min: 0.5, max: 120, step: 0.5, doc: 'seconds for one full turn' },
+				{ key: 'reverse', kind: 'toggle', doc: 'turn the other way' },
+				{ key: 'ease', kind: 'range', min: 0, max: 10, step: 0.1, doc: 'seconds to reach full speed from rest' },
+				{ key: 'axis', kind: 'select', options: ['x', 'y', 'z'] }
+			],
+			sockets: { out: 'effect', in: { on: 'boolean' } },
+			aliases: ['orbitdemo', 'showcase', 'productspin', 'carousel'],
+			flags: ['poseFree'], // the rotor's rule: on a dynamic body in a run it drives, it does not pose
+			card: 'AnimationNode'
+		},
 		// 36-fb F25: a real axle — a LOCAL axis (a tilted wheel turns about its own hub), the
 		// object's origin as the pivot, rpm with a spin-up, and on a DYNAMIC body during a run a
 		// torque-limited motor instead (sim/motionNodes.js)

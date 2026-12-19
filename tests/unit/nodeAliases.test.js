@@ -9,6 +9,16 @@ import { matchNodeType } from '../../src/lib/ai/nodeTypeMatch.js';
 const PINNED = {
 	rotate: 'spin',
 	rotation: 'spin',
+	// gaps-logic-nodes
+	orbitdemo: 'turntable',
+	showcase: 'turntable',
+	productspin: 'turntable',
+	carousel: 'turntable',
+	enterarea: 'onarea',
+	onnear: 'onarea',
+	onapproach: 'onarea',
+	walkin: 'onarea',
+	zone: 'onarea',
 	rotator: 'spin',
 	patrol: 'pathpatrol',
 	path: 'pathpatrol',

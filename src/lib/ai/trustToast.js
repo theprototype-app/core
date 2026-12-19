@@ -2,22 +2,30 @@
 // the suggestion toast right after it, and the note a level-answered call returns. A LEAF beside trustLevel.js.
 //
 // Owner's shape: "Allow everything" takes effect at once (no second question): this app, this session, then the open
-// question is answered as allowed once. The toast after it only SUGGESTS Bypass in Settings ▸ AI.
+// question is answered as allowed once. Then the short answer toast (answeredToast), as after every answer.
 
 import { showToastById, settingsOpen, settingsSection, settingsSearchSeed } from '../../stores/appStore.js';
 import { TRUST_WORDS, onceValue, safetyRowOf, rowOn } from './trustLevelCore.js';
-import { allowEverythingFromToast, trustAppOf, heldTrustLevel, trustSafetyOf, perAppOn } from './trustLevel.js';
+import { allowEverythingFromToast, trustAppOf, heldTrustLevel, trustSafetyOf, trustSafetyFold } from './trustLevel.js';
 
-/** Settings ▸ AI, searched to the AI apps card */
-export function openTrustSettings() {
+/** Settings ▸ AI (Permissions is its first section); `safety`: with the Safety fold open @param {boolean} [safety] */
+export function openTrustSettings(safety) {
+	if (safety) trustSafetyFold.set(true);
 	settingsSection.set(/** @type {any} */ ('ai'));
 	settingsSearchSeed.set('');
 	settingsOpen.set(/** @type {any} */ (true));
 }
 
-/** the suggestion after "Allow everything" @param {string} app */
-export function suggestBypass(app) {
-	showToastById('ai-trust-suggest', perAppOn() ? TRUST_WORDS.suggest(app) : TRUST_WORDS.suggestAll, [{ label: 'Settings', action: openTrustSettings }]);
+/** owner mock v7: the short toast after ANY answer to an AI question in this tab: what was chosen, how long it lasts,
+ * and "Change in Settings" (Permissions, Safety open). Never names the badge.
+ * @param {{label: string, value: string, cancel?: boolean}} choice @param {{everything?: boolean, app?: string}} [how] */
+export function answeredToast(choice, how) {
+	const w = TRUST_WORDS.answered;
+	const text = how?.everything ? w.everything : choice?.cancel ? w.no : choice?.value === 'always' ? w.always : choice?.value === 'session' ? w.session : w.once;
+	// a toast that cannot show never stands in the way of the answer itself
+	try {
+		showToastById('ai-trust-answered', text, [{ label: w.link, action: () => openTrustSettings(true) }]);
+	} catch {}
 }
 
 /**
@@ -38,10 +46,11 @@ export function trustToastChoice(owner, tool, choices, answer, who) {
 	if (heldTrustLevel(owner, app) !== 'ask') return null;
 	return {
 		label: TRUST_WORDS.everything,
+		// owner mock v7: no suggestion toast after it; the answer toast says what was set and for how long
 		action: () => {
-			const set = allowEverythingFromToast(owner, app);
+			allowEverythingFromToast(owner, app);
 			answer(value);
-			if (set) suggestBypass(set);
+			answeredToast({ label: TRUST_WORDS.everything, value }, { everything: true, app });
 		}
 	};
 }

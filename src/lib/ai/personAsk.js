@@ -20,7 +20,7 @@ import { askKey, callerOf, ownerOf, questionId } from '../agent/confirmCore.js';
 import { announceAsk } from './askVisible.js';
 import { levelAnswer, stillAskedBySafety } from './trustLevel.js';
 import { TRUST_WORDS } from './trustLevelCore.js';
-import { trustToastChoice, trustNote } from './trustToast.js';
+import { trustToastChoice, trustNote, answeredToast } from './trustToast.js';
 
 /** how long a question stays answerable, ms */
 export const ASK_TTL_MS = 2 * 60 * 1000;
@@ -31,7 +31,7 @@ export const ASK_MAX_WAIT_S = 60;
  * @typedef {{label: string, value: string, cancel?: boolean}} Choice
  * @typedef {{id: string, tool: string, summary: string, choices: Choice[], everything?: () => void, status: 'pending'|'answered'|'expired'|'applied',
  *   value?: string, apply: (value: string) => Promise<any> | any, result?: any, at: number, waiters: (() => void)[], toastId: string, key?: string,
- *   onAnswer?: (value: string) => void, owner: string, drop?: () => void}} Ask `owner`: the identity of the call that asked (a connector call's own connection, else this tab's
+ *   onAnswer?: (value: string) => void, owner: string, drop?: () => void, quiet?: boolean}} Ask `owner`: the identity of the call that asked (a connector call's own connection, else this tab's
  *   assistant): only a call of the same owner reads the answer
  */
 
@@ -86,6 +86,11 @@ function answer(ask, value) {
 	} catch {}
 	debug.answered++;
 	debug.last = { tool: ask.tool, value };
+	// owner mock v7: a short toast says what was chosen and for how long (Allow everything says its own)
+	if (!ask.quiet) {
+		const choice = ask.choices.find((c) => c.value === value);
+		if (choice) answeredToast(choice);
+	}
 	for (const wake of ask.waiters.splice(0)) wake();
 }
 
@@ -215,7 +220,12 @@ export async function askPerson(tool, args, q) {
 	// per ask id) and stays until the press or the ask's own end of life; it used to close after 15 s
 	const buttons = q.choices.map((c) => ({ label: c.label, action: () => answer(ask, c.value) }));
 	// ai-trust-toast: "Allow everything" (this app, this session, then this question as allowed once)
-	const everything = q.present ? null : trustToastChoice(owner, tool, q.choices, (value) => answer(ask, value));
+	const everything = q.present
+		? null
+		: trustToastChoice(owner, tool, q.choices, (value) => {
+				ask.quiet = true;
+				answer(ask, value);
+			});
 	if (everything) {
 		buttons.splice(Math.max(0, buttons.length - 1), 0, everything);
 		ask.everything = everything.action;

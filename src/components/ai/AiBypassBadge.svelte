@@ -22,17 +22,17 @@
 
 	const apps = $derived($trustLevels.filter((r) => r.level === 'bypass').map((r) => r.app));
 	// owner 19 Dec: the in-app Assistant on Bypass is its own entry ("Assistant: bypass"), same switch, same cluster
-	// owner change 19 Dec: one level for every AI (the default) = one entry, "Every AI: bypass"
-	const entries = $derived(
+	// owner words 19 Dec: the badge reads "Bypass on" whoever is on Bypass; its spoken label names them
+	const names = $derived(
 		!$globalTrust.perApp
 			? $globalTrust.level === 'bypass'
-				? [TRUST_WORDS.badge(TRUST_WORDS.permissions.everyAi)]
+				? [TRUST_WORDS.permissions.everyAi]
 				: []
-			: [...(apps.length ? [TRUST_WORDS.badge(apps.join(', '))] : []), ...($assistantTrust.level === 'bypass' ? [TRUST_WORDS.badge(TRUST_WORDS.assistant.name)] : [])]
+			: [...apps, ...($assistantTrust.level === 'bypass' ? [TRUST_WORDS.assistant.name] : [])]
 	);
-	const label = $derived(entries.join(' · '));
+	const label = $derived(names.length ? TRUST_WORDS.badge + ': ' + names.join(', ') : '');
 </script>
 
-{#if entries.length && $trustBadgeShown}
-	<button type="button" id="ai-bypass-badge" class="tp-ui ai-bypass-badge" data-tree-skip title={TRUST_WORDS.badgeTip} aria-label={label + '. ' + TRUST_WORDS.badgeTip} onclick={openTrustSettings}>{label}</button>
+{#if names.length && $trustBadgeShown}
+	<button type="button" id="ai-bypass-badge" class="tp-ui ai-bypass-badge" data-tree-skip title={TRUST_WORDS.badgeTip} aria-label={label + '. ' + TRUST_WORDS.badgeTip} onclick={() => openTrustSettings()}>{TRUST_WORDS.badge}</button>
 {/if}

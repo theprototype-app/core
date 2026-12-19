@@ -188,6 +188,7 @@ export function kitPayload() {
 export function tickKit() {
 	kit.tick();
 	touchPickups();
+	touchRace();
 	for (const fn of tickHooks) fn();
 }
 
@@ -223,6 +224,37 @@ function touchPickups() {
 	if (!camera?.getWorldPosition || !group) return;
 	camera.getWorldPosition(_eye);
 	pickups.touchCheck([_eye.x, _eye.y, _eye.z], (/** @type {string} */ id) => {
+		const object = group.getObjectByProperty('uuid', id);
+		return object ? object.getWorldPosition(_at).toArray() : null;
+	}, undefined, path);
+}
+
+/** gaps G2: kit.race's TOUCH — this player reaching their NEXT gate passes it, and their Play press
+ * starts their clock. Same cadence and the same "only while this peer plays" rule as the pickups. */
+let lastRaceTouch = 0;
+let racePlaying = false;
+const raceTouchPath = walkReader();
+function touchRace() {
+	const race = kit.impls.race?.extra;
+	if (!race || !race.ids().length) {
+		racePlaying = false;
+		return void raceTouchPath();
+	}
+	const now = sessionNow();
+	if (now - lastRaceTouch < 100) return;
+	lastRaceTouch = now;
+	const path = raceTouchPath();
+	const playing = gameFeelActive();
+	if (playing && !racePlaying) race.enter();
+	racePlaying = playing;
+	if (!playing) return;
+	/** @type {any} */
+	const camera = get(globalCamera);
+	/** @type {any} */
+	const group = get(objectsGroup);
+	if (!camera?.getWorldPosition || !group) return;
+	camera.getWorldPosition(_eye);
+	race.touchCheck([_eye.x, _eye.y, _eye.z], (/** @type {string} */ id) => {
 		const object = group.getObjectByProperty('uuid', id);
 		return object ? object.getWorldPosition(_at).toArray() : null;
 	}, undefined, path);

@@ -747,7 +747,7 @@ export const ACTION_BRIEF = freeze({
 	"create_hud": "Give the game a HUD: screens of elements (timer, score text, bar, button, image). Returns every element id: bind live values with create_flow_nodes (hudtext / hudbar / hudtimer, data.element = the id). It draws in Play, not over the editor view.",
 	"edit_hud": "Change a HUD (list it first): updates, remove, screens; duplicate (a panel brings its rows); arrange = align / distribute / equalize.",
 	"select_hud": "The person's HUD Editor on a screen with elements selected (never in Play).",
-	"set_play_camera": "How Play looks: mode first (the player's eyes), third (behind), side (side-scroller), top (top-down) or none (default), with speed, jumpHeight, eyeHeight, fly. openingView: where the editor camera starts (\"here\" = the person's view now).",
+	"set_play_camera": "How Play looks: mode first (the player's eyes), third (behind), side (side-scroller), top (top-down), kart (the player drives: topSpeed m/s, accel, turnRate) or none (default), with speed, jumpHeight, eyeHeight, fly. openingView: where the editor camera starts (\"here\" = the person's view now).",
 	"set_npc": "Make an object an ENEMY (an NPC) in ONE call: it walks the navmesh, patrols, sees the player in a cone (sight), hears (hearing), chases and attacks, then walks back. path = \"new\" makes its loop patrol path around it in this same call (no Path first), a Path object uuid follows that one, \"none\" guards the spot. remove: true makes it an ordinary object again.",
 	"list_sequences": "Read sequences.",
 	"create_sequence": "A whole cutscene in one call; shots = a shot list it plays, style = a sheet.",

@@ -7,6 +7,7 @@ import { dungeonData, slideMove } from './dungeonPlay';
 import { kitPlayRules } from './kit/runtime.js'; // 34 R2: kit.rules' jump height
 import { playerInteractionGroups } from './collisionGroups'; // 36 X5: a leaf
 import { onGroundSlab, GROUND_THICK } from './sim/groundHoles.js'; // a leaf: the live ground's holes
+import { kartStep, kartConfig } from './kartDrive.js'; // a leaf: the drive mode's arcade step
 
 // 21-E6 — THE CHARACTER CONTROLLER, as data a graph can own.
 //
@@ -62,7 +63,7 @@ const KCC_MAX_DT = 1 / 30;
 
 /**
  * @typedef {{mode: 'fly'|'walk', speed: number, jumpHeight: number, eyeHeight: number,
- *   gravity: boolean, sourceNodeId: string, view?: import('./playViewSettings.js').PlayView | null}} CharControl
+ *   gravity: boolean, sourceNodeId: string, drive?: {topSpeed: number, accel: number, turnRate: number} | null, view?: import('./playViewSettings.js').PlayView | null}} CharControl
  */
 
 /** The declared controller, or NULL for "no controller node exists" — which is the
@@ -255,6 +256,8 @@ export function setCharControl(next) {
 		current.eyeHeight === next.eyeHeight &&
 		current.gravity === next.gravity &&
 		current.sourceNodeId === next.sourceNodeId &&
+		// drive mode (the kart): a walker that steers; absent on both = on foot, as before
+		JSON.stringify(current.drive ?? null) === JSON.stringify(next.drive ?? null) &&
 		// 92-input GC4: the play camera (third / side / top); absent on both = first person, as before
 		JSON.stringify(/** @type {any} */ (current).view ?? null) === JSON.stringify(/** @type {any} */ (next).view ?? null)
 	)
@@ -639,6 +642,56 @@ export function tickWalker(rig, settings, dt, desired) {
 	rig.position.copy(_target);
 	return { grounded: moved.grounded, vy: moved.vy, source: moved.source };
 }
+
+/** The kart's speed along its facing, m/s (drive mode). Local, like the walker's fall speed. */
+let kartSpeed = 0;
+/** @returns {number} the kart's speed now, m/s (0 on foot) */
+export function kartSpeedNow() {
+	return kartSpeed;
+}
+/** A respawn or a teleport stops the kart. */
+export function stopKart() {
+	kartSpeed = 0;
+}
+
+/**
+ * One FRAME of drive mode (the kart): the walker's own frame, with the horizontal intent coming from a speed the
+ * gas builds and a facing the steering turns. Ground following, gravity, walls and falls stay the walker's
+ * (tickWalker), cut into <= 0.1 s parts like walkFrame. A wall that eats most of a part's move halves the speed.
+ * @param {any} rig @param {CharControl} ctrl
+ * @param {{gas: number, steer: number}} input each -1..1
+ * @param {number} realDt seconds
+ * @returns {number} the speed after the frame, m/s
+ */
+export function driveFrame(rig, ctrl, input, realDt) {
+	if (!rig) return kartSpeed;
+	const cfg = kartConfig(ctrl?.drive);
+	// a respawn or a teleport since the last frame (the rig is not where the kart left it): start from a stop
+	rig.getWorldPosition(_kartFrom);
+	if (kartSpeed && _kartFrom.distanceTo(_kartTo) > 3) kartSpeed = 0;
+	const parts = Math.max(1, Math.ceil(realDt / 0.1 - 1e-6));
+	for (let i = 0; i < parts; i++) {
+		const dt = realDt / parts;
+		const k = kartStep(kartSpeed, input, cfg, dt);
+		kartSpeed = k.speed;
+		if (k.turn) {
+			_euler.setFromQuaternion(rig.quaternion);
+			_euler.y -= k.turn;
+			rig.quaternion.setFromEuler(_euler);
+		}
+		rig.getWorldQuaternion(_quat);
+		_euler.setFromQuaternion(_quat);
+		const yaw = _euler.y;
+		rig.getWorldPosition(_kartFrom);
+		tickWalker(rig, ctrl, dt, { dx: -Math.sin(yaw) * k.dist, dz: -Math.cos(yaw) * k.dist });
+		rig.getWorldPosition(_kartTo);
+		const went = Math.hypot(_kartTo.x - _kartFrom.x, _kartTo.z - _kartFrom.z);
+		if (Math.abs(k.dist) > 1e-3 && went < Math.abs(k.dist) * 0.5) kartSpeed *= 0.5;
+	}
+	return kartSpeed;
+}
+const _kartFrom = new THREE.Vector3();
+const _kartTo = new THREE.Vector3();
 
 /**
  * One FRAME of the desktop walk (PointerLockControls' walk mode): 92-correct row 4's rule — a long frame (a
@@ -1037,6 +1090,7 @@ export function collideRigStep(rig, before, opts = {}) {
  * over). Drops the capsule too, so the next run rebuilds it against whatever world
  * exists then. */
 export function resetWalker() {
+	kartSpeed = 0;
 	vy = 0;
 	grounded = false;
 	jumpRequested = false;

@@ -184,6 +184,12 @@ describe('scene: spawn, opening view, play camera', () => {
 		expect(scene.planPlayCamera({ mode: 'side-scroller', fly: true }).controller).toMatchObject({ camera: 'side', mode: 'walk' });
 		expect(scene.planPlayCamera({ mode: 'top-down', angle: 70 }).controller).toMatchObject({ camera: 'top', angle: 70 });
 		expect(scene.planPlayCamera({ mode: 'drone' }).error).toBeTruthy();
+		// the kart: a third view on a Character Controller in drive mode; a number out of range is said back
+		expect(scene.planPlayCamera({ mode: 'kart', topSpeed: 20 }).controller).toMatchObject({ camera: 'third', mode: 'drive', topSpeed: 20, jumpHeight: 0 });
+		expect(scene.planPlayCamera({ mode: 'car', topSpeed: 500 })).toMatchObject({ controller: { mode: 'drive', topSpeed: 60 }, warnings: [expect.stringMatching(/topSpeed 500.*1 to 60.*60/)] });
+		expect(scene.planPlayCamera({ mode: 'third', speed: 8 }).warnings).toEqual([expect.stringMatching(/speed 8.*0\.01 to 1/)]);
+		expect(scene.planPlayCamera({ mode: 'third', speed: 0.2 }).warnings).toBeUndefined();
+		expect(scene.planPlayCamera({ mode: 'third', topSpeed: 20 }).controller.topSpeed).toBeUndefined();
 	});
 });
 

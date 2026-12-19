@@ -79,7 +79,7 @@ export const WHAT_CAN_YOU_DO_SCHEMA = {
 			action: { type: 'string', description: 'with tool: one of its actions (set_look "material"); left out = the list of its actions' },
 			recipe: {
 				type: 'string',
-				description: 'a worked build, as tool calls to send: "pause-key", "shared-toggle", "pickup", "once-per-round", "zone-damage", "touch-behaviour", "remembered-state", "library-value" (flow and code), "undo-extrude" (a mesh), "parametric-part" (a part from a recipe); "" lists them'
+				description: 'a worked build, as tool calls to send: "pause-key", "shared-toggle", "pickup", "race", "once-per-round", "zone-damage", "touch-behaviour", "remembered-state", "library-value" (flow and code), "undo-extrude" (a mesh), "parametric-part" (a part from a recipe); "" lists them'
 			}
 		}
 	}

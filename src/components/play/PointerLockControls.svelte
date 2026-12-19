@@ -41,6 +41,7 @@
       effectiveSpeed,
       setJumpRequested,
       walkFrame,
+      driveFrame,
       walkerState,
       collideRigStep,
       pinFloorAt
@@ -304,7 +305,14 @@
           // 92-correct row 4: a long frame (a throttled tab, a busy phone) is cut into <= 0.1 s parts, each the
           // step the walker always took, so the distance is per second at any frame rate and a wall still stops it
           walker.getWorldPosition(walkFrom)
-          walkFrame(walker, ctrl, padWalkInput, speed, realDt)
+          // drive mode (the kart): forward / back is gas and brake, left / right steers; the stick is analogue.
+          // A side / top view steers the same way (the kart turns, the view does not)
+          if (ctrl.drive) {
+            const gas = Math.abs(mY) > 0.01 ? -mY : (moveState.forward ? 1 : 0) - (moveState.backward ? 1 : 0)
+            const steer = Math.abs(mX) > 0.01 ? mX : (moveState.right ? 1 : 0) - (moveState.left ? 1 : 0)
+            driveFrame(walker, ctrl, { gas, steer }, realDt)
+            if (steer) onChange()
+          } else walkFrame(walker, ctrl, padWalkInput, speed, realDt)
           lockPlayPlane(walker)
           // mac-walk-sweep: the touch tests measure the body along this move, not only where it ended
           noteWalk(walkFrom, walker.getWorldPosition(walkTo))

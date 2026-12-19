@@ -184,9 +184,11 @@ h.run(async () => {
 	const rows = await E(A, () => {
 		const s = /** @type {any} */ (window).__tp.test.v1;
 		const spec = s.nodeCatalog.findNodeSpec('charcontroller');
-		return spec.params.filter((/** @type {any} */ p) => p.showIf).map((/** @type {any} */ p) => p.key + ':' + p.showIf.camera.join('/'));
+		// a row may depend on another field than the view (the kart's rows show for mode drive)
+		return spec.params.filter((/** @type {any} */ p) => p.showIf).map((/** @type {any} */ p) => p.key + ':' + Object.values(p.showIf).flat().join('/'));
 	});
 	h.check(rows.includes('angle:top') && rows.includes('lookAhead:side') && rows.includes('collide:third'), '4. view rows declare their view: ' + rows.join(' '));
+	h.check(rows.includes('topSpeed:drive') && rows.includes('turnRate:drive'), '4. the kart rows show for mode drive only');
 
 	await E(A, () => /** @type {any} */ (window).__tp.test.v1.isLocked.set(false));
 	await h.finish(browser);

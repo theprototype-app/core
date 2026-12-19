@@ -111,6 +111,7 @@ const withVariants = lazyOnce(() => import('./materialVariants.js'));
 import { GAME_FEEL_ACTIONS, runGameFeelAction, updateGameMusicNodes, primeGameFeelActions, runVibrate, vibrateHere, feelVibration } from './gameFeelActions';
 // 34 R2 (T3): the game kit — its action nodes act on the stamp edge here, its document ticks here
 import { KIT_ACTION_TYPES, runKitNodeAction, installKitNodes } from './kit/nodes.js';
+import { kartConfig } from './kartDrive.js'; // a leaf: drive mode's settings in range
 import { tickKit, primeKitRuntime, kitAuthorityId, kit } from './kit/runtime.js';
 /** 34 R3: behaviours/app.js, set when it loads (behaviours/load.js; 102-boot-diet) @type {any} */
 let behavioursRef = null;
@@ -1313,6 +1314,55 @@ function updateTouchPickupNodes(time, ctx) {
 		if (seen.has(nodeId)) continue;
 		held.off();
 		touchRegistrations.delete(nodeId);
+	}
+}
+
+// --- gaps G2: Race gate nodes register their gates; a Start race node sets the rules ---------------
+/** node id -> {sig, id, off} @type {Map<string, {sig: string, id: string, off: () => void}>} */
+const raceRegistrations = new Map();
+let raceNodesSeen = /** @type {any[] | null} */ (null);
+let raceCheckedAt = 0;
+
+/**
+ * kit.race knows a gate only once it is REGISTERED, the same on every peer. Every Race gate node
+ * registers its gate here: the object wired into `gate`, else the object whose graph holds the node,
+ * with the node's order, radius and "Pass on touch". A Start race node in the scene sets the laps
+ * and "Finish wins" whether or not anything is wired into it. Same cadence as the pickups above.
+ * @param {number} time @param {any} ctx
+ */
+function updateRaceNodes(time, ctx) {
+	const now = performance.now();
+	if (nodes === raceNodesSeen && now - raceCheckedAt < 1000) return;
+	raceNodesSeen = nodes;
+	raceCheckedAt = now;
+	const race = kit.impls.race?.extra;
+	if (!race?.register) return;
+	const live = new Set(race.ids());
+	const seen = new Set();
+	const on = (/** @type {any} */ v) => !(v === false || v === 0 || v === 'false');
+	for (const node of nodes) {
+		if (node.type === 'kit-race-start') {
+			const d = resolveInputs(node, nodes, edges, time, ctx);
+			race.configure({ laps: d.laps ?? 1, win: d.win === true || d.win === 1 || d.win === 'true' });
+			continue;
+		}
+		if (node.type !== 'kit-race-gate') continue;
+		const d = resolveInputs(node, nodes, edges, time, ctx);
+		const wired = typeof d.gate === 'string' && d.gate && d.gate !== '-None-' ? d.gate : null;
+		const id = wired ?? (node.__graph && node.__graph !== SCENE_GRAPH ? node.__graph : null);
+		if (!id) continue;
+		seen.add(node.id);
+		const def = { id, order: Number(d.order) || 1, radius: Number(d.radius) || 3, touch: on(d.touch), respawn: on(d.respawn) };
+		const sig = [def.id, def.order, def.radius, def.touch, def.respawn].join('|');
+		const held = raceRegistrations.get(node.id);
+		if (held && held.sig === sig && live.has(id)) continue;
+		held?.off();
+		raceRegistrations.set(node.id, { sig, id, off: race.register(def) });
+	}
+	for (const [nodeId, held] of raceRegistrations) {
+		if (seen.has(nodeId)) continue;
+		held.off();
+		raceRegistrations.delete(nodeId);
 	}
 }
 
@@ -2881,7 +2931,8 @@ function updateCharNodes(time, ctx) {
 		const d = resolveInputs(winner, nodes, edges, time, ctx);
 		/** @type {{mode: 'fly' | 'walk', speed: number, jumpHeight: number, eyeHeight: number, gravity: boolean}} */
 		let settings = {
-			mode: d.mode === 'walk' ? 'walk' : 'fly',
+			// drive (the kart) is a walker that steers: every "is it walking" reader stays true for it
+			mode: d.mode === 'walk' || d.mode === 'drive' ? 'walk' : 'fly',
 			speed: num(d.speed ?? DEFAULT_FLY_SPEED),
 			jumpHeight: num(d.jumpHeight ?? 1.2),
 			eyeHeight: num(d.eyeHeight ?? 1.7),
@@ -2894,7 +2945,8 @@ function updateCharNodes(time, ctx) {
 		else clearScriptError(winner.id);
 		// 92-input GC4: the camera this controller asks for (null = first person, every scene before it)
 		const view = playViewSettings(d);
-		setCharControl({ ...settings, sourceNodeId: winner.id, ...(view ? { view } : {}) });
+		const drive = d.mode === 'drive' && settings.mode === 'walk' ? kartConfig(d) : null;
+		setCharControl({ ...settings, sourceNodeId: winner.id, ...(drive ? { drive } : {}), ...(view ? { view } : {}) });
 	}
 
 	// 2. THE ACTIONS, each on a fresh stamp for its OWN handle
@@ -6802,6 +6854,7 @@ function runTick(now) {
 	// 34 R2: the kit's authority turns due moments into changes; everyone re-sends what was
 	// never acknowledged (after the game nodes, so a press this frame is already asked)
 	updateTouchPickupNodes(time, ctx); // 78 F12: before the touch check tickKit runs
+	updateRaceNodes(time, ctx); // gaps G2: the same, for race gates
 	tickKit();
 	if (paused && !ownLive) toView();
 	// 36 (U10): triggers wired INTO a behaviour's declared inputs run its handlers (authority)

@@ -223,7 +223,7 @@ async function createHudTool(args) {
 function whereItShows(doc, screen, key) {
 	const camera = key === HUD_SCENE_KEY ? '' : ' while the view is through its camera';
 	/** @type {Record<string, string>} */
-	const STATE = { menu: 'on the menu (before a round starts)', playing: 'while a round is playing', paused: 'while the game is paused', over: 'when the game is over' };
+	const STATE = { menu: 'on the menu (before a round starts)', playing: 'while a round is playing (plain Play starts one when the scene has no Start, menu or round logic of its own)', paused: 'while the game is paused', over: 'when the game is over' };
 	const play = screen?.showWhile
 		? 'in Play ' + (STATE[screen.showWhile] ?? 'in game state "' + screen.showWhile + '"') + camera + ' (showWhile)'
 		: doc.active === screen?.id

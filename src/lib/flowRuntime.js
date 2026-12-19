@@ -87,6 +87,7 @@ import {
 } from './charController';
 import { playViewSettings } from './playViewSettings.js'; // 92-input GC4 (a leaf)
 import { gameFeelActive } from './gameFeel'; // 78 F10: a leaf (sceneStore + svelte/store)
+import { scenePhysicsState_ } from './scenePhysics'; // gaps-hud-play: the title screen rule (already in boot)
 // 78 F2/F3/F8: the pure halves of On Hover, Hover Animate and Toggle Animation (a leaf)
 import { hoverEnvelope, ringLength, OVER_WINDOW, doorApply, doorPoseAt, poseIndexOf } from './hoverCore.js';
 import { playGameSound, isGameSound } from './gameSfx';
@@ -396,7 +397,9 @@ function toSyncedStamp(ms) {
  * @param {any} node @param {number|null|undefined} stamp @returns {number|null}
  */
 function roundCutoffFor(node, stamp) {
-	if (typeof stamp !== 'number' || !node?.data?.perRound) return null;
+	if (typeof stamp !== 'number') return null;
+	// gaps-hud-play (G1): during Play's own fresh run a Latch / Once resets as if `perRound` were on
+	if (!node?.data?.perRound && !(freshRunLive && FRESH_RUN_TYPES.has(node?.type))) return null;
 	// an UNSYNCED runtime runs on performance.now(), which has no relation to the
 	// singleton's epoch stamps — there is nothing to compare, so nothing is stale
 	if (!synced) return null;
@@ -2606,6 +2609,7 @@ const playEdgeSeen = { me: /** @type {boolean | null} */ (null), session: /** @t
 function updatePlayEdgeNodes(_time, _ctx) {
 	const me = get(isLocked) === true;
 	const session = me || !!presenceRef?.anyonePlaying?.();
+	freshRunEdges(me, session);
 	/** @type {[('me' | 'session'), boolean][]} */
 	const now = [
 		['me', me],
@@ -2622,6 +2626,78 @@ function updatePlayEdgeNodes(_time, _ctx) {
 			applyNodeTrigger(node.id, logicNow(), false);
 		}
 	}
+}
+
+// --- gaps-hud-play (G1): A FRESH RUN EACH PLAY -------------------------------------------------
+// Plain Play changed no game state, so a scene with no Start button or round node never reached
+// `playing`: a HUD screen shown while playing stayed hidden, and pickups, the score and latches kept
+// what the last Play left (a second Play opened at 5 / 5 with the gems gone). Now the person who starts
+// the session's Play starts a run: the game goes to `playing` (a fresh core round, no undo step), the
+// kit's pickups and score reset, and while that run lasts Latch and Once nodes reset as `perRound` ones
+// do (derived on every peer from the replicated graph, HUD and game state). The last one out of Play
+// puts the game back on the menu. A scene that drives its own game (a menu screen, a title screen, a
+// Set Game State or round node, a behaviour that starts rounds) is left exactly as it was.
+const FRESH_RUN_TYPES = new Set(['latch', 'once']);
+const DRIVES_GAME_CODE = /\bround\.(start|restart)\b|\bgame\.set\b|setGameState|autoReset/;
+/** the graph the two answers below were computed for */
+let freshRunGraph = /** @type {any[] | null} */ (null);
+let graphDrivesGame = false;
+let graphWantsRun = false;
+/** a fresh run is on (every peer derives it each tick) */
+let freshRunLive = false;
+/** THIS peer started the run: the game state before it, to put back when Play ends @type {{round: number} | null} */
+let freshRunStarted = null;
+let freshSessionSeen = /** @type {boolean | null} */ (null);
+
+/** should this scene get a fresh run on Play? (exported for the units and the playtest answer) @returns {boolean} */
+export function sceneWantsFreshRun() {
+	if (nodes !== freshRunGraph) {
+		freshRunGraph = nodes;
+		graphDrivesGame = nodes.some(
+			(n) =>
+				n.type === 'setgamestate' ||
+				String(n.type).startsWith('kit-round-') ||
+				String(n.type).startsWith('kit-levels-') ||
+				((n.type === 'behaviour' || n.type === 'script') && DRIVES_GAME_CODE.test(JSON.stringify(n.data ?? {})))
+		);
+		graphWantsRun = nodes.some((n) => FRESH_RUN_TYPES.has(n.type) || String(n.type).startsWith('kit-pickups-') || String(n.type).startsWith('kit-score-'));
+	}
+	if (graphDrivesGame) return false;
+	const title = /** @type {any} */ (get(scenePhysicsState_))?.play?.menus?.title;
+	if (title && typeof title === 'object' && title.on !== false) return false;
+	let playingScreen = false;
+	for (const doc of Object.values(get(hudDocs) ?? {}))
+		for (const screen of /** @type {any} */ (doc)?.screens ?? []) {
+			if (screen?.showWhile === 'menu') return false;
+			if (screen?.showWhile === 'playing') playingScreen = true;
+		}
+	return graphWantsRun || playingScreen;
+}
+
+/** @param {boolean} me this peer plays @param {boolean} session anyone here plays */
+function freshRunEdges(me, session) {
+	const before = freshSessionSeen;
+	freshSessionSeen = session;
+	const game = get(gameState);
+	const wants = sceneWantsFreshRun();
+	if (before === false && session && me && wants && (game.state === 'menu' || game.state === 'over')) {
+		freshRunStarted = { round: game.round ?? 0 };
+		setGameState('playing', { noHistory: true });
+		kit.impls.pickups?.resetPickups?.();
+		kit.impls.score?.reset?.();
+	} else if (before === true && !session && freshRunStarted) {
+		const back = freshRunStarted;
+		freshRunStarted = null;
+		const now = get(gameState);
+		if (now.state === 'playing' || now.state === 'paused') commitGameState({ state: 'menu', startedAt: 0, pausedAt: 0, pausedMs: 0, outcome: '', round: back.round }, { noHistory: true });
+	}
+	const g = get(gameState);
+	freshRunLive = session && wants && (g.state === 'playing' || g.state === 'paused');
+}
+
+/** test view @returns {{live: boolean, started: boolean, wants: boolean}} */
+export function freshRunState() {
+	return { live: freshRunLive, started: !!freshRunStarted, wants: sceneWantsFreshRun() };
 }
 
 /** A late joiner arrives with the state ALREADY set, so there is no transition to react

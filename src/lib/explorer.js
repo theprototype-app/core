@@ -163,7 +163,7 @@ export function blobFromStored(v) {
  * cloudHooks.ownerStamp's three tiers.
  * @type {import('svelte/store').Writable<{id: string, name: string, parentId: string | null, share?: string, owner?: any, wasShared?: boolean, sharedBy?: any}[]>} */
 export const explorerFolders = writable([]);
-/** @type {import('svelte/store').Writable<{id: string, name: string, kind: string, folderId: string | null, size: number, hash: string, thumbnail: string | null, createdAt: number, imported?: boolean, share?: string, owner?: any, wasShared?: boolean, sharedBy?: any, sceneShare?: boolean}[]>} */
+/** @type {import('svelte/store').Writable<{id: string, name: string, kind: string, folderId: string | null, size: number, hash: string, thumbnail: string | null, createdAt: number, imported?: boolean, share?: string, owner?: any, wasShared?: boolean, sharedBy?: any, sceneShare?: boolean, deletedForAll?: boolean, heldBytes?: string}[]>} */
 export const explorerItems = writable([]);
 /**
  * 21-G7 — THE HIDDEN SHELF. Same record shape as `explorerItems`, same idb index
@@ -177,7 +177,7 @@ export const explorerItems = writable([]);
  * what keeps every existing call site working on a hidden version with no edit at all.
  * The record shape is the one `explorerItems` documents — an item MOVES between
  * the two lists and nothing else about it changes, R22-R1 share flags included.
- * @type {import('svelte/store').Writable<{id: string, name: string, kind: string, folderId: string | null, size: number, hash: string, thumbnail: string | null, createdAt: number, imported?: boolean, share?: string, owner?: any, wasShared?: boolean, sharedBy?: any, sceneShare?: boolean}[]>}
+ * @type {import('svelte/store').Writable<{id: string, name: string, kind: string, folderId: string | null, size: number, hash: string, thumbnail: string | null, createdAt: number, imported?: boolean, share?: string, owner?: any, wasShared?: boolean, sharedBy?: any, sceneShare?: boolean, deletedForAll?: boolean, heldBytes?: string}[]>}
  */
 export const hiddenItems = writable([]);
 /** selected folder id, null = library root, 'prefabs' = the virtual prefab folder */
@@ -844,7 +844,7 @@ async function writeItem(buffer, name, folderId, meta = {}) {
 
 /** @param {ArrayBuffer} buffer @param {string} name @param {string | null} folderId
  *  @param {{kind?: string, type?: string, imported?: boolean, hash?: string, thumbnail?: string | null,
- *    id?: string, share?: string, owner?: any, sharedBy?: any, asBytes?: boolean}} meta
+ *    id?: string, share?: string, owner?: any, sharedBy?: any, heldBytes?: string, asBytes?: boolean}} meta
  *  `thumbnail` (24-C1): a copy carries its source's, so a duplicate costs no decode.
  *  `id` (24-C2): the record is minted under a GIVEN uuid — a shared row's id is network
  *  identity, so a peer materialising the row must hold it under the same one (the
@@ -897,6 +897,8 @@ async function writeItemNow(buffer, name, folderId, meta) {
 		// where the bytes came from, when that was another participant (shareDownload.js); LOCAL, and
 		// unlike `share`/`owner` nothing later clears it
 		...(meta.sharedBy ? { sharedBy: meta.sharedBy } : {}),
+		// LOCAL: these bytes were copied from a file of ours nobody shared (sharedLibrary.materialiseRow)
+		...(meta.heldBytes ? { heldBytes: meta.heldBytes } : {}),
 		// 39 P4: a model's size (LOCAL — never published in the shared index, which carries
 		// hash/name/kind/folderId only)
 		...(facts.dims ? { dims: facts.dims } : {})
@@ -1057,7 +1059,7 @@ function namesIn(folderId) {
  * A second record for an item's bytes — a local blob read, no hashing (the hash is
  * known), the thumbnail carried over, `share` NOT copied. Into the same folder it takes
  * the copy name; into another folder it keeps its name unless that collides.
- * @param {string} id @param {{folderId?: string | null, name?: string, id?: string, share?: string, owner?: any}} [opts]
+ * @param {string} id @param {{folderId?: string | null, name?: string, id?: string, share?: string, owner?: any, heldBytes?: string}} [opts]
  *   `folderId` undefined = the source's folder. `id`/`share`/`owner` (24-C2): the copy is
  *   being made FOR a shared row a peer published — it takes the row's id (network identity)
  *   and its adoption marks, and a record already held under that id is returned as-is.
@@ -1072,7 +1074,7 @@ export async function duplicateItem(id, opts = {}) {
 }
 
 /** the body of duplicateItem, once any id lock is held
- * @param {string} id @param {{folderId?: string | null, name?: string, id?: string, share?: string, owner?: any}} opts
+ * @param {string} id @param {{folderId?: string | null, name?: string, id?: string, share?: string, owner?: any, heldBytes?: string}} opts
  * @param {string} wantId */
 async function duplicateItemNow(id, opts, wantId) {
 	if (wantId) {
@@ -1097,6 +1099,7 @@ async function duplicateItemNow(id, opts, wantId) {
 		...(wantId ? { id: wantId } : {}),
 		...(opts.share ? { share: opts.share } : {}),
 		...(opts.owner ? { owner: opts.owner } : {}),
+		...(opts.heldBytes ? { heldBytes: opts.heldBytes } : {}),
 		// a copy of somebody else's file is still their bytes; with no stamp (bytes that landed before
 		// stamps existed) it keeps an unnamed one: a row's claimed owner is never copied in as the sender
 		...(/** @type {any} */ (source).sharedBy || source.share === 'peer'

@@ -74,6 +74,14 @@ describe('an ask by hash for a file a scene pushed', () => {
 		expect(fileSharedFor([pushed, byHand], rows, 'h2', true)).toBe(true);
 		expect(fileSharedFor([], [{ id: 'other', hash: 'h1' }], 'h1', true)).toBe(true);
 	});
+	it("a received row's card made from our own unshared bytes does not share those bytes", () => {
+		const card = { id: 'r3', hash: 'h3', share: 'peer', heldBytes: 'h3' };
+		expect(fileSharedFor([card], [], 'h3', false)).toBe(false);
+		// once the row's bytes change, the card holds what the row sent
+		expect(fileSharedFor([{ ...card, hash: 'h4' }], [], 'h4', false)).toBe(true);
+		// shared by hand afterwards: the person's choice
+		expect(fileSharedFor([{ ...card, share: 'mine' }], [], 'h3', false)).toBe(true);
+	});
 	it('the open scene does not vouch for a file to a peer elsewhere (inScene is false there)', () => {
 		expect(assetAnswerable({ shared: false, inScope: false, sceneOpen: true, inScene: false })).toBe(false);
 	});

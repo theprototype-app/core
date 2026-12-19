@@ -12,8 +12,10 @@
 //      copies it (the sweep could see it).
 //   2b. The question is frozen: while "song2.txt" is asked about, the scene moves on to song3; Copy into project
 //      copies nothing song2's question did not name; song3 gets its own question (counterfactual: it copies).
-//   2c. Pushes follow the same scope: a file copied into the project reaches G; a scene load whose music names a
-//      Library file outside the project pushes it to nobody.
+//   1c. A file H kept from sharing ("Do not share") and binned stays in the bin, unshared, under a deletion row
+//      naming only its bytes followed by a live row naming the same bytes.
+//   2c. Pushes follow the same scope: a file copied into the project reaches G (the Library file it was copied
+//      from stays unmarked); a scene load whose music names a Library file outside the project pushes it to nobody.
 //   3. "Files added to a scene: Only people in that scene": a file G dropped into the scene (it lands in the
 //      project) is refused to K in another scene and not listed in K's volume; G in the scene gets it.
 // Run: APP_URL='https://localhost:5482/' npm run e2e -- session-project-checks
@@ -210,6 +212,33 @@ h.run(async () => {
 	for (const p of [G, K]) h.check(!/secret\.txt|keep\.txt|renamed\.txt/.test(JSON.stringify(await vols(p))), `…and nothing of them reaches ${p === G ? 'G' : 'K'}'s volume`);
 	h.check((await askByHash(G, H, fx.secret)) === 'refused', '…a raw ask for the private bytes is refused');
 
+	// ---- 1c. a file H keeps from sharing and has binned stays in the bin, whatever rows name its bytes ------
+	const kept = await H.page.evaluate(async () => {
+		const s = window.__tp.test.v1;
+		const it = await s.explorer.addItemFromBytes(new TextEncoder().encode('host kept file, binned\n').buffer, 'kept.txt', null);
+		s.sharedLibrary.unshareItem(it.id);
+		s.sharedLibrary.deleteItemsToBin([it.id]);
+		return { id: it.id, hash: it.hash };
+	});
+	const binned = (id) =>
+		H.page.evaluate((id) => {
+			let v;
+			window.__tp.test.v1.explorer.hiddenItems.subscribe((x) => (v = x))();
+			const r = v.find((i) => i.id === id);
+			return r ? { share: r.share ?? null, folderId: r.folderId ?? null } : null;
+		}, id);
+	h.check(!!(await binned(kept.id)), 'premise: H kept kept.txt from sharing and binned it');
+	// a deletion naming only its bytes (H holds nothing visible for it), then a live row naming the same bytes
+	await sendDoc({ bump: 3, deleted: [{ hash: kept.hash, name: 'kept.txt', kind: 'text' }] });
+	await H.page.waitForTimeout(2500);
+	await sendDoc({ bump: 4, items: [{ hash: kept.hash, name: 'kept.txt', kind: 'text', folderId: tex }] });
+	await H.page.waitForTimeout(3000);
+	const keptNow = await binned(kept.id);
+	h.check(!!keptNow && keptNow.share === 'no', `a deletion then a live row naming a binned "Do not share" file's bytes leave it in the bin, unshared (${JSON.stringify(keptNow)})`);
+	h.check(!(await records(H)).items.some((i) => i.id === kept.id), '…it is not back on the Library shelf');
+	h.check(!(await proj(H)).hashes.includes(kept.hash), '…the project does not hold it');
+	h.check((await askByHash(G, H, kept.hash)) === 'refused', '…and a raw ask for it is refused');
+
 	// ---- 2. a guest-set music hash does not copy a Library file into the project ---------------------------
 	await raw(G, H, { type: 'music', hash: fx.tune, name: 'tune.txt', volume: 0.8, playing: false, startedAt: 0, changedAt: Date.now() + 2e12 });
 	await h.eventually(
@@ -249,6 +278,8 @@ h.run(async () => {
 	// ---- 2c. a scene-load push goes where an ask would be answered, nowhere else ----------------------------
 	const holds = async (p, hash) => (await records(p)).items.some((i) => i.hash === hash);
 	await h.eventually(() => holds(G, fx.tune), (x) => x, 'a file copied into the project reaches G in the scene (pushed after the copy)', 20000);
+	const libTune = (await records(H)).items.find((i) => i.hash === fx.tune && i.folderId === null);
+	h.check(!!libTune && libTune.share === null, `…the Library file the project copy came from stays unmarked after the push (${JSON.stringify(libTune)})`);
 	// a scene load whose music names a Library file outside the project (song2: its question copied nothing)
 	await H.page.evaluate((hash) => window.__tp.test.v1.sceneMusic.musicRestore({ hash, name: 'song2.txt', volume: 0.8, playing: false }, true), fx.song2);
 	await G.page.waitForTimeout(4000);

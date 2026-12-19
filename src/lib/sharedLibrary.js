@@ -1230,7 +1230,7 @@ function binOneItem(item, log, tombs, at, by, keepRow) {
 	// kept `share: 'peer'`, which meant the projection went on carrying the row forward
 	// verbatim (see the foreign-row rule) and the restore rule in `applySharedIndex` —
 	// hidden AND `share: 'no'` AND applied — could never match on the deleter's own machine.
-	if (shared) patchRecord(item.id, { share: 'no', owner: undefined, wasShared: undefined });
+	if (shared) patchRecord(item.id, { share: 'no', owner: undefined, wasShared: undefined, deletedForAll: true });
 	// off the visible shelf, bytes intact — unless the bin is switched off, in which case
 	// the user has already said they do not want a second chance at this
 	if (get(recycleBinEnabled)) setItemHidden(item.id, true);
@@ -1853,9 +1853,9 @@ function restoreOneItem(row, log, tombs, consumed, into) {
 	// A `localOnly` ROW RESTORES LOCAL. Marking it `mine` was the reported "restoring a
 	// local deletion shares it": restore puts a file back as it was, and a file nobody
 	// ever shared was not shared.
-	if (row?.localOnly) patchRecord(item.id, { share: undefined, owner: undefined, wasShared: undefined });
+	if (row?.localOnly) patchRecord(item.id, { share: undefined, owner: undefined, wasShared: undefined, deletedForAll: undefined });
 	else {
-		patchRecord(item.id, { share: 'mine', owner: meAsOwner(), wasShared: undefined });
+		patchRecord(item.id, { share: 'mine', owner: meAsOwner(), wasShared: undefined, deletedForAll: undefined });
 		// lift the tombstone, or the row we are about to publish is filtered straight out —
 		// 24-C2: under the record's id, and under the bare hash an older removal used
 		delete tombs.items[item.id];
@@ -2161,6 +2161,10 @@ export function applySharedIndex(doc) {
 		const held = heldRecordFor(row);
 		if (!held || held.share !== 'no') continue;
 		if (get(explorerItems).some((i) => i.id === held.id)) continue; // already visible
+		// sharing placement checks: only a record a deletion for everyone took is put back (ours of a shared file,
+		// or a peer's row we applied); a file kept from sharing ("Do not share") and binned here is not a row's
+		// to surface, mark or move, whatever deletion was seen for its bytes
+		if (!held.deletedForAll) continue;
 		setItemHidden(held.id, false);
 		restored.add(held.id);
 		forgetApplied(rowKeyOf(row));
@@ -2186,7 +2190,7 @@ export function applySharedIndex(doc) {
 		// back is the row's
 		if (neverShared(item) && !restored.has(item.id) && !openedRecord(item.id)) continue;
 		/** @type {any} */
-		const patch = { share: 'peer', owner: row.owner, wasShared: undefined };
+		const patch = { share: 'peer', owner: row.owner, wasShared: undefined, deletedForAll: undefined };
 		// place it where the row says, but only into a folder that exists HERE — a row
 		// pointing at a folder nobody shared is placement we cannot honour
 		const dest = row.folderId
@@ -2239,7 +2243,7 @@ export function applySharedIndex(doc) {
 		// patching a record `setItemHidden` has already moved does nothing at all — which
 		// left every applied deletion sitting on the hidden shelf still marked `peer`, and
 		// the restore rule above (hidden AND `share: 'no'` AND applied) unable to fire
-		patchRecord(held.id, { share: 'no', owner: undefined, wasShared: undefined });
+		patchRecord(held.id, { share: 'no', owner: undefined, wasShared: undefined, deletedForAll: true });
 		if (get(recycleBinEnabled)) setItemHidden(held.id, true);
 		else void import('./explorer').then((m) => m.deleteItem(held.id));
 		noteApplied(key);
@@ -2487,7 +2491,10 @@ async function materialiseRow(row) {
 		name: live.name,
 		folderId: folder,
 		share: 'peer',
-		owner: live.owner
+		owner: live.owner,
+		// sharing placement checks: bytes copied from a file nobody here shared do not become shared by the copy:
+		// the card shows the row, but the copy never answers an ask for those bytes (fileSharedFor) until they change
+		...(neverShared(source) && !openedRecord(source.id) ? { heldBytes: source.hash } : {})
 	});
 }
 

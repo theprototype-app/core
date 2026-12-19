@@ -180,7 +180,9 @@ async function landBytes(hash, name, buffer, from, kind) {
  */
 async function markSharedForScene(hash) {
 	try {
-		const item = itemByHash(hash);
+		// project scope: the pushed file is the PROJECT's record (pushScopeAllows); a same-bytes record elsewhere in
+		// the Library (often the one the project copy came from) is not, and never gets a row because of the push
+		const item = projectScoped() ? projectRecordFor(hash) : itemByHash(hash);
 		// only a record with NO decision on it: absent = local and never asked about
 		if (!item || item.share) return;
 		// "Files added to a scene: Only people in that scene": no library row, so nobody elsewhere learns the file
@@ -209,7 +211,8 @@ async function markSharedForScene(hash) {
  * @param {string} hash
  */
 export async function sendAsset(hash) {
-	const item = itemByHash(hash);
+	// project scope: the project's own record travels (its name too), never a same-bytes Library record
+	const item = projectScoped() ? projectRecordFor(hash) : itemByHash(hash);
 	/** @type {any} */
 	const peer = get(peers);
 	if (!item || !peer) return;
@@ -241,11 +244,22 @@ export async function sendAsset(hash) {
  * @param {string} hash @param {string} [peerId]
  */
 function pushScopeAllows(hash, peerId) {
-	if (get(shareScope) !== 'thisProject' || get(sessionHost)) return true;
-	const id = activeProjectId();
-	const folders = get(explorerFolders);
-	if (!id || !get(explorerItems).some((i) => i.hash === hash && inProjectFolder(folders, id, i.folderId))) return false;
+	if (!projectScoped()) return true;
+	if (!projectRecordFor(hash)) return false;
 	return !peerId || pushScopeFor(peerId, hash);
+}
+
+/** "This project" while we host (or nobody hosts us) */
+function projectScoped() {
+	return get(shareScope) === 'thisProject' && !get(sessionHost);
+}
+
+/** The working project's visible record holding these bytes, or null @param {string} hash */
+function projectRecordFor(hash) {
+	const id = activeProjectId();
+	if (!id) return null;
+	const folders = get(explorerFolders);
+	return get(explorerItems).find((i) => i.hash === hash && inProjectFolder(folders, id, i.folderId)) ?? null;
 }
 
 /** the per-peer half of the project-scope push check (registered by sessionVolumes) @type {(peerId: string, hash: string) => boolean} */

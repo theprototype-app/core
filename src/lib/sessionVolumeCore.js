@@ -59,7 +59,14 @@ export function assetAnswerable(facts) {
 export function fileSharedFor(items, rows, hash, elsewhere) {
 	const sceneShared = new Set(items.filter((i) => i?.sceneShare).map((i) => i.id));
 	return (
-		items.some((i) => i?.hash === hash && (i.share === 'mine' || i.share === 'peer') && !(elsewhere && i.sceneShare)) ||
+		items.some(
+			(i) =>
+				i?.hash === hash &&
+				(i.share === 'mine' || i.share === 'peer') &&
+				!(elsewhere && i.sceneShare) &&
+				// a received row's card made from our own unshared bytes: the row named them, it did not share them
+				!(i.share === 'peer' && i.heldBytes === hash)
+		) ||
 		rows.some((r) => r?.hash === hash && !(elsewhere && sceneShared.has(r.id)))
 	);
 }

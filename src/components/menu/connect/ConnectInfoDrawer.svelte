@@ -26,6 +26,10 @@
 	import { sessionHost, peerJoinedAt, signalingRetry } from '$lib/connectionState';
 	import { shareScope, setShareScope } from '$lib/shareScope'; // 56 C13
 	import { SHARE_SCOPES, SHARE_SCOPE_LABELS } from '$lib/sessionVolumeCore';
+	// session projects P1: "Work in" (the runtime loads on a pick)
+	import { sessionProjectRecord, activeSessionProject } from '$lib/sessionProjectState';
+	import { workInChoices } from '$lib/sessionProjectCore.js';
+	import { explorerFolders } from '$lib/explorer';
 	import { peerQuality, qColor, qGlyph } from '$lib/networkQuality';
 	import { peerServerStatus, peerServerPingUrl, peerServerPeersUrl } from '$lib/peerServer';
 	import { cancelOutboundRequest } from '$lib/peerApproval';
@@ -56,6 +60,14 @@
 	// --- Toasts tab = LIVE toasts (approvals + transient messages). The viewport copy
 	// (Toasts.svelte, hidden while the drawer is open) owns each toast's expiry timer,
 	// so here we just render the shared stores; actions mutate the same stores. ---
+	/** session projects P1: Work in a project (the remembered one, or a new one from the open scene) or the Library */
+	async function pickWorkIn(/** @type {string} */ v) {
+		const m = await import('$lib/sessionVolumes');
+		if (v === 'open') m.useRememberedProject();
+		else if (v === 'new') await m.makeSessionProject();
+		else m.workInLibrary();
+	}
+
 	function approveRequest(/** @type {any} */ approval, /** @type {string|null} */ role) {
 		pendingApprovals.set(/** @type {any} */ ($pendingApprovals).filter((/** @type {any} */ p) => p.peerId !== approval.peerId));
 		$userdata.push([approval.peerId, '', '']);
@@ -336,6 +348,23 @@
 		<!-- 56 C13: what a guest's "<you>'s session" Explorer volume shows. Hosts only: a guest browses
 		     the host's files, never the other way round. Viewers and editors browse; only editors Save on host. -->
 		{#if !$sessionHost}
+			{@const work = workInChoices($sessionProjectRecord, $explorerFolders)}
+			<div class="cxd-row" data-testid="drawer-work-in-row">
+				<label class="cxd-key" for="session-work-in">Work in</label>
+				<span class="cxd-val">
+					<select
+						id="session-work-in"
+						class="tp-field flex-1"
+						title="Where this session's files live. A project keeps the session to its own files: guests see only them, and everything added during the session lands in it."
+						value={$activeSessionProject ? 'open' : work.value}
+						onchange={(e) => pickWorkIn(/** @type {HTMLSelectElement} */ (e.currentTarget).value)}
+					>
+						{#each work.options as o (o)}
+							<option value={o}>{o === 'open' ? ($activeSessionProject?.name ?? work.name) : o === 'new' ? 'New project for this session' : 'Library'}</option>
+						{/each}
+					</select>
+				</span>
+			</div>
 			<div class="cxd-row" data-testid="drawer-share-scope-row">
 				<label class="cxd-key" for="session-share-scope">Guests see</label>
 				<span class="cxd-val">

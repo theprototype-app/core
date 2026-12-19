@@ -15,6 +15,7 @@ import {
 	shouldAskMakeProject,
 	markAsked,
 	workInChoices,
+	resumesProject,
 	hostAway,
 	awayLabel,
 	cleanVolumeProject
@@ -147,10 +148,18 @@ describe('first join, Work in, rejoin', () => {
 		expect(workInChoices(rec, lib().folders)).toEqual({ options: ['open', 'new', 'library'], value: 'open', name: 'Castle' });
 		expect(workInChoices(rec, lib().folders.filter((f) => f.id !== 'root')).value).toBe('library');
 		expect(workInChoices(null, lib().folders).options).toEqual(['new', 'library']);
+		expect(workInChoices({ ...rec, off: true }, lib().folders).value).toBe('library');
+	});
+	it('the remembered project is picked up while its root is there and Library was not picked', () => {
+		const rec = { id: PID, name: 'Castle', room: 'host-old' };
+		expect(resumesProject(rec, lib().folders)).toBe(true);
+		expect(resumesProject({ ...rec, off: true }, lib().folders)).toBe(false);
+		expect(resumesProject(rec, lib().folders.filter((f) => f.id !== 'root'))).toBe(false);
+		expect(resumesProject(null, lib().folders)).toBe(false);
 	});
 	it('cleanRecord drops junk', () => {
 		expect(cleanRecord({ id: 'a:b', name: 'x' })).toBe(null);
-		expect(cleanRecord({ id: PID, name: 'C', room: 5, at: 'x' })).toEqual({ id: PID, name: 'C', room: null, at: 0, asked: [] });
+		expect(cleanRecord({ id: PID, name: 'C', room: 5, at: 'x' })).toEqual({ id: PID, name: 'C', room: null, at: 0, asked: [], off: false });
 	});
 	it('the host is away only past the rejoin window', () => {
 		expect(hostAway(null, 1000, 120000)).toBe(false);

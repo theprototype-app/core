@@ -133,18 +133,20 @@ export function missingSceneHashes(sceneHashes, projectHashes) {
  * The host's session-project record, cleaned. `room` = the host peer id the session runs under (a reload
  * inside the rejoin window keeps it); `asked` = the rooms whose first-join question was answered.
  * @param {any} v
- * @returns {{id: string, name: string, room: string | null, at: number, asked: string[]} | null}
+ * `off` = the host picked "Work in: Library" (the project is remembered, not used).
+ * @returns {{id: string, name: string, room: string | null, at: number, asked: string[], off: boolean} | null}
  */
 export function cleanRecord(v) {
 	if (!v || typeof v !== 'object') return null;
 	const asked = Array.isArray(v.asked) ? v.asked.filter((/** @type {any} */ r) => typeof r === 'string' && r.length <= 64).slice(-16) : [];
-	if (!validProjectId(v.id)) return asked.length ? { id: '', name: '', room: null, at: 0, asked } : null;
+	if (!validProjectId(v.id)) return asked.length ? { id: '', name: '', room: null, at: 0, asked, off: false } : null;
 	return {
 		id: v.id,
 		name: projectName(v.name),
 		room: typeof v.room === 'string' && v.room.length <= 64 ? v.room : null,
 		at: Number.isFinite(v.at) ? v.at : 0,
-		asked
+		asked,
+		off: v.off === true
 	};
 }
 
@@ -161,9 +163,19 @@ export function shouldAskMakeProject(s) {
 	return true;
 }
 
+/**
+ * Pick the remembered project up without asking? Yes while its root folder is in the Library and the host has
+ * not picked "Work in: Library": a reload inside the rejoin window (same room) and the next day alike.
+ * @param {any} record @param {any[]} folders
+ */
+export function resumesProject(record, folders) {
+	const rec = cleanRecord(record);
+	return !!rec?.id && !rec.off && !!projectRoot(folders, rec.id);
+}
+
 /** The record with this room marked as asked. @param {any} record @param {string} room */
 export function markAsked(record, room) {
-	const rec = cleanRecord(record) ?? { id: '', name: '', room: null, at: 0, asked: [] };
+	const rec = cleanRecord(record) ?? { id: '', name: '', room: null, at: 0, asked: [], off: false };
 	if (room && !rec.asked.includes(room)) rec.asked = [...rec.asked, room].slice(-16);
 	return rec;
 }
@@ -180,7 +192,7 @@ export const WORK_IN = /** @type {const} */ (['open', 'new', 'library']);
 export function workInChoices(record, folders) {
 	const rec = cleanRecord(record);
 	const root = rec?.id ? projectRoot(folders, rec.id) : null;
-	if (root) return { options: ['open', 'new', 'library'], value: 'open', name: projectName(root.name) };
+	if (root) return { options: ['open', 'new', 'library'], value: rec?.off ? 'library' : 'open', name: projectName(root.name) };
 	return { options: ['new', 'library'], value: 'library', name: '' };
 }
 

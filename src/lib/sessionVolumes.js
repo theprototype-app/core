@@ -39,8 +39,10 @@ import { currentLevel, levelItems } from './levels';
 import { amPrivate, peerScenes, sameRoomOrUnknown } from './peerScenes';
 import { sceneFilesRoomOnly, sceneFilesScope } from './sceneFilesScope';
 import { activeSessionProject, activeProjectId } from './sessionProjectState';
-import { projectHashSet, cleanVolumeProject, awayLabel } from './sessionProjectCore.js';
+import { projectHashSet, cleanVolumeProject, awayLabel, projectRoot, projectName } from './sessionProjectCore.js';
 import { sceneHashesNow, sessionGuestJoined } from './sessionProject';
+// session projects P1: the runtime rides this lazy chunk (Connect's Work in and the suites reach it here)
+export { makeSessionProject, useRememberedProject, workInLibrary, sessionProjectDebug, deactivateSessionProject } from './sessionProject';
 import { answerAssetRequest, answerAssetThumbRequest, pullVolumeBytes, cancelPull, volumePullRunning, stopSendingTo, recheckSends, takeStoppedByHost } from './assetShare';
 import { showChoice } from './confirmDialog';
 import {
@@ -122,6 +124,14 @@ function sceneHashes() {
 	return sceneHashesNow();
 }
 
+/** The working project as guests see it: its id and its root folder's CURRENT name (a rename shows live). */
+function activeProjectNow() {
+	const act = get(activeSessionProject);
+	if (!act) return null;
+	const root = projectRoot(get(explorerFolders), act.id);
+	return root ? { id: act.id, name: projectName(root.name) } : null;
+}
+
 /** "This project" while we host: the session project is the only thing we show and send. */
 function projectOnly() {
 	return get(shareScope) === 'thisProject' && !get(sessionHost);
@@ -184,10 +194,10 @@ function sendVolume(peerId, proj = projectionFor(peerId)) {
 		if (!handles.has(hash)) handles.set(hash, 'v' + crypto.randomUUID());
 		return /** @type {string} */ (handles.get(hash));
 	};
-	sentTo.set(peerId, { proj, scope: get(shareScope), role: roleOf(peerId), thumbs, handles, project: get(activeSessionProject)?.name ?? '' });
+	sentTo.set(peerId, { proj, scope: get(shareScope), role: roleOf(peerId), thumbs, handles, project: activeProjectNow()?.name ?? '' });
 	// session projects P1: the volume is the project, so the guest labels it by the project's name (and finds it
 	// again after the host was away by its id). Only THIS project: no other project's id or name travels
-	const act = get(shareScope) === 'thisProject' ? get(activeSessionProject) : null;
+	const act = get(shareScope) === 'thisProject' ? activeProjectNow() : null;
 	const ok = sendTo(peerId, {
 		type: 'volidx',
 		rev: ++rev,
@@ -227,7 +237,7 @@ function republish() {
 	for (const [peerId, prior] of sentTo) {
 		const proj = projectionFor(peerId, all);
 		// a role change (made viewer / editor) is resent too: it decides Save on host on the guest
-		if (JSON.stringify(prior.proj) === JSON.stringify(proj) && prior.scope === get(shareScope) && prior.role === roleOf(peerId) && prior.project === (get(activeSessionProject)?.name ?? '')) continue;
+		if (JSON.stringify(prior.proj) === JSON.stringify(proj) && prior.scope === get(shareScope) && prior.role === roleOf(peerId) && prior.project === (activeProjectNow()?.name ?? '')) continue;
 		sendVolume(peerId, proj);
 	}
 }

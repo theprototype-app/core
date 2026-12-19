@@ -21,7 +21,7 @@ import { sessionHost } from './connectionState';
 import { explorerFolders, explorerItems, createFolder, addItemFromBytes, itemBlob, itemByHash, registerLandingFolder } from './explorer';
 import { setShareScope, shareScope } from './shareScope';
 import { sessionProjectRecord, setSessionProjectRecord, activeSessionProject } from './sessionProjectState';
-import { projectRoot, projectHashSet, missingSceneHashes, projectNameForScene, projectName, shouldAskMakeProject, markAsked } from './sessionProjectCore.js';
+import { projectRoot, projectHashSet, missingSceneHashes, projectNameForScene, projectName, shouldAskMakeProject, markAsked, resumesProject } from './sessionProjectCore.js';
 import { currentLevel, levelItems } from './levels';
 import { sceneAssets } from './sceneAssets';
 import { REJOIN_WINDOW_MS } from './rejoin';
@@ -109,7 +109,7 @@ function activate(rec) {
 	});
 	setShareScope('thisProject');
 	const prev = get(sessionProjectRecord);
-	setSessionProjectRecord({ ...(prev ?? {}), id: rec.id, name: rec.name, room: myRoom(), at: Date.now() });
+	setSessionProjectRecord({ ...(prev ?? {}), id: rec.id, name: rec.name, room: myRoom(), at: Date.now(), off: false });
 	if (!sweepOn) {
 		sweepOn = true;
 		for (const s of [sceneAssets, currentLevel]) /** @type {any} */ (s).subscribe(() => void sweepScene());
@@ -159,6 +159,8 @@ export function workInLibrary() {
 	const was = !!get(activeSessionProject);
 	deactivateSessionProject();
 	if (was || get(shareScope) === 'thisProject') setShareScope('scene');
+	const rec = get(sessionProjectRecord);
+	if (rec?.id) setSessionProjectRecord({ ...rec, off: true });
 }
 
 /** Not now: today's behaviour for this session, and no second question in this room. */
@@ -176,8 +178,9 @@ export function sessionGuestJoined(peerId, guestsBefore) {
 	endTimer = null;
 	const room = myRoom();
 	const rec = get(sessionProjectRecord);
-	// a reload inside the rejoin window (same room): the same project, mounted again, no question
-	if (rec?.id && rec.room === room && !get(activeSessionProject)) {
+	// a reload inside the rejoin window (same room), or the next day: Connect's remembered project, mounted
+	// again, no question (unless the host picked "Work in: Library")
+	if (rec && !get(activeSessionProject) && resumesProject(rec, get(explorerFolders))) {
 		activate(rec);
 		return;
 	}

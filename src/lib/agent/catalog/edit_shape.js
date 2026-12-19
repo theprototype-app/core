@@ -405,13 +405,14 @@ export default {
 		},
 		convert: {
 			full: 'convert_to_mesh',
-			actionBrief: 'Merge a group or several objects into ONE mesh.',
-			description: 'Merge a group, or two or more objects, into ONE new mesh like Convert to mesh: shapes baked where they stand, every material kept as a slot, the originals deleted (a new uuid; rigged models are refused). Needed before edit_mesh or a boolean on a group. One undo step.',
+			actionBrief: 'Merge objects or a group into ONE mesh.',
+			description: 'Merge a group, or two or more objects, into ONE new mesh like Convert to mesh: shapes baked where they stand, every material kept as a slot, the originals deleted (a new uuid; rigged models are refused). Needed before edit_mesh or a boolean on a group. One undo step. byLook: true = merge static parts to save draw calls: parts with the same look (equal colour, numbers and images) share one slot and draw as ONE call, answered as drawCalls (a phone\'s budget is about 150).',
 			parameters: {
 				type: 'object',
 				properties: {
 					objects: { type: 'array', items: { type: 'string' }, description: 'one group, or the objects to merge' },
-					name: { type: 'string', description: 'the new mesh\'s name (default: the first object\'s name)' }
+					name: { type: 'string', description: 'default: the first object\'s name' },
+					byLook: { type: 'boolean' }
 				},
 				required: ['objects']
 			}

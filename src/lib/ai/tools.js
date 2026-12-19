@@ -772,7 +772,6 @@ function createMeasurementOne(spec) {
 	return { uuid: object.uuid, name: object.name, measurement: measureItemsMod.measurementSummary(object) };
 }
 
-/** @param {any} spec @returns {any} one created object's result */
 /**
  * gaps-ai-build-tools: an object's box at scale 1 in its own axes (a mesh's geometry, or everything under a group or
  * model), for `size`. @param {any} object @returns {number[] | null}
@@ -864,7 +863,7 @@ export function createObjectForTool(spec) {
 	return createOne(spec);
 }
 
-/** @param {any} spec @param {string[]} [extraTypes] */
+/** @param {any} spec @param {string[]} [extraTypes] @returns {any} one created object's result */
 function createOne(spec, extraTypes = /** @type {string[]} */ ([])) {
 	// 85b S6: "hip", "0.5 reach" … are metres from here on
 	const unitsOf = withBodyUnits(spec);
@@ -1916,7 +1915,7 @@ async function dispatchCases(name, args, opts, rawName, physics) {
 			// 110: Measure's kept item, the same lazy way
 			if (specs.some((/** @type {any} */ s) => s?.kind === 'measurement')) measureItemsMod = await import('$lib/measureItems');
 			const results = specs.map((/** @type {any} */ s) => createOne(s));
-			const withMaterial = results.flatMap((r, i) => (!r.error && specs[i]?.material !== undefined ? [{ uuid: r.uuid, material: specs[i].material, row: r }] : []));
+			const withMaterial = results.flatMap((/** @type {any} */ r, /** @type {number} */ i) => (!r.error && specs[i]?.material !== undefined ? [{ uuid: r.uuid, material: specs[i].material, row: r }] : []));
 			if (withMaterial.length) await applyCreateMaterials(withMaterial, opts);
 			if (copies) return { created: foldSameErrors(results), copies };
 			// surface a total failure at the TOP level so the caller (and the undo

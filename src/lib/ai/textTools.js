@@ -160,14 +160,14 @@ async function createTextTool(args) {
 	const patch = { ...neonLook(neon), ...recordPatch(a), ...f.patch };
 	const at = Array.isArray(a.position) && a.position.length === 3 && a.position.every((/** @type {any} */ n) => Number.isFinite(n)) ? a.position : null;
 	const rot = Array.isArray(a.rotation) && a.rotation.length === 3 && a.rotation.every((/** @type {any} */ n) => Number.isFinite(n)) ? a.rotation : null;
-	// tools.js imports this module: reached lazily
-	const tools = await import('./tools.js');
+	// tools.js imports this module: reached lazily, and only when a field needs it
+	const tools = a.on !== undefined || a.parentUuid || rot ? await import('./tools.js') : null;
 	// gaps-ai-build-tools: on + face = on that face of another object (its middle, a few mm out, facing out of it)
 	/** @type {{position: number[], rotation: number[]} | null} */
 	let placed = null;
 	if (a.on !== undefined) {
 		if (at || rot) return { error: 'on places it: give on (and face) or position / rotation, not both' };
-		const got = tools.placeOnFace(String(a.on), a.face ?? 'front');
+		const got = /** @type {any} */ (tools).placeOnFace(String(a.on), a.face ?? 'front');
 		if ('error' in got) return { error: got.error };
 		placed = got;
 	} else if (a.face !== undefined) return { error: 'face: give it with on (the object whose face it goes on)' };
@@ -183,10 +183,10 @@ async function createTextTool(args) {
 	const object = made.object;
 	if (typeof a.name === 'string' && a.name.trim()) object.name = a.name.trim().slice(0, 80);
 	// replicated + recorded like any AI move
-	if (placed) tools.applyAiTransform(object, { rotation: placed.rotation });
-	else if (rot && !parent) tools.applyAiTransform(object, { rotation: rot });
+	if (placed) /** @type {any} */ (tools).applyAiTransform(object, { rotation: placed.rotation });
+	else if (rot && !parent) /** @type {any} */ (tools).applyAiTransform(object, { rotation: rot });
 	if (parent) {
-		const why = tools.nestCreated(object, parent, placed ? {} : { position: at ?? [0, 0, 0], ...(rot ? { rotation: rot } : {}) });
+		const why = /** @type {any} */ (tools).nestCreated(object, parent, placed ? {} : { position: at ?? [0, 0, 0], ...(rot ? { rotation: rot } : {}) });
 		if (why) return { created: textSummary(object), warnings: [why] };
 	}
 	/** @type {any} */

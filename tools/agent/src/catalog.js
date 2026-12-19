@@ -186,7 +186,7 @@ const FAMILY_TEXT = /** @type {Readonly<Record<string, {title: string, summary: 
 	edit_shape: {
 		title: 'Reshape or model objects',
 		summary:
-			'Change the shape of objects that exist: resize or retype, model faces and vertices, replace mesh data, copy or mirror, pivots, fewer triangles, align, boolean, merge into one mesh, check a build, lattice deform and named forms, texture mapping (UVs).',
+			'Change the shape of existing objects: resize or retype, model faces and vertices, replace mesh data, copy or mirror, pivots, fewer triangles, align, boolean, merge into one mesh, check a build, lattice deform and named forms, texture mapping (UVs).',
 		// 102 M1: simplify; 107b-small (S1): align / distribute, boolean, convert to mesh
 	},
 	set_look: {

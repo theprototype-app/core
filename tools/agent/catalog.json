@@ -2441,7 +2441,7 @@
 		{
 			"name": "convert_to_mesh",
 			"title": "Convert to mesh",
-			"description": "Merge a group, or two or more objects, into ONE new mesh like Convert to mesh: shapes baked where they stand, every material kept as a slot, the originals deleted (a new uuid; rigged models are refused). Needed before edit_mesh or a boolean on a group. One undo step.",
+			"description": "Merge a group, or two or more objects, into ONE new mesh like Convert to mesh: shapes baked where they stand, every material kept as a slot, the originals deleted (a new uuid; rigged models are refused). Needed before edit_mesh or a boolean on a group. One undo step. byLook: true = merge static parts to save draw calls: parts with the same look (equal colour, numbers and images) share one slot and draw as ONE call, answered as drawCalls (a phone's budget is about 150).",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -2454,7 +2454,10 @@
 					},
 					"name": {
 						"type": "string",
-						"description": "the new mesh's name (default: the first object's name)"
+						"description": "default: the first object's name"
+					},
+					"byLook": {
+						"type": "boolean"
 					}
 				},
 				"required": [
@@ -15690,7 +15693,7 @@
 			{
 				"name": "edit_shape",
 				"title": "Reshape or model objects",
-				"description": "Change the shape of objects that exist: resize or retype, model faces and vertices, replace mesh data, copy or mirror, pivots, fewer triangles, align, boolean, merge into one mesh, check a build, lattice deform and named forms, texture mapping (UVs).\nCall it as {\"action\": \"params\", \"params\": {…}}. An action with field names only, or with no fields, wants what_can_you_do {\"tool\": \"edit_shape\", \"action\": \"<action>\"} first: its full schema.",
+				"description": "Change the shape of existing objects: resize or retype, model faces and vertices, replace mesh data, copy or mirror, pivots, fewer triangles, align, boolean, merge into one mesh, check a build, lattice deform and named forms, texture mapping (UVs).\nCall it as {\"action\": \"params\", \"params\": {…}}. An action with field names only, or with no fields, wants what_can_you_do {\"tool\": \"edit_shape\", \"action\": \"<action>\"} first: its full schema.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -15914,12 +15917,13 @@
 								"objects": {
 									"type": "array"
 								},
-								"name": {}
+								"name": {},
+								"byLook": {}
 							},
 							"required": [
 								"objects"
 							],
-							"description": "Merge a group or several objects into ONE mesh."
+							"description": "Merge objects or a group into ONE mesh."
 						},
 						"check": {
 							"properties": {

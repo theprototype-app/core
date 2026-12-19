@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { eulerToXYZ, radiansOf, sizeScale, ROTATION_ORDERS } from '../../src/lib/ai/shapeBatchCore.js';
 
-/** the same turn? compare quaternions (q and -q are one turn) */
+/** the same turn? compare quaternions (q and -q are one turn) @param {any} a @param {any} b */
 function sameTurn(a, b) {
 	const qa = new THREE.Quaternion().setFromEuler(a);
 	const qb = new THREE.Quaternion().setFromEuler(b);
@@ -16,7 +16,7 @@ describe('eulerToXYZ', () => {
 		for (const order of ROTATION_ORDERS)
 			for (const r of samples) {
 				const xyz = eulerToXYZ(r, order);
-				expect(sameTurn(new THREE.Euler(r[0], r[1], r[2], order), new THREE.Euler(xyz[0], xyz[1], xyz[2], 'XYZ')), order + ' ' + r).toBe(true);
+				expect(sameTurn(new THREE.Euler(r[0], r[1], r[2], /** @type {any} */ (order)), new THREE.Euler(xyz[0], xyz[1], xyz[2], 'XYZ')), order + ' ' + r).toBe(true);
 			}
 	});
 	it('XYZ comes back as it went in', () => {
@@ -50,10 +50,10 @@ describe('sizeScale', () => {
 		expect(sizeScale([4, 1, 0.5], [2, 2, 2])).toEqual({ scale: [2, 0.5, 0.25], warnings: [] });
 	});
 	it('null keeps an axis as it is', () => {
-		expect(sizeScale([4, null, 1], [2, 2, 2], [1, 3, 1]).scale).toEqual([2, 3, 0.5]);
+		expect(/** @type {any} */ (sizeScale([4, null, 1], [2, 2, 2], [1, 3, 1])).scale).toEqual([2, 3, 0.5]);
 	});
 	it('a number is the largest side, the shape kept', () => {
-		expect(sizeScale(1, [2, 1, 0.5]).scale).toEqual([0.5, 0.5, 0.5]);
+		expect(/** @type {any} */ (sizeScale(1, [2, 1, 0.5])).scale).toEqual([0.5, 0.5, 0.5]);
 	});
 	it('a flat axis is left and said', () => {
 		const got = /** @type {any} */ (sizeScale([2, 2, 2], [4, 4, 0]));

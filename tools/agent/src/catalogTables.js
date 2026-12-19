@@ -704,7 +704,7 @@ export const ACTION_BRIEF = freeze({
 	"set_pivot": "The point an object turns and scales about. group: true = a pivot group: several objects about one point.",
 	"align_objects": "Line objects up on a world axis or along a wall or line at any angle; space evenly; drop to ground.",
 	"boolean_objects": "Cut one mesh out of another, join two, or keep their overlap (two vector shapes stay vector shapes); answers closed. An open Edit Mesh is Done first.",
-	"convert_to_mesh": "Merge a group or several objects into ONE mesh.",
+	"convert_to_mesh": "Merge objects or a group into ONE mesh.",
 	"check_shapes": "A build in words (default the whole scene): what floats, what is inside another object, open edges, size against the scene. rank: true = the whole scene ranked worst first: each finding's fix is one update_objects, fixAll does the page (use it only for fix everything).",
 	"create_bones": "A skeleton for a built mesh or part group.",
 	"deform_shape": "Reshape without editing the mesh: preset squash | stretch | bend | twist | taper | skew (amount, axis) or lattice control points (2 to 5 per axis); an object, a model or a group; apply bakes it, remove takes it off.",

@@ -18,7 +18,7 @@
 import { showAskToast, withdrawAskToast } from '../../stores/appStore.js';
 import { askKey, callerOf, ownerOf, questionId } from '../agent/confirmCore.js';
 import { announceAsk } from './askVisible.js';
-import { levelAnswer, stillAskedBySafety } from './trustLevel.js';
+import { levelAnswer, stillAskedBySafety, trustAppOf } from './trustLevel.js';
 import { TRUST_WORDS, safetyRowOf, fillWords } from './trustLevelCore.js';
 import { trustToastChoice, trustNote, answeredToast } from './trustToast.js';
 
@@ -31,7 +31,7 @@ export const ASK_MAX_WAIT_S = 60;
  * @typedef {{label: string, value: string, cancel?: boolean}} Choice
  * @typedef {{id: string, tool: string, summary: string, choices: Choice[], everything?: () => void, status: 'pending'|'answered'|'expired'|'applied',
  *   value?: string, apply: (value: string) => Promise<any> | any, result?: any, at: number, waiters: (() => void)[], toastId: string, key?: string,
- *   onAnswer?: (value: string) => void, owner: string, drop?: () => void, quiet?: boolean}} Ask `owner`: the identity of the call that asked (a connector call's own connection, else this tab's
+ *   onAnswer?: (value: string) => void, owner: string, drop?: () => void, quiet?: boolean, app?: string}} Ask `owner`: the identity of the call that asked (a connector call's own connection, else this tab's
  *   assistant): only a call of the same owner reads the answer
  */
 
@@ -89,7 +89,7 @@ function answer(ask, value) {
 	// owner mock v7: a short toast says what was chosen and for how long (Allow everything says its own)
 	if (!ask.quiet) {
 		const choice = ask.choices.find((c) => c.value === value);
-		if (choice) answeredToast(choice, { owner: ask.owner, action: ask.summary });
+		if (choice) answeredToast(choice, { owner: ask.owner, app: ask.app, action: ask.summary });
 	}
 	for (const wake of ask.waiters.splice(0)) wake();
 }
@@ -212,6 +212,8 @@ export async function askPerson(tool, args, q) {
 		toastId: ''
 	};
 	ask.toastId = 'person-ask-' + ask.id;
+	// the app's name while its call is in flight (the answer toast names it after the call has ended)
+	ask.app = trustAppOf(owner);
 	asks.set(ask.id, ask);
 	// forget answered questions after their life: the map stays small in a long session
 	for (const [id, old] of asks) if (Date.now() - old.at > ASK_TTL_MS * 2) asks.delete(id);

@@ -1,18 +1,25 @@
-// ai-trust-toast: THE AI TRUST LEVEL per connected AI app, through a real connector tab (the fake relay), one page.
-//   1. Ask (as before): the question toast carries This time / Always / Allow everything / No; each button does its job;
-//      COUNTERFACTUAL: after This time the next change asks again
-//   2. Allow everything: one press, no second question, the open change is done; then a suggestion toast (Settings ▸ AI,
-//      Bypass, 1 hour or permanently); the next changes ask nothing; no badge
-//   3. under Allow everything a removal still asks (clear_scene); No keeps the scene
-//   4. Bypass (set by the person in Settings ▸ AI, 1 hour): clear_scene asks nothing; the "Claude: bypass" badge shows,
-//      is no ui_tree node, and a press opens Settings ▸ AI on the card
+// ai-trust-toast: THE AI TRUST LEVEL (Settings ▸ AI ▸ Permissions, first section), through a real connector tab (the
+// fake relay) and the in-app Assistant, one page. Sections 1-9 run with "Set per connected app" ON (Claude's own row);
+// 10-14 with it OFF (one level for every AI, the default).
+//   1. Ask: the question toast carries This time / Always / Allow everything / No in ONE row; each button does its job and
+//      is followed by the short answer toast ("Change in Settings"); COUNTERFACTUAL: after This time the next change asks again
+//   2. Allow everything: one press, no second question, the open change is done; NO suggestion toast; the answer toast
+//      says until the tab closes + still asks before removing; its link opens Settings ▸ AI on Permissions, Safety open
+//   3. under Allow everything a removal still asks (clear_scene) with the "Still asked" line; No keeps the scene
+//   4. Bypass (Settings, 1 hour by default): clear_scene asks nothing; the "Bypass on" badge shows, is no ui_tree node,
+//      and a press opens Settings ▸ AI on Permissions
 //   5. undo per AI turn under Bypass: a plan turn of two calls is taken back by one history undo
 //   6. the AI cannot set or raise its level: preference names for it are refused with no question; no listing names it
-//   7. the badge hides by the Settings switch (Bypass still listed), and by Customize toolbar / Edit positions
+//   7. the badge hides by the Permissions switch (Bypass still listed), and by Customize toolbar / Edit positions
 //   8. reload: Permanent survives; a badge hidden in Edit positions never shows, from the first frame (COUNTERFACTUAL: shown,
 //      the same probe sees it); a badge hidden by the switch is not drawn after a reload
-//   9. expiry: a 1 hour level that runs out goes back to Ask (live, and on a reload past its end; the stale entry is dropped)
-// Run: APP_URL='https://theprototype.app:7262/' node tests/e2e/ai-trust-level.test.cjs
+//   9. 1 hour and Until reload end at a reload; 1 hour runs out (clock); a stored non-permanent entry is never read
+//  10. one level for every AI: Permissions is the page's first section; Allow everything on a toast sets the ONE level,
+//      which also covers a real Assistant question (COUNTERFACTUAL: Ask, the same Assistant call asks)
+//  11. Safety rows, each on/off with a real ask: removing (Allow everything), credits (Bypass: a hand-over), the master
+//  12. the Assistant's own level (per app ON): Ask / Allow everything / Bypass with a real Assistant question; Claude's
+//      level never covers the Assistant; the badge "Bypass on" names the Assistant
+//  13. Bypass for every AI: the badge names every AI; reset
 const path = require('path');
 const h = require('./helpers.cjs');
 const { installProvider, fakeRelay, connectorPhase } = require('./connectorFake.cjs');
@@ -53,6 +60,8 @@ h.run(async () => {
 		s.showGrants.sessionAnswers.clear();
 		s.trustLevel.trustLevelResetForTest();
 		s.trustLevel.setTrustBadgeShown(true);
+		// sections 1-9: Claude's own row (the switch's own press is section 10's)
+		s.trustLevel.setPerApp(true);
 		localStorage.removeItem('controlsLayout');
 	});
 	const relay = await fakeRelay(page, undefined, {
@@ -108,6 +117,50 @@ h.run(async () => {
 		await h.freshReload(A, o);
 		await page.locator('#restore-session-dismiss').click({ timeout: 4000 }).catch(() => {});
 	};
+	// the owner's words (trustLevelCore.js TRUST_WORDS), checked exactly
+	const W = {
+		answered: {
+			everything: 'Allowed everything for {scope} until you close this tab. It still asks before removing or replacing work.',
+			link: 'Change in Settings'
+		},
+		stillAsked: 'Still asked: Settings ▸ AI ▸ Safety.',
+		ended: 'Bypass ended: the hour is up. AI apps ask again.',
+		badge: 'Bypass on',
+		bypassSub: 'Never asks.'
+	};
+	const answered = page.locator('.tp-toast[data-toast-id="ai-trust-answered"]');
+	/** the answer toast's text after a press (and it closes, so the next one is fresh) */
+	const answeredText = async (label, withLink = true) => {
+		await answered.waitFor({ timeout: 10000 });
+		const t = (await answered.locator('.tp-toast-text').innerText()).trim();
+		const link = await answered.getByRole('button', { name: W.answered.link, exact: true }).count();
+		h.check(link === (withLink ? 1 : 0), label + ': the answer toast ' + (withLink ? 'has' : 'has no') + ' "' + W.answered.link + '"');
+		await answered.locator('.tp-toast-x').click().catch(() => {});
+		await answered.waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
+		return t;
+	};
+	/** every button of the newest question toast on one line */
+	const oneRow = () =>
+		askToast().evaluate((el) => {
+			const tops = [...el.querySelectorAll('.tp-toast-actions button')].map((b) => Math.round(b.getBoundingClientRect().top));
+			return { n: tops.length, rows: new Set(tops).size };
+		});
+	/** the in-app Assistant's own call (no owner: this tab's Assistant) */
+	const mine2 = (tool, args) => page.evaluate(([t, a]) => window.__tp.test.v1.aiTools.executeAiTool(t, a, { person: true }), [tool, args]);
+	const askSub = () => askToast().locator('.tp-toast-sub').allInnerTexts().then((x) => x.join(' '));
+	/** after a reload: the tab may pair again by itself; else the person's own Connect (the fake relay stays) */
+	const connect = async () => {
+		await page.evaluate(() => window.__tp.test.v1.aiAssistantHidden.set(''));
+		await installProvider(page);
+		const t0 = Date.now();
+		while (Date.now() - t0 < 4000 && (await connectorPhase(A)) !== 'connected') await page.waitForTimeout(250);
+		if ((await connectorPhase(A)) !== 'connected') {
+			const btn = page.locator('#connect-claude-switch');
+			await btn.waitFor({ state: 'visible', timeout: 30000 });
+			await btn.click();
+		}
+		await h.eventually(() => connectorPhase(A), (p) => p === 'connected', 'connected again', 20000);
+	};
 	const closeSettings = () => page.evaluate(() => window.__tp.test.v1.settingsOpen.set(false));
 	const record = () => page.evaluate(() => JSON.parse(localStorage.getItem('controlsLayout') ?? 'null'));
 	const menuOpen = () => page.evaluate(() => !!document.querySelector('[role="menu"]'));
@@ -138,12 +191,18 @@ h.run(async () => {
 	const b1 = await buttonsOf();
 	h.check(b1.includes('Allow everything') && b1[b1.length - 1] === 'No' && b1.indexOf('Allow everything') === b1.length - 2, '1. the toast offers Allow everything, right before No: ' + short(b1));
 	h.check(b1.includes('This time') && b1.includes('Always'), '1. This time and Always stay: ' + short(b1));
+	const row1 = await oneRow();
+	h.check(row1.n >= 4 && row1.rows === 1, '1. owner (4): the answers sit in ONE row: ' + short(row1));
 	await press('This time');
+	await page.waitForTimeout(800);
+	h.check((await answered.count()) === 0, '1. owner v10 (3): This time (Allow once) shows no answer toast');
 	const r1 = await call('show', pref('gizmo_style', 'box', { confirmId: q1.confirmId, wait: 10 }));
 	h.check(r1.value === 'box' && !r1.needsConfirm, '1. This time: done: ' + short(r1));
 	const q2 = await call('show', { action: 'panel', panel: { name: 'Explorer', state: 'open' } });
 	h.check(q2.needsConfirm === true, '1. opening a panel asks: ' + short(q2));
 	await press('No');
+	const tNo = await answeredText('1. No', false);
+	h.check(/^Not allowed: .+\. Claude was told no\.$/.test(tNo), '1. No: "Not allowed: <action>. Claude was told no.": ' + tNo);
 	const r2 = await call('show', { action: 'panel', panel: { name: 'Explorer', state: 'open' }, confirmId: q2.confirmId, wait: 10 });
 	h.check(r2.cancelled === true || /no|declin|refus/i.test(err(r2)), '1. No: not done: ' + short(r2));
 	// Undo: "This time" is this one call (the counterfactual for "asks again"), then Always
@@ -160,6 +219,8 @@ h.run(async () => {
 	h.check(q3b.needsConfirm === true, '1. COUNTERFACTUAL: after This time the next Undo asks again: ' + short(q3b));
 	h.check((await buttonsOf()).includes('Always'), '1. the Undo question offers Always');
 	await press('Always');
+	const tAl = await answeredText('1. Always');
+	h.check(/^Claude may always .+\.$/.test(tAl), '1. Always: "Claude may always <action>.": ' + tAl);
 	await call('history', { action: 'undo', person: true, confirmId: q3b.confirmId, wait: 10 });
 	const q3c = await call('history', { action: 'undo', person: true });
 	h.check(!q3c.needsConfirm && q3c.count === 1, '1. Always: kept, the next Undo asks nothing: ' + short(q3c));
@@ -169,7 +230,7 @@ h.run(async () => {
 	});
 	h.check((await dbg()).trust.rows.length === 0, '1. no button so far set a level');
 
-	console.log('\n=== 2. Allow everything: no second question, a suggestion after ===');
+	console.log('\n=== 2. Allow everything: no second question, the answer toast, no suggestion ===');
 	const asked2 = (await dbg()).asked;
 	const q4 = await call('show', pref('gizmo_style', 'separate'));
 	h.check(q4.needsConfirm === true, '2. premise: the change asks: ' + short(q4));
@@ -179,11 +240,16 @@ h.run(async () => {
 	const d2 = await dbg();
 	h.check(d2.open.length === 0 && d2.asked - asked2 === 1, `2. no second question (open ${d2.open.length}, asked ${d2.asked - asked2})`);
 	h.check(d2.trust.rows.length === 1 && d2.trust.rows[0].app === 'Claude' && d2.trust.rows[0].level === 'all' && d2.trust.rows[0].session === true, '2. Claude: Allow everything, this session: ' + short(d2.trust.rows));
-	const sug = page.locator('.tp-toast[data-toast-id="ai-trust-suggest"]');
-	await sug.waitFor({ timeout: 10000 });
-	const sugText = (await sug.innerText()).replace(/\s+/g, ' ');
-	h.check(/Bypass in Settings ▸ AI/.test(sugText) && /1 hour or permanently/.test(sugText) && /removing or replacing work too/.test(sugText), '2. the suggestion names Bypass, the time limit and permanent: ' + sugText.slice(0, 220));
-	h.check((await sug.getByRole('button', { name: 'Settings', exact: true }).count()) === 1, '2. …with a Settings button');
+	await answered.waitFor({ timeout: 10000 });
+	const t2 = (await answered.locator('.tp-toast-text').innerText()).trim();
+	h.check(t2 === W.answered.everything.replace('{scope}', 'Claude'), '2. the answer toast names the app: ' + t2);
+	// owner (5): its link opens Settings ▸ AI on Permissions with the Safety fold open
+	await page.evaluate(() => window.__tp.test.v1.trustLevel.trustSafetyFold.set(false));
+	await answered.getByRole('button', { name: W.answered.link, exact: true }).click();
+	await page.waitForSelector('dialog.settings-dialog #ai-permissions', { timeout: 15000 });
+	h.check(await page.locator('#ai-trust-safety-claude').evaluate((d) => d.open), '2. "Change in Settings" opens Permissions with the Safety fold open');
+	await closeSettings();
+	h.check((await page.locator('.tp-toast[data-toast-id="ai-trust-suggest"]').count()) === 0, '2. owner (1): no suggestion toast after Allow everything');
 	const r5 = await call('show', pref('two_finger_pan', false));
 	const r6 = await call('show', { action: 'panel', panel: { name: 'Explorer', state: 'open' } });
 	const d2b = await dbg();
@@ -196,6 +262,7 @@ h.run(async () => {
 	const c1 = await call('clear_scene', { confirm: true });
 	h.check(c1.needsConfirm === true, '3. clear_scene asks under Allow everything: ' + short(c1));
 	const b3 = await buttonsOf();
+	h.check(/\. Allow everything doesn't cover removing work\.$/.test(await askSub()), '3. owner v10 (5): the question says Allow everything does not cover removing work: ' + (await askSub()));
 	h.check(!b3.includes('Allow everything'), '3. …and offers no Allow everything again (the app holds it): ' + short(b3));
 	await press(b3.includes('Cancel') ? 'Cancel' : 'No');
 	await call('clear_scene', { confirm: true, confirmId: c1.confirmId, wait: 10 });
@@ -211,13 +278,13 @@ h.run(async () => {
 	await closeSettings();
 	await h.eventually(() => badge(), (b) => !!b && b.visible, '4. the badge shows', 10000);
 	const bd = await badge();
-	h.check(bd.text === 'Claude: bypass' && bd.skip, '4. "Claude: bypass", no ui_tree node: ' + short(bd));
+	h.check(bd.text === W.badge && bd.skip, '4. "' + W.badge + '", no ui_tree node: ' + short(bd));
 	const asked4 = (await dbg()).asked;
 	const c2 = await call('clear_scene', { confirm: true });
 	h.check(!c2.needsConfirm && (await names()).length === 0 && (await dbg()).asked === asked4, '4. Bypass: clear_scene asks nothing and clears: ' + short(c2));
 	await page.locator('#ai-bypass-badge').click();
 	await page.waitForSelector('dialog.settings-dialog .ss-page', { timeout: 15000 });
-	await h.eventually(() => page.locator('#row-ai-trust-claude').count(), (n) => n === 1, '4. a press on the badge opens Settings ▸ AI on the card', 10000);
+	await h.eventually(() => page.locator('#ai-permissions #row-ai-trust-claude').count(), (n) => n === 1, '4. a press on the badge opens Settings ▸ AI on Permissions', 10000);
 	await closeSettings();
 
 	console.log('\n=== 5. undo per AI turn under Bypass ===');
@@ -247,7 +314,7 @@ h.run(async () => {
 	await page.locator('#ai-trust-badge').click();
 	await page.waitForTimeout(300);
 	h.check((await badge()) === null, '7. the switch off: no badge');
-	h.check((await page.locator('#row-ai-trust-claude').innerText()).includes('Asks nothing, removing or replacing work too'), '7. …Bypass is still listed in Settings ▸ AI');
+	h.check((await page.locator('#row-ai-trust-claude').innerText()).includes(W.bypassSub), '7. …Bypass is still listed in Settings ▸ AI');
 	h.check((await dbg()).trust.rows[0]?.level === 'bypass', '7. …and still on');
 	await page.locator('#ai-trust-badge').click();
 	await closeSettings();
@@ -294,18 +361,196 @@ h.run(async () => {
 	h.check(!p8b.drawn && (await dbg()).trust.rows[0]?.level === 'bypass', '8. the switch off survives the reload: no badge, Bypass still on: ' + short(p8b));
 	await page.evaluate(() => window.__tp.test.v1.trustLevel.setTrustBadgeShown(true));
 
-	console.log('\n=== 9. expiry back to Ask ===');
-	await page.evaluate(() => localStorage.setItem('ai:trust-levels', JSON.stringify({ Claude: { level: 'bypass', until: Date.now() + 25000 } })));
-	await reload({ label: 'one hour almost out' });
-	const d9 = await dbg();
-	h.check(d9.trust.rows[0]?.level === 'bypass' && d9.trust.rows[0].until > 0, '9. premise: Bypass with a time left: ' + short(d9.trust.rows));
-	await h.eventually(() => dbg(), (d) => d.trust.rows.length === 0, '9. it runs out live: back to Ask', 40000);
-	h.check((await badge()) === null && (await page.evaluate(() => window.__tp.test.v1.trustLevel.trustLevelOf('Claude'))) === 'ask', '9. …no badge, Claude asks');
-	await page.evaluate(() => localStorage.setItem('ai:trust-levels', JSON.stringify({ Claude: { level: 'bypass', until: Date.now() - 1000 } })));
-	await reload({ label: 'one hour out' });
-	const d9b = await dbg();
+	console.log('\n=== 9. 1 hour and Until reload end at a reload; 1 hour runs out ===');
+	for (const d of ['hour', 'session']) {
+		await openSettings('ai');
+		await page.locator('#ai-trust-duration-claude-' + d).click();
+		await page.waitForTimeout(300);
+		await closeSettings();
+		const pre = (await dbg()).trust.rows[0];
+		h.check(pre?.level === 'bypass' && pre.session === true, `9. premise: Bypass ${d} (page memory): ` + short(pre));
+		await reload({ label: 'bypass ' + d });
+		const after = await dbg();
+		h.check(after.trust.rows.length === 0 && (await page.evaluate(() => window.__tp.test.v1.trustLevel.trustLevelOf('Claude'))) === 'ask', `9. owner (3): Bypass ${d} ends at the reload: ` + short(after.trust.rows));
+		h.check((await answered.count()) === 0, `9. …quietly (no "Bypass ended" after a reload)`);
+		// back to Permanent for the next round (after a reload with no level and no connection, Claude has no row to press)
+		await page.evaluate(() => window.__tp.test.v1.trustLevel.setTrustLevel('Claude', 'bypass', 'always'));
+	}
+	// 1 hour runs out (the level's own clock moved on): the "Bypass ended" toast, and the next change asks again
+	await connect();
+	await page.evaluate(() => {
+		const s = window.__tp.test.v1;
+		const w = /** @type {any} */ (window);
+		w.__trustNow = Date.now();
+		s.trustLevel.trustLevelResetForTest(() => w.__trustNow);
+		s.trustLevel.setPerApp(true);
+		s.trustLevel.setTrustLevel('Claude', 'bypass', 'hour');
+	});
+	h.check((await page.evaluate(() => window.__tp.test.v1.trustLevel.trustLevelOf('Claude'))) === 'bypass', '9. premise: Bypass for 1 hour');
+	await page.evaluate(() => {
+		const w = /** @type {any} */ (window);
+		w.__trustNow += 3600 * 1000 + 1;
+		w.__tp.test.v1.trustLevel.trustLevelTickForTest();
+	});
+	await answered.waitFor({ timeout: 10000 });
+	h.check((await answered.locator('.tp-toast-text').innerText()).trim() === W.ended, '9. owner v10 (2): "' + W.ended + '"');
+	h.check((await answered.getByRole('button', { name: W.answered.link, exact: true }).count()) === 1, '9. …with "Change in Settings"');
+	const q9 = await call('show', pref('gizmo_style', 'box'));
+	h.check(q9.needsConfirm === true, '9. after it ended, a change asks again: ' + short(q9));
+	await press('No');
+	await page.evaluate(() => {
+		const s = window.__tp.test.v1;
+		s.trustLevel.trustLevelResetForTest();
+		s.trustLevel.setPerApp(true);
+		s.showGrants.sessionAnswers.clear();
+	});
+	// a stored level that is not Permanent is never read (only a permanent Bypass is ever stored)
+	await page.evaluate(() => localStorage.setItem('ai:trust-levels', JSON.stringify({ Claude: { level: 'bypass', until: Date.now() + 3600000 } })));
+	await reload({ label: 'stored 1 hour' });
 	const left = await page.evaluate(() => localStorage.getItem('ai:trust-levels'));
-	h.check(d9b.trust.rows.length === 0 && !/Claude/.test(left ?? ''), '9. a reload past its end: Ask, the stale entry dropped: ' + short(left));
+	h.check((await dbg()).trust.rows.length === 0 && !/bypass/.test(left ?? ''), '9. a stored non-permanent entry: Ask, dropped: ' + short(left));
+	await connect();
+	await page.evaluate(() => {
+		window.__tp.test.v1.showGrants.revokeAllGrants();
+		window.__tp.test.v1.showGrants.sessionAnswers.clear();
+	});
+
+	console.log('\n=== 10. one level for every AI (the default): Permissions first, the Assistant included ===');
+	await openSettings('ai');
+	const order = await page.evaluate(() => {
+		const p = document.getElementById('ai-permissions');
+		const j = document.getElementById('ai-jump');
+		return { p: !!p, before: !!p && !!j && !!(p.compareDocumentPosition(j) & Node.DOCUMENT_POSITION_FOLLOWING) };
+	});
+	h.check(order.p && order.before, '10. Permissions is the page\'s first section (before "On this page"): ' + short(order));
+	h.check((await page.locator('#ai-permissions').textContent()).includes('What AI apps may do without asking'), '10. its title in the owner\'s words');
+	await page.locator('#ai-trust-per-app').click();
+	await page.waitForTimeout(300);
+	h.check((await dbg()).trust.global.perApp === false && (await page.locator('#row-ai-trust-all').count()) === 1 && (await page.locator('#row-ai-trust-claude').count()) === 0, '10. "Set per connected app" off: one row for every AI');
+	h.check((await page.locator('#ai-trust-duration-all-hour').count()) === 0, '10. no duration under Ask (Bypass only)');
+	await closeSettings();
+	const asst = { do: 'start' };
+	const qa = await mine2('play_mode', asst);
+	h.check(qa?.needsConfirm === true, '10. COUNTERFACTUAL: at Ask, a real Assistant question asks: ' + short(qa));
+	h.check(!(await buttonsOf()).includes('Allow everything'), '10. the Assistant\'s question offers no Allow everything (Settings only)');
+	await press('No');
+	const tA = await answeredText('10. Assistant No', false);
+	h.check(/^Not allowed: .+\. Your Assistant was told no\.$/.test(tA), '10. the No toast names the Assistant: ' + tA);
+	await page.evaluate(() => window.__tp.test.v1.showGrants.sessionAnswers.clear());
+	const q10 = await call('show', pref('gizmo_style', 'separate'));
+	await press('Allow everything');
+	await call('show', pref('gizmo_style', 'separate', { confirmId: q10.confirmId, wait: 10 }));
+	h.check((await dbg()).trust.global.level === 'all' && (await dbg()).trust.global.session === true, '10. Allow everything on a toast sets the ONE level, this session');
+	h.check((await answeredText('10. every AI')) === W.answered.everything.replace('{scope}', 'every AI'), '10. the answer toast says "for every AI"');
+	const ra = await mine2('play_mode', asst);
+	h.check(!ra?.needsConfirm && ra?.allowedBy === 'Allow everything', '10. the same Assistant call is now answered by the one level: ' + short(ra));
+	await mine2('play_mode', { do: 'stop' });
+	await page.waitForTimeout(500);
+
+	console.log('\n=== 11. Safety rows, each on and off with a real ask ===');
+	await page.evaluate(() => window.__tp.test.v1.trustLevel.trustSafetyFold.set(true));
+	await openSettings('ai');
+	h.check(await page.locator('#ai-trust-safety-all').evaluate((d) => d.open), '11. premise: the Safety fold open');
+	await page.locator('#ai-trust-safety-all-removing').click();
+	await page.waitForTimeout(300);
+	await closeSettings();
+	await mk('Gone', 0);
+	const asked11 = (await dbg()).asked;
+	const c11 = await call('clear_scene', { confirm: true });
+	h.check(!c11.needsConfirm && (await names()).length === 0 && (await dbg()).asked === asked11, '11. removing row OFF: clear_scene under Allow everything asks nothing: ' + short(c11));
+	await openSettings('ai');
+	await page.locator('#ai-trust-safety-all-removing').click();
+	await page.waitForTimeout(300);
+	await closeSettings();
+	await mk('Kept', 0);
+	const c11b = await call('clear_scene', { confirm: true });
+	h.check(c11b.needsConfirm === true, '11. COUNTERFACTUAL: removing row ON: it asks again: ' + short(c11b));
+	await press((await buttonsOf()).includes('Cancel') ? 'Cancel' : 'No');
+	await call('clear_scene', { confirm: true, confirmId: c11b.confirmId, wait: 10 });
+	// credits: a hand-over to the Assistant asks even under Bypass while its row is on
+	// a stubbed provider (page.route on a mock base: no real provider, no key) so a hand-over can run at all
+	const sse = (o) => 'data: ' + JSON.stringify(o) + '\n\n';
+	await page.route('**/mock-ai-trust/v1/chat/completions', (route) =>
+		route.fulfill({ status: 200, contentType: 'text/event-stream', headers: { 'Access-Control-Allow-Origin': '*' }, body: sse({ choices: [{ delta: { content: 'Hi.' } }] }) + sse({ choices: [{ delta: {}, finish_reason: 'stop' }] }) + 'data: [DONE]\n\n' }).catch(() => {})
+	);
+	await page.route('**/mock-ai-trust/v1/models', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: [{ id: 'mock' }] }) }));
+	await page.evaluate(() => {
+		window.__tp.test.v1.aiProviders.addAiProvider({ preset: 'custom', label: 'Mock', baseUrl: location.origin + '/mock-ai-trust/v1', apiKey: 'test-not-a-key', model: 'mock' });
+		window.__tp.test.v1.aiProviders.setAiEnabled(true);
+	});
+	await openSettings('ai');
+	await page.locator('#ai-trust-level-all-bypass').click();
+	await page.waitForTimeout(300);
+	h.check((await dbg()).trust.global.level === 'bypass' && (await page.locator('#ai-trust-duration-all-hour').count()) === 1, '11. Bypass for every AI, 1 hour offered');
+	await closeSettings();
+	const task = { action: 'assistant', assistant: { task: 'TRUST please say hi' } };
+	const h11 = await call('show', task);
+	h.check(h11.needsConfirm === true, '11. credits row ON: a hand-over asks under Bypass: ' + short(h11));
+	h.check((await askSub()).includes(W.stillAsked) && !(await buttonsOf()).includes('Allow everything'), '11. …with "' + W.stillAsked + '" and no Allow everything');
+	await press('No');
+	await page.evaluate(() => window.__tp.test.v1.showGrants.sessionAnswers.clear());
+	await openSettings('ai');
+	await page.locator('#ai-trust-safety-all-credits').click();
+	await page.waitForTimeout(300);
+	await closeSettings();
+	const before11 = await dbg();
+	relay.call('cr1', 'show', task, 'edit', 'g_1');
+	await h.eventually(() => dbg(), (d) => d.byLevel > before11.byLevel, '11. credits row OFF: the hand-over is answered by Bypass', 15000);
+	h.check((await dbg()).asked === before11.asked, '11. …with no question');
+	// the master: on = every row off; off = every row back on
+	await openSettings('ai');
+	await page.locator('#ai-trust-safety-all-all').click();
+	await page.waitForTimeout(300);
+	h.check((await dbg()).trust.global.off.length === 3, '11. Bypass everything ON: every row off: ' + short((await dbg()).trust.global.off));
+	await page.locator('#ai-trust-safety-all-all').click();
+	await page.waitForTimeout(300);
+	h.check((await dbg()).trust.global.off.length === 0, '11. Bypass everything OFF: every row back on');
+	h.check((await page.locator('#ai-trust-safety-all-credits').isChecked().catch(() => null)) !== false, '11. …the credits toggle shows on');
+
+	console.log('\n=== 12. the Assistant\'s own level (Set per connected app ON) ===');
+	await page.locator('#ai-trust-per-app').click();
+	await page.waitForTimeout(300);
+	h.check((await page.locator('#row-ai-trust-assistant').count()) === 1 && (await page.locator('#ai-trust-safety-assistant-credits').count()) === 0, '12. the Assistant\'s row, with no credits row');
+	await closeSettings();
+	const q12 = await mine2('play_mode', asst);
+	h.check(q12?.needsConfirm === true, '12. per app ON: the Assistant reads its own level (Ask), not the one level (Bypass): ' + short(q12));
+	await press('No');
+	await page.evaluate(() => window.__tp.test.v1.showGrants.sessionAnswers.clear());
+	await openSettings('ai');
+	await page.locator('#ai-trust-level-assistant-all').click();
+	await page.waitForTimeout(300);
+	await closeSettings();
+	const r12 = await mine2('play_mode', asst);
+	h.check(!r12?.needsConfirm && r12?.allowedBy === 'Allow everything', '12. Assistant: Allow everything answers its question: ' + short(r12));
+	await mine2('play_mode', { do: 'stop' });
+	await page.waitForTimeout(500);
+	await mk('A1', 0);
+	await mk('A2', 1);
+	const u12 = await mine2('history', { action: 'undo', person: true });
+	h.check(u12?.needsConfirm === true, '12. Assistant at Allow everything: a removing-work question still asks: ' + short(u12));
+	await press('No');
+	await page.evaluate(() => window.__tp.test.v1.showGrants.sessionAnswers.clear());
+	h.check((await page.evaluate(() => window.__tp.test.v1.trustLevel.trustLevelOf('Claude'))) === 'ask', '12. Claude\'s own row stays Ask');
+	h.check((await badge()) === null, '12. no badge (nobody on Bypass)');
+	await openSettings('ai');
+	await page.locator('#ai-trust-level-assistant-bypass').click();
+	await page.waitForTimeout(300);
+	await closeSettings();
+	const u12b = await mine2('history', { action: 'undo', person: true });
+	h.check(!u12b?.needsConfirm, '12. Assistant at Bypass: the same question asks nothing: ' + short(u12b));
+	await h.eventually(() => badge(), (b) => !!b && b.visible, '12. the badge shows for the Assistant', 10000);
+	const al12 = await page.locator('#ai-bypass-badge').getAttribute('aria-label');
+	h.check((await badge()).text === W.badge && /Assistant/.test(al12 ?? ''), '12. "' + W.badge + '", its spoken label names the Assistant: ' + al12);
+
+	console.log('\n=== 13. Bypass for every AI: the badge ===');
+	await openSettings('ai');
+	await page.locator('#ai-trust-level-assistant-ask').click();
+	await page.locator('#ai-trust-per-app').click();
+	await page.waitForTimeout(300);
+	await closeSettings();
+	await h.eventually(() => badge(), (b) => !!b && b.visible, '13. one level on Bypass: the badge shows', 10000);
+	const al13 = await page.locator('#ai-bypass-badge').getAttribute('aria-label');
+	h.check((await badge()).text === W.badge && /Every AI/.test(al13 ?? ''), '13. "' + W.badge + '" names every AI: ' + al13);
 
 	await page.evaluate(() => {
 		localStorage.removeItem('controlsLayout');

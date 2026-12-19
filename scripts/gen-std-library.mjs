@@ -41,6 +41,7 @@ const MODULES = [
  */
 const SINCE = 'const since = (a, b) => { let d = a - b; if (d > 43200) d -= 86400; else if (d < -43200) d += 86400; return d; };';
 const LETTERS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+const STEPS = [1, 2, 3, 4, 5, 6, 7, 8];
 export const GAME_MODULES = [
 	{
 		lib: 'std/timer',
@@ -119,6 +120,56 @@ export const GAME_MODULES = [
 			'const add = Number(inputs.add) || 0;',
 			'const all = wired.length > 0 && count === wired.length;',
 			'return { count, score: count * (Number.isFinite(points) ? points : 1) + add, left: wired.length - count, all, done: all };'
+		].join('\n')
+	},
+	// gaps-logic-nodes: a true / false value as pulses (Proximity, Compare -> anything that needs an event)
+	{
+		lib: 'std/whentrue',
+		name: 'When True',
+		doc: 'Turns a true / false value into pulses: on fires at the moment the value turns true (a number counts when it is above 0), off at the moment it turns false. Put it between a Proximity or a Compare and anything that needs an event.',
+		inputs: [{ name: 'value', type: 'any' }],
+		outputs: [
+			{ name: 'on', type: 'event' },
+			{ name: 'off', type: 'event' }
+		],
+		params: {},
+		ctx: [],
+		body: ["const high = inputs.value === true || (typeof inputs.value === 'number' && inputs.value > 0);", 'return { on: high, off: !high };'].join('\n')
+	},
+	// gaps-logic-nodes: "all of these done, in any order" (a quest, a checklist, an ending after three story points)
+	{
+		lib: 'std/objectives',
+		name: 'Objectives',
+		doc: 'A list of steps to finish in any order. Each step input remembers a pulse until a reset pulse, the same on every device (a wired true / false value counts while it is true). Gives a true / false per step, how many are done and how many are left, all when every wired step is done, and a done pulse at the moment the last one is.',
+		inputs: [...STEPS.map((n) => ({ name: 'step' + n, type: 'any' })), { name: 'reset', type: 'event' }],
+		outputs: [
+			...STEPS.map((n) => ({ name: 'done' + n, type: 'boolean' })),
+			{ name: 'count', type: 'number' },
+			{ name: 'left', type: 'number' },
+			{ name: 'all', type: 'boolean' },
+			{ name: 'done', type: 'event' }
+		],
+		params: {},
+		ctx: ['api'],
+		body: [
+			'// a step is done when its newest pulse is newer than the newest reset pulse (a reset in the same instant wins),',
+			'// or while the value wired into it is true. A step with no wire reads undefined and is not counted.',
+			SINCE,
+			"const reset = api.stamp('reset');",
+			'const out = {};',
+			'let total = 0;',
+			'let count = 0;',
+			'for (let n = 1; n <= 8; n++) {',
+			"\tconst value = inputs['step' + n];",
+			"\tconst at = api.stamp('step' + n);",
+			"\tconst done = value === true || (typeof at === 'number' && !(typeof reset === 'number' && since(reset, at) >= 0));",
+			"\tout['done' + n] = done;",
+			'\tif (value === undefined || value === null) continue;',
+			'\ttotal++;',
+			'\tif (done) count++;',
+			'}',
+			'const all = total > 0 && count === total;',
+			'return { ...out, count, left: total - count, all, done: all };'
 		].join('\n')
 	}
 ];

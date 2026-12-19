@@ -21,15 +21,15 @@ const parse = (text) => {
 const src = { vocabulary: [{ group: 'Logic', types: ['latch'] }], match: (t) => t, doc: () => '' };
 
 describe('recipes (what_can_you_do {recipe})', () => {
-	it('ten, each with a name, a when and steps; a call step has a tool and args', () => {
-		expect(RECIPES).toHaveLength(10);
+	it('eleven, each with a name, a when and steps; a call step has a tool and args', () => {
+		expect(RECIPES).toHaveLength(11);
 		for (const r of RECIPES) {
 			expect(r.name && r.when && r.steps.length, r.name).toBeTruthy();
 			for (const s of calls(r)) expect(typeof s.call === 'string' && s.args && typeof s.args === 'object', r.name).toBe(true);
 		}
 	});
 	it('the answer: no name lists them; a name gives steps and how to read them; unknown says which exist', () => {
-		expect(recipeAnswer('').recipes).toHaveLength(10);
+		expect(recipeAnswer('').recipes).toHaveLength(11);
 		expect(recipeAnswer(undefined).recipes.map((r) => r.name)).toContain('pause-key');
 		const one = recipeAnswer('Pickup');
 		expect(one.steps.map(stepText).join(' ')).toMatch(/kit-pickups-collect/);

@@ -35,6 +35,7 @@ export const animationTypes = [
 	'shake', 'spin', 'bounce', 'orbit', 'pulse', 'blink', 'pathpatrol',
 	'hoveranimate', 'toggleanim', // 78 F2 / F3
 	'rotor', 'flowfloat', // 36-fb F25/F24 (sim/motionNodes.js)
+	'turntable', // gaps-logic-nodes: a rotor in seconds per turn
 	'followpath', 'wander', 'orientvelocity', 'bodywave', // 40 F15 (motion/motionNodes.js)
 	'oscillate', 'moveto', 'rotateto', 'scaleto', // 85 N1/N2 (motion/tweenNodes.js)
 	'lightswitch', 'lightintensity', 'lightcycle', // 85 N4 (motion/lightNodes.js)

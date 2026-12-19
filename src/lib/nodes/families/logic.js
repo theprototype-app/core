@@ -4,7 +4,27 @@
 // Nodes.svelte component key) and `eval` (evalNodeBody's case; runtime helpers come in as `rt`).
 // A LEAF: nothing here imports the runtime. Adding a node = one entry in this file.
 import { BEHAVIOUR_STARTER } from '../../behaviours/starter.js';
+import { evalPulseWindow } from '../evalShared.js'; // gaps-logic-nodes: On Enter Area's pulse window
 import { CORE_NODE_VERSIONS } from '../nodeVersions.js'; // 2.0: per-node versions (the steps live there, a leaf)
+
+/**
+ * Proximity's reading, shared with On Enter Area: is `a` (or the graph's own object) within `radius` of the
+ * player's body or of `b`.
+ * @type {import('../registry.js').NodeEval}
+ */
+function insideRadius(node, { input, d, ctx }, rt) {
+	// an unwired `a` in an object's own graph means that object (the effect nodes' rule); the scene graph has none
+	const pa = rt.pointOf(input('a', d.a) || rt.implicitOwnerOf(node), ctx);
+	// 78 F10: `to: player` measures to THIS peer's player — its body (feet..eye, the reach
+	// rule), so a pad on the floor is near a standing player. LOCAL by design: each peer
+	// reads its own player (the gamepadaxis rule); a SHARED reaction goes through On Enter / On Enter Area.
+	if (d.to === 'player') {
+		const body = rt.gameFeelActive() ? rt.localPlayerBody() : null;
+		return pa && body ? rt.bodyDistance(pa, body.eye, body.feetY) <= rt.num(d.radius ?? 3) : false;
+	}
+	const pb = rt.pointOf(input('b', d.b), ctx);
+	return pa && pb ? pa.distanceTo(pb) <= rt.num(d.radius ?? 3) : false;
+}
 
 /** @type {import('../registry.js').NodeFamily} */
 export default {
@@ -449,19 +469,25 @@ export default {
 			],
 			sockets: { out: 'boolean', in: { a: 'object', b: 'object' } },
 			card: 'ObjectPairNode',
-			eval(node, { input, d, ctx }, rt) {
-				// an unwired `a` in an object's own graph means that object (the effect nodes' rule); the scene graph has none
-				const pa = rt.pointOf(input('a', d.a) || rt.implicitOwnerOf(node), ctx);
-				// 78 F10: `to: player` measures to THIS peer's player — its body (feet..eye, the reach
-				// rule), so a pad on the floor is near a standing player. LOCAL by design: each peer
-				// reads its own player (the gamepadaxis rule); a SHARED reaction goes through On Enter.
-				if (d.to === 'player') {
-					const body = rt.gameFeelActive() ? rt.localPlayerBody() : null;
-					return pa && body ? rt.bodyDistance(pa, body.eye, body.feetY) <= rt.num(d.radius ?? 3) : false;
-				}
-				const pb = rt.pointOf(input('b', d.b), ctx);
-				return pa && pb ? pa.distanceTo(pb) <= rt.num(d.radius ?? 3) : false;
-			}
+			eval: insideRadius
+		},
+		// gaps-logic-nodes: "the player came near" as an EVENT, no Sensor and no physics needed. The runtime
+		// (updateAreaNodes) takes Proximity's reading every tick and stamps the node when it turns true; the value is the
+		// usual pulse window over that stamp. `to: player` = this device's own player, and the pulse is shared
+		// (everyone sees the door open); `to: object` = the object wired into b, the same on every device.
+		{
+			type: 'onarea',
+			label: 'On Enter Area',
+			defaults: { radius: 3, to: 'player', once: false, pulse: 0.3 },
+			params: [
+				{ key: 'radius', kind: 'number', step: 0.1, doc: 'metres from the object (its own graph) or from the object wired into a' },
+				{ key: 'to', kind: 'select', options: ['player', 'object'], doc: 'player = a player walks in (Play); object = the object wired into b comes near' },
+				{ key: 'once', kind: 'toggle', doc: 'fire only the first time in each Play' }
+			],
+			sockets: { out: 'event', in: { a: 'object', b: 'object' } },
+			aliases: ['enterarea', 'onnear', 'onapproach', 'walkin', 'zone'],
+			card: 'ObjectPairNode',
+			eval: evalPulseWindow
 		},
 		{
 			type: 'lookat', label: 'Look At', defaults: {},

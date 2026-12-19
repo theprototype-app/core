@@ -436,6 +436,7 @@ export const DEBUG_HOOKS = [
 	['colliderSpec', () => import('./colliderSpec')],
 	['colliderHelpers', () => import('./colliderHelpers')],
 	['jointHelpers', () => import('./jointHelpers')],
+	['areaRingHelpers', () => import('./areaRingHelpers')],
 	['colliderDecompose', () => import('./colliderDecompose')],
 	['colliderEdit', () => import('./colliderEdit')],
 	['editSession', () => import('./editSession')],

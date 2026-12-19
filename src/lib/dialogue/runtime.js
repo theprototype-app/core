@@ -13,7 +13,7 @@
 // One talk is open per device at a time; a newer one replaces it (the old one fires nothing).
 // Leaving Play / Interact closes it. History never opens one (the node's first-seen cutoff).
 import { dialogueView } from './view.js';
-import { parseScript, STEPS_MAX } from './script.js';
+import { parseScript, STEPS_MAX, whenHolds } from './script.js';
 
 /**
  * @typedef {object} DialogueSeam
@@ -109,6 +109,11 @@ function run() {
 		const steps = script.sections[session.section] ?? [];
 		if (session.at >= steps.length) return finish(true);
 		const step = steps[session.at];
+		// gaps-logic-nodes: a step behind an [if] that does not hold is stepped over
+		if (!holds(step)) {
+			session.at++;
+			continue;
+		}
 		if (step.kind === 'set') {
 			applySets(step.set);
 			session.at++;
@@ -121,6 +126,16 @@ function run() {
 	finish(true); // a loop of jumps with no line between them
 }
 
+/** does the [if] on a step or a choice hold right now (none = yes)? @param {any} item */
+function holds(item) {
+	return !item?.when || whenHolds(item.when, seam?.getVar(item.when.name));
+}
+
+/** the choices of a line that are offered right now, each with its place in the script @param {any} step @returns {any[]} */
+function offered(step) {
+	return step?.kind === 'line' ? step.choices.filter((/** @type {any} */ c) => holds(c)) : [];
+}
+
 /** is the line on screen the last one (so the box says "close" rather than "continue")? */
 function lastLine() {
 	const { script } = session;
@@ -130,6 +145,10 @@ function lastLine() {
 		const steps = script.sections[section] ?? [];
 		if (at >= steps.length) return true;
 		const step = steps[at];
+		if (!holds(step)) {
+			at++;
+			continue;
+		}
 		if (step.kind === 'line') return false;
 		if (step.kind === 'goto') {
 			if (step.to === 'end' || !script.sections[step.to]) return true;
@@ -150,6 +169,8 @@ function fill(text) {
 
 function publish() {
 	const step = session.script.sections[session.section][session.at];
+	// the choices are fixed when the line comes up: the number the player presses stays the choice they read
+	session.offered = offered(step);
 	dialogueView.set({
 		key: session.key + ':' + session.section + ':' + session.at,
 		talk: session.key,
@@ -157,8 +178,8 @@ function publish() {
 		speaker: step.speaker,
 		portrait: session.script.portraits[step.speaker] ?? '',
 		text: fill(step.text),
-		choices: step.choices.map((/** @type {any} */ c) => fill(c.text)),
-		last: step.choices.length === 0 && lastLine(),
+		choices: session.offered.map((/** @type {any} */ c) => fill(c.text)),
+		last: session.offered.length === 0 && lastLine(),
 		anchor: seam?.anchor(session.node) ?? null
 	});
 }
@@ -187,7 +208,7 @@ export function closeDialogue() {
 export function dialogueAdvance() {
 	if (!session) return;
 	const step = session.script.sections[session.section]?.[session.at];
-	if (!step || step.kind !== 'line' || step.choices.length) return;
+	if (!step || step.kind !== 'line' || (session.offered ?? step.choices).length) return;
 	session.at++;
 	run();
 }
@@ -196,7 +217,7 @@ export function dialogueAdvance() {
 export function dialogueChoose(i) {
 	if (!session) return;
 	const step = session.script.sections[session.section]?.[session.at];
-	const choice = step?.kind === 'line' ? step.choices[i] : undefined;
+	const choice = step?.kind === 'line' ? (session.offered ?? step.choices)[i] : undefined;
 	if (!choice) return;
 	applySets(choice.set);
 	if (choice.goto === 'end') return finish(true);

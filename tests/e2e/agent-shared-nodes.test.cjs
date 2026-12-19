@@ -17,6 +17,8 @@ const { startBridge, call, json, bounded } = require('./lib/agentBridge.cjs');
 const BASE = h.URL.replace(/\/+$/, '');
 const SIX = ['math', 'compare', 'gate', 'select', 'maprange', 'random'];
 const GAME = ['timer', 'pickup', 'tally'];
+// gaps-logic-nodes: listed too, not built by this suite (their own suite is gaps-logic-nodes)
+const LISTED = ['whentrue', 'objectives'];
 const short = (v) => JSON.stringify(v ?? null).slice(0, 320);
 /** every output of a value node, by handle */
 const handles = (page, id) =>
@@ -60,7 +62,7 @@ h.run(async () => {
 
 		console.log('\n=== 1. describe_node_types finds the three ===');
 		const list = json(await call(B.client, 'describe_node_types', {}));
-		h.check(JSON.stringify([...(list.library ?? [])].sort()) === JSON.stringify([...SIX, ...GAME].map((t) => 'std/' + t).sort()), '1. no arguments lists the nine library ids: ' + short(list.library));
+		h.check(JSON.stringify([...(list.library ?? [])].sort()) === JSON.stringify([...SIX, ...GAME, ...LISTED].map((t) => 'std/' + t).sort()), '1. no arguments lists the eleven library ids: ' + short(list.library));
 		for (const [q, want] of [['timer', 'timer'], ['pickup', 'pickup'], ['tally', 'tally'], ['targets hit', 'tally']]) {
 			const r = json(await call(B.client, 'describe_node_types', { search: q })).results ?? [];
 			h.check(r[0]?.type === 'std/' + want && r[0].library === 'std/' + want + '@1.0.0', `1. search "${q}": std/${want} leads: ` + short(r.map((x) => x.type)));

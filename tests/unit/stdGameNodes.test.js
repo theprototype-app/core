@@ -20,7 +20,9 @@ import { lintScript } from '../../src/lib/scriptLint.js';
 const PINNED = {
 	'std/timer@1.0.0': 'sha256-7VS6hM8YQW8YC0kVQ1_m1H_Lk_7p2q8usi2v925J1Zo',
 	'std/pickup@1.0.0': 'sha256-3NJTzUg2hWvC31bWzDEKZ05HWPZdtBVbEKNn7y2a5kU',
-	'std/tally@1.0.0': 'sha256-C30rkeBTsWVkl4HxZ82q_GKRNrWagP5gQV8YsvrICBU'
+	'std/tally@1.0.0': 'sha256-C30rkeBTsWVkl4HxZ82q_GKRNrWagP5gQV8YsvrICBU',
+	'std/whentrue@1.0.0': 'sha256-7LcD3hwzmguDbG1GbK-gtyJuwDDwufvb9tEWcqsRx8Y',
+	'std/objectives@1.0.0': 'sha256-omnRGqZTM0A5K3n5eB-co2n2yg1dZMtmaUwm0Jfhhvs'
 };
 
 let seq = 0;
@@ -48,10 +50,10 @@ function pull(lib, { params, wired = {}, stamps = {}, time = 0, sockets } = {}) 
 }
 
 describe('TEMP-24: the shared game nodes are library entries', () => {
-	test('three modules at 1.0.0, after the six, and none stands for an old type name', () => {
-		expect(STD_GAME).toEqual(['std/timer@1.0.0', 'std/pickup@1.0.0', 'std/tally@1.0.0']);
-		expect(Object.keys(stdLibrary()).slice(-3)).toEqual(STD_GAME);
-		for (const lib of ['timer', 'pickup', 'tally']) {
+	test('five modules at 1.0.0, after the six, and none stands for an old type name', () => {
+		expect(STD_GAME).toEqual(['std/timer@1.0.0', 'std/pickup@1.0.0', 'std/tally@1.0.0', 'std/whentrue@1.0.0', 'std/objectives@1.0.0']);
+		expect(Object.keys(stdLibrary()).slice(-5)).toEqual(STD_GAME);
+		for (const lib of ['timer', 'pickup', 'tally', 'whentrue', 'objectives']) {
 			expect(stdUseOf(lib)).toBe(null);
 			expect(STD_TYPES).not.toContain(lib);
 		}
@@ -80,7 +82,7 @@ describe('TEMP-24: the shared game nodes are library entries', () => {
 		}
 	});
 
-	test('the native table holds no std text beyond the six and these three', () => {
+	test('the native table holds no std text beyond the six and these five', () => {
 		const std = nativeEntries().filter((e) => e.use.startsWith('std/')).map((e) => e.use).sort();
 		expect(std).toEqual([...STD_TYPES.map((t) => `std/${t}@1.0.0`), ...STD_GAME].sort());
 		for (const m of STD_GAME_MODULES) expect(nativeEntries().find((e) => e.use === m.use)).toMatchObject({ hash: PINNED[m.use], code: m.code, fn: m.native });
@@ -179,7 +181,42 @@ describe('TEMP-24: what the three say, native == the pinned text in the guest', 
 		expect(r).toEqual({ count: 2, all: true });
 	});
 
+	test('std/whentrue: on is level-true while the value is true (a number above 0 counts), off is its opposite', () => {
+		const w = (value) => pull('std/whentrue', { wired: value === undefined ? {} : { value } });
+		expect(w(true)).toEqual({ on: true, off: false });
+		expect(w(false)).toEqual({ on: false, off: true });
+		expect(w(undefined)).toEqual({ on: false, off: true });
+		expect(w(2)).toEqual({ on: true, off: false });
+		expect(w(0)).toEqual({ on: false, off: true });
+		expect(w('yes')).toEqual({ on: false, off: true });
+		// the event pass fires on false -> true only: one pulse per time the value turns true
+		expect([false, true, true, false, true].map((v) => w(v).on)).toEqual([false, true, true, false, true]);
+	});
+
+	test('std/objectives: steps in any order, only wired steps count, done when the last one is', () => {
+		const o = (wired, stamps = {}) => pull('std/objectives', { wired, stamps });
+		const three = { step1: 0, step2: 0, step3: 0 };
+		expect(o({})).toMatchObject({ count: 0, left: 0, all: false, done: false });
+		expect(o(three)).toMatchObject({ done1: false, done2: false, done3: false, count: 0, left: 3, all: false, done: false });
+		expect(o(three, { step3: 10 })).toMatchObject({ done1: false, done3: true, count: 1, left: 2, all: false });
+		expect(o(three, { step3: 10, step1: 12 })).toMatchObject({ done1: true, done2: false, done3: true, count: 2, left: 1, done: false });
+		expect(o(three, { step3: 10, step1: 12, step2: 11 })).toMatchObject({ count: 3, left: 0, all: true, done: true });
+		// a pulse on a step with no wire is not in the total
+		expect(o({ step1: 0 }, { step1: 5, step4: 6 })).toMatchObject({ done4: true, count: 1, left: 0, all: true });
+	});
+
+	test('std/objectives: a reset pulse clears the steps before it; a true value counts while it is true', () => {
+		const o = (wired, stamps = {}) => pull('std/objectives', { wired, stamps });
+		const two = { step1: 0, step2: 0 };
+		expect(o(two, { step1: 5, step2: 6, reset: 7 })).toMatchObject({ count: 0, left: 2, all: false, done: false });
+		expect(o(two, { step1: 5, step2: 8, reset: 7 })).toMatchObject({ done1: false, done2: true, count: 1 });
+		expect(o(two, { step1: 7, reset: 7 })).toMatchObject({ done1: false }); // the same instant: the reset wins
+		expect(o(two, { step1: 1, reset: 86399 })).toMatchObject({ done1: true }); // across midnight
+		expect(o({ step1: true, step2: false })).toMatchObject({ done1: true, done2: false, count: 1, left: 1 });
+		expect(o({ step1: true, step2: 0 }, { step2: 3 })).toMatchObject({ all: true, done: true });
+	});
+
 	test('every row above ran in the guest too', () => {
-		expect(rows).toBeGreaterThan(45);
+		expect(rows).toBeGreaterThan(70);
 	});
 });

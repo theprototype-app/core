@@ -70,10 +70,13 @@ export default {
 			const also = [];
 			if (grants.score) also.push(['score', 'add', [grants.score, by]]);
 			if (num(grants.time, 0) > 0) also.push(['round', 'extend', [num(grants.time, 0)]]);
+			// gaps-logic-nodes: a GOAL pickup (the flag at the end, the key) has its own event and stands outside
+			// "all pickups taken", so it can share a scene with the coins
+			const goal = reg?.goal === true;
 			/** @type {[string, any][]} */
-			const events = [['collected', { id, by, grants }]];
-			const registered = [...(ctx.local.registry?.keys() ?? [])];
-			if (registered.length && registered.every((k) => !availableAt(taken[k], now))) events.push(['allCollected', { count: registered.length }]);
+			const events = [[goal ? 'goalCollected' : 'collected', { id, by, grants }]];
+			const registered = [...(ctx.local.registry?.entries() ?? [])].filter(([, r]) => r?.goal !== true).map(([k]) => k);
+			if (!goal && registered.length && registered.every((k) => !availableAt(taken[k], now))) events.push(['allCollected', { count: registered.length }]);
 			return { slice: { ...s, taken }, events, also, result: { ok: true, grants } };
 		},
 		/** @param {any} s @param {any[]} args */
@@ -120,7 +123,7 @@ export default {
 			/** @param {string} pickup */
 			available: (pickup) => availableAt(s().taken[String(pickup ?? '')], ctx.now()),
 			taken: () => Object.values(s().taken).filter((e) => !availableAt(e, ctx.now())).length,
-			left: () => [...registry.keys()].filter((id) => availableAt(s().taken[id], ctx.now())).length,
+			left: () => [...registry.entries()].filter(([id, r]) => r?.goal !== true && availableAt(s().taken[id], ctx.now())).length,
 			on: ctx.on,
 			/** play-viewer-plays (app only, not on `api.kit`): a REGISTERED pickup's touch radius, or null @param {string} id */
 			touchFacts: (id) => {
@@ -131,7 +134,7 @@ export default {
 			extra: {
 				/**
 				 * A pickup (code, the same on every peer): `{id, score?: 1, respawn?: 0 (s, 0 =
-				 * never), radius?: 0.6 (m, for touch), grants?: {time?, health?, …}}`. Returns off.
+				 * never), radius?: 0.6 (m, for touch), grants?: {time?, health?, …}, goal?: false, touch?: true}`. Returns off.
 				 * @param {any} def
 				 */
 				register(def) {
@@ -141,7 +144,10 @@ export default {
 						score: num(def.score, 1),
 						respawn: Math.max(0, num(def.respawn, 0)),
 						radius: Math.max(0.05, num(def.radius, 0.6)),
-						grants: def.grants && typeof def.grants === 'object' ? { ...def.grants } : {}
+						grants: def.grants && typeof def.grants === 'object' ? { ...def.grants } : {},
+						// gaps-logic-nodes: goal = its own event, outside "all taken" / "left"; touch: false = only a wire takes it
+						goal: def.goal === true,
+						touch: def.touch !== false
 					};
 					registry.set(id, entry);
 					return () => {
@@ -176,6 +182,7 @@ export default {
 							asked.delete(id);
 							continue;
 						}
+						if (reg.touch === false) continue;
 						if ((asked.get(id) ?? 0) > now - 1500) continue;
 						const p = positionOf(id);
 						if (!p) continue;

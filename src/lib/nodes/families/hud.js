@@ -252,11 +252,11 @@ export default {
 			defaults: { script: 'Guide: Hello there!', who: 'me', scope: 'shared' },
 			inputs: ['trigger', 'stop'],
 			params: [
-				{ key: 'script', kind: 'code', doc: 'Speaker: line / > choice [set x = 1] -> label / # label / -> end' },
+				{ key: 'script', kind: 'code', doc: 'Speaker: line / > choice [set x = 1] -> label / # label / -> end / [if x = 1] in front = only while it holds' },
 				{ key: 'who', kind: 'select', options: ['me', 'everyone'], doc: 'me = only the player who started it; everyone = every player gets their own copy' },
 				{ key: 'scope', kind: 'select', options: ['shared', 'player'], label: 'choices set', doc: 'shared = the game variable; player = this player\'s own row' }
 			],
-			note: 'Lines as Speaker: text. "> choice [set x = 1] -> label" picks; "# label" starts a part. Only the player who started it sees it. Pulses when the talk ends.',
+			note: 'Lines as Speaker: text. "> choice [set x = 1] -> label" picks; "# label" starts a part; "[if x = 1]" in front of a line, a jump or a choice makes it count only while that holds. Only the player who started it sees it. Pulses when the talk ends.',
 			// `trigger` is an event (On Click, a key) OR a value that turns on (Proximity near the player): a
 			// value opens it on its rising edge, on this device only — so it is `any`, not `event`
 			inputLabels: { trigger: 'start: a pulse, or Proximity turning on', stop: 'stop: closes it' },

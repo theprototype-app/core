@@ -397,9 +397,7 @@ function toSyncedStamp(ms) {
  * @param {any} node @param {number|null|undefined} stamp @returns {number|null}
  */
 function roundCutoffFor(node, stamp) {
-	if (typeof stamp !== 'number') return null;
-	// gaps-hud-play (G1): during Play's own fresh run a Latch / Once resets as if `perRound` were on
-	if (!node?.data?.perRound && !(freshRunLive && FRESH_RUN_TYPES.has(node?.type))) return null;
+	if (typeof stamp !== 'number' || !node?.data?.perRound) return null;
 	// an UNSYNCED runtime runs on performance.now(), which has no relation to the
 	// singleton's epoch stamps — there is nothing to compare, so nothing is stale
 	if (!synced) return null;
@@ -2630,21 +2628,19 @@ function updatePlayEdgeNodes(_time, _ctx) {
 
 // --- gaps-hud-play (G1): A FRESH RUN EACH PLAY -------------------------------------------------
 // Plain Play changed no game state, so a scene with no Start button or round node never reached
-// `playing`: a HUD screen shown while playing stayed hidden, and pickups, the score and latches kept
-// what the last Play left (a second Play opened at 5 / 5 with the gems gone). Now the person who starts
-// the session's Play starts a run: the game goes to `playing` (a fresh core round, no undo step), the
-// kit's pickups and score reset, and while that run lasts Latch and Once nodes reset as `perRound` ones
-// do (derived on every peer from the replicated graph, HUD and game state). The last one out of Play
-// puts the game back on the menu. A scene that drives its own game (a menu screen, a title screen, a
-// Set Game State or round node, a behaviour that starts rounds) is left exactly as it was.
-const FRESH_RUN_TYPES = new Set(['latch', 'once']);
+// `playing`: a HUD screen shown while playing stayed hidden, and the kit's pickups and score kept what
+// the last Play left (a second Play opened at 5 / 5 with the gems gone). Now, in a scene with a
+// "playing" HUD screen or kit pickup / score nodes, the person who starts the session's Play starts a
+// run: the game goes to `playing` (a fresh core round, no undo step, so `perRound` Latch / Once nodes
+// reset as in any round) and the kit's pickups and score reset. The last one out of Play puts the game
+// back on the menu. A scene that drives its own game (a menu screen, a title screen, a Set Game State
+// or round node, a behaviour that starts rounds) is left exactly as it was. A Latch without "reset
+// each round" keeps its state, as it does across any round (21-F2).
 const DRIVES_GAME_CODE = /\bround\.(start|restart)\b|\bgame\.set\b|setGameState|autoReset/;
 /** the graph the two answers below were computed for */
 let freshRunGraph = /** @type {any[] | null} */ (null);
 let graphDrivesGame = false;
 let graphWantsRun = false;
-/** a fresh run is on (every peer derives it each tick) */
-let freshRunLive = false;
 /** THIS peer started the run: the game state before it, to put back when Play ends @type {{round: number} | null} */
 let freshRunStarted = null;
 let freshSessionSeen = /** @type {boolean | null} */ (null);
@@ -2660,7 +2656,7 @@ export function sceneWantsFreshRun() {
 				String(n.type).startsWith('kit-levels-') ||
 				((n.type === 'behaviour' || n.type === 'script') && DRIVES_GAME_CODE.test(JSON.stringify(n.data ?? {})))
 		);
-		graphWantsRun = nodes.some((n) => FRESH_RUN_TYPES.has(n.type) || String(n.type).startsWith('kit-pickups-') || String(n.type).startsWith('kit-score-'));
+		graphWantsRun = nodes.some((n) => String(n.type).startsWith('kit-pickups-') || String(n.type).startsWith('kit-score-'));
 	}
 	if (graphDrivesGame) return false;
 	const title = /** @type {any} */ (get(scenePhysicsState_))?.play?.menus?.title;
@@ -2679,8 +2675,7 @@ function freshRunEdges(me, session) {
 	const before = freshSessionSeen;
 	freshSessionSeen = session;
 	const game = get(gameState);
-	const wants = sceneWantsFreshRun();
-	if (before === false && session && me && wants && (game.state === 'menu' || game.state === 'over')) {
+	if (before === false && session && me && (game.state === 'menu' || game.state === 'over') && sceneWantsFreshRun()) {
 		freshRunStarted = { round: game.round ?? 0 };
 		setGameState('playing', { noHistory: true });
 		kit.impls.pickups?.resetPickups?.();
@@ -2691,13 +2686,11 @@ function freshRunEdges(me, session) {
 		const now = get(gameState);
 		if (now.state === 'playing' || now.state === 'paused') commitGameState({ state: 'menu', startedAt: 0, pausedAt: 0, pausedMs: 0, outcome: '', round: back.round }, { noHistory: true });
 	}
-	const g = get(gameState);
-	freshRunLive = session && wants && (g.state === 'playing' || g.state === 'paused');
 }
 
-/** test view @returns {{live: boolean, started: boolean, wants: boolean}} */
+/** test view @returns {{started: boolean, wants: boolean}} */
 export function freshRunState() {
-	return { live: freshRunLive, started: !!freshRunStarted, wants: sceneWantsFreshRun() };
+	return { started: !!freshRunStarted, wants: sceneWantsFreshRun() };
 }
 
 /** A late joiner arrives with the state ALREADY set, so there is no transition to react

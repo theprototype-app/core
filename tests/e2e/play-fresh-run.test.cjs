@@ -1,10 +1,10 @@
 // gaps-hud-play (G1): A FRESH RUN EACH PLAY. Plain Play set no game state, so in a scene with no Start
 // button or round node a HUD screen shown "while playing" never showed, and pickups, the score and
-// latches kept what the last Play left (a second Play opened at 5 / 5 with the gems gone).
+// "reset each round" latches kept what the last Play left (a second Play opened at 5 / 5 with the gems gone).
 //   1. create_hud (the AI tool) makes a "playing" screen with a long win line: the text box is sized
 //      to its words (not the 160 px default).
 //   2. Play: the game goes to playing, the screen shows; standing on the gem takes it (score 1) and a
-//      click sets a plain Latch.
+//      click sets a "reset each round" Latch.
 //   3. Leave Play: the game is back on the menu, and that made no undo step.
 //   4. Play again: the gem is back, the score is 0, the latch reads off (a fresh run).
 //   5. COUNTERFACTUAL: a scene with a "menu" screen drives its own game: Play leaves the state alone
@@ -37,7 +37,7 @@ h.run(async () => {
 			[button.uuid]: {
 				nodes: [
 					{ id: 'fr-click', type: 'onclick', position: { x: 0, y: 0 }, data: { type: 'onclick', pulse: 0.3 } },
-					{ id: 'fr-latch', type: 'latch', position: { x: 200, y: 0 }, data: { type: 'latch', initial: false } }
+					{ id: 'fr-latch', type: 'latch', position: { x: 200, y: 0 }, data: { type: 'latch', initial: false, perRound: true } }
 				],
 				edges: [{ id: 'fr-e1', source: 'fr-click', target: 'fr-latch', targetHandle: 'set' }]
 			}

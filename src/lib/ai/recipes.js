@@ -143,6 +143,40 @@ export const RECIPES = [
 		]
 	},
 	{
+		name: 'race',
+		when: 'a race: gates passed in order, laps, a clock that counts up and stops at the finish, a best time, a kart to drive',
+		steps: [
+			'create_objects the gates along the track first (an arch or two posts each), in the order they are driven; the last one is the finish line',
+			{
+				call: 'create_flow_nodes',
+				args: { graph: '<gate 1 uuid>', text: 'g = kit-race-gate {order: 1, radius: 4}' },
+				note: 'once per gate, in that gate\'s own graph, order 1, 2, 3 and so on. A player within radius metres passes it; a gate out of order counts nothing; a passed gate is where that player respawns'
+			},
+			{
+				call: 'hud',
+				args: { action: 'create', create: { screens: [{ name: 'Race', showWhile: 'playing', elements: [{ kind: 'text', text: '0:00.00', anchor: 'top-center', x: 0, y: 20 }, { kind: 'text', text: 'Best 0:00.00', anchor: 'top-right', x: 20, y: 20 }] }] } },
+				note: 'its answer names the text elements: <time text id> and <best text id> below'
+			},
+			{
+				call: 'create_flow_nodes',
+				args: {
+					graph: 'scene',
+					text: code(
+						's = kit-race-start {laps: 3, win: true}',
+						't = kit-race-time',
+						'h = hudtext {element: "<time text id>", format: "{t}"}',
+						't -> h.value',
+						'b = kit-race-best',
+						'hb = hudtext {element: "<best text id>", format: "Best {t}"}',
+						'b -> hb.value'
+					)
+				},
+				note: 'Start race left unwired only sets the rules: each player\'s clock starts on their own Play press. {t} shows seconds as 1:05.32. kit-race-lap, kit-race-laps, kit-race-lapTime and the events kit-race-finish / kit-race-lapDone are there for more'
+			},
+			{ call: 'set_play_camera', args: { mode: 'kart', topSpeed: 18 }, note: 'the player drives (gas, brake, steer); leave this step out for a foot race' }
+		]
+	},
+	{
 		name: 'once-per-round',
 		when: 'a star lights once per round (a second click does nothing), and a new round makes it dark again',
 		steps: [

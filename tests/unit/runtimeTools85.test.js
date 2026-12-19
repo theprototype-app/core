@@ -178,6 +178,12 @@ describe('85b inspect_runtime — why did it not fire', () => {
 });
 
 describe('85b playtest steps', () => {
+	it('gaps-hud-play: a walk takes floor points [x, z] (y found on the floor at run time)', () => {
+		const one = /** @type {any} */ (normalizePlaytest([{ walk: [4, -2] }]));
+		expect(one.steps[0].walk).toEqual([[4, null, -2]]);
+		const many = /** @type {any} */ (normalizePlaytest([{ walk: [[0, 0], [1, 9.5, 2], [3, 4]] }]));
+		expect(many.steps[0].walk).toEqual([[0, null, 0], [1, 9.5, 2], [3, null, 4]]);
+	});
 	it('normalizes each kind and adds up the waits', () => {
 		const r = /** @type {any} */ (normalizePlaytest([{ walk: [0, 0, 4] }, { look: [0, 1, 0] }, { click: 'gem' }, { key: 'KeyE', hold: 0.5 }, { hud: 'start' }, { wait: 2 }]));
 		expect(r.steps[0]).toEqual({ walk: [[0, 0, 4]], speed: 3 });
@@ -186,7 +192,8 @@ describe('85b playtest steps', () => {
 
 	it('refuses what it cannot do', () => {
 		expect(normalizePlaytest([])).toHaveProperty('error');
-		expect(normalizePlaytest([{ walk: [[0, 0]] }])).toHaveProperty('error');
+		expect(normalizePlaytest([{ walk: [[0]] }])).toHaveProperty('error');
+		expect(normalizePlaytest([{ walk: [[0, 0, 0, 0]] }])).toHaveProperty('error');
 		expect(normalizePlaytest([{ click: 'a', wait: 1 }])).toHaveProperty('error');
 		expect(normalizePlaytest([{ wait: 99 }])).toHaveProperty('error');
 		expect(normalizePlaytest([{ key: 'Key E' }])).toHaveProperty('error');
@@ -195,6 +202,8 @@ describe('85b playtest steps', () => {
 
 	it('walk time and what fired between two trigger logs', () => {
 		expect(walkSeconds([0, 0, 0], [[3, 0, 4]], 5)).toBe(1);
+		// gaps-hud-play (G1): a floor point counts its ground distance (its height is found at run time)
+		expect(walkSeconds([0, 9, 0], [[3, null, 4]], 5)).toBe(1);
 		const nodes = new Map([
 			['c', { id: 'c', type: 'onclick', __graph: 'gem', data: { label: 'Gem click' } }],
 			['k', { id: 'k', type: 'counter' }]

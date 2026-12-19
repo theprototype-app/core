@@ -5142,7 +5142,7 @@
 									"maxItems": 60,
 									"items": {
 										"type": "object",
-										"description": "one HUD element: kind (text, bar, image, button, timer, list, slider, toggle, dropdown, textfield, panel, crosshair, minimap, progressradial, iconrow, hotbar, keyhint …), text, anchor (top-left / top-center / top-right / middle-left / center / middle-right / bottom-left / bottom-center / bottom-right) + x / y pixel offsets from that corner or edge, w / h in pixels, style {size, weight, font, color, bg, border, radius, pad, align, opacity}, plus the kind's own fields (bar: min, max, value, orientation; timer: duration, countDown; image: src = a library image hash; slider: min, max, value; dropdown: options; button: enabled)",
+										"description": "one HUD element: kind (text, bar, image, button, timer, list, slider, toggle, dropdown, textfield, panel, crosshair, minimap, progressradial, iconrow, hotbar, keyhint …), text, anchor (top-left / top-center / top-right / middle-left / center / middle-right / bottom-left / bottom-center / bottom-right) + x / y pixel offsets from that corner or edge, w / h in pixels (text: sized to its text when left out), style {size, weight, font, color, bg, border, radius, pad, align, opacity}, plus the kind's own fields (bar: min, max, value, orientation; timer: duration, countDown; image: src = a library image hash; slider: min, max, value; dropdown: options; button: enabled)",
 										"properties": {
 											"kind": {
 												"type": "string"
@@ -7842,14 +7842,14 @@
 		{
 			"name": "playtest",
 			"title": "Play the game as a test player",
-			"description": "Play the game as a virtual player in YOUR OWN Play (agent page only; it never moves a person): walk a path, look at a point, click or grab an object, press a key or a HUD button, wait. Then it reports which nodes fired, the game state before and after, what the HUD shows and any errors. It fires SOURCES the way a player does (a click reaches On Click nodes); a step on an action node does nothing. Walk points are on the floor; your eye is 1.6 m above them. Clicks and pickups count for real in the shared game, like a person playing.",
+			"description": "Play the game as a virtual player in YOUR OWN Play (agent page only; it never moves a person): walk a path, look at a point, click or grab an object, press a key or a HUD button, wait. Then it reports which nodes fired, the game state before and after, what the HUD shows and any errors. It fires SOURCES the way a player does (a click reaches On Click nodes); a step on an action node does nothing. Walk points are on the floor ([x, z] stands on the floor there); your eye is 1.6 m above them. Clicks and pickups count for real in the shared game, like a person playing.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
 					"steps": {
 						"type": "array",
 						"maxItems": 40,
-						"description": "in order, each ONE of: {walk: [[x,y,z], …], speed?} · {look: [x,y,z]} · {click: uuid} · {grab: uuid} · {key: \"KeyE\", hold?} · {hud: elementId} · {wait: seconds}",
+						"description": "in order, each ONE of: {walk: [[x,y,z] or [x,z], …], speed?} · {look: [x,y,z]} · {click: uuid} · {grab: uuid} · {key: \"KeyE\", hold?} · {hud: elementId} · {wait: seconds}",
 						"items": {
 							"type": "object",
 							"properties": {
@@ -17027,7 +17027,7 @@
 					"type": "object",
 					"properties": {
 						"steps": {
-							"description": "in order, each ONE of: {walk: [[x,y,z], …], speed?} · {look: [x,y,z]} · {click…",
+							"description": "in order, each ONE of: {walk: [[x,y,z] or [x,z], …], speed?} · {look: [x,y,z]} · {click…",
 							"items": {
 								"properties": {
 									"walk": {

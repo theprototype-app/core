@@ -463,6 +463,9 @@ export const WALK_SPEED = 3;
 /** @param {any} v @returns {number[] | null} */
 const vec3 = (v) => (Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) <= 1e5) ? v : null);
 
+/** a floor point [x, z] @param {any} v @returns {number[] | null} */
+const vec2 = (v) => (Array.isArray(v) && v.length === 2 && v.every((x) => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) <= 1e5) ? v : null);
+
 /**
  * The steps of a playtest, checked: `{walk: [[x,y,z],…], speed?}` · `{look: [x,y,z]}` · `{click: uuid}` ·
  * `{grab: uuid}` · `{key: 'KeyE', hold?: s}` · `{hud: elementId}` (press a HUD button) · `{wait: s}`.
@@ -481,8 +484,10 @@ export function normalizePlaytest(raw) {
 		if (kinds.length !== 1) return { error: at + 'give exactly one of walk, look, click, grab, key, hud, wait' };
 		const kind = kinds[0];
 		if (kind === 'walk') {
-			const pts = /** @type {any[]} */ (Array.isArray(s.walk) && vec3(s.walk) ? [s.walk] : Array.isArray(s.walk) ? s.walk : []).map(vec3);
-			if (!pts.length || pts.length > 50 || pts.some((p) => !p)) return { error: at + 'walk takes a point [x,y,z] or up to 50 points (metres)' };
+			// gaps-hud-play (G1): a floor point [x, z] is taken too; its y (null) is the floor there, found at run time
+			const one = Array.isArray(s.walk) && (vec3(s.walk) || vec2(s.walk));
+			const pts = /** @type {any[]} */ (one ? [s.walk] : Array.isArray(s.walk) ? s.walk : []).map((/** @type {any} */ p) => vec3(p) ?? (vec2(p) ? [p[0], null, p[1]] : null));
+			if (!pts.length || pts.length > 50 || pts.some((p) => !p)) return { error: at + 'walk takes a point [x,y,z] or a floor point [x,z], or up to 50 of them (metres)' };
 			const speed = s.speed === undefined ? WALK_SPEED : Number(s.speed);
 			if (!Number.isFinite(speed) || speed < 0.2 || speed > 20) return { error: at + 'speed: 0.2 to 20 m/s' };
 			steps.push({ walk: pts, speed });
@@ -513,8 +518,9 @@ export function walkSeconds(from, pts, speed) {
 	let d = 0;
 	let p = from;
 	for (const q of pts) {
-		d += Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]);
-		p = q;
+		// a floor point (y null) counts its ground distance: the floor height is found when the walk runs
+		d += Math.hypot(q[0] - p[0], q[1] === null ? 0 : q[1] - p[1], q[2] - p[2]);
+		p = q[1] === null ? [q[0], p[1], q[2]] : q;
 	}
 	return d / speed;
 }

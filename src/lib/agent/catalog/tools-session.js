@@ -6,7 +6,7 @@ export default [
 		name: 'playtest',
 		title: 'Play the game as a test player',
 		marks: { destructive: false },
-		description: 'Play the game as a virtual player in YOUR OWN Play (agent page only; it never moves a person): walk a path, look at a point, click or grab an object, press a key or a HUD button, wait. Then it reports which nodes fired, the game state before and after, what the HUD shows and any errors. It fires SOURCES the way a player does (a click reaches On Click nodes); a step on an action node does nothing. Walk points are on the floor; your eye is 1.6 m above them. Clicks and pickups count for real in the shared game, like a person playing.',
+		description: 'Play the game as a virtual player in YOUR OWN Play (agent page only; it never moves a person): walk a path, look at a point, click or grab an object, press a key or a HUD button, wait. Then it reports which nodes fired, the game state before and after, what the HUD shows and any errors. It fires SOURCES the way a player does (a click reaches On Click nodes); a step on an action node does nothing. Walk points are on the floor ([x, z] stands on the floor there); your eye is 1.6 m above them. Clicks and pickups count for real in the shared game, like a person playing.',
 		audience: 'agent page',
 		parameters: {
 			type: 'object',
@@ -14,7 +14,7 @@ export default [
 				steps: {
 					type: 'array',
 					maxItems: 40,
-					description: 'in order, each ONE of: {walk: [[x,y,z], …], speed?} · {look: [x,y,z]} · {click: uuid} · {grab: uuid} · {key: "KeyE", hold?} · {hud: elementId} · {wait: seconds}',
+					description: 'in order, each ONE of: {walk: [[x,y,z] or [x,z], …], speed?} · {look: [x,y,z]} · {click: uuid} · {grab: uuid} · {key: "KeyE", hold?} · {hud: elementId} · {wait: seconds}',
 					items: {
 						type: 'object',
 						properties: {

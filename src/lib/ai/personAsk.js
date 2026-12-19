@@ -152,7 +152,7 @@ function pending(ask) {
  * @param {string} tool the tool name (a confirmId only answers the tool that asked)
  * @param {any} args the call's arguments (`confirmId`, `wait` are read here)
  * @param {{summary: string, prompt: string, choices: Choice[], apply: (value: string) => Promise<any> | any, onAnswer?: (value: string) => void, owner?: string, destructive?: boolean,
- *   sub?: string, present?: (id: string, prompt: string, choices: {label: string, action: () => void}[]) => () => void}} q
+ *   sub?: string, who?: string, present?: (id: string, prompt: string, choices: {label: string, action: () => void}[]) => () => void}} q
  *   `apply` runs once, with the chosen value, for a non-cancel choice; `onAnswer` (optional) hears every press, when it is made.
  *   `owner`: the asking call's own identity (its connection for a connector call; absent = this tab's own assistant): a
  *   confirmId is read only by its owner, and another owner's is refused in the words of an id that does not exist.
@@ -163,6 +163,8 @@ function pending(ask) {
  */
 export async function askPerson(tool, args, q) {
 	const owner = ownerOf(q.owner);
+	// the asking app's name when the asker knows it (a hand-over runs outside the relayed-call list the resolver reads)
+	const who = typeof q.who === 'string' && q.who ? q.who : undefined;
 	if (args?.confirmId !== undefined && args?.confirmId !== null && args?.confirmId !== '') {
 		const ask = asks.get(String(args.confirmId));
 		if (!ask || ask.tool !== tool || ask.owner !== owner) return { error: 'no question "' + String(args.confirmId).slice(0, 40) + '" is open for ' + tool + ': call again without confirmId to ask again' };
@@ -190,7 +192,7 @@ export async function askPerson(tool, args, q) {
 	// ai-trust-toast: the asking app's level (Settings ▸ AI) answers by itself when it covers this question (never a card's
 	// question of its own: those grant); the answer is the question's narrowest allowing choice, never Always
 	if (!q.present) {
-		const byLevel = levelAnswer(owner, { tool, destructive: q.destructive, choices: q.choices });
+		const byLevel = levelAnswer(owner, { tool, destructive: q.destructive, choices: q.choices, who });
 		if (byLevel) {
 			debug.byLevel++;
 			return trustNote(await q.apply(byLevel.value), byLevel.level);
@@ -213,7 +215,7 @@ export async function askPerson(tool, args, q) {
 	};
 	ask.toastId = 'person-ask-' + ask.id;
 	// the app's name while its call is in flight (the answer toast names it after the call has ended)
-	ask.app = trustAppOf(owner);
+	ask.app = who || trustAppOf(owner);
 	asks.set(ask.id, ask);
 	// forget answered questions after their life: the map stays small in a long session
 	for (const [id, old] of asks) if (Date.now() - old.at > ASK_TTL_MS * 2) asks.delete(id);
@@ -224,10 +226,16 @@ export async function askPerson(tool, args, q) {
 	// ai-trust-toast: "Allow everything" (this app, this session, then this question as allowed once)
 	const everything = q.present
 		? null
-		: trustToastChoice(owner, tool, q.choices, (value) => {
-				ask.quiet = true;
-				answer(ask, value);
-			});
+		: trustToastChoice(
+				owner,
+				tool,
+				q.choices,
+				(value) => {
+					ask.quiet = true;
+					answer(ask, value);
+				},
+				who
+			);
 	if (everything) {
 		buttons.splice(Math.max(0, buttons.length - 1), 0, everything);
 		ask.everything = everything.action;
@@ -237,7 +245,7 @@ export async function askPerson(tool, args, q) {
 	// owner 19 Dec: a question a Safety row keeps above the asker's level says where that row is
 	else {
 		// owner mock v10: a removing-work question under Allow everything says so in its own words (no Allow everything button)
-		const row = stillAskedBySafety(owner, { tool, destructive: q.destructive }) ? safetyRowOf({ tool, destructive: q.destructive }) : null;
+		const row = stillAskedBySafety(owner, { tool, destructive: q.destructive, who }) ? safetyRowOf({ tool, destructive: q.destructive }) : null;
 		const what = String(q.summary ?? '').trim();
 		const still = !row ? '' : row === 'removing' ? fillWords(TRUST_WORDS.removingAsk, { what: what ? what[0].toUpperCase() + what.slice(1) : q.prompt }) : TRUST_WORDS.safety.stillAsked;
 		showAskToast(ask.toastId, q.prompt, buttons, undefined, { holds: 'Your AI app', sub: [q.sub, still].filter(Boolean).join(' ') || undefined });

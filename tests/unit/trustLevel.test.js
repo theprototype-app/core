@@ -582,6 +582,20 @@ describe('owner mock v10: the answer toasts, Bypass ended, spoken', () => {
 		trustLevelTickForTest();
 		expect(told()?.text).toBe(TRUST_WORDS.ended.hour);
 	});
+	it('a hand-over names its own app (who): its level and credits row apply though the resolver does not know the call', async () => {
+		const HO = 'connector:h1';
+		const ho = { owner: HO, who: 'Claude', summary: 'give your Assistant a task', prompt: 'Hand over?', choices: [{ label: 'This time', value: 'once' }, { label: 'No', value: 'no', cancel: true }], apply: (v) => ({ ok: true, v }) };
+		setTrustLevel('Claude', 'bypass', 'session', 'h1');
+		setTrustLevel('Claude', 'bypass', 'always');
+		const r1 = await askPerson('show.assistant', { h: 1 }, ho);
+		expect(r1.needsConfirm).toBe(true);
+		expect(get(toastStore).filter((x) => x && String(x.id).startsWith('person-ask-')).pop().sub).toContain(TRUST_WORDS.safety.stillAsked);
+		setTrustSafety('Claude', 'credits', false);
+		expect(await askPerson('show.assistant', { h: 2 }, ho)).toMatchObject({ ok: true, allowedBy: 'Bypass' });
+		// COUNTERFACTUAL: without who the resolver knows no app for this owner: asked
+		const { who: _w, ...anon } = ho;
+		expect((await askPerson('show.assistant', { h: 3 }, anon)).needsConfirm).toBe(true);
+	});
 	it('hands-free: the answer and ended toasts are read out; voice presses nothing from them', async () => {
 		const said = [];
 		setSpokenAskHost({ speak: (t) => said.push(t) });

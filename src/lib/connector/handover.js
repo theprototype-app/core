@@ -298,6 +298,8 @@ export function createHandOver(deps) {
 		}
 		const r = await askPerson(HANDOVER_TOOL, args, {
 			owner: asker,
+			// ai-trust-toast: the app's own level and Safety rows (this run is not in the relayed-call list)
+			who: app,
 			summary: 'give your Assistant a task (your own AI provider: it may cost you credits)',
 			prompt: askText(app, task),
 			choices: [...(trusted(app) ? [{ label: 'Always', value: 'always' }] : []), { label: 'This time', value: 'once' }, { label: 'No', value: 'no', cancel: true }],

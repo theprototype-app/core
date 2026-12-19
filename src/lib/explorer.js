@@ -338,7 +338,7 @@ export function isValidName(name) {
 
 /**
  * @param {string} name @param {string | null=} parentId
- * @param {{id?: string, share?: string, owner?: any}} [meta] R22-R1: a SHARED folder's
+ * @param {{id?: string, share?: string, owner?: any, project?: string}} [meta] R22-R1: a SHARED folder's
  *   id is network identity — every peer adopting the row must create the folder under
  *   the SAME uuid so each `folderId` reference resolves everywhere with no remapping.
  *   (That is the one place this differs from a .tp import, which remaps ids precisely
@@ -356,6 +356,8 @@ export function createFolder(name, parentId = null, meta = {}) {
 	const folder = { id: given || crypto.randomUUID(), name: name.trim(), parentId };
 	if (meta.share) folder.share = meta.share;
 	if (meta.owner) folder.owner = meta.owner;
+	// session projects P1: a project root's stamp (sessionProjectCore.validProjectId shape)
+	if (typeof meta.project === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(meta.project)) folder.project = meta.project;
 	explorerFolders.update((list) => [...list, folder]);
 	persistIndex();
 	return folder;
@@ -674,6 +676,28 @@ export function registerDuplicateResolver(fn) {
 }
 
 /**
+ * SESSION PROJECTS P1: where a new file with no folder lands while a session works in a project (the project's
+ * root folder), so guest drops, pastes, AI imports and saved scenes go into the project and never the Library
+ * root. A registration seam for the same reason as the duplicate resolver: sessionProject.js sits above this
+ * leaf. Nothing registered, or no project active = null = the Library root as always.
+ * @type {(() => string | null) | null}
+ */
+let landingFolderFn = null;
+/** @param {(() => string | null) | null} fn */
+export function registerLandingFolder(fn) {
+	landingFolderFn = fn;
+}
+/** @returns {string | null} */
+function landingFolder() {
+	try {
+		const id = landingFolderFn?.() ?? null;
+		return id && get(explorerFolders).some((f) => f.id === id) ? id : null;
+	} catch {
+		return null;
+	}
+}
+
+/**
  * Import dropped/picked files into a folder.
  *
  * DEDUPE (loose-scenes fix): this used to write an item unconditionally, so dropping
@@ -691,6 +715,7 @@ export function registerDuplicateResolver(fn) {
  *   consult the setting and, when it says so, the user
  */
 export async function importFiles(files, folderId = null, opts = {}) {
+	if (folderId == null) folderId = landingFolder();
 	/** @type {any[]} */
 	const created = [];
 	/** @type {any[]} */
@@ -942,20 +967,27 @@ async function addItemFromBytesNow(buffer, name, folderId, opts, wantId) {
 		if (held) return held;
 	}
 	const hash = await sha256(buffer);
+	// session projects P1: a file with no folder lands in the working project. A same-hash record OUTSIDE it is
+	// not reused (that would hand back a Library record, its name and place, for bytes a guest sent): a project
+	// copy is minted instead, under the name it came with
+	const landing = folderId == null && !wantId ? landingFolder() : null;
+	if (landing) folderId = landing;
+	const inLanding = landing ? new Set(folderSubtree(landing)) : null;
 	if (!opts.allowDuplicate && !wantId) {
-		const existing = get(explorerItems).find((item) => item.hash === hash);
+		const existing = get(explorerItems).find((item) => item.hash === hash && (!inLanding || inLanding.has(item.folderId ?? '')));
 		if (existing) return existing;
 		// 21-G7: we may already hold these exact bytes on the hidden shelf — a restored
 		// version being saved again, or a peer pushing back a hash we folded away. Bring
 		// the record back rather than minting a second item for one blob; the caller's
 		// publish then decides whether it stays visible (it is the pointer) or is folded
 		// straight back by the hide sweep.
-		const shelved = get(hiddenItems).find((item) => item.hash === hash);
+		const shelved = get(hiddenItems).find((item) => item.hash === hash && (!inLanding || inLanding.has(item.folderId ?? '')));
 		if (shelved) {
 			setItemHidden(shelved.id, false);
 			return shelved;
 		}
 	}
+	const copyIn = !!inLanding && !opts.allowDuplicate && !wantId && get(explorerItems).some((item) => item.hash === hash);
 	const from = opts.sharedBy ? { sharedBy: opts.sharedBy } : {};
 	const thumb = {
 		...(opts.thumbnail !== undefined ? { thumbnail: opts.thumbnail } : {}),
@@ -964,7 +996,7 @@ async function addItemFromBytesNow(buffer, name, folderId, opts, wantId) {
 		...(opts.asBytes ? { asBytes: true } : {})
 	};
 	const item =
-		opts.allowDuplicate || wantId
+		opts.allowDuplicate || wantId || copyIn
 			? await writeItemNow(buffer, name, folderId, {
 					hash,
 					imported: !!opts.imported,

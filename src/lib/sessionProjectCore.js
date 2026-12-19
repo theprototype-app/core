@@ -34,7 +34,8 @@ export function projectNameForScene(sceneName) {
 /**
  * The project's root folder: the folder stamped with this id. One root per id: a second folder carrying the
  * same stamp (a copy, a hand edit) is NOT the root, so it cannot pull its files into the project.
- * @param {{id: string, project?: string}[]} folders @param {string} projectId
+ * @template {{id: string, project?: string}} F
+ * @param {F[]} folders @param {string} projectId @returns {F | null}
  */
 export function projectRoot(folders, projectId) {
 	if (!validProjectId(projectId)) return null;
@@ -136,7 +137,7 @@ export function missingSceneHashes(sceneHashes, projectHashes) {
  */
 export function cleanRecord(v) {
 	if (!v || typeof v !== 'object') return null;
-	const asked = Array.isArray(v.asked) ? v.asked.filter((r) => typeof r === 'string' && r.length <= 64).slice(-16) : [];
+	const asked = Array.isArray(v.asked) ? v.asked.filter((/** @type {any} */ r) => typeof r === 'string' && r.length <= 64).slice(-16) : [];
 	if (!validProjectId(v.id)) return asked.length ? { id: '', name: '', room: null, at: 0, asked } : null;
 	return {
 		id: v.id,

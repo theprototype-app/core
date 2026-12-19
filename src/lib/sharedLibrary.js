@@ -130,7 +130,10 @@ import { ownerStamp } from './cloudHooks';
 import { transfers, removeTransfer } from './transferLedger';
 // R22 round 33: automatic downloads WAIT while the joiner is being asked what to do with
 // its own scene. A store-only leaf, so this edge closes nothing.
-import { pendingConnectDecision } from './connectionState';
+import { pendingConnectDecision, sessionHost } from './connectionState';
+import { shareScope } from './shareScope';
+import { activeSessionProject, activeProjectId } from './sessionProjectState';
+import { inProjectFolder, projectRoot } from './sessionProjectCore.js';
 import { sceneFilesRoomOnly } from './sceneFilesScope';
 import { sweepListing, bulkListings } from './sessionVolumeCore.js';
 import { safeStorage } from './safeStorage';
@@ -255,6 +258,11 @@ export function pullSharedItem(hash) {
  * file).
  * @returns {{folders: any[], items: any[], removed: any, deleted: any[]}}
  */
+/** Session projects P1: the project the index is narrowed to ("This project" while we host), or ''. */
+function projectOnlyId() {
+	return get(shareScope) === 'thisProject' && !get(sessionHost) ? activeProjectId() || '-' : '';
+}
+
 function projection() {
 	const doc = get(projectManifest);
 	const owner = meAsOwner();
@@ -293,8 +301,14 @@ function projection() {
 	// should be shared individually").
 	const allFolders = get(explorerFolders);
 	const byId = new Map(allFolders.map((f) => [f.id, f]));
-	const mineFolders = allFolders.filter((f) => f.share === 'mine');
-	const mineItems = get(explorerItems).filter((i) => i.share === 'mine');
+	// SESSION PROJECTS P1 — "This project": only rows inside the session project publish. A hand share
+	// elsewhere drops out of the document (absence is a removal, below) and comes back when the scope widens;
+	// no ancestor above the project's root folder is named. With no project working, nothing publishes.
+	const pid = projectOnlyId();
+	const pRoot = pid ? projectRoot(allFolders, pid) : null;
+	const inP = (/** @type {string | null | undefined} */ fid) => !pid || (!!pRoot && inProjectFolder(allFolders, pid, fid));
+	const mineFolders = allFolders.filter((f) => f.share === 'mine' && inP(f.id));
+	const mineItems = get(explorerItems).filter((i) => i.share === 'mine' && inP(i.folderId));
 
 	/** every folder id we must publish: the ones we shared, plus the ancestor chain of
 	 * each of those AND of every shared item, so no `folderId` can dangle. */
@@ -315,6 +329,7 @@ function projection() {
 			// folder it does not have (step 2, "placement we cannot honour").
 			if (byId.get(at)?.share === 'no') break;
 			needed.add(at);
+			if (pRoot && at === pRoot.id) break; // the project's root is the top of what travels
 			at = byId.get(at)?.parentId ?? null;
 		}
 	};
@@ -2812,5 +2827,7 @@ export function startSharedLibrary() {
 		scheduleSweep();
 	});
 	explorerFolders.subscribe(() => scheduleSweep());
+	// session projects P1: a scope or project change narrows or widens what the index carries
+	for (const s of [shareScope, activeSessionProject]) /** @type {any} */ (s).subscribe(() => started && publishMine());
 	registerSharedIndexListener((doc) => applySharedIndex(doc));
 }

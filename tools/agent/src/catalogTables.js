@@ -737,7 +737,7 @@ export const ACTION_BRIEF = freeze({
 	"flow_debug": "The person's node Debugger (their tab, Play only).",
 	"perf_recording": "Profiler recordings of the person's own device.",
 	"ui_tree": "The controls in the person's open panels (role, name, state, value, id); panel = one in full, since = only changes. Secrets read (hidden).",
-	"play_mode": "Start / stop Play on the person's own screen, never VR / AR; Stop puts their view back. Stop a Play they started only when they ask. from: start | here | look sets where this run starts; their own choice stays.",
+	"play_mode": "Start / stop Play on the person's own screen, never VR / AR; Stop puts their view back. Stop a Play they started only when they ask. from: start | here | look sets where this run starts; their own choice stays. do: check = a Play check: starts Play, can put the player at objects or points (go), reports what fired, the game state, HUD and errors, then stops and puts objects, game state and HUD back.",
 	"press_game": "As a player in their Play: a HUD control (hud + value) or an object (click). Counts for everyone.",
 	"import_asset": "Bring in a model file: glTF 2.0 (.glb / embedded .gltf) or .obj, as base64 data (chunk for a big file) or a public https url (≤ 25 MB). Named sub-meshes come back in parts for animate_parts.",
 	"edit_reference": "Place, scale (calibrate) or level a reference image; add one from a Library picture.",

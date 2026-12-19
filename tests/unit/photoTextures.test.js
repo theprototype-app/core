@@ -1,3 +1,4 @@
+// @ts-nocheck — ad hoc fixtures (the checkJs rule for test fixtures)
 // gaps-kits: six CC0 photo textures in one bundled atlas, named in set_material's pattern list (works offline)
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';

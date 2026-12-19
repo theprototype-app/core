@@ -1,3 +1,4 @@
+// @ts-nocheck — ad hoc fixtures (the checkJs rule for test fixtures)
 import { describe, it, expect } from 'vitest';
 import { particleCap, countForDensity, PARTICLE_CAPS, particlePreset } from '../../src/lib/particlePresets.js';
 

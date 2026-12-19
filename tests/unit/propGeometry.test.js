@@ -1,3 +1,4 @@
+// @ts-nocheck — ad hoc fixtures (the checkJs rule for test fixtures)
 import { describe, it, expect } from 'vitest';
 import { neonLightTail, PROP_SPECS, PROP_TYPES, HATS, LAB_SHAPES, NEON_SHAPES, propLook, restampPropLook, vesselProfile } from '../../src/lib/arch/propGeometry.js';
 import { GEOMETRY_PARAMS } from '../../src/lib/geometryParams.js';

@@ -73,9 +73,11 @@ h.run(async () => {
 
 	console.log('\n=== 4. off the edge of the tower ===');
 	await stand(page, [49, 11.7, 0]);
+	// the walker is still grounded on the top for a moment after the move: wait for the eye to be back at the pad too
+	// (one read could land before the fall started, 230-release: eye at the edge, 49 / 12.6 / 0)
 	await h.eventually(
-		() => walker(page),
-		(s) => s && s.grounded && s.ground > 9.9 && s.ground < 10.1,
+		async () => ({ s: await walker(page), e: await eye(page) }),
+		({ s, e }) => s && s.grounded && s.ground > 9.9 && s.ground < 10.1 && Math.abs(e[0] - 40) < 1.5 && Math.abs(e[2] - 4) < 1.5,
 		'4.1 a fall from the tower puts the player back on the tower top (the Tower pad)',
 		20000
 	);

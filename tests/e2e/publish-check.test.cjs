@@ -96,8 +96,28 @@ h.run(async () => {
 		s.sceneMusic.setMusicTrack('0'.repeat(64), 'gone-track.mp3');
 		return box.uuid;
 	});
+	// 2.3.0 (#1156): a map set through applyMap is drawn at this device's cap (2048 on desktop), so a texture over
+	// 2048 px now only comes in with an imported model (the glTF loader is not capped): give the map a 4096 image the
+	// same way, after applyMap's load
+	const drawnW = () => page.evaluate((u) => { let g; window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))(); return g.getObjectByProperty('uuid', u)?.material?.map?.image?.width || 0; }, uuid);
+	await h.eventually(drawnW, (w) => w > 0, 'premise: the map loaded', 30000);
+	await page.evaluate((u) => {
+		let g;
+		window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))();
+		const map = g.getObjectByProperty('uuid', u).material.map;
+		const c = document.createElement('canvas');
+		c.width = 4096;
+		c.height = 4096;
+		const cx = c.getContext('2d');
+		cx.fillStyle = '#3a6';
+		cx.fillRect(0, 0, 4096, 4096);
+		map.image = c;
+		map.needsUpdate = true;
+	}, uuid);
+	const urlOf = () => page.evaluate((u) => { let g; window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))(); return g.getObjectByProperty('uuid', u)?.material?.userData?.mapDataUrl || ''; }, uuid);
+	const origUrl = await urlOf();
 	await h.eventually(
-		() => page.evaluate((u) => { let g; window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))(); return g.getObjectByProperty('uuid', u)?.material?.map?.image?.width || 0; }, uuid),
+		drawnW,
 		(w) => w === 4096,
 		'2.1 the box carries a 4096 px texture',
 		30000
@@ -137,9 +157,10 @@ h.run(async () => {
 	const texW = () => page.evaluate((u) => { let g; window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))(); return g.getObjectByProperty('uuid', u)?.material?.map?.image?.width || 0; }, uuid);
 	await h.eventually(texW, (w) => w === 2048, '3.4 …the texture is 2048 px', 30000);
 	await page.evaluate(() => window.__tp.test.v1.history.undo());
-	await h.eventually(texW, (w) => w === 4096, '3.5 one undo puts the 4096 px texture back', 30000);
+	// the stored image comes back (this desktop draws it at its 2048 cap since 2.3.0)
+	await h.eventually(urlOf, (u) => !!origUrl && u === origUrl, '3.5 one undo puts the original texture back', 30000);
 	await page.evaluate(() => window.__tp.test.v1.history.redo());
-	await h.eventually(texW, (w) => w === 2048, '3.6 redo shrinks it again', 30000);
+	await h.eventually(async () => ({ u: await urlOf(), w: await texW() }), ({ u, w }) => u !== origUrl && w === 2048, '3.6 redo shrinks it again', 30000);
 
 	await page.locator('#publish-check-again').click();
 	await h.eventually(() => page.locator('#publish-check').getAttribute('data-ran'), (v) => v === 'true', '3.7 Check again re-runs', 30000);

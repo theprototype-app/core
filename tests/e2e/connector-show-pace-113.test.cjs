@@ -82,7 +82,7 @@ h.run(async () => {
 	const listed = catalog.connector.tools.find((t) => t.name === 'show');
 	const props = listed?.inputSchema?.properties ?? {};
 	h.check(['steps', 'pace'].every((a) => props.action?.enum?.includes(a)) && !!props.steps && !!props.pace && /"open"/.test(JSON.stringify(props)), 'the listing: show has the actions steps / pace, the fields steps / pace, and open inside an action\'s object');
-	h.check(/pace is set by the person in Settings ▸ AI; check remaining/.test(listed?.description ?? ''), 'the description: the pace is the person\'s (Settings ▸ AI), check remaining');
+	h.check(/(pace is set by the person|the person sets it) in Settings ▸ AI; check remaining/.test(listed?.description ?? ''), 'the description: the pace is the person\'s (Settings ▸ AI), check remaining');
 	h.check(/close, collapse, back,\s*reads and pace are never counted/.test(listed?.description ?? ''), 'the description says what is free');
 	h.check(resolveFamilyCall(catalog.connector.families, 'show', { action: 'steps', steps: [] }) === null, 'show is a tool of its own: the call goes as it is');
 

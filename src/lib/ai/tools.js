@@ -80,7 +80,7 @@ export { traceForPerson } from './referenceTools.js'; // 110 row 3: the Trace bu
 import { LOFT_TOOL_NAMES, LOFT_AI_TOOLS, LOFT_PROMPT, loftTool } from './loftTools.js'; // 108 M3
 import { LATTICE_TOOL_NAMES, LATTICE_AI_TOOLS, LATTICE_PROMPT, latticeTool } from './latticeTools.js'; // 111 deform
 import { SIMPLIFY_TOOL_NAMES, SIMPLIFY_AI_TOOLS, SIMPLIFY_PROMPT, simplifyTool } from './simplifyTools.js'; // 102 M1
-import { shapePose, radiansOf, physicsFieldsRefusal } from './shapeBatchCore.js';
+import { shapePose, radiansOf, physicsFieldsRefusal, sizeScale } from './shapeBatchCore.js';
 import { meshStats } from './meshStats.js';
 import { applyShadowFlags } from './shadowFlags.js';
 import { applyOriented, hasOriented } from './orientTransform.js';
@@ -773,6 +773,42 @@ function createMeasurementOne(spec) {
 }
 
 /** @param {any} spec @returns {any} one created object's result */
+/**
+ * gaps-ai-build-tools: an object's box at scale 1 in its own axes (a mesh's geometry, or everything under a group or
+ * model), for `size`. @param {any} object @returns {number[] | null}
+ */
+function unscaledExtent(object) {
+	if (object.isLight || object.isCamera) return null;
+	const box = new THREE.Box3();
+	if (object.geometry) {
+		if (!object.geometry.boundingBox) object.geometry.computeBoundingBox();
+		if (object.geometry.boundingBox) box.copy(object.geometry.boundingBox);
+	}
+	object.updateWorldMatrix(true, true);
+	// local coordinates come before the object's own scale, so a child's box in them is the unscaled extent
+	const inv = new THREE.Matrix4().copy(object.matrixWorld).invert();
+	object.traverse((/** @type {any} */ child) => {
+		if (child === object || !child.geometry || child.isLight) return;
+		if (!child.geometry.boundingBox) child.geometry.computeBoundingBox();
+		if (child.geometry.boundingBox) box.union(child.geometry.boundingBox.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, child.matrixWorld)));
+	});
+	if (box.isEmpty()) return null;
+	return box.getSize(new THREE.Vector3()).toArray();
+}
+
+/** gaps-ai-build-tools: spec.size -> spec.scale for this object @param {any} object @param {any} spec
+ * @returns {{spec: any, warnings: string[]} | {error: string}} */
+function sizeToScale(object, spec) {
+	if (spec.size === undefined) return { spec, warnings: [] };
+	if (spec.scale !== undefined) return { error: 'size or scale, not both' };
+	const extent = unscaledExtent(object);
+	if (!extent) return { error: 'size: ' + (object.isLight ? 'a light has no size (rectarea: width, height)' : 'this object has nothing to measure') };
+	const got = sizeScale(spec.size, extent, object.scale.toArray());
+	if ('error' in got) return got;
+	const { size, ...rest } = spec;
+	return { spec: { ...rest, scale: got.scale }, warnings: got.warnings };
+}
+
 /** gaps-kits: one create_objects spec from another tool (create_text's neon glow light) @param {any} spec */
 export function createObjectForTool(spec) {
 	return createOne(spec);
@@ -880,6 +916,14 @@ function createOne(spec, extraTypes = /** @type {string[]} */ ([])) {
 	} else if (target) warnings.push(target.error);
 	// mcp-shapes: nested with no position / rotation / scale = the group's own frame. attach() kept the WORLD
 	// pose (the world origin), so the part sat at the inverse of the group's transform inside it.
+	// gaps-ai-build-tools: size [w, h, d] metres = the scale that makes it that big (measured on what was built)
+	const sized = sizeToScale(created, spec);
+	if ('error' in sized) {
+		deleteObjectsByUuid([uuid]);
+		return { error: sized.error };
+	}
+	spec = sized.spec;
+	warnings.push(...sized.warnings);
 	const pose = shapePose(spec, nested);
 	applyAiTransform(created, 'error' in pose ? spec : pose);
 	// 55 (41's research, round 4): a light takes its fields (it used to come out white at intensity 1)
@@ -921,6 +965,83 @@ function createOne(spec, extraTypes = /** @type {string[]} */ ([])) {
 		...(unitsOf.units ? { units: unitsOf.units } : {}),
 		...(warnings.length ? { warnings } : {})
 	};
+}
+
+/**
+ * gaps-ai-build-tools: update_objects colour and material numbers on a 3D text, as its record's fields (color,
+ * emissive glow 0-4, roughness, metalness); `rest` = the materialParams a text record does not hold.
+ * @param {any} spec @returns {{patch: Record<string, any>, rest: Record<string, any>, errors: string[]}}
+ */
+function textMaterialPatch(spec) {
+	/** @type {Record<string, any>} */
+	const patch = {};
+	/** @type {string[]} */
+	const errors = [];
+	if (spec.color) {
+		const hex = colorOf(spec.color);
+		if (hex) patch.color = hex;
+		else errors.push('color: takes a hex colour like "#ff8800"');
+	}
+	const mp = spec.materialParams && typeof spec.materialParams === 'object' && !Array.isArray(spec.materialParams) ? { ...spec.materialParams } : {};
+	for (const key of ['roughness', 'metalness']) {
+		if (typeof mp[key] === 'number') patch[key] = Math.max(0, Math.min(1, mp[key]));
+		delete mp[key];
+	}
+	if (typeof mp.emissiveIntensity === 'number') patch.emissive = Math.max(0, Math.min(4, mp.emissiveIntensity));
+	if (mp.emissive !== undefined) {
+		const hex = colorOf(mp.emissive);
+		if (!hex) errors.push('materialParams.emissive: a hex colour');
+		else {
+			// a text glows in its own face colour: the glow colour becomes the colour, unless one was given too
+			if (!patch.color) patch.color = hex;
+			if (patch.emissive === undefined) patch.emissive = 1;
+		}
+	}
+	delete mp.emissive;
+	delete mp.emissiveIntensity;
+	return { patch, rest: mp, errors };
+}
+
+/** gaps-ai-build-tools: what a create_objects `material` block may hold (set_material's own fields; nothing that fetches) */
+const CREATE_MATERIAL_KEYS = ['roughness', 'metalness', 'emissive', 'emissiveIntensity', 'opacity', 'transparent', 'pattern', 'preset', 'type', 'params'];
+
+/**
+ * gaps-ai-build-tools: the `material` block of create_objects rows, applied after they are made as ONE set_material
+ * call per distinct block (70 stalls in three looks = three calls, not 70). Rows come back with `material: true` or the
+ * reason. @param {{uuid: string, material: any, row: any}[]} made @param {ToolOpts | undefined} opts
+ */
+async function applyCreateMaterials(made, opts) {
+	/** @type {Map<string, {material: any, rows: any[]}>} */
+	const blocks = new Map();
+	for (const m of made) {
+		const mat = m.material;
+		if (!mat || typeof mat !== 'object' || Array.isArray(mat)) {
+			m.row.warnings = [...(m.row.warnings ?? []), 'material: an object like {"roughness": 0.8, "pattern": "stone"}'];
+			continue;
+		}
+		const extra = Object.keys(mat).filter((k) => !CREATE_MATERIAL_KEYS.includes(k));
+		if (extra.length) m.row.warnings = [...(m.row.warnings ?? []), 'material.' + extra.join(', material.') + ': not taken here (set_material takes maps and cc0)'];
+		/** @type {Record<string, any>} */
+		const clean = {};
+		for (const k of CREATE_MATERIAL_KEYS) if (mat[k] !== undefined) clean[k] = mat[k];
+		if (!Object.keys(clean).length) continue;
+		const key = JSON.stringify(clean);
+		const block = blocks.get(key) ?? { material: clean, rows: [] };
+		block.rows.push(m.row);
+		blocks.set(key, block);
+	}
+	for (const { material, rows } of blocks.values()) {
+		const res = await dispatchAiTool('set_material', { ...material, objects: rows.map((r) => r.uuid) }, opts, 'set_material', false);
+		/** @type {Map<string, string>} */
+		const why = new Map();
+		for (const sk of res?.skipped ?? []) why.set(sk.uuid, sk.reason);
+		for (const up of res?.updated ?? []) if (up.errors?.length) why.set(up.uuid, up.errors.join('; '));
+		for (const r of rows) {
+			const reason = why.get(r.uuid) ?? (res?.error && !res?.updated?.some((/** @type {any} */ u) => u.uuid === r.uuid) ? res.error : null);
+			if (reason) r.warnings = [...(r.warnings ?? []), 'material: ' + reason];
+			else r.material = true;
+		}
+	}
 }
 
 /** @param {any} raw @returns {string|null} */
@@ -1005,7 +1126,7 @@ async function updateOne(spec) {
 	if (lock) return { uuid, skipped: lock };
 	// 108 C1: a plain move on a BONE of a rigged character used to be a silent no-op (its clips pose it every frame and
 	// its inner id is this tab's own parse, so no peer has it): it answers what it is and which action poses it
-	if (['position', 'rotation', 'scale', 'move', 'turn', 'resize', 'at', 'snap', 'face_user', 'parentUuid', 'lookAt'].some((k) => spec[k] !== undefined)) {
+	if (['position', 'rotation', 'scale', 'size', 'move', 'turn', 'resize', 'at', 'snap', 'face_user', 'parentUuid', 'lookAt'].some((k) => spec[k] !== undefined)) {
 		const bone = await boneAnswer(object);
 		if (bone) return { uuid, ...bone };
 	}
@@ -1015,7 +1136,7 @@ async function updateOne(spec) {
 	if (physicsWhy) errors.push(physicsWhy);
 	// 85b S5: where it was, in case the move would put it inside a headset wearer
 	const was = { position: object.position.toArray(), rotation: [object.rotation.x, object.rotation.y, object.rotation.z], scale: object.scale.toArray() };
-	const moves = ['position', 'rotation', 'scale', 'move', 'turn', 'resize', 'at', 'snap', 'face_user', 'parentUuid', 'lookAt'].some((k) => spec[k] !== undefined);
+	const moves = ['position', 'rotation', 'scale', 'size', 'move', 'turn', 'resize', 'at', 'snap', 'face_user', 'parentUuid', 'lookAt'].some((k) => spec[k] !== undefined);
 
 	if (typeof spec.name === 'string') renameObject(uuid, spec.name);
 	// 55 (1.48.1 a): re-nest FIRST (the object keeps its world pose), then a given position is LOCAL to the new parent
@@ -1027,6 +1148,13 @@ async function updateOne(spec) {
 			else if (target) errors.push(target.error.replace(' — nothing was made', ''));
 		}
 	}
+	// gaps-ai-build-tools: size [w, h, d] metres, after a re-nest (its scale is its own either way)
+	const sized = sizeToScale(object, spec);
+	if ('error' in sized) errors.push(sized.error);
+	else {
+		spec = sized.spec;
+		errors.push(...sized.warnings);
+	}
 	errors.push(...(applyAiTransform(object, spec) ?? []));
 	if (object.isLight) {
 		errors.push(...applyAiLight(object, spec));
@@ -1037,6 +1165,18 @@ async function updateOne(spec) {
 		const lightOnly = LIGHT_FIELDS.filter((k) => k !== 'color' && k !== 'castShadow' && spec[k] !== undefined);
 		if (lightOnly.length) errors.push(lightOnly.join(', ') + ': only a light takes these');
 		errors.push(...applyShadowFlags(object, spec));
+		// gaps-ai-build-tools: a 3D text is built from its record on every screen (face + side materials), so its colour
+		// and glow go there and reach every material it has (a material edit would be lost on the next rebuild)
+		if (object.userData?.textPath && (spec.color || spec.materialParams !== undefined)) {
+			const text = textMaterialPatch(spec);
+			errors.push(...text.errors);
+			if (Object.keys(text.patch).length) {
+				const row = await (await import('./textTools.js')).setTextOne(uuid, text.patch);
+				if (row.errors) errors.push(...row.errors);
+				if (row.error) errors.push(row.error);
+			}
+			spec = { ...spec, color: undefined, materialParams: text.rest };
+		}
 		if (spec.color) {
 			const hex = colorOf(spec.color);
 			if (!hex) errors.push('color: takes a hex colour like "#ff8800"');
@@ -1048,7 +1188,7 @@ async function updateOne(spec) {
 			if (mt) switchMaterialType(uuid, mt, true);
 			else errors.push('materialType: unknown "' + String(spec.materialType).slice(0, 40) + '" — one of ' + MATERIAL_TYPES.join(', '));
 		}
-		if (spec.materialParams !== undefined) {
+		if (spec.materialParams !== undefined && !(object.userData?.textPath && !Object.keys(spec.materialParams ?? {}).length)) {
 			if (spec.materialParams && typeof spec.materialParams === 'object' && !Array.isArray(spec.materialParams))
 				errors.push(...(await applyAiMaterialParams(uuid, spec.materialParams)).map((e) => 'materialParams.' + e));
 			else errors.push('materialParams: takes an object like { "roughness": 0.2 }');
@@ -1538,11 +1678,18 @@ async function runBuildCall(args, opts) {
 		tWire = performance.now() - t0;
 		endWireBatch();
 	};
+	/** gaps-ai-build-tools: rows with a material block, applied once the objects stand @type {{uuid: string, material: any, row: any}[]} */
+	const withMaterial = [];
 	try {
-		return await runBuild(plan, {
+		const done = await runBuild(plan, {
 			sceneRef: sceneRefOf,
 			locked: (u) => (lockedByPeer(u) ? String(lockSkip(u, objectOf(u)) ?? 'that object is being edited by another peer') : null),
-			createObject: (s) => withHistoryTag(tag, () => createOne(s)),
+			createObject: (s) =>
+				withHistoryTag(tag, () => {
+					const row = createOne(s);
+					if (!row.error && s?.material !== undefined) withMaterial.push({ uuid: row.uuid, material: s.material, row });
+					return row;
+				}),
 			// every receiver drops a sender's edits past its rate limit (Normal: 600 at once, 120 a second), and a
 			// 200-object build sends ~700: send what is held and wait for the refill instead (peerRateLimit.sendPacer)
 			pace: async (edits) => {
@@ -1583,6 +1730,15 @@ async function runBuildCall(args, opts) {
 			mark: () => taggedCount(tag.call),
 			rollback: (kept) => rollbackTagged(tag.call, kept)
 		});
+		const live = withMaterial.filter((m) => objectOf(m.uuid));
+		if (live.length && !done?.error && done && typeof done === 'object') {
+			// async, so outside the tag (a sync span); the call's history batch holds it. Rows were answered already:
+			// their material warnings join the build's
+			await applyCreateMaterials(live, opts);
+			const said = live.flatMap((m) => (m.row.warnings ?? []).filter((/** @type {string} */ w) => w.startsWith('material')).map((/** @type {string} */ w) => (m.row.name ?? m.uuid) + ': ' + w));
+			if (said.length) done.warnings = [...(done.warnings ?? []), ...said];
+		}
+		return done;
 	} finally {
 		closeWire();
 		if (ownBatch) endHistoryBatch(buildLabel(plan));
@@ -1710,6 +1866,8 @@ async function dispatchCases(name, args, opts, rawName, physics) {
 			// 110: Measure's kept item, the same lazy way
 			if (specs.some((/** @type {any} */ s) => s?.kind === 'measurement')) measureItemsMod = await import('$lib/measureItems');
 			const results = specs.map((/** @type {any} */ s) => createOne(s));
+			const withMaterial = results.flatMap((r, i) => (!r.error && specs[i]?.material !== undefined ? [{ uuid: r.uuid, material: specs[i].material, row: r }] : []));
+			if (withMaterial.length) await applyCreateMaterials(withMaterial, opts);
 			if (copies) return { created: foldSameErrors(results), copies };
 			// surface a total failure at the TOP level so the caller (and the undo
 			// summary) doesn't count a no-op as an applied action

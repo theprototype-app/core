@@ -263,13 +263,13 @@
 		{
 			"name": "create_objects",
 			"title": "Add objects",
-			"description": "Create one or more primitives, lights, empty groups, decals or cameras in a single call. Every light with a place (a lamp, a point, spot or area light) is made HERE, kind light, and changed with update_objects; set_light is only the scene's sun and ambient. A camera (kind camera, orthographic: true for a flat one) is a viewpoint object: set its lens with update_objects set camera.*, look through it with screenshot {view: \"camera\"}. kind section_cut: a plane hiding the scene on its -Z side (set sectionCut.*). A decal (kind decal) is an image projected onto the surface of the object `on`: give point + normal (world) or just normal (aimed at that object's middle from that side; default from above). Ground is the y=0 plane; place objects so they rest ON it (a box of height h sits at y=h/2). Returns the new uuids. To copy an existing object instead (a row of fence posts, a ring of chairs), pass from: its uuid, count, offset [x,y,z] between one copy and the next, and optionally randomRot / randomScale with a seed: deep copies (children, materials, flows), one undo step, uuids in order, in the source's own group. lookAt turns an object so its local +Z axis (its front; a camera: the way it looks) faces a point or another object, +Y kept up. kind measurement leaves a MEASUREMENT for the person (the Measure tool's own item: dimension lines with their lengths, seen by everyone, in the object list): points = 2 to 64 places in a chain, each [x, y, z] or a named point \"uuid:top\" / \"uuid:bottom-front-left\" (probe {measure} names them); for the number alone use probe {measure}. A WHOLE BUILD IN ONE CALL: beside objects give groups [{name, members, pivot?}] (members = names from this call or object uuids; pivot = set_pivot {group: true}'s at: [x, y, z] world or \"center\" / \"bottom\" / \"top\", without it the group_objects way; built children first, whatever the order), rig (the constraints of rig set, exactly) and clip (ONE animate_parts parts clip: object, clip, tracks, loop, mode, play). Every reference may name an item of this call (call names first, then uuid, then exact scene name; a call name that is also in the scene is reported in shadowed). Order: everything is checked first (shapes, duplicate names, unknown references, a group cycle, an empty group, the limits: a refused check answers {error, at} and changes nothing), then objects, groups, rig, clip; ONE undo step (\"AI: build <its outer group>\") and one line for history. onError (what a failure while running does): rollback (the default with groups, rig or clip) = everything this call made is taken back, answer {error, failedAt, rolledBack: true} (rolledBack: false + kept when a part could not be taken back); stop = what ran stays, nothing after it runs, answer {created, groups, stoppedAt, notRun}; skip = the failed item is left out and the rest goes on (a group loses that member, a constraint or clip on a skipped thing is skipped), answer {..., skipped: [{at, why}]}. Objects only with no onError = as before (bad items skipped, the rest made). Limits of a build: 200 objects, 50 groups nested 8 deep, 32 constraints (16 per object), 1 clip of 64 tracks, 512 keys a track, 2,000 keys in all, 64 KB of arguments. The answer: {created: {name: uuid}, groups: {name: uuid}, rig: [ids], clip: {clip, parts, missing}}. Undoing it leaves the clip file in the Explorer; the object stops playing it. A desk lamp that nods: {objects: [{kind: \"primitive\", primitive: \"Cylinder\", name: \"base\", params: [0.2, 0.2, 0.05], position: [0, 0.025, 0]}, {kind: \"primitive\", primitive: \"Box\", name: \"arm\", params: [0.05, 0.6, 0.05], position: [0, 0.35, 0]}, {kind: \"primitive\", primitive: \"Cone\", name: \"shade\", params: [0.15, 0.2], position: [0, 0.7, 0]}], groups: [{name: \"head\", members: [\"shade\"], pivot: [0, 0.65, 0]}, {name: \"lamp\", members: [\"base\", \"arm\", \"head\"]}], rig: [{object: \"head\", kind: \"limit\", x: [-40, 40]}], clip: {object: \"lamp\", clip: \"Nod\", tracks: [{part: \"head\", keys: [{t: 0, rot: [0, 0, 0]}, {t: 1, rot: [30, 0, 0]}]}], loop: true}}.",
+			"description": "Create one or more primitives, lights, empty groups, decals or cameras in a single call. Every light with a place (a lamp, a point, spot or area light) is made HERE, kind light, and changed with update_objects; set_light is only the scene's sun and ambient. A camera (kind camera, orthographic: true for a flat one) is a viewpoint object: set its lens with update_objects set camera.*, look through it with screenshot {view: \"camera\"}. kind section_cut: a plane hiding the scene on its -Z side (set sectionCut.*). A decal (kind decal) is an image projected onto the surface of the object `on`: give point + normal (world) or just normal (aimed at that object's middle from that side; default from above). Ground is the y=0 plane; place objects so they rest ON it (a box of height h sits at y=h/2). Returns the new uuids. To copy an existing object instead (a row of fence posts, a ring of chairs), pass from: its uuid, count, offset [x,y,z] between one copy and the next, and optionally randomRot / randomScale with a seed: deep copies (children, materials, flows), one undo step, uuids in order, in the source's own group. lookAt turns an object so its local +Z axis (its front; a camera: the way it looks) faces a point or another object, +Y kept up. kind measurement leaves a MEASUREMENT for the person (the Measure tool's own item: dimension lines with their lengths, seen by everyone, in the object list): points = 2 to 64 places in a chain, each [x, y, z] or a named point \"uuid:top\" / \"uuid:bottom-front-left\" (probe {measure} names them); for the number alone use probe {measure}. A WHOLE BUILD IN ONE CALL: beside objects give groups [{name, members, pivot?}] (members = names from this call or object uuids; pivot = set_pivot {group: true}'s at: [x, y, z] world or \"center\" / \"bottom\" / \"top\", without it the group_objects way; built children first, whatever the order), rig (the constraints of rig set, exactly) and clip (ONE animate_parts parts clip: object, clip, tracks, loop, mode, play). Every reference may name an item of this call (call names first, then uuid, then exact scene name; a call name that is also in the scene is reported in shadowed). Order: everything is checked first (shapes, duplicate names, unknown references, a group cycle, an empty group, the limits: a refused check answers {error, at} and changes nothing), then objects, groups, rig, clip; ONE undo step (\"AI: build <its outer group>\") and one line for history. onError (what a failure while running does): rollback (the default with groups, rig or clip) = everything this call made is taken back, answer {error, failedAt, rolledBack: true} (rolledBack: false + kept when a part could not be taken back); stop = what ran stays, nothing after it runs, answer {created, groups, stoppedAt, notRun}; skip = the failed item is left out and the rest goes on (a group loses that member, a constraint or clip on a skipped thing is skipped), answer {..., skipped: [{at, why}]}. Objects only with no onError = as before (bad items skipped, the rest made). Limits of a build: 200 objects, 50 groups nested 8 deep, 32 constraints (16 per object), 1 clip of 64 tracks, 512 keys a track, 2,000 keys in all, 64 KB of arguments. The answer: {created: {name: uuid}, groups: {name: uuid}, rig: [ids], clip: {clip, parts, missing}}. Undoing it leaves the clip file in the Explorer; the object stops playing it. A desk lamp that nods: {objects: [{kind: \"primitive\", primitive: \"Cylinder\", name: \"base\", params: [0.2, 0.2, 0.05], position: [0, 0.025, 0]}, {kind: \"primitive\", primitive: \"Box\", name: \"arm\", params: [0.05, 0.6, 0.05], position: [0, 0.35, 0]}, {kind: \"primitive\", primitive: \"Cone\", name: \"shade\", params: [0.15, 0.2], position: [0, 0.7, 0]}], groups: [{name: \"head\", members: [\"shade\"], pivot: [0, 0.65, 0]}, {name: \"lamp\", members: [\"base\", \"arm\", \"head\"]}], rig: [{object: \"head\", kind: \"limit\", x: [-40, 40]}], clip: {object: \"lamp\", clip: \"Nod\", tracks: [{part: \"head\", keys: [{t: 0, rot: [0, 0, 0]}, {t: 1, rot: [30, 0, 0]}]}], loop: true}}. size: [w, h, d] metres makes a primitive that big (its scale is set; a number = the largest side), instead of scale (null keeps an axis). material: {roughness, metalness, emissive, emissiveIntensity, opacity, pattern, preset, type, params} = set_material's fields, applied with it (rows with the same block share one material call). rotationOrder: the order rotation / rotationDeg turn in, e.g. \"YXZ\" = a yaw, then a tilt about the turned X.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
 					"from": {
 						"type": "string",
-						"description": "copy this object (uuid) instead of making new ones; objects can still be given beside it"
+						"description": "copy this object (uuid) instead; objects may come beside it"
 					},
 					"count": {
 						"type": "integer",
@@ -283,7 +283,7 @@
 						"description": "with from: [x,y,z] metres from one copy to the next, in the source's space (copy i = source + i x offset)"
 					},
 					"randomRot": {
-						"description": "with from: true (any turn about Y), a number (± radians about Y) or [x,y,z] (± radians per axis)"
+						"description": "with from: true (any Y turn), ± radians about Y, or [x,y,z] per axis"
 					},
 					"randomScale": {
 						"description": "with from: a fraction like 0.2 (sizes 0.8-1.2, uniform) or [min, max] factors"
@@ -343,7 +343,14 @@
 									"description": "kind=decal: a library image hash or file name (omit = a placeholder frame until one is set)"
 								},
 								"size": {
-									"description": "kind=decal: metres, a number (square) or [width, height]"
+									"description": "metres: [w, h, d]; a decal: a number (square) or [w, h]"
+								},
+								"material": {
+									"type": "object",
+									"description": "set_material's fields"
+								},
+								"rotationOrder": {
+									"type": "string"
 								},
 								"depth": {
 									"type": "number",
@@ -412,7 +419,7 @@
 									"items": {
 										"type": "number"
 									},
-									"description": "up to 4 constructor args. Box=[w,h,d], Sphere=[radius], Cylinder=[rTop,rBottom,height], Cone=[radius,height], Plane=[w,h], Torus=[radius,tube]; Wall*=[length,h,thickness], Door*=[w,h], Window*=[w,h,sill], Stairs*=[w,steps,rise]. Omit for sensible defaults. For a rounded box, create a Box and then set_geometry {radius}. Sizes go down to 0.001 m."
+									"description": "up to 4 constructor args. Box=[w,h,d], Sphere=[radius], Cylinder=[rTop,rBottom,height], Cone=[radius,height], Plane=[w,h], Torus=[radius,tube]; Wall*=[length,h,thickness], Door*=[w,h], Window*=[w,h,sill], Stairs*=[w,steps,rise]. Omit = defaults. A rounded box: set_geometry {radius} after. Down to 0.001 m."
 								},
 								"name": {
 									"type": "string"
@@ -560,7 +567,7 @@
 								},
 								"parentUuid": {
 									"type": "string",
-									"description": "uuid of an existing group (or any object, not a light or camera) to nest under — position/rotation/scale are then LOCAL to it. A uuid that is not in the scene is an error and that object is not made"
+									"description": "uuid of a group (or any object, not a light or camera) to nest under: position/rotation/scale are then LOCAL to it; a uuid not in the scene is an error, nothing made"
 								},
 								"physics": {
 									"type": "string",
@@ -941,7 +948,7 @@
 		{
 			"name": "update_objects",
 			"title": "Change objects",
-			"description": "Modify existing objects by uuid: move/rotate/scale, recolor, change material, rename, show/hide, shadows (castShadow / receiveShadow), turn to face something (lookAt), or reparent; a light object is changed here (intensity, color, distance, angle …), not with set_light. Batch many in one call. On an object an effect is moving, a transform sets its authored pose (the one list_scene reports) and the effect carries on from there. Any Inspector field by PATH: set {\"light.angle\": 30, \"physics.lock.rx\": true, \"tags.add\": \"coin\"}; list_scene {describe: uuid} lists the paths. uuid \"joint:<id>\" sets a joint (joint.*); to line several up or space them evenly: edit_shape {action: \"align\"}; note on an object leaves a scene note there; uuid \"note:<id>\" takes note (text), name (title), reply, resolved (true resolves the thread, false reopens it), marks; uuid \"note:new\" with position [x,y,z], on (an object uuid, optional: none = a point in the scene) and note leaves a note at a point; marks (up to 8: arrow points [tail, head], ring points [centre] + r, path 2..32 points + head?) draws on the note in the 3D view among the objects, seen with the note by everyone in the session, hidden with the pins, never in Play; [] removes it; uuid \"layer:<name>\" takes name, color, locked (made when new). uuid \"scene\" sets the scene's Physics (world.gravity, world.ground.friction / restitution, world.knock …) and Play (play.flying, play.banner.text, play.reach …) for everyone, so it asks first: that row answers needsConfirm with a confirmId; repeat it as {uuid: \"scene\", confirmId, wait: 30} to apply. Taking objects out of view (visible: false, scale 0, a move over 100 m) counts as deleting them: past 10 in all, the person is asked first (on an agent page, the host) (the answer says how to read theirs).\nCall list_scene before editing so you use real uuids; batch many objects into one call.",
+			"description": "Modify existing objects by uuid: move/rotate/scale, recolor, change material, rename, show/hide, shadows (castShadow / receiveShadow), turn to face something (lookAt), or reparent; a light object is changed here (intensity, color, distance, angle …), not with set_light. Batch many in one call. On an object an effect is moving, a transform sets its authored pose (the one list_scene reports) and the effect carries on from there. Any Inspector field by PATH: set {\"light.angle\": 30, \"physics.lock.rx\": true, \"tags.add\": \"coin\"}; list_scene {describe: uuid} lists the paths. uuid \"joint:<id>\" sets a joint (joint.*); to line several up or space them evenly: edit_shape {action: \"align\"}; note on an object leaves a scene note there; uuid \"note:<id>\" takes note (text), name (title), reply, resolved (true resolves the thread, false reopens it), marks; uuid \"note:new\" with position [x,y,z], on (an object uuid, optional: none = a point in the scene) and note leaves a note at a point; marks (up to 8: arrow points [tail, head], ring points [centre] + r, path 2..32 points + head?) draws on the note in the 3D view among the objects, seen with the note by everyone in the session, hidden with the pins, never in Play; [] removes it; uuid \"layer:<name>\" takes name, color, locked (made when new). uuid \"scene\" sets the scene's Physics (world.gravity, world.ground.friction / restitution, world.knock …) and Play (play.flying, play.banner.text, play.reach …) for everyone, so it asks first: that row answers needsConfirm with a confirmId; repeat it as {uuid: \"scene\", confirmId, wait: 30} to apply. Taking objects out of view (visible: false, scale 0, a move over 100 m) counts as deleting them: past 10 in all, the person is asked first (on an agent page, the host) (the answer says how to read theirs). size: [w, h, d] metres sets the scale that makes it that big (a group or model by its whole box). rotationOrder: the order rotation / rotationDeg turn in (\"YXZ\" = a yaw, then a tilt about the turned X); turn with orientation \"local\" tilts about its own axes. A 3D text takes color and materialParams emissive / emissiveIntensity (glow 0-4) / roughness / metalness on all its letters.\nCall list_scene before editing so you use real uuids; batch many objects into one call.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -980,6 +987,12 @@
 									"items": {
 										"type": "number"
 									}
+								},
+								"size": {
+									"description": "metres: [w, h, d]; a decal: a number (square) or [w, h]"
+								},
+								"rotationOrder": {
+									"type": "string"
 								},
 								"move": {
 									"type": "array",
@@ -11458,7 +11471,7 @@
 				"properties": {
 					"from": {
 						"type": "string",
-						"description": "copy this object (uuid) instead of making new ones; objects can still be given beside it"
+						"description": "copy this object (uuid) instead; objects may come beside it"
 					},
 					"count": {
 						"type": "integer",
@@ -11472,7 +11485,7 @@
 						"description": "with from: [x,y,z] metres from one copy to the next, in the source's space…"
 					},
 					"randomRot": {
-						"description": "with from: true (any turn about Y), a number (± radians about Y) or [x,y,z] (± radians per axis)"
+						"description": "with from: true (any Y turn), ± radians about Y, or [x,y,z] per axis"
 					},
 					"randomScale": {
 						"description": "with from: a fraction like 0.2 (sizes 0.8-1.2, uniform) or [min, max] factors"
@@ -11514,6 +11527,10 @@
 								},
 								"image": {},
 								"size": {},
+								"material": {
+									"type": "object"
+								},
+								"rotationOrder": {},
 								"depth": {},
 								"opacity": {},
 								"tint": {},
@@ -11916,6 +11933,12 @@
 									"items": {
 										"type": "number"
 									}
+								},
+								"size": {
+									"description": "metres: [w, h, d]; a decal: a number…"
+								},
+								"rotationOrder": {
+									"type": "string"
 								},
 								"move": {
 									"type": "array",
@@ -14683,7 +14706,7 @@
 					"type": "object",
 					"properties": {
 						"from": {
-							"description": "copy this object (uuid) instead of making new ones; objects can still be given beside it"
+							"description": "copy this object (uuid) instead; objects may come beside it"
 						},
 						"count": {
 							"description": "with from: how many copies, 1-100 (default 1)"
@@ -14693,7 +14716,7 @@
 							"description": "with from: [x,y,z] metres from one copy to the next, in the source's space…"
 						},
 						"randomRot": {
-							"description": "with from: true (any turn about Y), a number (± radians about Y) or [x,y,z] (± radians per axis)"
+							"description": "with from: true (any Y turn), ± radians about Y, or [x,y,z] per axis"
 						},
 						"randomScale": {
 							"description": "with from: a fraction like 0.2 (sizes 0.8-1.2, uniform) or [min, max] factors"
@@ -14739,8 +14762,13 @@
 										"description": "kind=decal: a library image hash or file name…"
 									},
 									"size": {
-										"description": "kind=decal: metres, a number (square) or [width, height]"
+										"description": "metres: [w, h, d]; a decal: a number (square) or [w, h]"
 									},
+									"material": {
+										"type": "object",
+										"description": "set_material's fields"
+									},
+									"rotationOrder": {},
 									"depth": {
 										"description": "kind=decal: how far into and out of the surface it reaches…"
 									},
@@ -14800,7 +14828,7 @@
 									},
 									"params": {
 										"type": "array",
-										"description": "up to 4 constructor args. Box=[w,h,d], Sphere=[radius], Cylinder=[rTop,rBottom,height], Cone=[radius,height], Plane=[w,h], Torus=[radius,tube]; Wall*=[length,h,thickness], Door*=[w,h], Window*=[w,h,sill], Stairs*=[w,steps,rise]. Omit for sensible defaults. For a rounded box, create a Box and then set_geometry {radius}. Sizes go down to 0.001 m."
+										"description": "up to 4 constructor args. Box=[w,h,d], Sphere=[radius], Cylinder=[rTop,rBottom,height], Cone=[radius,height], Plane=[w,h], Torus=[radius,tube]; Wall*=[length,h,thickness], Door*=[w,h], Window*=[w,h,sill], Stairs*=[w,steps,rise]. Omit = defaults. A rounded box: set_geometry {radius} after. Down to 0.001 m."
 									},
 									"name": {},
 									"position": {
@@ -14910,7 +14938,7 @@
 										"description": "which local axis is its front for lookAt and face_user…"
 									},
 									"parentUuid": {
-										"description": "uuid of an existing group (or any object…"
+										"description": "uuid of a group (or any object…"
 									},
 									"physics": {
 										"enum": [
@@ -14978,6 +15006,8 @@
 									"scale": {
 										"type": "array"
 									},
+									"size": {},
+									"rotationOrder": {},
 									"move": {
 										"type": "array",
 										"description": "slide it by [x,y,z] metres along the orientation's axes"

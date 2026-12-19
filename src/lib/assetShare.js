@@ -1,7 +1,7 @@
 import { get, writable } from 'svelte/store';
 import { peers, showToast, userdata } from '../stores/appStore';
 import { sharerStamp } from './sharerStamp.js';
-import { neverShared } from './sessionProjectCore.js';
+import { neverShared, peerPlacementAllowed } from './sessionProjectCore.js';
 import { openedRecord } from './sessionProjectState';
 import {
 	explorerFolders,
@@ -129,8 +129,10 @@ async function landBytes(hash, name, buffer, from, kind) {
 		return;
 	}
 	for (const row of rows) {
-		const folder =
+		const placed =
 			row.folderId && get(explorerFolders).some((f) => f.id === row.folderId) ? row.folderId : null;
+		// sharing placement checks: bytes from a row never land inside a project
+		const folder = peerPlacementAllowed(get(explorerFolders), null, placed) ? placed : null;
 		const sharedBy = stamp();
 		if (isSyntheticId(row.id)) {
 			// a pre-24 row: by hash, through the dedupe — the sweep marks whatever record holds it

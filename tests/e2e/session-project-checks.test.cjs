@@ -2,9 +2,11 @@
 // G (editor) stands in H's scene, K (editor) in another scene.
 //   1. A shared-library document from G that names H's private folder (parent: a project folder), H's
 //      Library-root file (by record id, into the project) and another Library-root file by its bytes (a legacy
-//      row) changes nothing on H: the folder and the file named by id stay where they were, unmarked; the file
-//      named by its bytes may be adopted (the shared library's rule) but never into the project; nothing of them
+//      row) changes nothing on H: the folder and both files stay where they were, unmarked; nothing of them
 //      reaches G's or K's volume; a raw ask for a file inside the private folder is refused.
+//   1b. A row with a FRESH id and the bytes of a private file of H's (hashes can be read off a scene) does not
+//      bind it (id, name, mark kept); a later row with that id naming other bytes does not rewrite it; a
+//      deletion naming only its bytes, or a private file's record id, removes nothing.
 //   2. G points the scene's music at a Library file of H's (by its hash): the file is NOT copied into the
 //      project; H is asked "The scene now uses ... Copy into "Castle"?". Counterfactual: Copy into project
 //      copies it (the sweep could see it).
@@ -82,11 +84,13 @@ h.run(async () => {
 		const diary = await s.explorer.addItemFromBytes(enc.encode('host diary, not for guests\n').buffer, 'diary.txt', null);
 		const ledger = await s.explorer.addItemFromBytes(enc.encode('host ledger, not for guests\n').buffer, 'ledger.txt', null);
 		const tune = await s.explorer.addItemFromBytes(enc.encode('host tune bytes, not for guests\n').buffer, 'tune.txt', null);
+		const secret = await s.explorer.addItemFromBytes(enc.encode('host secret, read off a scene\n').buffer, 'secret.txt', null);
+		const keep = await s.explorer.addItemFromBytes(enc.encode('host keepsake, read off a scene\n').buffer, 'keep.txt', null);
 		s.commandsHandler.sceneCommand('/create box');
 		await new Promise((r) => setTimeout(r, 1300));
 		s.objectActions.deselectObject();
 		const saved = await s.levels.saveSceneAsLevel('Castle', null);
-		return { priv: priv.id, notes: notes.hash, notesId: notes.id, diary: diary.hash, diaryId: diary.id, ledger: ledger.hash, ledgerId: ledger.id, tune: tune.hash, scene: saved && saved.hash };
+		return { priv: priv.id, notes: notes.hash, notesId: notes.id, diary: diary.hash, diaryId: diary.id, ledger: ledger.hash, ledgerId: ledger.id, tune: tune.hash, secret: secret.hash, secretId: secret.id, keep: keep.hash, keepId: keep.id, scene: saved && saved.hash };
 	});
 	h.check(!!fx.priv && !!fx.diary && !!fx.ledger && !!fx.tune && !!fx.scene, 'premise: H holds a private folder, three Library-root files and the scene Castle');
 
@@ -148,10 +152,8 @@ h.run(async () => {
 	const iOf = (r, id) => r.items.find((i) => i.id === id);
 	h.check(fOf(after, fx.priv)?.parentId === null && fOf(after, fx.priv)?.share === fOf(before, fx.priv)?.share, `H's private folder stays at the Library root, unmarked (${JSON.stringify(fOf(after, fx.priv))})`);
 	h.check(iOf(after, fx.diaryId)?.folderId === null && iOf(after, fx.diaryId)?.share === null, `…the file named by record id stays at the root, unmarked (${JSON.stringify(iOf(after, fx.diaryId))})`);
-	// a row by bytes is the adoption of a file held independently (the shared library's own rule): it may mark it,
-	// never move it into the project
-	const ledgerNow = after.items.find((i) => i.hash === fx.ledger);
-	h.check(ledgerNow?.folderId === null, `…and the file named by its bytes is not moved into the project (${JSON.stringify(ledgerNow)})`);
+	const ledgerNow = iOf(after, fx.ledgerId);
+	h.check(ledgerNow?.folderId === null && ledgerNow?.share === null, `…and the file named by its bytes stays at the root, unmarked (${JSON.stringify(ledgerNow)})`);
 	h.check(!(await proj(H)).hashes.some((x) => [fx.notes, fx.diary, fx.ledger].includes(x)), '…the project holds none of them');
 	await G.page.waitForTimeout(1500);
 	for (const p of [G, K]) {
@@ -159,6 +161,48 @@ h.run(async () => {
 		h.check(!/Private notes|notes\.txt|diary\.txt|ledger\.txt/.test(text), `…and nothing of them reaches ${p === G ? 'G' : 'K'}'s volume`);
 	}
 	h.check((await askByHash(G, H, fx.notes)) === 'refused', '…a raw ask for the file inside the private folder is refused');
+
+	// ---- 1b. a row with a FRESH id and the bytes of a private file of H's binds, rewrites and deletes nothing ----
+	const sendDoc = (extra) =>
+		G.page.evaluate(
+			({ extra, gid }) => {
+				const s = window.__tp.test.v1;
+				let doc;
+				s.projectManifest.projectManifest.subscribe((x) => (doc = x))();
+				const owner = { id: gid, name: 'G' };
+				const at = Date.now() + 2e12 + (extra.bump ?? 0);
+				const manifest = {
+					...doc,
+					changedAt: at,
+					items: [...(doc.items ?? []).filter((r) => !(extra.drop ?? []).includes(r.id)), ...(extra.items ?? []).map((r) => ({ ...r, owner, at }))],
+					deleted: [...(doc.deleted ?? []), ...(extra.deleted ?? []).map((r) => ({ ...r, at, by: owner }))]
+				};
+				let p;
+				s.peers.subscribe((x) => (p = x))();
+				for (const c of Object.values(p.connections)) c.send({ type: 'manifest', manifest });
+			},
+			{ extra, gid: G.id }
+		);
+	const fresh = 'f0000000-0000-4000-8000-' + String(Date.now()).slice(-12).padStart(12, '0');
+	await sendDoc({ items: [{ id: fresh, hash: fx.secret, name: 'renamed.txt', kind: 'text', folderId: null }] });
+	await H.page.waitForTimeout(3000);
+	let r1 = await records(H);
+	const secretNow = iOf(r1, fx.secretId);
+	h.check(!!secretNow && secretNow.name === 'secret.txt' && secretNow.share === null && secretNow.hash === fx.secret, `H's private file keeps its id, name and mark under a fresh-id row with its bytes (${JSON.stringify(secretNow)})`);
+	// the same fresh id now names other bytes H holds: only the row's own record may follow
+	await sendDoc({ drop: [fresh], bump: 1, items: [{ id: fresh, hash: fx.diary, name: 'renamed.txt', kind: 'text', folderId: null }] });
+	await H.page.waitForTimeout(3000);
+	r1 = await records(H);
+	h.check(iOf(r1, fx.secretId)?.hash === fx.secret, `…a later row with that id does not rewrite its bytes (${JSON.stringify(iOf(r1, fx.secretId))})`);
+	// deletions: one by bytes only (no id), one by the record id of another private file
+	await sendDoc({ bump: 2, deleted: [{ hash: fx.keep, name: 'keep.txt', kind: 'text' }, { id: fx.ledgerId, hash: fx.ledger, name: 'ledger.txt', kind: 'text' }] });
+	await H.page.waitForTimeout(3000);
+	r1 = await records(H);
+	h.check(!!iOf(r1, fx.keepId), `…a deletion naming only its bytes leaves another private file in place (${JSON.stringify(iOf(r1, fx.keepId))})`);
+	h.check(!!r1.items.find((i) => i.hash === fx.ledger), '…and a deletion naming a private file by record id leaves it in place');
+	h.check(!(await proj(H)).hashes.some((x) => [fx.secret, fx.keep].includes(x)), '…the project holds none of them');
+	for (const p of [G, K]) h.check(!/secret\.txt|keep\.txt|renamed\.txt/.test(JSON.stringify(await vols(p))), `…and nothing of them reaches ${p === G ? 'G' : 'K'}'s volume`);
+	h.check((await askByHash(G, H, fx.secret)) === 'refused', '…a raw ask for the private bytes is refused');
 
 	// ---- 2. a guest-set music hash does not copy a Library file into the project ---------------------------
 	await raw(G, H, { type: 'music', hash: fx.tune, name: 'tune.txt', volume: 0.8, playing: false, startedAt: 0, changedAt: Date.now() + 2e12 });

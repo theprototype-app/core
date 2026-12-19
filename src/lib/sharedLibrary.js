@@ -2181,11 +2181,10 @@ export function applySharedIndex(doc) {
 			continue;
 		}
 		if (item.share === 'mine') continue; // we are its writer
-		// sharing placement checks: a row naming a file nobody shared BY ITS RECORD ID (ids are random: only a
-		// row built from our own listing can name one) is not the row's to mark, move, rename or rewrite. A row
-		// by bytes (a legacy row) is the adoption of a file held independently, and keeps the project rule
-		// below. A deletion the row puts back is the row's
-		if (neverShared(item) && !restored.has(item.id) && !isSyntheticId(row.id) && !openedRecord(item.id)) continue;
+		// sharing placement checks: a file nobody shared is not a row's to mark, move, rename or rewrite, whether
+		// the row names its record id or only its bytes (a hash can be read off a scene). A deletion the row puts
+		// back is the row's
+		if (neverShared(item) && !restored.has(item.id) && !openedRecord(item.id)) continue;
 		/** @type {any} */
 		const patch = { share: 'peer', owner: row.owner, wasShared: undefined };
 		// place it where the row says, but only into a folder that exists HERE — a row
@@ -2224,9 +2223,12 @@ export function applySharedIndex(doc) {
 		// row names whatever visible record holds its bytes
 		const key = logKeyOf(row);
 		if (appliedDeletes.has(key)) continue;
+		// sharing placement checks: a deletion takes only a file that was shared; one nobody shared stays put
+		// whatever the row names (its id, or bytes it holds)
+		const removable = (/** @type {any} */ i) => !neverShared(i) || openedRecord(i.id);
 		const held = row.id
-			? get(explorerItems).find((i) => i.id === row.id)
-			: get(explorerItems).find((i) => i.hash === row.hash);
+			? get(explorerItems).find((i) => i.id === row.id && removable(i))
+			: get(explorerItems).find((i) => i.hash === row.hash && removable(i));
 		if (!held) {
 			// nothing here to hide, but the event is still seen — otherwise it fires later,
 			// against a copy the user has since put back
@@ -2259,7 +2261,7 @@ export function applySharedIndex(doc) {
 		if (!isFolderRow(row) || appliedDeletes.has(row.hash)) continue;
 		const fid = folderRowId(row);
 		const held = fid ? get(explorerFolders).find((f) => f.id === fid) : null;
-		if (fid && held) {
+		if (fid && held && (!neverShared(held) || openedRecord(held.id))) {
 			const subtree = folderSubtree(fid);
 			const left = get(explorerItems).some((i) => subtree.includes(i.folderId ?? ''));
 			if (!left) removeFolderRecords(subtree);
@@ -2457,7 +2459,11 @@ async function materialiseRow(row) {
 		return;
 	}
 	const claimed = claimedRecordIds(doc);
-	const unclaimed = itemsByHash(live.hash).filter((i) => i.share !== 'mine' && !claimed.has(i.id));
+	// sharing placement checks: a record nobody shared is never bound to a row (that would rename, mark and later
+	// rewrite or delete it): the row gets its own record, copied from the bytes held here, so nothing moves
+	const unclaimed = itemsByHash(live.hash).filter(
+		(i) => i.share !== 'mine' && !claimed.has(i.id) && (!neverShared(i) || openedRecord(i.id))
+	);
 	// a VISIBLE candidate first: the hidden shelf carries a scene's old versions, and one of
 	// those must not be surfaced (it is not — a bound hidden record stays hidden) nor
 	// preferred over the card the user can see

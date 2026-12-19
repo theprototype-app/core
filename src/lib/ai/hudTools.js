@@ -439,8 +439,9 @@ async function hudPanelTool(args) {
 export async function selectHudTool(args, ctx = {}) {
 	const where = docKeyOf(args);
 	if ('error' in where) return { error: where.error };
+	if (!hudDocOf(where.key)) where.key = onlyOtherHud(args) ?? where.key;
 	const doc = hudDocOf(where.key);
-	if (!doc) return { error: 'there is no HUD here yet: create_hud first' };
+	if (!doc) return { error: noHudHere() };
 	/** @type {string[]} */
 	const ids = (Array.isArray(args?.elements) ? args.elements : typeof args?.elements === 'string' ? [args.elements] : []).map(String);
 	const firstHit = ids.length ? findElement(doc, ids[0]) : null;

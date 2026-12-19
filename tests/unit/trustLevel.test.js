@@ -8,8 +8,8 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { get } from 'svelte/store';
-import { decide, onceValue, readLevels, readEntries, readAssistantEntry, readSafety, untilFor, TRUST_LEVELS_KEY, TRUST_ASSISTANT_KEY, TRUST_HOUR_MS, DESTRUCTIVE_TOOLS, ALWAYS_ASK_TOOLS, TRUST_WORDS, SAFETY_ROWS } from '../../src/lib/ai/trustLevelCore.js';
-import { setTrustLevel, trustLevelOf, trustLevels, levelAnswer, setTrustAppResolver, trustLevelResetForTest, setTrustBadgeShown, trustBadgeShown, setTrustSafety, trustSafetyOf, setAssistantLevel, setAssistantSafety, assistantLevelOf, assistantSafetyOf, assistantTrust, stillAskedBySafety, setTrustConnectorBusy } from '../../src/lib/ai/trustLevel.js';
+import { decide, onceValue, readLevels, readEntries, readAssistantEntry, readSafety, untilFor, TRUST_LEVELS_KEY, TRUST_ASSISTANT_KEY, TRUST_GLOBAL_KEY, readGlobalEntry, TRUST_HOUR_MS, DESTRUCTIVE_TOOLS, ALWAYS_ASK_TOOLS, TRUST_WORDS, SAFETY_ROWS } from '../../src/lib/ai/trustLevelCore.js';
+import { setTrustLevel, trustLevelOf, trustLevels, levelAnswer, setTrustAppResolver, trustLevelResetForTest, setTrustBadgeShown, trustBadgeShown, setTrustSafety, trustSafetyOf, setAssistantLevel, setAssistantSafety, assistantLevelOf, assistantSafetyOf, assistantTrust, stillAskedBySafety, setTrustConnectorBusy, setPerApp, perAppOn, setGlobalLevel, setGlobalSafety, globalLevelOf, globalTrust } from '../../src/lib/ai/trustLevel.js';
 import { askPerson, answerNewestAsk, personAskDebug } from '../../src/lib/ai/personAsk.js';
 import { trustToastChoice } from '../../src/lib/ai/trustToast.js';
 import { safeStorage } from '../../src/lib/safeStorage';
@@ -21,6 +21,8 @@ let now = 1_000_000;
 beforeEach(() => {
 	now = 1_000_000;
 	trustLevelResetForTest(() => now);
+	// the per-app rows (owner change 19 Dec: "Set per connected app" on); the one-level default has its own block below
+	setPerApp(true);
 	setTrustAppResolver((o) => (o === OWNER ? 'Claude' : o === 'connector:u1' || o === 'connector:u2' ? 'An AI app' : ''));
 });
 
@@ -140,6 +142,7 @@ describe('trust level: never from a file, a tool or a peer', () => {
 		applyImport(v.file, st2, { sections: SECTIONS.map((s) => s.id), secrets: null });
 		expect(into.has(TRUST_ASSISTANT_KEY)).toBe(false);
 		expect(into.has(TRUST_LEVELS_KEY)).toBe(false);
+		expect(isNeverExport(TRUST_GLOBAL_KEY)).toBe(true);
 	});
 	it('only the toast helper and the Settings card import the setter (no tool, wire or connector path)', () => {
 		const root = path.resolve(__dirname, '../../src');
@@ -148,7 +151,7 @@ describe('trust level: never from a file, a tool or a peer', () => {
 			for (const e of fs.readdirSync(d, { withFileTypes: true })) {
 				const p = path.join(d, e.name);
 				if (e.isDirectory()) walk(p);
-				else if (/\.(js|svelte|ts)$/.test(e.name) && /\bsetTrustLevel\b|\ballowEverythingFromToast\b|\bsetTrustSafety\b|\bsetAssistantLevel\b|\bsetAssistantSafety\b/.test(fs.readFileSync(p, 'utf8'))) hits.push(path.relative(root, p));
+				else if (/\.(js|svelte|ts)$/.test(e.name) && /\bsetTrustLevel\b|\ballowEverythingFromToast\b|\bsetTrustSafety\b|\bsetAssistantLevel\b|\bsetAssistantSafety\b|\bsetGlobalLevel\b|\bsetGlobalSafety\b|\bsetPerApp\b|\bsetTrustBadgeShown\b/.test(fs.readFileSync(p, 'utf8'))) hits.push(path.relative(root, p));
 			}
 		};
 		walk(root);
@@ -210,7 +213,10 @@ describe('trust level at the ask point (personAsk)', () => {
 });
 
 describe('the Allow everything button', () => {
-	beforeEach(() => trustLevelResetForTest());
+	beforeEach(() => {
+		trustLevelResetForTest();
+		setPerApp(true);
+	});
 	it('is offered while the app asks, and not once it holds a level (counterfactual: Ask offers it)', () => {
 		const choices = [{ value: 'once' }, { value: 'no', cancel: true }];
 		expect(trustToastChoice('connector:L1', 'show', choices, () => {}, 'Claude')?.label).toBe(TRUST_WORDS.everything);
@@ -353,6 +359,7 @@ describe('the in-app Assistant\'s own level', () => {
 		expect(levelAnswer(OWNER, { tool: 'show' })).toBe(null);
 		expect(levelAnswer('connector:x', { tool: 'show', who: 'Assistant' })).toBe(null);
 		trustLevelResetForTest(() => now);
+		setPerApp(true);
 		setTrustLevel('Claude', 'bypass', 'always');
 		setTrustLevel('assistant', 'bypass', 'always');
 		expect(levelAnswer('self', { tool: 'show' })).toBe(null);
@@ -406,5 +413,79 @@ describe('the in-app Assistant\'s own level', () => {
 		expect(t.actions.map((a) => a.label)).not.toContain(TRUST_WORDS.everything);
 		setAssistantLevel('bypass', 'session');
 		expect(await askPerson('history', { z: 4 }, q)).toMatchObject({ v: 'once', allowedBy: 'Bypass' });
+	});
+});
+
+describe('Permissions: one level for every AI (the default, owner change 19 Dec)', () => {
+	beforeEach(() => trustLevelResetForTest(() => now));
+	it('default: per-app off; Ask everywhere; corrupt storage reads off + Ask + every row on', () => {
+		expect(perAppOn()).toBe(false);
+		expect(levelAnswer(OWNER, { tool: 'show' })).toBe(null);
+		expect(levelAnswer('self', { tool: 'show' })).toBe(null);
+		for (const raw of ['nope', '[1]', '{"perApp":"yes","level":"bypass"}', '{"level":"root","until":0,"off":"all"}']) {
+			safeStorage.setItem(TRUST_GLOBAL_KEY, raw);
+			expect(perAppOn()).toBe(false);
+			expect(globalLevelOf()).toBe('ask');
+		}
+		expect(readGlobalEntry('{"level":"bypass","until":0,"off":["credits","x"],"perApp":true}', 1)).toEqual({ level: 'bypass', until: 0, off: ['credits'], perApp: true });
+	});
+	it('the one level answers every AI, the Assistant included; its rows apply to each', () => {
+		setGlobalLevel('bypass', 'always');
+		expect(levelAnswer(OWNER, { tool: 'show' })).toMatchObject({ level: 'bypass', app: 'Claude' });
+		expect(levelAnswer('connector:other', { tool: 'show', who: 'ChatGPT' })).toMatchObject({ level: 'bypass' });
+		expect(levelAnswer('self', { tool: 'files' })).toMatchObject({ level: 'bypass', app: 'assistant' });
+		expect(levelAnswer(OWNER, { tool: 'screenshot' })).toBe(null);
+		expect(levelAnswer(OWNER, { tool: 'show.assistant' })).toBe(null);
+		setGlobalSafety('all', false);
+		expect(levelAnswer(OWNER, { tool: 'screenshot' })).toMatchObject({ level: 'bypass' });
+		expect(levelAnswer(OWNER, { tool: 'show.assistant' })).toMatchObject({ level: 'bypass' });
+		expect(levelAnswer('self', { tool: 'screenshot' })).toMatchObject({ level: 'bypass' });
+		// the Assistant never has the credits question answered, even with the master on
+		expect(levelAnswer('self', { tool: 'show.assistant' })).toBe(null);
+		setGlobalSafety('all', true);
+		setGlobalLevel('all', 'session');
+		expect(levelAnswer('self', { tool: 'history' })).toBe(null);
+		expect(stillAskedBySafety('self', { tool: 'history' })).toBe(true);
+		setGlobalSafety('removing', false);
+		expect(levelAnswer(OWNER, { tool: 'history' })).toMatchObject({ level: 'all' });
+	});
+	it('per-app entries are kept but answer nothing while the switch is off; on = each AI its own, Ask unless set', () => {
+		setPerApp(true);
+		setTrustLevel('Claude', 'bypass', 'always');
+		setPerApp(false);
+		expect(levelAnswer(OWNER, { tool: 'show' })).toBe(null);
+		setGlobalLevel('all', 'always');
+		setPerApp(true);
+		expect(levelAnswer(OWNER, { tool: 'files' })).toMatchObject({ level: 'bypass' });
+		expect(levelAnswer('self', { tool: 'show' })).toBe(null);
+		expect(levelAnswer('connector:other', { tool: 'show', who: 'ChatGPT' })).toBe(null);
+		setPerApp(false);
+		expect(levelAnswer(OWNER, { tool: 'files' })).toBe(null);
+		expect(JSON.parse(safeStorage.getItem(TRUST_GLOBAL_KEY))).toMatchObject({ level: 'all', until: 0 });
+	});
+	it('Allow everything on a toast sets the one level, this session, and suggests Settings without naming the badge', async () => {
+		const q = { owner: OWNER, summary: 'p', prompt: 'Claude wants to press', choices: [{ label: 'This time', value: 'once' }, { label: 'No', value: 'no', cancel: true }], apply: (v) => ({ ok: true, v }) };
+		await askPerson('press', { g: 1 }, q);
+		expect(answerNewestAsk('Allow everything')).toBe(true);
+		expect(get(globalTrust)).toMatchObject({ level: 'all', session: true });
+		expect(safeStorage.getItem(TRUST_GLOBAL_KEY)).toBeNull();
+		const t = get(toastStore).find((x) => x && x.id === 'ai-trust-suggest');
+		expect(t.text).toBe(TRUST_WORDS.suggestAll);
+		expect(t.text).not.toMatch(/badge/i);
+		expect(TRUST_WORDS.suggest('Claude')).not.toMatch(/badge/i);
+		expect(levelAnswer('self', { tool: 'show' })).toMatchObject({ level: 'all' });
+	});
+	it('1 hour runs out back to Ask; the rows and the switch stay', () => {
+		setGlobalSafety('pictures', false);
+		setGlobalLevel('bypass', 'hour');
+		now += TRUST_HOUR_MS + 1;
+		expect(globalLevelOf()).toBe('ask');
+		trustLevelResetForTest(() => now);
+		setGlobalSafety('pictures', false);
+		setPerApp(true);
+		setGlobalLevel('bypass', 'hour');
+		now += TRUST_HOUR_MS + 1;
+		globalLevelOf();
+		expect(readGlobalEntry(safeStorage.getItem(TRUST_GLOBAL_KEY), now)).toEqual({ off: ['pictures'], perApp: true });
 	});
 });

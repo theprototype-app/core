@@ -221,12 +221,15 @@ h.run(async () => {
 		return id;
 	}, f.gEdit);
 	await h.eventually(() => holds(H, f.gEdit), (x) => x === true, "premise: H receives G's file before its row is edited", 30000);
-	await G.page.evaluate(([id, x]) => {
-		const pm = window.__tp.test.v1.projectManifest;
-		let m;
-		pm.projectManifest.subscribe((v) => (m = v))();
-		pm.publishSharedIndex(m.folders ?? [], (m.items ?? []).map((r) => (r.id === id ? { ...r, hash: x, at: Date.now() } : r)), m.removed, m.deleted);
-	}, [gEditId, f.edited]);
+	// straight to H, as a modified client would send it (G's own index keeps its row, so nothing re-publishes it back)
+	await G.page.evaluate(([host, id, x]) => {
+		const s = window.__tp.test.v1;
+		let m, peers;
+		s.projectManifest.projectManifest.subscribe((v) => (m = v))();
+		s.peers.subscribe((v) => (peers = v))();
+		const items = (m.items ?? []).map((r) => (r.id === id ? { ...r, hash: x, at: Date.now() + 1000 } : r));
+		peers.connections[host].send({ type: 'manifest', manifest: { ...m, items, changedAt: Date.now() + 1000 } });
+	}, [H.id, gEditId, f.edited]);
 	await h.eventually(
 		() => H.page.evaluate((id) => { let m; window.__tp.test.v1.projectManifest.projectManifest.subscribe((v) => (m = v))(); return (m.items ?? []).find((r) => r.id === id)?.hash; }, gEditId),
 		(x) => x === f.edited,
@@ -234,6 +237,8 @@ h.run(async () => {
 		20000
 	);
 	await H.page.waitForTimeout(2500);
+	const recHash = await H.page.evaluate((id) => window.__tp.test.v1.explorer.itemById?.(id)?.hash ?? null, gEditId);
+	h.check(recHash !== f.edited, `G's record on H was not filled with H's own bytes (${String(recHash).slice(0, 12)})`);
 	const n6 = await refusals(H, f.edited);
 	await ask(K, H, f.edited);
 	await h.eventually(() => refusals(H, f.edited), (n) => n > n6, "an edited row does not make H's own file answerable through G's record", 15000);

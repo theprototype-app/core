@@ -132,7 +132,7 @@ import { transfers, removeTransfer } from './transferLedger';
 // its own scene. A store-only leaf, so this edge closes nothing.
 import { pendingConnectDecision, sessionHost } from './connectionState';
 import { shareScope } from './shareScope';
-import { activeSessionProject, activeProjectId } from './sessionProjectState';
+import { activeSessionProject, activeProjectId, openedRecord } from './sessionProjectState';
 import { inProjectFolder, projectRoot, peerPlacementAllowed, neverShared } from './sessionProjectCore.js';
 import { sceneFilesRoomOnly } from './sceneFilesScope';
 import { sweepListing, bulkListings } from './sessionVolumeCore.js';
@@ -213,7 +213,7 @@ export function rowsNeedingBytes(manifest) {
 		// once and the row a debounce later, and in that gap the row named bytes we no longer
 		// held — so we pulled our own old version back from a peer, and it landed as a stray
 		// copy at the library root (no row names it by then)
-		(/** @type {any} */ r) => r?.hash && !held.has(r.hash) && heldRecordFor(r)?.share !== 'mine' && !neverShared(heldRecordFor(r))
+		(/** @type {any} */ r) => r?.hash && !held.has(r.hash) && heldRecordFor(r)?.share !== 'mine' && !(neverShared(heldRecordFor(r)) && !openedRecord(heldRecordFor(r).id))
 	);
 }
 
@@ -2101,7 +2101,7 @@ export function applySharedIndex(doc) {
 				// ours stays ours; a peer's row may have been renamed or re-parented. Sharing placement checks:
 				// a folder nobody shared stays as it is (name, place, mark), and no row moves a folder into a
 				// project it is not already inside
-				if (held.share !== 'mine' && !neverShared(held))
+				if (held.share !== 'mine' && (!neverShared(held) || openedRecord(held.id)))
 					patchRecord(
 						row.id,
 						{
@@ -2181,9 +2181,11 @@ export function applySharedIndex(doc) {
 			continue;
 		}
 		if (item.share === 'mine') continue; // we are its writer
-		// sharing placement checks: a file nobody shared is not the row's to mark, move, rename or rewrite
-		// (a row may name its record id, or its bytes by hash). A deletion the row puts back is
-		if (neverShared(item) && !restored.has(item.id)) continue;
+		// sharing placement checks: a row naming a file nobody shared BY ITS RECORD ID (ids are random: only a
+		// row built from our own listing can name one) is not the row's to mark, move, rename or rewrite. A row
+		// by bytes (a legacy row) is the adoption of a file held independently, and keeps the project rule
+		// below. A deletion the row puts back is the row's
+		if (neverShared(item) && !restored.has(item.id) && !isSyntheticId(row.id) && !openedRecord(item.id)) continue;
 		/** @type {any} */
 		const patch = { share: 'peer', owner: row.owner, wasShared: undefined };
 		// place it where the row says, but only into a folder that exists HERE — a row
@@ -2444,7 +2446,7 @@ async function materialiseRow(row) {
 	const folder = peerPlacementAllowed(get(explorerFolders), null, placed) ? placed : null;
 	const held = heldRecordFor(live);
 	if (held) {
-		if (neverShared(held)) return; // a file nobody shared keeps its own bytes
+		if (neverShared(held) && !openedRecord(held.id)) return; // a file nobody shared keeps its own bytes
 		// the edited-copy case: same record, new bytes — from a sibling that holds them
 		if (held.hash === live.hash) return;
 		const src = itemsByHash(live.hash).find((i) => i.id !== held.id);
@@ -2455,8 +2457,7 @@ async function materialiseRow(row) {
 		return;
 	}
 	const claimed = claimedRecordIds(doc);
-	// a record nobody shared is never bound to a row (that would mark, move and rename it): the row gets a copy
-	const unclaimed = itemsByHash(live.hash).filter((i) => i.share !== 'mine' && !neverShared(i) && !claimed.has(i.id));
+	const unclaimed = itemsByHash(live.hash).filter((i) => i.share !== 'mine' && !claimed.has(i.id));
 	// a VISIBLE candidate first: the hidden shelf carries a scene's old versions, and one of
 	// those must not be surfaced (it is not — a bound hidden record stays hidden) nor
 	// preferred over the card the user can see
@@ -2468,7 +2469,8 @@ async function materialiseRow(row) {
 				share: 'peer',
 				owner: live.owner,
 				wasShared: undefined,
-				folderId: folder
+				// sharing placement checks: a bound record already inside a project may stay there; none moves in
+				folderId: peerPlacementAllowed(get(explorerFolders), candidate.folderId, placed) ? placed : (candidate.folderId ?? null)
 			});
 		return;
 	}

@@ -2,6 +2,7 @@ import { get, writable } from 'svelte/store';
 import { peers, showToast, userdata } from '../stores/appStore';
 import { sharerStamp } from './sharerStamp.js';
 import { neverShared } from './sessionProjectCore.js';
+import { openedRecord } from './sessionProjectState';
 import {
 	explorerFolders,
 	explorerItems,
@@ -139,7 +140,7 @@ async function landBytes(hash, name, buffer, from, kind) {
 		const held = itemById(row.id);
 		if (held) {
 			// sharing placement checks: a row naming a file nobody shared never rewrites its bytes
-			if (held.hash !== hash && !neverShared(held)) {
+			if (held.hash !== hash && (!neverShared(held) || openedRecord(held.id))) {
 				await replaceItemBytes(row.id, buffer);
 				// the record now holds bytes that came over the wire, whoever minted it
 				if (sharedBy && JSON.stringify(/** @type {any} */ (held).sharedBy ?? null) !== JSON.stringify(sharedBy)) patchRecord(row.id, { sharedBy });

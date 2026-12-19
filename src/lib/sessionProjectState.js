@@ -38,3 +38,18 @@ export const activeSessionProject = writable(null);
 export function activeProjectId() {
 	return get(activeSessionProject)?.id ?? '';
 }
+
+/** Sharing placement checks: the folder and record ids this device's own Open project just restored. The file's
+ * own shared index names them by id, and they are this device's to adopt (a row from a peer naming a record nobody
+ * shared is not). @type {Set<string>} */
+const openedIds = new Set();
+
+/** @param {Iterable<string>} ids */
+export function vouchOpenedRecords(ids) {
+	for (const id of ids) if (id) openedIds.add(String(id));
+}
+
+/** Did this device's own Open project restore this record or folder? @param {string} id */
+export function openedRecord(id) {
+	return openedIds.has(String(id));
+}

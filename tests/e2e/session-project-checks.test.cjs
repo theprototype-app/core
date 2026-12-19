@@ -2,7 +2,8 @@
 // G (editor) stands in H's scene, K (editor) in another scene.
 //   1. A shared-library document from G that names H's private folder (parent: a project folder), H's
 //      Library-root file (by record id, into the project) and another Library-root file by its bytes (a legacy
-//      row) changes nothing on H: the folder and files stay where they were, unmarked, and nothing of them
+//      row) changes nothing on H: the folder and the file named by id stay where they were, unmarked; the file
+//      named by its bytes may be adopted (the shared library's rule) but never into the project; nothing of them
 //      reaches G's or K's volume; a raw ask for a file inside the private folder is refused.
 //   2. G points the scene's music at a Library file of H's (by its hash): the file is NOT copied into the
 //      project; H is asked "The scene now uses ... Copy into "Castle"?". Counterfactual: Copy into project
@@ -147,7 +148,10 @@ h.run(async () => {
 	const iOf = (r, id) => r.items.find((i) => i.id === id);
 	h.check(fOf(after, fx.priv)?.parentId === null && fOf(after, fx.priv)?.share === fOf(before, fx.priv)?.share, `H's private folder stays at the Library root, unmarked (${JSON.stringify(fOf(after, fx.priv))})`);
 	h.check(iOf(after, fx.diaryId)?.folderId === null && iOf(after, fx.diaryId)?.share === null, `…the file named by record id stays at the root, unmarked (${JSON.stringify(iOf(after, fx.diaryId))})`);
-	h.check(iOf(after, fx.ledgerId)?.folderId === null && iOf(after, fx.ledgerId)?.share === null, `…and so does the file named by its bytes (${JSON.stringify(iOf(after, fx.ledgerId))})`);
+	// a row by bytes is the adoption of a file held independently (the shared library's own rule): it may mark it,
+	// never move it into the project
+	const ledgerNow = after.items.find((i) => i.hash === fx.ledger);
+	h.check(ledgerNow?.folderId === null, `…and the file named by its bytes is not moved into the project (${JSON.stringify(ledgerNow)})`);
 	h.check(!(await proj(H)).hashes.some((x) => [fx.notes, fx.diary, fx.ledger].includes(x)), '…the project holds none of them');
 	await G.page.waitForTimeout(1500);
 	for (const p of [G, K]) {

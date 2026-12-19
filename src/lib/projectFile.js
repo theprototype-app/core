@@ -62,6 +62,7 @@ import { ensureScenesFolder, currentLevel, travelToScene } from './levels';
 import { sceneAtRisk } from './sceneOpenGuard';
 import { sceneBytesForDoor as sceneBytesForDoorRaw } from './chat/tpchatDoor.js';
 import { safeStorage } from './safeStorage';
+import { vouchOpenedRecords } from './sessionProjectState';
 import { readSaveOptions } from './saveOptions';
 import { containerType } from './download/containerType.js';
 
@@ -1035,6 +1036,8 @@ export async function openProject(buffer) {
 	// name — `manifestRestore` marks them, because it is the seam that can see what the
 	// document holds. Without it the outbound scope would keep a joiner's freshly-opened
 	// project to itself, which is the opposite of what "brings the room along" promises.
+	// the file's own shared index names the records just restored: this device's to adopt (sharing placement checks)
+	vouchOpenedRecords([...counts.remap.values(), ...counts.itemRemap.values()]);
 	manifestRestore(remapSharedIndex(doc.manifest, counts.remap, counts.itemRemap), true);
 	// the open scene belongs to no scene of THIS project — a named currentLevel would
 	// let travel-away publish the old world into the new project's history

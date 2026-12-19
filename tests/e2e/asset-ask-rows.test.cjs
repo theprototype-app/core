@@ -44,7 +44,7 @@ const rowAt = (p, hash) =>
 		window.__tp.test.v1.projectManifest.projectManifest.subscribe((v) => (m = v))();
 		return (m.items ?? []).some((r) => r.hash === x);
 	}, hash);
-/** G writes a row naming `hash` into its index, as a modified client could; `legacy` leaves the id out */
+/** G writes a row naming `hash` into its index, as any peer may; `legacy` leaves the id out */
 const writeRow = (p, hash, name, legacy = false, owner = null) =>
 	p.page.evaluate(
 		([x, n, old, own]) => {
@@ -266,7 +266,7 @@ h.run(async () => {
 		return id;
 	}, f.gEdit);
 	await h.eventually(() => holds(H, f.gEdit), (x) => x === true, "premise: H receives G's file before its row is edited", 30000);
-	// straight to H, as a modified client would send it (G's own index keeps its row, so nothing re-publishes it back)
+	// straight to H, as any peer may send it (G's own index keeps its row, so nothing re-publishes it back)
 	await G.page.evaluate(([host, id, x]) => {
 		const s = window.__tp.test.v1;
 		let m, peers;

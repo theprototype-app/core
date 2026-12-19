@@ -222,9 +222,9 @@ describe('current project scenes', () => {
 		const hunt = { id: 'r1', hash: 'h-hunt-2', name: 'Hunt.tpscene', kind: 'scene' };
 		expect(isOwnCurrentScene(doc, 'h-hunt-2', [hunt])).toBe(true);
 		// an entry somebody invented, ending on a file of ours that is not that scene
-		const forged = { scenes: { ...doc.scenes, Invented: { history: ['h-note'] }, Other: { history: ['h-hunt-1'] } } };
-		expect(isOwnCurrentScene(forged, 'h-note', [{ id: 'r2', hash: 'h-note', name: 'note.txt', kind: 'text' }])).toBe(false);
-		expect(isOwnCurrentScene(forged, 'h-hunt-1', [{ id: 'r3', hash: 'h-hunt-1', name: 'Hunt.tpscene', kind: 'scene' }])).toBe(false);
+		const invented = { scenes: { ...doc.scenes, Invented: { history: ['h-note'] }, Other: { history: ['h-hunt-1'] } } };
+		expect(isOwnCurrentScene(invented, 'h-note', [{ id: 'r2', hash: 'h-note', name: 'note.txt', kind: 'text' }])).toBe(false);
+		expect(isOwnCurrentScene(invented, 'h-hunt-1', [{ id: 'r3', hash: 'h-hunt-1', name: 'Hunt.tpscene', kind: 'scene' }])).toBe(false);
 		expect(isOwnCurrentScene(doc, 'h-hunt-2', [])).toBe(false);
 	});
 	it("a row's card named like a scene is not our scene; nor is a scene kept private here", () => {

@@ -13,6 +13,9 @@
 //   7. Next time: Connect's Work in defaults to the remembered project.
 // Run: APP_URL='https://localhost:5482/' npm run e2e -- session-project
 const h = require('./helpers.cjs');
+const fs = require('fs');
+const path = require('path');
+const GLB = path.join(__dirname, 'fixtures', 'campfire-named.glb');
 
 const vols = (p) =>
 	p.page.evaluate(() => {
@@ -68,13 +71,16 @@ h.run(async () => {
 		const s = window.__tp?.test.v1;
 		const enc = new TextEncoder();
 		const diary = await s.explorer.addItemFromBytes(enc.encode('host diary, not for guests\n').buffer, 'diary.txt', null);
+		// a Library-root file shared BY HAND: under today's scopes it reaches the whole session
+		const hand = await s.explorer.addItemFromBytes(enc.encode('shared by hand\n').buffer, 'handshared.txt', null);
+		s.sharedLibrary.shareItem(hand.id);
 		const other = s.explorer.createFolder('Secret plans', null, { project: 'p-other-0000-1111' });
 		const plan = await s.explorer.addItemFromBytes(enc.encode('the other project\n').buffer, 'plan.txt', other.id);
 		s.commandsHandler.sceneCommand('/create box');
 		await new Promise((r) => setTimeout(r, 1300));
 		s.objectActions.deselectObject();
 		const saved = await s.levels.saveSceneAsLevel('Castle', null);
-		return { diary: diary.hash, diaryId: diary.id, plan: plan.hash, scene: saved && saved.hash };
+		return { diary: diary.hash, diaryId: diary.id, hand: hand.hash, plan: plan.hash, scene: saved && saved.hash };
 	});
 	h.check(!!fx.diary && !!fx.plan && !!fx.scene, `premise: H holds diary.txt (Library root), plan.txt (another project) and the scene Castle`);
 
@@ -113,11 +119,18 @@ h.run(async () => {
 	h.check(v.project && v.project.name === 'Castle' && !/p-other/.test(blob), "…and it carries this project's id only");
 
 	// raw asks: refused outside, answered inside
-	for (const [hash, what] of [[fx.diary, 'the Library-root file'], [fx.plan, "the other project's file"]]) {
+	for (const [hash, what] of [[fx.diary, 'the Library-root file'], [fx.plan, "the other project's file"], [fx.hand, 'a Library-root file shared by hand']]) {
 		const before = await refusals(H, hash);
 		await ask(G, H, hash);
 		await h.eventually(() => refusals(H, hash), (n) => n > before, `H refuses a raw ask for ${what}`, 10000);
 	}
+	const indexRows = () =>
+		G.page.evaluate(() => {
+			let d;
+			window.__tp.test.v1.projectManifest.projectManifest.subscribe((x) => (d = x))();
+			return (d?.items ?? []).map((r) => r.name);
+		});
+	await h.eventually(indexRows, (n) => !n.includes('handshared.txt'), "…and the hand-shared file leaves the session's shared list on G", 15000);
 	const okBefore = await refusals(H, fx.scene);
 	await ask(G, H, fx.scene);
 	await G.page.waitForTimeout(2500);
@@ -136,7 +149,23 @@ h.run(async () => {
 	h.check(landed.pushed === root && landed.pasted === root, `a guest-pushed file and a paste land in the project's root (${JSON.stringify(landed)})`);
 	h.check(landed.twin === root && landed.twinName === 'same.txt', '…a file with the same bytes as a Library-root file is a new project record under its own name');
 	h.check((await items(H)).filter((i) => i.folderId === null).every((i) => !/guest|pasted|same/.test(i.name)), '…and nothing new reaches the Library root');
-	await h.eventually(() => vols(G), (x) => ['guest.txt', 'pasted.txt', 'same.txt'].every((n) => x[0]?.items.some((i) => i.name === n)), 'G sees the new files', 15000);
+	// an AI import (the connector's import_asset, the tool the agent package drives) lands in the project too
+	const ai = await H.page.evaluate(async (data) => {
+		const s = window.__tp.test.v1;
+		const r = await s.aiTools.executeAiTool('import_asset', { data, name: 'Campfire', position: [3, 0, 0], source: 'e2e fixture', licence: 'CC0' });
+		let list, folders;
+		s.explorer.explorerItems.subscribe((x) => (list = x))();
+		s.explorer.explorerFolders.subscribe((x) => (folders = x))();
+		const rec = list.find((i) => /campfire/i.test(i.name));
+		const chain = [];
+		for (let at = rec?.folderId ?? null, n = 0; at && n < 64; n++) {
+			chain.push(at);
+			at = folders.find((f) => f.id === at)?.parentId ?? null;
+		}
+		return { ok: !!r?.uuid, err: r?.error ?? null, name: rec?.name ?? null, chain };
+	}, fs.readFileSync(GLB).toString('base64'));
+	h.check(ai.ok && ai.chain.includes(root), `an AI import_asset lands inside the project (${JSON.stringify(ai)})`);
+	await h.eventually(() => vols(G), (x) => ['guest.txt', 'pasted.txt', 'same.txt'].every((n) => x[0]?.items.some((i) => i.name === n)) && x[0]?.items.some((i) => /campfire/i.test(i.name)), 'G sees the new files', 15000);
 	h.check(!JSON.stringify(await vols(G)).includes('diary'), "…and still never the Library record's name");
 
 	// ---- 4. rename live, move out ---------------------------------------------------------------------------
@@ -154,6 +183,11 @@ h.run(async () => {
 	// ---- 5. counterfactual ----------------------------------------------------------------------------------
 	await setScope(H, 'library');
 	await h.eventually(() => vols(G), (x) => x[0]?.items.some((i) => i.name === 'diary.txt'), 'counterfactual: under Whole library G does see diary.txt', 15000);
+	await h.eventually(indexRows, (n) => n.includes('handshared.txt'), '…and the hand-shared file is back on the shared list', 15000);
+	const handBefore = await refusals(H, fx.hand);
+	await ask(G, H, fx.hand);
+	await G.page.waitForTimeout(2500);
+	h.check((await refusals(H, fx.hand)) === handBefore, '…and a raw ask for it is answered (the refusal above is the scope, not the file)');
 	await setScope(H, 'thisProject');
 	await h.eventually(() => vols(G), (x) => !x[0]?.items.some((i) => i.name === 'diary.txt'), '…and back on This project it is gone again', 15000);
 

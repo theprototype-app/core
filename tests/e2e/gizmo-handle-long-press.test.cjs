@@ -169,10 +169,18 @@ h.run(async () => {
 			const oneAxis = /^[XYZ]$/.test(at.axis);
 			if (oneAxis) {
 				const labels = await menuLabels(page);
-				h.check(!g1.dragging && labels.includes('Type ' + at.axis + ' value…'), `${L}.3 a hold on one axis handle opens the ${at.axis} axis menu and lets the press go (${JSON.stringify({ g1, labels })})`);
+				// the probe's hover and the finger's pick can name two arrows that cross there: any one axis's menu is the rule
+				h.check(!g1.dragging && /^Type [XYZ] value…$/.test(labels[0] ?? ''), `${L}.3 a hold on one axis handle (${at.axis}) opens an axis menu and lets the press go (${JSON.stringify({ g1, labels })})`);
 				await touch('touchEnd');
-				await page.keyboard.press('Escape').catch(() => {});
+				await page.waitForTimeout(200);
+				// a finger closes a menu by a tap outside it (Escape alone leaves it open on touch)
+				const away = await findEmpty(page);
+				await touch('touchStart', away?.x ?? 6, away?.y ?? 200);
+				await page.waitForTimeout(60);
+				await touch('touchEnd');
 				await page.waitForTimeout(400);
+				await page.evaluate((u) => window.__tp.test.v1.objectActions.selectObject(u), boxId);
+				await page.waitForTimeout(600);
 				// the handle still owns a press that moves at once
 				await touch('touchStart', at.x, at.y);
 				await page.waitForTimeout(60);

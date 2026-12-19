@@ -237,7 +237,7 @@ h.run(async () => {
 		// M.7 reset
 		await viaX('Reset X to 0');
 		const s7 = await state(page, id);
-		h.check(s7?.p[0] === 0, `M.7 Reset X to 0 (${JSON.stringify(s7?.p)})`);
+		h.check(s6?.p[0] !== 0 && s7?.p[0] === 0, `M.7 Reset X to 0 (${JSON.stringify({ before: s6?.p, after: s7?.p })})`);
 
 		// M.8 lock X: an X drag moves nothing; Y still moves
 		const x8a = await findHandle(page, { axis: 'X', mode: 'translate' });

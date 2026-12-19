@@ -153,9 +153,9 @@ export const RECIPES = [
 				note: 'once per gate, in that gate\'s own graph, order 1, 2, 3 and so on. A player within radius metres passes it; a gate out of order counts nothing; a passed gate is where that player respawns'
 			},
 			{
-				call: 'hud',
-				args: { action: 'create', create: { screens: [{ name: 'Race', showWhile: 'playing', elements: [{ kind: 'text', text: '0:00.00', anchor: 'top-center', x: 0, y: 20 }, { kind: 'text', text: 'Best 0:00.00', anchor: 'top-right', x: 20, y: 20 }] }] } },
-				note: 'its answer names the text elements: <time text id> and <best text id> below'
+				call: 'create_hud',
+				args: { screens: [{ name: 'Race', showWhile: 'playing', elements: [{ kind: 'text', text: '0:00.00', anchor: 'top-center', x: 0, y: 20 }, { kind: 'text', text: 'Best 0:00.00', anchor: 'top-right', x: 20, y: 20 }] }] },
+				note: 'its answer names the text elements: <time text id> and <best text id> below (the connector calls this tool hud {action: "create", create: {screens}})'
 			},
 			{
 				call: 'create_flow_nodes',

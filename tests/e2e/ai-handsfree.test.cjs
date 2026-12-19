@@ -306,6 +306,59 @@ h.run(async () => {
 	await h.eventually(() => hfState(page), (s) => s.state === 'listening', 'the mic button stops the speech: Listening', 1500);
 	h.check((await store(page, 'sttCapture.dictation')).state === 'idle', 'the mic button did not start a second recording beside hands-free');
 
+	// ================= 6b. ask-visible: an open AI question is spoken, and a spoken yes / no answers it =================
+	// the question is raised the way a connector tool's does (personAsk.askPerson); what a tap would press, a spoken yes presses
+	const PROMPT = 'Claude wants to start Play. Allow it?';
+	const raise = (tag, extra = {}) =>
+		page.evaluate(
+			async (o) => {
+				const v = window.__tp.test.v1;
+				const w = /** @type {any} */ (window);
+				w.__applied = w.__applied ?? {};
+				const q = { summary: 'start Play', prompt: o.prompt, choices: [{ label: 'Always', value: 'always' }, { label: 'This time', value: 'once' }, { label: 'No', value: 'no', cancel: true }], apply: () => ((w.__applied[o.tag] = (w.__applied[o.tag] ?? 0) + 1), { ok: true }) };
+				const r = await v.personAsk.askPerson('play', { tag: o.tag }, q);
+				return r;
+			},
+			{ tag, prompt: PROMPT, ...extra }
+		);
+	const readAsk = (tag, confirmId) =>
+		page.evaluate(async (o) => {
+			const w = /** @type {any} */ (window);
+			const r = await window.__tp.test.v1.personAsk.askPerson('play', { tag: o.tag, confirmId: o.confirmId, wait: 1 }, { summary: '', prompt: '', choices: [], apply: () => ({}) });
+			return { r, applied: w.__applied?.[o.tag] ?? 0 };
+		}, { tag, confirmId });
+	const userCount = async () => (await messages(page)).filter((m) => m.role === 'user').length;
+	const spokenNow = () => page.evaluate(() => window.__tp.test.v1.aiAssistant.speech.ttsPlayback.spokenLog.map((x) => x.text));
+	const ask0 = await raise('yes');
+	h.check(ask0.pending === true && ask0.asked === true && ask0.needsConfirm === true && /^Waiting for the person on screen/.test(ask0.note), 'the tool answer is at once pending + asked: ' + JSON.stringify(ask0).slice(0, 200));
+	const av = await page.evaluate(() => window.__tp.test.v1.askVisible.debug());
+	h.check(av.sounds >= 1 && av.lines >= 1, 'the soft sound hook fired and a Chat line was added: ' + JSON.stringify(av));
+	const chatLines = await page.evaluate(() => { let l; window.__tp.test.v1.messages.subscribe((v) => (l = v))(); return l.map((m) => m.text); });
+	h.check(chatLines.includes('Claude asks: ' + PROMPT), 'Chat shows "Claude asks: <the question>"');
+	await h.eventually(() => spokenNow(), (l) => l.join(' ').includes('Say yes or no'), 'hands-free speaks the question and "Say yes or no"', 20000);
+	await listening('the question was spoken: Listening again', 20000);
+	const usersBase = await userCount();
+	// a phrase that is not a whole yes / no is an ordinary message and leaves the question open
+	sttTexts = ['yes and add a cube'];
+	await say(page, 900);
+	await h.eventually(() => userCount(), (n) => n === usersBase + 1, 'a longer phrase is a normal message', 15000);
+	h.check((await readAsk('yes', ask0.confirmId)).r.pending === true, 'and the question is still open');
+	await listening('premise: Listening', 25000);
+	sttTexts = ['yes'];
+	await say(page, 900);
+	await h.eventually(() => readAsk('yes', ask0.confirmId), (x) => x.r.pending !== true, 'a spoken "yes" answered the question', 20000);
+	const got = await readAsk('yes', ask0.confirmId);
+	h.check(got.applied === 1 && got.r.answer === 'This time' && (await userCount()) === usersBase + 1, 'it ran the change ONCE as "This time" (never Always) and "yes" was not sent as a message: ' + JSON.stringify(got).slice(0, 200));
+	const ask1 = await raise('no');
+	await h.eventually(() => spokenNow(), (l) => l.filter((t) => t.includes('Say yes or no')).length >= 2, 'the second question is spoken', 20000);
+	await listening('premise: Listening', 25000);
+	sttTexts = ['no'];
+	await say(page, 900);
+	await h.eventually(() => readAsk('no', ask1.confirmId), (x) => x.r.pending !== true, 'a spoken "no" answered the question', 20000);
+	const got1 = await readAsk('no', ask1.confirmId);
+	h.check(got1.applied === 0 && got1.r.cancelled === true, 'it cancelled and changed nothing: ' + JSON.stringify(got1).slice(0, 200));
+	await listening('premise: Listening', 25000);
+
 	// ================= 7. headphones: talking interrupts =================
 	await page.locator('#ai-headphones').check();
 	h.check((await stored(page)).headphones === true && (await hfState(page)).headphones === true, 'the headphones switch is on, stored on this device');

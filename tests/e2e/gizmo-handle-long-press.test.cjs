@@ -5,8 +5,9 @@
 // style that shows handles (A three's own, B all in one, C the puck, D box handles). Real CDP touch.
 //   1.<vp>.<style>.1  premise: a handle pixel found on the canvas
 //   1.<vp>.<style>.2  a 700 ms still hold on it opens no viewport menu and no object menu
-//   1.<vp>.<style>.3  the gizmo still holds the press (dragging) at the end of the hold
-//   1.<vp>.<style>.4  a drag that follows the hold moves the object
+//   1.<vp>.<style>.3  the gizmo still holds the press (dragging) at the end of the hold; on ONE axis handle (gizmo-hold-axis,
+//                     owner pick 19 Dec) the hold opens that axis's menu instead and lets the press go
+//   1.<vp>.<style>.4  a drag that follows the hold moves the object (one axis handle: a new press dragged at once)
 //   1.<vp>.5          a 700 ms still hold on empty viewport opens the viewport menu
 const h = require('./helpers.cjs');
 
@@ -40,6 +41,9 @@ const pose = (page, uuid) =>
 		return o ? [...o.position.toArray(), ...o.rotation.toArray().slice(0, 3), ...o.scale.toArray()] : null;
 	}, uuid);
 /** @param {any} page */
+/** the open ContextMenu's row labels */
+const menuLabels = (page) =>
+	page.evaluate(() => [...document.querySelectorAll('[role="menuitem"]')].filter((r) => r.getBoundingClientRect().width > 0).map((r) => (r.querySelector('.flex-1')?.textContent ?? '').trim()));
 const gizmoState = (page) =>
 	page.evaluate(() => {
 		let tc;
@@ -162,7 +166,17 @@ h.run(async () => {
 			const m = await menus(page);
 			const g1 = await gizmoState(page);
 			h.check(!m.viewport && !m.object, `${L}.2 a still 700 ms hold on a handle (${at.axis}${at.kind ? ' ' + at.kind : ''}) opens no menu (${JSON.stringify(m)})`);
-			h.check(g1.dragging, `${L}.3 the gizmo still holds the press after the hold (${JSON.stringify(g1)})`);
+			const oneAxis = /^[XYZ]$/.test(at.axis);
+			if (oneAxis) {
+				const labels = await menuLabels(page);
+				h.check(!g1.dragging && labels.includes('Type ' + at.axis + ' value…'), `${L}.3 a hold on one axis handle opens the ${at.axis} axis menu and lets the press go (${JSON.stringify({ g1, labels })})`);
+				await touch('touchEnd');
+				await page.keyboard.press('Escape').catch(() => {});
+				await page.waitForTimeout(400);
+				// the handle still owns a press that moves at once
+				await touch('touchStart', at.x, at.y);
+				await page.waitForTimeout(60);
+			} else h.check(g1.dragging, `${L}.3 the gizmo still holds the press after the hold (${JSON.stringify(g1)})`);
 			await closeMenus(page);
 			await travel(at, 50, -40);
 			await page.waitForTimeout(100);
@@ -170,7 +184,7 @@ h.run(async () => {
 			await page.waitForTimeout(400);
 			const after = await pose(page, boxId);
 			const moved = !!before && !!after && before.some((v, i) => Math.abs(v - after[i]) > 1e-3);
-			h.check(moved, `${L}.4 the drag after the hold moves the object (${before?.map((n) => n.toFixed(2))} -> ${after?.map((n) => n.toFixed(2))})`);
+			h.check(moved, `${L}.4 the drag ${oneAxis ? 'on the handle' : 'after the hold'} moves the object (${before?.map((n) => n.toFixed(2))} -> ${after?.map((n) => n.toFixed(2))})`);
 			await closeMenus(page);
 			await page.evaluate(() => {
 				const hist = window.__tp.test.v1.history;

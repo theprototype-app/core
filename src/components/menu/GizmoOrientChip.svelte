@@ -131,7 +131,8 @@
 		let timer;
 		const check = () => {
 			if (lockShown || !get(gizmoAxisLock)) return;
-			if (/** @type {any} */ (get(TControls))?.dragging || get(gizmoReadoutOn)) timer = setTimeout(check, 300);
+			// a gizmo menu open beside the gizmo can take the chips' side: nothing drags meanwhile, and the menu shows the lock
+			if (/** @type {any} */ (get(TControls))?.dragging || get(gizmoReadoutOn) || get(gizmoMenuAt)) timer = setTimeout(check, 300);
 			else gizmoAxisLock.set(null);
 		};
 		timer = setTimeout(check, 400);

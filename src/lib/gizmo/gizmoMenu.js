@@ -354,11 +354,14 @@ export function installGizmoHold(element) {
 			const tc = get(TControls);
 			// a drag that has already moved the object is a drag, whatever the pointer events said so far (a busy page
 			// hands pointermove over once per frame: the timer can run before the first move arrives)
-			const kind = holdOpens({ centre, moved: poseKey(tc?.object) !== posed, dragging: !!tc?.dragging, axis: tc?.axis, inert: !!tc?._own?.inert });
+			// a handle the lock rules out takes the press and does nothing; its axis is the one it was hovered as
+			const inert = !!tc?._own?.inert;
+			const held = inert ? (tc?._hit?.axis ?? tc?._inertAxis) : tc?.axis;
+			const kind = holdOpens({ centre, moved: poseKey(tc?.object) !== posed, dragging: !!tc?.dragging, axis: held });
 			if (!kind) return;
 			// the mode the handle acts in (all in one: a ring turns while the tool is Move), read before the let-go puts it back
-			const mode = tc?.mode ?? get(transformMode);
-			const axis = /** @type {'X'|'Y'|'Z'} */ (tc?.axis);
+			const mode = (inert ? tc?._hit?.mode : null) ?? tc?.mode ?? get(transformMode);
+			const axis = /** @type {'X'|'Y'|'Z'} */ (held);
 			// the centre is the menu's whatever handle lies there (the puck's disc, the free knob). The drag it began has not
 			// moved (under the slop): let go, no move, no undo step
 			gizmoHold.until = performance.now() + 800; // the viewport's own long press stands down (Scene.svelte)

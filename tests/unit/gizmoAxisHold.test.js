@@ -22,10 +22,11 @@ describe('hold vs drag', () => {
 	it('one axis handle opens its axis menu', () => {
 		for (const a of ['X', 'Y', 'Z']) expect(holdOpens({ centre: false, moved: false, dragging: true, axis: a })).toBe('axis');
 	});
-	it('planes, free handles, no drag and handles the lock rules out stay the handle\'s', () => {
+	it('planes, free handles and no press stay the handle\'s', () => {
 		for (const a of ['XY', 'YZ', 'XZ', 'XYZ', 'XYZE', 'E', null, undefined]) expect(holdOpens({ centre: false, moved: false, dragging: true, axis: a })).toBe(null);
 		expect(holdOpens({ centre: false, moved: false, dragging: false, axis: 'X' })).toBe(null);
-		expect(holdOpens({ centre: false, moved: false, dragging: true, axis: 'X', inert: true })).toBe(null);
+		// a handle the lock rules out passes its own axis: its menu is where 'Lock X' frees it
+		expect(holdOpens({ centre: false, moved: false, dragging: true, axis: 'X' })).toBe('axis');
 	});
 });
 

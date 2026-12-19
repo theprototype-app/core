@@ -9,15 +9,15 @@ export const HOLD_MS = 500;
 /**
  * What a hold that has run its time opens. 'centre' = the gizmo menu (a press near the gizmo's middle);
  * 'axis' = the held handle's axis menu; null = nothing (the press moved, or is no single-axis handle's).
- * @param {{centre: boolean, moved: boolean, dragging: boolean, axis?: string | null, inert?: boolean}} p
+ * @param {{centre: boolean, moved: boolean, dragging: boolean, axis?: string | null}} p
  *  centre: the press was near the gizmo's middle; moved: past the slop, or the object's pose changed (a drag);
- *  dragging + axis: the gizmo's handle drag that the press began; inert: a handle the lock rules out
+ *  dragging + axis: the gizmo's handle press (a handle the lock rules out counts: its menu is where 'Lock X' frees it)
  * @returns {'centre' | 'axis' | null}
  */
 export function holdOpens(p) {
 	if (p.moved) return null;
 	if (p.centre) return 'centre';
-	return p.dragging && !p.inert && typeof p.axis === 'string' && /^[XYZ]$/.test(p.axis) ? 'axis' : null;
+	return p.dragging && typeof p.axis === 'string' && /^[XYZ]$/.test(p.axis) ? 'axis' : null;
 }
 
 /** the free axes a chips lock leaves ('X'..'XZ'; null = all three) @param {string | null | undefined} lock */

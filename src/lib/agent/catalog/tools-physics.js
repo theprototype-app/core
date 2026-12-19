@@ -25,8 +25,8 @@ export default [
 							friction: { type: 'number', description: '0..2' },
 							collider: {
 								type: 'string',
-								enum: ['box', 'sphere', 'capsule', 'cylinder', 'hull', 'trimesh'],
-								description: 'trimesh = the exact mesh, for static scenery (tunnels, pools, arches); a dynamic body gets its hull'
+								enum: ['box', 'sphere', 'capsule', 'cylinder', 'hull', 'trimesh', 'compound'],
+								description: 'trimesh = the exact mesh, for static scenery (tunnels, pools, arches); a dynamic body gets its hull. compound = a group, every part its own shape (a new group\'s default; box = one box around the whole group)'
 							},
 							sensor: {
 								type: 'boolean',

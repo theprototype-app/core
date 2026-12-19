@@ -327,6 +327,10 @@ export function createGroup(command, uuid, groupuuid, name, groupparent, pos, ro
         if (command?.split(' ')[1]) group.name = command.split(' ')[1] + ' Group';
         else group.name = name ?? 'Group'
         if (uuid) group.uuid = uuid
+        // a group made here (a command, never a peer's record or an opened scene) collides per part, not as
+        // one box around everything in it; the stamp rides userData to peers and into saves, so a group
+        // from before it keeps its one box
+        if (command) group.userData.colliderHint = 'compound';
         sceneObjects.add(group);
         if(pos && rot && scale) {
             group.position.set(pos[0], pos[1], pos[2]);

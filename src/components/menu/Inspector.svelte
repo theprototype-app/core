@@ -5291,6 +5291,8 @@
 								{ value: 'cylinder', name: 'Cylinder' },
 									{ value: 'cone', name: 'Cone' },
 								{ value: 'hull', name: 'Convex hull' },
+								// a group: every part its own shape (Box = one box around the whole group)
+								...($selectedObject.children?.length ? [{ value: 'compound', name: 'Per part' }] : []),
 								// 36 X2: exact trimesh — static/kinematic only, so a dynamic body is not offered it
 								...(($selectedObject.userData.physics?.mode ?? 'auto') !== 'dynamic'
 									? [{ value: 'trimesh', name: 'Exact mesh (static)' }]

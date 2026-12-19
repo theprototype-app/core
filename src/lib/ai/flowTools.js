@@ -55,6 +55,7 @@ import { behavioursLoading } from '$lib/behaviours/load.js'; // a leaf
 import { BEHAVIOURS_LOADING } from '$lib/agent/toolPolicy.js'; // imports nothing
 import { inputType, outputType, outputHandleType, groupSocketType } from '$lib/flowSockets';
 import * as THREE from 'three';
+import { inferredColliderKind } from '$lib/colliderSpec'; // a leaf (three only)
 import { FLOAT_PRESETS } from '$lib/sim/buoyancy.js'; // 104 B3
 import { floatSummary } from '$lib/sim/floatSummary.js'; // 104 B3
 import { waterUnder } from './probeTools.js'; // 104 B3
@@ -1369,7 +1370,7 @@ function waterAnswer(object) {
 			: {})
 	};
 }
-const COLLIDER_KINDS = ['box', 'sphere', 'capsule', 'cylinder', 'hull', 'trimesh'];
+const COLLIDER_KINDS = ['box', 'sphere', 'capsule', 'cylinder', 'hull', 'trimesh', 'compound'];
 
 /**
  * set_physics: merge body params onto objects' userData.physics via the shared
@@ -1421,7 +1422,12 @@ export function setPhysicsTool(args) {
 		const floatsNow = held?.userData?.physics?.floats;
 		const water = fl || (patch.mass !== undefined && floatsNow?.density === 'mass') ? waterAnswer(held) : null;
 		const wx = water ? { water } : {};
-		if (held?.parent && held.parent !== get(objectsGroup)) return { uuid, ok: true, physics: patch, ...wx, warning: nestedWords([{ name: held.name || held.type, group: held.parent.name || 'a group' }]) };
+		if (held?.parent && held.parent !== get(objectsGroup)) {
+			// a trigger inside a group simulates where it stands; any other body there does not
+			if (!held.userData?.physics?.sensor) return { uuid, ok: true, physics: patch, ...wx, warning: nestedWords([{ name: held.name || held.type, group: held.parent.name || 'a group' }]) };
+			const boxed = sensorBoxedBy(held);
+			if (boxed) return { uuid, ok: true, physics: patch, ...wx, warning: boxed };
+		}
 		// mcp-fix: a body's kind is fixed for a run, so say that instead of seeming to have changed it
 		if (patch.mode && get(simulating)) return { uuid, ok: true, physics: patch, ...wx, note: 'the simulation is running: the new mode applies from the next start (stop, then start)' };
 		return { uuid, ok: true, physics: patch, ...wx };
@@ -1487,6 +1493,15 @@ export function createJointsTool(args) {
 	if (results.every((/** @type {any} */ r) => r.error))
 		return { error: 'nothing was attached: ' + results[0].error, joints: results };
 	return { joints: results };
+}
+
+/** a trigger inside a group whose collider is one box around everything: nothing can get in. @param {any} held */
+function sensorBoxedBy(held) {
+	let top = held;
+	while (top.parent && top.parent !== get(objectsGroup)) top = top.parent;
+	const kind = top.userData?.physics?.collider ?? inferredColliderKind(top) ?? 'box';
+	if (kind === 'compound' || kind === 'trimesh') return '';
+	return '"' + (held.name || held.type) + '" is a trigger inside "' + (top.name || 'a group') + '", whose collider is one ' + kind + ' around the whole group, so nothing can get in. Set that group\'s collider to "compound" (every part its own shape).';
 }
 
 /** @param {{name: string, group: string}[]} list objects with physics inside a group */

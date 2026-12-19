@@ -28,6 +28,7 @@ import {
 	queryWords,
 	scoreAsset,
 	parseAssetId,
+	KIT_ROWS,
 	parseSculptOps,
 	scatterSetOf,
 	sniffAudio,
@@ -383,12 +384,13 @@ async function searchAssetsTool(args) {
 		if (!Array.isArray(raw) || !raw.length || !raw.every((k) => ASSET_KINDS.includes(k))) return { error: 'kinds: some of ' + ASSET_KINDS.join(', ') };
 		kinds = raw;
 	}
-	const sources = args.sources ?? ['library', 'packs', 'prefabs', 'cc0'];
-	if (!Array.isArray(sources) || !sources.every((s) => ['library', 'packs', 'prefabs', 'cc0'].includes(s))) return { error: 'sources: some of library, packs, prefabs, cc0' };
+	const sources = args.sources ?? ['kits', 'library', 'packs', 'prefabs', 'cc0'];
+	if (!Array.isArray(sources) || !sources.every((s) => ['kits', 'library', 'packs', 'prefabs', 'cc0'].includes(s))) return { error: 'sources: some of kits, library, packs, prefabs, cc0' };
 	const limit = Math.min(MAX_RESULTS, Math.max(1, Number.isInteger(args.limit) ? args.limit : 12));
 	/** @type {string[]} */
 	const notes = [];
 	const all = [
+		...(sources.includes('kits') && kinds.includes('model') ? KIT_ROWS.map((r) => ({ ...r })) : []),
 		...(sources.includes('library') ? await libraryRows(kinds) : []),
 		...(sources.includes('prefabs') ? await prefabRows(kinds) : []),
 		...(sources.includes('packs') ? await packRows(kinds, notes) : []),
@@ -442,8 +444,37 @@ async function payloadOf(id) {
 	return { error: 'asset: a CC0 ' + (String(ref.item ?? '').length ? 'material or HDRI' : 'asset') + ' is not placed as an object — a material goes on objects with set_look {action: "material", material: {cc0: name}}' };
 }
 
+/** gaps-kits: a built-in prop kit (kit:<Name>), made the way create_objects makes it (replicated, undoable)
+ * @param {string} name @param {any} args */
+async function placeKit(name, args) {
+	if (!KIT_ROWS.some((r) => r.name.toLowerCase() === name.toLowerCase())) return { error: 'asset: no kit "' + name.slice(0, 40) + '"; kits: ' + KIT_ROWS.map((r) => r.name).join(', ') };
+	const at = args.position === undefined ? [0, 0, 0] : vec3(args.position);
+	if (!at) return { error: 'position: [x, y, z] metres (world)' };
+	const count = args.count ?? 1;
+	if (!Number.isInteger(count) || count < 1 || count > MAX_PLACE) return { error: 'count: 1-' + MAX_PLACE };
+	const spacing = args.spacing ?? 2;
+	if (typeof spacing !== 'number' || !Number.isFinite(spacing) || spacing < 0 || spacing > 100) return { error: 'spacing: metres between copies (0-100)' };
+	const yaw = args.yaw ?? 0;
+	if (typeof yaw !== 'number' || !Number.isFinite(yaw)) return { error: 'yaw: radians about the up axis' };
+	const scale = args.scale;
+	if (scale !== undefined && !(typeof scale === 'number' && scale > 0 && scale <= 100)) return { error: 'scale: a factor above 0 (at most 100)' };
+	const tools = await import('./tools.js');
+	/** @type {any[]} */
+	const created = [];
+	for (const position of placementPoints(at, count, spacing, yaw)) {
+		const made = /** @type {any} */ (
+			tools.createObjectForTool({ kind: 'primitive', primitive: name, position, rotation: [0, yaw, 0], ...(scale !== undefined ? { scale: [scale, scale, scale] } : {}), ...(args.name ? { name: String(args.name) } : {}) })
+		);
+		if (made?.error) return created.length ? { created, error: made.error } : { error: made.error };
+		created.push({ uuid: made.uuid, name: made.name });
+	}
+	return { created, hint: 'its sizes and choices (hat, fill, liquid, colour, shape) change with edit_shape set_geometry params; list_scene shows the keys' };
+}
+
 /** @param {any} args */
 async function placeAssetTool(args) {
+	const kit = parseAssetId(args.asset ?? args.id);
+	if (!('error' in kit) && kit.source === 'kit') return placeKit(kit.ref, args);
 	const got = await payloadOf(args.asset ?? args.id);
 	if ('error' in got) return got;
 	const at = args.position === undefined ? [0, 0, 0] : vec3(args.position);

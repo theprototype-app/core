@@ -27,6 +27,17 @@ describe('110 row 14 architecture kinds', () => {
 		expect(archCommand('NeonTube', [1, 2]).error).toMatch(/takes 1 sizes/);
 		expect(archKindOf('testtube')).toBe('TestTube');
 	});
+	it('gaps-kits: search_assets lists every prop kind as kit:<Name> (a model), and the id parses', async () => {
+		const { KIT_ROWS, parseAssetId, scoreAsset } = await import('../../src/lib/ai/worldToolsCore.js');
+		const props = Object.keys(ARCH_KINDS).filter((k) => ARCH_KINDS[k].at === -1);
+		expect(KIT_ROWS.map((r) => r.name).sort()).toEqual(props.sort());
+		for (const r of KIT_ROWS) expect(archKindOf(r.name)).toBe(r.name);
+		expect(parseAssetId('kit:Beaker')).toEqual({ source: 'kit', ref: 'Beaker' });
+		const best = (q) => KIT_ROWS.map((r) => [r.name, scoreAsset(r, q.split(' '))]).sort((a, b) => b[1] - a[1])[0][0];
+		expect(best('npc')).toBe('Mannequin');
+		expect(best('studio backdrop')).toBe('Cyclorama');
+		expect(best('neon')).toBe('NeonTube');
+	});
 	it('sizes replace the defaults; the name keeps the variant', () => {
 		expect(archCommand('WallDoor', [6, 3]).command).toBe('/create Wall 6 3 0.2 1');
 		expect(archCommand('StairsL', [1.2, 12]).command).toBe('/create Staircase 1 1.2 12 0.18');

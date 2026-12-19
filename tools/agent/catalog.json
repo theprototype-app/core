@@ -385,17 +385,7 @@
 										"Staircase",
 										"StairsL",
 										"StairsU",
-										"StairsSpiral",
-										"Room",
-										"Mannequin",
-										"Beaker",
-										"Flask",
-										"TestTube",
-										"MeasuringCylinder",
-										"TubeRack",
-										"Burner",
-										"Cyclorama",
-										"NeonTube"
+										"StairsSpiral"
 									],
 									"description": "required when kind=primitive"
 								},
@@ -416,7 +406,7 @@
 									"items": {
 										"type": "number"
 									},
-									"description": "up to 4 constructor args. Box=[w,h,d], Sphere=[radius], Cylinder=[rTop,rBottom,height], Cone=[radius,height], Plane=[w,h], Torus=[radius,tube]; Wall*=[length,h,thickness], Door*=[w,h], Window*=[w,h,sill], Stairs*=[w,steps,rise]; Room=[w,depth,h] (walls with door + window holes); Cyclorama=[w,depth,h,curve] (studio sweep); Mannequin, lab glass=[height]; NeonTube=[length] (glows, with its light). Then set_geometry: hat (none cap top wizard wide helmet), sway; fill 0-1, liquid; colour, shape. Omit for sensible defaults. For a rounded box, create a Box and then set_geometry {radius}. Sizes go down to 0.001 m."
+									"description": "up to 4 constructor args. Box=[w,h,d], Sphere=[radius], Cylinder=[rTop,rBottom,height], Cone=[radius,height], Plane=[w,h], Torus=[radius,tube]; Wall*=[length,h,thickness], Door*=[w,h], Window*=[w,h,sill], Stairs*=[w,steps,rise]. Omit for sensible defaults. For a rounded box, create a Box and then set_geometry {radius}. Sizes go down to 0.001 m."
 								},
 								"name": {
 									"type": "string"
@@ -6745,7 +6735,7 @@
 		{
 			"name": "search_assets",
 			"title": "Find assets",
-			"description": "Find assets to build with, by words and kind: models and prefabs to place, sounds, images, CC0 materials and HDRIs. Searches the shared library, the packs (models, and the sounds of the sound packs: pack:<name>/<file>), your prefabs and Poly Haven. Each result has an id, name, kind, source, licence, size when known, and how to use it. Read-only.",
+			"description": "Find assets to build with, by words and kind: models and prefabs to place, sounds, images, CC0 materials and HDRIs. Searches the built-in kits (room, mannequin, lab glass, cyclorama, neon tube: kit:<Name>, offline), the shared library, the packs (models, and the sounds of the sound packs: pack:<name>/<file>), your prefabs and Poly Haven. Each result has an id, name, kind, source, licence, size when known, and how to use it. Read-only.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -6773,6 +6763,7 @@
 						"items": {
 							"type": "string",
 							"enum": [
+								"kits",
 								"library",
 								"packs",
 								"prefabs",
@@ -6804,7 +6795,7 @@
 				"properties": {
 					"asset": {
 						"type": "string",
-						"description": "an id from search_assets: lib:<hash>, pack:<pack>/<item> or prefab:<id>"
+						"description": "an id from search_assets: lib:<hash>, pack:<pack>/<item>, prefab:<id> or kit:<Name>"
 					},
 					"position": {
 						"type": "array",
@@ -11489,17 +11480,7 @@
 										"Staircase",
 										"StairsL",
 										"StairsU",
-										"StairsSpiral",
-										"Room",
-										"Mannequin",
-										"Beaker",
-										"Flask",
-										"TestTube",
-										"MeasuringCylinder",
-										"TubeRack",
-										"Burner",
-										"Cyclorama",
-										"NeonTube"
+										"StairsSpiral"
 									]
 								},
 								"light": {
@@ -14701,17 +14682,7 @@
 											"Staircase",
 											"StairsL",
 											"StairsU",
-											"StairsSpiral",
-											"Room",
-											"Mannequin",
-											"Beaker",
-											"Flask",
-											"TestTube",
-											"MeasuringCylinder",
-											"TubeRack",
-											"Burner",
-											"Cyclorama",
-											"NeonTube"
+											"StairsSpiral"
 										],
 										"description": "required when kind=primitive"
 									},
@@ -14728,7 +14699,7 @@
 									},
 									"params": {
 										"type": "array",
-										"description": "up to 4 constructor args. Box=[w,h,d], Sphere=[radius], Cylinder=[rTop,rBottom,height], Cone=[radius,height], Plane=[w,h], Torus=[radius,tube]; Wall*=[length,h,thickness], Door*=[w,h], Window*=[w,h,sill], Stairs*=[w,steps,rise]; Room=[w,depth,h] (walls with door + window holes); Cyclorama=[w,depth,h,curve] (studio sweep); Mannequin, lab glass=[height]; NeonTube=[length] (glows, with its light). Then set_geometry: hat (none cap top wizard wide helmet), sway; fill 0-1, liquid; colour, shape. Omit for sensible defaults. For a rounded box, create a Box and then set_geometry {radius}. Sizes go down to 0.001 m."
+										"description": "up to 4 constructor args. Box=[w,h,d], Sphere=[radius], Cylinder=[rTop,rBottom,height], Cone=[radius,height], Plane=[w,h], Torus=[radius,tube]; Wall*=[length,h,thickness], Door*=[w,h], Window*=[w,h,sill], Stairs*=[w,steps,rise]. Omit for sensible defaults. For a rounded box, create a Box and then set_geometry {radius}. Sizes go down to 0.001 m."
 									},
 									"name": {},
 									"position": {
@@ -16275,6 +16246,7 @@
 								"sources": {
 									"items": {
 										"enum": [
+											"kits",
 											"library",
 											"packs",
 											"prefabs",
@@ -16292,7 +16264,7 @@
 						"place": {
 							"properties": {
 								"asset": {
-									"description": "an id from search_assets: lib:<hash>…"
+									"description": "an id from search_assets: lib:<hash>, pack:<pack>/<item>…"
 								},
 								"position": {
 									"type": "array",

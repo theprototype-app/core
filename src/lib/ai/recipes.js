@@ -76,6 +76,7 @@ export const RECIPES = [
 				args: { graph: '<coin uuid>', text: 'c = kit-pickups-collect {score: 1}' },
 				note: 'each person keeps a score of their own: this one node takes the coin on touch, hides it for everybody and gives the taker the point'
 			},
+			'the win: w = kit-pickups-allCollected (scene graph) pulses when the last pickup is taken. The flag or exit that ends the level is a pickup with goal: true (c = kit-pickups-collect {goal: true}): it pulses kit-pickups-goalCollected, not kit-pickups-collected, and is not counted among the coins',
 			{
 				call: 'hud',
 				args: { action: 'create', create: { screens: [{ name: 'Coins', showWhile: 'playing', elements: [{ kind: 'text', text: 'Coins: 0', anchor: 'top-left', x: 20, y: 20 }] }] } },
@@ -102,6 +103,43 @@ export const RECIPES = [
 				},
 				note: 'INSTEAD of the two kit nodes, when the whole team shares one count: a library Pickup per coin (s2, e2, p2, v2 into t.b, and so on up to t.h) and one Tally. t.done fires when the last coin is taken; a pulse into p1.reset puts a coin back'
 			}
+		]
+	},
+	{
+		// gaps-logic-nodes: the walk-up trigger, the door that opens once, "all steps done" and the turntable
+		name: 'walk-up',
+		when: 'something happens when the player comes near: a door opens once, a story point shows, an ending after all points are found',
+		steps: [
+			{
+				call: 'create_flow_nodes',
+				args: { graph: '<door uuid>', text: code('a = onarea {radius: 3, once: true}', 'r = rotateto {axis: "y", angle: 100, duration: 1.2}', 'a -> r.trigger') },
+				note: 'in the DOOR\'s graph: On Enter Area fires when a player walks within radius metres of the door (no Sensor, no physics); once: true = only the first time in each Play. Any action takes its place: announce, playanim, a.out -> <behaviour>.hit'
+			},
+			{
+				call: 'create_flow_nodes',
+				args: {
+					graph: 'scene',
+					text: code(
+						's1 = objectselector {selected: "<point 1 uuid>"}',
+						's2 = objectselector {selected: "<point 2 uuid>"}',
+						'a1 = onarea {radius: 2}',
+						'a2 = onarea {radius: 2}',
+						'p = onplaystart',
+						'q = std/objectives',
+						'n = announce {text: "All found!"}',
+						's1 -> a1.a',
+						's2 -> a2.a',
+						'a1 -> q.step1',
+						'a2 -> q.step2',
+						'p -> q.reset',
+						'q.done -> n.trigger'
+					)
+				},
+				note: 'all of these, in any order: Objectives remembers each step pulse (up to step8; a click, a Dialogue node\'s end pulse or a true / false value works too), q.done fires when the last wired step is done, q.done1.. and q.count / q.left feed a HUD. On Play start -> reset starts every Play clean'
+			},
+			'a true / false VALUE (proximity, a compare, a latch) into an input that needs a pulse: put w = std/whentrue between them (v -> w.value, w.on -> x.trigger; w.off fires when it turns false)',
+			'a slow showroom spin is one node in the object\'s graph: t = turntable {seconds: 12} (reverse: true turns the other way; put it on a group to turn everything in it)',
+			'a talk that branches on an earlier choice: set_dialogue lines take if: "bread = 1" (script: "[if bread = 1] Aldric: Thanks!")'
 		]
 	},
 	{

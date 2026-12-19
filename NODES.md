@@ -149,7 +149,7 @@ node types and the design notes that used to be this page are in [`docs/nodes-au
 | Leaderboard | `leaderboard` | effect | - | Ranks the players by their own per-player variable (laps, score) into a HUD List element, highest or lowest first, top N rows. |
 | HUD Input | `hudinput` | number | - | Reads a HUD control as a value - a slider's number, a toggle's on/off, a dropdown's or tabs' choice, a text field's text. |
 | HUD Set Input | `hudset` | effect | `trigger` event, `value` number, `options` number | Writes a value into a HUD input element when a pulse arrives - to prefill, clear or correct it. |
-| Dialogue | `dialogue` | event | `trigger` any, `stop` event | A conversation in a box at the bottom of the player's screen (a panel in VR): lines as 'Speaker: text', choices as '> text [set name = 1] -> part', parts as '# part'. Only the player who started it sees it; it pulses when the talk ends. Card note: Lines as Speaker: text. "> choice [set x = 1] -> label" picks; "# label" starts a part. Only the player who started it sees it. Pulses when the talk ends. |
+| Dialogue | `dialogue` | event | `trigger` any, `stop` event | A conversation in a box at the bottom of the player's screen (a panel in VR): lines as 'Speaker: text', choices as '> text [set name = 1] -> part', parts as '# part', and '[if name = 1]' in front of a line, a jump or a choice so the talk branches on an earlier choice. Only the player who started it sees it; it pulses when the talk ends. Card note: Lines as Speaker: text. "> choice [set x = 1] -> label" picks; "# label" starts a part; "[if x = 1]" in front of a line, a jump or a choice makes it count only while that holds. Only the player who started it sees it. Pulses when the talk ends. |
 
 ### Logic
 

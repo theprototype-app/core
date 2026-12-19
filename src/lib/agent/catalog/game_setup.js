@@ -238,7 +238,7 @@ export default {
 			full: 'set_dialogue',
 			title: 'Give an object a talk',
 			marks: { destructive: true },
-			description: 'Give an object a TALK (an NPC, a sign, a door that speaks): its lines show in a box at the bottom of the screen (a world-locked panel in VR), ONLY for the player who walked up to it or clicked it (who: "everyone" shows each player their own copy). lines = [{speaker?, text, choices?: [{text, set?: {name, value, op?}, goto?}], label?, goto?, set?}] — a missing speaker is the object\'s name; a choice can set a game variable (scope "shared", or "player" = each player\'s own) and/or jump to the line with that label ("end" finishes). Or script = the same as text: "Speaker: line", "> choice [set x = 1] -> label", "# label", "-> end". start: "near" (default: within radius m) | "click" | "none" (wire your own trigger into the node). The node pulses when the talk ends. Call with only object to read it; remove: true takes it away. A second call changes the same talk. One undo step.',
+			description: 'Give an object a TALK (an NPC, a sign, a door that speaks): its lines show in a box at the bottom of the screen (a world-locked panel in VR), ONLY for the player who walked up to it or clicked it (who: "everyone" shows each player their own copy). lines = [{speaker?, text, choices?: [{text, set?: {name, value, op?}, goto?}], label?, goto?, set?}] — a missing speaker is the object\'s name; a choice can set a game variable (scope "shared", or "player" = each player\'s own) and/or jump to the line with that label ("end" finishes). if: "bread = 1" on a line or a choice shows it only while that game variable holds (= != < > <= >=, or "name" / "not name"; a variable never set reads 0), so a talk can branch on an earlier choice. Or script = the same as text: "Speaker: line", "> choice [set x = 1] -> label", "# label", "-> end", "[if bread = 1] Speaker: line", "[if gold < 2] -> poor". start: "near" (default: within radius m) | "click" | "none" (wire your own trigger into the node). The node pulses when the talk ends. Call with only object to read it; remove: true takes it away. A second call changes the same talk. One undo step.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -251,12 +251,14 @@ export default {
 								speaker: { type: 'string' },
 								text: { type: 'string' },
 								label: { type: 'string', description: 'a name a choice or goto can jump to' },
+								if: { type: 'string', description: 'show this line (and run its set / goto) only while it holds: "bread = 1", "gold >= 5", "not met"' },
 								choices: {
 									type: 'array',
 									items: {
 										type: 'object',
 										properties: {
 											text: { type: 'string' },
+											if: { type: 'string', description: 'offer this choice only while it holds' },
 											set: {
 												type: 'object',
 												properties: { name: { type: 'string' }, value: { type: ['number', 'string'] }, op: { type: 'string', enum: ['set', 'add', 'subtract', 'toggle'] } },

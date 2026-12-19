@@ -1793,7 +1793,7 @@ async function dispatchCases(name, args, opts, rawName, physics) {
 			createGroup(command, groupUuid);
 			const group = objectOf(groupUuid);
 			if (!group) return { error: 'group creation failed' };
-			broadcast({ type: 'group', command, uuid: groupUuid });
+			broadcast({ type: 'group', command, uuid: groupUuid, userData: group.userData });
 			recordObjectPresence('create', group);
 			// 55 (41's research): the name as given — the command form turns 'G group' into 'G_group Group'
 			if (typeof args?.name === 'string' && args.name.trim()) renameObject(groupUuid, args.name.trim().slice(0, 120));

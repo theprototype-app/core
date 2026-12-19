@@ -11,7 +11,7 @@ import { BODY_TUNING_RANGE } from '$lib/physicsTuning';
 import { scenePhysicsDefaults } from '$lib/scenePhysics';
 import { get } from 'svelte/store';
 
-const COLLIDERS = ['box', 'sphere', 'capsule', 'cylinder', 'cone', 'hull', 'trimesh'];
+const COLLIDERS = ['box', 'sphere', 'capsule', 'cylinder', 'cone', 'hull', 'trimesh', 'compound'];
 const LOCKS = [
 	['rx', 'Lock rotation X'], ['ry', 'Lock rotation Y'], ['rz', 'Lock rotation Z'],
 	['px', 'Lock position X'], ['py', 'Lock position Y'], ['pz', 'Lock position Z']
@@ -34,7 +34,7 @@ registerArea({
 			{ key: 'mass', label: 'Mass', type: 'number', min: 0.1, max: 100, step: 0.1, unit: 'kg', note: 'a dynamic body', get: (x) => ph(x).mass ?? 1 },
 			{ key: 'restitution', label: 'Bounciness', type: 'number', min: 0, max: 1, step: 0.05, get: (x) => ph(x).restitution ?? 0.3 },
 			{ key: 'friction', label: 'Friction', type: 'number', min: 0, max: 2, step: 0.05, get: (x) => ph(x).friction ?? 0.5 },
-			{ key: 'collider', label: 'Collider', type: 'enum', options: COLLIDERS, note: 'trimesh = exact mesh, static only; a custom collider is drawn by hand (Edit collider)', get: (x) => ph(x).collider ?? inferredColliderKind(x) ?? 'box' },
+			{ key: 'collider', label: 'Collider', type: 'enum', options: COLLIDERS, note: 'trimesh = exact mesh, static only; compound = a group, every part its own shape (box = one box around the group); a custom collider is drawn by hand (Edit collider)', get: (x) => ph(x).collider ?? inferredColliderKind(x) ?? 'box' },
 			{ key: 'sensor', label: 'Sensor (no collision, fires On Enter / On Exit)', type: 'bool', get: (x) => !!ph(x).sensor },
 			{ key: 'group', label: 'Collision group', type: 'enum', options: COLLISION_GROUPS.map((g) => g.id), get: (x) => groupOf(ph(x), x.userData?.water) },
 			{ key: 'collidesWith', label: 'Collides with', type: 'list', options: COLLIDES_WITH_GROUPS.map((g) => g.id), note: 'leave player out for a ghost wall', get: (x) => (Array.isArray(ph(x).collidesWith) ? ph(x).collidesWith : COLLIDES_WITH_GROUPS.map((g) => g.id)) }

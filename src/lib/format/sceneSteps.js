@@ -351,7 +351,8 @@ export const HINT_KINDS = Object.freeze([
 	'cylinder',
 	'cone',
 	'hull',
-	'trimesh'
+	'trimesh',
+	'compound'
 ]);
 /** geometry kinds whose collider is inferred from `userData.geometryParams.gtype` before any name was asked
  * (colliderSpec.INFERRED_KINDS' keys; a unit test holds them equal) */

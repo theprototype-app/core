@@ -394,6 +394,18 @@ function collectParams(group) {
 		// 102b: per-body gravity scale + damping; absent = gravity 1 and the scene's damping
 		for (const key of BODY_TUNING_KEYS) if (Number.isFinite(p[key])) map[object.uuid][key] = p[key];
 	});
+	// a trigger INSIDE a group takes part as its own pass-through shape (only a trigger: a body in a
+	// group would need its pose written back through the group's own)
+	group?.children.forEach((/** @type {any} */ top) => {
+		if (!top.children?.length) return;
+		top.traverse((/** @type {any} */ object) => {
+			const p = object.userData?.physics;
+			if (object === top || !p?.sensor) return;
+			map[object.uuid] = { group: groupOf(p, null), sensor: true, forceStatic: true, nested: true };
+			if (Array.isArray(p.collidesWith)) map[object.uuid].collidesWith = p.collidesWith;
+			if (p.collider) map[object.uuid].collider = p.collider;
+		});
+	});
 	// H1: physics nodes live in ANY graph (scene or per-object documents)
 	// 36 U11: a muted physics node does nothing (runtimeGraph drops it and its wires)
 	const { nodes, edges } = runtimeGraph(allNodes(), allEdges());
@@ -962,7 +974,8 @@ function specOf(object, p, dynamic) {
 	const sourceObject = p?.colliderSource
 		? get(objectsGroup)?.getObjectByProperty('uuid', p.colliderSource)
 		: null;
-	return colliderSpecOf(object, p?.collider, { sourceObject, scale: p?.colliderScale, dynamic });
+	const nested = !!object?.parent && object.parent !== get(objectsGroup);
+	return colliderSpecOf(object, p?.collider, { sourceObject, scale: p?.colliderScale, dynamic, nested });
 }
 
 /** 36 X2: the toast for a spec that could not be built as asked. @param {any} spec @param {any} p @param {any} object */
@@ -970,6 +983,7 @@ function fallbackMessage(spec, p, object) {
 	const name = '"' + (object.name || object.type) + '"';
 	if (spec.reason === 'dynamic')
 		return 'Exact mesh collider is for static bodies. ' + name + ' is dynamic, so it uses a convex hull';
+	if (spec.asked === 'compound') return 'Per-part collider unavailable for ' + name + ' (' + spec.reason + '), using one box';
 	const what = p?.collider === 'custom' ? 'Custom collider' : spec.reason ? 'Exact mesh collider' : 'Convex hull';
 	return what + ' unavailable for ' + name + (spec.reason ? ' (' + spec.reason + ')' : '') + ', using a box';
 }
@@ -1007,12 +1021,21 @@ function createCollidersFor(object, body, p, dynamic, entry, knownSpec) {
 	// primitives sit at the AABB centre (36 X2: lifted into colliderDescs.js)
 	const origin = localOf(object.position);
 	const center = localOf(spec.center);
+	/** @type {Map<any, number>} */
+	const massShares = new Map();
 	const descs = colliderDescsFor(RAPIER, spec, {
 		origin,
 		center,
 		relQuat,
-		onHull: dynamic ? (/** @type {Float32Array} */ baked) => buoyParts.push(hullPart(baked, origin)) : undefined
+		onHull: dynamic ? (/** @type {Float32Array} */ baked) => buoyParts.push(hullPart(baked, origin)) : undefined,
+		// a per-part collider shares the body's mass by each part's size, so a lamp on a car weighs little
+		onPiece:
+			dynamic && spec.kind === 'compound'
+				? (/** @type {any} */ desc, /** @type {any} */ piece) => massShares.set(desc, pieceVolume(piece.verts))
+				: undefined
 	});
+	let shareTotal = 0;
+	massShares.forEach((v) => (shareTotal += v));
 	if (dynamic && !buoyParts.length)
 		buoyParts.push({
 			kind: spec.pieces ? 'box' : spec.kind,
@@ -1031,7 +1054,10 @@ function createCollidersFor(object, body, p, dynamic, entry, knownSpec) {
 		const friction = p?.friction ?? sceneMaterial.friction;
 		if (restitution != null) desc.setRestitution(restitution);
 		if (friction != null) desc.setFriction(friction);
-		if (dynamic) desc.setMass((p.mass ?? 1) / descs.length);
+		if (dynamic)
+			desc.setMass(
+				shareTotal > 0 ? ((p.mass ?? 1) * (massShares.get(desc) ?? 0)) / shareTotal : (p.mass ?? 1) / descs.length
+			);
 		// PFX-C: dynamics report contact starts; CL-A: sensors need events too
 		if (dynamic || p?.sensor) desc.setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS);
 		if (p?.sensor) desc.setSensor(true);
@@ -1058,6 +1084,18 @@ function createCollidersFor(object, body, p, dynamic, entry, knownSpec) {
 		entry.buoy = dynamic && buoyParts.length ? bodySamples(buoyParts) : undefined;
 	}
 	return { colliders, spec };
+}
+
+/** the volume of a piece's bounding box, floored so a flat part still weighs something @param {Float32Array} verts */
+function pieceVolume(verts) {
+	const min = [Infinity, Infinity, Infinity];
+	const max = [-Infinity, -Infinity, -Infinity];
+	for (let i = 0; i < verts.length; i += 3)
+		for (let a = 0; a < 3; a++) {
+			if (verts[i + a] < min[a]) min[a] = verts[i + a];
+			if (verts[i + a] > max[a]) max[a] = verts[i + a];
+		}
+	return Math.max(max[0] - min[0], 0.02) * Math.max(max[1] - min[1], 0.02) * Math.max(max[2] - min[2], 0.02);
 }
 
 /**
@@ -1320,6 +1358,14 @@ async function startSimulation(opts = {}) {
 		if (!made) return; // lights/empties
 		trackBody(object, p, made);
 	});
+	// a trigger inside a group: its own fixed pass-through body where it stands at the start
+	for (const [uuid, p] of Object.entries(params)) {
+		if (!p?.nested) continue;
+		const object = group.getObjectByProperty('uuid', uuid);
+		if (!object || object.parent === group) continue;
+		const made = createBodyFor(object, p, { dynamic: false, kinematic: false });
+		if (made) trackBody(object, p, made);
+	}
 
 	// 48 B1: every scatter set with a collider becomes static colliders, one per instance
 	scatterBodies = new Map();

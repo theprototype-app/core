@@ -9119,9 +9119,10 @@
 										"capsule",
 										"cylinder",
 										"hull",
-										"trimesh"
+										"trimesh",
+										"compound"
 									],
-									"description": "trimesh = the exact mesh, for static scenery (tunnels, pools, arches); a dynamic body gets its hull"
+									"description": "trimesh = the exact mesh, for static scenery (tunnels, pools, arches); a dynamic body gets its hull. compound = a group, every part its own shape (a new group's default; box = one box around the whole group)"
 								},
 								"sensor": {
 									"type": "boolean",
@@ -13445,9 +13446,10 @@
 										"capsule",
 										"cylinder",
 										"hull",
-										"trimesh"
+										"trimesh",
+										"compound"
 									],
-									"description": "trimesh = the exact mesh, for static scenery (tunnels, pools, arches); a dynamic body gets its hull"
+									"description": "trimesh = the exact mesh, for static scenery (tunnels, pools, arches); a dynamic body gets its hull. compound = a group, every part its own shape (a new group's default; box = one box around the whole group)"
 								},
 								"sensor": {
 									"type": "boolean",
@@ -17575,7 +17577,8 @@
 											"capsule",
 											"cylinder",
 											"hull",
-											"trimesh"
+											"trimesh",
+											"compound"
 										],
 										"description": "trimesh = the exact mesh, for static scenery (tunnels, pools…"
 									},

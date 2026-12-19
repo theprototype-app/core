@@ -792,6 +792,7 @@
 		"collider-decompose": 184,
 		"collider-defaults": 52,
 		"collider-live": 122,
+		"collider-group": 120,
 		"collider-trimesh": 156,
 		"collider-viz": 56,
 		"colocation-phone": 200,

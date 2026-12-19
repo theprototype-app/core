@@ -229,6 +229,16 @@ h.run(async () => {
 		window.__tp.test.v1.showGrants.sessionAnswers.clear();
 	});
 	h.check((await dbg()).trust.rows.length === 0, '1. no button so far set a level');
+	// at Ask a removing-work question offers no Allow everything (one press would clear and set the level)
+	await mk('KeepAsk', 0);
+	const c0 = await call('clear_scene', { confirm: true });
+	h.check(c0.needsConfirm === true, '1. clear_scene asks at Ask: ' + short(c0));
+	await askToast().waitFor({ timeout: 20000 });
+	const b0 = await buttonsOf();
+	h.check(!b0.includes('Allow everything') && b0.length >= 2, '1. the removing-work question offers no Allow everything at Ask: ' + short(b0));
+	await press(b0.includes('Cancel') ? 'Cancel' : 'No');
+	await call('clear_scene', { confirm: true, confirmId: c0.confirmId, wait: 10 });
+	h.check((await names()).includes('KeepAsk') && (await dbg()).trust.rows.length === 0, '1. cancelled: the scene keeps its object, no level set');
 
 	console.log('\n=== 2. Allow everything: no second question, the answer toast, no suggestion ===');
 	const asked2 = (await dbg()).asked;
@@ -451,6 +461,9 @@ h.run(async () => {
 	await page.evaluate(() => window.__tp.test.v1.trustLevel.trustSafetyFold.set(true));
 	await openSettings('ai');
 	h.check(await page.locator('#ai-trust-safety-all').evaluate((d) => d.open), '11. premise: the Safety fold open');
+	// the pictures row names the person's own reference pictures (owner words)
+	const picRow = ((await page.locator('#row-ai-trust-safety-all-pictures').textContent()) ?? '').replace(/\s+/g, ' ');
+	h.check(picRow.includes('Ask before an AI sees my reference pictures') && picRow.includes('They leave this device.') && !/other people/i.test(picRow), '11. the pictures row: ' + picRow.slice(0, 120));
 	await page.locator('#ai-trust-safety-all-removing').click();
 	await page.waitForTimeout(300);
 	await closeSettings();

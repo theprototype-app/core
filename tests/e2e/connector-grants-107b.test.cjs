@@ -76,7 +76,7 @@ h.run(async () => {
 	h.check(ask1?.result?.needsConfirm === true && !!id1, '2. the sky asks first: ' + short(ask1));
 	await h.eventually(() => skyCards(), (c) => c.length === 1, '2. one card on the screen', 10000);
 	const buttons = (await skyCards())[0]?.buttons ?? [];
-	h.check(JSON.stringify(buttons) === JSON.stringify(['Allow', 'This session', 'Always', 'Deny']), '2. its buttons: ' + buttons.join(' / '));
+	h.check(JSON.stringify(buttons) === JSON.stringify(['Allow', 'This session', 'Always', 'Allow everything', 'Deny']), '2. its buttons: ' + buttons.join(' / '));
 	const again = await call('set_sky', { exposure: 1.25 });
 	h.check(again?.result?.confirmId === id1 && again.result.reused === true, '2. the same call again gets the same question: ' + short(again));
 	await page.waitForTimeout(500);

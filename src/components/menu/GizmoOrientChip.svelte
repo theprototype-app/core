@@ -21,7 +21,7 @@
 	import { coarsePointer } from '$lib/inputDevice.js';
 	import { get } from 'svelte/store';
 	import { TControls, transformMode } from '../../stores/sceneStore';
-	import { orientationRows, gizmoMenuRows, gizmoMenuAt, installGizmoHold } from '$lib/gizmo/gizmoMenu.js';
+	import { orientationRows, gizmoMenuRows, axisMenuRows, gizmoMenuAt, gizmoAxisField, applyAxisField, installGizmoHold } from '$lib/gizmo/gizmoMenu.js';
 
 	/** @type {{x: number, y: number, items: any[]} | null} */
 	let menu = $state(null);
@@ -224,8 +224,25 @@
 	// C5: the gizmo menu (a hold on the gizmo's centre, or 'Gizmo menu…' above) opens here, beside the gizmo
 	$effect(() => {
 		const at = $gizmoMenuAt;
-		if (at) menu = { x: at.x, y: at.y, items: gizmoMenuRows() };
+		// gizmo-hold-axis: a hold on one axis handle opens that axis's menu, its last row the whole gizmo menu
+		if (at) menu = { x: at.x, y: at.y, items: at.axis && at.mode ? axisMenuRows(at.mode, at.axis) : gizmoMenuRows() };
 	});
+	/** the axis field: focus once it is drawn, Enter applies (one undo step), Esc or leaving it cancels @param {HTMLInputElement} el */
+	function axisFieldMount(el) {
+		el.focus();
+		el.select();
+	}
+	/** @param {KeyboardEvent} e */
+	function axisFieldKey(e) {
+		e.stopPropagation(); // the viewport's shortcuts (G, R, S, Delete) stay out of the field
+		if (e.key === 'Enter') {
+			e.preventDefault();
+			applyAxisField(/** @type {HTMLInputElement} */ (e.currentTarget).value);
+		} else if (e.key === 'Escape') {
+			e.preventDefault();
+			gizmoAxisField.set(null);
+		}
+	}
 	// keyed on the element alone: the controls' store notifies on every press, and a re-run's cleanup would stop the hold
 	const holdDom = $derived(/** @type {any} */ ($TControls)?.domElement ?? null);
 	$effect(() => {
@@ -300,11 +317,58 @@
 	<!-- 1.92 C7: chips off, a frame that is not World is never invisible: a tiny muted tag by the gizmo's centre -->
 	<span id="gizmo-frame-tag" class="gizmo-frame-tag" style:left={$gizmoChipAt.x + 'px'} style:top={$gizmoChipAt.y + 18 + 'px'}>{label}</span>
 {/if}
+{#if $gizmoAxisField}
+	{@const f = $gizmoAxisField}
+	<div id="gizmo-axis-field" class="gizmo-axis-field" style:left={f.x + 'px'} style:top={f.y + 'px'} data-axis={f.axis} data-mode={f.mode}>
+		<label>
+			<span class="gizmo-axis-letter" data-tint={f.axis.toLowerCase()}>{f.axis}</span>
+			<input
+				use:axisFieldMount
+				type="text"
+				inputmode="decimal"
+				enterkeyhint="done"
+				aria-label={'Type the ' + f.axis + (f.mode === 'rotate' ? ' rotation in degrees' : f.mode === 'scale' ? ' scale factor' : ' position') + ', Enter to apply, Esc to cancel'}
+				value={f.value}
+				onkeydown={axisFieldKey}
+				onblur={() => gizmoAxisField.set(null)}
+			/>
+			<span class="gizmo-axis-unit">{f.mode === 'rotate' ? '°' : f.mode === 'scale' ? '×' : 'm'}</span>
+		</label>
+	</div>
+{/if}
 {#if menu}
 	<ContextMenu x={menu.x} y={menu.y} items={menu.items} fitSheet onclose={() => ((menu = null), gizmoMenuAt.set(null))} />
 {/if}
 
 <style>
+	/* gizmo-hold-axis: the 'Type X value…' field, at the held handle */
+	.gizmo-axis-field {
+		position: fixed;
+		z-index: var(--z-portal);
+		background: var(--surface-2);
+		border: 1px solid var(--border);
+		border-radius: var(--radius-card);
+		padding: var(--space-1) var(--space-2);
+		box-shadow: var(--shadow-window);
+	}
+	.gizmo-axis-field label {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-1);
+	}
+	.gizmo-axis-field input {
+		width: 7em;
+		height: var(--control-h);
+		background: var(--surface-1);
+		color: var(--text);
+		border: 1px solid var(--border);
+		border-radius: var(--radius-input);
+		padding: 0 var(--space-1);
+		font-variant-numeric: tabular-nums;
+	}
+	.gizmo-axis-unit {
+		color: var(--text-muted);
+	}
 	/* the BUTTON is the hit target (44 px on a coarse pointer); the pill inside is what is drawn */
 	/* 1.92 C7: the pill (orientation half + lock half) is the positioned box; its buttons are the targets */
 	.gizmo-chip-pill {

@@ -794,6 +794,8 @@ async function cameraAction(args, by) {
 	}
 	const { flyTo, applySelectionSet } = await import('../objectActions');
 	flyTo(goal.position, goal.target, flyMs());
+	// frame in the visible area (Settings > Interface): only a frame call centres in what the panels leave free
+	if (framed) (await import('../frameVisible')).noteFrame(goal.position, goal.target, flyMs());
 	// a saved view brings its lens (recallBookmark's rule); Back puts the old one back
 	const unlens = viewed?.lens ? await V.applyLens(viewed.lens) : null;
 	// review-mode (c): a note stop opens its card (Next / Back / Resolve and the reply box are the person's); it never
@@ -1121,7 +1123,10 @@ async function showToolInner(a, ctx, by) {
 		// 2.0 AGEN-16: the one read of the person's screen. `screen` is what ui_state answered (selection, Inspector, Flow
 		// editor, Edit Mesh pick, camera, device, Quality, permissions, open dialogs); the panels are this answer's own list
 		const [panels, screen] = await Promise.all([readPanels(), import('./uiStateTool.js').then((m) => m.uiState({ panels: false })).catch(() => null)]);
-		return screen ? { ...panels, screen } : panels;
+		// frame in the visible area: where the edge panels leave the 3D view free (canvas px); null on a phone shell, in VR or in Play
+		const area = (await import('../frameVisible')).frameVisibleActive() ? (await import('../frameVisible')).visibleAreaForTool() : null;
+		const withArea = area ? { ...panels, visibleArea: area } : panels;
+		return screen ? { ...withArea, screen } : withArea;
 	}
 	// 107b L1: the saved layouts only read too
 	if (raw === 'layout' && String(a.state ?? '') === 'list') return L1M.layoutList();

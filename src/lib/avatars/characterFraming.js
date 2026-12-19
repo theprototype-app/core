@@ -114,3 +114,43 @@ export function fitToCorners({ cam, corners, target, dir, dist, viewW, viewH, fr
 	}
 	return d;
 }
+
+// ---- frame in the visible area (2.3.x) ---------------------------------------------------------
+// The editor's Focus / Frame (F, the menus, a double-click, the AI's camera frame) can put the
+// object in the middle of the part of the viewport the EDGE panels leave free: the sidebar columns
+// and the bottom dock. The same projection view offset as the character panel, generalised: the
+// free rect comes from how far each edge panel reaches in from the window's edge.
+
+/**
+ * The part of the canvas the edge panels leave free, in canvas px. Free-floating windows are not
+ * edge panels and never count. A panel set that would leave almost nothing (a column wider than
+ * the screen) frames on the whole canvas instead, like `freeRect`.
+ * @param {{left: number, top: number, width: number, height: number}} canvas the canvas's client rect
+ * @param {{w: number, h: number}} win the window's inner size
+ * @param {{left?: number, right?: number, bottom?: number}} edges css px each edge panel reaches in from the window edge
+ * @returns {Rect}
+ */
+export function visibleRect(canvas, win, edges) {
+	const W = Math.max(1, canvas.width);
+	const H = Math.max(1, canvas.height);
+	const x0 = Math.min(W, Math.max(0, (edges.left || 0) - canvas.left));
+	const x1 = Math.min(W, Math.max(0, win.w - (edges.right || 0) - canvas.left));
+	const y1 = Math.min(H, Math.max(0, win.h - (edges.bottom || 0) - canvas.top));
+	const w = x1 - x0 >= W * 0.25 ? x1 - x0 : W;
+	const h = y1 >= H * 0.2 ? y1 : H;
+	return { x: w === W ? 0 : x0, y: 0, w, h };
+}
+
+/** the rect is the whole canvas (no edge panel reaches in): nothing to offset @param {Rect} r @param {number} W @param {number} H */
+export const coversCanvas = (r, W, H) => r.x < 0.5 && r.y < 0.5 && Math.abs(r.w - W) < 0.5 && Math.abs(r.h - H) < 0.5;
+
+/**
+ * The view offset between two (one step of a glide): `t` 0 gives `a`, 1 gives `b`. Only the x / y
+ * shift moves; the full and sub-window sizes are the canvas's.
+ * @param {[number, number, number, number, number, number]} a @param {[number, number, number, number, number, number]} b @param {number} t
+ * @returns {[number, number, number, number, number, number]}
+ */
+export function lerpOffset(a, b, t) {
+	const k = Math.min(1, Math.max(0, t));
+	return [b[0], b[1], a[2] + (b[2] - a[2]) * k, a[3] + (b[3] - a[3]) * k, b[4], b[5]];
+}

@@ -174,7 +174,7 @@ const RESETS = {
 		objectSearchEnabled.set(false);
 		perfStatsShown.set(false);
 		perfReportsOn.set(false);
-		setViewPrefs({ dockPushesViewport: DEFAULT_VIEW_PREFS.dockPushesViewport });
+		setViewPrefs({ dockPushesViewport: DEFAULT_VIEW_PREFS.dockPushesViewport, frameInVisibleArea: DEFAULT_VIEW_PREFS.frameInVisibleArea });
 		uiDensity.set('comfortable');
 		projectActions.set('auto');
 	},

@@ -1833,7 +1833,7 @@
 							"state": false,
 							"effects": {
 								"storage": {
-									"viewPrefs": "{\"wireColor\":\"#9aa4b0\",\"outlineColor\":\"#353535\",\"editWireColor\":\"auto\",\"dockPushesViewport\":false}"
+									"viewPrefs": "{\"wireColor\":\"#9aa4b0\",\"outlineColor\":\"#353535\",\"editWireColor\":\"auto\",\"dockPushesViewport\":false,\"frameInVisibleArea\":false}"
 								},
 								"stores": {
 									"viewPrefs.viewPrefs": "<object>"
@@ -9246,7 +9246,7 @@
 							"state": "#123456",
 							"effects": {
 								"storage": {
-									"viewPrefs": "{\"wireColor\":\"#123456\",\"outlineColor\":\"#353535\",\"editWireColor\":\"auto\",\"dockPushesViewport\":true}"
+									"viewPrefs": "{\"wireColor\":\"#123456\",\"outlineColor\":\"#353535\",\"editWireColor\":\"auto\",\"dockPushesViewport\":true,\"frameInVisibleArea\":false}"
 								},
 								"stores": {
 									"viewPrefs.viewPrefs": "<object>"
@@ -9277,7 +9277,7 @@
 							"state": "#123456",
 							"effects": {
 								"storage": {
-									"viewPrefs": "{\"wireColor\":\"#9aa4b0\",\"outlineColor\":\"#123456\",\"editWireColor\":\"auto\",\"dockPushesViewport\":true}"
+									"viewPrefs": "{\"wireColor\":\"#9aa4b0\",\"outlineColor\":\"#123456\",\"editWireColor\":\"auto\",\"dockPushesViewport\":true,\"frameInVisibleArea\":false}"
 								},
 								"stores": {
 									"viewPrefs.viewPrefs": "<object>"
@@ -9317,7 +9317,7 @@
 							"state": true,
 							"effects": {
 								"storage": {
-									"viewPrefs": "{\"wireColor\":\"#9aa4b0\",\"outlineColor\":\"#353535\",\"editWireColor\":\"#2f81f7\",\"dockPushesViewport\":true}"
+									"viewPrefs": "{\"wireColor\":\"#9aa4b0\",\"outlineColor\":\"#353535\",\"editWireColor\":\"#2f81f7\",\"dockPushesViewport\":true,\"frameInVisibleArea\":false}"
 								},
 								"stores": {
 									"viewPrefs.viewPrefs": "<object>"

@@ -218,6 +218,7 @@ export default {
 					roughness: { type: 'number' },
 					quality: { type: 'string', enum: ['low', 'medium', 'high'], description: 'solid: curve smoothness (triangles)' },
 					outline: { type: 'number', description: 'flat: outline width in ems (0..0.3)' },
+					neon: { description: 'a neon sign: true or a colour (pink, cyan, purple, yellow, green, red, white, orange, #rrggbb): thin glowing letters plus a light of that colour' },
 					name: { type: 'string' },
 					position: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description: 'world point, metres (default: in front of the camera)' },
 					rotation: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description: 'Euler radians' }

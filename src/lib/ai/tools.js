@@ -760,6 +760,12 @@ function createMeasurementOne(spec) {
 }
 
 /** @param {any} spec @returns {any} one created object's result */
+/** gaps-kits: one create_objects spec from another tool (create_text's neon glow light) @param {any} spec */
+export function createObjectForTool(spec) {
+	return createOne(spec);
+}
+
+/** @param {any} spec @param {string[]} [extraTypes] */
 function createOne(spec, extraTypes = /** @type {string[]} */ ([])) {
 	// 85b S6: "hip", "0.5 reach" … are metres from here on
 	const unitsOf = withBodyUnits(spec);

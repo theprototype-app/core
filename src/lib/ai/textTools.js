@@ -9,6 +9,7 @@
 // a run-time call). Every write goes through textPathEdit (replicated, one undo step, the device's
 // character cap and the "solid text cannot follow a path" refusal both apply).
 
+import { NEON_HEX } from '../arch/propGeometry.js'; // gaps-kits: neon text shares the tube's colours
 import { get } from 'svelte/store';
 import { objectsGroup } from '../../stores/sceneStore';
 import { TEXT_FONTS, TEXT_ANCHORS, TEXT_QUALITIES, normalizeTextPath, textCharCap } from '../textPathCore.js';
@@ -57,6 +58,19 @@ async function fontPatch(font, face) {
 		note: 'Google font "' + added.font.family + '" was added to the Library once; nobody calls Google again'
 	};
 }
+
+/** a neon colour by name, a hex, or true (pink) @param {any} v @returns {string | null} */
+export function neonColour(v) {
+	if (v === true) return NEON_HEX.pink;
+	if (typeof v !== 'string') return null;
+	const t = v.trim().toLowerCase();
+	if (NEON_HEX[t]) return NEON_HEX[t];
+	return /^#[0-9a-f]{6}$/.test(t) ? t : null;
+}
+
+const NEON_ASK = 'neon: true, a colour (' + Object.keys(NEON_HEX).join(', ') + ') or a hex #rrggbb';
+/** the record fields of a neon sign in that colour (none for null) @param {string | null} hex */
+const neonLook = (hex) => (hex ? { mode: 'extruded', depth: 0.03, bevel: { size: 0.012, thickness: 0.012 }, color: hex, sideColor: hex, emissive: 3, roughness: 0.4 } : {});
 
 /** agent words -> record fields (only what was given) @param {any} a */
 function recordPatch(a) {
@@ -123,7 +137,10 @@ export async function setTextOne(uuid, params) {
 	const rec = normalizeTextPath(object.userData.textPath);
 	const f = await fontPatch(a.font, { bold: a.bold ?? rec.bold, italic: a.italic ?? rec.italic });
 	if ('error' in f) return { uuid, ok: false, errors: [f.error] };
-	const patch = { ...recordPatch(a), ...f.patch };
+	// gaps-kits: a NEON sign: solid letters in one glowing colour, thin and rounded, with a light of that colour
+	const neon = neonColour(a.neon);
+	if (a.neon !== undefined && a.neon !== false && !neon) return { uuid, ok: false, errors: [NEON_ASK] };
+	const patch = { ...neonLook(neon), ...recordPatch(a), ...f.patch };
 	if (!Object.keys(patch).length) return { uuid, ok: false, errors: ['nothing to change: give text, font, size, depth, bevel, align, maxWidth, anchor, color …'] };
 	const edit = await import('../textPathEdit.js');
 	const next = edit.setTextPathFor(uuid, patch);
@@ -137,7 +154,10 @@ async function createTextTool(args) {
 	if (typeof a.text !== 'string' || !a.text.trim()) return { error: 'text: the words to show (line breaks with \\n)' };
 	const f = await fontPatch(a.font, { bold: !!a.bold, italic: !!a.italic });
 	if ('error' in f) return { error: f.error };
-	const patch = { ...recordPatch(a), ...f.patch };
+	// gaps-kits: a NEON sign: solid letters in one glowing colour, thin and rounded, with a light of that colour
+	const neon = neonColour(a.neon);
+	if (a.neon !== undefined && a.neon !== false && !neon) return { error: NEON_ASK };
+	const patch = { ...neonLook(neon), ...recordPatch(a), ...f.patch };
 	const at = Array.isArray(a.position) && a.position.length === 3 && a.position.every((/** @type {any} */ n) => Number.isFinite(n)) ? a.position : null;
 	const edit = await import('../textPathEdit.js');
 	const made = edit.createTextObject(patch, at);
@@ -148,8 +168,17 @@ async function createTextTool(args) {
 		// replicated + recorded like any AI move (tools.js imports this module: reached lazily)
 		(await import('./tools.js')).applyAiTransform(object, { rotation: a.rotation });
 	}
+	/** @type {any} */
+	let glow = null;
+	if (neon) {
+		const size = typeof patch.size === 'number' ? patch.size : 0.4;
+		const tools = await import('./tools.js');
+		const made = tools.createObjectForTool({ kind: 'light', light: 'point', color: neon, intensity: 2, distance: Math.max(2, size * 10), decay: 2, castShadow: false, parentUuid: object.uuid, position: [0, 0, Math.max(0.15, size * 0.5)], name: 'Neon glow' });
+		glow = made?.uuid ?? null;
+	}
 	return {
 		created: textSummary(object),
+		...(glow ? { light: glow } : {}),
 		...(f.note ? { note: f.note } : {}),
 		hint: 'Solid text is built on every screen from these settings (never sent as a mesh). Change it with edit_shape {action: "params"}; turn it into an editable mesh with Bake to mesh in the Inspector.'
 	};

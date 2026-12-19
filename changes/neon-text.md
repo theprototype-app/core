@@ -1,0 +1,1 @@
+- **Neon signs**: the AI can make a neon sign in one step (create_text with neon: true or a colour): thin, rounded letters glowing in one colour, with a light of the same colour on the sign. The same colours as the Neon tube prop.

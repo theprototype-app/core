@@ -5,6 +5,10 @@
 // card. No tool, wire message, scene or settings file writes it: `setTrustLevel` is imported by those two places only
 // (unit guard trustLevel.test.js), and TRUST_LEVELS_KEY is in settingsFile's NEVER_EXPORT.
 //
+// Owner change 19 Dec (Settings ▸ AI ▸ Permissions): by default ONE level + Safety for every AI (TRUST_GLOBAL_KEY), the
+// Assistant included; "Set per connected app" switches every AI to its own entry (below). Per-app entries are kept while
+// the switch is off (they come back when it is turned on) but answer nothing.
+//
 // Which calls it answers: a connector call in this person's own tab (owner `connector:<connection>`), by the app that call
 // carries, with that app's Safety rows. Owner 19 Dec: the person's OWN in-app Assistant (owner SELF_OWNER, a page that is
 // not an agent page) has ONE level of its own (Settings ▸ AI ▸ AI inside the app), never per provider or model, with its
@@ -19,6 +23,7 @@ import {
 	TRUST_LEVELS_KEY,
 	TRUST_BADGE_KEY,
 	TRUST_ASSISTANT_KEY,
+	TRUST_GLOBAL_KEY,
 	SAFETY_ROWS,
 	ASSISTANT_SAFETY_ROWS,
 	SAFETY_ON,
@@ -26,6 +31,7 @@ import {
 	onceValue,
 	readEntries,
 	readAssistantEntry,
+	readGlobalEntry,
 	readSafety,
 	safetyRowOf,
 	untilFor,
@@ -91,6 +97,28 @@ function writeAssistant(e) {
 	} catch {}
 }
 
+/** @typedef {{level: 'ask' | 'all' | 'bypass', until: number, session: boolean, off: string[], perApp: boolean}} GlobalTrust */
+/** the one level for every AI (Permissions), its Safety rows that are off, and the "Set per connected app" switch
+ * @type {import('svelte/store').Writable<GlobalTrust>} */
+export const globalTrust = writable({ level: 'ask', until: -1, session: false, off: [], perApp: false });
+/** the one level's "This session" (page memory) @type {'all' | 'bypass' | null} */
+let globalSession = null;
+const storedGlobal = () => readGlobalEntry(rawOf(TRUST_GLOBAL_KEY), clock());
+/** @param {{level?: string, until?: number, off?: string[], perApp?: boolean}} e */
+function writeGlobal(e) {
+	/** @type {any} */
+	const out = {};
+	if (e.level) Object.assign(out, { level: e.level, until: e.until });
+	if (e.off?.length) out.off = e.off;
+	if (e.perApp === true) out.perApp = true;
+	try {
+		if (Object.keys(out).length) safeStorage.setItem(TRUST_GLOBAL_KEY, JSON.stringify(out));
+		else safeStorage.removeItem(TRUST_GLOBAL_KEY);
+	} catch {}
+}
+/** does each AI read its own entry ("Set per connected app")? off (the default, and anything unreadable) = the one level */
+export const perAppOn = () => storedGlobal().perApp === true;
+
 /** @type {ReturnType<typeof setTimeout> | null} */
 let expiryTimer = null;
 /** rebuild the rows; wake again when the next stored level runs out */
@@ -102,6 +130,15 @@ function bump() {
 	const mine = storedAssistant();
 	const rawA = rawOf(TRUST_ASSISTANT_KEY);
 	if (rawA !== null && rawA !== JSON.stringify(mine)) writeAssistant(mine);
+	const one = storedGlobal();
+	const rawG = rawOf(TRUST_GLOBAL_KEY);
+	// a level that ran out (or a bad part) is dropped from storage; the rows and the switch stay
+	if (rawG !== null) writeGlobal(one);
+	globalTrust.set(
+		globalSession
+			? { level: globalSession, until: -1, session: true, off: one.off ?? [], perApp: one.perApp }
+			: { level: one.level ?? 'ask', until: one.until ?? -1, session: false, off: one.off ?? [], perApp: one.perApp }
+	);
 	/** @type {TrustRow[]} */
 	const rows = [];
 	for (const [k, level] of sessionLevels) rows.push({ app: k.split('\n')[0], level, until: -1, session: true });
@@ -118,7 +155,7 @@ function bump() {
 	);
 	if (expiryTimer) clearTimeout(expiryTimer);
 	expiryTimer = null;
-	const ends = [...Object.values(all), ...(mine ? [mine] : [])].map((e) => (e.until && e.until > 0 ? e.until : Infinity));
+	const ends = [...Object.values(all), ...(mine ? [mine] : []), one].map((e) => (e.until && e.until > 0 ? e.until : Infinity));
 	const next = Math.min(...ends);
 	if (Number.isFinite(next)) expiryTimer = setTimeout(bump, Math.min(2 ** 31 - 1, Math.max(250, next - clock() + 50)));
 }
@@ -130,6 +167,7 @@ function bump() {
  */
 export function trustLevelOf(app, connection) {
 	if (!app) return 'ask';
+	if (!perAppOn()) return globalLevelOf();
 	const s = sessionLevels.get(sessionKey(app, connection));
 	if (isLevel(s)) return s;
 	if (!namedTrustApp(app)) return 'ask';
@@ -139,6 +177,7 @@ export function trustLevelOf(app, connection) {
 /** `app`'s Safety rows (every row on for an unnamed app, or anything unreadable) @param {string} app
  * @returns {import('./trustLevelCore.js').Safety} */
 export function trustSafetyOf(app) {
+	if (!perAppOn()) return globalSafetyOf();
 	if (!namedTrustApp(app)) return SAFETY_ON();
 	return readSafety(stored()[app]?.off);
 }
@@ -190,13 +229,58 @@ export function setTrustSafety(app, row, asks) {
 
 /** the Assistant's level now (fails closed: 'ask') @returns {'ask' | 'all' | 'bypass'} */
 export function assistantLevelOf() {
+	if (!perAppOn()) return globalLevelOf();
 	if (assistantSession) return assistantSession;
 	return storedAssistant()?.level ?? 'ask';
 }
 /** the Assistant's Safety rows (no credits row: that question is never the Assistant's own) */
 export function assistantSafetyOf() {
-	const s = readSafety(storedAssistant()?.off, ASSISTANT_SAFETY_ROWS);
+	const s = perAppOn() ? readSafety(storedAssistant()?.off, ASSISTANT_SAFETY_ROWS) : globalSafetyOf();
 	return { ...s, credits: true };
+}
+
+// ---------------------------------------------------------------- the one level for every AI (Permissions, the default)
+
+/** the one level now (fails closed: 'ask') @returns {'ask' | 'all' | 'bypass'} */
+export function globalLevelOf() {
+	if (globalSession) return globalSession;
+	return storedGlobal().level ?? 'ask';
+}
+/** the one level's Safety rows */
+export const globalSafetyOf = () => readSafety(storedGlobal().off);
+
+/** THE PERSON'S PRESS ONLY (Permissions, or a toast's "Allow everything" while one level covers every AI)
+ * @param {string} level @param {string} duration */
+export function setGlobalLevel(level, duration) {
+	if (!isLevel(level) || !isDuration(duration)) return false;
+	const e = storedGlobal();
+	globalSession = null;
+	/** @type {{level?: string, until?: number, off?: string[], perApp?: boolean}} */
+	const next = { off: e.off, perApp: e.perApp };
+	if (level !== 'ask') {
+		const until = untilFor(duration, clock());
+		if (until === -1) globalSession = level;
+		else Object.assign(next, { level, until });
+	}
+	writeGlobal(next);
+	bump();
+	return true;
+}
+/** THE PERSON'S PRESS ONLY: one Safety row of the one level, or 'all' (the master) @param {string} row @param {boolean} asks */
+export function setGlobalSafety(row, asks) {
+	if (row !== 'all' && !(/** @type {readonly string[]} */ (SAFETY_ROWS).includes(row))) return false;
+	const e = storedGlobal();
+	const now = new Set(e.off ?? []);
+	for (const r of row === 'all' ? SAFETY_ROWS : [row]) asks ? now.delete(r) : now.add(r);
+	writeGlobal({ ...e, off: SAFETY_ROWS.filter((r) => now.has(r)) });
+	bump();
+	return true;
+}
+/** THE PERSON'S PRESS ONLY: "Set per connected app" @param {boolean} on */
+export function setPerApp(on) {
+	writeGlobal({ ...storedGlobal(), perApp: on === true });
+	bump();
+	return true;
 }
 
 /** THE PERSON'S PRESS ONLY (Settings ▸ AI ▸ AI inside the app). @param {string} level @param {string} duration */
@@ -331,7 +415,9 @@ export function trustAppOf(owner) {
 export function allowEverythingFromToast(owner, who) {
 	const app = who || trustAppOf(owner);
 	if (!app) return '';
-	setTrustLevel(app, 'all', 'session', connectionOf(owner));
+	// one level for every AI (the default): the press sets that one level, this session
+	if (!perAppOn()) setGlobalLevel('all', 'session');
+	else setTrustLevel(app, 'all', 'session', connectionOf(owner));
 	return app;
 }
 
@@ -339,13 +425,15 @@ export function allowEverythingFromToast(owner, who) {
 export function trustLevelResetForTest(now) {
 	sessionLevels.clear();
 	assistantSession = null;
+	globalSession = null;
 	clock = now ?? (() => Date.now());
 	writeStored({});
 	writeAssistant(null);
+	writeGlobal({});
 	bump();
 }
 /** the suites' view */
 export function trustLevelDebug() {
-	return { rows: get(trustLevels), badge: get(trustBadgeShown), safety: get(trustSafety), assistant: get(assistantTrust) };
+	return { rows: get(trustLevels), badge: get(trustBadgeShown), safety: get(trustSafety), assistant: get(assistantTrust), global: get(globalTrust) };
 }
 bump();

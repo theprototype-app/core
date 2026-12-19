@@ -6,7 +6,7 @@
 
 import { showToastById, settingsOpen, settingsSection, settingsSearchSeed } from '../../stores/appStore.js';
 import { TRUST_WORDS, onceValue, safetyRowOf, rowOn } from './trustLevelCore.js';
-import { allowEverythingFromToast, trustAppOf, heldTrustLevel, trustSafetyOf } from './trustLevel.js';
+import { allowEverythingFromToast, trustAppOf, heldTrustLevel, trustSafetyOf, perAppOn } from './trustLevel.js';
 
 /** Settings ▸ AI, searched to the AI apps card */
 export function openTrustSettings() {
@@ -17,7 +17,7 @@ export function openTrustSettings() {
 
 /** the suggestion after "Allow everything" @param {string} app */
 export function suggestBypass(app) {
-	showToastById('ai-trust-suggest', TRUST_WORDS.suggest(app), [{ label: 'Settings', action: openTrustSettings }]);
+	showToastById('ai-trust-suggest', perAppOn() ? TRUST_WORDS.suggest(app) : TRUST_WORDS.suggestAll, [{ label: 'Settings', action: openTrustSettings }]);
 }
 
 /**

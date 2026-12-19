@@ -22,6 +22,22 @@ export const DESTRUCTIVE_TOOLS = /** @type {readonly string[]} */ (['files', 'hi
  * reach it); never exported, never imported. {level, until, off} */
 export const TRUST_ASSISTANT_KEY = 'ai:trust-assistant';
 
+/** owner change 19 Dec (Settings ▸ AI ▸ Permissions): ONE level for every AI by default, the Assistant included:
+ * {level, until, off, perApp}. `perApp: true` ("Set per connected app") = each AI reads its own entry instead
+ * (TRUST_LEVELS_KEY per outside app, TRUST_ASSISTANT_KEY for the Assistant). Never exported, never imported. */
+export const TRUST_GLOBAL_KEY = 'ai:trust-all';
+
+/** the global entry, cleaned (cleanEntry) + its per-app switch (only an exact true turns it on)
+ * @param {string | null | undefined} raw @param {number} now @returns {{level?: 'all' | 'bypass', until?: number, off?: string[], perApp: boolean}} */
+export function readGlobalEntry(raw, now) {
+	let v = null;
+	try {
+		v = JSON.parse(raw ?? 'null');
+	} catch {}
+	const perApp = !!v && typeof v === 'object' && !Array.isArray(v) && v.perApp === true;
+	return { ...(cleanEntry(v, now) ?? {}), perApp };
+}
+
 /** owner 19 Dec, the folded Safety section: asks that stay on above a level, each ON by default (unknown = ON).
  *   removing  the destructive questions above; Allow everything only (Bypass skips them by its own meaning)
  *   credits   an outside AI hands a task to the person's in-app Assistant (their provider key); every level
@@ -74,11 +90,17 @@ export const TRUST_WORDS = {
 		/** the line under a question a Safety row keeps above the level */
 		stillAsked: 'Still asked: Settings ▸ AI ▸ Safety.'
 	},
-	assistant: {
-		title: 'What your Assistant may do without asking',
-		sub: 'One setting for the Assistant, whichever provider or model it runs on. Only you set it here.',
-		name: 'Assistant'
+	permissions: {
+		title: 'Permissions',
+		sub: 'How much every AI may do without asking: your Assistant and every connected AI app.',
+		everyAi: 'Every AI',
+		perApp: 'Set per connected app',
+		perAppSub: 'Off: the level above applies to every AI, your Assistant included. On: each AI gets its own level and Safety.',
+		assistantRow: 'Your Assistant'
 	},
+	/** the suggestion after "Allow everything" while one level covers every AI */
+	suggestAll: 'Every AI can now act without asking, except before it removes or replaces work, until this tab closes. You can also set Bypass in Settings ▸ AI ▸ Permissions: it asks nothing, removing or replacing work too, for 1 hour or permanently.',
+	assistant: { name: 'Assistant' },
 	/** @param {string} app */
 	badge: (app) => app + ': bypass',
 	badgeTip: 'Asks nothing, removing or replacing work too. Press to change it in Settings ▸ AI.',

@@ -14,7 +14,7 @@
 		// ai-trust-toast
 		'show a badge while bypass is on': ['bypass', 'allow everything', 'trust level', 'ask', 'permission', 'without asking', 'badge'],
 		'bypass everything': ['safety', 'still asked', 'credits', 'pictures', 'removing', 'replacing', 'bypass', 'ask before'],
-		assistant: ['what your assistant may do without asking', 'assistant level', 'bypass', 'allow everything', 'safety']
+		'set per connected app': ['permissions', 'your assistant', 'assistant level', 'every ai', 'bypass', 'allow everything', 'safety', 'trust level']
 	};
 	for (const [row, words] of Object.entries(ROW_WORDS)) registerSettingsKeywords(row, words);
 </script>
@@ -641,6 +641,8 @@
 			{/if}
 		</div>
 	{:else}
+		<!-- owner change 19 Dec: Permissions is the page's first section (one level for every AI, or per connected app) -->
+		<AiTrustLevels />
 		<!-- 89 I2 (find-it): the page is long, so its two cards are one press away from the top -->
 		{#if !$searching}<p class="ai-jump" id="ai-jump">
 			<span>On this page:</span>
@@ -672,8 +674,6 @@
 					<Toggle id="ai-auto-unwrap" label="Unwrap new meshes" checked={$aiAutoUnwrap} onchange={setAiAutoUnwrap} />
 				</SettingRow>
 			</Section>
-			<!-- ai-trust-toast-3 (owner 19 Dec): the Assistant's own level + Safety (one setting, not per provider) -->
-			<AiTrustLevels assistant />
 			<!-- roadmap 84 (connect any AI) adds its presets and "Test connection" to THIS card; nothing of it is built here -->
 		</div>
 		<div class="ai-card" id="ai-card-in-scene" data-ai-card="in-scene" data-settings-group role="group" aria-labelledby="ai-card-in-scene-title">
@@ -695,7 +695,6 @@
 				</SettingRow>
 			</Section>
 			<ConnectedAppsSettings />
-			<AiTrustLevels />
 			<!-- 1.92.2: guests' use of this device's mesh provider (the host Allows each guest once per session) -->
 			<Section variant="card" label="Guests and your mesh provider" badge="This device">
 				<SettingRow

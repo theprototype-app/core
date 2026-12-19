@@ -9,7 +9,9 @@
 //   3b. a scene entry G writes does not make a file of H's travel by name (only H's own scene file of that name);
 //   4. what H shares by hand still travels, its picture is pushed on share, and an unshare takes it back;
 //   5. a file G shares by hand still reaches K through H (H holds the bytes G sent);
-//   6. G editing its row to name one of H's files does not copy those bytes into G's record on H.
+//   6. G editing its row to name one of H's files does not copy those bytes into G's record on H;
+//   7. a file H deleted for everyone, then took back by importing it again (and later folded off the visible
+//      shelf), is not put back and marked shared by a row G sends for it.
 //
 // Run: APP_URL='https://localhost:5990/' npm run e2e -- asset-ask-rows
 const h = require('./helpers.cjs');
@@ -244,6 +246,48 @@ h.run(async () => {
 	await h.eventually(() => refusals(H, f.edited), (n) => n > n6, "an edited row does not make H's own file answerable through G's record", 15000);
 	await K.page.waitForTimeout(1500);
 	h.check(!(await holds(K, f.edited)), '…and no bytes of it reached K');
+
+	// ---- 7. a deletion for everyone is over once the file comes back another way ---------------------------------
+	const cameBack = await H.page.evaluate(async () => {
+		const s = window.__tp?.test.v1;
+		const bytes = new TextEncoder().encode('deleted for everyone, then kept local').buffer;
+		const item = await s.explorer.addItemFromBytes(bytes.slice(0), 'came-back.txt', null);
+		s.sharedLibrary.shareItem(item.id);
+		s.sharedLibrary.publishMine(true);
+		return { id: item.id, hash: item.hash };
+	});
+	await h.eventually(() => holds(G, cameBack.hash), (x) => x === true, 'premise: G holds the file H shared', 30000);
+	const state = await H.page.evaluate(async (id) => {
+		const s = window.__tp?.test.v1;
+		s.sharedLibrary.deleteItemsToBin([id]); // for everyone: it was shared
+		await new Promise((r) => setTimeout(r, 1500));
+		const bytes = new TextEncoder().encode('deleted for everyone, then kept local').buffer;
+		const back = await s.explorer.addItemFromBytes(bytes, 'came-back.txt', null); // imported again: H's own now
+		await new Promise((r) => setTimeout(r, 400));
+		// later off the visible shelf without a deletion of its own, the way a scene's older version is folded away
+		s.explorer.setItemHidden(back.id, true);
+		await new Promise((r) => setTimeout(r, 800));
+		const rec = s.explorer.allItems().find((i) => i.id === id);
+		return { sameRecord: back.id === id, share: rec?.share ?? null };
+	}, cameBack.id);
+	h.check(state.sameRecord && state.share !== 'mine' && state.share !== 'peer', `premise: the import took the binned record back as H's own (${JSON.stringify(state)})`);
+	// G restores its copy from its bin: a restore for everyone, which puts the file back on the peers that lost it
+	await h.eventually(
+		() => G.page.evaluate((id) => window.__tp.test.v1.sharedLibrary.restoreDeletedItem(id), cameBack.id),
+		(x) => x === true,
+		'premise: G restores the file from its bin',
+		20000
+	);
+	await h.eventually(() => rowAt(H, cameBack.hash), (x) => x === true, "premise: G's restored row reached H's index", 20000);
+	await H.page.waitForTimeout(2500);
+	const cameBackAfter = await H.page.evaluate((id) => {
+		const s = window.__tp.test.v1;
+		const rec = s.explorer.allItems().find((i) => i.id === id);
+		let visible;
+		s.explorer.explorerItems.subscribe((v) => (visible = v.some((i) => i.id === id)))();
+		return { share: rec?.share ?? null, visible };
+	}, cameBack.id);
+	h.check(cameBackAfter.share !== 'peer' && !cameBackAfter.visible, `a restore elsewhere does not put back a file H took back as its own (${JSON.stringify(cameBackAfter)})`);
 
 	const errs = [...(await h.pageErrors(H)), ...(await h.pageErrors(G)), ...(await h.pageErrors(K))];
 	h.check(errs.length === 0, `no page errors (${JSON.stringify(errs)})`);

@@ -1231,6 +1231,8 @@ function binOneItem(item, log, tombs, at, by, keepRow) {
 	// verbatim (see the foreign-row rule) and the restore rule in `applySharedIndex` —
 	// hidden AND `share: 'no'` AND applied — could never match on the deleter's own machine.
 	if (shared) patchRecord(item.id, { share: 'no', owner: undefined, wasShared: undefined, deletedForAll: true });
+	// a local bin is no deletion for everyone: an older mark (from before the file was taken back) goes
+	else if (item.deletedForAll) patchRecord(item.id, { deletedForAll: undefined });
 	// off the visible shelf, bytes intact — unless the bin is switched off, in which case
 	// the user has already said they do not want a second chance at this
 	if (get(recycleBinEnabled)) setItemHidden(item.id, true);

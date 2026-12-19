@@ -498,7 +498,10 @@ export function patchRecord(id, patch, which = 'item') {
 		/** @type {any} */ (list).map((/** @type {any} */ row) => {
 			if (row.id !== id) return row;
 			const next = { ...row };
-			for (const [k, v] of Object.entries(patch)) {
+			// a sharing decision about an item ends any deletion for everyone it carried, unless the patch sets it
+			const entries = Object.entries(patch);
+			if (which !== 'folder' && 'share' in patch && !('deletedForAll' in patch)) entries.push(['deletedForAll', undefined]);
+			for (const [k, v] of entries) {
 				if (v === undefined) {
 					if (k in next) {
 						delete next[k];
@@ -1165,8 +1168,16 @@ export function setItemHidden(id, hidden = true) {
 	const to = hidden ? hiddenItems : explorerItems;
 	const record = get(from).find((item) => item.id === id);
 	if (!record) return false;
+	// back on the visible shelf by any path (an import of the same bytes, a scene pointer, a restore): a deletion for
+	// everyone it carried is over, so a later row cannot put it back as that deletion's restore
+	/** @type {any} */
+	let moved = record;
+	if (!hidden && /** @type {any} */ (record).deletedForAll) {
+		moved = { ...record };
+		delete moved.deletedForAll;
+	}
 	from.update((list) => list.filter((item) => item.id !== id));
-	to.update((list) => (list.some((item) => item.id === id) ? list : [...list, record]));
+	to.update((list) => (list.some((item) => item.id === id) ? list : [...list, moved]));
 	persistIndex();
 	return true;
 }

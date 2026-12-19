@@ -10,7 +10,9 @@
 		'always show details line': ['reply details', 'tokens', 'stats', 'usage', 'time to first token', 'model', 'cost', 'retries'],
 		pace: ['ai pace', 'show', 'tour', 'calm', 'rate limit', 'guided tour', 'too slow', 'wait'],
 		'camera moves': ['camera speed', 'fly', 'flight', 'instant', 'ai camera', 'view moves'],
-		'unwrap new meshes': ['uv', 'unwrap', 'texture coordinates', 'seams', 'ai', 'mesh']
+		'unwrap new meshes': ['uv', 'unwrap', 'texture coordinates', 'seams', 'ai', 'mesh'],
+		// ai-trust-toast
+		'show a badge while bypass is on': ['bypass', 'allow everything', 'trust level', 'ask', 'permission', 'without asking', 'badge']
 	};
 	for (const [row, words] of Object.entries(ROW_WORDS)) registerSettingsKeywords(row, words);
 </script>
@@ -40,6 +42,7 @@
 	import { toolsFocus } from '$lib/tools/toolStatus.js';
 	import ChatPictureSettings from './ChatPictureSettings.svelte'; // 56 C8
 	import ConnectedAppsSettings from './ConnectedAppsSettings.svelte'; // 86 B5, moved here by 89 I2
+	import AiTrustLevels from './AiTrustLevels.svelte'; // ai-trust-toast: Ask / Allow everything / Bypass per AI app
 	// 113-show-pace (row 9): how fast AI apps show you things. PERSON-ONLY rows: never an agent's (tier Never), not in
 	// prefsCore.PREFS, no grant covers them; an agent may only LOWER its own pace (show {action: "pace"})
 	import { PACE_KEY, CAMERA_SPEED_KEY, PACES, readPace, readCameraSpeed } from '$lib/ai/showCore.js';
@@ -688,6 +691,7 @@
 				</SettingRow>
 			</Section>
 			<ConnectedAppsSettings />
+			<AiTrustLevels />
 			<!-- 1.92.2: guests' use of this device's mesh provider (the host Allows each guest once per session) -->
 			<Section variant="card" label="Guests and your mesh provider" badge="This device">
 				<SettingRow

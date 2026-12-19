@@ -90,7 +90,7 @@ export function isPlanCall(args) {
  * the question's own buttons (personAsk). On an agent page the person is the HOST: the confirm gate's relay
  * (agentconfirmreq, Allow / Deny, an older host reads it as before), sent to the host ONLY; no host = nobody to press,
  * refused.
- * @param {string} tool @param {any} args @param {{summary: string, prompt: string, choices: any[], apply: (v: string) => any, onAnswer?: (v: string) => void}} q
+ * @param {string} tool @param {any} args @param {{summary: string, prompt: string, choices: any[], apply: (v: string) => any, onAnswer?: (v: string) => void, destructive?: boolean}} q
  * @param {{by?: string, owner?: string}} [opts]
  */
 async function askThePerson(tool, args, q, opts) {
@@ -330,6 +330,8 @@ export async function pressGate(tool, args, opts, run, seen = args) {
 	// asked as a NEW question (a confirmId that is not ours is not this card's)
 	const r = await askThePerson(tool, asked ? { ...args, confirmId: undefined, wait: undefined } : args, {
 		summary: what + (before ? ', after ' + before + ' already removed' : ''),
+		// ai-trust-toast: a removal past the count still asks under "Allow everything" (Bypass answers it)
+		destructive: true,
 		prompt: whoOf(opts) + ' wants to ' + what + '.' + (before ? ' It has already removed ' + before + '.' : '') + ' Only you can allow this.',
 		choices: [
 			{ label: fx.kind === 'clear' ? 'Clear' : fx.kind === 'hide' ? 'Hide' : 'Delete', value: 'yes' },

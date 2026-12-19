@@ -112,11 +112,11 @@ describe('the gate, in the person’s own tab (the connector)', () => {
 		hostStore.set(null);
 		setConnectorCallProbe(() => true);
 	});
-	it('a call asks with four buttons; no argument the app sends answers it', async () => {
+	it('a call asks with five buttons (Allow everything: the AI trust level); no argument the app sends answers it', async () => {
 		const asked = await gateScenewide('set_sky', A({ preset: 'sunset' }), change());
 		expect(asked.needsConfirm).toBe(true);
 		expect(cards.length).toBe(1);
-		expect(cards[0].actions.map((a) => a.label)).toEqual(['Allow', 'This session', 'Always', 'Deny']);
+		expect(cards[0].actions.map((a) => a.label)).toEqual(['Allow', 'This session', 'Always', 'Allow everything', 'Deny']);
 		// the app's own "answers": a made-up id, its own confirmId with allow args, a re-call with the real id
 		const madeUp = await gateScenewide('set_sky', { confirmId: 'c-made-up', allow: true }, change());
 		expect(madeUp.error).toMatch(/no question/);
@@ -161,7 +161,7 @@ describe('the gate, in the person’s own tab (the connector)', () => {
 		let owner = 'connector:g_a';
 		setConnectorCallProbe(() => ({ who: 'An AI app', owner }));
 		const a = await gateScenewide('set_sky', A({ preset: 'sunset' }), change());
-		expect(cards[0].actions.map((x) => x.label)).toEqual(['Allow', 'This session', 'Deny']);
+		expect(cards[0].actions.map((x) => x.label)).toEqual(['Allow', 'This session', 'Allow everything', 'Deny']);
 		press('This session');
 		expect((await gateScenewide('set_sky', { confirmId: a.confirmId }, change())).ok).toBe(true);
 		expect((await gateScenewide('set_sky', A({ preset: 'noon' }), change())).allowedFor).toBe('this session');
@@ -194,7 +194,7 @@ describe('the gate, in the person’s own tab (the connector)', () => {
 		grants.allowForSession('post', 'Claude');
 		const a = await gateScenewide('edit_shader', A({ key: 'scene' }), change());
 		expect(a.needsConfirm).toBe(true);
-		expect(cards[cards.length - 1].actions.map((x) => x.label)).toEqual(['Allow', 'Deny']);
+		expect(cards[cards.length - 1].actions.map((x) => x.label)).toEqual(['Allow', 'Allow everything', 'Deny']);
 	});
 	it('Deny grants nothing', async () => {
 		const a = await gateScenewide('set_post', A({ effects: [] }), change());

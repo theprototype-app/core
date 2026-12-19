@@ -117,6 +117,7 @@
 	import { startColliderHelpers, updateColliderHelpers } from '$lib/colliderHelpers';
 	import { gizmoPoseStep, noGizmoPose } from '$lib/gizmo/poseGate.js';
 	import { updateJointHelpers } from '$lib/jointHelpers'; // 102b joint gizmos
+	import { updateAreaRingHelpers } from '$lib/areaRingHelpers'; // radius rings of the selected object
 	import { startCameraHelpers, updateCameraHelpers } from '$lib/cameraHelpers';
 	import { updateSectionCuts } from '$lib/sectionCuts'; // section-cut: the cut planes follow their markers
 	import { updateOnionSkin } from '$lib/onionSkin';
@@ -532,6 +533,7 @@
 		updateColliderHelpers(); // CL-A A7: collider proxies follow their objects
 		updateConstraintHelpers(scene, $objectsGroup, $selectedObjects ?? []); // 102 M7
 		updateJointHelpers(); // 102b: joint anchors, axes and limits
+		updateAreaRingHelpers(); // Proximity / On Enter Area / walk-up talk reach of the selection
 		updateSnapAnchor(); // 19-B P3: the picked snap-anchor marker follows its object
 		updateCameraHelpers(); // 16-P5: camera-object frustums follow their markers
 		updateSectionCuts(); // section-cut: one flag read in a scene without cuts

@@ -12,7 +12,9 @@
 		'camera moves': ['camera speed', 'fly', 'flight', 'instant', 'ai camera', 'view moves'],
 		'unwrap new meshes': ['uv', 'unwrap', 'texture coordinates', 'seams', 'ai', 'mesh'],
 		// ai-trust-toast
-		'show a badge while bypass is on': ['bypass', 'allow everything', 'trust level', 'ask', 'permission', 'without asking', 'badge']
+		'show a badge while bypass is on': ['bypass', 'allow everything', 'trust level', 'ask', 'permission', 'without asking', 'badge'],
+		'bypass everything': ['safety', 'still asked', 'credits', 'pictures', 'removing', 'replacing', 'bypass', 'ask before'],
+		assistant: ['what your assistant may do without asking', 'assistant level', 'bypass', 'allow everything', 'safety']
 	};
 	for (const [row, words] of Object.entries(ROW_WORDS)) registerSettingsKeywords(row, words);
 </script>
@@ -670,6 +672,8 @@
 					<Toggle id="ai-auto-unwrap" label="Unwrap new meshes" checked={$aiAutoUnwrap} onchange={setAiAutoUnwrap} />
 				</SettingRow>
 			</Section>
+			<!-- ai-trust-toast-3 (owner 19 Dec): the Assistant's own level + Safety (one setting, not per provider) -->
+			<AiTrustLevels assistant />
 			<!-- roadmap 84 (connect any AI) adds its presets and "Test connection" to THIS card; nothing of it is built here -->
 		</div>
 		<div class="ai-card" id="ai-card-in-scene" data-ai-card="in-scene" data-settings-group role="group" aria-labelledby="ai-card-in-scene-title">

@@ -6,11 +6,35 @@
 // (unit guard trustLevel.test.js), and TRUST_LEVELS_KEY is in settingsFile's NEVER_EXPORT.
 //
 // Which calls it answers: a connector call in this person's own tab (owner `connector:<connection>`), by the app that call
-// carries. The in-app assistant, invited agents and questions relayed to a host are not this level's.
+// carries, with that app's Safety rows. Owner 19 Dec: the person's OWN in-app Assistant (owner SELF_OWNER, a page that is
+// not an agent page) has ONE level of its own (Settings ▸ AI ▸ AI inside the app), never per provider or model, with its
+// own Safety rows (no credits row). Invited agents, agent pages and questions relayed to a host or another person are
+// never any level's: they never reach levelAnswer with one of these owners.
 
 import { writable, get } from 'svelte/store';
 import { safeStorage } from '../safeStorage';
-import { TRUST_LEVELS_KEY, TRUST_BADGE_KEY, decide, onceValue, readLevels, untilFor, isLevel, isDuration } from './trustLevelCore.js';
+import { agentRequested } from '../agent/agentMode.js';
+import { SELF_OWNER } from '../agent/confirmCore.js';
+import {
+	TRUST_LEVELS_KEY,
+	TRUST_BADGE_KEY,
+	TRUST_ASSISTANT_KEY,
+	SAFETY_ROWS,
+	ASSISTANT_SAFETY_ROWS,
+	SAFETY_ON,
+	decide,
+	onceValue,
+	readEntries,
+	readAssistantEntry,
+	readSafety,
+	safetyRowOf,
+	untilFor,
+	isLevel,
+	isDuration
+} from './trustLevelCore.js';
+
+/** the in-app Assistant's owner (a call that names no connector owner) */
+const ASSISTANT_OWNER = SELF_OWNER;
 
 /** an app with a name we may keep a level for beyond this page ("An AI app" is every unnamed app) @param {string} app */
 export const namedTrustApp = (app) => !!app && !/^(an )?ai app$/i.test(String(app).trim());
@@ -29,19 +53,41 @@ let clock = () => Date.now();
 /** @param {string} app @param {string} [connection] */
 const sessionKey = (app, connection) => (namedTrustApp(app) ? String(app) : String(app) + '\n' + String(connection ?? ''));
 
-function stored() {
-	let raw = null;
+/** @param {string} key */
+function rawOf(key) {
 	try {
-		raw = safeStorage.getItem(TRUST_LEVELS_KEY);
-	} catch {}
-	return readLevels(raw, clock());
+		return safeStorage.getItem(key);
+	} catch {
+		return null;
+	}
 }
+/** every stored app entry, cleaned: {level?, until?, off?} */
+const stored = () => readEntries(rawOf(TRUST_LEVELS_KEY), clock());
 
-/** @param {Record<string, {level: string, until: number}>} all */
+/** @param {Record<string, {level?: string, until?: number, off?: string[]}>} all */
 function writeStored(all) {
 	try {
 		if (Object.keys(all).length) safeStorage.setItem(TRUST_LEVELS_KEY, JSON.stringify(all));
 		else safeStorage.removeItem(TRUST_LEVELS_KEY);
+	} catch {}
+}
+
+/** each named app's Safety rows that are OFF (Settings ▸ AI ▸ Safety); an app not listed has every row on
+ * @type {import('svelte/store').Writable<Record<string, string[]>>} */
+export const trustSafety = writable({});
+
+/** @typedef {{level: 'ask' | 'all' | 'bypass', until: number, session: boolean, off: string[]}} AssistantTrust */
+/** the Assistant's level ('ask' = none), its time (0 permanent, -1 this session) and its Safety rows that are off
+ * @type {import('svelte/store').Writable<AssistantTrust>} */
+export const assistantTrust = writable({ level: 'ask', until: -1, session: false, off: [] });
+/** the Assistant's "This session" level (page memory) @type {'all' | 'bypass' | null} */
+let assistantSession = null;
+const storedAssistant = () => readAssistantEntry(rawOf(TRUST_ASSISTANT_KEY), clock());
+/** @param {{level?: string, until?: number, off?: string[]} | null} e */
+function writeAssistant(e) {
+	try {
+		if (e && (e.level || e.off?.length)) safeStorage.setItem(TRUST_ASSISTANT_KEY, JSON.stringify(e));
+		else safeStorage.removeItem(TRUST_ASSISTANT_KEY);
 	} catch {}
 }
 
@@ -50,20 +96,30 @@ let expiryTimer = null;
 /** rebuild the rows; wake again when the next stored level runs out */
 function bump() {
 	const all = stored();
-	// a stored level that ran out (or did not read) is dropped, not only ignored
-	let raw = null;
-	try {
-		raw = safeStorage.getItem(TRUST_LEVELS_KEY);
-	} catch {}
+	// a stored level that ran out (or did not read) is dropped, not only ignored; Safety rows stay
+	const raw = rawOf(TRUST_LEVELS_KEY);
 	if (raw !== null && raw !== JSON.stringify(all)) writeStored(all);
+	const mine = storedAssistant();
+	const rawA = rawOf(TRUST_ASSISTANT_KEY);
+	if (rawA !== null && rawA !== JSON.stringify(mine)) writeAssistant(mine);
 	/** @type {TrustRow[]} */
 	const rows = [];
 	for (const [k, level] of sessionLevels) rows.push({ app: k.split('\n')[0], level, until: -1, session: true });
-	for (const [app, e] of Object.entries(all)) if (!sessionLevels.has(app)) rows.push({ app, level: e.level, until: e.until, session: false });
+	for (const [app, e] of Object.entries(all)) if (e.level && !sessionLevels.has(app)) rows.push({ app, level: e.level, until: /** @type {number} */ (e.until), session: false });
 	trustLevels.set(rows);
+	/** @type {Record<string, string[]>} */
+	const off = {};
+	for (const [app, e] of Object.entries(all)) if (e.off?.length) off[app] = e.off;
+	trustSafety.set(off);
+	assistantTrust.set(
+		assistantSession
+			? { level: assistantSession, until: -1, session: true, off: mine?.off ?? [] }
+			: { level: mine?.level ?? 'ask', until: mine?.until ?? -1, session: false, off: mine?.off ?? [] }
+	);
 	if (expiryTimer) clearTimeout(expiryTimer);
 	expiryTimer = null;
-	const next = Math.min(...Object.values(all).map((e) => (e.until > 0 ? e.until : Infinity)));
+	const ends = [...Object.values(all), ...(mine ? [mine] : [])].map((e) => (e.until && e.until > 0 ? e.until : Infinity));
+	const next = Math.min(...ends);
 	if (Number.isFinite(next)) expiryTimer = setTimeout(bump, Math.min(2 ** 31 - 1, Math.max(250, next - clock() + 50)));
 }
 
@@ -77,8 +133,14 @@ export function trustLevelOf(app, connection) {
 	const s = sessionLevels.get(sessionKey(app, connection));
 	if (isLevel(s)) return s;
 	if (!namedTrustApp(app)) return 'ask';
-	const e = stored()[app];
-	return e ? e.level : 'ask';
+	return stored()[app]?.level ?? 'ask';
+}
+
+/** `app`'s Safety rows (every row on for an unnamed app, or anything unreadable) @param {string} app
+ * @returns {import('./trustLevelCore.js').Safety} */
+export function trustSafetyOf(app) {
+	if (!namedTrustApp(app)) return SAFETY_ON();
+	return readSafety(stored()[app]?.off);
 }
 
 /**
@@ -90,13 +152,80 @@ export function setTrustLevel(app, level, duration, connection) {
 	const key = sessionKey(app, connection);
 	sessionLevels.delete(key);
 	const all = stored();
+	// the level part goes; the app's Safety rows stay as the person set them
+	const off = namedTrustApp(app) ? all[app]?.off : undefined;
 	if (namedTrustApp(app)) delete all[app];
 	if (level !== 'ask') {
 		const until = namedTrustApp(app) ? untilFor(duration, clock()) : -1;
 		if (until === -1) sessionLevels.set(key, level);
 		else all[app] = { level, until };
 	}
+	if (off?.length) all[app] = { ...(all[app] ?? {}), off };
 	writeStored(all);
+	bump();
+	return true;
+}
+
+/**
+ * THE PERSON'S PRESS ONLY (Settings ▸ AI ▸ Safety). One Safety row of `app` on or off; `row` 'all' = the master switch
+ * "Bypass everything" (on = every row off; off = every row back on). Named apps only (an unnamed app keeps every row on).
+ * @param {string} app @param {string} row a SAFETY_ROWS name or 'all' @param {boolean} asks true = the row asks
+ */
+export function setTrustSafety(app, row, asks) {
+	if (!namedTrustApp(app) || (row !== 'all' && !(/** @type {readonly string[]} */ (SAFETY_ROWS).includes(row)))) return false;
+	const all = stored();
+	const now = new Set(all[app]?.off ?? []);
+	for (const r of row === 'all' ? SAFETY_ROWS : [row]) asks ? now.delete(r) : now.add(r);
+	const e = { ...(all[app] ?? {}) };
+	if (now.size) e.off = SAFETY_ROWS.filter((r) => now.has(r));
+	else delete e.off;
+	if (e.level || e.off) all[app] = e;
+	else delete all[app];
+	writeStored(all);
+	bump();
+	return true;
+}
+
+// ---------------------------------------------------------------- the in-app Assistant's own level (owner 19 Dec)
+
+/** the Assistant's level now (fails closed: 'ask') @returns {'ask' | 'all' | 'bypass'} */
+export function assistantLevelOf() {
+	if (assistantSession) return assistantSession;
+	return storedAssistant()?.level ?? 'ask';
+}
+/** the Assistant's Safety rows (no credits row: that question is never the Assistant's own) */
+export function assistantSafetyOf() {
+	const s = readSafety(storedAssistant()?.off, ASSISTANT_SAFETY_ROWS);
+	return { ...s, credits: true };
+}
+
+/** THE PERSON'S PRESS ONLY (Settings ▸ AI ▸ AI inside the app). @param {string} level @param {string} duration */
+export function setAssistantLevel(level, duration) {
+	if (!isLevel(level) || !isDuration(duration)) return false;
+	const e = storedAssistant() ?? {};
+	const off = e.off;
+	assistantSession = null;
+	/** @type {{level?: string, until?: number, off?: string[]}} */
+	const next = off?.length ? { off } : {};
+	if (level !== 'ask') {
+		const until = untilFor(duration, clock());
+		if (until === -1) assistantSession = level;
+		else Object.assign(next, { level, until });
+	}
+	writeAssistant(next);
+	bump();
+	return true;
+}
+
+/** THE PERSON'S PRESS ONLY: one of the Assistant's Safety rows, or 'all' (the master) @param {string} row @param {boolean} asks */
+export function setAssistantSafety(row, asks) {
+	if (row !== 'all' && !(/** @type {readonly string[]} */ (ASSISTANT_SAFETY_ROWS).includes(row))) return false;
+	const e = { ...(storedAssistant() ?? {}) };
+	const now = new Set(e.off ?? []);
+	for (const r of row === 'all' ? ASSISTANT_SAFETY_ROWS : [row]) asks ? now.delete(r) : now.add(r);
+	if (now.size) e.off = ASSISTANT_SAFETY_ROWS.filter((r) => now.has(r));
+	else delete e.off;
+	writeAssistant(e);
 	bump();
 	return true;
 }
@@ -127,27 +256,59 @@ let appResolver = () => '';
 export function setTrustAppResolver(fn) {
 	appResolver = typeof fn === 'function' ? fn : () => '';
 }
+/** is an outside app's call running in this tab now? connector.js registers it. While one runs, the Assistant's level
+ * answers nothing (fail closed: a connector path that lost its owner reads as SELF_OWNER and must never borrow the
+ * Assistant's level) @type {() => boolean} */
+let connectorBusy = () => false;
+/** connector.js: @param {() => boolean} fn */
+export function setTrustConnectorBusy(fn) {
+	connectorBusy = typeof fn === 'function' ? fn : () => false;
+}
 /** the connection part of a connector owner @param {string} owner */
 const connectionOf = (owner) => String(owner).slice('connector:'.length);
 
 /**
+ * Whose level and Safety rows a question's owner reads: a connector call's app, or the person's own Assistant (owner
+ * SELF_OWNER on a page that is not an agent page). Anyone else: none. @param {string} owner @param {string} [who]
+ * @returns {{app: string, level: 'ask' | 'all' | 'bypass', safety: import('./trustLevelCore.js').Safety} | null}
+ */
+function askerOf(owner, who) {
+	if (owner === ASSISTANT_OWNER) {
+		let busy = true;
+		try {
+			busy = agentRequested() || connectorBusy() === true;
+		} catch {}
+		if (busy) return null;
+		return { app: 'assistant', level: assistantLevelOf(), safety: assistantSafetyOf() };
+	}
+	if (typeof owner !== 'string' || !owner.startsWith('connector:')) return null;
+	let app = '';
+	try {
+		app = String(who || appResolver(owner) || '');
+	} catch {}
+	if (!app) return null;
+	return { app, level: trustLevelOf(app, connectionOf(owner)), safety: trustSafetyOf(app) };
+}
+
+/**
  * May this question be answered by the asking app's level, and with which answer? null = put the question.
- * @param {string} owner the call's own identity (only `connector:` owners have a level)
+ * @param {string} owner the call's own identity (`connector:` owners: the app's level; SELF_OWNER: the Assistant's)
  * @param {{tool: string, destructive?: boolean, choices?: {value: string, cancel?: boolean}[], who?: string}} q
  * `who`: the app's name when the asker knows it (confirmGate); else the resolver's
  * @returns {{value: string, level: 'all' | 'bypass', app: string} | null}
  */
 export function levelAnswer(owner, q) {
-	if (typeof owner !== 'string' || !owner.startsWith('connector:')) return null;
-	let app = '';
-	try {
-		app = String(q.who || appResolver(owner) || '');
-	} catch {}
-	if (!app) return null;
-	const level = trustLevelOf(app, connectionOf(owner));
-	if (level === 'ask' || decide(level, q) !== 'go') return null;
+	const a = askerOf(owner, q?.who);
+	if (!a || a.level === 'ask' || decide(a.level, q, a.safety) !== 'go') return null;
 	const value = q.choices ? onceValue(q.choices) : 'once';
-	return value ? { value, level, app } : null;
+	return value ? { value, level: a.level, app: a.app } : null;
+}
+
+/** Is this question put only because a Safety row keeps it above the asker's level (the toast's "Still asked" line)?
+ * @param {string} owner @param {{tool: string, destructive?: boolean, who?: string}} q */
+export function stillAskedBySafety(owner, q) {
+	const a = askerOf(owner, q?.who);
+	return !!a && a.level !== 'ask' && !!safetyRowOf(q) && decide(a.level, q, a.safety) === 'ask';
 }
 
 /** the app a connector owner is now ('' = unknown) @param {string} owner */
@@ -177,12 +338,14 @@ export function allowEverythingFromToast(owner, who) {
 /** tests: forget this page's levels, the stored ones and the clock @param {() => number} [now] */
 export function trustLevelResetForTest(now) {
 	sessionLevels.clear();
+	assistantSession = null;
 	clock = now ?? (() => Date.now());
 	writeStored({});
+	writeAssistant(null);
 	bump();
 }
 /** the suites' view */
 export function trustLevelDebug() {
-	return { rows: get(trustLevels), badge: get(trustBadgeShown) };
+	return { rows: get(trustLevels), badge: get(trustBadgeShown), safety: get(trustSafety), assistant: get(assistantTrust) };
 }
 bump();

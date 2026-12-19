@@ -215,6 +215,7 @@ export const NEVER_EXPORT = {
 	'flag:ai-allow-all': 'AI app permissions (consent)',
 	'ai:trust-levels': 'AI app trust levels (consent): a Bypass never comes in from a file',
 	'ai:trust-badge': 'the badge that shows an AI app on Bypass (consent display, set on each device)',
+	'ai:trust-assistant': 'the in-app Assistant\'s trust level and Safety rows (consent): a Bypass never comes in from a file',
 	'reference:pictureGrants': 'picture permissions (consent)',
 	'captions:liveConsent': 'consent answer',
 	'onboard.funnelConsent': 'consent answer',

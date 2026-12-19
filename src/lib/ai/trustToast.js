@@ -5,8 +5,8 @@
 // question is answered as allowed once. The toast after it only SUGGESTS Bypass in Settings ▸ AI.
 
 import { showToastById, settingsOpen, settingsSection, settingsSearchSeed } from '../../stores/appStore.js';
-import { ALWAYS_ASK_TOOLS, TRUST_WORDS, onceValue } from './trustLevelCore.js';
-import { allowEverythingFromToast, trustAppOf, heldTrustLevel } from './trustLevel.js';
+import { TRUST_WORDS, onceValue, safetyRowOf, rowOn } from './trustLevelCore.js';
+import { allowEverythingFromToast, trustAppOf, heldTrustLevel, trustSafetyOf } from './trustLevel.js';
 
 /** Settings ▸ AI, searched to the AI apps card */
 export function openTrustSettings() {
@@ -21,17 +21,19 @@ export function suggestBypass(app) {
 }
 
 /**
- * The "Allow everything" button for this question, or null (not a connector call, an always-ask question, no allowing
+ * The "Allow everything" button for this question, or null (not a connector call, a question a Safety row keeps, no allowing
  * choice, an unknown app). @param {string} owner @param {string} tool @param {{value: string, cancel?: boolean}[] | undefined} choices
  * @param {(value: string) => void} answer presses the question's own allowing choice @param {string} [who] the app, when the asker knows it
  * @returns {{label: string, action: () => void} | null}
  */
 export function trustToastChoice(owner, tool, choices, answer, who) {
 	if (typeof owner !== 'string' || !owner.startsWith('connector:')) return null;
-	if (ALWAYS_ASK_TOOLS.includes(tool)) return null;
 	const value = choices ? onceValue(choices) : 'once';
 	const app = who || trustAppOf(owner);
 	if (!value || !app) return null;
+	// a question the credits or pictures Safety row keeps at every level: Allow everything would not cover it
+	const row = safetyRowOf({ tool });
+	if ((row === 'credits' || row === 'pictures') && rowOn(trustSafetyOf(app), row)) return null;
 	// already on Allow everything (a removal still asks): the button would change nothing
 	if (heldTrustLevel(owner, app) !== 'ask') return null;
 	return {

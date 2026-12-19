@@ -157,6 +157,7 @@ export function heldTrustLevel(owner, app) {
 	return trustLevelOf(app, connectionOf(owner));
 }
 
+/** @param {any} owner the running call's owner (connector call context) */
 export function trustAppOf(owner) {
 	try {
 		return typeof owner === 'string' && owner.startsWith('connector:') ? String(appResolver(owner) || '') : '';

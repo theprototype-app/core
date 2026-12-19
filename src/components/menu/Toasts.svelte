@@ -702,7 +702,7 @@ style="z-index: var(--z-toast-low); pointer-events: none;"
             <div class="tp-toast-text">{typeof toast === 'string' ? toast : toast.text}</div>
             {#if toast?.sub}<div class="tp-toast-sub">{toast.sub}</div>{/if}
             {#if typeof toast !== 'string' && toast.actions?.length}
-                <div class="tp-toast-actions">
+                <div class="tp-toast-actions" class:tp-toast-actions--row={!!toast?.ask}>
                     {#each toast.actions as entry}
 						<!-- R22 round 7: `keepOpen` is what makes an INLINE CONFIRM possible. Every
 						     action used to dismiss the toast, so a button that arms a second press
@@ -857,6 +857,9 @@ style="z-index: var(--z-toast-low); pointer-events: none;"
         .tp-toast-action { min-height: 44px; min-width: 44px; padding: 0 10px; display: inline-flex; align-items: center; justify-content: center; }
     }
     .tp-toast--api .tp-toast-actions { gap: 6px 8px; }
+    /* ai-trust-toast (owner 19 Dec): an AI question's answers sit in ONE row like the other toasts' buttons */
+    .tp-toast-actions--row { flex-wrap: nowrap; gap: 10px; white-space: nowrap; }
+    @media (pointer: coarse) { .tp-toast-actions--row { gap: 4px; } .tp-toast-actions--row .tp-toast-action { padding: 0 6px; } }
     .tp-toast-action:focus-visible, .tp-toast-x:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
     .tp-toast-x {
         position: absolute; top: 7px; right: 7px; width: 22px; height: 22px;

@@ -56,6 +56,10 @@ export const KIT_VERDICTS = /** @type {Record<string, 'touch' | 'deny'>} */ ({
 	'starts.setRule': 'deny',
 	'starts.setTeam': 'deny',
 	'starts.setStart': 'deny',
+	// gaps G2: a race is the session's own players' (a guest's gate pass needs its own distance check first)
+	'race.start': 'deny',
+	'race.enter': 'deny',
+	'race.gate': 'deny',
 	// the game's own rules
 	'rules.setReach': 'deny',
 	'rules.setJump': 'deny',

@@ -24,8 +24,16 @@ function numberOf(value) {
  * value" (a builder wrote format "text" and the HUD said "text"), so a bare word from this list is `{v}`. */
 export const FORMAT_WORDS = ['number', 'text', 'time', 'fraction', 'percent', 'stars', 'value'];
 
+/** seconds as m:ss.cc (hours join in front once there are any) @param {number} seconds */
+export function hudClock(seconds) {
+	const cs = Math.max(0, Math.round(seconds * 100));
+	const m = Math.floor(cs / 6000);
+	const rest = String(Math.floor((cs % 6000) / 100)).padStart(2, '0') + '.' + String(cs % 100).padStart(2, '0');
+	return m >= 60 ? Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0') + ':' + rest : m + ':' + rest;
+}
+
 /**
- * @param {any} format the pattern; `{v}` is replaced, a pattern without it is shown as-is (a bare FORMAT_WORDS word is `{v}`)
+ * @param {any} format the pattern; `{v}` is replaced (`{t}` = the value as a clock, 1:05.32); a pattern without it is shown as-is (a bare FORMAT_WORDS word is `{v}`)
  * @param {any} value a number, or text to show verbatim
  * @param {any} decimals
  * @returns {string}
@@ -34,6 +42,8 @@ export function hudFormat(format, value, decimals) {
 	const n = numberOf(value);
 	const text = n === null ? String(value) : n.toFixed(Math.max(0, Math.min(6, Math.round(Number(decimals) || 0))));
 	const raw = String(format ?? '{v}');
-	const pattern = FORMAT_WORDS.includes(raw.trim().toLowerCase()) ? '{v}' : raw;
+	let pattern = FORMAT_WORDS.includes(raw.trim().toLowerCase()) ? '{v}' : raw;
+	// gaps G2: `{t}` shows seconds as a clock (65.32 -> 1:05.32), for a stopwatch or a lap time
+	if (pattern.includes('{t}')) pattern = pattern.split('{t}').join(n === null ? String(value) : hudClock(n));
 	return pattern.includes('{v}') ? pattern.split('{v}').join(text) : pattern || text;
 }

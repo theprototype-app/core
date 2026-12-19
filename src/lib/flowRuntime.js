@@ -1316,6 +1316,55 @@ function updateTouchPickupNodes(time, ctx) {
 	}
 }
 
+// --- gaps G2: Race gate nodes register their gates; a Start race node sets the rules ---------------
+/** node id -> {sig, id, off} @type {Map<string, {sig: string, id: string, off: () => void}>} */
+const raceRegistrations = new Map();
+let raceNodesSeen = /** @type {any[] | null} */ (null);
+let raceCheckedAt = 0;
+
+/**
+ * kit.race knows a gate only once it is REGISTERED, the same on every peer. Every Race gate node
+ * registers its gate here: the object wired into `gate`, else the object whose graph holds the node,
+ * with the node's order, radius and "Pass on touch". A Start race node in the scene sets the laps
+ * and "Finish wins" whether or not anything is wired into it. Same cadence as the pickups above.
+ * @param {number} time @param {any} ctx
+ */
+function updateRaceNodes(time, ctx) {
+	const now = performance.now();
+	if (nodes === raceNodesSeen && now - raceCheckedAt < 1000) return;
+	raceNodesSeen = nodes;
+	raceCheckedAt = now;
+	const race = kit.impls.race?.extra;
+	if (!race?.register) return;
+	const live = new Set(race.ids());
+	const seen = new Set();
+	const on = (/** @type {any} */ v) => !(v === false || v === 0 || v === 'false');
+	for (const node of nodes) {
+		if (node.type === 'kit-race-start') {
+			const d = resolveInputs(node, nodes, edges, time, ctx);
+			race.configure({ laps: d.laps ?? 1, win: d.win === true || d.win === 1 || d.win === 'true' });
+			continue;
+		}
+		if (node.type !== 'kit-race-gate') continue;
+		const d = resolveInputs(node, nodes, edges, time, ctx);
+		const wired = typeof d.gate === 'string' && d.gate && d.gate !== '-None-' ? d.gate : null;
+		const id = wired ?? (node.__graph && node.__graph !== SCENE_GRAPH ? node.__graph : null);
+		if (!id) continue;
+		seen.add(node.id);
+		const def = { id, order: Number(d.order) || 1, radius: Number(d.radius) || 3, touch: on(d.touch), respawn: on(d.respawn) };
+		const sig = [def.id, def.order, def.radius, def.touch, def.respawn].join('|');
+		const held = raceRegistrations.get(node.id);
+		if (held && held.sig === sig && live.has(id)) continue;
+		held?.off();
+		raceRegistrations.set(node.id, { sig, id, off: race.register(def) });
+	}
+	for (const [nodeId, held] of raceRegistrations) {
+		if (seen.has(nodeId)) continue;
+		held.off();
+		raceRegistrations.delete(nodeId);
+	}
+}
+
 /**
  * 2.0-n3b (G27): the Visibility effects "Hide when collected" adds — one per Collect node with `hide: true`
  * and a pickup (wired, else the graph's owner), `on` = the kit's "is it there to take". Synthetic nodes:
@@ -6802,6 +6851,7 @@ function runTick(now) {
 	// 34 R2: the kit's authority turns due moments into changes; everyone re-sends what was
 	// never acknowledged (after the game nodes, so a press this frame is already asked)
 	updateTouchPickupNodes(time, ctx); // 78 F12: before the touch check tickKit runs
+	updateRaceNodes(time, ctx); // gaps G2: the same, for race gates
 	tickKit();
 	if (paused && !ownLive) toView();
 	// 36 (U10): triggers wired INTO a behaviour's declared inputs run its handlers (authority)

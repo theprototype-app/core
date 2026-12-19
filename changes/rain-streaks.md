@@ -1,2 +1,0 @@
-- **Rain looks like rain**: the Rain effect draws thin streaks along the fall instead of round specks, and rain or snow over an area may hold up to 4000 drops on quality High or Auto (2000 on Medium; 500 on Low and in a headset). The AI can ask for a density (drops per square metre) over the area instead of a count.
-- **Mannequins breathe**: a Mannequin sways gently while it stands (Idle sway in the Inspector turns it off). The sway is drawn only, so physics, picking and the session keep its rest pose.

@@ -47,6 +47,14 @@ export const namedTrustApp = (app) => !!app && !/^(an )?ai app$/i.test(String(ap
 
 /** this page's "This session" levels: app (or app\nconnection for an unnamed app) -> level */
 const sessionLevels = new Map();
+// owner mock v7 (19 Dec): only a PERMANENT level is stored. "Until reload" and "1 hour" live in page memory: a reload
+// ends them. A memory level is {level, until}: until -1 = until reload, else its end (ms). Allow everything is this
+// session only (any duration asked for it is taken as this session).
+/** @typedef {{level: 'all' | 'bypass', until: number}} MemLevel */
+/** a memory level that is still on, else null @param {MemLevel | null | undefined} e */
+const live = (e) => (e && (e.until === -1 || e.until > clock()) ? e : null);
+/** what a level set now for `duration` becomes: stored (until 0) or memory @param {string} level @param {string} duration */
+const plan = (level, duration) => untilFor(level === 'all' ? 'session' : duration, clock());
 
 /** @typedef {{app: string, level: 'all' | 'bypass', until: number, session: boolean}} TrustRow `until`: 0 permanent, -1 this session */
 /** what Settings and the badge show; bumped on every change and when a stored level runs out
@@ -86,8 +94,8 @@ export const trustSafety = writable({});
 /** the Assistant's level ('ask' = none), its time (0 permanent, -1 this session) and its Safety rows that are off
  * @type {import('svelte/store').Writable<AssistantTrust>} */
 export const assistantTrust = writable({ level: 'ask', until: -1, session: false, off: [] });
-/** the Assistant's "This session" level (page memory) @type {'all' | 'bypass' | null} */
-let assistantSession = null;
+/** the Assistant's level in page memory (until reload, or 1 hour) */
+let assistantSession = /** @type {MemLevel | null} */ (null);
 const storedAssistant = () => readAssistantEntry(rawOf(TRUST_ASSISTANT_KEY), clock());
 /** @param {{level?: string, until?: number, off?: string[]} | null} e */
 function writeAssistant(e) {
@@ -101,8 +109,8 @@ function writeAssistant(e) {
 /** the one level for every AI (Permissions), its Safety rows that are off, and the "Set per connected app" switch
  * @type {import('svelte/store').Writable<GlobalTrust>} */
 export const globalTrust = writable({ level: 'ask', until: -1, session: false, off: [], perApp: false });
-/** the one level's "This session" (page memory) @type {'all' | 'bypass' | null} */
-let globalSession = null;
+/** the one level in page memory (until reload, or 1 hour) */
+let globalSession = /** @type {MemLevel | null} */ (null);
 const storedGlobal = () => readGlobalEntry(rawOf(TRUST_GLOBAL_KEY), clock());
 /** @param {{level?: string, until?: number, off?: string[], perApp?: boolean}} e */
 function writeGlobal(e) {
@@ -135,27 +143,27 @@ function bump() {
 	// a level that ran out (or a bad part) is dropped from storage; the rows and the switch stay
 	if (rawG !== null) writeGlobal(one);
 	globalTrust.set(
-		globalSession
-			? { level: globalSession, until: -1, session: true, off: one.off ?? [], perApp: one.perApp }
+		live(globalSession)
+			? { level: /** @type {MemLevel} */ (globalSession).level, until: /** @type {MemLevel} */ (globalSession).until, session: true, off: one.off ?? [], perApp: one.perApp }
 			: { level: one.level ?? 'ask', until: one.until ?? -1, session: false, off: one.off ?? [], perApp: one.perApp }
 	);
 	/** @type {TrustRow[]} */
 	const rows = [];
-	for (const [k, level] of sessionLevels) rows.push({ app: k.split('\n')[0], level, until: -1, session: true });
-	for (const [app, e] of Object.entries(all)) if (e.level && !sessionLevels.has(app)) rows.push({ app, level: e.level, until: /** @type {number} */ (e.until), session: false });
+	for (const [k, e] of sessionLevels) if (live(e)) rows.push({ app: k.split('\n')[0], level: e.level, until: e.until, session: true });
+	for (const [app, e] of Object.entries(all)) if (e.level && !live(sessionLevels.get(app))) rows.push({ app, level: e.level, until: /** @type {number} */ (e.until), session: false });
 	trustLevels.set(rows);
 	/** @type {Record<string, string[]>} */
 	const off = {};
 	for (const [app, e] of Object.entries(all)) if (e.off?.length) off[app] = e.off;
 	trustSafety.set(off);
 	assistantTrust.set(
-		assistantSession
-			? { level: assistantSession, until: -1, session: true, off: mine?.off ?? [] }
+		live(assistantSession)
+			? { level: /** @type {MemLevel} */ (assistantSession).level, until: /** @type {MemLevel} */ (assistantSession).until, session: true, off: mine?.off ?? [] }
 			: { level: mine?.level ?? 'ask', until: mine?.until ?? -1, session: false, off: mine?.off ?? [] }
 	);
 	if (expiryTimer) clearTimeout(expiryTimer);
 	expiryTimer = null;
-	const ends = [...Object.values(all), ...(mine ? [mine] : []), one].map((e) => (e.until && e.until > 0 ? e.until : Infinity));
+	const ends = [...Object.values(all), ...(mine ? [mine] : []), one, ...sessionLevels.values(), ...(assistantSession ? [assistantSession] : []), ...(globalSession ? [globalSession] : [])].map((e) => (e.until && e.until > 0 ? e.until : Infinity));
 	const next = Math.min(...ends);
 	if (Number.isFinite(next)) expiryTimer = setTimeout(bump, Math.min(2 ** 31 - 1, Math.max(250, next - clock() + 50)));
 }
@@ -168,8 +176,8 @@ function bump() {
 export function trustLevelOf(app, connection) {
 	if (!app) return 'ask';
 	if (!perAppOn()) return globalLevelOf();
-	const s = sessionLevels.get(sessionKey(app, connection));
-	if (isLevel(s)) return s;
+	const s = live(sessionLevels.get(sessionKey(app, connection)));
+	if (s) return s.level;
 	if (!namedTrustApp(app)) return 'ask';
 	return stored()[app]?.level ?? 'ask';
 }
@@ -195,8 +203,8 @@ export function setTrustLevel(app, level, duration, connection) {
 	const off = namedTrustApp(app) ? all[app]?.off : undefined;
 	if (namedTrustApp(app)) delete all[app];
 	if (level !== 'ask') {
-		const until = namedTrustApp(app) ? untilFor(duration, clock()) : -1;
-		if (until === -1) sessionLevels.set(key, level);
+		const until = namedTrustApp(app) ? plan(level, duration) : -1;
+		if (until !== 0) sessionLevels.set(key, { level, until });
 		else all[app] = { level, until };
 	}
 	if (off?.length) all[app] = { ...(all[app] ?? {}), off };
@@ -230,7 +238,7 @@ export function setTrustSafety(app, row, asks) {
 /** the Assistant's level now (fails closed: 'ask') @returns {'ask' | 'all' | 'bypass'} */
 export function assistantLevelOf() {
 	if (!perAppOn()) return globalLevelOf();
-	if (assistantSession) return assistantSession;
+	if (live(assistantSession)) return /** @type {MemLevel} */ (assistantSession).level;
 	return storedAssistant()?.level ?? 'ask';
 }
 /** the Assistant's Safety rows (no credits row: that question is never the Assistant's own) */
@@ -243,7 +251,7 @@ export function assistantSafetyOf() {
 
 /** the one level now (fails closed: 'ask') @returns {'ask' | 'all' | 'bypass'} */
 export function globalLevelOf() {
-	if (globalSession) return globalSession;
+	if (live(globalSession)) return /** @type {MemLevel} */ (globalSession).level;
 	return storedGlobal().level ?? 'ask';
 }
 /** the one level's Safety rows */
@@ -258,8 +266,8 @@ export function setGlobalLevel(level, duration) {
 	/** @type {{level?: string, until?: number, off?: string[], perApp?: boolean}} */
 	const next = { off: e.off, perApp: e.perApp };
 	if (level !== 'ask') {
-		const until = untilFor(duration, clock());
-		if (until === -1) globalSession = level;
+		const until = plan(level, duration);
+		if (until !== 0) globalSession = { level, until };
 		else Object.assign(next, { level, until });
 	}
 	writeGlobal(next);
@@ -292,8 +300,8 @@ export function setAssistantLevel(level, duration) {
 	/** @type {{level?: string, until?: number, off?: string[]}} */
 	const next = off?.length ? { off } : {};
 	if (level !== 'ask') {
-		const until = untilFor(duration, clock());
-		if (until === -1) assistantSession = level;
+		const until = plan(level, duration);
+		if (until !== 0) assistantSession = { level, until };
 		else Object.assign(next, { level, until });
 	}
 	writeAssistant(next);
@@ -313,6 +321,9 @@ export function setAssistantSafety(row, asks) {
 	bump();
 	return true;
 }
+
+/** owner mock v7: "Change in Settings" on the answer toast opens Permissions with the Safety fold open */
+export const trustSafetyFold = writable(false);
 
 /** the badge switch (Settings ▸ AI): shown unless turned off */
 export const trustBadgeShown = writable(readBadge());

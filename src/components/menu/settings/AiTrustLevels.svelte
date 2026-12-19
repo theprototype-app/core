@@ -23,6 +23,7 @@
 		setAssistantLevel,
 		setAssistantSafety,
 		globalTrust,
+		trustSafetyFold,
 		setGlobalLevel,
 		setGlobalSafety,
 		setPerApp
@@ -35,7 +36,8 @@
 	 *   setLevel: (l: string) => void, setDuration: (d: string) => void, setRow: (row: string, asks: boolean) => void}} Ai */
 
 	const LEVEL_OPTIONS = ['ask', 'all', 'bypass'].map((v) => ({ value: v, label: TRUST_WORDS.levels[/** @type {Level} */ (v)], title: TRUST_WORDS.levelSub[/** @type {Level} */ (v)] }));
-	const DURATION_OPTIONS = ['session', 'hour', 'always'].map((v) => ({ value: v, label: TRUST_WORDS.durations[/** @type {'session'|'hour'|'always'} */ (v)] }));
+	// Bypass only: 1 hour (the default) / Until reload / Permanent; Allow everything lasts until the tab closes
+	const DURATION_OPTIONS = ['hour', 'session', 'always'].map((v) => ({ value: v, label: TRUST_WORDS.durations[/** @type {'session'|'hour'|'always'} */ (v)] }));
 
 	/** the clock the time left reads (ticks while the card is open) */
 	let now = $state(Date.now());
@@ -45,10 +47,11 @@
 	/** the duration a row shows when it holds no level: what the person picked last, else this session @type {Record<string, string>} */
 	let picked = $state({});
 	/** @param {string} key @param {number} until @param {Level} level */
-	const durationOf = (key, until, level) => (level === 'ask' ? (picked[key] ?? 'session') : until === -1 ? 'session' : until === 0 ? 'always' : 'hour');
+	const durationOf = (key, until, level) => (level !== 'bypass' ? (picked[key] ?? 'hour') : until === -1 ? 'session' : until === 0 ? 'always' : 'hour');
 	/** @param {Ai} ai */
 	function wordsOf(ai) {
 		if (ai.level === 'ask') return TRUST_WORDS.levelSub.ask;
+		if (ai.level === 'all') return TRUST_WORDS.levelSub.all + ' Until you close this tab.';
 		const left = secondsLeft(ai.until, now);
 		const when = ai.until === -1 ? 'until this tab closes' : left === null ? 'permanently' : Math.max(1, Math.ceil(left / 60)) + ' min left';
 		return TRUST_WORDS.levelSub[ai.level] + ' ' + TRUST_WORDS.durations[/** @type {'session'|'hour'|'always'} */ (ai.duration)] + ', ' + when + '.';
@@ -145,10 +148,10 @@
 			<SettingRow id={'row-ai-trust-' + ai.key} label={ai.name} description={wordsOf(ai)}>
 				<div class="ai-trust-controls" data-ai-trust-app={ai.name}>
 					<Segmented id={'ai-trust-level-' + ai.key} label={ai.name + ' level'} options={LEVEL_OPTIONS} value={ai.level} onchange={(v) => ai.setLevel(v)} />
-					<Segmented id={'ai-trust-duration-' + ai.key} label={ai.name + ' for how long'} options={DURATION_OPTIONS} value={ai.duration} onchange={(v) => ai.setDuration(v)} />
+					{#if ai.level === 'bypass'}<Segmented id={'ai-trust-duration-' + ai.key} label={ai.name + ' for how long'} options={DURATION_OPTIONS} value={ai.duration} onchange={(v) => ai.setDuration(v)} />{/if}
 				</div>
 			</SettingRow>
-			<details class="ai-trust-safety" id={'ai-trust-safety-' + ai.key}>
+			<details class="ai-trust-safety" id={'ai-trust-safety-' + ai.key} open={$trustSafetyFold}>
 				<summary id={'ai-trust-safety-' + ai.key + '-summary'}>{TRUST_WORDS.safety.title}: {TRUST_WORDS.safety.summary}</summary>
 				<SettingRow id={'row-ai-trust-safety-' + ai.key + '-all'} label={TRUST_WORDS.safety.master} description={TRUST_WORDS.safety.masterSub}>
 					<Toggle id={'ai-trust-safety-' + ai.key + '-all'} label={ai.name + ': ' + TRUST_WORDS.safety.master} checked={master} onchange={(on) => ai.setRow('all', !on)} />

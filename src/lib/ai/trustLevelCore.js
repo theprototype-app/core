@@ -66,11 +66,12 @@ export const TRUST_WORDS = {
 	no: 'No',
 	levels: { ask: 'Ask', all: 'Allow everything', bypass: 'Bypass' },
 	levelSub: {
-		ask: 'Asks before each new kind of action, as before.',
-		all: 'Asks nothing, except before it removes or replaces work.',
-		bypass: 'Asks nothing, removing or replacing work too.'
+		ask: 'Asks before each new kind of action.',
+		all: 'Only asks before removing or replacing work.',
+		bypass: 'Never asks.'
 	},
-	durations: { session: 'This session', hour: '1 hour', always: 'Permanent' },
+	/** Bypass only (Allow everything lasts until the tab closes); 1 hour is the default */
+	durations: { hour: '1 hour', session: 'Until reload', always: 'Permanent' },
 	destructive: ['Clear the scene', 'Delete many things', 'Undo or restore a turn or version', 'Open a scene over unsaved work', 'Move files to Deleted'],
 	safety: {
 		title: 'Safety',
@@ -91,22 +92,25 @@ export const TRUST_WORDS = {
 		stillAsked: 'Still asked: Settings ▸ AI ▸ Safety.'
 	},
 	permissions: {
-		title: 'Permissions',
+		title: 'What AI apps may do without asking',
 		sub: 'How much every AI may do without asking: your Assistant and every connected AI app.',
 		everyAi: 'Every AI',
 		perApp: 'Set per connected app',
 		perAppSub: 'Off: the level above applies to every AI, your Assistant included. On: each AI gets its own level and Safety.',
 		assistantRow: 'Your Assistant'
 	},
-	/** the suggestion after "Allow everything" while one level covers every AI */
-	suggestAll: 'Every AI can now act without asking, except before it removes or replaces work, until this tab closes. You can also set Bypass in Settings ▸ AI ▸ Permissions: it asks nothing, removing or replacing work too, for 1 hour or permanently.',
 	assistant: { name: 'Assistant' },
-	/** @param {string} app */
-	badge: (app) => app + ': bypass',
-	badgeTip: 'Asks nothing, removing or replacing work too. Press to change it in Settings ▸ AI.',
-	/** @param {string} app */
-	suggest: (app) =>
-		app + ' can now act without asking, except before it removes or replaces work, until this tab closes. You can also set Bypass in Settings ▸ AI: it asks nothing, removing or replacing work too, for 1 hour or permanently.',
+	/** owner mock v7: the short toast after any answer to an AI question (what was chosen, how long), with a link */
+	answered: {
+		once: 'Allowed this one time.',
+		session: 'Allowed until you close this tab.',
+		always: 'Always allowed for this action. You can change it in Settings.',
+		everything: 'Allowed everything until you close this tab. It still asks before removing or replacing work.',
+		no: 'Not allowed. Nothing changed.',
+		link: 'Change in Settings'
+	},
+	badge: 'Bypass on',
+	badgeTip: 'An AI may act without asking. Press to change it in Settings ▸ AI.',
 	badgeSwitch: 'Show a badge while Bypass is on'
 };
 
@@ -185,7 +189,9 @@ export function cleanEntry(e, now, rows = SAFETY_ROWS) {
 	const until = /** @type {any} */ (e).until;
 	/** @type {{level?: 'all' | 'bypass', until?: number, off?: string[]}} */
 	const out = {};
-	if ((level === 'all' || level === 'bypass') && typeof until === 'number' && Number.isFinite(until) && until >= 0 && (until === 0 || until > now)) {
+	// owner mock v7: only a permanent Bypass is ever stored (Allow everything is this session; 1 hour and Until reload are
+	// page memory), so anything else in storage is not read
+	if (level === 'bypass' && until === 0) {
 		out.level = level;
 		out.until = until;
 	}

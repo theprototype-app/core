@@ -213,6 +213,7 @@ import { startMusicToolbox } from './lib/musicToolbox'
   // 31 K3: the game shell — the pause menu + its wiring
   // 92-int (claude:9 boot ruling): loaded the first time Play / Interact / the menu / a title wants it
   import CaptionOverlay from './components/play/CaptionOverlay.svelte' // 53 (A6): captions over a game
+  import { sectionCutRows } from '$lib/sectionCuts' // section-cut: the Play slider mounts only while a cut is open to players
   import PlayerColorFilter from './components/play/PlayerColorFilter.svelte' // 53 (A6): the colour-blind filter
   import FpsCounter from './components/hud/FpsCounter.svelte'
   import FlyModeHud from './components/hud/FlyModeHud.svelte' // 81 X5
@@ -737,6 +738,8 @@ import { startMusicToolbox } from './lib/musicToolbox'
   keep
 />
 <CaptionOverlay />
+<!-- section-cut: players slide the cuts their author left open (local view only) -->
+<Lazy load={() => import('./components/play/SectionCutSlider.svelte')} when={($isLocked === true || $editorMode === 'interact') && $sectionCutRows.some((r) => r.on && r.visitors)} />
 <PlayerColorFilter />
 <FpsCounter />
 <FlyModeHud />

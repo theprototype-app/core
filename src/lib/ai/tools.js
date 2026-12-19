@@ -782,6 +782,13 @@ function createOne(spec, extraTypes = /** @type {string[]} */ ([])) {
 		created = objectOf(uuid);
 		if (!created) return { error: 'camera creation failed' };
 		sendCreated(uuid, broadcast);
+	} else if (spec.kind === 'section_cut') {
+		// section-cut: the Add menu's own replicated command (sectionCutCore.js); its settings are update_objects
+		// set sectionCut.* afterwards
+		createGeometry('/create SectionCut', uuid);
+		created = objectOf(uuid);
+		if (!created) return { error: 'section cut creation failed' };
+		sendCreated(uuid, broadcast);
 	} else if (spec.kind === 'group') {
 		const name = (spec.name || 'Group').replace(/\s+/g, '_');
 		const command = '/group ' + name;

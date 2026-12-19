@@ -35,6 +35,7 @@ import { validPhotoRequest, validPhotoResult } from './photo/photoWire.js';
 import { validMeshPaint } from './meshPaintWire.js';
 // NET-02: which types the dispatcher applies (the registry imports nothing)
 import { dispatchedTypes, objectParamFields } from './wire/registry.js';
+import { isSectionCutRecord } from './sectionCutCore.js';
 
 /** @param {unknown} v */
 export function isUuid(v) {
@@ -430,6 +431,8 @@ const PARAM_SHAPES = {
 	pour: (d) => PARAM_SHAPES.water(d),
 	device: hasUuid,
 	camera: hasUuid,
+	// section-cut: three booleans, or null (removed); anything else is refused before the applier
+	sectionCut: (d) => isUuid(d.uuid) && isSectionCutRecord(d.sectionCut),
 	// 47 T1/T2: splat bytes are raw (ArrayBuffer / typed view) of exactly res² × 4, or null
 	terrainSplat: (d) => {
 		const res = d.res;

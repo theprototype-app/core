@@ -93,6 +93,11 @@ export const primitivesCatalog = [
 		]
 	},
 	{
+		// section-cut: a clipping plane through the scene (the marker carries userData.sectionCut)
+		group: 'Section cut',
+		items: [{ label: 'Section cut', command: '/create SectionCut' }]
+	},
+	{
 		group: 'Light',
 		items: [
 			{ label: 'Ambient', command: '/light ambient' },

@@ -16,7 +16,7 @@ hand, see its header); `gpu` `local` `software` `built` `built-also` `built-serv
 `lock.json`; `quarantine` has a check in `quarantine.json`; `host-skip:<platform>` and
 `host-only:<platform>` come from `battery-host-skip.json`. No tag: an ordinary battery suite.
 
-1480 suites.
+1481 suites.
 
 ## a11y (5)
 a11y-axe: THE AXE GATE. axe-core (via @axe-core/playwright) over...
@@ -1411,7 +1411,7 @@ wire-hardening [tier1]: ONE BAD MESSAGE USED TO KILL A CONNECTION
 wire-proto [optional]: A SESSION THAT CAN SAY NO: the protocol number in the...
 wire-uuids-shape: An `object` message's id list is one id string per glTF...
 
-## other (337)
+## other (338)
 activity-phone-stop [optional]: in the AI window's Activity tab on a phone, Stop all...
 advanced-mode [exclude]: advanced mode, System filter reveals module/env...
 agents-inbox-113 [optional setup:agent]: two agents in one session talk without files or polling
@@ -1664,6 +1664,7 @@ safari-smoke [host-only:darwin skip]: SAFARI SMOKE (mac-safari), the app in REAL
 sandbox-boundary: what code carried in a scene can reach, asked from INSIDE it
 scrub-undo [optional]: SCRUB FIELDS AND UNDO (the three bugs the 38 behaviour...
 search-menus [optional]: scrollable results, right-drag moves the box, input...
+section-cut: Add > Section cut, end to end
 selection-extras [exclude]: Ctrl+A select-all and the configurable double-click
 sequence-card [optional]: the Sequence card's four `wait` fields
 servo-65 [compat gpu optional]: joints that move to an angle, pistons that stop, two peers

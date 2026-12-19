@@ -219,6 +219,26 @@ function cameraBody(a) {
 	return merged;
 }
 
+/**
+ * section-cut: the body of a SECTION CUT marker — a thin 2 m square (the plane, local X and Y) with an
+ * arrow along +Z, the side the cut KEEPS (sectionCutCore.js). Centered on its origin, where the plane runs.
+ * @param {any} a scale (defaults to 1)
+ */
+function sectionCutBody(a) {
+	const scale = num(a, 1);
+	const sheet = new THREE.BoxGeometry(2 * scale, 2 * scale, 0.01 * scale);
+	const shaft = new THREE.CylinderGeometry(0.02 * scale, 0.02 * scale, 0.4 * scale, 8);
+	shaft.rotateX(Math.PI / 2);
+	shaft.translate(0, 0, 0.2 * scale);
+	const tip = new THREE.ConeGeometry(0.07 * scale, 0.16 * scale, 12);
+	tip.rotateX(Math.PI / 2);
+	tip.translate(0, 0, 0.48 * scale);
+	const parts = [sheet, shaft, tip].map((g) => (g.index ? g.toNonIndexed() : g));
+	const merged = mergeGeometries(parts, false) ?? sheet;
+	for (const g of [sheet, shaft, tip, ...parts]) if (g !== merged) g.dispose?.();
+	return merged;
+}
+
 // 85 G2/G4: a LATHE from a profile and an EXTRUDE from an outline, as PARAMS (userData.geometryParams),
 // so the `geometry` message, the 'geometry' history kind and the Inspector rows carry them like any
 // primitive's sizes. The points ride the params; `clean*` is the one gate (caps, finite numbers), run on
@@ -323,6 +343,7 @@ export const customGeometryBuilders = {
 	// both camera kinds share one body; the KIND lives in userData.camera
 	Camera: cameraBody,
 	CameraOrtho: cameraBody,
+	SectionCut: sectionCutBody, // section-cut: the marker; the settings live in userData.sectionCut
 	FluidTank: fluidTankGeometry, // 36-sim U2b (sim/fluidTank.js)
 	FluidEmitter: fluidEmitterGeometry, // 36-fb F23 (sim/fluidEmitterObject.js)
 	FlowPath: () => flowPathGeometry(FLOW_PATH_DEFAULTS), // 36-fb F24 (sim/flowPathObject.js)

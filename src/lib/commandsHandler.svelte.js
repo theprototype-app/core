@@ -18,6 +18,7 @@ import { dropPeerCursor } from '$lib/nodesHandler'
 import { dropPeerQuality } from '$lib/networkQuality'
 import { dropPeerClock } from '$lib/musicClock'
 import { applyRemoteDevice } from '$lib/audioDevices'
+import { applyRemoteSectionCut } from '$lib/sectionCuts' // section-cut
 import { sessionHost, dropPeerJoined, noteSnapshotAnswered } from '$lib/connectionState'
 import { acceptedLockRows, mergeLockRows, sortLockTable, stampRestoredRows } from '$lib/lockTrust'
 import { withObjectRevs, adoptObjectRevs, heldBeforeObject, dropMeshRev } from '$lib/meshGeoApply'; // Q10 part 2: mesh revision stamps ride `object`
@@ -1033,6 +1034,10 @@ const PARAM_APPLY = {
             else delete mesh.userData.camera;
             pokeScene(); // frustum viz + preview re-read
         }
+    },
+    sectionCut(data) {
+        // section-cut: userData.sectionCut holds a cut's {on, flip, visitors}; the runtime re-reads on the poke
+        applyRemoteSectionCut(data);
     },
     async terrainSplat(data) {
         // 47 T1/T2: terrain paint (splat bytes / layers) + scatter instances. DYNAMIC: the

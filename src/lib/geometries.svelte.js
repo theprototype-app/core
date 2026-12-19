@@ -134,6 +134,21 @@ export function createGeometry(command, uuid) {
             object.userData.shadow = false;
             object.castShadow = false;
         }
+        if (geometry === 'SectionCut') {
+            // section-cut: a SECTION CUT is this marker plus userData.sectionCut (sectionCutCore.js),
+            // the camera trick: it rides toJSON / GLTF extras, so peers, saves and undo need nothing new.
+            // Literal here for the same reason as the camera's (sectionCuts.js reaches history).
+            object.name = 'Section cut';
+            object.material.color.set('#e5484d');
+            object.material.transparent = true;
+            object.material.opacity = 0.25;
+            object.material.depthWrite = false;
+            object.material.side = THREE.DoubleSide;
+            object.userData.sectionCut = { on: true, flip: false, visitors: true };
+            object.userData.shadow = false;
+            object.castShadow = false;
+            object.receiveShadow = false;
+        }
         if (geometry === 'Sprite') {
             // 64-2d: a SPRITE = an unlit, alpha-tested plane + userData.sprite (sprite2d/spriteCore.js
             // documents the block). White, so the image shows its own colours; no shadow (a quad's

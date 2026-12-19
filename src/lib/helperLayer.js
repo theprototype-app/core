@@ -115,7 +115,8 @@ function hopMarkers(hidden) {
 	const group = get(objectsGroup);
 	if (!group?.traverse) return;
 	group.traverse((/** @type {any} */ node) => {
-		if (!node?.userData?.camera || !node.layers) return;
+		// section-cut: a cut's marker hides with the camera markers (Play, previews, a clean recording)
+		if (!(node?.userData?.camera || node?.userData?.sectionCut) || !node.layers) return;
 		if (hidden) {
 			node.layers.enable(HELPER_LAYER);
 			node.layers.disable(0);

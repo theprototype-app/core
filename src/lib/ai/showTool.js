@@ -1583,6 +1583,8 @@ export async function gateOwnKind(kind, tool, args, by, run, o = {}) {
 		prompt: o.prompt ?? 'Let ' + who.replace(/^An /, 'an ') + ' ' + KIND_WORDS[kind] + '?' + (o.tail ?? ''),
 		choices: [...(trustedApp(who) && !o.everyTime ? [{ label: 'Always', value: 'always' }] : []), { label: 'This time', value: 'session' }, { label: 'No', value: 'no', cancel: true }],
 		...(o.sub ? { sub: o.sub } : {}),
+		// an every-time question (Discard: the changes cannot be got back) is removing work: "Allow everything" still asks it
+		...(o.everyTime ? { destructive: true } : {}),
 		apply: async (value) => {
 			if (!o.everyTime) {
 				if (value === 'always') setAlways(kind, true, who);

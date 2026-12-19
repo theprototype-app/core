@@ -165,6 +165,14 @@ describe('trust level: never from a file, a tool or a peer', () => {
 		walk(root);
 		expect(hits.sort()).toEqual(['components/menu/settings/AiTrustLevels.svelte', 'lib/ai/trustLevel.js', 'lib/ai/trustToast.js']);
 	});
+	it('an every-time question (Discard) is marked as removing work, so Allow everything still asks it', () => {
+		const show = fs.readFileSync(path.resolve(__dirname, '../../src/lib/ai/showTool.js'), 'utf8');
+		expect(show).toMatch(/o\.everyTime \? \{ destructive: true \} : \{\}/);
+		// the rule the mark feeds: unmarked, a show question is answered by Allow everything; marked, it is asked
+		expect(decide('all', { tool: 'show' })).toBe('go');
+		expect(decide('all', { tool: 'show', destructive: true })).toBe('ask');
+		expect(decide('bypass', { tool: 'show', destructive: true })).toBe('go');
+	});
 	it('no wire row carries a level', () => {
 		const wire = fs.readFileSync(path.resolve(__dirname, '../../src/lib/wireValidate.js'), 'utf8');
 		expect(wire).not.toMatch(/trust-?level|bypass/i);

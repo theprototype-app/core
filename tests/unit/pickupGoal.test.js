@@ -7,10 +7,11 @@ import spec from '../../src/lib/kit/pickups.spec.js';
 function world() {
 	const local = {};
 	let slice = pickups.initial();
+	/** @type {any[]} */
 	const requests = [];
-	const ctx = { local, slice: () => slice, now: () => 100000, read: () => null, from: 'p1', on: () => () => {}, request: (op, args) => requests.push([op, args]) };
+	const ctx = { local, slice: () => slice, now: () => 100000, read: () => null, from: 'p1', on: () => () => {}, request: (/** @type {any} */ op, /** @type {any} */ args) => requests.push([op, args]) };
 	const api = pickups.make(ctx);
-	const take = (id) => {
+	const take = (/** @type {string} */ id) => {
 		const r = pickups.ops.collect(slice, [id, 1, 0, ''], ctx);
 		if (r.slice) slice = r.slice;
 		return (r.events ?? []).map((e) => e[0]);
@@ -20,8 +21,8 @@ function world() {
 
 describe('goal pickup', () => {
 	it('the spec offers the option and the event', () => {
-		const collect = spec.calls.find((c) => c.name === 'collect');
-		expect(collect.nodeArgs.find((a) => a.key === 'goal')).toMatchObject({ type: 'boolean', default: false, label: 'Goal pickup' });
+		const collect = /** @type {any} */ (spec.calls.find((c) => c.name === 'collect'));
+		expect(collect.nodeArgs.find((/** @type {any} */ a) => a.key === 'goal')).toMatchObject({ type: 'boolean', default: false, label: 'Goal pickup' });
 		expect(spec.calls.find((c) => c.name === 'goalCollected')).toMatchObject({ kind: 'event', label: 'On goal pickup taken' });
 		for (const c of spec.calls) expect(c.doc ?? '').not.toMatch(/\u2014/);
 	});

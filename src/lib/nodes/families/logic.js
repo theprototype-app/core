@@ -7,7 +7,6 @@ import { BEHAVIOUR_STARTER } from '../../behaviours/starter.js';
 import { evalPulseWindow } from '../evalShared.js'; // gaps-logic-nodes: On Enter Area's pulse window
 import { CORE_NODE_VERSIONS } from '../nodeVersions.js'; // 2.0: per-node versions (the steps live there, a leaf)
 
-/** @type {import('../registry.js').NodeFamily} */
 /**
  * Proximity's reading, shared with On Enter Area: is `a` (or the graph's own object) within `radius` of the
  * player's body or of `b`.
@@ -27,6 +26,7 @@ function insideRadius(node, { input, d, ctx }, rt) {
 	return pa && pb ? pa.distanceTo(pb) <= rt.num(d.radius ?? 3) : false;
 }
 
+/** @type {import('../registry.js').NodeFamily} */
 export default {
 	group: 'Logic',
 	nodes: [

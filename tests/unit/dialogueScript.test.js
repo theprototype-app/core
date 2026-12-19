@@ -103,6 +103,7 @@ describe('gaps-logic-nodes: [if] conditions', () => {
 		expect(parseWhen('mood = happy')).toEqual({ name: 'mood', op: 'eq', value: 'happy' });
 		expect(parseWhen('has key')).toEqual({ name: 'has key', op: 'on', value: 0 });
 		expect(parseWhen('not helping')).toEqual({ name: 'helping', op: 'off', value: 0 });
+		/** @type {string[]} */
 		const errors = [];
 		expect(parseWhen('mood > happy', errors)).toBe(null);
 		expect(parseWhen('x =', errors)).toBe(null);
@@ -110,7 +111,7 @@ describe('gaps-logic-nodes: [if] conditions', () => {
 		expect(errors).toHaveLength(3);
 	});
 	test('whenHolds: a variable never set reads as 0 / off', () => {
-		const h = (body, v) => whenHolds(parseWhen(body), v);
+		const h = (/** @type {string} */ body, /** @type {any} */ v) => whenHolds(parseWhen(body) ?? undefined, v);
 		expect(h('bread = 1', 1)).toBe(true);
 		expect(h('bread = 1', '1')).toBe(true);
 		expect(h('bread = 1', undefined)).toBe(false);
@@ -146,12 +147,13 @@ Aldric: Enjoy!`);
 		expect(top[3]).toEqual({ kind: 'goto', to: 'end', when: poor });
 		expect(top[4]).toMatchObject({ kind: 'set', when: { name: 'met', op: 'off' } });
 		expect(top[5].when).toBeUndefined();
-		expect(top[5].choices[0]).toMatchObject({ text: 'Buy', goto: 'thanks', when: { name: 'gold', op: 'gte', value: 2 } });
-		expect(top[5].choices[1].when).toBeUndefined();
+		const last = /** @type {any} */ (top[5]);
+		expect(last.choices[0]).toMatchObject({ text: 'Buy', goto: 'thanks', when: { name: 'gold', op: 'gte', value: 2 } });
+		expect(last.choices[1].when).toBeUndefined();
 	});
 	test('an [if] that cannot be read leaves its line out and says so; a second [if] is reported', () => {
 		const p = parseScript('[if mood > happy] A: hidden\nA: shown\n[if a = 1] [if b = 2] A: one');
-		expect(p.sections[''].map((s) => s.text)).toEqual(['shown', 'one']);
+		expect(p.sections[''].map((/** @type {any} */ s) => s.text)).toEqual(['shown', 'one']);
 		expect(p.errors.join(' | ')).toMatch(/compares text with = or != only/);
 		expect(p.errors.join(' | ')).toMatch(/one \[if\]/);
 	});

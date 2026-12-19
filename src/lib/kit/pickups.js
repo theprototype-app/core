@@ -70,10 +70,10 @@ export default {
 			const also = [];
 			if (grants.score) also.push(['score', 'add', [grants.score, by]]);
 			if (num(grants.time, 0) > 0) also.push(['round', 'extend', [num(grants.time, 0)]]);
-			/** @type {[string, any][]} */
 			// gaps-logic-nodes: a GOAL pickup (the flag at the end, the key) has its own event and stands outside
 			// "all pickups taken", so it can share a scene with the coins
 			const goal = reg?.goal === true;
+			/** @type {[string, any][]} */
 			const events = [[goal ? 'goalCollected' : 'collected', { id, by, grants }]];
 			const registered = [...(ctx.local.registry?.entries() ?? [])].filter(([, r]) => r?.goal !== true).map(([k]) => k);
 			if (!goal && registered.length && registered.every((k) => !availableAt(taken[k], now))) events.push(['allCollected', { count: registered.length }]);

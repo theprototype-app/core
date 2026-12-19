@@ -36,13 +36,15 @@ export function normalizeShareScope(v) {
  *   inScope — the host's current share scope shows it to this peer, or it is the current version of one
  *             of the project's scenes and the scope lets those travel (`projectScenesTravel`).
  * Absent facts are false, so what nothing vouches for is refused.
- * @param {{shared?: boolean, inScene?: boolean, sceneOpen?: boolean, inScope?: boolean, projectOnly?: boolean, inProject?: boolean}} facts
+ * @param {{shared?: boolean, inScene?: boolean, sceneOpen?: boolean, inScope?: boolean, projectOnly?: boolean, inProject?: boolean, guest?: boolean, elsewhere?: boolean, handShared?: boolean}} facts
  */
 export function assetAnswerable(facts) {
 	// "This project": the ONLY yes is a project record holding the hash. A hand share, the open scene or a
 	// project scene elsewhere in the Library never widens it (a same-hash Library record is the same bytes;
 	// its name and folder never travel)
-	if (facts?.projectOnly) return !!facts.inProject;
+	// It travels to the guests we host and sent the volume to; under "Only people in that scene" a guest in
+	// another scene gets only a project file somebody shared by hand
+	if (facts?.projectOnly) return !!facts.inProject && !!facts.guest && (!facts.elsewhere || !!facts.handShared);
 	return !!(facts?.shared || facts?.inScope || (facts?.inScene && facts?.sceneOpen));
 }
 

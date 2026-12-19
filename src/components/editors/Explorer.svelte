@@ -7686,7 +7686,7 @@
 								class="min-w-0 flex-1 truncate rounded px-1.5 py-1 text-left {volScope?.volumeId === vol.id
 									? 'ex-tree-on'
 									: 'text-text-2 hover:bg-surface-hover'}"
-								title={vol.name + ': read-only. Showing: ' + ((SHARE_SCOPE_LABELS as any)[vol.scope] ?? vol.scope) + ' (' + plural(vol.items.length, 'file') + ', ' + formatBytes(vol.items.reduce((n: number, i: any) => n + (i.size || 0), 0)) + '). Nothing is downloaded until you open or copy a file.'}
+								title={vol.name + (vol.project ? ' (' + vol.host + "'s session)" : '') + ': read-only. Showing: ' + ((SHARE_SCOPE_LABELS as any)[vol.scope] ?? vol.scope) + ' (' + plural(vol.items.length, 'file') + ', ' + formatBytes(vol.items.reduce((n: number, i: any) => n + (i.size || 0), 0)) + '). Nothing is downloaded until you open or copy a file.'}
 								ondragover={(e) => dragOverInto(e, volumeKey(vol.id))}
 								ondragleave={() => (dropFolder = null)}
 								ondrop={(e) => dropInto(e, volumeKey(vol.id))}

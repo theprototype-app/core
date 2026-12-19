@@ -21,24 +21,30 @@ import { sessionHost } from './connectionState';
 import { explorerFolders, explorerItems, createFolder, addItemFromBytes, itemBlob, itemByHash, registerLandingFolder } from './explorer';
 import { setShareScope, shareScope } from './shareScope';
 import { sessionProjectRecord, setSessionProjectRecord, activeSessionProject } from './sessionProjectState';
-import { projectRoot, projectHashSet, missingSceneHashes, projectNameForScene, projectName, shouldAskMakeProject, markAsked, resumesProject } from './sessionProjectCore.js';
+import { projectRoot, projectHashSet, projectNameForScene, projectName, shouldAskMakeProject, markAsked, resumesProject, fallbackShareScope, sweepPlan } from './sessionProjectCore.js';
 import { currentLevel, levelItems } from './levels';
 import { sceneAssets } from './sceneAssets';
 import { REJOIN_WINDOW_MS } from './rejoin';
 
 /** The hashes the open scene stands on: its own file and everything it references. */
 export function sceneHashesNow() {
+	const out = sceneFileHashes();
+	for (const entry of get(sceneAssets)) if (entry?.hash) out.add(String(entry.hash));
+	return out;
+}
+
+/** The open scene's own file (the host's document, whoever edited it): the pointer and the named file's CURRENT
+ * version, found by name when the pointer is a loose/adopted one. */
+function sceneFileHashes() {
 	/** @type {Set<string>} */
 	const out = new Set();
 	/** @type {any} */
 	const at = get(currentLevel);
 	if (at?.hash) out.add(String(at.hash));
-	// a named scene's CURRENT file, found by name when the pointer is a loose/adopted one
 	if (at?.name) {
 		const file = levelItems().find((i) => String(i.name).replace(/\.tpscene$/i, '') === at.name);
 		if (file) out.add(file.hash);
 	}
-	for (const entry of get(sceneAssets)) if (entry?.hash) out.add(String(entry.hash));
 	return out;
 }
 
@@ -64,19 +70,83 @@ let sweepOn = false;
 /** @type {Promise<void>} */
 let sweeping = Promise.resolve();
 
-/** Copy the files the open scene uses and the project lacks into the project (serialised, quiet). */
+/** The scene's files when this room's first guest arrived: the host's own, before any guest could edit the
+ * scene. Only these (and the scene's own file) are copied into the project without a question. @type {{room: string, hashes: Set<string>} | null} */
+let beforeGuests = null;
+/** this project's files the host already answered about (copied or Not now) @type {{id: string, hashes: Set<string>}} */
+let answered = { id: '', hashes: new Set() };
+/** the hashes the open "copy into the project?" question covers @type {Set<string>} */
+const asking = new Set();
+
+/** Is any peer linked right now? */
+function linkedNow() {
+	/** @type {any} */
+	const p = get(peers);
+	return Object.values(p?.connections ?? {}).some((/** @type {any} */ c) => !!c?.open);
+}
+
+/** The scene's files the host vouches for without a question: the scene's own file and the files from before
+ * the guests came, or the whole scene while nobody is linked (every edit is the host's own then). */
+function hostVouched() {
+	const room = myRoom();
+	if (!linkedNow() && !(beforeGuests && beforeGuests.room === room)) return sceneHashesNow();
+	const out = sceneFileHashes();
+	if (beforeGuests && beforeGuests.room === room) for (const h of beforeGuests.hashes) out.add(h);
+	return out;
+}
+
+/**
+ * Bring the files the open scene uses and the project lacks into the project (serialised). A file of the scene
+ * from before the guests came is copied quietly; any other (a guest can point a sound or the music at any hash)
+ * is copied only when the HOST says so: "The scene now uses ... Copy into the project?". Sharing stays the
+ * host's choice.
+ */
 function sweepScene() {
 	sweeping = sweeping.then(async () => {
 		const act = get(activeSessionProject);
 		if (!act || get(shareScope) !== 'thisProject') return;
 		const root = rootIdOf(act.id);
 		if (!root) return;
+		if (answered.id !== act.id) answered = { id: act.id, hashes: new Set() };
 		const have = projectHashSet({ folders: get(explorerFolders), items: get(explorerItems), projectId: act.id });
-		for (const hash of missingSceneHashes(sceneHashesNow(), have)) {
-			await copyIntoProject(hash, root);
-		}
+		const plan = sweepPlan({ scene: sceneHashesNow(), have, vouched: hostVouched(), answered: answered.hashes, asking, held: (h) => !!itemByHash(h) });
+		for (const hash of plan.copy) await copyIntoProject(hash, root);
+		if (plan.ask.length) askToCopy(act, plan.ask);
 	});
 	return sweeping;
+}
+
+/** The host's question for files the scene started using during the session. @param {{id: string, name: string}} act @param {string[]} hashes */
+function askToCopy(act, hashes) {
+	const fresh = !asking.size;
+	for (const h of hashes) asking.add(h);
+	if (!fresh) return; // the open question covers them (its buttons read `asking`)
+	/** @type {any} */
+	const first = itemByHash(hashes[0]);
+	const what = hashes.length === 1 ? '"' + String(first?.name ?? 'a file').slice(0, 60) + '"' : hashes.length + ' files';
+	const settle = (/** @type {boolean} */ yes) => {
+		const list = [...asking];
+		asking.clear();
+		if (answered.id !== act.id) answered = { id: act.id, hashes: new Set() };
+		for (const h of list) answered.hashes.add(h);
+		if (!yes) return;
+		sweeping = sweeping.then(async () => {
+			const now = get(activeSessionProject);
+			const root = now?.id === act.id ? rootIdOf(act.id) : null;
+			if (!root) return;
+			const have = projectHashSet({ folders: get(explorerFolders), items: get(explorerItems), projectId: act.id });
+			const scene = sceneHashesNow();
+			for (const h of list) if (scene.has(h) && !have.has(h)) await copyIntoProject(h, root);
+		});
+	};
+	showToast(
+		'The scene now uses ' + what + ' from your Library. Copy into "' + act.name + '" so guests get it?',
+		[
+			{ label: 'Copy into project', action: () => settle(true) },
+			{ label: 'Not now', action: () => settle(false) }
+		],
+		{ keep: true }
+	);
 }
 
 /** One file, by hash, copied into a project folder (a new record, same bytes). @param {string} hash @param {string} folderId */
@@ -107,9 +177,11 @@ function activate(rec) {
 		const act = get(activeSessionProject);
 		return act ? rootIdOf(act.id) : null;
 	});
-	setShareScope('thisProject');
 	const prev = get(sessionProjectRecord);
-	setSessionProjectRecord({ ...(prev ?? {}), id: rec.id, name: rec.name, room: myRoom(), at: Date.now(), off: false });
+	// the scope the host had chosen before, handed back when the project stops (fallbackShareScope)
+	const was = get(shareScope);
+	setShareScope('thisProject');
+	setSessionProjectRecord({ ...(prev ?? {}), id: rec.id, name: rec.name, room: myRoom(), at: Date.now(), off: false, ...(was !== 'thisProject' ? { prev: was } : {}) });
 	if (!sweepOn) {
 		sweepOn = true;
 		for (const s of [sceneAssets, currentLevel]) /** @type {any} */ (s).subscribe(() => void sweepScene());
@@ -124,7 +196,8 @@ export function deactivateSessionProject() {
 	if (!get(activeSessionProject)) return;
 	activeSessionProject.set(null);
 	registerLandingFolder(null);
-	if (get(shareScope) === 'thisProject') setShareScope('scene');
+	// never wider than the host chose: the scope from before the project, else nothing
+	if (get(shareScope) === 'thisProject') setShareScope(fallbackShareScope(get(sessionProjectRecord)));
 }
 
 /**
@@ -141,7 +214,10 @@ export async function makeSessionProject(name) {
 		showToast('Could not make the project: that name is not allowed');
 		return null;
 	}
-	for (const hash of sceneHashesNow()) await copyIntoProject(hash, folder.id);
+	// the scene's files from before the guests came (the scene's own file always); anything a guest pointed the
+	// scene at since is asked about by the sweep, never copied on its own
+	const vouched = hostVouched();
+	for (const hash of sceneHashesNow()) if (vouched.has(hash)) await copyIntoProject(hash, folder.id);
 	activate({ id, name: label });
 	showToast('Working in "' + label + '". Guests see only its files');
 	return { id, name: label };
@@ -154,11 +230,11 @@ export function useRememberedProject() {
 	return true;
 }
 
-/** WORK IN the Library (today's behaviour): no project, the scope back to the default. */
+/** WORK IN the Library (today's behaviour): no project, the scope back to the one from before the project. */
 export function workInLibrary() {
 	const was = !!get(activeSessionProject);
 	deactivateSessionProject();
-	if (was || get(shareScope) === 'thisProject') setShareScope('scene');
+	if (was || get(shareScope) === 'thisProject') setShareScope(fallbackShareScope(get(sessionProjectRecord)));
 	const rec = get(sessionProjectRecord);
 	if (rec?.id) setSessionProjectRecord({ ...rec, off: true });
 }
@@ -177,6 +253,8 @@ export function sessionGuestJoined(peerId, guestsBefore) {
 	clearTimeout(endTimer);
 	endTimer = null;
 	const room = myRoom();
+	// the scene as the host left it before this room's first guest: what Make project and the sweep copy quietly
+	if (!guestsBefore && beforeGuests?.room !== room) beforeGuests = { room, hashes: sceneHashesNow() };
 	const rec = get(sessionProjectRecord);
 	// a reload inside the rejoin window (same room), or the next day: Connect's remembered project, mounted
 	// again, no question (unless the host picked "Work in: Library")
@@ -185,8 +263,9 @@ export function sessionGuestJoined(peerId, guestsBefore) {
 		return;
 	}
 	if (get(activeSessionProject)) return;
-	// "This project" with no project working (a project from an older session): today's default until asked
-	if (get(shareScope) === 'thisProject') setShareScope('scene');
+	// "This project" with no project working (a project from an older session): the scope from before the
+	// project, else nothing, until the host picks (never the wider default)
+	if (get(shareScope) === 'thisProject') setShareScope(fallbackShareScope(rec));
 	if (!shouldAskMakeProject({ room, guestsBefore, record: rec })) return;
 	setSessionProjectRecord(markAsked(rec, room));
 	showToast(

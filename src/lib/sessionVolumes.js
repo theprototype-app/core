@@ -39,7 +39,7 @@ import { currentLevel, levelItems } from './levels';
 import { amPrivate, peerScenes, sameRoomOrUnknown } from './peerScenes';
 import { sceneFilesRoomOnly, sceneFilesScope } from './sceneFilesScope';
 import { activeSessionProject, activeProjectId } from './sessionProjectState';
-import { projectHashSet, cleanVolumeProject, awayLabel, projectRoot, projectName } from './sessionProjectCore.js';
+import { cleanVolumeProject, awayLabel, projectRoot, projectName, inProjectFolder, projectVolumeName, freeRootName, neverShared, returnsAs } from './sessionProjectCore.js';
 import { sceneHashesNow, sessionGuestJoined } from './sessionProject';
 // session projects P1: the runtime rides this lazy chunk (Connect's Work in and the suites reach it here)
 export { makeSessionProject, useRememberedProject, workInLibrary, sessionProjectDebug, deactivateSessionProject } from './sessionProject';
@@ -163,7 +163,31 @@ export function currentProjection() {
 /** What one guest may see: the current scene's files belong to its room, so a guest standing elsewhere
  * sees none (Project and Whole library are the host's own wider choice). @param {string} peerId @param {any} [proj] */
 function projectionFor(peerId, proj = currentProjection()) {
+	if (get(shareScope) === 'thisProject' && sceneFilesRoomOnly() && !sameRoomOrUnknown(peerId)) return handSharedOnly(proj);
 	return get(shareScope) === 'scene' && !sameRoomOrUnknown(peerId) ? { folders: [], items: [] } : proj;
+}
+
+/** The working project's Library records (the volume's items, as records with their share marks). */
+function projectRecords() {
+	const id = activeProjectId();
+	if (!id) return [];
+	const folders = get(explorerFolders);
+	return get(explorerItems).filter((i) => i?.hash && inProjectFolder(folders, id, i.folderId));
+}
+
+/** "This project" for a guest in another scene under "Only people in that scene": the project files somebody
+ * shared by hand, and only the folders that hold them. @param {{folders: any[], items: any[]}} proj */
+function handSharedOnly(proj) {
+	const byId = new Map(get(explorerItems).map((i) => [i.id, i]));
+	const items = proj.items.filter((r) => {
+		const rec = byId.get(r.id);
+		return !!rec && fileSharedFor([rec], [], r.hash, true);
+	});
+	const fById = new Map(proj.folders.map((f) => [f.id, f]));
+	/** @type {Set<string>} */
+	const keep = new Set();
+	for (const r of items) for (let at = r.folderId, n = 0; at && n < 64 && !keep.has(at); n++, at = fById.get(at)?.parentId ?? null) keep.add(at);
+	return { folders: proj.folders.filter((f) => keep.has(f.id)), items };
 }
 
 /** A dial of ours still waiting for that peer's answer: that peer may become our host, never our guest. @param {string} peerId */
@@ -330,7 +354,7 @@ function readSceneWords() {
 
 /** What the current settings say about one peer and one file, for `assetAnswerable`.
  * @param {string} from @param {string} hash @param {number} [wordsAge] how old the scene's words may be
- * @returns {{shared?: boolean, inScene?: boolean, sceneOpen?: boolean, inScope?: boolean, projectOnly?: boolean, inProject?: boolean}} */
+ * @returns {{shared?: boolean, inScene?: boolean, sceneOpen?: boolean, inScope?: boolean, projectOnly?: boolean, inProject?: boolean, guest?: boolean, elsewhere?: boolean, handShared?: boolean}} */
 function assetFacts(from, hash, wordsAge = SCENE_WORDS_MS) {
 	/** @type {any} */
 	const doc = get(projectManifest);
@@ -339,11 +363,16 @@ function assetFacts(from, hash, wordsAge = SCENE_WORDS_MS) {
 	// only when somebody shared it BY HAND, and the open scene's files are not offered at all
 	const elsewhere = sceneFilesRoomOnly() && !sameRoomOrUnknown(from);
 	// "This project": a project record holding the hash is the only yes (sessionVolumeCore.assetAnswerable)
+	// The project travels to the guests we host and sent it to; under "Only people in that scene" a guest
+	// standing in another scene gets only a project file somebody shared by hand (as everywhere else)
 	if (projectOnly()) {
-		const id = activeProjectId();
+		const held = amPrivate() ? [] : projectRecords().filter((i) => i.hash === hash);
 		return {
 			projectOnly: true,
-			inProject: !!id && !amPrivate() && projectHashSet({ folders: get(explorerFolders), items: get(explorerItems), projectId: id }).has(hash)
+			inProject: held.length > 0,
+			guest: hostOf(from) && sentTo.has(from),
+			elsewhere,
+			handShared: fileSharedFor(held, [], hash, true)
 		};
 	}
 	return {
@@ -452,9 +481,10 @@ export { sessionVolumes, sessionVolumeById, isSessionVolumeId };
 function applyVolumeIndex(from, data) {
 	const id = sessionVolumeId(from);
 	const project = cleanVolumeProject(data.project);
-	// session projects P1: the same project's volume left greyed when its host went away comes back as this one
+	// session projects P1: the same project's volume left greyed when its host went away comes back as this one,
+	// only from that same host (another peer naming the project's id never clears it)
 	if (project)
-		sessionVolumes.update((list) => list.filter((v) => !(v.away && v.project?.id === project.id && v.id !== id)));
+		sessionVolumes.update((list) => list.filter((v) => !returnsAs(v, project, id, from)));
 	const prior = sessionVolumeById(id);
 	const thumbs = new Map((prior?.items ?? []).map((i) => [i.hash, i.thumbnail]));
 	const host = String(data.host || nameOf(from)).slice(0, 60);
@@ -462,8 +492,11 @@ function applyVolumeIndex(from, data) {
 	const vol = {
 		id,
 		peerId: from,
-		// a project's volume is called by the project's name only ("Castle"); otherwise "<HOST>'s session"
-		name: project ? project.name : sessionVolumeName(host),
+		// a project's volume is called by the project's name ("Castle"), unless that name would pass for a Library
+		// root, a session or another volume (then the host's session follows it); otherwise "<HOST>'s session"
+		name: project
+			? projectVolumeName(project.name, host, get(sessionVolumes).filter((v) => v.id !== id).map((v) => v.name))
+			: sessionVolumeName(host),
 		host,
 		...(project ? { project } : {}),
 		scope: normalizeShareScope(data.scope),
@@ -631,6 +664,9 @@ export function cancelSessionPull(volumeId, itemId) {
 	return cancelPull(hash);
 }
 
+/** project id -> the private Library folder made this visit for copies from that project's volume @type {Map<string, string>} */
+const copyFolders = new Map();
+
 /**
  * The Library folder for a volume folder path, made under `into` where missing. The copy keeps the
  * host's folder NAMES; it never reuses the host's folder ids (that would be merging libraries).
@@ -647,11 +683,18 @@ function libraryFolderFor(vol, volFolderId, into) {
 		at = f.parentId;
 	}
 	let parent = into;
-	// session projects P1: a copy from a project's volume goes into a Library folder named after the project
+	// session projects P1: a copy from a project's volume goes into a NEW private Library folder named after the
+	// project ("Castle (2)" when the name is taken), never one of ours that already exists (it could be shared,
+	// or our own project). Copies of the same project in this visit share the folder made for them
 	if (parent == null && vol.project) {
-		const pname = vol.project.name;
-		const held = get(explorerFolders).find((f) => (f.parentId ?? null) === null && f.name === pname);
-		parent = held?.id ?? createFolder(pname, null)?.id ?? null;
+		const made = copyFolders.get(vol.project.id);
+		const live = made ? get(explorerFolders).find((f) => f.id === made) : null;
+		if (live && (live.parentId ?? null) === null && !(/** @type {any} */ (live).project) && neverShared(live)) parent = live.id;
+		else {
+			const folder = createFolder(freeRootName(get(explorerFolders), projectName(vol.project.name)), null);
+			if (folder) copyFolders.set(vol.project.id, folder.id);
+			parent = folder?.id ?? null;
+		}
 	}
 	for (const name of chain) {
 		const held = get(explorerFolders).find((f) => (f.parentId ?? null) === parent && f.name === name);

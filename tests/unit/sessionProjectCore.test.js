@@ -18,7 +18,15 @@ import {
 	resumesProject,
 	hostAway,
 	awayLabel,
-	cleanVolumeProject
+	cleanVolumeProject,
+	projectOfFolder,
+	peerPlacementAllowed,
+	neverShared,
+	fallbackShareScope,
+	projectVolumeName,
+	freeRootName,
+	returnsAs,
+	sweepPlan
 } from '../../src/lib/sessionProjectCore.js';
 import { volumeProjection, assetAnswerable, normalizeShareScope, projectScenesTravel, SHARE_SCOPE_LABELS } from '../../src/lib/sessionVolumeCore.js';
 
@@ -107,7 +115,7 @@ describe('"This project" scope', () => {
 	});
 	it('assetAnswerable: only a project record says yes', () => {
 		expect(assetAnswerable({ projectOnly: true, shared: true, inScene: true, sceneOpen: true, inScope: true })).toBe(false);
-		expect(assetAnswerable({ projectOnly: true, inProject: true })).toBe(true);
+		expect(assetAnswerable({ projectOnly: true, inProject: true, guest: true })).toBe(true);
 		// the other scopes keep 2.3.0's rule
 		expect(assetAnswerable({ shared: true })).toBe(true);
 	});
@@ -171,5 +179,96 @@ describe('first join, Work in, rejoin', () => {
 		expect(cleanVolumeProject({ id: PID, name: 'Castle', extra: 'x' })).toEqual({ id: PID, name: 'Castle' });
 		expect(cleanVolumeProject({ id: 'bad:id', name: 'Castle' })).toBe(null);
 		expect(cleanVolumeProject({ id: PID })).toBe(null);
+	});
+});
+
+describe('sharing placement checks (fix lane)', () => {
+	it('a peer row never puts a record into a project it is not already inside', () => {
+		const { folders } = lib();
+		expect(projectOfFolder(folders, 'deep')).toBe(PID);
+		expect(projectOfFolder(folders, 'misc')).toBe('');
+		expect(projectOfFolder(folders, null)).toBe('');
+		// a Library-root file or a private folder moved into the project: refused
+		expect(peerPlacementAllowed(folders, null, 'tex')).toBe(false);
+		expect(peerPlacementAllowed(folders, 'misc', 'root')).toBe(false);
+		// another project's folder into this one: refused
+		expect(peerPlacementAllowed(folders, 'other', 'deep')).toBe(false);
+		// inside the same project, out of it, or anywhere outside projects: the row's
+		expect(peerPlacementAllowed(folders, 'tex', 'deep')).toBe(true);
+		expect(peerPlacementAllowed(folders, 'tex', null)).toBe(true);
+		expect(peerPlacementAllowed(folders, null, 'misc')).toBe(true);
+		// a second folder with the same stamp makes no project root, so nothing is inside one
+		const twin = [...folders, { id: 'fake', name: 'x', parentId: null, project: PID }];
+		expect(projectOfFolder(twin, 'deep')).toBe('');
+	});
+	it('a record nobody shared is not a peer row\'s to move, mark or rewrite', () => {
+		expect(neverShared({ id: 'a' })).toBe(true);
+		expect(neverShared({ id: 'a', share: 'no' })).toBe(true);
+		expect(neverShared({ id: 'a', share: 'peer' })).toBe(false);
+		expect(neverShared({ id: 'a', share: 'mine' })).toBe(false);
+		expect(neverShared({ id: 'a', wasShared: true })).toBe(false);
+		expect(neverShared({ id: 'a', sharedBy: { id: 'p' } })).toBe(false);
+		expect(neverShared(null)).toBe(false);
+	});
+});
+
+describe('project scope keeps the host\'s choices (fix lane)', () => {
+	it('"This project" with no project falls back to the scope from before, else nothing', () => {
+		expect(fallbackShareScope(null)).toBe('none');
+		expect(fallbackShareScope({ id: PID })).toBe('none');
+		expect(fallbackShareScope({ prev: 'scene' })).toBe('scene');
+		expect(fallbackShareScope({ prev: 'library' })).toBe('library');
+		expect(fallbackShareScope({ prev: 'thisProject' })).toBe('none');
+		expect(fallbackShareScope({ prev: 'everything' })).toBe('none');
+		expect(cleanRecord({ id: PID, name: 'C', prev: 'scene' }).prev).toBe('scene');
+		expect('prev' in cleanRecord({ id: PID, name: 'C', prev: 'x' })).toBe(false);
+	});
+	it('the scene sweep asks about a file a guest pointed the scene at, and copies only what the host vouches for', () => {
+		const held = (/** @type {string} */ h) => h !== 'h-guest-only';
+		const plan = sweepPlan({
+			scene: ['h-scene', 'h-own', 'h-library', 'h-guest-only', 'h-said-no'],
+			have: new Set(['h-scene']),
+			vouched: new Set(['h-scene', 'h-own']),
+			answered: new Set(['h-said-no']),
+			asking: new Set(),
+			held
+		});
+		expect(plan.copy).toEqual(['h-own']);
+		expect(plan.ask).toEqual(['h-library']);
+		// a question already open covers it: no second one
+		expect(sweepPlan({ scene: ['h-library'], have: new Set(), vouched: new Set(), answered: new Set(), asking: new Set(['h-library']), held }).ask).toEqual([]);
+	});
+	it('"This project" answers only the guests it was sent to, and the room setting holds', () => {
+		const base = { projectOnly: true, inProject: true, guest: true };
+		expect(assetAnswerable(base)).toBe(true);
+		expect(assetAnswerable({ ...base, guest: false })).toBe(false);
+		expect(assetAnswerable({ ...base, inProject: false })).toBe(false);
+		// a guest in another scene under "Only people in that scene": a hand share only
+		expect(assetAnswerable({ ...base, elsewhere: true })).toBe(false);
+		expect(assetAnswerable({ ...base, elsewhere: true, handShared: true })).toBe(true);
+		// the wider facts never widen it
+		expect(assetAnswerable({ projectOnly: true, shared: true, inScope: true, inScene: true, sceneOpen: true })).toBe(false);
+	});
+	it('a project volume is named for the project only when that cannot pass for something else', () => {
+		expect(projectVolumeName('Castle', 'Ana')).toBe('Castle');
+		expect(projectVolumeName('Library', 'Ana')).toBe("Library · Ana's session");
+		expect(projectVolumeName('library ', 'Ana')).toBe("library · Ana's session");
+		expect(projectVolumeName("Ben's session", 'Ana')).toBe("Ben's session · Ana's session");
+		expect(projectVolumeName('Castle', 'Ana', ["Castle"])).toBe("Castle · Ana's session");
+		expect(projectVolumeName('<b>x</b>', 'Ana')).toBe('<b>x</b>'); // text, drawn as text
+	});
+	it('copies from a project volume get a new root folder name', () => {
+		const folders = [{ id: '1', name: 'Castle', parentId: null }, { id: '2', name: 'Castle (2)', parentId: null }, { id: '3', name: 'Moat', parentId: '1' }];
+		expect(freeRootName(folders, 'Castle')).toBe('Castle (3)');
+		expect(freeRootName(folders, 'Moat')).toBe('Moat');
+		expect(freeRootName([], 'Castle')).toBe('Castle');
+	});
+	it('only the same host brings a greyed project volume back', () => {
+		const away = { id: 'vol:A', peerId: 'A', away: true, project: { id: PID, name: 'Castle' } };
+		expect(returnsAs(away, { id: PID }, 'vol:A2', 'A')).toBe(true);
+		expect(returnsAs(away, { id: PID }, 'vol:B', 'B')).toBe(false);
+		expect(returnsAs(away, { id: OTHER }, 'vol:A2', 'A')).toBe(false);
+		expect(returnsAs({ ...away, away: false }, { id: PID }, 'vol:A2', 'A')).toBe(false);
+		expect(returnsAs(away, null, 'vol:A2', 'A')).toBe(false);
 	});
 });

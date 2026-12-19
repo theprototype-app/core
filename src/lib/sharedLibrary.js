@@ -133,7 +133,7 @@ import { transfers, removeTransfer } from './transferLedger';
 import { pendingConnectDecision, sessionHost } from './connectionState';
 import { shareScope } from './shareScope';
 import { activeSessionProject, activeProjectId } from './sessionProjectState';
-import { inProjectFolder, projectRoot } from './sessionProjectCore.js';
+import { inProjectFolder, projectRoot, peerPlacementAllowed, neverShared } from './sessionProjectCore.js';
 import { sceneFilesRoomOnly } from './sceneFilesScope';
 import { sweepListing, bulkListings } from './sessionVolumeCore.js';
 import { safeStorage } from './safeStorage';
@@ -213,7 +213,7 @@ export function rowsNeedingBytes(manifest) {
 		// once and the row a debounce later, and in that gap the row named bytes we no longer
 		// held — so we pulled our own old version back from a peer, and it landed as a stray
 		// copy at the library root (no row names it by then)
-		(/** @type {any} */ r) => r?.hash && !held.has(r.hash) && heldRecordFor(r)?.share !== 'mine'
+		(/** @type {any} */ r) => r?.hash && !held.has(r.hash) && heldRecordFor(r)?.share !== 'mine' && !neverShared(heldRecordFor(r))
 	);
 }
 
@@ -2096,22 +2096,25 @@ export function applySharedIndex(doc) {
 				continue;
 			}
 			const held = get(explorerFolders).find((f) => f.id === row.id);
+			const folders = get(explorerFolders);
 			if (held) {
-				// ours stays ours; a peer's row may have been renamed or re-parented
-				if (held.share !== 'mine')
+				// ours stays ours; a peer's row may have been renamed or re-parented. Sharing placement checks:
+				// a folder nobody shared stays as it is (name, place, mark), and no row moves a folder into a
+				// project it is not already inside
+				if (held.share !== 'mine' && !neverShared(held))
 					patchRecord(
 						row.id,
 						{
 							share: 'peer',
 							owner: row.owner,
 							name: row.name,
-							parentId: row.parentId ?? null,
+							parentId: peerPlacementAllowed(folders, held.id, row.parentId) ? (row.parentId ?? null) : (held.parentId ?? null),
 							wasShared: undefined
 						},
 						'folder'
 					);
 			} else {
-				createFolder(row.name, row.parentId ?? null, {
+				createFolder(row.name, peerPlacementAllowed(folders, null, row.parentId) ? (row.parentId ?? null) : null, {
 					id: row.id,
 					share: 'peer',
 					owner: row.owner
@@ -2149,6 +2152,8 @@ export function applySharedIndex(doc) {
 	// carries a scene's old versions (21-G7), and one of those must never be surfaced just
 	// because a peer happened to share the same bytes. Hidden AND `share: 'no'` AND a
 	// deletion we applied is the state only a delete-for-everyone can produce.
+	/** the records this pass puts back from a deletion (they are the row's again, below) @type {Set<string>} */
+	const restored = new Set();
 	for (const row of itemRows) {
 		// 24-C2: the deletion this restores was logged under the RECORD id (or, before rows
 		// had ids, under the hash) — both are checked, because the record may predate C2
@@ -2157,6 +2162,7 @@ export function applySharedIndex(doc) {
 		if (!held || held.share !== 'no') continue;
 		if (get(explorerItems).some((i) => i.id === held.id)) continue; // already visible
 		setItemHidden(held.id, false);
+		restored.add(held.id);
 		forgetApplied(rowKeyOf(row));
 		forgetApplied(row.hash);
 		// step 2 does the rest: the `peer` mark and the placement the row asks for
@@ -2175,6 +2181,9 @@ export function applySharedIndex(doc) {
 			continue;
 		}
 		if (item.share === 'mine') continue; // we are its writer
+		// sharing placement checks: a file nobody shared is not the row's to mark, move, rename or rewrite
+		// (a row may name its record id, or its bytes by hash). A deletion the row puts back is
+		if (neverShared(item) && !restored.has(item.id)) continue;
 		/** @type {any} */
 		const patch = { share: 'peer', owner: row.owner, wasShared: undefined };
 		// place it where the row says, but only into a folder that exists HERE — a row
@@ -2182,7 +2191,8 @@ export function applySharedIndex(doc) {
 		const dest = row.folderId
 			? (get(explorerFolders).find((f) => f.id === row.folderId)?.id ?? null)
 			: null;
-		if ((item.folderId ?? null) !== dest) patch.folderId = dest;
+		// ...and never into a project the file is not already inside
+		if ((item.folderId ?? null) !== dest && peerPlacementAllowed(get(explorerFolders), item.folderId, dest)) patch.folderId = dest;
 		// 70 W1: and NAMED as the row says — the folder rows above always followed a peer's
 		// rename, the item rows never did, so a file renamed by its writer kept its old name on
 		// every other machine. A real-id row only: a legacy row is keyed by HASH and may land on
@@ -2428,10 +2438,13 @@ async function materialiseRow(row) {
 	const doc = get(projectManifest);
 	const live = (doc.items ?? []).find((/** @type {any} */ r) => r.id === row.id);
 	if (!live || !itemRowLive(live, doc.removed?.items)) return;
-	const folder =
+	const placed =
 		live.folderId && get(explorerFolders).some((f) => f.id === live.folderId) ? live.folderId : null;
+	// sharing placement checks: a new record from a row never lands inside a project
+	const folder = peerPlacementAllowed(get(explorerFolders), null, placed) ? placed : null;
 	const held = heldRecordFor(live);
 	if (held) {
+		if (neverShared(held)) return; // a file nobody shared keeps its own bytes
 		// the edited-copy case: same record, new bytes — from a sibling that holds them
 		if (held.hash === live.hash) return;
 		const src = itemsByHash(live.hash).find((i) => i.id !== held.id);
@@ -2442,7 +2455,8 @@ async function materialiseRow(row) {
 		return;
 	}
 	const claimed = claimedRecordIds(doc);
-	const unclaimed = itemsByHash(live.hash).filter((i) => i.share !== 'mine' && !claimed.has(i.id));
+	// a record nobody shared is never bound to a row (that would mark, move and rename it): the row gets a copy
+	const unclaimed = itemsByHash(live.hash).filter((i) => i.share !== 'mine' && !neverShared(i) && !claimed.has(i.id));
 	// a VISIBLE candidate first: the hidden shelf carries a scene's old versions, and one of
 	// those must not be surfaced (it is not — a bound hidden record stays hidden) nor
 	// preferred over the card the user can see

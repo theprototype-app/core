@@ -100,6 +100,47 @@ export function projectRows(input) {
 	return { root, folders, items };
 }
 
+/**
+ * The project a folder sits in: the id of the project whose root is on its parent chain (the folder itself
+ * included), or ''. Bounded and cycle-safe. @param {any[]} folders @param {string | null | undefined} folderId
+ */
+export function projectOfFolder(folders, folderId) {
+	const list = (folders ?? []).filter(Boolean);
+	const byId = new Map(list.map((f) => [f.id, f]));
+	/** @type {Set<string>} */
+	const seen = new Set();
+	let at = folderId ?? null;
+	for (let n = 0; at && n < MAX_DEPTH; n++) {
+		if (seen.has(at)) return '';
+		seen.add(at);
+		const f = byId.get(at);
+		if (!f) return '';
+		if (f.project && projectRoot(list, f.project)?.id === f.id) return String(f.project);
+		at = f.parentId ?? null;
+	}
+	return '';
+}
+
+/**
+ * Sharing placement checks: may a row from another participant's shared index put a record at `dest`?
+ * Never into a project the record is not already inside (`current` = the record's folder, or a folder's own
+ * id; null for a new record). Moving within a project, out of one, or anywhere outside projects is the row's.
+ * @param {any[]} folders @param {string | null | undefined} current @param {string | null | undefined} dest
+ */
+export function peerPlacementAllowed(folders, current, dest) {
+	const p = projectOfFolder(folders, dest);
+	return !p || projectOfFolder(folders, current) === p;
+}
+
+/**
+ * A record this device holds that nobody shared: not ours to publish ('mine'), not received ('peer') and never
+ * shared before (`wasShared`), and not bytes another participant sent (`sharedBy`). Another participant's index may not move, rename or mark it.
+ * @param {any} rec
+ */
+export function neverShared(rec) {
+	return !!rec && rec.share !== 'mine' && rec.share !== 'peer' && !rec.wasShared && !rec.sharedBy;
+}
+
 /** The content hashes the project holds. @param {{folders: any[], items: any[], projectId: string}} input */
 export function projectHashSet(input) {
 	return new Set(projectRows(input).items.map((i) => i.hash));
@@ -133,7 +174,8 @@ export function missingSceneHashes(sceneHashes, projectHashes) {
  * The host's session-project record, cleaned. `room` = the host peer id the session runs under (a reload
  * inside the rejoin window keeps it); `asked` = the rooms whose first-join question was answered.
  * @param {any} v
- * `off` = the host picked "Work in: Library" (the project is remembered, not used).
+ * `off` = the host picked "Work in: Library" (the project is remembered, not used); `prev` = the share scope
+ * before the project was worked in (fallbackShareScope).
  * @returns {{id: string, name: string, room: string | null, at: number, asked: string[], off: boolean} | null}
  */
 export function cleanRecord(v) {
@@ -146,8 +188,21 @@ export function cleanRecord(v) {
 		room: typeof v.room === 'string' && v.room.length <= 64 ? v.room : null,
 		at: Number.isFinite(v.at) ? v.at : 0,
 		asked,
-		off: v.off === true
+		off: v.off === true,
+		...(FALLBACK_SCOPES.includes(v.prev) ? { prev: v.prev } : {})
 	};
+}
+
+/** The share scopes a project can hand back to (never "This project" itself). */
+const FALLBACK_SCOPES = ['scene', 'project', 'library', 'none'];
+
+/**
+ * The scope when "This project" has no project to show (the session ended, Work in: Library, or a project from
+ * an older session): the scope the host had chosen before the project (`record.prev`), else nothing. Never a
+ * wider default the host did not pick. @param {any} record
+ */
+export function fallbackShareScope(record) {
+	return FALLBACK_SCOPES.includes(record?.prev) ? record.prev : 'none';
 }
 
 /**
@@ -219,4 +274,61 @@ export function awayLabel(host) {
 export function cleanVolumeProject(v) {
 	if (!v || typeof v !== 'object' || !validProjectId(v.id) || typeof v.name !== 'string') return null;
 	return { id: v.id, name: projectName(v.name) };
+}
+
+/**
+ * Does a volume index from `from` (volume id `id`, project `project`) bring back the greyed volume `v`? Only the
+ * same project from the same host: another peer naming the project's id never clears it.
+ * @param {any} v @param {{id: string} | null} project @param {string} id @param {string} from
+ */
+export function returnsAs(v, project, id, from) {
+	return !!project && !!v?.away && v.project?.id === project.id && v.id !== id && v.peerId === from;
+}
+
+/**
+ * The scene sweep's plan while a project is worked in: of the files the scene uses that the project lacks (and
+ * that this device holds), the ones the host vouches for are copied; the others are ASKED about, once (a guest
+ * editor can point a sound or the music at any hash, and that must never copy a Library file into what is shared).
+ * @param {{scene: Iterable<string>, have: Set<string>, vouched: Set<string>, answered: Set<string>, asking: Set<string>, held: (h: string) => boolean}} s
+ * @returns {{copy: string[], ask: string[]}}
+ */
+export function sweepPlan(s) {
+	/** @type {string[]} */ const copy = [];
+	/** @type {string[]} */ const ask = [];
+	for (const h of missingSceneHashes(s.scene, s.have)) {
+		if (!s.held(h)) continue;
+		if (s.vouched.has(h)) copy.push(h);
+		else if (!s.answered.has(h) && !s.asking.has(h)) ask.push(h);
+	}
+	return { copy, ask };
+}
+
+/** Root names a project's volume may not pass for on its own (the Library and its fixed roots). */
+const RESERVED_VOLUME_NAMES = ['library', 'my library', 'deleted', 'recycle bin', 'shared', 'shared with me', 'this device'];
+
+/**
+ * The name a guest shows for a project's volume. The project's name ("Castle") when it stands for nothing else;
+ * a name that reads as one of the Library's own roots, as somebody's session, or as another volume already
+ * listed gets the host's session after it ("Library · Ana's session"), so it never passes for something else.
+ * Text only. @param {string} name @param {string} host @param {string[]} [taken] the other volumes' names
+ */
+export function projectVolumeName(name, host, taken = []) {
+	const n = projectName(name);
+	const low = n.trim().toLowerCase();
+	const clash =
+		RESERVED_VOLUME_NAMES.includes(low) ||
+		/'s session\b/i.test(n) ||
+		(taken ?? []).some((t) => String(t ?? '').trim().toLowerCase() === low);
+	return clash ? n + ' · ' + String(host || 'Host') + "'s session" : n;
+}
+
+/**
+ * A Library-root folder name not in use yet: `name`, else "name (2)", "name (3)", ...
+ * @param {any[]} folders @param {string} name
+ */
+export function freeRootName(folders, name) {
+	const roots = new Set((folders ?? []).filter((f) => f && (f.parentId ?? null) === null).map((f) => String(f.name)));
+	if (!roots.has(name)) return name;
+	for (let i = 2; i < 1000; i++) if (!roots.has(name + ' (' + i + ')')) return name + ' (' + i + ')';
+	return name + ' (' + Date.now() + ')';
 }

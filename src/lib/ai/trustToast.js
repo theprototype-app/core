@@ -5,8 +5,9 @@
 // question is answered as allowed once. Then the short answer toast (answeredToast), as after every answer.
 
 import { showToastById, settingsOpen, settingsSection, settingsSearchSeed } from '../../stores/appStore.js';
-import { TRUST_WORDS, onceValue, safetyRowOf, rowOn } from './trustLevelCore.js';
-import { allowEverythingFromToast, trustAppOf, heldTrustLevel, trustSafetyOf, trustSafetyFold } from './trustLevel.js';
+import { TRUST_WORDS, onceValue, safetyRowOf, rowOn, fillWords } from './trustLevelCore.js';
+import { speakNote } from './askVisible.js';
+import { allowEverythingFromToast, trustAppOf, heldTrustLevel, trustSafetyOf, trustSafetyFold, perAppOn, namedTrustApp, onBypassEnded } from './trustLevel.js';
 
 /** Settings ▸ AI (Permissions is its first section); `safety`: with the Safety fold open @param {boolean} [safety] */
 export function openTrustSettings(safety) {
@@ -16,17 +17,45 @@ export function openTrustSettings(safety) {
 	settingsOpen.set(/** @type {any} */ (true));
 }
 
-/** owner mock v7: the short toast after ANY answer to an AI question in this tab: what was chosen, how long it lasts,
- * and "Change in Settings" (Permissions, Safety open). Never names the badge.
- * @param {{label: string, value: string, cancel?: boolean}} choice @param {{everything?: boolean, app?: string}} [how] */
-export function answeredToast(choice, how) {
-	const w = TRUST_WORDS.answered;
-	const text = how?.everything ? w.everything : choice?.cancel ? w.no : choice?.value === 'always' ? w.always : choice?.value === 'session' ? w.session : w.once;
+/** the toast and, in hands-free, the same words spoken (a note only: voice can press nothing here)
+ * @param {string} text @param {boolean} link "Change in Settings" */
+function note(text, link) {
 	// a toast that cannot show never stands in the way of the answer itself
 	try {
-		showToastById('ai-trust-answered', text, [{ label: w.link, action: () => openTrustSettings(true) }]);
+		showToastById('ai-trust-answered', text, link ? [{ label: TRUST_WORDS.answered.link, action: () => openTrustSettings(true) }] : []);
 	} catch {}
+	speakNote(text);
 }
+
+/** who asked, in the toast's words @param {string | undefined} owner @param {string | undefined} app */
+export function askerWords(owner, app) {
+	const w = TRUST_WORDS.answered;
+	if (typeof owner !== 'string' || !owner.startsWith('connector:')) return w.whoAssistant;
+	const name = app || trustAppOf(owner);
+	return name && namedTrustApp(name) ? name : w.whoUnknown;
+}
+
+/** owner mock v7 + v10: the short toast after an answer to an AI question in this tab: what was chosen, for whom, how
+ * long, and "Change in Settings" (Permissions, Safety open; not after No). Allow once has none. Never names the badge.
+ * @param {{label: string, value: string, cancel?: boolean}} choice
+ * @param {{everything?: boolean, app?: string, owner?: string, action?: string}} [how] `action`: what was asked (the ask's summary) */
+export function answeredToast(choice, how) {
+	const w = TRUST_WORDS.answered;
+	const who = askerWords(how?.owner, how?.app);
+	const action = String(how?.action ?? '').trim() || w.actionUnknown;
+	if (how?.everything) {
+		const app = how.app || trustAppOf(String(how.owner ?? ''));
+		const scope = !perAppOn() ? w.scopeEvery : app && namedTrustApp(app) ? app : w.scopeConnection;
+		return note(fillWords(w.everything, { scope }), true);
+	}
+	if (choice?.cancel) return note(fillWords(w.no, { action, who }), false);
+	if (choice?.value === 'always') return note(fillWords(w.always, { action, who }), true);
+	// "This session" (a standing grant until the tab closes); This time / Allow once: no toast (owner v10)
+	if (choice?.label === 'This session') return note(w.session, true);
+}
+
+// owner mock v10: a Bypass that runs out by itself says so (a reload ends "Until reload" quietly)
+onBypassEnded(() => note(TRUST_WORDS.ended.hour, true));
 
 /**
  * The "Allow everything" button for this question, or null (not a connector call, a question a Safety row keeps, no allowing
@@ -50,7 +79,7 @@ export function trustToastChoice(owner, tool, choices, answer, who) {
 		action: () => {
 			allowEverythingFromToast(owner, app);
 			answer(value);
-			answeredToast({ label: TRUST_WORDS.everything, value }, { everything: true, app });
+			answeredToast({ label: TRUST_WORDS.everything, value }, { everything: true, app, owner });
 		}
 	};
 }

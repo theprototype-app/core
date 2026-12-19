@@ -129,8 +129,28 @@ export const perAppOn = () => storedGlobal().perApp === true;
 
 /** @type {ReturnType<typeof setTimeout> | null} */
 let expiryTimer = null;
+/** owner mock v10: who hears that a timed Bypass ran out (trustToast.js: the "Bypass ended" toast) @type {Set<() => void>} */
+const endedListeners = new Set();
+/** @param {() => void} fn @returns {() => void} */
+export function onBypassEnded(fn) {
+	endedListeners.add(fn);
+	return () => endedListeners.delete(fn);
+}
+/** tests: run the expiry check now (the clock may have moved) */
+export const trustLevelTickForTest = () => bump();
 /** rebuild the rows; wake again when the next stored level runs out */
 function bump() {
+	// owner mock v10: a timed Bypass (1 hour) in memory that ran out is dropped here and said once ("Bypass ended")
+	const over = (/** @type {MemLevel | null} */ e) => !!e && e.level === 'bypass' && e.until > 0 && e.until <= clock();
+	let ended = false;
+	for (const [k, e] of sessionLevels) if (over(e)) (sessionLevels.delete(k), (ended = true));
+	if (over(assistantSession)) (assistantSession = null), (ended = true);
+	if (over(globalSession)) (globalSession = null), (ended = true);
+	if (ended)
+		for (const fn of endedListeners)
+			try {
+				fn();
+			} catch {}
 	const all = stored();
 	// a stored level that ran out (or did not read) is dropped, not only ignored; Safety rows stay
 	const raw = rawOf(TRUST_LEVELS_KEY);

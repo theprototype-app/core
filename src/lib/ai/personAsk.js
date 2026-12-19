@@ -19,7 +19,7 @@ import { showAskToast, withdrawAskToast } from '../../stores/appStore.js';
 import { askKey, callerOf, ownerOf, questionId } from '../agent/confirmCore.js';
 import { announceAsk } from './askVisible.js';
 import { levelAnswer, stillAskedBySafety } from './trustLevel.js';
-import { TRUST_WORDS } from './trustLevelCore.js';
+import { TRUST_WORDS, safetyRowOf, fillWords } from './trustLevelCore.js';
 import { trustToastChoice, trustNote, answeredToast } from './trustToast.js';
 
 /** how long a question stays answerable, ms */
@@ -89,7 +89,7 @@ function answer(ask, value) {
 	// owner mock v7: a short toast says what was chosen and for how long (Allow everything says its own)
 	if (!ask.quiet) {
 		const choice = ask.choices.find((c) => c.value === value);
-		if (choice) answeredToast(choice);
+		if (choice) answeredToast(choice, { owner: ask.owner, action: ask.summary });
 	}
 	for (const wake of ask.waiters.splice(0)) wake();
 }
@@ -234,7 +234,10 @@ export async function askPerson(tool, args, q) {
 	// voice-to-agent (c): `sub` is a plain-text line under the question (the toast and the history render it as text);
 	// owner 19 Dec: a question a Safety row keeps above the asker's level says where that row is
 	else {
-		const still = stillAskedBySafety(owner, { tool, destructive: q.destructive }) ? TRUST_WORDS.safety.stillAsked : '';
+		// owner mock v10: a removing-work question under Allow everything says so in its own words (no Allow everything button)
+		const row = stillAskedBySafety(owner, { tool, destructive: q.destructive }) ? safetyRowOf({ tool, destructive: q.destructive }) : null;
+		const what = String(q.summary ?? '').trim();
+		const still = !row ? '' : row === 'removing' ? fillWords(TRUST_WORDS.removingAsk, { what: what ? what[0].toUpperCase() + what.slice(1) : q.prompt }) : TRUST_WORDS.safety.stillAsked;
 		showAskToast(ask.toastId, q.prompt, buttons, undefined, { holds: 'Your AI app', sub: [q.sub, still].filter(Boolean).join(' ') || undefined });
 	}
 	setTimeout(() => statusOf(ask), ASK_TTL_MS + 50);

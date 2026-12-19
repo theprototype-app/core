@@ -45,6 +45,15 @@ const running = [];
 // 85 rule 7: a scene-wide look change from the connector asks in this tab (agent/confirmGate.js), as the app of the
 // call that is running (its own context), never the app whose frame arrived last
 import('$lib/agent/confirmGate.js').then((m) => m.setConnectorCallProbe(() => running[running.length - 1] ?? relaying > 0)).catch(() => {});
+// ai-trust-toast: a level (Settings ▸ AI) is the app's whose call is running with this owner (its own connection), never the
+// app whose frame arrived last; an owner with no running call has no app here, and its questions are put as before
+import('$lib/ai/trustLevel.js')
+	.then((m) => {
+		m.setTrustAppResolver((owner) => [...running].reverse().find((r) => r.owner === owner)?.who ?? '');
+		// ai-trust-toast-3: while an outside app's call runs, the in-app Assistant's level answers nothing
+		m.setTrustConnectorBusy(() => running.length > 0 || relaying > 0);
+	})
+	.catch(() => {});
 /** @type {any} */
 let throttleTimer = null;
 

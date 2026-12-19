@@ -750,7 +750,44 @@ export async function sceneTool(args, ctx = {}) {
 	if (action === 'rename') return renameAction(a, by);
 	if (action === 'duplicate') return duplicateAction(a, by);
 	if (action === 'save') return saveAction(a, by);
-	return fail('action: list, templates, open, new, save, versions, label, pin, restore, rename or duplicate');
+	if (action === 'export') return exportAction(a, by, ctx.owner);
+	return fail('action: list, templates, open, new, save, export, versions, label, pin, restore, rename or duplicate');
+}
+
+/**
+ * gaps-ai-build-tools: export = the project as a .tp file, PREPARE ONLY: the AI asks, the person's press on the card
+ * runs the app's own Save project as file (a download on their device). Unsaved changes on screen are saved first
+ * when the person picks that, as a scene open does. @param {any} args @param {string} by @param {string | undefined} owner
+ */
+async function exportAction(args, by, owner) {
+	if (isViewer()) return fail('View-only: the host gave view access here, so the project cannot be exported from this tab.', { refused: true });
+	const now = await current();
+	const unsavedWords = now.unsaved ? ' "' + (now.name || 'The scene on screen') + '" has unsaved changes.' : '';
+	return askPerson('scene', args, {
+		owner,
+		summary: 'save the project as a file',
+		prompt: by + ' wants to save this project as a file (.tp) on this device.' + unsavedWords,
+		choices: now.unsaved
+			? [
+					{ label: 'Save scene and download', value: 'save' },
+					{ label: 'Download without it', value: 'go' },
+					{ label: 'Cancel', value: 'cancel', cancel: true }
+				]
+			: [
+					{ label: 'Download', value: 'go' },
+					{ label: 'Cancel', value: 'cancel', cancel: true }
+				],
+		apply: async (value) => {
+			if (value === 'save') {
+				const saved = await runSave({}, by);
+				if (!saved?.saved) return fail('the scene could not be saved first: ' + String(saved?.error ?? 'no answer'), { saved: false });
+			}
+			const pf = await import('../projectFile.js');
+			const done = await pf.downloadProject();
+			if (!done) return fail('nothing was exported (the app said why on screen: an empty Library, or the export failed)');
+			return { exported: true, file: '.tp', note: 'The file went to the person\'s downloads on this device; nothing left the device.' };
+		}
+	});
 }
 
 /** unit / e2e */

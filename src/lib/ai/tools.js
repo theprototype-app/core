@@ -778,6 +778,12 @@ function createMeasurementOne(spec) {
  * model), for `size`. @param {any} object @returns {number[] | null}
  */
 function unscaledExtent(object) {
+	const box = localBox(object);
+	return box ? box.getSize(new THREE.Vector3()).toArray() : null;
+}
+
+/** an object's box in its own axes, before its scale (its geometry and everything under it) @param {any} object @returns {any} */
+function localBox(object) {
 	if (object.isLight || object.isCamera) return null;
 	const box = new THREE.Box3();
 	if (object.geometry) {
@@ -792,8 +798,52 @@ function unscaledExtent(object) {
 		if (!child.geometry.boundingBox) child.geometry.computeBoundingBox();
 		if (child.geometry.boundingBox) box.union(child.geometry.boundingBox.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, child.matrixWorld)));
 	});
-	if (box.isEmpty()) return null;
-	return box.getSize(new THREE.Vector3()).toArray();
+	return box.isEmpty() ? null : box;
+}
+
+/** the faces placeOnFace knows, as the object's own axis out of it */
+const FACE_AXES = /** @type {Record<string, number[]>} */ ({ front: [0, 0, 1], back: [0, 0, -1], right: [1, 0, 0], left: [-1, 0, 0], top: [0, 1, 0], bottom: [0, -1, 0] });
+
+/**
+ * gaps-ai-build-tools: a world pose ON one face of an object's box (front = its +Z side): the face's middle, `gap`
+ * metres out, turned so a thing's front (+Z) looks out of the face, upright on a side face (top / bottom: its top
+ * edge toward the object's back). For a label on a wall or a poster with no hand-picked offset.
+ * @param {string} uuid @param {any} face @param {number} [gap] @returns {{position: number[], rotation: number[]} | {error: string}}
+ */
+export function placeOnFace(uuid, face = 'front', gap = 0.003) {
+	const object = objectOf(uuid);
+	if (!object) return { error: 'on: ' + refProblem(uuid) };
+	const axis = FACE_AXES[String(face).toLowerCase()];
+	if (!axis) return { error: 'face: one of ' + Object.keys(FACE_AXES).join(', ') };
+	const box = localBox(object);
+	if (!box) return { error: 'on: that object has no surface to stand on (a light, camera or empty group)' };
+	const c = box.getCenter(new THREE.Vector3());
+	const local = new THREE.Vector3(axis[0] ? (axis[0] > 0 ? box.max.x : box.min.x) : c.x, axis[1] ? (axis[1] > 0 ? box.max.y : box.min.y) : c.y, axis[2] ? (axis[2] > 0 ? box.max.z : box.min.z) : c.z);
+	const q = object.getWorldQuaternion(new THREE.Quaternion());
+	const n = new THREE.Vector3(...axis).applyQuaternion(q).normalize();
+	const at = local.applyMatrix4(object.matrixWorld).addScaledVector(n, gap);
+	// upright: the world's up on a side face; on the top or bottom, the object's back (-Z) is "up" in the label
+	const upRef = axis[1] ? new THREE.Vector3(0, 0, -axis[1]).applyQuaternion(q) : new THREE.Vector3(0, 1, 0);
+	let x = new THREE.Vector3().crossVectors(upRef, n);
+	if (x.lengthSq() < 1e-8) x = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
+	x.normalize();
+	const y = new THREE.Vector3().crossVectors(n, x).normalize();
+	const e = new THREE.Euler().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, n), 'XYZ');
+	return { position: at.toArray().map(r3), rotation: [e.x, e.y, e.z].map((v) => Math.round(v * 1e6) / 1e6) };
+}
+
+/**
+ * gaps-ai-build-tools: a just-made object into a parent (create_text's parentUuid), as create_objects nests: attach,
+ * then a given position / rotation is LOCAL to the parent. @param {any} object @param {string} parentUuid
+ * @param {{position?: number[], rotation?: number[]}} [pose] @returns {string | null} why it could not
+ */
+export function nestCreated(object, parentUuid, pose = {}) {
+	const target = parentTarget(parentUuid);
+	if (!target) return null;
+	if ('error' in target) return target.error;
+	moveObjectToGroup(object.uuid, target.parent.uuid, { anyParent: true });
+	if (pose.position || pose.rotation) applyAiTransform(object, pose);
+	return null;
 }
 
 /** gaps-ai-build-tools: spec.size -> spec.scale for this object @param {any} object @param {any} spec

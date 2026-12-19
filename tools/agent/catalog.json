@@ -72,7 +72,8 @@
 			"default": "free",
 			"cases": {
 				"open or new over unsaved changes, or with others in the session": "prepare only",
-				"versions restore": "prepare only"
+				"versions restore": "prepare only",
+				"export": "prepare only"
 			}
 		},
 		"screenshot": {
@@ -2942,7 +2943,7 @@
 		{
 			"name": "create_text",
 			"title": "Add 3D text",
-			"description": "Add a 3D text object: a sign, a title, a label. Flat letters by default; solid (extruded) letters with depth and a bevel when solid: true or depth / bevel are given. Fonts: bundled, any Google Fonts family by name, or a Library font {asset}. Solid text holds up to 300 characters (80 on a phone or headset), flat 2000. Returns its uuid; change it later with set_geometry params.",
+			"description": "Add a 3D text object: a sign, a title, a label. Flat letters by default; solid (extruded) letters with depth and a bevel when solid: true or depth / bevel are given. Fonts: bundled, any Google Fonts family by name, or a Library font {asset}. Solid text holds up to 300 characters (80 on a phone or headset), flat 2000. Returns its uuid; change it later with set_geometry params. on: an object uuid + face (front = its +Z side, back, left, right, top, bottom) puts the text on that face: its middle, 3 mm out, facing out, upright (no position then). parentUuid nests it in a group or object (create_objects' rule: a position is then LOCAL to it).",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -3065,6 +3066,23 @@
 						"minItems": 3,
 						"maxItems": 3,
 						"description": "Euler radians"
+					},
+					"parentUuid": {
+						"type": "string"
+					},
+					"on": {
+						"type": "string"
+					},
+					"face": {
+						"type": "string",
+						"enum": [
+							"front",
+							"back",
+							"left",
+							"right",
+							"top",
+							"bottom"
+						]
 					}
 				},
 				"required": [
@@ -10474,7 +10492,7 @@
 		{
 			"name": "scene",
 			"title": "Save and open the person's scenes",
-			"description": "The person's scenes, in their own tab. save = save the open scene as a new version in their Library, the same save as Ctrl+S (name: the scene name, omit to keep the open scene's; folder: a Library folder; Version history can restore older ones); in someone else's session it saves on the host and name / folder are ignored; viewers cannot save, and a private scene cannot be saved this way. The other actions: list the scenes in their Library (and which one is open, and whether it has unsaved changes), open one of them, or make a new empty scene and open it. Opening replaces what is on the person's screen. UNSAVED CHANGES: when the person said what to do with them, pass unsaved: \"save\" (saved through their normal save first; the answer names it) or \"discard\" — \"save this and open X\" is ONE call, scene {action: \"open\", name: X, unsaved: \"save\"}, not a save first. Use \"discard\" ONLY when the person's own words in this turn said to drop or not keep the changes, never on your own. When they said nothing, leave unsaved out: they are asked on their screen (Save and open / Open without saving / Cancel) and you call again with the confirmId. When others are in their session the person is always asked. A guest in someone else's session cannot change the scene (only the host). After a switch call list_scene again: every uuid from before is gone, and your undo steps and checkpoints (history) end at the switch. templates = the built-in starting scenes (templates, examples, games), each with a slug; open {template: slug} files that one in their Library as a new scene (name: its name, else the template's title) and opens it, under the same unsaved-changes rule. versions = a scene's saved versions (labels and pins are shared with the session) and this device's checkpoints, each with an id (name: another scene; default the open one); label {version, label} names one (no version: saves a new version of the open scene under that label); pin {version, on}; restore {version} ALWAYS asks the person on their screen (call again with the confirmId): alone it loads here; with others in the scene it is a proposal everyone accepts. rename {name, to} (for everyone; Travel nodes follow) and duplicate {name, to} (not opened). Not for files (files).",
+			"description": "The person's scenes, in their own tab. save = save the open scene as a new version in their Library, the same save as Ctrl+S (name: the scene name, omit to keep the open scene's; folder: a Library folder; Version history can restore older ones); in someone else's session it saves on the host and name / folder are ignored; viewers cannot save, and a private scene cannot be saved this way. The other actions: list the scenes in their Library (and which one is open, and whether it has unsaved changes), open one of them, or make a new empty scene and open it. Opening replaces what is on the person's screen. UNSAVED CHANGES: when the person said what to do with them, pass unsaved: \"save\" (saved through their normal save first; the answer names it) or \"discard\" — \"save this and open X\" is ONE call, scene {action: \"open\", name: X, unsaved: \"save\"}, not a save first. Use \"discard\" ONLY when the person's own words in this turn said to drop or not keep the changes, never on your own. When they said nothing, leave unsaved out: they are asked on their screen (Save and open / Open without saving / Cancel) and you call again with the confirmId. When others are in their session the person is always asked. A guest in someone else's session cannot change the scene (only the host). After a switch call list_scene again: every uuid from before is gone, and your undo steps and checkpoints (history) end at the switch. templates = the built-in starting scenes (templates, examples, games), each with a slug; open {template: slug} files that one in their Library as a new scene (name: its name, else the template's title) and opens it, under the same unsaved-changes rule. versions = a scene's saved versions (labels and pins are shared with the session) and this device's checkpoints, each with an id (name: another scene; default the open one); label {version, label} names one (no version: saves a new version of the open scene under that label); pin {version, on}; restore {version} ALWAYS asks the person on their screen (call again with the confirmId): alone it loads here; with others in the scene it is a proposal everyone accepts. rename {name, to} (for everyone; Travel nodes follow) and duplicate {name, to} (not opened). Not for files (files). export = the whole project as a .tp file on the person's device: they are always asked (a card with Download), and their press runs the app's own Save project as file; with unsaved changes the card offers to save the scene first. To open a .tp file the person imports it in the Explorer; its scenes then open with open.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -10486,6 +10504,7 @@
 							"open",
 							"new",
 							"save",
+							"export",
 							"versions",
 							"label",
 							"pin",
@@ -18462,7 +18481,7 @@
 			{
 				"name": "scene",
 				"title": "Save and open the person's scenes",
-				"description": "The person's scenes, in their own tab. save = save the open scene as a new version in their Library, the same save as Ctrl+S (name: the scene name, omit to keep the open scene's; folder: a Library folder; Version history can restore older ones); in someone else's session it saves on the host and name / folder are ignored; viewers cannot save, and a private scene cannot be saved this way. The other actions: list the scenes in their Library (and which one is open, and whether it has unsaved changes), open one of them, or make a new empty scene and open it. Opening replaces what is on the person's screen. UNSAVED CHANGES: when the person said what to do with them, pass unsaved: \"save\" (saved through their normal save first; the answer names it) or \"discard\" — \"save this and open X\" is ONE call, scene {action: \"open\", name: X, unsaved: \"save\"}, not a save first. Use \"discard\" ONLY when the person's own words in this turn said to drop or not keep the changes, never on your own. When they said nothing, leave unsaved out: they are asked on their screen (Save and open / Open without saving / Cancel) and you call again with the confirmId. When others are in their session the person is always asked. A guest in someone else's session cannot change the scene (only the host). After a switch call list_scene again: every uuid from before is gone, and your undo steps and checkpoints (history) end at the switch. templates = the built-in starting scenes (templates, examples, games), each with a slug; open {template: slug} files that one in their Library as a new scene (name: its name, else the template's title) and opens it, under the same unsaved-changes rule. versions = a scene's saved versions (labels and pins are shared with the session) and this device's checkpoints, each with an id (name: another scene; default the open one); label {version, label} names one (no version: saves a new version of the open scene under that label); pin {version, on}; restore {version} ALWAYS asks the person on their screen (call again with the confirmId): alone it loads here; with others in the scene it is a proposal everyone accepts. rename {name, to} (for everyone; Travel nodes follow) and duplicate {name, to} (not opened). Not for files (files).",
+				"description": "The person's scenes, in their own tab. save = save the open scene as a new version in their Library, the same save as Ctrl+S (name: the scene name, omit to keep the open scene's; folder: a Library folder; Version history can restore older ones); in someone else's session it saves on the host and name / folder are ignored; viewers cannot save, and a private scene cannot be saved this way. The other actions: list the scenes in their Library (and which one is open, and whether it has unsaved changes), open one of them, or make a new empty scene and open it. Opening replaces what is on the person's screen. UNSAVED CHANGES: when the person said what to do with them, pass unsaved: \"save\" (saved through their normal save first; the answer names it) or \"discard\" — \"save this and open X\" is ONE call, scene {action: \"open\", name: X, unsaved: \"save\"}, not a save first. Use \"discard\" ONLY when the person's own words in this turn said to drop or not keep the changes, never on your own. When they said nothing, leave unsaved out: they are asked on their screen (Save and open / Open without saving / Cancel) and you call again with the confirmId. When others are in their session the person is always asked. A guest in someone else's session cannot change the scene (only the host). After a switch call list_scene again: every uuid from before is gone, and your undo steps and checkpoints (history) end at the switch. templates = the built-in starting scenes (templates, examples, games), each with a slug; open {template: slug} files that one in their Library as a new scene (name: its name, else the template's title) and opens it, under the same unsaved-changes rule. versions = a scene's saved versions (labels and pins are shared with the session) and this device's checkpoints, each with an id (name: another scene; default the open one); label {version, label} names one (no version: saves a new version of the open scene under that label); pin {version, on}; restore {version} ALWAYS asks the person on their screen (call again with the confirmId): alone it loads here; with others in the scene it is a proposal everyone accepts. rename {name, to} (for everyone; Travel nodes follow) and duplicate {name, to} (not opened). Not for files (files). export = the whole project as a .tp file on the person's device: they are always asked (a card with Download), and their press runs the app's own Save project as file; with unsaved changes the card offers to save the scene first. To open a .tp file the person imports it in the Explorer; its scenes then open with open.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -18474,6 +18493,7 @@
 								"open",
 								"new",
 								"save",
+								"export",
 								"versions",
 								"label",
 								"pin",

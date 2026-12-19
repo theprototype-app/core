@@ -1,0 +1,322 @@
+// SESSION PROJECTS (P1), the host's runtime. Lazy: sessionVolumes (the first guest) and the Connect drawer's
+// "Work in" load it.
+//
+//   · First guest of a session we host: the toast "<Name> joined. Turn this into a project so only its files
+//     are shared?" [Make project] [Not now]. Asked once per room (the host peer id, which a reload inside the
+//     rejoin window keeps). A project already working in this room is picked up again without a question.
+//   · Make project: a project root folder at the Library root named after the scene, COPIES of the scene's file
+//     and every file it uses (Library records are never moved), scope "This project", and it becomes active.
+//   · Active: new files with no folder land in the project (explorer.registerLandingFolder); a file the open
+//     scene starts using that the project lacks is copied in (the host's own edit, so the guests' scene keeps
+//     drawing under the narrow scope); the Explorer draws the project at the top.
+//   · The session ends (no guest for longer than the rejoin window, or we join somebody else): inactive, the
+//     project is a normal project folder in the Library again. The record stays for next time.
+//
+// AI: no new tool. AI imports land through the same seam; making a project and Work in are sharing choices,
+// which an AI never makes (the "never" tier).
+
+import { get } from 'svelte/store';
+import { peers, userdata, showToast } from '../stores/appStore';
+import { sessionHost } from './connectionState';
+import { explorerFolders, explorerItems, createFolder, addItemFromBytes, itemBlob, itemByHash, registerLandingFolder } from './explorer';
+import { setShareScope, shareScope } from './shareScope';
+import { sessionProjectRecord, setSessionProjectRecord, activeSessionProject, clearOpenedRecords } from './sessionProjectState';
+import { projectRoot, projectHashSet, projectNameForScene, projectName, shouldAskMakeProject, markAsked, resumesProject, fallbackShareScope, sweepPlan, vouchedHashes, createCopyQuestions, copyQuestionText } from './sessionProjectCore.js';
+import { currentLevel, levelItems } from './levels';
+import { sceneAssets } from './sceneAssets';
+import { REJOIN_WINDOW_MS } from './rejoin';
+import { sendAsset } from './assetShare';
+
+/** The hashes the open scene stands on: its own file and everything it references. */
+export function sceneHashesNow() {
+	const out = sceneFileHashes();
+	for (const entry of get(sceneAssets)) if (entry?.hash) out.add(String(entry.hash));
+	return out;
+}
+
+/** The open scene's own file (the host's document, whoever edited it): the pointer and the named file's CURRENT
+ * version, found by name when the pointer is a loose/adopted one. */
+function sceneFileHashes() {
+	/** @type {Set<string>} */
+	const out = new Set();
+	/** @type {any} */
+	const at = get(currentLevel);
+	if (at?.hash) out.add(String(at.hash));
+	if (at?.name) {
+		const file = levelItems().find((i) => String(i.name).replace(/\.tpscene$/i, '') === at.name);
+		if (file) out.add(file.hash);
+	}
+	return out;
+}
+
+/** our peer id: the room a session we host runs under */
+function myRoom() {
+	return String(/** @type {any} */ (get(peers))?.peer?.id ?? '');
+}
+
+/** a guest's display name @param {string} peerId */
+function guestName(peerId) {
+	/** @type {any[]} */
+	const list = get(userdata) ?? [];
+	const row = list.find((u) => Array.isArray(u) && u[0] === peerId);
+	return row?.[1] ? String(row[1]).slice(0, 60) : 'Someone';
+}
+
+/** the active project's root folder id (the landing seam's answer) */
+function rootIdOf(/** @type {string} */ id) {
+	return projectRoot(get(explorerFolders), id)?.id ?? null;
+}
+
+let sweepOn = false;
+/** @type {Promise<void>} */
+let sweeping = Promise.resolve();
+
+/** this project's "copy into the project?" questions (frozen lists, one open at a time) @type {{id: string, q: ReturnType<typeof createCopyQuestions>}} */
+let questions = { id: '', q: createCopyQuestions() };
+/** a sweep queued for when the next question may open */
+/** @type {any} */ let askLater = null;
+
+/** Is any peer linked right now? */
+function linkedNow() {
+	/** @type {any} */
+	const p = get(peers);
+	return Object.values(p?.connections ?? {}).some((/** @type {any} */ c) => !!c?.open);
+}
+
+/** The scene's files the host vouches for without a question: the scene's own file and the files from before
+ * the guests came, or the whole scene while nobody is linked (every edit is the host's own then). */
+function hostVouched() {
+	// the scene's files when this room's first guest arrived, kept with the session record (a reload keeps them)
+	return vouchedHashes({ room: myRoom(), linked: linkedNow(), before: get(sessionProjectRecord)?.before, scene: sceneHashesNow(), sceneFile: sceneFileHashes() });
+}
+
+/**
+ * Bring the files the open scene uses and the project lacks into the project (serialised). A file of the scene
+ * from before the guests came is copied quietly; any other (a guest can point a sound or the music at any hash)
+ * is copied only when the HOST says so: "The scene now uses ... Copy into the project?". Sharing stays the
+ * host's choice.
+ */
+function sweepScene() {
+	sweeping = sweeping.then(async () => {
+		const act = get(activeSessionProject);
+		if (!act || get(shareScope) !== 'thisProject') return;
+		const root = rootIdOf(act.id);
+		if (!root) return;
+		if (questions.id !== act.id) questions = { id: act.id, q: createCopyQuestions() };
+		const q = questions.q;
+		const have = projectHashSet({ folders: get(explorerFolders), items: get(explorerItems), projectId: act.id });
+		const covered = { has: (/** @type {string} */ h) => q.covered(h) };
+		const plan = sweepPlan({ scene: sceneHashesNow(), have, vouched: hostVouched(), answered: covered, asking: covered, held: (h) => !!itemByHash(h) });
+		for (const hash of plan.copy) if (await copyIntoProject(hash, root)) pushToGuests(hash);
+		if (plan.ask.length) askToCopy(act, q, plan.ask);
+	});
+	return sweeping;
+}
+
+/** The host's question for files the scene started using during the session: it names exactly the files it
+ * covers, and a press copies only those. Others wait for the next question.
+ * @param {{id: string, name: string}} act @param {ReturnType<typeof createCopyQuestions>} q @param {string[]} hashes */
+function askToCopy(act, q, hashes) {
+	const open = q.offer(hashes);
+	if (!open) {
+		// one question at a time, and not too often: the sweep asks again when the next one may open
+		if (!askLater) askLater = setTimeout(() => ((askLater = null), void sweepScene()), q.wait() + 50);
+		return;
+	}
+	const names = open.hashes.map((h) => String(/** @type {any} */ (itemByHash(h))?.name ?? 'a file'));
+	const settle = (/** @type {boolean} */ yes) => {
+		const list = q.settle(open.id, yes);
+		if (!list) return; // answered already, or too late (a button left in the notification history)
+		if (!askLater) askLater = setTimeout(() => ((askLater = null), void sweepScene()), q.wait() + 50);
+		if (!list.length) return;
+		sweeping = sweeping.then(async () => {
+			const now = get(activeSessionProject);
+			const root = now?.id === act.id ? rootIdOf(act.id) : null;
+			if (!root) return;
+			const have = projectHashSet({ folders: get(explorerFolders), items: get(explorerItems), projectId: act.id });
+			const scene = sceneHashesNow();
+			for (const h of list) if (scene.has(h) && !have.has(h) && (await copyIntoProject(h, root))) pushToGuests(h);
+		});
+	};
+	showToast(
+		copyQuestionText(names, act.name),
+		[
+			{ label: 'Copy into project', action: () => settle(true) },
+			{ label: 'Not now', action: () => settle(false) }
+		],
+		{ keep: true }
+	);
+}
+
+/** A scene file that just joined the project goes to the guests now: its earlier push stopped at the project
+ * scope (assetShare's push check), and the guests' scene is waiting for it. @param {string} hash */
+function pushToGuests(hash) {
+	void sendAsset(hash).catch(() => {});
+}
+
+/** One file, by hash, copied into a project folder (a new record, same bytes). @param {string} hash @param {string} folderId */
+async function copyIntoProject(hash, folderId) {
+	/** @type {any} */
+	const rec = itemByHash(hash);
+	if (!rec) return null;
+	try {
+		const blob = await itemBlob(rec.id);
+		if (!blob) return null;
+		return await addItemFromBytes(await blob.arrayBuffer(), rec.name, folderId, {
+			allowDuplicate: true,
+			...(rec.kind ? { kind: rec.kind } : {}),
+			...(rec.type ? { type: rec.type } : {}),
+			...(rec.thumbnail ? { thumbnail: rec.thumbnail } : {})
+		});
+	} catch (error) {
+		console.log('session project copy failed', error);
+		return null;
+	}
+}
+
+/** Work in this project from now on. @param {{id: string, name: string}} rec */
+function activate(rec) {
+	if (!rootIdOf(rec.id)) return false;
+	activeSessionProject.set({ id: rec.id, name: projectName(rec.name) });
+	registerLandingFolder(() => {
+		const act = get(activeSessionProject);
+		return act ? rootIdOf(act.id) : null;
+	});
+	const prev = get(sessionProjectRecord);
+	// the scope the host had chosen before, handed back when the project stops (fallbackShareScope)
+	const was = get(shareScope);
+	setShareScope('thisProject');
+	setSessionProjectRecord({ ...(prev ?? {}), id: rec.id, name: rec.name, room: myRoom(), at: Date.now(), off: false, ...(was !== 'thisProject' ? { prev: was } : {}) });
+	if (!sweepOn) {
+		sweepOn = true;
+		for (const s of [sceneAssets, currentLevel]) /** @type {any} */ (s).subscribe(() => void sweepScene());
+		watchSession();
+	}
+	void sweepScene();
+	return true;
+}
+
+/** Stop working in the project (the session ended). The folder stays a normal project in the Library. */
+export function deactivateSessionProject() {
+	if (!get(activeSessionProject)) return;
+	activeSessionProject.set(null);
+	registerLandingFolder(null);
+	clearOpenedRecords();
+	// never wider than the host chose: the scope from before the project, else nothing
+	if (get(shareScope) === 'thisProject') setShareScope(fallbackShareScope(get(sessionProjectRecord)));
+}
+
+/**
+ * MAKE PROJECT: a project from the open scene and its files. @param {string} [name] defaults to the scene's name
+ * @returns {Promise<{id: string, name: string} | null>}
+ */
+export async function makeSessionProject(name) {
+	/** @type {any} */
+	const level = get(currentLevel);
+	const label = projectName(name, projectNameForScene(level?.name || 'Project'));
+	const id = crypto.randomUUID();
+	const folder = createFolder(label, null, { project: id });
+	if (!folder) {
+		showToast('Could not make the project: that name is not allowed');
+		return null;
+	}
+	// the scene's files from before the guests came (the scene's own file always); anything a guest pointed the
+	// scene at since is asked about by the sweep, never copied on its own
+	const vouched = hostVouched();
+	for (const hash of sceneHashesNow()) if (vouched.has(hash)) await copyIntoProject(hash, folder.id);
+	activate({ id, name: label });
+	showToast('Working in "' + label + '". Guests see only its files');
+	return { id, name: label };
+}
+
+/** WORK IN the remembered project (Connect's "open project"). */
+export function useRememberedProject() {
+	const rec = get(sessionProjectRecord);
+	if (!rec?.id || !activate(rec)) return false;
+	return true;
+}
+
+/** WORK IN the Library (today's behaviour): no project, the scope back to the one from before the project. */
+export function workInLibrary() {
+	const was = !!get(activeSessionProject);
+	deactivateSessionProject();
+	if (was || get(shareScope) === 'thisProject') setShareScope(fallbackShareScope(get(sessionProjectRecord)));
+	const rec = get(sessionProjectRecord);
+	if (rec?.id) setSessionProjectRecord({ ...rec, off: true });
+}
+
+/** Not now: today's behaviour for this session, and no second question in this room. */
+function notNow() {
+	setSessionProjectRecord(markAsked(get(sessionProjectRecord), myRoom()));
+}
+
+/**
+ * A guest's link opened while we host (sessionVolumes.volumePeerOpened). `guestsBefore` = guests we already
+ * had a volume for. @param {string} peerId @param {number} guestsBefore
+ */
+export function sessionGuestJoined(peerId, guestsBefore) {
+	if (get(sessionHost)) return;
+	clearTimeout(endTimer);
+	endTimer = null;
+	const room = myRoom();
+	// the scene as the host left it before this room's first guest: what Make project and the sweep copy quietly
+	if (!guestsBefore && room && get(sessionProjectRecord)?.before?.room !== room)
+		setSessionProjectRecord({ ...(get(sessionProjectRecord) ?? {}), before: { room, hashes: [...sceneHashesNow()] } });
+	const rec = get(sessionProjectRecord);
+	// a reload inside the rejoin window (same room), or the next day: Connect's remembered project, mounted
+	// again, no question (unless the host picked "Work in: Library")
+	if (rec && !get(activeSessionProject) && resumesProject(rec, get(explorerFolders))) {
+		activate(rec);
+		return;
+	}
+	if (get(activeSessionProject)) return;
+	// "This project" with no project working (a project from an older session): the scope from before the
+	// project, else nothing, until the host picks (never the wider default)
+	if (get(shareScope) === 'thisProject') setShareScope(fallbackShareScope(rec));
+	if (!shouldAskMakeProject({ room, guestsBefore, record: rec })) return;
+	setSessionProjectRecord(markAsked(rec, room));
+	showToast(
+		guestName(peerId) + ' joined. Turn this into a project so only its files are shared?',
+		[
+			{ label: 'Make project', action: () => void makeSessionProject() },
+			{ label: 'Not now', action: () => notNow() }
+		],
+		{ keep: true }
+	);
+}
+
+/** @type {any} */ let endTimer = null;
+let watchingSession = false;
+/** The session ends when no guest is linked for longer than the rejoin window, or when we join somebody. */
+function watchSession() {
+	if (watchingSession) return;
+	watchingSession = true;
+	const check = () => {
+		if (!get(activeSessionProject)) return;
+		if (get(sessionHost)) {
+			deactivateSessionProject();
+			return;
+		}
+		/** @type {any} */
+		const p = get(peers);
+		const linked = Object.values(p?.connections ?? {}).some((/** @type {any} */ c) => !!c?.open);
+		if (linked) {
+			clearTimeout(endTimer);
+			endTimer = null;
+		} else if (!endTimer) endTimer = setTimeout(() => ((endTimer = null), deactivateSessionProject()), REJOIN_WINDOW_MS);
+	};
+	peers.subscribe(check);
+	sessionHost.subscribe(check);
+}
+
+/** debug: the state the suites read */
+export function sessionProjectDebug() {
+	const act = get(activeSessionProject);
+	return {
+		active: act,
+		record: get(sessionProjectRecord),
+		rootId: act ? rootIdOf(act.id) : null,
+		scope: get(shareScope),
+		hashes: act ? [...projectHashSet({ folders: get(explorerFolders), items: get(explorerItems), projectId: act.id })] : []
+	};
+}

@@ -1,4 +1,4 @@
-// Roadmap 56 C13 — THE SESSION VOLUME, its pure half (imports nothing).
+// Roadmap 56 C13 — THE SESSION VOLUME, its pure half (imports only other pure cores).
 //
 // A guest who joins a session sees the host's files as a read-only root, "<HOST>'s session", above
 // their own Library — never mixed into it. The host decides how much it shows (the SHARE SCOPE), sends
@@ -9,17 +9,21 @@
 //   · the bandwidth rule — a pull above ~50 MB asks first;
 //   · the "When several libraries are open" setting and the Save project dialog's model.
 
+import { projectRows } from './sessionProjectCore.js';
+
 /** The host's share scope. 'scene' is the DEFAULT: never the whole library by default (roadmap 69). */
-export const SHARE_SCOPES = /** @type {const} */ (['scene', 'project', 'library', 'none']);
+export const SHARE_SCOPES = /** @type {const} */ (['scene', 'thisProject', 'project', 'library', 'none']);
 export const DEFAULT_SHARE_SCOPE = 'scene';
 export const SHARE_SCOPE_LABELS = {
 	scene: "Current scene's files",
+	// session projects P1: only the session project's folders and files (sessionProjectCore)
+	thisProject: 'This project',
 	project: 'Every scene on this device, and shared files',
 	library: 'Whole library',
 	none: 'None'
 };
 
-/** @param {unknown} v @returns {'scene'|'project'|'library'|'none'} */
+/** @param {unknown} v @returns {'scene'|'thisProject'|'project'|'library'|'none'} */
 export function normalizeShareScope(v) {
 	return /** @type {any} */ (SHARE_SCOPES).includes(v) ? /** @type {any} */ (v) : DEFAULT_SHARE_SCOPE;
 }
@@ -32,9 +36,15 @@ export function normalizeShareScope(v) {
  *   inScope — the host's current share scope shows it to this peer, or it is the current version of one
  *             of the project's scenes and the scope lets those travel (`projectScenesTravel`).
  * Absent facts are false, so what nothing vouches for is refused.
- * @param {{shared?: boolean, inScene?: boolean, sceneOpen?: boolean, inScope?: boolean}} facts
+ * @param {{shared?: boolean, inScene?: boolean, sceneOpen?: boolean, inScope?: boolean, projectOnly?: boolean, inProject?: boolean, guest?: boolean, elsewhere?: boolean, handShared?: boolean}} facts
  */
 export function assetAnswerable(facts) {
+	// "This project": the ONLY yes is a project record holding the hash. A hand share, the open scene or a
+	// project scene elsewhere in the Library never widens it (a same-hash Library record is the same bytes;
+	// its name and folder never travel)
+	// It travels to the guests we host and sent the volume to; under "Only people in that scene" a guest in
+	// another scene gets only a project file somebody shared by hand
+	if (facts?.projectOnly) return !!facts.inProject && !!facts.guest && (!facts.elsewhere || !!facts.handShared);
 	return !!(facts?.shared || facts?.inScope || (facts?.inScene && facts?.sceneOpen));
 }
 
@@ -49,7 +59,14 @@ export function assetAnswerable(facts) {
 export function fileSharedFor(items, rows, hash, elsewhere) {
 	const sceneShared = new Set(items.filter((i) => i?.sceneShare).map((i) => i.id));
 	return (
-		items.some((i) => i?.hash === hash && (i.share === 'mine' || i.share === 'peer') && !(elsewhere && i.sceneShare)) ||
+		items.some(
+			(i) =>
+				i?.hash === hash &&
+				(i.share === 'mine' || i.share === 'peer') &&
+				!(elsewhere && i.sceneShare) &&
+				// a received row's card made from our own unshared bytes: the row named them, it did not share them
+				!(i.share === 'peer' && i.heldBytes === hash)
+		) ||
 		rows.some((r) => r?.hash === hash && !(elsewhere && sceneShared.has(r.id)))
 	);
 }
@@ -103,7 +120,8 @@ export function isCurrentProjectScene(doc, hash) {
  * @param {unknown} scope @param {boolean} privateScene
  */
 export function projectScenesTravel(scope, privateScene) {
-	return normalizeShareScope(scope) !== 'none' && !privateScene;
+	const s = normalizeShareScope(scope);
+	return s !== 'none' && s !== 'thisProject' && !privateScene;
 }
 
 /** Above this, an Open or a Copy asks "Download 72 MB from <HOST>?" first. */
@@ -148,6 +166,8 @@ export function sessionVolumeName(host) {
  *   scene   — the open scene's own file and every hash the scene references (sceneHashes);
  *   project — scene ∪ every project scene file ∪ every file the session already shares (projectHashes);
  *   library — every visible Library file and every folder;
+ *   thisProject: the session project's records only (sessionProjectCore.projectRows): `projectId` names
+ *             it; no project (or a missing root) shows nothing, never the wider Library;
  *   none    — nothing.
  *
  * A file is shown in its own folder; for scene / project only the folders on the chain from a
@@ -159,7 +179,8 @@ export function sessionVolumeName(host) {
  *   folders: {id: string, name: string, parentId?: string | null}[],
  *   items: {id: string, name: string, kind: string, folderId?: string | null, hash: string, size?: number}[],
  *   sceneHashes?: Iterable<string>,
- *   projectHashes?: Iterable<string>
+ *   projectHashes?: Iterable<string>,
+ *   projectId?: string
  * }} input
  * @returns {{folders: {id: string, name: string, parentId: string | null}[],
  *   items: {id: string, name: string, kind: string, folderId: string | null, hash: string, size: number}[]}}
@@ -169,6 +190,10 @@ export function volumeProjection(input) {
 	const allFolders = Array.isArray(input?.folders) ? input.folders : [];
 	const allItems = Array.isArray(input?.items) ? input.items : [];
 	if (scope === 'none') return { folders: [], items: [] };
+	if (scope === 'thisProject') {
+		const rows = projectRows({ folders: allFolders, items: allItems, projectId: String(input?.projectId ?? '') });
+		return { folders: rows.folders, items: rows.items };
+	}
 	/** @type {Set<string> | null} null = every file */
 	let wanted = null;
 	if (scope !== 'library') {

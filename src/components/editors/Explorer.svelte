@@ -236,6 +236,9 @@
 	// 56 C13: the host's files while joined — a READ-ONLY volume in the same `vol:` namespace
 	// (the store is a boot-light leaf; the runtime behind Open / Copy / Save on host loads on first use)
 	import { sessionVolumes, isSessionVolumeId } from '$lib/sessionVolumeState';
+	// session projects P1: the project a session works in is drawn at the top, with the session icon
+	import { activeSessionProject } from '$lib/sessionProjectState';
+	import { projectRoot } from '$lib/sessionProjectCore.js';
 	const sessionRuntime = () => import('$lib/sessionVolumes');
 	import { formatBytes, SHARE_SCOPE_LABELS } from '$lib/sessionVolumeCore';
 	import { fromPeer, sharerName, keptAsText, downloadName, downloadAsks, downloadQuestion, downloadQuestionMany, cleanFileName, cleanLabel } from '$lib/shareDownload';
@@ -1096,11 +1099,15 @@
 	}
 
 	// folders as a flat indented tree, respecting expansion (106.6)
+	const sessionRoot = $derived($activeSessionProject ? projectRoot($explorerFolders, $activeSessionProject.id) : null);
+	const sessionRootId = $derived(sessionRoot?.id ?? null);
 	const folderTree = $derived.by(() => {
 		const list = $explorerFolders;
 		const out: { folder: any; depth: number; hasChildren: boolean }[] = [];
 		const walk = (parentId: string | null, depth: number) => {
 			for (const folder of list.filter((f) => (f.parentId ?? null) === parentId)) {
+				// the working session project sits at the top (its own row), not in the Library tree
+				if (folder.id === sessionRootId) continue;
 				const hasChildren = list.some((f) => f.parentId === folder.id);
 				out.push({ folder, depth, hasChildren });
 				if (expanded.has(folder.id)) walk(folder.id, depth + 1);
@@ -7665,9 +7672,9 @@
 				<div id="explorer-sessions" class="flex shrink-0 flex-col gap-0.5 border-b border-border p-1">
 					{#each $sessionVolumes as vol (vol.id)}
 						<div class="session-banner rounded px-1.5 py-1 text-text-muted" data-session-banner={vol.id} role="status">
-							You're in {vol.host}'s session · saves go to {vol.host} ({vol.role === 'viewer' ? 'view-only: Copy to my library' : 'Save on host'})
+							{#if vol.away}{vol.awayText}{:else}You're in {vol.host}'s session · saves go to {vol.host} ({vol.role === 'viewer' ? 'view-only: Copy to my library' : 'Save on host'}){/if}
 						</div>
-						<div class="flex items-center whitespace-nowrap">
+						<div class="flex items-center whitespace-nowrap {vol.away ? 'opacity-50' : ''}" data-session-away={vol.away ? 'true' : null} data-session-project={vol.project ? vol.project.name : null}>
 							<button
 								class="w-4 shrink-0 text-text-faint"
 								aria-label={expanded.has(volumeKey(vol.id)) ? 'Collapse' : 'Expand'}
@@ -7679,7 +7686,7 @@
 								class="min-w-0 flex-1 truncate rounded px-1.5 py-1 text-left {volScope?.volumeId === vol.id
 									? 'ex-tree-on'
 									: 'text-text-2 hover:bg-surface-hover'}"
-								title={vol.name + ': read-only. Showing: ' + ((SHARE_SCOPE_LABELS as any)[vol.scope] ?? vol.scope) + ' (' + plural(vol.items.length, 'file') + ', ' + formatBytes(vol.items.reduce((n: number, i: any) => n + (i.size || 0), 0)) + '). Nothing is downloaded until you open or copy a file.'}
+								title={vol.name + (vol.project ? ' (' + vol.host + "'s session)" : '') + ': read-only. Showing: ' + ((SHARE_SCOPE_LABELS as any)[vol.scope] ?? vol.scope) + ' (' + plural(vol.items.length, 'file') + ', ' + formatBytes(vol.items.reduce((n: number, i: any) => n + (i.size || 0), 0)) + '). Nothing is downloaded until you open or copy a file.'}
 								ondragover={(e) => dragOverInto(e, volumeKey(vol.id))}
 								ondragleave={() => (dropFolder = null)}
 								ondrop={(e) => dropInto(e, volumeKey(vol.id))}
@@ -7692,7 +7699,7 @@
 								class="session-save shrink-0 rounded px-1 py-1 {vol.role === 'viewer'
 									? 'cursor-default text-text-faint'
 									: 'text-text-muted hover:bg-surface-hover hover:text-text-2'}"
-								disabled={vol.role === 'viewer'}
+								disabled={vol.role === 'viewer' || !!vol.away}
 								aria-label={'Save on host: ' + vol.host}
 								title={vol.role === 'viewer'
 									? "You're view-only in " + vol.host + "'s session. Use Copy to my library instead"
@@ -7883,6 +7890,20 @@
 				class="flex min-h-0 flex-1 flex-col gap-0.5 overflow-x-auto overflow-y-auto p-1"
 				use:minimalScroll
 			>
+			{#if sessionRootId && $activeSessionProject}
+				<button
+					id="explorer-session-project"
+					data-session-project-root={sessionRootId}
+					class="whitespace-nowrap rounded px-2 py-1 text-left {$activeFolder === sessionRootId && !search
+						? 'ex-tree-on'
+						: 'text-text-2 hover:bg-surface-hover'} {dropFolder === sessionRootId ? 'outline-solid outline-2 outline-accent' : ''}"
+					title={sessionRoot?.name + ': the project this session works in. Guests see only its files, and files added during the session land here.'}
+					ondragover={(e) => dragOverInto(e, sessionRootId)}
+					ondragleave={() => (dropFolder = null)}
+					ondrop={(e) => dropInto(e, sessionRootId)}
+					onclick={() => openFolder(sessionRootId)}><Icon name="users" size={16} class="mr-1.5 text-icon-image" aria-hidden="true" />{sessionRoot?.name}</button
+				>
+			{/if}
 			<button
 				id="explorer-root-row"
 				class="whitespace-nowrap rounded px-2 py-1 text-left {$activeFolder === null && !search

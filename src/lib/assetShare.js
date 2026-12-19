@@ -1,6 +1,10 @@
 import { get, writable } from 'svelte/store';
 import { peers, showToast, userdata } from '../stores/appStore';
 import { sharerStamp } from './sharerStamp.js';
+import { neverShared, peerPlacementAllowed, inProjectFolder } from './sessionProjectCore.js';
+import { openedRecord, activeProjectId } from './sessionProjectState';
+import { shareScope } from './shareScope';
+import { sessionHost } from './connectionState';
 import {
 	explorerFolders,
 	explorerItems,
@@ -127,8 +131,10 @@ async function landBytes(hash, name, buffer, from, kind) {
 		return;
 	}
 	for (const row of rows) {
-		const folder =
+		const placed =
 			row.folderId && get(explorerFolders).some((f) => f.id === row.folderId) ? row.folderId : null;
+		// sharing placement checks: bytes from a row never land inside a project
+		const folder = peerPlacementAllowed(get(explorerFolders), null, placed) ? placed : null;
 		const sharedBy = stamp();
 		if (isSyntheticId(row.id)) {
 			// a pre-24 row: by hash, through the dedupe — the sweep marks whatever record holds it
@@ -137,7 +143,8 @@ async function landBytes(hash, name, buffer, from, kind) {
 		}
 		const held = itemById(row.id);
 		if (held) {
-			if (held.hash !== hash) {
+			// sharing placement checks: a row naming a file nobody shared never rewrites its bytes
+			if (held.hash !== hash && (!neverShared(held) || openedRecord(held.id))) {
 				await replaceItemBytes(row.id, buffer);
 				// the record now holds bytes that came over the wire, whoever minted it
 				if (sharedBy && JSON.stringify(/** @type {any} */ (held).sharedBy ?? null) !== JSON.stringify(sharedBy)) patchRecord(row.id, { sharedBy });
@@ -173,7 +180,9 @@ async function landBytes(hash, name, buffer, from, kind) {
  */
 async function markSharedForScene(hash) {
 	try {
-		const item = itemByHash(hash);
+		// project scope: the pushed file is the PROJECT's record (pushScopeAllows); a same-bytes record elsewhere in
+		// the Library (often the one the project copy came from) is not, and never gets a row because of the push
+		const item = projectScoped() ? projectRecordFor(hash) : itemByHash(hash);
 		// only a record with NO decision on it: absent = local and never asked about
 		if (!item || item.share) return;
 		// "Files added to a scene: Only people in that scene": no library row, so nobody elsewhere learns the file
@@ -202,10 +211,13 @@ async function markSharedForScene(hash) {
  * @param {string} hash
  */
 export async function sendAsset(hash) {
-	const item = itemByHash(hash);
+	// project scope: the project's own record travels (its name too), never a same-bytes Library record
+	const item = projectScoped() ? projectRecordFor(hash) : itemByHash(hash);
 	/** @type {any} */
 	const peer = get(peers);
 	if (!item || !peer) return;
+	// project scope: a push is a send like an answered ask, and goes only where an ask would be answered
+	if (!pushScopeAllows(item.hash)) return;
 	// give it a row BEFORE the bytes travel, so the receiver can file it (see above)
 	await markSharedForScene(hash);
 	const blob = await itemBlob(item.id);
@@ -218,10 +230,44 @@ export async function sendAsset(hash) {
 	for (const [peerId, conn] of conns) {
 		// a pushed file is scene content: it goes only to a peer that can see our scene, asked again
 		// before every slice and whenever the rooms or our privacy change (`recheckSends`)
-		const allow = () => pushAllowed(peerId);
+		const allow = () => pushAllowed(peerId) && pushScopeAllows(item.hash, peerId);
 		if (!(/** @type {any} */ (conn)?.open) || !allow() || runningSends.has(peerId + ' ' + item.hash)) continue;
 		await sendSliced(conn, item, blob, peerId, allow);
 	}
+}
+
+/**
+ * "This project" while we host: the project's records are the only files that travel, pushed or asked for.
+ * A scene can name any hash (a guest may set a sound or the music), so a push is checked like an ask: the hash
+ * must be a project record's, and for one peer the ask's own answer (`setPushScope`: sessionVolumes'
+ * assetAnswerable, which knows the guests and their scenes) must be yes. Other scopes: the room check alone.
+ * @param {string} hash @param {string} [peerId]
+ */
+function pushScopeAllows(hash, peerId) {
+	if (!projectScoped()) return true;
+	if (!projectRecordFor(hash)) return false;
+	return !peerId || pushScopeFor(peerId, hash);
+}
+
+/** "This project" while we host (or nobody hosts us) */
+function projectScoped() {
+	return get(shareScope) === 'thisProject' && !get(sessionHost);
+}
+
+/** The working project's visible record holding these bytes, or null @param {string} hash */
+function projectRecordFor(hash) {
+	const id = activeProjectId();
+	if (!id) return null;
+	const folders = get(explorerFolders);
+	return get(explorerItems).find((i) => i.hash === hash && inProjectFolder(folders, id, i.folderId)) ?? null;
+}
+
+/** the per-peer half of the project-scope push check (registered by sessionVolumes) @type {(peerId: string, hash: string) => boolean} */
+let pushScopeFor = () => false;
+
+/** @param {(peerId: string, hash: string) => boolean} gate */
+export function setPushScope(gate) {
+	pushScopeFor = gate;
 }
 
 /** May a pushed scene file go to this peer (it stands in our scene, we are not private): registered by

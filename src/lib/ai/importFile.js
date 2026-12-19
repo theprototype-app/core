@@ -87,7 +87,7 @@ async function ensureFolder(path) {
 	const explorer = await import('$lib/explorer');
 	await explorer.loadExplorer();
 	/** @type {string | null} */
-	let parent = null;
+	let parent = explorer.sessionLandingFolder(); // session projects P1: inside the working project, else the root
 	/** @type {string[]} */
 	const made = [];
 	for (const name of path) {
@@ -109,7 +109,13 @@ async function ensureFolder(path) {
 async function addFile(bytes, name, folderId, opts = {}) {
 	const explorer = await import('$lib/explorer');
 	const hash = await explorer.hashBytes(bufferOf(bytes));
-	const had = explorer.itemByHash(hash);
+	// session projects P1: while a session works in a project, an import lands there and only a record inside it
+	// counts as "already there" (a Library record is never handed back for the project)
+	const land = explorer.sessionLandingFolder();
+	const inLand = land ? new Set(explorer.folderSubtree(land)) : null;
+	const had = inLand
+		? (get(explorer.explorerItems).find((i) => i.hash === hash && inLand.has(i.folderId ?? '')) ?? null)
+		: explorer.itemByHash(hash);
 	const item = had ?? (await explorer.addItemFromBytes(bufferOf(bytes), name, folderId, opts.kind ? { kind: opts.kind } : {}));
 	return { item, created: !had };
 }

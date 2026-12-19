@@ -8,7 +8,7 @@ import { normalizeShareScope } from './sessionVolumeCore';
 
 export const SHARE_SCOPE_KEY = 'session:shareScope';
 
-/** @type {import('svelte/store').Writable<'scene'|'project'|'library'|'none'>} */
+/** @type {import('svelte/store').Writable<'scene'|'thisProject'|'project'|'library'|'none'>} */
 export const shareScope = writable(
 	normalizeShareScope(typeof localStorage !== 'undefined' ? safeStorage.getItem(SHARE_SCOPE_KEY) : null)
 );

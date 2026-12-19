@@ -677,7 +677,9 @@ export const VALIDATORS = {
 	volidx: (d) =>
 		isArray(d.items) && d.items.length <= 5000 && isArray(d.folders) && d.folders.length <= 2000 &&
 		d.items.every((/** @type {any} */ r) => !!r && shortStr(r.id) && shortStr(r.hash) && (r.kind == null || (typeof r.kind === 'string' && r.kind.length <= 32)) && (r.folderId == null || shortStr(r.folderId))) &&
-		d.folders.every((/** @type {any} */ f) => !!f && shortStr(f.id) && (f.parentId == null || shortStr(f.parentId))),
+		d.folders.every((/** @type {any} */ f) => !!f && shortStr(f.id) && (f.parentId == null || shortStr(f.parentId))) &&
+		// session projects P1: the project the volume is (id + name only)
+		(d.project == null || (!!d.project && typeof d.project === 'object' && typeof d.project.id === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(d.project.id) && typeof d.project.name === 'string' && d.project.name.length <= 120)),
 	volthumbs: (d) => !!d.thumbs && typeof d.thumbs === 'object' && Object.keys(d.thumbs).length <= 64,
 	volget: (d) => typeof d.hash === 'string' && d.hash.length > 0 && d.hash.length <= 128,
 	volsave: (d) => typeof d.id === 'string' && d.id.length <= 64 && (d.name == null || (typeof d.name === 'string' && d.name.length <= 200)),

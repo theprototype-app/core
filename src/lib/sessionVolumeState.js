@@ -9,7 +9,8 @@ import { writable, get } from 'svelte/store';
  *   thumbnail: string | null, createdAt: number}} SessionVolumeItem
  * @typedef {{id: string, peerId: string, name: string, host: string, scope: string, role: 'viewer'|'editor',
  *   folders: {id: string, name: string, parentId: string | null}[], items: SessionVolumeItem[],
- *   session: true, readOnly: true, rev: number, at: number}} SessionVolume
+ *   session: true, readOnly: true, rev: number, at: number, project?: {id: string, name: string}, away?: boolean,
+ *   awayText?: string}} SessionVolume
  */
 
 /** The session volumes, one per host we joined. Never persisted: a session volume is a fact about

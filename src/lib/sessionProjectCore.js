@@ -1,0 +1,447 @@
+// SESSION PROJECTS (P1), the pure half: rules over plain data, no imports, unit-tested with no browser.
+//
+// A session project is a PROJECT ROOT FOLDER in the host's Library: a folder stamped `project: <id>`.
+// Its files are the records whose folder chain reaches that root, walked by folder ID (never by name), so a
+// rename changes nothing and a move out takes the file out. Under the share scope "This project" the host shows,
+// lists and sends only those records: never a Library-root file, never another project's file or name.
+
+/** Longest project name we keep or send. */
+export const PROJECT_NAME_MAX = 120;
+
+/** How deep a folder chain may go before the walk gives up (a corrupt tree must not hang). */
+const MAX_DEPTH = 64;
+
+/** A project id: a uuid-like token, nothing that could carry a separator. @param {unknown} v */
+export function validProjectId(v) {
+	return typeof v === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(v);
+}
+
+/** The name a project is shown by: trimmed, one line, bounded; '' becomes the fallback. @param {unknown} v @param {string} [fallback] */
+export function projectName(v, fallback = 'Project') {
+	const s = String(v ?? '')
+		.replace(/[\u0000-\u001f\u007f]/g, ' ')
+		.replace(/\s+/g, ' ')
+		.trim()
+		.slice(0, PROJECT_NAME_MAX);
+	return s || fallback;
+}
+
+/** A scene's name as a project name ("Castle.tpscene" -> "Castle"). @param {unknown} sceneName */
+export function projectNameForScene(sceneName) {
+	return projectName(String(sceneName ?? '').replace(/\.tpscene$/i, ''), 'Project');
+}
+
+/**
+ * The project's root folder: the folder stamped with this id. One root per id: a second folder carrying the
+ * same stamp (a copy, a hand edit) is NOT the root, so it cannot pull its files into the project.
+ * @template {{id: string, project?: string}} F
+ * @param {F[]} folders @param {string} projectId @returns {F | null}
+ */
+export function projectRoot(folders, projectId) {
+	if (!validProjectId(projectId)) return null;
+	const hits = (folders ?? []).filter((f) => f && f.project === projectId);
+	return hits.length === 1 ? hits[0] : null;
+}
+
+/**
+ * Is `folderId` inside the subtree rooted at `rootId` (the root included)? Walks the parent chain by id,
+ * bounded and cycle-safe.
+ * @param {Map<string, {id: string, parentId?: string | null}>} byId @param {string | null | undefined} folderId
+ * @param {string} rootId
+ */
+export function folderInSubtree(byId, folderId, rootId) {
+	if (!rootId) return false;
+	/** @type {Set<string>} */
+	const seen = new Set();
+	let at = folderId ?? null;
+	for (let n = 0; at && n < MAX_DEPTH; n++) {
+		if (at === rootId) return true;
+		if (seen.has(at)) return false;
+		seen.add(at);
+		const f = byId.get(at);
+		if (!f) return false;
+		at = f.parentId ?? null;
+	}
+	return false;
+}
+
+/**
+ * THE PROJECT'S ROWS. Folders: the subtree below the root (the root itself is the volume a guest sees, so its
+ * children become roots). Items: every record in the subtree with a hash. Nothing outside travels, not even a
+ * parent's name.
+ * @param {{folders: any[], items: any[], projectId: string}} input
+ * @returns {{root: any | null, folders: {id: string, name: string, parentId: string | null}[],
+ *   items: {id: string, name: string, kind: string, folderId: string | null, hash: string, size: number}[]}}
+ */
+export function projectRows(input) {
+	const allFolders = Array.isArray(input?.folders) ? input.folders.filter(Boolean) : [];
+	const allItems = Array.isArray(input?.items) ? input.items.filter(Boolean) : [];
+	const root = projectRoot(allFolders, input?.projectId);
+	if (!root) return { root: null, folders: [], items: [] };
+	const byId = new Map(allFolders.map((f) => [f.id, f]));
+	const inside = (/** @type {any} */ id) => folderInSubtree(byId, id, root.id);
+	const folders = allFolders
+		.filter((f) => f.id !== root.id && inside(f.id))
+		.map((f) => ({
+			id: String(f.id),
+			name: String(f.name ?? 'Folder'),
+			parentId: f.parentId && f.parentId !== root.id ? String(f.parentId) : null
+		}));
+	const items = allItems
+		.filter((i) => i.hash && inside(i.folderId))
+		.map((i) => ({
+			id: String(i.id),
+			name: String(i.name ?? 'file'),
+			kind: String(i.kind ?? 'text'),
+			folderId: i.folderId && i.folderId !== root.id ? String(i.folderId) : null,
+			hash: String(i.hash),
+			size: Math.max(0, Number(i.size) || 0)
+		}));
+	return { root, folders, items };
+}
+
+/**
+ * The project a folder sits in: the id of the project whose root is on its parent chain (the folder itself
+ * included), or ''. Bounded and cycle-safe. @param {any[]} folders @param {string | null | undefined} folderId
+ */
+export function projectOfFolder(folders, folderId) {
+	const list = (folders ?? []).filter(Boolean);
+	const byId = new Map(list.map((f) => [f.id, f]));
+	/** @type {Set<string>} */
+	const seen = new Set();
+	let at = folderId ?? null;
+	for (let n = 0; at && n < MAX_DEPTH; n++) {
+		if (seen.has(at)) return '';
+		seen.add(at);
+		const f = byId.get(at);
+		if (!f) return '';
+		if (f.project && projectRoot(list, f.project)?.id === f.id) return String(f.project);
+		at = f.parentId ?? null;
+	}
+	return '';
+}
+
+/**
+ * Sharing placement checks: may a row from another participant's shared index put a record at `dest`?
+ * Never into a project the record is not already inside (`current` = the record's folder, or a folder's own
+ * id; null for a new record). Moving within a project, out of one, or anywhere outside projects is the row's.
+ * @param {any[]} folders @param {string | null | undefined} current @param {string | null | undefined} dest
+ */
+export function peerPlacementAllowed(folders, current, dest) {
+	const p = projectOfFolder(folders, dest);
+	return !p || projectOfFolder(folders, current) === p;
+}
+
+/**
+ * A record this device holds that nobody shared: not ours to publish ('mine'), not received ('peer') and never
+ * shared before (`wasShared`), and not bytes another participant sent (`sharedBy`). Another participant's index may not move, rename or mark it.
+ * @param {any} rec
+ */
+export function neverShared(rec) {
+	return !!rec && rec.share !== 'mine' && rec.share !== 'peer' && !rec.wasShared && !rec.sharedBy;
+}
+
+/** The content hashes the project holds. @param {{folders: any[], items: any[], projectId: string}} input */
+export function projectHashSet(input) {
+	return new Set(projectRows(input).items.map((i) => i.hash));
+}
+
+/**
+ * Is this Library record (or folder id) inside the project? @param {any[]} folders @param {string} projectId
+ * @param {string | null | undefined} folderId
+ */
+export function inProjectFolder(folders, projectId, folderId) {
+	const root = projectRoot(folders, projectId);
+	if (!root) return false;
+	return folderInSubtree(new Map((folders ?? []).filter(Boolean).map((f) => [f.id, f])), folderId, root.id);
+}
+
+/**
+ * The hashes the open scene uses that no project record holds yet: these are copied into the project while
+ * the session runs, so the scene the guests stand in keeps drawing under "This project".
+ * @param {Iterable<string>} sceneHashes @param {Set<string>} projectHashes
+ */
+export function missingSceneHashes(sceneHashes, projectHashes) {
+	/** @type {string[]} */
+	const out = [];
+	for (const h of sceneHashes ?? []) if (h && !projectHashes.has(String(h)) && !out.includes(String(h))) out.push(String(h));
+	return out;
+}
+
+// ---- the host's record --------------------------------------------------------------------------
+
+/**
+ * The host's session-project record, cleaned. `room` = the host peer id the session runs under (a reload
+ * inside the rejoin window keeps it); `asked` = the rooms whose first-join question was answered.
+ * @param {any} v
+ * `off` = the host picked "Work in: Library" (the project is remembered, not used); `prev` = the share scope
+ * before the project was worked in (fallbackShareScope); `before` = the scene's files when the room's first guest
+ * arrived (cleanBefore).
+ * @returns {{id: string, name: string, room: string | null, at: number, asked: string[], off: boolean, prev?: string, before?: {room: string, hashes: string[]}} | null}
+ */
+export function cleanRecord(v) {
+	if (!v || typeof v !== 'object') return null;
+	const asked = Array.isArray(v.asked) ? v.asked.filter((/** @type {any} */ r) => typeof r === 'string' && r.length <= 64).slice(-16) : [];
+	const before = cleanBefore(v.before);
+	const keep = { ...(FALLBACK_SCOPES.includes(v.prev) ? { prev: v.prev } : {}), ...(before ? { before } : {}) };
+	if (!validProjectId(v.id)) return asked.length || before ? { id: '', name: '', room: null, at: 0, asked, off: false, ...keep } : null;
+	return {
+		id: v.id,
+		name: projectName(v.name),
+		room: typeof v.room === 'string' && v.room.length <= 64 ? v.room : null,
+		at: Number.isFinite(v.at) ? v.at : 0,
+		asked,
+		off: v.off === true,
+		...keep
+	};
+}
+
+/** Most scene files remembered from before a room's first guest. */
+export const BEFORE_GUESTS_MAX = 2000;
+
+/**
+ * The scene's files when a room's first guest arrived, kept with the session record so a reload does not forget
+ * them (the next guest to arrive would otherwise snapshot a scene guests had already edited).
+ * @param {any} v @returns {{room: string, hashes: string[]} | null}
+ */
+export function cleanBefore(v) {
+	if (!v || typeof v !== 'object' || typeof v.room !== 'string' || !v.room || v.room.length > 64 || !Array.isArray(v.hashes)) return null;
+	const hashes = v.hashes.filter((/** @type {any} */ h) => typeof h === 'string' && h.length > 0 && h.length <= 128).slice(0, BEFORE_GUESTS_MAX);
+	return { room: v.room, hashes };
+}
+
+/**
+ * The scene files the host vouches for without a question. While this room has had no guest and nobody is linked,
+ * every edit was the host's: the whole scene. Once a guest came (`before` for this room, kept across a reload):
+ * the scene's own file and the files from before the guests. Linked with nothing known: the scene's own file only
+ * (the rest is asked about). @param {{room: string, linked: boolean, before: {room: string, hashes: string[]} | null | undefined, scene: Iterable<string>, sceneFile: Iterable<string>}} s
+ */
+export function vouchedHashes(s) {
+	const known = !!s.before && s.before.room === s.room;
+	if (!s.linked && !known) return new Set(s.scene);
+	const out = new Set(s.sceneFile);
+	if (known && s.before) for (const h of s.before.hashes) out.add(h);
+	return out;
+}
+
+/** The share scopes a project can hand back to (never "This project" itself). */
+const FALLBACK_SCOPES = ['scene', 'project', 'library', 'none'];
+
+/**
+ * The scope when "This project" has no project to show (the session ended, Work in: Library, or a project from
+ * an older session): the scope the host had chosen before the project (`record.prev`), else nothing. Never a
+ * wider default the host did not pick. @param {any} record
+ */
+export function fallbackShareScope(record) {
+	return FALLBACK_SCOPES.includes(record?.prev) ? record.prev : 'none';
+}
+
+/**
+ * Ask "Turn this into a project?" on this join? Only for the FIRST guest of a session we host, only when no
+ * session project is already working in this room, and once per room (Make project and Not now both count).
+ * @param {{room: string, guestsBefore: number, record: any}} s
+ */
+export function shouldAskMakeProject(s) {
+	if (!s?.room || (s.guestsBefore ?? 0) > 0) return false;
+	const rec = cleanRecord(s.record);
+	if (rec?.asked.includes(s.room)) return false;
+	if (rec?.id && rec.room === s.room) return false;
+	return true;
+}
+
+/**
+ * Pick the remembered project up without asking? Yes while its root folder is in the Library and the host has
+ * not picked "Work in: Library": a reload inside the rejoin window (same room) and the next day alike.
+ * @param {any} record @param {any[]} folders
+ */
+export function resumesProject(record, folders) {
+	const rec = cleanRecord(record);
+	return !!rec?.id && !rec.off && !!projectRoot(folders, rec.id);
+}
+
+/** The record with this room marked as asked. @param {any} record @param {string} room */
+export function markAsked(record, room) {
+	const rec = cleanRecord(record) ?? { id: '', name: '', room: null, at: 0, asked: [], off: false };
+	if (room && !rec.asked.includes(room)) rec.asked = [...rec.asked, room].slice(-16);
+	return rec;
+}
+
+/** Connect's "Work in" choices. 'open' only when a project is remembered and its root still exists. */
+export const WORK_IN = /** @type {const} */ (['open', 'new', 'library']);
+
+/**
+ * The Work in choices and the default. A remembered project whose root folder is still in the Library is the
+ * default ("next day Connect remembers the project"); otherwise Library, today's behaviour.
+ * @param {any} record @param {any[]} folders
+ * @returns {{options: ('open'|'new'|'library')[], value: 'open'|'new'|'library', name: string}}
+ */
+export function workInChoices(record, folders) {
+	const rec = cleanRecord(record);
+	const root = rec?.id ? projectRoot(folders, rec.id) : null;
+	if (root) return { options: ['open', 'new', 'library'], value: rec?.off ? 'library' : 'open', name: projectName(root.name) };
+	return { options: ['new', 'library'], value: 'library', name: '' };
+}
+
+// ---- the guest's side ---------------------------------------------------------------------------
+
+/**
+ * A guest volume of a host that went away: kept, greyed, for as long as the page lives. `away` when the
+ * host's link is gone longer than the rejoin window, back to live on the next index from that project.
+ * @param {number | null} goneAt @param {number} now @param {number} windowMs
+ */
+export function hostAway(goneAt, now, windowMs) {
+	return goneAt != null && Number.isFinite(goneAt) && now - goneAt > windowMs;
+}
+
+/** "<host> is away" @param {string} host */
+export function awayLabel(host) {
+	return String(host || 'Host') + ' is away';
+}
+
+/**
+ * The `project` part of a volume index, cleaned on arrival: an id and a name, nothing else.
+ * @param {any} v @returns {{id: string, name: string} | null}
+ */
+export function cleanVolumeProject(v) {
+	if (!v || typeof v !== 'object' || !validProjectId(v.id) || typeof v.name !== 'string') return null;
+	return { id: v.id, name: projectName(v.name) };
+}
+
+/**
+ * Does a volume index from `from` (volume id `id`, project `project`) bring back the greyed volume `v`? Only the
+ * same project from the same host: another peer naming the project's id never clears it.
+ * @param {any} v @param {{id: string} | null} project @param {string} id @param {string} from
+ */
+export function returnsAs(v, project, id, from) {
+	return !!project && !!v?.away && v.project?.id === project.id && v.id !== id && v.peerId === from;
+}
+
+/**
+ * The scene sweep's plan while a project is worked in: of the files the scene uses that the project lacks (and
+ * that this device holds), the ones the host vouches for are copied; the others are ASKED about, once (a guest
+ * editor can point a sound or the music at any hash, and that must never copy a Library file into what is shared).
+ * @param {{scene: Iterable<string>, have: Set<string>, vouched: Set<string>, answered: {has: (h: string) => boolean}, asking: {has: (h: string) => boolean}, held: (h: string) => boolean}} s
+ * @returns {{copy: string[], ask: string[]}}
+ */
+export function sweepPlan(s) {
+	/** @type {string[]} */ const copy = [];
+	/** @type {string[]} */ const ask = [];
+	for (const h of missingSceneHashes(s.scene, s.have)) {
+		if (!s.held(h)) continue;
+		if (s.vouched.has(h)) copy.push(h);
+		else if (!s.answered.has(h) && !s.asking.has(h)) ask.push(h);
+	}
+	return { copy, ask };
+}
+
+/** Root names a project's volume may not pass for on its own (the Library and its fixed roots). */
+const RESERVED_VOLUME_NAMES = ['library', 'my library', 'deleted', 'recycle bin', 'shared', 'shared with me', 'this device'];
+
+/**
+ * The name a guest shows for a project's volume. The project's name ("Castle") when it stands for nothing else;
+ * a name that reads as one of the Library's own roots, as somebody's session, or as another volume already
+ * listed gets the host's session after it ("Library · Ana's session"), so it never passes for something else.
+ * Text only. @param {string} name @param {string} host @param {string[]} [taken] the other volumes' names
+ */
+export function projectVolumeName(name, host, taken = []) {
+	const n = projectName(String(name ?? '').replace(INVISIBLE, ''));
+	const low = lookalikeKey(n);
+	const clash =
+		RESERVED_VOLUME_NAMES.includes(low) ||
+		/'s session\b/i.test(low) ||
+		(taken ?? []).some((t) => lookalikeKey(t) === low);
+	return clash ? n + ' · ' + String(host || 'Host') + "'s session" : n;
+}
+
+/** Zero-width, joiner, bidi-control and soft-hyphen characters: invisible in a name, so never part of one. */
+const INVISIBLE = /[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0]/g;
+
+/**
+ * A name as it reads: NFKC (full-width and styled letters to plain ones), invisible characters gone, curly and
+ * other apostrophes as ', spaces collapsed, lower case. Two names with the same key look the same.
+ * @param {unknown} v
+ */
+export function lookalikeKey(v) {
+	return String(v ?? '')
+		.normalize('NFKC')
+		.replace(INVISIBLE, '')
+		.replace(/[\u2018\u2019\u201b\u02bc\u02b9\u2032\u0060\u00b4\uff07]/g, "'")
+		.replace(/[\s\u00a0]+/g, ' ')
+		.trim()
+		.toLowerCase();
+}
+
+/**
+ * A Library-root folder name not in use yet: `name`, else "name (2)", "name (3)", ...
+ * @param {any[]} folders @param {string} name
+ */
+export function freeRootName(folders, name) {
+	const roots = new Set((folders ?? []).filter((f) => f && (f.parentId ?? null) === null).map((f) => String(f.name)));
+	if (!roots.has(name)) return name;
+	for (let i = 2; i < 1000; i++) if (!roots.has(name + ' (' + i + ')')) return name + ' (' + i + ')';
+	return name + ' (' + Date.now() + ')';
+}
+
+/**
+ * The host's "copy into the project?" questions. Each question is FROZEN: it names exactly the files it lists and
+ * a press copies only those. Files the scene starts using while one is open (or within `gap` of the last) wait for
+ * a NEW question. A press after the answer, or after `ttl` (a button kept in the notification history), does
+ * nothing; a question left unanswered past `ttl` counts as Not now.
+ * @param {{now?: () => number, ttl?: number, gap?: number}} [o]
+ */
+export function createCopyQuestions(o = {}) {
+	const now = o.now ?? (() => Date.now());
+	const ttl = o.ttl ?? 120000;
+	const gap = o.gap ?? 15000;
+	/** @type {{id: number, hashes: string[], at: number} | null} */
+	let open = null;
+	let seq = 0;
+	let lastAt = -Infinity;
+	/** @type {Set<string>} */
+	const answered = new Set();
+	const lapse = () => {
+		if (open && now() - open.at > ttl) {
+			for (const h of open.hashes) answered.add(h);
+			open = null;
+		}
+	};
+	return {
+		/** answered (copied, Not now, or lapsed) or in the open question @param {string} h */
+		covered(h) {
+			lapse();
+			return answered.has(h) || !!open?.hashes.includes(h);
+		},
+		/** Open a question for these hashes when none is open and the gap has passed; else null (ask later).
+		 * @param {string[]} hashes @returns {{id: number, hashes: string[]} | null} */
+		offer(hashes) {
+			lapse();
+			const fresh = [...new Set(hashes)].filter((h) => !answered.has(h));
+			if (!fresh.length || open || now() - lastAt < gap) return null;
+			open = { id: ++seq, hashes: fresh, at: now() };
+			lastAt = open.at;
+			return { id: open.id, hashes: [...fresh] };
+		},
+		/** The press: the frozen list to copy (yes), [] for Not now, null for a stale press. @param {number} id @param {boolean} yes */
+		settle(id, yes) {
+			lapse();
+			if (!open || open.id !== id) return null;
+			const list = open.hashes;
+			open = null;
+			for (const h of list) answered.add(h);
+			return yes ? [...list] : [];
+		},
+		/** ms until another question may open (0 = now) */
+		wait() {
+			lapse();
+			return open ? Math.max(0, ttl - (now() - open.at)) + 1 : Math.max(0, gap - (now() - lastAt));
+		}
+	};
+}
+
+/** The question's words: every file it covers by name (the first three, then a count). @param {string[]} names @param {string} project */
+export function copyQuestionText(names, project) {
+	const shown = names.slice(0, 3).map((n) => '"' + String(n).slice(0, 60) + '"');
+	const more = names.length - shown.length;
+	const what = names.length === 1 ? shown[0] : shown.join(', ') + (more > 0 ? ' and ' + more + ' more' : '') + ' (' + names.length + ' files)';
+	return 'The scene now uses ' + what + ' from your Library. Copy into "' + project + '" so guests get it?';
+}

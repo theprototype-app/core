@@ -343,13 +343,31 @@ const RESERVED_VOLUME_NAMES = ['library', 'my library', 'deleted', 'recycle bin'
  * Text only. @param {string} name @param {string} host @param {string[]} [taken] the other volumes' names
  */
 export function projectVolumeName(name, host, taken = []) {
-	const n = projectName(name);
-	const low = n.trim().toLowerCase();
+	const n = projectName(String(name ?? '').replace(INVISIBLE, ''));
+	const low = lookalikeKey(n);
 	const clash =
 		RESERVED_VOLUME_NAMES.includes(low) ||
-		/'s session\b/i.test(n) ||
-		(taken ?? []).some((t) => String(t ?? '').trim().toLowerCase() === low);
+		/'s session\b/i.test(low) ||
+		(taken ?? []).some((t) => lookalikeKey(t) === low);
 	return clash ? n + ' · ' + String(host || 'Host') + "'s session" : n;
+}
+
+/** Zero-width, joiner, bidi-control and soft-hyphen characters: invisible in a name, so never part of one. */
+const INVISIBLE = /[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0]/g;
+
+/**
+ * A name as it reads: NFKC (full-width and styled letters to plain ones), invisible characters gone, curly and
+ * other apostrophes as ', spaces collapsed, lower case. Two names with the same key look the same.
+ * @param {unknown} v
+ */
+export function lookalikeKey(v) {
+	return String(v ?? '')
+		.normalize('NFKC')
+		.replace(INVISIBLE, '')
+		.replace(/[\u2018\u2019\u201b\u02bc\u02b9\u2032\u0060\u00b4\uff07]/g, "'")
+		.replace(/[\s\u00a0]+/g, ' ')
+		.trim()
+		.toLowerCase();
 }
 
 /**

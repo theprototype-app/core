@@ -53,3 +53,8 @@ export function vouchOpenedRecords(ids) {
 export function openedRecord(id) {
 	return openedIds.has(String(id));
 }
+
+/** Forget them: the next Open project, or the session's end. */
+export function clearOpenedRecords() {
+	openedIds.clear();
+}

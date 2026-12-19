@@ -38,6 +38,7 @@ import {
 	createFolder,
 	explorerFolders,
 	explorerItems,
+	hiddenItems,
 	folderSubtree,
 	allItems,
 	loadExplorer,
@@ -62,7 +63,7 @@ import { ensureScenesFolder, currentLevel, travelToScene } from './levels';
 import { sceneAtRisk } from './sceneOpenGuard';
 import { sceneBytesForDoor as sceneBytesForDoorRaw } from './chat/tpchatDoor.js';
 import { safeStorage } from './safeStorage';
-import { vouchOpenedRecords } from './sessionProjectState';
+import { vouchOpenedRecords, clearOpenedRecords } from './sessionProjectState';
 import { readSaveOptions } from './saveOptions';
 import { containerType } from './download/containerType.js';
 
@@ -1022,6 +1023,10 @@ export async function openProject(buffer) {
 
 	await loadExplorer();
 	await clearLibrary();
+	// sharing placement checks: only what this open creates is vouched for (a record that was here already, and
+	// matched by bytes, is not this file's to adopt)
+	clearOpenedRecords();
+	const before = new Set([...get(explorerItems), ...get(hiddenItems), ...get(explorerFolders)].map((r) => String(r.id)));
 	// 21-H1 (locked answer 6): a v1 file carries no folder tree, and its scenes land at
 	// the library ROOT rather than in a `Scenes` folder we invent for them. A v2 file's
 	// own tree places its items itself, exactly as before.
@@ -1037,7 +1042,7 @@ export async function openProject(buffer) {
 	// document holds. Without it the outbound scope would keep a joiner's freshly-opened
 	// project to itself, which is the opposite of what "brings the room along" promises.
 	// the file's own shared index names the records just restored: this device's to adopt (sharing placement checks)
-	vouchOpenedRecords([...counts.remap.values(), ...counts.itemRemap.values()]);
+	vouchOpenedRecords([...counts.remap.values(), ...counts.itemRemap.values()].filter((id) => !before.has(String(id))));
 	manifestRestore(remapSharedIndex(doc.manifest, counts.remap, counts.itemRemap), true);
 	// the open scene belongs to no scene of THIS project — a named currentLevel would
 	// let travel-away publish the old world into the new project's history

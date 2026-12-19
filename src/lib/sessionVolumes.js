@@ -490,7 +490,10 @@ function applyVolumeIndex(from, data) {
 		sessionVolumes.update((list) => list.filter((v) => !returnsAs(v, project, id, from)));
 	const prior = sessionVolumeById(id);
 	const thumbs = new Map((prior?.items ?? []).map((i) => [i.hash, i.thumbnail]));
-	const host = String(data.host || nameOf(from)).slice(0, 60);
+	// the host's name as OUR peer list has it (the name a project volume's suffix and tooltip show); the name the
+	// host's own listing carries only when the list has none yet
+	const listed = (/** @type {any[]} */ (get(userdata)) ?? []).find((u) => Array.isArray(u) && u[0] === from)?.[1];
+	const host = String(listed || data.host || nameOf(from)).slice(0, 60);
 	/** @type {SessionVolume} */
 	const vol = {
 		id,

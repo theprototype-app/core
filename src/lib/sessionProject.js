@@ -20,7 +20,7 @@ import { peers, userdata, showToast } from '../stores/appStore';
 import { sessionHost } from './connectionState';
 import { explorerFolders, explorerItems, createFolder, addItemFromBytes, itemBlob, itemByHash, registerLandingFolder } from './explorer';
 import { setShareScope, shareScope } from './shareScope';
-import { sessionProjectRecord, setSessionProjectRecord, activeSessionProject } from './sessionProjectState';
+import { sessionProjectRecord, setSessionProjectRecord, activeSessionProject, clearOpenedRecords } from './sessionProjectState';
 import { projectRoot, projectHashSet, projectNameForScene, projectName, shouldAskMakeProject, markAsked, resumesProject, fallbackShareScope, sweepPlan, vouchedHashes, createCopyQuestions, copyQuestionText } from './sessionProjectCore.js';
 import { currentLevel, levelItems } from './levels';
 import { sceneAssets } from './sceneAssets';
@@ -201,6 +201,7 @@ export function deactivateSessionProject() {
 	if (!get(activeSessionProject)) return;
 	activeSessionProject.set(null);
 	registerLandingFolder(null);
+	clearOpenedRecords();
 	// never wider than the host chose: the scope from before the project, else nothing
 	if (get(shareScope) === 'thisProject') setShareScope(fallbackShareScope(get(sessionProjectRecord)));
 }

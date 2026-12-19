@@ -3,6 +3,7 @@
 // tricks / same-hash Library records, the first-join question, Connect's Work in and the guest's away state.
 import { describe, it, expect } from 'vitest';
 import {
+	lookalikeKey,
 	vouchedHashes,
 	cleanBefore,
 	cleanRecord as cleanRecordR2,
@@ -322,5 +323,19 @@ describe('sharing placement checks, round 2', () => {
 	it('the question names every file it covers', () => {
 		expect(copyQuestionText(['a.txt'], 'Castle')).toBe('The scene now uses "a.txt" from your Library. Copy into "Castle" so guests get it?');
 		expect(copyQuestionText(['a', 'b', 'c', 'd', 'e'], 'C')).toContain('"a", "b", "c" and 2 more (5 files)');
+	});
+});
+
+describe('sharing placement checks, round 2: lookalike volume names', () => {
+	it('a name that only LOOKS like a reserved root or a session still gets the host after it', () => {
+		const zw = String.fromCharCode(0x200b);
+		const curly = String.fromCharCode(0x2019);
+		const fullL = String.fromCharCode(0xff2c); // full-width L
+		expect(projectVolumeName('Li' + zw + 'brary', 'Ana')).toBe("Library · Ana's session");
+		expect(projectVolumeName(fullL + 'ibrary', 'Ana')).toContain("· Ana's session");
+		expect(projectVolumeName('Bo' + curly + 's session', 'Ana')).toContain("· Ana's session");
+		expect(projectVolumeName('Castle', 'Ana', ['Cas' + zw + 'tle'])).toBe("Castle · Ana's session");
+		expect(projectVolumeName('Castle', 'Ana', ['Tower'])).toBe('Castle');
+		expect(lookalikeKey(' A' + String.fromCharCode(0x202e) + 'B ')).toBe('ab');
 	});
 });

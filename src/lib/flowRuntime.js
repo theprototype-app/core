@@ -111,6 +111,7 @@ const withVariants = lazyOnce(() => import('./materialVariants.js'));
 import { GAME_FEEL_ACTIONS, runGameFeelAction, updateGameMusicNodes, primeGameFeelActions, runVibrate, vibrateHere, feelVibration } from './gameFeelActions';
 // 34 R2 (T3): the game kit — its action nodes act on the stamp edge here, its document ticks here
 import { KIT_ACTION_TYPES, runKitNodeAction, installKitNodes } from './kit/nodes.js';
+import { kartConfig } from './kartDrive.js'; // a leaf: drive mode's settings in range
 import { tickKit, primeKitRuntime, kitAuthorityId, kit } from './kit/runtime.js';
 /** 34 R3: behaviours/app.js, set when it loads (behaviours/load.js; 102-boot-diet) @type {any} */
 let behavioursRef = null;
@@ -2930,7 +2931,8 @@ function updateCharNodes(time, ctx) {
 		const d = resolveInputs(winner, nodes, edges, time, ctx);
 		/** @type {{mode: 'fly' | 'walk', speed: number, jumpHeight: number, eyeHeight: number, gravity: boolean}} */
 		let settings = {
-			mode: d.mode === 'walk' ? 'walk' : 'fly',
+			// drive (the kart) is a walker that steers: every "is it walking" reader stays true for it
+			mode: d.mode === 'walk' || d.mode === 'drive' ? 'walk' : 'fly',
 			speed: num(d.speed ?? DEFAULT_FLY_SPEED),
 			jumpHeight: num(d.jumpHeight ?? 1.2),
 			eyeHeight: num(d.eyeHeight ?? 1.7),
@@ -2943,7 +2945,8 @@ function updateCharNodes(time, ctx) {
 		else clearScriptError(winner.id);
 		// 92-input GC4: the camera this controller asks for (null = first person, every scene before it)
 		const view = playViewSettings(d);
-		setCharControl({ ...settings, sourceNodeId: winner.id, ...(view ? { view } : {}) });
+		const drive = d.mode === 'drive' && settings.mode === 'walk' ? kartConfig(d) : null;
+		setCharControl({ ...settings, sourceNodeId: winner.id, ...(drive ? { drive } : {}), ...(view ? { view } : {}) });
 	}
 
 	// 2. THE ACTIONS, each on a fresh stamp for its OWN handle

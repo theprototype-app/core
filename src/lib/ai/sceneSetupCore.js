@@ -482,15 +482,17 @@ export function planOpeningView(raw, ctx) {
 	return { error: 'openingView: {"position": [x,y,z], "target": [x,y,z]}, "spawn", "frame", or null to forget it' };
 }
 
-export const PLAY_CAMERA_MODES = ['first', 'third', 'side', 'top', 'orbit', 'fixed', 'none'];
+export const PLAY_CAMERA_MODES = ['first', 'third', 'side', 'top', 'kart', 'orbit', 'fixed', 'none'];
 /** 92-input GC4: the words an agent (or a person) uses for the views */
-const PLAY_CAMERA_ALIASES = { 'third-person': 'third', thirdperson: 'third', 'side-scroller': 'side', sidescroller: 'side', platformer: 'side', '2d': 'side', 'top-down': 'top', topdown: 'top', overhead: 'top', 'first-person': 'first' };
+const PLAY_CAMERA_ALIASES = { 'third-person': 'third', thirdperson: 'third', 'side-scroller': 'side', sidescroller: 'side', platformer: 'side', '2d': 'side', 'top-down': 'top', topdown: 'top', overhead: 'top', 'first-person': 'first', car: 'kart', drive: 'kart', driving: 'kart', racing: 'kart', vehicle: 'kart' };
 /** each view's tunables an agent may set, with their limits (the node card's ranges) */
+/** the kart's own numbers (metres per second, m/s^2, radians per second): the Character Controller card's drive rows */
+const KART_FIELDS = /** @type {[string, number, number][]} */ ([['topSpeed', 1, 60], ['accel', 1, 60], ['turnRate', 0.3, 6]]);
 const PLAY_VIEW_FIELDS = /** @type {[string, number, number][]} */ ([['distance', 0.5, 60], ['height', -2, 10], ['lookAhead', 0, 10], ['angle', 15, 90], ['minZoom', 0.5, 60], ['maxZoom', 0.5, 120]]);
 
 /** what the app cannot do yet, said so an agent can take the route that works today */
 export const PLAY_CAMERA_LATER =
-	'is not a Play camera this build has. Play cameras: first (the player\'s own eyes), third (behind the player), side (a side-scroller) and top (top-down). For a vehicle, a Possess Object node (camera chase / orbit) on an On Play start or a key drives it; for a fixed shot, put a camera object in the scene and a Start camera node look through it.';
+	'is not a Play camera this build has. Play cameras: first (the player\'s own eyes), third (behind the player), side (a side-scroller), top (top-down) and kart (the player drives, seen from behind). To drive an object of the scene, a Possess Object node (camera chase / orbit) on an On Play start or a key does it; for a fixed shot, put a camera object in the scene and a Start camera node look through it.';
 
 /**
  * Plan the Character Controller a play camera is.
@@ -501,30 +503,43 @@ export const PLAY_CAMERA_LATER =
 export function planPlayCamera(args) {
 	const raw = String(args?.mode ?? '').toLowerCase();
 	const mode = /** @type {Record<string, string>} */ (PLAY_CAMERA_ALIASES)[raw] ?? raw;
-	if (!PLAY_CAMERA_MODES.includes(mode)) return { error: 'mode: one of first, third, side, top, none' };
+	if (!PLAY_CAMERA_MODES.includes(mode)) return { error: 'mode: one of first, third, side, top, kart, none' };
 	if (mode === 'none') return { controller: null, words: 'the default Play camera' };
 	if (mode === 'orbit' || mode === 'fixed') return { later: '"' + mode + '" ' + PLAY_CAMERA_LATER };
+	// a kart is the player driving, seen from behind: a third view on a Character Controller in drive mode
+	const kart = mode === 'kart';
+	const camera = kart ? 'third' : mode;
 	// a side-scroller or a top-down game walks: flying past the plane or the view makes no game
-	const fly = mode !== 'side' && mode !== 'top' && (args?.fly === true || args?.walk === false);
+	const fly = !kart && mode !== 'side' && mode !== 'top' && (args?.fly === true || args?.walk === false);
 	/** @type {Record<string, any>} */
-	const controller = { mode: fly ? 'fly' : 'walk', speed: 0.1, jumpHeight: 1.2, eyeHeight: 1.7, gravity: true, camera: mode };
-	/** @type {string[]} */
+	const controller = { mode: kart ? 'drive' : fly ? 'fly' : 'walk', speed: 0.1, jumpHeight: kart ? 0 : 1.2, eyeHeight: 1.7, gravity: true, camera, ...(kart ? { distance: 6, height: 1 } : {}) };
+	/** what was asked outside its range, said back so the caller knows the number in force @type {string[]} */
 	const warnings = [];
-	for (const [k, lo, hi] of /** @type {[string, number, number][]} */ ([['speed', 0.01, 1], ['jumpHeight', 0, 5], ['eyeHeight', 0.2, 3]])) {
-		if (args?.[k] === undefined) continue;
+	const take = (/** @type {string} */ k, /** @type {number} */ lo, /** @type {number} */ hi) => {
+		if (args?.[k] === undefined) return null;
 		if (!finite(args[k])) return { error: k + ' is a number' };
 		controller[k] = r3(clamp(args[k], lo, hi));
-		if (controller[k] !== r3(args[k])) warnings.push(k + ' ' + args[k] + ' is outside ' + lo + ' to ' + hi + (k === 'speed' ? ' (metres per 1/60 s: 0.1 = 6 m/s)' : ' m') + ', so ' + controller[k] + ' was used');
+		if (controller[k] !== r3(args[k])) warnings.push(k + ' ' + args[k] + ' is outside ' + lo + ' to ' + hi + (k === 'speed' ? ' (metres per 1/60 s: 0.1 = 6 m/s)' : k === 'jumpHeight' || k === 'eyeHeight' ? ' m' : '') + ', so ' + controller[k] + ' was used');
+		return null;
+	};
+	for (const [k, lo, hi] of /** @type {[string, number, number][]} */ ([['speed', 0.01, 1], ['jumpHeight', 0, 5], ['eyeHeight', 0.2, 3]])) {
+		const bad = take(k, lo, hi);
+		if (bad) return bad;
 	}
+	if (kart)
+		for (const [k, lo, hi] of KART_FIELDS) {
+			const bad = take(k, lo, hi);
+			if (bad) return bad;
+		}
 	if (args?.gravity !== undefined) controller.gravity = args.gravity !== false;
-	if (mode !== 'first') {
+	if (camera !== 'first') {
 		for (const [k, lo, hi] of PLAY_VIEW_FIELDS) {
-			if (args?.[k] === undefined) continue;
-			if (!finite(args[k])) return { error: k + ' is a number' };
-			controller[k] = r3(clamp(args[k], lo, hi));
+			const bad = take(k, lo, hi);
+			if (bad) return bad;
 		}
 		if (args?.collide !== undefined) controller.collide = args.collide !== false;
 	}
+	if (kart) return { controller, words: 'a kart (the player drives, seen from behind)', ...(warnings.length ? { warnings } : {}) };
 	const words = { first: 'first person', third: 'third person (behind the player)', side: 'a side-scroller', top: 'top-down' }[mode];
 	return { controller, words: words + ', ' + controller.mode + 'ing', ...(warnings.length ? { warnings } : {}) };
 }

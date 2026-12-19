@@ -5,6 +5,7 @@
 // A LEAF: nothing here imports the runtime. Adding a node = one entry in this file.
 
 import { PLAY_VIEWS, PLAY_VIEW_DEFAULTS } from '../../playViewSettings.js'; // 92-input GC4 (a leaf)
+import { KART_DEFAULTS } from '../../kartDrive.js'; // a leaf
 /** the rows every non-first view shows */
 const TSZ = { camera: ['third', 'side', 'top'] };
 
@@ -27,7 +28,11 @@ export default {
 			// toggle sits between two ranges — and this card has both.
 			inputs: [],
 			params: [
-				{ key: 'mode', kind: 'select', options: ['fly', 'walk'] },
+				{ key: 'mode', kind: 'select', options: ['fly', 'walk', 'drive'], doc: 'drive = a kart: forward / back is gas and brake, left / right steers, it follows the ground like a walker' },
+				// drive only, metres per second: the kart's own speed (the walk speed row is not used while driving)
+				{ key: 'topSpeed', kind: 'range', min: 1, max: 60, step: 1, showIf: { mode: ['drive'] } },
+				{ key: 'accel', kind: 'range', min: 1, max: 60, step: 1, showIf: { mode: ['drive'] } },
+				{ key: 'turnRate', kind: 'range', min: 0.3, max: 6, step: 0.1, showIf: { mode: ['drive'] } },
 				// per-FRAME units: this IS PointerLockControls' own moveSpeed, the number
 				// the scroll wheel has always adjusted, and 0.1 is what parity pins it to
 				{ key: 'speed', kind: 'range', min: 0.01, max: 1, step: 0.01 },
@@ -49,7 +54,7 @@ export default {
 				{ key: 'collide', kind: 'toggle', showIf: { camera: ['third'] } }
 			],
 			// 92-input GC4: the number an unset view row shows IS the one in force (playViewSettings)
-			defaultsBy: { camera: PLAY_VIEW_DEFAULTS },
+			defaultsBy: { camera: PLAY_VIEW_DEFAULTS, mode: { drive: { ...KART_DEFAULTS } } },
 			// 21-E6 the character controller. `target` is the alternative to wiring the node
 			// into an Object Selector (velocity's precedent), and every range param keeps the
 			// numeric fallback, so only the EVENT and OBJECT handles need declaring here — an

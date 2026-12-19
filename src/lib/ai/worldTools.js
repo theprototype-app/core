@@ -34,7 +34,8 @@ import {
 	packSoundRows,
 	parsePackSoundId,
 	heightSplat,
-	placementPoints
+	placementPoints,
+	patternNeedsWhite,
 } from './worldToolsCore.js';
 import { PARTICLE_PRESETS, PARTICLE_DEFAULTS, particlePreset } from '$lib/particlePresets';
 import { aiTool } from '../agent/catalog/index.js';
@@ -152,7 +153,7 @@ export async function noiseImage(spec, slot, seen = new Map()) {
  * 105-noise: `noise` (the albedo) and `maps.<slot>: {noise}` the same way, generated noise instead of a named
  * pattern; `noise` lists what was written (kind, scale, octaves, seed, size, hash per map) for the answer.
  * @param {any} args
- * @returns {Promise<{args: any, patterns?: string[], noise?: any[], tiling?: number[]} | {error: string}>}
+ * @returns {Promise<{args: any, patterns?: string[], noise?: any[], tiling?: number[], white?: boolean} | {error: string}>}
  */
 export async function resolvePatterns(args) {
 	const hasTop = args?.pattern !== undefined;
@@ -164,6 +165,8 @@ export async function resolvePatterns(args) {
 	if (!hasTop && !hasNoise && !inMaps.length && !noiseMaps.length) return { args };
 	const seen = new Map();
 	const next = { ...args, maps: { ...(maps ?? {}) } };
+	const white = patternNeedsWhite(args);
+	if (white) next.color = '#ffffff';
 	/** @type {string[]} */
 	const patterns = [];
 	/** @type {any[]} */
@@ -199,7 +202,7 @@ export async function resolvePatterns(args) {
 		next.maps[slot] = got.hash;
 		noise.push(got.wrote);
 	}
-	const extra = noise.length ? { noise } : {};
+	const extra = { ...(noise.length ? { noise } : {}), ...(white ? { white } : {}) };
 	if (args.patternScale !== undefined) {
 		const s = args.patternScale;
 		if (typeof s !== 'number' || !(s > 0) || s > 1000) return { error: 'patternScale: how many times the pattern repeats across each face, above 0 (e.g. 4)' };

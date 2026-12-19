@@ -2,7 +2,7 @@
 // with fake handlers: a scene of named things, a history that is a list, a mark that is its length.
 import { describe, it, expect } from 'vitest';
 import { summarizeToolCall, touchedUuids } from '../../src/lib/agentLogSummary.js';
-import { checkBuild, runBuild, isBuildCall, buildLabel, fitAnswer, BUILD_LIMITS } from '../../src/lib/agent/buildCore.js';
+import { checkBuild, runBuild, isBuildCall, buildLabel, fitAnswer, idsOf, BUILD_LIMITS } from '../../src/lib/agent/buildCore.js';
 
 const LAMP = () => ({
 	objects: [
@@ -287,7 +287,9 @@ describe('build-one-call: defaults (row 4) and names (row 5)', () => {
 		const created = Object.fromEntries(Array.from({ length: 200 }, (_, i) => ['object number ' + i, 'uuid-' + i + '-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx']));
 		const a = fitAnswer({ created, rig: ['a'] });
 		expect(JSON.stringify(a).length).toBeLessThan(BUILD_LIMITS.answer + 200);
-		expect(a.createdMore).toBeGreaterThan(0);
+		expect(a.moreNames.length).toBeGreaterThan(0);
+		expect(Object.keys(a.ids).length + a.moreNames.length + (a.createdMore ?? 0)).toBe(200);
+		expect(a.created).toBeUndefined();
 		expect(a.note).toMatch(/list_scene/);
 	});
 });
@@ -299,5 +301,18 @@ describe('build-one-call: the AI\'s one line', () => {
 		expect(touchedUuids('create_objects', {}, r)).toEqual(['u1', 'u2', 'g1', 'g2']);
 		expect(summarizeToolCall('create_objects', {}, { error: 'x', failedAt: 'rig[0]', rolledBack: true })).toMatch(/^tried create objects/);
 		expect(summarizeToolCall('create_objects', {}, { created: [{ uuid: 'a', name: 'pin' }] })).toBe('created 1 object (pin)');
+	});
+});
+
+describe('create_objects answers one name -> uuid map', () => {
+	it('rows become ids; a name said twice gets a number; failed rows are left out', () => {
+		expect(idsOf([{ uuid: 'a', name: 'Box' }, { error: 'no' }, { uuid: 'b', name: 'Box' }])).toEqual({ Box: 'a', 'Box #2': 'b' });
+	});
+	it('a 117-object answer keeps every name under 4 KB', () => {
+		const ids = Object.fromEntries(Array.from({ length: 117 }, (_, i) => ['prop_' + i, '0d9f3c2e-1a4b-4c6d-8e9f-1234567890' + (10 + i)]));
+		const a = fitAnswer({ ids, created: ids });
+		expect(JSON.stringify(a).length).toBeLessThanOrEqual(BUILD_LIMITS.answer);
+		expect(Object.keys(a.ids).length + a.moreNames.length).toBe(117);
+		expect(a.createdMore).toBeUndefined();
 	});
 });

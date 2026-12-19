@@ -247,6 +247,8 @@ function lightPatch(spec, where, named) {
 /** 106: the scene Shadow quality levels set_light takes (shadowLevelCore's SHADOW_LEVELS, kept here as data so this
  * core stays import-free) */
 export const SHADOW_QUALITIES = ['off', 'basic', 'soft', 'far'];
+/** a light object's own words (create_objects: low / medium / high), read as the scene's @type {Record<string, string>} */
+const SHADOW_ALIASES = { low: 'basic', medium: 'soft', high: 'far' };
 
 /**
  * Plan a set_light call.
@@ -256,6 +258,7 @@ export const SHADOW_QUALITIES = ['off', 'basic', 'soft', 'far'];
  * @returns {{state: {preset: string, exposure: number, customPreset: any, lights: any[], shadowLevel?: string}, added: string[], words: string[]} | {error: string}}
  */
 export function planLight(args, now) {
+	if (SHADOW_ALIASES[args?.shadowQuality]) args = { ...args, shadowQuality: SHADOW_ALIASES[args.shadowQuality] };
 	// 2.0 AGEN-12: one path makes a light, one changes it; a call that came here for a lamp is told where
 	const lampIsObject = () => 'a lamp or spot in the scene is an object: ' + sayTool('create_objects') + ' kind light makes it, ' + sayTool('update_objects') + ' changes it';
 	const a = args ?? {};
@@ -493,7 +496,7 @@ export const PLAY_CAMERA_LATER =
  * Plan the Character Controller a play camera is.
  * @param {any} args {mode, walk?: boolean (default true), speed?, jumpHeight?, eyeHeight?, gravity?,
  *   distance?, height?, lookAhead?, angle?, minZoom?, maxZoom?, collide?}
- * @returns {{controller: Record<string, any> | null, words: string} | {later: string} | {error: string}}
+ * @returns {{controller: Record<string, any> | null, words: string, warnings?: string[]} | {later: string} | {error: string}}
  */
 export function planPlayCamera(args) {
 	const raw = String(args?.mode ?? '').toLowerCase();
@@ -505,10 +508,13 @@ export function planPlayCamera(args) {
 	const fly = mode !== 'side' && mode !== 'top' && (args?.fly === true || args?.walk === false);
 	/** @type {Record<string, any>} */
 	const controller = { mode: fly ? 'fly' : 'walk', speed: 0.1, jumpHeight: 1.2, eyeHeight: 1.7, gravity: true, camera: mode };
+	/** @type {string[]} */
+	const warnings = [];
 	for (const [k, lo, hi] of /** @type {[string, number, number][]} */ ([['speed', 0.01, 1], ['jumpHeight', 0, 5], ['eyeHeight', 0.2, 3]])) {
 		if (args?.[k] === undefined) continue;
 		if (!finite(args[k])) return { error: k + ' is a number' };
 		controller[k] = r3(clamp(args[k], lo, hi));
+		if (controller[k] !== r3(args[k])) warnings.push(k + ' ' + args[k] + ' is outside ' + lo + ' to ' + hi + (k === 'speed' ? ' (metres per 1/60 s: 0.1 = 6 m/s)' : ' m') + ', so ' + controller[k] + ' was used');
 	}
 	if (args?.gravity !== undefined) controller.gravity = args.gravity !== false;
 	if (mode !== 'first') {
@@ -520,7 +526,7 @@ export function planPlayCamera(args) {
 		if (args?.collide !== undefined) controller.collide = args.collide !== false;
 	}
 	const words = { first: 'first person', third: 'third person (behind the player)', side: 'a side-scroller', top: 'top-down' }[mode];
-	return { controller, words: words + ', ' + controller.mode + 'ing' };
+	return { controller, words: words + ', ' + controller.mode + 'ing', ...(warnings.length ? { warnings } : {}) };
 }
 
 /**

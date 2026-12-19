@@ -183,7 +183,7 @@ export const TEXT_PARAM_PROPS = {
 	text: { type: 'string', description: 'the words; \\n breaks a line' },
 	font: {
 		description:
-			'a bundled font (sans, serif, mono, rounded, display — or its name: Noto Sans, Noto Serif, IBM Plex Mono, Nunito, Press Start 2P, IBM Plex Sans), ANY Google Fonts family name (fetched once, kept in the Library), or {asset: "<hash>"} for a Library font'
+			'a bundled font (sans = Noto Sans, serif = Noto Serif, mono = IBM Plex Mono, rounded = Nunito, display or pixel = Press Start 2P, a pixel font; plex-sans = IBM Plex Sans), ANY Google Fonts family name (fetched once, kept in the Library), or {asset: "<hash>"} for a Library font'
 	},
 	size: { type: 'number', description: 'letter height (the em) in metres, default 0.4' },
 	solid: { type: 'boolean', description: 'true = solid 3D letters (extruded); false = flat. depth or bevel imply solid' },

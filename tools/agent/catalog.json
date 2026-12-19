@@ -2917,7 +2917,7 @@
 						"description": "the words; \\n breaks a line"
 					},
 					"font": {
-						"description": "a bundled font (sans, serif, mono, rounded, display — or its name: Noto Sans, Noto Serif, IBM Plex Mono, Nunito, Press Start 2P, IBM Plex Sans), ANY Google Fonts family name (fetched once, kept in the Library), or {asset: \"<hash>\"} for a Library font"
+						"description": "a bundled font (sans = Noto Sans, serif = Noto Serif, mono = IBM Plex Mono, rounded = Nunito, display or pixel = Press Start 2P, a pixel font; plex-sans = IBM Plex Sans), ANY Google Fonts family name (fetched once, kept in the Library), or {asset: \"<hash>\"} for a Library font"
 					},
 					"size": {
 						"type": "number",
@@ -5926,7 +5926,7 @@
 		{
 			"name": "set_play_camera",
 			"title": "Set the play camera and opening view",
-			"description": "How Play looks and where the editor opens. mode: first = through the player's eyes; third = behind the player (distance, height above the head, collide: walls pull the camera in); side = a side-scroller (the player walks a locked plane left / right, the view leads by lookAhead); top = top-down (angle in degrees, distance); the wheel zooms third / side / top between minZoom and maxZoom. Every mode walks (fly: true to fly, first / third only) with speed, jumpHeight, eyeHeight, gravity — one Character Controller node in the scene graph, changed in place on a second call; your own avatar is drawn in third / side / top. none = the default Play camera. orbit / fixed are not Play cameras (the answer says what to use instead). openingView (H6): where the editor camera starts when the scene opens — {position, target}, \"here\" (the person's view now), \"spawn\" (behind the player), \"frame\" (the whole scene) or null; saved with the scene, nobody's view moves now.",
+			"description": "How Play looks and where the editor opens. mode: first = through the player's eyes; third = behind the player (distance, height above the head, collide: walls pull the camera in); side = a side-scroller (the player walks a locked plane left / right, the view leads by lookAhead); top = top-down (angle in degrees, distance); the wheel zooms third / side / top between minZoom and maxZoom. Every mode walks (fly: true to fly, first / third only) with speed, jumpHeight, eyeHeight, gravity (speed: metres per 1/60 s, 0.01 to 1, 0.1 = 6 m/s) — one Character Controller node in the scene graph, changed in place on a second call; your own avatar is drawn in third / side / top. none = the default Play camera. orbit / fixed are not Play cameras (the answer says what to use instead). openingView (H6): where the editor camera starts when the scene opens — {position, target}, \"here\" (the person's view now), \"spawn\" (behind the player), \"frame\" (the whole scene) or null; saved with the scene, nobody's view moves now.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {

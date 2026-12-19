@@ -150,7 +150,7 @@ export function setShadowMapSize(light, size) {
 
 /**
  * 24-E1: ROTATION DRIVES DIRECTION (Blender sun/spot, Unity, Unreal, Godot). A
- * directional or spot light shines along its local -Z, exactly like a camera —
+ * directional, spot or rectarea light shines along its local -Z, exactly like a camera —
  * `Object3D.lookAt` special-cases `isLight` for this — and `lightHelpers` places
  * `light.target` along that forward every frame, so the rotate gizmo, the Inspector's
  * rotation rows and this one-shot all aim the same way and shadows follow. "Aim at" is
@@ -160,7 +160,7 @@ export function setShadowMapSize(light, size) {
  * @returns {boolean} whether anything changed
  */
 export function aimLight(light, point) {
-	if (!light?.isDirectionalLight && !light?.isSpotLight) return false;
+	if (!light?.isDirectionalLight && !light?.isSpotLight && !light?.isRectAreaLight) return false;
 	const target = Array.isArray(point) ? new THREE.Vector3().fromArray(point) : point.clone();
 	const before = light.quaternion.clone();
 	light.updateMatrixWorld?.(true);

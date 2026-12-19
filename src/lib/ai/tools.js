@@ -21,7 +21,7 @@ import { createGeometry, createLight, createGroup, sendCreated } from '$lib/geom
 import { recordObjectPresence, recordTransform, beginHistoryBatch, endHistoryBatch, historyBatchOpen, newHistoryTag, withHistoryTag, taggedCount, rollbackTagged } from '$lib/history';
 import { beginWireBatch, endWireBatch, flushWireBatch, wireBatchHeld } from '$lib/wireBatch.js';
 import { sendPacer } from '$lib/peerRateLimit';
-import { isBuildCall, checkBuild, runBuild, buildLabel } from '$lib/agent/buildCore.js'; // build-one-call
+import { isBuildCall, checkBuild, runBuild, buildLabel, idsOf } from '$lib/agent/buildCore.js'; // build-one-call
 import {
 	renameObject,
 	toggleObjectVisibility,
@@ -526,9 +526,13 @@ const colorOf = (v) => toHexColor(v) ?? (typeof v === 'string' && /^[a-z]{3,20}$
 /** 55 (41's research, round 4): the light fields create/update_objects take, and what each must be */
 const LIGHT_FIELDS = ['color', 'intensity', 'distance', 'decay', 'angle', 'penumbra', 'width', 'height', 'groundColor', 'castShadow', 'aim', 'shadowQuality'];
 /** 85 H4: shadow quality words → the Inspector's shadow map sizes (lightParams SHADOW_SIZES) */
-const SHADOW_QUALITY = /** @type {Record<string, number>} */ ({ low: 512, medium: 1024, high: 2048 });
+// the scene's words (set_light: basic / soft / far) are read as the light's own, so one vocabulary works for both
+const SHADOW_QUALITY = /** @type {Record<string, number>} */ ({ low: 512, medium: 1024, high: 2048, basic: 512, soft: 1024, far: 2048 });
 /** the ranges a light number is clamped into @type {Record<string, [number, number]>} */
 const LIGHT_RANGES = { intensity: [0, 1000], distance: [0, 1000], decay: [0, 5], angle: [0.02, Math.PI / 2], penumbra: [0, 1], width: [0.1, 100], height: [0.1, 100] };
+
+/** @param {any} light */
+const aimable = (light) => !!(light?.isDirectionalLight || light?.isSpotLight || light?.isRectAreaLight);
 
 /** does this spec name any light field? @param {any} spec */
 const hasLightFields = (spec) => LIGHT_FIELDS.some((k) => k !== 'color' && spec?.[k] !== undefined);
@@ -562,15 +566,20 @@ function applyAiLight(light, spec) {
 				touched = true;
 			}
 		} else if (key === 'shadowQuality') {
-			const size = SHADOW_QUALITY[String(value).toLowerCase()];
+			const word = String(value).toLowerCase();
+			const size = SHADOW_QUALITY[word];
 			if (!light.shadow) errors.push('shadowQuality: a ' + light.type + ' casts no shadow');
+			else if (word === 'off') {
+				light.castShadow = false;
+				touched = true;
+			}
 			else if (!size) errors.push('shadowQuality: low, medium or high');
 			else {
 				setShadowMapSize(light, size);
 				touched = true;
 			}
 		} else if (key === 'aim') {
-			if (!light.isDirectionalLight && !light.isSpotLight) errors.push('aim: only a directional or spot light aims');
+			if (!aimable(light)) errors.push('aim: only a directional, spot or rectarea light aims');
 			else if (!Array.isArray(value) || value.length !== 3 || !value.every(Number.isFinite)) errors.push('aim: takes a world point [x, y, z]');
 			else {
 				const was = { pos: light.position.toArray(), rot: [light.rotation.x, light.rotation.y, light.rotation.z], scale: light.scale.toArray() };
@@ -667,10 +676,11 @@ export function degreesWarning(rotation) {
  * @returns {string | null} the error
  */
 function lookAtTarget(object, target, front) {
-	if (object.isLight) return 'lookAt: a light turns with aim: [x, y, z]';
+	// a directional, spot or rectarea light shines along its -Z, which three's lookAt already points at the target
+	if (object.isLight && !aimable(object)) return 'lookAt: a ' + object.type + ' shines every way, so there is nothing to turn';
 	// mcp-diorama2 (25): which local axis is the front (default +Z); the turn lands that axis on the target
 	// 110-tour: a camera object looks down its -Z (its lens): with no front given, lookAt aims the lens, not its back
-	const axis = frontVector(front === undefined && object.userData?.camera ? '-z' : front);
+	const axis = object.isLight ? frontVector('+z') : frontVector(front === undefined && object.userData?.camera ? '-z' : front);
 	if (!axis) return 'front: one of ' + FRONT_AXES.join(', ') + ' (the local axis the model faces along)';
 	const root = get(objectsGroup);
 	root?.updateMatrixWorld(true);
@@ -1680,7 +1690,8 @@ async function dispatchCases(name, args, opts, rawName, physics) {
 			// summary) doesn't count a no-op as an applied action
 			if (results.every((/** @type {any} */ r) => r.error))
 				return { error: 'nothing was created: ' + results[0].error, created: foldSameErrors(results) };
-			return { created: foldSameErrors(results) };
+			const ids = idsOf(results);
+			return { created: foldSameErrors(results), ...(Object.keys(ids).length ? { ids } : {}) };
 		}
 
 		case 'update_objects': {
@@ -1697,9 +1708,11 @@ async function dispatchCases(name, args, opts, rawName, physics) {
 			const applyRows = async (updates) => {
 			/** @type {any[]} */
 			const results = [];
-			for (const u of updates)
+			for (const [at, u] of updates.entries())
 				results.push(
-					// 107b-scene (I1): the scene's settings are everyone's, so a "scene" update asks first (set_sky's question)
+					!u || typeof u !== 'object' || typeof u.uuid !== 'string' || !u.uuid.trim()
+						? { error: 'updates[' + at + '] names no object: give uuid (the uuid or the exact name, from ' + sayTool('list_scene') + ' or the create answer)' }
+						: // 107b-scene (I1): the scene's settings are everyone's, so a "scene" update asks first (set_sky's question)
 					u?.uuid === 'scene'
 						? await (await import('./propPaths/index.js')).gateSceneUpdate(u, updateOne, opts)
 						: // 107b-small (S1): a note ("note:<id>", or note on an object) and a layer ("layer:<name>")
@@ -1708,7 +1721,10 @@ async function dispatchCases(name, args, opts, rawName, physics) {
 							: await updateOne(u)
 				);
 			const failed = results.filter((r) => r.errors || r.error).length;
-			return failed ? { updated: foldSameErrors(results), warning: failed + ' of ' + results.length + ' update(s) did not fully apply — see errors' } : { updated: results };
+			if (!failed) return { updated: results };
+			// no row changed anything (every target missing or refused): the top level says so, not only a row
+			const none = results.every((r) => r.error && !r.ok);
+			return { ...(none ? { error: 'nothing was updated: ' + results[0].error } : {}), updated: foldSameErrors(results), warning: failed + ' of ' + results.length + ' update(s) did not fully apply — see errors' };
 			};
 			// 113-consent row 6 (Q7, flag ai-together-3): {lock: true | false} holds / lets go of the rows' objects
 			if (args?.lock !== undefined)
@@ -1944,6 +1960,7 @@ async function dispatchCases(name, args, opts, rawName, physics) {
 				...(resolved.patterns?.length ? { patterns: resolved.patterns } : {}),
 				// 105-noise: what each generated noise map is (kind, scale, octaves, seed, size, its library hash)
 				...(noise?.length ? { noise } : {}),
+				...('white' in resolved && resolved.white ? { note: 'The base colour was set to white so the pattern shows its own colours (give color to tint it).' } : {}),
 				...(tiled?.error ? { warnings: ['patternScale: ' + tiled.error] } : {})
 			};
 		}

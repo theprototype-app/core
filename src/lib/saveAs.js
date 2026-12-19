@@ -44,7 +44,7 @@ import { objectsGroup } from '../stores/sceneStore';
 import { showToast } from '../stores/appStore';
 import { addPrefabRecord, prefabElementFor, prefabThumbnail, finishPrefabElement, prefabRigFor } from './prefabs';
 import { prefabPivot, shiftGlbRoots } from './prefabSync';
-import { gltfBytesFor } from './fileHandler.svelte.js';
+import { gltfBytesFor, lookPatchFor } from './fileHandler.svelte.js';
 import { draftsInSelection, isDraftUuid, withoutLocalObjects, noteLocalObjectsExcluded } from './objectPermissions';
 
 /**
@@ -246,7 +246,11 @@ export async function tpsceneBytes(name, uuids) {
 
 /** the two rows that only download. @param {SaveAsFormat} format @param {string[]} uuids @param {string} [name] */
 async function downloadSelectionAs(format, uuids, name) {
-	const bytes = await gltfBytesFor(rootsOf(uuids), { binary: format.ext === 'glb', dropLocal: true });
+	const roots = rootsOf(uuids);
+	// gltf-bake-export: a file for other tools carries the look as textures (Save options); null = cancelled
+	const lookPatch = await lookPatchFor(roots);
+	if (!lookPatch) return null;
+	const bytes = await gltfBytesFor(roots, { binary: format.ext === 'glb', dropLocal: true, lookPatch });
 	if (!bytes) {
 		showToast('Nothing in the selection could be exported');
 		return null;

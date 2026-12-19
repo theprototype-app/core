@@ -68,6 +68,7 @@ const SITES = {
 	'src/lib/film/filmMode.js': { person: 1 },
 	'src/lib/film/filmPresence.js': { person: 1 },
 	'src/lib/flowRuntime.js': { person: 1 },
+	'src/lib/gltfLookBake.js': { person: 1 }, // gltf-bake-export: Cancel on the export's progress row
 	'src/lib/importOptimize.js': { person: 1 },
 	'src/lib/launchInbox.js': { person: 1 },
 	'src/lib/levels.js': { person: 1 },

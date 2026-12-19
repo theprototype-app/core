@@ -131,7 +131,7 @@ export const SECTIONS = [
 		id: 'importexport',
 		label: 'Import, export and saving',
 		keys: [
-			'import:settings', 'export:prefs', 'exportPreset', 'saveFormat', 'showGltfFormat', 'showJsonFormat', 'gltfBakeConstraints',
+			'import:settings', 'export:prefs', 'exportPreset', 'saveFormat', 'showGltfFormat', 'showJsonFormat', 'gltfBakeConstraints', 'gltfBakeLooks', 'gltfBakeLookSize',
 			'tpsceneAssets', 'tpsceneFlow', 'tpscenePacks', 'tpProjectChats', 'saveManyLibraries', 'photo:prefs', 'recording:prefs', 'moment:quality',
 			'moment:logo', 'moment:record', 'moment:lastSeconds', 'gallery:license', 'gallery:author', 'chat:keepSentPictures'
 		]

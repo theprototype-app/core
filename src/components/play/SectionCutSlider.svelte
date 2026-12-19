@@ -14,7 +14,7 @@
 
 {#if rows.length}
 	<div
-		class="hud-glass fixed right-3 top-1/2 z-[45] flex w-56 -translate-y-1/2 flex-col gap-2 rounded-lg p-2 text-xs"
+		class="hud-glass fixed right-3 top-1/2 z-(--z-hud) flex w-56 -translate-y-1/2 flex-col gap-2 rounded-lg p-2 text-xs"
 		role="group"
 		aria-label="Section cuts"
 		data-testid="section-cut-slider"

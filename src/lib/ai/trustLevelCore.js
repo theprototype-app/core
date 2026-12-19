@@ -10,7 +10,7 @@
 export const TRUST_LEVELS = /** @type {const} */ (['ask', 'all', 'bypass']);
 export const TRUST_DURATIONS = /** @type {const} */ (['session', 'hour', 'always']);
 export const TRUST_HOUR_MS = 60 * 60 * 1000;
-/** the storage key of the 1 hour and permanent levels (never exported, never imported: settingsFile NEVER_EXPORT) */
+/** the storage key of the permanent levels (1 hour and Until reload are page memory; never exported, never imported: settingsFile NEVER_EXPORT) */
 export const TRUST_LEVELS_KEY = 'ai:trust-levels';
 /** the badge switch (Settings > AI "Show a badge while Bypass is on"): 'off' hides it; absent = shown */
 export const TRUST_BADGE_KEY = 'ai:trust-badge';
@@ -41,7 +41,8 @@ export function readGlobalEntry(raw, now) {
 /** owner 19 Dec, the folded Safety section: asks that stay on above a level, each ON by default (unknown = ON).
  *   removing  the destructive questions above; Allow everything only (Bypass skips them by its own meaning)
  *   credits   an outside AI hands a task to the person's in-app Assistant (their provider key); every level
- *   pictures  an AI sees reference pictures; every level
+ *   pictures  an AI sees this person's own reference pictures (they leave the device); every level. Other people's
+ *             pictures are asked on their own screen and no level here reads that question
  * The Assistant has no credits row (it IS the Assistant). The master "Bypass everything" = every row off. */
 export const SAFETY_ROWS = /** @type {const} */ (['removing', 'credits', 'pictures']);
 export const ASSISTANT_SAFETY_ROWS = /** @type {const} */ (['removing', 'pictures']);
@@ -81,12 +82,12 @@ export const TRUST_WORDS = {
 		rows: {
 			removing: 'Ask before removing or replacing work',
 			credits: 'Ask before spending my AI credits',
-			pictures: 'Ask before an AI looks at other people’s pictures'
+			pictures: 'Ask before an AI sees my reference pictures'
 		},
 		rowSub: {
 			removing: 'Clear the scene, delete many things, undo or restore a turn or version, open a scene over unsaved work, move files to Deleted. Applies to Allow everything; Bypass skips it by its own meaning.',
 			credits: 'An outside AI hands a task to your in-app Assistant, which runs on your provider key. Applies to Allow everything and Bypass.',
-			pictures: 'Reference pictures someone else added. Applies to Allow everything and Bypass.'
+			pictures: 'They leave this device.'
 		},
 		/** the line under a question a Safety row keeps above the level */
 		stillAsked: 'Still asked: Settings ▸ AI ▸ Safety.'

@@ -195,7 +195,9 @@ function bump() {
  */
 export function trustLevelOf(app, connection) {
 	if (!app) return 'ask';
-	if (!perAppOn()) return globalLevelOf();
+	// one level for every AI: an unnamed app ("An AI app") reads only a level of this page (Until reload, 1 hour, Allow
+	// everything), never the stored permanent one, as it never keeps a level of its own beyond this page
+	if (!perAppOn()) return namedTrustApp(app) ? globalLevelOf() : (live(globalSession)?.level ?? 'ask');
 	const s = live(sessionLevels.get(sessionKey(app, connection)));
 	if (s) return s.level;
 	if (!namedTrustApp(app)) return 'ask';
@@ -274,6 +276,8 @@ export function globalLevelOf() {
 	if (live(globalSession)) return /** @type {MemLevel} */ (globalSession).level;
 	return storedGlobal().level ?? 'ask';
 }
+/** is the one level a stored permanent one now (no page level over it)? An unnamed app does not read it (trustLevelOf) */
+export const globalStoredOn = () => !live(globalSession) && !!storedGlobal().level;
 /** the one level's Safety rows */
 export const globalSafetyOf = () => readSafety(storedGlobal().off);
 

@@ -1,7 +1,7 @@
 // @ts-nocheck — test fixture (the checkJs rule for test fixtures)
 // ai-trust-toast: a trust level per connected AI app (Ask / Allow everything / Bypass, this session / 1 hour / permanent).
 // What must stay true: Allow everything answers every own-tab question except the destructive ones; Bypass answers those
-// too; screenshot (other people's pictures) and the Assistant hand-over ask at every level; a stored level runs out back to
+// too; screenshot (my own reference pictures) and the Assistant hand-over ask at every level; a stored level runs out back to
 // Ask; anything unreadable is Ask; a settings file never carries a level in; only the toast and Settings set one; the
 // toast's "Allow everything" sets this session with no second question and answers the open question.
 import { describe, it, expect, beforeEach } from 'vitest';
@@ -12,6 +12,7 @@ import { decide, onceValue, readLevels, readEntries, readAssistantEntry, readSaf
 import { setTrustLevel, trustLevelOf, trustLevels, levelAnswer, setTrustAppResolver, trustLevelResetForTest, setTrustBadgeShown, trustBadgeShown, setTrustSafety, trustSafetyOf, setAssistantLevel, setAssistantSafety, assistantLevelOf, assistantSafetyOf, assistantTrust, stillAskedBySafety, setTrustConnectorBusy, setPerApp, perAppOn, setGlobalLevel, setGlobalSafety, globalLevelOf, globalTrust, trustSafetyFold, trustLevelTickForTest } from '../../src/lib/ai/trustLevel.js';
 import { askPerson, answerNewestAsk, personAskDebug } from '../../src/lib/ai/personAsk.js';
 import { trustToastChoice } from '../../src/lib/ai/trustToast.js';
+import { gateShowKind, gateReadKind, showToolResetForTest } from '../../src/lib/ai/showTool.js';
 import { setSpokenAskHost, askVisibleDebug, answerBySpeech } from '../../src/lib/ai/askVisible.js';
 import { safeStorage } from '../../src/lib/safeStorage';
 import { buildSettingsFile, validateSettingsFile, applyImport, isNeverExport, SECTIONS } from '../../src/lib/settings/settingsFile.js';
@@ -242,7 +243,7 @@ describe('the Allow everything button', () => {
 		setTrustLevel('Claude', 'all', 'session');
 		expect(trustToastChoice('connector:L1', 'history', choices, () => {}, 'Claude')).toBe(null);
 		setTrustLevel('Claude', 'ask', 'session');
-		expect(trustToastChoice('connector:L1', 'history', choices, () => {}, 'Claude')?.label).toBe(TRUST_WORDS.everything);
+		expect(trustToastChoice('connector:L1', 'show', choices, () => {}, 'Claude')?.label).toBe(TRUST_WORDS.everything);
 	});
 });
 
@@ -626,5 +627,97 @@ describe('owner mock v10: the answer toasts, Bypass ended, spoken', () => {
 		await askPerson('press', { c: 2 }, qq());
 		answerNewestAsk('No');
 		expect(askVisibleDebug().notes).toBe(before);
+	});
+});
+
+// ---------------------------------------------------------------- follow-ups to the level (19 Dec)
+describe('a level answer lasts as long as the level', () => {
+	beforeEach(() => showToolResetForTest());
+	const run = (tag) => async () => ({ ran: tag });
+	it('Bypass 1 hour answers a panel / read question; when the hour ends the next one is asked again', async () => {
+		setTrustLevel('Claude', 'bypass', 'hour');
+		expect(await gateShowKind('panel', { f2: 1 }, 'Claude', run('p1'), OWNER)).toMatchObject({ ran: 'p1', allowedBy: 'Bypass' });
+		expect(await gateReadKind('read', { f2: 2 }, 'Claude', run('r1'), OWNER)).toMatchObject({ ran: 'r1', allowedBy: 'Bypass' });
+		now += TRUST_HOUR_MS + 1;
+		trustLevelTickForTest();
+		expect((await gateShowKind('panel', { f2: 3 }, 'Claude', run('p2'), OWNER)).needsConfirm).toBe(true);
+		expect((await gateReadKind('read', { f2: 4 }, 'Claude', run('r2'), OWNER)).needsConfirm).toBe(true);
+	});
+	it('lowering the level to Ask: asked again at once', async () => {
+		setTrustLevel('Claude', 'all', 'session');
+		expect(await gateShowKind('panel', { f2: 5 }, 'Claude', run('p1'), OWNER)).toMatchObject({ allowedBy: 'Allow everything' });
+		setTrustLevel('Claude', 'ask', 'session');
+		expect((await gateShowKind('panel', { f2: 6 }, 'Claude', run('p2'), OWNER)).needsConfirm).toBe(true);
+	});
+	it('counterfactual: the person\'s own This time still holds for the page', async () => {
+		const q = await gateShowKind('panel', { f2: 7 }, 'Claude', run('p1'), OWNER);
+		expect(answerNewestAsk('This time')).toBe(true);
+		await gateShowKind('panel', { confirmId: q.confirmId }, 'Claude', run('p1'), OWNER);
+		expect(await gateShowKind('panel', { f2: 8 }, 'Claude', run('p2'), OWNER)).toEqual({ ran: 'p2' });
+	});
+	it('the one level too: Until reload set back to Ask asks again', async () => {
+		setPerApp(false);
+		setGlobalLevel('bypass', 'session');
+		expect(await gateShowKind('panel', { f2: 9 }, 'Claude', run('p1'), OWNER)).toMatchObject({ allowedBy: 'Bypass' });
+		setGlobalLevel('ask', 'session');
+		expect((await gateShowKind('panel', { f2: 10 }, 'Claude', run('p2'), OWNER)).needsConfirm).toBe(true);
+	});
+});
+
+describe('a level-answered question tells onAnswer too', () => {
+	it('onAnswer hears the level\'s value with the byLevel mark; apply gets the mark', async () => {
+		setTrustLevel('Claude', 'all', 'session');
+		const heard = [];
+		const r = await askPerson('show-tour', { t: 1 }, { owner: OWNER, summary: 'tour', prompt: 'Tour?', choices: [{ label: 'Yes', value: 'tour' }, { label: 'No', value: 'no', cancel: true }], onAnswer: (v, how) => heard.push([v, how]), apply: (v, how) => ({ v, how }) });
+		expect(heard).toEqual([['tour', { byLevel: 'all' }]]);
+		expect(r).toMatchObject({ v: 'tour', how: { byLevel: 'all' }, allowedBy: 'Allow everything' });
+	});
+	it('an onAnswer that throws does not stop the answer', async () => {
+		setTrustLevel('Claude', 'bypass', 'hour');
+		const r = await askPerson('show-tour', { t: 2 }, { owner: OWNER, summary: 'tour', prompt: 'Tour?', choices: [{ label: 'Yes', value: 'tour' }], onAnswer: () => { throw new Error('x'); }, apply: (v) => ({ v }) });
+		expect(r).toMatchObject({ v: 'tour', allowedBy: 'Bypass' });
+	});
+});
+
+describe('the pictures row words', () => {
+	it('names my own reference pictures and that they leave the device (owner words)', () => {
+		expect(TRUST_WORDS.safety.rows.pictures).toBe('Ask before an AI sees my reference pictures');
+		expect(TRUST_WORDS.safety.rowSub.pictures).toBe('They leave this device.');
+		expect(TRUST_WORDS.safety.rows.pictures).not.toMatch(/other people/i);
+	});
+});
+
+describe('one level: an unnamed app reads only a level of this page', () => {
+	beforeEach(() => setPerApp(false));
+	it('a stored permanent Bypass answers a named app, not an unnamed one', () => {
+		setGlobalLevel('bypass', 'always');
+		expect(levelAnswer(OWNER, { tool: 'show' })).toMatchObject({ level: 'bypass' });
+		expect(levelAnswer('connector:u1', { tool: 'show' })).toBe(null);
+		expect(levelAnswer('connector:u2', { tool: 'show', who: 'An AI app' })).toBe(null);
+		// and its question offers no Allow everything (that press would end the stored level for every AI)
+		expect(trustToastChoice('connector:u1', 'show', [{ value: 'once' }], () => {}, 'An AI app')).toBe(null);
+	});
+	it('a page level (1 hour, Until reload, Allow everything) answers the unnamed app too', () => {
+		for (const [level, d] of [['bypass', 'hour'], ['bypass', 'session'], ['all', 'session']]) {
+			setGlobalLevel(level, d);
+			expect(levelAnswer('connector:u1', { tool: 'show' })).toMatchObject({ level });
+		}
+	});
+	it('at Ask the unnamed app keeps its Allow everything button (counterfactual)', () => {
+		expect(trustToastChoice('connector:u1', 'show', [{ value: 'once' }], () => {}, 'An AI app')?.label).toBe(TRUST_WORDS.everything);
+	});
+});
+
+describe('no Allow everything on a removing-work question, at Ask too', () => {
+	const choices = [{ value: 'yes' }, { value: 'cancel', cancel: true }];
+	it('by tool name or the asker\'s mark: no button at Ask; a plain question keeps it', () => {
+		for (const t of DESTRUCTIVE_TOOLS) expect(trustToastChoice(OWNER, t, choices, () => {}, 'Claude')).toBe(null);
+		expect(trustToastChoice(OWNER, 'delete_objects', choices, () => {}, 'Claude', true)).toBe(null);
+		expect(trustToastChoice(OWNER, 'delete_objects', choices, () => {}, 'Claude')?.label).toBe(TRUST_WORDS.everything);
+	});
+	it('the clear-scene card at Ask carries Clear and Cancel only', async () => {
+		await askPerson('delete_objects', { f5: 1 }, { owner: OWNER, summary: 'clear the scene', prompt: 'Claude wants to clear the scene.', destructive: true, choices: [{ label: 'Clear', value: 'yes' }, { label: 'Cancel', value: 'cancel', cancel: true }], apply: () => ({ ok: true }) });
+		const t = get(toastStore).filter((x) => x && String(x.id).startsWith('person-ask-')).pop();
+		expect(t.actions.map((a) => a.label)).toEqual(['Clear', 'Cancel']);
 	});
 });

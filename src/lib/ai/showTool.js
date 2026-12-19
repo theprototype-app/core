@@ -1238,12 +1238,14 @@ function askKinds(action, a, by, ctx, run) {
 			...(kinds.length > 1 ? [{ label: 'Only this', value: 'one' }] : []),
 			{ label: 'No', value: 'no', cancel: true }
 		],
-		apply: async (value) => {
+		apply: async (value, how) => {
 			const granted = value === 'one' ? [action] : kinds;
-			for (const k of granted) {
-				if (value === 'always') setAlways(k, true, by);
-				else answers.set(answerKey(k, by, ctx.owner), 'session');
-			}
+			// a level's answer keeps no page answer: it ends with the level
+			if (!how?.byLevel)
+				for (const k of granted) {
+					if (value === 'always') setAlways(k, true, by);
+					else answers.set(answerKey(k, by, ctx.owner), 'session');
+				}
 			const r = await run();
 			return granted.length > 1 && r && typeof r === 'object' ? { ...r, granted: granted.map((k) => KIND_WORDS[k]), grantedFor: value === 'always' ? 'this device' : 'this page' } : r;
 		}
@@ -1421,8 +1423,10 @@ export async function gateShowKind(kind, args, by, run, owner) {
 		summary: KIND_WORDS[kind],
 		prompt: 'Let ' + who.replace(/^An /, 'an ') + ' ' + KIND_WORDS[kind] + '?',
 		choices: [...(trustedApp(who) ? [{ label: 'Always', value: 'always' }] : []), { label: 'This time', value: 'session' }, { label: 'No', value: 'no', cancel: true }],
-		apply: async (value) => {
-			if (value === 'always') setAlways(kind, true, who);
+		apply: async (value, how) => {
+			if (how?.byLevel) {
+				// a level's answer keeps no page answer: it ends with the level
+			} else if (value === 'always') setAlways(kind, true, who);
 			else answers.set(answerKey(kind, who, owner), 'session');
 			return go();
 		}
@@ -1473,8 +1477,10 @@ export async function gatePrefsKind(tool, args, by, run, owner, what, row) {
 		summary: KIND_WORDS[kind] + (what ? ', first: ' + what : ''),
 		prompt: 'Let ' + who.replace(/^An /, 'an ') + ' ' + KIND_WORDS[kind] + '?' + (what ? ' First: ' + String(what).slice(0, 80) + '.' : '') + PREFS_PROMPT_TAIL,
 		choices: [...(trustedApp(who) ? [{ label: 'Always', value: 'always' }] : []), { label: 'This time', value: 'session' }, { label: 'No', value: 'no', cancel: true }],
-		apply: async (value) => {
-			if (value === 'always') setAlways(kind, true, who);
+		apply: async (value, how) => {
+			if (how?.byLevel) {
+				// a level's answer keeps no page answer: it ends with the level
+			} else if (value === 'always') setAlways(kind, true, who);
 			else answers.set(answerKey(kind, who, owner), 'session');
 			return go();
 		}
@@ -1585,8 +1591,8 @@ export async function gateOwnKind(kind, tool, args, by, run, o = {}) {
 		...(o.sub ? { sub: o.sub } : {}),
 		// an every-time question (Discard: the changes cannot be got back) is removing work: "Allow everything" still asks it
 		...(o.everyTime ? { destructive: true } : {}),
-		apply: async (value) => {
-			if (!o.everyTime) {
+		apply: async (value, how) => {
+			if (!o.everyTime && !how?.byLevel) {
 				if (value === 'always') setAlways(kind, true, who);
 				else answers.set(answerKey(kind, who, o.owner), 'session');
 			}
@@ -1639,8 +1645,10 @@ export async function gateReadKind(kind, args, by, run, owner) {
 		summary: KIND_WORDS[kind],
 		prompt: 'Let ' + who.replace(/^An /, 'an ') + ' ' + KIND_WORDS[kind] + '?' + READ_PROMPT_TAIL,
 		choices: [...(trustedApp(who) ? [{ label: 'Always', value: 'always' }] : []), { label: 'This time', value: 'session' }, { label: 'No', value: 'no', cancel: true }],
-		apply: async (value) => {
-			if (value === 'always') setAlways(kind, true, who);
+		apply: async (value, how) => {
+			if (how?.byLevel) {
+				// a level's answer keeps no page answer: it ends with the level
+			} else if (value === 'always') setAlways(kind, true, who);
 			else answers.set(answerKey(kind, who, owner), 'session');
 			return run();
 		}

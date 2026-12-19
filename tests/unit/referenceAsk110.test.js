@@ -46,6 +46,7 @@ import path from 'node:path';
 
 const validWire = (/** @type {any} */ m) => VALIDATORS[m.type](m) === true;
 import { safeStorage } from '../../src/lib/safeStorage';
+import { trustLevelResetForTest, setTrustAppResolver, setPerApp, setTrustLevel, setTrustSafety } from '../../src/lib/ai/trustLevel.js';
 
 const press = (/** @type {string} */ label) => {
 	const card = cards[cards.length - 1];
@@ -448,5 +449,28 @@ describe('R1: Settings ▸ Privacy lists the kept picture answers per app, with 
 		// nor the agent package (the connector's tool list)
 		const agent = path.resolve(__dirname, '../../tools/agent/src');
 		for (const f of fs.readdirSync(agent)) if (f.endsWith('.js')) expect(fs.readFileSync(path.join(agent, f), 'utf8')).not.toMatch(/referenceGrants|pictureGrants/);
+	});
+});
+
+// ai trust level (19 Dec): the asker's level answers the pictures question (Safety: pictures row off) for THIS
+// call only: the picture goes, nothing is kept for the page, so the level ending asks again
+describe('my reference under an AI trust level', () => {
+	it('Bypass with the pictures row off: shown at once, no card, nothing kept; after Ask the card comes back', async () => {
+		trustLevelResetForTest();
+		setPerApp(true);
+		setTrustAppResolver((o) => (String(o).startsWith('connector:') ? 'Claude' : ''));
+		try {
+			setTrustLevel('Claude', 'bypass', 'hour');
+			setTrustSafety('Claude', 'pictures', false);
+			expect(await gateReferencePicture({}, { rows: [PLAN] }, app('Claude'))).toEqual({ ok: true, ids: [PLAN.id], notShown: [] });
+			expect(cards.length).toBe(0);
+			expect(referenceGrants()).toEqual([]);
+			setTrustLevel('Claude', 'ask', 'session');
+			const again = await gateReferencePicture({}, { rows: [PLAN] }, app('Claude'));
+			expect('answer' in again && again.answer.needsConfirm).toBe(true);
+		} finally {
+			trustLevelResetForTest();
+			setTrustAppResolver(() => '');
+		}
 	});
 });

@@ -151,9 +151,10 @@ function pending(ask) {
  * Ask, or read the answer of an earlier ask.
  * @param {string} tool the tool name (a confirmId only answers the tool that asked)
  * @param {any} args the call's arguments (`confirmId`, `wait` are read here)
- * @param {{summary: string, prompt: string, choices: Choice[], apply: (value: string) => Promise<any> | any, onAnswer?: (value: string) => void, owner?: string, destructive?: boolean,
+ * @param {{summary: string, prompt: string, choices: Choice[], apply: (value: string, how?: {byLevel: string}) => Promise<any> | any, onAnswer?: (value: string, how?: {byLevel: string}) => void, owner?: string, destructive?: boolean,
  *   sub?: string, who?: string, present?: (id: string, prompt: string, choices: {label: string, action: () => void}[]) => () => void}} q
  *   `apply` runs once, with the chosen value, for a non-cancel choice; `onAnswer` (optional) hears every press, when it is made.
+ *   When the asker's level answers (no card), both get a second argument `{byLevel}`: keep no page answer then.
  *   `owner`: the asking call's own identity (its connection for a connector call; absent = this tab's own assistant): a
  *   confirmId is read only by its owner, and another owner's is refused in the words of an id that does not exist.
  *   `present` (114): the question goes on a card of its own instead of a toast (toasts can be hidden); it returns
@@ -195,7 +196,14 @@ export async function askPerson(tool, args, q) {
 		const byLevel = levelAnswer(owner, { tool, destructive: q.destructive, choices: q.choices, who });
 		if (byLevel) {
 			debug.byLevel++;
-			return trustNote(await q.apply(byLevel.value), byLevel.level);
+			// the level's answer lasts as long as the level: `byLevel` tells apply and onAnswer to keep no page answer of
+			// their own (a "This time" grant written now would outlive a level that ends or is lowered)
+			const mark = { byLevel: byLevel.level };
+			// onAnswer hears this answer as it hears a press (a tour starts there); it never stands in the way of apply
+			try {
+				q.onAnswer?.(byLevel.value, mark);
+			} catch {}
+			return trustNote(await q.apply(byLevel.value, mark), byLevel.level);
 		}
 	}
 	/** @type {Ask} */
@@ -234,7 +242,8 @@ export async function askPerson(tool, args, q) {
 					ask.quiet = true;
 					answer(ask, value);
 				},
-				who
+				who,
+				q.destructive
 			);
 	if (everything) {
 		buttons.splice(Math.max(0, buttons.length - 1), 0, everything);

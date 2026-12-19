@@ -1,5 +1,5 @@
 // AI TRUST LEVEL ON THE QUESTION: the "Allow everything" button every own-tab question from a connected AI app carries,
-// the suggestion toast right after it, and the note a level-answered call returns. A LEAF beside trustLevel.js.
+// the answer toast right after it, and the note a level-answered call returns. A LEAF beside trustLevel.js.
 //
 // Owner's shape: "Allow everything" takes effect at once (no second question): this app, this session, then the open
 // question is answered as allowed once. Then the short answer toast (answeredToast), as after every answer.
@@ -7,7 +7,7 @@
 import { showToastById, settingsOpen, settingsSection, settingsSearchSeed } from '../../stores/appStore.js';
 import { TRUST_WORDS, onceValue, safetyRowOf, rowOn, fillWords } from './trustLevelCore.js';
 import { speakNote } from './askVisible.js';
-import { allowEverythingFromToast, trustAppOf, heldTrustLevel, trustSafetyOf, trustSafetyFold, perAppOn, namedTrustApp, onBypassEnded } from './trustLevel.js';
+import { allowEverythingFromToast, trustAppOf, heldTrustLevel, trustSafetyOf, trustSafetyFold, perAppOn, namedTrustApp, onBypassEnded, globalStoredOn } from './trustLevel.js';
 
 /** Settings ▸ AI (Permissions is its first section); `safety`: with the Safety fold open @param {boolean} [safety] */
 export function openTrustSettings(safety) {
@@ -61,16 +61,22 @@ onBypassEnded(() => note(TRUST_WORDS.ended.hour, true));
  * The "Allow everything" button for this question, or null (not a connector call, a question a Safety row keeps, no allowing
  * choice, an unknown app). @param {string} owner @param {string} tool @param {{value: string, cancel?: boolean}[] | undefined} choices
  * @param {(value: string) => void} answer presses the question's own allowing choice @param {string} [who] the app, when the asker knows it
+ * @param {boolean} [destructive] the question removes or replaces work (the asker's own mark, beside the tool name)
  * @returns {{label: string, action: () => void} | null}
  */
-export function trustToastChoice(owner, tool, choices, answer, who) {
+export function trustToastChoice(owner, tool, choices, answer, who, destructive) {
 	if (typeof owner !== 'string' || !owner.startsWith('connector:')) return null;
 	const value = choices ? onceValue(choices) : 'once';
 	const app = who || trustAppOf(owner);
 	if (!value || !app) return null;
+	const row = safetyRowOf({ tool, destructive: destructive === true });
+	// a removing-work question: Allow everything never covers it, so the button is not offered at any level (Ask too)
+	if (row === 'removing') return null;
 	// a question the credits or pictures Safety row keeps at every level: Allow everything would not cover it
-	const row = safetyRowOf({ tool });
 	if ((row === 'credits' || row === 'pictures') && rowOn(trustSafetyOf(app), row)) return null;
+	// one level for every AI held as a stored permanent level, which an unnamed app does not read: the press would set
+	// this session's Allow everything for every AI and so end that stored level; the question keeps its own choices
+	if (!perAppOn() && !namedTrustApp(app) && globalStoredOn()) return null;
 	// already on Allow everything (a removal still asks): the button would change nothing
 	if (heldTrustLevel(owner, app) !== 'ask') return null;
 	return {

@@ -278,7 +278,9 @@ export async function gateReferencePicture(args, want, who, deps = {}) {
 		choices: [{ label: 'Yes', value: 'yes' }, ...(keep ? [{ label: 'Always for my references', value: 'always' }] : []), { label: 'No', value: 'no', cancel: true }],
 		apply: () => ({ allowed: true }),
 		// the answer is kept at the PRESS, whether or not the app comes back to read it
-		onAnswer: (/** @type {string} */ value) => {
+		onAnswer: (/** @type {string} */ value, /** @type {{byLevel?: string} | undefined} */ how) => {
+			// the asker's level answered (Safety: pictures row off): this call only, nothing kept for the page
+			if (how?.byLevel) return;
 			if (value === 'yes') allow(app, keys, keep);
 			else if (value === 'always' && keep) {
 				allowAlways(app);
@@ -294,6 +296,12 @@ export async function gateReferencePicture(args, want, who, deps = {}) {
 	// the owner is named AT the call too (unit askOwnerStatic reads the call's own text)
 	const r = await askPerson('screenshot', { ...about, ...(hasId ? { confirmId: args.confirmId, wait: args.wait } : {}) }, { ...q, owner: caller?.owner });
 	if (r?.allowed !== true) return { answer: r };
+	// the asker's level said yes (no card, nothing kept): these pictures go in this call only
+	if (r.allowedBy && !hasId) {
+		by.allow.push(...mineToAsk);
+		by['ask-here'] = [];
+		return done();
+	}
 	// a yes: it was kept at the press. Read the rule again rather than trust the id, which may be an older question's
 	by = sort();
 	if (!by['ask-here'].length) return done();

@@ -65,7 +65,7 @@ export const CAMERA_FIELDS = Object.freeze([
 	{ path: 'camera.fromView', label: "Set from view: true moves it to the person's view and takes their FOV", type: 'bool', writeOnly: true }
 ]);
 
-/** section-cut: a section cut's settings (sectionCutCore.js SECTION_CUT_KEYS) */
+/** section-cut: a section cut's settings (sectionCutCore.js SECTION_CUT_KEYS). @type {readonly FieldSpec[]} */
 export const SECTION_CUT_FIELDS = Object.freeze([
 	{ path: 'sectionCut.on', label: 'On', type: 'bool' },
 	{ path: 'sectionCut.flip', label: 'Flip side: keep its -Z side instead of +Z', type: 'bool' },

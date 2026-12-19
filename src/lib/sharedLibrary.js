@@ -301,7 +301,7 @@ function projection() {
 	// should be shared individually").
 	const allFolders = get(explorerFolders);
 	const byId = new Map(allFolders.map((f) => [f.id, f]));
-	// SESSION PROJECTS P1 — "This project": only rows inside the session project publish. A hand share
+	// SESSION PROJECTS P1, "This project": only rows inside the session project publish. A hand share
 	// elsewhere drops out of the document (absence is a removal, below) and comes back when the scope widens;
 	// no ancestor above the project's root folder is named. With no project working, nothing publishes.
 	const pid = projectOnlyId();

@@ -157,7 +157,7 @@ export function sessionVolumeName(host) {
  *   scene   — the open scene's own file and every hash the scene references (sceneHashes);
  *   project — scene ∪ every project scene file ∪ every file the session already shares (projectHashes);
  *   library — every visible Library file and every folder;
- *   thisProject — the session project's records only (sessionProjectCore.projectRows): `projectId` names
+ *   thisProject: the session project's records only (sessionProjectCore.projectRows): `projectId` names
  *             it; no project (or a missing root) shows nothing, never the wider Library;
  *   none    — nothing.
  *

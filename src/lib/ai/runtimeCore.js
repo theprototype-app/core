@@ -513,14 +513,15 @@ export function normalizePlaytest(raw) {
 	return { steps, seconds };
 }
 
-/** how long a walk takes (s) @param {number[]} from @param {number[][]} pts @param {number} speed */
+/** how long a walk takes (s) @param {number[]} from @param {(number | null)[][]} pts a floor point has y null @param {number} speed */
 export function walkSeconds(from, pts, speed) {
 	let d = 0;
 	let p = from;
 	for (const q of pts) {
 		// a floor point (y null) counts its ground distance: the floor height is found when the walk runs
-		d += Math.hypot(q[0] - p[0], q[1] === null ? 0 : q[1] - p[1], q[2] - p[2]);
-		p = q[1] === null ? [q[0], p[1], q[2]] : q;
+		const [x, y, z] = /** @type {number[]} */ (q);
+		d += Math.hypot(x - p[0], q[1] === null ? 0 : y - p[1], z - p[2]);
+		p = [x, q[1] === null ? p[1] : y, z];
 	}
 	return d / speed;
 }

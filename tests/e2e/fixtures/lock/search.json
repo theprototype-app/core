@@ -1,5 +1,5 @@
 {
-	"recordedAt": "2026-12-16T14:55:48.078Z",
+	"recordedAt": "2026-12-19T16:57:23.533Z",
 	"settings": {
 		"Theme": {
 			"rows": [
@@ -2724,6 +2724,7 @@
 				"Dock resizes the viewport",
 				"Editor tour",
 				"First-game quest",
+				"Frame in the visible area",
 				"Game sounds",
 				"Knocked-off idle",
 				"Lift the corner buttons above docked panels",
@@ -3498,6 +3499,7 @@
 				"Dock resizes the viewport",
 				"Editor tour",
 				"First-game quest",
+				"Frame in the visible area",
 				"Game sounds",
 				"Gizmo style",
 				"Knocked-off idle",
@@ -3564,6 +3566,7 @@
 				"Dock resizes the viewport",
 				"Editor tour",
 				"First-game quest",
+				"Frame in the visible area",
 				"Game sounds",
 				"Hold on gizmo centre opens",
 				"Hold to open menu",
@@ -5044,6 +5047,7 @@
 				"Dock resizes the viewport",
 				"Explorer: show / bring to front / hide",
 				"Flow code: open it in the Code window",
+				"Frame in the visible area",
 				"Give tasks to my Assistant",
 				"Guide marks from Claude",
 				"HUD editor: show / bring to front / hide",

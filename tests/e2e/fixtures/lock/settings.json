@@ -10156,6 +10156,8 @@
 								"storage": {
 									"exportPreset": "full",
 									"gltfBakeConstraints": "false",
+									"gltfBakeLookSize": "1024",
+									"gltfBakeLooks": "true",
 									"saveFormat": "tp",
 									"saveManyLibraries": "active",
 									"showGltfFormat": "false",

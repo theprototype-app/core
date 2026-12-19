@@ -1,8 +1,10 @@
 // gaps-play-check G3: THE PLAY CHECK through a real connector tab (the fake relay): play_mode {do: "check", seconds, go}.
-//   1. a check asks first with the play kind's own question (what it would do is in it); nothing starts before the answer
+//   1. a check asks first on a question of its own (what it would do is in it), ALSO when the app already holds an
+//      Always for start and stop Play; nothing starts before the answer
 //   2. PREMISE: a check that goes nowhere does not fire the pad's On Enter (the player starts away from it)
 //   3. THE PROOF ROW: go: [pad] puts the player on the pad, its On Enter fires and the stop names it; the tab is back in
 //      the editor, the editor view is exactly where it was, and an object moved during the run is back in its place
+//      Always answered on the check is a grant of its own, and the Play grant stays as it was
 //   4. refused on top of the person's own Play, and while somebody else is connected (nothing starts)
 // The crate's move during Play is staged from the page (the stand-in for game logic that moves things): the put-back
 // is the app's own.
@@ -66,7 +68,15 @@ h.run(async () => {
 	// ---- 1 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 1. a check asks first ===');
 	const viewBefore = await view();
+	// the app's name on this page: a first question tells it; then give that app an Always for start and stop Play
+	const first = await call('play_mode', { do: 'check', seconds: 2 });
+	const grantsNow = () => page.evaluate(() => window.__tp.test.v1.showGrants.showGrants().filter((g) => g.answer === 'always').map((g) => g.app + ':' + g.kind + ':' + g.what).sort());
+	const by = await page.evaluate(() => document.body.innerText.match(/Let (.+?) start and stop Play for you\?/)?.[1] ?? null);
+	h.check(first?.result?.needsConfirm === true && !!by, `premise: the question on screen names the app (${by})`);
+	await page.evaluate((a) => window.__tp.test.v1.showGrants.setAlways('play', true, a), by);
+	h.check((await grantsNow()).join() === by + ':play:start and stop Play for you', `premise: the app holds Always for start and stop Play only (${(await grantsNow()).join()})`);
 	const ask = await call('play_mode', { do: 'check', seconds: 2 });
+	h.check(ask?.result?.needsConfirm === true && (await locked()) !== true, `an Always for start and stop Play does not cover a check: it asks (${short(ask)})`);
 	h.check(ask?.result?.needsConfirm === true && /run a Play check \(start Play for about 2 s, then stop and put things back\)/.test(JSON.stringify(ask.result)), `the play question says what the check would do (${short(ask)})`);
 	h.check((await locked()) !== true && JSON.stringify(await placeOf(crate)) === JSON.stringify(crateHome), 'nothing started before the answer');
 
@@ -90,6 +100,7 @@ h.run(async () => {
 	h.check((await locked()) !== true, 'the tab is back in the editor');
 	h.check(went?.result?.restored?.viewBack === true && JSON.stringify(await view()) === JSON.stringify(viewBefore), 'the editor view is exactly where it was');
 	h.check(went?.result?.restored?.scene === true && JSON.stringify(await placeOf(crate)) === JSON.stringify(crateHome), `the scene is back as it was (${short(went?.result?.restored)})`);
+	h.check((await grantsNow()).join() === [by + ':play:start and stop Play for you', by + ':playcheck:run a Play check'].sort().join(), `Always on the check stored a grant of its own, the Play grant as it was (${(await grantsNow()).join()})`);
 	const badPlace = await call('play_mode', { do: 'check', go: ['No such object PC'] });
 	h.check(!!err(badPlace) && !/too many/.test(err(badPlace)) && (await locked()) !== true, `an unknown place is refused before anything starts (${short(badPlace)})`);
 

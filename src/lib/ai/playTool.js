@@ -9,13 +9,14 @@
 //              player at objects / points (inside the check only: there is no other way to move the person's player),
 //              stays `seconds`, reports what fired, the game state, the HUD and the errors, then stops Play and puts
 //              back what it can compare (each object's place, size, shown and own colour, the game state, HUD
-//              values, their view and selection) and says what it could not. The same `play`
-//              question as start / stop (no new kind). Only while nobody else is connected (so nothing reaches another
+//              values, their view and selection) and says what it could not. Its OWN first-use
+//              kind `playcheck`: an Always for `play` never covers a check, an Always answered on the check's
+//              question covers later checks only. Only while nobody else is connected (so nothing reaches another
 //              device), never on top of a Play or a simulation that already runs.
 //   press_game {hud, value?} | {click}              press a HUD control or click an object AS A PLAYER, in their
 //              Play, the way their own hand does it; the answer lists the nodes that fired.
 //
-// Two first-use kinds, each its own question (Always / This time / No, per app; This time = the one call that asked;
+// Three first-use kinds (`playcheck` above is the third), each its own question (Always / This time / No, per app; This time = the one call that asked;
 // Settings > Privacy lists them with Revoke): `play` (start and stop Play for you) and `press` (press game buttons for you). Neither is part of show's
 // combined question, so an older "Allow everything" does not cover them. Refused in a headset and while the person
 // types or drags. ONLY THIS TAB: entering Play changes only this tab (presence `playmode` as by hand), and nothing
@@ -33,7 +34,7 @@ import { sessionAnswers, alwaysAllowed, setAlways } from './showGrants.js';
 import { busyReason, busyCamera, inVR } from './showTool.js';
 import { createRateLimit } from './filesCore.js';
 import { isHeadsetUA } from '../hdri/hdriCore.js';
-import { PLAY_KIND, PRESS_KIND, PLAY_PER_MINUTE, PRESS_PER_MINUTE, SETTLE_MS, findElement, pressPlan, pressTarget, playDo, sameView, firedSince, gameFacts, hudFacts, checkPlan, standAt, stateDiff, CHECK_PER_MINUTE } from './playToolCore.js';
+import { PLAY_KIND, PRESS_KIND, CHECK_KIND, PLAY_PER_MINUTE, PRESS_PER_MINUTE, SETTLE_MS, findElement, pressPlan, pressTarget, playDo, sameView, firedSince, gameFacts, hudFacts, checkPlan, standAt, stateDiff, CHECK_PER_MINUTE } from './playToolCore.js';
 
 const playPace = createRateLimit(PLAY_PER_MINUTE);
 const pressPace = createRateLimit(PRESS_PER_MINUTE);
@@ -103,8 +104,10 @@ const selectionNow = () => get(selectedObjects).map((/** @type {any} */ o) => o?
  * @param {string} kind @param {string} tool @param {any} args @param {string} by
  * @param {{summary: string, prompt: string, owner?: string}} q `owner`: the asking call's own identity (its question's owner)
  * @param {() => Promise<any>} run
+ * @param {{atPress?: boolean}} [opts] `atPress` (the check's question): Always and No are kept when the person presses,
+ *   not when the app reads the answer, so a Revoke between the two stays a revoke and a No holds though nobody read it
  */
-async function gated(kind, tool, args, by, q, run) {
+async function gated(kind, tool, args, by, q, run, opts = {}) {
 	const key = answerKey(kind, by, q.owner);
 	// "This time" is this one call: only Always (a named app, Settings > Privacy) runs again without a question
 	if (trustedApp(by) && alwaysAllowed(kind, by)) return run();
@@ -113,12 +116,23 @@ async function gated(kind, tool, args, by, q, run) {
 		summary: q.summary,
 		prompt: q.prompt,
 		choices: [...(trustedApp(by) ? [{ label: 'Always', value: 'always' }] : []), { label: 'This time', value: 'once' }, { label: 'No', value: 'no', cancel: true }],
+		...(opts.atPress
+			? {
+					/** @param {string} value @param {{byLevel?: string}} [how] a level's own answer keeps nothing */
+					onAnswer: (value, how) => {
+						if (how?.byLevel) return;
+						if (value === 'always' && trustedApp(by)) setAlways(kind, true, by);
+						else if (value === 'no') sessionAnswers.set(key, 'no');
+					}
+				}
+			: {}),
 		apply: async (value) => {
-			if (value === 'always') setAlways(kind, true, by);
+			if (value === 'always' && !opts.atPress) setAlways(kind, true, by);
 			return run();
 		}
 	}).then((r) => {
-		if (r?.cancelled) sessionAnswers.set(key, 'no');
+		// (a question of another kind read through this call keeps its No under its own asker's kind, not this one)
+		if (r?.cancelled && !opts.atPress) sessionAnswers.set(key, 'no');
 		return r;
 	});
 }
@@ -164,6 +178,10 @@ export async function playModeTool(args = {}, ctx = {}) {
 	}
 	if (what === 'start' && playing()) return { playing: true, changed: false, note: 'Already in Play.' };
 	if (what === 'stop' && !playing()) return { playing: false, changed: false, note: 'Not in Play.' };
+	// a check has its own answers; a No to starting Play in this session also stops a check (a check starts Play),
+	// while a No to a check leaves the start / stop question as it was
+	if (what === 'check' && sessionAnswers.get(answerKey(CHECK_KIND, by, ctx.owner)) === 'no')
+		return fail('the person said no to a Play check in this session: ask them to press Play and try it themselves', { refused: true, denied: true });
 	if (sessionAnswers.get(answerKey(PLAY_KIND, by, ctx.owner)) === 'no')
 		return fail('the person said no to letting you start and stop Play in this session: ask them to press Play (or Esc to stop)', { refused: true, denied: true });
 	if (headset()) return fail('the person is in a VR headset: Play there is theirs to start and stop. Ask them.', { refused: true, vr: true });
@@ -182,8 +200,15 @@ export async function playModeTool(args = {}, ctx = {}) {
 		const waitCheck = checkPace.check();
 		if (waitCheck) return fail('too many Play checks: wait ' + waitCheck + ' s', { refused: true, retryAfter: waitCheck });
 		const summary = 'run a Play check (start Play for about ' + plan.seconds + ' s' + (places.list.length ? ', put the player at ' + places.list.length + (places.list.length === 1 ? ' place' : ' places') : '') + ', then stop and put things back)';
-		return gated(PLAY_KIND, 'play_mode', args, by, { owner: ctx.owner, summary, prompt: 'Let ' + by.replace(/^An /, 'an ') + ' start and stop Play for you? Now it would ' + summary + '. Only on this screen, never in VR.' }, () =>
-			runCheck(plan, places.list, by, ctx.owner)
+		// its own kind: only an Always answered on THIS question runs a later check without asking; `play`'s never does
+		return gated(
+			CHECK_KIND,
+			'play_mode',
+			args,
+			by,
+			{ owner: ctx.owner, summary, prompt: 'Let ' + by.replace(/^An /, 'an ') + ' start and stop Play for you? Now it would ' + summary + '. Only on this screen, never in VR.' },
+			() => runCheck(plan, places.list, by, ctx.owner),
+			{ atPress: true }
 		);
 	}
 	/** @type {'start' | 'here' | 'look' | null} */
@@ -632,7 +657,7 @@ export function playToolResetForTest() {
 	checkPace.reset();
 	playPace.reset();
 	pressPace.reset();
-	for (const k of [...sessionAnswers.keys()]) if (k.startsWith(PLAY_KIND + '\n') || k.startsWith(PRESS_KIND + '\n')) sessionAnswers.delete(k);
+	for (const k of [...sessionAnswers.keys()]) if (k.startsWith(PLAY_KIND + '\n') || k.startsWith(PRESS_KIND + '\n') || k.startsWith(CHECK_KIND + '\n')) sessionAnswers.delete(k);
 }
 
 /** the suites' view */

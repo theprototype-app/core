@@ -1,6 +1,6 @@
 // @ts-nocheck — scene fixtures built ad hoc (the checkJs rule for test fixtures)
 // gaps-play-check G3: THE PLAY CHECK in the person's own tab: play_mode {do: "check", seconds?, go?}. It rides the
-// existing `play` question (no new kind), starts Play flat, puts the player at the go places (only inside the check),
+// check's own question (kind `playcheck`, never covered by an Always for `play`), starts Play flat, puts the player at the go places (only inside the check),
 // reports what fired, then stops Play and puts back what the run changed. Refused on top of a running Play or
 // simulation, in a headset, and while anybody else is connected. Real showGrants / personAsk / gameState / hudDocs;
 // Play, physics and the walker are stand-ins with the real seams' shape.
@@ -191,8 +191,8 @@ describe('play_mode {do: "check"}', () => {
 		expect((await play({ do: 'check' })).needsConfirm).toBe(true);
 		expect(answerNewestAsk('No')).toBe(true);
 	});
-	it('Always for start and stop Play covers the check: no question', async () => {
-		grants.setAlways(core.PLAY_KIND, true, 'Claude');
+	it('an Always answered on the check question covers the next check: no question', async () => {
+		grants.setAlways(core.CHECK_KIND, true, 'Claude');
 		const asked = personAskDebug().asked;
 		const r = await play({ do: 'check', seconds: 0.5 });
 		expect(r, JSON.stringify(r)).toMatchObject({ checked: true, restored: { scene: true } });
@@ -200,8 +200,101 @@ describe('play_mode {do: "check"}', () => {
 		expect(P.placed).toEqual([]);
 		expect(personAskDebug().asked).toBe(asked);
 	});
-	it('physics the run started is reset; an object the run made is said, not hidden', async () => {
+	it('an older Always for start and stop Play does NOT cover a check: it asks, and the Play grant stays as it was', async () => {
 		grants.setAlways(core.PLAY_KIND, true, 'Claude');
+		const ask = await play({ do: 'check', seconds: 0.5 });
+		expect(ask.needsConfirm, JSON.stringify(ask)).toBe(true);
+		expect(ask.choices).toEqual(['Always', 'This time', 'No']);
+		expect(P.requests).toEqual([]);
+		expect(get(isLocked)).toBe(null);
+		// This time on the check: it runs once, stores nothing, and the next check asks again
+		expect(answerNewestAsk('This time')).toBe(true);
+		const r = await play({ do: 'check', seconds: 0.5, confirmId: ask.confirmId });
+		expect(r, JSON.stringify(r)).toMatchObject({ checked: true });
+		expect(grants.alwaysAllowed(core.CHECK_KIND, 'Claude')).toBe(false);
+		expect(grants.alwaysAllowed(core.PLAY_KIND, 'Claude')).toBe(true);
+		playToolResetForTest(); // pacing only: the grants stay
+		expect((await play({ do: 'check', seconds: 0.5 })).needsConfirm).toBe(true);
+		expect(answerNewestAsk('No')).toBe(true);
+	});
+	it('Always on the check question is stored for checks only: later checks run, start and stop Play still ask', async () => {
+		const ask = await play({ do: 'check', seconds: 0.5 });
+		expect(ask.needsConfirm).toBe(true);
+		expect(answerNewestAsk('Always')).toBe(true);
+		expect((await play({ do: 'check', seconds: 0.5, confirmId: ask.confirmId })).checked).toBe(true);
+		expect(grants.alwaysAllowed(core.CHECK_KIND, 'Claude')).toBe(true);
+		expect(grants.alwaysAllowed(core.PLAY_KIND, 'Claude')).toBe(false);
+		expect(grants.alwaysAllowed(core.PRESS_KIND, 'Claude')).toBe(false);
+		// another app is asked for itself
+		expect((await play({ do: 'check', seconds: 0.5 }, 'Other App')).needsConfirm).toBe(true);
+		expect(answerNewestAsk('No')).toBe(true);
+		// the same app: a later check runs without a question, a plain start does not
+		const asked = personAskDebug().asked;
+		expect((await play({ do: 'check', seconds: 0.5 })).checked).toBe(true);
+		expect(personAskDebug().asked).toBe(asked);
+		const start = await play({ do: 'start' });
+		expect(start.needsConfirm, JSON.stringify(start)).toBe(true);
+		expect(JSON.stringify(start)).not.toContain('Play check');
+		expect(get(isLocked)).toBe(null);
+		expect(answerNewestAsk('No')).toBe(true);
+		// Revoke takes the check's Always back: it asks again
+		grants.revokeGrant(core.CHECK_KIND, 'Claude');
+		playToolResetForTest();
+		expect((await play({ do: 'check', seconds: 0.5 })).needsConfirm).toBe(true);
+		expect(answerNewestAsk('No')).toBe(true);
+	});
+	it('No on a check stops checks for the session and leaves the Play question alone; No on Play also stops a check', async () => {
+		const ask = await play({ do: 'check', seconds: 0.5 });
+		expect(answerNewestAsk('No')).toBe(true);
+		await play({ do: 'check', seconds: 0.5, confirmId: ask.confirmId });
+		expect(await play({ do: 'check' })).toMatchObject({ refused: true, denied: true });
+		const start = await play({ do: 'start' });
+		expect(start.needsConfirm, JSON.stringify(start)).toBe(true);
+		expect(answerNewestAsk('No')).toBe(true);
+		await play({ do: 'start', confirmId: start.confirmId });
+		expect(await play({ do: 'start' })).toMatchObject({ refused: true, denied: true });
+		// a stored Always for checks does not get past the session's No to starting Play
+		grants.sessionAnswers.delete([...grants.sessionAnswers.keys()].find((k) => k.startsWith(core.CHECK_KIND + '\n')));
+		grants.setAlways(core.CHECK_KIND, true, 'Claude');
+		expect(await play({ do: 'check' })).toMatchObject({ refused: true, denied: true });
+		expect(P.requests).toEqual([]);
+	});
+	it('the answer is kept at the press: a Revoke before the app reads stays a revoke; a No holds though nobody read it', async () => {
+		const ask = await play({ do: 'check', seconds: 0.5 });
+		expect(answerNewestAsk('Always')).toBe(true);
+		expect(grants.alwaysAllowed(core.CHECK_KIND, 'Claude')).toBe(true); // at the press, before any read
+		grants.revokeAllGrants();
+		// the read runs the one call the person pressed for, and writes no grant back
+		expect((await play({ do: 'check', seconds: 0.5, confirmId: ask.confirmId })).checked).toBe(true);
+		expect(grants.alwaysAllowed(core.CHECK_KIND, 'Claude')).toBe(false);
+		playToolResetForTest();
+		const again = await play({ do: 'check', seconds: 0.5 });
+		expect(again.needsConfirm, JSON.stringify(again)).toBe(true);
+		expect(answerNewestAsk('No')).toBe(true);
+		// the app never reads that No: its next check is refused with no new question
+		const asked = personAskDebug().asked;
+		expect(await play({ do: 'check', seconds: 1 })).toMatchObject({ refused: true, denied: true });
+		expect(personAskDebug().asked).toBe(asked);
+		expect(P.requests.length).toBe(1);
+	});
+	it('an app with no name of its own gets no Always on a check, and no stored grant answers for it', async () => {
+		grants.setAlways(core.CHECK_KIND, true, 'An AI app');
+		const ask = await play({ do: 'check', seconds: 0.5 }, 'An AI app');
+		expect(ask.needsConfirm, JSON.stringify(ask)).toBe(true);
+		expect(ask.choices).toEqual(['This time', 'No']);
+		expect(answerNewestAsk('No')).toBe(true);
+		expect(P.requests).toEqual([]);
+	});
+	it('the check kind is a grant of its own: listed with its own words, outside "allow everything"', () => {
+		expect(core.CHECK_KIND).not.toBe(core.PLAY_KIND);
+		expect(grants.GRANT_KINDS).toContain(core.CHECK_KIND);
+		expect(grants.ALL_COVERED_KINDS).not.toContain(core.CHECK_KIND);
+		grants.setAlways(core.CHECK_KIND, true, 'Claude');
+		expect(grants.heldByAll(core.CHECK_KIND, 'Claude')).toBe(false);
+		expect(grants.showGrants().filter((g) => g.app === 'Claude')).toEqual([{ kind: 'playcheck', what: 'run a Play check', answer: 'always', app: 'Claude' }]);
+	});
+	it('physics the run started is reset; an object the run made is said, not hidden', async () => {
+		grants.setAlways(core.CHECK_KIND, true, 'Claude');
 		P.onPlay = () => {
 			physics.simulating.set(true);
 			group.add(new THREE.Mesh());
@@ -212,7 +305,7 @@ describe('play_mode {do: "check"}', () => {
 		expect(r.say).toContain('could not be put back');
 	});
 	it('the person ending Play early ends the check; what it changed is still put back', async () => {
-		grants.setAlways(core.PLAY_KIND, true, 'Claude');
+		grants.setAlways(core.CHECK_KIND, true, 'Claude');
 		P.onPlay = () => {
 			box.position.x = 50;
 			setTimeout(() => isLocked.set(null), 150);
@@ -224,7 +317,7 @@ describe('play_mode {do: "check"}', () => {
 		expect(box.position.x).toBe(4);
 	});
 	it('refused, before any question: a running Play, a running simulation, someone else connected, a headset, a bad place', async () => {
-		grants.setAlways(core.PLAY_KIND, true, 'Claude');
+		grants.setAlways(core.CHECK_KIND, true, 'Claude');
 		isLocked.set(true);
 		expect(await play({ do: 'check' })).toMatchObject({ refused: true, error: expect.stringContaining('already running') });
 		isLocked.set(null);
@@ -242,7 +335,7 @@ describe('play_mode {do: "check"}', () => {
 		expect(P.requests).toEqual([]);
 	});
 	it('someone joining DURING the run ends it: Play stops, nothing is written back around the wire, and the answer says so', async () => {
-		grants.setAlways(core.PLAY_KIND, true, 'Claude');
+		grants.setAlways(core.CHECK_KIND, true, 'Claude');
 		P.onPlay = () => {
 			box.position.x = 50;
 			gs.setGameVar('score', 5);
@@ -256,7 +349,7 @@ describe('play_mode {do: "check"}', () => {
 		expect(r.seconds).toBeLessThan(3);
 	});
 	it('a failure part way still stops Play and puts things back', async () => {
-		grants.setAlways(core.PLAY_KIND, true, 'Claude');
+		grants.setAlways(core.CHECK_KIND, true, 'Claude');
 		P.throwOnPlace = true;
 		P.onPlay = () => (box.position.x = 50);
 		const r = await play({ do: 'check', seconds: 0.5, go: ['Crate'] });
@@ -269,7 +362,7 @@ describe('play_mode {do: "check"}', () => {
 		expect(await play({ do: 'check', seconds: 0.5 })).toMatchObject({ checked: true });
 	});
 	it('paced on its own: a third check in a minute is refused, also for an app with Always', async () => {
-		grants.setAlways(core.PLAY_KIND, true, 'Claude');
+		grants.setAlways(core.CHECK_KIND, true, 'Claude');
 		expect(await play({ do: 'check', seconds: 0.5 })).toMatchObject({ checked: true });
 		expect(await play({ do: 'check', seconds: 0.5 })).toMatchObject({ checked: true });
 		const third = await play({ do: 'check', seconds: 0.5, confirmId: 'made-up' });

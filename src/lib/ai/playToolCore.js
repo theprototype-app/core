@@ -12,6 +12,9 @@
 /** the first-use kinds (showGrants.GRANT_KINDS): Play for you, and game presses for you — each its own question */
 export const PLAY_KIND = 'play';
 export const PRESS_KIND = 'press';
+/** a Play check asks on a question of its own: an Always for `play` (start and stop) never covers a check, and an Always
+ * given on the check's question covers later checks only (owner, 20 Dec) */
+export const CHECK_KIND = 'playcheck';
 
 /** pacing per app, calls a minute */
 export const PLAY_PER_MINUTE = 6;

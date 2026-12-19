@@ -29,6 +29,7 @@
 	// session projects P1: "Work in" (the runtime loads on a pick)
 	import { sessionProjectRecord, activeSessionProject } from '$lib/sessionProjectState';
 	import { workInChoices } from '$lib/sessionProjectCore.js';
+	import ThemedSelect from '../../ui/ThemedSelect.svelte';
 	import { explorerFolders } from '$lib/explorer';
 	import { peerQuality, qColor, qGlyph } from '$lib/networkQuality';
 	import { peerServerStatus, peerServerPingUrl, peerServerPeersUrl } from '$lib/peerServer';
@@ -352,17 +353,13 @@
 			<div class="cxd-row" data-testid="drawer-work-in-row">
 				<label class="cxd-key" for="session-work-in">Work in</label>
 				<span class="cxd-val">
-					<select
+					<ThemedSelect
 						id="session-work-in"
-						class="tp-field flex-1"
 						title="Where this session's files live. A project keeps the session to its own files: guests see only them, and everything added during the session lands in it."
+						items={work.options.map((o) => ({ value: o, name: o === 'open' ? ($activeSessionProject?.name ?? work.name) : o === 'new' ? 'New project for this session' : 'Library' }))}
 						value={$activeSessionProject ? 'open' : work.value}
-						onchange={(e) => pickWorkIn(/** @type {HTMLSelectElement} */ (e.currentTarget).value)}
-					>
-						{#each work.options as o (o)}
-							<option value={o}>{o === 'open' ? ($activeSessionProject?.name ?? work.name) : o === 'new' ? 'New project for this session' : 'Library'}</option>
-						{/each}
-					</select>
+						onchange={(v) => void pickWorkIn(String(v))}
+					/>
 				</span>
 			</div>
 			<div class="cxd-row" data-testid="drawer-share-scope-row">

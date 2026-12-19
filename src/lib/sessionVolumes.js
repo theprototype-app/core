@@ -43,6 +43,7 @@ import { projectHashSet, cleanVolumeProject, awayLabel, projectRoot, projectName
 import { sceneHashesNow, sessionGuestJoined } from './sessionProject';
 // session projects P1: the runtime rides this lazy chunk (Connect's Work in and the suites reach it here)
 export { makeSessionProject, useRememberedProject, workInLibrary, sessionProjectDebug, deactivateSessionProject } from './sessionProject';
+export { setSessionProjectRecord } from './sessionProjectState';
 import { answerAssetRequest, answerAssetThumbRequest, pullVolumeBytes, cancelPull, volumePullRunning, stopSendingTo, recheckSends, takeStoppedByHost } from './assetShare';
 import { showChoice } from './confirmDialog';
 import {

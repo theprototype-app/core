@@ -83,6 +83,7 @@ function moveTo(g, x) {
 
 /** @param {PointerEvent} e */
 function onDown(e) {
+	if (e.pointerType !== 'touch') after = null; // a mouse or pen press ends the touch's aftermath
 	if (e.pointerType !== 'touch' || !e.isPrimary || cur) return;
 	const el = rangeOf(e.target);
 	if (!el) return;

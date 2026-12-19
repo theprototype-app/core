@@ -37,7 +37,7 @@ import {
 	placementPoints,
 	patternNeedsWhite,
 } from './worldToolsCore.js';
-import { PARTICLE_PRESETS, PARTICLE_DEFAULTS, particlePreset } from '$lib/particlePresets';
+import { PARTICLE_PRESETS, PARTICLE_DEFAULTS, particlePreset, countForDensity } from '$lib/particlePresets';
 import { aiTool } from '../agent/catalog/index.js';
 
 /** the tool names this module answers */
@@ -593,13 +593,13 @@ const PARTICLE_ENUMS = /** @type {Record<string, string[]>} */ ({
 });
 
 /** @param {any} o @returns {{patch: any} | {error: string}} */
-function particleOverrides(o) {
+function particleOverrides(o, base = /** @type {any} */ (null)) {
 	if (o === undefined) return { patch: {} };
 	if (!o || typeof o !== 'object' || Array.isArray(o)) return { error: 'overrides: {count, lifetime, colorStart, …}' };
 	/** @type {any} */
 	const patch = {};
 	for (const [k, v] of Object.entries(o)) {
-		if (!(k in PARTICLE_DEFAULTS) && !['area', 'wind', 'fall', 'ground'].includes(k)) return { error: 'overrides.' + k + ': not a particle field — ' + Object.keys(PARTICLE_DEFAULTS).join(', ') };
+		if (!(k in PARTICLE_DEFAULTS) && !['area', 'wind', 'fall', 'ground', 'density'].includes(k)) return { error: 'overrides.' + k + ': not a particle field — ' + Object.keys(PARTICLE_DEFAULTS).join(', ') };
 		if (PARTICLE_ENUMS[k]) {
 			if (!PARTICLE_ENUMS[k].includes(/** @type {any} */ (v))) return { error: 'overrides.' + k + ': one of ' + PARTICLE_ENUMS[k].join(', ') };
 		} else if (k === 'colorStart' || k === 'colorEnd') {
@@ -609,8 +609,14 @@ function particleOverrides(o) {
 		} else if (k === 'area') {
 			if (!Array.isArray(v) || v.length !== 2 || !v.every((n) => typeof n === 'number' && n > 0 && n <= 500)) return { error: 'overrides.area: [width, depth] metres' };
 		} else if (typeof v !== 'number' || !Number.isFinite(v) || Math.abs(v) > 1e4) return { error: 'overrides.' + k + ': a number' };
-		if (k === 'count' && (/** @type {number} */ (v) < 1 || /** @type {number} */ (v) > 2000)) return { error: 'overrides.count: 1-2000 particles' };
+		if (k === 'count' && (/** @type {number} */ (v) < 1 || /** @type {number} */ (v) > 4000)) return { error: 'overrides.count: 1-4000 particles (rain and snow may draw up to 4000 on quality High, others 500)' };
+		if (k === 'density' && (/** @type {number} */ (v) <= 0 || /** @type {number} */ (v) > 100)) return { error: 'overrides.density: drops per square metre, more than 0, at most 100' };
 		patch[k] = v;
+	}
+	// gaps-kits: density over the area = the count (rain over a street, not a number to guess)
+	if (patch.density !== undefined) {
+		patch.count = countForDensity(patch.density, patch.area ?? base?.area);
+		delete patch.density;
 	}
 	return { patch };
 }
@@ -628,7 +634,7 @@ async function createParticlesTool(args, createBase) {
 	const key = args.preset ?? (args.object && objectOf(String(args.object))?.userData?.particles?.preset) ?? 'sparkles';
 	const preset = PARTICLE_PRESETS.find((p) => p.key === key || p.name.toLowerCase() === String(key).toLowerCase());
 	if (!preset) return { error: 'preset: one of ' + PARTICLE_PRESETS.map((p) => p.key).join(', ') };
-	const over = particleOverrides(args.overrides);
+	const over = particleOverrides(args.overrides, preset.config);
 	if ('error' in over) return over;
 	/** @type {any} */
 	let object;

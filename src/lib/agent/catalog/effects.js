@@ -131,7 +131,7 @@ export default {
 					name: { type: 'string' },
 					overrides: {
 						type: 'object',
-						description: 'particle fields: mode, count, lifetime, lifeJitter, shape, angle, radius, offset, speed, speedJitter, gravity, drag, turbulence, sizeStart, sizeEnd, colorStart, colorEnd, colorMode, opacity, fadeIn, fadeOut, sprite, blending, spin, space, aim, render, inherit, stretch, trail, trailSegments'
+						description: 'particle fields: mode, count, lifetime, lifeJitter, shape, angle, radius, offset, speed, speedJitter, gravity, drag, turbulence, sizeStart, sizeEnd, colorStart, colorEnd, colorMode, opacity, fadeIn, fadeOut, sprite, blending, spin, space, aim, render, inherit, stretch, trail, trailSegments; rain/snow: area [w, d], density (drops per m², sets count; up to 4000 on quality High, else 500)'
 					},
 					remove: { type: 'boolean' }
 				}

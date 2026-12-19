@@ -5449,6 +5449,31 @@ const TOGGLE_TWEEN_TYPES = new Set(coreTypesFlagged('toggleTween'));
 let liveLights = new Set();
 /** 85 N3: the players' positions, read once per tick by the first animal that needs them @type {number[][] | null} */
 let tickPlayers = null;
+/** gaps-kits: the scene's Mannequins, re-listed every IDLE_SWAY_RESCAN ticks (a walk of the scene is not per frame) */
+let idleSwayList = /** @type {any[]} */ ([]);
+let idleSwayScan = 0;
+const IDLE_SWAY_RESCAN = 60;
+/** a breathing sway: shader-only, so physics, picking and the network keep the rest pose */
+const IDLE_SWAY = Object.freeze({ mode: 'plant', anchor: 'bottom', strength: 0.04, frequency: 0.25, gust: 0, flutter: 0, wavelength: 1 });
+/** @param {number} time */
+function tickIdleSway(time) {
+	if (idleSwayScan-- <= 0) {
+		idleSwayScan = IDLE_SWAY_RESCAN;
+		idleSwayList = [];
+		sceneObjects?.traverse?.((/** @type {any} */ o) => {
+			if (o.isMesh && o.userData?.geometryParams?.gtype === 'Mannequin') idleSwayList.push(o);
+		});
+	}
+	for (const o of idleSwayList) {
+		if (!o.parent || o.userData?.geometryParams?.gtype !== 'Mannequin' || o.userData.geometryParams.params?.sway === false) continue;
+		const key = 'idle|' + o.uuid;
+		liveSway.add(key);
+		// each figure on its own phase (from its uuid), so a crowd does not breathe as one
+		const phase = (parseInt(o.uuid.slice(0, 4), 16) || 0) / 6553.6;
+		applyWindSway(o, { ...IDLE_SWAY, direction: (phase * 36) % 360 }, time + phase, { key });
+	}
+}
+
 /** 85 N5: the Wind Sway / Flowing Water (node, object) keys driven this tick @type {Set<string>} */
 let liveSway = new Set();
 /** 85 I2: the Highlight (node, object) keys driven this tick @type {Set<string>} */
@@ -6693,6 +6718,8 @@ function runTick(now) {
 	pruneLightNodes(liveLights);
 	for (const k of [...lightOpens.keys()]) if (!liveLights.has(k)) lightOpens.delete(k);
 	liveLights = new Set();
+	// gaps-kits: a Mannequin with Idle sway on breathes (the Wind Sway deformer, gentle and windless)
+	tickIdleSway(effectTime(time));
 	// 85 N5: a sway / water node that went away puts the original material back
 	pruneSwayNodes(liveSway);
 	liveSway = new Set();

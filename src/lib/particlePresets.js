@@ -207,10 +207,13 @@ export const PARTICLE_PRESETS = [
 			count: 500, lifetime: 1.05, lifeJitter: 0.15,
 			shape: 'box', area: [8, 8], angle: 2, radius: 0,
 			speed: 5, speedJitter: 0.25, gravity: -9.8, drag: 0, turbulence: 0,
-			sizeStart: 0.16, sizeEnd: 0.16,
-			colorStart: '#8aa6c1', colorEnd: '#7d99b5',
-			opacity: 0.8, fadeIn: 0.05, fadeOut: 0.05,
-			sprite: 'streak', blending: 'normal', spin: 0, space: 'world',
+			sizeStart: 0.025, sizeEnd: 0.025,
+			colorStart: '#a9c1d9', colorEnd: '#8fa9c3',
+			opacity: 0.7, fadeIn: 0.05, fadeOut: 0.05,
+			// gaps-kits: each drop is a thin quad stretched along its fall (a streak in every view, the
+			// points sprite read as round specks); `stretch` = seconds of path one drop covers
+			sprite: 'dot', blending: 'normal', spin: 0, space: 'world',
+			render: 'stretch', stretch: 0.035,
 			wind: [0.8, 0, 0.2], fall: 6, ground: 'splash'
 		}
 	},
@@ -234,4 +237,25 @@ export const PARTICLE_PRESETS = [
 export function particlePreset(key) {
 	const preset = PARTICLE_PRESETS.find((p) => p.key === key) ?? PARTICLE_PRESETS[0];
 	return { ...PARTICLE_DEFAULTS, ...preset.config, preset: preset.key };
+}
+
+/** gaps-kits: particles per emitter. Every emitter 500 (VR or a capped device 200); WEATHER (an emitter
+ * with a ground: rain splashes, snow settles) may hold more on a device set to quality High or Auto
+ * (4000) or Medium (2000), so a downpour over a street reads as rain. */
+export const PARTICLE_CAPS = Object.freeze({ base: 500, vr: 200, weatherHigh: 4000, weatherMedium: 2000 });
+/** the most particles one emitter draws here @param {any} cfg @param {string} preset 'auto'|'high'|'medium'|'low' @param {boolean} vr */
+export function particleCap(cfg, preset, vr) {
+	const weather = cfg?.ground === 'splash' || cfg?.ground === 'settle';
+	if (!weather) return PARTICLE_CAPS.base;
+	if (vr) return PARTICLE_CAPS.base;
+	if (preset === 'high' || preset === 'auto') return PARTICLE_CAPS.weatherHigh;
+	if (preset === 'medium') return PARTICLE_CAPS.weatherMedium;
+	return PARTICLE_CAPS.base;
+}
+
+/** drops for a `density` (per square metre per second of life) over an area, at most the weather cap
+ * @param {number} density @param {number[] | undefined} area [w, d] metres */
+export function countForDensity(density, area) {
+	const a = Array.isArray(area) && area.length === 2 ? area[0] * area[1] : 64;
+	return Math.max(1, Math.min(PARTICLE_CAPS.weatherHigh, Math.round(density * a)));
 }

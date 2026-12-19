@@ -199,7 +199,6 @@ export function createGeometry(command, uuid) {
                 object.userData.shadow = false;
                 object.castShadow = false;
             }
-            }
             // a neon tube lights what is near it in its own colour: a child point light whose uuid comes from
             // the tube's, so every peer that runs this /create makes the same one (restampPropLook keeps it in step)
             if (look.light) {

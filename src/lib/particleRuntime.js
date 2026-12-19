@@ -22,12 +22,16 @@ import {
 	smoothEmitterVelocity
 } from './particleStrips';
 import { PARTICLE_DEFAULTS } from './particlePresets';
-import { qualityOverrides } from './qualityGovernor';
+import { qualityOverrides, qualityPreset } from './qualityGovernor';
+import { particleCap } from './particlePresets';
 
 // 26-D: the governor's particle step caps every emitter at the VR count (roadmap 26 Stage 3's
 // third bullet). Read through a subscription — this runs per frame per emitter.
 let particlesCapped = false;
 qualityOverrides.subscribe((o) => (particlesCapped = o.particlesCapped));
+/** gaps-kits: this device's quality preset (weather emitters may draw more on high) */
+let devicePreset = 'auto';
+qualityPreset.subscribe((v) => (devicePreset = v));
 
 // Particle emitter runtime (PFX-A). flowRuntime hands over the live emitters
 // each tick — `particle` NODE pairs (like sound) plus every object carrying
@@ -441,7 +445,8 @@ export function updateParticles(pairs, sceneObjects, time) {
 	for (const { key, uuid, data, object } of live) {
 		wanted.add(key);
 		const cfg = configOf(data);
-		cfg.count = Math.min(Math.max(Math.round(cfg.count), 1), MAX_COUNT);
+		// gaps-kits: rain and snow over an area may hold more drops on a high-quality device (particleCap)
+		cfg.count = Math.min(Math.max(Math.round(cfg.count), 1), particleCap(cfg, devicePreset, vr));
 		const render = renderModeOf(cfg);
 		const segs = segmentsOf(cfg, render);
 		let entry = entries.get(key);

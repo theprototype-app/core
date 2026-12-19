@@ -37,13 +37,15 @@ import { projectManifest, itemRowLive } from './projectManifest';
 import { sceneAssets } from './sceneAssets';
 import { currentLevel, levelItems } from './levels';
 import { amPrivate, peerScenes, sameRoomOrUnknown } from './peerScenes';
-import { answerAssetRequest, answerAssetThumbRequest, pullVolumeBytes, cancelPull, volumePullRunning, stopSendingTo } from './assetShare';
+import { sceneFilesRoomOnly, sceneFilesScope } from './sceneFilesScope';
+import { answerAssetRequest, answerAssetThumbRequest, pullVolumeBytes, cancelPull, volumePullRunning, stopSendingTo, recheckSends, takeStoppedByHost } from './assetShare';
 import { showChoice } from './confirmDialog';
 import {
 	normalizeShareScope,
 	volumeProjection,
 	projectionHas,
 	assetAnswerable,
+	fileSharedFor,
 	isCurrentProjectScene,
 	projectScenesTravel,
 	needsPullConfirm,
@@ -239,8 +241,15 @@ let watching = false;
 function watch() {
 	if (watching) return;
 	watching = true;
-	for (const store of [explorerItems, explorerFolders, currentLevel, sceneAssets, shareScope, rolesInfo, peerScenes])
-		/** @type {any} */ (store).subscribe(() => sentTo.size && scheduleRepublish());
+	// projectManifest: a file's index row (what makes it shared) can go; currentLevel: going private
+	for (const store of [explorerItems, explorerFolders, currentLevel, sceneAssets, shareScope, rolesInfo, peerScenes, projectManifest, sceneFilesScope])
+		/** @type {any} */ (store).subscribe(() => {
+			// a send already running must obey the new sharing at once, not at its next slice or listing:
+			// every send, a volume guest's or any peer's asked file
+			const stopped = recheckSends();
+			if (stopped) note('sharing changed: stopped ' + stopped + ' send(s)');
+			if (sentTo.size) scheduleRepublish();
+		});
 }
 
 /**
@@ -305,16 +314,17 @@ function assetFacts(from, hash, wordsAge = SCENE_WORDS_MS) {
 	/** @type {any} */
 	const doc = get(projectManifest);
 	const tombs = doc?.removed?.items ?? {};
+	// "Files added to a scene: Only people in that scene": for a peer in another scene a file counts as shared
+	// only when somebody shared it BY HAND, and the open scene's files are not offered at all
+	const elsewhere = sceneFilesRoomOnly() && !sameRoomOrUnknown(from);
 	return {
-		shared:
-			get(explorerItems).some((i) => i.hash === hash && (i.share === 'mine' || i.share === 'peer')) ||
-			(doc?.items ?? []).some((/** @type {any} */ r) => r?.hash === hash && itemRowLive(r, tombs)),
+		shared: fileSharedFor(get(explorerItems), (doc?.items ?? []).filter((/** @type {any} */ r) => r?.hash === hash && itemRowLive(r, tombs)), hash, elsewhere),
 		inScope:
 			(hostOf(from) && sentTo.has(from) && projectionHas(projectionFor(from), hash)) ||
 			// a travel by name pulls the scene's current version from whoever holds it, wherever that peer stands
 			(projectScenesTravel(get(shareScope), amPrivate()) && isCurrentProjectScene(doc, hash)),
 		sceneOpen: !amPrivate(),
-		inScene: sceneHashes().has(hash) || (Date.now() - sceneWords.at < wordsAge && sceneWords.words.has(hash))
+		inScene: !elsewhere && (sceneHashes().has(hash) || (Date.now() - sceneWords.at < wordsAge && sceneWords.words.has(hash)))
 	};
 }
 
@@ -325,6 +335,7 @@ function assetFacts(from, hash, wordsAge = SCENE_WORDS_MS) {
  */
 export async function answerAssetAsk(from, data) {
 	const hash = String(data?.hash ?? '');
+	watch();
 	const refuse = () => {
 		note('refused getasset ' + hash.slice(0, 12) + ' from ' + from);
 		if (!data?.thumb) sendTo(from, { type: 'assetmissing', hash });
@@ -517,8 +528,19 @@ export async function sessionVolumeBlob(volumeId, itemId, opts = {}) {
 	note('pull ' + row.name + ' ' + row.hash.slice(0, 12));
 	const hash = await hashOfRow(vol.peerId, row.hash);
 	const buffer = hash ? await pullVolumeBytes(vol.peerId, hash, { name: row.name, size: row.size }) : null;
+	if (hash) {
+		const stopped = takeStoppedByHost(hash);
+		if (!buffer && stopped) stoppedRows.add(volumeId + ' ' + itemId);
+	}
 	note('pulled ' + row.name + ' ' + (buffer ? buffer.byteLength + ' bytes' : 'NOTHING'));
 	return buffer ? new Blob([buffer]) : null;
+}
+
+/** '<volumeId> <itemId>' pulls the host stopped (its sharing changed) @type {Set<string>} */
+const stoppedRows = new Set();
+/** Did the host stop this row's last pull? Asked once. @param {string} volumeId @param {string} itemId */
+export function pullWasStopped(volumeId, itemId) {
+	return stoppedRows.delete(volumeId + ' ' + itemId);
 }
 
 /** '<host> <handle>' -> the file's hash, once told @type {Map<string, string>} */
@@ -599,10 +621,12 @@ export async function copySessionItems(volumeId, itemIds, into = null) {
 	if (!(await confirmPull(totalBytes(rows), vol))) return 0;
 	let copied = 0;
 	let missing = 0;
+	let stopped = 0;
 	for (const row of rows) {
 		const blob = await sessionVolumeBlob(volumeId, row.id, { confirmed: true });
 		if (!blob) {
 			missing++;
+			if (pullWasStopped(volumeId, row.id)) stopped++;
 			continue;
 		}
 		// the bytes are the host's: the copy keeps who they came from (shareDownload.js)
@@ -612,6 +636,7 @@ export async function copySessionItems(volumeId, itemIds, into = null) {
 	}
 	if (copied)
 		showToast(copied + ' file' + (copied === 1 ? '' : 's') + ' copied into your Library from ' + vol.host + (missing ? ' (' + missing + ' could not be fetched)' : ''));
+	else if (stopped === missing && missing) showToast('Stopped by the host: ' + vol.host + ' no longer shares ' + (missing === 1 ? 'that file' : 'those files'));
 	else if (missing) showToast(vol.host + ' did not send ' + (missing === 1 ? 'that file' : 'those files'));
 	return copied;
 }

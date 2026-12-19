@@ -163,7 +163,7 @@ export function blobFromStored(v) {
  * cloudHooks.ownerStamp's three tiers.
  * @type {import('svelte/store').Writable<{id: string, name: string, parentId: string | null, share?: string, owner?: any, wasShared?: boolean, sharedBy?: any}[]>} */
 export const explorerFolders = writable([]);
-/** @type {import('svelte/store').Writable<{id: string, name: string, kind: string, folderId: string | null, size: number, hash: string, thumbnail: string | null, createdAt: number, imported?: boolean, share?: string, owner?: any, wasShared?: boolean, sharedBy?: any}[]>} */
+/** @type {import('svelte/store').Writable<{id: string, name: string, kind: string, folderId: string | null, size: number, hash: string, thumbnail: string | null, createdAt: number, imported?: boolean, share?: string, owner?: any, wasShared?: boolean, sharedBy?: any, sceneShare?: boolean}[]>} */
 export const explorerItems = writable([]);
 /**
  * 21-G7 — THE HIDDEN SHELF. Same record shape as `explorerItems`, same idb index
@@ -177,7 +177,7 @@ export const explorerItems = writable([]);
  * what keeps every existing call site working on a hidden version with no edit at all.
  * The record shape is the one `explorerItems` documents — an item MOVES between
  * the two lists and nothing else about it changes, R22-R1 share flags included.
- * @type {import('svelte/store').Writable<{id: string, name: string, kind: string, folderId: string | null, size: number, hash: string, thumbnail: string | null, createdAt: number, imported?: boolean, share?: string, owner?: any, wasShared?: boolean, sharedBy?: any}[]>}
+ * @type {import('svelte/store').Writable<{id: string, name: string, kind: string, folderId: string | null, size: number, hash: string, thumbnail: string | null, createdAt: number, imported?: boolean, share?: string, owner?: any, wasShared?: boolean, sharedBy?: any, sceneShare?: boolean}[]>}
  */
 export const hiddenItems = writable([]);
 /** selected folder id, null = library root, 'prefabs' = the virtual prefab folder */

@@ -131,6 +131,8 @@ import { transfers, removeTransfer } from './transferLedger';
 // R22 round 33: automatic downloads WAIT while the joiner is being asked what to do with
 // its own scene. A store-only leaf, so this edge closes nothing.
 import { pendingConnectDecision } from './connectionState';
+import { sceneFilesRoomOnly } from './sceneFilesScope';
+import { sweepListing, bulkListings } from './sessionVolumeCore.js';
 import { safeStorage } from './safeStorage';
 import { broughtVerdict } from './broughtFilesCore.js';
 
@@ -704,12 +706,13 @@ function untomb(keys) {
 /**
  * Share one library item. Idempotent, and it clears any earlier VETO — pressing Share
  * on a file you once unshared is a decision, not a no-op.
- * @param {string} id @returns {boolean}
+ * @param {string} id @param {{forScene?: boolean}} [opts] @returns {boolean}
  */
-export function shareItem(id) {
+export function shareItem(id, opts = {}) {
 	const item = get(explorerItems).find((i) => i.id === id);
 	if (!item) return false;
-	patchRecord(id, { share: 'mine', owner: meAsOwner(), wasShared: undefined });
+	// `sceneShare`: listed because a scene pushed it, not by a person's Share (that one clears it)
+	patchRecord(id, { share: 'mine', owner: meAsOwner(), wasShared: undefined, sceneShare: opts.forScene ? true : undefined });
 	// 24-C2: the row is keyed by this record's id; the bare hash is lifted too, because a
 	// tombstone written by an older peer (or before the upgrade) is keyed that way
 	untomb({ items: [item.id, item.hash] });
@@ -722,6 +725,26 @@ export function shareItem(id) {
 	sendAssetThumb(item.hash);
 	publishMine();
 	return true;
+}
+
+/**
+ * "Files added to a scene: Only people in that scene" came on: take back the rows our scene pushes added
+ * (records marked `sceneShare`), so the index stops naming those files to people in other scenes. Not the
+ * `no` veto: the record goes back to "never decided", and a later push under Whole session lists it again.
+ * Files shared by hand stay. @returns {number} how many rows were taken back
+ */
+export function unshareSceneShares() {
+	const ids = get(explorerItems)
+		.filter((i) => i.share === 'mine' && /** @type {any} */ (i).sceneShare)
+		.map((i) => i.id);
+	for (const id of ids) {
+		const item = get(explorerItems).find((i) => i.id === id);
+		if (!item) continue;
+		patchRecord(id, { share: undefined, owner: undefined, wasShared: undefined, sceneShare: undefined });
+		tomb({ items: itemTombKeys(item) });
+	}
+	if (ids.length) publishMine(true);
+	return ids.length;
 }
 
 /**
@@ -822,9 +845,11 @@ export function unshareFolder(id) {
  */
 export function shareAllLocal() {
 	const owner = meAsOwner();
-	const fresh = get(explorerItems).filter((i) => !i.share);
-	for (const item of fresh) {
-		patchRecord(item.id, { share: 'mine', owner, wasShared: undefined });
+	// received files follow "Files added to a scene" (bulkListings): skipped under the scene-only value
+	const listed = bulkListings(get(explorerItems).filter((i) => !i.share), sceneFilesRoomOnly());
+	const fresh = listed.map((l) => l.item);
+	for (const { item, sceneShare } of listed) {
+		patchRecord(item.id, { share: 'mine', owner, wasShared: undefined, sceneShare: sceneShare || undefined });
 		sendAssetThumb(item.hash);
 	}
 	// folders come too, or the files land at the peers' root and the tree is lost
@@ -1011,7 +1036,14 @@ export function resolveShareAsk(choice, remember = false) {
 		return ask.items.length;
 	}
 	if (choice !== 'share') return 0;
-	return shareItems(ask.items.map((i) => i.id));
+	// the setting may have changed while the strip stood: received files follow the scene setting
+	// (left out under "Only people in that scene", listed as scene shares under Whole session)
+	const byId = new Map(get(explorerItems).map((i) => [i.id, i]));
+	const listed = bulkListings(ask.items.map((r) => byId.get(r.id)).filter(Boolean), sceneFilesRoomOnly());
+	let n = 0;
+	for (const { item, sceneShare } of listed) if (shareItem(item.id, { forScene: sceneShare })) n++;
+	if (n) publishMine(true);
+	return n;
 }
 
 /**
@@ -2502,11 +2534,16 @@ function sweepInheritance() {
 	// C2 renamed it: `always` is this branch, `never` is silence, and `ask` is the strip
 	// armed by `detectNewShares` below.
 	const everything = get(shareNewFiles) === 'always';
+	const roomOnly = sceneFilesRoomOnly();
 	if (everything) for (const f of get(explorerFolders)) if (!f.share) patchRecord(f.id, { share: 'mine', owner }, 'folder');
 	for (const item of get(explorerItems)) {
 		if (!everything && !shared.has(item.folderId ?? '')) continue;
 		if (item.share) continue; // 'mine' already, 'peer' theirs, 'no' vetoed
-		patchRecord(item.id, { share: 'mine', owner, wasShared: undefined });
+		// "Files added to a scene: Only people in that scene": bytes that came from someone else (a scene
+		// push) are not ours to list session-wide; under Whole session they are listed as a scene share
+		const listing = sweepListing(/** @type {any} */ (item), roomOnly);
+		if (!listing) continue;
+		patchRecord(item.id, { share: 'mine', owner, wasShared: undefined, sceneShare: listing.sceneShare || undefined });
 	}
 	// THE REPORTED BUG, and it read as two separate ones — "cannot drag files into
 	// folders" and "a shared folder's contents do not appear". Both were the same fault:
@@ -2550,6 +2587,7 @@ let askedHashes = new Set();
 function askCandidates(all) {
 	const rows = new Set((get(projectManifest).items ?? []).map((r) => r.hash));
 	const pend = get(pendingPulls);
+	const roomOnly = sceneFilesRoomOnly();
 	const sharedFolders = new Set(
 		get(explorerFolders)
 			.filter((f) => f.share === 'mine')
@@ -2566,6 +2604,10 @@ function askCandidates(all) {
 		if (pend.has(i.hash)) return false; // ...or one still on its way here
 		if (sharedFolders.has(i.folderId ?? '')) return false; // inheritance owns these
 		if (askedHashes.has(i.hash)) return false;
+		// Bytes another participant pushed or we copied from someone (`sharedBy`) are not a file the
+		// person added: under "Files added to a scene: Only people in that scene" a Share here would list
+		// them session-wide, so the strip does not ask about them (the person can still Share by hand)
+		if (roomOnly && /** @type {any} */ (i).sharedBy) return false;
 		return true;
 	});
 }

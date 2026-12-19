@@ -39,6 +39,54 @@ export function assetAnswerable(facts) {
 }
 
 /**
+ * Is this file shared, for the peer asking? A record of ours shared or received through the index, or a live
+ * index row, names it. With "Files added to a scene: Only people in that scene" and an asker in another scene
+ * (`elsewhere`), only a file shared BY HAND counts: a record listed because a scene pushed it (`sceneShare`),
+ * and the index row of such a record, do not.
+ * @param {any[]} items our library records @param {any[]} rows the index's item rows (already live)
+ * @param {string} hash @param {boolean} elsewhere
+ */
+export function fileSharedFor(items, rows, hash, elsewhere) {
+	const sceneShared = new Set(items.filter((i) => i?.sceneShare).map((i) => i.id));
+	return (
+		items.some((i) => i?.hash === hash && (i.share === 'mine' || i.share === 'peer') && !(elsewhere && i.sceneShare)) ||
+		rows.some((r) => r?.hash === hash && !(elsewhere && sceneShared.has(r.id)))
+	);
+}
+
+/**
+ * What this device's own share sweep ("Files you add: always share", or a folder it shares) may do with a
+ * record nobody has decided on yet. A record whose bytes came FROM another participant (`sharedBy`: a scene
+ * push, a copy of someone's file) is not ours to list session-wide while "Files added to a scene: Only people
+ * in that scene" is on: the sweep skips it. With Whole session it lists it, marked `sceneShare` when the bytes
+ * came from someone else, so a later switch to the narrow value takes the row back like the pusher's own.
+ * Our own files (no `sharedBy`) are always the person's choice.
+ * @param {any} item a library record @param {boolean} roomOnly
+ * @returns {null | {sceneShare: boolean}} null = leave it
+ */
+export function sweepListing(item, roomOnly) {
+	const received = !!item?.sharedBy;
+	if (received && roomOnly) return null;
+	return { sceneShare: received };
+}
+
+/**
+ * The same rule for a person's BULK answers that list files nobody picked one by one: the "Files you add"
+ * strip's Share (and its remember box) and Share all. Received files drop out under "Only people in that
+ * scene"; under Whole session they are listed as scene shares, so a later switch takes them back.
+ * @param {any[]} items @param {boolean} roomOnly
+ * @returns {{item: any, sceneShare: boolean}[]}
+ */
+export function bulkListings(items, roomOnly) {
+	const out = [];
+	for (const item of items ?? []) {
+		const listing = sweepListing(item, roomOnly);
+		if (listing) out.push({ item, sceneShare: listing.sceneShare });
+	}
+	return out;
+}
+
+/**
  * Is this hash the CURRENT version of one of the project's scenes (the newest entry of its history in the
  * replicated manifest)? A peer travelling by name pulls exactly that version from whoever holds it, often
  * before the holder stands in that scene itself. Older versions stay out: travel never asks for them.

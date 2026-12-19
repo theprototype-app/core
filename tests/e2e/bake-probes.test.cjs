@@ -175,8 +175,13 @@ h.run(async () => {
 	h.check(a1.lit.length >= 2 && !a1.lit.includes(uuidOf('Mover')), '2.6 premise: statics carry the lightmap, Mover does not (' + a1.lit.length + ')');
 	h.check(a1.probes.meshes.every((u) => !a1.lit.includes(u)), '2.7 no lightmapped mesh also takes probe light (no double bounce)');
 	h.check(Array.isArray(a1.probes.sample) && a1.probes.sample.some((x) => Math.abs(x) > 1e-4), '2.8 Mover\'s probe value is not zero (' + a1.probes.sample?.slice(0, 3).map((x) => x.toFixed(3)) + ')');
-	const assets = await A.page.evaluate(() => window.__tp.test.v1.sceneAssets.sceneAssetList().map((e) => e.hash ?? e.id));
-	h.check(JSON.stringify(assets).includes(a1.record.probes.hash), '2.9 the grid is a scene asset (rides a .tpscene export)');
+	// the scene asset list rebuilds on a store change or its 5 s safety tick (a new bake record is not a trigger yet): wait for it
+	await h.eventually(
+		() => A.page.evaluate(() => window.__tp.test.v1.sceneAssets.sceneAssetList().map((e) => e.hash ?? e.id)),
+		(assets) => JSON.stringify(assets).includes(a1.record.probes.hash),
+		'2.9 the grid is a scene asset (rides a .tpscene export)',
+		10000
+	);
 
 	// ---------------------------------------------------------------- 3. pixels: on vs off
 	console.log('\n=== 3. pixels ===');

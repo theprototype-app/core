@@ -223,3 +223,25 @@ describe('current project scenes', () => {
 		for (const s of SHARE_SCOPES) expect(projectScenesTravel(s, true)).toBe(false);
 	});
 });
+
+describe('narrowing the share scope: the check a running send asks again', () => {
+	// a send to a guest goes on only while projectionHas(<the guest's projection NOW>, hash) holds
+	const allowed = (scope, hash) => projectionHas(volumeProjection({ scope, folders, items, sceneHashes, projectHashes }), hash);
+	it('every narrowing takes away what the wider scope gave', () => {
+		const cases = [
+			['library', 'project', 'h-tax'],
+			['library', 'scene', 'h-other'],
+			['project', 'scene', 'h-other'],
+			['library', 'none', 'h-scene'],
+			['project', 'none', 'h-scene'],
+			['scene', 'none', 'h-brick']
+		];
+		for (const [from, to, hash] of cases) {
+			expect(allowed(from, hash), from + ' shares ' + hash).toBe(true);
+			expect(allowed(to, hash), to + ' no longer shares ' + hash).toBe(false);
+		}
+	});
+	it('a file the narrower scope still shares keeps going', () => {
+		for (const scope of ['library', 'project', 'scene']) expect(allowed(scope, 'h-brick')).toBe(true);
+	});
+});

@@ -74,7 +74,7 @@ import { createDialBackQueue } from '$lib/dialBackQueue'; // scatter-sync: room 
 import { noteWire } from '$lib/sceneBudget';
 import { applyAnnotation, applyAnnotationsSnapshot, sendAnnotations } from '$lib/annotationsHandler';
 import { applyPing } from '$lib/ping';
-import { applyAssetFile, applyAssetThumb, applyAssetStart, applyAssetChunk, applyAssetMissing } from '$lib/assetShare';
+import { applyAssetFile, applyAssetThumb, applyAssetStart, applyAssetChunk, applyAssetMissing, setPushGate } from '$lib/assetShare';
 import { applyRemoteCameraPreview, clearPeerPreview, sendCameraPreviewState } from '$lib/cameraPreview';
 // 21-F3: play-mode PRESENCE, the campreview shape — a tiny per-peer message, a reply
 // riding the getmodulestate request, and a drop on disconnect (golden rule 3).
@@ -95,6 +95,7 @@ import { applyModuleMessage, moduleVersions, checkModuleVersions, checkPeerAppVe
 import { APP_VERSION, COMMIT_SHA } from '$lib/version.js';
 import { applyLockRequest, applyUnlock, applyLockDenied, applyRemoteLock, applyLockReject, yieldLostLocks, gateLockedEdit, dropPeerLockState, healLinkLocks, startLockLifecycle, releaseEditLock } from '$lib/lockControl';
 import { applyLockMode, lockModeMessage, registerLockModeHooks, claimForEdit } from '$lib/lockMode'; // 80a K15
+import { applySceneFilesScope, sceneFilesScopeMessage, startSceneFilesScope, sceneFilesScope } from '$lib/sceneFilesScope';
 import { touchAgentLock } from '$lib/agentLocks.js'; // 113-consent row 6
 import { myLockRows, touchMyLock, noteHeard, nameOf } from '$lib/lockHeld'; // 80a K3 / K6 (+ nameOf: 108 M3's old-peer toast)
 import { isLoftObject } from '$lib/vector/vectorGate.js'; // 108 M3 (a boot leaf)
@@ -250,6 +251,8 @@ const photoModeLazy = lazyOnce(() => import('$lib/photo/photoMode.js'));
 const scenePrivacyLazy = lazyOnce(() => import('$lib/scenePrivacy'));
 const hostRelayLazy = lazyOnce(() => import('$lib/agent/hostRelay.js'));
 const levelsLazy = lazyOnce(() => import('$lib/levels'));
+// a pushed scene file goes only to peers in our scene (assetShare asks this per peer and per slice)
+setPushGate(sameRoomOrUnknown, [peerScenes, sceneFilesScope]);
 // through sessionVolumesNow: the leave / close paths unmount via sessionVolumesMod, so a module first loaded by a
 // message must land there too (else leaving a session keeps the guest's volume mounted)
 const sessionVolumesLazy = lazyOnce(() => sessionVolumesNow());
@@ -900,6 +903,10 @@ const APPLY = {
 		// 80a K15: the room's lock mode, from the host (or an admin) only
 		applyLockMode(data, conn.peer);
 	},
+	scenefiles(self, conn, data, dispatch) {
+		// the room's "Files added to a scene:", from the host (or an admin) only
+		applySceneFilesScope(data, conn.peer);
+	},
 	locked(self, conn, data, dispatch) {
 		// the host forwards the room's table; anyone else speaks for its own rows,
 		// and only if it may take locks at all (`locked` is on the canApply floor)
@@ -1456,6 +1463,7 @@ export class PeerConnection {
 		this.updateIdFn = updateIdFn;
 		startLockLifecycle(); // 80a K6: idle expiry of what we hold (idempotent)
 		registerLockModeHooks({ send: (data) => this.send(data) }); // 80a K15
+		startSceneFilesScope((data) => this.send(data));
 		// fix-agenttest 6: a reload while joined comes back on the SAME id and dials the host
 		// (rejoin.js). A RETURNING LINK PROVES ITSELF (rejoinLinks.js): the host admits it again
 		// without a card only when it answers the challenge with the secret the host gave it, and
@@ -2897,6 +2905,9 @@ export class PeerConnection {
 		// 80a K15: the host tells a joiner the room's lock mode (nothing while it was never changed)
 		const lockModeMsg = get(sessionHost) === null ? lockModeMessage() : null;
 		if (lockModeMsg) conn.send(lockModeMsg)
+		// ...and where files added to a scene go (nothing while it was never changed)
+		const sceneFilesMsg = get(sessionHost) === null ? sceneFilesScopeMessage() : null;
+		if (sceneFilesMsg) conn.send(sceneFilesMsg)
 		conn.send({type: 'hosts', hosts: hosts})
 		conn.send({type: 'userdata', userdata: rosterRowsOut(shareableRosterRows(users.filter((/** @type {any} */ u) => !isHeldOut(u[0])), get(waitingForApproval)), this.peer.id)})
 		// 80a R1

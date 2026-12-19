@@ -6801,9 +6801,11 @@
 			]);
 			return;
 		}
-		const blob = await (await sessionRuntime()).sessionVolumeBlob(item.volumeId, item.id);
+		const sessionMod = await sessionRuntime();
+		const blob = await sessionMod.sessionVolumeBlob(item.volumeId, item.id);
 		if (!blob) {
-			showToast(item.name + ' did not arrive from ' + (item.volumeName ?? 'the host'));
+			if (sessionMod.pullWasStopped(item.volumeId, item.id)) showToast('Stopped by the host: ' + item.name + ' is no longer shared');
+			else showToast(item.name + ' did not arrive from ' + (item.volumeName ?? 'the host'));
 			return;
 		}
 		if (item.kind === 'text') {

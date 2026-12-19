@@ -102,10 +102,76 @@ export function pressTarget(args) {
 	return { error: 'press needs hud (a HUD element id, as hud {action: "list"} gives them) or click (an object uuid or exact name)' };
 }
 
-/** the do of a play_mode call @param {any} args @returns {'start'|'stop'|'status'|null} */
+/** the do of a play_mode call @param {any} args @returns {'start'|'stop'|'status'|'check'|null} */
 export function playDo(args) {
 	const d = String(args?.do ?? 'status');
-	return d === 'start' || d === 'stop' || d === 'status' ? d : null;
+	return d === 'start' || d === 'stop' || d === 'status' || d === 'check' ? d : null;
+}
+
+// ---------------------------------------------------------------- the Play check (gaps-play-check G3)
+
+/** a Play check: seconds in Play by default, the most it takes, and the most places it visits */
+export const CHECK_SECONDS = 3;
+export const CHECK_MAX_SECONDS = 30;
+export const CHECK_MAX_STOPS = 8;
+/** checks a minute on one page (two 30 s checks leave the person half of every minute) */
+export const CHECK_PER_MINUTE = 2;
+/** the shortest stay at one place (a walk-up trigger needs a few ticks), seconds */
+export const CHECK_MIN_STAY = 0.5;
+
+/**
+ * The plan of a check, checked: how long it stays in Play and where it puts the player. PURE.
+ * `go` entries: an object uuid or exact name, or a point [x, y, z] (the feet) / [x, z] (the floor there).
+ * @param {any} args
+ * @returns {{seconds: number, stay: number, go: (string | number[])[]} | {error: string}}
+ */
+export function checkPlan(args) {
+	const raw = args?.seconds;
+	if (raw !== undefined && (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0)) return { error: 'seconds: a number above 0 (at most ' + CHECK_MAX_SECONDS + ')' };
+	const seconds = Math.min(CHECK_MAX_SECONDS, raw ?? CHECK_SECONDS);
+	const list = args?.go === undefined ? [] : Array.isArray(args.go) && args.go.length && typeof args.go[0] === 'number' ? [args.go] : Array.isArray(args.go) ? args.go : [args.go];
+	if (list.length > CHECK_MAX_STOPS) return { error: 'go: at most ' + CHECK_MAX_STOPS + ' places per check' };
+	/** @type {(string | number[])[]} */
+	const go = [];
+	for (const g of list) {
+		if (typeof g === 'string' && g.trim()) go.push(g.trim().slice(0, 120));
+		else if (Array.isArray(g) && (g.length === 2 || g.length === 3) && g.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 1e5)) go.push(g.slice());
+		else return { error: 'go: each place is an object uuid or exact name, or a point [x, y, z] (the feet) or [x, z] (on the floor there)' };
+	}
+	const stay = Math.max(CHECK_MIN_STAY, seconds / Math.max(1, go.length));
+	if (stay * Math.max(1, go.length) > CHECK_MAX_SECONDS + 1e-9) return { error: 'that check would take over ' + CHECK_MAX_SECONDS + ' s: fewer places' };
+	return { seconds: Math.round(stay * Math.max(1, go.length) * 10) / 10, stay, go };
+}
+
+/**
+ * Where a player stands to be AT an object: over its middle, feet at its base (inside a zone, at a pickup, at a
+ * talker's feet); in a flat one (a pad, a plate) at half its height, so the body is inside a sensor pad and within a
+ * step of a solid one's top. PURE.
+ * @param {{min: number[], max: number[]}} box the object's world box
+ * @returns {number[]} the feet point
+ */
+export function standAt(box) {
+	const flat = box.max[1] - box.min[1] < 0.5;
+	return [(box.min[0] + box.max[0]) / 2, flat ? (box.min[1] + box.max[1]) / 2 : box.min[1], (box.min[2] + box.max[2]) / 2];
+}
+
+/**
+ * What a check may have changed and can put back, per object: place, size, shown, own colour. PURE over plain rows.
+ * @typedef {{p: number[], q: number[], s: number[], v: boolean, parent: string, c?: number, o?: number}} ObjectState
+ * @param {Map<string, ObjectState>} before @param {Map<string, ObjectState>} after
+ * @returns {{changed: string[], added: string[], gone: string[]}}
+ */
+export function stateDiff(before, after) {
+	const near = (/** @type {number[]} */ a, /** @type {number[]} */ b) => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) <= 1e-5);
+	const changed = [];
+	const gone = [];
+	for (const [id, a] of before) {
+		const b = after.get(id);
+		if (!b) gone.push(id);
+		else if (!near(a.p, b.p) || !near(a.q, b.q) || !near(a.s, b.s) || a.v !== b.v || a.parent !== b.parent || a.c !== b.c || a.o !== b.o) changed.push(id);
+	}
+	const added = [...after.keys()].filter((id) => !before.has(id));
+	return { changed, added, gone };
 }
 
 /**

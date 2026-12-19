@@ -687,6 +687,10 @@ let landingFolderFn = null;
 export function registerLandingFolder(fn) {
 	landingFolderFn = fn;
 }
+/** @returns {string | null} the working session project's root folder id, or null */
+export function sessionLandingFolder() {
+	return landingFolder();
+}
 /** @returns {string | null} */
 function landingFolder() {
 	try {
@@ -970,9 +974,11 @@ async function addItemFromBytesNow(buffer, name, folderId, opts, wantId) {
 	// session projects P1: a file with no folder lands in the working project. A same-hash record OUTSIDE it is
 	// not reused (that would hand back a Library record, its name and place, for bytes a guest sent): a project
 	// copy is minted instead, under the name it came with
-	const landing = folderId == null && !wantId ? landingFolder() : null;
-	if (landing) folderId = landing;
-	const inLanding = landing ? new Set(folderSubtree(landing)) : null;
+	const landing = !wantId ? landingFolder() : null;
+	if (landing && folderId == null) folderId = landing;
+	const sub = landing ? new Set(folderSubtree(landing)) : null;
+	// a write INTO the project (no folder, or a folder inside it) dedupes only against the project's own records
+	const inLanding = sub && sub.has(folderId ?? '') ? sub : null;
 	if (!opts.allowDuplicate && !wantId) {
 		const existing = get(explorerItems).find((item) => item.hash === hash && (!inLanding || inLanding.has(item.folderId ?? '')));
 		if (existing) return existing;

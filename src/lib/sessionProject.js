@@ -51,8 +51,8 @@ function myRoom() {
 function guestName(peerId) {
 	/** @type {any[]} */
 	const list = get(userdata) ?? [];
-	const row = list.find((u) => u?.peerId === peerId || u?.id === peerId);
-	return String(row?.name || row?.username || 'Someone');
+	const row = list.find((u) => Array.isArray(u) && u[0] === peerId);
+	return row?.[1] ? String(row[1]).slice(0, 60) : 'Someone';
 }
 
 /** the active project's root folder id (the landing seam's answer) */

@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { describe, it, expect } from 'vitest';
 import { kartStep, kartConfig, KART_DEFAULTS, KART_LIMITS } from '../../src/lib/kartDrive.js';
 

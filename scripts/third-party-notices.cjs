@@ -37,7 +37,7 @@ const VENDORED = [
 	{ name: 'Nunito (3D text, rounded)', version: 'static/fonts/text', license: 'OFL-1.1', url: 'https://github.com/googlefonts/nunito', file: 'static/fonts/LICENSE-nunito.txt', source: 'static/fonts/text (scripts/fetch-troika-fonts.cjs)' },
 	{ name: 'Noto Serif (3D text, serif)', version: 'static/fonts/text', license: 'OFL-1.1', url: 'https://github.com/notofonts/latin-greek-cyrillic', file: 'static/fonts/unicode-font-resolver/LICENSE-noto.txt', source: 'static/fonts/text (scripts/fetch-troika-fonts.cjs)' },
 	{ name: 'wawoff2 WOFF2 decoder + Brotli decoder (vendored, patched for the browser)', version: '2.0.1', license: 'MIT', url: 'https://github.com/fontello/wawoff2', file: 'src/lib/vendor/wawoff2/LICENSE', source: 'src/lib/vendor/wawoff2' },
-	{ name: 'Poly Haven HDRIs', version: 'static/hdri', license: 'CC0-1.0', url: 'https://polyhaven.com/license', file: 'static/hdri/CREDITS.md', source: 'static/hdri (cards) + the packs repo hdri/ (the .hdr files, downloaded on first use)' }
+	{ name: 'Poly Haven HDRIs and photo textures', version: 'static/hdri, static/textures', license: 'CC0-1.0', url: 'https://polyhaven.com/license', file: 'static/hdri/CREDITS.md', source: 'static/hdri (cards) + the packs repo hdri/ (the .hdr files, downloaded on first use) + static/textures (the photo texture atlas)' }
 ];
 
 /** always in the bundle though nothing imports them by name (the compiler and the kit emit the imports) */

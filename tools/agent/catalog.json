@@ -3008,6 +3008,9 @@
 						"type": "number",
 						"description": "flat: outline width in ems (0..0.3)"
 					},
+					"neon": {
+						"description": "a neon sign: true or a colour (pink, cyan, purple, yellow, green, red, white, orange, #rrggbb): thin glowing letters plus a light of that colour"
+					},
 					"name": {
 						"type": "string"
 					},
@@ -3910,7 +3913,7 @@
 						"description": "any other material number, e.g. {\"clearcoat\": 1, \"transmission\": 0.9, \"ior\": 1.5} (those need type MeshPhysicalMaterial)"
 					},
 					"pattern": {
-						"description": "a procedural albedo texture by name — wood, planks, brick, tiles, marble, stone, concrete, metal, grass, sand, fabric, checker, stripes, noise — or {name, colors: [dark, light], scale, seed, size}; it becomes a library image first"
+						"description": "a procedural albedo texture by name — wood, planks, brick, tiles, marble, stone, concrete, metal, grass, sand, fabric, checker, stripes, noise; offline CC0 photos: cobbles, plaster, thatch, old-planks, cast-concrete, floor-tiles — or {name, colors: [dark, light], scale, seed, size}; it becomes a library image first"
 					},
 					"noise": {
 						"type": "object",
@@ -6732,7 +6735,7 @@
 		{
 			"name": "search_assets",
 			"title": "Find assets",
-			"description": "Find assets to build with, by words and kind: models and prefabs to place, sounds, images, CC0 materials and HDRIs. Searches the shared library, the packs (models, and the sounds of the sound packs: pack:<name>/<file>), your prefabs and Poly Haven. Each result has an id, name, kind, source, licence, size when known, and how to use it. Read-only.",
+			"description": "Find assets to build with, by words and kind: models and prefabs to place, sounds, images, CC0 materials and HDRIs. Searches the built-in kits (room, mannequin, lab glass, cyclorama, neon tube: kit:<Name>, offline), the shared library, the packs (models, and the sounds of the sound packs: pack:<name>/<file>), your prefabs and Poly Haven. Each result has an id, name, kind, source, licence, size when known, and how to use it. Read-only.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -6760,6 +6763,7 @@
 						"items": {
 							"type": "string",
 							"enum": [
+								"kits",
 								"library",
 								"packs",
 								"prefabs",
@@ -6791,7 +6795,7 @@
 				"properties": {
 					"asset": {
 						"type": "string",
-						"description": "an id from search_assets: lib:<hash>, pack:<pack>/<item> or prefab:<id>"
+						"description": "an id from search_assets: lib:<hash>, pack:<pack>/<item>, prefab:<id> or kit:<Name>"
 					},
 					"position": {
 						"type": "array",
@@ -6976,7 +6980,7 @@
 					},
 					"overrides": {
 						"type": "object",
-						"description": "particle fields: mode, count, lifetime, lifeJitter, shape, angle, radius, offset, speed, speedJitter, gravity, drag, turbulence, sizeStart, sizeEnd, colorStart, colorEnd, colorMode, opacity, fadeIn, fadeOut, sprite, blending, spin, space, aim, render, inherit, stretch, trail, trailSegments"
+						"description": "particle fields: mode, count, lifetime, lifeJitter, shape, angle, radius, offset, speed, speedJitter, gravity, drag, turbulence, sizeStart, sizeEnd, colorStart, colorEnd, colorMode, opacity, fadeIn, fadeOut, sprite, blending, spin, space, aim, render, inherit, stretch, trail, trailSegments; rain/snow: area [w, d], density (drops per m², sets count; up to 4000 on quality High, else 500)"
 					},
 					"remove": {
 						"type": "boolean"
@@ -16244,6 +16248,7 @@
 								"sources": {
 									"items": {
 										"enum": [
+											"kits",
 											"library",
 											"packs",
 											"prefabs",
@@ -16261,7 +16266,7 @@
 						"place": {
 							"properties": {
 								"asset": {
-									"description": "an id from search_assets: lib:<hash>…"
+									"description": "an id from search_assets: lib:<hash>, pack:<pack>/<item>…"
 								},
 								"position": {
 									"type": "array",

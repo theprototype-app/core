@@ -11,9 +11,32 @@ const { primitivesCatalog } = await import('../../src/lib/primitivesCatalog.js')
 describe('110 row 14 architecture kinds', () => {
 	it('twelve kinds, one per Add menu item, each the menu\'s own command', () => {
 		const menu = primitivesCatalog.find((g) => g.group === 'Architecture').items.map((i) => i.command);
-		expect(Object.keys(ARCH_KINDS).length).toBe(12);
-		const made = Object.keys(ARCH_KINDS).map((k) => archCommand(k).command);
+		const arch = Object.keys(ARCH_KINDS).filter((k) => ARCH_KINDS[k].at !== -1);
+		expect(arch.length).toBe(12);
+		const made = arch.map((k) => archCommand(k).command);
 		expect(made.sort()).toEqual([...menu].sort());
+	});
+	it('gaps-kits: every prop kind is a Props menu command, sizes replace the defaults', () => {
+		const menu = primitivesCatalog.find((g) => g.group === 'Props').items.map((i) => i.command);
+		const props = Object.keys(ARCH_KINDS).filter((k) => ARCH_KINDS[k].at === -1);
+		expect(props.length).toBe(10);
+		for (const k of props) expect(menu, k).toContain(archCommand(k).command);
+		expect(archCommand('Room', [6, 5]).command).toBe('/create Room 6 5 2.8 1');
+		expect(archCommand('Flask', [0.3]).command).toBe('/create LabGlass 1 0.3');
+		expect(archCommand('Cyclorama', [10, 8, 5, 2]).command).toBe('/create Cyclorama 10 8 5 2');
+		expect(archCommand('NeonTube', [1, 2]).error).toMatch(/takes 1 sizes/);
+		expect(archKindOf('testtube')).toBe('TestTube');
+	});
+	it('gaps-kits: search_assets lists every prop kind as kit:<Name> (a model), and the id parses', async () => {
+		const { KIT_ROWS, parseAssetId, scoreAsset } = await import('../../src/lib/ai/worldToolsCore.js');
+		const props = Object.keys(ARCH_KINDS).filter((k) => ARCH_KINDS[k].at === -1);
+		expect(KIT_ROWS.map((r) => r.name).sort()).toEqual(props.sort());
+		for (const r of KIT_ROWS) expect(archKindOf(r.name)).toBe(r.name);
+		expect(parseAssetId('kit:Beaker')).toEqual({ source: 'kit', ref: 'Beaker' });
+		const best = (q) => KIT_ROWS.map((r) => [r.name, scoreAsset(r, q.split(' '))]).sort((a, b) => b[1] - a[1])[0][0];
+		expect(best('npc')).toBe('Mannequin');
+		expect(best('studio backdrop')).toBe('Cyclorama');
+		expect(best('neon')).toBe('NeonTube');
 	});
 	it('sizes replace the defaults; the name keeps the variant', () => {
 		expect(archCommand('WallDoor', [6, 3]).command).toBe('/create Wall 6 3 0.2 1');

@@ -3,6 +3,7 @@ import { get } from 'svelte/store';
 import { toggleExpand, fixLight, peers } from '../stores/appStore.js';
 import { customGeometryBuilders } from '$lib/customGeometries';
 import { stampGeometryParams } from '$lib/geometryEdit';
+import { propLook, restampPropLook, neonLightTail } from '$lib/arch/propGeometry.js';
 import { GEOMETRY_PARAMS, boundCreateArgs } from '$lib/geometryParams';
 import { paletteColorFor } from '$lib/palette';
 import { stampFluidTank } from '$lib/sim/fluidTank.js';
@@ -180,6 +181,36 @@ export function createGeometry(command, uuid) {
         // for a static body (36 X2); a window is a slab -> its box. A door's frame collider is
         // stamped by the 33 behaviour runtime when its leaf registers (arch/archParts.js).
         if (archSpec?.colliderHint) object.userData.colliderHint = archSpec.colliderHint;
+        // gaps-kits: a prop's parts carry their own colours (vertex rgba); the material is white, see-through
+        // where the parts are (lab glass), a neon tube glows in its colour. Same on every peer (the /create).
+        const look = archSpec ? propLook(geometry, archParams) : null;
+        if (look) {
+            object.material.color.set(look.color);
+            object.material.vertexColors = true;
+            object.material.roughness = look.roughness;
+            object.material.metalness = look.metalness;
+            if (look.transparent) object.material.transparent = true;
+            if (look.doubleSide) object.material.side = THREE.DoubleSide;
+            if (look.emissive) {
+                object.material.emissive.set(look.emissive);
+                object.material.emissiveIntensity = look.emissiveIntensity ?? 1;
+            }
+            if (!look.shadow) {
+                object.userData.shadow = false;
+                object.castShadow = false;
+            }
+            // a neon tube lights what is near it in its own colour: a child point light whose uuid comes from
+            // the tube's, so every peer that runs this /create makes the same one (restampPropLook keeps it in step)
+            if (look.light) {
+                const glow = new THREE.PointLight(look.light, 1.5, 4, 2);
+                glow.uuid = object.uuid.slice(0, -12) + neonLightTail(object.uuid);
+                glow.name = 'Neon glow';
+                glow.castShadow = false;
+                glow.userData.neonLight = true;
+                object.add(glow);
+                restampPropLook(object, geometry, archParams);
+            }
+        }
         // 15-A3: the baked building blocks have no geometryParams to infer a
         // collider from — stamp an explicit hint (rides toJSON/GLTF extras like
         // the terrain flag) so a rename can't flip their inferred hull to a box.

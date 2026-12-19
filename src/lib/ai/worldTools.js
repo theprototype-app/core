@@ -22,10 +22,13 @@ import { sessionNow } from '$lib/sessionClock';
 import {
 	TEXTURE_PATTERNS,
 	patternCanvas,
+	photoTexture,
+	PHOTO_ATLAS,
 	ASSET_KINDS,
 	queryWords,
 	scoreAsset,
 	parseAssetId,
+	KIT_ROWS,
 	parseSculptOps,
 	scatterSetOf,
 	sniffAudio,
@@ -37,7 +40,7 @@ import {
 	placementPoints,
 	patternNeedsWhite,
 } from './worldToolsCore.js';
-import { PARTICLE_PRESETS, PARTICLE_DEFAULTS, particlePreset } from '$lib/particlePresets';
+import { PARTICLE_PRESETS, PARTICLE_DEFAULTS, particlePreset, countForDensity } from '$lib/particlePresets';
 import { aiTool } from '../agent/catalog/index.js';
 
 /** the tool names this module answers */
@@ -90,6 +93,14 @@ function makeScenery(object) {
  * @returns {Promise<{hash: string, name: string} | {error: string}>}
  */
 export async function patternImage(pattern, seen = new Map()) {
+	// gaps-kits: a photo texture (CC0, bundled, works offline) is cut from the atlas, then the same add_image path
+	const photo = photoTexture(pattern);
+	if (photo) {
+		if (seen.has('photo:' + photo.name)) return seen.get('photo:' + photo.name);
+		const out = await photoImage(photo).catch((e) => ({ error: 'pattern ' + photo.name + ': ' + String(e?.message ?? e) }));
+		seen.set('photo:' + photo.name, out);
+		return out;
+	}
 	const made = patternCanvas(pattern);
 	if ('error' in made) return made;
 	const key = JSON.stringify(made.canvas);
@@ -99,6 +110,23 @@ export async function patternImage(pattern, seen = new Map()) {
 	const out = done.error ? { error: 'pattern ' + made.name + ': ' + done.error } : { hash: String(done.hash), name: String(done.name) };
 	seen.set(key, out);
 	return out;
+}
+
+/** one tile of the bundled CC0 atlas -> a library image (JPEG) @param {{name: string, id: string, x: number, y: number, size: number}} photo
+ * @returns {Promise<{hash: string, name: string} | {error: string}>} */
+async function photoImage(photo) {
+	const res = await fetch(PHOTO_ATLAS);
+	if (!res.ok) return { error: 'pattern ' + photo.name + ': the bundled texture did not load (' + res.status + ')' };
+	const bitmap = await createImageBitmap(await res.blob());
+	const canvas = new OffscreenCanvas(photo.size, photo.size);
+	/** @type {any} */ (canvas.getContext('2d')).drawImage(bitmap, photo.x, photo.y, photo.size, photo.size, 0, 0, photo.size, photo.size);
+	bitmap.close?.();
+	const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.9 });
+	const [{ addImageTool }, { toBase64 }] = await Promise.all([import('./imageTool.js'), import('../chat/attachCore.js')]);
+	const done = /** @type {any} */ (
+		await addImageTool({ data: toBase64(new Uint8Array(await blob.arrayBuffer())), name: photo.name, source: 'Poly Haven ' + photo.id + ' (CC0)' })
+	);
+	return done.error ? { error: 'pattern ' + photo.name + ': ' + done.error } : { hash: String(done.hash), name: String(done.name) };
 }
 
 /** set_material's map names -> the material's map keys (105-noise: the noise defaults are per row) */
@@ -177,6 +205,8 @@ export async function resolvePatterns(args) {
 		const got = await patternImage(args.pattern, seen);
 		if ('error' in got) return got;
 		next.maps.albedo = got.hash;
+		// a photo is already its own colours: unless a colour was asked for, the base colour is white (the map is not darkened)
+		if (photoTexture(args.pattern) && next.color === undefined) next.color = '#ffffff';
 		patterns.push(typeof args.pattern === 'string' ? args.pattern : String(args.pattern?.name ?? ''));
 		delete next.pattern;
 	}
@@ -354,12 +384,13 @@ async function searchAssetsTool(args) {
 		if (!Array.isArray(raw) || !raw.length || !raw.every((k) => ASSET_KINDS.includes(k))) return { error: 'kinds: some of ' + ASSET_KINDS.join(', ') };
 		kinds = raw;
 	}
-	const sources = args.sources ?? ['library', 'packs', 'prefabs', 'cc0'];
-	if (!Array.isArray(sources) || !sources.every((s) => ['library', 'packs', 'prefabs', 'cc0'].includes(s))) return { error: 'sources: some of library, packs, prefabs, cc0' };
+	const sources = args.sources ?? ['kits', 'library', 'packs', 'prefabs', 'cc0'];
+	if (!Array.isArray(sources) || !sources.every((s) => ['kits', 'library', 'packs', 'prefabs', 'cc0'].includes(s))) return { error: 'sources: some of kits, library, packs, prefabs, cc0' };
 	const limit = Math.min(MAX_RESULTS, Math.max(1, Number.isInteger(args.limit) ? args.limit : 12));
 	/** @type {string[]} */
 	const notes = [];
 	const all = [
+		...(sources.includes('kits') && kinds.includes('model') ? KIT_ROWS.map((r) => ({ ...r })) : []),
 		...(sources.includes('library') ? await libraryRows(kinds) : []),
 		...(sources.includes('prefabs') ? await prefabRows(kinds) : []),
 		...(sources.includes('packs') ? await packRows(kinds, notes) : []),
@@ -413,8 +444,37 @@ async function payloadOf(id) {
 	return { error: 'asset: a CC0 ' + (String(ref.item ?? '').length ? 'material or HDRI' : 'asset') + ' is not placed as an object — a material goes on objects with set_look {action: "material", material: {cc0: name}}' };
 }
 
+/** gaps-kits: a built-in prop kit (kit:<Name>), made the way create_objects makes it (replicated, undoable)
+ * @param {string} name @param {any} args */
+async function placeKit(name, args) {
+	if (!KIT_ROWS.some((r) => r.name.toLowerCase() === name.toLowerCase())) return { error: 'asset: no kit "' + name.slice(0, 40) + '"; kits: ' + KIT_ROWS.map((r) => r.name).join(', ') };
+	const at = args.position === undefined ? [0, 0, 0] : vec3(args.position);
+	if (!at) return { error: 'position: [x, y, z] metres (world)' };
+	const count = args.count ?? 1;
+	if (!Number.isInteger(count) || count < 1 || count > MAX_PLACE) return { error: 'count: 1-' + MAX_PLACE };
+	const spacing = args.spacing ?? 2;
+	if (typeof spacing !== 'number' || !Number.isFinite(spacing) || spacing < 0 || spacing > 100) return { error: 'spacing: metres between copies (0-100)' };
+	const yaw = args.yaw ?? 0;
+	if (typeof yaw !== 'number' || !Number.isFinite(yaw)) return { error: 'yaw: radians about the up axis' };
+	const scale = args.scale;
+	if (scale !== undefined && !(typeof scale === 'number' && scale > 0 && scale <= 100)) return { error: 'scale: a factor above 0 (at most 100)' };
+	const tools = await import('./tools.js');
+	/** @type {any[]} */
+	const created = [];
+	for (const position of placementPoints(at, count, spacing, yaw)) {
+		const made = /** @type {any} */ (
+			tools.createObjectForTool({ kind: 'primitive', primitive: name, position, rotation: [0, yaw, 0], ...(scale !== undefined ? { scale: [scale, scale, scale] } : {}), ...(args.name ? { name: String(args.name) } : {}) })
+		);
+		if (made?.error) return created.length ? { created, error: made.error } : { error: made.error };
+		created.push({ uuid: made.uuid, name: made.name });
+	}
+	return { created, hint: 'its sizes and choices (hat, fill, liquid, colour, shape) change with edit_shape set_geometry params; list_scene shows the keys' };
+}
+
 /** @param {any} args */
 async function placeAssetTool(args) {
+	const kit = parseAssetId(args.asset ?? args.id);
+	if (!('error' in kit) && kit.source === 'kit') return placeKit(kit.ref, args);
 	const got = await payloadOf(args.asset ?? args.id);
 	if ('error' in got) return got;
 	const at = args.position === undefined ? [0, 0, 0] : vec3(args.position);
@@ -593,13 +653,13 @@ const PARTICLE_ENUMS = /** @type {Record<string, string[]>} */ ({
 });
 
 /** @param {any} o @returns {{patch: any} | {error: string}} */
-function particleOverrides(o) {
+function particleOverrides(o, base = /** @type {any} */ (null)) {
 	if (o === undefined) return { patch: {} };
 	if (!o || typeof o !== 'object' || Array.isArray(o)) return { error: 'overrides: {count, lifetime, colorStart, …}' };
 	/** @type {any} */
 	const patch = {};
 	for (const [k, v] of Object.entries(o)) {
-		if (!(k in PARTICLE_DEFAULTS) && !['area', 'wind', 'fall', 'ground'].includes(k)) return { error: 'overrides.' + k + ': not a particle field — ' + Object.keys(PARTICLE_DEFAULTS).join(', ') };
+		if (!(k in PARTICLE_DEFAULTS) && !['area', 'wind', 'fall', 'ground', 'density'].includes(k)) return { error: 'overrides.' + k + ': not a particle field — ' + Object.keys(PARTICLE_DEFAULTS).join(', ') };
 		if (PARTICLE_ENUMS[k]) {
 			if (!PARTICLE_ENUMS[k].includes(/** @type {any} */ (v))) return { error: 'overrides.' + k + ': one of ' + PARTICLE_ENUMS[k].join(', ') };
 		} else if (k === 'colorStart' || k === 'colorEnd') {
@@ -609,8 +669,14 @@ function particleOverrides(o) {
 		} else if (k === 'area') {
 			if (!Array.isArray(v) || v.length !== 2 || !v.every((n) => typeof n === 'number' && n > 0 && n <= 500)) return { error: 'overrides.area: [width, depth] metres' };
 		} else if (typeof v !== 'number' || !Number.isFinite(v) || Math.abs(v) > 1e4) return { error: 'overrides.' + k + ': a number' };
-		if (k === 'count' && (/** @type {number} */ (v) < 1 || /** @type {number} */ (v) > 2000)) return { error: 'overrides.count: 1-2000 particles' };
+		if (k === 'count' && (/** @type {number} */ (v) < 1 || /** @type {number} */ (v) > 4000)) return { error: 'overrides.count: 1-4000 particles (rain and snow may draw up to 4000 on quality High, others 500)' };
+		if (k === 'density' && (/** @type {number} */ (v) <= 0 || /** @type {number} */ (v) > 100)) return { error: 'overrides.density: drops per square metre, more than 0, at most 100' };
 		patch[k] = v;
+	}
+	// gaps-kits: density over the area = the count (rain over a street, not a number to guess)
+	if (patch.density !== undefined) {
+		patch.count = countForDensity(patch.density, patch.area ?? base?.area);
+		delete patch.density;
 	}
 	return { patch };
 }
@@ -628,7 +694,7 @@ async function createParticlesTool(args, createBase) {
 	const key = args.preset ?? (args.object && objectOf(String(args.object))?.userData?.particles?.preset) ?? 'sparkles';
 	const preset = PARTICLE_PRESETS.find((p) => p.key === key || p.name.toLowerCase() === String(key).toLowerCase());
 	if (!preset) return { error: 'preset: one of ' + PARTICLE_PRESETS.map((p) => p.key).join(', ') };
-	const over = particleOverrides(args.overrides);
+	const over = particleOverrides(args.overrides, preset.config);
 	if ('error' in over) return over;
 	/** @type {any} */
 	let object;

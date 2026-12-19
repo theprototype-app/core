@@ -8,13 +8,13 @@ export default {
 			full: 'search_assets',
 			title: 'Find assets',
 			marks: { read: true, openWorld: true },
-			description: 'Find assets to build with, by words and kind: models and prefabs to place, sounds, images, CC0 materials and HDRIs. Searches the shared library, the packs (models, and the sounds of the sound packs: pack:<name>/<file>), your prefabs and Poly Haven. Each result has an id, name, kind, source, licence, size when known, and how to use it. Read-only.',
+			description: 'Find assets to build with, by words and kind: models and prefabs to place, sounds, images, CC0 materials and HDRIs. Searches the built-in kits (room, mannequin, lab glass, cyclorama, neon tube: kit:<Name>, offline), the shared library, the packs (models, and the sounds of the sound packs: pack:<name>/<file>), your prefabs and Poly Haven. Each result has an id, name, kind, source, licence, size when known, and how to use it. Read-only.',
 			parameters: {
 				type: 'object',
 				properties: {
 					query: { type: 'string', description: 'words, e.g. "pine tree", "wooden crate", "campfire crackle"; empty lists everything of the kinds' },
 					kinds: { type: 'array', items: { type: 'string', enum: ['model', 'material', 'hdri', 'sound', 'image', 'prefab'] }, description: 'default all' },
-					sources: { type: 'array', items: { type: 'string', enum: ['library', 'packs', 'prefabs', 'cc0'] }, description: 'default all' },
+					sources: { type: 'array', items: { type: 'string', enum: ['kits', 'library', 'packs', 'prefabs', 'cc0'] }, description: 'default all' },
 					limit: { type: 'integer', minimum: 1, maximum: 40, description: 'default 12' }
 				}
 			}
@@ -27,7 +27,7 @@ export default {
 			parameters: {
 				type: 'object',
 				properties: {
-					asset: { type: 'string', description: 'an id from search_assets: lib:<hash>, pack:<pack>/<item> or prefab:<id>' },
+					asset: { type: 'string', description: 'an id from search_assets: lib:<hash>, pack:<pack>/<item>, prefab:<id> or kit:<Name>' },
 					position: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description: 'world metres; the model stands on this point' },
 					yaw: { type: 'number', description: 'radians about the up axis' },
 					scale: { type: 'number', description: 'a size factor (1 = as authored)' },

@@ -16,6 +16,8 @@ import { terrainGeometry, TERRAIN_FALLOFFS, latheGeometry, cleanLathe, extrudeGe
 // `build`-hook shape as Terrain, plus `fromArgs` (createGeometry maps `/create` numbers to
 // params with it) and the collider hint stamped at creation
 import { ARCH_SPECS } from './arch/archGeometry.js';
+// gaps-kits: the prop kits (Mannequin, LabGlass, Cyclorama, NeonTube, Room), the same `build` + `fromArgs` shape
+import { PROP_SPECS } from './arch/propGeometry.js';
 // 64-vector: VECTOR SHAPES (rect / ellipse / star / polygon / pen path) — the same `build`-hook shape,
 // through the boot gate (builder, cleaner and rows are a lazy chunk; vectorGate.js says how a shape
 // built before the chunk lands is healed). The record is the params, so a shape edit is the ordinary
@@ -238,6 +240,7 @@ export const GEOMETRY_PARAMS = {
 		]
 	},
 	...ARCH_SPECS,
+	...PROP_SPECS,
 	Vector: VECTOR_SPEC,
 	Loft: LOFT_SPEC
 };

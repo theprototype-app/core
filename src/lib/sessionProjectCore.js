@@ -175,8 +175,9 @@ export function missingSceneHashes(sceneHashes, projectHashes) {
  * inside the rejoin window keeps it); `asked` = the rooms whose first-join question was answered.
  * @param {any} v
  * `off` = the host picked "Work in: Library" (the project is remembered, not used); `prev` = the share scope
- * before the project was worked in (fallbackShareScope).
- * @returns {{id: string, name: string, room: string | null, at: number, asked: string[], off: boolean} | null}
+ * before the project was worked in (fallbackShareScope); `before` = the scene's files when the room's first guest
+ * arrived (cleanBefore).
+ * @returns {{id: string, name: string, room: string | null, at: number, asked: string[], off: boolean, prev?: string, before?: {room: string, hashes: string[]}} | null}
  */
 export function cleanRecord(v) {
 	if (!v || typeof v !== 'object') return null;
@@ -319,7 +320,7 @@ export function returnsAs(v, project, id, from) {
  * The scene sweep's plan while a project is worked in: of the files the scene uses that the project lacks (and
  * that this device holds), the ones the host vouches for are copied; the others are ASKED about, once (a guest
  * editor can point a sound or the music at any hash, and that must never copy a Library file into what is shared).
- * @param {{scene: Iterable<string>, have: Set<string>, vouched: Set<string>, answered: Set<string>, asking: Set<string>, held: (h: string) => boolean}} s
+ * @param {{scene: Iterable<string>, have: Set<string>, vouched: Set<string>, answered: {has: (h: string) => boolean}, asking: {has: (h: string) => boolean}, held: (h: string) => boolean}} s
  * @returns {{copy: string[], ask: string[]}}
  */
 export function sweepPlan(s) {

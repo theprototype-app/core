@@ -242,7 +242,8 @@ h.run(async () => {
 	await H.page.waitForTimeout(3000);
 	h.check(!(await proj(H)).hashes.includes(fx.song3), '"Copy into project" on the song2 question does not copy song3, which it never named');
 	await h.eventually(() => h.toastShown(H.page, /The scene now uses "song3\.txt" from your Library/), (x) => x, '…song3 gets a question of its own', 40000);
-	await pressToast(H, 'Copy into project');
+	// (a build that copied it with the first press shows no second question: the rows go on)
+	await pressToast(H, 'Copy into project').catch(() => {});
 	await h.eventually(() => proj(H), (d) => d.hashes.includes(fx.song3), '…and pressing that one copies it (counterfactual)', 15000);
 
 	// ---- 2c. a scene-load push goes where an ask would be answered, nowhere else ----------------------------

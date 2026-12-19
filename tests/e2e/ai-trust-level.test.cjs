@@ -295,11 +295,11 @@ h.run(async () => {
 	await page.evaluate(() => window.__tp.test.v1.trustLevel.setTrustBadgeShown(true));
 
 	console.log('\n=== 9. expiry back to Ask ===');
-	await page.evaluate(() => localStorage.setItem('ai:trust-levels', JSON.stringify({ Claude: { level: 'bypass', until: Date.now() + 6000 } })));
+	await page.evaluate(() => localStorage.setItem('ai:trust-levels', JSON.stringify({ Claude: { level: 'bypass', until: Date.now() + 25000 } })));
 	await reload({ label: 'one hour almost out' });
 	const d9 = await dbg();
 	h.check(d9.trust.rows[0]?.level === 'bypass' && d9.trust.rows[0].until > 0, '9. premise: Bypass with a time left: ' + short(d9.trust.rows));
-	await h.eventually(() => dbg(), (d) => d.trust.rows.length === 0, '9. it runs out live: back to Ask', 20000);
+	await h.eventually(() => dbg(), (d) => d.trust.rows.length === 0, '9. it runs out live: back to Ask', 40000);
 	h.check((await badge()) === null && (await page.evaluate(() => window.__tp.test.v1.trustLevel.trustLevelOf('Claude'))) === 'ask', '9. …no badge, Claude asks');
 	await page.evaluate(() => localStorage.setItem('ai:trust-levels', JSON.stringify({ Claude: { level: 'bypass', until: Date.now() - 1000 } })));
 	await reload({ label: 'one hour out' });

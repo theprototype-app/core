@@ -21,7 +21,7 @@ import { sessionHost } from './connectionState';
 import { explorerFolders, explorerItems, createFolder, addItemFromBytes, itemBlob, itemByHash, registerLandingFolder } from './explorer';
 import { setShareScope, shareScope } from './shareScope';
 import { sessionProjectRecord, setSessionProjectRecord, activeSessionProject } from './sessionProjectState';
-import { projectRoot, projectHashSet, projectNameForScene, projectName, shouldAskMakeProject, markAsked, resumesProject, fallbackShareScope, sweepPlan } from './sessionProjectCore.js';
+import { projectRoot, projectHashSet, projectNameForScene, projectName, shouldAskMakeProject, markAsked, resumesProject, fallbackShareScope, sweepPlan, vouchedHashes, createCopyQuestions, copyQuestionText } from './sessionProjectCore.js';
 import { currentLevel, levelItems } from './levels';
 import { sceneAssets } from './sceneAssets';
 import { REJOIN_WINDOW_MS } from './rejoin';
@@ -70,13 +70,10 @@ let sweepOn = false;
 /** @type {Promise<void>} */
 let sweeping = Promise.resolve();
 
-/** The scene's files when this room's first guest arrived: the host's own, before any guest could edit the
- * scene. Only these (and the scene's own file) are copied into the project without a question. @type {{room: string, hashes: Set<string>} | null} */
-let beforeGuests = null;
-/** this project's files the host already answered about (copied or Not now) @type {{id: string, hashes: Set<string>}} */
-let answered = { id: '', hashes: new Set() };
-/** the hashes the open "copy into the project?" question covers @type {Set<string>} */
-const asking = new Set();
+/** this project's "copy into the project?" questions (frozen lists, one open at a time) @type {{id: string, q: ReturnType<typeof createCopyQuestions>}} */
+let questions = { id: '', q: createCopyQuestions() };
+/** a sweep queued for when the next question may open */
+/** @type {any} */ let askLater = null;
 
 /** Is any peer linked right now? */
 function linkedNow() {
@@ -88,11 +85,8 @@ function linkedNow() {
 /** The scene's files the host vouches for without a question: the scene's own file and the files from before
  * the guests came, or the whole scene while nobody is linked (every edit is the host's own then). */
 function hostVouched() {
-	const room = myRoom();
-	if (!linkedNow() && !(beforeGuests && beforeGuests.room === room)) return sceneHashesNow();
-	const out = sceneFileHashes();
-	if (beforeGuests && beforeGuests.room === room) for (const h of beforeGuests.hashes) out.add(h);
-	return out;
+	// the scene's files when this room's first guest arrived, kept with the session record (a reload keeps them)
+	return vouchedHashes({ room: myRoom(), linked: linkedNow(), before: get(sessionProjectRecord)?.before, scene: sceneHashesNow(), sceneFile: sceneFileHashes() });
 }
 
 /**
@@ -107,29 +101,33 @@ function sweepScene() {
 		if (!act || get(shareScope) !== 'thisProject') return;
 		const root = rootIdOf(act.id);
 		if (!root) return;
-		if (answered.id !== act.id) answered = { id: act.id, hashes: new Set() };
+		if (questions.id !== act.id) questions = { id: act.id, q: createCopyQuestions() };
+		const q = questions.q;
 		const have = projectHashSet({ folders: get(explorerFolders), items: get(explorerItems), projectId: act.id });
-		const plan = sweepPlan({ scene: sceneHashesNow(), have, vouched: hostVouched(), answered: answered.hashes, asking, held: (h) => !!itemByHash(h) });
+		const covered = { has: (/** @type {string} */ h) => q.covered(h) };
+		const plan = sweepPlan({ scene: sceneHashesNow(), have, vouched: hostVouched(), answered: covered, asking: covered, held: (h) => !!itemByHash(h) });
 		for (const hash of plan.copy) await copyIntoProject(hash, root);
-		if (plan.ask.length) askToCopy(act, plan.ask);
+		if (plan.ask.length) askToCopy(act, q, plan.ask);
 	});
 	return sweeping;
 }
 
-/** The host's question for files the scene started using during the session. @param {{id: string, name: string}} act @param {string[]} hashes */
-function askToCopy(act, hashes) {
-	const fresh = !asking.size;
-	for (const h of hashes) asking.add(h);
-	if (!fresh) return; // the open question covers them (its buttons read `asking`)
-	/** @type {any} */
-	const first = itemByHash(hashes[0]);
-	const what = hashes.length === 1 ? '"' + String(first?.name ?? 'a file').slice(0, 60) + '"' : hashes.length + ' files';
+/** The host's question for files the scene started using during the session: it names exactly the files it
+ * covers, and a press copies only those. Others wait for the next question.
+ * @param {{id: string, name: string}} act @param {ReturnType<typeof createCopyQuestions>} q @param {string[]} hashes */
+function askToCopy(act, q, hashes) {
+	const open = q.offer(hashes);
+	if (!open) {
+		// one question at a time, and not too often: the sweep asks again when the next one may open
+		if (!askLater) askLater = setTimeout(() => ((askLater = null), void sweepScene()), q.wait() + 50);
+		return;
+	}
+	const names = open.hashes.map((h) => String(/** @type {any} */ (itemByHash(h))?.name ?? 'a file'));
 	const settle = (/** @type {boolean} */ yes) => {
-		const list = [...asking];
-		asking.clear();
-		if (answered.id !== act.id) answered = { id: act.id, hashes: new Set() };
-		for (const h of list) answered.hashes.add(h);
-		if (!yes) return;
+		const list = q.settle(open.id, yes);
+		if (!list) return; // answered already, or too late (a button left in the notification history)
+		if (!askLater) askLater = setTimeout(() => ((askLater = null), void sweepScene()), q.wait() + 50);
+		if (!list.length) return;
 		sweeping = sweeping.then(async () => {
 			const now = get(activeSessionProject);
 			const root = now?.id === act.id ? rootIdOf(act.id) : null;
@@ -140,7 +138,7 @@ function askToCopy(act, hashes) {
 		});
 	};
 	showToast(
-		'The scene now uses ' + what + ' from your Library. Copy into "' + act.name + '" so guests get it?',
+		copyQuestionText(names, act.name),
 		[
 			{ label: 'Copy into project', action: () => settle(true) },
 			{ label: 'Not now', action: () => settle(false) }
@@ -254,7 +252,8 @@ export function sessionGuestJoined(peerId, guestsBefore) {
 	endTimer = null;
 	const room = myRoom();
 	// the scene as the host left it before this room's first guest: what Make project and the sweep copy quietly
-	if (!guestsBefore && beforeGuests?.room !== room) beforeGuests = { room, hashes: sceneHashesNow() };
+	if (!guestsBefore && room && get(sessionProjectRecord)?.before?.room !== room)
+		setSessionProjectRecord({ ...(get(sessionProjectRecord) ?? {}), before: { room, hashes: [...sceneHashesNow()] } });
 	const rec = get(sessionProjectRecord);
 	// a reload inside the rejoin window (same room), or the next day: Connect's remembered project, mounted
 	// again, no question (unless the host picked "Work in: Library")

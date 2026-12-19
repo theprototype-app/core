@@ -10,6 +10,8 @@
 //   2. G points the scene's music at a Library file of H's (by its hash): the file is NOT copied into the
 //      project; H is asked "The scene now uses ... Copy into "Castle"?". Counterfactual: Copy into project
 //      copies it (the sweep could see it).
+//   2b. The question is frozen: while "song2.txt" is asked about, the scene moves on to song3; Copy into project
+//      copies nothing song2's question did not name; song3 gets its own question (counterfactual: it copies).
 //   3. "Files added to a scene: Only people in that scene": a file G dropped into the scene (it lands in the
 //      project) is refused to K in another scene and not listed in K's volume; G in the scene gets it.
 // Run: APP_URL='https://localhost:5482/' npm run e2e -- session-project-checks
@@ -86,11 +88,13 @@ h.run(async () => {
 		const tune = await s.explorer.addItemFromBytes(enc.encode('host tune bytes, not for guests\n').buffer, 'tune.txt', null);
 		const secret = await s.explorer.addItemFromBytes(enc.encode('host secret, read off a scene\n').buffer, 'secret.txt', null);
 		const keep = await s.explorer.addItemFromBytes(enc.encode('host keepsake, read off a scene\n').buffer, 'keep.txt', null);
+		const song2 = await s.explorer.addItemFromBytes(enc.encode('host second song\n').buffer, 'song2.txt', null);
+		const song3 = await s.explorer.addItemFromBytes(enc.encode('host third song\n').buffer, 'song3.txt', null);
 		s.commandsHandler.sceneCommand('/create box');
 		await new Promise((r) => setTimeout(r, 1300));
 		s.objectActions.deselectObject();
 		const saved = await s.levels.saveSceneAsLevel('Castle', null);
-		return { priv: priv.id, notes: notes.hash, notesId: notes.id, diary: diary.hash, diaryId: diary.id, ledger: ledger.hash, ledgerId: ledger.id, tune: tune.hash, secret: secret.hash, secretId: secret.id, keep: keep.hash, keepId: keep.id, scene: saved && saved.hash };
+		return { priv: priv.id, notes: notes.hash, notesId: notes.id, diary: diary.hash, diaryId: diary.id, ledger: ledger.hash, ledgerId: ledger.id, tune: tune.hash, secret: secret.hash, secretId: secret.id, keep: keep.hash, keepId: keep.id, song2: song2.hash, song3: song3.hash, scene: saved && saved.hash };
 	});
 	h.check(!!fx.priv && !!fx.diary && !!fx.ledger && !!fx.tune && !!fx.scene, 'premise: H holds a private folder, three Library-root files and the scene Castle');
 
@@ -219,6 +223,25 @@ h.run(async () => {
 	// (a build that copies on its own shows no question: the press is skipped and the rows above are red)
 	await pressToast(H, 'Copy into project').catch(() => {});
 	await h.eventually(() => proj(H), (d) => d.hashes.includes(fx.tune), 'counterfactual: Copy into project copies it (the sweep sees the file)', 15000);
+
+	// ---- 2b. the question is frozen: a press copies only the files it named -------------------------------
+	const music = (hash, name) => raw(G, H, { type: 'music', hash, name, volume: 0.8, playing: false, startedAt: 0, changedAt: Date.now() + 2e12 });
+	await music(fx.song2, 'song2.txt');
+	await h.eventually(() => h.toastShown(H.page, /The scene now uses "song2\.txt" from your Library/), (x) => x, 'premise: H is asked about "song2.txt"', 40000);
+	// while it is open the scene moves on to another Library file
+	await music(fx.song3, 'song3.txt');
+	await h.eventually(
+		() => H.page.evaluate(() => window.__tp.test.v1.sceneAssets.sceneAssetList().map((e) => e.hash)),
+		(list) => list.includes(fx.song3),
+		'premise: the scene now uses song3.txt',
+		15000
+	);
+	await pressToast(H, 'Copy into project');
+	await H.page.waitForTimeout(3000);
+	h.check(!(await proj(H)).hashes.includes(fx.song3), '"Copy into project" on the song2 question does not copy song3, which it never named');
+	await h.eventually(() => h.toastShown(H.page, /The scene now uses "song3\.txt" from your Library/), (x) => x, '…song3 gets a question of its own', 40000);
+	await pressToast(H, 'Copy into project');
+	await h.eventually(() => proj(H), (d) => d.hashes.includes(fx.song3), '…and pressing that one copies it (counterfactual)', 15000);
 
 	// ---- 3. "Only people in that scene" holds under This project --------------------------------------------
 	await H.page.evaluate(() => {

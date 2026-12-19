@@ -181,7 +181,9 @@ export function missingSceneHashes(sceneHashes, projectHashes) {
 export function cleanRecord(v) {
 	if (!v || typeof v !== 'object') return null;
 	const asked = Array.isArray(v.asked) ? v.asked.filter((/** @type {any} */ r) => typeof r === 'string' && r.length <= 64).slice(-16) : [];
-	if (!validProjectId(v.id)) return asked.length ? { id: '', name: '', room: null, at: 0, asked, off: false } : null;
+	const before = cleanBefore(v.before);
+	const keep = { ...(FALLBACK_SCOPES.includes(v.prev) ? { prev: v.prev } : {}), ...(before ? { before } : {}) };
+	if (!validProjectId(v.id)) return asked.length || before ? { id: '', name: '', room: null, at: 0, asked, off: false, ...keep } : null;
 	return {
 		id: v.id,
 		name: projectName(v.name),
@@ -189,8 +191,36 @@ export function cleanRecord(v) {
 		at: Number.isFinite(v.at) ? v.at : 0,
 		asked,
 		off: v.off === true,
-		...(FALLBACK_SCOPES.includes(v.prev) ? { prev: v.prev } : {})
+		...keep
 	};
+}
+
+/** Most scene files remembered from before a room's first guest. */
+export const BEFORE_GUESTS_MAX = 2000;
+
+/**
+ * The scene's files when a room's first guest arrived, kept with the session record so a reload does not forget
+ * them (the next guest to arrive would otherwise snapshot a scene guests had already edited).
+ * @param {any} v @returns {{room: string, hashes: string[]} | null}
+ */
+export function cleanBefore(v) {
+	if (!v || typeof v !== 'object' || typeof v.room !== 'string' || !v.room || v.room.length > 64 || !Array.isArray(v.hashes)) return null;
+	const hashes = v.hashes.filter((/** @type {any} */ h) => typeof h === 'string' && h.length > 0 && h.length <= 128).slice(0, BEFORE_GUESTS_MAX);
+	return { room: v.room, hashes };
+}
+
+/**
+ * The scene files the host vouches for without a question. While this room has had no guest and nobody is linked,
+ * every edit was the host's: the whole scene. Once a guest came (`before` for this room, kept across a reload):
+ * the scene's own file and the files from before the guests. Linked with nothing known: the scene's own file only
+ * (the rest is asked about). @param {{room: string, linked: boolean, before: {room: string, hashes: string[]} | null | undefined, scene: Iterable<string>, sceneFile: Iterable<string>}} s
+ */
+export function vouchedHashes(s) {
+	const known = !!s.before && s.before.room === s.room;
+	if (!s.linked && !known) return new Set(s.scene);
+	const out = new Set(s.sceneFile);
+	if (known && s.before) for (const h of s.before.hashes) out.add(h);
+	return out;
 }
 
 /** The share scopes a project can hand back to (never "This project" itself). */
@@ -331,4 +361,68 @@ export function freeRootName(folders, name) {
 	if (!roots.has(name)) return name;
 	for (let i = 2; i < 1000; i++) if (!roots.has(name + ' (' + i + ')')) return name + ' (' + i + ')';
 	return name + ' (' + Date.now() + ')';
+}
+
+/**
+ * The host's "copy into the project?" questions. Each question is FROZEN: it names exactly the files it lists and
+ * a press copies only those. Files the scene starts using while one is open (or within `gap` of the last) wait for
+ * a NEW question. A press after the answer, or after `ttl` (a button kept in the notification history), does
+ * nothing; a question left unanswered past `ttl` counts as Not now.
+ * @param {{now?: () => number, ttl?: number, gap?: number}} [o]
+ */
+export function createCopyQuestions(o = {}) {
+	const now = o.now ?? (() => Date.now());
+	const ttl = o.ttl ?? 120000;
+	const gap = o.gap ?? 15000;
+	/** @type {{id: number, hashes: string[], at: number} | null} */
+	let open = null;
+	let seq = 0;
+	let lastAt = -Infinity;
+	/** @type {Set<string>} */
+	const answered = new Set();
+	const lapse = () => {
+		if (open && now() - open.at > ttl) {
+			for (const h of open.hashes) answered.add(h);
+			open = null;
+		}
+	};
+	return {
+		/** answered (copied, Not now, or lapsed) or in the open question @param {string} h */
+		covered(h) {
+			lapse();
+			return answered.has(h) || !!open?.hashes.includes(h);
+		},
+		/** Open a question for these hashes when none is open and the gap has passed; else null (ask later).
+		 * @param {string[]} hashes @returns {{id: number, hashes: string[]} | null} */
+		offer(hashes) {
+			lapse();
+			const fresh = [...new Set(hashes)].filter((h) => !answered.has(h));
+			if (!fresh.length || open || now() - lastAt < gap) return null;
+			open = { id: ++seq, hashes: fresh, at: now() };
+			lastAt = open.at;
+			return { id: open.id, hashes: [...fresh] };
+		},
+		/** The press: the frozen list to copy (yes), [] for Not now, null for a stale press. @param {number} id @param {boolean} yes */
+		settle(id, yes) {
+			lapse();
+			if (!open || open.id !== id) return null;
+			const list = open.hashes;
+			open = null;
+			for (const h of list) answered.add(h);
+			return yes ? [...list] : [];
+		},
+		/** ms until another question may open (0 = now) */
+		wait() {
+			lapse();
+			return open ? Math.max(0, ttl - (now() - open.at)) + 1 : Math.max(0, gap - (now() - lastAt));
+		}
+	};
+}
+
+/** The question's words: every file it covers by name (the first three, then a count). @param {string[]} names @param {string} project */
+export function copyQuestionText(names, project) {
+	const shown = names.slice(0, 3).map((n) => '"' + String(n).slice(0, 60) + '"');
+	const more = names.length - shown.length;
+	const what = names.length === 1 ? shown[0] : shown.join(', ') + (more > 0 ? ' and ' + more + ' more' : '') + ' (' + names.length + ' files)';
+	return 'The scene now uses ' + what + ' from your Library. Copy into "' + project + '" so guests get it?';
 }

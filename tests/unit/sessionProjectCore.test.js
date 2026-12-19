@@ -3,6 +3,11 @@
 // tricks / same-hash Library records, the first-join question, Connect's Work in and the guest's away state.
 import { describe, it, expect } from 'vitest';
 import {
+	vouchedHashes,
+	cleanBefore,
+	cleanRecord as cleanRecordR2,
+	createCopyQuestions,
+	copyQuestionText,
 	projectRows,
 	projectHashSet,
 	projectRoot,
@@ -270,5 +275,52 @@ describe('project scope keeps the host\'s choices (fix lane)', () => {
 		expect(returnsAs(away, { id: OTHER }, 'vol:A2', 'A')).toBe(false);
 		expect(returnsAs({ ...away, away: false }, { id: PID }, 'vol:A2', 'A')).toBe(false);
 		expect(returnsAs(away, null, 'vol:A2', 'A')).toBe(false);
+	});
+});
+
+describe('sharing placement checks, round 2', () => {
+	const PIDR = '11111111-2222-4333-8444-555555555555';
+	it("keeps the scene's files from before the first guest with the record (a reload keeps them)", () => {
+		const rec = cleanRecordR2({ id: PIDR, name: 'Castle', before: { room: 'R', hashes: ['a', 'b', 7, 'x'.repeat(200)] } });
+		expect(rec.before).toEqual({ room: 'R', hashes: ['a', 'b'] });
+		expect(cleanRecordR2({ before: { room: 'R', hashes: ['a'] } })?.before?.room).toBe('R');
+		expect(cleanBefore({ room: '', hashes: [] })).toBe(null);
+		expect(cleanBefore({ room: 'R', hashes: Array.from({ length: 3000 }, (_, i) => 'h' + i) }).hashes.length).toBe(2000);
+	});
+	it('vouches only for the files from before the guests once a guest came, linked or not', () => {
+		const scene = ['file', 'own', 'guestSet'];
+		const sceneFile = ['file'];
+		const before = { room: 'R', hashes: ['file', 'own'] };
+		// after a reload: nobody linked yet, the record remembers the room had guests
+		expect([...vouchedHashes({ room: 'R', linked: false, before, scene, sceneFile })].sort()).toEqual(['file', 'own']);
+		expect([...vouchedHashes({ room: 'R', linked: true, before, scene, sceneFile })].sort()).toEqual(['file', 'own']);
+		// linked with nothing known: the scene's own file only
+		expect([...vouchedHashes({ room: 'R', linked: true, before: null, scene, sceneFile })]).toEqual(['file']);
+		// no guest ever in this room and nobody linked: every edit is the host's
+		expect([...vouchedHashes({ room: 'R2', linked: false, before, scene, sceneFile })].sort()).toEqual(['file', 'guestSet', 'own']);
+	});
+	it('a copy question is frozen: a press copies only what it named, once, and not after it lapsed', () => {
+		let t = 0;
+		const q = createCopyQuestions({ now: () => t, ttl: 1000, gap: 100 });
+		const a = q.offer(['h1']);
+		expect(a.hashes).toEqual(['h1']);
+		expect(q.offer(['h2'])).toBe(null); // one at a time: h2 waits for a new question
+		expect(q.covered('h2')).toBe(false);
+		expect(q.settle(a.id, true)).toEqual(['h1']);
+		expect(q.settle(a.id, true)).toBe(null); // a second press (the history's button) does nothing
+		expect(q.offer(['h2'])).toBe(null); // too soon after the last question
+		t = 200;
+		const b = q.offer(['h1', 'h2']);
+		expect(b.hashes).toEqual(['h2']); // h1 was answered
+		t = 2000;
+		expect(q.settle(b.id, true)).toBe(null); // lapsed: counts as Not now
+		expect(q.covered('h2')).toBe(true);
+		const c = q.offer(['h3']);
+		expect(q.settle(c.id, false)).toEqual([]);
+		expect(q.covered('h3')).toBe(true);
+	});
+	it('the question names every file it covers', () => {
+		expect(copyQuestionText(['a.txt'], 'Castle')).toBe('The scene now uses "a.txt" from your Library. Copy into "Castle" so guests get it?');
+		expect(copyQuestionText(['a', 'b', 'c', 'd', 'e'], 'C')).toContain('"a", "b", "c" and 2 more (5 files)');
 	});
 });

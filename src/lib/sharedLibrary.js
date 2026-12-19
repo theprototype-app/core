@@ -135,7 +135,7 @@ import { shareScope } from './shareScope';
 import { activeSessionProject, activeProjectId, openedRecord } from './sessionProjectState';
 import { inProjectFolder, projectRoot, peerPlacementAllowed, neverShared } from './sessionProjectCore.js';
 import { sceneFilesRoomOnly } from './sceneFilesScope';
-import { sweepListing, bulkListings } from './sessionVolumeCore.js';
+import { sweepListing, bulkListings, recordShared } from './sessionVolumeCore.js';
 import { safeStorage } from './safeStorage';
 import { broughtVerdict } from './broughtFilesCore.js';
 
@@ -2455,8 +2455,10 @@ async function materialiseRow(row) {
 		if (neverShared(held) && !openedRecord(held.id)) return; // a file nobody shared keeps its own bytes
 		// the edited-copy case: same record, new bytes — from a sibling that holds them
 		if (held.hash === live.hash) return;
-		const src = itemsByHash(live.hash).find((i) => i.id !== held.id);
-		if (!src) return; // nothing here holds the new bytes — the pull brings them
+		// only from a record whose bytes count as shared here (recordShared): a row is its writer's word, and
+		// copying a file we never shared into a record that answers asks would hand those bytes out
+		const src = itemsByHash(live.hash).find((i) => i.id !== held.id && recordShared(i));
+		if (!src) return; // none here as shared: the pull brings them, or (held privately) the record waits
 		const blob = await itemBlob(src.id);
 		if (!blob) return;
 		await replaceItemBytes(held.id, await blob.arrayBuffer(), { type: blob.type || undefined });

@@ -31,9 +31,9 @@ import { sessionHost } from './connectionState';
 import { rolesInfo, knownRoleOf } from './cloudHooks';
 import { shareScope, setShareScope } from './shareScope';
 import { sessionVolumes, sessionVolumeById, isSessionVolumeId } from './sessionVolumeState';
-import { explorerItems, explorerFolders, addItemFromBytes, createFolder, itemByHash } from './explorer';
+import { explorerItems, explorerFolders, addItemFromBytes, createFolder, itemByHash, itemsByHash } from './explorer';
 import { sharerStamp } from './sharerStamp.js';
-import { projectManifest, itemRowLive } from './projectManifest';
+import { projectManifest } from './projectManifest';
 import { sceneAssets } from './sceneAssets';
 import { currentLevel, levelItems } from './levels';
 import { amPrivate, peerScenes, sameRoomOrUnknown } from './peerScenes';
@@ -52,7 +52,8 @@ import {
 	projectionHas,
 	assetAnswerable,
 	fileSharedFor,
-	isCurrentProjectScene,
+	recordShared,
+	isOwnCurrentScene,
 	projectScenesTravel,
 	needsPullConfirm,
 	pullQuestion,
@@ -142,7 +143,7 @@ function projectOnly() {
 function projectHashes() {
 	/** @type {Set<string>} */
 	const out = new Set(levelItems().map((i) => i.hash));
-	for (const i of get(explorerItems)) if (i.share === 'mine' || i.share === 'peer') out.add(i.hash);
+	for (const i of get(explorerItems)) if (recordShared(i)) out.add(i.hash);
 	return out;
 }
 
@@ -181,7 +182,7 @@ function handSharedOnly(proj) {
 	const byId = new Map(get(explorerItems).map((i) => [i.id, i]));
 	const items = proj.items.filter((r) => {
 		const rec = byId.get(r.id);
-		return !!rec && fileSharedFor([rec], [], r.hash, true);
+		return !!rec && fileSharedFor([rec], r.hash, true);
 	});
 	const fById = new Map(proj.folders.map((f) => [f.id, f]));
 	/** @type {Set<string>} */
@@ -358,7 +359,6 @@ function readSceneWords() {
 function assetFacts(from, hash, wordsAge = SCENE_WORDS_MS) {
 	/** @type {any} */
 	const doc = get(projectManifest);
-	const tombs = doc?.removed?.items ?? {};
 	// "Files added to a scene: Only people in that scene": for a peer in another scene a file counts as shared
 	// only when somebody shared it BY HAND, and the open scene's files are not offered at all
 	const elsewhere = sceneFilesRoomOnly() && !sameRoomOrUnknown(from);
@@ -372,15 +372,16 @@ function assetFacts(from, hash, wordsAge = SCENE_WORDS_MS) {
 			inProject: held.length > 0,
 			guest: hostOf(from) && sentTo.has(from),
 			elsewhere,
-			handShared: fileSharedFor(held, [], hash, true)
+			handShared: fileSharedFor(held, hash, true)
 		};
 	}
 	return {
-		shared: fileSharedFor(get(explorerItems), (doc?.items ?? []).filter((/** @type {any} */ r) => r?.hash === hash && itemRowLive(r, tombs)), hash, elsewhere),
+		shared: fileSharedFor(get(explorerItems), hash, elsewhere),
 		inScope:
 			(hostOf(from) && sentTo.has(from) && projectionHas(projectionFor(from), hash)) ||
-			// a travel by name pulls the scene's current version from whoever holds it, wherever that peer stands
-			(projectScenesTravel(get(shareScope), amPrivate()) && isCurrentProjectScene(doc, hash)),
+			// a travel by name pulls the scene's current version from whoever holds it, wherever that peer stands;
+			// (isOwnCurrentScene: the histories are the session's union, so only OUR scene file of that name counts)
+			(projectScenesTravel(get(shareScope), amPrivate()) && isOwnCurrentScene(doc, hash, itemsByHash(hash))),
 		sceneOpen: !amPrivate(),
 		inScene: !elsewhere && (sceneHashes().has(hash) || (Date.now() - sceneWords.at < wordsAge && sceneWords.words.has(hash)))
 	};
@@ -388,6 +389,12 @@ function assetFacts(from, hash, wordsAge = SCENE_WORDS_MS) {
 
 // "This project": a pushed scene file reaches a peer only when that peer's ask for it would be answered
 setPushScope((peerId, hash) => assetAnswerable(assetFacts(peerId, hash)));
+
+/** May this peer have the picture of a file we push on share? The rule an ask for its bytes follows, from what is
+ * known now (the scene is not re-read for a push). @param {string} peerId @param {string} hash */
+export function thumbMayGo(peerId, hash) {
+	return assetAnswerable(assetFacts(peerId, hash));
+}
 
 /**
  * A peer asked for a file by its content hash. Knowing a hash is not a permission: the answer is worked

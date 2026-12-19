@@ -6,8 +6,10 @@
 //      (a row with a record id, and a hash-keyed one), no bytes reach G;
 //   2. nor its thumbnail (asked), and none is pushed;
 //   3. under "Every scene on this device, and shared files" such a row does not list the file either;
+//   3b. a scene entry G writes does not make a file of H's travel by name (only H's own scene file of that name);
 //   4. what H shares by hand still travels, its picture is pushed on share, and an unshare takes it back;
-//   5. a file G shares by hand still reaches K through H (H holds the bytes G sent).
+//   5. a file G shares by hand still reaches K through H (H holds the bytes G sent);
+//   6. G editing its row to name one of H's files does not copy those bytes into G's record on H.
 //
 // Run: APP_URL='https://localhost:5990/' npm run e2e -- asset-ask-rows
 const h = require('./helpers.cjs');
@@ -89,8 +91,23 @@ h.run(async () => {
 		byHand: await addText(H, 'byhand.txt', 'shared by hand'),
 		photo: await png(H, '#336699'),
 		shot: await png(H, '#993366'),
-		gfile: await addText(G, 'guest-own.txt', 'the guest shares this one itself')
+		gfile: await addText(G, 'guest-own.txt', 'the guest shares this one itself'),
+		sceneNamed: await addText(H, 'named-as-scene.txt', 'named by a scene entry G invents'),
+		edited: await addText(H, 'edited-into.txt', 'a row edit names these bytes'),
+		gEdit: await addText(G, 'guest-edits.txt', 'the guest shares this, then edits its row')
 	};
+	// two versions of one scene (the older one is not a current version of anything), then the scene H stands in
+	const saved = await H.page.evaluate(async () => {
+		const s = window.__tp?.test.v1;
+		const saveAs = async (name) => {
+			s.commandsHandler.sceneCommand('/create box');
+			await new Promise((r) => setTimeout(r, 1300));
+			s.objectActions.deselectObject();
+			return (await s.levels.saveSceneAsLevel(name, null)).hash;
+		};
+		return { hallOld: await saveAs('Hall'), hall: await saveAs('Hall'), castle: await saveAs('Castle') };
+	});
+	h.check(!!saved.hallOld && saved.hallOld !== saved.hall, 'premise: H saved two versions of Hall');
 	h.check(f.photo.thumb && f.shot.thumb, 'premise: H rendered thumbnails for its pictures');
 
 	await h.connect(G, H);
@@ -141,6 +158,33 @@ h.run(async () => {
 	await setScope(H, 'scene');
 	await H.page.waitForTimeout(800);
 
+	// ---- 3b. nor a scene history G writes ------------------------------------------------------------
+	// a manifest whose scene entries end on H's private file and on H's older version of Hall: only the current
+	// version of one of H's own scene files travels by name
+	await G.page.evaluate(([host, a, b]) => {
+		const s = window.__tp?.test.v1;
+		let m, peers;
+		s.projectManifest.projectManifest.subscribe((v) => (m = v))();
+		s.peers.subscribe((v) => (peers = v))();
+		const scenes = { ...(m.scenes ?? {}), Invented: { history: [a], pinned: [] }, Elsewhere: { history: [b], pinned: [] } };
+		peers.connections[host].send({ type: 'manifest', manifest: { ...m, scenes, changedAt: Date.now() + 1000 } });
+	}, [H.id, f.sceneNamed, saved.hallOld]);
+	await h.eventually(
+		() => H.page.evaluate(() => { let m; window.__tp.test.v1.projectManifest.projectManifest.subscribe((v) => (m = v))(); return Object.keys(m.scenes ?? {}); }),
+		(k) => k.includes('Invented'),
+		"premise: G's scene entries reached H's index",
+		20000
+	);
+	for (const [hash, what] of [[f.sceneNamed, "H's private file"], [saved.hallOld, "H's older version of Hall"]]) {
+		const n = await refusals(H, hash);
+		await ask(G, H, hash);
+		await h.eventually(() => refusals(H, hash), (x) => x > n, `a scene entry G wrote does not make ${what} travel`, 15000);
+		await G.page.waitForTimeout(1500);
+		h.check(!(await holds(G, hash)), `…and no bytes of ${what} reached G`);
+	}
+	await ask(G, H, saved.hall);
+	await h.eventually(() => holds(G, saved.hall), (x) => x === true, "Hall's current version still travels by name", 20000);
+
 	// ---- 4. what the host shares by hand still travels ---------------------------------------------------
 	const byHandId = await H.page.evaluate((x) => {
 		const s = window.__tp?.test.v1;
@@ -167,6 +211,34 @@ h.run(async () => {
 	await h.eventually(() => holds(H, f.gfile), (x) => x === true, "H receives G's shared file", 30000);
 	await ask(K, H, f.gfile);
 	await h.eventually(() => holds(K, f.gfile), (x) => x === true, "K gets G's shared file from H (H holds the bytes G sent)", 30000);
+
+	// ---- 6. an edit of a guest's row does not copy a file of the host's into the guest's record -----------------
+	const gEditId = await G.page.evaluate((x) => {
+		const s = window.__tp?.test.v1;
+		const id = s.explorer.itemByHash(x).id;
+		s.sharedLibrary.shareItem(id);
+		s.sharedLibrary.publishMine(true);
+		return id;
+	}, f.gEdit);
+	await h.eventually(() => holds(H, f.gEdit), (x) => x === true, "premise: H receives G's file before its row is edited", 30000);
+	await G.page.evaluate(([id, x]) => {
+		const pm = window.__tp.test.v1.projectManifest;
+		let m;
+		pm.projectManifest.subscribe((v) => (m = v))();
+		pm.publishSharedIndex(m.folders ?? [], (m.items ?? []).map((r) => (r.id === id ? { ...r, hash: x, at: Date.now() } : r)), m.removed, m.deleted);
+	}, [gEditId, f.edited]);
+	await h.eventually(
+		() => H.page.evaluate((id) => { let m; window.__tp.test.v1.projectManifest.projectManifest.subscribe((v) => (m = v))(); return (m.items ?? []).find((r) => r.id === id)?.hash; }, gEditId),
+		(x) => x === f.edited,
+		"premise: G's edited row reached H's index",
+		20000
+	);
+	await H.page.waitForTimeout(2500);
+	const n6 = await refusals(H, f.edited);
+	await ask(K, H, f.edited);
+	await h.eventually(() => refusals(H, f.edited), (n) => n > n6, "an edited row does not make H's own file answerable through G's record", 15000);
+	await K.page.waitForTimeout(1500);
+	h.check(!(await holds(K, f.edited)), '…and no bytes of it reached K');
 
 	const errs = [...(await h.pageErrors(H)), ...(await h.pageErrors(G)), ...(await h.pageErrors(K))];
 	h.check(errs.length === 0, `no page errors (${JSON.stringify(errs)})`);

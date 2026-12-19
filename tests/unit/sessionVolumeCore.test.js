@@ -21,6 +21,7 @@ import {
 	safeFolderTree,
 	assetAnswerable,
 	isCurrentProjectScene,
+	isOwnCurrentScene,
 	projectScenesTravel
 } from '../../src/lib/sessionVolumeCore.js';
 
@@ -215,6 +216,15 @@ describe('current project scenes', () => {
 		expect(isCurrentProjectScene(null, 'h-hunt-2')).toBe(false);
 		expect(isCurrentProjectScene({ scenes: { Bad: { history: 'h-hunt-2' } } }, 'h-hunt-2')).toBe(false);
 		expect(isCurrentProjectScene({ scenes: { Empty: { history: [] } } }, undefined)).toBe(false);
+	});
+	it('travels only our own scene file of that name, whatever entries the union adds', () => {
+		const hunt = { id: 'r1', hash: 'h-hunt-2', name: 'Hunt.tpscene', kind: 'scene' };
+		expect(isOwnCurrentScene(doc, 'h-hunt-2', [hunt])).toBe(true);
+		// an entry somebody invented, ending on a file of ours that is not that scene
+		const forged = { scenes: { ...doc.scenes, Invented: { history: ['h-note'] }, Other: { history: ['h-hunt-1'] } } };
+		expect(isOwnCurrentScene(forged, 'h-note', [{ id: 'r2', hash: 'h-note', name: 'note.txt', kind: 'text' }])).toBe(false);
+		expect(isOwnCurrentScene(forged, 'h-hunt-1', [{ id: 'r3', hash: 'h-hunt-1', name: 'Hunt.tpscene', kind: 'scene' }])).toBe(false);
+		expect(isOwnCurrentScene(doc, 'h-hunt-2', [])).toBe(false);
 	});
 	it('travel under every scope that shows anything, never at None or from a private scene', () => {
 		for (const s of ['scene', 'project', 'library']) expect(projectScenesTravel(s, false)).toBe(true);

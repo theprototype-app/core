@@ -30,7 +30,8 @@ export function normalizeShareScope(v) {
 
 /**
  * May a peer that asked by content hash get these bytes? One of three things has to be true NOW:
- *   shared — a file somebody shared by hand or a scene asset already on the session's index;
+ *   shared — a file this device shared, or one shared with it whose bytes the sharer sent (`recordShared`);
+ *            a row on the session's index never decides it;
  *   inScene — the open scene uses it, so a peer in the session needs it to see or follow that scene
  *             (unless the scene is private: `sceneOpen`);
  *   inScope — the host's current share scope shows it to this peer, or it is the current version of one
@@ -49,26 +50,38 @@ export function assetAnswerable(facts) {
 }
 
 /**
- * Is this file shared, for the peer asking? A record of ours shared or received through the index, or a live
- * index row, names it. With "Files added to a scene: Only people in that scene" and an asker in another scene
- * (`elsewhere`), only a file shared BY HAND counts: a record listed because a scene pushed it (`sceneShare`),
- * and the index row of such a record, do not.
- * @param {any[]} items our library records @param {any[]} rows the index's item rows (already live)
- * @param {string} hash @param {boolean} elsewhere
+ * Did these bytes come to us from another participant? `sharedBy` is stamped when bytes land from the peer that
+ * SENT them (never from the owner a row claims). A copy of bytes that landed before the stamp existed carries an
+ * unnamed one (empty id): that says nothing about who sent them, so it does not count.
+ * @param {any} item a library record
  */
-export function fileSharedFor(items, rows, hash, elsewhere) {
-	const sceneShared = new Set(items.filter((i) => i?.sceneShare).map((i) => i.id));
-	return (
-		items.some(
-			(i) =>
-				i?.hash === hash &&
-				(i.share === 'mine' || i.share === 'peer') &&
-				!(elsewhere && i.sceneShare) &&
-				// a received row's card made from our own unshared bytes: the row named them, it did not share them
-				!(i.share === 'peer' && i.heldBytes === hash)
-		) ||
-		rows.some((r) => r?.hash === hash && !(elsewhere && sceneShared.has(r.id)))
-	);
+export function bytesFromPeer(item) {
+	const id = item?.sharedBy?.id;
+	return typeof id === 'string' && id.length > 0;
+}
+
+/**
+ * Does this record of ours count as SHARED when a peer asks for its bytes? Only by a decision of this device:
+ * we shared it (`mine`), or it is a file somebody shared with us (`peer`) whose bytes they sent us, which we may
+ * pass on. A record that only became `peer` because a row on the index named bytes we already held (our own
+ * file, bound to that row) is not: a row says what its writer offers, never what we offer.
+ * @param {any} item a library record
+ */
+export function recordShared(item) {
+	if (item?.share === 'mine') return true;
+	// a received row's card made from our own unshared bytes (`heldBytes`): the row named them, it did not share them
+	return item?.share === 'peer' && bytesFromPeer(item) && item.heldBytes !== item.hash;
+}
+
+/**
+ * Is this file shared, for the peer asking? Our OWN records decide (`recordShared`); a row on the session's
+ * index never does on its own, whoever it says wrote it. With "Files added to a scene: Only people in that
+ * scene" and an asker in another scene (`elsewhere`), only a file shared BY HAND counts: a record listed
+ * because a scene pushed it (`sceneShare`) does not.
+ * @param {any[]} items our library records @param {string} hash @param {boolean} elsewhere
+ */
+export function fileSharedFor(items, hash, elsewhere) {
+	return items.some((i) => i?.hash === hash && recordShared(i) && !(elsewhere && i.sceneShare));
 }
 
 /**
@@ -112,6 +125,24 @@ export function bulkListings(items, roomOnly) {
 export function isCurrentProjectScene(doc, hash) {
 	if (!hash || !doc?.scenes || typeof doc.scenes !== 'object') return false;
 	return Object.values(doc.scenes).some((e) => Array.isArray(e?.history) && e.history.length > 0 && e.history[e.history.length - 1] === hash);
+}
+
+/**
+ * Is this hash the current version of one of OUR scenes? The scene histories are the session's union, so an entry
+ * alone is somebody's word: the file must be a scene file of ours (`files`: our records holding this hash) whose
+ * name is the scene the entry names, and the entry's newest version.
+ * @param {any} doc the project manifest @param {string} hash @param {any[]} files
+ */
+export function isOwnCurrentScene(doc, hash, files) {
+	if (!isCurrentProjectScene(doc, hash)) return false;
+	const names = new Set(
+		(files ?? [])
+			.filter((i) => i?.hash === hash && (i.kind === 'scene' || /\.tpscene$/i.test(String(i.name ?? ''))))
+			.map((i) => String(i.name ?? '').replace(/\.tpscene$/i, ''))
+	);
+	return Object.entries(doc.scenes).some(
+		([name, e]) => names.has(name) && Array.isArray(e?.history) && e.history[e.history.length - 1] === hash
+	);
 }
 
 /**

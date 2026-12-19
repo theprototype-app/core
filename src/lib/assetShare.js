@@ -482,18 +482,39 @@ export function requestAssetThumb(hash) {
 	peer.send({ type: 'getasset', hash: h, thumb: true });
 }
 
+/** Which peers may have a file's picture: the rule its BYTES follow (sessionVolumes' answer to an ask), handed in
+ * by peerHandler, which loads that module (a static import here closes an import cycle). Until it is registered,
+ * no picture is pushed: a peer can still ask for one, and the ask is answered by the same rule.
+ * @type {() => Promise<(peerId: string, hash: string) => boolean>} */
+let thumbRule = () => Promise.resolve(() => false);
+
+/** @param {() => Promise<(peerId: string, hash: string) => boolean>} load */
+export function setThumbRule(load) {
+	thumbRule = load;
+}
+
 /**
- * Push the picture of an item we hold to every peer. Called when a file is SHARED, so a
- * peer's card has something to show before anybody asks — the push half of golden rule
- * 9, one payload size down.
+ * Push the picture of an item we hold to the peers that could ask for its bytes. Called when a file is SHARED,
+ * so a peer's card has something to show before anybody asks: the push half of golden rule 9, one payload size
+ * down. Per CONNECTION, like `sendAsset`: the picture follows "Guests see" and the room setting as the bytes do.
  * @param {string} hash
  */
 export function sendAssetThumb(hash) {
-	const item = itemByHash(hash);
-	/** @type {any} */
-	const peer = get(peers);
-	if (!item?.thumbnail || !peer) return;
-	peer.send({ type: 'assetthumb', hash: item.hash, thumb: item.thumbnail });
+	if (!itemByHash(hash)?.thumbnail || !get(peers)) return;
+	void thumbRule()
+		.then((may) => {
+			const item = itemByHash(hash);
+			/** @type {any} */
+			const peer = get(peers);
+			if (!item?.thumbnail || !peer) return;
+			for (const [peerId, conn] of Object.entries(peer.connections ?? {})) {
+				if (!(/** @type {any} */ (conn)?.open) || !may(peerId, item.hash)) continue;
+				try {
+					/** @type {any} */ (conn).send({ type: 'assetthumb', hash: item.hash, thumb: item.thumbnail });
+				} catch {}
+			}
+		})
+		.catch(() => {});
 }
 
 /** Receive one. @param {any} data */

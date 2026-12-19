@@ -74,7 +74,7 @@ import { createDialBackQueue } from '$lib/dialBackQueue'; // scatter-sync: room 
 import { noteWire } from '$lib/sceneBudget';
 import { applyAnnotation, applyAnnotationsSnapshot, sendAnnotations } from '$lib/annotationsHandler';
 import { applyPing } from '$lib/ping';
-import { applyAssetFile, applyAssetThumb, applyAssetStart, applyAssetChunk, applyAssetMissing, setPushGate } from '$lib/assetShare';
+import { applyAssetFile, applyAssetThumb, applyAssetStart, applyAssetChunk, applyAssetMissing, setPushGate, setThumbRule } from '$lib/assetShare';
 import { applyRemoteCameraPreview, clearPeerPreview, sendCameraPreviewState } from '$lib/cameraPreview';
 // 21-F3: play-mode PRESENCE, the campreview shape — a tiny per-peer message, a reply
 // riding the getmodulestate request, and a drop on disconnect (golden rule 3).
@@ -412,6 +412,8 @@ let sessionVolumesMod = null;
 function sessionVolumesNow() {
 	return (sessionVolumesMod ??= import('$lib/sessionVolumes.js'));
 }
+// a picture pushed on share follows the rule its bytes follow (assetShare.sendAssetThumb)
+setThumbRule(() => sessionVolumesNow().then((m) => m.thumbMayGo));
 
 /** 85b S5: an agent peer made this object — in a headset it fades in (agentComfort checks the headset) @param {string} uuid */
 function agentMadeObject(uuid) {

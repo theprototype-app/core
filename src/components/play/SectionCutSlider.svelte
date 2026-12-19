@@ -25,7 +25,7 @@
 				<span class="flex justify-between"><span class="truncate">{row.name}</span><span class="tabular-nums text-text-muted">{value.toFixed(2)} m</span></span>
 				<input
 					type="range"
-					min={-reach}
+					min={-reach /* kit-ok: Play HUD slider (own readout row, double-click resets to 0; the kit Slider's fixed width and haptics do not fit the HUD) */}
 					max={reach}
 					{step}
 					{value}

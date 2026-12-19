@@ -54,6 +54,25 @@ export const primitivesCatalog = [
 		]
 	},
 	{
+		// gaps-kits: prop kits (arch/propGeometry.js documents the /create argument codes); one mesh each,
+		// every choice (hat, shape, liquid, colour) editable in the Inspector afterwards
+		group: 'Props',
+		items: [
+			{ label: 'Room', command: '/create Room 5 4 2.8 1' },
+			{ label: 'Mannequin', command: '/create Mannequin 1.75 0' },
+			{ label: 'Character with hat', command: '/create Mannequin 1.75 1' },
+			{ label: 'Beaker', command: '/create LabGlass 0 0.15' },
+			{ label: 'Round flask', command: '/create LabGlass 1 0.2' },
+			{ label: 'Test tube', command: '/create LabGlass 2 0.15' },
+			{ label: 'Measuring cylinder', command: '/create LabGlass 3 0.25' },
+			{ label: 'Test tube rack', command: '/create LabGlass 4 0.15' },
+			{ label: 'Bunsen burner', command: '/create LabGlass 5 0.18' },
+			{ label: 'Cyclorama', command: '/create Cyclorama 8 6 4 1.5' },
+			{ label: 'Neon tube', command: '/create NeonTube 0 1.5' },
+			{ label: 'Neon ring', command: '/create NeonTube 2 3 1' }
+		]
+	},
+	{
 		group: 'Ground',
 		items: [{ label: 'Terrain', command: '/create Terrain 24 48' }]
 	},

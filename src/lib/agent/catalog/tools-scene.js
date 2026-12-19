@@ -132,7 +132,17 @@ export default [
 									'Staircase',
 									'StairsL',
 									'StairsU',
-									'StairsSpiral'
+									'StairsSpiral',
+									'Room',
+									'Mannequin',
+									'Beaker',
+									'Flask',
+									'TestTube',
+									'MeasuringCylinder',
+									'TubeRack',
+									'Burner',
+									'Cyclorama',
+									'NeonTube'
 								],
 								description: 'required when kind=primitive'
 							},
@@ -140,7 +150,7 @@ export default [
 							params: {
 								type: 'array',
 								items: { type: 'number' },
-								description: 'up to 4 constructor args. Box=[w,h,d], Sphere=[radius], Cylinder=[rTop,rBottom,height], Cone=[radius,height], Plane=[w,h], Torus=[radius,tube]; Wall*=[length,h,thickness], Door*=[w,h], Window*=[w,h,sill], Stairs*=[w,steps,rise]. Omit for sensible defaults. For a rounded box, create a Box and then set_geometry {radius}. Sizes go down to 0.001 m.'
+								description: 'up to 4 constructor args. Box=[w,h,d], Sphere=[radius], Cylinder=[rTop,rBottom,height], Cone=[radius,height], Plane=[w,h], Torus=[radius,tube]; Wall*=[length,h,thickness], Door*=[w,h], Window*=[w,h,sill], Stairs*=[w,steps,rise]; Room=[w,depth,h] (walls with door + window holes); Cyclorama=[w,depth,h,curve] (studio sweep); Mannequin, lab glass=[height]; NeonTube=[length] (glows, with its light). Then set_geometry: hat (none cap top wizard wide helmet), sway; fill 0-1, liquid; colour, shape. Omit for sensible defaults. For a rounded box, create a Box and then set_geometry {radius}. Sizes go down to 0.001 m.'
 							},
 							name: { type: 'string' },
 							position: { type: 'array', items: { type: 'number' }, description: '[x,y,z]' },

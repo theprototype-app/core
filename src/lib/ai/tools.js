@@ -2223,7 +2223,7 @@ export function buildSystemPrompt(opts) {
 		'Colors are hex strings like #cc4422. Distances are in meters; keep scenes human-scaled',
 		'(a chair ~1m, a house ~5-8m).',
 		'',
-		'Primitives: ' + PRIMITIVE_TYPES.join(', ') + '. Architecture: ' + Object.keys(ARCH_KINDS).join(', ') + '.',
+		'Primitives: ' + PRIMITIVE_TYPES.join(', ') + '. Architecture and props: ' + Object.keys(ARCH_KINDS).join(', ') + '.',
 		'Lights: ' + LIGHT_TYPES.join(', ') + '.',
 		'',
 		'Workflow: the "Current scene" block in the user message already lists every object with',

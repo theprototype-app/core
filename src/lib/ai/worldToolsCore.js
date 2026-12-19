@@ -34,6 +34,28 @@ export const TEXTURE_PATTERNS = Object.freeze({
 	noise: 'soft noise'
 });
 
+/** gaps-kits: PHOTO textures that work offline: six CC0 albedo maps from Poly Haven (polyhaven.com, CC0 1.0), one
+ * 512 px tile each in ONE bundled atlas (static/textures/cc0-set-v1.webp, 3 x 2; a new set is a new file name).
+ * `tile` = the atlas cell, row-major; `id` = the Poly Haven asset it was resized from. */
+export const PHOTO_ATLAS = '/textures/cc0-set-v1.webp';
+export const PHOTO_TILE = 512;
+export const PHOTO_TEXTURES = Object.freeze({
+	cobbles: { tile: 0, id: 'cobblestone_01', words: 'cobblestone paving (photo)' },
+	plaster: { tile: 1, id: 'painted_plaster_wall', words: 'smooth painted plaster (photo)' },
+	thatch: { tile: 2, id: 'thatch_roof_angled', words: 'straw thatch roof (photo)' },
+	'old-planks': { tile: 3, id: 'brown_planks_03', words: 'weathered wooden planks (photo)' },
+	'cast-concrete': { tile: 4, id: 'concrete', words: 'board-formed concrete (photo)' },
+	'floor-tiles': { tile: 5, id: 'brown_floor_tiles', words: 'terracotta floor tiles (photo)' }
+});
+/** a photo texture's name and atlas crop, or null @param {any} pattern @returns {{name: string, id: string, x: number, y: number, size: number} | null} */
+export function photoTexture(pattern) {
+	const name = String((typeof pattern === 'string' ? pattern : pattern?.name) ?? '').trim().toLowerCase();
+	const row = /** @type {Record<string, {tile: number, id: string}>} */ (PHOTO_TEXTURES)[name];
+	if (!row) return null;
+	return { name, id: row.id, x: (row.tile % 3) * PHOTO_TILE, y: Math.floor(row.tile / 3) * PHOTO_TILE, size: PHOTO_TILE };
+}
+const ALL_PATTERN_NAMES = () => [...Object.keys(TEXTURE_PATTERNS), ...Object.keys(PHOTO_TEXTURES)].join(', ');
+
 /** each pattern's default colours (dark first) */
 const PATTERN_COLORS = /** @type {Record<string, string[]>} */ ({
 	wood: ['#6b4423', '#9c6b3f'],
@@ -86,9 +108,9 @@ const clampNum = (v, d, lo, hi) => (typeof v === 'number' && Number.isFinite(v) 
  */
 export function patternCanvas(pattern) {
 	const spec = typeof pattern === 'string' ? { name: pattern } : pattern && typeof pattern === 'object' && !Array.isArray(pattern) ? pattern : null;
-	if (!spec) return { error: 'pattern: a name (' + Object.keys(TEXTURE_PATTERNS).join(', ') + ') or {name, colors, scale, seed, size}' };
+	if (!spec) return { error: 'pattern: a name (' + ALL_PATTERN_NAMES() + ') or {name, colors, scale, seed, size}' };
 	const name = String(spec.name ?? '').trim().toLowerCase();
-	if (!(name in TEXTURE_PATTERNS)) return { error: 'pattern: unknown "' + name.slice(0, 30) + '" — one of ' + Object.keys(TEXTURE_PATTERNS).join(', ') };
+	if (!(name in TEXTURE_PATTERNS)) return { error: 'pattern: unknown "' + name.slice(0, 30) + '" — one of ' + ALL_PATTERN_NAMES() };
 	const base = PATTERN_COLORS[name];
 	if (spec.colors !== undefined && (!Array.isArray(spec.colors) || spec.colors.length > base.length || !spec.colors.every((/** @type {any} */ c) => typeof c === 'string' && /^#?[0-9a-f]{6}$/i.test(c.trim()))))
 		return { error: 'pattern.colors: up to ' + base.length + ' hex colours for ' + name + ' (dark first), e.g. ["' + base.join('", "') + '"]' };

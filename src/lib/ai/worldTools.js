@@ -22,6 +22,8 @@ import { sessionNow } from '$lib/sessionClock';
 import {
 	TEXTURE_PATTERNS,
 	patternCanvas,
+	photoTexture,
+	PHOTO_ATLAS,
 	ASSET_KINDS,
 	queryWords,
 	scoreAsset,
@@ -90,6 +92,14 @@ function makeScenery(object) {
  * @returns {Promise<{hash: string, name: string} | {error: string}>}
  */
 export async function patternImage(pattern, seen = new Map()) {
+	// gaps-kits: a photo texture (CC0, bundled, works offline) is cut from the atlas, then the same add_image path
+	const photo = photoTexture(pattern);
+	if (photo) {
+		if (seen.has('photo:' + photo.name)) return seen.get('photo:' + photo.name);
+		const out = await photoImage(photo).catch((e) => ({ error: 'pattern ' + photo.name + ': ' + String(e?.message ?? e) }));
+		seen.set('photo:' + photo.name, out);
+		return out;
+	}
 	const made = patternCanvas(pattern);
 	if ('error' in made) return made;
 	const key = JSON.stringify(made.canvas);
@@ -99,6 +109,23 @@ export async function patternImage(pattern, seen = new Map()) {
 	const out = done.error ? { error: 'pattern ' + made.name + ': ' + done.error } : { hash: String(done.hash), name: String(done.name) };
 	seen.set(key, out);
 	return out;
+}
+
+/** one tile of the bundled CC0 atlas -> a library image (JPEG) @param {{name: string, id: string, x: number, y: number, size: number}} photo
+ * @returns {Promise<{hash: string, name: string} | {error: string}>} */
+async function photoImage(photo) {
+	const res = await fetch(PHOTO_ATLAS);
+	if (!res.ok) return { error: 'pattern ' + photo.name + ': the bundled texture did not load (' + res.status + ')' };
+	const bitmap = await createImageBitmap(await res.blob());
+	const canvas = new OffscreenCanvas(photo.size, photo.size);
+	/** @type {any} */ (canvas.getContext('2d')).drawImage(bitmap, photo.x, photo.y, photo.size, photo.size, 0, 0, photo.size, photo.size);
+	bitmap.close?.();
+	const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.9 });
+	const [{ addImageTool }, { toBase64 }] = await Promise.all([import('./imageTool.js'), import('../chat/attachCore.js')]);
+	const done = /** @type {any} */ (
+		await addImageTool({ data: toBase64(new Uint8Array(await blob.arrayBuffer())), name: photo.name, source: 'Poly Haven ' + photo.id + ' (CC0)' })
+	);
+	return done.error ? { error: 'pattern ' + photo.name + ': ' + done.error } : { hash: String(done.hash), name: String(done.name) };
 }
 
 /** set_material's map names -> the material's map keys (105-noise: the noise defaults are per row) */
@@ -177,6 +204,8 @@ export async function resolvePatterns(args) {
 		const got = await patternImage(args.pattern, seen);
 		if ('error' in got) return got;
 		next.maps.albedo = got.hash;
+		// a photo is already its own colours: unless a colour was asked for, the base colour is white (the map is not darkened)
+		if (photoTexture(args.pattern) && next.color === undefined) next.color = '#ffffff';
 		patterns.push(typeof args.pattern === 'string' ? args.pattern : String(args.pattern?.name ?? ''));
 		delete next.pattern;
 	}

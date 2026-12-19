@@ -20,8 +20,12 @@ function numberOf(value) {
 	return Number.isFinite(n) ? n : 0;
 }
 
+/** gaps-hud-play (G1): the Game Value node's format WORDS. Given to a HUD Text as its pattern they meant "show the
+ * value" (a builder wrote format "text" and the HUD said "text"), so a bare word from this list is `{v}`. */
+export const FORMAT_WORDS = ['number', 'text', 'time', 'fraction', 'percent', 'stars', 'value'];
+
 /**
- * @param {any} format the pattern; `{v}` is replaced, a pattern without it is shown as-is
+ * @param {any} format the pattern; `{v}` is replaced, a pattern without it is shown as-is (a bare FORMAT_WORDS word is `{v}`)
  * @param {any} value a number, or text to show verbatim
  * @param {any} decimals
  * @returns {string}
@@ -29,6 +33,7 @@ function numberOf(value) {
 export function hudFormat(format, value, decimals) {
 	const n = numberOf(value);
 	const text = n === null ? String(value) : n.toFixed(Math.max(0, Math.min(6, Math.round(Number(decimals) || 0))));
-	const pattern = String(format ?? '{v}');
+	const raw = String(format ?? '{v}');
+	const pattern = FORMAT_WORDS.includes(raw.trim().toLowerCase()) ? '{v}' : raw;
 	return pattern.includes('{v}') ? pattern.split('{v}').join(text) : pattern || text;
 }

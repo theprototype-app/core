@@ -124,7 +124,9 @@ else if (Array.isArray(value)) n = Number(value[0]) || 0;
 else if (typeof value === 'boolean') n = value ? 1 : 0;
 else n = Number.isFinite(Number(value)) ? Number(value) : 0;
 const shown = n === null ? String(value) : n.toFixed(Math.max(0, Math.min(6, Math.round(Number(params.decimals) || 0))));
-const pattern = String(format ?? '{v}');
+const raw = String(format ?? '{v}');
+// a bare Game Value format word (number, text, time...) means "show the value"
+const pattern = ['number', 'text', 'time', 'fraction', 'percent', 'stars', 'value'].includes(raw.trim().toLowerCase()) ? '{v}' : raw;
 return { text: pattern.includes('{v}') ? pattern.split('{v}').join(shown) : pattern || shown };
 `;
 

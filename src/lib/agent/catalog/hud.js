@@ -32,7 +32,7 @@ export default {
 									maxItems: 60,
 									items: {
 										type: 'object',
-										description: 'one HUD element: kind (text, bar, image, button, timer, list, slider, toggle, dropdown, textfield, panel, crosshair, minimap, progressradial, iconrow, hotbar, keyhint …), text, anchor (top-left / top-center / top-right / middle-left / center / middle-right / bottom-left / bottom-center / bottom-right) + x / y pixel offsets from that corner or edge, w / h in pixels, style {size, weight, font, color, bg, border, radius, pad, align, opacity}, plus the kind\'s own fields (bar: min, max, value, orientation; timer: duration, countDown; image: src = a library image hash; slider: min, max, value; dropdown: options; button: enabled)',
+										description: 'one HUD element: kind (text, bar, image, button, timer, list, slider, toggle, dropdown, textfield, panel, crosshair, minimap, progressradial, iconrow, hotbar, keyhint …), text, anchor (top-left / top-center / top-right / middle-left / center / middle-right / bottom-left / bottom-center / bottom-right) + x / y pixel offsets from that corner or edge, w / h in pixels (text: sized to its text when left out), style {size, weight, font, color, bg, border, radius, pad, align, opacity}, plus the kind\'s own fields (bar: min, max, value, orientation; timer: duration, countDown; image: src = a library image hash; slider: min, max, value; dropdown: options; button: enabled)',
 										properties: {
 											kind: { type: 'string' },
 											text: { type: 'string' },

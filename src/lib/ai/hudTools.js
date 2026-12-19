@@ -24,7 +24,8 @@ import {
 	rowPlacement,
 	hudFrame,
 	planDuplicate,
-	planArrange
+	planArrange,
+	fitTextBox
 } from './hudToolsCore.js';
 import { aiTool } from '../agent/catalog/index.js';
 
@@ -38,6 +39,20 @@ const REG = {
 	heightOf: (/** @type {string} */ kind) => kindDef(kind)?.defaultSize?.h ?? 28
 };
 
+/** gaps-hud-play (G1): a text element with no w / h of its own is sized to its text (never below the kind's default)
+ * @param {any} el the element (label, style, w?, h?) @param {any} spec what the call gave @param {boolean} [grow] only grow */
+function fitText(el, spec, grow = false) {
+	if (el.kind !== 'text' || typeof el.label !== 'string' || !el.label) return;
+	if (spec.w !== undefined && spec.h !== undefined) return;
+	const def = kindDef('text')?.defaultSize ?? { w: 160, h: 28 };
+	const min = { w: grow && finiteNum(el.w) ? el.w : def.w, h: grow && finiteNum(el.h) ? el.h : def.h };
+	const size = el.style?.size ?? kindDef('text')?.styleDefaults?.size ?? 14;
+	const fit = fitTextBox(el.label, size, min);
+	if (spec.w === undefined) el.w = fit.w;
+	if (spec.h === undefined) el.h = fit.h;
+}
+const finiteNum = (/** @type {any} */ v) => typeof v === 'number' && Number.isFinite(v);
+
 /** which HUD document: the scene's, or one attached to a camera object @param {any} args @returns {{key: string} | {error: string}} */
 function docKeyOf(args) {
 	const cam = args?.camera;
@@ -46,6 +61,21 @@ function docKeyOf(args) {
 	const object = get(objectsGroup)?.getObjectByProperty('uuid', cam);
 	if (!object) return { error: 'camera: no object ' + cam.slice(0, 40) };
 	return { key: cam };
+}
+
+/** gaps-hud-play (G1): no camera named and no scene HUD, but exactly one HUD exists (a camera's): that one
+ * @param {any} args @returns {string | null} */
+function onlyOtherHud(args) {
+	if (args?.camera) return null;
+	const keys = Object.keys(get(hudDocs)).filter((k) => hudDocOf(k));
+	return keys.length === 1 ? keys[0] : null;
+}
+
+/** the "no HUD" answer, naming the HUDs there are @returns {string} */
+function noHudHere() {
+	const keys = Object.keys(get(hudDocs)).filter((k) => hudDocOf(k));
+	if (!keys.length) return 'there is no HUD here yet: create_hud first';
+	return 'no HUD for that camera; HUDs here: ' + keys.map((k) => (k === HUD_SCENE_KEY ? 'the scene HUD (leave camera out)' : 'camera ' + k)).join(', ');
 }
 
 /** @param {any} doc @param {any} want id or name @returns {any} */
@@ -107,6 +137,7 @@ function addElements(screen, specs, warnings, out) {
 		warnings.push(...planned.warnings.map((m) => 'elements[' + i + ']: ' + m));
 		/** @type {any} */
 		const el = { id: newElementId(planned.element.kind), ...planned.element };
+		fitText(el, spec);
 		screen.elements.push(el);
 		out.push({ id: el.id, kind: el.kind, ...(el.label ? { text: el.label } : {}), screen: screen.id });
 	}
@@ -205,7 +236,11 @@ function whereItShows(doc, screen, key) {
 async function editHudTool(args) {
 	const where = docKeyOf(args);
 	if ('error' in where) return { error: where.error };
-	if (!hudDocOf(where.key)) return { error: 'there is no HUD here yet: create_hud first' };
+	if (!hudDocOf(where.key)) {
+		const other = onlyOtherHud(args);
+		if (!other) return { error: noHudHere() };
+		where.key = other;
+	}
 	const updates = Array.isArray(args?.updates) ? args.updates : [];
 	const remove = Array.isArray(args?.remove) ? args.remove.map(String) : [];
 	const screensIn = Array.isArray(args?.screens) ? args.screens : [];
@@ -258,6 +293,8 @@ async function editHudTool(args) {
 			}
 			Object.assign(found.element, rest);
 			if (style) found.element.style = { ...(found.element.style ?? {}), ...style };
+			// new words or a bigger font: the box grows to fit them unless this update sets its size
+			if (rest.label !== undefined || style?.size !== undefined) fitText(found.element, fields, true);
 			if (moveTo !== undefined) {
 				const target = findScreen(doc, moveTo);
 				if (!target) return { error: 'updates[' + i + '].screen: no screen "' + String(moveTo).slice(0, 40) + '"' };

@@ -57,6 +57,29 @@ export function anchorOf(raw) {
 	return ANCHOR_ALIASES[k] ?? null;
 }
 
+/** widest box a text element is sized to on its own (px); a longer line wraps inside it */
+export const TEXT_FIT_MAX_W = 960;
+
+/**
+ * gaps-hud-play (G1): a text element sized to its TEXT, so a one-line message is not cut mid-word by the
+ * kind's default 160 x 28 box (HUD text wraps anywhere). A generous average glyph width (0.6 em, bold
+ * included), room for a live number to grow by two digits, never smaller than the kind's default.
+ * @param {string} label @param {any} size the style size (px; default 14) @param {{w: number, h: number}} min
+ * @returns {{w: number, h: number}}
+ */
+export function fitTextBox(label, size, min) {
+	const s = finite(size) && size > 0 ? size : 14;
+	const charW = s * 0.6;
+	const pad = 12;
+	const lines = String(label ?? '').split('\n');
+	const longest = Math.max(0, ...lines.map((l) => l.length + (/\d$/.test(l) ? 2 : 0)));
+	const w = Math.min(TEXT_FIT_MAX_W, Math.max(min.w, Math.ceil(longest * charW + pad)));
+	const perLine = Math.max(1, Math.floor((w - pad) / charW));
+	const rows = lines.reduce((n, l) => n + Math.max(1, Math.ceil(l.length / perLine)), 0);
+	const h = Math.max(min.h, Math.ceil(rows * s * 1.3 + 8));
+	return { w, h };
+}
+
 /**
  * One agent element spec → the fields of a HUD element (no id; the store mints it).
  * @param {any} spec

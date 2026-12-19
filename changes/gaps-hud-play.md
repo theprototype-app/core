@@ -1,0 +1,3 @@
+- **HUD text fits its words**: a text element the AI adds with create_hud, and no width or height of its own, is now sized to its text, so a one-line message is no longer cut mid-word in a small box. Changing the words or the font size with edit_hud grows the box to fit.
+- **edit_hud finds the HUD that is there**: with no camera named and no scene HUD, edit_hud uses the only HUD in the scene, and the answer names the HUDs there are instead of saying there is none.
+- **HUD Text shows the value for a format word**: a HUD Text whose format is a single Game Value word such as "text" or "number" now shows the value, not the word.

@@ -21,7 +21,7 @@ const open = new Map();
 const openedAt = new Map();
 /** set by handsFree.js while hands-free listens: how to speak a text @type {{speak: (text: string) => void} | null} */
 let spoken = null;
-const debug = { sounds: 0, lines: 0, spoken: 0, voiceAnswers: 0, last: /** @type {null | {id: string, text: string}} */ (null) };
+const debug = { sounds: 0, lines: 0, spoken: 0, voiceAnswers: 0, notes: 0, lastNote: '', last: /** @type {null | {id: string, text: string}} */ (null) };
 
 /** handsFree.js: hands-free is listening (a speaker), or off (null) @param {{speak: (text: string) => void} | null} host */
 export function setSpokenAskHost(host) {
@@ -82,6 +82,16 @@ export function announceAsk(ask) {
 	}
 }
 
+/** ai-trust-toast (owner v10): a short note (an answer's toast, "Bypass ended") read out in hands-free; it opens no question,
+ * so a spoken word can press nothing from it @param {string} text */
+export function speakNote(text) {
+	if (!spoken || !text) return;
+	try {
+		spoken.speak(String(text));
+		debug.notes++;
+		debug.lastNote = String(text);
+	} catch {}
+}
 /** hands-free heard `text`: when it is a whole-utterance yes / no for the one open question, press it (true = it was the answer, not a message)
  * @param {string} text @param {number} [heardFrom] when the utterance began (ms, earliest estimate): an ask that went up after it is not answered */
 export function answerBySpeech(text, heardFrom = Infinity) {

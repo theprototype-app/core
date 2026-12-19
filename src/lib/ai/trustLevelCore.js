@@ -100,15 +100,24 @@ export const TRUST_WORDS = {
 		assistantRow: 'Your Assistant'
 	},
 	assistant: { name: 'Assistant' },
-	/** owner mock v7: the short toast after any answer to an AI question (what was chosen, how long), with a link */
+	/** owner mock v7 + v10: the short toast after an answer to an AI question (what was chosen, for whom, how long), with a
+	 * link (not after No). Allow once has none. {who} = the app's name, {action} = what was asked, {scope} = whom it covers */
 	answered: {
-		once: 'Allowed this one time.',
 		session: 'Allowed until you close this tab.',
-		always: 'Always allowed for this action. You can change it in Settings.',
-		everything: 'Allowed everything until you close this tab. It still asks before removing or replacing work.',
-		no: 'Not allowed. Nothing changed.',
+		always: '{who} may always {action}.',
+		everything: 'Allowed everything for {scope} until you close this tab. It still asks before removing or replacing work.',
+		scopeEvery: 'every AI',
+		scopeConnection: 'this connection',
+		no: 'Not allowed: {action}. {who} was told no.',
+		whoAssistant: 'Your Assistant',
+		whoUnknown: 'The AI app',
+		actionUnknown: 'this',
 		link: 'Change in Settings'
 	},
+	/** owner mock v10: when a Bypass ends by itself (a reload ends "Until reload" with no toast) */
+	ended: { hour: 'Bypass ended: the hour is up. AI apps ask again.' },
+	/** owner mock v10: the line under a removing-work question while Allow everything is on ({what} = what is asked) */
+	removingAsk: "{what}. Allow everything doesn't cover removing work.",
 	badge: 'Bypass on',
 	badgeTip: 'An AI may act without asking. Press to change it in Settings ▸ AI.',
 	badgeSwitch: 'Show a badge while Bypass is on'
@@ -245,3 +254,6 @@ export function untilFor(duration, now) {
 
 /** seconds left (null = permanent or this session) @param {number} until @param {number} now */
 export const secondsLeft = (until, now) => (until > 0 ? Math.max(0, Math.round((until - now) / 1000)) : null);
+
+/** fill a TRUST_WORDS template ({who}, {action}, {scope}, {what}) @param {string} t @param {Record<string, string>} v */
+export const fillWords = (t, v) => String(t).replace(/\{(\w+)\}/g, (m, k) => (k in v ? String(v[k]) : m));

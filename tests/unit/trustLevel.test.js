@@ -9,9 +9,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { get } from 'svelte/store';
 import { decide, onceValue, readLevels, readEntries, readAssistantEntry, readSafety, untilFor, TRUST_LEVELS_KEY, TRUST_ASSISTANT_KEY, TRUST_GLOBAL_KEY, readGlobalEntry, TRUST_HOUR_MS, DESTRUCTIVE_TOOLS, ALWAYS_ASK_TOOLS, TRUST_WORDS, SAFETY_ROWS } from '../../src/lib/ai/trustLevelCore.js';
-import { setTrustLevel, trustLevelOf, trustLevels, levelAnswer, setTrustAppResolver, trustLevelResetForTest, setTrustBadgeShown, trustBadgeShown, setTrustSafety, trustSafetyOf, setAssistantLevel, setAssistantSafety, assistantLevelOf, assistantSafetyOf, assistantTrust, stillAskedBySafety, setTrustConnectorBusy, setPerApp, perAppOn, setGlobalLevel, setGlobalSafety, globalLevelOf, globalTrust, trustSafetyFold } from '../../src/lib/ai/trustLevel.js';
+import { setTrustLevel, trustLevelOf, trustLevels, levelAnswer, setTrustAppResolver, trustLevelResetForTest, setTrustBadgeShown, trustBadgeShown, setTrustSafety, trustSafetyOf, setAssistantLevel, setAssistantSafety, assistantLevelOf, assistantSafetyOf, assistantTrust, stillAskedBySafety, setTrustConnectorBusy, setPerApp, perAppOn, setGlobalLevel, setGlobalSafety, globalLevelOf, globalTrust, trustSafetyFold, trustLevelTickForTest } from '../../src/lib/ai/trustLevel.js';
 import { askPerson, answerNewestAsk, personAskDebug } from '../../src/lib/ai/personAsk.js';
 import { trustToastChoice } from '../../src/lib/ai/trustToast.js';
+import { setSpokenAskHost, askVisibleDebug, answerBySpeech } from '../../src/lib/ai/askVisible.js';
 import { safeStorage } from '../../src/lib/safeStorage';
 import { buildSettingsFile, validateSettingsFile, applyImport, isNeverExport, SECTIONS } from '../../src/lib/settings/settingsFile.js';
 import { toastStore } from '../../src/stores/appStore';
@@ -187,7 +188,7 @@ describe('trust level at the ask point (personAsk)', () => {
 		expect(done).toMatchObject({ ok: true, v: 'once' });
 		expect(get(toastStore).some((x) => x && x.id === 'ai-trust-suggest')).toBe(false);
 		const told = get(toastStore).find((x) => x && x.id === 'ai-trust-answered');
-		expect(told.text).toBe(TRUST_WORDS.answered.everything);
+		expect(told.text).toBe('Allowed everything for Claude until you close this tab. It still asks before removing or replacing work.');
 		expect(told.actions.map((a) => a.label)).toEqual([TRUST_WORDS.answered.link]);
 		// the next question of that kind is answered by the level, no toast
 		const asked = personAskDebug().asked;
@@ -338,6 +339,11 @@ describe('Safety rows: per app, stored with the level', () => {
 		expect(sub()).not.toContain('Still asked');
 		setTrustLevel('Claude', 'all', 'session');
 		await askPerson('history', { s: 2 }, q);
+		// owner v10: a removing-work question under Allow everything says so in its own words
+		expect(sub()).toBe("H. Allow everything doesn't cover removing work.");
+		// a credits / pictures row keeps the general line
+		setTrustLevel('Claude', 'bypass', 'session');
+		await askPerson('screenshot', { s: 3 }, { ...q, prompt: 'Look at a picture?' });
 		expect(sub()).toContain(TRUST_WORDS.safety.stillAsked);
 	});
 });
@@ -420,7 +426,7 @@ describe('the in-app Assistant\'s own level', () => {
 		expect(await askPerson('play', { z: 2 }, q)).toMatchObject({ ok: true, v: 'once', allowedBy: 'Allow everything' });
 		expect((await askPerson('history', { z: 3 }, q)).needsConfirm).toBe(true);
 		const t = get(toastStore).filter((x) => x && String(x.id).startsWith('person-ask-')).pop();
-		expect(t.sub).toContain(TRUST_WORDS.safety.stillAsked);
+		expect(t.sub).toBe("U. Allow everything doesn't cover removing work.");
 		// no Allow everything button on the Assistant's own questions (its level is set in Settings only)
 		expect(t.actions.map((a) => a.label)).not.toContain(TRUST_WORDS.everything);
 		setAssistantLevel('bypass', 'session');
@@ -484,8 +490,8 @@ describe('Permissions: one level for every AI (the default, owner change 19 Dec)
 		expect(get(globalTrust)).toMatchObject({ level: 'all', session: true });
 		expect(safeStorage.getItem(TRUST_GLOBAL_KEY)).toBeNull();
 		const t = get(toastStore).find((x) => x && x.id === 'ai-trust-answered');
-		expect(t.text).toBe(TRUST_WORDS.answered.everything);
-		for (const w of Object.values(TRUST_WORDS.answered)) expect(String(w)).not.toMatch(/badge/i);
+		expect(t.text).toBe('Allowed everything for every AI until you close this tab. It still asks before removing or replacing work.');
+		for (const w of [...Object.values(TRUST_WORDS.answered), TRUST_WORDS.ended.hour, TRUST_WORDS.removingAsk]) expect(String(w)).not.toMatch(/badge/i);
 		expect(levelAnswer('self', { tool: 'show' })).toMatchObject({ level: 'all' });
 	});
 	it('1 hour runs out back to Ask; the rows and the switch stay', () => {
@@ -503,19 +509,12 @@ describe('Permissions: one level for every AI (the default, owner change 19 Dec)
 	});
 });
 
-describe('owner mock v7: the answer toast after any answer, Bypass durations', () => {
+describe('owner mock v7: Change in Settings, Bypass durations', () => {
 	const q = (extra = {}) => ({ owner: OWNER, summary: 's', prompt: 'Claude wants to', choices: [{ label: 'Always', value: 'always' }, { label: 'This time', value: 'once' }, { label: 'No', value: 'no', cancel: true }], apply: () => ({ ok: true }), ...extra });
 	const told = () => get(toastStore).find((x) => x && x.id === 'ai-trust-answered');
-	for (const [label, key] of [['This time', 'once'], ['Always', 'always'], ['No', 'no']])
-		it(label + ': "' + TRUST_WORDS.answered[key] + '" with Change in Settings', async () => {
-			await askPerson('play', { k: label }, q());
-			expect(answerNewestAsk(label)).toBe(true);
-			expect(told()?.text).toBe(TRUST_WORDS.answered[key]);
-			expect(told()?.actions.map((a) => a.label)).toEqual([TRUST_WORDS.answered.link]);
-		});
 	it('Change in Settings opens Settings with the Safety fold open', async () => {
 		await askPerson('play', { k: 'fold' }, q());
-		answerNewestAsk('This time');
+		answerNewestAsk('Always');
 		expect(get(trustSafetyFold)).toBe(false);
 		told().actions[0].action();
 		expect(get(trustSafetyFold)).toBe(true);
@@ -529,5 +528,81 @@ describe('owner mock v7: the answer toast after any answer, Bypass durations', (
 		now += TRUST_HOUR_MS + 1;
 		expect(globalLevelOf()).toBe('ask');
 		expect(Object.keys(TRUST_WORDS.durations)).toEqual(['hour', 'session', 'always']);
+	});
+});
+
+describe('owner mock v10: the answer toasts, Bypass ended, spoken', () => {
+	const told = () => get(toastStore).find((x) => x && x.id === 'ai-trust-answered');
+	const qq = (extra = {}) => ({ owner: OWNER, summary: 'open your panels', prompt: 'Let Claude open your panels?', choices: [{ label: 'Always', value: 'always' }, { label: 'This time', value: 'once' }, { label: 'No', value: 'no', cancel: true }], apply: (v) => ({ ok: true, v }), ...extra });
+	const clear = () => toastStore.update((l) => l.filter((x) => !(x && x.id === 'ai-trust-answered')));
+	it('Allow once: no toast; Always: "<app> may always <action>." + link; No: names the action, no link', async () => {
+		clear();
+		await askPerson('press', { a: 1 }, qq());
+		answerNewestAsk('This time');
+		expect(told()).toBeUndefined();
+		await askPerson('press', { a: 2 }, qq());
+		answerNewestAsk('Always');
+		expect(told().text).toBe('Claude may always open your panels.');
+		expect(told().actions.map((a) => a.label)).toEqual([TRUST_WORDS.answered.link]);
+		await askPerson('press', { a: 3 }, qq());
+		answerNewestAsk('No');
+		expect(told().text).toBe('Not allowed: open your panels. Claude was told no.');
+		expect(told().actions ?? []).toEqual([]);
+	});
+	it('Allow everything names its scope: every AI (one level), the app, or this connection (unnamed)', async () => {
+		setPerApp(false);
+		await askPerson('press', { b: 1 }, qq());
+		answerNewestAsk('Allow everything');
+		expect(told().text).toBe('Allowed everything for every AI until you close this tab. It still asks before removing or replacing work.');
+		trustLevelResetForTest(() => now);
+		setPerApp(true);
+		await askPerson('press', { b: 2 }, qq({ owner: 'connector:u1' }));
+		answerNewestAsk('Allow everything');
+		expect(told().text).toBe('Allowed everything for this connection until you close this tab. It still asks before removing or replacing work.');
+	});
+	it('a 1 hour Bypass that runs out says "Bypass ended" once (with the link); Permanent and Until reload never do', async () => {
+		clear();
+		setTrustLevel('Claude', 'bypass', 'hour');
+		setAssistantLevel('bypass', 'session');
+		now += TRUST_HOUR_MS + 1;
+		trustLevelTickForTest();
+		expect(told().text).toBe(TRUST_WORDS.ended.hour);
+		expect(told().actions.map((a) => a.label)).toEqual([TRUST_WORDS.answered.link]);
+		expect(assistantLevelOf()).toBe('bypass');
+		clear();
+		trustLevelTickForTest();
+		expect(told()).toBeUndefined();
+		setTrustLevel('Claude', 'bypass', 'always');
+		now += 10 * TRUST_HOUR_MS;
+		trustLevelTickForTest();
+		expect(told()).toBeUndefined();
+		// COUNTERFACTUAL: the same check sees a global 1 hour Bypass end
+		setGlobalLevel('bypass', 'hour');
+		now += TRUST_HOUR_MS + 1;
+		trustLevelTickForTest();
+		expect(told()?.text).toBe(TRUST_WORDS.ended.hour);
+	});
+	it('hands-free: the answer and ended toasts are read out; voice presses nothing from them', async () => {
+		const said = [];
+		setSpokenAskHost({ speak: (t) => said.push(t) });
+		try {
+			await askPerson('press', { c: 1 }, qq());
+			answerNewestAsk('No');
+			expect(said).toContain('Not allowed: open your panels. Claude was told no.');
+			const open = askVisibleDebug().open.length;
+			expect(answerBySpeech('yes', Date.now() + 1000)).toBe(false);
+			expect(askVisibleDebug().open.length).toBe(open);
+			setTrustLevel('Claude', 'bypass', 'hour');
+			now += TRUST_HOUR_MS + 1;
+			trustLevelTickForTest();
+			expect(said).toContain(TRUST_WORDS.ended.hour);
+		} finally {
+			setSpokenAskHost(null);
+		}
+		// COUNTERFACTUAL: hands-free off, nothing is spoken
+		const before = askVisibleDebug().notes;
+		await askPerson('press', { c: 2 }, qq());
+		answerNewestAsk('No');
+		expect(askVisibleDebug().notes).toBe(before);
 	});
 });

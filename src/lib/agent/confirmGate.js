@@ -317,8 +317,8 @@ export async function gateScenewide(tool, args, change, caller, only) {
 		/** @type {{label: string, action: () => void}[]} */
 		const more = kind
 			? [
-					{ label: 'This session', action: () => { grants.allowForSession(kind, who, conn); ask.grant = 'session'; settle(ask, 'allowed'); answeredToast({ label: 'This session', value: 'session' }); } },
-					...(namedApp(who) ? [{ label: 'Always', action: () => { grants.setAlways(kind, true, who); ask.grant = 'always'; settle(ask, 'allowed'); answeredToast({ label: 'Always', value: 'always' }); } }] : [])
+					{ label: 'This session', action: () => { grants.allowForSession(kind, who, conn); ask.grant = 'session'; settle(ask, 'allowed'); answeredToast({ label: 'This session', value: 'session' }, { owner, app: who, action: ask.summary }); } },
+					...(namedApp(who) ? [{ label: 'Always', action: () => { grants.setAlways(kind, true, who); ask.grant = 'always'; settle(ask, 'allowed'); answeredToast({ label: 'Always', value: 'always' }, { owner, app: who, action: ask.summary }); } }] : [])
 				]
 			: [];
 		// ai-trust-toast: "Allow everything" (this app, this session, then this question allowed)
@@ -329,7 +329,8 @@ export async function gateScenewide(tool, args, change, caller, only) {
 			who + askLine(tool, ask.summary),
 			(allow) => {
 				settle(ask, allow ? 'allowed' : 'denied');
-				answeredToast(allow ? { label: 'Allow', value: 'once' } : { label: 'Deny', value: 'no', cancel: true });
+				// owner v10: Allow (once) has no answer toast; Deny says what was not allowed
+				if (!allow) answeredToast({ label: 'Deny', value: 'no', cancel: true }, { owner, app: who, action: ask.summary });
 			},
 			'Deny',
 			more,

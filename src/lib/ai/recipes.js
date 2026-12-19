@@ -78,9 +78,9 @@ export const RECIPES = [
 			},
 			'the win: w = kit-pickups-allCollected (scene graph) pulses when the last pickup is taken. The flag or exit that ends the level is a pickup with goal: true (c = kit-pickups-collect {goal: true}): it pulses kit-pickups-goalCollected, not kit-pickups-collected, and is not counted among the coins',
 			{
-				call: 'hud',
-				args: { action: 'create', create: { screens: [{ name: 'Coins', showWhile: 'playing', elements: [{ kind: 'text', text: 'Coins: 0', anchor: 'top-left', x: 20, y: 20 }] }] } },
-				note: 'its answer names the text element: elements[0].id is <hud text id> below'
+				call: 'create_hud',
+				args: { screens: [{ name: 'Coins', showWhile: 'playing', elements: [{ kind: 'text', text: 'Coins: 0', anchor: 'top-left', x: 20, y: 20 }] }] },
+				note: 'its answer names the text element: elements[0].id is <hud text id> below (the connector calls this tool hud {action: "create", create: {screens}})'
 			},
 			{ call: 'create_flow_nodes', args: { graph: 'scene', text: code('m = kit-score-mine', 'h = hudtext {element: "<hud text id>", format: "Coins: {v}"}', 'm -> h.value') } },
 			{
@@ -161,9 +161,9 @@ export const RECIPES = [
 		steps: [
 			{ call: 'set_physics', args: { updates: [{ uuid: '<spikes uuid>', sensor: true }] }, note: 'On Enter / On Exit fire only for SENSORS' },
 			{
-				call: 'hud',
-				args: { action: 'create', create: { screens: [{ name: 'Health', showWhile: 'playing', elements: [{ kind: 'bar', anchor: 'top-left', x: 20, y: 20, w: 240, h: 20, min: 0, max: 100, value: 100 }] }] } },
-				note: 'elements[0].id of its answer is <bar id> below'
+				call: 'create_hud',
+				args: { screens: [{ name: 'Health', showWhile: 'playing', elements: [{ kind: 'bar', anchor: 'top-left', x: 20, y: 20, w: 240, h: 20, min: 0, max: 100, value: 100 }] }] },
+				note: 'elements[0].id of its answer is <bar id> below (the connector calls this tool hud {action: "create", create: {screens}})'
 			},
 			{
 				call: 'create_behaviour',

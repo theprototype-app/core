@@ -79,10 +79,11 @@ export function summarizeToolCall(tool, args, result, nameOf = () => '') {
 	if (failed) return 'tried ' + tool.replace(/_/g, ' ') + (tool === 'history' && typeof args?.action === 'string' ? ' ' + args.action.slice(0, 12) : '') + ' — ' + String(result?.error ?? 'it failed').slice(0, 80);
 	switch (tool) {
 		case 'create_objects': {
-			// build-one-call: a whole build (name -> uuid maps)
-			if (result.created && typeof result.created === 'object' && !Array.isArray(result.created)) {
+			// build-one-call: a whole build (name -> uuid maps; a cut answer keeps ids + moreNames only)
+			const built = result.created ?? (result.ids ? { ...result.ids, ...Object.fromEntries((result.moreNames ?? []).map((/** @type {string} */ n) => [n, ''])) } : null);
+			if (built && typeof built === 'object' && !Array.isArray(built)) {
 				const groups = Object.keys(result.groups ?? {});
-				const parts = [count(Object.keys(result.created).length, 'object'), ...(groups.length ? [count(groups.length, 'group')] : []), ...(arr(result.rig).length ? [count(arr(result.rig).length, 'constraint')] : []), ...(result.clip?.clip ? ['clip ' + result.clip.clip] : [])];
+				const parts = [count(Object.keys(built).length, 'object'), ...(groups.length ? [count(groups.length, 'group')] : []), ...(arr(result.rig).length ? [count(arr(result.rig).length, 'constraint')] : []), ...(result.clip?.clip ? ['clip ' + result.clip.clip] : [])];
 				return 'built ' + (groups.length ? groups[groups.length - 1] : 'objects') + ' (' + parts.join(', ') + ')' + (result.stoppedAt ? ', stopped at ' + result.stoppedAt : '');
 			}
 			const made = arr(result.created).filter((r) => r && !r.error);

@@ -340,6 +340,7 @@ async function setPlayCameraTool(args) {
 			if ('error' in flow) return { error: flow.error, ...(out.updated.length ? { applied: out } : {}) };
 			out.playCamera = { ...(plan.controller ?? {}), mode: plan.controller ? plan.controller.camera : 'none', ...(plan.controller ? { movement: plan.controller.mode } : {}) };
 			out.updated.push({ playCamera: true, ok: true });
+			if (plan.warnings) out.warnings = plan.warnings;
 			if (flow.nodeId) out.created = [{ node: flow.nodeId }];
 			notes.push(flow.note);
 		}

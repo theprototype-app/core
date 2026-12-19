@@ -580,3 +580,14 @@ export function heightSplat(positions, b, res, layers) {
 	}
 	return bytes;
 }
+
+/**
+ * A generated pattern or noise MULTIPLIES the material's colour, so on a brown or grey object it comes out near
+ * black: with no colour of the call's own (and no preset to set one), the colour becomes white.
+ * @param {any} args set_material's args as sent @returns {boolean}
+ */
+export function patternNeedsWhite(args) {
+	if (!args || args.color !== undefined || args.preset !== undefined || args.params?.color !== undefined) return false;
+	const albedo = args.maps?.albedo;
+	return args.pattern !== undefined || args.noise !== undefined || !!(albedo && typeof albedo === 'object' && (albedo.pattern !== undefined || albedo.noise !== undefined));
+}

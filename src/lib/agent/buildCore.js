@@ -225,6 +225,7 @@ export async function runBuild(plan, h) {
 		return h.sceneRef(r);
 	};
 	const made = () => ({
+		...(Object.keys(created).length || Object.keys(groupsMade).length ? { ids: { ...created, ...groupsMade } } : {}),
 		...(Object.keys(created).length ? { created: { ...created } } : {}),
 		...(Object.keys(groupsMade).length ? { groups: { ...groupsMade } } : {}),
 		...(rigIds.length ? { rig: [...rigIds] } : {}),
@@ -374,20 +375,50 @@ export async function runBuild(plan, h) {
 	});
 }
 
-/** keep the answer near BUILD_LIMITS.answer bytes: the name-to-uuid maps are cut first (list_scene has every row) @param {any} a */
+/**
+ * {name: uuid} of create_objects rows (a name said twice gets " #2"): the same map the build answer carries.
+ * @param {any[]} rows @returns {Record<string, string>}
+ */
+export function idsOf(rows) {
+	/** @type {Record<string, string>} */
+	const ids = {};
+	for (const r of rows) {
+		if (!r?.uuid) continue;
+		const base = String(r.name ?? r.uuid);
+		let key = base;
+		for (let n = 2; Object.hasOwn(ids, key); n++) key = base + ' #' + n;
+		ids[key] = r.uuid;
+	}
+	return ids;
+}
+
+/**
+ * Keep the answer near BUILD_LIMITS.answer bytes: the `created` / `groups` copies go first (`ids` holds both), then
+ * `ids` is cut and the rest of the NAMES are listed (a name works wherever a uuid goes).
+ * @param {any} a
+ */
 export function fitAnswer(a) {
 	const size = () => JSON.stringify(a).length;
 	if (size() <= BUILD_LIMITS.answer) return a;
-	for (const k of ['created', 'groups']) {
-		const all = Object.entries(a[k] ?? {});
-		let keep = all.length;
-		while (keep > 0 && size() > BUILD_LIMITS.answer) {
-			keep--;
-			a = { ...a, [k]: Object.fromEntries(all.slice(0, keep)), [k + 'More']: all.length - keep };
-		}
-	}
-	if (size() > BUILD_LIMITS.answer && a.skipped) a = { ...a, skipped: a.skipped.slice(0, 10), skippedMore: a.skipped.length - 10 };
-	return { ...a, note: 'The answer was cut to about ' + BUILD_LIMITS.answer + ' bytes: list_scene {name} reads the rest.' };
+	const all = Object.entries(a.ids ?? { ...a.created, ...a.groups });
+	const { created: _created, groups: _groups, ...rest } = a;
+	a = { ...rest, ids: Object.fromEntries(all) };
+	const note = 'The answer was cut to about ' + BUILD_LIMITS.answer + ' bytes: moreNames are made too (a name works as a uuid); list_scene {name} reads the rest.';
+	const room = BUILD_LIMITS.answer - note.length - 20;
+	let keep = all.length;
+	let names = all.length;
+	const build = () => ({
+		...a,
+		ids: Object.fromEntries(all.slice(0, keep)),
+		...(keep < all.length ? { moreNames: all.slice(keep, keep + names).map(([k]) => k) } : {}),
+		...(keep + names < all.length ? { createdMore: all.length - keep - names } : {})
+	});
+	while (keep > 0 && JSON.stringify(build()).length > room) keep--;
+	names = all.length - keep;
+	while (names > 0 && JSON.stringify(build()).length > room) names--;
+	a = build();
+	if (size() > room && a.skipped) a = { ...a, skipped: a.skipped.slice(0, 10), skippedMore: a.skipped.length - 10 };
+	return { ...a, note };
 }
 
 /** the person's one undo step: "AI: build lamp" (the first group no other group of the call holds, else "N objects") @param {BuildPlan} plan */

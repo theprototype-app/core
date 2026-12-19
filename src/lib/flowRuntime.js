@@ -3238,6 +3238,30 @@ function updateDerivedPulses(ctx, fired = scheduledFired) {
  * every peer runs the same pure code against the same replicated inputs and clock. @type {Map<string, boolean>} */
 const scriptEventLevels = new Map();
 
+/** how long after an input pulse a script event still takes that pulse's stamp (a slow tick, a late peer) */
+const SCRIPT_EVENT_ADOPT_S = 2;
+
+/**
+ * gaps-logic-nodes: WHEN a script event output fired. Each peer finds the edge on its own tick, so the tick
+ * time differs from peer to peer, and a shared Set Variable "add" behind it (its request id is node + stamp)
+ * counted once per peer. When a pulse on one of the node's inputs caused the edge (Objectives' last step,
+ * a pickup's take), the event takes that pulse's stamp: a replicated number, the same everywhere (the Delay
+ * rule: a derived stamp). Only a stamp newer than this output's last one and at most a moment old is
+ * taken; an edge that came from a value or from the clock keeps the tick time, as before.
+ * @param {any} node @param {string} key @param {number} time @param {any} ctx @returns {number}
+ */
+function scriptEventMoment(node, key, time, ctx) {
+	if (!ctx?.triggers) return time;
+	let newest = null;
+	for (const edge of edgesInto(edges, node.id)) {
+		const stamp = stampOfSource(edge, ctx, new Set());
+		if (typeof stamp === 'number' && (newest === null || stamp > newest)) newest = stamp;
+	}
+	if (newest === null || newest > time || time - newest > SCRIPT_EVENT_ADOPT_S) return time;
+	const last = ctx.triggers[key]?.lastT;
+	return typeof last === 'number' && newest <= last ? time : newest;
+}
+
 /**
  * 102b-papercuts (scout row 18, "a script cannot fire an event"): a Script node with an output of
  * type `event` fires it when the value its code returns for that output turns true. The pulse is
@@ -3263,7 +3287,7 @@ function updateScriptEvents(time, ctx) {
 			const level = !!handles?.[o.name];
 			const prev = scriptEventLevels.get(key);
 			scriptEventLevels.set(key, level);
-			if (prev === false && level) applyNodeTrigger(key, time, false);
+			if (prev === false && level) applyNodeTrigger(key, scriptEventMoment(node, key, time, ctx), false);
 		}
 	}
 	if (!any && !scriptEventLevels.size) return;

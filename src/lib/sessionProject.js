@@ -25,6 +25,7 @@ import { projectRoot, projectHashSet, projectNameForScene, projectName, shouldAs
 import { currentLevel, levelItems } from './levels';
 import { sceneAssets } from './sceneAssets';
 import { REJOIN_WINDOW_MS } from './rejoin';
+import { sendAsset } from './assetShare';
 
 /** The hashes the open scene stands on: its own file and everything it references. */
 export function sceneHashesNow() {
@@ -106,7 +107,7 @@ function sweepScene() {
 		const have = projectHashSet({ folders: get(explorerFolders), items: get(explorerItems), projectId: act.id });
 		const covered = { has: (/** @type {string} */ h) => q.covered(h) };
 		const plan = sweepPlan({ scene: sceneHashesNow(), have, vouched: hostVouched(), answered: covered, asking: covered, held: (h) => !!itemByHash(h) });
-		for (const hash of plan.copy) await copyIntoProject(hash, root);
+		for (const hash of plan.copy) if (await copyIntoProject(hash, root)) pushToGuests(hash);
 		if (plan.ask.length) askToCopy(act, q, plan.ask);
 	});
 	return sweeping;
@@ -134,7 +135,7 @@ function askToCopy(act, q, hashes) {
 			if (!root) return;
 			const have = projectHashSet({ folders: get(explorerFolders), items: get(explorerItems), projectId: act.id });
 			const scene = sceneHashesNow();
-			for (const h of list) if (scene.has(h) && !have.has(h)) await copyIntoProject(h, root);
+			for (const h of list) if (scene.has(h) && !have.has(h) && (await copyIntoProject(h, root))) pushToGuests(h);
 		});
 	};
 	showToast(
@@ -145,6 +146,12 @@ function askToCopy(act, q, hashes) {
 		],
 		{ keep: true }
 	);
+}
+
+/** A scene file that just joined the project goes to the guests now: its earlier push stopped at the project
+ * scope (assetShare's push check), and the guests' scene is waiting for it. @param {string} hash */
+function pushToGuests(hash) {
+	void sendAsset(hash).catch(() => {});
 }
 
 /** One file, by hash, copied into a project folder (a new record, same bytes). @param {string} hash @param {string} folderId */

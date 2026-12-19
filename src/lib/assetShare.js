@@ -1,8 +1,10 @@
 import { get, writable } from 'svelte/store';
 import { peers, showToast, userdata } from '../stores/appStore';
 import { sharerStamp } from './sharerStamp.js';
-import { neverShared, peerPlacementAllowed } from './sessionProjectCore.js';
-import { openedRecord } from './sessionProjectState';
+import { neverShared, peerPlacementAllowed, inProjectFolder } from './sessionProjectCore.js';
+import { openedRecord, activeProjectId } from './sessionProjectState';
+import { shareScope } from './shareScope';
+import { sessionHost } from './connectionState';
 import {
 	explorerFolders,
 	explorerItems,
@@ -211,6 +213,8 @@ export async function sendAsset(hash) {
 	/** @type {any} */
 	const peer = get(peers);
 	if (!item || !peer) return;
+	// project scope: a push is a send like an answered ask, and goes only where an ask would be answered
+	if (!pushScopeAllows(item.hash)) return;
 	// give it a row BEFORE the bytes travel, so the receiver can file it (see above)
 	await markSharedForScene(hash);
 	const blob = await itemBlob(item.id);
@@ -223,10 +227,33 @@ export async function sendAsset(hash) {
 	for (const [peerId, conn] of conns) {
 		// a pushed file is scene content: it goes only to a peer that can see our scene, asked again
 		// before every slice and whenever the rooms or our privacy change (`recheckSends`)
-		const allow = () => pushAllowed(peerId);
+		const allow = () => pushAllowed(peerId) && pushScopeAllows(item.hash, peerId);
 		if (!(/** @type {any} */ (conn)?.open) || !allow() || runningSends.has(peerId + ' ' + item.hash)) continue;
 		await sendSliced(conn, item, blob, peerId, allow);
 	}
+}
+
+/**
+ * "This project" while we host: the project's records are the only files that travel, pushed or asked for.
+ * A scene can name any hash (a guest may set a sound or the music), so a push is checked like an ask: the hash
+ * must be a project record's, and for one peer the ask's own answer (`setPushScope`: sessionVolumes'
+ * assetAnswerable, which knows the guests and their scenes) must be yes. Other scopes: the room check alone.
+ * @param {string} hash @param {string} [peerId]
+ */
+function pushScopeAllows(hash, peerId) {
+	if (get(shareScope) !== 'thisProject' || get(sessionHost)) return true;
+	const id = activeProjectId();
+	const folders = get(explorerFolders);
+	if (!id || !get(explorerItems).some((i) => i.hash === hash && inProjectFolder(folders, id, i.folderId))) return false;
+	return !peerId || pushScopeFor(peerId, hash);
+}
+
+/** the per-peer half of the project-scope push check (registered by sessionVolumes) @type {(peerId: string, hash: string) => boolean} */
+let pushScopeFor = () => false;
+
+/** @param {(peerId: string, hash: string) => boolean} gate */
+export function setPushScope(gate) {
+	pushScopeFor = gate;
 }
 
 /** May a pushed scene file go to this peer (it stands in our scene, we are not private): registered by

@@ -44,7 +44,7 @@ import { sceneHashesNow, sessionGuestJoined } from './sessionProject';
 // session projects P1: the runtime rides this lazy chunk (Connect's Work in and the suites reach it here)
 export { makeSessionProject, useRememberedProject, workInLibrary, sessionProjectDebug, deactivateSessionProject } from './sessionProject';
 export { setSessionProjectRecord } from './sessionProjectState';
-import { answerAssetRequest, answerAssetThumbRequest, pullVolumeBytes, cancelPull, volumePullRunning, stopSendingTo, recheckSends, takeStoppedByHost } from './assetShare';
+import { answerAssetRequest, answerAssetThumbRequest, pullVolumeBytes, cancelPull, volumePullRunning, stopSendingTo, recheckSends, takeStoppedByHost, setPushScope } from './assetShare';
 import { showChoice } from './confirmDialog';
 import {
 	normalizeShareScope,
@@ -385,6 +385,9 @@ function assetFacts(from, hash, wordsAge = SCENE_WORDS_MS) {
 		inScene: !elsewhere && (sceneHashes().has(hash) || (Date.now() - sceneWords.at < wordsAge && sceneWords.words.has(hash)))
 	};
 }
+
+// "This project": a pushed scene file reaches a peer only when that peer's ask for it would be answered
+setPushScope((peerId, hash) => assetAnswerable(assetFacts(peerId, hash)));
 
 /**
  * A peer asked for a file by its content hash. Knowing a hash is not a permission: the answer is worked

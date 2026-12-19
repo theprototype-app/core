@@ -12,6 +12,8 @@
 //      copies it (the sweep could see it).
 //   2b. The question is frozen: while "song2.txt" is asked about, the scene moves on to song3; Copy into project
 //      copies nothing song2's question did not name; song3 gets its own question (counterfactual: it copies).
+//   2c. Pushes follow the same scope: a file copied into the project reaches G; a scene load whose music names a
+//      Library file outside the project pushes it to nobody.
 //   3. "Files added to a scene: Only people in that scene": a file G dropped into the scene (it lands in the
 //      project) is refused to K in another scene and not listed in K's volume; G in the scene gets it.
 // Run: APP_URL='https://localhost:5482/' npm run e2e -- session-project-checks
@@ -242,6 +244,16 @@ h.run(async () => {
 	await h.eventually(() => h.toastShown(H.page, /The scene now uses "song3\.txt" from your Library/), (x) => x, '…song3 gets a question of its own', 40000);
 	await pressToast(H, 'Copy into project');
 	await h.eventually(() => proj(H), (d) => d.hashes.includes(fx.song3), '…and pressing that one copies it (counterfactual)', 15000);
+
+	// ---- 2c. a scene-load push goes where an ask would be answered, nowhere else ----------------------------
+	const holds = async (p, hash) => (await records(p)).items.some((i) => i.hash === hash);
+	await h.eventually(() => holds(G, fx.tune), (x) => x, 'a file copied into the project reaches G in the scene (pushed after the copy)', 20000);
+	// a scene load whose music names a Library file outside the project (song2: its question copied nothing)
+	await H.page.evaluate((hash) => window.__tp.test.v1.sceneMusic.musicRestore({ hash, name: 'song2.txt', volume: 0.8, playing: false }, true), fx.song2);
+	await G.page.waitForTimeout(4000);
+	h.check(!(await holds(G, fx.song2)), "the load's music push does not send G a Library file outside the project");
+	h.check(!(await holds(K, fx.song2)), '…nor K');
+	h.check(!(await proj(H)).hashes.includes(fx.song2), '…and the project still lacks it');
 
 	// ---- 3. "Only people in that scene" holds under This project --------------------------------------------
 	await H.page.evaluate(() => {

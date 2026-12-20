@@ -17,8 +17,9 @@ const att = (rc) => ({
 	last: '',
 	fps: rc === 0 ? [] : ['x :: red']
 });
+/** @param {string[]} pinned */
 const split = (pinned) => ({
-	of: (w) => (w.startsWith('m') ? 'mac' : 'pc'),
+	of: (/** @type {string} */ w) => (w.startsWith('m') ? 'mac' : 'pc'),
 	pinned: new Set(pinned)
 });
 

@@ -17,6 +17,7 @@ import { sameRoomOrUnknown } from '../peerScenes';
 import { TPPROF_VERSION } from './tpprof.js';
 import { saveDocument, MAX_RECORD_FRAMES } from './recorder.js';
 import { unpackFrames } from './liveWire.js';
+import { sendToPeer } from '../wire/send.js';
 
 /** the bandwidth figure is the bytes of the last BW_WINDOW_MS, JSON-measured */
 const BW_WINDOW_MS = 10000;
@@ -77,7 +78,7 @@ function sendTo(peerId, payload) {
 	const conn = peer?.connections?.[peerId];
 	if (!conn?.open) return false;
 	try {
-		conn.send(payload);
+		sendToPeer(conn, payload);
 		return true;
 	} catch {
 		return false;

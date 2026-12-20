@@ -17,6 +17,7 @@ import { setLatticeChannel, clearLatticeChannels, latticeChannelApplies, lattice
 import { latticeChannelLabel } from './lattice/latticeCore.js'; // 111 deform-motion: the rows' names
 import { normalizePartAddress, partAddressOf, nodeAtAddress, onPartRootLanded } from './partKeys.js'; // 199: a set on an inner node of a re-parsed model carries the node's address
 import { parseNodeChannel, nodeChannel } from './nodeChannel.js'; // 108 clip-keys: `@<node>/rot.x` drives a named node of the root
+import { sendToPeer } from './wire/send.js';
 
 // Authored object animation, v2 (17-E). Each object owns a set of named CLIPS;
 // a clip owns TRACKS (one per transform channel) and a track owns KEYS at
@@ -1323,7 +1324,7 @@ export function sendAnimations(peerId, attempt = 0) {
 		retryUntilOpen(attempt, 20, 500, (n) => sendAnimations(peerId, n));
 		return;
 	}
-	conn.send({ type: 'animations', sets, playback: get(playback) });
+	sendToPeer(conn, { type: 'animations', sets, playback: get(playback) });
 }
 
 // --- undo/redo ---------------------------------------------------------------

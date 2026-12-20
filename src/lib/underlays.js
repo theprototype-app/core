@@ -28,6 +28,7 @@ import { get, writable, derived } from 'svelte/store';
 import { peers, showToast } from '../stores/appStore';
 import { idbGet, idbPut } from './idb';
 import { retryUntilOpen } from './netBackoff.js';
+import { sendToPeer } from './wire/send.js';
 
 /**
  * @typedef {{
@@ -208,7 +209,7 @@ export function sendUnderlays(peerId, attempt = 0) {
 		retryUntilOpen(attempt, 40, 250, (n) => sendUnderlays(peerId, n));
 		return;
 	}
-	for (const u of get(mine)) if (u.shared && u.scene === get(underlayScene)) conn.send({ type: 'underlay', id: u.id, rec: wireRec(u), src: u.src });
+	for (const u of get(mine)) if (u.shared && u.scene === get(underlayScene)) sendToPeer(conn, { type: 'underlay', id: u.id, rec: wireRec(u), src: u.src });
 }
 
 /** a peer's shared row arrived (the owner is the CONNECTION, never a field of the message)

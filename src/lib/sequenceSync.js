@@ -30,6 +30,7 @@ import { adoptSequenceSync } from './sequenceBoot';
 import { isStamped, stampChanges } from './sequenceMerge';
 import { retryUntilOpen } from './netBackoff.js';
 import { mergeSequences, sameContent, applyDelta } from './sequenceMergeJoin'; // boot-diet-195: the lazy half
+import { sendToPeer } from './wire/send.js';
 
 // ---- outbound -------------------------------------------------------------------
 
@@ -61,7 +62,7 @@ export function sendSequences(peerId, tries = 0) {
 	/** @type {Record<string, any>} */
 	const seqs = {};
 	for (const [id, doc] of Object.entries(all)) seqs[id] = normalizeSequence(doc);
-	conn.send({ type: 'seqs', seqs });
+	sendToPeer(conn, { type: 'seqs', seqs });
 }
 
 // ---- inbound --------------------------------------------------------------------

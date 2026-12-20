@@ -8,6 +8,7 @@ import { originWorld } from './objectOrigin';
 import { jointKindOf, jointParamsFor, jointEditPatch, normalizeJointDef, TWO_POINT_KINDS, AXIS_KINDS } from './physicsTuning';
 import { retryUntilOpen } from './netBackoff.js';
 import { heldByOther } from './lockHeld';
+import { sendToPeer } from './wire/send.js';
 
 // Physics joints (P-B): a REPLICATED list of joint definitions between object
 // pairs (the annotations pattern — a joint references two uuids, so it can't
@@ -299,7 +300,7 @@ export function sendJoints(peerId, attempt = 0) {
 		retryUntilOpen(attempt, 20, 500, (n) => sendJoints(peerId, n));
 		return;
 	}
-	conn.send({ type: 'joints', joints: list });
+	sendToPeer(conn, { type: 'joints', joints: list });
 }
 
 // ---- persistence (sessions/.tpscene) ---------------------------------------

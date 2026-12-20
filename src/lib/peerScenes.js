@@ -44,6 +44,7 @@ import { setPrivateSceneProbe, privateOpenInFlight } from './privateHold.js';
 // the resolver below cannot derive from the rows themselves.
 import { sessionHost } from './connectionState';
 import { wireSet } from './wire/registry.js';
+import { sendToPeer } from './wire/send.js';
 
 /** REMOTE peers only, `peerId -> {scene, hash, at, private?}`. An absent peer is one we
  * have not heard from — never "in no scene", which is a different and unknowable thing.
@@ -230,7 +231,7 @@ function pushMyLocksTo(peerId) {
 		// 80a K3 (L5): every object we hold, with its stamp (lockHeld), not the primary selection
 		rows.push(...myLockRows());
 		if (!rows.length) return false;
-		conn.send({ type: 'locked', lockeditems: rows });
+		sendToPeer(conn, { type: 'locked', lockeditems: rows });
 		return true;
 	} catch {
 		return false;

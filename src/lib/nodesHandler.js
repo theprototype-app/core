@@ -21,6 +21,7 @@ import { isViewer } from './objectPermissions';
 import { cleanFlowNode, cleanFlowEdge } from './flowClean.js';
 import { retryUntilOpen } from './netBackoff.js';
 import { sendSeedBeforeNodes } from './sessionSeedSync.js';
+import { sendToPeer } from './wire/send.js';
 
 // Strip runtime-only fields (computed, selected, dragging, __graph) so the node
 // is serializable for peerjs
@@ -423,7 +424,7 @@ export function applyNodeSync(data) {
 	if (!conn?.open) return;
 	lastResyncRequest = now;
 	console.log('Node graph differs from ' + data.peerId + ' -- requesting a snapshot');
-	conn.send({ type: 'getnodes', ask: noteNodesAsked(data.peerId) });
+	sendToPeer(conn, { type: 'getnodes', ask: noteNodesAsked(data.peerId) });
 }
 
 /** @type {any} */
@@ -540,7 +541,7 @@ export function sendNodes(peerId, attempt = 0, re = 0) {
 	if (privateSceneNow() !== null) return;
 	console.log('Sending ' + total + ' nodes+edges across ' + Object.keys(graphs).length + ' graphs to ' + peerId);
 	sendSeedBeforeNodes(conn); // LIB-01 (c): the seed first, so the joiner's first code node rolls what ours rolls
-	conn.send({
+	sendToPeer(conn, {
 		type: 'nodes',
 		graphs,
 		// LIB-01: the library text the instances pin travels beside the graphs (the scene is the
@@ -578,7 +579,7 @@ export function healLibraryFrom(peerId) {
 	const now = Date.now();
 	if (!conn?.open || now - lastLibraryPull < 10000) return false;
 	lastLibraryPull = now;
-	conn.send({ type: 'getnodes', ask: noteNodesAsked(peerId) });
+	sendToPeer(conn, { type: 'getnodes', ask: noteNodesAsked(peerId) });
 	return true;
 }
 

@@ -84,6 +84,7 @@ import * as THREE from 'three';
 import { worldRig } from '../stores/sceneStore';
 import { peers } from '../stores/appStore';
 import { retryUntilOpen } from './netBackoff.js';
+import { sendToPeer } from './wire/send.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const FORWARD = new THREE.Vector3(0, 0, -1);
@@ -405,7 +406,7 @@ export function sendRoomAnchor(peerId, attempt = 0) {
 		retryUntilOpen(attempt, 20, 500, (n) => sendRoomAnchor(peerId, n));
 		return;
 	}
-	conn.send(state);
+	sendToPeer(conn, state);
 }
 
 // NO `handleDisconnected` entry, and that is a decision rather than an omission. The

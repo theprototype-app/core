@@ -37,6 +37,7 @@ import {
 	sharedHudValues,
 	applyHudValues
 } from './hudDocs';
+import { sendToPeer } from './wire/send.js';
 
 /** @param {any} doc */
 function wireDoc(doc) {
@@ -75,7 +76,7 @@ export function sendHuds(peerId, tries = 0) {
 	/** @type {Record<string, any>} */
 	const huds = {};
 	for (const [key, doc] of Object.entries(all)) huds[key] = wireDoc(doc);
-	conn.send({ type: 'huds', huds });
+	sendToPeer(conn, { type: 'huds', huds });
 }
 
 // ---- inbound --------------------------------------------------------------------
@@ -151,7 +152,7 @@ export function sendHudValues(peerId, tries = 0) {
 		retryUntilOpen(tries, 20, 250, (n) => sendHudValues(peerId, n));
 		return;
 	}
-	conn.send({ type: 'hudvalues', values });
+	sendToPeer(conn, { type: 'hudvalues', values });
 }
 
 /** @param {any} data */

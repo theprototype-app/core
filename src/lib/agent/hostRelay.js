@@ -35,6 +35,7 @@ import { registerDebugHook } from '$lib/debugHookRegistry.js';
 import { peerFacts } from '$lib/inviteStore';
 import { cleanListing } from '$lib/wireValidate';
 import { callListing, noteProfileGap, callerListing } from './toolFamilies.js';
+import { sendToPeer } from '../wire/send.js';
 
 /** longest prompt the host will run */
 export const MAX_PROMPT = 500;
@@ -80,7 +81,7 @@ function sendTo(peerId, msg) {
 	note('out ' + msg.type + ' to ' + peerId + (conn?.open ? '' : ' (NO OPEN CONN)') + (msg.error ? ': ' + msg.error : ''));
 	if (!conn || !conn.open) return false;
 	try {
-		conn.send(msg);
+		sendToPeer(conn, msg);
 		return true;
 	} catch {
 		return false;

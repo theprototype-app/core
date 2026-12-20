@@ -49,9 +49,32 @@ describe('the getstate feature', () => {
 
 	test('the sender: one ask in place of exactly the requests the burst sends, in the same order', () => {
 		const burst = body('requestFullState');
-		const sent = [...burst.matchAll(/conn\.send\(\{type: '([a-z]+)'/g)].map((m) => m[1]);
-		expect(sent).toEqual(['getobjects', 'getstate', ...STATE_PULLS]);
+		const sent = [...burst.matchAll(/sendToPeer\(conn, \{type: '([a-z]+)'/g)].map((m) => m[1]);
+		// the burst is the list itself, sent one by one (NET-05): no second hand-kept copy of the order
+		expect(sent).toEqual(['getobjects', 'getstate', 'getnodes']);
+		expect(burst).toContain('for (const type of STATE_PULLS) {');
+		expect(burst).toContain('sendToPeer(conn, {type})');
+		expect(burst.indexOf("sendToPeer(conn, {type: 'getstate'")).toBeLessThan(burst.indexOf('for (const type of STATE_PULLS) {'));
 		expect(burst).toContain("if (peerHas(conn.peer, 'getstate') && myFeatures().includes('getstate')) {");
+	});
+
+	test('the late-join PUSH list is one list: the handshake and the objects reply send its rows, never a document by hand', () => {
+		const a = handler.indexOf('\nconst WORLD_PUSH = Object.freeze([');
+		const list = handler.slice(a, handler.indexOf('\n]);', a));
+		const rows = [...list.matchAll(/\{ name: '([a-z ]+)',( late: true,)?( handshakeOnly: true,)? msgs:/g)].map((m) => m[1] + (m[2] ? ' late' : '') + (m[3] ? ' handshakeOnly' : ''));
+		expect(rows).toEqual(['environment', 'music', 'sound edits', 'scene panels', 'physics', 'transport handshakeOnly', 'patch handshakeOnly', 'looks', 'bake', 'game late', 'kit late', 'kit entities late', 'behaviours late']);
+		// each document is built in the list and nowhere else in the file
+		for (const call of ['environmentState()', 'musicState()', 'scenePhysicsState()', 'transportState()', 'patchState()', 'scenePostStates()', 'gameStatePayload()', 'kitPayload()', 'kitEntityPayloads()', 'behaviourPayloads()'])
+			expect(handler.split(call).length - 1, call).toBe(1);
+		const shake = handler.slice(handler.indexOf('\n\tsendHandshake('), handler.indexOf('\n\tapproveDialBack('));
+		const early = shake.indexOf('if (!holdContent) pushWorldRows(conn, (row) => !row.late)');
+		const asks = shake.indexOf('this.requestFullState(conn');
+		const late = shake.indexOf('if (!holdContent) pushWorldRows(conn, (row) => !!row.late)');
+		expect(early).toBeGreaterThan(0);
+		expect(asks).toBeGreaterThan(early);
+		expect(late).toBeGreaterThan(asks);
+		const reply = handler.slice(handler.indexOf('\nfunction pushWorldState('));
+		expect(reply).toContain('pushWorldRows(conn, (row) => !row.handshakeOnly);');
 	});
 
 	test('the ask itself opens nothing: it is on the floor exactly because every kind it stands for is', () => {
@@ -66,7 +89,7 @@ describe('the getstate feature', () => {
 		const applier = body('getstate');
 		expect(applier).toContain('for (const type of STATE_PULLS)');
 		expect(applier).toContain('dispatch(item);');
-		expect(applier).not.toMatch(/conn\.send|APPLY\[|APPLY\./);
+		expect(applier).not.toMatch(/conn\.send|sendToPeer|APPLY\[|APPLY\./);
 	});
 
 	test('the shape: an ask id like getnodes, nothing else read', () => {

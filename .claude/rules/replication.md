@@ -26,6 +26,7 @@ state. The step-by-step checklist is the `peer-feature` skill.
   cleanup in `handleDisconnected`.**
 - **Key everything by uuid.** Peers assume the same app version (catalogs, builders and modules must run the same
   code); the handshake warns on a mismatch.
+- **A message for ONE peer goes through `sendToPeer(peerIdOrLink, msg)`, never a link's own `send`.** One path keeps the per-link gates and the outbound counters over every reply; `check:link-send` fails on a direct one. It throws what the link throws. (`wire/send.js`; unit `wireSend`)
 - **Reply over the stable `peer.connections[peerId]`, never over the incoming conn.** The incoming one can be a stale
   duplicate from the connect dance. binarypack delivers `Uint8Array` views: slice `byteOffset..byteLength` before
   hashing. (`assetShare.js`)

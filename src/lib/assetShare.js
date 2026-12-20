@@ -30,6 +30,7 @@ import {
 	failTransfer,
 	transfers
 } from './transferLedger';
+import { sendToPeer } from './wire/send.js';
 
 // Shared assets (97): the Explorer library is local, but any file a node USES
 // is shared — bytes travel keyed by content hash, PUSHED once on assign and
@@ -407,7 +408,7 @@ export async function answerAssetRequest(peerId, data, opts = {}) {
 	// one send per file per peer: a repeat of a request already being served adds nothing
 	if (runningSends.has(peerId + ' ' + wanted) || sendQueue.some((j) => j.peerId === peerId && j.item?.hash === wanted)) return;
 	if (sendQueue.filter((j) => j.peerId === peerId).length >= QUEUED_PER_PEER) {
-		conn.send({ type: 'assetmissing', hash: wanted });
+		sendToPeer(conn, { type: 'assetmissing', hash: wanted });
 		return;
 	}
 	const item = itemByHash(data?.hash);
@@ -417,7 +418,7 @@ export async function answerAssetRequest(peerId, data, opts = {}) {
 	// has this" from "the one peer who has it is slow". One tiny message removes the
 	// guess entirely.
 	if (!blob || blob.size > maxSharedBytes(item?.kind)) {
-		conn.send({ type: 'assetmissing', hash: String(data?.hash ?? '') });
+		sendToPeer(conn, { type: 'assetmissing', hash: String(data?.hash ?? '') });
 		return;
 	}
 	// asked again while the read above ran
@@ -528,7 +529,7 @@ export function sendAssetThumb(hash) {
 			for (const [peerId, conn] of Object.entries(peer.connections ?? {})) {
 				if (!(/** @type {any} */ (conn)?.open) || !may(peerId, item.hash)) continue;
 				try {
-					/** @type {any} */ (conn).send({ type: 'assetthumb', hash: item.hash, thumb: item.thumbnail });
+					sendToPeer(conn, { type: 'assetthumb', hash: item.hash, thumb: item.thumbnail });
 				} catch {}
 			}
 		})
@@ -565,7 +566,7 @@ export function answerAssetThumbRequest(peerId, data) {
 	const peer = get(peers);
 	const conn = peer?.connections?.[peerId];
 	if (!conn?.open) return;
-	conn.send({ type: 'assetthumb', hash: item.hash, thumb: item.thumbnail });
+	sendToPeer(conn, { type: 'assetthumb', hash: item.hash, thumb: item.thumbnail });
 }
 
 /** Drop the cached picture for a hash we now hold the FILE for — the real item's own
@@ -676,7 +677,7 @@ function askToStop(peerId, hash) {
 	const conn = /** @type {any} */ (get(peers))?.connections?.[peerId];
 	if (!conn?.open) return;
 	try {
-		conn.send({ type: 'volcancel', hash });
+		sendToPeer(conn, { type: 'volcancel', hash });
 	} catch {}
 }
 /** keep the DataChannel buffer under this before queueing another slice */
@@ -776,14 +777,14 @@ async function sendSliced(conn, item, blob, peerId, allow) {
 			activateTransfer(tx, size);
 			const buffer = await blob.arrayBuffer();
 			check();
-			conn.send({ type: 'assetfile', hash: item.hash, name: item.name, buffer, ...(item.kind === 'video' ? { kind: 'video' } : {}) });
+			sendToPeer(conn, { type: 'assetfile', hash: item.hash, name: item.name, buffer, ...(item.kind === 'video' ? { kind: 'video' } : {}) });
 			finishTransfer(tx);
 			return;
 		}
 		const chunks = Math.ceil(size / CHUNK_BYTES);
 		// 77: `kind` rides along (additive) so a video keeps its kind — a recorded .webm would
 		// otherwise land as audio by its extension — and may use the video size cap
-		conn.send({ type: 'assetstart', hash: item.hash, name: item.name, size, chunks, ...(item.kind === 'video' ? { kind: 'video' } : {}) });
+		sendToPeer(conn, { type: 'assetstart', hash: item.hash, name: item.name, size, chunks, ...(item.kind === 'video' ? { kind: 'video' } : {}) });
 		activateTransfer(tx, size);
 		let sent = 0;
 		for (let seq = 0; seq < chunks; seq++) {
@@ -793,7 +794,7 @@ async function sendSliced(conn, item, blob, peerId, allow) {
 			const slice = blob.slice(seq * CHUNK_BYTES, Math.min(size, (seq + 1) * CHUNK_BYTES));
 			const bytes = await slice.arrayBuffer();
 			check();
-			conn.send({ type: 'assetchunk', hash: item.hash, seq, buffer: bytes });
+			sendToPeer(conn, { type: 'assetchunk', hash: item.hash, seq, buffer: bytes });
 			sent += slice.size;
 			progressTransfer(tx, sent, size);
 		}
@@ -831,7 +832,7 @@ const revokedSends = new Set();
  * @param {any} conn @param {string} hash */
 function tellStopped(conn, hash) {
 	try {
-		conn.send({ type: 'assetmissing', hash, stopped: true });
+		sendToPeer(conn, { type: 'assetmissing', hash, stopped: true });
 	} catch {}
 }
 
@@ -1067,7 +1068,7 @@ function askFor(hash) {
 		size: Number(row?.size) || 0
 	});
 	pullsInFlight.set(hash, { tx, waiting: new Set(open.map(([id]) => id)) });
-	for (const [, conn] of open) /** @type {any} */ (conn).send({ type: 'getasset', hash });
+	for (const [, conn] of open) sendToPeer(conn, { type: 'getasset', hash });
 	return true;
 }
 
@@ -1342,7 +1343,7 @@ export async function pullVolumeBytes(peerId, hash, meta = {}) {
 		volumeSinks.set(h, resolve);
 		volumePulls.set(h, { peer: String(peerId), max: Math.min(MAX_SHARED_BYTES, Number(meta.size) || MAX_SHARED_BYTES) });
 		try {
-			conn.send({ type: 'volget', hash: h });
+			sendToPeer(conn, { type: 'volget', hash: h });
 		} catch {
 			failTransfer(tx, 'send failed');
 			settlePull(h);

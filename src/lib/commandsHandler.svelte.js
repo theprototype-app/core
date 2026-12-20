@@ -67,6 +67,7 @@ import { objectToJSON, slotLayoutOf } from './slotGroups.js'; // 105: one serial
 import { markConstraintsDirty } from './rig/constraintHub.js'; // 102 M7 (the solver loads on first use)
 import { embedRestore } from './embedHook.js'; // embed-followups: a clear takes the scene's embed lists with it
 import { lazyOnce } from './lazyOnce.js';
+import { sendToPeer } from './wire/send.js';
 /** 102b-embed row 16: materialVariants.js (re-exports the core's check), loaded by the first `variants` message */
 const withVariantsCore = lazyOnce(() => import('$lib/materialVariants.js'));
 
@@ -1550,7 +1551,7 @@ export function sendObjects(peerId, element, opts = {}) {
             return;
         }
         // Send amount of objects to be sent and their uuids
-        conn.send({type: 'loading', count: count, uuids: uuidList});
+        sendToPeer(conn, {type: 'loading', count: count, uuids: uuidList});
         // park animated objects at their base pose so the receiver captures the
         // TRUE animation base, not a mid-swing pose (88). The walk below reads
         // every transform synchronously, so restore right after.
@@ -1674,7 +1675,7 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
             // receiver refills it from its pack — packRefs.js carries the measurement (one
             // wall is 7.9 MB as toJSON). ObjectLoader path: the element's matrix is LOCAL,
             // and the receiver adds it under `groupuuid`.
-            conn.send(withObjectRevs({
+            sendToPeer(conn, withObjectRevs({
                 type: 'object',
                 element: stubElementOf(element),
                 groupuuid: element.parent?.uuid,
@@ -1691,7 +1692,7 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
                 // console.log("group uuid: " + groupuuid);
             }
             element.getWorldPosition(test);
-            conn.send({
+            sendToPeer(conn, {
                 type: 'group',
                 name: element.name,
                 uuid: element.uuid,
@@ -1717,7 +1718,7 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
             element.getWorldPosition(test);
             groupuuid = element.parent.uuid
             // Send each object as a JSON object
-            conn.send(withObjectRevs({
+            sendToPeer(conn, withObjectRevs({
                 type: 'object',
                 element: element.toJSON(),
                 groupuuid: groupuuid,
@@ -1735,7 +1736,7 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
             let elementClone = element.clone();
             elementClone.uuid = element.uuid;
             elementClone.children = [];
-            conn.send(withObjectRevs({
+            sendToPeer(conn, withObjectRevs({
                 type: 'object',
                 element: objectToJSON(elementClone),
                 groupuuid: groupuuid,
@@ -1751,7 +1752,7 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
             // the placeholder (~3 KB). The GLTF branch below exported it in a later callback, after the
             // park was restored: the solid's [face, side] array split into a GROUP of primitives and a
             // late joiner got a Group the text runtime never picks up (measured: type Group, no text)
-            conn.send(withObjectRevs({
+            sendToPeer(conn, withObjectRevs({
                 type: 'object',
                 element: element.toJSON(),
                 groupuuid: groupuuid,
@@ -1763,7 +1764,7 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
         } else if ((vectorElement = vectorWireElement(element))) {
             // 64-vector: a vector shape is its RECORD — toJSON, without its triangles when they are
             // heavy (the receiver rebuilds them), where the GLTF route ships every vertex as base64
-            conn.send(withObjectRevs({
+            sendToPeer(conn, withObjectRevs({
                 type: 'object',
                 element: vectorElement,
                 groupuuid: groupuuid,
@@ -1781,7 +1782,7 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
             // ObjectLoader DOES round-trip arrays, geometry.groups and data-URL
             // textures, which is why lights, parent meshes, convert-to-mesh, prefabs
             // and sessions all already use it (see objectActions' note on the rule).
-            conn.send(withObjectRevs({
+            sendToPeer(conn, withObjectRevs({
                 type: 'object',
                 element: serializeMeshWithGroups(element),
                 groupuuid: groupuuid,
@@ -1793,7 +1794,7 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
         } else if (primitiveSyncable(element)) {
             // fix-late-joiners row 1: a pristine primitive as its recipe (see primitiveSyncable); the
             // ObjectLoader path keeps name, visibility, userData and the parametric geometry exactly
-            conn.send(withObjectRevs({
+            sendToPeer(conn, withObjectRevs({
                 type: 'object',
                 element: element.toJSON(),
                 groupuuid: groupuuid,
@@ -1819,7 +1820,7 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
             exporter.parse(
                 element,
                 function (result) {
-                    conn.send(withObjectRevs({
+                    sendToPeer(conn, withObjectRevs({
                         type: 'object',
                         element: result,
                         uuids: [element.uuid],

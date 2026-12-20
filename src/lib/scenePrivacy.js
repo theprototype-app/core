@@ -36,6 +36,7 @@ import { showChoice } from './confirmDialog';
 import { nameOf } from './lockControl';
 import { guardSceneReplace, travelToPeerScene } from './sceneOpenGuard';
 import { sessionHost } from './connectionState';
+import { sendToPeer } from './wire/send.js';
 
 /** How many peers are actually here — `openedPeers`, never `userdata.length` (the roster is
  * populated at DIAL time, the documented trap). @returns {number} */
@@ -101,7 +102,7 @@ function sendTo(peerId, payload) {
 		const peer = get(peers);
 		const conn = peer?.connections?.[peerId];
 		if (!conn?.open || !peer?.peer?.id) return false;
-		conn.send({ ...payload, peerId: peer.peer.id });
+		sendToPeer(conn, { ...payload, peerId: peer.peer.id });
 		return true;
 	} catch {
 		return false;

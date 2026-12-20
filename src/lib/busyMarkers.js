@@ -13,6 +13,7 @@ import { isAgentPinned, remoteAgentOf } from './agentLocks.js';
 import { isAgentSession, isAgentPeer } from './inviteStore';
 import { together3On } from './ai/together3.js';
 import { announce } from './a11y/announce.js';
+import { sendToPeer } from './wire/send.js';
 import {
 	createBusyTable,
 	markBusy,
@@ -88,7 +89,7 @@ function sendSoon() {
 export function sendBusyTo(conn) {
 	if (!together3On() || !table.mine.size) return;
 	try {
-		conn.send(busyMessage());
+		sendToPeer(conn, busyMessage());
 	} catch {}
 }
 
@@ -276,7 +277,7 @@ export function dismissBusy(uuid) {
 		// plan 90 A9: hidden here until that peer drops the row (its next whole set does not bring it back)
 		hushPeerMarker(table, a.peer, uuid);
 		try {
-			get(peers)?.connections?.[a.peer]?.send?.({ type: 'busy', cancel: uuid });
+			sendToPeer(a.peer, { type: 'busy', cancel: uuid });
 		} catch {}
 	}
 	changed();

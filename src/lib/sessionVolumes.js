@@ -75,6 +75,7 @@ import {
 	SAVE_FACTS,
 	saveAckFacts
 } from './sessionVolumeCore';
+import { sendToPeer } from './wire/send.js';
 
 /** how many thumbnails ride one `volthumbs` message */
 const THUMBS_PER_MESSAGE = 24;
@@ -101,7 +102,7 @@ function sendTo(peerId, msg) {
 	if (!conn?.open) conn = handshakeConns.get(peerId);
 	if (!conn?.open) return false;
 	try {
-		conn.send(msg);
+		sendToPeer(conn, msg);
 		return true;
 	} catch {
 		return false;

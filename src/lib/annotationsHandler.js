@@ -27,6 +27,7 @@ import { isSafeCssValue } from './loadGuardCore.js';
 import { retryUntilOpen } from './netBackoff.js';
 import { applyInfoPointFields } from './infoPoints.js'; // 102b-play: info points for visitors (a leaf)
 import { normalizeNoteMarks } from './noteMarks.js'; // ai-marks: a note's drawing (a leaf)
+import { sendToPeer } from './wire/send.js';
 
 // Synced note pins on objects. Offsets are object-local so pins follow their
 // object; one note per pin. Replication mirrors the flow-graph pattern:
@@ -460,7 +461,7 @@ export function sendAnnotations(peerId, attempt = 0) {
 		retryUntilOpen(attempt, 20, 500, (n) => sendAnnotations(peerId, n));
 		return;
 	}
-	conn.send({ type: 'annotations', annotations: list });
+	sendToPeer(conn, { type: 'annotations', annotations: list });
 }
 
 /**

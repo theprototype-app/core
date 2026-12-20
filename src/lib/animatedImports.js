@@ -13,6 +13,7 @@ import { normalizeLayerFields, layersOf, poseLayers, stopLayers } from './tpanim
 import { markLatticesDirty } from './lattice/latticeMark.js'; // 111 deform
 import { setReparsedRootTest, partRootLanded } from './partKeys.js'; // 199: authored sets on a re-parsed model's inner nodes
 import { registerParkHook } from './parkHooks.js'; // gaps-play-4: a playing parts clip is parked at rest for every send/save
+import { sendToPeer } from './wire/send.js';
 
 // Animated imports (GLTF/GLB and, since 17-D2, FBX). Rigs cannot survive the
 // per-node GLTF sync (bones are children and the exporter round-trip is lossy),
@@ -1494,7 +1495,7 @@ export async function applyObjectFile(data, opts = {}) {
  */
 export function sendAnimatedImport(conn, root, opts = {}) {
 	const state = get(animatedObjects)[root.uuid];
-	conn.send({
+	sendToPeer(conn, {
 		type: 'objectfile',
 		...(opts.override ? { override: true } : {}),
 		...(opts.replace ? { replace: true } : {}),

@@ -89,7 +89,7 @@ describe('a library share obeys the per-peer rules', () => {
 });
 
 test('the join handshake names the library only when the scene is shared', () => {
-	const line = peerSrc.split('\n').find((l) => l.includes("type: 'modules'") && l.includes('conn.send'));
+	const line = peerSrc.split('\n').find((l) => l.includes("type: 'modules'") && l.includes('sendToPeer(conn'));
 	expect(line).toBeTruthy();
 	expect(line).toContain('...(hostsPrivate ? {} : { libraryDigest: myLibraryDigest() })');
 	expect(/** @type {string} */ (line).replace('{ libraryDigest: myLibraryDigest() }', '')).not.toContain('libraryDigest');

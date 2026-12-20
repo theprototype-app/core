@@ -160,7 +160,7 @@ const INLINE_TYPES = /** @type {Record<string, 'png' | 'jpg' | 'webp'>} */ ({ pn
 const ASSET_REF = /^assets\/[0-9a-f]{64}\.[a-z0-9]{2,4}$/;
 // a browser drops tabs and line ends inside a URL, reads `\` as `/` and skips leading spaces and controls
 const URL_START = /^[\s\u0000-\u001f]*(?:[a-z][a-z0-9+.-]{1,15}:\/\/|\/\/|(?:data|javascript|vbscript|blob|file|mailto|about|ws|wss|http|https|ftp):)/i;
-const URL_INSIDE = /(?:^|[^a-z0-9])(?:[a-z][a-z0-9+.-]{1,15}:)?\/\/|(?:^|[^a-z0-9])(?:javascript|vbscript):|(?:^|[^a-z0-9])data:[a-z]{1,20}\/|url\(/i;
+const URL_INSIDE = /(?:^|[^a-z0-9])(?:[a-z][a-z0-9+.-]{1,15}:)?\/\/|(?:^|[^a-z0-9])(?:javascript|vbscript|https?|wss?|ftp):|(?:^|[^a-z0-9])data:[a-z]{1,20}\/|url\(/i;
 const LINK = 'a link or a data: URL (only files inside the kit and small inline pictures may be referenced)';
 
 /** @param {string} value @returns {string} '' when the value is a small inline picture whose first bytes are its type */
@@ -209,7 +209,11 @@ const HIDDEN_CHARS_G = new RegExp(HIDDEN_CHARS.source, 'g');
 /** @param {unknown} s */
 export const hasHiddenChars = (s) => typeof s === 'string' && HIDDEN_CHARS.test(s);
 /** @param {unknown} s the text without bidi, zero-width and control characters (pack time) */
-export const stripHiddenChars = (s) => String(s ?? '').replace(HIDDEN_CHARS_G, '');
+export const stripHiddenChars = (s) => plainText(s).replace(HIDDEN_CHARS_G, '');
+/** Text from a value that came out of a file: a string or a number, never an object's own idea of its text. @param {any} v */
+function plainText(v) {
+	return typeof v === 'string' ? v : typeof v === 'number' || typeof v === 'boolean' ? String(v) : '';
+}
 
 /**
  * THE LICENCE MATRIX: may an asset under `asset` travel in a kit under `kit`?
@@ -222,7 +226,7 @@ export const stripHiddenChars = (s) => String(s ?? '').replace(HIDDEN_CHARS_G, '
 export function licenseVerdict(asset, kit) {
 	if (!LICENSES.includes(/** @type {any} */ (kit))) return 'block';
 	if (asset === undefined || asset === null || asset === '') return 'ask';
-	const a = String(asset).trim().toUpperCase().replace(/[\s_]+/g, '-');
+	const a = plainText(asset).trim().toUpperCase().replace(/[\s_]+/g, '-');
 	if (a === 'CC0' || a === 'CC0-1.0' || a === 'PUBLIC-DOMAIN') return 'ok';
 	if ((a === 'CC-BY' || a === 'CC-BY-4.0') && kit === 'CC-BY-4.0') return 'credit';
 	return 'block';
@@ -234,7 +238,7 @@ export function creditLines(assets, kit) {
 	const out = [];
 	for (const a of assets ?? []) {
 		if (licenseVerdict(a?.license, kit) !== 'credit') continue;
-		const line = `${stripHiddenChars(a.source || 'asset ' + String(a.hash).slice(0, 8)).slice(0, 280)} (CC-BY-4.0)`;
+		const line = `${stripHiddenChars(a.source || 'asset ' + plainText(a.hash).slice(0, 8)).slice(0, 280)} (CC-BY-4.0)`;
 		if (!out.includes(line)) out.push(line);
 	}
 	return out;
@@ -519,11 +523,27 @@ function opusSamples(toc, second) {
 	return Math.min(5760, frame * count);
 }
 
+let oggTable = /** @type {Uint32Array | null} */ (null);
+/** The checksum of one Ogg page (its own four checksum bytes read as zero). @param {Uint8Array} b @param {number} from @param {number} to */
+function oggCrc(b, from, to) {
+	if (!oggTable) {
+		oggTable = new Uint32Array(256);
+		for (let n = 0; n < 256; n++) {
+			let c = n << 24;
+			for (let k = 0; k < 8; k++) c = c & 0x80000000 ? (c << 1) ^ 0x04c11db7 : c << 1;
+			oggTable[n] = c >>> 0;
+		}
+	}
+	let c = 0;
+	for (let i = from; i < to; i++) c = ((c << 8) ^ oggTable[((c >>> 24) ^ (i >= from + 22 && i < from + 26 ? 0 : b[i])) & 0xff]) >>> 0;
+	return c;
+}
+
 /**
- * Seconds of an Ogg Vorbis / Opus file, read from its pages without decoding: one stream, pages back
- * to back from the first byte to the last, positions that never go back and a last page that states
+ * Seconds of an Ogg Vorbis / Opus file, read from its pages without decoding: one stream, whole pages in
+ * order from the first byte to the last, positions that never go back and a last page that states
  * one. The stated position is not trusted alone: packets are counted too (an Opus packet states its
- * own length; a Vorbis packet is counted as half of its longest block), and the larger reading wins.
+ * own length; a Vorbis packet is counted as the most it can give), and the larger reading wins.
  * @param {Uint8Array} b @returns {number | null} null = not this type, or not a file this can measure
  */
 function oggSeconds(b) {
@@ -538,8 +558,8 @@ function oggSeconds(b) {
 		rate = dv.getUint32(head + 12, true);
 		const exp = b[head + 28] >> 4;
 		if (exp < 6 || exp > 13) return null;
-		// a packet gives at most half of the long block; half of that again, as most music mixes block sizes
-		perPacket = (1 << exp) / 4;
+		// a packet gives at most half of the long block
+		perPacket = (1 << exp) / 2;
 	}
 	if (rate < 8000 || rate > 192000) return null;
 	const serial = dv.getUint32(14, true);
@@ -548,11 +568,17 @@ function oggSeconds(b) {
 	let samples = 0;
 	let packets = 0;
 	let open = false;
-	for (let p = 0; p < b.length; ) {
+	let seq = dv.getUint32(18, true);
+	for (let p = 0; p < b.length; seq = (seq + 1) >>> 0) {
 		if (p + 27 > b.length || !starts(b, 'OggS', p) || b[p + 4] !== 0 || dv.getUint32(p + 14, true) !== serial) return null;
+		// a page a decoder would drop (out of order, a wrong flag, a wrong checksum) is not counted around: the file is refused
+		if (dv.getUint32(p + 18, true) !== seq || ((b[p + 5] & 1) === 1) !== open) return null;
 		const segs = b[p + 26];
 		let q = p + 27 + segs;
 		if (q > b.length) return null;
+		let end = q;
+		for (let i = 0; i < segs; i++) end += b[p + 27 + i];
+		if (end > b.length || oggCrc(b, p, end) !== dv.getUint32(p + 22, true)) return null;
 		const lo = dv.getUint32(p + 6, true);
 		const hi = dv.getUint32(p + 10, true);
 		lastSet = !(lo === 0xffffffff && hi === 0xffffffff);
@@ -563,6 +589,8 @@ function oggSeconds(b) {
 		}
 		for (let i = 0; i < segs; i++) {
 			const n = b[p + 27 + i];
+			// an empty packet is a lost one: a decoder fills it in
+			if (!open && n === 0) samples += opus ? 5760 : perPacket;
 			if (!open && n > 0) {
 				packets++;
 				if (opus) samples += packets > 2 ? opusSamples(b[q] ?? 0, n > 1 ? (b[q + 1] ?? 0) : 0) : 0;
@@ -593,6 +621,8 @@ const MP3_KBPS = [
 function mp3Seconds(b) {
 	let p = 0;
 	if (starts(b, 'ID3') && b.length > 10) p = 10 + ((b[6] & 0x7f) << 21) + ((b[7] & 0x7f) << 14) + ((b[8] & 0x7f) << 7) + (b[9] & 0x7f);
+	// the sound starts here: a file that only holds a frame somewhere is another type with a .mp3 name
+	if (p + 4 > b.length || b[p] !== 0xff || (b[p + 1] & 0xe0) !== 0xe0 || ((b[p + 1] >> 3) & 3) === 1 || ((b[p + 1] >> 1) & 3) === 0 || b[p + 2] >> 4 === 15 || ((b[p + 2] >> 2) & 3) === 3) return null;
 	let seconds = 0;
 	let frames = 0;
 	while (p + 4 <= b.length) {
@@ -637,6 +667,8 @@ function wavSeconds(b) {
 			const frame = channels * Math.ceil(bits / 8);
 			if (!(tag === 1 || tag === 3 || tag === 0xfffe) || channels < 1 || channels > 8 || rate < 8000 || rate > 192000 || bits < 8 || bits > 64) return null;
 			if (dv.getUint16(p + 20, true) !== frame) return null;
+			// one description only: a second one could be the one a decoder goes by
+			for (let q = p + 8 + size + (size & 1); q + 8 <= b.length; q += 8 + dv.getUint32(q + 4, true) + (dv.getUint32(q + 4, true) & 1)) if (starts(b, 'fmt ', q)) return null;
 			// the whole file as sound: no later chunk size can make it longer than this
 			return b.length / (rate * frame);
 		}
@@ -702,8 +734,14 @@ export function assetProblem(ext, b) {
 		if (n('accessors') > LIMITS.glbAccessors || n('bufferViews') > LIMITS.glbBufferViews || n('textures') > LIMITS.glbTextures || n('images') > LIMITS.glbTextures) return 'a model with more nodes, meshes, materials or animations than a kit allows';
 		// no `uri` anywhere, extensions included: the model is whole in this one file
 		let outside = false;
-		const walked = walkJson(g.json, () => {}, (k) => void (outside ||= k === 'uri'));
+		let packed = false;
+		const walked = walkJson(g.json, () => {}, (k) => {
+			outside ||= k === 'uri';
+			packed ||= k === 'EXT_meshopt_compression' || k === 'KHR_draco_mesh_compression';
+		});
 		if (outside) return 'a model that points at a file outside itself';
+		// its real size is known only after a decoder ran
+		if (packed) return 'a model with compressed geometry (Draco or Meshopt), which kits do not accept';
 		if (walked) return 'a .glb whose scene description cannot be read';
 		if (n('buffers') > 1) return 'a model that points at a file outside itself';
 		const size = g.bin ? g.bin.length : 0;
@@ -719,7 +757,7 @@ export function assetProblem(ext, b) {
 			if (a.sparse !== undefined && (!isObj(a.sparse) || !whole(a.sparse.count) || a.sparse.count > a.count || !viewOf(a.sparse.indices?.bufferView) || !viewOf(a.sparse.values?.bufferView))) return 'a model whose data is not inside the file';
 		}
 		for (const img of g.json.images ?? []) {
-			const type = GLB_IMAGE_TYPES[String(img?.mimeType)];
+			const type = GLB_IMAGE_TYPES[plainText(img?.mimeType)];
 			const view = viewOf(img?.bufferView);
 			if (!type || !view || !g.bin) return 'a model with a picture kits do not accept';
 			const why = assetProblem(type, g.bin.subarray(view.byteOffset ?? 0, (view.byteOffset ?? 0) + view.byteLength));
@@ -1011,7 +1049,7 @@ export async function validateBundle(files) {
 			if (m.kind === 'scene') {
 				const mods = Array.isArray(s.modules) ? s.modules : s.modules === undefined ? [] : null;
 				const want = needs.modules.map((/** @type {any} */ r) => r.id).sort();
-				const got = mods ? mods.map((/** @type {any} */ r) => (typeof r === 'string' ? r : isObj(r) ? String(r.id) : '')).sort() : null;
+				const got = mods ? mods.map((/** @type {any} */ r) => (typeof r === 'string' ? r : isObj(r) ? plainText(r.id) : '')).sort() : null;
 				if (!got || !sameJson(got, want)) bad('scene.modules', scenePath, "The scene's module list must be exactly the official modules the kit says it needs.");
 			}
 			checkTree(s, scenePath);
@@ -1095,7 +1133,7 @@ export function summarize(manifest) {
 		objects: Number.isInteger(c.objects) && c.objects > 0 ? c.objects : 0,
 		assets: list(c.assets).length,
 		bytes: list(c.assets).reduce((/** @type {number} */ n, /** @type {any} */ a) => n + (Number.isInteger(a?.bytes) && a.bytes > 0 ? a.bytes : 0), 0),
-		needs: list(manifest?.needs?.modules).filter((/** @type {any} */ r) => isObj(r) && typeof r.id === 'string').map((/** @type {any} */ r) => ({ id: r.id, version: String(r.version ?? '') }))
+		needs: list(manifest?.needs?.modules).filter((/** @type {any} */ r) => isObj(r) && typeof r.id === 'string').map((/** @type {any} */ r) => ({ id: r.id, version: plainText(r.version) }))
 	};
 }
 
@@ -1103,24 +1141,25 @@ export function summarize(manifest) {
 
 // Every repeat in these patterns is bounded and no two open repeats sit side by side: the scan reads
 // text an author controls, so no input may make a pattern slow. The longest hit is under 2,000
-// characters (scanText's windows overlap by more).
+// characters (scanText's windows overlap by more). A hit is only ever shown by its first characters,
+// so a pattern stops at 64 of a key's body: enough to know it, cheap to look for.
 const NB = '(?<![A-Za-z0-9])';
-const TOKEN = '[A-Za-z0-9._~+/=-]{12,512}';
+const TOKEN = '[A-Za-z0-9._~+/=-]{12,64}';
 /** @type {{rule: string, severity: 'block' | 'warn', re: RegExp, keep?: number}[]} */
 export const SCAN_RULES = [
-	{ rule: 'key.provider', severity: 'block', re: new RegExp(NB + '(?:sk-ant-[A-Za-z0-9_-]{20,512}|sk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{32,512}|[sr]k_live_[A-Za-z0-9]{16,512}|whsec_[A-Za-z0-9]{24,512}|AIza[0-9A-Za-z_-]{35}|hf_[A-Za-z0-9]{30,512}|xai-[A-Za-z0-9]{40,512}|r8_[A-Za-z0-9]{30,512}|gsk_[A-Za-z0-9]{40,512}|pplx-[A-Za-z0-9]{32,512}|SG\\.[A-Za-z0-9_-]{16,128}\\.[A-Za-z0-9_-]{16,128})', 'g') },
-	{ rule: 'key.cloud', severity: 'block', re: new RegExp(NB + '(?:A[KS]IA[0-9A-Z]{16}(?![A-Za-z0-9])|ya29\\.[A-Za-z0-9_-]{30,512}|dop_v1_[a-f0-9]{40,512}|GOCSPX-[A-Za-z0-9_-]{20,512}|aws_secret_access_key["\']?\\s{0,8}[:=]\\s{0,8}["\'`]?[A-Za-z0-9/+=]{40}|AccountKey=[A-Za-z0-9+/=]{40,512})', 'gi') },
-	{ rule: 'key.sourcehost', severity: 'block', re: new RegExp(NB + '(?:gh[pousr]_[A-Za-z0-9]{36,512}|github_pat_[A-Za-z0-9_]{40,512}|glpat-[A-Za-z0-9_-]{20,512}|npm_[A-Za-z0-9]{36})', 'g') },
-	{ rule: 'key.chat', severity: 'block', re: new RegExp(NB + '(?:xox[abceprs]-[A-Za-z0-9-]{10,512}|xapp-[A-Za-z0-9-]{10,512}|[MNO][A-Za-z\\d_-]{23,25}\\.[\\w-]{6}\\.[\\w-]{27,512}|\\d{8,10}:AA[A-Za-z0-9_-]{33})|hooks\\.slack\\.com\\/services\\/[A-Za-z0-9/]{20,512}|discord(?:app)?\\.com\\/api\\/webhooks\\/\\d{1,25}\\/[\\w-]{20,512}', 'g') },
+	{ rule: 'key.provider', severity: 'block', re: new RegExp(NB + '(?:sk-ant-[A-Za-z0-9_-]{20,64}|sk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{32,64}|[sr]k_live_[A-Za-z0-9]{16,64}|whsec_[A-Za-z0-9]{24,64}|AIza[0-9A-Za-z_-]{35}|hf_[A-Za-z0-9]{30,64}|xai-[A-Za-z0-9]{40,64}|r8_[A-Za-z0-9]{30,64}|gsk_[A-Za-z0-9]{40,64}|pplx-[A-Za-z0-9]{32,64}|SG\\.[A-Za-z0-9_-]{16,128}\\.[A-Za-z0-9_-]{16,128})', 'g') },
+	{ rule: 'key.cloud', severity: 'block', re: new RegExp(NB + '(?:A[KS]IA[0-9A-Z]{16}(?![A-Za-z0-9])|ya29\\.[A-Za-z0-9_-]{30,64}|dop_v1_[a-f0-9]{40,64}|GOCSPX-[A-Za-z0-9_-]{20,64}|aws_secret_access_key["\']?\\s{0,8}[:=]\\s{0,8}["\'`]?[A-Za-z0-9/+=]{40}|AccountKey=[A-Za-z0-9+/=]{40,64})', 'gi') },
+	{ rule: 'key.sourcehost', severity: 'block', re: new RegExp(NB + '(?:gh[pousr]_[A-Za-z0-9]{36,64}|github_pat_[A-Za-z0-9_]{40,64}|glpat-[A-Za-z0-9_-]{20,64}|npm_[A-Za-z0-9]{36})', 'g') },
+	{ rule: 'key.chat', severity: 'block', re: new RegExp(NB + '(?:xox[abceprs]-[A-Za-z0-9-]{10,64}|xapp-[A-Za-z0-9-]{10,64}|[MNO][A-Za-z\\d_-]{23,25}\\.[\\w-]{6}\\.[\\w-]{27,64}|\\d{8,10}:AA[A-Za-z0-9_-]{33})|hooks\\.slack\\.com\\/services\\/[A-Za-z0-9/]{20,64}|discord(?:app)?\\.com\\/api\\/webhooks\\/\\d{1,25}\\/[\\w-]{20,64}', 'g') },
 	{ rule: 'key.pem', severity: 'block', re: /-----BEGIN [A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?-----/g },
-	{ rule: 'key.jwt', severity: 'block', re: new RegExp(NB + 'eyJ[A-Za-z0-9_-]{8,512}\\.eyJ[A-Za-z0-9_-]{8,512}\\.[A-Za-z0-9_-]{8,512}', 'g') },
+	{ rule: 'key.jwt', severity: 'block', re: new RegExp(NB + 'eyJ[A-Za-z0-9_-]{8,64}\\.eyJ[A-Za-z0-9_-]{8,64}\\.[A-Za-z0-9_-]{8,64}', 'g') },
 	{ rule: 'key.bearer', severity: 'block', re: new RegExp('Authorization["\']?\\s{0,8}[:=,]\\s{0,8}(?:["\'`]\\s{0,8})?Bearer\\s{1,8}' + TOKEN + '|X-Api-Key["\']?\\s{0,8}[:=,]\\s{0,8}["\'`]?' + TOKEN, 'gi') },
 	{ rule: 'url.password', severity: 'block', re: /\b[a-z][a-z0-9+.-]{1,15}:\/\/[^\s/:@"'`]{0,80}:[^\s/@"'`]{1,80}@[^\s"'`]/gi },
-	{ rule: 'app.invite', severity: 'block', re: /[?&#]invite=[A-Za-z0-9._~-]{6,512}/g },
-	{ rule: 'app.session', severity: 'block', keep: 3, re: /theprototype\.app[^\s"'`]{0,200}[?&#]s=[A-Za-z0-9._~-]{4,512}|[?&#]s=[A-Za-z0-9._~-]{8,512}&/g },
-	{ rule: 'app.rejoin', severity: 'block', re: /\brejoin(?:Ticket|_ticket|-ticket)?["']?\s{0,8}[:=]\s{0,8}["'`]?[A-Za-z0-9._~-]{16,512}/gi },
+	{ rule: 'app.invite', severity: 'block', re: /[?&#]invite=[A-Za-z0-9._~-]{6,64}/g },
+	{ rule: 'app.session', severity: 'block', keep: 3, re: /theprototype\.app[^\s"'`]{0,200}[?&#]s=[A-Za-z0-9._~-]{4,64}|[?&#]s=[A-Za-z0-9._~-]{8,64}&/g },
+	{ rule: 'app.rejoin', severity: 'block', re: /\brejoin(?:Ticket|_ticket|-ticket)?["']?\s{0,8}[:=]\s{0,8}["'`]?[A-Za-z0-9._~-]{16,64}/gi },
 	{ rule: 'pii.password', severity: 'warn', re: /(?<![A-Za-z0-9])(?:password|passwd|pwd)["']?\s{0,3}[:=]\s{0,3}["'`][^"'`\s]{6,80}["'`]|[;?&](?:password|passwd|pwd)=[^\s&;"'`]{6,80}/gi },
-	{ rule: 'pii.email', severity: 'warn', re: /\b[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){0,4}\.[A-Za-z]{2,24}\b/g },
+	{ rule: 'pii.email', severity: 'warn', re: /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){0,4}\.[A-Za-z]{2,24}\b/g },
 	{ rule: 'pii.phone', severity: 'warn', re: /(?<![\w.+-])\+?\d{1,3}[ -]?\(?\d{2,4}\)?[ -]\d{3,4}[ -]\d{3,4}(?![\w-])/g },
 	{ rule: 'pii.homepath', severity: 'warn', re: /(?:\/(?:Users|home)\/|[A-Za-z]:\\(?:Users|Documents and Settings)\\)[^\s/\\"'`:]{1,40}/g },
 	{ rule: 'pii.network', severity: 'warn', re: /(?<![\d.])(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01])|169\.254)\.\d{1,3}\.\d{1,3}(?![\d.])|\bfe80:[0-9a-f:]{2,40}/gi },

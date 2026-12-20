@@ -80,15 +80,26 @@ function ktx2(over = {}) {
 }
 /** An Ogg Opus file: `packets` sound packets of 60 ms each, every page stating `granule(pageIndex, last)`. */
 function opus(packets, granule, serial2) {
+	let seq = 0;
+	const crc = (b) => {
+		let c = 0;
+		for (const x of b) {
+			c = (c ^ (x << 24)) >>> 0;
+			for (let k = 0; k < 8; k++) c = (c & 0x80000000 ? (c << 1) ^ 0x04c11db7 : c << 1) >>> 0;
+		}
+		return c;
+	};
 	const page = (list, pos, serial = 7) => {
 		const head = new Uint8Array(27 + list.length);
 		const dv = new DataView(head.buffer);
 		head.set(enc.encode('OggS'));
+		dv.setUint32(18, seq++, true);
 		dv.setUint32(6, pos >>> 0, true);
 		dv.setUint32(10, pos < 0 ? 0xffffffff : Math.floor(pos / 4294967296), true);
 		dv.setUint32(14, serial, true);
 		head[26] = list.length;
 		list.forEach((x, i) => (head[27 + i] = x.length));
+		dv.setUint32(22, crc([...head, ...list.flatMap((x) => [...x])]), true);
 		return [head, ...list];
 	};
 	const id = new Uint8Array(19);
@@ -423,7 +434,8 @@ describe('buildBundle + validateBundle', () => {
 		const files = await built();
 		const part = async (change) => rules(await B.validateBundle(withJson(files, 'part.json', change)));
 		for (const url of ['h\tttps://evil.example', '/\\evil.example/x', '\\\\evil.example\\x', 'see https://evil.example now', 'url(https://evil.example/a.png)', '[x](https://evil.example)', '<img src=//evil.example/x>',
-			'background: url(a.png)', 'x javascript:alert(1)', 'go data:text/html,hi', 'java\nscript:alert(1)'])
+			'background: url(a.png)', 'x javascript:alert(1)', 'go data:text/html,hi', 'java\nscript:alert(1)',
+			"image-set('http:evil.example/a.png' 1x)", '![x](http:evil.example/a)', 'x wss:evil.example/s', 'x http:\\evil.example'])
 			expect(await part((p) => void (p.objects[0].userData.note = url)), url).toContain('url');
 		for (const key of ['text', 'doc']) expect(await part((p) => void (p.objects[0].userData[key] = '//evil.example/x')), key).toContain('url');
 		expect(await part((p) => void (p.objects[0].userData['https://evil.example/k'] = 1))).toContain('url');
@@ -436,6 +448,11 @@ describe('buildBundle + validateBundle', () => {
 		for (const fine of ['half and half, 50/50', 'What it is about: a door', 'a file: door, data: none', 'ratio 16:9', 'C major / A minor'])
 			expect(await part((p) => void (p.objects[0].userData.note = fine)), fine).toEqual([]);
 		expect(rules(await B.validateBundle(withManifest(files, (m) => void (m.summary = 'More at https://evil.example'))))).toContain('url');
+	});
+	test('a field that should be text and is an object is a refusal, never a throw', async () => {
+		const scene = (await B.buildBundle(systemDraft({ kind: 'scene', part: undefined, session: { format: 1, objects: [obj('a')], graphs: {} } }))).files;
+		const r = await B.validateBundle(withJson(scene, 'session.json', (v) => void (v.modules = [{ id: { toString: 1, valueOf: 1 } }])));
+		expect(r.ok).toBe(false);
 	});
 	test('an inline picture is base64, small, and the picture type it names', async () => {
 		const files = await built();
@@ -522,6 +539,9 @@ describe('buildBundle + validateBundle', () => {
 		expect(B.assetProblem('glb', glb({ bufferViews: [{ ...view, buffer: 1 }] }, new Uint8Array(8)))).toMatch(/not inside/);
 		expect(B.assetProblem('glb', glb({ bufferViews: [view], accessors: [{ bufferView: 0, count: 2, sparse: { count: 1, indices: {}, values: { bufferView: 0 } } }] }, new Uint8Array(8)))).toMatch(/not inside/);
 		expect(B.assetProblem('glb', glb({ accessors: Array.from({ length: B.LIMITS.glbAccessors + 1 }, () => ({})) }))).toMatch(/more nodes/);
+		expect(B.assetProblem('glb', glb({ bufferViews: [{ ...view, extensions: { EXT_meshopt_compression: { buffer: 0, byteOffset: 0, byteLength: 8, count: 2e9, byteStride: 1 } } }] }, new Uint8Array(8)))).toMatch(/compressed/);
+		// a value that is an object where text is expected is a refusal, never a throw
+		expect(B.assetProblem('glb', glb({ bufferViews: [view], images: [{ mimeType: { toString: 1, valueOf: 1 }, bufferView: 0 }] }, new Uint8Array(8)))).toMatch(/picture/);
 	});
 	test('a .ktx2 is a flat picture or a cube with its levels inside the file', () => {
 		expect(B.assetProblem('ktx2', ktx2())).toBe('');
@@ -552,6 +572,18 @@ describe('buildBundle + validateBundle', () => {
 		expect(B.assetProblem('ogg', opus(100, () => -1))).not.toBe('');
 		expect(B.assetProblem('ogg', opus(600, (i, last) => (last ? 600 * 2880 : -1), 8))).not.toBe('');
 		expect(B.assetProblem('ogg', new Uint8Array([...opus(100, () => 288000), 0, 0, 0]))).not.toBe('');
+		// a page a decoder would drop is not counted around: a wrong checksum, a page out of order, a wrong flag
+		const good = opus(100, () => 288000);
+		for (const at of [good.length - 1, 18 + 47, 5 + 47 + 43]) {
+			const bent = good.slice();
+			bent[at] ^= 1;
+			expect(B.assetProblem('ogg', bent), String(at)).not.toBe('');
+		}
+		// another type with one frame in it is not a .mp3; a second description in a .wav is refused
+		expect(B.assetProblem('mp3', new Uint8Array([...enc.encode('fLaC'), ...new Uint8Array(40), 0xff, 0xfb, 0x90, 0x00, ...new Uint8Array(500)]))).not.toBe('');
+		expect(B.assetProblem('mp3', new Uint8Array([...enc.encode('ID3'), 3, 0, 0, 0, 0, 0, 4, 1, 2, 3, 4, ...mpeg([0xff, 0xfb, 0x90, 0x00], 417, 10)]))).toBe('');
+		const twice = new Uint8Array([...wav(1), ...wav(1).subarray(12, 36)]);
+		expect(B.assetProblem('wav', twice)).not.toBe('');
 	});
 	test('assetProblem reads each picture type by its header', () => {
 		expect(B.imageSize(png(300, 200), 'png')).toEqual({ w: 300, h: 200 });
@@ -639,6 +671,10 @@ describe('scanBundle', () => {
 		// a hit far into a long text, and one that sits across two windows
 		const key = HITS['key.sourcehost'][0];
 		for (const at of [65536 - 20, 65536, 200_000, 131072 - 3]) expect(B.scanText('x '.repeat(at / 2) + ' ' + key + ' ' + 'y '.repeat(50_000), 'w').map((f) => f.rule), String(at)).toEqual(['key.sourcehost']);
+		// the worst text for each pattern still reads at a steady pace
+		const t1 = Date.now();
+		for (const unit of ['-eyJ', 'a.', 'sk-', '@a', ' 1']) B.scanText(unit.repeat(2_000_000 / unit.length), 'w');
+		expect(Date.now() - t1).toBeLessThan(2500);
 		// the same hit is not listed once per window
 		expect(B.scanText((HITS['pii.email'][0] + ' ').repeat(20_000), 'w')).toHaveLength(1);
 	});

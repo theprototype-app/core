@@ -6,7 +6,7 @@ import { describe, test, expect } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { zipSync } from 'fflate';
+import { zipSync, unzipSync } from 'fflate';
 import * as B from '../../src/lib/community/bundleCore.js';
 import { SCENE_FIELDS } from '../../src/lib/format/sceneFields.js';
 import { COMMUNITY_PREFIX, isCommunityLib, planMineSave, libraryCatalog } from '../../src/lib/nodes/library/libraryCatalog.js';
@@ -65,6 +65,54 @@ function glb(json, bin) {
 	return b;
 }
 
+const b64 = (bytes) => Buffer.from(bytes).toString('base64');
+const PNG_URL = 'data:image/png;base64,' + b64(png());
+function ktx2(over = {}) {
+	const b = new Uint8Array(104);
+	const dv = new DataView(b.buffer);
+	b.set([0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a]);
+	const f = { w: 64, h: 64, depth: 0, layers: 0, faces: 1, levels: 1, scheme: 0, at: 104, len: 0, unpacked: 0, ...over };
+	[f.w, f.h, f.depth, f.layers, f.faces, f.levels, f.scheme].forEach((v, i) => dv.setUint32(20 + i * 4, v, true));
+	dv.setUint32(80, f.at, true);
+	dv.setUint32(88, f.len, true);
+	dv.setUint32(96, f.unpacked, true);
+	return b;
+}
+/** An Ogg Opus file: `packets` sound packets of 60 ms each, every page stating `granule(pageIndex, last)`. */
+function opus(packets, granule, serial2) {
+	const page = (list, pos, serial = 7) => {
+		const head = new Uint8Array(27 + list.length);
+		const dv = new DataView(head.buffer);
+		head.set(enc.encode('OggS'));
+		dv.setUint32(6, pos >>> 0, true);
+		dv.setUint32(10, pos < 0 ? 0xffffffff : Math.floor(pos / 4294967296), true);
+		dv.setUint32(14, serial, true);
+		head[26] = list.length;
+		list.forEach((x, i) => (head[27 + i] = x.length));
+		return [head, ...list];
+	};
+	const id = new Uint8Array(19);
+	id.set(enc.encode('OpusHead'));
+	const tags = new Uint8Array(16);
+	tags.set(enc.encode('OpusTags'));
+	const parts = [...page([id], 0), ...page([tags], 0)];
+	const pages = Math.ceil(packets / 255);
+	for (let i = 0; i < pages; i++) parts.push(...page(Array.from({ length: Math.min(255, packets - i * 255) }, () => new Uint8Array([3 << 3, 0])), granule(i, i === pages - 1), serial2 && i ? serial2 : 7));
+	const out = new Uint8Array(parts.reduce((n, x) => n + x.length, 0));
+	let o = 0;
+	for (const x of parts) {
+		out.set(x, o);
+		o += x.length;
+	}
+	return out;
+}
+/** `n` MPEG audio frames with this 4-byte header, each `len` bytes long. */
+function mpeg(header, len, n) {
+	const b = new Uint8Array(len * n);
+	for (let i = 0; i < n; i++) b.set(header, i * len);
+	return b;
+}
+
 const obj = (name, children = []) => ({ uuid: 'u-' + name, type: 'Mesh', name, userData: {}, children });
 function systemDraft(over = {}) {
 	return {
@@ -114,7 +162,9 @@ function rawZip(entries, opts = {}) {
 		const name = enc.encode(e.name);
 		const data = e.data ?? new Uint8Array(0);
 		const f = { method: e.method ?? 0, flags: e.flags ?? 0, crc: e.crc ?? crc(e.plain ?? data), comp: data.length, size: e.size ?? (e.plain ?? data).length };
-		const local = new Uint8Array(30 + name.length);
+		const localExtra = e.localExtra ?? new Uint8Array(0);
+		const tail = new Uint8Array([...(e.extra ?? []), ...(e.entryComment ?? [])]);
+		const local = new Uint8Array(30 + name.length + localExtra.length);
 		const lv = new DataView(local.buffer);
 		lv.setUint32(0, 0x04034b50, true);
 		lv.setUint16(6, f.flags, true);
@@ -123,8 +173,10 @@ function rawZip(entries, opts = {}) {
 		lv.setUint32(18, f.comp, true);
 		lv.setUint32(22, e.localSize ?? f.size, true);
 		lv.setUint16(26, name.length, true);
+		lv.setUint16(28, localExtra.length, true);
 		local.set(e.localName ? enc.encode(e.localName) : name, 30);
-		const cd = new Uint8Array(46 + name.length);
+		local.set(localExtra, 30 + name.length);
+		const cd = new Uint8Array(46 + name.length + tail.length);
 		const cv = new DataView(cd.buffer);
 		cv.setUint32(0, 0x02014b50, true);
 		cv.setUint16(8, f.flags, true);
@@ -134,7 +186,10 @@ function rawZip(entries, opts = {}) {
 		cv.setUint32(24, f.size, true);
 		cv.setUint16(28, name.length, true);
 		cv.setUint32(42, at, true);
+		cv.setUint16(30, (e.extra ?? []).length, true);
+		cv.setUint16(32, (e.entryComment ?? []).length, true);
 		cd.set(name, 46);
+		cd.set(tail, 46 + name.length);
 		parts.push(local, data);
 		dir.push(cd);
 		at += local.length + data.length;
@@ -198,6 +253,31 @@ describe('readBundle: the only zip reader', () => {
 		expect(await readRule(disk)).toBe('zip.disks');
 		expect(await readRule(rawZip([{ ...MAN, method: 12 }]))).toBe('zip.method');
 		expect(await readRule(new Uint8Array(10))).toBe('zip.shape');
+	});
+	test('refuses extra fields and entry comments, in the directory and in a local header', async () => {
+		const unicodePath = new Uint8Array([0x75, 0x70, 5, 0, 1, 0, 0, 0, 0]);
+		expect(await readRule(rawZip([{ ...MAN, extra: unicodePath }]))).toBe('zip.extra');
+		expect(await readRule(rawZip([{ ...MAN, entryComment: enc.encode('hidden') }]))).toBe('zip.extra');
+		expect(await readRule(rawZip([{ ...MAN, localExtra: new Uint8Array([0x99, 0x99, 2, 0, 1, 2]) }]))).toBe('zip.extra');
+		expect(await readRule(rawZip([MAN]))).toBe('ok');
+	});
+	test('a kit is a zip of the scene file family: the packer writes the file, any reader of that family lists the same entries', async () => {
+		const made = await B.buildBundle(systemDraft());
+		expect(made.bytes).toBeInstanceOf(Uint8Array);
+		const read = await B.readBundle(made.bytes);
+		expect(read.ok).toBe(true);
+		expect(await B.bundleDigest(read.files)).toBe(await B.bundleDigest(made.files));
+		const plain = unzipSync(made.bytes);
+		expect(Object.keys(plain).sort()).toEqual([...made.files.keys()].sort());
+		for (const [path, bytes] of read.files) {
+			expect([...bytes], path).toEqual([...plain[path]]);
+			expect(bytes.byteOffset === 0 && bytes.buffer.byteLength === bytes.length, path).toBe(true); // exact bytes, not a view
+		}
+		// the scene file's layout: assets by content hash plus the index that names them
+		const index = JSON.parse(new TextDecoder().decode(plain['assets/index.json']));
+		expect(index).toEqual([{ hash: expect.stringMatching(/^[0-9a-f]{64}$/), name: 'wood.png', kind: 'texture', file: expect.stringMatching(/^assets\/[0-9a-f]{64}\.png$/) }]);
+		const scene = await B.buildBundle(systemDraft({ kind: 'scene', part: undefined, session: { format: 1, objects: [obj('a')], graphs: {} } }));
+		expect(JSON.parse(new TextDecoder().decode(unzipSync(scene.bytes)['session.json'])).objects[0].name).toBe('a');
 	});
 	test('refuses a local header that disagrees with the directory, and a wrong checksum', async () => {
 		expect(await readRule(rawZip([{ ...MAN, localName: 'bundle.jsoN' }]))).toBe('zip.local');
@@ -331,13 +411,49 @@ describe('buildBundle + validateBundle', () => {
 		for (const url of ['https://evil.example/x.glb', 'http://evil.example', '//evil.example/x', 'data:text/html,<script>', 'data:image/svg+xml,<svg>', 'javascript:alert(1)', 'blob:https://x/1', 'file:///etc/passwd', ' wss://x', 'HTTPS://X', 'ipfs://x'])
 			expect(await part((p) => void (p.objects[0].userData.anything = url)), url).toContain('url');
 		expect(await part((p) => void (p.objects[0].userData.deep = [{ a: { b: 'https://x' } }]))).toContain('url');
-		expect(await part((p) => void (p.objects[0].userData.mapDataUrl = 'data:image/png;base64,AAAA'))).not.toContain('url');
+		expect(await part((p) => void (p.objects[0].userData.mapDataUrl = PNG_URL))).not.toContain('url');
 		expect(await part((p) => void (p.objects[0].userData.note = 'see docs at example dot com'))).toEqual([]);
 		expect(await part((p) => void (p.graphs = { scene: { nodes: [{ data: { code: '// a comment\nreturn 1;' } }], edges: [] } }))).toEqual([]);
 		expect(rules(await B.validateBundle(withJson(files, 'panels/doorpanel.json', (p) => void (p.spec.rows[0].icon = 'https://x/i.png'))))).toContain('url');
 		// the URL fields table: a path under such a key must be a file of this kit
 		for (const key of B.URL_FIELDS) expect(await part((p) => void (p.objects[0].userData[key] = 'models/chair.glb')), key).toContain('url');
 		expect(await part((p) => void (p.objects[0].userData.src = 'assets/' + 'a'.repeat(64) + '.png'))).toEqual([]);
+	});
+	test('no network on load: a link hidden in text, in a key, behind a tab or a backslash is refused too', async () => {
+		const files = await built();
+		const part = async (change) => rules(await B.validateBundle(withJson(files, 'part.json', change)));
+		for (const url of ['h\tttps://evil.example', '/\\evil.example/x', '\\\\evil.example\\x', 'see https://evil.example now', 'url(https://evil.example/a.png)', '[x](https://evil.example)', '<img src=//evil.example/x>',
+			'background: url(a.png)', 'x javascript:alert(1)', 'go data:text/html,hi', 'java\nscript:alert(1)'])
+			expect(await part((p) => void (p.objects[0].userData.note = url)), url).toContain('url');
+		for (const key of ['text', 'doc']) expect(await part((p) => void (p.objects[0].userData[key] = '//evil.example/x')), key).toContain('url');
+		expect(await part((p) => void (p.objects[0].userData['https://evil.example/k'] = 1))).toContain('url');
+		// code keeps its comments; a link at its very start is still refused
+		for (const key of ['code', 'fragmentShader', 'glsl']) {
+			expect(await part((p) => void (p.objects[0].userData[key] = 'void main() {} // see https://example.com/docs')), key).toEqual([]);
+			expect(await part((p) => void (p.objects[0].userData[key] = 'https://evil.example/x.js')), key).toContain('url');
+		}
+		for (const key of ['MapDataUrl', 'SRC', 'coverUrl', 'iconHref']) expect(await part((p) => void (p.objects[0].userData[key] = 'models/chair.glb')), key).toContain('url');
+		for (const fine of ['half and half, 50/50', 'What it is about: a door', 'a file: door, data: none', 'ratio 16:9', 'C major / A minor'])
+			expect(await part((p) => void (p.objects[0].userData.note = fine)), fine).toEqual([]);
+		expect(rules(await B.validateBundle(withManifest(files, (m) => void (m.summary = 'More at https://evil.example'))))).toContain('url');
+	});
+	test('an inline picture is base64, small, and the picture type it names', async () => {
+		const files = await built();
+		const part = async (value) => rules(await B.validateBundle(withJson(files, 'part.json', (p) => void (p.objects[0].userData.mapDataUrl = value))));
+		expect(await part(PNG_URL)).toEqual([]);
+		expect(await part('data:image/png,' + 'x'.repeat(40))).toContain('url');
+		expect(await part('data:image/png;base64,' + b64(enc.encode('<svg onload=alert(1)>          ')))).toContain('url');
+		expect(await part('data:image/jpeg;base64,' + b64(png()))).toContain('url');
+		expect(await part('data:image/png;base64,' + b64(png(5000, 8)))).toContain('url');
+		expect(await part('data:image/png;base64,' + b64(new Uint8Array([...png(), ...new Uint8Array(200_000)])))).toContain('url');
+		expect(await part(' data:image/png;base64,' + b64(png()))).toContain('url');
+	});
+	test('a file with more values than the format allows is refused, and the scan says so', async () => {
+		const files = await built();
+		const big = new Map(files);
+		big.set('part.json', enc.encode('{"objects":[],"graphs":{"n":[' + '0,'.repeat(B.LIMITS.jsonValues) + '0]}}'));
+		expect(rules(await B.validateBundle(big))).toContain('json.size');
+		expect(B.scanBundle(big).map((f) => f.rule)).toContain('scan.failed');
 	});
 	test('the pack allow-list: a field that does not travel is refused at install', async () => {
 		const files = await built();
@@ -377,6 +493,66 @@ describe('buildBundle + validateBundle', () => {
 		swapped.set(path, png(8, 8, 1));
 		expect(rules(await B.validateBundle(swapped))).toContain('assets.hash');
 	});
+	test('a model is read whole: one JSON part, one data part, nothing after, nothing outside', () => {
+		const ok = glb({ asset: { version: '2.0' }, nodes: [{}] }, new Uint8Array(8));
+		expect(B.assetProblem('glb', ok)).toBe('');
+		// a second JSON part (a loader lets the last one win)
+		const second = glb({ buffers: [{ uri: 'https://evil.example/b.bin', byteLength: 1 }] });
+		const two = new Uint8Array(ok.length - 8 + second.length - 12);
+		two.set(glb({ asset: { version: '2.0' } }));
+		const first = glb({ asset: { version: '2.0' } });
+		two.set(first);
+		two.set(second.subarray(12), first.length);
+		const twoParts = two.slice(0, first.length + second.length - 12);
+		new DataView(twoParts.buffer).setUint32(8, twoParts.length, true);
+		expect(B.assetProblem('glb', twoParts)).toMatch(/parts/);
+		// bytes after the data part
+		const more = new Uint8Array([...ok, 1, 2, 3, 4, 5, 6, 7, 8]);
+		new DataView(more.buffer).setUint32(8, more.length, true);
+		expect(B.assetProblem('glb', more)).toMatch(/parts/);
+		// a link under an extension, a second buffer
+		expect(B.assetProblem('glb', glb({ extensions: { X_any: { uri: 'https://evil.example/x' } } }))).toMatch(/outside/);
+		expect(B.assetProblem('glb', glb({ buffers: [{ byteLength: 8 }, { byteLength: 8 }] }, new Uint8Array(8)))).toMatch(/outside/);
+		// data that is not in the file: an accessor with no view, a count past its view, a view past the data
+		const view = { buffer: 0, byteOffset: 0, byteLength: 8 };
+		expect(B.assetProblem('glb', glb({ bufferViews: [view], accessors: [{ bufferView: 0, count: 2, componentType: 5126, type: 'SCALAR' }] }, new Uint8Array(8)))).toBe('');
+		expect(B.assetProblem('glb', glb({ accessors: [{ count: 60_000_000, componentType: 5126, type: 'MAT4' }] }))).toMatch(/not inside/);
+		expect(B.assetProblem('glb', glb({ bufferViews: [view], accessors: [{ bufferView: 0, count: 9 }] }, new Uint8Array(8)))).toMatch(/not inside/);
+		expect(B.assetProblem('glb', glb({ bufferViews: [{ ...view, byteLength: 9 }] }, new Uint8Array(8)))).toMatch(/not inside/);
+		expect(B.assetProblem('glb', glb({ bufferViews: [{ ...view, buffer: 1 }] }, new Uint8Array(8)))).toMatch(/not inside/);
+		expect(B.assetProblem('glb', glb({ bufferViews: [view], accessors: [{ bufferView: 0, count: 2, sparse: { count: 1, indices: {}, values: { bufferView: 0 } } }] }, new Uint8Array(8)))).toMatch(/not inside/);
+		expect(B.assetProblem('glb', glb({ accessors: Array.from({ length: B.LIMITS.glbAccessors + 1 }, () => ({})) }))).toMatch(/more nodes/);
+	});
+	test('a .ktx2 is a flat picture or a cube with its levels inside the file', () => {
+		expect(B.assetProblem('ktx2', ktx2())).toBe('');
+		expect(B.assetProblem('ktx2', ktx2({ faces: 6 }))).toBe('');
+		for (const bad of [{ depth: 4 }, { layers: 2000 }, { faces: 3 }, { levels: 14 }, { scheme: 3 }, { at: 4 }, { at: 104, len: 1 }, { unpacked: 0x7fffffff }]) expect(B.assetProblem('ktx2', ktx2(bad)), JSON.stringify(bad)).not.toBe('');
+	});
+	test('a sound is measured by what plays, not by what its header says', () => {
+		const long = /longer than 10 minutes/;
+		// wav: the frame size is worked out, not read
+		const lie = wav(601);
+		new DataView(lie.buffer).setUint16(32, 65535, true);
+		expect(B.assetProblem('wav', lie)).not.toBe('');
+		const slow = wav(5);
+		new DataView(slow.buffer).setUint32(24, 1, true);
+		expect(B.assetProblem('wav', slow)).not.toBe('');
+		expect(B.assetProblem('wav', wav(5))).toBe('');
+		// mp3: Layer III, Layer II and frames with no bit rate all count
+		expect(B.assetProblem('mp3', mpeg([0xff, 0xfb, 0x90, 0x00], 417, 400))).toBe('');
+		expect(B.assetProblem('mp3', mpeg([0xff, 0xfd, 0x10, 0x00], 104, 400))).toBe('');
+		expect(B.assetProblem('mp3', mpeg([0xff, 0xfd, 0x10, 0x00], 104, 24_000))).toMatch(long);
+		expect(B.assetProblem('mp3', mpeg([0xff, 0xfb, 0x00, 0x00], 4, 24_000))).toMatch(long);
+		// ogg: a page position of 0 does not hide ten minutes of packets
+		expect(B.assetProblem('ogg', opus(100, (i, last) => (last ? 100 * 2880 : -1)))).toBe('');
+		expect(B.assetProblem('ogg', opus(10_100, () => 0))).toMatch(long);
+		expect(B.assetProblem('ogg', opus(10_100, (i, last) => (last ? 48000 : -1)))).toMatch(long);
+		// positions that go back, a last page with none, a second stream, bytes between pages
+		expect(B.assetProblem('ogg', opus(600, (i) => 1000 - i))).not.toBe('');
+		expect(B.assetProblem('ogg', opus(100, () => -1))).not.toBe('');
+		expect(B.assetProblem('ogg', opus(600, (i, last) => (last ? 600 * 2880 : -1), 8))).not.toBe('');
+		expect(B.assetProblem('ogg', new Uint8Array([...opus(100, () => 288000), 0, 0, 0]))).not.toBe('');
+	});
 	test('assetProblem reads each picture type by its header', () => {
 		expect(B.imageSize(png(300, 200), 'png')).toEqual({ w: 300, h: 200 });
 		const jpg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 11, 8, 0x01, 0x00, 0x02, 0x00, 3, 0, 0, 0, 0]);
@@ -412,14 +588,16 @@ describe('scanBundle', () => {
 	const A = 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8s9T0u1V2w3X4';
 	// key shapes are put together here so that no scanner reads this file as holding one
 	const HITS = {
-		'key.provider': ['sk-' + 'ant-api03-' + A, 'sk-' + 'proj-' + A, 'AI' + 'za' + A.slice(0, 35), 'hf' + '_' + A.slice(0, 34)],
-		'key.cloud': ['AK' + 'IA' + 'ABCDEFGHIJKLMNOP'],
+		'key.provider': ['sk-' + 'ant-api03-' + A, 'sk-' + 'proj-' + A, 'AI' + 'za' + A.slice(0, 35), 'hf' + '_' + A.slice(0, 34), 'API_KEY_' + 'sk-' + 'ant-api03-' + A,
+			'sk' + '_live_' + A.slice(0, 24), 'rk' + '_live_' + A.slice(0, 24), 'wh' + 'sec_' + A.slice(0, 32), 'pp' + 'lx-' + A.slice(0, 40), 'S' + 'G.' + A.slice(0, 22) + '.' + A.slice(0, 40)],
+		'key.cloud': ['AK' + 'IA' + 'ABCDEFGHIJKLMNOP', 'GOC' + 'SPX-' + A.slice(0, 28), 'aws_secret' + '_access_key = "' + A.slice(0, 40) + '"', 'Account' + 'Key=' + A + A.slice(0, 40) + '=='],
 		'key.sourcehost': ['gh' + 'p_' + A.slice(0, 36), 'github' + '_pat_' + A.slice(0, 44), 'gl' + 'pat-' + A.slice(0, 20)],
-		'key.chat': ['xo' + 'xb-' + '1234567890-abcdefghij', 'https://hooks.slack' + '.com/services/T000/B000/' + A.slice(0, 24)],
-		'key.pem': ['-----BEGIN RSA ' + 'PRIVATE KEY-----', '-----BEGIN ' + 'PRIVATE KEY-----'],
+		'key.chat': ['xo' + 'xb-' + '1234567890-abcdefghij', 'xo' + 'xc-' + '1234567890-abcdefghij', 'xa' + 'pp-' + '1-A0123456789-abcdefghij', 'https://hooks.slack' + '.com/services/T000/B000/' + A.slice(0, 24)],
+		'key.pem': ['-----BEGIN RSA ' + 'PRIVATE KEY-----', '-----BEGIN ' + 'PRIVATE KEY-----', '-----BEGIN PGP ' + 'PRIVATE KEY BLOCK-----'],
 		'key.jwt': ['ey' + 'JhbGciOiJIUzI1NiJ9.' + 'ey' + 'JzdWIiOiIxMjM0In0.' + A.slice(0, 20)],
-		'key.bearer': ['Authorization: ' + 'Bearer ' + A.slice(0, 24), '"authorization": "' + 'Bearer ' + A.slice(0, 24)],
-		'url.password': ['https://bob:' + 'hunter2' + '@example.com/x', 'postgres://u:' + 'p' + '@db/x'],
+		'key.bearer': ['Authorization: ' + 'Bearer ' + A.slice(0, 24), '"authorization": "' + 'Bearer ' + A.slice(0, 24), 'setRequestHeader("Authorization", "' + 'Bearer ' + A.slice(0, 24) + '")', 'X-Api' + '-Key: ' + A.slice(0, 24)],
+		'url.password': ['https://bob:' + 'hunter2' + '@example.com/x', 'postgres://u:' + 'p' + '@db/x', 'redis://:' + 'hunter2' + '@cache/0'],
+		'pii.password': ['pass' + 'word: "' + 'swordfish9' + '"', 'Server=db;Pass' + 'word=' + 'swordfish9' + ';'],
 		'app.invite': ['https://theprototype.app/?s=abc123&invite=' + A.slice(0, 16)],
 		'app.session': ['theprototype.app/?s=abc123xyz'],
 		'app.rejoin': ['rejoinTicket: "' + A.slice(0, 24) + '"'],
@@ -430,7 +608,8 @@ describe('scanBundle', () => {
 		'pii.address': ['221 Baker Street', '1600 Pennsylvania Avenue']
 	};
 	const MISSES = ['const speed = 10.5;', 'version 1.2.3.4 of 11.0.0.1', 'sk-short', 'a@b', 'tasks-and-keys', 'eyJ only one part', 'Bearer of news', 'https://example.com/a:b', 'by-alice-abc/door@1.0.0',
-		'position 12 34 56', 'color #AKIA', 'see ?s=1', 'x = 5 Street', '2026-12-21 10:30:00', '172.32.1.1 is public', 'home sweet home', 'begin private key'];
+		'position 12 34 56', 'color #AKIA', 'see ?s=1', 'x = 5 Street', '2026-12-21 10:30:00', '172.32.1.1 is public', 'home sweet home', 'begin private key',
+		'password = input.value', 'label: "Password"', 'password: ""', 'Authorization: none', 'x-api-key: short'];
 	test('every rule has a vector that hits', () => {
 		expect(Object.keys(HITS).sort()).toEqual(B.SCAN_RULES.map((r) => r.rule).sort());
 		for (const [rule, list] of Object.entries(HITS)) for (const text of list) expect(B.scanText('let x = "' + text + '";', 'w').map((f) => f.rule), text.slice(0, 12)).toContain(rule);
@@ -446,6 +625,22 @@ describe('scanBundle', () => {
 		expect(f.excerpt.length).toBeLessThan(12);
 		expect(secret).not.toBe(f.excerpt);
 		for (const r of B.SCAN_RULES) expect(r.severity).toBe(r.rule.startsWith('pii.') ? 'warn' : 'block');
+		// a session link's excerpt stops before the id
+		expect(B.scanText('open ?s=abcdefgh1234&x=1', 'w')[0].excerpt).toBe('?s=...');
+	});
+	test('the scan stays fast and whole on text built to slow it', () => {
+		const t0 = Date.now();
+		expect(B.scanText('Authorization:' + ' '.repeat(300_000) + 'x', 'w')).toEqual([]);
+		expect(B.scanText('Authorization:"' + '\t'.repeat(300_000), 'w')).toEqual([]);
+		expect(Date.now() - t0).toBeLessThan(2500);
+		// a very long key-shaped run is found, not thrown on
+		const long = B.scanText('sk-' + 'a'.repeat(8_000_000), 'w');
+		expect(long.map((f) => f.rule)).toContain('key.provider');
+		// a hit far into a long text, and one that sits across two windows
+		const key = HITS['key.sourcehost'][0];
+		for (const at of [65536 - 20, 65536, 200_000, 131072 - 3]) expect(B.scanText('x '.repeat(at / 2) + ' ' + key + ' ' + 'y '.repeat(50_000), 'w').map((f) => f.rule), String(at)).toEqual(['key.sourcehost']);
+		// the same hit is not listed once per window
+		expect(B.scanText((HITS['pii.email'][0] + ' ').repeat(20_000), 'w')).toHaveLength(1);
 	});
 	test('it reads node code, panels, object user data, the readme, the summary and .glb text', async () => {
 		const key = HITS['key.sourcehost'][0];
@@ -490,9 +685,10 @@ describe('the tables cannot fall behind the app', () => {
 		expect(found.size).toBeGreaterThan(0);
 		expect([...found].filter((k) => !B.URL_FIELDS.includes(k)).sort()).toEqual([]);
 	});
-	test('bundleCore.js imports nothing (the Worker vendors it byte for byte)', () => {
+	test('bundleCore.js imports only the zip library of the scene file (the Worker vendors it byte for byte)', () => {
 		const src = readFileSync(join(ROOT, 'src/lib/community/bundleCore.js'), 'utf8');
-		expect(src).not.toMatch(/^\s*import\b|\bimport\s*\(|\brequire\s*\(/m);
+		expect(src.match(/^[ \t]*import\b.*$/gm)).toEqual(["import { inflateSync, zipSync } from 'fflate';"]);
+		expect(src).not.toMatch(/\bimport\s*\(|\brequire\s*\(|DecompressionStream/);
 		expect(src).not.toMatch(/\b(document|window|localStorage|indexedDB|fetch)\b\s*[.(]/);
 	});
 });

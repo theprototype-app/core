@@ -1,19 +1,27 @@
 // COMMUNITY LIBRARY, BUNDLE FORMAT 1 (`.tpkit`). The one file that opens, checks, measures and packs a kit.
 //
-//   readBundle(bytes)      -> Promise<{ok, files: Map<path, Uint8Array>, problems}>   the ONLY zip reader for kit bytes
-//   buildBundle(draft)     -> Promise<{files: Map<path, Uint8Array>, manifest}>       zip `files` with the session zip writer
+//   readBundle(bytes)      -> Promise<{ok, files: Map<path, Uint8Array>, problems}>   the ONLY door for kit bytes
+//   buildBundle(draft)     -> Promise<{files: Map<path, Uint8Array>, manifest, bytes}> `bytes` is the .tpkit file
 //   validateBundle(files)  -> Promise<{ok, manifest, problems: [{rule, where, text}]}>
 //   bundleDigest(files)    -> Promise<'sha256-<base64url>'>
 //   scanBundle(files)      -> [{rule, severity: 'block' | 'warn', where, excerpt}]
 //   summarize(manifest)    -> {nodes, panels, objects, assets, bytes, needs}
 //
-// A LEAF: no imports, no DOM, no stores. It uses only what a browser, a Worker and Node 18+ all have
-// (crypto.subtle, DecompressionStream, TextDecoder), which is why four of the six functions are async.
-// The community Worker vendors this file byte for byte; do not add an import.
+// A .tpkit is the SAME ZIP FAMILY as a .tpscene and a .tp: written by fflate `zipSync(files, {level: 6})`,
+// unpacked by fflate, `session.json` in the scene file's shape and `assets/<sha256>.<ext>` +
+// `assets/index.json` exactly as a scene file holds them, plus `bundle.json`. There is no second zip
+// machinery here: readBundle is a strict check of the zip's directory IN FRONT of fflate's inflate.
+//
+// A LEAF: its one import is fflate (the zip library the scene and project files use). No DOM, no stores,
+// no app imports. It uses only what a browser, a Worker and Node 18+ all have (crypto.subtle,
+// TextDecoder, atob), which is why four of the six functions are async.
+// The community Worker vendors this file byte for byte (with fflate); do not add another import.
 //
 // `validateBundle` returns a manifest whose `contents` is RECOMPUTED from the files (and refuses a
 // bundle.json that says something else), so `summarize(validateBundle(files).manifest)` never shows a
 // number the author typed.
+
+import { inflateSync, zipSync } from 'fflate';
 
 export const BUNDLE_FORMAT = 1;
 
@@ -40,8 +48,15 @@ export const LIMITS = Object.freeze({
 	glbMeshes: 2_000,
 	glbMaterials: 500,
 	glbAnimations: 200,
+	glbAccessors: 20_000,
+	glbBufferViews: 20_000,
+	glbTextures: 500,
+	ktx2Levels: 13,
+	ktx2UnpackedBytes: 128 * MB,
+	inlinePictureChars: 256 * 1024,
 	audioSeconds: 600,
-	jsonDepth: 200
+	jsonDepth: 200,
+	jsonValues: 2_000_000
 });
 
 export const KINDS = Object.freeze(['node', 'system', 'scene']);
@@ -135,21 +150,51 @@ export const URL_FIELDS = Object.freeze([
 	'imageUrl', 'textureUrl', 'hdriUrl', 'skyUrl', 'thumbUrl', 'iconUrl', 'dataUrl', 'mapDataUrl', 'normalMapDataUrl', 'thumbnail'
 ]);
 
-/** Keys whose value is code text: a leading `//` there is a comment, not a protocol-relative URL. */
-const CODE_KEYS = new Set(['code', 'script', 'body', 'text', 'expr', 'expression', 'glsl', 'doc']);
-const URL_KEYS = new Set(URL_FIELDS);
+/** Keys whose value is code: a `//` there is a comment, so only what the value STARTS with is read as a link. */
+const CODE_KEYS = new Set(['code', 'script', 'body', 'expr', 'expression', 'glsl', 'wgsl', 'vertex', 'fragment', 'vertexShader', 'fragmentShader']);
+const URL_KEYS = new Set(URL_FIELDS.map((k) => k.toLowerCase()));
 const NEVER_KEYS = new Set(PACK_FIELDS.never);
-const INLINE_PICTURE = /^data:image\/(png|jpeg|webp)[;,]/i;
+const isUrlKey = (/** @type {string} */ key) => URL_KEYS.has(key.toLowerCase()) || /(?:url|uri|src|href)$/i.test(key);
+const INLINE_PICTURE = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/;
+const INLINE_TYPES = /** @type {Record<string, 'png' | 'jpg' | 'webp'>} */ ({ png: 'png', jpeg: 'jpg', webp: 'webp' });
 const ASSET_REF = /^assets\/[0-9a-f]{64}\.[a-z0-9]{2,4}$/;
+// a browser drops tabs and line ends inside a URL, reads `\` as `/` and skips leading spaces and controls
 const URL_START = /^[\s\u0000-\u001f]*(?:[a-z][a-z0-9+.-]{1,15}:\/\/|\/\/|(?:data|javascript|vbscript|blob|file|mailto|about|ws|wss|http|https|ftp):)/i;
+const URL_INSIDE = /(?:^|[^a-z0-9])(?:[a-z][a-z0-9+.-]{1,15}:)?\/\/|(?:^|[^a-z0-9])(?:javascript|vbscript):|(?:^|[^a-z0-9])data:[a-z]{1,20}\/|url\(/i;
+const LINK = 'a link or a data: URL (only files inside the kit and small inline pictures may be referenced)';
 
-/** @param {string} key @param {string} value @returns {string} '' when fine, else why not */
+/** @param {string} value @returns {string} '' when the value is a small inline picture whose first bytes are its type */
+function inlinePictureProblem(value) {
+	const m = INLINE_PICTURE.exec(value);
+	if (!m) return LINK;
+	if (value.length > LIMITS.inlinePictureChars) return 'an inline picture over 256 KB';
+	let bytes;
+	try {
+		const raw = atob(m[2]);
+		bytes = new Uint8Array(raw.length);
+		for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+	} catch {
+		return LINK;
+	}
+	const size = imageSize(bytes, INLINE_TYPES[m[1]]);
+	if (!size || size.w < 1 || size.h < 1 || size.w > LIMITS.imageSide || size.h > LIMITS.imageSide) return 'an inline picture that is not the picture type it names';
+	return '';
+}
+
+/**
+ * Is this string a way out of the kit? Under a code key only the start is read. Anywhere else a link
+ * is refused wherever it sits in the text (`see https://...`, `url(...)`, a markdown or HTML form),
+ * with tabs and line ends dropped and `\` read as `/` first, as a browser does. A key is checked the
+ * same way by the caller (pass it as the value with key '').
+ * @param {string} key @param {string} value @returns {string} '' when fine, else why not
+ */
 export function urlProblem(key, value) {
 	if (typeof value !== 'string' || value === '') return '';
-	if (INLINE_PICTURE.test(value)) return '';
-	const code = CODE_KEYS.has(key);
-	if (URL_START.test(value) && !(code && /^\s*\/\//.test(value))) return 'a link or a data: URL (only files inside the kit and small inline pictures may be referenced)';
-	if (URL_KEYS.has(key) && !code) {
+	if (/^[\s\u0000-\u001f]*data:image\//i.test(value)) return inlinePictureProblem(value);
+	const flat = /[\t\n\r\\]/.test(value) ? value.replace(/[\t\n\r]/g, '').replace(/\\/g, '/') : value;
+	if (CODE_KEYS.has(key)) return URL_START.test(flat) && !/^\s*\/\//.test(value) ? LINK : '';
+	if (URL_START.test(flat) || URL_INSIDE.test(flat)) return LINK;
+	if (isUrlKey(key)) {
 		// a hash record ({kind: 'asset', hash}) is an object, not a string; a string here names a file
 		if (ASSET_REF.test(value)) return '';
 		if (/[/\\:]/.test(value)) return 'a file reference that is not an assets/<hash> file of this kit';
@@ -264,49 +309,14 @@ function crc32(b) {
 }
 
 /**
- * Raw inflate that STOPS at `cap` bytes: the output is read chunk by chunk and the stream is cancelled
- * the moment it passes the cap, so a bomb costs at most one chunk over it.
- * @param {Uint8Array} data @param {number} cap @returns {Promise<Uint8Array | 'over' | 'bad'>}
- */
-async function inflateCapped(data, cap) {
-	try {
-		const ds = new DecompressionStream('deflate-raw');
-		const writer = ds.writable.getWriter();
-		writer.write(/** @type {any} */ (data)).then(() => writer.close()).catch(() => {});
-		const reader = ds.readable.getReader();
-		const chunks = [];
-		let total = 0;
-		for (;;) {
-			const { done, value } = await reader.read();
-			if (done) break;
-			total += value.length;
-			if (total > cap) {
-				reader.cancel().catch(() => {});
-				writer.abort().catch(() => {});
-				return 'over';
-			}
-			chunks.push(value);
-		}
-		const out = new Uint8Array(total);
-		let at = 0;
-		for (const c of chunks) {
-			out.set(c, at);
-			at += c.length;
-		}
-		return out;
-	} catch {
-		return 'bad';
-	}
-}
-
-/**
- * THE ONLY WAY KIT BYTES ARE OPENED. Walks the central directory itself and refuses, with nothing
- * handed out: an archive over the caps, zip64, encryption, more than one disk, a comment or bytes that
- * belong to no entry, a name outside the exact patterns (so no `..`, absolute path, backslash or
+ * THE ONLY WAY KIT BYTES ARE OPENED: a strict check of the zip's directory, then fflate's inflate (the
+ * one the scene and project files are read with). The check refuses, with nothing handed out: an
+ * archive over the caps, zip64, encryption, more than one disk, a comment, an extra field or bytes
+ * that belong to no entry, a name outside the exact patterns (so no `..`, absolute path, backslash or
  * directory entry), duplicate names and names that differ only by case or Unicode form, a method other
- * than store / deflate, a local header that disagrees with the directory, an entry whose inflated
- * size is not exactly its declared size (inflate stops at the declared size, itself under the
- * per-type cap), and a wrong CRC.
+ * than store / deflate and a local header that disagrees with the directory. After fflate: an entry
+ * whose inflated size is not exactly its declared size (the output buffer is the declared size plus
+ * one byte, itself under the per-type cap, so a bomb cannot grow) and a wrong CRC.
  * @param {Uint8Array | ArrayBuffer} input
  * @returns {Promise<{ok: boolean, files: Map<string, Uint8Array>, problems: {rule: string, where: string, text: string}[]}>}
  */
@@ -363,6 +373,8 @@ export async function readBundle(input) {
 		if (comp === 0xffffffff || size === 0xffffffff || at === 0xffffffff || u16(p + 34) === 0xffff) return no('zip.zip64', 'Zip64 archives are not accepted.', where);
 		if (u16(p + 34) !== 0) return no('zip.disks', 'Archives split over several disks are not accepted.', where);
 		for (let e = p + 46 + nameLen; e + 4 <= p + 46 + nameLen + extraLen; e += 4 + u16(e + 2)) if (u16(e) === 0x0001) return no('zip.zip64', 'Zip64 archives are not accepted.', where);
+		// the app's zip writer writes neither: an extra field can rename an entry for another tool
+		if (extraLen !== 0 || commentLen !== 0) return no('zip.extra', 'This zip carries extra fields or entry comments, which kits do not accept.', where);
 		const kind = bundlePath(name);
 		if (!kind) return no('zip.name', 'A kit cannot hold a file with this name.', where);
 		const fold = name.normalize('NFKC').toLowerCase();
@@ -389,7 +401,8 @@ export async function readBundle(input) {
 		const where = e.name;
 		if (e.at !== expect || e.at + 30 > cdAt || u32(e.at) !== 0x04034b50) return no('zip.shape', 'The kit file has bytes that belong to no entry.', where);
 		const nameLen = u16(e.at + 26);
-		const start = e.at + 30 + nameLen + u16(e.at + 28);
+		if (u16(e.at + 28) !== 0) return no('zip.extra', 'This zip carries extra fields or entry comments, which kits do not accept.', where);
+		const start = e.at + 30 + nameLen;
 		const same =
 			u16(e.at + 6) === (u16(e.at + 6) & 0x0806) && u16(e.at + 8) === e.method && u32(e.at + 14) === e.crc && u32(e.at + 18) === e.comp &&
 			u32(e.at + 22) === e.size && nameLen === e.nameBytes.length && e.nameBytes.every((c, i) => bytes[e.at + 30 + i] === c);
@@ -404,10 +417,17 @@ export async function readBundle(input) {
 	const files = new Map();
 	for (const e of entries) {
 		const raw = bytes.subarray(/** @type {number} */ (dataAt.get(e.name)), /** @type {number} */ (dataAt.get(e.name)) + e.comp);
-		const data = e.method === 0 ? raw.slice() : await inflateCapped(raw, e.size);
-		if (data === 'over') return no('zip.bomb', 'A file unpacks to more than it declares.', e.name);
-		if (data === 'bad') return no('zip.inflate', 'A file could not be unpacked.', e.name);
+		let data;
+		try {
+			// one byte of room past the declared size: fflate stops when the buffer is full, so a longer stream shows
+			data = e.method === 0 ? raw.slice() : inflateSync(raw, { out: new Uint8Array(e.size + 1) });
+		} catch {
+			return no('zip.inflate', 'A file could not be unpacked.', e.name);
+		}
+		if (data.length > e.size) return no('zip.bomb', 'A file unpacks to more than it declares.', e.name);
 		if (data.length !== e.size) return no('zip.sizes', 'A file unpacks to less than it declares.', e.name);
+		// an exact copy, never a view into a shared buffer: the bytes are hashed by the callers
+		if (data.byteOffset !== 0 || data.buffer.byteLength !== data.length) data = data.slice();
 		if (crc32(data) !== e.crc) return no('zip.crc', 'A file is damaged (checksum).', e.name);
 		files.set(e.name, data);
 	}
@@ -471,36 +491,105 @@ export function imageSize(b, ext) {
 	return null;
 }
 
-/** @param {Uint8Array} b @returns {number | null} seconds, an upper reading of the header; null = not this type */
+/** The rest of a .ktx2 header: a flat picture or a cube, few levels, every level inside the file. @param {Uint8Array} b @returns {string} */
+function ktx2Problem(b) {
+	const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+	const u64 = (/** @type {number} */ o) => dv.getUint32(o + 4, true) * 4294967296 + dv.getUint32(o, true);
+	const faces = dv.getUint32(36, true);
+	const levels = Math.max(1, dv.getUint32(40, true));
+	if (dv.getUint32(28, true) !== 0 || dv.getUint32(32, true) > 1 || (faces !== 1 && faces !== 6)) return 'a .ktx2 picture that is a volume or an array';
+	if (levels > LIMITS.ktx2Levels || dv.getUint32(44, true) > 2 || b.length < 80 + levels * 24) return 'a .ktx2 picture with a layout kits do not accept';
+	let unpacked = 0;
+	for (let i = 0; i < levels; i++) {
+		const at = u64(80 + i * 24);
+		const len = u64(88 + i * 24);
+		unpacked += u64(96 + i * 24);
+		if (at < 80 + levels * 24 || at + len > b.length) return 'a .ktx2 picture whose levels are not inside the file';
+	}
+	const side = Math.min(LIMITS.imageSide, dv.getUint32(20, true)) * Math.min(LIMITS.imageSide, Math.max(1, dv.getUint32(24, true)));
+	if (unpacked > Math.min(LIMITS.ktx2UnpackedBytes, side * faces * 32 + 4096)) return 'a .ktx2 picture that unpacks to more than a kit allows';
+	return '';
+}
+
+/** One Opus packet's length in 48 kHz samples, from its first two bytes. @param {number} toc @param {number} second */
+function opusSamples(toc, second) {
+	const config = toc >> 3;
+	const frame = config < 12 ? [480, 960, 1920, 2880][config & 3] : config < 16 ? [480, 960][config & 1] : [120, 240, 480, 960][config & 3];
+	const count = (toc & 3) === 0 ? 1 : (toc & 3) === 3 ? second & 0x3f : 2;
+	return Math.min(5760, frame * count);
+}
+
+/**
+ * Seconds of an Ogg Vorbis / Opus file, read from its pages without decoding: one stream, pages back
+ * to back from the first byte to the last, positions that never go back and a last page that states
+ * one. The stated position is not trusted alone: packets are counted too (an Opus packet states its
+ * own length; a Vorbis packet is counted as half of its longest block), and the larger reading wins.
+ * @param {Uint8Array} b @returns {number | null} null = not this type, or not a file this can measure
+ */
 function oggSeconds(b) {
 	if (!starts(b, 'OggS') || b.length < 64) return null;
 	const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
 	const head = 27 + b[26];
 	let rate = 0;
-	if (starts(b, '\u0001vorbis', head)) rate = dv.getUint32(head + 12, true);
-	else if (starts(b, 'OpusHead', head)) rate = 48000;
-	if (!rate) return null;
-	let max = 0;
-	// every page's position counts, not only the last one's: a chained file is the sum at worst
-	for (let p = 0; p + 27 <= b.length; ) {
-		if (!starts(b, 'OggS', p)) {
-			p++;
-			continue;
-		}
+	let perPacket = 0;
+	const opus = starts(b, 'OpusHead', head);
+	if (opus) rate = 48000;
+	else if (starts(b, '\u0001vorbis', head) && head + 30 <= b.length) {
+		rate = dv.getUint32(head + 12, true);
+		const exp = b[head + 28] >> 4;
+		if (exp < 6 || exp > 13) return null;
+		// a packet gives at most half of the long block; half of that again, as most music mixes block sizes
+		perPacket = (1 << exp) / 4;
+	}
+	if (rate < 8000 || rate > 192000) return null;
+	const serial = dv.getUint32(14, true);
+	let last = -1;
+	let lastSet = false;
+	let samples = 0;
+	let packets = 0;
+	let open = false;
+	for (let p = 0; p < b.length; ) {
+		if (p + 27 > b.length || !starts(b, 'OggS', p) || b[p + 4] !== 0 || dv.getUint32(p + 14, true) !== serial) return null;
+		const segs = b[p + 26];
+		let q = p + 27 + segs;
+		if (q > b.length) return null;
 		const lo = dv.getUint32(p + 6, true);
 		const hi = dv.getUint32(p + 10, true);
-		if (!(lo === 0xffffffff && hi === 0xffffffff)) max = Math.max(max, hi * 4294967296 + lo);
-		let len = 27 + b[p + 26];
-		for (let s = 0; s < b[p + 26] && p + 27 + s < b.length; s++) len += b[p + 27 + s];
-		p += len;
+		lastSet = !(lo === 0xffffffff && hi === 0xffffffff);
+		if (lastSet) {
+			const g = hi * 4294967296 + lo;
+			if (g < last) return null;
+			last = g;
+		}
+		for (let i = 0; i < segs; i++) {
+			const n = b[p + 27 + i];
+			if (!open && n > 0) {
+				packets++;
+				if (opus) samples += packets > 2 ? opusSamples(b[q] ?? 0, n > 1 ? (b[q + 1] ?? 0) : 0) : 0;
+				else if (((b[q] ?? 1) & 1) === 0) samples += perPacket;
+			}
+			open = n === 255;
+			q += n;
+		}
+		if (q > b.length) return null;
+		p = q;
 	}
-	return max / rate;
+	if (!lastSet) return null;
+	return Math.max(last, samples) / rate;
 }
 
 const MP3_RATES = [[11025, 12000, 8000], null, [22050, 24000, 16000], [44100, 48000, 32000]];
-const MP3_KBPS_V1 = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320];
-const MP3_KBPS_V2 = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
-/** @param {Uint8Array} b @returns {number | null} seconds, every frame counted (a decoder that resyncs plays no more than this) */
+// kbps by [MPEG-1 ? 0 : 1][layer I, II, III]
+const MP3_KBPS = [
+	[[0, 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448], [0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384], [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320]],
+	[[0, 32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256], [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160], [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160]]
+];
+/**
+ * Seconds of an MPEG audio file, every frame counted, Layer I and II too (a browser plays those from
+ * a .mp3 as well). A frame that does not state its bit rate ("free format") has no length to step
+ * over, so it is counted and the reading moves on by its header only: never less than what plays.
+ * @param {Uint8Array} b @returns {number | null}
+ */
 function mp3Seconds(b) {
 	let p = 0;
 	if (starts(b, 'ID3') && b.length > 10) p = 10 + ((b[6] & 0x7f) << 21) + ((b[7] & 0x7f) << 14) + ((b[8] & 0x7f) << 7) + (b[9] & 0x7f);
@@ -512,25 +601,22 @@ function mp3Seconds(b) {
 			continue;
 		}
 		const ver = (b[p + 1] >> 3) & 3;
-		const layer = (b[p + 1] >> 1) & 3;
+		const layer = 4 - ((b[p + 1] >> 1) & 3); // 1, 2, 3; 4 = not a layer
 		const br = b[p + 2] >> 4;
 		const sr = (b[p + 2] >> 2) & 3;
 		const rates = MP3_RATES[ver];
-		if (!rates || layer !== 1 || br === 0 || br === 15 || sr === 3) {
+		if (!rates || layer === 4 || br === 15 || sr === 3) {
 			p++;
 			continue;
 		}
 		const rate = rates[sr];
-		const kbps = (ver === 3 ? MP3_KBPS_V1 : MP3_KBPS_V2)[br];
-		const samples = ver === 3 ? 1152 : 576;
-		const len = Math.floor(((samples / 8) * kbps * 1000) / rate) + ((b[p + 2] >> 1) & 1);
-		if (len < 4) {
-			p++;
-			continue;
-		}
+		const kbps = MP3_KBPS[ver === 3 ? 0 : 1][layer - 1][br];
+		const samples = layer === 1 ? 384 : layer === 2 || ver === 3 ? 1152 : 576;
+		const pad = (b[p + 2] >> 1) & 1;
+		const len = br === 0 ? 4 : layer === 1 ? (Math.floor((12000 * kbps) / rate) + pad) * 4 : Math.floor(((samples / 8) * kbps * 1000) / rate) + pad;
 		seconds += samples / rate;
 		frames++;
-		p += len;
+		p += Math.max(4, len);
 	}
 	return frames ? seconds : null;
 }
@@ -544,10 +630,15 @@ function wavSeconds(b) {
 		if (starts(b, 'fmt ', p)) {
 			if (p + 24 > b.length) return null;
 			const tag = dv.getUint16(p + 8, true);
-			const perSecond = dv.getUint32(p + 12, true) * dv.getUint16(p + 20, true);
-			if (!(tag === 1 || tag === 3 || tag === 0xfffe) || !perSecond) return null;
+			const channels = dv.getUint16(p + 10, true);
+			const rate = dv.getUint32(p + 12, true);
+			const bits = dv.getUint16(p + 22, true);
+			// the frame size is worked out here, never taken from the file's own word for it
+			const frame = channels * Math.ceil(bits / 8);
+			if (!(tag === 1 || tag === 3 || tag === 0xfffe) || channels < 1 || channels > 8 || rate < 8000 || rate > 192000 || bits < 8 || bits > 64) return null;
+			if (dv.getUint16(p + 20, true) !== frame) return null;
 			// the whole file as sound: no later chunk size can make it longer than this
-			return b.length / perSecond;
+			return b.length / (rate * frame);
 		}
 		p += 8 + size + (size & 1);
 	}
@@ -555,7 +646,9 @@ function wavSeconds(b) {
 }
 
 /**
- * A .glb's header and JSON chunk, read without a model loader.
+ * A .glb's header and its parts, read without a model loader: exactly one JSON part first, at most one
+ * data part right after it, and the file ends where the last part ends (a loader reads EVERY part and
+ * lets a later one win, so a file with more is refused, not half read).
  * @param {Uint8Array} b
  * @returns {{ok: true, json: any, bin: Uint8Array | null} | {ok: false, text: string}}
  */
@@ -576,10 +669,9 @@ export function readGlb(b) {
 	if (!json || typeof json !== 'object' || Array.isArray(json)) return { ok: false, text: 'a .glb whose scene description cannot be read' };
 	let bin = null;
 	const at = 20 + jsonLen;
-	if (at + 8 <= b.length && dv.getUint32(at + 4, true) === 0x004e4942) {
-		const n = dv.getUint32(at, true);
-		if (at + 8 + n > b.length) return { ok: false, text: 'a .glb whose data part is cut short' };
-		bin = b.subarray(at + 8, at + 8 + n);
+	if (at !== b.length) {
+		if (at + 8 > b.length || dv.getUint32(at + 4, true) !== 0x004e4942 || at + 8 + dv.getUint32(at, true) !== b.length) return { ok: false, text: 'a .glb with parts kits do not accept' };
+		bin = b.subarray(at + 8);
 	}
 	return { ok: true, json, bin };
 }
@@ -599,26 +691,38 @@ export function assetProblem(ext, b) {
 		const size = imageSize(b, ext);
 		if (!size) return `not a .${ext} picture (its first bytes say otherwise)`;
 		if (size.w < 1 || size.h < 1 || size.w > LIMITS.imageSide || size.h > LIMITS.imageSide) return `a picture larger than ${LIMITS.imageSide} px on a side`;
-		return '';
+		return ext === 'ktx2' ? ktx2Problem(b) : '';
 	}
 	if (ext === 'glb') {
 		const g = readGlb(b);
 		if (!g.ok) return g.text;
 		const n = (/** @type {string} */ k) => (Array.isArray(g.json[k]) ? g.json[k].length : g.json[k] === undefined ? 0 : Infinity);
 		if (n('nodes') > LIMITS.glbNodes || n('meshes') > LIMITS.glbMeshes || n('materials') > LIMITS.glbMaterials || n('animations') > LIMITS.glbAnimations) return 'a model with more nodes, meshes, materials or animations than a kit allows';
-		for (const k of ['buffers', 'images']) {
-			if (n(k) === Infinity) return 'a .glb whose scene description cannot be read';
-			for (const row of g.json[k] ?? []) if (row && typeof row === 'object' && 'uri' in row) return 'a model that points at a file outside itself';
+		for (const k of ['buffers', 'images', 'bufferViews', 'accessors', 'textures']) if (n(k) === Infinity) return 'a .glb whose scene description cannot be read';
+		if (n('accessors') > LIMITS.glbAccessors || n('bufferViews') > LIMITS.glbBufferViews || n('textures') > LIMITS.glbTextures || n('images') > LIMITS.glbTextures) return 'a model with more nodes, meshes, materials or animations than a kit allows';
+		// no `uri` anywhere, extensions included: the model is whole in this one file
+		let outside = false;
+		const walked = walkJson(g.json, () => {}, (k) => void (outside ||= k === 'uri'));
+		if (outside) return 'a model that points at a file outside itself';
+		if (walked) return 'a .glb whose scene description cannot be read';
+		if (n('buffers') > 1) return 'a model that points at a file outside itself';
+		const size = g.bin ? g.bin.length : 0;
+		const whole = (/** @type {any} */ x) => Number.isInteger(x) && x >= 0;
+		/** @type {any[]} */
+		const views = g.json.bufferViews ?? [];
+		for (const v of views) if (!isObj(v) || (v.buffer ?? 0) !== 0 || !whole(v.byteOffset ?? 0) || !whole(v.byteLength) || (v.byteOffset ?? 0) + v.byteLength > size) return 'a model whose data is not inside the file';
+		// every accessor reads from the file's own data: one without a view makes a loader allocate its count
+		const viewOf = (/** @type {any} */ i) => (whole(i) && i < views.length ? views[i] : null);
+		for (const a of g.json.accessors ?? []) {
+			const view = isObj(a) ? viewOf(a.bufferView) : null;
+			if (!view || !whole(a.count) || a.count > view.byteLength) return 'a model whose data is not inside the file';
+			if (a.sparse !== undefined && (!isObj(a.sparse) || !whole(a.sparse.count) || a.sparse.count > a.count || !viewOf(a.sparse.indices?.bufferView) || !viewOf(a.sparse.values?.bufferView))) return 'a model whose data is not inside the file';
 		}
-		const views = Array.isArray(g.json.bufferViews) ? g.json.bufferViews : [];
 		for (const img of g.json.images ?? []) {
 			const type = GLB_IMAGE_TYPES[String(img?.mimeType)];
-			const view = views[img?.bufferView];
-			if (!type || !view || !g.bin || (view.buffer ?? 0) !== 0) return 'a model with a picture kits do not accept';
-			const from = Number(view.byteOffset ?? 0);
-			const len = Number(view.byteLength);
-			if (!Number.isInteger(from) || !Number.isInteger(len) || from < 0 || len < 1 || from + len > g.bin.length) return 'a model with a picture kits do not accept';
-			const why = assetProblem(type, g.bin.subarray(from, from + len));
+			const view = viewOf(img?.bufferView);
+			if (!type || !view || !g.bin) return 'a model with a picture kits do not accept';
+			const why = assetProblem(type, g.bin.subarray(view.byteOffset ?? 0, (view.byteOffset ?? 0) + view.byteLength));
 			if (why) return 'a model with ' + why;
 		}
 		return '';
@@ -648,27 +752,45 @@ function readJson(b) {
 
 /**
  * Walk parsed JSON without recursion. `visit(key, value, path)` sees every string; `onKey(key, path)`
- * sees every object key. Returns false when the value is nested deeper than the format allows.
- * @param {any} root @param {(key: string, value: string, path: string) => void} visit @param {(key: string, path: string) => void} [onKey]
+ * sees every object key; `path()` builds the place only when it is asked for. Numbers, booleans and
+ * nulls cost nothing but a count. Returns '' when done, 'depth' when the value is nested deeper than
+ * the format allows, 'size' when it holds more values than the format allows.
+ * @param {any} root @param {(key: string, value: string, path: () => string) => void} visit @param {(key: string, path: () => string) => void} [onKey]
+ * @returns {'' | 'depth' | 'size'}
  */
 function walkJson(root, visit, onKey) {
-	/** @type {{v: any, key: string, path: string, depth: number}[]} */
-	const stack = [{ v: root, key: '', path: '', depth: 0 }];
+	/** @typedef {{v: any, key: string, up: any, seg: string | number, depth: number}} Frame */
+	/** @param {Frame | null} f @param {string | number} [last] */
+	const pathOf = (f, last) => {
+		const segs = last === undefined ? [] : [last];
+		for (let n = f; n && n.up; n = n.up) segs.push(n.seg);
+		let out = '';
+		for (let i = segs.length - 1; i >= 0 && out.length < 200; i--) out += typeof segs[i] === 'number' ? `[${segs[i]}]` : (out ? '.' : '') + String(segs[i]).slice(0, 40);
+		return out;
+	};
+	if (typeof root === 'string') visit('', root, () => '');
+	if (!root || typeof root !== 'object') return '';
+	/** @type {Frame[]} */
+	const stack = [{ v: root, key: '', up: null, seg: '', depth: 0 }];
+	let values = 0;
 	while (stack.length) {
-		const { v, key, path, depth } = /** @type {any} */ (stack.pop());
-		if (typeof v === 'string') visit(key, v, path);
-		else if (v && typeof v === 'object') {
-			if (depth > LIMITS.jsonDepth) return false;
-			if (Array.isArray(v)) for (let i = v.length - 1; i >= 0; i--) stack.push({ v: v[i], key, path: path.length < 200 ? `${path}[${i}]` : path, depth: depth + 1 });
-			else
-				for (const k of Object.keys(v)) {
-					const at = path.length < 200 ? (path ? path + '.' : '') + k.slice(0, 40) : path;
-					if (onKey) onKey(k, at);
-					stack.push({ v: v[k], key: k, path: at, depth: depth + 1 });
-				}
+		const f = /** @type {Frame} */ (stack.pop());
+		if (f.depth > LIMITS.jsonDepth) return 'depth';
+		const list = Array.isArray(f.v);
+		const keys = list ? null : Object.keys(f.v);
+		const n = list ? f.v.length : /** @type {string[]} */ (keys).length;
+		values += n;
+		if (values > LIMITS.jsonValues) return 'size';
+		for (let i = 0; i < n; i++) {
+			const seg = keys ? keys[i] : i;
+			const key = keys ? keys[i] : f.key;
+			const v = f.v[seg];
+			if (keys && onKey) onKey(key, () => pathOf(f, seg));
+			if (typeof v === 'string') visit(key, v, () => pathOf(f, seg));
+			else if (v && typeof v === 'object') stack.push({ v, key, up: f, seg, depth: f.depth + 1 });
 		}
 	}
-	return true;
+	return '';
 }
 
 /** How many objects a list of three.js object JSON holds, children counted. @param {any} list */
@@ -745,6 +867,7 @@ export async function validateBundle(files) {
 		const v = m[k];
 		if (typeof v !== 'string' || v.length < min || v.length > max || v !== v.trim()) bad('manifest.' + k, W, `bundle.json: ${k} must be text of ${min} to ${max} characters.`);
 		else if (hasHiddenChars(v) || /[\n\r\t]/.test(v)) bad('text.hidden', W, `bundle.json: ${k} holds invisible or direction-changing characters.`);
+		else if (urlProblem(k, v)) bad('url', W, `bundle.json: ${k} holds a link.`);
 	};
 	if (m.format !== BUNDLE_FORMAT) bad('manifest.format', W, 'This kit was made for a newer version of the app.');
 	if (typeof m.item !== 'string' || !ITEM_ID.test(m.item)) bad('manifest.item', W, 'bundle.json: item must be the listing id.');
@@ -833,15 +956,17 @@ export async function validateBundle(files) {
 			json,
 			(key, value, path) => {
 				const why = urlProblem(key, value);
-				if (why && urls++ < 5) bad('url', `${where}: ${path}`, 'This kit holds ' + why + '.');
-				if (!CODE_KEYS.has(key) && value.length <= 2000 && /[\u202a-\u202e\u2066-\u2069]/.test(value) && urls++ < 5) bad('text.hidden', `${where}: ${path}`, 'A name or text holds direction-changing characters.');
+				if (why && urls++ < 5) bad('url', `${where}: ${path()}`, 'This kit holds ' + why + '.');
+				if (!CODE_KEYS.has(key) && value.length <= 2000 && /[\u202a-\u202e\u2066-\u2069]/.test(value) && urls++ < 5) bad('text.hidden', `${where}: ${path()}`, 'A name or text holds direction-changing characters.');
 			},
 			(key, path) => {
-				if (NEVER_KEYS.has(key) && nevers++ < 5) bad('pack.never', `${where}: ${path}`, `This kit holds a field that never travels: ${key}.`);
-				if ((key === '__proto__' || key === 'constructor' || key === 'prototype') && nevers++ < 5) bad('pack.key', `${where}: ${path}`, 'This kit holds a field name kits do not accept.');
+				if (NEVER_KEYS.has(key) && nevers++ < 5) bad('pack.never', `${where}: ${path()}`, `This kit holds a field that never travels: ${key}.`);
+				if ((key === '__proto__' || key === 'constructor' || key === 'prototype') && nevers++ < 5) bad('pack.key', `${where}: ${path()}`, 'This kit holds a field name kits do not accept.');
+				if (urlProblem('', key) && urls++ < 5) bad('url', `${where}: ${path()}`, 'This kit holds a field name that is ' + LINK + '.');
 			}
 		);
-		if (!deep) bad('json.depth', where, 'This file is nested deeper than a kit allows.');
+		if (deep === 'depth') bad('json.depth', where, 'This file is nested deeper than a kit allows.');
+		if (deep === 'size') bad('json.size', where, 'This file holds more values than a kit allows.');
 	};
 
 	// panels
@@ -976,49 +1101,73 @@ export function summarize(manifest) {
 
 // ---------- the scan ----------
 
-/** @type {{rule: string, severity: 'block' | 'warn', re: RegExp}[]} */
+// Every repeat in these patterns is bounded and no two open repeats sit side by side: the scan reads
+// text an author controls, so no input may make a pattern slow. The longest hit is under 2,000
+// characters (scanText's windows overlap by more).
+const NB = '(?<![A-Za-z0-9])';
+const TOKEN = '[A-Za-z0-9._~+/=-]{12,512}';
+/** @type {{rule: string, severity: 'block' | 'warn', re: RegExp, keep?: number}[]} */
 export const SCAN_RULES = [
-	{ rule: 'key.provider', severity: 'block', re: /\b(?:sk-ant-[A-Za-z0-9_-]{20,}|sk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{32,}|AIza[0-9A-Za-z_-]{35}|hf_[A-Za-z0-9]{30,}|xai-[A-Za-z0-9]{40,}|r8_[A-Za-z0-9]{30,}|gsk_[A-Za-z0-9]{40,})/g },
-	{ rule: 'key.cloud', severity: 'block', re: /\b(?:A[KS]IA[0-9A-Z]{16}|ya29\.[A-Za-z0-9_-]{30,}|dop_v1_[a-f0-9]{40,})\b/g },
-	{ rule: 'key.sourcehost', severity: 'block', re: /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,}|glpat-[A-Za-z0-9_-]{20,}|npm_[A-Za-z0-9]{36})\b/g },
-	{ rule: 'key.chat', severity: 'block', re: /\b(?:xox[abeprs]-[A-Za-z0-9-]{10,}|[MNO][A-Za-z\d_-]{23,25}\.[\w-]{6}\.[\w-]{27,}|\d{8,10}:AA[A-Za-z0-9_-]{33})|hooks\.slack\.com\/services\/[A-Za-z0-9/]{20,}|discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]{20,}/g },
-	{ rule: 'key.pem', severity: 'block', re: /-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----/g },
-	{ rule: 'key.jwt', severity: 'block', re: /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g },
-	{ rule: 'key.bearer', severity: 'block', re: /Authorization["']?\s*[:=]\s*["'`]?\s*Bearer\s+[A-Za-z0-9._~+/=-]{12,}/gi },
-	{ rule: 'url.password', severity: 'block', re: /\b[a-z][a-z0-9+.-]{1,15}:\/\/[^\s/:@"'`]{1,80}:[^\s/@"'`]{1,80}@[^\s"'`]/gi },
-	{ rule: 'app.invite', severity: 'block', re: /[?&#]invite=[A-Za-z0-9._~-]{6,}/g },
-	{ rule: 'app.session', severity: 'block', re: /theprototype\.app[^\s"'`]{0,200}[?&#]s=[A-Za-z0-9._~-]{4,}|[?&#]s=[A-Za-z0-9._~-]{8,}&/g },
-	{ rule: 'app.rejoin', severity: 'block', re: /\brejoin(?:Ticket|_ticket|-ticket)?["']?\s*[:=]\s*["'`]?[A-Za-z0-9._~-]{16,}/gi },
+	{ rule: 'key.provider', severity: 'block', re: new RegExp(NB + '(?:sk-ant-[A-Za-z0-9_-]{20,512}|sk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{32,512}|[sr]k_live_[A-Za-z0-9]{16,512}|whsec_[A-Za-z0-9]{24,512}|AIza[0-9A-Za-z_-]{35}|hf_[A-Za-z0-9]{30,512}|xai-[A-Za-z0-9]{40,512}|r8_[A-Za-z0-9]{30,512}|gsk_[A-Za-z0-9]{40,512}|pplx-[A-Za-z0-9]{32,512}|SG\\.[A-Za-z0-9_-]{16,128}\\.[A-Za-z0-9_-]{16,128})', 'g') },
+	{ rule: 'key.cloud', severity: 'block', re: new RegExp(NB + '(?:A[KS]IA[0-9A-Z]{16}(?![A-Za-z0-9])|ya29\\.[A-Za-z0-9_-]{30,512}|dop_v1_[a-f0-9]{40,512}|GOCSPX-[A-Za-z0-9_-]{20,512}|aws_secret_access_key["\']?\\s{0,8}[:=]\\s{0,8}["\'`]?[A-Za-z0-9/+=]{40}|AccountKey=[A-Za-z0-9+/=]{40,512})', 'gi') },
+	{ rule: 'key.sourcehost', severity: 'block', re: new RegExp(NB + '(?:gh[pousr]_[A-Za-z0-9]{36,512}|github_pat_[A-Za-z0-9_]{40,512}|glpat-[A-Za-z0-9_-]{20,512}|npm_[A-Za-z0-9]{36})', 'g') },
+	{ rule: 'key.chat', severity: 'block', re: new RegExp(NB + '(?:xox[abceprs]-[A-Za-z0-9-]{10,512}|xapp-[A-Za-z0-9-]{10,512}|[MNO][A-Za-z\\d_-]{23,25}\\.[\\w-]{6}\\.[\\w-]{27,512}|\\d{8,10}:AA[A-Za-z0-9_-]{33})|hooks\\.slack\\.com\\/services\\/[A-Za-z0-9/]{20,512}|discord(?:app)?\\.com\\/api\\/webhooks\\/\\d{1,25}\\/[\\w-]{20,512}', 'g') },
+	{ rule: 'key.pem', severity: 'block', re: /-----BEGIN [A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?-----/g },
+	{ rule: 'key.jwt', severity: 'block', re: new RegExp(NB + 'eyJ[A-Za-z0-9_-]{8,512}\\.eyJ[A-Za-z0-9_-]{8,512}\\.[A-Za-z0-9_-]{8,512}', 'g') },
+	{ rule: 'key.bearer', severity: 'block', re: new RegExp('Authorization["\']?\\s{0,8}[:=,]\\s{0,8}(?:["\'`]\\s{0,8})?Bearer\\s{1,8}' + TOKEN + '|X-Api-Key["\']?\\s{0,8}[:=,]\\s{0,8}["\'`]?' + TOKEN, 'gi') },
+	{ rule: 'url.password', severity: 'block', re: /\b[a-z][a-z0-9+.-]{1,15}:\/\/[^\s/:@"'`]{0,80}:[^\s/@"'`]{1,80}@[^\s"'`]/gi },
+	{ rule: 'app.invite', severity: 'block', re: /[?&#]invite=[A-Za-z0-9._~-]{6,512}/g },
+	{ rule: 'app.session', severity: 'block', keep: 3, re: /theprototype\.app[^\s"'`]{0,200}[?&#]s=[A-Za-z0-9._~-]{4,512}|[?&#]s=[A-Za-z0-9._~-]{8,512}&/g },
+	{ rule: 'app.rejoin', severity: 'block', re: /\brejoin(?:Ticket|_ticket|-ticket)?["']?\s{0,8}[:=]\s{0,8}["'`]?[A-Za-z0-9._~-]{16,512}/gi },
+	{ rule: 'pii.password', severity: 'warn', re: /(?<![A-Za-z0-9])(?:password|passwd|pwd)["']?\s{0,3}[:=]\s{0,3}["'`][^"'`\s]{6,80}["'`]|[;?&](?:password|passwd|pwd)=[^\s&;"'`]{6,80}/gi },
 	{ rule: 'pii.email', severity: 'warn', re: /\b[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){0,4}\.[A-Za-z]{2,24}\b/g },
 	{ rule: 'pii.phone', severity: 'warn', re: /(?<![\w.+-])\+?\d{1,3}[ -]?\(?\d{2,4}\)?[ -]\d{3,4}[ -]\d{3,4}(?![\w-])/g },
 	{ rule: 'pii.homepath', severity: 'warn', re: /(?:\/(?:Users|home)\/|[A-Za-z]:\\(?:Users|Documents and Settings)\\)[^\s/\\"'`:]{1,40}/g },
-	{ rule: 'pii.network', severity: 'warn', re: /(?<![\d.])(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01])|169\.254)\.\d{1,3}\.\d{1,3}(?![\d.])|\bfe80:[0-9a-f:]{2,}/gi },
-	{ rule: 'pii.address', severity: 'warn', re: /\b\d{1,5}[ ]+(?:[A-Z][a-z]{1,20}[ ]+){1,3}(?:Street|St|Avenue|Ave|Road|Rd|Lane|Ln|Drive|Dr|Boulevard|Blvd|Way|Court|Ct|Place|Pl)\b\.?/g }
+	{ rule: 'pii.network', severity: 'warn', re: /(?<![\d.])(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01])|169\.254)\.\d{1,3}\.\d{1,3}(?![\d.])|\bfe80:[0-9a-f:]{2,40}/gi },
+	{ rule: 'pii.address', severity: 'warn', re: /\b\d{1,5}[ ]{1,4}(?:[A-Z][a-z]{1,20}[ ]{1,4}){1,3}(?:Street|St|Avenue|Ave|Road|Rd|Lane|Ln|Drive|Dr|Boulevard|Blvd|Way|Court|Ct|Place|Pl)\b\.?/g }
 ];
 
-/** @param {string} hit @param {'block' | 'warn'} severity a secret is never repeated whole */
-function excerptOf(hit, severity) {
+/** @param {string} hit @param {'block' | 'warn'} severity @param {number} [keep] a secret is never repeated: only the start that names its kind */
+function excerptOf(hit, severity, keep = 4) {
 	const flat = hit.replace(/\s+/g, ' ');
-	return severity === 'block' ? flat.slice(0, 6) + '...' : flat.slice(0, 80);
+	return severity === 'block' ? flat.slice(0, keep) + '...' : flat.slice(0, 80);
 }
 
-/** @param {string} text @param {string} where @returns {{rule: string, severity: 'block' | 'warn', where: string, excerpt: string}[]} */
+const SCAN_STEP = 65536;
+const SCAN_LEAD = 16;
+const SCAN_TAIL = 4096;
+
+/**
+ * Text is read in windows of 64 KB that overlap, so the cost of the scan grows with the length of the
+ * text and with nothing else; a hit counts in the window it starts in. If a pattern still fails on
+ * some input the answer is a `block` finding (`scan.failed`), never a pass.
+ * @param {string} text @param {string} where @returns {{rule: string, severity: 'block' | 'warn', where: string, excerpt: string}[]}
+ */
 export function scanText(text, where) {
 	/** @type {{rule: string, severity: 'block' | 'warn', where: string, excerpt: string}[]} */
 	const out = [];
 	if (typeof text !== 'string' || !text) return out;
-	for (const r of SCAN_RULES) {
-		r.re.lastIndex = 0;
-		let n = 0;
-		const seen = new Set();
-		for (let m = r.re.exec(text); m && n < 20; m = r.re.exec(text)) {
-			if (m[0] === '') r.re.lastIndex++;
-			const excerpt = excerptOf(m[0], r.severity);
-			if (seen.has(excerpt)) continue;
-			seen.add(excerpt);
-			n++;
-			out.push({ rule: r.rule, severity: r.severity, where, excerpt });
+	/** @type {Map<string, Set<string>>} */
+	const seen = new Map();
+	try {
+		for (let start = 0; start < text.length; start += SCAN_STEP) {
+			const from = Math.max(0, start - SCAN_LEAD);
+			const win = from === 0 && text.length <= SCAN_STEP + SCAN_TAIL ? text : text.slice(from, start + SCAN_STEP + SCAN_TAIL);
+			for (const r of SCAN_RULES) {
+				let had = seen.get(r.rule);
+				if (!had) seen.set(r.rule, (had = new Set()));
+				r.re.lastIndex = start - from;
+				for (let m = r.re.exec(win); m && had.size < 20 && m.index < start - from + SCAN_STEP; m = r.re.exec(win)) {
+					if (m[0] === '') r.re.lastIndex++;
+					const excerpt = excerptOf(m[0], r.severity, r.keep);
+					if (had.has(excerpt)) continue;
+					had.add(excerpt);
+					out.push({ rule: r.rule, severity: r.severity, where, excerpt });
+				}
+			}
 		}
+	} catch {
+		out.push({ rule: 'scan.failed', severity: 'block', where, excerpt: '' });
 	}
 	return out;
 }
@@ -1045,6 +1194,8 @@ export function scanBundle(files) {
 			out.push(f);
 		}
 	};
+	/** a file the scan could not read to its end is a block, never a pass @param {string} path */
+	const failed = (path) => void out.push({ rule: 'scan.failed', severity: 'block', where: path, excerpt: '' });
 	for (const path of [...files.keys()].sort()) {
 		const kind = bundlePath(path);
 		const bytes = files.get(path);
@@ -1053,7 +1204,7 @@ export function scanBundle(files) {
 			if (kind.m[2] !== 'glb') continue;
 			const g = readGlb(bytes);
 			// keys are scanned too: `extras` is free-form
-			if (g.ok) walkJson(g.json, (_k, v) => scan(v, path), (k) => scan(k, path));
+			if (g.ok && walkJson(g.json, (_k, v) => scan(v, path), (k) => scan(k, path))) failed(path);
 			continue;
 		}
 		const text = utf8(bytes);
@@ -1063,7 +1214,7 @@ export function scanBundle(files) {
 		scan(text, path);
 		if (kind.type !== 'node' && kind.type !== 'readme') {
 			const json = readJson(bytes);
-			if (json !== undefined) walkJson(json, (_k, v) => scan(v, path), (k) => scan(k, path));
+			if (json !== undefined && walkJson(json, (_k, v) => scan(v, path), (k) => scan(k, path))) failed(path);
 		}
 	}
 	return out.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === 'block' ? -1 : 1));
@@ -1094,7 +1245,7 @@ function dropNever(v, depth = 0) {
  * Hidden characters are stripped from the listing texts and the readme, the never-packed keys are
  * dropped at every depth, hashes and counts are computed. The result is NOT yet checked: run
  * `validateBundle(files)` and `scanBundle(files)` on it before a publish.
- * @param {any} draft @returns {Promise<{files: Map<string, Uint8Array>, manifest: any}>}
+ * @param {any} draft @returns {Promise<{files: Map<string, Uint8Array>, manifest: any, bytes: Uint8Array}>}
  */
 export async function buildBundle(draft) {
 	const d = isObj(draft) ? draft : {};
@@ -1166,5 +1317,6 @@ export async function buildBundle(draft) {
 		modules: []
 	};
 	files.set('bundle.json', json(manifest));
-	return { files, manifest };
+	// the scene file's writer: the same call, the same level
+	return { files, manifest, bytes: zipSync(Object.fromEntries(files), { level: 6 }) };
 }

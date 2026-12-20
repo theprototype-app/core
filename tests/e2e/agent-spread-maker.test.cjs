@@ -6,6 +6,7 @@
 //   4  the person's path: the group selected, Inspector > Tidy > Spread out (the real button, Spread by 1.5) moves the parts
 //      1.5 times out; the agent peer sees the same positions (list_scene); ONE host undo puts them back
 //   5  a part another peer holds (its lock row) is skipped: the free parts move, the held one stays
+//   6  card-maker-2: held up or down the tree: the GROUP held = nothing moves; a held box INSIDE a part = that part stays
 // Counterfactual on main 7c25e6530: update_objects ignores `spread` (ok, nothing moves) and there is no #tidy-spread.
 // Run: APP_URL=https://localhost:<port>/ node tests/e2e/agent-spread-maker.test.cjs
 const h = require('./helpers.cjs');
@@ -127,6 +128,28 @@ h.run(async () => {
 		const x5 = await xs(parts);
 		h.check(near(x5[0], xl[0], 1e-4), '5. the held part did not move: ' + short({ xl, x5 }));
 		await A.page.evaluate((u) => window.__tp.test.v1.lockedObjects.update((l) => l.filter((r) => r[1] !== u)), parts[0]);
+
+		console.log('\n=== 6. held up or down the tree ===');
+		const hold = (u) => A.page.evaluate((id) => window.__tp.test.v1.lockedObjects.update((l) => [...l, ['spread-other-peer', id]]), u);
+		const letGo = (u) => A.page.evaluate((id) => window.__tp.test.v1.lockedObjects.update((l) => l.filter((r) => r[1] !== id)), u);
+		await hold(grp);
+		const x6 = await xs(parts);
+		await btn.click();
+		await new Promise((r) => setTimeout(r, 2000));
+		h.check(JSON.stringify(await xs(parts)) === JSON.stringify(x6), '6. the group held by another peer: no part moved (read 2 s after)');
+		await letGo(grp);
+		const inner = await ask('create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', params: [0.1, 0.1, 0.1], name: 'BoltSPR', position: [0, 0.3, 0], parentUuid: parts[1] }] });
+		const bolt = inner.created?.[0]?.uuid;
+		h.check(!!bolt, 'premise: a bolt inside the middle part: ' + short(inner));
+		await h.eventually(() => xs([bolt]), (v) => typeof v[0] === 'number', 'premise: the bolt is on the host', 20000);
+		await A.page.evaluate((u) => window.__tp.test.v1.objectActions.applySelectionSet([u], true), grp);
+		await hold(bolt);
+		const x7 = await xs(parts);
+		await btn.click();
+		await h.eventually(() => xs(parts), (v) => !near(v[0], x7[0], 1e-4) || !near(v[2], x7[2], 1e-4), '6. the other parts moved', 10000);
+		const x8 = await xs(parts);
+		h.check(near(x8[1], x7[1], 1e-4), '6. the part holding a held bolt did not move: ' + short({ x7, x8 }));
+		await letGo(bolt);
 	} finally {
 		await B.close?.().catch?.(() => {});
 	}

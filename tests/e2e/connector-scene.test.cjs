@@ -824,12 +824,15 @@ async function section_5(browser) {
 	/** a new scene, answering its card when one is put @param {string} name */
 	const makeScene = async (name) => {
 		await resetPace();
-		let r = await call('scene', { action: 'new', name });
+		// unsaved: "discard": the fixture's scenes are empty, nothing of the person's is on screen
+		let r = await call('scene', { action: 'new', name, unsaved: 'discard' });
 		const id = confirmIdOf(r);
 		if (id) {
-			await press('Make it');
-			r = await call('scene', { action: 'new', name, confirmId: id, wait: 10 });
+			const choices = r?.result?.choices ?? [];
+			await press(choices.find((c) => c !== 'Cancel') ?? 'Make it');
+			r = await call('scene', { action: 'new', name, unsaved: 'discard', confirmId: id, wait: 10 });
 		}
+		h.check((await sceneNames()).includes(name), `fixture: the scene "${name}" is made (${short(r)})`);
 		return r;
 	};
 

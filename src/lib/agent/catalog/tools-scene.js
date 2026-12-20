@@ -451,6 +451,10 @@ export default [
 					}
 				},
 				lock: { type: 'boolean', description: 'true: only you may change these objects (asks once); false: let go ([] = all)' },
+				busy: {
+					description: 'mark the rows\' objects as being built by you, so everyone sees it: {label, progress 0-1, status (one line)}; {failed: "why"} when it failed; false when done ([] = all). Other agents are refused, a person is asked first. Update at least every 10 minutes or it ends as timed out',
+					anyOf: [{ type: 'boolean', enum: [false] }, { type: 'object', properties: { label: { type: 'string' }, progress: { type: 'number' }, status: { type: 'string' }, failed: { type: 'string' } } }]
+				},
 				confirmId: { type: 'string' },
 				wait: { type: 'number' }
 			},

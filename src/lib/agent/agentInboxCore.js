@@ -172,6 +172,8 @@ export function summarizeThread(earlier, selfId) {
  * @property {(name: string) => 'allowed' | 'denied' | 'pending' | 'none'} [chatAsk] owner Q6a: ask the person who
  *   invited this agent (none = nobody to ask); 'pending' = the question is on their screen now
  * @property {(text: string, mark: {agent: string}) => boolean} [sendChat] 113-consent row 5: post one Chat line, marked as an agent
+ * @property {(uuid: string, taskId: string) => void} [onTaskTaken] plan 90 A1: a delegated task about object `uuid` became current
+ * @property {(taskId: string, text: string, final: boolean) => void} [onTaskReply] plan 90 A10: a reply to request `taskId` went out
  */
 
 /**
@@ -449,6 +451,8 @@ export function createInbox(deps) {
 		lastChat = msg.chatId;
 		current = { id: msg.id, chatId: msg.chatId, from: msg.from, role: msg.role, cancelled: false, done: false, ...(msg.fromKind ? { fromKind: msg.fromKind, name: msg.name ?? '' } : {}), ...(msg.askerAgent ? { askerAgent: true } : {}), ...(msg.target && msg.fromKind === 'agent' && !msg.askerAgent ? { target: msg.target } : {}) };
 		if (msg.fromKind !== 'agent') halted = null; // fable-read-870: a person says go, never another agent
+		// plan 90 A1/A10: a delegated task names its object (`target`): this page marks it busy for the task (an editor's only: not a viewer's or a player's)
+		if (msg.target && (msg.role == null || msg.role === 'editor' || msg.role === 'admin')) deps.onTaskTaken?.(msg.target, msg.id);
 		lastActive = now();
 		if (switched) {
 			const all = await threadOf(msg.chatId);
@@ -799,6 +803,7 @@ export function createInbox(deps) {
 		if (s.via) msg.via = s.via;
 		deps.send(msg);
 		remember(s.chatId, logEntry({ ...msg, at }));
+		if (s.replyTo) deps.onTaskReply?.(s.replyTo, s.text, final); // plan 90 A10: the busy caption / end of its markers
 		if (final) {
 			streams.delete(key);
 			if (current && current.id === replyTo) current.done = true;

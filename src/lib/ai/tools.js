@@ -5,6 +5,7 @@ import { nodeOfRef, resolveArgRefs } from './objectRef.js';
 import { refProblem, objectByRef } from './objectRefScene.js';
 import { nameKey } from '../../../tools/agent/src/callRepair.js'; // AGEN-06: one reading of a nearly-right tool name
 import { agentByOf } from '../agentLocks.js'; // 113-consent row 6
+import { busyRefusal } from '../busyMarkers.js'; // plan 90 A2: a busy object is held from other agents like a lock
 import { scenePhysicsState_ } from '../scenePhysics'; // 102b-arrange: layer names for list_scene
 import * as THREE from 'three';
 import { objectsGroup, lockedObjects, pokeScene } from '../../stores/sceneStore.js';
@@ -480,10 +481,10 @@ function broadcast(data) {
 	if (peer) peer.send(data);
 }
 
-/** Is this object currently locked by ANOTHER peer? (lockedObjects = remote only)
+/** Is this object currently locked by ANOTHER peer (lockedObjects = remote only), or another page's agent building it (plan 90 A2)?
  * @param {string} uuid */
 function lockedByPeer(uuid) {
-	return get(lockedObjects).some((/** @type {any} */ l) => l[1] === uuid);
+	return get(lockedObjects).some((/** @type {any} */ l) => l[1] === uuid) || !!busyRefusal(uuid);
 }
 
 /**
@@ -1978,6 +1979,12 @@ async function dispatchCases(name, args, opts, rawName, physics) {
 			const none = results.every((r) => r.error && !r.ok);
 			return { ...(none ? { error: 'nothing was updated: ' + results[0].error } : {}), updated: foldSameErrors(results), warning: failed + ' of ' + results.length + ' update(s) did not fully apply — see errors' };
 			};
+			// plan 90 A2: {busy: {label, progress, status, failed} | false} marks the rows' objects as being worked on (Free: own markers only)
+			if (args?.busy !== undefined) {
+				const r = await (await import('../busyMarkers.js')).busyObjectsTool(args, agentByOf(opts), applyRows);
+				if (/** @type {any} */ (r)?.marked?.length) void (await import('./showTool.js')).watchBusyAgent(agentByOf(opts)); // its markers fail when it disconnects
+				return r;
+			}
 			// 113-consent row 6 (Q7, flag ai-together-3): {lock: true | false} holds / lets go of the rows' objects
 			if (args?.lock !== undefined)
 				return (await import('./showTool.js')).lockObjectsTool(args, { by: agentByOf(opts), owner: opts?.owner, lockSkip }, applyRows); // lockSkip handed in: an import of lockNote in showTool splits it into a build file of its own

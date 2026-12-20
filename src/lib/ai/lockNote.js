@@ -6,6 +6,7 @@ import { get } from 'svelte/store';
 import { lockedObjects } from '../../stores/sceneStore.js';
 import { userdata } from '../../stores/appStore.js';
 import { remoteAgentOf } from '../agentLocks.js';
+import { busyRefusal } from '../busyMarkers.js';
 
 /** @param {string} uuid @returns {{peerId: string, name: string} | null} the peer holding the object's lock */
 export function lockHolder(uuid) {
@@ -31,6 +32,9 @@ export function lockNoteText(uuid, objectName, holder) {
 
 /** @param {string} uuid @param {any} [object] @returns {string | null} the skip text, or null when nobody holds it */
 export function lockSkip(uuid, object) {
+	// plan 90 A2: another page's agent is building it (a soft hold: agents are refused, people are asked)
+	const busy = busyRefusal(uuid);
+	if (busy) return busy;
 	const holder = lockHolder(uuid);
 	return holder ? lockNoteText(uuid, String(object?.name ?? ''), holder) : null;
 }

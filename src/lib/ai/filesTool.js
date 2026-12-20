@@ -818,9 +818,12 @@ async function replaceAction(args, by) {
 	const group = get(objectsGroup);
 	const obj = uuid ? group?.getObjectByProperty('uuid', uuid) : null;
 	if (!obj || obj === group) return fail('object: the uuid of the model to replace (list_scene gives it)');
-	const [mr, rm, refs, { isReplaceableModel }, physics] = await Promise.all([import('../modelReplace'), import('../replaceModel'), import('../packRefs'), import('../modelTarget'), import('../physics')]);
+	const [mr, rm, refs, { isReplaceableModel }, physics, busy] = await Promise.all([import('../modelReplace'), import('../replaceModel'), import('../packRefs'), import('../modelTarget'), import('../physics'), import('../busyMarkers.js')]);
 	const holder = mr.modelLockedByOther(uuid);
 	if (holder) return fail('"' + (obj.name || 'that object') + '" is being edited by someone else: it can be replaced when they let go', { refused: true });
+	// plan 90 A3.4 : another agent's busy marker holds the object from a replace too
+	const busyText = busy.busyRefusal(uuid, by);
+	if (busyText) return fail(busyText, { refused: true, busy: true });
 	if (get(physics.simulating)) return fail('the simulation is running: stop it first (control_simulation), then replace', { refused: true });
 	const placeholder = refs.isLoadingStub(obj) || !!obj.userData?.packStub;
 	/** @type {{kind: 'lib', item: any} | {kind: 'pack', payload: any, name: string} | null} */

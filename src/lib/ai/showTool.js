@@ -46,6 +46,7 @@ import { together3On, TOGETHER3_WORDS, riskyTask, createTour, tourChip, tourStop
 import { connectorMutedPeer } from '../connectorMute.js'; // 113-final Q6b
 import { pinAgentLock, locksOf, lockingAgents, idleAgentLocks, agentPinned, resetAgentLocksForTest } from '../agentLocks.js';
 import { isAgentSession } from '../inviteStore.js';
+import { agentGone, setTaskHooks } from '../busyMarkers.js'; // plan 90 A8, A10 (Retry + caption state)
 import { agentTargets, sendToAgent, myPeerId, agentMutedPeer, agentChatState, iAmViewer } from '../agentChat.js'; // voice-to-agent: say {to}
 import { taskState } from '../agentChatCore.js'; // plan 90 A1: where a delegated task is
 import { takesJobs } from '../inviteStore.js'; // plan 90 A6: the host's take-jobs switch
@@ -1875,6 +1876,8 @@ export async function retryTask(taskId) {
 	if (!t) return fail('not a task handed over from this tab', { refused: true });
 	return agentSay(t.agentId, { text: t.text, ...(t.target ? { target: t.target } : {}) }, t.by, { owner: t.owner });
 }
+// plan 90 A8: a failed marker's Retry and its state read go through this tab's delegated tasks
+setTaskHooks({ stateOf: taskStateOf, retry: retryTask });
 /** one conversation per (app, agent) on this page, so an agent sees the app's earlier tasks in its thread @type {Map<string, string>} */
 const agentChats = new Map();
 /** a task id: random, made in this tab (sec A1.3) */
@@ -1994,6 +1997,21 @@ function armLockSweep() {
 	if (any && !lockTimer) lockTimer = setInterval(() => void sweepAgentLocks(), 15_000);
 	if (!any && lockTimer) (clearInterval(lockTimer), (lockTimer = null));
 	for (const [by, stop] of lockWatch) if (!locksOf(by).length) (stop?.(), lockWatch.delete(by));
+}
+/** @type {Map<string, (() => void) | null>} agent -> its disconnect watch for busy markers (plan 90 A8) */
+const busyWatch = new Map();
+/** plan 90 A8: when connector app `by` disconnects, its busy markers in this tab fail as "the agent left" @param {string} by */
+export async function watchBusyAgent(by) {
+	if (isAgentSession() || busyWatch.has(by)) return;
+	busyWatch.set(by, null);
+	const stop = await watchConnectorGone(by, () => {
+		const s = busyWatch.get(by);
+		busyWatch.delete(by);
+		s?.();
+		agentGone(by);
+	});
+	if (busyWatch.has(by)) busyWatch.set(by, stop);
+	else stop?.();
 }
 /** row 6: when the agent disconnects, its locks end @param {string} by */
 async function watchLockAgent(by) {

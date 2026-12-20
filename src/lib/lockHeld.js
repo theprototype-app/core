@@ -225,3 +225,10 @@ export function raceFloor(peerId, now) {
 	if (!s || now > s.until) return now - LOCK_RACE_MS;
 	return Math.max(s.heard ?? -Infinity, now - LOCK_HEAL_BACKDATE_MS) - LOCK_RACE_MS;
 }
+
+/**
+ * plan 90 A2: the busy markers' entry points for the wire and the select ask, filled when busyMarkers.js loads (an
+ * editor module), so /play never carries it: unset = no markers on this page (a busy message is dropped)
+ * @type {{apply?: (from: string, data: any) => void, sendTo?: (conn: any) => void, gone?: (peer: string) => void, ask?: (uuid: string) => ({who: string, text: string, yes: string, no: string} | null), allow?: (uuid: string) => void, debug?: () => any, menu?: (uuid: string) => any[]}}
+ */
+export const busyHooks = {};

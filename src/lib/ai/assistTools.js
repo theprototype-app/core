@@ -20,6 +20,7 @@ import { withWireBatch } from '$lib/wireBatch';
 import { originOf, originWorld, originPreset, setOriginFor, setOriginFromWorld, resetOrigin } from '$lib/objectOrigin';
 import { physicsShapeChanged } from '$lib/physics';
 import { lockSkip } from './lockNote.js';
+import { busyRefusal } from '../busyMarkers.js'; // plan 90 A2
 import { entryUuids, undoCount, conflictWords, personEntriesAbove, undoConflicts, checkpointName } from '$lib/undoLastCore.js';
 import * as historyTool from './historyTool.js'; // 107b-int-1: static (one lazy file fewer for the export limit)
 import { isPlanCall, planTool, undoTurn } from './planTurn.js'; // 102b: plan first, a turn is one undo
@@ -42,7 +43,7 @@ const point = (v) => (Array.isArray(v) && v.length === 3 && v.every((n) => typeo
 /** @param {string} uuid */
 const objectOf = (uuid) => /** @type {any} */ (get(objectsGroup))?.getObjectByProperty?.('uuid', uuid);
 /** @param {string} uuid */
-const lockedByPeer = (uuid) => get(lockedObjects).some((/** @type {any} */ l) => l[1] === uuid);
+const lockedByPeer = (uuid) => get(lockedObjects).some((/** @type {any} */ l) => l[1] === uuid) || !!busyRefusal(uuid); // plan 90 A2: busy = held from other agents
 
 // ---------------------------------------------------------------- pivots
 

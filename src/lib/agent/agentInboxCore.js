@@ -230,6 +230,9 @@ export function createInbox(deps) {
 	/** the last message the agent picked up came from a viewer (directly, or passed on by an agent: `originRole`): edits
 	 * stay refused, and what this agent sends to other agents says so, until a message from someone who may edit */
 	let viewerHeld = false;
+	/** a terminal turn the model passed while an agent's request stays current: its answer is the terminal's (to
+	 * everyone, under the turn), until that answer's last part or the next message @type {null | {id: string, chatId: string}} */
+	let passed = null;
 	/** a counter over waits armed and viewer messages handed out, and its value at the last such hand-out */
 	let tick = 0;
 	let viewerTick = 0;
@@ -433,6 +436,7 @@ export function createInbox(deps) {
 		const out = { ...msg };
 		// a not-delivered notice is news, never work: the running request and its chat stay as they are
 		if (msg.kind === 'notice') return out;
+		passed = null;
 		if (msg.kind === 'panel') {
 			// 67 P2: a panel event is the agent's next piece of work, under its sender's role — no chat to switch
 			current = { id: msg.id, chatId: lastChat ?? 'terminal', from: msg.from, role: msg.role, cancelled: false, done: false, panel: true, heldBefore: viewerHeld };
@@ -779,7 +783,13 @@ export function createInbox(deps) {
 			// viewer's hold stays, and a request from another agent (or an AI app) stays the request (its owner's card,
 			// its asker, its Allow once), also after its final reply
 			const own = o.via === 'cli';
-			if (own || current?.fromKind !== 'agent') current = { id, chatId, from: me, role: null, via: 'cli', cancelled: false, done: false };
+			if (own || current?.fromKind !== 'agent') {
+				current = { id, chatId, from: me, role: null, via: 'cli', cancelled: false, done: false };
+				passed = null;
+			} else {
+				streams.delete(passed?.id ?? '');
+				passed = { id, chatId };
+			}
 			if (own) {
 				halted = null;
 				viewerHeld = false;
@@ -788,10 +798,13 @@ export function createInbox(deps) {
 			via = 'cli';
 		}
 		const live = current && !current.done ? current : null;
+		// the answer to a passed turn (see `passed`): plain reply calls are its parts, never the kept request's answer
+		const echo = passed && !o.to && !isId(o.replyTo) ? passed : null;
+		if (echo) via = 'cli';
 		if (!via && !live && !o.to && !o.replyTo) via = 'cli';
 		if (live?.via === 'cli') via = 'cli';
-		const replyTo = isId(o.replyTo) ? /** @type {string} */ (o.replyTo) : via ? (live?.via === 'cli' ? live.id : null) : live?.id ?? null;
-		const chatId = isId(o.chatId) ? /** @type {string} */ (o.chatId) : live?.chatId ?? lastChat ?? 'terminal';
+		const replyTo = isId(o.replyTo) ? /** @type {string} */ (o.replyTo) : echo ? echo.id : via ? (live?.via === 'cli' ? live.id : null) : live?.id ?? null;
+		const chatId = isId(o.chatId) ? /** @type {string} */ (o.chatId) : echo?.chatId ?? live?.chatId ?? lastChat ?? 'terminal';
 		if (live && live.cancelled && replyTo === live.id && !o.final) return { ok: false, cancelled: true, error: 'cancelled: the person pressed Stop — wait for the next message' };
 		// a terminal turn is answered to everyone; an app request to its sender
 		const to = typeof o.to === 'string' && o.to ? o.to.toLowerCase() : live && live.via !== 'cli' && !via ? live.from : null;
@@ -821,6 +834,7 @@ export function createInbox(deps) {
 		remember(s.chatId, logEntry({ ...msg, at }));
 		if (final) {
 			streams.delete(key);
+			if (echo) passed = null;
 			if (current && current.id === replyTo) current.done = true;
 			armAway();
 		}

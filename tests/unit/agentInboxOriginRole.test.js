@@ -305,6 +305,28 @@ describe('a terminal turn the model passes (reply {prompt} with no via) keeps wh
 		expect(inbox.gate('delete_objects', true, { uuids: ['a'] })).toMatchObject({ relayConfirm: true, requestId: 'r1' });
 	});
 
+	it("a passed turn answered in later calls stays the terminal's: never an answer to the asking agent, no stream left open", async () => {
+		const { inbox, wire } = page('agent1');
+		inbox.receive('agent2', req());
+		await inbox.next(10);
+		inbox.reply({ prompt: 'what is in the scene?' });
+		const turn = wire.find((w) => w.m.role === 'user')?.m;
+		inbox.reply({ text: 'part one' });
+		const r = inbox.reply({ text: 'part two', final: true });
+		const answers = wire.filter((w) => w.m.id === r.id).map((w) => w.m);
+		expect(answers.at(-1)).toMatchObject({ via: 'cli', to: null, replyTo: turn.id, text: 'part one\n\npart two' });
+		expect(answers.at(-1).partial).toBeUndefined();
+		expect(wire.some((w) => w.m.replyTo === 'r1')).toBe(false);
+		expect(inbox.state().current).toMatchObject({ id: 'r1', done: false });
+		// a second passed turn starts clean
+		const r2 = inbox.reply({ prompt: 'and now?', text: 'fresh answer', final: true });
+		expect(wire.find((w) => w.m.id === r2.id)?.m.text).toBe('fresh answer');
+		// and the agent's own answer to the request still goes to its asker
+		inbox.reply({ text: 'Done.', final: true });
+		expect(wire.filter((w) => w.m.replyTo === 'r1').at(-1)?.m).toMatchObject({ to: 'agent2', replyTo: 'r1', text: 'Done.' });
+		expect(inbox.state().current).toMatchObject({ id: 'r1', done: true });
+	});
+
 	it("the terminal's own turn (via cli) and a person's request still start a new request", async () => {
 		const { inbox } = page('agent1');
 		inbox.receive('agent2', req());

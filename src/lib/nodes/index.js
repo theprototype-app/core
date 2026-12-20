@@ -106,6 +106,29 @@ export function coreDriveTypes() {
 	return [...registry.defs].filter(([, def]) => typeof def.drive === 'function').map(([type]) => type);
 }
 
+/** NODE-01 part D: a core type's write onto a physics body entry (`body`); undefined = none @param {string} type */
+export function nodeBodyOf(type) {
+	return registry.defs.get(type)?.body ?? undefined;
+}
+
+/** NODE-01 part D: the core types with a `body`, in palette order @returns {string[]} */
+export function coreBodyTypes() {
+	return [...registry.defs].filter(([, def]) => typeof def.body === 'function').map(([type]) => type);
+}
+
+/** NODE-01 part D: a core type's derived output stamp (`schedule`); undefined = a logged stamp @param {string} type */
+export function nodeScheduleOf(type) {
+	return registry.defs.get(type)?.schedule ?? undefined;
+}
+
+/**
+ * NODE-01 part D: the core types with a `schedule`, in palette order; `beat` = only those off the transport grid
+ * @param {boolean} [beat] @returns {string[]}
+ */
+export function coreScheduledTypes(beat) {
+	return [...registry.defs].filter(([, def]) => def.schedule && (!beat || !!def.schedule.beat)).map(([type]) => type);
+}
+
 /** NODE-01: the core types with their own keyed runtime, palette order, each with its `tickPairs` @returns {[string, import('./registry.js').NodePairTick][]} */
 export function corePairTicks() {
 	/** @type {[string, import('./registry.js').NodePairTick][]} */

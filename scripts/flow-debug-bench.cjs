@@ -43,6 +43,10 @@ const GAME = process.argv.includes('--game');
 // Follow (stop) and Possess Object (release) take their `trigger.act` turn on its click, a Random rerolled by the click
 // feeds its Math, a Slider and a Color Picker drive its box (`drive`), and an unpressed Key Press sits in the graph
 const PART_A = process.argv.includes('--part-a');
+// --logic: each chain also drives the Logic family's effects on its box (Look At the next box, Set Color, Visibility
+// from its Compare, Set Shader Uniform, the two constraint nodes, Walk on Legs) and a Sequence off its click into a
+// second Delay, so the definitions' `tick` and `schedule` (NODE-01 part D) are in the measured tick too
+const LOGIC = process.argv.includes('--logic');
 
 (async () => {
 	const browser = await chromium.launch({ args: ['--ignore-gpu-blocklist', '--enable-gpu', '--use-angle=default'] });
@@ -56,7 +60,7 @@ const PART_A = process.argv.includes('--part-a');
 	await page.goto(URL, { waitUntil: 'domcontentloaded', timeout: 120000 });
 	await page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.flowRuntime && !!window.__tp.test.v1.moduleSDK, null, { timeout: 120000 });
 	await page.waitForTimeout(3000);
-	const info = await page.evaluate(async ({ chains, effects, music, game, partA }) => {
+	const info = await page.evaluate(async ({ chains, effects, music, game, partA, logic }) => {
 		const s = window.__tp?.test.v1;
 		const boxes = [];
 		for (let i = 0; i < chains; i++) {
@@ -149,13 +153,34 @@ const PART_A = process.argv.includes('--part-a');
 				E('sl' + i, 'o' + i);
 				E('cp' + i, 'o' + i);
 			}
+			if (logic) {
+				const lx = [
+					['la', 'lookat', { target: boxes[(i + 1) % boxes.length] }],
+					['sc', 'setcolor', { color: i % 2 ? '#ff4000' : '#00a0ff' }],
+					['vi', 'visibility', { on: true }, 'q', 'on'],
+					['su', 'setuniform', { uniform: 'u_bench', value: 0.5 }, 'm', 'value'],
+					['cw', 'constraintweight', { constraint: '1', weight: 1 }, 'm', 'weight'],
+					['ct', 'constrainttarget', { constraint: '1', target: boxes[(i + 2) % boxes.length] }],
+					['wl', 'walkonlegs', { on: true, pace: 1 }]
+				];
+				for (const [id, type, data, from, handle] of lx) {
+					N(id + i, type, data);
+					if (from) E(from + i, id + i, handle);
+					E(id + i, 'o' + i);
+				}
+				N('se' + i, 'sequence', { delay1: 0, delay2: 0.1, delay3: 0.1, delay4: 0.1, pulse: 0.3 });
+				N('d2' + i, 'delay', { seconds: 0.1, pulse: 0.3 });
+				E('c' + i, 'se' + i, 'trigger');
+				edges.push({ id: 'e-se' + i + '-d2' + i, source: 'se' + i, sourceHandle: 'step3', target: 'd2' + i, targetHandle: 'trigger' });
+				E('d2' + i, 'n' + i, 'trigger'); // the derived stamp reaches a push consumer (the Counter)
+			}
 		}
 		s.flowGraphs.update((g) => ({ ...g, scene: { nodes, edges } }));
 		s.flowNodes.set(nodes);
 		s.flowEdges.set(edges);
 		s.isLocked.set(true); // Play: the debugger only arms there
-		return { nodes: nodes.length, edges: edges.length, boxes: boxes.length, debugger: !!s.flowDebug, effects, music, game, partA };
-	}, { chains: CHAINS, effects: EFFECTS, music: MUSIC, game: GAME, partA: PART_A });
+		return { nodes: nodes.length, edges: edges.length, boxes: boxes.length, debugger: !!s.flowDebug, effects, music, game, partA, logic };
+	}, { chains: CHAINS, effects: EFFECTS, music: MUSIC, game: GAME, partA: PART_A, logic: LOGIC });
 	await page.waitForTimeout(1500);
 	console.log(`${LABEL}: graph ${info.nodes} nodes / ${info.edges} edges on ${info.boxes} boxes; debugger ${info.debugger ? 'present' : 'absent'}`);
 

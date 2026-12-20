@@ -1,0 +1,185 @@
+// @ts-nocheck
+// NODE-01 part D (Logic + Physics families): what each node DOES lives in its definition, not in flowRuntime.
+// These rows pin the moved bodies and keep the runtime free of the families' type compares.
+import { describe, it, expect, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import * as THREE from 'three';
+import logic from '../../src/lib/nodes/families/logic.js';
+import physics from '../../src/lib/nodes/families/physics.js';
+import { nodeTickOf, nodeBodyOf, coreBodyTypes, nodeScheduleOf, coreScheduledTypes, coreRegistryErrors } from '../../src/lib/nodes/index.js';
+import { registryErrors } from '../../src/lib/nodes/registry.js';
+
+const def = (/** @type {string} */ type) => /** @type {any} */ (logic.nodes.find((n) => n.type === type));
+const LOGIC_EFFECTS = ['lookat', 'setcolor', 'visibility', 'setuniform', 'constraintweight', 'constrainttarget', 'walkonlegs'];
+
+describe('Logic family: the effect apply lives in the definition', () => {
+	it('every Logic effect has a tick; the registry stays clean', () => {
+		for (const t of LOGIC_EFFECTS) expect(typeof nodeTickOf(t), t).toBe('function');
+		expect(coreRegistryErrors()).toEqual([]);
+	});
+
+	it('flowRuntime holds no Logic effect type compare any more', () => {
+		const src = readFileSync(new URL('../../src/lib/flowRuntime.js', import.meta.url), 'utf8');
+		for (const t of LOGIC_EFFECTS) expect(src.match(new RegExp(`type [!=]== '${t}'`, 'g')) ?? [], t).toEqual([]);
+	});
+
+	it('lookat faces a point or a found object, and leaves the object alone otherwise', () => {
+		const rt = { lookAtScratch: new THREE.Vector3(), sceneObjects: new THREE.Group() };
+		const o = new THREE.Object3D();
+		def('lookat').tick({}, { object: o, data: { target: [0, 0, 5] } }, rt);
+		expect(o.quaternion.w).toBeCloseTo(1);
+		def('lookat').tick({}, { object: o, data: { target: [5, 0, 0] } }, rt);
+		const turned = o.quaternion.clone();
+		expect(turned.w).not.toBeCloseTo(1);
+		const other = new THREE.Object3D();
+		other.position.set(0, 0, -5);
+		rt.sceneObjects.add(other);
+		rt.sceneObjects.updateMatrixWorld(true);
+		def('lookat').tick({}, { object: o, data: { target: other.uuid } }, rt);
+		expect(o.quaternion.equals(turned)).toBe(false);
+		const facing = o.quaternion.clone();
+		def('lookat').tick({}, { object: o, data: { target: 'missing' } }, rt);
+		def('lookat').tick({}, { object: o, data: {} }, rt);
+		expect(o.quaternion.equals(facing)).toBe(true);
+	});
+
+	it('setcolor writes a colour string only; visibility follows `on`', () => {
+		const o = { visible: true, material: { color: new THREE.Color('#000000') } };
+		def('setcolor').tick({}, { object: o, data: { color: '#ff0000' } });
+		expect(o.material.color.getHexString()).toBe('ff0000');
+		def('setcolor').tick({}, { object: o, data: { color: 3 } });
+		expect(o.material.color.getHexString()).toBe('ff0000');
+		def('visibility').tick({}, { object: o, data: { on: 0 } });
+		expect(o.visible).toBe(false);
+		def('visibility').tick({}, { object: o, data: { on: true } });
+		expect(o.visible).toBe(true);
+	});
+
+	it('the constraint nodes pick by number or id and override locally', () => {
+		const set = vi.fn();
+		const rt = { setConstraintOverride: set };
+		const o = { uuid: 'o1', userData: { constraints: [{ id: 'c1', kind: 'aim' }, { id: 'w', kind: 'walk' }] } };
+		def('constraintweight').tick({}, { object: o, data: { constraint: '2', weight: '0.5' } }, rt);
+		def('constraintweight').tick({}, { object: o, data: { constraint: 'c1', weight: 'x' } }, rt);
+		def('constrainttarget').tick({}, { object: o, data: { constraint: 'c1', target: 't9' } }, rt);
+		def('constrainttarget').tick({}, { object: o, data: { constraint: '3', target: 't9' } }, rt);
+		def('walkonlegs').tick({}, { object: o, data: { on: 0, pace: 2, mode: 'clock' } }, rt);
+		def('walkonlegs').tick({}, { object: o, data: { on: true, pace: -1, mode: 'x' } }, rt);
+		expect(set.mock.calls).toEqual([
+			['o1', 'w', { weight: 0.5 }],
+			['o1', 'c1', { target: { uuid: 't9' } }],
+			['o1', 'w', { weight: 0, walk: { pace: 2, mode: 'clock' } }],
+			['o1', 'w', { weight: 1, walk: {} }]
+		]);
+	});
+
+	it('setuniform writes one slot, every slot, or the single shader', () => {
+		const write = vi.fn();
+		const shader = {
+			shaderUniform: (/** @type {any[]} */ ...a) => ['one', ...a],
+			slotIdFor: (/** @type {any} */ _o, /** @type {any} */ s) => (s === '1' ? 'slot1' : null),
+			shaderUniformsOf: () => ['r1', 'r2']
+		};
+		const rt = { shaderRef: shader, writeUniformSlot: write };
+		const o = { uuid: 'o1' };
+		def('setuniform').tick({}, { object: o, data: { uniform: ' u_a ', slot: ' 1 ' } }, rt);
+		def('setuniform').tick({}, { object: o, data: { uniform: 'u_a', slot: '9' } }, rt);
+		def('setuniform').tick({}, { object: o, data: { uniform: 'u_a' } }, rt);
+		def('setuniform').tick({}, { object: o, data: { uniform: '  ' } }, rt);
+		delete shader.shaderUniformsOf;
+		def('setuniform').tick({}, { object: o, data: { uniform: 'u_b' } }, rt);
+		rt.shaderRef = null;
+		def('setuniform').tick({}, { object: o, data: { uniform: 'u_b' } }, rt);
+		expect(write.mock.calls.map((c) => c[0])).toEqual([['one', 'o1', 'u_a', 'slot1'], 'r1', 'r2', ['one', 'o1', 'u_b']]);
+	});
+});
+
+describe('Physics family: what a node writes onto a body lives in the definition', () => {
+	const BODY = ['mass', 'bounciness', 'friction', 'angularvelocity', 'collider', 'motor'];
+	const body = (/** @type {string} */ t) => /** @type {any} */ (physics.nodes.find((n) => n.type === t)).body;
+	const none = { edges: [], byId: new Map() };
+
+	it('the six body nodes, in palette order; physics.js keeps no type compare of them', () => {
+		expect(coreBodyTypes()).toEqual(BODY);
+		for (const t of BODY) expect(typeof nodeBodyOf(t), t).toBe('function');
+		const src = readFileSync(new URL('../../src/lib/physics.js', import.meta.url), 'utf8');
+		for (const t of BODY) expect(src.match(new RegExp(`type [!=]== '${t}'`, 'g')) ?? [], t).toEqual([]);
+	});
+
+	it('the registry refuses a bad body, a body with a tick, a body without needsPhysics', () => {
+		const fam = (/** @type {any} */ extra) => [{ group: 'T', nodes: [{ type: 'tx', label: 'Tx', defaults: {}, sockets: { out: 'effect' }, flags: ['needsPhysics'], card: 'AnimationNode', ...extra }] }];
+		expect(registryErrors(fam({ body() {} }))).toEqual([]);
+		expect(registryErrors(fam({ body: 1 })).join()).toMatch(/body is not a function/);
+		expect(registryErrors(fam({ body() {}, tick() {} })).join()).toMatch(/pick one/);
+		expect(registryErrors(fam({ body() {}, flags: [] })).join()).toMatch(/needsPhysics/);
+	});
+
+	it('mass re-dynamicizes; spin implies mass 1 unless static or set; the defaults hold', () => {
+		const e = /** @type {any} */ ({ forceStatic: true });
+		body('angularvelocity')({ data: {} }, e, none);
+		expect(e).toEqual({ forceStatic: true, angvel: { axis: 'y', speed: 2 } });
+		body('mass')({ data: { kg: 4 } }, e, none);
+		body('angularvelocity')({ data: { axis: 'x', speed: -1 } }, e, none);
+		expect(e).toEqual({ mass: 4, angvel: { axis: 'x', speed: -1 } });
+		const f = /** @type {any} */ ({});
+		body('angularvelocity')({ data: {} }, f, none);
+		body('bounciness')({}, f, none);
+		body('friction')({ data: { value: 0 } }, f, none);
+		body('motor')({ data: { vel: -2 } }, f, none);
+		expect(f).toEqual({ angvel: { axis: 'y', speed: 2 }, mass: 1, restitution: 0.3, friction: 0, motor: { vel: -2, maxForce: 100, side: 'all' } });
+	});
+
+	it('collider wins shape, group, scale, sensor and hulls the object wired into `source`', () => {
+		const sel = { id: 's', type: 'objectselector', data: { selected: 'u9' } };
+		const x = { edges: [{ source: 's', target: 'c', targetHandle: 'source' }], byId: new Map([['s', sel]]) };
+		const e = /** @type {any} */ ({ group: 'a' });
+		body('collider')({ id: 'c', data: { shape: 'object', group: 'inherit', scale: 2, sensor: true } }, e, x);
+		expect(e).toEqual({ group: 'a', collider: 'object', colliderScale: 2, sensor: true, colliderSource: 'u9' });
+		const g = /** @type {any} */ ({});
+		sel.data.selected = '-None-';
+		body('collider')({ id: 'c', data: { group: 'water' } }, g, x);
+		expect(g).toEqual({ collider: 'box', group: 'water' });
+	});
+});
+
+describe('Logic + Music: a derived (scheduled) stamp lives on the definition', () => {
+	const sched = (/** @type {string} */ t) => /** @type {any} */ (nodeScheduleOf(t));
+	const rt = { num: Number, handleStamp: vi.fn(() => null) };
+
+	it('Delay, Sequence, On Beat and Euclid are the scheduled types; the runtime keeps no compare of them', () => {
+		expect(coreScheduledTypes().sort()).toEqual(['delay', 'euclid', 'onbeat', 'sequence']);
+		expect(coreScheduledTypes(true).sort()).toEqual(['euclid', 'onbeat']);
+		expect([sched('onbeat').beat, sched('euclid').beat]).toEqual(['grid', 'euclid']);
+		expect(registryErrors([{ group: 'T', nodes: [{ type: 'tx', label: 'Tx', defaults: {}, sockets: { out: 'event' }, card: 'AnimationNode', eval: null, schedule: { beat: true } }] }]).join()).toMatch(/not grid or euclid/);
+		expect(sched('sequence').steps).toEqual(['step1', 'step2', 'step3', 'step4']);
+		const src = readFileSync(new URL('../../src/lib/flowRuntime.js', import.meta.url), 'utf8');
+		for (const t of ['delay', 'sequence', 'onbeat', 'euclid']) expect(src.match(new RegExp(`type [!=]== '${t}'|\\['${t}'|'${t}'\\]`, 'g')) ?? [], t).toEqual([]);
+	});
+
+	it('Delay fires at stamp + seconds; a cancel at or after the trigger drops it, one before does not', () => {
+		const node = { id: 'd', data: { seconds: 2 } };
+		expect(sched('delay').at(node, null, 10, {}, new Set(), rt)).toBe(12);
+		expect(sched('delay').at({ id: 'd', data: { seconds: -3 } }, null, 10, {}, new Set(), rt)).toBe(10);
+		expect(sched('delay').at({ id: 'd' }, null, 10, {}, new Set(), rt)).toBe(11);
+		rt.handleStamp.mockReturnValueOnce(10);
+		expect(sched('delay').at(node, null, 10, {}, new Set(), rt)).toBeNull();
+		rt.handleStamp.mockReturnValueOnce(9);
+		expect(sched('delay').at(node, null, 10, {}, new Set(), rt)).toBe(12);
+		expect(rt.handleStamp).toHaveBeenLastCalledWith(node, 'cancel', {}, expect.any(Set));
+	});
+
+	it('Sequence steps add up; step1 defaults to now; an unknown handle has no moment', () => {
+		const node = { id: 's', data: { delay1: 0, delay2: 0.5, delay3: 1, delay4: -1 } };
+		const at = (/** @type {any} */ h) => sched('sequence').at(node, h, 10, {}, new Set(), rt);
+		expect([at(null), at('step1'), at('step2'), at('step3'), at('step4'), at('step9')]).toEqual([10, 10, 10.5, 11.5, 11.5, null]);
+	});
+
+	it('the registry refuses a schedule that is neither beat nor at, bad steps, or a non-event source', () => {
+		const fam = (/** @type {any} */ extra) => [{ group: 'T', nodes: [{ type: 'tx', label: 'Tx', defaults: {}, sockets: { out: 'event' }, card: 'AnimationNode', eval: null, ...extra }] }];
+		expect(registryErrors(fam({ schedule: { at() { return 0; } } }))).toEqual([]);
+		expect(registryErrors(fam({ schedule: {} })).join()).toMatch(/a beat or an at/);
+		expect(registryErrors(fam({ schedule: { beat: 'grid', at() { return 0; } } })).join()).toMatch(/not both/);
+		expect(registryErrors(fam({ schedule: { beat: 'grid', steps: [] } })).join()).toMatch(/steps/);
+		expect(registryErrors(fam({ schedule: { beat: 'grid' }, sockets: { out: 'number' }, eval: () => 0 })).join()).toMatch(/only an event source/);
+	});
+});

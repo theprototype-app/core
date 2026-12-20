@@ -21,6 +21,7 @@ import {
 	noteObjectPose
 } from './flowRuntime';
 import { colliderSpecOf } from './colliderSpec';
+import { nodeBodyOf, coreBodyTypes } from './nodes/index.js'; // NODE-01 part D: the physics nodes' `body`
 import { charControl, holdWalker, releaseWalker, setWalkerWaterTest } from './charController'; // 78 F11: a leaf (stores + THREE)
 import { colliderDescsFor } from './colliderDescs';
 import { groupOf, interactionGroups, isGroupId, playerInteractionGroups, groupsInteract } from './collisionGroups';
@@ -266,7 +267,8 @@ let sensorEventSeen = new Set();
 let liveUnsubs = [];
 let liveSnapshot = '';
 
-const PHYSICS_TYPES = ['mass', 'bounciness', 'friction', 'angularvelocity', 'motor', 'collider'];
+/** NODE-01 part D: the nodes that write a body's params (`body` on the definition), palette order */
+const PHYSICS_TYPES = coreBodyTypes();
 
 // CL-A A4: physics material presets — picking one in the Inspector writes BOTH
 // friction and restitution via setPhysics (sliders stay editable; the select
@@ -418,45 +420,14 @@ function collectParams(group) {
 	/** @type {Set<string>} edge sources that reach an Object Selector */
 	const toSelector = new Set();
 	for (const e of edges) if (byId.get(e.target)?.type === 'objectselector') toSelector.add(e.source);
+	const bodyLocals = { edges, byId };
 	/** apply one physics node's params onto an object's entry @param {any} source @param {string} uuid */
 	const applyPhysicsNode = (source, uuid) => {
 		map[uuid] ??= {};
 		map[uuid].flow = true; // provenance for the Inspector physics list (C1)
 		// flow wiring wins over userData (incl. re-dynamicizing a 'static' object)
-		if (source.type === 'mass') {
-			map[uuid].mass = source.data?.kg ?? 1;
-			delete map[uuid].forceStatic;
-		}
-		if (source.type === 'bounciness') map[uuid].restitution = source.data?.value ?? 0.3;
-		if (source.type === 'friction') map[uuid].friction = source.data?.value ?? 0.5;
-		// C2: constant spin — implies dynamic (mass 1) so wiring it ALONE works;
-		// an explicit Mass node still wins (processed independently, ??=)
-		if (source.type === 'angularvelocity') {
-			map[uuid].angvel = { axis: source.data?.axis ?? 'y', speed: source.data?.speed ?? 2 };
-			if (!map[uuid].forceStatic) map[uuid].mass ??= 1;
-		}
-		// C2: drives every revolute joint touching the selected object (the car
-		// recipe: select the body -> all wheel motors). Joints stay def-owned.
-		if (source.type === 'motor')
-			map[uuid].motor = {
-				vel: source.data?.vel ?? 3,
-				maxForce: source.data?.maxForce ?? 100,
-				side: source.data?.side ?? 'all' // B6
-			};
-		// CL-C C1: collider node — shape/sensor/scale WIN over the Inspector
-		// pick (flow-overrides-Inspector, the mass precedent); shape 'object'
-		// hulls the object wired into the node's `source` handle
-		if (source.type === 'collider') {
-			map[uuid].collider = source.data?.shape ?? 'box';
-			// 36 X5: the node's group wins too ('inherit' keeps the Inspector's)
-			if (isGroupId(source.data?.group)) map[uuid].group = source.data.group;
-			if (source.data?.scale != null) map[uuid].colliderScale = source.data.scale;
-			if (source.data?.sensor) map[uuid].sensor = true;
-			const sourceEdge = edges.find((e) => e.target === source.id && e.targetHandle === 'source');
-			const sourceNode = sourceEdge ? byId.get(sourceEdge.source) : null;
-			const sourceUuid = sourceNode?.type === 'objectselector' ? sourceNode.data?.selected : null;
-			if (sourceUuid && sourceUuid !== '-None-') map[uuid].colliderSource = sourceUuid;
-		}
+		// NODE-01 part D: what each node writes lives on its definition (`body`, families/physics.js)
+		nodeBodyOf(source.type)?.(source, map[uuid], bodyLocals);
 	};
 	edges.forEach((edge) => {
 		const source = byId.get(edge.source);

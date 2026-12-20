@@ -28,6 +28,13 @@ h.run(async () => {
 	const browser = await h.launch();
 	const A = await h.setupPage(browser, 'A');
 	const p = A.page;
+	// the stand-in official module is listed on a dev server only: a built app or the live site trusts its own
+	// table alone and refuses it by design, so the suite is a dev-tier one there
+	if (!(await h.devOfficialListing(A.page))) {
+		h.sectionNotRun('A-F the official check on a stand-in module', 'dev', 'a built app trusts its own official table alone');
+		await h.finish(browser);
+		return;
+	}
 	// the refusal at a start is a toast: record it from the first frame of every load
 	await p.addInitScript(() => {
 		window.__mismatchSeen = '';

@@ -1994,6 +1994,24 @@ const pageEval = (page, fn, arg) => page.evaluate(fn, arg);
  * @param {Record<string, string | Uint8Array>} files
  * @param {{path?: string}} [opts] the folder in the modules repo (default `modules/<id>`)
  */
+/**
+ * Whether the page's app is a dev server, where h.listOfficialModule's stand-in listing counts. A built app
+ * (serve-build, preview, the live site) hashes its modules into chunks and trusts its own table alone, so a
+ * section that installs a stand-in official module is not run there: h.sectionNotRun(what, 'dev', why).
+ * @param {import('playwright').Page} page
+ * @returns {Promise<boolean>}
+ */
+async function devOfficialListing(page) {
+	return page.evaluate(async () => {
+		try {
+			const r = await fetch('/src/lib/moduleIntegrity.js', { cache: 'no-store' });
+			return r.ok && /javascript/.test(r.headers.get('content-type') || '');
+		} catch {
+			return false;
+		}
+	});
+}
+
 async function listOfficialModule(page, id, files, opts = {}) {
 	const { moduleDigest } = require('../../scripts/module-integrity.cjs');
 	const { manifest, sha256 } = moduleDigest((/** @type {string} */ name) => {
@@ -2010,4 +2028,4 @@ async function listOfficialModule(page, id, files, opts = {}) {
 	return entry;
 }
 
-module.exports = { servedIsLocalBuild, finishSection, t, sleep, pageEval, URL, toast, toastShown, paneHandleClick, coverageKey, openDial, GPU_ARGS, WEBGPU_ARGS, webgpuPremise, N6_UA, PATIENT_CLICK_MS, BATTERY_CI, LEAN_DRAW, SLOW_RUNNER_FPS, ciTimeout, ciWait, APPROVE_LABEL, approveButton, watchPress, check, launch, setupPage, setupPageQuiet, connect, leavePlay, eventually, caughtUp, eventuallyAfter, projectPoint, freshReload, waitForBoot, BOOT_CAP_MS, answerRestore, closePeer, finish, run, installModule, moduleZipPath, listOfficialModule, makeCollectibleChains, pageErrors, externalErrors, grabFrame, centeredClip, frameDelta, framePixelsOffColor, AUDIO_ARGS, audioMetrics, renderOffline, envelopeDelta, routeSkies, SKIES_DIR, openWsMode, fixtureMissing, sectionNotRun, evidenceOnly, SECTION_TIERS, RUN_TIERS };
+module.exports = { servedIsLocalBuild, finishSection, t, sleep, pageEval, URL, toast, toastShown, paneHandleClick, coverageKey, openDial, GPU_ARGS, WEBGPU_ARGS, webgpuPremise, N6_UA, PATIENT_CLICK_MS, BATTERY_CI, LEAN_DRAW, SLOW_RUNNER_FPS, ciTimeout, ciWait, APPROVE_LABEL, approveButton, watchPress, check, launch, setupPage, setupPageQuiet, connect, leavePlay, eventually, caughtUp, eventuallyAfter, projectPoint, freshReload, waitForBoot, BOOT_CAP_MS, answerRestore, closePeer, finish, run, installModule, moduleZipPath, listOfficialModule, devOfficialListing, makeCollectibleChains, pageErrors, externalErrors, grabFrame, centeredClip, frameDelta, framePixelsOffColor, AUDIO_ARGS, audioMetrics, renderOffline, envelopeDelta, routeSkies, SKIES_DIR, openWsMode, fixtureMissing, sectionNotRun, evidenceOnly, SECTION_TIERS, RUN_TIERS };

@@ -5,6 +5,9 @@
 //      still applies; set {"physics.mass"} (the path the refusal names) does change it
 //   2  create_flow_nodes: a trigger wired from the scene graph into a behaviour made ON an object names the object's graph
 //      and the fix; the object's NAME given as the graph answers its uuid; the named fix (same text, that graph) wires it
+//   3  card-maker-2: update_objects with a field it does not know used to answer ok:true and do nothing with it: the row
+//      names it in `ignored` (a close spelling named) and stays ok for the known fields; a row of only unknown fields is an
+//      error and changes nothing
 // Run: e2e-slot --dev <tree> 7262 -- node tests/e2e/agent-tool-gaps.test.cjs
 const path = require('path');
 const h = require('./helpers.cjs');
@@ -98,6 +101,14 @@ h.run(async () => {
 				[btn, bid]
 			);
 		await h.eventually(wired, (v) => v === true, '2. ... the host has On Enter wired into the behaviour\'s hit in the button\'s graph', 20000);
+
+		console.log('\n=== 3. update_objects names the fields it does not know ===');
+		const unknownMix = await ask('update_objects', { updates: [{ uuid: crate, position: [3, 0.5, 0], wobble: 2, Visible: true }] });
+		const row = unknownMix.updated?.[0] ?? {};
+		h.check(row.ok === true && /wobble/.test(row.ignored ?? '') && /Visible \(did you mean visible\?\)/.test(row.ignored ?? '') && /nothing was done with them/.test(row.ignored ?? ''), '3. known fields apply, the unknown ones are named in ignored: ' + short(unknownMix));
+		await h.eventually(() => onHost(crate), (o) => !!o && near(o.x, 3), '3. ... the position in the same row still applied on the host', 15000);
+		const only = await ask('update_objects', { updates: [{ uuid: crate, wobble: 2 }] });
+		h.check(only.updated?.[0]?.ok === false && /^wobble: not a field of update_objects/.test(rowErrors(only)) && /^nothing was updated/.test(only.error ?? ''), '3. a row of only unknown fields is an error: ' + short(only));
 	} finally {
 		await bounded(B.client.close().catch(() => {}), 10000);
 	}

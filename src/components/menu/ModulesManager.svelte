@@ -7,6 +7,8 @@
 	import ModalDialog from '../ui/ModalDialog.svelte';
 	import Button from '../ui/Button.svelte';
 	import Toggle from '../ui/Toggle.svelte';
+	import Segmented from '../ui/Segmented.svelte';
+	import { officialModulesAuto } from '$lib/meshBoolean'; // officialOffer.js, re-exported there (build files)
 	import Checkbox from '../ui/Checkbox.svelte';
 	import Tabs from '../ui/Tabs.svelte';
 	import SearchField from '../ui/SearchField.svelte';
@@ -343,6 +345,17 @@
 	{/snippet}
 
 	<div class="mm-body" bind:this={mmBody}>
+	<!-- 99 K7: a tool that needs an official module (a boolean: Mesh booleans) asks first, or loads it when this says Always -->
+	<div class="mm-auto">
+		<span id="official-auto-label">Load official modules when a tool needs them</span>
+		<Segmented
+			id="official-auto"
+			labelledby="official-auto-label"
+			options={[{ value: 'ask', label: 'Ask' }, { value: 'always', label: 'Always' }]}
+			value={$officialModulesAuto ? 'always' : 'ask'}
+			onchange={(/** @type {string} */ v) => officialModulesAuto.set(v === 'always')}
+		/>
+	</div>
 	{#if tab === 'browse'}
 		<div id="module-gallery-tab" class="mm-stack">
 			<p class="mm-trust">
@@ -702,6 +715,16 @@
 <style>
 	.mm-body {
 		padding: 18px 22px 24px;
+	}
+	.mm-auto {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-2) var(--space-3);
+		margin-bottom: var(--space-3);
+		font-size: var(--fs-desc);
+		color: var(--text-muted);
 	}
 	.mm-stack {
 		display: flex;

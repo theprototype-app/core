@@ -273,6 +273,45 @@ export async function runSeamUnwrap(geometry, opts = {}) {
 	});
 }
 
+/**
+ * Plan 99 K7: one job on a worker of its own (the seam unwrap's shape: progress messages `{progress: [done, total]}`,
+ * cancel = terminate). Resolves the worker's answer, `{ cancelled: true }`, `{ error }`, or null when there is no
+ * Worker here (node, or the worker could not start): the caller then runs the job in-thread.
+ * @param {Record<string, any>} message @param {{ onProgress?: (done: number, total: number) => void, signal?: AbortSignal }} [opts]
+ * @returns {Promise<any>}
+ */
+export function runSessionJob(message, opts = {}) {
+	if (typeof Worker === 'undefined') return Promise.resolve(null);
+	if (opts.signal?.aborted) return Promise.resolve({ cancelled: true });
+	/** @type {Worker} */
+	let job;
+	try {
+		job = makeWorker();
+	} catch {
+		return Promise.resolve(null);
+	}
+	return new Promise((resolve) => {
+		const finish = (/** @type {any} */ value) => {
+			opts.signal?.removeEventListener('abort', abort);
+			job.terminate();
+			resolve(value);
+		};
+		const abort = () => finish({ cancelled: true });
+		opts.signal?.addEventListener('abort', abort);
+		job.onmessage = (event) => {
+			const data = event.data ?? {};
+			if (data.progress) return void opts.onProgress?.(data.progress[0], data.progress[1]);
+			finish(data);
+		};
+		job.onerror = (event) => finish({ error: event?.message || 'the mesh worker failed' });
+		try {
+			job.postMessage({ id: 1, ...message });
+		} catch (error) {
+			finish({ error: String(/** @type {any} */ (error)?.message ?? error) });
+		}
+	});
+}
+
 /** test seam: replace the worker factory @param {() => Worker} make */
 export function setSessionWorkerFactoryForTest(make) {
 	worker?.terminate?.();

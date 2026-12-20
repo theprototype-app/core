@@ -333,6 +333,10 @@ async function setupPage(browser, name, options = {}) {
 	// (O2's auto-rollback) must not read them. Proofs against Pages builds switch reporting off (a suite's own choice wins)
 	if (process.env.E2E_NO_ERROR_REPORTS === '1')
 		await ctx.addInitScript(() => localStorage.getItem('errorReports:send') ?? localStorage.setItem('errorReports:send', 'false'));
+	// plan 99 K7: a tool that would offer an official module (the boolean: Mesh booleans) asks nothing on a test page
+	// and goes on with what is loaded; a suite about the offer itself passes options.officialOffers
+	if (!options.officialOffers)
+		await ctx.addInitScript(() => localStorage.getItem('tp:officialModulesAuto') ?? localStorage.setItem('tp:officialModulesAuto', 'never'));
 	// options.audio installs the destination TAP before any app code runs, so
 	// everything the app plays can be measured. Opt-in on purpose: it inserts a
 	// gain node in front of ctx.destination, and `spatial-voice` asserts on the

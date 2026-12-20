@@ -31,7 +31,7 @@ describe('the palette list of custom node definitions', () => {
 		for (const f of ['autosave.js', 'sessions.js', 'sessionFormat.js', 'sessionZip.js', 'sessionApply.js', 'sessionHandshake.js', 'levels.js']) expect(src(f), f).not.toMatch(/nodeDefs|customNodeDefs/);
 	});
 	test('no definition message is on the wire', () => {
-		for (const f of ['peerHandler.svelte.js', 'wireValidate.js', 'cloudHooks.js', 'peerScenes.js', 'testPlayers/roles.js']) expect(src(f), f).not.toMatch(/nodedef/i);
+		for (const f of ['peerHandler.svelte.js', 'wire/receive.js', 'wire/apply.js', 'wire/handshake.js', 'wireValidate.js', 'cloudHooks.js', 'peerScenes.js', 'testPlayers/roles.js']) expect(src(f), f).not.toMatch(/nodedef/i);
 	});
 	test('a palette entry placed in a graph is a code node text the designer reads back whole', () => {
 		const text = customModuleText(def());

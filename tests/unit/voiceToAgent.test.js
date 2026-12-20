@@ -50,7 +50,7 @@ describe('voice-to-agent: show say {to} reaches agents (the person\'s tab)', () 
 	const say = (/** @type {any} */ a, by = 'Claude') => ST.chatSayTool(a, { by });
 
 	it('a kind of its own, listed in Privacy, before `all` (allow everything never covers it)', () => {
-		expect(GRANT_KINDS.slice(-2)).toEqual(['agents', 'all']);
+		expect(GRANT_KINDS.slice(-3)).toEqual(['agents', 'modules', 'all']);
 		expect(KIND_WORDS.agents).toBe(W.agents);
 	});
 

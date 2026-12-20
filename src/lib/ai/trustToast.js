@@ -5,7 +5,7 @@
 // question is answered as allowed once. Then the short answer toast (answeredToast), as after every answer.
 
 import { showToastById, settingsOpen, settingsSection, settingsSearchSeed } from '../../stores/appStore.js';
-import { TRUST_WORDS, onceValue, safetyRowOf, rowOn, fillWords } from './trustLevelCore.js';
+import { TRUST_WORDS, onceValue, safetyRowOf, rowOn, fillWords, EVERY_LEVEL_TOOLS } from './trustLevelCore.js';
 import { speakNote } from './askVisible.js';
 import { allowEverythingFromToast, trustAppOf, heldTrustLevel, trustSafetyOf, trustSafetyFold, perAppOn, namedTrustApp, onBypassEnded, globalStoredOn } from './trustLevel.js';
 
@@ -66,6 +66,8 @@ onBypassEnded(() => note(TRUST_WORDS.ended.hour, true));
  */
 export function trustToastChoice(owner, tool, choices, answer, who, destructive) {
 	if (typeof owner !== 'string' || !owner.startsWith('connector:')) return null;
+	// a question no level answers has no button that sets a level and answers it in one press
+	if (EVERY_LEVEL_TOOLS.includes(tool)) return null;
 	const value = choices ? onceValue(choices) : 'once';
 	const app = who || trustAppOf(owner);
 	if (!value || !app) return null;

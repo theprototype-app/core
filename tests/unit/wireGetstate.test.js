@@ -8,10 +8,14 @@ import { WIRE, STATE_PULLS } from '../../src/lib/wire/registry.js';
 import { validateWireMessage } from '../../src/lib/wireValidate.js';
 import { canApply, isFloorMessage } from '../../src/lib/cloudHooks.js';
 import { FEATURES, myFeatures, featuresOf, setPeerFeatures, peerHas, dropPeerFeatures } from '../../src/lib/wireProto.js';
+import { wireSource } from './helpers/wireSource.js';
 
-const handler = readFileSync(new URL('../../src/lib/peerHandler.svelte.js', import.meta.url), 'utf8');
+const handler = wireSource();
+// an applier or a class method (one tab in), or a handshake function (NET-14: wire/handshake.js)
 const body = (/** @type {string} */ name) => {
 	const a = handler.indexOf('\n\t' + name + '(');
+	const fn = handler.indexOf('\nexport function ' + name + '(');
+	if (fn >= 0) return handler.slice(fn, handler.indexOf('\n}', fn));
 	return handler.slice(a, handler.indexOf('\n\t}', a));
 };
 
@@ -66,14 +70,14 @@ describe('the getstate feature', () => {
 		// each document is built in the list and nowhere else in the file
 		for (const call of ['environmentState()', 'musicState()', 'scenePhysicsState()', 'transportState()', 'patchState()', 'scenePostStates()', 'gameStatePayload()', 'kitPayload()', 'kitEntityPayloads()', 'behaviourPayloads()'])
 			expect(handler.split(call).length - 1, call).toBe(1);
-		const shake = handler.slice(handler.indexOf('\n\tsendHandshake('), handler.indexOf('\n\tapproveDialBack('));
+		const shake = body('sendHandshake');
 		const early = shake.indexOf('if (!holdContent) pushWorldRows(conn, (row) => !row.late)');
-		const asks = shake.indexOf('this.requestFullState(conn');
+		const asks = shake.indexOf('self.requestFullState(conn');
 		const late = shake.indexOf('if (!holdContent) pushWorldRows(conn, (row) => !!row.late)');
 		expect(early).toBeGreaterThan(0);
 		expect(asks).toBeGreaterThan(early);
 		expect(late).toBeGreaterThan(asks);
-		const reply = handler.slice(handler.indexOf('\nfunction pushWorldState('));
+		const reply = handler.slice(handler.indexOf('\nexport function pushWorldState('));
 		expect(reply).toContain('pushWorldRows(conn, (row) => !row.handshakeOnly);');
 	});
 

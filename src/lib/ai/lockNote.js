@@ -38,3 +38,19 @@ export function lockSkip(uuid, object) {
 	const holder = lockHolder(uuid);
 	return holder ? lockNoteText(uuid, String(object?.name ?? ''), holder) : null;
 }
+
+/**
+ * card-maker-2: held by another peer itself, through a parent (the holder drags it along) or through a part inside
+ * it (that part would jump mid-drag). The Tidy moves (Spread, Randomise) leave such objects where they are.
+ * @param {any} o @returns {boolean}
+ */
+export function heldInTree(o) {
+	const held = new Set(/** @type {any[]} */ (get(lockedObjects)).map((l) => l?.[1]));
+	if (!held.size || !o) return false;
+	for (let p = o; p; p = p.parent) if (held.has(p.uuid)) return true;
+	let hit = false;
+	o.traverse?.((/** @type {any} */ c) => {
+		if (held.has(c.uuid)) hit = true;
+	});
+	return hit;
+}

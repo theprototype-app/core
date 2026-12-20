@@ -2345,8 +2345,8 @@ function where(uuid) {
 	return { uuid, name: o?.name ?? '', position: o ? o.position.toArray().map((/** @type {number} */ n) => Math.round(n * 1000) / 1000) : null };
 }
 
-/** @param {any} args */
-async function booleanObjectsTool(args) {
+/** @param {any} args @param {{by?: string, owner?: string}} [opts] */
+async function booleanObjectsTool(args, opts) {
 	const op = args.op ?? 'subtract';
 	if (!['union', 'subtract', 'intersect'].includes(op)) return { error: 'op: union, subtract or intersect' };
 	const target = String(args.object ?? '');
@@ -2358,17 +2358,45 @@ async function booleanObjectsTool(args) {
 	const vecT = isVectorObject(objectOf(target));
 	const vecC = isVectorObject(objectOf(cutter));
 	if (vecT || vecC) return await vectorBoolean(target, cutter, op, vecT && vecC, !!args.keepCutter);
-	// fw-mesh-tools T7 (owner, 5 Dec): Edit Mesh open on either object = press Done first (the session's edits are KEPT,
-	// as one undo step) instead of a refusal that costs a call; refused while the person drags or plays
-	const done = await doneBeforeBoolean([target, cutter]);
-	if (typeof done === 'string') return { error: done, refused: true };
-	const { booleanObjectsResult } = await import('$lib/meshBoolean.js');
-	const r = await booleanObjectsResult(target, cutter, op, { keepCutter: !!args.keepCutter });
-	if (!r.ok) return { error: r.error, ...(done ? { note: done.note } : {}) };
+	const { booleanObjectsResult, hasBooleanEngine, booleanEngineReady, BOOLEAN_MODULE_ID } = await import('$lib/meshBoolean.js');
+	/** @param {{module?: string, loaded?: boolean}} how the module's part: loaded for this call, or why it is not used */
+	const cut = async (how) => {
+		if (how.loaded) await booleanEngineReady();
+		// the scene may have changed while the person was asked
+		if (!objectOf(target)) return { error: 'object: ' + refProblem(target) };
+		if (!objectOf(cutter)) return { error: 'cutter: ' + refProblem(cutter) };
+		// fw-mesh-tools T7 (owner, 5 Dec): Edit Mesh open on either object = press Done first (the session's edits are KEPT,
+		// as one undo step) instead of a refusal that costs a call; refused while the person drags or plays
+		const done = await doneBeforeBoolean([target, cutter]);
+		if (typeof done === 'string') return { error: done, refused: true };
+		const r = await booleanObjectsResult(target, cutter, op, { keepCutter: !!args.keepCutter });
+		if (!r.ok) return { error: r.error, ...(done ? { note: done.note } : {}) };
+		return booleanAnswer(args, target, cutter, op, r, done, how);
+	};
+	// plan 99 K7: no module engine yet = the person is asked to let this app load the official Mesh booleans module
+	// (showTool.gateOfficialModule: once, Always for official modules, or No), then the boolean runs either way
+	if (!args.confirmId) {
+		if (hasBooleanEngine()) return cut({});
+		// a build that does not list the module has nothing to offer (and loads none of the question's code)
+		if (!(await import('$lib/moduleIntegrity.js')).officialEntry(BOOLEAN_MODULE_ID)) return cut({});
+	}
+	const { gateOfficialModule } = await import('./showTool.js');
+	const by = opts?.by && opts.by !== 'AI assistant' ? (opts.by === 'AI app' ? 'An AI app' : opts.by) : 'The assistant';
+	return gateOfficialModule(BOOLEAN_MODULE_ID, args, by, cut, { owner: opts?.owner });
+}
+
+/**
+ * @param {any} args @param {string} target @param {string} cutter @param {string} op @param {any} r booleanObjectsResult's ok answer
+ * @param {any} done @param {{module?: string, loaded?: boolean}} how
+ */
+function booleanAnswer(args, target, cutter, op, r, done, how) {
 	const notes = [done?.note, r.addedSlots ? `cut faces wear the cutter's material: ${r.addedSlots} material slot${r.addedSlots === 1 ? '' : 's'} added (${r.slots} in all)` : null, r.openEdges ? 'not closed: ' + r.openEdges + ' open edges (edit_mesh {summary: true} says where; merge then fill can close small gaps)' : null].filter(Boolean);
 	return {
 		updated: [{ uuid: target, ok: true, op, triangles: r.triangles, closed: !r.openEdges, ...(r.openEdges ? { openEdges: r.openEdges } : {}) }],
 		...(args.keepCutter ? {} : { deleted: [cutter] }),
+		// plan 99 K7: 'module' = the Mesh booleans module's engine (two closed meshes give a closed mesh), else the built-in one
+		engine: r.engine,
+		...(how.loaded ? { module: 'Mesh booleans was loaded for this.' } : how.module ? { module: how.module + ' The built-in boolean was used.' } : {}),
 		// Q9: cutter faces wear the cutter's material; said only when that added a slot to the target (one of the notes above)
 		...(notes.length ? { note: notes.join('; ') } : {}),
 		// fw-mesh-kernel K14: what the input guards did (inside out, mirrored, overlapping pieces), the toast's words
@@ -2812,7 +2840,7 @@ export async function geometryTool(name, args, createBase, opts) {
 		case 'align_objects':
 			return alignObjectsTool(args ?? {});
 		case 'boolean_objects':
-			return booleanObjectsTool(args ?? {});
+			return booleanObjectsTool(args ?? {}, /** @type {any} */ (opts));
 		case 'convert_to_mesh':
 			return convertToMeshTool(args ?? {});
 		default:

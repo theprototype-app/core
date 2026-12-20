@@ -1162,6 +1162,10 @@
 									"type": "boolean",
 									"description": "true = turn the object's array copies into ordinary objects (one undo); the result lists their uuids"
 								},
+								"spread": {
+									"type": "number",
+									"description": "a group: move its parts apart (2 = twice as far from their centre, an exploded view) or in (0.5); 0.1-10, one undo"
+								},
 								"tags": {
 									"type": "array",
 									"items": {
@@ -2443,7 +2447,7 @@
 		{
 			"name": "boolean_objects",
 			"title": "Boolean objects",
-			"description": "Combine two MESH objects like Mesh ▸ Boolean (two vector shapes combine as a Shape op and stay vector shapes): subtract = cut the cutter out of the object (a window out of a wall), union = one solid, intersect = only where they overlap. The object keeps its uuid and first material; the cutter is deleted unless keepCutter. Closed meshes give clean results (the answer says closed: true / false and counts open edges). Edit Mesh open on either is Done first (its edits kept). One undo step brings both back.",
+			"description": "Combine two MESH objects like Mesh ▸ Boolean (two vector shapes combine as a Shape op and stay vector shapes): subtract = cut the cutter out of the object (a window out of a wall), union = one solid, intersect = only where they overlap. The object keeps its uuid and first material; the cutter is deleted unless keepCutter. Closed meshes give clean results (the answer says closed: true / false and counts open edges). Edit Mesh open on either is Done first (its edits kept). One undo step brings both back. The answer names the engine: \"module\" = the official Mesh booleans module (two closed meshes always give a closed mesh), \"built-in\" otherwise. Without the module the person may first be asked to let you load it (the answer says how to go on); after a No the built-in engine does the cut.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -12062,8 +12066,7 @@
 									"type": "array",
 									"items": {
 										"type": "number"
-									},
-									"description": "or degrees"
+									}
 								},
 								"rotation": {
 									"type": "array",
@@ -12077,9 +12080,7 @@
 										"type": "number"
 									}
 								},
-								"size": {
-									"description": "metres: [w, h, d]; a decal: a number…"
-								},
+								"size": {},
 								"rotationOrder": {
 									"type": "string"
 								},
@@ -12087,25 +12088,18 @@
 									"type": "array",
 									"items": {
 										"type": "number"
-									},
-									"description": "slide it by [x,y,z] metres along the…"
+									}
 								},
 								"turn": {
 									"type": "array",
 									"items": {
 										"type": "number"
-									},
-									"description": "turn it by [x,y,z] radians about the…"
+									}
 								},
-								"resize": {
-									"description": "a factor, or [x,y,z] on its own axes. …"
-								},
-								"orientation": {
-									"description": "\"world\" | \"local\" | {face: {object…"
-								},
+								"resize": {},
+								"orientation": {},
 								"color": {
-									"type": "string",
-									"description": "hex #rrggbb"
+									"type": "string"
 								},
 								"materialType": {
 									"type": "string",
@@ -12116,55 +12110,43 @@
 										"MeshPhongMaterial",
 										"MeshLambertMaterial",
 										"MeshToonMaterial"
-									],
-									"description": "swap the material class"
+									]
 								},
 								"materialParams": {
-									"type": "object",
-									"description": "meshes: numbers (roughness…"
+									"type": "object"
 								},
 								"intensity": {
-									"type": "number",
-									"description": "lights: brightness…"
+									"type": "number"
 								},
 								"distance": {
-									"type": "number",
-									"description": "point/spot: range in metres…"
+									"type": "number"
 								},
 								"decay": {
-									"type": "number",
-									"description": "point/spot: falloff (2 = physical)"
+									"type": "number"
 								},
 								"angle": {
-									"type": "number",
-									"description": "spot: cone half-angle in radians…"
+									"type": "number"
 								},
 								"penumbra": {
-									"type": "number",
-									"description": "spot: soft edge 0-1"
+									"type": "number"
 								},
 								"width": {
-									"type": "number",
-									"description": "rectarea: width in metres"
+									"type": "number"
 								},
 								"height": {
-									"type": "number",
-									"description": "rectarea: height in metres"
+									"type": "number"
 								},
 								"groundColor": {
-									"type": "string",
-									"description": "hemisphere: the ground colour, hex"
+									"type": "string"
 								},
 								"castShadow": {
-									"type": "boolean",
-									"description": "meshes and models: cast a shadow…"
+									"type": "boolean"
 								},
 								"aim": {
 									"type": "array",
 									"items": {
 										"type": "number"
-									},
-									"description": "directional/spot: a world point…"
+									}
 								},
 								"shadowQuality": {
 									"type": "string",
@@ -12172,19 +12154,14 @@
 										"low",
 										"medium",
 										"high"
-									],
-									"description": "directional/spot/point…"
+									]
 								},
 								"receiveShadow": {
-									"type": "boolean",
-									"description": "meshes and models: shadows fall on it…"
+									"type": "boolean"
 								},
-								"lookAt": {
-									"description": "turn it so its front (local +Z…"
-								},
+								"lookAt": {},
 								"at": {
 									"type": "object",
-									"description": "build at a spot a person PINGED…",
 									"properties": {
 										"ping": {
 											"type": "string"
@@ -12192,34 +12169,24 @@
 										"user": {
 											"type": "string"
 										},
-										"ahead": {
-											"description": "metres in front of them…"
-										},
-										"right": {
-											"description": "metres to their right…"
-										},
-										"up": {
-											"description": "metres above their floor, or a body unit"
-										}
+										"ahead": {},
+										"right": {},
+										"up": {}
 									}
 								},
 								"align": {
 									"type": "string",
 									"enum": [
 										"surface"
-									],
-									"description": "with at: back it onto the pinged…"
+									]
 								},
 								"snap": {
 									"type": "string",
 									"enum": [
 										"floor"
-									],
-									"description": "stand it on whatever is straight…"
+									]
 								},
-								"face_user": {
-									"description": "turn it (yaw only) so its front faces…"
-								},
+								"face_user": {},
 								"front": {
 									"type": "string",
 									"enum": [
@@ -12229,47 +12196,40 @@
 										"-x",
 										"+y",
 										"-y"
-									],
-									"description": "which local axis is its front for…"
+									]
 								},
 								"visible": {
 									"type": "boolean"
 								},
-								"array": {
-									"description": "102b: repeat this object as a live…"
-								},
+								"array": {},
 								"layer": {
 									"type": [
 										"string",
 										"null"
-									],
-									"description": "put it on the layer with this NAME…"
+									]
 								},
 								"makeReal": {
-									"type": "boolean",
-									"description": "true = turn the object's array copies…"
+									"type": "boolean"
+								},
+								"spread": {
+									"type": "number"
 								},
 								"tags": {
 									"type": "array",
 									"items": {
 										"type": "string"
-									},
-									"description": "replace the object's tags…"
+									}
 								},
 								"set": {
-									"type": "object",
-									"description": "fields by PATH, {\"light.angle\": 30…"
+									"type": "object"
 								},
-								"note": {
-									"description": "a new note here: text or {text…"
-								},
+								"note": {},
 								"reply": {
 									"type": "string"
 								},
 								"marks": {
 									"type": "array",
 									"maxItems": 8,
-									"description": "note:new or note:<id>…",
 									"items": {
 										"type": "object"
 									}
@@ -12286,8 +12246,7 @@
 									"description": "with confirmId: seconds to wait for the answer (up to 60)"
 								},
 								"parentUuid": {
-									"type": "string",
-									"description": "group uuid (or any object…"
+									"type": "string"
 								}
 							},
 							"required": [
@@ -15291,6 +15250,9 @@
 									},
 									"makeReal": {
 										"description": "true = turn the object's array copies into ordinary objects…"
+									},
+									"spread": {
+										"description": "a group: move its parts apart…"
 									},
 									"tags": {
 										"type": "array",

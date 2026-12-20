@@ -14,6 +14,7 @@ import { POSE_TYPES } from '$lib/fastChannel.js';
 import { VIEWER_FLOOR, VIEWER_ALLOWED, PLAYER_ALLOWED, PLAYER_WHILE_PLAYING } from '$lib/testPlayers/roles.js';
 import { PLAY_GUEST_TYPES } from '$lib/playGuestTypes.js';
 import { PROOF_TYPES } from '$lib/rejoinProof.js';
+import { wireSource } from './helpers/wireSource.js';
 
 const base199 = JSON.parse(readFileSync(new URL('./fixtures/wire-gates-1.99.json', import.meta.url), 'utf8'));
 // types of 1.99 that 2.0 no longer has: the custom node definition list (NODE-06: a custom node is a code node of its graph)
@@ -31,7 +32,7 @@ const base = Object.fromEntries(
 		.map(([t, r]) => /** @type {[string, any]} */ ([t, /** @type {Record<string, string>} */ (LINK_NAMED)[t] ? { ...r, sender: /** @type {Record<string, string>} */ (LINK_NAMED)[t] } : r]))
 		.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
 );
-const handler = readFileSync(new URL('../../src/lib/peerHandler.svelte.js', import.meta.url), 'utf8');
+const handler = wireSource();
 /** the applier table's keys, read from the source (a rune file does not load in node) */
 const appliers = () => {
 	const a = handler.indexOf('const APPLY = {');
@@ -60,7 +61,7 @@ describe('wire registry', () => {
 		expect(appliers()).toEqual(dispatchedTypes());
 		// the dispatcher looks the applier up by type and counts a type it does not know; no branch chain is left
 		expect(handler).toContain("const apply = Object.prototype.hasOwnProperty.call(APPLY, data.type) ? APPLY[data.type] : null;");
-		expect(handler).toContain("else {\n\t\t\t\t\t// 27-A");
+		expect(handler).toContain("else {\n\t\t\t// 27-A"); // NET-14: two tabs less in wire/receive.js
 		expect(handler.match(/else if ?\(data\.type ==/g)).toBe(null);
 	});
 
@@ -137,7 +138,7 @@ describe('the agent family (NET-18)', () => {
 		// the authority and pull rules are asked there, not spelled at the site
 		for (const f of ['physics.js', 'levels.js', 'kit/runtime.js']) expect(src(f).match(/myKind\(\) [!=]== 'agent'/g), f).toBe(null);
 		// (one exception sits beside it: an agent's page answers its own host that came back from a reload empty)
-		expect(handler).toContain('if (data && !peerFacts.answersPull(data.type) && !this.answersReturnedHost(conn.peer, data)) {');
+		expect(handler).toContain('if (data && !peerFacts.answersPull(data.type) && !self.answersReturnedHost(conn.peer, data)) {');
 	});
 
 	test('protocol 2: no sender writes its own id into a type the link names (NET-13)', () => {

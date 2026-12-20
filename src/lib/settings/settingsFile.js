@@ -210,6 +210,7 @@ export const NEVER_EXPORT = {
 	'agentApi': 'turns this page into an AI agent’s page',
 	'agentHostAwayMin': 'AI agent session behaviour',
 	'connect:agentsAsGuests': 'who may join: connected apps / permissions',
+	'tp:officialModulesAuto': 'this device may load official modules without a question (a trust answer)',
 	'show:grants': 'AI app permissions (consent)',
 	'show:marks': 'AI app permissions (consent)',
 	'show:all-rows': 'AI app permissions (consent)',

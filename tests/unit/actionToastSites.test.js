@@ -75,6 +75,7 @@ const SITES = {
 	'src/lib/levels.js': { person: 1 },
 	// decision-toasts-sweep-2 (claude:9): the take-control ask is answered by an agent page for its own lock
 	'src/lib/lockControl.js': { person: 1, 'take-control': 1 },
+	'src/lib/meshBoolean.js': { person: 1 }, // the progress chip's Cancel (plan 99 K7)
 	'src/lib/meshSimplifyAction.js': { person: 1 },
 	'src/lib/modelReplace.js': { person: 1 },
 	'src/lib/modelWatch.js': { person: 1 },
@@ -83,7 +84,7 @@ const SITES = {
 	'src/lib/objectPermissions.js': { person: 1 },
 	'src/lib/onboarding/firstWin.js': { person: 1 },
 	'src/lib/peerApproval.js': { person: 3 },
-	'src/lib/peerHandler.svelte.js': { person: 5 },
+	'src/lib/peerHandler.svelte.js': { person: 3 },
 	'src/lib/peerModeration.js': { person: 2 },
 	'src/lib/peerRateGate.js': { person: 1 },
 	'src/lib/perf/beacon.js': { person: 1 },
@@ -113,6 +114,7 @@ const SITES = {
 	'src/lib/updateCheck.js': { person: 1 },
 	'src/lib/whatsNew.js': { person: 1 },
 	'src/lib/windows/panelHost.js': { person: 1 },
+	'src/lib/wire/admit.js': { person: 2 },
 	'src/stores/appStore.js': { forward: 2 }
 };
 

@@ -1,4 +1,5 @@
 import { get } from 'svelte/store';
+import * as THREE from 'three';
 import { objectsGroup, selectedObjects, pokeScene } from '../stores/sceneStore';
 import { peers, showToast } from '../stores/appStore';
 import { recordEntry, recordTransformSet, beginHistoryBatch, endHistoryBatch, historyBatchOpen, registerHistoryKind } from './history';
@@ -7,10 +8,11 @@ import { applySelectionSet, renameObject } from './objectActions';
 import { canEditObject } from './objectPermissions';
 import { scenePhysicsState_, setScenePhysics } from './scenePhysics';
 import { normalizeLayers, LAYER_COLORS, LAYERS_MAX } from './layersCore.js';
-import { similarKey, matchesSimilar, renamePlan, randomisePlan } from './tidyCore.js';
+import { similarKey, matchesSimilar, renamePlan, randomisePlan, spreadPlan } from './tidyCore.js';
 import { linkOf } from './prefabSync';
 import { materialIdOf } from './materialSharing';
 import { carrierKindOf } from './proxyCarrier.js'; // 102-int-2
+import { heldInTree } from './ai/lockNote.js';
 
 // 102b-arrange row 2 — TIDY BIG SCENES, the write path (a lazy chunk: the Inspector's Layers and Tidy
 // sections, the object menu and the agent reach it). Layers: the table rides the scenePhysics
@@ -216,8 +218,14 @@ export function renameMany(uuids, pattern, start = 1, pad = 0) {
  * @param {string[]} uuids @param {{rot?: number[], scale?: number[], offset?: number[], seed?: number}} opts
  */
 export function randomise(uuids, opts) {
-	const objects = uuids.map(objectOf).filter((o) => o && canEditObject(o));
-	if (!objects.length) return 0;
+	const editable = uuids.map(objectOf).filter((o) => o && canEditObject(o));
+	// card-maker-2: objects another peer holds (itself, a parent or a part inside it) stay put, the same rule as Spread out
+	const objects = editable.filter((o) => !heldInTree(o));
+	const held = editable.length - objects.length;
+	if (!objects.length) {
+		if (held) showToast(`Randomise: ${held === 1 ? 'that object is' : 'those objects are'} held by someone else`);
+		return 0;
+	}
 	const before = objects.map((o) => ({ pos: o.position.toArray(), rot: o.rotation.toArray().slice(0, 3), scale: o.scale.toArray() }));
 	const after = randomisePlan(before, opts);
 	/** @type {{uuid: string, before: any, after: any}[]} */
@@ -240,6 +248,90 @@ export function randomise(uuids, opts) {
 	const peer = get(peers);
 	if (peer) withWireBatch(() => items.forEach((it) => peer.send({ type: 'move', uuid: it.uuid, pos: it.after.pos, rot: it.after.rot, scale: it.after.scale })));
 	pokeScene();
-	showToast(`Randomised ${items.length} object${items.length === 1 ? '' : 's'} (one undo)`);
+	showToast(`Randomised ${items.length} object${items.length === 1 ? '' : 's'} (one undo)${held ? `; ${held} held by someone else stayed put` : ''}`);
+	return items.length;
+}
+
+// ---- spread out / pull in (card-maker-tools: exploded view) ---------------------------------------
+
+/**
+ * The parts a spread moves: one selected group = its children (the same parts Ungroup moves), else the
+ * selected objects themselves, minus any whose ancestor is also in the set (it moves with that one).
+ * @param {string[]} uuids @returns {any[]}
+ */
+export function spreadParts(uuids) {
+	const objects = uuids.map(objectOf).filter(Boolean);
+	if (objects.length === 1) {
+		const g = objects[0];
+		return g.type === 'Group' ? g.children.filter((/** @type {any} */ c) => c.isObject3D && canMove(c)) : [];
+	}
+	const set = new Set(objects);
+	return objects.filter((o) => {
+		for (let p = o.parent; p; p = p.parent) if (set.has(p)) return false;
+		return canMove(o);
+	});
+}
+
+/** editable here and not held (dragged, edited) by another peer, itself or above or inside it @param {any} o */
+const canMove = (o) => canEditObject(o) && !heldInTree(o);
+
+/** the most parts one spread moves: one move message each, under the peers' rate gate */
+export const SPREAD_PARTS_MAX = 300;
+
+/**
+ * Spread the parts out (factor > 1, an exploded view) or pull them in (factor < 1) about their common
+ * centre: each part's distance from it is multiplied by `factor` (clamped 0.1-10). Moves only, ONE undo
+ * and ONE envelope, like Randomise. Returns how many parts moved. `check` (the AI's comfort rule) runs after the parts
+ * moved here and before anything is recorded or sent: a refusal puts every part back exactly and is returned.
+ * @param {string[]} uuids @param {number} factor @param {() => string | null} [check] @returns {number | {refused: string}}
+ */
+export function spread(uuids, factor, check) {
+	const parts = spreadParts(uuids);
+	if (parts.length < 2) {
+		showToast('Spread: select a group, or two or more objects');
+		return 0;
+	}
+	if (parts.length > SPREAD_PARTS_MAX) {
+		showToast(`Spread: up to ${SPREAD_PARTS_MAX} parts at a time (this has ${parts.length})`);
+		return 0;
+	}
+	const box = new THREE.Box3();
+	const centres = parts.map((o) => {
+		o.updateMatrixWorld(true);
+		box.setFromObject(o);
+		return (box.isEmpty() ? o.getWorldPosition(new THREE.Vector3()) : box.getCenter(new THREE.Vector3())).toArray();
+	});
+	const moves = spreadPlan(centres, factor);
+	/** @type {{uuid: string, before: any, after: any}[]} */
+	const items = [];
+	const w = new THREE.Vector3();
+	parts.forEach((o, i) => {
+		const d = moves[i];
+		if (!d[0] && !d[1] && !d[2]) return;
+		const before = { pos: o.position.toArray(), rot: o.rotation.toArray(), scale: o.scale.toArray() };
+		o.getWorldPosition(w).add(new THREE.Vector3(d[0], d[1], d[2]));
+		if (o.parent) o.parent.worldToLocal(w);
+		o.position.copy(w);
+		o.updateMatrixWorld(true);
+		items.push({ uuid: o.uuid, before, after: { pos: o.position.toArray(), rot: o.rotation.toArray(), scale: o.scale.toArray() } });
+	});
+	if (!items.length) return 0;
+	const refused = check?.() ?? null;
+	if (refused) {
+		for (const it of items) {
+			const o = objectOf(it.uuid);
+			if (!o) continue;
+			o.position.fromArray(it.before.pos);
+			o.updateMatrixWorld(true);
+		}
+		pokeScene();
+		return { refused };
+	}
+	recordTransformSet(items);
+	/** @type {any} */
+	const peer = get(peers);
+	if (peer) withWireBatch(() => items.forEach((it) => peer.send({ type: 'move', uuid: it.uuid, pos: it.after.pos, rot: it.after.rot, scale: it.after.scale })));
+	pokeScene();
+	showToast(`${factor >= 1 ? 'Spread out' : 'Pulled in'} ${items.length} part${items.length === 1 ? '' : 's'} (one undo)`);
 	return items.length;
 }

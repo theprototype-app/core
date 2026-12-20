@@ -11,6 +11,7 @@ paths:
   - "src/lib/hideMyIp.js"
   - "src/lib/invite*.js"
   - "src/lib/wire*.js"
+  - "src/lib/wire/*.js"
   - "src/lib/lock*.js"
   - "src/lib/lookPresence.js"
   - "src/lib/triggerSync.js"

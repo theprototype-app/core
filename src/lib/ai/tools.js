@@ -82,7 +82,7 @@ export { traceForPerson } from './referenceTools.js'; // 110 row 3: the Trace bu
 import { LOFT_TOOL_NAMES, LOFT_AI_TOOLS, LOFT_PROMPT, loftTool } from './loftTools.js'; // 108 M3
 import { LATTICE_TOOL_NAMES, LATTICE_AI_TOOLS, LATTICE_PROMPT, latticeTool } from './latticeTools.js'; // 111 deform
 import { SIMPLIFY_TOOL_NAMES, SIMPLIFY_AI_TOOLS, SIMPLIFY_PROMPT, simplifyTool } from './simplifyTools.js'; // 102 M1
-import { shapePose, radiansOf, physicsFieldsRefusal, sizeScale } from './shapeBatchCore.js';
+import { shapePose, radiansOf, physicsFieldsRefusal, sizeScale, unknownUpdateFields } from './shapeBatchCore.js';
 import { meshStats } from './meshStats.js';
 import { applyShadowFlags } from './shadowFlags.js';
 import { applyOriented, hasOriented } from './orientTransform.js';
@@ -1152,6 +1152,10 @@ async function boneAnswer(object) {
 	};
 }
 
+/** card-maker-2: update_objects' row fields, from the catalog (read once) @type {Set<string> | null} */
+let updateFields = null;
+const updateFieldSet = () => (updateFields ??= new Set(Object.keys(aiTool('update_objects').function.parameters.properties.updates.items.properties)));
+
 /**
  * One update. 55 (41's research): a field that does not apply to this object (a light field on a box, a
  * material on a light, a bad material value) is an ERROR in the result — never a silent `ok: true`.
@@ -1163,8 +1167,13 @@ async function updateOne(spec) {
 		const other = Object.keys(spec).filter((k) => !['uuid', 'set', 'confirmId', 'wait'].includes(k));
 		if (spec.set === undefined) return { uuid: spec.uuid, error: spec.uuid + ' takes set: {"<path>": value} (' + sayTool('list_scene') + ' {describe: "' + spec.uuid + '"} lists its paths)' };
 		const row = await (await import('./propPaths/index.js')).setReservedTarget(spec);
-		return other.length ? { ...row, ok: false, errors: [...(row.errors ?? []), other.join(', ') + ': ' + spec.uuid + ' takes set only'] } : row;
+		const said = other.slice(0, 8).map((k) => k.slice(0, 40)).join(', ') + (other.length > 8 ? ' and ' + (other.length - 8) + ' more' : '');
+		return other.length ? { ...row, ok: false, errors: [...(row.errors ?? []), said + ': ' + String(spec.uuid).slice(0, 80) + ' takes set only'] } : row;
 	}
+	// card-maker-2: a field the tool does not know is said, not dropped; a row of only such fields changes nothing
+	const unknown = unknownUpdateFields(spec, updateFieldSet());
+	if (unknown?.onlyUnknown)
+		return { uuid: spec.uuid, ok: false, error: unknown.note };
 	const unitsOf = withBodyUnits(spec); // 85b S6
 	spec = unitsOf.spec;
 	const rad = radiansOf(spec); // 110-arrange (row 13b)
@@ -1275,6 +1284,26 @@ async function updateOne(spec) {
 			else made = arr.makeArrayReal(uuid);
 		}
 	}
+	// card-maker-tools: spread a group's parts out (an exploded view) or pull them in, the Inspector's Tidy write path
+	/** @type {number | null} */
+	let spreadMoved = null;
+	if (spec.spread !== undefined) {
+		const f = Number(spec.spread);
+		if (!Number.isFinite(f) || f < 0.1 || f > 10) errors.push('spread: a factor from 0.1 to 10 (2 = each part twice as far from the centre, 0.5 = half way in)');
+		else if (object.type !== 'Group' || object.children.length < 2) errors.push('spread: works on a group with two or more parts');
+		else {
+			const tidy = await import('../tidyActions.js');
+			// the comfort rule of a move, checked before the spread is recorded or sent: parts spread into a headset wearer's
+			// head space or body go back exactly, and so does a move given in the same row (it was already applied)
+			const res = tidy.spread([uuid], f, () => comfortRefusal(object));
+			if (typeof res === 'object') {
+				if (moves) applyAiTransform(object, was);
+				return { uuid, ok: false, errors: [...errors, 'spread ' + res.refused + ' (it was put back)'] };
+			}
+			spreadMoved = res;
+			if (!spreadMoved && f !== 1) errors.push('spread: no part moved (parts someone else is holding are skipped; up to ' + tidy.SPREAD_PARTS_MAX + ' parts)');
+		}
+	}
 	// 102b-flows: the object's tags (what an Object Selector set to pick: tag finds); [] clears them
 	if (spec.tags !== undefined) {
 		if (Array.isArray(spec.tags) && spec.tags.every((/** @type {any} */ t) => typeof t === 'string')) setObjectTags(uuid, spec.tags);
@@ -1304,7 +1333,8 @@ async function updateOne(spec) {
 		applyAiTransform(object, was);
 		return { uuid, ok: false, errors: [...errors, clash + ' (it was put back)'] };
 	}
-	const extra = { ...(place.placed ? { placed: place.placed } : {}), ...(unitsOf.units ? { units: unitsOf.units } : {}), ...(made ? { made } : {}), ...(setNow && Object.keys(setNow).length ? { set: setNow } : {}), ...setExtra };
+	const extra = { ...(place.placed ? { placed: place.placed } : {}), ...(unitsOf.units ? { units: unitsOf.units } : {}), ...(made ? { made } : {}), ...(spreadMoved !== null ? { spread: spreadMoved } : {}), ...(setNow && Object.keys(setNow).length ? { set: setNow } : {}), ...setExtra };
+	if (unknown) Object.assign(extra, { ignored: unknown.note });
 	const degWarn = degreesWarning(spec.rotation); // 110-defects (5): applied, and said
 	if (degWarn) Object.assign(extra, { warning: degWarn });
 	// motion-vs-edits: an edit to a channel a playing clip keys is overridden every frame; the answer says so

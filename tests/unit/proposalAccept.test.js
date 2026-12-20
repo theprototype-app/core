@@ -45,6 +45,7 @@ import {
 	proposalAskStopped,
 	askIdFor
 } from '../../src/lib/proposalAccept.js';
+import { wireSource } from './helpers/wireSource.js';
 
 const last = () => /** @type {any} */ (h.cards.at(-1));
 
@@ -285,7 +286,7 @@ describe('#768 row 3: a stopped load deletes the backup it took; an applied one 
 		expect(last().actions.map((/** @type {any} */ a) => a.label)).toEqual(['Restore backup']);
 	});
 	it('the peer handler settles the accept on the proposer\'s scene clear', () => {
-		const ph = readFileSync(new URL('../../src/lib/peerHandler.svelte.js', import.meta.url), 'utf8');
+		const ph = wireSource();
 		expect(ph).toMatch(/applyClearScene\(conn\.peer\);\s*noteSceneClearedBy\(conn\.peer, held\);/);
 		expect(ph).toMatch(/applySessionProposal\(data, conn\.peer\)/);
 		expect(ph).toMatch(/applySessionAnswer\(data, conn\.peer\)/);

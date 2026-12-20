@@ -193,6 +193,26 @@ export function checkShapes(shapes) {
 
 // agent-tool-gaps (1): physics fields on update_objects were dropped with ok:true (nested `physics: {...}`, dotted
 // `"physics.mass"`, or a bare `mass`). They are refused by name and pointed at set_physics (or set {"physics.<field>"}).
+/**
+ * card-maker-2: the fields of one update_objects row that the tool does not know (they used to be dropped without a word,
+ * the row still answering ok). `known` = the row schema's field names. Physics fields are left out (physicsFieldsRefusal
+ * answers them). A close spelling of a known field is named ("did you mean position?").
+ * @param {Record<string, any>} spec @param {Set<string>} known @returns {{onlyUnknown: boolean, ignored: string[], note: string} | null}
+ */
+export function unknownUpdateFields(spec, known) {
+	const keys = Object.keys(spec ?? {}).filter((k) => spec[k] !== undefined && !known.has(k) && !physicsFieldsRefusal({ [k]: spec[k] }));
+	if (!keys.length) return null;
+	const lower = new Map([...known].map((k) => [k.toLowerCase().replace(/[_\s-]/g, ''), k]));
+	const shown = keys.slice(0, 8).map((k) => {
+		const name = k.slice(0, 40);
+		const near = lower.get(k.toLowerCase().replace(/[_\s-]/g, ''));
+		return near ? name + ' (did you mean ' + near + '?)' : name;
+	});
+	const more = keys.length > shown.length ? ' and ' + (keys.length - shown.length) + ' more' : '';
+	// one pass, no per-key scan of the list (a row of 50k junk keys stays linear); the answer carries at most 64 names
+	const given = Object.keys(spec).filter((k) => k !== 'uuid' && spec[k] !== undefined).length;
+	return { onlyUnknown: keys.length === given, ignored: keys.slice(0, 64).map((k) => k.slice(0, 40)), note: shown.join(', ') + more + ': not ' + (keys.length === 1 ? 'a field' : 'fields') + ' of update_objects, nothing was done with ' + (keys.length === 1 ? 'it' : 'them') };
+}
 const UPDATE_PHYSICS_KEYS = ['mass', 'restitution', 'bounciness', 'friction', 'collider', 'sensor', 'float', 'density', 'buoyancy', 'waterDrag', 'gravityScale', 'linearDamping', 'angularDamping', 'freeze', 'ccd'];
 /** @param {Record<string, any>} spec @returns {string | null} */
 export function physicsFieldsRefusal(spec) {

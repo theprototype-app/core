@@ -170,6 +170,8 @@ export const KIND_WORDS = /** @type {Record<string, string>} */ ({
 	lock: TOGETHER3_WORDS.lock,
 	// voice-to-agent: show {action: "say", say: {to: <agent id> | "agents"}} asks it, on its own question
 	agents: TOGETHER3_WORDS.agents,
+	// plan 99 K7: a tool that needs an official module asks it (showTool.gateOfficialModule), on its own question
+	modules: 'load official modules',
 	// 114 (114-allow-all, flag ai-allow-all): show {preference, name: "all"} asks it, on a card of its own (allowAll.js)
 	all: 'change your preferences and screen without asking'
 });

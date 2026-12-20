@@ -229,7 +229,8 @@ h.run(async () => {
 	h.check(botWrites.length === 0, `the bots wrote nothing to this tab's real storage (${JSON.stringify(botWrites)})`);
 	// a key the HOST added is its own (a one-time hint it showed because of the test): one-time hints are logged,
 	// anything else still fails
-	const hostHints = newLs.filter((k) => /:hintSeen$/.test(k));
+	// 2.3.2 (#1189): the host's own session-project record (the first-join question, asked once per room) is its own too
+	const hostHints = newLs.filter((k) => /:hintSeen$/.test(k) || k === 'session:project');
 	if (hostHints.length) console.log('the host itself added (its own one-time hints):', JSON.stringify(hostHints));
 	h.check(newLs.length === hostHints.length, `no other settings appeared in this tab's storage (${JSON.stringify(newLs)})`);
 	h.check(after.rejoin === null, `no tp:rejoin left behind by a bot's goodbye (${after.rejoin})`);

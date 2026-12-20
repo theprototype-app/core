@@ -11,7 +11,7 @@ const h = require('./helpers.cjs');
 
 const TYPES = ['math', 'compare', 'gate', 'select', 'maprange', 'random'];
 /** TEMP-24: the shared game nodes ship beside the six; no built-in stands behind them */
-const GAME = ['timer', 'pickup', 'tally'];
+const GAME = ['timer', 'pickup', 'tally', 'whentrue', 'objectives'];
 
 /** one pair per row: the built-in `b-<key>` and the instance `i-<key>`, the same data and the same wires */
 const PAIRS = [
@@ -72,8 +72,8 @@ h.run(async () => {
 		return { version: t.STD_VERSION, types: [...t.STD_TYPES], uses: Object.keys(lib), hashes: Object.values(lib).map((e) => e.hash), native: t.nativeEntries().map((e) => e.hash) };
 	});
 	h.check(shipped.version === '1.0.0' && JSON.stringify(shipped.types) === JSON.stringify(TYPES), '1. STD_VERSION 1.0.0 and the six types: ' + shipped.types.join(' '));
-	h.check(JSON.stringify(shipped.uses) === JSON.stringify([...TYPES, ...GAME].map((t) => `std/${t}@1.0.0`)), '1. named std/<old type name>@1.0.0, then the three game nodes: ' + shipped.uses.slice(6).join(' '));
-	h.check(shipped.hashes.length === 9 && shipped.hashes.every((x) => /^sha256-[\w-]{43}$/.test(x) && shipped.native.includes(x)), '1. each hash is in the native table');
+	h.check(JSON.stringify(shipped.uses) === JSON.stringify([...TYPES, ...GAME].map((t) => `std/${t}@1.0.0`)), '1. named std/<old type name>@1.0.0, then the five game nodes: ' + shipped.uses.slice(6).join(' '));
+	h.check(shipped.hashes.length === 11 && shipped.hashes.every((x) => /^sha256-[\w-]{43}$/.test(x) && shipped.native.includes(x)), '1. each hash is in the native table');
 
 	const doc = await A.page.evaluate(
 		({ PAIRS }) => {

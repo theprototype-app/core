@@ -56,7 +56,8 @@ h.run(async () => {
 		return a?.type === 'result' ? a.result : { error: a?.error?.message ?? JSON.stringify(a) };
 	};
 	const short = (x) => JSON.stringify(x).slice(0, 700);
-	const row = (res) => res?.updated?.[0] ?? res;
+	// 2.3.2 (#1192): an update that changed nothing answers as an error ({type: 'error', error: {message}}); read its words
+	const row = (res) => res?.updated?.[0] ?? (res?.type === 'error' ? { error: res.error?.message ?? '', refused: true } : res);
 	const field = (desc, path) => desc?.areas?.flatMap((a) => a.fields).find((f) => f.path === path);
 	const undo = () => call('history', { action: 'undo' });
 
@@ -92,7 +93,7 @@ h.run(async () => {
 	const asked2 = row(await call('update_objects', { updates: [{ uuid: 'scene', set: { 'world.timeScale': 0.5 } }] }));
 	await answer(A.page, /world\.timeScale 0\.5/, 'Deny');
 	const denied = row(await call('update_objects', { updates: [{ uuid: 'scene', confirmId: asked2.confirmId, wait: 10 }] }));
-	h.check(denied?.denied === true && /nothing changed/.test(denied.error ?? ''), '1. Deny: nothing changes, and the answer says so: ' + short(denied));
+	h.check((denied?.denied === true || denied?.refused === true) && /nothing changed/.test(denied.error ?? ''), '1. Deny: nothing changes, and the answer says so: ' + short(denied));
 	h.check((await phys(A)).timeScale === 1, '1. ... time scale still 1');
 
 	// a material preset writes both numbers (Allow on the way)

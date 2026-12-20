@@ -47,7 +47,8 @@ h.run(async () => {
 		return a?.result ?? a;
 	};
 	const short = (x) => String(JSON.stringify(x)).slice(0, 300);
-	const row = (r) => r?.updated?.[0] ?? r;
+	// 2.3.2 (#1192): an update that changed nothing answers as an error ({type: 'error', error: {message}}); read its words
+	const row = (r) => r?.updated?.[0] ?? (r?.type === 'error' ? { error: r.error?.message ?? '' } : r);
 
 	const made = await call('create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'Door', position: [-2, 1, 0] }] });
 	const door = made?.created?.[0]?.uuid;

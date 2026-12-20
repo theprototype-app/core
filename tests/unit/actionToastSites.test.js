@@ -50,7 +50,7 @@ const SITES = {
 	'src/lib/ai/trustToast.js': { person: 1 }, // ai trust level: the suggestion after Allow everything (its Settings button)
 	'src/lib/ai/playTool.js': { person: 1 },
 	'src/lib/ai/referenceAsk.js': { person: 1 },
-	'src/lib/ai/sceneTool.js': { person: 1 },
+	'src/lib/ai/sceneTool.js': { person: 2 },
 	'src/lib/ai/showLayout.js': { person: 1 },
 	'src/lib/ai/showTool.js': { person: 1 },
 	'src/lib/ai/uiStateTool.js': { person: 1 },

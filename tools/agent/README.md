@@ -375,7 +375,7 @@ The `permission` rows today (made from the catalog):
 | `join_session` | prepare only |
 | `play_mode` | ask once |
 | `press_game` | ask once |
-| `scene` | free; open or new over unsaved changes, or with others in the session = prepare only; versions restore = prepare only; export = prepare only |
+| `scene` | free; open or new over unsaved changes, or with others in the session = prepare only; versions restore = prepare only; export = prepare only; open file = prepare only |
 | `screenshot` | free; a reference image in the picture: its holder, once per image = ask once |
 | `select_hud` | ask once |
 | `set_light` | prepare only |

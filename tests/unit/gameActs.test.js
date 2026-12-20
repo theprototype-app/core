@@ -5,7 +5,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import game from '../../src/lib/nodes/families/game.js';
-import { nodeActOf, coreNodeTypes, coreRegistryErrors } from '../../src/lib/nodes/index.js';
+import { nodeActOf, nodeTickOf, coreNodeTypes, coreRegistryErrors } from '../../src/lib/nodes/index.js';
 import { registryErrors } from '../../src/lib/nodes/registry.js';
 import { GAME_FEEL_ACTIONS } from '../../src/lib/gameFeelActions.js';
 
@@ -91,5 +91,18 @@ describe('Game family: an action fires through its definition', () => {
 		run('setform', { __graph: 'owner' }, { data: { seconds: 99, ease: 'in' } }, rt);
 		expect(rt.blendLatticeTo).toHaveBeenCalledWith(target, [1], 60, 'in');
 		expect(rt.formedInPlay).toHaveBeenCalledWith('owner');
+	});
+
+	it('Camera Rig and Camera Follow 2D apply through their tick, not an applyAnimation branch', () => {
+		const rt = { applyCameraRig: vi.fn(), applyFollow2d: vi.fn() };
+		const o = { uuid: 'cam' };
+		nodeTickOf('camerarig')({ id: 'r' }, { object: o, base: null, data: { mode: 'both' }, time: 0, ctx: {} }, rt);
+		nodeTickOf('follow2d')({ id: 'f' }, { object: o, base: null, data: { ppu: 1 }, time: 0, ctx: {} }, rt);
+		expect(rt.applyCameraRig).toHaveBeenCalledWith(o, { id: 'r' }, { mode: 'both' });
+		expect(rt.applyFollow2d).toHaveBeenCalledWith(o, { id: 'f' }, { ppu: 1 });
+		const src = readFileSync(new URL('../../src/lib/flowRuntime.js', import.meta.url), 'utf8');
+		const from = src.indexOf('function applyAnimation(');
+		const body = src.slice(from, src.indexOf('\n}\n', from));
+		expect(body).not.toMatch(/'camerarig'|'follow2d'/);
 	});
 });

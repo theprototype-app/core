@@ -158,7 +158,9 @@ export default {
 			// 37 (R8)
 			sockets: { out: 'effect', in: { target: 'object', offset: 'vector3' } },
 			// 37 (R8)
-			card: 'AnimationNode'
+			card: 'AnimationNode',
+			// NODE-01: LOCAL per peer, moves the camera MARKER only (flowRuntime applyCameraRig)
+			tick: (anim, { object, data }, rt) => rt.applyCameraRig(object, anim, data)
 		},
 		// 64-2d: the 2D camera — a camera OBJECT follows a target in x/y with a dead zone, damping
 		// and optional bounds; z is kept (spriteCore.js follow2dGoal/follow2dStep, reached through
@@ -185,7 +187,9 @@ export default {
 				{ key: 'ppu', kind: 'number', step: 1, label: 'pixel snap (px/m, 0 = off)' }
 			],
 			sockets: { out: 'effect', in: { target: 'object' } },
-			card: 'AnimationNode'
+			card: 'AnimationNode',
+			// NODE-01: the 2D follow, camera objects only (flowRuntime applyFollow2d, the lazy sprite chunk)
+			tick: (anim, { object, data }, rt) => rt.applyFollow2d(object, anim, data)
 		},
 		// L-C: switch a LOOK on or off. The camera input picks WHOSE look (empty = the
 		// scene's); the switch is a per-peer runtime override, not an edit to the

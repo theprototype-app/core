@@ -5729,20 +5729,6 @@ function applyAnimation(object, base, anim, time, ctx) {
 			if (other) target = other.getWorldPosition(new THREE.Vector3());
 		}
 		if (target) object.lookAt(target);
-	} else if (anim.type === 'camerarig') {
-		applyCameraRig(object, anim, data);
-	} else if (anim.type === 'follow2d') {
-		// 64-2d: Camera Follow 2D (the maths lives in the lazy sprite chunk)
-		if (!object?.userData?.camera) {
-			if (!cameraRigWarned.has(anim.id)) {
-				cameraRigWarned.add(anim.id);
-				showToast('Camera Follow 2D moves camera objects only. Wire it into an Object Selector that picks a camera.');
-			}
-		} else {
-			const runtime = sprite2dRuntime();
-			if (runtime) runtime.applyFollow2d(object, anim.id, data, sceneObjects);
-			else void loadSprite2dRuntime();
-		}
 	} else if (anim.type === 'setcolor') {
 		// drive the material color from a color input, LOCAL per peer (no spam) — 134
 		if (object.material?.color && typeof data.color === 'string') object.material.color.set(data.color);
@@ -5803,6 +5789,23 @@ function applyAnimation(object, base, anim, time, ctx) {
 }
 
 // --- 37 (R8): Camera Rig — a camera OBJECT follows / looks at a target ------------------------
+/**
+ * 64-2d: Camera Follow 2D on one camera object (the maths lives in the lazy sprite chunk); a non-camera
+ * target is told once per node (NODE-01: the definition's `tick` calls this)
+ * @param {any} object @param {any} anim @param {any} data
+ */
+function applyFollow2d(object, anim, data) {
+	if (!object?.userData?.camera) {
+		if (!cameraRigWarned.has(anim.id)) {
+			cameraRigWarned.add(anim.id);
+			showToast('Camera Follow 2D moves camera objects only. Wire it into an Object Selector that picks a camera.');
+		}
+	} else {
+		const runtime = sprite2dRuntime();
+		if (runtime) runtime.applyFollow2d(object, anim.id, data, sceneObjects);
+		else void loadSprite2dRuntime();
+	}
+}
 /** the smoothed world pose per node+camera, so damping carries across frames (the base restore
  * each frame would otherwise reset it) @type {Map<string, {pos: THREE.Vector3, quat: THREE.Quaternion, t: number}>} */
 const cameraRigState = new Map();
@@ -7125,8 +7128,10 @@ const RT = {
 	tweenStamps,
 	updateParticles,
 	updateSounds,
-	// NODE-01: what the Game family's `act` reaches
+	// NODE-01: what the Game family's `act` / `tick` reach
 	aimedHere,
+	applyCameraRig,
+	applyFollow2d,
 	blendLatticeTo,
 	formOffsets,
 	formedInPlay,

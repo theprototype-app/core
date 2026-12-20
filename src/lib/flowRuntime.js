@@ -5689,71 +5689,12 @@ function applyAnimation(object, base, anim, time, ctx) {
 				});
 			}
 		}
-	} else if (anim.type === 'lookat') {
-		// face a target object (uuid) or point ([x,y,z]) — 134
-		let target = null;
-		if (Array.isArray(data.target)) target = new THREE.Vector3(data.target[0], data.target[1], data.target[2]);
-		else if (typeof data.target === 'string') {
-			const other = sceneObjects?.getObjectByProperty('uuid', data.target);
-			if (other) target = other.getWorldPosition(new THREE.Vector3());
-		}
-		if (target) object.lookAt(target);
-	} else if (anim.type === 'setcolor') {
-		// drive the material color from a color input, LOCAL per peer (no spam) — 134
-		if (object.material?.color && typeof data.color === 'string') object.material.color.set(data.color);
-	} else if (anim.type === 'visibility') {
-		object.visible = !!data.on; // boolean input shows/hides, base-managed
-	} else if (anim.type === 'constraintweight' || anim.type === 'constrainttarget') {
-		// 102 M7: a LOCAL override of one constraint (rig/constraintRuntime), refreshed every frame
-		// while the node runs and lapsing 250 ms after it stops; no message (the graph replicates)
-		const list = object.userData?.constraints;
-		if (Array.isArray(list) && list.length) {
-			const pick = String(data.constraint ?? '1').trim();
-			const n = Number(pick);
-			const c = Number.isInteger(n) && n >= 1 ? list[n - 1] : list.find((/** @type {any} */ x) => x?.id === pick);
-			if (c && typeof c.id === 'string') {
-				if (anim.type === 'constraintweight') {
-					const w = Number(data.weight);
-					if (Number.isFinite(w)) setConstraintOverride(object.uuid, c.id, { weight: w });
-				} else if (typeof data.target === 'string' && data.target) setConstraintOverride(object.uuid, c.id, { target: { uuid: data.target } });
-			}
-		}
-	} else if (anim.type === 'walkonlegs') {
-		// 65: the object's walk (its first `walk` constraint) on / off, pace and stepping mode, LOCAL per peer and refreshed
-		// every frame like the two above (off = weight 0: the legs rest); no message (the graph replicates)
-		const list = object.userData?.constraints;
-		const c = Array.isArray(list) ? list.find((/** @type {any} */ x) => x?.kind === 'walk') : null;
-		if (c && typeof c.id === 'string') {
-			const pace = Number(data.pace);
-			setConstraintOverride(object.uuid, c.id, {
-				weight: data.on === false || data.on === 0 ? 0 : 1,
-				walk: { ...(Number.isFinite(pace) && pace > 0 ? { pace } : {}), ...(data.mode === 'distance' || data.mode === 'clock' ? { mode: data.mode } : {}) }
-			});
-		}
 	} else if (anim.type === 'jointtarget') {
 		// 65-servo: a servo's FLOW command (rig/servoCore), LOCAL on every peer from the replicated
 		// graph and re-asserted every frame (the same command again changes nothing); no message
 		const c = pickServo(object.userData?.constraints, data.constraint);
 		const cmd = c ? jointCommand(anim, object.uuid, data, ctx) : null;
 		if (c && cmd) setServoCommand(object.uuid, c.id, cmd);
-	} else if (anim.type === 'setuniform') {
-		// SH7: drive a shader-graph uniform from a behaviour graph. LOCAL per peer, exactly
-		// like setcolor above: the VALUE arrives through the flow graph, which is already
-		// deterministic and replicated, so this needs no message of its own. Writing a
-		// uniform also needs no recompile — that is what the live uniform record is for.
-		const name = typeof data.uniform === 'string' ? data.uniform.trim() : '';
-		if (name && shaderRef?.shaderUniform) {
-			// 102b-papercuts: a vecN slot now takes a vector or a colour too (uniformWrite.js)
-			// 105-slot-shaders: `slot` (index, id or name) = that material slot's shader; empty = every slot of
-			// the object that has the uniform (a single-material object: its one shader, as before)
-			const slot = typeof data.slot === 'string' ? data.slot.trim() : data.slot;
-			if (slot !== undefined && slot !== null && slot !== '' && shaderRef.slotIdFor) {
-				const id = shaderRef.slotIdFor(object, slot);
-				if (id) writeUniformSlot(shaderRef.shaderUniform(object.uuid, name, id), data);
-			} else if (shaderRef.shaderUniformsOf) {
-				for (const record of shaderRef.shaderUniformsOf(object.uuid, name)) writeUniformSlot(record, data);
-			} else writeUniformSlot(shaderRef.shaderUniform(object.uuid, name), data);
-		}
 	}
 }
 
@@ -6378,7 +6319,7 @@ function runTick(now) {
 	 * gate inside applyAnimation would have left restoreBase re-asserting the base every
 	 * frame, which is the same bug with one more step.
 	 *
-	 * R3a GENERALIZED it from `node.type === 'visibility'` to ANY effect node: the param
+	 * R3a GENERALIZED it from the Visibility node to ANY effect node: the param
 	 * is opt-in per node and only the recipe ever stamped it, so every existing graph is
 	 * byte-identical — and a MODULE effect that hides an object (the collectible module)
 	 * gets the restore-loop hand-back for free instead of reimplementing it wrong.
@@ -7078,6 +7019,14 @@ export function startFlowRuntime() {
  */
 const RT = {
 	DEFAULT_FLY_SPEED,
+	// NODE-01 part D: what the Logic family's effect `tick`s reach
+	lookAtScratch: new THREE.Vector3(),
+	setConstraintOverride,
+	writeUniformSlot,
+	/** the shader module (lazy, null until it lands): Set Shader Uniform writes through it */
+	get shaderRef() {
+		return shaderRef;
+	},
 	// NODE-01: what the Effects family's `tick` / `tickPairs` reach
 	applyHighlight,
 	applyLightCycle,

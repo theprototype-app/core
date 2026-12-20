@@ -1,0 +1,1 @@
+- **Logic and Physics nodes moved into their definitions** (internal, no change to how scenes play): Look At, Set Color, Visibility, Set Shader Uniform, the two constraint nodes and Walk on Legs now keep what they do in their own node definition instead of the shared flow runtime file. Saves, sync and the AI tools are unchanged.

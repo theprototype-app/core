@@ -2,6 +2,7 @@
 // entry (label, defaults, params, inputs, note — exactly what nodeCatalog lists) plus the halves that
 // used to live elsewhere: `sockets` (flowSockets OUTPUT / INPUT / OUTPUT_HANDLES), `card` (the
 // Nodes.svelte component key) and `eval` (evalNodeBody's case; runtime helpers come in as `rt`).
+// NODE-01 part D: what an effect node DOES lives here too (`tick`, applyAnimation's per-object case).
 // A LEAF: nothing here imports the runtime. Adding a node = one entry in this file.
 import { BEHAVIOUR_STARTER } from '../../behaviours/starter.js';
 import { evalPulseWindow } from '../evalShared.js'; // gaps-logic-nodes: On Enter Area's pulse window
@@ -24,6 +25,21 @@ function insideRadius(node, { input, d, ctx }, rt) {
 	}
 	const pb = rt.pointOf(input('b', d.b), ctx);
 	return pa && pb ? pa.distanceTo(pb) <= rt.num(d.radius ?? 3) : false;
+}
+
+/**
+ * 102 M7: the constraint a Set Constraint Weight / Target node names (`constraint`: its 1-based number or its id),
+ * a LOCAL override refreshed every frame while the node runs (rig/constraintRuntime lapses it 250 ms after it stops);
+ * no message, the graph replicates. null = none (or no id).
+ * @param {any} object @param {any} data
+ */
+function pickConstraint(object, data) {
+	const list = object.userData?.constraints;
+	if (!Array.isArray(list) || !list.length) return null;
+	const pick = String(data.constraint ?? '1').trim();
+	const n = Number(pick);
+	const c = Number.isInteger(n) && n >= 1 ? list[n - 1] : list.find((/** @type {any} */ x) => x?.id === pick);
+	return c && typeof c.id === 'string' ? c : null;
 }
 
 /** @type {import('../registry.js').NodeFamily} */
@@ -492,6 +508,17 @@ export default {
 		{
 			type: 'lookat', label: 'Look At', defaults: {},
 			sockets: { out: 'effect', in: { target: 'object' } },
+			// face a target object (uuid) or point ([x,y,z]) - 134
+			tick(node, { object, data }, rt) {
+				const target = rt.lookAtScratch;
+				if (Array.isArray(data.target)) target.set(data.target[0], data.target[1], data.target[2]);
+				else if (typeof data.target === 'string') {
+					const other = rt.sceneObjects?.getObjectByProperty('uuid', data.target);
+					if (!other) return;
+					other.getWorldPosition(target);
+				} else return;
+				object.lookAt(target);
+			},
 			card: 'EffectNode'
 		},
 		{
@@ -499,12 +526,20 @@ export default {
 			sockets: { out: 'effect', in: { color: 'color' } },
 			aliases: ['color', 'colorchange'],
 			flags: ['poseFree', 'directTarget'],
+			// drive the material color from a color input, LOCAL per peer (no spam) - 134
+			tick(node, { object, data }) {
+				if (object.material?.color && typeof data.color === 'string') object.material.color.set(data.color);
+			},
 			card: 'EffectNode'
 		},
 		{
 			type: 'visibility', label: 'Visibility', defaults: { on: true },
 			sockets: { out: 'effect', in: { on: 'boolean' } },
 			flags: ['directTarget'],
+			// a boolean input shows / hides, base-managed
+			tick(node, { object, data }) {
+				object.visible = !!data.on;
+			},
 			card: 'EffectNode'
 		},
 		// SH7: write a shader-graph uniform. `uniform` is the generated name the Shader
@@ -516,6 +551,23 @@ export default {
 			type: 'setuniform', label: 'Set Shader Uniform', defaults: { uniform: '', value: 0 },
 			sockets: { out: 'effect', in: { value: 'number', color: 'color', vector: 'vector3' } },
 			flags: ['poseFree'],
+			tick(node, { object, data }, rt) {
+				// SH7: LOCAL per peer like Set Color: the VALUE arrives through the flow graph, which is already
+				// deterministic and replicated, so no message of its own; writing a uniform needs no recompile
+				const name = typeof data.uniform === 'string' ? data.uniform.trim() : '';
+				const shader = rt.shaderRef;
+				if (!name || !shader?.shaderUniform) return;
+				// 102b-papercuts: a vecN slot takes a vector or a colour too (uniformWrite.js)
+				// 105-slot-shaders: `slot` (index, id or name) = that material slot's shader; empty = every slot of
+				// the object that has the uniform (a single-material object: its one shader)
+				const slot = typeof data.slot === 'string' ? data.slot.trim() : data.slot;
+				if (slot !== undefined && slot !== null && slot !== '' && shader.slotIdFor) {
+					const id = shader.slotIdFor(object, slot);
+					if (id) rt.writeUniformSlot(shader.shaderUniform(object.uuid, name, id), data);
+				} else if (shader.shaderUniformsOf) {
+					for (const record of shader.shaderUniformsOf(object.uuid, name)) rt.writeUniformSlot(record, data);
+				} else rt.writeUniformSlot(shader.shaderUniform(object.uuid, name), data);
+			},
 			card: 'EffectNode'
 		},
 		// 102 M7: drive one of the object's constraints (Inspector > Constraints) from a graph,
@@ -524,12 +576,22 @@ export default {
 			type: 'constraintweight', label: 'Set Constraint Weight', defaults: { constraint: '1', weight: 1 },
 			sockets: { out: 'effect', in: { weight: 'number' } },
 			flags: ['constraintEffect', 'poseFree'],
+			tick(node, { object, data }, rt) {
+				const c = pickConstraint(object, data);
+				if (!c) return;
+				const w = Number(data.weight);
+				if (Number.isFinite(w)) rt.setConstraintOverride(object.uuid, c.id, { weight: w });
+			},
 			card: 'EffectNode'
 		},
 		{
 			type: 'constrainttarget', label: 'Set Constraint Target', defaults: { constraint: '1' },
 			sockets: { out: 'effect', in: { target: 'object' } },
 			flags: ['constraintEffect', 'poseFree'],
+			tick(node, { object, data }, rt) {
+				const c = pickConstraint(object, data);
+				if (c && typeof data.target === 'string' && data.target) rt.setConstraintOverride(object.uuid, c.id, { target: { uuid: data.target } });
+			},
 			card: 'EffectNode'
 		},
 		// 65: switch / tune the object's Walk on legs while it runs (a LOCAL override like the two above; the walk itself
@@ -538,6 +600,18 @@ export default {
 			type: 'walkonlegs', label: 'Walk on Legs', defaults: { on: true, pace: 1, mode: '' },
 			sockets: { out: 'effect', in: { on: 'boolean', pace: 'number' } },
 			flags: ['poseFree'],
+			// the object's walk (its first `walk` constraint) on / off, pace and stepping mode, LOCAL per peer and
+			// refreshed every frame like the two above (off = weight 0: the legs rest); no message (the graph replicates)
+			tick(node, { object, data }, rt) {
+				const list = object.userData?.constraints;
+				const c = Array.isArray(list) ? list.find((/** @type {any} */ x) => x?.kind === 'walk') : null;
+				if (!c || typeof c.id !== 'string') return;
+				const pace = Number(data.pace);
+				rt.setConstraintOverride(object.uuid, c.id, {
+					weight: data.on === false || data.on === 0 ? 0 : 1,
+					walk: { ...(Number.isFinite(pace) && pace > 0 ? { pace } : {}), ...(data.mode === 'distance' || data.mode === 'clock' ? { mode: data.mode } : {}) }
+				});
+			},
 			card: 'EffectNode'
 		}
 	]

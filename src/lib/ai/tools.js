@@ -1291,7 +1291,17 @@ async function updateOne(spec) {
 		const f = Number(spec.spread);
 		if (!Number.isFinite(f) || f < 0.1 || f > 10) errors.push('spread: a factor from 0.1 to 10 (2 = each part twice as far from the centre, 0.5 = half way in)');
 		else if (object.type !== 'Group' || object.children.length < 2) errors.push('spread: works on a group with two or more parts');
-		else spreadMoved = (await import('../tidyActions.js')).spread([uuid], f);
+		else {
+			const tidy = await import('../tidyActions.js');
+			spreadMoved = tidy.spread([uuid], f);
+			// the comfort rule of a move: parts spread into a headset wearer's head space or body go back (exact: the centre stays)
+			const near = spreadMoved ? comfortRefusal(object) : null;
+			if (near) {
+				tidy.spread([uuid], 1 / f);
+				return { uuid, ok: false, errors: [...errors, 'spread ' + near + ' (the parts were put back)'] };
+			}
+			if (!spreadMoved && f !== 1) errors.push('spread: no part moved (parts held by someone else or locked are skipped; up to ' + tidy.SPREAD_PARTS_MAX + ' parts)');
+		}
 	}
 	// 102b-flows: the object's tags (what an Object Selector set to pick: tag finds); [] clears them
 	if (spec.tags !== undefined) {

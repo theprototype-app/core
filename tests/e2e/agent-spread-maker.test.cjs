@@ -5,6 +5,7 @@
 //   3  spread 0.5 pulls the parts back to where they started
 //   4  the person's path: the group selected, Inspector > Tidy > Spread out (the real button, Spread by 1.5) moves the parts
 //      1.5 times out; the agent peer sees the same positions (list_scene); ONE host undo puts them back
+//   5  a part another peer holds (its lock row) is skipped: the free parts move, the held one stays
 // Counterfactual on main 7c25e6530: update_objects ignores `spread` (ok, nothing moves) and there is no #tidy-spread.
 // Run: APP_URL=https://localhost:<port>/ node tests/e2e/agent-spread-maker.test.cjs
 const h = require('./helpers.cjs');
@@ -117,6 +118,15 @@ h.run(async () => {
 		);
 		await A.page.evaluate(() => window.__tp.test.v1.history.undo());
 		await h.eventually(() => xs(parts), (v) => v.every((x, i) => near(x, xb[i])), '4. ONE undo puts every part back', 10000);
+
+		console.log('\n=== 5. a part another peer holds stays where it is ===');
+		await A.page.evaluate((u) => window.__tp.test.v1.lockedObjects.update((l) => [...l, ['spread-other-peer', u]]), parts[0]);
+		const xl = await xs(parts);
+		await btn.click();
+		await h.eventually(() => xs(parts), (v) => near(v[1], xl[1]) === false || near(v[2], xl[2]) === false, '5. the free parts moved', 10000);
+		const x5 = await xs(parts);
+		h.check(near(x5[0], xl[0], 1e-4), '5. the held part did not move: ' + short({ xl, x5 }));
+		await A.page.evaluate((u) => window.__tp.test.v1.lockedObjects.update((l) => l.filter((r) => r[1] !== u)), parts[0]);
 	} finally {
 		await B.close?.().catch?.(() => {});
 	}

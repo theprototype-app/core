@@ -12,7 +12,7 @@ import { similarKey, matchesSimilar, renamePlan, randomisePlan, spreadPlan } fro
 import { linkOf } from './prefabSync';
 import { materialIdOf } from './materialSharing';
 import { carrierKindOf } from './proxyCarrier.js'; // 102-int-2
-import { heldInTree } from './ai/lockNote.js';
+import { heldInTree, lockHolder } from './ai/lockNote.js';
 
 // 102b-arrange row 2 — TIDY BIG SCENES, the write path (a lazy chunk: the Inspector's Layers and Tidy
 // sections, the object menu and the agent reach it). Layers: the table rides the scenePhysics
@@ -263,14 +263,20 @@ export function spreadParts(uuids) {
 	const objects = uuids.map(objectOf).filter(Boolean);
 	if (objects.length === 1) {
 		const g = objects[0];
-		return g.type === 'Group' ? g.children.filter((/** @type {any} */ c) => c.isObject3D && canEditObject(c)) : [];
+		return g.type === 'Group' ? g.children.filter((/** @type {any} */ c) => c.isObject3D && canMove(c)) : [];
 	}
 	const set = new Set(objects);
 	return objects.filter((o) => {
 		for (let p = o.parent; p; p = p.parent) if (set.has(p)) return false;
-		return canEditObject(o);
+		return canMove(o);
 	});
 }
+
+/** editable here and not held (dragged, edited) by another peer @param {any} o */
+const canMove = (o) => canEditObject(o) && !lockHolder(o.uuid);
+
+/** the most parts one spread moves: one move message each, under the peers' rate gate */
+export const SPREAD_PARTS_MAX = 300;
 
 /**
  * Spread the parts out (factor > 1, an exploded view) or pull them in (factor < 1) about their common
@@ -282,6 +288,10 @@ export function spread(uuids, factor) {
 	const parts = spreadParts(uuids);
 	if (parts.length < 2) {
 		showToast('Spread: select a group, or two or more objects');
+		return 0;
+	}
+	if (parts.length > SPREAD_PARTS_MAX) {
+		showToast(`Spread: up to ${SPREAD_PARTS_MAX} parts at a time (this has ${parts.length})`);
 		return 0;
 	}
 	const box = new THREE.Box3();

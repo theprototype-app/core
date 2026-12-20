@@ -1,7 +1,7 @@
 // Plan 99 K7: the boolean's worker path and the Mesh booleans module (Manifold), with the REAL module files
 // (MODULES_REPO/modules/mesh-booleans, listed as official on the dev server with h.listOfficialModule, the modules
 // CDN mocked by route).
-//   1. no module listed: a boolean asks nothing, cuts on the mesh worker (built-in engine), closed result
+//   1. offers switched off on the device (as on every other test page): a boolean asks nothing, cuts on the mesh worker (built-in engine), closed result
 //   2. the module is listed: the first boolean asks "Load the Mesh booleans module?"; Not now = the built-in boolean
 //      runs, and the page is not asked again
 //   3. after a reload the question comes back; Load = the module loads and cuts (engine 'module'), closed result;

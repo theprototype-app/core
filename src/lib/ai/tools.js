@@ -15,7 +15,7 @@ import { placeObject, comfortRefusal, withBodyUnits, frontVector, FRONT_AXES, ai
 import { ASSIST_TOOL_NAMES, ASSIST_AI_TOOLS, ASSIST_PROMPT, assistTool } from './assistTools.js';
 import { foreignConfirm } from './personAsk.js';
 import { pressGate } from './planTurn.js'; // 102b
-import { aboutOriginPosition, originOf } from '$lib/objectOrigin';
+import { aboutOriginPosition, originOf, groupTurnPoint } from '$lib/objectOrigin';
 import { geometrySpec } from '$lib/geometryParams';
 import { createGeometry, createLight, createGroup, sendCreated } from '$lib/geometries.svelte.js';
 import { recordObjectPresence, recordTransform, beginHistoryBatch, endHistoryBatch, historyBatchOpen, newHistoryTag, withHistoryTag, taggedCount, rollbackTagged } from '$lib/history';
@@ -497,6 +497,8 @@ export function applyAiTransform(object, t) {
 		if (t.position && t.position.length === 3) object.position.fromArray(t.position);
 		const hadQuat = object.quaternion.clone();
 		const hadScale = object.scale.clone();
+		// gaps-tools-2: measured BEFORE the write (a group made at world 0 turns about its parts, not the origin)
+		const turnAt = t.position ? null : groupTurnPoint(object);
 		if (t.rotation && t.rotation.length === 3)
 			object.rotation.set(t.rotation[0], t.rotation[1], t.rotation[2]);
 		if (t.scale && t.scale.length === 3) object.scale.fromArray(t.scale);
@@ -505,7 +507,7 @@ export function applyAiTransform(object, t) {
 		if (oriented) errors = applyOriented(object, t, objectOf);
 		// 85 set_pivot: an object with a pivot turns and scales ABOUT it, the way the gizmo does; a position
 		// given in the same update is where the person asked for it, so it stands
-		if (!t.position) aboutOriginPosition(object, hadQuat, hadScale);
+		if (!t.position) aboutOriginPosition(object, hadQuat, hadScale, turnAt);
 		after = {
 			pos: object.position.toArray(),
 			rot: [object.rotation.x, object.rotation.y, object.rotation.z],
@@ -693,9 +695,12 @@ function lookAtTarget(object, target, front) {
 		point = other.getWorldPosition(new THREE.Vector3());
 	} else if (Array.isArray(target) && target.length === 3 && target.every((n) => typeof n === 'number' && Number.isFinite(n))) point = new THREE.Vector3().fromArray(target);
 	else return "lookAt: a world point [x, y, z] or another object's uuid";
-	if (object.getWorldPosition(new THREE.Vector3()).distanceTo(point) < 1e-6) return 'lookAt: the target is where the object is';
+	// gaps-tools-2: a group made away from its parts looks from its parts' bottom-centre (and turns about it below)
+	const turnAt = groupTurnPoint(object);
+	const eye = turnAt ? new THREE.Vector3().fromArray(turnAt).applyMatrix4(object.matrixWorld) : object.getWorldPosition(new THREE.Vector3());
+	if (eye.distanceTo(point) < 1e-6) return 'lookAt: the target is where the object is';
 	const was = object.quaternion.clone();
-	aimFront(object, point, axis);
+	aimFront(object, turnAt ? object.getWorldPosition(new THREE.Vector3()).add(point).sub(eye) : point, axis);
 	const rotation = [object.rotation.x, object.rotation.y, object.rotation.z];
 	object.quaternion.copy(was);
 	applyAiTransform(object, { rotation });
@@ -1550,6 +1555,12 @@ async function runBuildCall(args, opts) {
 						? assistTool('set_pivot', { group: true, objects: g.members, at: g.pivot, name: g.name }, opts)
 						: dispatchAiTool('group_objects', { name: g.name, memberUuids: g.members }, opts, 'group_objects', false)
 				),
+			// gaps-tools-2: groups[].snap "floor" = update_objects' own snap on the made group (its whole box)
+			snapGroup: async (u) => {
+				const r = /** @type {any} */ (await withHistoryTag(tag, () => dispatchAiTool('update_objects', { updates: [{ uuid: u, snap: 'floor' }] }, opts, 'update_objects', false)));
+				const row = r?.updated?.[0];
+				return { error: r?.error ?? row?.error, warnings: row?.warnings };
+			},
 			setRig: (constraints) => withHistoryTag(tag, () => /** @type {any} */ (runRig)({ action: 'set', constraints })),
 			beforeClip: closeWire,
 			writeClip: async (c) => {

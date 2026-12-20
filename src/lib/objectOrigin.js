@@ -48,13 +48,32 @@ export function originWorld(object, target = new THREE.Vector3()) {
  * 85 set_pivot: after an object's rotation / scale were written directly, put it back so its origin stays
  * where it was: an object with a pivot turns ABOUT the pivot (a head nods at the neck), which is what the
  * gizmo does. No origin = nothing moves. Mutates `object.position`.
- * @param {any} object @param {THREE.Quaternion} hadQuat @param {THREE.Vector3} hadScale
+ * gaps-tools-2: `turnAt` (local [x, y, z], groupTurnPoint) stands in for an origin the object does not have.
+ * @param {any} object @param {THREE.Quaternion} hadQuat @param {THREE.Vector3} hadScale @param {number[] | null} [turnAt]
  */
-export function aboutOriginPosition(object, hadQuat, hadScale) {
-	const local = originOf(object);
+export function aboutOriginPosition(object, hadQuat, hadScale, turnAt = null) {
+	const local = originOf(object) ?? turnAt;
 	if (!local) return;
 	const offset = (/** @type {THREE.Quaternion} */ q, /** @type {THREE.Vector3} */ s) => new THREE.Vector3().fromArray(local).multiply(s).applyQuaternion(q);
 	object.position.add(offset(hadQuat, hadScale)).sub(offset(object.quaternion, object.scale));
+}
+
+/**
+ * gaps-tools-2: a plain group whose own origin lies AWAY from its parts (a group made at world 0 around parts built
+ * elsewhere) turns and scales about its parts' bottom-centre, as if that were its pivot: a lookAt or a turn used to
+ * swing the whole build round the world origin. Local [x, y, z] of that point, or null (a set pivot, a mesh, a
+ * model or light, an empty group, or an origin inside / at its parts' box: nothing changes there).
+ * @param {any} object @returns {number[] | null}
+ */
+export function groupTurnPoint(object) {
+	if (object?.type !== 'Group' || object.isLight || originOf(object) || !object.children?.length) return null;
+	const box = localBounds(object);
+	if (!box || box.isEmpty()) return null;
+	const size = box.getSize(new THREE.Vector3());
+	const margin = Math.max(0.05, 0.05 * Math.max(size.x, size.y, size.z));
+	if (box.clone().expandByScalar(margin).containsPoint(new THREE.Vector3())) return null;
+	const c = box.getCenter(new THREE.Vector3());
+	return [c.x, box.min.y, c.z];
 }
 
 /** The object's LOCAL-space bounding box (geometry when it has one, else its

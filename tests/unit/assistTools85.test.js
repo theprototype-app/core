@@ -53,7 +53,7 @@ const { agentLog } = await import('../../src/lib/agentLog.js');
 const { notePeerActivity, dropPeerFacts } = await import('../../src/lib/peerFacts.js');
 const recorder = await import('../../src/lib/agentLogRecorder.js');
 const { assistTool, ASSIST_AI_TOOLS, ASSIST_TOOL_NAMES } = await import('../../src/lib/ai/assistTools.js');
-const { aboutOriginPosition, originWorld, setOriginFor } = await import('../../src/lib/objectOrigin.js');
+const { aboutOriginPosition, originWorld, setOriginFor, groupTurnPoint } = await import('../../src/lib/objectOrigin.js');
 const core = await import('../../src/lib/undoLastCore.js');
 const img = await import('../../src/lib/ai/imageToolCore.js');
 const { summarizeToolCall, touchedUuids } = await import('../../src/lib/agentLogSummary.js');
@@ -444,6 +444,41 @@ describe('set_pivot', () => {
 		aboutOriginPosition(m, had[0], had[1]);
 		expect(close(originWorld(m).toArray(), neck)).toBe(true);
 		expect(m.position.y).not.toBe(2);
+	});
+
+	it('gaps-tools-2: a group made at world 0 around parts 5 m away turns about their bottom-centre', () => {
+		const g = new THREE.Group();
+		group.add(g);
+		const a = box('Deck', [5, 0.5, 0]);
+		const b = box('Chief', [5, 1.5, 0]);
+		g.attach(a);
+		g.attach(b);
+		const tp = groupTurnPoint(g);
+		expect(close(tp, [5, 0, 0])).toBe(true);
+		const foot = () => new THREE.Vector3(...tp).applyMatrix4(g.matrixWorld).toArray();
+		g.updateMatrixWorld(true);
+		const before = foot();
+		const had = [g.quaternion.clone(), g.scale.clone()];
+		g.rotation.set(0, Math.PI / 2, 0);
+		aboutOriginPosition(g, had[0], had[1], tp);
+		g.updateMatrixWorld(true);
+		// COUNTERFACTUAL (no turnAt): the parts swing to z = -5 round the world origin
+		expect(close(foot(), before)).toBe(true);
+		expect(new THREE.Box3().setFromObject(g).getCenter(new THREE.Vector3()).x).toBeCloseTo(5, 6);
+	});
+
+	it('gaps-tools-2: no turn point for a group around its own origin, a mesh, or a group with a pivot', () => {
+		const g = new THREE.Group();
+		group.add(g);
+		g.add(box('Seat', [0, 0.5, 0]));
+		expect(groupTurnPoint(g)).toBeNull();
+		expect(groupTurnPoint(box('M', [9, 0, 0]))).toBeNull();
+		const far = new THREE.Group();
+		group.add(far);
+		far.add(box('P', [8, 0, 0]));
+		expect(groupTurnPoint(far)).not.toBeNull();
+		setOriginFor(far.uuid, [1, 0, 0]);
+		expect(groupTurnPoint(far)).toBeNull();
 	});
 
 	it('no pivot: a rotation moves nothing', () => {

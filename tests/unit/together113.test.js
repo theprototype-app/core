@@ -113,7 +113,7 @@ describe('113-consent Q2: show {action: "pace", pace: "tour"} in the tab', () =>
 		tourStopper.stop();
 		expect(get(tourChip)).toBe(null);
 		expect(paceNow('Claude').pace).toBe('normal');
-	});
+	}, 30000); // cold imports of the whole AI stack: past 5 s on a loaded runner
 	it('after No, that agent is refused without a question; another agent waits out the 10 minutes', async () => {
 		setTogether3ForTest(true);
 		await showTool({ action: 'pace', pace: 'tour' }, { by: 'Claude' });

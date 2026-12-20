@@ -695,5 +695,5 @@ describe('197 settings: the provider fields and the two preference rows', () => 
 		expect(PREF_BINDINGS.reply_details.read()).toBe(false);
 		removeAiProvider(id);
 		removeAiProvider(other);
-	});
+	}, 30000); // cold imports of the whole AI stack: past 5 s on a loaded runner
 });

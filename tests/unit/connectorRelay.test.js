@@ -318,6 +318,41 @@ describe('dispatcher', () => {
 		const m = x.sent.at(-1).error.message;
 		expect(m).toMatch(/^the shader was not created — one — the compiler refused it: node "g": bad \(nothing changed\)$/);
 	});
+	it('an all-refused update answer (staged) keeps each row\'s fields (bone, character, joint, denied) in the message', async () => {
+		const bone = 'a bone of the rigged character "Hero": a plain move would not stick. Nothing moved.';
+		const x = dispatch({
+			answer: {
+				error: 'nothing was updated: "Arm.L" is ' + bone,
+				updated: [
+					{ uuid: 'b1', refused: true, bone: 'Arm.L', character: 'Hero', joint: 'leftUpperArm', error: '"Arm.L" is ' + bone },
+					{ uuid: 'b2', refused: true, bone: 'Arm.R', character: 'Hero', error: 'same as item 0' },
+					{ uuid: 'w1', denied: true, error: 'locked by another person' }
+				],
+				warning: '3 of 3 update(s) did not fully apply'
+			}
+		});
+		x.d.handle(/** @type {any} */ (call('u1', 'create_objects', { objects: [{ kind: 'primitive' }] })));
+		await flush();
+		const m = x.sent.at(-1).error.message;
+		expect(m).toMatch(/^nothing was updated: "Arm\.L" is a bone/);
+		const rows = JSON.parse(m.slice(m.indexOf(' rows: ') + 7));
+		expect(rows[0]).toEqual({ uuid: 'b1', refused: true, bone: 'Arm.L', character: 'Hero', joint: 'leftUpperArm' });
+		expect(rows[1]).toEqual({ uuid: 'b2', refused: true, bone: 'Arm.R', character: 'Hero' });
+		expect(rows[2]).toEqual({ uuid: 'w1', denied: true, error: 'locked by another person' });
+	});
+	it('row fields are cut by whole rows, never inside a row', async () => {
+		const long = 'x'.repeat(150);
+		const updated = [0, 1, 2, 3, 4].map((i) => ({ uuid: 'r' + i, denied: true, error: long + i }));
+		const x = dispatch({ answer: { error: 'nothing was updated: ' + long, updated } });
+		x.d.handle(/** @type {any} */ (call('u2', 'create_objects', { objects: [{ kind: 'primitive' }] })));
+		await flush();
+		const m = x.sent.at(-1).error.message;
+		const list = m.slice(m.indexOf(' rows: ') + 7, m.lastIndexOf(']') + 1);
+		const rows = JSON.parse(list);
+		expect(rows.length).toBeGreaterThan(0);
+		expect(rows.length).toBeLessThan(5);
+		expect(m).toMatch(/\(\d more\)$/);
+	});
 	it('runs an edit through exec and answers its result', async () => {
 		const x = dispatch();
 		x.d.handle(/** @type {any} */ (call('c1', 'create_objects', { objects: [{ kind: 'primitive' }] })));

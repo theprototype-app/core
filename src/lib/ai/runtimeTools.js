@@ -326,7 +326,7 @@ async function playtest(args) {
 	const { agentRequested } = await import('$lib/agent/agentMode.js');
 	if (!agentRequested())
 		return {
-			error: 'playtest runs only on an agent page (the agent\'s own Play), never on a person\'s tab. Use validate_scene and inspect_runtime here, or ask the person to press Play.',
+			error: 'playtest runs only on an agent page (the agent\'s own Play), never on a person\'s tab. Here ' + sayCall('play_mode', ' {do: "check"}') + ' runs a Play check (it asks the person first); validate_scene and inspect_runtime read without Play.',
 			refused: true
 		};
 	const plan = normalizePlaytest(args?.steps);

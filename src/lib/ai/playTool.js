@@ -5,10 +5,18 @@
 //   play_mode  {do: start | stop | status, here?}  start / stop Play FOR the person, here = Play here (start where
 //              their editor camera is). Always FLAT: never VR, never AR (an immersive session needs their own
 //              press). Their editor view and selection are put back on Stop (viewBack says so).
+//   play_mode  {do: check, seconds?, go?}           gaps-play-check G3: a PLAY CHECK. Starts Play, optionally puts the
+//              player at objects / points (inside the check only: there is no other way to move the person's player),
+//              stays `seconds`, reports what fired, the game state, the HUD and the errors, then stops Play and puts
+//              back what it can compare (each object's place, size, shown and own colour, the game state, HUD
+//              values, their view and selection) and says what it could not. Its OWN first-use
+//              kind `playcheck`: an Always for `play` never covers a check, an Always answered on the check's
+//              question covers later checks only. Only while nobody else is connected (so nothing reaches another
+//              device), never on top of a Play or a simulation that already runs.
 //   press_game {hud, value?} | {click}              press a HUD control or click an object AS A PLAYER, in their
 //              Play, the way their own hand does it; the answer lists the nodes that fired.
 //
-// Two first-use kinds, each its own question (Always / This time / No, per app; This time = the one call that asked;
+// Three first-use kinds (`playcheck` above is the third), each its own question (Always / This time / No, per app; This time = the one call that asked;
 // Settings > Privacy lists them with Revoke): `play` (start and stop Play for you) and `press` (press game buttons for you). Neither is part of show's
 // combined question, so an older "Allow everything" does not cover them. Refused in a headset and while the person
 // types or drags. ONLY THIS TAB: entering Play changes only this tab (presence `playmode` as by hand), and nothing
@@ -17,18 +25,21 @@
 
 import { get } from 'svelte/store';
 import { refProblem } from './objectRefScene.js';
-import { isLocked, editorCam, orbitControls, objectsGroup, selectedObjects } from '../../stores/sceneStore';
-import { showToastById } from '../../stores/appStore';
+import { Box3 } from 'three';
+import { isLocked, editorCam, orbitControls, objectsGroup, selectedObjects, globalCamera, playerCam, pokeScene } from '../../stores/sceneStore';
+import { showToastById, peers } from '../../stores/appStore';
 import { askPerson } from './personAsk.js';
 import { ownerOf } from '../agent/confirmCore.js';
 import { sessionAnswers, alwaysAllowed, setAlways } from './showGrants.js';
 import { busyReason, busyCamera, inVR } from './showTool.js';
 import { createRateLimit } from './filesCore.js';
 import { isHeadsetUA } from '../hdri/hdriCore.js';
-import { PLAY_KIND, PRESS_KIND, PLAY_PER_MINUTE, PRESS_PER_MINUTE, SETTLE_MS, findElement, pressPlan, pressTarget, playDo, sameView, firedSince, gameFacts, hudFacts } from './playToolCore.js';
+import { PLAY_KIND, PRESS_KIND, CHECK_KIND, PLAY_PER_MINUTE, PRESS_PER_MINUTE, SETTLE_MS, findElement, pressPlan, pressTarget, playDo, sameView, firedSince, gameFacts, hudFacts, checkPlan, standAt, stateDiff, CHECK_PER_MINUTE } from './playToolCore.js';
 
 const playPace = createRateLimit(PLAY_PER_MINUTE);
 const pressPace = createRateLimit(PRESS_PER_MINUTE);
+/** Play checks a minute, whoever asks: an app with Always cannot keep the screen in Play */
+const checkPace = createRateLimit(CHECK_PER_MINUTE);
 /** the editor view when THIS tool started Play (put back on Stop), and who started it */
 /** @type {{view: ReturnType<typeof editorView>, selection: string[], by: string, here: boolean} | null} */
 let started = null;
@@ -93,8 +104,10 @@ const selectionNow = () => get(selectedObjects).map((/** @type {any} */ o) => o?
  * @param {string} kind @param {string} tool @param {any} args @param {string} by
  * @param {{summary: string, prompt: string, owner?: string}} q `owner`: the asking call's own identity (its question's owner)
  * @param {() => Promise<any>} run
+ * @param {{atPress?: boolean}} [opts] `atPress` (the check's question): Always and No are kept when the person presses,
+ *   not when the app reads the answer, so a Revoke between the two stays a revoke and a No holds though nobody read it
  */
-async function gated(kind, tool, args, by, q, run) {
+async function gated(kind, tool, args, by, q, run, opts = {}) {
 	const key = answerKey(kind, by, q.owner);
 	// "This time" is this one call: only Always (a named app, Settings > Privacy) runs again without a question
 	if (trustedApp(by) && alwaysAllowed(kind, by)) return run();
@@ -103,12 +116,23 @@ async function gated(kind, tool, args, by, q, run) {
 		summary: q.summary,
 		prompt: q.prompt,
 		choices: [...(trustedApp(by) ? [{ label: 'Always', value: 'always' }] : []), { label: 'This time', value: 'once' }, { label: 'No', value: 'no', cancel: true }],
+		...(opts.atPress
+			? {
+					/** @param {string} value @param {{byLevel?: string}} [how] a level's own answer keeps nothing */
+					onAnswer: (value, how) => {
+						if (how?.byLevel) return;
+						if (value === 'always' && trustedApp(by)) setAlways(kind, true, by);
+						else if (value === 'no') sessionAnswers.set(key, 'no');
+					}
+				}
+			: {}),
 		apply: async (value) => {
-			if (value === 'always') setAlways(kind, true, by);
+			if (value === 'always' && !opts.atPress) setAlways(kind, true, by);
 			return run();
 		}
 	}).then((r) => {
-		if (r?.cancelled) sessionAnswers.set(key, 'no');
+		// (a question of another kind read through this call keeps its No under its own asker's kind, not this one)
+		if (r?.cancelled && !opts.atPress) sessionAnswers.set(key, 'no');
 		return r;
 	});
 }
@@ -141,13 +165,23 @@ async function playStatus() {
 export async function playModeTool(args = {}, ctx = {}) {
 	const by = String(ctx.by || 'The assistant');
 	const what = playDo(args);
-	if (!what) return fail('do: "start", "stop" or "status"');
+	if (!what) return fail('do: "start", "stop", "status" or "check"');
 	if (what === 'status') return playStatus();
 	if (args.here !== undefined && typeof args.here !== 'boolean') return fail('here: true or false');
 	// play-start-choice: where THIS run starts (FREE tier, per run); the person's own "Play starts from" is never written
 	if (args.from !== undefined && !['start', 'here', 'look'].includes(args.from)) return fail('from: "start", "here" or "look"');
+	const plan = what === 'check' ? checkPlan(args) : null;
+	if (plan && 'error' in plan) return fail(plan.error);
+	if (what === 'check') {
+		const no = checkRefusal();
+		if (no) return fail(no, { refused: true });
+	}
 	if (what === 'start' && playing()) return { playing: true, changed: false, note: 'Already in Play.' };
 	if (what === 'stop' && !playing()) return { playing: false, changed: false, note: 'Not in Play.' };
+	// a check has its own answers; a No to starting Play in this session also stops a check (a check starts Play),
+	// while a No to a check leaves the start / stop question as it was
+	if (what === 'check' && sessionAnswers.get(answerKey(CHECK_KIND, by, ctx.owner)) === 'no')
+		return fail('the person said no to a Play check in this session: ask them to press Play and try it themselves', { refused: true, denied: true });
 	if (sessionAnswers.get(answerKey(PLAY_KIND, by, ctx.owner)) === 'no')
 		return fail('the person said no to letting you start and stop Play in this session: ask them to press Play (or Esc to stop)', { refused: true, denied: true });
 	if (headset()) return fail('the person is in a VR headset: Play there is theirs to start and stop. Ask them.', { refused: true, vr: true });
@@ -160,6 +194,23 @@ export async function playModeTool(args = {}, ctx = {}) {
 	// "This time" is one call, so the stop of a Play that this same app started is not asked again: it only ends what
 	// the person's yes began, and gives their view back
 	if (what === 'stop' && started && started.by === by && startedOwner === ownerOf(ctx.owner)) return stopPlay(by);
+	if (plan && !('error' in plan)) {
+		const places = await resolvePlaces(plan.go);
+		if ('error' in places) return fail(places.error);
+		const waitCheck = checkPace.check();
+		if (waitCheck) return fail('too many Play checks: wait ' + waitCheck + ' s', { refused: true, retryAfter: waitCheck });
+		const summary = 'run a Play check (start Play for about ' + plan.seconds + ' s' + (places.list.length ? ', put the player at ' + places.list.length + (places.list.length === 1 ? ' place' : ' places') : '') + ', then stop and put things back)';
+		// its own kind: only an Always answered on THIS question runs a later check without asking; `play`'s never does
+		return gated(
+			CHECK_KIND,
+			'play_mode',
+			args,
+			by,
+			{ owner: ctx.owner, summary, prompt: 'Let ' + by.replace(/^An /, 'an ') + ' test Play for you? Now it would ' + summary + '. Only on this screen, never in VR.' },
+			() => runCheck(plan, places.list, by, ctx.owner),
+			{ atPress: true }
+		);
+	}
 	/** @type {'start' | 'here' | 'look' | null} */
 	const from = args.from ?? null;
 	const here = args.here === true || from === 'here' || from === 'look';
@@ -241,6 +292,268 @@ async function stopPlay(by) {
 	debug.last = { did: 'stop' };
 	line('play-line', by + ' stopped Play.');
 	return { playing: false, changed: true, startedBy: was ? was.by : 'person', ...(viewBack !== null ? { viewBack } : {}), say: 'Play stopped; you are back in the editor' + (viewBack ? ' with your view where it was.' : '.') };
+}
+
+// ---------------------------------------------------------------- the Play check (gaps-play-check G3)
+
+/** how long Play's own entry takes before the player may be put somewhere, ms */
+const CHECK_ENTRY_MS = 400;
+/** one check at a time */
+let checking = false;
+
+/** is anybody else connected (the open links, as gamePresence's livePeers counts them) */
+function someoneElse() {
+	/** @type {any} */
+	const peer = get(peers);
+	return !!peer?.openedPeers && [...peer.openedPeers].length > 0;
+}
+
+/** why a check cannot run now (asked before the question and again when it is answered), or '' */
+function checkRefusal(mine = false) {
+	if (checking && !mine) return 'a Play check is already running: wait for its answer';
+	if (playing()) return 'Play is already running: a check starts and stops its own Play. Stop Play first (the person\'s own Play is theirs to stop), or test in it with play {action: "press"}.';
+	if (someoneElse()) return 'a Play check runs only while nobody else is connected (what happens in Play counts for everyone in a session, and a check must leave nothing behind). An agent page can use playtest in its own Play; or ask the person to press Play.';
+	return '';
+}
+
+/**
+ * Where each `go` entry puts the player's feet.
+ * @param {(string | number[])[]} go
+ * @returns {Promise<{list: {label: string, feet: number[]}[]} | {error: string}>}
+ */
+async function resolvePlaces(go) {
+	/** @type {{label: string, feet: number[]}[]} */
+	const list = [];
+	for (const g of go) {
+		if (typeof g === 'string') {
+			const o = objectOf(g);
+			if (!o) return { error: refProblem(g) };
+			if (o.ambiguous) return { error: o.ambiguous + ' objects are named "' + g + '": give the uuid' };
+			o.updateWorldMatrix?.(true, true);
+			const box = new Box3().setFromObject(o);
+			if (box.isEmpty()) {
+				const p = o.getWorldPosition(box.min.clone());
+				list.push({ label: o.name || g, feet: [p.x, p.y, p.z] });
+			} else list.push({ label: o.name || g, feet: standAt({ min: box.min.toArray(), max: box.max.toArray() }) });
+		} else if (g.length === 3) list.push({ label: 'point', feet: g.slice() });
+		else {
+			const { surfaceBelow } = await import('../playHere.js');
+			list.push({ label: 'point', feet: [g[0], surfaceBelow([g[0], 1000, g[1]]) ?? 0, g[1]] });
+		}
+	}
+	return { list };
+}
+
+/** what a check can put back, per object under the scene: place, size, shown, own colour @returns {Map<string, import('./playToolCore.js').ObjectState>} */
+function objectStates() {
+	const group = /** @type {any} */ (get(objectsGroup));
+	const out = new Map();
+	group?.traverse?.((/** @type {any} */ o) => {
+		if (o === group || !o.uuid) return;
+		const m = o.material && !Array.isArray(o.material) ? o.material : null;
+		out.set(o.uuid, {
+			p: o.position.toArray(),
+			q: o.quaternion.toArray(),
+			s: o.scale.toArray(),
+			v: o.visible !== false,
+			parent: o.parent?.uuid ?? '',
+			...(m?.color?.getHex ? { c: m.color.getHex() } : {}),
+			...(typeof m?.opacity === 'number' ? { o: m.opacity } : {})
+		});
+	});
+	return out;
+}
+
+/** put the changed objects back as `before` has them @param {Map<string, import('./playToolCore.js').ObjectState>} before @param {string[]} ids */
+function putStatesBack(before, ids) {
+	const group = /** @type {any} */ (get(objectsGroup));
+	let n = 0;
+	for (const id of ids) {
+		const o = group?.getObjectByProperty?.('uuid', id);
+		const b = before.get(id);
+		if (!o || !b) continue;
+		o.position.fromArray(b.p);
+		o.quaternion.fromArray(b.q);
+		o.scale.fromArray(b.s);
+		o.visible = b.v;
+		const m = o.material && !Array.isArray(o.material) ? o.material : null;
+		if (m && b.c !== undefined && m.color?.setHex) m.color.setHex(b.c);
+		if (m && b.o !== undefined) m.opacity = b.o;
+		o.updateMatrixWorld?.(true);
+		n++;
+	}
+	return n;
+}
+
+/** the player's feet to a point, only while this tab is in Play @param {number[]} feet @param {any} cc charController */
+function placePlayer(feet, cc) {
+	if (!playing()) return false;
+	/** @type {any} */
+	const cam = get(playerCam) || get(globalCamera);
+	if (!cam?.isObject3D) return false;
+	const h = Number(/** @type {any} */ (get(cc.charControl))?.eyeHeight);
+	const eye = Number.isFinite(h) && h > 0 ? h : cc.PLAYER_EYE_HEIGHT;
+	cam.position.set(feet[0], feet[1] + eye, feet[2]);
+	if (cam.parent?.isObject3D && cam.parent.worldToLocal) {
+		cam.parent.updateWorldMatrix(true, false);
+		cam.parent.worldToLocal(cam.position);
+	}
+	cam.updateMatrixWorld(true);
+	cc.resetWalker(); // no fall speed or floor memory carried over from the last place
+	return true;
+}
+
+/**
+ * @param {{seconds: number, stay: number}} plan @param {{label: string, feet: number[]}[]} places
+ * @param {string} by @param {string} [owner]
+ */
+async function runCheck(plan, places, by, owner) {
+	// the person may have started Play, or someone may have joined, while the question was open
+	const no = checkRefusal();
+	if (no) return fail(no, { refused: true });
+	if (headset()) return fail('the person put on a headset: not started', { refused: true, vr: true });
+	const wait = checkPace.check();
+	if (wait) return fail('too many Play checks: wait ' + wait + ' s', { refused: true, retryAfter: wait });
+	checking = true; // before the first await: a second app's check cannot start beside this one
+	try {
+		const busy = busyReason() || (await busyCamera());
+		if (busy) return fail(busy + ': try again in a moment', { refused: true, busy: true });
+		const [physics, gs, hud, flowStore, diag, cc] = await Promise.all([import('../physics'), import('../gameState.js'), import('../hudDocs.js'), import('../../stores/flowStore.js'), import('../diagnostics.js'), import('../charController')]);
+		if (get(physics.simulating)) return fail('the simulation is running: a check could not put the objects back. Stop the simulation first.', { refused: true });
+		const again = checkRefusal(true);
+		if (again) return fail(again, { refused: true });
+		checkPace.note();
+		const statesBefore = objectStates();
+		const gameBefore = structuredClone(get(gs.gameState));
+		const hudBefore = structuredClone(get(hud.hudRuntime));
+		const hudValuesBefore = structuredClone(get(hud.hudValues));
+		const startedAt = Date.now();
+		const t0 = structuredClone(get(flowStore.flowTriggers));
+		const began = await startPlay(false, by, null);
+		if (!began.changed) return began;
+		startedOwner = ownerOf(owner);
+		const nodeOf = () => {
+			const byId = new Map(flowStore.allNodes().map((/** @type {any} */ n) => [n.id, n]));
+			return (/** @type {string} */ id) => byId.get(id);
+		};
+		const nameOf = (/** @type {string} */ u) => String(/** @type {any} */ (get(objectsGroup))?.getObjectByProperty?.('uuid', u)?.name ?? '');
+		const r2 = (/** @type {number} */ n) => Math.round(n * 100) / 100;
+		/** @type {any[]} */
+		const stops = [];
+		/** @type {any[]} */
+		let fired = [];
+		/** @type {any} */
+		let gameAfter = null;
+		/** @type {any} */
+		let hudAfter = null;
+		/** @type {any[]} */
+		let errors = [];
+		let endedEarly = false;
+		/** @type {unknown} */
+		let threw = null;
+		try {
+			// Play's own entry (the spawn, the walker's hold) lands on the next frames: a place set before it would be overwritten
+			await sleep(CHECK_ENTRY_MS);
+			for (const place of places.length ? places : [null]) {
+				if (!playing() || someoneElse()) break;
+				const before = structuredClone(get(flowStore.flowTriggers));
+				if (place) placePlayer(place.feet, cc);
+				for (let left = plan.stay * 1000; left > 0 && playing() && !someoneElse(); left -= 100) await sleep(Math.min(100, left));
+				const here = firedSince(before, get(flowStore.flowTriggers), nodeOf(), nameOf);
+				if (place) {
+					// where the walk left them (gravity, a floor, a wall): the feet at the end of the stay
+					const body = playing() ? cc.localPlayerBody() : null;
+					stops.push({ at: place.label, feet: place.feet.map(r2), ...(body ? { stood: [r2(body.eye.x), r2(body.feetY), r2(body.eye.z)] } : {}), fired: here.slice(0, 20) });
+				}
+			}
+			fired = firedSince(t0, get(flowStore.flowTriggers), nodeOf(), nameOf);
+			gameAfter = gameFacts(get(gs.gameState));
+			hudAfter = hudFacts(/** @type {any} */ (get(hud.hudRuntime)));
+			errors = diag
+				.entries()
+				.filter((/** @type {any} */ e) => (e.last ?? e.t) >= startedAt && (e.level === 'error' || e.level === 'warn'))
+				.slice(-10)
+				.map((/** @type {any} */ e) => ({ level: e.level, text: diag.redactSecrets(String(e.message ?? '')).slice(0, 200) }));
+		} catch (e) {
+			threw = e;
+		}
+		// ---- out of Play and the put-back, whatever happened above; each step on its own
+		const joined = someoneElse();
+		if (!playing()) endedEarly = true;
+		let viewBack = null;
+		try {
+			if (playing()) {
+				if (joined) endedEarly = true;
+				viewBack = (await stopPlay(by)).viewBack ?? null;
+			} else {
+				// the person left Play themselves: their view is where they put it
+				started = null;
+				await sleep(60);
+			}
+		} catch (e) {
+			threw ??= e;
+		}
+		let putBack = 0;
+		let sceneBack = false;
+		let left = { changed: /** @type {string[]} */ ([]), added: /** @type {string[]} */ ([]), gone: /** @type {string[]} */ ([]) };
+		// someone joined during the run: what happened in Play now counts for them too, as in any Play. Nothing is
+		// written back around the wire; the answer says so.
+		if (!joined && !playing()) {
+			try {
+				if (get(physics.simulating)) physics.resetSimulation(); // the run's physics: the initial layout back, spawned objects gone
+				await sleep(50);
+			} catch (e) {
+				threw ??= e;
+			}
+			try {
+				if (!someoneElse()) {
+					// nobody else is connected, so these are this tab's own copies: set back, nothing to send
+					gs.gameState.set(gameBefore);
+					hud.hudRuntime.set(hudBefore);
+					hud.hudValues.set(hudValuesBefore);
+					putBack = putStatesBack(statesBefore, stateDiff(statesBefore, objectStates()).changed);
+					if (putBack) pokeScene();
+				}
+			} catch (e) {
+				threw ??= e;
+			}
+		}
+		try {
+			left = stateDiff(statesBefore, objectStates());
+			sceneBack = !joined && !left.changed.length && !left.added.length && !left.gone.length;
+		} catch (e) {
+			threw ??= e;
+		}
+		debug.last = { did: 'check', places: places.length, fired: fired.length, sceneBack, putBack, joined };
+		line('play-line', by + ' ran a Play check' + (sceneBack ? '; objects, game state and HUD are back as they were.' : '; some things could not be put back.'));
+		if (threw) return fail('the Play check failed part way (' + String(/** @type {any} */ (threw)?.message ?? threw).slice(0, 120) + '); Play was stopped' + (sceneBack ? ' and the objects, game state and HUD were put back' : '') + '.', { playing: playing(), restored: { scene: sceneBack, putBack } });
+		return {
+			checked: true,
+			playing: playing(),
+			seconds: Math.round((Date.now() - startedAt) / 100) / 10,
+			...(endedEarly ? { endedEarly: joined ? 'someone joined the session' : 'the person ended Play' } : {}),
+			...(stops.length ? { stops } : {}),
+			fired: fired.slice(0, 60),
+			...(fired.length > 60 ? { moreFired: fired.length - 60 } : {}),
+			game: { before: gameFacts(gameBefore), after: gameAfter },
+			hud: hudAfter,
+			...(errors.length ? { errors } : {}),
+			restored: {
+				scene: sceneBack,
+				putBack,
+				...(viewBack !== null ? { viewBack } : {}),
+				...(joined ? { joined: true } : {}),
+				...(sceneBack || joined ? {} : { notBack: { changed: left.changed.length, added: left.added.length, removed: left.gone.length } })
+			},
+			say: 'Play check done' + (endedEarly ? ' (ended early: ' + (joined ? 'someone joined the session' : 'the person ended Play') + ')' : '') + ': ' + (fired.length ? fired.length + ' node(s) fired' : 'nothing fired') + (errors.length ? ', ' + errors.length + ' error line(s)' : ', no errors') + '. ' + (sceneBack ? 'Objects, game state and HUD are back as they were.' : joined ? 'Someone joined during the run, so nothing was put back: what happened in Play counts for them too.' : 'Some things could not be put back.'),
+			note:
+				'game.after and hud are as Play ended. restored.scene covers what a check can compare and put back: each object\'s place, size, shown / hidden and own colour, the game state and the HUD values.' +
+				(sceneBack || joined ? '' : ' restored.notBack counts objects the run changed in ways a check cannot undo (made or removed by logic): tell the person.') +
+				(fired.length ? '' : ' Nothing fired: inspect {action: "inspect", node} says why a node did not.')
+		};
+	} finally {
+		checking = false;
+	}
 }
 
 // ---------------------------------------------------------------- press_game
@@ -340,9 +653,11 @@ async function doPress(act, words, by) {
 /** unit / e2e */
 export function playToolResetForTest() {
 	started = null;
+	checking = false;
+	checkPace.reset();
 	playPace.reset();
 	pressPace.reset();
-	for (const k of [...sessionAnswers.keys()]) if (k.startsWith(PLAY_KIND + '\n') || k.startsWith(PRESS_KIND + '\n')) sessionAnswers.delete(k);
+	for (const k of [...sessionAnswers.keys()]) if (k.startsWith(PLAY_KIND + '\n') || k.startsWith(PRESS_KIND + '\n') || k.startsWith(CHECK_KIND + '\n')) sessionAnswers.delete(k);
 }
 
 /** the suites' view */

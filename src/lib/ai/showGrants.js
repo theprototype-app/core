@@ -18,6 +18,7 @@ export { ALLOW_ALL_WORDS } from './showCore.js';
 /** show's first-use kinds (showCore.SHOW_KINDS; a unit test keeps them in step, this leaf imports neither), then 107b H1's
  * `undo` (history {press}: the person's own Undo / Redo, asked on its own question, never folded into show's), then
  * 107b P1's `play` (start and stop Play for you) and `press` (press game buttons for you), each its own question too;
+ * `playcheck` (play {do: "check"}: its own question and its own Always, never covered by `play`'s);
  * 108's `read` (ui_tree: see the names and values of controls in your open panels, its own question too), then
  * 108 A1's `assistant` (give tasks to your Assistant: the connector's show {assistant}; its own question, never covered by
  * an older or a newer "Allow everything"), then 110's `prefs` (this device's own preferences: show {preference} and
@@ -27,7 +28,7 @@ export { ALLOW_ALL_WORDS } from './showCore.js';
  * own question (flag ai-together-3), then 114's `all`
  * ("allow everything", behind the flag ai-allow-all: show {preference, name: "all"} asks it on a card of its own; it
  * covers the ask-once rows and panel / camera / code, never the kinds above it that ask on their own; allowAll.js) */
-export const GRANT_KINDS = /** @type {const} */ (['panel', 'camera', 'code', 'undo', 'play', 'press', 'read', 'assistant', 'prefs', 'dialog', 'chat', 'lock', 'agents', 'all']);
+export const GRANT_KINDS = /** @type {const} */ (['panel', 'camera', 'code', 'undo', 'play', 'press', 'playcheck', 'read', 'assistant', 'prefs', 'dialog', 'chat', 'lock', 'agents', 'all']);
 /** the kinds older builds stored as `show:allow:<kind>` (only these three ever were; a later kind is never moved over) */
 const OLD_KINDS = ['panel', 'camera', 'code'];
 /** 107b G1: every kind one answer can grant — the first-use kinds above, then the scene-wide look kinds (agent/confirmCore) */

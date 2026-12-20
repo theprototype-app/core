@@ -456,7 +456,7 @@ function onViewportChange() {
 		resetButton.type = 'button';
 		resetButton.textContent = 'Reset zoom';
 		resetButton.style.cssText =
-			'position:fixed;z-index:2147483647;transform-origin:top center;white-space:nowrap;' +
+			'position:fixed;z-index:calc(var(--z-toast, 1200) + 1);transform-origin:top center;white-space:nowrap;' +
 			'min-height:44px;padding:0 18px;border-radius:22px;border:1px solid #60a5fa;' +
 			'background:#1d4ed8;color:#fff;font:600 16px system-ui,sans-serif;touch-action:manipulation';
 		resetButton.addEventListener('click', resetPageZoom);

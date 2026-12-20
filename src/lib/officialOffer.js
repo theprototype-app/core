@@ -188,6 +188,12 @@ export async function appOfferDeps() {
 		import('./confirmDialog'),
 		import('../stores/appStore')
 	]);
+	// the stored modules are read at boot: wait for that (bounded) before saying what is installed
+	try {
+		await Promise.race([user.userModulesRestored(), new Promise((r) => setTimeout(r, 8000))]);
+	} catch {
+		// no storage: nothing was restored
+	}
 	return {
 		entry: (id) => integrity.officialEntry(id),
 		loaded: (id) => sdk.isModuleLoaded(id),

@@ -1700,11 +1700,18 @@ export async function gateOfficialModule(id, args, by, run, o = {}) {
 	const deps = await appOfferDeps();
 	const entry = deps.entry(id);
 	const name = String(entry?.name || id);
-	const step = aiOfferStep({ listed: !!entry, loaded: deps.loaded(id), installed: deps.installed(id), official: deps.official(id), off: deps.off(id), failed: moduleFailed.has(id) });
+	const stepNow = () => aiOfferStep({ listed: !!deps.entry(id), loaded: deps.loaded(id), installed: deps.installed(id), official: deps.official(id), off: deps.off(id), failed: moduleFailed.has(id) });
+	const step = stepNow();
 	if (step === 'ready' || step === 'none') return run({});
 	if (step === 'unofficial') return run({ module: W.unofficial(name) });
-	const load = async () => {
-		if (deps.loaded(id)) return run({});
+	/** @param {'ask' | 'on'} asked the step the person answered */
+	const load = async (asked) => {
+		// the answer may be read minutes after the question: it covers only the state it was asked about (a module
+		// switched off since, or a copy of the person's own installed since, is not touched by a first-use answer)
+		const now = stepNow();
+		if (now === 'ready' || now === 'none') return run({});
+		if (now === 'unofficial') return run({ module: W.unofficial(name) });
+		if (now !== asked) return run({ module: name + ' changed in Modules since the person was asked.' });
 		let why = '';
 		const ok = await deps.install(id, (kind, text, detail) => {
 			if (kind === 'error') why = detail || text;
@@ -1727,21 +1734,23 @@ export async function gateOfficialModule(id, args, by, run, o = {}) {
 				{ label: W.turnOn, value: 'on' },
 				{ label: W.no, value: 'no', cancel: true }
 			],
-			apply: () => load()
+			apply: () => load('on')
 		});
 	if (answers.get(noKey) === 'no') return run({ module: W.saidNo });
-	if (trustedApp(who) && alwaysAllowed('modules', who)) return load();
+	if (trustedApp(who) && alwaysAllowed('modules', who)) return load('ask');
 	return askPerson(MODULE_LOAD_TOOL, args, {
 		owner: o.owner,
 		summary: KIND_WORDS.modules,
 		prompt: W.ask(app, name),
 		sub: W.askSub,
 		choices: [{ label: W.once, value: 'once' }, ...(trustedApp(who) ? [{ label: W.always, value: 'always' }] : []), { label: W.no, value: 'no', cancel: true }],
-		apply: async (value, how) => {
-			// Always is the person's own press only: a level's answer is "once" and writes nothing
-			if (value === 'always' && !how?.byLevel && trustedApp(who)) setAlways('modules', true, who);
-			return load();
-		}
+		// written at the press, not when the app reads the answer: a No holds for the session even if it is never read.
+		// Always is the person's own press only: a level's answer is "once" and writes nothing
+		onAnswer: (value, how) => {
+			if (value === 'no') answers.set(noKey, 'no');
+			else if (value === 'always' && !how?.byLevel && trustedApp(who)) setAlways('modules', true, who);
+		},
+		apply: () => load('ask')
 	});
 }
 

@@ -155,6 +155,38 @@ describe('99 K7: the gate (showTool.gateOfficialModule)', () => {
 		await gate({ confirmId: r.confirmId });
 		expect(runs.length).toBe(2);
 	});
+	it('a No that is never read still holds: the next call asks nobody (written at the press)', async () => {
+		await gate();
+		answerNewestAsk('No');
+		expect(await gate({ op: 'other' })).toEqual({ ok: true, module: 'The person said no.' });
+		expect(state.installs).toBe(0);
+	});
+	it('Always is stored at the press, before the app reads the answer', async () => {
+		await gate();
+		answerNewestAsk('Always for official modules');
+		expect(alwaysAllowed('modules', 'Claude')).toBe(true);
+	});
+	it('an answer covers the state it was asked about: switched off since = not turned on by a first-use answer', async () => {
+		const r = await gate();
+		answerNewestAsk('Allow once');
+		Object.assign(state, { installed: true, official: true, off: true });
+		const done = await gate({ confirmId: r.confirmId });
+		expect(done.module).toBe('Mesh booleans changed in Modules since the person was asked.');
+		expect(state.installs).toBe(0);
+		// and a copy of the person's own installed since is not replaced
+		Object.assign(state, { installed: false, official: false, off: false });
+		const r2 = await gate({ op: 'two' });
+		answerNewestAsk('Allow once');
+		Object.assign(state, { installed: true, official: false });
+		expect((await gate({ op: 'two', confirmId: r2.confirmId })).module).toBe(W.unofficial('Mesh booleans'));
+		expect(state.installs).toBe(0);
+	});
+	it('the switched-off question has no Allow everything button', async () => {
+		const { trustToastChoice } = await import('../../src/lib/ai/trustToast.js');
+		const choices = [{ label: 'Yes', value: 'once' }, { label: 'No', value: 'no', cancel: true }];
+		expect(trustToastChoice(OWNER, MODULE_ON_TOOL, choices, () => {}, 'Claude')).toBe(null);
+		expect(trustToastChoice(OWNER, MODULE_LOAD_TOOL, choices, () => {}, 'Claude')).not.toBe(null);
+	});
 	it('an app the Worker could not name gets no Always, and its No is its own connection\'s', async () => {
 		const r = await gate({}, 'An AI app', 'connector:u1');
 		expect(r.choices).toEqual(['Allow once', 'No']);

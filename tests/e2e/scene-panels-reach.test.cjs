@@ -1,6 +1,6 @@
 // Roadmap 67 S6/S7: SCENE PANELS REACH. One person (A):
-//   1  Scene panels list: the empty-list hint; Add example: Tree tool adds a panel that is A's own
-//   2  Scatter makes 12 trees (24 parts) as ONE undo step
+//   1  Scene panels list: the empty-list hint; the Tree tool example adds a panel that is A's own
+//   2  Scatter makes 40 trees (the example's default) as ONE undo step
 //   3  Pin it from its window; the optional "Scene panels" toolbar button (placed on the bar) closes and
 //      reopens the pinned panel
 //   4  the headset: the same board that shows agent panels shows the scene panel; the laser presses Scatter
@@ -20,7 +20,7 @@ const parts = (p) =>
 	p.page.evaluate(() => {
 		let g;
 		window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))();
-		return (g?.children ?? []).filter((c) => /^(Trunk|Crown) \d+$/.test(c.name)).length;
+		return (g?.children ?? []).filter((c) => /^Tree \d+$/.test(c.name)).length;
 	});
 const panels = (p) =>
 	p.page.evaluate(() => {
@@ -60,17 +60,17 @@ h.run(async () => {
 	await A.page.click('#scene-panels-button');
 	await h.eventually(() => A.page.locator('[data-scene-panels-list]').isVisible().catch(() => false), (v) => v === true, 'with none pinned the button opens the Scene panels list', 20000);
 	const listText = await A.page.locator('[data-scene-panels-list]').innerText();
-	h.check(/Add example: Tree tool/.test(listText) && /no panels yet/.test(listText), 'the empty list carries the hint and the example button');
-	await A.page.locator('[data-scene-panel-example]').click();
-	await h.eventually(() => panels(A), (l) => l.length === 1 && l[0].title === 'Tree tool', 'Add example makes the Tree tool', 10000);
+	h.check(/Tree tool example/.test(listText) && /no panels yet/.test(listText), 'the empty list carries the hint and the example button');
+	await A.page.locator('[data-tree-example]').click();
+	await h.eventually(() => panels(A), (l) => l.length === 1 && l[0].title === 'Tree tool', 'the example button makes the Tree tool', 10000);
 	const id = (await panels(A))[0].id;
 	const win = A.page.locator('[data-scene-panel="' + id + '"]');
 	await h.eventually(() => win.isVisible().catch(() => false), (v) => v === true, 'its window opens', 10000);
 	h.check((await win.getAttribute('data-held')) === '0', "the example is A's own (not held)");
 
 	// ---- 2. Scatter, one undo ------------------------------------------------------------------------
-	await win.getByRole('button', { name: 'Scatter trees' }).click();
-	await h.eventually(() => parts(A), (n) => n === 24, 'Scatter makes 12 trees (24 parts)', 20000);
+	await win.getByRole('button', { name: 'Scatter', exact: true }).click();
+	await h.eventually(() => parts(A), (n) => n === 40, 'Scatter makes 40 trees', 20000);
 	await A.page.evaluate(() => window.__tp.test.v1.history.undo());
 	await h.eventually(() => parts(A), (n) => n === 0, 'ONE undo takes every tree away', 20000);
 
@@ -92,7 +92,7 @@ h.run(async () => {
 	const hov = await aimAt(A.page, scatter);
 	h.check(hov.includes('c:scatter'), `the laser hovers Scatter (${JSON.stringify(hov)})`);
 	await iwer.tap(A.page, 'right', 'trigger');
-	await h.eventually(() => parts(A), (n) => n === 24, 'the trigger pressed Scatter: 24 parts', 20000);
+	await h.eventually(() => parts(A), (n) => n === 40, 'the trigger pressed Scatter: 40 trees', 20000);
 	await A.page.evaluate(() => window.__tp.test.v1.history.undo());
 	await h.eventually(() => parts(A), (n) => n === 0, 'one undo again', 20000);
 

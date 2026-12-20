@@ -1,7 +1,7 @@
 // reconnect keeps the newest copy: the stamps a page keeps of each object's last change and removal, what a heal's
 // ask says, and the answering side's verdict (which objects are left out of the reply, which are removed here).
 import { describe, it, expect, beforeEach } from 'vitest';
-import { noteEditMessage, editedAt, goneAt, knownForAsk, healVerdict, clearEditStamps, STAMPS_KEPT, KNOWN_SENT } from '../../src/lib/editStamps';
+import { noteEditMessage, editedAt, goneAt, knownForAsk, healVerdict, clearEditStamps, markHealRemoval, isHealRemoval, STAMPS_KEPT, KNOWN_SENT } from '../../src/lib/editStamps';
 import { validateWireMessage } from '../../src/lib/wireValidate';
 import { emptyHostRefusal } from '../../src/lib/hostSave';
 
@@ -30,12 +30,61 @@ describe('editStamps', () => {
 
 	it('an inbound plain create of an object the page holds is no news; a replacing one is', () => {
 		const holds = (/** @type {string} */ u) => u === 'held';
-		noteEditMessage({ type: 'object', element: { object: { uuid: 'held' } } }, 100, holds);
+		noteEditMessage({ type: 'object', element: { object: { uuid: 'held' } } }, 100, { from: 'p', holds });
 		expect(editedAt('held')).toBeUndefined();
-		noteEditMessage({ type: 'object', element: { object: { uuid: 'new' } } }, 100, holds);
+		noteEditMessage({ type: 'object', element: { object: { uuid: 'new' } } }, 100, { from: 'p', holds });
 		expect(editedAt('new')).toBe(100);
-		noteEditMessage({ type: 'object', element: { object: { uuid: 'held' } }, override: true }, 200, holds);
+		noteEditMessage({ type: 'object', element: { object: { uuid: 'held' } }, override: true }, 200, { from: 'p', holds });
 		expect(editedAt('held')).toBe(200);
+	});
+
+	it('an inbound edit of an object the page does not hold is no news, and the ask leaves out what is no longer held', () => {
+		const holds = (/** @type {string} */ u) => u === 'held';
+		noteEditMessage(move('absent'), 100, { from: 'p', holds });
+		expect(editedAt('absent')).toBeUndefined();
+		noteEditMessage(move('held'), 100, { from: 'p', holds });
+		expect(editedAt('held')).toBe(100);
+		noteEditMessage(move('left'), 150); // ours, and since then it left the scene some other way
+		noteEditMessage({ type: 'delete', uuid: 'dead' }, 160);
+		expect(knownForAsk('q', holds)).toEqual({ e: [['held', 100]], g: [['dead', 160]] });
+	});
+
+	it('what was heard from a peer is not said back to it, and not held against it', () => {
+		noteEditMessage(move('theirs'), 205, { from: 'p' }); // p changed it at 200; it reached us at 205
+		noteEditMessage(move('ours'), 300);
+		noteEditMessage({ type: 'delete', uuid: 'theirgone' }, 310, { from: 'p' });
+		expect(knownForAsk('p')).toEqual({ e: [['ours', 300]] });
+		expect(knownForAsk('q')).toEqual({ e: [['theirs', 205], ['ours', 300]], g: [['theirgone', 310]] });
+		// p asks with its own, earlier stamp of the change we heard from it: its copy is the one to keep
+		const roots = [root('theirs'), root('ours')];
+		expect([...healVerdict({ e: [['theirs', 200]] }, roots, false, 'p').skip]).toEqual(['theirs']);
+		// the same rows from somebody else lose to our later stamp
+		expect([...healVerdict({ e: [['theirs', 200]] }, roots, false, 'q').skip]).toEqual([]);
+		// and p's removal, older than the change we heard from p itself, still removes it here
+		expect(healVerdict({ g: [['theirs', 201]] }, roots, false, 'p').remove).toEqual(['theirs']);
+	});
+
+	it('the moves of a running world are not stamped; other edits are', () => {
+		noteEditMessage(move('ball'), 100, { running: true });
+		expect(editedAt('ball')).toBeUndefined();
+		noteEditMessage({ type: 'batch', items: [move('ball')] }, 100, { running: true });
+		expect(editedAt('ball')).toBeUndefined();
+		noteEditMessage({ type: 'delete', uuid: 'ball' }, 120, { running: true });
+		expect(goneAt('ball')).toBe(120);
+		noteEditMessage(move('ball'), 130);
+		expect(editedAt('ball')).toBe(130);
+	});
+
+	it('a clear forgets every stamp, and a removal an ask stands for is marked off the wire', () => {
+		noteEditMessage(move('a'), 100);
+		noteEditMessage({ type: 'delete', uuid: 'b' }, 100);
+		noteEditMessage({ type: 'clearscene', peerId: 'p' }, 200, { from: 'p' });
+		expect(knownForAsk()).toBeUndefined();
+		const removal = markHealRemoval({ type: 'delete', uuid: 'x', peerId: 'p' });
+		expect(isHealRemoval(removal)).toBe(true);
+		expect(Object.keys(removal)).toEqual(['type', 'uuid', 'peerId']);
+		expect(isHealRemoval({ ...removal })).toBe(false);
+		expect(isHealRemoval(null)).toBe(false);
 	});
 
 	it('keeps a bounded table and sends the newest rows', () => {
@@ -43,10 +92,11 @@ describe('editStamps', () => {
 		expect(editedAt('o0')).toBeUndefined();
 		expect(editedAt('o' + (STAMPS_KEPT + 39))).toBe(1000 + STAMPS_KEPT + 39);
 		const known = knownForAsk();
-		expect(known?.e?.length).toBe(KNOWN_SENT);
+		expect(KNOWN_SENT).toBe(512);
+		expect(known?.e?.length).toBe(STAMPS_KEPT);
 		expect(known?.e?.at(-1)?.[0]).toBe('o' + (STAMPS_KEPT + 39));
 		expect(known?.g).toBeUndefined();
-		expect(validateWireMessage({ type: 'getobjects', count: 3, up: 1200, known })).toBe(true);
+		expect(validateWireMessage({ type: 'getobjects', count: 3, known })).toBe(true);
 		clearEditStamps();
 		expect(knownForAsk()).toBeUndefined();
 	});
@@ -70,9 +120,18 @@ describe('editStamps', () => {
 		noteEditMessage(move('dropped'), 100);
 		const known = { g: /** @type {[string, number][]} */ ([['kept', 400], ['dropped', 200], ['never', 10], ['inner', 700]]), e: /** @type {[string, number][]} */ ([['remade', 900]]) };
 		const v = healVerdict({ ...known, g: [...known.g, ['remade', 800]] }, [root('kept'), root('dropped'), root('never'), root('box', ['inner']), root('remade')], false);
-		expect(v.remove.sort()).toEqual(['dropped', 'never']);
-		// a part removed from inside a tree makes the asker's tree the newer one: not sent, not removed
-		expect([...v.skip].sort()).toEqual(['box', 'dropped', 'never', 'remade']);
+				expect(v.remove.filter((id) => id !== 'inner').sort()).toEqual(['dropped', 'never']);
+		// a part removed from inside a tree is removed here too; the tree itself is sent as ever
+		expect(v.remove).toContain('inner');
+		expect([...v.skip].sort()).toEqual(['dropped', 'never', 'remade']);
+	});
+
+	it('a part we changed after the asker removed it stays, and one the asker made again is not removed', () => {
+		noteEditMessage(move('inner'), 800);
+		const roots = [root('box', ['inner', 'again', 'old'])];
+		const v = healVerdict({ g: [['inner', 700], ['again', 300], ['old', 400]], e: [['again', 500]] }, roots, false, 'p');
+		expect(v.remove).toEqual(['old']);
+		expect([...v.skip]).toEqual([]); // our change of `inner` (800) is newer than their `again` (500): the tree is sent
 	});
 
 	it('refuses a wrong `known` on the wire', () => {
@@ -83,8 +142,8 @@ describe('editStamps', () => {
 		expect(ask({ e: [[1, 1]] })).toBe(false);
 		expect(ask({ g: 'all' })).toBe(false);
 		expect(ask([])).toBe(false);
-		expect(ask({ e: Array.from({ length: 101 }, (_, i) => ['o' + i, i]) })).toBe(false);
-		expect(validateWireMessage({ type: 'getobjects', count: 1, up: NaN })).toBe(false);
+		expect(ask({ e: Array.from({ length: 512 }, (_, i) => ['o' + i, i]) })).toBe(true);
+		expect(ask({ e: Array.from({ length: 513 }, (_, i) => ['o' + i, i]) })).toBe(false);
 	});
 });
 

@@ -912,7 +912,7 @@ export const VALIDATORS = {
 	gettriggers: isPull,
 	getmodulestate: isPull,
 	getannotations: isPull,
-	getobjects: (d) => isPull(d) && optNum(d.count) && optNum(d.up) && isKnown(d.known),
+	getobjects: (d) => isPull(d) && optNum(d.count) && isKnown(d.known),
 	getnodes: (d) => isPull(d) && (d.ask === undefined || d.ask === null || typeof d.ask === 'string' || typeof d.ask === 'number'),
 	// the `getstate` feature: `ask` is the id its `getnodes` part echoes
 	getstate: (d) => isPull(d) && (d.ask === undefined || d.ask === null || typeof d.ask === 'string' || typeof d.ask === 'number'),
@@ -1018,9 +1018,9 @@ function optRecord(v) {
 function optObject(v) {
 	return v === undefined || v === null || typeof v === 'object';
 }
-/** a list of at most 100 [id, time] rows, or absent @param {unknown} v */
+/** a list of at most 512 [id, time] rows, or absent @param {unknown} v */
 function optStampRows(v) {
-	return v === undefined || (Array.isArray(v) && v.length <= 100 && v.every((r) => Array.isArray(r) && r.length === 2 && typeof r[0] === 'string' && r[0].length > 0 && r[0].length <= 64 && Number.isFinite(r[1])));
+	return v === undefined || (Array.isArray(v) && v.length <= 512 && v.every((r) => Array.isArray(r) && r.length === 2 && typeof r[0] === 'string' && r[0].length > 0 && r[0].length <= 64 && Number.isFinite(r[1])));
 }
 /** a heal ask's `known` (editStamps.js): absent, or {e?, g?} of [id, session time] rows @param {any} v */
 function isKnown(v) {

@@ -124,17 +124,15 @@ function replyTo(kind, sender, opts = {}) {
 }
 
 /**
- * RECONNECT KEEPS THE NEWEST COPY (editStamps.js). The options for an objects reply over a link that came back:
- * the asker said what it changed and removed last (`known`), so an object it holds a newer copy of is left out of
- * the reply, and one it removed after our last change is removed here (through `remove`, the whole receive chain
+ * RECONNECT KEEPS THE NEWEST COPY (editStamps.js). What an ask over a link that came back says the asker changed
+ * and removed last (`known`), read against our scene: an object the asker holds a newer copy of is left out of
+ * the reply, and what it removed after our last change is removed here (through `remove`, the whole receive chain
  * as the `delete` it stands for: a role or a lock that refuses it keeps the object, and then it is sent as ever).
- * @param {string} sender @param {any} context the ask's context (`known`, `remove`) @param {boolean} override replace what the asker holds
- * @returns {{override?: boolean, skipUuids?: Set<string>}}
+ * @param {string} sender @param {any} context the ask's context (`known`, `remove`)
+ * @returns {Set<string>} the top-level objects to leave out of the reply
  */
-function healOpts(sender, context, override) {
-	/** @type {{override?: boolean, skipUuids?: Set<string>}} */
-	const out = override ? { override: true } : {};
-	if (!context?.known) return out;
+export function applyAskKnown(sender, context) {
+	if (!context?.known) return new Set();
 	const group = get(objectsGroup);
 	const roots = (group?.children ?? []).map((/** @type {any} */ o) => {
 		/** @type {string[]} */
@@ -143,7 +141,7 @@ function healOpts(sender, context, override) {
 		return { uuid: o.uuid, ids };
 	});
 	const me = String(/** @type {any} */ (get(peers))?.peer?.id ?? '');
-	const { skip, remove } = healVerdict(context.known, roots, String(sender) < me);
+	const { skip, remove } = healVerdict(context.known, roots, String(sender) < me, String(sender));
 	for (const uuid of remove) {
 		try {
 			context.remove?.(uuid);
@@ -152,6 +150,18 @@ function healOpts(sender, context, override) {
 		}
 		if ((group?.children ?? []).some((/** @type {any} */ o) => o.uuid === uuid)) skip.delete(uuid);
 	}
+	return skip;
+}
+
+/**
+ * The options for an objects reply over a link that came back (applyAskKnown above).
+ * @param {string} sender @param {any} context @param {boolean} override replace what the asker holds
+ * @returns {{override?: boolean, skipUuids?: Set<string>}}
+ */
+function healOpts(sender, context, override) {
+	/** @type {{override?: boolean, skipUuids?: Set<string>}} */
+	const out = override ? { override: true } : {};
+	const skip = applyAskKnown(sender, context);
 	if (skip.size) out.skipUuids = skip;
 	return out;
 }
@@ -354,7 +364,7 @@ async function stashAndJoin(opts = {}) {
  *      both sides non-empty is the classic Share/Stash merge, anything else replies.
  *
  * @param {'objects'|'nodes'} kind @param {string} sender
- * @param {{otherCount?: number, theirScene?: string, theirName?: string, theirHash?: string, fromHost?: boolean, mineScene?: string, mineName?: string, arriving?: boolean, back?: boolean, known?: any, up?: number, remove?: (uuid: string) => void}|number} [opts]
+ * @param {{otherCount?: number, theirScene?: string, theirName?: string, theirHash?: string, fromHost?: boolean, mineScene?: string, mineName?: string, arriving?: boolean, back?: boolean, known?: any, theyReloaded?: boolean, remove?: (uuid: string) => void}|number} [opts]
  *   a bare number is read as `otherCount` — the pre-A1 shape, kept so no call site can
  *   silently pass a count into a field that ignores it. R22 round 36 (rooms):
  *   `mineScene`/`theirScene` are ROOMS and `mineName`/`theirName` are scene NAMES; a
@@ -362,11 +372,11 @@ async function stashAndJoin(opts = {}) {
  *   DEFAULT to the rooms and a build that never sends the token never sees one.
  */
 export function deferUntilShareChoice(kind, sender, opts = {}) {
-	/** @type {{otherCount?: number, theirScene?: string, theirName?: string, theirHash?: string, fromHost?: boolean, mineScene?: string, mineName?: string, arriving?: boolean, back?: boolean, known?: any, up?: number, remove?: (uuid: string) => void}} */
+	/** @type {{otherCount?: number, theirScene?: string, theirName?: string, theirHash?: string, fromHost?: boolean, mineScene?: string, mineName?: string, arriving?: boolean, back?: boolean, known?: any, theyReloaded?: boolean, remove?: (uuid: string) => void}} */
 	const context = typeof opts === 'number' ? { otherCount: opts } : opts || {};
 	const { otherCount = 0, theirScene = '', theirHash = '', fromHost = false, mineScene = '', arriving = false, back = false } = context;
-	// a page that has been up for less time than ours is the one that reloaded: its copy is the older one
-	const askerReloaded = typeof context.up === 'number' && Number.isFinite(context.up) && typeof performance !== 'undefined' && context.up < performance.now();
+	// we saw this peer go away and prove itself back (peerHandler, once per return): its copy is the older one
+	const askerReloaded = context.theyReloaded === true;
 	// `??`, never `||`: an explicit empty NAME beside a non-empty room is the whole point
 	// of the pair (we are standing in the session's world, which has no name).
 	const theirName = String(context.theirName ?? theirScene ?? '').trim();
@@ -450,7 +460,7 @@ export function deferUntilShareChoice(kind, sender, opts = {}) {
 	// the session's scene, so there are not two worlds to merge and nothing to ask. The reply is the plain one
 	// (add-only, never `override`): a reloaded host that dismissed its restore gets the session's scene back from
 	// its guests, and a host that restored keeps it (the uuids are the same). No verdict is recorded.
-	// Reconnect keeps the newest copy: toward the page that RELOADED (it has been up for less time than ours), and on
+	// Reconnect keeps the newest copy: toward a peer this page saw go away and prove itself back (its page reloaded), and on
 	// a later heal of this link, the reply replaces, so a host that restored an older copy ends with the session's
 	// scene; the page that reloaded answers add-only as before, and takes the removals the asker names.
 	if (back && !split) {

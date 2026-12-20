@@ -15,7 +15,8 @@ import { applyBurst } from '$lib/particleRuntime';
 import { applyRemoteDuplicate } from '$lib/objectActions';
 import { applyVerts } from '$lib/meshEdit';
 import { receivePeerMeshGeo, meshNewerNotice, meshRevHooks, clearMeshRevs } from '$lib/meshGeoApply';
-import { noteEditMessage, knownForAsk, clearEditStamps } from '$lib/editStamps'; // reconnect keeps the newest copy
+import { sceneLoad } from '$lib/sceneLoader';
+import { noteEditMessage, knownForAsk, clearEditStamps, markHealRemoval, isHealRemoval } from '$lib/editStamps'; // reconnect keeps the newest copy
 import { partsFromWire } from '$lib/meshPartsBase.js'; // 110-named-parts
 // UV3 texture paint: live stroke segments load uvEditor on the first message (boot-diet-191; it registers
 // no history kind at module eval, so loading it late changes nothing else).
@@ -79,7 +80,7 @@ import { applyAssetFile, applyAssetThumb, applyAssetStart, applyAssetChunk, appl
 import { applyRemoteCameraPreview, clearPeerPreview, sendCameraPreviewState } from '$lib/cameraPreview';
 // 21-F3: play-mode PRESENCE, the campreview shape — a tiny per-peer message, a reply
 // riding the getmodulestate request, and a drop on disconnect (golden rule 3).
-import { applyRemotePlayMode, dropPeerPlayMode, sendPlayModeState, peerPlayModes } from '$lib/gamePresence';
+import { applyRemotePlayMode, dropPeerPlayMode, sendPlayModeState, peerPlayModes, myPlayMode } from '$lib/gamePresence';
 // P2: watch adopts the watched peer's LOOK STATE — the campreview shape, one row per peer
 import { applyRemoteLookState, dropPeerLook, sendLookState } from '$lib/lookPresence';
 import { applyRemoteFilmPose, dropPeerFilm } from '$lib/film/filmPresence'; // 68 V7
@@ -164,7 +165,7 @@ import { kitEntityPayloads } from '$lib/kit/entityApp.js'; // 34 R2 (kit-entitie
 // app.js and the analyzer load when a scene has a behaviour or a `bhv` message arrives, not at boot)
 import { receiveBehaviourMessage, behaviourPayloads } from '$lib/behaviours/load.js';
 import { applyRemoteTriggers, sendTriggers } from '$lib/triggerSync';
-import { applySessionProposal, applySessionAnswer, noteSceneClearedBy, deferUntilShareChoice, localSceneCount, gateHolds, registerWorldStatePush, connectDecisionApplies, noteHandshakeDeferred } from '$lib/sessions';
+import { applySessionProposal, applySessionAnswer, noteSceneClearedBy, deferUntilShareChoice, localSceneCount, gateHolds, registerWorldStatePush, connectDecisionApplies, noteHandshakeDeferred, applyAskKnown } from '$lib/sessions';
 import { applyRemoteGeometry } from '$lib/geometryEdit';
 import { applyObjectFile, dropAnimatedImport } from '$lib/animatedImports';
 import { applyRemoteBehavior } from '$lib/packBehavior';
@@ -277,8 +278,18 @@ const RESTORE_RETRY_MS = 4000;
 const HOST_BACK_WAITS = [5000, 5000, 8000, 10000, 15000, 20000, 25000];
 /** how much longer each later dial to a reloading host may take to open than the one before it */
 const HOST_DIAL_STEP_MS = 15000;
-/** how long after its host proved it is back an agent's page answers that host's first, empty-handed ask (answersReturnedHost) */
+/** how long after its host proved it is back an agent's page waits for that host's first, empty-handed ask (answersReturnedHost) */
 const HOST_RETURN_MS = 60000;
+/** how long after that first answer the rest of the same ask is still answered */
+const HOST_RETURN_ANSWER_MS = 10000;
+/** a scene load that starts puts another scene on screen: what was known about each object's last change is about the old one */
+let stampsLoadAt = 0;
+sceneLoad.subscribe((job) => {
+	if (job && job.startedAt !== stampsLoadAt) clearEditStamps();
+	stampsLoadAt = job ? job.startedAt : 0;
+});
+/** does this page hold an object under this id? @param {string} uuid */
+const holdsObject = (uuid) => !!get(objectsGroup)?.getObjectByProperty('uuid', uuid);
 
 //Access locked objects
 let locked = $state();
@@ -1027,11 +1038,12 @@ const APPLY = {
 			mineName: myScene()?.scene ?? '',
 			arriving: !!data.arriving,
 			back: self.cameBack.has(conn.peer),
-			// reconnect keeps the newest copy: what the asker changed and removed last, and how long its page has been up.
+			// reconnect keeps the newest copy: what the asker changed and removed last, and whether this page saw it go
+			// away and prove itself back (once per return: its page reloaded, so its copy is the older one).
 			// A removal it made later than our last change goes through the whole chain as the `delete` it stands for.
 			known: data.known,
-			up: data.up,
-			remove: (/** @type {string} */ uuid) => dispatch({ type: 'delete', uuid, peerId: conn.peer })
+			theyReloaded: self.sawReturn.delete(conn.peer),
+			remove: self.healRemover(conn, dispatch)
 		});
 	},
 	objectfile(self, conn, data, dispatch) {
@@ -1563,8 +1575,10 @@ export class PeerConnection {
 		/** @type {Set<string>} peers whose link came back through the reconnect check (their reload or ours): the
 		 * same session, so the first-contact question about merging two worlds is never put for them */
 		this.cameBack = new Set();
-		/** @type {Map<string, {at: number, empty: boolean | null}>} an agent's page: its host proved it is back from a reload (answersReturnedHost) */
+		/** @type {Map<string, {at: number, until: number, empty: boolean | null}>} an agent's page: its host proved it is back from a reload (answersReturnedHost) */
 		this.hostReturned = new Map();
+		/** @type {Set<string>} peers this page saw go away and prove themselves back; taken by their first objects ask */
+		this.sawReturn = new Set();
 		/** F-3: when a peer last left or dropped (or we left) — peer-level errors right after
 		 * one are its symptoms, not news (peerDrop.quietPeerError) */
 		this.lastLeaveAt = 0;
@@ -2592,9 +2606,13 @@ export class PeerConnection {
 			const dispatch = (/** @type {any} */ data) => {
 				// 80a K6: when we last heard this peer (a heal dates its lost claims no further back; lockHeld.raceFloor)
 				if (data?.type !== 'relink') noteHeard(conn.peer);
+				// a removal a heal's ask stands for runs now or not at all: held for later it would land after the
+				// object was sent back to the asker
+				const healRemoval = isHealRemoval(data);
 				// A build with roles, before its plugin has spoken: nobody can say yet what this peer may
 				// do. The message waits (in order) and comes back through this whole chain, gate included.
 				if (data && rolesPending() && !isFloorMessage(data.type)) {
+					if (healRemoval) return;
 					const kept = holdUntilRoles(conn.peer, data, () => {
 						if (conn.open === false) return;
 						try {
@@ -2657,7 +2675,12 @@ export class PeerConnection {
 				// their flows). Its live edits still broadcast as they happen; requests are just unanswered —
 				// the Stay shape, which every requester already handles (a later joiner gets the host's reply).
 				// ...with one exception: its own host, back from a reload and holding nothing (answersReturnedHost)
-				if (data && !peerFacts.answersPull(data.type) && !this.answersReturnedHost(conn.peer, data)) return;
+				if (data && !peerFacts.answersPull(data.type) && !this.answersReturnedHost(conn.peer, data)) {
+					// it sends nothing back, and still takes what its own host removed while the link was away
+					if (data.type === 'getobjects' && data.known && get(sessionHost) === conn.peer)
+						applyAskKnown(conn.peer, { known: { g: data.known.g }, remove: this.healRemover(conn, dispatch) });
+					return;
+				}
 				// 80a K3: THE LOCK GATE. An edit of an object somebody else holds is not applied here;
 				// when we hold it the sender is told and gets the object back as it is (lockControl).
 				// A running world moves things, so `move` passes while a simulation runs or the sender plays.
@@ -2672,7 +2695,7 @@ export class PeerConnection {
 				if (data && gatedUuids(data).length && !gateLockedEdit(conn.peer, data, {
 					runtime: get(simulating) || !!get(remoteSimulating) || !!(/** @type {any} */ (get(peerPlayModes)))[conn.peer],
 					replay: () => {
-						if (conn.open === false) return;
+						if (conn.open === false || healRemoval) return;
 						try {
 							dispatch(data);
 						} catch (error) {
@@ -2683,7 +2706,12 @@ export class PeerConnection {
 					conn
 				})) return;
 				// past every gate: when each object last changed here (editStamps.js); a plain create of an object we hold is not applied
-				noteEditMessage(data, sessionNow(), (uuid) => !!get(objectsGroup)?.getObjectByProperty('uuid', uuid));
+				// (nor an edit of one we do not hold); the moves of a running world are not somebody's change
+				noteEditMessage(data, sessionNow(), {
+					from: conn.peer,
+					holds: holdsObject,
+					running: get(simulating) || !!get(remoteSimulating) || !!(/** @type {any} */ (get(peerPlayModes)))[conn.peer]
+				});
 				// 55 A9: who did what, for the peer menu's "Show their recent changes" (LOCAL,
 				// past every gate — only what was actually applied here is recorded)
 				notePeerActivity(conn.peer, data);
@@ -2840,13 +2868,14 @@ export class PeerConnection {
 	 * receiver answers instead of asking. Additive: absent means false, so the handshake
 	 * is byte-identical and an older peer simply asks the question it always asked.
 	 * `known` (a link that came back: a heal, or a page that reloaded): the ask says what this page changed and removed
-	 * last and how long the page has been up, so the answer keeps the newest copy of each object (editStamps.js).
+	 * last, so the answer keeps the newest copy of each object (editStamps.js).
 	 * @param {any} conn @param {{arriving?: boolean, known?: boolean}} [opts]
 	 */
 	requestFullState(conn, opts = {}) {
 		this.sendMyScene(conn)
-		const known = opts.known ? knownForAsk() : undefined;
-		conn.send({type: 'getobjects', count: localSceneCount(), ...(opts.arriving ? { arriving: true } : {}), ...(opts.known ? { up: Math.round(performance.now()) } : {}), ...(known ? { known } : {})})
+		// an agent's page says nothing: it is never a source of world, so its host's copies replace its own as before
+		const known = opts.known && myKind() !== 'agent' ? knownForAsk(conn.peer, holdsObject) : undefined;
+		conn.send({type: 'getobjects', count: localSceneCount(), ...(opts.arriving ? { arriving: true } : {}), ...(known ? { known } : {})})
 		noteSnapshotAsked(conn.peer)
 		// the `getstate` FEATURE: toward a peer whose link has it, ONE ask stands for every request below, answered
 		// in the same order. A link whose features are not heard yet (our own dial, before its `modules`) has no
@@ -3738,6 +3767,7 @@ export class PeerConnection {
 		dropPeerLockState(peerId); // 80a K6: its parked edits and heal pacing
 		this.cameBack.delete(peerId);
 		this.hostReturned.delete(peerId);
+		this.sawReturn.delete(peerId);
 		handleDisconnected(peerId);
 		clearPeerPreview(peerId); // 16-P5
 		perfLivePeerGone(peerId); // 34 PF
@@ -3807,6 +3837,7 @@ export class PeerConnection {
 			try { conn?.close(); } catch {}
 			this.cameBack.delete(peerId);
 			this.hostReturned.delete(peerId);
+			this.sawReturn.delete(peerId);
 			if (this.openedPeers.has(peerId)) {
 				this.openedPeers.delete(peerId);
 				handleDisconnected(peerId);
@@ -3887,7 +3918,8 @@ export class PeerConnection {
 		// build-one-call: the sender's copy of every receiver's edit bucket for us (peerRateLimit.sendPacer)
 		sendPacer.note(payload);
 		noteSentEdit(payload);
-		noteEditMessage(payload, sessionNow()); // when each object last changed here (editStamps.js)
+		// when each object last changed here (editStamps.js); the moves of a running world are not somebody's change
+		noteEditMessage(payload, sessionNow(), { running: get(simulating) || !!get(remoteSimulating) || myPlayMode() === 'playing' });
 		// 37 R1: inside a multi-object edit, room content is HELD and leaves as one envelope
 		// when the edit closes (wireBatch.js); anything else flushes the held edit first
 		if (holdForWireBatch(payload, ROOM_SCOPED.has(payload?.type), (out) => this.broadcast(out))) return;
@@ -4177,28 +4209,44 @@ export class PeerConnection {
 	 * AN AGENT'S PAGE ANSWERS ITS HOST THAT CAME BACK EMPTY. An agent's page is never a source of world, so it answers
 	 * no full-state request. One case is left with nobody to answer at all: the host's page reloaded while only agent
 	 * pages were connected, and came back holding nothing. Then the session's scene exists on the agent's page alone,
-	 * and the host never got it back. So for a short time after the host PROVED it is back on this link (the secret it
-	 * gave this page), a first `getobjects` that says it holds 0 objects is answered, and the requests that follow it.
-	 * A host that holds anything (it restored, or opened a scene) is not answered, as before.
+	 * and the host never got it back. So after the host PROVED it is back on this link (the secret it gave this page),
+	 * a first `getobjects` that says it holds 0 objects is answered, and the requests of that same ask: until the last
+	 * of them (the last of STATE_PULLS) or HOST_RETURN_ANSWER_MS after the first answer, whichever is first. A repeat
+	 * of the empty-handed ask inside that time is answered too; an ask from a host that holds anything (it restored,
+	 * or opened a scene) is not, as before, and ends it.
 	 * @param {string} peerId @param {any} data a request an agent's page leaves unanswered
 	 */
 	answersReturnedHost(peerId, data) {
 		const row = this.hostReturned.get(peerId);
 		if (!row) return false;
-		if (get(sessionHost) !== peerId || Date.now() - row.at > HOST_RETURN_MS) {
+		const now = Date.now();
+		if (get(sessionHost) !== peerId || now - row.at > HOST_RETURN_MS || now > row.until) {
 			this.hostReturned.delete(peerId);
 			return false;
 		}
 		if (data.type === 'getobjects') {
-			// only the first ask after the proof decides: a later one (the host walked into another scene) is not this case
-			if (row.empty === null) row.empty = (data.count ?? 0) === 0;
-			else row.empty = false;
+			if ((data.count ?? 0) !== 0) {
+				this.hostReturned.delete(peerId);
+				return false;
+			}
+			if (row.empty === null) {
+				row.empty = true;
+				row.until = now + HOST_RETURN_ANSWER_MS;
+			}
 		}
-		if (!row.empty) {
-			if (row.empty === false) this.hostReturned.delete(peerId);
-			return false;
-		}
+		if (!row.empty) return false;
+		if (data.type === STATE_PULLS[STATE_PULLS.length - 1]) this.hostReturned.delete(peerId);
 		return true;
+	}
+
+	/**
+	 * A removal a heal's ask stands for, as the `delete` from that peer it is: through the whole receive chain, marked
+	 * so that a gate that would keep it for later drops it instead (editStamps.markHealRemoval).
+	 * @param {any} conn @param {(data: any) => void} dispatch
+	 * @returns {(uuid: string) => void}
+	 */
+	healRemover(conn, dispatch) {
+		return (uuid) => dispatch(markHealRemoval({ type: 'delete', uuid, peerId: conn.peer }));
 	}
 
 	/** The host answered: we are in its session again. @param {string} hostId @param {'reload' | 'away'} why */
@@ -4211,7 +4259,10 @@ export class PeerConnection {
 		if (!get(sessionHost)) sessionHost.set(hostId);
 		this.approvedBy.add(hostId);
 		this.cameBack.add(hostId);
-		if (why === 'away') this.hostReturned.set(hostId, { at: Date.now(), empty: null });
+		if (why === 'away') {
+			this.hostReturned.set(hostId, { at: Date.now(), until: Infinity, empty: null });
+			this.sawReturn.add(hostId);
+		}
 		confirmRosterRows(hostId); // 80a R1
 		this.announceJoinedHost(hostId, undefined, this.connections[hostId]);
 		settleRejoin('joined');

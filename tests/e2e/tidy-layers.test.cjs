@@ -7,7 +7,7 @@
 //   4. select similar (the real Tidy button): the two boxes, not the sphere;
 //   5. rename many (the real field + button): "Wall-1", "Wall-2" on both peers, ONE undo (a hyphen:
 //      a joiner's full sync is glTF, whose loader turns a space into '_' — pre-existing, see summary);
-//   6. randomise: the same poses on both peers, ONE undo;
+//   6. randomise: the same poses on both peers, ONE undo; card-maker-2: a box another peer holds stays put;
 //   7. a scene saved with layers (kept for the older-release check); B reloads + rejoins: the table,
 //      the objects' layers and names come back; a scene with no layers saves no `layers` key.
 // Counterfactual on v1.71.0: no layer table, no #tidy-section.
@@ -193,6 +193,14 @@ h.run(async () => {
 	await h.eventually(async () => [await poseOf(B, b1), await poseOf(B, b2)], (pb) => JSON.stringify(pb) === JSON.stringify(pa), 'B: the same poses', 10000);
 	await undo(A);
 	await h.eventually(async () => [await poseOf(B, b1), await poseOf(B, b2)], (pb) => JSON.stringify(pb) === JSON.stringify(p0), 'ONE undo restores both on B', 10000);
+	// card-maker-2: another peer holds b1 (its lock row on A): randomise leaves it, moves b2, one undo
+	await A.page.evaluate((u) => window.__tp.test.v1.lockedObjects.update((l) => [...l, ['tidy-other-peer', u]]), b1);
+	const n6 = await tidy(A, (t, ids) => t.randomise(ids, { rot: [0, 90, 0], scale: [0.5, 1.5], offset: [0.5, 0, 0.5], seed: 5 }), [b1, b2]);
+	const ph = [await poseOf(A, b1), await poseOf(A, b2)];
+	h.check(n6 === 1 && JSON.stringify(ph[0]) === JSON.stringify(p0[0]) && JSON.stringify(ph[1]) !== JSON.stringify(p0[1]), 'randomise skips the held box, moves the free one: ' + JSON.stringify({ n6 }));
+	await A.page.evaluate((u) => window.__tp.test.v1.lockedObjects.update((l) => l.filter((r) => r[1] !== u)), b1);
+	await undo(A);
+	await h.eventually(async () => [await poseOf(B, b1), await poseOf(B, b2)], (pb) => JSON.stringify(pb) === JSON.stringify(p0), 'ONE undo restores the free box on B', 10000);
 
 	console.log('\n=== 7. saved with layers; B reloads and rejoins ===');
 	const bytes = await A.page.evaluate(async () => {

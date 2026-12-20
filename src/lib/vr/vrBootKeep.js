@@ -13,7 +13,11 @@ import './vrGrip';
 import './vrPalette';
 import '../prefabs';
 import '../placeDrag';
-import '../meshCommit'; // play-boot-room: Scene no longer boots it (through terrainSculpt); its lazy users differ, so it stays here
+// play-boot-room: Scene no longer boots these through terrainSculpt / scatterEdit; each has lazy users of its own (an AI tool,
+// a debug hook, the mesh editors), so off the boot each would be a build file of its own: they stay here (~3.5 KB gz)
+import '../meshCommit';
+import '../terrainPaint';
+import '../scatterEditCore';
 import '../arTableCore';
 import './vrWindowPoses';
 import '../primitivesCatalog';

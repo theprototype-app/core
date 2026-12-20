@@ -809,7 +809,7 @@ async function terrainTool(args, createBase) {
 	// 2. paint layers (the Inspector's one write path), a pattern by name becoming a library texture
 	if (args.layers !== undefined) {
 		if (!Array.isArray(args.layers) || args.layers.length > 4) return { error: 'layers: up to 4 {color, texture (a library hash or a pattern name), tiling}' };
-		const tp = (await import('$lib/editorTools')).terrainPaint;
+		const tp = await import('$lib/terrainPaint');
 		const cur = tp.layersOf(uuid);
 		const next = [];
 		for (let i = 0; i < 4; i++) {
@@ -851,7 +851,7 @@ async function terrainTool(args, createBase) {
 	const pads = [];
 	if (parsed.ops.length) {
 		const ts = await import('$lib/terrainSculpt');
-		const tp = (await import('$lib/editorTools')).terrainPaint;
+		const tp = await import('$lib/terrainPaint');
 		const paints = parsed.ops.filter((o) => o.op === 'paint');
 		const brushes = parsed.ops.filter((o) => o.op !== 'paint');
 		// 104 A3: un-index first, as the Sculpt toolbar does on entry — the snapshot below is a position SOUP, and an
@@ -882,7 +882,7 @@ async function terrainTool(args, createBase) {
 	// 4. mcp-diorama2 (22): paint by height, over the FINAL shape (after any sculpting)
 	let paintedBy;
 	if (args.paintBy === 'height') {
-		const tp = (await import('$lib/editorTools')).terrainPaint;
+		const tp = await import('$lib/terrainPaint');
 		const { terrainBounds } = await import('$lib/terrainSurface');
 		object.geometry.computeBoundingBox();
 		const b = terrainBounds(object);
@@ -1025,7 +1025,7 @@ async function scatterCopies(surface, args, avoid) {
 	const seed = args.seed === undefined ? 1 : args.seed;
 	if (!Number.isInteger(seed)) return { error: 'seed: a whole number (the same seed puts the copies in the same spots)' };
 	const set = { ...made.set, seed: seed >>> 0, gen: { ...made.set.gen, ...(avoid.length ? { avoid } : {}) } };
-	const { isMeshHost } = (await import('$lib/editorTools')).terrainPaint;
+	const { isMeshHost } = await import('$lib/terrainPaint');
 	const { scatterPlacements } = await import('$lib/terrainSurface');
 	const meshHost = !surface.userData?.terrain && isMeshHost(surface);
 	if (!meshHost && !surface.userData?.terrain) return { error: 'surface: a terrain or a mesh to scatter the copies over' };
@@ -1062,7 +1062,7 @@ async function scatterTool(args) {
 	if (!object) return { error: 'surface: the uuid of a terrain or any mesh to scatter on' };
 	const lock = lockSkip(object.uuid, object);
 	if (lock) return { error: String(lock) };
-	const tp = (await import('$lib/editorTools')).terrainPaint;
+	const tp = await import('$lib/terrainPaint');
 	if (args.remove !== undefined) {
 		if (typeof args.remove !== 'string' || !tp.editScatterSet(object.uuid, args.remove, null)) return { error: 'remove: the id of a scatter set on this surface (list_scene shows them)' };
 		return { updated: [{ uuid: object.uuid, ok: true, removed: args.remove }] };

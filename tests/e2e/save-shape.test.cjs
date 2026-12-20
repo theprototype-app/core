@@ -66,7 +66,8 @@ h.run(async () => {
 		const snap = await s.idb.idbGet('latest');
 		const payload = JSON.parse(JSON.stringify(s.sessions.buildSessionPayload('shape', { thumbnail: false })));
 		const same = F.sceneFieldKeys('autosave');
-		const own = ['ts', 'objects', 'scene', 'multiMaterial', 'groups', 'lights', 'camera'];
+		// changedAt: the last change the snapshot covers (autosave's change stamp, read by Restore previous session)
+		const own = ['ts', 'changedAt', 'objects', 'scene', 'multiMaterial', 'groups', 'lights', 'camera'];
 		const plain = (/** @type {any} */ v) => JSON.stringify(v === undefined ? '<absent>' : v);
 		const differ = same.filter((k) => plain(snap[k]) !== plain(payload[k]));
 		return {

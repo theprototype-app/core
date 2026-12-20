@@ -176,7 +176,7 @@ h.run(async () => {
 	ls = await lights(p);
 	h.check(aimsOk(ls), '1.6 a second of frames later every spot still aims there (nothing re-aims it)');
 	saved.spot = await save(p, 'spot');
-	h.check(saved.spot.formatMinor === 7, `1.7 the save is stamped formatMinor 7 (${saved.spot.formatMinor})`);
+	h.check(saved.spot.formatMinor === 8, `1.7 the save is stamped formatMinor 8 (${saved.spot.formatMinor})`);
 	h.check((JSON.stringify(saved.spot).match(/"spotTarget"/g) ?? []).length === 1, '1.8 and holds the key only on the point light');
 	h.check((await openPayload(p, saved.spot)) === null && aimsOk(await lights(p)), '1.9 save, open again: the same aim');
 
@@ -231,7 +231,7 @@ h.run(async () => {
 	const eyeNew = await playEye(p);
 	h.check(eyeNew.from !== 'default', `3.3 Play: the default walker does not drive the player (${eyeNew.from})`);
 	saved.walkOff = await save(p, 'walk-off');
-	h.check(saved.walkOff.physics?.play?.walker === false && saved.walkOff.formatMinor === 7, '3.4 the save says walker: false, stamped formatMinor 7');
+	h.check(saved.walkOff.physics?.play?.walker === false && saved.walkOff.formatMinor === 8, '3.4 the save says walker: false, stamped formatMinor 8');
 	h.check((await openPayload(p, saved.walkOff)) === null && (await play(p))?.walker === false, '3.5 save, open again: still off');
 	// the person turns it on, then off: a boolean both ways
 	await p.evaluate(() => window.__tp.test.v1.scenePhysics.setScenePhysics({ play: { walker: true } }));

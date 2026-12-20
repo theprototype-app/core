@@ -530,9 +530,10 @@ h.run(async () => {
 		const agentId = st?.session?.peerId;
 		await h.eventually(() => page.$$eval('#ai-target option', (o) => o.map((x) => x.value)), (v) => v.includes('a:' + agentId), 'premise: the agent is in the Talk to list', 30000);
 		await page.selectOption('#ai-target', 'a:' + agentId);
-		// the stdio agent has no `show` tool at all (the person-tab tools are the connector's: part C)
+		// the stdio agent has no `show` of its own (the person-tab tools are the connector's: part C): the bridge
+		// answers that show works only in a person's own tab
 		const p1 = text(await call(B.client, 'show', { action: 'preference', preference: { name: 'hands_free', value: true } }).catch((e) => ({ content: [{ type: 'text', text: 'ERROR ' + e.message }] })));
-		h.check(/unknown tool/i.test(p1) && (await hfState(page)).state === 'off' && (await liveTrack(page)) === null, 'the stdio agent has no preference tool: nothing of its own can open hands-free (' + p1.slice(0, 80) + ')');
+		h.check(/unknown tool|works only in a person's own tab/i.test(p1) && (await hfState(page)).state === 'off' && (await liveTrack(page)) === null, 'the stdio agent has no preference tool: nothing of its own can open hands-free (' + p1.slice(0, 80) + ')');
 		const tools = (await B.client.listTools()).tools;
 		h.check(tools.length > 5 && !tools.some((t) => /hands.?free|headphones/i.test(t.name + ' ' + (t.description ?? '') + ' ' + JSON.stringify(t.inputSchema ?? {}))), `none of its ${tools.length} tools names hands-free or headphones`);
 

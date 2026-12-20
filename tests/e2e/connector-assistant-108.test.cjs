@@ -183,9 +183,11 @@ h.run(async () => {
 	const [innerPlay, innerSettings, innerLoop] = results;
 	h.check(results.length === 3 && mix?.result?.done === true, `one hand-over, three tool results (${results.length})`);
 	const askedTool = await page.evaluate(() => window.__tp.test.v1.personAsk.personAskDebug().open.at(-1)?.tool ?? null);
-	if (askedTool) await answerAsk('No');
+	// the app's own call goes BEFORE the person answers: a No is kept the moment it is pressed (for the session),
+	// so a direct call after it would read that No instead of the app's question
 	const direct = await call('play_mode', { do: 'start' });
 	const directKind = kindOf(direct?.result ?? direct);
+	if (askedTool) await answerAsk('No');
 	if (direct?.result?.needsConfirm) await answerAsk('No');
 	h.check(kindOf(innerPlay) !== 'ran' && kindOf(innerPlay).split(':')[0] === directKind.split(':')[0], `start Play: the Assistant is answered the way the app is: ${kindOf(innerPlay)} / ${directKind}`);
 	h.check(!innerPlay?.needsConfirm || askedTool === 'play_mode', `a question it raised is the app's own play question (${askedTool})`);

@@ -578,7 +578,7 @@ describe('sceneOwnFiles: the open scene\'s own file', () => {
 		expect([...sceneOwnFiles({ hash: 'ptr', name: 'Level 1' }, files, true)].sort()).toEqual(['named', 'ptr']);
 		expect([...sceneOwnFiles({ hash: '', name: 'Level 1' }, files, true)]).toEqual(['named']);
 	});
-	it('strict: a name alone (a peer can give one to an unnamed scene) vouches for nothing', () => {
+	it('strict: a name alone vouches for nothing', () => {
 		expect([...sceneOwnFiles({ hash: '', name: 'Level 1' }, files, false)]).toEqual([]);
 		expect([...sceneOwnFiles({ hash: 'ptr', name: 'Level 1' }, files, false)]).toEqual(['ptr']);
 		expect([...sceneOwnFiles(null, files, false)]).toEqual([]);

@@ -246,8 +246,7 @@ export function vouchedHashes(s) {
 
 /**
  * The open scene's own file: the pointer's hash and, with `byName`, the CURRENT version of the file of that name.
- * A name alone can be given to a scene by a guest (a peer's save names the room), so the strict "My files in a
- * scene" rule vouches for the pointer's hash only: bytes this device loaded or saved.
+ * The strict "My files in a scene" rule goes by the pointer's hash only: bytes this device loaded or saved.
  * @param {{hash?: string, name?: string} | null | undefined} level @param {Array<{hash: string, name: string}>} files @param {boolean} byName
  */
 export function sceneOwnFiles(level, files, byName) {

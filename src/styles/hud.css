@@ -913,12 +913,10 @@
 	white-space: nowrap;
 	cursor: pointer;
 }
-/* a11y-250: on touch the 28 px pill answers a 44 px press (the hit area grows above and below, the pill stays) */
+/* a11y-250: on touch the pill is a full finger press tall */
 @media (pointer: coarse) {
-	.ai-bypass-badge::before {
-		content: '';
-		position: absolute;
-		inset: -8px 0;
+	.ai-bypass-badge {
+		min-height: 44px;
 	}
 }
 :root.cl-bypass-placed .ai-bypass-badge {

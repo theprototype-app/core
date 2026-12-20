@@ -207,7 +207,9 @@ h.run(async () => {
 		// the phone sheet's grab bar (ui/SheetGrip, every sheet's) is a drag strip, not this lane's: left out
 		const lb = await minTarget(page, '#scene-panels-list button:not(.tbx-sheet-resize button)');
 		h.check(lb.length > 3 && lb.every((b) => b.ok), `5. ${name}: the Scene panels list's buttons (header included) take a 44 px press (${JSON.stringify(lb)})`);
-		await page.locator('#scene-panels-list .sp-open').first().click();
+		// open the first panel (it may still be open from section 4: a press on an open one closes it)
+		const row = page.locator('#scene-panels-list .sp-open').first();
+		if ((await row.getAttribute('aria-pressed')) !== 'true') await row.click();
 		await page.evaluate(() => window.__tp.test.v1.scenePanels.scenePanelsListOpen.set(false));
 		await page.locator('[id^="ap-scene-"]').first().waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
 		await page.waitForTimeout(400);

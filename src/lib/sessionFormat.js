@@ -606,12 +606,17 @@ export async function confirmModuleRequirements(payload) {
 		try {
 			const { loadModuleGallery, galleryModules } = await import('./moduleGallery');
 			await loadModuleGallery();
-			official = new Set(get(galleryModules).map((/** @type {any} */ m) => m.id));
+			// official = an id this BUILD lists (its content is checked when it installs), not merely a gallery row
+			const { officialEntry } = await import('./moduleIntegrity.js');
+			official = new Set(get(galleryModules).map((/** @type {any} */ m) => m.id).filter((/** @type {string} */ id) => !!officialEntry(id)));
 		} catch {
 			/* gallery unreachable: everything is asked about, as before */
 		}
 		const plan = planPlayerAsk({ fetchable: [...missing, ...outdated], disabled, official });
-		if (plan.autoInstall.length) await installRequired(plan.autoInstall);
+		// a link opened this page, nobody was asked: on the app's own origin what it installs runs
+		// for THIS PAGE ONLY (nothing stored, so nothing starts in the editor later); the play
+		// origin has its own store and keeps it
+		if (plan.autoInstall.length) await installRequired(plan.autoInstall, { pageOnly: !onPlayOrigin });
 		if (plan.skipAsk) return true;
 		const left = new Set(plan.ask.fetchable.map((e) => e.id));
 		missing = missing.filter((e) => left.has(e.id));
@@ -690,8 +695,9 @@ export async function enableRequired(entries, opts = {}) {
  * is no second install path to keep correct — and a module the gallery does not
  * list is REPORTED rather than silently skipped.
  * @param {{id: string}[]} entries
+ * @param {{pageOnly?: boolean}} [opts] pageOnly: run them for this page, store nothing
  */
-async function installRequired(entries) {
+async function installRequired(entries, opts = {}) {
 	const { loadModuleGallery, galleryModules, galleryInstallUrl } = await import('./moduleGallery');
 	const { installUrl } = await import('./userModules');
 	await loadModuleGallery();
@@ -704,7 +710,7 @@ async function installRequired(entries) {
 			absent.push(entry.id);
 			continue;
 		}
-		if (await installUrl(galleryInstallUrl(found))) installed++;
+		if (await installUrl(galleryInstallUrl(found), { official: true, id: found.id, pageOnly: !!opts.pageOnly })) installed++;
 		else absent.push(entry.id);
 	}
 	if (installed)

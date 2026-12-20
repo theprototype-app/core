@@ -14,6 +14,7 @@ import {
 	deactivateModule
 } from './moduleSDK';
 import { createModuleScope, modulePrologue, attachModuleScope, releasePrologue } from './sdk/moduleScope.js';
+import { isCoreModuleId, officialEntry, officialInstallUrl, officialStatus, isOfficialSource, safeModulePath, mismatchText } from './moduleIntegrity.js';
 /** @typedef {import('./sdk/moduleScope.js').ModuleScope} ModuleScope */
 
 // User-installed modules: a zip upload or a URL pointing at a folder with
@@ -21,6 +22,36 @@ import { createModuleScope, modulePrologue, attachModuleScope, releasePrologue }
 // api object carries everything, incl. api.THREE; see docs/sdk/package.md).
 // Files persist in IndexedDB; enabled modules activate on boot.
 // SECURITY: modules run code in your session — the UI warns on install.
+// An OFFICIAL module (moduleIntegrity.js) runs only when its bytes are the copy this build was
+// released with: checked before an install is stored and again whenever a stored copy starts.
+
+/** ids of the running modules whose content passed the official check (the digest, never the id)
+ * @type {import('svelte/store').Writable<string[]>} */
+export const officialModuleIds = writable([]);
+
+/** @param {string} id @param {boolean} on */
+function markOfficial(id, on) {
+	officialModuleIds.update((ids) => (on ? [...new Set([...ids, id])] : ids.filter((x) => x !== id)));
+}
+
+/**
+ * May this record run? Returns '' for yes, else the words for the person.
+ *   - an id of a built-in module is never an installed module's;
+ *   - a record that came through the official path (`official`, or a source in the official
+ *     repo) must BE the official module: unlisted or changed content is refused, never asked about;
+ *   - any other record with an official id is the person's own copy: it runs, as not official.
+ * @param {any} record @param {{official?: boolean}} [opts]
+ * @returns {Promise<{refuse: string, official: boolean}>}
+ */
+async function moduleGate(record, opts = {}) {
+	const name = String(record?.name || record?.id);
+	if (isCoreModuleId(record?.id)) return { refuse: '"' + record.id + '" is the id of a built-in module. An installed module cannot use it.', official: false };
+	const status = await officialStatus(record);
+	const mustBeOfficial = !!opts.official || record?.official === true || isOfficialSource(String(record?.source ?? ''));
+	if (mustBeOfficial && status === 'unlisted') return { refuse: name + ' is not one of this app version\'s official modules. Update the app.', official: false };
+	if (mustBeOfficial && status === 'mismatch') return { refuse: mismatchText(name), official: false };
+	return { refuse: '', official: status === 'official' };
+}
 
 const KEY = 'user-modules-v1';
 
@@ -184,11 +215,20 @@ function registerRecordAssets(record) {
 /** Register one stored record with the SDK @param {any} record */
 export async function activateUserModule(record) {
 	if (isModuleLoaded(record.id)) return true;
+	// checked at EVERY start, not only at install: the stored bytes can be rewritten
+	const gate = await moduleGate(record).catch(() => ({ refuse: mismatchText(String(record?.name || record?.id)), official: false }));
+	if (gate.refuse) {
+		console.log('user module ' + record?.id + ' refused: ' + gate.refuse);
+		showToast(gate.refuse, undefined, { play: 'triangle-alert' });
+		return false;
+	}
+	if (isModuleLoaded(record.id)) return true; // a second start finished while this one was checking
 	try {
 		const mod = await importModuleObject(record.files, record.entry, record.id);
 		if (mod.id !== record.id) throw new Error('manifest id and module id differ');
 		registerRecordAssets(record);
 		initModules([mod]);
+		markOfficial(record.id, gate.official && isModuleLoaded(record.id));
 		return isModuleLoaded(record.id);
 	} catch (error) {
 		console.log('user module ' + record.id + ' failed', error);
@@ -199,13 +239,17 @@ export async function activateUserModule(record) {
 	}
 }
 
-/** @param {any} record */
-async function storeAndActivate(record) {
-	userModules.update((list) => [...list.filter((m) => m.id !== record.id), record]);
-	lastInstalled.set(record.id); // the manager points at it from the User tab
-	await persist();
-	// installing implies wanting it on
-	disabledModules.update((list) => list.filter((id) => id !== record.id));
+/** Store a record (unless `pageOnly`: run for this page, nothing kept) and start it. The caller
+ * has passed it through `moduleGate`.
+ * @param {any} record @param {{pageOnly?: boolean}} [opts] */
+async function storeAndActivate(record, opts = {}) {
+	if (!opts.pageOnly) {
+		userModules.update((list) => [...list.filter((m) => m.id !== record.id), record]);
+		lastInstalled.set(record.id); // the manager points at it from the User tab
+		await persist();
+		// installing implies wanting it on
+		disabledModules.update((list) => list.filter((id) => id !== record.id));
+	}
 	if (isModuleLoaded(record.id)) {
 		// A2: live-swap — evaluate the new entry FIRST, only then tear down
 		try {
@@ -214,6 +258,7 @@ async function storeAndActivate(record) {
 			deactivateModule(record.id);
 			registerRecordAssets(record);
 			initModules([mod]);
+			markOfficial(record.id, record.official === true && isModuleLoaded(record.id));
 			showToast('"' + record.name + '" updated');
 			return isModuleLoaded(record.id);
 		} catch (error) {
@@ -270,7 +315,11 @@ export async function installZip(file) {
 			if (!path.endsWith('/')) files[path] = bytes;
 		});
 		const previous = get(userModules).find((m) => m.id === manifest.id);
+		/** @type {any} */
 		const record = { ...manifest, files, source: 'zip', installedAt: Date.now(), appVersion: APP_VERSION };
+		const gate = await moduleGate(record);
+		if (gate.refuse) throw new Error(gate.refuse);
+		record.official = gate.official;
 		const ok = await storeAndActivate(record);
 		if (ok)
 			setStatus(
@@ -291,8 +340,11 @@ export async function installZip(file) {
 
 /** Install from a URL serving manifest.json (+ listed files)
  * @param {string} url
- * @param {{onStatus?: (kind: 'idle'|'busy'|'ok'|'error', text: string, detail?: string) => void}} [opts]
- *   where progress and the outcome go (default: the shared `installStatus` line)
+ * @param {{onStatus?: (kind: 'idle'|'busy'|'ok'|'error', text: string, detail?: string) => void, official?: boolean, id?: string, pageOnly?: boolean}} [opts]
+ *   `onStatus`: where progress and the outcome go (default: the shared `installStatus` line);
+ *   `official` (+ `id`): an official install, refused unless the bytes are this build's copy of
+ *   that id (a URL inside the official repo is treated the same without the flag);
+ *   `pageOnly`: run it for this page only, nothing stored
  *
  * 1.19.1: the manifest AND its files are revalidated (`no-cache`). A Browse install reads
  * `modules@format-2/<id>/` (`@main` before 1.27), a moving ref jsDelivr lets the browser keep for 7 days, and the
@@ -303,6 +355,7 @@ export async function installUrl(url, opts = {}) {
 	// status line — several installs run at once and each must say how it ended
 	const report = opts.onStatus ?? setStatus;
 	const base = normalizeRepoUrl(url);
+	const official = !!opts.official || isOfficialSource(base);
 	try {
 		report('busy', 'Fetching manifest.json…', base);
 		let manifestResponse;
@@ -316,18 +369,25 @@ export async function installUrl(url, opts = {}) {
 				'manifest.json returned ' + manifestResponse.status + ' ' + manifestResponse.statusText +
 					'. The URL must be the FOLDER holding manifest.json (not the file, not the repo root)'
 			);
-		const rawManifest = await manifestResponse.json();
+		const manifestBytes = new Uint8Array(await manifestResponse.arrayBuffer());
+		const rawManifest = JSON.parse(strFromU8(manifestBytes));
 		const manifest = validateManifest(rawManifest);
+		if (official && opts.id && manifest.id !== opts.id) throw new Error(mismatchText(officialEntry(opts.id)?.name ?? opts.id));
 		if (!(await confirmModuleFormat(manifest))) {
 			report('idle', '');
 			return false;
 		}
 		const list = Array.isArray(rawManifest.files) && rawManifest.files.length > 0
-			? [...new Set([manifest.entry, ...rawManifest.files])]
+			? [...new Set([manifest.entry, ...rawManifest.files.map(String)])]
 			: [manifest.entry];
+		// an official install fetches only plain paths inside its folder
+		if (official && !list.every(safeModulePath)) throw new Error(mismatchText(manifest.name));
 		/** @type {Record<string, Uint8Array>} */
 		const files = {};
+		// the manifest's own bytes are kept for an official id: the check at every start needs them
+		if (official || officialEntry(manifest.id)) files['manifest.json'] = manifestBytes;
 		for (const path of list) {
+			if (path === 'manifest.json') continue;
 			report('busy', 'Downloading ' + path + '…', manifest.name + ' v' + manifest.version);
 			let response;
 			try {
@@ -340,8 +400,13 @@ export async function installUrl(url, opts = {}) {
 			files[path] = new Uint8Array(await response.arrayBuffer());
 		}
 		const previous = get(userModules).find((m) => m.id === manifest.id);
+		/** @type {any} */
 		const record = { ...manifest, files, source: base, installedAt: Date.now(), appVersion: APP_VERSION };
-		const ok = await storeAndActivate(record);
+		// BEFORE anything is stored or run
+		const gate = await moduleGate(record, { official });
+		if (gate.refuse) throw new Error(gate.refuse);
+		record.official = gate.official;
+		const ok = await storeAndActivate(record, { pageOnly: !!opts.pageOnly });
 		if (ok)
 			report(
 				'ok',
@@ -359,12 +424,31 @@ export async function installUrl(url, opts = {}) {
 	}
 }
 
+/**
+ * Install the official module `id`: from the commit this build was released with, and only when
+ * the bytes are that copy. The one path for every install the person did not type a URL for
+ * (Browse, a scene's modules, the update offer, a player page, the agent page).
+ * @param {string} id
+ * @param {{onStatus?: (kind: 'idle'|'busy'|'ok'|'error', text: string, detail?: string) => void, pageOnly?: boolean}} [opts]
+ * @returns {Promise<boolean>}
+ */
+export async function installOfficial(id, opts = {}) {
+	const url = officialInstallUrl(id);
+	if (!url) {
+		(opts.onStatus ?? setStatus)('error', 'Could not install ' + id, id + ' is not one of this app version\'s official modules. Update the app.');
+		return false;
+	}
+	return installUrl(url, { ...opts, official: true, id });
+}
+
 /** Re-fetch a URL-installed module @param {any} record */
 export async function updateUserModule(record) {
 	if (record.source === 'zip') {
 		showToast('Zip modules update by uploading a new zip');
 		return;
 	}
+	// an official copy updates to this build's copy, never from the address it once came from
+	if (record.official === true || isOfficialSource(String(record.source ?? ''))) return void (await installOfficial(record.id));
 	await installUrl(record.source);
 }
 
@@ -404,6 +488,8 @@ export async function reloadUserModule(record) {
 	}
 	try {
 		const base = normalizeRepoUrl(url);
+		// a dev reload swaps code with no check: never from the official repo
+		if (isOfficialSource(base)) throw new Error('official modules update from Modules, not by a dev reload');
 		const bust = '?t=' + Date.now();
 		const manifestResponse = await fetch(base + '/manifest.json' + bust, { cache: 'no-store' });
 		if (!manifestResponse.ok)
@@ -426,9 +512,11 @@ export async function reloadUserModule(record) {
 		const mod = await importModuleObject(files, manifest.entry, current.id);
 		if (mod.id !== current.id) throw new Error('manifest id and module id differ');
 		deactivateModule(current.id);
-		const updated = { ...current, ...manifest, files, updatedAt: Date.now(), appVersion: APP_VERSION };
+		// what a dev reload brings is the person's own copy from here on
+		const updated = { ...current, ...manifest, files, official: false, updatedAt: Date.now(), appVersion: APP_VERSION };
 		registerRecordAssets(updated);
 		initModules([mod]);
+		markOfficial(current.id, false);
 		userModules.update((records) => records.map((m) => (m.id === current.id ? updated : m)));
 		await persist();
 		showToast('Module "' + manifest.name + '" reloaded (v' + manifest.version + ')');
@@ -500,6 +588,7 @@ export async function removeUserModule(id) {
 	await persist();
 	const wasLoaded = !!record && isModuleLoaded(id);
 	if (wasLoaded) deactivateModule(id);
+	markOfficial(id, false);
 	if (!record) return;
 	offerUndo({
 		id: 'remove-module',

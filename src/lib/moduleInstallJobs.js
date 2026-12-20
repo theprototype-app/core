@@ -65,6 +65,9 @@ export function installModuleJob(id, url) {
 	/** @type {{last: {kind: string, text: string, detail?: string} | null}} */
 	const seen = { last: null };
 	const job = installUrl(url, {
+		// a job is an install the person did not type an address for: official, checked, for this id
+		official: true,
+		id,
 		onStatus(kind, text, detail) {
 			seen.last = { kind, text, detail };
 			if (kind === 'busy') put(id, { state: 'installing', text, detail });

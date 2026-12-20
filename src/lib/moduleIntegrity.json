@@ -1,0 +1,163 @@
+{
+	"generated": "2026-12-20",
+	"source": "modules@ef28c06 (format-2)",
+	"commit": "ef28c069ee00c01af62c24ed781acb8c672a628c",
+	"modules": {
+		"avatar": {
+			"name": "Avatar Controller",
+			"version": "1.2.0",
+			"path": "modules/avatar",
+			"sha256": "71ec5a43fba8ce3419f78cd66efc7de16f9324ceb16ab43b5c5b1c5ac170637d"
+		},
+		"blocks": {
+			"name": "Blocks",
+			"version": "1.1.0",
+			"path": "modules/blocks",
+			"sha256": "02f3588c1ee679ad252744bc5a88b6866a8a0e61792a1c281d43e29f2fdbc6b3"
+		},
+		"captions": {
+			"name": "Captions (in-browser)",
+			"version": "1.0.0",
+			"path": "modules/captions",
+			"sha256": "97dc03189fb3f112fcfe98fe53a8f6600afdd0f3b8bb4d21d81530b4e98453f5"
+		},
+		"car": {
+			"name": "Drivable Car",
+			"version": "1.4.0",
+			"path": "modules/car",
+			"sha256": "88af27a95091a326324ff1123e63ee78d40b4970d9f892ea08759be352b2f997"
+		},
+		"collectible": {
+			"name": "Collectibles",
+			"version": "1.2.0",
+			"path": "modules/collectible",
+			"sha256": "e2b5f96ed6cda6b6f7e5c6a86727a34215a3ea67f094a27196c547f5cc293561"
+		},
+		"door-keypad": {
+			"name": "Door & Keypad",
+			"version": "1.1.0",
+			"path": "modules/door-keypad",
+			"sha256": "0dc63e0c66cc3e1a239e358d1cf176f6818c134804163ab685e1bdc8d633be7b"
+		},
+		"dungeon": {
+			"name": "Dungeon Kit",
+			"version": "2.5.0",
+			"path": "modules/dungeon",
+			"sha256": "117a78903dc95408570268c1543a4a0a47a27913106f9d69bd742e563da68904"
+		},
+		"dungeon-realms": {
+			"name": "Dungeon Realms",
+			"version": "2.5.0",
+			"path": "modules/dungeon-realms",
+			"sha256": "ace79bce57d734ee01cfe4bf4fca524f9d63f6702c09971854b4f8a08d3e7bab"
+		},
+		"essentials": {
+			"name": "VR Essentials",
+			"version": "1.2.0",
+			"path": "modules/essentials",
+			"sha256": "23e9af9f7d805a6b46dd9a02343538fe556b92c537a2588411994f6ab99965f0"
+		},
+		"flow-toolkit": {
+			"name": "Flow Toolkit",
+			"version": "1.1.0",
+			"path": "modules/flow-toolkit",
+			"sha256": "928514e3b18082eaf6f51bd8c8797768130e471130c22736db3df24490ffe517"
+		},
+		"football": {
+			"name": "Football",
+			"version": "1.5.0",
+			"path": "modules/football",
+			"sha256": "55e44c91348e2651c258405c92b4008cdf765f00ac1c9ac159640c4fa6468e34"
+		},
+		"fps-player": {
+			"name": "FPS Player",
+			"version": "1.1.0",
+			"path": "modules/fps-player",
+			"sha256": "e0bda86a86b1e6c79b87c58eae82be9c92830555733e637a92b4f9b1a455765a"
+		},
+		"health": {
+			"name": "Health",
+			"version": "1.1.0",
+			"path": "modules/health",
+			"sha256": "354868ee993e745d0a3b95c97caca5937e78db0036e5f5cf91a17deae833d41b"
+		},
+		"hello": {
+			"name": "Hello Wave",
+			"version": "2.0.0",
+			"path": "modules/hello",
+			"sha256": "900ac6aabdb0b767863f44f5301c80c5cdb7f38d2715763cdb54f1a6702eee14"
+		},
+		"music-dj": {
+			"name": "Music DJ",
+			"version": "0.2.0",
+			"path": "modules/music-dj",
+			"sha256": "3e8b14e59e759e56689e67f206650b2423a3b6f42372858443db4587b47d1191"
+		},
+		"music-fx": {
+			"name": "Music FX",
+			"version": "0.3.0",
+			"path": "modules/music-fx",
+			"sha256": "668cf18a0022fa1f911b367c1ebcb366a13a61a3e2870016bb25cf53a225772d"
+		},
+		"music-lab": {
+			"name": "Music Lab",
+			"version": "0.4.0",
+			"path": "modules/music-lab",
+			"sha256": "5c0698530109104adcae53a5c866b778376fc8e8abf011d8331feb8946212678"
+		},
+		"music-voice": {
+			"name": "Music Voice",
+			"version": "0.2.0",
+			"path": "modules/music-voice",
+			"sha256": "c6a92aa9e87e39d16d2e71cb5d1875cb2f97554f07b68eb14a47fe3eaa47fd31"
+		},
+		"navigation": {
+			"name": "Navigation",
+			"version": "1.2.0",
+			"path": "modules/navigation",
+			"sha256": "77e52c3606a1470b47f38196f45f11da5c3e324d6ed997d1b74b73be0c89a6ff"
+		},
+		"parametric-modelling": {
+			"name": "Parametric modelling",
+			"version": "1.2.0",
+			"path": "modules/parametric-modelling",
+			"sha256": "af2b8215b5b600b65c902271e90c25ec3f21ffc2b1bec2335e6ab310c7c2ecb1"
+		},
+		"piano": {
+			"name": "Piano",
+			"version": "1.2.0",
+			"path": "modules/piano",
+			"sha256": "3414b435d98743eb45b1c18cc2a92a3ceeaf0a80f1c20e6cd28755d56b9cab04"
+		},
+		"sabers": {
+			"name": "Sabers",
+			"version": "1.1.0",
+			"path": "modules/sabers",
+			"sha256": "3470007ef7ac52fe522fdc38000b8e2d2cf55d56b1e3ac9a884578b435fe2296"
+		},
+		"smart-unwrap": {
+			"name": "Smart unwrap (xatlas)",
+			"version": "1.1.0",
+			"path": "modules/smart-unwrap",
+			"sha256": "e7c76c754c1ab14ed53612e0c9c657dff3c51cb4dd0c4d2523866c8a55a54f1a"
+		},
+		"tutorial-room": {
+			"name": "Tutorial Room",
+			"version": "1.2.0",
+			"path": "modules/tutorial-room",
+			"sha256": "2a6a45ab991cdf5aaf3ea9bc6ff3e827c7786aefe11dcba0de6433093d3fcb59"
+		},
+		"untangle": {
+			"name": "Untangle",
+			"version": "2.5.0",
+			"path": "modules/untangle",
+			"sha256": "55a715627ac035a9eab2fa2e91beef17eb0c652df129aaa66163432a39964f23"
+		},
+		"waves": {
+			"name": "Waves",
+			"version": "2.4.0",
+			"path": "modules/waves",
+			"sha256": "f71677ea431d69bdb95b7a7a2841f13a213061847f8af8a8ea63786cb6051f9b"
+		}
+	}
+}

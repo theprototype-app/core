@@ -1,5 +1,6 @@
 import { writable } from 'svelte/store';
 import { contentBase, fetchIndex, onContentStale } from './contentBase';
+import { officialEntry, officialInstallUrl } from './moduleIntegrity.js';
 
 // 17-A3: the module gallery — a Browse tab in ModulesManager listing the
 // community modules repo (github.com/theprototype-app/modules) off its
@@ -37,10 +38,13 @@ export const MODULE_CATEGORIES = ['game', 'tool', 'example'];
 function normalizeEntry(entry) {
 	if (!entry?.id || !entry?.name) return null;
 	const category = String(entry.category ?? '');
+	// the version a row offers is the one this build installs (its own table), not the list's:
+	// the list moves with the modules repo, the install does not
+	const official = officialEntry(String(entry.id));
 	return {
 		id: String(entry.id),
 		name: String(entry.name),
-		version: String(entry.version ?? ''),
+		version: official ? official.version : String(entry.version ?? ''),
 		description: String(entry.description ?? ''),
 		author: String(entry.author ?? ''),
 		source: entry.source ? String(entry.source) : '',
@@ -82,10 +86,12 @@ export async function loadModuleGallery(force = false) {
 	}
 }
 
-/** The URL installUrl pulls an entry from (its source folder on the CDN).
+/** The URL installUrl pulls an entry from: the official copy this build lists for the id
+ * (moduleIntegrity.js). A row the build does not list has no install: its address is still
+ * inside the official repo, so installUrl refuses it with words instead of running it.
  * @param {any} entry */
 export function galleryInstallUrl(entry) {
-	return entry?.source ? `${MODULES_BASE}/${entry.source.replace(/^\//, '')}` : '';
+	return officialInstallUrl(entry?.id) || (entry?.id ? `${MODULES_BASE}/unlisted/${encodeURIComponent(String(entry.id))}` : '');
 }
 
 /** true when `a` is a newer dotted version than `b` @param {string} a @param {string} b */

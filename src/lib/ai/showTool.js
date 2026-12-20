@@ -1700,7 +1700,7 @@ export async function gateOfficialModule(id, args, by, run, o = {}) {
 	const deps = await appOfferDeps();
 	const entry = deps.entry(id);
 	const name = String(entry?.name || id);
-	const stepNow = () => aiOfferStep({ listed: !!deps.entry(id), loaded: deps.loaded(id), installed: deps.installed(id), official: deps.official(id), off: deps.off(id), failed: moduleFailed.has(id) });
+	const stepNow = () => aiOfferStep({ listed: !!deps.entry(id), loaded: deps.loaded(id), checked: deps.checked(id), installed: deps.installed(id), official: deps.official(id), off: deps.off(id), failed: moduleFailed.has(id) });
 	const step = stepNow();
 	if (step === 'ready' || step === 'none') return run({});
 	if (step === 'unofficial') return run({ module: W.unofficial(name) });
@@ -1716,7 +1716,8 @@ export async function gateOfficialModule(id, args, by, run, o = {}) {
 		const ok = await deps.install(id, (kind, text, detail) => {
 			if (kind === 'error') why = detail || text;
 		});
-		if (ok && deps.loaded(id)) return run({ loaded: true });
+		// loaded for this call = the running copy passed the official check (its content, never the id or a record's flag)
+		if (ok && deps.loaded(id) && deps.checked(id)) return run({ loaded: true });
 		moduleFailed.add(id);
 		const { mismatchText, mismatchToolText } = await import('../moduleIntegrity.js');
 		deps.toast(why || name + ' could not be loaded');

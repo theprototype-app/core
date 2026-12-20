@@ -12,6 +12,7 @@ vi.mock('../../src/lib/officialOffer.js', async (orig) => ({
 		loaded: () => state.loaded,
 		installed: () => state.installed,
 		official: () => state.official,
+		checked: () => state.loaded && state.checked !== false,
 		off: () => state.off,
 		auto: () => false,
 		confirm: async () => false,
@@ -63,6 +64,9 @@ describe('99 K7: the step for an AI tool (aiOfferStep)', () => {
 	const base = { listed: true, loaded: false, installed: false, official: false, off: false, failed: false };
 	it('loaded = ready; not listed in this build or failed on this page = nothing to do', () => {
 		expect(aiOfferStep({ ...base, loaded: true, off: true })).toBe('ready');
+		// a running copy whose content did not pass the official check is never 'ready' for an AI
+		expect(aiOfferStep({ ...base, loaded: true, checked: false })).toBe('unofficial');
+		expect(aiOfferStep({ ...base, loaded: true, checked: true })).toBe('ready');
 		expect(aiOfferStep({ ...base, listed: false })).toBe('none');
 		expect(aiOfferStep({ ...base, failed: true })).toBe('none');
 	});
@@ -194,6 +198,20 @@ describe('99 K7: the gate (showTool.gateOfficialModule)', () => {
 		await gate({ confirmId: r.confirmId }, 'An AI app', 'connector:u1');
 		expect((await gate({}, 'An AI app', 'connector:u2')).needsConfirm).toBe(true);
 		answerNewestAsk('No');
+	});
+	it('loaded for the call only when the RUNNING copy passed the official check', async () => {
+		// the load ends with a running copy that is not in the checked list: not reported as loaded, not tried again
+		state.checked = false;
+		const r = await gate();
+		answerNewestAsk('Allow once');
+		const done = await gate({ confirmId: r.confirmId });
+		expect(done.loaded).toBeUndefined();
+		expect(done.module).toBe('Mesh booleans could not be loaded.');
+		expect(state.installs).toBe(1);
+		// and a copy that already runs unchecked is never called ready: the AI reads that it is not official
+		expect(await gate()).toEqual({ ok: true, module: 'Mesh booleans is not an official module. Only the person can install it, in Modules.' });
+		expect(state.installs).toBe(1);
+		state.checked = true;
 	});
 	it('a copy that is not official: never asked about, never loaded; the AI reads why', async () => {
 		state.installed = true;

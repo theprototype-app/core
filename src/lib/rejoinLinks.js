@@ -20,6 +20,7 @@
 import { mintSecret, mintNonce, isSecret, answerFor, verifyAnswer, PROOF_MS, EXCHANGE_TYPES } from './rejoinProof.js';
 import { REJOIN_WINDOW_MS } from './rejoin.js';
 import { registerSecretSource, log } from './diagnostics.js';
+import { sendToPeer } from './wire/send.js';
 
 /** how long a returning dial may take, from the dial to the answer (once open, the exchange keeps what is left, at least PROOF_MS) */
 export const RELINK_MS = 30000;
@@ -37,7 +38,7 @@ const HOLD_CAP = 1000;
 /** @param {any} conn @param {any} msg */
 function sendOn(conn, msg) {
 	try {
-		conn?.send?.(msg);
+		sendToPeer(conn, msg);
 	} catch {
 		/* a link that died mid-proof fails by its close */
 	}

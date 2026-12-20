@@ -39,6 +39,8 @@ export function sendToPeer(target, msg, opts) {
 	/** @type {any} */
 	const conn = typeof target === 'string' ? /** @type {any} */ (get(peers))?.connections?.[target] : target;
 	if (!conn || typeof conn.send !== 'function') return false;
+	// counted BEFORE the link's own gates (the rejoin-proof hold, the draft gate) can still drop it: the counters
+	// say what a caller tried to send, which is what the private probe is for; they never under-count
 	if (opts?.counted !== false) {
 		stats.direct++;
 		noteWire('out', msg);

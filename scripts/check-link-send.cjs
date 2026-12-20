@@ -16,9 +16,9 @@ const ROOT = path.resolve(__dirname, '..');
 const SRC = path.join(ROOT, 'src');
 
 const LINK_SEND = [
-	/\b(conn|connection|dataConnection|link|back|other|c)\)?\??\.send\s*\(/,
-	/\bconnections\b[^;\n]*?\]\)?\??\.send\s*\(/,
-	/\b\w*Conn\([^()]*\)\??\.send\s*\(/
+	/\b(conn|connection|dataConnection|dataConn|peerConn|link|back|other|c)\)?\??\.send\s*(\?\.)?\s*\(/,
+	/\bconnections\b[^;\n]*?\]\)?\??\.send\s*(\?\.)?\s*\(/,
+	/\b\w*Conn\([^()]*\)\??\.send\s*(\?\.)?\s*\(/
 ];
 
 /** The only files allowed to call a link's own send, each for a stated reason. */

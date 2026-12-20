@@ -24,6 +24,7 @@ import { objectsGroup, sceneRevision } from '../../stores/sceneStore';
 import { doorParts, windowParts, archParams } from './archGeometry.js';
 import { registerProceduralBehavior, dropProceduralBehavior } from '../animatedImports';
 import { behaviorState } from '../packBehavior';
+import { sendToPeer } from '../wire/send.js';
 
 /** the clip every part animates */
 const CLIP = 'Open';
@@ -202,7 +203,7 @@ export function reconcileArchParts() {
 export function sendArchBehaviorStates(conn) {
 	for (const uuid of registered.keys()) {
 		const state = behaviorState(uuid);
-		if (state?.n) conn?.send?.({ type: 'behavior', uuid, on: state.on, at: state.at, from: state.from, n: state.n });
+		if (state?.n) sendToPeer(conn, { type: 'behavior', uuid, on: state.on, at: state.at, from: state.from, n: state.n });
 	}
 }
 

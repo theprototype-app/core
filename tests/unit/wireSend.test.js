@@ -89,12 +89,15 @@ describe('check-link-send', () => {
 		expect(scan('openConn(r.to)?.send(r.msg);').length).toBe(1);
 		expect(scan('hostConn().send(msg);').length).toBe(1);
 		expect(scan('back.send(m); other.send(m); c.send(m);').length).toBe(1);
+		expect(scan('conn?.send?.(msg);').length).toBe(1);
+		expect(scan('peerConn.send(m);').length).toBe(1);
 		expect(scan('a\nb\nconn.send(x)')[0].line).toBe(3);
 	});
 	it('leaves the broadcast API, other senders and comments alone', () => {
 		expect(scan("$peers.send({ type: 'move' });")).toEqual([]);
 		expect(scan("get(peers).send({ type: 'move' }); peer()?.send(x); this.send(x); host.send(x); deps.send(x); socket.send(t);")).toEqual([]);
 		expect(scan('sendToPeer(conn, msg);')).toEqual([]);
+		expect(scan('peer?.send?.(m); p?.send?.(m); link()?.send?.(m);')).toEqual([]);
 		expect(scan('// conn.send(x)\n\t * conn.send(x)')).toEqual([]);
 		expect(scan('const rawSend = conn.send.bind(conn);\nconn.send = (d) => rawSend(d);')).toEqual([]);
 	});

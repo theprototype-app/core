@@ -247,8 +247,8 @@ async function placeCard(o) {
 	group.add(mesh);
 	recordObjectPresence('create', mesh);
 	/** @type {any} */
-	const link = get(peers);
-	link?.send?.({ type: 'object', element: mesh.toJSON() });
+	const peer = get(peers);
+	peer?.send?.({ type: 'object', element: mesh.toJSON() });
 	pokeScene();
 	const cards = await import('./imageCards.js');
 	await cards.startImageCards();

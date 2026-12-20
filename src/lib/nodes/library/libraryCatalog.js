@@ -3,9 +3,9 @@
 // newer version and run the module's `upgrade` steps). Pure: it reads the app's own module texts
 // (nativeTable: every text the app ships is there, with its parity-tested native side) and plans
 // data; libraryEdit.js applies a plan as one undoable, synced scene edit. Nothing here is automatic.
-import { parseNodeModule } from './nodeModule.js';
+import { parseNodeModule, canonical, stampLibrary } from './nodeModule.js';
 import { nativeEntries } from './nativeTable.js';
-import { isInstance } from './libraryState.js';
+import { isInstance, hashOf } from './libraryState.js';
 import { verifyEntry } from './nodeLibrary.js';
 
 /** @param {string} v `1.2.3` @returns {number[]} */
@@ -61,10 +61,12 @@ export function libraryCatalog() {
 	return items;
 }
 
-/** One shipped module by library id (`std/math`, or `std/math@1.0.0` for that exact version).
+/** One shipped module by library id (`std/math`, or `std/math@1.0.0` for that exact version); a `mine/` id is one of
+ * the person's My nodes (LIB-04), from the rows the account last listed.
  * @param {string} id @returns {LibraryItem | null} */
 export function libraryItem(id) {
 	const { lib, version } = splitUse(String(id ?? '').trim());
+	if (lib.startsWith(MINE_PREFIX)) return (version ? mineRows.find((i) => i.use === lib + '@' + version) : mineCatalog().find((i) => i.lib === lib)) ?? null;
 	if (!version) return libraryCatalog().find((i) => i.lib === lib) ?? null;
 	const e = nativeEntries().find((x) => x.use === lib + '@' + version);
 	return e ? itemOf(e.use, e.code, e.hash) : null;
@@ -84,6 +86,8 @@ export function planImport(item, sceneLibrary) {
 	if (Object.hasOwn(sceneLibrary ?? {}, item.use)) {
 		const have = sceneLibrary[item.use];
 		if (verifyEntry(item.use, have) !== 'ok') return { ok: false, error: `This scene holds a copy of ${item.use} that cannot be read, so ${item.name} was not added.` };
+		// LIB-04: two people's My nodes can share a name and a version; the scene's copy is not swapped for yours
+		if (item.lib.startsWith(MINE_PREFIX) && have.hash !== item.hash) return { ok: false, error: `This scene already holds a different ${item.use}, so ${item.name} was not added.` };
 		hash = have.hash;
 		entry = {};
 	}
@@ -103,7 +107,7 @@ export function planImport(item, sceneLibrary) {
 export function libraryUpdates(nodes, catalog = libraryCatalog()) {
 	/** @type {Map<string, number>} */
 	const used = new Map();
-	for (const n of nodes) if (isInstance(n)) used.set(n.data.use, (used.get(n.data.use) ?? 0) + 1);
+	for (const n of nodes) if (isInstance(n) && updatable(n)) used.set(n.data.use, (used.get(n.data.use) ?? 0) + 1);
 	const out = [];
 	for (const [use, count] of [...used].sort()) {
 		const { lib, version } = splitUse(use);
@@ -170,7 +174,7 @@ export function planLibraryUpdate(graphs, sceneLibrary, opts = {}, catalog = lib
 	const shapes = new Map();
 	for (const [graphId, g] of Object.entries(graphs ?? {})) {
 		for (const n of Array.isArray(g?.nodes) ? g.nodes : []) {
-			if (!isInstance(n) || (only && !only.has(n.id))) continue;
+			if (!isInstance(n) || (only && !only.has(n.id)) || !updatable(n)) continue;
 			const { lib, version } = splitUse(n.data.use);
 			if (opts.lib && opts.lib !== lib) continue;
 			const to = catalog.find((i) => i.lib === lib);
@@ -178,6 +182,7 @@ export function planLibraryUpdate(graphs, sceneLibrary, opts = {}, catalog = lib
 			// the scene's own copy of the target wins when it holds one that verifies (see planImport)
 			const have = Object.hasOwn(sceneLibrary ?? {}, to.use) ? sceneLibrary[to.use] : null;
 			if (have && verifyEntry(to.use, have) !== 'ok') continue;
+			if (have && lib.startsWith(MINE_PREFIX) && have.hash !== to.hash) continue; // LIB-04: another person's node of that name
 			if (!have) entry[to.use] = { code: to.code, hash: to.hash };
 			if (!shapes.has(n.data.use)) {
 				const old = sceneLibrary?.[n.data.use];
@@ -194,4 +199,90 @@ export function planLibraryUpdate(graphs, sceneLibrary, opts = {}, catalog = lib
 		}
 	}
 	return { entry, items, moved: [...moved.values()] };
+}
+
+// LIB-04: "My nodes", the person's own modules kept in their account. The cloud plugin's provider lists the rows; each
+// row is read here as a scene's entry is: its text must parse as one node({...}) under `mine/<name>@<version>`, and the
+// stamp is worked out here (a row's own hash is never trusted). Nothing here reaches the network.
+export const MINE_PREFIX = 'mine/';
+const MAX_MINE = 500;
+const MAX_MINE_CODE = 100_000;
+const MAX_MINE_BYTES = 5_000_000;
+/** @type {Map<string, LibraryItem | null>} one read per text: a list is read again on every save and every AI read */
+const mineRead = new Map();
+/** @type {(LibraryItem & { source: 'mine' })[]} every version the account listed */
+let mineRows = [];
+
+/** Take the rows the account listed (the provider's `list()`); a row that does not read is left out.
+ * @param {any} rows @returns {(LibraryItem & { source: 'mine' })[]} the palette's list (see mineCatalog) */
+export function setMineRows(rows) {
+	/** @type {(LibraryItem & { source: 'mine' })[]} */
+	const out = [];
+	let bytes = 0;
+	for (const r of Array.isArray(rows) ? rows.slice(0, MAX_MINE) : []) {
+		if (!r || typeof r.code !== 'string' || r.code.length > MAX_MINE_CODE) continue;
+		if ((bytes += r.code.length) > MAX_MINE_BYTES) break;
+		let item = mineRead.get(r.code);
+		if (item === undefined) {
+			const code = canonical(r.code);
+			const p = parseNodeModule(code);
+			item = p.ok && !p.problems.length && p.lib?.startsWith(MINE_PREFIX) ? itemOf(p.lib + '@' + p.version, code, hashOf(code)) : null;
+			if (mineRead.size > 1000) mineRead.clear();
+			mineRead.set(r.code, item);
+		}
+		if (!item || (r.lib !== undefined && r.lib !== item.lib) || (r.version !== undefined && r.version !== item.version)) continue;
+		if (!out.some((o) => o.use === item.use)) out.push({ ...item, source: 'mine' });
+	}
+	mineRows = out;
+	return mineCatalog();
+}
+
+/** May this instance be moved to a newer version? A `mine/` pin only when it is one of the person's own saved texts:
+ * another person's node of the same name is never re-pinned onto yours. @param {any} n */
+function updatable(n) {
+	if (!String(n.data.use).startsWith(MINE_PREFIX)) return true;
+	return mineRows.some((r) => r.use === n.data.use && r.hash === n.data.hash);
+}
+
+/** The person's My nodes, the NEWEST version of each, by name ([] when nobody is signed in or nothing is saved).
+ * @returns {(LibraryItem & { source: 'mine' })[]} */
+export function mineCatalog() {
+	/** @type {Map<string, LibraryItem & { source: 'mine' }>} */
+	const newest = new Map();
+	for (const item of mineRows) {
+		const have = newest.get(item.lib);
+		if (!have || compareVersions(have.version, item.version) < 0) newest.set(item.lib, item);
+	}
+	return [...newest.values()].sort((a, b) => a.name.localeCompare(b.name) || a.lib.localeCompare(b.lib));
+}
+
+/** `Rolling Door` -> `door`-like id part: lower case letters, digits and dashes, starting with a letter @param {string} name */
+export function mineSlug(name) {
+	const s = String(name ?? '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
+	return !s ? 'node' : /^[a-z]/.test(s) ? s : 'n-' + s;
+}
+
+/**
+ * SAVE, planned: a scene's own node({...}) text as the next version of one of My nodes. Its id is `mine/<slug of its
+ * name>`, or the `mine/` id the text already names; the version is 1.0.0, or the patch after the newest the account
+ * holds. `same` = the newest saved version is this exact text (nothing to save).
+ * @param {string} code @returns {{ ok: true, lib: string, version: string, name: string, code: string, hash: string, same: boolean } | { ok: false, error: string }}
+ */
+export function planMineSave(code) {
+	const text = canonical(String(code ?? ''));
+	if (text.length > MAX_MINE_CODE) return { ok: false, error: 'This node is too long to save to My nodes (100 KB at most).' };
+	const p = parseNodeModule(text);
+	if (!p.ok || p.problems.length) return { ok: false, error: 'Only a node written as node({...}) that reads without errors can be saved to My nodes.' };
+	if (p.lib && !p.lib.startsWith(MINE_PREFIX)) return { ok: false, error: `${p.lib} is a library node: it is not yours to save.` };
+	const lib = p.lib ?? MINE_PREFIX + mineSlug(p.name ?? 'node');
+	const newest = mineCatalog().find((i) => i.lib === lib) ?? null;
+	if (newest) {
+		const again = stampLibrary(text, lib, newest.version);
+		if (again.ok && again.code === newest.code) return { ok: true, lib, version: newest.version, name: newest.name, code: newest.code, hash: newest.hash, same: true };
+	}
+	const v = newest ? newest.version.split('.').map(Number) : null;
+	const version = v ? `${v[0]}.${v[1]}.${v[2] + 1}` : '1.0.0';
+	const stamped = stampLibrary(text, lib, version);
+	if (!stamped.ok) return { ok: false, error: stamped.reason };
+	return { ok: true, lib, version, name: p.name || lib.slice(MINE_PREFIX.length), code: stamped.code, hash: hashOf(stamped.code), same: false };
 }

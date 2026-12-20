@@ -33,7 +33,7 @@ describe('NODE-08: create_flow_nodes reads text only', () => {
 		expect(Object.keys(tool.parameters.properties)).toEqual(['graph', 'text']);
 		expect(tool.parameters.required).toEqual(['graph', 'text']);
 		expect(tool.brief + tool.description).not.toMatch(/nodes\/edges|edges arrays|toHandle|fromHandle|OMIT edges/);
-		expect(Object.keys(flowCatalog.find((t) => t.name === 'describe_node_types').parameters.properties)).toEqual(['types', 'group', 'search']);
+		expect(Object.keys(flowCatalog.find((t) => t.name === 'describe_node_types').parameters.properties)).toEqual(['types', 'group', 'search', 'source']);
 	});
 	it('a call that still sends the arrays is told the text form, by field', () => {
 		expect(flow.arraysGone({ graph: 'scene', text: 'c = onclick' })).toBeNull();

@@ -40,7 +40,7 @@ import { safeStorage, storageIsolated } from './safeStorage'; // 61 G3: storageI
 import { setLockMode, lockMode } from './lockMode'; // 80a K15
 // v3.1 (roadmap 29 G-3): the hosted-AI preset seam. Both provider modules are LEAVES
 // (svelte/store + safeStorage), so a static edge from here closes nothing.
-import { meshJobStatus, onExportBuilt, onTemplateOpen, onFunnelEvent, onPlayStats, setSceneHeart, problemReporter, setWhatsNewCloud, setConnectBadge, setPeerMenuItems, setConnectorProvider, connectorSignInSlot, setRoomAccess } from './cloudHooks';
+import { meshJobStatus, onExportBuilt, onTemplateOpen, onFunnelEvent, onPlayStats, setSceneHeart, problemReporter, setWhatsNewCloud, setConnectBadge, setPeerMenuItems, setConnectorProvider, connectorSignInSlot, setRoomAccess, setMyNodesProvider } from './cloudHooks';
 // 36-community (C4): a leaf (svelte/store only) — safe as a static edge
 import { gameIdentity, ensureGameId, forkGameId } from './gameIdentity.js';
 import { exportMode } from './export/exportBoot.js';
@@ -736,6 +736,8 @@ export function makeCloudApi() {
 		 *  revokeAll(), account()}` (see cloudHooks.connectorProvider) or null. Core shows Connect Claude
 		 *  and Settings ▸ Account ▸ Connected apps only while one is installed. Probe with typeof. */
 		setConnectorProvider: (/** @type {any} */ provider) => setConnectorProvider(provider),
+		/** LIB-04: the person's My nodes (list + save a new version; null on sign-out). See cloudHooks.myNodesProvider. */
+		setMyNodesProvider: (/** @type {any} */ provider) => setMyNodesProvider(provider),
 		/** 86-fix N1: a `(el) => cleanup` "Sign in to connect" for the AI window's welcome while the connector is
 		 *  built in and nobody is signed in; null removes it. Probe with typeof. */
 		mountConnectorSignIn: (/** @type {any} */ mountFn) => connectorSignInSlot.set(typeof mountFn === 'function' ? mountFn : null),

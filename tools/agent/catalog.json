@@ -114,6 +114,12 @@
 			}
 		},
 		"ui_tree": "ask once",
+		"update_flow_nodes": {
+			"default": "free",
+			"cases": {
+				"save_to_my_nodes: keep a node in the person's My nodes": "prepare only"
+			}
+		},
 		"update_objects": {
 			"default": "free",
 			"cases": {
@@ -8993,6 +8999,21 @@
 							"type": "string"
 						},
 						"description": "group ids to dissolve (the nodes stay where they are)"
+					},
+					"save_to_my_nodes": {
+						"type": "object",
+						"description": "offer to keep a node({...}) node you wrote in the person's My nodes (their account), for any scene: {id} puts a card on their screen and only their Save keeps it; {confirmId, wait} (up to 60 s) reads their answer. Offer it for a node that is useful again, never on your own for every node. Alone in the call",
+						"properties": {
+							"id": {
+								"type": "string"
+							},
+							"confirmId": {
+								"type": "string"
+							},
+							"wait": {
+								"type": "number"
+							}
+						}
 					}
 				},
 				"required": [
@@ -9027,6 +9048,13 @@
 					"search": {
 						"type": "string",
 						"description": "words to find a node by, e.g. \"clamp\" or \"random number\"; a library result carries `library` and is created by its type (\"std/math\")"
+					},
+					"source": {
+						"type": "string",
+						"enum": [
+							"mine"
+						],
+						"description": "\"mine\" = the person's My nodes (nodes they kept in their account; with search, the best matches). Their type (\"mine/door\") places them like a library node"
 					}
 				}
 			},
@@ -13433,6 +13461,21 @@
 							"type": "string"
 						},
 						"description": "group ids to dissolve (the nodes stay where they are)"
+					},
+					"save_to_my_nodes": {
+						"type": "object",
+						"description": "offer to keep a node({...}) node you wrote in the person's My nodes (their account), for any scene: {id} puts a card on their screen and only their Save keeps it; {confirmId, wait} (up to 60 s) reads their answer. Offer it for a node that is useful again, never on your own for every node. Alone in the call",
+						"properties": {
+							"id": {
+								"type": "string"
+							},
+							"confirmId": {
+								"type": "string"
+							},
+							"wait": {
+								"type": "number"
+							}
+						}
 					}
 				},
 				"required": [
@@ -17506,6 +17549,14 @@
 						"ungroup": {
 							"type": "array",
 							"description": "group ids to dissolve (the nodes stay where they are)"
+						},
+						"save_to_my_nodes": {
+							"description": "offer to keep a node({...}) node you wrote in the person's My nodes (their account), for any scene: {id} puts a card on their screen and only their Save keeps it; {confirmId, wait} (up to 60 s) reads their answer. Offer it for a node that is useful again, never on your own for every node. Alone in the call",
+							"properties": {
+								"id": {},
+								"confirmId": {},
+								"wait": {}
+							}
 						}
 					},
 					"required": [
@@ -17535,6 +17586,12 @@
 						},
 						"search": {
 							"description": "words to find a node by, e.g. \"clamp\" or \"random number\"…"
+						},
+						"source": {
+							"enum": [
+								"mine"
+							],
+							"description": "\"mine\" = the person's My nodes (nodes they kept in their account; with search, the best matches). …"
 						}
 					}
 				},

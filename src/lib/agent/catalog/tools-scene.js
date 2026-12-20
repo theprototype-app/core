@@ -419,6 +419,7 @@ export default [
 								description: 'put it on the layer with this NAME (made when new; Configure Scene > Layers hides and locks layers), or null for no layer'
 							},
 							makeReal: { type: 'boolean', description: 'true = turn the object\'s array copies into ordinary objects (one undo); the result lists their uuids' },
+							spread: { type: 'number', description: 'a group: move its parts apart (2 = twice as far from their centre, an exploded view) or in (0.5); 0.1-10, one undo' },
 							tags: {
 								type: 'array',
 								items: { type: 'string' },

@@ -1,6 +1,6 @@
 // @ts-nocheck — plain descriptors
 import { describe, it, expect } from 'vitest';
-import { similarKey, matchesSimilar, renamePlan, randomisePlan, seeded } from '../../src/lib/tidyCore.js';
+import { similarKey, matchesSimilar, renamePlan, randomisePlan, seeded, spreadPlan, SPREAD_MAX } from '../../src/lib/tidyCore.js';
 import { normalizeLayers, lockedLayerIds, LAYERS_MAX } from '../../src/lib/layersCore.js';
 import { pickStack } from '../../src/lib/selectThrough.js';
 
@@ -83,5 +83,29 @@ describe('layers', () => {
 		expect(stack.map((e) => e.uuid)).toEqual(['b']);
 		// nothing but the locked object under the click: nothing to select (primaryIndex never falls back to it)
 		expect(pickStack([hits[0]], top, { ...pass, lockedLayers: new Set(['a']) })).toEqual([]);
+	});
+});
+
+describe('spreadPlan (card-maker-tools: exploded view)', () => {
+	const centres = [[0, 0, 0], [2, 0, 0], [1, 3, 0]];
+	it('doubles each distance from the common centre and keeps the centre', () => {
+		const d = spreadPlan(centres, 2);
+		const after = centres.map((c, i) => c.map((v, k) => v + d[i][k]));
+		expect(after).toEqual([[-1, -1, 0], [3, -1, 0], [1, 5, 0]]);
+		const mid = [0, 1, 2].map((k) => after.reduce((s, c) => s + c[k], 0) / 3);
+		expect(mid).toEqual([1, 1, 0]);
+	});
+	it('a pull in by 1/f undoes a spread by f', () => {
+		const d = spreadPlan(centres, 4);
+		const out = centres.map((c, i) => c.map((v, k) => v + d[i][k]));
+		const back = spreadPlan(out, 1 / 4);
+		const again = out.map((c, i) => c.map((v, k) => Math.round((v + back[i][k]) * 1e5) / 1e5));
+		expect(again).toEqual(centres);
+	});
+	it('1, junk and empty input move nothing; the factor is clamped', () => {
+		expect(spreadPlan(centres, 1).flat().every((v) => v === 0)).toBe(true);
+		expect(spreadPlan(centres, /** @type {any} */ ('x')).flat().every((v) => v === 0)).toBe(true);
+		expect(spreadPlan([], 2)).toEqual([]);
+		expect(spreadPlan([[0, 0, 0], [2, 0, 0]], 1000)[1][0]).toBe(SPREAD_MAX - 1);
 	});
 });

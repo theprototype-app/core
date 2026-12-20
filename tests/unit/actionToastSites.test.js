@@ -65,7 +65,7 @@ const SITES = {
 	// 81 X3: a 2:1 picture asks sky or picture (the person drops it)
 	'src/lib/explorerImagePlane.js': { person: 1 },
 	'src/lib/faceEditState.js': { person: 1 },
-	'src/lib/fileHandler.svelte.js': { person: 1 },
+	'src/lib/fileHandler.svelte.js': { person: 2 }, // gaps-play-3: a failed save to file says so, with Try again
 	'src/lib/film/filmMode.js': { person: 1 },
 	'src/lib/film/filmPresence.js': { person: 1 },
 	'src/lib/flowRuntime.js': { person: 1 },

@@ -1,6 +1,6 @@
 // D7 (roadmap 13): the VR mesh-edit caps are raised (face 300->1000 tris, then to 2500 by
 // ce9056fa R2-R5 'three ceilings get measured';
-// vertex 500->800) so the default sphere (960 tris / 561 verts) edits out of
+// vertex 500->800; K9 measured on a Quest 3: face 5000, vertex 1600) so the default sphere (960 tris / 561 verts) edits out of
 // the box, AND both limits are user-editable Settings rows (localStorage).
 // Over-limit attempts warn with a toast that deep-links to Settings > VR;
 // a Group blocking mesh edit says "Ungroup first".
@@ -77,8 +77,8 @@ h.run(async () => {
 		const groupToast = lastToast();
 
 		// restore defaults for later suites
-		s.faceEdit.vrFaceCap.set(2500); // the default (VR_FACE_CAP, faceEditState.js)
-		s.meshEdit.vrVertexCap.set(800);
+		s.faceEdit.vrFaceCap.set(s.faceEdit.VR_FACE_CAP); // the default (faceEditState.js)
+		s.meshEdit.vrVertexCap.set(s.meshEdit.VR_VERTEX_CAP);
 
 		return {
 			defaults,
@@ -95,8 +95,8 @@ h.run(async () => {
 	});
 
 	h.check(
-		res.defaults.faceCap === 2500 && res.defaults.vertexCap === 800,
-		`default caps raised to 2500 tris (ce9056fa) / 800 verts (${res.defaults.faceCap}/${res.defaults.vertexCap})`
+		res.defaults.faceCap === 5000 && res.defaults.vertexCap === 1600,
+		`default caps raised to 5000 tris / 1600 verts (K9, Quest 3) (${res.defaults.faceCap}/${res.defaults.vertexCap})`
 	);
 	h.check(
 		res.defaults.tris === 960 &&

@@ -84,7 +84,7 @@ export default {
 			full: 'paint_by_rule',
 			title: 'Paint an object by a rule',
 			marks: { destructive: true },
-			actionBrief: 'Paint a whole object by a rule on its paint layer: edges (worn paint, rust on outer edges), cavity (dirt in inner corners), top (snow or dust on up-facing faces). One undo step.',
+			actionBrief: 'Paint a whole object by a rule on its paint layer: edges (worn paint, rust), cavity (dirt in inner corners), top (snow or dust on up-facing faces). One undo step.',
 			description: 'Paint one object by a rule, on the same paint layer a brush paints (Paint in the UV editor): rule edges = near its outer sharp edges (worn paint, rust, chipped corners), cavity = near its inner sharp edges (dirt, grime, moss in corners), top = faces that look up (snow, dust, moss on top). A mesh with clean UVs gets a painted map (the colour map, or roughness / metalness / emissive with channel), one without gets vertex colours (colour only). width = how far from the edge in metres (default 0.05); angle = how sharp an edge must be in degrees (default 30; lower finds softer edges), or for top how far from straight up a face may turn; hardness 0 fades out softly, 1 is a hard border (default 0.3). Only edges inside this one mesh count (not where it touches another object). A shared material: shared true paints every object that wears it, otherwise this object gets its own copy first. One undo step; the answer says how much was painted, or why nothing was.',
 			parameters: {
 				type: 'object',

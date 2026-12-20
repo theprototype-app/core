@@ -16359,7 +16359,7 @@
 								"object",
 								"rule"
 							],
-							"description": "Paint a whole object by a rule on its paint layer: edges (worn paint, rust on outer edges), cavity (dirt in inner corners), top (snow or dust on up-facing faces). One undo step."
+							"description": "Paint a whole object by a rule on its paint layer: edges (worn paint, rust), cavity (dirt in inner corners), top (snow or dust on up-facing faces). One undo step."
 						},
 						"list_materials": {
 							"type": "object",

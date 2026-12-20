@@ -1284,6 +1284,15 @@ async function updateOne(spec) {
 			else made = arr.makeArrayReal(uuid);
 		}
 	}
+	// card-maker-tools: spread a group's parts out (an exploded view) or pull them in, the Inspector's Tidy write path
+	/** @type {number | null} */
+	let spreadMoved = null;
+	if (spec.spread !== undefined) {
+		const f = Number(spec.spread);
+		if (!Number.isFinite(f) || f < 0.1 || f > 10) errors.push('spread: a factor from 0.1 to 10 (2 = each part twice as far from the centre, 0.5 = half way in)');
+		else if (object.type !== 'Group' || object.children.length < 2) errors.push('spread: works on a group with two or more parts');
+		else spreadMoved = (await import('../tidyActions.js')).spread([uuid], f);
+	}
 	// 102b-flows: the object's tags (what an Object Selector set to pick: tag finds); [] clears them
 	if (spec.tags !== undefined) {
 		if (Array.isArray(spec.tags) && spec.tags.every((/** @type {any} */ t) => typeof t === 'string')) setObjectTags(uuid, spec.tags);
@@ -1313,7 +1322,7 @@ async function updateOne(spec) {
 		applyAiTransform(object, was);
 		return { uuid, ok: false, errors: [...errors, clash + ' (it was put back)'] };
 	}
-	const extra = { ...(place.placed ? { placed: place.placed } : {}), ...(unitsOf.units ? { units: unitsOf.units } : {}), ...(made ? { made } : {}), ...(setNow && Object.keys(setNow).length ? { set: setNow } : {}), ...setExtra };
+	const extra = { ...(place.placed ? { placed: place.placed } : {}), ...(unitsOf.units ? { units: unitsOf.units } : {}), ...(made ? { made } : {}), ...(spreadMoved !== null ? { spread: spreadMoved } : {}), ...(setNow && Object.keys(setNow).length ? { set: setNow } : {}), ...setExtra };
 	if (unknown) Object.assign(extra, { ignored: unknown.note });
 	const degWarn = degreesWarning(spec.rotation); // 110-defects (5): applied, and said
 	if (degWarn) Object.assign(extra, { warning: degWarn });

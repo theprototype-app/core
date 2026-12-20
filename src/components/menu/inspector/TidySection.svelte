@@ -11,7 +11,7 @@
 	import { selectedObjects, sceneRevision, objectsGroup } from '../../../stores/sceneStore';
 	import { normalizeLayers } from '$lib/layersCore.js';
 	import { renamePlan } from '$lib/tidyCore.js';
-	import { addLayer, setObjectsLayer, selectSimilar, renameMany, randomise } from '$lib/tidyActions.js';
+	import { addLayer, setObjectsLayer, selectSimilar, renameMany, randomise, spread } from '$lib/tidyActions.js';
 
 	const sel = $derived(/** @type {string[]} */ ($selectedObjects ?? []));
 	const multi = $derived(sel.length > 1);
@@ -57,9 +57,18 @@
 	let offset = $state([0, 0, 0]);
 	let seed = $state(1);
 	const AXES = ['X', 'Y', 'Z'];
+
+	// card-maker-tools: Spread out (an exploded view) / Pull in, for a group's parts or a multi-selection
+	const canSpread = $derived.by(() => {
+		void $sceneRevision;
+		if (multi) return true;
+		const o = /** @type {any} */ ($objectsGroup)?.getObjectByProperty('uuid', sel[0]);
+		return o?.type === 'Group' && o.children.length > 1;
+	});
+	let spreadBy = $state(1.5);
 </script>
 
-<Section variant="panel" label="Tidy" aliases={['Layer', 'Select similar', 'Rename many', 'Randomise', 'Randomize']}>
+<Section variant="panel" label="Tidy" aliases={['Layer', 'Select similar', 'Rename many', 'Randomise', 'Randomize', 'Spread out', 'Exploded view', 'Explode', 'Pull in']}>
 	<div id="tidy-section" class="flex flex-col gap-1">
 		<PropRow label="Layer" valueBox={false}>
 			{#snippet control()}
@@ -99,6 +108,13 @@
 			<div class="flex justify-end gap-1">
 				<UiButton id="tidy-rand-seed-next" size="sm" variant="ghost" text="New seed" title="Try another random result" onclick={() => (seed = Math.floor(Math.random() * 99999))} />
 				<UiButton id="tidy-randomise" size="sm" variant="outline" icon="sparkles" text="Randomise" title="Turn, size and move each object within the ranges (one undo)" onclick={() => randomise(sel, { rot, scale: [scaleMin, scaleMax], offset, seed })} />
+			</div>
+		{/if}
+		{#if canSpread}
+			<DragRow id="tidy-spread-by" label="Spread by" title="How many times further from the common centre each part goes (Pull in brings them back by the same amount)" value={spreadBy} min={1.05} max={10} step={0.05} decimals={2} onchange={(v) => (spreadBy = v)} />
+			<div class="flex justify-end gap-1">
+				<UiButton id="tidy-pull-in" size="sm" variant="ghost" text="Pull in" title="Move the parts closer to their common centre (one undo)" onclick={() => spread(sel, 1 / spreadBy)} />
+				<UiButton id="tidy-spread" size="sm" variant="outline" icon="maximize-2" text="Spread out" title={multi ? 'Move the selected objects apart from their common centre, an exploded view (one undo)' : "Move the group's parts apart from their common centre, an exploded view (one undo)"} onclick={() => spread(sel, spreadBy)} />
 			</div>
 		{/if}
 	</div>

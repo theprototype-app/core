@@ -1,4 +1,5 @@
 import { get } from 'svelte/store';
+import * as THREE from 'three';
 import { objectsGroup, selectedObjects, pokeScene } from '../stores/sceneStore';
 import { peers, showToast } from '../stores/appStore';
 import { recordEntry, recordTransformSet, beginHistoryBatch, endHistoryBatch, historyBatchOpen, registerHistoryKind } from './history';
@@ -7,7 +8,7 @@ import { applySelectionSet, renameObject } from './objectActions';
 import { canEditObject } from './objectPermissions';
 import { scenePhysicsState_, setScenePhysics } from './scenePhysics';
 import { normalizeLayers, LAYER_COLORS, LAYERS_MAX } from './layersCore.js';
-import { similarKey, matchesSimilar, renamePlan, randomisePlan } from './tidyCore.js';
+import { similarKey, matchesSimilar, renamePlan, randomisePlan, spreadPlan } from './tidyCore.js';
 import { linkOf } from './prefabSync';
 import { materialIdOf } from './materialSharing';
 import { carrierKindOf } from './proxyCarrier.js'; // 102-int-2
@@ -248,5 +249,67 @@ export function randomise(uuids, opts) {
 	if (peer) withWireBatch(() => items.forEach((it) => peer.send({ type: 'move', uuid: it.uuid, pos: it.after.pos, rot: it.after.rot, scale: it.after.scale })));
 	pokeScene();
 	showToast(`Randomised ${items.length} object${items.length === 1 ? '' : 's'} (one undo)${held ? `; ${held} held by someone else stayed put` : ''}`);
+	return items.length;
+}
+
+// ---- spread out / pull in (card-maker-tools: exploded view) ---------------------------------------
+
+/**
+ * The parts a spread moves: one selected group = its children (the same parts Ungroup moves), else the
+ * selected objects themselves, minus any whose ancestor is also in the set (it moves with that one).
+ * @param {string[]} uuids @returns {any[]}
+ */
+export function spreadParts(uuids) {
+	const objects = uuids.map(objectOf).filter(Boolean);
+	if (objects.length === 1) {
+		const g = objects[0];
+		return g.type === 'Group' ? g.children.filter((/** @type {any} */ c) => c.isObject3D && canEditObject(c)) : [];
+	}
+	const set = new Set(objects);
+	return objects.filter((o) => {
+		for (let p = o.parent; p; p = p.parent) if (set.has(p)) return false;
+		return canEditObject(o);
+	});
+}
+
+/**
+ * Spread the parts out (factor > 1, an exploded view) or pull them in (factor < 1) about their common
+ * centre: each part's distance from it is multiplied by `factor` (clamped 0.1-10). Moves only, ONE undo
+ * and ONE envelope, like Randomise. Returns how many parts moved.
+ * @param {string[]} uuids @param {number} factor
+ */
+export function spread(uuids, factor) {
+	const parts = spreadParts(uuids);
+	if (parts.length < 2) {
+		showToast('Spread: select a group, or two or more objects');
+		return 0;
+	}
+	const box = new THREE.Box3();
+	const centres = parts.map((o) => {
+		o.updateMatrixWorld(true);
+		box.setFromObject(o);
+		return (box.isEmpty() ? o.getWorldPosition(new THREE.Vector3()) : box.getCenter(new THREE.Vector3())).toArray();
+	});
+	const moves = spreadPlan(centres, factor);
+	/** @type {{uuid: string, before: any, after: any}[]} */
+	const items = [];
+	const w = new THREE.Vector3();
+	parts.forEach((o, i) => {
+		const d = moves[i];
+		if (!d[0] && !d[1] && !d[2]) return;
+		const before = { pos: o.position.toArray(), rot: o.rotation.toArray(), scale: o.scale.toArray() };
+		o.getWorldPosition(w).add(new THREE.Vector3(d[0], d[1], d[2]));
+		if (o.parent) o.parent.worldToLocal(w);
+		o.position.copy(w);
+		o.updateMatrixWorld(true);
+		items.push({ uuid: o.uuid, before, after: { pos: o.position.toArray(), rot: o.rotation.toArray(), scale: o.scale.toArray() } });
+	});
+	if (!items.length) return 0;
+	recordTransformSet(items);
+	/** @type {any} */
+	const peer = get(peers);
+	if (peer) withWireBatch(() => items.forEach((it) => peer.send({ type: 'move', uuid: it.uuid, pos: it.after.pos, rot: it.after.rot, scale: it.after.scale })));
+	pokeScene();
+	showToast(`${factor >= 1 ? 'Spread out' : 'Pulled in'} ${items.length} part${items.length === 1 ? '' : 's'} (one undo)`);
 	return items.length;
 }

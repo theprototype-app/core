@@ -1,1 +1,0 @@
-- Nodes: the Triggers, Input and Character families now hold their own runtime halves (which event fires a click, grab or key source, the Character actions, Random's reroll, and what a Slider, Color Picker or Switcher does to the object it drives). Scenes behave exactly as before.

@@ -1,1 +1,0 @@
-- **Play and game-press answers are saved when you press**: when your AI app asks to start and stop Play or to press game buttons, "Always" and "No" are now kept the moment you press them, not when the app comes back for the answer. An "Always" shows in Settings, Privacy right away, and a Revoke after it stays a revoke. A "No" holds for the session even if the app never reads it.

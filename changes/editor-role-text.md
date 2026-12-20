@@ -1,1 +1,0 @@
-- **The Editor role says what it covers**: where you give someone the Editor role (the role list, a connection request, an Edit invite) it now reads "Editors can use any file the scene can reference."

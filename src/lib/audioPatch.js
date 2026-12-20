@@ -1,9 +1,8 @@
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
-import { sessionNow } from './sessionClock'; // 25-E: stamps another peer compares
 import { writable, get } from 'svelte/store';
 import { globalScene, objectsGroup } from '../stores/sceneStore';
-import { peers } from '../stores/appStore';
+import { createSingletonSync, nextStamp } from './singletonSync.js'; // NET-08
 // The 'patch' history kind. A static import for the same reason scenePost's and
 // musicClock's are: history's own subtree never reaches this module.
 import { registerHistoryKind, recordEntry } from './history';
@@ -120,7 +119,7 @@ let applyingHistory = false;
 function commit(fn, opts = {}) {
 	const before = get(patch);
 	const next = normalizePatch(fn(before));
-	next.changedAt = Math.max(sessionNow(), (before.changedAt || 0) + 1);
+	next.changedAt = nextStamp(before.changedAt || 0);
 	patch.set(next);
 	if (opts.record !== false && !applyingHistory) recordPatchEntry(before, next);
 	broadcastPatch();
@@ -244,21 +243,21 @@ export function copyCablesWithin(uuidMap) {
 // ---- replication ------------------------------------------------------------------
 
 /** Handshake payload (singleton push, like scenePhysicsState / transportState). */
+const patchSync = createSingletonSync({ type: 'patch', state: () => get(patch), equalWins: true });
+
 export function patchState() {
-	return { type: 'patch', ...get(patch) };
+	return patchSync.message();
 }
 
 export function broadcastPatch() {
-	/** @type {any} */
-	const peer = get(peers);
-	if (peer) peer.send(patchState());
+	patchSync.broadcast();
 }
 
 /** Remote/handshake apply: newest wins; only a STRICTLY older document is refused
  * (an equal stamp arrived later on the ordered channel). @param {any} data */
 export function applyRemotePatch(data) {
 	const incoming = normalizePatch(data);
-	if (incoming.changedAt < (get(patch).changedAt || 0)) return false;
+	if (!patchSync.newer(incoming.changedAt, get(patch).changedAt || 0)) return false;
 	patch.set(incoming);
 	return true;
 }
@@ -294,7 +293,7 @@ export function patchSnapshot(opts = {}) {
  */
 export function patchRestore(payload, replicate = false) {
 	const next = normalizePatch(payload);
-	next.changedAt = Math.max(sessionNow(), (get(patch).changedAt || 0) + 1);
+	next.changedAt = nextStamp(get(patch).changedAt || 0);
 	patch.set(next);
 	if (replicate) broadcastPatch();
 	return next;

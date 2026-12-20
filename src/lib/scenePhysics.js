@@ -1,6 +1,7 @@
 import { writable, derived, get } from 'svelte/store';
 import { normalizeLayers } from './layersCore.js';
 import { sessionNow } from './sessionClock'; // 25-E: stamps another peer compares
+import { createSingletonSync, nextStamp } from './singletonSync.js'; // NET-08
 import { peers } from '../stores/appStore';
 import { normalizeLocomotion, normalizeSpawn } from './locomotionPolicy'; // 30b P3/P4
 import { normalizeBounds } from './teleportRules'; // 31 K1
@@ -358,12 +359,10 @@ export function setScenePhysics(partial) {
 	// previous stamp so the sequence stays strictly increasing
 	const state = normalizeScenePhysics({
 		...merged,
-		changedAt: Math.max(sessionNow(), (current.changedAt ?? 0) + 1)
+		changedAt: nextStamp(current.changedAt ?? 0)
 	});
 	scenePhysicsState_.set(state);
-	/** @type {any} */
-	const peer = get(peers);
-	if (peer) peer.send({ type: 'scenephysics', ...state });
+	scenePhysicsSync.broadcast({ type: 'scenephysics', ...state });
 	return state;
 }
 
@@ -390,7 +389,7 @@ export function resetSceneGravity() {
  * document is refused — an ordered DataConnection means an equal stamp arrived
  * later, so it is the newer intent. @param {any} data */
 export function applyRemoteScenePhysics(data) {
-	if ((data?.changedAt ?? 0) < (get(scenePhysicsState_).changedAt ?? 0)) return;
+	if (!scenePhysicsSync.newer(data?.changedAt ?? 0, get(scenePhysicsState_).changedAt ?? 0)) return;
 	// THE WIRE, until protocol 2: a build before 2.0 sends `play.walker` only when on, so a message whose play block
 	// does not say comes from one and means off (every 2.0 build sends the boolean). The file half is step U05.
 	const play = data?.play && typeof data.play === 'object' ? data.play : {};
@@ -399,8 +398,10 @@ export function applyRemoteScenePhysics(data) {
 }
 
 /** Handshake payload (singleton push, like environmentState/musicState). */
+const scenePhysicsSync = createSingletonSync({ type: 'scenephysics', state: () => get(scenePhysicsState_), equalWins: true });
+
 export function scenePhysicsState() {
-	return { type: 'scenephysics', ...get(scenePhysicsState_) };
+	return scenePhysicsSync.message();
 }
 
 /** Save payload — null when the scene is at defaults, so a default scene writes

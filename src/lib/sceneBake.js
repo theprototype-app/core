@@ -15,13 +15,10 @@
 // through the scene-assets manifest (registered below).
 
 import { writable, get } from 'svelte/store';
-import { sessionNow } from './sessionClock';
-import { peers } from '../stores/appStore';
 import { registerHistoryKind, recordEntry } from './history';
 import { normalizeBakeRecord } from './bake/bakeRecord.js'; // boot-diet-196: the boot half
 import { registerSceneEntrySource } from './sceneAssets';
-import { retryUntilOpen } from './netBackoff.js';
-import { sendToPeer } from './wire/send.js';
+import { createSingletonSync, nextStamp } from './singletonSync.js'; // NET-08
 
 /** the scene's bake record (normalized) or null @type {import('svelte/store').Writable<any | null>} */
 export const bakeRecord = writable(null);
@@ -58,15 +55,20 @@ function reconcile(record) {
 }
 
 /** the wire message @returns {any} */
+// the pull answer says nothing when the scene has never been baked
+const bakeSync = createSingletonSync({
+	type: 'scenebake',
+	state: () => ({ record: get(bakeRecord), changedAt }),
+	pullMessages: () => (get(bakeRecord) || changedAt ? [{ type: 'scenebake', record: get(bakeRecord), changedAt }] : [])
+});
+
 export function sceneBakeState() {
-	return { type: 'scenebake', record: get(bakeRecord), changedAt };
+	return bakeSync.message();
 }
 
 /** send the record to every peer */
 export function broadcastSceneBake() {
-	/** @type {any} */
-	const peer = get(peers);
-	if (peer) peer.send(sceneBakeState());
+	bakeSync.broadcast();
 }
 
 /** push the atlas bytes so a peer without them can show the bake @param {any} record */
@@ -86,7 +88,7 @@ export function setBakeRecord(raw, opts = {}) {
 	const before = get(bakeRecord);
 	const next = raw ? normalizeBakeRecord(raw) : null;
 	if (raw && !next) return false;
-	changedAt = Math.max(sessionNow(), changedAt + 1);
+	changedAt = nextStamp(changedAt);
 	if (next) next.changedAt = changedAt;
 	bakeRecord.set(next);
 	if (opts.history !== false && JSON.stringify(before) !== JSON.stringify(next)) {
@@ -108,7 +110,7 @@ registerHistoryKind('bake', (entry, state) => {
 /** remote / handshake apply: newest change wins @param {any} data */
 export function applyRemoteSceneBake(data) {
 	const stamp = Number(data?.changedAt);
-	if (!Number.isFinite(stamp) || stamp <= changedAt) return false;
+	if (!Number.isFinite(stamp) || !bakeSync.newer(stamp, changedAt)) return false;
 	const next = data.record ? normalizeBakeRecord(data.record) : null;
 	if (data.record && !next) return false;
 	changedAt = stamp;
@@ -122,16 +124,8 @@ export function applyRemoteSceneBake(data) {
  * Answer `getscenebake`, retrying until the connection opens (the sendScenePost pattern).
  * Says nothing when the scene has never been baked. @param {string} peerId
  */
-export function sendSceneBake(peerId, attempt = 0) {
-	/** @type {any} */
-	const peer = get(peers);
-	if (!peer || (!get(bakeRecord) && !changedAt)) return;
-	const conn = peer.connections?.[peerId];
-	if (!conn || !conn.open) {
-		retryUntilOpen(attempt, 20, 500, (n) => sendSceneBake(peerId, n));
-		return;
-	}
-	sendToPeer(conn, sceneBakeState());
+export function sendSceneBake(peerId) {
+	bakeSync.sendTo(peerId);
 }
 
 /** for sessions / .tpscene / autosave: null when unbaked, so no field is written */
@@ -148,7 +142,7 @@ export function sceneBakeSnapshot() {
 export function sceneBakeRestore(payload, replicate = false) {
 	const next = payload ? normalizeBakeRecord(payload) : null;
 	if (!next && !get(bakeRecord)) return;
-	changedAt = Math.max(sessionNow(), changedAt + 1);
+	changedAt = nextStamp(changedAt);
 	if (next) next.changedAt = changedAt;
 	bakeRecord.set(next);
 	reconcile(next);

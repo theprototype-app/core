@@ -54,6 +54,9 @@ state. The step-by-step checklist is the `peer-feature` skill.
   (physics).
 - **A new latest-wins record gets a row in `LATEST_WINS`.** The receive chain reads a stamp more than 10 s past
   our session clock as now, so one message cannot outrank every later edit. (`wire/stamps.js`; unit `wireStamps`)
+- **A keyed document family (`x` / `xdelete` / `xs` / `getxs`) uses `createDocSync`, a scene singleton uses
+  `createSingletonSync`.** Each keeps its message names; the family picks its key field, its receive rule (`equalWins`)
+  and, with its own merge, its appliers. (`docSync.js`, `singletonSync.js`; units `docSync`, `singletonSync`)
 - **Singleton shared state (the environment) is latest-wins on a `changedAt` stamp.** A symmetric pull needs a fixed
   direction (lower count pulls, peer id breaks the tie), or two drifted peers swap for ever.
 - **Serializers call `parkAnimatedAtBase()` first** (send objects, save, autosave, sessions), or a receiver bakes a

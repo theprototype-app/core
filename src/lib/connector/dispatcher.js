@@ -36,7 +36,9 @@ export const BRIDGE_SCHEMAS = /** @type {Record<string, any>} */ ({
 		type: 'object',
 		properties: {
 			users: { type: 'boolean', description: 'true = also where each person is and looks, as users (position, facing, floor, spots in front, body, hands in VR, who they are)' },
-			pings: { type: 'boolean', description: 'with users: also list the recent pings (85b S2): id, who, how long ago, position, surface normal, the object it is on' }
+			pings: { type: 'boolean', description: 'with users: also list the recent pings (85b S2): id, who, how long ago, position, surface normal, the object it is on' },
+			// plan 90 A1: a task this app handed to an agent (show say {to}) and how it goes
+			delegated: { type: 'string', description: 'a taskId from show say {to}: its state and the agent\'s latest line' }
 		}
 	},
 	screenshot: {
@@ -222,6 +224,7 @@ export function scrubErrorText(text, others = []) {
  *   you?: () => {peerId: string|null, name: string, role: 'host'|'guest'|'editor'|'viewer', inVR: boolean},
  *   lastJoinResult?: () => any,
  *   openQuestions?: (connection: string | null) => Promise<any[]>,
+ *   delegated?: (taskId: string, connection: string | null) => Promise<any>,
  *   others?: () => {peerId: string, name: string}[],
  *   metPeerIds?: () => string[],
  *   onCallStart?: (call: {id: string, tool: string}) => void,
@@ -669,7 +672,12 @@ export function createDispatcher(deps) {
 			/** @type {Promise<any>} */
 			const run =
 				tool === 'status'
-					? Promise.all([probeToolCode(), deps.openQuestions?.(connection).catch(() => []) ?? Promise.resolve(undefined)]).then(([, q]) => ({ result: { ...status(frame.scope, q), ...(args?.users === true ? where(frame.scope, args) : {}) } }))
+					? Promise.all([
+							probeToolCode(),
+							deps.openQuestions?.(connection).catch(() => []) ?? Promise.resolve(undefined),
+							// plan 90 A1: a task this app handed over (a Free read, answered to that app only)
+							typeof args?.delegated === 'string' && deps.delegated ? Promise.resolve(deps.delegated(args.delegated, connection)).catch(() => ({})) : Promise.resolve({})
+						]).then(([, q, d]) => ({ result: { ...status(frame.scope, q), ...(args?.users === true ? where(frame.scope, args) : {}), ...d } }))
 					: tool === 'screenshot'
 						? screenshot(id, args, connection)
 						: tool === 'wait_for_edit'

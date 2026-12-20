@@ -2,7 +2,7 @@
 //
 // One replicated message type, `{type:'agentchat', …}`, fields discriminate (the contract is
 // QUESTIONS-56-bridge Q1 + QUESTIONS-56-chat Q1):
-//   request   person → agent   {id, chatId, from, to, name?, text, images?, answers?}
+//   request   person → agent   {id, chatId, from, to, name?, text, images?, answers?, target?}
 //   reply     agent → all      {id, chatId, from, to?, replyTo?, text (FULL text so far), partial?, via?}
 //   terminal  agent → all      {id, chatId, from, role:'user', via:'cli', text}  (typed in the agent's terminal)
 //   ask       agent → all      {id, chatId, from, to?, ask: {question, options}}
@@ -164,6 +164,8 @@ export function cleanMessage(d, now = Date.now()) {
 	}
 	if (d.via === 'cli') m.via = 'cli';
 	if (kind === 'request' && isId(d.answers)) m.answers = d.answers;
+	// plan 90 A1: the object a delegated task is about (a uuid; it routes nothing and grants nothing)
+	if (kind === 'request' && isId(d.target)) m.target = d.target;
 	if (kind === 'ask') {
 		const q = d.ask && typeof d.ask === 'object' ? d.ask : {};
 		const options = (Array.isArray(q.options) ? q.options : [])
@@ -353,6 +355,38 @@ export function runningRequest(chat) {
 /** the reply streaming into a request (its partial bubble), or null @param {any} chat @param {string} requestId */
 export const streamingReply = (chat, requestId) =>
 	(chat?.messages ?? []).find((/** @type {any} */ m) => m.kind === 'reply' && m.partial && m.replyTo === requestId) ?? null;
+
+/** plan 90 A1: an agent's status line, at most (sec G6: one line, drawn and spoken as text) */
+export const TASK_SAY_MAX = 80;
+/** the newest non-empty line of an agent's text, one line, at most TASK_SAY_MAX characters @param {any} text */
+export function lastLine(text) {
+	const lines = String(text ?? '').split(/\r?\n/).map(oneLine).filter(Boolean);
+	const chars = [...(lines.at(-1) ?? '')];
+	return chars.length > TASK_SAY_MAX ? chars.slice(0, TASK_SAY_MAX - 1).join('').trimEnd() + '…' : chars.join('');
+}
+
+/**
+ * plan 90 A1: where a delegated task is, read from the thread alone. A reply counts only when it answers the task's
+ * own request AND comes from the agent the task went to (applyAgentChat already keeps `from` = the connection), so
+ * no other peer can speak for the task. state: sent (no word yet), working (a reply is streaming), asked (it asked
+ * back: the person answers in their agent chat), done (its final reply), stopped (Stop / Stop all), left (the agent is
+ * away with no final reply). `says` = the agent's latest line (its words, never the person's).
+ * @param {any} chat @param {string} taskId @param {string} agentId @param {any} [agentStatus] agentChatState.agents row
+ * @returns {{state: 'unknown'|'sent'|'working'|'asked'|'done'|'stopped'|'left', says: string}}
+ */
+export function taskState(chat, taskId, agentId, agentStatus) {
+	const list = chat?.messages ?? [];
+	const req = list.find((/** @type {any} */ m) => m.id === taskId && m.kind === 'request');
+	if (!req) return { state: 'unknown', says: '' };
+	const mine = list.filter((/** @type {any} */ m) => samePeer(m.from, agentId) && (m.replyTo === taskId || (m.kind === 'ask' && (m.at ?? 0) >= (req.at ?? 0))));
+	const last = mine.at(-1);
+	const says = last ? lastLine(last.kind === 'ask' ? last.ask?.question : last.text) : '';
+	if (mine.some((/** @type {any} */ m) => m.kind === 'reply' && !m.partial)) return { state: 'done', says };
+	if (req.cancelled) return { state: 'stopped', says };
+	if (agentStatus?.status === 'away') return { state: 'left', says };
+	if (last?.kind === 'ask') return { state: 'asked', says };
+	return { state: last ? 'working' : 'sent', says };
+}
 
 /**
  * The thread as the window draws it: the chat's messages INTERLEAVED with the agent's A8

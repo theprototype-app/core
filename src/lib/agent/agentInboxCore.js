@@ -321,7 +321,7 @@ export function createInbox(deps) {
 	function logEntry(m) {
 		/** @type {any} */
 		const e = { id: m.id, from: m.from, text: m.text ?? '', at: m.at ?? now() };
-		for (const k of ['name', 'role', 'via', 'kind', 'replyTo', 'to', 'answers', 'partial']) if (m[k] !== undefined) e[k] = m[k];
+		for (const k of ['name', 'role', 'via', 'kind', 'replyTo', 'to', 'answers', 'partial', 'target']) if (m[k] !== undefined) e[k] = m[k];
 		if (m.ask) e.ask = m.ask;
 		if (m.images?.length) e.images = m.images.map((/** @type {any} */ im) => ({ mimeType: im.mimeType, name: im.name }));
 		return e;
@@ -502,6 +502,8 @@ export function createInbox(deps) {
 		if (data.via === 'cli') msg.via = 'cli';
 		if (data.role === 'user' && data.via === 'cli') msg.kind = 'terminal';
 		if (isId(data.replyTo)) msg.replyTo = data.replyTo;
+		// plan 90 A1: the object a delegated task is about (a uuid from the scene; it routes and grants nothing)
+		if (isId(data.target) && !data.replyTo && !data.partial) msg.target = data.target;
 		if (data.partial) msg.partial = true;
 		if (data.ask && typeof data.ask === 'object') {
 			msg.kind = 'ask';

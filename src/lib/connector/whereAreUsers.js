@@ -23,7 +23,8 @@ let scenesApi = null;
 import('$lib/peerScenes').then((m) => (scenesApi = m), () => {});
 import { myClaim } from '$lib/lockHeld';
 import { holderOf } from '$lib/lockTrust';
-import { personFields, holdersByPeer, contextFields, newestPingOf, DATA_NOTE } from './peopleCore.js';
+import { personFields, holdersByPeer, contextFields, newestPingOf, DATA_NOTE, agentFields } from './peopleCore.js';
+import { agentChatState, agentStatusOf } from '$lib/agentChat.js'; // plan 90 A1: an agent's own status on its row
 // 104 B2: which camera the person looks through. Loaded beside this module (it reaches cameraPreview, whose
 // graph a unit test of this file cannot carry); a connector answers long after it has landed.
 /** @type {null | ((find: (uuid: string) => any) => any)} */
@@ -237,6 +238,7 @@ function addPeopleFields(users, group, me, inVR) {
 				nameOf
 			})
 		);
+		if (!you && u.kind === 'agent' && id) Object.assign(u, agentFields(agentStatusOf(get(agentChatState), id)));
 	}
 }
 

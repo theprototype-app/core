@@ -505,7 +505,7 @@ describe('dispatcher', () => {
 			return { ...t.inputSchema, properties: Object.fromEntries(Object.entries(t.inputSchema.properties ?? {}).filter(([k]) => !drop.includes(k))) };
 		};
 		for (const t of bridgeTools().filter((t) => t.name !== 'connect')) expect(BRIDGE_SCHEMAS[t.name]).toEqual(own(t));
-		expect(Object.keys(bridgeTools().find((t) => t.name === 'status')?.inputSchema.properties ?? {})).toEqual(['name', 'task', 'model', 'users', 'pings']);
+		expect(Object.keys(bridgeTools().find((t) => t.name === 'status')?.inputSchema.properties ?? {})).toEqual(['name', 'task', 'model', 'users', 'pings', 'delegated']); // plan 90 A1: delegated = a task this app handed over
 	});
 
 	// 86-fix N2

@@ -128,6 +128,24 @@ export function personFields(f) {
 }
 
 /**
+ * plan 90 A1: an agent row's own fields for status {users: true}: whether it takes tasks now (listening, working, away),
+ * muted by the host, and what it SAYS it runs on and does (labels it chose: they route nothing and grant nothing; two
+ * look-alike names are told apart by their id). Pure. @param {any} st the agent's agentChatState row (or null)
+ * @returns {{agent: {status: string, muted?: true, model?: string, task?: string}}}
+ */
+export function agentFields(st) {
+	const status = typeof st?.status === 'string' ? st.status : 'unknown';
+	return {
+		agent: {
+			status,
+			...(st?.muted ? { muted: true } : {}),
+			...(st?.model ? { model: clipText(String(st.model)) } : {}),
+			...(st?.task ? { task: clipText(String(st.task)) } : {})
+		}
+	};
+}
+
+/**
  * 110 (agent context): what a person has in hand for the local agent's status — their SELECTION (the lock table's
  * set for them: in a "Lock while selected" room, the default, it is exactly what they selected; in "Lock only while
  * editing" what they are editing now) and their newest PING. Pure: the caller passes the uuids they hold, the names

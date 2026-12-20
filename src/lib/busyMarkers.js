@@ -26,6 +26,7 @@ import {
 	markersOf,
 	srAnnouncement,
 	cleanLine,
+	lastLineOf,
 	REASON,
 	BUSY_WORDS
 } from './busyMarkersCore.js';
@@ -135,6 +136,54 @@ export function endBusyOfTask(taskId) {
 	if (!taskId) return;
 	const out = endMarkers(table, (m) => m.taskId === taskId && !m.failed, { now: now() });
 	if (out.length) (sendSoon(), changed());
+}
+
+/**
+ * plan 90 A1/A10: this agent page took a delegated task about `uuid`: mark it busy under the agent's own name, tied
+ * to the task (its final reply ends it). Same rules as the agent's own mark (soft, capped, a person's lock wins).
+ * @param {string} uuid @param {string} taskId @returns {string} '' = marked, else why not
+ */
+export function markTaskTarget(uuid, taskId) {
+	if (typeof uuid !== 'string' || !uuid || typeof taskId !== 'string' || !taskId) return 'no target';
+	return markBusyNow(uuid, { by: markerBy(''), taskId });
+}
+
+/** pending captions by task id: at most one caption change a second per task (the wire's rate gate) */
+const captions = new Map();
+/**
+ * plan 90 A10: a reply for task `taskId` on THIS page. Not final: its markers' status = the reply's newest line
+ * (paced 1/s); final: the markers end as done unless the agent already set failed.
+ * @param {string} taskId @param {unknown} text @param {boolean} final
+ */
+export function taskReplied(taskId, text, final) {
+	if (!taskId) return;
+	const c = captions.get(taskId);
+	if (final) {
+		if (c?.timer) clearTimeout(c.timer);
+		captions.delete(taskId);
+		return endBusyOfTask(taskId);
+	}
+	const line = lastLineOf(text);
+	if (!line || ![...table.mine.values()].some((m) => m.taskId === taskId && !m.failed)) return;
+	const entry = c ?? { line: '', at: 0, timer: null };
+	entry.line = line;
+	captions.set(taskId, entry);
+	if (entry.timer) return;
+	const wait = Math.max(0, entry.at + 1000 - now());
+	const flush = () => {
+		entry.timer = null;
+		entry.at = now();
+		let hit = false;
+		for (const m of table.mine.values())
+			if (m.taskId === taskId && !m.failed && m.status !== entry.line) {
+				m.status = entry.line;
+				m.touched = entry.at;
+				hit = true;
+			}
+		if (hit) (sendSoon(), changed());
+	};
+	if (wait === 0) flush();
+	else entry.timer = setTimeout(flush, wait);
 }
 
 /** this tab's agent `by` went away (disconnect): its working markers fail as "the agent left the session" @param {string} by */

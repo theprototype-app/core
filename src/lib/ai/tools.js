@@ -1979,7 +1979,11 @@ async function dispatchCases(name, args, opts, rawName, physics) {
 			return { ...(none ? { error: 'nothing was updated: ' + results[0].error } : {}), updated: foldSameErrors(results), warning: failed + ' of ' + results.length + ' update(s) did not fully apply — see errors' };
 			};
 			// plan 90 A2: {busy: {label, progress, status, failed} | false} marks the rows' objects as being worked on (Free: own markers only)
-			if (args?.busy !== undefined) return (await import('../busyMarkers.js')).busyObjectsTool(args, agentByOf(opts), applyRows);
+			if (args?.busy !== undefined) {
+				const r = await (await import('../busyMarkers.js')).busyObjectsTool(args, agentByOf(opts), applyRows);
+				if (/** @type {any} */ (r)?.marked?.length) void (await import('./showTool.js')).watchBusyAgent(agentByOf(opts)); // its markers fail when it disconnects
+				return r;
+			}
 			// 113-consent row 6 (Q7, flag ai-together-3): {lock: true | false} holds / lets go of the rows' objects
 			if (args?.lock !== undefined)
 				return (await import('./showTool.js')).lockObjectsTool(args, { by: agentByOf(opts), owner: opts?.owner, lockSkip }, applyRows); // lockSkip handed in: an import of lockNote in showTool splits it into a build file of its own

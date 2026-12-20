@@ -15,6 +15,7 @@ import { agentChatState, agentNameOf } from '../agentChat.js';
 import { isAgentPeer } from '../inviteStore.js';
 import { together3On } from '../ai/together3.js';
 import { inviterChatState, inviterChatAnswer } from './confirmGate.js';
+import { markTaskTarget, taskReplied } from '../busyMarkers.js'; // plan 90 A1/A10
 
 const chatStores = import.meta.glob('../chat/tpchatStore.js');
 
@@ -131,6 +132,9 @@ export function agentInbox() {
 			}
 		},
 		readChat: async (chatId) => (await chatReader())?.(chatId) ?? null,
+		// plan 90 A1/A10: a delegated task's object is marked busy while this agent works on it
+		onTaskTaken: (uuid, taskId) => void markTaskTarget(uuid, taskId),
+		onTaskReply: (taskId, text, final) => taskReplied(taskId, text, final),
 		// 113: the other open peers, agents named as they named themselves (to: a name / "agents", the rename rule)
 		peerList: () => {
 			const p = /** @type {any} */ (get(peers));

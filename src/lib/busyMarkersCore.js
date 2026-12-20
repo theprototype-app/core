@@ -55,6 +55,16 @@ export function cleanLine(s, max = LINE_MAX) {
 	return t.length > max ? t.slice(0, max - 1).trimEnd() + '…' : t;
 }
 
+/**
+ * plan 90 A10: a task's caption = the agent's NEWEST non-empty line, cleaned as cleanLine (the same rule as the
+ * delegator's status {delegated}.agentSays, so every peer reads the same words). @param {unknown} text
+ */
+export function lastLineOf(text) {
+	if (typeof text !== 'string') return '';
+	const lines = text.split(/[\r\n\u2028\u2029]/).map((l) => cleanLine(l)).filter(Boolean);
+	return lines.at(-1) ?? '';
+}
+
 /** a progress value: a number 0..1, or null @param {unknown} p */
 export function cleanProgress(p) {
 	return typeof p === 'number' && Number.isFinite(p) ? Math.min(1, Math.max(0, p)) : null;

@@ -46,6 +46,7 @@ import { together3On, TOGETHER3_WORDS, riskyTask, createTour, tourChip, tourStop
 import { connectorMutedPeer } from '../connectorMute.js'; // 113-final Q6b
 import { pinAgentLock, locksOf, lockingAgents, idleAgentLocks, agentPinned, resetAgentLocksForTest } from '../agentLocks.js';
 import { isAgentSession } from '../inviteStore.js';
+import { agentGone } from '../busyMarkers.js'; // plan 90 A8
 import { agentTargets, sendToAgent, myPeerId, agentMutedPeer, agentChatState, iAmViewer } from '../agentChat.js'; // voice-to-agent: say {to}
 import { taskState } from '../agentChatCore.js'; // plan 90 A1: where a delegated task is
 import { takesJobs } from '../inviteStore.js'; // plan 90 A6: the host's take-jobs switch
@@ -1994,6 +1995,21 @@ function armLockSweep() {
 	if (any && !lockTimer) lockTimer = setInterval(() => void sweepAgentLocks(), 15_000);
 	if (!any && lockTimer) (clearInterval(lockTimer), (lockTimer = null));
 	for (const [by, stop] of lockWatch) if (!locksOf(by).length) (stop?.(), lockWatch.delete(by));
+}
+/** @type {Map<string, (() => void) | null>} agent -> its disconnect watch for busy markers (plan 90 A8) */
+const busyWatch = new Map();
+/** plan 90 A8: when connector app `by` disconnects, its busy markers in this tab fail as "the agent left" @param {string} by */
+export async function watchBusyAgent(by) {
+	if (isAgentSession() || busyWatch.has(by)) return;
+	busyWatch.set(by, null);
+	const stop = await watchConnectorGone(by, () => {
+		const s = busyWatch.get(by);
+		busyWatch.delete(by);
+		s?.();
+		agentGone(by);
+	});
+	if (busyWatch.has(by)) busyWatch.set(by, stop);
+	else stop?.();
 }
 /** row 6: when the agent disconnects, its locks end @param {string} by */
 async function watchLockAgent(by) {

@@ -57,7 +57,8 @@ h.run(async () => {
 	};
 	const short = (x) => JSON.stringify(x).slice(0, 700);
 	// 2.3.2 (#1192): an update that changed nothing answers as an error ({type: 'error', error: {message}}); read its words
-	const row = (res) => res?.updated?.[0] ?? (res?.type === 'error' ? { error: res.error?.message ?? '', refused: true } : res);
+	const errWords = (r) => (typeof r?.error === 'string' ? r.error : r?.error?.message ?? (r?.code && r?.message) ?? null);
+	const row = (res) => res?.updated?.[0] ?? (!res?.confirmId && errWords(res) !== null ? { error: errWords(res), refused: true } : res);
 	const field = (desc, path) => desc?.areas?.flatMap((a) => a.fields).find((f) => f.path === path);
 	const undo = () => call('history', { action: 'undo' });
 

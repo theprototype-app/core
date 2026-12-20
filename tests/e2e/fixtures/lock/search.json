@@ -1,5 +1,5 @@
 {
-	"recordedAt": "2026-12-19T16:57:23.533Z",
+	"recordedAt": "2026-12-20T02:56:10.047Z",
 	"settings": {
 		"Theme": {
 			"rows": [
@@ -856,6 +856,7 @@
 		},
 		"Save scene": {
 			"rows": [
+				"Ask before removing or replacing work",
 				"Autosave",
 				"Keep automatic checkpoints",
 				"Keep sent pictures in Explorer",
@@ -906,6 +907,7 @@
 			"rows": [
 				"Allow undocking on touch screens",
 				"Apply a look preset",
+				"Ask before removing or replacing work",
 				"Bake the lighting",
 				"Change the post effects",
 				"Change the scene lights",
@@ -930,6 +932,7 @@
 			"sections": [
 				"Interface",
 				"Shortcuts",
+				"AI",
 				"Privacy"
 			]
 		},
@@ -1907,10 +1910,12 @@
 		},
 		"Delete without asking": {
 			"rows": [
+				"Ask before removing or replacing work",
 				"Delete without asking"
 			],
 			"sections": [
-				"Explorer"
+				"Explorer",
+				"AI"
 			]
 		},
 		"Keep deleted files after a reload": {
@@ -2430,10 +2435,12 @@
 		},
 		"My hand model": {
 			"rows": [
+				"Ask before spending my AI credits",
 				"My hand model"
 			],
 			"sections": [
-				"VR"
+				"VR",
+				"AI"
 			]
 		},
 		"Colocation": {
@@ -2542,6 +2549,7 @@
 		"Version": {
 			"rows": [
 				"Announce new versions",
+				"Ask before removing or replacing work",
 				"Auto checkpoints on large scenes",
 				"Automatic checkpoint every",
 				"Checkpoint storage",
@@ -2557,6 +2565,7 @@
 				"Scene",
 				"Explorer",
 				"Import",
+				"AI",
 				"About & what’s new"
 			]
 		},
@@ -3361,13 +3370,21 @@
 		"llm": {
 			"rows": [
 				"Always show details line",
+				"Ask before an AI sees my reference pictures",
+				"Ask before removing or replacing work",
+				"Ask before spending my AI credits",
 				"Blender and other 3D tools",
+				"Bypass everything",
 				"Camera moves",
 				"Coding agents",
+				"Every AI",
 				"Keep sent pictures in Explorer",
 				"Meshes guests may generate, per session",
+				"Never at any level",
 				"Pace",
 				"Rigging and animation services",
+				"Set per connected app",
+				"Show a badge while Bypass is on",
 				"Unwrap new meshes",
 				"Voice typing",
 				"Your own GPU box"
@@ -3417,13 +3434,19 @@
 		"model": {
 			"rows": [
 				"Always show details line",
+				"Ask before an AI sees my reference pictures",
+				"Ask before removing or replacing work",
+				"Ask before spending my AI credits",
 				"Blender and other 3D tools",
+				"Bypass everything",
 				"Camera moves",
 				"Coding agents",
 				"Distant scatter",
+				"Every AI",
 				"Keep sent pictures in Explorer",
 				"Meshes guests may generate, per session",
 				"My hand model",
+				"Never at any level",
 				"Optimize big models automatically",
 				"Pace",
 				"Peer hands",
@@ -3431,6 +3454,8 @@
 				"Placement preview",
 				"Preview triangle budget",
 				"Rigging and animation services",
+				"Set per connected app",
+				"Show a badge while Bypass is on",
 				"Simplify distant models",
 				"Transcribe for the session",
 				"Triangle threshold",
@@ -3935,6 +3960,7 @@
 		},
 		"files": {
 			"rows": [
+				"Ask before removing or replacing work",
 				"Cache size limit",
 				"Cached downloads",
 				"Delete without asking",
@@ -3954,6 +3980,7 @@
 			"sections": [
 				"Explorer",
 				"Storage",
+				"AI",
 				"Connection"
 			]
 		},
@@ -4058,19 +4085,25 @@
 				"AI assistant",
 				"Always show details line",
 				"Apply a look preset",
+				"Ask before an AI sees my reference pictures",
+				"Ask before removing or replacing work",
+				"Ask before spending my AI credits",
 				"Bake the lighting",
 				"Blender and other 3D tools",
+				"Bypass everything",
 				"Camera moves",
 				"Change the post effects",
 				"Change the scene lights",
 				"Change the sky",
 				"Change this device’s preferences",
 				"Coding agents",
+				"Every AI",
 				"Give tasks to my Assistant",
 				"Guide marks from Claude",
 				"Keep sent pictures in Explorer",
 				"Meshes guests may generate, per session",
 				"Move my view",
+				"Never at any level",
 				"Nothing yet",
 				"Open and close my panels",
 				"Open code for me",
@@ -4079,6 +4112,8 @@
 				"Press my Undo and Redo",
 				"Rigging and animation services",
 				"See the controls in my open panels",
+				"Set per connected app",
+				"Show a badge while Bypass is on",
 				"Start and stop Play for me",
 				"Unwrap new meshes",
 				"Voice typing",
@@ -4756,6 +4791,7 @@
 		"version": {
 			"rows": [
 				"Announce new versions",
+				"Ask before removing or replacing work",
 				"Auto checkpoints on large scenes",
 				"Automatic checkpoint every",
 				"Checkpoint storage",
@@ -4771,6 +4807,7 @@
 				"Scene",
 				"Explorer",
 				"Import",
+				"AI",
 				"About & what’s new"
 			]
 		},
@@ -4945,6 +4982,7 @@
 		},
 		"delete": {
 			"rows": [
+				"Ask before removing or replacing work",
 				"Clear saved session",
 				"Delete selection (Backspace)",
 				"Delete selection (a group asks first)",
@@ -4961,6 +4999,7 @@
 			"sections": [
 				"Shortcuts",
 				"Explorer",
+				"AI",
 				"About & what’s new"
 			]
 		},
@@ -5116,6 +5155,7 @@
 		},
 		"hand": {
 			"rows": [
+				"Ask before spending my AI credits",
 				"Dim the handles at rest",
 				"Ghost hands",
 				"Gizmo style",
@@ -5140,7 +5180,8 @@
 				"Accessibility",
 				"Controls",
 				"Scene",
-				"VR"
+				"VR",
+				"AI"
 			]
 		},
 		"hud": {
@@ -5228,9 +5269,13 @@
 				"AI assistant",
 				"Always show details line",
 				"Apply a look preset",
+				"Ask before an AI sees my reference pictures",
+				"Ask before removing or replacing work",
+				"Ask before spending my AI credits",
 				"Bake the lighting",
 				"Blender and other 3D tools",
 				"Both grips scale the world",
+				"Bypass everything",
 				"Cached downloads",
 				"Camera moves",
 				"Change the post effects",
@@ -5242,6 +5287,7 @@
 				"Compress textures (KTX2)",
 				"Dim the handles at rest",
 				"Download shared files automatically",
+				"Every AI",
 				"Fly direction",
 				"Focus mode: maximize the area under the pointer (the viewport alone, or a docked window filling the window); again to restore",
 				"GPU fluid",
@@ -5266,6 +5312,7 @@
 				"Max texture size",
 				"Meshes guests may generate, per session",
 				"Move my view",
+				"Never at any level",
 				"Nothing yet",
 				"Open and close my panels",
 				"Open code for me",
@@ -5283,6 +5330,8 @@
 				"Reverse trackpad pan",
 				"Rigging and animation services",
 				"See the controls in my open panels",
+				"Set per connected app",
+				"Show a badge while Bypass is on",
 				"Show everything",
 				"Show my status",
 				"Show the centre dot",

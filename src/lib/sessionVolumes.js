@@ -466,7 +466,9 @@ function openRefQuestion() {
 	const open = q.offer([...refAsk.waiting].slice(0, REF_QUESTION_MAX));
 	if (!open) return again();
 	for (const h of open.hashes) refAsk.waiting.delete(h);
-	const names = open.hashes.map((h) => String(/** @type {any} */ (itemByHash(h))?.name ?? 'a file'));
+	// the name on the person's OWN record (a card a peer's row made carries a name the peer chose)
+	const own = (/** @type {string} */ h) => /** @type {any[]} */ (get(explorerItems) ?? []).find((i) => i?.hash === h && i.share !== 'peer') ?? itemByHash(h);
+	const names = open.hashes.map((h) => String(own(h)?.name ?? 'a file'));
 	const settle = (/** @type {boolean} */ yes) => {
 		const list = q.settle(open.id, yes);
 		if (!list) return; // answered already, or too late (a button left in the notification history)

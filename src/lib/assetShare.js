@@ -1,5 +1,5 @@
 import { sceneRefsStrict } from './sceneRefTrust';
-import { recordShared } from './sessionVolumeCore.js';
+import { fileSharedFor } from './sessionVolumeCore.js';
 import { get, writable } from 'svelte/store';
 import { peers, showToast, userdata } from '../stores/appStore';
 import { sharerStamp } from './sharerStamp.js';
@@ -257,7 +257,8 @@ function pushScopeAllows(hash, peerId) {
 /** The strict setting's answer for a push: a record already shared goes; any other is sessionVolumes' call
  * (vouched, or the person said so; else the person is asked). No answer = no push. @param {any} item */
 async function strictPushAllows(item) {
-	if (recordShared(item)) return true;
+	// the same test an ask gets: a visible record that is shared
+	if (fileSharedFor(get(explorerItems), item.hash, false)) return true;
 	try {
 		return (await import('./sessionVolumes')).scenePushTrusted(item.hash) === true;
 	} catch {

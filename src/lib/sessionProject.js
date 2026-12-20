@@ -21,11 +21,12 @@ import { sessionHost } from './connectionState';
 import { explorerFolders, explorerItems, createFolder, addItemFromBytes, itemBlob, itemByHash, registerLandingFolder } from './explorer';
 import { setShareScope, shareScope } from './shareScope';
 import { sessionProjectRecord, setSessionProjectRecord, activeSessionProject, clearOpenedRecords } from './sessionProjectState';
-import { projectRoot, projectHashSet, projectNameForScene, projectName, shouldAskMakeProject, markAsked, resumesProject, fallbackShareScope, sweepPlan, vouchedHashes, createCopyQuestions, copyQuestionText, mergeBefore } from './sessionProjectCore.js';
+import { projectRoot, projectHashSet, projectNameForScene, projectName, shouldAskMakeProject, markAsked, resumesProject, fallbackShareScope, sweepPlan, vouchedHashes, sceneOwnFiles, createCopyQuestions, copyQuestionText, mergeBefore } from './sessionProjectCore.js';
 import { currentLevel, levelItems } from './levels';
 import { sceneAssets } from './sceneAssets';
 import { REJOIN_WINDOW_MS } from './rejoin';
 import { sendAsset } from './assetShare';
+import { sceneRefsStrict } from './sceneRefTrust';
 
 /** The hashes the open scene stands on: its own file and everything it references. */
 export function sceneHashesNow() {
@@ -36,17 +37,8 @@ export function sceneHashesNow() {
 
 /** The open scene's own file (the host's document, whoever edited it): the pointer and the named file's CURRENT
  * version, found by name when the pointer is a loose/adopted one. */
-function sceneFileHashes() {
-	/** @type {Set<string>} */
-	const out = new Set();
-	/** @type {any} */
-	const at = get(currentLevel);
-	if (at?.hash) out.add(String(at.hash));
-	if (at?.name) {
-		const file = levelItems().find((i) => String(i.name).replace(/\.tpscene$/i, '') === at.name);
-		if (file) out.add(file.hash);
-	}
-	return out;
+function sceneFileHashes(byName = true) {
+	return sceneOwnFiles(get(currentLevel), levelItems(), byName);
 }
 
 /** our peer id: the room a session we host runs under */
@@ -87,7 +79,7 @@ function linkedNow() {
  * the guests came, or the whole scene while nobody is linked (every edit is the host's own then). */
 export function hostVouched() {
 	// the scene's files when this room's first guest arrived, kept with the session record (a reload keeps them)
-	return vouchedHashes({ room: myRoom(), linked: linkedNow(), before: get(sessionProjectRecord)?.before, scene: sceneHashesNow(), sceneFile: sceneFileHashes() });
+	return vouchedHashes({ room: myRoom(), linked: linkedNow(), before: get(sessionProjectRecord)?.before, scene: sceneHashesNow(), sceneFile: sceneFileHashes(!sceneRefsStrict()) });
 }
 
 /**
@@ -267,6 +259,9 @@ export function extendBefore(room, hashes) {
 	if (merged.length !== rec.before.hashes.length) setSessionProjectRecord({ ...rec, before: { room, hashes: merged } });
 }
 
+/** the scene's files before this PAGE's first guest (null until one came) @type {string[] | null} */
+let pageBefore = null;
+
 /**
  * A guest's link opened while we host (sessionVolumes.volumePeerOpened). `guestsBefore` = guests we already
  * had a volume for. @param {string} peerId @param {number} guestsBefore
@@ -278,7 +273,11 @@ export function sessionGuestJoined(peerId, guestsBefore) {
 	const room = myRoom();
 	// the scene as the host left it before this room's first guest: what Make project and the sweep copy quietly
 	if (!guestsBefore && room && get(sessionProjectRecord)?.before?.room !== room) {
-		setSessionProjectRecord({ ...(get(sessionProjectRecord) ?? {}), before: { room, hashes: [...sceneHashesNow()] } });
+		// strict "My files in a scene": once this page has had a guest, a new room (our id changed) keeps the list
+		// from before that guest; the scene as it is now may carry what a guest wrote
+		const hashes = sceneRefsStrict() && pageBefore ? pageBefore : [...sceneHashesNow()];
+		pageBefore = hashes;
+		setSessionProjectRecord({ ...(get(sessionProjectRecord) ?? {}), before: { room, hashes } });
 		try {
 			beforeCaptured?.(room);
 		} catch (e) {

@@ -5,6 +5,7 @@ import { describe, it, expect } from 'vitest';
 import {
 	lookalikeKey,
 	vouchedHashes,
+	sceneOwnFiles,
 	cleanBefore,
 	cleanRecord as cleanRecordR2,
 	createCopyQuestions,
@@ -568,5 +569,18 @@ describe('before the guests: more of the scene from the same moment', () => {
 	it('never grows past the cap', () => {
 		const have = Array.from({ length: CAP - 1 }, (_, i) => 'h' + i);
 		expect(mergeBefore(have, ['n1', 'n2', 'n3'])).toHaveLength(CAP);
+	});
+});
+
+describe('sceneOwnFiles: the open scene\'s own file', () => {
+	const files = [{ hash: 'named', name: 'Level 1.tpscene' }];
+	it('by name: the pointer and the file of that name (the behaviour before)', () => {
+		expect([...sceneOwnFiles({ hash: 'ptr', name: 'Level 1' }, files, true)].sort()).toEqual(['named', 'ptr']);
+		expect([...sceneOwnFiles({ hash: '', name: 'Level 1' }, files, true)]).toEqual(['named']);
+	});
+	it('strict: a name alone (a peer can give one to an unnamed scene) vouches for nothing', () => {
+		expect([...sceneOwnFiles({ hash: '', name: 'Level 1' }, files, false)]).toEqual([]);
+		expect([...sceneOwnFiles({ hash: 'ptr', name: 'Level 1' }, files, false)]).toEqual(['ptr']);
+		expect([...sceneOwnFiles(null, files, false)]).toEqual([]);
 	});
 });

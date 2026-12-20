@@ -244,6 +244,23 @@ export function vouchedHashes(s) {
 	return out;
 }
 
+/**
+ * The open scene's own file: the pointer's hash and, with `byName`, the CURRENT version of the file of that name.
+ * A name alone can be given to a scene by a guest (a peer's save names the room), so the strict "My files in a
+ * scene" rule vouches for the pointer's hash only: bytes this device loaded or saved.
+ * @param {{hash?: string, name?: string} | null | undefined} level @param {Array<{hash: string, name: string}>} files @param {boolean} byName
+ */
+export function sceneOwnFiles(level, files, byName) {
+	/** @type {Set<string>} */
+	const out = new Set();
+	if (level?.hash) out.add(String(level.hash));
+	if (byName && level?.name) {
+		const file = (files ?? []).find((i) => String(i.name).replace(/\.tpscene$/i, '') === level.name);
+		if (file) out.add(file.hash);
+	}
+	return out;
+}
+
 /** The share scopes a project can hand back to (never "This project" itself). */
 const FALLBACK_SCOPES = ['scene', 'project', 'library', 'none'];
 

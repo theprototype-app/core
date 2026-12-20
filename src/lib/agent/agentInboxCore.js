@@ -129,7 +129,7 @@ export function summarizeThread(earlier, selfId) {
 	/** @type {Map<string, number>} */
 	const who = new Map();
 	for (const m of said) {
-		const n = m.from === selfId ? 'you (the agent)' : m.via === 'cli' ? 'your terminal' : m.name || m.from || 'someone';
+		const n = m.from === selfId ? (m.via === 'cli' && m.kind === 'terminal' ? 'your terminal' : 'you (the agent)') : m.name || m.from || 'someone';
 		who.set(n, (who.get(n) ?? 0) + 1);
 	}
 	const clip = (/** @type {string} */ t) => {
@@ -536,8 +536,8 @@ export function createInbox(deps) {
 		// agent-msg-names: the name is the session list's, never the message's own `name` (any peer can write any name there)
 		const sender = senderOf(from);
 		if (sender.name) msg.name = sender.name;
-		if (data.via === 'cli') msg.via = 'cli';
-		if (data.role === 'user' && data.via === 'cli') msg.kind = 'terminal';
+		// a terminal line is written by this page for its own terminal (`reply {prompt}`), never read off a link: a
+		// peer's `via: 'cli'` / `role: 'user'` is not kept, so its message stays a plain one from that peer
 		if (isId(data.replyTo)) msg.replyTo = data.replyTo;
 		// plan 90 A1: the object a delegated task is about (a uuid from the scene; it routes and grants nothing)
 		if (isId(data.target) && !data.replyTo && !data.partial) msg.target = data.target;

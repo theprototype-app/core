@@ -14,7 +14,8 @@ import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
 // --mark-halo, --mark-on), a 2.4 px stroke on a 5.2 px halo, a 12.5 px numbered badge, a seeded hand-drawn wobble.
 // Never the app's own buttons, cards or toasts.
 
-export const MARK_KINDS = /** @type {const} */ (['arrow', 'ring', 'number', 'label']);
+// ai-marks: 'glow' outlines an object in the 3D view (the selection outline's pass, in this tab only; a box in a headset)
+export const MARK_KINDS = /** @type {const} */ (['arrow', 'ring', 'number', 'label', 'glow']);
 export const MARKS_MAX = 12;
 export const TEXT_MAX = 80;
 export const LIFE_DEFAULT_S = 20;
@@ -26,7 +27,7 @@ export const BADGE_R = 12.5;
 /** an edge arrow sits this far inside the viewport's border */
 export const EDGE_INSET = 30;
 
-/** @typedef {{kind: 'arrow'|'ring'|'number'|'label', anchor: {object: string} | {at: number[]} | {screen: number[]} | {control: string}, n?: number, text?: string}} Mark */
+/** @typedef {{kind: 'arrow'|'ring'|'number'|'label'|'glow', anchor: {object: string} | {at: number[]} | {screen: number[]} | {control: string}, n?: number, text?: string}} Mark */
 
 const URLISH = /(https?:|www\.|[a-z0-9-]+\.(com|org|net|io|app|dev|ai)\b|mailto:|javascript:)/i;
 const MARKUP = /[<>]|&[a-z#0-9]+;|\[[^\]]*\]\(/i;
@@ -93,6 +94,11 @@ export function normalizeMarks(input, check = {}) {
 			const ok = check.controlOk ? check.controlOk(id) : 'control anchors are not available in this build';
 			if (ok !== true) return void problems.push(at + '.control: ' + ok);
 			anchor = { control: id };
+		}
+		if (kind === 'glow') {
+			if (given[0] !== 'object') return void problems.push(at + ': a glow outlines an object: give object (a uuid)');
+			if ((m.text !== undefined && m.text !== null && m.text !== '') || (m.n !== undefined && m.n !== null)) return void problems.push(at + ': a glow takes no text or n (add a label or number mark for words)');
+			return void marks.push({ kind: 'glow', anchor });
 		}
 		/** @type {Mark} */
 		const mark = { kind: /** @type {any} */ (kind), anchor };

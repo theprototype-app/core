@@ -7,6 +7,8 @@
 //                                           resolve or reopen its thread (review-mode)
 //   update_objects {uuid: "note:new", position: [x, y, z], on?: <object>, note}   a note at a POINT (review-mode): on that
 //                                           object, or on no object (the scene's own anchor, as "Add note here")
+//   update_objects {uuid: "note:new" | "note:<id>", marks: [...]}   ai-marks: a drawing on the note among the objects
+//                                           (arrow / ring / path, world points), seen by everyone who sees the note; [] removes it
 //   list_scene {notes: "open" | "resolved"} only those threads; every read says which note the person is at (viewing)
 //   delete_objects {uuids: ["note:<id>"]}   delete a note
 //   update_objects {uuid: "layer:<name>", name?, color?, locked?}   rename / colour / lock a layer (made when new)
@@ -27,6 +29,8 @@ const TITLE_MAX = 80;
 /** what a read answers per note, at most */
 const READ_TEXT_MAX = 600;
 const READ_MAX = 50;
+/** ai-marks: who sees a note's drawing, said in the answer */
+const MARKS_SEEN = 'Everyone in the session sees the drawing with the note (it is saved with it). Pins off or the Open / Resolved switch hide it; never in Play or a recording. Undo, marks [] or deleting the note takes it away.';
 
 /** @param {string} uuid */
 const objectOf = (uuid) => /** @type {any} */ (get(objectsGroup))?.getObjectByProperty('uuid', uuid) ?? null;
@@ -36,6 +40,35 @@ const authorFor = (by, A) => String(by || 'The assistant') + ' for ' + A.myAutho
 
 /** @param {number} ts */
 const iso = (ts) => (Number.isFinite(ts) && ts > 0 ? new Date(ts).toISOString().slice(0, 16).replace('T', ' ') : null);
+
+/**
+ * ai-marks: a tool's marks in world points, checked and turned into the owner's frame (where a note keeps its points).
+ * @param {any} raw @param {any} owner @param {any} A annotationsHandler @returns {Promise<{marks: any[]} | {error: string, problems?: string[]}>}
+ */
+async function marksFor(raw, owner, A) {
+	const checked = A.checkNoteMarks(raw);
+	if ('error' in checked) return checked;
+	const THREE = await import('three');
+	owner.updateMatrixWorld(true);
+	const v = new THREE.Vector3();
+	const local = A.mapMarkPoints(checked.marks, (/** @type {number[]} */ p) => owner.worldToLocal(v.set(p[0], p[1], p[2])).toArray());
+	// the note keeps owner-frame points, and its normaliser checks THOSE: on a small or scaled object the same drawing can
+	// fall outside the limits there, so check them as they will be kept (never count a mark the save would drop)
+	const kept = A.checkNoteMarks(local);
+	if ('error' in kept) return { error: kept.error.replace('nothing was drawn: ', 'nothing was drawn (on this object\'s own scale): '), problems: kept.problems };
+	return { marks: kept.marks };
+}
+
+/** ai-marks: a note's marks as the tool reads them, in world points @param {any} a @param {any} A */
+function marksRead(a, A) {
+	if (!Array.isArray(a.marks) || !a.marks.length) return null;
+	const owner = A.annotationOwner(a.objectUuid);
+	if (!owner) return a.marks.length;
+	owner.updateMatrixWorld(true);
+	const e = owner.matrixWorld.elements;
+	const w = (/** @type {number[]} */ p) => [e[0] * p[0] + e[4] * p[1] + e[8] * p[2] + e[12], e[1] * p[0] + e[5] * p[1] + e[9] * p[2] + e[13], e[2] * p[0] + e[6] * p[1] + e[10] * p[2] + e[14]];
+	return A.mapMarkPoints(a.marks, (/** @type {number[]} */ p) => w(p).map((n) => +n.toFixed(2)));
+}
 
 /** @param {any} raw @returns {{text?: string, name?: string, label?: string} | {error: string}} */
 function noteFields(raw) {
@@ -71,6 +104,7 @@ export async function readNotes(which) {
 			author: A.displayAuthor(a),
 			...(iso(a.ts) ? { at: iso(a.ts) } : {}),
 			...(a.label ? { label: a.label } : {}),
+			...(a.marks?.length ? { marks: marksRead(a, A) } : {}),
 			...(replies.length ? { replies: replies.slice(-10).map((/** @type {any} */ r) => ({ author: r.author || 'peer', text: String(r.text).slice(0, READ_TEXT_MAX), ...(iso(r.ts) ? { at: iso(r.ts) } : {}) })) } : {})
 		};
 	});
@@ -131,8 +165,8 @@ export async function addNote(uuid, raw, by) {
  * @param {any} spec @param {string} by
  */
 export async function addNoteAt(spec, by) {
-	const other = Object.keys(spec).filter((k) => !['uuid', 'note', 'position', 'on'].includes(k));
-	if (other.length) return { uuid: spec.uuid, error: 'a new note takes position ([x, y, z]), on (an object uuid, optional) and note: not ' + other.join(', ') };
+	const other = Object.keys(spec).filter((k) => !['uuid', 'note', 'position', 'on', 'marks'].includes(k));
+	if (other.length) return { uuid: spec.uuid, error: 'a new note takes position ([x, y, z]), on (an object uuid, optional), note and marks (optional): not ' + other.join(', ') };
 	const at = spec.position;
 	if (!Array.isArray(at) || at.length !== 3 || !at.every((/** @type {any} */ v) => Number.isFinite(v))) return { uuid: spec.uuid, error: 'position: the point [x, y, z] in metres' };
 	const A = await import('$lib/annotationsHandler');
@@ -142,11 +176,14 @@ export async function addNoteAt(spec, by) {
 	const f = noteFields(spec.note ?? '');
 	if ('error' in f) return { uuid: spec.uuid, error: f.error };
 	if (!f.text && !f.name) return { uuid: spec.uuid, error: 'note: give it some text (or a title)' };
+	const drawn = spec.marks === undefined ? null : await marksFor(spec.marks, owner, A);
+	if (drawn && 'error' in drawn) return { uuid: spec.uuid, error: drawn.error, ...(drawn.problems?.length ? { problems: drawn.problems } : {}) };
 	await A.loadNoteHistory();
 	const THREE = await import('three');
 	owner.updateMatrixWorld(true);
 	const id = crypto.randomUUID();
 	A.setAnnotation({
+		...(drawn?.marks.length ? { marks: drawn.marks } : {}),
 		id,
 		objectUuid: spec.on === undefined ? A.SCENE_NOTE_ANCHOR : owner.uuid,
 		objectName: '',
@@ -158,7 +195,7 @@ export async function addNoteAt(spec, by) {
 		authorKey: '',
 		ts: Date.now()
 	});
-	return { uuid: 'note:' + id, ok: true, note: { id, n: A.noteNumber(id), title: A.displayName(get(A.annotations).find((/** @type {any} */ a) => a.id === id)) } };
+	return { uuid: 'note:' + id, ok: true, note: { id, n: A.noteNumber(id), title: A.displayName(get(A.annotations).find((/** @type {any} */ a) => a.id === id)) }, ...(drawn?.marks.length ? { marks: drawn.marks.length, seen: MARKS_SEEN } : {}) };
 }
 
 /**
@@ -173,8 +210,8 @@ export async function updateNote(spec, by) {
 	await A.loadNoteHistory();
 	const found = /** @type {any[]} */ (get(A.annotations)).find((a) => a.id === ref);
 	if (!found) return { uuid: spec.uuid, error: 'no note "' + ref.slice(0, 60) + '" (' + sayCall('list_scene', ' {notes: true}') + ' lists them)' };
-	const other = Object.keys(spec).filter((k) => !['uuid', 'note', 'name', 'reply', 'resolved'].includes(k));
-	if (other.length) return { uuid: spec.uuid, error: 'a note row takes note (its text or {text, title, label}), name (its title), reply and resolved: not ' + other.join(', ') };
+	const other = Object.keys(spec).filter((k) => !['uuid', 'note', 'name', 'reply', 'resolved', 'marks'].includes(k));
+	if (other.length) return { uuid: spec.uuid, error: 'a note row takes note (its text or {text, title, label}), name (its title), reply, resolved and marks: not ' + other.join(', ') };
 	if (spec.resolved !== undefined && typeof spec.resolved !== 'boolean') return { uuid: spec.uuid, error: 'resolved: true (resolve the thread) or false (reopen it)' };
 	/** @type {any} */
 	const patch = {};
@@ -184,11 +221,18 @@ export async function updateNote(spec, by) {
 		Object.assign(patch, f);
 	}
 	if (typeof spec.name === 'string') patch.name = spec.name.trim().slice(0, TITLE_MAX);
+	if (spec.marks !== undefined) {
+		const owner = A.annotationOwner(found.objectUuid);
+		if (!owner) return { uuid: spec.uuid, error: 'marks: the note\'s object is not in the scene now' };
+		const drawn = await marksFor(spec.marks, owner, A);
+		if ('error' in drawn) return { uuid: spec.uuid, error: drawn.error, ...(drawn.problems?.length ? { problems: drawn.problems } : {}) };
+		patch.marks = drawn.marks;
+	}
 	/** @type {string[]} */
 	const did = [];
 	if (Object.keys(patch).length) {
 		A.setAnnotation({ ...found, ...patch, ts: Date.now() });
-		did.push('edited');
+		did.push(patch.marks && Object.keys(patch).length === 1 ? (patch.marks.length ? 'drew ' + patch.marks.length + ' mark' + (patch.marks.length > 1 ? 's' : '') : 'took the marks away') : 'edited');
 	}
 	if (spec.reply !== undefined) {
 		const text = String(spec.reply ?? '').trim().slice(0, NOTE_TEXT_MAX);
@@ -205,8 +249,8 @@ export async function updateNote(spec, by) {
 		if (A.setNoteResolved(ref, spec.resolved, authorFor(by, A))) did.push(spec.resolved ? 'resolved' : 'reopened');
 		else did.push(was ? 'already resolved' : 'already open');
 	}
-	if (!did.length) return { uuid: spec.uuid, error: 'nothing to change: note, name, reply or resolved' };
-	return { uuid: spec.uuid, ok: true, did: did.join(' and ') };
+	if (!did.length) return { uuid: spec.uuid, error: 'nothing to change: note, name, reply, resolved or marks' };
+	return { uuid: spec.uuid, ok: true, did: did.join(' and '), ...(spec.marks?.length ? { seen: MARKS_SEEN } : {}) };
 }
 
 /** delete_objects "note:<id>" @param {string} ref */

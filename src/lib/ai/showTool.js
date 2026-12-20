@@ -1350,7 +1350,9 @@ const objectExists = (uuid) => !!(/** @type {any} */ (get(objectsGroup))?.getObj
 /** show {action: 'guide_marks', marks, clear_after_s, current} @param {any} a @param {string} by */
 async function guideMarksAction(a, by) {
 	if (!MARKS_ENABLED(by)) return fail(String(marksGate(by)), { refused: true, marksOff: true });
-	if (inVR()) return fail('the person is in a VR headset: marks are not drawn there. Describe where to look instead', { refused: true });
+	// ai-marks: a glow is drawn in the 3D view, so it shows in a headset too; screen marks do not
+	const allGlow = Array.isArray(a.marks) && a.marks.length > 0 && a.marks.every((/** @type {any} */ m) => m && typeof m === 'object' && m.kind === 'glow');
+	if (inVR() && !allGlow) return fail('the person is in a VR headset: only glow marks are drawn there (kind "glow" on an object). Describe where to look, or glow the object', { refused: true });
 	const busy = busyReason();
 	if (busy) return fail(busy + ': wait until they stop (try again in a moment)', { busy: true, retryAfter: 3 });
 	// a control anchor is an id a ui_tree read on this page issued, nothing else (the tree rides the uiStateTool chunk)
@@ -1372,7 +1374,8 @@ async function guideMarksAction(a, by) {
 	marksGate(by, 'draw'); // the app's first marks here: the one-time toast
 	setMarks(checked.marks, { by, life, current });
 	await waitFrames(2);
-	const hidden = hiddenReason();
+	// a glow-only set in a headset is drawn (a box in the 3D view): the DOM layer's "hidden in a headset" is not about it
+	const hidden = allGlow && inVR() ? '' : hiddenReason();
 	return {
 		shown: checked.marks.length,
 		life_s: life,
@@ -1380,6 +1383,7 @@ async function guideMarksAction(a, by) {
 		...(current !== null ? { current } : {}),
 		marks: placedNow(),
 		...(hidden ? { hidden: hidden + ': the marks come back when it closes' } : {}),
+		...(allGlow && inVR() ? { vr: 'In the headset the glow is a box round the object; it ends with its life (Clear and Esc are not in reach there), never in Play' } : {}),
 		seen: 'Only on this person\'s screen, nobody else\'s; never in a recording, photo or export. They take no clicks. A chip "' + guideMarksDebug().chip + '" with Clear is up while they are; Esc clears. A new call replaces them. The person can turn Guide marks off in Settings ▸ Privacy.'
 	};
 }

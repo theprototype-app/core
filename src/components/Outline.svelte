@@ -2,7 +2,7 @@
 	import { createRenderTarget } from '$lib/render/renderTargets.js'; // 101 F3: the one factory
 	import { objectsGroup, selectedObjects, lockedObjects, viewMode, isLocked, editorMode } from '../stores/sceneStore.js';
 	import { drawProgramOverlay } from '$lib/programOverlay'; // 77: the cut's overlay
-	import { showToast, paletteGlow } from '../stores/appStore.js';
+	import { showToast, paletteGlow, aiGlow } from '../stores/appStore.js';
 	import { get } from 'svelte/store';
 	import { chromiumMajor, postSupported, drawAsWantsAo } from '$lib/viewMode'; // 103 H11: Ambient occlusion only asks for the personal AO pass
 	import { registerToneMappingOwner, applyEnvironment } from '$lib/environment';
@@ -679,6 +679,8 @@
 			for (const uuid of $selectedObjects) addMeshes(outlineEffectSelected.selection, uuid);
 		// keyboard-nav: the palette's highlighted object row glows, without selecting it
 		if ($objectsGroup && $paletteGlow && !playing) addMeshes(outlineEffectSelected.selection, $paletteGlow);
+		// ai-marks: a guide mark's glow (the AI pointing at an object for this person), never in play or a clean recording
+		if ($objectsGroup && !playing) for (const uuid of $aiGlow) addMeshes(outlineEffectSelected.selection, uuid);
 		outlineEffectLocked.selection.clear();
 		if ($lockedObjects && $objectsGroup && !playing) {
 			for (let i = 0; i < $lockedObjects.length; i++)

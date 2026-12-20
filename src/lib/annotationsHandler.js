@@ -26,6 +26,7 @@ import { normalizeReplies, mergeReplies, normalizeResolved, noteFilterOf, notePo
 import { isSafeCssValue } from './loadGuardCore.js';
 import { retryUntilOpen } from './netBackoff.js';
 import { applyInfoPointFields } from './infoPoints.js'; // 102b-play: info points for visitors (a leaf)
+import { normalizeNoteMarks } from './noteMarks.js'; // ai-marks: a note's drawing (a leaf)
 
 // Synced note pins on objects. Offsets are object-local so pins follow their
 // object; one note per pin. Replication mirrors the flow-graph pattern:
@@ -132,6 +133,11 @@ export function normalizeAnnotation(a) {
 	if (replies.length) out.replies = replies;
 	else delete out.replies;
 	// review-mode (a): Resolved = {by, ts}, present only when resolved (an old save / old peer's copy loads as Open)
+	// ai-marks: a drawing among the objects (arrows, rings, paths), present only when there is one; a wrong mark from a
+	// save or a peer is dropped, never drawn (noteMarks.normalizeNoteMarks)
+	const marks = normalizeNoteMarks(a?.marks);
+	if (marks.length) out.marks = marks;
+	else delete out.marks;
 	const resolved = normalizeResolved(a?.resolved);
 	if (resolved) out.resolved = resolved;
 	else delete out.resolved;
@@ -147,6 +153,7 @@ export const notePinFilter = writable(null);
 
 // 37 R16: the reply rules are a zero-import leaf (vitest: tests/unit/noteReplies.test.js)
 export { MAX_REPLIES, normalizeReplies, mergeReplies } from './noteReplies';
+export { checkNoteMarks, mapMarkPoints, NOTE_MARKS_MAX } from './noteMarks';
 
 // --- H9 color math (sRGB bytes, never through THREE.Color: round-tripping a hex
 // through the LINEAR working space re-darkens it — the documented trap) --------

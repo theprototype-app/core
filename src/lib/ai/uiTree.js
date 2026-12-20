@@ -688,7 +688,7 @@ export async function pointAt(args, ctx = {}) {
  * control: an id a read on THIS page issued, whose element is still in its panel's root and still one the tree may name
  * (not under a dialog, toast or hidden subtree, not part of the refused set). A made-up id is refused. check runs every
  * frame a mark is up, so it is a lookup plus the same two element tests show {point} makes.
- * @type {{element: (id: string) => Element | null, check: (id: string) => true | string}}
+ * @type {{element: (id: string) => Element | null, check: (id: string) => true | string, refusedIn: (box: {x0: number, y0: number, x1: number, y1: number}) => boolean}}
  */
 export const controlResolver = {
 	element(id) {
@@ -708,6 +708,17 @@ export const controlResolver = {
 		if (!el || !el.isConnected || !root || !root.contains(el)) return 'that control is gone from ' + PANEL_BY_ID[panel].title + ': read it again';
 		if (refusedHere(el, root)) return 'no control "' + key + '": read the panel again';
 		return true;
+	},
+	/** card-ai-screen-marks: does a control this tree refuses (by id, an ancestor's id or its words) sit in this page box?
+	 * A guide-marks path is not drawn over one. @param {{x0: number, y0: number, x1: number, y1: number}} box */
+	refusedIn(box) {
+		if (typeof document === 'undefined') return false;
+		for (const el of document.querySelectorAll(CONTROLS)) {
+			const r = el.getBoundingClientRect();
+			if (r.width < 1 || r.height < 1 || r.right <= box.x0 || r.left >= box.x1 || r.bottom <= box.y0 || r.top >= box.y1) continue;
+			if (refusedHere(el)) return true;
+		}
+		return false;
 	}
 };
 

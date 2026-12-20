@@ -67,7 +67,7 @@ export function hiddenReason() {
 // card, a refused surface, a secret field's panel): it registers ONE resolver here, and a mark never resolves a control
 // any other way. Until it does, a control anchor is refused with the reason.
 
-/** @typedef {{element: (id: string) => Element | null, check: (id: string) => true | string}} ControlResolver */
+/** @typedef {{element: (id: string) => Element | null, check: (id: string) => true | string, refusedIn?: (box: {x0: number, y0: number, x1: number, y1: number}) => boolean}} ControlResolver */
 /** @type {null | ControlResolver} */
 let resolver = null;
 
@@ -356,23 +356,44 @@ function place(m, camera, view) {
 /** what the layer draws: the frame for this camera and view (exported for the suites) */
 /** what a path never draws over: ui_tree's refused controls (trust, Revoke, the bypass badge, connect), any asking card */
 const KEEP_CLEAR = '[data-tree-skip], [role="alertdialog"], [data-consent]';
+/** keepsClear's answers for a moment (a page walk per frame would cost layout): box key -> {at, blocked} */
+const clearCache = new Map();
 /**
  * card-ai-screen-marks: would a path (page px, with its head and words) touch a refused control? Then it is not drawn:
  * a mark never sits on what the AI may not point at, so it cannot tick, cross out or caption a permission.
  * @param {number[][]} pts @param {string | undefined} text
  */
-function keepsClear(pts, text) {
+function keepsClear(pts, text, ui = false) {
 	if (typeof document === 'undefined' || !pts.length) return false;
-	const pad = 20, words = text ? String(text).length * 8.4 + 16 : 0;
+	// the words' width is a generous guess (bold italic capitals run wide), so a label never reaches past the box
+	const pad = 20, words = text ? String(text).length * 13 + 16 : 0;
 	const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
-	const x0 = Math.min(...xs) - pad - words, x1 = Math.max(...xs) + pad + words, y0 = Math.min(...ys) - pad - (text ? 16 : 0), y1 = Math.max(...ys) + pad;
+	const box = { x0: Math.min(...xs) - pad - words, x1: Math.max(...xs) + pad + words, y0: Math.min(...ys) - pad - (text ? 18 : 0), y1: Math.max(...ys) + pad };
+	const key = (ui ? 'u' : 'v') + [box.x0, box.y0, box.x1, box.y1].map(Math.round).join(',');
+	const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+	const hit = clearCache.get(key);
+	if (hit && now - hit.at < 250) return hit.blocked;
+	let blocked = false;
 	for (const el of document.querySelectorAll(KEEP_CLEAR)) {
 		if (el.closest('#guide-marks-host')) continue;
 		const r = el.getBoundingClientRect();
 		if (r.width < 1 || r.height < 1) continue;
-		if (r.right > x0 && r.left < x1 && r.bottom > y0 && r.top < y1) return true;
+		if (r.right > box.x0 && r.left < box.x1 && r.bottom > box.y0 && r.top < box.y1) {
+			blocked = true;
+			break;
+		}
 	}
-	return false;
+	// over the panels: every control ui_tree itself refuses (by id, an ancestor's id or its words) counts as well
+	if (!blocked && ui) {
+		try {
+			blocked = resolver?.refusedIn ? !!resolver.refusedIn(box) : true;
+		} catch {
+			blocked = true;
+		}
+	}
+	if (clearCache.size > 64) clearCache.clear();
+	clearCache.set(key, { at: now, blocked });
+	return blocked;
 }
 
 export function computeFrame() {
@@ -410,7 +431,7 @@ export function computeFrame() {
 			if ('box' in b && b.box) {
 				const { l, t, w, h } = b.box;
 				const at = pts.map(([x, y]) => [l + x * w, t + y * h]);
-				if (keepsClear(at, m.text)) items.push({ i, kind: m.kind, ui: true, gone: true, unseen: true, blocked: true });
+				if (keepsClear(at, m.text, true)) items.push({ i, kind: m.kind, ui: true, gone: true, unseen: true, blocked: true });
 				else items.push({ i, kind: m.kind, text: m.text, head: m.head, ui: true, x: l, y: t, rx: w, ry: h, pts: at, dim, strong });
 			} else items.push({ i, kind: m.kind, text: m.text, ui: true, gone: true, ...(b.hidden ? { unseen: true } : {}) });
 			continue;

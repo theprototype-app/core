@@ -365,6 +365,13 @@ h.run(async () => {
 	const blocked = await page.evaluate(() => window.__tp.test.v1.showTool.guideMarksDebug && [...document.querySelectorAll('[data-guide-marks] [data-mark]')].map((g) => +g.getAttribute('data-mark')));
 	h.check(Array.isArray(blocked) && !blocked.includes(0) && blocked.includes(1), `the line that would touch a refused control is not drawn, the other stays (${short(blocked)})`);
 	await page.evaluate(() => document.getElementById('e2e-skip').remove());
+	// a control refused by its id alone (no attribute: "invite"), under the line: not drawn either (ui_tree's own rule)
+	await page.evaluate((b) => { const d = document.createElement('button'); d.id = 'invite-e2e'; d.textContent = 'x'; Object.assign(d.style, { position: 'fixed', left: b.l + 'px', top: b.t + b.h * 1.3 + 'px', width: b.w + 'px', height: '12px', pointerEvents: 'none', zIndex: '1' }); document.body.appendChild(d); }, c1Box);
+	await nap(500);
+	const byId = await page.evaluate(() => [...document.querySelectorAll('[data-guide-marks] [data-mark]')].map((g) => +g.getAttribute('data-mark')));
+	h.check(!byId.includes(0) && byId.includes(1), `a control ui_tree refuses by id under the line: the line is not drawn (${short(byId)})`);
+	await page.evaluate(() => document.getElementById('invite-e2e').remove());
+	await h.eventually(() => page.evaluate(() => [...document.querySelectorAll('[data-guide-marks] [data-mark]')].map((g) => +g.getAttribute('data-mark')).includes(0)), (v) => v, 'the line is back once the refused control is gone', 3000);
 	await show({ action: 'clear_guide_marks' });
 	await refuse([{ kind: 'path', points: [[0.5, 0.5]] }], /points/, 'a path of one point is refused');
 	await refuse([{ kind: 'path', control: c1, points: [[0, 0], [1.8, 0]] }], /control's box/, 'a path reaching more than half its control beyond it is refused');

@@ -12,7 +12,7 @@ h.run(async () => {
 	const browser = await h.launch();
 	const A = await h.setupPage(browser, 'A');
 	const tool = (/** @type {string} */ name, /** @type {any} */ args) =>
-		A.page.evaluate(({ name, args }) => window.__tp.test.v1.aiTools.executeAiTool(name, args), { name, args });
+		A.page.evaluate(({ name, args }) => window.__tp.test.v1.aiTools.executeAiTool(name, args, { person: true }), { name, args });
 	const facts = () =>
 		A.page.evaluate(() => {
 			/** @type {any} */ let g;
@@ -91,6 +91,53 @@ h.run(async () => {
 	h.check(saved?.saved === true, `the save saves (${JSON.stringify(saved).slice(0, 300)})`);
 	h.check(saved?.objectCount === N + M, `the save answer counts ${N + M} objects (${saved?.objectCount})`);
 	h.check(Number(saved?.bytes) > 0, `and says its bytes (${saved?.bytes})`);
+
+	// the stores hold a root the renderer does not draw (what a remount leaves behind): the list and the save
+	// follow the drawn root instead of answering an empty scene
+	await A.page.evaluate(() => {
+		const og = window.__tp.test.v1.objectsGroup;
+		let g = null;
+		og.subscribe((/** @type {any} */ v) => (g = v))();
+		const stale = new g.constructor();
+		stale.name = 'sceneObjects';
+		window.__staleRoot = stale;
+		og.set(stale);
+	});
+	const l2 = await listed({ brief: true });
+	h.check(l2.n === N + M, `with a stale root in the stores list_scene still gives ${N + M} (${l2.n}; ${JSON.stringify(l2.r).slice(0, 160)})`);
+	h.check(typeof l2.r?.note === 'string' && /put right/.test(l2.r.note), `and says the scene data was put right (${l2.r?.note})`);
+	await A.page.evaluate(() => {
+		const og = window.__tp.test.v1.objectsGroup;
+		og.set(window.__staleRoot);
+	});
+	await A.page.waitForTimeout(5200);
+	const saved2 = await tool('scene', { action: 'save', name: 'dataloss-rejoin' });
+	h.check(saved2?.saved === true && saved2?.objectCount === N + M, `a save from a stale root writes the drawn ${N + M} objects (${JSON.stringify(saved2).slice(0, 200)})`);
+	h.check(Number(saved2?.bytes) > Number(saved?.bytes) * 0.5, `at a whole file's size (${saved2?.bytes} vs ${saved?.bytes})`);
+
+	// every object a draft: the file would hold nothing, so the save is refused, never "saved"
+	await A.page.evaluate(() => {
+		let g = null;
+		window.__tp.test.v1.objectsGroup.subscribe((/** @type {any} */ v) => (g = v))();
+		for (const c of g.children) c.userData.__localOnly = true;
+	});
+	await A.page.waitForTimeout(5200);
+	const saved3 = await tool('scene', { action: 'save', name: 'dataloss-rejoin' });
+	h.check(!saved3?.saved && /not saved/.test(String(saved3?.error)) && /drafts/.test(String(saved3?.error)), `a save of only drafts is refused with the reason (${JSON.stringify(saved3).slice(0, 240)})`);
+	const l3 = await listed({ brief: true });
+	h.check(l3.r?.notSaved?.drafts === N + M, `and list_scene says ${N + M} drafts are not saved (${JSON.stringify(l3.r?.notSaved)})`);
+	// one draft among shared objects: saved, with the count and a warning
+	await A.page.evaluate(() => {
+		let g = null;
+		window.__tp.test.v1.objectsGroup.subscribe((/** @type {any} */ v) => (g = v))();
+		g.children.forEach((/** @type {any} */ c, /** @type {number} */ i) => {
+			if (i) delete c.userData.__localOnly;
+		});
+	});
+	await A.page.waitForTimeout(5200);
+	const saved4 = await tool('scene', { action: 'save', name: 'dataloss-rejoin' });
+	h.check(saved4?.saved === true && saved4?.objectCount === N + M - 1 && saved4?.leftOut?.drafts === 1 && typeof saved4?.warning === 'string', `one draft left out: saved with objectCount ${N + M - 1}, leftOut and a warning (${JSON.stringify(saved4).slice(0, 260)})`);
+
 
 	await h.finish(browser);
 });

@@ -146,7 +146,7 @@ function edgeRamp(x, z, half) {
  * noise in its own frame and seam at the join.
  *
  * @param {any=} params {size, segments, seed, amplitude, frequency, octaves,
- *   ridged, warp, falloff, offsetX, offsetZ, rim (104 A2: island rim depth, metres <= 0)}
+ *   ridged, warp, falloff, offsetX, offsetZ, rim (104 A2: island rim depth, metres <= 0; a bowl's rim height, metres >= 0)}
  */
 export function terrainGeometry(params = {}) {
 	const size = num(params.size, 24);
@@ -157,17 +157,18 @@ export function terrainGeometry(params = {}) {
 
 	const amplitude = anyNum(params.amplitude, 0);
 	const frequency = num(params.frequency, 0.06);
-	if (amplitude === 0) return geometry; // the flat plane, unchanged
+	const falloff = TERRAIN_FALLOFFS.includes(params.falloff) ? params.falloff : 'flat';
+	// 104 A2: an island's rim sinks to `rim` metres (negative) along the same ramp, so the skirt stays under a sea
+	// gaps-tools-2: a bowl's rim RISES by `rim` metres (>= 0) on the same ramp, a wall above the floor whatever the noise
+	const rim = falloff === 'island' ? Math.min(0, anyNum(params.rim, 0)) : falloff === 'bowl' ? Math.max(0, anyNum(params.rim, 0)) : 0;
+	if (amplitude === 0 && !rim) return geometry; // the flat plane, unchanged
 
 	const seed = Math.round(anyNum(params.seed, 1)) | 0;
 	const octaves = clampInt(params.octaves, 1, 6, 4);
 	const ridged = !!params.ridged;
 	const warp = anyNum(params.warp, 0);
-	const falloff = TERRAIN_FALLOFFS.includes(params.falloff) ? params.falloff : 'flat';
 	const offsetX = anyNum(params.offsetX, 0);
 	const offsetZ = anyNum(params.offsetZ, 0);
-	// 104 A2: an island's rim sinks to `rim` metres (negative) along the same ramp, so the skirt stays under a sea
-	const rim = falloff === 'island' ? Math.min(0, anyNum(params.rim, 0)) : 0;
 	const half = size / 2;
 
 	const position = geometry.attributes.position;
@@ -184,7 +185,7 @@ export function terrainGeometry(params = {}) {
 			sx += (valueNoise2(sx * 0.5 + 31.7, sz * 0.5 - 11.3, seed + 7717) * 2 - 1) * warp;
 			sz += (valueNoise2(sx * 0.5 - 17.1, sz * 0.5 + 5.9, seed + 3313) * 2 - 1) * warp;
 		}
-		const h = fbm2(sx, sz, { seed, octaves, ridged, frequency: 1 });
+		const h = amplitude ? fbm2(sx, sz, { seed, octaves, ridged, frequency: 1 }) : 0;
 		position.setY(i, position.getY(i) + h * amplitude * falloffWeight(lx, lz, half, falloff) + (rim ? rim * edgeRamp(lx, lz, half) : 0));
 	}
 	geometry.computeVertexNormals();

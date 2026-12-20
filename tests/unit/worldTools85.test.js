@@ -318,7 +318,7 @@ describe('W4 water', () => {
 		expect(o.geometry.boundingBox.min.y).toBeCloseTo(-2, 3);
 		expect(t.created[0].peak).toBeGreaterThan(2.3);
 		expect((await call('terrain', { uuid: o.uuid, rim: 3 })).error).toMatch(/rim:/);
-		expect((await call('terrain', { size: 24, height: 1, rim: -1 })).created[0].warnings).toContain('rim shapes only an island (edges: "island")');
+		expect((await call('terrain', { size: 24, height: 1, rim: -1 })).created[0].warnings).toContain('rim shapes only an island (edges: "island", sinks) or a bowl (edges: "bowl", rises)');
 		// an island saved before 104 (no rim) re-touched with edges: island keeps its edge at 0
 		const old = await call('terrain', { size: 24, height: 2.5, edges: 'island', rim: 0 });
 		const oo = find(old.created[0].uuid);
@@ -376,5 +376,46 @@ describe('the tool contract', () => {
 	});
 	it('every writing tool has an A8 line', () => {
 		for (const n of WORLD_TOOL_NAMES.filter((x) => x !== 'search_assets')) expect(summarizeToolCall(n, {}, { created: [{ uuid: 'u', name: 'Thing' }] }), n).toBeTruthy();
+	});
+});
+
+describe('gaps-tools-2 terrain: flatten to a level, a bowl rim that rises', () => {
+	it('parseSculptOps: flatten level is a world height or "first"; strength defaults to 1', () => {
+		expect(core.parseSculptOps([{ op: 'flatten', at: [0, 0], level: 3 }], 20).ops[0]).toMatchObject({ level: 3, strength: 1 });
+		expect(core.parseSculptOps([{ op: 'flatten', at: [0, 0], level: 'first', strength: 0.4 }], 20).ops[0]).toMatchObject({ level: 'first', strength: 0.4 });
+		expect(core.parseSculptOps([{ op: 'flatten', at: [0, 0], level: 'top' }], 20).error).toMatch(/level/);
+		expect(core.parseSculptOps([{ op: 'flatten', at: [0, 0] }], 20).ops[0].level).toBeUndefined();
+	});
+	it('pads along a corridor at one world height: level "first" and a number', async () => {
+		const t = await call('terrain', { size: 40, height: 6, seed: 7, position: [0, 2, 0] });
+		const uuid = t.created[0].uuid;
+		const at = [[-12, 0], [-4, 3], [5, -2], [12, 4]];
+		// COUNTERFACTUAL: plain flattens settle at their own ground heights
+		const plain = await call('terrain', { uuid, ops: at.map((p) => ({ op: 'flatten', at: p, radius: 2 })) });
+		const ys = plain.updated[0].pads.map((/** @type {any} */ p) => p.y);
+		expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(0.2);
+		const first = await call('terrain', { uuid, ops: at.map((p, i) => ({ op: 'flatten', at: p, radius: 2, ...(i ? { level: 'first' } : {}) })) });
+		const fy = first.updated[0].pads.map((/** @type {any} */ p) => p.y);
+		for (const y of fy) expect(y).toBeCloseTo(fy[0], 2);
+		const num = await call('terrain', { uuid, ops: at.map((p) => ({ op: 'flatten', at: p, radius: 2, level: 9.5 })) });
+		for (const p of num.updated[0].pads) expect(p.y).toBeCloseTo(9.5, 2);
+	});
+	it('level "first" with no flatten before it warns', async () => {
+		const t = await call('terrain', { size: 24, height: 2 });
+		const r = await call('terrain', { uuid: t.created[0].uuid, ops: [{ op: 'flatten', at: [0, 0], level: 'first' }] });
+		expect(r.updated[0].warnings.join(' ')).toMatch(/no flatten before/);
+	});
+	it('a bowl rim rises by rim metres above the floor (0..40); negative is refused', async () => {
+		const flat = await call('terrain', { size: 24, height: 0, edges: 'bowl' });
+		const o = find(flat.created[0].uuid);
+		expect((await call('terrain', { uuid: o.uuid, rim: -2 })).error).toMatch(/bowl's rim rises/);
+		const r = await call('terrain', { uuid: o.uuid, rim: 6 });
+		expect(r.updated[0].ok).toBe(true);
+		expect(r.updated[0].warnings ?? []).toEqual([]);
+		o.geometry.computeBoundingBox();
+		// COUNTERFACTUAL (before): a bowl ignored rim (flat stayed at 0) and rim > 0 was refused
+		expect(o.geometry.boundingBox.max.y).toBeCloseTo(6, 2);
+		expect(o.geometry.boundingBox.min.y).toBeCloseTo(0, 2);
+		expect((await call('terrain', { uuid: o.uuid, rim: 41 })).error).toMatch(/0 to 40/);
 	});
 });

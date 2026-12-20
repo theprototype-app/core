@@ -788,8 +788,13 @@ async function terrainTool(args, createBase) {
 	// 104 A2: an island's rim sinks below 0 so the flat skirt stays under a sea (default troughs reach 1.2 m down).
 	// Only a terrain made or turned into an island here gets the default: a saved island keeps its rim at 0.
 	if (args.rim !== undefined) {
-		if (typeof args.rim !== 'number' || !Number.isFinite(args.rim) || args.rim > 0 || args.rim < -20) return { error: 'rim: how far an island\'s edge sinks, metres from 0 to -20', ...(made ? { created: [{ uuid, name: object.name }] } : {}) };
-		if ((params.falloff ?? (await import('$lib/geometryEdit')).geometryParamsOf(object)?.params?.falloff) !== 'island') warnings.push('rim shapes only an island (edges: "island")');
+		const edges = params.falloff ?? (await import('$lib/geometryEdit')).geometryParamsOf(object)?.params?.falloff;
+		// gaps-tools-2: an island's edge sinks (0 to -20), a bowl's rim rises (0 to 40) above the floor
+		const bowl = edges === 'bowl';
+		if (typeof args.rim !== 'number' || !Number.isFinite(args.rim) || (bowl ? args.rim < 0 || args.rim > 40 : args.rim > 0 || args.rim < -20)) {
+			return { error: bowl ? 'rim: how high a bowl\'s rim rises above its floor, metres from 0 to 40' : 'rim: how far an island\'s edge sinks, metres from 0 to -20 (a bowl\'s rim rises, 0 to 40)', ...(made ? { created: [{ uuid, name: object.name }] } : {}) };
+		}
+		if (edges !== 'island' && !bowl) warnings.push('rim shapes only an island (edges: "island", sinks) or a bowl (edges: "bowl", rises)');
 	} else if (params.falloff === 'island') {
 		const { geometryParamsOf } = await import('$lib/geometryEdit');
 		if (made || geometryParamsOf(object)?.params?.falloff !== 'island') params.rim = ISLAND_RIM;
@@ -858,13 +863,22 @@ async function terrainTool(args, createBase) {
 		// indexed list committed as one drew 800 junk triangles (the island vanished; undo restored the same wreck)
 		if (brushes.length) ts.unindexForSculpt(object);
 		const before = object.geometry.attributes.position.array.slice();
+		/** @type {number | undefined} */
+		let firstPadY;
 		for (const o of brushes) {
+			// gaps-tools-2: flatten to an absolute WORLD height (or the first pad's), as a local height on this terrain
+			const level = o.op !== 'flatten' || o.level === undefined ? undefined : localLevel(object, o, o.level === 'first' ? firstPadY : o.level);
+			if (o.level === 'first' && firstPadY === undefined) warnings.push('level "first": no flatten before this one, so this pad settles at its own ground height');
 			for (let p = 0; p < o.passes; p++) {
 				const dt = o.height ? o.height / (Math.max(0.01, o.strength) * 8) : 1 / 6;
-				if (ts.applyBrushAt(uuid, o.x, o.z, o.op, o.radius, o.strength, dt)) sculpted++;
+				if (ts.applyBrushAt(uuid, o.x, o.z, o.op, o.radius, o.strength, dt, level)) sculpted++;
 			}
 			// 104 A3: a flatten says the height of the pad it made (world metres) so the next build stands on it
-			if (o.op === 'flatten') pads.push(padAt(object, o));
+			if (o.op === 'flatten') {
+				const pad = padAt(object, o);
+				if (firstPadY === undefined) firstPadY = pad.y;
+				pads.push(pad);
+			}
 		}
 		if (sculpted) {
 			const after = object.geometry.attributes.position.array;
@@ -903,6 +917,18 @@ async function terrainTool(args, createBase) {
 		...(warnings.length ? { warnings } : {})
 	};
 	return made ? { created: [row] } : { updated: [{ ...row, ok: true }] };
+}
+
+/**
+ * gaps-tools-2: a world height at a flatten's centre as the terrain's LOCAL y (undefined passes through).
+ * @param {any} object @param {{x: number, z: number}} o terrain-local op @param {number | undefined} worldY
+ */
+function localLevel(object, o, worldY) {
+	if (worldY === undefined) return undefined;
+	object.updateWorldMatrix(true, false);
+	const w = new THREE.Vector3(o.x, 0, o.z).applyMatrix4(object.matrixWorld);
+	w.y = worldY;
+	return object.worldToLocal(w).y;
 }
 
 /**

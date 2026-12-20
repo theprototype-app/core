@@ -9,7 +9,7 @@ export default {
 			title: 'Make or shape terrain',
 			marks: { destructive: true },
 			actionBrief: 'Make a terrain (no uuid: size, position) or change one (uuid): shape by noise (height = the highest peak, detail, edges flat|island|bowl, seed), sculpt and paint with ops, colour with up to 4 layers.',
-			description: 'Make or change a terrain. Without uuid it makes one (size metres, at position); with uuid it changes that one. Shape by noise: height (the highest peak, metres — the answer says the peak it got), detail (0.005-0.6), octaves, ridged, warp, edges (flat|island|bowl: island sinks the rim below the water so it rises out of a sea — rim metres, default -2 on a new island; bowl raises the rim), seed; amplitude is the raw noise scale if you want it. Sculpt with ops [{op: raise|lower|smooth|flatten, at: [x, z] from the terrain\'s centre, radius, strength 0-1, height (metres, raise/lower), passes}] and paint with {op: "paint", at, radius, layer 0-3, strength}; a flatten answers pad {y (world height of the flat ground), radius, at} to build on. layers: up to 4 {color, texture (a library hash or a pattern name like grass, sand, stone), tiling} — layer 0 covers the ground until you paint the others; paintBy: "height" paints them for you, layer 0 in the low ground up to the last on the peaks. One undo step.',
+			description: 'Make or change a terrain. Without uuid it makes one (size metres, at position); with uuid it changes that one. Shape by noise: height (the highest peak, metres — the answer says the peak it got), detail (0.005-0.6), octaves, ridged, warp, edges (flat|island|bowl: island sinks the rim below the water so it rises out of a sea — rim metres, default -2 on a new island; bowl raises the rim: rim metres 0-40 is its wall height above the floor), seed; amplitude is the raw noise scale if you want it. Sculpt with ops [{op: raise|lower|smooth|flatten, at: [x, z] from the terrain\'s centre, radius, strength 0-1, height (metres, raise/lower), level (flatten: the WORLD height to level to, or "first" = the first flatten pad\'s height in this call, so pads along a track are one height), passes}] and paint with {op: "paint", at, radius, layer 0-3, strength}; a flatten answers pad {y (world height of the flat ground), radius, at} to build on. layers: up to 4 {color, texture (a library hash or a pattern name like grass, sand, stone), tiling} — layer 0 covers the ground until you paint the others; paintBy: "height" paints them for you, layer 0 in the low ground up to the last on the peaks. One undo step.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -25,7 +25,7 @@ export default {
 					ridged: { type: 'boolean' },
 					warp: { type: 'number' },
 					edges: { type: 'string', enum: ['flat', 'island', 'bowl'] },
-					rim: { type: 'number', maximum: 0, minimum: -20, description: 'island only: how far the edge sinks (metres, default -2 on a new island)' },
+					rim: { type: 'number', maximum: 40, minimum: -20, description: 'island: how far the edge sinks (0 to -20 metres, default -2 on a new island); bowl: how high the rim rises above the floor (0 to 40 metres)' },
 					seed: { type: 'integer' },
 					ops: { type: 'array', maxItems: 64, items: { type: 'object' } },
 					layers: {

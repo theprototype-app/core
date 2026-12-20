@@ -1,0 +1,231 @@
+// 67 S1/S2/S4/S5 — SCENE PANELS, the editing half: a person's press or change runs the panel's script (in the
+// sandbox guest, sandbox/panels.js) and its edits land as ONE undo step with one action-log line; New / Delete /
+// Import / Save as .tppanel; the `scenepanels` undo kind. Loaded with the panel window (statically by
+// components/menu/AgentPanels.svelte, a lazy chunk), never on boot.
+//
+// WHERE A SCRIPT RUNS (S5 R2): only from a gesture of the person on THIS page, in edit mode (never in Play, on
+// load, on open, on a timer or a peer message), only when the panel's hash is this device's own (R1), never for a
+// viewer. Other peers receive ordinary edits, gated on receipt as every edit is.
+// WHAT IT REACHES (R3): queued create / copy / move / remove, checked by agentPanelCore.checkRunEdits, applied
+// through the same local paths the AI's free-tier scene tools use (create_objects, its `from` copy, the transform
+// write, delete): role, lock, replication and undo come with them. Nothing else.
+import { get } from 'svelte/store';
+import { registerHistoryKind, recordEntry, beginHistoryBatch, endHistoryBatch } from './history';
+import { objectsGroup, lockedObjects, isLocked } from '../stores/sceneStore.js';
+import { showToast } from '../stores/appStore';
+import { iAmViewer } from './agentChat.js';
+import { duplicateObject, deleteObjectsByUuid } from './objectActions';
+import { beginWireBatch, endWireBatch } from './wireBatch.js';
+import { findRef } from './ai/objectRef.js';
+import { scenePanels, setScenePanels, scenePanelById, isScenePanelMine, markScenePanelMine, openScenePanels } from './scenePanels.js';
+import {
+	checkEvent,
+	checkRunEdits,
+	mergeValues,
+	normalizeScenePanel,
+	newScenePanelId,
+	parseTppanel,
+	serializeTppanel,
+	tppanelFileName,
+	STARTER_PANEL,
+	RUN_EDITS_MAX,
+	SCENE_PANELS_MAX
+} from './agentPanelCore.js';
+import { runPanelScriptInGuest, panelSandboxReady } from './sandbox/panels.js';
+
+registerHistoryKind('scenepanels', (/** @type {any} */ _entry, /** @type {any} */ state) => {
+	setScenePanels(Array.isArray(state) ? state : []);
+	return true;
+});
+
+/** the last run's words per panel (shown IN the panel, never a toast: R3) @type {Map<string, {text: string, tone: string}>} */
+export const runNotes = new Map();
+/** @type {Set<() => void>} */
+const noteListeners = new Set();
+/** @param {() => void} fn */
+export function onRunNote(fn) {
+	noteListeners.add(fn);
+	return () => noteListeners.delete(fn);
+}
+/** @param {string} id @param {string} text @param {string} [tone] */
+function note(id, text, tone = 'info') {
+	runNotes.set(id, { text: String(text).slice(0, 300), tone });
+	for (const fn of noteListeners) fn();
+}
+
+const list = () => get(scenePanels).list;
+
+/** change the list as ONE undo step (and to the room) @param {any[]} next @param {string} label */
+function commitList(next, label) {
+	const before = list().map((p) => ({ ...p }));
+	setScenePanels(next);
+	recordEntry({ kind: 'scenepanels', label, before, after: list().map((p) => ({ ...p })) });
+}
+
+/** what the editor may do with panels at all (S4) */
+export function mayEditPanels() {
+	return !iAmViewer() && get(isLocked) !== true;
+}
+
+/** New: the starter panel, made here, so it is this device's own (R1a) */
+export function newScenePanel() {
+	if (!mayEditPanels() || list().length >= SCENE_PANELS_MAX) return null;
+	const id = newScenePanelId(list().map((p) => p.id));
+	const r = normalizeScenePanel({ id, ...STARTER_PANEL });
+	if (!r.ok) return null;
+	markScenePanelMine(r.panel);
+	commitList([...list(), r.panel], 'Added a scene panel');
+	openScenePanels.update((o) => [...o.filter((x) => x !== id), id]);
+	return r.panel;
+}
+
+/** @param {string} id */
+export function deleteScenePanel(id) {
+	if (!mayEditPanels() || !scenePanelById(id)) return;
+	commitList(
+		list().filter((p) => p.id !== id),
+		'Deleted a scene panel'
+	);
+}
+
+/** Pin to toolbar: only a panel that is this device's own (R4 C4) @param {string} id @param {boolean} pinned */
+export function pinScenePanel(id, pinned) {
+	const p = scenePanelById(id);
+	if (!p || !mayEditPanels() || (pinned && !isScenePanelMine(p))) return;
+	setScenePanels(list().map((x) => (x.id === id ? { ...x, pinned } : x)));
+}
+
+/** Allow (R4 C1): the person's own click, here. Trusts the hashes present NOW. @param {string[]} ids */
+export function allowScenePanels(ids) {
+	for (const id of ids) {
+		const p = scenePanelById(id);
+		if (p) markScenePanelMine(p);
+	}
+}
+
+/** A .tppanel WITH a script → a new scene panel; from a file, so it is held until Allow (R1). @param {string} text */
+export function importScenePanel(text) {
+	if (!mayEditPanels()) return { error: 'Viewers cannot add panels' };
+	const doc = parseTppanel(text);
+	if (!doc || doc.script === null) return { error: 'This file is not a scene panel' };
+	if (list().length >= SCENE_PANELS_MAX) return { error: 'A scene holds at most ' + SCENE_PANELS_MAX + ' panels' };
+	const r = normalizeScenePanel({ id: newScenePanelId(list().map((p) => p.id)), spec: doc.spec, values: doc.values, script: doc.script });
+	if (!r.ok) return { error: r.error };
+	commitList([...list(), r.panel], 'Added a scene panel');
+	return { panel: r.panel };
+}
+
+/** the .tppanel text of a scene panel @param {string} id */
+export function scenePanelFile(id) {
+	const p = scenePanelById(id);
+	return p ? { name: tppanelFileName(p.spec.title), text: serializeTppanel(p) } : null;
+}
+
+/** values: shared with the room, not an undo step (a tool setting, not a scene edit) @param {string} id @param {Record<string, any>} incoming */
+function setValues(id, incoming) {
+	const p = scenePanelById(id);
+	if (!p) return;
+	const values = mergeValues(p.spec, p.values, incoming);
+	if (JSON.stringify(values) === JSON.stringify(p.values)) return;
+	setScenePanels(list().map((x) => (x.id === id ? { ...x, values } : x)));
+}
+
+/** a small read view of an object (copies only, R3) @param {any} o */
+const viewOf = (o) =>
+	o && {
+		uuid: o.uuid,
+		name: o.name,
+		type: o.type,
+		position: o.position.toArray(),
+		rotation: [o.rotation.x, o.rotation.y, o.rotation.z],
+		scale: o.scale.toArray()
+	};
+
+const readers = {
+	/** @param {string} ref */
+	find: (ref) => {
+		const r = findRef(get(objectsGroup), ref);
+		return 'node' in r ? viewOf(r.node) : null;
+	},
+	selected: () => []
+};
+
+/** an object another peer holds @param {string} uuid */
+const lockedByPeer = (uuid) => get(lockedObjects).some((/** @type {any} */ l) => l[1] === uuid);
+
+let seq = 0;
+
+/**
+ * A person's change or press in a scene panel. A change stores the value; then (both kinds) the script runs
+ * when R2 allows it. @param {string} id @param {{control: string, kind: 'change'|'press', value?: any}} d
+ */
+export async function scenePanelEvent(id, d) {
+	const p = scenePanelById(id);
+	if (!p || !mayEditPanels()) return;
+	const ev = checkEvent(p.spec, d);
+	if (!ev) return;
+	if (ev.kind === 'change') setValues(id, { [ev.control]: ev.value });
+	if (!p.script.trim()) return;
+	if (!isScenePanelMine(p)) return note(id, 'Scripts are off for this panel.', 'warn'); // R2: held, nothing compiled
+	await panelSandboxReady();
+	const now = scenePanelById(id);
+	// R2: a script changed while the press was on its way never runs in its place
+	if (!now || now.script !== p.script || !isScenePanelMine(now) || !mayEditPanels()) return;
+	const out = runPanelScriptInGuest(now.script, { control: ev.control, kind: ev.kind, value: ev.value }, now.values, (Date.now() ^ ++seq) >>> 0, readers, RUN_EDITS_MAX);
+	if (!out) return note(id, 'The script engine is still loading. Try again.', 'warn');
+	if (out.error) return note(id, 'Script error: ' + out.error, 'error');
+	const checked = checkRunEdits(out.edits);
+	if (!checked.ok) return note(id, checked.error, 'error');
+	const problems = await applyEdits(checked.edits, now.spec.title + ': ' + (out.log || 'ran ' + ev.label));
+	if (out.set && typeof out.set === 'object') setValues(id, out.set);
+	if (problems.length) note(id, problems.slice(0, 3).join('; '), 'warn');
+	else if (typeof out.status === 'string') note(id, out.status, 'ok');
+	else runNotes.delete(id);
+}
+
+/** @type {any} */
+let toolsMod = null;
+
+/** apply checked edits as ONE undo step, wire-batched @param {any[]} edits @param {string} label @returns {Promise<string[]>} */
+async function applyEdits(edits, label) {
+	if (!edits.length) return [];
+	if (edits.some((e) => e.op === 'create' || e.op === 'move' || e.op === 'copy')) toolsMod ??= await import('./ai/tools.js');
+	/** @type {string[]} */
+	const problems = [];
+	const group = get(objectsGroup);
+	beginHistoryBatch();
+	beginWireBatch();
+	try {
+		for (const e of edits) {
+			if (e.op === 'create') {
+				const r = toolsMod.createObjectForTool(e.spec);
+				if (r?.error) problems.push('create: ' + r.error);
+				continue;
+			}
+			const found = findRef(group, e.ref);
+			if (!('node' in found)) {
+				problems.push(e.op + ' "' + e.ref + '": ' + (found.error ?? 'not found'));
+				continue;
+			}
+			const o = found.node;
+			if (lockedByPeer(o.uuid)) {
+				problems.push(e.op + ' "' + e.ref + '": someone else is editing it');
+				continue;
+			}
+			if (e.op === 'remove') deleteObjectsByUuid([o.uuid]);
+			else if (e.op === 'move') toolsMod.applyAiTransform(o, { position: e.position, rotation: e.rotation, scale: e.scale });
+			else {
+				const clone = duplicateObject(o.uuid, { select: false, at: e.position ?? o.position.toArray(), name: e.name ?? (o.name || o.type) + ' copy' });
+				if (!clone) problems.push('copy "' + e.ref + '": the copy could not be made');
+				else if (e.rotation || e.scale) toolsMod.applyAiTransform(clone, { rotation: e.rotation, scale: e.scale });
+			}
+		}
+	} finally {
+		endWireBatch();
+		endHistoryBatch(label.slice(0, 120));
+	}
+	return problems;
+}
+
+/** debug / e2e face */
+export const scenePanelsDebug = { newScenePanel, deleteScenePanel, allowScenePanels, importScenePanel, scenePanelFile, scenePanelEvent, pinScenePanel, runNotes };

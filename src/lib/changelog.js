@@ -7,7 +7,8 @@
 
 /** @param {string} s */
 function esc(s) {
-	return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+	// quotes too: the link rule writes its target into an href attribute
+	return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
 // 78-int PL42 (owner rule: no emoji in the UI): older entries lead with emoji for the GitHub view;

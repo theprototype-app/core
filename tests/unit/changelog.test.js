@@ -36,6 +36,16 @@ describe('changelog', () => {
 });
 
 // 78-int PL42: the app shows no emoji, even from older emoji-led entries
+describe('changelog quotes', () => {
+	it('a quote in a link target cannot close the href', () => {
+		const [p] = changelogBlocks('[x](https://a.example/"onmouseover="y)');
+		expect(p.html).not.toMatch(/href="[^"]*"\s*onmouseover/);
+		expect(p.html).toContain('&quot;');
+		const [q] = changelogBlocks("say 'hi' and \"there\"");
+		expect(q.html).toBe('say &#39;hi&#39; and &quot;there&quot;');
+	});
+});
+
 describe('changelog emoji', async () => {
 	const { changelogBlocks, stripEmoji } = await import('../../src/lib/changelog.js');
 	it('drops colour emoji and VS16 pictographs, keeps text glyphs', () => {

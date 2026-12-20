@@ -2574,6 +2574,7 @@
 				"Diagnostics",
 				"Error reports",
 				"Hide my IP",
+				"Panels you allowed",
 				"Usage counts",
 				"Wheel diagnostics"
 			],
@@ -2894,6 +2895,7 @@
 			"rows": [
 				"Error reports",
 				"Hide my IP",
+				"Panels you allowed",
 				"Usage counts"
 			],
 			"sections": [
@@ -3107,6 +3109,7 @@
 				"Autosave",
 				"Error reports",
 				"Hide my IP",
+				"Panels you allowed",
 				"Usage counts"
 			],
 			"sections": [
@@ -3299,6 +3302,7 @@
 			"rows": [
 				"Error reports",
 				"Hide my IP",
+				"Panels you allowed",
 				"Transcribe for the session",
 				"Usage counts"
 			],
@@ -3342,6 +3346,7 @@
 				"Diagnostics",
 				"Error reports",
 				"Hide my IP",
+				"Panels you allowed",
 				"Show helpers in Play",
 				"Toggle a debugger breakpoint on the selected nodes (Play pauses when an event reaches them)",
 				"Usage counts",
@@ -4828,6 +4833,7 @@
 				"Nothing yet",
 				"Open and close my panels",
 				"Open code for me",
+				"Panels you allowed",
 				"Press game buttons for me",
 				"Press my Undo and Redo",
 				"Recording the last 10 s",
@@ -5105,6 +5111,7 @@
 				"Open and close my panels",
 				"Open code for me",
 				"Panels button",
+				"Panels you allowed",
 				"Pen only draws",
 				"Press game buttons for me",
 				"Press my Undo and Redo",

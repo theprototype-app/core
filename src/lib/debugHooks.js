@@ -88,6 +88,8 @@ export const DEBUG_HOOKS = [
 	// 67: agentPanelsVR resolves to agentPanels.js, which re-exports the VR board (one lazy chunk)
 	['agentPanels', () => import('./agentPanels.js')],
 	['agentPanelsVR', () => import('./agentPanels.js')],
+	// 67 S2: the scene's own panels (store: boot leaf); the runner rides agentPanels.js (scenePanelsDebug)
+	['scenePanels', () => import('./scenePanels.js')],
 	// 36-share (B13): the recorder + its stores
 	['recording', () => import('./recording/recorder.js')],
 	['recordingStores', () => import('./recording/recordingStores.js')],

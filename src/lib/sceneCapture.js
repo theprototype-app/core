@@ -27,6 +27,7 @@ import { scenePhysicsSnapshot, scenePhysicsState_ } from './scenePhysics';
 import { embedSnapshot } from './embedHook.js';
 import { musicSnapshot } from './sceneMusic';
 import { soundEditsSnapshot } from './soundEdits';
+import { scenePanelsSnapshot } from './scenePanels.js'; // 67 S2
 import { transportSnapshot } from './musicClock';
 import { patchSnapshot } from './audioPatch';
 import { moduleRequirements } from './moduleRequirements';
@@ -106,6 +107,8 @@ export function captureSceneFields(target, group, opts = {}) {
 		hud: snapshot ? hudDocsSnapshot() : hudDocsSnapshot({ pruneMissing }),
 		game: gameStateSnapshot(),
 		sequences: sequencesSnapshot(),
+		// 67 S2: the scene's own tool panels; null (left out) when none
+		scenePanels: scenePanelsSnapshot(),
 		// 56 C10/C8: the conversations and the pictures kept from them. EVERY outward door drops the
 		// chats without "Include when publishing" (exportSessionZip's `chats`, tpchatCore.payloadForDoor)
 		chats: chatsSnapshot('all'),

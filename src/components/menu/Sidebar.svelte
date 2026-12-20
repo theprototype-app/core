@@ -49,6 +49,7 @@
 	import { startEditorTour } from '$lib/tours/builtin.js';
 	import { statsOpen } from '$lib/sceneBudget';
 	import { layoutsMenuOpen } from '$lib/uiLayouts'; // 37 R14
+	import { scenePanelsListOpen } from '$lib/scenePanels.js'; // 67 S2
 	import { globalRenderer } from '../../stores/sceneStore'; // 41 G3a
 	import { saveOptions, saveOptionsOpen, setSaveOptions, SAVE_FORMATS } from '$lib/saveOptions'; // 41b H14
 	import { projectActionsLayout } from '$lib/projectActions'; // 41b H14
@@ -481,6 +482,10 @@
 		     section above Windows, for everyone (it used to wait under the Scene section's "More" until the first Play) -->
 		<button id="open-layouts" class="side-row" onclick={() => { layoutsMenuOpen.set(true); closeMenu.set(true); }}>
 			<span class="side-ico"><Icon name="panels-top-left" size={16} aria-hidden="true" /></span><span class="flex-1 whitespace-nowrap">Layouts</span>
+		</button>
+		<!-- 67 S2: the scene's own tool panels (list, open, new, import, allow) -->
+		<button id="open-scene-panels" class="side-row" onclick={() => { scenePanelsListOpen.set(true); closeMenu.set(true); }}>
+			<span class="side-ico"><Icon name="sliders-horizontal" size={16} aria-hidden="true" /></span><span class="flex-1 whitespace-nowrap">Scene panels</span>
 		</button>
 		<!-- showhide-v8 §6: Windows ▸ (every window, its shortcut, open mark; focus / full screen / reset / close floating) -->
 		<button id="open-windows-menu" class="side-row" aria-haspopup="menu" aria-expanded={!!windowsMenu} onclick={openWindowsMenu}>

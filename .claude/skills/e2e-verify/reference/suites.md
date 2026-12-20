@@ -16,7 +16,7 @@ hand, see its header); `gpu` `local` `software` `built` `built-also` `built-serv
 `lock.json`; `quarantine` has a check in `quarantine.json`; `host-skip:<platform>` and
 `host-only:<platform>` come from `battery-host-skip.json`. No tag: an ordinary battery suite.
 
-1494 suites.
+1497 suites.
 
 ## a11y (5)
 a11y-axe: THE AXE GATE. axe-core (via @axe-core/playwright) over...
@@ -982,7 +982,7 @@ scatter-select: the scatter SELECT tool, two peers (brushes: scatter-edit)
 scatter-sources: A a desktop, B an emulated OPPO Find N6 (folded, touch...
 scatter-surface [optional]: the "Add scatter" row sits in the Inspector right after...
 
-## scene (34)
+## scene (36)
 scene-adopt [exclude]: A SAVE NAMES THE ROOM: REPORTED: a peer connects to a...
 scene-assets [exclude]: Scene manifest, the Explorer's Scene folder derives from...
 scene-budget [optional]: the scene budget, the meter and the desktop Statistics panel
@@ -1015,6 +1015,8 @@ scene-switch [exclude]: OPENING ANOTHER SCENE ASKS ABOUT THE MODULES THE LAST...
 scene-switch-clear [exclude]: CLEAR SCENE THAT REALLY CLEARS, AND THE BLANK CARD
 scene-switch-games [exclude]: GAME B NEVER INHERITS GAME A, the other two ordered...
 scene-switch-keep [optional]: KEEP, REMEMBER, THE SETTING, AND THE LIVE ENABLE...
+scene-tool-panels-67: SCENE PANELS, the release proof
+scene-tool-panels-67-export [built skip]: SCENE PANELS NEVER LEAVE IN AN EXPORTED GAME
 scene-versions [optional]: VERSION HISTORY, DCC-standard
 scene-versions-in-file [optional]: PER-SCENE VERSION DOWNLOADS (and the save-name template)
 

@@ -112,8 +112,8 @@ export default [
 				},
 				source: {
 					type: 'string',
-					enum: ['mine'],
-					description: '"mine" = the person\'s My nodes (nodes they kept in their account; with search, the best matches). Their type ("mine/door") places them like a library node'
+					enum: ['mine', 'community'],
+					description: '"mine" = the person\'s My nodes (nodes they kept in their account; with search, the best matches). Their type ("mine/door") places them like a library node. "community" = node kits by other people (the person is asked first; assets search has the rest)'
 				}
 			}
 		}

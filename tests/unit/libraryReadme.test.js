@@ -1,7 +1,12 @@
 // 116: a kit readme is a stranger's text. These rows hold the two rules: no markup ever
 // comes out of it, and a link goes to an https address or is not a link.
 import { describe, it, expect } from 'vitest';
+import fs from 'node:fs';
 import { parseReadme, renderReadme, readmeHref, README_MAX } from '../../src/lib/community/libraryReadme.js';
+
+// the SHARED vectors: the community pages' copy of the parser runs the same file
+/** @type {{name: string, md: string, blocks: any[]}[]} */
+const VECTORS = JSON.parse(fs.readFileSync(new URL('./fixtures/readme-vectors.json', import.meta.url), 'utf8'));
 
 /** A stand-in document: records what was built, has no innerHTML at all. */
 function fakeDoc() {
@@ -43,11 +48,11 @@ const text = (md) =>
 		.map((n) => n.textContent)
 		.join('|');
 
-const ALLOWED = new Set(['#frag', '#text', 'p', 'h3', 'h4', 'h5', 'ul', 'ol', 'li', 'blockquote', 'hr', 'pre', 'code', 'strong', 'em', 's', 'a']);
+const ALLOWED = new Set(['#frag', '#text', 'p', 'h3', 'h4', 'h5', 'ul', 'ol', 'li', 'pre', 'code', 'strong', 'em', 'a']);
 
 describe('readmeHref', () => {
 	it('takes https addresses only', () => {
-		expect(readmeHref('https://example.com/a?b=1#c')).toBe('https://example.com/a?b=1#c');
+		expect(readmeHref('https://example.com/a?b=1#c')).toEqual({ href: 'https://example.com/a?b=1#c', host: 'example.com' });
 		for (const bad of [
 			'http://example.com',
 			'javascript:alert(1)',
@@ -74,84 +79,78 @@ describe('readmeHref', () => {
 			expect(readmeHref(bad), String(bad)).toBe(null);
 	});
 	it('gives back the address the browser will open', () => {
-		expect(readmeHref('HTTPS://EXAMPLE.com')).toBe('https://example.com/');
-		expect(readmeHref('https://bücher.example/')).toBe('https://xn--bcher-kva.example/');
+		expect(readmeHref('HTTPS://EXAMPLE.com:8443')).toEqual({ href: 'https://example.com:8443/', host: 'example.com:8443' });
+		expect(readmeHref('https://b\u00fccher.example/')?.host).toBe('xn--bcher-kva.example');
 	});
 });
 
-describe('readme vectors', () => {
-	it('markup in a readme is text, never an element', () => {
-		const vectors = [
-			'<script>alert(1)</script>',
-			'<img src=x onerror=alert(1)>',
-			'<a href="javascript:alert(1)">x</a>',
-			'<iframe srcdoc="<script>1</script>"></iframe>',
-			'<svg onload=alert(1)>',
-			'# <b onmouseover=x>title</b>',
-			'- <style>*{display:none}</style>',
-			'> <form action=https://e.example><input name=p></form>',
-			'`<script>1</script>`',
-			'**<img src=x onerror=1>**',
-			'![pic](https://example.com/a.png)',
-			'&lt;script&gt; &#x3C;script&#x3E;',
-			'```\n<script>alert(1)</script>\n```'
-		];
-		for (const v of vectors) {
-			const nodes = dom(v);
-			for (const n of nodes) expect(ALLOWED.has(n.tag), `${v} -> ${n.tag}`).toBe(true);
-			for (const n of nodes) for (const k of Object.keys(n.attrs || {})) expect(['href', 'target', 'rel', 'title']).toContain(k);
-		}
-		expect(text('<img src=x onerror=alert(1)>')).toBe('<img src=x onerror=alert(1)>');
-		expect(text('&lt;b&gt;')).toBe('&lt;b&gt;');
+describe('readme vectors (shared file)', () => {
+	it('has the rows the plan names', () => {
+		expect(VECTORS.length).toBeGreaterThanOrEqual(30);
 	});
+	for (const v of VECTORS) {
+		it(`tokens: ${v.name}`, () => {
+			expect(parseReadme(v.md)).toEqual(v.blocks);
+		});
+		it(`dom: ${v.name}`, () => {
+			const nodes = dom(v.md);
+			for (const n of nodes) {
+				expect(ALLOWED.has(n.tag), `element ${n.tag}`).toBe(true);
+				const keys = Object.keys(n.attrs || {});
+				if (n.tag === 'a') {
+					expect(keys.sort()).toEqual(['href', 'rel', 'target']);
+					expect(n.attrs.rel).toBe('nofollow ugc noopener');
+					expect(n.attrs.target).toBe('_blank');
+					expect(new URL(n.attrs.href).protocol).toBe('https:');
+					expect(n.attrs.href).not.toMatch(/["<>\s]/);
+				} else expect(keys).toEqual([]);
+			}
+			// every character of prose is still there as text (nothing was eaten as markup)
+			for (const piece of v.md.match(/<[a-z!][^>]*>/gi) || []) if (!/\]\(/.test(v.md)) expect(text(v.md)).toContain(piece);
+		});
+	}
+});
+
+describe('readme renderer', () => {
 	it('a link that is not https is its label as text', () => {
-		for (const target of ['javascript:alert(1)', 'http://example.com', 'data:text/html,x', 'mailto:a@example.com', '//example.com', 'https://u:p@example.com'])
+		for (const target of ['javascript:alert', 'http://example.com', 'data:text/html,x', 'mailto:a@example.com', '//example.com', 'https://u:p@example.com'])
 			expect(links(`see [here](${target}) now`), target).toEqual([]);
 		expect(text('see [here](javascript:alert) now')).toBe('see here now');
 	});
-	it('an https link opens in a new tab, tells no referrer, and shows its real target', () => {
-		const [a] = links('[bank.example](https://other.example/path)');
-		expect(a.attrs).toEqual({
-			href: 'https://other.example/path',
-			target: '_blank',
-			rel: 'noopener noreferrer nofollow',
-			title: 'https://other.example/path'
-		});
-		expect(a.textContent).toBe('bank.example');
+	it('an https link opens in a new tab and is followed by its real host', () => {
+		const nodes = dom('[https://bank.example](https://other.example/path)');
+		const at = nodes.findIndex((n) => n.tag === 'a');
+		expect(nodes[at].attrs).toEqual({ href: 'https://other.example/path', target: '_blank', rel: 'nofollow ugc noopener' });
+		expect(nodes[at].textContent).toBe('https://bank.example');
+		expect(nodes[at + 1]).toMatchObject({ tag: '#text', textContent: ' (other.example)' });
 	});
-	it('the renderer checks a link again, whatever made the token', () => {
-		const forged = [{ t: 'p', spans: [{ t: 'a', v: 'x', href: 'javascript:alert(1)' }, { t: 'script', v: 'y' }] }];
+	it('checks a link again and builds no element it does not know, whatever made the tokens', () => {
+		const forged = [
+			{ t: 'p', spans: [{ t: 'a', v: 'x', href: 'javascript:alert(1)', host: 'example.com' }, { t: 'script', v: 'y' }, { t: '__proto__', v: 'z' }, null] },
+			{ t: 'h', level: 99, spans: [] },
+			{ t: 'constructor', spans: 7 },
+			{ t: 'script', text: 'x' },
+			null
+		];
 		const nodes = flat(renderReadme(/** @type {any} */ (forged), fakeDoc()));
 		expect(nodes.filter((n) => n.tag === 'a')).toEqual([]);
-		for (const n of nodes) expect(ALLOWED.has(n.tag), n.tag).toBe(true);
-		expect(flat(renderReadme(/** @type {any} */ ([{ t: 'h', level: 99, spans: [] }, { t: 'constructor', spans: [] }]), fakeDoc())).map((n) => n.tag)).toEqual(['#frag', 'h6', 'p']);
+		expect(nodes.map((n) => n.tag).filter((t) => t !== '#text')).toEqual(['#frag', 'p', 'h5', 'p', 'p', 'p']);
 	});
-	it('reads the dialect: headings, lists, quote, rule, spans, fenced code', () => {
-		const md = '# Title\n\nSome **bold** and *soft* and `code` and ~~old~~.\n\n- one\n- two\n\n1. first\n2. second\n\n> said\n\n---\n\n```js\nconst a = "**not bold**";\n# not a heading\n```\nafter';
-		const tags = dom(md).map((n) => n.tag).filter((t) => t !== '#text');
-		expect(tags).toEqual(['#frag', 'h3', 'p', 'strong', 'em', 'code', 's', 'ul', 'li', 'li', 'ol', 'li', 'li', 'blockquote', 'hr', 'pre', 'code', 'p']);
-		const pre = dom(md).find((n) => n.tag === 'pre');
-		expect(pre.kids[0].textContent).toBe('const a = "**not bold**";\n# not a heading');
-	});
-	it('an open fence stays code to the end', () => {
-		const nodes = dom('intro\n```\n[x](https://example.com)\n# h');
-		expect(nodes.filter((n) => n.tag === 'a' || n.tag === 'h3')).toEqual([]);
-		expect(nodes.find((n) => n.tag === 'code').textContent).toBe('[x](https://example.com)\n# h');
+	it('groups list items and keeps fenced code whole', () => {
+		const md = VECTORS.find((v) => v.name === 'dialect')?.md ?? '';
+		const tags = dom(md + '\n\n```\nx\n```').map((n) => n.tag).filter((t) => t !== '#text');
+		expect(tags).toEqual(['#frag', 'h3', 'p', 'strong', 'em', 'code', 'ul', 'li', 'li', 'ol', 'li', 'li', 'h4', 'h5', 'p', 'pre', 'code']);
 	});
 	it('is bounded and never throws', () => {
-		expect(parseReadme('a'.repeat(README_MAX * 3)).map((b) => b.spans[0].v.length).reduce((a, b) => a + b, 0)).toBe(README_MAX);
+		expect(parseReadme('a'.repeat(README_MAX * 3))[0].spans[0].v.length).toBe(README_MAX);
 		expect(parseReadme('- x\n'.repeat(50000)).length).toBeLessThanOrEqual(600);
 		for (const odd of [null, undefined, 7, {}, [], '\u0000', '['.repeat(5000), '*'.repeat(5000), '[a]('.repeat(2000)]) expect(() => renderReadme(parseReadme(odd), fakeDoc())).not.toThrow();
 		const t0 = Date.now();
 		parseReadme(('[' + 'a'.repeat(200) + '](' + 'b'.repeat(200)).repeat(40));
 		parseReadme('`'.repeat(README_MAX));
 		parseReadme('**a'.repeat(6000));
-		expect(Date.now() - t0).toBeLessThan(2000);
-	});
-	it('keeps all the text of long prose', () => {
-		const md = Array.from({ length: 30 }, (_, i) => `para ${i} ` + 'w '.repeat(250)).join('\n\n');
-		const blocks = parseReadme(md);
-		expect(blocks.length).toBe(30);
-		expect(blocks[29].spans[0].v.startsWith('para 29 ')).toBe(true);
+		parseReadme('_'.repeat(README_MAX));
+		parseReadme('[' .repeat(README_MAX));
+		expect(Date.now() - t0).toBeLessThan(3000);
 	});
 });

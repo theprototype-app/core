@@ -287,4 +287,15 @@ describe('take jobs (plan 90 A6)', async () => {
 		S.setTakeJobs(inv.id, true); // a revoked invite cannot take it again
 		expect(S.takesJobs('jobagent01')).toBe(false);
 	});
+	it('a second agent on the same link does not take tasks: only the first one it let in', async () => {
+		// this file mints past the 10-in-10-minutes limit: mint as if 11 minutes later
+		const r = createInvite({ hostId: HOST, kind: 'agent', role: 'edit', maxUses: 5, now: Date.now() + 11 * 60_000 });
+		const token = /** @type {string} */ (tokenOf(/** @type {any} */ (r.record).id));
+		const inv = { id: /** @type {any} */ (r.record).id, dial: (/** @type {string} */ peer) => dialInvite(token, peer, HOST) };
+		expect(verifyInviteDial('jobfirst01', inv.dial('jobfirst01'), HOST, { kind: 'agent' }).ok).toBe(true);
+		expect(verifyInviteDial('jobsecond1', inv.dial('jobsecond1'), HOST, { kind: 'agent' }).ok).toBe(true);
+		S.setTakeJobs(inv.id, true);
+		expect(S.takesJobs('jobfirst01')).toBe(true);
+		expect(S.takesJobs('jobsecond1')).toBe(false);
+	});
 });

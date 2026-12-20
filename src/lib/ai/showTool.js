@@ -1810,7 +1810,16 @@ export const OPEN_TASKS_MAX = 5;
  * @type {Map<string, {agentId: string, name: string, chatId: string, app: string, by: string, owner?: string, text: string, target?: string, at: number}>} */
 const delegated = new Map();
 /** the app a task belongs to: its connection's grant (owner), else its name @param {string} by @param {string | undefined} owner */
-const appKey = (by, owner) => (owner ? 'o:' + owner : 'b:' + by);
+// a connector call with no connection id ("connector:") is no app of its own: it never shares another's key
+const appKey = (by, owner) => (owner && !/:$/.test(owner) ? 'o:' + owner : owner ? 'x:' + newTaskId() : 'b:' + by);
+/** tasks kept per tab: ended ones go after TASK_KEEP_MS, and never more than TASKS_KEPT (oldest first) */
+const TASK_KEEP_MS = 30 * 60_000;
+const TASKS_KEPT = 200;
+/** @param {number} now */
+function pruneTasks(now) {
+	for (const [id, t] of delegated) if (now - t.at > TASK_KEEP_MS && !OPEN_STATES.includes(taskStateOf(id)?.state ?? '')) delegated.delete(id);
+	while (delegated.size > TASKS_KEPT) delegated.delete(/** @type {string} */ (delegated.keys().next().value));
+}
 /** plan 90 A1 / A10: a task's state now, read from the thread (null = not handed over from this tab) @param {string} taskId */
 export function taskStateOf(taskId) {
 	const t = delegated.get(String(taskId ?? ''));
@@ -1920,6 +1929,7 @@ async function agentSay(to, args, by, ctx) {
 		// plan 90 A1.2: an agent that is away takes no task (its status says so)
 		const live = unmuted.filter((a) => /** @type {any} */ (a).status !== 'away');
 		if (!live.length) return fail(TASK_WORDS.notListening(unmuted.length > 1 ? 'No agent here' : unmuted[0].name), { refused: true, notListening: true });
+		pruneTasks(now);
 		if (openTasksOf(app) + live.length > OPEN_TASKS_MAX) return fail(TASK_WORDS.tooMany, { refused: true, limited: true });
 		/** @type {Map<string, string>} agent id -> its task id */
 		const ids = new Map();

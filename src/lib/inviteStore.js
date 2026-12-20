@@ -466,7 +466,7 @@ export const takeJobsInvites = writable(new Set());
 /** the switch's words */
 export const TAKE_JOBS_WORDS = {
 	label: 'Let my AI apps give this agent tasks without asking me',
-	help: 'This session only. I am still asked before work is removed or replaced.',
+	help: 'This session only. A task may swap the model of the one object it is about; I am still asked before anything else is removed or replaced.',
 	stop: 'Ask again',
 	stopTip: 'Your AI apps ask you again before they give this agent a task'
 };
@@ -492,7 +492,12 @@ export function setTakeJobs(inviteId, on) {
  */
 export function takesJobs(peerId) {
 	const id = admittedInviteOf(peerId);
-	return !!id && get(takeJobsInvites).has(id) && takeJobsOffered(id);
+	if (!id || !get(takeJobsInvites).has(id) || !takeJobsOffered(id)) return false;
+	// "this agent": only the FIRST agent the invite let in, never a later one on the same link
+	let first = '';
+	let at = Infinity;
+	for (const [pid, g] of grants) if (g.inviteId === id && g.byAgentInvite && g.at < at) [first, at] = [pid, g.at];
+	return first === String(peerId || '').toLowerCase();
 }
 
 /** this peer's connection ended: its admission row stops counting for `admittedAgent` (the row itself stays, for the

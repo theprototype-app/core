@@ -251,6 +251,12 @@ describe('plan 90 A3 / D2: a delegated task covers one replace of its target', (
 		a.inbox.reply({ text: 'done', final: true });
 		expect(a.inbox.gate('import_asset', true, { data: 'x', replace: T })?.relayConfirm).toBe(true);
 	});
+	it('another person\'s AI app (not the host\'s) asks', async () => {
+		const a = fake();
+		a.inbox.receive('guest1', req('t4', 'swap it', { from: 'guest1', via: 'ai', target: T }));
+		await a.inbox.next(10);
+		expect(a.inbox.gate('import_asset', true, { data: 'x', replace: T })?.relayConfirm).toBe(true);
+	});
 	it('a viewer\'s task never replaces', async () => {
 		const a = fake();
 		a.inbox.receive('view1', req('t3', 'swap it', { from: 'view1', via: 'ai', target: T }));

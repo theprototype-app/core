@@ -967,9 +967,11 @@ export function createInbox(deps) {
 				refused: true,
 				role: 'viewer'
 			};
-		// plan 90 D2: a task an AI app delegated about ONE object (its `target`) covers ONE model replace of that object;
-		// another object, a second replace, anything else destructive or a task from an agent peer still asks
-		if (what && !current.done && current.target && !current.replaceSpent && replacedObject(name, args) === current.target) {
+		// plan 90 D2: a task the HOST's own AI app delegated about ONE object (its `target`) covers ONE model replace of
+		// that object; another person's AI app, another object, a second replace, anything else destructive or a task
+		// from an agent peer still asks
+		const fromHost = String(current.from ?? '').toLowerCase() === String(deps.host() ?? '').toLowerCase();
+		if (what && fromHost && !current.done && current.target && !current.replaceSpent && replacedObject(name, args) === current.target) {
 			current.replaceSpent = true;
 			return null;
 		}

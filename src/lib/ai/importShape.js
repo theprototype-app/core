@@ -202,6 +202,16 @@ export async function importShapeTool(args = {}) {
  * @param {any} args @param {Uint8Array} bytes @param {string} fileName
  */
 async function replaceFromImport(args, bytes, fileName) {
+	// refusals first, so a refused replace leaves no file behind (files replace checks them again)
+	const uuid = args.replace.trim();
+	/** @type {any} */
+	const group = get(objectsGroup);
+	const obj = group?.getObjectByProperty?.('uuid', uuid);
+	if (!obj || obj === group) return { error: 'replace: no object with that uuid (list_scene gives it)' };
+	const [mr, { isReplaceableModel }, physics, refs] = await Promise.all([import('$lib/modelReplace'), import('$lib/modelTarget'), import('$lib/physics'), import('$lib/packRefs')]);
+	if (mr.modelLockedByOther(uuid)) return { error: '"' + (obj.name || 'that object') + '" is being edited by someone else: it can be replaced when they let go', refused: true };
+	if (get(physics.simulating)) return { error: 'the simulation is running: stop it first (control_simulation), then replace', refused: true };
+	if (!isReplaceableModel(obj) && !obj.userData?.packStub && !refs.isLoadingStub(obj)) return { error: '"' + (obj.name || 'that object') + '" has no model to replace (a light, camera, path, measurement, terrain or water)', refused: true };
 	const who = importer();
 	const ownBatch = !historyBatchOpen();
 	if (ownBatch) beginHistoryBatch();
@@ -213,7 +223,7 @@ async function replaceFromImport(args, bytes, fileName) {
 		const { fileIntoLibrary } = await import('./importFile.js');
 		file = await fileIntoLibrary(bytes, fileName, args.folder ?? 'Imported models');
 		const { filesTool } = await import('./filesTool.js');
-		out = await filesTool({ action: 'replace', object: args.replace.trim(), asset: 'lib:' + file.item.hash }, { by: who.name || 'The assistant' });
+		out = await filesTool({ action: 'replace', object: uuid, asset: 'lib:' + file.item.hash }, { by: who.name || 'The assistant' });
 	} catch (e) {
 		out = { error: 'the import failed: ' + String(/** @type {any} */ (e)?.message ?? e) };
 	} finally {

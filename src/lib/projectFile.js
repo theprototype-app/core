@@ -34,7 +34,7 @@ import {
 	addItemFromBytes,
 	itemByHash,
 	itemBlob,
-	clearLibrary,
+	detachLibrary,
 	createFolder,
 	explorerFolders,
 	explorerItems,
@@ -1022,17 +1022,29 @@ export async function openProject(buffer) {
 	if (!ok) return null;
 
 	await loadExplorer();
-	await clearLibrary();
-	// sharing placement checks: only what this open creates is vouched for (a record that was here already, and
-	// matched by bytes, is not this file's to adopt)
-	clearOpenedRecords();
+	// the old library leaves the stores but keeps its bytes until the new one is in: a restore
+	// that throws puts it back rather than leaving the person with an empty Explorer
+	const old = await detachLibrary();
 	const before = new Set([...get(explorerItems), ...get(hiddenItems), ...get(explorerFolders)].map((r) => String(r.id)));
 	// 21-H1 (locked answer 6): a v1 file carries no folder tree, and its scenes land at
 	// the library ROOT rather than in a `Scenes` folder we invent for them. A v2 file's
 	// own tree places its items itself, exactly as before.
 	// OPEN wiped the library first, so nothing here can be a duplicate — and its manifest
 	// becomes OURS, so its scene files are project-minted, never imported strangers
-	const counts = await restoreProjectContents(doc, entries, null, null);
+	/** @type {Awaited<ReturnType<typeof restoreProjectContents>>} */
+	let counts;
+	try {
+		counts = await restoreProjectContents(doc, entries, null, null);
+	} catch (error) {
+		console.error('Open project failed', error);
+		await old.rollback();
+		showToast('Could not open that project. Your Explorer is as it was.');
+		return null;
+	}
+	await old.commit();
+	// sharing placement checks: only what this open creates is vouched for (a record that was here already, and
+	// matched by bytes, is not this file's to adopt)
+	clearOpenedRecords();
 	// R22-R1: the file's shared index is keyed by the FOLDER IDS the file was written
 	// with, and the restore above minted fresh ones (ids are local identity — a .tp must
 	// never collide with the library it lands in). Carrying them unremapped would adopt

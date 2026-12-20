@@ -478,13 +478,37 @@ export function exportObjectsAsGltf(roots, filename) {
 	return true;
 }
 
+/**
+ * gaps-play-3: a file save that fails says so. With the browser storage stuck (an IndexedDB read or write
+ * timing out on a loaded machine) Save scene / project as file used to end in an "Unexpected error" toast
+ * and no download, which reads as nothing happening. Now: "Not saved" with the reason and Try again.
+ * Resolves true once the download was handed to the browser, false when it failed (and the toast said so).
+ * @param {string} format @param {() => Promise<any>} run @returns {Promise<boolean>}
+ */
+export async function fileSaveOrSay(format, run) {
+	try {
+		await run();
+		return true;
+	} catch (/** @type {any} */ error) {
+		console.warn('[save] ' + format + ' file not saved', error);
+		const why = error?.timedOut
+			? "the browser's storage did not answer in time (the device may be busy)"
+			: String(error?.message || error || 'an error').slice(0, 160);
+		showToast(
+			(format === 'tp' ? 'Project' : 'Scene') + ' not saved: ' + why + '. Nothing was downloaded.',
+			[{ label: 'Try again', action: () => void save(format) }],
+			{ play: true }
+		);
+		return false;
+	}
+}
+
 export function save(format) {
 	console.log('Saving...');
 	// 21-G8: TP saves the WHOLE PROJECT (fork 11) — the Explorer, the scene history,
 	// the manifest. downloadProject owes its own honesty toasts (incl. "no project yet").
-	if (format === 'tp')
-		return void import('./projectFile').then((m) => m.downloadProject());
-	if (format === 'tpscene') return void saveTpScene(); // B3: Scene bundle path
+	if (format === 'tp') return fileSaveOrSay('tp', () => import('./projectFile').then((m) => m.downloadProject()));
+	if (format === 'tpscene') return fileSaveOrSay('tpscene', saveTpScene); // B3: Scene bundle path
 	// L2: glTF has nowhere to put a screen-space post stack, so a GLTF export
 	// silently loses the scene's look. Say so rather than let someone discover it
 	// downstream — the same honesty as the Quest preset's note about look animation.

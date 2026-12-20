@@ -41,7 +41,7 @@ h.run(async () => {
 			"const o = g.getObjectByProperty('uuid', arg[0]); o.position.x = arg[1]; o.updateMatrix(); pc.send({ type: 'move', uuid: o.uuid, pos: o.position.toArray(), rot: o.rotation.toArray(), scale: o.scale.toArray() });",
 			[uuid, x]
 		);
-	const remove = (/** @type {any} */ p, /** @type {string} */ uuid) => inPage(p, "S.commandsHandler.sceneCommand('/delete ' + arg);", uuid);
+	const remove = (/** @type {any} */ p, /** @type {string} */ uuid) => inPage(p, "S.commandsHandler.sceneCommand('/clear ' + arg);", uuid);
 	const deselect = (/** @type {any} */ p) => inPage(p, 'S.objectActions.deselectObject();');
 	const openTo = (/** @type {any} */ p, /** @type {string} */ id) => inPage(p, 'return !!pc.connections[arg]?.open && pc.openedPeers.has(arg);', id);
 	const signalingUp = (/** @type {any} */ p) => inPage(p, 'return !!pc.peer && !pc.peer.disconnected && pc.peer.open !== false;');
@@ -91,6 +91,7 @@ h.run(async () => {
 	const made = await create(B, 'sphere');
 	await deselect(B);
 	h.check((await xOf(B, box)) !== 7 && (await xOf(A, sphere)) !== -7 && (await xOf(B, cylinder)) !== null, '1.0 premise: nothing crossed during the drop');
+	h.check((await xOf(A, cylinder)) === null, '1.0 premise: the cylinder is gone on the page that removed it');
 	while (Date.now() - t0 < DROP_MS) await A.page.waitForTimeout(250);
 	for (const p of [A, B]) await inPage(p, 'window.__drop.ice(null); window.__drop.release(); window.__drop.sigHolding = false;');
 	for (const p of [A, B]) await p.page.context().setOffline(false);

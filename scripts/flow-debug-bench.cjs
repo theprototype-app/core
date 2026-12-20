@@ -39,6 +39,10 @@ const MUSIC = process.argv.includes('--music');
 // from its click, Wind Sway, Body Wave, Path Patrol, Play Animation from its click, Blend by Speed from its Map Range,
 // Set Animation Parameter), so the definitions' `tick` / `tickPairs` (NODE-01 part c) are in the measured tick too
 const ANIM = process.argv.includes('--anim');
+// --game: each chain also drives the Game and HUD families' fires (NODE-01: the definitions' `fire` and `hudState`):
+// Set Variable, Set Game State, HUD Set, HUD Rows, HUD Screen and Show / Hide Element from its click, HUD Text from its
+// Counter and HUD Bar from its Map Range (published at the HUD's 10 Hz)
+const GAME = process.argv.includes('--game');
 
 (async () => {
 	const browser = await chromium.launch({ args: ['--ignore-gpu-blocklist', '--enable-gpu', '--use-angle=default'] });
@@ -52,7 +56,7 @@ const ANIM = process.argv.includes('--anim');
 	await page.goto(URL, { waitUntil: 'domcontentloaded', timeout: 120000 });
 	await page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.flowRuntime && !!window.__tp.test.v1.moduleSDK, null, { timeout: 120000 });
 	await page.waitForTimeout(3000);
-	const info = await page.evaluate(async ({ chains, effects, music, anim }) => {
+	const info = await page.evaluate(async ({ chains, effects, music, anim, game }) => {
 		const s = window.__tp?.test.v1;
 		const boxes = [];
 		for (let i = 0; i < chains; i++) {
@@ -123,6 +127,25 @@ const ANIM = process.argv.includes('--anim');
 					E(id + i, 'o' + i);
 				}
 			}
+			if (game) {
+				const acts = [
+					['sv', 'setvariable', { name: 'score' + (i % 4), op: 'add', value: 1 }],
+					['sg', 'setgamestate', { state: 'playing' }],
+					['hs', 'hudset', { element: 'set' + i, value: i }],
+					['hr', 'hudrows', { element: 'list' + i, op: 'set', text: 'row' }],
+					['hc', 'hudscreen', { screen: 'main', action: 'show' }],
+					['hv', 'hudvisible', { element: 'txt' + i, action: 'toggle' }]
+				];
+				for (const [id, type, data] of acts) {
+					N(id + i, type, data);
+					E('c' + i, id + i, 'trigger');
+				}
+				N('ht' + i, 'hudtext', { element: 'txt' + i, format: '{v}', decimals: 0 });
+				N('hb' + i, 'hudbar', { element: 'bar' + i, min: 0, max: 1 });
+				N('hl' + i, 'hudlist', { element: 'list' + i, title: 'L', rows: 5 });
+				E('n' + i, 'ht' + i, 'value');
+				E('m' + i, 'hb' + i, 'value');
+			}
 			if (music) {
 				N('nt' + i, 'notetrigger', { note: 60 + (i % 12), velocity: 0.8 });
 				N('dp' + i, 'deviceparam', { key: 'level', value: 0 });
@@ -136,8 +159,8 @@ const ANIM = process.argv.includes('--anim');
 		s.flowNodes.set(nodes);
 		s.flowEdges.set(edges);
 		s.isLocked.set(true); // Play: the debugger only arms there
-		return { nodes: nodes.length, edges: edges.length, boxes: boxes.length, debugger: !!s.flowDebug, effects, music, anim };
-	}, { chains: CHAINS, effects: EFFECTS, music: MUSIC, anim: ANIM });
+		return { nodes: nodes.length, edges: edges.length, boxes: boxes.length, debugger: !!s.flowDebug, effects, music, anim, game };
+	}, { chains: CHAINS, effects: EFFECTS, music: MUSIC, anim: ANIM, game: GAME });
 	await page.waitForTimeout(1500);
 	console.log(`${LABEL}: graph ${info.nodes} nodes / ${info.edges} edges on ${info.boxes} boxes; debugger ${info.debugger ? 'present' : 'absent'}`);
 

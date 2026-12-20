@@ -10,5 +10,6 @@ Node families for the flow runtime. Flow and game rules load from `.claude/rules
 - **Bridge derived pulses to push consumers.** Event consumers split into pull (`triggerStampFor`, value reads) and push (counter, latch, once inside `applyNodeTrigger`). `updateDerivedPulses` bridges them with `replicate: false`; without it delay to counter is a silent no-op. (`src/lib/flowRuntime.js`)
 - **The held re-stamp of a keypress skips `edge: up` nodes.** `up` is the falling edge that hold-to-show needs. (`families/triggers.js`)
 
-## Runtime halves
+## Runtime slots
+- **An action's gate stays in the runtime loop; `fire.run` is only what the node does.** The seen / consumed / stale checks and the node order decide when every peer fires, so a family move keeps them in `updateGameNodes` or `fireHistoric` and never in the definition. (`flowRuntime.js`: `fireNode`)
 - **An animation player's `tickPairs` stays `keyed: false`.** It reads its trigger stamp by `node.id` and keys its edge memory by the pair's own `key`; a set member's id rewritten to `node|uuid` finds no stamp. (`families/animation.js`, `flowRuntime.js`: `tickPairsOf`)

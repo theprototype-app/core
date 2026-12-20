@@ -80,6 +80,31 @@ export default {
 				required: ['objects']
 			}
 		},
+		paint: {
+			full: 'paint_by_rule',
+			title: 'Paint an object by a rule',
+			marks: { destructive: true },
+			actionBrief: 'Paint a whole object by a rule on its paint layer: edges (worn paint, rust on outer edges), cavity (dirt in inner corners), top (snow or dust on up-facing faces). One undo step.',
+			description: 'Paint one object by a rule, on the same paint layer a brush paints (Paint in the UV editor): rule edges = near its outer sharp edges (worn paint, rust, chipped corners), cavity = near its inner sharp edges (dirt, grime, moss in corners), top = faces that look up (snow, dust, moss on top). A mesh with clean UVs gets a painted map (the colour map, or roughness / metalness / emissive with channel), one without gets vertex colours (colour only). width = how far from the edge in metres (default 0.05); angle = how sharp an edge must be in degrees (default 30; lower finds softer edges), or for top how far from straight up a face may turn; hardness 0 fades out softly, 1 is a hard border (default 0.3). Only edges inside this one mesh count (not where it touches another object). A shared material: shared true paints every object that wears it, otherwise this object gets its own copy first. One undo step; the answer says how much was painted, or why nothing was.',
+			parameters: {
+				type: 'object',
+				properties: {
+					object: { type: 'string', description: 'the object uuid (list_scene); a model paints its first mesh' },
+					rule: { type: 'string', enum: ['edges', 'cavity', 'top'] },
+					color: { type: 'string', description: 'paint colour for the colour channel: hex or a CSS name' },
+					channel: { type: 'string', enum: ['color', 'roughness', 'metalness', 'emissive'], description: 'default color' },
+					value: { type: 'number', minimum: 0, maximum: 1, description: 'roughness or metalness value to paint' },
+					opacity: { type: 'number', minimum: 0.01, maximum: 1, description: 'how strong at the most (default 1)' },
+					width: { type: 'number', description: 'metres from the edge (edges, cavity), default 0.05' },
+					angle: { type: 'number', minimum: 1, maximum: 89, description: 'degrees, default 30' },
+					hardness: { type: 'number', minimum: 0, maximum: 1, description: 'default 0.3' },
+					erase: { type: 'boolean', description: 'paint the material back to its own value instead' },
+					slot: { type: 'integer', minimum: 0, description: 'material slot, default 0' },
+					shared: { type: 'boolean', description: 'paint every object sharing the material' }
+				},
+				required: ['object', 'rule']
+			}
+		},
 		list_materials: {
 			full: 'list_materials',
 			title: 'Read materials',

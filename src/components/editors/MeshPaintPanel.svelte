@@ -19,8 +19,27 @@
 	import { penOnlyDraws, penSeen } from '$lib/penInput';
 	// 103: the pen-pressure store comes as a PROP — importing $lib/uvEditor here would write the whole app graph
 	// into this lazy chunk's preload list, which lives in the boot chunk that imports it (the 102 trap)
-	/** @type {{ uvPenPressure: import('svelte/store').Writable<string> }} */
-	let { uvPenPressure } = $props();
+	/** @type {{ uvPenPressure: import('svelte/store').Writable<string>, onrule?: (rule: string, width: number) => Promise<any> }} */
+	let { uvPenPressure, onrule } = $props();
+
+	// card ai-paint-rule: paint the whole object by a rule (the editor runs it on its target)
+	const RULE_CHOICES = /** @type {const} */ ([
+		['edges', 'Edges', 'Paint along the outer edges of the object (worn paint, rust)'],
+		['cavity', 'Cavity', 'Paint into its inner corners (dirt, grime)'],
+		['top', 'Top', 'Paint the faces that look up (snow, dust)']
+	]);
+	let ruleWidthCm = $state(5);
+	let ruleBusy = $state(false);
+	/** @param {string} rule */
+	async function runRule(rule) {
+		if (!onrule || ruleBusy) return;
+		ruleBusy = true;
+		try {
+			await onrule(rule, ruleWidthCm / 100);
+		} finally {
+			ruleBusy = false;
+		}
+	}
 
 	const CHANNEL_CHOICES = /** @type {const} */ ([
 		['color', 'Colour', 'Paint the base colour'],
@@ -121,6 +140,21 @@
 			onclick={() => paintMapSize.set(/** @type {any} */ (value))}>{label}</button>
 	{/each}
 </div>
+{#if onrule}
+	<div class="mt-3 text-[11px] text-text-muted" title="Paint the whole object at once, with the brush colour (or value), channel and opacity. One undo step.">Paint by rule</div>
+	<div id="paint-rule" class="mt-1 grid grid-cols-3 gap-1">
+		{#each RULE_CHOICES as [value, label, hint] (value)}
+			<button type="button" data-rule={value} title={hint} disabled={ruleBusy}
+				class="rounded-sm bg-surface-2 px-1 py-0.5 text-[11px] text-text-2 hover:bg-surface-active disabled:opacity-50"
+				onclick={() => runRule(value)}>{label}</button>
+		{/each}
+	</div>
+	<label class="mt-2 block text-[11px] text-text-muted" title="How far from the edge Edges and Cavity paint">
+		Rule width <span class="tabular-nums text-text-2">{ruleWidthCm} cm</span>
+		<input id="paint-rule-width" type="range" min="1" max="50" step="1" class="mt-1 w-full accent-accent"
+			value={ruleWidthCm} oninput={(e) => (ruleWidthCm = parseInt(e.currentTarget.value, 10) || 5)} />
+	</label>
+{/if}
 <label class="mt-2 flex items-center gap-2 text-[11px] text-text-muted" title="Show the channel you are painting by itself on the model (only on your screen)">
 	<input id="paint-show-channel" type="checkbox" class="tp-check" checked={$paintShowChannel}
 		onchange={(e) => paintShowChannel.set(e.currentTarget.checked)} />

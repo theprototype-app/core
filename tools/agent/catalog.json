@@ -3,7 +3,7 @@
 	"format": 2,
 	"generator": {
 		"source": "tpAgent.tools() via core scripts/agent-tool-catalog.cjs, mapped by tools/agent/src/catalog.js",
-		"hostTools": 124,
+		"hostTools": 125,
 		"dropped": []
 	},
 	"instructions": "You are building in the person's own open theprototype.app tab: a live, shared 3D scene. Every change shows for everyone in the session and can be undone.\nThis may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words (\"Added three trees by the fire\"). Never read out uuids, lists of numbers or JSON.\nIf a tool says the tab is closed or not connected, tell the person to open theprototype.app, open the AI window and turn on AI building, then wait; do not retry in a loop.\nCall status first: it says whether you may edit (a viewer can only look).\nWhen the person says \"undo that\" or \"take that back\", call history {action: \"undo\"}; if it refuses, say who changed what.\nYou act as this person in their own tab: status \"you\" is them (their peer id, name and role); the other users are everyone else.\nCall list_scene before editing so you use real uuids; batch many objects into one call.\nFor \"in front of me\", call status {users: true} and build at the spots it gives, facing the person (face_user: true). For \"here\" or \"this\", build at the person's latest ping: at: {ping: \"latest\"}; ask them to ping (Ctrl+Alt+click, or Ping in the menu) if they have none.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.\nCheck an edit by its answer's `changed` (short; `verbose: true` on the edit adds boxes, sizes and counts): take a screenshot when the look matters, not after every change.\nWhen asked what you can do here, call what_can_you_do and say its \"say\" line.",
@@ -4159,6 +4159,93 @@
 				"readOnlyHint": false,
 				"destructiveHint": true,
 				"openWorldHint": true
+			}
+		},
+		{
+			"name": "paint_by_rule",
+			"title": "Paint an object by a rule",
+			"description": "Paint one object by a rule, on the same paint layer a brush paints (Paint in the UV editor): rule edges = near its outer sharp edges (worn paint, rust, chipped corners), cavity = near its inner sharp edges (dirt, grime, moss in corners), top = faces that look up (snow, dust, moss on top). A mesh with clean UVs gets a painted map (the colour map, or roughness / metalness / emissive with channel), one without gets vertex colours (colour only). width = how far from the edge in metres (default 0.05); angle = how sharp an edge must be in degrees (default 30; lower finds softer edges), or for top how far from straight up a face may turn; hardness 0 fades out softly, 1 is a hard border (default 0.3). Only edges inside this one mesh count (not where it touches another object). A shared material: shared true paints every object that wears it, otherwise this object gets its own copy first. One undo step; the answer says how much was painted, or why nothing was.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"object": {
+						"type": "string",
+						"description": "the object uuid (list_scene); a model paints its first mesh"
+					},
+					"rule": {
+						"type": "string",
+						"enum": [
+							"edges",
+							"cavity",
+							"top"
+						]
+					},
+					"color": {
+						"type": "string",
+						"description": "paint colour for the colour channel: hex or a CSS name"
+					},
+					"channel": {
+						"type": "string",
+						"enum": [
+							"color",
+							"roughness",
+							"metalness",
+							"emissive"
+						],
+						"description": "default color"
+					},
+					"value": {
+						"type": "number",
+						"minimum": 0,
+						"maximum": 1,
+						"description": "roughness or metalness value to paint"
+					},
+					"opacity": {
+						"type": "number",
+						"minimum": 0.01,
+						"maximum": 1,
+						"description": "how strong at the most (default 1)"
+					},
+					"width": {
+						"type": "number",
+						"description": "metres from the edge (edges, cavity), default 0.05"
+					},
+					"angle": {
+						"type": "number",
+						"minimum": 1,
+						"maximum": 89,
+						"description": "degrees, default 30"
+					},
+					"hardness": {
+						"type": "number",
+						"minimum": 0,
+						"maximum": 1,
+						"description": "default 0.3"
+					},
+					"erase": {
+						"type": "boolean",
+						"description": "paint the material back to its own value instead"
+					},
+					"slot": {
+						"type": "integer",
+						"minimum": 0,
+						"description": "material slot, default 0"
+					},
+					"shared": {
+						"type": "boolean",
+						"description": "paint every object sharing the material"
+					}
+				},
+				"required": [
+					"object",
+					"rule"
+				]
+			},
+			"annotations": {
+				"title": "Paint an object by a rule",
+				"readOnlyHint": false,
+				"destructiveHint": true,
+				"openWorldHint": false
 			}
 		},
 		{
@@ -14719,6 +14806,7 @@
 			},
 			"set_look": {
 				"material": "set_material",
+				"paint": "paint_by_rule",
 				"list_materials": "list_materials",
 				"get_material": "get_material",
 				"shader": "create_shader",
@@ -16235,6 +16323,7 @@
 							"type": "string",
 							"enum": [
 								"material",
+								"paint",
 								"list_materials",
 								"get_material",
 								"shader",
@@ -16263,6 +16352,14 @@
 								"objects"
 							],
 							"description": "Colour, roughness, metalness, emissive, opacity and texture maps on many objects; faces = only some faces (the front); from = copy another object's whole material onto them. maps = a library image hash or an https URL; cc0 = a free material by name or words (\"brown planks\"); preset = Wood, Metal, Glass …."
+						},
+						"paint": {
+							"type": "object",
+							"required": [
+								"object",
+								"rule"
+							],
+							"description": "Paint a whole object by a rule on its paint layer: edges (worn paint, rust on outer edges), cavity (dirt in inner corners), top (snow or dust on up-facing faces). One undo step."
 						},
 						"list_materials": {
 							"type": "object",

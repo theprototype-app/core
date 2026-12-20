@@ -1185,7 +1185,7 @@ export async function paintByRule(opts) {
 	const model = meshModel(object, slot);
 	if (!model || !model.n) return { error: 'this object has no triangles in material slot ' + slot };
 	if (model.n > RULE_MAX_TRIS) return { error: 'too many triangles (' + model.n + ', at most ' + RULE_MAX_TRIS + '): simplify it first' };
-	const sp = model.target.mode === 'vertex' ? 'vtx' : 'obj';
+	const sp = /** @type {'vtx' | 'obj'} */ (model.target.mode === 'vertex' ? 'vtx' : 'obj');
 	if (sp === 'vtx' && ch !== 'color') return { error: channelOf(ch).label + ' needs a UV map, and this mesh has none it can paint on. Paint colour (vertex colours), or unwrap it first.' };
 	const material = materialAt(object, slot);
 	if (!material || (sp === 'vtx' ? Array.isArray(object.material) : !(channelOf(ch).map in material)))
@@ -1204,7 +1204,7 @@ export async function paintByRule(opts) {
 			slot,
 			ch,
 			sp,
-			c: paintStyle(ch, color, value, opts.erase === true),
+			c: paintStyle(ch, color, value, opts.erase === undefined ? !!get(BRUSH_STORES.erase) : opts.erase === true),
 			r: 1,
 			b: brushWire({ ...BRUSH_DEFAULTS, opacity }),
 			pm: 'off',

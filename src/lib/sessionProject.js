@@ -186,10 +186,7 @@ function activate(rec) {
 	// the scope the host had chosen before, handed back when the project stops (fallbackShareScope)
 	const was = get(shareScope);
 	setShareScope('thisProject');
-	// P2: this device's secret for the project (a guest's synced copy checks it is talking to the same host);
-	// a different project gets its own
-	const key = prev?.id === rec.id && prev.key ? prev.key : [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
-	setSessionProjectRecord({ ...(prev ?? {}), id: rec.id, name: rec.name, room: myRoom(), at: Date.now(), off: false, key, ...(was !== 'thisProject' ? { prev: was } : {}) });
+	setSessionProjectRecord({ ...(prev ?? {}), id: rec.id, name: rec.name, room: myRoom(), at: Date.now(), off: false, ...(was !== 'thisProject' ? { prev: was } : {}) });
 	if (!sweepOn) {
 		sweepOn = true;
 		for (const s of [sceneAssets, currentLevel]) /** @type {any} */ (s).subscribe(() => void sweepScene());

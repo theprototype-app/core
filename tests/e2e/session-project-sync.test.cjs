@@ -8,7 +8,11 @@
 //   5. Keep mine: both change b again; Keep mine leaves G's b alone and the same change is not asked again;
 //      H changing b once more asks again.
 //   6. A file G deleted is not brought back when H changes it.
-//   7. Same id, another host: X hosts "Castle" under the project's id; G's copy does not move.
+//   7. Bytes G already holds elsewhere are still fetched from H (what G asks for says nothing about its Library).
+//   8. H names the hash of G's own edit, then changes the file: a question, never a silent replace.
+//   9. Over the day's allowance nothing is fetched unasked: one "waiting" line, Download fetches.
+//  10. Same id, another host: X hosts "Castle" under the project's id; G's copy does not move, G is told once,
+//      a Copy from X lands in its own folder with its own binding, and back at H the first copy still follows.
 // Run: APP_URL='https://localhost:5482/' npm run e2e -- session-project-sync
 const h = require('./helpers.cjs');
 
@@ -104,10 +108,9 @@ h.run(async () => {
 	await h.eventually(() => sv(H, 'sessionProjectDebug'), (d) => !!d.active && !!d.rootId, 'H works in the project "Castle"', 15000);
 	const hp = await sv(H, 'sessionProjectDebug');
 	const PID = hp.active.id;
-	h.check(/^[a-f0-9]{32}$/.test(hp.record.key ?? ''), 'H keeps a secret for the project on its device');
+	h.check(!('key' in (hp.record ?? {})), "H's session record holds no secret for the project");
 	for (const n of ['a', 'b', 'c', 'd']) await add(H, n + '.txt', n + '1', hp.rootId);
 	await h.eventually(() => vols(G), (v) => v.length === 1 && v[0].project?.id === PID && ['a.txt', 'b.txt', 'c.txt', 'd.txt'].every((n) => v[0].items.some((i) => i.name === n)), 'G sees the project with a, b, c, d', 30000);
-	h.check(!JSON.stringify(await vols(G)).includes(hp.record.key), "…and the listing does not carry H's secret");
 
 	// ---- 1. Copy binds --------------------------------------------------------------------------------------
 	let v = (await vols(G))[0];
@@ -118,6 +121,8 @@ h.run(async () => {
 	h.check(L['Castle/a.txt'] === 'a1' && L['Castle/b.txt'] === 'b1' && L['Castle/c.txt'] === 'c1' && !('Castle/d.txt' in L), `…into its Library folder "Castle" (${Object.keys(L).join(', ')})`);
 	let st = await stats(G, PID);
 	const taken = Object.values(st.record?.files ?? {});
+	h.check(/^[A-Za-z0-9+/]{86,90}={0,2}$/.test(st.record?.pub ?? '') && st.bindings === 1 && !('nonce' in st.record) && !('proof' in st.record), "the copy is bound to H's public key (nothing reusable is stored)");
+	h.check(taken.filter((f) => f.l).every((f) => f.m === f.h), '…and knows which bytes H delivered');
 	h.check(!!st.record && taken.filter((f) => f.l).length === 3 && taken.filter((f) => !f.l).length >= 1, `…and the copy remembers what it took and what it left (${taken.length} files, ${taken.filter((f) => f.l).length} taken)`);
 
 	// ---- 2. a live host-only change follows without a question ----------------------------------------------
@@ -179,7 +184,43 @@ h.run(async () => {
 	await h.eventually(() => lib(G), (x) => x['Castle/e.txt'] === 'e2', 'H edits a and e: e follows', 30000);
 	h.check(!('Castle/a.txt' in (await lib(G))), "…and the a G deleted is not brought back");
 
-	// ---- 7. the same project id from another host -----------------------------------------------------------
+	// ---- 7. bytes G holds elsewhere are still fetched from H -------------------------------------------------
+	const hostLog = async () => (await sv(H, 'volumeDebug')).log.filter((l) => /answer volget/.test(l)).length;
+	await add(G, 'private.txt', 'same-bytes', null);
+	const getsBefore = await hostLog();
+	await add(H, 'f.txt', 'same-bytes', hp.rootId);
+	await h.eventually(() => lib(G), (x) => x['Castle/f.txt'] === 'same-bytes', 'H adds f, whose bytes G already holds in its own Library: f arrives in the copy', 30000);
+	h.check((await hostLog()) === getsBefore + 1, `…and G asked H for the bytes all the same (${getsBefore} -> ${await hostLog()} requests answered)`);
+	const fId = await idOf(G, 'Castle/f.txt');
+	h.check(!!fId && fId !== (await idOf(G, 'private.txt')), "…as the copy's own record (G's private file is not the one that is followed)");
+
+	// ---- 8. H names the hash of G's own edit, then changes the file -----------------------------------------
+	const askedBefore = (await stats(G, PID)).stats.asked;
+	const eLocal = await idOf(G, 'Castle/e.txt');
+	const eOf = (s) => Object.values(s.record?.files ?? {}).find((f) => f.l === eLocal);
+	h.check(!!eOf(await stats(G, PID)) && eOf(await stats(G, PID)).m === eOf(await stats(G, PID)).h, 'premise: e is as H delivered it');
+	await write(G, 'Castle/e.txt', 'e-same');
+	await write(H, 'Castle/e.txt', 'e-same');
+	await h.eventually(() => stats(G, PID), (s) => !!eOf(s) && eOf(s).m !== eOf(s).h, 'G and H change e to the same bytes: settled', 30000);
+	h.check((await questions(G)) === 0 && (await stats(G, PID)).stats.asked === askedBefore, '…with no question');
+	const updatedBefore = (await stats(G, PID)).stats.updated;
+	await write(H, 'Castle/e.txt', 'e-next');
+	await h.eventually(() => stats(G, PID), (s) => s.stats.asked === askedBefore + 1, 'H then changes e: G is ASKED', 30000);
+	L = await lib(G);
+	h.check(L['Castle/e.txt'] === 'e-same' && (await stats(G, PID)).stats.updated === updatedBefore, "…and G's own e is not replaced on its own");
+	await pressToast(G, 'Take ');
+	await h.eventually(() => lib(G), (x) => x['Castle/e.txt'] === 'e-next' && x['Castle/Backups/e.txt'] === 'e-same', "Take: e is H's and G's e is in Backups", 30000);
+
+	// ---- 9. over the day's allowance nothing is fetched unasked ---------------------------------------------
+	h.check((await sv(G, 'spendSyncAllowance', PID)) === true, "premise: today's allowance is used up");
+	await add(H, 'g.txt', 'g1', hp.rootId);
+	await h.eventually(() => stats(G, PID), (s) => s.stats.waited === 1, 'H adds g: G is told a file is waiting', 30000);
+	h.check(await h.toastShown(G.page, /"Castle": 1 more file from the host is waiting/), '…in one line with a Download button');
+	h.check(!('Castle/g.txt' in (await lib(G))), '…and g is not fetched on its own');
+	await pressToast(G, 'Download');
+	await h.eventually(() => lib(G), (x) => x['Castle/g.txt'] === 'g1', 'Download: g arrives', 30000);
+
+	// ---- 10. the same project id from another host ----------------------------------------------------------
 	const xSaw = (await vols(X))[0];
 	h.check(xSaw?.project?.id === PID, 'premise: X, a guest, knows the project id');
 	await leave(G);
@@ -196,12 +237,31 @@ h.run(async () => {
 	const before = await lib(G);
 	const unverifiedBefore = (await stats(G, PID)).stats.unverified;
 	await h.connect(G, X);
+	await h.eventually(() => h.toastShown(G.page, /this host is not the one your copy came from/), (x) => x, 'G is told this host is not the one its copy came from', 40000);
 	await h.eventually(() => sv(X, 'sessionProjectDebug'), (d) => d.active?.id === PID, 'X hosts a project under the same id', 20000);
 	await h.eventually(() => vols(G), (x) => x.some((y) => !y.away && y.project?.id === PID && y.items.some((i) => i.name === 'x.txt')), "G sees X's volume with that id", 30000);
 	await h.eventually(() => stats(G, PID), (s) => s.stats.unverified > unverifiedBefore, "G's copy sees it is not the host it came from", 20000);
 	const after = await lib(G);
 	h.check(JSON.stringify(after) === JSON.stringify(before), "…and G's copy does not move (no update, no new file)");
 	h.check((await questions(G)) === 0, '…and nothing is asked');
+	// a Copy from X: its own folder, its own binding; H's copy and binding are untouched
+	const xv = (await vols(G)).find((y) => !y.away && y.project?.id === PID);
+	const xCopied = await sv(G, 'copySessionItems', xv.id, xv.items.filter((i) => i.name === 'x.txt').map((i) => i.id));
+	L = await lib(G);
+	h.check(xCopied === 1 && L['Castle (2)/x.txt'] === 'new from X' && !('Castle/x.txt' in L), `a Copy from X lands in its own folder "Castle (2)" (${Object.keys(L).filter((k) => /x\.txt/.test(k)).join(', ')})`);
+	await h.eventually(() => stats(G, PID), (s) => s.bindings === 2, "…with its own binding next to H's", 15000);
+	const { 'Castle (2)/x.txt': _x, ...rest } = L;
+	h.check(JSON.stringify(rest) === JSON.stringify(before), "…and H's copy is as it was");
+	// back at H: the first copy still follows H
+	await leave(G);
+	await h.eventually(() => vols(G), (x) => x.length === 0 || x.every((y) => y.away), 'G leaves X', 15000);
+	await h.connect(G, H);
+	await h.eventually(() => stats(G, PID), (s) => Object.keys(s.record?.files ?? {}).length > 3, "back at H: H's key checks out again", 30000);
+	h.check((await sv(G, 'spendSyncAllowance', PID, false)) === true, '(the allowance of step 9 is handed back)');
+	await write(H, 'Castle/g.txt', 'g2');
+	await h.eventually(() => lib(G), (x) => x['Castle/g.txt'] === 'g2', 'back at H: the first copy still follows H', 40000);
+	L = await lib(G);
+	h.check(L['Castle (2)/x.txt'] === 'new from X' && !('Castle (2)/g.txt' in L), "…and the copy from X is not H's to change");
 
 	await h.finish(browser);
 });

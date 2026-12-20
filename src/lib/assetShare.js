@@ -343,7 +343,8 @@ export async function applyAssetFile(data, from) {
 	const pull = volumePulls.get(data.hash);
 	if (pull && from && from !== pull.peer) return; // this pull is from one peer
 	pendingRequests.delete(data.hash);
-	if (itemByHash(data.hash)) return;
+	// already here; the sender is behind, not wrong (a volume pull asked for these bytes itself: it gets them)
+	if (itemByHash(data.hash) && !pull) return;
 	// binarypack may deliver a typed-array VIEW into a larger buffer — slice
 	// the exact bytes or the content hash comes out wrong
 	const raw = data.buffer;
@@ -1298,14 +1299,15 @@ function deliverToVolume(hash, buffer) {
 
 /**
  * Pull one file's bytes from ONE peer for a session volume. Resolves the bytes, or null (refused,
- * gone, stalled, cancelled). Held bytes are answered from this machine with no transfer at all.
- * @param {string} peerId @param {string} hash @param {{name?: string, size?: number}} [meta]
+ * gone, stalled, cancelled). Held bytes are answered from this machine with no transfer at all, unless
+ * `meta.direct` (a pull nobody clicked for: it must look the same to the peer whatever this Library holds).
+ * @param {string} peerId @param {string} hash @param {{name?: string, size?: number, direct?: boolean}} [meta]
  * @returns {Promise<ArrayBuffer | null>}
  */
 export async function pullVolumeBytes(peerId, hash, meta = {}) {
 	const h = String(hash ?? '').trim();
 	if (!h) return null;
-	const held = itemByHash(h);
+	const held = meta.direct ? null : itemByHash(h);
 	if (held) {
 		const blob = await itemBlob(held.id);
 		if (blob) return blob.arrayBuffer();

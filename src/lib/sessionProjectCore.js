@@ -26,6 +26,12 @@ export function projectName(v, fallback = 'Project') {
 	return s || fallback;
 }
 
+/** A project's name as a Library folder name (a guest's copy): the three characters a folder name cannot hold go.
+ * @param {unknown} v */
+export function projectFolderName(v) {
+	return projectName(String(v ?? '').replace(/[*\\/]/g, ' '));
+}
+
 /** A scene's name as a project name ("Castle.tpscene" -> "Castle"). @param {unknown} sceneName */
 export function projectNameForScene(sceneName) {
 	return projectName(String(sceneName ?? '').replace(/\.tpscene$/i, ''), 'Project');
@@ -177,7 +183,7 @@ export function missingSceneHashes(sceneHashes, projectHashes) {
  * `off` = the host picked "Work in: Library" (the project is remembered, not used); `prev` = the share scope
  * before the project was worked in (fallbackShareScope); `before` = the scene's files when the room's first guest
  * arrived (cleanBefore).
- * @returns {{id: string, name: string, room: string | null, at: number, asked: string[], off: boolean, key?: string, prev?: string, before?: {room: string, hashes: string[]}} | null}
+ * @returns {{id: string, name: string, room: string | null, at: number, asked: string[], off: boolean, prev?: string, before?: {room: string, hashes: string[]}} | null}
  */
 export function cleanRecord(v) {
 	if (!v || typeof v !== 'object') return null;
@@ -192,8 +198,6 @@ export function cleanRecord(v) {
 		at: Number.isFinite(v.at) ? v.at : 0,
 		asked,
 		off: v.off === true,
-		// P2: this device's secret for the project (the same-host check); never sent, never in a saved file
-		...(typeof v.key === 'string' && /^[a-f0-9]{32,64}$/.test(v.key) ? { key: v.key } : {}),
 		...keep
 	};
 }
@@ -450,16 +454,70 @@ export function copyQuestionText(names, project) {
 
 // ---- P2: a guest's copy of a session project stays in step with the host's (same project id) ----------------
 //
-// The guest's copy remembers, per HOST FILE ID, the hash it last agreed on (`h`, the base) and which of its own
-// records holds it (`l`, null = the guest does not hold that file). When the project's listing comes again the
-// three are compared: base, the host's hash now, the guest's record now. Pull only; nothing of the guest's travels.
+// The guest's copy remembers, per HOST FILE ID: the hash it last agreed on (`h`, the base, the host's word),
+// which of its own records holds it (`l`, null = the guest does not hold that file) and the hash of the bytes
+// the host last DELIVERED into that record (`m`, measured on this device). When the project's listing comes
+// again they are compared with the host's hash now and the guest's record now. Pull only.
 
 /** Most files one synced copy follows (the listing's own cap). */
 export const SYNC_FILES_MAX = 5000;
+/** What a copy fetches on its own in one day, per binding; more waits for the person's Download. */
+export const SYNC_DAY_BYTES = 50 * 1024 * 1024;
+export const SYNC_DAY_FILES = 200;
+/** A file whose size the host did not state counts as this much in the "waiting" line (the transfer's own cap). */
+export const SYNC_UNKNOWN_BYTES = 25 * 1024 * 1024;
 
-/** The guest's nonce for the same-host check: 32 hex chars. @param {unknown} v */
+/** The guest's nonce for the same-host check, new for every ask: 32 hex chars. @param {unknown} v */
 export function validSyncNonce(v) {
 	return typeof v === 'string' && /^[a-f0-9]{32}$/.test(v);
+}
+
+/** A host's public key as it travels and is stored (raw P-256 point, base64). @param {unknown} v */
+export function validSyncPub(v) {
+	return typeof v === 'string' && /^[A-Za-z0-9+/]{86,90}={0,2}$/.test(v);
+}
+
+/**
+ * THE SAME-HOST CHECK signs exactly this: the project, the guest's fresh nonce, and BOTH ends of the link the
+ * answer travels on. An answer passed on by somebody else names the wrong peers; an old one has the wrong nonce.
+ * @param {{project: string, nonce: string, host: string, asker: string}} s
+ */
+export function syncSignText(s) {
+	return JSON.stringify(['tp-project-sync-1', String(s.project), String(s.nonce), String(s.host), String(s.asker)]);
+}
+
+const SYNC_CURVE = { name: 'ECDSA', namedCurve: 'P-256' };
+const SYNC_SIGN = { name: 'ECDSA', hash: 'SHA-256' };
+/** @param {ArrayBuffer} buf */
+const toB64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
+/** @param {string} s */
+const fromB64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+
+/** HOST: a new key pair for one project. The private half cannot be exported; the public half travels as text.
+ * @returns {Promise<{priv: CryptoKey, pub: string}>} */
+export async function newSyncKeyPair() {
+	const pair = await crypto.subtle.generateKey(SYNC_CURVE, false, ['sign', 'verify']);
+	return { priv: pair.privateKey, pub: toB64(await crypto.subtle.exportKey('raw', pair.publicKey)) };
+}
+
+/** HOST: the signature over one ask. @param {CryptoKey} priv @param {Parameters<typeof syncSignText>[0]} s @returns {Promise<string>} */
+export async function syncSign(priv, s) {
+	return toB64(await crypto.subtle.sign(SYNC_SIGN, priv, new TextEncoder().encode(syncSignText(s))));
+}
+
+/**
+ * GUEST: was `proof` made by the holder of `pub` for exactly this project, nonce and pair of peers? Anything
+ * malformed is simply "no".
+ * @param {string} pub @param {unknown} proof @param {Parameters<typeof syncSignText>[0]} s @returns {Promise<boolean>}
+ */
+export async function syncVerify(pub, proof, s) {
+	try {
+		if (!validSyncPub(pub) || typeof proof !== 'string' || !proof || proof.length > 128 || !s.host || !s.asker || !validSyncNonce(s.nonce)) return false;
+		const key = await crypto.subtle.importKey('raw', fromB64(pub), SYNC_CURVE, false, ['verify']);
+		return await crypto.subtle.verify(SYNC_SIGN, key, fromB64(proof), new TextEncoder().encode(syncSignText(s)));
+	} catch {
+		return false;
+	}
 }
 
 /** @param {unknown} v a short token (an id or a hash) */
@@ -479,39 +537,48 @@ export function cleanSyncFiles(rows) {
 	return out;
 }
 
+/** @typedef {{h: string, l: string | null, m: string | null}} SyncFile */
+
 /**
- * The guest's remembered binding, cleaned on load (and before every save).
+ * The guest's remembered binding, cleaned on load (and before every save). `pub` = the public key of the host
+ * device the copy came from; `auto` = what was fetched without a question on day `day`.
  * @param {any} v
- * @returns {{project: string, name: string, folderId: string, nonce: string, proof: string, at: number, files: Record<string, {h: string, l: string | null}>} | null}
+ * @returns {{project: string, name: string, folderId: string, pub: string, at: number, auto: {day: number, bytes: number, files: number}, files: Record<string, SyncFile>} | null}
  */
 export function cleanSyncRecord(v) {
-	if (!v || typeof v !== 'object' || !validProjectId(v.project) || !token(v.folderId) || !validSyncNonce(v.nonce) || !token(v.proof)) return null;
-	/** @type {Record<string, {h: string, l: string | null}>} */
+	if (!v || typeof v !== 'object' || !validProjectId(v.project) || !token(v.folderId) || !validSyncPub(v.pub)) return null;
+	/** @type {Record<string, SyncFile>} */
 	const files = Object.create(null);
 	let n = 0;
 	for (const [id, f] of Object.entries(v.files && typeof v.files === 'object' ? v.files : {})) {
 		if (n >= SYNC_FILES_MAX) break;
 		if (!token(id) || !f || !token(f.h)) continue;
-		files[id] = { h: f.h, l: token(f.l) ? f.l : null };
+		const l = token(f.l) ? f.l : null;
+		files[id] = { h: f.h, l, m: l && token(f.m) ? f.m : null };
 		n++;
 	}
-	return { project: v.project, name: projectName(v.name), folderId: v.folderId, nonce: v.nonce, proof: v.proof, at: Number.isFinite(v.at) ? v.at : 0, files };
+	const count = (/** @type {unknown} */ x) => (Number.isFinite(x) && /** @type {number} */ (x) > 0 ? Math.floor(/** @type {number} */ (x)) : 0);
+	return { project: v.project, name: projectName(v.name), folderId: v.folderId, pub: v.pub, at: Number.isFinite(v.at) ? v.at : 0, auto: { day: count(v.auto?.day), bytes: count(v.auto?.bytes), files: count(v.auto?.files) }, files };
 }
 
 /**
  * THE 3-WAY COMPARE. `base` = the binding's files; `host` = the host's files now (id -> hash); `mine(localId)` =
  * the hash of the guest's record now, or null when it is gone (deleted, or moved out of the copy folder).
  *
- *   host same as base                    -> nothing (whatever the guest did to its copy is the guest's)
- *   host changed, mine same as base      -> update   (host-only change: applied without a question)
- *   new on the host                      -> add      (host-only change)
- *   host and mine now the same           -> settle   (the base moves, no bytes)
- *   host changed, mine changed           -> ask 'both'
- *   host deleted, mine still here        -> ask 'deleted'
- *   host deleted, mine gone              -> forget
- *   mine gone (deleted or never taken)   -> settle: the base follows the host, the file is not brought back
+ *   host same as base                          -> nothing (whatever the guest did to its copy is the guest's)
+ *   host and mine now the same                 -> settle   (the base moves, no bytes; `m` stays)
+ *   host changed, mine is what the host        -> update   (host-only change: applied without a question)
+ *     last delivered (`m`)
+ *   new on the host                            -> add      (host-only change)
+ *   host changed, mine is anything else        -> ask 'both'
+ *   host deleted, mine still here              -> ask 'deleted'
+ *   host deleted, mine gone                    -> forget
+ *   mine gone (deleted or never taken)         -> settle: the base follows the host, the file is not brought back
  *
- * @param {{base: Record<string, {h: string, l: string | null}>, host: Map<string, string>, mine: (localId: string) => string | null}} s
+ * "Unchanged here" is judged against `m`, never against the base: the base is only the host's word, so a host
+ * that names the hash of the guest's own edit (a settle) cannot turn that edit into a silent update next time.
+ *
+ * @param {{base: Record<string, SyncFile>, host: Map<string, string>, mine: (localId: string) => string | null}} s
  * @returns {{update: {id: string, local: string, hash: string}[], add: {id: string, hash: string}[], settle: {id: string, hash: string}[], forget: string[], ask: {id: string, kind: 'both' | 'deleted', local: string, hash: string | null}[]}}
  */
 export function syncPlan(s) {
@@ -530,45 +597,112 @@ export function syncPlan(s) {
 			if (host !== f.h || f.l) plan.settle.push({ id, hash: host });
 		} else if (host === f.h) continue;
 		else if (mine === host) plan.settle.push({ id, hash: host });
-		else if (mine === f.h) plan.update.push({ id, local, hash: host });
+		else if (f.m && mine === f.m) plan.update.push({ id, local, hash: host });
 		else plan.ask.push({ id, kind: 'both', local, hash: host });
 	}
 	for (const [id, hash] of s.host) if (!(id in base) && plan.add.length < SYNC_FILES_MAX) plan.add.push({ id, hash });
 	return plan;
 }
 
-/** Is there anything to ask? One key for a set of questions, so the same set is not asked twice in a row.
+/**
+ * WHAT MAY BE FETCHED WITHOUT A QUESTION. `rows` in order, each with the size the host states; `left` = what
+ * remains of the day's allowance. A stated size bounds the transfer, so it is what is counted; a file with no
+ * stated size (or one that does not fit) waits for the person.
+ * @template {{size?: number}} T
+ * @param {T[]} rows @param {{bytes: number, files: number}} left
+ * @returns {{go: T[], wait: T[], waitBytes: number}}
+ */
+export function syncBudget(rows, left) {
+	/** @type {T[]} */
+	const go = [];
+	/** @type {T[]} */
+	const wait = [];
+	let bytes = Math.max(0, Number(left?.bytes) || 0);
+	let files = Math.max(0, Number(left?.files) || 0);
+	let waitBytes = 0;
+	for (const r of rows ?? []) {
+		const size = Number(r?.size);
+		const known = Number.isFinite(size) && size > 0;
+		if (known && files > 0 && size <= bytes) {
+			go.push(r);
+			bytes -= size;
+			files--;
+		} else {
+			wait.push(r);
+			waitBytes += known ? size : SYNC_UNKNOWN_BYTES;
+		}
+	}
+	return { go, wait, waitBytes };
+}
+
+/** One key for a set of questions, so the same set is not asked twice in a row.
  * @param {{id: string, kind: string, hash: string | null}[]} ask */
 export function syncAskKey(ask) {
 	return ask.map((a) => a.id + ':' + a.kind + ':' + (a.hash ?? '')).sort().join('|');
 }
 
+/**
+ * A name somebody else chose, as it may stand inside one of our sentences: no control or invisible characters,
+ * no quote marks (the sentence's own quotes stay the only ones), one line, bounded.
+ * @param {unknown} v @param {number} max @param {string} [fallback]
+ */
+export function plainName(v, max, fallback = '') {
+	const s = String(v ?? '')
+		.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ')
+		.replace(INVISIBLE, '')
+		.replace(/["\u201c-\u201f\u00ab\u00bb\u2039\u203a\u301d-\u301f\uff02]/g, "'")
+		.replace(/[\s\u00a0\u2028\u2029]+/g, ' ')
+		.trim()
+		.slice(0, max)
+		.trim();
+	return s || fallback;
+}
+
 /** some file names, quoted: the first three, then a count @param {string[]} names */
 function someNames(names) {
-	const shown = names.slice(0, 3).map((n) => '"' + String(n).slice(0, 60) + '"');
+	const shown = names.slice(0, 3).map((n) => '"' + plainName(n, 60, 'a file') + '"');
 	const more = names.length - shown.length;
 	return shown.join(', ') + (more > 0 ? ' and ' + more + ' more' : '');
 }
 
 /** The Library folder (inside the copy) that keeps the guest's versions when the host's are taken. */
 export const SYNC_BACKUP_FOLDER = 'Backups';
+/** The question's buttons: fixed words (a host's name never stands on a button). */
+export const SYNC_TAKE_LABEL = "Take the host's version";
+export const SYNC_KEEP_LABEL = 'Keep mine';
+export const SYNC_DOWNLOAD_LABEL = 'Download';
+
+/** The line under a sync notice that says who the host is, once. @param {string} host */
+export function syncHostLine(host) {
+	return 'Host: ' + plainName(host, 60, 'unknown');
+}
 
 /**
  * The one question's words: what changed on both sides and what the host deleted, by name.
- * @param {{both: string[], deleted: string[], project: string, host: string}} s
+ * @param {{both: string[], deleted: string[], project: string}} s
  */
 export function syncQuestionText(s) {
-	const host = String(s.host || 'the host').slice(0, 60);
 	/** @type {string[]} */
 	const parts = [];
-	if (s.both.length) parts.push(someNames(s.both) + (s.both.length === 1 ? ' was' : ' were') + ' changed by you and by ' + host);
-	if (s.deleted.length) parts.push(someNames(s.deleted) + (s.deleted.length === 1 ? ' was' : ' were') + ' deleted by ' + host);
-	return '"' + s.project + '": ' + parts.join('; ') + '. Take ' + host + "'s version? Yours are kept in \"" + SYNC_BACKUP_FOLDER + '".';
+	if (s.both.length) parts.push(someNames(s.both) + (s.both.length === 1 ? ' was' : ' were') + ' changed by you and by the host');
+	if (s.deleted.length) parts.push(someNames(s.deleted) + (s.deleted.length === 1 ? ' was' : ' were') + ' deleted by the host');
+	return '"' + plainName(s.project, 60, 'Project') + '": ' + parts.join('; ') + ". Take the host's version? Yours are kept in \"" + SYNC_BACKUP_FOLDER + '".';
 }
 
 /** The quiet line after host-only changes were applied. @param {number} n @param {string} project @param {string} host */
 export function syncDoneText(n, project, host) {
-	return '"' + project + '": ' + n + ' file' + (n === 1 ? '' : 's') + ' updated from ' + String(host || 'the host').slice(0, 60);
+	return '"' + plainName(project, 60, 'Project') + '": ' + n + ' file' + (n === 1 ? '' : 's') + ' updated from ' + plainName(host, 60, 'the host');
+}
+
+/** Files that are not fetched on their own (the day's allowance, or no stated size). @param {number} n @param {number} bytes @param {string} project */
+export function syncWaitingText(n, bytes, project) {
+	const mb = Math.max(1, Math.ceil(bytes / (1024 * 1024)));
+	return '"' + plainName(project, 60, 'Project') + '": ' + n + ' more file' + (n === 1 ? '' : 's') + ' from the host ' + (n === 1 ? 'is' : 'are') + ' waiting (up to ' + mb + ' MB).';
+}
+
+/** Said once a visit when a project with this id is shown by another host device. @param {string} project */
+export function syncOtherHostText(project) {
+	return '"' + plainName(project, 60, 'Project') + '": this host is not the one your copy came from, so your copy is not updated.';
 }
 
 /** A backup keeps its name; a taken name gets " (2)", " (3)"... before the extension. @param {string} name @param {Iterable<string>} siblings */

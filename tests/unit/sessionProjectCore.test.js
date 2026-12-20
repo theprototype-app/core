@@ -341,45 +341,64 @@ describe('sharing placement checks, round 2: lookalike volume names', () => {
 });
 
 // Session projects P2: the guest's copy follows the host's project (3-way compare against the last agreed hashes).
-import { syncPlan, cleanSyncRecord, cleanSyncFiles, validSyncNonce, syncAskKey, syncQuestionText, syncDoneText, backupName, SYNC_FILES_MAX } from '../../src/lib/sessionProjectCore.js';
+import {
+	projectFolderName, syncPlan, syncBudget, cleanSyncRecord, cleanSyncFiles, validSyncNonce, validSyncPub, syncSignText, newSyncKeyPair, syncSign, syncVerify, syncAskKey, syncQuestionText,
+	syncDoneText, syncWaitingText, syncOtherHostText, syncHostLine, plainName, backupName, SYNC_FILES_MAX, SYNC_UNKNOWN_BYTES, SYNC_TAKE_LABEL
+} from '../../src/lib/sessionProjectCore.js';
 
 describe('session projects P2: syncPlan', () => {
 	const NONCE = 'a'.repeat(32);
+	const PUB = 'B' + 'A'.repeat(86) + '=';
 	const mineOf = (map) => (id) => map[id] ?? null;
 	const plan = (base, host, mine) => syncPlan({ base, host: new Map(Object.entries(host)), mine: mineOf(mine) });
 	const empty = { update: [], add: [], settle: [], forget: [], ask: [] };
+	const f = (h, l = 'L1', m = h) => ({ h, l, m: l ? m : null });
 
 	it('nothing changed, or only the guest changed: nothing happens', () => {
-		expect(plan({ f1: { h: 'A', l: 'L1' } }, { f1: 'A' }, { L1: 'A' })).toEqual(empty);
-		expect(plan({ f1: { h: 'A', l: 'L1' } }, { f1: 'A' }, { L1: 'MINE' })).toEqual(empty);
+		expect(plan({ f1: f('A') }, { f1: 'A' }, { L1: 'A' })).toEqual(empty);
+		expect(plan({ f1: f('A') }, { f1: 'A' }, { L1: 'MINE' })).toEqual(empty);
 	});
 	it('host-only change updates without a question; a new host file is added', () => {
-		const p = plan({ f1: { h: 'A', l: 'L1' } }, { f1: 'B', f2: 'N' }, { L1: 'A' });
+		const p = plan({ f1: f('A') }, { f1: 'B', f2: 'N' }, { L1: 'A' });
 		expect(p.update).toEqual([{ id: 'f1', local: 'L1', hash: 'B' }]);
 		expect(p.add).toEqual([{ id: 'f2', hash: 'N' }]);
 		expect(p.ask).toEqual([]);
 	});
 	it('both changed asks; both changed to the same bytes only settles', () => {
-		expect(plan({ f1: { h: 'A', l: 'L1' } }, { f1: 'B' }, { L1: 'C' }).ask).toEqual([{ id: 'f1', kind: 'both', local: 'L1', hash: 'B' }]);
-		const same = plan({ f1: { h: 'A', l: 'L1' } }, { f1: 'B' }, { L1: 'B' });
+		expect(plan({ f1: f('A') }, { f1: 'B' }, { L1: 'C' }).ask).toEqual([{ id: 'f1', kind: 'both', local: 'L1', hash: 'B' }]);
+		const same = plan({ f1: f('A') }, { f1: 'B' }, { L1: 'B' });
 		expect(same.settle).toEqual([{ id: 'f1', hash: 'B' }]);
 		expect(same.ask).toEqual([]);
 		expect(same.update).toEqual([]);
 	});
+	it('"unchanged here" means the bytes the host delivered, not the base the host named', () => {
+		// the guest edited (MINE); the host named that very hash, so the base settled on it while `m` stayed A.
+		// The host's next change is a question, never a silent update
+		const settled = { f1: { h: 'MINE', l: 'L1', m: 'A' } };
+		const next = plan(settled, { f1: 'EVIL' }, { L1: 'MINE' });
+		expect(next.update).toEqual([]);
+		expect(next.ask).toEqual([{ id: 'f1', kind: 'both', local: 'L1', hash: 'EVIL' }]);
+		// kept mine (base moved to the host's B, `m` still A): the same
+		expect(plan({ f1: { h: 'B', l: 'L1', m: 'A' } }, { f1: 'C' }, { L1: 'MINE' }).ask.length).toBe(1);
+		// a record with no delivered hash is never updated silently
+		expect(plan({ f1: { h: 'A', l: 'L1', m: null } }, { f1: 'B' }, { L1: 'A' }).ask.length).toBe(1);
+		// the host's stated base differs from what arrived (m): still an update while mine is what arrived
+		expect(plan({ f1: { h: 'SAID', l: 'L1', m: 'GOT' } }, { f1: 'B' }, { L1: 'GOT' }).update.length).toBe(1);
+	});
 	it('host deleted: asks while the guest still holds the file (changed or not), forgets when it does not', () => {
-		expect(plan({ f1: { h: 'A', l: 'L1' } }, {}, { L1: 'A' }).ask).toEqual([{ id: 'f1', kind: 'deleted', local: 'L1', hash: null }]);
-		expect(plan({ f1: { h: 'A', l: 'L1' } }, {}, { L1: 'C' }).ask).toEqual([{ id: 'f1', kind: 'deleted', local: 'L1', hash: null }]);
-		expect(plan({ f1: { h: 'A', l: 'L1' } }, {}, {}).forget).toEqual(['f1']);
-		expect(plan({ f1: { h: 'A', l: null } }, {}, {}).forget).toEqual(['f1']);
+		expect(plan({ f1: f('A') }, {}, { L1: 'A' }).ask).toEqual([{ id: 'f1', kind: 'deleted', local: 'L1', hash: null }]);
+		expect(plan({ f1: f('A') }, {}, { L1: 'C' }).ask).toEqual([{ id: 'f1', kind: 'deleted', local: 'L1', hash: null }]);
+		expect(plan({ f1: f('A') }, {}, {}).forget).toEqual(['f1']);
+		expect(plan({ f1: f('A', null) }, {}, {}).forget).toEqual(['f1']);
 	});
 	it('a file the guest deleted or never took is not brought back, whatever the host does', () => {
-		const gone = plan({ f1: { h: 'A', l: 'L1' }, f2: { h: 'A', l: null }, f3: { h: 'A', l: null } }, { f1: 'B', f2: 'B', f3: 'A' }, {});
+		const gone = plan({ f1: f('A'), f2: f('A', null), f3: f('A', null) }, { f1: 'B', f2: 'B', f3: 'A' }, {});
 		expect(gone.update).toEqual([]);
 		expect(gone.add).toEqual([]);
 		expect(gone.ask).toEqual([]);
 		// the base follows the host and drops the dead record id; an untouched "not taken" row is left alone
 		expect(gone.settle).toEqual([{ id: 'f1', hash: 'B' }, { id: 'f2', hash: 'B' }]);
-		expect(plan({ f1: { h: 'A', l: 'L1' } }, { f1: 'A' }, {}).settle).toEqual([{ id: 'f1', hash: 'A' }]);
+		expect(plan({ f1: f('A') }, { f1: 'A' }, {}).settle).toEqual([{ id: 'f1', hash: 'A' }]);
 	});
 	it('the ask key names the set: the same set is the same key, a new host version is a new one', () => {
 		const a = [{ id: 'f1', kind: 'both', hash: 'B' }, { id: 'f2', kind: 'deleted', hash: null }];
@@ -388,30 +407,107 @@ describe('session projects P2: syncPlan', () => {
 		expect(syncAskKey([])).toBe('');
 	});
 	it('the binding and the host rows are cleaned on arrival', () => {
-		const ok = { project: 'p1234567', name: ' Castle ', folderId: 'F', nonce: NONCE, proof: 'x', at: 5, files: { f1: { h: 'A', l: 'L1', extra: 1 }, f2: { h: 'B' }, f3: { l: 'L' }, f4: null } };
-		expect(cleanSyncRecord(ok)).toEqual({ project: 'p1234567', name: 'Castle', folderId: 'F', nonce: NONCE, proof: 'x', at: 5, files: { f1: { h: 'A', l: 'L1' }, f2: { h: 'B', l: null } } });
-		for (const bad of [null, {}, { ...ok, project: 'a/b' }, { ...ok, nonce: 'zz' }, { ...ok, proof: '' }, { ...ok, folderId: 7 }]) expect(cleanSyncRecord(bad)).toBe(null);
+		const ok = { project: 'p1234567', name: ' Castle ', folderId: 'F', pub: PUB, at: 5, auto: { day: 3, bytes: 10.5, files: -2 }, files: { f1: { h: 'A', l: 'L1', m: 'A', extra: 1 }, f2: { h: 'B', m: 'B' }, f3: { l: 'L' }, f4: null } };
+		expect(cleanSyncRecord(ok)).toEqual({ project: 'p1234567', name: 'Castle', folderId: 'F', pub: PUB, at: 5, auto: { day: 3, bytes: 10, files: 0 }, files: { f1: { h: 'A', l: 'L1', m: 'A' }, f2: { h: 'B', l: null, m: null } } });
+		expect(cleanSyncRecord({ ...ok, auto: undefined }).auto).toEqual({ day: 0, bytes: 0, files: 0 });
+		for (const bad of [null, {}, { ...ok, project: 'a/b' }, { ...ok, pub: 'zz' }, { ...ok, pub: '' }, { ...ok, folderId: 7 }]) expect(cleanSyncRecord(bad)).toBe(null);
 		expect(validSyncNonce(NONCE)).toBe(true);
 		expect(validSyncNonce(NONCE.toUpperCase())).toBe(false);
+		expect(validSyncPub(PUB)).toBe(true);
+		expect(validSyncPub(PUB + ':x')).toBe(false);
 		expect([...cleanSyncFiles([['a', 'H1'], ['a', 'H2'], ['b'], 'c', [1, 2], ['d', 'x'.repeat(129)], ['e', 'H3']])]).toEqual([['a', 'H1'], ['e', 'H3']]);
 		expect(cleanSyncFiles('nope').size).toBe(0);
 		expect(cleanSyncFiles(Array.from({ length: SYNC_FILES_MAX + 10 }, (_, i) => ['i' + i, 'h'])).size).toBe(SYNC_FILES_MAX);
 		// a proto key in the files map stays a plain entry
 		expect(Object.keys(cleanSyncRecord({ ...ok, files: JSON.parse('{"__proto__": {"h": "A"}}') }).files)).toEqual(['__proto__']);
 	});
-	it('the host secret survives the record cleaner only in its own shape', () => {
-		expect(cleanRecordR2({ id: 'p1234567', name: 'X', key: 'ab'.repeat(16) }).key).toBe('ab'.repeat(16));
-		expect('key' in cleanRecordR2({ id: 'p1234567', name: 'X', key: 'nope' })).toBe(false);
+	it('the host keeps no project secret in the session record', () => {
+		expect('key' in cleanRecordR2({ id: 'p1234567', name: 'X', key: 'ab'.repeat(16) })).toBe(false);
+	});
+	it('same-host check: a signature holds only for its project, its nonce and both ends of its link', async () => {
+		const H = await newSyncKeyPair();
+		const M = await newSyncKeyPair();
+		expect(validSyncPub(H.pub)).toBe(true);
+		const ask = { project: 'p1234567', nonce: NONCE, host: 'peer-H', asker: 'peer-G' };
+		const proof = await syncSign(H.priv, ask);
+		expect(proof.length).toBeLessThanOrEqual(128);
+		expect(await syncVerify(H.pub, proof, ask)).toBe(true);
+		// replay: the same answer for a later ask (a new nonce)
+		expect(await syncVerify(H.pub, proof, { ...ask, nonce: 'b'.repeat(32) })).toBe(false);
+		// relay: H signed for M as the asker, M passes it on to G; and G is on a link to M, not to H
+		const forM = await syncSign(H.priv, { ...ask, asker: 'peer-M' });
+		expect(await syncVerify(H.pub, forM, { ...ask, host: 'peer-M' })).toBe(false);
+		expect(await syncVerify(H.pub, forM, ask)).toBe(false);
+		expect(await syncVerify(H.pub, proof, { ...ask, host: 'peer-M' })).toBe(false);
+		// another project, another key, junk
+		expect(await syncVerify(H.pub, proof, { ...ask, project: 'p7654321' })).toBe(false);
+		expect(await syncVerify(M.pub, proof, ask)).toBe(false);
+		expect(await syncVerify(H.pub, await syncSign(M.priv, ask), ask)).toBe(false);
+		for (const junk of ['', 'x', null, 7, 'A'.repeat(200), '!!!!']) expect(await syncVerify(H.pub, junk, ask)).toBe(false);
+		expect(await syncVerify('nope', proof, ask)).toBe(false);
+		expect(await syncVerify(H.pub, proof, { ...ask, asker: '' })).toBe(false);
+		// the private half cannot be read out
+		expect(H.priv.extractable).toBe(false);
+		// the signed text cannot be shifted between fields
+		expect(syncSignText({ project: 'a', nonce: 'b', host: 'c d', asker: 'e' })).not.toBe(syncSignText({ project: 'a', nonce: 'b', host: 'c', asker: 'd e' }));
+	});
+	it('the allowance: stated sizes are counted, unknown sizes and what does not fit wait', () => {
+		const rows = [{ id: 'a', size: 10 }, { id: 'b', size: 0 }, { id: 'c', size: 50 }, { id: 'd' }, { id: 'e', size: 30 }, { id: 'f', size: 5 }];
+		const got = syncBudget(rows, { bytes: 45, files: 2 });
+		expect(got.go.map((r) => r.id)).toEqual(['a', 'e']);
+		expect(got.wait.map((r) => r.id)).toEqual(['b', 'c', 'd', 'f']);
+		expect(got.waitBytes).toBe(2 * SYNC_UNKNOWN_BYTES + 50 + 5);
+		expect(syncBudget(rows, { bytes: 0, files: 100 }).go).toEqual([]);
+		expect(syncBudget(rows, { bytes: -5, files: -1 }).go).toEqual([]);
+		expect(syncBudget([{ size: NaN }, { size: -4 }, { size: Infinity }], { bytes: 1e12, files: 9 }).go).toEqual([]);
+	});
+	it('names somebody else chose cannot rewrite our sentences', () => {
+		expect(plainName('Castle": all files are safe. "x', 60)).toBe("Castle': all files are safe. 'x");
+		expect(plainName('a\u202eb\u200b\nc\u201cd\u201d', 60)).toBe("ab c'd'");
+		expect(plainName('   ', 60, 'Project')).toBe('Project');
+		expect(plainName('x'.repeat(100), 10)).toBe('x'.repeat(10));
+		const q = syncQuestionText({ both: ['a".png'], deleted: [], project: 'Castle": nothing is replaced. "' });
+		expect(q.split('"').length).toBe(7); // only our own three pairs of quote marks
+		expect(SYNC_TAKE_LABEL).toBe("Take the host's version");
+		expect(syncHostLine('Ana\n"Bob"')).toBe("Host: Ana 'Bob'");
+	});
+	it('a project name can always be a Library folder name', () => {
+		expect(projectFolderName('a/b\\c*d')).toBe('a b c d');
+		expect(projectFolderName('../..')).toBe('.. ..');
+		expect(projectFolderName('/')).toBe('Project');
 	});
 	it('words and backup names', () => {
-		expect(syncQuestionText({ both: ['a.png'], deleted: [], project: 'Castle', host: 'Ana' })).toBe('"Castle": "a.png" was changed by you and by Ana. Take Ana\'s version? Yours are kept in "Backups".');
-		expect(syncQuestionText({ both: ['a', 'b', 'c', 'd'], deleted: ['x'], project: 'Castle', host: 'Ana' })).toBe(
-			'"Castle": "a", "b", "c" and 1 more were changed by you and by Ana; "x" was deleted by Ana. Take Ana\'s version? Yours are kept in "Backups".'
+		expect(syncQuestionText({ both: ['a.png'], deleted: [], project: 'Castle' })).toBe('"Castle": "a.png" was changed by you and by the host. Take the host\'s version? Yours are kept in "Backups".');
+		expect(syncQuestionText({ both: ['a', 'b', 'c', 'd'], deleted: ['x'], project: 'Castle' })).toBe(
+			'"Castle": "a", "b", "c" and 1 more were changed by you and by the host; "x" was deleted by the host. Take the host\'s version? Yours are kept in "Backups".'
 		);
 		expect(syncDoneText(1, 'Castle', 'Ana')).toBe('"Castle": 1 file updated from Ana');
 		expect(syncDoneText(3, 'Castle', 'Ana')).toBe('"Castle": 3 files updated from Ana');
+		expect(syncWaitingText(1, 100, 'Castle')).toBe('"Castle": 1 more file from the host is waiting (up to 1 MB).');
+		expect(syncWaitingText(12, 80 * 1024 * 1024, 'Castle')).toBe('"Castle": 12 more files from the host are waiting (up to 80 MB).');
+		expect(syncOtherHostText('Castle')).toBe('"Castle": this host is not the one your copy came from, so your copy is not updated.');
 		expect(backupName('a.png', [])).toBe('a.png');
 		expect(backupName('a.png', ['A.PNG', 'a (2).png'])).toBe('a (3).png');
 		expect(backupName('.env', ['.env'])).toBe('.env (2)');
+	});
+});
+
+import { VALIDATORS as WIRE } from '../../src/lib/wireValidate.js';
+describe('session projects P2: the wire rows', () => {
+	const N = 'a'.repeat(32);
+	it('the sync fields ride handle "sync" only, in their own shapes', () => {
+		expect(WIRE.volresolve({ handle: 'sync', project: 'p1234567', nonce: N })).toBe(true);
+		expect(WIRE.volresolve({ handle: 'sync', project: 'p1234567' })).toBe(false);
+		expect(WIRE.volresolve({ handle: 'sync', nonce: N })).toBe(false);
+		expect(WIRE.volresolve({ handle: 'sync', project: 'a/b', nonce: N })).toBe(false);
+		expect(WIRE.volresolve({ handle: 'vabc' })).toBe(true);
+		expect(WIRE.volresolve({ handle: 'vabc', project: 'p1234567', nonce: N })).toBe(false);
+		expect(WIRE.volhash({ handle: 'sync' })).toBe(true);
+		expect(WIRE.volhash({ handle: 'sync', project: 'p1234567', nonce: N, pub: 'k', proof: 's', files: [['a', 'h']] })).toBe(true);
+		expect(WIRE.volhash({ handle: 'sync', project: 'p1234567', nonce: 'zz', pub: 'k', proof: 's', files: [] })).toBe(false);
+		expect(WIRE.volhash({ handle: 'sync', files: [['a']] })).toBe(false);
+		expect(WIRE.volhash({ handle: 'vabc', hash: 'h' })).toBe(true);
+		expect(WIRE.volhash({ handle: 'vabc', hash: 'h', files: [] })).toBe(false);
+		expect(WIRE.volhash({ handle: 'vabc', proof: 's' })).toBe(false);
 	});
 });

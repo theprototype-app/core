@@ -345,3 +345,53 @@ describe('plan 90 A1: taskState, the request target, agent rows (pure)', () => {
 		expect(PEOPLE.agentFields({ status: 'away', muted: true }).agent).toEqual({ status: 'away', muted: true });
 	});
 });
+
+describe('plan 90 A6: the take-jobs switch pre-answers the agents question (this tab only)', () => {
+	/** @type {any[]} */ let sent;
+	/** @type {Set<string>} */ let jobs;
+	beforeEach(() => {
+		ST.showToolResetForTest();
+		ST.showToolClockForTest(11_000_000);
+		revokeGrant('agents', 'Claude');
+		sent = [];
+		jobs = new Set();
+		ST.agentSeamsForTest({
+			targets: () => AGENTS,
+			me: () => 'person-1',
+			muted: () => false,
+			viewer: () => false,
+			takesJobs: (id) => jobs.has(id),
+			state: () => ({ chats: {}, agents: {} }),
+			send: (text, opts) => (sent.push({ text, ...opts }), true)
+		});
+		setTogether3ForTest(true);
+	});
+	afterEach(() => {
+		ST.agentSeamsForTest(null);
+		setTogether3ForTest(null);
+	});
+	const say = (/** @type {any} */ a) => ST.chatSayTool(a, { by: 'Claude', owner: 'connector:g1' });
+
+	it('switch on for that agent: sent with no question', async () => {
+		jobs.add('agent-a');
+		const r = await say({ to: 'agent-a', text: 'sofa' });
+		expect(r.needsConfirm).toBeUndefined();
+		expect(r.said).toBe(true);
+		expect(sent).toHaveLength(1);
+	});
+	it('switch off, or "agents" when one of them has it off: the question as before', async () => {
+		expect((await say({ to: 'agent-a', text: 'sofa' })).needsConfirm).toBe(true);
+		jobs.add('agent-a');
+		expect((await say({ to: 'agents', text: 'sofa' })).needsConfirm).toBe(true);
+		expect(sent).toEqual([]);
+	});
+	it('a No this session still refuses, switch or not', async () => {
+		const r = await say({ to: 'agent-a', text: 'sofa' });
+		while (answerNewestAsk('No')); // the questions an earlier test left open, this one last
+		expect((await say({ to: 'agent-a', text: 'sofa', confirmId: r.confirmId })).cancelled).toBe(true);
+		jobs.add('agent-a');
+		const again = await say({ to: 'agent-a', text: 'sofa' });
+		expect(again.denied).toBe(true);
+		expect(sent).toEqual([]);
+	});
+});

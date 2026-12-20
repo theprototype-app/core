@@ -250,3 +250,41 @@ describe('the setting', () => {
 		expect(clampPeerMeshLimit('lots')).toBe(PEER_MESH_LIMIT_DEFAULT);
 	});
 });
+
+// plan 90 A6: the take-jobs switch, the host's own pre-answer in this tab's memory
+describe('take jobs (plan 90 A6)', async () => {
+	const S = await import('../../src/lib/inviteStore.js');
+	beforeEach(() => resetInviteJoinGate());
+	/** @param {'agent'|'person'} kind @param {'view'|'edit'} role */
+	const mint = (kind, role) => {
+		const r = createInvite({ hostId: HOST, kind, role, maxUses: 5 });
+		const token = /** @type {string} */ (tokenOf(/** @type {any} */ (r.record).id));
+		return { id: /** @type {any} */ (r.record).id, dial: (/** @type {string} */ peer) => dialInvite(token, peer, HOST) };
+	};
+	it('only an Edit agent invite takes the switch; a View agent invite or a person invite never does', async () => {
+		const { get } = await import('svelte/store');
+		const view = mint('agent', 'view');
+		const person = mint('person', 'edit');
+		S.setTakeJobs(view.id, true);
+		S.setTakeJobs(person.id, true);
+		expect([...get(S.takeJobsInvites)]).toEqual([]);
+		expect(S.takeJobsOffered(view.id)).toBe(false);
+		expect(S.takeJobsOffered(person.id)).toBe(false);
+	});
+	it('covers only the agent this tab admitted by that invite, and ends on Revoke; never saved', async () => {
+		const { get } = await import('svelte/store');
+		const inv = mint('agent', 'edit');
+		expect(verifyInviteDial('jobagent01', inv.dial('jobagent01'), HOST, { kind: 'agent' }).ok).toBe(true);
+		expect(S.takesJobs('jobagent01')).toBe(false);
+		S.setTakeJobs(inv.id, true);
+		expect(S.takesJobs('jobagent01')).toBe(true);
+		expect(S.takesJobs('someoneelse')).toBe(false);
+		// nothing of it is in storage (page memory only)
+		expect(JSON.stringify(get(S.invites))).not.toMatch(/take|jobs/i); // the saved records carry nothing of it
+		S.revokeInvite(inv.id);
+		expect(get(S.takeJobsInvites).has(inv.id)).toBe(false);
+		expect(S.takesJobs('jobagent01')).toBe(false);
+		S.setTakeJobs(inv.id, true); // a revoked invite cannot take it again
+		expect(S.takesJobs('jobagent01')).toBe(false);
+	});
+});

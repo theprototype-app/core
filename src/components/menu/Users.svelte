@@ -39,7 +39,7 @@
 	import { isViewer } from '$lib/objectPermissions';
 	import WindowChrome from '../ui/WindowChrome.svelte';
 	// 55 A4/A7: agent rows (robot + "AI") and the active invites with Revoke / Revoke all
-	import { invites, listInvites, revokeInvite, revokeAllInvites, inviteSheet, kindOfRow, myKind } from '$lib/inviteStore';
+	import { invites, listInvites, revokeInvite, revokeAllInvites, inviteSheet, kindOfRow, myKind, takeJobsInvites, setTakeJobs, TAKE_JOBS_WORDS } from '$lib/inviteStore';
 	import { inviteShortId } from '$lib/inviteCore';
 	// 78 PL34: nobody is "Peer" — a nameless person is "Guest N" (the host 1, joiners from 2)
 	import { displayName, nextGuestName, guestClash } from '$lib/guestName';
@@ -1544,6 +1544,10 @@
 							<div class="peers-inv-row" data-invite={inv.id} data-state={inv.state} data-kind={inv.kind}>
 								<Icon name={inv.kind === 'agent' ? 'bot' : 'user-plus'} size={16} aria-hidden="true" />
 								<span class="min-w-0 flex-1 truncate" title={inviteText(inv)}>{inviteText(inv)}</span>
+								{#if $takeJobsInvites.has(inv.id)}
+									<!-- plan 90 A6.4: the take-jobs switch ends here too (a person's press: skipped by the AI's tree) -->
+									<button type="button" class="peers-inv-btn peers-inv-take-jobs-off" data-tree-skip title={TAKE_JOBS_WORDS.stopTip} onclick={() => setTakeJobs(inv.id, false)}>{TAKE_JOBS_WORDS.stop}</button>
+								{/if}
 								<button type="button" class="peers-inv-btn peers-inv-danger peers-inv-revoke" title="This link stops working" onclick={() => revokeInvite(inv.id)}>Revoke</button>
 							</div>
 						{/each}

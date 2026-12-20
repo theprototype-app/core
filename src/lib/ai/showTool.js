@@ -48,6 +48,7 @@ import { pinAgentLock, locksOf, lockingAgents, idleAgentLocks, agentPinned, rese
 import { isAgentSession } from '../inviteStore.js';
 import { agentTargets, sendToAgent, myPeerId, agentMutedPeer, agentChatState, iAmViewer } from '../agentChat.js'; // voice-to-agent: say {to}
 import { taskState } from '../agentChatCore.js'; // plan 90 A1: where a delegated task is
+import { takesJobs } from '../inviteStore.js'; // plan 90 A6: the host's take-jobs switch
 // 107b-small (S1): the view by voice (notes, saved views, relative moves, view mode, grid, snapping), in this chunk too
 import * as V from './showView.js';
 // 108 U1b: guide marks ride this chunk (no lazy chunk of their own); the layer mounts on the first set
@@ -1624,8 +1625,9 @@ async function allowAllAction(a, by, ctx) {
  * never covered by an older "Allow everything". Not paced here (each row keeps its own limit). A confirmId call reads its
  * own question's answer. `everyTime`: Discard's question (This time / No, asked on each call, never stored).
  * @param {'dialog' | 'chat' | 'lock' | 'agents'} kind @param {string} tool the asking tool @param {any} args @param {string} by
- * @param {() => Promise<any> | any} run @param {{owner?: string, tail?: string, prompt?: string, summary?: string, everyTime?: boolean, sub?: string}} [o]
- * `sub`: a plain-text line shown under the question (voice-to-agent: the first task's text)
+ * @param {() => Promise<any> | any} run @param {{owner?: string, tail?: string, prompt?: string, summary?: string, everyTime?: boolean, sub?: string, preAnswered?: boolean}} [o]
+ * `sub`: a plain-text line shown under the question (voice-to-agent: the first task's text). `preAnswered`: the person
+ * already answered in this tab by their own press (plan 90 A6 take-jobs switch); a No this session still refuses
  * @returns {Promise<any>}
  */
 export async function gateOwnKind(kind, tool, args, by, run, o = {}) {
@@ -1640,7 +1642,7 @@ export async function gateOwnKind(kind, tool, args, by, run, o = {}) {
 		return askPerson(tool, args, { owner: o.owner, summary: '', prompt: '', choices: [], apply: () => ({ error: 'no such question' }) }).then(heard);
 	if (answers.get(answerKey(kind, who, o.owner)) === 'no')
 		return fail('the person said no to letting you ' + KIND_WORDS[kind] + ' in this session: ask them to do it instead', { refused: true, denied: true });
-	if (!o.everyTime && allowed(kind, who, o.owner)) return run();
+	if (!o.everyTime && (o.preAnswered || allowed(kind, who, o.owner))) return run();
 	return askPerson(tool, args, {
 		owner: o.owner,
 		summary: o.summary ?? KIND_WORDS[kind],
@@ -1795,6 +1797,7 @@ const realAgentSeams = () => ({
 	me: myPeerId,
 	muted: agentMutedPeer,
 	viewer: iAmViewer,
+	takesJobs,
 	state: () => /** @type {any} */ (get(agentChatState))
 });
 let agentSeams = realAgentSeams();
@@ -1901,6 +1904,9 @@ async function agentSay(to, args, by, ctx) {
 	};
 	const first = pick();
 	if (first.error) return fail(first.error, { refused: true });
+	// plan 90 A6: the host switched "take jobs" on for every agent this reaches: its own pre-answer, no question (a No
+	// this session still stands; the agent's page still asks the host before removing or replacing work)
+	const preAnswered = /** @type {{id: string}[]} */ (first.list).every((a) => agentSeams.takesJobs?.(a.id));
 	const send = () => {
 		const now = clock();
 		const times = (chatTimes.get(by) ?? []).filter((t) => now - t < 60_000);
@@ -1942,7 +1948,7 @@ async function agentSay(to, args, by, ctx) {
 		};
 	};
 	// sec read: its own asking-tool name, so a confirm down the Chat path never files a No under `chat`
-	return gateOwnKind('agents', 'show.say.agents', args, by, send, { owner: ctx.owner, tail: TOGETHER3_WORDS.agentsTail, ...(text ? { sub: taskLine(text) } : {}) });
+	return gateOwnKind('agents', 'show.say.agents', args, by, send, { owner: ctx.owner, tail: TOGETHER3_WORDS.agentsTail, preAnswered, ...(text ? { sub: taskLine(text) } : {}) });
 }
 
 /** @type {Map<string, (() => void) | null>} agent -> its disconnect watch (row 6) */

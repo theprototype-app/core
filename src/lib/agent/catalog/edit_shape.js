@@ -391,7 +391,7 @@ export default {
 		boolean: {
 			full: 'boolean_objects',
 			actionBrief: 'Cut one mesh out of another, join two, or keep their overlap (two vector shapes stay vector shapes); answers closed. An open Edit Mesh is Done first.',
-			description: 'Combine two MESH objects like Mesh ▸ Boolean (two vector shapes combine as a Shape op and stay vector shapes): subtract = cut the cutter out of the object (a window out of a wall), union = one solid, intersect = only where they overlap. The object keeps its uuid and first material; the cutter is deleted unless keepCutter. Closed meshes give clean results (the answer says closed: true / false and counts open edges). Edit Mesh open on either is Done first (its edits kept). One undo step brings both back.',
+			description: 'Combine two MESH objects like Mesh ▸ Boolean (two vector shapes combine as a Shape op and stay vector shapes): subtract = cut the cutter out of the object (a window out of a wall), union = one solid, intersect = only where they overlap. The object keeps its uuid and first material; the cutter is deleted unless keepCutter. Closed meshes give clean results (the answer says closed: true / false and counts open edges). Edit Mesh open on either is Done first (its edits kept). One undo step brings both back. The answer names the engine: "module" = the official Mesh booleans module (two closed meshes always give a closed mesh), "built-in" otherwise. Without the module the person may first be asked to let you load it (the answer says how to go on); after a No the built-in engine does the cut.',
 			parameters: {
 				type: 'object',
 				properties: {

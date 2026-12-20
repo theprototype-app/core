@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { objectsGroup, lockedObjects } from '../stores/sceneStore';
-import { showToast } from '../stores/appStore';
+import { showToast, showInfoToast, dismissToastById } from '../stores/appStore';
 import { beginHistoryBatch, endHistoryBatch, historyBatchOpen } from './history';
 import {
 	readTriangles,
@@ -14,11 +14,20 @@ import {
 import { editingObject } from './meshEdit';
 import { readStoredFaces, readStoredEdges } from './meshTopology';
 import { deleteObjectsByUuid } from './objectActions';
-import { booleanGeometry, openEdgeCount, weldScaleOf, resultSlots, slotOrder, sameLook } from './meshBooleanCore';
+import {
+	booleanGeometry, openEdgeCount, weldScaleOf, resultSlots, slotOrder, sameLook, booleanBackend,
+	packOperand, unpackOperand, BOOLEAN_STEPS
+} from './meshBooleanCore';
 import { commitMaterialList, materialsOf, cloneSlotMaterial } from './materialsHandler';
 import { subdivRefusal } from './subdivProp'; // fw-mesh-features
 // re-exported for the e2e debug hook (the suite measures results with the same rule)
 export { openEdgeCount } from './meshBooleanCore';
+// plan 99 K7, build files (ceiling 900): the module API (sdk/backends.js), the Modules window and the AI's module
+// question (ai/showTool.js) reach the boolean core and officialOffer.js THROUGH this file, so both stay inside
+// this file's build chunk instead of two chunks of their own
+export { registerBooleanBackend } from './meshBooleanCore';
+export { officialModulesAuto, aiOfferStep, AI_MODULE_WORDS, appOfferDeps } from './officialOffer';
+import { offerOfficialModule, appOfferDeps as offerDeps } from './officialOffer';
 import { canEditObject, warnViewerReadOnly } from './objectPermissions';
 
 // B10 (36-mesh-ops): CSG BOOLEANS — union / subtract / intersect two meshes with
@@ -67,6 +76,7 @@ const LABEL = { union: 'Union', subtract: 'Subtract', intersect: 'Intersect' };
  * @returns {Promise<boolean>}
  */
 export async function booleanObjects(targetUuid, cutterUuid, op, options = {}) {
+	await offerBooleanModule();
 	const r = await booleanObjectsResult(targetUuid, cutterUuid, op, options);
 	if (r.ok) showToast(r.note);
 	else if (r.error === VIEWER) warnViewerReadOnly();
@@ -76,14 +86,133 @@ export async function booleanObjects(targetUuid, cutterUuid, op, options = {}) {
 
 const VIEWER = 'You can look but not edit here (a viewer)';
 
+/** the official module that brings the robust boolean engine (modules repo: modules/mesh-booleans) */
+export const BOOLEAN_MODULE_ID = 'mesh-booleans';
+/** what the question says about it; the table in the build holds name, version and digest only */
+const BOOLEAN_MODULE_ABOUT = { need: 'Booleans need it.', bytes: 0.7 * 1024 * 1024, license: 'Apache-2.0' };
+
+/**
+ * Plan 99 K7: the person's own boolean offers the Mesh booleans module when no engine is registered (asked once
+ * per page, or loaded without a question when Modules says Always). Whatever the answer, the boolean then runs:
+ * with the module's engine when it is there, with the built-in library when not. Only the person's path asks:
+ * `booleanObjectsResult` (the AI's edit_shape) never opens this question.
+ */
+async function offerBooleanModule() {
+	if (booleanBackend()) return;
+	try {
+		const result = await offerOfficialModule(BOOLEAN_MODULE_ID, BOOLEAN_MODULE_ABOUT, await offerDeps());
+		if (result !== 'loaded' && result !== 'ready') return;
+		await booleanEngineReady();
+	} catch (error) {
+		console.log('boolean: the module offer failed, built-in library', error);
+	}
+}
+
+/** the module registers its engine in an async step of its setup: give it a moment (5 s at most)
+ * @returns {Promise<boolean>} is a module's engine there */
+export async function booleanEngineReady() {
+	const until = Date.now() + 5000;
+	while (!booleanBackend() && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+	return !!booleanBackend();
+}
+
+/** is a module's boolean engine registered now */
+export const hasBooleanEngine = () => !!booleanBackend();
+
 /**
  * 107b-small (S1): booleanObjects with its answer in words instead of a toast (the agent's edit_shape boolean): the
  * same checks, the same commit, the same ONE undo step; inside a batch that is already open (an agent call) it adds
  * to that batch instead of flushing it.
  * @param {string} targetUuid @param {string} cutterUuid @param {BooleanOp} op @param {{keepCutter?: boolean}} [options]
- * @returns {Promise<{ok: true, note: string, triangles: number, openEdges: number, slots: number, addedSlots: number, warnings?: string[]} | {ok: false, error: string}>}
+ * @returns {Promise<{ok: true, note: string, triangles: number, openEdges: number, slots: number, addedSlots: number, engine: 'module' | 'built-in', warnings?: string[]} | {ok: false, error: string}>}
  */
 export async function booleanObjectsResult(targetUuid, cutterUuid, op, options = {}) {
+	const first = booleanOperands(targetUuid, cutterUuid, options);
+	if (!first.ok) return first;
+	const { target, cutter } = first;
+	if (running) return { ok: false, error: 'A boolean is still running. Wait for it, or cancel it' };
+	running = true;
+	try {
+		return await booleanRun(target, cutter, targetUuid, cutterUuid, op, options);
+	} finally {
+		running = false;
+	}
+}
+
+/** one boolean at a time: a second one would cut shapes the first is about to replace */
+let running = false;
+
+/** the progress chip's toast id (e2e reads it) */
+export const BOOLEAN_CHIP = 'boolean-progress';
+/** a worker cut is stopped after this long (under the AI call's own 155 s wait) */
+const BOOLEAN_MAX_MS = 120000;
+/** a boolean faster than this shows no chip */
+const CHIP_AFTER_MS = 400;
+/** test seam: how the last boolean ran ('worker' | 'main') */
+export let lastBooleanThread = '';
+
+/**
+ * Plan 99 K7: the built-in boolean on the mesh worker (meshSession.worker.js `boolean`), with a progress chip and
+ * Cancel. Null = run it here instead (no Worker, or the worker failed: the main thread answers as it always did).
+ * @param {any} target @param {any} cutter @param {BooleanOp} op
+ * @returns {Promise<{geometry: THREE.BufferGeometry} | {cancelled: true} | {late: true} | {failed: string} | null>}
+ */
+async function booleanOnWorker(target, cutter, op) {
+	const a = packOperand(target.geometry);
+	const b = packOperand(cutter.geometry);
+	if (!a || !b) return null;
+	const stop = new AbortController();
+	// a deadline: a cut that never ends would hold `running` (and an AI call) for good; before the worker it froze the page
+	let late = false;
+	const deadline = setTimeout(() => {
+		late = true;
+		stop.abort();
+	}, BOOLEAN_MAX_MS);
+	let shown = false;
+	const chip = (/** @type {number} */ done) => {
+		shown = true;
+		const step = BOOLEAN_STEPS[Math.min(done, BOOLEAN_STEPS.length - 1)];
+		showInfoToast(BOOLEAN_CHIP, `${LABEL[op]} is working: ${step} (${Math.min(done + 1, BOOLEAN_STEPS.length)} of ${BOOLEAN_STEPS.length})`, [{ label: 'Cancel', action: () => stop.abort() }], undefined, true);
+	};
+	let done = 0;
+	const timer = setTimeout(() => chip(done), CHIP_AFTER_MS);
+	try {
+		const { runSessionJob } = await import('./meshSession.js');
+		const job = { a, matrixA: target.matrixWorld.toArray(), b, matrixB: cutter.matrixWorld.toArray(), op };
+		const out = await runSessionJob({ type: 'boolean', job }, {
+			signal: stop.signal,
+			onProgress: (d) => {
+				done = d;
+				if (shown) chip(done);
+			}
+		});
+		if (out?.cancelled) return late ? { late: true } : { cancelled: true };
+		// the library itself threw on these shapes: it would throw here too (and freeze the page while it did)
+		if (out?.failed) return { failed: String(out.error) };
+		if (!out?.boolean?.attributes?.position) {
+			if (out?.error) console.log('boolean: the worker did not answer, main thread', out.error);
+			return null;
+		}
+		const geometry = unpackOperand(out.boolean);
+		geometry.userData.boolean = out.boolean.boolean;
+		return { geometry };
+	} catch (error) {
+		console.log('boolean: the worker path failed, main thread', error);
+		return null;
+	} finally {
+		clearTimeout(timer);
+		clearTimeout(deadline);
+		if (shown) dismissToastById(BOOLEAN_CHIP);
+	}
+}
+
+/**
+ * May this boolean run, right now? The two meshes, or why not. Asked before the cut AND again after it (plan 99 K7:
+ * the cut can take seconds on a worker, and the scene keeps living meanwhile).
+ * @param {string} targetUuid @param {string} cutterUuid @param {{keepCutter?: boolean}} options
+ * @returns {{ok: true, target: any, cutter: any} | {ok: false, error: string}}
+ */
+function booleanOperands(targetUuid, cutterUuid, options) {
 	const group = get(objectsGroup);
 	const target = group?.getObjectByProperty('uuid', targetUuid);
 	const cutter = group?.getObjectByProperty('uuid', cutterUuid);
@@ -105,6 +234,14 @@ export async function booleanObjectsResult(targetUuid, cutterUuid, op, options =
 	if (editing.includes(targetUuid) || editing.includes(cutterUuid)) {
 		return { ok: false, error: 'Finish the mesh edit first (Done), then run the boolean' };
 	}
+	return { ok: true, target, cutter };
+}
+
+/**
+ * @param {any} target @param {any} cutter @param {string} targetUuid @param {string} cutterUuid @param {BooleanOp} op @param {{keepCutter?: boolean}} options
+ * @returns {Promise<any>}
+ */
+async function booleanRun(target, cutter, targetUuid, cutterUuid, op, options) {
 	let csg;
 	try {
 		csg = await loadCsg();
@@ -112,21 +249,71 @@ export async function booleanObjectsResult(targetUuid, cutterUuid, op, options =
 		console.log('three-bvh-csg failed to load', error);
 		return { ok: false, error: 'The boolean tool could not load. Check the connection and try again' };
 	}
+	// plan 99 K7: a loaded boolean backend (the Mesh booleans module) supplies the evaluate step; one that cannot
+	// start leaves the built-in library to answer, as before it existed
+	/** @type {import('./meshBooleanCore').BooleanEngine | null} */
+	let engine = null;
+	const backend = booleanBackend();
+	if (backend) {
+		try {
+			const loaded = await backend.load();
+			if (typeof loaded === 'function') engine = loaded;
+		} catch (error) {
+			console.log('boolean: the module engine could not start, built-in library', error);
+		}
+	}
 	target.updateMatrixWorld(true);
 	cutter.updateMatrixWorld(true);
-	/** @type {THREE.BufferGeometry} */
-	let result;
-	try {
-		result = booleanGeometry(csg, target.geometry, target.matrixWorld, cutter.geometry, cutter.matrixWorld, op);
-	} catch (error) {
-		console.log('boolean failed', error);
-		return { ok: false, error: 'The boolean failed on these shapes. Try closed meshes (no holes)' };
+	/** @type {THREE.BufferGeometry | null} */
+	let result = null;
+	// plan 99 K7: the built-in library cuts on the mesh worker; a module engine is a function of this thread and
+	// runs here, as does everything when there is no worker
+	if (!engine) {
+		// what the cut was asked about: the two objects, every attribute it reads, their places, and whose undo step is open
+		const stamp = (/** @type {any} */ g) => ['position', 'normal', 'uv', 'color'].map((n) => g.attributes[n]?.version ?? -1).join() + '|' + (g.index?.version ?? -1);
+		const was = { tg: target.geometry, cg: cutter.geometry, ts: stamp(target.geometry), cs: stamp(cutter.geometry), tm: target.matrixWorld.clone(), cm: cutter.matrixWorld.clone(), batch: historyBatchOpen() };
+		const off = await booleanOnWorker(target, cutter, op);
+		if (off && 'cancelled' in off) return { ok: false, error: `${LABEL[op]} cancelled` };
+		if (off && 'late' in off) return { ok: false, error: `${LABEL[op]} took too long and was stopped. Try simpler shapes` };
+		if (off && 'failed' in off) {
+			console.log('boolean failed', off.failed);
+			return { ok: false, error: 'The boolean failed on these shapes. Try closed meshes (no holes)' };
+		}
+		// the scene lived on while the worker had the job (also when it gave no answer and this thread cuts instead):
+		// the same checks again, the same shapes in the same places, the same undo step
+		const again = booleanOperands(targetUuid, cutterUuid, options);
+		if (!again.ok) {
+			off?.geometry.dispose();
+			return again;
+		}
+		again.target.updateMatrixWorld(true);
+		again.cutter.updateMatrixWorld(true);
+		const same = again.target === target && again.cutter === cutter && target.geometry === was.tg && cutter.geometry === was.cg &&
+			stamp(target.geometry) === was.ts && stamp(cutter.geometry) === was.cs &&
+			target.matrixWorld.equals(was.tm) && cutter.matrixWorld.equals(was.cm) && historyBatchOpen() === was.batch;
+		if (!same) {
+			off?.geometry.dispose();
+			return { ok: false, error: 'The shapes changed while the boolean ran. Run it again' };
+		}
+		if (off) {
+			result = off.geometry;
+			lastBooleanThread = 'worker';
+		}
+	}
+	if (!result) {
+		try {
+			result = booleanGeometry(csg, target.geometry, target.matrixWorld, cutter.geometry, cutter.matrixWorld, op, engine);
+			lastBooleanThread = 'main';
+		} catch (error) {
+			console.log('boolean failed', error);
+			return { ok: false, error: 'The boolean failed on these shapes. Try closed meshes (no holes)' };
+		}
 	}
 	const inputTris = readTriangles(target.geometry);
 	let tris = readTriangles(result);
 	// DESIGN K-attr (BUG-C9): the result's colours (the target's, carried through the boolean), corner for corner
 	let resultColors = result.getAttribute('color')?.array ?? null;
-	/** @type {{source?: Int32Array | null, notes?: string[]}} K14: per-triangle sources + what the guards did */
+	/** @type {{source?: Int32Array | null, notes?: string[], engine?: string}} K14: per-triangle sources + what the guards did */
 	const info = result.userData?.boolean ?? {};
 	result.dispose();
 	// Q9: the slot of every result triangle. Target triangles keep theirs (a one-material target is all slot 0,
@@ -242,6 +429,7 @@ export async function booleanObjectsResult(targetUuid, cutterUuid, op, options =
 		openEdges: openOut,
 		slots: targetMats.length + addedMats.length,
 		addedSlots: addedMats.length,
+		engine: info.engine === 'module' ? 'module' : 'built-in',
 		...(warnings.length ? { warnings } : {})
 	};
 }

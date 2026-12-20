@@ -64,7 +64,7 @@ export const SDK_TABLE = [
 	['flow', sdkFlow], // api.flow
 	['possess', sdkPossess], // possess, releasePossess, possessModes
 	['core', sdkCore], // version (101 F6), selectedUuid, scene, objectsGroup, peerId, toast, now, THREE, assetUrl
-	['backends', sdkBackends], // registerUnwrapBackend, registerAudioDevice
+	['backends', sdkBackends], // registerUnwrapBackend, registerBooleanBackend, registerAudioDevice
 	['audio', sdkAudio], // api.audio
 	['hud', sdkHud], // api.hud, registerHudElement
 	['kit', sdkKit], // api.kit (34 R2: the game kit, one namespace per piece)

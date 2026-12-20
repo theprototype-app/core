@@ -1,7 +1,7 @@
 {
 	"generated": "2026-12-20",
-	"source": "modules@ef28c06 (format-2)",
-	"commit": "ef28c069ee00c01af62c24ed781acb8c672a628c",
+	"source": "modules@41ca821 (origin/main)",
+	"commit": "41ca8218a3f409e2b38f824e65ab999634f65beb",
 	"modules": {
 		"avatar": {
 			"name": "Avatar Controller",
@@ -80,6 +80,12 @@
 			"version": "1.1.0",
 			"path": "modules/health",
 			"sha256": "354868ee993e745d0a3b95c97caca5937e78db0036e5f5cf91a17deae833d41b"
+		},
+		"mesh-booleans": {
+			"name": "Mesh booleans",
+			"version": "1.0.0",
+			"path": "modules/mesh-booleans",
+			"sha256": "98a9b8b1c991fc336b6c2fa7d267d200ecf9f02654bdd78511ab091aa198b279"
 		},
 		"music-dj": {
 			"name": "Music DJ",

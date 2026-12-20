@@ -5,7 +5,7 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import * as csg from 'three-bvh-csg';
-import { booleanGeometry, openEdgeCount, resultSlots, slotOrder, sameLook } from '$lib/meshBooleanCore.js';
+import { booleanGeometry, openEdgeCount, resultSlots, slotOrder, sameLook, registerBooleanBackend, booleanBackend } from '$lib/meshBooleanCore.js';
 import { readTriangles } from '$lib/faceEdit.js';
 
 const volume = (tris) => {
@@ -121,5 +121,109 @@ describe('Q9: result slots from sources', () => {
 		const tex = new THREE.Texture();
 		expect(sameLook(m(0xffffff, { map: tex }), m(0xffffff))).toBe(false);
 		expect(sameLook(m(0xffffff, { map: tex }), m(0xffffff, { map: tex.clone() }))).toBe(true);
+	});
+});
+
+// Plan 99 K7: the evaluate step from outside (the Mesh booleans module), behind the same guards and clean-up
+describe('boolean engine (K7)', () => {
+	const A = at(0, 0, 0);
+	const B = at(0.5, 0, 0);
+	/** an engine that answers a subtract with operand A untouched (enough to see it was believed) */
+	const echoA = (/** @type {any} */ a) => ({ position: a.position, props: a.props, size: a.size });
+
+	it('an engine answer is used, and the result says which engine made it', () => {
+		/** @type {any[]} */
+		const seen = [];
+		const g = booleanGeometry(csg, box(), A, box(), B, 'subtract', (a, b, op) => {
+			seen.push({ a, b, op });
+			return echoA(a);
+		});
+		expect(g.userData.boolean.engine).toBe('module');
+		expect(volume(readTriangles(g))).toBeCloseTo(1, 4); // A untouched: the library (0.5) did not run
+		expect(seen).toHaveLength(1);
+		expect(seen[0].op).toBe('subtract');
+		// plain numbers: 12 triangles each, the same prop size, source ids + for A and - for B, last prop
+		const { a, b } = seen[0];
+		expect(a.position).toBeInstanceOf(Float32Array);
+		expect(a.position.length).toBe(108);
+		expect(a.props.length).toBe(36 * a.size);
+		expect(b.size).toBe(a.size);
+		expect(a.props[a.size - 1]).toBe(0);
+		expect(b.props[b.size - 1]).toBe(-1);
+		expect(Array.from(g.userData.boolean.source)).toEqual(Array.from({ length: 12 }, (_, i) => i));
+	});
+
+	it('without an engine the built-in library answers and says so', () => {
+		const g = booleanGeometry(csg, box(), A, box(), B, 'subtract');
+		expect(g.userData.boolean.engine).toBe('built-in');
+		expect(volume(readTriangles(g))).toBeCloseTo(0.5, 4);
+	});
+
+	it.each([
+		['declines (null)', () => null],
+		[
+			'throws',
+			() => {
+				throw new Error('Not manifold');
+			}
+		],
+		['answers half a triangle', (/** @type {any} */ a) => ({ ...echoA(a), position: a.position.slice(0, 100) })],
+		['answers the wrong prop size', (/** @type {any} */ a) => ({ ...echoA(a), props: a.props.slice(1) })],
+		['answers plain arrays', (/** @type {any} */ a) => ({ position: Array.from(a.position), props: Array.from(a.props), size: a.size })],
+		[
+			'answers a NaN',
+			(/** @type {any} */ a) => {
+				const position = a.position.slice();
+				position[4] = NaN;
+				return { ...echoA(a), position };
+			}
+		],
+		[
+			'names a source triangle that never went in',
+			(/** @type {any} */ a) => {
+				const props = a.props.slice();
+				for (let c = 0; c < 3; c++) props[c * a.size + a.size - 1] = 9999;
+				return { ...echoA(a), props };
+			}
+		],
+		[
+			'gives one triangle two sources',
+			(/** @type {any} */ a) => {
+				const props = a.props.slice();
+				props[a.size + a.size - 1] = 5;
+				return { ...echoA(a), props };
+			}
+		]
+	])('an engine that %s falls back to the built-in library', (_, engine) => {
+		const g = booleanGeometry(csg, box(), A, box(), B, 'subtract', /** @type {any} */ (engine));
+		expect(g.userData.boolean.engine).toBe('built-in');
+		expect(volume(readTriangles(g))).toBeCloseTo(0.5, 4);
+		expect(openEdgeCount(readTriangles(g))).toBe(0);
+	});
+
+	it('an engine cannot change its operands for the fallback (it gets copies)', () => {
+		const g = booleanGeometry(csg, box(), A, box(), B, 'subtract', (a) => {
+			a.position.fill(0);
+			a.props.fill(0);
+			return null;
+		});
+		expect(volume(readTriangles(g))).toBeCloseTo(0.5, 4);
+	});
+
+	it('the backend registry: the last registration wins, and an old undo leaves a new one alone', () => {
+		expect(booleanBackend()).toBeNull();
+		const load = async () => () => null;
+		const offA = registerBooleanBackend('a', 'A', load);
+		const offB = registerBooleanBackend('b', 'B', load);
+		expect(booleanBackend()?.key).toBe('b');
+		const offA2 = registerBooleanBackend('a', 'A again', load);
+		expect(booleanBackend()?.label).toBe('A again');
+		offA(); // the OLD registration's undo
+		expect(booleanBackend()?.label).toBe('A again');
+		offA2();
+		expect(booleanBackend()?.key).toBe('b');
+		offB();
+		expect(booleanBackend()).toBeNull();
+		expect(() => registerBooleanBackend('x', 'X', /** @type {any} */ (null))).toThrow();
 	});
 });

@@ -70,7 +70,9 @@
 		// 108 A1
 		{ kind: 'assistant', label: 'Give tasks to my Assistant', desc: 'Give tasks to your Assistant. It uses your own AI provider and may cost you credits. It may use only what the app itself may do here, and while a task runs a line on your screen names the app and the task, with Stop.' },
 		// 110 (110-settings-ask): show {preference} and set_quality ask it, on ONE question (showTool.gatePrefsKind)
-		{ kind: 'prefs', label: 'Change this device’s preferences', desc: 'Quality, controls, gizmo style and size, and a few layout rows, one at a time, each shown on your screen with Back. Never privacy, safety, sign-in, account, AI keys, connection or sharing, and never anyone else’s device.' }
+		{ kind: 'prefs', label: 'Change this device’s preferences', desc: 'Quality, controls, gizmo style and size, and a few layout rows, one at a time, each shown on your screen with Back. Never privacy, safety, sign-in, account, AI keys, connection or sharing, and never anyone else’s device.' },
+		// plan 99 K7 (showTool.gateOfficialModule)
+		{ kind: 'modules', label: 'Load official modules', desc: 'Modules published by ThePrototype and checked against this app version. Other modules always ask.' }
 	];
 	// 107b G1: the scene-wide look changes that ask on every call until you allow them (This session / Always)
 	const LOOK_ROWS = [

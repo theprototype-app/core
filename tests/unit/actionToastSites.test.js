@@ -75,6 +75,7 @@ const SITES = {
 	'src/lib/levels.js': { person: 1 },
 	// decision-toasts-sweep-2 (claude:9): the take-control ask is answered by an agent page for its own lock
 	'src/lib/lockControl.js': { person: 1, 'take-control': 1 },
+	'src/lib/meshBoolean.js': { person: 1 }, // the progress chip's Cancel (plan 99 K7)
 	'src/lib/meshSimplifyAction.js': { person: 1 },
 	'src/lib/modelReplace.js': { person: 1 },
 	'src/lib/modelWatch.js': { person: 1 },

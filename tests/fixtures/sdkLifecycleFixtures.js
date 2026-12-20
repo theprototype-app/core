@@ -444,6 +444,12 @@
 				call: (api) => api.registerUnwrapBackend('lc', 'LC', () => ({ uvs: [], islands: 0 })),
 				present: (t) => M.uvUnwrap.unwrapBackends().some((b) => b.key === 'mod-' + t.id + '-lc')
 			},
+			// 99 K7: the Boolean tool's engine (the Mesh booleans module's Manifold)
+			registerBooleanBackend: {
+				needs: ['meshBooleanCore'],
+				call: (api) => api.registerBooleanBackend('lc', 'LC', async () => () => null),
+				present: (t) => M.meshBooleanCore.booleanBackend()?.key === 'mod-' + t.id + '-lc'
+			},
 			// 77 C2: a speech-to-text engine (the Captions module's Moonshine)
 			'captions.registerEngine': {
 				needs: ['captionEngines'],

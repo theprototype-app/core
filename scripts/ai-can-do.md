@@ -40,6 +40,7 @@ The first time an AI app wants to do one of these, the app asks you on screen: *
 - Post in this session's Chat.
 - Lock the objects it is working on.
 - Give tasks to the agents in this session.
+- Load official modules.
 - Change your preferences and screen without asking.
 
 **Always** is kept on this device for that app. An app that shows no name (only "an AI app") is never offered

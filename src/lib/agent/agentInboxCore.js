@@ -70,11 +70,13 @@ export const CHAT_SAY_PER_MIN = 6;
 
 /**
  * 113 row 2: one `theprototype-agent watch inbox` line for an arrival (onArrive's row). It only says a message is
- * waiting: wait_for_message takes it (the queue is untouched).
- * @param {{id: string, chatId?: string, from: string, name?: string, kind?: string, text?: string}} m
+ * waiting: wait_for_message takes it (the queue is untouched). A viewer's line comes without its words (`role`): they
+ * are read when the message is taken, which is when the viewer rule starts to hold.
+ * @param {{id: string, chatId?: string, from: string, name?: string, kind?: string, text?: string, role?: string}} m
  */
 export function arrivalEvent(m) {
 	const from = m.kind === 'agent' ? { kind: 'agent', id: m.from, label: m.name ?? '' } : { kind: 'person', id: m.from, name: m.name ?? '' };
+	if (m.role === 'viewer') return { event: 'message', id: m.id, chatId: m.chatId ?? null, from, role: 'viewer', text: '', take: 'wait_for_message' };
 	return { event: 'message', id: m.id, chatId: m.chatId ?? null, from, text: String(m.text ?? ''), take: 'wait_for_message' };
 }
 
@@ -228,6 +230,11 @@ export function createInbox(deps) {
 	/** the last message the agent picked up came from a viewer (directly, or passed on by an agent: `originRole`): edits
 	 * stay refused, and what this agent sends to other agents says so, until a message from someone who may edit */
 	let viewerHeld = false;
+	/** a counter over waits armed and viewer messages handed out, and its value at the last such hand-out */
+	let tick = 0;
+	let viewerTick = 0;
+	/** armed waits: token -> the counter when the wait was armed @type {Map<string, number>} */
+	const armedAt = new Map();
 	/** a message to another agent says whose request this agent is on (only ever lowers the receiver's view of it)
 	 * @param {any} msg */
 	const carry = (msg) => {
@@ -410,8 +417,18 @@ export function createInbox(deps) {
 		return merged;
 	}
 
-	/** hand `msg` to a waiter (a chat switch adds the history) @param {any} msg */
-	async function prepare(msg) {
+	/** the role of a message being handed out decides the viewer hold. One from someone who may edit ends it only when
+	 * its wait was armed AFTER the last viewer message was handed out: of several waits armed side by side, the one
+	 * that gets the editor's message must not undo the viewer's @param {any} msg @param {number} armed */
+	function holdFor(msg, armed) {
+		if (msg.role === 'viewer') {
+			viewerHeld = true;
+			viewerTick = ++tick;
+		} else if (armed > viewerTick) viewerHeld = false;
+	}
+
+	/** hand `msg` to a waiter (a chat switch adds the history) @param {any} msg @param {number} [armed] the wait's tick */
+	async function prepare(msg, armed = 0) {
 		/** @type {any} */
 		const out = { ...msg };
 		// a not-delivered notice is news, never work: the running request and its chat stay as they are
@@ -419,7 +436,7 @@ export function createInbox(deps) {
 		if (msg.kind === 'panel') {
 			// 67 P2: a panel event is the agent's next piece of work, under its sender's role — no chat to switch
 			current = { id: msg.id, chatId: lastChat ?? 'terminal', from: msg.from, role: msg.role, cancelled: false, done: false, panel: true, heldBefore: viewerHeld };
-			if (msg.role) viewerHeld = msg.role === 'viewer'; // no role on the event: nothing is known, nothing changes
+			if (msg.role) holdFor(msg, armed); // no role on the event: nothing is known, nothing changes
 			lastActive = now();
 			return out;
 		}
@@ -427,7 +444,7 @@ export function createInbox(deps) {
 		// the request is current at once (before the history read), so pump's status says `working`
 		lastChat = msg.chatId;
 		current = { id: msg.id, chatId: msg.chatId, from: msg.from, role: msg.role, cancelled: false, done: false, ...(msg.fromKind ? { fromKind: msg.fromKind, name: msg.name ?? '' } : {}), ...(msg.askerAgent ? { askerAgent: true } : {}), heldBefore: viewerHeld };
-		viewerHeld = msg.role === 'viewer';
+		holdFor(msg, armed);
 		if (msg.fromKind !== 'agent') halted = null; // fable-read-870: a person says go, never another agent
 		lastActive = now();
 		if (switched) {
@@ -446,8 +463,10 @@ export function createInbox(deps) {
 		while (queue.length && waiters.size) {
 			const [token, resolve] = /** @type {[string, (m: any) => void]} */ (waiters.entries().next().value);
 			waiters.delete(token);
+			const armed = armedAt.get(token) ?? 0;
+			armedAt.delete(token);
 			const msg = queue.shift();
-			prepare(msg).then(resolve, () => resolve(msg));
+			prepare(msg, armed).then(resolve, () => resolve(msg));
 		}
 		publishStatus();
 	}
@@ -577,7 +596,7 @@ export function createInbox(deps) {
 		queue.push(msg);
 		for (const fn of arrivals) {
 			try {
-				fn({ id: msg.id, chatId: msg.chatId, from: msg.from, name: msg.name ?? '', kind: msg.fromKind ?? 'person', text: msg.text.slice(0, 200) });
+				fn({ id: msg.id, chatId: msg.chatId, from: msg.from, name: msg.name ?? '', kind: msg.fromKind ?? 'person', text: msg.text.slice(0, 200), role: msg.role });
 			} catch {}
 		}
 		if (queue.length > QUEUE_CAP) queue.splice(0, queue.length - QUEUE_CAP);
@@ -642,7 +661,7 @@ export function createInbox(deps) {
 		queue.push(msg);
 		for (const fn of arrivals) {
 			try {
-				fn({ id: msg.id, chatId: 'session', from, name, kind: 'person', text: text.slice(0, 200) });
+				fn({ id: msg.id, chatId: 'session', from, name, kind: 'person', text: text.slice(0, 200), role: msg.role });
 			} catch {}
 		}
 		if (queue.length > QUEUE_CAP) queue.splice(0, queue.length - QUEUE_CAP);
@@ -684,6 +703,7 @@ export function createInbox(deps) {
 		return new Promise((resolve) => {
 			/** @type {any} */
 			let timer = null;
+			armedAt.set(key, ++tick);
 			waiters.set(key, (/** @type {any} */ m) => {
 				if (timer) clearTimer(timer);
 				lastActive = now();
@@ -693,6 +713,7 @@ export function createInbox(deps) {
 			timer = setTimer(() => {
 				if (!waiters.has(key)) return;
 				waiters.delete(key);
+				armedAt.delete(key);
 				lastActive = now();
 				armAway();
 				publishStatus();
@@ -707,6 +728,7 @@ export function createInbox(deps) {
 		const r = waiters.get(token);
 		if (!r) return false;
 		waiters.delete(token);
+		armedAt.delete(token);
 		r(null);
 		publishStatus();
 		return true;
@@ -864,6 +886,8 @@ export function createInbox(deps) {
 	function setIdentity(o = {}, lim = {}) {
 		const max = lim.max ?? 5;
 		const taskMax = lim.taskMax ?? 80;
+		// the name and the task line are shown to every peer, other agents included: not for a viewer's request
+		if (viewerHeld && (o.task !== undefined || o.name !== undefined)) return { ok: false, refused: true, role: 'viewer', error: 'refused: this request came from a VIEWER: your name and task line stay as they are until someone who may edit sends you a message.' };
 		if (o.task !== undefined) {
 			const t = String(o.task ?? '').replace(/\s+/g, ' ').trim();
 			if ([...t].length > taskMax) return { ok: false, error: 'a task line is at most ' + taskMax + ' characters' };
@@ -967,7 +991,7 @@ export function createInbox(deps) {
 		// a viewer's request changes nothing, and never reaches the owner's card (the card would let it through). It holds
 		// after the final reply too ("say done first, then add 50 cubes"), until a message from someone who may edit
 		const viewerSays = {
-			error: 'refused: this request came from a VIEWER, and viewers may not change the scene. Tell them so in your reply. Edits stay refused until someone who may edit sends you a message.',
+			error: 'refused: this request came from a VIEWER, and viewers may not change the scene. Tell them so in your reply. Edits stay refused until someone who may edit sends you a message in the app.',
 			refused: true,
 			role: 'viewer'
 		};
@@ -1156,6 +1180,7 @@ export function createInbox(deps) {
 		heartbeat: () => publishStatus(true),
 		/** for status() and tests */
 		state: () => ({
+			viewerHeld,
 			status: status(),
 			muted,
 			stopped: halted ? { ...halted } : null,

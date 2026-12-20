@@ -62,6 +62,10 @@ export const TOGETHER3_WORDS = Object.freeze({
 	// voice-to-agent (owner 18 Dec, words his to OK): show {say: {to}} gives a task to an agent here (kind `agents`)
 	agents: 'give tasks to the agents in this session',
 	agentsTail: ' Each task goes from your tab, marked as coming from your AI app, and the agents may change the scene.',
+	// team demo R9: a task that reads as removing work or moving the person's screen is asked every time (This time / No)
+	agentsRiskyPrompt: (/** @type {unknown} */ who, /** @type {'remove' | 'screen'} */ kind) =>
+		'Let ' + nm(who) + ' pass this on to an agent? It reads as a request to ' + (kind === 'remove' ? 'remove or undo work' : 'change what is on your screen') + '.',
+	agentsRiskySummary: (/** @type {'remove' | 'screen'} */ kind) => 'pass on a request to ' + (kind === 'remove' ? 'remove or undo work' : 'change what is on your screen'),
 	// Q7: per-agent locks (kind `lock`)
 	lock: 'lock the objects it is working on',
 	lockTail: ' Nobody else can change a locked object until it unlocks; you and the host can always unlock it.',
@@ -217,4 +221,26 @@ export function unsavedDialog(doc, file) {
 	const names = (/** @type {Element} */ el) => String(el.getAttribute('data-file') ?? '').split(', ');
 	const hit = file ? (all.find((el) => el.getAttribute('data-file') === file) ?? all.find((el) => names(el).includes(file))) : all[all.length - 1];
 	return hit ? { el: hit, file: String(hit.getAttribute('data-file') ?? '') } : null;
+}
+
+// team demo R9 — does a task for another agent READ as removing work, or as moving the person's screen? A net of plain
+// English words on the sending side, so the person sees such a task before it leaves (asked every time, never stored).
+// It is NOT the gate: whatever the words, the agent's own page asks its owner before a call that removes or replaces
+// work (agentInboxCore.gate), and this side only ever adds a question.
+const REMOVE_WORDS =
+	/\b(delet(?:e|es|ed|ing|ion)|remov(?:e|es|ed|ing)|eras(?:e|es|ed|ing)|wip(?:e|es|ed|ing)|destroy(?:s|ed|ing)?|clear(?:s|ed)?\s+(?:the|this|that|my|our|all|every\w*|out|up|it|away|them)|empt(?:y|ies|ied)\s+(?:the|this|my|our)|get\s+rid\s+of|start\s+over|from\s+scratch|undo(?:es|ing)?|undid|revert(?:s|ed|ing)?|roll\s*back|reset(?:s|ting)?|overwrit(?:e|es|ten|ing)|discard(?:s|ed|ing)?|new\s+scene)\b/i;
+const SCREEN_WORDS =
+	/\b(show\s+(?:me|us|him|her|them)|open(?:s|ed|ing)?\s+(?:up\s+)?(?:the|a|an|my|our|their)\b|bring\s+up|pop\s+up|take\s+(?:me|us)\s+to|switch\s+(?:to|my|the)|(?:move|turn|point|rotate)\s+(?:my|our|the|their)\s+(?:view|camera|screen)|full\s*screen|(?:press|click|tap)(?:es|ed|ing)?\s+(?:the|on|a|my)\b|sign\s*(?:in|out)|log\s*(?:in|out)|(?:un)?publish\w*|settings|permission\w*|payment\w*|account)\b/i;
+/** @param {unknown} text @returns {'remove' | 'screen' | null} */
+export function riskyTask(text) {
+	// letters split by spaces, dots or dashes ("d e l e t e") read as the word; other marks fold to spaces
+	const flat = String(text ?? '').normalize('NFKC').replace(/[\u200b-\u200f\u2060\ufeff\u00ad]/g, '');
+	const joined = flat.replace(/\b(?:[A-Za-z][ .\-_*]){3,}[A-Za-z]\b/g, (m) => m.replace(/[ .\-_*]/g, ''));
+	for (const t of [flat, joined]) {
+		if (REMOVE_WORDS.test(t)) return 'remove';
+	}
+	for (const t of [flat, joined]) {
+		if (SCREEN_WORDS.test(t)) return 'screen';
+	}
+	return null;
 }

@@ -63,6 +63,20 @@ h.run(async () => {
 		const rows = P.page.locator('#chat-activity li[data-agent]');
 		await h.eventually(() => rows.allTextContents(), (t) => t.length === 2 && t.some((x) => /Builder/.test(x)) && t.some((x) => /Blender/.test(x)), '1b. one tap on Activity lists both agents with what they do', 30000);
 		h.check(/building the table/.test((await rows.filter({ hasText: 'Builder' }).textContent()) ?? ''), '1c. the row says what the agent says it is doing');
+		// team demo R8: each open task of an agent has its own row and its own Stop
+		await P.page.evaluate((id) => {
+			const c = window.__tp.test.v1.agentChat;
+			c.sendToAgent('R8 first task', { agentId: id, quiet: true });
+			c.sendToAgent('R8 second task', { agentId: id, quiet: true });
+		}, id2);
+		const tasks = rows.filter({ hasText: 'Blender' }).locator('li[data-task]');
+		await h.eventually(() => tasks.allTextContents(), (t) => t.length === 2 && /R8 first task/.test(t[0]) && /R8 second task/.test(t[1]) && /from you/.test(t[0]), '1c2. Blender shows its two open tasks, oldest first, each with who asked', 15000);
+		h.check((await rows.filter({ hasText: 'Builder' }).locator('li[data-task]').count()) === 0, '1c3. counterfactual: Builder (no request) has no task row');
+		await tasks.filter({ hasText: 'R8 first task' }).locator('button[data-stop-task]').click();
+		await h.eventually(() => tasks.allTextContents(), (t) => t.length === 1 && /R8 second task/.test(t[0]), '1c4. Stop task ends that task only: the second stays', 15000);
+		h.check(json(await call(A2.client, 'create_objects', box('TdfR8', 8))).error === undefined, '1c5. Stop task is not Stop: Blender still edits');
+		await tasks.locator('button[data-stop-task]').click();
+		await h.eventually(() => tasks.count(), (n) => n === 0, '1c6. the last task row goes when it is stopped', 15000);
 		await rows.filter({ hasText: 'Builder' }).locator('button[data-stop]').click();
 		/** @type {any} */ let stopped = null; // h.eventually returns no value: keep the last answer here
 		await h.eventually(() => call(A1.client, 'create_objects', box('TdfTwo', 2)).then(json).then((r) => (stopped = r)), (r) => r?.stopped === true, '1d. after Stop, Builder\'s next edit is refused', 30000);

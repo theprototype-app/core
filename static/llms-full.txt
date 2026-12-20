@@ -353,6 +353,9 @@ a notice; nothing is consumed) or reads the file with `files`. It talks to the b
 (`mcp` or `serve`), through a private local socket named in `~/.theprototype/watch/` (yours only, with a random
 token). With more than one bridge running, add `--bridge <pid>`; `--no-watch` on the bridge turns it off.
 
+A watch outlives its bridge: when the bridge stops, the watch prints `closed`, waits up to 30 minutes for a bridge to
+start again, prints `reconnected` and goes on. `--once` ends the watch when the bridge stops instead.
+
 ### Local files
 
 `path` and `spec_path` are read only from: the folder the bridge was started in (not when that is your

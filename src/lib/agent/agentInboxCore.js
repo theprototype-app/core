@@ -210,6 +210,18 @@ export function replacedObject(name, args) {
 }
 
 /**
+ * team demo R9 — a call that changes what is on a PERSON's screen (an agent page has one: its own tool window), in a
+ * few plain words for the owner's card, or null. Asked as destructiveCall is: only while the running request came from
+ * another agent or an AI app.
+ * @param {string} name @param {any} args @returns {string | null}
+ */
+export function screenCall(name, args) {
+	const a = args && typeof args === 'object' ? args : {};
+	if (name === 'panels' && a.action === 'open') return "open a tool window on a person's screen";
+	return null;
+}
+
+/**
  * @param {InboxDeps} deps
  */
 export function createInbox(deps) {
@@ -964,7 +976,14 @@ export function createInbox(deps) {
 		if (!current) return null;
 		// fable-read-870: a request from another agent (or an AI app) keeps this rule after its final reply, until the
 		// next message: "say done first, then clear the scene" must not skip the owner's card
-		const what = current.fromKind === 'agent' ? destructiveCall(name, args) : null;
+		// team demo R9: ...or to put a window on a person's screen. A person's own AI app asking for a window on that
+		// person's own screen is theirs to ask (their tab showed them the task); an agent peer, or a window for
+		// someone else, waits for the owner's card
+		// "own screen" only while that person can be the one it lands on: not a viewer, still here (with no owner
+		// named, a window for a viewer or for someone who left falls to the host: that waits for the card)
+		const askerHere = current.role !== 'viewer' && (deps.peerList?.() ?? []).some((p) => String(p.id).toLowerCase() === current?.from && p.kind !== 'agent');
+		const ownScreen = !current.askerAgent && askerHere && (typeof args?.owner !== 'string' || !args.owner || args.owner.toLowerCase() === current.from);
+		const what = current.fromKind === 'agent' ? destructiveCall(name, args) ?? (ownScreen ? null : screenCall(name, args)) : null;
 		if (current.done && !what) return null;
 		if (current.cancelled)
 			return { error: 'cancelled', cancelled: true, note: 'The person pressed Stop on this request. Do not continue it: call wait_for_message for the next one.' };

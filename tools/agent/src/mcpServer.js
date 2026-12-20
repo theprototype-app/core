@@ -32,6 +32,10 @@ const PERSON_ONLY_HINT = Object.freeze({
 });
 
 /** 2.0 AGEN-13: what status {users: true} says on an agent page of its own (no person's tab) */
+/** team demo G8: said once per join (with the guide) and on a repeated connect: a restarted agent forgets its team */
+export const TEAM_NOTE =
+	'If you were set up as one of a team here, read your team note again now, and keep `theprototype-agent watch inbox` running (it goes on when the bridge starts again).';
+
 export const WHERE_NOTE = 'the people in the session are in peers (each one\'s selection and latest ping); where they stand and look comes with an AI app connected to a person\'s tab';
 
 export const PKG_VERSION = (() => {
@@ -237,7 +241,7 @@ export function createBridgeServer(opts) {
 		if (st.state === 'failed') return st.note;
 		if (!engineReady()) return head + 'the agent is still starting: call status to see when it is up.';
 		if (!st.joined) return head + 'the host has not let you in yet: call status to see when you are in (ask them to Approve).';
-		return head + 'carry on with the scene tools (list_scene to see what is there); call status to see where you are.';
+		return head + 'carry on with the scene tools (list_scene to see what is there); call status to see where you are. ' + TEAM_NOTE;
 	}
 
 	/** @param {string} link */
@@ -362,6 +366,7 @@ export function createBridgeServer(opts) {
 					const guide = await engine.systemPrompt().catch(() => '');
 					if (guide) {
 						st.guide = guide;
+						st.team = TEAM_NOTE; // team demo G8: a restarted agent picks its team setup up again
 						guideFor = engine;
 					}
 				}

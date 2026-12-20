@@ -42,7 +42,7 @@ import { PREFS_KIND, PREFS_PER_MINUTE } from './prefsCore.js';
 // 114: "allow everything" (flag ai-allow-all), one question on a card of its own
 import { ALL_KIND, ALL_SHOW_KINDS, ALLOW_ALL_WORDS, ALLOW_ALL_OPEN, allowAllOn, allowAllGroups, askOnceRows, allCoversRow, noteAllRows, presentAllowAll, allowAllCard, allowAllResetForTest } from './allowAll.js';
 import { connectorState } from '../connector/connectorStore.js';
-import { together3On, TOGETHER3_WORDS, createTour, tourChip, tourStopper, openDialogs, unsavedDialog, CHAT_PER_MIN, LOCKS_PER_AGENT, LOCK_IDLE_MS } from './together3.js';
+import { together3On, TOGETHER3_WORDS, riskyTask, createTour, tourChip, tourStopper, openDialogs, unsavedDialog, CHAT_PER_MIN, LOCKS_PER_AGENT, LOCK_IDLE_MS } from './together3.js';
 import { connectorMutedPeer } from '../connectorMute.js'; // 113-final Q6b
 import { pinAgentLock, locksOf, lockingAgents, idleAgentLocks, agentPinned, resetAgentLocksForTest } from '../agentLocks.js';
 import { isAgentSession } from '../inviteStore.js';
@@ -1775,18 +1775,20 @@ export async function chatSayTool(args, ctx = {}) {
 	return gateOwnKind('chat', 'show.say', args, by, post, { owner: ctx.owner, tail: TOGETHER3_WORDS.chatTail(by) });
 }
 
+/** team demo R9: the open every-time questions of tasks that read as removing work or moving the screen @type {Set<string>} */
+const riskyAsks = new Set();
 /** how many characters of the task the question shows */
 export const TASK_LINE_MAX = 200;
 /**
  * voice-to-agent (c), owner 18 Dec: the line under the `agents` question, the first task as the AI wrote it. Plain text
  * (control characters and line breaks fold to spaces; the toast renders it as text, so markup shows as typed), at most
  * TASK_LINE_MAX characters with an ellipsis, framed as the AI's words. Later tasks under Always / This time are not shown.
- * @param {string} text
+ * @param {string} text @param {number} [max] the every-time question shows the whole task (CHAT_SAY_MAX)
  */
-export function taskLine(text) {
+export function taskLine(text, max = TASK_LINE_MAX) {
 	const flat = [...String(text ?? '')].map((c) => (c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127 ? ' ' : c)).join('').replace(/\s+/g, ' ').trim();
 	const chars = [...flat];
-	const shown = chars.length > TASK_LINE_MAX ? chars.slice(0, TASK_LINE_MAX - 1).join('').trimEnd() + '…' : flat;
+	const shown = chars.length > max ? chars.slice(0, max - 1).join('').trimEnd() + '…' : flat;
 	return 'Task, in the AI\'s words: "' + shown + '"';
 }
 
@@ -1958,6 +1960,21 @@ async function agentSay(to, args, by, ctx) {
 		};
 	};
 	// sec read: its own asking-tool name, so a confirm down the Chat path never files a No under `chat`
+	// team demo R9: a task that reads as removing work or moving the person's screen is shown to the person EVERY time
+	// (This time / No, never stored): no Always, no take-jobs switch and no "Allow everything" covers it
+	// a confirmId call carries no text: its question's own kind is remembered, so a No to one such task stays a No to
+	// that task alone (never the session's standing No)
+	const askId = confirming ? String(args.confirmId) : '';
+	// a confirmId call is judged by its question alone, never by text sent along with it
+	const risky = confirming ? (riskyAsks.has(askId) ? 'remove' : null) : riskyTask(text);
+	if (risky) {
+		const r = await gateOwnKind('agents', 'show.say.agents', args, by, send, { owner: ctx.owner, everyTime: true, prompt: TOGETHER3_WORDS.agentsRiskyPrompt(by, risky), summary: TOGETHER3_WORDS.agentsRiskySummary(risky), sub: taskLine(text, CHAT_SAY_MAX) });
+		if (r?.needsConfirm && r.confirmId) {
+			riskyAsks.add(String(r.confirmId));
+			if (riskyAsks.size > 64) riskyAsks.delete(/** @type {string} */ (riskyAsks.values().next().value));
+		} else riskyAsks.delete(askId);
+		return r;
+	}
 	return gateOwnKind('agents', 'show.say.agents', args, by, send, { owner: ctx.owner, tail: TOGETHER3_WORDS.agentsTail, preAnswered, ...(text ? { sub: taskLine(text) } : {}) });
 }
 

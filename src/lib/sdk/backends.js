@@ -60,7 +60,8 @@ export function sdkBackends(ctx) {
 				disposed = true;
 				if (off) off();
 			}, 'booleanBackend');
-			return import('../meshBooleanCore').then((m) => {
+			// through meshBoolean (which re-exports it): the core then stays in the boolean's own build file (ceiling 900)
+			return import('../meshBoolean').then((m) => {
 				off = m.registerBooleanBackend(`mod-${moduleId}-${key}`, label, load);
 				if (disposed) off();
 			});

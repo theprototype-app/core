@@ -1685,7 +1685,7 @@ const moduleFailed = new Set();
 export async function gateOfficialModule(id, args, by, run, o = {}) {
 	const who = String(by || 'The assistant');
 	const noKey = answerKey('modules', who, o.owner);
-	const { aiOfferStep, AI_MODULE_WORDS: W, appOfferDeps } = await import('../officialOffer.js');
+	const { aiOfferStep, AI_MODULE_WORDS: W, appOfferDeps } = await import('../meshBoolean.js'); // officialOffer.js, re-exported there (build files)
 	const cid = args?.confirmId;
 	if (cid !== undefined && cid !== null && cid !== '') {
 		const tool = askKnown(MODULE_ON_TOOL, cid, o.owner) ? MODULE_ON_TOOL : MODULE_LOAD_TOOL;

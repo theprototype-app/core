@@ -22,6 +22,12 @@ import { commitMaterialList, materialsOf, cloneSlotMaterial } from './materialsH
 import { subdivRefusal } from './subdivProp'; // fw-mesh-features
 // re-exported for the e2e debug hook (the suite measures results with the same rule)
 export { openEdgeCount } from './meshBooleanCore';
+// plan 99 K7, build files (ceiling 900): the module API (sdk/backends.js), the Modules window and the AI's module
+// question (ai/showTool.js) reach the boolean core and officialOffer.js THROUGH this file, so both stay inside
+// this file's build chunk instead of two chunks of their own
+export { registerBooleanBackend } from './meshBooleanCore';
+export { officialModulesAuto, aiOfferStep, AI_MODULE_WORDS, appOfferDeps } from './officialOffer';
+import { offerOfficialModule, appOfferDeps as offerDeps } from './officialOffer';
 import { canEditObject, warnViewerReadOnly } from './objectPermissions';
 
 // B10 (36-mesh-ops): CSG BOOLEANS — union / subtract / intersect two meshes with
@@ -94,8 +100,7 @@ const BOOLEAN_MODULE_ABOUT = { need: 'Booleans need it.', bytes: 0.7 * 1024 * 10
 async function offerBooleanModule() {
 	if (booleanBackend()) return;
 	try {
-		const { offerOfficialModule, appOfferDeps } = await import('./officialOffer');
-		const result = await offerOfficialModule(BOOLEAN_MODULE_ID, BOOLEAN_MODULE_ABOUT, await appOfferDeps());
+		const result = await offerOfficialModule(BOOLEAN_MODULE_ID, BOOLEAN_MODULE_ABOUT, await offerDeps());
 		if (result !== 'loaded' && result !== 'ready') return;
 		await booleanEngineReady();
 	} catch (error) {

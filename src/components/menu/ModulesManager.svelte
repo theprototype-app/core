@@ -8,7 +8,7 @@
 	import Button from '../ui/Button.svelte';
 	import Toggle from '../ui/Toggle.svelte';
 	import Segmented from '../ui/Segmented.svelte';
-	import { officialModulesAuto } from '$lib/officialOffer';
+	import { officialModulesAuto } from '$lib/meshBoolean'; // officialOffer.js, re-exported there (build files)
 	import Checkbox from '../ui/Checkbox.svelte';
 	import Tabs from '../ui/Tabs.svelte';
 	import SearchField from '../ui/SearchField.svelte';

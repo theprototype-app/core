@@ -682,7 +682,7 @@ export const VALIDATORS = {
 		(d.project == null || (!!d.project && typeof d.project === 'object' && typeof d.project.id === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(d.project.id) && typeof d.project.name === 'string' && d.project.name.length <= 120)),
 	volthumbs: (d) => !!d.thumbs && typeof d.thumbs === 'object' && Object.keys(d.thumbs).length <= 64,
 	volget: (d) => typeof d.hash === 'string' && d.hash.length > 0 && d.hash.length <= 128,
-	volsave: (d) => typeof d.id === 'string' && d.id.length <= 64 && (d.name == null || (typeof d.name === 'string' && d.name.length <= 200)),
+	volsave: (d) => typeof d.id === 'string' && d.id.length <= 64 && (d.name == null || (typeof d.name === 'string' && d.name.length <= 200)) && optNum(d.count),
 	volsaveack: (d) => typeof d.id === 'string' && typeof d.ok === 'boolean',
 	// session projects P2: handle 'sync' asks what the project holds (project + a fresh nonce) and is answered
 	// with the nonce, the host's public key, its signature and [[file id, hash]] rows (re-cleaned on arrival,
@@ -912,7 +912,7 @@ export const VALIDATORS = {
 	gettriggers: isPull,
 	getmodulestate: isPull,
 	getannotations: isPull,
-	getobjects: (d) => isPull(d) && optNum(d.count),
+	getobjects: (d) => isPull(d) && optNum(d.count) && isKnown(d.known),
 	getnodes: (d) => isPull(d) && (d.ask === undefined || d.ask === null || typeof d.ask === 'string' || typeof d.ask === 'number'),
 	// the `getstate` feature: `ask` is the id its `getnodes` part echoes
 	getstate: (d) => isPull(d) && (d.ask === undefined || d.ask === null || typeof d.ask === 'string' || typeof d.ask === 'number'),
@@ -1017,6 +1017,14 @@ function optRecord(v) {
 /** absent, or any object (a record or a list) @param {unknown} v */
 function optObject(v) {
 	return v === undefined || v === null || typeof v === 'object';
+}
+/** a list of at most 512 [id, time] rows, or absent @param {unknown} v */
+function optStampRows(v) {
+	return v === undefined || (Array.isArray(v) && v.length <= 512 && v.every((r) => Array.isArray(r) && r.length === 2 && typeof r[0] === 'string' && r[0].length > 0 && r[0].length <= 64 && Number.isFinite(r[1])));
+}
+/** a heal ask's `known` (editStamps.js): absent, or {e?, g?} of [id, session time] rows @param {any} v */
+function isKnown(v) {
+	return v === undefined || (!!v && typeof v === 'object' && !Array.isArray(v) && optStampRows(v.e) && optStampRows(v.g));
 }
 /** a pull names who asks, or nobody (the dispatcher writes the link's own id over it) @param {any} d */
 function isPull(d) {

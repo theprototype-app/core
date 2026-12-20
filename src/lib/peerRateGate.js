@@ -152,6 +152,17 @@ export function chargePlayGuest(peerId) {
 	return ok;
 }
 
+/**
+ * A removal a heal's ask stands for (editStamps.js): charged to the asker's edit bucket like the `delete` it is,
+ * without the notice a flooding sender gets (it sent one ask). Over the limit it is refused, and the object stays.
+ * @param {string} peerId
+ */
+export function chargeHealRemoval(peerId) {
+	if (get(sessionHost) === peerId) return true;
+	const preset = get(peerRateLimits);
+	return limiter.takeKind(peerId, 'edit', RATE_PRESETS[preset]?.edit ? preset : DEFAULT_RATE_PRESET) === 'ok';
+}
+
 /** what the gate decided since the page loaded — a test seam (the suite reads it to tell "the gate refused"
  * from "the gate was never asked") */
 /** @type {{ok: number, refused: number, exempt: number, last: any, playGuest: {ok: number, refused: number}, byType: Record<string, {ok: number, refused: number, first: number, last: number}>}} */

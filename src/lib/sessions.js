@@ -19,7 +19,8 @@ export {
 	gateHolds,
 	noteHandshakeDeferred,
 	deferUntilShareChoice,
-	connectDecisionApplies
+	connectDecisionApplies,
+	applyAskKnown
 } from './sessionHandshake.js';
 export {
 	applySession,

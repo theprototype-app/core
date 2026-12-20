@@ -18,6 +18,7 @@ import { mergeOnConnect, pendingConnectDecision, sessionHost } from './connectio
 import { waitForSceneName, modalClosed } from './peerApproval';
 import { embedRestore } from './embedHook.js';
 import { sendObjects } from './commandsHandler.svelte';
+import { healVerdict } from './editStamps';
 import { nameOf } from './lockControl';
 import { showChoice } from './confirmDialog';
 // 36-community (C4): the scene's permanent game id rides session.json; a load takes it from the file
@@ -120,6 +121,49 @@ function replyTo(kind, sender, opts = {}) {
 		}
 		sendObjectsTo(sender, undefined, opts);
 	} else replyNodes(sender);
+}
+
+/**
+ * RECONNECT KEEPS THE NEWEST COPY (editStamps.js). What an ask over a link that came back says the asker changed
+ * and removed last (`known`), read against our scene: an object the asker holds a newer copy of is left out of
+ * the reply, and what it removed after our last change is removed here (through `remove`, the whole receive chain
+ * as the `delete` it stands for: a role or a lock that refuses it keeps the object, and then it is sent as ever).
+ * @param {string} sender @param {any} context the ask's context (`known`, `remove`)
+ * @returns {Set<string>} the top-level objects to leave out of the reply
+ */
+export function applyAskKnown(sender, context) {
+	if (!context?.known) return new Set();
+	const group = get(objectsGroup);
+	const roots = (group?.children ?? []).map((/** @type {any} */ o) => {
+		/** @type {string[]} */
+		const ids = [];
+		o.traverse((/** @type {any} */ c) => ids.push(c.uuid));
+		return { uuid: o.uuid, ids };
+	});
+	const me = String(/** @type {any} */ (get(peers))?.peer?.id ?? '');
+	const { skip, remove, removedAt } = healVerdict(context.known, roots, String(sender) < me, String(sender));
+	for (const uuid of remove) {
+		try {
+			context.remove?.(uuid, removedAt.get(uuid));
+		} catch {
+			/* a removal that could not run leaves the object, which is then sent */
+		}
+		if ((group?.children ?? []).some((/** @type {any} */ o) => o.uuid === uuid)) skip.delete(uuid);
+	}
+	return skip;
+}
+
+/**
+ * The options for an objects reply over a link that came back (applyAskKnown above).
+ * @param {string} sender @param {any} context @param {boolean} override replace what the asker holds
+ * @returns {{override?: boolean, skipUuids?: Set<string>}}
+ */
+function healOpts(sender, context, override) {
+	/** @type {{override?: boolean, skipUuids?: Set<string>}} */
+	const out = override ? { override: true } : {};
+	const skip = applyAskKnown(sender, context);
+	if (skip.size) out.skipUuids = skip;
+	return out;
 }
 
 /** How many objects we own — rides on the handshake getobjects request so the
@@ -320,7 +364,7 @@ async function stashAndJoin(opts = {}) {
  *      both sides non-empty is the classic Share/Stash merge, anything else replies.
  *
  * @param {'objects'|'nodes'} kind @param {string} sender
- * @param {{otherCount?: number, theirScene?: string, theirName?: string, theirHash?: string, fromHost?: boolean, mineScene?: string, mineName?: string, arriving?: boolean, back?: boolean}|number} [opts]
+ * @param {{otherCount?: number, theirScene?: string, theirName?: string, theirHash?: string, fromHost?: boolean, mineScene?: string, mineName?: string, arriving?: boolean, back?: boolean, known?: any, theyReloaded?: () => boolean, remove?: (uuid: string, at?: number) => void}|number} [opts]
  *   a bare number is read as `otherCount` — the pre-A1 shape, kept so no call site can
  *   silently pass a count into a field that ignores it. R22 round 36 (rooms):
  *   `mineScene`/`theirScene` are ROOMS and `mineName`/`theirName` are scene NAMES; a
@@ -328,7 +372,7 @@ async function stashAndJoin(opts = {}) {
  *   DEFAULT to the rooms and a build that never sends the token never sees one.
  */
 export function deferUntilShareChoice(kind, sender, opts = {}) {
-	/** @type {{otherCount?: number, theirScene?: string, theirName?: string, theirHash?: string, fromHost?: boolean, mineScene?: string, mineName?: string, arriving?: boolean, back?: boolean}} */
+	/** @type {{otherCount?: number, theirScene?: string, theirName?: string, theirHash?: string, fromHost?: boolean, mineScene?: string, mineName?: string, arriving?: boolean, back?: boolean, known?: any, theyReloaded?: () => boolean, remove?: (uuid: string, at?: number) => void}} */
 	const context = typeof opts === 'number' ? { otherCount: opts } : opts || {};
 	const { otherCount = 0, theirScene = '', theirHash = '', fromHost = false, mineScene = '', arriving = false, back = false } = context;
 	// `??`, never `||`: an explicit empty NAME beside a non-empty room is the whole point
@@ -414,8 +458,12 @@ export function deferUntilShareChoice(kind, sender, opts = {}) {
 	// the session's scene, so there are not two worlds to merge and nothing to ask. The reply is the plain one
 	// (add-only, never `override`): a reloaded host that dismissed its restore gets the session's scene back from
 	// its guests, and a host that restored keeps it (the uuids are the same). No verdict is recorded.
+	// Reconnect keeps the newest copy: toward a peer this page saw go away and prove itself back (its page reloaded), and on
+	// a later heal of this link, the reply replaces, so a host that restored an older copy ends with the session's
+	// scene; the page that reloaded answers add-only as before, and takes the removals the asker names.
 	if (back && !split) {
-		replyTo(kind, sender);
+		// `theyReloaded` (peerHandler): we saw this peer go away and prove itself back; taken here, by the reply it shapes
+		replyTo(kind, sender, kind === 'objects' ? healOpts(sender, context, context.theyReloaded?.() === true || arriving) : {});
 		askDeferredState(sender);
 		return;
 	}
@@ -433,7 +481,7 @@ export function deferUntilShareChoice(kind, sender, opts = {}) {
 		// already answered once — which is every travel BACK into a room we agreed to share
 		// with, the case the arrival re-sync exists for. The verdict is consent to send this
 		// peer our scene; sending it as a heal is the same bytes with one more field.
-		replyTo(kind, sender, arriving ? { override: true } : {});
+		replyTo(kind, sender, arriving ? (kind === 'objects' ? healOpts(sender, context, true) : { override: true }) : {});
 		askDeferredState(sender); // R22 round 33 — answered already, so nothing is deferred
 		return;
 	}
@@ -464,7 +512,7 @@ export function deferUntilShareChoice(kind, sender, opts = {}) {
 	// and the live room is what it came to catch up with. `override` is additive on the
 	// wire and only reaches builds that sent `arriving` in the first place.
 	if (arriving) {
-		replyTo(kind, sender, { override: true });
+		replyTo(kind, sender, kind === 'objects' ? healOpts(sender, context, true) : { override: true });
 		askDeferredState(sender); // R22 round 33 — a traveller is not a decision either
 		return;
 	}

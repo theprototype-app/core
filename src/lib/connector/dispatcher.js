@@ -339,6 +339,15 @@ export function createDispatcher(deps) {
 		if (skipped.length) parts.push('— ' + [...new Set(skipped)].slice(0, 6).join('; '));
 		if (typeof r.note === 'string') parts.push('(' + r.note + ')');
 		if (r.created) parts.push(JSON.stringify(r.created).slice(0, 600));
+		// an update where no row changed anything answers as an error: each row's own fields (a bone's character
+		// and joint, denied) ride along; the first row's text is the message already, a later "same as item" is dropped
+		const rows = list(r.updated).map((/** @type {any} */ row, /** @type {number} */ i) => {
+			if (!row || typeof row !== 'object') return null;
+			const { errors: _e, ...rest } = row;
+			if (i === 0 || /^same as item \d+$/.test(String(rest.error ?? ''))) delete rest.error;
+			return Object.keys(rest).length ? rest : null;
+		});
+		if (rows.some(Boolean)) parts.push('— rows: ' + JSON.stringify(rows).slice(0, 400));
 		return parts.join(' ').slice(0, 1000);
 	};
 

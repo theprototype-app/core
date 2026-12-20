@@ -2,7 +2,7 @@ import Peer from 'peerjs';
 import { peerSerializers, setFrameRefusalHandler } from './peerCodec.js';
 import { backoffDelay } from '$lib/netBackoff';
 import { sceneCommand, lockRestore, checkLocks, createObject, sendObjects, healObjectTo, deleteObject, colorObject, createLoader, userData, handleDisconnected, spectator, cameraSettings, objectParameters, applyClearScene, ROSTER_GRACE_MS, quietLeaveOnce } from './commandsHandler.svelte';
-import { gateCreationBroadcast, gateDraftsOutbound, gateDraftsInbound } from './objectPermissions';
+import { gateCreationBroadcast, gateDraftsOutbound, gateDraftsInbound, isViewer } from './objectPermissions';
 import { scrubOutbound } from './userDataKeys.js'; // fix-autosave-stamp: a leaf
 import { createGroup, changeName, moveGeometry, moveCamera } from '$lib/geometries.svelte';
 import { applySeed } from '$lib/sessionSeedSync.js';
@@ -16,7 +16,7 @@ import { applyRemoteDuplicate } from '$lib/objectActions';
 import { applyVerts } from '$lib/meshEdit';
 import { receivePeerMeshGeo, meshNewerNotice, meshRevHooks, clearMeshRevs } from '$lib/meshGeoApply';
 import { sceneLoad } from '$lib/sceneLoader';
-import { noteEditMessage, knownForAsk, clearEditStamps, markHealRemoval, isHealRemoval } from '$lib/editStamps'; // reconnect keeps the newest copy
+import { noteEditMessage, knownForAsk, clearEditStamps, markHealRemoval, isHealRemoval, goneAt } from '$lib/editStamps'; // reconnect keeps the newest copy
 import { partsFromWire } from '$lib/meshPartsBase.js'; // 110-named-parts
 // UV3 texture paint: live stroke segments load uvEditor on the first message (boot-diet-191; it registers
 // no history kind at module eval, so loading it late changes nothing else).
@@ -101,7 +101,7 @@ import { applySceneFilesScope, sceneFilesScopeMessage, startSceneFilesScope, sce
 import { touchAgentLock } from '$lib/agentLocks.js'; // 113-consent row 6
 import { myLockRows, touchMyLock, noteHeard, nameOf } from '$lib/lockHeld'; // 80a K3 / K6 (+ nameOf: 108 M3's old-peer toast)
 import { isLoftObject } from '$lib/vector/vectorGate.js'; // 108 M3 (a boot leaf)
-import { gatedUuid, gatedUuids, addressedUuids } from '$lib/lockTrust';
+import { gatedUuid, gatedUuids, addressedUuids, namedUuids } from '$lib/lockTrust';
 import { applyDrawLive, applyDrawEnd } from '$lib/drawMode';
 import { applySimulate, applySimVote, applySimHandoff, physicsExternalMove, noteRunPose, yieldOrphanedRun, simEpoch, applyThrow, applyHit, simulating, simPaused, remoteSimulating } from '$lib/physics';
 import { noteRemoteMove } from '$lib/moveSmoothing';
@@ -280,6 +280,8 @@ const HOST_BACK_WAITS = [5000, 5000, 8000, 10000, 15000, 20000, 25000];
 const HOST_DIAL_STEP_MS = 15000;
 /** how long after its host proved it is back an agent's page waits for that host's first, empty-handed ask (answersReturnedHost) */
 const HOST_RETURN_MS = 60000;
+/** how long after a peer proved itself back its plain creates are read as its older copy coming back (staleRecreate) */
+const RETURN_STALE_MS = 10 * 60000;
 /** how long after that first answer the rest of the same ask is still answered */
 const HOST_RETURN_ANSWER_MS = 10000;
 /** a scene load that reaches its apply puts another scene on screen: what was known about each object's last change is
@@ -1581,6 +1583,8 @@ export class PeerConnection {
 		this.hostReturned = new Map();
 		/** @type {Set<string>} peers this page saw go away and prove themselves back; taken by their first objects ask */
 		this.sawReturn = new Set();
+		/** @type {Map<string, number>} when each peer proved itself back from a reload (staleRecreate) */
+		this.returnedAt = new Map();
 		/** F-3: when a peer last left or dropped (or we left) — peer-level errors right after
 		 * one are its symptoms, not news (peerDrop.quietPeerError) */
 		this.lastLeaveAt = 0;
@@ -2707,6 +2711,9 @@ export class PeerConnection {
 					heal: (peerId, uuid, flow) => this.healLockedEdit(peerId, uuid, flow, conn),
 					conn
 				})) return;
+				// a page back from a reload restores its older copy and sends what it does not hold: an object removed
+				// here since then is not taken back, and its removal is said again (staleRecreate)
+				if (this.staleRecreate(conn.peer, data)) return;
 				// past every gate: when each object last changed here (editStamps.js); a plain create of an object we hold is not applied
 				// (nor an edit of one we do not hold); the moves of a running world are not somebody's change
 				noteEditMessage(data, sessionNow(), {
@@ -3770,6 +3777,7 @@ export class PeerConnection {
 		this.cameBack.delete(peerId);
 		this.hostReturned.delete(peerId);
 		this.sawReturn.delete(peerId);
+		this.returnedAt.delete(peerId);
 		handleDisconnected(peerId);
 		clearPeerPreview(peerId); // 16-P5
 		perfLivePeerGone(peerId); // 34 PF
@@ -3840,6 +3848,7 @@ export class PeerConnection {
 			this.cameBack.delete(peerId);
 			this.hostReturned.delete(peerId);
 			this.sawReturn.delete(peerId);
+			this.returnedAt.delete(peerId);
 			if (this.openedPeers.has(peerId)) {
 				this.openedPeers.delete(peerId);
 				handleDisconnected(peerId);
@@ -4242,6 +4251,29 @@ export class PeerConnection {
 	}
 
 	/**
+	 * A PAGE THAT CAME BACK FROM A RELOAD SENDS ITS OLDER COPY. Restoring its last session, it adds every saved object
+	 * it does not hold and sends each as a plain create. One that was removed in the session since that copy was
+	 * written would come back on every page. So for a while after a peer PROVED itself back (the reconnect secret), a
+	 * plain create from it of an object this page knows as removed is not applied, and the removal is said again, as
+	 * the ordinary `delete` of this page (the far side's roles and locks judge it as ever). A create that says it is
+	 * new work (`made`) or replaces (`override`, `replace`) is applied as ever; a view-only page takes it as ever too.
+	 * @param {string} peerId @param {any} data
+	 */
+	staleRecreate(peerId, data) {
+		const at = this.returnedAt.get(peerId);
+		if (at === undefined) return false;
+		if (Date.now() - at > RETURN_STALE_MS) {
+			this.returnedAt.delete(peerId);
+			return false;
+		}
+		if (data?.type !== 'object' || data.made === true || data.override === true || data.replace === true) return false;
+		const ids = namedUuids(data);
+		if (ids.length !== 1 || goneAt(ids[0]) === undefined || isViewer() || holdsObject(ids[0])) return false;
+		this.broadcast({ type: 'delete', uuid: ids[0], peerId: this.peer?.id });
+		return true;
+	}
+
+	/**
 	 * A removal a heal's ask stands for, as the `delete` from that peer it is: through the whole receive chain, marked
 	 * so that a gate that would keep it for later drops it instead (editStamps.markHealRemoval).
 	 * @param {any} conn @param {(data: any) => void} dispatch
@@ -4264,6 +4296,7 @@ export class PeerConnection {
 		if (why === 'away') {
 			this.hostReturned.set(hostId, { at: Date.now(), until: Infinity, empty: null });
 			this.sawReturn.add(hostId);
+			this.returnedAt.set(hostId, Date.now());
 		}
 		confirmRosterRows(hostId); // 80a R1
 		this.announceJoinedHost(hostId, undefined, this.connections[hostId]);

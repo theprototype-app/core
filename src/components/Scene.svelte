@@ -161,6 +161,7 @@
 	import MeasureOverlay from './MeasureOverlay.svelte';
 	import UnderlayLayer from './UnderlayLayer.svelte'; // 60 Q5
 	import AnnotationPins from './AnnotationPins.svelte';
+	import NoteMarks from './NoteMarks.svelte'; // ai-marks: the drawings notes carry
 	import PingMarkers from './PingMarkers.svelte';
 	import PingHighlights from './PingHighlights.svelte';
 	import PathWaypoints from './PathWaypoints.svelte';
@@ -2180,6 +2181,7 @@
 	<MeasureOverlay />
 
 	<AnnotationPins />
+	<NoteMarks />
 
 	<PingMarkers />
 	<PingHighlights />

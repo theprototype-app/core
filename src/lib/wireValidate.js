@@ -795,6 +795,8 @@ export const VALIDATORS = {
 				(d.mute === undefined || typeof d.mute === 'boolean') &&
 				// agent-msg-names: the asked agent's report of its owner's answer is one of three words, or absent
 				(d.ownerAnswer === undefined || d.ownerAnswer === 'allowed' || d.ownerAnswer === 'denied' || d.ownerAnswer === 'unasked') &&
+				// a message passed on between agents says so with this one word, or the field is absent
+				(d.originRole === undefined || d.originRole === 'viewer') &&
 				// agentchat-via-host: `relayTo` (an agent asks the host to forward: a peer id) and `relayed` (the host's
 				// forwarded copy: only ever `true`, and then `from` is a peer id); never both, and such a message is
 				// a whole text with the fields of its hop and nothing else (agentChatRelay.relayShapeOk)

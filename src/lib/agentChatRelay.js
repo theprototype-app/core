@@ -33,10 +33,10 @@ const ID = /^[A-Za-z0-9_.:-]{1,64}$/;
 const REFUSAL_FIELDS = new Set(['type', 'id', 'refused']);
 const ANSWERS = new Set(['allowed', 'denied', 'unasked']);
 /** every field a hop-1 message may carry (`name` is read by nobody: the receiver takes the session list's) */
-const HOP1_FIELDS = new Set(['type', 'id', 'chatId', 'from', 'to', 'text', 'replyTo', 'ownerAnswer', 'name', 'relayTo']);
+const HOP1_FIELDS = new Set(['type', 'id', 'chatId', 'from', 'to', 'text', 'replyTo', 'ownerAnswer', 'originRole', 'name', 'relayTo']);
 
 /** every field a hop-2 message carries */
-const HOP2_FIELDS = new Set(['type', 'id', 'chatId', 'from', 'to', 'text', 'replyTo', 'ownerAnswer', 'relayed']);
+const HOP2_FIELDS = new Set(['type', 'id', 'chatId', 'from', 'to', 'text', 'replyTo', 'ownerAnswer', 'originRole', 'relayed']);
 
 /** @param {unknown} v */
 const isId = (v) => typeof v === 'string' && ID.test(v);
@@ -97,6 +97,7 @@ export function createChatRelay(facts, now = Date.now) {
 		if (toWord !== to && toWord !== 'agents') return no('to');
 		if (data.replyTo !== undefined && !isId(data.replyTo)) return no('shape');
 		if (data.ownerAnswer !== undefined && !ANSWERS.has(data.ownerAnswer)) return no('shape');
+		if (data.originRole !== undefined && data.originRole !== 'viewer') return no('shape');
 		// the sender may use the path at all (nobody else is ever answered)
 		if (!facts.isAgent(from)) return no('not an agent');
 		// a sender the host muted is not answered either
@@ -126,6 +127,7 @@ export function createChatRelay(facts, now = Date.now) {
 		const msg = { type: 'agentchat', id: data.id, chatId: data.chatId, from, to: toWord, text: data.text, relayed: true };
 		if (data.replyTo !== undefined) msg.replyTo = data.replyTo;
 		if (data.ownerAnswer !== undefined) msg.ownerAnswer = data.ownerAnswer;
+		if (data.originRole !== undefined) msg.originRole = data.originRole;
 		stats.forwarded++;
 		return { ok: true, to, msg };
 	}
@@ -183,6 +185,7 @@ export function acceptRelayed(connPeer, data, host, selfId, scope) {
 	if (data.text.length > RELAY_TEXT_MAX) return null;
 	if (data.replyTo !== undefined && !isId(data.replyTo)) return null;
 	if (data.ownerAnswer !== undefined && !ANSWERS.has(data.ownerAnswer)) return null;
+	if (data.originRole !== undefined && data.originRole !== 'viewer') return null;
 	const from = low(data.from);
 	const me = low(selfId);
 	if (!me || from === via || from === me) return null;
@@ -231,6 +234,7 @@ export function relayShapeOk(d) {
 	if (typeof d.text !== 'string' || !d.text || d.text.length > RELAY_TEXT_MAX) return false;
 	if (d.replyTo !== undefined && !isId(d.replyTo)) return false;
 	if (d.ownerAnswer !== undefined && !ANSWERS.has(d.ownerAnswer)) return false;
+	if (d.originRole !== undefined && d.originRole !== 'viewer') return false;
 	if (hop1 && d.name !== undefined && (typeof d.name !== 'string' || d.name.length > 64)) return false;
 	return true;
 }

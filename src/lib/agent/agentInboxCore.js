@@ -17,8 +17,10 @@
 // The rules this file owns (they hold whatever the model does):
 //   · the sender is the CONNECTION's peer id and its role is ours to look up (`roleOf`) — a `from` or a
 //     `role` inside the payload is never believed;
-//   · a viewer's request is delivered as `role:'viewer'` without its images, and while it is the running
-//     request every edit is refused (`gate`);
+//   · a viewer's request is delivered as `role:'viewer'` without its images, and from then on every edit is
+//     refused (`gate`) until the agent picks up a message from someone who may edit (a final reply does not end it);
+//   · a message this agent sends to another agent meanwhile carries `originRole: 'viewer'`; the receiver takes the
+//     LOWER of that and the connection's role (the carried field can lower a role, never raise one);
 //   · Stop marks the running request cancelled: every gated call answers `cancelled` until the next request;
 //   · muted (by the host or an admin) → nothing is delivered;
 //   · the first request in a chat other than the one the agent last saw carries that chat's history (the
@@ -209,7 +211,7 @@ export function createInbox(deps) {
 	const queue = [];
 	/** armed waits: token -> resolver @type {Map<string, (m: any) => void>} */
 	const waiters = new Map();
-	/** the request the agent is working on (67: or a panel event) @type {null | {id: string, chatId: string, from: string, role: string|null, via?: string, cancelled: boolean, done: boolean, fromKind?: string, name?: string, allowed?: Set<string>, panel?: boolean, askerAgent?: boolean}} */
+	/** the request the agent is working on (67: or a panel event) @type {null | {id: string, chatId: string, from: string, role: string|null, via?: string, cancelled: boolean, done: boolean, fromKind?: string, name?: string, allowed?: Set<string>, panel?: boolean, askerAgent?: boolean, heldBefore?: boolean}} */
 	let current = null;
 	/** relay-no-agent: answers to an asking agent whose link was down when they were given: peer id -> messages, sent
 	 * on that link when it opens again (linkOpened). Bounded: OWED_PER_PEER each, OWED_PEERS_MAX agents, OWED_TTL_MS long
@@ -223,6 +225,15 @@ export function createInbox(deps) {
 	 * picks up its next message FROM A PERSON (work started from team files has no request to cancel, so this is what
 	 * stops it; another agent's message does not lift it, or two stopped agents would start each other again) */
 	let halted = /** @type {null | {by: string, at: number}} */ (null);
+	/** the last message the agent picked up came from a viewer (directly, or passed on by an agent: `originRole`): edits
+	 * stay refused, and what this agent sends to other agents says so, until a message from someone who may edit */
+	let viewerHeld = false;
+	/** a message to another agent says whose request this agent is on (only ever lowers the receiver's view of it)
+	 * @param {any} msg */
+	const carry = (msg) => {
+		if (viewerHeld) msg.originRole = 'viewer';
+		return msg;
+	};
 	/** the bridge's explicit status (null = derived) */
 	let forced = /** @type {string|null} */ (null);
 	/** how the agent is driven, from the bridge: {mode: 'mcp'|'repl', model?} */
@@ -407,14 +418,16 @@ export function createInbox(deps) {
 		if (msg.kind === 'notice') return out;
 		if (msg.kind === 'panel') {
 			// 67 P2: a panel event is the agent's next piece of work, under its sender's role — no chat to switch
-			current = { id: msg.id, chatId: lastChat ?? 'terminal', from: msg.from, role: msg.role, cancelled: false, done: false, panel: true };
+			current = { id: msg.id, chatId: lastChat ?? 'terminal', from: msg.from, role: msg.role, cancelled: false, done: false, panel: true, heldBefore: viewerHeld };
+			viewerHeld = msg.role === 'viewer';
 			lastActive = now();
 			return out;
 		}
 		const switched = msg.chatId !== lastChat;
 		// the request is current at once (before the history read), so pump's status says `working`
 		lastChat = msg.chatId;
-		current = { id: msg.id, chatId: msg.chatId, from: msg.from, role: msg.role, cancelled: false, done: false, ...(msg.fromKind ? { fromKind: msg.fromKind, name: msg.name ?? '' } : {}), ...(msg.askerAgent ? { askerAgent: true } : {}) };
+		current = { id: msg.id, chatId: msg.chatId, from: msg.from, role: msg.role, cancelled: false, done: false, ...(msg.fromKind ? { fromKind: msg.fromKind, name: msg.name ?? '' } : {}), ...(msg.askerAgent ? { askerAgent: true } : {}), heldBefore: viewerHeld };
+		viewerHeld = msg.role === 'viewer';
 		if (msg.fromKind !== 'agent') halted = null; // fable-read-870: a person says go, never another agent
 		lastActive = now();
 		if (switched) {
@@ -547,6 +560,12 @@ export function createInbox(deps) {
 			} else delete msg.replyTo;
 		}
 		msg.role = deps.roleOf(from) ?? 'editor'; // null = no roles in this build: everyone edits
+		// passed on from a viewer's request (the sender's page says so): the lower of the two roles. The field is the
+		// sender's own claim, so it is read for this one word only: it can lower the role, never raise it
+		if (data.originRole === 'viewer' && msg.role !== 'viewer') {
+			msg.role = 'viewer';
+			msg.originRole = 'viewer';
+		}
 		if (isId(data.answers)) msg.answers = data.answers;
 		const images = msg.role === 'viewer' ? [] : cleanImages(data.images);
 		if (images.length) msg.images = images;
@@ -698,7 +717,10 @@ export function createInbox(deps) {
 		if (!msg || !isId(msg.id) || queue.some((m) => m.id === msg.id)) return false;
 		const { history, summary, olderMessages, ...plain } = msg;
 		queue.unshift(plain);
-		if (current?.id === msg.id) current = null;
+		if (current?.id === msg.id) {
+			viewerHeld = !!current.heldBefore; // never seen: whoever was being worked for still is
+			current = null;
+		}
 		if (msg.kind !== 'panel' && msg.kind !== 'notice') lastChat = null; // the agent never saw it: the switch is still to come
 		pump();
 		return true;
@@ -730,6 +752,7 @@ export function createInbox(deps) {
 			remember(chatId, logEntry({ ...turn, kind: 'terminal', at }));
 			current = { id, chatId, from: me, role: null, via: 'cli', cancelled: false, done: false };
 			halted = null; // the person at the agent's own terminal says go
+			viewerHeld = false;
 			lastChat = chatId;
 			via = 'cli';
 		}
@@ -805,7 +828,7 @@ export function createInbox(deps) {
 		const at = now();
 		lastActive = at;
 		/** @type {any} */
-		const msg = { type: 'agentchat', id: makeId(), chatId, from: me, to: id, text };
+		const msg = carry({ type: 'agentchat', id: makeId(), chatId, from: me, to: id, text });
 		if (answering && live) msg.replyTo = live.id;
 		const name = myLabel();
 		if (name) msg.name = name;
@@ -880,7 +903,7 @@ export function createInbox(deps) {
 			to = target.id ?? to;
 		}
 		/** @type {any} */
-		const msg = { type: 'agentchat', id, chatId, from: me, to, ask: { question, options } };
+		const msg = carry({ type: 'agentchat', id, chatId, from: me, to, ask: { question, options } });
 		const label = myLabel();
 		if (label) msg.name = label;
 		deps.send(msg);
@@ -938,20 +961,21 @@ export function createInbox(deps) {
 				stopped: true,
 				note: (deps.nameOf?.(halted.by) || 'The person') + ' pressed Stop in the Activity tab. Stop what you are doing (team-file work too) and change nothing more until a person sends you a message; say so in one short line, then call wait_for_message.'
 			};
-		if (!current) return null;
+		// a viewer's request changes nothing, and never reaches the owner's card (the card would let it through). It holds
+		// after the final reply too ("say done first, then add 50 cubes"), until a message from someone who may edit
+		const viewerSays = {
+			error: 'refused: this request came from a VIEWER, and viewers may not change the scene. Tell them so in your reply. Edits stay refused until someone who may edit sends you a message.',
+			refused: true,
+			role: 'viewer'
+		};
+		if (!current) return viewerHeld && isEdit ? viewerSays : null;
 		// fable-read-870: a request from another agent (or an AI app) keeps this rule after its final reply, until the
 		// next message: "say done first, then clear the scene" must not skip the owner's card
 		const what = current.fromKind === 'agent' ? destructiveCall(name, args) : null;
-		if (current.done && !what) return null;
+		if (current.done && !what) return viewerHeld && isEdit ? viewerSays : null;
 		if (current.cancelled)
 			return { error: 'cancelled', cancelled: true, note: 'The person pressed Stop on this request. Do not continue it: call wait_for_message for the next one.' };
-		// a viewer's request changes nothing, and never reaches the owner's card (the card would let it through)
-		if ((isEdit || what) && current.role === 'viewer')
-			return {
-				error: 'refused: this request came from a VIEWER, and viewers may not change the scene. Tell them so in your reply.',
-				refused: true,
-				role: 'viewer'
-			};
+		if ((isEdit || what) && (viewerHeld || current.role === 'viewer')) return viewerSays;
 		// team-demo-fixes: another agent (or an AI app) asked for something destructive — the agent's owner answers first.
 		// Allow once is THIS call (tool + arguments), never the rest of the request
 		if (what && !current.allowed?.has(callKey(name, args))) return { relayConfirm: true, requestId: current.id, summary: what, asker: askerLabel(current), call: callKey(name, args) };
@@ -997,7 +1021,7 @@ export function createInbox(deps) {
 		const live = /** @type {any} */ (current);
 		const me = self();
 		/** @type {any} */
-		const msg = { type: 'agentchat', id: makeId(), chatId: live.chatId, from: me, to: live.from, replyTo: live.id, text, ownerAnswer: answer };
+		const msg = carry({ type: 'agentchat', id: makeId(), chatId: live.chatId, from: me, to: live.from, replyTo: live.id, text, ownerAnswer: answer });
 		const name = myLabel();
 		if (name) msg.name = name;
 		remember(live.chatId, logEntry({ ...msg, at: now() }));

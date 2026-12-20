@@ -139,7 +139,7 @@
 		const at = editMark();
 		if (format !== 'tp') {
 			const r = save(format);
-			void Promise.resolve(r).then(() => noteFileSaved(at), () => {});
+			void Promise.resolve(r).then((ok) => ok !== false && noteFileSaved(at), () => {}); // gaps-play-3: a failed file save stays armed
 			return r;
 		}
 		void import('$lib/saveProject').then(async (m) => {

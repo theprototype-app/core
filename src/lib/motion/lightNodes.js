@@ -129,7 +129,10 @@ export function applyLightSwitch(object, data, time, key, s) {
 export function applyLightIntensity(object, data, time, key) {
 	const targets = lightTargets(object, data?.glow !== false);
 	mark(key, targets);
-	const want = clampNum(data?.level, 1, 0, 100);
+	// gaps-play-3: a true / false wired into `level` (a Latch, a Compare) is full / off, not the default
+	// 1 for both, which left the light lit at Play start however the switch stood
+	const raw = data?.level;
+	const want = typeof raw === 'boolean' ? (raw ? 1 : 0) : clampNum(raw, 1, 0, 100);
 	const fade = clampNum(data?.fade, 0.5, 0, 30);
 	let f = fades.get(key);
 	if (!f) f = { from: want, to: want, t: time };

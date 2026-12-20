@@ -421,6 +421,7 @@ function retiredByRound(node, stamp, cutoff) {
  * @param {any} node @param {number|null|undefined} stamp @returns {boolean}
  */
 function roundStale(node, stamp) {
+	if (playRetired(node, stamp)) return true;
 	const cutoff = roundCutoffFor(node, stamp);
 	if (cutoff === null) return false;
 	if (cutoff === Infinity) return true;
@@ -440,8 +441,31 @@ function roundStale(node, stamp) {
  * @param {any} node @param {number|null|undefined} stamp @returns {boolean}
  */
 function roundRetired(node, stamp) {
+	if (playRetired(node, stamp)) return true;
 	const cutoff = roundCutoffFor(node, stamp);
 	return retiredByRound(node, stamp, cutoff);
+}
+
+// gaps-play-3: RESET EACH PLAY. A Latch / Once with `perPlay` (the default for new ones) and no
+// `perRound` reads a stamp from before the session's current Play began as never having happened,
+// so a lamp switched on in the last Play starts the next one off. The cutoff is the moment THIS
+// peer saw the session's Play begin (anyone here went from editor to playing): peers connected at
+// the time see the same edge within their latency, and a late joiner arrives with an empty trigger
+// log anyway. Null until the first such edge (a page that opens in Play resets nothing).
+/** the trigger-clock stamp of the session's current Play start @type {number | null} */
+let playRunCutoff = null;
+
+/** Has the session's current Play retired this stamp for a `perPlay` node?
+ * @param {any} node @param {number|null|undefined} stamp @returns {boolean} */
+function playRetired(node, stamp) {
+	return retiredByPlay(node, stamp, playRunCutoff);
+}
+
+/** the pure half (exported for the units) @param {any} node @param {any} stamp @param {number|null} cutoff */
+export function retiredByPlay(node, stamp, cutoff) {
+	if (cutoff === null || typeof stamp !== 'number' || !node?.data?.perPlay || node.data.perRound) return false;
+	// the trigger clock wraps at midnight: a stamp more than twelve hours "older" is the far side
+	return stamp < cutoff && cutoff - stamp < 43200;
 }
 
 /** `stamp` unless a round bump has retired it. @param {any} node @param {number|null} stamp */
@@ -2478,6 +2502,7 @@ export function sceneWantsFreshRun() {
 function freshRunEdges(me, session) {
 	const before = freshSessionSeen;
 	freshSessionSeen = session;
+	if (before === false && session) playRunCutoff = logicNow();
 	const game = get(gameState);
 	if (before === false && session && me && (game.state === 'menu' || game.state === 'over') && sceneWantsFreshRun()) {
 		freshRunStarted = { round: game.round ?? 0 };
@@ -5430,7 +5455,9 @@ function tickPairsOf(type, pairTick, time, ctx) {
 	});
 	nodes.forEach((node) => {
 		if (node.type !== type) return;
-		const uuid = implicitOwnerOf(node);
+		// gaps-play-3: a Particles / Sound naming its object (`target`) runs there from any graph, so a
+		// button's click drives the smoke in another object with no selector chain
+		const uuid = directTargetOf(node) ?? implicitOwnerOf(node);
 		if (!uuid) return;
 		const data = resolveInputs(node, nodes, edges, time, ctx);
 		pairs.push(stamp ? { node: { ...node, data }, uuid, trigger: triggerStampFor(node.id, ctx) } : { node: { ...node, data }, uuid });

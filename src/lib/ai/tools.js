@@ -2,7 +2,7 @@ import { parentTarget } from './parentTarget.js';
 import { setObjectTags } from '../objectTags.js'; // 102b-flows
 import { get } from 'svelte/store';
 import { nodeOfRef, resolveArgRefs } from './objectRef.js';
-import { refProblem } from './objectRefScene.js';
+import { refProblem, objectByRef } from './objectRefScene.js';
 import { nameKey } from '../../../tools/agent/src/callRepair.js'; // AGEN-06: one reading of a nearly-right tool name
 import { agentByOf } from '../agentLocks.js'; // 113-consent row 6
 import { scenePhysicsState_ } from '../scenePhysics'; // 102b-arrange: layer names for list_scene
@@ -1684,7 +1684,9 @@ async function dispatchCases(name, args, opts, rawName, physics) {
 			// 57 M12: one clip on a model's named parts, assigned + played through the replicated,
 			// undoable clip path (lazy: the clip tools load only when asked)
 			const { animateParts } = await import('$lib/tpanim/animateParts.js');
-			if (args?.object && lockedByPeer(String(args.object))) return { error: 'that object is being edited by another peer' };
+			// gaps-play-3: an exact name is the same object as its uuid for the lock (animateParts takes either)
+			if (args?.object && (lockedByPeer(String(args.object)) || lockedByPeer(String(objectByRef(String(args.object))?.uuid ?? ''))))
+				return { error: 'that object is being edited by another peer' };
 			// 111 deform: `keys` with form / deform are the OBJECT's own keys (the Animation panel's clip,
 			// where lattice channels live); a parts clip (.tpanim through the mixer) has no channel for them
 			if (Array.isArray(args?.keys)) {
@@ -1693,7 +1695,24 @@ async function dispatchCases(name, args, opts, rawName, physics) {
 				const parts = await animateParts(args);
 				return { ...parts, deform: keyed };
 			}
-			return await animateParts(args ?? {});
+			// gaps-play-3: start "click" | "near" = play the clip ONCE when the object is clicked / the player
+			// first comes within `radius` m in each Play: the clip is written as once + not started, and its
+			// own graph gets On Click / On Enter Area (once) -> Play Animation (the set_dialogue `start` shape)
+			const start = args?.start;
+			if (start !== undefined && start !== 'click' && start !== 'near') return { error: 'start: "click" or "near" (play the clip once on that), or leave it out' };
+			if (start && (args?.action ?? 'parts') !== 'parts') return { error: 'start goes with action "parts"' };
+			if (!start) return await animateParts(args ?? {});
+			const made = await animateParts({ ...args, loop: false, play: false });
+			if (!('ok' in made)) return made;
+			const radius = Math.min(50, Math.max(0.5, Number(args.radius) || 3));
+			const from = start === 'near' ? { ref: 'w', type: 'onarea', data: { to: 'player', radius, once: true } } : { ref: 'w', type: 'onclick', data: {} };
+			const wired = createFlowNodesTool({
+				graph: made.uuid,
+				nodes: [from, { ref: 'a', type: 'playanim', data: { clip: made.clip, action: 'play' } }],
+				edges: [{ from: 'w', to: 'a', toHandle: 'trigger' }]
+			});
+			if (wired?.error) return { ...made, startError: wired.error };
+			return { ...made, start: start === 'near' ? 'plays once when the player first comes within ' + radius + ' m, each Play' : 'plays once on each click', graph: made.uuid };
 		}
 
 		case 'create_objects': {

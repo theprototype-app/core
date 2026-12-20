@@ -80,7 +80,7 @@ export default {
 			label: 'Light Intensity',
 			defaults: { level: 1, fade: 0.5, glow: true },
 			params: [
-				{ key: 'level', kind: 'range', min: 0, max: 10, step: 0.05, doc: 'times the light\'s own intensity' },
+				{ key: 'level', kind: 'range', min: 0, max: 10, step: 0.05, doc: 'times the light\'s own intensity; a wired true / false is 1 / 0' },
 				{ key: 'fade', kind: 'range', min: 0, max: 10, step: 0.05 },
 				{ key: 'glow', kind: 'toggle', label: 'dim glowing parts too' }
 			],
@@ -175,6 +175,7 @@ export default {
 			// 21-E4: `trigger` was the whole reason play-a-sound-on-press was not authorable
 			// by ANY means - the node had `playing` (a continuous state) and nothing else.
 			sockets: { out: 'effect', in: { volume: 'number', trigger: 'event' } },
+			flags: ['directTarget'], // gaps-play-3: `target` = the sounding object, from any graph
 			// sound keeps its own audio chains (97): the runtime hands over the live (node, object) pairs.
 			// 21-E4: `stamp` = each pair carries its wired event's STAMP (null when nothing is wired);
 			// soundRuntime plays one shot per NEW stamp, not one per frame of a ~0.3 s pulse.
@@ -206,6 +207,7 @@ export default {
 			// a burst fired from any event (On Click / Key Press / On Impact)
 			sockets: { out: 'effect', in: { count: 'number', color: 'color', offset: 'vector3', speed: 'number', gravity: 'number', size: 'number', trigger: 'event' } },
 			aliases: ['particles', 'emitter'],
+			flags: ['directTarget'], // gaps-play-3: `target` = the emitting object, from any graph
 			// PFX-A: emitters, the same keyed-runtime lifecycle as sound (updateParticles also sweeps
 			// the userData.particles emitters)
 			tickPairs: { stamp: false, run: (pairs, time, rt) => rt.updateParticles(pairs, rt.sceneObjects, rt.effectTime(time)) },

@@ -124,4 +124,35 @@ describe('Animation family: the motion apply lives in the definition', () => {
 		def('pathpatrol').tick({ id: 'n' }, { object: obj(), base: {}, data: { path: 'p1' }, time: 1, ctx: null }, rt);
 		expect(onPath.mock.calls[0][3]).toMatchObject({ root: 'root', key: 'n|o1', nodeId: 'n', start: 1 - 10 });
 	});
+
+	it('the animation players hand their pairs over after sound and particles, on the node id, with their old guards', () => {
+		const players = ['playanim', 'setexpression', 'blendspeed', 'setanimparam', 'attachsocket'];
+		for (const t of players) expect([t, def(t).tickPairs.keyed, def(t).tickPairs.order, def(t).tickPairs.stamp]).toEqual([t, false, 1, false]);
+		const edges = [{ target: 'b', targetHandle: 'speed' }, { target: 'p', targetHandle: 'trigger' }];
+		expect(def('blendspeed').tickPairs.extra({ id: 'b' }, { edges })).toEqual({ wired: true });
+		expect(def('blendspeed').tickPairs.extra({ id: 'p' }, { edges })).toEqual({ wired: false });
+		expect(def('setanimparam').tickPairs.extra({ id: 'p' }, { edges })).toEqual({ triggered: true });
+		const calls = [];
+		const rt = {
+			setExpressionEdge: new Map(),
+			animParamEdge: new Map(),
+			attachEdge: new Map([['x', true]]),
+			blendTrackers: new Map(),
+			sceneObjects: 'root',
+			logicNow: () => 7,
+			pushAmbientClips: (pairs) => calls.push(['clips', pairs.length]),
+			primeOnAnimState: () => calls.push(['prime']),
+			updatePlayAnim: (pairs, ctx) => calls.push(['play', pairs.length, ctx]),
+			updateSetExpression: () => calls.push(['expr']),
+			updateBlendSpeed: (pairs, ctx, now, root) => calls.push(['blend', pairs.length, ctx, now, root]),
+			updateAnimParams: () => calls.push(['param']),
+			updateAttachSockets: (pairs) => calls.push(['attach', pairs.length])
+		};
+		for (const t of players) def(t).tickPairs.run([], 1, rt, 'ctx');
+		// nothing live and no edge memory: only Play Animation, the clips, the priming and the attach (its memory holds one)
+		expect(calls).toEqual([['play', 0, 'ctx'], ['clips', 0], ['prime'], ['attach', 0]]);
+		calls.length = 0;
+		def('blendspeed').tickPairs.run([{}], 1, rt, 'ctx');
+		expect(calls).toEqual([['clips', 1], ['blend', 1, 'ctx', 7, 'root']]);
+	});
 });

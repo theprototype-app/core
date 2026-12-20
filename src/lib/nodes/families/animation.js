@@ -715,6 +715,8 @@ export default {
 			sockets: { out: 'effect', in: { trigger: 'event', speed: 'number' } },
 			// 17-E A5
 			aliases: ['playanimation', 'play_animation', 'startanimation', 'start_animation', 'stopanimation', 'animate'],
+			// 17-E A5: a RISING-EDGE read of the wired event (the pulse is high ~0.3 s; act once)
+			tickPairs: { stamp: false, keyed: false, order: 1, run: (pairs, time, rt, ctx) => rt.updatePlayAnim(pairs, ctx) },
 			card: 'PlayAnimNode'
 		},
 		{
@@ -732,6 +734,15 @@ export default {
 			// 57 M4: a VRM's face
 			sockets: { out: 'effect', in: { trigger: 'event', weight: 'number' } },
 			// 57 M4: spec-driven (expression text + weight)
+			// 57 M4: the same pair collection, the same rising edge
+			tickPairs: {
+				stamp: false,
+				keyed: false,
+				order: 1,
+				run(pairs, time, rt) {
+					if (pairs.length || rt.setExpressionEdge.size) rt.updateSetExpression(pairs);
+				}
+			},
 			card: 'AnimationNode'
 		},
 		{
@@ -749,6 +760,17 @@ export default {
 			// 57 M3
 			sockets: { out: 'effect', in: { speed: 'number' } },
 			// 57 M3
+			// 57 M3: `wired` = something feeds its speed socket; an Ambient Animal with clips joins the same blend
+			tickPairs: {
+				stamp: false,
+				keyed: false,
+				order: 1,
+				extra: (node, rt) => ({ wired: rt.edges.some((/** @type {any} */ e) => e.target === node.id && e.targetHandle === 'speed') }),
+				run(pairs, time, rt, ctx) {
+					rt.pushAmbientClips(pairs);
+					if (pairs.length || rt.blendTrackers.size) rt.updateBlendSpeed(pairs, ctx, rt.logicNow(), rt.sceneObjects);
+				}
+			},
 			card: 'BlendSpeedNode'
 		},
 		{
@@ -767,6 +789,17 @@ export default {
 			// 57 M11
 			sockets: { out: 'effect', in: { trigger: 'event', value: 'number' } },
 			// 57 M11 (spec-driven: named inputs + text/select/range)
+			// 57 M11: `triggered` = an event is wired; the run also primes On Animation State
+			tickPairs: {
+				stamp: false,
+				keyed: false,
+				order: 1,
+				extra: (node, rt) => ({ triggered: rt.edges.some((/** @type {any} */ e) => e.target === node.id && e.targetHandle === 'trigger') }),
+				run(pairs, time, rt, ctx) {
+					rt.primeOnAnimState();
+					if (pairs.length || rt.animParamEdge.size) rt.updateAnimParams(pairs, ctx);
+				}
+			},
 			card: 'AnimationNode'
 		},
 		{
@@ -785,6 +818,15 @@ export default {
 			// 57 M12
 			sockets: { out: 'effect', in: { trigger: 'event', item: 'object' } },
 			// 57 M12
+			// 57 M12: the owner / Object Selector is the MODEL
+			tickPairs: {
+				stamp: false,
+				keyed: false,
+				order: 1,
+				run(pairs, time, rt) {
+					if (pairs.length || rt.attachEdge.size) rt.updateAttachSockets(pairs);
+				}
+			},
 			card: 'AnimationNode'
 		},
 		{

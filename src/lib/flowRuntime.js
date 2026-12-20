@@ -5691,12 +5691,30 @@ const PAIR_TICKS = corePairTicks();
  * `stamp` = each pair carries the node's wired event STAMP as `trigger` (21-E4: sound plays one shot
  * per NEW stamp; the pulse's 0/1 value is high ~0.3 s, eighteen frames of the same sound).
  * Inputs resolve here (133), so the keyed runtimes never read the graph.
- * @param {string} type @param {boolean} stamp @param {number} time @param {any} ctx
+ * `keyed: false` (the animation players): a set member's pair keeps the node's id, and `extra` adds its fields.
+ * @param {string} type @param {import('./nodes/registry.js').NodePairTick} pairTick @param {number} time @param {any} ctx
  * @returns {{node: any, uuid: string, trigger?: number|null}[]}
  */
-function tickPairsOf(type, stamp, time, ctx) {
+function tickPairsOf(type, pairTick, time, ctx) {
+	const stamp = pairTick.stamp;
 	/** @type {{node: any, uuid: string, trigger?: number|null}[]} */
 	const pairs = [];
+	if (pairTick.keyed === false) {
+		const extra = pairTick.extra;
+		edges.forEach((edge) => {
+			const source = nodeById(nodes, edge.source);
+			if (source?.type !== type) return;
+			pushSelectorPairs(pairs, edge, source, () => resolveInputs(source, nodes, edges, time, ctx), extra ? extra(source, RT) : undefined);
+		});
+		nodes.forEach((node) => {
+			if (node.type !== type) return;
+			const uuid = implicitOwnerOf(node);
+			if (!uuid) return;
+			const pair = { node: { ...node, data: resolveInputs(node, nodes, edges, time, ctx) }, uuid };
+			pairs.push(extra ? { ...pair, ...extra(node, RT) } : pair);
+		});
+		return pairs;
+	}
 	edges.forEach((edge) => {
 		const source = nodeById(nodes, edge.source);
 		if (source?.type !== type) return;
@@ -5715,6 +5733,34 @@ function tickPairsOf(type, stamp, time, ctx) {
 		pairs.push(stamp ? { node: { ...node, data }, uuid, trigger: triggerStampFor(node.id, ctx) } : { node: { ...node, data }, uuid });
 	});
 	return pairs;
+}
+
+/**
+ * 85 N3: an Ambient Animal with `clips` drives Blend by Speed from its own speed (0 resting, 1 walking,
+ * 2.5 fleeing): idle / walk / run on a model that has them. NODE-01: Blend by Speed's run adds these.
+ * @param {any[]} blendPairs
+ */
+function pushAmbientClips(blendPairs) {
+	const ambientClips = (/** @type {any} */ node, /** @type {string} */ uuid) => {
+		const read = ambientRead(node.id + '|' + uuid);
+		if (!read) return;
+		blendPairs.push({ node: { id: node.id + '#clips', data: { walkSpeed: 1, runSpeed: 2.5, crossfade: 0.3, speed: read.speed } }, uuid, wired: true });
+	};
+	edges.forEach((edge) => {
+		const source = nodeById(nodes, edge.source);
+		if (source?.type !== 'ambientanimal' || source.data?.clips === false) return;
+		for (const uuid of targetUuidsOf(edge)) ambientClips(source, uuid);
+	});
+	nodes.forEach((node) => {
+		if (node.type !== 'ambientanimal' || node.data?.clips === false) return;
+		const uuid = directTargetOf(node) ?? implicitOwnerOf(node);
+		if (uuid) ambientClips(node, uuid);
+	});
+}
+
+/** 57 M11: an On Animation State node loads the state-machine runtime (NODE-01: Set Animation Parameter's run asks) */
+function primeOnAnimState() {
+	if (!animGraphRef && nodes.some((/** @type {any} */ node) => node.type === 'onanimstate')) primeAnimGraph();
 }
 
 /**
@@ -6601,104 +6647,9 @@ function runTick(now) {
 	tickAmbientNodes();
 	tickPlayers = null;
 
-	// NODE-01: the nodes with their own keyed runtime (sound, particles: `tickPairs` on the definition),
-	// in palette order; each gets this frame's live (node, object) pairs
-	for (const [type, pairTick] of PAIR_TICKS) pairTick.run(tickPairsOf(type, pairTick.stamp, time, ctx), time, RT);
-
-	// 17-E A5: Play Animation. Same pair collection as sound/particles, then a
-	// RISING-EDGE read of the wired event (the pulse is high ~0.3s; act once).
-	/** @type {{node: any, uuid: string}[]} */
-	const animPairs = [];
-	edges.forEach((edge) => {
-		const source = nodeById(nodes, edge.source);
-		if (source?.type !== 'playanim') return;
-		pushSelectorPairs(animPairs, edge, source, () => resolveInputs(source, nodes, edges, time, ctx));
-	});
-	nodes.forEach((node) => {
-		if (node.type !== 'playanim') return;
-		const uuid = implicitOwnerOf(node);
-		if (uuid) animPairs.push({ node: { ...node, data: resolveInputs(node, nodes, edges, time, ctx) }, uuid });
-	});
-	updatePlayAnim(animPairs, ctx);
-	// 57 M4: Set Expression — same pair collection, same rising edge
-	/** @type {{node: any, uuid: string}[]} */
-	const exprPairs = [];
-	edges.forEach((edge) => {
-		const source = nodeById(nodes, edge.source);
-		if (source?.type !== 'setexpression') return;
-		pushSelectorPairs(exprPairs, edge, source, () => resolveInputs(source, nodes, edges, time, ctx));
-	});
-	nodes.forEach((node) => {
-		if (node.type !== 'setexpression') return;
-		const uuid = implicitOwnerOf(node);
-		if (uuid) exprPairs.push({ node: { ...node, data: resolveInputs(node, nodes, edges, time, ctx) }, uuid });
-	});
-	if (exprPairs.length || setExpressionEdge.size) updateSetExpression(exprPairs);
-
-	// 57 M3: Blend by Speed — the same pair collection; `wired` = something feeds its speed socket
-	/** @type {{node: any, uuid: string, wired: boolean}[]} */
-	const blendPairs = [];
-	const speedWired = (/** @type {string} */ id) => edges.some((e) => e.target === id && e.targetHandle === 'speed');
-	edges.forEach((edge) => {
-		const source = nodeById(nodes, edge.source);
-		if (source?.type !== 'blendspeed') return;
-		pushSelectorPairs(blendPairs, edge, source, () => resolveInputs(source, nodes, edges, time, ctx), { wired: speedWired(source.id) });
-	});
-	nodes.forEach((node) => {
-		if (node.type !== 'blendspeed') return;
-		const uuid = implicitOwnerOf(node);
-		if (uuid) blendPairs.push({ node: { ...node, data: resolveInputs(node, nodes, edges, time, ctx) }, uuid, wired: speedWired(node.id) });
-	});
-	// 85 N3: an Ambient Animal with `clips` drives the same blend from its own speed (0 resting,
-	// 1 walking, 2.5 fleeing) — idle / walk / run on a model that has them
-	const ambientClips = (/** @type {any} */ node, /** @type {string} */ uuid) => {
-		const read = ambientRead(node.id + '|' + uuid);
-		if (!read) return;
-		blendPairs.push({ node: { id: node.id + '#clips', data: { walkSpeed: 1, runSpeed: 2.5, crossfade: 0.3, speed: read.speed } }, uuid, wired: true });
-	};
-	edges.forEach((edge) => {
-		const source = nodeById(nodes, edge.source);
-		if (source?.type !== 'ambientanimal' || source.data?.clips === false) return;
-		for (const uuid of targetUuidsOf(edge)) ambientClips(source, uuid);
-	});
-	nodes.forEach((node) => {
-		if (node.type !== 'ambientanimal' || node.data?.clips === false) return;
-		const uuid = directTargetOf(node) ?? implicitOwnerOf(node);
-		if (uuid) ambientClips(node, uuid);
-	});
-	if (blendPairs.length || blendTrackers.size) updateBlendSpeed(blendPairs, ctx, logicNow(), sceneObjects);
-
-	// 57 M11: Set Animation Parameter (the same pair collection) + priming for On Animation State
-	/** @type {{node: any, uuid: string, triggered: boolean}[]} */
-	const paramPairs = [];
-	const triggerWired = (/** @type {string} */ id) => edges.some((e) => e.target === id && e.targetHandle === 'trigger');
-	edges.forEach((edge) => {
-		const source = nodeById(nodes, edge.source);
-		if (source?.type !== 'setanimparam') return;
-		pushSelectorPairs(paramPairs, edge, source, () => resolveInputs(source, nodes, edges, time, ctx), { triggered: triggerWired(source.id) });
-	});
-	nodes.forEach((node) => {
-		if (node.type === 'onanimstate' && !animGraphRef) primeAnimGraph();
-		if (node.type !== 'setanimparam') return;
-		const uuid = implicitOwnerOf(node);
-		if (uuid) paramPairs.push({ node: { ...node, data: resolveInputs(node, nodes, edges, time, ctx) }, uuid, triggered: triggerWired(node.id) });
-	});
-	if (paramPairs.length || animParamEdge.size) updateAnimParams(paramPairs, ctx);
-
-	// 57 M12: Attach to Socket (the same pair collection: the owner / Object Selector is the MODEL)
-	/** @type {{node: any, uuid: string}[]} */
-	const attachPairs = [];
-	edges.forEach((edge) => {
-		const source = nodeById(nodes, edge.source);
-		if (source?.type !== 'attachsocket') return;
-		pushSelectorPairs(attachPairs, edge, source, () => resolveInputs(source, nodes, edges, time, ctx));
-	});
-	nodes.forEach((node) => {
-		if (node.type !== 'attachsocket') return;
-		const uuid = implicitOwnerOf(node);
-		if (uuid) attachPairs.push({ node: { ...node, data: resolveInputs(node, nodes, edges, time, ctx) }, uuid });
-	});
-	if (attachPairs.length || attachEdge.size) updateAttachSockets(attachPairs);
+	// NODE-01: the nodes with their own keyed runtime (`tickPairs` on the definition): sound and particles,
+	// then (order 1) the animation players, in palette order; each gets this frame's live (node, object) pairs
+	for (const [type, pairTick] of PAIR_TICKS) pairTick.run(tickPairsOf(type, pairTick, time, ctx), time, RT, ctx);
 
 	// B6: physics ACTIONS, collected exactly like the animation pairs. Called
 	// here — after the flow poses, before the physics post-tick hook — so an
@@ -7166,6 +7117,19 @@ export function startFlowRuntime() {
  */
 const RT = {
 	DEFAULT_FLY_SPEED,
+	// NODE-01: what the Animation family's `tickPairs` reach (the animation players)
+	animParamEdge,
+	attachEdge,
+	blendTrackers,
+	logicNow,
+	primeOnAnimState,
+	pushAmbientClips,
+	setExpressionEdge,
+	updateAnimParams,
+	updateAttachSockets,
+	updateBlendSpeed,
+	updatePlayAnim,
+	updateSetExpression,
 	// NODE-01: what the Animation family's `tick` reaches
 	applyAmbientAnimal,
 	applyBodyWave,

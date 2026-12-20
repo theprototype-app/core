@@ -593,6 +593,13 @@
 								},
 								"pivot": {
 									"description": "set_pivot {group: true}'s at: [x, y, z] world metres or \"center\" / \"bottom\" / \"top\"; omit = a plain group"
+								},
+								"snap": {
+									"type": "string",
+									"enum": [
+										"floor"
+									],
+									"description": "the whole group stands on what is under it by its lowest part, raised parts kept (members do not snap alone)"
 								}
 							},
 							"required": [
@@ -1065,7 +1072,7 @@
 									"description": "meshes and models: shadows fall on it (on by default)"
 								},
 								"lookAt": {
-									"description": "turn it so its front (local +Z, or the front you give) faces this: a world point [x,y,z] or another object's uuid (+Y stays up; a camera aims its lens; lights use aim)"
+									"description": "turn it so its front (local +Z, or the front you give) faces this: a world point [x,y,z] or another object's uuid (+Y stays up; a camera aims its lens; lights use aim). A group whose origin is away from its parts turns about their bottom-centre, as with rotation"
 								},
 								"at": {
 									"type": "object",
@@ -7118,7 +7125,7 @@
 		{
 			"name": "terrain",
 			"title": "Make or shape terrain",
-			"description": "Make or change a terrain. Without uuid it makes one (size metres, at position); with uuid it changes that one. Shape by noise: height (the highest peak, metres — the answer says the peak it got), detail (0.005-0.6), octaves, ridged, warp, edges (flat|island|bowl: island sinks the rim below the water so it rises out of a sea — rim metres, default -2 on a new island; bowl raises the rim), seed; amplitude is the raw noise scale if you want it. Sculpt with ops [{op: raise|lower|smooth|flatten, at: [x, z] from the terrain's centre, radius, strength 0-1, height (metres, raise/lower), passes}] and paint with {op: \"paint\", at, radius, layer 0-3, strength}; a flatten answers pad {y (world height of the flat ground), radius, at} to build on. layers: up to 4 {color, texture (a library hash or a pattern name like grass, sand, stone), tiling} — layer 0 covers the ground until you paint the others; paintBy: \"height\" paints them for you, layer 0 in the low ground up to the last on the peaks. One undo step.",
+			"description": "Make or change a terrain. Without uuid it makes one (size metres, at position); with uuid it changes that one. Shape by noise: height (the highest peak, metres — the answer says the peak it got), detail (0.005-0.6), octaves, ridged, warp, edges (flat|island|bowl: island sinks the rim below the water so it rises out of a sea — rim metres, default -2 on a new island; bowl raises the rim: rim metres 0-40 is its wall height above the floor), seed; amplitude is the raw noise scale if you want it. Sculpt with ops [{op: raise|lower|smooth|flatten, at: [x, z] from the terrain's centre, radius, strength 0-1, height (metres, raise/lower), level (flatten: the WORLD height to level to, or \"first\" = the first flatten pad's height in this call, so pads along a track are one height), passes}] and paint with {op: \"paint\", at, radius, layer 0-3, strength}; a flatten answers pad {y (world height of the flat ground), radius, at} to build on. layers: up to 4 {color, texture (a library hash or a pattern name like grass, sand, stone), tiling} — layer 0 covers the ground until you paint the others; paintBy: \"height\" paints them for you, layer 0 in the low ground up to the last on the peaks. One undo step.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -7184,9 +7191,9 @@
 					},
 					"rim": {
 						"type": "number",
-						"maximum": 0,
+						"maximum": 40,
 						"minimum": -20,
-						"description": "island only: how far the edge sinks (metres, default -2 on a new island)"
+						"description": "island: how far the edge sinks (0 to -20 metres, default -2 on a new island); bowl: how high the rim rises above the floor (0 to 40 metres)"
 					},
 					"seed": {
 						"type": "integer"
@@ -11593,7 +11600,13 @@
 										"type": "string"
 									}
 								},
-								"pivot": {}
+								"pivot": {},
+								"snap": {
+									"type": "string",
+									"enum": [
+										"floor"
+									]
+								}
 							},
 							"required": [
 								"name",
@@ -16362,7 +16375,7 @@
 						},
 						"terrain": {
 							"type": "object",
-							"description": "Make a terrain (no uuid: size, position) or change one (uuid): shape by noise (height = the highest peak, detail, edges flat|island|bowl, seed), sculpt and paint with ops, colour with up to 4 layers."
+							"description": "Make a terrain (no uuid: size, position) or change one (uuid): shape by noise (height = the highest peak, detail, edges flat|island|bowl with rim, seed), sculpt and paint with ops (flatten level = one world height), colour with up to 4 layers."
 						},
 						"scatter": {
 							"type": "object",

@@ -17,7 +17,7 @@ h.run(async () => {
 		const box = group.children[group.children.length - 1];
 		window.__box = box;
 		s.objectActions.selectObject(box.uuid);
-		// D7: the default cap is 1600 since K9 (a user-editable setting) — the DEFAULT
+		// D7: the default cap is 1600 since K9 (a user-editable setting): the DEFAULT
 		// sphere (561 verts) now edits out of the box; a denser one refuses
 		const THREE = s.THREE;
 		s.commandsHandler.sceneCommand('/create Sphere 1');

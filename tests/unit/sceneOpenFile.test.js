@@ -14,7 +14,7 @@ vi.mock('../../src/lib/fileHandler.svelte.js', () => ({ load: async (/** @type {
 
 globalThis.document = /** @type {any} */ ({
 	createElement: () => {
-		const input = /** @type {any} */ ({ style: {}, files: null, clicked: 0, removed: false });
+		const input = /** @type {any} */ ({ style: {}, files: null, clicked: 0, removed: false, addEventListener: () => {} });
 		input.click = () => input.clicked++;
 		input.remove = () => (input.removed = true);
 		state.inputs.push(input);
@@ -66,6 +66,14 @@ describe('scene open {file: true}: the person picks, the person confirms', () =>
 		await sceneTool({ action: 'open', file: true }, { by: 'Claude', owner: 'conn:c' });
 		answerNewestAsk('Choose file');
 		await pick(state.inputs[0], 'level.tpscene');
+		expect(state.loads).toEqual([]);
+	});
+
+	it('a pick after the person became a guest opens nothing', async () => {
+		await sceneTool({ action: 'open', file: true }, { by: 'Claude', owner: 'conn:g' });
+		answerNewestAsk('Choose file');
+		host.set('host-peer');
+		await pick(state.inputs[0], 'Garden.tp');
 		expect(state.loads).toEqual([]);
 	});
 

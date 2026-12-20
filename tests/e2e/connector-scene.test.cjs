@@ -785,12 +785,117 @@ async function section_4(browser) {
 		h.check(total <= 30000, `the whole voice session reads ${total} chars of results (budget 30000)`);
 		console.log('MEASURE ' + JSON.stringify({ total, turns: transcript }));
 }
+async function section_5(browser) {
+	// card-fixlists: scene {action: "open", file: true} through a real connector tab, PREPARE ONLY. The card's press is
+	// a real click, so the person's own file picker opens in it (Playwright's filechooser); the picked .tp goes through
+	// the app's Open project confirm. The counterfactual: a scene made AFTER the file was exported survives Cancel and
+	// is gone after Open project (the open replaced the project). The AI's answer never names the file.
+	const path = require('path');
+	const { installProvider, fakeRelay, connectorPhase } = require('./connectorFake.cjs');
+	const catalog = require(path.join(__dirname, '../../tools/agent/catalog.json'));
+	const A = await h.setupPage(browser, 'A');
+	const page = A.page;
+	let choosers = 0;
+	page.on('filechooser', () => choosers++);
+	await page.evaluate(() => window.__tp.test.v1.aiAssistantHidden.set(''));
+	const relay = await fakeRelay(page);
+	await installProvider(page);
+	await page.locator('#connect-claude-switch').click();
+	await h.eventually(() => connectorPhase(A), (p) => p === 'connected', 'connected', 15000);
+	let seq = 0;
+	const call = async (tool, args = {}, scope = 'edit', timeout = 60000) => {
+		const id = 'f' + ++seq;
+		relay.call(id, tool, args, scope);
+		return relay.answer(id, timeout);
+	};
+	const short = (x) => String(JSON.stringify(x)).slice(0, 300);
+	const confirmIdOf = (r) => r?.result?.confirmId ?? r?.confirmId ?? '';
+	const press = async (label) => {
+		const btn = page.locator('button', { hasText: new RegExp('^\\s*' + label + '\\s*$') }).last();
+		await btn.waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
+		if (await btn.isVisible().catch(() => false)) {
+			await btn.click();
+			return 'clicked';
+		}
+		return (await page.evaluate((l) => window.__tp.test.v1.personAsk.answerNewestAsk(l), label)) ? 'hook' : 'none';
+	};
+	const sceneNames = async () => ((await call('scene', { action: 'list' }, 'read'))?.result?.scenes ?? []).map((s) => s.name);
+	const resetPace = () => page.evaluate(() => window.__tp.test.v1.sceneTool.sceneToolResetForTest());
+	/** a new scene, answering its card when one is put @param {string} name */
+	const makeScene = async (name) => {
+		await resetPace();
+		let r = await call('scene', { action: 'new', name });
+		const id = confirmIdOf(r);
+		if (id) {
+			await press('Make it');
+			r = await call('scene', { action: 'new', name, confirmId: id, wait: 10 });
+		}
+		return r;
+	};
+
+	// ---- 0. the agent package lists the field ------------------------------------------------------------------
+	const listed = catalog.connector.tools.find((t) => t.name === 'scene');
+	h.check(listed?.inputSchema?.properties?.file?.type === 'boolean', 'agent package connector listing: scene has the field "file"');
+
+	// ---- 1. a project file with one scene, then a second scene made after it ------------------------------------
+	await makeScene('Tp Kept');
+	const bytes = await page.evaluate(async () => {
+		const pf = await window.__tp.test.v1.projectFile;
+		const mod = typeof pf === 'function' ? await pf() : pf;
+		const out = await mod.exportProject({});
+		return Array.from(out.bytes);
+	});
+	h.check(bytes.length > 100, `the project exported as a .tp (${bytes.length} bytes)`);
+	await makeScene('Tp After');
+	const before = await sceneNames();
+	h.check(before.includes('Tp Kept') && before.includes('Tp After'), `premise: both scenes are in the Library (${before.join(', ')})`);
+	const file = { name: 'secret-plan-x.tp', mimeType: 'application/zip', buffer: Buffer.from(bytes) };
+
+	// ---- 2. asked first; Cancel on the card opens no picker -----------------------------------------------------
+	await resetPace();
+	const ask = await call('scene', { action: 'open', file: true });
+	h.check(!!confirmIdOf(ask), `open {file: true} asks the person first (${short(ask)})`);
+	h.check(choosers === 0, 'no file picker before the press');
+	await press('Cancel');
+	const cancelled = await call('scene', { action: 'open', file: true, confirmId: confirmIdOf(ask), wait: 10 });
+	h.check(cancelled?.result?.cancelled === true && choosers === 0, `Cancel: nothing opened, no picker (${short(cancelled)})`);
+
+	// ---- 3. Choose file opens the person's picker in the press; Cancel in Open project keeps the project --------
+	await resetPace();
+	const ask2 = await call('scene', { action: 'open', file: true });
+	const [chooser] = await Promise.all([page.waitForEvent('filechooser', { timeout: 10000 }), press('Choose file')]);
+	h.check(!!chooser, 'the press opened the person\'s file picker');
+	const read2 = await call('scene', { action: 'open', file: true, confirmId: confirmIdOf(ask2), wait: 10 });
+	h.check(read2?.result?.picking === true, `the answer says the person is picking (${short(read2)})`);
+	h.check(!JSON.stringify(read2).includes('secret-plan'), 'the answer never names the file');
+	await chooser.setFiles(file);
+	await page.locator('button', { hasText: /^\s*Open project\s*$/ }).last().waitFor({ state: 'visible', timeout: 15000 });
+	h.check(true, 'the picked file asks Open project');
+	await page.locator('button', { hasText: /^\s*Cancel\s*$/ }).last().click();
+	await page.waitForTimeout(500);
+	const kept = await sceneNames();
+	h.check(kept.includes('Tp After'), `Cancel in Open project: the project stays (${kept.join(', ')})`);
+
+	// ---- 4. Choose file, then Open project: the file's project replaces this one --------------------------------
+	await resetPace();
+	const ask3 = await call('scene', { action: 'open', file: true });
+	const [chooser3] = await Promise.all([page.waitForEvent('filechooser', { timeout: 10000 }), press('Choose file')]);
+	await chooser3.setFiles(file);
+	await page.locator('button', { hasText: /^\s*Open project\s*$/ }).last().click({ timeout: 15000 });
+	await h.eventually(sceneNames, (n) => !n.includes('Tp After'), 'Tp After gone', 15000);
+	const after = await sceneNames();
+	h.check(after.includes('Tp Kept') && !after.includes('Tp After'), `Open project replaced the project with the file's (${after.join(', ')})`);
+	const read3 = await call('scene', { action: 'open', file: true, confirmId: confirmIdOf(ask3), wait: 10 });
+	h.check(!JSON.stringify(read3).includes('secret-plan'), `the answer after the open never names the file (${short(read3)})`);
+}
+
 const SECTIONS = [
 	['connector-files-sync-113', section_0],
 	['connector-windows-20', section_1],
 	['connector-pref-names-20', section_2],
 	['connector-scene-templates-20', section_3],
 	['connector-voice', section_4],
+	['connector-open-tp', section_5],
 ];
 
 h.run(async () => {

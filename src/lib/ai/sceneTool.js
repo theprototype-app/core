@@ -821,13 +821,17 @@ async function openFileAction(args, by, owner) {
 		},
 		apply: (_value, how) => ({
 			picking: true,
-			note: (how?.byLevel ? 'A Choose file button is on the person\'s screen (their file picker opens only for their own click).' : 'The person\'s file picker is open on their device.') + ' Nothing opens until they pick a .tp file and press Open project; you never see the file. Call scene {action: "list"} later to see what opened.'
+			note: (how?.byLevel ? 'A Choose file button is on the person\'s screen (their file picker opens only for their own click).' : 'The person\'s file picker was offered on their device.') + ' Nothing opens until they pick a .tp file and press Open project; you never see the file. Call scene {action: "list"} later to see what opened.'
 		})
 	});
 }
 
+let pickToastAt = 0;
 /** a level answered (no click): the person still presses to pick @param {string} by */
 function pickButton(by) {
+	// one button at a time: a repeated call does not fill the person's notification history
+	if (Date.now() - pickToastAt < 15000) return;
+	pickToastAt = Date.now();
 	showToastById('scene-open-file', by + ' asked to open a project file (.tp).', [
 		{ label: 'Choose file', action: () => pickProjectFile() },
 		{ label: 'Not now', action: () => {} }
@@ -841,10 +845,18 @@ function pickProjectFile() {
 	input.type = 'file';
 	input.accept = '.tp';
 	input.style.display = 'none';
+	// closed without a pick: no input left behind
+	input.addEventListener('cancel', () => input.remove());
 	input.onchange = async () => {
 		const file = input.files?.[0];
 		input.remove();
 		if (!file) return;
+		// the role may have changed while the picker was open (joined as a guest, made a viewer)
+		const refused = switchRefusal();
+		if (refused) {
+			showToastById('scene-open-file', 'Nothing opened: ' + refused + '.', []);
+			return;
+		}
 		if (!file.name.toLowerCase().endsWith('.tp')) {
 			showToastById('scene-open-file', 'Not a project file (.tp): nothing opened.', []);
 			return;
@@ -859,6 +871,7 @@ function pickProjectFile() {
 
 /** unit / e2e */
 export function sceneToolResetForTest() {
+	pickToastAt = 0;
 	switches.reset();
 }
 export function sceneToolDebug() {

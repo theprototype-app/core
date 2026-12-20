@@ -1,0 +1,6 @@
+- A scene panel press changes exactly the objects it named when it started: two objects that share a name no longer confuse a press that removes or moves several things.
+- When your AI starts Play or runs a Play check, a Travel node does not open another scene: your open scene stays, and the AI is told which scene the game asked for. In your own Play, Travel works as before.
+- A Travel node that leaves a scene with unsaved work on your device keeps a copy in Sessions first ("Backup before ...").
+- Save project as a file from your AI always waits for your press on Download, at every AI trust level.
+- Scene panels keep syncing for everyone after an edit that arrived with a clock far in the future.
+- Under "This project", the people who join see only the names of that project's scenes, not the other scenes on your device.

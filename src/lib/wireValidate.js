@@ -684,8 +684,23 @@ export const VALIDATORS = {
 	volget: (d) => typeof d.hash === 'string' && d.hash.length > 0 && d.hash.length <= 128,
 	volsave: (d) => typeof d.id === 'string' && d.id.length <= 64 && (d.name == null || (typeof d.name === 'string' && d.name.length <= 200)),
 	volsaveack: (d) => typeof d.id === 'string' && typeof d.ok === 'boolean',
-	volresolve: (d) => shortStr(d.handle),
-	volhash: (d) => shortStr(d.handle) && (d.hash == null || shortStr(d.hash)),
+	// session projects P2: handle 'sync' asks what the project holds (project + a fresh nonce) and is answered
+	// with the nonce, the host's public key, its signature and [[file id, hash]] rows (re-cleaned on arrival,
+	// sessionProjectCore.cleanSyncFiles). Those fields ride no other handle.
+	volresolve: (d) =>
+		shortStr(d.handle) &&
+		(d.handle === 'sync' ? typeof d.project === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(d.project) && typeof d.nonce === 'string' && /^[a-f0-9]{32}$/.test(d.nonce) : d.project == null && d.nonce == null),
+	volhash: (d) =>
+		shortStr(d.handle) &&
+		(d.hash == null || shortStr(d.hash)) &&
+		(d.handle === 'sync'
+			? (d.project == null || (typeof d.project === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(d.project))) &&
+				(d.nonce == null || (typeof d.nonce === 'string' && /^[a-f0-9]{32}$/.test(d.nonce))) &&
+				(d.pub == null || shortStr(d.pub)) &&
+				(d.part == null || d.part === true) &&
+				(d.proof == null || shortStr(d.proof)) &&
+				(d.files == null || (isArray(d.files) && d.files.length <= 5000 && d.files.every((/** @type {any} */ r) => isArray(r) && r.length === 2 && shortStr(r[0]) && shortStr(r[1]))))
+			: d.project == null && d.nonce == null && d.pub == null && d.proof == null && d.files == null && d.part == null),
 	volcancel: (d) => typeof d.hash === 'string' && d.hash.length > 0 && d.hash.length <= 128,
 	disconnected: (d) => typeof d.peerId === 'string',
 	// 55 A9: remove / remove-and-block / allow back. WHO may send it is decided by the

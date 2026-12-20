@@ -508,6 +508,8 @@ export function makeCloudApi() {
 				buildSessionPayload(String(name || get(currentLevel)?.name || 'Untitled'))
 			);
 			noteLocalObjectsExcluded(excluded);
+			// 67 S5 R2: a published copy carries no scene panels (scripts, typed values); a room keeper's own save does
+			if (chats !== 'all' && payload) delete payload.scenePanels;
 			// 56 C10 (fork F5): a PUBLISHED file carries only the chats switched to "Include when publishing";
 			// a room keeper's save (continuity) asks for `chats: 'all'` — the room's own save keeps them
 			const zip = await exportSessionZip(payload, { assets: assets !== false, flow: flow !== false, packs: false, chats: chats === 'all' ? 'all' : 'published' });

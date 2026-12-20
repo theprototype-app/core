@@ -64,6 +64,7 @@ older app opens keeps the keys the older app does not know.
 | `hud` | always (null when unset) |  | The on-screen interface documents, or null for none. | the same |
 | `game` | always (null when unset) |  | The game shell (score, lives, rounds), or null for none. | the same |
 | `sequences` | when set | minor 2 | The Timeline sequences. | the same |
+| `scenePanels` | when set | minor 8 | The scene panels: tool windows made for this scene, each a layout, its values and a script. | the same |
 | `chats` | when set |  | The AI conversations kept with the scene. Left out of a download or a published copy unless the author includes them. | the same |
 | `chatRefs` | when set |  | The pictures kept from those conversations. | the same |
 | `camera` | always (null when unset) |  | The opening view `{position, target}`: the start view set by the author, else where the camera was at the save. | own form: a snapshot keeps where the camera was, under the same key |

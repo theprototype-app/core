@@ -55,7 +55,9 @@ export const SESSION_FORMAT = 1;
 // "off": step U05 writes that out). An older reader takes `true` as on and anything else as off, as before.
 // 7 = a building block's collider is never told from its name (step U06 stamps `userData.colliderHint` on the
 // blocks of a file below 7). An older reader keeps reading the hint first, so it sees the same colliders.
-export const SESSION_FORMAT_MINOR = 7;
+// 67 S2: 8 = a file may carry `scenePanels` (the scene's own tool windows). An older reader ignores the field and
+// opens the scene without them.
+export const SESSION_FORMAT_MINOR = 8;
 
 /** `minor` of a step that decides from the payload's shape (see the header) */
 export const SHAPE = 'shape';

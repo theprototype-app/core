@@ -101,7 +101,7 @@ h.run(async () => {
 		h.check(d > 0.1, `${label} W flew away (${d.toFixed(2)})`);
 		return { p0, p1: await camPos(page) };
 	};
-	if (!hasFocus) h.check(true, '§7 SKIP: this headless page reports no focus, the lock-loss cancel needs it (unit-tested)');
+	if (!hasFocus) h.evidenceOnly('§7 lock-loss Esc cancel: this headless page reports no focus, which the pointer-lock path needs (covered by the flyMode unit rows)');
 	else {
 		const a = await flyLocked('§7a');
 		await page.evaluate(() => /** @type {any} */ (window).__flyLoseLock(false));

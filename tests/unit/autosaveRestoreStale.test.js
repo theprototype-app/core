@@ -1,4 +1,4 @@
-// @ts-nocheck — scene fixtures built ad hoc (the checkJs rule for test fixtures)
+// @ts-nocheck: scene fixtures built ad hoc (the checkJs rule for test fixtures)
 // dataloss-restore: the session-restore copy must not LOOK current when it is older than the last
 // change (a write that timed out, a close mid-export). Each snapshot records the last change it
 // covers (`changedAt`); the boot compares that with the change stamp in localStorage.

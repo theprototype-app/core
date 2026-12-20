@@ -9,6 +9,7 @@
 	import { moduleObjectActions, objectActionsFor, runModuleCallback } from '$lib/moduleWorldItems.js';
 	import { sceneRevision } from '../../../stores/sceneStore';
 	import SliderRow from '../../ui/SliderRow.svelte';
+	import Checkbox from '../../ui/Checkbox.svelte';
 	import { moduleObjectControls, objectControlsFor } from '$lib/moduleWorldItems.js';
 	import {
 		moduleHandlesOn,
@@ -200,13 +201,11 @@
 							/>
 						{:else}
 							<label class="flex items-center gap-1 text-xs" title={r.tooltip || r.label}>
-								<input
-									type="checkbox"
-									class="tp-check"
+								<Checkbox
 									checked={!!r.value}
 									disabled={off}
 									data-control-key={r.key}
-									onchange={(e) => setControl(c.entry, r, e.currentTarget.checked)}
+									onchange={(v) => setControl(c.entry, r, v)}
 								/>
 								{r.label}
 							</label>

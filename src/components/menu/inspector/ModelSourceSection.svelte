@@ -10,7 +10,15 @@
 	import { sceneRevision } from '../../../stores/sceneStore';
 	import SliderRow from '../../ui/SliderRow.svelte';
 	import { moduleObjectControls, objectControlsFor } from '$lib/moduleWorldItems.js';
-	import { moduleHandlesOn, startModuleHandles, stopModuleHandles } from '$lib/moduleHandles.js';
+	import {
+		moduleHandlesOn,
+		startModuleHandles,
+		stopModuleHandles,
+		controlsBlocked,
+		commitModuleControl
+	} from '$lib/moduleHandles.js';
+	import { simulating } from '$lib/physics';
+	import { lockedObjects } from '../../../stores/sceneStore';
 	import { onDestroy } from 'svelte';
 
 	/** @type {{ object: any, locked?: boolean }} */
@@ -50,23 +58,56 @@
 		pendingCommit = null;
 		run?.();
 	};
-	/** @param {any} entry @param {string} key @param {any} value @param {boolean} [rest] */
-	function setControl(entry, key, value, rest = false) {
-		if (locked) return; // a viewer (or a locked object) changes nothing, not even locally
+	// a viewer, another person's hold or a running simulation: the module's controls change nothing
+	const blocked = $derived.by(() => {
+		void $sceneRevision;
+		void $lockedObjects;
+		void $simulating;
+		return controlsBlocked(object);
+	});
+	const off = $derived(locked || !!blocked);
+	/** @type {{key: string, start: any} | null} */ let pendingStart = null;
+	/** @param {any} entry @param {string} uuid @param {string} key @param {any} value @param {any} start @param {string} label */
+	const commitNow = (entry, uuid, key, value, start, label) => {
+		const why = controlsBlocked(object?.uuid === uuid ? object : null);
+		const undo = () => entry.preview?.(uuid, key, start);
+		if (why) {
+			try {
+				undo();
+			} catch {
+				/* the module's preview */
+			}
+			return;
+		}
+		void commitModuleControl(uuid, label, () => entry.commit(uuid, key, value), start === undefined ? undefined : undo);
+	};
+	/** @param {any} entry @param {any} row @param {any} value @param {boolean} [rest] */
+	function setControl(entry, row, value, rest = false) {
+		if (off) return; // a viewer (or a locked object) changes nothing, not even locally
 		const uuid = object.uuid;
+		const key = row.key;
 		if (rest) {
 			try {
 				entry.preview?.(uuid, key, value);
 			} catch (e) {
 				console.warn('[module] control preview failed', e);
 			}
+			/** @type {any} */ let start = row.value;
+			if (pendingStart && pendingStart.key === key) start = pendingStart.start;
+			else {
+				flush(); // another slider's waiting commit goes first
+				pendingStart = { key, start };
+			}
 			if (pendingCommit && commitTimer) clearTimeout(commitTimer);
-			pendingCommit = () => runModuleCallback(entry.label, () => entry.commit(uuid, key, value));
+			pendingCommit = () => {
+				pendingStart = null;
+				commitNow(entry, uuid, key, value, start, row.label);
+			};
 			commitTimer = setTimeout(flush, 450);
 			return;
 		}
 		flush();
-		runModuleCallback(entry.label, () => entry.commit(uuid, key, value));
+		commitNow(entry, uuid, key, value, undefined, row.label);
 	}
 	// the handles belong to one object: another selection (or closing the Inspector) hides them
 	$effect(() => {
@@ -104,12 +145,15 @@
 				size="sm"
 				variant="outline"
 				icon={a.icon || 'box'}
-				disabled={locked}
+				disabled={off}
 				title={a.tooltip || a.label}
 				onclick={() => runModuleCallback(a.label, a.open, object.uuid)}>{a.label}</UiButton
 			>
 		{/each}
 	</div>
+	{#if controls.length && blocked}
+		<p id="model-controls-blocked" class="mt-1 text-xs text-text-muted">Not editable now: {blocked}.</p>
+	{/if}
 	{#each controls as c (c.entry.key)}
 		<div class="model-module-controls mt-1" data-module-controls={c.entry.key}>
 			{#if c.handles.length}
@@ -118,7 +162,7 @@
 					size="sm"
 					variant={$moduleHandlesOn === object.uuid ? 'primary' : 'outline'}
 					icon="move"
-					disabled={locked}
+					disabled={off}
 					title="Show drag handles on the object in the viewport: drag one to change its number (Esc puts it back)"
 					onclick={() => ($moduleHandlesOn === object.uuid ? stopModuleHandles() : startModuleHandles(object.uuid))}
 					>{$moduleHandlesOn === object.uuid ? 'Hide handles' : 'Handles'}</UiButton
@@ -134,11 +178,11 @@
 									size="sm"
 									variant="ghost"
 									icon={r.icon || undefined}
-									disabled={locked}
+									disabled={off}
 									title={r.tooltip || r.label}
 									aria-label={r.label}
 									data-control-key={r.key}
-									onclick={() => setControl(c.entry, r.key, true)}>{r.icon ? '' : r.label}</UiButton
+									onclick={() => setControl(c.entry, r, true)}>{r.icon ? '' : r.label}</UiButton
 								>
 							{/each}
 						</div>
@@ -152,7 +196,7 @@
 								max={r.max}
 								step={r.step}
 								id={'model-control-' + r.key.replace(/[^a-z0-9-]/gi, '-')}
-								onchange={(v) => !locked && setControl(c.entry, r.key, v, true)}
+								onchange={(v) => !off && setControl(c.entry, r, v, true)}
 							/>
 						{:else}
 							<label class="flex items-center gap-1 text-xs" title={r.tooltip || r.label}>
@@ -160,9 +204,9 @@
 									type="checkbox"
 									class="tp-check"
 									checked={!!r.value}
-									disabled={locked}
+									disabled={off}
 									data-control-key={r.key}
-									onchange={(e) => setControl(c.entry, r.key, e.currentTarget.checked)}
+									onchange={(e) => setControl(c.entry, r, e.currentTarget.checked)}
 								/>
 								{r.label}
 							</label>

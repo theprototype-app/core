@@ -14,7 +14,76 @@ import {
 	objectsGroup,
 	selectedObjects
 } from '../stores/sceneStore';
-import { moduleObjectControls, objectControlsFor } from './moduleWorldItems.js';
+import {
+	moduleObjectControls,
+	objectControlsFor,
+	allowRebuildLoss,
+	takeRebuildLoss,
+	REBUILD_LOSES
+} from './moduleWorldItems.js';
+import { lockedObjects } from '../stores/sceneStore';
+import { peers, showToast } from '../stores/appStore';
+import { simulating } from './physics';
+import { canEditObject } from './objectPermissions';
+import { showConfirm } from './confirmDialog';
+
+/**
+ * Why this person may not change `object` through a module's controls right now, or '' (they may):
+ * a viewer, another person holds it, or the simulation runs. Read again at every commit.
+ * @param {any} object
+ */
+export function controlsBlocked(object) {
+	if (!object) return 'that object is no longer in the scene';
+	if (!canEditObject(object)) return 'you can only view this scene';
+	/** @type {any} */ const peer = get(peers);
+	const me = peer?.peer?.id;
+	const lock = (get(lockedObjects) ?? []).find((/** @type {any} */ l) => l[1] === object.uuid);
+	if (lock && lock[0] !== me) return 'another person is editing it';
+	if (get(simulating)) return 'stop the simulation first';
+	return '';
+}
+
+/**
+ * Run a module control's commit for `uuid`. When the rebuild would replace hand work (hand-edited mesh,
+ * objects parented under it) the person is asked ONCE; yes = the same commit again with a one-time pass.
+ * Any other failure: `undo()` puts the local preview back and a toast says why.
+ * @param {string} uuid @param {string} label @param {() => any} commit @param {() => void} [undo]
+ */
+export async function commitModuleControl(uuid, label, commit, undo) {
+	const failed = (/** @type {any} */ e) => {
+		try {
+			undo?.();
+		} catch {
+			/* the module's preview */
+		}
+		const why = String(e?.message ?? e ?? '').replace(/^replaceModel:\s*/, '').slice(0, 200);
+		showToast((label ? label + ': ' : '') + 'not changed' + (why ? ' (' + why + ')' : '') + '.');
+		console.warn('[module] control commit failed', e);
+	};
+	try {
+		await commit();
+	} catch (/** @type {any} */ e) {
+		if (e?.code !== REBUILD_LOSES) return failed(e);
+		const yes = await showConfirm({
+			title: 'Rebuild this part?',
+			message:
+				'Rebuilding replaces this part\'s mesh, and ' +
+				String(e.message ?? '').replace(/^replaceModel:\s*not rebuilt:\s*/, '') +
+				'. Ctrl+Z brings it back.',
+			confirmLabel: 'Rebuild',
+			cancelLabel: 'Keep my edits'
+		});
+		if (!yes) return failed(new Error('kept your edits'));
+		allowRebuildLoss(uuid);
+		try {
+			await commit();
+		} catch (e2) {
+			failed(e2);
+		} finally {
+			takeRebuildLoss(uuid);
+		}
+	}
+}
 
 /** uuid whose handles are shown, or null (drives the Inspector toggle) */
 export const moduleHandlesOn = writable(/** @type {string | null} */ (null));
@@ -161,7 +230,7 @@ export function startModuleHandles(uuid) {
 	};
 	/** @param {PointerEvent} e */
 	const onDown = (e) => {
-		if (e.button !== 0 || e.target !== canvas || drag) return;
+		if (e.button !== 0 || e.target !== canvas || drag || controlsBlocked(objectOf())) return;
 		const rr = rayOf(e);
 		if (!rr) return;
 		let best = null;
@@ -229,12 +298,21 @@ export function startModuleHandles(uuid) {
 		e.preventDefault();
 		e.stopImmediatePropagation();
 		if (e.type === 'pointercancel' || !isSelected()) return revert();
+		const blocked = controlsBlocked(objectOf());
+		if (blocked) {
+			revert();
+			showToast('Not changed: ' + blocked + '.');
+			return;
+		}
 		const { dot, value, start } = drag;
 		drag = null;
 		if (value === start) return;
-		Promise.resolve()
-			.then(() => dot.entry.commit(uuid, dot.h.key, value))
-			.catch((err) => console.warn('[module] handle commit failed', err));
+		void commitModuleControl(
+			uuid,
+			dot.h.label || '',
+			() => dot.entry.commit(uuid, dot.h.key, value),
+			() => dot.entry.preview?.(uuid, dot.h.key, start)
+		);
 	};
 	/** @param {KeyboardEvent} e */
 	const onKey = (e) => {

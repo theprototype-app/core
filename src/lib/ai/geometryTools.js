@@ -21,7 +21,7 @@ import { checksFor } from './loftTools.js'; // 108 M3: the result in words
 import { parentTarget } from './parentTarget.js';
 import { refProblem } from './objectRefScene.js';
 import { get } from 'svelte/store';
-import { moduleRecipeMakers, recipeMakerFor } from '../moduleWorldItems.js'; // parametric-part-12
+import { moduleRecipeMakers, recipeMakerFor, allowRebuildLoss, takeRebuildLoss, REBUILD_LOSES } from '../moduleWorldItems.js'; // parametric-part-12
 import { aiAutoUnwrap, readAutoUnwrapOff } from './providers.js'; // fw-mesh-features stage 4: auto unwrap of created meshes
 import * as THREE from 'three';
 import { objectsGroup, pokeScene, isLocked, isVRMode, globalRenderer, TControls, marqueeRect } from '../../stores/sceneStore.js';
@@ -260,10 +260,16 @@ async function recipeEdit(uuid, moduleId, u) {
 	if (!maker) return { uuid, error: 'made by the ' + moduleLine(moduleId, 40) + ' module, which is not on here: ' + NO_MAKER };
 	if (u.parametric !== undefined && u.parametric !== 'convert' && u.parametric !== 'restore') return { uuid, error: 'parametric: "convert" or "restore"' };
 	if (u.recipe !== undefined && typeof u.recipe !== 'string') return { uuid, error: 'recipe: a string' };
+	// a rebuild replaces hand work (an edited mesh, objects parented under the part) only with force: true
+	if (u.force === true) allowRebuildLoss(uuid);
 	try {
 		return makerAnswer(await maker.edit(uuid, { ...(u.recipe !== undefined ? { recipe: u.recipe.slice(0, 4000) } : {}), ...(u.parametric ? { parametric: u.parametric } : {}) }), moduleId, uuid);
 	} catch (e) {
+		if (/** @type {any} */ (e)?.code === REBUILD_LOSES)
+			return { uuid, error: 'not changed: ' + moduleLine(String(/** @type {any} */ (e).message).replace(/^replaceModel:\s*not rebuilt:\s*/, ''), 200) + '. Pass force: true to rebuild anyway (one undo step)', handEdited: true };
 		return { uuid, error: moduleLine(/** @type {any} */ (e)?.message ?? e, 300), module: moduleLine(moduleId, 40), note: PART_TEXT_NOTE };
+	} finally {
+		takeRebuildLoss(uuid);
 	}
 }
 

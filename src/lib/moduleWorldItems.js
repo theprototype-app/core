@@ -246,3 +246,54 @@ export function objectControlsFor(list, uuid) {
 	}
 	return out;
 }
+
+// A module's rebuild (api.replaceModel) replaces the whole mesh under the object: hand edits to it
+// (Edit Mesh, sculpt, edit_mesh) and objects a person parented under it would go with it. The rebuild
+// refuses then unless the person or the AI asked for it once (set_geometry {recipe, force: true}).
+
+/** the error code of a rebuild that would replace hand work (modelReplace throws it; the UI asks once) */
+export const REBUILD_LOSES = 'rebuild-loses-work';
+
+/** a mesh under `object` (itself included) was edited by hand @param {any} object */
+export function handEditedUnder(object) {
+	let hit = false;
+	object?.traverse?.((/** @type {any} */ o) => {
+		if (o.userData?.vertexEdited || o.userData?.faceEdited || o.geometry?.userData?.__topo) hit = true;
+	});
+	return hit;
+}
+
+/** @type {Map<string, number>} uuid -> until (ms): one rebuild may replace hand work */
+const lossPasses = new Map();
+/** allow ONE rebuild of `uuid` to replace hand work (within 30 s) @param {string} uuid */
+export function allowRebuildLoss(uuid) {
+	lossPasses.set(uuid, Date.now() + 30000);
+}
+/** take the pass for `uuid` (true once) @param {string} uuid */
+export function takeRebuildLoss(uuid) {
+	const until = lossPasses.get(uuid);
+	lossPasses.delete(uuid);
+	return !!until && until >= Date.now();
+}
+
+/**
+ * What a rebuild of `current` into `root` would throw away, in words, or '' (nothing): hand edits to a
+ * mesh under it, or objects under it the new model does not have (a person parented them there).
+ * @param {any} current @param {any} root
+ */
+export function rebuildLoses(current, root) {
+	if (handEditedUnder(current)) return 'its mesh was edited by hand (Edit Mesh or sculpt)';
+	/** @type {Map<string, number>} */
+	const names = new Map();
+	root.traverse((/** @type {any} */ o) => o !== root && names.set(o.name, (names.get(o.name) ?? 0) + 1));
+	/** @type {string[]} */
+	const gone = [];
+	for (const child of current.children) {
+		child.traverse((/** @type {any} */ o) => {
+			const n = names.get(o.name) ?? 0;
+			if (n > 0) names.set(o.name, n - 1);
+			else if (!o.parent || o.parent === current || !gone.includes(o.parent.name)) gone.push(o.name || 'an object');
+		});
+	}
+	return gone.length ? 'it holds ' + gone.slice(0, 3).map((n) => '"' + String(n).slice(0, 40) + '"').join(', ') + (gone.length > 3 ? ' and more' : '') + ' that a rebuild would remove' : '';
+}

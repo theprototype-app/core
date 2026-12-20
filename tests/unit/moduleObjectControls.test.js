@@ -1,6 +1,7 @@
 // 99-sculpt: a module's object controls (api.registerObjectControls): rows and handles core shows in
 // Inspector > Model and the viewport, cleaned and capped; the handle drag maths (moduleHandles.js).
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
+import * as THREE from 'three';
 import { get } from 'svelte/store';
 import {
 	moduleObjectControls,
@@ -11,7 +12,20 @@ import {
 	MAX_CONTROL_ROWS,
 	MAX_CONTROL_HANDLES
 } from '../../src/lib/moduleWorldItems.js';
-import { handleValue, axisParam } from '../../src/lib/moduleHandles.js';
+import { handleValue, axisParam, commitModuleControl } from '../../src/lib/moduleHandles.js';
+import { handEditedUnder, allowRebuildLoss, takeRebuildLoss, REBUILD_LOSES, rebuildLoses } from '../../src/lib/moduleWorldItems.js';
+
+
+vi.mock('../../src/lib/physics', async () => ({ simulating: (await import('svelte/store')).writable(false) }));
+vi.mock('../../src/lib/objectPermissions', () => ({ canEditObject: () => true }));
+const confirmAnswer = vi.hoisted(() => ({ value: true, asked: 0 }));
+vi.mock('../../src/lib/confirmDialog', async (orig) => ({
+	...(/** @type {any} */ (await orig())),
+	showConfirm: async () => {
+		confirmAnswer.asked++;
+		return confirmAnswer.value;
+	}
+}));
 
 const entry = (/** @type {any} */ over = {}) => ({
 	key: 'm:c',
@@ -125,5 +139,75 @@ describe('handle drag maths', () => {
 		expect(axisParam([0, 0, 0], [1, 0, 0], [-0.3, 2, 2], r)).toBeCloseTo(-0.3, 9);
 		// parallel: no answer
 		expect(axisParam([0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 0, 0])).toBeNull();
+	});
+});
+
+describe('a rebuild never drops hand work silently', () => {
+	const part = (/** @type {string[]} */ names) => {
+		const g = new THREE.Group();
+		for (const n of names) {
+			const m = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+			m.name = n;
+			g.add(m);
+		}
+		return g;
+	};
+	test('same parts, no hand edit: nothing lost', () => {
+		expect(rebuildLoses(part(['mesh']), part(['mesh']))).toBe('');
+	});
+	test('a hand-edited mesh under the part is lost work', () => {
+		const p = part(['mesh']);
+		p.children[0].userData.vertexEdited = true;
+		expect(handEditedUnder(p)).toBe(true);
+		expect(rebuildLoses(p, part(['mesh']))).toMatch(/edited by hand/);
+	});
+	test('an object parented under the part is lost work, named', () => {
+		const p = part(['mesh']);
+		const lamp = new THREE.Object3D();
+		lamp.name = 'Lamp';
+		lamp.add(Object.assign(new THREE.Object3D(), { name: 'bulb' }));
+		p.add(lamp);
+		const why = rebuildLoses(p, part(['mesh']));
+		expect(why).toMatch(/"Lamp"/);
+		expect(why).not.toMatch(/bulb/);
+	});
+	test('the pass is one-shot', () => {
+		allowRebuildLoss('u1');
+		expect(takeRebuildLoss('u1')).toBe(true);
+		expect(takeRebuildLoss('u1')).toBe(false);
+	});
+	test('commit: refused for lost work, asked once, retried with the pass', async () => {
+		confirmAnswer.value = true;
+		confirmAnswer.asked = 0;
+		let calls = 0;
+		/** @type {boolean[]} */ const passes = [];
+		const commit = async () => {
+			calls++;
+			const pass = takeRebuildLoss('u2');
+			passes.push(pass);
+			if (!pass) throw Object.assign(new Error('replaceModel: not rebuilt: x'), { code: REBUILD_LOSES });
+		};
+		await commitModuleControl('u2', 'Width', commit, () => {});
+		expect(confirmAnswer.asked).toBe(1);
+		expect(passes).toEqual([false, true]);
+		expect(calls).toBe(2);
+	});
+	test('commit: a no puts the preview back, no second commit; any other failure too', async () => {
+		confirmAnswer.value = false;
+		confirmAnswer.asked = 0;
+		let undone = 0;
+		let calls = 0;
+		const lossy = async () => {
+			calls++;
+			throw Object.assign(new Error('replaceModel: not rebuilt: x'), { code: REBUILD_LOSES });
+		};
+		await commitModuleControl('u3', 'Width', lossy, () => undone++);
+		expect([calls, undone, confirmAnswer.asked]).toEqual([1, 1, 1]);
+		await commitModuleControl('u3', 'Width', async () => {
+			throw new Error('replaceModel: another person is editing that object');
+		}, () => undone++);
+		expect(undone).toBe(2);
+		expect(confirmAnswer.asked).toBe(1);
+		expect(takeRebuildLoss('u3')).toBe(false);
 	});
 });

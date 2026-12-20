@@ -30,6 +30,7 @@ import { APP_VERSION } from './version';
 import { sanityIssues, fixMatrix } from './modelSanity';
 import { showChoiceEx } from './confirmDialog';
 import { canEditObject, warnViewerReadOnly } from './objectPermissions';
+import { rebuildLoses, takeRebuildLoss, REBUILD_LOSES } from './moduleWorldItems.js';
 
 // 59 T1 — REPLACE MODEL FROM A FILE: only the model bytes change.
 //
@@ -615,6 +616,12 @@ export function replaceModuleModel(moduleId, uuid, parsed, opts = {}) {
 		const wrap = new THREE.Group();
 		wrap.add(root);
 		root = wrap;
+	}
+	const lost = rebuildLoses(current, root);
+	if (lost && !takeRebuildLoss(uuid)) {
+		const err = /** @type {any} */ (new Error('replaceModel: not rebuilt: ' + lost));
+		err.code = REBUILD_LOSES;
+		throw err;
 	}
 	keepChildIdentity(current, root);
 	carryMaterialOverrides(current, root);

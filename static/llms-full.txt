@@ -1572,7 +1572,10 @@ api.modelData(uuid);  // your own data (a copy), or null for an object you did n
 ```
 
 `replaceModel` refuses an object another module stamped, one a peer is holding, and any object while a
-simulation runs; `history: false` skips the undo entry (when your own step already holds one). A model
+simulation runs. It also refuses a rebuild that would throw away hand work (a mesh under the object edited
+by hand, or objects a person parented under it; the error's `code` is `'rebuild-loses-work'`): from your
+object controls the person is asked once and your `commit` runs again; the AI passes `force: true`.
+`history: false` skips the undo entry (when your own step already holds one). A model
 file never brings a stamp: a Replace from a file and a dropped or imported model file drop it (an object
 you placed and someone round-trips through Blender comes back as a plain model). A peer without your
 module sees the latest mesh as a plain model.
@@ -1595,7 +1598,9 @@ section (2.5): `rows(uuid)` returns `[{key, kind: 'range' | 'toggle' | 'button',
 step?, value?, icon?, tooltip?}]` (read on every render, at most 64; rows with the same `group` sit in
 one card). While a slider or handle moves, `preview(uuid, key, value)` runs: show the change on this
 device only. When it rests or is released, `commit(uuid, key, value)` runs once: make your one
-replicated, undoable write there (for example `api.replaceModel`). A button commits `true`.
+replicated, undoable write there (for example `api.replaceModel`); let its error reach core (throw it):
+core then puts your preview back with the start value and says why. A button commits `true`. Controls
+are off for a viewer, while another person holds the object and while the simulation runs.
 `handles(uuid)` returns viewport drag points for range rows, `[{key, origin: [x, y, z], dir: [x, y, z],
 perUnit?}]` in the object's local space (at most 16): a Handles button shows them, dragging one along
 `dir` changes that row's value by `perUnit` per local unit, Esc puts it back.

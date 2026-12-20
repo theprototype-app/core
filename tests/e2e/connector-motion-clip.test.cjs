@@ -7,7 +7,7 @@
 //   4. a pose call on the motion clip and a motion call on the pose clip are refused with the reason;
 //   5. Claude's own undo takes back one call on both tabs.
 // Counterfactual: before this card, action "motion" answers "action: parts ..., pose, joints, ..." and nothing moves.
-// Run: APP_URL='https://localhost:7920/' node tests/e2e/connector-motion-clip.test.cjs
+// Run: APP_URL='https://localhost:7920/' node tests/e2e/connector-motion-clip.test.cjs   (MOTION_ONE_TAB=1: tab A only)
 const h = require('./helpers.cjs');
 const { installProvider, fakeRelay, connectorPhase } = require('./connectorFake.cjs');
 const { mixamoGlb } = require('./characterFixtures.cjs');
@@ -84,9 +84,11 @@ h.run(async () => {
 	await installProvider(A.page);
 	await A.page.locator('#connect-claude-switch').click();
 	await h.eventually(() => connectorPhase(A), (p) => p === 'connected', 'A connected', 30000);
-	const B = await h.setupPage(browser, 'B');
-	await h.connect(B, A);
-	const peers = [[A.page, 'A'], [B.page, 'B']];
+	// MOTION_ONE_TAB=1: a host without the two-peer hosts mapping (the Mac) runs tab A only
+	const B = process.env.MOTION_ONE_TAB === '1' ? null : await h.setupPage(browser, 'B');
+	if (B) await h.connect(B, A);
+	else h.sectionNotRun('the tab B rows', 'dev', 'MOTION_ONE_TAB=1 (no two-peer hosts mapping here)');
+	const peers = [[A.page, 'A'], ...(B ? [[B.page, 'B']] : [])];
 
 	let seq = 0;
 	const ex = async (tool, args = {}, scope = 'edit') => {

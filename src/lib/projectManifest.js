@@ -1367,7 +1367,7 @@ export function outboundManifest(doc) {
 		const { renames: _dropped, ...rest } = scoped;
 		return rest;
 	};
-	// the host — and a solo user, who is one — publishes its project whole; under "This project" that is the
+	// the host (and a solo user, who is one) publishes its project whole; under "This project" that is the
 	// session project's scenes only (names and version hashes of the device's other scenes never leave it)
 	if (get(sessionHost) === null) {
 		/** @type {ReturnType<NonNullable<typeof projectScenesProbe>>} */

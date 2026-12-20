@@ -1258,7 +1258,7 @@ export function registerTravelCarry(carry) {
  * the load. `gameStateRestore` stamps a fresh changedAt on purpose — each peer stamps
  * its own, the content is identical, and latest-wins converges.
  * @param {string} hash @param {string} [name] display name for the toast/store
- * @param {{private?: boolean, askModules?: boolean, freshGame?: boolean, node?: boolean}} [opts] `node`: a Travel node asked (travelFromNode). R22 round 35: open it PRIVATELY — no C4 consent, no
+ * @param {{private?: boolean, askModules?: boolean, freshGame?: boolean, node?: boolean}} [opts] `node`: a Travel node asked (travelFromNode). R22 round 35: open it PRIVATELY: no C4 consent, no
  *   "save into project" nag, no arrival re-sync, and the record carries the flag that
  *   isolates it. Absent means today's behaviour byte for byte, which is what keeps the
  *   travel NODE and every other caller untouched.

@@ -8,8 +8,9 @@ import { flowGraphs, SCENE_GRAPH } from '../../src/stores/flowStore.js';
 import { peers } from '../../src/stores/appStore.js';
 import { sendNodes, shareNodeLibrary } from '../../src/lib/nodesHandler.js';
 import { setPrivateSceneProbe } from '../../src/lib/privateHold.js';
+import { handshakeSource } from './helpers/wireSource.js';
 
-const peerSrc = readFileSync(new URL('../../src/lib/peerHandler.svelte.js', import.meta.url), 'utf8');
+const peerSrc = handshakeSource(); // NET-14: the join handshake is wire/handshake.js
 
 /** @type {string | null} */
 let privateScene = null;

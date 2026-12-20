@@ -64,6 +64,7 @@ describe('mergeChat', () => {
 // 113-consent (fable-read-193): the `agent` mark of a Chat line is free text from the sending peer
 import { cleanAgentMark, receivedChatAuthor, chatAuthorName, AGENT_MARK_MAX } from '../../src/lib/chatTokens.js';
 import { readFileSync } from 'node:fs';
+import { wireSource } from './helpers/wireSource.js';
 
 describe('a Chat line\'s agent mark (fable-read-193)', () => {
 	it('is one plain short line: control and direction characters out, empty = no mark', () => {
@@ -99,8 +100,8 @@ describe('a Chat line\'s agent mark (fable-read-193)', () => {
 	});
 	it('the receive path, the store and the Chat tab use them', () => {
 		const src = (/** @type {string} */ p) => readFileSync(new URL('../../' + p, import.meta.url), 'utf8');
-		expect(src('src/lib/peerHandler.svelte.js')).toMatch(/const \{ sender, agent \} = receivedChatAuthor\(conn\.peer, data\);/);
-		expect(src('src/lib/peerHandler.svelte.js')).not.toMatch(/type: 'received', sender: data\.sender/);
+		expect(wireSource()).toMatch(/const \{ sender, agent \} = receivedChatAuthor\(conn\.peer, data\);/);
+		expect(wireSource()).not.toMatch(/type: 'received', sender: data\.sender/);
 		expect(src('src/stores/appStore.js').match(/cleanAgentMark\(/g)?.length).toBeGreaterThanOrEqual(3);
 		expect(src('src/components/menu/chat/ChatSession.svelte')).toMatch(/chatAuthorName\(\{ agent: m\.agent/);
 	});

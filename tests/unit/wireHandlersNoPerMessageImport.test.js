@@ -1,10 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { wireSource } from './helpers/wireSource.js';
 
 // meshpaint-lazyonce: a dynamic import(...).then per wire message costs 1+ s on a busy page even when the module is
 // already loaded (uv-peer-latency, #941). A message kind loads its module through lazyOnce (kept, called in the same task).
 // The only import(...).then left in peerHandler belong to connection lifecycle or one-off events, listed here BY MODULE.
-const src = readFileSync(new URL('../../src/lib/peerHandler.svelte.js', import.meta.url), 'utf8');
+const src = wireSource();
 
 /** modules that may still be loaded with import(...).then: not once per wire message (open / close / a one-off) */
 const RARE = [
@@ -17,7 +18,7 @@ const RARE = [
 
 describe('wire handlers do not import() per message', () => {
 	const lines = src.split('\n');
-	const hits = lines.map((l, i) => ({ l, n: i + 1 })).filter(({ l }) => /\bimport\(/.test(l) && !/^\s*\/\//.test(l));
+	const hits = lines.map((l, i) => ({ l, n: i + 1 })).filter(({ l }) => /\bimport\(/.test(l) && !/^\s*(\/\/|\/?\*)/.test(l)); // not a comment (a JSDoc type import is not a load)
 	it('every import() in peerHandler is a lazyOnce loader or on the rare list', () => {
 		const bad = hits.filter(({ l }) => !/lazyOnce\(/.test(l) && !RARE.some((r) => l.includes(r)));
 		expect(bad.map(({ n, l }) => n + ': ' + l.trim())).toEqual([]);

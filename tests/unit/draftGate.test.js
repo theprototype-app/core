@@ -130,8 +130,8 @@ describe('the gate sits on both send paths', () => {
 		expect(gate).toBeLessThan(body.indexOf('holdForWireBatch('));
 		expect(gate).toBeLessThan(body.indexOf('fastLinks.trySend('));
 	});
-	it('every connection gets the gated send in handleData (the one function every conn passes)', () => {
-		const fn = peerSrc.slice(peerSrc.indexOf('function handleData(conn) {'));
+	it('every connection gets the gated send in wireData (the one function every conn passes)', () => {
+		const fn = peerSrc.slice(peerSrc.indexOf('\twireData(conn) {'));
 		expect(fn.slice(0, 2000)).toMatch(/conn\.send = [\s\S]*gateDraftsOutbound\(data\)/);
 	});
 });

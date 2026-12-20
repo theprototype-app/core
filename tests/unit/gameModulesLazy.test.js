@@ -29,7 +29,7 @@ describe('game modules load with their scene', () => {
 		}
 	});
 	test('no boot-path file imports games.js statically', () => {
-		for (const f of ['src/lib/gameModules.js', 'src/lib/sessions.js', 'src/lib/sessionFormat.js', 'src/lib/sessionZip.js', 'src/lib/sessionApply.js', 'src/lib/sessionHandshake.js', 'src/lib/moduleRequirements.js', 'src/lib/peerHandler.svelte.js']) {
+		for (const f of ['src/lib/gameModules.js', 'src/lib/sessions.js', 'src/lib/sessionFormat.js', 'src/lib/sessionZip.js', 'src/lib/sessionApply.js', 'src/lib/sessionHandshake.js', 'src/lib/moduleRequirements.js', 'src/lib/peerHandler.svelte.js', 'src/lib/wire/receive.js', 'src/lib/wire/apply.js', 'src/lib/wire/handshake.js']) {
 			expect(readFileSync(f, 'utf8')).not.toMatch(/^import .*modules\/games\.js/m);
 		}
 	});

@@ -84,7 +84,7 @@ const SITES = {
 	'src/lib/objectPermissions.js': { person: 1 },
 	'src/lib/onboarding/firstWin.js': { person: 1 },
 	'src/lib/peerApproval.js': { person: 3 },
-	'src/lib/peerHandler.svelte.js': { person: 5 },
+	'src/lib/peerHandler.svelte.js': { person: 3 },
 	'src/lib/peerModeration.js': { person: 2 },
 	'src/lib/peerRateGate.js': { person: 1 },
 	'src/lib/perf/beacon.js': { person: 1 },
@@ -114,6 +114,7 @@ const SITES = {
 	'src/lib/updateCheck.js': { person: 1 },
 	'src/lib/whatsNew.js': { person: 1 },
 	'src/lib/windows/panelHost.js': { person: 1 },
+	'src/lib/wire/admit.js': { person: 2 },
 	'src/stores/appStore.js': { forward: 2 }
 };
 

@@ -11,5 +11,7 @@ export const applySource = () => read('wire/apply.js');
 export const handshakeSource = () => read('wire/handshake.js');
 /** the receive pipeline: budget, shape, protocol gate, dispatch and its gates */
 export const receiveSource = () => read('wire/receive.js');
+/** the answer to an incoming dial: refusals, protocol check, proofs, approval card or admission */
+export const admitSource = () => read('wire/admit.js');
 /** every part, link layer first: for a lint that pins a string wherever the split put it */
-export const wireSource = () => [linkSource(), receiveSource(), applySource(), handshakeSource()].join('\n');
+export const wireSource = () => [linkSource(), admitSource(), receiveSource(), applySource(), handshakeSource()].join('\n');

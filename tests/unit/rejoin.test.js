@@ -83,8 +83,8 @@ describe('the wiring', () => {
 	it('the host re-admits only a returning dial that PROVED itself, never a removed peer', () => {
 		expect(peer).toMatch(/const reloading = data\.unload === true && self\.openedPeers\.has\(data\.peerId\)/);
 		// the secret is taken only by a dial that says it returns, and never for a removed peer
-		expect(peer).toMatch(/conn\?\.metadata\?\.rj === 1 && !get\(sessionHost\) && myKind\(\) !== 'agent' && !this\.removedPeers\.has\(conn\.peer\)/);
-		const removed = peer.indexOf('if (this.removedPeers.has(conn.peer)) {');
+		expect(peer).toMatch(/conn\?\.metadata\?\.rj === 1 && !get\(sessionHost\) && myKind\(\) !== 'agent' && !self\.removedPeers\.has\(conn\.peer\)/);
+		const removed = peer.indexOf('if (self.removedPeers.has(conn.peer)) {');
 		const readmit = peer.indexOf('const proven = /** @type {any} */ (conn).__rjOk;');
 		expect(removed).toBeGreaterThan(0);
 		expect(readmit).toBeGreaterThan(removed);

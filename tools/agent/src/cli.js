@@ -10,7 +10,7 @@
 import { parseLink, redactLink, redactText, checkOrigin, readLinkFile } from './link.js';
 import { BrowserEngine } from './browserEngine.js';
 
-const BOOLEAN = new Set(['no-watch', 'mcp', 'serve', 'static-tools', 'no-static-tools', 'repl', 'smoke', 'verbose', 'headed', 'insecure', 'no-install', 'help', 'version', 'share-imports']);
+const BOOLEAN = new Set(['no-watch', 'mcp', 'serve', 'static-tools', 'no-static-tools', 'repl', 'smoke', 'verbose', 'headed', 'insecure', 'no-install', 'help', 'version', 'share-imports', 'once']);
 const MODES = ['mcp', 'serve', 'repl', 'smoke'];
 /** flags that may be given more than once (their value is then an array) */
 const REPEATABLE = new Set(['allow-dir', 'allow-origin']);
@@ -121,7 +121,8 @@ function usage() {
 			'  theprototype-agent smoke <link>   scripted create/move/delete, no model',
 			'  theprototype-agent watch inbox    one JSON line per message waiting for the running bridge (wait_for_message takes it)',
 			'  theprototype-agent watch file <Library path>   one JSON line each time that file changes (files read has the text)',
-			'                                  for Claude Code\'s Monitor; --bridge <pid> when more than one bridge runs',
+			'                                  for Claude Code\'s Monitor; --bridge <pid> when more than one bridge runs;',
+			'                                  a watch goes on when the bridge starts again (--once: end when it stops)',
 			'',
 			'  <link>  https://theprototype.app/#F0FD3 (an &invite=… link joins without an Approve) or the bare id.',
 			'          Keep an invite link off the command line: TP_AGENT_LINK=<link>, or --link-file <file> (chmod 600)',
@@ -160,7 +161,7 @@ async function main() {
 	}
 	if (args._[0] === 'watch') {
 		const { runWatch } = await import('./watch.js');
-		return process.exit(await runWatch(args._.slice(1).map(String), { bridge: args.bridge }));
+		return process.exit(await runWatch(args._.slice(1).map(String), { bridge: args.bridge, once: !!args.once }));
 	}
 	const { mode, link } = modeAndLink(args);
 	if (!mode || args.help) {

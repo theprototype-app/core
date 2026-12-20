@@ -78,7 +78,7 @@ const bridges = listBridges(wdir);
 check('listBridges finds this bridge with its label and token', bridges.length === 1 && bridges[0].pid === process.pid && bridges[0].label === 'mcp' && bridges[0].token.length === 48);
 
 // before the page is ready: "watching", then "waiting"; once ready, events flow
-const a = cli(['inbox']);
+const a = cli(['inbox'], { waitMs: 1500, pollMs: 20 });
 await tick(60);
 check('a watcher hears "watching" then "waiting" before the agent page is up', a.lines[0]?.event === 'watching' && a.lines[0].what === 'inbox' && a.lines[0].bridge === process.pid && a.lines[1]?.event === 'waiting');
 engine = new FakeEngine();
@@ -97,7 +97,7 @@ await tick(20);
 check('a second rearm on the same page does not watch twice', engine.subs.size === 1);
 
 // file watch, and a refused one
-const f = cli(['file', 'Notes/voice-to-code.md']);
+const f = cli(['file', 'Notes/voice-to-code.md'], { once: true });
 await tick(60);
 engine.fire('file', { event: 'file', change: 'changed', path: 'Notes/voice-to-code.md', size: 12 });
 await tick(40);
@@ -127,12 +127,26 @@ check('a stale bridge file (its process gone) is removed', listBridges(wdir).len
 // the bridge stops: every watcher hears "closed" and exits 1, the page watches are released
 const before = engine.unwatched.length;
 await hub.close();
-const rcA = await a.done;
 const rcF = await f.done;
 await tick(20);
-check('bridge close: the watchers hear "closed" once and exit 1', rcA === 1 && rcF === 1 && a.lines.at(-1).event === 'closed' && a.lines.filter((l) => l.event === 'closed').length === 1);
-check('… their page watches are released', engine.unwatched.length - before === 2 && engine.subs.size === 0);
+check('bridge close with --once: the watcher hears "closed" once and exits 1', rcF === 1 && f.lines.at(-1).event === 'closed' && f.lines.filter((l) => l.event === 'closed').length === 1);
+check('… the page watches are released', engine.unwatched.length - before === 2 && engine.subs.size === 0);
 check('… and the bridge file is gone', !readdirSync(wdir).some((n) => n === process.pid + '.json'));
+// team demo G11: without --once the watch waits for the bridge to start again and goes on
+let aDone = null;
+a.done.then((rc) => (aDone = rc));
+await tick(60);
+check('bridge close: a plain watch hears "closed" and stays', aDone === null && a.lines.at(-1).event === 'closed');
+const hub2 = await startWatchHub({ engine: () => engine, dir: wdir, label: 'mcp' });
+await tick(200);
+const after = a.lines.slice(a.lines.findIndex((l) => l.event === 'closed') + 1).map((l) => l.event);
+check('the bridge starts again: "reconnected", then "watching" on the new bridge', after[0] === 'reconnected' && after[1] === 'watching' && engine.subs.size === 1);
+engine.fire('inbox', { ...msg, id: 'm3', text: 'after the restart' });
+await tick(40);
+check('… and messages arrive again', a.lines.some((l) => l.event === 'message' && l.id === 'm3'));
+await hub2.close();
+const rcA = await a.done;
+check('no bridge starts again in time: one last "closed" line and exit 1', rcA === 1 && a.lines.at(-1).event === 'closed' && /no bridge started again/.test(a.lines.at(-1).note));
 const none = cli(['inbox']);
 check('no bridge running: rc 2 and how to start one', (await none.done) === 2 && /no theprototype-agent bridge/.test(none.err()));
 

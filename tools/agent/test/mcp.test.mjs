@@ -449,6 +449,7 @@ await dead.shutdown();
 	check('midtask, in the session: not an error, joined, role kept', !r.isError && again.joined === true && again.session?.role === 'editor');
 	check('midtask, in the session: the note says already connected and what to call instead', /^already connected to this session: nothing changed/.test(again.note) && /Do not call connect again/.test(again.note) && /list_scene/.test(again.note) && /status/.test(again.note));
 	check('midtask: the guide is not sent again (the client holds it)', again.guide === undefined && waiting.guide === undefined);
+	check('team demo G8: the first connect and a repeated one in the session say to read the team note again; a waiting one does not', /read your team note again/.test(String(first.team)) && /read your team note again/.test(again.note) && /watch inbox/.test(again.note) && waiting.team === undefined && !/team note/.test(waiting.note));
 	check('midtask: same engine, one start, nothing closed, no scene call made by connect', es.length === 1 && starts === 1 && !es[0].closed && es[0].calls.length === before);
 	const next = await cM.callTool({ name: 'create_objects', arguments: { objects: [{ type: 'sphere' }] } });
 	check('midtask: the next scene call still runs', !next.isError && es[0].calls.filter((c) => c[0] === 'create_objects').length === 2);

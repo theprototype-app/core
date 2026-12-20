@@ -171,8 +171,8 @@ export function listBridges(dir = watchDir()) {
 
 /**
  * The CLI: `watch inbox` | `watch file <path>`, [--bridge <pid>]. Prints the bridge's lines; resolves the exit code
- * (0 never: it runs until the bridge stops (1) or a bad request (2)).
- * @param {string[]} words @param {{bridge?: any, dir?: string, out?: NodeJS.WritableStream, err?: NodeJS.WritableStream}} [o]
+ * (0 never: it runs until a bad request (2), or until the bridge stops and none starts again (1)).
+ * @param {string[]} words @param {{bridge?: any, once?: boolean, waitMs?: number, pollMs?: number, dir?: string, out?: NodeJS.WritableStream, err?: NodeJS.WritableStream}} [o]
  * @returns {Promise<number>}
  */
 export async function runWatch(words, o = {}) {
@@ -199,12 +199,55 @@ export async function runWatch(words, o = {}) {
 		);
 		return 2;
 	}
-	const b = pick[0];
+	let b = pick[0];
+	// team demo G11: the watch outlives a bridge restart. When the bridge stops, wait for the next one here (the only
+	// one running, else the only one with the same label) and subscribe again; `--once` keeps the old exit 1.
+	const again = o.once ? 0 : (o.waitMs ?? RESTART_WAIT_MS);
+	for (;;) {
+		const rc = await watchOne(b, what, file, out, err, again > 0);
+		if (rc !== -1) return rc;
+		const next = await nextBridge(o.dir, b, again, o.pollMs ?? 1000);
+		if (!next) {
+			out.write(JSON.stringify({ event: 'closed', note: 'no bridge started again', at: new Date().toISOString() }) + '\n');
+			return 1;
+		}
+		b = next;
+		out.write(JSON.stringify({ event: 'reconnected', bridge: b.pid, note: 'the bridge started again: this watch goes on. Read your team note again if you work in a team.', at: new Date().toISOString() }) + '\n');
+	}
+}
+
+/** how long a watch waits for a stopped bridge to start again */
+export const RESTART_WAIT_MS = 30 * 60 * 1000;
+
+/**
+ * The bridge to go on with after `old` stopped: polls the watch folder (bridge files only, no network).
+ * @param {string | undefined} dir @param {any} old @param {number} waitMs @param {number} pollMs
+ */
+async function nextBridge(dir, old, waitMs, pollMs) {
+	const end = Date.now() + waitMs;
+	for (;;) {
+		const all = listBridges(dir).filter((x) => x.socket !== old.socket || x.token !== old.token);
+		const same = all.filter((x) => x.label === old.label);
+		const hit = all.length === 1 ? all[0] : same.length === 1 ? same[0] : null;
+		if (hit) return hit;
+		if (Date.now() >= end) return null;
+		await new Promise((r) => setTimeout(r, Math.min(pollMs, Math.max(1, end - Date.now()))));
+	}
+}
+
+/**
+ * One subscription to one bridge. Resolves 2 (bad request), 1 (cannot reach / stopped), or -1 when the bridge
+ * stopped after it had answered and `again` asks to wait for the next one.
+ * @param {any} b @param {string} what @param {string} file @param {NodeJS.WritableStream} out @param {NodeJS.WritableStream} err @param {boolean} again
+ * @returns {Promise<number>}
+ */
+function watchOne(b, what, file, out, err, again) {
 	return new Promise((resolve) => {
 		const c = net.connect(b.socket);
 		let buf = '';
 		let bad = false;
 		let closed = false;
+		let heard = false;
 		c.setEncoding('utf8');
 		c.on('connect', () => c.write(JSON.stringify({ token: b.token, watch: what, ...(what === 'file' ? { path: file } : {}) }) + '\n'));
 		c.on('data', (/** @type {string} */ d) => {
@@ -213,6 +256,7 @@ export async function runWatch(words, o = {}) {
 			while ((i = buf.indexOf('\n')) >= 0) {
 				const line = buf.slice(0, i);
 				buf = buf.slice(i + 1);
+				heard = true;
 				if (/"event":"error"/.test(line)) bad = true;
 				if (/"event":"closed"/.test(line)) closed = true;
 				out.write(line + '\n');
@@ -224,7 +268,7 @@ export async function runWatch(words, o = {}) {
 		});
 		c.on('close', () => {
 			if (!bad && !closed) out.write(JSON.stringify({ event: 'closed', note: 'the bridge stopped', at: new Date().toISOString() }) + '\n');
-			resolve(bad ? 2 : 1);
+			resolve(bad ? 2 : again && heard ? -1 : 1);
 		});
 	});
 }

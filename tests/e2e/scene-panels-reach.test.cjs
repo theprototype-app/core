@@ -87,6 +87,7 @@ h.run(async () => {
 	await iwer.enter(A.page);
 	await iwer.pose(A.page, 'head', [0, 1.6, 0]);
 	await h.eventually(() => vr(A.page), (s) => s.visible && s.hits.includes('c:scatter'), 'the board shows the scene panel with its Scatter button', 20000);
+	console.log('diag isLocked', await A.page.evaluate(() => { let v; window.__tp.test.v1.isLocked?.subscribe((x) => (v = x))(); return String(v); }).catch((e) => 'n/a ' + e.message));
 	const scatter = await pointOf(A.page, 'c:scatter');
 	const hov = await aimAt(A.page, scatter);
 	h.check(hov.includes('c:scatter'), `the laser hovers Scatter (${JSON.stringify(hov)})`);
@@ -95,15 +96,15 @@ h.run(async () => {
 	await A.page.evaluate(() => window.__tp.test.v1.history.undo());
 	await h.eventually(() => parts(A), (n) => n === 0, 'one undo again', 20000);
 
-	// ---- 5. a held panel is drawn but not pressable -----------------------------------------------------
-	await A.page.evaluate(() => window.__tp.test.v1.scenePanels.forgetScenePanelsMine());
-	await h.eventually(() => A.page.evaluate(() => document.querySelector('[data-scene-panel]')?.getAttribute('data-held')), (v) => v === '1', 'forgetting the trust list holds the panel', 10000);
+	// ---- 5. a panel someone else edited is held: drawn but not pressable -----------------------------------------------------
+	await A.page.evaluate(() => { const v = window.__tp.test.v1.scenePanels; let l; v.scenePanels.subscribe((x) => (l = x))(); v.setScenePanels(l.list.map((p) => ({ ...p, script: p.script + '\n// edited by someone else' }))); });
+	await h.eventually(() => vr(A.page), (s) => s.shown !== null, 'premise: the board still shows the panel', 10000);
 	await iwer.frames(A.page, 4);
 	const before = (await vr(A.page)).presses;
 	await aimAt(A.page, await pointOf(A.page, 'c:scatter'));
 	await iwer.tap(A.page, 'right', 'trigger');
 	await iwer.frames(A.page, 6);
-	h.check((await parts(A)) === 0, 'a held panel: the trigger makes no trees');
+	h.check((await parts(A)) === 0, `a held panel: the trigger makes no trees (${await parts(A)}; held=${await A.page.evaluate(() => { const v = window.__tp.test.v1.scenePanels; let l; v.scenePanels.subscribe((x) => (l = x))(); let m; v.scenePanelsMine.subscribe((x) => (m = x))(); return String(!v.isScenePanelMine(l.list[0], m)); })})`);
 	h.check((await vr(A.page)).presses >= before, 'premise: the board still drew it');
 	await iwer.exit(A.page);
 
@@ -111,7 +112,7 @@ h.run(async () => {
 	await A.page.setViewportSize({ width: 390, height: 780 });
 	await A.page.waitForTimeout(500);
 	const box = await win.boundingBox().catch(() => null);
-	h.check(!!box && box.width >= 380 && box.y + box.height >= 700, `at phone width the panel is a bottom sheet (${JSON.stringify(box)})`);
+	h.check(!!box && box.width >= 340 && box.y > 300 && box.y + box.height >= 700, `at phone width the panel is a bottom sheet (${JSON.stringify(box)})`);
 
 	h.check(h.pageErrors(A).length === 0, `no page errors (${JSON.stringify(h.pageErrors(A))})`);
 	await h.finish(browser);

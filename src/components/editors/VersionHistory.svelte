@@ -15,7 +15,8 @@
 	import Icon from '../ui/Icon.svelte';
 	import { explorerItems, hiddenItems, deleteItem, itemBlob } from '$lib/explorer';
 	import { projectManifest, sceneOfHash, pinSceneVersion } from '$lib/projectManifest';
-	import { restoreSceneVersion, saveSceneVersion, currentLevel, levelSceneName } from '$lib/levels';
+	import { saveSceneVersion, currentLevel, levelSceneName } from '$lib/levels';
+	import { restoreVersionGuarded } from '$lib/sceneOpenGuard';
 	// 21-I5 REVISED: ONE sanitiser and ONE version-date stamp, shared with the Explorer's
 	// "Download all versions" archive so a single row and a bulk export name files alike.
 	import { fileNameBase, versionStamp } from '$lib/saveName';
@@ -136,7 +137,7 @@
 		if (!scene || busy) return;
 		busy = true;
 		try {
-			await restoreSceneVersion(scene, hash);
+			await restoreVersionGuarded(scene, hash);
 		} finally {
 			busy = false;
 		}

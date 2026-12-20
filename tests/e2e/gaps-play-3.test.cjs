@@ -78,18 +78,24 @@ h.run(async () => {
 			w.__gp3Stand = setInterval(put, 50);
 		}, at);
 	const unstand = () => E(() => clearInterval(/** @type {any} */ (window).__gp3Stand));
+	/** the Lid's turn away from its rest pose (radians, from quaternions) and its Euler, for the log */
 	const partRot = (/** @type {string} */ model, /** @type {string} */ part) =>
 		E(([m, p]) => {
+			const w = /** @type {any} */ (window);
 			/** @type {any} */
 			let g;
-			/** @type {any} */ (window).__tp.test.v1.objectsGroup.subscribe((/** @type {any} */ x) => (g = x))();
+			w.__tp.test.v1.objectsGroup.subscribe((/** @type {any} */ x) => (g = x))();
 			/** @type {any} */
 			let root = null;
 			g?.traverse((/** @type {any} */ o) => !root && o.uuid === m && (root = o));
 			/** @type {any} */
 			let node = null;
 			root?.traverse((/** @type {any} */ o) => !node && o !== root && o.name === p && (node = o));
-			return node ? Math.round(node.rotation.z * 1000) / 1000 : null;
+			if (!node) return null;
+			const q = node.quaternion;
+			w.__gp3Rest ??= q.clone();
+			const turn = 2 * Math.acos(Math.min(1, Math.abs(q.dot(w.__gp3Rest))));
+			return { turn: Math.round(turn * 1000) / 1000, euler: [node.rotation.x, node.rotation.y, node.rotation.z].map((v) => Math.round(v * 1000) / 1000) };
 		}, [model, part]);
 
 	try {
@@ -153,8 +159,7 @@ h.run(async () => {
 		const keep = await ask('update_flow_nodes', { graph: id.Switch, updates: [{ id: latchId.id, data: { perPlay: false } }] });
 		h.check(!keep.error, 'premise: the agent turns "reset each Play" off: ' + short(keep));
 		await h.eventually(async () => (await graph(id.Switch)).nodes.find((/** @type {any} */ n) => n.id === latchId.id)?.data?.perPlay, (v) => v === false, 'premise: perPlay false on the host', 15000);
-		await click(id.Switch);
-		await h.eventually(() => valueOf(latchId.id), (v) => v === true, 'premise: on again in Play 2', 10000);
+		await h.eventually(() => valueOf(latchId.id), (v) => v === true, '1. turning "reset each Play" off brings back the state kept from Play 1 (no click)', 10000);
 		await setPlay(null);
 		await wait(1500);
 		await setPlay(true);
@@ -204,18 +209,24 @@ h.run(async () => {
 		await stand([30, 0, 30]);
 		await setPlay(true);
 		await wait(2000);
-		h.check(Math.abs((await partRot(door.uuid, 'Lid')) ?? 9) < 0.05, '3. far away in Play: the door stays shut (not started on its own)');
+		const shut = await partRot(door.uuid, 'Lid');
+		h.check(shut?.turn === 0, '3. far away in Play: the door stays shut (not started on its own): ' + short(shut));
 		await stand([14, 0, 15]);
-		await h.eventually(() => partRot(door.uuid, 'Lid'), (r) => r !== null && Math.abs(r - Math.PI / 2) < 0.08, '3. walking up opens it (Lid turned 90 degrees)', 15000);
+		await h.eventually(() => partRot(door.uuid, 'Lid'), (r) => r !== null && Math.abs(r.turn - Math.PI / 2) < 0.08, '3. walking up opens it (the Lid turned 90 degrees from rest)', 15000);
 		await stand([30, 0, 30]);
-		await wait(2500);
-		h.check(Math.abs(((await partRot(door.uuid, 'Lid')) ?? 0) - Math.PI / 2) < 0.08, '3. and it holds open after the player walks away (played once, no loop back)');
+		const held = [];
+		for (let i = 0; i < 5; i++) {
+			await wait(600);
+			held.push((await partRot(door.uuid, 'Lid'))?.turn ?? null);
+		}
+		h.check(held.every((t) => t !== null && Math.abs(t - Math.PI / 2) < 0.08), '3. and it holds open after the player walks away (played once, no loop back): ' + short(held));
 		await setPlay(null);
 		await unstand();
 		await wait(800);
 
 		console.log('\n=== 4. playtest walks to an object and reports the checkpoint and the talk ===');
-		const pad = await ask('game_setup', { action: 'checkpoint', position: [-14, 0, 4], name: 'PadGP3', label: 'Halfway' });
+		// setup only: the pad is placed by the host page's own tool (the agent bridge's list has no game_setup)
+		const pad = await E((/** @type {any} */ a) => /** @type {any} */ (window).__tp.test.v1.aiTools.executeAiTool('set_checkpoint', a), { position: [-14, 0, 4], name: 'PadGP3', label: 'Halfway' });
 		h.check(!pad.error, 'premise: a Checkpoint pad placed by the agent: ' + short(pad));
 		const talk = await ask('set_dialogue', { object: id.Guide, lines: [{ text: 'Welcome to the lab.' }], radius: 2 });
 		h.check(!talk.error && talk.dialogue?.start === 'near', 'premise: the guide talks when the player comes near: ' + short(talk));

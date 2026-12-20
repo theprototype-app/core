@@ -16,7 +16,7 @@ hand, see its header); `gpu` `local` `software` `built` `built-also` `built-serv
 `lock.json`; `quarantine` has a check in `quarantine.json`; `host-skip:<platform>` and
 `host-only:<platform>` come from `battery-host-skip.json`. No tag: an ordinary battery suite.
 
-1506 suites.
+1509 suites.
 
 ## a11y (5)
 a11y-axe: THE AXE GATE. axe-core (via @axe-core/playwright) over...
@@ -1438,7 +1438,7 @@ wire-hardening [tier1]: ONE BAD MESSAGE USED TO KILL A CONNECTION
 wire-proto [optional]: A SESSION THAT CAN SAY NO: the protocol number in the...
 wire-uuids-shape: An `object` message's id list is one id string per glTF...
 
-## other (341)
+## other (343)
 activity-phone-stop [optional]: in the AI window's Activity tab on a phone, Stop all...
 advanced-mode [exclude]: advanced mode, System filter reveals module/env...
 agents-inbox-113 [optional setup:agent]: two agents in one session talk without files or polling

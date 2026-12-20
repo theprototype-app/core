@@ -177,6 +177,7 @@
 						bind:value={role}
 					/>
 				</div>
+				{#if role === 'edit'}<p class="inv-note" id="invite-editor-note">Editors can use any file the scene can reference.</p>{/if}
 			{/if}
 			<div class="inv-row">
 				<span class="inv-label" id="invite-expiry-label">Expires</span>

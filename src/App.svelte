@@ -229,6 +229,7 @@ import { startMusicToolbox } from './lib/musicToolbox'
   // 36-code: the code workspace (plan 75), loaded the first time a tab opens
   import { codeWorkspaceClose } from './stores/appStore'
   import { agentPanelsLive } from './stores/appStore' // 67: agent panels (the layer is lazy)
+  import { openScenePanels, scenePanelsListOpen } from '$lib/scenePanels.js' // 67 S2: scene panels share that layer
   import { startCodeWorkspace } from '$lib/codeWorkspace'
   // 70 W2-W5: pop-out windows — where each panel lives, the window host, the main window's drop zones + restore bar
   import { panelAway } from '$lib/windows/panelPlaces.js'
@@ -691,7 +692,7 @@ import { startMusicToolbox } from './lib/musicToolbox'
 <StatsOverlay />
 <ProblemReport />
 <!-- 67: agent panels — loaded the first time an agent opens one, so the boot carries none of it -->
-{#if $agentPanelsLive > 0 && !$embedMode}
+{#if ($agentPanelsLive > 0 || $openScenePanels.length > 0 || $scenePanelsListOpen) && !$embedMode}
 <Lazy load={() => import('$lib/agentPanels.js')} pick="AgentPanelsView" />
 {/if}
 <!-- 47-cc0: the Asset Browser — loaded the first time it opens, so the boot carries none of it -->

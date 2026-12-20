@@ -75,6 +75,8 @@ export async function buildGallerySubmission(meta) {
 		buildSessionPayload(String(entry.title || get(currentLevel)?.name || 'Untitled'))
 	);
 	noteLocalObjectsExcluded(excluded);
+	// 67 S5 R2: a published copy carries no scene panel scripts
+	if (payload) delete payload.scenePanels;
 	const scene = /** @type {Uint8Array} */ (await exportSessionZip(payload, { assets: true, flow: true, packs: false }));
 	const thumb = meta.thumb ?? (await captureGalleryThumb());
 	if (!thumb) return { ok: false, errors: ['Could not take a thumbnail from the viewport (leave VR and try again).'] };

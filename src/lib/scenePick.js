@@ -4,7 +4,7 @@ import { get } from 'svelte/store';
 import { objectsGroup, globalCamera, globalRenderer } from '../stores/sceneStore';
 import { editingObject } from './meshEdit';
 import { faceEditObject } from './faceEditState';
-import { sculptObject } from './terrainSculpt';
+import { sculptObjectStore } from './editorToolsHold'; // play-boot-room: terrainSculpt boots with the editor only
 import { ensureBoundsTrees } from './bvhPicking';
 import { raySegment, normalizeMeasure } from './measureCore'; // 48 B2 (a leaf: imports nothing)
 
@@ -16,9 +16,9 @@ import { raySegment, normalizeMeasure } from './measureCore'; // 48 B2 (a leaf: 
 // the stock raycast path. Shared by Scene's click selection, Explorer drops and
 // the snap engine, so all three see the same targets and the same acceleration.
 //
-// Cycle note: this module reaches terrainSculpt (-> objectActions ->
-// multiTransform), which is fine only while nothing in that chain imports back
-// here. Never import snapEngine/multiTransform/objectActions into scenePick.
+// Cycle note: this module no longer imports terrainSculpt (it reads the sculpt
+// session through editorToolsHold.js); keep it that way: terrainSculpt reaches
+// objectActions -> multiTransform. Never import snapEngine/multiTransform/objectActions into scenePick.
 
 /**
  * Raycast the replicated scene (objectsGroup), keeping the bounds trees current.
@@ -33,7 +33,7 @@ export function sceneHits(raycaster, options = {}) {
 	/** @type {any} */
 	const group = get(objectsGroup);
 	if (!group) return [];
-	const busy = /** @type {string[]} */ ([get(editingObject), get(sculptObject)].filter(Boolean));
+	const busy = /** @type {string[]} */ ([get(editingObject), get(sculptObjectStore())].filter(Boolean));
 	// 99 K5: the face session edits its geometry in place: its tree is refitted, not dropped
 	const live = /** @type {string[]} */ ([get(faceEditObject)].filter(Boolean));
 	ensureBoundsTrees(group, busy, live);

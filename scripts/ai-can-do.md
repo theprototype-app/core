@@ -32,6 +32,7 @@ The first time an AI app wants to do one of these, the app asks you on screen: *
 - Press your Undo and Redo.
 - Start and stop Play for you.
 - Press game buttons for you.
+- Run a Play check.
 - See the names and values of controls in your open panels.
 - Give tasks to your Assistant.
 - Change this device's preferences (quality, controls, gizmo and layout).

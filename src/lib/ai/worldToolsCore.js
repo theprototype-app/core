@@ -350,7 +350,7 @@ export const MAX_SCULPT_OPS = 64;
 /**
  * terrain's `ops`: each {op, at: [x, z] (terrain-local metres, the centre is 0, 0), radius, strength, layer (paint),
  * passes}. Raise / lower move by `height` metres at the centre when given (else strength), smooth / flatten pull
- * toward their neighbours / the centre's height.
+ * toward their neighbours / the centre's height; a flatten with `level` (world metres, or "first") pulls to that.
  * @param {any} ops @param {number} size the terrain's edge length (metres) @returns {{ops: any[]} | {error: string}}
  */
 export function parseSculptOps(ops, size) {
@@ -376,6 +376,13 @@ export function parseSculptOps(ops, size) {
 				if (typeof o.height !== 'number' || !Number.isFinite(o.height) || o.height <= 0 || o.height > 100) return { error: at + '.height: metres at the centre, above 0 and at most 100' };
 				op.height = o.height;
 			}
+		} else if (o.op === 'flatten' && o.level !== undefined) {
+			// gaps-tools-2: an absolute level (WORLD metres), or "first" = the first flatten pad's height in this call,
+			// so a corridor of pads is one height (a plain flatten settles each pad at its own ground height)
+			if (o.level !== 'first' && (typeof o.level !== 'number' || !Number.isFinite(o.level) || Math.abs(o.level) > 1000)) return { error: at + '.level: the world height in metres to flatten to, or "first" (the first flatten pad\'s height)' };
+			op.level = o.level;
+			// the pad's centre reaches the level in one pass unless a strength is given
+			if (o.strength === undefined) op.strength = 1;
 		} else if (o.op === 'paint') {
 			const layer = o.layer;
 			if (!Number.isInteger(layer) || layer < 0 || layer > 3) return { error: at + '.layer: the paint layer 0-3 (terrain layers)' };

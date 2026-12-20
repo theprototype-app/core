@@ -33,6 +33,8 @@ describe('recipes (what_can_you_do {recipe})', () => {
 		expect(recipeAnswer(undefined).recipes.map((r) => r.name)).toContain('pause-key');
 		const one = recipeAnswer('Pickup');
 		expect(one.steps.map(stepText).join(' ')).toMatch(/kit-pickups-collect/);
+		// gaps-tools-2: the kit needs no sensor, so the recipe asks for no set_physics (that needs the Physics tools switch)
+		expect(one.steps.some((/** @type {any} */ st) => st?.call === 'set_physics')).toBe(false);
 		expect(one.how).toMatch(/send its args as they are/);
 		expect(recipeAnswer('nope').error).toMatch(/pause-key/);
 		expect([wantsRecipe({ recipe: '' }), wantsRecipe({ recipe: true }), wantsRecipe({ recipe: 'x' }), wantsRecipe({}), wantsRecipe({ recipe: null }), wantsRecipe({ tool: 'rig' })]).toEqual([true, true, true, false, false, false]);

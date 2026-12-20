@@ -232,7 +232,7 @@
 		"brief": "d132e7747723"
 	},
 	"set_sky": {
-		"description": "80da37749eed",
+		"description": "c9544cc8558b",
 		"brief": "d4d1c233ab14"
 	},
 	"set_light": {
@@ -272,8 +272,8 @@
 		"brief": "477df8699c4b"
 	},
 	"play_mode": {
-		"description": "e2ce9b2623f3",
-		"brief": "971aba438c30"
+		"description": "e993b4950c07",
+		"brief": "4604838ee990"
 	},
 	"press_game": {
 		"description": "0c98b94d2061",
@@ -288,8 +288,8 @@
 		"brief": "d288d86c1585"
 	},
 	"terrain": {
-		"description": "f69b1c79a7b4",
-		"brief": "f95582a555dc"
+		"description": "875bb3e2296c",
+		"brief": "a949373bfe87"
 	},
 	"scatter": {
 		"description": "39f34967e363",

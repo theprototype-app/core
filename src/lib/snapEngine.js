@@ -1177,3 +1177,9 @@ export function startSnapEngine() {
 		cancelSnapAnchorPick(); // and its instruction toast never outlives the mode
 	});
 }
+
+// play-boot-room: hand this module to the viewport (editorToolsHold.js); /play never loads it
+import { adoptEditorTool } from './editorToolsHold';
+import './editorTools'; // one import cycle: the three tools share every lazy trigger, so they form ONE chunk group
+import * as snapEngineModule from './snapEngine';
+adoptEditorTool('snap', snapEngineModule);

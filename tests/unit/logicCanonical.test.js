@@ -97,6 +97,15 @@ describe('NODE-08: an old name places the library node', () => {
 		const data = (r) => sceneNodes().find((n) => n.id === r.created[0].id).data;
 		expect(data(b)).toEqual(data(a));
 	});
+	it('gaps-tools-2: the answer says what a library node took (its params, the values given, its inputs)', async () => {
+		await flow.codeModulesReady({ graph: 'scene', text: 'm = std/compare' });
+		const r = flow.createFlowNodesTool({ graph: 'scene', text: 'c = compare {op: "gte", b: 5}' });
+		const row = r.created[0];
+		expect(row.library).toBe('std/compare@1.0.0');
+		expect(row.params.op).toBe('gte');
+		expect(row.values.b).toBe(5);
+		expect(row.inputs).toEqual(expect.arrayContaining(['a', 'b']));
+	});
 });
 
 describe('NODE-08: the node lists name the six once, as library nodes', () => {

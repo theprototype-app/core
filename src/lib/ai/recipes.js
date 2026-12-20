@@ -70,11 +70,11 @@ export const RECIPES = [
 		name: 'pickup',
 		when: 'walk into a coin: it disappears for everyone, the walker gets the point',
 		steps: [
-			{ call: 'set_physics', args: { updates: [{ uuid: '<coin uuid>', sensor: true }] }, note: 'On Enter fires only for a SENSOR' },
+			// gaps-tools-2: the kit takes the coin on touch by itself (no sensor, so no set_physics and no Physics tools switch)
 			{
 				call: 'create_flow_nodes',
 				args: { graph: '<coin uuid>', text: 'c = kit-pickups-collect {score: 1}' },
-				note: 'each person keeps a score of their own: this one node takes the coin on touch, hides it for everybody and gives the taker the point'
+				note: 'each person keeps a score of their own: this one node takes the coin on touch (no sensor or physics needed), hides it for everybody and gives the taker the point'
 			},
 			'the win: w = kit-pickups-allCollected (scene graph) pulses when the last pickup is taken. The flag or exit that ends the level is a pickup with goal: true (c = kit-pickups-collect {goal: true}): it pulses kit-pickups-goalCollected, not kit-pickups-collected, and is not counted among the coins',
 			{

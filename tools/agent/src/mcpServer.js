@@ -23,6 +23,14 @@ import { compactView, resolveFamilyCall, listedBridgeTools, listedCatalogTools, 
 import { announcePanels, machineName, readToolManifests } from './panels.js';
 import { parseProfile, nearestTool, fieldsOf, coerceArgs } from './toolProfile.js';
 
+/** gaps-tools-2: what an agent page does instead of a person-only tool (its unknown-tool answer) @type {Record<string, string>} */
+const PERSON_ONLY_HINT = Object.freeze({
+	play: 'Here: playtest runs YOUR OWN Play (steps, then stayInPlay: true to stay in it), and screenshot shows it.',
+	play_mode: 'Here: playtest runs YOUR OWN Play (steps, then stayInPlay: true to stay in it), and screenshot shows it.',
+	show: 'Here: screenshot frames the scene itself (view "focus" with uuid(s), "iso", or from an angle); it never moves anyone\'s view.',
+	show_camera: 'Here: screenshot frames the scene itself (view "focus" with uuid(s), "iso", or from an angle); it never moves anyone\'s view.'
+});
+
 /** 2.0 AGEN-13: what status {users: true} says on an agent page of its own (no person's tab) */
 export const WHERE_NOTE = 'the people in the session are in peers (each one\'s selection and latest ping); where they stand and look comes with an AI app connected to a person\'s tab';
 
@@ -413,6 +421,9 @@ export function createBridgeServer(opts) {
 			// flow-text-newlines: a tool the page added since the last read (a module that loaded late) is not unknown
 			if (!hostTools.some((t) => t.name === name)) await refreshTools();
 			if (!hostTools.some((t) => t.name === name)) {
+				// gaps-tools-2: the person's own tools (play, show) act on a PERSON's screen; this page has none: say what it has
+				const own = PERSON_ONLY_HINT[name];
+				if (own && engineReady()) return textResult({ error: name + ' works only in a person\'s own tab (the in-app assistant or the Claude connector); this agent page has no person. ' + own }, true);
 				// a made-up name gets the one real name to use, in one line
 				const near = engineReady() ? nearestTool(name, [...reserved, ...hostTools.map((t) => t.name)]) : null;
 				if (near) return textResult({ error: 'unknown tool: ' + name + '; use ' + near }, true);

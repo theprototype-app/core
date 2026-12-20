@@ -39,8 +39,23 @@
 	import { recordTransform } from '$lib/history';
 	import { suspendAnimation, resumeAnimation, pumpFlowTick, preparePoseStage, runPoseStage } from '$lib/flowRuntime';
 	import { holdBody, releaseBody, simulating as physicsSimulating, remoteSimulating as physicsRemoteSimulating } from '$lib/physics';
-	import { sculptObject, enterSculpt, beginStroke, strokeMove, endStroke as sculptEndStroke, showCursorAt, hideCursor } from '$lib/terrainSculpt';
-	import { scatterSelectArmed, scatterSelectDown, scatterSelectMove, scatterSelectUp, onScatterProxyMoved, onScatterProxyDragChanged } from '$lib/scatterEdit';
+	// play-boot-room: the snap engine, the sculpt brush and the scatter editor boot with the editor only (editorToolsHold.js);
+	// on /play these stand-ins answer empty, and every branch below that calls a tool waits on an editor mode /play never enters
+	import { snapTool, sculptTool, scatterTool, sculptObjectStore, snapAnchorPickingStore } from '$lib/editorToolsHold';
+	const sculptObject = sculptObjectStore();
+	const snapAnchorPicking = snapAnchorPickingStore();
+	const enterSculpt = (uuid: string) => sculptTool()?.enterSculpt(uuid);
+	const beginStroke = (uuid: string) => sculptTool()?.beginStroke(uuid);
+	const strokeMove = (uuid: string, x: number, z: number, dt: number, y: number) => sculptTool()?.strokeMove(uuid, x, z, dt, y);
+	const sculptEndStroke = () => sculptTool()?.endStroke();
+	const showCursorAt = (point: any, normal: any) => sculptTool()?.showCursorAt(point, normal);
+	const hideCursor = () => sculptTool()?.hideCursor();
+	const scatterSelectArmed = () => !!scatterTool()?.scatterSelectArmed();
+	const scatterSelectDown = (uuid: string, event: PointerEvent) => scatterTool()?.scatterSelectDown(uuid, event);
+	const scatterSelectMove = (event: PointerEvent) => scatterTool()?.scatterSelectMove(event);
+	const scatterSelectUp = (uuid: string, event: PointerEvent, cam: any) => scatterTool()?.scatterSelectUp(uuid, event, cam);
+	const onScatterProxyMoved = () => scatterTool()?.onScatterProxyMoved();
+	const onScatterProxyDragChanged = (dragging: boolean) => scatterTool()?.onScatterProxyDragChanged(dragging);
 	import { sceneHits, hitWorldNormal } from '$lib/scenePick';
 	import { pickStack, chooseInStack, altCycleIndex, primaryIndex } from '$lib/selectThrough';
 	import { editorPass } from '$lib/pickPass'; // 36 F22
@@ -81,7 +96,13 @@
 	import { captureOwns } from '$lib/captureStack'; // 78 F5: the top capture owns viewport clicks
 	import { tickPathObjects } from '$lib/path/pathObject.js'; // 78 F4
 	import { surfaceSnap, dropToSurface } from '$lib/snapping';
-	import { startSnapEngine, setSnapPointer, beginSnapDrag, endSnapDrag, maybeSnapGizmo, snapAnchorPicking, snapAnchorClick, updateSnapAnchor } from '$lib/snapEngine';
+	const startSnapEngine = () => snapTool()?.startSnapEngine();
+	const setSnapPointer = (x: number, y: number) => snapTool()?.setSnapPointer(x, y);
+	const beginSnapDrag = (uuids: string[]) => snapTool()?.beginSnapDrag(uuids);
+	const endSnapDrag = () => snapTool()?.endSnapDrag();
+	const maybeSnapGizmo = (object: any) => !!snapTool()?.maybeSnapGizmo(object);
+	const snapAnchorClick = (raycaster: any, at: [number, number]) => snapTool()?.snapAnchorClick(raycaster, at);
+	const updateSnapAnchor = () => snapTool()?.updateSnapAnchor();
 	import { meshPivotPicking, meshPivotClick, tickMeshPivotMarker } from '$lib/meshPivot';
 	import { tickGizmoOrientation, registerStandInHooks } from '$lib/multiTransform'; // gizmo orientation
 	import { gizmoFacePicking, gizmoHold } from '$lib/gizmo/gizmoOrientation.js';
@@ -98,9 +119,8 @@
 	import { initVRControls, worldToContentPose, shouldSendHands } from '$lib/vr/core.js';
 	import { vrModuleTriggerStart, vrModuleTriggerEnd, vrModuleSelectSwallowed } from '$lib/vr/hooks.js';
 	import { hapticKnock } from '$lib/vr/haptics.js';
-	import { vrControlsModule, loadVRControls } from '$lib/vr/vrControlsLazy.js';
+	import { vrControlsModule, loadVRControls, whenVRControls } from '$lib/vr/vrControlsLazy.js';
 	// 30b (vr-play): the game in your hands — hover/press haptics (P1), the sweep (P4)
-	import { startVrGameInput, stopVrGameInput } from '$lib/vr/vrGameInput';
 	// (tickArTable: through the loaded VR controls namespace, play-diet-195)
 	import { arTableActive, tickPhoneAr } from '$lib/arTableState.js';
 	import { vrUiHidden } from '$lib/vr/vrUiGate.js';
@@ -1917,8 +1937,18 @@
 		startClap({ hands: vrHandSnapshot }); // 31: the same hand seam
 		startPackBehaviors({ hands: vrHandSnapshot }); // 33 P2: functional pack items (the knock reads hands)
 		startArchParts(); // 37 R3: parametric door leaves / window sashes on that same runtime
-		// 30b: game feel in VR (a frame hook + a trigger hook through vrControls' registries)
-		startVrGameInput();
+		// 30b: game feel in VR (a frame hook + a trigger hook through vrControls' registries).
+		// play-boot-room: started when the VR controls load (they run those registries, and vrControls.js imports
+		// vrGameInput, so both arrive in one fetch): a page with no headset never boots it
+		let vrGameInputOff = false;
+		let vrGameInput: typeof import('$lib/vr/vrGameInput') | null = null;
+		whenVRControls(() =>
+			import('$lib/vr/vrGameInput').then((m) => {
+				if (vrGameInputOff) return;
+				vrGameInput = m;
+				m.startVrGameInput();
+			})
+		);
 
 		xrControllers.forEach((controller) => {
 			controller.addEventListener('select', onXRSelect);
@@ -1934,7 +1964,8 @@
 			stopPlayInteract(); // 21-B B3 (releases any carried body with zero velocity)
 			stopKnock(); // 24-A A1
 			stopClap(); // 31
-			stopVrGameInput(); // 30b
+			vrGameInputOff = true;
+			vrGameInput?.stopVrGameInput(); // 30b
 			element.removeEventListener('pointerdown', onPointerDown);
 			dom.removeEventListener('contextmenu', onContextMenu);
 			window.removeEventListener('pointerup', onRightRelease);

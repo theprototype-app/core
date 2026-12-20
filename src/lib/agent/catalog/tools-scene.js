@@ -213,7 +213,8 @@ export default [
 						properties: {
 							name: { type: 'string' },
 							members: { type: 'array', items: { type: 'string' }, description: 'names from this call (objects or groups) or object uuids' },
-							pivot: { description: 'set_pivot {group: true}\'s at: [x, y, z] world metres or "center" / "bottom" / "top"; omit = a plain group' }
+							pivot: { description: 'set_pivot {group: true}\'s at: [x, y, z] world metres or "center" / "bottom" / "top"; omit = a plain group' },
+							snap: { type: 'string', enum: ['floor'], description: 'the whole group stands on what is under it by its lowest part, raised parts kept (members do not snap alone)' }
 						},
 						required: ['name', 'members']
 					}
@@ -376,7 +377,7 @@ export default [
 							shadowQuality: { type: 'string', enum: ['low', 'medium', 'high'], description: 'directional/spot/point: shadow sharpness (each device may cap it)' },
 							receiveShadow: { type: 'boolean', description: 'meshes and models: shadows fall on it (on by default)' },
 							lookAt: {
-								description: 'turn it so its front (local +Z, or the front you give) faces this: a world point [x,y,z] or another object\'s uuid (+Y stays up; a camera aims its lens; lights use aim)'
+								description: 'turn it so its front (local +Z, or the front you give) faces this: a world point [x,y,z] or another object\'s uuid (+Y stays up; a camera aims its lens; lights use aim). A group whose origin is away from its parts turns about their bottom-centre, as with rotation'
 							},
 							at: {
 								type: 'object',

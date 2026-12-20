@@ -155,6 +155,9 @@ export const KIND_WORDS = /** @type {Record<string, string>} */ ({
 	// 107b P1: play {play} / play {press} ask these, each on its own question
 	play: 'start and stop Play for you',
 	press: 'press game buttons for you',
+	// play {do: "check"}: its own question and its own Always (never covered by `play`'s). The words are a part of the
+	// check question as the owner approved it ("Now it would run a Play check ..."); the Privacy list shows them
+	playcheck: 'run a Play check',
 	// 108 (108-grants-read): ui_tree asks it, on its own question
 	read: 'see the names and values of controls in your open panels',
 	// 108 A1: show {assistant} asks it, on its own question (it uses the person's own AI provider and may cost credits)

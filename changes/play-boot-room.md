@@ -1,0 +1,1 @@
+- **Games start with less to download**: the play page no longer loads the editor's snap, terrain sculpt and scatter tools, and loads VR game input only when a headset is in use. A shared game downloads about 25 KB less before its first frame (the editor about 12 KB less). Nothing a player or an editor does changes.

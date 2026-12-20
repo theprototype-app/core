@@ -593,6 +593,13 @@
 								},
 								"pivot": {
 									"description": "set_pivot {group: true}'s at: [x, y, z] world metres or \"center\" / \"bottom\" / \"top\"; omit = a plain group"
+								},
+								"snap": {
+									"type": "string",
+									"enum": [
+										"floor"
+									],
+									"description": "the whole group stands on what is under it by its lowest part, raised parts kept (members do not snap alone)"
 								}
 							},
 							"required": [
@@ -1065,7 +1072,7 @@
 									"description": "meshes and models: shadows fall on it (on by default)"
 								},
 								"lookAt": {
-									"description": "turn it so its front (local +Z, or the front you give) faces this: a world point [x,y,z] or another object's uuid (+Y stays up; a camera aims its lens; lights use aim)"
+									"description": "turn it so its front (local +Z, or the front you give) faces this: a world point [x,y,z] or another object's uuid (+Y stays up; a camera aims its lens; lights use aim). A group whose origin is away from its parts turns about their bottom-centre, as with rotation"
 								},
 								"at": {
 									"type": "object",
@@ -5537,13 +5544,13 @@
 		{
 			"name": "set_sky",
 			"title": "Change the sky and fog",
-			"description": "The sky and the air: a look preset (studio, daylight, sunset, night, classic, clearsky, meadow, sunrise, starlight, photostudio, product, cinematic, stylised), a sky image by name (clearsky, meadow, sunrise, starlight, photostudio; a search_assets HDRI id \"cc0:polyhaven/<id>\" (fetched into the library once) or \"lib:<hash>\"; or {hash} of an HDR in the library — upload your own .hdr / .exr with assets upload; never a URL) with rotation, intensity, blur and Sky quality (auto / standard / high / max, plus a minimum), a background colour or {top, bottom} gradient, fog ({color, near, far} in metres; {color, density} for distance fog; {color, density, base, thickness} for ground fog lying from base up over thickness metres; null = none) and exposure. \"Make it night\": preset night or hdri starlight + a dark fog. Changes the whole scene's look, so the host is asked first: it answers needsConfirm, then repeat with confirmId. One undo step.",
+			"description": "The sky and the air: a look preset (studio, daylight, sunset, night, classic, clearsky, meadow, sunrise, starlight, space, photostudio, product, cinematic, stylised), a sky image by name (clearsky, meadow, sunrise, starlight, photostudio; a search_assets HDRI id \"cc0:polyhaven/<id>\" (fetched into the library once) or \"lib:<hash>\"; or {hash} of an HDR in the library — upload your own .hdr / .exr with assets upload; never a URL) with rotation, intensity, blur and Sky quality (auto / standard / high / max, plus a minimum), a background colour or {top, bottom} gradient, fog ({color, near, far} in metres; {color, density} for distance fog; {color, density, base, thickness} for ground fog lying from base up over thickness metres; null = none) and exposure. \"Make it night\": preset night or hdri starlight + a dark fog. Changes the whole scene's look, so the host is asked first: it answers needsConfirm, then repeat with confirmId. One undo step.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
 					"preset": {
 						"type": "string",
-						"description": "studio, daylight, sunset, night, classic, clearsky, meadow, sunrise, starlight, photostudio, product, cinematic, stylised, or a named look (get_environment looks; scene before project before built-in)"
+						"description": "studio, daylight, sunset, night, classic, clearsky, meadow, sunrise, starlight, space, photostudio, product, cinematic, stylised, or a named look (get_environment looks; scene before project before built-in)"
 					},
 					"saveLook": {
 						"type": "string",
@@ -7118,7 +7125,7 @@
 		{
 			"name": "terrain",
 			"title": "Make or shape terrain",
-			"description": "Make or change a terrain. Without uuid it makes one (size metres, at position); with uuid it changes that one. Shape by noise: height (the highest peak, metres — the answer says the peak it got), detail (0.005-0.6), octaves, ridged, warp, edges (flat|island|bowl: island sinks the rim below the water so it rises out of a sea — rim metres, default -2 on a new island; bowl raises the rim), seed; amplitude is the raw noise scale if you want it. Sculpt with ops [{op: raise|lower|smooth|flatten, at: [x, z] from the terrain's centre, radius, strength 0-1, height (metres, raise/lower), passes}] and paint with {op: \"paint\", at, radius, layer 0-3, strength}; a flatten answers pad {y (world height of the flat ground), radius, at} to build on. layers: up to 4 {color, texture (a library hash or a pattern name like grass, sand, stone), tiling} — layer 0 covers the ground until you paint the others; paintBy: \"height\" paints them for you, layer 0 in the low ground up to the last on the peaks. One undo step.",
+			"description": "Make or change a terrain. Without uuid it makes one (size metres, at position); with uuid it changes that one. Shape by noise: height (the highest peak, metres — the answer says the peak it got), detail (0.005-0.6), octaves, ridged, warp, edges (flat|island|bowl: island sinks the rim below the water so it rises out of a sea — rim metres, default -2 on a new island; bowl raises the rim: rim metres 0-40 is its wall height above the floor), seed; amplitude is the raw noise scale if you want it. Sculpt with ops [{op: raise|lower|smooth|flatten, at: [x, z] from the terrain's centre, radius, strength 0-1, height (metres, raise/lower), level (flatten: the WORLD height to level to, or \"first\" = the first flatten pad's height in this call, so pads along a track are one height), passes}] and paint with {op: \"paint\", at, radius, layer 0-3, strength}; a flatten answers pad {y (world height of the flat ground), radius, at} to build on. layers: up to 4 {color, texture (a library hash or a pattern name like grass, sand, stone), tiling} — layer 0 covers the ground until you paint the others; paintBy: \"height\" paints them for you, layer 0 in the low ground up to the last on the peaks. One undo step.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -7184,9 +7191,9 @@
 					},
 					"rim": {
 						"type": "number",
-						"maximum": 0,
+						"maximum": 40,
 						"minimum": -20,
-						"description": "island only: how far the edge sinks (metres, default -2 on a new island)"
+						"description": "island: how far the edge sinks (0 to -20 metres, default -2 on a new island); bowl: how high the rim rises above the floor (0 to 40 metres)"
 					},
 					"seed": {
 						"type": "integer"
@@ -10685,7 +10692,7 @@
 		{
 			"name": "play_mode",
 			"title": "Start or stop Play on the person's screen",
-			"description": "Start or stop Play on the person's OWN screen, never anyone else's: do start (here: true = Play here, from where their editor view is; from: start | here | look for this run only), stop, status. Always on the screen, never VR or AR. Stop puts their editor view back where it was (viewBack). Until Always the person is asked on their screen (Always / This time / No, per app): call again with the confirmId. Not in a headset, not while they type or drag, not during a recording. Start Play only when the person asks for it or to test with press_game. A Play the person started themselves (status startedBy: 'person') is stopped only when they ask.",
+			"description": "Start or stop Play on the person's OWN screen, never anyone else's: do start (here: true = Play here, from where their editor view is; from: start | here | look for this run only), stop, status. Always on the screen, never VR or AR. Stop puts their editor view back where it was (viewBack). Until Always the person is asked on their screen (Always / This time / No, per app): call again with the confirmId. Not in a headset, not while they type or drag, not during a recording. Start Play only when the person asks for it or to test with press_game. A Play the person started themselves (status startedBy: 'person') is stopped only when they ask. do: check is a self-test after building: it starts Play, stays seconds (default 3, at most 30) or puts the player at each go place in turn (an object uuid or exact name, or a point [x, y, z] = the feet, [x, z] = on the surface there) so walk-up triggers and pickups fire, then answers with the nodes that fired (per place in stops), the game state before and after, the HUD and errors, stops Play and puts back each object's place, size, shown / hidden and colour, the game state and the HUD values (restored says what could not be put back). A check has its own question: an Always for start does not cover it. Only while nobody else is connected, not on top of a running Play or simulation, at most 2 a minute. The player can be moved only inside a check.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -10694,9 +10701,34 @@
 						"enum": [
 							"start",
 							"stop",
-							"status"
+							"status",
+							"check"
 						],
 						"description": "default status"
+					},
+					"seconds": {
+						"type": "number",
+						"description": "check: seconds in Play (default 3, at most 30), shared between the go places"
+					},
+					"go": {
+						"type": "array",
+						"maxItems": 8,
+						"description": "check: places to put the player, in order",
+						"items": {
+							"anyOf": [
+								{
+									"type": "string",
+									"description": "an object uuid or exact name"
+								},
+								{
+									"type": "array",
+									"items": {
+										"type": "number"
+									},
+									"description": "[x, y, z] (feet) or [x, z]"
+								}
+							]
+						}
 					},
 					"here": {
 						"type": "boolean",
@@ -11593,7 +11625,13 @@
 										"type": "string"
 									}
 								},
-								"pivot": {}
+								"pivot": {},
+								"snap": {
+									"type": "string",
+									"enum": [
+										"floor"
+									]
+								}
 							},
 							"required": [
 								"name",
@@ -16156,25 +16194,10 @@
 						},
 						"play": {
 							"properties": {
-								"do": {
-									"enum": [
-										"start",
-										"stop",
-										"status"
-									]
-								},
-								"here": {},
-								"from": {
-									"enum": [
-										"start",
-										"here",
-										"look"
-									]
-								},
 								"confirmId": {},
 								"wait": {}
 							},
-							"description": "Start / stop Play on the person's own screen, never VR / AR; Stop puts their view back. Stop a Play they started only when they ask. from: start | here | look sets where this run starts; their own choice stays. Until Always the person is asked on their screen (Always / This time / No, per app): call again with the confirmId."
+							"description": "Start / stop Play on the person's own screen, never VR / AR; Stop puts their view back. Stop a Play they started only when they ask. from: start | here | look sets where this run starts; their own choice stays. do: check = a Play check: starts Play, can put the player at objects or points (go), reports what fired, the game state, HUD and errors, then stops and puts objects, game state and HUD back. Until Always the person is asked on their screen (Always / This time / No, per app): call again with the confirmId."
 						},
 						"press": {
 							"properties": {
@@ -16362,7 +16385,7 @@
 						},
 						"terrain": {
 							"type": "object",
-							"description": "Make a terrain (no uuid: size, position) or change one (uuid): shape by noise (height = the highest peak, detail, edges flat|island|bowl, seed), sculpt and paint with ops, colour with up to 4 layers."
+							"description": "Make a terrain (no uuid: size, position) or change one (uuid): shape by noise (height = the highest peak, detail, edges flat|island|bowl with rim, seed), sculpt and paint with ops (flatten level = one world height), colour with up to 4 layers."
 						},
 						"scatter": {
 							"type": "object",

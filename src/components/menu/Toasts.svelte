@@ -557,7 +557,7 @@ style="z-index: var(--z-toast); pointer-events: none;"
                 {#if $rolesInfo}
                     <button class="cxreq-btn cxreq-view" disabled={roomFull} onclick={() => approvePeer(approval, null)} title={roomFull ? 'This session is full (' + HARD_PEER_CAP + ')' : 'Approve as a view-only viewer'}>View only</button>
                     {#if approval.status !== 'retry'}
-                        <button class="cxreq-btn cxreq-editor" disabled={roomFull} onclick={() => approvePeer(approval, 'editor')} title={roomFull ? 'This session is full (' + HARD_PEER_CAP + ')' : 'Approve and grant edit access'}>Editor access</button>
+                        <button class="cxreq-btn cxreq-editor" disabled={roomFull} onclick={() => approvePeer(approval, 'editor')} title={roomFull ? 'This session is full (' + HARD_PEER_CAP + ')' : 'Approve and grant edit access. Editors can use any file the scene can reference.'}>Editor access</button>
                     {/if}
                 {:else}
                     <button class="cxreq-btn cxreq-editor" disabled={roomFull} onclick={() => approvePeer(approval, null)} title={roomFull ? 'This session is full (' + HARD_PEER_CAP + ')' : 'Approve this request'}>Approve</button>

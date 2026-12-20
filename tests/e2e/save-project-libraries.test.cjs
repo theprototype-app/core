@@ -153,6 +153,14 @@ h.run(async () => {
 	await G.page.waitForTimeout(350);
 	const burgerSave = G.page.locator('#sidebar70 #project-save, #sidebar70 #save-project').first();
 	if ((await burgerSave.count()) === 1) {
+		// showhide-v8 §6: the burger's Save is greyed until an edit, and the Ctrl+S above just saved: edit once
+		if (await burgerSave.isDisabled()) {
+			await G.page.evaluate(async () => {
+				window.__tp.test.v1.commandsHandler.sceneCommand('/create box');
+				await new Promise((r) => setTimeout(r, 1100));
+			});
+		}
+		h.check(!(await burgerSave.isDisabled()), "the burger's Save is armed after an edit");
 		for (let attempt = 0; attempt < 4; attempt++) {
 			await burgerSave.click();
 			for (let i = 0; i < 25 && (await hostSaves(H)) < 3; i++) await G.page.waitForTimeout(400);

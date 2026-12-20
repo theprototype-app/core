@@ -46,14 +46,38 @@ export function trackSceneStore(kind, store) {
 
 let aiDepth = 0;
 let aiLabel = '';
+let aiBeganAt = 0;
 
 /** an AI tool started running in this tab (the connector, the assistant, an agent page) @param {string} label */
 export function beginAiEdit(label) {
 	aiDepth++;
 	aiLabel = String(label || 'AI');
+	aiBeganAt = performance.now();
 }
 export function endAiEdit() {
 	aiDepth = Math.max(0, aiDepth - 1);
+}
+
+/** A drawn frame slower than this (under 10 a second) makes an AI tool call crawl: every async step of the call
+ * waits behind one whole frame (measured on a software-GL page: one set_material = 46 frames = 12-25 s). */
+export const AI_SLOW_FRAME_MS = 100;
+/** ...so while a call runs on such a device, the view draws one frame, then leaves twice that time to the call. */
+export const AI_DRAW_GAP_MAX_MS = 1500;
+/** A call still running after this long waits on something else (the person's answer, a download, a walk in Play,
+ * wait_for_edit): the view draws every frame again. */
+export const AI_DRAW_GAP_CALL_MS = 5000;
+
+/**
+ * The least time between two drawn frames right now, in ms: 0 (draw every frame) unless an AI tool call began in
+ * the last few seconds AND this device draws slowly. A fast GPU never sees a gap; a headset and a frame-exact
+ * export never ask.
+ * @param {number} frameCostMs what the last drawn frame took
+ * @param {number} [now] performance.now()
+ */
+export function aiDrawGapMs(frameCostMs, now = performance.now()) {
+	if (aiDepth <= 0 || !(frameCostMs > AI_SLOW_FRAME_MS)) return 0;
+	if (now - aiBeganAt > AI_DRAW_GAP_CALL_MS) return 0;
+	return Math.min(AI_DRAW_GAP_MAX_MS, 3 * frameCostMs);
 }
 
 /** @param {string} kind @param {{name: string, agent: boolean, self: boolean}} who */

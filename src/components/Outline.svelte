@@ -65,6 +65,7 @@
 	} from 'postprocessing';
 	import { onMount, onDestroy, untrack } from 'svelte';
 	import { renderPaused } from '$lib/overloadGuard';
+	import { aiDrawGapMs, AI_SLOW_FRAME_MS } from '$lib/sceneEditBy.js';
 	import { qualityOverrides, ingestDrawGap, settleQuality, setContactLive } from '$lib/qualityGovernor';
 	import { liteLook } from '$lib/post/proPresetsCore.js';
 	import { agentRequested } from '$lib/agent/agentMode';
@@ -541,8 +542,23 @@
 	const agentGap = agentRequested() ? AGENT_DRAW_GAP_MS : 0;
 	const stopGapWatch = ingestDrawGap.subscribe((value) => (drawGapMs = Math.max(value, agentGap)));
 	onDestroy(stopGapWatch);
+	// gaps-look-perf: what the last DRAWN frame took (this tick's start minus that one's), for the AI draw gap below
+	let tickAt = 0;
+	let drewLastTick = false;
+	let drawCostMs = 0;
+	let slowDrawn = 0;
+	let aiDrewAt = 0;
 	useTask(
 		(delta) => {
+			const tickNow = performance.now();
+			if (drewLastTick) {
+				const cost = document.visibilityState === 'visible' ? tickNow - tickAt : 0;
+				// one long frame is a hitch (a shader compile, a big paste), not a slow device: two in a row count
+				slowDrawn = cost > AI_SLOW_FRAME_MS ? slowDrawn + 1 : 0;
+				drawCostMs = slowDrawn >= 2 ? cost : 0;
+			}
+			drewLastTick = false;
+			tickAt = tickNow;
 			if (renderIsPaused && !renderer.xr.isPresenting) return;
 			// 33 L1: a scene load holds the last frame while its programs link off-frame (bounded)
 			if (framesHeld() && !renderer.xr.isPresenting) return;
@@ -554,6 +570,14 @@
 				if (drawNow - lastDrawAt < drawGapMs) return;
 				lastDrawAt = drawNow;
 			}
+			// gaps-look-perf: on a device that draws slowly, a running AI tool call gets the time between frames
+			// (each of its async steps waited one whole frame: seconds per call on a software GPU)
+			if (!renderer.xr.isPresenting && !exportOwnsFrames()) {
+				const aiGap = aiDrawGapMs(drawCostMs);
+				if (aiGap > 0 && tickNow - aiDrewAt < aiGap) return;
+			}
+			aiDrewAt = tickNow;
+			drewLastTick = true;
 			// 100 C1: the Cinematic view draws this frame (its own renderer, on its own canvas)
 			if (viewOwnsFrame() && !renderer.xr.isPresenting) {
 				drawView(delta);

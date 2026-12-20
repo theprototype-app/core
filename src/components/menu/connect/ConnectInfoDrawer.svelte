@@ -297,7 +297,7 @@
 							<div class="cxd-live-actions">
 								{#if $rolesInfo}
 									<button class="cxd-approve" onclick={() => approveRequest(a, null)} title="Approve as viewer">View only</button>
-									<button class="cxd-approve cxd-approve-edit" onclick={() => approveRequest(a, 'editor')} title="Approve with edit access">Editor access</button>
+									<button class="cxd-approve cxd-approve-edit" onclick={() => approveRequest(a, 'editor')} title="Approve with edit access. Editors can use any file the scene can reference.">Editor access</button>
 								{:else}
 									<button class="cxd-approve" onclick={() => approveRequest(a, null)}>Approve</button>
 								{/if}

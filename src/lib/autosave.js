@@ -33,6 +33,7 @@ import { environment, environmentRestore } from './environment';
 import { scenePhysicsState_, scenePhysicsRestore } from './scenePhysics';
 import { embedRestore } from './embedHook.js';
 import { soundEdits, soundEditsRestore } from './soundEdits';
+import { scenePanels, scenePanelsRestore } from './scenePanels.js'; // 67 S2
 import { transport, transportRestore } from './musicClock';
 import { patch, patchRestore } from './audioPatch';
 import { hudDocs, hudDocsRestore } from './hudDocs';
@@ -833,6 +834,7 @@ async function applyRestore(snapshot, offer = null) {
 		scenePhysicsRestore(sideFields.physics, true);
 		embedRestore(sideFields.embed);
 		soundEditsRestore(sideFields.soundEdits, true); // FORM-07b: a trimmed sound survives a reload, as in a saved scene
+		scenePanelsRestore(sideFields.scenePanels ?? null, true); // 67 S2
 		// resume:false — a reload must not start the beat lab on its own, the same
 		// reasoning that keeps MUSIC out of this snapshot entirely
 		transportRestore(sideFields.transport, true, { resume: false });
@@ -963,6 +965,7 @@ export function startAutosave() {
 	transport.subscribe(() => markDirty()); // 23-A2
 	patch.subscribe(() => markDirty()); // 23-A4
 	soundEdits.subscribe(() => markDirty()); // FORM-07b: a trim touches no object either
+	scenePanels.subscribe(() => markDirty()); // 67 S2: neither does a panel
 	// A2: and once more — authoring a HUD touches no object, so without this the
 	// document would sit in the snapshot with nothing ever triggering one being
 	// written (the scenePost lesson, and the notes-disappear-on-reload one before it)

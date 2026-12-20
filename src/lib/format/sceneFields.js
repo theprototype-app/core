@@ -69,6 +69,7 @@ export const SCENE_FIELDS = Object.freeze(
 		{ key: 'hud', minor: 0, write: 'null', autosave: 'same', owner: 'hudDocs.js', restore: 'hudDocsRestore', what: 'The on-screen interface documents, or null for none.' },
 		{ key: 'game', minor: 0, write: 'null', autosave: 'same', owner: 'gameState.js', restore: 'gameStateRestore', what: 'The game shell (score, lives, rounds), or null for none.' },
 		{ key: 'sequences', minor: 2, write: 'set', autosave: 'same', owner: 'sequences.js', restore: 'sequencesRestore', what: 'The Timeline sequences.' },
+		{ key: 'scenePanels', minor: 8, write: 'set', autosave: 'same', owner: 'scenePanels.js', restore: 'scenePanelsRestore', what: 'The scene panels: tool windows made for this scene, each a layout, its values and a script.' },
 		{ key: 'chats', minor: 0, write: 'set', autosave: 'same', owner: 'chat/tpchatStore.js', restore: 'chatsRestore', what: 'The AI conversations kept with the scene. Left out of a download or a published copy unless the author includes them.' },
 		{ key: 'chatRefs', minor: 0, write: 'set', autosave: 'same', owner: 'chat/tpchatStore.js', restore: 'chatsRestore', what: 'The pictures kept from those conversations.' },
 		{ key: 'camera', minor: 0, write: 'null', autosave: 'own', owner: 'startView.js', restore: 'beginStartView', what: 'The opening view `{position, target}`: the start view set by the author, else where the camera was at the save.', note: 'a snapshot keeps where the camera was, under the same key' },

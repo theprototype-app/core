@@ -35,6 +35,8 @@ import {
 	TPPANEL_EXT
 } from './agentPanelCore.js';
 import { roleOfPeer, myPeerId, iAmViewer } from './agentChat.js';
+import { importScenePanel } from './scenePanelRun.js'; // 67 S2 (same lazy chunk)
+import { openScenePanels } from './scenePanels.js';
 import { samePeer } from './agentChatCore.js';
 
 /**
@@ -288,6 +290,12 @@ export async function saveAgentPanel(key) {
 	const p = panelByKey(key);
 	if (!p || iAmViewer()) return null;
 	const text = serializeTppanel({ spec: p.spec, values: p.values, agentName: p.agentName, machine: p.machine });
+	return saveTppanelText(tppanelFileName(p.spec.title), text);
+}
+
+/** a .tppanel text into Explorer ▸ Panels, shared with the room's library (67 S2: scene panels too) @param {string} name @param {string} text */
+export async function saveTppanelText(name, text) {
+	if (iAmViewer()) return null;
 	const bytes = new TextEncoder().encode(text);
 	try {
 		const explorer = await import('$lib/explorer');
@@ -295,7 +303,6 @@ export async function saveAgentPanel(key) {
 		/** @type {any} */
 		let folder = get(explorer.explorerFolders).find((/** @type {any} */ f) => f.name === 'Panels' && (f.parentId ?? null) === null);
 		if (!folder) folder = explorer.createFolder('Panels', null);
-		const name = tppanelFileName(p.spec.title);
 		const hash = await explorer.hashBytes(bufferOf(bytes));
 		const item = explorer.itemByHash(hash) ?? (await explorer.addItemFromBytes(bufferOf(bytes), name, folder?.id ?? null));
 		if (!item) throw new Error('the Explorer refused the file');
@@ -329,6 +336,16 @@ const asked = new Map();
 export function openSavedPanel(text) {
 	const doc = parseTppanel(text);
 	if (!doc) return null;
+	// 67 S2: a .tppanel with a script is a SCENE panel: it joins this scene, held until Allow (it came from a file)
+	if (doc.script !== null) {
+		const r = importScenePanel(text);
+		if ('error' in r) {
+			showToast(String(r.error));
+			return null;
+		}
+		openScenePanels.update((o) => [...o.filter((x) => x !== r.panel.id), r.panel.id]);
+		return r.panel.id;
+	}
 	if (get(agentPanels).length >= PANEL_CAP) {
 		showToast(PANEL_CAP + ' agent panels are open already. Close one to open this panel.');
 		return null;
@@ -413,3 +430,4 @@ export { default as AgentPanelsView } from '../components/menu/AgentPanels.svelt
 export { mountAgentPanelsVR, pressAgentPanelVR, setAgentPanelHead, agentPanelVRFrame, agentPanelsVRDebug } from './agentPanelsVR.js';
 export { panelHost, setPanelIdentity, receivePanelMessage, panelsPeerOpened } from './agent/panelHost.js';
 export { controlsOf } from './agentPanelCore.js';
+export { scenePanelsDebug } from './scenePanelRun.js'; // 67: the e2e face of the scene panel runner

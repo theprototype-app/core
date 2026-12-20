@@ -953,6 +953,7 @@ export const VALIDATORS = {
 	// scene-wide records (each applier normalizes its own record; a stamp must be a number)
 	music: (d) => optNum(d.changedAt) && optStr(d.hash, 256) && optStr(d.name, 1024),
 	soundedits: (d) => optObject(d.edits),
+	scenepanels: (d) => optNum(d.changedAt) && Array.isArray(d.list) && d.list.length <= 64,
 	scenephysics: (d) => optNum(d.changedAt),
 	roomanchor: (d) => optNum(d.at),
 	scenepost: (d) => optStr(d.key, 1024) && optNum(d.changedAt),

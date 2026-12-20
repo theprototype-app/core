@@ -310,6 +310,16 @@ export default {
 			// which is the only one with several OUTPUTS and so needs its own four rows.
 			aliases: ['flipflop', 'hold', 'flag', 'memory', 'remember', 'sticky', 'togglestate'],
 			card: 'AnimationNode',
+			// NODE-01 part D: ONLY the toggle parity is pushed; set / reset are read straight off the stamps in eval and CLEAR
+			// it (an accumulated odd count would invert a fresh `set`). 21-F2: parity from a PREVIOUS round is not parity any
+			// more (the PUSH rule, finite cutoff only: in menu / over it stays put; the pull side reads it as 0 there)
+			trigger: {
+				push(handle, t, held, node, rt) {
+					if (handle === 'toggle') return { count: (rt.roundRetired(node, held?.lastT) ? 0 : (held?.count ?? 0)) + 1, lastT: t };
+					if (handle === 'set' || handle === 'reset') return { count: 0, lastT: t };
+					return undefined;
+				}
+			},
 			eval(node, { ctx, d }, rt) {
 				// set/reset are a PURE most-recent-stamp-wins read of the replicated trigger
 				// log, so two peers holding the same stamps cannot disagree - and a late joiner,
@@ -413,6 +423,16 @@ export default {
 			sockets: { out: 'event', in: { trigger: 'event', rearm: 'event' } },
 			aliases: ['oneshot', 'firstonly', 'onlyonce', 'triggeronce', 'firsttime', 'single'],
 			card: 'AnimationNode',
+			// NODE-01 part D: `rearm` DELETES the entry (null) instead of restamping it: a live stamp on a disarmed Once reads
+			// as a fresh pulse to every stamp-edge consumer. 21-F2: a `perRound` Once frozen in a PREVIOUS round is spent,
+			// not armed; in menu / over a spent Once stays SPENT (the PUSH rule), or every menu click banks again
+			trigger: {
+				push(handle, t, held, node, rt) {
+					if (handle === 'rearm') return null;
+					if ((held?.count ?? 0) === 0 || rt.roundRetired(node, held?.lastT)) return { count: 1, lastT: t };
+					return undefined;
+				}
+			},
 			eval(node, { ctx, time, d }, rt) {
 				// the counter precedent: applyNodeTrigger writes this node's OWN entry on the
 				// first pulse and freezes it at count 1, and `rearm` deletes it. A frozen stamp
@@ -433,6 +453,17 @@ export default {
 			// applyNodeTrigger, so the reset is one more handle it reads there (the `op`
 			// param stays for a counter nobody wires a reset into).
 			sockets: { out: 'number', in: { pulse: 'event', reset: 'event' } },
+			// NODE-01 part D: the counting (applyNodeTrigger's push). A wired `reset` zeroes it; `op` keeps meaning what it
+			// did for a counter with only a pulse wired
+			trigger: {
+				push(handle, t, held, node) {
+					if (handle === 'reset') return { count: 0, lastT: t };
+					const prev = held?.count ?? 0;
+					const step = node.data?.step ?? 1;
+					const op = node.data?.op ?? 'up';
+					return { count: op === 'reset' ? 0 : op === 'down' ? prev - step : prev + step, lastT: t };
+				}
+			},
 			card: 'CounterNode',
 			eval(node, { ctx }, rt) {
 				return ctx && ctx.triggers && ctx.triggers[node.id] ? ctx.triggers[node.id].count : 0;

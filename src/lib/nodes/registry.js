@@ -50,10 +50,12 @@
  * NODE-01: the locals of an ACTION node's fire (a fresh trigger stamp), handed to its `fire.run`: the node's
  * resolved data (wired inputs already in), the stamp it fires on, the flow clock and the tick context.
  * `gate` says which runtime loop takes the stamp edge: `seen` = the game shell's (updateGameNodes: actionSeenAt,
- * so a fresh node never adopts an old stamp), `historic` = a HUD loop's own acted map + the history epoch.
+ * so a fresh node never adopts an old stamp), `historic` = a HUD loop's own acted map + the history epoch,
+ * `physics` = updatePhysicsActions (a rising trigger or a fresh stamp, refused while nothing simulates; `target` = the
+ * resolved body; `continuous(data)` = it runs every tick the trigger is high instead, Set Velocity's mode).
  * The gate, its acted map and the loop order stay in the runtime; `run` is only what the node does.
- * @typedef {{ data: any, stamp: number, time: number, ctx: any }} FireLocals
- * @typedef {{ gate: 'seen' | 'historic', run: (node: any, x: FireLocals, rt: import('../flowRuntime.js').FlowRuntimeHelpers) => void }} NodeFire
+ * @typedef {{ data: any, stamp: number, time: number, ctx: any, target?: string }} FireLocals
+ * @typedef {{ gate: 'seen' | 'historic' | 'physics', continuous?: (data: any) => boolean, run: (node: any, x: FireLocals, rt: import('../flowRuntime.js').FlowRuntimeHelpers) => void }} NodeFire
  */
 
 /**
@@ -79,9 +81,9 @@
  * code, 'gamepad' matches `data.button` against a 'Gamepad*' code; a held key re-stamps it, and that re-stamp counts as one
  * press (heldRestamp); `act` = an action node's
  * per-tick turn on its fresh handle stamps (the Character family); `push` = the PUSH state a wired pulse leaves in
- * the trigger log for this TARGET (nextTriggerLog), a pure function of (handle, stamp, held entry): it returns the
- * new entry, or undefined to leave the log as it is.
- * @typedef {{ on?: 'click' | 'grab', check?: true, key?: 'keyboard' | 'gamepad', act?: NodeAct, push?: (handle: string | null, t: number, held: { count: number, lastT: number } | undefined) => { count: number, lastT: number } | undefined }} NodeTrigger
+ * the trigger log for this TARGET (nextTriggerLog), a function of (handle, stamp, held entry, the node, rt; the last two
+ * for its params and the round rule): it returns the new entry, null to delete it, or undefined to leave the log as it is.
+ * @typedef {{ on?: 'click' | 'grab', check?: true, key?: 'keyboard' | 'gamepad', act?: NodeAct, push?: (handle: string | null, t: number, held: { count: number, lastT: number } | undefined, node: any, rt: import('../flowRuntime.js').FlowRuntimeHelpers) => { count: number, lastT: number } | null | undefined }} NodeTrigger
  */
 
 /**
@@ -327,8 +329,10 @@ export function registryErrors(families) {
 				errors.push(`${where}: tickPairs needs run (a function) and stamp (a boolean)`);
 			if (def.tick && def.tickPairs) errors.push(`${where}: tick and tickPairs are two runtimes for one node; pick one`);
 			if ((def.tick || def.tickPairs) && def.sockets?.out !== 'effect') errors.push(`${where}: only an effect output has a tick`);
-			if (def.fire !== undefined && (typeof def.fire?.run !== 'function' || (def.fire.gate !== 'seen' && def.fire.gate !== 'historic')))
-				errors.push(`${where}: fire needs run (a function) and gate ('seen' or 'historic')`);
+			if (def.fire !== undefined && (typeof def.fire?.run !== 'function' || !['seen', 'historic', 'physics'].includes(def.fire.gate)))
+				errors.push(`${where}: fire needs run (a function) and gate ('seen', 'historic' or 'physics')`);
+			if (def.fire?.continuous !== undefined && (typeof def.fire.continuous !== 'function' || def.fire.gate !== 'physics'))
+				errors.push(`${where}: fire.continuous is a function, on a physics action only`);
 			if (def.hudState !== undefined && typeof def.hudState !== 'function') errors.push(`${where}: hudState is not a function`);
 			if (def.trigger !== undefined) {
 				const tr = def.trigger;

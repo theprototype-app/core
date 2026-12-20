@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import logic from '../../src/lib/nodes/families/logic.js';
 import physics from '../../src/lib/nodes/families/physics.js';
-import { nodeTickOf, nodeBodyOf, coreBodyTypes, nodeScheduleOf, coreScheduledTypes, coreRegistryErrors } from '../../src/lib/nodes/index.js';
+import { nodeTickOf, nodeBodyOf, coreBodyTypes, nodeScheduleOf, coreScheduledTypes, coreFireTypes, coreRegistryErrors } from '../../src/lib/nodes/index.js';
 import { registryErrors } from '../../src/lib/nodes/registry.js';
 
 const def = (/** @type {string} */ type) => /** @type {any} */ (logic.nodes.find((n) => n.type === type));
@@ -181,5 +181,101 @@ describe('Logic + Music: a derived (scheduled) stamp lives on the definition', (
 		expect(registryErrors(fam({ schedule: { beat: 'grid', at() { return 0; } } })).join()).toMatch(/not both/);
 		expect(registryErrors(fam({ schedule: { beat: 'grid', steps: [] } })).join()).toMatch(/steps/);
 		expect(registryErrors(fam({ schedule: { beat: 'grid' }, sockets: { out: 'number' }, eval: () => 0 })).join()).toMatch(/only an event source/);
+	});
+});
+
+describe('Logic: the push consumers (Counter, Latch, Once) keep their log state on the definition', () => {
+	const push = (/** @type {string} */ t) => /** @type {any} */ (logic.nodes.find((n) => n.type === t)).trigger.push;
+	const live = { roundRetired: () => false };
+	const retired = { roundRetired: () => true };
+
+	it('flowRuntime keeps no push compare for them', () => {
+		const src = readFileSync(new URL('../../src/lib/flowRuntime.js', import.meta.url), 'utf8');
+		const start = src.indexOf('function nextTriggerLog');
+		const body = src.slice(start, src.indexOf('\n}\n', start));
+		expect(start).toBeGreaterThan(0);
+		for (const t of ['counter', 'latch', 'once']) expect(body.match(new RegExp(`type [!=]== '${t}'`, 'g')) ?? [], t).toEqual([]);
+	});
+
+	it('Counter counts up / down by step, `op: reset` and a wired reset zero it', () => {
+		const c = (/** @type {any} */ data, /** @type {any} */ handle, /** @type {any} */ held) => push('counter')(handle, 5, held, { data }, live);
+		expect(c({}, null, undefined)).toEqual({ count: 1, lastT: 5 });
+		expect(c({ step: 3 }, 'pulse', { count: 2, lastT: 1 })).toEqual({ count: 5, lastT: 5 });
+		expect(c({ op: 'down', step: 2 }, 'pulse', { count: 2, lastT: 1 })).toEqual({ count: 0, lastT: 5 });
+		expect(c({ op: 'reset' }, 'pulse', { count: 9, lastT: 1 })).toEqual({ count: 0, lastT: 5 });
+		expect(c({ step: 3 }, 'reset', { count: 9, lastT: 1 })).toEqual({ count: 0, lastT: 5 });
+	});
+
+	it('Latch: toggle counts parity (a retired round restarts it), set / reset clear it, other handles leave it', () => {
+		const held = { count: 3, lastT: 1 };
+		expect(push('latch')('toggle', 5, held, {}, live)).toEqual({ count: 4, lastT: 5 });
+		expect(push('latch')('toggle', 5, held, {}, retired)).toEqual({ count: 1, lastT: 5 });
+		expect(push('latch')('set', 5, held, {}, live)).toEqual({ count: 0, lastT: 5 });
+		expect(push('latch')('reset', 5, held, {}, live)).toEqual({ count: 0, lastT: 5 });
+		expect(push('latch')(null, 5, held, {}, live)).toBeUndefined();
+	});
+
+	it('Once: fires when armed, stays spent, re-arms on a retired round, and rearm deletes the entry', () => {
+		expect(push('once')('trigger', 5, undefined, {}, live)).toEqual({ count: 1, lastT: 5 });
+		expect(push('once')('trigger', 5, { count: 1, lastT: 1 }, {}, live)).toBeUndefined();
+		expect(push('once')('trigger', 5, { count: 1, lastT: 1 }, {}, retired)).toEqual({ count: 1, lastT: 5 });
+		expect(push('once')('rearm', 5, { count: 1, lastT: 1 }, {}, live)).toBeNull();
+	});
+});
+
+describe('Physics: the actions (Impulse, Set Velocity, Joint) fire through their definitions', () => {
+	const fire = (/** @type {string} */ t) => /** @type {any} */ (physics.nodes.find((n) => n.type === t)).fire;
+	const rtWith = () => {
+		const calls = /** @type {any[]} */ ([]);
+		const rec = (/** @type {string} */ name) => (/** @type {any[]} */ ...a) => calls.push([name, ...a]);
+		return {
+			calls,
+			num: Number,
+			vectorFrom: (/** @type {any} */ wired, /** @type {any} */ dialled) => (Array.isArray(wired) ? wired : dialled),
+			toWorldVector: (/** @type {string} */ uuid, /** @type {any} */ v) => ['world', uuid, v],
+			physicsRef: { applyImpulse: rec('impulse'), applyTorqueImpulse: rec('torque'), setBodyVelocity: rec('velocity') },
+			jointsRef: { createJoint: rec('joint') }
+		};
+	};
+
+	it('the three are the physics-gate fires; flowRuntime keeps no compare of them', () => {
+		expect(coreFireTypes('physics')).toEqual(['impulse', 'setvelocity', 'joint']);
+		const src = readFileSync(new URL('../../src/lib/flowRuntime.js', import.meta.url), 'utf8');
+		for (const t of ['impulse', 'setvelocity', 'joint']) expect(src.match(new RegExp(`type [!=]== '${t}'|'${t}'[,\\]]`, 'g')) ?? [], t).toEqual([]);
+		expect(registryErrors([{ group: 'T', nodes: [{ type: 'tx', label: 'Tx', defaults: {}, sockets: { out: 'effect' }, card: 'AnimationNode', fire: { gate: 'seen', continuous: () => true, run() {} } }] }]).join()).toMatch(/physics action only/);
+	});
+
+	it('Impulse: world or local space, impulse or torque, a wired force wins over the dials', () => {
+		const rt = rtWith();
+		fire('impulse').run({}, { data: { x: 0, y: 5, z: 0 }, target: 'b1' }, rt);
+		fire('impulse').run({}, { data: { force: [1, 2, 3], space: 'local', mode: 'torque' }, target: 'b1' }, rt);
+		expect(rt.calls).toEqual([
+			['impulse', 'b1', [0, 5, 0]],
+			['torque', 'b1', ['world', 'b1', [1, 2, 3]]]
+		]);
+	});
+
+	it('Set Velocity: linear + angular; continuous only in continuous mode', () => {
+		const rt = rtWith();
+		fire('setvelocity').run({}, { data: { x: 1, y: 0, z: 0, angular: ['1', 2, 3] }, target: 'b2' }, rt);
+		fire('setvelocity').run({}, { data: { linear: [0, 4, 0] }, target: 'b2' }, rt);
+		expect(rt.calls).toEqual([
+			['velocity', 'b2', [1, 0, 0], [1, 2, 3]],
+			['velocity', 'b2', [0, 4, 0], null]
+		]);
+		expect([fire('setvelocity').continuous({}), fire('setvelocity').continuous({ mode: 'continuous' })]).toEqual([false, true]);
+		expect(fire('impulse').continuous).toBeUndefined();
+	});
+
+	it('Joint: anchor a defaults to the target, needs a distinct b, a motor only with vel', () => {
+		const rt = rtWith();
+		fire('joint').run({}, { data: { b: 'b9' }, target: 'b1' }, rt);
+		fire('joint').run({}, { data: { a: 'b3', b: 'b9', kind: 'weld', axis: 'x', vel: '2' }, target: 'b1' }, rt);
+		fire('joint').run({}, { data: { b: 'b1' }, target: 'b1' }, rt);
+		fire('joint').run({}, { data: { b: '-None-' }, target: 'b1' }, rt);
+		expect(rt.calls).toEqual([
+			['joint', 'revolute', 'b1', 'b9', 'y', null],
+			['joint', 'weld', 'b3', 'b9', 'x', { vel: 2, maxForce: 100 }]
+		]);
 	});
 });

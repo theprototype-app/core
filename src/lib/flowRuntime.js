@@ -18,7 +18,7 @@ import { objectsGroup, isLocked, sceneRevision, globalScene, noteVisibility } fr
 import { peers, showToast, showInfoToast, dismissToastById} from '../stores/appStore';
 import { animationTypes, findNodeSpec } from './nodeCatalog';
 import { num, bool } from './nodes/coerce.js'; // NODE-13: the built-ins' value rules, one copy
-import { nodeEvalOf, nodeTickOf, nodeFireOf, nodeHudStateOf, nodeTriggerOf, nodeDriveOf, corePairTicks, coreTypesFlagged, coreTriggerTypes, coreDriveTypes, nodeScheduleOf, coreScheduledTypes } from './nodes/index.js'; // 2.0 N1: evalNodeBody dispatches through the definitions
+import { nodeEvalOf, nodeTickOf, nodeFireOf, nodeHudStateOf, nodeTriggerOf, nodeDriveOf, corePairTicks, coreTypesFlagged, coreTriggerTypes, coreDriveTypes, nodeScheduleOf, coreScheduledTypes, coreFireTypes } from './nodes/index.js'; // 2.0 N1: evalNodeBody dispatches through the definitions
 // 21-E7.6: hudKinds is a leaf (it reads only moduleHudKinds, itself svelte/store-only)
 import { isIndexValuedKind } from './hudKinds';
 import { moduleEffects, moduleFrameTasks } from './moduleSDK';
@@ -1024,7 +1024,8 @@ function updatePhysicsActions(pairs, ctx, time) {
 		// a NEW stamp is a rising edge even when the pulse it made fell between two ticks; first sight
 		// (no last stamp) is not — that is a pulse from before this node, and staleTrigger has it
 		const freshStamp = typeof stamp === 'number' && lastStamp !== undefined && stamp !== lastStamp;
-		const continuous = node.type === 'setvelocity' && (data.mode ?? 'once') === 'continuous';
+		const fire = nodeFireOf(node.type); // NODE-01 part D: what the action does lives on its definition (families/physics.js)
+		const continuous = !!fire?.continuous?.(data);
 		if (!continuous && !((high && !was) || freshStamp)) continue;
 		if (continuous && !high) continue;
 		// ...and the pulse that made us high may PREDATE this node. This family reads a
@@ -1046,29 +1047,7 @@ function updatePhysicsActions(pairs, ctx, time) {
 			warnNoSimulation(node.type);
 			continue;
 		}
-		if (node.type === 'impulse') {
-			const vector = vectorFrom(data.force, [data.x, data.y, data.z]);
-			const world = (data.space ?? 'world') === 'local' ? toWorldVector(target, vector) : vector;
-			if ((data.mode ?? 'impulse') === 'torque') physicsRef?.applyTorqueImpulse?.(target, world);
-			else physicsRef?.applyImpulse?.(target, world);
-		} else if (node.type === 'setvelocity') {
-			const linear = vectorFrom(data.linear, [data.x, data.y, data.z]);
-			const angular = Array.isArray(data.angular) ? data.angular.map(num) : null;
-			physicsRef?.setBodyVelocity?.(target, linear, angular);
-		} else if (node.type === 'joint') {
-			const a = typeof data.a === 'string' && data.a !== '-None-' ? data.a : target;
-			const b = typeof data.b === 'string' && data.b !== '-None-' ? data.b : null;
-			if (!b || a === b) continue;
-			// joints are SCENE DATA (sceneJoints / jointcreate), so this goes through
-			// the same createJoint every other path uses — one undo entry, one message
-			jointsRef?.createJoint?.(
-				data.kind ?? 'revolute',
-				a,
-				b,
-				data.axis ?? 'y',
-				data.vel ? { vel: num(data.vel), maxForce: num(data.maxForce ?? 100) } : null
-			);
-		}
+		fireNode(fire, node, data, stamp ?? 0, time, ctx, target);
 	}
 	for (const id of [...physicsActionEdge.keys()]) if (!seen.has(id)) physicsActionEdge.delete(id);
 	for (const id of [...physicsActionStamp.keys()]) if (!seen.has(id)) physicsActionStamp.delete(id);
@@ -1082,14 +1061,7 @@ function warnNoSimulation(type) {
 	const now = Date.now();
 	if (now - lastNoSimWarn < 5000) return;
 	lastNoSimWarn = now;
-	const label =
-		type === 'setvelocity'
-			? 'Set Velocity'
-			: type === 'joint'
-				? 'Joint'
-				: type === 'spawn'
-					? 'Spawn'
-					: 'Impulse';
+	const label = findNodeSpec(type)?.label ?? 'Impulse'; // NODE-01 part D: the palette's name (Impulse, Set Velocity, Joint, Spawn)
 	showToast(label + ' fired, but no simulation is running. Press P (or the play button) to start physics');
 }
 
@@ -4155,36 +4127,7 @@ function nextTriggerLog(map, nodeId, t, walkId, walkHandle, touched) {
 		const target = nodeById(nodes, edge.target);
 		if (!target) return;
 		const handle = edge.targetHandle ?? null;
-		if (target.type === 'counter') {
-			// a wired `reset` zeroes it. Handle-aware now, so the `op` param keeps
-			// meaning exactly what it did for every counter with only a pulse wired.
-			if (handle === 'reset') {
-				next[target.id] = { count: 0, lastT: t };
-				return;
-			}
-			const prev = next[target.id]?.count ?? 0;
-			const step = target.data?.step ?? 1;
-			const op = target.data?.op ?? 'up';
-			next[target.id] = {
-				count: op === 'reset' ? 0 : op === 'down' ? prev - step : prev + step,
-				lastT: t
-			};
-		} else if (target.type === 'latch') {
-			// ONLY the toggle parity lives here; set/reset are read straight off the
-			// stamps in evalNodeBody, which is why they CLEAR this rather than writing a
-			// state of their own - an accumulated odd count would otherwise invert a
-			// fresh `set`. A late joiner is exact for set/reset and can differ in toggle
-			// parity until the next set/reset re-bases it.
-			if (handle === 'toggle') {
-				// 21-F2: parity from a PREVIOUS round is not parity any more. The PUSH
-				// rule (finite cutoff only): in menu/over the parity stays put — the pull
-				// side already reads it as 0 there, and the next round retires it anyway.
-				const held = next[target.id];
-				const flips = roundRetired(target, held?.lastT) ? 0 : (held?.count ?? 0);
-				next[target.id] = { count: flips + 1, lastT: t };
-			} else if (handle === 'set' || handle === 'reset')
-				next[target.id] = { count: 0, lastT: t };
-		} else if (TOGGLE_TWEEN_TYPES.has(target.type)) {
+		if (TOGGLE_TWEEN_TYPES.has(target.type)) {
 			// 85 N2/N4: a tween's / a light switch's `toggle` is the Latch's toggle — parity counted
 			// here (a stamp cannot carry it), cleared by trigger / back, which re-base it
 			if (handle === 'toggle') {
@@ -4192,24 +4135,11 @@ function nextTriggerLog(map, nodeId, t, walkId, walkHandle, touched) {
 				next[target.id] = { count: (held?.count ?? 0) + 1, lastT: t };
 			} else if (handle === 'trigger' || handle === 'back') next[target.id] = { count: 0, lastT: t };
 		} else if (nodeTriggerOf(target.type)?.push) {
-			// NODE-01 part A: the push state lives on the target's definition (`trigger.push`, families/input.js: Random)
-			const entry = /** @type {any} */ (nodeTriggerOf(target.type)).push(handle, t, next[target.id]);
-			if (entry) next[target.id] = entry;
-		} else if (target.type === 'once') {
-			// `rearm` DELETES the entry instead of restamping it: a live stamp on a
-			// disarmed Once reads as a fresh pulse to every stamp-edge consumer
-			// downstream, because triggerStampFor sees lastT and knows nothing of count.
-			if (handle === 'rearm') delete next[target.id];
-			else {
-				// 21-F2: a `perRound` Once frozen in a PREVIOUS round is spent, not armed
-				// — without this it never fires again after a round bump, and a respawned
-				// gem would stop counting the second time it is picked up. The PUSH rule
-				// (finite cutoff only): in menu/over a spent Once stays SPENT, or every
-				// menu click re-arms it and banks the variable again, unboundedly.
-				const held = next[target.id];
-				if ((held?.count ?? 0) === 0 || roundRetired(target, held?.lastT))
-					next[target.id] = { count: 1, lastT: t };
-			}
+			// NODE-01: the push state lives on the target's definition (`trigger.push`: Random, Counter, Latch, Once);
+			// an entry = the new log entry, null = delete it (Once's rearm), undefined = leave the log as it is
+			const entry = /** @type {any} */ (nodeTriggerOf(target.type)).push(handle, t, next[target.id], target, RT);
+			if (entry === null) delete next[target.id];
+			else if (entry) next[target.id] = entry;
 		}
 	});
 	if (touched) for (const id in next) if (next[id] !== map[id]) touched.push(id);
@@ -5418,19 +5348,22 @@ export function poseStageDebug() {
 
 /** NODE-01: the locals applyAnimation hands a definition's `tick`, reused @type {import('./nodes/registry.js').TickLocals} */
 const tickLocals = { object: null, base: null, data: null, time: 0, ctx: null };
+/** NODE-01 part D: the physics ACTIONS (`fire.gate: 'physics'`): updatePhysicsActions takes their rising edge */
+const PHYSICS_ACTION_TYPES = new Set(coreFireTypes('physics'));
 /** NODE-01: the locals an action loop hands a definition's `fire.run`, reused @type {import('./nodes/registry.js').FireLocals} */
-const fireLocals = { data: null, stamp: 0, time: 0, ctx: null };
+const fireLocals = { data: null, stamp: 0, time: 0, ctx: null, target: undefined };
 /** NODE-01: the locals the HUD publish hands a definition's `hudState`, reused @type {import('./nodes/registry.js').HudStateLocals} */
 const hudLocals = { data: null, element: '', prev: undefined, time: 0, ctx: null };
 
-/** NODE-01: run one action node's `fire` with this fire's locals @param {import('./nodes/registry.js').NodeFire | undefined} fire the node's definition slot @param {any} node @param {any} data @param {number} stamp @param {number} time @param {any} ctx */
-function fireNode(fire, node, data, stamp, time, ctx) {
+/** NODE-01: run one action node's `fire` with this fire's locals @param {import('./nodes/registry.js').NodeFire | undefined} fire the node's definition slot @param {any} node @param {any} data @param {number} stamp @param {number} time @param {any} ctx @param {string} [target] a physics action's resolved target */
+function fireNode(fire, node, data, stamp, time, ctx, target) {
 	if (!fire) return;
 	// one locals object, refilled per call: a run reads it and never keeps it
 	fireLocals.data = data;
 	fireLocals.stamp = stamp;
 	fireLocals.time = time;
 	fireLocals.ctx = ctx;
+	fireLocals.target = target;
 	fire.run(node, fireLocals, RT);
 }
 
@@ -6548,17 +6481,16 @@ function runTick(now) {
 	// impulse fired this frame integrates this frame.
 	/** @type {{node: any, uuid: string}[]} */
 	const physicsPairs = [];
-	const PHYSICS_ACTIONS = ['impulse', 'setvelocity', 'joint'];
 	// 48 D1: physics actions + spawns belong to the physics INITIATOR, possibly this peer — with
 	// other players connected they keep running live through a debugger pause (ownTime/ownCtx)
 	if (ownLive) toLive();
 	edges.forEach((edge) => {
 		const source = nodeById(nodes, edge.source);
-		if (!source || !PHYSICS_ACTIONS.includes(source.type)) return;
+		if (!source || !PHYSICS_ACTION_TYPES.has(source.type)) return;
 		pushSelectorPairs(physicsPairs, edge, source, () => resolveInputs(source, nodes, edges, ownTime, ownCtx));
 	});
 	nodes.forEach((node) => {
-		if (!PHYSICS_ACTIONS.includes(node.type)) return;
+		if (!PHYSICS_ACTION_TYPES.has(node.type)) return;
 		const uuid = implicitOwnerOf(node);
 		const data = resolveInputs(node, nodes, edges, ownTime, ownCtx);
 		// an explicit `target` input is a valid owner too, so a scene-graph node
@@ -7091,6 +7023,17 @@ const RT = {
 		lookSilentToasted = v;
 	},
 	OVER_WINDOW,
+	roundRetired, // NODE-01 part D: Latch / Once push (21-F2 perRound)
+	vectorFrom, // NODE-01 part D: Impulse / Set Velocity read a wired vector, else the dials
+	toWorldVector, // NODE-01 part D: Impulse in local space
+	/** NODE-01 part D: physics.js, PRIMED (null until the import lands); the physics actions write through it */
+	get physicsRef() {
+		return physicsRef;
+	},
+	/** NODE-01 part D: joints.js, PRIMED; Joint creates through it (one undo entry, one message) */
+	get jointsRef() {
+		return jointsRef;
+	},
 	bodyDistance,
 	bool,
 	charControl,

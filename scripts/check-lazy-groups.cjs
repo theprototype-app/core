@@ -27,6 +27,15 @@ const { pageRoots, closure } = require('./boot-size.cjs');
  * the first choice is a group nothing imports statically (see CLAUDE.md, boot-diet notes).
  */
 const ALLOWED = {
+	'vr-game-input': {
+		vrControls: 'the VR controls: Scene starts VR game input when they load (one fetch)',
+		pointer: 'the VR pointer reads the game surface rows',
+		vrPanel: 'the VR tour panel draws on the game surface',
+		'src/lib/gameKit.js': 'the game kit re-exports VR game input',
+		'src/lib/hoverInput.js': 'hover input reads the controller ray',
+		'src/lib/agentPanels.js': 'agent panels draw on the VR game surface',
+		'src/lib/agent/screenshotHud.js': 'a HUD screenshot draws through the HUD canvas painter'
+	},
 	'sequence-run': {
 		'src/components/editors/TimelineEditor.svelte': 'the Timeline editor is the player\'s door',
 		'src/components/film/FilmMode.svelte': 'film mode plays the sequence',

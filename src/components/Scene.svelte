@@ -119,9 +119,8 @@
 	import { initVRControls, worldToContentPose, shouldSendHands } from '$lib/vr/core.js';
 	import { vrModuleTriggerStart, vrModuleTriggerEnd, vrModuleSelectSwallowed } from '$lib/vr/hooks.js';
 	import { hapticKnock } from '$lib/vr/haptics.js';
-	import { vrControlsModule, loadVRControls } from '$lib/vr/vrControlsLazy.js';
+	import { vrControlsModule, loadVRControls, whenVRControls } from '$lib/vr/vrControlsLazy.js';
 	// 30b (vr-play): the game in your hands — hover/press haptics (P1), the sweep (P4)
-	import { startVrGameInput, stopVrGameInput } from '$lib/vr/vrGameInput';
 	// (tickArTable: through the loaded VR controls namespace, play-diet-195)
 	import { arTableActive, tickPhoneAr } from '$lib/arTableState.js';
 	import { vrUiHidden } from '$lib/vr/vrUiGate.js';
@@ -1938,8 +1937,18 @@
 		startClap({ hands: vrHandSnapshot }); // 31: the same hand seam
 		startPackBehaviors({ hands: vrHandSnapshot }); // 33 P2: functional pack items (the knock reads hands)
 		startArchParts(); // 37 R3: parametric door leaves / window sashes on that same runtime
-		// 30b: game feel in VR (a frame hook + a trigger hook through vrControls' registries)
-		startVrGameInput();
+		// 30b: game feel in VR (a frame hook + a trigger hook through vrControls' registries).
+		// play-boot-room: started when the VR controls load (they run those registries, and vrControls.js imports
+		// vrGameInput, so both arrive in one fetch): a page with no headset never boots it
+		let vrGameInputOff = false;
+		let vrGameInput: typeof import('$lib/vr/vrGameInput') | null = null;
+		whenVRControls(() =>
+			import('$lib/vr/vrGameInput').then((m) => {
+				if (vrGameInputOff) return;
+				vrGameInput = m;
+				m.startVrGameInput();
+			})
+		);
 
 		xrControllers.forEach((controller) => {
 			controller.addEventListener('select', onXRSelect);
@@ -1955,7 +1964,8 @@
 			stopPlayInteract(); // 21-B B3 (releases any carried body with zero velocity)
 			stopKnock(); // 24-A A1
 			stopClap(); // 31
-			stopVrGameInput(); // 30b
+			vrGameInputOff = true;
+			vrGameInput?.stopVrGameInput(); // 30b
 			element.removeEventListener('pointerdown', onPointerDown);
 			dom.removeEventListener('contextmenu', onContextMenu);
 			window.removeEventListener('pointerup', onRightRelease);

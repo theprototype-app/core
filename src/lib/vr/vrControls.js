@@ -48,6 +48,7 @@ import '../viewPrefs';
 import '../canvasRect';
 import '../meshBudget';
 import '../meshCommit';
+import './vrGameInput'; // play-boot-room: Scene starts it when this module loads; one fetch, not two
 import '../editOverlays';
 import '../meshToolParams';
 import '../proportional';

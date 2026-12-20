@@ -51,8 +51,25 @@
 		onRunNote
 	} from '$lib/scenePanelRun.js';
 	import { normalizeScenePanel, PANEL_ICONS } from '$lib/agentPanelCore.js';
-	import { tipShown, dismissTip, TIP_SCENE_PANELS } from '$lib/tips.js';
-	const panelsTip = tipShown(TIP_SCENE_PANELS);
+	// S7 first-use tip: tips.js's own list ('tipsDismissed', so Settings > Reset tips brings it back), read and
+	// written here through safeStorage: importing tips.js into this lazy chunk splits 4 build files
+	import { safeStorage } from '$lib/safeStorage';
+	const TIP_SCENE_PANELS = 'scene-panels-first-use'; // = tips.js TIP_SCENE_PANELS (unit scenePanels keeps them equal)
+	const dismissedNow = () => {
+		try {
+			const v = JSON.parse(safeStorage.getItem('tipsDismissed') ?? '[]');
+			return Array.isArray(v) ? v : [];
+		} catch {
+			return [];
+		}
+	};
+	let panelsTipOn = $state(!dismissedNow().includes(TIP_SCENE_PANELS));
+	/** @param {string} id */
+	function dismissTip(id) {
+		panelsTipOn = false;
+		const now = dismissedNow();
+		if (!now.includes(id)) safeStorage.setItem('tipsDismissed', JSON.stringify([...now, id]));
+	}
 	/** New panel or the Tree tool example, the person's own (retires the first-use tip) @param {'starter' | 'tree'} kind */
 	function makePanel(kind) {
 		if (newScenePanel(kind)) dismissTip(TIP_SCENE_PANELS);
@@ -654,7 +671,7 @@
 						</span>
 					</div>
 				{/if}
-				{#if $panelsTip && $canEditPanels}
+				{#if panelsTipOn && $canEditPanels}
 					<p class="ap-help" data-tip="scene-panels">Try the Tree tool example, then press the pencil on its window to change its controls and script.</p>
 				{/if}
 				{#if !$scenePanels.list.length}

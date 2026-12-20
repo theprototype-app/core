@@ -259,3 +259,13 @@ describe('S5 R3 panel removals follow the AI rule', () => {
 		expect(src).toContain('awayM: ' + plan.AWAY_M + ' ');
 	});
 });
+
+describe('S7 first-use tip', () => {
+	it('the Scene panels list writes the tip id tips.js knows (Reset tips brings it back)', async () => {
+		const tips = await import('../../src/lib/tips.js');
+		const src = (await import('node:fs')).readFileSync(new URL('../../src/components/menu/AgentPanels.svelte', import.meta.url), 'utf8');
+		expect(src).toContain("const TIP_SCENE_PANELS = '" + tips.TIP_SCENE_PANELS + "'");
+		expect(src).toContain("safeStorage.getItem('tipsDismissed')");
+		expect(src).not.toMatch(/from '\$lib\/tips/);
+	});
+});

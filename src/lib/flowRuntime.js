@@ -1748,7 +1748,7 @@ function updateHudRuntime(time, ctx, now) {
 		hudScreenActed.set(node.id, stamp);
 		if (historicTrigger(stamp)) continue;
 		// NODE-01: the trigger half lives on the definition; it reads the node's own data (no input resolve here)
-		fireNode(node, node.data ?? {}, stamp, time, ctx);
+		fireNode(nodeFireOf('hudvisible'), node, node.data ?? {}, stamp, time, ctx);
 	}
 
 	if (now - lastHudAt < 100) return; // ~10Hz
@@ -2333,7 +2333,7 @@ function updateGameNodes(time, ctx) {
 		// and its action node together, so the first press comes after both cutoffs.
 		if (staleTrigger(node, stamp)) continue;
 		const data = resolveInputs(node, nodes, edges, time, ctx);
-		if (fire?.gate === 'seen') fireNode(node, data, stamp, time, ctx);
+		if (fire?.gate === 'seen') fireNode(fire, node, data, stamp, time, ctx);
 		else if (KIT_ACTION_TYPES.has(type)) {
 			// 34 R2: a kit action. EVERY peer that sees the stamp asks the kit with an id derived
 			// from it (node + stamp), so the authority applies one press once however many peers
@@ -5465,9 +5465,8 @@ const fireLocals = { data: null, stamp: 0, time: 0, ctx: null };
 /** NODE-01: the locals the HUD publish hands a definition's `hudState`, reused @type {import('./nodes/registry.js').HudStateLocals} */
 const hudLocals = { data: null, element: '', prev: undefined, time: 0, ctx: null };
 
-/** NODE-01: run one action node's `fire` with this fire's locals @param {any} node @param {any} data @param {number} stamp @param {number} time @param {any} ctx */
-function fireNode(node, data, stamp, time, ctx) {
-	const fire = nodeFireOf(node.type);
+/** NODE-01: run one action node's `fire` with this fire's locals @param {import('./nodes/registry.js').NodeFire | undefined} fire the node's definition slot @param {any} node @param {any} data @param {number} stamp @param {number} time @param {any} ctx */
+function fireNode(fire, node, data, stamp, time, ctx) {
 	if (!fire) return;
 	// one locals object, refilled per call: a run reads it and never keeps it
 	fireLocals.data = data;
@@ -5486,6 +5485,7 @@ function fireNode(node, data, stamp, time, ctx) {
  * @param {string} type @param {Map<string, number>} acted @param {number} time @param {any} ctx
  */
 function fireHistoric(type, acted, time, ctx) {
+	const fire = nodeFireOf(type);
 	for (const node of nodes) {
 		if (node.type !== type) continue;
 		const stamp = triggerStampFor(node.id, ctx);
@@ -5493,7 +5493,7 @@ function fireHistoric(type, acted, time, ctx) {
 		if (acted.get(node.id) === stamp) continue;
 		acted.set(node.id, stamp);
 		if (historicTrigger(stamp)) continue;
-		fireNode(node, resolveInputs(node, nodes, edges, time, ctx), stamp, time, ctx);
+		fireNode(fire, node, resolveInputs(node, nodes, edges, time, ctx), stamp, time, ctx);
 	}
 }
 /** NODE-01: the core types with a keyed runtime (sound, particle), palette order */

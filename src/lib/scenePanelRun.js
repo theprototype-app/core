@@ -22,6 +22,9 @@ import {
 	checkEvent,
 	controlById,
 	checkRunEdits,
+	bindRunRefs,
+	countRunRemovals,
+	applyBoundEdits,
 	mergeValues,
 	normalizeScenePanel,
 	newScenePanelId,
@@ -43,8 +46,7 @@ registerScenePanelCore(panelCore);
 // a build file; unit scenePanels keeps the numbers equal
 export const PANEL_REMOVE_RULE = Object.freeze({ max: panelCore.RUN_REMOVES_MAX, scaleGone: 0.001, awayM: 100 });
 const PLAN_DELETE_N = PANEL_REMOVE_RULE.max;
-const SCALE_GONE = PANEL_REMOVE_RULE.scaleGone;
-const AWAY_M = PANEL_REMOVE_RULE.awayM; // the boot store normalizes synchronously from here on
+// the boot store normalizes synchronously from here on
 
 registerHistoryKind('scenepanels', (/** @type {any} */ _entry, /** @type {any} */ state) => {
 	setScenePanels(Array.isArray(state) ? state : []);
@@ -286,64 +288,46 @@ async function applyEdits(edits, label, by, removeBudget) {
 	// R3: panel reach stays inside the AI's free tier. Removing counts by EFFECT, the AI's way (an object and
 	// everything inside it; shrunk to nothing or moved far away counts as removed): past the AI's own limit the
 	// whole press is refused here, before anything changes
-	const gone = removalEffect(group, edits);
+	// every ref is bound once, here: the count below and the edits act on the same objects
+	const before = new Set();
+	group.traverse((/** @type {any} */ c) => before.add(c.uuid));
+	const inScene = (/** @type {any} */ o) => {
+		for (let n = o; n; n = n.parent) if (n === group) return true;
+		return false;
+	};
+	const bound = bindRunRefs(edits, (ref) => {
+		const f = findRef(group, ref);
+		return 'node' in f && isDraft(f.node) ? { error: 'not found', ambiguous: 1 } : f;
+	});
+	const gone = countRunRemovals(bound, PANEL_REMOVE_RULE);
 	if (gone > PLAN_DELETE_N) return ['nothing changed: this press would remove ' + gone + ' objects, and a panel may remove at most ' + PLAN_DELETE_N + ' per press'];
 	if (by && gone && (!removeBudget || !removeBudget(gone))) return ['nothing changed: this press would remove ' + gone + ' objects, more than the AI may remove without the person: ask them to press it'];
 	beginHistoryBatch();
 	beginWireBatch();
 	try {
-		for (const e of edits) {
-			if (e.op === 'create') {
-				const r = toolsMod.createObjectForTool(e.spec);
-				if (r?.error) problems.push('create: ' + r.error);
-				continue;
-			}
-			const found = findRef(group, e.ref);
-			if (!('node' in found)) {
-				problems.push(e.op + ' "' + e.ref + '": ' + (found.error ?? 'not found'));
-				continue;
-			}
-			const o = found.node;
-			if (isDraft(o)) {
-				problems.push(e.op + ' "' + e.ref + '": not found');
-				continue;
-			}
-			if (lockedByPeer(o.uuid)) {
-				problems.push(e.op + ' "' + e.ref + '": someone else is editing it');
-				continue;
-			}
-			if (e.op === 'remove') deleteObjectsByUuid([o.uuid]);
-			else if (e.op === 'move') toolsMod.applyAiTransform(o, { position: e.position, rotation: e.rotation, scale: e.scale });
-			else {
-				const clone = duplicateObject(o.uuid, { select: false, at: e.position ?? o.position.toArray(), name: e.name ?? (o.name || o.type) + ' copy' });
-				if (!clone) problems.push('copy "' + e.ref + '": the copy could not be made');
-				else if (e.rotation || e.scale) toolsMod.applyAiTransform(clone, { rotation: e.rotation, scale: e.scale });
-			}
-		}
+		problems.push(
+			...applyBoundEdits(bound, {
+				create: (spec) => toolsMod.createObjectForTool(spec)?.error,
+				findMade: (ref) => {
+					const f = findRef(group, ref);
+					return 'node' in f && !before.has(f.node.uuid) && !isDraft(f.node) ? f.node : null;
+				},
+				inScene,
+				blocked: (o) => (isDraft(o) ? 'not found' : lockedByPeer(o.uuid) ? 'someone else is editing it' : undefined),
+				remove: (o) => deleteObjectsByUuid([o.uuid]),
+				move: (o, e) => toolsMod.applyAiTransform(o, { position: e.position, rotation: e.rotation, scale: e.scale }),
+				copy: (o, e) => {
+					const clone = duplicateObject(o.uuid, { select: false, at: e.position ?? o.position.toArray(), name: e.name ?? (o.name || o.type) + ' copy' });
+					if (!clone) return 'the copy could not be made';
+					if (e.rotation || e.scale) toolsMod.applyAiTransform(clone, { rotation: e.rotation, scale: e.scale });
+				}
+			})
+		);
 	} finally {
 		endWireBatch();
 		endHistoryBatch(label.slice(0, 120), by);
 	}
 	return problems;
-}
-
-/** how many objects a press takes away (the AI's count, planCore) @param {any} group @param {any[]} edits */
-function removalEffect(group, edits) {
-	const seen = new Set();
-	for (const e of edits) {
-		if (e.op !== 'remove' && e.op !== 'move') continue;
-		const found = findRef(group, e.ref);
-		if (!('node' in found)) continue;
-		const o = found.node;
-		if (isDraft(o)) continue;
-		if (e.op === 'move') {
-			const shrunk = Array.isArray(e.scale) && e.scale.some((/** @type {any} */ v) => Math.abs(Number(v)) < SCALE_GONE);
-			const away = Array.isArray(e.position) && o.position.distanceTo({ x: Number(e.position[0]) || 0, y: Number(e.position[1]) || 0, z: Number(e.position[2]) || 0 }) > AWAY_M;
-			if (!shrunk && !away) continue;
-		}
-		o.traverse((/** @type {any} */ c) => seen.add(c.uuid));
-	}
-	return seen.size;
 }
 
 /** debug / e2e face */

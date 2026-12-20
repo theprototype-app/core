@@ -4,6 +4,7 @@
 //      marks the words as data
 //   2  show {panel: "Crate tool", press: "spawn"}: the press runs the script as ONE undo step; set is refused
 //   3  the AI's presses spend its own removal word: 6 + 6 removals, the second press is refused and removes nothing
+//   3b a press acts only on the objects it was counted for (two objects with one name)
 //   4  a panel from a file is held: the AI cannot press it, an update WITHOUT a script keeps it held, an update that
 //      brings its own script makes it run
 //   5  Edit panel: the person renames, adds a button, writes a script; the preview follows; Save = one undo step
@@ -108,6 +109,26 @@ h.run(async () => {
 		await page.locator('[data-scene-panel] button', { hasText: 'Wipe six' }).first().click();
 	}
 	await h.eventually(() => named(A, '^Junk \\d+$'), (n) => n === 0, '3. the person presses it themselves: the last 6 go', 15000);
+
+	// ---- 3b. a press removes what it was counted for ---------------------------------------------------------
+	await call('create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'Level', position: [0, 0.5, -8] }] });
+	const tops = () =>
+		page.evaluate(() => {
+			let g;
+			window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))();
+			return g.children.filter((c) => c.name === 'Level').map((c) => ({ uuid: c.uuid, kids: c.children.filter((k) => /^Part \d+$/.test(k.name)).length }));
+		});
+	const bigId = (await tops())[0]?.uuid;
+	await call('create_objects', { objects: Array.from({ length: 14 }, (_, i) => ({ kind: 'primitive', primitive: 'Box', name: 'Part ' + (i + 1), position: [i, 1, 0], parentUuid: bigId })) });
+	await call('create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'Level', position: [3, 0.5, -8] }] });
+	await h.eventually(tops, (t) => t.length === 2 && t.find((x) => x.uuid === bigId)?.kids === 14, '3b. premise: a "Level" holding 14 parts and a second top-level "Level"', 15000);
+	const smallId = (await tops()).find((x) => x.uuid !== bigId).uuid;
+	await call('scene_panel', { op: 'create', title: 'Tidy', controls: [{ type: 'button', id: 'go', label: 'Tidy up' }], script: "scene.remove('" + smallId + "');\nscene.remove('Level');" });
+	const t1 = await call('show', { action: 'panel', panel: { name: 'Tidy', press: 'go' } });
+	await h.eventually(tops, (t) => !t.some((x) => x.uuid === smallId), `3b. the press removes the one object it named by id (${short(t1)})`, 15000);
+	await h.sleep(800);
+	const after = await tops();
+	h.check(after.length === 1 && after[0].uuid === bigId && after[0].kids === 14, `3b. the shared name does not move on to the other object in the same press (${short(after)})`);
 
 	// ---- 4. held panels -----------------------------------------------------------------------------------------
 	const file = JSON.stringify({ format: 'tppanel', v: 1, spec: { title: 'Foreign tool', controls: [{ type: 'button', id: 'go', label: 'Go' }] }, values: {}, script: "scene.create({ kind: 'box', name: 'Foreign box' });" });

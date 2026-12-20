@@ -734,6 +734,83 @@ const EDIT_OPS = new Set(['create', 'copy', 'move', 'remove']);
 const vec3 = (v) => (Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === 'number' && Number.isFinite(n)) ? [v[0], v[1], v[2]] : undefined);
 
 /**
+ * Every object a run names is looked up ONCE, before the press is counted and before anything changes: what is
+ * counted is what is changed. A name that is not there yet may later match only something this press itself made
+ * (`late`); a name two objects share never picks one of them part-way through a press.
+ * @param {any[]} edits checked edits @param {(ref: string) => ({node: any} | {error?: string, ambiguous?: number})} find
+ * @returns {{e: any, node?: any, error?: string, late?: boolean}[]}
+ */
+export function bindRunRefs(edits, find) {
+	return edits.map((e) => {
+		if (e.op === 'create') return { e };
+		const f = find(e.ref);
+		if ('node' in f && f.node) return { e, node: f.node };
+		const r = /** @type {{error?: string, ambiguous?: number}} */ (f);
+		return { e, error: r.error ?? 'not found', late: !r.ambiguous };
+	});
+}
+
+/**
+ * How many objects a press takes away, from its bound edits: an object and everything inside it; shrunk to
+ * nothing or moved far away counts as removed.
+ * @param {{e: any, node?: any}[]} bound @param {{scaleGone: number, awayM: number}} rule
+ */
+export function countRunRemovals(bound, rule) {
+	const seen = new Set();
+	for (const { e, node: o } of bound) {
+		if (!o || (e.op !== 'remove' && e.op !== 'move')) continue;
+		if (e.op === 'move') {
+			const shrunk = Array.isArray(e.scale) && e.scale.some((/** @type {any} */ v) => Math.abs(Number(v)) < rule.scaleGone);
+			const away = Array.isArray(e.position) && o.position.distanceTo({ x: Number(e.position[0]) || 0, y: Number(e.position[1]) || 0, z: Number(e.position[2]) || 0 }) > rule.awayM;
+			if (!shrunk && !away) continue;
+		}
+		o.traverse((/** @type {any} */ c) => seen.add(c.uuid));
+	}
+	return seen.size;
+}
+
+/**
+ * Apply bound edits in order. An edit bound before the press acts on that object only, and only while it is still
+ * in the scene; a late name is looked up now and taken only when this press made it.
+ * @param {{e: any, node?: any, error?: string, late?: boolean}[]} bound
+ * @param {{create: (spec: any) => string | void, findMade: (ref: string) => any, inScene: (o: any) => boolean, blocked: (o: any) => string | void, remove: (o: any) => void, move: (o: any, e: any) => void, copy: (o: any, e: any) => string | void}} ops
+ * @returns {string[]} problems
+ */
+export function applyBoundEdits(bound, ops) {
+	/** @type {string[]} */
+	const problems = [];
+	for (const b of bound) {
+		const e = b.e;
+		if (e.op === 'create') {
+			const err = ops.create(e.spec);
+			if (err) problems.push('create: ' + err);
+			continue;
+		}
+		const o = b.node ?? (b.late ? ops.findMade(e.ref) : null);
+		if (!o) {
+			problems.push(e.op + ' "' + e.ref + '": ' + (b.error ?? 'not found'));
+			continue;
+		}
+		if (!ops.inScene(o)) {
+			problems.push(e.op + ' "' + e.ref + '": not found');
+			continue;
+		}
+		const why = ops.blocked(o);
+		if (why) {
+			problems.push(e.op + ' "' + e.ref + '": ' + why);
+			continue;
+		}
+		if (e.op === 'remove') ops.remove(o);
+		else if (e.op === 'move') ops.move(o, e);
+		else {
+			const err = ops.copy(o, e);
+			if (err) problems.push('copy "' + e.ref + '": ' + err);
+		}
+	}
+	return problems;
+}
+
+/**
  * A script run's answer from the guest (untrusted data) → the edits the host may apply, each in a fresh
  * object with only the fields its op takes, or a refusal.
  * @param {any} raw

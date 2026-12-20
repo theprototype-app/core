@@ -2,7 +2,7 @@ import { elect, presentIds } from '../elect.js';
 
 // 34 R2 (T3) — WHO DECIDES a kit change: ONE authority peer (proposal §4.4, fork F2).
 //
-// A pure LEAF (it imports only the `elect` leaf), so every peer — and every fake peer in the logic sim
+// A pure LEAF (it imports only the `elect` leaf), so every peer, and every fake peer in the logic sim
 // (tests/unit/sim) — answers the question from the same facts with the same function. Two
 // peers must never both believe they are the authority for long, and when the authority
 // leaves, the next one must be obvious to everybody without a message:

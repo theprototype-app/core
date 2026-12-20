@@ -1,6 +1,6 @@
 import { lowestId } from './elect.js';
 
-// 50 Y1/Y2 — SHARED TEXT, the part that is plain arithmetic (a LEAF: imports only the `elect` leaf).
+// 50 Y1/Y2: SHARED TEXT, the part that is plain arithmetic (a LEAF: imports only the `elect` leaf).
 //
 // An open code or text tab is a BUFFER (codeTabs.js); since roadmap 50 the buffer of a
 // shareable tab is a Yjs document every peer with that source open edits together. The

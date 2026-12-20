@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
 	createBusyTable, markBusy, endMarkers, sweepMarkers, wireRows, applyPeerRows, forgetPeer, hushPeerMarker, capPeerMarkers, workingMarker, anyMarker,
-	cleanLine, labelLines, srAnnouncement, PER_AGENT, IDLE_MS, MAX_MS, FAILED_SHOW_MS, SR_GAP_MS, ROWS_PER_PEER, REASON
+	cleanLine, labelLines, srAnnouncement, PER_AGENT, IDLE_MS, MAX_MS, FAILED_SHOW_MS, SR_GAP_MS, ROWS_PER_PEER, REASON, PEER_FORGET_MS, SEEN_PER_PEER
 } from '../../src/lib/busyMarkersCore.js';
 
 const ctx = (now = 1000, extra = {}) => ({ now, objName: 'Sofa', personHolds: false, ...extra });
@@ -132,16 +132,77 @@ describe('plan 90 A10 caption', () => {
 
 describe('plan 90 A9: a person\'s Cancel sticks, and a peer marker cannot hold past MAX_MS here', () => {
 	const row = (/** @type {string} */ u) => [u, 'Bot', '', -1, '', '', ''];
-	it('a hushed peer marker stays hidden while the peer resends it, and shows again after the peer dropped it', () => {
+	it('a cancelled peer marker stays hidden while the peer resends it, across a drop and re-send, and shows again once the row was gone for PEER_FORGET_MS', () => {
 		const t = createBusyTable();
 		applyPeerRows(t, 'p1', [row('u1'), row('u2')], 1000);
 		hushPeerMarker(t, 'p1', 'u1');
 		applyPeerRows(t, 'p1', [row('u1'), row('u2')], 2000);
 		expect(workingMarker(t, 'u1')).toBeFalsy();
 		expect(workingMarker(t, 'u2')).toBeTruthy();
-		applyPeerRows(t, 'p1', [row('u2')], 3000);
-		applyPeerRows(t, 'p1', [row('u1'), row('u2')], 4000);
+		applyPeerRows(t, 'p1', [], 3000);
+		applyPeerRows(t, 'p1', [row('u1'), row('u2')], 3600);
+		expect(workingMarker(t, 'u1')).toBeFalsy();
+		expect(workingMarker(t, 'u2')).toBeTruthy();
+		// each return renews the wait: a row that keeps coming back never shows
+		applyPeerRows(t, 'p1', [], 4000);
+		applyPeerRows(t, 'p1', [row('u1')], 4000 + PEER_FORGET_MS - 1);
+		expect(workingMarker(t, 'u1')).toBeFalsy();
+		applyPeerRows(t, 'p1', [], 5000 + PEER_FORGET_MS);
+		applyPeerRows(t, 'p1', [row('u1')], 5000 + 2 * PEER_FORGET_MS);
 		expect(workingMarker(t, 'u1')).toBeTruthy();
+		// another peer's marker on the same object is its own row
+		applyPeerRows(t, 'p1', [row('u2')], 6000 + 2 * PEER_FORGET_MS);
+		hushPeerMarker(t, 'p1', 'u2');
+		applyPeerRows(t, 'p2', [row('u2')], 7000 + 2 * PEER_FORGET_MS);
+		expect(workingMarker(t, 'u2')?.peer).toBe('p2');
+	});
+	it('a dismissed FAILED row is hidden only until the peer drops it or works on the object again (Retry shows)', () => {
+		const t = createBusyTable();
+		const failed = [['u1', 'Bot', '', -1, '', 'timed out', '']];
+		applyPeerRows(t, 'p1', failed, 1000);
+		hushPeerMarker(t, 'p1', 'u1');
+		applyPeerRows(t, 'p1', failed, 2000);
+		expect(anyMarker(t, 'u1')).toBeFalsy();
+		applyPeerRows(t, 'p1', [row('u1')], 3000);
+		expect(workingMarker(t, 'u1')).toBeTruthy();
+	});
+	it('the first-seen time survives a drop and re-send, so the MAX_MS cap still ends the marker', () => {
+		const t = createBusyTable();
+		applyPeerRows(t, 'p1', [row('u1')], 1000);
+		for (let at = 2000; at < 1000 + MAX_MS; at += 60_000) {
+			applyPeerRows(t, 'p1', [], at);
+			applyPeerRows(t, 'p1', [row('u1')], at + 600);
+		}
+		expect(capPeerMarkers(t, 1000 + MAX_MS)).toEqual(['u1']);
+		applyPeerRows(t, 'p1', [], 2000 + MAX_MS);
+		applyPeerRows(t, 'p1', [row('u1')], 3000 + MAX_MS);
+		expect(workingMarker(t, 'u1')).toBeFalsy();
+		// gone for PEER_FORGET_MS: a later marker starts fresh
+		applyPeerRows(t, 'p1', [], 4000 + MAX_MS);
+		applyPeerRows(t, 'p1', [row('u1')], 4000 + MAX_MS + PEER_FORGET_MS);
+		expect(workingMarker(t, 'u1')?.m.at).toBe(4000 + MAX_MS + PEER_FORGET_MS);
+	});
+	it('a peer that rotates objects cannot push its remembered rows out: past SEEN_PER_PEER new objects wait', () => {
+		const t = createBusyTable();
+		applyPeerRows(t, 'p1', [row('u1')], 1000);
+		hushPeerMarker(t, 'p1', 'u1');
+		let at = 2000;
+		for (let i = 0; i < SEEN_PER_PEER + ROWS_PER_PEER; i += ROWS_PER_PEER, at += 500)
+			applyPeerRows(t, 'p1', Array.from({ length: ROWS_PER_PEER }, (_, j) => row('x' + (i + j))), at);
+		expect(t.seen.size).toBeLessThanOrEqual(SEEN_PER_PEER);
+		applyPeerRows(t, 'p1', [row('u1')], at);
+		expect(workingMarker(t, 'u1')).toBeFalsy();
+		// the other peers are not affected
+		applyPeerRows(t, 'p2', [row('u9')], at);
+		expect(workingMarker(t, 'u9')).toBeTruthy();
+	});
+	it('a peer that left and comes back under the same id within PEER_FORGET_MS keeps its cancelled rows hidden', () => {
+		const t = createBusyTable();
+		applyPeerRows(t, 'p1', [row('u1')], 1000);
+		hushPeerMarker(t, 'p1', 'u1');
+		forgetPeer(t, 'p1', 2000);
+		applyPeerRows(t, 'p1', [row('u1')], 3000);
+		expect(workingMarker(t, 'u1')).toBeFalsy();
 	});
 	it('the receiver keeps its first-seen time across resends and hushes a marker after MAX_MS', () => {
 		const t = createBusyTable();

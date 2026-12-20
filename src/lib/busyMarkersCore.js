@@ -21,6 +21,11 @@ export const SR_GAP_MS = 10 * 1000;
 export const FAILED_SHOW_MS = 10 * 60 * 1000;
 /** the most rows one peer's set may carry (a person's tab can run a few agents) */
 export const ROWS_PER_PEER = 4 * PER_AGENT;
+/** what this page remembers about a peer's row (its first-seen time, a person's Cancel) is kept until the row has been
+ * gone this long: a row that leaves and comes straight back is the same row */
+export const PEER_FORGET_MS = IDLE_MS;
+/** at most this many remembered rows per peer; past it that peer's rows on NEW objects wait (never the remembered ones) */
+export const SEEN_PER_PEER = 8 * ROWS_PER_PEER;
 
 /** the reasons the APP knows (a fixed list); an agent's own reason is cleaned text after the app's "failed:" */
 export const REASON = Object.freeze({ left: 'left', timeout: 'timeout', tooBig: 'tooBig', cancelled: 'cancelled' });
@@ -80,8 +85,13 @@ export function createBusyTable() {
 	return {
 		/** @type {Map<string, Marker>} */ mine: new Map(),
 		/** @type {Map<string, Map<string, Marker>>} */ remote: new Map(),
-		/** a peer's markers this person cancelled, or that ran past MAX_MS here: hidden until that peer drops the row (key peer + '\n' + uuid) @type {Set<string>} */
-		hushed: new Set()
+		/** a peer's markers hidden here (key peer + '\n' + uuid). sticky = a person cancelled it while it was working, or it
+		 * ran past MAX_MS here: hidden until the row has been gone PEER_FORGET_MS. Not sticky = a dismissed FAILED row:
+		 * hidden until that peer drops it or works on the object again @type {Map<string, {sticky: boolean}>} */
+		hushed: new Map(),
+		/** each peer row this page has seen (same key): `at` = first seen (the MAX_MS cap counts from it), `here` = in the
+		 * peer's newest set, `last` = when it was last there @type {Map<string, {at: number, last: number, here: boolean}>} */
+		seen: new Map()
 	};
 }
 /** @typedef {ReturnType<typeof createBusyTable>} BusyTable */
@@ -219,16 +229,40 @@ export function applyPeerRows(t, from, rows, now = 0) {
 	if (!from) return false;
 	const set = acceptRows(rows);
 	if (!set) return false;
-	const prev = t.remote.get(from);
-	// a hushed marker stays hidden while the peer keeps sending it; once the peer drops the row, a later one shows again
-	for (const k of t.hushed) if (k.startsWith(from + '\n') && !set.has(k.slice(from.length + 1))) t.hushed.delete(k);
+	const pre = from + '\n';
+	// what we remember of this peer's rows: one that left the set starts its PEER_FORGET_MS wait; one gone that long is forgotten
+	let known = 0;
+	for (const [k, s] of t.seen) {
+		const own = k.startsWith(pre);
+		if (own && s.here && !set.has(k.slice(pre.length))) ((s.here = false), (s.last = now));
+		if (!s.here && now - s.last >= PEER_FORGET_MS) t.seen.delete(k);
+		else if (own) known++;
+	}
+	for (const [k, h] of t.hushed) {
+		if (!k.startsWith(pre)) continue;
+		const r = set.get(k.slice(pre.length));
+		if (h.sticky ? !t.seen.has(k) : !r || !r.failed) t.hushed.delete(k);
+	}
 	for (const [u, m] of set) {
-		if (t.hushed.has(from + '\n' + u)) {
+		const k = pre + u;
+		let s = t.seen.get(k);
+		if (!s) {
+			// a peer that rotates through objects does not push its remembered rows out: its new ones wait
+			if (known >= SEEN_PER_PEER) {
+				set.delete(u);
+				continue;
+			}
+			t.seen.set(k, (s = { at: now, last: now, here: true }));
+			known++;
+		}
+		s.here = true;
+		s.last = now;
+		if (t.hushed.has(k)) {
 			set.delete(u);
 			continue;
 		}
-		// the receiver's own clock: first seen here, kept across the peer's resends (its `at` is never trusted)
-		m.at = prev?.get(u)?.at || now;
+		// the receiver's own clock: first seen here, kept across the peer's resends and a drop + re-send (its `at` is never trusted)
+		m.at = s.at;
 		m.touched = now;
 	}
 	if (set.size) t.remote.set(from, set);
@@ -236,10 +270,13 @@ export function applyPeerRows(t, from, rows, now = 0) {
 	return true;
 }
 
-/** hide one peer marker here until that peer drops it (a person's Cancel / Keep block-out) @param {BusyTable} t @param {string} peer @param {string} uuid */
+/** hide one peer marker here (a person's Cancel / Keep block-out, the MAX_MS cap). A working one stays hidden across a
+ * drop and re-send (see `hushed`) @param {BusyTable} t @param {string} peer @param {string} uuid */
 export function hushPeerMarker(t, peer, uuid) {
-	t.hushed.add(peer + '\n' + uuid);
 	const set = t.remote.get(peer);
+	const k = peer + '\n' + uuid;
+	const sticky = !set?.get(uuid)?.failed || !!t.hushed.get(k)?.sticky;
+	t.hushed.set(k, { sticky });
 	set?.delete(uuid);
 	if (set && !set.size) t.remote.delete(peer);
 }
@@ -253,10 +290,13 @@ export function capPeerMarkers(t, now) {
 	return out;
 }
 
-/** that peer left: its markers go with it (each peer shows its own "left" only for the delegator's task) @param {BusyTable} t @param {string} peer */
-export function forgetPeer(t, peer) {
+/** that peer left: its markers go with it (each peer shows its own "left" only for the delegator's task). What we
+ * remember of its rows waits PEER_FORGET_MS from `now` (a peer back under the same id is the same peer)
+ * @param {BusyTable} t @param {string} peer @param {number} [now] */
+export function forgetPeer(t, peer, now = 0) {
 	const had = t.remote.get(peer);
 	t.remote.delete(peer);
+	for (const [k, s] of t.seen) if (k.startsWith(peer + '\n') && s.here) ((s.here = false), (s.last = now));
 	return had ? [...had.keys()] : [];
 }
 

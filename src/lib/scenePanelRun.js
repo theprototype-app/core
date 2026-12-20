@@ -282,7 +282,7 @@ function removalEffect(group, edits) {
 		if (!('node' in found)) continue;
 		const o = found.node;
 		if (e.op === 'move') {
-			const shrunk = Array.isArray(e.scale) && e.scale.some((v) => Math.abs(Number(v)) < SCALE_GONE);
+			const shrunk = Array.isArray(e.scale) && e.scale.some((/** @type {any} */ v) => Math.abs(Number(v)) < SCALE_GONE);
 			const away = Array.isArray(e.position) && o.position.distanceTo({ x: Number(e.position[0]) || 0, y: Number(e.position[1]) || 0, z: Number(e.position[2]) || 0 }) > AWAY_M;
 			if (!shrunk && !away) continue;
 		}

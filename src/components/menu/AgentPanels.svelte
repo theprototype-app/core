@@ -11,6 +11,7 @@
 	// editors; anyone holding a copy can Save it as a .tppanel in the Explorer; Close closes this copy (the
 	// owner's close closes the panel for the agent). A panel whose agent is gone stays up READ-ONLY with
 	// "Waiting for <agent>" until that agent — or one declaring the same tool — takes it back.
+	import { untrack } from 'svelte';
 	import ToolboxWindow from '../ui/ToolboxWindow.svelte';
 	import Icon from '../ui/Icon.svelte';
 	import Button from '../ui/Button.svelte';
@@ -77,14 +78,17 @@
 	let changedBy = $state({});
 	$effect(() => {
 		const mine = $scenePanelsMine;
-		const next = { ...wasMine };
-		const by = { ...changedBy };
-		for (const p of $scenePanels.list) {
+		const list = $scenePanels.list;
+		const who = $scenePanelsChangedBy;
+		// reads its own output untracked: it runs on the stores only (a tracked read of wasMine would loop)
+		const next = { ...untrack(() => wasMine) };
+		const by = { ...untrack(() => changedBy) };
+		for (const p of list) {
 			const h = scenePanelHash(p);
 			if (isScenePanelMine(p, mine)) {
 				next[p.id] = h;
 				delete by[p.id];
-			} else if (next[p.id] && next[p.id] !== h && !(p.id in by)) by[p.id] = $scenePanelsChangedBy || 'someone else';
+			} else if (next[p.id] && next[p.id] !== h && !(p.id in by)) by[p.id] = who || 'someone else';
 		}
 		wasMine = next;
 		changedBy = by;

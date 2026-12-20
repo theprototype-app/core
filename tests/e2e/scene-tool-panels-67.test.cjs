@@ -9,14 +9,12 @@
 //   6  .tppanel round trip: the file comes back as a new panel, held (it came from a file); a panel with a text box
 //      from someone else shows no text box
 //   7  Play hides every scene panel window
-//   8  an exported game carries no panel script text (the scene did)
+//   (an exported game carries no panel script: scene-tool-panels-67-export, on the built app)
 //
 // Run: APP_URL='https://localhost:5981/' npm run e2e -- scene-tool-panels-67
-const { unzipSync, strFromU8 } = require('fflate');
 const h = require('./helpers.cjs');
-const { buildZip } = require('./export-helpers.cjs');
 
-const MARK = 'PANEL-MARK-67-' + Date.now().toString(36);
+const MARK = 'PANEL-MARK-67-' + Date.now().toString(36); // a changed script (section 4)
 const boxes = (p) =>
 	p.page.evaluate(() => {
 		let g;
@@ -37,16 +35,6 @@ const openList = async (p) => {
 	await p.page.waitForTimeout(300);
 	await p.page.click('#open-scene-panels');
 };
-
-/** every text inside a zip, zips inside it included @param {Uint8Array} bytes */
-function zipText(bytes, depth = 0) {
-	let out = '';
-	for (const [name, data] of Object.entries(unzipSync(bytes))) {
-		if (data[0] === 0x50 && data[1] === 0x4b && depth < 3) out += zipText(data, depth + 1);
-		else if (/\.(json|js|html|txt|tpscene|tp)$/i.test(name) || data.length < 4_000_000) out += strFromU8(data, true);
-	}
-	return out;
-}
 
 h.run(async () => {
 	const browser = await h.launch();
@@ -148,16 +136,6 @@ h.run(async () => {
 	await h.eventually(() => H.page.locator('[data-scene-panel]').count(), (n) => n === 0, 'Play hides every scene panel window', 10000);
 	await H.page.evaluate(() => window.__tp.test.v1.isLocked.set(null));
 	await h.eventually(() => H.page.locator('[data-scene-panel]').count(), (n) => n > 0, '…and they come back after Play', 10000);
-
-	// ---- 8. export carries no script ---------------------------------------------------------------------------
-	const snap = await H.page.evaluate(() => JSON.stringify(window.__tp.test.v1.scenePanels.scenePanelsSnapshot()));
-	h.check(snap.includes(MARK), 'premise: the scene holds the marked script');
-	await H.page.evaluate(() => window.__tp.test.v1.commandsHandler.sceneCommand('/create box'));
-	await h.sleep(1200);
-	const built = await buildZip(H.page, { title: 'Panels export' });
-	const text = zipText(new Uint8Array(built.bytes));
-	h.check(text.length > 1000, `premise: the export unpacked (${text.length} chars)`);
-	h.check(!text.includes(MARK) && !text.includes('scenePanels'), 'an exported game carries no scene panel script');
 
 	await h.finish(browser);
 });

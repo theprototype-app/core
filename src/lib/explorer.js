@@ -430,7 +430,7 @@ export async function loadExplorer() {
 		try {
 			const seen = localIndex();
 			const disk = readableIndex(await idbGet(INDEX_KEY));
-			// 21-G7: `hidden` is absent in a pre-G7 index, which is exactly right — nothing was
+			// 21-G7: `hidden` is absent in a pre-G7 index, which is exactly right: nothing was
 			// hidden yet, and the migration (levels.foldSceneVersions) folds the duplicates on boot.
 			// Merged, not set: rows this tab added while a failed read was retried are kept.
 			adoptIndex(seen, mergeLibraryIndex(indexBase, seen, disk));

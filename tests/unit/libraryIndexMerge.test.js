@@ -1,4 +1,4 @@
-// @ts-nocheck — index rows built ad hoc (the checkJs rule for test fixtures)
+// @ts-nocheck : index rows built ad hoc (the checkJs rule for test fixtures)
 // dataloss-index: THE LIBRARY INDEX IS NEVER WRITTEN BLIND.
 // (1) A boot read that failed used to leave empty stores behind a `loaded` flag, and the next write put that
 //     near-empty index over the real one (every scene and import gone from the Library, bytes orphaned).

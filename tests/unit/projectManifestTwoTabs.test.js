@@ -1,4 +1,4 @@
-// @ts-nocheck — documents built ad hoc (the checkJs rule for test fixtures)
+// @ts-nocheck : documents built ad hoc (the checkJs rule for test fixtures)
 // dataloss-index: THE STORED PROJECT IS SHARED BY EVERY TAB. A write used to put this tab's whole document over
 // it, so a stale tab's next save dropped the scene versions another tab had published. A write now merges with
 // what is stored (the peer merge), inside the transaction that puts the result, and a failed read writes nothing.

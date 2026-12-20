@@ -5,7 +5,7 @@
 //   1. a file the scene named before G came is answered (the host's own reference);
 //   2. G makes the scene name another file of H's (a synced rename): refused, no bytes, and H is asked;
 //   3. Keep private: still refused, and H is not asked about that file again;
-//   4. another file, Send: it reaches G without a new ask;
+//   4. another file, Share: it reaches G without a new ask;
 //   5. the setting back on "Any the scene uses": the file from 2 is answered (the behaviour before).
 //
 // Run: APP_URL='https://localhost:5990/' npm run e2e -- asset-ask-refs
@@ -75,7 +75,7 @@ h.run(async () => {
 		const out = {
 			before: await add('before.txt', 'the scene named this before any guest came'),
 			secret: await add('secret.txt', 'private: only a guest points the scene at this'),
-			second: await add('second.txt', 'private until the host says Send')
+			second: await add('second.txt', 'private until the host says Share')
 		};
 		s.commandsHandler.sceneCommand('/create box');
 		await new Promise((r) => setTimeout(r, 1300));
@@ -103,7 +103,7 @@ h.run(async () => {
 	await ask(G, H, f.secret);
 	await h.eventually(() => refusals(H, f.secret), (n) => n >= 1, 'a file only a guest pointed the scene at is refused', 15000);
 	await h.eventually(() => questions(H, f.secret), (n) => n === 1, '...and the host is asked about it', 15000);
-	h.check(await sees(H, 'The scene uses "secret.txt", which you did not add or share.'), 'the question names the file');
+	h.check(await sees(H, 'The scene uses "secret.txt", which you have not shared.'), 'the question names the file');
 	await G.page.waitForTimeout(1500);
 	h.check(!(await holds(G, f.secret)), '...and no bytes reached G');
 
@@ -123,8 +123,8 @@ h.run(async () => {
 	await ask(G, H, f.second);
 	await h.eventually(() => questions(H, f.second), (n) => n === 1, 'another file: refused first, and the host is asked', 30000);
 	h.check(!(await holds(G, f.second)), '...no bytes before the answer');
-	h.check(await press(H, 'Send'), 'premise: the question has a Send button');
-	await h.eventually(() => holds(G, f.second), (x) => x === true, 'Send: the file reaches G without a new ask', 20000);
+	h.check(await press(H, 'Share'), 'premise: the question has a Share button');
+	await h.eventually(() => holds(G, f.second), (x) => x === true, 'Share: the file reaches G without a new ask', 20000);
 
 	// ---- 5. the setting off: the behaviour before --------------------------------------------------------
 	await H.page.evaluate(() => window.__tp.test.v1.sessionVolumes.setSceneRefs('any'));

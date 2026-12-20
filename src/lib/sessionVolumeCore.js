@@ -70,14 +70,15 @@ export function sceneRefTrusted(s) {
 }
 
 /**
- * The person's question for files the scene names that they did not add or share (sceneRefTrusted said no and
- * a peer asked for them). It names the files it covers. @param {string[]} names
+ * The person's question for files the scene names that nobody here shared or vouches for (sceneRefTrusted said
+ * no and a peer asked for them, or a push was held). It names EVERY file it covers (a question holds at most
+ * REF_QUESTION_MAX). @param {string[]} names
  */
+export const REF_QUESTION_MAX = 3;
 export function sceneRefQuestionText(names) {
 	const list = (names ?? []).map((n) => '"' + String(n || 'a file').slice(0, 60) + '"');
-	if (list.length <= 1) return 'The scene uses ' + (list[0] ?? 'a file') + ', which you did not add or share. An Editor may have pointed at it. Send it to people in this session?';
-	const shown = list.slice(0, 2).join(', ') + (list.length > 2 ? ' and ' + (list.length - 2) + ' more' : '');
-	return 'The scene uses ' + list.length + ' files you did not add or share (' + shown + '). An Editor may have pointed at them. Send them to people in this session?';
+	if (list.length <= 1) return 'The scene uses ' + (list[0] ?? 'a file') + ', which you have not shared. If you did not add it, an Editor did. Share it with this session?';
+	return 'The scene uses ' + list.length + ' files you have not shared: ' + list.join(', ') + '. If you did not add them, an Editor did. Share them with this session?';
 }
 
 /**

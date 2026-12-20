@@ -27,10 +27,20 @@ function saved() {
 /** @type {import('svelte/store').Writable<SceneRefs>} */
 export const sceneRefs = writable(typeof localStorage !== 'undefined' ? saved() : 'any');
 
+/** The strict rule's code is loaded ahead (when the setting is on), so the first guest's arrival is read
+ * from the scene at once and not behind a download. */
+function loadAhead() {
+	if (typeof window === 'undefined') return;
+	void import('./sessionVolumes').catch(() => {});
+	void import('./sessions').catch(() => {});
+}
+if (typeof localStorage !== 'undefined' && saved() === 'mine') setTimeout(loadAhead, 0);
+
 /** @param {any} v */
 export function setSceneRefs(v) {
 	const next = normalizeSceneRefs(v);
 	sceneRefs.set(next);
+	if (next === 'mine') loadAhead();
 	try {
 		if (next === 'mine') safeStorage.setItem(SCENE_REFS_KEY, next);
 		else safeStorage.removeItem(SCENE_REFS_KEY);

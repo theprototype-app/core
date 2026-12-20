@@ -61,6 +61,7 @@ import {
 	recordShared,
 	sceneRefTrusted,
 	sceneRefQuestionText,
+	REF_QUESTION_MAX,
 	refusedAsUnvouched,
 	ownOffer,
 	isOwnCurrentScene,
@@ -388,7 +389,7 @@ function readSceneWords() {
 
 /** What the current settings say about one peer and one file, for `assetAnswerable`.
  * @param {string} from @param {string} hash @param {number} [wordsAge] how old the scene's words may be
- * @returns {{shared?: boolean, inScene?: boolean, sceneOpen?: boolean, inScope?: boolean, projectOnly?: boolean, inProject?: boolean, guest?: boolean, elsewhere?: boolean, handShared?: boolean}} */
+ * @returns {{shared?: boolean, inScene?: boolean, refHeld?: boolean, sceneOpen?: boolean, inScope?: boolean, projectOnly?: boolean, inProject?: boolean, guest?: boolean, elsewhere?: boolean, handShared?: boolean}} */
 function assetFacts(from, hash, wordsAge = SCENE_WORDS_MS) {
 	/** @type {any} */
 	const doc = get(projectManifest);
@@ -420,16 +421,35 @@ function assetFacts(from, hash, wordsAge = SCENE_WORDS_MS) {
 			(projectScenesTravel(get(shareScope), amPrivate()) && isOwnCurrentScene(doc, hash, itemsByHash(hash), isScenePrivateHere)),
 		sceneOpen: !amPrivate(),
 		inScene: trusted,
-		refHeld: named && !trusted
+		refHeld: named && !trusted,
+		elsewhere
 	};
 }
 
 /** the "Send it to people in this session?" questions: one open at a time, each file asked once
  * @type {{q: ReturnType<typeof createCopyQuestions>, waiting: Set<string>, later: any}} */
 const refAsk = { q: createCopyQuestions(), waiting: new Set(), later: null };
-const REF_ASK_MAX = 20;
 
-/** A peer asked for a file the scene names and we do not vouch for. @param {string} hash */
+/** Is any peer linked right now? */
+function anyLinked() {
+	/** @type {any} */
+	const p = get(peers);
+	return Object.values(p?.connections ?? {}).some((/** @type {any} */ c) => !!c?.open);
+}
+
+/** The strict setting's answer for a PUSH of a file nobody shared yet (assetShare.sendAsset): yes when we vouch
+ * for it or the person said Share; otherwise no push and the person is asked. With nobody linked there is
+ * nobody to send to, and nothing is marked shared on a reference alone. @param {string} hash */
+export function scenePushTrusted(hash) {
+	if (!sceneRefsStrict()) return true;
+	if (!anyLinked()) return false;
+	if (allowedRefs.has(hash) || hostVouched().has(hash)) return true;
+	note('held push ' + hash.slice(0, 12));
+	if (!amPrivate()) askSceneRef(hash);
+	return false;
+}
+
+/** A peer asked for a file the scene names and we do not vouch for, or a push of one was held. @param {string} hash */
 function askSceneRef(hash) {
 	if (refAsk.q.covered(hash) || refAsk.waiting.size >= 200) return;
 	refAsk.waiting.add(hash);
@@ -443,7 +463,7 @@ function openRefQuestion() {
 	const again = () => {
 		if (!refAsk.later) refAsk.later = setTimeout(() => ((refAsk.later = null), openRefQuestion()), q.wait() + 50);
 	};
-	const open = q.offer([...refAsk.waiting].slice(0, REF_ASK_MAX));
+	const open = q.offer([...refAsk.waiting].slice(0, REF_QUESTION_MAX));
 	if (!open) return again();
 	for (const h of open.hashes) refAsk.waiting.delete(h);
 	const names = open.hashes.map((h) => String(/** @type {any} */ (itemByHash(h))?.name ?? 'a file'));
@@ -451,19 +471,29 @@ function openRefQuestion() {
 		const list = q.settle(open.id, yes);
 		if (!list) return; // answered already, or too late (a button left in the notification history)
 		if (refAsk.waiting.size) again();
-		for (const h of list) {
-			allowedRefs.add(h);
-			note('scene ref allowed ' + h.slice(0, 12));
-			// the person's own Send: the file goes to the people who can see the scene, like any file they add
-			void sendAsset(h).catch(() => {});
-		}
-		if (list.length && sentTo.size) scheduleRepublish();
+		if (!list.length) return;
+		// the press shares what the scene STILL names (read again: the reference may be gone by now)
+		sceneWords.at = 0;
+		void readSceneWords()
+			.catch(() => new Set())
+			.then((words) => {
+				if (amPrivate()) return;
+				const scene = sceneHashes();
+				for (const h of list) {
+					if (!scene.has(h) && !words.has(h)) continue;
+					allowedRefs.add(h);
+					note('scene ref allowed ' + h.slice(0, 12));
+					// the person's own Share: a session share like any file they add to the scene
+					void sendAsset(h).catch(() => {});
+				}
+				if (sentTo.size) scheduleRepublish();
+			});
 	};
 	note('scene ref question ' + open.hashes.map((h) => h.slice(0, 12)).join(' '));
 	showToast(
 		sceneRefQuestionText(names),
 		[
-			{ label: 'Send', action: () => settle(true) },
+			{ label: 'Share', action: () => settle(true) },
 			{ label: 'Keep private', action: () => settle(false) }
 		],
 		{ keep: true }
@@ -512,9 +542,11 @@ export async function answerAssetAsk(from, data) {
 	if (!assetAnswerable(facts) && facts.sceneOpen) {
 		try {
 			const words = await readSceneWords();
-			const named = words.has(hash);
+			const again = assetFacts(from, hash);
+			// the open scene's files are not offered to a peer standing in another scene (as in assetFacts)
+			const named = !again.elsewhere && words.has(hash);
 			const trusted = named && refTrusted(hash);
-			facts = { ...assetFacts(from, hash), inScene: trusted, refHeld: named && !trusted };
+			facts = { ...again, inScene: trusted, refHeld: named && !trusted };
 		} catch (e) {
 			console.warn('asset request', e);
 		}

@@ -269,7 +269,7 @@ describe('narrowing the share scope: the check a running send asks again', () =>
 });
 
 // Card editor gap (b): "My files in a scene: Only ones I added or shared"
-import { sceneRefTrusted, sceneRefQuestionText, refusedAsUnvouched, assetAnswerable as answerable } from '../../src/lib/sessionVolumeCore.js';
+import { sceneRefTrusted, sceneRefQuestionText, REF_QUESTION_MAX, refusedAsUnvouched, assetAnswerable as answerable } from '../../src/lib/sessionVolumeCore.js';
 
 describe('scene references this device vouches for', () => {
 	const none = new Set();
@@ -299,11 +299,12 @@ describe('scene references this device vouches for', () => {
 	it('refHeld alone never answers', () => {
 		expect(answerable({ refHeld: true, sceneOpen: true })).toBe(false);
 	});
-	it('the question names its files', () => {
-		expect(sceneRefQuestionText(['notes.txt'])).toBe('The scene uses "notes.txt", which you did not add or share. An Editor may have pointed at it. Send it to people in this session?');
-		expect(sceneRefQuestionText(['a.png', 'b.glb'])).toBe('The scene uses 2 files you did not add or share ("a.png", "b.glb"). An Editor may have pointed at them. Send them to people in this session?');
-		expect(sceneRefQuestionText(['a', 'b', 'c', 'd'])).toContain('4 files you did not add or share ("a", "b" and 2 more)');
+	it('the question names every file it covers', () => {
+		expect(sceneRefQuestionText(['notes.txt'])).toBe('The scene uses "notes.txt", which you have not shared. If you did not add it, an Editor did. Share it with this session?');
+		expect(sceneRefQuestionText(['a.png', 'b.glb', 'c.txt'])).toBe('The scene uses 3 files you have not shared: "a.png", "b.glb", "c.txt". If you did not add them, an Editor did. Share them with this session?');
+		expect(REF_QUESTION_MAX).toBe(3);
 		expect(sceneRefQuestionText(['x'.repeat(200)]).length).toBeLessThan(200);
 		expect(sceneRefQuestionText([])).toContain('a file');
+		expect(sceneRefQuestionText(['a', 'b'])).not.toMatch(/\u2014/);
 	});
 });

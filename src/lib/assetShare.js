@@ -1,3 +1,5 @@
+import { sceneRefsStrict } from './sceneRefTrust';
+import { recordShared } from './sessionVolumeCore.js';
 import { get, writable } from 'svelte/store';
 import { peers, showToast, userdata } from '../stores/appStore';
 import { sharerStamp } from './sharerStamp.js';
@@ -218,6 +220,9 @@ export async function sendAsset(hash) {
 	if (!item || !peer) return;
 	// project scope: a push is a send like an answered ask, and goes only where an ask would be answered
 	if (!pushScopeAllows(item.hash)) return;
+	// "My files in a scene: Only ones I added or shared": a push is scene content like an answered ask, so a
+	// file nobody here shared or vouches for is not pushed (and gets no row) on a reference alone
+	if (sceneRefsStrict() && !(await strictPushAllows(item))) return;
 	// give it a row BEFORE the bytes travel, so the receiver can file it (see above)
 	await markSharedForScene(hash);
 	const blob = await itemBlob(item.id);
@@ -247,6 +252,17 @@ function pushScopeAllows(hash, peerId) {
 	if (!projectScoped()) return true;
 	if (!projectRecordFor(hash)) return false;
 	return !peerId || pushScopeFor(peerId, hash);
+}
+
+/** The strict setting's answer for a push: a record already shared goes; any other is sessionVolumes' call
+ * (vouched, or the person said so; else the person is asked). No answer = no push. @param {any} item */
+async function strictPushAllows(item) {
+	if (recordShared(item)) return true;
+	try {
+		return (await import('./sessionVolumes')).scenePushTrusted(item.hash) === true;
+	} catch {
+		return false;
+	}
 }
 
 /** "This project" while we host (or nobody hosts us) */

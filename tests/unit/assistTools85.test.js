@@ -458,7 +458,7 @@ describe('set_pivot', () => {
 	it('gaps-tools-2: a group made at world 0 around parts 5 m away turns about their bottom-centre', () => {
 		const g = new THREE.Group();
 		group.add(g);
-		const a = box('Deck', [5, 0.5, 0]);
+		const a = box('Hull', [5, 0.5, 0]);
 		const b = box('Chief', [5, 1.5, 0]);
 		g.attach(a);
 		g.attach(b);

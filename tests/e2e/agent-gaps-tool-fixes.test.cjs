@@ -122,8 +122,8 @@ h.run(async () => {
 
 		console.log('\n=== 8. a group turns about its parts ===');
 		const far = await ask('create_objects', {
-			objects: [{ kind: 'primitive', primitive: 'Box', name: 'fDeck', position: [5, 0.5, -40] }, { kind: 'primitive', primitive: 'Box', name: 'fChief', position: [5, 1.5, -40] }],
-			groups: [{ name: 'fShip', members: ['fDeck', 'fChief'] }]
+			objects: [{ kind: 'primitive', primitive: 'Box', name: 'fHull', position: [5, 0.5, -40] }, { kind: 'primitive', primitive: 'Box', name: 'fChief', position: [5, 1.5, -40] }],
+			groups: [{ name: 'fShip', members: ['fHull', 'fChief'] }]
 		});
 		const centre = () => onHost((g, u) => { const o = g.getObjectByProperty('uuid', u); if (!o) return null; o.updateMatrixWorld(true); const b = new o.position.constructor(); const box = { min: [1e9, 1e9, 1e9], max: [-1e9, -1e9, -1e9] }; o.traverse((m) => { if (!m.isMesh) return; m.getWorldPosition(b); const a = b.toArray(); for (let i = 0; i < 3; i++) { box.min[i] = Math.min(box.min[i], a[i]); box.max[i] = Math.max(box.max[i], a[i]); } }); return [(box.min[0] + box.max[0]) / 2, (box.min[2] + box.max[2]) / 2]; }, far.ids?.fShip);
 		await h.eventually(centre, (c) => !!c && Math.abs(c[0] - 5) < 0.05 && Math.abs(c[1] + 40) < 0.05, '8. premise: the parts stand at (5, -40)', 20000);

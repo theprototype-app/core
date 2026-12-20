@@ -25,7 +25,7 @@ export const ROWS_PER_PEER = 4 * PER_AGENT;
 /** the reasons the APP knows (a fixed list); an agent's own reason is cleaned text after the app's "failed:" */
 export const REASON = Object.freeze({ left: 'left', timeout: 'timeout', tooBig: 'tooBig', cancelled: 'cancelled' });
 
-// PLACEHOLDER WORDS (I3 W3 / W4 / W5): the owner's answer replaces them, here only.
+// THE WORDS people read (owner-approved, plan 90). They change here only.
 export const BUSY_WORDS = Object.freeze({
 	building: (/** @type {string} */ who, /** @type {string} */ obj) => who + ' (agent) is building: ' + obj,
 	failed: (/** @type {string} */ reason) => 'failed: ' + reason,

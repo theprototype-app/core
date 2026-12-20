@@ -41,7 +41,7 @@ import { parseGraphText, unescapeLineBreaks } from '$lib/graphText';
 import { LIBRARY_TYPES } from '$lib/format/upgrades.js';
 import { scriptInputs, scriptOutputs, codeNode, looksLikeNodeModule } from '$lib/scriptIO';
 import { ensureCodeNodes, codeNodesNow } from '$lib/nodes/library/libraryState.js'; // LIB-01
-import { importLibraryNodeNow, shareLibrary, updateLibrary, myNodesLibrary, planMyNodeSave, saveToMyNodes } from '$lib/nodes/library/libraryEdit.js'; // LIB-03, LIB-04
+import { importLibraryNodeNow, shareLibrary, updateLibrary, myNodesLibrary, planMyNodeSave, saveToMyNodes, planMyNodeRemove, removeFromMyNodes } from '$lib/nodes/library/libraryEdit.js'; // LIB-03, LIB-04, LIB-07
 import { searchPalette } from '$lib/nodes/library/paletteSearch.js';
 import { INPUT_LETTERS } from '$lib/variadicNodes.js'; // LIB-05
 import { pruneScriptEdges } from '$lib/scriptSockets';
@@ -1656,7 +1656,9 @@ export async function flowDebugTool(args) {
 
 // LIB-04 / LIB-06: My nodes for the AI. READ is free (describe_node_types {source: "mine"}, the same reach as the
 // person's Library); SAVE is prepare only: the call puts a card on the person's own screen and only their Save
-// writes to the account (the card is outside the UI tree, so no agent press reaches it). Delete: never the AI.
+// writes to the account (the card is outside the UI tree, so no agent press reaches it). REMOVE (LIB-07) is the same:
+// a card, and only the person's Remove / Delete takes a node (or its old versions) out of the account. No trust level,
+// Always or Bypass answers either card: they are not permission questions, nothing but the person's press resolves them.
 
 /** placeholder words: the owner's OK is relayed before merge (STATUS "Owner words needed") */
 export const MY_NODES_WORDS = Object.freeze({
@@ -1710,7 +1712,7 @@ export async function saveToMyNodesTool(want, opts) {
 	if (!want || typeof want !== 'object') return { error: 'save_to_my_nodes: {id: "<a node id>"} offers the person to keep that node in My nodes' };
 	if (want.confirmId !== undefined) {
 		const p = mineCards.get(String(want.confirmId));
-		if (!p || p.owner !== owner) return { error: 'no save to My nodes "' + String(want.confirmId).slice(0, 40) + '" is open for you: nothing was saved' };
+		if (!p || p.owner !== owner || /** @type {any} */ (p).kind === 'remove') return { error: 'no save to My nodes "' + String(want.confirmId).slice(0, 40) + '" is open for you: nothing was saved' };
 		const wait = Math.max(0, Math.min(60, Number(want.wait) || 0));
 		if (p.status === 'pending' && wait > 0) await new Promise((resolve) => { const t = setTimeout(resolve, wait * 1000); p.waiters.push(() => { clearTimeout(t); resolve(undefined); }); });
 		return mineAnswer(p);
@@ -1747,6 +1749,80 @@ export async function saveToMyNodesTool(want, opts) {
 	const text = MY_NODES_WORDS.prompt.replace(/<agent name>|<node>|<lines>|<id>|<version>/g, (k) => fill[k]);
 	preparedCard.set({ id: p.id, text, apply: MY_NODES_WORDS.save, notNow: MY_NODES_WORDS.notNow, press });
 	return mineAnswer(p);
+}
+
+/** the agent's remove card (LIB-07): placeholder-free words, chosen by the lane (owner NO-ASK mode, 20 Dec) */
+export const MY_NODES_REMOVE_WORDS = Object.freeze({
+	prompt: '<agent name> wants to remove "<node>" (<id>, <versions>) from your My nodes. Scenes that use it keep their own copy. Remove it?',
+	promptOld: '<agent name> wants to delete <count> old version<s> of "<node>" (<id>) from your My nodes; <version> stays. Scenes keep their own copy. Delete them?',
+	remove: 'Remove',
+	removeOld: 'Delete',
+	notNow: 'Not now'
+});
+
+/** @param {any} p */
+function removeAnswer(p) {
+	const yes = p.old ? MY_NODES_REMOVE_WORDS.removeOld : MY_NODES_REMOVE_WORDS.remove;
+	if (p.status === 'pending') return { prepared: true, status: 'pending', waitingFor: 'the person', confirmId: p.id, note: 'a card on the person\'s screen asks to ' + (p.old ? 'delete the old versions of ' : 'remove ') + p.name + ' (' + p.lib + ') from My nodes: they press ' + yes + ' or ' + MY_NODES_REMOVE_WORDS.notNow + '. Ask again with remove_from_my_nodes {confirmId, wait: <seconds up to 60>}' };
+	if (p.status === 'saved') return { removed: p.removed, lib: p.lib, ...(p.old ? { kept: p.kept } : {}), note: 'The person pressed ' + yes + ': ' + (p.old ? p.removed + ' old version(s) of ' + p.lib + ' are gone, ' + p.kept + ' stays.' : p.lib + ' is no longer in their My nodes.') + ' Scenes that use it keep their own copy.' };
+	if (p.status === 'not_now') return { cancelled: true, status: 'cancelled', note: 'The person chose "' + MY_NODES_REMOVE_WORDS.notNow + '": nothing was removed.' };
+	if (p.status === 'failed') return { error: 'the removal did not go through: ' + (p.error ?? 'unknown') + '. Nothing more was removed.' };
+	return { error: 'nobody pressed in 10 minutes: nothing was removed. Offer it again only if the person asks.', status: 'expired', expired: true };
+}
+
+/**
+ * update_flow_nodes {remove_from_my_nodes: {id: "mine/<name>", old_versions?}} prepares a card; {confirmId, wait?} reads
+ * the answer. PREPARE ONLY: the person's press on the card is the only way a My node (or its old versions) leaves the account.
+ * @param {any} want @param {{ by?: string, owner?: string }} [opts]
+ */
+export async function removeFromMyNodesTool(want, opts) {
+	const owner = ownerOf(opts?.owner);
+	const by = String(opts?.by || 'The AI').slice(0, 60);
+	if (!want || typeof want !== 'object') return { error: 'remove_from_my_nodes: {id: "mine/<name>"} offers the person to take that node out of My nodes; add old_versions: true to keep the newest and delete the rest' };
+	if (want.confirmId !== undefined) {
+		const p = mineCards.get(String(want.confirmId));
+		if (!p || p.owner !== owner || /** @type {any} */ (p).kind !== 'remove') return { error: 'no removal from My nodes "' + String(want.confirmId).slice(0, 40) + '" is open for you: nothing was removed' };
+		const wait = Math.max(0, Math.min(60, Number(want.wait) || 0));
+		if (p.status === 'pending' && wait > 0) await new Promise((resolve) => { const t = setTimeout(resolve, wait * 1000); p.waiters.push(() => { clearTimeout(t); resolve(undefined); }); });
+		return removeAnswer(p);
+	}
+	const id = typeof want.id === 'string' ? want.id.trim() : '';
+	const old = want.old_versions === true;
+	if (!id) return { error: 'remove_from_my_nodes: id is the node\'s My nodes id ("mine/<name>", from describe_node_types {source: "mine"})' };
+	const plan = await planMyNodeRemove(id, { old });
+	if (!plan.ok) return { error: plan.error, ...(/** @type {any} */ (plan).signedIn === false ? { signedIn: false } : {}) };
+	const now = Date.now();
+	for (const o of mineCards.values()) if (o.status === 'pending' && now - o.at > MINE_TTL_MS) mineAnswerClose(o, 'expired');
+	if (get(preparedCard)) return { error: 'a card is already waiting for the person: one at a time. Ask again after they answer it.', busy: true };
+	const p = { id: 'mine-' + (++mineSeq).toString(36) + '-' + Math.random().toString(36).slice(2, 8), kind: 'remove', old, owner, lib: plan.lib, version: plan.newest, name: plan.name, removed: 0, kept: '', status: /** @type {const} */ ('pending'), at: now, waiters: [], timer: /** @type {any} */ (0) };
+	/** @type {any} */ (p).timer = setTimeout(() => mineAnswerClose(p, 'expired'), MINE_TTL_MS);
+	mineCards.set(p.id, /** @type {any} */ (p));
+	/** the person's press: the ONLY way this removal runs @param {boolean} yes */
+	const press = async (yes) => {
+		if (p.status !== 'pending') return;
+		if (!yes) return mineAnswerClose(p, 'not_now');
+		const r = await removeFromMyNodes(p.lib, { old });
+		if (!r.ok) {
+			/** @type {any} */ (p).error = r.error;
+			return mineAnswerClose(p, 'failed');
+		}
+		p.removed = r.removed;
+		p.kept = String(r.kept ?? '');
+		mineAnswerClose(p, 'saved');
+	};
+	/** @type {Record<string, string>} */
+	const fill = {
+		'<agent name>': by,
+		'<node>': plan.name.slice(0, 60),
+		'<id>': plan.lib,
+		'<versions>': plan.count === 1 ? '1 saved version' : 'all ' + plan.count + ' saved versions',
+		'<count>': String(plan.count),
+		'<s>': plan.count === 1 ? '' : 's',
+		'<version>': plan.newest
+	};
+	const text = (old ? MY_NODES_REMOVE_WORDS.promptOld : MY_NODES_REMOVE_WORDS.prompt).replace(/<agent name>|<node>|<id>|<versions>|<count>|<s>|<version>/g, (k) => fill[k]);
+	preparedCard.set({ id: p.id, text, apply: old ? MY_NODES_REMOVE_WORDS.removeOld : MY_NODES_REMOVE_WORDS.remove, notNow: MY_NODES_REMOVE_WORDS.notNow, press });
+	return removeAnswer(p);
 }
 
 /** @param {any} p @param {'saved' | 'not_now' | 'expired' | 'failed'} status */

@@ -23,6 +23,13 @@
 	export let mine: any[] = [];
 	export let updates: { use: string; lib: string; name: string; here: string; available: string; count: number }[] = [];
 	export let onUpdate: (lib: string) => void = () => {};
+	// LIB-07: right-click (or long-press) on one of My nodes opens its menu (Remove from My nodes, Delete old versions)
+	export let onMineMenu: (lib: string, x: number, y: number) => void = () => {};
+	function onItemContextMenu(event: MouseEvent, type: string) {
+		if (!type.startsWith('library:mine/')) return;
+		event.preventDefault();
+		onMineMenu(type.slice('library:'.length), event.clientX, event.clientY);
+	}
 
 	const socketNames = (list: any[]) => list.map((s: any) => s.name);
 	const libraryEntry = (m: any) => ({
@@ -176,6 +183,7 @@
 				on:pointermove={onItemPointerMove}
 				on:pointerup={onItemPointerUp}
 				on:click={() => onItemClick(node.type)}
+				on:contextmenu={(event) => onItemContextMenu(event, node.type)}
 				draggable={true}
 			>
 				<div

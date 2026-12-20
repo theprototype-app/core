@@ -66,6 +66,7 @@ import {
 	createFlowNodesTool,
 	codeModulesReady,
 	saveToMyNodesTool,
+	removeFromMyNodesTool,
 	arraysGone,
 	updateFlowNodesTool,
 	describeNodeTypesTool,
@@ -2127,6 +2128,8 @@ async function dispatchCases(name, args, opts, rawName, physics) {
 		case 'update_flow_nodes':
 			// LIB-06: offering a node for My nodes is its own call (prepare only: a card the person answers)
 			if (args?.save_to_my_nodes !== undefined) return await saveToMyNodesTool(args.save_to_my_nodes, opts);
+			// LIB-07: taking a node out of My nodes is the same kind of call (a card only the person's press answers)
+			if (args?.remove_from_my_nodes !== undefined) return await removeFromMyNodesTool(args.remove_from_my_nodes, opts);
 			await codeModulesReady(args);
 			return updateFlowNodesTool(args);
 

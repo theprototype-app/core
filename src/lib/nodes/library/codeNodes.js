@@ -10,7 +10,7 @@ import { nativeEvalFor } from './nativeTable.js';
 export { registerNative, nativeEntries, forgetNative, onNativeChange } from './nativeTable.js'; // the debug hook reads the table through this file (no chunk of its own)
 export { STD_VERSION, STD_TYPES, STD_GAME, stdLibrary, stdUseOf, stdEntry, stdInstance } from './std.js'; // LIB-02: the standard library rides this chunk and fills the native table as it loads
 export { convertPayload, convertGraph, convertNode, convertCustomPayload, convertCustomNode, customModuleText, customModuleParts } from './convertStep.js'; // CONV-01: the convert step rides this chunk too
-export { libraryCatalog, libraryItem, planImport, libraryUpdates, planLibraryUpdate, setMineRows, mineCatalog, planMineSave, MINE_PREFIX } from './libraryCatalog.js'; // LIB-03: the palette's half rides this chunk too
+export { libraryCatalog, libraryItem, planImport, libraryUpdates, planLibraryUpdate, setMineRows, mineCatalog, mineVersions, planMineSave, MINE_PREFIX } from './libraryCatalog.js'; // LIB-03: the palette's half rides this chunk too
 import { SCRIPT_INPUT_TYPES, SCRIPT_OUTPUT_TYPES, guestPlain } from '../../scriptIO.js';
 import { SOCKET_IDS_TAKEN } from './convertStep.js';
 

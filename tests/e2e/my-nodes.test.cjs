@@ -10,7 +10,10 @@
 //   3  the palette lists it under My nodes; a tap places an instance (no code) and the scene embeds the text; it runs
 //   4  the same text again saves nothing; a changed text is 1.0.1, offered as "1.0.0 here, 1.0.1 available"
 //   5  signed out: the group is gone, the scene keeps its copy and still runs
-//   6  AI: read with source "mine" (and search), place by id, refused on an instance, save = a card, saved after the press
+//   6  AI: read with source "mine" (and search), place by id, refused on an instance, save = a card, saved after the press;
+//      remove = a card too: Not now removes nothing, the press removes it, and the scene's instance still runs (LIB-07)
+//   7  the person (LIB-07): right-click in the palette > Delete old versions / Remove from My nodes, each behind one
+//      confirm (Cancel removes nothing); a saved scene that uses the removed node reloads and runs from its own copy
 // Run: e2e-slot --remote-only --dev <tree> <port> -- node tests/e2e/my-nodes.test.cjs
 const fs = require('fs');
 const os = require('os');
@@ -30,7 +33,15 @@ const PROVIDER = `(seed) => {
 	window.__myNodes = { rows: seed.slice(), saves: 0 };
 	window.__tp.test.v1.cloudHooks.setMyNodesProvider({
 		list: async () => window.__myNodes.rows.map((r) => ({ ...r })),
-		save: async (r) => { window.__myNodes.saves++; window.__myNodes.rows.push({ lib: r.lib, version: r.version, code: r.code }); return { ok: true }; }
+		save: async (r) => { window.__myNodes.saves++; window.__myNodes.rows.push({ lib: r.lib, version: r.version, code: r.code }); return { ok: true }; },
+		remove: async (lib) => { const n = window.__myNodes.rows.filter((r) => r.lib === lib).length; window.__myNodes.rows = window.__myNodes.rows.filter((r) => r.lib !== lib); return { ok: true, removed: n }; },
+		removeOld: async (lib) => {
+			const num = (v) => v.split('.').map(Number).reduce((a, x) => a * 1000 + x, 0);
+			const mine = window.__myNodes.rows.filter((r) => r.lib === lib).sort((a, b) => num(a.version) - num(b.version));
+			const keep = mine.at(-1);
+			window.__myNodes.rows = window.__myNodes.rows.filter((r) => r.lib !== lib || r === keep);
+			return keep ? { ok: true, removed: mine.length - 1, kept: keep.version } : { ok: true, removed: 0 };
+		}
 	});
 }`;
 const signIn = (page, seed = []) => page.evaluate(`(${PROVIDER})(${JSON.stringify(seed)})`);
@@ -77,7 +88,13 @@ const initScript = () => {
 		if (!up && t && t.cloudHooks) { up = true; (${PROVIDER})(${JSON.stringify([{ lib: 'mine/halver', version: '1.0.0', code: SEED }])}); }
 		const save = document.getElementById('prepare-card-apply');
 		const text = document.getElementById('prepare-card-text');
-		if (save && text && /My nodes/.test(text.textContent || '')) { window.__myNodesCard = text.textContent; save.click(); }
+		const said = (text && text.textContent) || '';
+		if (save && /wants to (remove|delete)/.test(said)) {
+			// LIB-07: the person's answer to a remove card: Not now the first time, then the card's own Remove
+			window.__removeCards = (window.__removeCards || 0) + 1;
+			window.__removeCard = said;
+			(window.__removeCards === 1 ? document.getElementById('prepare-card-not-now') : save).click();
+		} else if (save && /My nodes/.test(said)) { window.__myNodesCard = said; save.click(); }
 	}, 300);
 })();
 `);
@@ -190,9 +207,71 @@ h.run(async () => {
 		h.check((after.results ?? []).map((r) => r.type).sort().join() === 'mine/doubler,mine/halver', '6. and the next read lists both');
 		const stranger = json(await call(B.client, 'update_flow_nodes', { graph: 'scene', save_to_my_nodes: { confirmId: 'mine-zz-000000' } }));
 		h.check(/no save to My nodes/.test(stranger.error ?? ''), '6. an unknown confirmId reads nothing');
+
+		// LIB-07: remove is prepare only too
+		const oneOnly = json(await call(B.client, 'update_flow_nodes', { graph: 'scene', remove_from_my_nodes: { id: 'mine/halver', old_versions: true } }));
+		h.check(/only one version/.test(oneOnly.error ?? ''), '6. old_versions on a node with one version is refused: ' + short(oneOnly));
+		const ask1 = json(await call(B.client, 'update_flow_nodes', { graph: 'scene', remove_from_my_nodes: { id: 'mine/halver' } }));
+		h.check(ask1.prepared === true && ask1.status === 'pending' && ask1.confirmId && ask1.removed === undefined, '6. remove is prepared, not done: ' + short(ask1));
+		const no = json(await call(B.client, 'update_flow_nodes', { graph: 'scene', remove_from_my_nodes: { confirmId: ask1.confirmId, wait: 30 } }));
+		h.check(no.cancelled === true, '6. the person said Not now: ' + short(no));
+		const still = json(await call(B.client, 'describe_node_types', { source: 'mine' }));
+		h.check((still.results ?? []).some((r) => r.type === 'mine/halver'), '6. after Not now it is still in My nodes');
+		const ask2 = json(await call(B.client, 'update_flow_nodes', { graph: 'scene', remove_from_my_nodes: { id: 'mine/halver' } }));
+		const yes = json(await call(B.client, 'update_flow_nodes', { graph: 'scene', remove_from_my_nodes: { confirmId: ask2.confirmId, wait: 30 } }));
+		h.check(yes.removed === 1 && yes.lib === 'mine/halver', '6. after the person\'s Remove it is gone: ' + short(yes));
+		const gone = json(await call(B.client, 'describe_node_types', { source: 'mine' }));
+		h.check((gone.results ?? []).map((r) => r.type).join() === 'mine/doubler', '6. the next read lists only mine/doubler: ' + short(gone.results?.map((r) => r.type)));
+		h.check((await library(A.page))['mine/halver@1.0.0']?.code === SEED, '6. the host scene still embeds the removed node\'s text');
+		await h.eventually(() => value(A.page, hid), (v) => v === 5, '6. and the instance still runs: 5', 20000);
 	} finally {
 		await bounded(B.client.close().catch(() => {}), 10000);
 	}
+
+	console.log('\n=== 7. the person removes: palette right-click, one confirm ===');
+	await A.page.evaluate(() => window.__tp.test.v1.flowNodes.set([]));
+	await signIn(A.page, await rows(A.page)); // the account from 2-4: mine/doubler 1.0.0 and 1.0.1
+	h.check((await rows(A.page)).map((r) => r.version).join() === '1.0.0,1.0.1', '7. premise: two saved versions of mine/doubler');
+	await h.eventually(() => palette(A.page), (p) => p.includes('library:mine/doubler'), '7. premise: the palette lists it', 15000);
+	await A.page.locator('aside [data-palette="library:mine/doubler"]').click();
+	let pinned = null;
+	await h.eventually(async () => (pinned = (await sceneNodes(A.page)).find((n) => n.use === 'mine/doubler@1.0.1')), (n) => !!n, '7. an instance of 1.0.1 is placed', 15000);
+	await h.eventually(() => value(A.page, pinned.id), (v) => v === 63, '7. it runs: 21 * 3 = 63', 20000);
+	const payload = await A.page.evaluate(() => window.__tp.test.v1.sessions.buildSessionPayload('my-nodes-remove', { thumbnail: false }));
+	h.check(!!payload.nodeLibrary?.['mine/doubler@1.0.1']?.code && payload.graphs.scene.nodes.some((n) => n.data?.use === 'mine/doubler@1.0.1' && n.data.code === undefined), '7. the saved scene embeds the node\'s text; the instance pins it');
+	const mineMenu = async () => {
+		await A.page.keyboard.press('Escape');
+		await A.page.locator('aside [data-palette="library:mine/doubler"]').click({ button: 'right' });
+		await A.page.getByText('Remove from My nodes', { exact: true }).waitFor({ timeout: 10000 });
+	};
+	await mineMenu();
+	h.check((await A.page.getByText('Delete old versions (1)', { exact: true }).count()) === 1, '7. the menu offers Delete old versions (1)');
+	await A.page.getByText('Delete old versions (1)', { exact: true }).click();
+	await A.page.locator('#confirm-dialog-cancel').click({ timeout: 10000 });
+	await A.page.waitForTimeout(800);
+	h.check((await rows(A.page)).length === 2, '7. Cancel removes nothing');
+	await mineMenu();
+	await A.page.getByText('Delete old versions (1)', { exact: true }).click();
+	const msg = await A.page.locator('#confirm-dialog-ok').evaluate((b) => b.closest('.cf')?.textContent ?? '');
+	h.check(/1 older version of "Doubler"/.test(msg) && /1\.0\.1 stays/.test(msg), '7. the confirm says what goes and what stays: ' + msg.replace(/\s+/g, ' ').slice(0, 200));
+	await A.page.locator('#confirm-dialog-ok').click();
+	await h.eventually(() => rows(A.page), (r) => r.length === 1 && r[0].version === '1.0.1', '7. Delete keeps only the newest, 1.0.1', 15000);
+	await mineMenu();
+	h.check((await A.page.getByText(/^Delete old versions/).count()) === 0, '7. with one version left there is no Delete old versions');
+	await A.page.getByText('Remove from My nodes', { exact: true }).click();
+	await A.page.locator('#confirm-dialog-ok').click({ timeout: 10000 });
+	await h.eventually(() => rows(A.page), (r) => r.length === 0, '7. Remove takes the node out of the account', 15000);
+	await h.eventually(() => palette(A.page), (p) => !p.includes('library:mine/doubler'), '7. and out of the palette', 15000);
+	h.check((await sceneNodes(A.page)).some((n) => n.use === 'mine/doubler@1.0.1'), '7. the open scene keeps its instance');
+	await h.eventually(() => value(A.page, pinned.id), (v) => v === 63, '7. which still runs: 63', 20000);
+
+	console.log('\n=== 7. the saved scene reloads after the remove ===');
+	const C = await h.setupPage(browser, 'C');
+	await signIn(C.page, []); // the same (now empty) account
+	await C.page.evaluate((p) => window.__tp.test.v1.sessions.applySession(p), payload);
+	await h.eventually(() => C.page.evaluate(() => window.__tp.test.v1.nodeLibrary.getNodeLibrary()['mine/doubler@1.0.1']?.code), (c) => c === payload.nodeLibrary['mine/doubler@1.0.1'].code, '7. the reloaded scene holds the node\'s text', 30000);
+	await h.eventually(() => value(C.page, pinned.id), (v) => v === 63, '7. the reloaded instance runs from its own copy: 63', 30000);
+	h.check(h.pageErrors(C).length === 0, 'no page errors on the reload page: ' + h.pageErrors(C).slice(0, 2).join(' | '));
 	h.check(h.pageErrors(A).length === 0, 'no page errors on the host: ' + h.pageErrors(A).slice(0, 2).join(' | '));
 	await bounded(h.finish(browser), 30000);
 });

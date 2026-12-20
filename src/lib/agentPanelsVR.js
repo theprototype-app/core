@@ -18,6 +18,8 @@ import { get } from 'svelte/store';
 import { globalScene, globalRenderer, isVRMode } from '../stores/sceneStore';
 import { agentPanels, focusedPanel, changeControl, pressControl, closeAgentPanel, canUse, panelByKey } from './agentPanels.js';
 import { controlById } from './agentPanelCore.js';
+import { scenePanels, openScenePanels, scenePanelsMine, isScenePanelMine } from './scenePanels.js';
+import { scenePanelEvent, mayEditPanels } from './scenePanelRun.js';
 import { drawAgentPanel, pressResult, hitAt, VR_PANEL_PX, VR_PANEL_M } from './agentPanelVRDraw.js';
 import { registerVRFrameHook, registerVRTriggerHooks, registerOverlayPanel } from './vr/hooks.js';
 import { controllerIndexFor } from './vr/core.js';
@@ -74,9 +76,30 @@ function ensureMesh() {
 	return mesh;
 }
 
+/**
+ * 67 S6: the scene panels this screen has open, in the agent panel's shape so the one board draws both.
+ * A held panel (script from someone else, not allowed here) and a viewer's copy are drawn but never pressed.
+ * @returns {any[]}
+ */
+function sceneBoards() {
+	const mine = get(scenePanelsMine);
+	const may = mayEditPanels();
+	const all = get(scenePanels).list;
+	return get(openScenePanels)
+		.map((id) => all.find((x) => x.id === id))
+		.filter(Boolean)
+		.map((sp) => {
+			const held = !!sp.script.trim() && !isScenePanelMine(sp, mine);
+			const live = may && !held;
+			const note = !may ? 'View only' : held ? 'Scripts are off. Allow them on the screen' : 'Scene panel: a press runs its script as you';
+			return { key: 'scene-' + sp.id, scene: sp.id, spec: sp.spec, values: sp.values, rev: sp.spec?.title + (held ? 'h' : ''), live, waiting: note, note };
+		});
+}
+const boards = () => [...get(agentPanels), ...sceneBoards()];
+
 /** the panel the board shows: the focused one, else the newest */
 function shownPanel() {
-	const list = get(agentPanels);
+	const list = boards();
 	const key = get(focusedPanel);
 	return list.find((p) => p.key === key) ?? list.at(-1) ?? null;
 }
@@ -167,9 +190,9 @@ export function pressAgentPanelVR(id, u = 0.5) {
 	debug.lastPress = id;
 	drawnSig = '';
 	const v = viewOf(p.key);
-	if (id === 'close') return closeAgentPanel(p.key), true;
+	if (id === 'close') return p.scene ? (openScenePanels.update((o) => o.filter((x) => x !== p.scene)), true) : (closeAgentPanel(p.key), true);
 	if (id === 'next-panel') {
-		const list = get(agentPanels);
+		const list = boards();
 		const i = list.findIndex((x) => x.key === p.key);
 		focusedPanel.set(list[(i + 1) % list.length]?.key ?? null);
 		return true;
@@ -177,12 +200,13 @@ export function pressAgentPanelVR(id, u = 0.5) {
 	if (id.startsWith('tab:')) return (v.tab = Number(id.slice(4)) || 0), (v.page = 0), true;
 	if (id === 'page:prev') return (v.page = Math.max(0, v.page - 1)), true;
 	if (id === 'page:next') return (v.page += 1), true;
-	if (!id.startsWith('c:') || !canUse(p)) return false;
+	if (!id.startsWith('c:') || !(p.scene ? p.live : canUse(p))) return false;
 	const hit = hits.find((h) => h.id === id);
 	const controlId = hit?.control ?? id.slice(2).split(':')[0];
 	const c = controlById(p.spec, controlId);
 	const r = pressResult(c, p.values?.[controlId] ?? c?.value, hit?.part ?? '', u);
 	if (!r) return false;
+	if (p.scene) return void scenePanelEvent(p.scene, r.kind === 'press' ? { control: controlId, kind: 'press' } : { control: controlId, kind: 'change', value: r.value }), true;
 	if (r.kind === 'press') return pressControl(p.key, controlId);
 	return changeControl(p.key, controlId, r.value);
 }
@@ -191,10 +215,10 @@ function redraw() {
 	const p = shownPanel();
 	if (!p || !canvas) return;
 	const v = viewOf(p.key);
-	const list = get(agentPanels);
+	const list = boards();
 	const imgs = imagesOf(p);
 	const hovered = hover[0] ?? hover[1];
-	const sig = [p.key, p.rev, p.live, p.waiting, JSON.stringify(p.values), v.tab, v.page, hovered, list.length, Object.values(imgs).filter(Boolean).length].join('|');
+	const sig = [p.key, p.rev, p.live, p.waiting, p.note, JSON.stringify(p.values), v.tab, v.page, hovered, list.length, Object.values(imgs).filter(Boolean).length].join('|');
 	if (sig === drawnSig) return;
 	drawnSig = sig;
 	const g = canvas.getContext('2d');
@@ -260,6 +284,8 @@ export function mountAgentPanelsVR() {
 				return true;
 			}
 		}),
+		scenePanels.subscribe(() => (drawnSig = '')),
+		openScenePanels.subscribe(() => (drawnSig = '')),
 		agentPanels.subscribe((list) => {
 			drawnSig = '';
 			for (const k of [...view.keys()]) if (!list.some((p) => p.key === k)) view.delete(k);

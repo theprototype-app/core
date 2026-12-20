@@ -527,10 +527,8 @@ async function persistNow() {
 			merged = mergeManifests(mine, stored).doc;
 			return sameContent(merged, mine) ? mine : merged;
 		});
-		// another tab's versions came in: take them, unless this tab moved on meanwhile
-		// (its own commit is queued behind this write and merges again)
-		if (merged && !sameContent(merged, mine) && get(projectManifest) === mine)
-			projectManifest.set(normalizeManifest(merged));
+		// the merged document goes to DISK only: this tab's store keeps its own, as before. A scene
+		// another tab keeps private (a per-tab mark) must not reach this tab's room; a reload reads it
 		return true;
 	} catch (error) {
 		log('warn', 'project', 'project write failed', String(error));

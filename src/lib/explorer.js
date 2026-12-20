@@ -310,17 +310,18 @@ let loading = null;
  *   local = this tab's stores now,
  *   disk  = what is stored now (another tab may have written since `base`).
  * A row this tab added, changed or removed since `base` takes this tab's side; everything
- * else takes the disk's. So a second tab's new scene survives our next write, and a read
+ * else takes the disk's; a row the disk no longer has is gone (its file was deleted with it, so
+ * keeping our copy would leave a row with nothing behind it). So a second tab's new scene survives our next write, and a read
  * that failed (base = null: nothing known) can only ADD rows, never drop one: the old
  * failure, an empty store written over the whole index, cannot happen.
- * @type {{folders: any[], items: any[], hidden: any[]} | null} */
+ * @type {{folders: any[], items: any[], hidden: any[], stamp?: string} | null} */
 let indexBase = null;
 /** the boot read failed: retried by the next load or write (both read the disk) */
 let indexLoadFailed = false;
 /** the last index write failed: callers that would DELETE bytes on the strength of it ask first */
 let indexWriteFailed = false;
 
-/** @param {any} idx */
+/** @param {any} idx @returns {{folders: any[], items: any[], hidden: any[], stamp?: string}} */
 function indexLists(idx) {
 	return {
 		folders: Array.isArray(idx?.folders) ? idx.folders : [],
@@ -344,8 +345,8 @@ function sameRow(a, b) {
 
 /**
  * Three-way merge of one id-keyed list (see `indexBase`). Order: ours, then rows only
- * the other side has, in its order. A row the other side removed that we CHANGED since
- * base stays (nothing we touched is lost); a row we removed stays removed.
+ * the other side has, in its order. A row either side removed stays removed: a delete
+ * removes the file too, so a row kept because we renamed or moved it would point at nothing.
  * @param {any[]} base @param {any[]} local @param {any[]} disk @param {(e: any) => any} idOf
  */
 function mergeRows(base, local, disk, idOf) {
@@ -358,9 +359,8 @@ function mergeRows(base, local, disk, idOf) {
 		const be = b.get(id);
 		const de = d.get(id);
 		if (be === undefined) out.push(e);
-		else if (de === undefined) {
-			if (!sameRow(e, be)) out.push(e);
-		} else if (!sameRow(e, be)) out.push(e);
+		else if (de === undefined) continue;
+		else if (!sameRow(e, be)) out.push(e);
 		// unchanged on both sides: keep our object (the stores do not churn on every write)
 		else out.push(sameRow(de, be) ? e : de);
 	}
@@ -425,7 +425,8 @@ export async function loadExplorer() {
 	if (typeof indexedDB === 'undefined') return;
 	if (loaded) return loading ?? undefined;
 	loaded = true;
-	loading = (async () => {
+	// on the write queue: a write's `indexBase` and this read's can never land out of order
+	loading = indexQueue = indexQueue.then(async () => {
 		try {
 			const seen = localIndex();
 			const disk = readableIndex(await idbGet(INDEX_KEY));
@@ -453,7 +454,7 @@ export async function loadExplorer() {
 			loaded = false;
 			log('warn', 'explorer', 'library index load failed', String(error));
 		}
-	})();
+	});
 	return loading;
 }
 
@@ -507,6 +508,7 @@ async function writeIndexNow() {
 			indexLoadFailed = false;
 			loaded = true;
 			loading = null;
+			listenForOtherTabs();
 		}
 		indexWriteFailed = false;
 		indexRetryMs = 0;

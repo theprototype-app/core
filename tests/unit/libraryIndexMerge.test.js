@@ -70,9 +70,11 @@ describe('the merge (pure)', () => {
 		expect(ids(m(base, { items: [row('b')] }, base).items)).toEqual(['b']);
 		expect(ids(m(base, base, { items: [row('a')] }).items)).toEqual(['a']);
 	});
-	it('a row the other side removed that we changed is kept (nothing we touched is lost)', () => {
-		const base = { items: [row('a')] };
-		expect(m(base, { items: [row('a', { name: 'renamed' })] }, { items: [] }).items[0].name).toBe('renamed');
+	it('a row the other side removed stays removed even if we renamed or hid it (its file is gone)', () => {
+		const base = { items: [row('a')], hidden: [] };
+		expect(m(base, { items: [row('a', { name: 'renamed' })] }, { items: [] }).items).toEqual([]);
+		const hid = m(base, { items: [], hidden: [row('a')] }, { items: [], hidden: [] });
+		expect(hid.items.length + hid.hidden.length).toBe(0);
 	});
 	it("each side's own change wins on its own rows", () => {
 		const base = { items: [row('a'), row('b')] };

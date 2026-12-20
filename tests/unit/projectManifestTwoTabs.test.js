@@ -42,8 +42,8 @@ describe('two tabs, one stored project', () => {
 		pm.publishSceneVersion('Mine', 'h-mine-1');
 		await settle();
 		expect(Object.keys(store.get(KEY).scenes).sort()).toEqual(['Mine', 'Other tab']);
-		// and this tab now knows the other scene too
-		expect(Object.keys(get(pm.projectManifest).scenes)).toContain('Other tab');
+		// on disk only: this tab's live document (what its room is sent) does not take the other tab's scenes
+		expect(Object.keys(get(pm.projectManifest).scenes)).not.toContain('Other tab');
 	});
 
 	it('an older stored document still loses nothing of its own', async () => {

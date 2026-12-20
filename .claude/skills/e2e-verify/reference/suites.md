@@ -16,7 +16,7 @@ hand, see its header); `gpu` `local` `software` `built` `built-also` `built-serv
 `lock.json`; `quarantine` has a check in `quarantine.json`; `host-skip:<platform>` and
 `host-only:<platform>` come from `battery-host-skip.json`. No tag: an ordinary battery suite.
 
-1522 suites.
+1523 suites.
 
 ## a11y (6)
 a11y-250: ACCESSIBILITY PASS over the UI new since v2.3.0, one...
@@ -587,6 +587,11 @@ layout-sidebar-restore: applying a named layout brings its sidebars back
 level-blockout-play [optional]: the `level-blockout` template is a greybox you can WALK
 level-templates [exclude]: the GENERAL-tab levels built from the kits (Castle...
 level-templates-33 [exclude]: the General-tab levels of (defs in...
+
+## library (3)
+library-bytes-safari: EVERY LIBRARY FILE IS KEPT IN SAFARI PRIVATE BROWSING
+library-sharing-hardening: Library sharing hardening: a file an app brings into the...
+library-two-tabs: THE LIBRARY INDEX WITH TWO TABS, AND AFTER A FAILED READ
 
 ## light (3)
 light-aim [exclude gpu]: ROTATION DRIVES DIRECTION for directional + spot lights
@@ -1450,7 +1455,7 @@ wire-hardening [tier1]: ONE BAD MESSAGE USED TO KILL A CONNECTION
 wire-proto [optional]: A SESSION THAT CAN SAY NO: the protocol number in the...
 wire-uuids-shape: An `object` message's id list is one id string per glTF...
 
-## other (344)
+## other (342)
 activity-phone-stop [optional]: in the AI window's Activity tab on a phone, Stop all...
 advanced-mode [exclude]: advanced mode, System filter reveals module/env...
 agents-inbox-113 [optional setup:agent]: two agents in one session talk without files or polling
@@ -1613,8 +1618,6 @@ launch-inbox [exclude]: SHARE INTO THE APP, OPEN FILES FROM THE OS
 lazy-ui-held: THE THREE ON-DEMAND UI PIECES WHEN THEIR CHUNK IS HELD...
 levels-export [built skip]: LEVELS AND PROGRESS IN AN EXPORTED GAME
 levels-progress [optional]: LEVELS AND PROGRESS on real pages
-library-bytes-safari: EVERY LIBRARY FILE IS KEPT IN SAFARI PRIVATE BROWSING
-library-sharing-hardening: Library sharing hardening: a file an app brings into the...
 lights-in-saves: EVERY LIGHT TYPE SURVIVES EVERY SAVE PATH
 live-captions: LIVE SUBTITLES OF VOICE CHAT, two real peers
 llms-txt [exclude]: the AI-readable project map: /llms.txt is a curated...

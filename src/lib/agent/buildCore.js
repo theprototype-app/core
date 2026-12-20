@@ -29,7 +29,7 @@ const isName = (v) => typeof v === 'string' && v.trim() !== '';
  * @typedef {{uuid: string} | null} Found
  * @typedef {{error: string, at: string}} Refusal
  * @typedef {{
- *   objects: any[], groups: {name: string, members: string[], pivot?: any, i: number}[], order: number[],
+ *   objects: any[], groups: {name: string, members: string[], pivot?: any, snap?: 'floor', i: number}[], order: number[],
  *   rig: any[], clip: any, onError: 'skip' | 'stop' | 'rollback', names: Map<string, {kind: 'object' | 'group', i: number}>,
  *   shadowed: string[], from: boolean
  * }} BuildPlan
@@ -85,8 +85,9 @@ export function checkBuild(args, sceneRef) {
 		if (g.members.some((/** @type {any} */ m) => !isName(m))) return no(at + '.members[' + g.members.findIndex((/** @type {any} */ m) => !isName(m)) + ']', 'a member is a name from this call or an object uuid');
 		if (g.pivot !== undefined && !(PIVOT_WORDS.includes(g.pivot) || (Array.isArray(g.pivot) && g.pivot.length === 3 && g.pivot.every((/** @type {any} */ v) => Number.isFinite(v)))))
 			return no(at + '.pivot', 'pivot: [x, y, z] world metres, or "center" / "bottom" / "top" of the members');
+		if (g.snap !== undefined && g.snap !== 'floor') return no(at + '.snap', 'snap: "floor" (the group stands on what is under it, by its lowest part)');
 		names.set(n, { kind: 'group', i });
-		groups.push({ name: n, members: g.members.map((/** @type {string} */ m) => m.trim()), ...(g.pivot !== undefined ? { pivot: g.pivot } : {}), i });
+		groups.push({ name: n, members: g.members.map((/** @type {string} */ m) => m.trim()), ...(g.pivot !== undefined ? { pivot: g.pivot } : {}), ...(g.snap === 'floor' ? { snap: 'floor' } : {}), i });
 	}
 	/** a reference: a call name, else today's lookup @param {string} ref */
 	const known = (ref) => names.has(ref) || sceneRef(ref) !== null;
@@ -177,6 +178,7 @@ export function checkBuild(args, sceneRef) {
  *   sceneRef: (ref: string) => string | null,
  *   locked: (uuid: string) => string | null,
  *   makeGroup: (g: {name: string, members: string[], pivot?: any}) => Promise<any> | any,
+ *   snapGroup?: (uuid: string) => Promise<any> | any, // gaps-tools-2: stand a whole group on the floor by its lowest part
  *   setRig: (constraints: any[]) => Promise<any>,
  *   beforeClip?: () => void,
  *   writeClip: (spec: any) => Promise<any>,
@@ -261,12 +263,23 @@ export async function runBuild(plan, h) {
 			if (end) return end;
 		} else copies = r;
 	}
+	// gaps-tools-2: a group with snap "floor" stands as ONE, by its lowest part, after it is made (a banner on pillars fell
+	// to the ground when each part snapped alone): its members' own snap "floor" waits for it
+	/** @type {Set<string>} */
+	const inGroup = new Set(h.snapGroup ? plan.groups.filter((g) => g.snap === 'floor').flatMap((g) => g.members) : []);
+	/** @type {Set<string>} */
+	const snapLater = new Set();
 	for (let i = 0; i < plan.objects.length; i++) {
 		const spec = plan.objects[i];
 		const key = objectKey(spec, i);
 		await pace(4);
 		const m = h.mark();
-		const r = h.createObject(isName(spec.name) ? { ...spec, name: spec.name.trim() } : spec);
+		const later = spec?.snap === 'floor' && isName(spec.name) && inGroup.has(key);
+		if (later) snapLater.add(key);
+		/** @type {any} */
+		const sent = later ? { ...spec } : spec;
+		if (later) delete sent.snap;
+		const r = h.createObject(isName(spec.name) ? { ...sent, name: spec.name.trim() } : sent);
 		if (r?.error || !r?.uuid) {
 			if (isName(spec.name)) dead.add(key);
 			const end = fail('objects[' + i + ']', String(r?.error ?? 'not created'), m);
@@ -313,6 +326,11 @@ export async function runBuild(plan, h) {
 			continue;
 		}
 		groupsMade[g.name] = uuid;
+		if (g.snap === 'floor' && h.snapGroup) {
+			const sr = await h.snapGroup(uuid);
+			if (sr?.error) warnings.push(g.name + ': snap: ' + sr.error + ' (the group was not moved; its parts did not snap alone either)');
+			else if (sr?.warnings?.length) warnings.push(...sr.warnings.map((/** @type {string} */ w) => g.name + ': ' + w));
+		}
 	}
 	// 3. rig: rig set, 16 at a time (all or none each); a refused set is tried item by item to name the one that failed
 	/** @type {{c: any, i: number}[]} */

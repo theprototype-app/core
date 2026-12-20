@@ -684,7 +684,18 @@ export function createFlowNodesTool(args, opts) {
 			importedLibrary = true;
 			const ref = typeof rawSpec?.ref === 'string' && rawSpec.ref ? rawSpec.ref : null;
 			if (ref) refIds[ref] = node.id;
-			created.push({ ...(ref ? { ref } : {}), id: node.id, type: 'script', library: made.use });
+			// gaps-tools-2: what the library node TOOK (its own params, the inputs given values), since its names can differ
+			// from a core node of the same word (std/compare: op, b)
+			const vals = made.data.values && typeof made.data.values === 'object' ? made.data.values : {};
+			created.push({
+				...(ref ? { ref } : {}),
+				id: node.id,
+				type: 'script',
+				library: made.use,
+				params: { ...(made.data.params ?? {}) },
+				...(Object.keys(vals).length ? { values: { ...vals } } : {}),
+				inputs: (made.item?.inputs ?? []).map((/** @type {any} */ x) => x.id)
+			});
 			continue;
 		}
 		const type = normalizeNodeType(rawSpec?.type);

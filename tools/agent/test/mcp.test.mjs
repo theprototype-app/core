@@ -241,6 +241,11 @@ engines[0].toolList = [...engines[0].toolList, LATE];
 const late = await call('late_tool');
 check('a tool the page added since the last list read is called, not unknown', !late.isError && engines[0].calls.some((c) => c[0] === 'late_tool'));
 check('a name the page never lists is still unknown after the re-read', /unknown tool: never_listed/.test(json(await call('never_listed')).error));
+// gaps-tools-2: play / show are the person's own tools; the agent page names what it has instead (red: a bare "unknown tool")
+for (const t of ['play', 'show']) {
+	const r = await call(t, { action: 'play' });
+	check(t + ' on the bridge points at this page\'s own tool', r.isError === true && new RegExp(t === 'play' ? 'playtest' : 'screenshot').test(json(r).error) && !/unknown tool/.test(json(r).error));
+}
 
 // flow-text-newlines: the browser engine waits (bounded) while the page says a tool is still loading
 {

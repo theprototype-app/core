@@ -316,3 +316,43 @@ describe('create_objects answers one name -> uuid map', () => {
 		expect(a.createdMore).toBeUndefined();
 	});
 });
+
+describe('gaps-tools-2: groups[].snap "floor" stands a build as one', () => {
+	const BANNER = (/** @type {any} */ snap) => ({
+		objects: [
+			{ kind: 'primitive', primitive: 'Box', name: 'pillarA', position: [-1, 1, 0], snap: 'floor' },
+			{ kind: 'primitive', primitive: 'Box', name: 'pillarB', position: [1, 1, 0], snap: 'floor' },
+			{ kind: 'primitive', primitive: 'Box', name: 'banner', position: [0, 2.2, 0], snap: 'floor' },
+			{ kind: 'primitive', primitive: 'Cone', name: 'cactus', position: [6, 0, 0], snap: 'floor' }
+		],
+		groups: [{ name: 'gate', members: ['pillarA', 'pillarB', 'banner'], ...(snap ? { snap } : {}) }]
+	});
+	const withSnap = () => {
+		const app = fakeApp();
+		/** @type {any[]} */
+		const specs = [];
+		const create = app.h.createObject;
+		app.h.createObject = (/** @type {any} */ s) => (specs.push(s), create(s));
+		app.h.snapGroup = (/** @type {string} */ u) => (app.calls.push('snap ' + u), { warnings: [] });
+		return { app, specs };
+	};
+	it('the group snaps once after it is made; its members do not snap alone; a row outside it still does', async () => {
+		const { app, specs } = withSnap();
+		const r = await runBuild(plan(BANNER('floor'), app), app.h);
+		expect(r.error).toBeUndefined();
+		expect(specs.filter((s) => s.snap).map((s) => s.name)).toEqual(['cactus']);
+		const at = app.calls.indexOf('group gate [u1,u2,u3]');
+		expect(app.calls[at + 1]).toBe('snap ' + r.groups.gate);
+		expect(app.calls.filter((c) => c.startsWith('snap')).length).toBe(1);
+	});
+	it('COUNTERFACTUAL: with no group snap every part snaps alone (the banner fell) and the group is not snapped', async () => {
+		const { app, specs } = withSnap();
+		await runBuild(plan(BANNER(undefined), app), app.h);
+		expect(specs.filter((s) => s.snap).length).toBe(4);
+		expect(app.calls.some((c) => c.startsWith('snap'))).toBe(false);
+	});
+	it('a group snap other than "floor" is refused by the check', () => {
+		const app = fakeApp();
+		expect(/** @type {any} */ (checkBuild(BANNER('ground'), app.sceneRef))).toMatchObject({ at: 'groups[0].snap' });
+	});
+});

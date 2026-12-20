@@ -260,7 +260,9 @@ export function messageContent(msg, spool) {
 			out.note = APP_NOTE;
 			// team demo R9: where the words came from, on the message itself. The app's own name is left out on purpose:
 			// it is whatever that tab wrote, and the agent reads this line
-			out.relayed = 'from ' + (msg.sender.name || 'a person') + ', via their AI app';
+			// the name is the person's own display name: letters, digits and spaces only, quoted, so it never reads as prose
+			const who = String(msg.sender.name ?? '').replace(/[^\p{L}\p{N} ._-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 32);
+			out.relayed = 'from ' + (who ? '"' + who + '"' : 'a person') + ', via their AI app';
 		}
 	}
 	// voice-to-agent (sec read): a viewer's AI app keeps its note too

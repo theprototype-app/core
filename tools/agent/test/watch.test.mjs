@@ -137,6 +137,11 @@ let aDone = null;
 a.done.then((rc) => (aDone = rc));
 await tick(60);
 check('bridge close: a plain watch hears "closed" and stays', aDone === null && a.lines.at(-1).event === 'closed');
+// another agent's bridge that was ALREADY running is never taken over (its inbox is not this watch's)
+writeFileSync(join(wdir, process.ppid + '.json'), JSON.stringify({ pid: process.ppid, socket: join(wdir, 'none.sock'), token: 'y'.repeat(48), label: 'mcp', started: '2020-01-01T00:00:00.000Z', cwd: process.cwd(), ppid: process.ppid }), { mode: 0o600 });
+await tick(120);
+check('another bridge that ran before the stop is not taken over', aDone === null && !a.lines.some((l) => l.event === 'reconnected') && !/cannot reach/.test(a.err()));
+rmSync(join(wdir, process.ppid + '.json'), { force: true });
 const hub2 = await startWatchHub({ engine: () => engine, dir: wdir, label: 'mcp' });
 await tick(200);
 const after = a.lines.slice(a.lines.findIndex((l) => l.event === 'closed') + 1).map((l) => l.event);

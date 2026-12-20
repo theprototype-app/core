@@ -979,7 +979,10 @@ export function createInbox(deps) {
 		// team demo R9: ...or to put a window on a person's screen. A person's own AI app asking for a window on that
 		// person's own screen is theirs to ask (their tab showed them the task); an agent peer, or a window for
 		// someone else, waits for the owner's card
-		const ownScreen = !current.askerAgent && (typeof args?.owner !== 'string' || !args.owner || args.owner.toLowerCase() === current.from);
+		// "own screen" only while that person can be the one it lands on: not a viewer, still here (with no owner
+		// named, a window for a viewer or for someone who left falls to the host: that waits for the card)
+		const askerHere = current.role !== 'viewer' && (deps.peerList?.() ?? []).some((p) => String(p.id).toLowerCase() === current?.from && p.kind !== 'agent');
+		const ownScreen = !current.askerAgent && askerHere && (typeof args?.owner !== 'string' || !args.owner || args.owner.toLowerCase() === current.from);
 		const what = current.fromKind === 'agent' ? destructiveCall(name, args) ?? (ownScreen ? null : screenCall(name, args)) : null;
 		if (current.done && !what) return null;
 		if (current.cancelled)

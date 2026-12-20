@@ -111,7 +111,7 @@ export async function startWatchHub(o) {
 	});
 	if (!win) fs.chmodSync(socket, 0o600);
 	const info = path.join(dir, process.pid + '.json');
-	fs.writeFileSync(info, JSON.stringify({ pid: process.pid, socket, token, label: o.label ?? '', started: new Date().toISOString() }), { mode: 0o600 });
+	fs.writeFileSync(info, JSON.stringify({ pid: process.pid, socket, token, label: o.label ?? '', started: new Date().toISOString(), cwd: process.cwd(), ppid: process.ppid }), { mode: 0o600 });
 	const cleanup = () => {
 		fs.rmSync(info, { force: true });
 		if (!win) fs.rmSync(socket, { force: true });
@@ -200,8 +200,8 @@ export async function runWatch(words, o = {}) {
 		return 2;
 	}
 	let b = pick[0];
-	// team demo G11: the watch outlives a bridge restart. When the bridge stops, wait for the next one here (the only
-	// one running, else the only one with the same label) and subscribe again; `--once` keeps the old exit 1.
+	// team demo G11: the watch outlives a bridge restart. When the bridge stops, wait for the next one here (one that
+	// started after the stop, same label and working folder) and subscribe again; `--once` keeps the old exit 1.
 	const again = o.once ? 0 : (o.waitMs ?? RESTART_WAIT_MS);
 	for (;;) {
 		const rc = await watchOne(b, what, file, out, err, again > 0);
@@ -225,9 +225,13 @@ export const RESTART_WAIT_MS = 30 * 60 * 1000;
  */
 async function nextBridge(dir, old, waitMs, pollMs) {
 	const end = Date.now() + waitMs;
+	const stopped = new Date(Date.now() - 2000).toISOString();
 	for (;;) {
-		const all = listBridges(dir).filter((x) => x.socket !== old.socket || x.token !== old.token);
-		const same = all.filter((x) => x.label === old.label);
+		// only a bridge that STARTED after the old one stopped, with its label and working folder: a bridge that was
+		// already running is another agent's, and its inbox is not this watch's to read. Two candidates: the one the
+		// same client started; still two: wait (never guess).
+		const all = listBridges(dir).filter((x) => String(x.started) > stopped && x.label === old.label && /** @type {any} */ (x).cwd === old.cwd);
+		const same = all.filter((x) => /** @type {any} */ (x).ppid === old.ppid);
 		const hit = all.length === 1 ? all[0] : same.length === 1 ? same[0] : null;
 		if (hit) return hit;
 		if (Date.now() >= end) return null;

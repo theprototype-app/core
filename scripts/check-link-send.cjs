@@ -40,6 +40,7 @@ function walk(dir, out = []) {
 
 /** @param {string} text @returns {{line: number, text: string}[]} */
 function scan(text) {
+	/** @type {{line: number, text: string}[]} */
 	const hits = [];
 	text.split('\n').forEach((line, i) => {
 		// an inline /* ... */ (a JSDoc cast) is not code; a line that IS a comment is skipped whole

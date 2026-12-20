@@ -51,7 +51,6 @@
 	import { safeStorage } from '$lib/safeStorage';
 	import { minimalScroll } from '$lib/ui/minimalScroll.js';
 	import { roving, rememberFocus, FOCUSABLE, isShown } from '$lib/keyboardNav';
-	import { isTypingField } from '$lib/keyScope.js';
 
 	/** @type {{ id: string, title: string, key: string,
 	 *   defaultRect?: { left?: number, top?: number, right?: number, bottom?: number },
@@ -82,6 +81,8 @@
 		keys = false
 	} = $props();
 
+	/** a field's own Escape (revert, leave) comes first @param {any} t */
+	const typingIn = (t) => !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName ?? ''));
 	/** @type {import('svelte/action').Action<HTMLElement, boolean | string>} */
 	function windowKeys(node, on) {
 		if (!on) return;
@@ -90,7 +91,7 @@
 		/** @type {any} */ (first ?? node.querySelector(FOCUSABLE))?.focus({ preventScroll: true });
 		/** @param {KeyboardEvent} e */
 		const onKey = (e) => {
-			if (e.key !== 'Escape' || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || isTypingField(/** @type {any} */ (e.target))) return;
+			if (e.key !== 'Escape' || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || typingIn(e.target)) return;
 			e.preventDefault();
 			e.stopPropagation();
 			onclose?.();

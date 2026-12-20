@@ -460,7 +460,8 @@ async function answerSync(from, data) {
 		const sent = hostOf(from) ? sentTo.get(from) : null;
 		const act = projectOnly() ? activeProjectNow() : null;
 		const last = syncAnswered.get(from) ?? 0;
-		if (!sent || !act || data?.project !== act.id || !validSyncNonce(data?.nonce) || Date.now() - last < 400) return refuse();
+		// while our scene is private nothing is shown: no answer at all (the guest's copy stays as it is)
+		if (!sent || !act || amPrivate() || data?.project !== act.id || !validSyncNonce(data?.nonce) || Date.now() - last < 400) return refuse();
 		if (syncAnswered.size > 256) syncAnswered.clear();
 		syncAnswered.set(from, Date.now());
 		// what this guest may see right now: rows in the listing it was sent AND in what it would be sent now
@@ -473,7 +474,7 @@ async function answerSync(from, data) {
 		const files = rowsNow();
 		// fewer rows than the project holds = this guest is shown only part of it (another scene, a listing on its
 		// way): signed, so the guest does not take a file it is not shown for a deleted one
-		const partial = !!files && files.size < currentProjection().items.length;
+		const partial = !!files && files.size < Math.max(currentProjection().items.length, projectRecords().length);
 		const signed = files ? await signSyncAnswer(act.id, data.nonce, from, files, partial) : null;
 		// read again AFTER the awaits: a row that left this guest's view meanwhile is not sent (the guest asks again
 		// with the next listing)
@@ -766,7 +767,7 @@ function libraryFolderFor(vol, volFolderId, into) {
 	}
 	// session projects P2: "Backups" inside a project copy keeps the guest's own versions; a host folder that reads
 	// as that name lands beside it under another
-	if (vol.project && chain.length && readsAsBackups(chain[0])) chain[0] = SYNC_HOST_BACKUP_FOLDER;
+	if (vol.project) for (let i = 0; i < chain.length; i++) if (readsAsBackups(chain[i])) chain[i] = SYNC_HOST_BACKUP_FOLDER;
 	let parent = into;
 	// session projects P1: a copy from a project's volume goes into a NEW private Library folder named after the
 	// project ("Castle (2)" when the name is taken), never one of ours that already exists (it could be shared,

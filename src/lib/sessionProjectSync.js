@@ -319,6 +319,13 @@ export function bindCopy(vol, folderId, copies) {
 			note('no binding: this host already has a living copy in another folder');
 			return false;
 		}
+		// one folder, one host key: a folder that another key's binding owns is not bound a second time
+		for (const pub of await boundPubs(project.id)) {
+			if (pub !== answer.pub && (await load(project.id, pub))?.folderId === folderId) {
+				note('no binding: the folder belongs to another host key');
+				return false;
+			}
+		}
 		const kept = old && old.folderId === folderId ? old : null;
 		const mine = copies.filter((c) => answer.files.get(c.id) === c.hash);
 		if (!kept && !mine.length) return false;
@@ -337,6 +344,8 @@ export function bindCopy(vol, folderId, copies) {
 
 /** volume id -> the timer of a compare that is due @type {Map<string, any>} */
 const due = new Map();
+/** volumes whose compare is in the line and has not started @type {Set<string>} */
+const lined = new Set();
 
 /** The project's listing arrived: compare soon (a burst of listings is one compare). @param {string} volumeId */
 export function syncSoon(volumeId) {
@@ -345,6 +354,9 @@ export function syncSoon(volumeId) {
 		volumeId,
 		setTimeout(() => {
 			due.delete(volumeId);
+			// one compare per volume waits in the line at a time, however many listings come
+			if (lined.has(volumeId)) return;
+			lined.add(volumeId);
 			quiet(syncNow(volumeId));
 		}, SOON_MS)
 	);
@@ -419,6 +431,7 @@ async function applyAuto(got, list, counted) {
  */
 export function syncNow(volumeId) {
 	return queued(async () => {
+		lined.delete(volumeId);
 		const got = await compare(volumeId);
 		if (!got) return null;
 		const { vol, rec, plan } = got;
@@ -709,8 +722,9 @@ export function settle(volumeId, asked, take) {
 				const stated = Math.max(0, Number(got.rows.get('sv:' + a.id)?.size) || 0);
 				const buffer = await hostBytes(got, a.id, /** @type {string} */ (a.hash), stated || SYNC_UNKNOWN_BYTES);
 				if (buffer === 'late') break;
-				const now = inCopy(rec, a.local);
-				if (!buffer || !now || now.hash !== item.hash) continue;
+				const view = libView();
+				const now = inCopy(rec, a.local, view);
+				if (!buffer || !now || now.hash !== item.hash || !hostMayWrite(rec, now.folderId ?? null, view) || now.share === 'mine') continue;
 				if (!(await backupCopy(rec, now))) continue;
 				const next = await replaceItemBytes(a.local, buffer);
 				if (!next) continue;

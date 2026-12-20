@@ -4,6 +4,7 @@
 // Nodes.svelte component key) and `eval` (evalNodeBody's case; runtime helpers come in as `rt`).
 // A LEAF: nothing here imports the runtime. Adding a node = one entry in this file.
 import * as shared from '../evalShared.js';
+import { hudFormat } from '../../hudFormat.js';
 
 
 /** @type {import('../registry.js').NodeFamily} */
@@ -23,7 +24,35 @@ export default {
 			],
 			sockets: { out: 'effect', in: { trigger: 'event' } },
 			// A3: ONE generic card for the whole HUD group (the ShaderNode precedent)
-			card: 'HudNode'
+			card: 'HudNode',
+			// NODE-01: LOCAL on every peer (showHudScreen writes the per-peer override, so one player can be on the
+			// menu while another plays); each peer gets the same replicated pulse and decides the same
+			act: {
+				gate: 'historic',
+				run: (node, { data }, rt) => {
+					// 21-E2.2: the SAME resolution the node card uses. Inline it was the graph id, which in an
+					// object graph is the object uuid, so a per-peer override was written for a document that
+					// cannot exist and the node silently did nothing at all.
+					const key = rt.hudDocKeyFor(node.__graph);
+					const action = data.action ?? 'show';
+					// 21-E8: `hide` names no screen (`showHudScreen(key, null)` drops this peer's override), so it
+					// is checked BEFORE the empty-screen guard: otherwise a built "Hide a HUD screen" node could
+					// never do anything until you typed an id the code then ignored (a Resume button left the
+					// pause menu on screen)
+					if (action === 'hide') {
+						rt.showHudScreen(key, null);
+						return;
+					}
+					const wanted = String(data.screen ?? '').trim();
+					if (!wanted) return;
+					// compare against the RESOLVED id: the node's field may hold a NAME, and a toggle that
+					// compared a name to an id would never see itself as already shown
+					const wantedId = rt.resolveScreen(rt.hudDocOf(key), wanted)?.id ?? wanted;
+					const current = rt.visibleScreen(key)?.id ?? null;
+					if (action === 'toggle') rt.showHudScreen(key, current === wantedId ? null : wanted);
+					else rt.showHudScreen(key, wanted);
+				}
+			}
 		},
 		// `format` is where the score actually gets rendered: '{v}' is the wired
 		// number, so 'Gems: {v}' needs no string node and there is no string socket
@@ -43,6 +72,8 @@ export default {
 			sockets: { out: 'effect', in: { value: 'number', format: 'any' } },
 			referenceJs: true,
 			card: 'HudNode',
+			// NODE-01: what the element says at the ~10 Hz publish; the RAW value: a string is text, not 0 (hudFormat.js)
+			hudState: (node, { data }, rt) => ({ text: hudFormat(data.format, data.value, rt.num(data.decimals)) }),
 			// 2.0-n3c: the built-in's value as code (Convert to code; parity-tested)
 		},
 		{
@@ -55,7 +86,13 @@ export default {
 				{ key: 'format', kind: 'text', placeholder: 'optional label', maxLength: 80 }
 			],
 			sockets: { out: 'effect', in: { value: 'number', min: 'number', max: 'number' } },
-			card: 'HudNode'
+			card: 'HudNode',
+			hudState: (node, { data }, rt) => ({
+				value: rt.num(data.value),
+				min: rt.num(data.min),
+				max: rt.num(data.max),
+				text: data.format ? hudFormat(data.format, data.value, 0) : ''
+			})
 		},
 		// EVENT out. A press goes through the existing replicated nodetrigger path
 		// (fireHudButton), exactly like fireObjectClick — so event->number coercion,
@@ -84,7 +121,18 @@ export default {
 			params: [{ key: 'action', kind: 'select', options: ['show', 'hide', 'toggle'] }],
 			note: 'Per player: each peer shows or hides it on its own HUD.',
 			sockets: { out: 'effect', in: { trigger: 'event', visible: 'number' } },
-			card: 'HudNode'
+			card: 'HudNode',
+			// NODE-01: the trigger half (a wired `visible` input follows the value in the runtime loop instead).
+			// Reads the node's OWN data: the runtime does not resolve inputs on this path.
+			act: {
+				gate: 'historic',
+				run: (node, { data }, rt) => {
+					const element = String(node.data?.element ?? '').trim();
+					const action = String(data.action ?? 'hide');
+					const shown = rt.hudElementShown.get(element) ?? true;
+					rt.hudElementShown.set(element, action === 'show' ? true : action === 'toggle' ? !shown : false);
+				}
+			}
 		},
 		// counts DOWN from `duration` off the shared trigger stamp, so every peer
 		// reads the same remaining time with no clock of its own
@@ -100,6 +148,7 @@ export default {
 			],
 			sockets: { out: 'number', in: { start: 'event', duration: 'number' } },
 			card: 'HudNode',
+			hudState: (node, { data, time, ctx }, rt) => ({ text: hudFormat(data.format, rt.hudTimerRemaining(node, data, time, ctx), rt.num(data.decimals)) }),
 			eval: shared.evalHudTimer
 		},
 		// A LIST is an element WRITTEN INTO by id, never a value that flows: the
@@ -115,7 +164,12 @@ export default {
 				{ key: 'rows', kind: 'range', min: 1, max: 20, step: 1 }
 			],
 			sockets: { out: 'effect', in: { trigger: 'event' } },
-			card: 'HudNode'
+			card: 'HudNode',
+			// the rows pushed into this element (hudrows, `api.hud.rows`), capped by this node's `rows`
+			hudState: (node, { data, element }, rt) => ({
+				text: String(data.title ?? ''),
+				rows: (rt.hudListRows.get(element) ?? []).slice(0, Math.max(1, rt.num(data.rows) || 5))
+			})
 		},
 		// 21-E7.1: the WRITER for a list. Set replaces the rows, Append adds one, Clear
 		// empties it - all on the trigger's EDGE, because appending per frame would add
@@ -146,7 +200,19 @@ export default {
 			// and never this map, so a node dragged out of the CORE HUD palette rendered as
 			// UnknownNode — "this node comes from a module that isn't installed". Exactly the
 			// two-registry gotcha, and `flow-unknown-node` was red on release/next for it.
-			card: 'HudNode'
+			card: 'HudNode',
+			// NODE-01: 21-E7.1, set / append / clear a list's rows on the stamp edge (an `append` per frame would
+			// add the same row sixty times a second); the row is the wired value, else the node's own `text`
+			act: {
+				gate: 'historic',
+				run: (node, { data, stamp }, rt) => {
+					const element = String(data.element ?? '').trim();
+					if (!element) return;
+					const op = data.op === 'append' || data.op === 'clear' ? data.op : 'set';
+					rt.pushHudRows(element, op, data.text);
+					rt.pulseHudElement(element, stamp);
+				}
+			}
 		},
 		// 21-G4: THE LEADERBOARD, and it is the DERIVED counterpart to HUD Rows above.
 		// That node is edge-driven because appending per frame is a memory leak; a
@@ -240,7 +306,28 @@ export default {
 			// 21-E7.2: `options` joins it - same reasoning as hudrows' `text` about the missing
 			// string type, and additive, so no saved edge moves.
 			sockets: { out: 'effect', in: { trigger: 'event', value: 'number', options: 'number' } },
-			card: 'HudNode'
+			card: 'HudNode',
+			// NODE-01: 21-D4, a graph MOVING a control (a Reset button, a difficulty the host sets), on the stamp edge
+			act: {
+				gate: 'historic',
+				run: (node, { data, stamp }, rt) => {
+					const element = String(data.element ?? '').trim();
+					if (!element) return;
+					// the element decides whether the write travels, exactly as a player's own drag
+					// does: one write path, one rule about sharing
+					const el = rt.findHudElement(element);
+					rt.setHudValue(element, data.value, { shared: !!el?.shared });
+					// 21-E7.6: the same edge POKES the element, which is what a damage flash reads
+					rt.pulseHudElement(element, stamp);
+				}
+			},
+			// 21-E7.2: the OPTIONS channel, beside `value`, published only when something is WIRED into the
+			// handle: the defaults carry no `options`, so an untouched Set Input node leaves the authored list in charge
+			hudState: (node, { data, element, prev }, rt) => {
+				if (data.options === undefined || data.options === null) return undefined;
+				rt.hudOptionLists.set(element, String(data.options));
+				return { ...(prev ?? {}), options: String(data.options) };
+			}
 		},
 		// 92-dialogue (GC6): a TALK in a box at the bottom of the screen (a world-locked panel in VR). Per
 		// person: whoever starts it reads it, advances it and picks for themselves; a choice's [set ...]

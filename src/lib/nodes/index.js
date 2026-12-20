@@ -72,6 +72,11 @@ export function nodeActOf(type) {
 	return registry.defs.get(type)?.act ?? undefined;
 }
 
+/** NODE-01: what a core HUD type says on its element at the HUD publish; undefined = it says nothing there @param {string} type */
+export function nodeHudStateOf(type) {
+	return registry.defs.get(type)?.hudState ?? undefined;
+}
+
 /** NODE-01: the core types with their own keyed runtime, palette order, each with its `tickPairs` @returns {[string, import('./registry.js').NodePairTick][]} */
 export function corePairTicks() {
 	/** @type {[string, import('./registry.js').NodePairTick][]} */

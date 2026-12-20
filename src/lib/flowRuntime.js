@@ -3,7 +3,6 @@ import * as THREE from 'three';
 import { normalizeLattice, formOffsets } from './lattice/latticeCore.js'; // 111 deform: Set form
 import { blendLatticeTo } from './lattice/latticeRuntime.js';
 // `{v}` labels for the HUD — 'Gems: {v}' needs no string node and no string socket type
-import { hudFormat } from './hudFormat.js';
 import { beatAtWall, wallAtBeat, runAnchor, onBeatGrid, lastGridBeat, nextGridBeat, euclidSpec, lastEuclidBeat, nextEuclidBeat, snapBeat } from './musicPatterns.js'; // sound-nodes-a: a leaf
 import { gameValueOf, gameValueMax } from './gameValues.js';
 import { cameraShake, screenFlash, hitPause } from './gameFeelFx.js'; // 102b-hud row 19 // 102b-hud: the Game Value node's published source
@@ -19,7 +18,7 @@ import { objectsGroup, isLocked, sceneRevision, globalScene, noteVisibility } fr
 import { peers, showToast, showInfoToast, dismissToastById} from '../stores/appStore';
 import { animationTypes, findNodeSpec } from './nodeCatalog';
 import { num, bool } from './nodes/coerce.js'; // NODE-13: the built-ins' value rules, one copy
-import { nodeEvalOf, nodeTickOf, nodeActOf, corePairTicks, coreTypesFlagged } from './nodes/index.js'; // 2.0 N1: evalNodeBody dispatches through the definitions
+import { nodeEvalOf, nodeTickOf, nodeActOf, nodeHudStateOf, corePairTicks, coreTypesFlagged } from './nodes/index.js'; // 2.0 N1: evalNodeBody dispatches through the definitions
 // 21-E7.6: hudKinds is a leaf (it reads only moduleHudKinds, itself svelte/store-only)
 import { isIndexValuedKind } from './hudKinds';
 import { moduleEffects, moduleFrameTasks } from './moduleSDK';
@@ -1729,50 +1728,8 @@ function updateHudRuntime(time, ctx, now) {
 		return;
 	}
 
-	for (const node of hudNodes) {
-		if (node.type !== 'hudscreen') continue;
-		const stamp = triggerStampFor(node.id, ctx);
-		if (stamp === null) continue;
-		// only on a NEW stamp: while a pulse is alive the trigger reads the same time,
-		// and re-acting every frame would make 'toggle' flicker at 60Hz
-		if (hudScreenActed.get(node.id) === stamp) continue;
-		hudScreenActed.set(node.id, stamp);
-		// DEVX #18: CONSUMED first, then refused (the setgamestate note). A joiner must not
-		// be moved to whatever screen the last press before it arrived asked for — a
-		// `toggle` would land on the wrong one anyway, and putting a late joiner on the
-		// right screen is `showWhile`'s job, which derives from the replicated game state
-		// instead of replaying a press. This family carries no `actionSeenAt` cutoff (it
-		// predates the shared one), so the epoch is checked on its own here.
-		if (historicTrigger(stamp)) continue;
-		const data = resolveInputs(node, nodes, edges, time, ctx);
-		// 21-E2.2: the SAME resolution the node card uses. Inline it was the graph id, which
-		// in an object graph is the object uuid — so `showHudScreen` wrote a per-peer override
-		// for a document that cannot exist and the node silently did nothing at all.
-		const key = hudDocKeyFor(node.__graph);
-		const action = data.action ?? 'show';
-		// LOCAL on every peer: showHudScreen writes the per-peer override, so one player
-		// can be on the menu while another plays. Each peer receives the same replicated
-		// pulse and makes the same local decision.
-		//
-		// 21-E8: `hide` is checked BEFORE the empty-screen guard, because it does not name a
-		// screen at all - `showHudScreen(key, null)` drops whatever override this peer holds,
-		// and the field was never read on this branch. With the guard first, the Actions
-		// section’s "Hide a HUD screen" built a node that could never do anything until you
-		// typed an id the code then ignored, which is how a Resume button silently left the
-		// pause menu on screen (measured: state went back to `playing` and the menu stayed).
-		if (action === 'hide') {
-			showHudScreen(key, null);
-			continue;
-		}
-		const wanted = String(data.screen ?? '').trim();
-		if (!wanted) continue;
-		// compare against the RESOLVED id: the node's field may hold a NAME, and a toggle
-		// that compared a name to an id would never see itself as already shown
-		const wantedId = resolveScreen(hudDocOf(key), wanted)?.id ?? wanted;
-		const current = visibleScreen(key)?.id ?? null;
-		if (action === 'toggle') showHudScreen(key, current === wantedId ? null : wanted);
-		else showHudScreen(key, wanted);
-	}
+	// NODE-01: Show / hide / toggle a screen (the `act` of hudscreen, families/hud.js). LOCAL on every peer.
+	fireHistoricActs('hudscreen', hudScreenActed, time, ctx);
 	for (const id of [...hudScreenActed.keys()])
 		if (!nodes.some((/** @type {any} */ n) => n.id === id)) hudScreenActed.delete(id);
 	// 102b-hud (row 14, DEVX #26): show / hide ONE element. A trigger acts on its stamp edge (the
@@ -1790,9 +1747,8 @@ function updateHudRuntime(time, ctx, now) {
 		if (stamp === null || hudScreenActed.get(node.id) === stamp) continue;
 		hudScreenActed.set(node.id, stamp);
 		if (historicTrigger(stamp)) continue;
-		const action = String(node.data?.action ?? 'hide');
-		const shown = hudElementShown.get(element) ?? true;
-		hudElementShown.set(element, action === 'show' ? true : action === 'toggle' ? !shown : false);
+		// NODE-01: the trigger half lives on the definition; it reads the node's own data (no input resolve here)
+		fireAct(node, node.data ?? {}, stamp, time, ctx);
 	}
 
 	if (now - lastHudAt < 100) return; // ~10Hz
@@ -1804,34 +1760,17 @@ function updateHudRuntime(time, ctx, now) {
 		const data = resolveInputs(node, nodes, edges, time, ctx);
 		const element = String(data.element ?? '').trim();
 		if (!element) continue;
-		if (node.type === 'hudtext') {
-			// the RAW value: a string is text, not 0 (hudFormat.js, fix-agenttest 9)
-			next[element] = { text: hudFormat(data.format, data.value, num(data.decimals)) };
-		} else if (node.type === 'hudbar') {
-			next[element] = {
-				value: num(data.value),
-				min: num(data.min),
-				max: num(data.max),
-				text: data.format ? hudFormat(data.format, data.value, 0) : ''
-			};
-		} else if (node.type === 'hudtimer') {
-			next[element] = {
-				text: hudFormat(data.format, hudTimerRemaining(node, data, time, ctx), num(data.decimals))
-			};
-		} else if (node.type === 'hudlist') {
-			next[element] = {
-				text: String(data.title ?? ''),
-				rows: (hudListRows.get(element) ?? []).slice(0, Math.max(1, num(data.rows) || 5))
-			};
-		} else if (node.type === 'hudset' && data.options !== undefined && data.options !== null) {
-			// 21-E7.2: the OPTIONS channel, beside `value`. A dropdown's list was authored-only,
-			// so "the difficulties this game offers" or "the peers in this room" could not be
-			// offered at all. Published only when something is WIRED into the handle — the node's
-			// defaults deliberately carry no `options`, so an untouched Set Input node is
-			// byte-identical to before and the authored list stays in charge.
-			hudOptionLists.set(element, String(data.options));
-			next[element] = { ...(next[element] ?? {}), options: String(data.options) };
-		}
+		// NODE-01: what the node says on its element lives on its definition (`hudState`, families/hud.js);
+		// hudbutton, hudvisible, hudrows and the rest say nothing here
+		const say = nodeHudStateOf(node.type);
+		if (!say) continue;
+		hudLocals.data = data;
+		hudLocals.element = element;
+		hudLocals.prev = next[element];
+		hudLocals.time = time;
+		hudLocals.ctx = ctx;
+		const entry = say(node, hudLocals, RT);
+		if (entry !== undefined) next[element] = entry;
 		// hudbutton contributes no runtime value — its label is authored on the element
 	}
 	// rows pushed in with no `hudlist` node naming them (`api.hud.rows`, or a HUD Rows node
@@ -1948,28 +1887,7 @@ function lookThroughCamera(uuid) {
  * per-frame write would fight the player's own pointer at 60Hz - the hudscreen rule.
  * @param {number} time @param {any} ctx */
 function updateHudSetNodes(time, ctx) {
-	for (const node of nodes) {
-		if (node.type !== 'hudset') continue;
-		const stamp = triggerStampFor(node.id, ctx);
-		if (stamp === null) continue;
-		if (hudSetActed.get(node.id) === stamp) continue;
-		hudSetActed.set(node.id, stamp);
-		// DEVX #18: history must not re-write a control. The SHARED half of a player-set
-		// value has its own late-joiner reply (`gethudvalues`), so nothing is lost by
-		// refusing to replay the press that produced it.
-		if (historicTrigger(stamp)) continue;
-		const data = resolveInputs(node, nodes, edges, time, ctx);
-		const element = String(data.element ?? '').trim();
-		if (!element) continue;
-		// the element decides whether the write travels, exactly as a player's own drag
-		// does - one write path, one rule about sharing
-		const el = findHudElement(element);
-		setHudValue(element, data.value, { shared: !!el?.shared });
-		// 21-E7.6: the same edge POKES the element, which is what a damage flash reads. A
-		// value write and a poke are the same gesture from the graph's side, so this costs
-		// one line rather than a node.
-		pulseHudElement(element, stamp);
-	}
+	fireHistoricActs('hudset', hudSetActed, time, ctx);
 	for (const id of [...hudSetActed.keys()])
 		if (!nodes.some((/** @type {any} */ n) => n.id === id)) hudSetActed.delete(id);
 }
@@ -1990,24 +1908,7 @@ const hudRowsActed = new Map();
  * @param {number} time @param {any} ctx
  */
 function updateHudRowsNodes(time, ctx) {
-	for (const node of nodes) {
-		if (node.type !== 'hudrows') continue;
-		const stamp = triggerStampFor(node.id, ctx);
-		if (stamp === null) continue;
-		if (hudRowsActed.get(node.id) === stamp) continue;
-		hudRowsActed.set(node.id, stamp);
-		// DEVX #18: an `append` replaying on arrival would put a duplicate row on a
-		// leaderboard every time somebody joined.
-		if (historicTrigger(stamp)) continue;
-		const data = resolveInputs(node, nodes, edges, time, ctx);
-		const element = String(data.element ?? '').trim();
-		if (!element) continue;
-		const op = data.op === 'append' || data.op === 'clear' ? data.op : 'set';
-		// `text` is the wired row. An unwired node falls back to its own `text` param, so a
-		// fixed row ('GAME OVER') needs nothing wired.
-		pushHudRows(element, op, data.text);
-		pulseHudElement(element, stamp);
-	}
+	fireHistoricActs('hudrows', hudRowsActed, time, ctx);
 	for (const id of [...hudRowsActed.keys()])
 		if (!nodes.some((/** @type {any} */ n) => n.id === id)) hudRowsActed.delete(id);
 }
@@ -2432,14 +2333,8 @@ function updateGameNodes(time, ctx) {
 		// and its action node together, so the first press comes after both cutoffs.
 		if (staleTrigger(node, stamp)) continue;
 		const data = resolveInputs(node, nodes, edges, time, ctx);
-		if (act?.gate === 'seen') {
-			// one locals object, refilled per call: a run reads it and never keeps it
-			actLocals.data = data;
-			actLocals.stamp = stamp;
-			actLocals.time = time;
-			actLocals.ctx = ctx;
-			act.run(node, actLocals, RT);
-		} else if (KIT_ACTION_TYPES.has(type)) {
+		if (act?.gate === 'seen') fireAct(node, data, stamp, time, ctx);
+		else if (KIT_ACTION_TYPES.has(type)) {
 			// 34 R2: a kit action. EVERY peer that sees the stamp asks the kit with an id derived
 			// from it (node + stamp), so the authority applies one press once however many peers
 			// saw it — and a perPlayer pulse, seen only by its player, still reaches it
@@ -5567,6 +5462,40 @@ export function poseStageDebug() {
 const tickLocals = { object: null, base: null, data: null, time: 0, ctx: null };
 /** NODE-01: the locals an action loop hands a definition's `act.run`, reused @type {import('./nodes/registry.js').ActLocals} */
 const actLocals = { data: null, stamp: 0, time: 0, ctx: null };
+/** NODE-01: the locals the HUD publish hands a definition's `hudState`, reused @type {import('./nodes/registry.js').HudStateLocals} */
+const hudLocals = { data: null, element: '', prev: undefined, time: 0, ctx: null };
+
+/** NODE-01: run one action node's `act` with this fire's locals @param {any} node @param {any} data @param {number} stamp @param {number} time @param {any} ctx */
+function fireAct(node, data, stamp, time, ctx) {
+	const act = nodeActOf(node.type);
+	if (!act) return;
+	// one locals object, refilled per call: a run reads it and never keeps it
+	actLocals.data = data;
+	actLocals.stamp = stamp;
+	actLocals.time = time;
+	actLocals.ctx = ctx;
+	act.run(node, actLocals, RT);
+}
+
+/**
+ * NODE-01: the `historic` gate of one HUD action type, in node order. Only on a NEW stamp: while a pulse is
+ * alive the trigger reads the same time, and re-acting every frame would make `toggle` flicker at 60 Hz (and
+ * `append` add a row a frame). CONSUMED first, then refused (DEVX #18): history must not replay a press on
+ * arrival (a joiner moved to the last asked screen, a control re-written, a duplicate leaderboard row); this
+ * family carries no `actionSeenAt` cutoff, so the epoch is checked on its own.
+ * @param {string} type @param {Map<string, number>} acted @param {number} time @param {any} ctx
+ */
+function fireHistoricActs(type, acted, time, ctx) {
+	for (const node of nodes) {
+		if (node.type !== type) continue;
+		const stamp = triggerStampFor(node.id, ctx);
+		if (stamp === null) continue;
+		if (acted.get(node.id) === stamp) continue;
+		acted.set(node.id, stamp);
+		if (historicTrigger(stamp)) continue;
+		fireAct(node, resolveInputs(node, nodes, edges, time, ctx), stamp, time, ctx);
+	}
+}
 /** NODE-01: the core types with a keyed runtime (sound, particle), palette order */
 const PAIR_TICKS = corePairTicks();
 
@@ -7212,10 +7141,24 @@ const RT = {
 	sandboxedWrite,
 	sendToPage,
 	setGameState,
-	showToast,
+	/** Set Look's "nothing looks through that camera" toast (the caller shows it once a session) */
+	toastLookSilent: () =>
+		showToast('Set Look changed a camera look, but nothing is looking through that camera. Turn on "look through it too", or use a Set Active Camera node.'),
 	storeValue,
 	withVariants,
 	writeGameVar,
+	// NODE-01: what the HUD family's `act` / `hudState` reach
+	hudDocKeyFor,
+	hudDocOf,
+	hudElementShown,
+	hudListRows,
+	hudOptionLists,
+	pulseHudElement,
+	pushHudRows,
+	resolveScreen,
+	setHudValue,
+	showHudScreen,
+	visibleScreen,
 	/** the debugger's sandboxed game overlay (48 D1), null when none */
 	get sharedOverlay() {
 		return sharedOverlay;

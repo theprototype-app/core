@@ -57,6 +57,14 @@
  */
 
 /**
+ * NODE-01: what a HUD node says on its element at the throttled HUD publish (`hudState`): the node's resolved
+ * data, its element id, what earlier nodes this pass already said on that element (`prev`), the flow clock
+ * and the tick context. It returns the element's new entry, or undefined to say nothing.
+ * @typedef {{ data: any, element: string, prev: any, time: number, ctx: any }} HudStateLocals
+ * @typedef {(node: any, x: HudStateLocals, rt: import('../flowRuntime.js').FlowRuntimeHelpers) => any} NodeHudState
+ */
+
+/**
  * `out` = the type of the node's unnamed output (`effect` = it drives an Object Selector, the old
  * fallback, now said out loud); `in` = typed named inputs (`_default` = an unnamed target handle);
  * `outHandles` = named outputs whose type is not the node's.
@@ -80,7 +88,7 @@
  * (ai/nodeTypeMatch.js), with whitespace, `_` and `-` already removed from the agent's word: so an alias
  * is written flattened, and it may not be a real type's name (the type would always win).
  * @typedef {{ stamp: boolean, run: (pairs: { node: any, uuid: string, trigger?: number | null }[], time: number, rt: import('../flowRuntime.js').FlowRuntimeHelpers) => void }} NodePairTick
- * @typedef {NodeSpec & { sockets: NodeSockets, card: string, eval?: NodeEval | null, tick?: NodeTick, tickPairs?: NodePairTick, act?: NodeAct, trigger?: any, referenceJs?: true, v?: number, upgrade?: Record<number, (node: any) => any>, aliases?: string[], flags?: NodeFlag[] }} NodeDef
+ * @typedef {NodeSpec & { sockets: NodeSockets, card: string, eval?: NodeEval | null, tick?: NodeTick, tickPairs?: NodePairTick, act?: NodeAct, hudState?: NodeHudState, trigger?: any, referenceJs?: true, v?: number, upgrade?: Record<number, (node: any) => any>, aliases?: string[], flags?: NodeFlag[] }} NodeDef
  * @typedef {{ group: string, nodes: NodeDef[] }} NodeFamily
  */
 
@@ -99,7 +107,7 @@ export const NODE_FLAGS = /** @type {const} */ (['constraintEffect', 'poseFree',
 /** @typedef {(typeof NODE_FLAGS)[number]} NodeFlag */
 
 /** the keys of a definition that are NOT its palette spec */
-export const HALVES = ['sockets', 'card', 'eval', 'tick', 'tickPairs', 'act', 'trigger', 'referenceJs', 'v', 'aliases', 'flags'];
+export const HALVES = ['sockets', 'card', 'eval', 'tick', 'tickPairs', 'act', 'hudState', 'trigger', 'referenceJs', 'v', 'aliases', 'flags'];
 
 /** the socket types a definition may name */
 export const SOCKET_TYPES = [
@@ -279,6 +287,7 @@ export function registryErrors(families) {
 			if ((def.tick || def.tickPairs) && def.sockets?.out !== 'effect') errors.push(`${where}: only an effect output has a tick`);
 			if (def.act !== undefined && (typeof def.act?.run !== 'function' || (def.act.gate !== 'seen' && def.act.gate !== 'historic')))
 				errors.push(`${where}: act needs run (a function) and gate ('seen' or 'historic')`);
+			if (def.hudState !== undefined && typeof def.hudState !== 'function') errors.push(`${where}: hudState is not a function`);
 			if (def.aliases !== undefined && !Array.isArray(def.aliases)) errors.push(`${where}: aliases is not an array`);
 			else
 				for (const alias of def.aliases ?? []) {

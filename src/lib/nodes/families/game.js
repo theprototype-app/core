@@ -252,9 +252,7 @@ export default {
 						} catch {}
 						if (active !== target) {
 							rt.lookSilentToasted = true;
-							rt.showToast(
-								'Set Look changed a camera look, but nothing is looking through that camera. Turn on "look through it too", or use a Set Active Camera node.'
-							);
+							rt.toastLookSilent();
 						}
 					}
 				}

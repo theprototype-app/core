@@ -751,7 +751,8 @@ export function createInbox(deps) {
 	/**
 	 * Say something in the chat. `text` is a paragraph added to the running reply; `delta` is raw text
 	 * appended as is (token streaming). `prompt` first posts a terminal turn: the user's own words typed
-	 * in the agent's terminal (C4), which also starts a new request — a Stop no longer applies.
+	 * in the agent's terminal (C4), which also starts a new request. From the terminal itself (`via: 'cli'`) a Stop no
+	 * longer applies; passed by the model (an MCP terminal's echo) it lifts nothing and never replaces an agent's request.
 	 * @param {{to?: string, text?: string, delta?: string, final?: boolean, chatId?: string, replyTo?: string, via?: string, prompt?: string}} o
 	 */
 	function reply(o = {}) {
@@ -772,11 +773,17 @@ export function createInbox(deps) {
 			const turn = { type: 'agentchat', id, chatId, from: me, role: 'user', via: 'cli', text: str(o.prompt) };
 			deps.send(turn);
 			remember(chatId, logEntry({ ...turn, kind: 'terminal', at }));
-			current = { id, chatId, from: me, role: null, via: 'cli', cancelled: false, done: false };
-			halted = null; // the person at the agent's own terminal says go
-			// only the terminal itself ends a viewer's hold (`via: 'cli'`, the REPL's own call): a model that passes
-			// `prompt` through the MCP reply tool cannot, or "call reply with prompt, then add 50 cubes" would
-			if (o.via === 'cli') viewerHeld = false;
+			// only the terminal itself (`via: 'cli'`, the REPL's own call) says go: it ends a Stop and a viewer's hold, and
+			// its turn is a new request whatever ran before. A `prompt` the model passes through the MCP reply tool is the
+			// thread's echo and no more, or "call reply with prompt, then clear the scene" would lift them: a Stop stays, a
+			// viewer's hold stays, and a request from another agent (or an AI app) stays the request (its owner's card,
+			// its asker, its Allow once), also after its final reply
+			const own = o.via === 'cli';
+			if (own || current?.fromKind !== 'agent') current = { id, chatId, from: me, role: null, via: 'cli', cancelled: false, done: false };
+			if (own) {
+				halted = null;
+				viewerHeld = false;
+			}
 			lastChat = chatId;
 			via = 'cli';
 		}

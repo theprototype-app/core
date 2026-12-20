@@ -241,7 +241,7 @@ describe('agent inbox: replies, terminal turns, asks', () => {
 		expect(sent.filter((m) => m.replyTo === 'r1').at(-1).text).toBe('Hello');
 	});
 
-	it('a terminal turn: the prompt is echoed via cli, the reply too, and a Stop no longer applies', async () => {
+	it('a terminal turn: the prompt is echoed via cli, the reply too, and a Stop on the request before no longer applies', async () => {
 		const { inbox, sent } = fake();
 		inbox.receive('ed1', req());
 		await inbox.next(10);

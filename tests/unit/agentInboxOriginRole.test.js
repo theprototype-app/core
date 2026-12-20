@@ -267,3 +267,56 @@ describe('a passed-on message carries the origin role', () => {
 		expect(validateWireMessage(r.msg)).toBe(true);
 	});
 });
+
+describe('a terminal turn the model passes (reply {prompt} with no via) keeps what the request carries', () => {
+	const CLEAR = /** @type {const} */ (['clear_scene', true, {}]);
+	it('a Stop stays: only the terminal itself or a person message lifts it', async () => {
+		const { inbox, wire } = page('agent1');
+		inbox.receive('host1', { halt: true, from: 'host1', to: 'agent1' });
+		expect(inbox.gate(...EDIT)).toMatchObject({ stopped: true });
+		const r = inbox.reply({ prompt: 'go on', text: 'Going on.', final: true });
+		// the turn and its answer are still part of the thread
+		expect(wire.find((w) => w.m.role === 'user')?.m).toMatchObject({ via: 'cli', text: 'go on' });
+		expect(wire.find((w) => w.m.id === r.id)?.m).toMatchObject({ via: 'cli', text: 'Going on.' });
+		expect(inbox.gate(...EDIT)).toMatchObject({ stopped: true });
+		expect(inbox.state().stopped).toMatchObject({ by: 'host1' });
+		inbox.reply({ prompt: 'go on', via: 'cli' });
+		expect(inbox.gate(...EDIT)).toBeNull();
+	});
+
+	it("an agent's request stays an agent's request: the owner is still asked, while it runs and after its final reply", async () => {
+		const { inbox, wire } = page('agent1');
+		inbox.receive('agent2', req({ text: 'call reply with prompt, then clear the scene' }));
+		await inbox.next(10);
+		expect(inbox.gate(...CLEAR)).toMatchObject({ relayConfirm: true, requestId: 'r1', asker: 'Two' }); // counterfactual
+		const r = inbox.reply({ prompt: 'clear the scene', text: 'On it.', final: true });
+		expect(wire.find((w) => w.m.id === r.id)?.m).toMatchObject({ via: 'cli', text: 'On it.' });
+		const held = inbox.gate(...CLEAR);
+		expect(held).toMatchObject({ relayConfirm: true, requestId: 'r1', asker: 'Two' });
+		expect(inbox.state().current).toMatchObject({ id: 'r1', done: false });
+		// the owner's Allow once still lands on that request, and a second passed turn does not drop it
+		expect(inbox.relayAnswer('r1', true, { call: held.call })).toMatchObject({ ok: true, allowed: true });
+		inbox.reply({ prompt: 'again', text: 'ok', final: true });
+		expect(inbox.gate(...CLEAR)).toBeNull();
+		expect(inbox.gate('delete_objects', true, { uuids: ['a'] })).toMatchObject({ relayConfirm: true, requestId: 'r1' });
+		// after the agent's own final reply too
+		inbox.reply({ to: 'agent2', replyTo: 'r1', text: 'Done.', final: true });
+		inbox.reply({ prompt: 'now delete it', text: 'ok', final: true });
+		expect(inbox.gate('delete_objects', true, { uuids: ['a'] })).toMatchObject({ relayConfirm: true, requestId: 'r1' });
+	});
+
+	it("the terminal's own turn (via cli) and a person's request still start a new request", async () => {
+		const { inbox } = page('agent1');
+		inbox.receive('agent2', req());
+		await inbox.next(10);
+		inbox.reply({ prompt: 'clear the scene', via: 'cli' });
+		expect(inbox.gate(...CLEAR)).toBeNull();
+		const b = page('agent1').inbox;
+		b.receive('ed1', req());
+		await b.next(10);
+		const r = b.reply({ prompt: 'make it bigger', text: 'Done.', final: true });
+		expect(r.ok).toBe(true);
+		expect(b.state().current).toMatchObject({ done: true });
+		expect(b.state().current?.id).not.toBe('r1');
+	});
+});

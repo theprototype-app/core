@@ -61,7 +61,7 @@ export async function npcTool(name, args, opts) {
 		if (typeof action.apply !== 'function')
 			return {
 				error:
-					'The Navigation module on this device is too old for game_setup {npc} — update it (Modules ▸ User).'
+					'The Navigation module on this device is too old for game_setup {npc}: update it (Modules ▸ User).'
 			};
 		/** @type {Record<string, any>} */
 		const spec = {};

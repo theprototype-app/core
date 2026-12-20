@@ -31,7 +31,7 @@ describe('busy marker rules (plan 90 A2)', () => {
 	});
 	it('a remote marker refuses our agents too', () => {
 		const t = createBusyTable();
-		applyPeerRows(t, 'peerX', [['u1', 'Blender bot', '', 0.4, '', '']]);
+		applyPeerRows(t, 'peerX', [['u1', 'Blender bot', '', 0.4, '', '', '']]);
 		const r = markBusy(t, 'u1', { by: 'A' }, ctx());
 		expect(r.ok).toBe(false);
 		expect(workingMarker(t, 'u1')?.peer).toBe('peerX');
@@ -60,13 +60,13 @@ describe('busy marker rules (plan 90 A2)', () => {
 	});
 	it("a peer's set replaces only that peer's rows; bad rows dropped; capped", () => {
 		const t = createBusyTable();
-		applyPeerRows(t, 'p1', [['u1', 'A', '', -1, '', '']]);
-		applyPeerRows(t, 'p2', [['u2', 'B', '', 0.5, '', ''], ['scene', 'B', '', 0, '', ''], ['u3', 'B', '', 'x', '', ''], { u: 1 }]);
+		applyPeerRows(t, 'p1', [['u1', 'A', '', -1, '', '', '']]);
+		applyPeerRows(t, 'p2', [['u2', 'B', '', 0.5, '', '', ''], ['scene', 'B', '', 0, '', '', ''], ['u3', 'B', '', 'x', '', '', ''], { u: 1 }]);
 		expect([...t.remote.get('p2')?.keys() ?? []]).toEqual(['u2']);
 		applyPeerRows(t, 'p2', []);
 		expect(t.remote.has('p2')).toBe(false);
 		expect(t.remote.has('p1')).toBe(true);
-		const many = Array.from({ length: ROWS_PER_PEER + 5 }, (_, i) => ['x' + i, 'A', '', -1, '', '']);
+		const many = Array.from({ length: ROWS_PER_PEER + 5 }, (_, i) => ['x' + i, 'A', '', -1, '', '', '']);
 		applyPeerRows(t, 'p3', many);
 		expect(t.remote.get('p3')?.size).toBe(ROWS_PER_PEER);
 		expect(forgetPeer(t, 'p1')).toEqual(['u1']);
@@ -76,7 +76,7 @@ describe('busy marker rules (plan 90 A2)', () => {
 		const t = createBusyTable();
 		markBusy(t, 'u1', { by: 'A', progress: 7, label: 'x' }, ctx());
 		const rows = wireRows(t);
-		expect(rows).toEqual([['u1', 'A', 'x', 1, '', '']]);
+		expect(rows).toEqual([['u1', 'A', 'x', 1, '', '', '']]);
 		const t2 = createBusyTable();
 		applyPeerRows(t2, 'p', rows);
 		expect(t2.remote.get('p')?.get('u1')?.progress).toBe(1);

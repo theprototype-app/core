@@ -174,9 +174,11 @@ export function sweepMarkers(t, now) {
 	return [...timedOut, ...gone];
 }
 
-/** our set as the wire carries it: [uuid, by, label, progress (-1 = none), status, failed] @param {BusyTable} t */
+/** our set as the wire carries it: [uuid, by, label, progress (-1 = none), status, failed, taskId ('' = none)].
+ * The task id lets the DELEGATOR's tab offer Retry (only that tab holds the task's text); it grants nothing.
+ * @param {BusyTable} t */
 export function wireRows(t) {
-	return [...t.mine.values()].slice(0, ROWS_PER_PEER).map((m) => [m.uuid, m.by, m.label, m.progress ?? -1, m.status, m.failed]);
+	return [...t.mine.values()].slice(0, ROWS_PER_PEER).map((m) => [m.uuid, m.by, m.label, m.progress ?? -1, m.status, m.failed, m.taskId ?? '']);
 }
 
 /** a peer's `busy` rows, checked: wrong shapes are dropped, text cleaned again, at most ROWS_PER_PEER @param {unknown} rows */
@@ -185,11 +187,12 @@ export function acceptRows(rows) {
 	/** @type {Map<string, Marker>} */
 	const out = new Map();
 	for (const r of rows.slice(0, ROWS_PER_PEER)) {
-		if (!Array.isArray(r) || r.length !== 6) continue;
-		const [u, by, label, p, status, failed] = r;
+		if (!Array.isArray(r) || r.length !== 7) continue;
+		const [u, by, label, p, status, failed, task] = r;
+		if (typeof task !== 'string' || task.length > 64) continue;
 		if (typeof u !== 'string' || !u || u.length > 64 || u.includes(':') || u === 'scene') continue;
 		if (typeof by !== 'string' || typeof label !== 'string' || typeof status !== 'string' || typeof failed !== 'string' || typeof p !== 'number') continue;
-		out.set(u, { uuid: u, by: cleanLine(by, 64) || 'An agent', label: cleanLine(label), progress: p < 0 ? null : cleanProgress(p), status: cleanLine(status), failed: cleanLine(failed), at: 0, touched: 0, progressAt: 0 });
+		out.set(u, { uuid: u, by: cleanLine(by, 64) || 'An agent', label: cleanLine(label), progress: p < 0 ? null : cleanProgress(p), status: cleanLine(status), failed: cleanLine(failed), at: 0, touched: 0, progressAt: 0, ...(task ? { taskId: task } : {}) });
 	}
 	return out;
 }

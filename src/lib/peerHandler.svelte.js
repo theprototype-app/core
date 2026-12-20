@@ -99,7 +99,8 @@ import { applyLockRequest, applyUnlock, applyLockDenied, applyRemoteLock, applyL
 import { applyLockMode, lockModeMessage, registerLockModeHooks, claimForEdit } from '$lib/lockMode'; // 80a K15
 import { applySceneFilesScope, sceneFilesScopeMessage, startSceneFilesScope, sceneFilesScope } from '$lib/sceneFilesScope';
 import { touchAgentLock } from '$lib/agentLocks.js'; // 113-consent row 6
-import { myLockRows, touchMyLock, noteHeard, nameOf } from '$lib/lockHeld'; // 80a K3 / K6 (+ nameOf: 108 M3's old-peer toast)
+import { myLockRows, touchMyLock, noteHeard, nameOf } from '$lib/lockHeld';
+import { applyBusy, sendBusyTo, busyPeerGone } from '$lib/busyMarkers.js'; // plan 90 A2 // 80a K3 / K6 (+ nameOf: 108 M3's old-peer toast)
 import { isLoftObject } from '$lib/vector/vectorGate.js'; // 108 M3 (a boot leaf)
 import { gatedUuid, gatedUuids, addressedUuids, namedUuids } from '$lib/lockTrust';
 import { applyDrawLive, applyDrawEnd } from '$lib/drawMode';
@@ -1479,6 +1480,9 @@ const APPLY = {
 		const from = conn.peer;
 		agentPanelsLazy((m) => m.applyAgentPanelMessage(from, data));
 		if (isAgentSession()) agentPanelsLazy((m) => m.receivePanelMessage(from, data));
+	},
+	busy(self, conn, data, dispatch) {
+		applyBusy(conn.peer, data); // plan 90 A2: that page's own markers (or a Cancel of one of ours)
 	},
 	vrhands(self, conn, data, dispatch) {
 		peerHands.update((map) => ({
@@ -2976,6 +2980,7 @@ export class PeerConnection {
 		if (!(hostsPrivate && HELD_WHILE_PRIVATE.has('agentlog'))) sendAgentLogTo(conn);
 		sendAgentChatBacklogTo(conn); // 56 C1: the agent chats so far
 		sendConnectorMutesTo(conn); // 113-final Q6b: whose connector lines the host hid
+		sendBusyTo(conn); // plan 90 A2: our busy markers (a late joiner sees them)
 		// 56 C13: a HOST hands every guest its session volume (rows + thumbnails, no bytes)
 		if (!get(sessionHost)) sessionVolumesNow().then((m) => m.volumePeerOpened(peerId, conn)).catch(() => {});
 		// 67: an agent page hands a (re)connected person their panels back, and its declared tools
@@ -3772,6 +3777,7 @@ export class PeerConnection {
 		this.openedPeers.delete(peerId);
 		this.dropFastPeer(peerId); // 60 Q2
 		dropPeerLockState(peerId); // 80a K6: its parked edits and heal pacing
+		busyPeerGone(peerId); // plan 90 A8: its busy markers stay here as failed: the agent left
 		this.cameBack.delete(peerId);
 		this.hostReturned.delete(peerId);
 		this.sawReturn.delete(peerId);

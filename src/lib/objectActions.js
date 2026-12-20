@@ -45,6 +45,7 @@ import {
 } from '../stores/appStore';
 import { canEditObject, warnViewerReadOnly, draftUuids, clearInboundDraftFlags } from './objectPermissions';
 import { lockMessage, dropMyLocks, heldByOther, lockedView as lockedViewStore } from './lockHeld'; // 80a K3 / K4
+import { busyAsk, allowEditAnyway, BUSY_WORDS } from './busyMarkers.js'; // plan 90 A2
 import { lockOnEdit, editLocksToDrop } from './lockMode'; // 80a K15
 import { isAgentPinned } from './agentLocks.js'; // 113-consent row 6
 import { stripEditOverlays, isEditOverlay } from './editOverlays';
@@ -410,6 +411,15 @@ export function selectObject(uuid, openProperties = false, additive = false) {
 	/** @type {any} */
 	const controls = get(TControls);
 	const isLockedByPeer = heldByOther(uuid);
+
+	// plan 90 A2: an agent is building it (a soft hold): the person is asked first, and Edit anyway lets them in
+	const busy = isLockedByPeer ? null : busyAsk(uuid);
+	if (busy) {
+		showConfirm({ title: busy.who + ' (agent)', message: busy.text, confirmLabel: BUSY_WORDS.editAnyway, cancelLabel: BUSY_WORDS.leaveIt }).then((ok) => {
+			if (ok) (allowEditAnyway(uuid), selectObject(uuid, openProperties, additive));
+		});
+		return;
+	}
 
 	if (additive) {
 		if (isLockedByPeer) return; // locked objects can't join a set

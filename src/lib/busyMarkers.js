@@ -1,0 +1,317 @@
+// Plan 90 A2 / A8 / A9 / A10: THE BUSY MARKER in this tab. The rules are busyMarkersCore.js (pure); this wires them:
+// the `busy` message (our whole set, sent on change and to each new link; a peer's set is believed for ITS rows only,
+// by the connection it came on), the clock (timeouts), the end paths (clear, task final, the agent leaving, Cancel),
+// the look (busyMarkerLook.js) and the screen-reader line.
+//
+// A marker changes no scene data: it is never saved, sent as scene content or undone (golden rule 2: the look lives at
+// the scene root). Behind the flag ai-together-3 (busy-off when it is off): nothing is drawn, sent or accepted.
+import { writable, get } from 'svelte/store';
+import { peers } from '../stores/appStore';
+import { objectsGroup } from '../stores/sceneStore';
+import { holderNow, nameOf } from './lockHeld';
+import { isAgentPinned, remoteAgentOf } from './agentLocks.js';
+import { isAgentSession, isAgentPeer } from './inviteStore';
+import { together3On } from './ai/together3.js';
+import { announce } from './a11y/announce.js';
+import {
+	createBusyTable,
+	markBusy,
+	endMarkers,
+	sweepMarkers,
+	wireRows,
+	applyPeerRows,
+	forgetPeer,
+	workingMarker,
+	anyMarker,
+	markersOf,
+	srAnnouncement,
+	cleanLine,
+	REASON,
+	BUSY_WORDS
+} from './busyMarkersCore.js';
+import { drawBusyMarkers } from './busyMarkerLook.js';
+
+export { BUSY_WORDS, REASON };
+
+const table = createBusyTable();
+/** markers of peers that LEFT, kept locally as failed ("the agent left the session") until someone dismisses them
+ * @type {Map<string, import('./busyMarkersCore.js').Marker>} */
+const leftovers = new Map();
+/** bumps on every change, for the object menu and the look @type {import('svelte/store').Writable<number>} */
+export const busyRevision = writable(0);
+
+const now = () => Date.now();
+/** @param {string} uuid */
+const objectOf = (uuid) => get(objectsGroup)?.getObjectByProperty?.('uuid', uuid) ?? null;
+/** @param {string} uuid */
+export const objectName = (uuid) => String(objectOf(uuid)?.name || 'object');
+
+/** is a PERSON's lock on `uuid` (an agent's lock or an agent page's selection is not a person's) @param {string} uuid */
+function personHolds(uuid) {
+	const h = holderNow(uuid);
+	if (!h) return false;
+	const self = get(peers)?.peer?.id;
+	if (h === self) return !isAgentSession() && !isAgentPinned(uuid);
+	return !isAgentPeer(h) && !remoteAgentOf(h, uuid);
+}
+
+// ---------------------------------------------------------------------------------------------- sending
+
+/** @type {ReturnType<typeof setTimeout> | null} */
+let sendTimer = null;
+let lastSent = '';
+/** our set, as one message */
+export const busyMessage = () => ({ type: 'busy', rows: wireRows(table) });
+
+/** send our set soon (several changes in one tick go as one message; unchanged sets are not re-sent) */
+function sendSoon() {
+	if (sendTimer) return;
+	sendTimer = setTimeout(() => {
+		sendTimer = null;
+		const msg = busyMessage();
+		const sig = JSON.stringify(msg.rows);
+		if (sig === lastSent) return;
+		lastSent = sig;
+		try {
+			get(peers)?.send?.(msg);
+		} catch {}
+	}, 50);
+}
+
+/** a link opened: hand that peer our set (nothing when we have none) @param {any} conn */
+export function sendBusyTo(conn) {
+	if (!together3On() || !table.mine.size) return;
+	try {
+		conn.send(busyMessage());
+	} catch {}
+}
+
+function changed() {
+	for (const u of editAnyway) if (!workingMarker(table, u)) editAnyway.delete(u);
+	busyRevision.update((n) => n + 1);
+	draw();
+	armClock();
+}
+
+// ---------------------------------------------------------------------------------------------- the clock
+
+/** @type {ReturnType<typeof setInterval> | null} */
+let clock = null;
+function armClock() {
+	if (table.mine.size && !clock) clock = setInterval(tick, 15000);
+	else if (!table.mine.size && clock) (clearInterval(clock), (clock = null));
+}
+function tick() {
+	if (sweepMarkers(table, now()).length) (sendSoon(), changed());
+}
+
+// ---------------------------------------------------------------------------------------------- our own markers
+
+/**
+ * Mark (or update) `uuid` as being worked on by agent `by`. '' = done; else the refusal.
+ * @param {string} uuid @param {{by: string, label?: unknown, progress?: unknown, status?: unknown, taskId?: string}} what
+ */
+export function markBusyNow(uuid, what) {
+	if (!together3On()) return 'busy markers are not available in this app yet: leave busy out';
+	if (!objectOf(uuid)) return 'no object ' + uuid;
+	const r = markBusy(table, uuid, what, { now: now(), objName: objectName(uuid), personHolds: personHolds(uuid) });
+	if (!r.ok) return r.error;
+	leftovers.delete(uuid);
+	sendSoon();
+	changed();
+	return '';
+}
+
+/** our agent `by` ends its markers (uuids null = all of its): done, or failed with a reason @param {string[] | null} uuids @param {string} by @param {string} [reason] */
+export function endBusyNow(uuids, by, reason) {
+	const name = cleanLine(by, 64) || 'The assistant';
+	const out = endMarkers(table, (m) => m.by === name && (!uuids || uuids.includes(m.uuid)) && (!reason || !m.failed), { reason, now: now() });
+	if (out.length) (sendSoon(), changed());
+	return out;
+}
+
+/** a task ended on THIS page (the agent's final reply): its markers go, unless the agent already set failed @param {string} taskId */
+export function endBusyOfTask(taskId) {
+	if (!taskId) return;
+	const out = endMarkers(table, (m) => m.taskId === taskId && !m.failed, { now: now() });
+	if (out.length) (sendSoon(), changed());
+}
+
+/** this tab's agent `by` went away (disconnect): its working markers fail as "the agent left the session" @param {string} by */
+export function agentGone(by) {
+	endBusyNow(null, by, REASON.left);
+}
+
+/** our working markers held by `by` @param {string} by */
+export const busyOf = (by) => markersOf(table, cleanLine(by, 64) || 'The assistant').map((m) => m.uuid);
+
+// ---------------------------------------------------------------------------------------------- what others may do
+
+/** the working marker on `uuid` that blocks agent `by`, as the refusal text; '' = free. With no `by` (the shared AI
+ * edit gate, lockNote.lockSkip) only ANOTHER page's marker blocks @param {string} uuid @param {string} [by] */
+export function busyRefusal(uuid, by) {
+	const w = together3On() ? workingMarker(table, uuid) : null;
+	if (!w) return '';
+	if (w.peer === '' && (by === undefined || w.m.by === (cleanLine(by, 64) || 'The assistant'))) return '';
+	return BUSY_WORDS.refusedAgent(objectName(uuid), w.m.by);
+}
+
+/** objects this person chose "Edit anyway" on (until that marker ends) @type {Set<string>} */
+const editAnyway = new Set();
+/** the person pressed Edit anyway on `uuid` @param {string} uuid */
+export const allowEditAnyway = (uuid) => void editAnyway.add(uuid);
+
+/** the working marker a PERSON is asked about before editing `uuid` (null = none, or already answered) @param {string} uuid */
+export function busyAsk(uuid) {
+	if (isAgentSession() || editAnyway.has(uuid)) return null;
+	const w = together3On() ? workingMarker(table, uuid) : null;
+	return w ? { who: w.m.by, text: BUSY_WORDS.editAsk(w.m.by, objectName(uuid)) } : null;
+}
+
+/** every marker to show: [uuid, marker, owner peer ('' = ours, '~' = left)] */
+export function shownMarkers() {
+	/** @type {[string, import('./busyMarkersCore.js').Marker, string][]} */
+	const out = [];
+	if (!together3On()) return out;
+	for (const [u, m] of table.mine) out.push([u, m, '']);
+	for (const [p, set] of table.remote) for (const [u, m] of set) out.push([u, m, p]);
+	for (const [u, m] of leftovers) if (!out.some((o) => o[0] === u)) out.push([u, m, '~']);
+	return out;
+}
+
+/** the marker the object menu shows for `uuid`, with its owner ('' ours, '~' left, else a peer id) @param {string} uuid */
+export function markerFor(uuid) {
+	const a = anyMarker(table, uuid);
+	if (a) return a;
+	const l = leftovers.get(uuid);
+	return l ? { peer: '~', m: l } : null;
+}
+
+/**
+ * A person's Cancel (working) or Keep block-out (failed) on `uuid`. Ours end at once; a peer's goes from our view at
+ * once and the owner is asked to end it (a courtesy: the marker never waits for the agent to agree).
+ * @param {string} uuid
+ */
+export function dismissBusy(uuid) {
+	const a = markerFor(uuid);
+	if (!a) return;
+	if (a.peer === '~') leftovers.delete(uuid);
+	else if (a.peer === '') {
+		if (a.m.failed) table.mine.delete(uuid);
+		else endMarkers(table, (m) => m.uuid === uuid, { reason: REASON.cancelled, now: now() });
+		sendSoon();
+	} else {
+		table.remote.get(a.peer)?.delete(uuid);
+		try {
+			get(peers)?.connections?.[a.peer]?.send?.({ type: 'busy', cancel: uuid });
+		} catch {}
+	}
+	changed();
+}
+
+// ---------------------------------------------------------------------------------------------- the AI's call
+
+/** who a marker is from: on an agent's own page, the page's roster name; in a person's tab, the agent's name @param {string} by */
+const markerBy = (by) => (isAgentSession() ? nameOf(get(peers)?.peer?.id ?? '') || 'AI agent' : by);
+
+/**
+ * update_objects {updates: [{uuid}], busy: {label?, progress?, status?, failed?} | false}. Free: an agent marks and ends
+ * only ITS OWN markers. The rows' other edits apply first, as with lock. busy: false (no rows = all of its markers) ends
+ * them as done; busy {failed: reason} ends them as failed.
+ * @param {any} args @param {string} by @param {(rows: any[]) => Promise<any>} applyRows
+ */
+export async function busyObjectsTool(args, by, applyRows) {
+	const who = markerBy(by);
+	const b = args?.busy;
+	if (b !== false && (b === null || typeof b !== 'object' || Array.isArray(b))) return { error: 'busy: {label, progress (0..1), status} to mark the rows\' objects, {failed: "why"} when the work failed, or false when done' };
+	if (!together3On()) return { error: 'busy markers are not available in this app yet: leave busy out', refused: true };
+	const rows = (Array.isArray(args?.updates) ? args.updates : []).filter((/** @type {any} */ r) => r && typeof r === 'object');
+	const edits = rows.filter((/** @type {any} */ r) => Object.keys(r).some((k) => k !== 'uuid'));
+	const edited = edits.length ? await applyRows(edits) : {};
+	const uuids = [...new Set(rows.map((/** @type {any} */ r) => r.uuid).filter((/** @type {any} */ u) => typeof u === 'string' && u))];
+	if (b === false) return { ...edited, cleared: endBusyNow(uuids.length ? uuids : null, who), busy: busyOf(who) };
+	if (typeof b.failed === 'string' || b.failed === true) {
+		const failed = endBusyNow(uuids.length ? uuids : null, who, typeof b.failed === 'string' && b.failed.trim() ? b.failed : REASON.cancelled);
+		return { ...edited, failed, busy: busyOf(who) };
+	}
+	if (!uuids.length) return { ...edited, error: 'updates: [{uuid}] rows naming the objects you are working on' };
+	/** @type {string[]} */
+	const marked = [];
+	/** @type {string[]} */
+	const skipped = [];
+	for (const u of uuids) {
+		const no = markBusyNow(u, { by: who, label: b.label, progress: b.progress, status: b.status });
+		if (no) skipped.push(u + ': ' + no);
+		else marked.push(u);
+	}
+	return {
+		...edited,
+		marked,
+		...(skipped.length ? { busySkipped: skipped } : {}),
+		busy: busyOf(who),
+		note: 'everyone sees these as being built by you; other agents are refused, a person is asked before editing. Send progress or status at least every 10 minutes or the marker ends as timed out; busy: false when done, busy: {failed: "why"} when it failed'
+	};
+}
+
+// ---------------------------------------------------------------------------------------------- receiving
+
+/**
+ * A `busy` message on the link from `from`. rows = that peer's whole set (its rows only); cancel = a person there asks
+ * us to end OUR marker on that object (the registry's role floor has already refused a viewer's).
+ * @param {string} from @param {any} data
+ */
+export function applyBusy(from, data) {
+	if (!together3On() || !from) return;
+	if (typeof data?.cancel === 'string') {
+		const m = table.mine.get(data.cancel);
+		if (!m) return;
+		if (m.failed) table.mine.delete(data.cancel);
+		else endMarkers(table, (x) => x.uuid === data.cancel, { reason: REASON.cancelled, now: now() });
+		sendSoon();
+		changed();
+		return;
+	}
+	if (applyPeerRows(table, from, data?.rows)) {
+		for (const u of table.remote.get(from)?.keys() ?? []) leftovers.delete(u);
+		changed();
+	}
+}
+
+/** a peer left for good: its working markers stay here as "failed: the agent left the session" @param {string} peerId */
+export function busyPeerGone(peerId) {
+	const had = table.remote.get(peerId);
+	forgetPeer(table, peerId);
+	if (!had?.size) return;
+	for (const [u, m] of had) leftovers.set(u, { ...m, failed: m.failed || BUSY_WORDS.reasons.left, touched: now() });
+	changed();
+}
+
+// ---------------------------------------------------------------------------------------------- look + screen reader
+
+/** @type {Map<string, {text: string, at: number, step: number}>} */
+const said = new Map();
+let lastSaid = '';
+
+function draw() {
+	const shown = shownMarkers();
+	try {
+		drawBusyMarkers(shown.map(([u, m]) => ({ uuid: u, marker: m, name: objectName(u) })));
+	} catch {}
+	speak(shown);
+}
+
+/** @param {[string, import('./busyMarkersCore.js').Marker, string][]} shown */
+function speak(shown) {
+	const t = now();
+	for (const k of [...said.keys()]) if (!shown.some(([u]) => u === k)) said.delete(k);
+	for (const [u, m] of shown) {
+		const a = srAnnouncement(m, objectName(u), said.get(u), t);
+		if (!a) continue;
+		said.set(u, a);
+		lastSaid = a.text;
+		announce(a.text); // the app's one polite live region (LiveRegions.svelte)
+	}
+}
+
+/** tests: the table and the spoken line @returns {any} */
+export const busyDebug = () => ({ mine: wireRows(table), remote: [...table.remote].map(([p, s]) => [p, [...s.keys()]]), left: [...leftovers.keys()], said: lastSaid });

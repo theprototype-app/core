@@ -233,6 +233,8 @@ export const WIRE = Object.freeze({
 	connectormute: { agent: 'mute' },
 	agentchat: { agent: 'chat' },
 	agentpanel: { agent: 'panel' },
+	// plan 90 A2: a page's whole busy-marker set (its own rows only), or a person's Cancel to the marker's owner
+	busy: { room: true, rate: 'edit' },
 	vrhands: { sender: 'peerId', stream: true, pose: true },
 	// read by the link layer before the dispatcher (the protocol gate, the rejoin proof)
 	refuse: { layer: 'link', budgetExempt: true },

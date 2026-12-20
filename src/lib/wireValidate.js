@@ -797,6 +797,8 @@ export const VALIDATORS = {
 		(d.entry !== undefined || d.entries !== undefined),
 	agentundo: (d) => typeof d.id === 'string' && d.id.length <= 64,
 	agentview: (d) => isVec3(d.pos) && isFiniteArray(d.quat, 4),
+	// plan 90 A2: rows are re-checked one by one in busyMarkersCore.acceptRows; a cancel names one object
+	busy: (d) => (Array.isArray(d.rows) && d.rows.length <= 32 && d.cancel === undefined) || (d.rows === undefined && typeof d.cancel === 'string' && d.cancel.length > 0 && d.cancel.length <= 64),
 	// 56 C1: the agent chat — one type, fields discriminate (agentChatCore.kindOf has the full rules):
 	// a backlog array, or short string ids and text; status names one of three states
 	agentchat: (d) =>

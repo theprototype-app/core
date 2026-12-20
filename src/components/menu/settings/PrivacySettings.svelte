@@ -1,6 +1,6 @@
 <script module>
 	/** 48 O1: what the settings search matches beyond the row names */
-	export const keywords = ['privacy', 'error reports', 'crash reports', 'telemetry', 'anonymous', 'opt out', 'diagnostics', 'bug', 'usage counts', 'analytics', 'do not track', 'hide my ip', 'ip address', 'relay', 'turn', 'scene panels', 'panels you allowed', 'revoke'];
+	export const keywords = ['privacy', 'error reports', 'crash reports', 'telemetry', 'anonymous', 'opt out', 'diagnostics', 'bug', 'usage counts', 'analytics', 'do not track', 'hide my ip', 'ip address', 'relay', 'turn'];
 </script>
 
 <script>

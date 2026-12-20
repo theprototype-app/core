@@ -393,6 +393,8 @@ const EASES = {
 	stepped: () => 0
 };
 const sameT = (/** @type {number} */ a, /** @type {number} */ b) => Math.abs(a - b) < 0.5 / FPS;
+/** an ease name of the table's own (never an inherited name like toString) @param {any} e */
+const easeOk = (e) => typeof e === 'string' && Object.hasOwn(EASES, e);
 
 /** @typedef {{rot: Record<string, number[]>, hips: number[] | null}} PoseState */
 /** @typedef {{t: number, specs: Map<string, JointSpec>, ease: string}} MotionKey */
@@ -418,7 +420,7 @@ export function checkMotionKeys(keys, map, mapped) {
 			return;
 		}
 		const ease = k.ease === undefined ? 'smooth' : String(k.ease);
-		if (!EASES[ease]) errors.push(at + ': ease is ' + Object.keys(EASES).join(', '));
+		if (!easeOk(ease)) errors.push(at + ': ease is ' + Object.keys(EASES).join(', '));
 		if (out.some((o) => sameT(o.t, t))) errors.push(at + ': two keys at ' + t + ' s');
 		const empty = k.joints === undefined || (k.joints && typeof k.joints === 'object' && !Array.isArray(k.joints) && !Object.keys(k.joints).length);
 		if (empty) {
@@ -440,6 +442,9 @@ export function checkMotionKeys(keys, map, mapped) {
 export function motionOfClip(tp) {
 	const pv = tp?.provenance;
 	if (!tp?.humanoid || pv?.tool !== MOTION_TOOL || !Array.isArray(pv.keys)) return null;
+	// a clip file can come from anyone: only key times this action could have written (a crafted list = not ours)
+	if (pv.keys.length < 1 || pv.keys.length > MAX_KEYS || !pv.keys.every((t) => typeof t === 'number' && Number.isFinite(t) && t >= 0 && t <= MAX_SECONDS)) return null;
+	if (tp.tracks.some((tr) => tr.times.length > MAX_SECONDS * FPS + MAX_KEYS + 2)) return null;
 	const eases = Array.isArray(pv.eases) ? pv.eases : [];
 	return pv.keys.map((t0, i) => {
 		const t = Number(t0);
@@ -454,7 +459,7 @@ export function motionOfClip(tp) {
 				else if (bone === 'hips') state.hips = Array.from(tr.values.slice(j * 3, j * 3 + 3));
 			}
 		}
-		return { t, ease: EASES[eases[i]] ? String(eases[i]) : 'smooth', state };
+		return { t, ease: easeOk(eases[i]) ? String(eases[i]) : 'smooth', state };
 	});
 }
 
@@ -463,13 +468,14 @@ export function motionOfClip(tp) {
  * the time of an earlier key changes that key's named joints, a key at a new time starts from the key before it. Pure.
  * @param {ReturnType<typeof restOf>} rest @param {MotionKey[]} keys
  * @param {{name?: string, prev?: ReturnType<typeof motionOfClip>, loop?: boolean, date?: string}} [opts]
- * @returns {{tp: import('./format.js').TpClip, keys: {t: number, ease: string, joints: {joint: string, points: string}[]}[], posed: string[], duration: number}}
+ * @returns {{tp: import('./format.js').TpClip, keys: {t: number, ease: string, joints: {joint: string, points: string}[]}[], posed: string[], duration: number} | {error: string}}
  */
 export function buildMotionClip(rest, keys, opts = {}) {
 	const { pos, basis, bones } = rest;
 	const Bi = basis.clone().invert();
 	const prev = opts.prev ?? [];
 	const times = [...new Set([...prev.map((p) => p.t), ...keys.map((k) => k.t)])].sort((a, b) => a - b).filter((t, i, a) => i === 0 || !sameT(t, a[i - 1]));
+	if (times.length > MAX_KEYS) return { error: 'a motion holds at most ' + MAX_KEYS + ' keys: this call would make ' + times.length + ' (reset: true starts again)' };
 	/** @type {{t: number, ease: string, local: Map<string, THREE.Quaternion>, hips: THREE.Vector3 | null}[]} */
 	const states = [];
 	/** @type {{t: number, ease: string, joints: {joint: string, points: string}[]}[]} */

@@ -177,6 +177,7 @@ export async function animateCharacter(spec) {
 		if (!prev) return { error: '"' + name + '" on ' + label(root) + ' is not a motion made by this action (a pose or a clip file): name the motion something else (clip), or reset: true to replace it' };
 	}
 	const built = buildMotionClip(rest, check.keys, { name, prev, loop: spec.loop !== false });
+	if ('error' in built) return { error: 'nothing was written: ' + built.error };
 	const saved = await saveClip(built.tp, (root.name ? root.name + ' - ' : '') + name);
 	if (!saved) return { error: 'the motion could not be written to the Explorer' };
 	const refs = clipRefsOf(root).filter((r) => r.name !== name);

@@ -175,8 +175,30 @@ describe('card motion clip: a character motion by joint name', () => {
 		expect(checkMotionKeys([{ t: 0, ease: 'wobbly' }], t.map, bones).errors[0]).toMatch(/ease/);
 		expect(checkMotionKeys([{ t: 0 }, { t: 0.001 }], t.map, bones).errors[0]).toMatch(/two keys/);
 		expect(checkMotionKeys(Array.from({ length: 41 }, (_, i) => ({ t: i * 0.1 })), t.map, bones).ok).toBe(false);
+		// only the table's own ease names (an inherited name like toString would write NaN keys)
+		for (const e of ['toString', 'valueOf', 'constructor', '__proto__', 'hasOwnProperty']) expect(checkMotionKeys([{ t: 0, ease: e }], t.map, bones).ok).toBe(false);
 		// keys out of order are sorted; a key without joints holds
 		const ok = checkMotionKeys([{ t: 1 }, { t: 0, joints: { head: [10, 0, 0] } }], t.map, bones);
 		expect(ok.ok && ok.keys.map((k) => k.t)).toEqual([0, 1]);
+	});
+
+	it('a clip file from anyone: crafted key times are not this action\'s clip; a merge over 40 keys is refused', () => {
+		const t = rig();
+		const { tp } = motion(t, WAVE);
+		const crafted = (keys, extra = {}) => motionOfClip({ ...tp, provenance: { ...tp.provenance, keys, ...extra } });
+		expect(crafted([0, 1e9])).toBe(null);
+		expect(crafted([-1, 0])).toBe(null);
+		expect(crafted(['0'])).toBe(null);
+		expect(crafted([])).toBe(null);
+		expect(crafted(Array.from({ length: 41 }, (_, i) => i * 0.1))).toBe(null);
+		expect(crafted([0, 0.5], { eases: ['toString', 'linear'] }).map((k) => k.ease)).toEqual(['smooth', 'linear']);
+		const long = { ...tp, tracks: [{ ...tp.tracks[0], times: new Float32Array(700) }] };
+		expect(motionOfClip(long)).toBe(null);
+		const rest = restOf(t.snap);
+		const many = checkMotionKeys(Array.from({ length: 40 }, (_, i) => ({ t: i * 0.1 })), t.map, rest.bones);
+		const first = buildMotionClip(rest, many.keys, {});
+		const more = checkMotionKeys([{ t: 5 }], t.map, rest.bones);
+		const over = buildMotionClip(rest, more.keys, { prev: motionOfClip(first.tp) });
+		expect(over.error).toMatch(/at most 40 keys/);
 	});
 });

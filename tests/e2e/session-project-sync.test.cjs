@@ -119,6 +119,7 @@ h.run(async () => {
 	h.check(copied === 3, `G copies a, b, c (${copied})`);
 	let L = await lib(G);
 	h.check(L['Castle/a.txt'] === 'a1' && L['Castle/b.txt'] === 'b1' && L['Castle/c.txt'] === 'c1' && !('Castle/d.txt' in L), `…into its Library folder "Castle" (${Object.keys(L).join(', ')})`);
+	await h.eventually(() => stats(G, PID), (x) => !!x.record, 'the copy is bound', 15000);
 	let st = await stats(G, PID);
 	const taken = Object.values(st.record?.files ?? {});
 	h.check(/^[A-Za-z0-9+/]{86,90}={0,2}$/.test(st.record?.pub ?? '') && st.bindings === 1 && !('nonce' in st.record) && !('proof' in st.record), "the copy is bound to H's public key (nothing reusable is stored)");

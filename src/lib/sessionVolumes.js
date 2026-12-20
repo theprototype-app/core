@@ -39,9 +39,9 @@ import { currentLevel, levelItems } from './levels';
 import { amPrivate, peerScenes, sameRoomOrUnknown } from './peerScenes';
 import { sceneFilesRoomOnly, sceneFilesScope } from './sceneFilesScope';
 import { activeSessionProject, activeProjectId } from './sessionProjectState';
-import { cleanVolumeProject, awayLabel, projectRoot, projectName, inProjectFolder, projectVolumeName, freeRootName, neverShared, returnsAs, validSyncNonce, projectFolderName } from './sessionProjectCore.js';
+import { cleanVolumeProject, awayLabel, projectRoot, projectName, inProjectFolder, projectVolumeName, freeRootName, neverShared, returnsAs, validSyncNonce, cleanSyncFiles, projectFolderName } from './sessionProjectCore.js';
 import { initProjectSync, handleSyncAnswer, signSyncAnswer, syncSoon, bindCopy, boundCopyFolder } from './sessionProjectSync';
-export { projectSyncDebug, answerSyncQuestion, answerSyncWaiting, spendSyncAllowance, syncNow } from './sessionProjectSync';
+export { projectSyncDebug, answerSyncQuestion, spendSyncAllowance, syncNow } from './sessionProjectSync';
 import { sceneHashesNow, sessionGuestJoined } from './sessionProject';
 // session projects P1: the runtime rides this lazy chunk (Connect's Work in and the suites reach it here)
 export { makeSessionProject, useRememberedProject, workInLibrary, sessionProjectDebug, deactivateSessionProject } from './sessionProject';
@@ -462,14 +462,21 @@ async function answerSync(from, data) {
 		if (!sent || !act || data?.project !== act.id || !validSyncNonce(data?.nonce) || Date.now() - last < 400) return refuse();
 		if (syncAnswered.size > 256) syncAnswered.clear();
 		syncAnswered.set(from, Date.now());
-		const signed = await signSyncAnswer(act.id, data.nonce, from);
-		// read AFTER the await: what this guest may see right now
-		const now = hostOf(from) ? sentTo.get(from) : null;
-		if (!signed || !now || !projectOnly() || activeProjectNow()?.id !== act.id) return refuse();
-		const live = new Set(projectionFor(from).items.map((/** @type {any} */ l) => l.id + ' ' + l.hash));
-		const files = now.proj.items.filter((/** @type {any} */ r) => live.has(r.id + ' ' + r.hash)).map((/** @type {any} */ r) => [r.id, r.hash]);
-		sendTo(from, { type: 'volhash', handle: 'sync', project: act.id, nonce: data.nonce, pub: signed.pub, proof: signed.proof, files });
-		note('out sync to ' + from + ' ' + files.length + ' files');
+		// what this guest may see right now: rows in the listing it was sent AND in what it would be sent now
+		const rowsNow = () => {
+			const now = hostOf(from) ? sentTo.get(from) : null;
+			if (!now || !projectOnly() || activeProjectNow()?.id !== act.id) return null;
+			const live = new Set(projectionFor(from).items.map((/** @type {any} */ l) => l.id + ' ' + l.hash));
+			return cleanSyncFiles(now.proj.items.filter((/** @type {any} */ r) => live.has(r.id + ' ' + r.hash)).map((/** @type {any} */ r) => [r.id, r.hash]));
+		};
+		const files = rowsNow();
+		const signed = files ? await signSyncAnswer(act.id, data.nonce, from, files) : null;
+		// read again AFTER the awaits: a row that left this guest's view meanwhile is not sent (the guest asks again
+		// with the next listing)
+		const after = signed ? rowsNow() : null;
+		if (!files || !signed || !after || JSON.stringify([...after]) !== JSON.stringify([...files])) return refuse();
+		sendTo(from, { type: 'volhash', handle: 'sync', project: act.id, nonce: data.nonce, pub: signed.pub, proof: signed.proof, files: [...files] });
+		note('out sync to ' + from + ' ' + files.size + ' files');
 	} catch (e) {
 		console.warn('session project sync answer', e);
 		refuse();
@@ -658,7 +665,8 @@ export async function confirmPull(bytes, vol) {
  * The bytes of one volume file, pulled from the host by hash (never landing in the Library).
  * `direct` = always fetched from the host, even when this Library already holds the same bytes (a synced copy's
  * upkeep: which files are asked for must not tell what else the guest holds).
- * @param {string} volumeId @param {string} itemId @param {{confirmed?: boolean, direct?: boolean}} [opts]
+ * `max` = the most bytes this pull may bring (the size the caller decided on; the row's own otherwise).
+ * @param {string} volumeId @param {string} itemId @param {{confirmed?: boolean, direct?: boolean, max?: number}} [opts]
  * @returns {Promise<Blob | null>}
  */
 export async function sessionVolumeBlob(volumeId, itemId, opts = {}) {
@@ -673,7 +681,7 @@ export async function sessionVolumeBlob(volumeId, itemId, opts = {}) {
 	pullCount++;
 	note('pull ' + row.name + ' ' + row.hash.slice(0, 12));
 	const hash = await hashOfRow(vol.peerId, row.hash);
-	const buffer = hash ? await pullVolumeBytes(vol.peerId, hash, { name: row.name, size: row.size, ...(opts.direct ? { direct: true } : {}) }) : null;
+	const buffer = hash ? await pullVolumeBytes(vol.peerId, hash, { name: row.name, size: opts.max ?? row.size, ...(opts.direct ? { direct: true } : {}) }) : null;
 	if (hash) {
 		const stopped = takeStoppedByHost(hash);
 		if (!buffer && stopped) stoppedRows.add(volumeId + ' ' + itemId);
@@ -824,7 +832,8 @@ export async function copySessionItems(volumeId, itemIds, into = null) {
 		copied++;
 	}
 	const copyFolder = follows ? copyFolders.get(copyKey(vol)) : null;
-	if (copyFolder && bind.length) await bindCopy(vol, copyFolder, bind);
+	// the binding is made behind the press (it may wait for automatic work): the copy itself is done
+	if (copyFolder && bind.length) bindCopy(vol, copyFolder, bind).catch((e) => console.warn('session project sync bind', e));
 	if (copied)
 		showToast(copied + ' file' + (copied === 1 ? '' : 's') + ' copied into your Library from ' + vol.host + (missing ? ' (' + missing + ' could not be fetched)' : ''));
 	else if (stopped === missing && missing) showToast('Stopped by the host: ' + vol.host + ' no longer shares ' + (missing === 1 ? 'that file' : 'those files'));
@@ -937,7 +946,8 @@ initProjectSync({
 	send: sendTo,
 	volume: sessionVolumeById,
 	me: myPeerId,
-	pull: (volumeId, itemId) => sessionVolumeBlob(volumeId, itemId, { confirmed: true, direct: true }),
+	pull: (volumeId, itemId, max) => sessionVolumeBlob(volumeId, itemId, { confirmed: true, direct: true, max }),
+	cancel: cancelSessionPull,
 	folderFor: libraryFolderFor,
 	note
 });

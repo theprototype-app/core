@@ -472,18 +472,36 @@ export function validSyncNonce(v) {
 	return typeof v === 'string' && /^[a-f0-9]{32}$/.test(v);
 }
 
-/** A host's public key as it travels and is stored (raw P-256 point, base64). @param {unknown} v */
+/** A host's public key as it travels and is stored: the raw P-256 point (65 bytes) in its ONE base64 spelling.
+ * @param {unknown} v */
 export function validSyncPub(v) {
-	return typeof v === 'string' && /^[A-Za-z0-9+/]{86,90}={0,2}$/.test(v);
+	if (typeof v !== 'string' || !/^[A-Za-z0-9+/]{87}=$/.test(v)) return false;
+	try {
+		return btoa(atob(v)) === v;
+	} catch {
+		return false;
+	}
 }
 
 /**
- * THE SAME-HOST CHECK signs exactly this: the project, the guest's fresh nonce, and BOTH ends of the link the
- * answer travels on. An answer passed on by somebody else names the wrong peers; an old one has the wrong nonce.
- * @param {{project: string, nonce: string, host: string, asker: string}} s
+ * THE SAME-HOST CHECK signs exactly this: the project, the guest's fresh nonce, BOTH ends of the link the answer
+ * travels on, and a digest of the file rows the answer carries. An answer passed on by somebody else names the
+ * wrong peers; an old one has the wrong nonce; and whoever carries it cannot change what it says the project
+ * holds (the guest applies bytes on its own only when they hash to a signed row).
+ * @param {{project: string, nonce: string, host: string, asker: string, files: string}} s
  */
 export function syncSignText(s) {
-	return JSON.stringify(['tp-project-sync-1', String(s.project), String(s.nonce), String(s.host), String(s.asker)]);
+	return JSON.stringify(['tp-project-sync-2', String(s.project), String(s.nonce), String(s.host), String(s.asker), String(s.files)]);
+}
+
+/**
+ * The digest of an answer's file rows (id -> hash, in the order sent). Both sides build it from the CLEANED rows
+ * (cleanSyncFiles), so they agree on what was signed.
+ * @param {Map<string, string>} files @returns {Promise<string>}
+ */
+export async function syncFilesDigest(files) {
+	const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([...files])));
+	return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 const SYNC_CURVE = { name: 'ECDSA', namedCurve: 'P-256' };
@@ -512,7 +530,7 @@ export async function syncSign(priv, s) {
  */
 export async function syncVerify(pub, proof, s) {
 	try {
-		if (!validSyncPub(pub) || typeof proof !== 'string' || !proof || proof.length > 128 || !s.host || !s.asker || !validSyncNonce(s.nonce)) return false;
+		if (!validSyncPub(pub) || typeof proof !== 'string' || !proof || proof.length > 128 || !s.host || !s.asker || !validSyncNonce(s.nonce) || !/^[a-f0-9]{64}$/.test(String(s.files))) return false;
 		const key = await crypto.subtle.importKey('raw', fromB64(pub), SYNC_CURVE, false, ['verify']);
 		return await crypto.subtle.verify(SYNC_SIGN, key, fromB64(proof), new TextEncoder().encode(syncSignText(s)));
 	} catch {
@@ -703,6 +721,22 @@ export function syncWaitingText(n, bytes, project) {
 /** Said once a visit when a project with this id is shown by another host device. @param {string} project */
 export function syncOtherHostText(project) {
 	return '"' + plainName(project, 60, 'Project') + '": this host is not the one your copy came from, so your copy is not updated.';
+}
+
+/** Said once a visit when the copy folder was shared or made a project: it is no longer a private copy. @param {string} project */
+export function syncNotPrivateText(project) {
+	return '"' + plainName(project, 60, 'Project') + '": your copy is shared or is a project now, so it is no longer updated from the host.';
+}
+
+/** Is this folder still what Copy made: a root folder of the guest's own, never shared, not a project? @param {any} folder */
+export function privateCopyRoot(folder) {
+	return !!folder && (folder.parentId ?? null) === null && !folder.project && neverShared(folder);
+}
+
+/** How long one sync pull may take: a floor, plus time for the stated size at a slow but living rate. @param {number} bytes */
+export function syncPullMs(bytes) {
+	const n = Number.isFinite(bytes) && bytes > 0 ? Math.min(bytes, SYNC_UNKNOWN_BYTES) : SYNC_UNKNOWN_BYTES;
+	return 30000 + Math.ceil(n / 50);
 }
 
 /** A backup keeps its name; a taken name gets " (2)", " (3)"... before the extension. @param {string} name @param {Iterable<string>} siblings */

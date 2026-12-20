@@ -17,18 +17,20 @@
 // Every ask carries a NEW nonce; the host signs project + nonce + its own peer id + the asker's peer id, and the
 // guest checks that with the public key it stored at Copy, against the link it is really on. An answer passed
 // on by another peer names the wrong ends, an old answer the wrong nonce. No match: no sync at all.
+// The signature also covers the file rows (id -> hash), and bytes are written only when they hash, here, to
+// the signed row: whoever carries the answer can deliver nothing but that host's own files.
 //
 // AI: none. The upkeep is automatic and the questions decide about the person's own work: the person presses.
 
 import { get } from 'svelte/store';
 import { showToast } from '../stores/appStore';
 import { idbGet, idbPut, idbDelete, idbKeys } from './idb';
-import { explorerFolders, explorerItems, itemById, itemBlob, addItemFromBytes, replaceItemBytes, createFolder, moveItem, renameItem } from './explorer';
+import { explorerFolders, explorerItems, itemById, itemBlob, addItemFromBytes, replaceItemBytes, createFolder, moveItem, renameItem, loadExplorer, hashBytes } from './explorer';
 import { sharerStamp } from './sharerStamp.js';
 import {
-	cleanSyncRecord, cleanSyncFiles, validSyncNonce, validSyncPub, validProjectId, newSyncKeyPair, syncSign, syncVerify, syncPlan, syncBudget, syncAskKey, syncQuestionText, syncDoneText,
-	syncWaitingText, syncOtherHostText, syncHostLine, backupName, folderInSubtree,
-	SYNC_BACKUP_FOLDER, SYNC_TAKE_LABEL, SYNC_KEEP_LABEL, SYNC_DOWNLOAD_LABEL, SYNC_DAY_BYTES, SYNC_DAY_FILES
+	cleanSyncRecord, cleanSyncFiles, validSyncNonce, validSyncPub, validProjectId, newSyncKeyPair, syncSign, syncVerify, syncFilesDigest, syncPlan, syncBudget, syncAskKey,
+	syncQuestionText, syncDoneText, syncWaitingText, syncOtherHostText, syncNotPrivateText, syncHostLine, backupName, folderInSubtree, privateCopyRoot, syncPullMs,
+	SYNC_BACKUP_FOLDER, SYNC_TAKE_LABEL, SYNC_KEEP_LABEL, SYNC_DOWNLOAD_LABEL, SYNC_DAY_BYTES, SYNC_DAY_FILES, SYNC_UNKNOWN_BYTES
 } from './sessionProjectCore.js';
 
 const KEY = 'session:sync:';
@@ -53,7 +55,8 @@ const REASK_MS = 10 * 60 * 1000;
  *   send: (peerId: string, msg: any) => boolean,
  *   me: () => string,
  *   volume: (id: string) => SessionVolume | null | undefined,
- *   pull: (volumeId: string, itemId: string) => Promise<Blob | null>,
+ *   pull: (volumeId: string, itemId: string, max: number) => Promise<Blob | null>,
+ *   cancel: (volumeId: string, itemId: string) => boolean,
  *   folderFor: (vol: SessionVolume, volFolderId: string | null, into: string | null) => string | null | undefined,
  *   note: (line: string) => void
  * }} SyncDeps
@@ -85,7 +88,14 @@ function hostKey(projectId) {
 			/** @type {Record<string, {priv: CryptoKey, pub: string, at: number}>} */
 			const all = Object.assign(Object.create(null), (await idbGet(HOST_KEYS).catch(() => null)) ?? {});
 			const have = all[projectId];
-			if (have?.priv && validSyncPub(have.pub)) return { priv: have.priv, pub: have.pub };
+			if (have?.priv && validSyncPub(have.pub)) {
+				// kept by last use (a day's grain): the projects still worked in are the ones that stay
+				if (Date.now() - (Number(have.at) || 0) > 86400000) {
+					have.at = Date.now();
+					await idbPut(HOST_KEYS, { ...all }).catch(() => {});
+				}
+				return { priv: have.priv, pub: have.pub };
+			}
 			const pair = await newSyncKeyPair();
 			all[projectId] = { ...pair, at: Date.now() };
 			const ids = Object.keys(all).sort((a, b) => all[b].at - all[a].at);
@@ -105,22 +115,22 @@ function hostKey(projectId) {
 }
 
 /**
- * HOST: sign one guest's ask. The signature names this device's peer id and the asker's, so it is of no use to
- * anybody else, and the nonce is the asker's fresh one.
- * @param {string} projectId @param {string} nonce @param {string} asker
+ * HOST: sign one guest's ask. The signature names this device's peer id and the asker's, the asker's fresh
+ * nonce, and the file rows the answer carries.
+ * @param {string} projectId @param {string} nonce @param {string} asker @param {Map<string, string>} files
  * @returns {Promise<{pub: string, proof: string} | null>}
  */
-export async function signSyncAnswer(projectId, nonce, asker) {
+export async function signSyncAnswer(projectId, nonce, asker, files) {
 	const me = deps?.me();
 	if (!me || !validProjectId(projectId) || !validSyncNonce(nonce) || !asker) return null;
 	const key = await hostKey(projectId);
 	if (!key) return null;
-	return { pub: key.pub, proof: await syncSign(key.priv, { project: projectId, nonce, host: me, asker }) };
+	return { pub: key.pub, proof: await syncSign(key.priv, { project: projectId, nonce, host: me, asker, files: await syncFilesDigest(files) }) };
 }
 
-/** GUEST: is this answer signed by `pub` for OUR ask on THIS link? @param {string} pub @param {{proof: string, nonce: string, project: string}} answer @param {SessionVolume} vol */
+/** GUEST: is this answer (its rows included) signed by `pub` for OUR ask on THIS link? @param {string} pub @param {SyncAnswer} answer @param {SessionVolume} vol */
 async function signedBy(pub, answer, vol) {
-	return syncVerify(pub, answer.proof, { project: answer.project, nonce: answer.nonce, host: vol.peerId, asker: deps?.me() ?? '' });
+	return syncVerify(pub, answer.proof, { project: answer.project, nonce: answer.nonce, host: vol.peerId, asker: deps?.me() ?? '', files: await syncFilesDigest(answer.files) });
 }
 
 // ---- the guest's bindings ---------------------------------------------------------------------------------------
@@ -145,7 +155,8 @@ async function save(rec) {
 	if (clean) await idbPut(recordKey(clean.project, clean.pub), clean);
 }
 
-/** The host keys this device has a living copy for (a binding whose copy folder was deleted goes with it).
+/** The host keys this device has a living copy for. A binding whose copy folder was deleted goes with it; one
+ * that cannot be read just now is left alone. The Library must be loaded (compare and bindCopy see to it).
  * @param {string} projectId @returns {Promise<string[]>} */
 async function boundPubs(projectId) {
 	/** @type {string[]} */
@@ -156,7 +167,8 @@ async function boundPubs(projectId) {
 	for (const k of keys) {
 		if (typeof k !== 'string' || !k.startsWith(prefix)) continue;
 		const rec = await load(projectId, k.slice(prefix.length));
-		if (rec && copyFolderLives(rec)) out.push(rec.pub);
+		if (!rec) continue;
+		if (copyFolderLives(rec)) out.push(rec.pub);
 		else await idbDelete(k).catch(() => {});
 	}
 	return out;
@@ -213,14 +225,23 @@ export function handleSyncAnswer(from, data) {
 	else ask.done({ pub: data.pub, proof: data.proof, nonce: ask.nonce, project: ask.project, files: cleanSyncFiles(data.files) });
 }
 
-/** The guest's record for a binding's local id, only while it sits inside the copy folder.
- * @param {SyncRecord} rec @param {string} localId */
-function inCopy(rec, localId) {
-	/** @type {any} */
-	const item = itemById(localId);
-	if (!item || !get(explorerItems).some((i) => i.id === localId)) return null;
-	const byId = new Map(get(explorerFolders).map((f) => [f.id, f]));
-	return folderInSubtree(byId, item.folderId ?? null, rec.folderId) ? item : null;
+
+/** id -> folder, for one piece of work @returns {Map<string, any>} */
+function folderMap() {
+	return new Map(get(explorerFolders).map((f) => [f.id, f]));
+}
+
+/** The Library as one piece of work sees it: folders and VISIBLE items by id. */
+function libView() {
+	return { folders: folderMap(), items: new Map(get(explorerItems).map((i) => [i.id, /** @type {any} */ (i)])) };
+}
+
+/** The guest's record for a binding's local id, only while it is visible and sits inside the copy folder.
+ * @param {SyncRecord} rec @param {string} localId @param {ReturnType<typeof libView>} [view] */
+function inCopy(rec, localId, view = libView()) {
+	const item = view.items.get(localId);
+	if (!item) return null;
+	return folderInSubtree(view.folders, item.folderId ?? null, rec.folderId) ? item : null;
 }
 
 /** @param {SyncRecord} rec */
@@ -230,8 +251,14 @@ function copyFolderLives(rec) {
 
 /** project id -> the host peer (and its key) whose signature checked out this visit @type {Map<string, {peer: string, pub: string}>} */
 const verified = new Map();
-/** projects whose "another host" line was said this visit @type {Set<string>} */
-const toldOther = new Set();
+/** lines said once a visit, by kind + project @type {Set<string>} */
+const told = new Set();
+/** @param {string} kind @param {string} project @param {string} text */
+function tellOnce(kind, project, text) {
+	if (told.has(kind + ' ' + project)) return;
+	told.add(kind + ' ' + project);
+	showToast(text);
+}
 
 /** every piece of sync work runs one after the other @type {Promise<any>} */
 let chain = Promise.resolve();
@@ -241,11 +268,16 @@ function queued(fn) {
 	chain = job.catch((e) => console.warn('session project sync', e));
 	return job;
 }
+/** work nobody waits for: a failure is logged, never an unhandled rejection @param {Promise<any>} job */
+function quiet(job) {
+	job.catch((e) => console.warn('session project sync', e));
+}
 
 /** The copy folder our binding to THIS host already has (Copy lands there again); null for any other host.
+ * The person's Copy press does not wait behind the automatic work: it checks the host itself.
  * @param {SessionVolume} vol */
 export async function boundCopyFolder(vol) {
-	const got = await queued(() => compare(vol.id));
+	const got = await compare(vol.id).catch(() => null);
 	return got && verified.get(got.rec.project)?.peer === vol.peerId ? got.rec.folderId : null;
 }
 
@@ -253,28 +285,32 @@ export async function boundCopyFolder(vol) {
  * COPY BINDS. `copies` = what Copy just put into the project's copy folder (host file id, its hash, our record).
  * The binding belongs to the host key that signs the answer on this link: a first Copy from a host starts one,
  * a later Copy from the same host (same folder) adds to it, and a host with another key gets its own binding in
- * its own folder. The files not copied are remembered as "not taken", so they are not fetched later behind the
- * guest's back.
+ * its own folder. Only a copy whose bytes hash to the SIGNED row of its file is followed. The files not copied
+ * are remembered as "not taken", so they are not fetched later behind the guest's back.
  * @param {SessionVolume} vol @param {string} folderId @param {{id: string, hash: string, local: string}[]} copies
  */
 export function bindCopy(vol, folderId, copies) {
 	return queued(async () => {
 		const project = vol.project;
 		if (!project || !folderId || !copies.length) return false;
+		await loadExplorer();
 		const answer = await askHost(vol);
 		if (!answer || !(await signedBy(answer.pub, answer, vol))) {
 			note('no binding: ' + (answer ? 'bad signature' : 'no answer'));
 			return false;
 		}
 		const old = await load(project.id, answer.pub);
+		const kept = old && old.folderId === folderId ? old : null;
+		const mine = copies.filter((c) => answer.files.get(c.id) === c.hash);
+		if (!kept && !mine.length) return false;
 		/** @type {SyncRecord} */
-		const rec = old && old.folderId === folderId ? old : { project: project.id, name: project.name, folderId, pub: answer.pub, at: 0, auto: { day: 0, bytes: 0, files: 0 }, files: Object.create(null) };
+		const rec = kept ?? { project: project.id, name: project.name, folderId, pub: answer.pub, at: 0, auto: { day: 0, bytes: 0, files: 0 }, files: Object.create(null) };
 		for (const [id, hash] of answer.files) if (!(id in rec.files)) rec.files[id] = { h: hash, l: null, m: null };
 		// `m`: these bytes came from the host just now and were hashed here (copySessionItems checked them)
-		for (const c of copies) rec.files[c.id] = { h: c.hash, l: c.local, m: c.hash };
+		for (const c of mine) rec.files[c.id] = { h: c.hash, l: c.local, m: c.hash };
 		await save(rec);
 		verified.set(project.id, { peer: vol.peerId, pub: answer.pub });
-		note('bound ' + copies.length + ' of ' + Object.keys(rec.files).length);
+		note('bound ' + mine.length + ' of ' + Object.keys(rec.files).length);
 		return true;
 	});
 }
@@ -289,7 +325,7 @@ export function syncSoon(volumeId) {
 		volumeId,
 		setTimeout(() => {
 			due.delete(volumeId);
-			void syncNow(volumeId);
+			quiet(syncNow(volumeId));
 		}, SOON_MS)
 	);
 }
@@ -300,34 +336,58 @@ let asking = null;
 const waiting = new Map();
 let askSeq = 0;
 /** what the suites read */
-const stats = { runs: 0, updated: 0, added: 0, asked: 0, taken: 0, kept: 0, unverified: 0, waited: 0, last: '' };
-
-/** the host's row for a file id @param {SessionVolume} vol @param {string} id */
-function rowOf(vol, id) {
-	return vol.items.find((i) => i.id === 'sv:' + id) ?? null;
-}
+const stats = { runs: 0, updated: 0, added: 0, asked: 0, taken: 0, kept: 0, unverified: 0, waited: 0, late: 0, last: '' };
 
 const today = () => Math.floor(Date.now() / 86400000);
 
-/** The plan's host-only changes that the listing has a row for, each with the size the host states.
- * @param {SessionVolume} vol @param {ReturnType<typeof syncPlan>} plan */
-function autoWork(vol, plan) {
-	return [...plan.update.map((u) => ({ ...u, add: false })), ...plan.add.map((a) => ({ ...a, local: '', add: true }))]
-		.map((a) => ({ ...a, size: Number(rowOf(vol, a.id)?.size) || 0, row: !!rowOf(vol, a.id) }))
-		.filter((a) => a.row);
+/** @typedef {NonNullable<Awaited<ReturnType<typeof compare>>>} Compared */
+/** @typedef {{id: string, hash: string, local: string, add: boolean, size: number}} AutoItem */
+
+/** The plan's host-only changes that the listing has a row for, each with the size the host states NOW (that
+ * size is what the pull is held to). @param {Compared} got @returns {AutoItem[]} */
+function autoWork(got) {
+	/** @type {AutoItem[]} */
+	const out = [];
+	for (const a of [...got.plan.update.map((u) => ({ ...u, add: false })), ...got.plan.add.map((x) => ({ ...x, local: '', add: true }))]) {
+		const row = got.rows.get('sv:' + a.id);
+		if (row) out.push({ ...a, size: Math.max(0, Number(row.size) || 0) });
+	}
+	return out;
 }
 
-/** Fetch and apply host-only changes. @param {SessionVolume} vol @param {SyncRecord} rec @param {ReturnType<typeof autoWork>} list @param {boolean} counted against the day's allowance */
-async function applyAuto(vol, rec, list, counted) {
+/**
+ * Fetch and apply host-only changes, one by one. `counted` = against the day's allowance: the stated size is
+ * counted BEFORE the pull starts, whether or not the bytes are used. The binding is saved after every file, and
+ * a pull that runs out of time ends the run.
+ * @param {Compared} got @param {AutoItem[]} list @param {boolean} counted
+ */
+async function applyAuto(got, list, counted) {
+	const { rec } = got;
 	let done = 0;
 	for (const a of list) {
-		if (counted) rec.auto.files++;
-		const bytes = a.add ? await addFromHost(vol, rec, a) : await updateFromHost(vol, rec, a);
-		if (bytes < 0) continue;
-		if (counted) rec.auto.bytes += bytes;
+		const max = a.size > 0 ? a.size : SYNC_UNKNOWN_BYTES;
+		if (counted) {
+			rec.auto.files++;
+			rec.auto.bytes += max;
+			await save(rec);
+		}
+		/** @type {'ok' | 'no' | 'late'} */
+		let how = 'no';
+		try {
+			how = a.add ? await addFromHost(got, a, max) : await updateFromHost(got, a, max);
+		} catch (e) {
+			console.warn('session project sync file', e);
+		}
+		if (how === 'late') {
+			stats.late++;
+			note('a pull ran out of time: this run ends');
+			break;
+		}
+		if (how !== 'ok') continue;
 		done++;
 		if (a.add) stats.added++;
 		else stats.updated++;
+		await save(rec);
 	}
 	return done;
 }
@@ -342,16 +402,17 @@ export function syncNow(volumeId) {
 		const got = await compare(volumeId);
 		if (!got) return null;
 		const { vol, rec, plan } = got;
+		const view = libView();
 		for (const s of plan.settle) {
 			const f = rec.files[s.id];
-			const held = f?.l && inCopy(rec, f.l) ? f.l : null;
+			const held = f?.l && inCopy(rec, f.l, view) ? f.l : null;
 			rec.files[s.id] = { h: s.hash, l: held, m: held ? (f?.m ?? null) : null };
 		}
 		for (const id of plan.forget) delete rec.files[id];
 		if (rec.auto.day !== today()) rec.auto = { day: today(), bytes: 0, files: 0 };
-		const { go, wait, waitBytes } = syncBudget(autoWork(vol, plan), { bytes: SYNC_DAY_BYTES - rec.auto.bytes, files: SYNC_DAY_FILES - rec.auto.files });
-		const done = await applyAuto(vol, rec, go, true);
+		const { go, wait, waitBytes } = syncBudget(autoWork(got), { bytes: SYNC_DAY_BYTES - rec.auto.bytes, files: SYNC_DAY_FILES - rec.auto.files });
 		await save(rec);
+		const done = await applyAuto(got, go, true);
 		stats.runs++;
 		stats.last = 'update ' + plan.update.length + ' add ' + plan.add.length + ' settle ' + plan.settle.length + ' forget ' + plan.forget.length + ' ask ' + plan.ask.length + ' wait ' + wait.length;
 		note(stats.last);
@@ -364,13 +425,15 @@ export function syncNow(volumeId) {
 
 /**
  * Check the host and plan. Null = nothing to do: no copy of this project on this device (then the host is not
- * even asked), no answer, or this is not a host device a copy came from.
+ * even asked), no answer, not a host device a copy came from, or the copy is no longer a private folder.
  * @param {string} volumeId
  */
 async function compare(volumeId) {
 	const vol = deps?.volume(volumeId);
 	if (!vol?.project || vol.away) return null;
 	const id = vol.project.id;
+	// the Library must be there before a missing folder means anything
+	await loadExplorer();
 	const pubs = await boundPubs(id);
 	if (!pubs.length) {
 		verified.delete(id);
@@ -383,61 +446,111 @@ async function compare(volumeId) {
 		stats.unverified++;
 		verified.delete(id);
 		note('not a host this copy came from');
-		if (!toldOther.has(id)) {
-			toldOther.add(id);
-			showToast(syncOtherHostText(vol.project.name));
-		}
+		tellOnce('other', id, syncOtherHostText(vol.project.name));
+		return null;
+	}
+	const view = libView();
+	if (!privateCopyRoot(view.folders.get(rec.folderId))) {
+		// the guest shared the copy or made it a project of its own: nothing arrives there on its own any more
+		verified.delete(id);
+		note('the copy is no longer a private folder');
+		tellOnce('shared', id, syncNotPrivateText(rec.name));
 		return null;
 	}
 	verified.set(id, { peer: vol.peerId, pub: rec.pub });
 	if (vol.project.name !== rec.name) rec.name = vol.project.name;
-	const plan = syncPlan({ base: rec.files, host: answer.files, mine: (local) => inCopy(rec, local)?.hash ?? null });
-	return { vol, rec, plan };
+	const plan = syncPlan({ base: rec.files, host: answer.files, mine: (local) => inCopy(rec, local, view)?.hash ?? null });
+	/** the listing's rows by id, as they are now @type {Map<string, any>} */
+	const rows = new Map(vol.items.map((i) => [i.id, i]));
+	return { vol, rec, plan, rows };
 }
 
-/** The host's bytes for a file id, as the listing has it now: always fetched from the host, and never more
- * than the row states. @param {SessionVolume} vol @param {string} id */
-async function hostBytes(vol, id) {
-	const row = rowOf(vol, id);
-	const blob = row ? await /** @type {any} */ (deps).pull(vol.id, 'sv:' + id) : null;
+/**
+ * The host's bytes for a file id: always fetched from the host, never more than `max`, inside a time box, and
+ * only if they hash HERE to `hash`, the signed row of that file. 'late' = the time ran out.
+ * @param {Compared} got @param {string} id @param {string} hash @param {number} max
+ * @returns {Promise<ArrayBuffer | 'late' | null>}
+ */
+async function hostBytes(got, id, hash, max) {
+	const row = got.rows.get('sv:' + id);
+	if (!row || !deps) return null;
+	let late = false;
+	/** @type {any} */
+	let timer;
+	const blob = await Promise.race([
+		deps.pull(got.vol.id, row.id, max),
+		new Promise((/** @type {(v: null) => void} */ r) => {
+			timer = setTimeout(() => {
+				late = true;
+				deps?.cancel(got.vol.id, row.id);
+				r(null);
+			}, syncPullMs(max));
+		})
+	]);
+	clearTimeout(timer);
+	if (late) return 'late';
 	const buffer = blob ? await blob.arrayBuffer() : null;
-	const stated = Number(row?.size) || 0;
-	return buffer && (!stated || buffer.byteLength <= stated) ? buffer : null;
+	if (!buffer || buffer.byteLength > max) return null;
+	return (await hashBytes(buffer)) === hash ? buffer : null;
 }
 
-/** @param {SessionVolume} vol @param {SyncRecord} rec @param {{id: string, local: string, hash: string}} a @returns {Promise<number>} bytes fetched, -1 = not applied */
-async function updateFromHost(vol, rec, a) {
+/** @param {Compared} got @param {{id: string, local: string, hash: string}} a @param {number} max @returns {Promise<'ok' | 'no' | 'late'>} */
+async function updateFromHost(got, a, max) {
+	const { rec } = got;
 	const was = rec.files[a.id]?.m;
-	const buffer = await hostBytes(vol, a.id);
+	const buffer = await hostBytes(got, a.id, a.hash, max);
+	if (buffer === 'late') return 'late';
 	// the guest may have edited (or removed) its copy while the bytes travelled: then it is a question, next time
 	const mine = inCopy(rec, a.local);
-	if (!buffer || !was || !mine || mine.hash !== was) return -1;
+	if (!buffer || !was || !mine || mine.hash !== was) return 'no';
 	const next = await replaceItemBytes(a.local, buffer);
-	if (!next) return -1;
-	// the base is the host's word (so the same listing is settled); `m` is what really arrived, hashed here
+	if (!next) return 'no';
+	// the base is the signed row; `m` is what is in the record now, hashed here
 	rec.files[a.id] = { h: a.hash, l: a.local, m: next.hash };
-	return buffer.byteLength;
+	return 'ok';
 }
 
-/** @param {SessionVolume} vol @param {SyncRecord} rec @param {{id: string, hash: string}} a @returns {Promise<number>} bytes fetched, -1 = not applied */
-async function addFromHost(vol, rec, a) {
-	const row = rowOf(vol, a.id);
-	const folder = row && copyFolderLives(rec) ? /** @type {any} */ (deps).folderFor(vol, row.folderId, rec.folderId) : undefined;
-	if (!row || folder == null) return -1;
-	const buffer = await hostBytes(vol, a.id);
-	if (!buffer || !copyFolderLives(rec)) return -1;
+/** the name of the top folder of a listing path ('' = the project's root) @param {SessionVolume} vol @param {string | null} folderId */
+function topFolderName(vol, folderId) {
+	let name = '';
+	let at = folderId;
+	for (let n = 0; at && n < 64; n++) {
+		const f = vol.folders.find((x) => x.id === at);
+		if (!f) break;
+		name = String(f.name ?? '');
+		at = f.parentId;
+	}
+	return name;
+}
+
+/** @param {Compared} got @param {{id: string, hash: string}} a @param {number} max @returns {Promise<'ok' | 'no' | 'late'>} */
+async function addFromHost(got, a, max) {
+	const { vol, rec } = got;
+	const row = got.rows.get('sv:' + a.id);
+	if (!row) return 'no';
+	// "Backups" inside the copy holds the guest's own kept versions: a host folder of that name is not taken
+	if (topFolderName(vol, row.folderId).trim().toLowerCase() === SYNC_BACKUP_FOLDER.toLowerCase()) {
+		rec.files[a.id] = { h: a.hash, l: null, m: null };
+		return 'no';
+	}
+	const buffer = await hostBytes(got, a.id, a.hash, max);
+	if (buffer === 'late') return 'late';
+	if (!buffer || !privateCopyRoot(folderMap().get(rec.folderId))) return 'no';
+	const folder = /** @type {SyncDeps} */ (deps).folderFor(vol, row.folderId, rec.folderId);
+	if (folder == null) return 'no';
 	const sharedBy = sharerStamp(vol.peerId, vol.host);
 	/** @type {any} */
 	const item = await addItemFromBytes(buffer, row.name, folder, { imported: true, allowDuplicate: true, ...(sharedBy ? { sharedBy } : {}) });
-	if (!item) return -1;
+	if (!item) return 'no';
 	rec.files[a.id] = { h: a.hash, l: item.id, m: item.hash };
-	return buffer.byteLength;
+	return 'ok';
 }
 
 /**
  * FILES THAT WAIT: host-only changes beyond the day's allowance, or with no stated size. A quiet line with one
- * button; one per project, and not again for a while whatever the host lists next.
- * @param {SessionVolume} vol @param {SyncRecord} rec @param {ReturnType<typeof autoWork>} list @param {number} bytes
+ * button; one per project, and not again for a while whatever the host lists next. The press fetches exactly
+ * what the line counted: same file, same signed hash, and no more bytes than were stated then.
+ * @param {SessionVolume} vol @param {SyncRecord} rec @param {AutoItem[]} list @param {number} bytes
  */
 function offerWaiting(vol, rec, list, bytes) {
 	const key = syncAskKey(list.map((a) => ({ id: a.id, kind: 'auto', hash: a.hash })));
@@ -446,6 +559,7 @@ function offerWaiting(vol, rec, list, bytes) {
 	const mine = { id: ++askSeq, key, at: Date.now() };
 	waiting.set(rec.project, mine);
 	stats.waited++;
+	const offered = list.map((a) => ({ id: a.id, hash: a.hash, size: a.size }));
 	showToast(
 		syncWaitingText(list.length, bytes, rec.name),
 		[
@@ -455,7 +569,7 @@ function offerWaiting(vol, rec, list, bytes) {
 					// a button of an older line does nothing
 					if (waiting.get(rec.project) !== mine) return;
 					waiting.delete(rec.project);
-					void fetchWaiting(vol.id, list);
+					quiet(fetchWaiting(vol.id, offered));
 				}
 			}
 		],
@@ -463,15 +577,23 @@ function offerWaiting(vol, rec, list, bytes) {
 	);
 }
 
-/** The person pressed Download: exactly the files that were offered (same id, same host hash), if they are
- * still host-only changes. @param {string} volumeId @param {{id: string, hash: string}[]} offered */
+/** The person pressed Download: exactly the files that were offered (same id, same signed hash), if they are
+ * still host-only changes and the host does not state more bytes than the line counted.
+ * @param {string} volumeId @param {{id: string, hash: string, size: number}[]} offered */
 export function fetchWaiting(volumeId, offered) {
 	return queued(async () => {
 		const got = await compare(volumeId);
 		if (!got) return 0;
-		const { vol, rec, plan } = got;
-		const list = autoWork(vol, plan).filter((a) => offered.some((o) => o.id === a.id && o.hash === a.hash));
-		const done = await applyAuto(vol, rec, list, false);
+		const { vol, rec } = got;
+		const by = new Map(offered.map((o) => [o.id, o]));
+		/** @type {AutoItem[]} */
+		const list = [];
+		for (const a of autoWork(got)) {
+			const o = by.get(a.id);
+			const cap = o ? (o.size > 0 ? o.size : SYNC_UNKNOWN_BYTES) : 0;
+			if (o && o.hash === a.hash && (a.size > 0 ? a.size : SYNC_UNKNOWN_BYTES) <= cap) list.push({ ...a, size: cap });
+		}
+		const done = await applyAuto(got, list, false);
 		await save(rec);
 		note('fetched ' + done + ' of ' + offered.length + ' waiting');
 		if (done) showToast(syncDoneText(done, rec.name, vol.host));
@@ -504,13 +626,14 @@ async function backupCopy(rec, item) {
 }
 
 /**
- * THE ONE QUESTION: files changed on both sides and files the host deleted. One is up at a time; the same set is
- * not put up again for a while (the person may have closed it), a different set replaces it.
+ * THE ONE QUESTION: files changed on both sides and files the host deleted. One is up at a time, and while it
+ * is unanswered no other is put up for that project for a while, whatever the host lists next (answering it
+ * acts on what is still true and asks about the rest afresh).
  * @param {SessionVolume} vol @param {SyncRecord} rec @param {ReturnType<typeof syncPlan>['ask']} list
  */
 function ask(vol, rec, list) {
 	const key = syncAskKey(list);
-	if (asking && asking.project === rec.project && asking.key === key && Date.now() - asking.at < REASK_MS) return;
+	if (asking && asking.project === rec.project && Date.now() - asking.at < REASK_MS) return;
 	const mine = { id: ++askSeq, project: rec.project, key, at: Date.now() };
 	asking = mine;
 	stats.asked++;
@@ -519,7 +642,7 @@ function ask(vol, rec, list) {
 		// a button of an older question (left in the notification history) does nothing
 		if (asking !== mine) return;
 		asking = null;
-		void settle(vol.id, list, take);
+		quiet(settle(vol.id, list, take));
 	};
 	showToast(
 		syncQuestionText({ both: list.filter((a) => a.kind === 'both').map(nameOf), deleted: list.filter((a) => a.kind === 'deleted').map(nameOf), project: rec.name }),
@@ -542,8 +665,9 @@ export function settle(volumeId, asked, take) {
 		if (!got) return 0;
 		const { vol, rec, plan } = got;
 		const same = (/** @type {any} */ a) => plan.ask.find((b) => b.id === a.id && b.kind === a.kind && b.hash === a.hash && b.local === a.local);
+		const still = asked.filter(same);
 		let n = 0;
-		for (const a of asked.filter(same)) {
+		for (const a of still) {
 			const item = inCopy(rec, a.local);
 			if (!item) continue;
 			if (!take) {
@@ -564,24 +688,26 @@ export function settle(volumeId, asked, take) {
 				stats.taken++;
 				n++;
 			} else {
-				// mine is copied into Backups first; only then the host's bytes replace it
-				const buffer = await hostBytes(vol, a.id);
-				const still = inCopy(rec, a.local);
-				if (!buffer || !still || still.hash !== item.hash) continue;
-				if (!(await backupCopy(rec, still))) continue;
+				// mine is copied into Backups first; only then the host's bytes (the signed row's) replace it
+				const stated = Math.max(0, Number(got.rows.get('sv:' + a.id)?.size) || 0);
+				const buffer = await hostBytes(got, a.id, /** @type {string} */ (a.hash), stated || SYNC_UNKNOWN_BYTES);
+				if (buffer === 'late') break;
+				const now = inCopy(rec, a.local);
+				if (!buffer || !now || now.hash !== item.hash) continue;
+				if (!(await backupCopy(rec, now))) continue;
 				const next = await replaceItemBytes(a.local, buffer);
 				if (!next) continue;
 				rec.files[a.id] = { h: /** @type {string} */ (a.hash), l: a.local, m: next.hash };
 				stats.taken++;
 				n++;
 			}
+			await save(rec);
 		}
 		await save(rec);
 		note((take ? 'took ' : 'kept ') + n + ' of ' + asked.length);
 		if (take && n) showToast(syncDoneText(n, rec.name, vol.host));
-		// what was left out (it changed meanwhile) is asked about afresh
-		const left = plan.ask.filter((b) => !asked.some((a) => a.id === b.id));
-		if (left.length || n < asked.filter(same).length) syncSoon(volumeId);
+		// what was left out (it changed meanwhile, or was never part of this question) is asked about afresh
+		if (plan.ask.length > still.length || n < still.length) syncSoon(volumeId);
 		return n;
 	});
 }
@@ -604,17 +730,9 @@ export async function projectSyncDebug(projectId) {
 /** debug: answer the question that is up, as its buttons would @param {string} volumeId @param {boolean} take */
 export async function answerSyncQuestion(volumeId, take) {
 	const got = await queued(() => compare(volumeId));
-	if (!got || !asking || asking.project !== got.rec.project || asking.key !== syncAskKey(got.plan.ask)) return -1;
+	if (!got || !asking || asking.project !== got.rec.project) return -1;
 	asking = null;
 	return settle(volumeId, got.plan.ask, take);
-}
-
-/** debug: press Download on the waiting line of a project, as its button would @param {string} volumeId */
-export async function answerSyncWaiting(volumeId) {
-	const got = await queued(() => compare(volumeId));
-	if (!got || !waiting.has(got.rec.project)) return -1;
-	waiting.delete(got.rec.project);
-	return fetchWaiting(volumeId, autoWork(got.vol, got.plan));
 }
 
 /** debug: mark today's allowance of the binding checked this visit as used up, or hand it back (the suites'

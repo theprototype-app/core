@@ -343,7 +343,8 @@ describe('sharing placement checks, round 2: lookalike volume names', () => {
 // Session projects P2: the guest's copy follows the host's project (3-way compare against the last agreed hashes).
 import {
 	projectFolderName, syncPlan, syncBudget, cleanSyncRecord, cleanSyncFiles, validSyncNonce, validSyncPub, syncSignText, newSyncKeyPair, syncSign, syncVerify, syncAskKey, syncQuestionText,
-	syncDoneText, syncWaitingText, syncOtherHostText, syncHostLine, plainName, backupName, SYNC_FILES_MAX, SYNC_UNKNOWN_BYTES, SYNC_TAKE_LABEL
+	syncDoneText, syncWaitingText, syncOtherHostText, syncNotPrivateText, syncHostLine, syncFilesDigest, privateCopyRoot, syncPullMs, plainName, backupName, SYNC_FILES_MAX,
+	SYNC_UNKNOWN_BYTES, SYNC_TAKE_LABEL
 } from '../../src/lib/sessionProjectCore.js';
 
 describe('session projects P2: syncPlan', () => {
@@ -415,6 +416,9 @@ describe('session projects P2: syncPlan', () => {
 		expect(validSyncNonce(NONCE.toUpperCase())).toBe(false);
 		expect(validSyncPub(PUB)).toBe(true);
 		expect(validSyncPub(PUB + ':x')).toBe(false);
+		// one spelling only: the same bytes written with other padding bits, or without the padding, are refused
+		expect(validSyncPub('B' + 'A'.repeat(85) + 'B=')).toBe(false);
+		expect(validSyncPub('B' + 'A'.repeat(86))).toBe(false);
 		expect([...cleanSyncFiles([['a', 'H1'], ['a', 'H2'], ['b'], 'c', [1, 2], ['d', 'x'.repeat(129)], ['e', 'H3']])]).toEqual([['a', 'H1'], ['e', 'H3']]);
 		expect(cleanSyncFiles('nope').size).toBe(0);
 		expect(cleanSyncFiles(Array.from({ length: SYNC_FILES_MAX + 10 }, (_, i) => ['i' + i, 'h'])).size).toBe(SYNC_FILES_MAX);
@@ -428,7 +432,8 @@ describe('session projects P2: syncPlan', () => {
 		const H = await newSyncKeyPair();
 		const M = await newSyncKeyPair();
 		expect(validSyncPub(H.pub)).toBe(true);
-		const ask = { project: 'p1234567', nonce: NONCE, host: 'peer-H', asker: 'peer-G' };
+		const rows = new Map([['f1', 'A'], ['f2', 'B']]);
+		const ask = { project: 'p1234567', nonce: NONCE, host: 'peer-H', asker: 'peer-G', files: await syncFilesDigest(rows) };
 		const proof = await syncSign(H.priv, ask);
 		expect(proof.length).toBeLessThanOrEqual(128);
 		expect(await syncVerify(H.pub, proof, ask)).toBe(true);
@@ -439,6 +444,13 @@ describe('session projects P2: syncPlan', () => {
 		expect(await syncVerify(H.pub, forM, { ...ask, host: 'peer-M' })).toBe(false);
 		expect(await syncVerify(H.pub, forM, ask)).toBe(false);
 		expect(await syncVerify(H.pub, proof, { ...ask, host: 'peer-M' })).toBe(false);
+		// carried on between two links that use the SAME pair of peer ids: the signature holds, but only for the
+		// rows H signed; other rows, one changed hash or another order do not pass
+		expect(await syncVerify(H.pub, proof, { ...ask, files: await syncFilesDigest(new Map([['f1', 'A'], ['f2', 'EVIL']])) })).toBe(false);
+		expect(await syncVerify(H.pub, proof, { ...ask, files: await syncFilesDigest(new Map([['f1', 'A']])) })).toBe(false);
+		expect(await syncVerify(H.pub, proof, { ...ask, files: await syncFilesDigest(new Map([['f2', 'B'], ['f1', 'A']])) })).toBe(false);
+		expect(await syncVerify(H.pub, proof, { ...ask, files: await syncFilesDigest(new Map(rows)) })).toBe(true);
+		expect(await syncVerify(H.pub, proof, { ...ask, files: '' })).toBe(false);
 		// another project, another key, junk
 		expect(await syncVerify(H.pub, proof, { ...ask, project: 'p7654321' })).toBe(false);
 		expect(await syncVerify(M.pub, proof, ask)).toBe(false);
@@ -449,7 +461,8 @@ describe('session projects P2: syncPlan', () => {
 		// the private half cannot be read out
 		expect(H.priv.extractable).toBe(false);
 		// the signed text cannot be shifted between fields
-		expect(syncSignText({ project: 'a', nonce: 'b', host: 'c d', asker: 'e' })).not.toBe(syncSignText({ project: 'a', nonce: 'b', host: 'c', asker: 'd e' }));
+		expect(syncSignText({ project: 'a', nonce: 'b', host: 'c d', asker: 'e', files: 'f' })).not.toBe(syncSignText({ project: 'a', nonce: 'b', host: 'c', asker: 'd e', files: 'f' }));
+		expect(await syncFilesDigest(new Map([['a,b', 'c']]))).not.toBe(await syncFilesDigest(new Map([['a', 'b,c']])));
 	});
 	it('the allowance: stated sizes are counted, unknown sizes and what does not fit wait', () => {
 		const rows = [{ id: 'a', size: 10 }, { id: 'b', size: 0 }, { id: 'c', size: 50 }, { id: 'd' }, { id: 'e', size: 30 }, { id: 'f', size: 5 }];
@@ -470,6 +483,15 @@ describe('session projects P2: syncPlan', () => {
 		expect(q.split('"').length).toBe(7); // only our own three pairs of quote marks
 		expect(SYNC_TAKE_LABEL).toBe("Take the host's version");
 		expect(syncHostLine('Ana\n"Bob"')).toBe("Host: Ana 'Bob'");
+	});
+	it('the copy folder is followed only while it is a private root folder; a pull has a time box', () => {
+		expect(privateCopyRoot({ id: 'F', parentId: null })).toBe(true);
+		for (const not of [null, { id: 'F', parentId: 'P' }, { id: 'F', project: 'p1234567' }, { id: 'F', share: 'mine' }, { id: 'F', share: 'peer' }, { id: 'F', wasShared: true }, { id: 'F', sharedBy: { name: 'x' } }])
+			expect(privateCopyRoot(not)).toBe(false);
+		expect(syncPullMs(0)).toBe(syncPullMs(SYNC_UNKNOWN_BYTES));
+		expect(syncPullMs(1000)).toBe(30020);
+		expect(syncPullMs(1e12)).toBe(syncPullMs(SYNC_UNKNOWN_BYTES));
+		expect(syncNotPrivateText('Castle')).toBe('"Castle": your copy is shared or is a project now, so it is no longer updated from the host.');
 	});
 	it('a project name can always be a Library folder name', () => {
 		expect(projectFolderName('a/b\\c*d')).toBe('a b c d');

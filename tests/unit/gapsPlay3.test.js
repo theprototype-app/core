@@ -1,6 +1,6 @@
 // @ts-nocheck
 import { describe, it, expect } from 'vitest';
-import { retiredByPlay } from '../../src/lib/flowRuntime.js';
+import { retiredByPlay, DIRECT_TARGET_TYPES } from '../../src/lib/flowRuntime.js';
 import { findNodeSpec } from '../../src/lib/nodeCatalog.js';
 
 // gaps-play-3: a Latch / Once with `perPlay` reads a stamp from before the session's Play began as never set.
@@ -24,5 +24,13 @@ describe('reset each Play (Latch / Once)', () => {
 			expect(spec.defaults.perPlay).toBe(true);
 			expect(spec.params.some((p) => p.key === 'perPlay' && p.kind === 'toggle')).toBe(true);
 		}
+	});
+});
+
+// gaps-play-3: a click in one graph drives Particles / Sound on another object by `target`.
+describe('Particles and Sound name their object', () => {
+	it('both are direct-target types (create_flow_nodes keeps `target`, the runtime emits there)', () => {
+		expect(DIRECT_TARGET_TYPES.has('particle')).toBe(true);
+		expect(DIRECT_TARGET_TYPES.has('sound')).toBe(true);
 	});
 });

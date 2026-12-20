@@ -5506,7 +5506,9 @@ function tickPairsOf(type, stamp, time, ctx) {
 	});
 	nodes.forEach((node) => {
 		if (node.type !== type) return;
-		const uuid = implicitOwnerOf(node);
+		// gaps-play-3: a Particles / Sound naming its object (`target`) runs there from any graph, so a
+		// button's click drives the smoke in another object with no selector chain
+		const uuid = directTargetOf(node) ?? implicitOwnerOf(node);
 		if (!uuid) return;
 		const data = resolveInputs(node, nodes, edges, time, ctx);
 		pairs.push(stamp ? { node: { ...node, data }, uuid, trigger: triggerStampFor(node.id, ctx) } : { node: { ...node, data }, uuid });

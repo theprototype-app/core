@@ -447,4 +447,5 @@ function speak(shown) {
 export const busyDebug = () => ({ mine: wireRows(table), remote: [...table.remote].map(([p, s]) => [p, [...s.keys()]]), left: [...leftovers.keys()], said: lastSaid });
 
 // the wire and the select ask reach this module through lockHeld's hooks (peerHandler / objectActions stay off it)
-Object.assign(busyHooks, { apply: applyBusy, sendTo: sendBusyTo, gone: busyPeerGone, ask: busyAsk, allow: allowEditAnyway });
+// debug + menu: suites read them through lockHeld.busyHooks (no new debugHooks import, so no new chunk)
+Object.assign(busyHooks, { apply: applyBusy, sendTo: sendBusyTo, gone: busyPeerGone, ask: busyAsk, allow: allowEditAnyway, debug: busyDebug, menu: busyMenuRows });

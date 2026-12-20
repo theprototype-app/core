@@ -756,3 +756,9 @@ export function scatterEditState() {
 		})()
 	};
 }
+
+// play-boot-room: hand this module to the viewport (editorToolsHold.js); /play never loads it
+import { adoptEditorTool } from './editorToolsHold';
+import './editorTools'; // one import cycle: the three tools share every lazy trigger, so they form ONE chunk group
+import * as scatterEditModule from './scatterEdit';
+adoptEditorTool('scatter', scatterEditModule);

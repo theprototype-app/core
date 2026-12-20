@@ -459,6 +459,9 @@ export default defineConfig({
 						// test page, whose debug rows preload the bake files) fetched the field clipboard, the Profiler store and the look
 						// writer with them, and a load of this file could never fail on its own.
 						{ name: 'first-use', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](fieldClipboard|perf[\\/]perfStore|gltfLookExport|gltfLookPointers)\.js$/ },
+						// play-boot-room (files: group, never add): VR game input left both boots (Scene starts it when the VR controls load).
+						// It and the small VR game-surface files only it and a few lazy VR / HUD files import ride ONE lazy file, not five.
+						{ name: 'vr-game-input', priority: 50, test: /[\\/]src[\\/]lib[\\/](vr[\\/](vrGameInput|vrGamePanel|vrRecIndicator)|hudCanvasDraw|shellVrRows)\.js$/ },
 						// first-use-chunk (files: group, never add): the recorder's sizes / paths and the bake budget / signatures, with the
 						// two small files that are imported only beside them (videoExportCore: recording + moment export; bakeScene: a bake
 						// applied or run). ONE lazy file where there were three; fetched by the recording, moment and bake files only.

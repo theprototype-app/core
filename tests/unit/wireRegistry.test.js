@@ -14,6 +14,7 @@ import { POSE_TYPES } from '$lib/fastChannel.js';
 import { VIEWER_FLOOR, VIEWER_ALLOWED, PLAYER_ALLOWED, PLAYER_WHILE_PLAYING } from '$lib/testPlayers/roles.js';
 import { PLAY_GUEST_TYPES } from '$lib/playGuestTypes.js';
 import { PROOF_TYPES } from '$lib/rejoinProof.js';
+import { wireSource } from './helpers/wireSource.js';
 
 const base199 = JSON.parse(readFileSync(new URL('./fixtures/wire-gates-1.99.json', import.meta.url), 'utf8'));
 // types of 1.99 that 2.0 no longer has: the custom node definition list (NODE-06: a custom node is a code node of its graph)
@@ -31,7 +32,7 @@ const base = Object.fromEntries(
 		.map(([t, r]) => /** @type {[string, any]} */ ([t, /** @type {Record<string, string>} */ (LINK_NAMED)[t] ? { ...r, sender: /** @type {Record<string, string>} */ (LINK_NAMED)[t] } : r]))
 		.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
 );
-const handler = readFileSync(new URL('../../src/lib/peerHandler.svelte.js', import.meta.url), 'utf8');
+const handler = wireSource();
 /** the applier table's keys, read from the source (a rune file does not load in node) */
 const appliers = () => {
 	const a = handler.indexOf('const APPLY = {');

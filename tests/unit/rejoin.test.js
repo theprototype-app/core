@@ -4,6 +4,7 @@
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { get } from 'svelte/store';
+import { wireSource } from './helpers/wireSource.js';
 
 const mem = new Map();
 globalThis.sessionStorage = {
@@ -69,7 +70,7 @@ describe('rejoinOutcome (what the restore prompt waits for)', () => {
 });
 
 describe('the wiring', () => {
-	const peer = readFileSync(new URL('../../src/lib/peerHandler.svelte.js', import.meta.url), 'utf8');
+	const peer = wireSource();
 	const autosave = readFileSync(new URL('../../src/lib/autosave.js', import.meta.url), 'utf8');
 
 	it('a reload says it is one, and the guest comes back on its id dialling the host', () => {

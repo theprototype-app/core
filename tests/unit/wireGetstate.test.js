@@ -8,8 +8,9 @@ import { WIRE, STATE_PULLS } from '../../src/lib/wire/registry.js';
 import { validateWireMessage } from '../../src/lib/wireValidate.js';
 import { canApply, isFloorMessage } from '../../src/lib/cloudHooks.js';
 import { FEATURES, myFeatures, featuresOf, setPeerFeatures, peerHas, dropPeerFeatures } from '../../src/lib/wireProto.js';
+import { wireSource } from './helpers/wireSource.js';
 
-const handler = readFileSync(new URL('../../src/lib/peerHandler.svelte.js', import.meta.url), 'utf8');
+const handler = wireSource();
 const body = (/** @type {string} */ name) => {
 	const a = handler.indexOf('\n\t' + name + '(');
 	return handler.slice(a, handler.indexOf('\n\t}', a));

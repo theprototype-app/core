@@ -7,6 +7,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { lazyOnce } from '../../src/lib/lazyOnce.js';
+import { applySource } from './helpers/wireSource.js';
 
 describe('lazyOnce: a lazy module, kept once loaded', () => {
 	it('the first message waits for the load; the second is handed over in the same task, with no import hop', async () => {
@@ -75,7 +76,7 @@ describe('lazyOnce: a lazy module, kept once loaded', () => {
 });
 
 describe('peerHandler routes the confirm relay through it', () => {
-	const src = readFileSync(new URL('../../src/lib/peerHandler.svelte.js', import.meta.url), 'utf8');
+	const src = applySource();
 	it('agentconfirmreq / agentconfirmans go to the kept confirmGate module, never a fresh import per message', () => {
 		const at = src.indexOf('\tagentconfirmreq(self, conn, data, dispatch) {');
 		expect(at).toBeGreaterThan(0);

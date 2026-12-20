@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { botMayApply, VIEWER_FLOOR, VIEWER_ALLOWED, PLAYER_ALLOWED, PLAYER_WHILE_PLAYING } from '../../src/lib/testPlayers/roles.js';
 import { overlayStorage } from '../../src/lib/safeStorage.js';
 import { setFrameRefusalHandler } from '../../src/lib/peerCodec.js';
+import { wireSource } from './helpers/wireSource.js';
 
 // 61 G3 — Test with players. The transport is checked end to end in the e2e suite (two bots in real
 // frames); here: one local link's contract (open / data / close, the byte meter, the codec's limits),
@@ -257,7 +258,7 @@ describe('bot hello', () => {
 // type, an old spelling) allows nothing and reads as if it did. Counterfactual: add 'transformset' back
 // to PLAYER_WHILE_PLAYING and the row is red.
 describe('every listed type is one the wire handler dispatches', () => {
-	const peerSrc = readFileSync(new URL('../../src/lib/peerHandler.svelte.js', import.meta.url), 'utf8');
+	const peerSrc = wireSource();
 	const pluginSrc = readFileSync(new URL('../../src/lib/cloudPlugin.js', import.meta.url), 'utf8');
 	// an applier in the APPLY table: `type(self, conn, data, dispatch) {`
 	const dispatched = (/** @type {string} */ t) => new RegExp("^\\t'?" + t + "'?\\(self, conn, data, dispatch\\) \\{$", 'm').test(peerSrc);

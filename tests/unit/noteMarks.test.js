@@ -1,4 +1,4 @@
-// @ts-nocheck — assertions on plain objects
+// @ts-nocheck: assertions on plain objects
 // ai-marks: a review note's drawing among the objects (noteMarks.js, a leaf). The tool's check refuses a wrong list
 // whole; the boundary normaliser (a save, a peer's message) drops a wrong mark and caps the count.
 import { describe, it, expect } from 'vitest';

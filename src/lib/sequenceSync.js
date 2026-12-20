@@ -14,9 +14,6 @@
 // only a STRICTLY older one (an ordered DataConnection makes an equal stamp "later"). Undo
 // re-applies only what its own step changed (applyDelta), never a whole old document.
 
-import { get } from 'svelte/store';
-import { sessionNow } from './sessionClock';
-import { peers } from '../stores/appStore';
 import { registerHistoryKind, recordEntry } from './history';
 import {
 	sequences,
@@ -25,44 +22,48 @@ import {
 	registerSequenceBroadcast,
 	registerSequenceHistory
 } from './sequences';
+import { get } from 'svelte/store';
 import { normalizeSequence } from './sequenceCore';
 import { adoptSequenceSync } from './sequenceBoot';
 import { isStamped, stampChanges } from './sequenceMerge';
-import { retryUntilOpen } from './netBackoff.js';
+import { createDocSync } from './docSync.js';
 import { mergeSequences, sameContent, applyDelta } from './sequenceMergeJoin'; // boot-diet-195: the lazy half
-import { sendToPeer } from './wire/send.js';
+
+/** @param {any} a @param {any} b */
+function sameDoc(a, b) {
+	if (!a || !b) return a === b;
+	return sameContent({ ...a, changedAt: 0 }, { ...b, changedAt: 0 });
+}
+
+// NET-06: the shared keyed-document shape (createDocSync); sequences bring their own merge (77) as the appliers
+const sync = createDocSync({
+	type: 'seq',
+	deleteType: 'seqdelete',
+	allType: 'seqs',
+	allField: 'seqs',
+	keyField: 'id',
+	skipEmpty: true,
+	holdInGesture: true,
+	normalize: normalizeSequence,
+	docOf: sequenceOf,
+	all: () => get(sequences),
+	write: (id, doc, opts) => setSequence(id, doc, opts),
+	kind: 'seq',
+	record: recordEntry,
+	same: sameDoc,
+	applyOne: applyRemoteSequence,
+	applyDelete: applyRemoteSequenceDelete
+});
 
 // ---- outbound -------------------------------------------------------------------
 
-/** @param {string} id @param {any} doc @param {number} [at] when a delete was made (default: now) */
-function broadcast(id, doc, at) {
-	/** @type {any} */
-	const peer = get(peers);
-	if (!peer) return;
-	if (doc) peer.send({ type: 'seq', id, doc: normalizeSequence(doc) });
-	else peer.send({ type: 'seqdelete', id, changedAt: at ?? sessionNow() });
-}
-
 /**
  * Full-state reply for a late joiner (golden rule 3), retried until the conn is OPEN —
- * peerjs silently drops anything sent earlier (golden rule 2).
- * @param {string} peerId @param {number} [tries]
+ * peerjs silently drops anything sent earlier (golden rule 2). Nothing is sent for no sequences.
+ * @param {string} peerId
  */
-export function sendSequences(peerId, tries = 0) {
-	/** @type {any} */
-	const peer = get(peers);
-	const conn = peer?.peer?.connections?.[peerId]?.[0] ?? peer?.connections?.[peerId];
-	if (!conn) return;
-	const all = get(sequences);
-	if (!Object.keys(all).length) return;
-	if (!conn.open) {
-		retryUntilOpen(tries, 40, 250, (n) => sendSequences(peerId, n));
-		return;
-	}
-	/** @type {Record<string, any>} */
-	const seqs = {};
-	for (const [id, doc] of Object.entries(all)) seqs[id] = normalizeSequence(doc);
-	sendToPeer(conn, { type: 'seqs', seqs });
+export function sendSequences(peerId) {
+	sync.sendAll(peerId);
 }
 
 // ---- inbound --------------------------------------------------------------------
@@ -84,12 +85,12 @@ export function applyRemoteSequence(data) {
 	}
 	const merged = mergeSequences(mine, incoming);
 	if (sameContent(merged, mine) && JSON.stringify(merged.gone ?? {}) === JSON.stringify(mine.gone ?? {})) {
-		if (!sameContent(merged, incoming)) broadcast(id, merged);
+		if (!sameContent(merged, incoming)) sync.broadcast(id, merged);
 		return;
 	}
 	setSequence(id, merged, { silent: true, raw: true, stamp: merged.changedAt });
 	// the sender lacks something we had: one send back (content-idempotent, so it settles)
-	if (!sameContent(merged, incoming)) broadcast(id, merged);
+	if (!sameContent(merged, incoming)) sync.broadcast(id, merged);
 }
 
 /** @param {any} data */
@@ -103,46 +104,16 @@ export function applyRemoteSequenceDelete(data) {
 
 /** The whole map, from a `getseqs` reply. @param {any} data */
 export function applyRemoteSequences(data) {
-	const seqs = data?.seqs;
-	if (!seqs || typeof seqs !== 'object') return;
-	for (const [id, doc] of Object.entries(seqs)) applyRemoteSequence({ id, doc });
+	sync.applyAll(data);
 }
 
 // ---- history --------------------------------------------------------------------
 
 // A drag writes on every pointermove; ONE undo step and ONE broadcast per gesture.
-/** @type {Map<string, any>} */
-const gestures = new Map();
-
-/** @param {string} id */
-export function beginSequenceGesture(id) {
-	if (!gestures.has(id)) gestures.set(id, sequenceOf(id));
-}
-
-/** @param {string} id */
-export function endSequenceGesture(id) {
-	if (!gestures.has(id)) return;
-	const before = gestures.get(id);
-	gestures.delete(id);
-	const after = sequenceOf(id);
-	if (sameDoc(before, after)) return;
-	recordEntry({ kind: 'seq', key: id, before, after });
-	broadcast(id, after);
-}
-
-/** Drop an open gesture, putting the document back as it was (Esc on a drag). @param {string} id */
-export function cancelSequenceGesture(id) {
-	if (!gestures.has(id)) return;
-	const before = gestures.get(id);
-	gestures.delete(id);
-	setSequence(id, before, { silent: true, raw: true });
-}
-
-/** @param {any} a @param {any} b */
-function sameDoc(a, b) {
-	if (!a || !b) return a === b;
-	return sameContent({ ...a, changedAt: 0 }, { ...b, changedAt: 0 });
-}
+export const beginSequenceGesture = sync.beginGesture;
+export const endSequenceGesture = sync.endGesture;
+/** Drop an open gesture, putting the document back as it was (Esc on a drag). */
+export const cancelSequenceGesture = sync.cancelGesture;
 
 registerHistoryKind('seq', (/** @type {any} */ entry, /** @type {any} */ state) => {
 	// `state` IS entry.before or entry.after — an IDENTITY comparison (the hud/anim idiom)
@@ -174,27 +145,24 @@ export function startSequenceSync() {
 /** a local write -> the peers (sequenceBoot hands over the ones made before this module loaded)
  * @param {string} id @param {any} doc @param {number} [at] when the write was made, for one that waited */
 export function localBroadcast(id, doc, at) {
-	if (gestures.has(id)) return; // endSequenceGesture sends the settled doc once
-	broadcast(id, doc, at);
+	sync.onWrite(id, doc, at); // inside a gesture: the end sends the settled doc once
 }
 
 /** a local write -> one undo step @param {string} id @param {any} before @param {any} after */
 export function localHistory(id, before, after) {
-	if (gestures.has(id)) return;
-	if (sameDoc(before, after)) return;
-	recordEntry({ kind: 'seq', key: id, before, after });
+	sync.onHistory(id, before, after);
 }
 
 /** Test seam. */
 export function stopSequenceSync() {
 	for (const dispose of disposers) dispose();
 	disposers = [];
-	gestures.clear();
+	sync.clearGestures();
 }
 
 /** test/debug view */
 export function sequenceSyncDebug() {
-	return { wired: disposers.length > 0, gestures: [...gestures.keys()] };
+	return { wired: disposers.length > 0, gestures: sync.gestureKeys() };
 }
 
 // boot-diet-195: the boot's door (sequenceBoot) gets this module the moment it runs, and hands over what waited

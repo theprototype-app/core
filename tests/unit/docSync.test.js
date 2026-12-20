@@ -11,7 +11,7 @@ vi.mock('../../src/lib/sessionClock', () => ({ sessionNow: () => 777 }));
 
 const { createDocSync } = await import('../../src/lib/docSync.js');
 
-function family(holdInGesture = false) {
+function family(holdInGesture = false, extra = {}) {
 	const store = {};
 	const records = [];
 	const writes = [];
@@ -30,7 +30,8 @@ function family(holdInGesture = false) {
 		},
 		kind: 'x',
 		record: (e) => records.push(e),
-		holdInGesture
+		holdInGesture,
+		...extra
 	});
 	return { sync, store, records, writes };
 }
@@ -95,5 +96,42 @@ describe('createDocSync', () => {
 		sync.onWrite('a', store.a);
 		sync.endGesture('a');
 		expect(sent.length).toBe(1);
+	});
+
+	it('a family with its own shape: key field, no empty reply, its own appliers and "same", cancel puts back', () => {
+		const got = [];
+		const { sync, store, records, writes } = family(true, {
+			keyField: 'id',
+			skipEmpty: true,
+			same: (a, b) => (a?.v ?? null) === (b?.v ?? null),
+			applyOne: (d) => got.push(['one', d]),
+			applyDelete: (d) => got.push(['del', d])
+		});
+		sync.sendAll('j');
+		expect(sent).toEqual([]);
+		sync.applyAll({ xs: { a: { v: 1 } } });
+		sync.applyDelete({ id: 'a' });
+		expect(got).toEqual([['one', { id: 'a', doc: { v: 1 } }], ['del', { id: 'a' }]]);
+		sync.broadcast('a', { v: 1 });
+		sync.onWrite('b', null, 42);
+		expect(sent).toEqual([
+			{ type: 'x', id: 'a', doc: { v: 1, n: true } },
+			{ type: 'xdelete', id: 'b', changedAt: 42 }
+		]);
+		sent.length = 0;
+		store.a = { v: 1, changedAt: 1 };
+		sync.beginGesture('a');
+		store.a = { v: 1, changedAt: 2 };
+		sync.endGesture('a');
+		expect(records).toEqual([]);
+		sync.onHistory('a', { v: 1, changedAt: 1 }, { v: 1, changedAt: 3 });
+		expect(records).toEqual([]);
+		sync.beginGesture('a');
+		store.a = { v: 9 };
+		sync.cancelGesture('a');
+		expect(store.a).toEqual({ v: 1, changedAt: 2 });
+		expect(writes.at(-1).opts).toEqual({ silent: true, raw: true });
+		expect(sync.gestureActive('a')).toBe(false);
+		expect(sent).toEqual([]);
 	});
 });

@@ -439,6 +439,62 @@
 .ap-wait {
 	color: var(--warn-text);
 }
+/* 67 scene panels: the app's own mark (R6), the held row, the list window */
+.sp-mark {
+	display: flex;
+	flex-direction: column;
+	font-weight: 600;
+}
+.sp-from {
+	font-weight: 400;
+	color: var(--warn-text);
+}
+.sp-held {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	margin-bottom: 8px;
+	padding: 8px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-input);
+}
+.sp-held-btns {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+.sp-rows {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	margin: 6px 0;
+	padding: 0;
+	list-style: none;
+}
+.sp-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+.sp-open {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	padding: 4px 6px;
+	border: 0;
+	border-radius: var(--radius-input);
+	background: transparent;
+	color: var(--text);
+	text-align: left;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.sp-open[aria-pressed='true'] {
+	color: var(--accent-text);
+}
+.sp-open:hover {
+	background: var(--hover-bg, rgba(255, 255, 255, 0.06));
+}
 .ap-shared {
 	color: var(--accent-text);
 }

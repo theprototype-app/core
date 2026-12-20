@@ -1,6 +1,6 @@
 <script module>
 	/** 48 O1: what the settings search matches beyond the row names */
-	export const keywords = ['privacy', 'error reports', 'crash reports', 'telemetry', 'anonymous', 'opt out', 'diagnostics', 'bug', 'usage counts', 'analytics', 'do not track', 'hide my ip', 'ip address', 'relay', 'turn'];
+	export const keywords = ['privacy', 'error reports', 'crash reports', 'telemetry', 'anonymous', 'opt out', 'diagnostics', 'bug', 'usage counts', 'analytics', 'do not track', 'hide my ip', 'ip address', 'relay', 'turn', 'scene panels', 'panels you allowed', 'revoke'];
 </script>
 
 <script>
@@ -18,6 +18,10 @@
 	import { peers } from '../../../stores/appStore';
 	import { hideMyIp, relayStatus } from '$lib/hideMyIp';
 	import { onMount } from 'svelte';
+	import Button from '../../ui/Button.svelte';
+	// 67 S5 C3: the scene panels this person allowed to run on this device (hashes; titles when the panel is in this scene)
+	import { scenePanels, scenePanelsMine, allowedScenePanelHashes, forgetScenePanelsMine } from '$lib/scenePanels.js';
+	import { scenePanelHash } from '$lib/agentPanelCore.js';
 
 	// 71 TR4: the cloud plugin puts its relay credential on the Peer by itself, with no event to
 	// listen to, so the status line reads the live config once a second while this is open
@@ -28,6 +32,9 @@
 		connected = ($peers?.openedPeers?.size ?? 0) > 0;
 	};
 	$effect(readRelay);
+	const allowedPanels = $derived(
+		allowedScenePanelHashes($scenePanelsMine).map((h) => ({ h, title: $scenePanels.list.find((p) => scenePanelHash(p) === h)?.spec.title ?? '' }))
+	);
 	onMount(() => {
 		const t = setInterval(readRelay, 1000);
 		return () => clearInterval(t);
@@ -79,9 +86,42 @@
 			<SettingRow id="row-usage-counts" label="Usage counts" description="This build counts nothing, so nothing leaves this device." keywords="analytics telemetry privacy" />
 		{/if}
 	</Section>
+	<Section variant="card" label="Panels you allowed" badge="This device">
+		<SettingRow id="row-scene-panels-allowed" label="Panels you allowed" description="Scene panels from someone else that may run here when you press their buttons." keywords="scene panels allow revoke scripts" />
+		{#if allowedPanels.length}
+			<ul class="sp-allowed" data-scene-panels-allowed>
+				{#each allowedPanels as a (a.h)}
+					<li>
+						<span class="flex-1">{a.title || 'A panel not in this scene'}</span>
+						<Button size="sm" variant="outline" aria-label={'Revoke ' + (a.title || 'this panel')} onclick={() => forgetScenePanelsMine(a.h)}>Revoke</Button>
+					</li>
+				{/each}
+			</ul>
+			<span class="sp-allowed-all"><Button size="sm" variant="outline" data-revoke-all onclick={() => forgetScenePanelsMine()}>Revoke all</Button></span>
+		{:else}
+			<p class="hide-ip-note">None yet.</p>
+		{/if}
+	</Section>
 </div>
 
 <style>
+	.sp-allowed {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+		margin: 0;
+		padding: 0 12px 6px;
+		list-style: none;
+	}
+	.sp-allowed li {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+	}
+	.sp-allowed-all {
+		display: block;
+		padding: 0 12px 10px;
+	}
 	.hide-ip-note {
 		margin: 0;
 		padding: 0 12px 10px;

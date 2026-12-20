@@ -9,17 +9,18 @@
 // WHAT IT REACHES (R3): queued create / copy / move / remove, checked by agentPanelCore.checkRunEdits, applied
 // through the same local paths the AI's free-tier scene tools use (create_objects, its `from` copy, the transform
 // write, delete): role, lock, replication and undo come with them. Nothing else.
-import { get } from 'svelte/store';
+import { get, derived } from 'svelte/store';
 import { registerHistoryKind, recordEntry, beginHistoryBatch, endHistoryBatch } from './history';
-import { objectsGroup, lockedObjects, isLocked } from '../stores/sceneStore.js';
-import { showToast } from '../stores/appStore';
+import { objectsGroup, lockedObjects, isLocked, selectedObjects } from '../stores/sceneStore.js';
 import { iAmViewer } from './agentChat.js';
+import { rolesInfo } from './cloudHooks';
 import { duplicateObject, deleteObjectsByUuid } from './objectActions';
 import { beginWireBatch, endWireBatch } from './wireBatch.js';
 import { findRef } from './ai/objectRef.js';
-import { scenePanels, setScenePanels, scenePanelById, isScenePanelMine, markScenePanelMine, openScenePanels } from './scenePanels.js';
+import { scenePanels, setScenePanels, scenePanelById, isScenePanelMine, isScenePanelMade, markScenePanelMine, markScenePanelAllowed, openScenePanels } from './scenePanels.js';
 import {
 	checkEvent,
+	controlById,
 	checkRunEdits,
 	mergeValues,
 	normalizeScenePanel,
@@ -66,6 +67,8 @@ function commitList(next, label) {
 export function mayEditPanels() {
 	return !iAmViewer() && get(isLocked) !== true;
 }
+/** the same, as a store the window redraws on */
+export const canEditPanels = derived([rolesInfo, isLocked], () => mayEditPanels());
 
 /** New: the starter panel, made here, so it is this device's own (R1a) */
 export function newScenePanel() {
@@ -99,7 +102,7 @@ export function pinScenePanel(id, pinned) {
 export function allowScenePanels(ids) {
 	for (const id of ids) {
 		const p = scenePanelById(id);
-		if (p) markScenePanelMine(p);
+		if (p) markScenePanelAllowed(p);
 	}
 }
 
@@ -147,7 +150,13 @@ const readers = {
 		const r = findRef(get(objectsGroup), ref);
 		return 'node' in r ? viewOf(r.node) : null;
 	},
-	selected: () => []
+	selected: () => {
+		const group = get(objectsGroup);
+		return get(selectedObjects)
+			.slice(0, 200)
+			.map((u) => viewOf(group?.getObjectByProperty('uuid', u)))
+			.filter(Boolean);
+	}
 };
 
 /** an object another peer holds @param {string} uuid */
@@ -157,37 +166,49 @@ let seq = 0;
 
 /**
  * A person's change or press in a scene panel. A change stores the value; then (both kinds) the script runs
- * when R2 allows it. @param {string} id @param {{control: string, kind: 'change'|'press', value?: any}} d
+ * when R2 allows it. `by` names the person's own connected AI when it pressed (owner 20 Dec: only buttons, only
+ * of a panel that may run here; the caller asked through the existing press consent first).
+ * @param {string} id @param {{control: string, kind: 'change'|'press', value?: any}} d @param {{by?: string}} [opts]
+ * @returns {Promise<string>} '' when it ran (or had nothing to run), else why not
  */
-export async function scenePanelEvent(id, d) {
+export async function scenePanelEvent(id, d, opts = {}) {
 	const p = scenePanelById(id);
-	if (!p || !mayEditPanels()) return;
+	if (!p) return 'no such panel';
+	if (!mayEditPanels()) return 'a viewer cannot use panels';
 	const ev = checkEvent(p.spec, d);
-	if (!ev) return;
+	if (!ev) return 'no such control';
+	const type = controlById(p.spec, ev.control)?.type;
+	// owner 20 Dec: no text boxes in a panel from someone else (2.4.0); refused here too, not only undrawn
+	if ((type === 'text' || type === 'textarea') && !isScenePanelMade(p)) return 'text boxes are off in panels from someone else';
+	if (opts.by && (ev.kind !== 'press' || !isScenePanelMine(p))) return 'the AI may only press buttons of a panel that may run here';
 	if (ev.kind === 'change') setValues(id, { [ev.control]: ev.value });
-	if (!p.script.trim()) return;
-	if (!isScenePanelMine(p)) return note(id, 'Scripts are off for this panel.', 'warn'); // R2: held, nothing compiled
+	if (!p.script.trim()) return '';
+	if (!isScenePanelMine(p)) return (note(id, 'Scripts are off for this panel.', 'warn'), 'scripts are off for this panel'); // R2: held, nothing compiled
 	await panelSandboxReady();
 	const now = scenePanelById(id);
 	// R2: a script changed while the press was on its way never runs in its place
-	if (!now || now.script !== p.script || !isScenePanelMine(now) || !mayEditPanels()) return;
+	if (!now || now.script !== p.script || !isScenePanelMine(now) || !mayEditPanels()) return 'the panel changed: nothing ran';
 	const out = runPanelScriptInGuest(now.script, { control: ev.control, kind: ev.kind, value: ev.value }, now.values, (Date.now() ^ ++seq) >>> 0, readers, RUN_EDITS_MAX);
-	if (!out) return note(id, 'The script engine is still loading. Try again.', 'warn');
-	if (out.error) return note(id, 'Script error: ' + out.error, 'error');
+	if (!out) return (note(id, 'The script engine is still loading. Try again.', 'warn'), 'the script engine is still loading');
+	if (out.error) return (note(id, 'Script error: ' + out.error, 'error'), 'script error: ' + out.error);
 	const checked = checkRunEdits(out.edits);
-	if (!checked.ok) return note(id, checked.error, 'error');
-	const problems = await applyEdits(checked.edits, now.spec.title + ': ' + (out.log || 'ran ' + ev.label));
+	if (!checked.ok) return (note(id, checked.error, 'error'), checked.error);
+	const problems = await applyEdits(checked.edits, now.spec.title + ': ' + (out.log || 'ran ' + ev.label), opts.by);
 	if (out.set && typeof out.set === 'object') setValues(id, out.set);
 	if (problems.length) note(id, problems.slice(0, 3).join('; '), 'warn');
 	else if (typeof out.status === 'string') note(id, out.status, 'ok');
-	else runNotes.delete(id);
+	else {
+		runNotes.delete(id);
+		for (const fn of noteListeners) fn();
+	}
+	return '';
 }
 
 /** @type {any} */
 let toolsMod = null;
 
-/** apply checked edits as ONE undo step, wire-batched @param {any[]} edits @param {string} label @returns {Promise<string[]>} */
-async function applyEdits(edits, label) {
+/** apply checked edits as ONE undo step, wire-batched @param {any[]} edits @param {string} label @param {string} [by] @returns {Promise<string[]>} */
+async function applyEdits(edits, label, by) {
 	if (!edits.length) return [];
 	if (edits.some((e) => e.op === 'create' || e.op === 'move' || e.op === 'copy')) toolsMod ??= await import('./ai/tools.js');
 	/** @type {string[]} */
@@ -222,7 +243,7 @@ async function applyEdits(edits, label) {
 		}
 	} finally {
 		endWireBatch();
-		endHistoryBatch(label.slice(0, 120));
+		endHistoryBatch(label.slice(0, 120), by);
 	}
 	return problems;
 }

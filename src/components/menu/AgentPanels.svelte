@@ -32,6 +32,22 @@
 	// static: the VR board rides this lazy chunk (a further import() would be a build file of its own)
 	import { mountAgentPanelsVR } from '$lib/agentPanelsVR.js';
 	import { isLocked, isVRMode } from '../../stores/sceneStore';
+	import { saveTppanelText } from '$lib/agentPanels.js';
+	// 67 S1/S2/S4/S5: the SCENE's own panels (person-authored, saved in the scene) share this window and its controls
+	import { scenePanels, openScenePanels, scenePanelsListOpen, scenePanelsMine, scenePanelsChangedBy, isScenePanelMine, isScenePanelMade } from '$lib/scenePanels.js';
+	import { scenePanelHash, SCENE_PANELS_MAX, TPPANEL_EXT } from '$lib/agentPanelCore.js';
+	import {
+		scenePanelEvent,
+		canEditPanels,
+		newScenePanel,
+		deleteScenePanel,
+		allowScenePanels,
+		importScenePanel,
+		pinScenePanel,
+		scenePanelFile,
+		runNotes,
+		onRunNote
+	} from '$lib/scenePanelRun.js';
 
 	// P1 VR: in a headset the same panels are a board in front of the person (agentPanelsVR.js)
 	$effect(() => {
@@ -46,6 +62,57 @@
 			off?.();
 		};
 	});
+
+	// ---- scene panels (67) -----------------------------------------------------------------------------
+	/** the run notes, redrawn on change (the words live in scenePanelRun.js) */
+	let notesTick = $state(0);
+	$effect(() => onRunNote(() => notesTick++));
+	const noteOf = (/** @type {string} */ id) => (notesTick >= 0 ? runNotes.get(id) ?? null : null);
+	/** "Not now" on a held panel: the row folds away until the person presses a disabled control (R4 C2) @type {Record<string, boolean>} */
+	let notNow = $state({});
+	let listNotNow = $state(false);
+	/** a panel that could run here and then changed from elsewhere: id -> the hash it had (R2 "changed" line) @type {Record<string, string>} */
+	let wasMine = $state({});
+	/** @type {Record<string, string>} */
+	let changedBy = $state({});
+	$effect(() => {
+		const mine = $scenePanelsMine;
+		const next = { ...wasMine };
+		const by = { ...changedBy };
+		for (const p of $scenePanels.list) {
+			const h = scenePanelHash(p);
+			if (isScenePanelMine(p, mine)) {
+				next[p.id] = h;
+				delete by[p.id];
+			} else if (next[p.id] && next[p.id] !== h && !(p.id in by)) by[p.id] = $scenePanelsChangedBy || 'someone else';
+		}
+		wasMine = next;
+		changedBy = by;
+	});
+	const sceneOpen = $derived($openScenePanels.map((id) => $scenePanels.list.find((p) => p.id === id)).filter(Boolean));
+	const heldCount = $derived($scenePanels.list.filter((p) => p.script.trim() && !isScenePanelMine(p, $scenePanelsMine)).length);
+	const closeScenePanel = (/** @type {string} */ id) => openScenePanels.update((o) => o.filter((x) => x !== id));
+	const openScenePanel = (/** @type {string} */ id) => openScenePanels.update((o) => [...o.filter((x) => x !== id), id]);
+	async function saveScenePanel(/** @type {string} */ id) {
+		const f = scenePanelFile(id);
+		if (f) await saveTppanelText(f.name, f.text);
+	}
+	/** Import a .tppanel from this device @param {Event} e */
+	async function importFile(e) {
+		const input = /** @type {HTMLInputElement} */ (e.currentTarget);
+		const file = input.files?.[0];
+		input.value = '';
+		if (!file) return;
+		const r = importScenePanel(await file.text());
+		if ('error' in r) importError = String(r.error);
+		else {
+			importError = '';
+			openScenePanel(r.panel.id);
+		}
+	}
+	let importError = $state('');
+	/** @type {HTMLInputElement | undefined} */
+	let fileInput = $state();
 
 	/** which tab each panel shows @type {Record<string, string>} */
 	let tabOf = $state({});
@@ -93,11 +160,167 @@
 	}
 </script>
 
+{#snippet panelBody(/** @type {any} */ spec, /** @type {any} */ values, /** @type {string} */ key, /** @type {boolean} */ usable, /** @type {(id: string, v: any) => void} */ change, /** @type {(id: string) => void} */ press, /** @type {boolean} */ noText)}
+	{@const tabs = spec.tabs}
+	{@const tab = tabs.find((/** @type {any} */ t) => t.id === tabOf[key]) ?? tabs[0]}
+	{@const base = domId(key)}
+	{#if tabs.length > 1}
+		<div class="ap-tabs" role="tablist" aria-label={spec.title + ' tabs'}>
+			{#each tabs as t (t.id)}
+				<button
+					role="tab"
+					id={base + '-tab-' + t.id}
+					aria-selected={t.id === tab.id}
+					aria-controls={base + '-pane'}
+					tabindex={t.id === tab.id ? 0 : -1}
+					class="ap-tab"
+					class:ap-tab-on={t.id === tab.id}
+					onclick={() => (tabOf = { ...tabOf, [key]: t.id })}>{t.title}</button
+				>
+			{/each}
+		</div>
+	{/if}
+	<div id={base + '-pane'} role={tabs.length > 1 ? 'tabpanel' : undefined} aria-labelledby={tabs.length > 1 ? base + '-tab-' + tab.id : undefined}>
+		{#each tab.sections as s, si (si)}
+			<section class="ap-section" aria-label={s.title || undefined}>
+				{#if s.title}<h3 class="ap-section-title">{s.title}</h3>{/if}
+				{#each s.controls as c (c.id)}
+					{@const cid = base + '-' + c.id}
+					{@const off = !usable || c.disabled}
+					{@const helpId = c.help ? cid + '-help' : undefined}
+					<div class="ap-row ap-{c.type}" data-control={c.id}>
+						{#if c.type === 'slider'}
+							<label class="ap-label" for={cid}>{c.label}</label>
+							<span class="ap-range-row">
+								<input
+									id={cid}
+									class="ap-range"
+									type="range"
+									min={c.min}
+									max={c.max}
+									step={c.step}
+									value={values[c.id]}
+									disabled={off}
+									aria-describedby={helpId}
+									aria-valuetext={fmt(c)(values[c.id])}
+									oninput={(e) => change(c.id, parseFloat(e.currentTarget.value))}
+								/>
+								<output class="ap-range-val" for={cid}>{fmt(c)(values[c.id])}</output>
+							</span>
+						{:else if c.type === 'number'}
+							<label class="ap-label" for={cid}>{c.label}</label>
+							<input
+								id={cid}
+								class="tp-field ap-input"
+								type="number"
+								min={c.min}
+								max={c.max}
+								step={c.step ?? 'any'}
+								value={values[c.id]}
+								disabled={off}
+								aria-describedby={helpId}
+								oninput={(e) => {
+									const n = parseFloat(e.currentTarget.value);
+									if (Number.isFinite(n)) change(c.id, n);
+								}}
+							/>
+						{:else if c.type === 'select'}
+							<label class="ap-label" for={cid}>{c.label}</label>
+							<select id={cid} class="tp-field ap-input ap-select" value={values[c.id]} disabled={off} aria-describedby={helpId} onchange={(e) => change(c.id, e.currentTarget.value)}>
+								{#each c.options as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
+							</select>
+						{:else if c.type === 'toggle'}
+							<label class="ap-label" for={cid}>{c.label}</label>
+							<input id={cid} class="ap-switch" type="checkbox" role="switch" checked={!!values[c.id]} disabled={off} aria-describedby={helpId} onchange={(e) => change(c.id, e.currentTarget.checked)} />
+						{:else if c.type === 'colour'}
+							<label class="ap-label" for={cid}>{c.label}</label>
+							<input id={cid} class="ap-colour" type="color" value={values[c.id]} disabled={off} aria-describedby={helpId} oninput={(e) => change(c.id, e.currentTarget.value)} />
+						{:else if noText && (c.type === 'text' || c.type === 'textarea')}
+						<span class="ap-label">{c.label}</span>
+						<span class="ap-help" data-text-off>Text boxes are off in panels from someone else.</span>
+					{:else if c.type === 'text'}
+							<label class="ap-label" for={cid}>{c.label}</label>
+							<input
+								id={cid}
+								class="tp-field ap-input"
+								type="text"
+								autocomplete="off"
+								maxlength={c.maxLength}
+								placeholder={c.placeholder}
+								value={values[c.id]}
+								disabled={off}
+								aria-describedby={helpId}
+								oninput={(e) => change(c.id, e.currentTarget.value)}
+							/>
+						{:else if c.type === 'textarea'}
+							<label class="ap-label" for={cid}>{c.label}</label>
+							<textarea
+								id={cid}
+								class="tp-field ap-textarea"
+								rows={c.rows}
+								maxlength={c.maxLength}
+								placeholder={c.placeholder}
+								value={values[c.id]}
+								disabled={off}
+								aria-describedby={helpId}
+								oninput={(e) => change(c.id, e.currentTarget.value)}
+							></textarea>
+						{:else if c.type === 'button'}
+							<Button id={cid} variant={c.variant === 'primary' ? 'primary' : 'secondary'} size="sm" full disabled={off} aria-describedby={helpId} onclick={() => press(c.id)}>{c.label}</Button>
+						{:else if c.type === 'image'}
+							{#if c.label}<span class="ap-label">{c.label}</span>{/if}
+							{#if c.src}
+								{#if c.frames}
+									<div class="ap-sheet" class:ap-pixel={c.pixelated} role="img" aria-label={c.alt} use:frames={c}></div>
+								{:else}
+									<img class="ap-image" class:ap-pixel={c.pixelated} src={c.src} alt={c.alt} />
+								{/if}
+							{:else}
+								<div class="ap-image-empty" role="img" aria-label={c.alt || 'no image yet'}>No image yet</div>
+							{/if}
+						{:else if c.type === 'files'}
+							{#if c.label}<span class="ap-label">{c.label}</span>{/if}
+							<ul class="ap-files">
+								{#each c.items as f, fi (fi)}
+									<li><Icon name="file-text" size={16} aria-hidden="true" /> {f.name}</li>
+								{/each}
+							</ul>
+						{:else if c.type === 'progress'}
+							<span class="ap-label" id={cid + '-l'}>{c.label}</span>
+							<div
+								class="ap-progress"
+								role="progressbar"
+								aria-labelledby={cid + '-l'}
+								aria-valuemin={c.value === null ? undefined : 0}
+								aria-valuemax={c.value === null ? undefined : 100}
+								aria-valuenow={c.value === null ? undefined : Math.round(c.value * 100)}
+								aria-valuetext={c.text || undefined}
+							>
+								<div class="ap-progress-bar" class:ap-indeterminate={c.value === null} style:width={c.value === null ? '40%' : Math.round(c.value * 100) + '%'}></div>
+							</div>
+							{#if c.text}<span class="ap-help">{c.text}</span>{/if}
+						{:else if c.type === 'status'}
+							<p class="ap-status ap-tone-{c.tone}" role="status">{#if c.label}<strong>{c.label}: </strong>{/if}{c.text}</p>
+						{:else if c.type === 'table'}
+							<table class="ap-table">
+								{#if c.label}<caption>{c.label}</caption>{/if}
+								<thead><tr>{#each c.columns as h, hi (hi)}<th scope="col">{h}</th>{/each}</tr></thead>
+								<tbody>
+									{#each c.rows as r, ri (ri)}<tr>{#each r as cell, ci (ci)}<td>{cell}</td>{/each}</tr>{/each}
+								</tbody>
+							</table>
+						{/if}
+						{#if c.help}<span class="ap-help" id={helpId}>{c.help}</span>{/if}
+					</div>
+				{/each}
+			</section>
+		{/each}
+	</div>
+{/snippet}
+
 {#each $agentPanels as p, index (p.key)}
 	{@const usable = canUse(p)}
 	{@const owner = isOwner(p)}
-	{@const tabs = p.spec.tabs}
-	{@const tab = tabs.find((/** @type {any} */ t) => t.id === tabOf[p.key]) ?? tabs[0]}
 	{@const base = domId(p.key)}
 	{#if !$isLocked}
 		<ToolboxWindow
@@ -143,156 +366,125 @@
 				onpointerdown={() => focusedPanel.set(p.key)}
 				role="presentation"
 			>
-				{#if tabs.length > 1}
-					<div class="ap-tabs" role="tablist" aria-label={p.spec.title + ' tabs'}>
-						{#each tabs as t (t.id)}
-							<button
-								role="tab"
-								id={base + '-tab-' + t.id}
-								aria-selected={t.id === tab.id}
-								aria-controls={base + '-pane'}
-								tabindex={t.id === tab.id ? 0 : -1}
-								class="ap-tab"
-								class:ap-tab-on={t.id === tab.id}
-								onclick={() => (tabOf = { ...tabOf, [p.key]: t.id })}>{t.title}</button
-							>
-						{/each}
-					</div>
-				{/if}
-				<div id={base + '-pane'} role={tabs.length > 1 ? 'tabpanel' : undefined} aria-labelledby={tabs.length > 1 ? base + '-tab-' + tab.id : undefined}>
-					{#each tab.sections as s, si (si)}
-						<section class="ap-section" aria-label={s.title || undefined}>
-							{#if s.title}<h3 class="ap-section-title">{s.title}</h3>{/if}
-							{#each s.controls as c (c.id)}
-								{@const cid = base + '-' + c.id}
-								{@const off = !usable || c.disabled}
-								{@const helpId = c.help ? cid + '-help' : undefined}
-								<div class="ap-row ap-{c.type}" data-control={c.id}>
-									{#if c.type === 'slider'}
-										<label class="ap-label" for={cid}>{c.label}</label>
-										<span class="ap-range-row">
-											<input
-												id={cid}
-												class="ap-range"
-												type="range"
-												min={c.min}
-												max={c.max}
-												step={c.step}
-												value={p.values[c.id]}
-												disabled={off}
-												aria-describedby={helpId}
-												aria-valuetext={fmt(c)(p.values[c.id])}
-												oninput={(e) => changeControl(p.key, c.id, parseFloat(e.currentTarget.value))}
-											/>
-											<output class="ap-range-val" for={cid}>{fmt(c)(p.values[c.id])}</output>
-										</span>
-									{:else if c.type === 'number'}
-										<label class="ap-label" for={cid}>{c.label}</label>
-										<input
-											id={cid}
-											class="tp-field ap-input"
-											type="number"
-											min={c.min}
-											max={c.max}
-											step={c.step ?? 'any'}
-											value={p.values[c.id]}
-											disabled={off}
-											aria-describedby={helpId}
-											oninput={(e) => {
-												const n = parseFloat(e.currentTarget.value);
-												if (Number.isFinite(n)) changeControl(p.key, c.id, n);
-											}}
-										/>
-									{:else if c.type === 'select'}
-										<label class="ap-label" for={cid}>{c.label}</label>
-										<select id={cid} class="tp-field ap-input ap-select" value={p.values[c.id]} disabled={off} aria-describedby={helpId} onchange={(e) => changeControl(p.key, c.id, e.currentTarget.value)}>
-											{#each c.options as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
-										</select>
-									{:else if c.type === 'toggle'}
-										<label class="ap-label" for={cid}>{c.label}</label>
-										<input id={cid} class="ap-switch" type="checkbox" role="switch" checked={!!p.values[c.id]} disabled={off} aria-describedby={helpId} onchange={(e) => changeControl(p.key, c.id, e.currentTarget.checked)} />
-									{:else if c.type === 'colour'}
-										<label class="ap-label" for={cid}>{c.label}</label>
-										<input id={cid} class="ap-colour" type="color" value={p.values[c.id]} disabled={off} aria-describedby={helpId} oninput={(e) => changeControl(p.key, c.id, e.currentTarget.value)} />
-									{:else if c.type === 'text'}
-										<label class="ap-label" for={cid}>{c.label}</label>
-										<input
-											id={cid}
-											class="tp-field ap-input"
-											type="text"
-											autocomplete="off"
-											maxlength={c.maxLength}
-											placeholder={c.placeholder}
-											value={p.values[c.id]}
-											disabled={off}
-											aria-describedby={helpId}
-											oninput={(e) => changeControl(p.key, c.id, e.currentTarget.value)}
-										/>
-									{:else if c.type === 'textarea'}
-										<label class="ap-label" for={cid}>{c.label}</label>
-										<textarea
-											id={cid}
-											class="tp-field ap-textarea"
-											rows={c.rows}
-											maxlength={c.maxLength}
-											placeholder={c.placeholder}
-											value={p.values[c.id]}
-											disabled={off}
-											aria-describedby={helpId}
-											oninput={(e) => changeControl(p.key, c.id, e.currentTarget.value)}
-										></textarea>
-									{:else if c.type === 'button'}
-										<Button id={cid} variant={c.variant === 'primary' ? 'primary' : 'secondary'} size="sm" full disabled={off} aria-describedby={helpId} onclick={() => pressControl(p.key, c.id)}>{c.label}</Button>
-									{:else if c.type === 'image'}
-										{#if c.label}<span class="ap-label">{c.label}</span>{/if}
-										{#if c.src}
-											{#if c.frames}
-												<div class="ap-sheet" class:ap-pixel={c.pixelated} role="img" aria-label={c.alt} use:frames={c}></div>
-											{:else}
-												<img class="ap-image" class:ap-pixel={c.pixelated} src={c.src} alt={c.alt} />
-											{/if}
-										{:else}
-											<div class="ap-image-empty" role="img" aria-label={c.alt || 'no image yet'}>No image yet</div>
-										{/if}
-									{:else if c.type === 'files'}
-										{#if c.label}<span class="ap-label">{c.label}</span>{/if}
-										<ul class="ap-files">
-											{#each c.items as f, fi (fi)}
-												<li><Icon name="file-text" size={16} aria-hidden="true" /> {f.name}</li>
-											{/each}
-										</ul>
-									{:else if c.type === 'progress'}
-										<span class="ap-label" id={cid + '-l'}>{c.label}</span>
-										<div
-											class="ap-progress"
-											role="progressbar"
-											aria-labelledby={cid + '-l'}
-											aria-valuemin={c.value === null ? undefined : 0}
-											aria-valuemax={c.value === null ? undefined : 100}
-											aria-valuenow={c.value === null ? undefined : Math.round(c.value * 100)}
-											aria-valuetext={c.text || undefined}
-										>
-											<div class="ap-progress-bar" class:ap-indeterminate={c.value === null} style:width={c.value === null ? '40%' : Math.round(c.value * 100) + '%'}></div>
-										</div>
-										{#if c.text}<span class="ap-help">{c.text}</span>{/if}
-									{:else if c.type === 'status'}
-										<p class="ap-status ap-tone-{c.tone}" role="status">{#if c.label}<strong>{c.label}: </strong>{/if}{c.text}</p>
-									{:else if c.type === 'table'}
-										<table class="ap-table">
-											{#if c.label}<caption>{c.label}</caption>{/if}
-											<thead><tr>{#each c.columns as h, hi (hi)}<th scope="col">{h}</th>{/each}</tr></thead>
-											<tbody>
-												{#each c.rows as r, ri (ri)}<tr>{#each r as cell, ci (ci)}<td>{cell}</td>{/each}</tr>{/each}
-											</tbody>
-										</table>
-									{/if}
-									{#if c.help}<span class="ap-help" id={helpId}>{c.help}</span>{/if}
-								</div>
-							{/each}
-						</section>
-					{/each}
-				</div>
+				{@render panelBody(p.spec, p.values, p.key, usable, (id, v) => changeControl(p.key, id, v), (id) => pressControl(p.key, id), false)}
 			</div>
 		</ToolboxWindow>
 	{/if}
 {/each}
+
+{#if !$isLocked}
+	{#each sceneOpen as sp, index (sp.id)}
+		{@const mine = isScenePanelMine(sp, $scenePanelsMine)}
+		{@const held = !!sp.script.trim() && !mine}
+		{@const usable = $canEditPanels && !held}
+		{@const key = 'scene-' + sp.id}
+		{@const n = noteOf(sp.id)}
+		<ToolboxWindow
+			id={domId(key)}
+			title={sp.spec.title}
+			label={sp.spec.title + ', scene panel'}
+			key={'scenePanel:' + sp.id}
+			width={sp.spec.size.w}
+			minW={240}
+			defaultRect={{ left: 16 + index * 24, top: 110 + index * 24 }}
+			onclose={() => closeScenePanel(sp.id)}
+		>
+			{#snippet actions()}
+				{#if $canEditPanels && isScenePanelMade(sp, $scenePanelsMine)}
+					<button
+						class="tbx-hbtn sp-pin"
+						title={sp.pinned ? 'Unpin from toolbar' : 'Pin to toolbar'}
+						aria-label={(sp.pinned ? 'Unpin ' : 'Pin ') + sp.spec.title + (sp.pinned ? ' from the toolbar' : ' to the toolbar')}
+						aria-pressed={!!sp.pinned}
+						onclick={() => pinScenePanel(sp.id, !sp.pinned)}><Icon name="pin" size={16} aria-hidden="true" /></button
+					>
+				{/if}
+				{#if $canEditPanels}
+					<button class="tbx-hbtn sp-save" title="Save as .tppanel" aria-label={'Save ' + sp.spec.title + ' as a .tppanel file'} onclick={() => saveScenePanel(sp.id)}
+						><Icon name="save" size={16} aria-hidden="true" /></button
+					>
+				{/if}
+				<button class="tbx-hbtn sp-close" title="Close" aria-label={'Close ' + sp.spec.title} onclick={() => closeScenePanel(sp.id)}><Icon name="x" size={16} aria-hidden="true" /></button>
+			{/snippet}
+			{#snippet status()}
+				<!-- R6: the app's own mark, outside the spec's area -->
+				<span class="ap-owner sp-mark" data-scene-panel-mark>Scene panel{#if !mine && sp.script.trim()}<span class="sp-from">From this scene, not from theprototype.app</span>{/if}</span>
+				{#if !$canEditPanels}<span class="ap-wait">View only</span>{/if}
+			{/snippet}
+			<div class="ap-body" data-scene-panel={sp.id} data-held={held ? '1' : '0'} role="presentation" onpointerdown={() => held && notNow[sp.id] && (notNow = { ...notNow, [sp.id]: false })}>
+				{#if held && $canEditPanels && !notNow[sp.id]}
+					<div class="sp-held" role="group" aria-label="Scripts are off">
+						{#if changedBy[sp.id]}
+							<p class="ap-status ap-tone-warn" data-changed>This panel was changed by {changedBy[sp.id]}. Its scripts are off again.</p>
+						{:else}
+							<p class="ap-status ap-tone-warn">Scripts are off. This panel came from someone else.</p>
+						{/if}
+						<p class="ap-help">Allow lets this panel's buttons change the scene as you. You can undo each press.</p>
+						<span class="sp-held-btns">
+							<Button size="sm" variant="primary" data-allow onclick={() => allowScenePanels([sp.id])}>Allow</Button>
+							<Button size="sm" variant="secondary" data-not-now onclick={() => (notNow = { ...notNow, [sp.id]: true })}>Not now</Button>
+						</span>
+					</div>
+				{/if}
+				{@render panelBody(
+					sp.spec,
+					sp.values,
+					key,
+					usable,
+					(id, v) => void scenePanelEvent(sp.id, { control: id, kind: 'change', value: v }),
+					(id) => void scenePanelEvent(sp.id, { control: id, kind: 'press' }),
+					!isScenePanelMade(sp, $scenePanelsMine)
+				)}
+				{#if n}<p class="ap-status ap-tone-{n.tone}" role="status" data-run-note>{n.text}</p>{/if}
+			</div>
+		</ToolboxWindow>
+	{/each}
+
+	{#if $scenePanelsListOpen}
+		<ToolboxWindow id="scene-panels-list" title="Scene panels" label="Scene panels" key="scenePanelsList" width={300} minW={240} defaultRect={{ left: 16, top: 90 }} onclose={() => scenePanelsListOpen.set(false)}>
+			{#snippet actions()}
+				<button class="tbx-hbtn" title="Close" aria-label="Close Scene panels" onclick={() => scenePanelsListOpen.set(false)}><Icon name="x" size={16} aria-hidden="true" /></button>
+			{/snippet}
+			<div class="ap-body sp-list" data-scene-panels-list>
+				{#if heldCount > 0 && $canEditPanels && !listNotNow}
+					<div class="sp-held" role="group" aria-label="Scripts are off">
+						<p class="ap-status ap-tone-warn">This scene has {heldCount} tool panel{heldCount === 1 ? '' : 's'} with code from someone else.</p>
+						<p class="ap-help">Allow lets this panel's buttons change the scene as you. You can undo each press.</p>
+						<span class="sp-held-btns">
+							<Button size="sm" variant="primary" data-allow-all onclick={() => allowScenePanels($scenePanels.list.filter((p) => p.script.trim() && !isScenePanelMine(p, $scenePanelsMine)).map((p) => p.id))}>Allow all</Button>
+							<Button size="sm" variant="secondary" onclick={() => (listNotNow = true)}>Choose</Button>
+							<Button size="sm" variant="secondary" onclick={() => (listNotNow = true)}>Not now</Button>
+						</span>
+					</div>
+				{/if}
+				{#if !$scenePanels.list.length}
+					<p class="ap-help">This scene has no panels yet. A panel is a small tool window with sliders and buttons that change the scene.</p>
+				{/if}
+				<ul class="sp-rows">
+					{#each $scenePanels.list as sp (sp.id)}
+						{@const isOpen = $openScenePanels.includes(sp.id)}
+						{@const held = !!sp.script.trim() && !isScenePanelMine(sp, $scenePanelsMine)}
+						<li class="sp-row" data-scene-panel-row={sp.id}>
+							<button class="sp-open" aria-pressed={isOpen} onclick={() => (isOpen ? closeScenePanel(sp.id) : openScenePanel(sp.id))}>{sp.spec.title}</button>
+							{#if held}<span class="ap-help">Scripts off</span>{/if}
+							{#if held && $canEditPanels}
+								<Button size="sm" variant="secondary" onclick={() => allowScenePanels([sp.id])}>Allow</Button>
+							{/if}
+							{#if $canEditPanels}
+								<button class="tbx-hbtn" title="Delete" aria-label={'Delete ' + sp.spec.title} onclick={() => deleteScenePanel(sp.id)}><Icon name="trash-2" size={16} aria-hidden="true" /></button>
+							{/if}
+						</li>
+					{/each}
+				</ul>
+				{#if $canEditPanels}
+					<span class="sp-held-btns">
+						<Button size="sm" variant="secondary" disabled={$scenePanels.list.length >= SCENE_PANELS_MAX} onclick={() => newScenePanel()}>New panel</Button>
+						<Button size="sm" variant="secondary" onclick={() => fileInput?.click()}>Import {TPPANEL_EXT}</Button>
+						<input bind:this={fileInput} type="file" accept={TPPANEL_EXT} hidden data-scene-panel-import onchange={importFile} />
+					</span>
+					{#if importError}<p class="ap-status ap-tone-error" role="status">{importError}</p>{/if}
+				{/if}
+			</div>
+		</ToolboxWindow>
+	{/if}
+{/if}

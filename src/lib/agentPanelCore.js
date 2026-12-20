@@ -534,7 +534,7 @@ export const TPPANEL_FORMAT = 'tppanel';
 /**
  * The file a panel saves as: its spec, its last values, and who made it (so a reopen can find that agent,
  * or any agent declaring the same tool id).
- * @param {{spec: any, values: Record<string, any>, agentName?: string, machine?: string}} panel @param {number} [now]
+ * @param {{spec: any, values: Record<string, any>, agentName?: string, machine?: string, script?: string}} panel @param {number} [now]
  */
 export function serializeTppanel(panel, now = Date.now()) {
 	/** @type {any} */
@@ -696,7 +696,7 @@ export function reservedWordIn(spec) {
 	return null;
 }
 
-/** S5 (R1): the hash trust is keyed on: the normalized layout + the script (cyrb53, sync) @param {{spec: any, script: string}} p */
+/** S5 (R1): the hash trust is keyed on: the normalized layout + the script (cyrb53, sync) @param {{spec: any, script: string, [k: string]: any}} p */
 export function scenePanelHash(p) {
 	const str = JSON.stringify(p?.spec ?? null) + '\u0000' + String(p?.script ?? '');
 	let h1 = 0xdeadbeef;

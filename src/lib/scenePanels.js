@@ -46,14 +46,18 @@ export function setScenePanels(list, opts = {}) {
 	if (peer) peer.send({ type: 'scenepanels', ...state });
 }
 
-/** the wire: newest list wins (the sender's role was gated before this) @param {any} data */
-export function applyRemoteScenePanels(data) {
+/** the wire: newest list wins (the sender's role was gated before this) @param {any} data @param {string} [by] the sender's name */
+export function applyRemoteScenePanels(data, by = '') {
 	const at = Number(data?.changedAt) || 0;
 	if (at <= get(scenePanels).changedAt) return;
 	const list = normalizeScenePanels(data.list);
 	scenePanels.set({ list, changedAt: at });
+	scenePanelsChangedBy.set(String(by).slice(0, 60));
 	pruneOpen(list);
 }
+
+/** who sent the newest list from the room (a display name; '' = this device or unknown), for the "changed by" line */
+export const scenePanelsChangedBy = writable('');
 
 /** the handshake push */
 export function scenePanelsState() {
@@ -106,16 +110,35 @@ function writeMine(list) {
 	scenePanelsMine.set(next);
 	safeStorage.setItem(MINE_KEY, JSON.stringify(next));
 }
-/** this person made it here, their AI made it here, or they pressed Allow @param {any} panel */
+// An entry is the bare hash when this person (or their own AI) MADE the panel here, 'a:' + hash when they pressed
+// Allow. Both may run; only a panel made here shows text boxes (owner 20 Dec: no text boxes in panels from someone
+// else in 2.4.0), and Settings lists the allowed ones for Revoke.
+const ALLOWED = 'a:';
+/** this person made it here or their own AI made it here @param {any} panel */
 export function markScenePanelMine(panel) {
 	const h = scenePanelHash(panel);
-	writeMine([...get(scenePanelsMine).filter((x) => x !== h), h]);
+	writeMine([...get(scenePanelsMine).filter((x) => x !== h && x !== ALLOWED + h), h]);
+}
+/** this person pressed Allow (R4 C1) @param {any} panel */
+export function markScenePanelAllowed(panel) {
+	const h = scenePanelHash(panel);
+	const mine = get(scenePanelsMine);
+	if (mine.includes(h)) return;
+	writeMine([...mine.filter((x) => x !== ALLOWED + h), ALLOWED + h]);
 }
 /** may this panel's script run on this device? @param {any} panel @param {string[]} [mine] */
 export function isScenePanelMine(panel, mine = get(scenePanelsMine)) {
+	if (!panel) return false;
+	const h = scenePanelHash(panel);
+	return mine.includes(h) || mine.includes(ALLOWED + h);
+}
+/** made here (not only allowed) @param {any} panel @param {string[]} [mine] */
+export function isScenePanelMade(panel, mine = get(scenePanelsMine)) {
 	return !!panel && mine.includes(scenePanelHash(panel));
 }
-/** Revoke (one hash, or all with no argument) @param {string} [hash] */
+/** the hashes this person allowed (Settings ▸ Panels you allowed) @param {string[]} [mine] */
+export const allowedScenePanelHashes = (mine = get(scenePanelsMine)) => mine.filter((x) => x.startsWith(ALLOWED)).map((x) => x.slice(ALLOWED.length));
+/** Revoke one allowed hash, or every allowed one with no argument (panels made here stay) @param {string} [hash] */
 export function forgetScenePanelsMine(hash) {
-	writeMine(hash ? get(scenePanelsMine).filter((x) => x !== hash) : []);
+	writeMine(get(scenePanelsMine).filter((x) => (hash ? x !== ALLOWED + hash : !x.startsWith(ALLOWED))));
 }

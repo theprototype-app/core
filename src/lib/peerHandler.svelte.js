@@ -644,7 +644,8 @@ const APPLY = {
 		applyRemoteSoundEdits(data); // 102b-sound: a scene's trims and fades
 	},
 	scenepanels(self, conn, data, dispatch) {
-		applyRemoteScenePanels(data); // 67 S2: the scene's tool panels (editors only: the registry's floor)
+		const row = (users ?? []).find((/** @type {any} */ r) => Array.isArray(r) && r[0] === conn.peer);
+		applyRemoteScenePanels(data, (row && row[1]) || ''); // 67 S2: the scene's tool panels (editors only: the registry's floor)
 		noteSceneEditFrom(data, conn.peer);
 	},
 	scenephysics(self, conn, data, dispatch) {

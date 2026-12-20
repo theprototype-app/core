@@ -131,7 +131,7 @@ describe('panel script in the guest', () => {
 });
 
 describe('S5 look-alikes and trust hash', () => {
-	const withTitle = (title, label = 'Go') => normalizeScenePanel({ id: 'p', spec: { title, controls: [{ type: 'button', id: 'b', label }] } });
+	const withTitle = (/** @type {string} */ title, label = 'Go') => normalizeScenePanel({ id: 'p', spec: { title, controls: [{ type: 'button', id: 'b', label }] } });
 	it('refuses reserved titles and buttons, also spelt with look-alike letters or spaces', () => {
 		for (const t of ['Publish', 'Sign in', 'SETTINGS', 'Аllow', 'P\u200Bublish', 's e t t i n g s', 'Claude', 'Update required'])
 			expect(withTitle(t).ok, t).toBe(false);
@@ -151,5 +151,30 @@ describe('S5 look-alikes and trust hash', () => {
 	it('a run removes at most the delete cap', () => {
 		expect(checkRunEdits(Array.from({ length: RUN_REMOVES_MAX + 1 }, () => ({ op: 'remove', ref: 'a' }))).ok).toBe(false);
 		expect(checkRunEdits(Array.from({ length: RUN_REMOVES_MAX }, () => ({ op: 'remove', ref: 'a' }))).ok).toBe(true);
+	});
+});
+
+describe('S5 R1 trust list on this device: made here vs allowed', () => {
+	it('allowed panels run but are not "made"; Revoke drops only allowed hashes; a change re-holds', async () => {
+		const m = await import('../../src/lib/scenePanels.js');
+		m.forgetScenePanelsMine();
+		const r1 = normalizeScenePanel({ id: 'a1', ...STARTER_PANEL });
+		const r2 = normalizeScenePanel({ id: 'a2', ...STARTER_PANEL, script: '// from a file\n' + STARTER_PANEL.script });
+		if (!r1.ok || !r2.ok) throw new Error('starter refused');
+		m.markScenePanelMine(r1.panel);
+		m.markScenePanelAllowed(r2.panel);
+		expect(m.isScenePanelMine(r1.panel)).toBe(true);
+		expect(m.isScenePanelMade(r1.panel)).toBe(true);
+		expect(m.isScenePanelMine(r2.panel)).toBe(true);
+		expect(m.isScenePanelMade(r2.panel)).toBe(false);
+		expect(m.allowedScenePanelHashes()).toEqual([scenePanelHash(r2.panel)]);
+		// one character changed elsewhere: held again
+		expect(m.isScenePanelMine({ ...r2.panel, script: r2.panel.script + ' ' })).toBe(false);
+		m.forgetScenePanelsMine();
+		expect(m.isScenePanelMine(r2.panel)).toBe(false);
+		expect(m.isScenePanelMine(r1.panel)).toBe(true);
+		// Allow on a panel made here keeps it "made"
+		m.markScenePanelAllowed(r1.panel);
+		expect(m.isScenePanelMade(r1.panel)).toBe(true);
 	});
 });

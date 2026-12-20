@@ -18,9 +18,12 @@ const BAR = JSON.stringify({
 });
 const parts = (p) =>
 	p.page.evaluate(() => {
+		// the whole scene, by name: a tree the laser's trigger picks up leaves the objects group's direct children
 		let g;
-		window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))();
-		return (g?.children ?? []).filter((c) => /^Tree \d+$/.test(c.name)).length;
+		window.__tp.test.v1.globalScene.subscribe((x) => (g = x))();
+		const names = new Set();
+		g?.traverse((c) => { if (/^Tree \d+$/.test(c.name)) names.add(c.name); });
+		return names.size;
 	});
 const panels = (p) =>
 	p.page.evaluate(() => {

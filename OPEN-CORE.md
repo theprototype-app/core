@@ -287,6 +287,7 @@ static|embed>`. Core never talks to a server about it.
 | `setRoomAccess(p \| null)` | 71 AS3: the room-access fixes the block toast offers when the host blocks a GUEST (a session block holds a peer id; a guest comes back with a new one). `p = {isGuest(peerId) → boolean \| null, requireApproval() → void\|Promise, signedInOnly() → void\|Promise, state() → {gated?, signedInOnly?}}`, every member optional. Core always offers its own "Require approval to join" (this session: every automatic join, invite links included, becomes the approval card) and also calls `requireApproval()`; "Signed-in people only" shows only when `signedInOnly` exists; `isGuest() === false` keeps the plain toast (the account block list holds). Null = the OSS toast. Additive, probe with typeof |
 | `setConnectorProvider(p)` | 86 B1/B5: the Claude connector's account half — `{pair({resume}) → {wsUrl, pairingToken, replaces?, connections?}, connections() → {connections, tab?}, revoke(id), revokeAll(), account() → {signedIn, name?}}` (`pair` rejects `{code:'signin'}` signed out); core draws Connect Claude, the connected indicator and Settings ▸ Account ▸ Connected apps only while one is installed and runs every relayed call through tpAgent; null removes it |
 | `setMyNodesProvider(p)` | LIB-04: the person's My nodes in their account: `{list() → [{lib, version, code}], save({lib, version, name, code, hash}) → {ok} or {ok: false, error}, remove?(lib)}`. `save` adds one new version and never overwrites one. Core re-reads and re-hashes every row, keeps only `mine/` ids, and shows My nodes in the palette, Save to My nodes on a scene's own code node, and the AI's read and prepared save only while one is installed; null on sign-out removes them. A scene keeps its own copy of each node it uses |
+| `setLibraryProvider(p \| null)` | 116: the community library (kits) in the hosted account: `{search({q, kind, sort, page}), get(itemId), versions(itemId), fetchBundle(versionId) → bytes, publish(draft), report(itemId, reason, text), mine(), canPublish()}`. Core never trusts what the provider returns: it reads the bytes with `readBundle`, checks `bundleDigest` against the version record and `validateBundle`, and builds the Add card only from the record and the verified files; nothing is written before the person's **Add**. Without a provider there is no library (no Community kind chips, no Community palette group, no publish panel); null on sign-out removes them. Typeof-probed, no hooks bump. Format: [The `.tpkit` format](#116-the-tpkit-format-community-library-kits) |
 | `mountConnectorSignIn(fn)` | 86-fix N1, FW-AI (76): any function = the connector is built in and nobody is signed in. Core draws "Sign in to connect" in the AI window (welcome card, or the header when a provider is set up) and it opens the profile pop-up, where `mountProfile`'s section signs in; `fn` itself is not rendered. Once signed in, install the provider and pass null |
 | `mountSettingsSection(key, fn)` → boolean | profile-notify (1.64): fill a Settings section; only `'account'` so far — Settings ▸ Account, a page in its own "Account" group that exists only while a plugin has mounted into it or a connector provider is installed (the OSS Settings has none). The plugin's groups come first (Email, Sign-in methods, Devices — uir-account moved the last two out of the profile menu); core's Connected apps follow. Draw cards as `section.sec-card-wrap` with an `[data-section-label]` title and rows as `.setting-row` with an `.sr-name`, so Settings search finds them. A non-function removes it; an unknown key returns false. Probe with `typeof` |
 | `openSettings(section, anchor?)` → boolean | uir-account: open Settings on a page — a deep-link key (`'account'`, `'interface'`…; `'connectedapps'` is an alias of Account) — and, with `anchor`, scroll to the element with that id once it renders (it may arrive after an await; up to 4 s) and flash it. A malformed key or id returns false and opens nothing. Probe with `typeof` |
@@ -301,6 +302,37 @@ heart), `mine` (boolean, the viewer's own scene), `notice` (one line on the card
 Promise<{liked, likeCount} | null>` puts a heart on every card (`[data-card-heart]`).
 A play link's frame may carry `&src=play|embed&b=v<n>` (read once with `embed=1`;
 `playMode.embedSource` / `embedBuild`) — the badge inside counts them.
+
+#### 116: the `.tpkit` format (community library kits)
+
+A kit is one zip, read only by `src/lib/community/bundleCore.js` (MIT, no imports from the app, so the
+community Worker vendors the same file and a check compares the copies byte for byte). Face:
+`readBundle(bytes)` (the only zip reader), `buildBundle(draft)`, `validateBundle(files)`, `bundleDigest(files)`
+(async), `scanBundle(files)` and `summarize(manifest)`; `BUNDLE_FORMAT = 1`.
+
+```
+bundle.json            manifest: format 1, item, owner, kind (node | system | scene), name, slug, version,
+                       summary, tags, license (CC0-1.0 | CC-BY-4.0 | MIT), credits, appVersion,
+                       contents, needs.modules (official ids only), needs.bundles = [], modules = []
+README.md              optional, markdown subset, at most 20,000 chars
+part.json              kind system: the object subtree in scene format
+session.json           kind scene: as a session zip has it
+nodes/<name>@<ver>.js  each code node, node({...}) text
+panels/<id>.json       each scene panel {id, spec, script}; values are never packed
+assets/<sha256>.<ext>  png jpg webp ktx2 glb ogg mp3 wav; assets/index.json as in a session zip
+```
+
+- At most 25 MB, 400 entries, 60 MB unpacked. No zip64, encryption, duplicate or case-twin names, directory
+  entries or names outside the patterns above; inflate stops at each entry's cap.
+- **Digest** `sha256-<base64url>` over the sorted lines `path\nsha256(bytes)\n` (the module-integrity scheme):
+  a re-zipped copy has the same digest, one changed byte changes it. A published version never changes.
+- **No network, no page code**: every file a kit uses is an `assets/<hash>` in the same zip; no module code,
+  HTML, svg, fonts or scripts outside `nodes/`. `modules` must be empty in format 1.
+- **Pack allow-list** (`PACK_FIELDS`): only listed fields travel; panel values, the panels-are-mine list,
+  peers, chat, notes, AI chats, grants, invites, undo history, scene versions and device preferences never do.
+- Node ids in a kit are `by-<handle>-<itemId>/<name>` (see [NODES.md](NODES.md#library-ids)); `by-` is reserved.
+- Kit code is always foreign on the receiving device: it runs in the QuickJS guest with the community
+  verdicts of `src/lib/sandbox/capabilities.js` and its own memory and time budget, whatever its origin tag says.
 
 #### 76 FW3: search and sorts on the Community tab — additive, no bump
 

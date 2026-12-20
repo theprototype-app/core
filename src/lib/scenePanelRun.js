@@ -256,6 +256,8 @@ async function runPress(id, p, ev, opts) {
 	const checked = checkRunEdits(out.edits);
 	if (!checked.ok) return (note(id, checked.error, 'error'), checked.error);
 	const problems = await applyEdits(checked.edits, now.spec.title + ': ' + (out.log || 'ran ' + ev.label), opts.by, opts.by ? (/** @type {number} */ n) => toolsMod.spendPanelRemoval(opts.owner, n) : undefined);
+	// a press refused whole changed nothing: its values stay too
+	if (problems.length === 1 && problems[0].startsWith('nothing changed')) return (note(id, problems[0], 'warn'), problems[0]);
 	if (out.set && typeof out.set === 'object') setValues(id, out.set);
 	if (problems.length) note(id, problems.slice(0, 3).join('; '), 'warn');
 	else if (typeof out.status === 'string') note(id, out.status, 'ok');
@@ -365,8 +367,14 @@ const aiViewOf = (p) => ({
 	script: p.script
 });
 
-/** is this script text one a panel made elsewhere carries (in this scene)? @param {string} script */
-const copiedFromOthers = (script) => !!script.trim() && list().some((p) => p.script === script && !isScenePanelMade(p));
+/** is this script text one a panel made elsewhere carries (in this scene)? 'held' when any such panel may not run
+ * here, 'allowed' when they all may, '' when none carries it @param {string} script @returns {'' | 'held' | 'allowed'} */
+function copiedFromOthers(script) {
+	if (!script.trim()) return '';
+	const from = list().filter((p) => p.script === script && !isScenePanelMade(p));
+	if (!from.length) return '';
+	return from.some((p) => !isScenePanelMine(p)) ? 'held' : 'allowed';
+}
 
 /** a panel by id or exact title @param {any} args */
 function aiPanelOf(args) {
@@ -418,8 +426,9 @@ export function aiScenePanel(args, by = 'The assistant') {
 		const r = normalizeScenePanel({ id, spec: aiSpecOf(args), script: args?.script ?? '', values: args?.values });
 		if (!r.ok) return { error: r.error };
 		// a script copied from a panel made elsewhere is not the AI's own writing: allowed at most, never made here
-		if (copiedFromOthers(r.panel.script)) markScenePanelAllowed(r.panel);
-		else markScenePanelMine(r.panel);
+		const copied = copiedFromOthers(r.panel.script);
+		if (copied === 'allowed') markScenePanelAllowed(r.panel);
+		else if (!copied) markScenePanelMine(r.panel); // a copy of held code stays held
 		commitList([...list(), r.panel], (by + ': added the scene panel ' + r.panel.spec.title).slice(0, 120));
 		return { created: aiViewOf(r.panel), note: 'It is in the scene\'s Scene panels list. show {panel: "' + r.panel.spec.title + '"} opens it for the person; a press runs its script.' };
 	}
@@ -442,8 +451,9 @@ export function aiScenePanel(args, by = 'The assistant') {
 	const made = isScenePanelMade(p);
 	// made here stays made. A panel from someone else: a new script the AI wrote (not one copied from a panel made
 	// elsewhere) or a layout change of code the person allowed is ALLOWED, never made (text boxes stay off, Revoke lists it)
-	if (made && !(wrote && copiedFromOthers(r.panel.script))) markScenePanelMine(r.panel);
-	else if ((wrote && !copiedFromOthers(r.panel.script)) || (wasMine && !wrote)) {
+	const copied = wrote ? copiedFromOthers(r.panel.script) : '';
+	if (made && !copied) markScenePanelMine(r.panel);
+	else if ((wrote && copied !== 'held') || (wasMine && !wrote)) {
 		markScenePanelAllowed(r.panel);
 		if (!made && scenePanelHash(r.panel) !== scenePanelHash(p)) note(p.id, by + ' changed this panel. Check its labels before you press.', 'warn');
 	}

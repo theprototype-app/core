@@ -9,8 +9,8 @@
 //   5  Edit panel: the person renames, adds a button, writes a script; the preview follows; Save = one undo step
 //      and the panel runs here; a held panel: Save is off until a change, then it runs as allowed (not made here)
 //   6  a reserved title in the editor: the preview shows the refusal and Save stays off
-//   7  S7: app menu Scene panels shows the first-use tip; Tree tool example -> Scatter places 40 trees as ONE undo
-//      step; the tip has retired
+//   0/7 S7: the Scene panels list shows the first-use tip until the first Edit Save; Tree tool example -> Scatter
+//      places 40 trees as ONE undo step
 // Run: APP_URL='https://localhost:5982/' npm run e2e -- scene-panels-edit-67
 const h = require('./helpers.cjs');
 const { installProvider, fakeRelay, connectorPhase } = require('./connectorFake.cjs');
@@ -61,6 +61,14 @@ h.run(async () => {
 		const a = await relay.answer(id, timeout);
 		return a?.type === 'result' ? a.result : { error: a?.error?.message ?? JSON.stringify(a) };
 	};
+
+	// the first-use tip shows before the person has made or edited a panel (section 7 sees it retired)
+	await page.evaluate(() => window.__tp.test.v1.closeMenu.set(false));
+	await page.waitForTimeout(300);
+	await page.click('#open-scene-panels');
+	await page.locator('[data-scene-panels-list]').waitFor({ timeout: 10000 });
+	h.check(await page.locator('[data-scene-panels-list] [data-tip="scene-panels"]').isVisible(), '0. the first-use tip shows in the Scene panels list');
+	await page.locator('button[aria-label="Close Scene panels"]').click();
 
 	// ---- 1. create -------------------------------------------------------------------------------------------
 	const made = await call('scene_panel', { op: 'create', title: 'Crate tool', icon: 'box', controls: [{ type: 'slider', id: 'n', label: 'How many', min: 1, max: 8, step: 1, value: 4 }, { type: 'button', id: 'spawn', label: 'Spawn', variant: 'primary' }], script: CRATES });
@@ -113,6 +121,12 @@ h.run(async () => {
 	const cp = await call('scene_panel', { op: 'create', title: 'Copy cat', controls: [{ type: 'button', id: 'go', label: 'Go' }], script: "scene.create({ kind: 'box', name: 'Foreign box' }); panel.log('own words');" });
 	h.check(cp?.created?.madeHere === false, `4. an AI create that copies a script made elsewhere is not "made here" (${short(cp)})`);
 	await call('scene_panel', { op: 'delete', id: cp?.created?.id });
+	const held2 = await page.evaluate((t) => window.__tp.test.v1.agentPanels.scenePanelsDebug.importScenePanel(t).panel?.id ?? null, file.replace('Foreign tool', 'Held source').replace("'Foreign box' });", "'Foreign box' }); // held"));
+	const heldSrc = (await panels(A)).find((p) => p.id === held2);
+	const cp2 = await call('scene_panel', { op: 'create', title: 'Copy of held', controls: [{ type: 'button', id: 'go', label: 'Go' }], script: heldSrc?.script });
+	h.check(!!held2 && heldSrc?.runs === false && cp2?.created?.runs === false, `4. an AI copy of a HELD panel's script stays held (${short(cp2)})`);
+	await call('scene_panel', { op: 'delete', id: cp2?.created?.id });
+	await call('scene_panel', { op: 'delete', id: held2 });
 	const del = await call('scene_panel', { op: 'delete', id: fid });
 	h.check(del?.deleted === fid && !(await panelBy(A, 'Foreign tool 2')), `4. delete (${short(del)})`);
 
@@ -167,7 +181,7 @@ h.run(async () => {
 	await page.click('#open-scene-panels');
 	const listWin = page.locator('[data-scene-panels-list]');
 	await listWin.waitFor({ timeout: 10000 });
-	h.check(await listWin.locator('[data-tip="scene-panels"]').isVisible(), '7. the first-use tip shows in the Scene panels list');
+	h.check((await listWin.locator('[data-tip="scene-panels"]').count()) === 0 && (await listWin.locator('[data-tree-example]').count()) === 1, "7. the tip retired at section 5's Save (the list is there)");
 	await listWin.locator('[data-tree-example]').click();
 	await h.eventually(() => panelBy(A, 'Tree tool'), (p) => !!p && p.made, '7. the Tree tool example is made here', 8000);
 	const t0 = await named(A, '^Tree \\d+$');
@@ -177,7 +191,6 @@ h.run(async () => {
 	await h.eventually(() => named(A, '^Tree \\d+$'), (n) => n === t0 + 40, '7. Scatter places 40 trees', 15000);
 	await undo(A);
 	await h.eventually(() => named(A, '^Tree \\d+$'), (n) => n === t0, '7. ONE undo takes the 40 trees away', 15000);
-	h.check((await listWin.locator('[data-tip="scene-panels"]').count()) === 0 && (await listWin.locator('[data-tree-example]').count()) === 1, '7. the tip has retired (the list is still there)');
 
 	await h.finish(browser);
 });

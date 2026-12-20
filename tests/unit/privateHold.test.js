@@ -9,9 +9,10 @@ import { get } from 'svelte/store';
 import { peers } from '../../src/stores/appStore.js';
 import { agentLog, publishAgentEntry, sendAgentLogTo, shareHeldAgentLines } from '../../src/lib/agentLog.js';
 import { beginPrivateOpen, privateOpenInFlight, privateSceneNow, setPrivateSceneProbe, isAgentLineHeld, takeHeldAgentLines } from '../../src/lib/privateHold.js';
+import { wireSource } from './helpers/wireSource.js';
 
 const scenesSrc = readFileSync(new URL('../../src/lib/peerScenes.js', import.meta.url), 'utf8');
-const peerSrc = readFileSync(new URL('../../src/lib/peerHandler.svelte.js', import.meta.url), 'utf8');
+const peerSrc = wireSource();
 
 const line = (/** @type {string} */ id) => ({ id, peer: 'me', name: 'App (connector)', tool: 'create_objects', text: 'Added ' + id, uuids: [], at: 1, ok: true, undoable: false });
 

@@ -4,7 +4,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { canApply, setCapabilityProvider } from '../../src/lib/cloudHooks.js';
 import { STATE_PULLS } from '../../src/lib/wire/registry.js';
-import { applySource } from './helpers/wireSource.js';
+import { applySource, handshakeSource } from './helpers/wireSource.js';
 
 // 49 J1: the six older domains' requests and the replies that must stay content
 const J1_REQUESTS = ['gethuds', 'gethudvalues', 'getshadergraphs', 'getanim', 'getscenepost', 'getroomanchor'];
@@ -35,8 +35,8 @@ describe('cloudHooks ALWAYS_ALLOWED floor', () => {
 	});
 
 	it('has every request of the late-joiner burst (requestFullState) on the floor', () => {
-		const src = readFileSync(new URL('../../src/lib/peerHandler.svelte.js', import.meta.url), 'utf8');
-		const body = src.slice(src.indexOf('requestFullState(conn, opts'), src.indexOf('sendHandshake(conn, peerId'));
+		const src = handshakeSource();
+		const body = src.slice(src.indexOf('requestFullState(self, conn, opts'), src.indexOf('sendHandshake(self, conn, peerId'));
 		// the requests written out in the body, plus the list the burst loops (NET-05: wire/registry.js STATE_PULLS)
 		expect(body).toContain('for (const type of STATE_PULLS) {');
 		const sent = [...new Set([...[...body.matchAll(/type: '(get[a-z]+)'/g)].map((m) => m[1]), ...STATE_PULLS])];

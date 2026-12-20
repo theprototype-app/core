@@ -7,5 +7,7 @@ const read = (/** @type {string} */ f) => readFileSync(new URL('../../../src/lib
 export const linkSource = () => read('peerHandler.svelte.js');
 /** the appliers (the APPLY table) */
 export const applySource = () => read('wire/apply.js');
+/** the handshake and the late-join push list */
+export const handshakeSource = () => read('wire/handshake.js');
 /** every part, link layer first: for a lint that pins a string wherever the split put it */
-export const wireSource = () => [linkSource(), applySource()].join('\n');
+export const wireSource = () => [linkSource(), applySource(), handshakeSource()].join('\n');

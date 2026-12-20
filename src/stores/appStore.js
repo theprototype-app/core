@@ -1259,5 +1259,5 @@ export const peerPlayModes = writable({});
 
 /** 114 (114-settings-map, flag ai-prepare-card): the "prepared a change" card, or null (prepareCard.js writes it;
  * PrepareCard renders it; not a toast, so "Toasts in drawer only" cannot hide it)
- * @type {import('svelte/store').Writable<{id: string, text: string, apply: string, notNow: string, press: (apply: boolean) => void} | null>} */
+ * @type {import('svelte/store').Writable<{id: string, text: string, apply: string, notNow: string, press: (apply: boolean) => void, armMs?: number} | null>} */
 export const preparedCard = writable(null);

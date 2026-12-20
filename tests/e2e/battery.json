@@ -530,6 +530,7 @@
 	},
 	"setup": {
 		"agent-arrange-110": "agent",
+		"agent-build-gaps": "agent",
 		"agent-assist": "agent",
 		"agent-plan-102b": "agent",
 		"agent-relay-answer": "agent",
@@ -612,6 +613,7 @@
 		"add-flow-scene": 100,
 		"agent-api": 172,
 		"agent-arrange-110": 106,
+		"agent-build-gaps": 120,
 		"agent-assist": 68,
 		"agent-plan-102b": 100,
 		"agent-lock-ask": 150,

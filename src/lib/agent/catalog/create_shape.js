@@ -188,7 +188,7 @@ export default {
 			full: 'create_text',
 			title: 'Add 3D text',
 			marks: { destructive: false, openWorld: true },
-			description: 'Add a 3D text object: a sign, a title, a label. Flat letters by default; solid (extruded) letters with depth and a bevel when solid: true or depth / bevel are given. Fonts: bundled, any Google Fonts family by name, or a Library font {asset}. Solid text holds up to 300 characters (80 on a phone or headset), flat 2000. Returns its uuid; change it later with set_geometry params.',
+			description: 'Add a 3D text object: a sign, a title, a label. Flat letters by default; solid (extruded) letters with depth and a bevel when solid: true or depth / bevel are given. Fonts: bundled, any Google Fonts family by name, or a Library font {asset}. Solid text holds up to 300 characters (80 on a phone or headset), flat 2000. Returns its uuid; change it later with set_geometry params. on: an object uuid + face (front = its +Z side, back, left, right, top, bottom) puts the text on that face: its middle, 3 mm out, facing out, upright (no position then). parentUuid nests it in a group or object (create_objects\' rule: a position is then LOCAL to it).',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -221,7 +221,10 @@ export default {
 					neon: { description: 'a neon sign: true or a colour (pink, cyan, purple, yellow, green, red, white, orange, #rrggbb): thin glowing letters plus a light of that colour' },
 					name: { type: 'string' },
 					position: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description: 'world point, metres (default: in front of the camera)' },
-					rotation: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description: 'Euler radians' }
+					rotation: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description: 'Euler radians' },
+					parentUuid: { type: 'string' },
+					on: { type: 'string' },
+					face: { type: 'string', enum: ['front', 'back', 'left', 'right', 'top', 'bottom'] }
 				},
 				required: ['text']
 			}

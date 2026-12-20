@@ -27,6 +27,9 @@ const vec3 = (v) => Array.isArray(v) && v.length === 3 && v.every((n) => typeof 
  * @param {any} spec @returns {{spec: any} | {error: string}} spec: a copy with rotation in radians, no rotationDeg
  */
 export function radiansOf(spec) {
+	const ordered = orderedRotation(spec);
+	if ('error' in ordered) return ordered;
+	spec = ordered.spec;
 	if (!spec || typeof spec !== 'object' || (spec.rotationDeg === undefined && !Array.isArray(spec.rotation))) return { spec };
 	if (spec.rotationDeg !== undefined) {
 		if (spec.rotation !== undefined) return { error: 'rotation or rotationDeg, not both' };
@@ -37,6 +40,85 @@ export function radiansOf(spec) {
 	const big = spec.rotation.find((/** @type {any} */ v) => typeof v === 'number' && Math.abs(v) > 2 * Math.PI + 1e-6);
 	if (big !== undefined) return { error: 'rotation: radians, and ' + big + ' is more than a full turn (2 pi = 6.283): degrees? use rotationDeg: [x, y, z] instead' };
 	return { spec };
+}
+
+/** the Euler orders rotationOrder takes */
+export const ROTATION_ORDERS = Object.freeze(['XYZ', 'XZY', 'YXZ', 'YZX', 'ZXY', 'ZYX']);
+
+/** @param {string} axis @param {number} a @returns {number[][]} */
+function axisMatrix(axis, a) {
+	const c = Math.cos(a);
+	const s = Math.sin(a);
+	if (axis === 'X') return [[1, 0, 0], [0, c, -s], [0, s, c]];
+	if (axis === 'Y') return [[c, 0, s], [0, 1, 0], [-s, 0, c]];
+	return [[c, -s, 0], [s, c, 0], [0, 0, 1]];
+}
+
+/** @param {number[][]} a @param {number[][]} b */
+const mul3 = (a, b) => a.map((row) => [0, 1, 2].map((j) => row[0] * b[0][j] + row[1] * b[1][j] + row[2] * b[2][j]));
+
+/**
+ * gaps-ai-build-tools: Euler angles [x, y, z] (radians) applied in `order` (three.js meaning: 'YXZ' = the matrix
+ * Ry * Rx * Rz, so a yaw then a tilt about the turned X) as the same turn in the app's own XYZ order.
+ * @param {number[]} r @param {string} order @returns {number[]}
+ */
+export function eulerToXYZ(r, order) {
+	const angle = /** @type {Record<string, number>} */ ({ X: r[0], Y: r[1], Z: r[2] });
+	let m = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+	for (const axis of order) m = mul3(m, axisMatrix(axis, angle[axis]));
+	const m13 = Math.max(-1, Math.min(1, m[0][2]));
+	const y = Math.asin(m13);
+	if (Math.abs(m13) < 0.9999999) return [Math.atan2(-m[1][2], m[2][2]), y, Math.atan2(-m[0][1], m[0][0])];
+	return [Math.atan2(m[2][1], m[1][1]), y, 0];
+}
+
+/**
+ * gaps-ai-build-tools: `rotationOrder` says in which order rotation / rotationDeg turn ("YXZ": yaw, then tilt about
+ * the turned X); the spec comes back with rotation in the app's XYZ order and no rotationOrder.
+ * @param {any} spec @returns {{spec: any} | {error: string}}
+ */
+function orderedRotation(spec) {
+	if (!spec || typeof spec !== 'object' || spec.rotationOrder === undefined) return { spec };
+	const { rotationOrder, ...rest } = spec;
+	const order = String(rotationOrder).toUpperCase();
+	if (!ROTATION_ORDERS.includes(order)) return { error: 'rotationOrder: one of ' + ROTATION_ORDERS.join(', ') };
+	const deg = rest.rotationDeg !== undefined;
+	const given = deg ? rest.rotationDeg : rest.rotation;
+	if (given === undefined) return { error: 'rotationOrder: give it with rotation or rotationDeg' };
+	if (deg && rest.rotation !== undefined) return { error: 'rotation or rotationDeg, not both' };
+	if (!vec3(given)) return { error: (deg ? 'rotationDeg' : 'rotation') + ': [x, y, z]' };
+	const rad = deg ? given.map((/** @type {number} */ d) => (d * Math.PI) / 180) : given;
+	const xyz = eulerToXYZ(rad, order).map((v) => Math.round(v * 1e9) / 1e9);
+	if (!deg) return { spec: { ...rest, rotation: xyz } };
+	const { rotationDeg, ...noDeg } = rest;
+	return { spec: { ...noDeg, rotation: xyz } };
+}
+
+/**
+ * gaps-ai-build-tools: `size` in metres -> the scale that gives an object of this unscaled extent that size.
+ * size = a number (the largest side) or [w, h, d] (null on an axis keeps its scale). An axis the object has no
+ * depth on (a Plane) keeps scale 1 and is said in `warnings`.
+ * @param {any} size @param {number[]} extent its box at scale 1 [x, y, z] metres @param {number[]} [scale] its scale now
+ * @returns {{scale: number[], warnings: string[]} | {error: string}}
+ */
+export function sizeScale(size, extent, scale = [1, 1, 1]) {
+	const ok = (/** @type {any} */ v) => typeof v === 'number' && Number.isFinite(v) && v > 0;
+	/** @type {string[]} */
+	const warnings = [];
+	if (ok(size)) {
+		const big = Math.max(...extent);
+		if (!(big > 1e-9)) return { error: 'size: this object has no size to scale' };
+		const f = size / big;
+		return { scale: extent.map((e, i) => (e > 1e-9 ? f : scale[i])), warnings };
+	}
+	if (!Array.isArray(size) || size.length !== 3 || !size.every((v) => v === null || ok(v))) return { error: 'size: [width, height, depth] metres (null keeps an axis), or one number for the largest side' };
+	const out = [...scale];
+	size.forEach((v, i) => {
+		if (v === null) return;
+		if (extent[i] > 1e-9) out[i] = v / extent[i];
+		else warnings.push('size: it is flat along ' + 'xyz'[i] + ', that axis was left as it was');
+	});
+	return { scale: out.map((v) => Math.round(v * 1e6) / 1e6), warnings };
 }
 
 /**

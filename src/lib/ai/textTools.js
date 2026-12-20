@@ -159,14 +159,35 @@ async function createTextTool(args) {
 	if (a.neon !== undefined && a.neon !== false && !neon) return { error: NEON_ASK };
 	const patch = { ...neonLook(neon), ...recordPatch(a), ...f.patch };
 	const at = Array.isArray(a.position) && a.position.length === 3 && a.position.every((/** @type {any} */ n) => Number.isFinite(n)) ? a.position : null;
+	const rot = Array.isArray(a.rotation) && a.rotation.length === 3 && a.rotation.every((/** @type {any} */ n) => Number.isFinite(n)) ? a.rotation : null;
+	// tools.js imports this module: reached lazily, and only when a field needs it
+	const tools = a.on !== undefined || a.parentUuid || rot ? await import('./tools.js') : null;
+	// gaps-ai-build-tools: on + face = on that face of another object (its middle, a few mm out, facing out of it)
+	/** @type {{position: number[], rotation: number[]} | null} */
+	let placed = null;
+	if (a.on !== undefined) {
+		if (at || rot) return { error: 'on places it: give on (and face) or position / rotation, not both' };
+		const got = /** @type {any} */ (tools).placeOnFace(String(a.on), a.face ?? 'front');
+		if ('error' in got) return { error: got.error };
+		placed = got;
+	} else if (a.face !== undefined) return { error: 'face: give it with on (the object whose face it goes on)' };
+	// gaps-ai-build-tools: parentUuid = nested in a group or object, a position given then LOCAL to it (create_objects' rule)
+	const parent = typeof a.parentUuid === 'string' && a.parentUuid.trim() ? a.parentUuid.trim() : null;
+	if (parent) {
+		const target = (await import('./parentTarget.js')).parentTarget(parent);
+		if (target && 'error' in target) return { error: target.error };
+	}
 	const edit = await import('../textPathEdit.js');
-	const made = edit.createTextObject(patch, at);
+	const made = edit.createTextObject(patch, placed ? placed.position : parent ? null : at);
 	if ('error' in made) return { error: made.error };
 	const object = made.object;
 	if (typeof a.name === 'string' && a.name.trim()) object.name = a.name.trim().slice(0, 80);
-	if (Array.isArray(a.rotation) && a.rotation.length === 3 && a.rotation.every((/** @type {any} */ n) => Number.isFinite(n))) {
-		// replicated + recorded like any AI move (tools.js imports this module: reached lazily)
-		(await import('./tools.js')).applyAiTransform(object, { rotation: a.rotation });
+	// replicated + recorded like any AI move
+	if (placed) /** @type {any} */ (tools).applyAiTransform(object, { rotation: placed.rotation });
+	else if (rot && !parent) /** @type {any} */ (tools).applyAiTransform(object, { rotation: rot });
+	if (parent) {
+		const why = /** @type {any} */ (tools).nestCreated(object, parent, placed ? {} : { position: at ?? [0, 0, 0], ...(rot ? { rotation: rot } : {}) });
+		if (why) return { created: textSummary(object), warnings: [why] };
 	}
 	/** @type {any} */
 	let glow = null;

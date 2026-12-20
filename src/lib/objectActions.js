@@ -1497,6 +1497,28 @@ function mergePieces(mesh) {
 	return pieces;
 }
 
+/** the map slots a look compares by their image */
+const LOOK_MAPS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap', 'alphaMap', 'bumpMap'];
+
+/**
+ * gaps-ai-build-tools: a material's look as a key: two materials with equal fields and the same images draw the
+ * same, so a merge by look gives them one slot. @param {any} m @returns {string}
+ */
+export function lookKeyOf(m) {
+	/** @type {Record<string, any>} */
+	const k = { type: m.type, side: m.side, transparent: !!m.transparent, vertexColors: !!m.vertexColors, flatShading: !!m.flatShading, wireframe: !!m.wireframe };
+	for (const f of ['color', 'emissive', 'specular', 'sheenColor', 'attenuationColor']) if (m[f]?.isColor) k[f] = m[f].getHex();
+	for (const f of ['opacity', 'roughness', 'metalness', 'emissiveIntensity', 'clearcoat', 'clearcoatRoughness', 'transmission', 'ior', 'thickness', 'sheen', 'shininess', 'alphaTest'])
+		if (typeof m[f] === 'number') k[f] = Math.round(m[f] * 1e4) / 1e4;
+	for (const f of LOOK_MAPS) {
+		const t = m[f];
+		if (!t) continue;
+		k[f] = [t.source?.uuid ?? t.image?.src ?? t.uuid, t.repeat?.x, t.repeat?.y, t.offset?.x, t.offset?.y, t.rotation];
+	}
+	if (m.isShaderMaterial || m.onBeforeCompile?.toString?.().length > 20) k.own = m.uuid; // a shader is its own look
+	return JSON.stringify(k);
+}
+
 /**
  * Merge a Group (or a 2+ multi-selection) into ONE new mesh: geometries baked
  * into a shared frame, every distinct source material kept as a slot of a
@@ -1509,7 +1531,7 @@ function mergePieces(mesh) {
  * so undo/redo and the live convert stay byte-identical for peers.
  *
  * @param {string[]=} uuids - defaults to the current selection
- * @param {{select?: boolean, name?: string, report?: (r: {uuid: string, name: string, merged: number, slots: number}) => void, refuse?: (why: string) => void}} [options]
+ * @param {{select?: boolean, name?: string, byLook?: boolean, report?: (r: {uuid: string, name: string, merged: number, slots: number, drawGroups?: number}) => void, refuse?: (why: string) => void}} [options]
  *   107b-small: select false = leave the selection alone; report / refuse = the answer in words instead of a toast
  * @returns {Promise<string|null>} the merged mesh's uuid, or null when refused
  */
@@ -1585,23 +1607,33 @@ export async function convertToMesh(uuids, options = {}) {
 				piece.geometry.applyMatrix4(relative);
 				geometries.push(piece.geometry);
 				const material = piece.material ?? new THREE.MeshStandardMaterial();
-				if (!slotOfMaterial.has(material.uuid)) {
+				// gaps-ai-build-tools: byLook = one slot per LOOK (equal fields and the same images), not per material object
+				const key = options.byLook ? lookKeyOf(material) : material.uuid;
+				if (!slotOfMaterial.has(key)) {
 					const clone = material.clone();
 					// a multi-select member wears the emissive HIGHLIGHT, and the clone
 					// bakes it in forever (the 15-B2 duplicate bug) — put the recorded
 					// pre-selection emissive back on the copy
 					const tint = memberTints.get(rootUuid)?.[mesh.uuid];
 					if (tint !== undefined && clone.emissive) clone.emissive.setHex(tint);
-					slotOfMaterial.set(material.uuid, materials.length);
+					slotOfMaterial.set(key, materials.length);
 					materials.push(clone);
 				}
-				slotOfGroup.push(/** @type {number} */ (slotOfMaterial.get(material.uuid)));
+				slotOfGroup.push(/** @type {number} */ (slotOfMaterial.get(key)));
 			}
 		}
 	} finally {
 		restorePose();
 	}
 
+	// gaps-ai-build-tools: byLook = the pieces of one look side by side, so each look is ONE draw group (one draw call)
+	if (options.byLook) {
+		const order = geometries.map((_, i) => i).sort((a, b) => slotOfGroup[a] - slotOfGroup[b] || a - b);
+		const g = order.map((i) => geometries[i]);
+		const sl = order.map((i) => slotOfGroup[i]);
+		geometries.splice(0, geometries.length, ...g);
+		slotOfGroup.splice(0, slotOfGroup.length, ...sl);
+	}
 	const merged = mergeGeometries(geometries, true);
 	geometries.forEach((geometry) => geometry.dispose());
 	if (!merged) {
@@ -1613,6 +1645,17 @@ export async function convertToMesh(uuids, options = {}) {
 	merged.groups.forEach((/** @type {any} */ slot, /** @type {number} */ index) => {
 		slot.materialIndex = slotOfGroup[index] ?? 0;
 	});
+	if (options.byLook) {
+		/** @type {any[]} */
+		const joined = [];
+		for (const g of merged.groups) {
+			const last = joined[joined.length - 1];
+			if (last && last.materialIndex === g.materialIndex && last.start + last.count === g.start) last.count += g.count;
+			else joined.push({ ...g });
+		}
+		merged.clearGroups();
+		for (const g of joined) merged.addGroup(g.start, g.count, g.materialIndex);
+	}
 	if (materials.length === 1) merged.clearGroups();
 	merged.computeBoundingSphere();
 
@@ -1651,7 +1694,7 @@ export async function convertToMesh(uuids, options = {}) {
 	pokeScene();
 	// 107b-small: the agent's convert leaves the person's selection alone (selecting is show's, under its own question)
 	if (options.select !== false) applySelectionSet([mesh.uuid]);
-	if (options.report) options.report({ uuid: mesh.uuid, name: mesh.name, merged: sources.length, slots: materials.length });
+	if (options.report) options.report({ uuid: mesh.uuid, name: mesh.name, merged: sources.length, slots: materials.length, drawGroups: Math.max(1, merged.groups.length) });
 	else showToast(`Merged ${sources.length} meshes into "${mesh.name}"`);
 	return mesh.uuid;
 }

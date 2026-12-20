@@ -2418,9 +2418,9 @@ async function convertToMeshTool(args) {
 	// fw-mcp-enhance M4: the result is named (name), else it keeps the first object's name, never "Merged mesh"
 	const first = objectOf(ok[0]);
 	const name = typeof args.name === 'string' && args.name.trim() ? args.name.trim().slice(0, 80) : ok.length > 1 && first?.name ? String(first.name) : undefined;
-	const uuid = await convertToMesh(ok, { select: false, ...(name ? { name } : {}), refuse: (why) => (refused = why), report: (r) => (made = r) });
+	const uuid = await convertToMesh(ok, { select: false, ...(name ? { name } : {}), ...(args.byLook === true ? { byLook: true } : {}), refuse: (why) => (refused = why), report: (r) => (made = r) });
 	if (!uuid || !made) return { error: refused ?? 'nothing was converted' };
-	return { created: [{ uuid, name: made.name, meshes: made.merged, ...(made.slots > 1 ? { materials: made.slots } : {}) }], deleted: ok };
+	return { created: [{ uuid, name: made.name, meshes: made.merged, ...(made.slots > 1 ? { materials: made.slots } : {}), ...(args.byLook === true ? { drawCalls: made.drawGroups } : {}) }], deleted: ok };
 }
 
 /**

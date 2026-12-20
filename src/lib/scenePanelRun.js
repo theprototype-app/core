@@ -1,4 +1,4 @@
-// 67 S1/S2/S4/S5 — SCENE PANELS, the editing half: a person's press or change runs the panel's script (in the
+// 67 S1/S2/S4/S5: SCENE PANELS, the editing half: a person's press or change runs the panel's script (in the
 // sandbox guest, sandbox/panels.js) and its edits land as ONE undo step with one action-log line; New / Delete /
 // Import / Save as .tppanel; the `scenepanels` undo kind. Loaded with the panel window (statically by
 // components/menu/AgentPanels.svelte, a lazy chunk), never on boot.

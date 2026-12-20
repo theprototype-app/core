@@ -1,4 +1,4 @@
-// 67 S2 — SCENE PANELS, the store (a LEAF: svelte/store + the pure core). The scene's own tool windows
+// 67 S2: SCENE PANELS, the store (a LEAF: svelte/store + the pure core). The scene's own tool windows
 // live here: `{list, changedAt}`, a latest-wins scene SINGLETON like soundEdits (the whole list rides one
 // `scenepanels` message, room-scoped, editors only by the wire registry's default floor). Which panels are
 // OPEN is a fact about this screen (openScenePanels), never saved and never sent.

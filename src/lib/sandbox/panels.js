@@ -1,4 +1,4 @@
-// 67 S1 — SCENE PANEL SCRIPTS IN THE GUEST. A scene panel's script is scene content (it reaches people who
+// 67 S1: SCENE PANEL SCRIPTS IN THE GUEST. A scene panel's script is scene content (it reaches people who
 // never approved its author: a shared scene, a template), so it runs in the 69 sandbox guest like Script
 // nodes, behaviours and HUD custom elements: no DOM, no storage, no network, no app realm.
 //

@@ -1,4 +1,4 @@
-// Roadmap 67 S5 R2 — SCENE PANELS NEVER LEAVE IN AN EXPORTED GAME. A panel with a marked script is in the scene
+// Roadmap 67 S5 R2: SCENE PANELS NEVER LEAVE IN AN EXPORTED GAME. A panel with a marked script is in the scene
 // (premise: the scene's save data holds the mark); the exported game, every file in it unpacked (zips inside zips
 // too), holds neither the mark nor the scenePanels field. Needs the BUILT app (the exporter reads
 // build/export-manifest.json), so it runs in the desk's built-app pass.

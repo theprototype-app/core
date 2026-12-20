@@ -1,4 +1,4 @@
-// Roadmap 67 S1/S2/S4/S5 — SCENE PANELS, the release proof. Two people: H hosts and makes a panel, G joins as an
+// Roadmap 67 S1/S2/S4/S5: SCENE PANELS, the release proof. Two people: H hosts and makes a panel, G joins as an
 // editor (later a viewer).
 //   1  H: Scene panels list ▸ New panel → the window, the app's "Scene panel" mark, not held (made here)
 //   2  H presses "Make boxes": 10 boxes on both pages; ONE undo takes them all away on both

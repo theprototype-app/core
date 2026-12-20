@@ -23,7 +23,7 @@
 //   volidx     host -> guest  {rev, scope, host, role, folders, items}
 //   volthumbs  host -> guest  {thumbs: {hash: dataURL}}
 //   volget     guest -> host  {hash}            -> the ordinary assetstart/assetchunk/assetfile or assetmissing
-//   volsave    guest -> host  {id, name?}       -> volsaveack {id, ok, name?, error?}
+//   volsave    guest -> host  {id, name?}       -> volsaveack {id, ok, name?, error?, objectCount?, bytes?, warning?}
 
 import { get } from 'svelte/store';
 import { peers, userdata, showToast, waitingForApproval } from '../stores/appStore';
@@ -61,7 +61,9 @@ import {
 	totalBytes,
 	sessionVolumeId,
 	sessionVolumeName,
-	safeFolderTree
+	safeFolderTree,
+	SAVE_FACTS,
+	saveAckFacts
 } from './sessionVolumeCore';
 
 /** how many thumbnails ride one `volthumbs` message */
@@ -452,7 +454,7 @@ const lastSaveAsk = new Map();
 /** The guest pressed Save on host. @param {string} from @param {any} data */
 async function answerVolumeSave(from, data) {
 	const id = String(data?.id ?? '');
-	/** @type {{ok: boolean, name?: string, error?: string}} */
+	/** @type {{ok: boolean, name?: string, error?: string, objectCount?: number, bytes?: number, warning?: string}} */
 	let result;
 	const now = Date.now();
 	if (!hostOf(from) || !sentTo.has(from)) result = { ok: false, error: 'only the session host can save on the host' };
@@ -478,6 +480,9 @@ async function answerVolumeSave(from, data) {
 	const ack = { type: 'volsaveack', id, ok: result.ok };
 	if (result.name) ack.name = result.name;
 	if (result.error) ack.error = result.error;
+	// what the file holds, so the asker reads numbers and not only "ok" (additive: an older guest ignores them)
+	for (const k of SAVE_FACTS) if (Number.isFinite(result[k])) ack[k] = result[k];
+	if (typeof result.warning === 'string') ack.warning = result.warning;
 	sendTo(from, ack);
 }
 
@@ -760,7 +765,7 @@ let saveSeq = 0;
  * SAVE ON HOST: ask the host to save the session's scene into ITS library (editors only — the host
  * checks too). Resolves the host's answer.
  * @param {string} volumeId @param {{quiet?: boolean}} [opts]
- * @returns {Promise<{ok: boolean, name?: string, error?: string}>}
+ * @returns {Promise<{ok: boolean, name?: string, error?: string, objectCount?: number, bytes?: number, warning?: string}>}
  */
 export function saveOnHost(volumeId, opts = {}) {
 	const vol = sessionVolumeById(volumeId);
@@ -843,7 +848,7 @@ export function handleVolumeMessage(from, data) {
 			const ask = pendingSaves.get(String(data.id));
 			if (ask?.peer === from) {
 				pendingSaves.delete(String(data.id));
-				ask.done({ ok: data.ok === true, ...(data.name ? { name: String(data.name).slice(0, 120) } : {}), ...(data.error ? { error: String(data.error).slice(0, 200) } : {}) });
+				ask.done({ ok: data.ok === true, ...(data.name ? { name: String(data.name).slice(0, 120) } : {}), ...(data.error ? { error: String(data.error).slice(0, 200) } : {}), ...saveAckFacts(data) });
 			}
 		}
 	} catch (e) {

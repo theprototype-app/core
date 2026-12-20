@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { objectsGroup, lockedObjects, pokeScene } from '../../stores/sceneStore.js';
 import { peers } from '../../stores/appStore.js';
 import { lockSkip } from './lockNote.js';
+import { rebindSceneRoot, sceneCounts } from '../transientObjects.js';
 import { sceneFilter, cursorOffset, cursorAt, PAGE_MAX, SPATIAL_TESTS, nearGap, worldBox } from './sceneFilter.js';
 import { placeObject, comfortRefusal, withBodyUnits, frontVector, FRONT_AXES, aimFront } from './placement.js';
 import { ASSIST_TOOL_NAMES, ASSIST_AI_TOOLS, ASSIST_PROMPT, assistTool } from './assistTools.js';
@@ -388,6 +389,8 @@ export async function graphPage(graphId, page, view = {}) {
  * @returns {{objects: any[], truncated?: number}}
  */
 export function summarizeScene(cap = 200, filter = null) {
+	// the list reads the root the renderer draws: a root the stores held past a remount is put right first
+	const rebound = rebindSceneRoot();
 	const group = get(objectsGroup);
 	const keep = sceneFilter(filter);
 	const gapOf = nearGap(filter); // 110: near {object}: each row's gap to it
@@ -417,6 +420,10 @@ export function summarizeScene(cap = 200, filter = null) {
 	}
 	/** @type {any} */
 	const out = truncated ? { objects, truncated } : { objects };
+	if (rebound) out.note = 'the scene data pointed at an old copy of the scene and was put right for this read: read again before a save';
+	// drafts and spawned copies are listed but never saved: said here, so an empty-looking save is no surprise
+	const counts = sceneCounts(group);
+	if (counts.drafts || counts.transient) out.notSaved = { ...(counts.drafts ? { drafts: counts.drafts } : {}), ...(counts.transient ? { spawned: counts.transient } : {}) };
 	if (objects.some((r) => r.geometry?.type === 'recipe')) out.recipeNote = RECIPE_TEXT_NOTE;
 	if (paged && truncated) out.nextCursor = cursorAt(skip + objects.length);
 	// a filtered read is about objects: the scene-wide flow / behaviours / joints stay in the plain call

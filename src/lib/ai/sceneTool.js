@@ -117,13 +117,18 @@ async function runSave(args, by) {
 	if (!host) {
 		const { saveSceneOnHost } = await import('../hostSave');
 		const r = await saveSceneOnHost({ name: args?.name, folder: args?.folder }, { by, agent: true });
-		return r.ok ? { saved: true, name: r.name, file: r.file, onHost: false } : { error: r.error ?? 'the save failed' };
+		if (!r.ok) return { error: r.error ?? 'the save failed' };
+		// the file in numbers: an AI reads objectCount and bytes instead of trusting `saved`
+		const { ok: _ok, hash: _hash, error: _error, name, file, ...facts } = r;
+		return { saved: true, name, file, onHost: false, ...facts };
 	}
 	const { saveOnHost, sessionVolumes } = await import('../sessionVolumes');
 	const volume = /** @type {any[]} */ (get(sessionVolumes) ?? []).find((v) => v.peerId === host);
 	if (!volume) return { error: 'the host does not offer saving on it yet: the session is still connecting, or the host runs an older app' };
 	const r = await saveOnHost(volume.id, { quiet: true });
-	return r.ok ? { saved: true, name: r.name, onHost: true } : { error: r.error ?? 'the save failed on the host' };
+	if (!r.ok) return { error: r.error ?? 'the save failed on the host' };
+	const { ok: _ok, error: _error, name, ...facts } = r;
+	return { saved: true, name, onHost: true, ...facts };
 }
 
 /** 104-int: a recording, Film on the phone or a sequence shot would be cut by a scene switch */

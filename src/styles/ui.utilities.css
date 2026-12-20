@@ -495,6 +495,51 @@
 .sp-open:hover {
 	background: var(--surface-hover);
 }
+/* 67 S3 Edit panel: layout and script side by side, one column in a narrow window */
+.sp-ed-cols {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+	gap: 12px;
+}
+.sp-ed-layout,
+.sp-ed-code,
+.sp-ed-props {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+}
+.sp-ed-list {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.sp-ed-row {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+}
+.sp-ed-add {
+	margin: 4px 0;
+}
+.sp-ed-props {
+	padding: 8px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-input);
+}
+.sp-ed-script {
+	font-family: var(--font-ui-mono);
+	font-size: var(--fs-desc);
+	tab-size: 2;
+}
+.sp-ed-preview {
+	padding: 8px;
+	border: 1px dashed var(--border);
+	border-radius: var(--radius-input);
+}
 .ap-shared {
 	color: var(--accent-text);
 }

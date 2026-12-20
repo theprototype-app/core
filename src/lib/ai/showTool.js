@@ -474,8 +474,8 @@ async function scenePanelAction(sp, args, by, owner) {
 	const done = [];
 	if (args.press !== undefined) {
 		if (!isScenePanelMine(sp)) return fail(label + ': its scripts are off on this device (it came from someone else). Only the person can press Allow in it; do not ask them to on your behalf unless they want the panel', { refused: true, held: true });
-		const [m, plan] = await Promise.all([import('../agentPanels.js'), import('./planTurn.js')]);
-		const why = await m.scenePanelEvent(sp.id, { control: String(args.press), kind: 'press' }, { by, removeBudget: (/** @type {number} */ n) => plan.spendPanelRemoval(owner, n) });
+		const m = await import('../agentPanels.js');
+		const why = await m.scenePanelEvent(sp.id, { control: String(args.press), kind: 'press' }, { by, owner });
 		if (why) return fail(label + ': ' + why, { refused: true });
 		done.push('pressed ' + args.press);
 		line(by + ' pressed ' + args.press + ' in ' + label);

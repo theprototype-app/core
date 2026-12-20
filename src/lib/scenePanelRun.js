@@ -124,6 +124,26 @@ export function allowScenePanels(ids, shown) {
 	}
 }
 
+/**
+ * S3 Edit panel: Save. The person saw this layout and script in the editor and saved it here, so it is this
+ * device's own (R1a), whoever made the panel before. ONE undo step; the values keep what the panel had.
+ * @param {string} id @param {{spec: any, script: string}} draft
+ * @returns {{panel: any} | {error: string}}
+ */
+export function saveScenePanelEdit(id, draft) {
+	if (!mayEditPanels()) return { error: 'Viewers cannot edit panels' };
+	const p = scenePanelById(id);
+	if (!p) return { error: 'This panel is no longer in the scene' };
+	const r = normalizeScenePanel({ id, spec: draft?.spec, script: draft?.script ?? '', values: p.values, pinned: p.pinned });
+	if (!r.ok) return { error: r.error };
+	markScenePanelMine(r.panel);
+	commitList(
+		list().map((x) => (x.id === id ? r.panel : x)),
+		('Edited the scene panel ' + r.panel.spec.title).slice(0, 120)
+	);
+	return { panel: r.panel };
+}
+
 /** A .tppanel WITH a script → a new scene panel; from a file, so it is held until Allow (R1). @param {string} text */
 export function importScenePanel(text) {
 	if (!mayEditPanels()) return { error: 'Viewers cannot add panels' };
@@ -191,7 +211,7 @@ let seq = 0;
  * A person's change or press in a scene panel. A change stores the value; then (both kinds) the script runs
  * when R2 allows it. `by` names the person's own connected AI when it pressed (owner 20 Dec: only buttons, only
  * of a panel that may run here; the caller asked through the existing press consent first).
- * @param {string} id @param {{control: string, kind: 'change'|'press', value?: any}} d @param {{by?: string, removeBudget?: (n: number) => boolean}} [opts]
+ * @param {string} id @param {{control: string, kind: 'change'|'press', value?: any}} d @param {{by?: string, owner?: string}} [opts] `owner` = the AI call's own identity: what its press removes counts against that caller's word
  * @returns {Promise<string>} '' when it ran (or had nothing to run), else why not
  */
 export async function scenePanelEvent(id, d, opts = {}) {
@@ -218,7 +238,7 @@ export async function scenePanelEvent(id, d, opts = {}) {
 	if (out.error) return (note(id, 'Script error: ' + out.error, 'error'), 'script error: ' + out.error);
 	const checked = checkRunEdits(out.edits);
 	if (!checked.ok) return (note(id, checked.error, 'error'), checked.error);
-	const problems = await applyEdits(checked.edits, now.spec.title + ': ' + (out.log || 'ran ' + ev.label), opts.by, opts.removeBudget);
+	const problems = await applyEdits(checked.edits, now.spec.title + ': ' + (out.log || 'ran ' + ev.label), opts.by, opts.by ? (/** @type {number} */ n) => toolsMod.spendPanelRemoval(opts.owner, n) : undefined);
 	if (out.set && typeof out.set === 'object') setValues(id, out.set);
 	if (problems.length) note(id, problems.slice(0, 3).join('; '), 'warn');
 	else if (typeof out.status === 'string') note(id, out.status, 'ok');
@@ -303,7 +323,7 @@ function removalEffect(group, edits) {
 }
 
 /** debug / e2e face */
-export const scenePanelsDebug = { newScenePanel, deleteScenePanel, allowScenePanels, importScenePanel, scenePanelFile, scenePanelEvent, pinScenePanel, runNotes };
+export const scenePanelsDebug = { saveScenePanelEdit, newScenePanel, deleteScenePanel, allowScenePanels, importScenePanel, scenePanelFile, scenePanelEvent, pinScenePanel, runNotes };
 
 // ---- S3: the AI builds scene panels (hud {scene_panel}) ----------------------------------------------------------
 // Free tier (S5 R5): a panel reaches only what the AI's own scene tools reach, and it acts only on a press. A panel

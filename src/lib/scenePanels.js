@@ -70,9 +70,21 @@ export function setScenePanels(list, opts = {}) {
 	if (peer) peer.send({ type: 'scenepanels', ...state });
 }
 
+/** how far ahead of this device's session clock a room stamp may be and still be kept as sent */
+const STAMP_AHEAD_MS = 60_000;
+/**
+ * A room message's stamp as this device keeps it. A stamp far ahead of the session clock (or not a finite number)
+ * would win against every later edit, the next `+ 1` included: it counts as now, so the next edit anywhere is newer.
+ * @param {unknown} raw @param {number} [now]
+ */
+export function roomStamp(raw, now = sessionNow()) {
+	const at = Number(raw) || 0;
+	return Number.isFinite(at) && at <= now + STAMP_AHEAD_MS ? at : now;
+}
+
 /** the wire: newest list wins (the sender's role was gated before this) @param {any} data @param {string} [by] the sender's name */
 export function applyRemoteScenePanels(data, by = '') {
-	const at = Number(data?.changedAt) || 0;
+	const at = roomStamp(data?.changedAt);
 	const raw = Array.isArray(data?.list) ? data.list : [];
 	if (!raw.length && !get(scenePanels).list.length) {
 		if (at > get(scenePanels).changedAt) scenePanels.set({ list: [], changedAt: at });

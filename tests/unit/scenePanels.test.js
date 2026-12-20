@@ -238,6 +238,36 @@ describe('S2 boot store without the spec core', () => {
 		m.scenePanels.subscribe((v) => (state = v))();
 		expect(state.list.length).toBe(1);
 	});
+
+	it('a room stamp far ahead of the clock counts as now: the next edit anywhere is still newer', async () => {
+		const m = await import('../../src/lib/scenePanels.js');
+		m.registerScenePanelCore(await import('../../src/lib/agentPanelCore.js'));
+		const good = { id: 'k1', ...STARTER_PANEL };
+		const read = () => {
+			let state = { list: /** @type {any[]} */ ([]), changedAt: 0 };
+			m.scenePanels.subscribe((v) => (state = v))();
+			return state;
+		};
+		for (const far of [Number.MAX_VALUE, Infinity, Date.now() + 365 * 86400000]) {
+			await new Promise((r) => setTimeout(r, 30)); // past the stamps the rows above left a few ms ahead
+			await m.applyRemoteScenePanels({ list: [{ ...good, script: '// far ' + far }], changedAt: far }, 'Sam');
+			const held = read();
+			expect(held.list[0].script).toBe('// far ' + far); // the list itself is taken as any newest list
+			expect(held.changedAt).toBeLessThanOrEqual(Date.now() + 60_000);
+			// this device's next edit carries a strictly newer stamp...
+			m.setScenePanels([{ ...good, script: '// mine' }], { silent: true });
+			const mine = read();
+			expect(mine.changedAt).toBeGreaterThan(held.changedAt);
+			// ...and so does a peer's, stamped the same way from what it holds
+			await m.applyRemoteScenePanels({ list: [{ ...good, script: '// theirs' }], changedAt: mine.changedAt + 1 }, 'Kim');
+			expect(read().list[0].script).toBe('// theirs');
+		}
+		expect(m.roomStamp(1000, 5000)).toBe(1000);
+		expect(m.roomStamp(5000 + 59_000, 5000)).toBe(64_000);
+		expect(m.roomStamp(5000 + 61_000, 5000)).toBe(5000);
+		expect(m.roomStamp(NaN, 5000)).toBe(0);
+		expect(m.roomStamp(-Infinity, 5000)).toBe(5000);
+	});
 });
 
 describe('S5 R3 each press runs in a fresh context', () => {

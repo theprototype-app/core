@@ -510,6 +510,7 @@ export function createTpAgent(extra = {}) {
 	/** the tools only an agent page has @returns {Record<string, any>} */
 	const agentPageTools = () => ({
 			install_modules: {
+				edit: true,
 				schema: {
 					description:
 						'Install the modules the other peers in this session run and this page lacks (status().missingModules), from the module gallery. Local to this page; omit ids to install every missing one.',
@@ -528,6 +529,7 @@ export function createTpAgent(extra = {}) {
 			// 67 P1/P2: agent panels — a small tool window for the person you work for (agentPanelCore.js has the schema)
 			...PANEL_TOOLS,
 			accept_offer: {
+				edit: true,
 				schema: {
 					description: 'Press a button on a pending offer that is answerable: true (see pending_offers). action = the button label; omit for the first button. A question that is not meant for you is refused.',
 					parameters: { type: 'object', properties: { id: { type: 'string' }, action: { type: 'string' } }, required: ['id'] }
@@ -739,6 +741,7 @@ export function createTpAgent(extra = {}) {
 				? {}
 				: {
 						scene: {
+							edit: true,
 							schema: AGENT_PAGE_SCENE_SCHEMA,
 							run: (/** @type {any} */ args, /** @type {any} */ call) =>
 								args?.action === 'save'

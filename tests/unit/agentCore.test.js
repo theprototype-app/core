@@ -147,6 +147,26 @@ describe('exec()', () => {
 		expect(await agent.exec('install_modules', { ids: ['waves'] })).toEqual({ installed: ['waves'] });
 		expect(app.log).toEqual([]);
 	});
+	it('an agent-only tool marked edit: true is an edit for the gate (a held request refuses it); one without is not', async () => {
+		/** @type {any[]} */ const said = [];
+		/** @type {any} */ let held = null;
+		const ran = /** @type {string[]} */ ([]);
+		const tool = (/** @type {string} */ n, /** @type {any} */ more = {}) => ({ schema: {}, run: () => (ran.push(n), { ok: n }), ...more });
+		const app = fakeApp({
+			extraTools: { accept_offer: tool('accept_offer', { edit: true }), pending_offers: tool('pending_offers') },
+			gate: async (/** @type {string} */ name, /** @type {boolean} */ isEdit) => (said.push([name, isEdit]), isEdit ? held : null)
+		});
+		app.state.role = 'viewer'; // the page's own role is not the question: the request's is
+		const { agent } = createAgentCore(app.deps);
+		expect(await agent.exec('accept_offer', { id: 'o1' })).toEqual({ ok: 'accept_offer' });
+		expect(await agent.exec('pending_offers', {})).toEqual({ ok: 'pending_offers' });
+		expect(said).toEqual([['accept_offer', true], ['pending_offers', false]]);
+		held = { error: 'refused: this request came from a VIEWER', refused: true, role: 'viewer' };
+		expect(await agent.exec('accept_offer', { id: 'o1' })).toMatchObject({ refused: true, role: 'viewer' });
+		expect(await agent.exec('pending_offers', {})).toEqual({ ok: 'pending_offers' });
+		expect(ran).toEqual(['accept_offer', 'pending_offers', 'pending_offers']);
+		expect(app.log).toEqual([]);
+	});
 });
 
 describe('snapshot() / systemPrompt()', () => {

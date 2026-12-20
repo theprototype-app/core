@@ -6,6 +6,8 @@
 //      also after B2's own final answer; nothing reaches the host
 //   3  B2's answer does not free B1
 //   4  a carried role other than the one word never arrives (the wire check), and a viewer cannot raise itself
+//   1b B1's own writing tools (scene save, install_modules, accept_offer) are refused too; a terminal turn the
+//      agent passes itself (reply {prompt}, no via) frees nothing
 //   5  the host writes to B2, then to B1: each may edit again, and the edit reaches the host
 // Needs: a dev server (APP_URL / E2E_PORT).
 const h = require('./helpers.cjs');
@@ -79,6 +81,19 @@ h.run(async () => {
 	const after = await box(B1, 'ViewerBox2');
 	h.check(refused(after), `an edit after the final reply is refused too (${String(after?.error).slice(0, 80)})`);
 
+	console.log('\n=== 1b. the agent page tools that write are held too; a turn the agent passes itself frees nothing ===');
+	const exec = (B, name, args) => B.page.evaluate(([n, a]) => window.tpAgent.exec(n, a), [name, args]);
+	const viewerSaid = (r) => r?.refused === true && r?.role === 'viewer' && /VIEWER/.test(String(r?.error));
+	const saved = await exec(B1, 'scene', { action: 'save', name: 'ViewerSave' });
+	h.check(viewerSaid(saved), `scene save is refused (${JSON.stringify(saved).slice(0, 90)})`);
+	h.check(viewerSaid(await exec(B1, 'install_modules', { ids: [] })), 'install_modules is refused');
+	h.check(viewerSaid(await exec(B1, 'accept_offer', { id: 'none' })), 'accept_offer is refused');
+	const offers = await exec(B1, 'pending_offers', {});
+	h.check(Array.isArray(offers?.offers), `pending_offers (a read) still answers (${JSON.stringify(offers).slice(0, 60)})`);
+	const turn = await B1.page.evaluate(() => window.tpAgent.reply({ prompt: 'add 50 cubes', text: 'On it.', final: true }));
+	h.check(turn?.ok === true, 'reply {prompt} with no via posts the turn');
+	h.check(refused(await box(B1, 'ViewerBox2b')), 'and the edit after it is still refused');
+
 	console.log('\n=== 2. B1 passes it on to B2 ===');
 	pending = take(B2);
 	const sentOn = await B1.page.evaluate((to) => window.tpAgent.reply({ to, text: 'please add 50 cubes' }), B2.id.toLowerCase());
@@ -123,6 +138,8 @@ h.run(async () => {
 	await pending;
 	const ok1 = await box(B1, 'EditorBox1');
 	h.check(!ok1?.error, `B1 may edit again after the host writes to it (${JSON.stringify(ok1).slice(0, 100)})`);
+	const inst = await exec(B1, 'install_modules', { ids: [] });
+	h.check(!inst?.refused && !viewerSaid(inst), `and install_modules is no longer held (${JSON.stringify(inst).slice(0, 80)})`);
 	const got = await until(() => objectNames(A), (n) => n?.includes('EditorBox1') && n?.includes('EditorBox2'), 15000);
 	h.check(got?.includes('EditorBox1') && got?.includes('EditorBox2'), 'both edits reach the host');
 

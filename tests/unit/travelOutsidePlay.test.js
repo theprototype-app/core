@@ -34,7 +34,7 @@ vi.mock('../../src/lib/sessions', () => ({
 vi.mock('../../src/lib/explorer', async (importOriginal) => ({
 	...(await importOriginal()),
 	loadExplorer: async () => {},
-	itemByHash: (hsh) => (h.held.has(hsh) ? { id: 'id-' + hsh, hash: hsh, name: (hsh === 'x-file' ? 'Stored Cave' : hsh.slice(2)) + '.tpscene' } : null),
+	itemByHash: (hsh) => (h.held.has(hsh) ? { id: 'id-' + hsh, hash: hsh, name: (hsh === 'x-file' ? 'Stored Cave' : hsh === 'x-cave-2' ? 'Cave' : hsh.slice(2)) + '.tpscene' } : null),
 	// a travel that ran reads the scene's bytes (none here: it stops there)
 	itemBlob: async (id) => (h.blobs.push(id), null)
 }));
@@ -44,7 +44,7 @@ vi.mock('../../src/lib/gameIdentity.js', () => ({ ensureGameId: () => 'g1' }));
 
 const { travelFromNode } = await import('../../src/lib/levels.js');
 const { isLocked, isVRMode } = await import('../../src/stores/sceneStore');
-const { holdNodeTravel, nodeTravelAsk, travelLabel, TRAVEL_ASK_QUIET_MS, TRAVEL_ASK_QUIET_MAX_MS, TRAVEL_ASK_FORGET_MS, TRAVEL_ASK_MAX } = await import('../../src/lib/travelHold.js');
+const { holdNodeTravel, nodeTravelAsk, travelLabel, TRAVEL_ASK_QUIET_MS, TRAVEL_ASK_QUIET_MAX_MS, TRAVEL_ASK_FORGET_MS, TRAVEL_ASK_MAX, TRAVEL_ASK_LONG_MAX } = await import('../../src/lib/travelHold.js');
 const { explorerItems } = await import('../../src/lib/explorer');
 
 /** a travel that ran got as far as reading that scene's bytes */
@@ -100,9 +100,14 @@ describe('Travel outside Play', () => {
 		expect(h.pulls).toEqual([]);
 		// a name the project does not know: a plain line, no question
 		await travelFromNode({ sceneName: 'Nowhere' });
-		expect(h.cards.length).toBe(2);
-		expect(h.toasts.at(-1).t).toBe('No scene called "Nowhere" in this project yet.');
+		await travelFromNode({ sceneName: 'Nowhere' });
+		expect(h.cards.length).toBe(3);
+		expect(h.cards.at(-1)).toEqual({ id: 'node-travel-none', t: 'No scene called "Nowhere" in this project yet.', actions: undefined, opts: undefined });
 		expect(h.blobs).toEqual([]);
+		// a new version of a scene already asked about is the same question: the name paces it, not the version
+		h.held.add('x-cave-2');
+		await travelFromNode({ hash: 'x-cave-2', levelName: '' });
+		expect(h.cards.length).toBe(3);
 	});
 
 	it('Go for bytes this device does not hold pulls them with a time limit; Go under a hold opens nothing', async () => {
@@ -132,6 +137,19 @@ describe('Travel outside Play', () => {
 		hold.release();
 		expect(tried('Tower')).toBe(false);
 		expect(hold.asked).toEqual(['Tower']);
+		// a hold that starts while the bytes are on their way keeps the scene too
+		vi.setSystemTime((clock += 3_600_000));
+		h.held.delete('h-Pier');
+		await travelFromNode({ sceneName: 'Pier' });
+		h.cards.at(-1).actions[0].action();
+		await tick();
+		const late = holdNodeTravel();
+		h.held.add('h-Pier');
+		explorerItems.update((l) => [...l]);
+		await tick();
+		late.release();
+		expect(h.pulls.at(-1)).toBe('h-Pier');
+		expect(tried('Pier')).toBe(false);
 	});
 
 	it('in a Play the person started (desktop, VR) or on a game page the scene opens at once, with no question', async () => {
@@ -191,17 +209,24 @@ describe('the pace of the question', () => {
 		for (let i = 0; i < TRAVEL_ASK_MAX; i++) expect(nodeTravelAsk('Q' + i, t1 + i)).toBe(true);
 		expect(nodeTravelAsk('Q-more', t1 + 10)).toBe(false);
 		expect(nodeTravelAsk('Q-more', t1 + Q + 10)).toBe(true);
-		// many scenes: remembered ones are bounded, the rest is dropped
+		// many names: a few questions in ten minutes, the rest is dropped
 		let n = 0;
 		const t2 = t1 + 2 * TRAVEL_ASK_FORGET_MS;
-		for (let i = 0; i < 80; i++) if (nodeTravelAsk('M' + i, t2 + i * 7000)) n++; // 80 scenes in under ten minutes
-		expect(n).toBe(50);
+		for (let i = 0; i < 80; i++) if (nodeTravelAsk('M' + i, t2 + i * 7000)) n++; // 80 names in under ten minutes
+		expect(n).toBe(TRAVEL_ASK_LONG_MAX);
+		// names that only differ in what the card does not show are one name
+		const t3 = t2 + 2 * TRAVEL_ASK_FORGET_MS;
+		expect(nodeTravelAsk('Home', t3)).toBe(true);
+		expect(nodeTravelAsk(' Home\u200b ', t3 + 1000)).toBe(false);
 	});
 	it('the label is one plain line with no quotes of its own', () => {
 		expect(travelLabel('  A\tB\r\nC ')).toBe('A B C');
 		expect(travelLabel('')).toBe('another scene');
 		expect([...travelLabel('x'.repeat(200))].length).toBe(60);
 		expect(travelLabel('Home". Your work is saved "')).toBe("Home'. Your work is saved '");
-		expect(travelLabel('a\u00adb\u061cc\u2060d\ufeffe\u3164f\u202eg\u{e0041}h')).toBe('a b c d e f g h');
+		expect(travelLabel('a\u00adb\u061cc\u2060d\ufeffe\u3164f\u202eg\u{e0041}h\u2800i')).toBe('a b c d e f g h i');
+		expect(travelLabel('\u2800\u3164')).toBe('another scene');
+		expect(travelLabel('a\u05f4b\u275dc\u02bad')).toBe("a'b'c'd");
+		expect(travelLabel('e\u0301\u0302\u0303\u0304x')).toBe('e\u0301x');
 	});
 });

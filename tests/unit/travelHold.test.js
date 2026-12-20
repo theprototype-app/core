@@ -52,7 +52,7 @@ describe('Travel node', () => {
 	it('game travel has one door: only travelFromNode opens a scene for a node or the Levels kit, behind the hold', () => {
 		const read = (/** @type {string} */ f) => readFileSync(new URL('../../src/lib/' + f, import.meta.url), 'utf8');
 		const levels = read('levels.js');
-		const door = levels.slice(levels.indexOf('export async function travelFromNode('), levels.indexOf('export async function travelFromNode(') + 3200);
+		const door = levels.slice(levels.indexOf('export async function travelFromNode('), levels.indexOf('export async function travelFromNode(') + 4300);
 		expect(door.indexOf('nodeTravelHeld(')).toBeGreaterThan(0);
 		expect(door.indexOf('nodeTravelHeld(')).toBeLessThan(door.indexOf('travelToScene('));
 		expect(door).toMatch(/travelToScene\(sceneName, \{ node: true \}\)/);

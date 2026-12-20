@@ -1053,7 +1053,7 @@ export async function travelFromNode(to) {
 	const hash = String(to?.hash ?? '').trim();
 	if (!sceneName && !hash) return false;
 	const levelName = String(to?.levelName ?? '').trim();
-	if (nodeTravelHeld(sceneName || levelName)) return false;
+	if (nodeTravelHeld(travelLabel(sceneName || levelName))) return false;
 	const go = () => (sceneName ? travelToScene(sceneName, { node: true }) : travelToLevel(hash, levelName, { node: true }));
 	if (get(isLocked) === true || get(isVRMode) === true) return go();
 	if (get((await import('./playMode')).embedMode)) return go(); // a game page: there is no editor scene to keep
@@ -1062,12 +1062,18 @@ export async function travelFromNode(to) {
 	const scene = sceneName ? resolveProjectSceneName(sceneName) : '';
 	const key = sceneName ? (scene ? latestSceneHash(scene) || '' : '') : hash;
 	const name = scene || (key && (sceneOfHash(key) || String(itemByHash(key)?.name ?? '').replace(/\.tpscene$/i, ''))) || '';
-	if (sceneName && !key) showToast('No scene called "' + travelLabel(scene || sceneName) + '" in this project yet.');
+	// one line at a time, however many names a graph asks for (it is words from the node)
+	if (sceneName && !key && Date.now() - noSceneAt >= 20_000) {
+		noSceneAt = Date.now();
+		showToastById('node-travel-none', 'No scene called "' + travelLabel(scene || sceneName) + '" in this project yet.');
+	}
 	if (!key || !name) return false; // nothing this device can name: nothing to ask, nothing opens
-	const id = 'node-travel:' + key;
-	// one card per version: while it is up a second ask never swaps its buttons, and Stay is not asked away
-	if (get(toastStore).some((t) => t && typeof t === 'object' && t.id === id) || !nodeTravelAsk(key)) return false;
 	const label = travelLabel(name);
+	const id = 'node-travel:' + key;
+	// one card per name shown: while it is up a second ask never swaps its buttons or stacks a twin (another version,
+	// another id under the same name), and Stay is not asked away
+	if (get(toastStore).some((t) => t && typeof t === 'object' && String(t.id ?? '').startsWith('node-travel:') && (t.id === id || t.text === 'The game wants to go to "' + label + '".'))) return false;
+	if (!nodeTravelAsk(label)) return false;
 	showToastById(id, 'The game wants to go to "' + label + '".', [
 		{
 			label: 'Go',
@@ -1084,6 +1090,8 @@ export async function travelFromNode(to) {
 }
 /** a Go outside Play waits this long for a scene's bytes from a peer */
 const TRAVEL_PULL_MS = 30_000;
+/** when the "no scene called" line last showed */
+let noSceneAt = 0;
 
 /**
  * A brand-new EMPTY scene asset — it deliberately captures nothing from the open scene.
@@ -1329,6 +1337,10 @@ export async function travelToLevel(hash, name = '', opts = {}) {
 			await publishCurrentIfChanged();
 		} catch {}
 		const item = await resolveLevelItem(key, Number(opts.within) || 0);
+		// a Go outside Play (`within`): bytes that did not come in time end the press, and a Play the person did not start
+		// that began while they were on their way keeps the scene, as it would have at the press
+		if (opts.within && !item && isLive(job)) showToast('The scene did not arrive in time: nothing changed.');
+		if (opts.within && item && nodeTravelHeld(travelLabel(name))) return false;
 		if (!item || !isLive(job)) return false;
 		const blob = await itemBlob(item.id);
 		if (!blob || !isLive(job)) return false;

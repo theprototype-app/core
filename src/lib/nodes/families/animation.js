@@ -2,11 +2,26 @@
 // entry (label, defaults, params, inputs, note — exactly what nodeCatalog lists) plus the halves that
 // used to live elsewhere: `sockets` (flowSockets OUTPUT / INPUT / OUTPUT_HANDLES), `card` (the
 // Nodes.svelte component key) and `eval` (evalNodeBody's case; runtime helpers come in as `rt`).
+// NODE-01: what a motion effect DOES lives here too (`tick`: applyAnimation's per-object case); the
+// runtime's helpers come in as `rt`. The animation-player nodes (Play Animation, Set Expression, Blend by
+// Speed, Set Animation Parameter, Attach to Socket) hand their live pairs over through `tickPairs`.
 // A LEAF: nothing here imports the runtime. Adding a node = one entry in this file.
 import { GAME_SOUNDS as GAME_SOUND_NAMES } from '../../gameSfx';
 import { EASINGS, PIVOTS } from '../../motion/tweenCore.js';
 import { TWEEN_LABELS } from '../catalogShared.js';
 import * as shared from '../evalShared.js';
+
+/**
+ * 85 N1: Move To / Rotate To / Scale To share one tick (motion/tweenNodes.js does the type's maths)
+ * @type {import('../registry.js').NodeTick}
+ */
+function tweenTick(anim, { object, base, data, time, ctx }, rt) {
+	const key = anim.id + '|' + object.uuid;
+	const s = rt.tweenStamps(anim, ctx);
+	const read = rt.tweenPosition(key, data, time, s);
+	rt.noteTweenRead(key, read);
+	rt.applyTween(anim.type, object, base, data, read.pos, { root: rt.sceneObjects });
+}
 
 /** @type {import('../registry.js').NodeFamily} */
 export default {
@@ -33,6 +48,9 @@ export default {
 			note: 'energy: each hover adds a swing (a bell) · once · restart · while hovered · stop dead when it ends · in-out holds a hovered pose.',
 			sockets: { out: 'effect', in: { trigger: 'event' } },
 			// 78 F2
+			tick(anim, { object, base, data, time, ctx }, rt) {
+				rt.applyHoverAnimate(object, base, anim, data, time, ctx);
+			},
 			card: 'AnimationNode'
 		},
 		// 78 F3 / F8: a door, a lid, a drawer — between captured poses, state saved in the node
@@ -59,6 +77,9 @@ export default {
 			// 78 F3: the door's state beside its effect output
 			sockets: { out: 'effect', in: { trigger: 'event', open: 'event', close: 'event', goto: 'event', pose: 'any', enabled: 'boolean' }, outHandles: { isOpen: 'boolean', moving: 'boolean', pose: 'number', opened: 'event', closed: 'event' } },
 			// 78 F3 / F8
+			tick(anim, { object, base, data, time, ctx }, rt) {
+				rt.applyToggleAnim(object, base, anim, data, time, ctx);
+			},
 			card: 'ToggleAnimNode',
 			eval(node, { ctx, time }, rt) {
 				// 78 F3: the door's state (computed where it is posed, read here a frame later)
@@ -82,6 +103,14 @@ export default {
 			],
 			sockets: { out: 'effect' },
 			aliases: ['wobble'],
+			tick(anim, { object, data, time }) {
+				const intensity = data.intensity ?? 0.2;
+				const speed = data.speed ?? 10;
+				// deterministic jitter from overlapping sine waves
+				object.position.x += Math.sin(time * speed * 7.1) * intensity * 0.3;
+				object.position.y += Math.sin(time * speed * 8.9 + 1.3) * intensity * 0.3;
+				object.position.z += Math.sin(time * speed * 6.3 + 2.7) * intensity * 0.3;
+			},
 			card: 'AnimationNode'
 		},
 		{
@@ -95,6 +124,20 @@ export default {
 			sockets: { out: 'effect' },
 			aliases: ['rotate', 'rotation', 'rotator'],
 			flags: ['directTarget'],
+			tick(anim, { object, base, data, time }, rt) {
+				const axis = data.axis ?? 'y';
+				const speed = data.speed ?? 1;
+				// 17-D: spin turns about the object's ORIGIN when it carries one, so a hinged door swings on its
+				// hinge and a wheel turns on its axle. Still a pure function of (base pose, time).
+				if (rt.originOffsetOf(object)) {
+					const pivot = rt.originPivotOf(object, base);
+					const angle = rt.spinAngle(time, speed);
+					object.rotation[axis] += angle;
+					object.position.fromArray(rt.spinPositionAbout(base.pos, pivot, axis, angle));
+					return;
+				}
+				object.rotation[axis] += rt.spinAngle(time, speed);
+			},
 			card: 'AnimationNode'
 		},
 		// gaps-logic-nodes: the product-shot spin, said in seconds per turn (a rotor underneath: local axis,
@@ -114,6 +157,10 @@ export default {
 			sockets: { out: 'effect', in: { on: 'boolean' } },
 			aliases: ['orbitdemo', 'showcase', 'productspin', 'carousel'],
 			flags: ['poseFree'], // the rotor's rule: on a dynamic body in a run it drives, it does not pose
+			tick(anim, { object, base, data, time }, rt) {
+				// gaps-logic-nodes: a turntable is a rotor in seconds per turn
+				rt.rotorTick(object, base, rt.turntableAsRotor(data), time, anim.id + '|' + object.uuid);
+			},
 			card: 'AnimationNode'
 		},
 		// 36-fb F25: a real axle — a LOCAL axis (a tilted wheel turns about its own hub), the
@@ -135,6 +182,10 @@ export default {
 			sockets: { out: 'effect', in: { on: 'boolean' } },
 			// 36-fb F25
 			flags: ['poseFree'],
+			tick(anim, { object, base, data, time }, rt) {
+				// 36-fb F25: the water machinery (sim/motionNodes.js, a leaf)
+				rt.rotorTick(object, base, data, time, anim.id + '|' + object.uuid);
+			},
 			card: 'AnimationNode'
 		},
 		// 36-fb F24: ride a Flow path (the nearest one when nothing is wired)
@@ -152,6 +203,9 @@ export default {
 			// 36-fb F24
 			sockets: { out: 'effect', in: { path: 'object' } },
 			// 36-fb F24
+			tick(anim, { object, base, data, time }, rt) {
+				rt.applyFlowFloat(object, base, data, time, { root: rt.sceneObjects, key: anim.id + '|' + object.uuid });
+			},
 			card: 'AnimationNode'
 		},
 		{
@@ -164,6 +218,11 @@ export default {
 			],
 			sockets: { out: 'effect' },
 			aliases: ['jump', 'hop'],
+			tick(anim, { object, data, time }) {
+				const amplitude = data.amplitude ?? 0.5;
+				const speed = data.speed ?? 2;
+				object.position.y += Math.abs(Math.sin(time * speed)) * amplitude;
+			},
 			card: 'AnimationNode'
 		},
 		{
@@ -175,6 +234,18 @@ export default {
 				{ key: 'speed', kind: 'range', min: -5, max: 5, step: 0.1 }
 			],
 			sockets: { out: 'effect' },
+			tick(anim, { object, base, data, time }, rt) {
+				const radius = data.radius ?? 1;
+				const speed = data.speed ?? 1;
+				// 17-D: with an origin the orbit circle is centred ON the origin instead of the base pose
+				if (rt.originOffsetOf(object)) {
+					const pivot = rt.originPivotOf(object, base);
+					object.position.set(pivot.x + Math.cos(time * speed) * radius, object.position.y, pivot.z + Math.sin(time * speed) * radius);
+					return;
+				}
+				object.position.x += Math.cos(time * speed) * radius;
+				object.position.z += Math.sin(time * speed) * radius;
+			},
 			card: 'AnimationNode'
 		},
 		// 85 N1: a swing / sway / bob — a sine on rotation, position or scale from the shared clock,
@@ -203,6 +274,11 @@ export default {
 			// 85 N1
 			aliases: ['swing', 'sway', 'pendulum', 'oscillator'],
 			flags: ['directTarget'],
+			tick(anim, { object, data, time, ctx }, rt) {
+				const start = rt.triggerStampFor(anim.id, ctx);
+				const armed = rt.edgesInto(rt.edges, anim.id).some((/** @type {any} */ e) => e.targetHandle === 'trigger');
+				rt.applyOscillate(object, data, time, { start, armed });
+			},
 			card: 'AnimationNode'
 		},
 		// 85 N2: the TWEENS — go to a goal over a duration with easing, and back. Every peer computes
@@ -227,6 +303,7 @@ export default {
 			// 85 N2
 			aliases: ['tween'],
 			flags: ['directTarget', 'tween', 'toggleTween'],
+			tick: tweenTick,
 			card: 'AnimationNode'
 		},
 		{
@@ -247,6 +324,7 @@ export default {
 			sockets: { out: 'effect', in: { trigger: 'event', back: 'event', toggle: 'event', open: 'boolean', amount: 'number', to: 'object', angle: 'number', duration: 'number' } },
 			aliases: ['opendoor', 'door', 'turnto'],
 			flags: ['directTarget', 'tween', 'toggleTween'],
+			tick: tweenTick,
 			card: 'AnimationNode'
 		},
 		{
@@ -266,6 +344,7 @@ export default {
 			sockets: { out: 'effect', in: { trigger: 'event', back: 'event', toggle: 'event', open: 'boolean', amount: 'number', to: 'object', factor: 'number', duration: 'number' } },
 			aliases: ['grow'],
 			flags: ['directTarget', 'tween', 'toggleTween'],
+			tick: tweenTick,
 			card: 'AnimationNode'
 		},
 		{
@@ -281,6 +360,30 @@ export default {
 			// 78 F4: the Path object it walks
 			sockets: { out: 'effect', in: { path: 'object' } },
 			aliases: ['patrol', 'path', 'waypoints', 'walk', 'move'],
+			tick(anim, { object, data, time, ctx }, rt) {
+				// fix-batch-2: the node whose waypoints are being placed holds still at its base pose, so the
+				// object stays where you can click it
+				if (anim.id === rt.capturingPathNode) return;
+				// 78 F4: on a Path object (`path` = its uuid, picked on the card or wired), the walk is the Path's
+				// schedule (waits, speeds, gaps, events); clicked waypoints are the legacy walk
+				const onPath = typeof data.path === 'string' && data.path && data.path !== '-None-';
+				if (!onPath) rt.applyPathPatrol(object, data, time);
+				else if (!rt.pathPreviewHeld(rt.sceneObjects, data.path, rt.get(rt.isLocked) === true)) {
+					// the walk's start in the EFFECT clock: a wired trigger's stamp, else the round's start
+					const shift = rt.pauseOffset;
+					const stamp = rt.triggerStampFor(anim.id, ctx);
+					const rc = rt.synced ? rt.roundCutoff() : null;
+					const roundStart = rc !== null && rc !== Infinity ? rt.toSyncedStamp(rc) : null;
+					const start = typeof stamp === 'number' ? stamp - shift : roundStart !== null ? roundStart - shift : null;
+					rt.applyPatrolOnPath(object, data, time, {
+						root: rt.sceneObjects,
+						key: anim.id + '|' + object.uuid,
+						nodeId: anim.id,
+						start,
+						onEvent: (/** @type {string} */ pathUuid, /** @type {string} */ name, /** @type {number} */ at) => rt.firePathEvent(pathUuid, name, at + shift)
+					});
+				}
+			},
 			card: 'PathPatrolNode'
 		},
 		{
@@ -332,6 +435,10 @@ export default {
 			// 40 F15
 			sockets: { out: 'effect', in: { path: 'object' } },
 			// 40 F15
+			tick(anim, { object, base, data, time }, rt) {
+				// 40 F15: the general-purpose motion nodes (motion/motionNodes.js, a leaf)
+				rt.applyFollowPath(object, base, data, time, { root: rt.sceneObjects, key: anim.id + '|' + object.uuid });
+			},
 			card: 'AnimationNode'
 		},
 		{
@@ -353,6 +460,9 @@ export default {
 			],
 			// 40 F15
 			sockets: { out: 'effect', in: { area: 'object' } },
+			tick(anim, { object, base, data, time }, rt) {
+				rt.applyWander(object, base, data, time, { root: rt.sceneObjects });
+			},
 			card: 'AnimationNode'
 		},
 		// 85 N3: AMBIENT ANIMALS — Wander with rests, facing where it goes, looking at the nearest
@@ -385,6 +495,9 @@ export default {
 			// 85 N3
 			aliases: ['animal', 'ambient', 'critter', 'pet', 'graze', 'cat', 'dog', 'fish', 'bird', 'deer'],
 			flags: ['directTarget'],
+			tick(anim, { object, base, data, time }, rt) {
+				rt.applyAmbientAnimal(object, base, data, time, { root: rt.sceneObjects, key: anim.id + '|' + object.uuid, players: rt.tickPlayers() });
+			},
 			card: 'AnimationNode'
 		},
 		{
@@ -400,6 +513,9 @@ export default {
 				{ key: 'forward', kind: 'select', options: ['+z', '-z', '+x', '-x'] }
 			],
 			sockets: { out: 'effect' },
+			tick(anim, { object, base, data, time }, rt) {
+				rt.applyOrientVelocity(object, base, data, time, { key: anim.id + '|' + object.uuid });
+			},
 			card: 'AnimationNode'
 		},
 		{
@@ -433,6 +549,9 @@ export default {
 			],
 			note: 'Bends the look only (a vertex shader): physics and picking see the rest pose.',
 			sockets: { out: 'effect' },
+			tick(anim, { object, base, data, time }, rt) {
+				rt.applyBodyWave(object, base, data, time, { key: anim.id + '|' + object.uuid });
+			},
 			card: 'AnimationNode'
 		},
 		// 85 N5: WIND — plants lean and sway in gusts, flags wave from their pole. A vertex
@@ -457,6 +576,11 @@ export default {
 			// 85 N5
 			aliases: ['wind'],
 			flags: ['poseFree', 'directTarget'],
+			tick(anim, { object, data, time }, rt) {
+				const key = anim.id + '|' + object.uuid;
+				rt.noteLiveSway(key);
+				rt.applyWindSway(object, data, time, { key });
+			},
 			card: 'AnimationNode'
 		},
 		// 85 N5: FLOWING WATER — the material's maps scroll with the current and the surface swells;
@@ -476,6 +600,11 @@ export default {
 			sockets: { out: 'effect', in: { speed: 'number', swell: 'number' } },
 			aliases: ['water', 'river', 'flowingwater'],
 			flags: ['poseFree', 'directTarget'],
+			tick(anim, { object, data, time }, rt) {
+				const key = anim.id + '|' + object.uuid;
+				rt.noteLiveSway(key);
+				rt.applyWaterFlow(object, data, time, { key });
+			},
 			card: 'AnimationNode'
 		},
 		{
@@ -719,6 +848,13 @@ export default {
 			note: 'An excavator boom: On Key Press into trigger, target 40.',
 			sockets: { out: 'effect', in: { trigger: 'event', value: 'number', speed: 'number' } },
 			flags: ['constraintEffect', 'poseFree'],
+			tick(anim, { object, data, ctx }, rt) {
+				// 65-servo: a servo's FLOW command (rig/servoCore), LOCAL on every peer from the replicated
+				// graph and re-asserted every frame (the same command again changes nothing); no message
+				const c = rt.pickServo(object.userData?.constraints, data.constraint);
+				const cmd = c ? rt.jointCommand(anim, object.uuid, data, ctx) : null;
+				if (c && cmd) rt.setServoCommand(object.uuid, c.id, cmd);
+			},
 			card: 'AnimationNode'
 		},
 		{

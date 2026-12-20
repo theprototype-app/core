@@ -5441,8 +5441,6 @@ export function effectClockNow() {
 	return effectTime(syncedNow());
 }
 
-/** 85 N2: the tween nodes @type {Set<string>} */
-const TWEEN_TYPES = new Set(coreTypesFlagged('tween'));
 /** 85 N2/N4: the nodes whose `toggle` keeps a Latch-style parity in applyNodeTrigger @type {Set<string>} */
 const TOGGLE_TWEEN_TYPES = new Set(coreTypesFlagged('toggleTween'));
 /** 85 N4: the light (node, object) keys driven this tick — the rest hand their lights back @type {Set<string>} */
@@ -5719,6 +5717,20 @@ function tickPairsOf(type, stamp, time, ctx) {
 	return pairs;
 }
 
+/**
+ * NODE-01: Rotor / Turntable's apply with the runtime's state (a suspended body, the physics, the origin pivot)
+ * @param {any} object @param {any} base @param {any} data @param {number} time @param {string} key
+ */
+function rotorTick(object, base, data, time, key) {
+	applyRotor(object, base, data, time, {
+		suspended: suspended.has(object.uuid),
+		physics: physicsRef,
+		pivot: originOffsetOf(object) ? originPivotOf(object, base).clone() : null,
+		key,
+		now: performance.now()
+	});
+}
+
 /** @param {any} object @param {any} base @param {any} anim @param {number} time @param {any} ctx */
 function applyAnimation(object, base, anim, time, ctx) {
 	const data = resolveInputs(anim, nodes, edges, time, ctx);
@@ -5773,142 +5785,7 @@ function applyAnimation(object, base, anim, time, ctx) {
 		tick(anim, tickLocals, RT);
 		return;
 	}
-	// 17-D: spin and orbit turn about the object's ORIGIN when it carries one, so a
-	// hinged door swings on its hinge and a wheel turns on its axle. Still a pure
-	// function of (base pose, time) — determinism IS the netcode for these.
-	if ((anim.type === 'spin' || anim.type === 'orbit') && originOffsetOf(object)) {
-		const speed = data.speed ?? 1;
-		originPivotOf(object, base);
-		if (anim.type === 'spin') {
-			const axis = data.axis ?? 'y';
-			const angle = spinAngle(time, speed);
-			object.rotation[axis] += angle;
-			object.position.fromArray(spinPositionAbout(base.pos, pivotVec, axis, angle));
-		} else {
-			// the orbit circle is centred ON the origin instead of the base pose
-			const radius = data.radius ?? 1;
-			object.position.set(
-				pivotVec.x + Math.cos(time * speed) * radius,
-				object.position.y,
-				pivotVec.z + Math.sin(time * speed) * radius
-			);
-		}
-		return;
-	}
-	// 85 N1/N2/N4: Oscillate, the tweens, the light nodes (motion/tweenNodes.js, lightNodes.js)
-	if (anim.type === 'oscillate') {
-		const start = triggerStampFor(anim.id, ctx);
-		const armed = edgesInto(edges, anim.id).some((/** @type {any} */ e) => e.targetHandle === 'trigger');
-		applyOscillate(object, data, time, { start, armed });
-		return;
-	}
-	if (TWEEN_TYPES.has(anim.type)) {
-		const key = anim.id + '|' + object.uuid;
-		const s = tweenStamps(anim, ctx);
-		const read = tweenPosition(key, data, time, s);
-		noteTweenRead(key, read);
-		applyTween(anim.type, object, base, data, read.pos, { root: sceneObjects });
-		return;
-	}
-	if (anim.type === 'ambientanimal') {
-		if (!tickPlayers) tickPlayers = playerPositions();
-		applyAmbientAnimal(object, base, data, time, { root: sceneObjects, key: anim.id + '|' + object.uuid, players: tickPlayers });
-		return;
-	}
-	if (anim.type === 'windsway' || anim.type === 'waterflow') {
-		const key = anim.id + '|' + object.uuid;
-		liveSway.add(key);
-		if (anim.type === 'windsway') applyWindSway(object, data, time, { key });
-		else applyWaterFlow(object, data, time, { key });
-		return;
-	}
-	// 36-fb F25/F24: the water machinery (sim/motionNodes.js, a leaf)
-	if (anim.type === 'rotor' || anim.type === 'turntable') {
-		// gaps-logic-nodes: a turntable is a rotor in seconds per turn
-		applyRotor(object, base, anim.type === 'turntable' ? turntableAsRotor(data) : data, time, {
-			suspended: suspended.has(object.uuid),
-			physics: physicsRef,
-			pivot: originOffsetOf(object) ? originPivotOf(object, base).clone() : null,
-			key: anim.id + '|' + object.uuid,
-			now: performance.now()
-		});
-		return;
-	}
-	if (anim.type === 'flowfloat') {
-		applyFlowFloat(object, base, data, time, { root: sceneObjects, key: anim.id + '|' + object.uuid });
-		return;
-	}
-	// 40 F15: the general-purpose motion nodes (motion/motionNodes.js, a leaf)
-	if (anim.type === 'followpath') {
-		applyFollowPath(object, base, data, time, { root: sceneObjects, key: anim.id + '|' + object.uuid });
-		return;
-	}
-	if (anim.type === 'wander') {
-		applyWander(object, base, data, time, { root: sceneObjects });
-		return;
-	}
-	if (anim.type === 'orientvelocity') {
-		applyOrientVelocity(object, base, data, time, { key: anim.id + '|' + object.uuid });
-		return;
-	}
-	if (anim.type === 'bodywave') {
-		applyBodyWave(object, base, data, time, { key: anim.id + '|' + object.uuid });
-		return;
-	}
-	// 78 F2 / F3
-	if (anim.type === 'hoveranimate') {
-		applyHoverAnimate(object, base, anim, data, time, ctx);
-		return;
-	}
-	if (anim.type === 'toggleanim') {
-		applyToggleAnim(object, base, anim, data, time, ctx);
-		return;
-	}
-	if (anim.type === 'shake') {
-		const intensity = data.intensity ?? 0.2;
-		const speed = data.speed ?? 10;
-		// deterministic jitter from overlapping sine waves
-		object.position.x += Math.sin(time * speed * 7.1) * intensity * 0.3;
-		object.position.y += Math.sin(time * speed * 8.9 + 1.3) * intensity * 0.3;
-		object.position.z += Math.sin(time * speed * 6.3 + 2.7) * intensity * 0.3;
-	} else if (anim.type === 'spin') {
-		const axis = data.axis ?? 'y';
-		const speed = data.speed ?? 1;
-		object.rotation[axis] += spinAngle(time, speed);
-	} else if (anim.type === 'bounce') {
-		const amplitude = data.amplitude ?? 0.5;
-		const speed = data.speed ?? 2;
-		object.position.y += Math.abs(Math.sin(time * speed)) * amplitude;
-	} else if (anim.type === 'orbit') {
-		const radius = data.radius ?? 1;
-		const speed = data.speed ?? 1;
-		object.position.x += Math.cos(time * speed) * radius;
-		object.position.z += Math.sin(time * speed) * radius;
-	} else if (anim.type === 'pathpatrol') {
-		// fix-batch-2: the node whose waypoints are being placed holds still at its base
-		// pose, so the object stays where you can click it
-		// 78 F4: on a Path object (`path` = its uuid, picked on the card or wired), the walk is
-		// the Path's schedule (waits, speeds, gaps, events); clicked waypoints are the legacy walk
-		if (anim.id !== capturingPathNode) {
-			const onPath = typeof data.path === 'string' && data.path && data.path !== '-None-';
-			if (!onPath) applyPathPatrol(object, data, time);
-			else if (!pathPreviewHeld(sceneObjects, data.path, get(isLocked) === true)) {
-				// the walk's start in the EFFECT clock: a wired trigger's stamp, else the round's start
-				const shift = pauseOffset;
-				const stamp = triggerStampFor(anim.id, ctx);
-				const rc = synced ? roundCutoff() : null;
-				const roundStart = rc !== null && rc !== Infinity ? toSyncedStamp(rc) : null;
-				const start = typeof stamp === 'number' ? stamp - shift : roundStart !== null ? roundStart - shift : null;
-				applyPatrolOnPath(object, data, time, {
-					root: sceneObjects,
-					key: anim.id + '|' + object.uuid,
-					nodeId: anim.id,
-					start,
-					onEvent: (pathUuid, name, at) => firePathEvent(pathUuid, name, at + shift)
-				});
-			}
-		}
-	} else if (anim.type === 'lookat') {
+	if (anim.type === 'lookat') {
 		// face a target object (uuid) or point ([x,y,z]) — 134
 		let target = null;
 		if (Array.isArray(data.target)) target = new THREE.Vector3(data.target[0], data.target[1], data.target[2]);
@@ -5963,12 +5840,6 @@ function applyAnimation(object, base, anim, time, ctx) {
 				walk: { ...(Number.isFinite(pace) && pace > 0 ? { pace } : {}), ...(data.mode === 'distance' || data.mode === 'clock' ? { mode: data.mode } : {}) }
 			});
 		}
-	} else if (anim.type === 'jointtarget') {
-		// 65-servo: a servo's FLOW command (rig/servoCore), LOCAL on every peer from the replicated
-		// graph and re-asserted every frame (the same command again changes nothing); no message
-		const c = pickServo(object.userData?.constraints, data.constraint);
-		const cmd = c ? jointCommand(anim, object.uuid, data, ctx) : null;
-		if (c && cmd) setServoCommand(object.uuid, c.id, cmd);
 	} else if (anim.type === 'setuniform') {
 		// SH7: drive a shader-graph uniform from a behaviour graph. LOCAL per peer, exactly
 		// like setcolor above: the VALUE arrives through the flow graph, which is already
@@ -7295,6 +7166,53 @@ export function startFlowRuntime() {
  */
 const RT = {
 	DEFAULT_FLY_SPEED,
+	// NODE-01: what the Animation family's `tick` reaches
+	applyAmbientAnimal,
+	applyBodyWave,
+	applyFlowFloat,
+	applyFollowPath,
+	applyHoverAnimate,
+	applyOrientVelocity,
+	applyOscillate,
+	applyPathPatrol,
+	applyPatrolOnPath,
+	applyToggleAnim,
+	applyTween,
+	applyWander,
+	applyWaterFlow,
+	applyWindSway,
+	firePathEvent,
+	isLocked,
+	jointCommand,
+	/** @param {string} key a Wind Sway / Flowing Water (node, object) key driven this frame */
+	noteLiveSway: (key) => liveSway.add(key),
+	noteTweenRead,
+	originOffsetOf,
+	originPivotOf,
+	pathPreviewHeld,
+	pickServo,
+	rotorTick,
+	roundCutoff,
+	setServoCommand,
+	spinAngle,
+	spinPositionAbout,
+	/** the players' positions, read once per tick by the first animal that needs them */
+	tickPlayers: () => {
+		if (!tickPlayers) tickPlayers = playerPositions();
+		return tickPlayers;
+	},
+	toSyncedStamp,
+	turntableAsRotor,
+	tweenPosition,
+	get capturingPathNode() {
+		return capturingPathNode;
+	},
+	get pauseOffset() {
+		return pauseOffset;
+	},
+	get synced() {
+		return synced;
+	},
 	// NODE-01: what the Effects family's `tick` / `tickPairs` reach
 	applyHighlight,
 	applyLightCycle,

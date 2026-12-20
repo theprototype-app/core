@@ -44,6 +44,7 @@
   import KeyboardNav from './components/KeyboardNav.svelte'
   import Lazy from './components/shared/Lazy.svelte' // 2.0 EDIT-06: every part that loads on first need
   import { sculptObject } from '$lib/terrainSculpt' // 2.0 EDIT-09: the sculpt toolbox loads the first time a sculpt starts
+  import '$lib/editorTools' // play-boot-room: snap, sculpt and scatter boot with the editor only (editorToolsHold.js)
   import { loadConfirmModal, loadGameShellMenu, notOnServer } from '$lib/lazyParts'
   import { loadCommandPalette, loadModulesManager, loadUnderlayWindow } from '$lib/lazyPartsEditor'
   import { confirmDialog, resolveConfirm } from '$lib/confirmDialog'

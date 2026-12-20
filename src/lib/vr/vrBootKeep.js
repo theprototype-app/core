@@ -13,6 +13,7 @@ import './vrGrip';
 import './vrPalette';
 import '../prefabs';
 import '../placeDrag';
+import '../meshCommit'; // play-boot-room: Scene no longer boots it (through terrainSculpt); its lazy users differ, so it stays here
 import '../arTableCore';
 import './vrWindowPoses';
 import '../primitivesCatalog';

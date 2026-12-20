@@ -201,12 +201,12 @@ export const DEBUG_HOOKS = [
 	['handModels', () => import('./handModels')],
 	['terrainSculpt', () => import('./terrainSculpt')],
 	// 47 T1/T2: terrain paint + scatter (the brushes / undo / wire) and the look (shader, instances)
-	['terrainPaint', () => import('./terrainPaint')],
+	['terrainPaint', () => import('./editorTools').then((m) => m.terrainPaint)], // the same module: one chunk group (editorTools.js)
 	['terrainSurface', () => import('./terrainSurface')],
 	['terrainPaintCore', () => import('./terrainPaintCore')],
 	// 51 E4/E5: editing scatter instances (tools, selection, gizmo) and its pure half
 	['scatterEdit', () => import('./scatterEdit')],
-	['scatterEditCore', () => import('./scatterEditCore')],
+	['scatterEditCore', () => import('./editorTools').then((m) => m.scatterEditCore)],
 	['scatterConvert', () => import('./scatterConvert')],
 	['scatterColliders', () => import('./scatterColliders')],
 	['terrainScatterCore', () => import('./terrainScatterCore')],

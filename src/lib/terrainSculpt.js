@@ -99,7 +99,7 @@ const hashStats = { builds: 0, hashed: 0, scanned: 0 };
 /** Load the SpatialHash (idempotent; resolves true once the brush can use it). */
 export function sculptHashReady() {
 	if (!hashLoading)
-		hashLoading = import('./sculptHash.js').then(
+		hashLoading = loadSculptHash().then(
 			(m) => {
 				m.setup(hashStats, () => hashPolicy);
 				H = m;
@@ -721,3 +721,9 @@ export function hideCursor() {
 sculptOp.subscribe((op) => {
 	if (op !== 'scatter') clearScatterSelection();
 });
+
+// play-boot-room: hand this module to the viewport (editorToolsHold.js); /play never loads it
+import { adoptEditorTool, loadSculptHash } from './editorToolsHold';
+import './editorTools'; // one import cycle: the three tools share every lazy trigger, so they form ONE chunk group
+import * as terrainSculptModule from './terrainSculpt';
+adoptEditorTool('sculpt', terrainSculptModule);

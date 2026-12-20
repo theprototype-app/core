@@ -39,8 +39,23 @@
 	import { recordTransform } from '$lib/history';
 	import { suspendAnimation, resumeAnimation, pumpFlowTick, preparePoseStage, runPoseStage } from '$lib/flowRuntime';
 	import { holdBody, releaseBody, simulating as physicsSimulating, remoteSimulating as physicsRemoteSimulating } from '$lib/physics';
-	import { sculptObject, enterSculpt, beginStroke, strokeMove, endStroke as sculptEndStroke, showCursorAt, hideCursor } from '$lib/terrainSculpt';
-	import { scatterSelectArmed, scatterSelectDown, scatterSelectMove, scatterSelectUp, onScatterProxyMoved, onScatterProxyDragChanged } from '$lib/scatterEdit';
+	// play-boot-room: the snap engine, the sculpt brush and the scatter editor boot with the editor only (editorToolsHold.js);
+	// on /play these stand-ins answer empty, and every branch below that calls a tool waits on an editor mode /play never enters
+	import { snapTool, sculptTool, scatterTool, sculptObjectStore, snapAnchorPickingStore } from '$lib/editorToolsHold';
+	const sculptObject = sculptObjectStore();
+	const snapAnchorPicking = snapAnchorPickingStore();
+	const enterSculpt = (uuid: string) => sculptTool()?.enterSculpt(uuid);
+	const beginStroke = (uuid: string) => sculptTool()?.beginStroke(uuid);
+	const strokeMove = (uuid: string, x: number, z: number, dt: number, y: number) => sculptTool()?.strokeMove(uuid, x, z, dt, y);
+	const sculptEndStroke = () => sculptTool()?.endStroke();
+	const showCursorAt = (point: any, normal: any) => sculptTool()?.showCursorAt(point, normal);
+	const hideCursor = () => sculptTool()?.hideCursor();
+	const scatterSelectArmed = () => !!scatterTool()?.scatterSelectArmed();
+	const scatterSelectDown = (uuid: string, event: PointerEvent) => scatterTool()?.scatterSelectDown(uuid, event);
+	const scatterSelectMove = (event: PointerEvent) => scatterTool()?.scatterSelectMove(event);
+	const scatterSelectUp = (uuid: string, event: PointerEvent, cam: any) => scatterTool()?.scatterSelectUp(uuid, event, cam);
+	const onScatterProxyMoved = () => scatterTool()?.onScatterProxyMoved();
+	const onScatterProxyDragChanged = (dragging: boolean) => scatterTool()?.onScatterProxyDragChanged(dragging);
 	import { sceneHits, hitWorldNormal } from '$lib/scenePick';
 	import { pickStack, chooseInStack, altCycleIndex, primaryIndex } from '$lib/selectThrough';
 	import { editorPass } from '$lib/pickPass'; // 36 F22
@@ -81,7 +96,13 @@
 	import { captureOwns } from '$lib/captureStack'; // 78 F5: the top capture owns viewport clicks
 	import { tickPathObjects } from '$lib/path/pathObject.js'; // 78 F4
 	import { surfaceSnap, dropToSurface } from '$lib/snapping';
-	import { startSnapEngine, setSnapPointer, beginSnapDrag, endSnapDrag, maybeSnapGizmo, snapAnchorPicking, snapAnchorClick, updateSnapAnchor } from '$lib/snapEngine';
+	const startSnapEngine = () => snapTool()?.startSnapEngine();
+	const setSnapPointer = (x: number, y: number) => snapTool()?.setSnapPointer(x, y);
+	const beginSnapDrag = (uuids: string[]) => snapTool()?.beginSnapDrag(uuids);
+	const endSnapDrag = () => snapTool()?.endSnapDrag();
+	const maybeSnapGizmo = (object: any) => !!snapTool()?.maybeSnapGizmo(object);
+	const snapAnchorClick = (raycaster: any, at: [number, number]) => snapTool()?.snapAnchorClick(raycaster, at);
+	const updateSnapAnchor = () => snapTool()?.updateSnapAnchor();
 	import { meshPivotPicking, meshPivotClick, tickMeshPivotMarker } from '$lib/meshPivot';
 	import { tickGizmoOrientation, registerStandInHooks } from '$lib/multiTransform'; // gizmo orientation
 	import { gizmoFacePicking, gizmoHold } from '$lib/gizmo/gizmoOrientation.js';

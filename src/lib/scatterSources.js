@@ -210,7 +210,7 @@ export async function useAsScatterSource(uuid) {
 	}
 	const source = await sourceFromObject(id);
 	if (!source) return null;
-	const paint = await import('./terrainPaint');
+	const paint = (await import('./editorTools')).terrainPaint; // play-boot-room: one chunk group with the editor tools
 	paint.scatterSource.set(source);
 	showToast('Scatter source: ' + sourceLabel(source) + (source.note ? ' — ' + source.note : '') + '. Open a terrain’s Scatter brush to paint it.');
 	return source;

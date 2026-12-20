@@ -28,7 +28,7 @@ import { refProblem } from './objectRefScene.js';
 import { Box3 } from 'three';
 import { isLocked, editorCam, orbitControls, objectsGroup, selectedObjects, globalCamera, playerCam, pokeScene } from '../../stores/sceneStore';
 import { showToastById, peers } from '../../stores/appStore';
-import { askPerson } from './personAsk.js';
+import { askPerson, askKnown } from './personAsk.js';
 import { ownerOf } from '../agent/confirmCore.js';
 import { sessionAnswers, alwaysAllowed, setAlways } from './showGrants.js';
 import { busyReason, busyCamera, inVR } from './showTool.js';
@@ -99,41 +99,41 @@ function putViewBack(v) {
 
 const selectionNow = () => get(selectedObjects).map((/** @type {any} */ o) => o?.uuid ?? o).filter(Boolean);
 
+/** the refusals after a No in this session */
+const PLAY_DENIED = 'the person said no to letting you start and stop Play in this session: ask them to press Play (or Esc to stop)';
+const CHECK_DENIED = 'the person said no to a Play check in this session: ask them to press Play and try it themselves';
+const PRESS_DENIED = 'the person said no to letting you press game buttons in this session: ask them to press it';
+
 /**
  * Run `run` when this app may do `kind` here, else ask the person (their own buttons only).
  * @param {string} kind @param {string} tool @param {any} args @param {string} by
  * @param {{summary: string, prompt: string, owner?: string}} q `owner`: the asking call's own identity (its question's owner)
  * @param {() => Promise<any>} run
- * @param {{atPress?: boolean}} [opts] `atPress` (the check's question): Always and No are kept when the person presses,
- *   not when the app reads the answer, so a Revoke between the two stays a revoke and a No holds though nobody read it
+ * @param {string} denied the refusal after a No in this session
  */
-async function gated(kind, tool, args, by, q, run, opts = {}) {
+async function gated(kind, tool, args, by, q, run, denied) {
 	const key = answerKey(kind, by, q.owner);
-	// "This time" is this one call: only Always (a named app, Settings > Privacy) runs again without a question
-	if (trustedApp(by) && alwaysAllowed(kind, by)) return run();
+	// "This time" is this one call: only Always (a named app, Settings > Privacy) runs again without a question. A call
+	// that reads its own question's answer always goes through that question, so one answer runs once
+	if (trustedApp(by) && alwaysAllowed(kind, by) && !askKnown(tool, args?.confirmId, q.owner)) return run();
 	return askPerson(tool, args, {
 		owner: q.owner,
 		summary: q.summary,
 		prompt: q.prompt,
 		choices: [...(trustedApp(by) ? [{ label: 'Always', value: 'always' }] : []), { label: 'This time', value: 'once' }, { label: 'No', value: 'no', cancel: true }],
-		...(opts.atPress
-			? {
-					/** @param {string} value @param {{byLevel?: string}} [how] a level's own answer keeps nothing */
-					onAnswer: (value, how) => {
-						if (how?.byLevel) return;
-						if (value === 'always' && trustedApp(by)) setAlways(kind, true, by);
-						else if (value === 'no') sessionAnswers.set(key, 'no');
-					}
-				}
-			: {}),
-		apply: async (value) => {
-			if (value === 'always' && !opts.atPress) setAlways(kind, true, by);
+		// Always and No are kept when the person presses, not when the app reads the answer: an Always is in
+		// Settings > Privacy from the press, and a No holds though nobody read it
+		/** @param {string} value @param {{byLevel?: string}} [how] a level's own answer keeps nothing */
+		onAnswer: (value, how) => {
+			if (how?.byLevel) return;
+			if (value === 'always' && trustedApp(by)) setAlways(kind, true, by);
+			else if (value === 'no') sessionAnswers.set(key, 'no');
+		},
+		apply: async () => {
+			// read after the press: a No given since then is the later word
+			if (sessionAnswers.get(key) === 'no') return fail(denied, { refused: true, denied: true });
 			return run();
 		}
-	}).then((r) => {
-		// (a question of another kind read through this call keeps its No under its own asker's kind, not this one)
-		if (r?.cancelled && !opts.atPress) sessionAnswers.set(key, 'no');
-		return r;
 	});
 }
 
@@ -178,22 +178,24 @@ export async function playModeTool(args = {}, ctx = {}) {
 	}
 	if (what === 'start' && playing()) return { playing: true, changed: false, note: 'Already in Play.' };
 	if (what === 'stop' && !playing()) return { playing: false, changed: false, note: 'Not in Play.' };
-	// a check has its own answers; a No to starting Play in this session also stops a check (a check starts Play),
+	// the read of a question this page asked goes on to its own answer (a No reads as that No; any other answer meets
+	// the session's No again before anything runs); every other call is refused here.
+	// A check has its own answers; a No to starting Play in this session also stops a check (a check starts Play),
 	// while a No to a check leaves the start / stop question as it was
-	if (what === 'check' && sessionAnswers.get(answerKey(CHECK_KIND, by, ctx.owner)) === 'no')
-		return fail('the person said no to a Play check in this session: ask them to press Play and try it themselves', { refused: true, denied: true });
-	if (sessionAnswers.get(answerKey(PLAY_KIND, by, ctx.owner)) === 'no')
-		return fail('the person said no to letting you start and stop Play in this session: ask them to press Play (or Esc to stop)', { refused: true, denied: true });
+	const known = askKnown('play_mode', args.confirmId, ctx.owner);
+	const no = sessionAnswers.get(answerKey(PLAY_KIND, by, ctx.owner)) === 'no';
+	if (what === 'check' && !known && sessionAnswers.get(answerKey(CHECK_KIND, by, ctx.owner)) === 'no') return fail(CHECK_DENIED, { refused: true, denied: true });
+	if (no && !known) return fail(PLAY_DENIED, { refused: true, denied: true });
 	if (headset()) return fail('the person is in a VR headset: Play there is theirs to start and stop. Ask them.', { refused: true, vr: true });
 	const busy = busyReason() || (await busyCamera());
 	if (busy) return fail(busy + ': try again in a moment', { refused: true, busy: true });
-	if (!args.confirmId) {
+	if (!known) {
 		const wait = playPace.check();
 		if (wait) return fail('too many Play starts and stops: wait ' + wait + ' s', { refused: true, retryAfter: wait });
 	}
 	// "This time" is one call, so the stop of a Play that this same app started is not asked again: it only ends what
 	// the person's yes began, and gives their view back
-	if (what === 'stop' && started && started.by === by && startedOwner === ownerOf(ctx.owner)) return stopPlay(by);
+	if (what === 'stop' && !no && started && started.by === by && startedOwner === ownerOf(ctx.owner)) return stopPlay(by);
 	if (plan && !('error' in plan)) {
 		const places = await resolvePlaces(plan.go);
 		if ('error' in places) return fail(places.error);
@@ -207,21 +209,29 @@ export async function playModeTool(args = {}, ctx = {}) {
 			args,
 			by,
 			{ owner: ctx.owner, summary, prompt: 'Let ' + by.replace(/^An /, 'an ') + ' test Play for you? Now it would ' + summary + '. Only on this screen, never in VR.' },
-			() => runCheck(plan, places.list, by, ctx.owner),
-			{ atPress: true }
+			// a No to starting Play given after this question was answered also stops the check
+			async () => (sessionAnswers.get(answerKey(PLAY_KIND, by, ctx.owner)) === 'no' ? fail(PLAY_DENIED, { refused: true, denied: true }) : runCheck(plan, places.list, by, ctx.owner)),
+			CHECK_DENIED
 		);
 	}
 	/** @type {'start' | 'here' | 'look' | null} */
 	const from = args.from ?? null;
 	const here = args.here === true || from === 'here' || from === 'look';
 	const summary = what === 'start' ? (from === 'look' ? 'start Play where your view looks' : here ? 'start Play here (where your view is)' : from === 'start' ? "start Play at the scene's start point" : 'start Play') : 'stop Play';
-	return gated(PLAY_KIND, 'play_mode', args, by, { owner: ctx.owner, summary, prompt: 'Let ' + by.replace(/^An /, 'an ') + ' start and stop Play for you? Now it would ' + summary + '. Only on this screen, never in VR.' }, () =>
-		what === 'start'
-			? startPlay(here, by, from).then((r) => {
-					startedOwner = ownerOf(ctx.owner);
-					return r;
-				})
-			: stopPlay(by)
+	return gated(
+		PLAY_KIND,
+		'play_mode',
+		args,
+		by,
+		{ owner: ctx.owner, summary, prompt: 'Let ' + by.replace(/^An /, 'an ') + ' start and stop Play for you? Now it would ' + summary + '. Only on this screen, never in VR.' },
+		() =>
+			what === 'start'
+				? startPlay(here, by, from).then((r) => {
+						startedOwner = ownerOf(ctx.owner);
+						return r;
+					})
+				: stopPlay(by),
+		PLAY_DENIED
 	);
 }
 
@@ -578,8 +588,8 @@ export async function pressGameTool(args = {}, ctx = {}) {
 	const target = pressTarget(args);
 	if ('error' in target) return fail(target.error);
 	if (!playing()) return fail('the person is not in Play: a player presses only in Play (in the editor the game\'s screens are inert). Start it with play {action: "play", do: "start"}, or ask them to press Play.', { refused: true, notPlaying: true });
-	if (sessionAnswers.get(answerKey(PRESS_KIND, by, ctx.owner)) === 'no')
-		return fail('the person said no to letting you press game buttons in this session: ask them to press it', { refused: true, denied: true });
+	const known = askKnown('press_game', args.confirmId, ctx.owner);
+	if (sessionAnswers.get(answerKey(PRESS_KIND, by, ctx.owner)) === 'no' && !known) return fail(PRESS_DENIED, { refused: true, denied: true });
 	if (headset()) return fail('the person is in a VR headset: presses there are theirs', { refused: true, vr: true });
 	const busy = busyReason();
 	if (busy) return fail(busy + ': try again in a moment', { refused: true, busy: true });
@@ -615,11 +625,11 @@ export async function pressGameTool(args = {}, ctx = {}) {
 			return { object: o.name || o.uuid, uuid: o.uuid, reached, ...(reached ? {} : { note: 'nothing listens for a click on it (no On Click reaches it)' }) };
 		};
 	}
-	if (!args.confirmId) {
+	if (!known) {
 		const wait = pressPace.check();
 		if (wait) return fail('too many presses: wait ' + wait + ' s', { refused: true, retryAfter: wait });
 	}
-	return gated(PRESS_KIND, 'press_game', args, by, { owner: ctx.owner, summary: words, prompt: 'Let ' + by.replace(/^An /, 'an ') + ' press game buttons for you? Now it would have ' + words + '. A press counts for everyone in the session.' }, () => doPress(act, words, by));
+	return gated(PRESS_KIND, 'press_game', args, by, { owner: ctx.owner, summary: words, prompt: 'Let ' + by.replace(/^An /, 'an ') + ' press game buttons for you? Now it would have ' + words + '. A press counts for everyone in the session.' }, () => doPress(act, words, by), PRESS_DENIED);
 }
 
 /** @param {() => any} act @param {string} words @param {string} by */

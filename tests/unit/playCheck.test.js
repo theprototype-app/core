@@ -280,6 +280,33 @@ describe('play_mode {do: "check"}', () => {
 		expect(personAskDebug().asked).toBe(asked);
 		expect(P.requests.length).toBe(1);
 	});
+	it('a question keeps its No under its own kind, whichever call reads it', async () => {
+		// a start question answered No, read by a check call: the No is the start's, a check is still its own question
+		const start = await play({ do: 'start' });
+		expect(answerNewestAsk('No')).toBe(true);
+		expect(await play({ do: 'check', seconds: 0.5, confirmId: start.confirmId })).toMatchObject({ cancelled: true });
+		expect([...grants.sessionAnswers.keys()].some((k) => k.startsWith(core.CHECK_KIND + '\n'))).toBe(false);
+		expect(await play({ do: 'start' })).toMatchObject({ refused: true, denied: true });
+		playToolResetForTest();
+		// a check question answered No, read by a start call: the No is the check's, the start is still asked
+		const check = await play({ do: 'check', seconds: 0.5 });
+		expect(answerNewestAsk('No')).toBe(true);
+		expect(await play({ do: 'start', confirmId: check.confirmId })).toMatchObject({ cancelled: true });
+		expect(await play({ do: 'check', seconds: 0.5 })).toMatchObject({ refused: true, denied: true });
+		const again = await play({ do: 'start' });
+		expect(again.needsConfirm, JSON.stringify(again)).toBe(true);
+		expect(answerNewestAsk('No')).toBe(true);
+		expect(P.requests).toEqual([]);
+	});
+	it('a No to starting Play after an unread This time on a check: the check does not run', async () => {
+		const check = await play({ do: 'check', seconds: 0.5 });
+		expect(answerNewestAsk('This time')).toBe(true);
+		const start = await play({ do: 'start' });
+		expect(start.needsConfirm, JSON.stringify(start)).toBe(true);
+		expect(answerNewestAsk('No')).toBe(true);
+		expect(await play({ do: 'check', seconds: 0.5, confirmId: check.confirmId })).toMatchObject({ refused: true, denied: true });
+		expect(P.requests).toEqual([]);
+	});
 	it('an app with no name of its own gets no Always on a check, and no stored grant answers for it', async () => {
 		grants.setAlways(core.CHECK_KIND, true, 'An AI app');
 		const ask = await play({ do: 'check', seconds: 0.5 }, 'An AI app');

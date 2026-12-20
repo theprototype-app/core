@@ -206,7 +206,7 @@ export async function playModeTool(args = {}, ctx = {}) {
 			'play_mode',
 			args,
 			by,
-			{ owner: ctx.owner, summary, prompt: 'Let ' + by.replace(/^An /, 'an ') + ' start and stop Play for you? Now it would ' + summary + '. Only on this screen, never in VR.' },
+			{ owner: ctx.owner, summary, prompt: 'Let ' + by.replace(/^An /, 'an ') + ' test Play for you? Now it would ' + summary + '. Only on this screen, never in VR.' },
 			() => runCheck(plan, places.list, by, ctx.owner),
 			{ atPress: true }
 		);

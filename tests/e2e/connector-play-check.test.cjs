@@ -71,7 +71,7 @@ h.run(async () => {
 	// the app's name on this page: a first question tells it; then give that app an Always for start and stop Play
 	const first = await call('play_mode', { do: 'check', seconds: 2 });
 	const grantsNow = () => page.evaluate(() => window.__tp.test.v1.showGrants.showGrants().filter((g) => g.answer === 'always').map((g) => g.app + ':' + g.kind + ':' + g.what).sort());
-	const by = await page.evaluate(() => document.body.innerText.match(/Let (.+?) start and stop Play for you\?/)?.[1] ?? null);
+	const by = await page.evaluate(() => document.body.innerText.match(/Let (.+?) test Play for you\?/)?.[1] ?? null);
 	h.check(first?.result?.needsConfirm === true && !!by, `premise: the question on screen names the app (${by})`);
 	await page.evaluate((a) => window.__tp.test.v1.showGrants.setAlways('play', true, a), by);
 	h.check((await grantsNow()).join() === by + ':play:start and stop Play for you', `premise: the app holds Always for start and stop Play only (${(await grantsNow()).join()})`);

@@ -540,6 +540,8 @@ export function serializeTppanel(panel, now = Date.now()) {
 	/** @type {any} */
 	const doc = { format: TPPANEL_FORMAT, v: SPEC_VERSION, spec: panel.spec, values: panel.values ?? {}, savedAt: now };
 	if (panel.agentName) doc.agent = { name: String(panel.agentName).slice(0, 64), ...(panel.machine ? { machine: String(panel.machine).slice(0, 64) } : {}) };
+	// 67 S2: a SCENE panel's file carries its script (a file without one is an agent panel)
+	if (typeof panel.script === 'string') doc.script = panel.script;
 	return JSON.stringify(doc, null, '\t');
 }
 
@@ -564,7 +566,9 @@ export function parseTppanel(text) {
 		values,
 		toolId: r.spec.toolId ?? null,
 		agentName: typeof agent.name === 'string' ? agent.name.slice(0, 64) : '',
-		machine: typeof agent.machine === 'string' ? agent.machine.slice(0, 64) : ''
+		machine: typeof agent.machine === 'string' ? agent.machine.slice(0, 64) : '',
+		// 67 S2: present = a scene panel (its script, capped); absent = an agent panel
+		script: typeof doc.script === 'string' && doc.script.length <= SCRIPT_MAX_CHARS ? doc.script : null
 	};
 }
 
@@ -578,4 +582,130 @@ export function tppanelFileName(title) {
 export function ownershipLabel(p) {
 	const who = String(p.agentName || 'an AI agent');
 	return 'Panel by ' + who + (p.machine ? ' on ' + p.machine : '');
+}
+
+// ---------------------------------------------------------------- SCENE PANELS (roadmap 67 S1/S2/S4)
+// A scene panel is a tool window a PERSON (or the AI, S3) builds for their own scene: the same spec as an
+// agent panel (one widget schema, the same guardrails) plus a SCRIPT that runs in the sandbox guest when a
+// person presses a button or changes a control (scenePanelRun.js). It lives IN the scene (`scenePanels`
+// field, the `scenepanels` wire message) and saves as a `.tppanel` with its script.
+//   {id, spec, script, values, pinned?}
+
+/** scene panels one scene holds */
+export const SCENE_PANELS_MAX = 24;
+/** a panel script's source */
+export const SCRIPT_MAX_CHARS = 32 * 1024;
+const PANEL_ID = /^[A-Za-z0-9_-]{1,40}$/;
+
+/**
+ * A scene panel from a save, a peer or a file → a fresh normalized record, or a refusal.
+ * @param {any} raw
+ * @returns {{ok: true, panel: {id: string, spec: any, script: string, values: Record<string, any>, pinned: boolean}} | {ok: false, error: string}}
+ */
+export function normalizeScenePanel(raw) {
+	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, error: 'a scene panel is a JSON object' };
+	if (typeof raw.id !== 'string' || !PANEL_ID.test(raw.id)) return { ok: false, error: 'a scene panel id is 1-40 letters, digits, "_" or "-"' };
+	const script = raw.script === undefined || raw.script === null ? '' : raw.script;
+	if (typeof script !== 'string') return { ok: false, error: 'a panel script is text' };
+	if (script.length > SCRIPT_MAX_CHARS) return { ok: false, error: 'the panel script is ' + Math.round(script.length / 1024) + ' KB; the limit is ' + SCRIPT_MAX_CHARS / 1024 + ' KB' };
+	const r = normalizeSpec(raw.spec);
+	if (!r.ok) return r;
+	// a scene panel never says it is an agent's: no tool id (that reopens an agent's panel)
+	delete r.spec.toolId;
+	const values = mergeValues(r.spec, initialValues(r.spec), raw.values);
+	return { ok: true, panel: { id: raw.id, spec: r.spec, script, values, pinned: raw.pinned === true } };
+}
+
+/**
+ * A whole list (a save's field, a peer's message): the valid panels, each id once, capped. A bad entry is
+ * dropped, never repaired into something its author did not write.
+ * @param {any} list @returns {any[]}
+ */
+export function normalizeScenePanels(list) {
+	if (!Array.isArray(list)) return [];
+	/** @type {any[]} */
+	const out = [];
+	const seen = new Set();
+	for (const raw of list) {
+		if (out.length >= SCENE_PANELS_MAX) break;
+		const r = normalizeScenePanel(raw);
+		if (!r.ok || seen.has(r.panel.id)) continue;
+		seen.add(r.panel.id);
+		out.push(r.panel);
+	}
+	return out;
+}
+
+/** a fresh id for a new scene panel, not in `taken` @param {Iterable<string>} taken @param {() => number} [rnd] */
+export function newScenePanelId(taken, rnd = Math.random) {
+	const have = new Set(taken);
+	for (;;) {
+		const id = 'p' + Math.floor(rnd() * 36 ** 6).toString(36);
+		if (!have.has(id)) return id;
+	}
+}
+
+/** the panel "New" makes: a slider, a button and a script that uses both (edit it, or ask the AI) */
+export const STARTER_PANEL = Object.freeze({
+	spec: {
+		title: 'My tool',
+		icon: 'wrench',
+		controls: [
+			{ type: 'slider', id: 'count', label: 'How many', min: 1, max: 50, step: 1, value: 10 },
+			{ type: 'button', id: 'make', label: 'Make boxes', variant: 'primary' },
+			{ type: 'status', id: 'note', text: 'Press the button to run the script.' }
+		]
+	},
+	script: [
+		'// runs when a button is pressed or a control changes (event.control, event.kind)',
+		"if (event.control === 'make') {",
+		'	for (let i = 0; i < values.count; i++)',
+		"		scene.create({ kind: 'box', name: 'Box ' + (i + 1), position: [rand() * 10 - 5, 0.5, rand() * 10 - 5] });",
+		"	panel.log('made ' + values.count + ' boxes');",
+		'}'
+	].join('\n')
+});
+
+/** what one script run may ask the host to do, at most */
+export const RUN_EDITS_MAX = 200;
+const EDIT_OPS = new Set(['create', 'copy', 'move', 'remove']);
+/** @param {any} v */
+const vec3 = (v) => (Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === 'number' && Number.isFinite(n)) ? [v[0], v[1], v[2]] : undefined);
+
+/**
+ * A script run's answer from the guest (untrusted data) → the edits the host may apply, each in a fresh
+ * object with only the fields its op takes, or a refusal.
+ * @param {any} raw
+ * @returns {{ok: true, edits: any[]} | {ok: false, error: string}}
+ */
+export function checkRunEdits(raw) {
+	if (!Array.isArray(raw)) return { ok: true, edits: [] };
+	if (raw.length > RUN_EDITS_MAX) return { ok: false, error: 'a run makes at most ' + RUN_EDITS_MAX + ' edits' };
+	/** @type {any[]} */
+	const edits = [];
+	for (const e of raw) {
+		if (!e || typeof e !== 'object' || !EDIT_OPS.has(e.op)) return { ok: false, error: 'unknown edit ' + JSON.stringify(e?.op ?? null) };
+		if (e.op === 'create') {
+			if (!e.spec || typeof e.spec !== 'object' || Array.isArray(e.spec)) return { ok: false, error: 'scene.create takes one object spec' };
+			edits.push({ op: 'create', spec: JSON.parse(JSON.stringify(e.spec)) });
+			continue;
+		}
+		if (typeof e.ref !== 'string' || !e.ref || e.ref.length > 120) return { ok: false, error: 'scene.' + e.op + ' needs an object name or id' };
+		/** @type {any} */
+		const out = { op: e.op, ref: e.ref };
+		if (e.op !== 'remove') {
+			for (const k of ['position', 'rotation', 'scale']) {
+				if (e[k] === undefined) continue;
+				const v = vec3(e[k]);
+				if (!v) return { ok: false, error: 'scene.' + e.op + ': ' + k + ' is [x, y, z] numbers' };
+				out[k] = v;
+			}
+			if (e.op === 'copy' && typeof e.name === 'string' && e.name.trim()) {
+				if (MARKUP.test(e.name)) return { ok: false, error: 'scene.copy: a name is plain text' };
+				out.name = e.name.trim().slice(0, LABEL_MAX);
+			}
+		}
+		edits.push(out);
+	}
+	return { ok: true, edits };
 }

@@ -1,0 +1,129 @@
+import { describe, it, expect, beforeAll } from 'vitest';
+import { loadSandbox } from '../../src/lib/sandbox/engine.js';
+import { runPanelScriptInGuest } from '../../src/lib/sandbox/panels.js';
+import {
+	normalizeScenePanel,
+	normalizeScenePanels,
+	checkRunEdits,
+	serializeTppanel,
+	parseTppanel,
+	STARTER_PANEL,
+	SCENE_PANELS_MAX,
+	RUN_EDITS_MAX
+} from '../../src/lib/agentPanelCore.js';
+
+// 67 S1/S2: scene panels = the agent panel spec + a script run in the sandbox guest
+
+const reads = {
+	find: (/** @type {string} */ ref) => (ref === 'Tree' ? { uuid: 'u1', name: 'Tree', position: [1, 0, 2] } : null),
+	selected: () => [{ uuid: 'u2', name: 'Rock' }]
+};
+
+beforeAll(async () => {
+	await loadSandbox();
+});
+
+describe('scene panel records', () => {
+	it('the starter panel normalizes, with its values and script', () => {
+		const r = normalizeScenePanel({ id: 'p1', ...STARTER_PANEL });
+		expect(r.ok).toBe(true);
+		if (!r.ok) return;
+		expect(r.panel.values).toEqual({ count: 10 });
+		expect(r.panel.script).toContain('scene.create');
+		expect(r.panel.pinned).toBe(false);
+	});
+
+	it('refuses bad ids, a credential field, markup labels and a huge script', () => {
+		expect(normalizeScenePanel({ id: 'a b', spec: STARTER_PANEL.spec }).ok).toBe(false);
+		expect(normalizeScenePanel({ id: 'p', spec: { title: 'x', controls: [{ type: 'text', id: 't', label: 'Your password' }] } }).ok).toBe(false);
+		expect(normalizeScenePanel({ id: 'p', spec: { title: '<b>x</b>', controls: [{ type: 'button', id: 'b', label: 'Go' }] } }).ok).toBe(false);
+		expect(normalizeScenePanel({ id: 'p', spec: STARTER_PANEL.spec, script: 'x'.repeat(40000) }).ok).toBe(false);
+	});
+
+	it('a scene panel never carries an agent tool id', () => {
+		const r = normalizeScenePanel({ id: 'p', spec: { ...STARTER_PANEL.spec, toolId: 'pixling' } });
+		expect(r.ok && r.panel.spec.toolId).toBeFalsy();
+	});
+
+	it('a list drops bad and duplicate entries and is capped', () => {
+		const many = Array.from({ length: SCENE_PANELS_MAX + 5 }, (_, i) => ({ id: 'p' + i, ...STARTER_PANEL }));
+		expect(normalizeScenePanels(many)).toHaveLength(SCENE_PANELS_MAX);
+		expect(normalizeScenePanels([{ id: 'a', ...STARTER_PANEL }, { id: 'a', ...STARTER_PANEL }, { id: 'b' }, null])).toHaveLength(1);
+		expect(normalizeScenePanels('nope')).toEqual([]);
+	});
+
+	it('.tppanel round-trips the script; a file without one is an agent panel', () => {
+		const r = normalizeScenePanel({ id: 'p1', ...STARTER_PANEL });
+		if (!r.ok) throw new Error(r.error);
+		const back = parseTppanel(serializeTppanel(r.panel));
+		expect(back?.script).toBe(r.panel.script);
+		expect(back?.values).toEqual({ count: 10 });
+		const agentOne = parseTppanel(serializeTppanel({ spec: r.panel.spec, values: {} }));
+		expect(agentOne?.script).toBeNull();
+	});
+});
+
+describe('run edits check', () => {
+	it('keeps only the fields each op takes', () => {
+		const r = checkRunEdits([
+			{ op: 'copy', ref: 'Tree', position: [1, 2, 3], evil: 1, name: 'T' },
+			{ op: 'remove', ref: 'Rock', position: [0, 0, 0] },
+			{ op: 'create', spec: { kind: 'box' } }
+		]);
+		expect(r).toEqual({
+			ok: true,
+			edits: [{ op: 'copy', ref: 'Tree', position: [1, 2, 3], name: 'T' }, { op: 'remove', ref: 'Rock' }, { op: 'create', spec: { kind: 'box' } }]
+		});
+	});
+
+	it('refuses unknown ops, bad vectors, markup names and too many edits', () => {
+		expect(checkRunEdits([{ op: 'publish' }]).ok).toBe(false);
+		expect(checkRunEdits([{ op: 'move', ref: 'a', position: [1, 'x', 2] }]).ok).toBe(false);
+		expect(checkRunEdits([{ op: 'copy', ref: 'a', name: '<img src=x>' }]).ok).toBe(false);
+		expect(checkRunEdits(Array.from({ length: RUN_EDITS_MAX + 1 }, () => ({ op: 'remove', ref: 'a' }))).ok).toBe(false);
+	});
+});
+
+describe('panel script in the guest', () => {
+	const script = `if (event.control === 'go') {
+		const t = scene.find('Tree');
+		for (let i = 0; i < values.count; i++) scene.copy('Tree', { position: [t.position[0] + rand(), 0, i] });
+		panel.set('count', values.count + 1); panel.status('done'); panel.log('scattered ' + values.count + ' trees');
+	}`;
+
+	it('queues edits, reads through the host, sets values, logs', () => {
+		const out = runPanelScriptInGuest(script, { control: 'go', kind: 'press' }, { count: 3 }, 7, reads, RUN_EDITS_MAX);
+		expect(out.error).toBeUndefined();
+		expect(out.edits).toHaveLength(3);
+		expect(out.edits[0].op).toBe('copy');
+		expect(out.edits[0].position[0]).toBeGreaterThanOrEqual(1);
+		expect(out.set).toEqual({ count: 4 });
+		expect(out.status).toBe('done');
+		expect(out.log).toBe('scattered 3 trees');
+	});
+
+	it('rand is seeded per run', () => {
+		const a = runPanelScriptInGuest(script, { control: 'go' }, { count: 2 }, 7, reads, RUN_EDITS_MAX);
+		const b = runPanelScriptInGuest(script, { control: 'go' }, { count: 2 }, 7, reads, RUN_EDITS_MAX);
+		const c = runPanelScriptInGuest(script, { control: 'go' }, { count: 2 }, 8, reads, RUN_EDITS_MAX);
+		expect(a.edits).toEqual(b.edits);
+		expect(a.edits).not.toEqual(c.edits);
+	});
+
+	it('has no DOM, network, storage or Math.random; a runaway loop stops', () => {
+		for (const code of ['document.title', 'fetch("https://example.com")', 'localStorage.x', 'Math.random()', 'XMLHttpRequest'])
+			expect(runPanelScriptInGuest(code, {}, {}, 1, reads, 10).error).toBeTruthy();
+		expect(runPanelScriptInGuest('while (true) {}', {}, {}, 1, reads, 10).error).toBeTruthy();
+	});
+
+	it('a compile error and the edit cap are errors, not partial runs', () => {
+		expect(runPanelScriptInGuest('if (', {}, {}, 1, reads, 10).error).toMatch(/does not compile/);
+		expect(runPanelScriptInGuest('for (let i = 0; i < 11; i++) scene.remove("a")', {}, {}, 1, reads, 10).error).toMatch(/at most 10 edits/);
+	});
+
+	it('event and values are copies the script cannot change', () => {
+		const vals = { count: 1 };
+		runPanelScriptInGuest('values.count = 99', {}, vals, 1, reads, 10);
+		expect(vals.count).toBe(1);
+	});
+});

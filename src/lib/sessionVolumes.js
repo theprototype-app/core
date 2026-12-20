@@ -39,7 +39,9 @@ import { currentLevel, levelItems } from './levels';
 import { amPrivate, peerScenes, sameRoomOrUnknown } from './peerScenes';
 import { sceneFilesRoomOnly, sceneFilesScope } from './sceneFilesScope';
 import { activeSessionProject, activeProjectId } from './sessionProjectState';
-import { cleanVolumeProject, awayLabel, projectRoot, projectName, inProjectFolder, projectVolumeName, freeRootName, neverShared, returnsAs } from './sessionProjectCore.js';
+import { cleanVolumeProject, awayLabel, projectRoot, projectName, inProjectFolder, projectVolumeName, freeRootName, neverShared, returnsAs, validSyncNonce, cleanSyncFiles, projectFolderName, readsAsBackups, SYNC_HOST_BACKUP_FOLDER } from './sessionProjectCore.js';
+import { initProjectSync, handleSyncAnswer, signSyncAnswer, syncSoon, bindCopy, boundCopyFolder } from './sessionProjectSync';
+export { projectSyncDebug, answerSyncQuestion, answerSyncWaiting, spendSyncAllowance, syncNow } from './sessionProjectSync';
 import { sceneHashesNow, sessionGuestJoined } from './sessionProject';
 // session projects P1: the runtime rides this lazy chunk (Connect's Work in and the suites reach it here)
 export { makeSessionProject, useRememberedProject, workInLibrary, sessionProjectDebug, deactivateSessionProject } from './sessionProject';
@@ -436,9 +438,60 @@ export async function answerAssetAsk(from, data) {
 	});
 }
 
+/** when each guest's last sync ask was answered (a few a second at most) @type {Map<string, number>} */
+const syncAnswered = new Map();
+
+/** this device's peer id in the session ('' before there is one) */
+function myPeerId() {
+	return String(/** @type {any} */ (get(peers))?.peer?.id ?? '');
+}
+
+/**
+ * Session projects P2: a guest's copy of THIS project asks what the project holds now (file id -> hash) and for
+ * the same-host signature over its fresh nonce. Answered only for the project we work in, only with rows this
+ * guest was sent and would be sent now (the listing's own boundary). The signature names both ends of this link
+ * (sessionProjectSync.signSyncAnswer), so it proves nothing to anybody but this guest; the key never travels.
+ * @param {string} from @param {any} data
+ */
+async function answerSync(from, data) {
+	// a refusal echoes the ask's nonce (the guest drops anything that does not)
+	const refuse = () => void sendTo(from, { type: 'volhash', handle: 'sync', ...(validSyncNonce(data?.nonce) ? { nonce: data.nonce } : {}) });
+	try {
+		const sent = hostOf(from) ? sentTo.get(from) : null;
+		const act = projectOnly() ? activeProjectNow() : null;
+		const last = syncAnswered.get(from) ?? 0;
+		// while our scene is private nothing is shown: no answer at all (the guest's copy stays as it is)
+		if (!sent || !act || amPrivate() || data?.project !== act.id || !validSyncNonce(data?.nonce) || Date.now() - last < 400) return refuse();
+		if (syncAnswered.size > 256) syncAnswered.clear();
+		syncAnswered.set(from, Date.now());
+		// what this guest may see right now: rows in the listing it was sent AND in what it would be sent now
+		const rowsNow = () => {
+			const now = hostOf(from) ? sentTo.get(from) : null;
+			if (!now || !projectOnly() || activeProjectNow()?.id !== act.id) return null;
+			const live = new Set(projectionFor(from).items.map((/** @type {any} */ l) => l.id + ' ' + l.hash));
+			return cleanSyncFiles(now.proj.items.filter((/** @type {any} */ r) => live.has(r.id + ' ' + r.hash)).map((/** @type {any} */ r) => [r.id, r.hash]));
+		};
+		const files = rowsNow();
+		// fewer rows than the project holds = this guest is shown only part of it (another scene, a listing on its
+		// way): signed, so the guest does not take a file it is not shown for a deleted one
+		const partial = !!files && files.size < Math.max(currentProjection().items.length, projectRecords().length);
+		const signed = files ? await signSyncAnswer(act.id, data.nonce, from, files, partial) : null;
+		// read again AFTER the awaits: a row that left this guest's view meanwhile is not sent (the guest asks again
+		// with the next listing)
+		const after = signed ? rowsNow() : null;
+		if (!files || !signed || !after || JSON.stringify([...after]) !== JSON.stringify([...files])) return refuse();
+		sendTo(from, { type: 'volhash', handle: 'sync', project: act.id, nonce: data.nonce, pub: signed.pub, proof: signed.proof, ...(partial ? { part: true } : {}), files: [...files] });
+		note('out sync to ' + from + ' ' + files.size + ' files');
+	} catch (e) {
+		console.warn('session project sync answer', e);
+		refuse();
+	}
+}
+
 /** The guest opens or copies a listed file: tell it which file that is. @param {string} from @param {any} data */
 function answerVolumeResolve(from, data) {
 	const handle = String(data?.handle ?? '');
+	if (handle === 'sync') return void answerSync(from, data);
 	const sent = hostOf(from) ? sentTo.get(from) : null;
 	const hash = sent ? [...sent.handles].find(([, h]) => h === handle)?.[0] : null;
 	const shown = !!hash && projectionHas(/** @type {any} */ (sent).proj, hash) && projectionHas(projectionFor(from), hash);
@@ -545,6 +598,8 @@ function applyVolumeIndex(from, data) {
 	};
 	sessionVolumes.update((list) => (prior ? list.map((v) => (v.id === id ? vol : v)) : [...list, vol]));
 	note('in volidx from ' + from + ' ' + vol.items.length + ' rows, scope ' + vol.scope);
+	// session projects P2: our copy of this project (if we made one) is compared with what the host holds now
+	if (project) syncSoon(id);
 }
 
 /** what one volume's thumbnails may hold */
@@ -589,6 +644,7 @@ export function dropSessionVolume(peerId) {
 export function dropAllSessionVolumes() {
 	sentTo.clear();
 	handshakeConns.clear();
+	copyFolders.clear();
 	if (get(sessionVolumes).length) sessionVolumes.set([]);
 }
 
@@ -612,7 +668,10 @@ export async function confirmPull(bytes, vol) {
 
 /**
  * The bytes of one volume file, pulled from the host by hash (never landing in the Library).
- * @param {string} volumeId @param {string} itemId @param {{confirmed?: boolean}} [opts]
+ * `direct` = always fetched from the host, even when this Library already holds the same bytes (a synced copy's
+ * upkeep: which files are asked for must not tell what else the guest holds).
+ * `max` = the most bytes this pull may bring (the size the caller decided on; the row's own otherwise).
+ * @param {string} volumeId @param {string} itemId @param {{confirmed?: boolean, direct?: boolean, max?: number}} [opts]
  * @returns {Promise<Blob | null>}
  */
 export async function sessionVolumeBlob(volumeId, itemId, opts = {}) {
@@ -627,7 +686,7 @@ export async function sessionVolumeBlob(volumeId, itemId, opts = {}) {
 	pullCount++;
 	note('pull ' + row.name + ' ' + row.hash.slice(0, 12));
 	const hash = await hashOfRow(vol.peerId, row.hash);
-	const buffer = hash ? await pullVolumeBytes(vol.peerId, hash, { name: row.name, size: row.size }) : null;
+	const buffer = hash ? await pullVolumeBytes(vol.peerId, hash, { name: row.name, size: opts.max ?? row.size, ...(opts.direct ? { direct: true } : {}) }) : null;
 	if (hash) {
 		const stopped = takeStoppedByHost(hash);
 		if (!buffer && stopped) stoppedRows.add(volumeId + ' ' + itemId);
@@ -684,13 +743,17 @@ export function cancelSessionPull(volumeId, itemId) {
 	return cancelPull(hash);
 }
 
-/** project id -> the private Library folder made this visit for copies from that project's volume @type {Map<string, string>} */
+/** '<host peer> <project id>' -> the private Library folder made in this session for copies from that host's
+ * project volume (another host showing the same project id never lands in it) @type {Map<string, string>} */
 const copyFolders = new Map();
+/** @param {SessionVolume} vol */
+const copyKey = (vol) => vol.peerId + ' ' + (vol.project?.id ?? '');
 
 /**
  * The Library folder for a volume folder path, made under `into` where missing. The copy keeps the
  * host's folder NAMES; it never reuses the host's folder ids (that would be merging libraries).
  * @param {SessionVolume} vol @param {string | null} volFolderId @param {string | null} into
+ * @returns {string | null | undefined} undefined = a project copy's own folder could not be made: nothing is copied
  */
 function libraryFolderFor(vol, volFolderId, into) {
 	/** @type {string[]} */
@@ -702,18 +765,24 @@ function libraryFolderFor(vol, volFolderId, into) {
 		chain.unshift(f.name);
 		at = f.parentId;
 	}
+	// session projects P2: "Backups" inside a project copy keeps the guest's own versions; a host folder that reads
+	// as that name lands beside it under another
+	if (vol.project) for (let i = 0; i < chain.length; i++) if (readsAsBackups(chain[i])) chain[i] = SYNC_HOST_BACKUP_FOLDER;
 	let parent = into;
 	// session projects P1: a copy from a project's volume goes into a NEW private Library folder named after the
 	// project ("Castle (2)" when the name is taken), never one of ours that already exists (it could be shared,
 	// or our own project). Copies of the same project in this visit share the folder made for them
 	if (parent == null && vol.project) {
-		const made = copyFolders.get(vol.project.id);
+		const made = copyFolders.get(copyKey(vol));
 		const live = made ? get(explorerFolders).find((f) => f.id === made) : null;
 		if (live && (live.parentId ?? null) === null && !(/** @type {any} */ (live).project) && neverShared(live)) parent = live.id;
 		else {
-			const folder = createFolder(freeRootName(get(explorerFolders), projectName(vol.project.name)), null);
-			if (folder) copyFolders.set(vol.project.id, folder.id);
-			parent = folder?.id ?? null;
+			const folder = createFolder(freeRootName(get(explorerFolders), projectFolderName(vol.project.name)), null);
+			// no folder of its own, no copy: falling through to the Library root would match the host's folder
+			// names against our own root folders
+			if (!folder) return undefined;
+			copyFolders.set(copyKey(vol), folder.id);
+			parent = folder.id;
 		}
 	}
 	for (const name of chain) {
@@ -735,6 +804,15 @@ export async function copySessionItems(volumeId, itemIds, into = null) {
 	const rows = vol.items.filter((i) => itemIds.includes(i.id));
 	if (!rows.length) return 0;
 	if (!(await confirmPull(totalBytes(rows), vol))) return 0;
+	// session projects P2: a copy of a project lands in the folder our earlier copy of it made (same host only),
+	// and what lands there is followed from now on
+	const follows = into == null && !!vol.project;
+	if (follows) {
+		const bound = await boundCopyFolder(vol);
+		if (bound) copyFolders.set(copyKey(vol), bound);
+	}
+	/** @type {{id: string, hash: string, local: string}[]} */
+	const bind = [];
 	let copied = 0;
 	let missing = 0;
 	let stopped = 0;
@@ -747,9 +825,23 @@ export async function copySessionItems(volumeId, itemIds, into = null) {
 		}
 		// the bytes are the host's: the copy keeps who they came from (shareDownload.js)
 		const sharedBy = sharerStamp(vol.peerId, vol.host);
-		await addItemFromBytes(await blob.arrayBuffer(), row.name, libraryFolderFor(vol, row.folderId, into), { imported: true, ...(sharedBy ? { sharedBy } : {}) });
+		const folder = libraryFolderFor(vol, row.folderId, into);
+		if (folder === undefined) {
+			missing++;
+			continue;
+		}
+		const hash = knownHashes.get(vol.peerId + ' ' + row.hash) ?? '';
+		// a followed copy is its own record in the copy folder (a same-bytes Library file elsewhere is never the
+		// one that gets updated); bytes already in that folder are not doubled
+		const there = follows && hash ? get(explorerItems).find((i) => i.hash === hash && (i.folderId ?? null) === folder) : null;
+		/** @type {any} */
+		const item = there ?? (await addItemFromBytes(await blob.arrayBuffer(), row.name, folder, { imported: true, ...(follows ? { allowDuplicate: true } : {}), ...(sharedBy ? { sharedBy } : {}) }));
+		if (follows && item?.id && item.hash === hash) bind.push({ id: row.id.slice(3), hash, local: item.id });
 		copied++;
 	}
+	const copyFolder = follows ? copyFolders.get(copyKey(vol)) : null;
+	// the binding is made behind the press (it may wait for automatic work): the copy itself is done
+	if (copyFolder && bind.length) bindCopy(vol, copyFolder, bind).catch((e) => console.warn('session project sync bind', e));
 	if (copied)
 		showToast(copied + ' file' + (copied === 1 ? '' : 's') + ' copied into your Library from ' + vol.host + (missing ? ' (' + missing + ' could not be fetched)' : ''));
 	else if (stopped === missing && missing) showToast('Stopped by the host: ' + vol.host + ' no longer shares ' + (missing === 1 ? 'that file' : 'those files'));
@@ -837,6 +929,7 @@ export function handleVolumeMessage(from, data) {
 			else holdForHost(from, data);
 		} else if (data.type === 'volget') answerVolumeGet(from, data);
 		else if (data.type === 'volresolve') answerVolumeResolve(from, data);
+		else if (data.type === 'volhash' && data.handle === 'sync') handleSyncAnswer(from, data);
 		else if (data.type === 'volhash') {
 			const key = from + ' ' + String(data.handle);
 			if (data.hash) knownHashes.set(key, String(data.hash));
@@ -856,6 +949,16 @@ export function handleVolumeMessage(from, data) {
 		console.warn('session volume', e);
 	}
 }
+
+initProjectSync({
+	send: sendTo,
+	volume: sessionVolumeById,
+	me: myPeerId,
+	pull: (volumeId, itemId, max) => sessionVolumeBlob(volumeId, itemId, { confirmed: true, direct: true, max }),
+	cancel: cancelSessionPull,
+	folderFor: libraryFolderFor,
+	note
+});
 
 /** what the e2e reads (the debug hook row exposes the module): this page's pull count and log */
 export function volumeDebug() {

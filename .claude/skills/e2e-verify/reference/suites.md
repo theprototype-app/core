@@ -16,7 +16,7 @@ hand, see its header); `gpu` `local` `software` `built` `built-also` `built-serv
 `lock.json`; `quarantine` has a check in `quarantine.json`; `host-skip:<platform>` and
 `host-only:<platform>` come from `battery-host-skip.json`. No tag: an ordinary battery suite.
 
-1498 suites.
+1502 suites.
 
 ## a11y (5)
 a11y-axe: THE AXE GATE. axe-core (via @axe-core/playwright) over...
@@ -1043,11 +1043,12 @@ select-41 [optional]: the user's 1.32 preview review, the selection rows
 select-inside-36 [optional]: SELECTING INSIDE AND BEHIND THINGS
 select-through [exclude]: SELECT-THROUGH and CLICK-CYCLE
 
-## session (11)
+## session (12)
 session-clock [exclude]: ONE CLOCK FOR THE SESSION: Every stamp another peer...
 session-download-formats [exclude]: A PROJECT DOWNLOADS AS A PROJECT FILE
 session-project: the first join asks "<G> joined
 session-project-checks: sharing placement checks, three real peers
+session-project-sync: SESSION PROJECTS P2, three real peers
 session-scene-data [exclude]: a.tpscene carries the scene's LOOK and RULES, not only...
 session-scenes [optional]: SESSIONS AND SCENE TAGS, in the locked vocabulary: a...
 session-too-large [optional]: a scene too big to write out shows the too-large toast...
@@ -1434,7 +1435,7 @@ wire-hardening [tier1]: ONE BAD MESSAGE USED TO KILL A CONNECTION
 wire-proto [optional]: A SESSION THAT CAN SAY NO: the protocol number in the...
 wire-uuids-shape: An `object` message's id list is one id string per glTF...
 
-## other (338)
+## other (339)
 activity-phone-stop [optional]: in the AI window's Activity tab on a phone, Stop all...
 advanced-mode [exclude]: advanced mode, System filter reveals module/env...
 agents-inbox-113 [optional setup:agent]: two agents in one session talk without files or polling

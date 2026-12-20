@@ -163,8 +163,8 @@ const PAGES = {
 		{ id: 'vr-set-gameHudHints', kind: 'toggle', key: 'vr:hudHints', want: 'false', def: absentOr('true') },
 		{ id: 'vr-set-vertexHold', kind: 'toggle', key: 'vrVertexHold', want: 'false', def: absentOr('true') },
 		{ id: 'vr-set-sleeve', kind: 'toggle', key: 'vrSleeveEnabled', want: 'true', def: absentOr('false') },
-		{ id: 'vr-set-faceCap', kind: 'num', set: '1200', key: 'vrFaceCap', want: '1200', def: absentOr('2500') },
-		{ id: 'vr-set-vertexCap', kind: 'num', set: '900', key: 'vrVertexCap', want: '900', def: absentOr('800') },
+		{ id: 'vr-set-faceCap', kind: 'num', set: '1200', key: 'vrFaceCap', want: '1200', def: absentOr('5000') },
+		{ id: 'vr-set-vertexCap', kind: 'num', set: '900', key: 'vrVertexCap', want: '900', def: absentOr('1600') },
 		{ id: 'colocated-ghost-hands', kind: 'toggle', key: 'colocatedGhostHands', want: 'false', def: absentOr('true') }
 	],
 	ai: [

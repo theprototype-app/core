@@ -36,14 +36,15 @@ h.run(async () => {
 	// ---- 1b. the face-edit ENTRY cap, measured (R3) ------------------------
 	// A separate ceiling from the sync ones: it bounds INTERACTION cost, and it is
 	// what actually decides whether an imported model can be face-edited. R3
-	// measured the per-frame grab (5.4 us/triangle) and set the default from it.
+	// measured the per-frame grab (5.4 us/triangle) and set the default from it;
+	// K9 re-measured it on a Quest 3 and raised it to 5000.
 	const faceCap = await A.page.evaluate(() => {
 		const fe = window.__tp.test.v1.faceEdit;
 		let live;
 		fe.vrFaceCap.subscribe((v) => (live = v))();
 		return { def: fe.VR_FACE_CAP, live };
 	});
-	h.check(faceCap.def === 2500, `the face-edit cap default is the measured 2500 (${faceCap.def})`);
+	h.check(faceCap.def === 5000, `the face-edit cap default is the measured 5000 (${faceCap.def})`);
 	h.check(
 		faceCap.live >= faceCap.def,
 		`and the live setting starts at least there (${faceCap.live})`

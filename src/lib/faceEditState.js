@@ -28,11 +28,21 @@ const hasLS = typeof localStorage !== 'undefined';
 export const prefHooks = {};
 
 // ---- D7: the VR face-edit triangle cap ------------------------------------------------------
-/** Pure interaction-cost cap (meshBudget.js holds the SYNC ceilings). */
-export const VR_FACE_CAP = 2500;
+/** Pure interaction-cost cap (meshBudget.js holds the SYNC ceilings).
+ * K9 (Dec 2026): raised from 2500, measured on a Quest 3. Its CPU runs the edit kernels like
+ * a desktop throttled ~3x; at that rate a 5000-triangle face grab costs ~2-4 ms a frame (inside
+ * the ~4 ms edit budget of a 72 fps frame); 9800 triangles does not fit. */
+export const VR_FACE_CAP = 5000;
+/** Read a stored edit cap. The cap stores save their value on load, so a stored OLD default was
+ * written by the app, not picked: it follows the current default. Anything else is kept.
+ * @param {string | null | undefined} raw @param {number} def @param {number[]} oldDefaults */
+export function editCapFromStored(raw, def, oldDefaults) {
+	const n = parseInt(raw ?? '');
+	return !n || oldDefaults.includes(n) ? def : n;
+}
 /** D7: user-editable face-edit triangle limit (Settings ▸ VR, local pref)
  * @type {import('svelte/store').Writable<number>} */
-export const vrFaceCap = writable(hasLS ? parseInt(safeStorage.getItem('vrFaceCap') ?? '') || VR_FACE_CAP : VR_FACE_CAP);
+export const vrFaceCap = writable(hasLS ? editCapFromStored(safeStorage.getItem('vrFaceCap'), VR_FACE_CAP, [2500]) : VR_FACE_CAP);
 if (hasLS) vrFaceCap.subscribe((value) => safeStorage.setItem('vrFaceCap', String(value)));
 
 /** D7: over-limit / blocked-edit warning with a deep link into the Settings

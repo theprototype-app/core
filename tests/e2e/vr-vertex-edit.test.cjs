@@ -17,12 +17,12 @@ h.run(async () => {
 		const box = group.children[group.children.length - 1];
 		window.__box = box;
 		s.objectActions.selectObject(box.uuid);
-		// D7: the default cap is 800 (a user-editable setting) — the DEFAULT
+		// D7: the default cap is 1600 since K9 (a user-editable setting): the DEFAULT
 		// sphere (561 verts) now edits out of the box; a denser one refuses
 		const THREE = s.THREE;
 		s.commandsHandler.sceneCommand('/create Sphere 1');
 		const defaultSphere = group.children[group.children.length - 1];
-		const dense = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32));
+		const dense = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 32));
 		return {
 			cap: s.meshEdit.VR_VERTEX_CAP,
 			boxOk: s.meshEdit.vrVertexEditable(box),
@@ -33,7 +33,7 @@ h.run(async () => {
 			denseVerts: dense.geometry.attributes.position.count
 		};
 	});
-	h.check(eligible.cap === 800, 'default VR vertex cap is 800 (D7, user-editable)');
+	h.check(eligible.cap === 1600, 'default VR vertex cap is 1600 (D7, raised by K9, user-editable)');
 	h.check(eligible.boxOk === true, `a box is editable (${eligible.boxVerts} verts)`);
 	h.check(
 		eligible.sphereOk === true,

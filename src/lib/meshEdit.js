@@ -14,7 +14,7 @@ import { registerHistoryKind, recordEntry } from './history';
 // 15-F: session-scoped undo — editSession imports ONLY history (an edge we
 // already have), so this closes no cycle
 import { noteEditEnter, noteEditExit, noteSelectionIds, sealEditHistorySession } from './editSession';
-import { lookupEditable, meshEditWireframe, registerVertexSessionRefresher, registerVertexSelectionHistory, registerVertexWireRebuild, meshGizmoEnabled, faceGizmoSpace, registerGizmoPrefListener } from './faceEditState';
+import { lookupEditable, meshEditWireframe, registerVertexSessionRefresher, registerVertexSelectionHistory, registerVertexWireRebuild, meshGizmoEnabled, faceGizmoSpace, registerGizmoPrefListener, editCapFromStored } from './faceEditState';
 import { readTriangles, trisToPositions } from './meshSoup';
 import { faceEditNow, loadFaceEdit } from './faceEditLazy';
 
@@ -1977,14 +1977,15 @@ export function applyVerts(uuid, indices, positionArray) {
 // ---- VR vertex editing (113): drive a handle from a controller, no gizmo ----
 
 /** Default VR vertex cap — D7 (roadmap 13): raised from 500 so the default
- * sphere (561 position entries) edits out of the box; the LIVE limit is the
- * user-editable `vrVertexCap` setting below */
-export const VR_VERTEX_CAP = 800;
+ * sphere (561 position entries) edits out of the box; K9 (Dec 2026): raised from 800,
+ * measured on a Quest 3 (a 1600-position drag ~1-4 ms a frame; the handle draw holds
+ * 72 fps far past it). The LIVE limit is the user-editable `vrVertexCap` setting below */
+export const VR_VERTEX_CAP = 1600;
 /** D7: user-editable vertex-edit limit (Settings ▸ VR, local pref)
  * @type {import('svelte/store').Writable<number>} */
 export const vrVertexCap = writable(
 	typeof localStorage !== 'undefined'
-		? parseInt(safeStorage.getItem('vrVertexCap') ?? '') || VR_VERTEX_CAP
+		? editCapFromStored(safeStorage.getItem('vrVertexCap'), VR_VERTEX_CAP, [500, 800])
 		: VR_VERTEX_CAP
 );
 if (typeof localStorage !== 'undefined')

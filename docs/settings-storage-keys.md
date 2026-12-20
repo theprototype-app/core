@@ -353,8 +353,8 @@ Each row writes through the row's `set()`; `put(store, key, v)` (settingsSchema.
 | Button hints (`#vr-set-gameHudHints`) | `vrHudHints` via `setVrHudHints` | `vr:hudHints` | `true` | DEVICE | schema :283; lib/vr/vrHudPrefs.js:41 | bool str, read `!== 'false'`; setter-only |
 | Hold to move vertex (`#vr-set-vertexHold`) | `vrVertexHold` | `vrVertexHold` | `true` | DEVICE | schema :302; stores/sceneStore.js:116 | bool str, read `!== 'false'` (put) |
 | Sleeve palette (`#vr-set-sleeve`) | `vrSleeveEnabled` | `vrSleeveEnabled` | `false` | DEVICE | schema :303; stores/sceneStore.js:111 | bool str (put) |
-| Face edit limit (`#vr-set-faceCap`, free number ≥ 10 on desktop) | `vrFaceCap` | `vrFaceCap` | `2500` (`VR_FACE_CAP`) | DEVICE | schema :305; lib/faceEdit.js:110 (const :107) | num str (int); load-write |
-| Vertex edit limit (`#vr-set-vertexCap`, free number ≥ 10) | `vrVertexCap` | `vrVertexCap` | `800` (`VR_VERTEX_CAP`) | DEVICE | schema :316; lib/meshEdit.js:1779 (const :1776) | num str (int); load-write |
+| Face edit limit (`#vr-set-faceCap`, free number ≥ 10 on desktop) | `vrFaceCap` | `vrFaceCap` | `5000` (`VR_FACE_CAP`; a stored old default 2500 follows it) | DEVICE | schema :305; lib/faceEdit.js:110 (const :107) | num str (int); load-write |
+| Vertex edit limit (`#vr-set-vertexCap`, free number ≥ 10) | `vrVertexCap` | `vrVertexCap` | `1600` (`VR_VERTEX_CAP`; a stored old default 500/800 follows it) | DEVICE | schema :316; lib/meshEdit.js:1779 (const :1776) | num str (int); load-write |
 
 ## AiSttSettings.svelte (inside Tools & connections ▸ Voice typing ▸ Set up)
 

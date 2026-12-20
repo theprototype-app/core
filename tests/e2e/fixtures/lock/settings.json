@@ -12691,16 +12691,16 @@
 							"id": "vr-set-faceCap",
 							"label": "Face edit limit",
 							"where": "control",
-							"default": "2500",
+							"default": "5000",
 							"disabled": false,
 							"dir": 1,
-							"state": "2510",
+							"state": "5010",
 							"effects": {
 								"storage": {
-									"vrFaceCap": "2510"
+									"vrFaceCap": "5010"
 								},
 								"stores": {
-									"faceEdit.vrFaceCap": 2510,
+									"faceEdit.vrFaceCap": 5010,
 									"vrSettingsSchema.vrSettingsVersion": "<changed>"
 								},
 								"html": [],
@@ -12710,7 +12710,7 @@
 								"events": []
 							},
 							"scope": "device",
-							"restored": "2500",
+							"restored": "5000",
 							"storageAfterRestore": {},
 							"exercise": "done"
 						}
@@ -12724,16 +12724,16 @@
 							"id": "vr-set-vertexCap",
 							"label": "Vertex edit limit",
 							"where": "control",
-							"default": "800",
+							"default": "1600",
 							"disabled": false,
 							"dir": 1,
-							"state": "810",
+							"state": "1610",
 							"effects": {
 								"storage": {
-									"vrVertexCap": "810"
+									"vrVertexCap": "1610"
 								},
 								"stores": {
-									"meshEdit.vrVertexCap": 810,
+									"meshEdit.vrVertexCap": 1610,
 									"vrSettingsSchema.vrSettingsVersion": "<changed>"
 								},
 								"html": [],
@@ -12743,7 +12743,7 @@
 								"events": []
 							},
 							"scope": "device",
-							"restored": "800",
+							"restored": "1600",
 							"storageAfterRestore": {},
 							"exercise": "done"
 						}
@@ -18291,7 +18291,7 @@
 					{
 						"kind": "number",
 						"id": "vr-set-faceCap",
-						"default": "2500"
+						"default": "5000"
 					}
 				]
 			},
@@ -18301,7 +18301,7 @@
 					{
 						"kind": "number",
 						"id": "vr-set-vertexCap",
-						"default": "800"
+						"default": "1600"
 					}
 				]
 			},

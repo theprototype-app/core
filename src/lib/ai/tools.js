@@ -1926,7 +1926,8 @@ async function dispatchCases(name, args, opts, rawName, physics) {
 				return { error: 'that object is being edited by another peer' };
 			// 111 deform: `keys` with form / deform are the OBJECT's own keys (the Animation panel's clip,
 			// where lattice channels live); a parts clip (.tpanim through the mixer) has no channel for them
-			if (Array.isArray(args?.keys)) {
+			// card motion clip: action "motion" takes `keys` too, as a character's joint keys (characterTools.js)
+			if (Array.isArray(args?.keys) && (args.action ?? 'parts') === 'parts') {
 				const keyed = await timelineTool('key_object', { object: args.object, clip: args.clip, keys: args.keys, space: args.space, loop: args.loop === false ? 'once' : args.loop === true ? 'loop' : args.loop, play: args.play });
 				if (!Array.isArray(args.tracks) || !args.tracks.length || keyed?.error) return keyed;
 				const parts = await animateParts(args);

@@ -1,4 +1,4 @@
-// @ts-nocheck — plain arrays stand in for geometry
+// @ts-nocheck (plain arrays stand in for geometry)
 // card ai-paint-rule: the pure half of "paint by rule" (edges, cavity, top) in meshPaintCore.js
 import { describe, it, expect } from 'vitest';
 import { sharpEdges, segmentGrid, nearestSegment, normalizeRule, ruleAlpha, PAINT_RULES } from '../../src/lib/meshPaintCore.js';

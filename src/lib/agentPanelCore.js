@@ -702,7 +702,7 @@ export { scenePanelHash } from './scenePanelHash.js';
 /** what one script run may ask the host to do, at most */
 export const RUN_EDITS_MAX = 200;
 /** deletes one run may make (S5 R3: delete-many stays the person's) */
-export const RUN_REMOVES_MAX = 50;
+export const RUN_REMOVES_MAX = 10; // = the AI's PLAN_DELETE_N (agent/planCore.js, unit scenePanels checks); the runner counts what is inside each
 const EDIT_OPS = new Set(['create', 'copy', 'move', 'remove']);
 /** @param {any} v */
 const vec3 = (v) => (Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === 'number' && Number.isFinite(n)) ? [v[0], v[1], v[2]] : undefined);

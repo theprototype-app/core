@@ -421,7 +421,7 @@
 						{/if}
 						<p class="ap-help">Allow lets this panel's buttons change the scene as you. You can undo each press.</p>
 						<span class="sp-held-btns">
-							<Button size="sm" variant="primary" data-allow onclick={() => allowScenePanels([sp.id])}>Allow</Button>
+							<Button size="sm" variant="primary" data-allow onclick={() => allowScenePanels([sp.id], [scenePanelHash(sp)])}>Allow</Button>
 							<Button size="sm" variant="secondary" data-not-now onclick={() => (notNow = { ...notNow, [sp.id]: true })}>Not now</Button>
 						</span>
 					</div>
@@ -451,7 +451,10 @@
 						<p class="ap-status ap-tone-warn">This scene has {heldCount} tool panel{heldCount === 1 ? '' : 's'} with code from someone else.</p>
 						<p class="ap-help">Allow lets this panel's buttons change the scene as you. You can undo each press.</p>
 						<span class="sp-held-btns">
-							<Button size="sm" variant="primary" data-allow-all onclick={() => allowScenePanels($scenePanels.list.filter((p) => p.script.trim() && !isScenePanelMine(p, $scenePanelsMine)).map((p) => p.id))}>Allow all</Button>
+							<Button size="sm" variant="primary" data-allow-all onclick={() => {
+								const held = $scenePanels.list.filter((p) => p.script.trim() && !isScenePanelMine(p, $scenePanelsMine));
+								allowScenePanels(held.map((p) => p.id), held.map((p) => scenePanelHash(p)));
+							}}>Allow all</Button>
 							<Button size="sm" variant="secondary" onclick={() => (listNotNow = true)}>Choose</Button>
 							<Button size="sm" variant="secondary" onclick={() => (listNotNow = true)}>Not now</Button>
 						</span>
@@ -468,7 +471,7 @@
 							<button class="sp-open" aria-pressed={isOpen} onclick={() => (isOpen ? closeScenePanel(sp.id) : openScenePanel(sp.id))}>{sp.spec.title}</button>
 							{#if held}<span class="ap-help">Scripts off</span>{/if}
 							{#if held && $canEditPanels}
-								<Button size="sm" variant="secondary" onclick={() => allowScenePanels([sp.id])}>Allow</Button>
+								<Button size="sm" variant="secondary" onclick={() => allowScenePanels([sp.id], [scenePanelHash(sp)])}>Allow</Button>
 							{/if}
 							{#if $canEditPanels}
 								<button class="tbx-hbtn" title="Delete" aria-label={'Delete ' + sp.spec.title} onclick={() => deleteScenePanel(sp.id)}><Icon name="trash-2" size={16} aria-hidden="true" /></button>

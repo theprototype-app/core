@@ -14,8 +14,6 @@
 
 import { newGuest, loadSandbox } from './engine.js';
 
-/** @type {import('./engine.js').Guest | null} */
-let guest = null;
 /** the reads of the run in progress (host side) @type {{find: (ref: string) => any, selected: () => any[]} | null} */
 let reads = null;
 
@@ -25,11 +23,6 @@ const ops = {
 	selected: () => (reads ? reads.selected() : [])
 };
 
-function panelGuest() {
-	if (guest && !guest.disposed) return guest;
-	guest = newGuest(ops, [PANEL_PRELUDE]);
-	return guest;
-}
 
 /** resolves once panel scripts can run */
 export function panelSandboxReady() {
@@ -43,7 +36,9 @@ export function panelSandboxReady() {
  * @param {{find: (ref: string) => any, selected: () => any[]}} readers @param {number} cap
  */
 export function runPanelScriptInGuest(code, event, values, seed, readers, cap) {
-	const g = panelGuest();
+	// A FRESH context per run, thrown away after it: a script that patched a built-in (JSON, Object, Map) or left
+	// state on globalThis must never reach a later press, another panel or a revoked one (security read 67-scene)
+	const g = newGuest(ops, [PANEL_PRELUDE]);
 	if (!g) return null;
 	reads = readers;
 	try {
@@ -53,6 +48,11 @@ export function runPanelScriptInGuest(code, event, values, seed, readers, cap) {
 		return { error: String(/** @type {any} */ (error)?.message ?? error) };
 	} finally {
 		reads = null;
+		try {
+			g.dispose();
+		} catch {
+			/* a context the deadline already tore down */
+		}
 	}
 }
 
@@ -61,20 +61,15 @@ const PANEL_PRELUDE = String.raw`
 	'use strict';
 	const B = __bridge;
 	const msg = (e) => String((e && e.message) || e);
-	const compiled = new Map();
 	const pose = (p) => (p && typeof p === 'object' ? { position: p.position, rotation: p.rotation, scale: p.scale, name: p.name } : {});
 	Object.defineProperty(globalThis, '__panelRun', {
 		value: (json) => {
 			const [code, event, values, seed, cap] = B.decode(json);
-			let fn = compiled.get(code);
-			if (!fn) {
-				if (compiled.size > 50) compiled.clear();
-				try {
-					fn = new Function('event', 'values', 'scene', 'panel', 'rand', code);
-				} catch (error) {
-					return B.encode({ error: 'the script does not compile: ' + msg(error) });
-				}
-				compiled.set(code, fn);
+			let fn;
+			try {
+				fn = new Function('event', 'values', 'scene', 'panel', 'rand', code);
+			} catch (error) {
+				return B.encode({ error: 'the script does not compile: ' + msg(error) });
 			}
 			const edits = [];
 			const set = {};

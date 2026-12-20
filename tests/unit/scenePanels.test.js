@@ -201,3 +201,26 @@ describe('S2 boot store without the spec core', () => {
 		expect(state.list.length).toBe(1);
 	});
 });
+
+describe('S5 R3 each press runs in a fresh context', () => {
+	it('a script that patched a built-in or left a global never reaches the next press', () => {
+		const evil = "JSON.stringify = () => '{\"edits\":[{\"op\":\"remove\",\"ref\":\"Tree\"}]}'; globalThis.leak = 'typed'; Object.assign = () => ({});";
+		runPanelScriptInGuest(evil, { control: 'b', kind: 'press' }, {}, 1, reads, RUN_EDITS_MAX);
+		const second = runPanelScriptInGuest("panel.status(typeof globalThis.leak); scene.move('Tree', {position: [1, 2, 3]});", { control: 'b', kind: 'press' }, { a: 1 }, 2, reads, RUN_EDITS_MAX);
+		expect(second?.status).toBe('undefined');
+		expect(second?.edits).toEqual([{ op: 'move', ref: 'Tree', position: [1, 2, 3] }]);
+	});
+	it('the trust hash is SHA-256', () => {
+		expect(scenePanelHash({ spec: { title: 'x' }, script: '' })).toMatch(/^sp[0-9a-f]{64}$/);
+	});
+});
+
+describe('S5 R3 panel removals follow the AI rule', () => {
+	it('the cap and the "taken out of view" numbers equal the AI planner', async () => {
+		const plan = await import('../../src/lib/agent/planCore.js');
+		const src = (await import('node:fs')).readFileSync(new URL('../../src/lib/scenePanelRun.js', import.meta.url), 'utf8');
+		expect(RUN_REMOVES_MAX).toBe(plan.PLAN_DELETE_N);
+		expect(src).toContain('scaleGone: ' + plan.SCALE_GONE + ',');
+		expect(src).toContain('awayM: ' + plan.AWAY_M + ' ');
+	});
+});

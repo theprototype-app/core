@@ -33,10 +33,18 @@ import {
 	SCENE_PANELS_MAX
 } from './agentPanelCore.js';
 import { runPanelScriptInGuest, panelSandboxReady } from './sandbox/panels.js';
+import { scenePanelHash } from './scenePanelHash.js';
 import * as panelCore from './agentPanelCore.js';
 import { registerScenePanelCore } from './scenePanels.js';
 
-registerScenePanelCore(panelCore); // the boot store normalizes synchronously from here on
+registerScenePanelCore(panelCore);
+
+// the AI's removal rule (agent/planCore.js PLAN_DELETE_N, SCALE_GONE, AWAY_M), copied: importing planCore here would split
+// a build file; unit scenePanels keeps the numbers equal
+export const PANEL_REMOVE_RULE = Object.freeze({ max: panelCore.RUN_REMOVES_MAX, scaleGone: 0.001, awayM: 100 });
+const PLAN_DELETE_N = PANEL_REMOVE_RULE.max;
+const SCALE_GONE = PANEL_REMOVE_RULE.scaleGone;
+const AWAY_M = PANEL_REMOVE_RULE.awayM; // the boot store normalizes synchronously from here on
 
 registerHistoryKind('scenepanels', (/** @type {any} */ _entry, /** @type {any} */ state) => {
 	setScenePanels(Array.isArray(state) ? state : []);
@@ -102,11 +110,17 @@ export function pinScenePanel(id, pinned) {
 	setScenePanels(list().map((x) => (x.id === id ? { ...x, pinned } : x)));
 }
 
-/** Allow (R4 C1): the person's own click, here. Trusts the hashes present NOW. @param {string[]} ids */
-export function allowScenePanels(ids) {
+/**
+ * Allow (R4 C1): the person's own click, here. Trusts what the person SAW: `shown` = the hashes drawn when they
+ * pressed (a room message between the draw and the click must not slip a different panel in).
+ * @param {string[]} ids @param {string[]} [shown]
+ */
+export function allowScenePanels(ids, shown) {
 	for (const id of ids) {
 		const p = scenePanelById(id);
-		if (p) markScenePanelAllowed(p);
+		if (!p) continue;
+		if (shown && !shown.includes(scenePanelHash(p))) continue;
+		markScenePanelAllowed(p);
 	}
 }
 
@@ -218,6 +232,13 @@ async function applyEdits(edits, label, by) {
 	/** @type {string[]} */
 	const problems = [];
 	const group = get(objectsGroup);
+	// the role or the scene may have changed while the tools loaded (R2: checked again right before the edits)
+	if (!mayEditPanels()) return ['nothing changed: you can no longer edit this scene'];
+	// R3: panel reach stays inside the AI's free tier. Removing counts by EFFECT, the AI's way (an object and
+	// everything inside it; shrunk to nothing or moved far away counts as removed): past the AI's own limit the
+	// whole press is refused here, before anything changes
+	const gone = removalEffect(group, edits);
+	if (gone > PLAN_DELETE_N) return ['nothing changed: this press would remove ' + gone + ' objects, and a panel may remove at most ' + PLAN_DELETE_N + ' per press'];
 	beginHistoryBatch();
 	beginWireBatch();
 	try {
@@ -250,6 +271,24 @@ async function applyEdits(edits, label, by) {
 		endHistoryBatch(label.slice(0, 120), by);
 	}
 	return problems;
+}
+
+/** how many objects a press takes away (the AI's count, planCore) @param {any} group @param {any[]} edits */
+function removalEffect(group, edits) {
+	const seen = new Set();
+	for (const e of edits) {
+		if (e.op !== 'remove' && e.op !== 'move') continue;
+		const found = findRef(group, e.ref);
+		if (!('node' in found)) continue;
+		const o = found.node;
+		if (e.op === 'move') {
+			const shrunk = Array.isArray(e.scale) && e.scale.some((v) => Math.abs(Number(v)) < SCALE_GONE);
+			const away = Array.isArray(e.position) && o.position.distanceTo({ x: Number(e.position[0]) || 0, y: Number(e.position[1]) || 0, z: Number(e.position[2]) || 0 }) > AWAY_M;
+			if (!shrunk && !away) continue;
+		}
+		o.traverse((/** @type {any} */ c) => seen.add(c.uuid));
+	}
+	return seen.size;
 }
 
 /** debug / e2e face */

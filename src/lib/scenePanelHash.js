@@ -1,18 +1,19 @@
 // @ts-check
-// 67 S5 (R1): the hash a scene panel's trust is keyed on. A LEAF (imports nothing): the boot store
-// (scenePanels.js) and the spec core (agentPanelCore.js) both use it, and the boot must not carry the core.
+// 67 S5 (R1): the hash a scene panel's trust is keyed on. Small on purpose: the boot store (scenePanels.js) and the
+// spec core (agentPanelCore.js) both use it, and the boot must not carry the core. SHA-256 (the shader-code trust
+// uses the same function): a short non-cryptographic hash could be matched by a forged script with a chosen tail.
+import { sha256HexSync } from './inviteCore.js';
 
-/** S5 (R1): the hash trust is keyed on: the normalized layout + the script (cyrb53, sync) @param {{spec: any, script: string, [k: string]: any}} p */
+/** S5 (R1): the normalized layout + the script, hashed @param {{spec: any, script: string, [k: string]: any}} p */
 export function scenePanelHash(p) {
-	const str = JSON.stringify(p?.spec ?? null) + '\u0000' + String(p?.script ?? '');
-	let h1 = 0xdeadbeef;
-	let h2 = 0x41c6ce57;
-	for (let i = 0; i < str.length; i++) {
-		const ch = str.charCodeAt(i);
-		h1 = Math.imul(h1 ^ ch, 2654435761);
-		h2 = Math.imul(h2 ^ ch, 1597334677);
-	}
-	h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-	h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-	return 'sp' + (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+	const spec = p?.spec;
+	const script = String(p?.script ?? '');
+	// a panel's spec object is replaced on every change, so (spec object, script) keys the answer: windows redraw often
+	const memo = spec && typeof spec === 'object' ? seen.get(spec) : undefined;
+	if (memo && memo.script === script) return memo.hash;
+	const hash = 'sp' + sha256HexSync(JSON.stringify(spec ?? null) + '\u0000' + script);
+	if (spec && typeof spec === 'object') seen.set(spec, { script, hash });
+	return hash;
 }
+/** @type {WeakMap<object, {script: string, hash: string}>} */
+const seen = new WeakMap();

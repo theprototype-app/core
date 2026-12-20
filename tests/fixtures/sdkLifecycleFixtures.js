@@ -572,6 +572,11 @@
 				call: (api) => api.registerRecipeMaker({ create: async () => ({}), edit: async () => ({}) }),
 				present: (t) => env.get(M.moduleWorldItems.moduleRecipeMakers).some((m) => m.moduleId === t.id)
 			},
+			registerObjectControls: {
+				needs: ['moduleWorldItems'],
+				call: (api) => api.registerObjectControls({ id: 'lc', rows: () => [], commit: () => {} }),
+				present: (t) => env.get(M.moduleWorldItems.moduleObjectControls).some((c) => c.moduleId === t.id)
+			},
 			// ---- ui: a module's own document in the Code tab --------------------------------
 			openDocument: {
 				needs: ['codeWorkspace'],

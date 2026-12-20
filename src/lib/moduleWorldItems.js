@@ -137,3 +137,108 @@ export function runModuleCallback(what, fn, ...args) {
 		warn(e);
 	}
 }
+
+// 99-sculpt: object controls (same leaf rules). A module's sliders, toggles and buttons for ONE object
+// in the Inspector's Model section (Parametric modelling: one card per recipe step), and its drag
+// handles in the viewport (moduleHandles.js draws them while the Handles button is on). `rows(uuid)` is
+// read each render; `preview(uuid, key, value)` runs while a slider or handle moves (LOCAL: the module
+// shows the change on this device only); `commit(uuid, key, value)` runs on release and is the module's
+// one write (its own replicated, undoable path, e.g. api.replaceModel). A button row commits `true`.
+
+/**
+ * @typedef {{key: string, kind: 'range' | 'toggle' | 'button', label: string, group: string,
+ *   min?: number, max?: number, step?: number, value?: any, icon?: string, tooltip?: string}} ControlRow
+ * @typedef {{key: string, origin: number[], dir: number[], perUnit: number, min: number, max: number,
+ *   value: number, label: string}} ControlHandle
+ * @typedef {{key: string, moduleId: string, id: string, label: string,
+ *   when?: (uuid: string) => boolean, rows: (uuid: string) => any[],
+ *   preview?: (uuid: string, key: string, value: any) => any, commit: (uuid: string, key: string, value: any) => any,
+ *   handles?: (uuid: string) => any[]}} ObjectControls
+ */
+
+/** most rows / handles one module shows for one object (a long recipe stays a usable panel) */
+export const MAX_CONTROL_ROWS = 64;
+export const MAX_CONTROL_HANDLES = 16;
+
+/** @type {import('svelte/store').Writable<ObjectControls[]>} */
+export const moduleObjectControls = writable([]);
+
+/** @param {ObjectControls} entry @returns {() => void} */
+export function addObjectControls(entry) {
+	moduleObjectControls.update((list) => [...list.filter((c) => c.key !== entry.key), entry]);
+	return () => moduleObjectControls.update((list) => list.filter((c) => c !== entry));
+}
+
+const num = (/** @type {any} */ v) => typeof v === 'number' && Number.isFinite(v);
+const vec3 = (/** @type {any} */ v) => Array.isArray(v) && v.length >= 3 && v.slice(0, 3).every(num);
+
+/**
+ * One row as core shows it, or null for a malformed one (left out, never an app error).
+ * @param {any} r @returns {ControlRow | null}
+ */
+export function cleanControlRow(r) {
+	if (!r || typeof r.key !== 'string' || !r.key) return null;
+	const kind = r.kind === 'toggle' || r.kind === 'button' ? r.kind : r.kind === 'range' ? 'range' : null;
+	if (!kind) return null;
+	if (kind === 'range' && !(num(r.min) && num(r.max) && num(r.value))) return null;
+	return {
+		key: r.key.slice(0, 80),
+		kind,
+		label: String(r.label ?? r.key).slice(0, 80),
+		group: String(r.group ?? '').slice(0, 40),
+		...(kind === 'range' ? { min: r.min, max: r.max, step: num(r.step) && r.step > 0 ? r.step : 0.01, value: r.value } : {}),
+		...(kind === 'toggle' ? { value: !!r.value } : {}),
+		icon: typeof r.icon === 'string' ? r.icon.slice(0, 40) : undefined,
+		tooltip: typeof r.tooltip === 'string' ? r.tooltip.slice(0, 200) : undefined
+	};
+}
+
+/**
+ * A handle tied to one of the object's range rows (it moves that number), or null. `origin` and `dir`
+ * are in the object's LOCAL space; dragging one local unit along `dir` changes the value by `perUnit`.
+ * @param {any} h @param {ControlRow[]} rows @returns {ControlHandle | null}
+ */
+export function cleanControlHandle(h, rows) {
+	const row = rows.find((r) => r.kind === 'range' && r.key === h?.key);
+	if (!row || !vec3(h.origin) || !vec3(h.dir)) return null;
+	const d = h.dir.slice(0, 3);
+	const len = Math.hypot(d[0], d[1], d[2]);
+	if (!(len > 1e-9)) return null;
+	return {
+		key: row.key,
+		origin: h.origin.slice(0, 3),
+		dir: d.map((/** @type {number} */ x) => x / len),
+		perUnit: num(h.perUnit) && h.perUnit !== 0 ? h.perUnit : 1,
+		min: /** @type {number} */ (row.min),
+		max: /** @type {number} */ (row.max),
+		value: row.value,
+		label: row.label
+	};
+}
+
+/**
+ * What every module shows for `uuid`: its rows (cleaned, capped) and handles. A `when`, `rows` or
+ * `handles` that throws hides that module's controls.
+ * @param {ObjectControls[]} list @param {string} uuid
+ * @returns {{entry: ObjectControls, rows: ControlRow[], handles: ControlHandle[]}[]}
+ */
+export function objectControlsFor(list, uuid) {
+	const out = [];
+	for (const entry of list) {
+		try {
+			if (entry.when && !entry.when(uuid)) continue;
+			const raw = entry.rows(uuid);
+			const rows = (Array.isArray(raw) ? raw : []).map(cleanControlRow).filter((r) => !!r).slice(0, MAX_CONTROL_ROWS);
+			const rawH = entry.handles ? entry.handles(uuid) : [];
+			const handles = (Array.isArray(rawH) ? rawH : [])
+				.map((h) => cleanControlHandle(h, /** @type {ControlRow[]} */ (rows)))
+				.filter((h) => !!h)
+				.slice(0, MAX_CONTROL_HANDLES);
+			if (rows.length || handles.length)
+				out.push({ entry, rows: /** @type {ControlRow[]} */ (rows), handles: /** @type {ControlHandle[]} */ (handles) });
+		} catch {
+			/* a module's controls that throw are left out */
+		}
+	}
+	return out;
+}

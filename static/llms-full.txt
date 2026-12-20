@@ -1587,7 +1587,18 @@ api.registerObjectAction({ id: 'edit', label: 'Edit recipe', where: 'inspector',
 await api.openDocument({ key: uuid, title: 'Mug recipe', text, apply: async (text) => ({ ok: true }) }); // a LOCAL Code tab; Save calls apply, {error: {message, line}} shows inline
 api.registerAddItem({ id: 'mug', group: 'Parametric part', label: 'Mug', place: (point) => makeMug(point) }); // Add menu row
 api.registerRecipeMaker({ create: async ({ recipe, name, position, template }) => ({ uuid, status }), edit: async (uuid, { recipe, parametric }) => ({ uuid, status }) });
+api.registerObjectControls({ id: 'steps', when: (uuid) => !!api.modelData(uuid), rows: (uuid) => rowsFor(uuid), handles: (uuid) => handlesFor(uuid), preview: (uuid, key, value) => showLocally(uuid, key, value), commit: async (uuid, key, value) => rebuild(uuid, key, value) });
 ```
+
+`registerObjectControls` puts sliders, toggles and buttons for one object in the Inspector's Model
+section (2.5): `rows(uuid)` returns `[{key, kind: 'range' | 'toggle' | 'button', label, group?, min?, max?,
+step?, value?, icon?, tooltip?}]` (read on every render, at most 64; rows with the same `group` sit in
+one card). While a slider or handle moves, `preview(uuid, key, value)` runs: show the change on this
+device only. When it rests or is released, `commit(uuid, key, value)` runs once: make your one
+replicated, undoable write there (for example `api.replaceModel`). A button commits `true`.
+`handles(uuid)` returns viewport drag points for range rows, `[{key, origin: [x, y, z], dir: [x, y, z],
+perUnit?}]` in the object's local space (at most 16): a Handles button shows them, dragging one along
+`dir` changes that row's value by `perUnit` per local unit, Esc puts it back.
 
 `where: 'inspector'` shows the action as a button in the Inspector's Model section of an object `when`
 accepts ('both' = menu and Inspector). A document tab is this device's only (never shared) and closes

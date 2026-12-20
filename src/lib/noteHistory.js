@@ -20,7 +20,7 @@ import { annotations, setAnnotation, deleteAnnotation } from './annotationsHandl
 import { restampReplies, changedReplyIds } from './noteReplies';
 
 /** the fields a person edits — a change elsewhere (an author re-stamp) is not an undo step */
-const EDITED = ['text', 'name', 'color', 'label', 'shape', 'camera', 'follow', 'offset', 'objectUuid', 'replies', 'resolved'];
+const EDITED = ['text', 'name', 'color', 'label', 'shape', 'camera', 'follow', 'offset', 'objectUuid', 'replies', 'resolved', 'marks'];
 
 /** @param {any} a @param {any} b */
 function sameNote(a, b) {

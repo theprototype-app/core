@@ -14,6 +14,12 @@ export default {
 			type: 'slider', label: 'Slider', defaults: { value: 20, min: 0, max: 40 },
 			sockets: { out: 'number' },
 			card: 'SliderNode',
+			// slider scales its target (20 = neutral 1.0); animated targets scale via their base
+			drive(source, object, base) {
+				const factor = Math.min(Math.max((source.data?.value ?? 20) / 20, 0.05), 5);
+				if (base) base.scale = [factor, factor, factor];
+				else object.scale.set(factor, factor, factor);
+			},
 			eval(node, { d }, rt) {
 				// 4.4: adjustable min/max (data-seeded) — clamp so stale values can't escape
 				const lo = rt.num(d.min ?? 0);
@@ -25,6 +31,9 @@ export default {
 			type: 'colorpicker', label: 'Color Picker', defaults: { color: '#ff4000' },
 			sockets: { out: 'color' },
 			card: 'ColorPickerNode',
+			drive(source, object) {
+				if (source.data?.color && object.material?.color) object.material.color.set(source.data.color);
+			},
 			eval(node, { d }, rt) {
 				return d.color ?? '#ffffff';
 			}
@@ -36,6 +45,17 @@ export default {
 			// the node's DATA (vtype), so they live in dataSocketType, not here
 			sockets: { out: 'number', in: { index: 'number' } },
 			card: 'SwitcherNode',
+			drive(source, object, _base, rt) {
+				if (!object.geometry) return;
+				// 4.4: items[index] drives the swap (2.0: a node saved with only `shape` is upgraded when its file opens)
+				const items = rt.switcherItems(source.data);
+				const shape = items[Math.min(Math.max(rt.num(source.data?.index ?? 0), 0), items.length - 1)] ?? 'cube';
+				if (object.userData.switcherShape !== shape) {
+					object.userData.switcherShape = shape;
+					object.geometry.dispose();
+					object.geometry = shape === 'pyramid' ? new rt.THREE.ConeGeometry(1.4, 2, 4) : new rt.THREE.BoxGeometry(2, 2, 2);
+				}
+			},
 			eval(node, { d, allEdges, input }, rt) {
 				// 4.4: a real value source — the selected item INDEX (pairs with select/compare).
 				// 37 (R6): an N-way MULTIPLEXER as well. A wired `index` overrides the radio (rounded and
@@ -90,6 +110,20 @@ export default {
 			sockets: { out: 'number', in: { seed: 'number', reroll: 'event' } },
 			referenceJs: true,
 			card: 'RandomNode',
+			trigger: {
+				// B6 shipped `reroll` as a DEAD input, and this is where it died: the roll
+				// reads `ctx.triggers[<the random node>]`, and NOTHING ever wrote an entry
+				// for a random node - applyNodeTrigger stamps the SOURCE and, before this
+				// batch, only a Counter target. So `rerolls` was 0 for the node's whole
+				// life and the input was a silent no-op.
+				//
+				// The count is bumped because "how many times was this rerolled" is a real
+				// readout, but THE SEED READS `lastT`, NOT THE COUNT - see eval below for
+				// why: a count cannot converge for a late joiner, and a stamp can.
+				push(handle, t, held) {
+					return handle === 'reroll' ? { count: (held?.count ?? 0) + 1, lastT: t } : undefined;
+				}
+			},
 			// 2.0-n3c: the built-in's value as code (Convert to code; parity-tested)
 			eval(node, { d, time, input, ctx }, rt) {
 				const lo = rt.num(d.min ?? 0);

@@ -77,6 +77,35 @@ export function nodeHudStateOf(type) {
 	return registry.defs.get(type)?.hudState ?? undefined;
 }
 
+/** NODE-01 part A: a core type's event half (`trigger`); undefined = none @param {string} type */
+export function nodeTriggerOf(type) {
+	return registry.defs.get(type)?.trigger ?? undefined;
+}
+
+/** NODE-01 part A: a core VALUE source's direct apply to a wired object (`drive`); undefined = none @param {string} type */
+export function nodeDriveOf(type) {
+	return registry.defs.get(type)?.drive ?? undefined;
+}
+
+/**
+ * NODE-01 part A: the core types whose `trigger` carries `key` (truthy), in palette order; with `value`, only those
+ * whose `trigger[key]` equals it ('on', 'click' = the On Click sources)
+ * @param {'on' | 'check' | 'key' | 'act' | 'push'} key @param {any} [value] @returns {string[]}
+ */
+export function coreTriggerTypes(key, value) {
+	const out = [];
+	for (const [type, def] of registry.defs) {
+		const v = /** @type {any} */ (def.trigger)?.[key];
+		if (value === undefined ? v : v === value) out.push(type);
+	}
+	return out;
+}
+
+/** NODE-01 part A: the core types with a `drive`, in palette order @returns {string[]} */
+export function coreDriveTypes() {
+	return [...registry.defs].filter(([, def]) => typeof def.drive === 'function').map(([type]) => type);
+}
+
 /** NODE-01: the core types with their own keyed runtime, palette order, each with its `tickPairs` @returns {[string, import('./registry.js').NodePairTick][]} */
 export function corePairTicks() {
 	/** @type {[string, import('./registry.js').NodePairTick][]} */

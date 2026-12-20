@@ -297,6 +297,7 @@ export const EXCLUDED = {
 	'budget:judgeFor': 'measured on this device',
 	'budget:thisAuto': 'measured on this device',
 	restoreArmed: 'autosave bookkeeping',
+	autosaveChangedAt: 'autosave bookkeeping (when the last change was made)',
 	'settings:section': 'last opened Settings page',
 	'onboard.funnel': 'analytics state',
 	'onboard.choice': 'onboarding state',

@@ -87,6 +87,22 @@ const MAX_DEBOUNCE_MS = 300_000;
  * the save out: the deadline holds once set (`soonAt`).
  */
 const NEW_OBJECT_SAVE_MS = 2000;
+/**
+ * dataloss-restore: while the page is HIDDEN a change is saved this soon, whatever the cadence
+ * says. A hidden tab is the one about to be closed or killed (a phone put away, the person in
+ * the AI app while it builds here), its timers may never run again, and nobody is drawing frames
+ * the export could stutter. The 30 s to 5 min cadence there meant a close after an AI save left
+ * an older snapshot behind.
+ */
+const HIDDEN_SAVE_MS = 1500;
+/**
+ * dataloss-restore: THE CHANGE STAMP. When the last real change happened, in localStorage (a
+ * synchronous write that survives a close, unlike an IndexedDB put still in flight). Each
+ * snapshot records the last change it covers (`changedAt`); a boot that finds the stamp newer
+ * than the snapshot knows the snapshot is OLDER than what the person last saw (a put that timed
+ * out, a close mid-export) and the restore says so instead of looking current.
+ */
+const CHANGE_STAMP_KEY = 'autosaveChangedAt';
 
 /**
  * What autosave is doing and what it last cost. Rendered by the Storage panel, because
@@ -186,6 +202,18 @@ export const dirtyPulse = writable(0);
 
 let started = false;
 let dirty = false;
+/** dataloss-restore: when the last real change happened (0 = none in this page) */
+let lastChangeAt = 0;
+/** subscriptions firing their current value, a load's own pokes: not changes the person made */
+let stampQuietUntil = 0;
+let stampQuiet = false;
+/** the stamp as this page found it at boot, before any change of its own */
+let bootChangeStamp = 0;
+/** the last stamp value written (writes are skipped within STAMP_WRITE_MS of it) */
+let stampWritten = 0;
+/** the one immediate re-save a hidden page gets (cleared when it is visible again) */
+let hiddenResaved = false;
+const STAMP_WRITE_MS = 200;
 /** @type {any} */ let debounceTimer = null;
 /** when the pending save for a new object is due (0 = none) */
 let soonAt = 0;
@@ -198,6 +226,8 @@ let seenLast = '';
 /** A scene load just ended: its objects are the scene now, not new ones, and an early save asked
  * for before it is dropped (the load replaced what it was for). The cadence still saves it. */
 function adoptLoadedRoots() {
+	// the pokes a load leaves behind as it settles are the load, not a change
+	stampQuietUntil = Date.now() + 1000;
 	savedRoots = rootUuids();
 	soonAt = 0;
 	seenCount = -1;
@@ -332,7 +362,13 @@ function saveSnapshot() {
 			savingPromise = null;
 			if (queuedWhileSaving) {
 				queuedWhileSaving = false;
-				schedule();
+				// dataloss-restore: a change asked for while a write ran, on a HIDDEN page, is written now:
+				// a debounce there may never fire before the close, and the page would keep the older copy
+				// once per hide: a stream of edits on a hidden tab must not run full exports back to back
+				if (pageHidden() && !hiddenResaved) {
+					hiddenResaved = true;
+					void saveSnapshot();
+				} else schedule();
 			}
 		}
 	})();
@@ -359,6 +395,10 @@ async function writeSnapshot() {
 	// during it is precisely the one that is NOT in the bytes we are about to store,
 	// and clearing `dirty` unconditionally at the end would mark it saved.
 	const markAtStart = get(dirtyPulse);
+	// dataloss-restore: the last change these bytes cover (a change during the export is not in them)
+	// no change since boot (a load, a restore): it covers up to when this write STARTED, not when it
+	// ended (a change during the export is not in it)
+	const covers = lastChangeAt || Date.now();
 	// this write covers every root there is now; a root added during the export is new again
 	soonAt = 0;
 	savedRoots = rootUuids();
@@ -372,6 +412,8 @@ async function writeSnapshot() {
 	if (!scene && nodes.length === 0 && Object.keys(graphs).length <= 1) return;
 	const snapshot = {
 		ts: Date.now(),
+		// dataloss-restore: the last change this copy holds (0 = none since boot: it holds the loaded scene)
+		changedAt: covers,
 		// B7: the count has to agree with what `scene` actually holds, or the restore
 		// prompt offers "42 objects" and hands back 2
 		objects: (get(objectsGroup)?.children ?? []).filter((/** @type {any} */ c) => !isTransient(c)).length,
@@ -417,7 +459,12 @@ async function writeSnapshot() {
 		await idbPut('latest', snapshot);
 		// a change made DURING the export is not in the bytes just written (the held-body
 		// `lastWritten` rule): clearing unconditionally would mark it saved when it isn't
-		if (get(dirtyPulse) === markAtStart) dirty = false;
+		if (get(dirtyPulse) === markAtStart) {
+			dirty = false;
+			// everything there is to save is on disk: the stamp says so too (this also settles a stamp
+			// left by an older page whose changes never reached a snapshot: the person has moved on)
+			writeChangeStamp(snapshotCovers(snapshot), true);
+		}
 		autosaveStatus.update((state) => ({
 			...state,
 			lastSaveAt: Date.now(),
@@ -482,6 +529,7 @@ export function onNextDirty(fn) {
 function markDirty() {
 	if (!started) return;
 	dirty = true;
+	noteChange();
 	// 21-G9 + 21-G8 (union): both consumers ride this one funnel — the title's
 	// dirtyPulse counter and the one-shot save-into-project listeners
 	dirtyPulse.update((n) => n + 1);
@@ -505,7 +553,59 @@ function markDirty() {
 function schedule() {
 	clearTimeout(debounceTimer);
 	const cadence = get(autosaveStatus).debounceMs;
-	debounceTimer = setTimeout(scheduledSave, soonAt ? Math.min(cadence, Math.max(0, soonAt - Date.now())) : cadence);
+	let wait = soonAt ? Math.min(cadence, Math.max(0, soonAt - Date.now())) : cadence;
+	// dataloss-restore: hidden = soon, but never faster than twice what an export costs, and not while
+	// the last write failed (the quota or failure backoff stays)
+	const st = get(autosaveStatus);
+	if (pageHidden() && !st.lastError) wait = Math.min(wait, Math.max(HIDDEN_SAVE_MS, 2 * (st.lastExportMs || 0)));
+	debounceTimer = setTimeout(scheduledSave, wait);
+}
+
+/** @returns {boolean} */
+function pageHidden() {
+	return typeof document !== 'undefined' && document.visibilityState === 'hidden';
+}
+
+/** dataloss-restore: a real change (not a load, not a subscription's first value) moves the stamp */
+function noteChange() {
+	if (stampQuiet || sceneLoading()) return;
+	const now = Date.now();
+	if (now < stampQuietUntil) return;
+	lastChangeAt = now;
+	writeChangeStamp(now, false);
+}
+
+/**
+ * @param {number} at @param {boolean} exact write even within STAMP_WRITE_MS (a snapshot settled it)
+ */
+function writeChangeStamp(at, exact) {
+	if (!exact && at - stampWritten < STAMP_WRITE_MS) return;
+	stampWritten = at;
+	try {
+		safeStorage.setItem(CHANGE_STAMP_KEY, String(at));
+	} catch {
+		/* unwritable storage: the restore cannot tell a stale copy, as before */
+	}
+}
+
+/**
+ * The last change a snapshot holds. One from before the stamp existed (no `changedAt`)
+ * covers up to the time it was written. PURE, exported for the unit.
+ * @param {any} snapshot @returns {number}
+ */
+export function snapshotCovers(snapshot) {
+	const at = Number(snapshot?.changedAt);
+	return at > 0 ? at : Number(snapshot?.ts) || 0;
+}
+
+/**
+ * Is this snapshot older than the last change the stamp records? The answer the restore offer
+ * carries: the time of that change, or 0 when the copy is current. PURE, exported for the unit.
+ * @param {any} snapshot @param {number} stamp @returns {number}
+ */
+export function staleSince(snapshot, stamp) {
+	if (!snapshot || !(stamp > 0)) return 0;
+	return stamp > snapshotCovers(snapshot) ? stamp : 0;
 }
 
 /**
@@ -577,7 +677,14 @@ async function checkRestore() {
 			} catch {
 				/* unreadable storage reads as "not armed" — the old behaviour */
 			}
-			const offer = { ts: snapshot.ts, objects: snapshot.objects ?? 0, snapshot, risky: armed };
+			// dataloss-restore: `newerChangeAt` = a change after this copy was written (0 = it is current)
+			const offer = {
+				ts: snapshot.ts,
+				objects: snapshot.objects ?? 0,
+				snapshot,
+				risky: armed,
+				newerChangeAt: staleSince(snapshot, bootChangeStamp)
+			};
 			// 18-A: with auto-restore on, restore straight away and REPORT it. The
 			// offer deliberately never reaches `restoreAvailable` — the Toasts mirror
 			// would flash the "Restore previous session?" prompt for a frame before
@@ -618,9 +725,12 @@ async function autoRestore(offer) {
 	if (!ok) return showToast('Could not restore the saved session');
 	const count = offer.objects ?? 0;
 	const when = new Date(offer.ts).toLocaleString();
+	const older = offer.newerChangeAt
+		? `. It is older than your last change at ${new Date(offer.newerChangeAt).toLocaleTimeString()}, so the newest changes are not in it.`
+		: '';
 	showInfoToast(
 		'restore-done',
-		`Restored ${count} object${count === 1 ? '' : 's'} from your last session (saved ${when})`
+		`Restored ${count} object${count === 1 ? '' : 's'} from your last session (saved ${when})${older}`
 	);
 }
 
@@ -926,6 +1036,9 @@ export function isDirty() {
 
 export async function clearSavedSession() {
 	await idbDelete('latest');
+	try {
+		safeStorage.removeItem(CHANGE_STAMP_KEY);
+	} catch {}
 	dirty = false;
 	showToast('Saved session cleared');
 }
@@ -943,6 +1056,12 @@ export function startAutosave() {
 	}
 	// 61 G3: a "Test with players" bot keeps no autosave — Stop must leave no save behind (its idb is memory)
 	if (storageIsolated) return;
+	// dataloss-restore: the stamp as the last page left it, read before this page can move it
+	try {
+		bootChangeStamp = Number(safeStorage.getItem(CHANGE_STAMP_KEY)) || 0;
+	} catch {}
+	// each subscribe below hands over its CURRENT value at once: that is the boot, not a change
+	stampQuiet = true;
 	objectsGroup.subscribe(() => markDirty());
 	flowGraphs.subscribe(() => markDirty()); // H1: any graph document change
 	nodeLibrary.subscribe(() => markDirty()); // LIB-01
@@ -976,6 +1095,7 @@ export function startAutosave() {
 	// and once more: a game's state changes touch no object either
 	gameState.subscribe(() => markDirty());
 	sceneJoints.subscribe(() => markDirty()); // 102b: adding or tuning a joint touches no object
+	stampQuiet = false;
 	setInterval(() => {
 		// M5: the safety-net interval has to respect the adaptive cadence as well, or a
 		// scene that backed off to 5 minutes still pays for a full export every 3
@@ -988,9 +1108,13 @@ export function startAutosave() {
 	// write that starts there gets the time the page has left. `pagehide` covers a close that
 	// skips the hidden state.
 	const flushOnHide = () => {
-		if (dirty) void saveSnapshot();
+		if (!dirty) return;
+		// dataloss-restore: the stamp's last value is on disk before the page can go
+		if (lastChangeAt > stampWritten) writeChangeStamp(lastChangeAt, true);
+		void saveSnapshot();
 	};
 	document.addEventListener('visibilitychange', () => {
+		if (document.visibilityState !== 'hidden') hiddenResaved = false;
 		if (document.visibilityState === 'hidden') flushOnHide();
 	});
 	window.addEventListener('pagehide', flushOnHide);

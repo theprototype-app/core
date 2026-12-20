@@ -854,6 +854,7 @@ const EDITOR_HELPER_NAMES = new Set([
 	'collider-ground',
 	'lock-highlights',
 	'ping-highlights',
+	'note-marks',
 	'vertex-handles',
 	'face-edit-overlay',
 	'face-edit-hover',

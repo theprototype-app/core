@@ -65,6 +65,33 @@
  */
 
 /**
+ * NODE-01 part A: the locals of an ACTION node's turn (updateCharNodes' loop), handed to `trigger.act`: the node's
+ * resolved data, `fired(handle)` (did that handle just get a fresh, not-stale stamp; it consumes the stamp, so ask each
+ * handle once and in the order the old body did), the clock and the tick context. One object refilled per call.
+ * @typedef {{ data: any, fired: (handle: string) => boolean, time: number, ctx: any }} ActLocals
+ * @typedef {(node: any, x: ActLocals, rt: import('../flowRuntime.js').FlowRuntimeHelpers) => void} NodeAct
+ */
+
+/**
+ * NODE-01 part A: the event half of a node. `on` = the object event that pulses this SOURCE (fireObjectClick /
+ * fireObjectGrab find their nodes by it); `check` = that fire site writes the "why did it fire" row (noteCheck);
+ * `key` = a key-like source the input runtime fires on its edge: 'keyboard' matches `data.code` against a KeyboardEvent
+ * code, 'gamepad' matches `data.button` against a 'Gamepad*' code; a held key re-stamps it, and that re-stamp counts as one
+ * press (heldRestamp); `act` = an action node's
+ * per-tick turn on its fresh handle stamps (the Character family); `push` = the PUSH state a wired pulse leaves in
+ * the trigger log for this TARGET (nextTriggerLog), a pure function of (handle, stamp, held entry): it returns the
+ * new entry, or undefined to leave the log as it is.
+ * @typedef {{ on?: 'click' | 'grab', check?: true, key?: 'keyboard' | 'gamepad', act?: NodeAct, push?: (handle: string | null, t: number, held: { count: number, lastT: number } | undefined) => { count: number, lastT: number } | undefined }} NodeTrigger
+ */
+
+/**
+ * NODE-01 part A: what a VALUE source does to an object it is wired to directly (through an Object Selector),
+ * applyColors' old per-type branch: `base` is the object's animation base pose when it has one (write the scale
+ * there, the effect pass applies it), else undefined.
+ * @typedef {(source: any, object: any, base: any, rt: import('../flowRuntime.js').FlowRuntimeHelpers) => void} NodeDrive
+ */
+
+/**
  * `out` = the type of the node's unnamed output (`effect` = it drives an Object Selector, the old
  * fallback, now said out loud); `in` = typed named inputs (`_default` = an unnamed target handle);
  * `outHandles` = named outputs whose type is not the node's.
@@ -90,7 +117,7 @@
  * (ai/nodeTypeMatch.js), with whitespace, `_` and `-` already removed from the agent's word: so an alias
  * is written flattened, and it may not be a real type's name (the type would always win).
  * @typedef {{ stamp: boolean, keyed?: boolean, order?: number, extra?: (node: any, rt: import('../flowRuntime.js').FlowRuntimeHelpers) => Record<string, any>, run: (pairs: any[], time: number, rt: import('../flowRuntime.js').FlowRuntimeHelpers, ctx: any) => void }} NodePairTick
- * @typedef {NodeSpec & { sockets: NodeSockets, card: string, eval?: NodeEval | null, tick?: NodeTick, tickPairs?: NodePairTick, fire?: NodeFire, hudState?: NodeHudState, trigger?: any, referenceJs?: true, v?: number, upgrade?: Record<number, (node: any) => any>, aliases?: string[], flags?: NodeFlag[] }} NodeDef
+ * @typedef {NodeSpec & { sockets: NodeSockets, card: string, eval?: NodeEval | null, tick?: NodeTick, tickPairs?: NodePairTick, fire?: NodeFire, hudState?: NodeHudState, trigger?: NodeTrigger, drive?: NodeDrive, referenceJs?: true, v?: number, upgrade?: Record<number, (node: any) => any>, aliases?: string[], flags?: NodeFlag[] }} NodeDef
  * @typedef {{ group: string, nodes: NodeDef[] }} NodeFamily
  */
 
@@ -109,7 +136,7 @@ export const NODE_FLAGS = /** @type {const} */ (['constraintEffect', 'poseFree',
 /** @typedef {(typeof NODE_FLAGS)[number]} NodeFlag */
 
 /** the keys of a definition that are NOT its palette spec */
-export const HALVES = ['sockets', 'card', 'eval', 'tick', 'tickPairs', 'fire', 'hudState', 'trigger', 'referenceJs', 'v', 'aliases', 'flags'];
+export const HALVES = ['sockets', 'card', 'eval', 'tick', 'tickPairs', 'fire', 'hudState', 'trigger', 'drive', 'referenceJs', 'v', 'aliases', 'flags'];
 
 /** the socket types a definition may name */
 export const SOCKET_TYPES = [
@@ -290,6 +317,20 @@ export function registryErrors(families) {
 			if (def.fire !== undefined && (typeof def.fire?.run !== 'function' || (def.fire.gate !== 'seen' && def.fire.gate !== 'historic')))
 				errors.push(`${where}: fire needs run (a function) and gate ('seen' or 'historic')`);
 			if (def.hudState !== undefined && typeof def.hudState !== 'function') errors.push(`${where}: hudState is not a function`);
+			if (def.trigger !== undefined) {
+				const tr = def.trigger;
+				if (!tr || typeof tr !== 'object') errors.push(`${where}: trigger is not an object`);
+				else {
+					for (const key of Object.keys(tr))
+						if (!['on', 'check', 'key', 'act', 'push'].includes(key)) errors.push(`${where}: trigger.${key} is not a trigger key`);
+					if (tr.on !== undefined && tr.on !== 'click' && tr.on !== 'grab') errors.push(`${where}: trigger.on "${tr.on}" is not click or grab`);
+					if (tr.key !== undefined && tr.key !== 'keyboard' && tr.key !== 'gamepad') errors.push(`${where}: trigger.key "${tr.key}" is not keyboard or gamepad`);
+					if (tr.act !== undefined && typeof tr.act !== 'function') errors.push(`${where}: trigger.act is not a function`);
+					if (tr.push !== undefined && typeof tr.push !== 'function') errors.push(`${where}: trigger.push is not a function`);
+					if ((tr.on || tr.key) && def.sockets?.out !== 'event') errors.push(`${where}: only an event source has trigger.on / key`);
+				}
+			}
+			if (def.drive !== undefined && typeof def.drive !== 'function') errors.push(`${where}: drive is not a function`);
 			if (def.aliases !== undefined && !Array.isArray(def.aliases)) errors.push(`${where}: aliases is not an array`);
 			else
 				for (const alias of def.aliases ?? []) {

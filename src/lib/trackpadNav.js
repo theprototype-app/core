@@ -6,7 +6,10 @@
 //   the canvas OrbitControls still dollies the camera as before, over UI it is
 //   swallowed; an accessibility toggle gives browser zoom back
 // - mobile: browser pinch-zoom is suppressed on the UI chrome (body touch-action
-//   + iOS gesturestart); the viewport canvas keeps its own touch gestures
+//   + iOS gesturestart + a locked viewport meta); the viewport canvas keeps its own
+//   touch gestures
+// - a page that is zoomed ANYWAY releases every guard (so a pinch can undo it) and
+//   shows a "Reset zoom" button: before this there was no way back on a phone
 // Store-only module — reads scene refs lazily inside the handlers, so it can be
 // started from App.svelte before the scene exists. LOCAL prefs, nothing replicates.
 import { get, writable } from 'svelte/store';
@@ -273,7 +276,8 @@ function onWheel(e) {
 	if (e.ctrlKey) {
 		// pinch / ctrl+wheel: the PAGE must never zoom. Over the canvas the event
 		// reaches OrbitControls (which dollies) UNLESS pinch zoom is disabled.
-		if (!get(allowBrowserZoom)) e.preventDefault();
+		// over the canvas always (it is the camera's pinch); over UI only while unzoomed
+		if (overCanvas ? !get(allowBrowserZoom) : guardPageZoom()) e.preventDefault();
 		if (overCanvas && !get(pinchZoomEnabled)) e.stopPropagation();
 		if (overCanvas) {
 			logWheel({ ...sampleOf(e, now, 'wheel', 'ctrl: pinch/zoom'), kind: 'pinch' });
@@ -338,7 +342,7 @@ function onWheel(e) {
 /** iOS Safari fires proprietary gesture events for pinch — the only reliable
  *  way to stop page zoom there. @param {Event} e */
 function onGestureStart(e) {
-	if (!get(allowBrowserZoom)) e.preventDefault();
+	if (guardPageZoom()) e.preventDefault();
 	gestureScale = 1;
 }
 
@@ -367,7 +371,7 @@ function dollyBy(factor) {
 
 /** @param {Event} e */
 function onGestureChange(e) {
-	if (!get(allowBrowserZoom)) e.preventDefault();
+	if (guardPageZoom()) e.preventDefault();
 	const scale = Number(/** @type {any} */ (e).scale);
 	if (!Number.isFinite(scale) || scale <= 0) return;
 	const canvas = get(globalRenderer)?.domElement;
@@ -376,6 +380,92 @@ function onGestureChange(e) {
 	gestureScale = scale;
 	if (!overCanvas || document.pointerLockElement || !get(pinchZoomEnabled)) return;
 	dollyBy(ratio);
+}
+
+// ---- the page itself being zoomed -----------------------------------------------
+
+/** visualViewport.scale past this counts as zoomed (rounding sits a hair over 1) */
+const ZOOMED_SCALE = 1.02;
+let pageZoomed = false;
+/** @type {HTMLButtonElement | null} */
+let resetButton = null;
+
+/** Refuse the browser's page zoom now? Not when the person allowed it, and not while the
+ *  page is already zoomed: the same guard would then hold them there. */
+function guardPageZoom() {
+	return !get(allowBrowserZoom) && !pageZoomed;
+}
+
+/** The viewport meta at `scale`, with that as the most a pinch may reach (null: no limit).
+ *  iOS ignores the limit. @param {number} scale @param {number | null} max */
+function writeViewportMeta(scale, max) {
+	const meta = document.querySelector('meta[name="viewport"]');
+	if (!meta) return;
+	const base = (meta.getAttribute('content') || '')
+		.replace(/,\s*(maximum-scale|user-scalable)=[^,]*/g, '')
+		.replace(/initial-scale=[^,]*/, 'initial-scale=' + scale);
+	meta.setAttribute('content', max === null ? base : `${base}, maximum-scale=${max}, user-scalable=no`);
+}
+
+/** @param {boolean} locked the meta's "no zooming", on or off */
+function setViewportLock(locked) {
+	writeViewportMeta(1, locked ? 1 : null);
+}
+
+function applyZoomGuards() {
+	const guard = guardPageZoom();
+	// pan-x pan-y lets panels scroll but removes the browser's pinch-zoom and
+	// double-tap-zoom on the chrome; the canvas manages its own touch-action
+	document.documentElement.style.touchAction = guard ? 'pan-x pan-y' : '';
+	document.body.style.touchAction = guard ? 'pan-x pan-y' : '';
+	setViewportLock(guard);
+}
+
+/** Put the button in the part of the page that is on screen, at its normal size. */
+function placeResetButton() {
+	const vv = window.visualViewport;
+	if (!resetButton || !vv) return;
+	resetButton.style.left = vv.offsetLeft + vv.width / 2 + 'px';
+	resetButton.style.top = vv.offsetTop + 72 / vv.scale + 'px';
+	resetButton.style.transform = `translateX(-50%) scale(${1 / vv.scale})`;
+}
+
+/** Ask the browser for scale 1 through the viewport meta; where it does not listen
+ *  (a desktop, a forced-zoom setting) say how to get back by hand. A new initial-scale is
+ *  what makes Chromium rescale: a maximum-scale of 1 alone leaves a zoomed page zoomed. */
+function resetPageZoom() {
+	writeViewportMeta(1.001, 1.001);
+	setTimeout(() => {
+		onViewportChange();
+		applyZoomGuards(); // puts initial-scale back to 1
+		if (!pageZoomed) return;
+		if (resetButton) resetButton.textContent = 'Pinch out on a menu to zoom back';
+	}, 600);
+}
+
+function onViewportChange() {
+	const zoomed = (window.visualViewport?.scale ?? 1) > ZOOMED_SCALE;
+	if (zoomed !== pageZoomed) {
+		pageZoomed = zoomed;
+		applyZoomGuards();
+	}
+	const offer = zoomed && !get(allowBrowserZoom);
+	if (offer && !resetButton) {
+		resetButton = document.createElement('button');
+		resetButton.id = 'reset-page-zoom';
+		resetButton.type = 'button';
+		resetButton.textContent = 'Reset zoom';
+		resetButton.style.cssText =
+			'position:fixed;z-index:calc(var(--z-toast, 1200) + 1);transform-origin:top center;white-space:nowrap;' +
+			'min-height:44px;padding:0 18px;border-radius:22px;border:1px solid #60a5fa;' +
+			'background:#1d4ed8;color:#fff;font:600 16px system-ui,sans-serif;touch-action:manipulation';
+		resetButton.addEventListener('click', resetPageZoom);
+		document.body.appendChild(resetButton);
+	} else if (!offer && resetButton) {
+		resetButton.remove();
+		resetButton = null;
+	}
+	placeResetButton();
 }
 
 let installed = false;
@@ -387,9 +477,10 @@ export function startTrackpadNav() {
 	window.addEventListener('wheel', onWheel, { passive: false, capture: true });
 	document.addEventListener('gesturestart', onGestureStart, { passive: false });
 	document.addEventListener('gesturechange', onGestureChange, { passive: false });
-	allowBrowserZoom.subscribe((allow) => {
-		// pan-x pan-y lets panels scroll but removes the browser's pinch-zoom and
-		// double-tap-zoom on the chrome; the canvas manages its own touch-action
-		document.body.style.touchAction = allow ? '' : 'pan-x pan-y';
+	window.visualViewport?.addEventListener('resize', onViewportChange);
+	window.visualViewport?.addEventListener('scroll', onViewportChange);
+	allowBrowserZoom.subscribe(() => {
+		applyZoomGuards();
+		onViewportChange();
 	});
 }

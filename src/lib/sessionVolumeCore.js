@@ -368,3 +368,21 @@ export function safeFolderTree(rows) {
 		return f;
 	});
 }
+
+/** the counts a save answer carries over the wire */
+export const SAVE_FACTS = /** @type {const} */ (['objectCount', 'bytes']);
+
+/**
+ * The counts in a host's save answer, as whole numbers in range (a peer wrote them). Pure.
+ * @param {any} data @returns {{objectCount?: number, bytes?: number, warning?: string}}
+ */
+export function saveAckFacts(data) {
+	/** @type {any} */
+	const out = {};
+	for (const k of SAVE_FACTS) {
+		const n = data?.[k];
+		if (typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= Number.MAX_SAFE_INTEGER) out[k] = Math.floor(n);
+	}
+	if (typeof data?.warning === 'string' && data.warning) out.warning = data.warning.slice(0, 300);
+	return out;
+}

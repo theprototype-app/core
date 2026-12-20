@@ -43,6 +43,10 @@ const ANIM = process.argv.includes('--anim');
 // Set Variable, Set Game State, HUD Set, HUD Rows, HUD Screen and Show / Hide Element from its click, HUD Text from its
 // Counter and HUD Bar from its Map Range (published at the HUD's 10 Hz)
 const GAME = process.argv.includes('--game');
+// --part-a: each chain also carries the Triggers / Input / Character halves (NODE-01 part A): Move Speed, Camera
+// Follow (stop) and Possess Object (release) take their `trigger.act` turn on its click, a Random rerolled by the click
+// feeds its Math, a Slider and a Color Picker drive its box (`drive`), and an unpressed Key Press sits in the graph
+const PART_A = process.argv.includes('--part-a');
 
 (async () => {
 	const browser = await chromium.launch({ args: ['--ignore-gpu-blocklist', '--enable-gpu', '--use-angle=default'] });
@@ -56,7 +60,7 @@ const GAME = process.argv.includes('--game');
 	await page.goto(URL, { waitUntil: 'domcontentloaded', timeout: 120000 });
 	await page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.flowRuntime && !!window.__tp.test.v1.moduleSDK, null, { timeout: 120000 });
 	await page.waitForTimeout(3000);
-	const info = await page.evaluate(async ({ chains, effects, music, anim, game }) => {
+	const info = await page.evaluate(async ({ chains, effects, music, anim, game, partA }) => {
 		const s = window.__tp?.test.v1;
 		const boxes = [];
 		for (let i = 0; i < chains; i++) {
@@ -154,13 +158,29 @@ const GAME = process.argv.includes('--game');
 				E('nt' + i, 'o' + i);
 				E('dp' + i, 'o' + i);
 			}
+			if (partA) {
+				N('ms' + i, 'movespeed', { value: 0.1 });
+				N('cf' + i, 'camerafollow');
+				N('po' + i, 'possessnode');
+				N('ra' + i, 'random', { min: 0, max: 1 });
+				N('sl' + i, 'slider', { value: 20 });
+				N('cp' + i, 'colorpicker', { color: '#336699' });
+				N('kp' + i, 'keypress', { code: 'KeyJ' });
+				E('c' + i, 'ms' + i, 'set');
+				E('c' + i, 'cf' + i, 'stop');
+				E('c' + i, 'po' + i, 'release');
+				E('c' + i, 'ra' + i, 'reroll');
+				E('ra' + i, 'x' + i, 'b');
+				E('sl' + i, 'o' + i);
+				E('cp' + i, 'o' + i);
+			}
 		}
 		s.flowGraphs.update((g) => ({ ...g, scene: { nodes, edges } }));
 		s.flowNodes.set(nodes);
 		s.flowEdges.set(edges);
 		s.isLocked.set(true); // Play: the debugger only arms there
-		return { nodes: nodes.length, edges: edges.length, boxes: boxes.length, debugger: !!s.flowDebug, effects, music, anim, game };
-	}, { chains: CHAINS, effects: EFFECTS, music: MUSIC, anim: ANIM, game: GAME });
+		return { nodes: nodes.length, edges: edges.length, boxes: boxes.length, debugger: !!s.flowDebug, effects, music, anim, game, partA };
+	}, { chains: CHAINS, effects: EFFECTS, music: MUSIC, anim: ANIM, game: GAME, partA: PART_A });
 	await page.waitForTimeout(1500);
 	console.log(`${LABEL}: graph ${info.nodes} nodes / ${info.edges} edges on ${info.boxes} boxes; debugger ${info.debugger ? 'present' : 'absent'}`);
 

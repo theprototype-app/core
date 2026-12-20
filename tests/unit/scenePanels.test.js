@@ -9,7 +9,9 @@ import {
 	parseTppanel,
 	STARTER_PANEL,
 	SCENE_PANELS_MAX,
-	RUN_EDITS_MAX
+	RUN_EDITS_MAX,
+	RUN_REMOVES_MAX,
+	scenePanelHash
 } from '../../src/lib/agentPanelCore.js';
 
 // 67 S1/S2: scene panels = the agent panel spec + a script run in the sandbox guest
@@ -80,7 +82,7 @@ describe('run edits check', () => {
 		expect(checkRunEdits([{ op: 'publish' }]).ok).toBe(false);
 		expect(checkRunEdits([{ op: 'move', ref: 'a', position: [1, 'x', 2] }]).ok).toBe(false);
 		expect(checkRunEdits([{ op: 'copy', ref: 'a', name: '<img src=x>' }]).ok).toBe(false);
-		expect(checkRunEdits(Array.from({ length: RUN_EDITS_MAX + 1 }, () => ({ op: 'remove', ref: 'a' }))).ok).toBe(false);
+		expect(checkRunEdits(Array.from({ length: RUN_EDITS_MAX + 1 }, () => ({ op: 'move', ref: 'a' }))).ok).toBe(false);
 	});
 });
 
@@ -125,5 +127,29 @@ describe('panel script in the guest', () => {
 		const vals = { count: 1 };
 		runPanelScriptInGuest('values.count = 99', {}, vals, 1, reads, 10);
 		expect(vals.count).toBe(1);
+	});
+});
+
+describe('S5 look-alikes and trust hash', () => {
+	const withTitle = (title, label = 'Go') => normalizeScenePanel({ id: 'p', spec: { title, controls: [{ type: 'button', id: 'b', label }] } });
+	it('refuses reserved titles and buttons, also spelt with look-alike letters or spaces', () => {
+		for (const t of ['Publish', 'Sign in', 'SETTINGS', 'Аllow', 'P\u200Bublish', 's e t t i n g s', 'Claude', 'Update required'])
+			expect(withTitle(t).ok, t).toBe(false);
+		expect(withTitle('Tree tool', 'Publish now').ok).toBe(false);
+		for (const t of ['Tree tool', 'Lighting rig', 'Wave spawner']) expect(withTitle(t).ok, t).toBe(true);
+	});
+
+	it('the hash changes with one character of the script or the layout', () => {
+		const a = normalizeScenePanel({ id: 'p1', ...STARTER_PANEL });
+		if (!a.ok) throw new Error(a.error);
+		const h = scenePanelHash(a.panel);
+		expect(scenePanelHash({ ...a.panel, id: 'other', values: { count: 3 } })).toBe(h);
+		expect(scenePanelHash({ ...a.panel, script: a.panel.script + ' ' })).not.toBe(h);
+		expect(scenePanelHash({ ...a.panel, spec: { ...a.panel.spec, title: 'My tool!' } })).not.toBe(h);
+	});
+
+	it('a run removes at most the delete cap', () => {
+		expect(checkRunEdits(Array.from({ length: RUN_REMOVES_MAX + 1 }, () => ({ op: 'remove', ref: 'a' }))).ok).toBe(false);
+		expect(checkRunEdits(Array.from({ length: RUN_REMOVES_MAX }, () => ({ op: 'remove', ref: 'a' }))).ok).toBe(true);
 	});
 });

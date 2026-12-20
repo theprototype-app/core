@@ -8,7 +8,8 @@
 import { writable, get } from 'svelte/store';
 import { sessionNow } from './sessionClock';
 import { peers, showToast } from '../stores/appStore';
-import { normalizeScenePanels, SPEC_VERSION } from './agentPanelCore.js';
+import { normalizeScenePanels, SPEC_VERSION, scenePanelHash } from './agentPanelCore.js';
+import { safeStorage } from './safeStorage';
 
 /** @type {import('svelte/store').Writable<{list: any[], changedAt: number}>} */
 export const scenePanels = writable({ list: [], changedAt: 0 });
@@ -81,3 +82,40 @@ export function scenePanelsRestore(payload, replicate = false) {
 
 /** a scene panel by id @param {string} id */
 export const scenePanelById = (id) => get(scenePanels).list.find((p) => p.id === id) ?? null;
+
+// ---- S5 (R1): WHICH PANELS ARE MINE, on this device only -----------------------------------------------------
+// A panel's script runs only when the hash of its layout + script is in this device's list. It gets there when
+// this person made or edited it here, their own AI made it here, or they pressed Allow. Never synced, never in
+// the scene or the wire: a host cannot allow for a joiner and nothing in a file can mark itself trusted. Any
+// change made elsewhere is a new hash, so the panel is held again.
+const MINE_KEY = 'scenePanelsMine';
+const MINE_CAP = 200;
+function readMine() {
+	try {
+		const v = JSON.parse(safeStorage.getItem(MINE_KEY) ?? '[]');
+		return Array.isArray(v) ? v.filter((h) => typeof h === 'string').slice(-MINE_CAP) : [];
+	} catch {
+		return [];
+	}
+}
+/** the hashes this device trusts @type {import('svelte/store').Writable<string[]>} */
+export const scenePanelsMine = writable(readMine());
+/** @param {string[]} list */
+function writeMine(list) {
+	const next = list.slice(-MINE_CAP);
+	scenePanelsMine.set(next);
+	safeStorage.setItem(MINE_KEY, JSON.stringify(next));
+}
+/** this person made it here, their AI made it here, or they pressed Allow @param {any} panel */
+export function markScenePanelMine(panel) {
+	const h = scenePanelHash(panel);
+	writeMine([...get(scenePanelsMine).filter((x) => x !== h), h]);
+}
+/** may this panel's script run on this device? @param {any} panel @param {string[]} [mine] */
+export function isScenePanelMine(panel, mine = get(scenePanelsMine)) {
+	return !!panel && mine.includes(scenePanelHash(panel));
+}
+/** Revoke (one hash, or all with no argument) @param {string} [hash] */
+export function forgetScenePanelsMine(hash) {
+	writeMine(hash ? get(scenePanelsMine).filter((x) => x !== hash) : []);
+}

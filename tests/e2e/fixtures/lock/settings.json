@@ -18291,7 +18291,7 @@
 					{
 						"kind": "number",
 						"id": "vr-set-faceCap",
-						"default": "2500"
+						"default": "5000"
 					}
 				]
 			},
@@ -18301,7 +18301,7 @@
 					{
 						"kind": "number",
 						"id": "vr-set-vertexCap",
-						"default": "800"
+						"default": "1600"
 					}
 				]
 			},

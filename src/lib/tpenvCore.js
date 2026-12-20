@@ -68,7 +68,7 @@ const LIGHT = { id: STR, kind: STR, color: COLOR, groundColor: COLOR, intensity:
 const LIGHT_KINDS = ['hemisphere', 'directional', 'point', 'spot', 'ambient'];
 /** top-level payload keys besides the SHAPES ones */
 /** @type {Record<string, string>} */
-const TOP = { label: STR, basedOn: STR, background: COLOR, exposure: NUM, pro: BOOL, preset: STR };
+const TOP = { label: STR, basedOn: STR, background: COLOR, exposure: NUM, pro: BOOL, preset: STR, stars: BOOL };
 
 /** a colour: hex (#rgb .. #rrggbbaa) or a CSS name / rgb() in a short string @param {unknown} v */
 function colorOf(v) {

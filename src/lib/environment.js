@@ -1,4 +1,4 @@
-import { basedOnOf } from './envPresetCore.js'; // 78-int PL16
+import { basedOnOf, skyStarsOf, starField } from './envPresetCore.js'; // 78-int PL16
 import { setPlayLookHandler } from './playLookHook.js';
 import { sanitizeLooks, sanitizePayload, lookNameOf, stateFromLook, resolveLook, blendPayload, blendSecondsOf, MAX_LOOKS } from './tpenvCore.js'; // tpenv-v1
 import * as THREE from 'three';
@@ -128,6 +128,17 @@ export const ENVIRONMENT_PRESETS = {
 		sun: { color: '#a9c0ff', intensity: 0.45, position: [-7.2, 13.6, -4.8] },
 		exposure: 1,
 		hdri: { src: 'bundled:starlight' }
+	},
+	// gaps-look-perf: stars all around and nothing else (no ground, no landscape): open walls of a ship or a
+	// station show space. `stars` is additive like `gradient`: an older peer draws the plain dark colour.
+	space: {
+		label: 'Space',
+		background: '#03040a',
+		stars: true,
+		fog: null,
+		hemi: { sky: '#3a4668', ground: '#10131f', intensity: 0.45 },
+		sun: { color: '#f4f7ff', intensity: 1.1, position: [9, 8, 6] },
+		exposure: 1
 	},
 	photostudio: {
 		label: 'Photo studio',
@@ -297,6 +308,67 @@ export function skyGroundOf(preset) {
 	const g = preset?.ground;
 	if (!g || typeof g.color !== 'string') return null;
 	return { color: g.color, roughness: Number.isFinite(g.roughness) ? g.roughness : 1 };
+}
+
+export { skyStarsOf, starField };
+
+/** the star map's width (an equirectangular picture: 2:1) */
+const STAR_MAP_WIDTH = 2048;
+
+/** @type {{key: string, texture: THREE.CanvasTexture, ctx: CanvasRenderingContext2D, layer: HTMLCanvasElement} | null}
+ * the one star map: the stars are drawn once on a clear layer, and a new background colour (every step of a blend
+ * between two looks) only repaints this same picture: no new canvas, no new texture */
+let starsCache = null;
+
+/** The stars alone, on a clear canvas. @param {number} w @param {number} h */
+function starLayer(w, h) {
+	const layer = document.createElement('canvas');
+	layer.width = w;
+	layer.height = h;
+	const ctx = layer.getContext('2d');
+	if (!ctx) return null;
+	for (const star of starField()) {
+		// a row near a pole covers little sky: widen the dot there so it still reads round
+		const stretch = Math.min(12, 1 / Math.max(0.08, Math.sin(star.v * Math.PI)));
+		const warm = star.tint > 0.85;
+		const cool = star.tint < 0.25;
+		ctx.fillStyle = `rgba(${warm ? 255 : cool ? 205 : 245}, ${warm ? 232 : cool ? 222 : 245}, ${warm ? 205 : 255}, ${star.light.toFixed(3)})`;
+		ctx.beginPath();
+		ctx.ellipse(star.u * w, star.v * h, star.size * stretch, star.size, 0, 0, Math.PI * 2);
+		ctx.fill();
+	}
+	return layer;
+}
+
+/** Stars on the background colour as a sky that stays put when the camera turns. @param {string} background */
+function starsTexture(background) {
+	if (starsCache?.key === background) return starsCache.texture;
+	if (typeof document === 'undefined') return null;
+	if (!starsCache) {
+		const canvas = document.createElement('canvas');
+		const w = (canvas.width = STAR_MAP_WIDTH);
+		const h = (canvas.height = STAR_MAP_WIDTH / 2);
+		const ctx = canvas.getContext('2d');
+		const layer = ctx && starLayer(w, h);
+		if (!ctx || !layer) return null;
+		const texture = new THREE.CanvasTexture(canvas);
+		texture.colorSpace = THREE.SRGBColorSpace;
+		texture.mapping = THREE.EquirectangularReflectionMapping;
+		starsCache = { key: '', texture, ctx, layer };
+	}
+	const { ctx, layer, texture } = starsCache;
+	ctx.fillStyle = background;
+	ctx.fillRect(0, 0, layer.width, layer.height);
+	ctx.drawImage(layer, 0, 0);
+	texture.needsUpdate = true;
+	starsCache.key = background;
+	return texture;
+}
+
+/** Leaving a starry look frees the star map (it is drawn again when a starry look comes back). */
+function dropStarsTexture() {
+	starsCache?.texture.dispose();
+	starsCache = null;
 }
 
 /** @type {{key: string, texture: THREE.CanvasTexture} | null} one cached gradient texture */
@@ -590,7 +662,9 @@ export function applyEnvironment() {
 		// 30 author-kit: a gradient sky when the payload carries one, else the flat colour
 		const gradient = skyGradientOf(preset);
 		if (!(hdri.ready && hdri.background)) {
-			const sky = (gradient && gradientTexture(gradient)) || new THREE.Color(preset.background);
+			const starry = skyStarsOf(preset);
+			if (!starry) dropStarsTexture();
+			const sky = (starry && starsTexture(preset.background)) || (gradient && gradientTexture(gradient)) || new THREE.Color(preset.background);
 			// fix-film: over a camera feed three clears a COLOUR background to transparent, so the
 			// scene's sky would vanish — a 1x1 texture of that colour is drawn as an opaque backdrop
 			scene.background = get(skyOverRoom) && sky instanceof THREE.Color ? solidBackdrop(sky) : sky;

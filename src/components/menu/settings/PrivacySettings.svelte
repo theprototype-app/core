@@ -21,7 +21,7 @@
 	import Button from '../../ui/Button.svelte';
 	// 67 S5 C3: the scene panels this person allowed to run on this device (hashes; titles when the panel is in this scene)
 	import { scenePanels, scenePanelsMine, allowedScenePanelHashes, forgetScenePanelsMine } from '$lib/scenePanels.js';
-	import { scenePanelHash } from '$lib/agentPanelCore.js';
+	import { scenePanelHash } from '$lib/scenePanelHash.js';
 
 	// 71 TR4: the cloud plugin puts its relay credential on the Peer by itself, with no event to
 	// listen to, so the status line reads the live config once a second while this is open

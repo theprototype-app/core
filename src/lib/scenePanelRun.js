@@ -33,6 +33,10 @@ import {
 	SCENE_PANELS_MAX
 } from './agentPanelCore.js';
 import { runPanelScriptInGuest, panelSandboxReady } from './sandbox/panels.js';
+import * as panelCore from './agentPanelCore.js';
+import { registerScenePanelCore } from './scenePanels.js';
+
+registerScenePanelCore(panelCore); // the boot store normalizes synchronously from here on
 
 registerHistoryKind('scenepanels', (/** @type {any} */ _entry, /** @type {any} */ state) => {
 	setScenePanels(Array.isArray(state) ? state : []);

@@ -671,7 +671,7 @@ export const STARTER_PANEL = Object.freeze({
 
 // S5 (R6): titles and button labels a scene panel may not wear. A courtesy list (the chrome the spec cannot
 // touch is the defence); compared after case folding, whitespace collapse and look-alike letters folded.
-// PLACEHOLDER refusal words (owner words G pending).
+// Refusal words G (owner 20 Dec).
 export const REFUSE_RESERVED = 'That title is reserved for the app';
 const RESERVED = ['publish', 'sign in', 'signin', 'log in', 'login', 'allow', 'permission', 'permissions', 'update', 'settings', 'payment', 'pay', 'checkout', 'theprototype', 'the prototype', 'claude', 'chatgpt', 'openai', 'anthropic', 'gemini'];
 const CONFUSABLE = /** @type {Record<string, string>} */ ({ 'а': 'a', 'е': 'e', 'о': 'o', 'р': 'p', 'с': 'c', 'у': 'y', 'х': 'x', 'і': 'i', 'ӏ': 'l', 'ո': 'n', '0': 'o', '1': 'l', '3': 'e', '5': 's', '|': 'l' });
@@ -696,20 +696,8 @@ export function reservedWordIn(spec) {
 	return null;
 }
 
-/** S5 (R1): the hash trust is keyed on: the normalized layout + the script (cyrb53, sync) @param {{spec: any, script: string, [k: string]: any}} p */
-export function scenePanelHash(p) {
-	const str = JSON.stringify(p?.spec ?? null) + '\u0000' + String(p?.script ?? '');
-	let h1 = 0xdeadbeef;
-	let h2 = 0x41c6ce57;
-	for (let i = 0; i < str.length; i++) {
-		const ch = str.charCodeAt(i);
-		h1 = Math.imul(h1 ^ ch, 2654435761);
-		h2 = Math.imul(h2 ^ ch, 1597334677);
-	}
-	h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-	h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-	return 'sp' + (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
-}
+// S5 (R1): the trust hash lives in a tiny leaf so the boot store can use it without this module
+export { scenePanelHash } from './scenePanelHash.js';
 
 /** what one script run may ask the host to do, at most */
 export const RUN_EDITS_MAX = 200;

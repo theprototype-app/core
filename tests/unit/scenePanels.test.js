@@ -178,3 +178,26 @@ describe('S5 R1 trust list on this device: made here vs allowed', () => {
 		expect(m.isScenePanelMade(r1.panel)).toBe(true);
 	});
 });
+
+describe('S2 boot store without the spec core', () => {
+	it('restore and room messages normalize in arrival order; a save in the gap keeps the loaded list', async () => {
+		const m = await import('../../src/lib/scenePanels.js');
+		// in the app the panel layer's chunk registers the core (it loads through agentPanels.js); a unit has no Svelte
+		m.registerScenePanelCore(await import('../../src/lib/agentPanelCore.js'));
+		const good = { id: 'k1', ...STARTER_PANEL };
+		const bad = { id: 'k2', spec: { title: 'Sign in', controls: [{ type: 'button', id: 'b', label: 'Go' }] }, script: '' };
+		const done = m.scenePanelsRestore([good, bad]);
+		expect(m.scenePanelsSnapshot()?.length).toBe(2); // pending: the raw list, not an empty one
+		await done;
+		let state = { list: /** @type {any[]} */ ([]), changedAt: 0 };
+		m.scenePanels.subscribe((v) => (state = v))();
+		expect(state.list.map((p) => p.id)).toEqual(['k1']); // the reserved title is refused, not repaired
+		await m.applyRemoteScenePanels({ list: [{ ...good, script: '// changed' }], changedAt: state.changedAt + 10 }, 'Sam');
+		m.scenePanels.subscribe((v) => (state = v))();
+		expect(state.list[0].script).toBe('// changed');
+		// an older message never wins
+		await m.applyRemoteScenePanels({ list: [], changedAt: 1 }, 'Old');
+		m.scenePanels.subscribe((v) => (state = v))();
+		expect(state.list.length).toBe(1);
+	});
+});

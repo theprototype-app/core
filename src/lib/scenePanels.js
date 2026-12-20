@@ -8,7 +8,30 @@
 import { writable, get } from 'svelte/store';
 import { sessionNow } from './sessionClock';
 import { peers, showToast } from '../stores/appStore';
-import { normalizeScenePanels, SPEC_VERSION, scenePanelHash } from './agentPanelCore.js';
+import { scenePanelHash } from './scenePanelHash.js';
+
+// THE SPEC CORE IS NOT IN THE BOOT: agentPanelCore.js (the normalizer) is ~25 KB the play page must not carry.
+// A scene load or a room message with panels loads it first (in order: one queue); the panel window's chunk
+// registers it at once, so the editing half (setScenePanels) is synchronous.
+/** @type {null | {normalizeScenePanels: (l: any) => any[], SPEC_VERSION: number}} */
+let core = null;
+/** the panel chunk has the core statically @param {any} c */
+export function registerScenePanelCore(c) {
+	core = c;
+}
+// through the panel layer's existing lazy entry (its chunk registers the core as it loads): a new import()
+// target would be a build file of its own
+const loadCore = async () => {
+	if (!core) await import('./agentPanels.js');
+	if (!core) throw new Error('scene panel core did not register');
+	return core;
+};
+/** received / restored lists apply in arrival order @type {Promise<any>} */
+let queue = Promise.resolve();
+/** a list being normalized right now (a save in that gap keeps it, not the empty one) @type {any[] | null} */
+let pending = null;
+/** @param {() => any} fn */
+const inOrder = (fn) => (queue = queue.then(fn, fn));
 import { safeStorage } from './safeStorage';
 
 /** @type {import('svelte/store').Writable<{list: any[], changedAt: number}>} */
@@ -37,7 +60,8 @@ function pruneOpen(list) {
  * @param {any[]} list @param {{silent?: boolean}} [opts]
  */
 export function setScenePanels(list, opts = {}) {
-	const state = { list: normalizeScenePanels(list), changedAt: stamp() };
+	if (!core) throw new Error('scene panel core not loaded');
+	const state = { list: core.normalizeScenePanels(list), changedAt: stamp() };
 	scenePanels.set(state);
 	pruneOpen(state.list);
 	if (opts.silent) return;
@@ -49,11 +73,19 @@ export function setScenePanels(list, opts = {}) {
 /** the wire: newest list wins (the sender's role was gated before this) @param {any} data @param {string} [by] the sender's name */
 export function applyRemoteScenePanels(data, by = '') {
 	const at = Number(data?.changedAt) || 0;
-	if (at <= get(scenePanels).changedAt) return;
-	const list = normalizeScenePanels(data.list);
-	scenePanels.set({ list, changedAt: at });
-	scenePanelsChangedBy.set(String(by).slice(0, 60));
-	pruneOpen(list);
+	const raw = Array.isArray(data?.list) ? data.list : [];
+	if (!raw.length && !get(scenePanels).list.length) {
+		if (at > get(scenePanels).changedAt) scenePanels.set({ list: [], changedAt: at });
+		return queue;
+	}
+	return inOrder(async () => {
+		const c = await loadCore();
+		if (at <= get(scenePanels).changedAt) return;
+		const list = c.normalizeScenePanels(raw);
+		scenePanels.set({ list, changedAt: at });
+		scenePanelsChangedBy.set(String(by).slice(0, 60));
+		pruneOpen(list);
+	});
 }
 
 /** who sent the newest list from the room (a display name; '' = this device or unknown), for the "changed by" line */
@@ -66,7 +98,7 @@ export function scenePanelsState() {
 
 /** SAVE data: null when the scene has no panels (the field is then absent) */
 export function scenePanelsSnapshot() {
-	const list = get(scenePanels).list;
+	const list = pending ?? get(scenePanels).list;
 	return list.length ? list.map((p) => ({ ...p })) : null;
 }
 
@@ -78,10 +110,18 @@ export function scenePanelsSnapshot() {
 export function scenePanelsRestore(payload, replicate = false) {
 	openScenePanels.set([]);
 	const list = Array.isArray(payload) ? payload : [];
-	setScenePanels(list, { silent: !replicate });
-	// the every-release rule: a panel this version cannot read is named, not silently gone
-	if (list.some((p) => Number(p?.spec?.v) > SPEC_VERSION))
-		showToast('A scene panel in this scene was made with a newer version of theprototype.app and is not shown here. Reload to update.');
+	if (!list.length && !get(scenePanels).list.length && !pending) return queue; // the common case: no core needed
+	pending = list;
+	const stamped = stamp(); // a room message newer than this load still wins
+	return inOrder(async () => {
+		const c = await loadCore();
+		if (pending === list) pending = null;
+		if (get(scenePanels).changedAt > stamped) return;
+		setScenePanels(list, { silent: !replicate });
+		// the every-release rule: a panel this version cannot read is named, not silently gone
+		if (list.some((p) => Number(p?.spec?.v) > c.SPEC_VERSION))
+			showToast('A scene panel in this scene was made with a newer version of theprototype.app and is not shown here. Reload to update.');
+	});
 }
 
 /** a scene panel by id @param {string} id */

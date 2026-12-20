@@ -36,14 +36,28 @@ async function gate(page, surface, include) {
 	h.check(bad.length === 0, `${surface}: no serious/critical axe violations (${bad.map((v) => `${v.id}x${v.nodes.length}`).join(', ') || 'none'})`);
 }
 
-/** smallest height of the visible buttons under `sel` @param {any} page @param {string} sel */
+/** every visible button under `sel`: does a press 21 px above, below, left and right of its centre still land on it (a
+ * 44 px target, an enlarged invisible hit area included)? @param {any} page @param {string} sel */
 const minTarget = (page, sel) =>
 	page.evaluate((s) => {
 		const out = [];
 		for (const el of document.querySelectorAll(s)) {
 			const r = el.getBoundingClientRect();
 			if (!r.width || !r.height || getComputedStyle(el).visibility === 'hidden') continue;
-			out.push({ t: (el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 24), h: Math.round(r.height), w: Math.round(r.width) });
+			const cx = r.left + r.width / 2;
+			const cy = r.top + r.height / 2;
+			const pts = [
+				[cx, cy - 21],
+				[cx, cy + 21],
+				[cx - 21, cy],
+				[cx + 21, cy]
+			];
+			const miss = [];
+			for (const [x, y] of pts) {
+				const hit = document.elementFromPoint(Math.min(Math.max(x, 0), innerWidth - 1), Math.min(Math.max(y, 0), innerHeight - 1));
+				if (!hit || !(hit === el || el.contains(hit))) miss.push(hit ? hit.id || hit.className?.toString().slice(0, 30) || hit.tagName : 'none');
+			}
+			out.push({ t: (el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 24), h: Math.round(r.height), w: Math.round(r.width), ok: !miss.length, ...(miss.length ? { miss } : {}) });
 		}
 		return out;
 	}, sel);
@@ -178,20 +192,28 @@ h.run(async () => {
 		await page.waitForTimeout(1200);
 		await ask();
 		const btns = await minTarget(page, '.tp-toast[data-holds] .tp-toast-actions button, .tp-toast[data-holds] .tp-toast-x');
-		h.check(btns.length > 1 && btns.every((b) => b.h >= 44), `5. ${name}: the question toast's buttons are >= 44 px tall (${JSON.stringify(btns)})`);
+		h.check(btns.length > 1 && btns.every((b) => b.ok), `5. ${name}: the question toast's buttons take a 44 px press (${JSON.stringify(btns)})`);
 		const box = await askToast().boundingBox();
 		h.check(!!box && box.x >= 0 && box.x + box.width <= vp.width + 1, `5. ${name}: the question toast fits the screen (${JSON.stringify(box)})`);
 		await answerNo();
 		await page.evaluate(() => window.__tp.test.v1.trustLevel.setGlobalLevel('bypass', 'hour'));
 		await page.waitForTimeout(400);
 		const badge = await minTarget(page, '#ai-bypass-badge');
-		h.check(badge.length === 1 && badge[0].h >= 44, `5. ${name}: the Bypass badge is >= 44 px tall (${JSON.stringify(badge)})`);
+		h.check(badge.length === 1 && badge[0].ok, `5. ${name}: the Bypass badge takes a 44 px press (${JSON.stringify(badge)})`);
 		await page.evaluate(() => window.__tp.test.v1.trustLevel.setGlobalLevel('ask', 'hour'));
 		await page.evaluate(() => window.__tp.test.v1.scenePanels.scenePanelsListOpen.set(true));
 		await page.locator('[data-scene-panels-list]').waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
 		await page.waitForTimeout(400);
-		const lb = await minTarget(page, '[data-scene-panels-list] button');
-		h.check(lb.length > 0 && lb.every((b) => b.h >= 44), `5. ${name}: the Scene panels list's buttons are >= 44 px tall (${JSON.stringify(lb)})`);
+		// the phone sheet's grab bar (ui/SheetGrip, every sheet's) is a drag strip, not this lane's: left out
+		const lb = await minTarget(page, '#scene-panels-list button:not(.tbx-sheet-resize button)');
+		h.check(lb.length > 3 && lb.every((b) => b.ok), `5. ${name}: the Scene panels list's buttons (header included) take a 44 px press (${JSON.stringify(lb)})`);
+		await page.locator('#scene-panels-list .sp-open').first().click();
+		await page.evaluate(() => window.__tp.test.v1.scenePanels.scenePanelsListOpen.set(false));
+		await page.locator('[id^="ap-scene-"]').first().waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
+		await page.waitForTimeout(400);
+		const wb = await minTarget(page, '[id^="ap-scene-"] .toolbox-header button');
+		h.check(wb.length > 0 && wb.every((b) => b.ok), `5. ${name}: a Scene panel window's header buttons take a 44 px press (${JSON.stringify(wb)})`);
+		await page.locator('[id^="ap-scene-"] .sp-close').first().click().catch(() => {});
 		await page.evaluate(() => window.__tp.test.v1.scenePanels.scenePanelsListOpen.set(false));
 		await page.waitForTimeout(300);
 	}

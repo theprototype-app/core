@@ -868,6 +868,8 @@ style="z-index: var(--z-toast-low); pointer-events: none;"
         font-size: 11px; line-height: 1; border-radius: var(--radius-input);
     }
     .tp-toast-x:hover { color: var(--text); background: var(--surface-hover); }
+    /* a11y-250: on touch the 22 px Dismiss answers a 44 px press (the hit area grows into the card's corner, the glyph stays) */
+    @media (pointer: coarse) { .tp-toast-x::before { content: ''; position: absolute; inset: -7px -7px -15px -15px; } }
     /* 37 R25: an Undo offer drains a thin bar along the card's bottom edge for the time it
        stays on offer — the timer lives in undoToast.js, the bar is only the picture of it */
     .tp-toast--undo { overflow: hidden; }

@@ -652,7 +652,7 @@
 	{/if}
 
 	{#if $scenePanelsListOpen}
-		<ToolboxWindow id="scene-panels-list" title="Scene panels" label="Scene panels" key="scenePanelsList" width={300} minW={240} defaultRect={{ left: 16, top: 90 }} onclose={() => scenePanelsListOpen.set(false)}>
+		<ToolboxWindow id="scene-panels-list" title="Scene panels" label="Scene panels" key="scenePanelsList" width={300} minW={240} defaultRect={{ left: 16, top: 90 }} keys="#logo-menu" onclose={() => scenePanelsListOpen.set(false)}>
 			{#snippet actions()}
 				<button class="tbx-hbtn" title="Close" aria-label="Close Scene panels" onclick={() => scenePanelsListOpen.set(false)}><Icon name="x" size={16} aria-hidden="true" /></button>
 			{/snippet}

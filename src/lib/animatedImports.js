@@ -594,24 +594,7 @@ function isUnder(o, root) {
 registerParkHook(() => {
 	/** @type {[any, number[], number[], number[]][]} */
 	const live = [];
-	const states = get(animatedObjects);
-	for (const [uuid, record] of mixers) {
-		if (!record.parts || !record.rest || (!states[uuid]?.playing && !drivers.has(uuid))) continue;
-		/** @type {Set<any>} */
-		const nodes = new Set();
-		for (const pm of record.mixer?._bindings ?? []) if (pm?.binding?.node) nodes.add(pm.binding.node);
-		for (const o of nodes) {
-			const r = record.rest.get(o);
-			if (!r || !o.position) continue;
-			live.push([o, o.position.toArray(), o.quaternion.toArray(), o.scale.toArray()]);
-			o.position.fromArray(r.p);
-			o.quaternion.fromArray(r.q);
-			o.scale.fromArray(r.s);
-			o.updateMatrix?.();
-		}
-	}
-	if (!live.length) return null;
-	return () => {
+	const restore = () => {
 		for (const [o, p, q, sc] of live) {
 			o.position.fromArray(p);
 			o.quaternion.fromArray(q);
@@ -619,6 +602,29 @@ registerParkHook(() => {
 			o.updateMatrix?.();
 		}
 	};
+	const states = get(animatedObjects);
+	// a throw half way gives back what it already moved (the serializer then reads the live pose, as before)
+	try {
+		for (const [uuid, record] of mixers) {
+			if (!record.parts || !record.rest || (!states[uuid]?.playing && !drivers.has(uuid))) continue;
+			/** @type {Set<any>} */
+			const nodes = new Set();
+			for (const pm of record.mixer?._bindings ?? []) if (pm?.binding?.node) nodes.add(pm.binding.node);
+			for (const o of nodes) {
+				const r = record.rest.get(o);
+				if (!r || !o.position) continue;
+				live.push([o, o.position.toArray(), o.quaternion.toArray(), o.scale.toArray()]);
+				o.position.fromArray(r.p);
+				o.quaternion.fromArray(r.q);
+				o.scale.fromArray(r.s);
+				o.updateMatrix?.();
+			}
+		}
+	} catch (error) {
+		restore();
+		throw error;
+	}
+	return live.length ? restore : null;
 });
 
 // A peer's clipRefs / animGraph / transport message can land while its OBJECT is still in this

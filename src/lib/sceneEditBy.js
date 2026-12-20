@@ -52,7 +52,7 @@ let aiBeganAt = 0;
 export function beginAiEdit(label) {
 	aiDepth++;
 	aiLabel = String(label || 'AI');
-	aiBeganAt = Date.now();
+	aiBeganAt = performance.now();
 }
 export function endAiEdit() {
 	aiDepth = Math.max(0, aiDepth - 1);
@@ -72,9 +72,9 @@ export const AI_DRAW_GAP_CALL_MS = 5000;
  * the last few seconds AND this device draws slowly. A fast GPU never sees a gap; a headset and a frame-exact
  * export never ask.
  * @param {number} frameCostMs what the last drawn frame took
- * @param {number} [now] Date.now()
+ * @param {number} [now] performance.now()
  */
-export function aiDrawGapMs(frameCostMs, now = Date.now()) {
+export function aiDrawGapMs(frameCostMs, now = performance.now()) {
 	if (aiDepth <= 0 || !(frameCostMs > AI_SLOW_FRAME_MS)) return 0;
 	if (now - aiBeganAt > AI_DRAW_GAP_CALL_MS) return 0;
 	return Math.min(AI_DRAW_GAP_MAX_MS, 3 * frameCostMs);

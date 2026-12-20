@@ -315,20 +315,18 @@ export { skyStarsOf, starField };
 /** the star map's width (an equirectangular picture: 2:1) */
 const STAR_MAP_WIDTH = 2048;
 
-/** @type {{key: string, texture: THREE.CanvasTexture} | null} one cached star map */
+/** @type {{key: string, texture: THREE.CanvasTexture, ctx: CanvasRenderingContext2D, layer: HTMLCanvasElement} | null}
+ * the one star map: the stars are drawn once on a clear layer, and a new background colour (every step of a blend
+ * between two looks) only repaints this same picture: no new canvas, no new texture */
 let starsCache = null;
 
-/** Stars on the background colour as a sky that stays put when the camera turns. @param {string} background */
-function starsTexture(background) {
-	if (starsCache?.key === background) return starsCache.texture;
-	if (typeof document === 'undefined') return null;
-	const canvas = document.createElement('canvas');
-	const w = (canvas.width = STAR_MAP_WIDTH);
-	const h = (canvas.height = STAR_MAP_WIDTH / 2);
-	const ctx = canvas.getContext('2d');
+/** The stars alone, on a clear canvas. @param {number} w @param {number} h */
+function starLayer(w, h) {
+	const layer = document.createElement('canvas');
+	layer.width = w;
+	layer.height = h;
+	const ctx = layer.getContext('2d');
 	if (!ctx) return null;
-	ctx.fillStyle = background;
-	ctx.fillRect(0, 0, w, h);
 	for (const star of starField()) {
 		// a row near a pole covers little sky: widen the dot there so it still reads round
 		const stretch = Math.min(12, 1 / Math.max(0.08, Math.sin(star.v * Math.PI)));
@@ -339,12 +337,38 @@ function starsTexture(background) {
 		ctx.ellipse(star.u * w, star.v * h, star.size * stretch, star.size, 0, 0, Math.PI * 2);
 		ctx.fill();
 	}
-	const texture = new THREE.CanvasTexture(canvas);
-	texture.colorSpace = THREE.SRGBColorSpace;
-	texture.mapping = THREE.EquirectangularReflectionMapping;
-	starsCache?.texture.dispose();
-	starsCache = { key: background, texture };
+	return layer;
+}
+
+/** Stars on the background colour as a sky that stays put when the camera turns. @param {string} background */
+function starsTexture(background) {
+	if (starsCache?.key === background) return starsCache.texture;
+	if (typeof document === 'undefined') return null;
+	if (!starsCache) {
+		const canvas = document.createElement('canvas');
+		const w = (canvas.width = STAR_MAP_WIDTH);
+		const h = (canvas.height = STAR_MAP_WIDTH / 2);
+		const ctx = canvas.getContext('2d');
+		const layer = ctx && starLayer(w, h);
+		if (!ctx || !layer) return null;
+		const texture = new THREE.CanvasTexture(canvas);
+		texture.colorSpace = THREE.SRGBColorSpace;
+		texture.mapping = THREE.EquirectangularReflectionMapping;
+		starsCache = { key: '', texture, ctx, layer };
+	}
+	const { ctx, layer, texture } = starsCache;
+	ctx.fillStyle = background;
+	ctx.fillRect(0, 0, layer.width, layer.height);
+	ctx.drawImage(layer, 0, 0);
+	texture.needsUpdate = true;
+	starsCache.key = background;
 	return texture;
+}
+
+/** Leaving a starry look frees the star map (it is drawn again when a starry look comes back). */
+function dropStarsTexture() {
+	starsCache?.texture.dispose();
+	starsCache = null;
 }
 
 /** @type {{key: string, texture: THREE.CanvasTexture} | null} one cached gradient texture */
@@ -638,7 +662,9 @@ export function applyEnvironment() {
 		// 30 author-kit: a gradient sky when the payload carries one, else the flat colour
 		const gradient = skyGradientOf(preset);
 		if (!(hdri.ready && hdri.background)) {
-			const sky = (skyStarsOf(preset) && starsTexture(preset.background)) || (gradient && gradientTexture(gradient)) || new THREE.Color(preset.background);
+			const starry = skyStarsOf(preset);
+			if (!starry) dropStarsTexture();
+			const sky = (starry && starsTexture(preset.background)) || (gradient && gradientTexture(gradient)) || new THREE.Color(preset.background);
 			// fix-film: over a camera feed three clears a COLOUR background to transparent, so the
 			// scene's sky would vanish — a 1x1 texture of that colour is drawn as an opaque backdrop
 			scene.background = get(skyOverRoom) && sky instanceof THREE.Color ? solidBackdrop(sky) : sky;

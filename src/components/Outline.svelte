@@ -65,7 +65,7 @@
 	} from 'postprocessing';
 	import { onMount, onDestroy, untrack } from 'svelte';
 	import { renderPaused } from '$lib/overloadGuard';
-	import { aiDrawGapMs } from '$lib/sceneEditBy.js';
+	import { aiDrawGapMs, AI_SLOW_FRAME_MS } from '$lib/sceneEditBy.js';
 	import { qualityOverrides, ingestDrawGap, settleQuality, setContactLive } from '$lib/qualityGovernor';
 	import { liteLook } from '$lib/post/proPresetsCore.js';
 	import { agentRequested } from '$lib/agent/agentMode';
@@ -546,11 +546,17 @@
 	let tickAt = 0;
 	let drewLastTick = false;
 	let drawCostMs = 0;
+	let slowDrawn = 0;
 	let aiDrewAt = 0;
 	useTask(
 		(delta) => {
 			const tickNow = performance.now();
-			if (drewLastTick) drawCostMs = document.visibilityState === 'visible' ? tickNow - tickAt : 0;
+			if (drewLastTick) {
+				const cost = document.visibilityState === 'visible' ? tickNow - tickAt : 0;
+				// one long frame is a hitch (a shader compile, a big paste), not a slow device: two in a row count
+				slowDrawn = cost > AI_SLOW_FRAME_MS ? slowDrawn + 1 : 0;
+				drawCostMs = slowDrawn >= 2 ? cost : 0;
+			}
 			drewLastTick = false;
 			tickAt = tickNow;
 			if (renderIsPaused && !renderer.xr.isPresenting) return;

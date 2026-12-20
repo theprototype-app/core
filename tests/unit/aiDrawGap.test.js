@@ -34,7 +34,7 @@ describe('aiDrawGapMs', () => {
 	});
 	it('a call that still runs after a few seconds waits on something else: every frame draws again', () => {
 		beginAiEdit('Claude');
-		const t = Date.now();
+		const t = performance.now();
 		expect(aiDrawGapMs(300, t + AI_DRAW_GAP_CALL_MS - 100)).toBe(900);
 		expect(aiDrawGapMs(300, t + AI_DRAW_GAP_CALL_MS + 100)).toBe(0);
 		endAiEdit();

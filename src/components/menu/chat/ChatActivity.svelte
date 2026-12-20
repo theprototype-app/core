@@ -7,8 +7,8 @@
 	import Button from '../../ui/Button.svelte';
 	import Icon from '../../ui/Icon.svelte';
 	import { minimalScroll } from '$lib/ui/minimalScroll.js';
-	import { agentChatState, agentTargets, haltAgent, haltAllAgents, canHaltAgents, peerLabel, myPeerId } from '$lib/agentChat';
-	import { runningRequest, samePeer, waitingOnOwner, toolsUnavailable } from '$lib/agentChatCore';
+	import { agentChatState, agentTargets, haltAgent, haltAllAgents, canHaltAgents, peerLabel, myPeerId, stopAgentRequest, canStop } from '$lib/agentChat';
+	import { runningRequest, samePeer, waitingOnOwner, toolsUnavailable, agentTaskRows } from '$lib/agentChatCore';
 	import { toastStore, connectDrawerOpen, connectDrawerTab } from '../../../stores/appStore';
 
 	let { visible = false }: { visible?: boolean } = $props();
@@ -24,7 +24,9 @@
 			const by = stopped ? (samePeer(st.stoppedBy, me ?? '') ? 'you' : peerLabel(st.stoppedBy)) : '';
 			const doing = st.task || (request ? String(request.text ?? '').slice(0, 120) : '');
 			const state = toolsUnavailable(st) ? 'Stalled: tools unavailable' : a.muted ? 'Muted' : stopped ? 'Stopped by ' + by : a.status === 'working' || request ? 'Working' : a.status === 'away' ? 'Away' : 'Listening';
-			return { id: a.id, name: a.name, state, doing, busy: !stopped && (a.status === 'working' || !!request) };
+			// one line per open request (task), each with its own Stop: the agent's other tasks go on
+			const tasks = agentTaskRows($agentChatState, a.id).map((t) => ({ ...t, who: samePeer(t.from, me ?? '') ? 'you' : peerLabel(t.from), may: canStop(t) }));
+			return { id: a.id, name: a.name, state, doing, tasks, busy: !stopped && (a.status === 'working' || !!request) };
 		});
 	});
 	// agent-status-rows: what is held on the person (an open card, a question, a Stop), with a button that goes to it
@@ -137,6 +139,16 @@
 					</div>
 					<Button data-stop={r.id} variant="outline" size="sm" disabled={!may} aria-label={'Stop ' + r.name} onclick={() => haltAgent(r.id)}>Stop</Button>
 				</div>
+				{#if r.tasks.length}
+					<ul class="activity-tasks mt-1 flex flex-col gap-1 border-t border-border pt-1" aria-label={'Tasks of ' + r.name}>
+						{#each r.tasks as t (t.chatId)}
+							<li class="activity-task flex items-center gap-2 pl-6" data-task={t.id} data-task-state={t.state}>
+								<div class="min-w-0 flex-1 truncate text-xs text-muted-foreground"><span class="activity-state">{t.state}</span>, from {t.who}: {t.text}</div>
+								<Button data-stop-task={t.id} variant="ghost" size="sm" disabled={!t.may} aria-label={'Stop this task of ' + r.name + ': ' + t.text.slice(0, 40)} onclick={() => stopAgentRequest(t.chatId)}>Stop task</Button>
+							</li>
+						{/each}
+					</ul>
+				{/if}
 				{#if t?.host}
 					<div class="activity-trust mt-1 flex flex-col gap-1 border-t border-border pt-1" data-tree-skip data-trust={r.id}>
 						<div class="flex items-center gap-2">

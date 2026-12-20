@@ -352,6 +352,31 @@ export function runningRequest(chat) {
 	return null;
 }
 
+/**
+ * Activity tab: the open requests one agent has, one per chat, oldest first, so each can be stopped on its own.
+ * `state` is the word the row shows: Working (a reply is streaming), else Waiting (sent, no word yet).
+ * @param {any} state agentChatState @param {string} agentId
+ * @returns {{chatId: string, id: string, text: string, from: string, state: 'Working'|'Waiting', at: number}[]}
+ */
+export function agentTaskRows(state, agentId) {
+	const rows = [];
+	for (const chat of /** @type {any[]} */ (Object.values(state?.chats ?? {}))) {
+		if (!samePeer(chat?.agent, agentId)) continue;
+		const m = runningRequest(chat);
+		if (!m) continue;
+		const text = [...String(m.text ?? '').replace(/\s+/g, ' ').trim()];
+		rows.push({
+			chatId: String(chat.id),
+			id: String(m.id),
+			text: text.length > 120 ? text.slice(0, 119).join('') + '…' : text.join(''),
+			from: String(m.from ?? ''),
+			state: /** @type {'Working'|'Waiting'} */ (streamingReply(chat, m.id) ? 'Working' : 'Waiting'),
+			at: Number(m.at) || 0
+		});
+	}
+	return rows.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
+}
+
 /** the reply streaming into a request (its partial bubble), or null @param {any} chat @param {string} requestId */
 export const streamingReply = (chat, requestId) =>
 	(chat?.messages ?? []).find((/** @type {any} */ m) => m.kind === 'reply' && m.partial && m.replyTo === requestId) ?? null;

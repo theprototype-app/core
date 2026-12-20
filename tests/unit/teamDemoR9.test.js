@@ -8,6 +8,7 @@ import { TOGETHER3_WORDS as W, setTogether3ForTest, riskyTask } from '../../src/
 import { revokeGrant, setAlways } from '../../src/lib/ai/showGrants.js';
 import { createInbox, screenCall } from '../../src/lib/agent/agentInboxCore.js';
 import { messageContent, APP_NOTE } from '../../tools/agent/src/chat.js';
+import { applyAgentChat, emptyState, agentTaskRows } from '../../src/lib/agentChatCore.js';
 
 const { answerNewestAsk } = await import('../../src/lib/ai/personAsk.js');
 const ST = await import('../../src/lib/ai/showTool.js');
@@ -153,5 +154,30 @@ describe('team demo R9: relayed text is marked on the bridge', () => {
 		expect(APP_NOTE).toMatch(/Your own limits apply/);
 		const plain = JSON.parse(messageContent({ ...msg, sender: { id: 'person-1', name: 'Sam', kind: 'person' }, fromKind: undefined })[0].text);
 		expect(plain.relayed).toBeUndefined();
+	});
+});
+
+describe('team demo R8: the Activity tab lists each open task of an agent', () => {
+	const req = (id, chatId, to, at, text = 'build ' + id) => ({ type: 'agentchat', id, chatId, from: 'host1', to, text, at });
+	it('one row per open request, oldest first; Stop on one leaves the other', () => {
+		let s = emptyState();
+		s = applyAgentChat(s, 'host1', req('r1', 'c1', 'agent1', 1001), 1001);
+		s = applyAgentChat(s, 'host1', req('r2', 'c2', 'agent1', 1002, 'paint   the\nwall'), 1002);
+		s = applyAgentChat(s, 'host1', req('r3', 'c3', 'agent2', 1003), 1003);
+		s = applyAgentChat(s, 'agent1', { type: 'agentchat', id: 'p1', chatId: 'c2', from: 'agent1', to: 'host1', replyTo: 'r2', text: 'on it', partial: true, at: 1004 }, 1004);
+		expect(agentTaskRows(s, 'AGENT1').map((t) => [t.id, t.chatId, t.state, t.text])).toEqual([
+			['r1', 'c1', 'Waiting', 'build r1'],
+			['r2', 'c2', 'Working', 'paint the wall']
+		]);
+		s = applyAgentChat(s, 'host1', { type: 'agentchat', cancel: 'r1', chatId: 'c1', from: 'host1', to: 'agent1' }, 1005);
+		expect(agentTaskRows(s, 'agent1').map((t) => t.id)).toEqual(['r2']);
+		expect(agentTaskRows(s, 'agent2').map((t) => t.id)).toEqual(['r3']); // another agent's task is untouched
+		s = applyAgentChat(s, 'agent1', { type: 'agentchat', id: 'f1', chatId: 'c2', from: 'agent1', to: 'host1', replyTo: 'r2', text: 'done', at: 1006 }, 1006);
+		expect(agentTaskRows(s, 'agent1')).toEqual([]);
+	});
+	it('a long task text is cut to one short line', () => {
+		const s = applyAgentChat(emptyState(), 'host1', req('r1', 'c1', 'agent1', 1, 'x'.repeat(400)), 1);
+		expect([...agentTaskRows(s, 'agent1')[0].text].length).toBe(120);
+		expect(agentTaskRows(null, 'agent1')).toEqual([]);
 	});
 });

@@ -558,6 +558,17 @@ async function connect(from, to, settleMs = 9000) {
 		page.evaluate((peerId) => new Promise((r) => window.__tp.test.v1.peers.subscribe((p) => r(!!p?.connections?.[peerId]?.open))()), id).catch(() => false);
 	const until = Date.now() + 45000;
 	while (Date.now() < until && !((await openTo(from.page, to.id)) && (await openTo(to.page, from.id)))) await from.page.waitForTimeout(250);
+	// 2.3.2 (#1189): the host's FIRST guest brings a kept toast "<G> joined. Turn this into a project so only its files
+	// are shared?" that covers the bottom of the UI. Answer Not now (today's sharing, the same as no answer) unless the
+	// suite tests the question itself (set `keepProjectAsk = true` on the host's page object: session-project suites)
+	if (!to.keepProjectAsk) {
+		const notNow = to.page.locator('.tp-toast', { hasText: 'Turn this into a project' }).locator('button', { hasText: 'Not now' }).first();
+		for (const t = Date.now() + 3000; Date.now() < t; await to.page.waitForTimeout(250))
+			if (await notNow.isVisible().catch(() => false)) {
+				await notNow.click({ timeout: 5000 }).catch(() => {});
+				break;
+			}
+	}
 }
 
 /**

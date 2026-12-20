@@ -53,6 +53,7 @@ const leave = (p) =>
 h.run(async () => {
 	const browser = await h.launch();
 	const H = await h.setupPage(browser, 'H');
+	H.keepProjectAsk = true; // this suite answers the first-join question itself
 	const G = await h.setupPage(browser, 'G');
 	for (const peer of [H, G]) {
 		await peer.page.waitForFunction(() => !!window.__tp?.test.v1?.sessionVolumes && !!window.__tp?.test.v1?.explorer && !!window.__tp?.test.v1?.levels, null, { timeout: 60000 });

@@ -67,6 +67,7 @@ const pressToast = (p, label) => p.page.locator('.tp-toast button', { hasText: l
 h.run(async () => {
 	const browser = await h.launch();
 	const H = await h.setupPage(browser, 'H');
+	H.keepProjectAsk = true; // this suite answers the first-join question itself
 	const G = await h.setupPage(browser, 'G');
 	const K = await h.setupPage(browser, 'K');
 	for (const peer of [H, G, K]) {

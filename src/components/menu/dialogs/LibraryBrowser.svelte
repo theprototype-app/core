@@ -182,7 +182,7 @@
 				{/if}
 			</header>
 			{#if listing.shots.length}
-				<div id="kit-shots" class="lib-shots">
+				<div id="kit-shots" class="lib-shots tp-noscrollbar overflow-x-auto">
 					{#each listing.shots as shot (shot)}
 						<img src={shot} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={hidePicture} />
 					{/each}
@@ -357,7 +357,6 @@
 		display: flex;
 		gap: 8px;
 		max-width: 100%;
-		overflow-x: auto;
 	}
 	.lib-shots img {
 		height: 140px;
@@ -458,7 +457,8 @@
 		overflow-wrap: anywhere;
 	}
 	.lib-readme :global(pre) {
-		overflow-x: auto;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
 		padding: 6px 8px;
 		border-radius: var(--radius-input);
 		background: var(--surface-hover);

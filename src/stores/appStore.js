@@ -443,7 +443,7 @@ export const libraryBrowse = writable(null);
  * adds anything, Add is the person's press there. @param {{kind?: string, item?: string}} [target] */
 export function openLibraryBrowser(target = {}) {
 	libraryBrowse.set({ kind: typeof target.kind === 'string' ? target.kind : undefined, item: typeof target.item === 'string' ? target.item : undefined });
-	templatesModalTab.set('community');
+	// the modal picks the Community tab itself when it reads the target (templatesModalTab would reset the listing)
 	templatesModalOpen.set(true);
 }
 

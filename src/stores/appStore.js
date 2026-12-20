@@ -23,6 +23,9 @@ export const settingsAnchor = writable(/** @type {string | null} */ (null));
 // keyboard-nav: the object the palette's highlighted row points at; the 3D view outlines it, nothing is selected
 /** @type {import('svelte/store').Writable<string | null>} */
 export const paletteGlow = writable(null);
+/** ai-marks: the objects a guide mark's glow outlines (guideMarks.js sets it, its life clears it); this tab only */
+/** @type {import('svelte/store').Writable<string[]>} */
+export const aiGlow = writable([]);
 export const commandPaletteOpen = writable(false);
 // unified inspector (phase 64): one drawer serves the selection (mesh/light/
 // group) and the scene. `inspectorKind` picks the content, `inspectorClose`

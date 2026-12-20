@@ -71,6 +71,19 @@ describe('normalizeMarks', () => {
 	});
 });
 
+describe('the glow kind (ai-marks)', () => {
+	it('outlines an object: an object anchor only, no text, no n', () => {
+		const r = /** @type {any} */ (normalizeMarks([{ kind: 'glow', object: 'cube-1' }, { kind: 'label', object: 'cube-1', text: 'this one' }], { objectExists }));
+		expect(r.marks).toEqual([{ kind: 'glow', anchor: { object: 'cube-1' } }, { kind: 'label', anchor: { object: 'cube-1' }, text: 'this one' }]);
+	});
+	it('refuses a point, a screen spot, words, a number or a missing object', () => {
+		for (const bad of [{ kind: 'glow', at: [0, 0, 0] }, { kind: 'glow', screen: [0.5, 0.5] }, { kind: 'glow', object: 'cube-1', text: 'hi' }, { kind: 'glow', object: 'cube-1', n: 2 }, { kind: 'glow', object: 'nope' }]) {
+			const r = /** @type {any} */ (normalizeMarks([bad], { objectExists }));
+			expect(r.error).toMatch(/nothing was drawn/);
+		}
+	});
+});
+
 describe('plainText: plain words only', () => {
 	it('keeps plain text, folding white space and stripping invisible characters', () => {
 		expect(plainText('  press   Bake \n now ')).toEqual({ text: 'press Bake now' });

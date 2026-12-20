@@ -1350,7 +1350,9 @@ const objectExists = (uuid) => !!(/** @type {any} */ (get(objectsGroup))?.getObj
 /** show {action: 'guide_marks', marks, clear_after_s, current} @param {any} a @param {string} by */
 async function guideMarksAction(a, by) {
 	if (!MARKS_ENABLED(by)) return fail(String(marksGate(by)), { refused: true, marksOff: true });
-	if (inVR()) return fail('the person is in a VR headset: marks are not drawn there. Describe where to look instead', { refused: true });
+	// ai-marks: a glow is drawn in the 3D view, so it shows in a headset too; screen marks do not
+	const allGlow = Array.isArray(a.marks) && a.marks.length > 0 && a.marks.every((/** @type {any} */ m) => m && typeof m === 'object' && m.kind === 'glow');
+	if (inVR() && !allGlow) return fail('the person is in a VR headset: only glow marks are drawn there (kind "glow" on an object). Describe where to look, or glow the object', { refused: true });
 	const busy = busyReason();
 	if (busy) return fail(busy + ': wait until they stop (try again in a moment)', { busy: true, retryAfter: 3 });
 	// a control anchor is an id a ui_tree read on this page issued, nothing else (the tree rides the uiStateTool chunk)

@@ -17,7 +17,7 @@
 import { writable, get } from 'svelte/store';
 import { Vector3, Box3 } from 'three';
 import { globalCamera, globalRenderer, objectsGroup, isVRMode } from '../../stores/sceneStore';
-import { toastStore, pendingApprovals, anyModalOpen } from '../../stores/appStore';
+import { toastStore, pendingApprovals, anyModalOpen, aiGlow } from '../../stores/appStore';
 import { toView, edgePoint, layoutMark, seedOf, BADGE_R, EDGE_INSET, STROKE, HALO, chipWords } from './guideMarksCore.js';
 
 /** @typedef {import('./guideMarksCore.js').Mark} Mark */
@@ -234,7 +234,7 @@ function paint(f) {
 	dom.uiSvg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
 	dom.uiSvg.replaceChildren();
 	for (const it of f.items) {
-		if (it.gone) continue;
+		if (it.gone || it.glow) continue;
 		const g = it.ui ? layoutMark(it, W, H, seedOf((st?.id ?? 0) + ':' + it.i)) : layoutMark(it, f.view.w, f.view.h, seedOf((st?.id ?? 0) + ':' + it.i));
 		const grp = svgEl('g', { class: 'gm-mark' + (it.dim ? ' gm-dim' : '') + (it.strong ? ' gm-strong' : ''), 'data-mark': it.i });
 		if (it.edge) grp.setAttribute('data-edge', '1');
@@ -269,6 +269,8 @@ export function setMarks(marks, o) {
 	if (timer) clearTimeout(timer);
 	const id = ++seq;
 	marksState.set({ by: o.by, chip: chipWords(o.by), marks, until: Date.now() + o.life * 1000, current: o.current ?? null, id });
+	// ai-marks: the glow marks' objects, outlined by the 3D view (Outline.svelte; PingHighlights in a headset)
+	aiGlow.set(marks.filter((m) => m.kind === 'glow').map((m) => String(/** @type {any} */ (m.anchor).object)));
 	timer = setTimeout(() => {
 		if (get(marksState)?.id === id) clearMarks('timer');
 	}, o.life * 1000);
@@ -284,6 +286,7 @@ export function clearMarks(why) {
 	timer = null;
 	marksState.set(null);
 	marksFrame.set(null);
+	if (get(aiGlow).length) aiGlow.set([]);
 	paint(null);
 	if (raf && typeof cancelAnimationFrame !== 'undefined') cancelAnimationFrame(raf);
 	raf = 0;
@@ -364,6 +367,12 @@ export function computeFrame() {
 		const m = st.marks[i];
 		const dim = st.current !== null && m.n !== undefined && m.n !== st.current;
 		const strong = st.current !== null && m.n === st.current;
+		if (m.kind === 'glow') {
+			// drawn by the 3D view, not this layer: only whether its object is still there
+			const o = /** @type {any} */ (get(objectsGroup))?.getObjectByProperty?.('uuid', /** @type {any} */ (m.anchor).object);
+			items.push({ i, kind: m.kind, glow: true, ...(o ? {} : { gone: true }) });
+			continue;
+		}
 		const ctl = /** @type {any} */ (m.anchor).control;
 		if (ctl !== undefined) {
 			const b = controlBox(String(ctl));
@@ -406,7 +415,7 @@ function tick() {
 export function placedNow() {
 	const f = computeFrame();
 	if (!f) return [];
-	return f.items.map((it) => ({ i: it.i, kind: it.kind, ...(it.n !== undefined ? { n: it.n } : {}), where: it.unseen ? 'not visible now (scrolled away or covered): it shows again when the control does' : it.gone ? 'gone' : it.edge ? 'off screen (an edge arrow points at it)' : 'on screen' }));
+	return f.items.map((it) => ({ i: it.i, kind: it.kind, ...(it.n !== undefined ? { n: it.n } : {}), where: it.glow && !it.gone ? 'outlined in the 3D view' : it.unseen ? 'not visible now (scrolled away or covered): it shows again when the control does' : it.gone ? 'gone' : it.edge ? 'off screen (an edge arrow points at it)' : 'on screen' }));
 }
 
 /** the suites' view */

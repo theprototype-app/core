@@ -231,7 +231,7 @@ h.run(async () => {
 	await q.close();
 
 	// ------------------------------------------------------------------ 5. chip, Cancel, busy, re-check (stand-in worker)
-	const D = await h.setupPage(browser, 'D', { officialOffers: true });
+	const D = await h.setupPage(browser, 'D'); // the worker's chip and Cancel: no offer on this page (the helpers' default)
 	const d = D.page;
 	await d.locator('#restore-session-dismiss').click({ timeout: 3000 }).catch(() => {});
 	await d.evaluate(() => {

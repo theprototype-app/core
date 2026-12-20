@@ -7,7 +7,7 @@
 // (never replicated, never saved) and are not pickable by the scene's raycasts.
 import { writable, get } from 'svelte/store';
 import * as THREE from 'three';
-import { globalCamera, globalRenderer, globalScene, objectsGroup } from '../stores/sceneStore';
+import { globalCamera, globalRenderer, globalScene, objectsGroup, selectedObjects } from '../stores/sceneStore';
 import { moduleObjectControls, objectControlsFor } from './moduleWorldItems.js';
 
 /** uuid whose handles are shown, or null (drives the Inspector toggle) */
@@ -64,6 +64,7 @@ export function startModuleHandles(uuid) {
 	if (!canvas || !root) return false;
 	const objectOf = () => /** @type {any} */ (get(objectsGroup))?.getObjectByProperty?.('uuid', uuid) ?? null;
 	const current = () => objectControlsFor(get(moduleObjectControls), uuid);
+	const isSelected = () => (get(selectedObjects) ?? []).some((/** @type {any} */ o) => (o?.uuid ?? o) === uuid);
 	if (!objectOf() || !current().some((c) => c.handles.length)) return false;
 
 	const group = new THREE.Group();
@@ -78,10 +79,15 @@ export function startModuleHandles(uuid) {
 	/** @type {null | {dot: typeof dots[number], start: number, t0: number, value: number, pointerId: number}} */
 	let drag = null;
 
+	let shownSig = '';
 	const rebuild = () => {
+		const list = current();
+		const sig = JSON.stringify(list.map((c) => [c.entry.key, c.handles]));
+		if (sig === shownSig) return;
+		shownSig = sig;
 		for (const d of dots) group.remove(d.mesh);
 		dots = [];
-		for (const c of current())
+		for (const c of list)
 			for (const h of c.handles) {
 				const mesh = new THREE.Mesh(geo, mat);
 				mesh.renderOrder = 999;
@@ -108,7 +114,9 @@ export function startModuleHandles(uuid) {
 	const tick = () => {
 		raf = requestAnimationFrame(tick);
 		/** @type {any} */ const camera = get(globalCamera);
-		if (!objectOf()) return stopModuleHandles();
+		// the handles belong to the selected object: deleted or deselected (the Inspector may keep showing
+		// the last object) hides them
+		if (!objectOf() || !isSelected()) return stopModuleHandles();
 		for (const d of dots) {
 			const w = worldOf(d.h);
 			if (!w) continue;

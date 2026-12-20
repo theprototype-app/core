@@ -49,7 +49,7 @@ describe('NODE-01 part A: the event and apply halves live on the definitions', (
 		expect(nodeTriggerOf('keypress')?.key).toBe('keyboard');
 		expect(nodeTriggerOf('gamepadbutton')?.key).toBe('gamepad');
 		expect(coreTriggerTypes('act').sort()).toEqual(['camerafollow', 'movespeed', 'possessnode']);
-		expect(coreTriggerTypes('push')).toEqual(['random']);
+		expect(coreTriggerTypes('push')).toEqual(['random', 'latch', 'once', 'counter']); // part D: the Logic family's push consumers joined Random
 		expect(coreDriveTypes()).toEqual(['slider', 'colorpicker', 'switcher']);
 		expect(nodeDriveOf('number')).toBeUndefined();
 		expect(coreRegistryErrors()).toEqual([]);

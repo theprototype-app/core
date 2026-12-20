@@ -79,9 +79,9 @@
  * code, 'gamepad' matches `data.button` against a 'Gamepad*' code; a held key re-stamps it, and that re-stamp counts as one
  * press (heldRestamp); `act` = an action node's
  * per-tick turn on its fresh handle stamps (the Character family); `push` = the PUSH state a wired pulse leaves in
- * the trigger log for this TARGET (nextTriggerLog), a pure function of (handle, stamp, held entry): it returns the
- * new entry, or undefined to leave the log as it is.
- * @typedef {{ on?: 'click' | 'grab', check?: true, key?: 'keyboard' | 'gamepad', act?: NodeAct, push?: (handle: string | null, t: number, held: { count: number, lastT: number } | undefined) => { count: number, lastT: number } | undefined }} NodeTrigger
+ * the trigger log for this TARGET (nextTriggerLog), a function of (handle, stamp, held entry, the node, rt; the last two
+ * for its params and the round rule): it returns the new entry, null to delete it, or undefined to leave the log as it is.
+ * @typedef {{ on?: 'click' | 'grab', check?: true, key?: 'keyboard' | 'gamepad', act?: NodeAct, push?: (handle: string | null, t: number, held: { count: number, lastT: number } | undefined, node: any, rt: import('../flowRuntime.js').FlowRuntimeHelpers) => { count: number, lastT: number } | null | undefined }} NodeTrigger
  */
 
 /**

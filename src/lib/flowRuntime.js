@@ -4155,36 +4155,7 @@ function nextTriggerLog(map, nodeId, t, walkId, walkHandle, touched) {
 		const target = nodeById(nodes, edge.target);
 		if (!target) return;
 		const handle = edge.targetHandle ?? null;
-		if (target.type === 'counter') {
-			// a wired `reset` zeroes it. Handle-aware now, so the `op` param keeps
-			// meaning exactly what it did for every counter with only a pulse wired.
-			if (handle === 'reset') {
-				next[target.id] = { count: 0, lastT: t };
-				return;
-			}
-			const prev = next[target.id]?.count ?? 0;
-			const step = target.data?.step ?? 1;
-			const op = target.data?.op ?? 'up';
-			next[target.id] = {
-				count: op === 'reset' ? 0 : op === 'down' ? prev - step : prev + step,
-				lastT: t
-			};
-		} else if (target.type === 'latch') {
-			// ONLY the toggle parity lives here; set/reset are read straight off the
-			// stamps in evalNodeBody, which is why they CLEAR this rather than writing a
-			// state of their own - an accumulated odd count would otherwise invert a
-			// fresh `set`. A late joiner is exact for set/reset and can differ in toggle
-			// parity until the next set/reset re-bases it.
-			if (handle === 'toggle') {
-				// 21-F2: parity from a PREVIOUS round is not parity any more. The PUSH
-				// rule (finite cutoff only): in menu/over the parity stays put — the pull
-				// side already reads it as 0 there, and the next round retires it anyway.
-				const held = next[target.id];
-				const flips = roundRetired(target, held?.lastT) ? 0 : (held?.count ?? 0);
-				next[target.id] = { count: flips + 1, lastT: t };
-			} else if (handle === 'set' || handle === 'reset')
-				next[target.id] = { count: 0, lastT: t };
-		} else if (TOGGLE_TWEEN_TYPES.has(target.type)) {
+		if (TOGGLE_TWEEN_TYPES.has(target.type)) {
 			// 85 N2/N4: a tween's / a light switch's `toggle` is the Latch's toggle — parity counted
 			// here (a stamp cannot carry it), cleared by trigger / back, which re-base it
 			if (handle === 'toggle') {
@@ -4192,24 +4163,11 @@ function nextTriggerLog(map, nodeId, t, walkId, walkHandle, touched) {
 				next[target.id] = { count: (held?.count ?? 0) + 1, lastT: t };
 			} else if (handle === 'trigger' || handle === 'back') next[target.id] = { count: 0, lastT: t };
 		} else if (nodeTriggerOf(target.type)?.push) {
-			// NODE-01 part A: the push state lives on the target's definition (`trigger.push`, families/input.js: Random)
-			const entry = /** @type {any} */ (nodeTriggerOf(target.type)).push(handle, t, next[target.id]);
-			if (entry) next[target.id] = entry;
-		} else if (target.type === 'once') {
-			// `rearm` DELETES the entry instead of restamping it: a live stamp on a
-			// disarmed Once reads as a fresh pulse to every stamp-edge consumer
-			// downstream, because triggerStampFor sees lastT and knows nothing of count.
-			if (handle === 'rearm') delete next[target.id];
-			else {
-				// 21-F2: a `perRound` Once frozen in a PREVIOUS round is spent, not armed
-				// — without this it never fires again after a round bump, and a respawned
-				// gem would stop counting the second time it is picked up. The PUSH rule
-				// (finite cutoff only): in menu/over a spent Once stays SPENT, or every
-				// menu click re-arms it and banks the variable again, unboundedly.
-				const held = next[target.id];
-				if ((held?.count ?? 0) === 0 || roundRetired(target, held?.lastT))
-					next[target.id] = { count: 1, lastT: t };
-			}
+			// NODE-01: the push state lives on the target's definition (`trigger.push`: Random, Counter, Latch, Once);
+			// an entry = the new log entry, null = delete it (Once's rearm), undefined = leave the log as it is
+			const entry = /** @type {any} */ (nodeTriggerOf(target.type)).push(handle, t, next[target.id], target, RT);
+			if (entry === null) delete next[target.id];
+			else if (entry) next[target.id] = entry;
 		}
 	});
 	if (touched) for (const id in next) if (next[id] !== map[id]) touched.push(id);
@@ -7091,6 +7049,7 @@ const RT = {
 		lookSilentToasted = v;
 	},
 	OVER_WINDOW,
+	roundRetired, // NODE-01 part D: Latch / Once push (21-F2 perRound)
 	bodyDistance,
 	bool,
 	charControl,

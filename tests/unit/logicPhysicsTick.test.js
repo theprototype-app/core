@@ -183,3 +183,42 @@ describe('Logic + Music: a derived (scheduled) stamp lives on the definition', (
 		expect(registryErrors(fam({ schedule: { beat: 'grid' }, sockets: { out: 'number' }, eval: () => 0 })).join()).toMatch(/only an event source/);
 	});
 });
+
+describe('Logic: the push consumers (Counter, Latch, Once) keep their log state on the definition', () => {
+	const push = (/** @type {string} */ t) => /** @type {any} */ (logic.nodes.find((n) => n.type === t)).trigger.push;
+	const live = { roundRetired: () => false };
+	const retired = { roundRetired: () => true };
+
+	it('flowRuntime keeps no push compare for them', () => {
+		const src = readFileSync(new URL('../../src/lib/flowRuntime.js', import.meta.url), 'utf8');
+		const start = src.indexOf('function nextTriggerLog');
+		const body = src.slice(start, src.indexOf('\n}\n', start));
+		expect(start).toBeGreaterThan(0);
+		for (const t of ['counter', 'latch', 'once']) expect(body.match(new RegExp(`type [!=]== '${t}'`, 'g')) ?? [], t).toEqual([]);
+	});
+
+	it('Counter counts up / down by step, `op: reset` and a wired reset zero it', () => {
+		const c = (/** @type {any} */ data, /** @type {any} */ handle, /** @type {any} */ held) => push('counter')(handle, 5, held, { data }, live);
+		expect(c({}, null, undefined)).toEqual({ count: 1, lastT: 5 });
+		expect(c({ step: 3 }, 'pulse', { count: 2, lastT: 1 })).toEqual({ count: 5, lastT: 5 });
+		expect(c({ op: 'down', step: 2 }, 'pulse', { count: 2, lastT: 1 })).toEqual({ count: 0, lastT: 5 });
+		expect(c({ op: 'reset' }, 'pulse', { count: 9, lastT: 1 })).toEqual({ count: 0, lastT: 5 });
+		expect(c({ step: 3 }, 'reset', { count: 9, lastT: 1 })).toEqual({ count: 0, lastT: 5 });
+	});
+
+	it('Latch: toggle counts parity (a retired round restarts it), set / reset clear it, other handles leave it', () => {
+		const held = { count: 3, lastT: 1 };
+		expect(push('latch')('toggle', 5, held, {}, live)).toEqual({ count: 4, lastT: 5 });
+		expect(push('latch')('toggle', 5, held, {}, retired)).toEqual({ count: 1, lastT: 5 });
+		expect(push('latch')('set', 5, held, {}, live)).toEqual({ count: 0, lastT: 5 });
+		expect(push('latch')('reset', 5, held, {}, live)).toEqual({ count: 0, lastT: 5 });
+		expect(push('latch')(null, 5, held, {}, live)).toBeUndefined();
+	});
+
+	it('Once: fires when armed, stays spent, re-arms on a retired round, and rearm deletes the entry', () => {
+		expect(push('once')('trigger', 5, undefined, {}, live)).toEqual({ count: 1, lastT: 5 });
+		expect(push('once')('trigger', 5, { count: 1, lastT: 1 }, {}, live)).toBeUndefined();
+		expect(push('once')('trigger', 5, { count: 1, lastT: 1 }, {}, retired)).toEqual({ count: 1, lastT: 5 });
+		expect(push('once')('rearm', 5, { count: 1, lastT: 1 }, {}, live)).toBeNull();
+	});
+});

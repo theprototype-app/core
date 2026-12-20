@@ -72,7 +72,7 @@ const SITES = {
 	'src/lib/gltfLookBake.js': { person: 1 }, // gltf-bake-export: Cancel on the export's progress row
 	'src/lib/importOptimize.js': { person: 1 },
 	'src/lib/launchInbox.js': { person: 1 },
-	'src/lib/levels.js': { person: 1 },
+	'src/lib/levels.js': { person: 2 }, // + a Travel node outside Play asks Go / Stay
 	// decision-toasts-sweep-2 (claude:9): the take-control ask is answered by an agent page for its own lock
 	'src/lib/lockControl.js': { person: 1, 'take-control': 1 },
 	'src/lib/meshSimplifyAction.js': { person: 1 },

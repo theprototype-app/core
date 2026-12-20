@@ -1,6 +1,8 @@
 // A hold on game-driven scene travel (a Travel node, the Levels kit) on this device. A Play the person did not start
 // themselves (the AI's Play, a Play check) never replaces the open scene: what the game asked for is noted instead.
-// A leaf: no imports, so levels.js and the AI's play tool share it without an edge between them.
+// Outside Play nobody pressed Play at all: game travel is then a question to the person (Go / Stay, their own press),
+// and this file keeps the pace of that question. A leaf: no imports, so levels.js and the AI's play tool share it
+// without an edge between them.
 
 /** @type {Set<{asked: string[], onHeld?: (scene: string) => void}>} */
 const holds = new Set();
@@ -31,5 +33,34 @@ export function nodeTravelHeld(label) {
 			hold.onHeld?.(name);
 		} catch {}
 	}
+	return true;
+}
+
+/** one question per scene in this long (the card itself stays 15 s), and at most this many scenes asked in it */
+export const TRAVEL_ASK_QUIET_MS = 20_000;
+export const TRAVEL_ASK_MAX = 3;
+/** @type {Map<string, number>} scene label -> when it was asked */
+const asked = new Map();
+
+/** The scene name as the question shows it: one line, no control characters, at most 60 characters. @param {string} label */
+export function travelLabel(label) {
+	const text = String(label ?? '')
+		.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202f\u2066-\u2069]+/g, ' ')
+		.replace(/\s+/g, ' ')
+		.trim();
+	return (text || 'another scene').slice(0, 60);
+}
+
+/**
+ * Outside Play: may the question for this scene go up now? A graph that fires again and again asks once per scene
+ * per TRAVEL_ASK_QUIET_MS, and no more than TRAVEL_ASK_MAX scenes are asked in that time; the rest is dropped (the
+ * open scene stays either way).
+ * @param {string} label @param {number} [now]
+ */
+export function nodeTravelAsk(label, now = Date.now()) {
+	for (const [name, at] of asked) if (now - at >= TRAVEL_ASK_QUIET_MS || at > now) asked.delete(name);
+	const name = travelLabel(label);
+	if (asked.has(name) || asked.size >= TRAVEL_ASK_MAX) return false;
+	asked.set(name, now);
 	return true;
 }

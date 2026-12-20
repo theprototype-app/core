@@ -52,11 +52,14 @@ describe('Travel node', () => {
 	it('game travel has one door: only travelFromNode opens a scene for a node or the Levels kit, behind the hold', () => {
 		const read = (/** @type {string} */ f) => readFileSync(new URL('../../src/lib/' + f, import.meta.url), 'utf8');
 		const levels = read('levels.js');
-		const door = levels.slice(levels.indexOf('export async function travelFromNode('), levels.indexOf('export async function travelFromNode(') + 700);
+		const door = levels.slice(levels.indexOf('export async function travelFromNode('), levels.indexOf('export async function travelFromNode(') + 1900);
 		expect(door.indexOf('nodeTravelHeld(')).toBeGreaterThan(0);
 		expect(door.indexOf('nodeTravelHeld(')).toBeLessThan(door.indexOf('travelToScene('));
 		expect(door).toMatch(/travelToScene\(sceneName, \{ node: true \}\)/);
-		expect(door).toMatch(/travelToLevel\(hash, [^)]*\), \{ node: true \}\)/);
+		expect(door).toMatch(/travelToLevel\(hash, levelName, \{ node: true \}\)/);
+		// outside Play the question comes before any open, and it is a plain toast with buttons (a person's)
+		expect(door.indexOf('nodeTravelAsk(')).toBeGreaterThan(door.indexOf('get(isLocked) === true'));
+		expect(door).toMatch(/showToastById\('node-travel:' \+ label, [^\n]*, \[\n[^\]]*\]\);/);
 		for (const f of ['nodes/families/game.js', 'gameLevels/travel.js', 'flowRuntime.js']) expect(read(f)).not.toMatch(/\.travelTo(Scene|Level)\(/);
 		// the AI's Play takes the hold before it presses Play, and a check keeps it through its put-back
 		const play = read('ai/playTool.js');

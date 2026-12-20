@@ -34,7 +34,7 @@ import { shareHeldAgentLines } from './agentLog';
 import { sessionNow } from './sessionClock'; // 25-E: stamps another peer compares
 // 36 F20: a hop claims its load before its awaits (a leaf: svelte/store only)
 import { claimLoad, isLive, endLoad } from './sceneLoader';
-import { showToast, showInfoToast, dismissToastById, peers } from '../stores/appStore';
+import { showToast, showToastById, showInfoToast, dismissToastById, peers } from '../stores/appStore';
 import { TOO_LARGE_TOAST } from './sessionSize.js'; // 141.2: the size toast, a leaf
 // R22 round 34: the adopt message names the peer who saved. `sessions.js` — which this
 // module already imports — imports lockControl too, so this closes no new edge.
@@ -104,8 +104,8 @@ import { peerFacts } from './inviteStore';
 // loose-scenes fix: the prompt is for an EDITOR, so it stands down in play mode (see
 // armSaveIntoProject). sceneStore is a leaf; sceneEntry answers "does the project know
 // this exact file", which is what makes a dragged-in .tpscene loose.
-import { isLocked, objectsGroup } from '../stores/sceneStore';
-import { nodeTravelHeld } from './travelHold.js';
+import { isLocked, isVRMode, objectsGroup } from '../stores/sceneStore';
+import { nodeTravelHeld, nodeTravelAsk, travelLabel } from './travelHold.js';
 import { registerPerfContext } from './perf/perfMarks.js';
 import { ensureGameId } from './gameIdentity.js';
 import { beginPrivateOpen } from './privateHold.js'; // a leaf
@@ -1042,16 +1042,31 @@ export async function travelToScene(name, opts = {}) {
 }
 
 /**
- * A Travel node (or the Levels kit) asked for a scene. Not a person's own open: there is no question, so it is not followed while a hold is on,
+ * A Travel node (or the Levels kit) asked for a scene. Not a person's own open, so it is not followed while a hold is on,
  * and work that only this device holds is kept as a backup before the scene goes (travelToLevel, `node`).
+ * Outside Play nobody pressed Play: the open scene never goes by itself. The person gets one question (Go / Stay,
+ * a plain toast with buttons: no agent kind, no level answers it); Stay, or no answer, changes nothing.
  * @param {{sceneName?: string, hash?: string, levelName?: string}} to @returns {Promise<boolean>}
  */
 export async function travelFromNode(to) {
 	const sceneName = String(to?.sceneName ?? '').trim();
 	const hash = String(to?.hash ?? '').trim();
 	if (!sceneName && !hash) return false;
-	if (nodeTravelHeld(sceneName || String(to?.levelName ?? '').trim())) return false;
-	return sceneName ? travelToScene(sceneName, { node: true }) : travelToLevel(hash, String(to?.levelName ?? ''), { node: true });
+	const levelName = String(to?.levelName ?? '').trim();
+	if (nodeTravelHeld(sceneName || levelName)) return false;
+	const go = () => (sceneName ? travelToScene(sceneName, { node: true }) : travelToLevel(hash, levelName, { node: true }));
+	if (get(isLocked) === true || get(isVRMode) === true) return go();
+	if (get((await import('./playMode')).embedMode)) return go(); // a game page: there is no editor scene to keep
+	// the name the question shows is the one that opens: the project's current name, or the stored file's own name
+	// for a frozen version (the node's own label is only words somebody typed)
+	const file = sceneName ? '' : String([...get(explorerItems)].find((it) => it.hash === hash)?.name ?? '');
+	const label = travelLabel(sceneName ? resolveProjectSceneName(sceneName) || sceneName : file.replace(/\.tpscene$/i, '') || levelName);
+	if (!nodeTravelAsk(label)) return false;
+	showToastById('node-travel:' + label, 'The game wants to go to "' + label + '".', [
+		{ label: 'Go', action: () => void Promise.resolve(go()).catch(() => {}) },
+		{ label: 'Stay', action: () => {} }
+	]);
+	return false;
 }
 
 /**

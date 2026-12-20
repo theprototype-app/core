@@ -7,7 +7,7 @@
 //   4 import_asset {path, replace: target} from the agent: the same object (uuid) gets the new model, no card
 //   5 final reply: status says done
 //   6 the switch off (Ask again): the next task asks first
-// Counterfactual: on origin/main b62db9495 step 1 asks (no switch) and has no taskId: the suite goes red.
+// Counterfactual: origin/main b62db9495 has no take-jobs switch (#invite-take-jobs), no taskId and no import_asset replace: red there.
 const path = require('path');
 const { pathToFileURL } = require('url');
 const h = require('./helpers.cjs');
@@ -59,16 +59,31 @@ h.run(async () => {
 	const { Client } = await sdk('client/index.js');
 	const { StdioClientTransport } = await sdk('client/stdio.js');
 	const agent = new Client({ name: 'claude-code', version: 'e2e-90' });
-	await agent.connect(new StdioClientTransport({ command: process.execPath, args: [cli, 'mcp', link], env: { ...process.env }, stderr: 'pipe' }));
+	const transport = new StdioClientTransport({ command: process.execPath, args: [cli, 'mcp', link, '--verbose'], env: { ...process.env }, stderr: 'pipe' });
+	/** @type {string[]} */
+	const blog = [];
+	transport.stderr?.on('data', (d) => blog.push(...String(d).replace(/invite=[A-Za-z0-9_-]+/g, 'invite=...').split('\n').filter(Boolean)));
+	await agent.connect(transport);
 	let st;
 	for (let i = 0; i < 120; i++) {
 		st = json(await call(agent, 'status'));
-		if (st.joined) break;
+		if (st.joined && st.host) break;
 		await new Promise((r) => setTimeout(r, 1000));
 	}
-	h.check(st?.joined === true, 'the agent joined by the invite');
+	h.check(st?.joined === true && !!st?.host, `the agent is in the host's session by the invite (${String(JSON.stringify({ joined: st?.joined, host: st?.host, role: st?.role })).slice(0, 200)})`);
+	if (!st?.host) console.log('bridge log tail:\n' + blog.slice(-25).join('\n'));
 	const agentId = String(st?.session?.peerId ?? '');
 	await h.eventually(() => page.evaluate(() => { let t = []; window.__tp.test.v1.agentChat.agentTargets.subscribe((x) => (t = x))(); return t.length; }), (n) => n >= 1, 'the page lists the agent', 30000);
+	const poll = async (fn, pred, ms = 15000) => {
+		const t0 = Date.now();
+		let v;
+		while (Date.now() - t0 < ms) {
+			v = await fn().catch(() => undefined);
+			if (pred(v)) return v;
+			await new Promise((r) => setTimeout(r, 400));
+		}
+		return v;
+	};
 	const wait = async (s) => {
 		const m = json(await call(agent, 'wait_for_message', { timeoutS: s }));
 		return m && m.text ? m : null;
@@ -88,27 +103,28 @@ h.run(async () => {
 
 	// 2 status + the agent's copy
 	const s1 = res(await cc('status', { delegated: taskId }));
-	h.check(['sent', 'working'].includes(s1?.task?.state), `2 status {delegated}: sent or working (${short(s1)})`);
+	h.check(['sent', 'working'].includes(s1?.task?.state), `2 status {delegated}: sent or working (${short(s1?.task)})`);
 	const m1 = await wait(20);
 	h.check(!!m1 && /real sofa/.test(m1.text) && m1.target === target, `2 the agent gets the task with its target (${short(m1)})`);
 
 	// 3 progress line
 	await call(agent, 'reply', { to: m1?.from?.id, text: 'building it in Blender', replyTo: m1?.id });
-	const s2 = await h.eventually(async () => res(await cc('status', { delegated: taskId })), (s) => /building it/.test(String(s?.task?.agentSays ?? '')), 'status reads the agent line', 15000);
-	h.check(s2?.task?.state === 'working', `3 working, agentSays is the agent's line (${short(s2)})`);
+	const s2 = await poll(async () => res(await cc('status', { delegated: taskId })), (s) => /building it/.test(String(s?.task?.agentSays ?? '')));
+	h.check(s2?.task?.state === 'working' && /building it/.test(String(s2?.task?.agentSays ?? '')), `3 working, agentSays is the agent's line (${short(s2?.task)})`);
 
 	// 4 the replace: same object, new model, no card
 	const before = await inPage(A, "let g; s.objectsGroup?.subscribe?.((x) => (g = x))(); const r = g?.getObjectByProperty('uuid', arg); const n = []; r?.traverse((c) => n.push(c.name)); return n.join(',')", target);
 	const rp = json(await call(agent, 'import_asset', { path: FIXTURE, replace: target }));
 	h.check(rp?.sameObject === true && rp?.object === target && !rp?.error, `4 import_asset replace: the same object, its model swapped (${short(rp)})`);
 	h.check((await askButtons()) === 0, '4 no card for the one covered replace');
-	const after = await inPage(A, "let g; s.objectsGroup?.subscribe?.((x) => (g = x))(); const r = g?.getObjectByProperty('uuid', arg); const n = []; r?.traverse((c) => n.push(c.name)); return n.join(',')", target);
-	h.check(!!after && after !== before, `4 the host sees the new model under the same uuid (${short([before, after])})`);
+	const names = () => inPage(A, "let g; s.objectsGroup?.subscribe?.((x) => (g = x))(); const r = g?.getObjectByProperty('uuid', arg); const n = []; r?.traverse((c) => n.push(c.name)); return n.join(',')", target);
+	const after = await poll(names, (v) => /Flame/.test(String(v ?? '')) && !String(v).includes('TestDoor'), 20000);
+	h.check(/TestDoor/.test(before) && /Flame/.test(String(after ?? '')) && !String(after).includes('TestDoor'), `4 the host sees the new model under the same uuid (${short([before, after])})`);
 
 	// 5 done
 	await call(agent, 'reply', { to: m1?.from?.id, text: 'the sofa is in', replyTo: m1?.id, final: true });
-	const s3 = await h.eventually(async () => res(await cc('status', { delegated: taskId })), (s) => s?.task?.state === 'done', 'status says done', 15000);
-	h.check(s3?.task?.state === 'done', `5 status: done (${short(s3)})`);
+	const s3 = await poll(async () => res(await cc('status', { delegated: taskId })), (s) => s?.task?.state === 'done');
+	h.check(s3?.task?.state === 'done', `5 status: done (${short(s3?.task)})`);
 
 	// 6 Ask again (the Users row's press): the next task asks first
 	await inPage(A, 's.inviteStore.setTakeJobs(arg, false)', inviteId);

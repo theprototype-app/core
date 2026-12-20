@@ -27,6 +27,8 @@ import {
 	srAnnouncement,
 	cleanLine,
 	lastLineOf,
+	IDLE_MS,
+	FAILED_SHOW_MS,
 	REASON,
 	BUSY_WORDS
 } from './busyMarkersCore.js';
@@ -38,6 +40,7 @@ const table = createBusyTable();
 /** markers of peers that LEFT, kept locally as failed ("the agent left the session") until someone dismisses them
  * @type {Map<string, import('./busyMarkersCore.js').Marker>} */
 const leftovers = new Map();
+const LEFTOVERS_MAX = 64;
 /** bumps on every change, for the object menu and the look @type {import('svelte/store').Writable<number>} */
 export const busyRevision = writable(0);
 
@@ -99,11 +102,25 @@ function changed() {
 /** @type {ReturnType<typeof setInterval> | null} */
 let clock = null;
 function armClock() {
-	if (table.mine.size && !clock) clock = setInterval(tick, 15000);
-	else if (!table.mine.size && clock) (clearInterval(clock), (clock = null));
+	const any = table.mine.size || table.remote.size || leftovers.size;
+	if (any && !clock) clock = setInterval(tick, 15000);
+	else if (!any && clock) (clearInterval(clock), (clock = null));
 }
 function tick() {
-	if (sweepMarkers(table, now()).length) (sendSoon(), changed());
+	const t = now();
+	let dirty = false;
+	if (sweepMarkers(table, t).length) (sendSoon(), (dirty = true));
+	for (const [u, m] of leftovers) if (t - m.touched >= FAILED_SHOW_MS) (leftovers.delete(u), (dirty = true));
+	// a peer that stopped sending: its working rows end here as timed out (its own clock would have sent that)
+	for (const [peer, set] of table.remote)
+		if (t - (heard.get(peer) ?? t) >= IDLE_MS + 60_000)
+			for (const [u, m] of set)
+				if (!m.failed) {
+					set.set(u, { ...m, failed: BUSY_WORDS.reasons.timeout, touched: t });
+					dirty = true;
+				}
+	if (dirty) changed();
+	armClock();
 }
 
 // ---------------------------------------------------------------------------------------------- our own markers
@@ -201,7 +218,7 @@ export const busyOf = (by) => markersOf(table, cleanLine(by, 64) || 'The assista
 export function busyRefusal(uuid, by) {
 	const w = together3On() ? workingMarker(table, uuid) : null;
 	if (!w) return '';
-	if (w.peer === '' && (by === undefined || w.m.by === (cleanLine(by, 64) || 'The assistant'))) return '';
+	if (w.peer === '' && (by === undefined || w.m.by === (cleanLine(markerBy(by), 64) || 'The assistant'))) return '';
 	return BUSY_WORDS.refusedAgent(objectName(uuid), w.m.by);
 }
 
@@ -346,8 +363,35 @@ export function applyBusy(from, data) {
 		changed();
 		return;
 	}
-	if (applyPeerRows(table, from, data?.rows)) {
+	// each message is that page's WHOLE set: at most 2 a second are applied, a faster one waits (the latest wins)
+	const p = paced.get(from) ?? { at: -Infinity, rows: null, timer: null };
+	paced.set(from, p);
+	p.rows = data?.rows;
+	if (p.timer) return;
+	const wait = p.at + RECV_GAP_MS - now();
+	if (wait > 0) p.timer = setTimeout(() => ((p.timer = null), applyRowsNow(from)), wait);
+	else applyRowsNow(from);
+}
+const RECV_GAP_MS = 500;
+/** per peer: when its set was last applied, the newest set waiting @type {Map<string, {at: number, rows: any, timer: any}>} */
+const paced = new Map();
+/** when each peer's set last arrived (a working row it stops renewing ends here too) @type {Map<string, number>} */
+const heard = new Map();
+/** @param {string} from */
+function applyRowsNow(from) {
+	const p = paced.get(from);
+	if (!p) return;
+	p.at = now();
+	// an agent page shows its own roster name; an app in a person's tab says whose tab it is in (no posing as another's agent)
+	const who = nameOf(from) || 'a peer';
+	const agentPage = isAgentPeer(from);
+	const rows = Array.isArray(p.rows)
+		? p.rows.filter((/** @type {any} */ r) => Array.isArray(r)).map((/** @type {any[]} */ r) => [r[0], agentPage ? who : cleanLine(String(r[1] ?? '')) + ' via ' + who, ...r.slice(2)])
+		: p.rows;
+	if (applyPeerRows(table, from, rows)) {
+		heard.set(from, now());
 		for (const u of table.remote.get(from)?.keys() ?? []) leftovers.delete(u);
+		armClock();
 		changed();
 	}
 }
@@ -356,8 +400,15 @@ export function applyBusy(from, data) {
 export function busyPeerGone(peerId) {
 	const had = table.remote.get(peerId);
 	forgetPeer(table, peerId);
+	const p = paced.get(peerId);
+	if (p?.timer) clearTimeout(p.timer);
+	paced.delete(peerId);
+	heard.delete(peerId);
 	if (!had?.size) return;
 	for (const [u, m] of had) leftovers.set(u, { ...m, failed: m.failed || BUSY_WORDS.reasons.left, touched: now() });
+	// at most LEFTOVERS_MAX kept (the oldest go first); each goes FAILED_SHOW_MS after it failed (tick)
+	for (const u of [...leftovers.keys()].slice(0, Math.max(0, leftovers.size - LEFTOVERS_MAX))) leftovers.delete(u);
+	armClock();
 	changed();
 }
 
@@ -366,9 +417,11 @@ export function busyPeerGone(peerId) {
 /** @type {Map<string, {text: string, at: number, step: number}>} */
 const said = new Map();
 let lastSaid = '';
+let lastSpokeAt = -Infinity;
+const SR_ALL_GAP_MS = 2000;
 
 function draw() {
-	const shown = shownMarkers();
+	const shown = shownMarkers().filter(([u]) => objectOf(u)); // a row for no object here draws nothing (and makes no canvas)
 	try {
 		drawBusyMarkers(shown.map(([u, m]) => ({ uuid: u, marker: m, name: objectName(u) })));
 	} catch {}
@@ -382,6 +435,8 @@ function speak(shown) {
 	for (const [u, m] of shown) {
 		const a = srAnnouncement(m, objectName(u), said.get(u), t);
 		if (!a) continue;
+		if (t - lastSpokeAt < SR_ALL_GAP_MS) continue; // one line every 2 s across all markers: a busy peer cannot flood it
+		lastSpokeAt = t;
 		said.set(u, a);
 		lastSaid = a.text;
 		announce(a.text); // the app's one polite live region (LiveRegions.svelte)

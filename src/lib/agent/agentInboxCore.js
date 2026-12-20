@@ -451,8 +451,8 @@ export function createInbox(deps) {
 		lastChat = msg.chatId;
 		current = { id: msg.id, chatId: msg.chatId, from: msg.from, role: msg.role, cancelled: false, done: false, ...(msg.fromKind ? { fromKind: msg.fromKind, name: msg.name ?? '' } : {}), ...(msg.askerAgent ? { askerAgent: true } : {}), ...(msg.target && msg.fromKind === 'agent' && !msg.askerAgent ? { target: msg.target } : {}) };
 		if (msg.fromKind !== 'agent') halted = null; // fable-read-870: a person says go, never another agent
-		// plan 90 A1/A10: a delegated task names its object (`target`): this page marks it busy for the task (not a viewer's)
-		if (msg.target && msg.role !== 'viewer') deps.onTaskTaken?.(msg.target, msg.id);
+		// plan 90 A1/A10: a delegated task names its object (`target`): this page marks it busy for the task (an editor's only: not a viewer's or a player's)
+		if (msg.target && (msg.role == null || msg.role === 'editor' || msg.role === 'admin')) deps.onTaskTaken?.(msg.target, msg.id);
 		lastActive = now();
 		if (switched) {
 			const all = await threadOf(msg.chatId);

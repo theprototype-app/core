@@ -56,4 +56,24 @@ describe('busy marker glue', () => {
 		expect(retry).toHaveBeenCalledWith('t1');
 		expect(b.markerFor(U)).toBe(null);
 	});
+
+	it('received sets: paced to 2 a second (latest wins), named by whose tab, timed out when the peer goes silent', async () => {
+		vi.useFakeTimers();
+		const b = await load();
+		const row = (/** @type {string} */ by, /** @type {string} */ status) => [U, by, 'Tower', -1, status, '', ''];
+		b.applyBusy('p1', { rows: [row("Alice's agent", 'one')] });
+		expect(b.markerFor(U)?.m).toMatchObject({ by: "Alice's agent via p1", status: 'one' });
+		b.applyBusy('p1', { rows: [row('X', 'two')] });
+		b.applyBusy('p1', { rows: [row('X', 'three')] });
+		expect(b.markerFor(U)?.m.status).toBe('one');
+		vi.advanceTimersByTime(500);
+		expect(b.markerFor(U)?.m.status).toBe('three');
+		vi.advanceTimersByTime(11 * 60 * 1000 + 15000);
+		expect(b.markerFor(U)?.m.failed).toBe('timed out');
+		b.busyPeerGone('p1');
+		expect(b.markerFor(U)?.m.failed).toBe('timed out');
+		vi.advanceTimersByTime(10 * 60 * 1000 + 15000);
+		expect(b.markerFor(U)).toBe(null);
+		vi.useRealTimers();
+	});
 });

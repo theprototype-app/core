@@ -50,8 +50,7 @@ export const BUSY_WORDS = Object.freeze({
 export function cleanLine(s, max = LINE_MAX) {
 	if (typeof s !== 'string') return '';
 	const first = s.split(/[\r\n\u2028\u2029]/)[0];
-	// eslint-disable-next-line no-control-regex
-	const t = first.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '').replace(/\s+/g, ' ').trim();
+	const t = first.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u180e\ufe00-\ufe0f]/gu, '').replace(/\s+/g, ' ').trim();
 	return t.length > max ? t.slice(0, max - 1).trimEnd() + '…' : t;
 }
 

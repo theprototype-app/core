@@ -5,6 +5,7 @@ import { nodeOfRef, resolveArgRefs } from './objectRef.js';
 import { refProblem, objectByRef } from './objectRefScene.js';
 import { nameKey } from '../../../tools/agent/src/callRepair.js'; // AGEN-06: one reading of a nearly-right tool name
 import { agentByOf } from '../agentLocks.js'; // 113-consent row 6
+import { busyRefusal } from '../busyMarkers.js'; // plan 90 A2: a busy object is held from other agents like a lock
 import { scenePhysicsState_ } from '../scenePhysics'; // 102b-arrange: layer names for list_scene
 import * as THREE from 'three';
 import { objectsGroup, lockedObjects, pokeScene } from '../../stores/sceneStore.js';
@@ -480,10 +481,10 @@ function broadcast(data) {
 	if (peer) peer.send(data);
 }
 
-/** Is this object currently locked by ANOTHER peer? (lockedObjects = remote only)
+/** Is this object currently locked by ANOTHER peer (lockedObjects = remote only), or another page's agent building it (plan 90 A2)?
  * @param {string} uuid */
 function lockedByPeer(uuid) {
-	return get(lockedObjects).some((/** @type {any} */ l) => l[1] === uuid);
+	return get(lockedObjects).some((/** @type {any} */ l) => l[1] === uuid) || !!busyRefusal(uuid);
 }
 
 /**

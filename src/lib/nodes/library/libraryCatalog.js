@@ -52,7 +52,7 @@ export function libraryCatalog() {
 	const newest = new Map();
 	for (const e of entries) {
 		const item = itemOf(e.use, e.code, e.hash);
-		if (!item) continue;
+		if (!item || isCommunityLib(item.lib)) continue; // a reserved prefix: never a shipped module
 		const have = newest.get(item.lib);
 		if (!have || compareVersions(have.version, item.version) < 0) newest.set(item.lib, item);
 	}
@@ -205,6 +205,12 @@ export function planLibraryUpdate(graphs, sceneLibrary, opts = {}, catalog = lib
 // row is read here as a scene's entry is: its text must parse as one node({...}) under `mine/<name>@<version>`, and the
 // stamp is worked out here (a row's own hash is never trusted). Nothing here reaches the network.
 export const MINE_PREFIX = 'mine/';
+/** The lib prefix of a node published to the community library (`by-<author>-<listing>/<name>`). It is reserved:
+ * the shipped library never lists such an id and My nodes never saves one (the same value as
+ * COMMUNITY_LIB_PREFIX in community/bundleCore.js; a unit test holds the two together). */
+export const COMMUNITY_PREFIX = 'by-';
+/** @param {unknown} lib is this a community library id, or a pin of one? */
+export const isCommunityLib = (lib) => typeof lib === 'string' && lib.startsWith(COMMUNITY_PREFIX);
 const MAX_MINE = 500;
 const MAX_MINE_CODE = 100_000;
 const MAX_MINE_BYTES = 5_000_000;

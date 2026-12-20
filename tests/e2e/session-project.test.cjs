@@ -81,6 +81,8 @@ h.run(async () => {
 		await new Promise((r) => setTimeout(r, 1300));
 		s.objectActions.deselectObject();
 		const saved = await s.levels.saveSceneAsLevel('Castle', null);
+		// a second scene of this device, outside any project (its name must stay here under This project)
+		await s.levels.newLevel('Vault', null);
 		return { diary: diary.hash, diaryId: diary.id, hand: hand.hash, plan: plan.hash, scene: saved && saved.hash };
 	});
 	h.check(!!fx.diary && !!fx.plan && !!fx.scene, `premise: H holds diary.txt (Library root), plan.txt (another project) and the scene Castle`);
@@ -118,6 +120,16 @@ h.run(async () => {
 	h.check(v.items.some((i) => i.name === 'Castle.tpscene'), `…it lists the project's scene (${v.items.map((i) => i.name).join(', ')})`);
 	h.check(!/diary|plan\.txt|Secret plans/.test(blob), '…a Library-root file and another project\'s file and name are not in it');
 	h.check(v.project && v.project.name === 'Castle' && !/p-other/.test(blob), "…and it carries this project's id only");
+	const named = () =>
+		H.page.evaluate(() => {
+			const m = window.__tp.test.v1.projectManifest;
+			let doc;
+			m.projectManifest.subscribe((x) => (doc = x))();
+			return { own: Object.keys(doc.scenes ?? {}).sort(), out: Object.keys(m.outboundManifest(doc).scenes ?? {}).sort() };
+		});
+	const n2 = await named();
+	h.check(n2.own.includes('Vault') && n2.own.includes('Castle'), `premise: H's own project document knows Castle and Vault (${n2.own.join(', ')})`);
+	h.check(n2.out.includes('Castle') && !n2.out.includes('Vault'), `…what H sends the room names the project's scene, not the device's other scene (${n2.out.join(', ')})`);
 
 	// raw asks: refused outside, answered inside
 	for (const [hash, what] of [[fx.diary, 'the Library-root file'], [fx.plan, "the other project's file"], [fx.hand, 'a Library-root file shared by hand']]) {
@@ -189,6 +201,7 @@ h.run(async () => {
 	await ask(G, H, fx.hand);
 	await G.page.waitForTimeout(2500);
 	h.check((await refusals(H, fx.hand)) === handBefore, '…and a raw ask for it is answered (the refusal above is the scope, not the file)');
+	h.check((await named()).out.includes('Vault'), '…and under Whole library the project document names the other scene too');
 	await setScope(H, 'thisProject');
 	await h.eventually(() => vols(G), (x) => !x[0]?.items.some((i) => i.name === 'diary.txt'), '…and back on This project it is gone again', 15000);
 

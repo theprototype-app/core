@@ -1308,6 +1308,32 @@ function noteSessionScenes(doc) {
 }
 
 /**
+ * "This project" while we host: the session project's scenes, by name and by file hash (null = the scope does not
+ * narrow). sessionVolumes registers it: it knows the scope, the working project and its records.
+ * @type {(() => {names: Set<string>, hashes: Set<string>, open?: string} | null) | null}
+ */
+let projectScenesProbe = null;
+/** @param {(() => {names: Set<string>, hashes: Set<string>, open?: string} | null) | null} fn */
+export function setProjectScenesProbe(fn) {
+	projectScenesProbe = fn;
+}
+/**
+ * The scenes a host under "This project" names to the room: the ones the project holds (a scene file of that name,
+ * or the scene's current version, is a project record) and the scene everyone stands in. The rest of this device's
+ * scenes stay unnamed, as their files stay unsent.
+ * @param {Record<string, SceneEntry>} scenes @param {{names: Set<string>, hashes: Set<string>, open?: string}} only
+ */
+export function projectScopedScenes(scenes, only) {
+	/** @type {Record<string, SceneEntry>} */
+	const out = {};
+	for (const [name, entry] of Object.entries(scenes ?? {})) {
+		const current = Array.isArray(entry?.history) ? entry.history[entry.history.length - 1] : undefined;
+		if (only.names.has(name) || name === only.open || (typeof current === 'string' && only.hashes.has(current))) out[name] = entry;
+	}
+	return out;
+}
+
+/**
  * THE SEND BOUNDARY: every outbound `manifest` message goes through here, and nothing
  * else does.
  * @param {Manifest} doc @returns {Manifest}
@@ -1341,9 +1367,22 @@ export function outboundManifest(doc) {
 		const { renames: _dropped, ...rest } = scoped;
 		return rest;
 	};
-	// the host — and a solo user, who is one — publishes its project whole
-	if (get(sessionHost) === null)
+	// the host — and a solo user, who is one — publishes its project whole; under "This project" that is the
+	// session project's scenes only (names and version hashes of the device's other scenes never leave it)
+	if (get(sessionHost) === null) {
+		/** @type {ReturnType<NonNullable<typeof projectScenesProbe>>} */
+		let only = null;
+		try {
+			only = projectScenesProbe?.() ?? null;
+		} catch {
+			only = { names: new Set(), hashes: new Set() }; // the scope could not be read: name nothing extra
+		}
+		if (only) {
+			const scenes = projectScopedScenes(drop(doc.scenes ?? {}), only);
+			return withoutLocalOnlyDeleted(withRenames({ ...doc, scenes }, (n) => n in scenes));
+		}
 		return withoutLocalOnlyDeleted(withRenames(hidden.size ? { ...doc, scenes: drop(doc.scenes ?? {}) } : doc, () => true));
+	}
 	const allowed = new Set([...sessionSceneNames, ...openedScenes]);
 	/** @type {Record<string, SceneEntry>} */
 	const scenes = {};

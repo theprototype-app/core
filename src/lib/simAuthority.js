@@ -1,3 +1,5 @@
+import { isLower } from './elect.js';
+
 // 29-F: WHO KEEPS THE WORLD when two peers start simulating at once.
 //
 // THE BUG THIS EXISTS FOR, measured on a real two-peer Football match (24-B's handover):
@@ -24,7 +26,7 @@
 // compared, so it takes the pre-29-F path verbatim — `adopt` — and a session with no race
 // in it never reaches any verdict but `adopt` and `clear`.
 //
-// A LEAF that imports NOTHING, so the truth table is a vitest unit and the decision can
+// A LEAF that imports only the `elect` leaf, so the truth table is a vitest unit and the decision can
 // be read without a browser, a peer or rapier (the `sessionClock`/`netBackoff` shape).
 
 /**
@@ -67,11 +69,11 @@ export function simulateVerdict({ running, mine, theirs, simulating, remote }) {
 	if (simulating) {
 		// nothing to compare (an older sender, or no id of our own yet): old behaviour
 		if (!them || !me) return 'adopt';
-		return them < me ? 'yield' : 'keep';
+		return isLower(them, me) ? 'yield' : 'keep';
 	}
 	// not simulating. A start from a peer with a HIGHER id than the one we already
 	// believe is stepping the world is the losing half of a race we are watching from
 	// outside; the same comparison both racers make tells us to keep the lower one.
-	if (them && watching && watching !== them && watching < them) return 'ignore';
+	if (them && watching && watching !== them && isLower(watching, them)) return 'ignore';
 	return 'adopt';
 }

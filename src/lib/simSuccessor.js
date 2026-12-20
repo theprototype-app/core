@@ -1,3 +1,5 @@
+import { idList, narrowPool, pickByTiers, presentIds } from './elect.js';
+
 // mac-play-sim-successor: WHO TAKES THE WORLD OVER when the peer stepping it has gone.
 //
 // Only one peer steps a run (the initiator). Before this, when it left (closed its tab, lost its network, reloaded)
@@ -37,7 +39,7 @@
 // reconnect window, or its own goodbye). Nothing here changes who is BELIEVED: a take-over is an ordinary
 // `simulate` start, judged by every receiver with the unchanged `simulateVerdict`.
 //
-// A LEAF that imports NOTHING (the simAuthority / kit authority shape), so the table is a vitest unit.
+// A LEAF that imports only the `elect` leaf (the simAuthority / kit authority shape), so the table is a vitest unit.
 
 /**
  * @param {{me?: string | null, peers?: (string | null | undefined)[], gone?: string | null,
@@ -51,30 +53,25 @@
 export function pickSuccessor(facts) {
 	const me = facts?.me ? String(facts.me) : null;
 	if (!me) return { pick: null, eligible: [], why: 'no-id' };
-	const gone = facts?.gone ? String(facts.gone) : null;
-	const present = new Set((facts?.peers ?? []).filter(Boolean).map(String));
-	if (facts?.selfOffline !== true) present.add(me);
-	else present.delete(me);
-	if (gone) present.delete(gone);
-	const agents = new Set((facts?.agents ?? []).filter(Boolean).map(String));
+	const agents = new Set(idList(facts?.agents));
 	const playing = typeof facts?.playing === 'function' ? facts.playing : () => true;
-	const inPlay = [...present].filter((id) => !agents.has(id) && safe(() => playing(id), false) === true);
-	if (!inPlay.length) return { pick: null, eligible: [], why: 'nobody-playing' };
 	const roleOf = typeof facts?.roleOf === 'function' ? facts.roleOf : null;
 	const role = (/** @type {string} */ id) => (roleOf ? safe(() => roleOf(id) ?? null, null) : null);
-	const allowed = roleOf ? inPlay.filter((id) => role(id) !== 'viewer') : inPlay;
-	if (!allowed.length) return { pick: null, eligible: [], why: 'viewers-only' };
-	const away = new Set((facts?.away ?? []).filter(Boolean).map(String));
-	const here = allowed.filter((id) => !away.has(id));
-	const eligible = here.length ? here : allowed;
-	eligible.sort();
-	const first = (/** @type {string[]} */ ids) => ids.find((id) => role(id) === 'admin') ?? ids[0] ?? null;
-	const pick = first(eligible);
+	/** @type {import('./elect.js').Narrow[]} */
+	const narrow = [{ keep: (id) => !agents.has(id) && safe(() => playing(id), false) === true, strict: true, why: 'nobody-playing' }];
+	if (roleOf) narrow.push({ keep: (id) => role(id) !== 'viewer', strict: true, why: 'viewers-only' });
+	narrow.push({ drop: facts?.away });
+	const adminFirst = [{ when: (/** @type {string} */ id) => role(id) === 'admin' }];
+	const pool = presentIds({ me, peers: facts?.peers, gone: facts?.gone, selfOffline: facts?.selfOffline === true });
+	const { stages, why } = narrowPool(pool, narrow);
+	if (why) return { pick: null, eligible: [], why: why === 'empty' ? 'nobody-playing' : /** @type {any} */ (why) };
+	const eligible = stages[stages.length - 1];
+	const pick = pickByTiers(stages, adminFirst);
 	if (facts?.paused !== true || !pick) return { pick, eligible, why: 'ok' };
-	const takers = new Set((facts?.pausedTakers ?? []).filter(Boolean).map(String));
+	const takers = new Set(idList(facts?.pausedTakers));
 	if (takers.has(pick)) return { pick, eligible, why: 'ok' };
 	if (facts?.olderStarts !== true) {
-		const taker = first(eligible.filter((id) => takers.has(id)));
+		const taker = pickByTiers([eligible.filter((id) => takers.has(id))], adminFirst);
 		if (taker) return { pick: taker, eligible, why: 'ok' };
 	}
 	return { pick, eligible, why: 'ok', resumes: true };

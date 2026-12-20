@@ -1,0 +1,1 @@
+- **Network code, behaviour unchanged**: the rules that pick one peer to decide something (who keeps the physics world, who takes it over, who runs a game round, who writes shared text, who transcribes captions) now share one helper, so every feature that chooses a peer chooses the same way.

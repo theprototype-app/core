@@ -8,6 +8,7 @@ paths:
   - "src/lib/meshGeoApply.js"
   - "src/lib/objectPermissions.js"
   - "src/lib/wire/stamps.js"
+  - "src/lib/elect.js"
 ---
 # Replication: rules
 
@@ -36,6 +37,8 @@ state. The step-by-step checklist is the `peer-feature` skill.
 
 ## What replicates and how
 
+- **Pick one peer from shared facts with `elect()`, never a new hand-written "lowest id".** Every peer must reach
+  the same verdict with no message; the pool steps (agents, viewers, away) and the tiers are the caller's. (`elect.js`; unit `elect`)
 - **`objectsGroup` is replicated; the scene root is local.** Helpers, the environment rig and module viewport content
   live at the scene root under fixed names, so they never enter object sync or duplicate on connect. A scene-root
   group needs `registerInteractiveGroup` to be clickable.

@@ -1,4 +1,6 @@
-// 50 Y1/Y2 — SHARED TEXT, the part that is plain arithmetic (a LEAF: imports nothing).
+import { lowestId } from './elect.js';
+
+// 50 Y1/Y2 — SHARED TEXT, the part that is plain arithmetic (a LEAF: imports only the `elect` leaf).
 //
 // An open code or text tab is a BUFFER (codeTabs.js); since roadmap 50 the buffer of a
 // shareable tab is a Yjs document every peer with that source open edits together. The
@@ -113,9 +115,7 @@ export function rebaseEdit(base, local, shared) {
  * @param {Iterable<string>} holders @param {string} me
  */
 export function isExternalWriter(holders, me) {
-	let low = me;
-	for (const id of holders) if (id && (!low || id < low)) low = id;
-	return !!me && low === me;
+	return !!me && lowestId([...holders, me]) === me;
 }
 
 /** 1-based line of a character offset @param {string} text @param {number} index */

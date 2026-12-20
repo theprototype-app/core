@@ -49,7 +49,7 @@ The rapier step, who steps the world, the walker's queries, knocks and throws. S
 - **A hidden tab runs no frames but keeps its links, so the leave path never fires.** The stepper hands over in its `visibilitychange` / `pagehide` / `freeze` handler; a stepper silent for `SILENT_MS` is deposed. (`hostAway`, `deposeSilentStepper`)
 - **A paused run stays paused on every path.** Hand it only to a voter that sent `takesPaused`: an older build would start it running.
 - **A page back from a long gap holds its steps, then yields and adopts.** A stale `move` would fight the successor. No take-back. (`resumeHoldMs`)
-- **`simAuthority.js`, `simSuccessor.js` and `simAway.js` import nothing.** Their verdict tables are vitest units.
+- **`simAuthority.js`, `simSuccessor.js` and `simAway.js` import nothing but the `elect.js` leaf.** Their verdict tables are vitest units.
 - **Assert the outcome in a race suite (a goal scores).** "The expected peer is simulating" reads true while both are.
 
 ## Walls in Play

@@ -23,6 +23,7 @@ import { writable, derived, get } from 'svelte/store';
 import { peers } from '../stores/appStore';
 import { safeStorage } from './safeStorage';
 import { captionEngines } from './captionEngines';
+import { lowestId } from './elect.js';
 
 export const LINE_MS = 6000;
 export const LINE_MAX = 300;
@@ -76,7 +77,7 @@ export const consentingSpeakers = derived([liveStates, liveCaptionConsent, peers
 
 /** The elected transcriber: the lowest id among the volunteers. Pure, for the suites. @param {string[]} ids */
 export function electTranscriber(ids) {
-	return [...ids].filter(Boolean).sort()[0] ?? null;
+	return lowestId(ids);
 }
 export const transcriberId = derived([liveStates, canTranscribe, peers], ([$s, $can, $p]) => {
 	const ids = Object.keys($s).filter((id) => $s[id].transcribe);

@@ -109,6 +109,8 @@ const press = (args, by = 'Claude', owner) => runPersonTool('press_game', args, 
 let group;
 let cam;
 beforeEach(() => {
+	// no question of an earlier test stays open (a press is kept from the press, so close them before the reset)
+	while (answerNewestAsk('No')) {}
 	playToolResetForTest();
 	grants.sessionAnswers.clear();
 	grants.revokeAllGrants();
@@ -219,11 +221,12 @@ describe('play_mode: the person\'s own Play, its own question', () => {
 		expect(P.exits).toBe(1);
 		expect(answerNewestAsk('No')).toBe(true);
 		isLocked.set(null);
-		// ...and its next start is a new question
+		// that No is kept from the press: its next start is refused with no new question
+		const asks = personAskDebug().asked;
 		const next = await play({ do: 'start' });
-		expect(next.needsConfirm, JSON.stringify(next)).toBe(true);
+		expect(next, JSON.stringify(next)).toMatchObject({ refused: true, denied: true });
+		expect(personAskDebug().asked).toBe(asks);
 		expect(P.requests.length).toBe(1);
-		expect(answerNewestAsk('No')).toBe(true);
 	});
 	it('Play here is flat too; Stop puts the editor view back where it was', async () => {
 		grants.setAlways('play', true, 'Claude');
@@ -409,8 +412,9 @@ describe('857 follow-up: Play and game presses, an app with no name of its own',
 		expect(next.needsConfirm, JSON.stringify(next)).toBe(true);
 		expect(P.requests.length).toBe(1);
 		expect(answerNewestAsk('No')).toBe(true);
-		// another connection under the same shown name is asked for itself, and Play does not start
-		const other = await play({ do: 'start' }, ANON, B);
+		// the other connection's own No (to the stop, never read) holds for it; a third one is asked for itself
+		expect(await play({ do: 'start' }, ANON, B)).toMatchObject({ refused: true, denied: true });
+		const other = await play({ do: 'start' }, ANON, 'connector:g_c');
 		expect(other.needsConfirm, JSON.stringify(other)).toBe(true);
 		expect(P.requests.length).toBe(1);
 	});
@@ -451,4 +455,124 @@ describe('857 follow-up: Play and game presses, an app with no name of its own',
 		await play({ do: 'start', confirmId: q.confirmId }, 'ChatGPT', A);
 		expect(await play({ do: 'start' }, 'ChatGPT', B)).toMatchObject({ refused: true, denied: true });
 	});
+});
+
+// Answers are saved when the person presses, not when the app reads them: an Always is in Settings > Privacy from the
+// press (so a Revoke after it is the last word), and a No holds whether or not the app ever reads it.
+describe('consent answers are saved when the person presses', () => {
+	it('play_mode: Always is stored at the press, before the app reads the answer', async () => {
+		const ask = await play({ do: 'start' });
+		expect(answerNewestAsk('Always')).toBe(true);
+		expect(grants.showGrants().map((g) => g.app + ':' + g.kind)).toEqual(['Claude:play']);
+		expect(P.requests).toEqual([]);
+		const r = await play({ do: 'start', confirmId: ask.confirmId });
+		expect(r).toMatchObject({ playing: true, changed: true, answer: 'Always' });
+		expect(P.requests.length).toBe(1);
+		// reading the same answer again runs nothing more
+		isLocked.set(null);
+		expect(await play({ do: 'start', confirmId: ask.confirmId })).toMatchObject({ alreadyApplied: true });
+		expect(P.requests.length).toBe(1);
+	});
+	it('play_mode: Revoke all after an Always is final: the late read starts nothing and stores nothing', async () => {
+		const ask = await play({ do: 'start' });
+		expect(answerNewestAsk('Always')).toBe(true);
+		grants.revokeAllGrants();
+		const r = await play({ do: 'start', confirmId: ask.confirmId });
+		expect(r, JSON.stringify(r)).toMatchObject({ refused: true });
+		expect(P.requests).toEqual([]);
+		expect(get(isLocked)).toBe(null);
+		expect(grants.showGrants()).toEqual([]);
+		// the app is asked again
+		const again = await play({ do: 'start' });
+		expect(again.needsConfirm, JSON.stringify(again)).toBe(true);
+		expect(P.requests).toEqual([]);
+	});
+	it('play_mode: a No the app never reads is kept; the reader of that question still gets its answer', async () => {
+		const ask = await play({ do: 'start' });
+		expect(answerNewestAsk('No')).toBe(true);
+		const asked = personAskDebug().asked;
+		expect(await play({ do: 'start' })).toMatchObject({ refused: true, denied: true });
+		expect(await play({ do: 'start', here: true })).toMatchObject({ refused: true, denied: true });
+		expect(personAskDebug().asked).toBe(asked);
+		expect(await play({ do: 'start', confirmId: ask.confirmId })).toMatchObject({ cancelled: true, answer: 'No' });
+		expect(P.requests).toEqual([]);
+		// another app keeps its own question
+		expect((await play({ do: 'start' }, 'ChatGPT')).needsConfirm).toBe(true);
+	});
+	it('play_mode: a No after an unread This time: the older answer starts nothing', async () => {
+		const first = await play({ do: 'start' });
+		expect(answerNewestAsk('This time')).toBe(true);
+		const second = await play({ do: 'start', here: true });
+		expect(second.needsConfirm, JSON.stringify(second)).toBe(true);
+		expect(answerNewestAsk('No')).toBe(true);
+		const r = await play({ do: 'start', confirmId: first.confirmId });
+		expect(r, JSON.stringify(r)).toMatchObject({ refused: true, denied: true });
+		expect(P.requests).toEqual([]);
+		expect(P.here).toEqual([]);
+	});
+	it('play_mode: an app that started Play and then got a No does not stop it by itself', async () => {
+		const first = await play({ do: 'start' });
+		answerNewestAsk('This time');
+		const second = await play({ do: 'start', here: true });
+		expect(second.needsConfirm, JSON.stringify(second)).toBe(true);
+		await play({ do: 'start', confirmId: first.confirmId });
+		expect(get(isLocked)).toBe(true);
+		answerNewestAsk('No');
+		expect(await play({ do: 'stop' })).toMatchObject({ refused: true, denied: true });
+		// nor with the id of a question it already used, or one it made up
+		await play({ do: 'stop', confirmId: first.confirmId });
+		expect(await play({ do: 'stop', confirmId: 'p-made-up' })).toMatchObject({ refused: true, denied: true });
+		expect(P.exits).toBe(0);
+		expect(get(isLocked)).toBe(true);
+	});
+	it('press_game: Always at the press, Revoke after it is final, an unread No is kept', async () => {
+		isLocked.set(true);
+		const ask = await press({ hud: 'start' });
+		expect(answerNewestAsk('Always')).toBe(true);
+		expect(grants.showGrants().map((g) => g.app + ':' + g.kind)).toEqual(['Claude:press']);
+		grants.revokeAllGrants();
+		const r = await press({ hud: 'start', confirmId: ask.confirmId });
+		expect(r, JSON.stringify(r)).toMatchObject({ refused: true });
+		expect(P.fired).toEqual([]);
+		expect(grants.showGrants()).toEqual([]);
+		const again = await press({ hud: 'start' });
+		expect(again.needsConfirm, JSON.stringify(again)).toBe(true);
+		expect(answerNewestAsk('No')).toBe(true);
+		const asked = personAskDebug().asked;
+		expect(await press({ hud: 'sound' })).toMatchObject({ refused: true, denied: true });
+		expect(personAskDebug().asked).toBe(asked);
+		expect(await press({ hud: 'start', confirmId: again.confirmId })).toMatchObject({ cancelled: true });
+		expect(P.fired).toEqual([]);
+		// a No to presses is not a No to Play
+		isLocked.set(null);
+		expect((await play({ do: 'start' })).needsConfirm).toBe(true);
+	});
+	it('an app with no name: an unread No is that connection\'s only', async () => {
+		const A = 'connector:g_a';
+		const B = 'connector:g_b';
+		await play({ do: 'start' }, 'An AI app', A);
+		expect(answerNewestAsk('No')).toBe(true);
+		expect(await play({ do: 'start' }, 'An AI app', A)).toMatchObject({ refused: true, denied: true });
+		expect((await play({ do: 'start' }, 'An AI app', B)).needsConfirm).toBe(true);
+	});
+	it('pacing: only the read of a real question steps past it, never a made-up confirmId', async () => {
+		grants.setAlways('play', true, 'Claude');
+		grants.setAlways('press', true, 'Claude');
+		let n = 0;
+		for (; n < 200; n++) {
+			const r = await play({ do: get(isLocked) === true ? 'stop' : 'start' });
+			if (r.retryAfter) break;
+		}
+		expect(n).toBeLessThan(200);
+		const before = P.requests.length + P.exits;
+		const made = await play({ do: get(isLocked) === true ? 'stop' : 'start', confirmId: 'p-made-up' });
+		expect(made, JSON.stringify(made)).toMatchObject({ refused: true });
+		expect(P.requests.length + P.exits).toBe(before);
+		isLocked.set(true);
+		for (n = 0; n < 500; n++) if ((await press({ hud: 'start' })).retryAfter) break;
+		expect(n).toBeLessThan(500);
+		const fired = P.fired.length;
+		expect(await press({ hud: 'start', confirmId: 'p-made-up' })).toMatchObject({ refused: true });
+		expect(P.fired.length).toBe(fired);
+	}, 60000);
 });

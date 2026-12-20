@@ -85,8 +85,17 @@ const CONSENT_LEFT = [
 /** @param {Call} c */
 const isAsk = (c) =>
 	ANSWER_LABEL.test(c.actions) || ASK_WORDS.test(c.text) || WAITING_SITES.some((w) => w.file === c.file && c.text.includes(w.text));
+/**
+ * Timed on purpose: nobody waits on the answer, and no answer IS the answer. A sticky ask would keep its buttons in the
+ * notification history, where a press much later would act on a question the game asked long ago.
+ * @type {{file: string, text: string, why: string}[]}
+ */
+const NO_WAITING_SIDE = [
+	{ file: 'src/lib/levels.js', text: `'The game wants to go to "' + label + '".'`, why: 'a Travel node outside Play: Stay is the default, the card going away keeps the open scene' }
+];
+
 /** @param {Call} c */
-const leftForConsent = (c) => CONSENT_LEFT.some((e) => e.file === c.file && c.text === e.text);
+const leftForConsent = (c) => [...CONSENT_LEFT, ...NO_WAITING_SIDE].some((e) => e.file === c.file && c.text === e.text);
 
 /** @param {string} [only] a single file to scan (the fail proof) */
 function scan(only) {
@@ -113,7 +122,7 @@ describe('guard: an ask with a waiting side cannot use a plain timed toast', () 
 	});
 
 	it('every consent exception still exists (a stale one fails)', () => {
-		for (const e of CONSENT_LEFT) expect(calls.some((c) => c.file === e.file && c.text === e.text), e.file).toBe(true);
+		for (const e of [...CONSENT_LEFT, ...NO_WAITING_SIDE]) expect(calls.some((c) => c.file === e.file && c.text === e.text), e.file).toBe(true);
 	});
 
 	it('the swept sites ask through showAskToast', () => {

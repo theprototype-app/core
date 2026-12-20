@@ -197,7 +197,7 @@ export function checkShapes(shapes) {
  * card-maker-2: the fields of one update_objects row that the tool does not know (they used to be dropped without a word,
  * the row still answering ok). `known` = the row schema's field names. Physics fields are left out (physicsFieldsRefusal
  * answers them). A close spelling of a known field is named ("did you mean position?").
- * @param {Record<string, any>} spec @param {Set<string>} known @returns {{ignored: string[], note: string} | null}
+ * @param {Record<string, any>} spec @param {Set<string>} known @returns {{onlyUnknown: boolean, ignored: string[], note: string} | null}
  */
 export function unknownUpdateFields(spec, known) {
 	const keys = Object.keys(spec ?? {}).filter((k) => spec[k] !== undefined && !known.has(k) && !physicsFieldsRefusal({ [k]: spec[k] }));

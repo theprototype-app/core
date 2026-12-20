@@ -529,7 +529,7 @@ export function sendAssetThumb(hash) {
 			for (const [peerId, conn] of Object.entries(peer.connections ?? {})) {
 				if (!(/** @type {any} */ (conn)?.open) || !may(peerId, item.hash)) continue;
 				try {
-					/** @type {any} */ (conn).send({ type: 'assetthumb', hash: item.hash, thumb: item.thumbnail });
+					sendToPeer(conn, { type: 'assetthumb', hash: item.hash, thumb: item.thumbnail });
 				} catch {}
 			}
 		})

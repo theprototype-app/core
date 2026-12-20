@@ -109,6 +109,7 @@ import { registerPerfContext } from './perf/perfMarks.js';
 import { ensureGameId } from './gameIdentity.js';
 import { beginPrivateOpen } from './privateHold.js'; // a leaf
 import { withoutLocalObjects, noteLocalObjectsExcluded } from './objectPermissions';
+import { liveSceneRoot, rebindSceneRoot, sceneCounts, saveMismatch } from './transientObjects';
 
 /** 21-G1: the name of the conventional scenes folder. It is freely renamable and
  * deletable, because it is NOT how a scene is found: `levelItems()` discovers by KIND
@@ -604,7 +605,8 @@ export function levelSceneName(fileName) {
  * @param {string} name
  * @param {string|null} [folderId] 21-G9: land it HERE when it is a real library folder
  *   (the Explorer's active folder); 21-H1: the library ROOT otherwise
- * @param {{label?: string, consent?: boolean, prune?: boolean}} [opts] 21-G7: `label` NAMES this version in
+ * @param {{label?: string, consent?: boolean, prune?: boolean, facts?: any}} [opts] `facts`: an object that takes
+ *   what the save wrote (objectCount, onScreen, drafts, transient, bytes, mismatch, refused). 21-G7: `label` NAMES this version in
  *   the history panel (the manual "Save version…" path); absent = "Auto".
  *   R22 round 33: `consent: false` withholds the C4 publish consent — see below. Absent
  *   means consent, so every existing caller is byte-identical.
@@ -615,9 +617,22 @@ export async function saveSceneAsLevel(name, folderId = null, opts = {}) {
 	const target = await targetFolder(folderId);
 	// 36-community (C4): a deliberate save gives the scene its permanent game id (forks a remix)
 	ensureGameId();
+	// the stores read the root the renderer draws, before anything is serialized
+	rebindSceneRoot();
 	// 80a D2: a scene save is a file — drafts stay out of it, said once
 	const { payload: built, excluded } = filePayload(String(name ?? '').trim() || 'Scene');
 	const payload = /** @type {any} */ (built);
+	// the save guard: a file that would hold NOTHING while the scene shows objects is never written (it would
+	// replace the scene's newest version with an empty one and still read as saved); `opts.facts` takes the counts
+	const counts = sceneCounts(liveSceneRoot());
+	const mismatch = saveMismatch(Number(payload.count ?? 0), counts);
+	if (opts.facts) Object.assign(opts.facts, { objectCount: Number(payload.count ?? 0), onScreen: counts.live, drafts: counts.drafts, transient: counts.transient, mismatch: mismatch?.text ?? null });
+	if (mismatch?.empty) {
+		if (opts.facts) opts.facts.refused = mismatch.text;
+		showToast('Not saved: ' + mismatch.text);
+		noteLocalObjectsExcluded(excluded);
+		return null;
+	}
 	noteLocalObjectsExcluded(excluded);
 	delete payload.workspace;
 	// 56 C10: the scene's OWN file keeps every chat (a download of it later is a door and filters)
@@ -639,6 +654,7 @@ export async function saveSceneAsLevel(name, folderId = null, opts = {}) {
 		target
 	);
 	if (!item) return null;
+	if (opts.facts) opts.facts.bytes = bytes.byteLength;
 	// REPORTED: read where we WERE before the save moves us — a LOOSE scene is about to
 	// become a project scene, and its source file is the only record of what it looked
 	// like before this save. Captured here because currentLevel.set below destroys it.

@@ -35,12 +35,28 @@ export function agentSaveNameRefusal(name, openName, names) {
 }
 
 /**
+ * What a save answer says about the file: how many objects it holds, its size, and a warning when the scene shows
+ * more than the file took. Pure.
+ * @param {any} facts saveSceneAsLevel's `facts`
+ * @returns {{objectCount?: number, bytes?: number, leftOut?: {drafts?: number, spawned?: number}, warning?: string}}
+ */
+export function saveAnswerFacts(facts) {
+	/** @type {any} */
+	const out = {};
+	if (Number.isFinite(facts?.objectCount)) out.objectCount = facts.objectCount;
+	if (Number.isFinite(facts?.bytes)) out.bytes = facts.bytes;
+	if (facts?.drafts || facts?.transient) out.leftOut = { ...(facts.drafts ? { drafts: facts.drafts } : {}), ...(facts.transient ? { spawned: facts.transient } : {}) };
+	if (facts?.mismatch) out.warning = facts.mismatch;
+	return out;
+}
+
+/**
  * Save the open scene on THIS machine because a peer (or an agent) asked. Resolves what was saved.
  * @param {{name?: string, folder?: string}} [args] `name` defaults to the open scene's; `folder` is a
  *   Library folder id or name (absent = the Library root)
  * @param {{by?: string, role?: string | null, remote?: boolean, agent?: boolean}} [ctx] who asked, and the role the HOST sees for
  *   them; `remote` = a peer pressed Save on host, which saves the open scene and leaves its older versions alone; `agent` = an AI asked: it keeps older versions too and may not take another scene's name
- * @returns {Promise<{ok: boolean, name?: string, file?: string, hash?: string, error?: string}>}
+ * @returns {Promise<{ok: boolean, name?: string, file?: string, hash?: string, error?: string, objectCount?: number, bytes?: number, leftOut?: any, warning?: string}>}
  */
 export async function saveSceneOnHost(args = {}, ctx = {}) {
 	const [{ currentLevel, saveSceneAsLevel }, explorer, { showToast }] = await Promise.all([
@@ -68,8 +84,10 @@ export async function saveSceneOnHost(args = {}, ctx = {}) {
 		const folders = get(explorer.explorerFolders);
 		folderId = (folders.find((f) => f.id === want) ?? folders.find((f) => f.name === want))?.id ?? null;
 	}
-	const saved = await saveSceneAsLevel(name, folderId, ctx.remote ? { prune: false, ...(at?.name ? {} : { consent: false }) } : ctx.agent ? { prune: false } : {});
-	if (!saved) return { ok: false, error: 'the save failed on the host' };
+	/** @type {any} what the save wrote: counts and bytes, or why it was refused */
+	const facts = {};
+	const saved = await saveSceneAsLevel(name, folderId, { ...(ctx.remote ? { prune: false, ...(at?.name ? {} : { consent: false }) } : ctx.agent ? { prune: false } : {}), facts });
+	if (!saved) return { ok: false, error: facts.refused ? 'not saved: ' + facts.refused : 'the save failed on the host' };
 	showToast((ctx.by ? ctx.by + ' saved "' : 'Saved "') + name + '" here' + (ctx.by ? ' (Save on host)' : ''));
-	return { ok: true, name, file: saved.name, hash: saved.hash };
+	return { ok: true, name, file: saved.name, hash: saved.hash, ...saveAnswerFacts(facts) };
 }

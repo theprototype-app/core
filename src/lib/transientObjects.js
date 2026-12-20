@@ -30,7 +30,7 @@
 // reach it, and any of those edges through objectActions/history would be a cycle.
 
 import { get } from 'svelte/store';
-import { objectsGroup, pokeScene } from '../stores/sceneStore';
+import { objectsGroup, globalScene, pokeScene } from '../stores/sceneStore';
 import { peers } from '../stores/appStore';
 
 /** @param {any} object */
@@ -117,4 +117,90 @@ export function removeTransientObject(uuid, poke = true) {
 /** test/debug view */
 export function transientDebug() {
 	return { alive: transientUuids() };
+}
+
+// SAVE AND LIST GUARDS: the scene as DRAWN against the scene as the stores hold it.
+//
+// Every reader (list_scene, the serializer, the object tools) walks `objectsGroup`. If that store
+// ever holds a root the renderer does not draw (a root left behind by a remount) while the drawn
+// root holds the objects, a list answers nothing and a save writes an empty file that reports
+// success. These helpers are the one place that asks the drawn scene, so a save can refuse and a
+// list can say so. Here because this leaf is already shared by the serializer and the tools.
+
+/** the name Scene.svelte gives the replicated root, and its local parent */
+const ROOT_NAME = 'sceneObjects';
+const RIG_NAME = 'world-grab-rig';
+
+/** @param {any} o @param {any} scene */
+function drawnIn(o, scene) {
+	for (let p = o; p; p = p.parent) if (p === scene) return true;
+	return false;
+}
+
+/**
+ * The replicated root the renderer draws. The store's own root when it is in the drawn scene and no
+ * other drawn root holds more; else the drawn root with the most objects. With no scene (a unit, a
+ * page before its canvas) the store's root.
+ * @returns {any}
+ */
+export function liveSceneRoot() {
+	const held = /** @type {any} */ (get(objectsGroup));
+	const scene = /** @type {any} */ (get(globalScene));
+	if (!scene) return held;
+	/** @type {any[]} */
+	const roots = [];
+	for (const child of scene.children ?? []) {
+		if (child?.name === ROOT_NAME) roots.push(child);
+		else if (child?.name === RIG_NAME) for (const inner of child.children ?? []) if (inner?.name === ROOT_NAME) roots.push(inner);
+	}
+	let best = held && drawnIn(held, scene) ? held : null;
+	for (const root of roots) if (!best || root.children.length > best.children.length) best = root;
+	return best ?? held;
+}
+
+/**
+ * Point the store at the drawn root when it holds another one. True when it moved.
+ * @returns {boolean}
+ */
+export function rebindSceneRoot() {
+	const live = liveSceneRoot();
+	if (!live || live === get(objectsGroup)) return false;
+	objectsGroup.set(live);
+	return true;
+}
+
+/**
+ * What a scene file of `group` leaves out, counted on its top level (a group travels with its root).
+ * @param {any} group @returns {{live: number, drafts: number, transient: number}}
+ */
+export function sceneCounts(group) {
+	let drafts = 0;
+	let transient = 0;
+	const children = group?.children ?? [];
+	for (const child of children) {
+		if (child?.userData?.__localOnly) drafts++;
+		else if (isTransient(child)) transient++;
+	}
+	return { live: children.length, drafts, transient };
+}
+
+/**
+ * Why a save of `inFile` objects must not report plain success, or null. Pure.
+ * `empty` = the file would hold nothing while the scene shows objects.
+ * @param {number} inFile @param {{live: number, drafts: number, transient: number}} counts
+ * @returns {{empty: boolean, text: string} | null}
+ */
+export function saveMismatch(inFile, counts) {
+	const missing = counts.live - inFile;
+	if (!(missing > 0)) return null;
+	/** @type {string[]} */
+	const why = [];
+	if (counts.drafts) why.push(counts.drafts + (counts.drafts === 1 ? ' draft' : ' drafts') + ' (local objects, never in a file until shared)');
+	if (counts.transient) why.push(counts.transient + ' spawned while the world runs');
+	const unexplained = missing - counts.drafts - counts.transient;
+	if (unexplained > 0) why.push(unexplained + ' the scene data does not hold');
+	return {
+		empty: inFile === 0,
+		text: 'the file holds ' + inFile + ' of the ' + counts.live + ' objects on screen. Left out: ' + why.join(', ')
+	};
 }

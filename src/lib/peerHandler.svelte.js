@@ -112,6 +112,7 @@ import { applyRemoteEnvironment, environmentState, envPresetsState, applyRemoteE
 import { materialPresetsState, applyRemoteMaterialPresets, dropPeerMaterialPresets, answerMaterialPresetRequest, applyMaterialPresetPart } from '$lib/materialPresets'; // 37 R5, 48 F2
 import { applyRemoteMusic, musicState, music as musicStore } from '$lib/sceneMusic';
 import { applyRemoteSoundEdits, soundEditsState } from '$lib/soundEdits'; // 102b-sound
+import { applyRemoteScenePanels, scenePanelsState } from '$lib/scenePanels.js'; // 67 S2
 import { applyRemoteScenePhysics, scenePhysicsState, scenePhysicsState_ } from '$lib/scenePhysics';
 // CO1: where the physical room's origin sits in content coords. The scenephysics
 // shape — one latest-wins singleton + a getroomanchor reply. The per-device ALIGNMENT
@@ -641,6 +642,10 @@ const APPLY = {
 	},
 	soundedits(self, conn, data, dispatch) {
 		applyRemoteSoundEdits(data); // 102b-sound: a scene's trims and fades
+	},
+	scenepanels(self, conn, data, dispatch) {
+		applyRemoteScenePanels(data); // 67 S2: the scene's tool panels (editors only: the registry's floor)
+		noteSceneEditFrom(data, conn.peer);
 	},
 	scenephysics(self, conn, data, dispatch) {
 		applyRemoteScenePhysics(data);
@@ -2975,6 +2980,7 @@ export class PeerConnection {
 			conn.send(environmentState())
 			conn.send(musicState())
 			if (soundEditsState().changedAt) conn.send(soundEditsState()) // 102b-sound
+			if (scenePanelsState().changedAt) conn.send(scenePanelsState()) // 67 S2
 			conn.send(scenePhysicsState())
 			// 23-A2/A4: the musical transport and the patch are scene singletons like the
 			// three above, so they are withheld by the same condition — a joiner's fresher
@@ -4329,6 +4335,7 @@ function pushWorldState(peerId) {
 	conn.send(environmentState());
 	conn.send(musicState());
 	if (soundEditsState().changedAt) conn.send(soundEditsState()); // 102b-sound
+	if (scenePanelsState().changedAt) conn.send(scenePanelsState()); // 67 S2
 	conn.send(scenePhysicsState());
 	// L-C: one per post DOCUMENT — the scene look and any camera looks
 	for (const state of scenePostStates()) conn.send(state);

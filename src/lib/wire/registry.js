@@ -71,6 +71,7 @@ export const WIRE = Object.freeze({
 	environment: { room: true },
 	music: { room: true },
 	soundedits: { room: true },
+	scenepanels: { room: true, rate: 'edit' },
 	scenephysics: { room: true },
 	roomanchor: {},
 	getroomanchor: { ask: true },

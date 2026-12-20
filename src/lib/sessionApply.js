@@ -44,6 +44,7 @@ import { scenePhysicsRestore } from './scenePhysics';
 import { embedRestore } from './embedHook.js';
 import { musicRestore } from './sceneMusic';
 import { soundEditsRestore } from './soundEdits'; // 102b-sound
+import { scenePanelsRestore } from './scenePanels.js'; // 67 S2
 // 23-A2: the musical transport, on the same terms as physics/music — null at the
 // default, omitted rather than written, restart-from-now when it was playing
 import { transportRestore } from './musicClock';
@@ -453,6 +454,8 @@ async function applySessionNow(payload, opts, job) {
 	hudDocsRestore(payload.hud ?? null, true, replicate);
 	// 48 S2: and its sequences — absent (every pre-1.39 scene) means none
 	sequencesRestore(payload.sequences ?? null, true, replicate);
+	// 67 S2: and its panels — absent means none
+	scenePanelsRestore(payload.scenePanels ?? null, replicate);
 	// 56 C10/C8: and its chats — absent (every pre-56 scene) means none
 	chatsRestore(payload.chats ?? null, payload.chatRefs ?? null, true, replicate);
 	// and the game with it: loading a game scene into a live room must bring its state.

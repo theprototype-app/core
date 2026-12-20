@@ -1977,4 +1977,32 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** run `fn` in the page (20-test-tidy: 34 suites carried this line as `S`) @param {any} page @param {any} fn @param {any} [arg] */
 const pageEval = (page, fn, arg) => page.evaluate(fn, arg);
 
-module.exports = { servedIsLocalBuild, finishSection, t, sleep, pageEval, URL, toast, toastShown, paneHandleClick, coverageKey, openDial, GPU_ARGS, WEBGPU_ARGS, webgpuPremise, N6_UA, PATIENT_CLICK_MS, BATTERY_CI, LEAN_DRAW, SLOW_RUNNER_FPS, ciTimeout, ciWait, APPROVE_LABEL, approveButton, watchPress, check, launch, setupPage, setupPageQuiet, connect, leavePlay, eventually, caughtUp, eventuallyAfter, projectPoint, freshReload, waitForBoot, BOOT_CAP_MS, answerRestore, closePeer, finish, run, installModule, moduleZipPath, makeCollectibleChains, pageErrors, externalErrors, grabFrame, centeredClip, frameDelta, framePixelsOffColor, AUDIO_ARGS, audioMetrics, renderOffline, envelopeDelta, routeSkies, SKIES_DIR, openWsMode, fixtureMissing, sectionNotRun, evidenceOnly, SECTION_TIERS, RUN_TIERS };
+/**
+ * List a stand-in OFFICIAL module on a test page, so a suite's fake gallery module passes the app's
+ * official-module check (src/lib/moduleIntegrity.js). Works on the dev server only: a built app
+ * trusts its own table alone, so a suite on a build installs real modules.
+ * `files` = what the suite's route serves for the module folder, manifest.json included
+ * (name -> string | Buffer), byte for byte. Call it again when the served files change.
+ * Lists on the page now and on every later load of it.
+ * @param {import('playwright').Page} page
+ * @param {string} id
+ * @param {Record<string, string | Uint8Array>} files
+ * @param {{path?: string}} [opts] the folder in the modules repo (default `modules/<id>`)
+ */
+async function listOfficialModule(page, id, files, opts = {}) {
+	const { moduleDigest } = require('../../scripts/module-integrity.cjs');
+	const { manifest, sha256 } = moduleDigest((/** @type {string} */ name) => {
+		if (files[name] == null) throw new Error('listOfficialModule: ' + id + ' has no ' + name);
+		return Buffer.from(/** @type {any} */ (files[name]));
+	});
+	const entry = { name: String(manifest.name), version: String(manifest.version), path: opts.path ?? 'modules/' + id, sha256 };
+	const set = (/** @type {[string, any]} */ [key, value]) => {
+		const w = /** @type {any} */ (window);
+		w.__TP_DEV_OFFICIAL__ = { ...(w.__TP_DEV_OFFICIAL__ ?? {}), [key]: value };
+	};
+	await page.addInitScript(set, [id, entry]);
+	await page.evaluate(set, [id, entry]);
+	return entry;
+}
+
+module.exports = { servedIsLocalBuild, finishSection, t, sleep, pageEval, URL, toast, toastShown, paneHandleClick, coverageKey, openDial, GPU_ARGS, WEBGPU_ARGS, webgpuPremise, N6_UA, PATIENT_CLICK_MS, BATTERY_CI, LEAN_DRAW, SLOW_RUNNER_FPS, ciTimeout, ciWait, APPROVE_LABEL, approveButton, watchPress, check, launch, setupPage, setupPageQuiet, connect, leavePlay, eventually, caughtUp, eventuallyAfter, projectPoint, freshReload, waitForBoot, BOOT_CAP_MS, answerRestore, closePeer, finish, run, installModule, moduleZipPath, listOfficialModule, makeCollectibleChains, pageErrors, externalErrors, grabFrame, centeredClip, frameDelta, framePixelsOffColor, AUDIO_ARGS, audioMetrics, renderOffline, envelopeDelta, routeSkies, SKIES_DIR, openWsMode, fixtureMissing, sectionNotRun, evidenceOnly, SECTION_TIERS, RUN_TIERS };

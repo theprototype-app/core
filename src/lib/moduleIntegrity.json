@@ -81,12 +81,6 @@
 			"path": "modules/health",
 			"sha256": "354868ee993e745d0a3b95c97caca5937e78db0036e5f5cf91a17deae833d41b"
 		},
-		"hello": {
-			"name": "Hello Wave",
-			"version": "2.0.0",
-			"path": "modules/hello",
-			"sha256": "900ac6aabdb0b767863f44f5301c80c5cdb7f38d2715763cdb54f1a6702eee14"
-		},
 		"music-dj": {
 			"name": "Music DJ",
 			"version": "0.2.0",

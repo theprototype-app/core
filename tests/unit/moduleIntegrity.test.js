@@ -84,6 +84,10 @@ describe('the table this build ships', () => {
 		expect(officialEntry('__proto__')).toBe(null);
 	});
 
+	test('no official id is a built-in id (the generator skips them)', () => {
+		for (const id of Object.keys(OFFICIAL_MODULES)) expect(isCoreModuleId(id), id).toBe(false);
+	});
+
 	test('a built-in id stays built-in even when the modules repo lists it', () => {
 		// the repo's reference module shares the id of the built-in one: the built-in wins
 		expect(isCoreModuleId('hello')).toBe(true);
@@ -127,10 +131,35 @@ describe('official by content only', () => {
 		expect(isOfficialSource(officialInstallUrl(id))).toBe(true);
 		expect(isOfficialSource('https://cdn.jsdelivr.net/gh/theprototype-app/modules@format-2/modules/avatar')).toBe(true);
 		expect(isOfficialSource('https://CDN.jsdelivr.net/gh/theprototype-app/modules@main/modules/avatar')).toBe(true);
+		for (const url of [
+			'https://github.com/theprototype-app/modules/tree/main/modules/avatar',
+			'https://raw.githubusercontent.com/theprototype-app/modules/main/modules/avatar',
+			'https://fastly.jsdelivr.net/gh/theprototype-app/modules@main/modules/avatar',
+			'https://cdn.jsdelivr.net/gh/theprototype-app/modules/modules/avatar',
+			'https://cdn.jsdelivr.net/gh/theprototype-app/modules%40main/modules/avatar',
+			'https://cdn.jsdelivr.net:443/gh/ThePrototype-App/Modules@main/modules/avatar'
+		])
+			expect(isOfficialSource(url), url).toBe(true);
+		expect(isOfficialSource('https://cdn.jsdelivr.net/gh/theprototype-app/modules-fork@main/x')).toBe(false);
+		expect(isOfficialSource('https://github.com/someone/modules/tree/main/x')).toBe(false);
 		expect(isOfficialSource('https://cdn.jsdelivr.net/gh/someone/modules@main/x')).toBe(false);
 		expect(isOfficialSource('https://example.com/my-module')).toBe(false);
 		expect(isOfficialSource('zip')).toBe(false);
 		expect(isOfficialSource('')).toBe(false);
+	});
+});
+
+describe('the test stand-in list', () => {
+	test('is read behind the dev-server guard only, in one place', () => {
+		const files = ['src/lib/moduleIntegrity.js', 'src/lib/userModules.js', 'src/lib/moduleGallery.js', 'src/lib/sessionFormat.js'];
+		const hits = files.flatMap((f) => readFileSync(f, 'utf8').split('\n').filter((l) => l.includes('__TP_DEV_OFFICIAL__') && !l.trim().startsWith('//')));
+		expect(hits.length).toBe(1);
+		const src = readFileSync('src/lib/moduleIntegrity.js', 'utf8');
+		const at = src.indexOf('(globalThis).__TP_DEV_OFFICIAL__');
+		const guard = src.lastIndexOf('if (import.meta.env.DEV) {', at);
+		expect(guard).toBeGreaterThan(0);
+		// nothing closes the guard's block between it and the read
+		expect(src.slice(guard, at).split('\n').some((l) => l.trim() === '}')).toBe(false);
 	});
 });
 

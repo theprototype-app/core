@@ -87,11 +87,11 @@ export async function loadModuleGallery(force = false) {
 }
 
 /** The URL installUrl pulls an entry from: the official copy this build lists for the id
- * (moduleIntegrity.js). A row the build does not list has no install: its address is still
- * inside the official repo, so installUrl refuses it with words instead of running it.
+ * (moduleIntegrity.js). '' for a row the build does not list: every caller installs with
+ * `{official: true, id}`, and installUrl refuses that id in words before fetching anything.
  * @param {any} entry */
 export function galleryInstallUrl(entry) {
-	return officialInstallUrl(entry?.id) || (entry?.id ? `${MODULES_BASE}/unlisted/${encodeURIComponent(String(entry.id))}` : '');
+	return officialInstallUrl(entry?.id);
 }
 
 /** true when `a` is a newer dotted version than `b` @param {string} a @param {string} b */

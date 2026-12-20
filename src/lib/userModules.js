@@ -14,7 +14,11 @@ import {
 	deactivateModule
 } from './moduleSDK';
 import { createModuleScope, modulePrologue, attachModuleScope, releasePrologue } from './sdk/moduleScope.js';
-import { isCoreModuleId, officialEntry, officialInstallUrl, officialStatus, isOfficialSource, safeModulePath, mismatchText } from './moduleIntegrity.js';
+import { isCoreModuleId, officialEntry, officialInstallUrl, officialStatus, isOfficialSource, safeModulePath, mismatchText, unlistedText } from './moduleIntegrity.js';
+
+/** an official module's download is bounded before anything is checked or kept */
+const OFFICIAL_MAX_FILES = 256;
+const OFFICIAL_MAX_BYTES = 128 * 1024 * 1024;
 /** @typedef {import('./sdk/moduleScope.js').ModuleScope} ModuleScope */
 
 // User-installed modules: a zip upload or a URL pointing at a folder with
@@ -48,7 +52,7 @@ async function moduleGate(record, opts = {}) {
 	if (isCoreModuleId(record?.id)) return { refuse: '"' + record.id + '" is the id of a built-in module. An installed module cannot use it.', official: false };
 	const status = await officialStatus(record);
 	const mustBeOfficial = !!opts.official || record?.official === true || isOfficialSource(String(record?.source ?? ''));
-	if (mustBeOfficial && status === 'unlisted') return { refuse: name + ' is not one of this app version\'s official modules. Update the app.', official: false };
+	if (mustBeOfficial && status === 'unlisted') return { refuse: unlistedText(name), official: false };
 	if (mustBeOfficial && status === 'mismatch') return { refuse: mismatchText(name), official: false };
 	return { refuse: '', official: status === 'official' };
 }
@@ -215,7 +219,8 @@ function registerRecordAssets(record) {
 /** Register one stored record with the SDK @param {any} record */
 export async function activateUserModule(record) {
 	if (isModuleLoaded(record.id)) return true;
-	// checked at EVERY start, not only at install: the stored bytes can be rewritten
+	// checked at EVERY start, not only at install: an official copy whose stored bytes were changed
+	// is not started. (A record rewritten into "the person's own copy" runs as one: not official.)
 	const gate = await moduleGate(record).catch(() => ({ refuse: mismatchText(String(record?.name || record?.id)), official: false }));
 	if (gate.refuse) {
 		console.log('user module ' + record?.id + ' refused: ' + gate.refuse);
@@ -338,6 +343,9 @@ export async function installZip(file) {
 	}
 }
 
+/** the files a manifest lists (entry aside) @param {any} raw @returns {any[]} */
+const list0 = (raw) => (Array.isArray(raw?.files) ? raw.files : []);
+
 /** Install from a URL serving manifest.json (+ listed files)
  * @param {string} url
  * @param {{onStatus?: (kind: 'idle'|'busy'|'ok'|'error', text: string, detail?: string) => void, official?: boolean, id?: string, pageOnly?: boolean}} [opts]
@@ -356,6 +364,11 @@ export async function installUrl(url, opts = {}) {
 	const report = opts.onStatus ?? setStatus;
 	const base = normalizeRepoUrl(url);
 	const official = !!opts.official || isOfficialSource(base);
+	// an official install of an id this build does not list: refused before anything is fetched
+	if (opts.official && opts.id && !officialEntry(opts.id)) {
+		report('error', 'Could not install ' + opts.id, unlistedText(opts.id));
+		return false;
+	}
 	try {
 		report('busy', 'Fetching manifest.json…', base);
 		let manifestResponse;
@@ -372,8 +385,16 @@ export async function installUrl(url, opts = {}) {
 		const manifestBytes = new Uint8Array(await manifestResponse.arrayBuffer());
 		const rawManifest = JSON.parse(strFromU8(manifestBytes));
 		const manifest = validateManifest(rawManifest);
-		if (official && opts.id && manifest.id !== opts.id) throw new Error(mismatchText(officialEntry(opts.id)?.name ?? opts.id));
-		if (!(await confirmModuleFormat(manifest))) {
+		if (official) {
+			// before any question or further download: the manifest must name the module and the
+			// version this build lists (the digest decides in the end; this stops early)
+			const want = officialEntry(opts.id ?? manifest.id);
+			if (!want) throw new Error(unlistedText(manifest.name));
+			if ((opts.id && manifest.id !== opts.id) || manifest.version !== want.version) throw new Error(mismatchText(want.name));
+			if (list0(rawManifest).length > OFFICIAL_MAX_FILES) throw new Error(mismatchText(want.name));
+		}
+		// the format question is for a module somebody chose; an official one is this build's own
+		if (!official && !(await confirmModuleFormat(manifest))) {
 			report('idle', '');
 			return false;
 		}
@@ -386,6 +407,7 @@ export async function installUrl(url, opts = {}) {
 		const files = {};
 		// the manifest's own bytes are kept for an official id: the check at every start needs them
 		if (official || officialEntry(manifest.id)) files['manifest.json'] = manifestBytes;
+		let total = manifestBytes.byteLength;
 		for (const path of list) {
 			if (path === 'manifest.json') continue;
 			report('busy', 'Downloading ' + path + '…', manifest.name + ' v' + manifest.version);
@@ -398,6 +420,8 @@ export async function installUrl(url, opts = {}) {
 			if (!response.ok)
 				throw new Error(path + ' returned ' + response.status + ' ' + response.statusText);
 			files[path] = new Uint8Array(await response.arrayBuffer());
+			total += files[path].byteLength;
+			if (official && total > OFFICIAL_MAX_BYTES) throw new Error(mismatchText(manifest.name));
 		}
 		const previous = get(userModules).find((m) => m.id === manifest.id);
 		/** @type {any} */
@@ -433,12 +457,7 @@ export async function installUrl(url, opts = {}) {
  * @returns {Promise<boolean>}
  */
 export async function installOfficial(id, opts = {}) {
-	const url = officialInstallUrl(id);
-	if (!url) {
-		(opts.onStatus ?? setStatus)('error', 'Could not install ' + id, id + ' is not one of this app version\'s official modules. Update the app.');
-		return false;
-	}
-	return installUrl(url, { ...opts, official: true, id });
+	return installUrl(officialInstallUrl(id), { ...opts, official: true, id });
 }
 
 /** Re-fetch a URL-installed module @param {any} record */
@@ -513,7 +532,8 @@ export async function reloadUserModule(record) {
 		if (mod.id !== current.id) throw new Error('manifest id and module id differ');
 		deactivateModule(current.id);
 		// what a dev reload brings is the person's own copy from here on
-		const updated = { ...current, ...manifest, files, official: false, updatedAt: Date.now(), appVersion: APP_VERSION };
+		// (its source becomes where it now comes from: an official address would demand the check at the next start)
+		const updated = { ...current, ...manifest, files, official: false, source: isOfficialSource(String(current.source ?? '')) ? base : current.source, updatedAt: Date.now(), appVersion: APP_VERSION };
 		registerRecordAssets(updated);
 		initModules([mod]);
 		markOfficial(current.id, false);
@@ -633,7 +653,13 @@ async function restoreUserModules() {
 		userModules.set(stored);
 		const disabled = get(disabledModules);
 		for (const record of stored) {
-			if (!disabled.includes(record.id)) await activateUserModule(record);
+			if (disabled.includes(record.id)) continue;
+			// an official copy stored before the check existed has no manifest bytes to check: fetch
+			// this build's copy once in its place (when that fails, the start below refuses it in words)
+			if (officialEntry(record?.id) && !isCoreModuleId(record.id) && !record.files?.['manifest.json'] && isOfficialSource(String(record.source ?? ''))) {
+				if (await installOfficial(record.id, { onStatus: () => {} }).catch(() => false)) continue;
+			}
+			await activateUserModule(record);
 		}
 	} catch (error) {
 		console.log('user modules load failed', error);

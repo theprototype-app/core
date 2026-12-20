@@ -98,7 +98,7 @@ describe('official install', () => {
 		expect(await installUrl('https://cdn.jsdelivr.net/gh/theprototype-app/modules@format-2/modules/brand-new', { onStatus: log.onStatus })).toBe(false);
 		expect(calls.put).toEqual([]);
 		expect(calls.scopes).toEqual([]);
-		expect(log.seen.at(-1)).toContain('Brand New is not one of this app version\'s official modules. Update the app.');
+		expect(log.seen.at(-1)).toContain('Brand New is not one of this app version\'s official modules. It may need a newer app version.');
 	});
 
 	test('another module served in its place is refused', async () => {
@@ -115,6 +115,31 @@ describe('official install', () => {
 		expect(await installUrl(officialInstallUrl(ID), { official: true, id: ID, onStatus: () => {} })).toBe(false);
 		expect(fetched.length).toBe(1); // the manifest only
 		expect(calls.put).toEqual([]);
+	});
+
+	test('an id the build does not list is refused before anything is fetched', async () => {
+		const fetched = serve(good);
+		const log = statusLog();
+		expect(await installUrl('', { official: true, id: 'brand-new', onStatus: log.onStatus })).toBe(false);
+		expect(fetched).toEqual([]);
+		expect(log.seen.at(-1)).toContain('brand-new is not one of this app version\'s official modules.');
+	});
+
+	test('a manifest of another version stops before any file is fetched', async () => {
+		const old = { ...manifest, version: '0.0.1' };
+		const fetched = serve({ 'manifest.json': bytes(JSON.stringify(old)), 'module.js': good['module.js'] });
+		expect(await installUrl(officialInstallUrl(ID), { official: true, id: ID, onStatus: () => {} })).toBe(false);
+		expect(fetched.length).toBe(1);
+		expect(calls.put).toEqual([]);
+	});
+
+	test('the repo by its other addresses is held to the same check', async () => {
+		for (const url of ['https://github.com/theprototype-app/modules/tree/main/modules/avatar', 'https://fastly.jsdelivr.net/gh/theprototype-app/modules@main/modules/avatar', 'https://cdn.jsdelivr.net/gh/theprototype-app/modules/modules/avatar']) {
+			serve(evil);
+			expect(await installUrl(url, { onStatus: () => {} }), url).toBe(false);
+			expect(calls.put, url).toEqual([]);
+			expect(calls.scopes, url).toEqual([]);
+		}
 	});
 
 	test('matching bytes are stored, marked and started', async () => {
@@ -160,6 +185,21 @@ describe('a stored copy is checked when it starts', () => {
 			// official bytes, but the record starts another file
 			expect(await activateUserModule(record({ ...good, 'x.js': bytes('x') }, { official: true, entry: 'x.js' }))).toBe(false);
 			expect(calls.scopes).toEqual([]);
+		} finally {
+			restore();
+		}
+	});
+
+	test('official bytes held in another array type are not accepted', async () => {
+		const restore = await expectInTable(good);
+		try {
+			// element VALUES equal the official bytes; the buffer (what would run) is something else
+			const wide = new Float64Array(good['module.js']);
+			const files = /** @type {any} */ ({ ...good, 'module.js': wide });
+			expect(await moduleDigest(files)).toBe('');
+			expect(await activateUserModule(record(files, { official: true, source: officialInstallUrl(ID) }))).toBe(false);
+			expect(calls.scopes).toEqual([]);
+			expect(get(officialModuleIds)).toEqual([]);
 		} finally {
 			restore();
 		}

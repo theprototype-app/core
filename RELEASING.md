@@ -211,6 +211,16 @@ released version instead of drifting (it carried a stale 1.8.0 before 1.11.0).
   `packs`/`format-1`). A modules merge alone no longer reaches production's gallery.
   A change that the previous major cannot read takes a NEW tag (`format-N+1`) and moves the app's fallback in
   `sceneTemplates.js` / `moduleGallery.js`, never a retag of the old one.
+- **Official modules are the copy the release was built with.** After the modules retag and BEFORE the version
+  commit, write the table the app checks every official module against (and the versions beside it), from the
+  same ref:
+  ```sh
+  node scripts/module-integrity.cjs --ref format-2 && node scripts/module-versions.cjs --ref format-2
+  ```
+  The app installs official modules from the commit the table names (`src/lib/moduleIntegrity.json`), so that
+  commit must be pushed, and a module release reaches the app only with an app release. A module the modules repo
+  added later shows in Browse and does not install until the next app release. `--check` exits 1 when the table
+  is not the ref's. A build with its own `VITE_MODULES_BASE` needs a table written from that base's content.
 - **Record the release's known reds** (the desk battery's baseline, pipeline-1): right after the tag, run the
   battery once ON THE TAG — two halves, each on a pc slot where the e2e-slot setup has them — and save it:
   ```sh

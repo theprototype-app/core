@@ -61,10 +61,23 @@ function main() {
 	const commit = git(['rev-parse', ref + '^{commit}'], { encoding: 'utf8' }).trim();
 	const list = JSON.parse(git(['show', `${commit}:index.json`], { encoding: 'utf8' }));
 	if (!Array.isArray(list)) throw new Error('index.json is not a list');
+	// a built-in module's id is never an installed module's (CORE_MODULE_IDS, src/lib/moduleIntegrity.js)
+	const coreSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'lib', 'moduleIntegrity.js'), 'utf8');
+	const coreList = /export const CORE_MODULE_IDS = \[([^\]]*)\]/.exec(coreSrc);
+	if (!coreList) throw new Error('CORE_MODULE_IDS not found in src/lib/moduleIntegrity.js');
+	const core = new Set([...coreList[1].matchAll(/'([^']+)'/g)].map((m) => m[1]));
 	/** @type {Record<string, any>} */
 	const modules = {};
 	for (const e of list) {
-		if (!e || !e.id || !e.source) continue;
+		if (!e || !e.id || !e.source) {
+			console.log('skipped a row with no id or source: ' + JSON.stringify(e).slice(0, 80));
+			continue;
+		}
+		if (core.has(String(e.id))) {
+			console.log('skipped ' + e.id + ': the id of a built-in module');
+			continue;
+		}
+		if (Object.prototype.hasOwnProperty.call(modules, String(e.id))) throw new Error('index.json lists ' + e.id + ' twice');
 		const folder = String(e.source).replace(/^\/+|\/+$/g, '');
 		if (!safeModulePath(folder)) throw new Error(e.id + ': unsafe source ' + JSON.stringify(e.source));
 		const { manifest, sha256: digest } = moduleDigest((file) => /** @type {any} */ (git(['show', `${commit}:${folder}/${file}`])));

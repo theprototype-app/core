@@ -26,7 +26,15 @@ export const isCoreModuleId = (id) => typeof id === 'string' && CORE_MODULE_IDS.
 
 /** @param {unknown} id @returns {OfficialEntry | null} */
 export function officialEntry(id) {
-	return typeof id === 'string' && Object.prototype.hasOwnProperty.call(OFFICIAL_MODULES, id) ? OFFICIAL_MODULES[id] : null;
+	if (typeof id !== 'string') return null;
+	// DEV SERVER ONLY: a test page lists stand-in official modules here (tests/e2e helpers.cjs
+	// listOfficialModule). `import.meta.env.DEV` is false in a build, so the branch and the name
+	// are not in one (unit `moduleIntegrity` holds the guard): a release trusts its table alone.
+	if (import.meta.env.DEV) {
+		const extra = /** @type {any} */ (globalThis).__TP_DEV_OFFICIAL__;
+		if (extra && Object.prototype.hasOwnProperty.call(extra, id)) return extra[id];
+	}
+	return Object.prototype.hasOwnProperty.call(OFFICIAL_MODULES, id) ? OFFICIAL_MODULES[id] : null;
 }
 
 const CDN_REPO = 'https://cdn.jsdelivr.net/gh/theprototype-app/modules@';
@@ -46,9 +54,28 @@ export function officialInstallUrl(id) {
  * an install from there is an official install and must pass the check. @param {string} url */
 export function isOfficialSource(url) {
 	const text = String(url ?? '').trim();
+	if (!text) return false;
 	// compare case-blind: host names are, and a path that differs only by case must not slip past
+	const base = OFFICIAL_BASE.toLowerCase();
 	const lower = text.toLowerCase();
-	return lower.startsWith(CDN_REPO.toLowerCase()) || lower === OFFICIAL_BASE.toLowerCase() || lower.startsWith(OFFICIAL_BASE.toLowerCase() + '/');
+	if (lower === base || lower.startsWith(base + '/')) return true;
+	// the repo by any of its addresses: the CDN (any ref, any jsDelivr host) and GitHub itself
+	try {
+		const u = new URL(text);
+		const host = u.hostname.toLowerCase();
+		let path = u.pathname;
+		try {
+			path = decodeURIComponent(path);
+		} catch {
+			/* a broken escape: match the raw path */
+		}
+		path = path.toLowerCase();
+		if (host === 'jsdelivr.net' || host.endsWith('.jsdelivr.net')) return /^\/gh\/theprototype-app\/modules(@|\/|$)/.test(path);
+		if (host === 'github.com' || host === 'raw.githubusercontent.com' || host === 'raw.github.com') return /^\/theprototype-app\/modules(\/|$)/.test(path);
+	} catch {
+		/* not a URL ('zip', 'export'): not an official source */
+	}
+	return false;
 }
 
 /** A path a module may list: relative, forward slashes, no `.` or `..` segment, no control
@@ -86,7 +113,8 @@ export async function moduleDigest(files) {
 		if (have.length !== paths.length || have.some((p) => !paths.includes(p))) return '';
 		let text = '';
 		for (const p of paths) {
-			if (!safeModulePath(p) || !files[p]) return '';
+			// bytes only: another array type hashes by element value and runs by its buffer
+			if (!safeModulePath(p) || !(files[p] instanceof Uint8Array)) return '';
 			text += p + '\n' + (await sha256Hex(files[p])) + '\n';
 		}
 		return await sha256Hex(new TextEncoder().encode(text));
@@ -121,6 +149,9 @@ export async function officialStatus(record) {
 
 /** What a person reads when an official module fails the check. @param {string} name */
 export const mismatchText = (name) => name + ' was not loaded: the download did not match this app version. Try again, or update the app.';
+
+/** What a person reads when the build has no official module of that name. @param {string} name */
+export const unlistedText = (name) => name + ' is not one of this app version\'s official modules. It may need a newer app version.';
 
 /** What a tool caller (the connected AI) reads for the same refusal. @param {string} name */
 export const mismatchToolText = (name) => name + ' did not match this app version\u2019s copy and was not loaded.';

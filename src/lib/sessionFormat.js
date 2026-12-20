@@ -713,7 +713,8 @@ async function installRequired(entries, opts = {}) {
 		if (await installUrl(galleryInstallUrl(found), { official: true, id: found.id, pageOnly: !!opts.pageOnly })) installed++;
 		else absent.push(entry.id);
 	}
-	if (installed)
+	// page only: nothing was installed, the game just runs
+	if (installed && !opts.pageOnly)
 		showToast(
 			'Installed ' + installed + ' module' + (installed === 1 ? '' : 's') + ' from the gallery' +
 				'. Every player needs their own copy'

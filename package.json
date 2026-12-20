@@ -11,7 +11,7 @@
 		"dev": "vite dev",
 		"certs": "node scripts/gen-certs.cjs",
 		"build": "vite build",
-		"postbuild": "node scripts/csp-headers.cjs && node scripts/export-manifest.cjs && node scripts/check-browser-floor.cjs && node scripts/check-prerender-toasts.cjs",
+		"postbuild": "node scripts/csp-headers.cjs && node scripts/export-manifest.cjs && node scripts/check-browser-floor.cjs && node scripts/check-prerender-toasts.cjs && node scripts/check-dev-seams.cjs",
 		"check:export": "node scripts/check-export.cjs",
 		"catalog": "node scripts/agent-tool-catalog.cjs",
 		"catalog:agent": "node scripts/agent-tool-catalog.cjs",

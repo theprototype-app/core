@@ -1,0 +1,1 @@
+- Animation nodes moved into their definitions (internal, no change to how scenes play): the motion effects (Spin, Orbit, the tweens, Rotor, Path Patrol and the rest) and the animation players (Play Animation, Set Expression, Blend by Speed, Set Animation Parameter, Attach to Socket) now run from their own node files. Saves, sync and the AI tools are unchanged.

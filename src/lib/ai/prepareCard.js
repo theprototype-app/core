@@ -115,7 +115,8 @@ export async function prepareAction(a, setting, ctx) {
 	if (row.type === 'number' && !Number.isInteger(parsed.value)) return ctx.fail(row.name + ' value: a whole number from ' + row.min + ' to ' + row.max);
 	if (parsed.value === now) return { unchanged: true, preference: row.name, value: parsed.said, where: row.where };
 	// one card at a time across kinds: another kind's open card (My nodes) is never replaced in place
-	if (get(preparedCard) && !cards.has(get(preparedCard).id)) return ctx.fail('another card is already waiting for the person: one at a time. Ask again after they answer it.', { busy: true, waitingFor: 'the person' });
+	const held = get(preparedCard);
+	if (held && !cards.has(held.id)) return ctx.fail('another card is already waiting for the person: one at a time. Ask again after they answer it.', { busy: true, waitingFor: 'the person' });
 	const open = openCard();
 	if (open) {
 		if (open.owner === owner && open.name === row.name && open.value === parsed.value) return { ...answer(open), reused: true };

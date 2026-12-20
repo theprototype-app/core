@@ -12,7 +12,7 @@ import { peerHas, myFeatures, WIRE_PROTO } from '$lib/wireProto';
 import { sendAgentLogTo } from '$lib/agentLog';
 import { sendAgentChatBacklogTo } from '$lib/agentChat';
 import { sendConnectorMutesTo } from '$lib/connectorMute.js'; // 113-final Q6b
-import { myKind, rosterRowsOut, isAgentSession } from '$lib/inviteStore';
+import { myKind, rosterRowsOut, isAgentSession, inviteIdOf } from '$lib/inviteStore';
 import { isHeldOut, blockReplay } from '$lib/peerModeration';
 import { myDevice } from '$lib/peerFacts';
 import { sessionHost } from '$lib/connectionState';
@@ -174,7 +174,7 @@ export function sendHandshake(self, conn, peerId, getobjects, id, opts = {}) {
 	// proves itself with if it (or we) reload. A fresh one after every relink (it was taken by the dial).
 	if (!get(sessionHost) && !self.hostAway && myKind() !== 'agent' && !self.rj.hasIssued(peerId)
 		&& /** @type {any[]} */ (get(userdata)).some((/** @type {any} */ u) => u[0] === peerId)) {
-		self.rj.issue(peerId, conn, self.invitedRoles.get(peerId));
+		self.rj.issue(peerId, conn, self.invitedRoles.get(peerId), inviteIdOf(peerId));
 	}
 	// 60-int: a HEAL says so before anything that is answered. Our end of the old link is
 	// closed (F-3's silence close, or a drop), but theirs may still read `open` — a close

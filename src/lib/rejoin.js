@@ -56,6 +56,7 @@ const store = {
 
 const PEER_ID = /^[a-z0-9-]{3,64}$/i;
 /** the shape of a secret rejoinLinks mints (32 bytes, base64) */
+const INVITE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const SECRET = /^[A-Za-z0-9+/]{43}=$/;
 /** how many guests a host record may hold (the mesh cap is far below this) */
 const MAX_GUESTS = 64;
@@ -87,15 +88,24 @@ export function rememberRejoin(id, host, now = Date.now(), secret = null) {
 	else store.remove(REJOIN_KEY);
 }
 
+/** One guest's row of the host record: its secret, the role an invite gave it and that invite's id. @param {any} v */
+function guestRow(v) {
+	/** @type {{s: string, role?: string, inv?: string}} */
+	const out = { s: v.s };
+	if (v.role === 'edit' || v.role === 'view') out.role = v.role;
+	if (typeof v.inv === 'string' && INVITE_ID.test(v.inv)) out.inv = v.inv;
+	return out;
+}
+
 /** On pagehide while hosting: our id and each admitted guest's secret, or nothing (no guest holds one).
- * @param {string | null | undefined} id @param {Record<string, {s: string, role?: string}>} guests @param {number} [now] */
+ * @param {string | null | undefined} id @param {Record<string, {s: string, role?: string, inv?: string}>} guests @param {number} [now] */
 export function rememberHostRejoin(id, guests, now = Date.now()) {
-	/** @type {Record<string, {s: string, role?: string}>} */
+	/** @type {Record<string, {s: string, role?: string, inv?: string}>} */
 	const keep = {};
 	let n = 0;
 	for (const [g, v] of Object.entries(guests ?? {})) {
 		if (n >= MAX_GUESTS || !PEER_ID.test(g) || g === id || !v || typeof v.s !== 'string' || !SECRET.test(v.s)) continue;
-		keep[g] = v.role === 'edit' || v.role === 'view' ? { s: v.s, role: v.role } : { s: v.s };
+		keep[g] = guestRow(v);
 		n++;
 	}
 	if (id && PEER_ID.test(id) && n) store.set(HOST_REJOIN_KEY, JSON.stringify({ id, at: now, guests: keep }));
@@ -103,7 +113,7 @@ export function rememberHostRejoin(id, guests, now = Date.now()) {
 }
 
 /** The host record, ONCE per page and only while fresh. @param {number} [now]
- * @returns {{id: string, at: number, guests: Record<string, {s: string, role?: string}>} | null} */
+ * @returns {{id: string, at: number, guests: Record<string, {s: string, role?: string, inv?: string}>} | null} */
 export function takeHostRejoin(now = Date.now()) {
 	let rec;
 	try {
@@ -115,12 +125,12 @@ export function takeHostRejoin(now = Date.now()) {
 	if (!rec || typeof rec !== 'object' || typeof rec.id !== 'string' || !PEER_ID.test(rec.id)) return null;
 	if (!Number.isFinite(rec.at) || now - rec.at < 0 || now - rec.at > REJOIN_WINDOW_MS) return null;
 	if (!rec.guests || typeof rec.guests !== 'object' || Array.isArray(rec.guests)) return null;
-	/** @type {Record<string, {s: string, role?: string}>} */
+	/** @type {Record<string, {s: string, role?: string, inv?: string}>} */
 	const guests = {};
 	let n = 0;
 	for (const [g, v] of Object.entries(rec.guests)) {
 		if (n >= MAX_GUESTS || !PEER_ID.test(g) || g === rec.id || !v || typeof v !== 'object' || typeof v.s !== 'string' || !SECRET.test(v.s)) continue;
-		guests[g] = v.role === 'edit' || v.role === 'view' ? { s: v.s, role: v.role } : { s: v.s };
+		guests[g] = guestRow(v);
 		n++;
 	}
 	return n ? { id: rec.id, at: rec.at, guests } : null;

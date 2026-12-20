@@ -507,6 +507,15 @@ export function noteAdmittedLeft(peerId) {
 	if (g) g.left = true;
 }
 
+/** Does this invite still stand for the people who came in by it: listed, not revoked, not expired (all uses spent
+ * still stands). @param {string} id @param {number} [now] */
+export function inviteStillGood(id, now = Date.now()) {
+	const record = get(invites).find((r) => r.id === id);
+	if (!record) return false;
+	const state = inviteState(record, now);
+	return state === 'active' || state === 'used';
+}
+
 /** the invite a peer came in by (for Users: "Revoke invite" on its row) @param {string} peerId */
 export function inviteIdOf(peerId) {
 	return grants.get(String(peerId || '').toLowerCase())?.inviteId ?? null;

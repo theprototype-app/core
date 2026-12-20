@@ -2,6 +2,7 @@
 // A returning link proves itself (rejoinProof + rejoinLinks): the exchange both ways, the quiet link,
 // the secrets' lifetimes, and that no secret reaches the diagnostics bundle.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { readFileSync } from 'node:fs';
 
 const mem = new Map();
 globalThis.sessionStorage = {
@@ -421,5 +422,64 @@ describe('a dial that cannot prove it', () => {
 		t = 2000 + R.REJOIN_WINDOW_MS + 1; // c0c0c said goodbye at 2000
 		rj.putBack('c0c0c');
 		expect(rj.takeReturning('c0c0c')).toBe(null); // the window counts from the first goodbye
+	});
+});
+
+describe('a way back ends with what gave it', () => {
+	it('the invite a guest came by rides with its secret, through a host reload and a proven return', () => {
+		let t = 1000;
+		const rj = L.createRelinks({ myId: () => 'a1a1a', acceptSecretFrom: () => false, now: () => t });
+		const sent = [];
+		rj.issue('b0b0b', { send: (m) => sent.push(m) }, 'view', 'inv-1');
+		const s = sent[0].s;
+		expect(rj.hostRecord(['b0b0b'])).toEqual({ b0b0b: { s, role: 'view', inv: 'inv-1' } });
+		R.rememberHostRejoin('a1a1a', rj.hostRecord(['b0b0b']), 1000);
+		const rec = R.takeHostRejoin(1500);
+		expect(rec.guests).toEqual({ b0b0b: { s, role: 'view', inv: 'inv-1' } });
+		R.rememberHostRejoin('a1a1a', { b0b0b: { s, inv: '<x>' } }, 1000);
+		expect(R.takeHostRejoin(1500).guests).toEqual({ b0b0b: { s } });
+
+		const again = L.createRelinks({ myId: () => 'a1a1a', acceptSecretFrom: () => false, now: () => t });
+		again.restoreReturning(rec.guests, rec.at);
+		expect(again.takeReturning('b0b0b')).toEqual({ s, role: 'view', inv: 'inv-1' });
+		again.putBack('b0b0b', false); // proven
+		// the greeting after the return names no invite (the return proved a secret, not a link): the one it came by stays
+		again.issue('b0b0b', { send: (m) => sent.push(m) }, 'view');
+		expect(again.hostRecord(['b0b0b']).b0b0b.inv).toBe('inv-1');
+		again.forget('b0b0b');
+		again.issue('b0b0b', { send: (m) => sent.push(m) });
+		expect(again.hostRecord(['b0b0b']).b0b0b.inv).toBeUndefined();
+	});
+
+	it('a guest whose link ended without a goodbye keeps its way back for the window only', () => {
+		let t = 1000;
+		const rj = L.createRelinks({ myId: () => 'a1a1a', acceptSecretFrom: () => false, now: () => t });
+		const sent = [];
+		rj.issue('b0b0b', { send: (m) => sent.push(m) });
+		rj.lapsed('b0b0b');
+		t += R.REJOIN_WINDOW_MS - 1;
+		expect(rj.takeReturning('b0b0b')).toEqual({ s: sent[0].s });
+		rj.putBack('b0b0b');
+		t += 2;
+		expect(rj.takeReturning('b0b0b')).toBe(null);
+		// a guest that said it reloads keeps the time of its goodbye: a later end of the link does not extend it
+		rj.issue('c0c0c', { send: (m) => sent.push(m) });
+		rj.unloaded('c0c0c');
+		t += R.REJOIN_WINDOW_MS - 10;
+		rj.lapsed('c0c0c');
+		t += 20;
+		expect(rj.takeReturning('c0c0c')).toBe(null);
+	});
+
+	it('the join path asks again under Require approval and when the invite has ended', () => {
+		const admit = readFileSync(new URL('../../src/lib/wire/admit.js', import.meta.url), 'utf8');
+		const back = admit.slice(admit.indexOf('if (!conn.__rjDone) {'), admit.indexOf('// Update approval status on expected connections'));
+		expect(back).toMatch(/!get\(requireApproval\)[^;]*\n?[^;]*self\.rj\.takeReturning\(conn\.peer\)/);
+		expect(back).toMatch(/back\.inv && !inviteStillGood\(back\.inv\)/);
+		const proven = admit.slice(admit.indexOf('const proven = '), admit.indexOf('const testBot = '));
+		expect(proven).toMatch(/!get\(requireApproval\)/);
+		const handler = readFileSync(new URL('../../src/lib/peerHandler.svelte.js', import.meta.url), 'utf8');
+		const fin = handler.slice(handler.indexOf('\tfinalizeDisconnect(peerId, relay) {'));
+		expect(fin.slice(0, 4000)).toMatch(/this\.rj\.lapsed\(peerId\)/);
 	});
 });

@@ -10,7 +10,7 @@ import { applyJoinRefusal } from '$lib/peerApproval';
 import { WIRE_PROTO, protoOf, protoVerdict, setPeerFeatures, isRefuseMessage, clearOlderPeer } from '$lib/wireProto';
 import { pauseToastText } from '$lib/inviteLimits';
 import { resumeInviteJoins } from '$lib/inviteStore';
-import { verifyInviteDial, dialingWithInvite, myKind, noteDialKind, noteJoinedVia, agentsAsGuests, isAgentPeer } from '$lib/inviteStore';
+import { verifyInviteDial, dialingWithInvite, myKind, noteDialKind, noteJoinedVia, agentsAsGuests, isAgentPeer, inviteStillGood } from '$lib/inviteStore';
 import { isBlocked, isHeldOut, requireApproval } from '$lib/peerModeration';
 import { sessionHost, markPeerJoined, noteApprovalStarted, clearApprovalStarted, approvalStartedAt, APPROVAL_WINDOW_MS, MAX_PENDING_APPROVALS, roomIsFull } from '$lib/connectionState';
 import { getAuthProvider, rolesInfo } from '$lib/cloudHooks';
@@ -123,9 +123,17 @@ export function handleConnection(self, conn) {
 	if (!conn.__rjDone) {
 		/** @type {any} */ (conn).__rjDone = true;
 		if (conn?.metadata?.rj === 1 && !get(sessionHost)) self.rj.supersede(conn.peer);
-		const back = conn?.metadata?.rj === 1 && !get(sessionHost) && myKind() !== 'agent' && !self.removedPeers.has(conn.peer)
+		// "Require approval to join" overrides this admit like every other: the dial goes the ordinary way (a card) and
+		// its secret is left where it is. A guest that came by an invite comes back only while that invite stands:
+		// revoked, expired or forgotten, its secret is spent and it asks again.
+		let back = conn?.metadata?.rj === 1 && !get(sessionHost) && myKind() !== 'agent' && !self.removedPeers.has(conn.peer) && !get(requireApproval)
 			? self.rj.takeReturning(conn.peer)
 			: null;
+		if (back && back.inv && !inviteStillGood(back.inv)) {
+			self.rj.putBack(conn.peer, false);
+			self.rj.forget(conn.peer);
+			back = null;
+		}
 		if (conn?.metadata?.rj === 1) log('info', 'net', 'a dial says it comes back', { peer: conn.peer, held: !!back, hosting: !get(sessionHost) });
 		if (back && !roomIsFull(self) && !isHeldOut(conn.peer)) {
 			const again = () => handleConnection(self, conn);
@@ -246,7 +254,7 @@ export function handleConnection(self, conn) {
 			// role an invite gave it
 			const proven = /** @type {any} */ (conn).__rjOk;
 			/** @type {any} */ (conn).__rjOk = undefined;
-			if (proven && !roomIsFull(self) && !isHeldOut(conn.peer)) {
+			if (proven && !roomIsFull(self) && !isHeldOut(conn.peer) && !get(requireApproval)) {
 				found = true;
 				self.cameBack.add(conn.peer);
 				if (proven.role) self.invitedRoles.set(conn.peer, proven.role);

@@ -50,7 +50,7 @@ h.run(async () => {
 	const short = (x) => String(JSON.stringify(x)).slice(0, 300);
 	const lib = () => page.evaluate(() => window.__lib);
 	const card = page.locator('#library-question');
-	const rows = () => page.evaluate(() => { let v; window.__tp.test.v1.libraryQuestion.libraryGrantRows.subscribe((x) => (v = x))(); return v; });
+	const rows = () => page.evaluate(() => { let v; window.__tp.test.v1.libraryGrantRows.subscribe((x) => (v = x))(); return v; });
 	const sceneCount = () => page.evaluate(() => { let g; window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))(); return g ? g.children.length : -1; });
 
 	console.log('\n=== 1. core alone has no library ===');
@@ -80,6 +80,8 @@ h.run(async () => {
 	await page.evaluate(() => document.querySelector('#library-question-session').dispatchEvent(new MouseEvent('click', { bubbles: true })));
 	const spoken = await page.evaluate(() => window.__tp.test.v1.personAsk.answerNewestAsk('For this session'));
 	await page.waitForTimeout(300);
+	// the store's own press, handed something that only looks like a real click
+	await page.evaluate(() => { let q; window.__tp.test.v1.libraryQuestion.subscribe((x) => (q = x))(); q.press(true, { isTrusted: true, type: 'click' }); q.press(true, new MouseEvent('click')); });
 	h.check((await card.count()) === 1 && (await lib()).calls.length === 0 && !spoken, '2. a scripted click and the spoken-answer hook answer nothing');
 	h.check((await page.evaluate(() => window.__tp.test.v1.personAsk.openPersonQuestions?.('connector:g_1')?.length ?? 0)) === 0, '2. it is not a person question of the usual kind');
 	await page.locator('#library-question-session').click();
@@ -98,7 +100,7 @@ h.run(async () => {
 	const held = await rows();
 	h.check(held.length === 1 && held[0].label === 'Search the community library (this session)' && held[0].app === by, `3. one row (${short(held)})`);
 	h.check(!(await page.evaluate(() => window.__tp.test.v1.showGrants.showGrants().some((g) => /library/i.test(g.kind + g.what)))), '3. it is not one of the stored grant kinds');
-	await page.evaluate((k) => window.__tp.test.v1.libraryQuestion.revokeLibraryGrant(k), held[0].key);
+	await page.evaluate((k) => window.__tp.test.v1.revokeLibraryGrant(k), held[0].key);
 	h.check((await rows()).length === 0, '3. Revoke takes the row away');
 	const second = start('search_assets', { source: 'community' });
 	await card.waitFor({ state: 'visible', timeout: 20000 });
@@ -119,7 +121,7 @@ h.run(async () => {
 		const r = await call('search_assets', { source: 'community', item: 'door1', read: 'readme', page: 1 + (i % 3) });
 		if (r?.error) over = r;
 	}
-	h.check(/32 KB a minute/.test(over?.error ?? ''), `4. past 32 KB a minute a read is refused (${short(over)})`);
+	h.check(/32 KB of kit text/.test(over?.error ?? ''), `4. past 32 KB a minute a read is refused (${short(over)})`);
 	h.check(!(await lib()).calls.some((c) => c[0] === 'fetchBundle'), '4. no call fetched a bundle');
 
 	console.log('\n=== 5. place is a proposal ===');
@@ -143,7 +145,7 @@ h.run(async () => {
 	}
 
 	console.log('\n=== 6. Not now on the question ===');
-	await page.evaluate((k) => window.__tp.test.v1.libraryQuestion.revokeLibraryGrant(k), (await rows())[0].key);
+	await page.evaluate((k) => window.__tp.test.v1.revokeLibraryGrant(k), (await rows())[0].key);
 	const before = (await lib()).calls.length;
 	const third = start('search_assets', { source: 'community', query: 'race' });
 	await card.waitFor({ state: 'visible', timeout: 20000 });

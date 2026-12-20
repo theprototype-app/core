@@ -4,7 +4,7 @@
 	// stored grant and no spoken answer reaches it, and it is no ui_tree node (data-tree-skip), so an agent never reads
 	// or presses it. The buttons arm a moment after the card shows, and the press hands its own event on: a click a
 	// script made is dropped (libraryAi.js checks isTrusted again). There is no Always.
-	import { libraryQuestion } from '$lib/community/libraryQuestion.js';
+	import { libraryQuestion } from '../../stores/appStore';
 
 	let armed = $state(false);
 	$effect(() => {

@@ -13,7 +13,7 @@
 import { get } from 'svelte/store';
 import { libraryProvider, getKitProposer } from '../cloudHooks.js';
 import { connectorState } from '../connector/connectorStore.js';
-import { libraryQuestion, libraryGrantRows, setLibraryRevoker } from './libraryQuestion.js';
+import { libraryQuestion, libraryGrantRows, setLibraryRevoker } from '../../stores/appStore';
 import {
 	LIBRARY_WORDS, COMMUNITY_NOTE, KIT_KINDS, SEARCH_ROWS, QUESTION_TTL_MS, ARM_MS,
 	isItemId, isVersion, line, block, searchRow, listingText, pageOf, bytesOf, createReadBudget, createLibraryConsent
@@ -24,9 +24,13 @@ const budget = createReadBudget();
 
 /** how long one call waits for the person before it answers "still waiting" (seconds) */
 const WAIT_S = 45;
+/** the in-app assistant's name on the question */
+const SELF_APP = 'The assistant';
+/** a proposal whose card nobody answers is dropped after this long */
+const PROPOSAL_MAX_MS = 10 * 60 * 1000;
 const NO_LIBRARY = 'the community library is not available here (it comes with an account on the hosted app)';
 const NOT_HERE = 'the community library is asked on the person\'s own screen: only the assistant in their tab or an app they connected there can use source "community"';
-const DENIED = 'The person chose "' + LIBRARY_WORDS.notNow + '" for the community library. Do not ask again in this session; build with what is in the scene and the other sources.';
+const DENIED = 'The person chose "' + LIBRARY_WORDS.notNow + '" for the community library (or left the question unanswered twice). Do not ask again in this session; build with what is in the scene and the other sources.';
 
 /**
  * who is calling, from the call's OWN options: the person's assistant in this tab, or an app they connected here.
@@ -35,8 +39,12 @@ const DENIED = 'The person chose "' + LIBRARY_WORDS.notNow + '" for the communit
  */
 function callerOf(opts) {
 	if (!opts || typeof opts !== 'object' || opts.agentPage === true) return null;
-	if (typeof opts.owner === 'string' && opts.owner.startsWith('connector:')) return { app: line(String(opts.by || 'An AI app'), 60) || 'An AI app', owner: opts.owner };
-	if (opts.person === true && !opts.owner) return { app: 'The assistant', owner: 'self' };
+	if (typeof opts.owner === 'string' && opts.owner.startsWith('connector:')) {
+		const app = line(String(opts.by || ''), 60);
+		// a connected app can never carry the in-app assistant's name (and so its answer): it reads as unnamed
+		return { app: !app || app.toLowerCase() === SELF_APP.toLowerCase() ? 'An AI app' : app, owner: opts.owner };
+	}
+	if (opts.person === true && !opts.owner) return { app: SELF_APP, owner: 'self' };
 	return null;
 }
 
@@ -50,6 +58,8 @@ function close(q, status) {
 	if (q.status !== 'pending') return;
 	q.status = status;
 	clearTimeout(q.timer);
+	// left unanswered (nobody pressed, or the app went away): twice and it is a Not now for the page
+	if (status === 'expired') consent.noteUnanswered(q.app, q.owner);
 	libraryQuestion.update((c) => (c && c.id === q.id ? null : c));
 	if (open === q) open = null;
 	for (const wake of q.waiters.splice(0)) wake();
@@ -71,7 +81,8 @@ function present(who) {
 		// the person's press: the ONLY writer of an answer. A scripted click (isTrusted false) and a press before the
 		// buttons armed do nothing; the answer is written here, inside the question's life.
 		press: (yes, event) => {
-			if (q.status !== 'pending' || !event || event.isTrusted !== true) return;
+			// a real click the browser made, nothing that only looks like one
+			if (q.status !== 'pending' || !(event instanceof Event) || event.isTrusted !== true || event.type !== 'click') return;
 			if (performance.now() - q.shownAt < ARM_MS) return;
 			consent.answer(who.app, who.owner, yes === true);
 			publishRows();
@@ -100,7 +111,7 @@ async function gate(who) {
 				resolve(undefined);
 			});
 		});
-	if (asked.status === 'yes' && consent.allowed(who.app, who.owner)) return null;
+	if (asked.status === 'yes') return consent.allowed(who.app, who.owner) ? null : { error: 'the person took the permission back: nothing was read. Ask again only if they ask for it.', refused: true };
 	if (asked.status === 'no') return { error: DENIED, refused: true };
 	if (asked.status === 'expired') return { error: 'the person did not answer the community library question: nothing was read. Ask again only if they ask for it.', expired: true };
 	return { status: 'pending', waitingFor: 'the person', note: 'A question on the person\'s screen asks whether ' + who.app + ' may search the community library ("' + LIBRARY_WORDS.session + '" or "' + LIBRARY_WORDS.notNow + '"). Nothing was read yet: tell them, then make the same call again.' };
@@ -118,10 +129,12 @@ connectorState.subscribe((s) => {
 /** the provider, or null */
 const provider = () => get(libraryProvider);
 
-/** an answer with kit text: counted against the caller's budget, and marked @param {string} owner @param {Record<string, any>} out */
-function marked(owner, out) {
+const OVER = { error: 'too much from the community library in a short time (32 KB of kit text and 30 calls a minute): wait a minute, then go on', busy: true };
+
+/** an answer with kit text: counted against the caller's budget, and marked @param {string} key the caller's grant key @param {Record<string, any>} out */
+function marked(key, out) {
 	const bytes = bytesOf(JSON.stringify(out));
-	if (!budget.take(owner, bytes)) return { error: 'too much community text in a short time (32 KB a minute): wait a minute, then read the next page', busy: true };
+	if (!budget.take(key, bytes)) return OVER;
 	return { ...out, note: COMMUNITY_NOTE };
 }
 
@@ -152,7 +165,7 @@ async function search(p, who, args, onlyKind) {
 	}
 	const cards = (Array.isArray(res?.items) ? res.items : []).slice(0, SEARCH_ROWS);
 	const rows = (await Promise.all(cards.map(async (/** @type {any} */ c) => (isItemId(c?.id) ? searchRow(c, await latestOf(p, c.id)) : null)))).filter(Boolean);
-	return marked(who.owner, {
+	return marked(consent.key(who.app, who.owner), {
 		source: 'community',
 		results: rows,
 		page,
@@ -178,11 +191,20 @@ async function read(p, who, args) {
 	const text = what === 'listing' ? listingText(card, versions) : block(versions.find((v) => v.yanked !== true)?.readme, 20000);
 	const part = pageOf(text, args.page);
 	if ('error' in part) return part;
-	return marked(who.owner, { source: 'community', item: args.item, read: what, ...part });
+	return marked(consent.key(who.app, who.owner), { source: 'community', item: args.item, read: what, ...part });
 }
 
-/** a proposal that is still on the person's screen, per caller and kit @type {Map<string, Promise<any>>} */
-const proposals = new Map();
+/** the proposal that is on the person's screen (one at a time on this page) @type {{key: string, going: Promise<any>} | null} */
+let proposal = null;
+
+/** why the install path did not add a kit: its codes, in the plan's words (no other text comes back through the seam) */
+const REFUSALS = /** @type {Record<string, string>} */ ({
+	mismatch: 'This kit does not match its published version, so it was not added.',
+	removed: 'This kit was removed from the community library.',
+	newer: 'This kit needs a newer version of the app.',
+	modules: 'This kit has parts the app does not run (modules by other people).',
+	full: 'This scene already runs 8 community kits. Remove one to add another.'
+});
 
 /** @param {any} p @param {{app: string, owner: string}} who @param {any} args */
 async function propose(p, who, args) {
@@ -195,8 +217,8 @@ async function propose(p, who, args) {
 	const run = getKitProposer();
 	if (!run) return { error: 'adding kits is not available in this build' };
 	const key = who.owner + '\n' + item + '\n' + version;
-	let going = proposals.get(key);
-	if (!going) {
+	if (proposal && proposal.key !== key) return { busy: true, error: 'another card is on the person\'s screen: one at a time. Ask again after they answer it.' };
+	if (!proposal) {
 		let versions;
 		try {
 			versions = await p.versions(item);
@@ -204,22 +226,36 @@ async function propose(p, who, args) {
 			return { error: 'the community library did not answer: try again in a moment' };
 		}
 		if (!(Array.isArray(versions) ? versions : []).some((v) => v?.version === version && v.yanked !== true)) return { error: 'no version ' + version + ' of that kit in the community library' };
+		if (proposal) return { busy: true, error: 'another card is on the person\'s screen: one at a time. Ask again after they answer it.' };
+		/** @type {any} */
+		let cap;
 		// ids and the app's name only: no text of the call reaches the card
-		going = Promise.resolve()
-			.then(() => run({ item, version, by: who.app }))
-			.catch(() => ({ refused: 'the kit could not be opened' }))
-			.finally(() => proposals.delete(key));
-		proposals.set(key, going);
+		const going = Promise.race([
+			Promise.resolve().then(() => run({ item, version, by: who.app })),
+			new Promise((resolve) => (cap = setTimeout(() => resolve({ refused: 'unanswered' }), PROPOSAL_MAX_MS)))
+		])
+			.catch(() => ({ refused: 'failed' }))
+			.then((answer) => {
+				// the person's Not now is kept at their press, whether or not the app still waits for it
+				if (answer === 'declined') consent.noteDeclined(item);
+				return answer;
+			})
+			.finally(() => {
+				clearTimeout(cap);
+				if (proposal?.going === going) proposal = null;
+			});
+		proposal = { key, going };
 	}
+	const going = proposal.going;
 	const answer = await Promise.race([going, new Promise((resolve) => setTimeout(() => resolve('waiting'), WAIT_S * 1000))]);
 	if (answer === 'added') return { added: true, item, version, note: 'The person pressed Add on their own card: the kit is in the scene (list_scene shows it).' };
 	if (answer === 'declined') {
-		consent.noteDeclined(item);
 		return { declined: true, note: 'The person chose "Not now": nothing was added. Do not suggest this kit again in this session.' };
 	}
 	if (answer === 'busy') return { busy: true, error: 'another card is on the person\'s screen: one at a time. Ask again after they answer it.' };
 	if (answer === 'waiting') return { status: 'pending', waitingFor: 'the person', note: 'The card is on the person\'s screen. Nothing was added yet: tell them, then make the same call again to read their answer.' };
-	return { error: 'This kit was not added: ' + line(String(/** @type {any} */ (answer)?.refused ?? 'it could not be checked'), 200) };
+	const code = /** @type {any} */ (answer)?.refused;
+	return { error: (typeof code === 'string' && Object.hasOwn(REFUSALS, code) ? REFUSALS[code] : 'This kit could not be checked, so it was not added.') };
 }
 
 /**
@@ -234,6 +270,9 @@ export async function communityTool(name, args, opts) {
 	if (!p) return { error: NO_LIBRARY };
 	const held = await gate(who);
 	if (held) return held;
+	// before the provider is asked anything: the caller's calls and bytes in this minute
+	const key = consent.key(who.app, who.owner);
+	if (!budget.enter(key) || (name !== 'place_asset' && budget.full(key))) return OVER;
 	if (name === 'place_asset') return propose(p, who, a);
 	if (name === 'describe_node_types') return search(p, who, a, 'node');
 	if (a.item !== undefined || a.read !== undefined) return read(p, who, a);
@@ -256,6 +295,6 @@ export function libraryAiResetForTest() {
 	if (open) close(open, 'expired');
 	consent.reset();
 	budget.reset();
-	proposals.clear();
+	proposal = null;
 	publishRows();
 }

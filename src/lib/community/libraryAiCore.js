@@ -34,13 +34,19 @@ export const TURN_WINDOW_MS = 60 * 1000;
 export const SEARCH_ROWS = 12;
 /** the question waits this long for the person, then is taken down */
 export const QUESTION_TTL_MS = 2 * 60 * 1000;
+/** unanswered questions one app may leave before it counts as Not now for the page */
+export const UNANSWERED_MAX = 2;
+/** community calls one caller may make per window */
+export const TURN_CALLS = 30;
 /** the buttons of the question arm this long after it shows */
 export const ARM_MS = 600;
 
 const ID_RE = /^[a-z0-9]{1,40}$/;
+const MODULE_ID_RE = /^[a-z0-9][a-z0-9-]{0,59}$/;
 const VERSION_RE = /^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/;
-// control, zero-width and bidi characters (the same class the bundle format refuses)
-const HIDDEN_G = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\ufff9-\ufffb]/g;
+// control, zero-width and bidi characters (the class the bundle format refuses), and what else a person cannot see
+// but a model reads: tag characters, variation selectors, fillers
+const HIDDEN_G = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2069\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff9-\ufffb\u{e0000}-\u{e0fff}]/gu;
 
 /** @param {unknown} id */
 export const isItemId = (id) => typeof id === 'string' && ID_RE.test(id);
@@ -56,7 +62,7 @@ export function line(s, max) {
 /** many lines of plain text: no hidden characters, line breaks kept @param {unknown} s @param {number} max characters */
 export function block(s, max) {
 	if (typeof s !== 'string') return '';
-	return s.replace(/\r\n?/g, '\n').replace(HIDDEN_G, '').slice(0, max);
+	return s.replace(/\r\n?|[\u2028\u2029]/g, '\n').replace(HIDDEN_G, '').slice(0, max);
 }
 
 /** @param {unknown} n */
@@ -98,7 +104,8 @@ export function searchRow(card, version) {
  * @param {any} card @param {any[]} versions newest first
  */
 export function listingText(card, versions) {
-	const row = searchRow(card, versions[0]);
+	const live = versions.find((v) => v?.yanked !== true);
+	const row = searchRow(card, live);
 	if (!row) return '';
 	const out = ['name: ' + row.name, 'kind: ' + row.kind, 'by: ' + row.by, 'summary: ' + row.summary];
 	const tags = list(card.tags).map((t) => line(t, 24)).filter(Boolean).slice(0, 6);
@@ -107,15 +114,15 @@ export function listingText(card, versions) {
 		const i = row.inside;
 		out.push('inside: ' + i.nodes + ' code nodes, ' + i.panels + ' panels with code, ' + i.objects + ' objects, ' + i.files + ' files');
 	}
-	const needs = list(versions[0]?.needs?.modules ?? versions[0]?.manifest?.needs?.modules)
-		.map((/** @type {any} */ m) => line(m?.id, 60))
+	const needs = list(live?.needs?.modules ?? live?.manifest?.needs?.modules)
+		.map((/** @type {any} */ m) => (typeof m?.id === 'string' && MODULE_ID_RE.test(m.id) ? m.id : ''))
 		.filter(Boolean)
 		.slice(0, 16);
 	if (needs.length) out.push('needs official modules: ' + needs.join(', '));
 	out.push('versions:');
 	for (const v of versions.slice(0, 20)) {
 		if (!isVersion(v?.version)) continue;
-		const changes = line(v.changes, 500);
+		const changes = line(v.changes, 200);
 		out.push('- ' + v.version + ' (' + line(v.license, 16) + ', ' + line(v.created, 10) + ')' + (v.yanked === true ? ' withdrawn' : '') + (changes ? ': ' + changes : ''));
 	}
 	return out.join('\n');
@@ -152,7 +159,7 @@ export function pageOf(text, page) {
 
 /**
  * How much kit text each caller has read in the running window.
- * @param {{limit?: number, windowMs?: number, now?: () => number}} [o]
+ * @param {{limit?: number, windowMs?: number, calls?: number, now?: () => number}} [o]
  */
 export function createReadBudget(o = {}) {
 	const limit = o.limit ?? TURN_BYTES;
@@ -168,8 +175,22 @@ export function createReadBudget(o = {}) {
 		else spent.delete(key);
 		return rows.reduce((n, r) => n + r.bytes, 0);
 	};
+	const maxCalls = o.calls ?? TURN_CALLS;
+	/** @type {Map<string, number[]>} */
+	const calls = new Map();
 	return {
 		used,
+		/** nothing more may be read in this window @param {string} key */
+		full: (key) => used(key) >= limit,
+		/** count one call; false when the caller made too many in this window @param {string} key */
+		enter(key) {
+			const t = now();
+			const rows = (calls.get(key) ?? []).filter((at) => t - at < windowMs);
+			if (rows.length >= maxCalls) return calls.set(key, rows), false;
+			rows.push(t);
+			calls.set(key, rows);
+			return true;
+		},
 		/** take `bytes` for this caller; false (and nothing taken) when it would pass the limit @param {string} key @param {number} bytes */
 		take(key, bytes) {
 			if (used(key) + bytes > limit) return false;
@@ -178,8 +199,8 @@ export function createReadBudget(o = {}) {
 		},
 		/** @param {string} [key] */
 		reset(key) {
-			if (key === undefined) spent.clear();
-			else spent.delete(key);
+			if (key === undefined) spent.clear(), calls.clear();
+			else spent.delete(key), calls.delete(key);
 		}
 	};
 }
@@ -197,6 +218,8 @@ export function createLibraryConsent() {
 	const answers = new Map();
 	/** @type {Set<string>} */
 	const declined = new Set();
+	/** @type {Map<string, number>} */
+	const unanswered = new Map();
 	/** @param {unknown} app @param {unknown} owner */
 	const key = (app, owner) => {
 		const name = line(String(app ?? ''), 60);
@@ -214,6 +237,14 @@ export function createLibraryConsent() {
 			const k = key(app, owner);
 			if (k) answers.set(k, { app: line(String(app), 60), answer: yes ? 'session' : 'no' });
 		},
+		/** a question this app left unanswered: after UNANSWERED_MAX it is a Not now for the page @param {unknown} app @param {unknown} owner */
+		noteUnanswered(app, owner) {
+			const k = key(app, owner);
+			if (!k || answers.has(k)) return;
+			const n = (unanswered.get(k) ?? 0) + 1;
+			unanswered.set(k, n);
+			if (n >= UNANSWERED_MAX) answers.set(k, { app: line(String(app), 60), answer: 'no' });
+		},
 		/** Revoke: that app asks again; no key = every app. A Not now stays (as every other No does) @param {string} [k] */
 		revoke(k) {
 			for (const [key, v] of [...answers]) if (v.answer === 'session' && (k === undefined || key === k)) answers.delete(key);
@@ -222,6 +253,7 @@ export function createLibraryConsent() {
 		reset() {
 			answers.clear();
 			declined.clear();
+			unanswered.clear();
 		},
 		/** the grants held, for the Settings rows */
 		rows: () => [...answers].filter(([, v]) => v.answer === 'session').map(([k, v]) => ({ key: k, app: v.app })),

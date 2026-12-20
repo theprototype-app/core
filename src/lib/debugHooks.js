@@ -396,7 +396,6 @@ export const DEBUG_HOOKS = [
 	['objectFlow', () => import('./objectFlow')],
 	['peerServer', () => import('./peerServer')],
 	['cloudHooks', () => import('./cloudHooks')],
-	['libraryQuestion', () => import('./community/libraryQuestion.js')],
 	['cloudPlugin', () => import('./cloudPlugin')],
 	// 102 M4: anonymous play statistics (the tracker's view + a flush as a hide would do)
 	['playStats', () => import('./play/playStats')],

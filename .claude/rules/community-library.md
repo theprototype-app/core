@@ -1,7 +1,6 @@
 ---
 paths:
   - "src/lib/community/libraryAi*.js"
-  - "src/lib/community/libraryQuestion.js"
   - "src/components/menu/LibraryQuestion.svelte"
   - "tests/unit/libraryAi.test.js"
   - "tests/e2e/connector-library.test.cjs"

@@ -1,3 +1,4 @@
+// @ts-nocheck (test doubles are loose on purpose)
 // 116: the library browser shows rows written by other people. These rows hold the cleaning rules.
 import { describe, it, expect, vi } from 'vitest';
 import {

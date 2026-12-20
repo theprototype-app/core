@@ -568,13 +568,6 @@ export function setLibraryProvider(provider) {
 }
 
 /**
- * 116: what the library browser should show next: `{kind?, item?, version?}`. Written by the node palette's
- * Community group (kind 'node'), by a `#kit=` link and by an AI proposal's "View listing" (item); read by the
- * Templates modal, which opens on Community. Opening a listing never adds anything: Add is the person's press there.
- * @type {import('svelte/store').Writable<{kind?: string, item?: string, version?: string} | null>} */
-export const libraryBrowse = writable(null);
-
-/**
  * R22-R1: the owner stamp for a row WE publish. Three tiers, best first, and the
  * `account` key is present ONLY when a plugin vouched for one — its absence is what
  * makes the Explorer's checkmark mean something.

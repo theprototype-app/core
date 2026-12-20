@@ -7,6 +7,10 @@
 	const nodeDocTitle = (_ready: unknown, node: any) => (node.lib ? node.title : nodeDocOrLoading(node.type));
 	import { moduleNodeGroups } from '$lib/moduleSDK';
 	import { customNodeDefs } from '../../stores/flowStore';
+	// 116: the community library's nodes. A group that only opens the browser (Templates > Community, Nodes); it
+	// lists nothing here, so no kit text is in the palette before the person has added a kit.
+	import { libraryProvider } from '$lib/cloudHooks';
+	import { openLibraryBrowser } from '../../stores/appStore.js';
 
 	// tap/click adds the node (touch has no HTML5 drag); Nodes.svelte places it at
 	// the pane centre. A real drag fires no click, so desktop drag is unaffected.
@@ -195,6 +199,15 @@
 			</div>
 		{/each}
 	{/each}
+	{#if $libraryProvider && !found}
+		<p class="mt-1 text-xs font-semibold uppercase text-text-muted">Community</p>
+		<button
+			id="palette-community"
+			class="cursor-pointer rounded-2xl border border-solid border-border bg-surface-2 px-3 py-2 text-center text-xs font-semibold text-text-2 hover:border-border-strong"
+			title="Find nodes other people published. Adding one always asks you first"
+			on:click={() => openLibraryBrowser({ kind: 'node' })}>Browse community nodes</button
+		>
+	{/if}
 </aside>
 
 <!-- drag ghost that follows the finger while touch-dragging a node onto the canvas -->

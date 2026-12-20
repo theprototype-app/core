@@ -1,3 +1,4 @@
+// @ts-nocheck (test doubles are loose on purpose)
 // 116: a kit readme is a stranger's text. These rows hold the two rules: no markup ever
 // comes out of it, and a link goes to an https address or is not a link.
 import { describe, it, expect } from 'vitest';

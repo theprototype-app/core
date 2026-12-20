@@ -12,7 +12,7 @@
 	import Icon from '../../ui/Icon.svelte';
 	import SearchField from '../../ui/SearchField.svelte';
 	import ContextMenu from '../../ContextMenu.svelte';
-	import { templatesModalOpen, templatesModalTab, hidePanels, restorePanels } from '../../../stores/appStore.js';
+	import { templatesModalOpen, templatesModalTab, libraryBrowse, hidePanels, restorePanels } from '../../../stores/appStore.js';
 	import {
 		templates,
 		examples,
@@ -38,7 +38,10 @@
 	} from '$lib/sceneTemplates';
 	// 28-A6: a cloud plugin's Community provider — null in the OSS build. Read for two
 	// things only: whether the GitHub copy applies, and the provider's own submit control.
-	import { communityProvider } from '$lib/cloudHooks';
+	import { communityProvider, libraryProvider } from '$lib/cloudHooks';
+	// 116: the community library (kits). Shown only while a plugin has installed a library provider.
+	import LibraryBrowser from './LibraryBrowser.svelte';
+	import { LIBRARY_KINDS } from '$lib/community/libraryBrowse.js';
 	import { matchesQuery, normQuery } from '$lib/communitySearch.js';
 	import { licenseLabel } from '$lib/packs';
 	import { classifyRequirements } from '$lib/moduleRequirements';
@@ -51,6 +54,28 @@
 		{ id: 'games', label: 'Games' },
 		{ id: 'community', label: 'Community' }
 	];
+	// 116: the library's kind chips on Community (Scenes is the tab as it always was, plus scene kits under it)
+	// and the listing that is open, if any. Without a library provider none of it exists.
+	let libKind = $state('scene');
+	let libItem = $state('');
+	const library = $derived(tab === 'community' ? $libraryProvider : null);
+	$effect(() => {
+		// a caller asked for a kind or a listing (node palette, a kit link): read once, then cleared
+		const want = $libraryBrowse;
+		if (!want) return;
+		untrack(() => {
+			libraryBrowse.set(null);
+			if (!$libraryProvider) return;
+			pickTab('community');
+			if (LIBRARY_KINDS.some((k) => k.id === want.kind)) libKind = String(want.kind);
+			libItem = want.item || '';
+		});
+	});
+	$effect(() => {
+		// the provider went away (sign-out): close what it was showing
+		if (!$libraryProvider) untrack(() => ((libItem = ''), (libKind = 'scene')));
+	});
+
 	/** A7: active tag chips, PER TAB — a filter that survived a tab switch would
 	 * silently empty the next grid ("the Examples tab is broken"). @type {string[]} */
 	let activeTags = $state(/** @type {string[]} */ ([]));
@@ -153,6 +178,7 @@
 	/** @param {string} next */
 	function pickTab(next) {
 		tab = next;
+		libItem = '';
 		activeTags = [];
 		mineOnly = false;
 	}
@@ -396,12 +422,19 @@
 				id="templates-search"
 				clearId="templates-search-clear"
 				bind:value={query}
-				placeholder={tab === 'community' ? 'Search scenes, makers, tags…' : 'Search titles, tags…'}
+				placeholder={tab === 'community' ? (library && libKind !== 'scene' ? 'Search kits…' : 'Search scenes, makers, tags…') : 'Search titles, tags…'}
 				label="Search templates"
 				size="sm"
 				onkeydown={searchKey}
 			/>
-			{#if sorts.length}
+			{#if library && !libItem}
+				<div id="community-kinds" class="tpl-sorts" role="group" aria-label="Kind">
+					{#each LIBRARY_KINDS as k (k.id)}
+						<button class="tpl-chip" class:active={libKind === k.id} data-kind={k.id} aria-pressed={libKind === k.id} onclick={() => (libKind = k.id)}>{k.label}</button>
+					{/each}
+				</div>
+			{/if}
+			{#if sorts.length && !(library && (libItem || libKind !== 'scene'))}
 				<div id="community-sorts" class="tpl-sorts" role="group" aria-label="Sort community scenes">
 					{#each sorts as s (s.id)}
 						<button
@@ -417,7 +450,7 @@
 			<!-- A7: tag chips, shared by all four tabs and derived from the ACTIVE tab's own
 			     tags. OR within the facet (see matchesTags) — an AND would empty the grid on
 			     the second click, which reads as a broken filter. VR is just a chip. -->
-			{#if chips.length || mineChip || ranked.more.length}
+			{#if (chips.length || mineChip || ranked.more.length) && !(library && (libItem || libKind !== 'scene'))}
 				<div id="templates-chips" class="tpl-chips">
 					{#if mineChip}
 						<button
@@ -569,6 +602,9 @@
 					{/if}
 				</div>
 			{/if}
+		{:else if library && (libItem || libKind !== 'scene')}
+			<!-- 116: kits of one kind, or one kit's listing (which replaces the grid until Back) -->
+			<LibraryBrowser provider={library} kind={libKind} q={query} bind:item={libItem} />
 		{:else}
 			<!-- 28-A6: the provider's ONE notice row, above whatever the tab shows. Null in
 			     the OSS build, so nothing renders here without a plugin. -->
@@ -599,6 +635,10 @@
 					{/if}
 					{@render submitControl('community-submit', 'tpl-link')}
 				</p>
+				{#if library}
+					<!-- 116: kits that are whole scenes, under the shared scenes (nothing shows while there are none) -->
+					<LibraryBrowser provider={library} kind="scene" q={query} bind:item={libItem} quiet />
+				{/if}
 			{:else}
 				<div id="community-empty" class="flex flex-col items-center gap-2 rounded-card border border-dashed border-border-strong p-6 text-center">
 					<p class="text-sm text-text-muted">

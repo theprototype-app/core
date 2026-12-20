@@ -7,6 +7,8 @@
 // against fixed patterns, and anything that does not fit is dropped rather than shown. Nothing in this file
 // adds a kit: Add is the install path's own card (communityInstall.js), pressed by the person.
 
+import { summarize, LICENSES } from './bundleCore.js';
+
 export const LIBRARY_KINDS = [
 	{ id: 'scene', label: 'Scenes' },
 	{ id: 'system', label: 'Systems' },
@@ -26,7 +28,6 @@ export const REPORT_REASONS = [
 	{ id: 'other', label: 'Other' }
 ];
 export const REPORT_TEXT_MAX = 500;
-const LICENSES = ['CC0-1.0', 'CC-BY-4.0', 'MIT'];
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 const VERSION = /^\d{1,6}\.\d{1,6}\.\d{1,6}$/;
 // bidi controls, zero-width characters, other controls: they can make a name read as something else
@@ -70,8 +71,6 @@ const dayOf = (v) => {
 	const m = typeof v === 'string' ? /^(\d{4})-(\d{2})-(\d{2})/.exec(v) : null;
 	return m ? `${m[1]}-${m[2]}-${m[3]}` : '';
 };
-/** @param {unknown} v */
-const countOf = (v) => (Array.isArray(v) ? v.length : Number.isFinite(v) && Number(v) > 0 ? Math.min(Math.floor(Number(v)), 1e9) : 0);
 
 /**
  * One search row -> a card, or null when it has no usable id, kind or name.
@@ -99,21 +98,16 @@ export function libraryRow(raw) {
 }
 
 /**
- * What is inside a version, from its manifest. Counts only; the install path recomputes them from the files
- * before its card, so this line is for reading, never a promise.
+ * What is inside a version: bundleCore's summarize over its manifest, with the needs cleaned for display. Counts
+ * only; the install path recomputes them from the files before its card, so this line is for reading, never a
+ * promise.
  * @param {any} manifest
  */
 export function kitContents(manifest) {
-	const c = manifest && typeof manifest === 'object' && manifest.contents && typeof manifest.contents === 'object' ? manifest.contents : {};
-	const assets = Array.isArray(c.assets) ? c.assets : [];
-	const mods = manifest?.needs && Array.isArray(manifest.needs.modules) ? manifest.needs.modules : [];
+	const s = summarize(manifest);
 	return {
-		nodes: countOf(c.nodes),
-		panels: countOf(c.panels),
-		objects: countOf(c.objects),
-		assets: assets.length,
-		bytes: assets.reduce((/** @type {number} */ n, /** @type {any} */ a) => n + (Number.isFinite(a?.bytes) && a.bytes > 0 ? a.bytes : 0), 0),
-		needs: mods
+		...s,
+		needs: s.needs
 			.map((/** @type {any} */ m) => ({ id: plainText(m?.id, 60), version: versionOf(m?.version) }))
 			.filter((/** @type {any} */ m) => /^[a-z0-9][a-z0-9-]*$/.test(m.id))
 			.slice(0, 20)

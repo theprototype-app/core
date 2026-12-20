@@ -199,6 +199,16 @@ h.run(async () => {
 	const selected = await card.evaluate((el) => el.getAttribute('aria-selected') === 'true' || /\bselected\b|ex-sel|is-selected/.test(el.className) || !!el.closest('[aria-selected="true"]'));
 	h.check(selected, '3.7 the card is selected');
 	await A.page.screenshot({ path: path.join(OUT, 'chat-history-menu-04-revealed.png') }).catch(() => {});
+	// card-menus: the card's own menu in the Explorer has the same Download as submenu and a plain Delete
+	await card.click({ button: 'right' });
+	await A.page.locator('.tp-menu[role="menu"]').waitFor({ timeout: 5000 });
+	const cardMenu = await menuShape(A);
+	h.check(same(cardMenu, ['Open in AI assistant', 'Rename', 'Include when publishing', 'Download as', 'Delete']), `3.7a the Explorer card menu: Open, Rename, Include, Download as, Delete (${JSON.stringify(cardMenu)})`);
+	await menuRow(A, 'Download as').hover();
+	await h.eventually(() => subShape(A), (v) => v.length === 2, '3.7b Download as opens its submenu', 5000);
+	h.check(same(await subShape(A), ['Chat file (.tpchat)', 'Markdown (.md)']), '3.7c ...with the same two rows as in History');
+	await closeMenu(A);
+	await closeMenu(A);
 	// again: the same file, never a copy
 	await openMenu(A, AI_ID);
 	await menuRow(A, 'Save to Explorer').click();

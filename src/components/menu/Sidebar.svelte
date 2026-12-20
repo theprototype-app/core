@@ -17,6 +17,8 @@
 	import '../../app.css';
 	import { moduleToolboxes, openToolboxes, buildToolboxItems } from '$lib/moduleToolboxes';
 	import { simpleUntilPlay } from '$lib/onboarding/onboardState.js'; // 76 FW1
+	/** card-menus: at or below this window height the menu opens over a docked Connect bar (see sideTop) */
+	const SHORT_MENU_H = 500;
 	/** 76 FW1: the "More" row was pressed this time the menu is open */
 	let sceneMore = $state(false);
 	import '../../styles/menu.css';
@@ -182,6 +184,10 @@
 	// 40 F1: on the phone the main menu is a resizable sheet above the bottom bar — its height is
 	// remembered (`mainMenuSheetH`), swipe down to the end closes it, like every other sheet
 	let menuH = $state(readSheetH('mainMenuSheetH', 0));
+	// card-menus: on a short window (a landscape phone, 360-500 px tall) the menu opens from the top bar OVER a docked
+	// Connect bar instead of under it: under it, Search and Settings (pinned) left about two rows to scroll (82 px at 740x360)
+	let viewH = $state(typeof window === 'undefined' ? 900 : window.innerHeight);
+	const sideTop = $derived($connectDocked && viewH > SHORT_MENU_H ? $connectBarHeight + 64 : 64);
 	const menuShown = $derived(Math.min(menuH || $phoneSheetMaxH, $phoneSheetMaxH || 9999));
 	function menuResize(h: number, done: boolean) {
 		menuH = Math.round(h);
@@ -291,6 +297,7 @@
 	<span class="update-dot" class:update-dot-on={$whatsNewUnseen} title="Updated. See what's new"></span>
 </button>
 
+<svelte:window bind:innerHeight={viewH} />
 {#if !$closeMenu}
 	<nav
 		id="sidebar70"
@@ -300,7 +307,7 @@
 		transition:fade={{ duration: motionMs(130) }}
 		class="app-sidebar tp-ui tp-menu tp-noscrollbar fixed"
 		class:split={!$phoneShellActive}
-		style="--side-top: {$connectDocked ? $connectBarHeight + 64 : 64}px; {$phoneShellActive ? `--menu-sheet-h: ${menuShown}px` : ''}"
+		style="--side-top: {sideTop}px; {$phoneShellActive ? `--menu-sheet-h: ${menuShown}px` : ''}"
 	>
 		{#if $phoneShellActive}
 			<SheetGrip class="side-grip" label="main menu" height={menuShown} onresize={menuResize} onclose={() => closeMenu.set(true)} />

@@ -1,0 +1,2 @@
+- **Main menu on a landscape phone**: on a short window (500 px tall or less) with the Connect bar docked, the main menu now opens from the top bar over the Connect bar, so its Settings row no longer covers the + button in the bottom-left corner.
+- **Chat file menu in the Explorer**: a chat's card in the Chats folder has the same "Download as" submenu as its menu in History (Chat file (.tpchat), Markdown (.md)), and its last row is now "Delete".

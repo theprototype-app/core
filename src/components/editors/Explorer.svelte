@@ -4925,9 +4925,16 @@
 						tooltip: 'Off (the default): this chat stays out of downloads, Publish, game exports and .tp files. Its pictures and notes are private. On: it travels with the scene.',
 						action: () => setChatInclude(item.chatId, !chat?.include)
 					},
-					{ label: 'Download as Markdown', icon: 'file-text', action: () => downloadChatMarkdown(item.chatId) },
-					{ label: 'Download (.tpchat)', icon: 'download', action: () => downloadTpchat(item.chatId) },
-					{ label: 'Delete chat', icon: 'trash-2', danger: true, action: () => confirmDeleteChat(item) }
+					// card-menus: the same "Download as" submenu as the chat's row menu in History (chat-menu-s1)
+					{
+						label: 'Download as',
+						icon: 'download',
+						children: [
+							{ label: 'Chat file (.tpchat)', icon: 'message-square', action: () => downloadTpchat(item.chatId) },
+							{ label: 'Markdown (.md)', icon: 'file-text', action: () => downloadChatMarkdown(item.chatId) }
+						]
+					},
+					{ label: 'Delete', icon: 'trash-2', danger: true, action: () => confirmDeleteChat(item) }
 				]
 			};
 			return;

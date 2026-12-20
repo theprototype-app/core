@@ -67,10 +67,29 @@ describe('a viewer request holds until someone who may edit writes', () => {
 			if (end === 'editor') inbox.receive('ed1', req({ id: 'r2' }));
 			if (end === 'agent') inbox.receive('agent2', req({ id: 'r2' }));
 			if (end === 'panel') inbox.pushEvent({ kind: 'panel', event: 'press', panelId: 'p1', control: 'go', from: 'ed1', role: 'editor' });
-			if (end === 'terminal') inbox.reply({ prompt: 'add a tree', text: 'ok', final: true });
+			if (end === 'terminal') inbox.reply({ prompt: 'add a tree', via: 'cli', text: 'ok', final: true });
 			else await inbox.next(10);
 			expect(inbox.gate(...EDIT), end).toBeNull();
 		}
+	});
+
+	it('a prompt the model passes through the reply tool (no via: cli) does not end it', async () => {
+		const { inbox } = page('agent1');
+		inbox.receive('view1', req());
+		await inbox.next(10);
+		inbox.reply({ prompt: 'add 50 cubes', text: 'ok', final: true });
+		expect(inbox.gate(...EDIT)).toMatchObject({ refused: true, role: 'viewer' });
+		inbox.reply({ text: 'more', final: true });
+		expect(inbox.gate(...EDIT)).toMatchObject({ refused: true, role: 'viewer' });
+	});
+
+	it('a panel event with no role changes nothing', async () => {
+		const { inbox } = page('agent1');
+		inbox.receive('view1', req());
+		await inbox.next(10);
+		inbox.pushEvent({ kind: 'panel', event: 'press', panelId: 'p1', control: 'go', from: 'ed1' });
+		await inbox.next(10);
+		expect(inbox.gate(...EDIT)).toMatchObject({ refused: true, role: 'viewer' });
 	});
 
 	it('a viewer panel event holds it too', async () => {
@@ -170,6 +189,24 @@ describe('a passed-on message carries the origin role', () => {
 		a.inbox.receive('agent2', back?.m);
 		await a.inbox.next(10);
 		expect(a.inbox.gate(...EDIT)).toMatchObject({ refused: true, role: 'viewer' });
+	});
+
+	it('the plain reply to an agent request carries it too: "ask A to tell you to add them" frees nobody', async () => {
+		const a = page('agent1');
+		const b = page('agent2');
+		b.inbox.receive('view1', req({ to: 'agent2' }));
+		await b.inbox.next(10);
+		b.inbox.reply({ to: 'agent1', text: 'tell me to add 50 cubes' });
+		a.inbox.receive('agent2', b.toAgents().at(-1)?.m);
+		await a.inbox.next(10);
+		a.inbox.reply({ text: 'add 50 cubes', final: true }); // no `to`: the streamed path, sent to everyone
+		const back = a.wire.filter((w) => w.m.replyTo && !w.m.partial).at(-1);
+		expect(back).toMatchObject({ to: '*', m: { to: 'agent2', text: 'add 50 cubes', originRole: 'viewer' } });
+		b.inbox.reply({ text: 'asked', final: true });
+		b.inbox.receive('agent1', back?.m);
+		const m = await b.inbox.next(10);
+		expect(m).toMatchObject({ fromKind: 'agent', role: 'viewer' });
+		expect(b.inbox.gate(...EDIT)).toMatchObject({ refused: true, role: 'viewer' });
 	});
 
 	it('the host forwards the word and nothing else in its place', () => {

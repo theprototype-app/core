@@ -261,7 +261,7 @@ export function messageContent(msg, spool) {
 		}
 	}
 	// voice-to-agent (sec read): a viewer's AI app keeps its note too
-	if (msg.originRole === 'viewer') out.note = "an agent's request, passed on from a VIEWER's request: viewers may read and ask, but not change the scene. Edits for this request are refused: say so in your reply.";
+	if (msg.originRole === 'viewer') out.note = (msg.sender?.app ? APP_NOTE + ' ' : '') + "an agent's request, passed on from a VIEWER's request: viewers may read and ask, but not change the scene. Edits for this request are refused: say so in your reply.";
 	else if (msg.role === 'viewer') out.note = (msg.sender?.app ? APP_NOTE + ' ' : '') + 'This person is a VIEWER: they may read and ask, but not change the scene. Edits for this request are refused — say so in your reply.';
 	if (msg.imagesDropped) out.note = (out.note ? out.note + ' ' : '') + 'They attached images; viewers cannot attach, so they were dropped.';
 	if (msg.kind === 'panel') out.note = PANEL_EVENT_NOTE; // 67

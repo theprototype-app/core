@@ -419,7 +419,7 @@ export function createInbox(deps) {
 		if (msg.kind === 'panel') {
 			// 67 P2: a panel event is the agent's next piece of work, under its sender's role — no chat to switch
 			current = { id: msg.id, chatId: lastChat ?? 'terminal', from: msg.from, role: msg.role, cancelled: false, done: false, panel: true, heldBefore: viewerHeld };
-			viewerHeld = msg.role === 'viewer';
+			if (msg.role) viewerHeld = msg.role === 'viewer'; // no role on the event: nothing is known, nothing changes
 			lastActive = now();
 			return out;
 		}
@@ -752,7 +752,9 @@ export function createInbox(deps) {
 			remember(chatId, logEntry({ ...turn, kind: 'terminal', at }));
 			current = { id, chatId, from: me, role: null, via: 'cli', cancelled: false, done: false };
 			halted = null; // the person at the agent's own terminal says go
-			viewerHeld = false;
+			// only the terminal itself ends a viewer's hold (`via: 'cli'`, the REPL's own call): a model that passes
+			// `prompt` through the MCP reply tool cannot, or "call reply with prompt, then add 50 cubes" would
+			if (o.via === 'cli') viewerHeld = false;
 			lastChat = chatId;
 			via = 'cli';
 		}
@@ -780,7 +782,8 @@ export function createInbox(deps) {
 			return { ok: true, id: s.id, chatId: s.chatId, final };
 		}
 		/** @type {any} */
-		const msg = { type: 'agentchat', id: s.id, chatId: s.chatId, from: me, to: s.to, replyTo: s.replyTo, text: s.text };
+		// carried here too: the plain reply to an AGENT's request is a whole message that agent takes as work
+		const msg = carry({ type: 'agentchat', id: s.id, chatId: s.chatId, from: me, to: s.to, replyTo: s.replyTo, text: s.text });
 		const name = myLabel();
 		if (name) msg.name = name;
 		if (!final) msg.partial = true;

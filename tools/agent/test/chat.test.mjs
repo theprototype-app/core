@@ -91,6 +91,11 @@ check('import_asset path → ONE call: data, name from the file, spec parsed, pa
 check('import_asset: type from bytes, not the name', importAssetCalls({ path: join(fdir, 'sheet.png.txt') }, { policy: FP })[0].data === png.toString('base64'));
 check('import_asset: JPEG refused before anything is sent', throws(() => importAssetCalls({ path: join(fdir, 'photo.jpg') }, { policy: FP }), /is not a model/));
 check('import_asset: broken spec_path → readable', throws(() => importAssetCalls({ path: join(fdir, 'knight_walk.png'), spec_path: join(fdir, 'bad.json') }, { policy: FP }), /bad\.json is not JSON/));
+{
+	let msg = '';
+	try { importAssetCalls({ spec_path: 'notes.json' }, { policy: OPEN, size: () => 30, read: () => Buffer.from('password=hunter2-not-json') }); } catch (e) { msg = String(e.message); }
+	check('import_asset: a spec that is not JSON is refused without quoting it', /notes\.json is not JSON/.test(msg) && !/hunter2|password/.test(msg));
+}
 check('import_asset: spec + spec_path → refused', throws(() => importAssetCalls({ spec: {}, spec_path: join(fdir, 'knight.json') }, { policy: FP }), /one of spec or spec_path/));
 check('import_asset: path + data → refused', throws(() => importAssetCalls({ path: join(fdir, 'knight_walk.png'), data: 'AAAA' }, { policy: FP }), /one of path, data or url/));
 check('import_asset: missing file → readable', throws(() => importAssetCalls({ path: join(fdir, 'nope.png') }, { policy: FP }), /cannot read/));

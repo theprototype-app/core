@@ -463,7 +463,7 @@ export function admittedInviteOf(peerId) {
  * @type {import('svelte/store').Writable<Set<string>>}
  */
 export const takeJobsInvites = writable(new Set());
-/** the switch's words (PLACEHOLDER until the owner OKs them: sec W2 option a) */
+/** the switch's words */
 export const TAKE_JOBS_WORDS = {
 	label: 'Let my AI apps give this agent tasks without asking me',
 	help: 'This session only. I am still asked before work is removed or replaced.',

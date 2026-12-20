@@ -1823,7 +1823,7 @@ export function taskStateOf(taskId) {
 const OPEN_STATES = ['sent', 'working', 'asked'];
 /** @param {string} key */
 const openTasksOf = (key) => [...delegated.entries()].filter(([id, t]) => t.app === key && OPEN_STATES.includes(taskStateOf(id)?.state ?? '')).length;
-/** what the AI reads about delegated tasks (PLACEHOLDER words until the owner OKs them: W5 / A7) */
+/** what the AI reads about delegated tasks */
 export const TASK_WORDS = {
 	viewer: 'refused: viewers cannot give tasks to agents',
 	notListening: (/** @type {string} */ name) => name + ' is not listening: start it, then try again',

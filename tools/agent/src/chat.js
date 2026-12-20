@@ -323,8 +323,9 @@ export function importAssetCalls(args, io = {}) {
 		const text = load(specPath, IMPORT_SPEC_MAX_BYTES, 'a spec').toString('utf8').replace(/^﻿/, '');
 		try {
 			rest.spec = JSON.parse(text);
-		} catch (e) {
-			throw new Error('import: ' + basename(specPath) + ' is not JSON (' + String(/** @type {any} */ (e).message).slice(0, 80) + ')');
+		} catch {
+			// never echo the parser message: it can quote the file's first characters
+			throw new Error('import: ' + basename(specPath) + ' is not JSON');
 		}
 	}
 	if (typeof path !== 'string' || !path) return [rest];

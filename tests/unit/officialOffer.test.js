@@ -105,3 +105,16 @@ describe('officialOffer', () => {
 		expect(Object.keys(NEVER_EXPORT)).toContain('tp:officialModulesAuto');
 	});
 });
+
+describe("99 K7: a module a tool offers is in this build's table", () => {
+	// RED BY DESIGN until the table is regenerated: merge the modules PR, move the format-2 tag, then
+	// `node scripts/module-integrity.cjs --ref format-2`. Without the row the offer is silently absent.
+	it('Mesh booleans is listed in src/lib/moduleIntegrity.json', async () => {
+		const fs = await import('node:fs');
+		const id = /BOOLEAN_MODULE_ID = '([^']+)'/.exec(fs.readFileSync('src/lib/meshBoolean.js', 'utf8'))?.[1];
+		const table = JSON.parse(fs.readFileSync('src/lib/moduleIntegrity.json', 'utf8'));
+		expect(id).toBe('mesh-booleans');
+		expect(Object.keys(table.modules)).toContain(id);
+		expect(table.modules[id].sha256).toMatch(/^[0-9a-f]{64}$/);
+	});
+});

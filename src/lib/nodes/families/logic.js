@@ -42,6 +42,9 @@ function pickConstraint(object, data) {
 	return c && typeof c.id === 'string' ? c : null;
 }
 
+/** Sequence's fixed output handles, in order */
+const SEQUENCE_STEPS = ['step1', 'step2', 'step3', 'step4'];
+
 /** @type {import('../registry.js').NodeFamily} */
 export default {
 	group: 'Logic',
@@ -343,6 +346,15 @@ export default {
 			params: [{ key: 'seconds', kind: 'range', min: 0, max: 60, step: 0.1 }],
 			sockets: { out: 'event', in: { trigger: 'event', cancel: 'event', seconds: 'number' } },
 			aliases: ['wait', 'sleep', 'timeout', 'cooldown', 'after', 'defer'],
+			// a DERIVED stamp (scheduledFireAt): the trigger's stamp + seconds. A cancel AT or AFTER the trigger drops the
+			// pending pulse; one BEFORE it is history, so cancel-then-trigger still fires (what a cooldown wants)
+			schedule: {
+				at(node, handle, inT, ctx, seen, rt) {
+					const cancelT = rt.handleStamp(node, 'cancel', ctx, seen);
+					if (cancelT !== null && cancelT >= inT) return null;
+					return inT + Math.max(0, rt.num(node.data?.seconds ?? 1));
+				}
+			},
 			card: 'AnimationNode',
 			eval(node, { ctx, time, d }, rt) {
 				// PURE, and it needs no state at all: the moment is stamp + seconds, the output
@@ -361,13 +373,26 @@ export default {
 			// all four step handles; outputType is per-NODE, not per-handle
 			sockets: { out: 'event', in: { trigger: 'event' } },
 			aliases: ['steps', 'chain', 'stagger', 'sequencer', 'cascade'],
+			// CUMULATIVE offsets, so each field reads as "wait this long before this step" and step1's default 0 fires
+			// it immediately; one derived stamp per step handle
+			schedule: {
+				steps: SEQUENCE_STEPS,
+				at(node, handle, inT, ctx, seen, rt) {
+					const step = SEQUENCE_STEPS.indexOf(String(handle ?? SEQUENCE_STEPS[0]));
+					if (step < 0) return null;
+					const d = node.data ?? {};
+					let at = inT;
+					for (let i = 0; i <= step; i++) at += Math.max(0, rt.num(d['delay' + (i + 1)] ?? 0));
+					return at;
+				}
+			},
 			card: 'SequenceNode',
 			eval(node, { ctx, time, d }, rt) {
 				// four outputs, so the value is a HANDLE MAP (the objectflow shape) that
 				// unwrapHandle picks apart by the reading edge's sourceHandle
 				/** @type {Record<string, number>} */
 				const handles = {};
-				for (const step of rt.SEQUENCE_STEPS)
+				for (const step of SEQUENCE_STEPS)
 					handles[step] = rt.pulseAt(rt.scheduledFireAt(node, step, ctx), time, rt.num(d.pulse ?? 0.3));
 				return { __handles: handles };
 			}

@@ -99,6 +99,14 @@
  */
 
 /**
+ * NODE-01 part D: an event source whose output stamp is DERIVED, not logged (scheduledFireAt). `beat` = the moment
+ * comes off the shared transport grid (beatSourceMoment: 'grid' = On Beat's every / unit, 'euclid' = a Euclidean pattern); else `at(node, handle, inT, ctx, seen, rt)` = the moment
+ * off the newest `trigger` stamp `inT` (null = none); `steps` = its named output handles, one moment each.
+ * Each peer reaches the moment on its own clock from the one shared stamp: nothing is scheduled or sent.
+ * @typedef {{ beat?: 'grid' | 'euclid', steps?: string[], at?: (node: any, handle: string | null | undefined, inT: number, ctx: any, seen: Set<string>, rt: import('../flowRuntime.js').FlowRuntimeHelpers) => number | null }} NodeSchedule
+ */
+
+/**
  * `out` = the type of the node's unnamed output (`effect` = it drives an Object Selector, the old
  * fallback, now said out loud); `in` = typed named inputs (`_default` = an unnamed target handle);
  * `outHandles` = named outputs whose type is not the node's.
@@ -122,7 +130,7 @@
  * (ai/nodeTypeMatch.js), with whitespace, `_` and `-` already removed from the agent's word: so an alias
  * is written flattened, and it may not be a real type's name (the type would always win).
  * @typedef {{ stamp: boolean, run: (pairs: { node: any, uuid: string, trigger?: number | null }[], time: number, rt: import('../flowRuntime.js').FlowRuntimeHelpers) => void }} NodePairTick
- * @typedef {NodeSpec & { sockets: NodeSockets, card: string, eval?: NodeEval | null, tick?: NodeTick, tickPairs?: NodePairTick, fire?: NodeFire, hudState?: NodeHudState, body?: NodeBody, trigger?: NodeTrigger, drive?: NodeDrive, referenceJs?: true, v?: number, upgrade?: Record<number, (node: any) => any>, aliases?: string[], flags?: NodeFlag[] }} NodeDef
+ * @typedef {NodeSpec & { sockets: NodeSockets, card: string, eval?: NodeEval | null, tick?: NodeTick, tickPairs?: NodePairTick, fire?: NodeFire, hudState?: NodeHudState, body?: NodeBody, schedule?: NodeSchedule, trigger?: NodeTrigger, drive?: NodeDrive, referenceJs?: true, v?: number, upgrade?: Record<number, (node: any) => any>, aliases?: string[], flags?: NodeFlag[] }} NodeDef
  * @typedef {{ group: string, nodes: NodeDef[] }} NodeFamily
  */
 
@@ -141,7 +149,7 @@ export const NODE_FLAGS = /** @type {const} */ (['constraintEffect', 'poseFree',
 /** @typedef {(typeof NODE_FLAGS)[number]} NodeFlag */
 
 /** the keys of a definition that are NOT its palette spec */
-export const HALVES = ['sockets', 'card', 'eval', 'tick', 'tickPairs', 'fire', 'hudState', 'body', 'trigger', 'drive', 'referenceJs', 'v', 'aliases', 'flags'];
+export const HALVES = ['sockets', 'card', 'eval', 'tick', 'tickPairs', 'fire', 'hudState', 'body', 'schedule', 'trigger', 'drive', 'referenceJs', 'v', 'aliases', 'flags'];
 
 /** the socket types a definition may name */
 export const SOCKET_TYPES = [
@@ -339,6 +347,17 @@ export function registryErrors(families) {
 			if (def.body !== undefined && typeof def.body !== 'function') errors.push(`${where}: body is not a function`);
 			if (def.body && (def.tick || def.tickPairs)) errors.push(`${where}: body and a tick are two runtimes for one node; pick one`);
 			if (def.body && !def.flags?.includes('needsPhysics')) errors.push(`${where}: a body node needs the needsPhysics flag`);
+			if (def.schedule !== undefined) {
+				const sc = /** @type {any} */ (def.schedule);
+				if (!sc || typeof sc !== 'object') errors.push(`${where}: schedule is not an object`);
+				else {
+					if (sc.beat !== undefined && sc.beat !== 'grid' && sc.beat !== 'euclid') errors.push(`${where}: schedule.beat "${sc.beat}" is not grid or euclid`);
+					if ((sc.beat !== undefined) === (typeof sc.at === 'function')) errors.push(`${where}: schedule needs a beat or an at function, not both`);
+					if (sc.steps !== undefined && !(Array.isArray(sc.steps) && sc.steps.length && sc.steps.every((/** @type {any} */ h) => typeof h === 'string')))
+						errors.push(`${where}: schedule.steps is not a list of handle names`);
+					if (def.sockets?.out !== 'event') errors.push(`${where}: only an event source has a schedule`);
+				}
+			}
 			if (def.aliases !== undefined && !Array.isArray(def.aliases)) errors.push(`${where}: aliases is not an array`);
 			else
 				for (const alias of def.aliases ?? []) {

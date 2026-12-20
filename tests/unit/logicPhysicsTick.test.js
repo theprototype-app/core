@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import logic from '../../src/lib/nodes/families/logic.js';
 import physics from '../../src/lib/nodes/families/physics.js';
-import { nodeTickOf, nodeBodyOf, coreBodyTypes, coreRegistryErrors } from '../../src/lib/nodes/index.js';
+import { nodeTickOf, nodeBodyOf, coreBodyTypes, nodeScheduleOf, coreScheduledTypes, coreRegistryErrors } from '../../src/lib/nodes/index.js';
 import { registryErrors } from '../../src/lib/nodes/registry.js';
 
 const def = (/** @type {string} */ type) => /** @type {any} */ (logic.nodes.find((n) => n.type === type));
@@ -139,5 +139,47 @@ describe('Physics family: what a node writes onto a body lives in the definition
 		sel.data.selected = '-None-';
 		body('collider')({ id: 'c', data: { group: 'water' } }, g, x);
 		expect(g).toEqual({ collider: 'box', group: 'water' });
+	});
+});
+
+describe('Logic + Music: a derived (scheduled) stamp lives on the definition', () => {
+	const sched = (/** @type {string} */ t) => /** @type {any} */ (nodeScheduleOf(t));
+	const rt = { num: Number, handleStamp: vi.fn(() => null) };
+
+	it('Delay, Sequence, On Beat and Euclid are the scheduled types; the runtime keeps no compare of them', () => {
+		expect(coreScheduledTypes().sort()).toEqual(['delay', 'euclid', 'onbeat', 'sequence']);
+		expect(coreScheduledTypes(true).sort()).toEqual(['euclid', 'onbeat']);
+		expect([sched('onbeat').beat, sched('euclid').beat]).toEqual(['grid', 'euclid']);
+		expect(registryErrors([{ group: 'T', nodes: [{ type: 'tx', label: 'Tx', defaults: {}, sockets: { out: 'event' }, card: 'AnimationNode', eval: null, schedule: { beat: true } }] }]).join()).toMatch(/not grid or euclid/);
+		expect(sched('sequence').steps).toEqual(['step1', 'step2', 'step3', 'step4']);
+		const src = readFileSync(new URL('../../src/lib/flowRuntime.js', import.meta.url), 'utf8');
+		for (const t of ['delay', 'sequence', 'onbeat', 'euclid']) expect(src.match(new RegExp(`type [!=]== '${t}'|\\['${t}'|'${t}'\\]`, 'g')) ?? [], t).toEqual([]);
+	});
+
+	it('Delay fires at stamp + seconds; a cancel at or after the trigger drops it, one before does not', () => {
+		const node = { id: 'd', data: { seconds: 2 } };
+		expect(sched('delay').at(node, null, 10, {}, new Set(), rt)).toBe(12);
+		expect(sched('delay').at({ id: 'd', data: { seconds: -3 } }, null, 10, {}, new Set(), rt)).toBe(10);
+		expect(sched('delay').at({ id: 'd' }, null, 10, {}, new Set(), rt)).toBe(11);
+		rt.handleStamp.mockReturnValueOnce(10);
+		expect(sched('delay').at(node, null, 10, {}, new Set(), rt)).toBeNull();
+		rt.handleStamp.mockReturnValueOnce(9);
+		expect(sched('delay').at(node, null, 10, {}, new Set(), rt)).toBe(12);
+		expect(rt.handleStamp).toHaveBeenLastCalledWith(node, 'cancel', {}, expect.any(Set));
+	});
+
+	it('Sequence steps add up; step1 defaults to now; an unknown handle has no moment', () => {
+		const node = { id: 's', data: { delay1: 0, delay2: 0.5, delay3: 1, delay4: -1 } };
+		const at = (/** @type {any} */ h) => sched('sequence').at(node, h, 10, {}, new Set(), rt);
+		expect([at(null), at('step1'), at('step2'), at('step3'), at('step4'), at('step9')]).toEqual([10, 10, 10.5, 11.5, 11.5, null]);
+	});
+
+	it('the registry refuses a schedule that is neither beat nor at, bad steps, or a non-event source', () => {
+		const fam = (/** @type {any} */ extra) => [{ group: 'T', nodes: [{ type: 'tx', label: 'Tx', defaults: {}, sockets: { out: 'event' }, card: 'AnimationNode', eval: null, ...extra }] }];
+		expect(registryErrors(fam({ schedule: { at() { return 0; } } }))).toEqual([]);
+		expect(registryErrors(fam({ schedule: {} })).join()).toMatch(/a beat or an at/);
+		expect(registryErrors(fam({ schedule: { beat: 'grid', at() { return 0; } } })).join()).toMatch(/not both/);
+		expect(registryErrors(fam({ schedule: { beat: 'grid', steps: [] } })).join()).toMatch(/steps/);
+		expect(registryErrors(fam({ schedule: { beat: 'grid' }, sockets: { out: 'number' }, eval: () => 0 })).join()).toMatch(/only an event source/);
 	});
 });

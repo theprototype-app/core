@@ -7,7 +7,7 @@
 	<div id="fly-mode-hud" class="fly" role="status" aria-live="off">
 		<strong>Fly</strong>
 		<span id="fly-mode-speed">{$flySpeed.toFixed($flySpeed < 10 ? 2 : 1)}x</span>
-		<span class="hint">wheel: speed. Shift+F, Enter or Esc: leave</span>
+		<span class="hint">wheel: speed. Enter or click: keep view. Esc: cancel</span>
 	</div>
 {/if}
 

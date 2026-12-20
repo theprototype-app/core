@@ -390,7 +390,7 @@ export const shortcuts = [
 		keys: 'Shift+F',
 		group: 'Camera',
 		scope: 'viewport',
-		label: 'Fly mode: look with the mouse, W A S D and Q / E to move, wheel for speed (Shift+F, Enter or Esc leave)',
+		label: 'Fly mode: look with the mouse, W A S D and Q / E to move, wheel for speed (Enter or a click keeps the view, Esc goes back)',
 		action: () => toggleFlyMode()
 	},
 	{

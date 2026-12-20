@@ -216,6 +216,20 @@ export function cleanBefore(v) {
 	return { room: v.room, hashes };
 }
 
+/** The "before the guests" list with more of the scene's files from that same moment: no doubles, capped.
+ * @param {string[]} have @param {Iterable<string>} more @returns {string[]} */
+export function mergeBefore(have, more) {
+	const out = [...(have ?? [])];
+	const seen = new Set(out);
+	for (const h of more ?? []) {
+		if (out.length >= BEFORE_GUESTS_MAX) break;
+		if (typeof h !== 'string' || !h || h.length > 128 || seen.has(h)) continue;
+		seen.add(h);
+		out.push(h);
+	}
+	return out;
+}
+
 /**
  * The scene files the host vouches for without a question. While this room has had no guest and nobody is linked,
  * every edit was the host's: the whole scene. Once a guest came (`before` for this room, kept across a reload):
@@ -227,6 +241,22 @@ export function vouchedHashes(s) {
 	if (!s.linked && !known) return new Set(s.scene);
 	const out = new Set(s.sceneFile);
 	if (known && s.before) for (const h of s.before.hashes) out.add(h);
+	return out;
+}
+
+/**
+ * The open scene's own file: the pointer's hash and, with `byName`, the CURRENT version of the file of that name.
+ * The strict "My files in a scene" rule goes by the pointer's hash only: bytes this device loaded or saved.
+ * @param {{hash?: string, name?: string} | null | undefined} level @param {Array<{hash: string, name: string}>} files @param {boolean} byName
+ */
+export function sceneOwnFiles(level, files, byName) {
+	/** @type {Set<string>} */
+	const out = new Set();
+	if (level?.hash) out.add(String(level.hash));
+	if (byName && level?.name) {
+		const file = (files ?? []).find((i) => String(i.name).replace(/\.tpscene$/i, '') === level.name);
+		if (file) out.add(file.hash);
+	}
 	return out;
 }
 

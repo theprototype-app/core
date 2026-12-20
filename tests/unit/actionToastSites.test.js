@@ -106,6 +106,7 @@ const SITES = {
 	'src/lib/sessionProject.js': { person: 2 }, // session projects P1: Make project / Not now, and Copy into project / Not now (sharing choices: never an agent's)
 	'src/lib/sessionProjectSync.js': { person: 2 }, // session projects P2: Take the host's version / Keep mine, and Download for waiting files (the person's own files: never an agent's)
 	'src/lib/settings/settingsImportNotice.js': { person: 1 }, // settings-export-import: Undo import (settings tier: never an agent's)
+	'src/lib/sessionVolumes.js': { person: 1 }, // My files in a scene: Share / Keep private
 	'src/lib/shortcuts.js': { person: 1 },
 	'src/lib/staleModules.js': { person: 1 },
 	'src/lib/tours/builtin.js': { person: 1 },

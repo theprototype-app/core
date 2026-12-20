@@ -267,3 +267,44 @@ describe('narrowing the share scope: the check a running send asks again', () =>
 		for (const scope of ['library', 'project', 'scene']) expect(allowed(scope, 'h-brick')).toBe(true);
 	});
 });
+
+// Card editor gap (b): "My files in a scene: Only ones I added or shared"
+import { sceneRefTrusted, sceneRefQuestionText, REF_QUESTION_MAX, refusedAsUnvouched, assetAnswerable as answerable } from '../../src/lib/sessionVolumeCore.js';
+
+describe('scene references this device vouches for', () => {
+	const none = new Set();
+	it('setting off: the scene naming a file is enough, as before', () => {
+		expect(sceneRefTrusted({ strict: false, hash: 'h', vouched: none, allowed: none })).toBe(true);
+	});
+	it('setting on: only a vouched file or one the person said Send for', () => {
+		expect(sceneRefTrusted({ strict: true, hash: 'h', vouched: none, allowed: none })).toBe(false);
+		expect(sceneRefTrusted({ strict: true, hash: 'h', vouched: new Set(['h']), allowed: none })).toBe(true);
+		expect(sceneRefTrusted({ strict: true, hash: 'h', vouched: none, allowed: new Set(['h']) })).toBe(true);
+		expect(sceneRefTrusted({ strict: true, hash: 'other', vouched: new Set(['h']), allowed: new Set(['g']) })).toBe(false);
+		expect(sceneRefTrusted({ strict: true, hash: '', vouched: new Set(['']), allowed: none })).toBe(false);
+	});
+	it('a held-back reference is refused, and is the one refusal the person is asked about', () => {
+		const held = { inScene: false, refHeld: true, sceneOpen: true };
+		expect(answerable(held)).toBe(false);
+		expect(refusedAsUnvouched(held)).toBe(true);
+	});
+	it('no question when something else answers it, the scene is private, nothing names it, or under This project', () => {
+		expect(refusedAsUnvouched({ shared: true, refHeld: true, sceneOpen: true })).toBe(false);
+		expect(refusedAsUnvouched({ inScope: true, refHeld: true, sceneOpen: true })).toBe(false);
+		expect(refusedAsUnvouched({ refHeld: true, sceneOpen: false })).toBe(false);
+		expect(refusedAsUnvouched({ refHeld: false, sceneOpen: true })).toBe(false);
+		expect(refusedAsUnvouched({ projectOnly: true, refHeld: true, sceneOpen: true })).toBe(false);
+		expect(refusedAsUnvouched(null)).toBe(false);
+	});
+	it('refHeld alone never answers', () => {
+		expect(answerable({ refHeld: true, sceneOpen: true })).toBe(false);
+	});
+	it('the question names every file it covers', () => {
+		expect(sceneRefQuestionText(['notes.txt'])).toBe('The scene uses "notes.txt", which you have not shared. If you did not add it, an Editor did. Share it with this session?');
+		expect(sceneRefQuestionText(['a.png', 'b.glb', 'c.txt'])).toBe('The scene uses 3 files you have not shared: "a.png", "b.glb", "c.txt". If you did not add them, an Editor did. Share them with this session?');
+		expect(REF_QUESTION_MAX).toBe(3);
+		expect(sceneRefQuestionText(['x'.repeat(200)]).length).toBeLessThan(200);
+		expect(sceneRefQuestionText([])).toContain('a file');
+		expect(sceneRefQuestionText(['a', 'b'])).not.toMatch(/\u2014/);
+	});
+});

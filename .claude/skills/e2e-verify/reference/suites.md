@@ -16,7 +16,7 @@ hand, see its header); `gpu` `local` `software` `built` `built-also` `built-serv
 `lock.json`; `quarantine` has a check in `quarantine.json`; `host-skip:<platform>` and
 `host-only:<platform>` come from `battery-host-skip.json`. No tag: an ordinary battery suite.
 
-1514 suites.
+1515 suites.
 
 ## a11y (5)
 a11y-axe: THE AXE GATE. axe-core (via @axe-core/playwright) over...
@@ -147,7 +147,8 @@ animation-relative-motion [exclude]: a movement plays from where the object IS
 animation-sync [optional]: authored animation REPLICATES, deterministically
 animation-window [optional]: a transform animator opened from the Flow "+" menu
 
-## asset (3)
+## asset (4)
+asset-ask-refs [optional]: "My files in a scene: Only ones I added or shared", two...
 asset-ask-rows: Answerable files follow the host's OWN sharing, three...
 asset-ask-scope [optional]: A file asked for by its content hash follows the host's...
 asset-cache-opfs [exclude]: THE LOCAL ASSET CACHE (OPFS): §1 a pack file and a sky...

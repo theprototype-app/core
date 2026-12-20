@@ -5,6 +5,7 @@ import { describe, it, expect } from 'vitest';
 import {
 	lookalikeKey,
 	vouchedHashes,
+	sceneOwnFiles,
 	cleanBefore,
 	cleanRecord as cleanRecordR2,
 	createCopyQuestions,
@@ -555,5 +556,31 @@ describe('session projects P2: the wire rows', () => {
 		expect(WIRE.volhash({ handle: 'sync', nonce: N, part: true })).toBe(true);
 		expect(WIRE.volhash({ handle: 'sync', nonce: N, part: 'yes' })).toBe(false);
 		expect(WIRE.volhash({ handle: 'vabc', hash: 'h', part: true })).toBe(false);
+	});
+});
+
+import { mergeBefore, BEFORE_GUESTS_MAX as CAP } from '../../src/lib/sessionProjectCore.js';
+describe('before the guests: more of the scene from the same moment', () => {
+	it('adds what is new, keeps order, drops doubles and junk', () => {
+		expect(mergeBefore(['a', 'b'], ['b', 'c', '', 7, null, 'x'.repeat(129), 'c', 'd'])).toEqual(['a', 'b', 'c', 'd']);
+		expect(mergeBefore(['a'], [])).toEqual(['a']);
+		expect(mergeBefore(undefined, ['a'])).toEqual(['a']);
+	});
+	it('never grows past the cap', () => {
+		const have = Array.from({ length: CAP - 1 }, (_, i) => 'h' + i);
+		expect(mergeBefore(have, ['n1', 'n2', 'n3'])).toHaveLength(CAP);
+	});
+});
+
+describe('sceneOwnFiles: the open scene\'s own file', () => {
+	const files = [{ hash: 'named', name: 'Level 1.tpscene' }];
+	it('by name: the pointer and the file of that name (the behaviour before)', () => {
+		expect([...sceneOwnFiles({ hash: 'ptr', name: 'Level 1' }, files, true)].sort()).toEqual(['named', 'ptr']);
+		expect([...sceneOwnFiles({ hash: '', name: 'Level 1' }, files, true)]).toEqual(['named']);
+	});
+	it('strict: a name alone vouches for nothing', () => {
+		expect([...sceneOwnFiles({ hash: '', name: 'Level 1' }, files, false)]).toEqual([]);
+		expect([...sceneOwnFiles({ hash: 'ptr', name: 'Level 1' }, files, false)]).toEqual(['ptr']);
+		expect([...sceneOwnFiles(null, files, false)]).toEqual([]);
 	});
 });

@@ -37,7 +37,7 @@ export function normalizeShareScope(v) {
  *   inScope — the host's current share scope shows it to this peer, or it is the current version of one
  *             of the project's scenes and the scope lets those travel (`projectScenesTravel`).
  * Absent facts are false, so what nothing vouches for is refused.
- * @param {{shared?: boolean, inScene?: boolean, sceneOpen?: boolean, inScope?: boolean, projectOnly?: boolean, inProject?: boolean, guest?: boolean, elsewhere?: boolean, handShared?: boolean}} facts
+ * @param {{shared?: boolean, inScene?: boolean, refHeld?: boolean, sceneOpen?: boolean, inScope?: boolean, projectOnly?: boolean, inProject?: boolean, guest?: boolean, elsewhere?: boolean, handShared?: boolean}} facts
  */
 export function assetAnswerable(facts) {
 	// "This project": the ONLY yes is a project record holding the hash. A hand share, the open scene or a
@@ -47,6 +47,40 @@ export function assetAnswerable(facts) {
 	// another scene gets only a project file somebody shared by hand
 	if (facts?.projectOnly) return !!facts.inProject && !!facts.guest && (!facts.elsewhere || !!facts.handShared);
 	return !!(facts?.shared || facts?.inScope || (facts?.inScene && facts?.sceneOpen));
+}
+
+/**
+ * Was this ask refused ONLY because the scene's reference is not one we vouch for (`refHeld`: the scene names
+ * the file, the strict setting holds it back)? Then the person is asked, once. @param {any} facts
+ */
+export function refusedAsUnvouched(facts) {
+	return !assetAnswerable(facts) && !facts?.projectOnly && !!facts?.refHeld && !!facts?.sceneOpen;
+}
+
+/**
+ * "My files in a scene: Only ones I added or shared" (sceneRefTrust). Does a file the open scene names count as
+ * the scene's, for an ask by hash? With the setting off: yes, whoever wrote the reference. With it on: only a
+ * file this device vouches for (`vouched`: in the scene before the guests came, or the whole scene while nobody
+ * is linked) or one the person said Send for (`allowed`). An Editor's reference alone never counts.
+ * @param {{strict: boolean, hash: string, vouched: {has(h: string): boolean}, allowed: {has(h: string): boolean}}} s
+ */
+export function sceneRefTrusted(s) {
+	if (!s?.strict) return true;
+	return !!s.hash && (s.allowed.has(s.hash) || s.vouched.has(s.hash));
+}
+
+/** the most files one question covers, each of them named */
+export const REF_QUESTION_MAX = 3;
+
+/**
+ * The person's question for files the scene names that nobody here shared or vouches for (sceneRefTrusted said
+ * no and a peer asked for them, or a push was held). It names EVERY file it covers (a question holds at most
+ * REF_QUESTION_MAX). @param {string[]} names
+ */
+export function sceneRefQuestionText(names) {
+	const list = (names ?? []).map((n) => '"' + String(n || 'a file').slice(0, 60) + '"');
+	if (list.length <= 1) return 'The scene uses ' + (list[0] ?? 'a file') + ', which you have not shared. If you did not add it, an Editor did. Share it with this session?';
+	return 'The scene uses ' + list.length + ' files you have not shared: ' + list.join(', ') + '. If you did not add them, an Editor did. Share them with this session?';
 }
 
 /**

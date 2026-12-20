@@ -123,6 +123,15 @@ describe('history on the A8 recorder', () => {
 		recorder.startAgentRecorder();
 	});
 
+	it('gaps-tools-2: a partly applied create_flow_nodes (partial + errors) is undone like any call', async () => {
+		const a = box('A');
+		const res = { graph: 'scene', created: [{ id: 'n1', type: 'spin' }], edges: 0, partial: true, warning: 'only part of this call was applied', errors: ['unknown node type "On Enter"'] };
+		await call('create_flow_nodes', { graph: 'scene', text: 'x' }, () => (move(a, [3, 0, 0]), res));
+		const r = await undoLast();
+		expect(r.undone).toEqual([{ tool: 'create_flow_nodes', text: 'added 1 node (spin) to the scene' }]);
+		expect(a.position.x).toBe(0);
+	});
+
 	it('takes back only the last call, newest first; the line is marked undone', async () => {
 		const a = box('A');
 		await moveCall(a, [1, 0, 0]);

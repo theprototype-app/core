@@ -441,9 +441,10 @@ function guardOperand(csg, g, attributes, who, notes) {
  * @param {any} csg @param {THREE.BufferGeometry} geomA @param {THREE.Matrix4} matrixA
  * @param {THREE.BufferGeometry} geomB @param {THREE.Matrix4} matrixB @param {BooleanOp} op
  * @param {BooleanEngine | null} [engine]
+ * @param {((done: number, total: number) => void) | null} [onStep] plan 99 K7: called after each of the BOOLEAN_STEPS
  * @returns {THREE.BufferGeometry} non-indexed, in A's local frame
  */
-export function booleanGeometry(csg, geomA, matrixA, geomB, matrixB, op, engine = null) {
+export function booleanGeometry(csg, geomA, matrixA, geomB, matrixB, op, engine = null, onStep = null) {
 	// BUG-C10: a textured target keeps its uvs through the boolean even when the cutter has none (the cutter's
 	// corners read 0,0: the cut walls are untextured, never the target's uvs carried by index onto other corners)
 	const uv = !!geomA.getAttribute('uv');
@@ -468,7 +469,9 @@ export function booleanGeometry(csg, geomA, matrixA, geomB, matrixB, op, engine 
 	const toB = frame.clone().multiply(matrixB);
 	const attributes = [...(attrs.includes('normal') ? attrs : [...attrs, 'normal']), SRC];
 	const a = guardOperand(csg, bake(geomA, toA, attrs, {}, 1), attributes, 'target', notes);
+	onStep?.(1, BOOLEAN_STEPS.length);
 	const b = guardOperand(csg, bake(geomB, toB, attrs, givenB, -1), attributes, 'cutter', notes);
+	onStep?.(2, BOOLEAN_STEPS.length);
 	const kind = op === 'union' ? csg.ADDITION : op === 'intersect' ? csg.INTERSECTION : csg.SUBTRACTION;
 	/** @type {THREE.BufferGeometry | null} */
 	let raw = null;
@@ -483,12 +486,82 @@ export function booleanGeometry(csg, geomA, matrixA, geomB, matrixB, op, engine 
 	raw ??= csgRun(csg, a, b, kind, attributes);
 	a.dispose();
 	b.dispose();
+	onStep?.(3, BOOLEAN_STEPS.length);
 	raw.applyMatrix4(toA.clone().invert());
 	if (toA.determinant() < 0) flipWinding(raw);
 	const { geometry, source, openEdges } = cleanGeometry(raw);
 	raw.dispose();
 	geometry.userData.boolean = { source, notes, openEdges, engine: used };
 	return geometry;
+}
+
+/** plan 99 K7: what a boolean is doing, in order (the progress chip's words; `onStep(done)` names BOOLEAN_STEPS[done]) */
+export const BOOLEAN_STEPS = ['checking the first shape', 'checking the second shape', 'cutting', 'cleaning up'];
+
+/** the attributes a boolean reads from an operand (see `booleanGeometry`) */
+const OPERAND_ATTRS = ['position', 'normal', 'uv', 'color'];
+
+/**
+ * Plan 99 K7 (worker path): an operand as plain typed arrays, read through the accessors exactly as `bake` reads
+ * them (so a boolean on the packed copy gives the same floats as one on the geometry itself). Null when there is
+ * nothing to cut.
+ * @param {THREE.BufferGeometry} geometry
+ * @returns {{attributes: Record<string, {array: Float32Array, itemSize: number}>, index: Uint32Array | null} | null}
+ */
+export function packOperand(geometry) {
+	if (!geometry?.getAttribute?.('position')) return null;
+	/** @type {Record<string, {array: Float32Array, itemSize: number}>} */
+	const attributes = {};
+	for (const name of OPERAND_ATTRS) {
+		const src = geometry.getAttribute(name);
+		if (!src) continue;
+		const size = src.itemSize;
+		const array = new Float32Array(src.count * size);
+		for (let i = 0; i < src.count; i++) for (let k = 0; k < size; k++) array[i * size + k] = src.getComponent(i, k);
+		attributes[name] = { array, itemSize: size };
+	}
+	let index = null;
+	if (geometry.index) {
+		index = new Uint32Array(geometry.index.count);
+		for (let i = 0; i < index.length; i++) index[i] = geometry.index.getX(i);
+	}
+	return { attributes, index };
+}
+
+/** a packed operand (or a packed result) as a geometry again @param {{attributes: Record<string, {array: any, itemSize: number}>, index?: Uint32Array | null}} packed */
+export function unpackOperand(packed) {
+	const g = new THREE.BufferGeometry();
+	for (const [name, a] of Object.entries(packed.attributes)) g.setAttribute(name, new THREE.BufferAttribute(a.array, a.itemSize));
+	if (packed.index) g.setIndex(new THREE.BufferAttribute(packed.index, 1));
+	return g;
+}
+
+/**
+ * Plan 99 K7 (worker path): the whole built-in boolean on packed operands, its answer packed too. What the worker
+ * runs (meshSession.worker.js `boolean`); the unit tests call it directly. `transfer` lists the answer's buffers.
+ * @param {any} csg three-bvh-csg
+ * @param {{a: any, matrixA: number[], b: any, matrixB: number[], op: BooleanOp}} job
+ * @param {((done: number, total: number) => void) | null} [onStep]
+ */
+export function booleanPacked(csg, job, onStep = null) {
+	const ga = unpackOperand(job.a);
+	const gb = unpackOperand(job.b);
+	const result = booleanGeometry(csg, ga, new THREE.Matrix4().fromArray(job.matrixA), gb, new THREE.Matrix4().fromArray(job.matrixB), job.op, null, onStep);
+	onStep?.(4, BOOLEAN_STEPS.length);
+	/** @type {Record<string, {array: any, itemSize: number}>} */
+	const attributes = {};
+	/** @type {ArrayBuffer[]} */
+	const transfer = [];
+	for (const [name, attr] of Object.entries(result.attributes)) {
+		const a = /** @type {THREE.BufferAttribute} */ (attr);
+		if (!a.array) continue;
+		attributes[name] = { array: a.array, itemSize: a.itemSize };
+		transfer.push(/** @type {ArrayBuffer} */ (a.array.buffer));
+	}
+	const info = result.userData.boolean ?? {};
+	if (info.source?.buffer) transfer.push(info.source.buffer);
+	if (result.index) transfer.push(/** @type {ArrayBuffer} */ (result.index.array.buffer));
+	return { result: { attributes, index: result.index ? result.index.array : null, boolean: info }, transfer: [...new Set(transfer)] };
 }
 
 /**

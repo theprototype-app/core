@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { objectsGroup, lockedObjects } from '../stores/sceneStore';
-import { showToast } from '../stores/appStore';
+import { showToast, showInfoToast, dismissToastById } from '../stores/appStore';
 import { beginHistoryBatch, endHistoryBatch, historyBatchOpen } from './history';
 import {
 	readTriangles,
@@ -14,7 +14,10 @@ import {
 import { editingObject } from './meshEdit';
 import { readStoredFaces, readStoredEdges } from './meshTopology';
 import { deleteObjectsByUuid } from './objectActions';
-import { booleanGeometry, openEdgeCount, weldScaleOf, resultSlots, slotOrder, sameLook, booleanBackend } from './meshBooleanCore';
+import {
+	booleanGeometry, openEdgeCount, weldScaleOf, resultSlots, slotOrder, sameLook, booleanBackend,
+	packOperand, unpackOperand, BOOLEAN_STEPS
+} from './meshBooleanCore';
 import { commitMaterialList, materialsOf, cloneSlotMaterial } from './materialsHandler';
 import { subdivRefusal } from './subdivProp'; // fw-mesh-features
 // re-exported for the e2e debug hook (the suite measures results with the same rule)
@@ -119,6 +122,83 @@ export const hasBooleanEngine = () => !!booleanBackend();
  * @returns {Promise<{ok: true, note: string, triangles: number, openEdges: number, slots: number, addedSlots: number, engine: 'module' | 'built-in', warnings?: string[]} | {ok: false, error: string}>}
  */
 export async function booleanObjectsResult(targetUuid, cutterUuid, op, options = {}) {
+	const first = booleanOperands(targetUuid, cutterUuid, options);
+	if (!first.ok) return first;
+	const { target, cutter } = first;
+	if (running) return { ok: false, error: 'A boolean is still running. Wait for it, or cancel it' };
+	running = true;
+	try {
+		return await booleanRun(target, cutter, targetUuid, cutterUuid, op, options);
+	} finally {
+		running = false;
+	}
+}
+
+/** one boolean at a time: a second one would cut shapes the first is about to replace */
+let running = false;
+
+/** the progress chip's toast id (e2e reads it) */
+export const BOOLEAN_CHIP = 'boolean-progress';
+/** a boolean faster than this shows no chip */
+const CHIP_AFTER_MS = 400;
+/** test seam: how the last boolean ran ('worker' | 'main') */
+export let lastBooleanThread = '';
+
+/**
+ * Plan 99 K7: the built-in boolean on the mesh worker (meshSession.worker.js `boolean`), with a progress chip and
+ * Cancel. Null = run it here instead (no Worker, or the worker failed: the main thread answers as it always did).
+ * @param {any} target @param {any} cutter @param {BooleanOp} op
+ * @returns {Promise<{geometry: THREE.BufferGeometry} | {cancelled: true} | {failed: string} | null>}
+ */
+async function booleanOnWorker(target, cutter, op) {
+	const a = packOperand(target.geometry);
+	const b = packOperand(cutter.geometry);
+	if (!a || !b) return null;
+	const stop = new AbortController();
+	let shown = false;
+	const chip = (/** @type {number} */ done) => {
+		shown = true;
+		const step = BOOLEAN_STEPS[Math.min(done, BOOLEAN_STEPS.length - 1)];
+		showInfoToast(BOOLEAN_CHIP, `${LABEL[op]} is working: ${step} (${Math.min(done + 1, BOOLEAN_STEPS.length)} of ${BOOLEAN_STEPS.length})`, [{ label: 'Cancel', action: () => stop.abort() }], undefined, true);
+	};
+	let done = 0;
+	const timer = setTimeout(() => chip(done), CHIP_AFTER_MS);
+	try {
+		const { runSessionJob } = await import('./meshSession.js');
+		const job = { a, matrixA: target.matrixWorld.toArray(), b, matrixB: cutter.matrixWorld.toArray(), op };
+		const out = await runSessionJob({ type: 'boolean', job }, {
+			signal: stop.signal,
+			onProgress: (d) => {
+				done = d;
+				if (shown) chip(done);
+			}
+		});
+		if (out?.cancelled) return { cancelled: true };
+		// the library itself threw on these shapes: it would throw here too (and freeze the page while it did)
+		if (out?.failed) return { failed: String(out.error) };
+		if (!out?.boolean?.attributes?.position) {
+			if (out?.error) console.log('boolean: the worker did not answer, main thread', out.error);
+			return null;
+		}
+		const geometry = unpackOperand(out.boolean);
+		geometry.userData.boolean = out.boolean.boolean;
+		return { geometry };
+	} catch (error) {
+		console.log('boolean: the worker path failed, main thread', error);
+		return null;
+	} finally {
+		clearTimeout(timer);
+		if (shown) dismissToastById(BOOLEAN_CHIP);
+	}
+}
+
+/**
+ * May this boolean run, right now? The two meshes, or why not. Asked before the cut AND again after it (plan 99 K7:
+ * the cut can take seconds on a worker, and the scene keeps living meanwhile).
+ * @param {string} targetUuid @param {string} cutterUuid @param {{keepCutter?: boolean}} options
+ * @returns {{ok: true, target: any, cutter: any} | {ok: false, error: string}}
+ */
+function booleanOperands(targetUuid, cutterUuid, options) {
 	const group = get(objectsGroup);
 	const target = group?.getObjectByProperty('uuid', targetUuid);
 	const cutter = group?.getObjectByProperty('uuid', cutterUuid);
@@ -140,6 +220,14 @@ export async function booleanObjectsResult(targetUuid, cutterUuid, op, options =
 	if (editing.includes(targetUuid) || editing.includes(cutterUuid)) {
 		return { ok: false, error: 'Finish the mesh edit first (Done), then run the boolean' };
 	}
+	return { ok: true, target, cutter };
+}
+
+/**
+ * @param {any} target @param {any} cutter @param {string} targetUuid @param {string} cutterUuid @param {BooleanOp} op @param {{keepCutter?: boolean}} options
+ * @returns {Promise<any>}
+ */
+async function booleanRun(target, cutter, targetUuid, cutterUuid, op, options) {
 	let csg;
 	try {
 		csg = await loadCsg();
@@ -162,13 +250,46 @@ export async function booleanObjectsResult(targetUuid, cutterUuid, op, options =
 	}
 	target.updateMatrixWorld(true);
 	cutter.updateMatrixWorld(true);
-	/** @type {THREE.BufferGeometry} */
-	let result;
-	try {
-		result = booleanGeometry(csg, target.geometry, target.matrixWorld, cutter.geometry, cutter.matrixWorld, op, engine);
-	} catch (error) {
-		console.log('boolean failed', error);
-		return { ok: false, error: 'The boolean failed on these shapes. Try closed meshes (no holes)' };
+	/** @type {THREE.BufferGeometry | null} */
+	let result = null;
+	// plan 99 K7: the built-in library cuts on the mesh worker; a module engine is a function of this thread and
+	// runs here, as does everything when there is no worker
+	if (!engine) {
+		const was = { tg: target.geometry, cg: cutter.geometry, tv: target.geometry.attributes.position.version, cv: cutter.geometry.attributes.position.version, tm: target.matrixWorld.clone(), cm: cutter.matrixWorld.clone() };
+		const off = await booleanOnWorker(target, cutter, op);
+		if (off && 'cancelled' in off) return { ok: false, error: `${LABEL[op]} cancelled` };
+		if (off && 'failed' in off) {
+			console.log('boolean failed', off.failed);
+			return { ok: false, error: 'The boolean failed on these shapes. Try closed meshes (no holes)' };
+		}
+		if (off) {
+			// the scene lived on while the worker cut: the same checks again, and the same shapes in the same places
+			const again = booleanOperands(targetUuid, cutterUuid, options);
+			if (!again.ok) {
+				off.geometry.dispose();
+				return again;
+			}
+			again.target.updateMatrixWorld(true);
+			again.cutter.updateMatrixWorld(true);
+			const same = again.target === target && again.cutter === cutter && target.geometry === was.tg && cutter.geometry === was.cg &&
+				target.geometry.attributes.position?.version === was.tv && cutter.geometry.attributes.position?.version === was.cv &&
+				target.matrixWorld.equals(was.tm) && cutter.matrixWorld.equals(was.cm);
+			if (!same) {
+				off.geometry.dispose();
+				return { ok: false, error: 'The shapes changed while the boolean ran. Run it again' };
+			}
+			result = off.geometry;
+			lastBooleanThread = 'worker';
+		}
+	}
+	if (!result) {
+		try {
+			result = booleanGeometry(csg, target.geometry, target.matrixWorld, cutter.geometry, cutter.matrixWorld, op, engine);
+			lastBooleanThread = 'main';
+		} catch (error) {
+			console.log('boolean failed', error);
+			return { ok: false, error: 'The boolean failed on these shapes. Try closed meshes (no holes)' };
+		}
 	}
 	const inputTris = readTriangles(target.geometry);
 	let tris = readTriangles(result);

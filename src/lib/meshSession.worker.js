@@ -7,8 +7,22 @@ import { seamUnwrapArrays } from './meshKernel/seamUnwrap.js';
 // lane mesh-followups: the subdivision view's surface build for a heavy cage (subdivView.js decides which)
 import { buildSurfaceArrays, packSurface } from './meshKernel/subdivSurface.js';
 
+// plan 99 K7: the built-in boolean runs here too, one job per worker (cancel = terminate). Static imports on
+// purpose: a lazy import inside a worker is one more build file (ceiling 900)
+import * as csg from 'three-bvh-csg';
+import { booleanPacked } from './meshBooleanCore.js';
+
 self.onmessage = (event) => {
 	const { id, arrays, weld, type, options } = event.data ?? {};
+	if (type === 'boolean') {
+		try {
+			const out = booleanPacked(csg, event.data.job, (done, total) => self.postMessage({ id, progress: [done, total] }));
+			/** @type {any} */ (self).postMessage({ id, boolean: out.result }, out.transfer);
+		} catch (error) {
+			self.postMessage({ id, failed: true, error: String(/** @type {any} */ (error)?.message ?? error) });
+		}
+		return;
+	}
 	if (type === 'seamUnwrap') {
 		try {
 			const out = seamUnwrapArrays(arrays, weld, {

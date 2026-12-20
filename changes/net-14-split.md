@@ -1,0 +1,1 @@
+- Clean-up with no change in the app: the peer connection code is split into four parts (links, the receive checks, the appliers, the handshake); the order of the receive checks is unchanged.

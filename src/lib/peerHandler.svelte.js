@@ -2,19 +2,21 @@ import Peer from 'peerjs';
 import { peerSerializers, setFrameRefusalHandler } from './peerCodec.js';
 import { backoffDelay } from '$lib/netBackoff';
 import { sceneCommand, checkLocks, sendObjects, healObjectTo, noteLoadFailed, handleDisconnected, ROSTER_GRACE_MS, quietLeaveOnce } from './commandsHandler.svelte';
-import { gateCreationBroadcast, gateDraftsOutbound, gateDraftsInbound, isViewer } from './objectPermissions';
+import { gateCreationBroadcast, gateDraftsOutbound, isViewer } from './objectPermissions';
 import { scrubOutbound } from './userDataKeys.js'; // fix-autosave-stamp: a leaf
 import { sendNodes, forgetNodeSyncPeer } from '$lib/nodesHandler';
 import { meshRevHooks, clearMeshRevs } from '$lib/meshGeoApply';
 import { sceneLoad } from '$lib/sceneLoader';
-import { noteEditMessage, clearEditStamps, markHealRemoval, isHealRemoval, goneAt } from '$lib/editStamps'; // reconnect keeps the newest copy
+import { simulating, remoteSimulating } from '$lib/physics';
+import { sessionNow } from '$lib/sessionClock';
+import { noteEditMessage, clearEditStamps, markHealRemoval, goneAt } from '$lib/editStamps'; // reconnect keeps the newest copy
 // UV3 texture paint: live stroke segments load uvEditor on the first message (boot-diet-191; it registers
 // no history kind at module eval, so loading it late changes nothing else).
 import { initVoiceChat, attachVoiceToPeer, releaseMic } from '$lib/voiceChat';
 import { resolvePeerOptions, describePeerServer, peerServerStatus, parseInviteHash, decodeInviteServer, applyInviteServerOverride, inviteServerOverride } from '$lib/peerServer';
-import { admitRate, noteSentEdit, chargeHealRemoval } from '$lib/peerRateGate';
+import { noteSentEdit } from '$lib/peerRateGate';
 import { sendPacer } from '$lib/peerRateLimit';
-import { admitPlayGuest, playGuestLeave } from '$lib/playGuest';
+import { playGuestLeave } from '$lib/playGuest';
 import { hideMyIp, applyHideMyIp, whenRelayReady, relayDialWait, RELAY_DIAL_FAILED } from '$lib/hideMyIp';
 // 27-B/27-G integration: the RECOVERY story belongs in the copyable bundle, not in a
 // console nobody reads. diagnostics.js is a zero-dependency leaf, so this closes no cycle.
@@ -32,21 +34,18 @@ import { dropAgentView } from '$lib/agentLog';
 import { agentChatPeerGone, chatRelayPeerGone } from '$lib/agentChat'; // 56 C1
 import { pauseToastText } from '$lib/inviteLimits';
 import { resumeInviteJoins, resetInviteJoinGate } from '$lib/inviteStore';
-import { captureInviteHash, verifyInviteDial, joinerInviteMeta, dialingWithInvite, myKind, noteDialKind, noteJoinedVia, agentsAsGuests, isAgentPeer, peerFacts, rosterRowsOut, resetRosterKinds } from '$lib/inviteStore';
+import { captureInviteHash, verifyInviteDial, joinerInviteMeta, dialingWithInvite, myKind, noteDialKind, noteJoinedVia, agentsAsGuests, isAgentPeer, rosterRowsOut, resetRosterKinds } from '$lib/inviteStore';
 import { isBlocked, isHeldOut, resetModeration, requireApproval, peerLabel } from '$lib/peerModeration'; // 55 A9, 71 AS3
-import { notePeerActivity, dropPeerFacts, myDevice } from '$lib/peerFacts'; // 55 A9
+import { dropPeerFacts, myDevice } from '$lib/peerFacts'; // 55 A9
 import { sessionHost, pendingConnectDecision, markPeerJoined, resetSession, signalingRetry, noteSignalingRetry, clearSignalingRetry, noteApprovalStarted, clearApprovalStarted, approvalStartedAt, APPROVAL_WINDOW_MS, MAX_PENDING_APPROVALS, HARD_PEER_CAP, roomIsFull } from '$lib/connectionState';
-import { canApply, getAuthProvider, rolesInfo, rolesPending, isFloorMessage, holdUntilRoles } from '$lib/cloudHooks';
+import { getAuthProvider, rolesInfo } from '$lib/cloudHooks';
 // 27-A (audit H1): shape validation + per-peer failure counters. Both are LEAVES, so the
 // dispatcher can reject a malformed message before any applier sees it.
-import { validateWireMessage, objectParameterRefusalText, CHAT_TEXT_MAX } from '$lib/wireValidate';
-import { isPlainMessage } from '$lib/wireShape';
-import { asSendersOwn } from '$lib/rosterTrust';
+import { CHAT_TEXT_MAX } from '$lib/wireValidate';
 import { confirmRosterRows, shareableRosterRows } from '$lib/rosterOrigin'; // 80a R1
 import { holdForWireBatch, withWireBatch, wireBatchOpen, afterWireBatch, createdNote } from '$lib/wireBatch';
 // 60 Q2: the fast movement channel (an unordered, unreliable second channel for pose streams)
-import { tapAgentEdit } from '$lib/agentPresence';
-import { createFastLinks, createStaleFilter, createKeyframer, stampPose, poseKey, fastChannelEnabled, setPoseTap, tapPose } from '$lib/fastChannel';
+import { createFastLinks, createStaleFilter, createKeyframer, stampPose, poseKey, fastChannelEnabled, setPoseTap } from '$lib/fastChannel';
 import { registerDebugHook } from '$lib/debugHookRegistry.js';
 import { perfLivePeerGone } from '$lib/perf/liveWire.js'; // 34 PF: the live perf stream (an import-free leaf)
 import { noteWireError, noteWireDrop } from '$lib/wireErrors';
@@ -63,12 +62,12 @@ import { setPushGate, setThumbRule } from '$lib/assetShare';
 import { clearPeerPreview } from '$lib/cameraPreview';
 // 21-F3: play-mode PRESENCE, the campreview shape — a tiny per-peer message, a reply
 // riding the getmodulestate request, and a drop on disconnect (golden rule 3).
-import { dropPeerPlayMode, peerPlayModes, myPlayMode } from '$lib/gamePresence';
+import { dropPeerPlayMode, myPlayMode } from '$lib/gamePresence';
 // P2: watch adopts the watched peer's LOOK STATE — the campreview shape, one row per peer
 import { dropPeerLook } from '$lib/lookPresence';
 import { dropPeerFilm } from '$lib/film/filmPresence'; // 68 V7
 // P2b: which SCENE each peer is standing in — the gamePresence shape exactly
-import { dropPeerScene, peerScenes, myScene, holdsPrivate, HELD_WHILE_PRIVATE, elsewhereThan, ROOM_SCOPED, canApplyByRoom, sameRoomOrUnknown } from '$lib/peerScenes';
+import { dropPeerScene, peerScenes, myScene, holdsPrivate, HELD_WHILE_PRIVATE, elsewhereThan, ROOM_SCOPED, sameRoomOrUnknown } from '$lib/peerScenes';
 // 21-G2: the project manifest — a latest-wins singleton like environment/scenephysics
 // 21-G4: PEER-OWNED variables. The same three obligations as the mode above (dispatch,
 // late-joiner reply, drop on disconnect) and a DIFFERENT lifetime on purpose — a row
@@ -77,14 +76,13 @@ import { dropPeerVars } from '$lib/peerVars';
 import { registerGameModulesAnnounce } from './gameModules';
 import { moduleVersions } from '$lib/moduleSDK';
 import { APP_VERSION, COMMIT_SHA } from '$lib/version.js';
-import { gateLockedEdit, dropPeerLockState, startLockLifecycle, releaseEditLock } from '$lib/lockControl';
+import { dropPeerLockState, startLockLifecycle, releaseEditLock } from '$lib/lockControl';
 import { registerLockModeHooks, claimForEdit } from '$lib/lockMode'; // 80a K15
 import { startSceneFilesScope, sceneFilesScope } from '$lib/sceneFilesScope';
 import { touchAgentLock } from '$lib/agentLocks.js'; // 113-consent row 6
-import { touchMyLock, noteHeard, nameOf, busyHooks } from '$lib/lockHeld'; // 80a K3 / K6 (+ nameOf: 108 M3's old-peer toast)
+import { touchMyLock, nameOf, busyHooks } from '$lib/lockHeld'; // 80a K3 / K6 (+ nameOf: 108 M3's old-peer toast)
 import { isLoftObject } from '$lib/vector/vectorGate.js'; // 108 M3 (a boot leaf)
-import { gatedUuid, gatedUuids, addressedUuids, namedUuids } from '$lib/lockTrust';
-import { simulating, remoteSimulating } from '$lib/physics';
+import { gatedUuid, namedUuids } from '$lib/lockTrust';
 import { dropPeerHandModel } from '$lib/handModels';
 import { dropPeerEnvPresets, environment as environmentStore } from '$lib/environment';
 import { dropPeerMaterialPresets } from '$lib/materialPresets'; // 37 R5, 48 F2
@@ -113,8 +111,8 @@ import { dropPeerUnderlays } from '$lib/underlays';
 // 34 R2 (T3): the game kit's document + requests (kit/runtime.js; a leaf-side module)
 // 34 R3 (D1): behaviours' replicated documents (behaviours/app.js, through the load leaf: 102-boot-diet,
 // app.js and the analyzer load when a scene has a behaviour or a `bhv` message arrives, not at boot)
-import { gateHolds, applyAskKnown } from '$lib/sessions';
-import { selectedObject, objectsGroup, isVRMode } from '../stores/sceneStore';
+import { gateHolds } from '$lib/sessions';
+import { isVRMode, objectsGroup } from '../stores/sceneStore';
 import { addMessage, peers, userdata, pendingApprovals, waitingForApproval, showToast, showLastingToast, pushNotification, agentPanelsLive } from '../stores/appStore';
 // 41 G21: the signaling link's ups and downs are a STATE on the Connect pill's dot, never toasts
 import { GIVE_UP_ATTEMPTS } from '$lib/connectionStatus';
@@ -129,8 +127,9 @@ import * as testSeams from './testPlayers/seams.js'; // 61 G3: peerWrap / botAdm
 export const AGENT_UNANSWERED = wireSet('agentAnswers', false);
 import { wireSet } from './wire/registry.js';
 import { sendToPeer, sendStats, setPrivateProbe } from './wire/send.js';
-import { APPLY, agentPanelsLazy, sessionVolumesMod } from './wire/apply.js'; // NET-14: the appliers
+import { agentPanelsLazy, sessionVolumesMod } from './wire/apply.js'; // NET-14: the appliers
 import * as handshake from './wire/handshake.js'; // NET-14: the handshake and the late-join push list
+import { createReceiver } from './wire/receive.js'; // NET-14: the receive pipeline
 
 /**
  * 36-export: the Peer an exported game holds — the same shape the rest of the app reads
@@ -223,10 +222,6 @@ sceneLoad.subscribe((job) => {
 });
 /** does this page hold an object under this id? @param {string} uuid */
 const holdsObject = (uuid) => !!get(objectsGroup)?.getObjectByProperty('uuid', uuid);
-
-//Access selected object
-let selected = $state();
-selectedObject.subscribe(value => { selected = value });
 
 //Access userData
 let users = $state();
@@ -1470,210 +1465,8 @@ export class PeerConnection {
 				if (silenceTimer) clearInterval(silenceTimer);
 				silenceTimer = null;
 			});
-			// The dispatch chain itself, called from the guarded handler below. Naming it is
-			// what lets a try/catch wrap 440 lines without re-indenting any of them.
-			const dispatch = (/** @type {any} */ data) => {
-				// 80a K6: when we last heard this peer (a heal dates its lost claims no further back; lockHeld.raceFloor)
-				if (data?.type !== 'relink') noteHeard(conn.peer);
-				// a removal a heal's ask stands for runs now or not at all: held for later it would land after the
-				// object was sent back to the asker
-				const healRemoval = isHealRemoval(data);
-				// A build with roles, before its plugin has spoken: nobody can say yet what this peer may
-				// do. The message waits (in order) and comes back through this whole chain, gate included.
-				if (data && rolesPending() && !isFloorMessage(data.type)) {
-					if (healRemoval) return;
-					const kept = holdUntilRoles(conn.peer, data, () => {
-						if (conn.open === false) return;
-						try {
-							dispatch(data);
-						} catch (error) {
-							noteWireError(conn.peer, data.type, error);
-						}
-					});
-					if (!kept) noteWireError(conn.peer, 'held-over:' + data.type);
-					return;
-				}
-				// M1a (open-core): the ONE receive-side capability gate. Default allows
-				// everything (byte-identical OSS behavior); a cloud plugin's provider
-				// drops disallowed message types from a peer (e.g. a viewer's mutations).
-				if (data && !canApply(conn.peer, data.type)) {
-					// play-viewer-plays: while WE are in Play, a play guest's refused pickup / zone message gets ONE
-					// second look against our own world (playGuestGate.js). What comes back is a REBUILT message
-					// (allow-listed fields only) and every gate below still runs on it; nothing = dropped, as before.
-					const refused = data;
-					data = admitPlayGuest(conn.peer, refused, () => {
-						if (conn.open !== false) dispatch(refused);
-					});
-					if (!data) return;
-				}
-				// a peer speaks for itself: presence and chat are read as the sender's own (rosterTrust.js)
-				data = asSendersOwn(data, conn.peer);
-				// 71 TR7: per-peer edit and chat limits (peerRateLimit.js)
-				if (data && !(healRemoval ? chargeHealRemoval(conn.peer) : admitRate(conn, data.type, data))) return;
-				// A2: the ROOM gate. A message describing the content of a scene is not
-				// applied when its sender is demonstrably standing in a different one.
-				//
-				// The SEND side (`broadcast`) already withholds these, so in a mesh of
-				// current builds this is the backstop rather than the mechanism - and a
-				// backstop is exactly what a destructive message deserves: a `clearscene`
-				// from an older peer, or from one whose row we have not yet seen move,
-				// would otherwise wipe a world its author is not looking at.
-				//
-				// Conservative by construction (`canApplyByRoom` -> `elsewhereThan`): an
-				// absent row, or an empty scene on either side, APPLIES. That is today's
-				// behaviour byte for byte.
-				if (data && !canApplyByRoom(conn.peer, data.type)) return;
-				// 80a D1: our drafts are ours: nothing a peer sends edits, replaces, moves or unflags one
-				data = gateDraftsInbound(data);
-				if (!data) return;
-				// R22 round 32: THE SHARE-OR-STASH ASK IS SYMMETRIC NOW. It only ever gated
-				// what we SEND, so while our own question sat on screen the other side could
-				// answer Share (or arrive with a latched verdict) and pour its world into ours
-				// — the merge happening before the person was asked to consent to it. A peer
-				// queued behind our gate is withheld exactly as `canApplyByRoom` withholds a
-				// peer standing elsewhere. Nothing is lost: answering re-requests full state
-				// from every queued sender (`resolveGate`), and Stay means it never lands.
-				//
-				// The get* REQUESTS are not in ROOM_SCOPED, deliberately — they are the gate's
-				// own queue mechanism, and dropping them would strand both sides in silence.
-				if (data && ROOM_SCOPED.has(data.type) && gateHolds(conn.peer)) return;
-				// 55 (41's P0 on preview-55): AN AGENT PAGE IS NEVER A SOURCE OF WORLD. It works in the host's
-				// scene and takes the host's scene; it answers no full-state request, so a host walking into a
-				// new or another scene cannot be handed the agent's old world (the reported silent merge: the
-				// host opened an empty scene, the agent followed and answered its re-sync with 8 old objects and
-				// their flows). Its live edits still broadcast as they happen; requests are just unanswered —
-				// the Stay shape, which every requester already handles (a later joiner gets the host's reply).
-				// ...with one exception: its own host, back from a reload and holding nothing (answersReturnedHost)
-				if (data && !peerFacts.answersPull(data.type) && !this.answersReturnedHost(conn.peer, data)) {
-					// it sends nothing back, and still takes what its own host removed while the link was away
-					if (data.type === 'getobjects' && data.known && get(sessionHost) === conn.peer)
-						applyAskKnown(conn.peer, { known: { g: data.known.g }, remove: this.healRemover(conn, dispatch) });
-					return;
-				}
-				// 80a K3: THE LOCK GATE. An edit of an object somebody else holds is not applied here;
-				// when we hold it the sender is told and gets the object back as it is (lockControl).
-				// A running world moves things, so `move` passes while a simulation runs or the sender plays.
-				// The objects group is the scene's own container, never an object a message edits, makes or replaces
-				// (the appliers find objects by id from it, itself included): such a message is refused and counted.
-				const ownGroup = get(objectsGroup)?.uuid;
-				if (data && ownGroup && addressedUuids(data).includes(ownGroup)) {
-					noteWireError(conn.peer, 'refused:' + data.type, 'names the objects group');
-					return;
-				}
-				// A message that REPLACES objects (`override`) is an edit of every object it names (gatedUuids).
-				if (data && gatedUuids(data).length && !gateLockedEdit(conn.peer, data, {
-					runtime: get(simulating) || !!get(remoteSimulating) || !!(/** @type {any} */ (get(peerPlayModes)))[conn.peer],
-					replay: () => {
-						if (conn.open === false || healRemoval) return;
-						try {
-							dispatch(data);
-						} catch (error) {
-							noteWireError(conn.peer, data.type, error);
-						}
-					},
-					heal: (peerId, uuid, flow) => this.healLockedEdit(peerId, uuid, flow, conn),
-					conn
-				})) return;
-				// a page back from a reload restores its older copy and sends what it does not hold: an object removed
-				// here since then is not taken back, and its removal is said again (staleRecreate)
-				if (this.staleRecreate(conn.peer, data)) return;
-				// past every gate: when each object last changed here (editStamps.js); a plain create of an object we hold is not applied
-				// (nor an edit of one we do not hold); the moves of a running world are not somebody's change
-				noteEditMessage(data, sessionNow(), {
-					from: conn.peer,
-					holds: holdsObject,
-					running: get(simulating) || !!get(remoteSimulating) || !!(/** @type {any} */ (get(peerPlayModes)))[conn.peer]
-				});
-				// 55 A9: who did what, for the peer menu's "Show their recent changes" (LOCAL,
-				// past every gate — only what was actually applied here is recorded)
-				notePeerActivity(conn.peer, data);
-				// 74 VH3: an applied edit from an AI agent moves its presence marker (nothing new on the wire)
-				tapAgentEdit(conn.peer, data);
-				// console.log(data);
-				// 2.0 NET-01: one applier per registered type (APPLY, in wire/apply.js; the rows are in wire/registry.js)
-				const apply = Object.prototype.hasOwnProperty.call(APPLY, data.type) ? APPLY[data.type] : null;
-				if (apply) apply(this, conn, data, dispatch);
-				else {
-					// 27-A (audit M11): THE RAW-STRING BRANCH IS GONE. It routed a peer's
-					// string straight into sceneCommand, where '/clear all' wipes the scene
-					// AND re-broadcasts it — a receiver re-broadcasting is golden rule 1
-					// inverted. Nothing sends raw strings (sendMessage runs slash commands
-					// locally), so an unreachable branch was standing armed. What is here now
-					// is the counter that says a peer sent something this build cannot apply,
-					// which is how version skew becomes visible instead of silent.
-					noteWireError(conn.peer, 'unknown:' + data.type);
-				}
-			};
-
-			// 101: everything past the head — the shape table, the stale-pose filter, the dispatch. A
-			// message held by the protocol gate (`protoGate`) re-enters HERE once its link is agreed.
-			const proceed = (/** @type {any} */ data, /** @type {'fast' | 'reliable'} */ via) => {
-				// 26-A (roadmap 26 section 3, audit H7): WHICH STREAM IS CHATTY. Counted per
-				// type here and in `broadcast`; local only, never replicated, and the byte
-				// figure is a 1-in-16 sample so the measurement cannot become the cost.
-				noteWire('in', data);
-				// …then the shape its own type implies, so an applier cannot throw halfway
-				// through applying half a message. A type absent from the table is ALLOWED,
-				// which is what keeps a newer peer's messages working.
-				if (!validateWireMessage(data)) {
-					noteWireError(conn.peer, 'invalid:' + data.type, objectParameterRefusalText(data)); // NET-11: which parameter, which fields
-					return;
-				}
-				// 60 Q2: a pose older than the newest one applied from this sender is stale — an
-				// unordered datagram overtaken by the next one, or a streamed move that lost the race
-				// to the committed (reliable, newer) move that ended the drag
-				if (!this.staleFilter.accept(conn.peer, data)) return;
-				tapPose(conn.peer, data, via);
-				this.appliedFrom.set(conn.peer, (this.appliedFrom.get(conn.peer) ?? 0) + 1); // 101: what reached dispatch
-				try {
-					dispatch(data);
-				} catch (error) {
-					// One bad message must not take this connection's handler down with it.
-					noteWireError(conn.peer, data.type, error);
-				}
-			};
-
-			// 60 Q2: ONE receive path for both channels — the reliable conn and the fast channel
-			// opened on its RTCPeerConnection (`openFastChannel` reads it off the conn)
-			const receive = (/** @type {any} */ data, /** @type {'fast' | 'reliable'} */ via = 'reliable', /** @type {number} */ bytes = 0) => {
-				// 101 F4: the bytes count first (the fast channel's own text length; the reliable channel
-				// is metered off its data channel), whatever the message turns out to be.
-				if (bytes) this.inboundBudget.noteBytes(conn.peer, bytes);
-				// 27-A (audit H1): SHAPE FIRST, before any gate reads `data.type`. A null, a
-				// string or a number used to fall through the whole chain to
-				// `data.startsWith(...)` and throw out of the handler, where peerjs swallowed
-				// it and nothing counted it. canApply stays the first POLICY gate; this is
-				// only "is this a message at all".
-				if (!data || typeof data !== 'object') {
-					noteWireError(conn.peer, 'shape', typeof data);
-					return;
-				}
-				// plain data all the way down (wireShape.js), before anything reads a field of it
-				if (!isPlainMessage(data)) {
-					noteWireError(conn.peer, 'shape', 'plain');
-					return;
-				}
-				// 101 F4: the per-person budget — every message from here on counts against its sender's
-				// per-second budget; over it, the message is dropped and counted (and the person told
-				// once), and the link stays up
-				if (!this.inboundBudget.admit(conn.peer, data)) return;
-				// every gate below compares `type` as a string, and a Set lookup and `==` disagree on anything else
-				if (typeof data.type !== 'string') {
-					noteWireError(conn.peer, 'shape', 'type');
-					return;
-				}
-				// a link whose far side failed to prove itself is closing: nothing more from it counts
-				if (conn.__rjRefused) return;
-				// a returning link proves itself first: the exchange is read here, and while it runs
-				// everything else from that peer waits (in order) for the answer, or is dropped with it
-				if (this.rj.gate(conn, data, () => {
-					if (conn.open === false) return;
-					if (this.protoGate(conn, data, via, proceed)) proceed(data, via);
-				})) return;
-				// 101 F1: the protocol gate — nothing from a link on another protocol reaches anything below
-				if (!this.protoGate(conn, data, via, proceed)) return;
-				proceed(data, via);
-			};
+			// NET-14: the inbound chain (budget, shape, proof, protocol gate, dispatch and its gates) is wire/receive.js
+			const receive = createReceiver(this, conn);
 			conn.__tpReceive = receive;
 			conn.on('data', (/** @type {any} */ data) => receive(data));
 		}

@@ -61,7 +61,7 @@ describe('wire registry', () => {
 		expect(appliers()).toEqual(dispatchedTypes());
 		// the dispatcher looks the applier up by type and counts a type it does not know; no branch chain is left
 		expect(handler).toContain("const apply = Object.prototype.hasOwnProperty.call(APPLY, data.type) ? APPLY[data.type] : null;");
-		expect(handler).toContain("else {\n\t\t\t\t\t// 27-A");
+		expect(handler).toContain("else {\n\t\t\t// 27-A"); // NET-14: two tabs less in wire/receive.js
 		expect(handler.match(/else if ?\(data\.type ==/g)).toBe(null);
 	});
 

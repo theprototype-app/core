@@ -5,7 +5,7 @@
 //   ask / settle  ONE pending table (id -> who waits + its timer); an unanswered request resolves a refusal
 //   refusal       ONE shape for "no": {ok: false, error}; each tool maps it to its own result at its boundary
 //   handleHostRelay  ONE entry for the dispatcher (the registry's agent kinds `mesh.*` and `sim.*`)
-// The pending table is this module's own until the shared ask() lands (NET-16, 2.2). The third relay, an
+// The pending table is the shared ask table (`$lib/ask.js`, NET-16). The third relay, an
 // agent's chat passed on by the host (agentChatRelay.js), is pure and stays where the shape tests read it;
 // its refusal is a message of its own (`agentchat {refused}`).
 // Lazy: peerHandler loads this module only when one of the six messages arrives, so a session with no agent
@@ -32,6 +32,7 @@ import { peers, userdata, showToast, showAskToast, withdrawAskToast } from '../.
 import { knownRoleOf } from '$lib/cloudHooks';
 import { meshGenReady, peerMeshLimit } from '$lib/ai/meshProviders.js';
 import { registerDebugHook } from '$lib/debugHookRegistry.js';
+import { createAsks } from '$lib/ask.js';
 import { peerFacts } from '$lib/inviteStore';
 import { cleanListing } from '$lib/wireValidate';
 import { callListing, noteProfileGap, callerListing } from './toolFamilies.js';
@@ -47,10 +48,9 @@ export const ALLOW_WAIT_MS = 120000;
 /** peerId -> what that peer last said about its provider @type {import('svelte/store').Writable<Record<string, boolean>>} */
 export const peerMeshReady = writable({});
 
-/** THE pending table: requests this page is waiting on, mesh and simulation alike. id -> who waits + its timer
- * (kept, so a `waiting` answer can give the host's card its time)
- * @type {Map<string, {done: (r: any) => void, timer: ReturnType<typeof setTimeout>}>} */
-const pending = new Map();
+/** THE pending table: requests this page is waiting on, mesh and simulation alike (the shared ask table, NET-16)
+ * @type {import('$lib/ask.js').AskTable<any>} */
+const pending = createAsks();
 /** host side, per hosting session (a new peer id = a new session): jobs run for guests, who was allowed,
  * whose card is up @type {{host: string, used: number, allowed: Set<string>, asking: Set<string>}} */
 let relaySession = { host: '', used: 0, allowed: new Set(), asking: new Set() };
@@ -246,29 +246,16 @@ export function requestHostMesh(host, args) {
 /** the one shape of "no" @param {string} error @returns {{ok: false, error: string}} */
 const refusal = (error) => ({ ok: false, error });
 
+const NO_ANSWER = 'the host did not answer (an older app version, or the link dropped)';
+
 /** wait for the answer to a request already sent; no answer in time resolves a refusal @param {string} id @param {number} ms @returns {Promise<any>} */
-function waitFor(id, ms) {
-	return new Promise((resolve) => {
-		pending.set(id, { done: resolve, timer: setTimeout(() => settle(id, refusal('the host did not answer (an older app version, or the link dropped)')), ms) });
-	});
-}
+const waitFor = (id, ms) => pending.wait(id, ms, refusal(NO_ANSWER));
 
 /** give a waiting request more time (the host's Allow card is up) @param {string} id @param {number} ms @param {any} late what it resolves if that passes too */
-function keepWaiting(id, ms, late) {
-	const p = pending.get(id);
-	if (!p) return;
-	clearTimeout(p.timer);
-	p.timer = setTimeout(() => settle(id, late), ms);
-}
+const keepWaiting = (id, ms, late) => void pending.extend(id, ms, late);
 
 /** resolve one waiting request once @param {string} id @param {any} r */
-function settle(id, r) {
-	const p = pending.get(id);
-	if (!p) return;
-	clearTimeout(p.timer);
-	pending.delete(id);
-	p.done(r);
-}
+const settle = (id, r) => void pending.settle(id, r);
 
 // ── THE SIMULATION, ON THE HOST ────────────────────────────────────────────────────────────────
 // 55 (41's physics research) — control_simulation FOR AN AGENT, ON THE HOST. A headless agent page

@@ -6,8 +6,7 @@ import { viewportOverrides } from './viewportOverrides';
 // three/stores/flowRuntime/editOverlays/meshBudget, and nothing in it reaches this
 // module, so the registerHistoryKind-in-the-body rule is not violated.
 import { registerHistoryKind, recordEntry } from './history';
-import { retryUntilOpen } from './netBackoff.js';
-import { sendToPeer } from './wire/send.js';
+import { createSingletonSync, nextStamp } from './singletonSync.js'; // NET-08
 
 // L1 — the SCENE POST-PROCESSING STACK.
 //
@@ -440,7 +439,7 @@ function commit(fn, key = POST_SCENE_KEY) {
 	// MONOTONIC per key (the shaderGraph lesson): a gesture writes several times in one
 	// millisecond, so a bare Date.now() gives those edits the SAME stamp and a receiver
 	// guarding with <= drops all but the first.
-	next.changedAt = Math.max(sessionNow(), (postStackFor(key).changedAt || 0) + 1);
+	next.changedAt = nextStamp(postStackFor(key).changedAt || 0);
 	postStacks.update((map) => ({ ...map, [key]: next }));
 	if (gesture) return next; // the gesture owns the entry and the broadcast
 	if (before) recordLookEntry(before, next, key);
@@ -493,7 +492,7 @@ registerHistoryKind('look', (entry, state) => {
 	applyingHistory = true;
 	try {
 		const next = normalizeScenePost(target);
-		next.changedAt = Math.max(sessionNow(), (postStackFor(key).changedAt || 0) + 1);
+		next.changedAt = nextStamp(postStackFor(key).changedAt || 0);
 		postStacks.update((map) => ({ ...map, [key]: next }));
 		broadcastScenePost(key);
 	} finally {
@@ -636,20 +635,16 @@ export function scenePostStates() {
  * this is the explicit re-pull path rather than the only one.
  * @param {string} peerId
  */
-export function sendScenePost(peerId, attempt = 0) {
-	/** @type {any} */
-	const peer = get(peers);
-	if (!peer) return;
-	const states = scenePostStates().filter((state) => state.effects.length);
-	if (!states.length) return; // nothing authored, nothing to say
-	const conn = peer.connections[peerId];
-	if (!conn || !conn.open) {
-		retryUntilOpen(attempt, 20, 500, (n) => sendScenePost(peerId, n));
-		return;
-	}
-	// one message PER DOCUMENT: the scene look and every camera look a joiner needs
-	for (const state of states) sendToPeer(conn, state);
+export function sendScenePost(peerId) {
+	postPull.sendTo(peerId);
 }
+
+// one message PER DOCUMENT: the scene look and every camera look a joiner needs; nothing authored, nothing to say
+const postPull = createSingletonSync({
+	type: 'scenepost',
+	state: () => ({}),
+	pullMessages: () => scenePostStates().filter((state) => state.effects.length)
+});
 
 // NO per-peer teardown, deliberately. Golden rule 3 asks for cleanup in
 // handleDisconnected because per-peer state outlives the peer that contributed

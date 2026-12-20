@@ -1,5 +1,6 @@
 import { writable, get } from 'svelte/store';
 import { sessionNow } from './sessionClock'; // 25-E: stamps another peer compares
+import { createSingletonSync } from './singletonSync.js'; // NET-08
 import { peers } from '../stores/appStore';
 import { ensureAudioContext, bus, resumeAudio, resumable } from './audioEngine';
 import { itemByHash, itemBlob } from './explorer';
@@ -144,9 +145,7 @@ export function commitMusic(partial) {
 	const state = { ...get(music), ...partial, changedAt: sessionNow() };
 	music.set(state);
 	reconcile();
-	/** @type {any} */
-	const peer = get(peers);
-	if (peer) peer.send({ type: 'music', ...state });
+	musicSync.broadcast({ type: 'music', ...state });
 }
 
 /** Set (or clear) the shared track by content hash; pushes the bytes to peers.
@@ -168,7 +167,7 @@ export function setMusicVolume(v) {
 
 /** Remote/handshake apply: newest change wins (env pattern). @param {any} data */
 export function applyRemoteMusic(data) {
-	if ((data?.changedAt ?? 0) <= (get(music).changedAt ?? 0)) return;
+	if (!musicSync.newer(data?.changedAt ?? 0, get(music).changedAt ?? 0)) return;
 	music.set({
 		hash: data.hash ?? null,
 		name: data.name ?? '',
@@ -229,8 +228,10 @@ export function musicRestore(payload, replicate = false) {
 }
 
 /** Handshake payload (singleton: like environmentState). */
+const musicSync = createSingletonSync({ type: 'music', state: () => get(music) });
+
 export function musicState() {
-	return { type: 'music', ...get(music) };
+	return musicSync.message();
 }
 
 let started = false;

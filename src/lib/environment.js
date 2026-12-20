@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { setToneMapping, setExposure } from './render/mainRenderer.js';
 import { markShadowsDirty } from './render/shadowUpdates.js';
 import { sessionNow } from './sessionClock'; // 25-E: stamps another peer compares
+import { createSingletonSync } from './singletonSync.js'; // NET-08
 import { writable, get } from 'svelte/store';
 import { isLocked, globalScene, globalRenderer, objectsGroup, backgroundColor, TControls, passthroughActive, roomLook, skyOverRoom, pokeScene } from '../stores/sceneStore';
 import { peers } from '../stores/appStore';
@@ -793,9 +794,7 @@ function commit(partial, replicate = true) {
 	environment.set(state);
 	applyEnvironment();
 	if (!replicate) return;
-	/** @type {any} */
-	const peer = get(peers);
-	if (peer) peer.send({ type: 'environment', ...state });
+	environmentSync.broadcast({ type: 'environment', ...state });
 }
 
 /**
@@ -1162,7 +1161,7 @@ export async function importEnvPreset(json) {
 /** Remote/handshake apply: newest change wins @param {any} data */
 export function applyRemoteEnvironment(data) {
 	if (!data?.preset) return;
-	if ((data.changedAt ?? 0) <= (get(environment).changedAt ?? 0)) return;
+	if (!environmentSync.newer(data.changedAt ?? 0, get(environment).changedAt ?? 0)) return;
 	environment.set({
 		preset: data.preset,
 		exposure: data.exposure ?? 1,
@@ -1328,14 +1327,14 @@ export function environmentRestore(payload, replicate = false) {
 	environment.set(state);
 	applyEnvironment();
 	if (!replicate) return;
-	/** @type {any} */
-	const peer = get(peers);
-	if (peer) peer.send({ type: 'environment', ...state });
+	environmentSync.broadcast({ type: 'environment', ...state });
 }
 
 /** Handshake payload */
+const environmentSync = createSingletonSync({ type: 'environment', state: () => get(environment) });
+
 export function environmentState() {
-	return { type: 'environment', ...get(environment) };
+	return environmentSync.message();
 }
 
 let started = false;

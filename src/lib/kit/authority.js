@@ -1,6 +1,8 @@
+import { elect, presentIds } from '../elect.js';
+
 // 34 R2 (T3) — WHO DECIDES a kit change: ONE authority peer (proposal §4.4, fork F2).
 //
-// A pure LEAF (imports nothing), so every peer — and every fake peer in the logic sim
+// A pure LEAF (it imports only the `elect` leaf), so every peer, and every fake peer in the logic sim
 // (tests/unit/sim) — answers the question from the same facts with the same function. Two
 // peers must never both believe they are the authority for long, and when the authority
 // leaves, the next one must be obvious to everybody without a message:
@@ -47,12 +49,6 @@
  * @returns {string | null} the authority's id (null only when nobody has an id: then `me` decides)
  */
 export function pickAuthority(facts) {
-	const me = facts?.me ? String(facts.me) : null;
-	const present = new Set((facts?.peers ?? []).filter(Boolean).map(String));
-	if (me) present.add(me);
-	const agents = new Set((facts?.agents ?? []).filter(Boolean).map(String));
-	const people = [...present].filter((id) => !agents.has(id));
-	let eligible = new Set(people.length ? people : present);
 	const roleOf = typeof facts?.roleOf === 'function' ? facts.roleOf : null;
 	const role = (/** @type {string} */ id) => {
 		try {
@@ -61,28 +57,20 @@ export function pickAuthority(facts) {
 			return null;
 		}
 	};
-	if (roleOf) {
-		const editors = [...eligible].filter((id) => role(id) !== 'viewer');
-		if (editors.length) eligible = new Set(editors);
-	}
-	const away = new Set((facts?.away ?? []).filter(Boolean).map(String));
-	const here = [...eligible].filter((id) => !away.has(id));
-	const standing = here.length ? new Set(here) : eligible;
+	/** @type {import('../elect.js').Narrow[]} */
+	const narrow = [{ drop: facts?.agents }];
+	if (roleOf) narrow.push({ keep: (id) => role(id) !== 'viewer' });
 	// 201-football-live: the peer stepping the physics decides BEFORE the admin. A module's own authority is
 	// `api.physics.isInitiator()` while a run is live, so an admin tier above it split the room in two: the
 	// behaviour ran on the admin, the module refused its call there (not the stepper), and no goal ever counted.
-	const initiator = facts?.initiator ? String(facts.initiator) : null;
-	if (initiator && eligible.has(initiator)) return initiator;
-	if (roleOf) {
-		const admins = [...standing].filter((id) => role(id) === 'admin').sort();
-		if (admins.length) return admins[0];
-	}
-	const host = facts?.host ? String(facts.host) : null;
-	if (host && standing.has(host)) return host;
-	const incumbent = facts?.incumbent ? String(facts.incumbent) : null;
-	if (incumbent && standing.has(incumbent)) return incumbent;
-	const ids = [...standing].sort();
-	return ids[0] ?? null;
+	// It is judged before the away step (a stepper that goes away hands its run over itself).
+	const beforeAway = narrow.length;
+	narrow.push({ drop: facts?.away });
+	/** @type {import('../elect.js').Tier[]} */
+	const tiers = [{ id: facts?.initiator, stage: beforeAway }];
+	if (roleOf) tiers.push({ when: (id) => role(id) === 'admin' });
+	tiers.push({ id: facts?.host }, { id: facts?.incumbent });
+	return elect({ pool: presentIds({ me: facts?.me, peers: facts?.peers }), narrow, tiers }).pick;
 }
 
 /** Is `facts.me` the authority? A peer with no id is (it is alone). @param {Parameters<typeof pickAuthority>[0]} facts */

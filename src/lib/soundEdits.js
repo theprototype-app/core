@@ -14,6 +14,7 @@
 // Undo is the `soundedit` history kind, registered by soundEditSync.js (outside history's import tree).
 import { writable, get } from 'svelte/store';
 import { sessionNow } from './sessionClock';
+import { createSingletonSync } from './singletonSync.js'; // NET-08
 import { peers } from '../stores/appStore';
 
 /** @typedef {{start: number, end: number, fadeIn: number, fadeOut: number, normalize: boolean}} SoundEdit */
@@ -25,6 +26,7 @@ export const MAX_FADE = 30;
 
 /** @type {import('svelte/store').Writable<{edits: Record<string, SoundEdit>, changedAt: number}>} */
 export const soundEdits = writable({ edits: {}, changedAt: 0 });
+const soundEditsSync = createSingletonSync({ type: 'soundedits', state: () => get(soundEdits) });
 
 const num = (/** @type {any} */ v, /** @type {number} */ lo, /** @type {number} */ hi) => {
 	const n = Number(v);
@@ -123,21 +125,19 @@ export function setSoundEdit(hash, edit, opts = {}) {
 	const state = { edits: next, changedAt: stamp() };
 	soundEdits.set(state);
 	if (opts.silent) return;
-	/** @type {any} */
-	const peer = get(peers);
-	if (peer) peer.send({ type: 'soundedits', ...state });
+	soundEditsSync.broadcast({ type: 'soundedits', ...state });
 }
 
 /** the wire: newest map wins @param {any} data */
 export function applyRemoteSoundEdits(data) {
 	const at = Number(data?.changedAt) || 0;
-	if (at <= get(soundEdits).changedAt) return;
+	if (!soundEditsSync.newer(at, get(soundEdits).changedAt)) return;
 	soundEdits.set({ edits: normalizeSoundEdits(data.edits), changedAt: at });
 }
 
 /** the handshake push */
 export function soundEditsState() {
-	return { type: 'soundedits', ...get(soundEdits) };
+	return soundEditsSync.message();
 }
 
 /** SAVE data: null when no sound is edited (the field is then absent) */
@@ -154,8 +154,6 @@ export function soundEditsRestore(payload, replicate = false) {
 	const state = { edits: normalizeSoundEdits(payload), changedAt: stamp() };
 	soundEdits.set(state);
 	if (!replicate) return;
-	/** @type {any} */
-	const peer = get(peers);
-	if (peer) peer.send({ type: 'soundedits', ...state });
+	soundEditsSync.broadcast({ type: 'soundedits', ...state });
 }
 

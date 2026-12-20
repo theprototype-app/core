@@ -2,6 +2,7 @@ import { writable, get } from 'svelte/store';
 // 25-E: the transport keeps time by the SESSION clock, like every other stamp site
 import { sessionNow, peerClocks, clockSamples } from './sessionClock';
 import { peers } from '../stores/appStore';
+import { createSingletonSync, nextStamp } from './singletonSync.js'; // NET-08
 // The 'transport' history kind. Safe as a static import for the same reason
 // scenePost's is: history's own subtree is three/stores/flowRuntime/editOverlays/
 // meshBudget, and nothing in it reaches this module. KEEP IT THAT WAY — when B3 adds
@@ -246,7 +247,7 @@ let applyingHistory = false;
 function commit(fn) {
 	const before = get(transport);
 	const next = normalizeTransport(fn(before));
-	next.changedAt = Math.max(sessionNow(), (before.changedAt || 0) + 1);
+	next.changedAt = nextStamp(before.changedAt || 0);
 	transport.set(next);
 	if (!applyingHistory) recordTransportEntry(before, next);
 	broadcastTransport();
@@ -329,15 +330,15 @@ export function toggleTransport() {
 // ---- replication --------------------------------------------------------------
 
 /** Handshake payload (singleton push, like scenePhysicsState). */
+const transportSync = createSingletonSync({ type: 'transport', state: () => get(transport), equalWins: true });
+
 export function transportState() {
-	return { type: 'transport', ...get(transport) };
+	return transportSync.message();
 }
 
 /** Send the current transport to every peer. */
 export function broadcastTransport() {
-	/** @type {any} */
-	const peer = get(peers);
-	if (peer) peer.send(transportState());
+	transportSync.broadcast();
 }
 
 /**
@@ -347,7 +348,7 @@ export function broadcastTransport() {
  */
 export function applyRemoteTransport(data) {
 	const incoming = normalizeTransport(data);
-	if (incoming.changedAt < (get(transport).changedAt || 0)) return false;
+	if (!transportSync.newer(incoming.changedAt, get(transport).changedAt || 0)) return false;
 	transport.set(incoming);
 	return true;
 }
@@ -392,7 +393,7 @@ export function transportRestore(payload, replicate = false, opts = {}) {
 	// a restore is an authoritative local write, so it must WIN over whatever changedAt
 	// the file carries (an old file's stamp is in the past) — and stay monotonic, since
 	// it can land in the same millisecond as the write before it
-	next.changedAt = Math.max(sessionNow(), (get(transport).changedAt || 0) + 1);
+	next.changedAt = nextStamp(get(transport).changedAt || 0);
 	transport.set(next);
 	if (replicate) broadcastTransport();
 	return next;

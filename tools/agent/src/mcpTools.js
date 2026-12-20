@@ -87,7 +87,9 @@ export function bridgeTools() {
 					model: { type: 'string', description: 'the model you run on' },
 					// 2.0 AGEN-13 (was the tool where_are_users)
 					users: { type: 'boolean', description: 'true = also where each person is and looks, as users (position, facing, floor, spots in front, body, hands in VR, who they are)' },
-					pings: { type: 'boolean', description: 'with users: also list the recent pings (85b S2): id, who, how long ago, position, surface normal, the object it is on' }
+					pings: { type: 'boolean', description: 'with users: also list the recent pings (85b S2): id, who, how long ago, position, surface normal, the object it is on' },
+					// plan 90 A1: a task this app handed to an agent (show say {to}) and how it goes
+					delegated: { type: 'string', description: 'a taskId from show say {to}: its state and the agent\'s latest line' }
 				}
 			}
 		}

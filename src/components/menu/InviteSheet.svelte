@@ -17,7 +17,8 @@
 	import { peers, showToast } from '../../stores/appStore';
 	import { rolesInfo } from '$lib/cloudHooks';
 	import { peerServerStatus, inviteServerParam } from '$lib/peerServer';
-	import { invites, inviteSheet, createInvite, revokeInvite, listInvites, handover, tokenOf } from '$lib/inviteStore';
+	import { invites, inviteSheet, createInvite, revokeInvite, listInvites, handover, tokenOf, takeJobsInvites, setTakeJobs, takeJobsOffered, TAKE_JOBS_WORDS } from '$lib/inviteStore';
+	import Toggle from '../ui/Toggle.svelte';
 	// 94 SP4: a person invite also comes as a PLAY link (the play-only entry joins the session)
 	import { playInviteLink } from '$lib/inviteCore';
 	import { playUrl } from '$lib/playOrigin.js';
@@ -212,6 +213,14 @@
 			{#if refused}<p id="invite-refused" class="invite-refused" role="alert">{refused}</p>{/if}
 		{:else}
 			<p id="invite-state" class="inv-state" data-state={current.state}>{stateText}</p>
+			{#if tab === 'agent' && takeJobsOffered(current.id)}
+				<!-- plan 90 A6: the host's own pre-answer to the agents question, this tab's memory only; a person's press, never an AI's -->
+				<div class="inv-row inv-take-jobs" data-tree-skip>
+					<span class="inv-label" id="invite-take-jobs-label">{TAKE_JOBS_WORDS.label}</span>
+					<Toggle id="invite-take-jobs" labelledby="invite-take-jobs-label" describedby="invite-take-jobs-help" checked={$takeJobsInvites.has(current.id)} onchange={(/** @type {boolean} */ on) => setTakeJobs(current.id, on)} />
+				</div>
+				<p id="invite-take-jobs-help" class="inv-take-jobs-help" data-tree-skip>{TAKE_JOBS_WORDS.help}</p>
+			{/if}
 			{#if strings && current.state === 'active'}
 				<div class="inv-field">
 					<span class="inv-label">Link</span>
@@ -296,6 +305,11 @@
 		gap: 6px;
 		align-items: flex-start;
 		font-size: var(--fs-desc);
+	}
+	.inv-take-jobs-help {
+		margin: -4px 0 0;
+		font-size: 12px;
+		opacity: 0.75;
 	}
 	.inv-row {
 		display: flex;

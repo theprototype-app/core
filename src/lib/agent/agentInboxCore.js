@@ -66,6 +66,10 @@ export const AGENT_NOTE = "an agent's request, not the person's: the person's wo
 /** 113-consent row 5 (Q6): at most this many session Chat lines a minute from one agent (together3's CHAT_PER_MIN) */
 export const CHAT_SAY_PER_MIN = 6;
 
+/** plan 90 D2: a task's one covered model swap, bounded per page: the same object once per window, COVER_MAX in all */
+export const COVER_WINDOW_MS = 10 * 60_000;
+export const COVER_MAX = 5;
+
 /**
  * 113 row 2: one `theprototype-agent watch inbox` line for an arrival (onArrive's row). It only says a message is
  * waiting: wait_for_message takes it (the queue is untouched).
@@ -188,7 +192,20 @@ export function destructiveCall(name, args) {
 		if (a.action === 'write') return 'overwrite the file' + path;
 		if (a.action === 'replace') return 'replace the model of an object';
 	}
+	// plan 90 A3: a file imported straight into an object's place replaces its model the same way
+	if (name === 'import_asset' && typeof a.replace === 'string' && a.replace) return 'replace the model of an object';
 	if (name === 'scene' && (a.action === 'new' || a.action === 'open' || a.action === 'restore')) return a.action === 'restore' ? 'go back to an older version of the scene' : 'replace this scene with another';
+	return null;
+}
+
+/**
+ * plan 90 D2: the object whose model a call replaces (files replace / import_asset replace), or null.
+ * @param {string} name @param {any} args @returns {string | null}
+ */
+export function replacedObject(name, args) {
+	const a = args && typeof args === 'object' ? args : {};
+	if (name === 'files' && a.action === 'replace' && typeof a.object === 'string') return a.object.trim() || null;
+	if (name === 'import_asset' && typeof a.replace === 'string') return a.replace.trim() || null;
 	return null;
 }
 
@@ -209,8 +226,12 @@ export function createInbox(deps) {
 	const queue = [];
 	/** armed waits: token -> resolver @type {Map<string, (m: any) => void>} */
 	const waiters = new Map();
-	/** the request the agent is working on (67: or a panel event) @type {null | {id: string, chatId: string, from: string, role: string|null, via?: string, cancelled: boolean, done: boolean, fromKind?: string, name?: string, allowed?: Set<string>, panel?: boolean, askerAgent?: boolean}} */
+	/** the request the agent is working on (67: or a panel event) @type {null | {id: string, chatId: string, from: string, role: string|null, via?: string, cancelled: boolean, done: boolean, fromKind?: string, name?: string, allowed?: Set<string>, panel?: boolean, askerAgent?: boolean, target?: string, replaceSpent?: boolean}} */
 	let current = null;
+	/** plan 90 D2: the task covers this page used lately ({target, at}): the cover is one swap per task, and also at most
+	 * once per object and COVER_MAX swaps per COVER_WINDOW_MS here, so a stream of tasks cannot swap a scene unasked */
+	/** @type {{target: string, at: number}[]} */
+	let covers = [];
 	/** relay-no-agent: answers to an asking agent whose link was down when they were given: peer id -> messages, sent
 	 * on that link when it opens again (linkOpened). Bounded: OWED_PER_PEER each, OWED_PEERS_MAX agents, OWED_TTL_MS long
 	 * (a link that never comes back holds nothing for ever). `direct` = the host refused it: only its own link will do
@@ -321,7 +342,7 @@ export function createInbox(deps) {
 	function logEntry(m) {
 		/** @type {any} */
 		const e = { id: m.id, from: m.from, text: m.text ?? '', at: m.at ?? now() };
-		for (const k of ['name', 'role', 'via', 'kind', 'replyTo', 'to', 'answers', 'partial']) if (m[k] !== undefined) e[k] = m[k];
+		for (const k of ['name', 'role', 'via', 'kind', 'replyTo', 'to', 'answers', 'partial', 'target']) if (m[k] !== undefined) e[k] = m[k];
 		if (m.ask) e.ask = m.ask;
 		if (m.images?.length) e.images = m.images.map((/** @type {any} */ im) => ({ mimeType: im.mimeType, name: im.name }));
 		return e;
@@ -414,7 +435,7 @@ export function createInbox(deps) {
 		const switched = msg.chatId !== lastChat;
 		// the request is current at once (before the history read), so pump's status says `working`
 		lastChat = msg.chatId;
-		current = { id: msg.id, chatId: msg.chatId, from: msg.from, role: msg.role, cancelled: false, done: false, ...(msg.fromKind ? { fromKind: msg.fromKind, name: msg.name ?? '' } : {}), ...(msg.askerAgent ? { askerAgent: true } : {}) };
+		current = { id: msg.id, chatId: msg.chatId, from: msg.from, role: msg.role, cancelled: false, done: false, ...(msg.fromKind ? { fromKind: msg.fromKind, name: msg.name ?? '' } : {}), ...(msg.askerAgent ? { askerAgent: true } : {}), ...(msg.target && msg.fromKind === 'agent' && !msg.askerAgent ? { target: msg.target } : {}) };
 		if (msg.fromKind !== 'agent') halted = null; // fable-read-870: a person says go, never another agent
 		lastActive = now();
 		if (switched) {
@@ -502,6 +523,8 @@ export function createInbox(deps) {
 		if (data.via === 'cli') msg.via = 'cli';
 		if (data.role === 'user' && data.via === 'cli') msg.kind = 'terminal';
 		if (isId(data.replyTo)) msg.replyTo = data.replyTo;
+		// plan 90 A1: the object a delegated task is about (a uuid from the scene; it routes and grants nothing)
+		if (isId(data.target) && !data.replyTo && !data.partial) msg.target = data.target;
 		if (data.partial) msg.partial = true;
 		if (data.ask && typeof data.ask === 'object') {
 			msg.kind = 'ask';
@@ -952,6 +975,20 @@ export function createInbox(deps) {
 				refused: true,
 				role: 'viewer'
 			};
+		// plan 90 D2: a task the HOST's own AI app delegated about ONE object (its `target`) covers ONE model replace of
+		// that object; another person's AI app, another object, a second replace, anything else destructive or a task
+		// from an agent peer still asks
+		const fromHost = String(current.from ?? '').toLowerCase() === String(deps.host() ?? '').toLowerCase();
+		if (what && fromHost && !current.done && current.target && !current.replaceSpent && replacedObject(name, args) === current.target) {
+			const t = now();
+			const target = current.target;
+			covers = covers.filter((c) => t - c.at < COVER_WINDOW_MS);
+			if (covers.length < COVER_MAX && !covers.some((c) => c.target === target)) {
+				current.replaceSpent = true;
+				covers.push({ target, at: t });
+				return null;
+			}
+		}
 		// team-demo-fixes: another agent (or an AI app) asked for something destructive — the agent's owner answers first.
 		// Allow once is THIS call (tool + arguments), never the rest of the request
 		if (what && !current.allowed?.has(callKey(name, args))) return { relayConfirm: true, requestId: current.id, summary: what, asker: askerLabel(current), call: callKey(name, args) };

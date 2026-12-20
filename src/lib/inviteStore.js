@@ -263,18 +263,21 @@ export const tokenOf = (id) => tokens.get(id) ?? null;
 
 /** @param {string} id */
 export function revokeInvite(id) {
+	setTakeJobs(id, false);
 	updateRecords((list) => list.map((r) => (r.id === id ? revokeRecord(r) : r)));
 }
 
 /** *Revoke all invites* in Users: every invite still usable stops working */
 export function revokeAllInvites() {
 	const now = Date.now();
+	takeJobsInvites.set(new Set());
 	updateRecords((list) => list.map((r) => (inviteState(r, now) === 'active' || inviteState(r, now) === 'used' ? revokeRecord(r, now) : r)));
 }
 
 /** drop an ended invite from the list @param {string} id */
 export function forgetInvite(id) {
 	tokens.delete(id);
+	setTakeJobs(id, false);
 	updateRecords((list) => list.filter((r) => r.id !== id));
 }
 
@@ -449,6 +452,52 @@ export function admittedAgent(peerId) {
 /** the agent invite of `admittedAgent`, or null @param {string} peerId @returns {string | null} */
 export function admittedInviteOf(peerId) {
 	return admittedAgent(peerId) ? (grants.get(String(peerId || '').toLowerCase())?.inviteId ?? null) : null;
+}
+
+// ---------------------------------------------------------------- host: take jobs (plan 90 A6)
+
+/**
+ * plan 90 A6 (sec A6.1): the agent invites whose agent may take tasks from THIS tab's AI apps without the `agents`
+ * question: the host's own pre-answer, kept in this tab's page memory only (never saved, never in a link, a token or a
+ * wire message, so no agent can set or read it). A reload forgets it; revoking or forgetting the invite ends it.
+ * @type {import('svelte/store').Writable<Set<string>>}
+ */
+export const takeJobsInvites = writable(new Set());
+/** the switch's words */
+export const TAKE_JOBS_WORDS = {
+	label: 'Let my AI apps give this agent tasks without asking me',
+	help: 'This session only. Each task may swap the model of the one object it names, once; every new task is a new swap. I am still asked before anything else is removed or replaced.',
+	stop: 'Ask again',
+	stopTip: 'Your AI apps ask you again before they give this agent a task'
+};
+/** an invite the switch may be on for: an agent invite with Edit (sec D5: none for View), not revoked @param {any} r */
+const takesJobsKind = (r) => !!r && r.kind === 'agent' && r.role === 'edit' && inviteState(r, Date.now()) !== 'revoked';
+/** may this invite carry the switch? @param {string} inviteId */
+export const takeJobsOffered = (inviteId) => takesJobsKind(get(invites).find((r) => r.id === inviteId));
+/** the person's own press (the switch on the invite sheet) @param {string} inviteId @param {boolean} on */
+export function setTakeJobs(inviteId, on) {
+	const id = String(inviteId || '');
+	const had = get(takeJobsInvites);
+	if (!on && !had.has(id)) return;
+	if (on && !takeJobsOffered(id)) return;
+	const next = new Set(had);
+	if (on) next.add(id);
+	else next.delete(id);
+	takeJobsInvites.set(next);
+}
+/**
+ * plan 90 A6: does this agent take tasks without asking? Only an agent this tab admitted by an Edit invite with the
+ * switch on (another tab holds no admission rows, so the switch never answers another person's question).
+ * @param {string} peerId
+ */
+export function takesJobs(peerId) {
+	const id = admittedInviteOf(peerId);
+	if (!id || !get(takeJobsInvites).has(id) || !takeJobsOffered(id)) return false;
+	// "this agent": only the FIRST agent the invite let in, never a later one on the same link
+	let first = '';
+	let at = Infinity;
+	for (const [pid, g] of grants) if (g.inviteId === id && g.byAgentInvite && g.at < at) [first, at] = [pid, g.at];
+	return first === String(peerId || '').toLowerCase();
 }
 
 /** this peer's connection ended: its admission row stops counting for `admittedAgent` (the row itself stays, for the

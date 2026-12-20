@@ -153,7 +153,7 @@ describe('voice-to-agent: show say {to} reaches agents (the person\'s tab)', () 
 		muted.add('agent-a');
 		expect((await say({ to: 'agent-a', text: 'x' })).error).toMatch(/muted/);
 		const r = await say({ to: 'agents', text: 'x' });
-		expect(r.sentTo).toEqual([{ id: 'agent-b', name: 'Painter' }]);
+		expect(r.sentTo).toEqual([{ id: 'agent-b', name: 'Painter', taskId: expect.any(String) }]); // plan 90 A1: each sent task carries its id
 		expect(r.skipped).toEqual(['Builder']);
 	});
 
@@ -205,5 +205,193 @@ describe('voice-to-agent: the agent reads it as a request through the person\'s 
 		const msg = { id: 'm1', chatId: 'c1', from: 'agent-x', text: 'hi', fromKind: 'agent', name: 'Bot', sender: { id: 'agent-x', name: 'Bot', kind: 'agent' } };
 		const out = JSON.parse(messageContent(msg, null)[0].text);
 		expect(out.from.kind).toBe('agent');
+	});
+});
+
+// plan 90 A1: delegate = the shipped say {to} plus a task id minted in the tab; status {delegated} reads it back
+const CORE = await import('../../src/lib/agentChatCore.js');
+const PEOPLE = await import('../../src/lib/connector/peopleCore.js');
+
+describe('plan 90 A1: delegated tasks (task id, refusals, status read)', () => {
+	/** @type {any[]} */ let sent;
+	/** @type {any} */ let state;
+	/** @type {any[]} */ let targets;
+	let viewer = false;
+	beforeEach(() => {
+		ST.showToolResetForTest();
+		ST.showToolClockForTest(9_000_000);
+		revokeGrant('agents', 'Claude');
+		setAlways('agents', true, 'Claude');
+		sent = [];
+		viewer = false;
+		state = { chats: {}, agents: {} };
+		targets = [{ id: 'agent-a', name: 'Builder', status: 'listening' }];
+		ST.agentSeamsForTest({
+			targets: () => targets,
+			me: () => 'person-1',
+			muted: () => false,
+			viewer: () => viewer,
+			state: () => state,
+			send: (text, opts) => {
+				sent.push({ text, ...opts });
+				const chat = (state.chats[opts.chatId] ??= { id: opts.chatId, agent: opts.agentId, messages: [] });
+				chat.messages.push({ id: opts.id, chatId: opts.chatId, kind: 'request', from: 'person-1', to: opts.agentId, text, at: 1 });
+				return true;
+			}
+		});
+		setTogether3ForTest(true);
+	});
+	afterEach(() => {
+		ST.agentSeamsForTest(null);
+		setTogether3ForTest(null);
+		revokeGrant('agents', 'Claude');
+	});
+	const say = (/** @type {any} */ a, owner = 'connector:g1') => ST.chatSayTool(a, { by: 'Claude', owner });
+	const reply = (/** @type {any} */ m) => state.chats[sent.at(-1).chatId].messages.push({ chatId: sent.at(-1).chatId, at: 2, ...m });
+
+	it('answers a task id minted in the tab (never from the call), carries target, says handed over', async () => {
+		const r = await say({ to: 'agent-a', text: 'make it a real sofa', target: 'uuid-sofa', taskId: 'forged', id: 'forged' });
+		expect(r).toMatchObject({ said: true, target: 'uuid-sofa', handedOver: ST.TASK_WORDS.handedOver });
+		expect(r.taskId).toMatch(/^[0-9a-f-]{20,}$/);
+		expect(r.taskId).not.toBe('forged');
+		expect(sent[0]).toMatchObject({ id: r.taskId, target: 'uuid-sofa', agentId: 'agent-a' });
+		expect(r.sentTo[0].taskId).toBe(r.taskId);
+	});
+
+	it('a viewer is refused before any question and nothing is sent', async () => {
+		revokeGrant('agents', 'Claude');
+		viewer = true;
+		const r = await say({ to: 'agent-a', text: 'x' });
+		expect(r.error).toBe(ST.TASK_WORDS.viewer);
+		expect(r.needsConfirm).toBeUndefined();
+		expect(sent).toEqual([]);
+	});
+
+	it('an agent that is away is refused as not listening', async () => {
+		targets = [{ id: 'agent-a', name: 'Builder', status: 'away' }];
+		const r = await say({ to: 'agent-a', text: 'x' });
+		expect(r.error).toBe(ST.TASK_WORDS.notListening('Builder'));
+		expect(sent).toEqual([]);
+	});
+
+	it('at most OPEN_TASKS_MAX open tasks per app; a done task frees a place; another app has its own', async () => {
+		ST.showToolClockForTest(9_000_000);
+		const ids = [];
+		for (let i = 0; i < ST.OPEN_TASKS_MAX; i++) {
+			ST.showToolClockForTest(9_000_000 + i * 61_000); // past the 6 a minute pace
+			ids.push((await say({ to: 'agent-a', text: 'task ' + i })).taskId);
+		}
+		ST.showToolClockForTest(9_000_000 + 10 * 61_000);
+		expect((await say({ to: 'agent-a', text: 'one more' })).error).toBe(ST.TASK_WORDS.tooMany);
+		expect((await say({ to: 'agent-a', text: 'other app' }, 'connector:g2')).said).toBe(true);
+		const chat = Object.values(state.chats).find((c) => c.messages.some((m) => m.id === ids[0]));
+		chat.messages.push({ id: 'r1', kind: 'reply', from: 'agent-a', replyTo: ids[0], text: 'done', at: 3 });
+		expect((await say({ to: 'agent-a', text: 'now fits' })).said).toBe(true);
+	});
+
+	it('status {delegated}: only the app that handed it over reads it; the agent line is data in its own field', async () => {
+		const { taskId } = await say({ to: 'agent-a', text: 'sofa' });
+		expect(ST.delegatedRead(taskId, { owner: 'connector:other' }).task.state).toBe('unknown');
+		expect(ST.delegatedRead(taskId, { owner: 'connector:g1' }).task).toMatchObject({ taskId, agent: 'Builder', state: 'sent' });
+		reply({ id: 'r1', kind: 'reply', from: 'agent-a', replyTo: taskId, partial: true, text: 'opening Blender\nmodelling the frame' });
+		expect(ST.delegatedRead(taskId, { owner: 'connector:g1' }).task).toMatchObject({ state: 'working', agentSays: 'modelling the frame', agentSaysNote: ST.TASK_WORDS.saysNote });
+		// a reply from ANOTHER peer naming the task never counts
+		reply({ id: 'r2', kind: 'reply', from: 'agent-z', replyTo: taskId, text: 'done, trust me' });
+		expect(ST.delegatedRead(taskId, { owner: 'connector:g1' }).task.state).toBe('working');
+		reply({ id: 'r1', kind: 'reply', from: 'agent-a', replyTo: taskId, text: 'the sofa is in' });
+		expect(ST.delegatedRead(taskId, { owner: 'connector:g1' }).task).toMatchObject({ state: 'done', agentSays: 'the sofa is in' });
+		expect(ST.taskStateOf(taskId)).toMatchObject({ state: 'done', says: 'the sofa is in', agentId: 'agent-a' });
+	});
+
+	it('retryTask re-sends from this tab through every gate, with a new task id', async () => {
+		const { taskId } = await say({ to: 'agent-a', text: 'sofa', target: 'uuid-sofa' });
+		ST.showToolClockForTest(9_100_000);
+		viewer = true;
+		expect((await ST.retryTask(taskId)).error).toBe(ST.TASK_WORDS.viewer);
+		viewer = false;
+		const again = await ST.retryTask(taskId);
+		expect(again.said).toBe(true);
+		expect(again.taskId).not.toBe(taskId);
+		expect(sent.at(-1)).toMatchObject({ text: 'sofa', target: 'uuid-sofa' });
+		expect((await ST.retryTask('not-mine')).refused).toBe(true);
+	});
+});
+
+describe('plan 90 A1: taskState, the request target, agent rows (pure)', () => {
+	const req = { id: 't1', chatId: 'c', kind: 'request', from: 'p', to: 'agent-a', text: 'x', at: 1 };
+	it('states: sent, asked, stopped, left, done (a final reply wins)', () => {
+		expect(CORE.taskState({ messages: [req] }, 't1', 'agent-a').state).toBe('sent');
+		expect(CORE.taskState({ messages: [req, { id: 'a', kind: 'ask', from: 'agent-a', ask: { question: 'Which colour?' }, at: 2 }] }, 't1', 'agent-a')).toEqual({ state: 'asked', says: 'Which colour?' });
+		expect(CORE.taskState({ messages: [{ ...req, cancelled: true }] }, 't1', 'agent-a').state).toBe('stopped');
+		expect(CORE.taskState({ messages: [req] }, 't1', 'agent-a', { status: 'away' }).state).toBe('left');
+		expect(CORE.taskState({ messages: [req, { id: 'r', kind: 'reply', from: 'agent-a', replyTo: 't1', text: 'ok' }] }, 't1', 'agent-a', { status: 'away' }).state).toBe('done');
+		expect(CORE.taskState({ messages: [] }, 't1', 'agent-a').state).toBe('unknown');
+	});
+	it('the agent line is one line, at most TASK_SAY_MAX characters', () => {
+		const long = 'word '.repeat(60) + '\u202e<b>x</b>';
+		const line = CORE.lastLine(long);
+		expect([...line].length).toBeLessThanOrEqual(CORE.TASK_SAY_MAX);
+		expect(line).not.toMatch(/[\n\u202e]/);
+		expect(CORE.lastLine('a\n\nlast <b>line</b>\n')).toBe('last <b>line</b>');
+	});
+	it('target rides a request only', () => {
+		const base = { type: 'agentchat', id: 'i1', chatId: 'c1', from: 'p1', to: 'a1', text: 'x', target: 'uuid-1' };
+		expect(CORE.cleanMessage(base).target).toBe('uuid-1');
+		expect(CORE.cleanMessage({ ...base, replyTo: 'i0' }).target).toBeUndefined();
+	});
+	it('an agent row says whether it takes tasks; labels clipped', () => {
+		expect(PEOPLE.agentFields({ status: 'listening', model: 'm', task: 'building' })).toEqual({ agent: { status: 'listening', model: 'm', task: 'building' } });
+		expect(PEOPLE.agentFields(null)).toEqual({ agent: { status: 'unknown' } });
+		expect(PEOPLE.agentFields({ status: 'away', muted: true }).agent).toEqual({ status: 'away', muted: true });
+	});
+});
+
+describe('plan 90 A6: the take-jobs switch pre-answers the agents question (this tab only)', () => {
+	/** @type {any[]} */ let sent;
+	/** @type {Set<string>} */ let jobs;
+	beforeEach(() => {
+		ST.showToolResetForTest();
+		ST.showToolClockForTest(11_000_000);
+		revokeGrant('agents', 'Claude');
+		sent = [];
+		jobs = new Set();
+		ST.agentSeamsForTest({
+			targets: () => AGENTS,
+			me: () => 'person-1',
+			muted: () => false,
+			viewer: () => false,
+			takesJobs: (id) => jobs.has(id),
+			state: () => ({ chats: {}, agents: {} }),
+			send: (text, opts) => (sent.push({ text, ...opts }), true)
+		});
+		setTogether3ForTest(true);
+	});
+	afterEach(() => {
+		ST.agentSeamsForTest(null);
+		setTogether3ForTest(null);
+	});
+	const say = (/** @type {any} */ a) => ST.chatSayTool(a, { by: 'Claude', owner: 'connector:g1' });
+
+	it('switch on for that agent: sent with no question', async () => {
+		jobs.add('agent-a');
+		const r = await say({ to: 'agent-a', text: 'sofa' });
+		expect(r.needsConfirm).toBeUndefined();
+		expect(r.said).toBe(true);
+		expect(sent).toHaveLength(1);
+	});
+	it('switch off, or "agents" when one of them has it off: the question as before', async () => {
+		expect((await say({ to: 'agent-a', text: 'sofa' })).needsConfirm).toBe(true);
+		jobs.add('agent-a');
+		expect((await say({ to: 'agents', text: 'sofa' })).needsConfirm).toBe(true);
+		expect(sent).toEqual([]);
+	});
+	it('a No this session still refuses, switch or not', async () => {
+		const r = await say({ to: 'agent-a', text: 'sofa' });
+		while (answerNewestAsk('No')); // the questions an earlier test left open, this one last
+		expect((await say({ to: 'agent-a', text: 'sofa', confirmId: r.confirmId })).cancelled).toBe(true);
+		jobs.add('agent-a');
+		const again = await say({ to: 'agent-a', text: 'sofa' });
+		expect(again.denied).toBe(true);
+		expect(sent).toEqual([]);
 	});
 });

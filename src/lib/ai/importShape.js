@@ -103,7 +103,9 @@ export async function importShapeTool(args = {}) {
 	/** @type {any} */
 	const roles = get(rolesInfo);
 	if (roles?.myRole === 'viewer') return { error: 'view-only: this session made you a viewer, and viewers cannot import models' };
-	const target = parentTarget(args.parentUuid);
+	if (args.replace != null && (typeof args.replace !== 'string' || !args.replace.trim())) return { error: 'replace: the uuid of the object whose model this file replaces (list_scene gives it)' };
+	if (args.replace && args.parentUuid) return { error: 'replace keeps the object where it is: leave parentUuid out' };
+	const target = args.replace ? null : parentTarget(args.parentUuid);
 	if (target && 'error' in target) return { error: target.error };
 	const pose = shapePose(args, !!target);
 	if ('error' in pose) return { error: pose.error };
@@ -114,6 +116,7 @@ export async function importShapeTool(args = {}) {
 	if ('error' in kind) return { error: kind.error };
 	const stem = String(args.name ?? '').trim().slice(0, 80) || (args.url ? decodeURIComponent(new URL(args.url).pathname.split('/').pop() || '').replace(/\.[a-z0-9]+$/i, '') : '') || 'Imported model';
 	const fileName = stem.replace(/\.(glb|gltf|obj)$/i, '') + '.' + kind.ext;
+	if (typeof args.replace === 'string' && args.replace) return replaceFromImport(args, got.bytes, fileName);
 
 	const THREE = await import('three');
 	const local = new THREE.Matrix4().compose(
@@ -191,6 +194,43 @@ export async function importShapeTool(args = {}) {
 		...(warnings.length ? { warnings } : {}),
 		note: 'One undo step; everyone sees it. Move named parts with animate_parts or update_objects by the uuids in parts.'
 	};
+}
+
+/**
+ * plan 90 A3: the imported model replaces the model of `args.replace` in place, through the Library and the shipped
+ * files replace (the same refusals and the same "what is kept" rule). The Library file and the swap are ONE undo step.
+ * @param {any} args @param {Uint8Array} bytes @param {string} fileName
+ */
+async function replaceFromImport(args, bytes, fileName) {
+	// refusals first, so a refused replace leaves no file behind (files replace checks them again)
+	const uuid = args.replace.trim();
+	/** @type {any} */
+	const group = get(objectsGroup);
+	const obj = group?.getObjectByProperty?.('uuid', uuid);
+	if (!obj || obj === group) return { error: 'replace: no object with that uuid (list_scene gives it)' };
+	const [mr, { isReplaceableModel }, physics, refs] = await Promise.all([import('$lib/modelReplace'), import('$lib/modelTarget'), import('$lib/physics'), import('$lib/packRefs')]);
+	if (mr.modelLockedByOther(uuid)) return { error: '"' + (obj.name || 'that object') + '" is being edited by someone else: it can be replaced when they let go', refused: true };
+	if (get(physics.simulating)) return { error: 'the simulation is running: stop it first (control_simulation), then replace', refused: true };
+	if (!isReplaceableModel(obj) && !obj.userData?.packStub && !refs.isLoadingStub(obj)) return { error: '"' + (obj.name || 'that object') + '" has no model to replace (a light, camera, path, measurement, terrain or water)', refused: true };
+	const who = importer();
+	const ownBatch = !historyBatchOpen();
+	if (ownBatch) beginHistoryBatch();
+	/** @type {any} */
+	let file = null;
+	/** @type {any} */
+	let out;
+	try {
+		const { fileIntoLibrary } = await import('./importFile.js');
+		file = await fileIntoLibrary(bytes, fileName, args.folder ?? 'Imported models');
+		const { filesTool } = await import('./filesTool.js');
+		out = await filesTool({ action: 'replace', object: uuid, asset: 'lib:' + file.item.hash }, { by: who.name || 'The assistant' });
+	} catch (e) {
+		out = { error: 'the import failed: ' + String(/** @type {any} */ (e)?.message ?? e) };
+	} finally {
+		if (ownBatch) endHistoryBatch('Replace with ' + fileName);
+	}
+	if (!file) return out;
+	return { ...out, file: { name: file.item.name, hash: file.item.hash, folder: file.folder, sharing: file.sharing, ...(file.created ? {} : { existed: true }) } };
 }
 
 /** who is importing: this page's peer, as the roster names it */

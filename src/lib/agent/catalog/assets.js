@@ -64,6 +64,7 @@ export default {
 					rotation: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description: 'radians, XYZ' },
 					scale: { description: 'a model: a number or [x,y,z]' },
 					parentUuid: { type: 'string', description: 'a model: a group (or any object) to put it in' },
+					replace: { type: 'string', description: 'a model: the uuid of an object whose model it replaces in place (uuid, name, pose, flows stay, as files replace)' },
 					castShadow: { type: 'boolean' },
 					receiveShadow: { type: 'boolean' },
 					spec: { description: 'the generator input (JSON object or string), saved beside the file' },

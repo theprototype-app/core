@@ -197,6 +197,8 @@ function setup() {
 			const owner = ownerFor(connection);
 			return [...g.openQuestions(owner), ...p.openPersonQuestions(owner)];
 		},
+		// plan 90 A1: status {delegated: taskId}, read for the app that handed the task over (its grant is the owner)
+		delegated: async (taskId, connection) => (await import('$lib/ai/showTool.js')).delegatedRead(taskId, { owner: ownerFor(connection) }),
 		// 86-fix: where the people are (85 S1), and who "you" are — the person this tab belongs to
 		whereAreUsers: (/** @type {any} */ a) => whereAreUsers(a),
 		toolCode: { animate_parts: () => import('$lib/tpanim/animateParts.js') },

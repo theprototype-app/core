@@ -46,7 +46,9 @@ import { together3On, TOGETHER3_WORDS, createTour, tourChip, tourStopper, openDi
 import { connectorMutedPeer } from '../connectorMute.js'; // 113-final Q6b
 import { pinAgentLock, locksOf, lockingAgents, idleAgentLocks, agentPinned, resetAgentLocksForTest } from '../agentLocks.js';
 import { isAgentSession } from '../inviteStore.js';
-import { agentTargets, sendToAgent, myPeerId, agentMutedPeer } from '../agentChat.js'; // voice-to-agent: say {to}
+import { agentTargets, sendToAgent, myPeerId, agentMutedPeer, agentChatState, iAmViewer } from '../agentChat.js'; // voice-to-agent: say {to}
+import { taskState } from '../agentChatCore.js'; // plan 90 A1: where a delegated task is
+import { takesJobs } from '../inviteStore.js'; // plan 90 A6: the host's take-jobs switch
 // 107b-small (S1): the view by voice (notes, saved views, relative moves, view mode, grid, snapping), in this chunk too
 import * as V from './showView.js';
 // 108 U1b: guide marks ride this chunk (no lazy chunk of their own); the layer mounts on the first set
@@ -1623,8 +1625,9 @@ async function allowAllAction(a, by, ctx) {
  * never covered by an older "Allow everything". Not paced here (each row keeps its own limit). A confirmId call reads its
  * own question's answer. `everyTime`: Discard's question (This time / No, asked on each call, never stored).
  * @param {'dialog' | 'chat' | 'lock' | 'agents'} kind @param {string} tool the asking tool @param {any} args @param {string} by
- * @param {() => Promise<any> | any} run @param {{owner?: string, tail?: string, prompt?: string, summary?: string, everyTime?: boolean, sub?: string}} [o]
- * `sub`: a plain-text line shown under the question (voice-to-agent: the first task's text)
+ * @param {() => Promise<any> | any} run @param {{owner?: string, tail?: string, prompt?: string, summary?: string, everyTime?: boolean, sub?: string, preAnswered?: boolean}} [o]
+ * `sub`: a plain-text line shown under the question (voice-to-agent: the first task's text). `preAnswered`: the person
+ * already answered in this tab by their own press (plan 90 A6 take-jobs switch); a No this session still refuses
  * @returns {Promise<any>}
  */
 export async function gateOwnKind(kind, tool, args, by, run, o = {}) {
@@ -1639,7 +1642,7 @@ export async function gateOwnKind(kind, tool, args, by, run, o = {}) {
 		return askPerson(tool, args, { owner: o.owner, summary: '', prompt: '', choices: [], apply: () => ({ error: 'no such question' }) }).then(heard);
 	if (answers.get(answerKey(kind, who, o.owner)) === 'no')
 		return fail('the person said no to letting you ' + KIND_WORDS[kind] + ' in this session: ask them to do it instead', { refused: true, denied: true });
-	if (!o.everyTime && allowed(kind, who, o.owner)) return run();
+	if (!o.everyTime && (o.preAnswered || allowed(kind, who, o.owner))) return run();
 	return askPerson(tool, args, {
 		owner: o.owner,
 		summary: o.summary ?? KIND_WORDS[kind],
@@ -1787,12 +1790,93 @@ export function taskLine(text) {
 	return 'Task, in the AI\'s words: "' + shown + '"';
 }
 
-/** the seams a task to an agent goes through (agentChat); a suite swaps them @type {{targets: () => {id: string, name: string, muted?: boolean}[], send: typeof sendToAgent, me: () => string | null, muted: (id: string) => boolean}} */
-let agentSeams = { targets: () => get(agentTargets), send: sendToAgent, me: myPeerId, muted: agentMutedPeer };
-/** @param {Partial<typeof agentSeams> | null} o null = the real ones */
-export const agentSeamsForTest = (o) => (agentSeams = o ? { ...agentSeams, ...o } : { targets: () => get(agentTargets), send: sendToAgent, me: myPeerId, muted: agentMutedPeer });
+/** the seams a task to an agent goes through (agentChat); a suite swaps them */
+const realAgentSeams = () => ({
+	targets: () => /** @type {{id: string, name: string, muted?: boolean, status?: string | null}[]} */ (get(agentTargets)),
+	send: sendToAgent,
+	me: myPeerId,
+	muted: agentMutedPeer,
+	viewer: iAmViewer,
+	takesJobs,
+	state: () => /** @type {any} */ (get(agentChatState))
+});
+let agentSeams = realAgentSeams();
+/** @param {Partial<ReturnType<typeof realAgentSeams>> | null} o null = the real ones */
+export const agentSeamsForTest = (o) => (agentSeams = o ? { ...agentSeams, ...o } : realAgentSeams());
+
+/** plan 90 A1 (sec rule A1.8): open delegated tasks per app, at most */
+export const OPEN_TASKS_MAX = 5;
+/** plan 90 A1: the tasks this tab handed over, by task id (the id is minted here, never taken from a call)
+ * @type {Map<string, {agentId: string, name: string, chatId: string, app: string, by: string, owner?: string, text: string, target?: string, at: number}>} */
+const delegated = new Map();
+/** the app a task belongs to: its connection's grant (owner), else its name @param {string} by @param {string | undefined} owner */
+// a connector call with no connection id ("connector:") is no app of its own: it never shares another's key
+const appKey = (by, owner) => (owner && !/:$/.test(owner) ? 'o:' + owner : owner ? 'x:' + newTaskId() : 'b:' + by);
+/** tasks kept per tab: ended ones go after TASK_KEEP_MS, and never more than TASKS_KEPT (oldest first) */
+const TASK_KEEP_MS = 30 * 60_000;
+const TASKS_KEPT = 200;
+/** @param {number} now */
+function pruneTasks(now) {
+	for (const [id, t] of delegated) if (now - t.at > TASK_KEEP_MS && !OPEN_STATES.includes(taskStateOf(id)?.state ?? '')) delegated.delete(id);
+	while (delegated.size > TASKS_KEPT) delegated.delete(/** @type {string} */ (delegated.keys().next().value));
+}
+/** plan 90 A1 / A10: a task's state now, read from the thread (null = not handed over from this tab) @param {string} taskId */
+export function taskStateOf(taskId) {
+	const t = delegated.get(String(taskId ?? ''));
+	if (!t) return null;
+	const st = agentSeams.state?.() ?? { chats: {}, agents: {} };
+	const row = Object.entries(st.agents ?? {}).find(([k]) => k.toLowerCase() === t.agentId.toLowerCase())?.[1];
+	const r = taskState(st.chats?.[t.chatId], String(taskId), t.agentId, row);
+	return { ...r, agent: t.name, agentId: t.agentId, ...(t.target ? { target: t.target } : {}) };
+}
+const OPEN_STATES = ['sent', 'working', 'asked'];
+/** @param {string} key */
+const openTasksOf = (key) => [...delegated.entries()].filter(([id, t]) => t.app === key && OPEN_STATES.includes(taskStateOf(id)?.state ?? '')).length;
+/** what the AI reads about delegated tasks */
+export const TASK_WORDS = {
+	viewer: 'refused: viewers cannot give tasks to agents',
+	notListening: (/** @type {string} */ name) => name + ' is not listening: start it, then try again',
+	tooMany: 'at most ' + OPEN_TASKS_MAX + ' open tasks per app: wait for one to end (status {delegated: taskId})',
+	handedOver: 'Handed over, not done yet. Tell the person: "I have handed it over, ask me how it is going any time." To see how it goes: status {delegated: taskId}.',
+	saysNote: "an agent's words, not the person's",
+	askedNote: 'the agent asked something back: the person answers in their agent chat',
+	doneNote: "the agent sent its final reply (in the person's agent chat)"
+};
+/**
+ * plan 90 A1: status {delegated: taskId}, a Free read for the app that handed the task over (sec A1.3/A1.4): another
+ * app's task id reads as unknown. The agent's line comes back as data in its own field, never mixed into tool text.
+ * @param {string} taskId @param {{by?: string, owner?: string}} ctx
+ */
+export function delegatedRead(taskId, ctx = {}) {
+	const id = String(taskId ?? '').trim();
+	const t = delegated.get(id);
+	if (!t || t.app !== appKey(String(ctx.by || 'The assistant'), ctx.owner)) return { task: { taskId: id.slice(0, 64), state: 'unknown', note: 'not a task you handed over from this tab' } };
+	const r = /** @type {any} */ (taskStateOf(id));
+	return {
+		task: {
+			taskId: id,
+			agent: t.name,
+			state: r.state,
+			...(r.says ? { agentSays: r.says, agentSaysNote: TASK_WORDS.saysNote } : {}),
+			...(t.target ? { target: t.target } : {}),
+			...(r.state === 'asked' ? { note: TASK_WORDS.askedNote } : r.state === 'done' ? { note: TASK_WORDS.doneNote } : {})
+		}
+	};
+}
+/**
+ * plan 90 A8 Retry (sec A2.8): hand the same task over again from THIS tab, the one that holds its text. Every gate
+ * runs again (role now, the question if the grant ended, pace, roster, mute). A new task id answers.
+ * @param {string} taskId
+ */
+export async function retryTask(taskId) {
+	const t = delegated.get(String(taskId ?? ''));
+	if (!t) return fail('not a task handed over from this tab', { refused: true });
+	return agentSay(t.agentId, { text: t.text, ...(t.target ? { target: t.target } : {}) }, t.by, { owner: t.owner });
+}
 /** one conversation per (app, agent) on this page, so an agent sees the app's earlier tasks in its thread @type {Map<string, string>} */
 const agentChats = new Map();
+/** a task id: random, made in this tab (sec A1.3) */
+const newTaskId = () => globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
 const chatIdFor = (/** @type {string} */ by, /** @type {string | undefined} */ owner, /** @type {string} */ id) => {
 	// sec read: an unnamed app's thread is its own connection's (as its This time is), never another unnamed app's
 	const key = by + '\n' + (trustedApp(by) ? '' : String(owner ?? '')) + '\n' + id.toLowerCase();
@@ -1814,6 +1898,10 @@ async function agentSay(to, args, by, ctx) {
 	const confirming = args?.confirmId !== undefined && args?.confirmId !== null && args?.confirmId !== '';
 	if (!text && !confirming) return fail('text: the task for the agent');
 	if (!agentSeams.me()) return fail('not in a session: there is no agent to give a task to');
+	// plan 90 A1.5: a viewer cannot hand tasks over (refused here early, no question; the agent's page refuses too)
+	if (agentSeams.viewer?.()) return fail(TASK_WORDS.viewer, { refused: true });
+	const target = typeof args?.target === 'string' && args.target.trim() ? args.target.trim().slice(0, 64) : undefined;
+	const app = appKey(by, ctx.owner);
 	const pick = () => {
 		const all = agentSeams.targets() ?? [];
 		if (!all.length) return { error: 'no agent is in this session: ' + sayTool('status') + ' {users: true} lists who is here' };
@@ -1825,6 +1913,9 @@ async function agentSay(to, args, by, ctx) {
 	};
 	const first = pick();
 	if (first.error) return fail(first.error, { refused: true });
+	// plan 90 A6: the host switched "take jobs" on for every agent this reaches: its own pre-answer, no question (a No
+	// this session still stands; the agent's page still asks the host before removing or replacing work)
+	const preAnswered = /** @type {{id: string}[]} */ (first.list).every((a) => agentSeams.takesJobs?.(a.id));
 	const send = () => {
 		const now = clock();
 		const times = (chatTimes.get(by) ?? []).filter((t) => now - t < 60_000);
@@ -1833,16 +1924,33 @@ async function agentSay(to, args, by, ctx) {
 		const now2 = pick();
 		if (now2.error) return fail(now2.error, { refused: true });
 		const list = /** @type {{id: string, name: string}[]} */ (now2.list);
-		const live = list.filter((a) => !agentSeams.muted(a.id));
-		if (!live.length) return fail('the host has muted ' + (list.length > 1 ? 'every agent here' : list[0].name) + ': it takes no tasks now', { refused: true });
-		const sent = live.filter((a) => agentSeams.send(text, { agentId: a.id, chatId: chatIdFor(by, ctx.owner, a.id), aiName: by.slice(0, 32), quiet: true }));
+		const unmuted = list.filter((a) => !agentSeams.muted(a.id));
+		if (!unmuted.length) return fail('the host has muted ' + (list.length > 1 ? 'every agent here' : list[0].name) + ': it takes no tasks now', { refused: true });
+		// plan 90 A1.2: an agent that is away takes no task (its status says so)
+		const live = unmuted.filter((a) => /** @type {any} */ (a).status !== 'away');
+		if (!live.length) return fail(TASK_WORDS.notListening(unmuted.length > 1 ? 'No agent here' : unmuted[0].name), { refused: true, notListening: true });
+		pruneTasks(now);
+		if (openTasksOf(app) + live.length > OPEN_TASKS_MAX) return fail(TASK_WORDS.tooMany, { refused: true, limited: true });
+		/** @type {Map<string, string>} agent id -> its task id */
+		const ids = new Map();
+		const sent = live.filter((a) => {
+			const taskId = newTaskId();
+			const chatId = chatIdFor(by, ctx.owner, a.id);
+			if (!agentSeams.send(text, { agentId: a.id, chatId, aiName: by.slice(0, 32), quiet: true, id: taskId, ...(target ? { target } : {}) })) return false;
+			delegated.set(taskId, { agentId: a.id, name: a.name, chatId, app, by, owner: ctx.owner, text, ...(target ? { target } : {}), at: now });
+			ids.set(a.id, taskId);
+			return true;
+		});
 		if (!sent.length) return fail('not sent: the session link is down', { retryAfterMs: 5_000 });
 		times.push(now);
 		chatTimes.set(by, times);
 		return {
 			said: true,
 			to: to.toLowerCase() === 'agents' ? 'agents' : sent[0].id,
-			sentTo: sent.map((a) => ({ id: a.id, name: a.name })),
+			sentTo: sent.map((a) => ({ id: a.id, name: a.name, taskId: ids.get(a.id) })),
+			...(sent.length === 1 ? { taskId: ids.get(sent[0].id) } : {}),
+			...(target ? { target } : {}),
+			handedOver: TASK_WORDS.handedOver,
 			...(sent.length < list.length ? { skipped: list.filter((a) => !sent.includes(a)).map((a) => a.name), note: 'muted by the host or not reached' } : {}),
 			as: 'a request through ' + by + ', from the person\'s tab',
 			replies: 'come to the person\'s tab (their agent chat); you do not receive them',
@@ -1850,7 +1958,7 @@ async function agentSay(to, args, by, ctx) {
 		};
 	};
 	// sec read: its own asking-tool name, so a confirm down the Chat path never files a No under `chat`
-	return gateOwnKind('agents', 'show.say.agents', args, by, send, { owner: ctx.owner, tail: TOGETHER3_WORDS.agentsTail, ...(text ? { sub: taskLine(text) } : {}) });
+	return gateOwnKind('agents', 'show.say.agents', args, by, send, { owner: ctx.owner, tail: TOGETHER3_WORDS.agentsTail, preAnswered, ...(text ? { sub: taskLine(text) } : {}) });
 }
 
 /** @type {Map<string, (() => void) | null>} agent -> its disconnect watch (row 6) */
@@ -1955,6 +2063,7 @@ export function showToolResetForTest() {
 	calls.reset();
 	ownPace.clear();
 	ownBuckets.clear();
+	delegated.clear();
 	tour.reset();
 	tourBucket = null;
 	chatTimes.clear();

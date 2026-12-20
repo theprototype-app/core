@@ -160,7 +160,8 @@ export function newChat() {
  * Send a person's message to an agent (C1). Returns false with nothing sent when there is no
  * agent or no link. `answers` = the ask this is a button press for. `quiet` (voice-to-agent: the person's AI app sends
  * through show {say: {to}}): the person's open chat and the voice of the last answer are left as they are.
- * @param {string} text @param {{agentId?: string, chatId?: string, images?: any[], answers?: string, aiName?: string, quiet?: boolean}} [opts]
+ * @param {string} text @param {{agentId?: string, chatId?: string, images?: any[], answers?: string, aiName?: string, quiet?: boolean, id?: string, target?: string}} [opts]
+ * `id` (plan 90 A1: the delegating tab mints the task id) and `target` (the object the task is about) ride the request.
  */
 export function sendToAgent(text, opts = {}) {
 	const agentId = opts.agentId ?? get(chatTarget)?.id;
@@ -173,7 +174,8 @@ export function sendToAgent(text, opts = {}) {
 	}
 	if (!opts.quiet) activeChatId.set(chatId);
 	/** @type {any} */
-	const msg = { id: newId(), chatId, from: me, to: agentId, text: String(text ?? ''), at: Date.now() };
+	const msg = { id: opts.id ?? newId(), chatId, from: me, to: agentId, text: String(text ?? ''), at: Date.now() };
+	if (opts.target) msg.target = opts.target;
 	const name = String(opts.aiName ?? get(username) ?? '').trim();
 	if (name) msg.name = name.slice(0, 32);
 	// 113: the person's own AI app speaking (connector run say): the agent reads it as an agent's words

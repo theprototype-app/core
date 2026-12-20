@@ -69,12 +69,14 @@ export function sceneRefTrusted(s) {
 	return !!s.hash && (s.allowed.has(s.hash) || s.vouched.has(s.hash));
 }
 
+/** the most files one question covers, each of them named */
+export const REF_QUESTION_MAX = 3;
+
 /**
  * The person's question for files the scene names that nobody here shared or vouches for (sceneRefTrusted said
  * no and a peer asked for them, or a push was held). It names EVERY file it covers (a question holds at most
  * REF_QUESTION_MAX). @param {string[]} names
  */
-export const REF_QUESTION_MAX = 3;
 export function sceneRefQuestionText(names) {
 	const list = (names ?? []).map((n) => '"' + String(n || 'a file').slice(0, 60) + '"');
 	if (list.length <= 1) return 'The scene uses ' + (list[0] ?? 'a file') + ', which you have not shared. If you did not add it, an Editor did. Share it with this session?';

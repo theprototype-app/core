@@ -177,7 +177,7 @@ export function missingSceneHashes(sceneHashes, projectHashes) {
  * `off` = the host picked "Work in: Library" (the project is remembered, not used); `prev` = the share scope
  * before the project was worked in (fallbackShareScope); `before` = the scene's files when the room's first guest
  * arrived (cleanBefore).
- * @returns {{id: string, name: string, room: string | null, at: number, asked: string[], off: boolean, prev?: string, before?: {room: string, hashes: string[]}} | null}
+ * @returns {{id: string, name: string, room: string | null, at: number, asked: string[], off: boolean, key?: string, prev?: string, before?: {room: string, hashes: string[]}} | null}
  */
 export function cleanRecord(v) {
 	if (!v || typeof v !== 'object') return null;
@@ -192,6 +192,8 @@ export function cleanRecord(v) {
 		at: Number.isFinite(v.at) ? v.at : 0,
 		asked,
 		off: v.off === true,
+		// P2: this device's secret for the project (the same-host check); never sent, never in a saved file
+		...(typeof v.key === 'string' && /^[a-f0-9]{32,64}$/.test(v.key) ? { key: v.key } : {}),
 		...keep
 	};
 }
@@ -444,4 +446,139 @@ export function copyQuestionText(names, project) {
 	const more = names.length - shown.length;
 	const what = names.length === 1 ? shown[0] : shown.join(', ') + (more > 0 ? ' and ' + more + ' more' : '') + ' (' + names.length + ' files)';
 	return 'The scene now uses ' + what + ' from your Library. Copy into "' + project + '" so guests get it?';
+}
+
+// ---- P2: a guest's copy of a session project stays in step with the host's (same project id) ----------------
+//
+// The guest's copy remembers, per HOST FILE ID, the hash it last agreed on (`h`, the base) and which of its own
+// records holds it (`l`, null = the guest does not hold that file). When the project's listing comes again the
+// three are compared: base, the host's hash now, the guest's record now. Pull only; nothing of the guest's travels.
+
+/** Most files one synced copy follows (the listing's own cap). */
+export const SYNC_FILES_MAX = 5000;
+
+/** The guest's nonce for the same-host check: 32 hex chars. @param {unknown} v */
+export function validSyncNonce(v) {
+	return typeof v === 'string' && /^[a-f0-9]{32}$/.test(v);
+}
+
+/** @param {unknown} v a short token (an id or a hash) */
+function token(v) {
+	return typeof v === 'string' && v.length > 0 && v.length <= 128;
+}
+
+/**
+ * The host's answer rows, cleaned on arrival: [[file id, hash]] -> id -> hash (bounded, first row of an id wins).
+ * @param {unknown} rows @returns {Map<string, string>}
+ */
+export function cleanSyncFiles(rows) {
+	/** @type {Map<string, string>} */
+	const out = new Map();
+	if (!Array.isArray(rows)) return out;
+	for (const row of rows.slice(0, SYNC_FILES_MAX)) if (Array.isArray(row) && token(row[0]) && token(row[1]) && !out.has(row[0])) out.set(row[0], row[1]);
+	return out;
+}
+
+/**
+ * The guest's remembered binding, cleaned on load (and before every save).
+ * @param {any} v
+ * @returns {{project: string, name: string, folderId: string, nonce: string, proof: string, at: number, files: Record<string, {h: string, l: string | null}>} | null}
+ */
+export function cleanSyncRecord(v) {
+	if (!v || typeof v !== 'object' || !validProjectId(v.project) || !token(v.folderId) || !validSyncNonce(v.nonce) || !token(v.proof)) return null;
+	/** @type {Record<string, {h: string, l: string | null}>} */
+	const files = Object.create(null);
+	let n = 0;
+	for (const [id, f] of Object.entries(v.files && typeof v.files === 'object' ? v.files : {})) {
+		if (n >= SYNC_FILES_MAX) break;
+		if (!token(id) || !f || !token(f.h)) continue;
+		files[id] = { h: f.h, l: token(f.l) ? f.l : null };
+		n++;
+	}
+	return { project: v.project, name: projectName(v.name), folderId: v.folderId, nonce: v.nonce, proof: v.proof, at: Number.isFinite(v.at) ? v.at : 0, files };
+}
+
+/**
+ * THE 3-WAY COMPARE. `base` = the binding's files; `host` = the host's files now (id -> hash); `mine(localId)` =
+ * the hash of the guest's record now, or null when it is gone (deleted, or moved out of the copy folder).
+ *
+ *   host same as base                    -> nothing (whatever the guest did to its copy is the guest's)
+ *   host changed, mine same as base      -> update   (host-only change: applied without a question)
+ *   new on the host                      -> add      (host-only change)
+ *   host and mine now the same           -> settle   (the base moves, no bytes)
+ *   host changed, mine changed           -> ask 'both'
+ *   host deleted, mine still here        -> ask 'deleted'
+ *   host deleted, mine gone              -> forget
+ *   mine gone (deleted or never taken)   -> settle: the base follows the host, the file is not brought back
+ *
+ * @param {{base: Record<string, {h: string, l: string | null}>, host: Map<string, string>, mine: (localId: string) => string | null}} s
+ * @returns {{update: {id: string, local: string, hash: string}[], add: {id: string, hash: string}[], settle: {id: string, hash: string}[], forget: string[], ask: {id: string, kind: 'both' | 'deleted', local: string, hash: string | null}[]}}
+ */
+export function syncPlan(s) {
+	/** @type {ReturnType<typeof syncPlan>} */
+	const plan = { update: [], add: [], settle: [], forget: [], ask: [] };
+	const base = s.base ?? {};
+	for (const [id, f] of Object.entries(base)) {
+		const host = s.host.get(id) ?? null;
+		const mine = f.l ? s.mine(f.l) : null;
+		const local = mine ? /** @type {string} */ (f.l) : null;
+		if (host === null) {
+			if (local) plan.ask.push({ id, kind: 'deleted', local, hash: null });
+			else plan.forget.push(id);
+		} else if (!local) {
+			// gone here: never brought back; the base follows the host (and drops the dead record id)
+			if (host !== f.h || f.l) plan.settle.push({ id, hash: host });
+		} else if (host === f.h) continue;
+		else if (mine === host) plan.settle.push({ id, hash: host });
+		else if (mine === f.h) plan.update.push({ id, local, hash: host });
+		else plan.ask.push({ id, kind: 'both', local, hash: host });
+	}
+	for (const [id, hash] of s.host) if (!(id in base) && plan.add.length < SYNC_FILES_MAX) plan.add.push({ id, hash });
+	return plan;
+}
+
+/** Is there anything to ask? One key for a set of questions, so the same set is not asked twice in a row.
+ * @param {{id: string, kind: string, hash: string | null}[]} ask */
+export function syncAskKey(ask) {
+	return ask.map((a) => a.id + ':' + a.kind + ':' + (a.hash ?? '')).sort().join('|');
+}
+
+/** some file names, quoted: the first three, then a count @param {string[]} names */
+function someNames(names) {
+	const shown = names.slice(0, 3).map((n) => '"' + String(n).slice(0, 60) + '"');
+	const more = names.length - shown.length;
+	return shown.join(', ') + (more > 0 ? ' and ' + more + ' more' : '');
+}
+
+/** The Library folder (inside the copy) that keeps the guest's versions when the host's are taken. */
+export const SYNC_BACKUP_FOLDER = 'Backups';
+
+/**
+ * The one question's words: what changed on both sides and what the host deleted, by name.
+ * @param {{both: string[], deleted: string[], project: string, host: string}} s
+ */
+export function syncQuestionText(s) {
+	const host = String(s.host || 'the host').slice(0, 60);
+	/** @type {string[]} */
+	const parts = [];
+	if (s.both.length) parts.push(someNames(s.both) + (s.both.length === 1 ? ' was' : ' were') + ' changed by you and by ' + host);
+	if (s.deleted.length) parts.push(someNames(s.deleted) + (s.deleted.length === 1 ? ' was' : ' were') + ' deleted by ' + host);
+	return '"' + s.project + '": ' + parts.join('; ') + '. Take ' + host + "'s version? Yours are kept in \"" + SYNC_BACKUP_FOLDER + '".';
+}
+
+/** The quiet line after host-only changes were applied. @param {number} n @param {string} project @param {string} host */
+export function syncDoneText(n, project, host) {
+	return '"' + project + '": ' + n + ' file' + (n === 1 ? '' : 's') + ' updated from ' + String(host || 'the host').slice(0, 60);
+}
+
+/** A backup keeps its name; a taken name gets " (2)", " (3)"... before the extension. @param {string} name @param {Iterable<string>} siblings */
+export function backupName(name, siblings) {
+	const taken = new Set([...siblings].map((s) => String(s).toLowerCase()));
+	const whole = String(name || 'file');
+	if (!taken.has(whole.toLowerCase())) return whole;
+	const dot = whole.lastIndexOf('.');
+	const stem = dot > 0 ? whole.slice(0, dot) : whole;
+	const ext = dot > 0 ? whole.slice(dot) : '';
+	for (let n = 2; n < 10000; n++) if (!taken.has((stem + ' (' + n + ')' + ext).toLowerCase())) return stem + ' (' + n + ')' + ext;
+	return stem + ' (' + Date.now() + ')' + ext;
 }

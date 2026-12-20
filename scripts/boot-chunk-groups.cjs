@@ -670,7 +670,10 @@ function lazyLeafGroup({ priority = 40 } = {}) {
 				forCtx = ctx;
 				const graph = graphFrom(id, ctx);
 				const boot = classifyBootModules(graph, { mergeBelow: Number(process.env.TP_BOOT_CHUNKS_MERGE ?? 262144), relax: process.env.TP_BOOT_CHUNKS_RELAX !== '0', afterBoot: process.env.TP_BOOT_CHUNKS_VR === '0' ? null : AFTER_BOOT });
-				names = classifyLazyLeaves(graph, boot.names, { sigs: boot.sigs, maxSize: 12288, maxTotal: 49152, maxLazyDeps: 4 });
+				// build-diet (2.4.0): 12 KB / 48 KB / 4 deps -> 16 KB / 64 KB / 8 deps. Measured on main 809e3a626: 24 -> 28
+				// leaves, the full build 880 -> 874 files, play boot 1713.2 -> 1713.0 KB gz (the boot sets are untouched; only
+				// lazy siblings of one importer share a bigger file, fetched after that importer ran, as before).
+				names = classifyLazyLeaves(graph, boot.names, { sigs: boot.sigs, maxSize: 16384, maxTotal: 65536, maxLazyDeps: 8 });
 				if (process.env.TP_BOOT_CHUNKS_DUMP && names.size) require('fs').appendFileSync(process.env.TP_BOOT_CHUNKS_DUMP + '.lazy', JSON.stringify([...names]) + '\n');
 				if (names.size) console.log(`boot-chunk-groups: ${names.size} lazy leaves into ${new Set(names.values()).size} files`);
 			}

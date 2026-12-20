@@ -144,6 +144,8 @@ let running = false;
 
 /** the progress chip's toast id (e2e reads it) */
 export const BOOLEAN_CHIP = 'boolean-progress';
+/** a worker cut is stopped after this long (under the AI call's own 155 s wait) */
+const BOOLEAN_MAX_MS = 120000;
 /** a boolean faster than this shows no chip */
 const CHIP_AFTER_MS = 400;
 /** test seam: how the last boolean ran ('worker' | 'main') */
@@ -153,13 +155,19 @@ export let lastBooleanThread = '';
  * Plan 99 K7: the built-in boolean on the mesh worker (meshSession.worker.js `boolean`), with a progress chip and
  * Cancel. Null = run it here instead (no Worker, or the worker failed: the main thread answers as it always did).
  * @param {any} target @param {any} cutter @param {BooleanOp} op
- * @returns {Promise<{geometry: THREE.BufferGeometry} | {cancelled: true} | {failed: string} | null>}
+ * @returns {Promise<{geometry: THREE.BufferGeometry} | {cancelled: true} | {late: true} | {failed: string} | null>}
  */
 async function booleanOnWorker(target, cutter, op) {
 	const a = packOperand(target.geometry);
 	const b = packOperand(cutter.geometry);
 	if (!a || !b) return null;
 	const stop = new AbortController();
+	// a deadline: a cut that never ends would hold `running` (and an AI call) for good; before the worker it froze the page
+	let late = false;
+	const deadline = setTimeout(() => {
+		late = true;
+		stop.abort();
+	}, BOOLEAN_MAX_MS);
 	let shown = false;
 	const chip = (/** @type {number} */ done) => {
 		shown = true;
@@ -178,7 +186,7 @@ async function booleanOnWorker(target, cutter, op) {
 				if (shown) chip(done);
 			}
 		});
-		if (out?.cancelled) return { cancelled: true };
+		if (out?.cancelled) return late ? { late: true } : { cancelled: true };
 		// the library itself threw on these shapes: it would throw here too (and freeze the page while it did)
 		if (out?.failed) return { failed: String(out.error) };
 		if (!out?.boolean?.attributes?.position) {
@@ -193,6 +201,7 @@ async function booleanOnWorker(target, cutter, op) {
 		return null;
 	} finally {
 		clearTimeout(timer);
+		clearTimeout(deadline);
 		if (shown) dismissToastById(BOOLEAN_CHIP);
 	}
 }
@@ -260,29 +269,33 @@ async function booleanRun(target, cutter, targetUuid, cutterUuid, op, options) {
 	// plan 99 K7: the built-in library cuts on the mesh worker; a module engine is a function of this thread and
 	// runs here, as does everything when there is no worker
 	if (!engine) {
-		const was = { tg: target.geometry, cg: cutter.geometry, tv: target.geometry.attributes.position.version, cv: cutter.geometry.attributes.position.version, tm: target.matrixWorld.clone(), cm: cutter.matrixWorld.clone() };
+		// what the cut was asked about: the two objects, every attribute it reads, their places, and whose undo step is open
+		const stamp = (/** @type {any} */ g) => ['position', 'normal', 'uv', 'color'].map((n) => g.attributes[n]?.version ?? -1).join() + '|' + (g.index?.version ?? -1);
+		const was = { tg: target.geometry, cg: cutter.geometry, ts: stamp(target.geometry), cs: stamp(cutter.geometry), tm: target.matrixWorld.clone(), cm: cutter.matrixWorld.clone(), batch: historyBatchOpen() };
 		const off = await booleanOnWorker(target, cutter, op);
 		if (off && 'cancelled' in off) return { ok: false, error: `${LABEL[op]} cancelled` };
+		if (off && 'late' in off) return { ok: false, error: `${LABEL[op]} took too long and was stopped. Try simpler shapes` };
 		if (off && 'failed' in off) {
 			console.log('boolean failed', off.failed);
 			return { ok: false, error: 'The boolean failed on these shapes. Try closed meshes (no holes)' };
 		}
+		// the scene lived on while the worker had the job (also when it gave no answer and this thread cuts instead):
+		// the same checks again, the same shapes in the same places, the same undo step
+		const again = booleanOperands(targetUuid, cutterUuid, options);
+		if (!again.ok) {
+			off?.geometry.dispose();
+			return again;
+		}
+		again.target.updateMatrixWorld(true);
+		again.cutter.updateMatrixWorld(true);
+		const same = again.target === target && again.cutter === cutter && target.geometry === was.tg && cutter.geometry === was.cg &&
+			stamp(target.geometry) === was.ts && stamp(cutter.geometry) === was.cs &&
+			target.matrixWorld.equals(was.tm) && cutter.matrixWorld.equals(was.cm) && historyBatchOpen() === was.batch;
+		if (!same) {
+			off?.geometry.dispose();
+			return { ok: false, error: 'The shapes changed while the boolean ran. Run it again' };
+		}
 		if (off) {
-			// the scene lived on while the worker cut: the same checks again, and the same shapes in the same places
-			const again = booleanOperands(targetUuid, cutterUuid, options);
-			if (!again.ok) {
-				off.geometry.dispose();
-				return again;
-			}
-			again.target.updateMatrixWorld(true);
-			again.cutter.updateMatrixWorld(true);
-			const same = again.target === target && again.cutter === cutter && target.geometry === was.tg && cutter.geometry === was.cg &&
-				target.geometry.attributes.position?.version === was.tv && cutter.geometry.attributes.position?.version === was.cv &&
-				target.matrixWorld.equals(was.tm) && cutter.matrixWorld.equals(was.cm);
-			if (!same) {
-				off.geometry.dispose();
-				return { ok: false, error: 'The shapes changed while the boolean ran. Run it again' };
-			}
 			result = off.geometry;
 			lastBooleanThread = 'worker';
 		}

@@ -182,6 +182,23 @@ describe('plan 90 A9: a person\'s Cancel sticks, and a peer marker cannot hold p
 		applyPeerRows(t, 'p1', [row('u1')], 4000 + MAX_MS + PEER_FORGET_MS);
 		expect(workingMarker(t, 'u1')?.m.at).toBe(4000 + MAX_MS + PEER_FORGET_MS);
 	});
+	it('a cap ends PEER_FORGET_MS later: a marker still sent then starts a new hour (an honest agent back on the object shows again)', () => {
+		const t = createBusyTable();
+		applyPeerRows(t, 'p1', [row('u1')], 1000);
+		expect(capPeerMarkers(t, 1000 + MAX_MS)).toEqual(['u1']);
+		applyPeerRows(t, 'p1', [row('u1')], 1000 + MAX_MS + PEER_FORGET_MS - 1);
+		expect(workingMarker(t, 'u1')).toBeFalsy();
+		applyPeerRows(t, 'p1', [row('u1')], 1000 + MAX_MS + PEER_FORGET_MS);
+		expect(workingMarker(t, 'u1')?.m.at).toBe(1000 + MAX_MS + PEER_FORGET_MS);
+		expect(capPeerMarkers(t, 1000 + 2 * MAX_MS)).toEqual([]);
+	});
+	it('a Cancel is sticky whatever the row says at the press (a row that flips to failed and back stays hidden)', () => {
+		const t = createBusyTable();
+		applyPeerRows(t, 'p1', [['u1', 'Bot', '', -1, '', 'x', '']], 1000);
+		hushPeerMarker(t, 'p1', 'u1', true);
+		applyPeerRows(t, 'p1', [row('u1')], 2000);
+		expect(workingMarker(t, 'u1')).toBeFalsy();
+	});
 	it('a peer that rotates objects cannot push its remembered rows out: past SEEN_PER_PEER new objects wait', () => {
 		const t = createBusyTable();
 		applyPeerRows(t, 'p1', [row('u1')], 1000);

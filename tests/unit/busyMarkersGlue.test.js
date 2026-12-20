@@ -122,6 +122,36 @@ describe('busy marker glue', () => {
 		vi.useRealTimers();
 	});
 
+	it('an Edit anyway answer goes to the marker that was asked about, not to one that took its place meanwhile', async () => {
+		vi.useFakeTimers();
+		const b = await load();
+		const rows = [[U, 'Bot', 'Tower', -1, '', '', '']];
+		b.applyBusy('p1', { rows });
+		expect(b.busyAsk(U)).toBeTruthy();
+		b.applyBusy('p2', { rows });
+		vi.advanceTimersByTime(600);
+		b.applyBusy('p1', { rows: [] });
+		expect(b.markerFor(U)?.peer).toBe('p2');
+		b.allowEditAnyway(U);
+		expect(b.busyAsk(U)).toBeTruthy();
+		vi.useRealTimers();
+	});
+
+	it('the Cancel row is sticky even when the row turned failed before the press', async () => {
+		vi.useFakeTimers();
+		const b = await load();
+		const rows = [[U, 'Bot', 'Tower', -1, '', '', '']];
+		b.applyBusy('p1', { rows });
+		const cancel = b.busyMenuRows(U)[0];
+		vi.advanceTimersByTime(600);
+		b.applyBusy('p1', { rows: [[U, 'Bot', 'Tower', -1, '', 'x', '']] });
+		cancel.action();
+		vi.advanceTimersByTime(600);
+		b.applyBusy('p1', { rows });
+		expect(b.markerFor(U)).toBe(null);
+		vi.useRealTimers();
+	});
+
 	it('Cancel on a peer\'s working marker holds across a drop and re-send', async () => {
 		vi.useFakeTimers();
 		const b = await load();

@@ -87,7 +87,8 @@ export function createBusyTable() {
 		/** @type {Map<string, Map<string, Marker>>} */ remote: new Map(),
 		/** a peer's markers hidden here (key peer + '\n' + uuid). sticky = a person cancelled it while it was working, or it
 		 * ran past MAX_MS here: hidden until the row has been gone PEER_FORGET_MS. Not sticky = a dismissed FAILED row:
-		 * hidden until that peer drops it or works on the object again @type {Map<string, {sticky: boolean}>} */
+		 * hidden until that peer drops it or works on the object again. until = the cap's own end (0 = none): the row then
+		 * starts a new MAX_MS @type {Map<string, {sticky: boolean, until: number}>} */
 		hushed: new Map(),
 		/** each peer row this page has seen (same key): `at` = first seen (the MAX_MS cap counts from it), `here` = in the
 		 * peer's newest set, `last` = when it was last there @type {Map<string, {at: number, last: number, here: boolean}>} */
@@ -241,7 +242,12 @@ export function applyPeerRows(t, from, rows, now = 0) {
 	for (const [k, h] of t.hushed) {
 		if (!k.startsWith(pre)) continue;
 		const r = set.get(k.slice(pre.length));
-		if (h.sticky ? !t.seen.has(k) : !r || !r.failed) t.hushed.delete(k);
+		const s = t.seen.get(k);
+		if (h.until && now >= h.until) {
+			// the cap's hush is over: what the peer sends now counts as first seen now
+			t.hushed.delete(k);
+			if (s) s.at = now;
+		} else if (h.sticky ? !s : !r || !r.failed) t.hushed.delete(k);
 	}
 	for (const [u, m] of set) {
 		const k = pre + u;
@@ -270,23 +276,28 @@ export function applyPeerRows(t, from, rows, now = 0) {
 	return true;
 }
 
-/** hide one peer marker here (a person's Cancel / Keep block-out, the MAX_MS cap). A working one stays hidden across a
- * drop and re-send (see `hushed`) @param {BusyTable} t @param {string} peer @param {string} uuid */
-export function hushPeerMarker(t, peer, uuid) {
+/**
+ * Hide one peer marker here (a person's Cancel / Keep block-out, the MAX_MS cap). A sticky one stays hidden across a
+ * drop and re-send (see `hushed`); `sticky` unset = by the row as it is now (working = sticky).
+ * @param {BusyTable} t @param {string} peer @param {string} uuid @param {boolean} [sticky] @param {number} [until] the cap's end
+ */
+export function hushPeerMarker(t, peer, uuid, sticky, until = 0) {
 	const set = t.remote.get(peer);
 	const k = peer + '\n' + uuid;
-	const sticky = !set?.get(uuid)?.failed || !!t.hushed.get(k)?.sticky;
-	t.hushed.set(k, { sticky });
+	const had = t.hushed.get(k);
+	// a person's hush is never weakened by a later one: it stays sticky and keeps no end
+	t.hushed.set(k, { sticky: (sticky ?? !set?.get(uuid)?.failed) || !!had?.sticky, until: had && !had.until ? 0 : until });
 	set?.delete(uuid);
 	if (set && !set.size) t.remote.delete(peer);
 }
 
-/** a peer's WORKING marker seen here for MAX_MS stops blocking (hushed), whatever the peer keeps sending @param {BusyTable} t @param {number} now @returns {string[]} */
+/** a peer's WORKING marker seen here for MAX_MS stops blocking for PEER_FORGET_MS, whatever the peer keeps sending; then
+ * it may start a new MAX_MS (the same share of the time a peer gets by dropping the row for that long) @param {BusyTable} t @param {number} now @returns {string[]} */
 export function capPeerMarkers(t, now) {
 	/** @type {string[]} */
 	const out = [];
 	for (const [peer, set] of [...t.remote])
-		for (const [u, m] of [...set]) if (!m.failed && m.at && now - m.at >= MAX_MS) (hushPeerMarker(t, peer, u), out.push(u));
+		for (const [u, m] of [...set]) if (!m.failed && m.at && now - m.at >= MAX_MS) (hushPeerMarker(t, peer, u, true, now + PEER_FORGET_MS), out.push(u));
 	return out;
 }
 

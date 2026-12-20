@@ -244,8 +244,8 @@ export function busyRefusal(uuid, by) {
 const editAnyway = new Map();
 /** the person pressed Edit anyway on `uuid`: the answer is for the marker that is on it now @param {string} uuid */
 export function allowEditAnyway(uuid) {
-	// the marker may have left between the question and the press: the answer still goes to the one that was asked about
-	const peer = workingMarker(table, uuid)?.peer ?? (asked?.uuid === uuid ? asked.peer : null);
+	// the answer goes to the marker the question was about, also when it left or another took its place before the press
+	const peer = asked?.uuid === uuid ? asked.peer : (workingMarker(table, uuid)?.peer ?? null);
 	if (peer != null) editAnyway.set(peer + '\n' + uuid, { at: now(), here: true });
 }
 /** the marker the last Edit anyway question was about @type {{uuid: string, peer: string} | null} */
@@ -282,9 +282,9 @@ export function markerFor(uuid) {
 /**
  * A person's Cancel (working) or Keep block-out (failed) on `uuid`. Ours end at once; a peer's goes from our view at
  * once and the owner is asked to end it (a courtesy: the marker never waits for the agent to agree).
- * @param {string} uuid
+ * @param {string} uuid @param {boolean} [cancel] the person pressed Cancel on a working marker (sticky, whatever the row is by now)
  */
-export function dismissBusy(uuid) {
+export function dismissBusy(uuid, cancel) {
 	const a = markerFor(uuid);
 	if (!a) return;
 	if (a.peer === '~') leftovers.delete(uuid);
@@ -294,7 +294,7 @@ export function dismissBusy(uuid) {
 		sendSoon();
 	} else {
 		// plan 90 A9: hidden here until that peer drops the row (its next whole set does not bring it back)
-		hushPeerMarker(table, a.peer, uuid);
+		hushPeerMarker(table, a.peer, uuid, cancel || undefined);
 		try {
 			sendToPeer(a.peer, { type: 'busy', cancel: uuid });
 		} catch {}
@@ -318,7 +318,7 @@ export function busyMenuRows(uuid) {
 	const a = markerFor(uuid);
 	if (!a) return [];
 	const m = a.m;
-	if (!m.failed) return [{ label: BUSY_WORDS.cancel(m.by), icon: 'circle-x', tooltip: BUSY_WORDS.building(m.by, objectName(uuid)), action: () => dismissBusy(uuid) }];
+	if (!m.failed) return [{ label: BUSY_WORDS.cancel(m.by), icon: 'circle-x', tooltip: BUSY_WORDS.building(m.by, objectName(uuid)), action: () => dismissBusy(uuid, true) }];
 	const taskId = m.taskId ?? '';
 	const canRetry = !!taskId && taskHooks?.stateOf(taskId) != null;
 	return [

@@ -19,7 +19,7 @@ import { objectsGroup, isLocked, sceneRevision, globalScene, noteVisibility } fr
 import { peers, showToast, showInfoToast, dismissToastById} from '../stores/appStore';
 import { animationTypes, findNodeSpec } from './nodeCatalog';
 import { num, bool } from './nodes/coerce.js'; // NODE-13: the built-ins' value rules, one copy
-import { nodeEvalOf, nodeTickOf, corePairTicks, coreTypesFlagged } from './nodes/index.js'; // 2.0 N1: evalNodeBody dispatches through the definitions
+import { nodeEvalOf, nodeTickOf, nodeActOf, corePairTicks, coreTypesFlagged } from './nodes/index.js'; // 2.0 N1: evalNodeBody dispatches through the definitions
 // 21-E7.6: hudKinds is a leaf (it reads only moduleHudKinds, itself svelte/store-only)
 import { isIndexValuedKind } from './hudKinds';
 import { moduleEffects, moduleFrameTasks } from './moduleSDK';
@@ -108,7 +108,7 @@ import { lazyOnce } from './lazyOnce.js';
 // 102b-embed row 16: Set Variant's LOCAL switch lives in the LAZY materialVariants chunk (off both boots)
 const withVariants = lazyOnce(() => import('./materialVariants.js'));
 // 30b (core-games): the game-feel nodes' runtime half (announce/sound/burst/haptic/music)
-import { GAME_FEEL_ACTIONS, runGameFeelAction, updateGameMusicNodes, primeGameFeelActions, runVibrate, vibrateHere, feelVibration } from './gameFeelActions';
+import { runGameFeelAction, updateGameMusicNodes, primeGameFeelActions, runVibrate, vibrateHere, feelVibration } from './gameFeelActions';
 // 34 R2 (T3): the game kit — its action nodes act on the stamp edge here, its document ticks here
 import { KIT_ACTION_TYPES, runKitNodeAction, installKitNodes } from './kit/nodes.js';
 import { kartConfig } from './kartDrive.js'; // a leaf: drive mode's settings in range
@@ -1857,9 +1857,7 @@ function updateHudRuntime(time, ctx, now) {
 
 /** 102b-hud: recent trigger stamps made on THIS peer (not received) @type {Set<number>} */
 const localStamps = new Set();
-/** 102b-hud (row 19): the game-feel presentation actions */
-const GAME_FEEL_FX = new Set(['camerashake', 'screenflash', 'hitpause']);
-/** @param {string} type @param {any} data */
+/** 102b-hud (row 19): the game-feel presentation actions (camerashake, screenflash, hitpause: their `act`) @param {string} type @param {any} data */
 function runGameFeelFx(type, data) {
 	if (type === 'camerashake') cameraShake({ strength: num(data.strength), seconds: num(data.seconds), frequency: num(data.frequency) });
 	else if (type === 'screenflash') screenFlash({ color: String(data.color ?? ''), seconds: num(data.seconds), strength: num(data.strength) });
@@ -2417,8 +2415,10 @@ function updateGameNodes(time, ctx) {
 	// 1. the ACTIONS, on a fresh trigger stamp only
 	for (const node of nodes) {
 		const type = node.type;
-		if (type !== 'setgamestate' && type !== 'setcamera' && type !== 'setvariable' && type !== 'setlook' && type !== 'setlookpreset' && type !== 'setform' && type !== 'travel' && type !== 'storevalue' && type !== 'sendtopage' && type !== 'setvariant' && type !== 'playseq' && !GAME_FEEL_ACTIONS.includes(type) && !GAME_FEEL_FX.has(type) && type !== 'vibrate' && !KIT_ACTION_TYPES.has(type))
-			continue;
+		// NODE-01: a Game-family action fires through its definition (`act`, families/game.js); the gate
+		// below (seen, consumed, stale) and the node order stay here, so every peer acts on the same edge
+		const act = nodeActOf(type);
+		if (act?.gate !== 'seen' && type !== 'playseq' && !KIT_ACTION_TYPES.has(type)) continue;
 		seeActionNode(node, time);
 		const stamp = triggerStampFor(node.id, ctx);
 		if (stamp === null) continue;
@@ -2432,77 +2432,19 @@ function updateGameNodes(time, ctx) {
 		// and its action node together, so the first press comes after both cutoffs.
 		if (staleTrigger(node, stamp)) continue;
 		const data = resolveInputs(node, nodes, edges, time, ctx);
-		if (type === 'setgamestate') {
-			// EVERY peer runs this from the same replicated stamp, so the write is
-			// idempotent-by-latest-wins rather than needing an authority.
-			// 21-F3: `reset` is the FULL reset — it calls the very `resetGame()` the Users
-			// popover's admin entry calls, so the button and the node cannot drift. It is
-			// not the same as `state: 'menu'`: a reset also zeroes `startedAt`, so a Game
-			// Time readout on the menu screen shows 0 instead of the last round's elapsed.
-			// ABSENT/false by default, so every Set Game State written before this is
-			// byte-identical.
-			// 48 D1: a paused debugger with other players connected keeps this write to itself
-			// (their games make the same write from the same stamp) — see sharedOverlay
-			const state = String(data.state ?? 'playing');
-			const outcome = String(data.outcome ?? '');
-			if (sharedOverlay)
-				sharedOverlay.game = data.reset
-					? { ...sharedOverlay.game, state: 'menu', startedAt: 0, outcome: '' }
-					: { ...sharedOverlay.game, state, outcome };
-			if (!sandboxedWrite(stamp)) {
-				if (data.reset) resetGame();
-				else setGameState(state, { outcome });
-			}
-		} else if (type === 'travel') {
-			// 21-F4: LEVEL TRAVEL — every peer loads the level ITSELF from the replicated
-			// stamp (the deterministic model; the setcamera reasoning one scene over): the
-			// apply is local and silent, a peer missing the bytes pulls-then-loads inside
-			// travelToLevel, and the carried game state is re-asserted there. This branch
-			// sits inside the actionSeenAt family ON PURPOSE (seeActionNode/staleTrigger
-			// above): a fresh Travel node adopting a stale stamp would load a level on
-			// CONNECT, the exact 21-E gotcha. A double-fire is self-limiting — the load
-			// REPLACES the graph that contains this node, so a second stamp finds no node.
-			// 21-G2: a scene NAME resolves through the replicated manifest to its CURRENT
-			// pointer at fire time — "the latest of Arena" is deterministic across peers
-			// because the manifest is, unlike any local folder order. A frozen HASH stays
-			// the other mode (a specific version, forever that version).
-			const sceneName = typeof data.sceneName === 'string' ? data.sceneName : '';
-			const hash = typeof data.level === 'string' ? data.level : '';
-			if (sceneName && levelsRef?.travelToScene) levelsRef.travelToScene(sceneName);
-			else if (hash && levelsRef) levelsRef.travelToLevel(hash, String(data.levelName ?? ''));
+		if (act?.gate === 'seen') {
+			// one locals object, refilled per call: a run reads it and never keeps it
+			actLocals.data = data;
+			actLocals.stamp = stamp;
+			actLocals.time = time;
+			actLocals.ctx = ctx;
+			act.run(node, actLocals, RT);
 		} else if (KIT_ACTION_TYPES.has(type)) {
 			// 34 R2: a kit action. EVERY peer that sees the stamp asks the kit with an id derived
 			// from it (node + stamp), so the authority applies one press once however many peers
 			// saw it — and a perPlayer pulse, seen only by its player, still reaches it
 			// 2.0-n3b: + the peer whose event it was, so "collect" credits the toucher, not the authority
 			runKitNodeAction(type, data, node.id, stamp, node.__graph && node.__graph !== SCENE_GRAPH ? node.__graph : null, stampOrigin(node.id, stamp, ctx));
-		} else if (type === 'vibrate') {
-			// 103 (H6): a buzz is aimed — `who: me` (the default) only on the player whose pulse it was
-			if (data.who === 'everyone' || aimedHere(node.id, stamp, ctx)) runVibrate(data);
-		} else if (GAME_FEEL_FX.has(type)) {
-			// 102b-hud (row 19): shake / flash / hit pause — LOCAL presentation inside the actionSeenAt
-			// family above. `who: me` (the default) acts only where the pulse was MADE (this peer's
-			// press, its hit); `everyone` acts on every peer from the replicated stamp.
-			if (data.who === 'everyone' || localStamps.has(stamp)) runGameFeelFx(type, data);
-		} else if (GAME_FEEL_ACTIONS.includes(type)) {
-			// 30b (core-games): a banner, a sound, a burst or a buzz — LOCAL on every peer from
-			// the replicated stamp, inside the actionSeenAt family above like storevalue (a
-			// fresh node adopting an old stamp must not announce on connect)
-			runGameFeelAction(type, data, node);
-		} else if (type === 'storevalue') {
-			// 30 P4: a LOCAL write on the stamp edge, inside the actionSeenAt family above (a
-			// fresh node adopting an old stamp must not overwrite a best on connect). It
-			// sends NOTHING: every peer that sees the trigger acts for its own device, which
-			// is the whole semantics of "saved on this device".
-			storeValue(data);
-		} else if (type === 'sendtopage') {
-			// 102b-embed: tell the page around an embed (embedSettings' seam: a no-op unless the
-			// play entry installed the handler, and the handler drops a name that is not public)
-			sendToPage('event', String(data.name ?? '').trim(), data.value);
-		} else if (type === 'setvariant') {
-			// 102b-embed row 16: show a saved material variant, LOCAL per peer (the setcamera rule)
-			const name = String(data.variant ?? '').trim();
-			if (name && sceneObjects) withVariants((m) => m.showVariantNodes(sceneObjects, data.object, name));
 		} else if (type === 'playseq') {
 			// 48 S2: PLAY SEQUENCE — inside the actionSeenAt family above (a fresh node adopting
 			// an old stamp must not start a cutscene on connect). EVERY peer runs the sequence
@@ -2510,67 +2452,6 @@ function updateGameNodes(time, ctx) {
 			// with no message of their own (the playanim / setcamera reasoning).
 			const ref = typeof data.sequence === 'string' ? data.sequence : '';
 			if (ref && seqRef) seqRef.runSequenceAction(ref, String(data.action ?? 'play'), stamp);
-		} else if (type === 'setcamera') {
-			const uuid = typeof data.camera === 'string' ? data.camera : '';
-			if (uuid) lookThroughCamera(uuid);
-		} else if (type === 'setform') {
-			// 111 deform (Set form: 111-deform-motion finishes the card and the reset): "Set form" for games. The wired object, else the graph's owner,
-			// blends to one of its named forms over `seconds`. LOCAL per peer and RUNTIME only, the setlook rule: the
-			// trigger is already replicated, so every peer runs the same blend and no message is needed; it moves the
-			// DRAWN pose, never the authored block, so a game cannot leave a squashed crate in the save.
-			const uuid = typeof data.object === 'string' && data.object ? data.object : node.__graph && node.__graph !== 'scene' ? node.__graph : '';
-			const target = uuid ? sceneObjects?.getObjectByProperty('uuid', uuid) : null;
-			const lat = target?.userData?.lattice ? normalizeLattice(target.userData.lattice) : null;
-			const offsets = lat ? formOffsets(lat, String(data.form ?? 'rest').trim().toLowerCase()) : null;
-			if (target && offsets && blendLatticeTo(target, offsets, Math.min(60, Math.max(0, Number(data.seconds ?? 0.4) || 0)), String(data.ease ?? 'inout'))) formedInPlay(uuid);
-		} else if (type === 'setlookpreset') {
-			// tpenv-v1: LOCAL per peer (the setlook rule): a play layer over the authored look, gone when Play ends
-			runPlayLook(String(data.look ?? '').trim(), data.blend);
-		} else if (type === 'setlook') {
-			// which document: the wired camera's, or the scene's when nothing is wired
-			const target = typeof data.camera === 'string' && data.camera ? data.camera : 'scene';
-			// LOCAL per peer, exactly like setcamera above and for the same reason: the
-			// trigger is already replicated, so every peer flips its own override and the
-			// views converge without a message. It writes the OVERRIDE, never the authored
-			// document, so nothing here can leak into what the next edit broadcasts.
-			if (postRef?.setLookOverride) postRef.setLookOverride(target, data.on !== false);
-			// ...and unless told otherwise, LOOK THROUGH that camera, because a camera look
-			// composes only while its camera is the active one. Without this the node is a
-			// no-op for the thing its name promises, which is exactly how it was reported.
-			const activate = data.activate !== false && target !== 'scene';
-			if (activate) lookThroughCamera(target);
-			else if (target !== 'scene' && !lookSilentToasted) {
-				// the remaining silent case, explained ONCE: a look set on a camera nobody is
-				// looking through changes nothing on screen
-				let active = null;
-				try {
-					active = previewRef ? get(previewRef.cameraPreview)?.uuid ?? null : null;
-				} catch {}
-				if (active !== target) {
-					lookSilentToasted = true;
-					showToast(
-						'Set Look changed a camera look, but nothing is looking through that camera. Turn on "look through it too", or use a Set Active Camera node.'
-					);
-				}
-			}
-		} else {
-			const name = String(data.name ?? '');
-			if (!name) continue;
-			const op = data.op ?? 'set';
-			// 102b-hud: `text` keeps the wired (or typed) words; every other op is a number
-			const wiredValue = op === 'text' && edgesInto(edges, node.id).some((/** @type {any} */ e) => e.targetHandle === 'value');
-			const v = op === 'text' ? String((wiredValue ? data.value : data.text) ?? '').slice(0, 200) : num(data.value ?? 0);
-			// 21-G4: SCOPE. Absent (and anything unrecognised) is 'shared' — the game
-			// singleton this node has always written, byte-identical. 'player' writes MY
-			// OWN peervars row and nobody else's, which is the whole ownership rule.
-			//
-			// Worth stating because it COMPOSES rather than special-cases: every peer runs
-			// this node from the same replicated stamp, so a SHARED trigger into a
-			// scope:'player' Set Variable increments EVERYBODY's own row ("everyone scores
-			// when the boss dies"), while a LOCAL one — a perPlayer On Click, whose stamp
-			// never left this machine — increments only mine. The trigger decides WHO acts,
-			// the scope decides WHOSE row.
-			writeGameVar(name, op, v, data.scope, 'var:' + node.id + ':' + stamp, stamp);
 		}
 	}
 	for (const id of [...gameActed.keys()])
@@ -5684,6 +5565,8 @@ export function poseStageDebug() {
 
 /** NODE-01: the locals applyAnimation hands a definition's `tick`, reused @type {import('./nodes/registry.js').TickLocals} */
 const tickLocals = { object: null, base: null, data: null, time: 0, ctx: null };
+/** NODE-01: the locals an action loop hands a definition's `act.run`, reused @type {import('./nodes/registry.js').ActLocals} */
+const actLocals = { data: null, stamp: 0, time: 0, ctx: null };
 /** NODE-01: the core types with a keyed runtime (sound, particle), palette order */
 const PAIR_TICKS = corePairTicks();
 
@@ -7313,6 +7196,46 @@ const RT = {
 	tweenStamps,
 	updateParticles,
 	updateSounds,
+	// NODE-01: what the Game family's `act` reaches
+	aimedHere,
+	blendLatticeTo,
+	formOffsets,
+	formedInPlay,
+	localStamps,
+	lookThroughCamera,
+	normalizeLattice,
+	resetGame,
+	runGameFeelAction,
+	runGameFeelFx,
+	runPlayLook,
+	runVibrate,
+	sandboxedWrite,
+	sendToPage,
+	setGameState,
+	showToast,
+	storeValue,
+	withVariants,
+	writeGameVar,
+	/** the debugger's sandboxed game overlay (48 D1), null when none */
+	get sharedOverlay() {
+		return sharedOverlay;
+	},
+	get levelsRef() {
+		return levelsRef;
+	},
+	get postRef() {
+		return postRef;
+	},
+	get previewRef() {
+		return previewRef;
+	},
+	/** Set Look's "nothing looks through that camera" toast, once per session */
+	get lookSilentToasted() {
+		return lookSilentToasted;
+	},
+	set lookSilentToasted(v) {
+		lookSilentToasted = v;
+	},
 	OVER_WINDOW,
 	SEQUENCE_STEPS,
 	bodyDistance,

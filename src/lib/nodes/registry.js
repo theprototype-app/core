@@ -47,6 +47,16 @@
  */
 
 /**
+ * NODE-01: the locals of an ACTION node's fire (a fresh trigger stamp), handed to its `act.run`: the node's
+ * resolved data (wired inputs already in), the stamp it fires on, the flow clock and the tick context.
+ * `gate` says which runtime loop takes the stamp edge: `seen` = the game shell's (updateGameNodes: actionSeenAt,
+ * so a fresh node never adopts an old stamp), `historic` = a HUD loop's own acted map + the history epoch.
+ * The gate, its acted map and the loop order stay in the runtime; `run` is only what the node does.
+ * @typedef {{ data: any, stamp: number, time: number, ctx: any }} ActLocals
+ * @typedef {{ gate: 'seen' | 'historic', run: (node: any, x: ActLocals, rt: import('../flowRuntime.js').FlowRuntimeHelpers) => void }} NodeAct
+ */
+
+/**
  * `out` = the type of the node's unnamed output (`effect` = it drives an Object Selector, the old
  * fallback, now said out loud); `in` = typed named inputs (`_default` = an unnamed target handle);
  * `outHandles` = named outputs whose type is not the node's.
@@ -70,7 +80,7 @@
  * (ai/nodeTypeMatch.js), with whitespace, `_` and `-` already removed from the agent's word: so an alias
  * is written flattened, and it may not be a real type's name (the type would always win).
  * @typedef {{ stamp: boolean, run: (pairs: { node: any, uuid: string, trigger?: number | null }[], time: number, rt: import('../flowRuntime.js').FlowRuntimeHelpers) => void }} NodePairTick
- * @typedef {NodeSpec & { sockets: NodeSockets, card: string, eval?: NodeEval | null, tick?: NodeTick, tickPairs?: NodePairTick, trigger?: any, referenceJs?: true, v?: number, upgrade?: Record<number, (node: any) => any>, aliases?: string[], flags?: NodeFlag[] }} NodeDef
+ * @typedef {NodeSpec & { sockets: NodeSockets, card: string, eval?: NodeEval | null, tick?: NodeTick, tickPairs?: NodePairTick, act?: NodeAct, trigger?: any, referenceJs?: true, v?: number, upgrade?: Record<number, (node: any) => any>, aliases?: string[], flags?: NodeFlag[] }} NodeDef
  * @typedef {{ group: string, nodes: NodeDef[] }} NodeFamily
  */
 
@@ -89,7 +99,7 @@ export const NODE_FLAGS = /** @type {const} */ (['constraintEffect', 'poseFree',
 /** @typedef {(typeof NODE_FLAGS)[number]} NodeFlag */
 
 /** the keys of a definition that are NOT its palette spec */
-export const HALVES = ['sockets', 'card', 'eval', 'tick', 'tickPairs', 'trigger', 'referenceJs', 'v', 'aliases', 'flags'];
+export const HALVES = ['sockets', 'card', 'eval', 'tick', 'tickPairs', 'act', 'trigger', 'referenceJs', 'v', 'aliases', 'flags'];
 
 /** the socket types a definition may name */
 export const SOCKET_TYPES = [
@@ -267,6 +277,8 @@ export function registryErrors(families) {
 				errors.push(`${where}: tickPairs needs run (a function) and stamp (a boolean)`);
 			if (def.tick && def.tickPairs) errors.push(`${where}: tick and tickPairs are two runtimes for one node; pick one`);
 			if ((def.tick || def.tickPairs) && def.sockets?.out !== 'effect') errors.push(`${where}: only an effect output has a tick`);
+			if (def.act !== undefined && (typeof def.act?.run !== 'function' || (def.act.gate !== 'seen' && def.act.gate !== 'historic')))
+				errors.push(`${where}: act needs run (a function) and gate ('seen' or 'historic')`);
 			if (def.aliases !== undefined && !Array.isArray(def.aliases)) errors.push(`${where}: aliases is not an array`);
 			else
 				for (const alias of def.aliases ?? []) {

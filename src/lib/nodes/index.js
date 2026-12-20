@@ -67,6 +67,11 @@ export function nodeTickOf(type) {
 	return registry.defs.get(type)?.tick ?? undefined;
 }
 
+/** NODE-01: a core action type's fire (what it does on a fresh trigger stamp); undefined = not a core action, or its fire still lives in flowRuntime @param {string} type */
+export function nodeActOf(type) {
+	return registry.defs.get(type)?.act ?? undefined;
+}
+
 /** NODE-01: the core types with their own keyed runtime, palette order, each with its `tickPairs` @returns {[string, import('./registry.js').NodePairTick][]} */
 export function corePairTicks() {
 	/** @type {[string, import('./registry.js').NodePairTick][]} */

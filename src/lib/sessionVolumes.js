@@ -438,7 +438,7 @@ export async function answerAssetAsk(from, data) {
 	});
 }
 
-/** when each guest's last sync ask was answered (one a second is plenty) @type {Map<string, number>} */
+/** when each guest's last sync ask was answered (a few a second at most) @type {Map<string, number>} */
 const syncAnswered = new Map();
 
 /**
@@ -454,7 +454,7 @@ async function answerSync(from, data) {
 	const rec = get(sessionProjectRecord);
 	const key = act && rec?.id === act.id ? rec.key : '';
 	const last = syncAnswered.get(from) ?? 0;
-	if (!sent || !act || !key || data?.project !== act.id || !validSyncNonce(data?.nonce) || Date.now() - last < 1000) {
+	if (!sent || !act || !key || data?.project !== act.id || !validSyncNonce(data?.nonce) || Date.now() - last < 400) {
 		sendTo(from, { type: 'volhash', handle: 'sync' });
 		return;
 	}

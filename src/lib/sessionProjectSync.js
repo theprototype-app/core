@@ -27,6 +27,10 @@ import { cleanSyncRecord, cleanSyncFiles, validSyncNonce, syncPlan, syncAskKey, 
 const KEY = 'session:sync:';
 const ANSWER_MS = 15000;
 const SOON_MS = 400;
+/** our asks to one host are at least this far apart (the host's own limit is shorter) */
+const ASK_GAP_MS = 800;
+/** @type {Map<string, number>} */
+const lastAsk = new Map();
 /** the same set of questions is not put up again sooner than this */
 const REASK_MS = 10 * 60 * 1000;
 
@@ -83,11 +87,15 @@ const asks = new Map();
  * @param {SessionVolume} vol @param {string} nonce
  * @returns {Promise<{proof: string, files: Map<string, string>} | null>}
  */
-function askHost(vol, nonce) {
+async function askHost(vol, nonce) {
 	const project = vol.project?.id ?? '';
-	if (!deps || !project || !validSyncNonce(nonce)) return Promise.resolve(null);
+	if (!deps || !project || !validSyncNonce(nonce)) return null;
+	// the host answers one ask a moment per guest: ours keep that distance
+	const wait = (lastAsk.get(vol.peerId) ?? 0) + ASK_GAP_MS - Date.now();
+	if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+	lastAsk.set(vol.peerId, Date.now());
 	asks.get(vol.peerId)?.done(null);
-	if (!deps.send(vol.peerId, { type: 'volresolve', handle: 'sync', project, nonce })) return Promise.resolve(null);
+	if (!deps.send(vol.peerId, { type: 'volresolve', handle: 'sync', project, nonce })) return null;
 	return new Promise((resolve) => {
 		const timer = setTimeout(() => entry.done(null), ANSWER_MS);
 		const entry = {

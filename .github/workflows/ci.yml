@@ -86,6 +86,9 @@ jobs:
       # the subscriber for the session.
       - name: no bare localStorage
         run: node scripts/check-storage.cjs
+      # NET-12: a message for one peer goes through sendToPeer (src/lib/wire/send.js), never a link's own send
+      - name: one send to a peer
+        run: node scripts/check-link-send.cjs
       # 38 R2/R11: colours come from the redesign tokens — a HARD FAIL since R11 (every
       # component was migrated). A colour that is data, not chrome, carries
       # `tokens-ok: <reason>` on its line; scripts/check-tokens.cjs says how.

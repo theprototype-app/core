@@ -38,6 +38,7 @@ import { roleOfPeer, myPeerId, iAmViewer } from './agentChat.js';
 import { importScenePanel } from './scenePanelRun.js'; // 67 S2 (same lazy chunk)
 import { openScenePanels } from './scenePanels.js';
 import { samePeer } from './agentChatCore.js';
+import { sendToPeer } from './wire/send.js';
 
 /**
  * @typedef {{key: string, agent: string, id: string, spec: any, values: Record<string, any>, owner: string,
@@ -75,7 +76,7 @@ function sendTo(peerId, msg) {
 		const id = Object.keys(conns).find((k) => samePeer(k, peerId));
 		const conn = id ? conns[id] : null;
 		if (!conn?.open) return false;
-		conn.send({ type: 'agentpanel', ...msg });
+		sendToPeer(conn, { type: 'agentpanel', ...msg });
 		return true;
 	} catch {
 		return false;

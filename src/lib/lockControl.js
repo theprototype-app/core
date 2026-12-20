@@ -11,6 +11,7 @@ import { isAgentPinned, agentOfLock, unpinAgentLocks, noteRemoteAgents, forgetRe
 import { agentRequested } from './agent/agentMode.js'; // a leaf (safeStorage only)
 import { isAgentPeer } from './inviteStore';
 import { rolesInfo } from './cloudHooks';
+import { sendToPeer } from './wire/send.js';
 
 // Lock visibility + polite takeover: request control of a locked object, the
 // holder gets an Approve/Deny toast; approving releases (new `unlock` message)
@@ -427,7 +428,7 @@ export function gateLockedEdit(from, data, { runtime, replay, heal, conn: via })
 		const conn = via?.open ? via : peer?.connections?.[from];
 		if (conn?.open && now - (rejectAt.get(key) ?? -Infinity) >= LOCK_REJECT_GAP_MS) {
 			rejectAt.set(key, now);
-			conn.send({ type: 'lockreject', uuid, edit: data.type });
+			sendToPeer(conn, { type: 'lockreject', uuid, edit: data.type });
 		}
 		// a flow heal sends the flow documents, so one per peer; an object heal one per peer and object.
 		// Each goes LOCK_HEAL_MS after the last refused edit, and at most once per LOCK_HEAL_GAP_MS.

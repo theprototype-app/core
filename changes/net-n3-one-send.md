@@ -1,0 +1,1 @@
+- Clean-up with no change in the app: every message for one peer now leaves through one send function, with a check that keeps it that way. The wire panel's outbound counts now include replies and handshake lines.

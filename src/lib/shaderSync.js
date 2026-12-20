@@ -24,6 +24,7 @@ import {
 	registerShaderHistory,
 	registerShaderMove
 } from './shaderGraph';
+import { sendToPeer } from './wire/send.js';
 
 /** @param {any} doc @returns {any} */
 function wireDoc(doc) {
@@ -62,7 +63,7 @@ export function sendShaderGraphs(peerId, tries = 0) {
 	/** @type {Record<string, any>} */
 	const graphs = {};
 	for (const [key, doc] of Object.entries(all)) graphs[key] = wireDoc(doc);
-	conn.send({ type: 'shadergraphs', graphs });
+	sendToPeer(conn, { type: 'shadergraphs', graphs });
 }
 
 // ---- inbound --------------------------------------------------------------------

@@ -7,6 +7,7 @@ import { viewportOverrides } from './viewportOverrides';
 // module, so the registerHistoryKind-in-the-body rule is not violated.
 import { registerHistoryKind, recordEntry } from './history';
 import { retryUntilOpen } from './netBackoff.js';
+import { sendToPeer } from './wire/send.js';
 
 // L1 — the SCENE POST-PROCESSING STACK.
 //
@@ -647,7 +648,7 @@ export function sendScenePost(peerId, attempt = 0) {
 		return;
 	}
 	// one message PER DOCUMENT: the scene look and every camera look a joiner needs
-	for (const state of states) conn.send(state);
+	for (const state of states) sendToPeer(conn, state);
 }
 
 // NO per-peer teardown, deliberately. Golden rule 3 asks for cleanup in

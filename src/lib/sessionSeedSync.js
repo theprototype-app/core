@@ -11,13 +11,14 @@
 import { get } from 'svelte/store';
 import { peers } from '../stores/appStore';
 import { sessionSeed, sessionSeedWire, mergeSessionSeed, loadSessionSeed, onSessionSeed } from './sessionSeed.js';
+import { sendToPeer } from './wire/send.js';
 
 /** @param {any} conn */
 function sendTo(conn) {
 	const seed = sessionSeedWire();
 	if (!seed || !conn?.open) return;
 	try {
-		conn.send({ type: 'seed', seed });
+		sendToPeer(conn, { type: 'seed', seed });
 	} catch (error) {
 		console.warn('[seed] send failed:', error);
 	}
@@ -52,7 +53,7 @@ export function applySeed(data, conn) {
 		for (const [id, other] of Object.entries(peer?.connections ?? {})) {
 			if (id === conn?.peer || !(/** @type {any} */ (other)?.open)) continue;
 			try {
-				/** @type {any} */ (other).send({ type: 'seed', seed });
+				sendToPeer(other, { type: 'seed', seed });
 			} catch {
 				/* a link that closed under us: its next snapshot brings the seed */
 			}

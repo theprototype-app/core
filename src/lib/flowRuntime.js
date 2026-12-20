@@ -158,6 +158,7 @@ import { blendSpeedWeights, smoothWeights, clipForSlot } from './tpanim/blendSpe
 import { newTracker, trackPose } from './avatars/locomotion.js'; // 57 M3: a stream-safe speed (a leaf)
 import { setConstraintOverride, setServoCommand, servoStatus, servoOwners } from './rig/constraintHub.js'; // 102 M7 (the solver loads on first use); 65-servo
 import { isManySelector, resolveTargets, selectorKey, selectorCoreNow, loadSelectorCore } from './selectorPick.js'; // 102b-flows (a leaf; the resolver is lazy)
+import { sendToPeer } from './wire/send.js';
 
 // H3: inputRuntime is reached via a PRIMED dynamic import (the moduleSDK
 // pattern) — a static edge would close the TDZ cycle history -> flowRuntime ->
@@ -2223,7 +2224,7 @@ function shareGameVarOp(req) {
 	const conn = me && authority && authority !== me ? peer?.connections?.[authority] : null;
 	if (conn?.open) {
 		try {
-			conn.send({ type: 'gamevarop', ...req });
+			sendToPeer(conn, { type: 'gamevarop', ...req });
 			return;
 		} catch {
 			/* the conn just closed: apply here */

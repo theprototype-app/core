@@ -19,6 +19,7 @@ import { mergeEntries, AGENT_LOG_HANDSHAKE } from './agentLogCore.js';
 import { noteAgentFocus } from './agentPresence.js';
 import { viewFocus } from './agentPresenceCore.js';
 import { privateSceneNow, holdAgentLine, isAgentLineHeld, takeHeldAgentLines } from './privateHold.js';
+import { sendToPeer } from './wire/send.js';
 
 // ---------------------------------------------------------------- A8 the log
 
@@ -125,7 +126,7 @@ export function sendAgentLogTo(conn) {
 	const log = get(agentLog).filter((e) => !isAgentLineHeld(e.id));
 	if (!log.length || !conn) return;
 	try {
-		conn.send({ type: 'agentlog', entries: log.slice(-AGENT_LOG_HANDSHAKE) });
+		sendToPeer(conn, { type: 'agentlog', entries: log.slice(-AGENT_LOG_HANDSHAKE) });
 	} catch {
 		/* the next handshake will carry it */
 	}
@@ -149,7 +150,7 @@ export function requestAgentUndo(entry) {
 	const conn = p?.connections?.[entry.peer];
 	if (!conn?.open) return false;
 	try {
-		conn.send({ type: 'agentundo', id: entry.id });
+		sendToPeer(conn, { type: 'agentundo', id: entry.id });
 		return true;
 	} catch {
 		return false;

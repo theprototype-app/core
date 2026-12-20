@@ -43,6 +43,7 @@ import {
 } from './materialPresetsCore';
 import { proceduralMaps } from './materialPresetMaps';
 import { mapSlotKnownUrl } from './materialMapTextures.js';
+import { sendToPeer } from './wire/send.js';
 
 // PRIMED dynamic import (the materialsHandler/animationPreview pattern): objectActions holds the
 // selection-tint memory, and a static edge from here would put this module (reached from
@@ -497,7 +498,7 @@ function sendTo(peerId, payload) {
 	const peer = get(peers);
 	const conn = peer?.connections?.[peerId];
 	if (!conn?.open) return null;
-	conn.send(payload);
+	sendToPeer(conn, payload);
 	return conn;
 }
 
@@ -548,7 +549,7 @@ export async function answerMaterialPresetRequest(data, peerId) {
 		const conn = get(peers)?.connections?.[peerId];
 		if (!conn?.open) return;
 		await pace(conn);
-		conn.send({ type: 'matpresetpart', ref, i, n: parts.length, data: parts[i] });
+		sendToPeer(conn, { type: 'matpresetpart', ref, i, n: parts.length, data: parts[i] });
 	}
 }
 

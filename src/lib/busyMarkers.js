@@ -13,6 +13,7 @@ import { isAgentPinned, remoteAgentOf } from './agentLocks.js';
 import { isAgentSession, isAgentPeer } from './inviteStore';
 import { together3On } from './ai/together3.js';
 import { announce } from './a11y/announce.js';
+import { sendToPeer } from './wire/send.js';
 import {
 	createBusyTable,
 	markBusy,
@@ -88,7 +89,7 @@ function sendSoon() {
 export function sendBusyTo(conn) {
 	if (!together3On() || !table.mine.size) return;
 	try {
-		conn.send(busyMessage());
+		sendToPeer(conn, busyMessage());
 	} catch {}
 }
 

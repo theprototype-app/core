@@ -10,6 +10,7 @@ import {
 	peerClocks,
 	MIN_SAMPLES
 } from './sessionClock';
+import { sendToPeer } from './wire/send.js';
 
 /**
  * 25-E — THE WIRE HALF OF THE SESSION CLOCK (the round trip moved here from musicClock,
@@ -52,7 +53,7 @@ export function sendClockPing(peerId) {
 	/** @type {any} */
 	const peer = get(peers);
 	setClockSelf(peer?.peer?.id ?? null);
-	conn.send({ type: 'clockping', t0: Date.now() });
+	sendToPeer(conn, { type: 'clockping', t0: Date.now() });
 	return true;
 }
 
@@ -71,7 +72,7 @@ export function answerClockPing(data, arrivedOn) {
 	const peer = get(peers);
 	const conn = connFor(data.sender) ?? (arrivedOn && arrivedOn.open ? arrivedOn : null);
 	if (!conn) return;
-	conn.send({
+	sendToPeer(conn, {
 		type: 'clockpong',
 		t0: data.t0,
 		t1,

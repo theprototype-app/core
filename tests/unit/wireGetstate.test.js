@@ -49,7 +49,7 @@ describe('the getstate feature', () => {
 
 	test('the sender: one ask in place of exactly the requests the burst sends, in the same order', () => {
 		const burst = body('requestFullState');
-		const sent = [...burst.matchAll(/conn\.send\(\{type: '([a-z]+)'/g)].map((m) => m[1]);
+		const sent = [...burst.matchAll(/sendToPeer\(conn, \{type: '([a-z]+)'/g)].map((m) => m[1]);
 		expect(sent).toEqual(['getobjects', 'getstate', ...STATE_PULLS]);
 		expect(burst).toContain("if (peerHas(conn.peer, 'getstate') && myFeatures().includes('getstate')) {");
 	});
@@ -66,7 +66,7 @@ describe('the getstate feature', () => {
 		const applier = body('getstate');
 		expect(applier).toContain('for (const type of STATE_PULLS)');
 		expect(applier).toContain('dispatch(item);');
-		expect(applier).not.toMatch(/conn\.send|APPLY\[|APPLY\./);
+		expect(applier).not.toMatch(/conn\.send|sendToPeer|APPLY\[|APPLY\./);
 	});
 
 	test('the shape: an ask id like getnodes, nothing else read', () => {

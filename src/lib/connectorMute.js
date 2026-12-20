@@ -9,6 +9,7 @@ import { writable, get } from 'svelte/store';
 import { peers } from '../stores/appStore.js';
 import { sessionHost } from './connectionState';
 import { rolesInfo } from './cloudHooks';
+import { sendToPeer } from './wire/send.js';
 
 /** the people whose connector lines are hidden (lower-case peer ids) */
 export const mutedConnectors = writable(/** @type {string[]} */ ([]));
@@ -69,7 +70,7 @@ export function sendConnectorMutesTo(conn) {
 	if (get(sessionHost) !== null) return;
 	for (const to of get(mutedConnectors)) {
 		try {
-			conn.send({ type: 'connectormute', to, mute: true });
+			sendToPeer(conn, { type: 'connectormute', to, mute: true });
 		} catch {}
 	}
 }

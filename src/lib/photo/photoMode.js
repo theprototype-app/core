@@ -26,6 +26,7 @@ import { isPhoneDevice } from '$lib/qualityGovernor.js';
 import { photoOpen, photoPrefs } from './photoOpen.js';
 import { cinematicState } from '$lib/cinematic/cinematicStore.js';
 import { photoPlace, photoPlan, photoFileName, isQuestUa, isPng, validPhotoRequest, validPhotoResult, personName } from './photoCore.js';
+import { sendToPeer } from '../wire/send.js';
 
 /**
  * @typedef {{
@@ -196,7 +197,7 @@ function sendTo(peerId, msg) {
 	const p = get(peers);
 	const conn = p?.connections?.[peerId];
 	if (!conn?.open) return false;
-	p.sendTo ? p.sendTo(peerId, conn, msg) : conn.send(msg);
+	p.sendTo ? p.sendTo(peerId, conn, msg) : sendToPeer(conn, msg);
 	return true;
 }
 

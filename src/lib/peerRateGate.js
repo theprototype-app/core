@@ -8,6 +8,7 @@ import { showToast } from '../stores/appStore';
 import { sessionHost, snapshotAskedOf } from './connectionState';
 import { canModerate, peerLabel, removePeer } from './peerModeration';
 import { wireSet } from './wire/registry.js';
+import { sendToPeer } from './wire/send.js';
 
 const KEY = 'connect:rateLimits';
 const NOTICE_MS = 30000;
@@ -127,7 +128,7 @@ export function admitRate(conn, type, msg) {
 		const what = over === 'chat' ? 'chat messages' : 'edits';
 		showToast(`${peerLabel(peerId)} is sending too many ${what}, so some were ignored.`, canModerate() ? [{ label: 'Remove', action: () => removePeer(peerId) }] : undefined);
 		try {
-			conn.send({ type: 'ratelimited', kind: over });
+			sendToPeer(conn, { type: 'ratelimited', kind: over });
 		} catch {
 			/* a link going down has nothing to say it on */
 		}

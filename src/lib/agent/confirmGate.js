@@ -31,6 +31,7 @@ import { levelAnswer } from '$lib/ai/trustLevel.js';
 import { trustToastChoice, trustNote, answeredToast } from '$lib/ai/trustToast.js';
 import { ownerPictureAsk } from '$lib/ai/referenceAsk.js'; // 110: the owner's half of a reference image's picture question
 import { together3On, TOGETHER3_WORDS } from '$lib/ai/together3.js'; // owner Q6a: an invited agent's Chat question
+import { sendToPeer } from '../wire/send.js';
 
 /** 107b G1: how long a guest's first call waits for the host's tab to answer by itself (a host-side "This session").
  * The wait ends the moment the answer lands, so only a host with no grant (a person must answer) costs the whole of it;
@@ -83,7 +84,7 @@ function sendTo(peerId, msg) {
 	const conn = peer?.connections?.[peerId];
 	if (!conn || !conn.open) return false;
 	try {
-		conn.send(msg);
+		sendToPeer(conn, msg);
 		return true;
 	} catch {
 		return false;

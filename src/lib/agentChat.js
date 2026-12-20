@@ -32,6 +32,7 @@ import { chatList, readChat, saveChat, registerChatOpener } from './chat/tpchatS
 import { createChatRelay, acceptRelayed, acceptRefusal, hostsSession } from './agentChatRelay.js';
 import { isAgentPeer, isAgentSession } from './inviteStore.js';
 import { connectorMutedPeer } from './connectorMute.js';
+import { sendToPeer } from './wire/send.js';
 
 /** every chat + every agent's status this peer knows @type {import('svelte/store').Writable<ReturnType<typeof emptyState>>} */
 export const agentChatState = writable(emptyState());
@@ -274,7 +275,7 @@ export function sendAgentChatBacklogTo(conn) {
 	const backlog = backlogOf(get(agentChatState));
 	if (!backlog.length || !conn) return;
 	try {
-		conn.send({ type: 'agentchat', backlog });
+		sendToPeer(conn, { type: 'agentchat', backlog });
 	} catch {
 		/* the next handshake will carry it */
 	}
@@ -428,14 +429,14 @@ export function forwardAgentChat(fromPeer, data) {
 	const r = chatRelay.forward(fromPeer, data);
 	if (!r.ok) {
 		try {
-			if (r.notice) openConn(fromPeer)?.send(r.notice);
+			if (r.notice) sendToPeer(openConn(fromPeer), r.notice);
 		} catch {
 			/* the link is closing: nothing to tell */
 		}
 		return false;
 	}
 	try {
-		openConn(r.to)?.send(r.msg);
+		sendToPeer(openConn(r.to), r.msg);
 		return true;
 	} catch {
 		return false;

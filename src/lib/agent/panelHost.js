@@ -8,6 +8,7 @@ import { agentInbox } from './agentInbox.js';
 import { peers, userdata } from '../../stores/appStore.js';
 import { sessionHost } from '$lib/connectionState';
 import { rolesInfo } from '$lib/cloudHooks';
+import { sendToPeer } from '../wire/send.js';
 
 /** @returns {any} */
 const link = () => get(peers);
@@ -27,7 +28,7 @@ function sendTo(peerId, msg) {
 		const id = Object.keys(conns).find((k) => k.toLowerCase() === String(peerId).toLowerCase());
 		const conn = id ? conns[id] : null;
 		if (!conn?.open) return false;
-		conn.send(msg);
+		sendToPeer(conn, msg);
 		return true;
 	} catch {
 		return false;
@@ -76,7 +77,7 @@ export function panelsPeerOpened(peerId, conn) {
 	if (!host) return; // no panel opened yet, no tool declared: nothing to hand over
 	host.peerOpened(peerId, (msg) => {
 		try {
-			conn.send(msg);
+			sendToPeer(conn, msg);
 		} catch {}
 	});
 }

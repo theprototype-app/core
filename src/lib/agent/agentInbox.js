@@ -16,6 +16,7 @@ import { isAgentPeer } from '../inviteStore.js';
 import { together3On } from '../ai/together3.js';
 import { inviterChatState, inviterChatAnswer } from './confirmGate.js';
 import { markTaskTarget, taskReplied } from '../busyMarkers.js'; // plan 90 A1/A10
+import { sendToPeer } from '../wire/send.js';
 
 const chatStores = import.meta.glob('../chat/tpchatStore.js');
 
@@ -113,7 +114,7 @@ export function agentInbox() {
 			const conn = key ? conns[key] : null;
 			if (!conn || !conn.open) return false;
 			try {
-				conn.send(msg);
+				sendToPeer(conn, msg);
 				return true;
 			} catch {
 				return false;
@@ -125,8 +126,7 @@ export function agentInbox() {
 			// any listed agent, linked or not: the inbox picks the path (its own link first, the host path kept a moment)
 			if (!hostReachableAgents().includes(to)) return false;
 			try {
-				hostConn().send({ ...msg, relayTo: to });
-				return true;
+				return sendToPeer(hostConn(), { ...msg, relayTo: to });
 			} catch {
 				return false;
 			}

@@ -54,7 +54,7 @@ node scripts/check-ratchet.cjs # svelte-check: no NEW errors over the baseline
    skill. A red suite is run against the base before you blame the change or the test. A two-peer red is
    signalling until proven otherwise.
 5. The small checks CI runs: `npm run check:wording`, `check:emoji`, `check:zindex`, `check:tokens`,
-   `check:render-seam`, `check:loaders`, `check:storage`, `check:e2e`, `check:e2e-exit`, `check:e2e-catalog`,
+   `check:render-seam`, `check:loaders`, `check:storage`, `check:link-send`, `check:e2e`, `check:e2e-exit`, `check:e2e-catalog`,
    `check:claude-size`.
 6. VR: verify the maths and state headlessly and say plainly what still needs a check on a headset.
 7. Add a changelog fragment in `changes/` (one file per change, house wording).

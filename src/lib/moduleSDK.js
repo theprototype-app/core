@@ -25,6 +25,7 @@ import { disposeRegistrations, track } from './sdk/lifecycle.js';
 import { moduleScopeOf } from './sdk/moduleScope.js';
 import { registerPerfContext } from './perf/perfMarks.js';
 import { retryUntilOpen } from './netBackoff.js';
+import { sendToPeer } from './wire/send.js';
 export {
 	moduleNodeGroups,
 	modulePrimitiveGroups,
@@ -263,7 +264,7 @@ export function sendModuleStates(peerId, attempt = 0) {
 		retryUntilOpen(attempt, 20, 500, (n) => sendModuleStates(peerId, n));
 		return;
 	}
-	conn.send({ type: 'modulestate', states: states });
+	sendToPeer(conn, { type: 'modulestate', states: states });
 }
 
 /** @param {Record<string, any>} states */

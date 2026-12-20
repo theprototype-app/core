@@ -48,6 +48,7 @@ import {
 	keyOf,
 	TPCHAT_EXT
 } from './tpchatCore.js';
+import { sendToPeer } from '../wire/send.js';
 
 /** @type {import('svelte/store').Writable<Record<string, any>>} id -> chat (pictures as keys) */
 export const chats = writable({});
@@ -310,7 +311,7 @@ export function sendTpchats(peerId, tries = 0) {
 	const all = Object.values(get(chats));
 	const refs = get(chatRefs);
 	if (!all.length && !refs.list.length) return; // nothing to say: the handshake stays quiet
-	conn.send({ type: 'tpchats', chats: all.map((d) => wireDoc(d, true)), refs });
+	sendToPeer(conn, { type: 'tpchats', chats: all.map((d) => wireDoc(d, true)), refs });
 }
 
 // ---- C8: Keep in Explorer → References -----------------------------------------------------------

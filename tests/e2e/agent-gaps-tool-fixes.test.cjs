@@ -4,7 +4,11 @@
 //   2  update_objects naming no object (or an unknown one) is an error at the top, not a silent ok
 //   3  a light takes the scene's shadow word ("soft") and a rectarea light turns with lookAt
 //   4  set_material pattern on a coloured object turns the base colour white (else the pattern draws near black)
-//   5  the pickup recipe's HUD step runs as sent (it names create_hud)
+//   5  the pickup recipe's HUD step runs as sent (it names create_hud); its steps need no set_physics sensor
+//   6  terrain: flatten pads at one world height (a number, or "first"); a bowl rim rises above its floor
+//   7  create_objects groups[].snap "floor": the group stands as one, raised parts keep their height
+//   8  a group made away from its parts turns (lookAt) about their bottom-centre, not round world 0
+//   9  create_flow_nodes on a library node answers its params, values and inputs
 // Run: e2e-slot --dev <tree> 6310 -- node tests/e2e/agent-gaps-tool-fixes.test.cjs
 const h = require('./helpers.cjs');
 
@@ -79,6 +83,58 @@ h.run(async () => {
 		h.check(!!step, '5. the recipe names create_hud: ' + short(recipe.steps?.map((s) => s.call)));
 		const hud = step ? await ask(step.call, step.args) : null;
 		h.check(!!hud && !hud.error, '5. the step runs as sent: ' + short(hud));
+		h.check(!(recipe.steps ?? []).some((s) => s.call === 'set_physics'), '5. the pickup recipe needs no set_physics step: ' + short(recipe.steps?.map((s) => s.call)));
+
+		console.log('\n=== 6. terrain: one pad height, a rising bowl rim ===');
+		const ter = await ask('terrain', { size: 40, height: 6, seed: 7, position: [80, 2, 0] });
+		const T = ter.created?.[0]?.uuid;
+		h.check(!!T, '6. premise: a terrain: ' + short(ter));
+		const at = [[-12, 0], [-4, 3], [5, -2], [12, 4]];
+		const first = await ask('terrain', { uuid: T, ops: at.map((p, i) => ({ op: 'flatten', at: p, radius: 2, ...(i ? { level: 'first' } : {}) })) });
+		const fy = (first.updated?.[0]?.pads ?? []).map((p) => p.y);
+		h.check(fy.length === 4 && fy.every((y) => Math.abs(y - fy[0]) < 0.02), '6. level "first": every pad at the first one\'s height: ' + short(fy));
+		const num = await ask('terrain', { uuid: T, ops: at.map((p) => ({ op: 'flatten', at: p, radius: 2, level: 9.5 })) });
+		h.check((num.updated?.[0]?.pads ?? []).length === 4 && num.updated[0].pads.every((p) => Math.abs(p.y - 9.5) < 0.02), '6. level 9.5: ' + short(num.updated?.[0]?.pads));
+		const bowl = await ask('terrain', { size: 24, height: 0, edges: 'bowl', position: [80, 0, 60] });
+		const Bw = bowl.created?.[0]?.uuid;
+		const rim = await ask('terrain', { uuid: Bw, rim: 6 });
+		h.check(rim.updated?.[0]?.ok === true, '6. a bowl takes rim 6: ' + short(rim));
+		await h.eventually(
+			() => onHost((g, u) => { const o = g.getObjectByProperty('uuid', u); if (!o?.geometry) return null; o.geometry.computeBoundingBox(); return [o.geometry.boundingBox.min.y, o.geometry.boundingBox.max.y]; }, Bw),
+			(v) => !!v && Math.abs(v[0]) < 0.05 && Math.abs(v[1] - 6) < 0.05,
+			'6. the bowl rim stands 6 m above its floor on the host',
+			20000
+		);
+		const neg = await ask('terrain', { uuid: Bw, rim: -2 });
+		h.check(/rim rises/.test(neg.error ?? ''), '6. a negative bowl rim is refused: ' + short(neg));
+
+		console.log('\n=== 7. a group stands on the floor as one ===');
+		const gate = await ask('create_objects', {
+			objects: [
+				{ kind: 'primitive', primitive: 'Box', name: 'gtPillar', position: [-40, 3, 0] },
+				{ kind: 'primitive', primitive: 'Box', name: 'gtBanner', position: [-40, 4.2, 0] }
+			],
+			groups: [{ name: 'gtGate', members: ['gtPillar', 'gtBanner'], snap: 'floor' }]
+		});
+		h.check(!gate.error && !!gate.ids?.gtGate, '7. the call: ' + short(gate));
+		const ys = () => onHost((g, ids) => ids.map((u) => { const o = g.getObjectByProperty('uuid', u); if (!o) return null; o.updateMatrixWorld(true); return o.getWorldPosition(o.position.clone()).y; }), [gate.ids?.gtPillar, gate.ids?.gtBanner]);
+		await h.eventually(ys, (v) => !!v && v[0] != null && v[0] < 2.9 && Math.abs(v[1] - v[0] - 1.2) < 0.02, '7. it came down, the banner still 1.2 m above the pillar', 20000);
+
+		console.log('\n=== 8. a group turns about its parts ===');
+		const far = await ask('create_objects', {
+			objects: [{ kind: 'primitive', primitive: 'Box', name: 'fDeck', position: [5, 0.5, -40] }, { kind: 'primitive', primitive: 'Box', name: 'fChief', position: [5, 1.5, -40] }],
+			groups: [{ name: 'fShip', members: ['fDeck', 'fChief'] }]
+		});
+		const centre = () => onHost((g, u) => { const o = g.getObjectByProperty('uuid', u); if (!o) return null; o.updateMatrixWorld(true); const b = new o.position.constructor(); const box = { min: [1e9, 1e9, 1e9], max: [-1e9, -1e9, -1e9] }; o.traverse((m) => { if (!m.isMesh) return; m.getWorldPosition(b); const a = b.toArray(); for (let i = 0; i < 3; i++) { box.min[i] = Math.min(box.min[i], a[i]); box.max[i] = Math.max(box.max[i], a[i]); } }); return [(box.min[0] + box.max[0]) / 2, (box.min[2] + box.max[2]) / 2]; }, far.ids?.fShip);
+		await h.eventually(centre, (c) => !!c && Math.abs(c[0] - 5) < 0.05 && Math.abs(c[1] + 40) < 0.05, '8. premise: the parts stand at (5, -40)', 20000);
+		const look2 = await ask('update_objects', { updates: [{ uuid: 'fShip', lookAt: [30, 0, -40] }] });
+		h.check(!look2.error && look2.updated?.[0]?.ok === true, '8. the turn: ' + short(look2));
+		await h.eventually(centre, (c) => !!c && Math.abs(c[0] - 5) < 0.05 && Math.abs(c[1] + 40) < 0.05, '8. the parts stayed where they stood (no swing round world 0)', 20000);
+
+		console.log('\n=== 9. a library node says what it took ===');
+		const lib = await ask('create_flow_nodes', { graph: 'scene', text: 'gtc = std/compare {params: {op: "gte"}, values: {b: 5}}' });
+		const row = lib.created?.[0] ?? {};
+		h.check(/^std\/compare@/.test(row.library ?? '') && row.params?.op === 'gte' && row.values?.b === 5 && Array.isArray(row.inputs) && row.inputs.includes('a'), '9. params, values, inputs: ' + short(row));
 
 		h.check(A.page.__errors.length === 0, "no page errors on the host: " + short(A.page.__errors));
 	} finally {

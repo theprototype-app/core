@@ -147,7 +147,7 @@ const fmt = (n) => (Number.isInteger(n) ? String(n) : String(Math.round(n * 1000
 /**
  * Paint one panel. Returns the pressable rects in canvas px.
  * @param {CanvasRenderingContext2D} g
- * @param {{spec: any, values: Record<string, any>, agentName?: string, machine?: string, live?: boolean, waiting?: string}} panel
+ * @param {{spec: any, values: Record<string, any>, agentName?: string, machine?: string, live?: boolean, waiting?: string, note?: string}} panel
  * @param {{tab?: number, page?: number, hover?: string | null, images?: Record<string, HTMLImageElement | null>, count?: number, index?: number}} [opts]
  * @returns {VRHit[]}
  */

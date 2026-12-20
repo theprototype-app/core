@@ -4,6 +4,7 @@
 // Nodes.svelte component key) and `eval` (evalNodeBody's case; runtime helpers come in as `rt`).
 // A LEAF: nothing here imports the runtime. Adding a node = one entry in this file.
 import * as shared from '../evalShared.js';
+import { isGroupId } from '../../collisionGroups.js'; // a leaf: the collision group ids
 import { CORE_NODE_VERSIONS } from '../nodeVersions.js'; // 2.0: per-node versions (the steps live there, a leaf)
 
 /** @type {import('../registry.js').NodeFamily} */
@@ -83,6 +84,11 @@ export default {
 			sockets: { out: 'effect' },
 			aliases: ['weight'],
 			flags: ['needsPhysics'],
+			// flow wiring wins over userData (incl. re-dynamicizing a 'static' object)
+			body(node, entry) {
+				entry.mass = node.data?.kg ?? 1;
+				delete entry.forceStatic;
+			},
 			card: 'AnimationNode'
 		},
 		{
@@ -93,6 +99,9 @@ export default {
 			sockets: { out: 'effect' },
 			aliases: ['restitution'],
 			flags: ['needsPhysics'],
+			body(node, entry) {
+				entry.restitution = node.data?.value ?? 0.3;
+			},
 			card: 'AnimationNode'
 		},
 		{
@@ -102,6 +111,9 @@ export default {
 			params: [{ key: 'value', kind: 'range', min: 0, max: 1, step: 0.05 }],
 			sockets: { out: 'effect' },
 			flags: ['needsPhysics'],
+			body(node, entry) {
+				entry.friction = node.data?.value ?? 0.5;
+			},
 			card: 'AnimationNode'
 		},
 		// C2 (roadmap #13): constant rotation under physics. Both are consumed
@@ -117,6 +129,11 @@ export default {
 			sockets: { out: 'effect' },
 			aliases: ['torque'],
 			flags: ['needsPhysics'],
+			// C2: constant spin implies dynamic (mass 1) so wiring it ALONE works; an explicit Mass node still wins (??=)
+			body(node, entry) {
+				entry.angvel = { axis: node.data?.axis ?? 'y', speed: node.data?.speed ?? 2 };
+				if (!entry.forceStatic) entry.mass ??= 1;
+			},
 			card: 'AnimationNode'
 		},
 		// CL-C C1: collider shape override (wins over the Inspector pick, the
@@ -137,6 +154,19 @@ export default {
 			sockets: { out: 'effect', in: { source: 'object', scale: 'number' } },
 			// CL-C
 			flags: ['needsPhysics'],
+			// shape / sensor / scale / group WIN over the Inspector pick (flow overrides Inspector, the mass precedent);
+			// shape 'object' hulls the object wired into the `source` handle
+			body(node, entry, { edges, byId }) {
+				entry.collider = node.data?.shape ?? 'box';
+				// 36 X5: the node's group wins too ('inherit' keeps the Inspector's)
+				if (isGroupId(node.data?.group)) entry.group = node.data.group;
+				if (node.data?.scale != null) entry.colliderScale = node.data.scale;
+				if (node.data?.sensor) entry.sensor = true;
+				const sourceEdge = edges.find((/** @type {any} */ e) => e.target === node.id && e.targetHandle === 'source');
+				const sourceNode = sourceEdge ? byId.get(sourceEdge.source) : null;
+				const sourceUuid = sourceNode?.type === 'objectselector' ? sourceNode.data?.selected : null;
+				if (sourceUuid && sourceUuid !== '-None-') entry.colliderSource = sourceUuid;
+			},
 			card: 'ColliderNode'
 		},
 		{
@@ -152,6 +182,11 @@ export default {
 			],
 			sockets: { out: 'effect' },
 			flags: ['needsPhysics'],
+			// C2: drives every revolute joint touching the selected object (the car recipe: select the body, all wheel
+			// motors). Joints stay def-owned.
+			body(node, entry) {
+				entry.motor = { vel: node.data?.vel ?? 3, maxForce: node.data?.maxForce ?? 100, side: node.data?.side ?? 'all' };
+			},
 			card: 'AnimationNode'
 		},
 		// B6: THE single biggest hole in the catalog — nothing in a graph could

@@ -147,6 +147,7 @@ export default {
 			],
 			sockets: { out: 'event' },
 			aliases: ['beat', 'metronome', 'clock', 'tempo', 'bar', 'beatpulse'],
+			schedule: { beat: 'grid' }, // NODE-01 part D: a derived stamp off the shared transport grid (beatSourceMoment)
 			card: 'AnimationNode',
 			// a SCHEDULED node: its moment is the newest grid beat (flowRuntime beatSourceMoment)
 			eval(node, { ctx, time, d }, rt) {
@@ -164,6 +165,7 @@ export default {
 			],
 			sockets: { out: 'event' },
 			aliases: ['euclidean', 'bjorklund', 'rhythm', 'pattern', 'drumpattern'],
+			schedule: { beat: 'euclid' }, // NODE-01 part D: a derived stamp off the shared transport grid (beatSourceMoment)
 			card: 'AnimationNode',
 			eval(node, { ctx, time, d }, rt) {
 				return rt.pulseAt(rt.scheduledFireAt(node, null, ctx), time, rt.num(d.pulse ?? 0.05));

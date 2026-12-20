@@ -18,7 +18,7 @@ import { objectsGroup, isLocked, sceneRevision, globalScene, noteVisibility } fr
 import { peers, showToast, showInfoToast, dismissToastById} from '../stores/appStore';
 import { animationTypes, findNodeSpec } from './nodeCatalog';
 import { num, bool } from './nodes/coerce.js'; // NODE-13: the built-ins' value rules, one copy
-import { nodeEvalOf, nodeTickOf, nodeFireOf, nodeHudStateOf, nodeTriggerOf, nodeDriveOf, corePairTicks, coreTypesFlagged, coreTriggerTypes, coreDriveTypes } from './nodes/index.js'; // 2.0 N1: evalNodeBody dispatches through the definitions
+import { nodeEvalOf, nodeTickOf, nodeFireOf, nodeHudStateOf, nodeTriggerOf, nodeDriveOf, corePairTicks, coreTypesFlagged, coreTriggerTypes, coreDriveTypes, nodeScheduleOf, coreScheduledTypes } from './nodes/index.js'; // 2.0 N1: evalNodeBody dispatches through the definitions
 // 21-E7.6: hudKinds is a leaf (it reads only moduleHudKinds, itself svelte/store-only)
 import { isIndexValuedKind } from './hudKinds';
 import { moduleEffects, moduleFrameTasks } from './moduleSDK';
@@ -2781,12 +2781,14 @@ function updateCharNodes(time, ctx) {
 // toggle's PARITY, a Once's FIRST stamp) and take the counter precedent instead:
 // maintained in applyNodeTrigger, which every peer runs from the same stamp.
 
-/** node types whose output stamp is DERIVED rather than logged @type {string[]} */
-const SCHEDULED_TYPES = ['delay', 'sequence', 'onbeat', 'euclid'];
-/** sound-nodes-a: scheduled nodes whose moment comes off the shared transport grid, not a trigger */
-const BEAT_SOURCE_TYPES = ['onbeat', 'euclid'];
-/** Sequence's fixed output handles, in order @type {string[]} */
-const SEQUENCE_STEPS = ['step1', 'step2', 'step3', 'step4'];
+/** node types whose output stamp is DERIVED rather than logged (NODE-01 part D: `schedule` on the definition) @type {string[]} */
+const SCHEDULED_TYPES = coreScheduledTypes();
+/** sound-nodes-a: scheduled nodes whose moment comes off the shared transport grid, not a trigger (`schedule.beat`) */
+const BEAT_SOURCE_TYPES = coreScheduledTypes(true);
+/** the one unnamed output handle of a scheduled node without step handles */
+const ONE_HANDLE = [null];
+/** a scheduled node's output handles: its own steps (Sequence), else the one unnamed output @param {string} type */
+const scheduleHandles = (type) => nodeScheduleOf(type)?.steps ?? ONE_HANDLE;
 
 /**
  * The effective stamp behind one edge's SOURCE: a derived fire time for a
@@ -2853,21 +2855,8 @@ function scheduledMoment(node, handle, ctx, seen) {
 	if (BEAT_SOURCE_TYPES.includes(node.type)) return beatSourceMoment(node, logicNow(), 0);
 	const inT = handleStamp(node, 'trigger', ctx, seen);
 	if (inT === null) return null;
-	const d = node.data ?? {};
-	if (node.type === 'delay') {
-		// a cancel AT or AFTER the trigger drops the pending pulse; one BEFORE it is
-		// history, so cancel-then-trigger still fires - which is what a cooldown wants
-		const cancelT = handleStamp(node, 'cancel', ctx, seen);
-		if (cancelT !== null && cancelT >= inT) return null;
-		return inT + Math.max(0, num(d.seconds ?? 1));
-	}
-	// Sequence: CUMULATIVE offsets, so each field reads as "wait this long before
-	// this step" and step1's default 0 fires it immediately
-	const step = SEQUENCE_STEPS.indexOf(String(handle ?? SEQUENCE_STEPS[0]));
-	if (step < 0) return null;
-	let at = inT;
-	for (let i = 0; i <= step; i++) at += Math.max(0, num(d['delay' + (i + 1)] ?? 0));
-	return at;
+	// NODE-01 part D: the moment off the trigger's stamp lives on the definition (`schedule.at`, families/logic.js)
+	return nodeScheduleOf(node.type)?.at?.(node, handle, inT, ctx, seen, RT) ?? null;
 }
 
 /** The 0/1 window of an event moment - the onclick pulse formula, over a stamp
@@ -2916,7 +2905,7 @@ function beatSourceMoment(node, nowT, ahead) {
 	const beat = beatAtWall(state, nowWall);
 	if (beat === null) return null;
 	const d = node.data ?? {};
-	const euclidean = node.type === 'euclid';
+	const euclidean = nodeScheduleOf(node.type)?.beat === 'euclid'; // NODE-01 part D: Euclid's hits, else On Beat's grid
 	const b = ahead > 0
 		? euclidean ? nextEuclidBeat(beat, euclidSpec(d)) : nextGridBeat(beat, onBeatGrid(d))
 		: euclidean ? lastEuclidBeat(beat, euclidSpec(d)) : lastGridBeat(beat, onBeatGrid(d));
@@ -3020,7 +3009,7 @@ function updateDerivedPulses(ctx, fired = scheduledFired) {
 	for (const node of nodes) {
 		const scheduled = SCHEDULED_TYPES.includes(node.type);
 		if (!scheduled && node.type !== 'once') continue;
-		const handles = node.type === 'sequence' ? SEQUENCE_STEPS : [null];
+		const handles = scheduleHandles(node.type);
 		for (const handle of handles) {
 			const key = node.id + '|' + (handle ?? '');
 			const at = scheduled ? scheduledFireAt(node, handle, ctx) : onceMoment(node, ctx);
@@ -5612,66 +5601,6 @@ function applyAnimation(object, base, anim, time, ctx) {
 		tick(anim, tickLocals, RT);
 		return;
 	}
-	if (anim.type === 'lookat') {
-		// face a target object (uuid) or point ([x,y,z]) — 134
-		let target = null;
-		if (Array.isArray(data.target)) target = new THREE.Vector3(data.target[0], data.target[1], data.target[2]);
-		else if (typeof data.target === 'string') {
-			const other = sceneObjects?.getObjectByProperty('uuid', data.target);
-			if (other) target = other.getWorldPosition(new THREE.Vector3());
-		}
-		if (target) object.lookAt(target);
-	} else if (anim.type === 'setcolor') {
-		// drive the material color from a color input, LOCAL per peer (no spam) — 134
-		if (object.material?.color && typeof data.color === 'string') object.material.color.set(data.color);
-	} else if (anim.type === 'visibility') {
-		object.visible = !!data.on; // boolean input shows/hides, base-managed
-	} else if (anim.type === 'constraintweight' || anim.type === 'constrainttarget') {
-		// 102 M7: a LOCAL override of one constraint (rig/constraintRuntime), refreshed every frame
-		// while the node runs and lapsing 250 ms after it stops; no message (the graph replicates)
-		const list = object.userData?.constraints;
-		if (Array.isArray(list) && list.length) {
-			const pick = String(data.constraint ?? '1').trim();
-			const n = Number(pick);
-			const c = Number.isInteger(n) && n >= 1 ? list[n - 1] : list.find((/** @type {any} */ x) => x?.id === pick);
-			if (c && typeof c.id === 'string') {
-				if (anim.type === 'constraintweight') {
-					const w = Number(data.weight);
-					if (Number.isFinite(w)) setConstraintOverride(object.uuid, c.id, { weight: w });
-				} else if (typeof data.target === 'string' && data.target) setConstraintOverride(object.uuid, c.id, { target: { uuid: data.target } });
-			}
-		}
-	} else if (anim.type === 'walkonlegs') {
-		// 65: the object's walk (its first `walk` constraint) on / off, pace and stepping mode, LOCAL per peer and refreshed
-		// every frame like the two above (off = weight 0: the legs rest); no message (the graph replicates)
-		const list = object.userData?.constraints;
-		const c = Array.isArray(list) ? list.find((/** @type {any} */ x) => x?.kind === 'walk') : null;
-		if (c && typeof c.id === 'string') {
-			const pace = Number(data.pace);
-			setConstraintOverride(object.uuid, c.id, {
-				weight: data.on === false || data.on === 0 ? 0 : 1,
-				walk: { ...(Number.isFinite(pace) && pace > 0 ? { pace } : {}), ...(data.mode === 'distance' || data.mode === 'clock' ? { mode: data.mode } : {}) }
-			});
-		}
-	} else if (anim.type === 'setuniform') {
-		// SH7: drive a shader-graph uniform from a behaviour graph. LOCAL per peer, exactly
-		// like setcolor above: the VALUE arrives through the flow graph, which is already
-		// deterministic and replicated, so this needs no message of its own. Writing a
-		// uniform also needs no recompile — that is what the live uniform record is for.
-		const name = typeof data.uniform === 'string' ? data.uniform.trim() : '';
-		if (name && shaderRef?.shaderUniform) {
-			// 102b-papercuts: a vecN slot now takes a vector or a colour too (uniformWrite.js)
-			// 105-slot-shaders: `slot` (index, id or name) = that material slot's shader; empty = every slot of
-			// the object that has the uniform (a single-material object: its one shader, as before)
-			const slot = typeof data.slot === 'string' ? data.slot.trim() : data.slot;
-			if (slot !== undefined && slot !== null && slot !== '' && shaderRef.slotIdFor) {
-				const id = shaderRef.slotIdFor(object, slot);
-				if (id) writeUniformSlot(shaderRef.shaderUniform(object.uuid, name, id), data);
-			} else if (shaderRef.shaderUniformsOf) {
-				for (const record of shaderRef.shaderUniformsOf(object.uuid, name)) writeUniformSlot(record, data);
-			} else writeUniformSlot(shaderRef.shaderUniform(object.uuid, name), data);
-		}
-	}
 }
 
 // --- 37 (R8): Camera Rig — a camera OBJECT follows / looks at a target ------------------------
@@ -6011,7 +5940,7 @@ function nextViewMoment() {
 	let best = null;
 	for (const node of nodes) {
 		if (!SCHEDULED_TYPES.includes(node.type)) continue;
-		for (const handle of node.type === 'sequence' ? SEQUENCE_STEPS : [null]) {
+		for (const handle of scheduleHandles(node.type)) {
 			const at = scheduledMoment(node, handle, vctx, new Set([node.id]));
 			if (at !== null && at > viewTime + 1e-6 && (!best || at < best.at)) best = { at, nodeId: node.id };
 		}
@@ -6055,7 +5984,7 @@ function scheduledBreakpointHit(from, to) {
 		if (!node) continue;
 		/** @type {[any, string|null][]} */
 		const sources = [];
-		if (SCHEDULED_TYPES.includes(node.type)) for (const handle of node.type === 'sequence' ? SEQUENCE_STEPS : [null]) sources.push([node, handle]);
+		if (SCHEDULED_TYPES.includes(node.type)) for (const handle of scheduleHandles(node.type)) sources.push([node, handle]);
 		for (const edge of edgesInto(edges, bp)) {
 			const source = nodeById(nodes, edge.source);
 			if (source && SCHEDULED_TYPES.includes(source.type)) sources.push([source, edge.sourceHandle ?? null]);
@@ -6295,7 +6224,7 @@ function runTick(now) {
 	 * gate inside applyAnimation would have left restoreBase re-asserting the base every
 	 * frame, which is the same bug with one more step.
 	 *
-	 * R3a GENERALIZED it from `node.type === 'visibility'` to ANY effect node: the param
+	 * R3a GENERALIZED it from the Visibility node to ANY effect node: the param
 	 * is opt-in per node and only the recipe ever stamped it, so every existing graph is
 	 * byte-identical — and a MODULE effect that hides an object (the collectible module)
 	 * gets the restore-loop hand-back for free instead of reimplementing it wrong.
@@ -6960,6 +6889,14 @@ const RT = {
 	get synced() {
 		return synced;
 	},
+	// NODE-01 part D: what the Logic family's effect `tick`s reach
+	lookAtScratch: new THREE.Vector3(),
+	setConstraintOverride,
+	writeUniformSlot,
+	/** the shader module (lazy, null until it lands): Set Shader Uniform writes through it */
+	get shaderRef() {
+		return shaderRef;
+	},
 	// NODE-01: what the Effects family's `tick` / `tickPairs` reach
 	applyHighlight,
 	applyLightCycle,
@@ -7035,7 +6972,6 @@ const RT = {
 		lookSilentToasted = v;
 	},
 	OVER_WINDOW,
-	SEQUENCE_STEPS,
 	bodyDistance,
 	bool,
 	charControl,

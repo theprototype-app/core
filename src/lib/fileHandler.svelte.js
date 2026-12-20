@@ -491,9 +491,12 @@ export async function fileSaveOrSay(format, run) {
 		return true;
 	} catch (/** @type {any} */ error) {
 		console.warn('[save] ' + format + ' file not saved', error);
+		// a fixed set of reasons: the raw error (store names, paths) stays in the console, since toasts reach the AI's logs
 		const why = error?.timedOut
 			? "the browser's storage did not answer in time (the device may be busy)"
-			: String(error?.message || error || 'an error').slice(0, 160);
+			: error?.name === 'QuotaExceededError'
+				? "the browser's storage is full"
+				: 'something went wrong (the console has the details)';
 		showToast(
 			(format === 'tp' ? 'Project' : 'Scene') + ' not saved: ' + why + '. Nothing was downloaded.',
 			[{ label: 'Try again', action: () => void save(format) }],

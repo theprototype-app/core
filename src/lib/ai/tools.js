@@ -2,7 +2,7 @@ import { parentTarget } from './parentTarget.js';
 import { setObjectTags } from '../objectTags.js'; // 102b-flows
 import { get } from 'svelte/store';
 import { nodeOfRef, resolveArgRefs } from './objectRef.js';
-import { refProblem } from './objectRefScene.js';
+import { refProblem, objectByRef } from './objectRefScene.js';
 import { nameKey } from '../../../tools/agent/src/callRepair.js'; // AGEN-06: one reading of a nearly-right tool name
 import { agentByOf } from '../agentLocks.js'; // 113-consent row 6
 import { scenePhysicsState_ } from '../scenePhysics'; // 102b-arrange: layer names for list_scene
@@ -1683,7 +1683,9 @@ async function dispatchCases(name, args, opts, rawName, physics) {
 			// 57 M12: one clip on a model's named parts, assigned + played through the replicated,
 			// undoable clip path (lazy: the clip tools load only when asked)
 			const { animateParts } = await import('$lib/tpanim/animateParts.js');
-			if (args?.object && lockedByPeer(String(args.object))) return { error: 'that object is being edited by another peer' };
+			// gaps-play-3: an exact name is the same object as its uuid for the lock (animateParts takes either)
+			if (args?.object && (lockedByPeer(String(args.object)) || lockedByPeer(String(objectByRef(String(args.object))?.uuid ?? ''))))
+				return { error: 'that object is being edited by another peer' };
 			// 111 deform: `keys` with form / deform are the OBJECT's own keys (the Animation panel's clip,
 			// where lattice channels live); a parts clip (.tpanim through the mixer) has no channel for them
 			if (Array.isArray(args?.keys)) {

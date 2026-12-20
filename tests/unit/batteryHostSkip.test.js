@@ -241,13 +241,16 @@ describe('host skip: the committed list (tests/e2e/battery-host-skip.json)', () 
 	});
 	// mac-built-app: the proposal's 13 minus the five that need a built app or a release build (the built-app pass,
 	// scripts/ci/mac-desk/built.sh, runs them on the Mac now) and the two cinematic suites (mac-cinematic-metal)
-	it('darwin holds the 6 host-only suites, each once; the five fixed and the five built-app suites are not on it', () => {
+	// the split trial's Mac-host reds (green on the PC GPU desk, red on a Mac): a split run pins them to the pc host
+	const MAC_HOST = ['burger-windows', 'connect-more-hide', 'invite-link-live', 'keyboard-walk', 'lock-settings-d', 'mesh-commit-crossed', 'modal-reopen', 'node-library', 'panel-shortcuts', 'play-interact', 'play-link-spawn', 'play-stats', 'vr-passthrough', 'vr-settings-36'];
+	it('darwin holds the 6 host-only suites and the 14 split-trial Mac reds, each once; the five fixed and the five built-app suites are not on it', () => {
 		const names = list.darwin.map((/** @type {{suite: string}} */ e) => e.suite);
-		expect(names.length).toBe(6);
-		expect(new Set(names).size).toBe(6);
+		expect(names.length).toBe(20);
+		expect(new Set(names).size).toBe(20);
 		expect([...names].sort()).toEqual(
-			['perf-governor', 'water-migration', 'MOD:dungeon-realms', 'MOD:football', 'MOD:fx-car-blocks', 'MOD:untangle'].sort()
+			['perf-governor', 'water-migration', 'MOD:dungeon-realms', 'MOD:football', 'MOD:fx-car-blocks', 'MOD:untangle', ...MAC_HOST].sort()
 		);
+		for (const e of list.darwin) expect(e.why.length).toBeGreaterThan(40);
 		for (const built of ['behaviours-on-demand', 'export-zip', 'timeline-export', 'late-joiner-compat', 'sprite2d-compat']) expect(names).not.toContain(built);
 		for (const fixed of ['explorer-multiselect', 'place-drag-extras', 'sidebar-tabs', 'cinematic-fx', 'cinematic-water']) expect(names).not.toContain(fixed);
 	});
@@ -265,7 +268,7 @@ describe('host skip: the committed list (tests/e2e/battery-host-skip.json)', () 
 		for (const h of ['A', 'B']) expect(pickSuites(battery, [], (/** @type {string[]|undefined} */ s) => half(battery, h, 2, s), { list, platform: 'linux' }).names).toEqual(half(battery, h, 2).filter((/** @type {string} */ n) => !SAFARI.includes(n) && !BUILT.includes(n)));
 		// and the default read (no injected list) finds the same file
 		expect(pickSuites(battery, [], null, { platform: 'linux' }).names).toEqual(before);
-		expect(pickSuites(battery, [], null, { platform: 'darwin' }).skipped.length).toBe(6);
+		expect(pickSuites(battery, [], null, { platform: 'darwin' }).skipped.length).toBe(20);
 	});
 	// 2.0 gate repair: the PC desk (a Linux under Windows) has no GPU slot of its own; these were red in every battery there
 	it('wsl: the Direct3D-only desk leaves out the Cinematic view suites, the Vulkan frame diff and three own-GPU suites, nothing else', () => {

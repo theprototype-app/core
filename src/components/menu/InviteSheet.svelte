@@ -1,4 +1,5 @@
 <script>
+	import { editorFilesNote } from '$lib/sceneRefTrust';
 	// 55 A4 — THE INVITE SHEET (Connect ▸ Invite; 78 PL36 folded the robot "Request AI" into it). ONE
 	// mechanism, two tabs: *Person* (first, the default) and *AI agent* mint the same signed, host-verified invite (inviteCore/inviteStore). The
 	// host picks the role (View preselected for people, Edit for agents — hidden in the OSS
@@ -178,7 +179,7 @@
 						bind:value={role}
 					/>
 				</div>
-				{#if role === 'edit'}<p class="inv-note" id="invite-editor-note">Editors can use any file the scene can reference.</p>{/if}
+				{#if role === 'edit'}<p class="inv-note" id="invite-editor-note">{$editorFilesNote}</p>{/if}
 			{/if}
 			<div class="inv-row">
 				<span class="inv-label" id="invite-expiry-label">Expires</span>

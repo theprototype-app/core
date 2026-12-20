@@ -21,7 +21,7 @@ import { sessionHost } from './connectionState';
 import { explorerFolders, explorerItems, createFolder, addItemFromBytes, itemBlob, itemByHash, registerLandingFolder } from './explorer';
 import { setShareScope, shareScope } from './shareScope';
 import { sessionProjectRecord, setSessionProjectRecord, activeSessionProject, clearOpenedRecords } from './sessionProjectState';
-import { projectRoot, projectHashSet, projectNameForScene, projectName, shouldAskMakeProject, markAsked, resumesProject, fallbackShareScope, sweepPlan, vouchedHashes, createCopyQuestions, copyQuestionText } from './sessionProjectCore.js';
+import { projectRoot, projectHashSet, projectNameForScene, projectName, shouldAskMakeProject, markAsked, resumesProject, fallbackShareScope, sweepPlan, vouchedHashes, createCopyQuestions, copyQuestionText, mergeBefore } from './sessionProjectCore.js';
 import { currentLevel, levelItems } from './levels';
 import { sceneAssets } from './sceneAssets';
 import { REJOIN_WINDOW_MS } from './rejoin';
@@ -85,7 +85,7 @@ function linkedNow() {
 
 /** The scene's files the host vouches for without a question: the scene's own file and the files from before
  * the guests came, or the whole scene while nobody is linked (every edit is the host's own then). */
-function hostVouched() {
+export function hostVouched() {
 	// the scene's files when this room's first guest arrived, kept with the session record (a reload keeps them)
 	return vouchedHashes({ room: myRoom(), linked: linkedNow(), before: get(sessionProjectRecord)?.before, scene: sceneHashesNow(), sceneFile: sceneFileHashes() });
 }
@@ -250,6 +250,23 @@ function notNow() {
 	setSessionProjectRecord(markAsked(get(sessionProjectRecord), myRoom()));
 }
 
+/** told the moment the "before the guests" list is taken for a room (sessionVolumes adds the files the scene
+ * names in free text, read at that same moment) @type {((room: string) => void) | null} */
+let beforeCaptured = null;
+/** @param {(room: string) => void} fn */
+export function onBeforeCaptured(fn) {
+	beforeCaptured = fn;
+}
+
+/** More files of the scene from before this room's guests (the same list, never a new one: only while the
+ * list for `room` is the current one). @param {string} room @param {Iterable<string>} hashes */
+export function extendBefore(room, hashes) {
+	const rec = get(sessionProjectRecord);
+	if (!room || rec?.before?.room !== room) return;
+	const merged = mergeBefore(rec.before.hashes, hashes);
+	if (merged.length !== rec.before.hashes.length) setSessionProjectRecord({ ...rec, before: { room, hashes: merged } });
+}
+
 /**
  * A guest's link opened while we host (sessionVolumes.volumePeerOpened). `guestsBefore` = guests we already
  * had a volume for. @param {string} peerId @param {number} guestsBefore
@@ -260,8 +277,14 @@ export function sessionGuestJoined(peerId, guestsBefore) {
 	endTimer = null;
 	const room = myRoom();
 	// the scene as the host left it before this room's first guest: what Make project and the sweep copy quietly
-	if (!guestsBefore && room && get(sessionProjectRecord)?.before?.room !== room)
+	if (!guestsBefore && room && get(sessionProjectRecord)?.before?.room !== room) {
 		setSessionProjectRecord({ ...(get(sessionProjectRecord) ?? {}), before: { room, hashes: [...sceneHashesNow()] } });
+		try {
+			beforeCaptured?.(room);
+		} catch (e) {
+			console.warn('session project', e);
+		}
+	}
 	const rec = get(sessionProjectRecord);
 	// a reload inside the rejoin window (same room), or the next day: Connect's remembered project, mounted
 	// again, no question (unless the host picked "Work in: Library")

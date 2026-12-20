@@ -44,11 +44,13 @@ import { activeSessionProject, activeProjectId } from './sessionProjectState';
 import { cleanVolumeProject, awayLabel, projectRoot, projectName, inProjectFolder, projectVolumeName, freeRootName, neverShared, returnsAs, validSyncNonce, cleanSyncFiles, projectFolderName, readsAsBackups, SYNC_HOST_BACKUP_FOLDER } from './sessionProjectCore.js';
 import { initProjectSync, handleSyncAnswer, signSyncAnswer, syncSoon, bindCopy, boundCopyFolder } from './sessionProjectSync';
 export { projectSyncDebug, answerSyncQuestion, answerSyncWaiting, spendSyncAllowance, syncNow } from './sessionProjectSync';
-import { sceneHashesNow, sessionGuestJoined } from './sessionProject';
+import { sceneHashesNow, sessionGuestJoined, hostVouched, onBeforeCaptured, extendBefore } from './sessionProject';
+import { sceneRefs, sceneRefsStrict } from './sceneRefTrust';
+import { createCopyQuestions } from './sessionProjectCore.js';
 // session projects P1: the runtime rides this lazy chunk (Connect's Work in and the suites reach it here)
 export { makeSessionProject, useRememberedProject, workInLibrary, sessionProjectDebug, deactivateSessionProject } from './sessionProject';
 export { setSessionProjectRecord } from './sessionProjectState';
-import { answerAssetRequest, answerAssetThumbRequest, pullVolumeBytes, cancelPull, volumePullRunning, stopSendingTo, recheckSends, takeStoppedByHost, setPushScope } from './assetShare';
+import { answerAssetRequest, answerAssetThumbRequest, pullVolumeBytes, cancelPull, volumePullRunning, stopSendingTo, recheckSends, takeStoppedByHost, setPushScope, sendAsset } from './assetShare';
 import { showChoice } from './confirmDialog';
 import {
 	normalizeShareScope,
@@ -57,6 +59,9 @@ import {
 	assetAnswerable,
 	fileSharedFor,
 	recordShared,
+	sceneRefTrusted,
+	sceneRefQuestionText,
+	refusedAsUnvouched,
 	ownOffer,
 	isOwnCurrentScene,
 	projectScenesTravel,
@@ -133,6 +138,24 @@ function sceneHashes() {
 	return sceneHashesNow();
 }
 
+/** "My files in a scene: Only ones I added or shared": the files the person said Send for, this page's life
+ * @type {Set<string>} */
+const allowedRefs = new Set();
+
+/** Does a file the open scene names count as the scene's (sceneRefTrusted)? @param {string} hash */
+function refTrusted(hash) {
+	const strict = sceneRefsStrict();
+	return sceneRefTrusted({ strict, hash, allowed: allowedRefs, vouched: strict ? hostVouched() : allowedRefs });
+}
+
+/** the scene's files a listing or an answer may count (all of them unless the strict setting is on) */
+function trustedSceneHashes() {
+	const all = sceneHashes();
+	if (!sceneRefsStrict()) return all;
+	const vouched = hostVouched();
+	return new Set([...all].filter((h) => allowedRefs.has(h) || vouched.has(h)));
+}
+
 /** The working project as guests see it: its id and its root folder's CURRENT name (a rename shows live). */
 function activeProjectNow() {
 	const act = get(activeSessionProject);
@@ -163,7 +186,7 @@ export function currentProjection() {
 		scope,
 		folders: get(explorerFolders),
 		items: get(explorerItems),
-		sceneHashes: scope === 'library' || scope === 'thisProject' ? [] : sceneHashes(),
+		sceneHashes: scope === 'library' || scope === 'thisProject' ? [] : trustedSceneHashes(),
 		projectHashes: scope === 'project' ? projectHashes() : [],
 		projectId: scope === 'thisProject' ? activeProjectId() : ''
 	});
@@ -288,7 +311,7 @@ function watch() {
 	if (watching) return;
 	watching = true;
 	// projectManifest: a file's index row (what makes it shared) can go; currentLevel: going private
-	for (const store of [explorerItems, explorerFolders, currentLevel, sceneAssets, shareScope, rolesInfo, peerScenes, projectManifest, sceneFilesScope, activeSessionProject])
+	for (const store of [explorerItems, explorerFolders, currentLevel, sceneAssets, shareScope, rolesInfo, peerScenes, projectManifest, sceneFilesScope, activeSessionProject, sceneRefs])
 		/** @type {any} */ (store).subscribe(() => {
 			// a send already running must obey the new sharing at once, not at its next slice or listing:
 			// every send, a volume guest's or any peer's asked file
@@ -383,6 +406,9 @@ function assetFacts(from, hash, wordsAge = SCENE_WORDS_MS) {
 			handShared: fileSharedFor(held, hash, true)
 		};
 	}
+	// the scene names it; "My files in a scene: Only ones I added or shared" counts it only when we vouch for it
+	const named = !elsewhere && (sceneHashes().has(hash) || (Date.now() - sceneWords.at < wordsAge && sceneWords.words.has(hash)));
+	const trusted = named && refTrusted(hash);
 	return {
 		shared: fileSharedFor(get(explorerItems), hash, elsewhere),
 		inScope:
@@ -391,9 +417,71 @@ function assetFacts(from, hash, wordsAge = SCENE_WORDS_MS) {
 			// (isOwnCurrentScene: the histories are the session's union, so only OUR scene file of that name counts)
 			(projectScenesTravel(get(shareScope), amPrivate()) && isOwnCurrentScene(doc, hash, itemsByHash(hash), isScenePrivateHere)),
 		sceneOpen: !amPrivate(),
-		inScene: !elsewhere && (sceneHashes().has(hash) || (Date.now() - sceneWords.at < wordsAge && sceneWords.words.has(hash)))
+		inScene: trusted,
+		refHeld: named && !trusted
 	};
 }
+
+/** the "Send it to people in this session?" questions: one open at a time, each file asked once
+ * @type {{q: ReturnType<typeof createCopyQuestions>, waiting: Set<string>, later: any}} */
+const refAsk = { q: createCopyQuestions(), waiting: new Set(), later: null };
+const REF_ASK_MAX = 20;
+
+/** A peer asked for a file the scene names and we do not vouch for. @param {string} hash */
+function askSceneRef(hash) {
+	if (refAsk.q.covered(hash) || refAsk.waiting.size >= 200) return;
+	refAsk.waiting.add(hash);
+	openRefQuestion();
+}
+
+function openRefQuestion() {
+	const q = refAsk.q;
+	for (const h of [...refAsk.waiting]) if (q.covered(h) || !itemByHash(h)) refAsk.waiting.delete(h);
+	if (!refAsk.waiting.size) return;
+	const again = () => {
+		if (!refAsk.later) refAsk.later = setTimeout(() => ((refAsk.later = null), openRefQuestion()), q.wait() + 50);
+	};
+	const open = q.offer([...refAsk.waiting].slice(0, REF_ASK_MAX));
+	if (!open) return again();
+	for (const h of open.hashes) refAsk.waiting.delete(h);
+	const names = open.hashes.map((h) => String(/** @type {any} */ (itemByHash(h))?.name ?? 'a file'));
+	const settle = (/** @type {boolean} */ yes) => {
+		const list = q.settle(open.id, yes);
+		if (!list) return; // answered already, or too late (a button left in the notification history)
+		if (refAsk.waiting.size) again();
+		for (const h of list) {
+			allowedRefs.add(h);
+			note('scene ref allowed ' + h.slice(0, 12));
+			// the person's own Send: the file goes to the people who can see the scene, like any file they add
+			void sendAsset(h).catch(() => {});
+		}
+		if (list.length && sentTo.size) scheduleRepublish();
+	};
+	note('scene ref question ' + open.hashes.map((h) => h.slice(0, 12)).join(' '));
+	showToast(
+		sceneRefQuestionText(names),
+		[
+			{ label: 'Send', action: () => settle(true) },
+			{ label: 'Keep private', action: () => settle(false) }
+		],
+		{ keep: true }
+	);
+}
+
+// the scene reader is loaded ahead while the strict setting is on, so the read below is not behind a download
+sceneRefs.subscribe((v) => {
+	if (v === 'mine' && typeof window !== 'undefined') void import('./sessions').catch(() => {});
+});
+
+// the files the scene names in free text (a note, a name) when this room's first guest came: read at that
+// moment, so the strict setting knows them as the host's own too
+onBeforeCaptured((room) => {
+	if (!sceneRefsStrict()) return;
+	sceneWords.at = 0;
+	void readSceneWords()
+		.then((words) => extendBefore(room, [...words].filter((h) => !!itemByHash(h))))
+		.catch(() => {});
+});
 
 // "This project": a pushed scene file reaches a peer only when that peer's ask for it would be answered
 setPushScope((peerId, hash) => assetAnswerable(assetFacts(peerId, hash)));
@@ -422,12 +510,19 @@ export async function answerAssetAsk(from, data) {
 	if (!assetAnswerable(facts) && facts.sceneOpen) {
 		try {
 			const words = await readSceneWords();
-			facts = { ...assetFacts(from, hash), inScene: words.has(hash) };
+			const named = words.has(hash);
+			const trusted = named && refTrusted(hash);
+			facts = { ...assetFacts(from, hash), inScene: trusted, refHeld: named && !trusted };
 		} catch (e) {
 			console.warn('asset request', e);
 		}
 	}
-	if (!assetAnswerable(facts)) return refuse();
+	if (!assetAnswerable(facts)) {
+		// held back only because nobody here vouches for the scene's reference: the person is asked (the
+		// peer hears the same plain "no" as for any file)
+		if (refusedAsUnvouched(facts)) askSceneRef(hash);
+		return refuse();
+	}
 	if (data?.thumb) return answerAssetThumbRequest(from, data);
 	return answerAssetRequest(from, { hash }, {
 		allow: () => {

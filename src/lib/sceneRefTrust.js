@@ -1,0 +1,47 @@
+// "My files in a scene:" (this device's own setting). The open scene's files travel to the people in the
+// session because the scene uses them. An Editor can make the scene use any file whose content hash they can
+// name, so under
+//   'any'  (the DEFAULT and the behaviour before) a file of ours the scene names is answered, whoever wrote
+//          the reference;
+//   'mine' (Only ones I added or shared) a file counts as the scene's only when this device vouches for it:
+//          it was in the scene before the guests came, we shared it, or the person said Send when asked.
+// Meant for hosting people you do not know (a class, a public session). Never set by a peer or by the AI.
+import { writable, derived, get } from 'svelte/store';
+import { safeStorage } from './safeStorage';
+
+/** @typedef {'any' | 'mine'} SceneRefs */
+export const SCENE_REFS_KEY = 'session:sceneRefs';
+
+/** @param {any} v @returns {SceneRefs} */
+export const normalizeSceneRefs = (v) => (v === 'mine' ? 'mine' : 'any');
+
+/** @returns {SceneRefs} */
+function saved() {
+	try {
+		return normalizeSceneRefs(safeStorage.getItem(SCENE_REFS_KEY));
+	} catch {
+		return 'any';
+	}
+}
+
+/** @type {import('svelte/store').Writable<SceneRefs>} */
+export const sceneRefs = writable(typeof localStorage !== 'undefined' ? saved() : 'any');
+
+/** @param {any} v */
+export function setSceneRefs(v) {
+	const next = normalizeSceneRefs(v);
+	sceneRefs.set(next);
+	try {
+		if (next === 'mine') safeStorage.setItem(SCENE_REFS_KEY, next);
+		else safeStorage.removeItem(SCENE_REFS_KEY);
+	} catch {}
+}
+
+/** does a file of ours count as the scene's only when we vouch for it? */
+export const sceneRefsStrict = () => get(sceneRefs) === 'mine';
+
+/** What the Editor role covers for files, said where the role is given. @param {SceneRefs} v */
+export const editorFilesText = (v) =>
+	v === 'mine' ? 'Editors can use the files you added or shared. You are asked about any other.' : 'Editors can use any file the scene can reference.';
+
+export const editorFilesNote = derived(sceneRefs, editorFilesText);

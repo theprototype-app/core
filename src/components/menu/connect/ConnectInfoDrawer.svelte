@@ -1,4 +1,5 @@
 <script>
+	import { editorFilesNote } from '$lib/sceneRefTrust';
 	import { notOnServer } from '$lib/lazyParts'; // 2.0 EDIT-07: the server build holds no import() of a first-open part (its stylesheet would load at boot)
 	import Lazy from '../../shared/Lazy.svelte';
 	import { minimalScroll } from '$lib/ui/minimalScroll.js';
@@ -297,7 +298,7 @@
 							<div class="cxd-live-actions">
 								{#if $rolesInfo}
 									<button class="cxd-approve" onclick={() => approveRequest(a, null)} title="Approve as viewer">View only</button>
-									<button class="cxd-approve cxd-approve-edit" onclick={() => approveRequest(a, 'editor')} title="Approve with edit access. Editors can use any file the scene can reference.">Editor access</button>
+									<button class="cxd-approve cxd-approve-edit" onclick={() => approveRequest(a, 'editor')} title={'Approve with edit access. ' + $editorFilesNote}>Editor access</button>
 								{:else}
 									<button class="cxd-approve" onclick={() => approveRequest(a, null)}>Approve</button>
 								{/if}

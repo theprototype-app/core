@@ -216,6 +216,20 @@ export function cleanBefore(v) {
 	return { room: v.room, hashes };
 }
 
+/** The "before the guests" list with more of the scene's files from that same moment: no doubles, capped.
+ * @param {string[]} have @param {Iterable<string>} more @returns {string[]} */
+export function mergeBefore(have, more) {
+	const out = [...(have ?? [])];
+	const seen = new Set(out);
+	for (const h of more ?? []) {
+		if (out.length >= BEFORE_GUESTS_MAX) break;
+		if (typeof h !== 'string' || !h || h.length > 128 || seen.has(h)) continue;
+		seen.add(h);
+		out.push(h);
+	}
+	return out;
+}
+
 /**
  * The scene files the host vouches for without a question. While this room has had no guest and nobody is linked,
  * every edit was the host's: the whole scene. Once a guest came (`before` for this room, kept across a reload):

@@ -557,3 +557,16 @@ describe('session projects P2: the wire rows', () => {
 		expect(WIRE.volhash({ handle: 'vabc', hash: 'h', part: true })).toBe(false);
 	});
 });
+
+import { mergeBefore, BEFORE_GUESTS_MAX as CAP } from '../../src/lib/sessionProjectCore.js';
+describe('before the guests: more of the scene from the same moment', () => {
+	it('adds what is new, keeps order, drops doubles and junk', () => {
+		expect(mergeBefore(['a', 'b'], ['b', 'c', '', 7, null, 'x'.repeat(129), 'c', 'd'])).toEqual(['a', 'b', 'c', 'd']);
+		expect(mergeBefore(['a'], [])).toEqual(['a']);
+		expect(mergeBefore(undefined, ['a'])).toEqual(['a']);
+	});
+	it('never grows past the cap', () => {
+		const have = Array.from({ length: CAP - 1 }, (_, i) => 'h' + i);
+		expect(mergeBefore(have, ['n1', 'n2', 'n3'])).toHaveLength(CAP);
+	});
+});

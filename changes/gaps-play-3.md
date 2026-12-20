@@ -4,3 +4,5 @@
 - **A door that opens as you walk up**: animate_parts takes start "near" (with a radius) or "click": the clip is set to play once, and the model gets the On Enter Area or On Click and Play Animation nodes that start it.
 - **The AI's test walk goes to things**: a playtest walk point may be an object; the walk stops a metre short of it. The report also lists the Checkpoint pads reached and the dialogue lines that showed.
 - **A failed save to file says so**: when the browser's storage does not answer (a busy device), Save scene or project as file now says the file was not saved and why, with Try again, instead of an unexpected error and no download.
+- **Animated parts stay right when the scene is shared mid-move**: a part animated by a clip (a door's lid, a lever) is saved and shared in its resting pose even while the clip plays, and a part that a peer sends again keeps playing its clip instead of freezing half way.
+- **The AI's test walk is seen by the game**: a playtest walk now moves the camera Play looks through, so Checkpoint pads, talking characters and area triggers notice the walker.

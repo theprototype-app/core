@@ -388,6 +388,9 @@ async function playtest(args) {
 		playMode.requestPlay({ flat: true });
 		for (let i = 0; i < 20 && get(isLocked) !== true; i++) await sleep(50);
 	}
+	// gaps-play-4: Play looks through its OWN camera (the player's), which can arrive a moment after Play began: every
+	// step moves the camera Play reads NOW, or the pads, the talk and every area check would see a walker standing still
+	const walkerNow = () => /** @type {any} */ (get(globalCamera)) ?? camera;
 	/** @type {any[]} */
 	const log = [];
 	// gaps-play-3: what the walk reached that is not a flow node: Checkpoint pads (this player's respawn point
@@ -413,21 +416,24 @@ async function playtest(args) {
 			if (s.walk) {
 				for (const p of s.walk) {
 					const to = [p[0], p[1] + EYE, p[2]];
-					const start = camera.position.toArray();
+					let walker = walkerNow();
+					const start = walker.position.toArray();
 					const dist = Math.hypot(to[0] - start[0], to[1] - start[1], to[2] - start[2]);
 					const steps = Math.max(1, Math.ceil(dist / s.speed / 0.1));
 					for (let i = 1; i <= steps; i++) {
 						const t = i / steps;
-						camera.position.set(start[0] + (to[0] - start[0]) * t, start[1] + (to[1] - start[1]) * t, start[2] + (to[2] - start[2]) * t);
-						camera.updateMatrixWorld?.();
+						walker = walkerNow();
+						walker.position.set(start[0] + (to[0] - start[0]) * t, start[1] + (to[1] - start[1]) * t, start[2] + (to[2] - start[2]) * t);
+						walker.updateMatrixWorld?.();
 						await sleep(100);
 					}
 				}
 				const last = s.walk.length - 1;
 				log.push({ did: 'walked to', at: s.walk[last].map((/** @type {number} */ v) => Math.round(v * 100) / 100), ...(s.targets?.[last] ? { near: s.targets[last] } : {}) });
 			} else if (s.look) {
-				camera.lookAt(s.look[0], s.look[1], s.look[2]);
-				camera.updateMatrixWorld?.();
+				const walker = walkerNow();
+				walker.lookAt(s.look[0], s.look[1], s.look[2]);
+				walker.updateMatrixWorld?.();
 				log.push({ did: 'looked at', at: s.look });
 			} else if (s.click || s.grab) {
 				const uuid = s.click ?? s.grab;

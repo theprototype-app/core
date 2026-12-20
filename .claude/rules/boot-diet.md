@@ -8,6 +8,7 @@ paths:
   - "src/lib/panelPrefetch.js"
   - "src/lib/chunkReload.js"
   - "src/lib/faceEditState.js"
+  - "src/lib/editorTools*.js"
   - "src/lib/meshGeoApply.js"
   - "src/lib/meshSoup.js"
   - "src/lib/objectMenu.js"
@@ -39,6 +40,7 @@ What must stay a lazy chunk, what the boot may not import, and how first-use UI 
 - **`AnimationWindow`, `UvEditor`, `ShaderEditor`, `HudEditor`, `TimelineEditor`, `MeshEditPopup`.** They load through the `lazyPanels.js` registry and mount through `LazyDockWindow.svelte`. (suite `dock-on-demand`)
 - **`objectMenu.js` and `vector/vectorBoot.js`.** `objectMenu.js` is the only importer of `vectorBoot.js`: a second importer makes it a chunk of its own. Boot uses `objectMenuLazy.js` and `vector/vectorKeys.js`. (suite `menu-on-demand`)
 - **n8ao, the FBX parser, `FilePreviewWindow`, `flattenActions`, `playGuestGate.js`.** n8ao goes through `postEffects.loadN8ao` (suite `ao-on-demand`); the others are `import()` at the point of use.
+- **`snapEngine`, `terrainSculpt`, `scatterEdit` and `vr/vrGameInput` stay off the play boot.** Boot code reads the tools through `editorToolsHold.js` (each adopts itself; `editorTools.js` boots them in the editor); Scene starts VR game input when the VR controls load. (suite `play-entry`)
 - **Not lazy on purpose:** `exportView` (no await may sit before the view), `playHere.js` (`registerEditorStart`), `GizmoControls` (static through `gizmo/gizmoComponent.js` so the first gizmo press never waits) and the drag-time frame maths.
 
 ## faceEdit split

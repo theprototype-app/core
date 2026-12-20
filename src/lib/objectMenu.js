@@ -18,6 +18,7 @@ import {
 	setStartMark
 } from './objectActions';
 import { requestControl, nameOf } from './lockControl';
+import { busyMenuRows } from './busyMarkers.js'; // plan 90 A9
 import { isVectorObject } from './vector/vectorGate.js'; // 64-vector (a boot leaf)
 // 102-boot-diet-4: the vector rows (VR radial, pen / point keys) ride this chunk: one lazy file for both (the export is at
 // its 900-file ceiling); vector/vectorKeys.js loads them through loadObjectMenu on first vector use
@@ -300,6 +301,7 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 	// 2.0: Release / Keep holding left this menu (deselecting already lets go; the idle 'Still editing?' toast keeps its own two buttons)
 	/** @type {any[]} the act-on-it group: what a right-click is most often for */
 	const primary = [
+		...busyMenuRows(uuid), // plan 90 A9: Cancel / failed: why, Keep block-out, Retry
 		...(locked
 			? [
 					{

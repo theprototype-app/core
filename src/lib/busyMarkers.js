@@ -258,6 +258,32 @@ export function dismissBusy(uuid) {
 	changed();
 }
 
+/** plan 90 A1: the delegator tab's task seams (registered by showTool: Retry is offered only where the task was handed over) */
+let taskHooks = /** @type {{stateOf: (id: string) => any, retry: (id: string) => any} | null} */ (null);
+/** @param {{stateOf: (id: string) => any, retry: (id: string) => any} | null} h */
+export const setTaskHooks = (h) => void (taskHooks = h);
+
+/**
+ * plan 90 A9: the object menu rows for a marked object (none when it has no marker). Working: Cancel. Failed: the
+ * reason (a disabled line), Keep block-out (the object stays, the marker goes), Retry (only on the tab that handed
+ * the task over). Agents never reach these: they are person buttons in the menu.
+ * @param {string} uuid @returns {any[]}
+ */
+export function busyMenuRows(uuid) {
+	if (!together3On() || isAgentSession()) return [];
+	const a = markerFor(uuid);
+	if (!a) return [];
+	const m = a.m;
+	if (!m.failed) return [{ label: BUSY_WORDS.cancel(m.by), icon: 'circle-x', tooltip: BUSY_WORDS.building(m.by, objectName(uuid)), action: () => dismissBusy(uuid) }];
+	const taskId = m.taskId ?? '';
+	const canRetry = !!taskId && taskHooks?.stateOf(taskId) != null;
+	return [
+		{ label: BUSY_WORDS.failed(m.failed), icon: 'circle-alert', disabled: true },
+		{ label: BUSY_WORDS.keep, icon: 'check', action: () => dismissBusy(uuid) },
+		...(canRetry ? [{ label: BUSY_WORDS.retry, icon: 'rotate-ccw', action: () => (dismissBusy(uuid), void taskHooks?.retry(taskId)) }] : [])
+	];
+}
+
 // ---------------------------------------------------------------------------------------------- the AI's call
 
 /** who a marker is from: on an agent's own page, the page's roster name; in a person's tab, the agent's name @param {string} by */

@@ -76,7 +76,7 @@ export const AGENT_TIP_TOOLS = new Set([
 export const TIP_AGENT_GAMES = 'agent-worlds-games';
 /** hudTools + sceneSetupTools + worldTools NAMES minus the reads (a unit test keeps them in step) */
 export const AGENT_GAMES_TIP_TOOLS = new Set([
-	...['create_hud', 'edit_hud', 'hud_panel'],
+	...['create_hud', 'edit_hud', 'hud_panel', 'scene_panel'],
 	...['set_sky', 'set_light', 'place_spawn', 'set_play_camera'],
 	...['place_asset', 'prefab', 'create_particles', 'scatter', 'terrain', 'water', 'place_sound', 'set_music']
 ]);

@@ -2245,8 +2245,9 @@ async function dispatchCases(name, args, opts, rawName, physics) {
 		case 'edit_hud':
 		case 'list_hud':
 		case 'hud_panel':
-			// 85 H1 / H2 + hud panel (hudTools.js)
-			return await hudTool(name, args);
+		case 'scene_panel':
+			// 85 H1 / H2 + hud panel (hudTools.js); 67 S3 scene panels
+			return await hudTool(name, args, String(opts?.by || 'The assistant'));
 
 		case 'set_sky':
 		case 'set_light':

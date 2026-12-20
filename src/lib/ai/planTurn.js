@@ -353,6 +353,20 @@ export async function pressGate(tool, args, opts, run, seen = args) {
 }
 
 /** the words the tool descriptions use */
+/**
+ * 67 S3: an AI's press of a scene panel button would remove n objects (counted by effect, the runner's count). Within
+ * what this caller's own word may still remove: counted, true. Past it: false, nothing counted (the person presses
+ * it themselves). An OK'd plan does not cover a press: its uuids were never shown for one.
+ * @param {string | undefined} owner @param {number} n
+ */
+export function spendPanelRemoval(owner, n) {
+	const key = ownerOf(owner);
+	const before = gone.get(key) ?? 0;
+	if (pressNeeded('delete_objects', n, before)) return false;
+	if (n > 0) gone.set(key, before + n);
+	return true;
+}
+
 export const PLAN_RULE_WORDS =
 	'Removing more than ' + PLAN_DELETE_N + ' objects in all (delete, hide, scale 0, move far away; what is inside each counts), and clear_scene, ask the person first (on an agent page, the host)';
 /** the same, for the tools that ask (how to read the answer is in the needsConfirm answer itself, and in history's text) */

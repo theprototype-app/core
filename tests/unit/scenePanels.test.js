@@ -179,6 +179,25 @@ describe('S5 R1 trust list on this device: made here vs allowed', () => {
 	});
 });
 
+describe('S5 L3 a second tab never writes back a revoked hash', () => {
+	it('each write starts from storage, not from the page copy', async () => {
+		const m = await import('../../src/lib/scenePanels.js');
+		const { safeStorage } = await import('../../src/lib/safeStorage.js');
+		m.forgetScenePanelsMine();
+		const a = normalizeScenePanel({ id: 't1', ...STARTER_PANEL, script: '// tab A\n' });
+		const b = normalizeScenePanel({ id: 't2', ...STARTER_PANEL, script: '// tab B\n' });
+		if (!a.ok || !b.ok) throw new Error('starter refused');
+		m.markScenePanelAllowed(a.panel);
+		// the other tab revokes everything (its own write to storage; this page's copy is stale)
+		const stale = JSON.parse(safeStorage.getItem('scenePanelsMine') ?? '[]');
+		safeStorage.setItem('scenePanelsMine', JSON.stringify(stale.filter((/** @type {string} */ x) => !x.startsWith('a:'))));
+		m.markScenePanelAllowed(b.panel);
+		expect(m.isScenePanelMine(a.panel)).toBe(false);
+		expect(m.isScenePanelMine(b.panel)).toBe(true);
+		m.forgetScenePanelsMine();
+	});
+});
+
 describe('S2 boot store without the spec core', () => {
 	it('restore and room messages normalize in arrival order; a save in the gap keeps the loaded list', async () => {
 		const m = await import('../../src/lib/scenePanels.js');

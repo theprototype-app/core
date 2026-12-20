@@ -144,12 +144,15 @@ function readMine() {
 }
 /** the hashes this device trusts @type {import('svelte/store').Writable<string[]>} */
 export const scenePanelsMine = writable(readMine());
-/** @param {string[]} list */
-function writeMine(list) {
-	const next = list.slice(-MINE_CAP);
+/** change the list from what storage holds NOW (another tab may have revoked or added since this page read it)
+ * @param {(list: string[]) => string[]} change */
+function writeMine(change) {
+	const next = change(readMine()).slice(-MINE_CAP);
 	scenePanelsMine.set(next);
 	safeStorage.setItem(MINE_KEY, JSON.stringify(next));
 }
+// a Revoke or Allow in another tab reaches this one at once
+if (typeof window !== 'undefined') window.addEventListener('storage', (e) => e.key === MINE_KEY && scenePanelsMine.set(readMine()));
 // An entry is the bare hash when this person (or their own AI) MADE the panel here, 'a:' + hash when they pressed
 // Allow. Both may run; only a panel made here shows text boxes (owner 20 Dec: no text boxes in panels from someone
 // else in 2.4.0), and Settings lists the allowed ones for Revoke.
@@ -157,14 +160,12 @@ const ALLOWED = 'a:';
 /** this person made it here or their own AI made it here @param {any} panel */
 export function markScenePanelMine(panel) {
 	const h = scenePanelHash(panel);
-	writeMine([...get(scenePanelsMine).filter((x) => x !== h && x !== ALLOWED + h), h]);
+	writeMine((mine) => [...mine.filter((x) => x !== h && x !== ALLOWED + h), h]);
 }
 /** this person pressed Allow (R4 C1) @param {any} panel */
 export function markScenePanelAllowed(panel) {
 	const h = scenePanelHash(panel);
-	const mine = get(scenePanelsMine);
-	if (mine.includes(h)) return;
-	writeMine([...mine.filter((x) => x !== ALLOWED + h), ALLOWED + h]);
+	writeMine((mine) => (mine.includes(h) ? mine : [...mine.filter((x) => x !== ALLOWED + h), ALLOWED + h]));
 }
 /** may this panel's script run on this device? @param {any} panel @param {string[]} [mine] */
 export function isScenePanelMine(panel, mine = get(scenePanelsMine)) {
@@ -180,5 +181,5 @@ export function isScenePanelMade(panel, mine = get(scenePanelsMine)) {
 export const allowedScenePanelHashes = (mine = get(scenePanelsMine)) => mine.filter((x) => x.startsWith(ALLOWED)).map((x) => x.slice(ALLOWED.length));
 /** Revoke one allowed hash, or every allowed one with no argument (panels made here stay) @param {string} [hash] */
 export function forgetScenePanelsMine(hash) {
-	writeMine(get(scenePanelsMine).filter((x) => (hash ? x !== ALLOWED + hash : !x.startsWith(ALLOWED))));
+	writeMine((mine) => mine.filter((x) => (hash ? x !== ALLOWED + hash : !x.startsWith(ALLOWED))));
 }

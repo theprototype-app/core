@@ -1,4 +1,4 @@
-// Roadmap 104 C1 — `files`, the pure half (a LEAF: imports nothing, so every rule here is unit-tested
+// Roadmap 104 C1: `files`, the pure half (a LEAF: imports nothing, so every rule here is unit-tested
 // with plain arrays). filesTool.js does the reading and writing through the Explorer's own writers.
 //
 //   PATHS     "Scripts/door.js": folder names from the Library root, then the file. Text file names are
@@ -21,7 +21,7 @@ export const LIST_PAGE = 100;
 export const WRITE_ACTIONS = ['create', 'write', 'append', 'rename', 'move', 'delete', 'restore', 'save', 'replace']; // 107b F1: save, replace; 113: append
 export const READ_ACTIONS = ['list', 'read', 'find']; // 107b F1: find
 
-/** 107b F1 — find in files: the longest query, the hits an answer carries, and the matching switches */
+/** 107b F1: find in files: the longest query, the hits an answer carries, and the matching switches */
 export const FIND_MAX_QUERY = 200;
 export const FIND_MAX_HITS = 100;
 export const FIND_MATCH = ['case', 'word', 'regex', 'modules'];
@@ -83,7 +83,7 @@ export function findInSources(sources, query, opts = {}) {
 	let re;
 	try {
 		re = new RegExp(body, opts.caseSensitive ? 'g' : 'gi');
-		if (re.test('')) return { results: [], total: 0, capped: false, error: 'This pattern matches nothing at all — add a character' };
+		if (re.test('')) return { results: [], total: 0, capped: false, error: 'This pattern matches nothing at all: add a character' };
 		re.lastIndex = 0;
 	} catch (e) {
 		return { results: [], total: 0, capped: false, error: String(/** @type {any} */ (e)?.message ?? e) };
@@ -388,7 +388,7 @@ export function createRateLimit(perMinute = WRITES_PER_MINUTE, now = () => Date.
 }
 
 /**
- * 107 — WHO USES A FILE, from the flow graphs (every node's data, three levels deep). A scene, a flow or a
+ * 107: WHO USES A FILE, from the flow graphs (every node's data, three levels deep). A scene, a flow or a
  * sequence points at a Library file by its content HASH, so a rename or a move cannot break it: those are
  * `byHash` and they follow. A node that names the file only by its NAME (no hash anywhere in its data) would
  * be left pointing at nothing by a rename: those are `byName`, and files {rename} refuses with them listed.

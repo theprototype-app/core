@@ -106,7 +106,7 @@ describe('toolHelp (107 T0)', () => {
 	it('an argument refusal names the help call with the tool\'s own name, which the Worker\'s family wording leaves alone', () => {
 		const hint = helpHint('set_material', false);
 		expect(hint).toBe(' Every field of it: what_can_you_do {"tool": "set_material"}.');
-		expect(sayToolNames('Invalid arguments for set_material — nothing ran.' + hint, familyNames())).toBe('Invalid arguments for set_look {action: \'material\'} — nothing ran. Every field of it: what_can_you_do {"tool": "set_material"}.');
+		expect(sayToolNames('Invalid arguments for set_material: nothing ran.' + hint, familyNames())).toBe('Invalid arguments for set_look {action: \'material\'}: nothing ran. Every field of it: what_can_you_do {"tool": "set_material"}.');
 		expect(helpHint('status', true)).toBe('');
 	});
 
@@ -117,8 +117,8 @@ describe('toolHelp (107 T0)', () => {
 		expect(lean).toContain('simplify_mesh');
 		const schema = fine.simplify_mesh.inputSchema;
 		const typed = refusalFor('simplify_mesh', schema, { uuid: 'ball-1', percent: 'a third' });
-		expect(typed).toBe('Invalid arguments for simplify_mesh — nothing ran. args.percent: expected number, got string "a third": write the number alone, e.g. 20' + helpHint('simplify_mesh', false));
-		expect(sayToolNames(typed, familyNames())).toMatch(/^Invalid arguments for edit_shape \{action: 'simplify'\} — nothing ran\. args\.percent: expected number, got string "a third": write the number alone, e\.g\. 20 Every field of it: what_can_you_do \{"tool": "simplify_mesh"\}\.$/);
+		expect(typed).toBe('Invalid arguments for simplify_mesh: nothing ran. args.percent: expected number, got string "a third": write the number alone, e.g. 20' + helpHint('simplify_mesh', false));
+		expect(sayToolNames(typed, familyNames())).toMatch(/^Invalid arguments for edit_shape \{action: 'simplify'\}: nothing ran\. args\.percent: expected number, got string "a third": write the number alone, e\.g\. 20 Every field of it: what_can_you_do \{"tool": "simplify_mesh"\}\.$/);
 		// a limit: the first lean action with a numeric minimum / maximum names it
 		const [name, field, lim] = lean.flatMap((n) => Object.entries(fine[n]?.inputSchema?.properties ?? {}).filter(([, v]) => typeof v?.minimum === 'number' || typeof v?.maximum === 'number').map(([k, v]) => [n, k, v]))[0];
 		const bad = typeof lim.minimum === 'number' ? lim.minimum - 1 : lim.maximum + 1;
@@ -128,7 +128,7 @@ describe('toolHelp (107 T0)', () => {
 		// the eval's mock says what the dispatcher says (same check, same words)
 		const check = validateArgs(schema, { percent: 'a third' });
 		expect(check.ok).toBe(false);
-		expect(refusalFor('simplify_mesh', schema, { percent: 'a third' })).toBe('Invalid arguments for simplify_mesh — nothing ran. ' + (check.ok ? '' : check.problems.join('; ')) + helpHint('simplify_mesh', false));
+		expect(refusalFor('simplify_mesh', schema, { percent: 'a third' })).toBe('Invalid arguments for simplify_mesh: nothing ran. ' + (check.ok ? '' : check.problems.join('; ')) + helpHint('simplify_mesh', false));
 	});
 });
 

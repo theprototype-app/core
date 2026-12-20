@@ -268,9 +268,9 @@ export async function gateScenewide(tool, args, change, caller, only) {
 		if (Number.isFinite(wait)) await waitFor(ask, Math.min(CONFIRM_MAX_WAIT_S, wait));
 		const status = statusOf(ask);
 		if (status === 'pending') return pendingResult(ask);
-		if (status === 'denied') return { error: (ask.id.startsWith('d') ? 'the person said no' : ask.id.startsWith('r') ? 'the person who holds it did not allow it' : 'the host said no') + (ask.reason ? ': ' + ask.reason : '') + (ask.id.startsWith('r') ? ' — no picture was sent' : ' — nothing changed'), status: 'denied', denied: true };
-		if (status === 'expired') return { error: 'nobody answered in time — nothing changed; call again without confirmId to ask again', status: 'expired', expired: true };
-		if (status === 'dismissed') return { error: 'the person dismissed the question without answering — nothing changed; call again without confirmId to ask again', status: 'dismissed', dismissed: true };
+		if (status === 'denied') return { error: (ask.id.startsWith('d') ? 'the person said no' : ask.id.startsWith('r') ? 'the person who holds it did not allow it' : 'the host said no') + (ask.reason ? ': ' + ask.reason : '') + (ask.id.startsWith('r') ? ': no picture was sent' : ': nothing changed'), status: 'denied', denied: true };
+		if (status === 'expired') return { error: 'nobody answered in time: nothing changed; call again without confirmId to ask again', status: 'expired', expired: true };
+		if (status === 'dismissed') return { error: 'the person dismissed the question without answering: nothing changed; call again without confirmId to ask again', status: 'dismissed', dismissed: true };
 		if (status === 'applied') return withStatus(ask.result, { alreadyApplied: true });
 		ask.status = 'applied';
 		ask.result = await ask.apply();
@@ -358,7 +358,7 @@ export async function gateScenewide(tool, args, change, caller, only) {
 	const asker = me.connector ? who : agentRequested() ? 'agent' : 'assistant';
 	const msg = { type: 'agentconfirmreq', id: ask.id, tool, summary: ask.summary, ...(kind ? { kind, who: asker } : {}) };
 	const reached = targets.filter((id) => sendTo(id, msg));
-	if (!reached.length) return { error: 'the host is not connected, so nobody can allow this — nothing changed' };
+	if (!reached.length) return { error: 'the host is not connected, so nobody can allow this: nothing changed' };
 	ask.targets = new Set(reached);
 	ask.remote = true;
 	asks.set(ask.id, ask);
@@ -414,7 +414,7 @@ export async function gateOwner(tool, args, change, caller, to) {
 		remote: true,
 		note: 'No picture was sent: the reference image is ' + nameOf(to.peer) + '\'s, so they were asked on their own screen (Yes / All my shared references / No).'
 	};
-	if (!sendTo(to.peer, { type: 'agentconfirmreq', id: ask.id, tool, summary: ask.summary, who: asker, ref: String(to.ref) })) return { error: 'the person who holds this reference image is not connected, so nobody can allow it — no picture was sent' };
+	if (!sendTo(to.peer, { type: 'agentconfirmreq', id: ask.id, tool, summary: ask.summary, who: asker, ref: String(to.ref) })) return { error: 'the person who holds this reference image is not connected, so nobody can allow it: no picture was sent' };
 	asks.set(ask.id, ask);
 	// an owner who already said yes to this app answers at once, with no card: read it in this same call
 	await waitFor(ask, QUICK_ANSWER_MS / 1000);

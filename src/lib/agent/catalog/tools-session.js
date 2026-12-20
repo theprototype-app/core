@@ -102,7 +102,7 @@ export default [
 		name: 'generate_mesh',
 		title: 'Generate a 3D model',
 		marks: { destructive: false, openWorld: true },
-		description: 'Generate a NEW custom 3D mesh from a text description when no primitive fits (an organic prop, a detailed object, a character). SLOW (~1-3 min) and async — it returns immediately and the mesh appears in the scene when ready. Use sparingly; prefer primitives for simple/blocky shapes.',
+		description: 'Generate a NEW custom 3D mesh from a text description when no primitive fits (an organic prop, a detailed object, a character). SLOW (~1-3 min) and async: it returns immediately and the mesh appears in the scene when ready. Use sparingly; prefer primitives for simple/blocky shapes.',
 		audience: 'agent page',
 		when: 'mesh provider',
 		standalone: true,

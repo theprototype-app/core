@@ -223,11 +223,11 @@ export default {
 		{
 			type: 'leaderboard',
 			label: 'Leaderboard',
-			defaults: { element: '', variable: 'laps', order: 'desc', format: '{name} — {v}', decimals: 0, limit: 10 },
+			defaults: { element: '', variable: 'laps', order: 'desc', format: '{name}: {v}', decimals: 0, limit: 10 },
 			params: [
 				{ key: 'variable', kind: 'text', placeholder: 'laps', maxLength: 40 },
 				{ key: 'order', kind: 'select', options: ['desc', 'asc'] },
-				{ key: 'format', kind: 'text', placeholder: '{name} — {v}', maxLength: 80 },
+				{ key: 'format', kind: 'text', placeholder: '{name}: {v}', maxLength: 80 },
 				{ key: 'decimals', kind: 'range', min: 0, max: 3, step: 1 },
 				{ key: 'limit', kind: 'range', min: 1, max: 20, step: 1 }
 			],

@@ -320,7 +320,7 @@ export function leaderboardRows(name, opts = {}) {
  * @returns {string[]}
  */
 export function leaderboardText(name, opts = {}) {
-	const format = String(opts.format ?? '{name} — {v}');
+	const format = String(opts.format ?? '{name}: {v}');
 	const decimals = Math.max(0, Math.min(3, Math.round(Number(opts.decimals) || 0)));
 	const limit = Math.max(1, Math.min(NAME_LIMIT, Math.round(Number(opts.limit) || 20)));
 	return leaderboardRows(name, opts)

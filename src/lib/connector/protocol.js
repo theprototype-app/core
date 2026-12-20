@@ -221,6 +221,6 @@ export function answerFrame(id, answer) {
 	} catch {
 		return answerFrame(id, { error: { code: 'failed', message: 'the result could not be serialised' } });
 	}
-	if (text.length > MAX_RESULT_BYTES) return answerFrame(id, { error: { code: 'too_large', message: 'the result is too large to send — ask for less (a smaller screenshot, a page of the scene)' } });
+	if (text.length > MAX_RESULT_BYTES) return answerFrame(id, { error: { code: 'too_large', message: 'the result is too large to send: ask for less (a smaller screenshot, a page of the scene)' } });
 	return text;
 }

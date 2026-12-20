@@ -7,7 +7,7 @@ export default [
 		title: 'Set physics',
 		marks: { destructive: true },
 		brief: 'Set physics body params on objects (batch). NOTE: objects made with create_objects are STATIC unless created with physics "dynamic" or a mass: use this to make existing objects dynamic, to TUNE bodies, or to pin scenery (mode "static"). mode "auto" reverts to scenery defaults. FLOATING: a dynamic body floats in any water; how deep it sits comes from its float setting ("auto", "cork", "wood", "stone", "sink" … or density in kg/m³), not its mass, and any float field answers where it rests (water {under, draft, sinks}, restingBottomY).',
-		description: 'Set physics body params on objects (batch). NOTE: objects made with create_objects are STATIC unless created with physics "dynamic" or a mass — use this to make existing objects dynamic, to TUNE bodies, or to pin scenery (mode "static"). mode "auto" reverts to scenery defaults. FLOATING: a dynamic body floats in any water (effects water, or an object made water). How deep it sits comes from its float setting, not its mass: float "auto" = half under, "foam" / "cork" ride high, "wood" / "ice" sit low, "rubber" / "stone" / "metal" / "sink" sink; or density in kg/m³ (water is 1000: below floats, above sinks); float "mass" makes it mass ÷ its volume, so a heavier object of the same size sits lower and past 1000 kg per m³ sinks. buoyancy scales the lift, waterDrag how fast the water slows it. Any float field answers water {density, under (share below the surface), draft (metres under), height, sinks} and, when water is under it, surface and restingBottomY (where its bottom rests): put a floating thing at that height so it does not drop in. A cube between ~0.2 and ~0.8 of the density of water tips onto an edge, as a real one does (upright: false, with a note). probe reads the water surface and depth at any point.',
+		description: 'Set physics body params on objects (batch). NOTE: objects made with create_objects are STATIC unless created with physics "dynamic" or a mass: use this to make existing objects dynamic, to TUNE bodies, or to pin scenery (mode "static"). mode "auto" reverts to scenery defaults. FLOATING: a dynamic body floats in any water (effects water, or an object made water). How deep it sits comes from its float setting, not its mass: float "auto" = half under, "foam" / "cork" ride high, "wood" / "ice" sit low, "rubber" / "stone" / "metal" / "sink" sink; or density in kg/m³ (water is 1000: below floats, above sinks); float "mass" makes it mass ÷ its volume, so a heavier object of the same size sits lower and past 1000 kg per m³ sinks. buoyancy scales the lift, waterDrag how fast the water slows it. Any float field answers water {density, under (share below the surface), draft (metres under), height, sinks} and, when water is under it, surface and restingBottomY (where its bottom rests): put a floating thing at that height so it does not drop in. A cube between ~0.2 and ~0.8 of the density of water tips onto an edge, as a real one does (upright: false, with a note). probe reads the water surface and depth at any point.',
 		when: 'physics',
 		standalone: true,
 		parameters: {
@@ -30,7 +30,7 @@ export default [
 							},
 							sensor: {
 								type: 'boolean',
-								description: 'true = a trigger volume: no collision response, fires On Enter/On Exit nodes — for bodies AND for the player walking in (on every peer; set the node\'s who: player to react only to players)'
+								description: 'true = a trigger volume: no collision response, fires On Enter/On Exit nodes: for bodies AND for the player walking in (on every peer; set the node\'s who: player to react only to players)'
 							},
 							group: { type: 'string', enum: ['default', 'a', 'b', 'c', 'd', 'water'], description: 'collision group; water = a pass-through trigger volume' },
 							collidesWith: {
@@ -40,7 +40,7 @@ export default [
 							},
 							gravityScale: {
 								type: 'number',
-								description: 'dynamic bodies: how strongly gravity pulls this one, -5..5 (1 normal, 0 floats in place, below 0 rises — a balloon, a jump pad feel)'
+								description: 'dynamic bodies: how strongly gravity pulls this one, -5..5 (1 normal, 0 floats in place, below 0 rises: a balloon, a jump pad feel)'
 							},
 							linearDamping: { type: 'number', description: 'dynamic bodies: air drag on movement 0..5 (a feather, a parachute); omit = the scene\'s value' },
 							angularDamping: { type: 'number', description: 'dynamic bodies: drag on spinning 0..5; omit = the scene\'s value' },

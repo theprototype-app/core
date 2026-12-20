@@ -164,7 +164,7 @@ h.run(async () => {
 		await h.eventually(async () => (await R.toasts(A.page)).some((t) => /reference image "second"/.test(t)), (x) => x, '8. the card names the second picture', 15000);
 		h.check(await R.press(A.page, 'No'), '8. the person presses No');
 		const no = await call(B.client, 'screenshot', { reference: ref2.id, confirmId: ask2.confirmId, wait: 30 });
-		h.check(!image(no) && no.isError === true && /did not allow it: they said no — no picture was sent/.test(String(json(no).error)), '8. No: no picture, and the answer says so (' + short(json(no)) + ')');
+		h.check(!image(no) && no.isError === true && /did not allow it: they said no: no picture was sent/.test(String(json(no).error)), '8. No: no picture, and the answer says so (' + short(json(no)) + ')');
 		const asked = (await R.askState(A.page))?.ownerAsked;
 		const again = await call(B.client, 'screenshot', { reference: ref2.id });
 		h.check(!image(again) && /said no/.test(String(json(again).error)) && (await R.askState(A.page))?.ownerAsked === asked, '8. asked again: refused at once, no second card (' + short(json(again)) + ')');

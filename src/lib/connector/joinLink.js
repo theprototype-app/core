@@ -20,7 +20,7 @@ const SESSION_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/;
  */
 export function parseJoinLink(raw, origins) {
 	const text = typeof raw === 'string' ? raw.trim() : '';
-	if (!text) return { error: 'link is empty — pass the session link the person gave you (https://theprototype.app/#ABCDE)' };
+	if (!text) return { error: 'link is empty: pass the session link the person gave you (https://theprototype.app/#ABCDE)' };
 	if (text.length > MAX_LINK) return { error: 'that link is too long to be a session link' };
 	let hash = '';
 	if (/^[a-z][a-z0-9+.-]*:/i.test(text)) {
@@ -33,7 +33,7 @@ export function parseJoinLink(raw, origins) {
 		}
 		if (!origins.includes(url.origin)) return { error: 'that link is not a theprototype session link (' + url.origin.slice(0, 60) + ')' };
 		hash = url.hash;
-		if (!hash || hash === '#') return { error: 'that link has no session in it — a session link ends in #ABCDE' };
+		if (!hash || hash === '#') return { error: 'that link has no session in it: a session link ends in #ABCDE' };
 	} else hash = text.startsWith('#') ? text : '#' + text;
 	const body = hash.slice(1);
 	const head = body.split('~')[0];

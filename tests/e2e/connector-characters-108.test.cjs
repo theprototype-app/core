@@ -157,7 +157,10 @@ h.run(async () => {
 	const fore = await A.page.evaluate(() => new Promise((r) => window.__tp.test.v1.objectsGroup.subscribe((g) => r(g.children.find((c) => c.name === 'Ana').getObjectByName('mixamorigRightForeArm').uuid))()));
 	const before = await boneDir(A.page, 'Ana', 'mixamorigRightForeArm', 'mixamorigRightHand');
 	const move = await ex('update_objects', { updates: [{ uuid: fore, rotation: [0, 0, 1.5] }] });
-	const row = move?.updated?.[0] ?? move?.results?.[0] ?? move?.[0] ?? move;
+	// 2.3.2 (#1192): an update that changed nothing answers as an error ({type: 'error', error: {message}}); the
+	// refusal's words still name the joint in the pose call it gives
+	const env = move?.type === 'error' ? String(move.error?.message ?? '') : null;
+	const row = env !== null ? { refused: true, error: env, joint: /joints: \{(\w+):/.exec(env)?.[1] ?? null } : (move?.updated?.[0] ?? move?.results?.[0] ?? move?.[0] ?? move);
 	h.check(row?.refused === true && row.joint === 'rightLowerArm' && /is a bone of the rigged character "Ana"/.test(row.error ?? '') && /animate_parts \{action: "pose"/.test(row.error ?? ''), `a plain move on a bone answers what it is and which action poses it (${JSON.stringify(row).slice(0, 300)})`);
 	const after = await boneDir(A.page, 'Ana', 'mixamorigRightForeArm', 'mixamorigRightHand');
 	h.check(along(after, before), 'and the bone did not move');

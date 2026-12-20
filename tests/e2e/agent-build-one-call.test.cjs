@@ -256,7 +256,7 @@ h.run(async () => {
 
 		console.log('\n=== 12. regression pin: objects only ===');
 		const plain = await ask('create_objects', { objects: [{ kind: 'primitive', primitive: 'Sphere', name: 'pin', params: [0.2], position: [0, 3, 0] }] });
-		h.check(Object.keys(plain).filter((k) => k !== 'changed').join() === 'created' && Array.isArray(plain.created) && plain.created[0]?.uuid && plain.created[0]?.name === 'pin', '12. an objects-only call answers {created: [{uuid, name}]} as before: ' + short(plain));
+		h.check(Object.keys(plain).filter((k) => k !== 'changed' && k !== 'ids').join() === 'created' && Array.isArray(plain.created) && plain.created[0]?.uuid && plain.created[0]?.name === 'pin', '12. an objects-only call answers {created: [{uuid, name}]} as before (+ ids, #1192): ' + short(plain));
 
 		console.log('\n=== 13. size ===');
 		const objects = Array.from({ length: 200 }, (_, i) => ({ kind: 'primitive', primitive: 'Box', name: 'b' + i, params: [0.1, 0.1, 0.1], position: [(i % 20) * 0.2, 0.05, Math.floor(i / 20) * 0.2 + 5] }));

@@ -200,6 +200,11 @@ describe('team demo R8: the Activity tab lists each open task of an agent', () =
 		s = applyAgentChat(s, 'agent1', { type: 'agentchat', id: 'f1', chatId: 'c2', from: 'agent1', to: 'host1', replyTo: 'r2', text: 'done', at: 1006 }, 1006);
 		expect(agentTaskRows(s, 'agent1')).toEqual([]);
 	});
+	it('two tasks sent in the same millisecond keep the order they were sent in', () => {
+		let s = applyAgentChat(emptyState(), 'host1', req('zz', 'c1', 'agent1', 5), 5);
+		s = applyAgentChat(s, 'host1', req('aa', 'c2', 'agent1', 5), 5);
+		expect(agentTaskRows(s, 'agent1').map((t) => t.id)).toEqual(['zz', 'aa']);
+	});
 	it('a long task text is cut to one short line', () => {
 		const s = applyAgentChat(emptyState(), 'host1', req('r1', 'c1', 'agent1', 1, 'x'.repeat(400)), 1);
 		expect([...agentTaskRows(s, 'agent1')[0].text].length).toBe(120);

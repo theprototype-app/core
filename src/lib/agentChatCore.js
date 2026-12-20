@@ -374,7 +374,8 @@ export function agentTaskRows(state, agentId) {
 			at: Number(m.at) || 0
 		});
 	}
-	return rows.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
+	// two tasks sent in the same millisecond keep the order they were sent in (the sort is stable)
+	return rows.sort((a, b) => a.at - b.at);
 }
 
 /** the reply streaming into a request (its partial bubble), or null @param {any} chat @param {string} requestId */

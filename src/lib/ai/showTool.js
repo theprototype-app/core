@@ -27,6 +27,8 @@ import { showToastById, specatorMode, peers as peersStore } from '../../stores/a
 import { globalCamera, orbitControls, globalRenderer, objectsGroup, TControls, isLocked, selectedObjects, marqueeRect, isVRMode } from '../../stores/sceneStore';
 import { askPerson, askKnown, personQuestionOpen, personQuestionOwner, withdrawPersonQuestion } from './personAsk.js';
 import { ownerOf } from '../agent/confirmCore.js';
+import { agentRequested } from '../agent/agentMode.js';
+import { MODULE_LOAD_TOOL, MODULE_ON_TOOL } from './trustLevelCore.js'; // plan 99 K7
 import { SHOW_PANELS, SHOW_KINDS, KIND_WORDS, panelOf, deniedPanel, frameBox, isVec3, findRange, MORE_KIND, PACES, PACE_ORDER, CAMERA_SPEEDS, createPaceBucket, isFreeShow, lowerPaceAnswer, readPace, readCameraSpeed, stepsProblem, paceFields } from './showCore.js';
 import { targetOf } from './panelsCore.js';
 import { createRateLimit, resolveRef, isTextName, extOf } from './filesCore.js';
@@ -1662,6 +1664,87 @@ export async function gateOwnKind(kind, tool, args, by, run, o = {}) {
 	}).then(heard);
 }
 
+// ---------------------------------------------------------------- plan 99 K7: an AI's tool that needs an OFFICIAL module
+
+/** ids whose load failed on this page: not asked about and not tried again until a reload */
+const moduleFailed = new Set();
+
+/**
+ * A tool of a connected AI works better with the official module `id` (the boolean with Mesh booleans): the person is
+ * asked on a question of its own (Allow once / Always for official modules / No; the kind `modules`, per app), the
+ * module is loaded through `installOfficial` (this build's copy, its bytes checked: nothing here decides trust), then
+ * `run` does the tool's work. `run` ALWAYS runs once the question is answered: with the module, or without it and a
+ * sentence saying why (`how.module`). The id is the calling tool's own constant, never an argument of the AI.
+ * Never asked about, never loaded here: a copy with that id that is not the official one. A module the person switched
+ * off is asked every time, at every level (trustLevelCore.EVERY_LEVEL_TOOLS), and no Always covers it. On an agent
+ * page nobody is asked (it has install_modules of its own): the tool runs with what is loaded.
+ * @param {string} id @param {any} args the call's arguments (`confirmId`, `wait`) @param {string} by
+ * @param {(how: {module?: string, loaded?: boolean}) => Promise<any> | any} run @param {{owner?: string}} [o]
+ * @returns {Promise<any>}
+ */
+export async function gateOfficialModule(id, args, by, run, o = {}) {
+	const who = String(by || 'The assistant');
+	const noKey = answerKey('modules', who, o.owner);
+	const { aiOfferStep, AI_MODULE_WORDS: W, appOfferDeps } = await import('../officialOffer.js');
+	const cid = args?.confirmId;
+	if (cid !== undefined && cid !== null && cid !== '') {
+		const tool = askKnown(MODULE_ON_TOOL, cid, o.owner) ? MODULE_ON_TOOL : MODULE_LOAD_TOOL;
+		const r = await askPerson(tool, args, { owner: o.owner, summary: '', prompt: '', choices: [], apply: () => ({ error: 'no such question' }) });
+		if (!r?.cancelled || r.alreadyApplied) return r;
+		// No: the tool still does its work, without the module (a No to the first-use question holds for this session)
+		if (tool === MODULE_LOAD_TOOL) answers.set(noKey, 'no');
+		const done = await run({ module: W.saidNo });
+		return done && typeof done === 'object' && !Array.isArray(done) ? { ...done, answer: r.answer } : done;
+	}
+	if (agentRequested()) return run({});
+	const deps = await appOfferDeps();
+	const entry = deps.entry(id);
+	const name = String(entry?.name || id);
+	const step = aiOfferStep({ listed: !!entry, loaded: deps.loaded(id), installed: deps.installed(id), official: deps.official(id), off: deps.off(id), failed: moduleFailed.has(id) });
+	if (step === 'ready' || step === 'none') return run({});
+	if (step === 'unofficial') return run({ module: W.unofficial(name) });
+	const load = async () => {
+		if (deps.loaded(id)) return run({});
+		let why = '';
+		const ok = await deps.install(id, (kind, text, detail) => {
+			if (kind === 'error') why = detail || text;
+		});
+		if (ok && deps.loaded(id)) return run({ loaded: true });
+		moduleFailed.add(id);
+		const { mismatchText, mismatchToolText } = await import('../moduleIntegrity.js');
+		deps.toast(why || name + ' could not be loaded');
+		return run({ module: why === mismatchText(name) ? mismatchToolText(name) : name + ' could not be loaded.' });
+	};
+	const app = who.replace(/^An /, 'an ');
+	if (step === 'on')
+		return askPerson(MODULE_ON_TOOL, args, {
+			owner: o.owner,
+			summary: 'turn ' + name + ' back on',
+			prompt: W.on(app, name),
+			sub: W.onSub,
+			// no value a level may give (trustLevelCore.ONCE_VALUES): asked at every level, with no "Allow everything" button
+			choices: [
+				{ label: W.turnOn, value: 'on' },
+				{ label: W.no, value: 'no', cancel: true }
+			],
+			apply: () => load()
+		});
+	if (answers.get(noKey) === 'no') return run({ module: W.saidNo });
+	if (trustedApp(who) && alwaysAllowed('modules', who)) return load();
+	return askPerson(MODULE_LOAD_TOOL, args, {
+		owner: o.owner,
+		summary: KIND_WORDS.modules,
+		prompt: W.ask(app, name),
+		sub: W.askSub,
+		choices: [{ label: W.once, value: 'once' }, ...(trustedApp(who) ? [{ label: W.always, value: 'always' }] : []), { label: W.no, value: 'no', cancel: true }],
+		apply: async (value, how) => {
+			// Always is the person's own press only: a level's answer is "once" and writes nothing
+			if (value === 'always' && !how?.byLevel && trustedApp(who)) setAlways('modules', true, who);
+			return load();
+		}
+	});
+}
+
 /** may this agent use a group-3 kind without asking (the Privacy list's answer) @param {string} kind @param {string} by @param {string} [owner] the call's connection (193-int: #857's per-connection key for unnamed apps) */
 export const ownKindAllowed = (kind, by, owner) => together3On() && allowed(kind, String(by || 'The assistant'), owner);
 /**
@@ -2094,6 +2177,7 @@ export function showToolResetForTest() {
 	allAskIds.clear();
 	clearMarks('reset');
 	markCalls.reset();
+	moduleFailed.clear();
 	answers.clear();
 	calls.reset();
 	ownPace.clear();

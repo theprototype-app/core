@@ -94,13 +94,22 @@ async function offerBooleanModule() {
 		const { offerOfficialModule, appOfferDeps } = await import('./officialOffer');
 		const result = await offerOfficialModule(BOOLEAN_MODULE_ID, BOOLEAN_MODULE_ABOUT, await appOfferDeps());
 		if (result !== 'loaded' && result !== 'ready') return;
-		// the module registers its engine in an async step of its setup: give it a moment
-		const until = Date.now() + 5000;
-		while (!booleanBackend() && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+		await booleanEngineReady();
 	} catch (error) {
 		console.log('boolean: the module offer failed, built-in library', error);
 	}
 }
+
+/** the module registers its engine in an async step of its setup: give it a moment (5 s at most)
+ * @returns {Promise<boolean>} is a module's engine there */
+export async function booleanEngineReady() {
+	const until = Date.now() + 5000;
+	while (!booleanBackend() && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+	return !!booleanBackend();
+}
+
+/** is a module's boolean engine registered now */
+export const hasBooleanEngine = () => !!booleanBackend();
 
 /**
  * 107b-small (S1): booleanObjects with its answer in words instead of a toast (the agent's edit_shape boolean): the

@@ -54,6 +54,43 @@ export function offerStep(s) {
 	return s.auto ? 'load' : 'ask';
 }
 
+/**
+ * The same for a connected AI's tool (showTool.gateOfficialModule asks the person on a toast of its own).
+ * - 'ready': loaded, use it
+ * - 'none': nothing to do (not listed in this build, a load already failed on this page, or installed and not
+ *   started: the person was told why)
+ * - 'unofficial': a copy with this id that is NOT the official one is installed: never loaded or switched on for
+ *   an AI, and never asked about
+ * - 'on': the person switched it off on this device: asked every time
+ * - 'ask': the first-use question (Allow once / Always for official modules / No)
+ * @param {{listed: boolean, loaded: boolean, installed: boolean, official: boolean, off: boolean, failed: boolean}} s
+ * @returns {'ready' | 'none' | 'unofficial' | 'on' | 'ask'}
+ */
+export function aiOfferStep(s) {
+	if (s.loaded) return 'ready';
+	if (!s.listed || s.failed) return 'none';
+	if (s.installed && !s.official) return 'unofficial';
+	if (s.off) return 'on';
+	return s.installed ? 'none' : 'ask';
+}
+
+/** the words of an AI's module questions and refusals (owner words B, D, E) */
+export const AI_MODULE_WORDS = {
+	/** @param {string} app @param {string} name */
+	ask: (app, name) => 'Let ' + app + ' load the ' + name + ' module?',
+	askSub: 'An official ThePrototype module. It becomes part of the app on this device.',
+	once: 'Allow once',
+	always: 'Always for official modules',
+	no: 'No',
+	/** @param {string} app @param {string} name */
+	on: (app, name) => 'Let ' + app + ' turn ' + name + ' back on?',
+	onSub: 'You switched this module off on this device.',
+	turnOn: 'Turn on',
+	/** @param {string} name */
+	unofficial: (name) => name + ' is not an official module. Only the person can install it, in Modules.',
+	saidNo: 'The person said no.'
+};
+
 /** @typedef {'ready' | 'loaded' | 'declined' | 'failed' | 'none'} OfferResult */
 
 /**
@@ -62,6 +99,7 @@ export function offerStep(s) {
  * @property {(id: string) => boolean} loaded
  * @property {(id: string) => boolean} installed
  * @property {(id: string) => boolean} off
+ * @property {(id: string) => boolean} official the installed copy came through the official path
  * @property {() => boolean} auto
  * @property {(opts: {title: string, message: string, confirmLabel: string, cancelLabel: string}) => Promise<boolean>} confirm
  * @property {(id: string, onStatus: (kind: string, text: string, detail?: string) => void) => Promise<boolean>} install
@@ -154,6 +192,7 @@ export async function appOfferDeps() {
 		entry: (id) => integrity.officialEntry(id),
 		loaded: (id) => sdk.isModuleLoaded(id),
 		installed: (id) => get(user.userModules).some((m) => m.id === id),
+		official: (id) => get(user.userModules).some((m) => m.id === id && m.official === true),
 		off: (id) => get(sdk.disabledModules).includes(id),
 		auto: () => get(officialModulesAuto),
 		confirm: (opts) => dialog.showConfirm(opts),

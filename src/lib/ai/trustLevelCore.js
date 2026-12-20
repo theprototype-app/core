@@ -52,6 +52,15 @@ export const PICTURE_TOOLS = /** @type {readonly string[]} */ (['screenshot']);
 /** today's every-level pair, now the credits + pictures rows' defaults (kept for the toast and the tests) */
 export const ALWAYS_ASK_TOOLS = /** @type {readonly string[]} */ ([...PICTURE_TOOLS, ...CREDITS_TOOLS]);
 
+/** plan 99 K7: an AI's tool needs an OFFICIAL module (listed in this build, its bytes checked before it runs). A level
+ * may answer it: it adds no trust beyond the app's own code, so it has no Safety row (decide says 'go'). */
+export const MODULE_LOAD_TOOL = 'module.load';
+/** the same for a module the person switched off on this device: asked every time */
+export const MODULE_ON_TOOL = 'module.on';
+/** questions NO level answers, Bypass included, and no Safety row can switch off (not rows: the person cannot turn
+ * them into "never ask") */
+export const EVERY_LEVEL_TOOLS = /** @type {readonly string[]} */ ([MODULE_ON_TOOL]);
+
 /** @typedef {{removing: boolean, credits: boolean, pictures: boolean}} Safety true = that row asks */
 /** every row on (the default, and what anything unreadable reads as) @returns {Safety} */
 export const SAFETY_ON = () => ({ removing: true, credits: true, pictures: true });
@@ -137,6 +146,7 @@ export const isDuration = (v) => typeof v === 'string' && /** @type {readonly st
  */
 export function decide(level, q, safety) {
 	if (!isLevel(level) || level === 'ask' || !q || typeof q.tool !== 'string') return 'ask';
+	if (EVERY_LEVEL_TOOLS.includes(q.tool)) return 'ask';
 	const row = safetyRowOf(q);
 	if (!row) return 'go';
 	// Bypass skips "removing" by its own meaning; credits and pictures keep asking at both levels while their row is on

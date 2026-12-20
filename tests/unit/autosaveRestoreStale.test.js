@@ -95,3 +95,31 @@ describe('restore copy older than the last change', () => {
 		expect(autosave.staleSince(null, 5000)).toBe(0);
 	});
 });
+
+// dataloss-index: TWO TABS share 'latest' and the change stamp. A tab whose newest change is OLDER than another
+// tab's later change must not put its copy over the newer one, nor move the stamp (the "older copy" notice reads
+// it). Counterfactual (origin/main 7c25e6530): the older copy is written and the marker below is gone.
+describe('two tabs: an older copy is not written over a newer one', () => {
+	it("leaves the other tab's later snapshot and stamp alone", async () => {
+		const safe = await import('../../src/lib/safeStorage.js');
+		stored.clear();
+		const later = Date.now() + 60_000;
+		stored.set('latest', { ts: later, changedAt: later, marker: 'other tab' });
+		safe.setItem('autosaveChangedAt', String(later));
+		const group = new THREE.Group();
+		group.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial()));
+		objectsGroup.set(group);
+		await autosave.debugRequestSave();
+		expect(stored.get('latest').marker).toBe('other tab');
+		expect(safe.getItem('autosaveChangedAt')).toBe(String(later));
+		safe.removeItem('autosaveChangedAt');
+	});
+
+	it('this tab writes as before when no other tab changed later', async () => {
+		const safe = await import('../../src/lib/safeStorage.js');
+		safe.removeItem('autosaveChangedAt');
+		stored.clear();
+		await autosave.debugRequestSave();
+		expect(stored.get('latest')?.scene).toBeTruthy();
+	});
+});

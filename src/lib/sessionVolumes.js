@@ -45,7 +45,7 @@ import { cleanVolumeProject, awayLabel, projectRoot, projectName, inProjectFolde
 import { initProjectSync, handleSyncAnswer, signSyncAnswer, syncSoon, bindCopy, boundCopyFolder } from './sessionProjectSync';
 export { projectSyncDebug, answerSyncQuestion, answerSyncWaiting, spendSyncAllowance, syncNow } from './sessionProjectSync';
 import { sceneHashesNow, sessionGuestJoined, hostVouched, onBeforeCaptured, extendBefore } from './sessionProject';
-import { sceneRefs, sceneRefsStrict } from './sceneRefTrust';
+import { sceneRefs, sceneRefsStrict, setSceneRefs } from './sceneRefTrust';
 import { createCopyQuestions } from './sessionProjectCore.js';
 // session projects P1: the runtime rides this lazy chunk (Connect's Work in and the suites reach it here)
 export { makeSessionProject, useRememberedProject, workInLibrary, sessionProjectDebug, deactivateSessionProject } from './sessionProject';
@@ -126,6 +126,8 @@ function note(line) {
 
 // the share scope itself lives in a leaf (the Connect drawer shows it); re-exported for callers here
 export { shareScope, setShareScope };
+// this device's "My files in a scene:" (its Settings row and the tests reach it here too)
+export { sceneRefs, setSceneRefs };
 
 /** per guest: the projection (and scope) we last sent it, the thumbnails it already has, and the handle each
  * listed file goes by (a listing names no content hash; a file's hash is told when the guest opens or copies it)

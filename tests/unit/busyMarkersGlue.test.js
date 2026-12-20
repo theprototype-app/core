@@ -1,0 +1,59 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+// plan 90 A1/A9/A10: the busy-marker glue on one page (fake scene, together-3 on).
+vi.mock('../../src/lib/ai/together3.js', () => ({ together3On: () => true }));
+vi.mock('../../src/lib/busyMarkerLook.js', () => ({ drawBusyMarkers: () => {} }));
+
+const U = 'aaaaaaaa-1111-4a2b-9c3d-123456789abc';
+
+describe('busy marker glue', () => {
+	beforeEach(() => vi.resetModules());
+	async function load() {
+		const { objectsGroup } = await import('../../src/stores/sceneStore');
+		const obj = { uuid: U, name: 'Tower' };
+		objectsGroup.set(/** @type {any} */ ({ getObjectByProperty: (/** @type {string} */ k, /** @type {string} */ v) => (v === U ? obj : undefined), children: [obj] }));
+		return import('../../src/lib/busyMarkers.js');
+	}
+
+	it('a taken task marks its target; replies set the caption; the final reply ends it', async () => {
+		vi.useFakeTimers();
+		const b = await load();
+		expect(b.markTaskTarget(U, 't1')).toBe('');
+		expect(b.markerFor(U)?.m).toMatchObject({ taskId: 't1', failed: '' });
+		b.taskReplied('t1', 'walls up\nroof on', false);
+		expect(b.markerFor(U)?.m.status).toBe('roof on');
+		b.taskReplied('t1', 'walls up\nroof on\npainting', false);
+		expect(b.markerFor(U)?.m.status).toBe('roof on'); // paced: at most one change a second
+		vi.advanceTimersByTime(1000);
+		expect(b.markerFor(U)?.m.status).toBe('painting');
+		b.taskReplied('t1', 'all done', true);
+		expect(b.markerFor(U)).toBe(null);
+		vi.useRealTimers();
+	});
+
+	it('a reply for another task touches nothing; a failed marker stays failed on the final reply', async () => {
+		const b = await load();
+		b.markTaskTarget(U, 't1');
+		b.taskReplied('t2', 'other', false);
+		expect(b.markerFor(U)?.m.status).toBe('');
+		b.agentGone(b.markerFor(U)?.m.by ?? '');
+		b.taskReplied('t1', 'done', true);
+		expect(b.markerFor(U)?.m.failed).toBe('the agent left the session');
+	});
+
+	it('menu rows: Cancel while working; failed shows why + Keep block-out, Retry only with the task seam', async () => {
+		const b = await load();
+		b.markTaskTarget(U, 't1');
+		const working = b.busyMenuRows(U);
+		expect(working.map((r) => r.label)).toEqual([b.BUSY_WORDS.cancel(b.markerFor(U)?.m.by ?? '')]);
+		b.agentGone(b.markerFor(U)?.m.by ?? '');
+		expect(b.busyMenuRows(U).map((r) => r.label)).toEqual(['failed: the agent left the session', 'Keep block-out']);
+		const retry = vi.fn();
+		b.setTaskHooks({ stateOf: (id) => (id === 't1' ? { state: 'left' } : null), retry });
+		const rows = b.busyMenuRows(U);
+		expect(rows.map((r) => r.label)).toEqual(['failed: the agent left the session', 'Keep block-out', 'Retry']);
+		rows[2].action();
+		expect(retry).toHaveBeenCalledWith('t1');
+		expect(b.markerFor(U)).toBe(null);
+	});
+});

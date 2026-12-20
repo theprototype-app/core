@@ -119,3 +119,13 @@ describe('busy marker text (G6, A9, A10)', () => {
 		expect(srAnnouncement(m(), 'Sofa', a ?? undefined, 1)?.text).toBe('Sofa: C (agent) failed: the file is too big');
 	});
 });
+
+describe('plan 90 A10 caption', () => {
+	it('lastLineOf keeps the newest non-empty line, cleaned and capped', async () => {
+		const { lastLineOf, LINE_MAX } = await import('../../src/lib/busyMarkersCore.js');
+		expect(lastLineOf('walls up\n\nroof on\n  \n')).toBe('roof on');
+		expect(lastLineOf('a\n\u202eevil\u202c  text')).toBe('evil text');
+		expect(lastLineOf('x'.repeat(200)).length).toBe(LINE_MAX);
+		expect(lastLineOf(5)).toBe('');
+	});
+});

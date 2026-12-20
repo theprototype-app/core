@@ -419,3 +419,22 @@ describe('gaps-tools-2 terrain: flatten to a level, a bowl rim that rises', () =
 		expect((await call('terrain', { uuid: o.uuid, rim: 41 })).error).toMatch(/0 to 40/);
 	});
 });
+
+describe('gaps-tools-2 sec read: rim bounds on every build path; a flat-scaled terrain skips a level', () => {
+	it('terrainGeometry clamps a peer-sent rim (bowl <= 40, island >= -20); COUNTERFACTUAL: 1e300 made non-finite heights', async () => {
+		const { terrainGeometry } = await import('../../src/lib/customGeometries.js');
+		const g = terrainGeometry({ size: 24, falloff: 'bowl', rim: 1e300 });
+		g.computeBoundingBox();
+		expect(g.boundingBox.max.y).toBeCloseTo(40, 3);
+		const i = terrainGeometry({ size: 24, falloff: 'island', rim: -1e300 });
+		i.computeBoundingBox();
+		expect(i.boundingBox.min.y).toBeCloseTo(-20, 3);
+	});
+	it('a flatten level on a terrain scaled flat (y 0) warns and skips, not a silent pad at 0', async () => {
+		const t = await call('terrain', { size: 24, height: 2, seed: 3 });
+		const o = find(t.created[0].uuid);
+		o.scale.y = 0;
+		const r = await call('terrain', { uuid: o.uuid, ops: [{ op: 'flatten', at: [0, 0], radius: 2, level: 3 }] });
+		expect(r.updated[0].warnings.join(' ')).toMatch(/no height to level/);
+	});
+});

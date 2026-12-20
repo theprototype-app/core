@@ -160,7 +160,8 @@ export function terrainGeometry(params = {}) {
 	const falloff = TERRAIN_FALLOFFS.includes(params.falloff) ? params.falloff : 'flat';
 	// 104 A2: an island's rim sinks to `rim` metres (negative) along the same ramp, so the skirt stays under a sea
 	// gaps-tools-2: a bowl's rim RISES by `rim` metres (>= 0) on the same ramp, a wall above the floor whatever the noise
-	const rim = falloff === 'island' ? Math.min(0, anyNum(params.rim, 0)) : falloff === 'bowl' ? Math.max(0, anyNum(params.rim, 0)) : 0;
+	// the AI tool's bounds again here: a peer's geometry message builds through this too
+	const rim = falloff === 'island' ? Math.max(-20, Math.min(0, anyNum(params.rim, 0))) : falloff === 'bowl' ? Math.min(40, Math.max(0, anyNum(params.rim, 0))) : 0;
 	if (amplitude === 0 && !rim) return geometry; // the flat plane, unchanged
 
 	const seed = Math.round(anyNum(params.seed, 1)) | 0;

@@ -328,7 +328,7 @@ export async function runBuild(plan, h) {
 		groupsMade[g.name] = uuid;
 		if (g.snap === 'floor' && h.snapGroup) {
 			const sr = await h.snapGroup(uuid);
-			if (sr?.error) warnings.push(g.name + ': snap: ' + sr.error);
+			if (sr?.error) warnings.push(g.name + ': snap: ' + sr.error + ' (the group was not moved; its parts did not snap alone either)');
 			else if (sr?.warnings?.length) warnings.push(...sr.warnings.map((/** @type {string} */ w) => g.name + ': ' + w));
 		}
 	}

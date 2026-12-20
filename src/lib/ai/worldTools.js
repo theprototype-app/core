@@ -869,6 +869,10 @@ async function terrainTool(args, createBase) {
 			// gaps-tools-2: flatten to an absolute WORLD height (or the first pad's), as a local height on this terrain
 			const level = o.op !== 'flatten' || o.level === undefined ? undefined : localLevel(object, o, o.level === 'first' ? firstPadY : o.level);
 			if (o.level === 'first' && firstPadY === undefined) warnings.push('level "first": no flatten before this one, so this pad settles at its own ground height');
+			if (level !== undefined && !Number.isFinite(level)) {
+				warnings.push('flatten at [' + o.x + ', ' + o.z + ']: this terrain has no height to level (scale y is 0), skipped');
+				continue;
+			}
 			for (let p = 0; p < o.passes; p++) {
 				const dt = o.height ? o.height / (Math.max(0.01, o.strength) * 8) : 1 / 6;
 				if (ts.applyBrushAt(uuid, o.x, o.z, o.op, o.radius, o.strength, dt, level)) sculpted++;

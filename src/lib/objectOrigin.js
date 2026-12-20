@@ -62,7 +62,8 @@ export function aboutOriginPosition(object, hadQuat, hadScale, turnAt = null) {
  * gaps-tools-2: a plain group whose own origin lies AWAY from its parts (a group made at world 0 around parts built
  * elsewhere) turns and scales about its parts' bottom-centre, as if that were its pivot: a lookAt or a turn used to
  * swing the whole build round the world origin. Local [x, y, z] of that point, or null (a set pivot, a mesh, a
- * model or light, an empty group, or an origin inside / at its parts' box: nothing changes there).
+ * light, an empty group, or an origin inside / at its parts' box: nothing changes there). An imported model whose root
+ * is a plain Group with its origin away from its parts turns about its parts too, for the same reason.
  * @param {any} object @returns {number[] | null}
  */
 export function groupTurnPoint(object) {

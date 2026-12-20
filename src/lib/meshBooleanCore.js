@@ -172,6 +172,103 @@ function csgRun(csg, ga, gb, kind, attributes) {
 }
 
 /**
+ * Plan 99 K7: an ENGINE is the evaluate step alone, supplied from outside (the Mesh booleans module: Manifold in
+ * WebAssembly). It sees plain numbers, never a three object: per operand the corners of a triangle soup, in one
+ * frame, winding outward. `props` holds `size` more floats per corner (normal, uv, colour, the source id, whatever
+ * the call carries): the engine interpolates ALL of them linearly onto the corners it makes and knows nothing of
+ * their meaning. It answers the same shape (same `size`), or null / a throw when it cannot take these inputs
+ * (an open mesh): the built-in library then runs, as it did before the engine existed.
+ * @typedef {{position: Float32Array, props: Float32Array, size: number}} BooleanOperand
+ * @typedef {(a: BooleanOperand, b: BooleanOperand, op: BooleanOp) => BooleanOperand | null | undefined} BooleanEngine
+ */
+
+/** @type {Map<string, {key: string, label: string, load: () => Promise<BooleanEngine>}>} in registration order */
+const backends = new Map();
+
+/**
+ * Plan 99 K7: register a boolean backend (the Mesh booleans module does, through the SDK). `load` is called right
+ * before a boolean and resolves to the engine; it may take its time the first time (a wasm to start) and should
+ * cache. A later registration under the same key replaces the earlier one.
+ * @param {string} key @param {string} label @param {() => Promise<BooleanEngine>} load @returns {() => void} undo
+ */
+export function registerBooleanBackend(key, label, load) {
+	if (typeof load !== 'function') throw new Error('registerBooleanBackend: load must be a function');
+	const entry = { key, label: String(label), load };
+	backends.delete(key);
+	backends.set(key, entry);
+	// guarded by identity: a module's OLD teardown never removes the NEW registration a reload put under the key
+	return () => {
+		if (backends.get(key) === entry) backends.delete(key);
+	};
+}
+
+/** the backend a boolean uses: the one registered last, or null (the built-in library alone)
+ * @returns {{key: string, label: string, load: () => Promise<BooleanEngine>} | null} */
+export function booleanBackend() {
+	let last = null;
+	for (const entry of backends.values()) last = entry;
+	return last;
+}
+
+/** the corners of a baked operand as an engine sees them @param {THREE.BufferGeometry} g @param {string[]} names not position
+ * @returns {BooleanOperand} */
+function operandOf(g, names) {
+	const position = /** @type {Float32Array} */ (g.getAttribute('position').array);
+	const n = position.length / 3;
+	const attrs = names.map((name) => g.getAttribute(name));
+	const size = attrs.reduce((sum, a) => sum + a.itemSize, 0);
+	const props = new Float32Array(n * size);
+	let o = 0;
+	for (let c = 0; c < n; c++)
+		for (const a of attrs) for (let k = 0; k < a.itemSize; k++) props[o++] = /** @type {any} */ (a.array)[c * a.itemSize + k];
+	return { position: position.slice(), props, size };
+}
+
+/**
+ * Run an engine in place of the library. Its answer is CHECKED before it is believed (the engine is code from a
+ * module): whole triangles, the agreed prop size, finite numbers, source ids that name a real input triangle.
+ * @param {BooleanEngine} engine @param {THREE.BufferGeometry} ga @param {THREE.BufferGeometry} gb @param {BooleanOp} op
+ * @param {string[]} attributes the library's list (position first, the source id last)
+ * @returns {THREE.BufferGeometry | null} non-indexed, or null = use the library
+ */
+function engineRun(engine, ga, gb, op, attributes) {
+	const names = attributes.filter((n) => n !== 'position');
+	const a = operandOf(ga, names);
+	const b = operandOf(gb, names);
+	const out = engine(a, b, op);
+	if (!out) return null;
+	const { position, props } = out;
+	if (!(position instanceof Float32Array) || !(props instanceof Float32Array)) throw new Error('engine answer: not Float32Array');
+	const n = position.length / 3;
+	if (position.length % 9 || props.length !== n * a.size) throw new Error('engine answer: wrong size');
+	for (let i = 0; i < position.length; i++) if (!Number.isFinite(position[i])) throw new Error('engine answer: not finite');
+	for (let i = 0; i < props.length; i++) if (!Number.isFinite(props[i])) throw new Error('engine answer: not finite');
+	const g = new THREE.BufferGeometry();
+	g.setAttribute('position', new THREE.BufferAttribute(position, 3));
+	const trisA = a.position.length / 9;
+	const trisB = b.position.length / 9;
+	let at = 0;
+	for (const name of names) {
+		const size = ga.getAttribute(name).itemSize;
+		const array = new Float32Array(n * size);
+		for (let c = 0; c < n; c++) for (let k = 0; k < size; k++) array[c * size + k] = props[c * a.size + at + k];
+		if (name === SRC) {
+			// one id per TRIANGLE (its first corner's, rounded: interpolating a constant leaves float dust), and it
+			// must name a triangle that went in
+			for (let t = 0; t < n; t += 3) {
+				const id = Math.round(array[t]);
+				if (id >= 0 ? id >= trisA : -id - 1 >= trisB) throw new Error('engine answer: unknown source triangle');
+				if (Math.abs(array[t + 1] - id) > 0.01 || Math.abs(array[t + 2] - id) > 0.01) throw new Error('engine answer: a triangle with two sources');
+				array[t] = array[t + 1] = array[t + 2] = id;
+			}
+		}
+		g.setAttribute(name, new THREE.BufferAttribute(array, size));
+		at += size;
+	}
+	return g;
+}
+
+/**
  * Connected pieces (shared welded vertex) of a non-indexed flat position array.
  * @param {ArrayLike<number>} p @param {number} inv @returns {{comp: Int32Array, count: number}}
  */
@@ -338,11 +435,15 @@ function guardOperand(csg, g, attributes, who, notes) {
  * The returned geometry's `userData.boolean` = `{source, notes, openEdges}`: per output
  * triangle its source (A triangle t -> t, B triangle t -> -(t + 1)), what the guards did
  * (words), and the closed-check.
+ * `engine` (plan 99 K7, optional): the evaluate step from the Mesh booleans module. The guards before it and the
+ * clean-up after it are the same either way; when it declines or throws, the library answers and
+ * `userData.boolean.engine` says which one did ('module' | 'built-in').
  * @param {any} csg @param {THREE.BufferGeometry} geomA @param {THREE.Matrix4} matrixA
  * @param {THREE.BufferGeometry} geomB @param {THREE.Matrix4} matrixB @param {BooleanOp} op
+ * @param {BooleanEngine | null} [engine]
  * @returns {THREE.BufferGeometry} non-indexed, in A's local frame
  */
-export function booleanGeometry(csg, geomA, matrixA, geomB, matrixB, op) {
+export function booleanGeometry(csg, geomA, matrixA, geomB, matrixB, op, engine = null) {
 	// BUG-C10: a textured target keeps its uvs through the boolean even when the cutter has none (the cutter's
 	// corners read 0,0: the cut walls are untextured, never the target's uvs carried by index onto other corners)
 	const uv = !!geomA.getAttribute('uv');
@@ -369,14 +470,24 @@ export function booleanGeometry(csg, geomA, matrixA, geomB, matrixB, op) {
 	const a = guardOperand(csg, bake(geomA, toA, attrs, {}, 1), attributes, 'target', notes);
 	const b = guardOperand(csg, bake(geomB, toB, attrs, givenB, -1), attributes, 'cutter', notes);
 	const kind = op === 'union' ? csg.ADDITION : op === 'intersect' ? csg.INTERSECTION : csg.SUBTRACTION;
-	const raw = csgRun(csg, a, b, kind, attributes);
+	/** @type {THREE.BufferGeometry | null} */
+	let raw = null;
+	if (engine) {
+		try {
+			raw = engineRun(engine, a, b, op, attributes);
+		} catch (error) {
+			console.log('boolean: the module engine did not answer, built-in library', error);
+		}
+	}
+	const used = raw ? 'module' : 'built-in';
+	raw ??= csgRun(csg, a, b, kind, attributes);
 	a.dispose();
 	b.dispose();
 	raw.applyMatrix4(toA.clone().invert());
 	if (toA.determinant() < 0) flipWinding(raw);
 	const { geometry, source, openEdges } = cleanGeometry(raw);
 	raw.dispose();
-	geometry.userData.boolean = { source, notes, openEdges };
+	geometry.userData.boolean = { source, notes, openEdges, engine: used };
 	return geometry;
 }
 

@@ -14,7 +14,7 @@ import {
 import { editingObject } from './meshEdit';
 import { readStoredFaces, readStoredEdges } from './meshTopology';
 import { deleteObjectsByUuid } from './objectActions';
-import { booleanGeometry, openEdgeCount, weldScaleOf, resultSlots, slotOrder, sameLook } from './meshBooleanCore';
+import { booleanGeometry, openEdgeCount, weldScaleOf, resultSlots, slotOrder, sameLook, booleanBackend } from './meshBooleanCore';
 import { commitMaterialList, materialsOf, cloneSlotMaterial } from './materialsHandler';
 import { subdivRefusal } from './subdivProp'; // fw-mesh-features
 // re-exported for the e2e debug hook (the suite measures results with the same rule)
@@ -81,7 +81,7 @@ const VIEWER = 'You can look but not edit here (a viewer)';
  * same checks, the same commit, the same ONE undo step; inside a batch that is already open (an agent call) it adds
  * to that batch instead of flushing it.
  * @param {string} targetUuid @param {string} cutterUuid @param {BooleanOp} op @param {{keepCutter?: boolean}} [options]
- * @returns {Promise<{ok: true, note: string, triangles: number, openEdges: number, slots: number, addedSlots: number, warnings?: string[]} | {ok: false, error: string}>}
+ * @returns {Promise<{ok: true, note: string, triangles: number, openEdges: number, slots: number, addedSlots: number, engine: 'module' | 'built-in', warnings?: string[]} | {ok: false, error: string}>}
  */
 export async function booleanObjectsResult(targetUuid, cutterUuid, op, options = {}) {
 	const group = get(objectsGroup);
@@ -112,12 +112,25 @@ export async function booleanObjectsResult(targetUuid, cutterUuid, op, options =
 		console.log('three-bvh-csg failed to load', error);
 		return { ok: false, error: 'The boolean tool could not load. Check the connection and try again' };
 	}
+	// plan 99 K7: a loaded boolean backend (the Mesh booleans module) supplies the evaluate step; one that cannot
+	// start leaves the built-in library to answer, as before it existed
+	/** @type {import('./meshBooleanCore').BooleanEngine | null} */
+	let engine = null;
+	const backend = booleanBackend();
+	if (backend) {
+		try {
+			const loaded = await backend.load();
+			if (typeof loaded === 'function') engine = loaded;
+		} catch (error) {
+			console.log('boolean: the module engine could not start, built-in library', error);
+		}
+	}
 	target.updateMatrixWorld(true);
 	cutter.updateMatrixWorld(true);
 	/** @type {THREE.BufferGeometry} */
 	let result;
 	try {
-		result = booleanGeometry(csg, target.geometry, target.matrixWorld, cutter.geometry, cutter.matrixWorld, op);
+		result = booleanGeometry(csg, target.geometry, target.matrixWorld, cutter.geometry, cutter.matrixWorld, op, engine);
 	} catch (error) {
 		console.log('boolean failed', error);
 		return { ok: false, error: 'The boolean failed on these shapes. Try closed meshes (no holes)' };
@@ -126,7 +139,7 @@ export async function booleanObjectsResult(targetUuid, cutterUuid, op, options =
 	let tris = readTriangles(result);
 	// DESIGN K-attr (BUG-C9): the result's colours (the target's, carried through the boolean), corner for corner
 	let resultColors = result.getAttribute('color')?.array ?? null;
-	/** @type {{source?: Int32Array | null, notes?: string[]}} K14: per-triangle sources + what the guards did */
+	/** @type {{source?: Int32Array | null, notes?: string[], engine?: string}} K14: per-triangle sources + what the guards did */
 	const info = result.userData?.boolean ?? {};
 	result.dispose();
 	// Q9: the slot of every result triangle. Target triangles keep theirs (a one-material target is all slot 0,
@@ -242,6 +255,7 @@ export async function booleanObjectsResult(targetUuid, cutterUuid, op, options =
 		openEdges: openOut,
 		slots: targetMats.length + addedMats.length,
 		addedSlots: addedMats.length,
+		engine: info.engine === 'module' ? 'module' : 'built-in',
 		...(warnings.length ? { warnings } : {})
 	};
 }

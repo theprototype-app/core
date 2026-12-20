@@ -82,7 +82,7 @@ export { traceForPerson } from './referenceTools.js'; // 110 row 3: the Trace bu
 import { LOFT_TOOL_NAMES, LOFT_AI_TOOLS, LOFT_PROMPT, loftTool } from './loftTools.js'; // 108 M3
 import { LATTICE_TOOL_NAMES, LATTICE_AI_TOOLS, LATTICE_PROMPT, latticeTool } from './latticeTools.js'; // 111 deform
 import { SIMPLIFY_TOOL_NAMES, SIMPLIFY_AI_TOOLS, SIMPLIFY_PROMPT, simplifyTool } from './simplifyTools.js'; // 102 M1
-import { shapePose, radiansOf, physicsFieldsRefusal, sizeScale } from './shapeBatchCore.js';
+import { shapePose, radiansOf, physicsFieldsRefusal, sizeScale, unknownUpdateFields } from './shapeBatchCore.js';
 import { meshStats } from './meshStats.js';
 import { applyShadowFlags } from './shadowFlags.js';
 import { applyOriented, hasOriented } from './orientTransform.js';
@@ -1152,6 +1152,10 @@ async function boneAnswer(object) {
 	};
 }
 
+/** card-maker-2: update_objects' row fields, from the catalog (read once) @type {Set<string> | null} */
+let updateFields = null;
+const updateFieldSet = () => (updateFields ??= new Set(Object.keys(aiTool('update_objects').function.parameters.properties.updates.items.properties)));
+
 /**
  * One update. 55 (41's research): a field that does not apply to this object (a light field on a box, a
  * material on a light, a bad material value) is an ERROR in the result — never a silent `ok: true`.
@@ -1165,6 +1169,10 @@ async function updateOne(spec) {
 		const row = await (await import('./propPaths/index.js')).setReservedTarget(spec);
 		return other.length ? { ...row, ok: false, errors: [...(row.errors ?? []), other.join(', ') + ': ' + spec.uuid + ' takes set only'] } : row;
 	}
+	// card-maker-2: a field the tool does not know is said, not dropped; a row of only such fields changes nothing
+	const unknown = unknownUpdateFields(spec, updateFieldSet());
+	if (unknown && !Object.keys(spec).some((k) => k !== 'uuid' && spec[k] !== undefined && !unknown.ignored.includes(k.slice(0, 40))))
+		return { uuid: spec.uuid, ok: false, error: unknown.note };
 	const unitsOf = withBodyUnits(spec); // 85b S6
 	spec = unitsOf.spec;
 	const rad = radiansOf(spec); // 110-arrange (row 13b)
@@ -1305,6 +1313,7 @@ async function updateOne(spec) {
 		return { uuid, ok: false, errors: [...errors, clash + ' (it was put back)'] };
 	}
 	const extra = { ...(place.placed ? { placed: place.placed } : {}), ...(unitsOf.units ? { units: unitsOf.units } : {}), ...(made ? { made } : {}), ...(setNow && Object.keys(setNow).length ? { set: setNow } : {}), ...setExtra };
+	if (unknown) Object.assign(extra, { ignored: unknown.note });
 	const degWarn = degreesWarning(spec.rotation); // 110-defects (5): applied, and said
 	if (degWarn) Object.assign(extra, { warning: degWarn });
 	// motion-vs-edits: an edit to a channel a playing clip keys is overridden every frame; the answer says so

@@ -96,3 +96,30 @@ describe('create_shapes batch (mcp-shapes item 2)', () => {
 		expect(actions).toEqual(SHAPE_ACTIONS);
 	});
 });
+
+// card-maker-2: update_objects fields it does not know are said, not dropped
+import { unknownUpdateFields } from '../../src/lib/ai/shapeBatchCore.js';
+import { aiTool } from '../../src/lib/agent/catalog/index.js';
+
+describe('unknownUpdateFields', () => {
+	const known = new Set(Object.keys(aiTool('update_objects').function.parameters.properties.updates.items.properties));
+	it('passes a row of known fields', () => {
+		expect(unknownUpdateFields({ uuid: 'a', position: [0, 1, 0], color: '#ff0000', set: {} }, known)).toBe(null);
+	});
+	it('names the unknown fields and a close spelling', () => {
+		const r = /** @type {any} */ (unknownUpdateFields({ uuid: 'a', position: [0, 1, 0], Colour: '#f00', Visible: false, wobble: 2 }, known));
+		expect(r.ignored).toEqual(['Colour', 'Visible', 'wobble']);
+		expect(r.note).toContain('Visible (did you mean visible?)');
+		expect(r.note).toContain('nothing was done with them');
+	});
+	it('leaves physics fields to their own refusal and skips undefined values', () => {
+		expect(unknownUpdateFields({ uuid: 'a', mass: 2, mode: 'dynamic', physics: {}, color: undefined, extra: undefined }, known)).toBe(null);
+	});
+	it('caps what it lists', () => {
+		const row = /** @type {Record<string, any>} */ ({ uuid: 'a' });
+		for (let i = 0; i < 12; i++) row['f' + i + 'x'.repeat(60)] = i;
+		const r = /** @type {any} */ (unknownUpdateFields(row, known));
+		expect(r.note).toContain('and 4 more');
+		expect(r.ignored.every((/** @type {string} */ k) => k.length <= 40)).toBe(true);
+	});
+});

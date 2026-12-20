@@ -1,0 +1,1 @@
+- Community library groundwork: the app now keeps a list, on each device, of the code that was written there. Code from anywhere else (a kit, another person in the session, an opened file, a play link) is treated as code by someone else, whatever label it carries. A capability table gives every sandbox function a verdict for such code, and nothing is allowed by default.

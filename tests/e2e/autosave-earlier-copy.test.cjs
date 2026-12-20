@@ -112,6 +112,16 @@ h.run(async () => {
 	h.check(swapped?.objects === 1 && swapped?.ts === passedOver?.ts, `the copy that was passed over is kept as the earlier one (${JSON.stringify(swapped)})`);
 
 	// --- 3. hidden mid-load: nothing is written until the load settles ------------------------------
+	// a question still open here (no earlier-copy button to press) is closed by its real answer
+	await page.evaluate(() => window.__tp.test.v1.autosave.dismissRestore());
+	// let the new object settle and its own write finish: a write that STARTED before the load is not the subject
+	await page.waitForTimeout(2500);
+	await saveNow();
+	await h.eventually(
+		() => page.evaluate(() => ({ saving: window.__tp.test.v1.autosave.isSaving(), dirty: window.__tp.test.v1.autosave.isDirty() })),
+		(st) => !st.saving && !st.dirty,
+		'setup: nothing is waiting to be written before the load starts'
+	);
 	const beforeLoad = await copyOf('latest');
 	await page.evaluate(async () => {
 		const t = window.__tp.test.v1;

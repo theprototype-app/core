@@ -138,9 +138,9 @@ function drawnIn(o, scene) {
 }
 
 /**
- * The replicated root the renderer draws. The store's own root when it is in the drawn scene and no
- * other drawn root holds more; else the drawn root with the most objects. With no scene (a unit, a
- * page before its canvas) the store's root.
+ * The replicated root that holds the scene. The store's own root unless a drawn root holds more
+ * objects (or as many, when the store's root is not drawn at all). With no scene (a unit, a page
+ * before its canvas) the store's root.
  * @returns {any}
  */
 export function liveSceneRoot() {
@@ -153,9 +153,17 @@ export function liveSceneRoot() {
 		if (child?.name === ROOT_NAME) roots.push(child);
 		else if (child?.name === RIG_NAME) for (const inner of child.children ?? []) if (inner?.name === ROOT_NAME) roots.push(inner);
 	}
-	let best = held && drawnIn(held, scene) ? held : null;
-	for (const root of roots) if (!best || root.children.length > best.children.length) best = root;
-	return best ?? held;
+	// the store's own root stays unless a drawn root holds MORE: a root that is not drawn but holds the objects is
+	// never traded for an emptier one (that would turn a good save into an empty one)
+	let best = held ?? null;
+	const heldDrawn = !!held && drawnIn(held, scene);
+	for (const root of roots) {
+		if (root === best) continue;
+		const more = !best || root.children.length > best.children.length;
+		const sameButDrawn = best === held && !heldDrawn && root.children.length === best.children.length;
+		if (more || sameButDrawn) best = root;
+	}
+	return best;
 }
 
 /**
@@ -186,9 +194,10 @@ export function sceneCounts(group) {
 
 /**
  * Why a save of `inFile` objects must not report plain success, or null. Pure.
- * `empty` = the file would hold nothing while the scene shows objects.
+ * `empty` = the file would hold nothing while the scene shows objects the scene data does not hold;
+ * `unexplained` = how many of the missing are neither drafts nor spawned copies.
  * @param {number} inFile @param {{live: number, drafts: number, transient: number}} counts
- * @returns {{empty: boolean, text: string} | null}
+ * @returns {{empty: boolean, unexplained: number, text: string} | null}
  */
 export function saveMismatch(inFile, counts) {
 	const missing = counts.live - inFile;
@@ -200,7 +209,10 @@ export function saveMismatch(inFile, counts) {
 	const unexplained = missing - counts.drafts - counts.transient;
 	if (unexplained > 0) why.push(unexplained + ' the scene data does not hold');
 	return {
-		empty: inFile === 0,
+		// drafts and spawned copies are left out by design (the rest of the scene still saves); only objects the
+		// scene data does not hold at all make an empty file a refusal
+		empty: inFile === 0 && unexplained > 0,
+		unexplained: Math.max(0, unexplained),
 		text: 'the file holds ' + inFile + ' of the ' + counts.live + ' objects on screen. Left out: ' + why.join(', ')
 	};
 }

@@ -75,7 +75,9 @@ h.run(async () => {
 		window.dispatchEvent(new Event('online'));
 	});
 	await h.eventually(facts, (f) => f.open === true, 'the signalling link is back', 60000).catch(() => {});
-	console.log('facts back', JSON.stringify(await facts()));
+	const back = await facts();
+	console.log('facts back', JSON.stringify(back));
+	h.check(back.open === true, `the signalling link dropped and came back (open ${back.open})`);
 
 	const more = await make(N, M);
 	h.check((more?.created ?? []).filter((/** @type {any} */ c) => c.uuid).length === M, `${M} more objects made after the rejoin (${JSON.stringify(more).slice(0, 200)})`);
@@ -115,7 +117,17 @@ h.run(async () => {
 	h.check(saved2?.saved === true && saved2?.objectCount === N + M, `a save from a stale root writes the drawn ${N + M} objects (${JSON.stringify(saved2).slice(0, 200)})`);
 	h.check(Number(saved2?.bytes) > Number(saved?.bytes) * 0.5, `at a whole file's size (${saved2?.bytes} vs ${saved?.bytes})`);
 
-	// every object a draft: the file would hold nothing, so the save is refused, never "saved"
+	// the file itself: another scene, then this one opened again from the Library holds every object
+	const away = await tool('scene', { action: 'new', name: 'dataloss-rejoin-other', unsaved: 'discard' });
+	const l5 = await listed({ brief: true });
+	h.check(l5.n === 0, `a new scene is open and holds none of them (${l5.n}; ${JSON.stringify(away).slice(0, 200)})`);
+	const again = await tool('scene', { action: 'open', name: 'dataloss-rejoin', unsaved: 'discard' });
+	await h.eventually(() => listed({ brief: true }), (l) => l.n === N + M, 'the reopened scene lists its objects', 30000).catch(() => {});
+	const l6 = await listed({ brief: true });
+	h.check(l6.n === N + M, `the reopened file holds ${N + M} (${l6.n}; ${JSON.stringify(again).slice(0, 200)})`);
+
+	// every object a draft: drafts stay out of a file by design, so the rest of the scene saves, and the answer
+	// says the file holds no objects and why (never a bare "saved")
 	await A.page.evaluate(() => {
 		let g = null;
 		window.__tp.test.v1.objectsGroup.subscribe((/** @type {any} */ v) => (g = v))();
@@ -123,7 +135,10 @@ h.run(async () => {
 	});
 	await A.page.waitForTimeout(5200);
 	const saved3 = await tool('scene', { action: 'save', name: 'dataloss-rejoin' });
-	h.check(!saved3?.saved && /not saved/.test(String(saved3?.error)) && /drafts/.test(String(saved3?.error)), `a save of only drafts is refused with the reason (${JSON.stringify(saved3).slice(0, 240)})`);
+	h.check(
+		saved3?.saved === true && saved3?.objectCount === 0 && saved3?.leftOut?.drafts === N + M && /0 of the/.test(String(saved3?.warning)),
+		`a save of only drafts answers objectCount 0, leftOut and a warning (${JSON.stringify(saved3).slice(0, 300)})`
+	);
 	const l3 = await listed({ brief: true });
 	h.check(l3.r?.notSaved?.drafts === N + M, `and list_scene says ${N + M} drafts are not saved (${JSON.stringify(l3.r?.notSaved)})`);
 	// one draft among shared objects: saved, with the count and a warning

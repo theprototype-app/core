@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { objectsGroup, globalScene } from '../../src/stores/sceneStore';
 import * as T from '../../src/lib/transientObjects';
 import * as hostSave from '../../src/lib/hostSave';
+import { saveAckFacts } from '../../src/lib/sessionVolumeCore';
 
 function drawnScene() {
 	const scene = new THREE.Scene();
@@ -94,11 +95,36 @@ describe('what a save leaves out', () => {
 		expect(T.saveMismatch(5, { live: 5, drafts: 0, transient: 0 })).toBe(null);
 	});
 
-	it('an empty file for a scene of drafts is refused, with the reason', () => {
+	it('a scene of only drafts saves (drafts stay out by design) and the mismatch says so', () => {
 		const m = T.saveMismatch(0, { live: 30, drafts: 30, transient: 0 });
-		expect(m.empty).toBe(true);
+		expect(m.empty).toBe(false);
+		expect(m.unexplained).toBe(0);
 		expect(m.text).toContain('0 of the 30 objects');
 		expect(m.text).toContain('30 drafts');
+	});
+
+	it('an empty file while the scene shows objects the data does not hold is refused', () => {
+		const m = T.saveMismatch(0, { live: 120, drafts: 0, transient: 0 });
+		expect(m.empty).toBe(true);
+		expect(m.unexplained).toBe(120);
+		expect(m.text).toContain('0 of the 120 objects');
+		expect(T.saveMismatch(0, { live: 5, drafts: 2, transient: 1 }).empty).toBe(true);
+		expect(T.saveMismatch(0, { live: 0, drafts: 0, transient: 0 })).toBe(null);
+	});
+
+	it('a root that is not drawn but holds the objects is never traded for an emptier drawn one', () => {
+		const { scene, root } = drawnScene();
+		globalScene.set(scene);
+		const held = new THREE.Group();
+		held.name = 'sceneObjects';
+		held.add(new THREE.Mesh(), new THREE.Mesh(), new THREE.Mesh());
+		objectsGroup.set(held);
+		expect(T.rebindSceneRoot()).toBe(false);
+		expect(get(objectsGroup)).toBe(held);
+		// as many (both empty): the drawn one wins
+		held.clear();
+		expect(T.rebindSceneRoot()).toBe(true);
+		expect(get(objectsGroup)).toBe(root);
 	});
 
 	it('a part file warns and names what the scene data does not hold', () => {
@@ -118,5 +144,13 @@ describe('what a save leaves out', () => {
 			leftOut: { drafts: 2, spawned: 1 },
 			warning: 'the file holds 4 of the 7'
 		});
+	});
+
+	it('a host save answer over the wire keeps only whole counts in range', () => {
+		expect(saveAckFacts({ objectCount: 150, bytes: 27700000.9, warning: 'w' })).toEqual({ objectCount: 150, bytes: 27700000, warning: 'w' });
+		expect(saveAckFacts({ objectCount: '150', bytes: -1 })).toEqual({});
+		expect(saveAckFacts({ objectCount: Infinity, bytes: NaN, warning: 7 })).toEqual({});
+		expect(saveAckFacts({ warning: 'x'.repeat(999) }).warning.length).toBe(300);
+		expect(saveAckFacts(null)).toEqual({});
 	});
 });

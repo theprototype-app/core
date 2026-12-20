@@ -655,6 +655,8 @@ export async function saveSceneAsLevel(name, folderId = null, opts = {}) {
 	);
 	if (!item) return null;
 	if (opts.facts) opts.facts.bytes = bytes.byteLength;
+	// saved, but short of what the scene shows for no known reason: said, never silent
+	if (mismatch?.unexplained) showToast('Check this save: ' + mismatch.text);
 	// REPORTED: read where we WERE before the save moves us — a LOOSE scene is about to
 	// become a project scene, and its source file is the only record of what it looked
 	// like before this save. Captured here because currentLevel.set below destroys it.
@@ -732,9 +734,14 @@ export async function saveSceneAsLevel(name, folderId = null, opts = {}) {
 	hideOldVersions(payload.name);
 	if (opts.prune !== false) pruneSceneVersions(payload.name);
 	showToast(
-		'Scene saved: ' + payload.name + ' (' + (payload.count ?? 0) + ' objects)' + announced.note
+		'Scene saved: ' + payload.name + ' (' + (payload.count ?? 0) + ' objects, ' + sizeText(bytes.byteLength) + ')' + announced.note
 	);
 	return item;
+}
+
+/** a file size for the save toast @param {number} n */
+function sizeText(n) {
+	return n < 1024 ? n + ' B' : n < 1024 * 1024 ? Math.round(n / 1024) + ' KB' : (n / 1024 / 1024).toFixed(1) + ' MB';
 }
 
 /**

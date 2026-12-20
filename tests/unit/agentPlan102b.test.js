@@ -144,6 +144,14 @@ describe('planCore', () => {
 		expect(core.pressNeeded('clear_scene', 0, 0)).toBe(false);
 		expect(core.deleteUuids({ uuids: ['a', 'a', 'joint:j1', 'note:n1', 'layer:Walls', 7] })).toEqual(['a']);
 	});
+	it('67 S3: a scene panel press by the AI spends the same own-word budget, per caller', () => {
+		expect(turn.spendPanelRemoval('app-a', 6)).toBe(true);
+		expect(turn.spendPanelRemoval('app-a', 5)).toBe(false); // 6 + 5 > 10: the person presses it
+		expect(turn.spendPanelRemoval('app-a', 4)).toBe(true);
+		expect(turn.spendPanelRemoval('app-a', 1)).toBe(false);
+		expect(turn.spendPanelRemoval('app-b', 10)).toBe(true); // another caller has its own count
+		expect(turn.spendPanelRemoval('app-a', 0)).toBe(true);
+	});
 });
 
 describe('the plan card and the turn', () => {

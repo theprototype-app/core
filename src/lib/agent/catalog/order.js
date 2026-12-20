@@ -59,6 +59,7 @@ export default [
 	'edit_hud',
 	'list_hud',
 	'hud_panel',
+	'scene_panel',
 	'set_sky',
 	'set_light',
 	'get_environment',

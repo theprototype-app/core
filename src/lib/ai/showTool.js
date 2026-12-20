@@ -411,11 +411,12 @@ const layoutCtx = (by) => ({ by, fail, line, push, inVR });
  * owner's close closes it for its agent too, as the person's ✕ does), `set` {controlId: value} and `press` controlId do
  * what the person's own hand does, as the person (the agent hears a change / press from them). A custom panel is a
  * floating tool window: it does not dock, move or collapse.
- * @param {any} p the panel (agentPanels.js) @param {any} args @param {string} by
+ * @param {any} p the panel (agentPanels.js) @param {any} args @param {string} by @param {string} [owner]
  */
-async function customPanelAction(p, args, by) {
+async function customPanelAction(p, args, by, owner) {
 	const notNow = await panelsNotNow();
 	if (notNow) return fail(notNow.error, notNow.extra);
+	if (p.scenePanel) return scenePanelAction(p.scenePanel, args, by, owner);
 	const m = await import('../agentPanels.js');
 	const label = p.spec.title;
 	const state = String(args.state ?? 'open');
@@ -446,6 +447,58 @@ async function customPanelAction(p, args, by) {
 	return { panel: label, custom: true, state: 'open', front: true, values: now?.values ?? {}, ...(done.length ? { done } : {}) };
 }
 
+/** a scene panel press is paced on its own (each can be up to 200 edits): one per panel per PRESS_GAP_MS @type {Map<string, number>} */
+const lastPanelPress = new Map();
+const PRESS_GAP_MS = 1500;
+/** @param {string} id */
+async function pressGap(id) {
+	const now = Date.now();
+	if (now - (lastPanelPress.get(id) ?? 0) < PRESS_GAP_MS) return false;
+	lastPanelPress.set(id, now);
+	return true;
+}
+
+/**
+ * 67 S3: show {panel: <a scene panel's title>}: open / focus / close the person's window of it; `press` a button as
+ * the person's hand would (owner 20 Dec: buttons only, only a panel whose scripts may run on this device; what the
+ * press removes counts against this caller's own word). No `set`: a change runs the script too, and the AI changes
+ * a panel's values with hud {scene_panel, op: update}. Allow / Not now / pin are the person's alone.
+ * @param {any} sp the scene panel record @param {any} args @param {string} by @param {string} [owner]
+ */
+async function scenePanelAction(sp, args, by, owner) {
+	const { openScenePanels, isScenePanelMine } = await import('../scenePanels.js');
+	const label = sp.spec.title;
+	const state = String(args.state ?? 'open');
+	if (!['open', 'focus', 'close', 'toggle'].includes(state)) return fail(label + ' is a scene panel (a floating window): state open, focus or close');
+	const isOpen = get(openScenePanels).includes(sp.id);
+	if (state === 'close' || (state === 'toggle' && isOpen)) {
+		openScenePanels.update((o) => o.filter((x) => x !== sp.id));
+		line(by + ' closed ' + label);
+		return { panel: label, scenePanel: true, state: 'closed', changed: isOpen };
+	}
+	if (!isOpen) {
+		(await import('../keyboardNav.js')).agentOpens(); // N2: the AI's window never takes the keyboard
+		openScenePanels.update((o) => [...o.filter((x) => x !== sp.id), sp.id]);
+	}
+	// a press is a scene edit with its own undo step and pace: never one of several steps (their put-back cannot take it back)
+	if (args.press !== undefined && batch) return fail(label + ': press a scene panel button in its own show call, not inside steps', { refused: true });
+	if (args.press !== undefined && !(await pressGap(sp.id))) return fail(label + ': one press at a time: wait a moment', { retryAfter: 1, busy: true });
+	if (args.set !== undefined) return fail(label + ': a scene panel takes no set from you (a change runs its script). Change its values with hud {action: "scene_panel", op: "update", values}', { refused: true });
+	/** @type {string[]} */
+	const done = [];
+	if (args.press !== undefined) {
+		if (!isScenePanelMine(sp)) return fail(label + ': its scripts are off on this device (it came from someone else). Only the person can press Allow in it; do not ask them to on your behalf unless they want the panel', { refused: true, held: true });
+		const m = await import('../agentPanels.js');
+		const why = await m.scenePanelEvent(sp.id, { control: String(args.press), kind: 'press' }, { by, owner });
+		if (why) return fail(label + ': ' + why, { refused: true });
+		done.push('pressed ' + args.press);
+		line(by + ' pressed ' + args.press + ' in ' + label);
+	}
+	const { scenePanelById } = await import('../scenePanels.js');
+	const now = scenePanelById(sp.id);
+	return { panel: label, scenePanel: true, state: 'open', values: now?.values ?? {}, ...(done.length ? { done } : {}) };
+}
+
 /** is the panel this call names a dialog window that is open now @param {any} args @returns {Promise<boolean>} */
 async function ownDialogOpen(args) {
 	const core = await import('./panelsCore.js');
@@ -453,8 +506,8 @@ async function ownDialogOpen(args) {
 	return dlg?.via === 'dialog' && !!(await (await import('./panels.js')).readPanel(dlg.id))?.open;
 }
 
-/** @param {any} args @param {string} by */
-async function panelAction(args, by) {
+/** @param {any} args @param {string} by @param {string} [owner] the call's own identity (a scene panel press counts per caller) */
+async function panelAction(args, by, owner) {
 	const core = await import('./panelsCore.js');
 	const asked = String(args.name ?? args.panel ?? '');
 	if (!asked) return fail('name: the panel to show. ' + core.unknownPanelError('').error.replace(/^no panel "": nothing was opened\. /, ''), { valid: core.validNames(), blocked: core.blockedList() });
@@ -463,7 +516,7 @@ async function panelAction(args, by) {
 	if (!core.panelOf(asked) && !core.targetOf(asked)) {
 		// 67: a person's own tool panel, by its title (the app's own panels win a clash: they were checked first)
 		const custom = await (await import('./panels.js')).customPanelOf(asked);
-		if (custom) return customPanelAction(custom, args, by);
+		if (custom) return customPanelAction(custom, args, by, owner);
 		const e = core.unknownPanelError(asked);
 		return fail(e.error, { valid: e.valid, blocked: e.blocked });
 	}
@@ -1203,7 +1256,7 @@ async function dispatch(raw, a, by, ctx) {
 		debug.last = { action: raw, at: Date.now() };
 		if (raw === 'layout') return layoutAction(a, by, ctx.owner);
 		if (raw === 'arrange') return L1M.arrangeAction(a, layoutCtx(by));
-		if (raw === 'panel') return panelAction(a, by);
+		if (raw === 'panel') return panelAction(a, by, ctx.owner);
 		if (raw === 'camera') return cameraAction(a, by);
 		if (raw === 'code') return codeAction(a, by);
 		if (raw === 'view') return V.viewAction(a, { by, fail, line, push });

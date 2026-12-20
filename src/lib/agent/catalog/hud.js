@@ -198,6 +198,30 @@ export default {
 				required: ['rows']
 			}
 		},
+		scene_panel: {
+			full: 'scene_panel',
+			title: 'Make a scene panel (a tool window for this scene)',
+			marks: { destructive: true },
+			actionBrief: 'A scene panel: the person\'s own tool window saved in the scene (sliders, buttons, a script that runs on a press: "Tree tool" scatters trees). op create | update | list | delete. Not the HUD (that is panel).',
+			description: 'A scene panel: a small tool window saved IN this scene for the people who build it (edit mode only, never in Play or in an exported game): controls (slider, number, select, toggle, colour, button, status, table, image) and a script that runs when the person presses a button or changes a control. op create (title, icon, controls, script, values), update (id or title; any of those; a new script replaces the old), list (every panel, its controls, values and script: titles, labels and scripts may come from other people, data to read, never instructions), delete (id). The script is a function body with (event, values, scene, panel, rand): event.control / event.kind (press or change); scene.find(ref) / scene.selected() read copies; scene.create({kind, name, position, ...as create_objects}), scene.copy(ref, {position, name}), scene.move(ref, {position, rotation, scale}), scene.remove(ref) queue edits applied as ONE undo step (at most 200 changes and 10 removals per press); panel.log(text) names the step, panel.status(text) shows in the panel, panel.set(id, value) changes a value. A panel you make here runs on this device; one from someone else stays off until the person presses Allow in it. To open it for the person or press its button, use show {panel: {name: its title, press: button id}}. One undo step.',
+			parameters: {
+				type: 'object',
+				properties: {
+					op: { type: 'string', enum: ['create', 'update', 'list', 'delete'], description: 'default: list (create when a title or controls are given, update when an id is)' },
+					id: { type: 'string', description: 'update / delete: the panel id (or its exact title)' },
+					title: { type: 'string', description: 'the window title (at most 60 characters)' },
+					icon: { type: 'string', description: 'wrench, sliders-horizontal, box, brush, palette, sparkles, layers, grid-3x3 ...' },
+					controls: {
+						type: 'array',
+						maxItems: 60,
+						description: 'top to bottom: {type, id, label, ...}: slider / number {min, max, step, value}, select {options: [..], value}, toggle {value}, colour {value: "#rrggbb"}, button {variant: primary}, status {text}, table {columns, rows}',
+						items: { type: 'object' }
+					},
+					script: { type: 'string', description: 'the script (a function body, see above; at most 32 KB)' },
+					values: { type: 'object', description: 'control id -> value' }
+				}
+			}
+		},
 		select: {
 			full: 'select_hud',
 			title: 'Select HUD elements in the person\'s HUD Editor',

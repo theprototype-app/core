@@ -16,6 +16,7 @@ import { placeObject, comfortRefusal, withBodyUnits, frontVector, FRONT_AXES, ai
 import { ASSIST_TOOL_NAMES, ASSIST_AI_TOOLS, ASSIST_PROMPT, assistTool } from './assistTools.js';
 import { foreignConfirm } from './personAsk.js';
 import { pressGate } from './planTurn.js'; // 102b
+export { spendPanelRemoval } from './planTurn.js'; // 67 S3: an AI's scene panel press (scenePanelRun.js holds this chunk)
 import { aboutOriginPosition, originOf, groupTurnPoint } from '$lib/objectOrigin';
 import { geometrySpec } from '$lib/geometryParams';
 import { createGeometry, createLight, createGroup, sendCreated } from '$lib/geometries.svelte.js';
@@ -2245,8 +2246,9 @@ async function dispatchCases(name, args, opts, rawName, physics) {
 		case 'edit_hud':
 		case 'list_hud':
 		case 'hud_panel':
-			// 85 H1 / H2 + hud panel (hudTools.js)
-			return await hudTool(name, args);
+		case 'scene_panel':
+			// 85 H1 / H2 + hud panel (hudTools.js); 67 S3 scene panels
+			return await hudTool(name, args, String(opts?.by || 'The assistant'));
 
 		case 'set_sky':
 		case 'set_light':

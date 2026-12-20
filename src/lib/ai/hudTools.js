@@ -29,7 +29,7 @@ import {
 } from './hudToolsCore.js';
 import { aiTool } from '../agent/catalog/index.js';
 
-export const HUD_TOOL_NAMES = ['create_hud', 'edit_hud', 'list_hud', 'hud_panel'];
+export const HUD_TOOL_NAMES = ['create_hud', 'edit_hud', 'list_hud', 'hud_panel', 'scene_panel'];
 export const HUD_READ_TOOLS = ['list_hud'];
 
 /** the registry, as the pure planner wants it */
@@ -472,8 +472,8 @@ export async function selectHudTool(args, ctx = {}) {
 	});
 }
 
-/** @param {string} name @param {any} args */
-export async function hudTool(name, args) {
+/** @param {string} name @param {any} args @param {string} [by] who the call acts for (a scene panel's undo line) */
+export async function hudTool(name, args, by = 'The assistant') {
 	switch (name) {
 		case 'create_hud':
 			return createHudTool(args ?? {});
@@ -483,6 +483,9 @@ export async function hudTool(name, args) {
 			return listHudTool(args ?? {});
 		case 'hud_panel':
 			return hudPanelTool(args ?? {});
+		case 'scene_panel':
+			// 67 S3: the scene's own tool windows (the runner rides the tool panel chunk)
+			return (await import('../agentPanels.js')).aiScenePanel(args ?? {}, by);
 		default:
 			return { error: 'unknown HUD tool ' + name };
 	}
@@ -494,7 +497,8 @@ export const HUD_AI_TOOLS = [
 	aiTool('create_hud'),
 	aiTool('edit_hud'),
 	aiTool('list_hud'),
-	aiTool('hud_panel')
+	aiTool('hud_panel'),
+	aiTool('scene_panel')
 ];
 
 export const HUD_PROMPT =

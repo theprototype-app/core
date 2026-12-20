@@ -8,6 +8,7 @@ import {
 	serializeTppanel,
 	parseTppanel,
 	STARTER_PANEL,
+	TREE_TOOL_PANEL,
 	SCENE_PANELS_MAX,
 	RUN_EDITS_MAX,
 	RUN_REMOVES_MAX,
@@ -33,6 +34,21 @@ describe('scene panel records', () => {
 		expect(r.panel.values).toEqual({ count: 10 });
 		expect(r.panel.script).toContain('scene.create');
 		expect(r.panel.pinned).toBe(false);
+	});
+
+	it('S7 the Tree tool example: 40 trees around the selection in one press, every edit passes the run check', () => {
+		const r = normalizeScenePanel({ id: 'tt', ...TREE_TOOL_PANEL });
+		expect(r.ok).toBe(true);
+		if (!r.ok) return;
+		const sel = { find: () => null, selected: () => [{ uuid: 'u2', name: 'Rock', position: [10, 0, -4] }] };
+		const out = runPanelScriptInGuest(r.panel.script, { control: 'scatter', kind: 'press' }, r.panel.values, 7, sel, RUN_EDITS_MAX);
+		expect(out?.error).toBeUndefined();
+		expect(out?.edits.length).toBe(40);
+		const checked = checkRunEdits(out?.edits);
+		expect(checked.ok).toBe(true);
+		const far = out?.edits.map((/** @type {any} */ e) => Math.hypot(e.spec.position[0] - 10, e.spec.position[2] + 4));
+		expect(Math.max(...far)).toBeLessThanOrEqual(12);
+		expect(out?.log).toBe('scattered 40 trees');
 	});
 
 	it('refuses bad ids, a credential field, markup labels and a huge script', () => {
@@ -179,6 +195,25 @@ describe('S5 R1 trust list on this device: made here vs allowed', () => {
 	});
 });
 
+describe('S5 L3 a second tab never writes back a revoked hash', () => {
+	it('each write starts from storage, not from the page copy', async () => {
+		const m = await import('../../src/lib/scenePanels.js');
+		const { safeStorage } = await import('../../src/lib/safeStorage.js');
+		m.forgetScenePanelsMine();
+		const a = normalizeScenePanel({ id: 't1', ...STARTER_PANEL, script: '// tab A\n' });
+		const b = normalizeScenePanel({ id: 't2', ...STARTER_PANEL, script: '// tab B\n' });
+		if (!a.ok || !b.ok) throw new Error('starter refused');
+		m.markScenePanelAllowed(a.panel);
+		// the other tab revokes everything (its own write to storage; this page's copy is stale)
+		const stale = JSON.parse(safeStorage.getItem('scenePanelsMine') ?? '[]');
+		safeStorage.setItem('scenePanelsMine', JSON.stringify(stale.filter((/** @type {string} */ x) => !x.startsWith('a:'))));
+		m.markScenePanelAllowed(b.panel);
+		expect(m.isScenePanelMine(a.panel)).toBe(false);
+		expect(m.isScenePanelMine(b.panel)).toBe(true);
+		m.forgetScenePanelsMine();
+	});
+});
+
 describe('S2 boot store without the spec core', () => {
 	it('restore and room messages normalize in arrival order; a save in the gap keeps the loaded list', async () => {
 		const m = await import('../../src/lib/scenePanels.js');
@@ -222,5 +257,15 @@ describe('S5 R3 panel removals follow the AI rule', () => {
 		expect(RUN_REMOVES_MAX).toBe(plan.PLAN_DELETE_N);
 		expect(src).toContain('scaleGone: ' + plan.SCALE_GONE + ',');
 		expect(src).toContain('awayM: ' + plan.AWAY_M + ' ');
+	});
+});
+
+describe('S7 first-use tip', () => {
+	it('the Scene panels list writes the tip id tips.js knows (Reset tips brings it back)', async () => {
+		const tips = await import('../../src/lib/tips.js');
+		const src = (await import('node:fs')).readFileSync(new URL('../../src/components/menu/AgentPanels.svelte', import.meta.url), 'utf8');
+		expect(src).toContain("const TIP_SCENE_PANELS = '" + tips.TIP_SCENE_PANELS + "'");
+		expect(src).toContain("safeStorage.getItem('tipsDismissed')");
+		expect(src).not.toMatch(/from '\$lib\/tips/);
 	});
 });

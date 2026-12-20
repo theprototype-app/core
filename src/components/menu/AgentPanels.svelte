@@ -46,9 +46,34 @@
 		importScenePanel,
 		pinScenePanel,
 		scenePanelFile,
+		saveScenePanelEdit,
 		runNotes,
 		onRunNote
 	} from '$lib/scenePanelRun.js';
+	import { normalizeScenePanel, PANEL_ICONS } from '$lib/agentPanelCore.js';
+	// S7 first-use tip: tips.js's own list ('tipsDismissed', so Settings > Reset tips brings it back), read and
+	// written here through safeStorage: importing tips.js into this lazy chunk splits 4 build files
+	import { safeStorage } from '$lib/safeStorage';
+	const TIP_SCENE_PANELS = 'scene-panels-first-use'; // = tips.js TIP_SCENE_PANELS (unit scenePanels keeps them equal)
+	const dismissedNow = () => {
+		try {
+			const v = JSON.parse(safeStorage.getItem('tipsDismissed') ?? '[]');
+			return Array.isArray(v) ? v : [];
+		} catch {
+			return [];
+		}
+	};
+	let panelsTipOn = $state(!dismissedNow().includes(TIP_SCENE_PANELS));
+	/** @param {string} id */
+	function dismissTip(id) {
+		panelsTipOn = false;
+		const now = dismissedNow();
+		if (!now.includes(id)) safeStorage.setItem('tipsDismissed', JSON.stringify([...now, id]));
+	}
+	/** New panel or the Tree tool example, the person's own (retires the first-use tip) @param {'starter' | 'tree'} kind */
+	function makePanel(kind) {
+		if (newScenePanel(kind)) dismissTip(TIP_SCENE_PANELS);
+	}
 
 	// P1 VR: in a headset the same panels are a board in front of the person (agentPanelsVR.js)
 	$effect(() => {
@@ -117,6 +142,101 @@
 	let importError = $state('');
 	/** @type {HTMLInputElement | undefined} */
 	let fileInput = $state();
+
+	// ---- S3 Edit panel: the layout (a control list with order and properties) and the script side by side, with a
+	// live preview drawn by the same renderer. Save = this person's own edit here (R1a), one undo step.
+	/** @typedef {{id: string, title: string, icon: string, size: any, tabs: any[], script: string, sel: number[] | null, error: string}} PanelDraft */
+	/** the draft being edited @type {PanelDraft | null} */
+	let editing = $state(/** @type {PanelDraft | null} */ (null));
+	const EDIT_TYPES = /** @type {const} */ (['slider', 'number', 'select', 'toggle', 'colour', 'button', 'status', 'text']);
+	/** what each control type lets the editor set (other fields stay as they are) @type {Record<string, string[]>} */
+	const EDIT_FIELDS = {
+		slider: ['min', 'max', 'step', 'value', 'unit'],
+		number: ['min', 'max', 'step', 'value', 'unit'],
+		select: ['options', 'value'],
+		toggle: [],
+		colour: ['value'],
+		text: ['value', 'placeholder'],
+		textarea: ['value', 'placeholder'],
+		button: ['variant'],
+		status: ['text']
+	};
+	const NUM_FIELDS = new Set(['min', 'max', 'step']);
+	/** @param {any} sp */
+	function startEdit(sp) {
+		editing = { id: sp.id, title: sp.spec.title, icon: sp.spec.icon, size: { ...sp.spec.size }, tabs: JSON.parse(JSON.stringify(sp.spec.tabs)), script: sp.script, sel: null, error: '' };
+		editedFrom = draftKey(editing);
+	}
+	/** the draft as it was opened: Save stays off until the person changed something (a Save is their own edit) */
+	let editedFrom = $state('');
+	/** @param {PanelDraft} d */
+	const draftKey = (d) => JSON.stringify([d.title, d.icon, d.tabs, d.script]);
+	/** the draft as a spec (the shape the normalizer reads) @param {PanelDraft} d */
+	const draftSpec = (d) => ({ title: d.title, icon: d.icon, size: d.size, tabs: d.tabs });
+	const editPanel = $derived(editing ? $scenePanels.list.find((p) => p.id === editing?.id) ?? null : null);
+	/** the preview: the draft normalized exactly as Save will (a refusal shows its words instead) */
+	const editPreview = $derived(editing ? normalizeScenePanel({ id: editing.id, spec: draftSpec(editing), script: editing.script, values: editPanel?.values }) : null);
+	/** @param {number[]} at tab, section, control */
+	const ctlAt = (at) => editing?.tabs[at[0]]?.sections[at[1]]?.controls[at[2]];
+	/** @param {number[]} at @param {number} by -1 up, +1 down (inside its section) */
+	function moveCtl(at, by) {
+		if (!editing) return;
+		const list = editing.tabs[at[0]].sections[at[1]].controls;
+		const to = at[2] + by;
+		if (to < 0 || to >= list.length) return;
+		const [c] = list.splice(at[2], 1);
+		list.splice(to, 0, c);
+		if (editing.sel && editing.sel.join() === at.join()) editing.sel = [at[0], at[1], to];
+	}
+	/** @param {number[]} at */
+	function removeCtl(at) {
+		if (!editing) return;
+		editing.tabs[at[0]].sections[at[1]].controls.splice(at[2], 1);
+		editing.sel = null;
+	}
+	/** a new control at the end of the last section @param {string} type */
+	function addCtl(type) {
+		if (!editing) return;
+		const taken = new Set(editing.tabs.flatMap((t) => t.sections.flatMap((/** @type {any} */ x) => x.controls.map((/** @type {any} */ c) => c.id))));
+		let n = 1;
+		while (taken.has(type + n)) n++;
+		const id = type + n;
+		/** @type {Record<string, any>} */
+		const fresh = {
+			slider: { min: 0, max: 10, step: 1, value: 5 },
+			number: { value: 0 },
+			select: { options: ['One', 'Two'], value: 'One' },
+			toggle: { value: false },
+			colour: { value: '#4488ff' }, // tokens-ok: a colour control's default value is data
+			button: { variant: 'secondary' },
+			status: { text: 'Ready' },
+			text: { value: '' }
+		};
+		const label = type === 'button' ? 'Run' : type === 'status' ? '' : type.charAt(0).toUpperCase() + type.slice(1);
+		const t = editing.tabs.at(-1);
+		const sec = t.sections.at(-1);
+		sec.controls.push({ type, id, label, ...fresh[type] });
+		editing.sel = [editing.tabs.length - 1, t.sections.length - 1, sec.controls.length - 1];
+	}
+	/** a property typed in the editor @param {string} field @param {string} raw */
+	function setField(field, raw) {
+		const c = editing?.sel ? ctlAt(editing.sel) : null;
+		if (!c) return;
+		if (field === 'options') c.options = raw.split(',').map((x) => x.trim()).filter(Boolean);
+		else if (NUM_FIELDS.has(field) || (field === 'value' && (c.type === 'slider' || c.type === 'number'))) c[field] = raw === '' ? undefined : Number(raw);
+		else c[field] = raw;
+	}
+	/** the text a field shows @param {any} c @param {string} field */
+	const fieldText = (c, field) => (field === 'options' ? (c.options ?? []).map((/** @type {any} */ o) => (typeof o === 'string' ? o : o.label ?? o.value)).join(', ') : c[field] ?? '');
+	function saveEdit() {
+		if (!editing) return;
+		const r = saveScenePanelEdit(editing.id, { spec: draftSpec(editing), script: editing.script });
+		if ('error' in r) editing.error = r.error;
+		else {
+			editing = null;
+			dismissTip(TIP_SCENE_PANELS);
+		}
+	}
 
 	/** which tab each panel shows @type {Record<string, string>} */
 	let tabOf = $state({});
@@ -404,6 +524,9 @@
 					>
 				{/if}
 				{#if $canEditPanels}
+					<button class="tbx-hbtn sp-edit" title="Edit panel" aria-label={'Edit ' + sp.spec.title} data-edit-panel onclick={() => startEdit(sp)}><Icon name="pencil" size={16} aria-hidden="true" /></button>
+				{/if}
+				{#if $canEditPanels}
 					<button class="tbx-hbtn sp-save" title="Save as .tppanel" aria-label={'Save ' + sp.spec.title + ' as a .tppanel file'} onclick={() => saveScenePanel(sp.id)}
 						><Icon name="save" size={16} aria-hidden="true" /></button
 					>
@@ -444,6 +567,90 @@
 		</ToolboxWindow>
 	{/each}
 
+	{#if editing && $canEditPanels}
+		{@const d = editing}
+		{@const sel = d.sel ? ctlAt(d.sel) : null}
+		<ToolboxWindow id="scene-panel-editor" title={'Edit panel: ' + d.title} label="Edit panel" key="scenePanelEditor" width={680} minW={320} defaultRect={{ left: 340, top: 90 }} onclose={() => (editing = null)}>
+			{#snippet actions()}
+				<button class="tbx-hbtn" title="Close" aria-label="Close Edit panel without saving" onclick={() => (editing = null)}><Icon name="x" size={16} aria-hidden="true" /></button>
+			{/snippet}
+			<div class="ap-body sp-editor" data-scene-panel-editor={d.id}>
+				{#if !editPanel}<p class="ap-status ap-tone-warn" role="status">This panel is no longer in the scene.</p>{/if}
+				<div class="sp-ed-cols">
+					<div class="sp-ed-layout">
+						<label class="ap-label" for="sp-ed-title">Title</label>
+						<input id="sp-ed-title" class="tp-field ap-input" maxlength="60" value={d.title} oninput={(e) => (d.title = e.currentTarget.value)} data-ed-title />
+						<label class="ap-label" for="sp-ed-icon">Icon</label>
+						<select id="sp-ed-icon" class="tp-field ap-input ap-select" value={d.icon} onchange={(e) => (d.icon = e.currentTarget.value)}><!-- kit-ok: this lazy chunk cannot import ThemedSelect (it splits build files) -->
+							{#each [...PANEL_ICONS] as ic (ic)}<option value={ic}>{ic}</option>{/each}
+						</select>
+						<h3 class="ap-section-title">Controls</h3>
+						<ul class="sp-ed-list" aria-label="Controls, top to bottom">
+							{#each d.tabs as t, ti (ti)}
+								{#each t.sections as sec, si (si)}
+									{#if d.tabs.length > 1 || t.sections.length > 1}<li class="ap-help">{[t.title, sec.title].filter(Boolean).join(': ') || 'Section ' + (si + 1)}</li>{/if}
+									{#each sec.controls as c, ci (c.id + ':' + ci)}
+										{@const at = [ti, si, ci]}
+										<li class="sp-ed-row" class:sp-ed-sel={d.sel?.join() === at.join()} data-ed-control={c.id}>
+											<button class="sp-open" aria-pressed={d.sel?.join() === at.join()} onclick={() => (d.sel = at)}>{c.label || c.text || c.id} <span class="ap-help">{c.type}</span></button>
+											<button class="tbx-hbtn" title="Move up" aria-label={'Move ' + (c.label || c.id) + ' up'} disabled={ci === 0} onclick={() => moveCtl(at, -1)}><Icon name="chevron-up" size={16} aria-hidden="true" /></button>
+											<button class="tbx-hbtn" title="Move down" aria-label={'Move ' + (c.label || c.id) + ' down'} disabled={ci === sec.controls.length - 1} data-ed-down onclick={() => moveCtl(at, 1)}><Icon name="chevron-down" size={16} aria-hidden="true" /></button>
+											<button class="tbx-hbtn" title="Remove" aria-label={'Remove ' + (c.label || c.id)} onclick={() => removeCtl(at)}><Icon name="trash-2" size={16} aria-hidden="true" /></button>
+										</li>
+									{/each}
+								{/each}
+							{/each}
+						</ul>
+						<span class="sp-held-btns sp-ed-add" role="group" aria-label="Add a control">
+							{#each EDIT_TYPES as ty (ty)}<Button size="sm" variant="secondary" data-ed-add={ty} onclick={() => addCtl(ty)}>{ty === 'colour' ? 'Colour' : ty.charAt(0).toUpperCase() + ty.slice(1)}</Button>{/each}
+						</span>
+						{#if sel}
+							<div class="sp-ed-props" role="group" aria-label={'Properties of ' + (sel.label || sel.id)} data-ed-props={sel.id}>
+								<label class="ap-label" for="sp-ed-id">Id</label>
+								<input id="sp-ed-id" class="tp-field ap-input" value={sel.id} oninput={(e) => (sel.id = e.currentTarget.value)} data-ed-field="id" />
+								{#if sel.type !== 'status'}
+									<label class="ap-label" for="sp-ed-label">Label</label>
+									<input id="sp-ed-label" class="tp-field ap-input" value={sel.label ?? ''} oninput={(e) => (sel.label = e.currentTarget.value)} data-ed-field="label" />
+								{/if}
+								{#each EDIT_FIELDS[sel.type] ?? [] as f (f)}
+									<label class="ap-label" for={'sp-ed-' + f}>{f === 'options' ? 'Options (comma between)' : f === 'variant' ? 'Style (primary or secondary)' : f.charAt(0).toUpperCase() + f.slice(1)}</label>
+									<input
+										id={'sp-ed-' + f}
+										class="tp-field ap-input"
+										type={sel.type === 'colour' && f === 'value' ? 'color' : NUM_FIELDS.has(f) || (f === 'value' && (sel.type === 'slider' || sel.type === 'number')) ? 'number' : 'text'}
+										value={fieldText(sel, f)}
+										oninput={(e) => setField(f, e.currentTarget.value)}
+										data-ed-field={f}
+									/>
+								{/each}
+								<label class="ap-label" for="sp-ed-help">Help</label>
+								<input id="sp-ed-help" class="tp-field ap-input" value={sel.help ?? ''} oninput={(e) => (sel.help = e.currentTarget.value)} data-ed-field="help" />
+							</div>
+						{/if}
+					</div>
+					<div class="sp-ed-code">
+						<label class="ap-label" for="sp-ed-script">Script (runs on a press or a change, as you)</label>
+						<textarea id="sp-ed-script" class="tp-field ap-textarea sp-ed-script" rows="14" spellcheck="false" value={d.script} oninput={(e) => (d.script = e.currentTarget.value)} data-ed-script></textarea>
+						<p class="ap-help">event.control, event.kind; values; scene.find, selected, create, copy, move, remove; panel.set, status, log; rand(). One undo step per press.</p>
+						<h3 class="ap-section-title">Preview</h3>
+						<div class="sp-ed-preview" data-ed-preview>
+							{#if editPreview?.ok}
+								{@render panelBody(editPreview.panel.spec, editPreview.panel.values, 'edit-' + d.id, false, () => {}, () => {}, false)}
+							{:else if editPreview}
+								<p class="ap-status ap-tone-error" role="status" data-ed-refused>{editPreview.error}</p>
+							{/if}
+						</div>
+					</div>
+				</div>
+				{#if d.error}<p class="ap-status ap-tone-error" role="status" data-ed-error>{d.error}</p>{/if}
+				<span class="sp-held-btns">
+					<Button size="sm" variant="primary" disabled={!editPreview?.ok || !editPanel || draftKey(d) === editedFrom} data-ed-save onclick={saveEdit}>Save</Button>
+					<Button size="sm" variant="secondary" onclick={() => (editing = null)}>Cancel</Button>
+				</span>
+			</div>
+		</ToolboxWindow>
+	{/if}
+
 	{#if $scenePanelsListOpen}
 		<ToolboxWindow id="scene-panels-list" title="Scene panels" label="Scene panels" key="scenePanelsList" width={300} minW={240} defaultRect={{ left: 16, top: 90 }} onclose={() => scenePanelsListOpen.set(false)}>
 			{#snippet actions()}
@@ -464,6 +671,9 @@
 						</span>
 					</div>
 				{/if}
+				{#if panelsTipOn && $canEditPanels}
+					<p class="ap-help" data-tip="scene-panels">Try the Tree tool example, then press the pencil on its window to change its controls and script.</p>
+				{/if}
 				{#if !$scenePanels.list.length}
 					<p class="ap-help">This scene has no panels yet. A panel is a small tool window with sliders and buttons that change the scene.</p>
 				{/if}
@@ -478,6 +688,9 @@
 								<Button size="sm" variant="secondary" onclick={() => allowScenePanels([sp.id], [scenePanelHash(sp)])}>Allow</Button>
 							{/if}
 							{#if $canEditPanels}
+								<button class="tbx-hbtn" title="Edit panel" aria-label={'Edit ' + sp.spec.title} onclick={() => startEdit(sp)}><Icon name="pencil" size={16} aria-hidden="true" /></button>
+							{/if}
+							{#if $canEditPanels}
 								<button class="tbx-hbtn" title="Delete" aria-label={'Delete ' + sp.spec.title} onclick={() => deleteScenePanel(sp.id)}><Icon name="trash-2" size={16} aria-hidden="true" /></button>
 							{/if}
 						</li>
@@ -485,7 +698,8 @@
 				</ul>
 				{#if $canEditPanels}
 					<span class="sp-held-btns">
-						<Button size="sm" variant="secondary" disabled={$scenePanels.list.length >= SCENE_PANELS_MAX} onclick={() => newScenePanel()}>New panel</Button>
+						<Button size="sm" variant="secondary" disabled={$scenePanels.list.length >= SCENE_PANELS_MAX} onclick={() => makePanel('starter')}>New panel</Button>
+						<Button size="sm" variant="secondary" disabled={$scenePanels.list.length >= SCENE_PANELS_MAX} data-tree-example onclick={() => makePanel('tree')}>Tree tool example</Button>
 						<Button size="sm" variant="secondary" onclick={() => fileInput?.click()}>Import {TPPANEL_EXT}</Button>
 						<input bind:this={fileInput} type="file" accept={TPPANEL_EXT} hidden data-scene-panel-import onchange={importFile} />
 					</span>

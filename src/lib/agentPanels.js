@@ -430,4 +430,4 @@ export { default as AgentPanelsView } from '../components/menu/AgentPanels.svelt
 export { mountAgentPanelsVR, pressAgentPanelVR, setAgentPanelHead, agentPanelVRFrame, agentPanelsVRDebug } from './agentPanelsVR.js';
 export { panelHost, setPanelIdentity, receivePanelMessage, panelsPeerOpened } from './agent/panelHost.js';
 export { controlsOf } from './agentPanelCore.js';
-export { scenePanelsDebug } from './scenePanelRun.js'; // 67: the e2e face of the scene panel runner
+export { scenePanelsDebug, aiScenePanel, scenePanelEvent } from './scenePanelRun.js'; // 67: the e2e face of the scene panel runner

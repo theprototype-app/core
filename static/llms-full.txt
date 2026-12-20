@@ -222,7 +222,7 @@ the tool catalog by `npm run catalog`, never edited by hand:
 | `play` | Play on the person's screen | `play`, `press` |
 | `assets` | Images and assets | `search`, `place`, `import`, `prefab`, `image`, `upload`, `fonts`, `reference` |
 | `effects` | Terrain, scatter, water, particles and sound | `terrain`, `scatter`, `water`, `particles`, `sound`, `music` |
-| `hud` | Game HUD | `create`, `list`, `update`, `panel`, `select` |
+| `hud` | Game HUD | `create`, `list`, `update`, `panel`, `scene_panel`, `select` |
 | `game_setup` | Game setup: spawn, play camera, levels, portals, checkpoints, loading, enemies, title screen, pause, saves, dialogue | `spawn`, `play_camera`, `levels`, `portal`, `checkpoint`, `loading`, `npc`, `title`, `pause`, `saves`, `dialogue` |
 | `timeline` | Timeline, clips and keys | `list`, `create`, `edit`, `keys`, `clips`, `play`, `clip_file`, `open` |
 | `history` | Undo your last change |  |

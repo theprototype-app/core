@@ -148,6 +148,9 @@ h.run(async () => {
 	const hereAsk = await call('play_mode', { do: 'start', here: true });
 	h.check(hereAsk?.result?.needsConfirm === true && (await locked(A)) !== true, `This time was one start: the next start asks again (${short(hereAsk)})`);
 	await answerAsk('Always');
+	// kept at the press: the grant is in the Privacy list before the app has read the answer
+	const atPress = await page.evaluate(() => window.__tp.test.v1.showGrants.showGrants().filter((g) => g.answer === 'always').map((g) => g.kind));
+	h.check(atPress.includes('play') && (await locked(A)) !== true, `Always is stored at the press, before the app reads it (${atPress.join()})`);
 	const here = await call('play_mode', { do: 'start', here: true, confirmId: hereAsk?.result?.confirmId, wait: 10 });
 	h.check(here?.result?.playing === true && here.result.here === true, `Always: Play here starts (${short(here)})`);
 	const stop2 = await call('play_mode', { do: 'stop' });
@@ -167,6 +170,9 @@ h.run(async () => {
 	const again = await call('play_mode', { do: 'start' });
 	h.check(again?.result?.needsConfirm === true, 'after Revoke it asks again');
 	await answerAsk('No');
+	// kept at the press: before the app has read that No, its next call is refused and no new question opens
+	const unread = await call('play_mode', { do: 'start', here: true });
+	h.check(unread?.error?.code === 'refused' && /said no/.test(err(unread)) && unread?.result?.needsConfirm !== true && (await locked(A)) !== true, `a No the app has not read yet already refuses (${short(unread)})`);
 	const no = await call('play_mode', { do: 'start', confirmId: again?.result?.confirmId, wait: 10 });
 	h.check(no?.result?.cancelled === true && (await locked(A)) !== true, `No: nothing starts (${short(no)})`);
 	await page.evaluate(() => { const s = window.__tp.test.v1; s.showGrants.sessionAnswers.clear(); s.isVRMode.set(true); });

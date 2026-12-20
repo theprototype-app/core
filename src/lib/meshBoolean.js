@@ -67,6 +67,7 @@ const LABEL = { union: 'Union', subtract: 'Subtract', intersect: 'Intersect' };
  * @returns {Promise<boolean>}
  */
 export async function booleanObjects(targetUuid, cutterUuid, op, options = {}) {
+	await offerBooleanModule();
 	const r = await booleanObjectsResult(targetUuid, cutterUuid, op, options);
 	if (r.ok) showToast(r.note);
 	else if (r.error === VIEWER) warnViewerReadOnly();
@@ -75,6 +76,31 @@ export async function booleanObjects(targetUuid, cutterUuid, op, options = {}) {
 }
 
 const VIEWER = 'You can look but not edit here (a viewer)';
+
+/** the official module that brings the robust boolean engine (modules repo: modules/mesh-booleans) */
+export const BOOLEAN_MODULE_ID = 'mesh-booleans';
+/** what the question says about it; the table in the build holds name, version and digest only */
+const BOOLEAN_MODULE_ABOUT = { need: 'Booleans need it.', bytes: 0.7 * 1024 * 1024, license: 'Apache-2.0' };
+
+/**
+ * Plan 99 K7: the person's own boolean offers the Mesh booleans module when no engine is registered (asked once
+ * per page, or loaded without a question when Modules says Always). Whatever the answer, the boolean then runs:
+ * with the module's engine when it is there, with the built-in library when not. Only the person's path asks:
+ * `booleanObjectsResult` (the AI's edit_shape) never opens this question.
+ */
+async function offerBooleanModule() {
+	if (booleanBackend()) return;
+	try {
+		const { offerOfficialModule, appOfferDeps } = await import('./officialOffer');
+		const result = await offerOfficialModule(BOOLEAN_MODULE_ID, BOOLEAN_MODULE_ABOUT, await appOfferDeps());
+		if (result !== 'loaded' && result !== 'ready') return;
+		// the module registers its engine in an async step of its setup: give it a moment
+		const until = Date.now() + 5000;
+		while (!booleanBackend() && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+	} catch (error) {
+		console.log('boolean: the module offer failed, built-in library', error);
+	}
+}
 
 /**
  * 107b-small (S1): booleanObjects with its answer in words instead of a toast (the agent's edit_shape boolean): the

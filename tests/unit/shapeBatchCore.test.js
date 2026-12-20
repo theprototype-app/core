@@ -122,4 +122,16 @@ describe('unknownUpdateFields', () => {
 		expect(r.note).toContain('and 4 more');
 		expect(r.ignored.every((/** @type {string} */ k) => k.length <= 40)).toBe(true);
 	});
+	it('says whether the row holds only unknown fields, in one pass on a huge row', () => {
+		expect(/** @type {any} */ (unknownUpdateFields({ uuid: 'a', wobble: 1 }, known)).onlyUnknown).toBe(true);
+		expect(/** @type {any} */ (unknownUpdateFields({ uuid: 'a', wobble: 1, color: '#f00' }, known)).onlyUnknown).toBe(false);
+		expect(/** @type {any} */ (unknownUpdateFields({ uuid: 'a', wobble: 1, mass: 2 }, known)).onlyUnknown).toBe(false);
+		const row = /** @type {Record<string, any>} */ ({ uuid: 'a' });
+		for (let i = 0; i < 50000; i++) row['j' + i] = i;
+		const t0 = Date.now();
+		const r = /** @type {any} */ (unknownUpdateFields(row, known));
+		expect(Date.now() - t0).toBeLessThan(2000);
+		expect(r.onlyUnknown).toBe(true);
+		expect(r.ignored.length).toBe(64);
+	});
 });

@@ -1167,11 +1167,12 @@ async function updateOne(spec) {
 		const other = Object.keys(spec).filter((k) => !['uuid', 'set', 'confirmId', 'wait'].includes(k));
 		if (spec.set === undefined) return { uuid: spec.uuid, error: spec.uuid + ' takes set: {"<path>": value} (' + sayTool('list_scene') + ' {describe: "' + spec.uuid + '"} lists its paths)' };
 		const row = await (await import('./propPaths/index.js')).setReservedTarget(spec);
-		return other.length ? { ...row, ok: false, errors: [...(row.errors ?? []), other.join(', ') + ': ' + spec.uuid + ' takes set only'] } : row;
+		const said = other.slice(0, 8).map((k) => k.slice(0, 40)).join(', ') + (other.length > 8 ? ' and ' + (other.length - 8) + ' more' : '');
+		return other.length ? { ...row, ok: false, errors: [...(row.errors ?? []), said + ': ' + String(spec.uuid).slice(0, 80) + ' takes set only'] } : row;
 	}
 	// card-maker-2: a field the tool does not know is said, not dropped; a row of only such fields changes nothing
 	const unknown = unknownUpdateFields(spec, updateFieldSet());
-	if (unknown && !Object.keys(spec).some((k) => k !== 'uuid' && spec[k] !== undefined && !unknown.ignored.includes(k.slice(0, 40))))
+	if (unknown?.onlyUnknown)
 		return { uuid: spec.uuid, ok: false, error: unknown.note };
 	const unitsOf = withBodyUnits(spec); // 85b S6
 	spec = unitsOf.spec;

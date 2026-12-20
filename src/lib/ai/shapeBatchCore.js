@@ -209,7 +209,9 @@ export function unknownUpdateFields(spec, known) {
 		return near ? name + ' (did you mean ' + near + '?)' : name;
 	});
 	const more = keys.length > shown.length ? ' and ' + (keys.length - shown.length) + ' more' : '';
-	return { ignored: keys.map((k) => k.slice(0, 40)), note: shown.join(', ') + more + ': not ' + (keys.length === 1 ? 'a field' : 'fields') + ' of update_objects, nothing was done with ' + (keys.length === 1 ? 'it' : 'them') };
+	// one pass, no per-key scan of the list (a row of 50k junk keys stays linear); the answer carries at most 64 names
+	const given = Object.keys(spec).filter((k) => k !== 'uuid' && spec[k] !== undefined).length;
+	return { onlyUnknown: keys.length === given, ignored: keys.slice(0, 64).map((k) => k.slice(0, 40)), note: shown.join(', ') + more + ': not ' + (keys.length === 1 ? 'a field' : 'fields') + ' of update_objects, nothing was done with ' + (keys.length === 1 ? 'it' : 'them') };
 }
 const UPDATE_PHYSICS_KEYS = ['mass', 'restitution', 'bounciness', 'friction', 'collider', 'sensor', 'float', 'density', 'buoyancy', 'waterDrag', 'gravityScale', 'linearDamping', 'angularDamping', 'freeze', 'ccd'];
 /** @param {Record<string, any>} spec @returns {string | null} */

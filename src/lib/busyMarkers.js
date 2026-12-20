@@ -277,7 +277,7 @@ export function dismissBusy(uuid) {
 		// plan 90 A9: hidden here until that peer drops the row (its next whole set does not bring it back)
 		hushPeerMarker(table, a.peer, uuid);
 		try {
-			get(peers)?.connections?.[a.peer]?.send?.({ type: 'busy', cancel: uuid });
+			sendToPeer(a.peer, { type: 'busy', cancel: uuid });
 		} catch {}
 	}
 	changed();

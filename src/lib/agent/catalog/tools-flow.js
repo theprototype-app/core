@@ -25,6 +25,7 @@ export default [
 		name: 'update_flow_nodes',
 		title: 'Change or remove flow nodes',
 		marks: { destructive: true },
+		permission: { default: 'free', cases: { 'save_to_my_nodes: keep a node in the person\'s My nodes': 'prepare only' } },
 		brief: 'Tune or remove flow nodes in one graph (ids and data: the scene summary\'s "flow", or list_scene {flow}). Script code runs every frame from the base pose: object.rotation.y = base.rot[1] + elapsed * speed, not +=. The Node editor\'s hand actions too: disconnect wires ("a.out -> b.in"), move cards, tidy, group / ungroup, data {muted} or {collapsed}; a note is create_flow_nodes type "note". One undo step. library_update moves library nodes to the newest version (asked for, never automatic).',
 		description: 'Tune or remove existing flow nodes in one graph. Node ids and current data are in the scene summary under each object\'s "flow" (and "sceneFlow"). Script code runs every frame from the base pose: use object.rotation.y = base.rot[1] + elapsed * speed, not += (elapsed = seconds since Play started, time = the shared clock, seconds of the day). The Node editor\'s hand actions, as the person\'s own: disconnect wires ("a.out -> b.in", as list_scene {flow} prints them), move cards (list_scene {flow, positions: true} reads where they are), tidy the layout, group / ungroup, and data {muted: true} (bypass) or {collapsed: true} on any node; a note is create_flow_nodes type "note" {text, title, frame: [ids]}. The whole call is one undo step.',
 		standalone: true,
@@ -79,7 +80,12 @@ export default [
 					properties: { ids: { type: 'array', items: { type: 'string' } }, label: { type: 'string' } },
 					required: ['ids']
 				},
-				ungroup: { type: 'array', items: { type: 'string' }, description: 'group ids to dissolve (the nodes stay where they are)' }
+				ungroup: { type: 'array', items: { type: 'string' }, description: 'group ids to dissolve (the nodes stay where they are)' },
+				save_to_my_nodes: {
+					type: 'object',
+					description: 'offer to keep a node({...}) node you wrote in the person\'s My nodes (their account), for any scene: {id} puts a card on their screen and only their Save keeps it; {confirmId, wait} (up to 60 s) reads their answer. Offer it for a node that is useful again, never on your own for every node. Alone in the call',
+					properties: { id: { type: 'string' }, confirmId: { type: 'string' }, wait: { type: 'number' } }
+				}
 			},
 			required: ['graph']
 		}
@@ -98,6 +104,11 @@ export default [
 				search: {
 					type: 'string',
 					description: 'words to find a node by, e.g. "clamp" or "random number"; a library result carries `library` and is created by its type ("std/math")'
+				},
+				source: {
+					type: 'string',
+					enum: ['mine'],
+					description: '"mine" = the person\'s My nodes (nodes they kept in their account; with search, the best matches). Their type ("mine/door") places them like a library node'
 				}
 			}
 		}

@@ -98,7 +98,8 @@
 	import { flowNodes as flowNodesStore, flowEdges as flowEdgesStore, customNodeDefs, nodeDesignerOpen, flowGraphs, activeGraphId, SCENE_GRAPH, setActiveGraph, updateGraph } from '../../stores/flowStore';
 	import { createObjectGraph, requestDeleteObjectGraph, recordFlowNodesEntry } from '$lib/flowGraphs';
 	import { nodeLibraryRev } from '$lib/nodes/library/libraryState.js';
-	import { shippedLibrary, libraryUpdatesNow, importLibraryNode, shareLibrary, updateLibrary } from '$lib/nodes/library/libraryEdit.js'; // LIB-03
+	import { shippedLibrary, libraryUpdatesNow, importLibraryNode, shareLibrary, updateLibrary, myNodesLibrary, saveToMyNodes } from '$lib/nodes/library/libraryEdit.js'; // LIB-03, LIB-04
+	import { myNodesProvider } from '$lib/cloudHooks'; // LIB-04: set by the cloud plugin while someone is signed in
 	import { deselectObject, applySelectionSet } from '$lib/objectActions';
 	import { flowMouseBindings } from '$lib/flowPrefs';
 	import Breadcrumbs from '../ui/Breadcrumbs.svelte'; // 41 G15
@@ -887,6 +888,27 @@
 		void $flowGraphs;
 		void readLibrary();
 	});
+	// LIB-04: My nodes, the person's own nodes from their account: a third palette source, read when the account
+	// appears and after a save (not on every graph change: it is a network read)
+	let mineItems: any[] = $state([]);
+	let mineRead = 0;
+	async function readMine() {
+		const turn = ++mineRead;
+		const r = await myNodesLibrary();
+		if (turn === mineRead) mineItems = r.items;
+	}
+	$effect(() => {
+		void $myNodesProvider;
+		void readMine();
+	});
+	/** a scene's own node({...}) node (no library pin) is what My nodes keeps */
+	const savableToMine = (n: any) => !!$myNodesProvider && n?.type === 'script' && !n.data?.use && /\bnode\s*\(/.test(String(n.data?.code ?? ''));
+	async function saveNodeToMine(n: any) {
+		const r = await saveToMyNodes(String(n.data?.code ?? ''));
+		if (!r.ok) return showToast(r.error);
+		showToast(r.same ? `${r.name} is already in My nodes (${r.version})` : `Saved ${r.name} ${r.version} to My nodes`);
+		void readMine();
+	}
 	async function addLibraryNode(id: string, position: { x: number; y: number }) {
 		const made = await importLibraryNode(id);
 		if (!made.ok) return showToast(made.error);
@@ -2015,6 +2037,7 @@
 				}))
 			})),
 			...(libraryItems.length ? [{ label: 'Library', children: libraryItems.map((m: any) => ({ label: m.name, action: () => void addLibraryNode(m.lib, flowPos) })) }] : []),
+			...(mineItems.length ? [{ label: 'My nodes', children: mineItems.map((m: any) => ({ label: m.name, action: () => void addLibraryNode(m.lib, flowPos) })) }] : []),
 			{
 				label: 'Custom',
 				children: [
@@ -2106,6 +2129,7 @@
 		const n = list.length;
 		const items: any[] = [];
 		if (one && (nodeHasCode(one, findNodeSpec(String(one.type))) || nodeUxHasCode(one))) items.push({ label: 'Open code', icon: 'file-text', action: () => openCode(one) });
+		if (one && savableToMine(one)) items.push({ label: 'Save to My nodes', icon: 'bookmark', tooltip: 'Keep this node in your account to add it to any scene', action: () => void saveNodeToMine(one) });
 		// 2.0-n3c: a pure value node becomes a Script node holding its own reference JS; back while unchanged
 		const conv = one ? conversionState(one, $flowGraphs[activeId]) : null;
 		if (conv === 'convert') items.push({ label: 'Convert to code', icon: 'file-code', tooltip: 'Turn this node into a Script node that does the same thing, so you can edit how it works', action: () => runConvert(one.id, false) });
@@ -2221,7 +2245,7 @@
 				paneHeight={paletteColH}
 			/>
 			<div class="min-h-0 flex-1 overflow-y-auto" use:minimalScroll>
-				<Sidebar onPick={addNodeAtCenter} onPlaceAt={addNodeAtScreen} library={libraryItems} updates={libraryUpdateRows} onUpdate={runLibraryUpdate} />
+				<Sidebar onPick={addNodeAtCenter} onPlaceAt={addNodeAtScreen} library={libraryItems} mine={mineItems} updates={libraryUpdateRows} onUpdate={runLibraryUpdate} />
 			</div>
 		</div>
 	{/if}

@@ -221,6 +221,41 @@ export function printNodeModule({ lib, version, name, doc, inputs = [], outputs 
 }
 
 /**
+ * LIB-04: the same module as a library module `lib@version`: an existing `lib` / `version` gets the new value in
+ * place, else both go in as the first keys. Everything else stays byte for byte (the code, the sockets, the params).
+ * @param {string} code @param {string} lib @param {string} version
+ * @returns {{ ok: true, code: string } | { ok: false, reason: string }}
+ */
+export function stampLibrary(code, lib, version) {
+	if (!KEY.test(lib) || !VERSION.test(version)) return { ok: false, reason: 'a library id looks like `mine/door` and a version like `1.0.0`' };
+	const text = canonical(code);
+	const p = parseNodeModule(text);
+	if (!p.ok) return { ok: false, reason: p.error };
+	/** @type {any} */
+	let ast;
+	try {
+		ast = parse(text, { ...OPTS, sourceType: 'module' });
+	} catch (e) {
+		return { ok: false, reason: String(/** @type {any} */ (e)?.message ?? e) };
+	}
+	const obj = ast.body[0].declaration.arguments[0];
+	/** @type {{ start: number, end: number, text: string }[]} */
+	const swaps = [];
+	for (const prop of obj.properties) {
+		const k = prop.type === 'Property' ? keyOf(prop) : null;
+		if (k === 'lib') swaps.push({ start: prop.value.start, end: prop.value.end, text: JSON.stringify(lib) });
+		if (k === 'version') swaps.push({ start: prop.value.start, end: prop.value.end, text: JSON.stringify(version) });
+	}
+	let out = text;
+	if (swaps.length === 2) for (const s of swaps.sort((a, b) => b.start - a.start)) out = out.slice(0, s.start) + s.text + out.slice(s.end);
+	else if (swaps.length === 0) out = text.slice(0, obj.start + 1) + `\n\tlib: ${JSON.stringify(lib)},\n\tversion: ${JSON.stringify(version)},` + text.slice(obj.start + 1).replace(/^[ \t]*\n/, '\n');
+	else return { ok: false, reason: 'a library module needs both `lib` and `version`' };
+	const again = parseNodeModule(out);
+	if (!again.ok || again.problems.length || again.lib !== lib || again.version !== version) return { ok: false, reason: again.ok ? again.problems[0] ?? 'the stamp did not hold' : again.error };
+	return { ok: true, code: canonical(out) };
+}
+
+/**
  * Rename an input: the KEY (the name the code reads) changes, the `id` (the wire handle) stays, and
  * every read of it in the function is rewritten by position. Refuses, never guesses: a computed
  * read (`inputs[k]`), `inputs` passed along, or a nested scope that declares the name again.

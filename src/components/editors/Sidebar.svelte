@@ -19,6 +19,8 @@
 	// embeds the module in the scene and pins it. `updates` = embedded modules the app has a newer
 	// version of; Update is the person's own click, never automatic.
 	export let library: any[] = [];
+	// LIB-04: My nodes (the person's own, from their account): one more group, placed the same way ('library:mine/…')
+	export let mine: any[] = [];
 	export let updates: { use: string; lib: string; name: string; here: string; available: string; count: number }[] = [];
 	export let onUpdate: (lib: string) => void = () => {};
 
@@ -121,7 +123,8 @@
 							items: $customNodeDefs.map((def) => ({ type: 'customnode:' + def.id, label: def.name }))
 						}
 					]
-				: [])
+				: []),
+			...(mine.length ? [{ group: 'My nodes', items: mine.map(libraryEntry) }] : [])
 		],
 		library
 	);

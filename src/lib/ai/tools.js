@@ -63,6 +63,7 @@ import {
 	aiLibraryTypes,
 	createFlowNodesTool,
 	codeModulesReady,
+	saveToMyNodesTool,
 	arraysGone,
 	updateFlowNodesTool,
 	describeNodeTypesTool,
@@ -1860,6 +1861,8 @@ async function dispatchCases(name, args, opts, rawName, physics) {
 			return await describeNodeTypesTool(args, { physics });
 
 		case 'update_flow_nodes':
+			// LIB-06: offering a node for My nodes is its own call (prepare only: a card the person answers)
+			if (args?.save_to_my_nodes !== undefined) return await saveToMyNodesTool(args.save_to_my_nodes, opts);
 			await codeModulesReady(args);
 			return updateFlowNodesTool(args);
 

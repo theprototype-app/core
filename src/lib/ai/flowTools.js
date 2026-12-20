@@ -2,7 +2,7 @@ import { get } from 'svelte/store';
 import { refProblem } from './objectRefScene.js';
 import { graphOf, graphExists, SCENE_GRAPH, findNodeAnyGraph, flowGraphs } from '../../stores/flowStore';
 import { objectsGroup, lockedObjects } from '../../stores/sceneStore.js';
-import { peers } from '../../stores/appStore.js';
+import { peers, preparedCard } from '../../stores/appStore.js';
 import {
 	createFlowNode,
 	createFlowEdge,
@@ -39,7 +39,7 @@ import { parseGraphText, unescapeLineBreaks } from '$lib/graphText';
 import { LIBRARY_TYPES } from '$lib/format/upgrades.js';
 import { scriptInputs, scriptOutputs, codeNode, looksLikeNodeModule } from '$lib/scriptIO';
 import { ensureCodeNodes, codeNodesNow } from '$lib/nodes/library/libraryState.js'; // LIB-01
-import { importLibraryNodeNow, shareLibrary, updateLibrary } from '$lib/nodes/library/libraryEdit.js'; // LIB-03
+import { importLibraryNodeNow, shareLibrary, updateLibrary, myNodesLibrary, planMyNodeSave, saveToMyNodes } from '$lib/nodes/library/libraryEdit.js'; // LIB-03, LIB-04
 import { searchPalette } from '$lib/nodes/library/paletteSearch.js';
 import { INPUT_LETTERS } from '$lib/variadicNodes.js'; // LIB-05
 import { pruneScriptEdges } from '$lib/scriptSockets';
@@ -300,6 +300,8 @@ function controlWrite(data, key, value) {
 export async function codeModulesReady(args) {
 	const list = [...(Array.isArray(args?.nodes) ? args.nodes : []), ...(Array.isArray(args?.updates) ? args.updates : [])];
 	if (list.some((x) => looksLikeNodeModule(x?.data?.code) || libraryIdOf(x)) || wantsLibrary(args) || textWantsCodeNodes(args?.text)) await ensureCodeNodes().catch(() => {});
+	// LIB-04: a `mine/` id places one of the person's My nodes: the account's rows are read first (the same read the palette makes)
+	if (typeof args?.text === 'string' && /=\s*mine\//.test(args.text)) await myNodesLibrary().catch(() => {});
 }
 
 /** NODE-08: a create text that names a library node (`= std/math`), an old name the library holds (`= math`) or carries a
@@ -517,6 +519,7 @@ function buildNodeData(type, spec, raw, errors) {
  * @param {any} args @param {{physics?: boolean}} [opts] `physics` forces the physics family in (86-fix B1)
  */
 export async function describeNodeTypesTool(args, opts) {
+	if (args?.source !== undefined) return myNodesAnswer(args);
 	// fable-read-958 (#954): a manual that will not load (offline, a chunk a deploy replaced) costs the one-line
 	// descriptions only: the types, sockets and params below come from tables already on the page
 	/** @type {(type: string) => string} */
@@ -1647,4 +1650,112 @@ export async function flowDebugTool(args) {
 		await new Promise((r) => setTimeout(r, 250));
 	}
 	return { ...debugAnswer(get(d.debugStatus), get(d.debugValues), get(d.debugBreakpoints), labelOf), ...(errors.length ? { errors } : {}) };
+}
+
+// LIB-04 / LIB-06: My nodes for the AI. READ is free (describe_node_types {source: "mine"}, the same reach as the
+// person's Library); SAVE is prepare only: the call puts a card on the person's own screen and only their Save
+// writes to the account (the card is outside the UI tree, so no agent press reaches it). Delete: never the AI.
+
+/** placeholder words: the owner's OK is relayed before merge (STATUS "Owner words needed") */
+export const MY_NODES_WORDS = Object.freeze({
+	prompt: '<agent name> wants to save the node "<node>" to your My nodes as <id> <version>. Save it?',
+	save: 'Save',
+	notNow: 'Not now'
+});
+const MINE_TTL_MS = 10 * 60 * 1000;
+/** @type {Map<string, { id: string, owner: string, lib: string, version: string, name: string, status: 'pending' | 'saved' | 'not_now' | 'expired' | 'failed', error?: string, at: number, waiters: (() => void)[], timer: any }>} */
+const mineCards = new Map();
+let mineSeq = 0;
+
+/** describe_node_types {source: "mine", search?}: the person's My nodes as library cards @param {any} args */
+async function myNodesAnswer(args) {
+	if (args.source !== 'mine') return { error: 'source: "mine" (the person\'s My nodes) is the only source; leave it out for the built-in types and the standard library' };
+	const r = await myNodesLibrary();
+	if (!r.signedIn) return { source: 'mine', results: [], note: 'My nodes are kept in the person\'s account and nobody is signed in on this tab' };
+	let items = r.items;
+	const q = typeof args.search === 'string' ? args.search.trim().slice(0, 80) : '';
+	if (q) {
+		const ranked = searchPalette(items.map((m) => ({ type: m.lib, label: m.name, group: m.family, doc: m.doc, sockets: [...m.inputs, ...m.outputs].map((x) => x.name), card: m })), q);
+		items = ranked.map((e) => /** @type {any} */ (e).card);
+	}
+	const MAX = 24;
+	return {
+		source: 'mine',
+		...(q ? { search: q } : {}),
+		results: items.slice(0, MAX).map((m) => libraryCard(m, undefined)),
+		...(items.length > MAX ? { note: 'the first ' + MAX + ' of ' + items.length + '; pass search to narrow' } : {}),
+		...(r.error ? { warning: r.error } : {}),
+		next: 'a result is placed like a library node: create_flow_nodes { text: "n = mine/<name>" }; the scene keeps a copy, so it runs without the account'
+	};
+}
+
+/** @param {any} p */
+function mineAnswer(p) {
+	if (p.status === 'pending') return { prepared: true, status: 'pending', waitingFor: 'the person', confirmId: p.id, note: 'a card on the person\'s screen asks to save ' + p.name + ' (' + p.lib + ' ' + p.version + '): they press ' + MY_NODES_WORDS.save + ' or ' + MY_NODES_WORDS.notNow + '. Ask again with save_to_my_nodes {confirmId, wait: <seconds up to 60>}' };
+	if (p.status === 'saved') return { saved: true, lib: p.lib, version: p.version, note: 'The person pressed ' + MY_NODES_WORDS.save + ': ' + p.lib + ' ' + p.version + ' is in their My nodes.' };
+	if (p.status === 'not_now') return { cancelled: true, status: 'cancelled', note: 'The person chose "' + MY_NODES_WORDS.notNow + '": nothing was saved.' };
+	if (p.status === 'failed') return { error: 'the save did not go through: ' + (p.error ?? 'unknown') + '. Nothing was saved.' };
+	return { error: 'nobody pressed in 10 minutes: nothing was saved. Offer it again only if the person asks.', status: 'expired', expired: true };
+}
+
+/**
+ * update_flow_nodes {save_to_my_nodes: {id}} prepares; {save_to_my_nodes: {confirmId, wait?}} reads the answer.
+ * @param {any} want @param {{ by?: string, owner?: string }} [opts]
+ */
+export async function saveToMyNodesTool(want, opts) {
+	const owner = String(opts?.owner ?? opts?.by ?? '');
+	const by = String(opts?.by || 'The AI').slice(0, 60);
+	if (!want || typeof want !== 'object') return { error: 'save_to_my_nodes: {id: "<a node id>"} offers the person to keep that node in My nodes' };
+	if (want.confirmId !== undefined) {
+		const p = mineCards.get(String(want.confirmId));
+		if (!p || p.owner !== owner) return { error: 'no save to My nodes "' + String(want.confirmId).slice(0, 40) + '" is open for you: nothing was saved' };
+		const wait = Math.max(0, Math.min(60, Number(want.wait) || 0));
+		if (p.status === 'pending' && wait > 0) await new Promise((resolve) => { const t = setTimeout(resolve, wait * 1000); p.waiters.push(() => { clearTimeout(t); resolve(undefined); }); });
+		return mineAnswer(p);
+	}
+	const id = typeof want.id === 'string' ? want.id.trim() : '';
+	const found = id ? findNodeAnyGraph((/** @type {any} */ n) => n?.id === id) : null;
+	const node = /** @type {any} */ (found)?.node ?? null;
+	if (!node) return { error: 'save_to_my_nodes: no node "' + id.slice(0, 40) + '" (ids are in the scene summary\'s "flow")' };
+	if (node.type !== 'script' || node.data?.use || !looksLikeNodeModule(node.data?.code)) return { error: 'only a node written as node({...}) in this scene can go to My nodes (a library node is already kept; a built-in node has no code of its own)' };
+	const plan = await planMyNodeSave(String(node.data.code));
+	if (!plan.ok) return { error: plan.error, ...(/** @type {any} */ (plan).signedIn === false ? { signedIn: false } : {}) };
+	if (plan.same) return { saved: false, already: true, lib: plan.lib, version: plan.version, note: 'this exact node is already in My nodes' };
+	const now = Date.now();
+	for (const old of mineCards.values()) if (old.status === 'pending' && now - old.at > MINE_TTL_MS) mineAnswerClose(old, 'expired');
+	if (get(preparedCard)) return { error: 'a card is already waiting for the person: one at a time. Ask again after they answer it.', busy: true };
+	const p = { id: 'mine-' + (++mineSeq).toString(36) + '-' + Math.random().toString(36).slice(2, 8), owner, lib: plan.lib, version: plan.version, name: plan.name, status: /** @type {const} */ ('pending'), at: now, waiters: [], timer: /** @type {any} */ (0) };
+	/** @type {any} */ (p).timer = setTimeout(() => mineAnswerClose(p, 'expired'), MINE_TTL_MS);
+	mineCards.set(p.id, /** @type {any} */ (p));
+	const code = String(node.data.code);
+	/** the person's press: the ONLY way this save is written @param {boolean} yes */
+	const press = async (yes) => {
+		if (p.status !== 'pending') return;
+		if (!yes) return mineAnswerClose(p, 'not_now');
+		const r = await saveToMyNodes(code);
+		if (!r.ok) {
+			/** @type {any} */ (p).error = r.error;
+			return mineAnswerClose(p, 'failed');
+		}
+		/** @type {any} */ (p).version = r.version;
+		mineAnswerClose(p, 'saved');
+	};
+	const text = MY_NODES_WORDS.prompt.replace('<agent name>', by).replace('<node>', plan.name.slice(0, 60)).replace('<id>', plan.lib).replace('<version>', plan.version);
+	preparedCard.set({ id: p.id, text, apply: MY_NODES_WORDS.save, notNow: MY_NODES_WORDS.notNow, press });
+	return mineAnswer(p);
+}
+
+/** @param {any} p @param {'saved' | 'not_now' | 'expired' | 'failed'} status */
+function mineAnswerClose(p, status) {
+	if (p.status !== 'pending') return;
+	p.status = status;
+	clearTimeout(p.timer);
+	preparedCard.update((c) => (c && c.id === p.id ? null : c));
+	for (const wake of p.waiters.splice(0)) wake();
+}
+
+/** tests: forget every My nodes card */
+export function myNodesCardsResetForTest() {
+	for (const p of mineCards.values()) clearTimeout(p.timer);
+	mineCards.clear();
 }

@@ -525,6 +525,26 @@ export function setCommunityProvider(provider) {
 }
 
 /**
+ * LIB-04: "My nodes", a person's own node({...}) modules kept in their account. Set by the cloud plugin while someone
+ * is signed in (cloudApi.setMyNodesProvider); NULL is the OSS state and a signed-out tab (the palette then has no My
+ * nodes and the agent is told nobody is signed in). Core never learns where the rows live.
+ *
+ * Shape (core reads defensively, and re-checks every row: a row's text is parsed and hashed here, never trusted):
+ *   { list() -> Promise<{ lib: string, version: string, code: string }[]>   // the account's rows, every version or the newest
+ *     save(row: { lib, version, name, code, hash }) -> Promise<{ ok: true } | { ok: false, error: string }>
+ *                                                                          // one NEW version; never overwrites a saved one
+ *     remove?(lib: string) -> Promise<void> }                              // the person's own Delete (never the AI)
+ * @type {import('svelte/store').Writable<any>} */
+export const myNodesProvider = writable(null);
+
+/** Plugin seam for the above. Anything without `list` and `save` reads as null. @param {any} provider */
+export function setMyNodesProvider(provider) {
+	myNodesProvider.set(
+		provider && typeof provider === 'object' && typeof provider.list === 'function' && typeof provider.save === 'function' ? provider : null
+	);
+}
+
+/**
  * R22-R1: the owner stamp for a row WE publish. Three tiers, best first, and the
  * `account` key is present ONLY when a plugin vouched for one — its absence is what
  * makes the Explorer's checkmark mean something.

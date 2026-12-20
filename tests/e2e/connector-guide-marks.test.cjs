@@ -338,6 +338,26 @@ h.run(async () => {
 	await h.eventually(() => page.evaluate(() => !!document.querySelector('#guide-marks-chip')), (v) => v === false, 'both controls gone: the set and the chip go', 3000);
 	h.check((await dbg(page)).cleared.gone >= 1, 'cleared as "gone"');
 	await page.evaluate(([a, b]) => { document.querySelector(a).style.display = ''; document.querySelector(b).style.display = ''; }, [elOf(c1), elOf(c2)]);
+	// ---- 11 (card-ai-screen-marks) a path: a hand-drawn line under a control, and one across the view --------------
+	const pathAns = await show({ action: 'guide_marks', guide_marks: { marks: [{ kind: 'path', control: c1, points: [[0, 1.2], [0.5, 1.25], [1, 1.2]], head: true, text: 'this row' }, { kind: 'path', points: [[0.2, 0.3], [0.5, 0.25], [0.8, 0.3]] }], clear_after_s: 30 } });
+	h.check(pathAns?.shown === 2 && pathAns.marks.every((m) => m.kind === 'path' && m.where === 'on screen'), `two paths drawn, both on screen (${short(pathAns)})`);
+	const c1Box = await page.evaluate((sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return { l: r.left, t: r.top, w: r.width, h: r.height }; }, elOf(c1));
+	const pathGroups = await page.evaluate(() => [...document.querySelectorAll('[data-guide-marks] [data-mark]')].map((g) => ({ i: +g.getAttribute('data-mark'), paths: g.querySelectorAll('path').length, text: g.querySelector('text')?.textContent ?? '', pe: getComputedStyle(g).pointerEvents, svg: g.ownerSVGElement?.parentElement?.className ?? '' })));
+	const under = (await items(page)).find((it) => it.i === 0);
+	h.check(!!under && Math.abs(under.x - (c1Box.l + c1Box.w / 2)) < 16 && under.y > c1Box.t + c1Box.h * 0.95 && under.y < c1Box.t + c1Box.h * 1.6 && under.w > c1Box.w * 0.8 && under.w < c1Box.w * 1.4, `the line sits under ${c1}, its width (${short({ under, c1Box })})`);
+	const g0 = pathGroups.find((g) => g.i === 0), g1 = pathGroups.find((g) => g.i === 1);
+	h.check(g0?.paths === 4 && g0.text === 'this row' && g1?.paths === 2 && !g1.text, `a halo and ink line each, a head on the first, its words at the end (${short(pathGroups)})`);
+	h.check(!!g0 && !!g1 && g0.svg !== g1.svg, `the control's line is on the interface layer, the view's on the view layer (${short(pathGroups)})`);
+	await page.evaluate(() => { window.__q3 = window.__tp.test.v1.personAsk.askPerson('files', { n: 3 }, { summary: 'e2e', prompt: 'Let e2e do a third thing?', choices: [{ label: 'Allow', value: 'yes' }, { label: 'Deny', value: 'no', cancel: true }], apply: () => ({ ok: true }) }); });
+	await nap(300);
+	h.check(!(await marksUp(page)), 'a question card: the paths hide');
+	await page.getByRole('button', { name: 'Deny', exact: true }).first().click();
+	await h.eventually(() => marksUp(page), (v) => v, 'the paths are back after the card', 3000);
+	await show({ action: 'clear_guide_marks' });
+	await refuse([{ kind: 'path', points: [[0.5, 0.5]] }], /points/, 'a path of one point is refused');
+	await refuse([{ kind: 'path', control: c1, points: [[0, 0], [3, 0]] }], /control's box/, 'a path reaching past twice its control is refused');
+	await refuse([{ kind: 'path', object: cube, points: [[0, 0], [1, 1]] }], /no object, at or screen/, 'a path on an object is refused');
+	await refuse(Array.from({ length: 4 }, () => ({ kind: 'path', points: Array.from({ length: 32 }, (_, k) => [k / 32, 0.5]) })), /points in one set/, '128 path points in one set are refused (96 at most)');
 	// refused targets: nothing drawn
 	await refuse([{ kind: 'ring', control: 'settings#ai-key' }], /no control/, 'an id made up to look like a refused surface is not a mark target');
 	await refuse([{ kind: 'ring', control: 'inspector#no-such-control' }], /no control/, 'a made-up control id is refused (only ids a ui_tree read issued)');

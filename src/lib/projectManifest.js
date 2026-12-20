@@ -43,6 +43,7 @@ import { sessionHost } from './connectionState';
 import { isViewer } from './objectPermissions';
 import { idbGet, idbPut } from './idb';
 import { safeStorage } from './safeStorage';
+import { shareScope } from './shareScope';
 
 const IDB_KEY = 'project:manifest';
 /** versions of ONE scene kept locally beyond the pinned set (fork 4) — the DEFAULT of
@@ -1310,18 +1311,36 @@ function noteSessionScenes(doc) {
 /**
  * "This project" while we host: the session project's scenes, by name and by file hash (null = the scope does not
  * narrow). sessionVolumes registers it: it knows the scope, the working project and its records.
- * @type {(() => {names: Set<string>, hashes: Set<string>, open?: string} | null) | null}
+ * `files`: every hash a project record holds; `inFolder`: is this folder inside the project.
+ * @typedef {{names: Set<string>, hashes: Set<string>, open?: string, files?: Set<string>, inFolder?: (folderId: string | null | undefined) => boolean}} ProjectScope
+ * @type {(() => ProjectScope | null) | null}
  */
 let projectScenesProbe = null;
-/** @param {(() => {names: Set<string>, hashes: Set<string>, open?: string} | null) | null} fn */
+/** @param {(() => ProjectScope | null) | null} fn */
 export function setProjectScenesProbe(fn) {
 	projectScenesProbe = fn;
+}
+/** nothing of the device named (the scope is on and its facts cannot be read yet) @returns {ProjectScope} */
+const NO_PROJECT_SCENES = () => ({ names: new Set(), hashes: new Set(), files: new Set(), inFolder: () => false });
+/**
+ * What a host under "This project" may name, or null when the scope does not narrow. The scope is read HERE
+ * (a stored setting, there before any module loads): while the probe is not registered yet, or cannot answer,
+ * the answer is "nothing", never "everything".
+ * @returns {ProjectScope | null}
+ */
+function projectScopeNow() {
+	if (get(shareScope) !== 'thisProject') return null;
+	try {
+		return projectScenesProbe?.() ?? NO_PROJECT_SCENES();
+	} catch {
+		return NO_PROJECT_SCENES();
+	}
 }
 /**
  * The scenes a host under "This project" names to the room: the ones the project holds (a scene file of that name,
  * or the scene's current version, is a project record) and the scene everyone stands in. The rest of this device's
  * scenes stay unnamed, as their files stay unsent.
- * @param {Record<string, SceneEntry>} scenes @param {{names: Set<string>, hashes: Set<string>, open?: string}} only
+ * @param {Record<string, SceneEntry>} scenes @param {ProjectScope} only
  */
 export function projectScopedScenes(scenes, only) {
 	/** @type {Record<string, SceneEntry>} */
@@ -1370,16 +1389,17 @@ export function outboundManifest(doc) {
 	// the host (and a solo user, who is one) publishes its project whole; under "This project" that is the
 	// session project's scenes only (names and version hashes of the device's other scenes never leave it)
 	if (get(sessionHost) === null) {
-		/** @type {ReturnType<NonNullable<typeof projectScenesProbe>>} */
-		let only = null;
-		try {
-			only = projectScenesProbe?.() ?? null;
-		} catch {
-			only = { names: new Set(), hashes: new Set() }; // the scope could not be read: name nothing extra
-		}
+		const only = projectScopeNow();
 		if (only) {
 			const scenes = projectScopedScenes(drop(doc.scenes ?? {}), only);
-			return withoutLocalOnlyDeleted(withRenames({ ...doc, scenes }, (n) => n in scenes));
+			// the rest of the document follows: asset hashes and the deleted log name files too
+			const assets = (doc.assets ?? []).filter((h) => !!only.files?.has(h));
+			const deleted = (doc.deleted ?? []).filter((r) => !!r?.folderId && !!only.inFolder?.(r.folderId));
+			/** @type {any} */
+			const scoped = { ...doc, scenes, assets };
+			if (deleted.length) scoped.deleted = deleted;
+			else delete scoped.deleted;
+			return withoutLocalOnlyDeleted(withRenames(scoped, (n) => n in scenes));
 		}
 		return withoutLocalOnlyDeleted(withRenames(hidden.size ? { ...doc, scenes: drop(doc.scenes ?? {}) } : doc, () => true));
 	}

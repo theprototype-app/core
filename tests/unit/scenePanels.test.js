@@ -253,7 +253,7 @@ describe('S2 boot store without the spec core', () => {
 			await m.applyRemoteScenePanels({ list: [{ ...good, script: '// far ' + far }], changedAt: far }, 'Sam');
 			const held = read();
 			expect(held.list[0].script).toBe('// far ' + far); // the list itself is taken as any newest list
-			expect(held.changedAt).toBeLessThanOrEqual(Date.now() + 60_000);
+			expect(held.changedAt).toBeLessThanOrEqual(Date.now() + 10_000);
 			// this device's next edit carries a strictly newer stamp...
 			m.setScenePanels([{ ...good, script: '// mine' }], { silent: true });
 			const mine = read();
@@ -263,8 +263,12 @@ describe('S2 boot store without the spec core', () => {
 			expect(read().list[0].script).toBe('// theirs');
 		}
 		expect(m.roomStamp(1000, 5000)).toBe(1000);
-		expect(m.roomStamp(5000 + 59_000, 5000)).toBe(64_000);
-		expect(m.roomStamp(5000 + 61_000, 5000)).toBe(5000);
+		expect(m.roomStamp(5000 + 9_000, 5000)).toBe(14_000);
+		expect(m.roomStamp(5000 + 11_000, 5000)).toBe(5000);
+		// a stamp this device itself holds from before its clock was set (far ahead) does not freeze it either
+		m.scenePanels.set({ list: [{ ...good, script: '// early' }], changedAt: Date.now() + 5 * 60_000 });
+		await m.applyRemoteScenePanels({ list: [{ ...good, script: '// room' }], changedAt: Date.now() + 50 }, 'Kim');
+		expect(read().list[0].script).toBe('// room');
 		expect(m.roomStamp(NaN, 5000)).toBe(0);
 		expect(m.roomStamp(-Infinity, 5000)).toBe(5000);
 	});
@@ -354,7 +358,9 @@ describe('a press acts on the objects it was counted for', () => {
 
 	it('two top-level objects with one name: removing one never frees the name for the other', async () => {
 		/** @type {any} */
-		let level, box;
+		let level;
+		/** @type {any} */
+		let box;
 		const s = await scene((THREE, group) => {
 			level = big(THREE, group, 'Level');
 			box = new THREE.Object3D();
@@ -374,7 +380,9 @@ describe('a press acts on the objects it was counted for', () => {
 
 	it('a top-level and a nested object with one name: the name stays with the one that was counted', async () => {
 		/** @type {any} */
-		let nested, top;
+		let nested;
+		/** @type {any} */
+		let top;
 		const s = await scene((THREE, group) => {
 			const world = new THREE.Group();
 			world.name = 'World';

@@ -38,6 +38,15 @@ describe('Travel node', () => {
 		expect(second.asked).toEqual(['Arena', 'Cave', 'Later']);
 		second.release();
 		expect(nodeTravelHeld('Arena')).toBe(false);
+		// the holder hears each asked scene once
+		/** @type {string[]} */
+		const heard = [];
+		const third = holdNodeTravel((scene) => heard.push(scene));
+		nodeTravelHeld('Arena');
+		nodeTravelHeld('Arena');
+		nodeTravelHeld('');
+		expect(heard).toEqual(['Arena', 'another scene']);
+		third.release();
 	});
 
 	it('game travel has one door: only travelFromNode opens a scene for a node or the Levels kit, behind the hold', () => {
@@ -51,7 +60,10 @@ describe('Travel node', () => {
 		for (const f of ['nodes/families/game.js', 'gameLevels/travel.js', 'flowRuntime.js']) expect(read(f)).not.toMatch(/\.travelTo(Scene|Level)\(/);
 		// the AI's Play takes the hold before it presses Play, and a check keeps it through its put-back
 		const play = read('ai/playTool.js');
-		expect(play.indexOf('travelHold ??= holdNodeTravel()')).toBeLessThan(play.indexOf('const started_ ='));
-		expect(play.indexOf('travelHold ??= holdNodeTravel()')).toBeGreaterThan(0);
+		const take = play.indexOf('travelHold ??= holdNodeTravel(');
+		expect(take).toBeGreaterThan(0);
+		expect(take).toBeLessThan(play.indexOf('started_ =\n'));
+		// a start that throws lets go of it
+		expect(play.slice(take, take + 1400)).toMatch(/catch \(e\) \{\s*endTravelHold\(\);/);
 	});
 });

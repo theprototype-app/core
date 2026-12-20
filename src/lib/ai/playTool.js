@@ -52,6 +52,8 @@ let startedOwner = '';
 let travelHold = null;
 /** an On Play stop that travels fires on the frames after Play ends: the hold outlives Play by this much */
 const TRAVEL_GRACE_MS = 1500;
+/** a Play asked for that has not started: how long its hold waits for it */
+const TRAVEL_LATE_MS = 30_000;
 /** @param {number} [after] ms */
 function endTravelHold(after = 0) {
 	const hold = travelHold;
@@ -265,21 +267,30 @@ async function startPlay(here, by, from = null) {
 	// from: 'here' / 'look' = that start for this run; 'start' = the scene's start point (no start point: where they are);
 	// here: true = Play here (the person's own last pick); neither = an ordinary press (their own preference applies)
 	// from before the press: a Travel node that fires on Play start meets the hold
-	travelHold ??= holdNodeTravel();
-	const started_ =
-		from === 'here' || from === 'look'
-			? ph.playFrom(from, { flat: true })
-			: here
-				? ph.playHere({ flat: true })
-				: from === 'start'
-					? ph.editorStartApplies() && !ph.hasStartPoint()
-						? ph.playFrom('here', { flat: true })
-						: (playMode.requestPlay({ flat: true, asIs: true }), true)
-					: (playMode.requestPlay({ flat: true }), true);
+	travelHold ??= holdNodeTravel((scene) => line('play-travel', 'The game asked to travel to "' + scene + '". ' + by + ' started this Play, so your scene stayed open. Press Play yourself to follow it.'));
+	/** @type {any} */
+	let started_ = false;
+	try {
+		started_ =
+			from === 'here' || from === 'look'
+				? ph.playFrom(from, { flat: true })
+				: here
+					? ph.playHere({ flat: true })
+					: from === 'start'
+						? ph.editorStartApplies() && !ph.hasStartPoint()
+							? ph.playFrom('here', { flat: true })
+							: (playMode.requestPlay({ flat: true, asIs: true }), true)
+						: (playMode.requestPlay({ flat: true }), true);
+	} catch (e) {
+		endTravelHold(); // a start that threw holds nothing: the person's next own Play travels
+		throw e;
+	}
 	if (!started_) endTravelHold();
 	if (!started_) return fail('Play here could not start (the 3D view is not ready, or the person is in a headset)');
 	for (let i = 0; i < 30 && !playing(); i++) await sleep(50);
-	if (!playing()) endTravelHold(TRAVEL_GRACE_MS);
+	// a Play that enters late (a slow device) still meets the hold: it ends with that Play (the subscriber above), or
+	// after TRAVEL_LATE_MS when no Play came
+	if (!playing()) setTimeout(() => !playing() && endTravelHold(), TRAVEL_LATE_MS);
 	if (!playing()) return fail('Play did not start (the person may have pressed something at the same time): play {action: "play", do: "status"}');
 	started = { view, selection, by, here };
 	debug.starts++;

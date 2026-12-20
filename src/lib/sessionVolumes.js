@@ -33,7 +33,7 @@ import { shareScope, setShareScope } from './shareScope';
 import { sessionVolumes, sessionVolumeById, isSessionVolumeId } from './sessionVolumeState';
 import { explorerItems, explorerFolders, addItemFromBytes, createFolder, itemByHash, itemsByHash } from './explorer';
 import { sharerStamp } from './sharerStamp.js';
-import { projectManifest, isScenePrivateHere, setProjectScenesProbe } from './projectManifest';
+import { projectManifest, isScenePrivateHere, setProjectScenesProbe, sendProjectManifest } from './projectManifest';
 import { sceneAssets } from './sceneAssets';
 import { currentLevel, levelItems, levelSceneName } from './levels';
 import { amPrivate, peerScenes, sameRoomOrUnknown } from './peerScenes';
@@ -408,8 +408,17 @@ setProjectScenesProbe(() => {
 			names.add(levelSceneName(i.name));
 			hashes.add(i.hash);
 		}
-	return { names, hashes, open: /** @type {any} */ (get(currentLevel))?.name || undefined };
+	return {
+		names,
+		hashes,
+		open: /** @type {any} */ (get(currentLevel))?.name || undefined,
+		files: new Set(projectRecords().map((i) => i.hash)),
+		inFolder: (fid) => !!id && !!fid && inProjectFolder(folders, id, fid)
+	};
 });
+// the document sent before this module loaded named nothing of the device (projectManifest fails closed): send it
+// again now that the project's scenes can be told apart
+if (get(shareScope) === 'thisProject' && !get(sessionHost)) sendProjectManifest('');
 
 /** May this peer have the picture of a file we push on share? The rule an ask for its bytes follows, from what is
  * known now (the scene is not re-read for a push). @param {string} peerId @param {string} hash */

@@ -43,9 +43,13 @@ export const scenePanelsListOpen = writable(false);
 
 let lastStamp = 0;
 function stamp() {
-	lastStamp = Math.max(sessionNow(), lastStamp + 1, get(scenePanels).changedAt + 1);
+	// this device's own stamps are read the way a room stamp is: one left far ahead (made before the session clock
+	// was set) counts as now, so it neither freezes this device nor is sent on
+	lastStamp = Math.max(sessionNow(), roomStamp(lastStamp) + 1, heldStamp() + 1);
 	return lastStamp;
 }
+/** the stamp of the list this device holds, as roomStamp reads it */
+const heldStamp = () => roomStamp(get(scenePanels).changedAt);
 
 /** drop open ids whose panel is gone @param {any[]} list */
 function pruneOpen(list) {
@@ -71,7 +75,7 @@ export function setScenePanels(list, opts = {}) {
 }
 
 /** how far ahead of this device's session clock a room stamp may be and still be kept as sent */
-const STAMP_AHEAD_MS = 60_000;
+const STAMP_AHEAD_MS = 10_000;
 /**
  * A room message's stamp as this device keeps it. A stamp far ahead of the session clock (or not a finite number)
  * would win against every later edit, the next `+ 1` included: it counts as now, so the next edit anywhere is newer.
@@ -87,12 +91,12 @@ export function applyRemoteScenePanels(data, by = '') {
 	const at = roomStamp(data?.changedAt);
 	const raw = Array.isArray(data?.list) ? data.list : [];
 	if (!raw.length && !get(scenePanels).list.length) {
-		if (at > get(scenePanels).changedAt) scenePanels.set({ list: [], changedAt: at });
+		if (at > heldStamp()) scenePanels.set({ list: [], changedAt: at });
 		return queue;
 	}
 	return inOrder(async () => {
 		const c = await loadCore();
-		if (at <= get(scenePanels).changedAt) return;
+		if (at <= heldStamp()) return;
 		const list = c.normalizeScenePanels(raw);
 		scenePanels.set({ list, changedAt: at });
 		scenePanelsChangedBy.set(String(by).slice(0, 60));
@@ -128,7 +132,7 @@ export function scenePanelsRestore(payload, replicate = false) {
 	return inOrder(async () => {
 		const c = await loadCore();
 		if (pending === list) pending = null;
-		if (get(scenePanels).changedAt > stamped) return;
+		if (heldStamp() > stamped) return;
 		setScenePanels(list, { silent: !replicate });
 		// the every-release rule: a panel this version cannot read is named, not silently gone
 		if (list.some((p) => Number(p?.spec?.v) > c.SPEC_VERSION))

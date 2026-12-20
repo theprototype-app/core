@@ -1314,7 +1314,8 @@ export async function travelToLevel(hash, name = '', opts = {}) {
 		// a Travel node on the device that holds the scene: work no publish kept (never saved, a loose file, private,
 		// versions off) goes into Sessions first. No backup written = no travel (sessionApply 141.2).
 		let keep = false;
-		if (opts.node === true && get(sessionHost) === null) {
+		// (a player-only page, an exported game or an embed, holds nobody's work: nothing to keep there)
+		if (opts.node === true && get(sessionHost) === null && !get((await import('./playMode')).embedMode)) {
 			try {
 				const at = get(currentLevel);
 				keep = at?.name && typeof at.signature === 'string' ? (await import('./sceneIdentity.js')).recomputeSceneDirty() : (get(objectsGroup)?.children?.length ?? 0) > 0;

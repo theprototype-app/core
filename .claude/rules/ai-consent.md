@@ -16,7 +16,7 @@ paths:
 ---
 # AI consent: rules
 
-Scope: the questions an AI app or invited agent must put to a person, the grants that answer them, and what no answer can grant. Any change here needs a security review.
+Scope: what an AI app or invited agent must ask a person, the grants that answer, and what no answer can grant. Any change needs a security review.
 
 ## Identity and who may grant
 - **Pass the call's own identity to every ask.** Every `askPerson`, `askKnown`, `gateScenewide` and `gateQuality` call passes `ctx.owner` / `callerOf(opts)`, so an answer belongs to the app that asked and to no other. `tests/unit/askOwnerStatic.test.js` fails on a call without one; an `ALLOWLIST` entry must say why the call is the person's own assistant, and a stale entry fails too. (`confirmCore.js`: `callerOf`)
@@ -25,12 +25,12 @@ Scope: the questions an AI app or invited agent must put to a person, the grants
 - **Refused surfaces are not kinds.** Sign-in, account, settings, consent, publishing, connected apps and payment have no kind, so no answer can grant them. Do not add one.
 - **Always is for a named app only.** An unnamed app gets no Always button and a stored Always for one does not count. A guest's grant is session only and is dropped when the guest leaves. (`showGrants.js`: `grantGuest`, `dropGuest`)
 - **Key answers per connection for an unnamed app.** Every unnamed app shows the same name, so `answerKey(kind, by, owner)` adds the call's owner; a named app is one app on every connection. A new per-app answer follows this shape. Guard: `perConnection857`.
-- **Same call, same open question.** A repeat call with the same `askKey`, route, app and prompt returns the open question (`reused: true`); different args are a new question, so an old closure never applies new args. (`confirmCore.js`: `askKey`)
+- **Same call, same open question.** A repeat call with the same `askKey`, route, app and prompt returns the open question (`reused: true`); new args are a new question, so an old closure never applies them. (`confirmCore.js`: `askKey`)
 - **Consent UI is never readable or pressable by an agent.** Consent cards and the trust block carry `data-tree-skip`; keep it on any new consent surface. Tool texts never say needsConfirm or confirmId. (`AllowAllCard.svelte`, `ChatActivity.svelte`)
 
 ## Grant storage
 - **Store the kinds an answer named, never a blanket yes.** `show:grants` is `{app: kind[]}`, so a kind added later is asked on its own even after an older combined grant. Guards: `history107b`, `grantsRead108`. (`showGrants.js`: `GRANT_KINDS`)
-- **Give a new kind its own question.** `read`, `prefs`, undo, play, press and assistant each ask alone, never inside show's combined question and never under "Allow everything". (`showTool.js`: `gateReadKind`, `gatePrefsKind`)
+- **Give a new kind its own question.** `read`, `prefs`, undo, play, press and assistant each ask alone, never inside show's combined question and never under "Allow everything". Scene panel presses ride `panel`. (`showTool.js`: `gateReadKind`, `gatePrefsKind`)
 - **Keep the old-key migration at panel, camera, code.** `OLD_KINDS` must not grow, so no legacy key can grant a later kind. (`showGrants.js`)
 - **Revoking a covered kind takes `all` back.** `revokeGrant` of panel, camera, code or prefs also ends that app's `all` grant. (`showGrants.js`: `ALL_COVERED_KINDS`)
 - **Secret fields stay "(hidden)" whatever is granted.** (`uiTreeCore.js`)

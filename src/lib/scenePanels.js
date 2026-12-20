@@ -152,7 +152,7 @@ function writeMine(change) {
 	safeStorage.setItem(MINE_KEY, JSON.stringify(next));
 }
 // a Revoke or Allow in another tab reaches this one at once
-if (typeof window !== 'undefined') window.addEventListener('storage', (e) => e.key === MINE_KEY && scenePanelsMine.set(readMine()));
+if (typeof window !== 'undefined') window.addEventListener('storage', (e) => (e.key === MINE_KEY || e.key === null) && scenePanelsMine.set(readMine()));
 // An entry is the bare hash when this person (or their own AI) MADE the panel here, 'a:' + hash when they pressed
 // Allow. Both may run; only a panel made here shows text boxes (owner 20 Dec: no text boxes in panels from someone
 // else in 2.4.0), and Settings lists the allowed ones for Revoke.

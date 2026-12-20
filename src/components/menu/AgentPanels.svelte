@@ -148,7 +148,12 @@
 	/** @param {any} sp */
 	function startEdit(sp) {
 		editing = { id: sp.id, title: sp.spec.title, icon: sp.spec.icon, size: { ...sp.spec.size }, tabs: JSON.parse(JSON.stringify(sp.spec.tabs)), script: sp.script, sel: null, error: '' };
+		editedFrom = draftKey(editing);
 	}
+	/** the draft as it was opened: Save stays off until the person changed something (a Save is their own edit) */
+	let editedFrom = $state('');
+	/** @param {PanelDraft} d */
+	const draftKey = (d) => JSON.stringify([d.title, d.icon, d.tabs, d.script]);
 	/** the draft as a spec (the shape the normalizer reads) @param {PanelDraft} d */
 	const draftSpec = (d) => ({ title: d.title, icon: d.icon, size: d.size, tabs: d.tabs });
 	const editPanel = $derived(editing ? $scenePanels.list.find((p) => p.id === editing?.id) ?? null : null);
@@ -622,7 +627,7 @@
 				</div>
 				{#if d.error}<p class="ap-status ap-tone-error" role="status" data-ed-error>{d.error}</p>{/if}
 				<span class="sp-held-btns">
-					<Button size="sm" variant="primary" disabled={!editPreview?.ok || !editPanel} data-ed-save onclick={saveEdit}>Save</Button>
+					<Button size="sm" variant="primary" disabled={!editPreview?.ok || !editPanel || draftKey(d) === editedFrom} data-ed-save onclick={saveEdit}>Save</Button>
 					<Button size="sm" variant="secondary" onclick={() => (editing = null)}>Cancel</Button>
 				</span>
 			</div>

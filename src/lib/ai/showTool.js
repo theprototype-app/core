@@ -447,6 +447,17 @@ async function customPanelAction(p, args, by, owner) {
 	return { panel: label, custom: true, state: 'open', front: true, values: now?.values ?? {}, ...(done.length ? { done } : {}) };
 }
 
+/** a scene panel press is paced on its own (each can be up to 200 edits): one per panel per PRESS_GAP_MS @type {Map<string, number>} */
+const lastPanelPress = new Map();
+const PRESS_GAP_MS = 1500;
+/** @param {string} id */
+async function pressGap(id) {
+	const now = Date.now();
+	if (now - (lastPanelPress.get(id) ?? 0) < PRESS_GAP_MS) return false;
+	lastPanelPress.set(id, now);
+	return true;
+}
+
 /**
  * 67 S3: show {panel: <a scene panel's title>}: open / focus / close the person's window of it; `press` a button as
  * the person's hand would (owner 20 Dec: buttons only, only a panel whose scripts may run on this device; what the
@@ -469,6 +480,9 @@ async function scenePanelAction(sp, args, by, owner) {
 		(await import('../keyboardNav.js')).agentOpens(); // N2: the AI's window never takes the keyboard
 		openScenePanels.update((o) => [...o.filter((x) => x !== sp.id), sp.id]);
 	}
+	// a press is a scene edit with its own undo step and pace: never one of several steps (their put-back cannot take it back)
+	if (args.press !== undefined && batch) return fail(label + ': press a scene panel button in its own show call, not inside steps', { refused: true });
+	if (args.press !== undefined && !(await pressGap(sp.id))) return fail(label + ': one press at a time: wait a moment', { retryAfter: 1, busy: true });
 	if (args.set !== undefined) return fail(label + ': a scene panel takes no set from you (a change runs its script). Change its values with hud {action: "scene_panel", op: "update", values}', { refused: true });
 	/** @type {string[]} */
 	const done = [];

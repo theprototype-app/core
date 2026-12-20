@@ -125,8 +125,8 @@ export function allowScenePanels(ids, shown) {
 }
 
 /**
- * S3 Edit panel: Save. The person saw this layout and script in the editor and saved it here, so it is this
- * device's own (R1a), whoever made the panel before. ONE undo step; the values keep what the panel had.
+ * S3 Edit panel: Save. The person saw this layout and script in the editor and saved it here, so it may run on
+ * this device (R1a); a panel made elsewhere counts as allowed, not made here. ONE undo step; the values keep what the panel had.
  * @param {string} id @param {{spec: any, script: string}} draft
  * @returns {{panel: any} | {error: string}}
  */
@@ -136,7 +136,10 @@ export function saveScenePanelEdit(id, draft) {
 	if (!p) return { error: 'This panel is no longer in the scene' };
 	const r = normalizeScenePanel({ id, spec: draft?.spec, script: draft?.script ?? '', values: p.values, pinned: p.pinned });
 	if (!r.ok) return { error: r.error };
-	markScenePanelMine(r.panel);
+	// made here stays made; a panel from someone else that the person read and saved is ALLOWED (it runs, its text
+	// boxes stay off, and Settings lists it for Revoke)
+	if (isScenePanelMade(p)) markScenePanelMine(r.panel);
+	else markScenePanelAllowed(r.panel);
 	commitList(
 		list().map((x) => (x.id === id ? r.panel : x)),
 		('Edited the scene panel ' + r.panel.spec.title).slice(0, 120)
@@ -227,6 +230,20 @@ export async function scenePanelEvent(id, d, opts = {}) {
 	if (ev.kind === 'change') setValues(id, { [ev.control]: ev.value });
 	if (!p.script.trim()) return '';
 	if (!isScenePanelMine(p)) return (note(id, 'Scripts are off for this panel.', 'warn'), 'scripts are off for this panel'); // R2: held, nothing compiled
+	if (inFlight.has(id)) return 'the panel is still running its last press';
+	inFlight.add(id);
+	try {
+		return await runPress(id, p, ev, opts);
+	} finally {
+		inFlight.delete(id);
+	}
+}
+
+/** panels whose script is running now (one press at a time per panel) @type {Set<string>} */
+const inFlight = new Set();
+
+/** the run itself, once R2 allowed it @param {string} id @param {any} p @param {any} ev @param {{by?: string, owner?: string}} opts */
+async function runPress(id, p, ev, opts) {
 	await panelSandboxReady();
 	// every await before the last check (L1): the edits then apply with no gap a role change or a load could use
 	toolsMod ??= await import('./ai/tools.js');
@@ -285,6 +302,10 @@ async function applyEdits(edits, label, by, removeBudget) {
 				continue;
 			}
 			const o = found.node;
+			if (isDraft(o)) {
+				problems.push(e.op + ' "' + e.ref + '": not found');
+				continue;
+			}
 			if (lockedByPeer(o.uuid)) {
 				problems.push(e.op + ' "' + e.ref + '": someone else is editing it');
 				continue;
@@ -312,6 +333,7 @@ function removalEffect(group, edits) {
 		const found = findRef(group, e.ref);
 		if (!('node' in found)) continue;
 		const o = found.node;
+		if (isDraft(o)) continue;
 		if (e.op === 'move') {
 			const shrunk = Array.isArray(e.scale) && e.scale.some((/** @type {any} */ v) => Math.abs(Number(v)) < SCALE_GONE);
 			const away = Array.isArray(e.position) && o.position.distanceTo({ x: Number(e.position[0]) || 0, y: Number(e.position[1]) || 0, z: Number(e.position[2]) || 0 }) > AWAY_M;
@@ -343,6 +365,9 @@ const aiViewOf = (p) => ({
 	script: p.script
 });
 
+/** is this script text one a panel made elsewhere carries (in this scene)? @param {string} script */
+const copiedFromOthers = (script) => !!script.trim() && list().some((p) => p.script === script && !isScenePanelMade(p));
+
 /** a panel by id or exact title @param {any} args */
 function aiPanelOf(args) {
 	const want = String(args?.id ?? args?.panel ?? args?.title ?? '').trim();
@@ -371,7 +396,20 @@ export const SCENE_PANEL_AI_NOTE =
  */
 export function aiScenePanel(args, by = 'The assistant') {
 	const op = String(args?.op ?? (args?.id || args?.panel ? 'update' : args?.title || args?.controls || args?.spec ? 'create' : 'list'));
-	if (op === 'list') return { panels: list().map(aiViewOf), max: SCENE_PANELS_MAX, note: SCENE_PANEL_AI_NOTE };
+	if (op === 'list') {
+		// one panel by id: its whole script; all of them: the first lines only (other people's text, kept small)
+		const one = args?.id || args?.panel ? aiPanelOf(args) : null;
+		if (one) return { panels: [aiViewOf(one)], max: SCENE_PANELS_MAX, note: SCENE_PANEL_AI_NOTE };
+		return {
+			panels: list().map((p) => {
+				const v = aiViewOf(p);
+				const lines = p.script.split('\n');
+				return { ...v, script: lines.slice(0, 4).join('\n').slice(0, 400), scriptLines: lines.length, ...(lines.length > 4 || p.script.length > 400 ? { more: 'list with this id for the whole script' } : {}) };
+			}),
+			max: SCENE_PANELS_MAX,
+			note: SCENE_PANEL_AI_NOTE
+		};
+	}
 	if (iAmViewer()) return { error: 'a viewer cannot change scene panels', refused: true };
 	if (get(isLocked) === true) return { error: 'the person is playing: scene panels are edited in Edit mode. Ask them to press Esc first', refused: true };
 	if (op === 'create') {
@@ -379,7 +417,9 @@ export function aiScenePanel(args, by = 'The assistant') {
 		const id = newScenePanelId(list().map((p) => p.id));
 		const r = normalizeScenePanel({ id, spec: aiSpecOf(args), script: args?.script ?? '', values: args?.values });
 		if (!r.ok) return { error: r.error };
-		markScenePanelMine(r.panel);
+		// a script copied from a panel made elsewhere is not the AI's own writing: allowed at most, never made here
+		if (copiedFromOthers(r.panel.script)) markScenePanelAllowed(r.panel);
+		else markScenePanelMine(r.panel);
 		commitList([...list(), r.panel], (by + ': added the scene panel ' + r.panel.spec.title).slice(0, 120));
 		return { created: aiViewOf(r.panel), note: 'It is in the scene\'s Scene panels list. show {panel: "' + r.panel.spec.title + '"} opens it for the person; a press runs its script.' };
 	}
@@ -399,8 +439,14 @@ export function aiScenePanel(args, by = 'The assistant') {
 	const r = normalizeScenePanel({ id: p.id, spec: touchesSpec ? aiSpecOf(args, p.spec) : p.spec, script: wrote ? args.script : p.script, values: { ...p.values, ...(args?.values ?? {}) }, pinned: p.pinned });
 	if (!r.ok) return { error: r.error };
 	const wasMine = isScenePanelMine(p);
-	if (wrote || isScenePanelMade(p)) markScenePanelMine(r.panel);
-	else if (wasMine && scenePanelHash(r.panel) !== scenePanelHash(p)) markScenePanelAllowed(r.panel); // the person allowed this code; only its layout changed
+	const made = isScenePanelMade(p);
+	// made here stays made. A panel from someone else: a new script the AI wrote (not one copied from a panel made
+	// elsewhere) or a layout change of code the person allowed is ALLOWED, never made (text boxes stay off, Revoke lists it)
+	if (made && !(wrote && copiedFromOthers(r.panel.script))) markScenePanelMine(r.panel);
+	else if ((wrote && !copiedFromOthers(r.panel.script)) || (wasMine && !wrote)) {
+		markScenePanelAllowed(r.panel);
+		if (!made && scenePanelHash(r.panel) !== scenePanelHash(p)) note(p.id, by + ' changed this panel. Check its labels before you press.', 'warn');
+	}
 	commitList(
 		list().map((x) => (x.id === p.id ? r.panel : x)),
 		(by + ': changed the scene panel ' + r.panel.spec.title).slice(0, 120)

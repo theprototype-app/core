@@ -7,7 +7,7 @@
 //   4  a panel from a file is held: the AI cannot press it, an update WITHOUT a script keeps it held, an update that
 //      brings its own script makes it run
 //   5  Edit panel: the person renames, adds a button, writes a script; the preview follows; Save = one undo step
-//      and the panel runs here (also for a held panel: the person saw and saved it)
+//      and the panel runs here; a held panel: Save is off until a change, then it runs as allowed (not made here)
 //   6  a reserved title in the editor: the preview shows the refusal and Save stays off
 //   7  S7: app menu Scene panels shows the first-use tip; Tree tool example -> Scatter places 40 trees as ONE undo
 //      step; the tip has retired
@@ -110,6 +110,9 @@ h.run(async () => {
 	h.check(up1?.updated?.runs === false && (await panelBy(A, 'Foreign tool 2'))?.runs === false, `4. an update without a script keeps it held (${short(up1)})`);
 	const up2 = await call('scene_panel', { op: 'update', id: fid, script: "scene.create({ kind: 'box', name: 'Foreign box' }); panel.log('own words');" });
 	h.check(up2?.updated?.runs === true, `4. an update that brings its own script runs here (${short(up2)})`);
+	const cp = await call('scene_panel', { op: 'create', title: 'Copy cat', controls: [{ type: 'button', id: 'go', label: 'Go' }], script: "scene.create({ kind: 'box', name: 'Foreign box' }); panel.log('own words');" });
+	h.check(cp?.created?.madeHere === false, `4. an AI create that copies a script made elsewhere is not "made here" (${short(cp)})`);
+	await call('scene_panel', { op: 'delete', id: cp?.created?.id });
 	const del = await call('scene_panel', { op: 'delete', id: fid });
 	h.check(del?.deleted === fid && !(await panelBy(A, 'Foreign tool 2')), `4. delete (${short(del)})`);
 
@@ -144,8 +147,10 @@ h.run(async () => {
 	await page.locator('button[aria-label="Edit Second foreign"]').first().click();
 	const ed2 = page.locator('[data-scene-panel-editor="' + hid + '"]');
 	await ed2.waitFor({ timeout: 10000 });
+	h.check(await ed2.locator('[data-ed-save]').isDisabled(), '5. Save stays off until the person changes something');
+	await ed2.locator('[data-ed-script]').fill("scene.create({ kind: 'box', name: 'Foreign box' }); panel.log('read and saved');");
 	await ed2.locator('[data-ed-save]').click();
-	await h.eventually(() => panelBy(A, 'Second foreign'), (p) => p?.runs === true && p.made === true, '5. saved in Edit panel here: it runs', 8000);
+	await h.eventually(() => panelBy(A, 'Second foreign'), (p) => p?.runs === true && p.made === false, '5. a panel from someone else, changed and saved here: it runs as allowed (not made here)', 8000);
 
 	// ---- 6. a reserved title -----------------------------------------------------------------------------------
 	await page.locator('button[aria-label="Edit Second foreign"]').first().click();

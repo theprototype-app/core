@@ -53,6 +53,7 @@ const ALLOWED = {
 		'src/components/menu/dialogs/RecordingDialog.svelte': 'the recording dialog',
 		'src/components/moment/MomentDialog.svelte': 'the moment dialog',
 		'src/lib/bake/bakeApply.js': 'a baked scene applied',
+		'src/lib/bake/probeApply.js': 'baked light probes applied (itself loaded lazily by bakeApply, with the baked scene)',
 		'src/lib/bake/bakeRunner.js': 'a bake run',
 		'src/lib/moment/momentExport.js': 'a moment export',
 		'src/lib/recording/offlineRender.js': 'an offline render'

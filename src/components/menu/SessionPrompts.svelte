@@ -10,7 +10,7 @@
 	// has never been saved"): `modal frame={false}`, never the full-screen .tp-modal-frame sheet.
 	import ModalDialog from '../ui/ModalDialog.svelte';
 	import Button from '../ui/Button.svelte';
-	import { restoreAvailable, restoreSnapshot, dismissRestore } from '$lib/autosave';
+	import { restoreAvailable, restoreSnapshot, restoreEarlier, dismissRestore } from '$lib/autosave';
 	import { ingestGate, resolveIngestGate } from '$lib/commandsHandler.svelte';
 	import { ingestVerdict, profileFor } from '$lib/sceneBudget';
 
@@ -54,6 +54,12 @@
 					This copy is older than your last change at {new Date($restoreAvailable.newerChangeAt).toLocaleTimeString()}, so the newest changes are not in it.
 				</p>
 			{/if}
+			<!-- the copy kept from before the newest one: the newest may be the short one (a fresh start, a restore that did not finish) -->
+			{#if $restoreAvailable.earlier}
+				<p class="sp-msg" id="restore-session-earlier-note">
+					An earlier copy is also kept: {$restoreAvailable.earlier.objects} object{$restoreAvailable.earlier.objects === 1 ? '' : 's'}, saved {new Date($restoreAvailable.earlier.ts).toLocaleString()}.
+				</p>
+			{/if}
 			<!-- 27-D: the last attempt to restore THIS snapshot never reached a clean flow tick -->
 			{#if $restoreAvailable.risky}
 				<p class="sp-warn">
@@ -63,6 +69,9 @@
 		</div>
 		{#snippet footer()}
 			<Button id="restore-session-restore" variant="primary" onclick={() => restoreSnapshot()}>Restore</Button>
+			{#if $restoreAvailable.earlier}
+				<Button id="restore-session-earlier" variant="outline" onclick={() => restoreEarlier()}>Restore earlier copy</Button>
+			{/if}
 			<Button id="restore-session-dismiss" variant="outline" onclick={() => dismissRestore()}>Dismiss</Button>
 		{/snippet}
 	</ModalDialog>

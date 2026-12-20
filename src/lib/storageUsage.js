@@ -58,7 +58,7 @@ import { deleteMaterialPreset } from './materialPresets'; // 37 R5
 import { userModules, removeUserModule } from './userModules';
 import { sharedThumbs, forgetSharedThumb } from './assetShare';
 import { sleeveSlots, clearSlot } from './vr/vrSleeve';
-import { clearSavedSession } from './autosave';
+import { clearSavedSession, clearEarlierCopy } from './autosave';
 // 36 B14: the checkpoint timeline's rows are their own category (its index is structure)
 import { checkpoints, deleteCheckpoint, KEY as KEY_CHECKPOINT, INDEX_KEY as KEY_CHECKPOINT_INDEX } from './checkpoints';
 import { fmtBytes } from './transferLedger';
@@ -236,6 +236,7 @@ const KEY_PRESET = 'envpreset:';
 const KEY_MATPRESET = 'matpreset:'; // 37 R5
 const KEY_SLEEVE = 'vrsleeve-slots-v1';
 const KEY_AUTOSAVE = 'latest';
+const KEY_AUTOSAVE_EARLIER = 'latest-previous';
 const KEY_PACKDIMS = 'pack:dims-v1'; // 39 P4
 
 /** how long one idb read may take before the scan gives up on measuring it */
@@ -668,6 +669,18 @@ export async function scanStorage() {
 				});
 				continue;
 			}
+			if (key === KEY_AUTOSAVE_EARLIER) {
+				push({
+					id: key,
+					category: 'autosave',
+					label: 'Earlier restore point',
+					sub: 'the copy kept from before the newest restore point',
+					bytes: valueBytes((await safeGet(key)).value),
+					removable: true,
+					kind: 'autosave-earlier'
+				});
+				continue;
+			}
 
 			// ---- 39 P4: the sizes this device measured for pack items -----------------
 			if (key === KEY_PACKDIMS) {
@@ -817,6 +830,9 @@ export async function reclaimRow(row) {
 				return row.bytes;
 			case 'autosave':
 				await clearSavedSession();
+				return row.bytes;
+			case 'autosave-earlier':
+				await clearEarlierCopy();
 				return row.bytes;
 			case 'checkpoint':
 				await deleteCheckpoint(String(row.ref));

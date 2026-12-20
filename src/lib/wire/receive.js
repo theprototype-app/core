@@ -30,10 +30,12 @@ import { gateHolds, applyAskKnown } from '$lib/sessions';
 import { objectsGroup } from '../../stores/sceneStore';
 import { get } from 'svelte/store';
 import { APPLY } from './apply.js';
+import { boundStamps } from './stamps.js';
 
 /** @typedef {import('../peerHandler.svelte.js').PeerConnection} PeerConnection (a type only: no import at run time) */
 /** does this page hold an object under this id? (as peerHandler's) @param {string} uuid */
 const holdsObject = (uuid) => !!get(objectsGroup)?.getObjectByProperty('uuid', uuid);
+
 
 /**
  * The inbound chain of one link. Returns its `receive(data, via, bytes)`: the link's `data` handler, and what the
@@ -195,6 +197,8 @@ export function createReceiver(self, conn) {
 		// unordered datagram overtaken by the next one, or a streamed move that lost the race
 		// to the committed (reliable, newer) move that ended the drag
 		if (!self.staleFilter.accept(conn.peer, data)) return;
+		// a latest-wins stamp from past the window is read as now, so it cannot hold the record against later edits
+		boundStamps(data);
 		tapPose(conn.peer, data, via);
 		self.appliedFrom.set(conn.peer, (self.appliedFrom.get(conn.peer) ?? 0) + 1); // 101: what reached dispatch
 		try {

@@ -7,6 +7,7 @@ paths:
   - "src/lib/assetShare.js"
   - "src/lib/meshGeoApply.js"
   - "src/lib/objectPermissions.js"
+  - "src/lib/wire/stamps.js"
 ---
 # Replication: rules
 
@@ -45,6 +46,8 @@ state. The step-by-step checklist is the `peer-feature` skill.
 - **Pick ONE sync model per feature and never mix them.** Deterministic: seed and params plus the synced clock
   (effects, scripts, sound loops); the determinism is the netcode. Authoritative: one peer simulates and broadcasts
   (physics).
+- **A new latest-wins record gets a row in `LATEST_WINS`.** The receive chain reads a stamp more than 10 s past
+  our session clock as now, so one message cannot outrank every later edit. (`wire/stamps.js`; unit `wireStamps`)
 - **Singleton shared state (the environment) is latest-wins on a `changedAt` stamp.** A symmetric pull needs a fixed
   direction (lower count pulls, peer id breaks the tie), or two drifted peers swap for ever.
 - **Serializers call `parkAnimatedAtBase()` first** (send objects, save, autosave, sessions), or a receiver bakes a

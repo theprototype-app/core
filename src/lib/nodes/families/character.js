@@ -3,6 +3,9 @@
 // used to live elsewhere: `sockets` (flowSockets OUTPUT / INPUT / OUTPUT_HANDLES), `card` (the
 // Nodes.svelte component key) and `eval` (evalNodeBody's case; runtime helpers come in as `rt`).
 // A LEAF: nothing here imports the runtime. Adding a node = one entry in this file.
+// NODE-01 part A: the three ACTION nodes carry `trigger.act`, updateCharNodes' per-type bodies moved verbatim
+// (registry.ActLocals: resolved data, `fired(handle)`, clock, ctx). The Character Controller stays a declaration
+// the runtime reads (it is not triggered and acts on no object).
 
 import { PLAY_VIEWS, PLAY_VIEW_DEFAULTS } from '../../playViewSettings.js'; // 92-input GC4 (a leaf)
 import { KART_DEFAULTS } from '../../kartDrive.js'; // a leaf
@@ -110,7 +113,24 @@ export default {
 				{ key: 'jumpHeight', kind: 'range', min: 0, max: 5, step: 0.1 }
 			],
 			sockets: { out: 'effect', in: { trigger: 'event', release: 'event', target: 'object' } },
-			card: 'AnimationNode'
+			card: 'AnimationNode',
+			trigger: {
+				act(node, { data: d, fired }, rt) {
+					const uuid = rt.charTargetOf(node, d);
+					// release FIRST: a graph that pulses both in one frame means "hand it back",
+					// and possess() itself releases any current ride before taking a new one
+					if (fired('release')) rt.possessRef?.release?.();
+					if (fired('trigger') && uuid)
+						rt.possessRef?.possess?.(uuid, {
+							camera: ['chase', 'orbit', 'first', 'none'].includes(d.camera) ? d.camera : 'chase',
+							speed: rt.num(d.speed ?? 4),
+							turnSpeed: rt.num(d.turnSpeed ?? 2.5),
+							eyeHeight: rt.num(d.eyeHeight ?? 1.7),
+							mouseLook: d.mouseLook === true,
+							jumpHeight: rt.num(d.jumpHeight ?? 1.2)
+						});
+				}
+			}
 		},
 		// the camera half of possess WITHOUT the movement half — something else owns
 		// the object's transform (the sim, a clip, a peer) and we only fly behind it.
@@ -127,7 +147,14 @@ export default {
 				target: 'target object'
 			},
 			sockets: { out: 'effect', in: { trigger: 'event', stop: 'event', target: 'object' } },
-			card: 'AnimationNode'
+			card: 'AnimationNode',
+			trigger: {
+				act(node, { data, fired }, rt) {
+					const uuid = rt.charTargetOf(node, data);
+					if (fired('stop')) rt.possessRef?.stopFollowCam?.();
+					if (fired('trigger') && uuid) rt.possessRef?.startFollowCam?.(uuid);
+				}
+			}
 		},
 		// read AND write the movement speed, which is what closes the user's named
 		// ask: keypress -> movespeed(set) is "buttons adjust flying speed", and the
@@ -146,6 +173,13 @@ export default {
 			// fallback would have handed them anyway — listed so the table says so out loud.
 			sockets: { out: 'number', in: { set: 'event', value: 'number' } },
 			card: 'AnimationNode',
+			trigger: {
+				// the value rides a number socket, so a keypress -> Number -> Move Speed(set)
+				// chain is "a button that changes my flying speed"
+				act(_node, { data, fired }, rt) {
+					if (fired('set')) rt.setPlayMoveSpeed(rt.num(data.value ?? rt.DEFAULT_FLY_SPEED));
+				}
+			},
 			eval(node, { d }, rt) {
 				// the speed that is ACTUALLY in force, by the same precedence
 				// PointerLockControls uses: the live override, else the Character Controller's

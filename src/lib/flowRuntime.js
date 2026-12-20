@@ -18,7 +18,7 @@ import { objectsGroup, isLocked, sceneRevision, globalScene, noteVisibility } fr
 import { peers, showToast, showInfoToast, dismissToastById} from '../stores/appStore';
 import { animationTypes, findNodeSpec } from './nodeCatalog';
 import { num, bool } from './nodes/coerce.js'; // NODE-13: the built-ins' value rules, one copy
-import { nodeEvalOf, nodeTickOf, nodeFireOf, nodeHudStateOf, corePairTicks, coreTypesFlagged } from './nodes/index.js'; // 2.0 N1: evalNodeBody dispatches through the definitions
+import { nodeEvalOf, nodeTickOf, nodeFireOf, nodeHudStateOf, nodeTriggerOf, nodeDriveOf, corePairTicks, coreTypesFlagged, coreTriggerTypes, coreDriveTypes } from './nodes/index.js'; // 2.0 N1: evalNodeBody dispatches through the definitions
 // 21-E7.6: hudKinds is a leaf (it reads only moduleHudKinds, itself svelte/store-only)
 import { isIndexValuedKind } from './hudKinds';
 import { moduleEffects, moduleFrameTasks } from './moduleSDK';
@@ -2080,6 +2080,9 @@ const behaviourActed = new Map();
 /** 36 (U10): what the input pass did (the debug hook / suites) */
 export const behaviourInputStats = { offered: 0, stale: 0, refused: 0, held: 0, last: /** @type {any} */ (null) };
 
+/** NODE-01 part A: the key-like sources (`trigger.key`): a held re-stamp of one is one press */
+const HELD_SOURCE_TYPES = new Set(coreTriggerTypes('key'));
+
 /**
  * 2.0-n3b: is `stamp` on a behaviour input the held-key re-stamp of the press already delivered at
  * `prev`? Only for an input fed by Key Press / Gamepad Button nodes (not 'up' — it never re-stamps),
@@ -2092,7 +2095,7 @@ export function heldRestamp(sources, prev, stamp) {
 	if (!sources.length) return false;
 	let pulse = Infinity;
 	for (const src of sources) {
-		if (!src || (src.type !== 'keypress' && src.type !== 'gamepadbutton')) return false;
+		if (!src || !HELD_SOURCE_TYPES.has(src.type)) return false; // NODE-01 part A: `trigger.key` (families/triggers.js)
 		if ((src.data?.edge ?? 'down') === 'up') return false;
 		pulse = Math.min(pulse, Number(src.data?.pulse ?? 0.3) || 0.3);
 	}
@@ -2604,6 +2607,8 @@ export function syncGameCameraNow() {
 const charActed = new Map();
 /** the several-controllers warning is explained ONCE, not once a frame */
 let charMultipleWarned = false;
+/** NODE-01 part A: one ActLocals object, refilled per action node (a `trigger.act` reads it and never keeps it) @type {import('./nodes/registry.js').ActLocals} */
+const actLocals = { data: null, fired: () => false, time: 0, ctx: null };
 
 /**
  * The object a character action acts on: an explicit `target` input first, then an
@@ -2745,36 +2750,20 @@ function updateCharNodes(time, ctx) {
 		return !staleTrigger(node, stamp);
 	};
 	const seen = new Set();
+	/** @type {any} */ let actNode = null;
+	const firedHere = (/** @type {string} */ handle) => fired(actNode, handle);
 	for (const node of nodes) {
-		const type = node.type;
-		if (type !== 'possessnode' && type !== 'camerafollow' && type !== 'movespeed') continue;
+		// NODE-01 part A: an action node's turn lives on its definition (`trigger.act`, families/character.js)
+		const act = nodeTriggerOf(node.type)?.act;
+		if (!act) continue;
 		seen.add(node.id);
 		seeActionNode(node, time);
-		const d = resolveInputs(node, nodes, edges, time, ctx);
-		if (type === 'movespeed') {
-			// the value rides a number socket, so a keypress -> Number -> Move Speed(set)
-			// chain is "a button that changes my flying speed"
-			if (fired(node, 'set')) setPlayMoveSpeed(num(d.value ?? DEFAULT_FLY_SPEED));
-			continue;
-		}
-		const uuid = charTargetOf(node, d);
-		if (type === 'possessnode') {
-			// release FIRST: a graph that pulses both in one frame means "hand it back",
-			// and possess() itself releases any current ride before taking a new one
-			if (fired(node, 'release')) possessRef?.release?.();
-			if (fired(node, 'trigger') && uuid)
-				possessRef?.possess?.(uuid, {
-					camera: ['chase', 'orbit', 'first', 'none'].includes(d.camera) ? d.camera : 'chase',
-					speed: num(d.speed ?? 4),
-					turnSpeed: num(d.turnSpeed ?? 2.5),
-					eyeHeight: num(d.eyeHeight ?? 1.7),
-					mouseLook: d.mouseLook === true,
-					jumpHeight: num(d.jumpHeight ?? 1.2)
-				});
-		} else {
-			if (fired(node, 'stop')) possessRef?.stopFollowCam?.();
-			if (fired(node, 'trigger') && uuid) possessRef?.startFollowCam?.(uuid);
-		}
+		actLocals.data = resolveInputs(node, nodes, edges, time, ctx);
+		actNode = node;
+		actLocals.fired = firedHere;
+		actLocals.time = time;
+		actLocals.ctx = ctx;
+		act(node, actLocals, RT);
 	}
 	// forget nodes that no longer exist, so a rebuilt node starts fresh — and takes a
 	// NEW first-seen cutoff with it, which is what makes the refusal above hold for a
@@ -3365,28 +3354,12 @@ function applyColors() {
 
 /** @param {any} source @param {string} uuid */
 function applyColorTo(source, uuid) {
+	// NODE-01 part A: a value source's direct apply lives on its definition (`drive`, families/input.js)
+	const drive = nodeDriveOf(source.type);
+	if (!drive) return;
 	const object = sceneObjects.getObjectByProperty('uuid', uuid);
 	if (!object) return;
-
-	if (source.type === 'colorpicker' && source.data?.color) {
-		if (object.material?.color) object.material.color.set(source.data.color);
-	} else if (source.type === 'slider') {
-		// slider scales its target (20 = neutral 1.0); animated targets scale via their base
-		const factor = Math.min(Math.max((source.data?.value ?? 20) / 20, 0.05), 5);
-		const base = baseState.get(uuid);
-		if (base) base.scale = [factor, factor, factor];
-		else object.scale.set(factor, factor, factor);
-	} else if (source.type === 'switcher' && object.geometry) {
-		// 4.4: items[index] drives the swap (2.0: a node saved with only `shape` is upgraded when its file opens)
-		const items = switcherItems(source.data);
-		const shape = items[Math.min(Math.max(num(source.data?.index ?? 0), 0), items.length - 1)] ?? 'cube';
-		if (object.userData.switcherShape !== shape) {
-			object.userData.switcherShape = shape;
-			object.geometry.dispose();
-			object.geometry =
-				shape === 'pyramid' ? new THREE.ConeGeometry(1.4, 2, 4) : new THREE.BoxGeometry(2, 2, 2);
-		}
-	}
+	drive(source, object, baseState.get(uuid), RT);
 }
 
 /** Do the edges currently animate this object? @param {string} uuid */
@@ -3659,7 +3632,8 @@ function typedFallback(vtype) {
 }
 // existing input sources that also expose a value on their output handle
 // (4.4: switcher outputs its selected index)
-const sourceValueTypes = ['slider', 'colorpicker', 'objectselector', 'switcher'];
+/** NODE-01 part A: the value sources wired straight to an object (`drive`), plus the selector itself */
+const sourceValueTypes = [...coreDriveTypes(), 'objectselector'];
 
 /** djb2 hash of a string -> uint32 (Random seed) @param {string} str */
 function hashString(str) {
@@ -4228,19 +4202,10 @@ function nextTriggerLog(map, nodeId, t, walkId, walkHandle, touched) {
 				const held = next[target.id];
 				next[target.id] = { count: (held?.count ?? 0) + 1, lastT: t };
 			} else if (handle === 'trigger' || handle === 'back') next[target.id] = { count: 0, lastT: t };
-		} else if (target.type === 'random') {
-			// B6 shipped `reroll` as a DEAD input, and this is where it died: the roll
-			// reads `ctx.triggers[<the random node>]`, and NOTHING ever wrote an entry
-			// for a random node - applyNodeTrigger stamps the SOURCE and, before this
-			// batch, only a Counter target. So `rerolls` was 0 for the node's whole
-			// life and the input was a silent no-op.
-			//
-			// The count is bumped because "how many times was this rerolled" is a real
-			// readout, but THE SEED READS `lastT`, NOT THE COUNT - see the random case
-			// in evalNodeBody for why: a count cannot converge for a late joiner, and a
-			// stamp can.
-			if (handle === 'reroll')
-				next[target.id] = { count: (next[target.id]?.count ?? 0) + 1, lastT: t };
+		} else if (nodeTriggerOf(target.type)?.push) {
+			// NODE-01 part A: the push state lives on the target's definition (`trigger.push`, families/input.js: Random)
+			const entry = /** @type {any} */ (nodeTriggerOf(target.type)).push(handle, t, next[target.id]);
+			if (entry) next[target.id] = entry;
 		} else if (target.type === 'once') {
 			// `rearm` DELETES the entry instead of restamping it: a live stamp on a
 			// disarmed Once reads as a fresh pulse to every stamp-edge consumer
@@ -4413,6 +4378,10 @@ export function fireModuleTrigger(type, match, opts) {
 	return fired;
 }
 
+/** NODE-01 part A: the event sources an object click / a player grab pulses, from their definitions (`trigger.on`) */
+const CLICK_SOURCE_TYPES = new Set(coreTriggerTypes('on', 'click'));
+const GRAB_SOURCE_TYPES = new Set(coreTriggerTypes('on', 'grab'));
+
 /** @param {string} uuid */
 export function fireObjectClick(uuid) {
 	let fired = 0; // 30b: how many On Click nodes this reached (additive return)
@@ -4425,10 +4394,10 @@ export function fireObjectClick(uuid) {
 		}
 	}
 	nodes.forEach((node) => {
-		if (node.type !== 'onclick') return;
+		if (!CLICK_SOURCE_TYPES.has(node.type)) return; // NODE-01 part A: `trigger.on: 'click'` (families/triggers.js)
 		// H1: an unwired OnClick inside the clicked object's own graph also fires
 		if (reachesObjectSelector(node.id, uuid) || implicitOwnerOf(node) === uuid) {
-			noteCheck(node.id, { who: objectNameOf(uuid) ?? 'an object', fired: true }); // 78 F26
+			if (nodeTriggerOf(node.type)?.check) noteCheck(node.id, { who: objectNameOf(uuid) ?? 'an object', fired: true }); // 78 F26
 			noteFired(node, uuid); // 102b-flows
 			// 21-G4: a perPlayer On Click keeps its pulse LOCAL — that one bit is the
 			// whole per-player collectible (see replicatesPulse)
@@ -4449,7 +4418,7 @@ export function fireObjectClick(uuid) {
 export function fireObjectGrab(uuid) {
 	let fired = 0;
 	nodes.forEach((node) => {
-		if (node.type !== 'ongrab') return;
+		if (!GRAB_SOURCE_TYPES.has(node.type)) return; // NODE-01 part A: `trigger.on: 'grab'`
 		if (reachesObjectSelector(node.id, uuid) || implicitOwnerOf(node) === uuid) {
 			noteFired(node, uuid); // 102b-flows
 			applyNodeTrigger(node.id, syncedNow(), replicatesPulse(node));
@@ -4899,7 +4868,7 @@ export function toggleAnimDebug(nodeId) {
  * anything. @param {string} uuid @returns {boolean} */
 export function objectHasOnClick(uuid) {
 	return nodes.some(
-		(node) => node.type === 'onclick' && (reachesObjectSelector(node.id, uuid) || implicitOwnerOf(node) === uuid)
+		(node) => CLICK_SOURCE_TYPES.has(node.type) && (reachesObjectSelector(node.id, uuid) || implicitOwnerOf(node) === uuid)
 	) || !!sitSpotFor(uuid); // 85 I3: a seat takes the click too
 }
 
@@ -6762,8 +6731,9 @@ function runTick(now) {
 		if (held.size || padHeld.size) {
 			const trigs = get(flowTriggers);
 			nodes.forEach((node) => {
-				const isPad = node.type === 'gamepadbutton';
-				if (!isPad && node.type !== 'keypress') return;
+				const device = nodeTriggerOf(node.type)?.key; // NODE-01 part A (families/triggers.js)
+				if (!device) return;
+				const isPad = device === 'gamepad';
 				if (!(isPad ? padHeld.has(node.data?.button) : held.has(node.data?.code))) return;
 				// 21-E3: an 'up' node must stay silent while the key is held - its moment
 				// is the release.
@@ -7002,10 +6972,8 @@ export function startFlowRuntime() {
 				// against a 'Gamepad*' code and a Key Press node on `data.code` against a
 				// KeyboardEvent code, so neither can ever be fired by the other's hardware — that
 				// is the whole reason pad codes are namespaced and share this channel.
-				const matches =
-					node.type === 'keypress'
-						? node.data?.code === code
-						: node.type === 'gamepadbutton' && node.data?.button === code;
+				const device = nodeTriggerOf(node.type)?.key; // NODE-01 part A: `trigger.key` (families/triggers.js)
+				const matches = device === 'keyboard' ? node.data?.code === code : device === 'gamepad' && node.data?.button === code;
 				if (!matches) return;
 				const edge = node.data?.edge ?? 'down';
 				const fires = kind === 'up' ? edge === 'up' : edge !== 'up';
@@ -7253,6 +7221,9 @@ const RT = {
 	switcherIndexOf,
 	switcherItems,
 	switcherRadioIndex,
+	THREE, // NODE-01 part A: Switcher's drive builds its shape (the families stay import-free leaves)
+	charTargetOf, // NODE-01 part A: the Character actions' target
+	setPlayMoveSpeed, // NODE-01 part A: Move Speed's `set`
 	sessionNow, // NODE-01 music: Note Trigger dates a note by its stamp
 	stampWall, // sound-nodes-a: a stamp's wall time (a note's `at`)
 	upcomingBeatStamp, // sound-nodes-a: the look-ahead that puts a note on the beat
@@ -7282,6 +7253,10 @@ const RT = {
 	},
 	get inputRuntimeRef() {
 		return inputRuntimeRef;
+	},
+	/** NODE-01 part A: possess.js, PRIMED (null until the import lands); the Character actions drive it */
+	get possessRef() {
+		return possessRef;
 	},
 	get sceneObjects() {
 		return sceneObjects;

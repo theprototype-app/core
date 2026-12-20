@@ -1,5 +1,6 @@
 // @ts-nocheck
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import * as THREE from 'three';
 
 // fileHandler.svelte.js uses runes (the autosaveParks shim)
 globalThis.$state ??= Object.assign((v) => v, { raw: (v) => v });
@@ -74,5 +75,69 @@ describe('playtest walk to an object', () => {
 		const { approachPoint } = await import('../../src/lib/ai/runtimeCore.js');
 		expect(approachPoint([0, 1.6, 0], [10, 0.5, 0], 1)).toEqual([9, null, 0]);
 		expect(approachPoint([9.5, 1.6, 0], [10, 0, 0], 1)).toEqual([9.5, null, 0]);
+	});
+});
+
+// gaps-play-4: a parts clip (animate_parts) on a door: a send taken mid-swing must carry the rest pose, and a Lid
+// re-sent by a peer (the same model, a new Lid instance) must not leave the clip driving the old, detached Lid.
+describe('parts clip: park at rest + rebind a swapped part', async () => {
+	const ai = await import('../../src/lib/animatedImports.js');
+	const { runParkHooks } = await import('../../src/lib/parkHooks.js');
+	const { objectsGroup } = await import('../../src/stores/sceneStore.js');
+	const Z = new THREE.Vector3(0, 0, 1);
+	const door = () => {
+		const group = new THREE.Group();
+		const root = new THREE.Group();
+		root.name = 'Door';
+		const lid = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 0.1));
+		lid.name = 'Lid';
+		root.add(lid);
+		group.add(root);
+		objectsGroup.set(group);
+		const q = (a) => new THREE.Quaternion().setFromAxisAngle(Z, a).toArray();
+		const clip = new THREE.AnimationClip('Open', 0.5, [new THREE.QuaternionKeyframeTrack('Lid.quaternion', [0, 0.5], [...q(0), ...q(Math.PI / 2)])]);
+		expect(ai.ensureClipModel(root)).toBe(true);
+		ai.addClipAction(root.uuid, clip, 'h');
+		ai.setClipPlayback(root.uuid, [{ name: 'Open', loop: false }]);
+		ai.setAnimationState(root.uuid, { clip: 'Open', playing: true, speed: 1, at: 0 }, false);
+		return { root, clip };
+	};
+	const turn = (o) => 2 * Math.acos(Math.min(1, Math.abs(o.quaternion.w)));
+
+	it('a playing parts clip is parked at rest for a send and comes back after', () => {
+		const { root } = door();
+		ai.tickAnimatedMixers();
+		const lid = root.getObjectByName('Lid');
+		expect(Math.abs(turn(lid) - Math.PI / 2)).toBeLessThan(1e-3); // played once long ago: held open
+		const live = lid.quaternion.clone();
+		const unpark = runParkHooks();
+		expect(turn(lid)).toBeLessThan(1e-3);
+		unpark();
+		expect(lid.quaternion.angleTo(live)).toBeLessThan(1e-3);
+	});
+
+	it('a Lid swapped 1:1 by a sync re-registers the model: the clip drives the NEW Lid and keeps playing', () => {
+		const { root, clip } = door();
+		const before = ai.animatedRecordOf(root.uuid);
+		const old = root.getObjectByName('Lid');
+		const fresh = old.clone();
+		fresh.quaternion.setFromAxisAngle(Z, 1); // the pose the sync caught it in
+		root.remove(old);
+		root.add(fresh);
+		const t0 = Date.now();
+		const spy = vi.spyOn(Date, 'now').mockReturnValue(t0 + 60000); // the synced clock, past the sweep's 0.5 s throttle
+		try {
+			ai.tickAnimatedMixers();
+		} finally {
+			spy.mockRestore();
+		}
+		const after = ai.animatedRecordOf(root.uuid);
+		expect(after).not.toBe(before);
+		expect(after.rest.has(fresh)).toBe(true);
+		expect(ai.animationState(root.uuid)?.playing).toBe(true);
+		ai.addClipAction(root.uuid, clip, 'h'); // what clipAssets' re-bind does (bytes by hash)
+		ai.setClipPlayback(root.uuid, [{ name: 'Open', loop: false }]);
+		ai.tickAnimatedMixers();
+		expect(Math.abs(turn(fresh) - Math.PI / 2)).toBeLessThan(1e-3);
 	});
 });

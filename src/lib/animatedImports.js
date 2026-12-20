@@ -12,6 +12,7 @@ import { normalizeBehavior } from './behaviorCore';
 import { normalizeLayerFields, layersOf, poseLayers, stopLayers } from './tpanim/clipLayers.js';
 import { markLatticesDirty } from './lattice/latticeMark.js'; // 111 deform
 import { setReparsedRootTest, partRootLanded } from './partKeys.js'; // 199: authored sets on a re-parsed model's inner nodes
+import { registerParkHook } from './parkHooks.js'; // gaps-play-4: a playing parts clip is parked at rest for every send/save
 
 // Animated imports (GLTF/GLB and, since 17-D2, FBX). Rigs cannot survive the
 // per-node GLTF sync (bones are children and the exporter round-trip is lossy),
@@ -557,12 +558,68 @@ const PARTS_SETTLE_MS = 4000;
  * @param {any} root @param {any} record
  */
 function growParts(root, record) {
-	const n = nodeCountOf(root);
-	if (n === record.nodeCount) return;
+	let n = 0;
+	let fresh = false;
+	root.traverse((/** @type {any} */ o) => {
+		n++;
+		if (o !== root && !record.rest.has(o)) fresh = true;
+	});
+	if (!fresh && n === record.nodeCount) return;
+	// gaps-play-4: a PART swapped 1:1 by an object sync (the same count, a new instance: a peer re-sent the part) left
+	// the clip actions bound to the old, detached node, so the part froze where the sync caught it. Re-register the
+	// model as for a replaced root: its transport carries on and the clips bind to the new nodes.
+	if (fresh && [...record.rest.keys()].some((/** @type {any} */ o) => !isUnder(o, root))) {
+		dropPartsRecord(root.uuid, record, true);
+		if (ensureClipModel(root)) {
+			attachClipRefs(root.uuid);
+			loadGraphRuntime(root);
+		}
+		return;
+	}
 	record.nodeCount = n;
 	captureRest(root, record.rest);
 	if (clipRefsOf(root).some((r) => !record.assets?.[r.name])) attachClipRefs(root.uuid);
 }
+
+/** @param {any} o @param {any} root */
+function isUnder(o, root) {
+	for (let p = o; p; p = p.parent) if (p === root) return true;
+	return false;
+}
+
+// gaps-play-4: EVERY SERIALIZER PARKS (flowRuntime's parkAnimatedAtBase runs the hooks): a parts clip that is playing
+// (or driven) puts the nodes its mixer animates back on their rest pose, and the live pose returns after. Without it a
+// send or save taken mid-swing carried the swung part as the part's own pose (a door re-sent while opening came back
+// half open for every peer). Only the nodes the clips bind: a part no clip moves keeps what the person set.
+registerParkHook(() => {
+	/** @type {[any, number[], number[], number[]][]} */
+	const live = [];
+	const states = get(animatedObjects);
+	for (const [uuid, record] of mixers) {
+		if (!record.parts || !record.rest || (!states[uuid]?.playing && !drivers.has(uuid))) continue;
+		/** @type {Set<any>} */
+		const nodes = new Set();
+		for (const pm of record.mixer?._bindings ?? []) if (pm?.binding?.node) nodes.add(pm.binding.node);
+		for (const o of nodes) {
+			const r = record.rest.get(o);
+			if (!r || !o.position) continue;
+			live.push([o, o.position.toArray(), o.quaternion.toArray(), o.scale.toArray()]);
+			o.position.fromArray(r.p);
+			o.quaternion.fromArray(r.q);
+			o.scale.fromArray(r.s);
+			o.updateMatrix?.();
+		}
+	}
+	if (!live.length) return null;
+	return () => {
+		for (const [o, p, q, sc] of live) {
+			o.position.fromArray(p);
+			o.quaternion.fromArray(q);
+			o.scale.fromArray(sc);
+			o.updateMatrix?.();
+		}
+	};
+});
 
 // A peer's clipRefs / animGraph / transport message can land while its OBJECT is still in this
 // peer's ingest queue (an agent imports a model and animates it at once): parked here by uuid and

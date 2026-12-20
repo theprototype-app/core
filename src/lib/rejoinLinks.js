@@ -75,8 +75,8 @@ export function createRelinks(deps) {
 	const fromHost = new Map();
 	/** links proving themselves @type {Map<string, Proof>} */
 	const proofs = new Map();
-	/** host: a secret a returning dial took and has not proven yet @type {Map<string, {s: string, role?: string, at: number}>} */
-	const taken = new Map(); // (rows as in `parked`)
+	/** host: a secret a returning dial took and has not proven yet @type {Map<string, {s: string, role?: string, inv?: string, at: number}>} */
+	const taken = new Map();
 
 	const unregister = registerSecretSource(() => [
 		...[...issued.values()].map((v) => v.s),

@@ -122,7 +122,7 @@ describe('latest-wins stamps at the receive boundary', () => {
 	});
 
 	test('a deep or cyclic-looking document is walked to a bound, never for ever', () => {
-		let deep = { at: 1.7e308 };
+		/** @type {any} */ let deep = { at: 1.7e308 };
 		for (let i = 0; i < 200; i++) deep = { at: 1.7e308, next: deep };
 		const m = { type: 'manifest', manifest: { changedAt: NOW, deep } };
 		expect(() => boundStamps(m)).not.toThrow();

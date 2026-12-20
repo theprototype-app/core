@@ -15,7 +15,8 @@
 // and playMode are history-family; this module sits in the assistant's static graph and the catalog's SSR load).
 import { isManySelector, resolveSelector } from '../selectorCore.js'; // 102b-flows
 import { get } from 'svelte/store';
-import { refProblem } from './objectRefScene.js';
+import * as THREE from 'three';
+import { refProblem, sceneRef } from './objectRefScene.js';
 import { objectsGroup, isLocked, globalCamera } from '../../stores/sceneStore.js';
 import { notifications } from '../../stores/appStore.js';
 import { allNodes, allEdges, flowTriggers, scriptErrors } from '../../stores/flowStore.js';
@@ -31,6 +32,7 @@ import {
 	nodeRuntime,
 	normalizePlaytest,
 	walkSeconds,
+	approachPoint,
 	firedBetween,
 	PLAYTEST_MAX_SECONDS
 } from './runtimeCore.js';
@@ -334,6 +336,24 @@ async function playtest(args) {
 	const camera = /** @type {any} */ (get(globalCamera));
 	if (!camera) return { error: 'The 3D view is not ready yet.' };
 	const [flow, playMode, diag] = await Promise.all([import('$lib/flowRuntime'), import('$lib/playMode'), Promise.resolve(diagnosticEntries)]);
+	// gaps-play-3: a walk to an object ends `stop` m short of it (coming from the point before), on the floor there
+	{
+		let at = camera.position.toArray();
+		for (const s of plan.steps) {
+			if (!s.walk) continue;
+			for (let i = 0; i < s.walk.length; i++) {
+				const p = s.walk[i];
+				if (!Array.isArray(p)) {
+					const r = sceneRef(p.object);
+					if ('error' in r) return { error: 'walk: ' + r.error };
+					const c = new THREE.Box3().setFromObject(r.node).getCenter(new THREE.Vector3());
+					s.walk[i] = approachPoint(at, c.toArray(), s.stop ?? 1);
+					(s.targets ??= {})[i] = r.node.name || r.node.uuid;
+				}
+				at = [s.walk[i][0], at[1], s.walk[i][2]];
+			}
+		}
+	}
 	// gaps-hud-play (G1): a floor point [x, z] stands on the first surface under it (looked for from 2 m over the
 	// walker's own feet, else from high above; nothing there = the walker's own height)
 	if (plan.steps.some((s) => s.walk?.some((/** @type {any} */ p) => p[1] === null))) {
@@ -370,6 +390,24 @@ async function playtest(args) {
 	}
 	/** @type {any[]} */
 	const log = [];
+	// gaps-play-3: what the walk reached that is not a flow node: Checkpoint pads (this player's respawn point
+	// moved) and the dialogue lines that showed
+	const [cps, talk] = await Promise.all([import('$lib/gameLevels/checkpoints.js'), import('$lib/dialogue/view.js')]);
+	/** @type {string[]} */
+	const checkpoints = [];
+	/** @type {{speaker: string, text: string, choices?: string[]}[]} */
+	const dialogue = [];
+	let cpSeen = get(cps.checkpointPoint);
+	const offCp = cps.checkpointPoint.subscribe((v) => {
+		if (v && v !== cpSeen && v.kind === 'checkpoint') checkpoints.push(v.name);
+		cpSeen = v;
+	});
+	let lineSeen = '';
+	const offTalk = talk.dialogueView.subscribe((v) => {
+		if (!v || v.key === lineSeen || dialogue.length >= 20) return;
+		lineSeen = v.key;
+		dialogue.push({ speaker: v.speaker, text: String(v.text).slice(0, 160), ...(v.choices?.length ? { choices: v.choices.slice(0, 6) } : {}) });
+	});
 	try {
 		for (const s of plan.steps) {
 			if (s.walk) {
@@ -385,7 +423,8 @@ async function playtest(args) {
 						await sleep(100);
 					}
 				}
-				log.push({ did: 'walked to', at: s.walk[s.walk.length - 1] });
+				const last = s.walk.length - 1;
+				log.push({ did: 'walked to', at: s.walk[last].map((/** @type {number} */ v) => Math.round(v * 100) / 100), ...(s.targets?.[last] ? { near: s.targets[last] } : {}) });
 			} else if (s.look) {
 				camera.lookAt(s.look[0], s.look[1], s.look[2]);
 				camera.updateMatrixWorld?.();
@@ -416,6 +455,8 @@ async function playtest(args) {
 		}
 		await sleep(300); // a pulse made by the last step reaches its consumers on the next ticks
 	} finally {
+		offCp();
+		offTalk();
 		if (!wasPlaying && args?.stayInPlay !== true) playMode.exitPlay();
 	}
 	const nodesNow = allNodes();
@@ -433,9 +474,11 @@ async function playtest(args) {
 		...(fired.length > 60 ? { moreFired: fired.length - 60 } : {}),
 		game: { before: gameBefore, after: gameView() },
 		hud: hudValues(),
+		...(checkpoints.length ? { checkpoints } : {}),
+		...(dialogue.length ? { dialogue } : {}),
 		...(errors.length || behaviourErrs.length ? { errors: [...errors, ...behaviourErrs] } : {}),
 		seconds: Math.round((Date.now() - startedAt) / 100) / 10,
-		note: fired.length ? undefined : 'Nothing fired. ' + sayCall('inspect_runtime', ' {node}') + ' says why a node did not.'
+		note: fired.length || checkpoints.length || dialogue.length ? undefined : 'Nothing fired. ' + sayCall('inspect_runtime', ' {node}') + ' says why a node did not.'
 	};
 }
 

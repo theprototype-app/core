@@ -57,3 +57,22 @@ describe('a failed file save says so', () => {
 		expect(await fileSaveOrSay('tp', async () => {})).toBe(true);
 	});
 });
+
+// gaps-play-3: a playtest walk to an object stops short of it, on the floor.
+describe('playtest walk to an object', () => {
+	it('an object name or uuid is a walk point; stop is checked', async () => {
+		const { normalizePlaytest } = await import('../../src/lib/ai/runtimeCore.js');
+		const r = normalizePlaytest([{ walk: 'Guide' }, { walk: [[0, 2], 'door-uuid'], stop: 2 }]);
+		expect(r.steps[0]).toEqual({ walk: [{ object: 'Guide' }], speed: 3, stop: 1 });
+		expect(r.steps[1].walk[1]).toEqual({ object: 'door-uuid' });
+		expect(r.steps[1].stop).toBe(2);
+		expect(normalizePlaytest([{ walk: 'x', stop: 50 }]).error).toMatch(/stop/);
+		// points only: the step shape is unchanged
+		expect(normalizePlaytest([{ walk: [1, 2] }]).steps[0]).toEqual({ walk: [[1, null, 2]], speed: 3 });
+	});
+	it('approachPoint ends stop m short, coming from where the walker is', async () => {
+		const { approachPoint } = await import('../../src/lib/ai/runtimeCore.js');
+		expect(approachPoint([0, 1.6, 0], [10, 0.5, 0], 1)).toEqual([9, null, 0]);
+		expect(approachPoint([9.5, 1.6, 0], [10, 0, 0], 1)).toEqual([9.5, null, 0]);
+	});
+});

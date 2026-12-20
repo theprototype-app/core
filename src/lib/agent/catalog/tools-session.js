@@ -6,7 +6,7 @@ export default [
 		name: 'playtest',
 		title: 'Play the game as a test player',
 		marks: { destructive: false },
-		description: 'Play the game as a virtual player in YOUR OWN Play (agent page only; it never moves a person): walk a path, look at a point, click or grab an object, press a key or a HUD button, wait. Then it reports which nodes fired, the game state before and after, what the HUD shows and any errors. It fires SOURCES the way a player does (a click reaches On Click nodes); a step on an action node does nothing. Walk points are on the floor ([x, z] stands on the floor there); your eye is 1.6 m above them. Clicks and pickups count for real in the shared game, like a person playing.',
+		description: 'Play the game as a virtual player in YOUR OWN Play (agent page only; it never moves a person): walk a path, look at a point, click or grab an object, press a key or a HUD button, wait. Then it reports which nodes fired, the game state before and after, what the HUD shows and any errors. It fires SOURCES the way a player does (a click reaches On Click nodes); a step on an action node does nothing. Walk points are on the floor ([x, z] stands on the floor there); your eye is 1.6 m above them. A walk point may be an object (uuid or exact name): you stop `stop` m short of it (default 1), to test a walk-up trigger or a talker. The report also lists the Checkpoint pads reached and the dialogue lines that showed. Clicks and pickups count for real in the shared game, like a person playing.',
 		audience: 'agent page',
 		parameters: {
 			type: 'object',
@@ -14,11 +14,12 @@ export default [
 				steps: {
 					type: 'array',
 					maxItems: 40,
-					description: 'in order, each ONE of: {walk: [[x,y,z] or [x,z], …], speed?} · {look: [x,y,z]} · {click: uuid} · {grab: uuid} · {key: "KeyE", hold?} · {hud: elementId} · {wait: seconds}',
+					description: 'in order, each ONE of: {walk: [[x,y,z] or [x,z] or an object, …], speed?, stop?} · {look: [x,y,z]} · {click: uuid} · {grab: uuid} · {key: "KeyE", hold?} · {hud: elementId} · {wait: seconds}',
 					items: {
 						type: 'object',
 						properties: {
-							walk: { type: 'array', items: { type: 'array', items: { type: 'number' } }, description: 'floor points to walk through' },
+							walk: { type: 'array', items: { anyOf: [{ type: 'array', items: { type: 'number' } }, { type: 'string' }] }, description: 'floor points, or objects (uuid or exact name), to walk through' },
+							stop: { type: 'number', description: 'metres short of an object walk point (default 1)' },
 							speed: { type: 'number', description: 'walking speed m/s (default 3)' },
 							look: { type: 'array', items: { type: 'number' }, description: '[x,y,z] to face' },
 							click: { type: 'string', description: 'object uuid' },

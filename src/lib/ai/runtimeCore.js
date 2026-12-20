@@ -486,11 +486,19 @@ export function normalizePlaytest(raw) {
 		if (kind === 'walk') {
 			// gaps-hud-play (G1): a floor point [x, z] is taken too; its y (null) is the floor there, found at run time
 			const one = Array.isArray(s.walk) && (vec3(s.walk) || vec2(s.walk));
-			const pts = /** @type {any[]} */ (one ? [s.walk] : Array.isArray(s.walk) ? s.walk : []).map((/** @type {any} */ p) => vec3(p) ?? (vec2(p) ? [p[0], null, p[1]] : null));
-			if (!pts.length || pts.length > 50 || pts.some((p) => !p)) return { error: at + 'walk takes a point [x,y,z] or a floor point [x,z], or up to 50 of them (metres)' };
+			// gaps-play-3: an object (its uuid or exact name) is taken too: the walk ends `stop` m short of it, on the
+			// floor; resolved at run time ({object} here)
+			const objRef = (/** @type {any} */ p) => (typeof p === 'string' && p.trim() && p.length <= 64 ? { object: p.trim() } : null);
+			const pts = /** @type {any[]} */ (one || objRef(s.walk) ? [s.walk] : Array.isArray(s.walk) ? s.walk : []).map(
+				(/** @type {any} */ p) => vec3(p) ?? (vec2(p) ? [p[0], null, p[1]] : objRef(p))
+			);
+			if (!pts.length || pts.length > 50 || pts.some((p) => !p))
+				return { error: at + 'walk takes a point [x,y,z], a floor point [x,z] or an object (uuid or exact name), or up to 50 of them (metres)' };
 			const speed = s.speed === undefined ? WALK_SPEED : Number(s.speed);
 			if (!Number.isFinite(speed) || speed < 0.2 || speed > 20) return { error: at + 'speed: 0.2 to 20 m/s' };
-			steps.push({ walk: pts, speed });
+			const stop = s.stop === undefined ? 1 : Number(s.stop);
+			if (!Number.isFinite(stop) || stop < 0 || stop > 20) return { error: at + 'stop: 0 to 20 m short of an object' };
+			steps.push(pts.some((p) => !Array.isArray(p)) ? { walk: pts, speed, stop } : { walk: pts, speed });
 		} else if (kind === 'look') {
 			if (!vec3(s.look)) return { error: at + 'look takes a point [x,y,z] to face' };
 			steps.push({ look: s.look });
@@ -511,6 +519,20 @@ export function normalizePlaytest(raw) {
 		}
 	}
 	return { steps, seconds };
+}
+
+/**
+ * gaps-play-3: where a walk to an object ends: `stop` m short of its centre, coming from `from`, as a floor point
+ * (y null). Standing on it already (closer than stop) = where the walker is.
+ * @param {number[]} from @param {number[]} target @param {number} stop @returns {(number | null)[]}
+ */
+export function approachPoint(from, target, stop) {
+	const dx = target[0] - from[0];
+	const dz = target[2] - from[2];
+	const d = Math.hypot(dx, dz);
+	if (d <= stop) return [from[0], null, from[2]];
+	const k = (d - stop) / d;
+	return [from[0] + dx * k, null, from[2] + dz * k];
 }
 
 /** how long a walk takes (s) @param {number[]} from @param {(number | null)[][]} pts a floor point has y null @param {number} speed */

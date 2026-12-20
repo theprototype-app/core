@@ -8,6 +8,7 @@ import {
 	serializeTppanel,
 	parseTppanel,
 	STARTER_PANEL,
+	TREE_TOOL_PANEL,
 	SCENE_PANELS_MAX,
 	RUN_EDITS_MAX,
 	RUN_REMOVES_MAX,
@@ -33,6 +34,21 @@ describe('scene panel records', () => {
 		expect(r.panel.values).toEqual({ count: 10 });
 		expect(r.panel.script).toContain('scene.create');
 		expect(r.panel.pinned).toBe(false);
+	});
+
+	it('S7 the Tree tool example: 40 trees around the selection in one press, every edit passes the run check', () => {
+		const r = normalizeScenePanel({ id: 'tt', ...TREE_TOOL_PANEL });
+		expect(r.ok).toBe(true);
+		if (!r.ok) return;
+		const sel = { find: () => null, selected: () => [{ uuid: 'u2', name: 'Rock', position: [10, 0, -4] }] };
+		const out = runPanelScriptInGuest(r.panel.script, { control: 'scatter', kind: 'press' }, r.panel.values, 7, sel, RUN_EDITS_MAX);
+		expect(out?.error).toBeUndefined();
+		expect(out?.edits.length).toBe(40);
+		const checked = checkRunEdits(out?.edits);
+		expect(checked.ok).toBe(true);
+		const far = out?.edits.map((/** @type {any} */ e) => Math.hypot(e.spec.position[0] - 10, e.spec.position[2] + 4));
+		expect(Math.max(...far)).toBeLessThanOrEqual(12);
+		expect(out?.log).toBe('scattered 40 trees');
 	});
 
 	it('refuses bad ids, a credential field, markup labels and a huge script', () => {

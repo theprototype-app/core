@@ -82,11 +82,11 @@ export function mayEditPanels() {
 /** the same, as a store the window redraws on */
 export const canEditPanels = derived([rolesInfo, isLocked], () => mayEditPanels());
 
-/** New: the starter panel, made here, so it is this device's own (R1a) */
-export function newScenePanel() {
+/** New: the starter panel (or the Tree tool example), made here, so it is this device's own (R1a) @param {'starter' | 'tree'} [kind] */
+export function newScenePanel(kind = 'starter') {
 	if (!mayEditPanels() || list().length >= SCENE_PANELS_MAX) return null;
 	const id = newScenePanelId(list().map((p) => p.id));
-	const r = normalizeScenePanel({ id, ...STARTER_PANEL });
+	const r = normalizeScenePanel({ id, ...(kind === 'tree' ? panelCore.TREE_TOOL_PANEL : STARTER_PANEL) });
 	if (!r.ok) return null;
 	markScenePanelMine(r.panel);
 	commitList([...list(), r.panel], 'Added a scene panel');

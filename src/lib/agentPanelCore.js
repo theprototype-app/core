@@ -669,6 +669,32 @@ export const STARTER_PANEL = Object.freeze({
 	].join('\n')
 });
 
+// S7: the example in the Scene panels list: a slider, a Scatter button, and a script that places trees around the
+// selection (or the middle of the scene) as ONE undo step
+export const TREE_TOOL_PANEL = Object.freeze({
+	spec: {
+		title: 'Tree tool',
+		icon: 'sparkles',
+		controls: [
+			{ type: 'slider', id: 'count', label: 'Trees', min: 1, max: 60, step: 1, value: 40 },
+			{ type: 'slider', id: 'radius', label: 'Spread', min: 2, max: 40, step: 1, value: 12, unit: 'm' },
+			{ type: 'button', id: 'scatter', label: 'Scatter', variant: 'primary' },
+			{ type: 'status', id: 'note', text: 'Select an object to scatter around it.' }
+		]
+	},
+	script: [
+		'// runs when a button is pressed or a control changes (event.control, event.kind)',
+		"if (event.control === 'scatter') {",
+		'	const at = scene.selected()[0]?.position ?? [0, 0, 0];',
+		'	for (let i = 0; i < values.count; i++) {',
+		'		const a = rand() * Math.PI * 2, r = Math.sqrt(rand()) * values.radius, s = 0.6 + rand() * 0.8;',
+		"		scene.create({ kind: 'primitive', primitive: 'Cone', name: 'Tree ' + (i + 1), color: '#2f7d32', position: [at[0] + Math.cos(a) * r, s, at[2] + Math.sin(a) * r], scale: [s, s * 2, s] });",
+		'	}',
+		"	panel.log('scattered ' + values.count + ' trees');",
+		'}'
+	].join('\n')
+});
+
 // S5 (R6): titles and button labels a scene panel may not wear. A courtesy list (the chrome the spec cannot
 // touch is the defence); compared after case folding, whitespace collapse and look-alike letters folded.
 // Refusal words G (owner 20 Dec).

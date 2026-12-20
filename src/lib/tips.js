@@ -58,6 +58,9 @@ export const TIP_DECAL = 'decal-first-use';
 /** 98 P6: the Baked light first-use how-to (presets → Bake → Photo; retires on the first bake, or its ✕) */
 export const TIP_BAKE = 'bake-light-first-use';
 
+/** 67 S7: the Scene panels list's first-use how-to (retires on the first New panel, example or Edit panel Save) */
+export const TIP_SCENE_PANELS = 'scene-panels-first-use';
+
 /** 68: Film mode's first-use how-to (retires on the first take, or its ✕) */
 export const TIP_FILM = 'film-first-use';
 

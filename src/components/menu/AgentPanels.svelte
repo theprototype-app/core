@@ -51,6 +51,12 @@
 		onRunNote
 	} from '$lib/scenePanelRun.js';
 	import { normalizeScenePanel, PANEL_ICONS } from '$lib/agentPanelCore.js';
+	import { tipShown, dismissTip, TIP_SCENE_PANELS } from '$lib/tips.js';
+	const panelsTip = tipShown(TIP_SCENE_PANELS);
+	/** New panel or the Tree tool example, the person's own (retires the first-use tip) @param {'starter' | 'tree'} kind */
+	function makePanel(kind) {
+		if (newScenePanel(kind)) dismissTip(TIP_SCENE_PANELS);
+	}
 
 	// P1 VR: in a headset the same panels are a board in front of the person (agentPanelsVR.js)
 	$effect(() => {
@@ -204,7 +210,10 @@
 		if (!editing) return;
 		const r = saveScenePanelEdit(editing.id, { spec: draftSpec(editing), script: editing.script });
 		if ('error' in r) editing.error = r.error;
-		else editing = null;
+		else {
+			editing = null;
+			dismissTip(TIP_SCENE_PANELS);
+		}
 	}
 
 	/** which tab each panel shows @type {Record<string, string>} */
@@ -640,6 +649,9 @@
 						</span>
 					</div>
 				{/if}
+				{#if $panelsTip && $canEditPanels}
+					<p class="ap-help" data-tip="scene-panels">Try the Tree tool example, then press the pencil on its window to change its controls and script.</p>
+				{/if}
 				{#if !$scenePanels.list.length}
 					<p class="ap-help">This scene has no panels yet. A panel is a small tool window with sliders and buttons that change the scene.</p>
 				{/if}
@@ -664,7 +676,8 @@
 				</ul>
 				{#if $canEditPanels}
 					<span class="sp-held-btns">
-						<Button size="sm" variant="secondary" disabled={$scenePanels.list.length >= SCENE_PANELS_MAX} onclick={() => newScenePanel()}>New panel</Button>
+						<Button size="sm" variant="secondary" disabled={$scenePanels.list.length >= SCENE_PANELS_MAX} onclick={() => makePanel('starter')}>New panel</Button>
+						<Button size="sm" variant="secondary" disabled={$scenePanels.list.length >= SCENE_PANELS_MAX} data-tree-example onclick={() => makePanel('tree')}>Tree tool example</Button>
 						<Button size="sm" variant="secondary" onclick={() => fileInput?.click()}>Import {TPPANEL_EXT}</Button>
 						<input bind:this={fileInput} type="file" accept={TPPANEL_EXT} hidden data-scene-panel-import onchange={importFile} />
 					</span>

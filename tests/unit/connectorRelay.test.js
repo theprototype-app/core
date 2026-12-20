@@ -376,7 +376,7 @@ describe('dispatcher', () => {
 		await flush();
 		expect(x.ran).toEqual([]);
 		const m = x.sent[0].error.message;
-		expect(m).toMatch(/^Invalid arguments for create_objects — nothing ran\. args\.objects: expected array, got object\. Expected objects: \[/);
+		expect(m).toMatch(/^Invalid arguments for create_objects: nothing ran\. args\.objects: expected array, got object\. Expected objects: \[/);
 		const example = /Example call: create_objects (\{.*?\})\. Every field of it:/.exec(m)?.[1];
 		expect(JSON.parse(example ?? 'null').objects).toEqual([{ kind: 'primitive' }]);
 		// the example is a call the same dispatcher takes

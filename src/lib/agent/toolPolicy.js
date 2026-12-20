@@ -27,7 +27,7 @@ export function missingToolsFor(facts) {
 	const out = [];
 	if (!facts.physics)
 		for (const name of ['set_physics', 'create_joints', 'control_simulation'])
-			out.push({ name, reason: 'physics tools are off in this page (they are forced on for agent sessions — this is a bug, please report it)' });
+			out.push({ name, reason: 'physics tools are off in this page (they are forced on for agent sessions: this is a bug, please report it)' });
 	if (!facts.meshLocal && !facts.meshHost)
 		out.push({
 			name: 'generate_mesh',

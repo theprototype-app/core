@@ -777,7 +777,7 @@ export function createInbox(deps) {
 		if (live?.via === 'cli') via = 'cli';
 		const replyTo = isId(o.replyTo) ? /** @type {string} */ (o.replyTo) : via ? (live?.via === 'cli' ? live.id : null) : live?.id ?? null;
 		const chatId = isId(o.chatId) ? /** @type {string} */ (o.chatId) : live?.chatId ?? lastChat ?? 'terminal';
-		if (live && live.cancelled && replyTo === live.id && !o.final) return { ok: false, cancelled: true, error: 'cancelled: the person pressed Stop — wait for the next message' };
+		if (live && live.cancelled && replyTo === live.id && !o.final) return { ok: false, cancelled: true, error: 'cancelled: the person pressed Stop: wait for the next message' };
 		// a terminal turn is answered to everyone; an app request to its sender
 		const to = typeof o.to === 'string' && o.to ? o.to.toLowerCase() : live && live.via !== 'cli' && !via ? live.from : null;
 		const key = replyTo ?? 'cli:' + chatId;

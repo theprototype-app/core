@@ -115,7 +115,7 @@ async function installModules(/** @type {any} */ args) {
 	for (const id of wanted) {
 		const entry = gallery.find((g) => g?.id === id);
 		if (!entry) {
-			results.push({ id, ok: false, error: 'not in the module gallery — ask the host to share it, or install it by URL in Modules' });
+			results.push({ id, ok: false, error: 'not in the module gallery: ask the host to share it, or install it by URL in Modules' });
 			continue;
 		}
 		const ok = await installModuleJob(id, galleryInstallUrl(entry)).catch(() => false);
@@ -172,7 +172,7 @@ function startFollow(core) {
 		if (key === lastTry) return;
 		lastTry = key;
 		following = true;
-		core.notice('The host moved to "' + st.target.scene + '" — following them there.');
+		core.notice('The host moved to "' + st.target.scene + '": following them there.');
 		// 41's P0: the agent's old world can no longer reach the host's scene — an agent page answers no
 		// full-state request (peerHandler AGENT_UNANSWERED), and the hop replaces its world locally. (A
 		// separate empty apply before the hop was tried: its load job raced the hop's and stalled the follow.)
@@ -295,7 +295,7 @@ function startHostWatch(core) {
 			goneTimer = null;
 		}
 		if (host) {
-			if (awaySince) core.notice('Back with the host ' + host.slice(0, 6).toUpperCase() + ' — edits reach the room again.');
+			if (awaySince) core.notice('Back with the host ' + host.slice(0, 6).toUpperCase() + ': edits reach the room again.');
 			lastHost = host;
 			awaySince = 0;
 			stopKnocking();
@@ -304,7 +304,7 @@ function startHostWatch(core) {
 		if (!lastHost) return; // never joined anybody: nothing left us
 		const next = successorOf(lastHost);
 		if (next) {
-			core.notice('The host left — continuing with ' + (nameOf(next) || next.slice(0, 6).toUpperCase()) + ', who now leads the room.');
+			core.notice('The host left: continuing with ' + (nameOf(next) || next.slice(0, 6).toUpperCase()) + ', who now leads the room.');
 			sessionHost.set(next); // → settle again with a host
 			return;
 		}
@@ -437,7 +437,7 @@ async function agentRun(name, args, opts) {
 	// Play button would — as the host, alone, or as a guest (the host refuses a relay from a non-agent page)
 	if (real === 'control_simulation' && !opts?.localSim) {
 		const host = get(sessionHost);
-		if (!host) return { error: 'no host to run the simulation — an agent page never simulates (status().host)' };
+		if (!host) return { error: 'no host to run the simulation: an agent page never simulates (status().host)' };
 		return requestHostSim(host, String(repairToolCall(name, args).args?.action ?? ''));
 	}
 	return executeAiTool(name, args, { physics: opts?.physics, by: opts?.by, ...(opts?.owner ? { owner: opts.owner } : {}), ...(opts?.personTab ? { personTab: true } : {}), ...(opts?.agentPage === true && !opts?.personTab ? { agentPage: true } : {}) });
@@ -557,7 +557,7 @@ export function createTpAgent(extra = {}) {
 				return { needsConfirm: true, pending: true, note: 'Waiting for ' + ans.ownerName + ' to answer on their screen (Allow once / No) before you ' + held.summary + '. Call the same tool again to keep waiting; do not do it another way.' };
 			const told = inbox.relayAnswer(held.requestId, false, { owner: ans.ownerName, summary: held.summary, unasked: ans.status !== 'denied' });
 			const why = ans.status === 'nobody' ? ans.ownerName + ' is not connected, so nobody can allow it' : ans.status === 'denied' ? ans.ownerName + ' said no' : 'nobody answered in time';
-			return { error: 'refused: ' + why + ' — it was not done. ' + held.asker + (told.told ? ' has been told: "' : told.held ? ' will be told as soon as its link is back: "' : ' could not be told: "') + (told.text ?? '') + '" Do not do it another way.', told: !!told.told, refused: true, denied: true };
+			return { error: 'refused: ' + why + ': it was not done. ' + held.asker + (told.told ? ' has been told: "' : told.held ? ' will be told as soon as its link is back: "' : ' could not be told: "') + (told.text ?? '') + '" Do not do it another way.', told: !!told.told, refused: true, denied: true };
 		},
 		getTools: () => agentTools(toolOpts),
 		runTool: (name, args, call) => agentRun(name, args, optsFor(call)),

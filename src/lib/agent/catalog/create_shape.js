@@ -10,7 +10,7 @@ export default {
 			title: 'Make a lathed shape',
 			marks: { destructive: false },
 			actionBrief: 'ROUND, turned about the Y axis (a vase, a bowl, a bottle, a column): profile = [[radius, height], …] from bottom to top.',
-			description: 'A lathed (turned) object, always ROUND — vase, bowl, bottle, column, lamp shade: revolve a 2D profile around the Y axis. profile = [[radius, height], …] from bottom to top (radius ≥ 0; start and end at radius 0 to close the bottom / top). Editable afterwards with set_geometry (segments, phiLength). Returns the uuid.',
+			description: 'A lathed (turned) object, always ROUND: vase, bowl, bottle, column, lamp shade: revolve a 2D profile around the Y axis. profile = [[radius, height], …] from bottom to top (radius ≥ 0; start and end at radius 0 to close the bottom / top). Editable afterwards with set_geometry (segments, phiLength). Returns the uuid.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -35,7 +35,7 @@ export default {
 					color: { type: 'string', description: 'hex #rrggbb' },
 					parentUuid: {
 						type: 'string',
-						description: 'uuid of a group (or any object, not a light or camera) to nest under — position / rotation / scale AND the shape\'s own points are then LOCAL to it (no position = its origin), so the part moves and turns with it. A uuid that is not in the scene is an error and nothing is made'
+						description: 'uuid of a group (or any object, not a light or camera) to nest under: position / rotation / scale AND the shape\'s own points are then LOCAL to it (no position = its origin), so the part moves and turns with it. A uuid that is not in the scene is an error and nothing is made'
 					},
 					physics: { type: 'string', enum: ['static', 'dynamic'], description: 'default static' },
 					castShadow: { type: 'boolean', description: 'cast a shadow (on by default)' },
@@ -49,7 +49,7 @@ export default {
 			title: 'Make a tube along a path',
 			marks: { destructive: false },
 			actionBrief: 'A ROUND pipe through 3D points (a pipe, a cable, a handrail): path = [[x, y, z], …], radius or radii per point; ring = a closed ring. Your own profile along a path is loft.',
-			description: 'A ROUND tube through 3D points, from a radius and no profile — pipe, cable, handrail, tentacle (a profile of your own carried along a path is create_loft mode sweep). path = [[x, y, z], …] in SCENE space, or in the group\'s own space with parentUuid (the object is placed at the path\'s centre); radius for all points or radii per point (tapers). ring = a closed ring from a few numbers, no point list. Editable with set_geometry (path, radii, closed). Returns the uuid.',
+			description: 'A ROUND tube through 3D points, from a radius and no profile: pipe, cable, handrail, tentacle (a profile of your own carried along a path is create_loft mode sweep). path = [[x, y, z], …] in SCENE space, or in the group\'s own space with parentUuid (the object is placed at the path\'s centre); radius for all points or radii per point (tapers). ring = a closed ring from a few numbers, no point list. Editable with set_geometry (path, radii, closed). Returns the uuid.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -65,7 +65,7 @@ export default {
 					radialSegments: { type: 'integer', description: '3-32, default 8' },
 					name: { type: 'string' },
 					color: { type: 'string', description: 'hex #rrggbb' },
-					parentUuid: { type: 'string', description: 'uuid of a group to nest under — path points are then LOCAL to that group, so the tube moves and turns with it' },
+					parentUuid: { type: 'string', description: 'uuid of a group to nest under: path points are then LOCAL to that group, so the tube moves and turns with it' },
 					physics: { type: 'string', enum: ['static', 'dynamic'] },
 					castShadow: { type: 'boolean', description: 'cast a shadow (on by default)' },
 					receiveShadow: { type: 'boolean', description: 'shadows fall on it (on by default)' }
@@ -77,7 +77,7 @@ export default {
 			title: 'Extrude an outline',
 			marks: { destructive: false },
 			actionBrief: 'A SOLID from a 2D outline with depth (a thick sign, a letter, a gear, a floor plan): points = [[x, y], …], holes, bevel. Flat 2D or an SVG is vector.',
-			description: 'A SOLID with thickness from a 2D outline — sign, letter, floor plan, gear, cookie (a flat 2D shape or an SVG is create_vector): points = [[x, y], …] (x right, y up), extruded along +Z by depth and centred on it, so it stands upright facing +Z (rotate [-1.5708, 0, 0] to lay it flat). holes = outlines cut through it (a window, the inside of an O). bevel rounds the edges. Editable with set_geometry (depth, bevel …). Returns the uuid.',
+			description: 'A SOLID with thickness from a 2D outline: sign, letter, floor plan, gear, cookie (a flat 2D shape or an SVG is create_vector): points = [[x, y], …] (x right, y up), extruded along +Z by depth and centred on it, so it stands upright facing +Z (rotate [-1.5708, 0, 0] to lay it flat). holes = outlines cut through it (a window, the inside of an O). bevel rounds the edges. Editable with set_geometry (depth, bevel …). Returns the uuid.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -103,7 +103,7 @@ export default {
 					color: { type: 'string', description: 'hex #rrggbb' },
 					parentUuid: {
 						type: 'string',
-						description: 'uuid of a group (or any object, not a light or camera) to nest under — position / rotation / scale AND the shape\'s own points are then LOCAL to it (no position = its origin), so the part moves and turns with it. A uuid that is not in the scene is an error and nothing is made'
+						description: 'uuid of a group (or any object, not a light or camera) to nest under: position / rotation / scale AND the shape\'s own points are then LOCAL to it (no position = its origin), so the part moves and turns with it. A uuid that is not in the scene is an error and nothing is made'
 					},
 					physics: { type: 'string', enum: ['static', 'dynamic'], description: 'default static' },
 					castShadow: { type: 'boolean', description: 'cast a shadow (on by default)' },
@@ -117,7 +117,7 @@ export default {
 			title: 'Make a mesh from data',
 			marks: { destructive: false },
 			actionBrief: 'A mesh from RAW vertices and faces, for a shape nothing else here makes: vertices [[x, y, z], …] and faces [[i, j, k] or [i, j, k, l] …] (counter-clockwise seen from outside), up to 20000 of each.',
-			description: 'A mesh from RAW vertices and faces, for a shape no other tool makes (a pane, a roof, a rock, a hull): vertices [[x, y, z], …] and faces [[i, j, k] or [i, j, k, l] …] (indices into vertices, counter-clockwise seen from outside; polygons of up to 32 corners are fanned, so keep them convex), optional uvs (one [u, v] per vertex; without them it is unwrapped at its sharp edges, unwrap: false skips that). Up to 20000 vertices and 20000 faces; normals are computed (smooth: true for smooth shading, flatShading: true for hard facets). Colour it as you make it: materials [{color, roughness, metalness, …}] (up to 16 slots) with faceMaterials [slot per face, same order as faces] for parts in different colours; or colors (one per vertex: [r, g, b] 0-1 meant as sRGB, the way a colour picker or a hex code means them, or a "#rrggbb" string; colorSpace: "linear" takes the numbers as linear) for a painted gradient — they multiply the material colour, which is white when you give colors and no color. Material slots last through edit_mesh; vertex colours last only while an edit keeps the vertex count. subdivide: 1 or 2 smooths it (Catmull-Clark: a box of six quads becomes a rounded pebble, a few quads become a soft organic shape; each level about four times the faces, checked against the caps). Edit it afterwards with edit_mesh, or send new vertices with update_mesh. Returns the uuid.',
+			description: 'A mesh from RAW vertices and faces, for a shape no other tool makes (a pane, a roof, a rock, a hull): vertices [[x, y, z], …] and faces [[i, j, k] or [i, j, k, l] …] (indices into vertices, counter-clockwise seen from outside; polygons of up to 32 corners are fanned, so keep them convex), optional uvs (one [u, v] per vertex; without them it is unwrapped at its sharp edges, unwrap: false skips that). Up to 20000 vertices and 20000 faces; normals are computed (smooth: true for smooth shading, flatShading: true for hard facets). Colour it as you make it: materials [{color, roughness, metalness, …}] (up to 16 slots) with faceMaterials [slot per face, same order as faces] for parts in different colours; or colors (one per vertex: [r, g, b] 0-1 meant as sRGB, the way a colour picker or a hex code means them, or a "#rrggbb" string; colorSpace: "linear" takes the numbers as linear) for a painted gradient: they multiply the material colour, which is white when you give colors and no color. Material slots last through edit_mesh; vertex colours last only while an edit keeps the vertex count. subdivide: 1 or 2 smooths it (Catmull-Clark: a box of six quads becomes a rounded pebble, a few quads become a soft organic shape; each level about four times the faces, checked against the caps). Edit it afterwards with edit_mesh, or send new vertices with update_mesh. Returns the uuid.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -136,7 +136,7 @@ export default {
 					colorSpace: {
 						type: 'string',
 						enum: ['srgb', 'linear'],
-						description: 'how [r, g, b] colors numbers are meant: "srgb" (default — like a colour picker, as material colours are) or "linear"; hex is always sRGB'
+						description: 'how [r, g, b] colors numbers are meant: "srgb" (default: like a colour picker, as material colours are) or "linear"; hex is always sRGB'
 					},
 					materials: {
 						type: 'array',
@@ -175,7 +175,7 @@ export default {
 					color: { type: 'string', description: 'hex #rrggbb' },
 					parentUuid: {
 						type: 'string',
-						description: 'uuid of a group (or any object, not a light or camera) to nest under — position / rotation / scale AND the shape\'s own points are then LOCAL to it (no position = its origin), so the part moves and turns with it. A uuid that is not in the scene is an error and nothing is made'
+						description: 'uuid of a group (or any object, not a light or camera) to nest under: position / rotation / scale AND the shape\'s own points are then LOCAL to it (no position = its origin), so the part moves and turns with it. A uuid that is not in the scene is an error and nothing is made'
 					},
 					physics: { type: 'string', enum: ['static', 'dynamic'], description: 'default static' },
 					castShadow: { type: 'boolean', description: 'cast a shadow (on by default)' },

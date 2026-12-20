@@ -130,7 +130,7 @@ export function createPanelHost(deps) {
 		const who = resolveOwner(opts.owner);
 		if (who.error) return { error: who.error, refused: who.error.startsWith('refused') || undefined };
 		const owner = /** @type {string} */ (who.owner);
-		if (countFor(owner) >= PANEL_CAP) return { error: 'refused: ' + PANEL_CAP + ' panels are open for this person already — close one first (panels {action: "close"})', refused: true };
+		if (countFor(owner) >= PANEL_CAP) return { error: 'refused: ' + PANEL_CAP + ' panels are open for this person already: close one first (panels {action: "close"})', refused: true };
 		const p = { id: makeId(), spec: r.spec, values: mergeValues(r.spec, initialValues(r.spec), opts.values), owner, shared: false, rev: 1, hidden: new Set(), at: now() };
 		panels.set(p.id, p);
 		sendOpen(p, owner);

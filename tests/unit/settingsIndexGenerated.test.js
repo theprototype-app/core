@@ -16,7 +16,7 @@ describe('settingsIndex.js is the generator output', () => {
 	it('the keyText wrap comes from the input flag, and the real-Ctrl row stays plain', () => {
 		const input = JSON.parse(readFileSync(gen.INPUT, 'utf8'));
 		const out = gen.render(input);
-		expect(out).toContain('keyText("Undo / Redo / Multi-select buttons beside the logo, for touch — no Ctrl+Z or Shift needed.")');
+		expect(out).toContain('keyText("Undo / Redo / Multi-select buttons beside the logo, for touch: no Ctrl+Z or Shift needed.")');
 		// Ctrl+scroll is a trackpad pinch: the real Control on a Mac too, so no wrap
 		expect(out).toMatch(/\["Controls", "Allow browser pinch zoom", "Accessibility: let pinch \/ Ctrl\+scroll/);
 		// counterfactual: drop the flag and the wrap (and the then unused import) is gone

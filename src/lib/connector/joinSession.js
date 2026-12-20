@@ -118,7 +118,7 @@ export async function joinSession(args, ctx = {}) {
 	const peer = get(peers);
 	const myId = String(peer?.peer?.id || peer?.myId || '').toLowerCase();
 	if (!peer?.peer) return fail('failed', 'This tab is not online yet (no signaling link). Try again in a moment.');
-	if (parsed.id === myId) return fail('refused', 'That is this tab’s own session — the person is already in it.');
+	if (parsed.id === myId) return fail('refused', 'That is this tab’s own session: the person is already in it.');
 	// agent-connect-rejoin: already in that session → answer what the tab has, with no card, and change nothing
 	if (joinFacts(parsed.id, 0).joined) {
 		lastJoin = { session: parsed.id.toUpperCase(), state: 'joined', note: 'This tab is already in that session.', at: Date.now() };

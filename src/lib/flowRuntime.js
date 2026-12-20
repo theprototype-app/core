@@ -1937,7 +1937,7 @@ function updateLeaderboardNodes(time, ctx) {
 		if (!element) continue;
 		const rows = leaderboardText(String(data.variable ?? '').trim(), {
 			order: data.order === 'asc' ? 'asc' : 'desc',
-			format: String(data.format ?? '{name} — {v}'),
+			format: String(data.format ?? '{name}: {v}'),
 			decimals: num(data.decimals ?? 0),
 			limit: num(data.limit ?? 10)
 		});

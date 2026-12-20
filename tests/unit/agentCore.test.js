@@ -90,7 +90,7 @@ describe('exec(): 113 row 1, "20" / "true" from the agent package', () => {
 		// "yes" / "20px" are not guessed: refused before anything runs, naming the accepted form (the connector's words)
 		const runs = app.log.length;
 		const yes = await agent.exec('list_scene', { brief: 'yes', limit: '20px' });
-		expect(yes.error).toBe('Invalid arguments for list_scene — nothing ran. args.brief: expected boolean, got string "yes": write true or false, without quotes; args.limit: expected number, got string "20px": write the number alone, e.g. 20');
+		expect(yes.error).toBe('Invalid arguments for list_scene: nothing ran. args.brief: expected boolean, got string "yes": write true or false, without quotes; args.limit: expected number, got string "20px": write the number alone, e.g. 20');
 		expect(app.log.length).toBe(runs);
 	});
 });

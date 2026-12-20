@@ -55,9 +55,9 @@ export function viewerRefusal(peerId) {
  * @param {string|null} host @param {boolean} waiting
  */
 export function notJoinedRefusal(host, waiting) {
-	if (waiting) return 'This tab is still waiting for a host to let it in — wait for status().joined, then try again.';
-	if (!host) return 'This agent is not in a session yet — join with an invite link first (status().joined is false).';
-	return 'This agent is not connected to the host right now (status().joined is false), so an edit would not reach the session. It reconnects on its own — wait for status().joined.';
+	if (waiting) return 'This tab is still waiting for a host to let it in: wait for status().joined, then try again.';
+	if (!host) return 'This agent is not in a session yet: join with an invite link first (status().joined is false).';
+	return 'This agent is not connected to the host right now (status().joined is false), so an edit would not reach the session. It reconnects on its own: wait for status().joined.';
 }
 
 /**
@@ -69,7 +69,7 @@ export function hostAwayRefusal(away) {
 	return (
 		who + ' (the host) left and nobody else is in the session, so this agent is paused: an edit would reach nobody. ' +
 		(away.expired
-			? 'It waited and they did not come back — leave(), or join again with a new invite.'
+			? 'It waited and they did not come back: leave(), or join again with a new invite.'
 			: 'It waits for them until ' + new Date(away.until).toISOString().slice(11, 16) + ' UTC and rejoins when they let it back in; check status().hostAway.')
 	);
 }
@@ -83,7 +83,7 @@ export function leftBehindRefusal(hostScene, following) {
 	const where = hostScene ? '"' + hostScene + '"' : 'another scene';
 	return (
 		'The host is now in ' + where + ', and this agent is still in the scene they left, so an edit here would not reach them. ' +
-		(following ? 'Following them there now — check status().withHost and try again in a few seconds.' : 'Wait for status().withHost (the host can bring you along with Go to), or ask them which scene to build in.')
+		(following ? 'Following them there now: check status().withHost and try again in a few seconds.' : 'Wait for status().withHost (the host can bring you along with Go to), or ask them which scene to build in.')
 	);
 }
 
@@ -622,7 +622,7 @@ export function createAgentCore(deps) {
 			if (schema) {
 				({ value: args, coerced } = coerceArgs(schema, args));
 				const wrong = textProblems(schema, args);
-				if (wrong.length) return Promise.resolve(withShapeHelp({ error: 'Invalid arguments for ' + String(name) + ' — nothing ran. ' + wrong.join('; ') }, name, args));
+				if (wrong.length) return Promise.resolve(withShapeHelp({ error: 'Invalid arguments for ' + String(name) + ': nothing ran. ' + wrong.join('; ') }, name, args));
 			}
 			// result-hints-profile: a hint this call built that names a tool outside the caller's listing says so once
 			const job = queue

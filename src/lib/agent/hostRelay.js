@@ -106,7 +106,7 @@ export function refuseReason(facts) {
 	if (facts.limit === 0) return 'the host does not let guests generate meshes with their provider (Settings ▸ AI)';
 	if (typeof facts.limit === 'number' && (facts.used ?? 0) >= facts.limit)
 		return 'this session has used the ' + facts.limit + ' mesh' + (facts.limit === 1 ? '' : 'es') + ' the host allows guests (Settings ▸ AI)';
-	if (facts.runningForAsker > 0) return 'a mesh you asked for is still generating — wait for it to land';
+	if (facts.runningForAsker > 0) return 'a mesh you asked for is still generating: wait for it to land';
 	const p = String(facts.prompt ?? '').trim();
 	if (!p) return 'prompt required';
 	if (p.length > MAX_PROMPT) return 'prompt too long (max ' + MAX_PROMPT + ' characters)';
@@ -130,7 +130,7 @@ async function runJob(from, id, data) {
 	const prompt = String(data.prompt).trim();
 	hostSession().used++;
 	running.set(from, (running.get(from) ?? 0) + 1);
-	showToast(nameOf(from) + ' asked for a mesh: "' + prompt.slice(0, 60) + '" — it is generating with your provider (cancel it on the progress card).');
+	showToast(nameOf(from) + ' asked for a mesh: "' + prompt.slice(0, 60) + '": it is generating with your provider (cancel it on the progress card).');
 	sendTo(from, { type: 'meshgenack', id, ok: true });
 	const position = Array.isArray(data.position) && data.position.length === 3 && data.position.every(Number.isFinite) ? data.position : undefined;
 	const { generateMesh } = await import('$lib/ai/meshJobs');
@@ -292,7 +292,7 @@ export const SIM_ACTIONS = ['start', 'stop', 'pause', 'resume', 'reset'];
 export function simRefusal(facts) {
 	if (!facts.agent) return 'only an AI agent\'s page relays the simulation';
 	if (facts.role === 'viewer') return 'view-only peers cannot run the simulation in this session';
-	if (!SIM_ACTIONS.includes(facts.action)) return 'unknown action "' + facts.action + '" — start | stop | pause | resume | reset';
+	if (!SIM_ACTIONS.includes(facts.action)) return 'unknown action "' + facts.action + '": start | stop | pause | resume | reset';
 	return null;
 }
 

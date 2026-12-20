@@ -104,7 +104,7 @@ export const BRIDGE_SCHEMAS = /** @type {Record<string, any>} */ ({
 			postEffects: {
 				type: 'boolean',
 				description:
-					'true = draw it through the scene\'s post effects (bloom, vignette, colour grade …) as this screen shows them. The answer says postEffects "applied", or "unavailable" with a reason ("quality tier" = this device turned them off to keep its frame rate, usual on a phone — `how` says where the person raises it, or ask the person for higher quality: set_look action "quality" — set_quality for a local agent)'
+					'true = draw it through the scene\'s post effects (bloom, vignette, colour grade …) as this screen shows them. The answer says postEffects "applied", or "unavailable" with a reason ("quality tier" = this device turned them off to keep its frame rate, usual on a phone: `how` says where the person raises it, or ask the person for higher quality: set_look action "quality": set_quality for a local agent)'
 			}
 		}
 	},
@@ -535,13 +535,13 @@ export function createDispatcher(deps) {
 	 */
 	async function innerCall(tool, args, scope, connection) {
 		const plain = (/** @type {any} */ a) => ('error' in a ? { error: a.error.message, code: a.error.code } : a.result);
-		if (CONNECTOR_BLOCKED_TOOLS.has(tool)) return plain(fail('unknown_tool', '"' + tool + '" is not available through the connector — the person keeps that one.'));
+		if (CONNECTOR_BLOCKED_TOOLS.has(tool)) return plain(fail('unknown_tool', '"' + tool + '" is not available through the connector: the person keeps that one.'));
 		const scene = sceneTools();
 		if (INNER_LEFT_OUT.includes(tool) || Object.prototype.hasOwnProperty.call(BRIDGE_SCHEMAS, tool) || ownTools().includes(tool) || !scene.has(tool))
 			return plain(fail('unknown_tool', 'Unknown tool "' + tool + '" for a handed-over run.'));
 		const a = args && typeof args === 'object' && !Array.isArray(args) ? args : {};
 		const check = validateArgs(scene.get(tool), a);
-		if (!check.ok) return plain(fail('invalid_args', 'Invalid arguments for ' + tool + ' — nothing ran. ' + check.problems.join('; ') + '.' + wrongInputText(wrongInputHelp(tool, scene.get(tool), a))));
+		if (!check.ok) return plain(fail('invalid_args', 'Invalid arguments for ' + tool + ': nothing ran. ' + check.problems.join('; ') + '.' + wrongInputText(wrongInputHelp(tool, scene.get(tool), a))));
 		// the same rule as handle()'s: a photo-mode screenshot is not a read
 		if (scope !== 'edit' && ((tool === 'screenshot' && screenshotWrites(check.args)) || (!READ_TOOLS.has(tool) && !personToolReads(tool, check.args)))) return plain(fail('refused', 'This connection has read-only access (session:read), so ' + tool + ' was not run.'));
 		const r = plain(withCoerced(await execAnswer(tool, check.args, connection), check.coerced));
@@ -632,7 +632,7 @@ export function createDispatcher(deps) {
 			const connection = typeof frame.connection === 'string' ? frame.connection : null;
 			if (inFlight.has(id)) return; // a duplicate id: the first one answers
 			if (inFlight.size >= MAX_IN_FLIGHT) {
-				early(fail('busy', 'This tab is still working on earlier calls — try again in a moment.'));
+				early(fail('busy', 'This tab is still working on earlier calls: try again in a moment.'));
 				return;
 			}
 			if (frame.malformed === 'tool') {
@@ -644,7 +644,7 @@ export function createDispatcher(deps) {
 				return;
 			}
 			if (CONNECTOR_BLOCKED_TOOLS.has(tool)) {
-				early(fail('unknown_tool', '"' + tool + '" is not available through the connector — the person keeps that one.'));
+				early(fail('unknown_tool', '"' + tool + '" is not available through the connector: the person keeps that one.'));
 				return;
 			}
 			const scene = sceneTools();
@@ -664,7 +664,7 @@ export function createDispatcher(deps) {
 			const check = validateArgs(schema, args);
 			if (!check.ok) {
 				// 1.96: the refusal carries the expected shape of each offending field and one call that passes the schema
-				early(fail('invalid_args', 'Invalid arguments for ' + tool + ' — nothing ran. ' + check.problems.join('; ') + '.' + wrongInputText(wrongInputHelp(tool, schema, args)) + helpHint(tool, bridge || own)));
+				early(fail('invalid_args', 'Invalid arguments for ' + tool + ': nothing ran. ' + check.problems.join('; ') + '.' + wrongInputText(wrongInputHelp(tool, schema, args)) + helpHint(tool, bridge || own)));
 				return;
 			}
 			// 113 row 1: the call runs with "20" / "true" read as meant, and its answer names what was read

@@ -251,8 +251,11 @@ h.run(async () => {
 	const hPub = (await stats(G, PID)).record.pub;
 	const before = await lib(G);
 	const unverifiedBefore = (await stats(G, PID)).stats.unverified;
+	// the line is a short toast and connect settles 9 s after the link opens, so read the notification history (every toast lands there)
+	const toldOther = () => G.page.evaluate(() => { let n; window.__tp.test.v1.notifications.subscribe((v) => (n = v))(); return (n ?? []).some((x) => /this host is not the one your copy came from/.test(x.text)); });
+	h.check(!(await toldOther()), 'premise: G has not been told about another host yet');
 	await h.connect(G, X);
-	await h.eventually(() => h.toastShown(G.page, /this host is not the one your copy came from/), (x) => x, 'G is told this host is not the one its copy came from', 40000);
+	await h.eventually(toldOther, (x) => x, 'G is told this host is not the one its copy came from', 40000);
 	await h.eventually(() => sv(X, 'sessionProjectDebug'), (d) => d.active?.id === PID, 'X hosts a project under the same id', 20000);
 	await h.eventually(() => vols(G), (x) => x.some((y) => !y.away && y.project?.id === PID && y.items.some((i) => i.name === 'x.txt')), "G sees X's volume with that id", 30000);
 	await h.eventually(() => stats(G, PID), (s) => s.stats.unverified > unverifiedBefore, "G's copy sees it is not the host it came from", 20000);

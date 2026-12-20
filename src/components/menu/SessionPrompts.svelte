@@ -48,6 +48,12 @@
 			{#if restoreOverBudget($restoreAvailable.objects)}
 				<p class="sp-warn">That is above the {restoreLimit()} recommended for this device.</p>
 			{/if}
+			<!-- dataloss-restore: a change came after this copy was written (a close mid-save, a timed-out write) -->
+			{#if $restoreAvailable.newerChangeAt}
+				<p class="sp-warn" id="restore-session-older">
+					This copy is older than your last change at {new Date($restoreAvailable.newerChangeAt).toLocaleTimeString()}, so the newest changes are not in it.
+				</p>
+			{/if}
 			<!-- 27-D: the last attempt to restore THIS snapshot never reached a clean flow tick -->
 			{#if $restoreAvailable.risky}
 				<p class="sp-warn">

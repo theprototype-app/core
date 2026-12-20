@@ -80,7 +80,7 @@ export default {
 			label: 'Light Intensity',
 			defaults: { level: 1, fade: 0.5, glow: true },
 			params: [
-				{ key: 'level', kind: 'range', min: 0, max: 10, step: 0.05, doc: 'times the light\'s own intensity' },
+				{ key: 'level', kind: 'range', min: 0, max: 10, step: 0.05, doc: 'times the light\'s own intensity; a wired true / false is 1 / 0' },
 				{ key: 'fade', kind: 'range', min: 0, max: 10, step: 0.05 },
 				{ key: 'glow', kind: 'toggle', label: 'dim glowing parts too' }
 			],

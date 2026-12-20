@@ -285,7 +285,9 @@ export default {
 		{
 			type: 'latch',
 			label: 'Latch',
-			defaults: { initial: false },
+			// gaps-play-3: new Latches start each Play from `initial` (`perPlay`); a saved one without the
+			// key keeps its state between Plays as before
+			defaults: { initial: false, perPlay: true },
 			inputs: ['set', 'reset', 'toggle'],
 			inputLabels: { set: 'set - turn on', reset: 'reset - turn off', toggle: 'toggle - flip' },
 			// 21-F2: `perRound` is the collectible RESET, opt-in per node. With it on, a
@@ -296,7 +298,8 @@ export default {
 			// change behaviour because somebody pressed Start.
 			params: [
 				{ key: 'initial', kind: 'toggle' },
-				{ key: 'perRound', kind: 'toggle', label: 'reset each round' }
+				{ key: 'perRound', kind: 'toggle', label: 'reset each round' },
+				{ key: 'perPlay', kind: 'toggle', label: 'reset each Play', doc: 'off = keep its state between Plays' }
 			],
 			// 21-E4: the logic a game loop is made of. Latch is the only STATE node here -
 			// a boolean that holds after the pulse that set it has expired. The other three
@@ -404,12 +407,15 @@ export default {
 		{
 			type: 'once',
 			label: 'Once',
-			defaults: { pulse: 0.3 },
+			defaults: { pulse: 0.3, perPlay: true },
 			inputs: ['trigger', 'rearm'],
 			inputLabels: { trigger: 'trigger', rearm: 'rearm - allow it again' },
 			// 21-F2: the Latch's flag, same rule — a Once frozen in a previous round
 			// reads as armed again, so a collectible counts once PER ROUND
-			params: [{ key: 'perRound', kind: 'toggle', label: 'reset each round' }],
+			params: [
+				{ key: 'perRound', kind: 'toggle', label: 'reset each round' },
+				{ key: 'perPlay', kind: 'toggle', label: 'reset each Play', doc: 'off = stay spent between Plays' }
+			],
 			sockets: { out: 'event', in: { trigger: 'event', rearm: 'event' } },
 			aliases: ['oneshot', 'firstonly', 'onlyonce', 'triggeronce', 'firsttime', 'single'],
 			card: 'AnimationNode',

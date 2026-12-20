@@ -35,6 +35,8 @@ import { notePeerFacts } from '$lib/peerFacts';
 import { roomIsFull, sessionHost, clearApprovalStarted } from '$lib/connectionState';
 import { dispatchCloudMessage, canApply } from '$lib/cloudHooks';
 import { validateWireMessage, objectParameterRefusalText } from '$lib/wireValidate';
+import { isBatchItem } from '$lib/wireBatch';
+import { boundStamps } from './stamps.js';
 import { acceptedMeshIds, acceptedChatLines, acceptedRosterRows, acceptsGoneReport } from '$lib/rosterTrust';
 import { shareableRosterRows, noteRosterRows } from '$lib/rosterOrigin';
 import { lazyOnce } from '$lib/lazyOnce.js'; // 1.92: the confirm relay, kept once loaded (a leaf)
@@ -169,7 +171,7 @@ export const APPLY = {
 		// gates — exactly as if it had arrived alone, so an envelope can never carry
 		// what its items could not. Envelopes do not nest.
 		for (const item of data.items) {
-			if (!item || typeof item !== 'object' || item.type === 'batch') {
+			if (!isBatchItem(item)) {
 				noteWireError(conn.peer, 'shape', 'batch-item');
 				continue;
 			}
@@ -178,6 +180,7 @@ export const APPLY = {
 				continue;
 			}
 			if (!self.staleFilter.accept(conn.peer, item)) continue; // 60 Q2, as for a bare message
+			boundStamps(item); // a latest-wins stamp from past the window is read as now, as for a bare message
 			try {
 				dispatch(item);
 			} catch (error) {

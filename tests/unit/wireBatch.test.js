@@ -9,7 +9,8 @@ import {
 	resetWireBatch,
 	afterWireBatch,
 	createdNote,
-	WIRE_BATCH_MAX
+	WIRE_BATCH_MAX,
+	isBatchItem
 } from '../../src/lib/wireBatch.js';
 import { validateWireMessage } from '../../src/lib/wireValidate.js';
 
@@ -197,5 +198,15 @@ describe('createdNote', () => {
 		expect(createdNote(['box', 'sphere', 'box'])).toBe('created 3 objects: 2 box, 1 sphere');
 		expect(createdNote(['a', 'b', 'c', 'd', 'e', 'f', 'a'])).toBe('created 7 objects: 2 a, 1 b, 1 c, 1 d, 2 more');
 		expect(createdNote([])).toBe('');
+	});
+});
+
+describe('what a batch may carry', () => {
+	it('an item is a message with a string type that is not another envelope', () => {
+		expect(isBatchItem({ type: 'delete', uuid: 'a' })).toBe(true);
+		expect(isBatchItem({ type: 'batch', items: [] })).toBe(false);
+		for (const type of [['delete'], ['batch'], { toString: () => 'delete' }, 7, null, undefined, true])
+			expect(isBatchItem({ type, uuid: 'a' }), JSON.stringify(type)).toBe(false);
+		for (const item of [null, undefined, 'delete', 3, []]) expect(isBatchItem(item)).toBe(false);
 	});
 });

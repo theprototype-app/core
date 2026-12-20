@@ -22,6 +22,13 @@
 /** the most items one envelope carries; a bigger edit is sent as several envelopes */
 export const WIRE_BATCH_MAX = 500;
 
+/** What an envelope may carry: a message whose `type` is a string, and not another envelope. Every gate an item then
+ * passes compares that type as a string, and a table lookup would read a list of one name as the name.
+ * @param {any} item */
+export function isBatchItem(item) {
+	return !!item && typeof item === 'object' && typeof item.type === 'string' && item.type !== 'batch';
+}
+
 let depth = 0;
 /** @type {any[]} */
 let held = [];

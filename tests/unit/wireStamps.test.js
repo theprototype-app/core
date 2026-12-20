@@ -70,4 +70,79 @@ describe('latest-wins stamps at the receive boundary', () => {
 		expect(stamps).toBeGreaterThan(shape);
 		expect(dispatch).toBeGreaterThan(stamps);
 	});
+	test('the stamps inside a document, a map or a list are read the same way', () => {
+		const FAR = 1.7e308;
+		const manifest = { type: 'manifest', manifest: { changedAt: FAR, scenes: { a: { id: 'x', at: FAR } }, deleted: [{ key: 'k', at: Infinity }, { key: 'j', at: NOW - 5 }] } };
+		boundStamps(manifest);
+		expect(manifest.manifest.changedAt).toBe(NOW);
+		expect(manifest.manifest.scenes.a.at).toBe(NOW);
+		expect(manifest.manifest.deleted.map((r) => r.at)).toEqual([NOW, NOW - 5]);
+
+		const game = { type: 'game', changedAt: NOW - 1, vars: { score: 1 }, varsAt: { score: FAR, lives: NOW - 2, bad: '9e15' } };
+		boundStamps(game);
+		expect(game.varsAt).toEqual({ score: NOW, lives: NOW - 2, bad: NOW });
+
+		const chat = { type: 'tpchat', doc: { id: 'c', changedAt: FAR } };
+		const gone = { type: 'tpchatdel', id: 'c', changedAt: Infinity };
+		const chats = { type: 'tpchats', chats: [{ id: 'c', changedAt: FAR }, { id: 'd', changedAt: 5 }, null] };
+		for (const m of [chat, gone, chats]) boundStamps(m);
+		expect(chat.doc.changedAt).toBe(NOW);
+		expect(gone.changedAt).toBe(NOW);
+		expect(chats.chats.map((c) => c?.changedAt)).toEqual([NOW, 5, undefined]);
+
+		const doc = () => ({ changedAt: FAR, stampedAt: FAR, resetAt: FAR, metaAt: FAR, orderAt: FAR, gone: { t9: FAR, t8: 4 }, tracks: [{ id: 't1', at: FAR, items: [{ id: 'i1', at: FAR, start: 3 }, { id: 'i2', at: 7 }] }] });
+		const seq = { type: 'seq', id: 's', doc: doc() };
+		const seqs = { type: 'seqs', seqs: { s: doc() } };
+		boundStamps(seq);
+		boundStamps(seqs);
+		for (const d of [seq.doc, seqs.seqs.s]) {
+			expect([d.changedAt, d.stampedAt, d.resetAt, d.metaAt, d.orderAt]).toEqual([NOW, NOW, NOW, NOW, NOW]);
+			expect(d.gone).toEqual({ t9: NOW, t8: 4 });
+			expect(d.tracks[0].at).toBe(NOW);
+			expect(d.tracks[0].items.map((i) => i.at)).toEqual([NOW, 7]);
+			expect(d.tracks[0].items[0].start).toBe(3);
+		}
+
+		const anim = { type: 'animdata', uuid: 'u', anim: { clips: [], changedAt: FAR } };
+		const play = { type: 'animplay', uuid: 'u', playing: true, at: NOW + 500, changedAt: FAR };
+		const all = { type: 'animations', sets: { u: { changedAt: FAR } }, playback: { u: { changedAt: FAR }, v: { changedAt: 3 } } };
+		for (const m of [anim, play, all]) boundStamps(m);
+		expect(anim.anim.changedAt).toBe(NOW);
+		expect(play.changedAt).toBe(NOW);
+		expect(play.at).toBe(NOW + 500);
+		expect(all.sets.u.changedAt).toBe(NOW);
+		expect(all.playback).toEqual({ u: { changedAt: NOW }, v: { changedAt: 3 } });
+
+		const value = { type: 'hudvalue', id: 'e', value: 1, at: FAR };
+		const values = { type: 'hudvalues', values: { e: { value: 1, at: FAR }, f: { value: 2, at: 9 } } };
+		boundStamps(value);
+		boundStamps(values);
+		expect(value.at).toBe(NOW);
+		expect(values.values).toEqual({ e: { value: 1, at: NOW }, f: { value: 2, at: 9 } });
+	});
+
+	test('a deep or cyclic-looking document is walked to a bound, never for ever', () => {
+		let deep = { at: 1.7e308 };
+		for (let i = 0; i < 200; i++) deep = { at: 1.7e308, next: deep };
+		const m = { type: 'manifest', manifest: { changedAt: NOW, deep } };
+		expect(() => boundStamps(m)).not.toThrow();
+		expect(m.manifest.deep.at).toBe(NOW);
+	});
+
+	test('each item of a batch is checked and bounded as a message of its own', () => {
+		const apply = readFileSync(new URL('../../src/lib/wire/apply.js', import.meta.url), 'utf8');
+		const batch = apply.slice(apply.indexOf('\tbatch(self, conn, data, dispatch) {'), apply.indexOf('\tgetstate(self, conn, data, dispatch) {'));
+		const item = batch.indexOf('isBatchItem(item)');
+		const shape = batch.indexOf('validateWireMessage(item)');
+		const stamps = batch.indexOf('boundStamps(item)');
+		const go = batch.indexOf('dispatch(item)');
+		expect(item).toBeGreaterThan(0);
+		expect(shape).toBeGreaterThan(item);
+		expect(stamps).toBeGreaterThan(shape);
+		expect(go).toBeGreaterThan(stamps);
+		// and the chain itself reads no message whose type is not a string
+		const receive = readFileSync(new URL('../../src/lib/wire/receive.js', import.meta.url), 'utf8');
+		const chain = receive.slice(receive.indexOf('const dispatch = ('), receive.indexOf('rolesPending()'));
+		expect(chain).toMatch(/typeof data\.type !== 'string'/);
+	});
 });

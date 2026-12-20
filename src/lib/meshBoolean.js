@@ -146,6 +146,9 @@ let running = false;
 export const BOOLEAN_CHIP = 'boolean-progress';
 /** a worker cut is stopped after this long (under the AI call's own 155 s wait) */
 const BOOLEAN_MAX_MS = 120000;
+/** a worker that broke mid-cut (often out of memory on a huge mesh) hands the cut to this thread only when the two
+ * shapes together stay under this many triangles: a bigger cut here has no deadline and no Cancel and would freeze the page */
+export const MAIN_FALLBACK_MAX_TRIS = 50000;
 /** a boolean faster than this shows no chip */
 const CHIP_AFTER_MS = 400;
 /** test seam: how the last boolean ran ('worker' | 'main') */
@@ -155,7 +158,7 @@ export let lastBooleanThread = '';
  * Plan 99 K7: the built-in boolean on the mesh worker (meshSession.worker.js `boolean`), with a progress chip and
  * Cancel. Null = run it here instead (no Worker, or the worker failed: the main thread answers as it always did).
  * @param {any} target @param {any} cutter @param {BooleanOp} op
- * @returns {Promise<{geometry: THREE.BufferGeometry} | {cancelled: true} | {late: true} | {failed: string} | null>}
+ * @returns {Promise<{geometry: THREE.BufferGeometry} | {cancelled: true} | {late: true} | {failed: string} | {broke: string} | null>}
  */
 async function booleanOnWorker(target, cutter, op) {
 	const a = packOperand(target.geometry);
@@ -190,15 +193,21 @@ async function booleanOnWorker(target, cutter, op) {
 		// the library itself threw on these shapes: it would throw here too (and freeze the page while it did)
 		if (out?.failed) return { failed: String(out.error) };
 		if (!out?.boolean?.attributes?.position) {
-			if (out?.error) console.log('boolean: the worker did not answer, main thread', out.error);
+			// null = no Worker here (or it could not start): this thread cuts, as before the worker. A worker that
+			// started and then broke is told apart: the caller decides whether this thread may try the same shapes
+			if (out) {
+				console.log('boolean: the worker did not answer', out?.error);
+				return { broke: String(out?.error ?? 'no answer') };
+			}
 			return null;
 		}
 		const geometry = unpackOperand(out.boolean);
 		geometry.userData.boolean = out.boolean.boolean;
 		return { geometry };
 	} catch (error) {
-		console.log('boolean: the worker path failed, main thread', error);
-		return null;
+		// the worker path itself failed (its code did not load): the caller's size rule decides, as for a broken worker
+		console.log('boolean: the worker path failed', error);
+		return { broke: String(error) };
 	} finally {
 		clearTimeout(timer);
 		clearTimeout(deadline);
@@ -237,6 +246,12 @@ function booleanOperands(targetUuid, cutterUuid, options) {
 	return { ok: true, target, cutter };
 }
 
+/** triangles in a geometry, indexed or not @param {any} g */
+function triangleCount(g) {
+	const count = g?.index ? g.index.count : (g?.attributes?.position?.count ?? 0);
+	return Math.floor(count / 3);
+}
+
 /**
  * @param {any} target @param {any} cutter @param {string} targetUuid @param {string} cutterUuid @param {BooleanOp} op @param {{keepCutter?: boolean}} options
  * @returns {Promise<any>}
@@ -262,6 +277,11 @@ async function booleanRun(target, cutter, targetUuid, cutterUuid, op, options) {
 			console.log('boolean: the module engine could not start, built-in library', error);
 		}
 	}
+	// the library and the module loaded over awaits: the scene lived on meanwhile, so the cut is asked again here
+	// (a removed, locked or now-edited shape, or a role taken away, stops it before anything is cut)
+	const live = booleanOperands(targetUuid, cutterUuid, options);
+	if (!live.ok) return live;
+	if (live.target !== target || live.cutter !== cutter) return { ok: false, error: 'The shapes changed while the boolean ran. Run it again' };
 	target.updateMatrixWorld(true);
 	cutter.updateMatrixWorld(true);
 	/** @type {THREE.BufferGeometry | null} */
@@ -279,11 +299,14 @@ async function booleanRun(target, cutter, targetUuid, cutterUuid, op, options) {
 			console.log('boolean failed', off.failed);
 			return { ok: false, error: 'The boolean failed on these shapes. Try closed meshes (no holes)' };
 		}
+		if (off && 'broke' in off && triangleCount(target.geometry) + triangleCount(cutter.geometry) > MAIN_FALLBACK_MAX_TRIS) {
+			return { ok: false, error: `${LABEL[op]} stopped: these shapes are too big to cut on this device. Try simpler shapes` };
+		}
 		// the scene lived on while the worker had the job (also when it gave no answer and this thread cuts instead):
 		// the same checks again, the same shapes in the same places, the same undo step
 		const again = booleanOperands(targetUuid, cutterUuid, options);
 		if (!again.ok) {
-			off?.geometry.dispose();
+			if (off && 'geometry' in off) off.geometry.dispose();
 			return again;
 		}
 		again.target.updateMatrixWorld(true);
@@ -292,10 +315,10 @@ async function booleanRun(target, cutter, targetUuid, cutterUuid, op, options) {
 			stamp(target.geometry) === was.ts && stamp(cutter.geometry) === was.cs &&
 			target.matrixWorld.equals(was.tm) && cutter.matrixWorld.equals(was.cm) && historyBatchOpen() === was.batch;
 		if (!same) {
-			off?.geometry.dispose();
+			if (off && 'geometry' in off) off.geometry.dispose();
 			return { ok: false, error: 'The shapes changed while the boolean ran. Run it again' };
 		}
-		if (off) {
+		if (off && 'geometry' in off) {
 			result = off.geometry;
 			lastBooleanThread = 'worker';
 		}

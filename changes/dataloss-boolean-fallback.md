@@ -1,0 +1,2 @@
+- **Booleans on very big shapes stop instead of freezing the page**: when the background cut breaks (often because the shapes are too big for the device's memory), shapes over 50,000 triangles together are no longer cut again on the page itself, where there is no Cancel; the tool says they are too big. Smaller shapes still finish as before.
+- **Booleans check the scene again after the Mesh booleans module loads**: a shape removed, locked or opened for editing while the module was loading is no longer cut.

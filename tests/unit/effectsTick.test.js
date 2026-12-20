@@ -14,9 +14,15 @@ describe('Effects family: the apply lives in the definition', () => {
 	it('every moved type has exactly one runtime slot; jiggle keeps its own runtime', () => {
 		for (const t of ['pulse', 'blink', 'lightswitch', 'lightintensity', 'lightcycle', 'highlight', 'pressbutton'])
 			expect(typeof nodeTickOf(t), t).toBe('function');
+		// order 0 first (sound, particles), then the animation players (NODE-01 part c, order 1)
 		expect(corePairTicks().map(([t, p]) => [t, p.stamp])).toEqual([
 			['sound', true],
-			['particle', false]
+			['particle', false],
+			['playanim', false],
+			['setexpression', false],
+			['blendspeed', false],
+			['setanimparam', false],
+			['attachsocket', false]
 		]);
 		expect(def('jiggle').tick).toBeUndefined();
 		expect(coreRegistryErrors()).toEqual([]);

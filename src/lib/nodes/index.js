@@ -139,7 +139,8 @@ export function corePairTicks() {
 	/** @type {[string, import('./registry.js').NodePairTick][]} */
 	const out = [];
 	for (const [type, def] of registry.defs) if (def.tickPairs) out.push([type, def.tickPairs]);
-	return out;
+	// a stable sort: palette order inside one `order` group
+	return out.sort((a, b) => (a[1].order ?? 0) - (b[1].order ?? 0));
 }
 
 /** type -> card key, for Nodes.svelte's CORE_NODE_TYPES @returns {Record<string, string>} */

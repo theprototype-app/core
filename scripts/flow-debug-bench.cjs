@@ -35,6 +35,10 @@ const EFFECTS = process.argv.includes('--effects');
 // --music: each chain also drives a Note Trigger (from its click) and a Device Param (from its Map Range) on its
 // box, so the Music family's effect apply (NODE-01: the definition's `tick`) is in the measured tick too
 const MUSIC = process.argv.includes('--music');
+// --anim: each chain also drives the Animation family on its box (Shake, Orbit, Bounce, Rotor, Oscillate and Move To
+// from its click, Wind Sway, Body Wave, Path Patrol, Play Animation from its click, Blend by Speed from its Map Range,
+// Set Animation Parameter), so the definitions' `tick` / `tickPairs` (NODE-01 part c) are in the measured tick too
+const ANIM = process.argv.includes('--anim');
 // --game: each chain also drives the Game and HUD families' fires (NODE-01: the definitions' `fire` and `hudState`):
 // Set Variable, Set Game State, HUD Set, HUD Rows, HUD Screen and Show / Hide Element from its click, HUD Text from its
 // Counter and HUD Bar from its Map Range (published at the HUD's 10 Hz)
@@ -60,7 +64,7 @@ const LOGIC = process.argv.includes('--logic');
 	await page.goto(URL, { waitUntil: 'domcontentloaded', timeout: 120000 });
 	await page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.flowRuntime && !!window.__tp.test.v1.moduleSDK, null, { timeout: 120000 });
 	await page.waitForTimeout(3000);
-	const info = await page.evaluate(async ({ chains, effects, music, game, partA, logic }) => {
+	const info = await page.evaluate(async ({ chains, effects, music, anim, game, partA, logic }) => {
 		const s = window.__tp?.test.v1;
 		const boxes = [];
 		for (let i = 0; i < chains; i++) {
@@ -105,6 +109,27 @@ const LOGIC = process.argv.includes('--logic');
 					['pa', 'particle', {}]
 				];
 				for (const [id, type, data, from, handle] of fx) {
+					N(id + i, type, data);
+					if (from) E(from + i, id + i, handle);
+					E(id + i, 'o' + i);
+				}
+			}
+			if (anim) {
+				const an = [
+					['sh', 'shake', { intensity: 0.05, speed: 10 }],
+					['ob', 'orbit', { radius: 0.2, speed: 1 }],
+					['bo', 'bounce', { amplitude: 0.1, speed: 2 }],
+					['ro', 'rotor', {}],
+					['os', 'oscillate', {}, 'c', 'trigger'],
+					['mt', 'moveto', {}, 'c', 'trigger'],
+					['ws', 'windsway', {}],
+					['bw', 'bodywave', {}],
+					['pp', 'pathpatrol', { waypoints: [[0, 0, 0], [1, 0, 0]], speed: 1 }],
+					['pl', 'playanim', {}, 'c', 'trigger'],
+					['bs', 'blendspeed', {}, 'm', 'speed'],
+					['sp', 'setanimparam', { param: 'speed', value: 1 }]
+				];
+				for (const [id, type, data, from, handle] of an) {
 					N(id + i, type, data);
 					if (from) E(from + i, id + i, handle);
 					E(id + i, 'o' + i);
@@ -179,8 +204,8 @@ const LOGIC = process.argv.includes('--logic');
 		s.flowNodes.set(nodes);
 		s.flowEdges.set(edges);
 		s.isLocked.set(true); // Play: the debugger only arms there
-		return { nodes: nodes.length, edges: edges.length, boxes: boxes.length, debugger: !!s.flowDebug, effects, music, game, partA, logic };
-	}, { chains: CHAINS, effects: EFFECTS, music: MUSIC, game: GAME, partA: PART_A, logic: LOGIC });
+		return { nodes: nodes.length, edges: edges.length, boxes: boxes.length, debugger: !!s.flowDebug, effects, music, anim, game, partA, logic };
+	}, { chains: CHAINS, effects: EFFECTS, music: MUSIC, anim: ANIM, game: GAME, partA: PART_A, logic: LOGIC });
 	await page.waitForTimeout(1500);
 	console.log(`${LABEL}: graph ${info.nodes} nodes / ${info.edges} edges on ${info.boxes} boxes; debugger ${info.debugger ? 'present' : 'absent'}`);
 

@@ -5105,8 +5105,6 @@ export function effectClockNow() {
 	return effectTime(syncedNow());
 }
 
-/** 85 N2: the tween nodes @type {Set<string>} */
-const TWEEN_TYPES = new Set(coreTypesFlagged('tween'));
 /** 85 N2/N4: the nodes whose `toggle` keeps a Latch-style parity in applyNodeTrigger @type {Set<string>} */
 const TOGGLE_TWEEN_TYPES = new Set(coreTypesFlagged('toggleTween'));
 /** 85 N4: the light (node, object) keys driven this tick — the rest hand their lights back @type {Set<string>} */
@@ -5396,12 +5394,30 @@ const PAIR_TICKS = corePairTicks();
  * `stamp` = each pair carries the node's wired event STAMP as `trigger` (21-E4: sound plays one shot
  * per NEW stamp; the pulse's 0/1 value is high ~0.3 s, eighteen frames of the same sound).
  * Inputs resolve here (133), so the keyed runtimes never read the graph.
- * @param {string} type @param {boolean} stamp @param {number} time @param {any} ctx
+ * `keyed: false` (the animation players): a set member's pair keeps the node's id, and `extra` adds its fields.
+ * @param {string} type @param {import('./nodes/registry.js').NodePairTick} pairTick @param {number} time @param {any} ctx
  * @returns {{node: any, uuid: string, trigger?: number|null}[]}
  */
-function tickPairsOf(type, stamp, time, ctx) {
+function tickPairsOf(type, pairTick, time, ctx) {
+	const stamp = pairTick.stamp;
 	/** @type {{node: any, uuid: string, trigger?: number|null}[]} */
 	const pairs = [];
+	if (pairTick.keyed === false) {
+		const extra = pairTick.extra;
+		edges.forEach((edge) => {
+			const source = nodeById(nodes, edge.source);
+			if (source?.type !== type) return;
+			pushSelectorPairs(pairs, edge, source, () => resolveInputs(source, nodes, edges, time, ctx), extra ? extra(source, RT) : undefined);
+		});
+		nodes.forEach((node) => {
+			if (node.type !== type) return;
+			const uuid = implicitOwnerOf(node);
+			if (!uuid) return;
+			const pair = { node: { ...node, data: resolveInputs(node, nodes, edges, time, ctx) }, uuid };
+			pairs.push(extra ? { ...pair, ...extra(node, RT) } : pair);
+		});
+		return pairs;
+	}
 	edges.forEach((edge) => {
 		const source = nodeById(nodes, edge.source);
 		if (source?.type !== type) return;
@@ -5420,6 +5436,48 @@ function tickPairsOf(type, stamp, time, ctx) {
 		pairs.push(stamp ? { node: { ...node, data }, uuid, trigger: triggerStampFor(node.id, ctx) } : { node: { ...node, data }, uuid });
 	});
 	return pairs;
+}
+
+/**
+ * 85 N3: an Ambient Animal with `clips` drives Blend by Speed from its own speed (0 resting, 1 walking,
+ * 2.5 fleeing): idle / walk / run on a model that has them. NODE-01: Blend by Speed's run adds these.
+ * @param {any[]} blendPairs
+ */
+function pushAmbientClips(blendPairs) {
+	const ambientClips = (/** @type {any} */ node, /** @type {string} */ uuid) => {
+		const read = ambientRead(node.id + '|' + uuid);
+		if (!read) return;
+		blendPairs.push({ node: { id: node.id + '#clips', data: { walkSpeed: 1, runSpeed: 2.5, crossfade: 0.3, speed: read.speed } }, uuid, wired: true });
+	};
+	edges.forEach((edge) => {
+		const source = nodeById(nodes, edge.source);
+		if (source?.type !== 'ambientanimal' || source.data?.clips === false) return;
+		for (const uuid of targetUuidsOf(edge)) ambientClips(source, uuid);
+	});
+	nodes.forEach((node) => {
+		if (node.type !== 'ambientanimal' || node.data?.clips === false) return;
+		const uuid = directTargetOf(node) ?? implicitOwnerOf(node);
+		if (uuid) ambientClips(node, uuid);
+	});
+}
+
+/** 57 M11: an On Animation State node loads the state-machine runtime (NODE-01: Set Animation Parameter's run asks) */
+function primeOnAnimState() {
+	if (!animGraphRef && nodes.some((/** @type {any} */ node) => node.type === 'onanimstate')) primeAnimGraph();
+}
+
+/**
+ * NODE-01: Rotor / Turntable's apply with the runtime's state (a suspended body, the physics, the origin pivot)
+ * @param {any} object @param {any} base @param {any} data @param {number} time @param {string} key
+ */
+function rotorTick(object, base, data, time, key) {
+	applyRotor(object, base, data, time, {
+		suspended: suspended.has(object.uuid),
+		physics: physicsRef,
+		pivot: originOffsetOf(object) ? originPivotOf(object, base).clone() : null,
+		key,
+		now: performance.now()
+	});
 }
 
 /** @param {any} object @param {any} base @param {any} anim @param {number} time @param {any} ctx */
@@ -5475,148 +5533,6 @@ function applyAnimation(object, base, anim, time, ctx) {
 		tickLocals.ctx = ctx;
 		tick(anim, tickLocals, RT);
 		return;
-	}
-	// 17-D: spin and orbit turn about the object's ORIGIN when it carries one, so a
-	// hinged door swings on its hinge and a wheel turns on its axle. Still a pure
-	// function of (base pose, time) — determinism IS the netcode for these.
-	if ((anim.type === 'spin' || anim.type === 'orbit') && originOffsetOf(object)) {
-		const speed = data.speed ?? 1;
-		originPivotOf(object, base);
-		if (anim.type === 'spin') {
-			const axis = data.axis ?? 'y';
-			const angle = spinAngle(time, speed);
-			object.rotation[axis] += angle;
-			object.position.fromArray(spinPositionAbout(base.pos, pivotVec, axis, angle));
-		} else {
-			// the orbit circle is centred ON the origin instead of the base pose
-			const radius = data.radius ?? 1;
-			object.position.set(
-				pivotVec.x + Math.cos(time * speed) * radius,
-				object.position.y,
-				pivotVec.z + Math.sin(time * speed) * radius
-			);
-		}
-		return;
-	}
-	// 85 N1/N2/N4: Oscillate, the tweens, the light nodes (motion/tweenNodes.js, lightNodes.js)
-	if (anim.type === 'oscillate') {
-		const start = triggerStampFor(anim.id, ctx);
-		const armed = edgesInto(edges, anim.id).some((/** @type {any} */ e) => e.targetHandle === 'trigger');
-		applyOscillate(object, data, time, { start, armed });
-		return;
-	}
-	if (TWEEN_TYPES.has(anim.type)) {
-		const key = anim.id + '|' + object.uuid;
-		const s = tweenStamps(anim, ctx);
-		const read = tweenPosition(key, data, time, s);
-		noteTweenRead(key, read);
-		applyTween(anim.type, object, base, data, read.pos, { root: sceneObjects });
-		return;
-	}
-	if (anim.type === 'ambientanimal') {
-		if (!tickPlayers) tickPlayers = playerPositions();
-		applyAmbientAnimal(object, base, data, time, { root: sceneObjects, key: anim.id + '|' + object.uuid, players: tickPlayers });
-		return;
-	}
-	if (anim.type === 'windsway' || anim.type === 'waterflow') {
-		const key = anim.id + '|' + object.uuid;
-		liveSway.add(key);
-		if (anim.type === 'windsway') applyWindSway(object, data, time, { key });
-		else applyWaterFlow(object, data, time, { key });
-		return;
-	}
-	// 36-fb F25/F24: the water machinery (sim/motionNodes.js, a leaf)
-	if (anim.type === 'rotor' || anim.type === 'turntable') {
-		// gaps-logic-nodes: a turntable is a rotor in seconds per turn
-		applyRotor(object, base, anim.type === 'turntable' ? turntableAsRotor(data) : data, time, {
-			suspended: suspended.has(object.uuid),
-			physics: physicsRef,
-			pivot: originOffsetOf(object) ? originPivotOf(object, base).clone() : null,
-			key: anim.id + '|' + object.uuid,
-			now: performance.now()
-		});
-		return;
-	}
-	if (anim.type === 'flowfloat') {
-		applyFlowFloat(object, base, data, time, { root: sceneObjects, key: anim.id + '|' + object.uuid });
-		return;
-	}
-	// 40 F15: the general-purpose motion nodes (motion/motionNodes.js, a leaf)
-	if (anim.type === 'followpath') {
-		applyFollowPath(object, base, data, time, { root: sceneObjects, key: anim.id + '|' + object.uuid });
-		return;
-	}
-	if (anim.type === 'wander') {
-		applyWander(object, base, data, time, { root: sceneObjects });
-		return;
-	}
-	if (anim.type === 'orientvelocity') {
-		applyOrientVelocity(object, base, data, time, { key: anim.id + '|' + object.uuid });
-		return;
-	}
-	if (anim.type === 'bodywave') {
-		applyBodyWave(object, base, data, time, { key: anim.id + '|' + object.uuid });
-		return;
-	}
-	// 78 F2 / F3
-	if (anim.type === 'hoveranimate') {
-		applyHoverAnimate(object, base, anim, data, time, ctx);
-		return;
-	}
-	if (anim.type === 'toggleanim') {
-		applyToggleAnim(object, base, anim, data, time, ctx);
-		return;
-	}
-	if (anim.type === 'shake') {
-		const intensity = data.intensity ?? 0.2;
-		const speed = data.speed ?? 10;
-		// deterministic jitter from overlapping sine waves
-		object.position.x += Math.sin(time * speed * 7.1) * intensity * 0.3;
-		object.position.y += Math.sin(time * speed * 8.9 + 1.3) * intensity * 0.3;
-		object.position.z += Math.sin(time * speed * 6.3 + 2.7) * intensity * 0.3;
-	} else if (anim.type === 'spin') {
-		const axis = data.axis ?? 'y';
-		const speed = data.speed ?? 1;
-		object.rotation[axis] += spinAngle(time, speed);
-	} else if (anim.type === 'bounce') {
-		const amplitude = data.amplitude ?? 0.5;
-		const speed = data.speed ?? 2;
-		object.position.y += Math.abs(Math.sin(time * speed)) * amplitude;
-	} else if (anim.type === 'orbit') {
-		const radius = data.radius ?? 1;
-		const speed = data.speed ?? 1;
-		object.position.x += Math.cos(time * speed) * radius;
-		object.position.z += Math.sin(time * speed) * radius;
-	} else if (anim.type === 'pathpatrol') {
-		// fix-batch-2: the node whose waypoints are being placed holds still at its base
-		// pose, so the object stays where you can click it
-		// 78 F4: on a Path object (`path` = its uuid, picked on the card or wired), the walk is
-		// the Path's schedule (waits, speeds, gaps, events); clicked waypoints are the legacy walk
-		if (anim.id !== capturingPathNode) {
-			const onPath = typeof data.path === 'string' && data.path && data.path !== '-None-';
-			if (!onPath) applyPathPatrol(object, data, time);
-			else if (!pathPreviewHeld(sceneObjects, data.path, get(isLocked) === true)) {
-				// the walk's start in the EFFECT clock: a wired trigger's stamp, else the round's start
-				const shift = pauseOffset;
-				const stamp = triggerStampFor(anim.id, ctx);
-				const rc = synced ? roundCutoff() : null;
-				const roundStart = rc !== null && rc !== Infinity ? toSyncedStamp(rc) : null;
-				const start = typeof stamp === 'number' ? stamp - shift : roundStart !== null ? roundStart - shift : null;
-				applyPatrolOnPath(object, data, time, {
-					root: sceneObjects,
-					key: anim.id + '|' + object.uuid,
-					nodeId: anim.id,
-					start,
-					onEvent: (pathUuid, name, at) => firePathEvent(pathUuid, name, at + shift)
-				});
-			}
-		}
-	} else if (anim.type === 'jointtarget') {
-		// 65-servo: a servo's FLOW command (rig/servoCore), LOCAL on every peer from the replicated
-		// graph and re-asserted every frame (the same command again changes nothing); no message
-		const c = pickServo(object.userData?.constraints, data.constraint);
-		const cmd = c ? jointCommand(anim, object.uuid, data, ctx) : null;
-		if (c && cmd) setServoCommand(object.uuid, c.id, cmd);
 	}
 }
 
@@ -6377,104 +6293,9 @@ function runTick(now) {
 	tickAmbientNodes();
 	tickPlayers = null;
 
-	// NODE-01: the nodes with their own keyed runtime (sound, particles: `tickPairs` on the definition),
-	// in palette order; each gets this frame's live (node, object) pairs
-	for (const [type, pairTick] of PAIR_TICKS) pairTick.run(tickPairsOf(type, pairTick.stamp, time, ctx), time, RT);
-
-	// 17-E A5: Play Animation. Same pair collection as sound/particles, then a
-	// RISING-EDGE read of the wired event (the pulse is high ~0.3s; act once).
-	/** @type {{node: any, uuid: string}[]} */
-	const animPairs = [];
-	edges.forEach((edge) => {
-		const source = nodeById(nodes, edge.source);
-		if (source?.type !== 'playanim') return;
-		pushSelectorPairs(animPairs, edge, source, () => resolveInputs(source, nodes, edges, time, ctx));
-	});
-	nodes.forEach((node) => {
-		if (node.type !== 'playanim') return;
-		const uuid = implicitOwnerOf(node);
-		if (uuid) animPairs.push({ node: { ...node, data: resolveInputs(node, nodes, edges, time, ctx) }, uuid });
-	});
-	updatePlayAnim(animPairs, ctx);
-	// 57 M4: Set Expression — same pair collection, same rising edge
-	/** @type {{node: any, uuid: string}[]} */
-	const exprPairs = [];
-	edges.forEach((edge) => {
-		const source = nodeById(nodes, edge.source);
-		if (source?.type !== 'setexpression') return;
-		pushSelectorPairs(exprPairs, edge, source, () => resolveInputs(source, nodes, edges, time, ctx));
-	});
-	nodes.forEach((node) => {
-		if (node.type !== 'setexpression') return;
-		const uuid = implicitOwnerOf(node);
-		if (uuid) exprPairs.push({ node: { ...node, data: resolveInputs(node, nodes, edges, time, ctx) }, uuid });
-	});
-	if (exprPairs.length || setExpressionEdge.size) updateSetExpression(exprPairs);
-
-	// 57 M3: Blend by Speed — the same pair collection; `wired` = something feeds its speed socket
-	/** @type {{node: any, uuid: string, wired: boolean}[]} */
-	const blendPairs = [];
-	const speedWired = (/** @type {string} */ id) => edges.some((e) => e.target === id && e.targetHandle === 'speed');
-	edges.forEach((edge) => {
-		const source = nodeById(nodes, edge.source);
-		if (source?.type !== 'blendspeed') return;
-		pushSelectorPairs(blendPairs, edge, source, () => resolveInputs(source, nodes, edges, time, ctx), { wired: speedWired(source.id) });
-	});
-	nodes.forEach((node) => {
-		if (node.type !== 'blendspeed') return;
-		const uuid = implicitOwnerOf(node);
-		if (uuid) blendPairs.push({ node: { ...node, data: resolveInputs(node, nodes, edges, time, ctx) }, uuid, wired: speedWired(node.id) });
-	});
-	// 85 N3: an Ambient Animal with `clips` drives the same blend from its own speed (0 resting,
-	// 1 walking, 2.5 fleeing) — idle / walk / run on a model that has them
-	const ambientClips = (/** @type {any} */ node, /** @type {string} */ uuid) => {
-		const read = ambientRead(node.id + '|' + uuid);
-		if (!read) return;
-		blendPairs.push({ node: { id: node.id + '#clips', data: { walkSpeed: 1, runSpeed: 2.5, crossfade: 0.3, speed: read.speed } }, uuid, wired: true });
-	};
-	edges.forEach((edge) => {
-		const source = nodeById(nodes, edge.source);
-		if (source?.type !== 'ambientanimal' || source.data?.clips === false) return;
-		for (const uuid of targetUuidsOf(edge)) ambientClips(source, uuid);
-	});
-	nodes.forEach((node) => {
-		if (node.type !== 'ambientanimal' || node.data?.clips === false) return;
-		const uuid = directTargetOf(node) ?? implicitOwnerOf(node);
-		if (uuid) ambientClips(node, uuid);
-	});
-	if (blendPairs.length || blendTrackers.size) updateBlendSpeed(blendPairs, ctx, logicNow(), sceneObjects);
-
-	// 57 M11: Set Animation Parameter (the same pair collection) + priming for On Animation State
-	/** @type {{node: any, uuid: string, triggered: boolean}[]} */
-	const paramPairs = [];
-	const triggerWired = (/** @type {string} */ id) => edges.some((e) => e.target === id && e.targetHandle === 'trigger');
-	edges.forEach((edge) => {
-		const source = nodeById(nodes, edge.source);
-		if (source?.type !== 'setanimparam') return;
-		pushSelectorPairs(paramPairs, edge, source, () => resolveInputs(source, nodes, edges, time, ctx), { triggered: triggerWired(source.id) });
-	});
-	nodes.forEach((node) => {
-		if (node.type === 'onanimstate' && !animGraphRef) primeAnimGraph();
-		if (node.type !== 'setanimparam') return;
-		const uuid = implicitOwnerOf(node);
-		if (uuid) paramPairs.push({ node: { ...node, data: resolveInputs(node, nodes, edges, time, ctx) }, uuid, triggered: triggerWired(node.id) });
-	});
-	if (paramPairs.length || animParamEdge.size) updateAnimParams(paramPairs, ctx);
-
-	// 57 M12: Attach to Socket (the same pair collection: the owner / Object Selector is the MODEL)
-	/** @type {{node: any, uuid: string}[]} */
-	const attachPairs = [];
-	edges.forEach((edge) => {
-		const source = nodeById(nodes, edge.source);
-		if (source?.type !== 'attachsocket') return;
-		pushSelectorPairs(attachPairs, edge, source, () => resolveInputs(source, nodes, edges, time, ctx));
-	});
-	nodes.forEach((node) => {
-		if (node.type !== 'attachsocket') return;
-		const uuid = implicitOwnerOf(node);
-		if (uuid) attachPairs.push({ node: { ...node, data: resolveInputs(node, nodes, edges, time, ctx) }, uuid });
-	});
-	if (attachPairs.length || attachEdge.size) updateAttachSockets(attachPairs);
+	// NODE-01: the nodes with their own keyed runtime (`tickPairs` on the definition): sound and particles,
+	// then (order 1) the animation players, in palette order; each gets this frame's live (node, object) pairs
+	for (const [type, pairTick] of PAIR_TICKS) pairTick.run(tickPairsOf(type, pairTick, time, ctx), time, RT, ctx);
 
 	// B6: physics ACTIONS, collected exactly like the animation pairs. Called
 	// here — after the flow poses, before the physics post-tick hook — so an
@@ -6940,6 +6761,66 @@ export function startFlowRuntime() {
  */
 const RT = {
 	DEFAULT_FLY_SPEED,
+	// NODE-01: what the Animation family's `tickPairs` reach (the animation players)
+	animParamEdge,
+	attachEdge,
+	blendTrackers,
+	logicNow,
+	primeOnAnimState,
+	pushAmbientClips,
+	setExpressionEdge,
+	updateAnimParams,
+	updateAttachSockets,
+	updateBlendSpeed,
+	updatePlayAnim,
+	updateSetExpression,
+	// NODE-01: what the Animation family's `tick` reaches
+	applyAmbientAnimal,
+	applyBodyWave,
+	applyFlowFloat,
+	applyFollowPath,
+	applyHoverAnimate,
+	applyOrientVelocity,
+	applyOscillate,
+	applyPathPatrol,
+	applyPatrolOnPath,
+	applyToggleAnim,
+	applyTween,
+	applyWander,
+	applyWaterFlow,
+	applyWindSway,
+	firePathEvent,
+	isLocked,
+	jointCommand,
+	/** @param {string} key a Wind Sway / Flowing Water (node, object) key driven this frame */
+	noteLiveSway: (key) => liveSway.add(key),
+	noteTweenRead,
+	originOffsetOf,
+	originPivotOf,
+	pathPreviewHeld,
+	pickServo,
+	rotorTick,
+	roundCutoff,
+	setServoCommand,
+	spinAngle,
+	spinPositionAbout,
+	/** the players' positions, read once per tick by the first animal that needs them */
+	tickPlayers: () => {
+		if (!tickPlayers) tickPlayers = playerPositions();
+		return tickPlayers;
+	},
+	toSyncedStamp,
+	turntableAsRotor,
+	tweenPosition,
+	get capturingPathNode() {
+		return capturingPathNode;
+	},
+	get pauseOffset() {
+		return pauseOffset;
+	},
+	get synced() {
+		return synced;
+	},
 	// NODE-01 part D: what the Logic family's effect `tick`s reach
 	lookAtScratch: new THREE.Vector3(),
 	setConstraintOverride,

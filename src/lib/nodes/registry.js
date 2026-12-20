@@ -122,8 +122,10 @@
  * `tick` / `trigger` are the optional runtime slots (NODE-01 moves the effect APPLY path into them,
  * one family at a time): `tick` = what an effect does to ONE object it drives this frame (TickLocals: one object refilled per call, so a tick reads it and never keeps it).
  * `tickPairs` = a node with its own keyed runtime (sound, particles): the runtime gathers
- * the live (node, object) pairs once a frame and hands them to `run(pairs, time, rt)`; `stamp: true`
- * puts each pair's wired event stamp on it as `trigger`.
+ * the live (node, object) pairs once a frame and hands them to `run(pairs, time, rt, ctx)`; `stamp: true`
+ * puts each pair's wired event stamp on it as `trigger`. `keyed: false` keeps a set member's pair on the
+ * node's own id (the animation players key their edges by node id); `extra(node, rt)` adds fields to each
+ * pair; `order` runs a later group after the lower ones (palette order inside a group).
  * `referenceJs: true` = this type has a reference body (its built-in rule as a code node's JS) and so
  * converts to code. Only the FLAG is here: the bodies are ~10 KB of source that load with Convert
  * (nodes/reference.js), and the check below holds the flags, the bodies and the list in step.
@@ -131,7 +133,7 @@
  * looked up only after the exact, case-only and flattened matches against the real types failed
  * (ai/nodeTypeMatch.js), with whitespace, `_` and `-` already removed from the agent's word: so an alias
  * is written flattened, and it may not be a real type's name (the type would always win).
- * @typedef {{ stamp: boolean, run: (pairs: { node: any, uuid: string, trigger?: number | null }[], time: number, rt: import('../flowRuntime.js').FlowRuntimeHelpers) => void }} NodePairTick
+ * @typedef {{ stamp: boolean, keyed?: boolean, order?: number, extra?: (node: any, rt: import('../flowRuntime.js').FlowRuntimeHelpers) => Record<string, any>, run: (pairs: any[], time: number, rt: import('../flowRuntime.js').FlowRuntimeHelpers, ctx: any) => void }} NodePairTick
  * @typedef {NodeSpec & { sockets: NodeSockets, card: string, eval?: NodeEval | null, tick?: NodeTick, tickPairs?: NodePairTick, fire?: NodeFire, hudState?: NodeHudState, body?: NodeBody, schedule?: NodeSchedule, trigger?: NodeTrigger, drive?: NodeDrive, referenceJs?: true, v?: number, upgrade?: Record<number, (node: any) => any>, aliases?: string[], flags?: NodeFlag[] }} NodeDef
  * @typedef {{ group: string, nodes: NodeDef[] }} NodeFamily
  */

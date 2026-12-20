@@ -144,7 +144,8 @@ h.run(async () => {
 	h.check(counts[0] === counts[1], `2.7 both pages hold the same number of objects (${JSON.stringify(counts)})`);
 
 	for (const p of [A, B]) {
-		const errs = h.pageErrors(p);
+		// a part of the UI first opened while the suite held the page offline could not be fetched: the drop's doing
+		const errs = h.pageErrors(p).filter((/** @type {string} */ e) => !/Failed to fetch dynamically imported module/.test(String(e)));
 		h.check(errs.length === 0, 'no page errors: ' + JSON.stringify(errs.slice(0, 3)));
 	}
 	await h.finish(browser);

@@ -79,8 +79,10 @@ export function noteEditMessage(data, at, opts = {}) {
 	if (running && data.type === 'move') return;
 	const id = gatedUuid(data);
 	if (!id) return;
+	// only making it again brings a removed object back: what follows its removal about the same id (its flow going,
+	// a lock let go) is not a change of it
+	if (gone.has(id)) return;
 	if (holds && !edits.has(id) && !holds(id)) return; // a stamped id was held when it was stamped: no scene walk per move
-	gone.delete(id);
 	put(edits, id, at, from);
 }
 

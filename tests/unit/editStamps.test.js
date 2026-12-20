@@ -19,6 +19,9 @@ describe('editStamps', () => {
 		noteEditMessage({ type: 'delete', uuid: 'a' }, 200);
 		expect(editedAt('a')).toBeUndefined();
 		expect(goneAt('a')).toBe(200);
+		noteEditMessage(move('a'), 250); // what follows a removal about the same id is not a change of it
+		noteEditMessage({ type: 'graphdelete', uuid: 'a' }, 260);
+		expect([editedAt('a'), goneAt('a')]).toEqual([undefined, 200]);
 		noteEditMessage({ type: 'object', element: { object: { uuid: 'a' } } }, 300);
 		expect(goneAt('a')).toBeUndefined();
 		expect(editedAt('a')).toBe(300);
@@ -72,8 +75,8 @@ describe('editStamps', () => {
 		expect(editedAt('ball')).toBeUndefined();
 		noteEditMessage({ type: 'delete', uuid: 'ball' }, 120, { running: true });
 		expect(goneAt('ball')).toBe(120);
-		noteEditMessage(move('ball'), 130);
-		expect(editedAt('ball')).toBe(130);
+		noteEditMessage(move('cube'), 130);
+		expect(editedAt('cube')).toBe(130);
 	});
 
 	it('a clear forgets every stamp, and a removal an ask stands for is marked off the wire', () => {

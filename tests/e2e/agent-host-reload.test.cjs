@@ -58,7 +58,16 @@ h.run(async () => {
 	await h.eventually(() => uuids(A), (u) => same(u, scene), '2.4 the host holds the five objects again', 30000);
 
 	console.log('\n=== 3. the AI saves ===');
-	const saved = await exec(B, 'scene', { action: 'save', name: 'Agent host reload' });
+	// the host says it offers saving a moment after the link is back: asked again until it does
+	const save = async (/** @type {RegExp} */ notYet) => {
+		/** @type {any} */ let answer;
+		for (const t = Date.now(); Date.now() - t < 40000; await B.page.waitForTimeout(1500)) {
+			answer = await exec(B, 'scene', { action: 'save', name: 'Agent host reload' });
+			if (!notYet.test(String(answer?.error ?? ''))) break;
+		}
+		return answer;
+	};
+	const saved = await save(/does not offer saving|wait a few seconds/);
 	console.log('  save answer: ' + JSON.stringify(saved).slice(0, 300));
 	h.check(saved?.saved === true && saved.objectCount === 5, `3.1 the save answer counts five objects (${saved?.objectCount}, ${saved?.error ?? 'no error'})`);
 	const hostCount = (await uuids(A)).length;
@@ -69,9 +78,10 @@ h.run(async () => {
 	await inPage(A, 'for (const o of [...g.children]) g.remove(o); S.objectsGroup.update((v) => v);');
 	await A.page.waitForTimeout(4000); // past the gap between two saves
 	h.check((await uuids(A)).length === 0 && (await uuids(B)).length === 5, '4.1 premise: the host page holds nothing, the agent page five');
-	const refused = await exec(B, 'scene', { action: 'save', name: 'Agent host reload' });
+	const refused = await save(/wait a few seconds/);
 	console.log('  save answer: ' + JSON.stringify(refused).slice(0, 300));
-	h.check(refused?.saved !== true && typeof refused?.error === 'string', `4.2 the save is refused with a reason (${refused?.error})`);
+	h.check(refused?.saved !== true && /none of the 5 objects/.test(String(refused?.error)), `4.2 the save is refused with the reason (${refused?.error})`);
+	h.check((await uuids(B)).length === 5, "4.3 and the agent's page still holds its five objects");
 
 	for (const p of [A, B]) {
 		const errs = h.pageErrors(p);

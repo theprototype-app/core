@@ -46,7 +46,7 @@ import { together3On, TOGETHER3_WORDS, riskyTask, createTour, tourChip, tourStop
 import { connectorMutedPeer } from '../connectorMute.js'; // 113-final Q6b
 import { pinAgentLock, locksOf, lockingAgents, idleAgentLocks, agentPinned, resetAgentLocksForTest } from '../agentLocks.js';
 import { isAgentSession } from '../inviteStore.js';
-import { agentGone } from '../busyMarkers.js'; // plan 90 A8
+import { agentGone, setTaskHooks } from '../busyMarkers.js'; // plan 90 A8, A10 (Retry + caption state)
 import { agentTargets, sendToAgent, myPeerId, agentMutedPeer, agentChatState, iAmViewer } from '../agentChat.js'; // voice-to-agent: say {to}
 import { taskState } from '../agentChatCore.js'; // plan 90 A1: where a delegated task is
 import { takesJobs } from '../inviteStore.js'; // plan 90 A6: the host's take-jobs switch
@@ -1876,6 +1876,8 @@ export async function retryTask(taskId) {
 	if (!t) return fail('not a task handed over from this tab', { refused: true });
 	return agentSay(t.agentId, { text: t.text, ...(t.target ? { target: t.target } : {}) }, t.by, { owner: t.owner });
 }
+// plan 90 A8: a failed marker's Retry and its state read go through this tab's delegated tasks
+setTaskHooks({ stateOf: taskStateOf, retry: retryTask });
 /** one conversation per (app, agent) on this page, so an agent sees the app's earlier tasks in its thread @type {Map<string, string>} */
 const agentChats = new Map();
 /** a task id: random, made in this tab (sec A1.3) */

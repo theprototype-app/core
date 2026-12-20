@@ -26,13 +26,13 @@ import {
 	markersOf,
 	srAnnouncement,
 	cleanLine,
-	lastLineOf,
 	IDLE_MS,
 	FAILED_SHOW_MS,
 	REASON,
 	BUSY_WORDS
 } from './busyMarkersCore.js';
 import { drawBusyMarkers } from './busyMarkerLook.js';
+import { lastLine } from './agentChatCore.js'; // plan 90 A10: the caption is the delegator's agentSays line
 
 export { BUSY_WORDS, REASON };
 
@@ -180,7 +180,7 @@ export function taskReplied(taskId, text, final) {
 		captions.delete(taskId);
 		return endBusyOfTask(taskId);
 	}
-	const line = lastLineOf(text);
+	const line = cleanLine(lastLine(text));
 	if (!line || ![...table.mine.values()].some((m) => m.taskId === taskId && !m.failed)) return;
 	const entry = c ?? { line: '', at: 0, timer: null };
 	entry.line = line;

@@ -14,6 +14,8 @@ and no suite is changed by it.
 | `built.sh` | The built-app pass, described below |
 | `sample.sh` | Load, memory, swap and thermal every 30 s, beside a run |
 | `lib.sh` | Shared helpers: port listener, stop by port, wait for 200 |
+| `split-sync.sh` | A split battery's Mac half, made ready from the pc host: the tree, its inputs and the run's environment mirrored, node_modules by lockfile hash |
+| `split-worker.sh` | One Mac worker of a split battery, started over ssh by the pc host's queue |
 
 ```sh
 bash scripts/ci/battery-snapshot.sh vX.Y.Z <dir> && (cd <dir> && npm ci --no-audit --no-fund)
@@ -26,6 +28,30 @@ node scripts/ci/battery-desk.cjs diff --baseline mac-vX.Y.Z <out>
 `--release-tag vX.Y.Z --repo <checkout>` (queue.sh passes both on to built.sh). The pass gets the queue's selection
 (`--only`, `--list`, `--tier ... --base ...`). To run the pass alone:
 `e2e-slot --local -- scripts/ci/mac-desk/built.sh <dir> <port> --release-tag vX.Y.Z --repo <checkout> --pass <out> u1-built`.
+
+## The split battery (`queue --split pc,mac`)
+
+One battery on two machines at once: the queue runs on the pc host, its workers book the pc host's slots as
+always, and `--mac-workers N` more workers on a Mac pull from the same list. Each Mac worker reaches the queue over
+an ssh reverse tunnel (nothing on the Mac listens on the network), in a Mac mirror of the same tree.
+
+```sh
+export BATTERY_SPLIT_MAC_HOST=<ssh alias> BATTERY_SPLIT_MAC_WORKERS=6   # local config, never in the repo
+node scripts/ci/battery-desk.cjs queue ... --split pc,mac --dry-run --list-pins   # what stays on the pc host, and why
+node scripts/ci/battery-desk.cjs queue ... --split pc,mac                         # the run
+node scripts/ci/battery-desk.cjs hosts <out>/<name>.json                          # reds + flakes with the host that ran each
+```
+
+- Before the first Mac worker, `split-sync.sh` mirrors the tree (with `.env` and `certs/`) to
+  `~/<BATTERY_SPLIT_MAC_DIR>/<name>/tree`, every path the run's environment names to `.../in`, and that environment,
+  its paths rewritten, to `.../env.sh`. `--no-split-sync` skips it (a second run of the same mirror).
+- `splitPins` keeps on the pc host every suite that is `desk.gpu` or `desk.local`, names WebGPU, has a perf budget,
+  frame rate or pace, is not renderer-neutral (reads pixels), or is on the darwin host-skip list. The rest go to
+  whichever worker asks first; pc workers take their pinned suites first.
+- A red's retry runs on the host of its first attempt, and each result row carries `host`, so the A/B of a red runs
+  on the machine that ran it. A Mac worker that keeps failing to start is given up after three tries and the pc
+  workers take its suites.
+- Without `--split` the queue is unchanged.
 
 ## The preload (`pw-preload.cjs`)
 

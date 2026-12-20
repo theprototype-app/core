@@ -1219,10 +1219,10 @@ const SPLIT_PERF_NAME = /(^|[-_])(perf|budget|\d*fps|pace|frame-?time|draw-?call
 const SPLIT_PERF_SRC = /perf[-_ ]?budget|budgetMs|PERF_BUDGET|perfBudget/;
 
 /**
- * The suites a split run keeps on the pc host (the 4090), each with why. CONSERVATIVE: a suite goes to the Mac only
+ * The suites a split run keeps on the pc host (its GPU), each with why. CONSERVATIVE: a suite goes to the Mac only
  * when nothing below holds for it.
  *  - gpu: battery.json desk.gpu (needs a real GPU); local: desk.local (this machine's own GPU, a measured frame rate)
- *  - webgpu: its file names WebGPU (Metal's WebGPU is not the 4090's D3D12 one)
+ *  - webgpu: its file names WebGPU (Metal's WebGPU is not the pc host's D3D12 one)
  *  - perf: a perf budget, a frame rate or a pace by name or in its file (timings on a Mac running burst lanes are not the release's)
  *  - visual: not renderer-neutral (battery.json rendererNeutral, gpu-neutral-suites.cjs): it reads pixels, which differ by GPU
  *  - host-skip:darwin: battery-host-skip.json says a Mac cannot run it
@@ -1369,6 +1369,7 @@ async function queueCmd(argv) {
 	}
 	if (remoteOnly) say(`[battery] remote-only host: ${nWorkers} worker(s) wait for a remote or pc slot${plan.dropped ? `; ${plan.dropped} local worker(s) not started` : ''}`);
 	const macBase = split ? `${split.dir}/${name}` : '';
+	if (split && !/^[\w.-]+$/.test(name)) throw new Error(`--split: the run name '${name}' names a folder on the Mac: letters, digits, . _ - only`);
 	if (split) {
 		const pinFile = path.join(out, `${name}.split.json`);
 		fs.writeFileSync(pinFile, JSON.stringify({ host: 'mac', workers: split.workers, pcOnly: Object.fromEntries(pins) }, null, 1));
@@ -1588,6 +1589,8 @@ async function queueCmd(argv) {
 	/** @type {DeskRun} */
 	const rec = { name, root, commit, sha, dirty, tree, desk, slot: `queue:${slotList}`, started, secs: Math.round((Date.now() - t0) / 1000), results: all, ...(skipped.length ? { hostSkip: { platform, suites: skipped } } : {}), ...(leftBuilt.length ? { builtLeft: leftBuilt } : {}), ...(leftCompat.length ? { compatLeft: leftCompat } : {}), sectionsNotRun: notRunOf(all).length, pass: passOf(argv), ...(split ? { split: { hosts: Object.fromEntries(Object.entries(splitCounts(ran)).map(([h, c]) => [h, c.suites])), pinned: { pc: [...pins.keys()] } } } : {}) };
 	if (!argv.includes('--keep-trees')) for (let i = 1; i <= nWorkers + ownWorkers; i++) fs.rmSync(workerTree(i), { recursive: true, force: true });
+	// the Mac workers' trees: their own exit trap does not run when the tunnel's ssh is stopped under them (measured on the first split run)
+	if (split && !argv.includes('--keep-trees')) require('child_process').spawnSync('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', split.host, `rm -rf ${macBase}/w-m*`], { stdio: 'ignore', timeout: 300000 });
 	if (!complete) fs.writeFileSync(path.join(out, `${name}.partial`), JSON.stringify(rec, null, 1));
 	else {
 		fs.rmSync(path.join(out, `${name}.partial`), { force: true });

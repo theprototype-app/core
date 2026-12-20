@@ -95,7 +95,7 @@ describe('splitPins: what stays on the pc host', () => {
 describe('splitPlan: settings', () => {
 	it('null without --split', () => expect(splitPlan([], {})).toBeNull());
 	it('needs the Mac host from local config', () => expect(() => splitPlan(['--split', 'pc,mac'], {})).toThrow(/BATTERY_SPLIT_MAC_HOST/));
-	it('only pc,mac exists', () => expect(() => splitPlan(['--split', 'pc,deck'], { BATTERY_SPLIT_MAC_HOST: 'm' })).toThrow(/pc,mac/));
+	it('only pc,mac exists', () => expect(() => splitPlan(['--split', 'pc,linux'], { BATTERY_SPLIT_MAC_HOST: 'm' })).toThrow(/pc,mac/));
 	it('worker count: flag over env over 6', () => {
 		expect(splitPlan(['--split', 'mac,pc'], { BATTERY_SPLIT_MAC_HOST: 'm' }).workers).toBe(6);
 		expect(splitPlan(['--split', 'pc,mac'], { BATTERY_SPLIT_MAC_HOST: 'm', BATTERY_SPLIT_MAC_WORKERS: '4' }).workers).toBe(4);

@@ -335,7 +335,7 @@ describe('dispatcher', () => {
 		await flush();
 		const m = x.sent.at(-1).error.message;
 		expect(m).toMatch(/^nothing was updated: "Arm\.L" is a bone/);
-		const rows = JSON.parse(m.slice(m.indexOf('— rows: ') + 8));
+		const rows = JSON.parse(m.slice(m.indexOf(' rows: ') + 7));
 		expect(rows[0]).toEqual({ uuid: 'b1', refused: true, bone: 'Arm.L', character: 'Hero', joint: 'leftUpperArm' });
 		expect(rows[1]).toEqual({ uuid: 'b2', refused: true, bone: 'Arm.R', character: 'Hero' });
 		expect(rows[2]).toEqual({ uuid: 'w1', denied: true, error: 'locked by another person' });

@@ -347,7 +347,7 @@ export function createDispatcher(deps) {
 			if (i === 0 || /^same as item \d+$/.test(String(rest.error ?? ''))) delete rest.error;
 			return Object.keys(rest).length ? rest : null;
 		});
-		if (rows.some(Boolean)) parts.push('— rows: ' + JSON.stringify(rows).slice(0, 400));
+		if (rows.some(Boolean)) parts.push('rows: ' + JSON.stringify(rows).slice(0, 400));
 		return parts.join(' ').slice(0, 1000);
 	};
 

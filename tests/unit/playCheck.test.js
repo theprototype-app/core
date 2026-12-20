@@ -152,6 +152,9 @@ describe('play_mode {do: "check"}', () => {
 		expect(ask.needsConfirm).toBe(true);
 		expect(ask.choices).toEqual(['Always', 'This time', 'No']);
 		expect(JSON.stringify(ask)).toContain('run a Play check (start Play for about 0.5 s, put the player at 1 place, then stop and put things back)');
+		// the question's first line is the check's own (owner words)
+		const card = get((await import('../../src/stores/appStore')).toastStore).find((t) => t.ask)?.text ?? '';
+		expect(card).toBe('Let Claude test Play for you? Now it would run a Play check (start Play for about 0.5 s, put the player at 1 place, then stop and put things back). Only on this screen, never in VR.');
 		expect(get(isLocked)).toBe(null);
 		expect(answerNewestAsk('No')).toBe(true);
 		// the answer reaches the app on its next call; from then on the page refuses without asking

@@ -347,7 +347,17 @@ export function createDispatcher(deps) {
 			if (i === 0 || /^same as item \d+$/.test(String(rest.error ?? ''))) delete rest.error;
 			return Object.keys(rest).length ? rest : null;
 		});
-		if (rows.some(Boolean)) parts.push('rows: ' + JSON.stringify(rows).slice(0, 400));
+		// whole rows only, up to 400 characters: a cut inside a row's text could split a name or id past the scrub
+		/** @type {string[]} */
+		const kept = [];
+		let size = 0;
+		for (const row of rows) {
+			const one = JSON.stringify(row);
+			if (size + one.length > 400) break;
+			kept.push(one);
+			size += one.length + 1;
+		}
+		if (rows.some(Boolean) && kept.length) parts.push('rows: [' + kept.join(',') + ']' + (kept.length < rows.length ? ' (' + (rows.length - kept.length) + ' more)' : ''));
 		return parts.join(' ').slice(0, 1000);
 	};
 

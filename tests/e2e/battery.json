@@ -822,6 +822,7 @@
 		"connector-files-107b": 126,
 		"connector-scene": 257,
 		"connector-fixes": 302,
+		"dataloss-rejoin": 150,
 		"connector-grants-107b": 132,
 		"connector-grants-read-108": 76,
 		"connector-photo-role": 90,

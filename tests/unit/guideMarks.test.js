@@ -256,7 +256,7 @@ describe('guide marks: the Guide marks switch, no question', async () => {
 // card-ai-screen-marks: a hand-drawn line over the screen, in a control's box or in the view
 describe('the path kind (card-ai-screen-marks)', () => {
 	const controlOk = (/** @type {string} */ id) => (id === 'c1' ? true : 'no control "' + id + '"');
-	it('takes points in a control box (-1..2) or in the view (0..1), head and text', () => {
+	it('takes points in a control box (-0.5..1.5) or in the view (0..1), head and text', () => {
 		const r = /** @type {any} */ (
 			normalizeMarks(
 				[
@@ -278,6 +278,8 @@ describe('the path kind (card-ai-screen-marks)', () => {
 			{ kind: 'path', points: many },
 			{ kind: 'path', points: [[0, 0], [1.2, 0.5]] },
 			{ kind: 'path', control: 'c1', points: [[0, 0], [2.5, 0]] },
+			{ kind: 'path', control: 'c1', points: [[0, 0], [1.8, 0]] },
+			{ kind: 'path', control: 'c1', points: [[-0.7, 0], [1, 0]] },
 			{ kind: 'path', points: [[0, 0], ['a', 0]] },
 			{ kind: 'path', object: 'cube-1', points: [[0, 0], [1, 1]] },
 			{ kind: 'path', screen: [0.5, 0.5], points: [[0, 0], [1, 1]] },

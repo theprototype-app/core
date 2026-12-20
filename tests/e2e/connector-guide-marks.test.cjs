@@ -353,9 +353,21 @@ h.run(async () => {
 	h.check(!(await marksUp(page)), 'a question card: the paths hide');
 	await page.getByRole('button', { name: 'Deny', exact: true }).first().click();
 	await h.eventually(() => marksUp(page), (v) => v, 'the paths are back after the card', 3000);
+	// a card that asks without being modal (role alertdialog, e.g. Allow everything): every mark hides while it is up
+	await page.evaluate(() => { const d = document.createElement('div'); d.id = 'e2e-alert'; d.setAttribute('role', 'alertdialog'); d.textContent = 'e2e asks'; Object.assign(d.style, { position: 'fixed', top: '4px', right: '4px', width: '120px', height: '40px' }); document.body.appendChild(d); });
+	await nap(300);
+	h.check(!(await marksUp(page)) && /asks the person/.test((await dbg(page)).hidden), `an alert card (not modal): the marks hide (${short((await dbg(page)).hidden)})`);
+	await page.evaluate(() => document.getElementById('e2e-alert').remove());
+	await h.eventually(() => marksUp(page), (v) => v, 'back after the alert card', 3000);
+	// a refused control (data-tree-skip, as the trust block and the bypass badge) right under the line: that path is not drawn
+	await page.evaluate((b) => { const d = document.createElement('div'); d.id = 'e2e-skip'; d.setAttribute('data-tree-skip', ''); Object.assign(d.style, { position: 'fixed', left: b.l + 'px', top: b.t + b.h * 1.3 + 'px', width: b.w + 'px', height: '12px', pointerEvents: 'none' }); document.body.appendChild(d); }, c1Box);
+	await nap(300);
+	const blocked = await page.evaluate(() => window.__tp.test.v1.showTool.guideMarksDebug && [...document.querySelectorAll('[data-guide-marks] [data-mark]')].map((g) => +g.getAttribute('data-mark')));
+	h.check(Array.isArray(blocked) && !blocked.includes(0) && blocked.includes(1), `the line that would touch a refused control is not drawn, the other stays (${short(blocked)})`);
+	await page.evaluate(() => document.getElementById('e2e-skip').remove());
 	await show({ action: 'clear_guide_marks' });
 	await refuse([{ kind: 'path', points: [[0.5, 0.5]] }], /points/, 'a path of one point is refused');
-	await refuse([{ kind: 'path', control: c1, points: [[0, 0], [3, 0]] }], /control's box/, 'a path reaching past twice its control is refused');
+	await refuse([{ kind: 'path', control: c1, points: [[0, 0], [1.8, 0]] }], /control's box/, 'a path reaching more than half its control beyond it is refused');
 	await refuse([{ kind: 'path', object: cube, points: [[0, 0], [1, 1]] }], /no object, at or screen/, 'a path on an object is refused');
 	await refuse(Array.from({ length: 4 }, () => ({ kind: 'path', points: Array.from({ length: 32 }, (_, k) => [k / 32, 0.5]) })), /points in one set/, '128 path points in one set are refused (96 at most)');
 	// refused targets: nothing drawn

@@ -22,7 +22,7 @@ export const PATH_POINTS_MIN = 2;
 export const PATH_POINTS_MAX = 32;
 export const SET_POINTS_MAX = 96;
 /** a path in a control's box may reach this far round it (0..1 = the box itself) */
-export const BOX_REACH = [-1, 2];
+export const BOX_REACH = [-0.5, 1.5];
 export const MARKS_MAX = 12;
 export const TEXT_MAX = 80;
 export const LIFE_DEFAULT_S = 20;
@@ -135,7 +135,7 @@ export function normalizeMarks(input, check = {}) {
 
 /**
  * One path mark, or its reason. Points are [x, y]: in a control's box (control given: 0,0 its top-left, 1,1 its
- * bottom-right, -1..2 to reach round it), else 0..1 of the view. No object, world or screen anchor; no badge number.
+ * bottom-right, -0.5..1.5 to reach round it), else 0..1 of the view. No object, world or screen anchor; no badge number.
  * @param {any} m @param {string[]} given @param {string} at @param {{controlOk?: (id: string) => true | string}} check
  * @returns {{mark: Mark} | {error: string}}
  */

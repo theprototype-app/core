@@ -36,31 +36,44 @@ export function nodeTravelHeld(label) {
 	return true;
 }
 
-/** one question per scene in this long (the card itself stays 15 s), and at most this many scenes asked in it */
+/** the first quiet time after a question for one scene (the card itself stays 15 s); each further question for the
+ * same scene doubles it, up to the longest; a scene nobody asked for in TRAVEL_ASK_FORGET_MS starts over */
 export const TRAVEL_ASK_QUIET_MS = 20_000;
+export const TRAVEL_ASK_QUIET_MAX_MS = 5 * 60_000;
+export const TRAVEL_ASK_FORGET_MS = 10 * 60_000;
+/** questions (any scene) in one TRAVEL_ASK_QUIET_MS, and scenes remembered at once */
 export const TRAVEL_ASK_MAX = 3;
-/** @type {Map<string, number>} scene label -> when it was asked */
+const TRAVEL_ASK_KEYS = 50;
+/** @type {Map<string, {at: number, times: number}>} scene key -> its last question and how many in a row */
 const asked = new Map();
 
-/** The scene name as the question shows it: one line, no control characters, at most 60 characters. @param {string} label */
+/** The scene name as the question shows it: one plain line (no control, format or blank-filler characters, no
+ * double quotes: the question puts its own around the name), at most 60 characters. @param {string} label */
 export function travelLabel(label) {
 	const text = String(label ?? '')
-		.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202f\u2066-\u2069]+/g, ' ')
+		.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u115f\u1160\u3164\uffa0\ufe00-\ufe0f]|[\u{e0100}-\u{e01ef}]/gu, ' ')
+		.replace(/["\u201c-\u201f\u00ab\u00bb\u2033\u2036\u301d-\u301f\uff02]/g, "'")
 		.replace(/\s+/g, ' ')
 		.trim();
-	return (text || 'another scene').slice(0, 60);
+	return ([...text].slice(0, 60).join('').trim() || 'another scene');
 }
 
 /**
- * Outside Play: may the question for this scene go up now? A graph that fires again and again asks once per scene
- * per TRAVEL_ASK_QUIET_MS, and no more than TRAVEL_ASK_MAX scenes are asked in that time; the rest is dropped (the
- * open scene stays either way).
- * @param {string} label @param {number} [now]
+ * Outside Play: may the question for this scene go up now? A graph that fires again and again asks once, then
+ * waits TRAVEL_ASK_QUIET_MS, then twice that, up to TRAVEL_ASK_QUIET_MAX_MS (a Stay is not asked away); no more than
+ * TRAVEL_ASK_MAX questions go up in one TRAVEL_ASK_QUIET_MS whatever the scenes. The rest is dropped: the open scene
+ * stays either way.
+ * @param {string} key the scene (its version id) @param {number} [now]
  */
-export function nodeTravelAsk(label, now = Date.now()) {
-	for (const [name, at] of asked) if (now - at >= TRAVEL_ASK_QUIET_MS || at > now) asked.delete(name);
-	const name = travelLabel(label);
-	if (asked.has(name) || asked.size >= TRAVEL_ASK_MAX) return false;
-	asked.set(name, now);
+export function nodeTravelAsk(key, now = Date.now()) {
+	for (const [k, row] of asked) if (now - row.at >= TRAVEL_ASK_FORGET_MS || row.at > now) asked.delete(k);
+	const id = String(key ?? '').slice(0, 200);
+	const row = asked.get(id);
+	if (row && now - row.at < Math.min(TRAVEL_ASK_QUIET_MS * 2 ** (row.times - 1), TRAVEL_ASK_QUIET_MAX_MS)) return false;
+	if (!row && asked.size >= TRAVEL_ASK_KEYS) return false;
+	let recent = 0;
+	for (const other of asked.values()) if (now - other.at < TRAVEL_ASK_QUIET_MS) recent++;
+	if (recent >= TRAVEL_ASK_MAX) return false;
+	asked.set(id, { at: now, times: (row?.times ?? 0) + 1 });
 	return true;
 }

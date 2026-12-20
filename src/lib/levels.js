@@ -34,7 +34,7 @@ import { shareHeldAgentLines } from './agentLog';
 import { sessionNow } from './sessionClock'; // 25-E: stamps another peer compares
 // 36 F20: a hop claims its load before its awaits (a leaf: svelte/store only)
 import { claimLoad, isLive, endLoad } from './sceneLoader';
-import { showToast, showToastById, showInfoToast, dismissToastById, peers } from '../stores/appStore';
+import { showToast, showToastById, showInfoToast, dismissToastById, peers, toastStore } from '../stores/appStore';
 import { TOO_LARGE_TOAST } from './sessionSize.js'; // 141.2: the size toast, a leaf
 // R22 round 34: the adopt message names the peer who saved. `sessions.js` — which this
 // module already imports — imports lockControl too, so this closes no new edge.
@@ -1057,17 +1057,33 @@ export async function travelFromNode(to) {
 	const go = () => (sceneName ? travelToScene(sceneName, { node: true }) : travelToLevel(hash, levelName, { node: true }));
 	if (get(isLocked) === true || get(isVRMode) === true) return go();
 	if (get((await import('./playMode')).embedMode)) return go(); // a game page: there is no editor scene to keep
-	// the name the question shows is the one that opens: the project's current name, or the stored file's own name
-	// for a frozen version (the node's own label is only words somebody typed)
-	const file = sceneName ? '' : String([...get(explorerItems)].find((it) => it.hash === hash)?.name ?? '');
-	const label = travelLabel(sceneName ? resolveProjectSceneName(sceneName) || sceneName : file.replace(/\.tpscene$/i, '') || levelName);
-	if (!nodeTravelAsk(label)) return false;
-	showToastById('node-travel:' + label, 'The game wants to go to "' + label + '".', [
-		{ label: 'Go', action: () => void Promise.resolve(go()).catch(() => {}) },
+	// The target is read ONCE: the question names exactly the version Go opens. The name is the project's own for that
+	// version, or the stored file's; never the node's label (words somebody typed).
+	const scene = sceneName ? resolveProjectSceneName(sceneName) : '';
+	const key = sceneName ? (scene ? latestSceneHash(scene) || '' : '') : hash;
+	const name = scene || (key && (sceneOfHash(key) || String(itemByHash(key)?.name ?? '').replace(/\.tpscene$/i, ''))) || '';
+	if (sceneName && !key) showToast('No scene called "' + travelLabel(scene || sceneName) + '" in this project yet.');
+	if (!key || !name) return false; // nothing this device can name: nothing to ask, nothing opens
+	const id = 'node-travel:' + key;
+	// one card per version: while it is up a second ask never swaps its buttons, and Stay is not asked away
+	if (get(toastStore).some((t) => t && typeof t === 'object' && t.id === id) || !nodeTravelAsk(key)) return false;
+	const label = travelLabel(name);
+	showToastById(id, 'The game wants to go to "' + label + '".', [
+		{
+			label: 'Go',
+			action: () => {
+				// a Play the person did not start is on now (their AI's, a check): the scene stays, as for any game travel
+				if (nodeTravelHeld(label)) return void showToast('Play is running for your AI: your scene stayed open.');
+				// bytes this device does not hold are pulled, but the press does not stay armed: no scene within the limit, no travel
+				void travelToLevel(key, name, { node: true, within: TRAVEL_PULL_MS }).catch(() => {});
+			}
+		},
 		{ label: 'Stay', action: () => {} }
 	]);
 	return false;
 }
+/** a Go outside Play waits this long for a scene's bytes from a peer */
+const TRAVEL_PULL_MS = 30_000;
 
 /**
  * A brand-new EMPTY scene asset — it deliberately captures nothing from the open scene.
@@ -1219,10 +1235,11 @@ export async function duplicateScene(item, newName, opts = {}) {
 /**
  * Resolve a level hash to its Explorer item, PULLING it from peers when missing — the
  * LUT precedent: ask once, then WATCH the library until the bytes land, never a second
- * attempt that never comes. Resolves null only if watching is impossible.
- * @param {string} hash @returns {Promise<any>}
+ * attempt that never comes. Resolves null only if watching is impossible, or when `within` (ms) is given
+ * and nothing landed in that time.
+ * @param {string} hash @param {number} [within] @returns {Promise<any>}
  */
-export function resolveLevelItem(hash) {
+export function resolveLevelItem(hash, within = 0) {
 	const item = itemByHash(hash);
 	if (item) return Promise.resolve(item);
 	requestAsset(hash);
@@ -1246,6 +1263,13 @@ export function resolveLevelItem(hash) {
 			});
 		};
 		unsubs.push(explorerItems.subscribe(check), hiddenItems.subscribe(check));
+		if (within > 0 && !done)
+			setTimeout(() => {
+				if (done) return;
+				done = true;
+				for (const u of unsubs) u();
+				resolve(null);
+			}, within);
 	});
 }
 
@@ -1273,7 +1297,7 @@ export function registerTravelCarry(carry) {
  * the load. `gameStateRestore` stamps a fresh changedAt on purpose — each peer stamps
  * its own, the content is identical, and latest-wins converges.
  * @param {string} hash @param {string} [name] display name for the toast/store
- * @param {{private?: boolean, askModules?: boolean, freshGame?: boolean, node?: boolean}} [opts] `node`: a Travel node asked (travelFromNode). R22 round 35: open it PRIVATELY: no C4 consent, no
+ * @param {{private?: boolean, askModules?: boolean, freshGame?: boolean, node?: boolean, within?: number}} [opts] `within`: ms to wait for bytes this device does not hold (0 = until they land). `node`: a Travel node asked (travelFromNode). R22 round 35: open it PRIVATELY: no C4 consent, no
  *   "save into project" nag, no arrival re-sync, and the record carries the flag that
  *   isolates it. Absent means today's behaviour byte for byte, which is what keeps the
  *   travel NODE and every other caller untouched.
@@ -1304,7 +1328,7 @@ export async function travelToLevel(hash, name = '', opts = {}) {
 		try {
 			await publishCurrentIfChanged();
 		} catch {}
-		const item = await resolveLevelItem(key);
+		const item = await resolveLevelItem(key, Number(opts.within) || 0);
 		if (!item || !isLive(job)) return false;
 		const blob = await itemBlob(item.id);
 		if (!blob || !isLive(job)) return false;

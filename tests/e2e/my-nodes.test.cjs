@@ -252,7 +252,9 @@ h.run(async () => {
 	h.check((await rows(A.page)).length === 2, '7. Cancel removes nothing');
 	await mineMenu();
 	await A.page.getByText('Delete old versions (1)', { exact: true }).click();
-	const msg = await A.page.locator('#confirm-dialog-ok').evaluate((b) => b.closest('.cf')?.textContent ?? '');
+	await A.page.locator('#confirm-dialog-ok').waitFor({ timeout: 10000 });
+	const msg = (await A.page.locator('.cf-msg').textContent()) ?? '';
+	await h.eventually(() => A.page.evaluate(() => document.activeElement?.id ?? ''), (id) => id === 'confirm-dialog-cancel', '7. Cancel has the focus, so a stray Enter removes nothing', 5000);
 	h.check(/1 older version of "Doubler"/.test(msg) && /1\.0\.1 stays/.test(msg), '7. the confirm says what goes and what stays: ' + msg.replace(/\s+/g, ' ').slice(0, 200));
 	await A.page.locator('#confirm-dialog-ok').click();
 	await h.eventually(() => rows(A.page), (r) => r.length === 1 && r[0].version === '1.0.1', '7. Delete keeps only the newest, 1.0.1', 15000);

@@ -99,7 +99,7 @@ export async function saveToMyNodes(code) {
  * agent's card show it). `old`: only the versions older than the newest go; else every version goes. A scene that
  * uses the node keeps its own copy (the scene library), so nothing saved stops working.
  * @param {string} lib a `mine/` id @param {{ old?: boolean }} [opts]
- * @returns {Promise<{ ok: true, lib: string, name: string, versions: string[], newest: string, count: number, old: boolean } | { ok: false, error: string, signedIn?: false }>}
+ * @returns {Promise<{ ok: true, lib: string, name: string, versions: string[], newest: string, count: number, old: boolean, from: any } | { ok: false, error: string, signedIn?: false }>}
  */
 export async function planMyNodeRemove(lib, opts = {}) {
 	const m = await ensureCodeNodes().catch(() => null);
@@ -118,29 +118,40 @@ export async function planMyNodeRemove(lib, opts = {}) {
 	if (!old && typeof provider.remove !== 'function') return { ok: false, error: 'Removing from My nodes needs the newest version of the site: reload the tab.' };
 	const count = old ? versions.length - 1 : versions.length;
 	if (old && count < 1) return { ok: false, error: `${item.name} has only one version (${item.version}): there are no old versions to delete.` };
-	return { ok: true, lib: id, name: item.name, versions, newest: item.version, count, old };
+	return { ok: true, lib: id, name: item.name, versions, newest: item.version, count, old, from: provider }; // from: the account it was planned for
 }
 
 /**
  * LIB-07: REMOVE one of My nodes from the account (every version), or with `old` every version but the newest. Only a
  * person's press reaches this (the palette's confirm, or the Remove on an agent's card). Scenes keep their own copy.
- * @param {string} lib @param {{ old?: boolean }} [opts]
+ * `expect` = the plan the person was shown (the confirm, or the agent's card): the press removes exactly that or nothing,
+ * on the account it was planned for (another sign-in since, or a version saved or removed elsewhere since, refuses).
+ * @param {string} lib @param {{ old?: boolean, expect?: any }} [opts]
  * @returns {Promise<{ ok: true, lib: string, name: string, removed: number, kept?: string } | { ok: false, error: string }>}
  */
 export async function removeFromMyNodes(lib, opts = {}) {
 	const plan = await planMyNodeRemove(lib, opts);
 	if (!plan.ok) return { ok: false, error: plan.error };
-	const provider = get(myNodesProvider);
+	const was = opts.expect;
+	if (was) {
+		if (was.from !== plan.from) return { ok: false, error: 'Someone else is signed in now: nothing was removed.' };
+		if (was.lib !== plan.lib || was.versions.join() !== plan.versions.join()) return { ok: false, error: 'My nodes changed since you asked (a version was saved or removed elsewhere): nothing was removed. Look again.' };
+	}
+	const provider = plan.from;
 	/** @type {any} */
 	let r;
 	try {
-		r = plan.old ? await provider.removeOld(plan.lib) : await provider.remove(plan.lib);
+		// the plugin checks again on its side: the newest it keeps, or the versions it removes, must be the ones shown
+		r = plan.old ? await provider.removeOld(plan.lib, { keep: plan.newest }) : await provider.remove(plan.lib, { versions: plan.versions });
 	} catch (e) {
 		r = { ok: false, error: 'My nodes could not remove it: ' + String(/** @type {any} */ (e)?.message ?? e).slice(0, 120) };
 	}
 	await myNodesLibrary({ force: true });
 	if (r && r.ok === false) return { ok: false, error: String(r.error ?? 'My nodes did not take it').slice(0, 200) };
-	const removed = Number.isFinite(r?.removed) ? Number(r.removed) : plan.count; // a 2.4.0 plugin's remove answers nothing
+	// a 2.4.0 plugin's remove answers nothing: count what the account no longer lists
+	const left = (await ensureCodeNodes().catch(() => null))?.mineVersions(plan.lib) ?? [];
+	const removed = Number.isFinite(r?.removed) ? Number(r.removed) : plan.versions.filter((v) => !left.includes(v)).length;
+	if (!removed && plan.count) return { ok: false, error: 'My nodes did not remove it: reload the tab and try again.' };
 	return { ok: true, lib: plan.lib, name: plan.name, removed, ...(plan.old ? { kept: String(r?.kept || plan.newest) } : {}) };
 }
 

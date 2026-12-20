@@ -937,17 +937,19 @@
 						title: 'Delete old versions?',
 						message: `${n} older version${n === 1 ? '' : 's'} of "${plan.name}" will leave your account; ${plan.newest} stays. Scenes that use an older version keep their own copy and still run.`,
 						confirmLabel: 'Delete',
-						cancelLabel: 'Cancel'
+						cancelLabel: 'Cancel',
+						focusCancel: true
 					}
 				: {
 						title: 'Remove from My nodes?',
 						message: `"${plan.name}" (${n === 1 ? 'its one saved version' : `all ${n} saved versions`}) will leave your account. Scenes that use it keep their own copy and still run.`,
 						confirmLabel: 'Remove',
-						cancelLabel: 'Cancel'
+						cancelLabel: 'Cancel',
+						focusCancel: true
 					}
 		);
 		if (!yes) return;
-		const r = await removeFromMyNodes(lib, { old });
+		const r = await removeFromMyNodes(lib, { old, expect: plan });
 		if (!r.ok) showToast(r.error);
 		else showToast(old ? `Deleted ${r.removed} old version${r.removed === 1 ? '' : 's'} of ${r.name}; ${r.kept} stays` : `Removed ${r.name} from My nodes`);
 		void readMine();

@@ -4,6 +4,19 @@
 	// drawer only" and an open drawer hide toasts. Only the person's press answers it: it is no ui_tree node
 	// (data-tree-skip), so an agent never reads or presses Apply. The words are prefsCore.PREPARE_WORDS (master Q2).
 	import { preparedCard } from '../../stores/appStore';
+	// a card may ask for a short pause before its Apply counts (`armMs`, the remove-from-My-nodes card): a click already on
+	// its way when the card appears does not remove anything
+	let shownId = '';
+	let shownAt = 0;
+	$: if (($preparedCard?.id ?? '') !== shownId) {
+		shownId = $preparedCard?.id ?? '';
+		shownAt = Date.now();
+	}
+	function apply() {
+		const card = $preparedCard;
+		if (!card || Date.now() - shownAt < (Number(card.armMs) || 0)) return;
+		card.press(true);
+	}
 </script>
 
 {#if $preparedCard}
@@ -11,7 +24,7 @@
 		<p id="prepare-card-text" class="pc-text">{$preparedCard.text}</p>
 		<div class="pc-row">
 			<button id="prepare-card-not-now" type="button" class="pc-btn" onclick={() => $preparedCard?.press(false)}>{$preparedCard.notNow}</button>
-			<button id="prepare-card-apply" type="button" class="pc-btn pc-primary" onclick={() => $preparedCard?.press(true)}>{$preparedCard.apply}</button>
+			<button id="prepare-card-apply" type="button" class="pc-btn pc-primary" onclick={apply}>{$preparedCard.apply}</button>
 		</div>
 	</div>
 {/if}

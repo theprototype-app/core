@@ -42,6 +42,7 @@ import { LIBRARY_TYPES } from '$lib/format/upgrades.js';
 import { scriptInputs, scriptOutputs, codeNode, looksLikeNodeModule } from '$lib/scriptIO';
 import { ensureCodeNodes, codeNodesNow } from '$lib/nodes/library/libraryState.js'; // LIB-01
 import { importLibraryNodeNow, shareLibrary, updateLibrary, myNodesLibrary, planMyNodeSave, saveToMyNodes, planMyNodeRemove, removeFromMyNodes } from '$lib/nodes/library/libraryEdit.js'; // LIB-03, LIB-04, LIB-07
+import { myNodesProvider } from '$lib/cloudHooks'; // LIB-07: an account change closes My nodes cards
 import { searchPalette } from '$lib/nodes/library/paletteSearch.js';
 import { INPUT_LETTERS } from '$lib/variadicNodes.js'; // LIB-05
 import { pruneScriptEdges } from '$lib/scriptSockets';
@@ -1794,14 +1795,16 @@ export async function removeFromMyNodesTool(want, opts) {
 	const now = Date.now();
 	for (const o of mineCards.values()) if (o.status === 'pending' && now - o.at > MINE_TTL_MS) mineAnswerClose(o, 'expired');
 	if (get(preparedCard)) return { error: 'a card is already waiting for the person: one at a time. Ask again after they answer it.', busy: true };
-	const p = { id: 'mine-' + (++mineSeq).toString(36) + '-' + Math.random().toString(36).slice(2, 8), kind: 'remove', old, owner, lib: plan.lib, version: plan.newest, name: plan.name, removed: 0, kept: '', status: /** @type {const} */ ('pending'), at: now, waiters: [], timer: /** @type {any} */ (0) };
+	const p = { id: 'mine-' + (++mineSeq).toString(36) + '-' + Math.random().toString(36).slice(2, 8), kind: 'remove', old, owner, lib: plan.lib, version: plan.newest, name: plan.name, removed: 0, kept: '', busy: false, status: /** @type {const} */ ('pending'), at: now, waiters: [], timer: /** @type {any} */ (0) };
 	/** @type {any} */ (p).timer = setTimeout(() => mineAnswerClose(p, 'expired'), MINE_TTL_MS);
 	mineCards.set(p.id, /** @type {any} */ (p));
 	/** the person's press: the ONLY way this removal runs @param {boolean} yes */
 	const press = async (yes) => {
-		if (p.status !== 'pending') return;
+		if (p.status !== 'pending' || p.busy) return;
 		if (!yes) return mineAnswerClose(p, 'not_now');
-		const r = await removeFromMyNodes(p.lib, { old });
+		p.busy = true; // one removal per card: the card goes down now, a late Not now or expiry cannot misreport it
+		preparedCard.update((c) => (c && c.id === p.id ? null : c));
+		const r = await removeFromMyNodes(p.lib, { old, expect: plan });
 		if (!r.ok) {
 			/** @type {any} */ (p).error = r.error;
 			return mineAnswerClose(p, 'failed');
@@ -1813,7 +1816,7 @@ export async function removeFromMyNodesTool(want, opts) {
 	/** @type {Record<string, string>} */
 	const fill = {
 		'<agent name>': by,
-		'<node>': plan.name.slice(0, 60),
+		'<node>': plan.name.replace(/["'`.!?:;]/g, '').slice(0, 60),
 		'<id>': plan.lib,
 		'<versions>': plan.count === 1 ? '1 saved version' : 'all ' + plan.count + ' saved versions',
 		'<count>': String(plan.count),
@@ -1821,18 +1824,26 @@ export async function removeFromMyNodesTool(want, opts) {
 		'<version>': plan.newest
 	};
 	const text = (old ? MY_NODES_REMOVE_WORDS.promptOld : MY_NODES_REMOVE_WORDS.prompt).replace(/<agent name>|<node>|<id>|<versions>|<count>|<s>|<version>/g, (k) => fill[k]);
-	preparedCard.set({ id: p.id, text, apply: old ? MY_NODES_REMOVE_WORDS.removeOld : MY_NODES_REMOVE_WORDS.remove, notNow: MY_NODES_REMOVE_WORDS.notNow, press });
+	preparedCard.set({ id: p.id, text, apply: old ? MY_NODES_REMOVE_WORDS.removeOld : MY_NODES_REMOVE_WORDS.remove, notNow: MY_NODES_REMOVE_WORDS.notNow, press, armMs: 600 });
 	return removeAnswer(p);
 }
 
 /** @param {any} p @param {'saved' | 'not_now' | 'expired' | 'failed'} status */
 function mineAnswerClose(p, status) {
 	if (p.status !== 'pending') return;
+	if (p.busy && status !== 'saved' && status !== 'failed') return; // a removal in flight reports its real outcome
 	p.status = status;
 	clearTimeout(p.timer);
 	preparedCard.update((c) => (c && c.id === p.id ? null : c));
 	for (const wake of p.waiters.splice(0)) wake();
 }
+
+// another account (or a sign-out) takes every open My nodes card down: a card is about the account it was made for
+let mineProviderSeen = /** @type {any} */ (undefined);
+myNodesProvider.subscribe((prov) => {
+	if (mineProviderSeen !== undefined && prov !== mineProviderSeen) for (const p of mineCards.values()) mineAnswerClose(p, 'expired');
+	mineProviderSeen = prov;
+});
 
 // a connected app that goes away takes its open card down (nobody is left to read the answer); the in-app assistant's stays
 let mineConnectorPhase = '';

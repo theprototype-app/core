@@ -14,6 +14,12 @@ import { noteWire } from '../sceneBudget';
 /** @type {{direct: number, failed: number, privateNamed: number, privateNamedTypes: Record<string, number>}} */
 const stats = { direct: 0, failed: 0, privateNamed: 0, privateNamedTypes: {} };
 
+/** The types of the last direct sends, oldest first (types only: no ids, no payload). A suite reads the order of
+ * a handshake from it: `sendStats().direct` says how many there were, so a slice of the tail is "since then". */
+/** @type {string[]} */
+const recent = [];
+const RECENT_MAX = 256;
+
 /** @type {((msg: any) => boolean) | null} */
 let privateProbe = null;
 
@@ -44,6 +50,7 @@ export function sendToPeer(target, msg, opts) {
 	if (opts?.counted !== false) {
 		stats.direct++;
 		noteWire('out', msg);
+		if (recent.push(String(msg?.type)) > RECENT_MAX) recent.shift();
 		if (privateProbe?.(msg)) {
 			stats.privateNamed++;
 			const type = String(msg?.type);
@@ -61,7 +68,7 @@ export function sendToPeer(target, msg, opts) {
 	}
 }
 
-/** @returns {{direct: number, failed: number, privateNamed: number, privateNamedTypes: Record<string, number>}} */
+/** @returns {{direct: number, failed: number, privateNamed: number, privateNamedTypes: Record<string, number>, recent: string[]}} */
 export function sendStats() {
-	return { ...stats, privateNamedTypes: { ...stats.privateNamedTypes } };
+	return { ...stats, privateNamedTypes: { ...stats.privateNamedTypes }, recent: recent.slice() };
 }

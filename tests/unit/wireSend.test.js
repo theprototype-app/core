@@ -47,6 +47,18 @@ describe('sendToPeer', () => {
 		expect(outOf('huds')).toBe(0);
 	});
 
+	it('the last direct sends are kept by type, in order, capped; a broadcast leg is not in them', () => {
+		const a = link('a');
+		sendToPeer(a, { type: 'environment', secret: 'x' });
+		sendToPeer(a, { type: 'move', uuid: 'u' }, { counted: false });
+		sendToPeer(a, { type: 'music' });
+		expect(sendStats().recent.slice(-2)).toEqual(['environment', 'music']);
+		for (let i = 0; i < 300; i++) sendToPeer(a, { type: 'getnodes' });
+		const r = sendStats().recent;
+		expect(r.length).toBe(256);
+		expect(r.every((t) => t === 'getnodes')).toBe(true);
+	});
+
 	it('a direct send is counted in the outbound wire rows; a broadcast leg is not counted twice', () => {
 		const a = link('a');
 		const before = sendStats().direct;

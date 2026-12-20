@@ -96,6 +96,8 @@ h.run(async () => {
 	await call('scene_panel', { op: 'create', title: 'Cleaner', controls: [{ type: 'number', id: 'from', label: 'From', value: 1 }, { type: 'button', id: 'wipe', label: 'Wipe six' }], script: WIPE });
 	const w1 = await call('show', { action: 'panel', panel: { name: 'Cleaner', press: 'wipe' } });
 	await h.eventually(() => named(A, '^Junk \\d+$'), (n) => n === 6, `3. the first AI press removes 6 (${short(w1)})`, 15000);
+	// the AI's presses on one panel are 1.5 s apart (showTool PRESS_GAP_MS): wait it out, so w2 meets the removal word
+	await h.sleep(1600);
 	const w2 = await call('show', { action: 'panel', panel: { name: 'Cleaner', press: 'wipe' } });
 	await h.sleep(800);
 	h.check((await named(A, '^Junk \\d+$')) === 6 && /more than the AI may remove/.test(short(w2)), `3. the second press would pass the AI's word: refused, nothing removed (${short(w2)})`);

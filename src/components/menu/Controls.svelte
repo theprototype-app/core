@@ -1477,7 +1477,7 @@
 	function toggleScenePanelsButton() {
 		const pinned = $scenePanels.list.filter((p) => p.pinned).map((p) => p.id);
 		if (!pinned.length) return scenePanelsListOpen.update((v) => !v);
-		openScenePanels.update((o) => (o.length ? [] : pinned));
+		openScenePanels.update((o) => (o.length ? [] : pinned.slice(0, 6)));
 	}
 
 	/** the AI button press — AiHudButton's own path (I3). 86-fix N1: it always opens the window; with no

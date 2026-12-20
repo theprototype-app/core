@@ -92,7 +92,7 @@ function sceneBoards() {
 			const held = !!sp.script.trim() && !isScenePanelMine(sp, mine);
 			const live = may && !held;
 			const note = !may ? 'View only' : held ? 'Scripts are off. Allow them on the screen' : 'Scene panel: a press runs its script as you';
-			return { key: 'scene-' + sp.id, scene: sp.id, spec: sp.spec, values: sp.values, rev: sp.spec?.title + (held ? 'h' : ''), live, waiting: note, note };
+			return { key: 'scene-' + sp.id, scene: sp.id, spec: sp.spec, values: sp.values, rev: sp.spec?.title + (held ? 'h' : ''), live, waiting: note, note, mark: held ? 'Scene panel (from this scene)' : 'Scene panel' };
 		});
 }
 const boards = () => [...get(agentPanels), ...sceneBoards()];

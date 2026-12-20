@@ -147,7 +147,7 @@ const fmt = (n) => (Number.isInteger(n) ? String(n) : String(Math.round(n * 1000
 /**
  * Paint one panel. Returns the pressable rects in canvas px.
  * @param {CanvasRenderingContext2D} g
- * @param {{spec: any, values: Record<string, any>, agentName?: string, machine?: string, live?: boolean, waiting?: string, note?: string}} panel
+ * @param {{spec: any, values: Record<string, any>, agentName?: string, machine?: string, live?: boolean, waiting?: string, note?: string, mark?: string}} panel
  * @param {{tab?: number, page?: number, hover?: string | null, images?: Record<string, HTMLImageElement | null>, count?: number, index?: number}} [opts]
  * @returns {VRHit[]}
  */
@@ -193,7 +193,7 @@ export function drawAgentPanel(g, panel, opts = {}) {
 	g.fillText(fit(g, count > 1 ? title + '  (' + ((opts.index ?? 0) + 1) + '/' + count + ')' : title, W - PAD * 2 - 240), PAD, 40);
 	g.fillStyle = C.dim;
 	g.font = '22px system-ui, sans-serif';
-	g.fillText(fit(g, ownershipLabel(panel), W - PAD * 2 - 240), PAD, 74);
+	g.fillText(fit(g, panel.mark || ownershipLabel(panel), W - PAD * 2 - 240), PAD, 74);
 	if (count > 1) button('next-panel', 'Next', W - PAD - 220, 20, 100, 52);
 	button('close', 'Close', W - PAD - 110, 20, 110, 52);
 

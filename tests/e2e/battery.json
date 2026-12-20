@@ -612,7 +612,7 @@
 		"agent-relay-refuse": 118,
 		"agent-chat-via-host": 196,
 		"agent-relay-answer": 148,
-		"ai-draw-gap": 45,
+		"look-gaps": 60,
 		"ai-starter-play": 150,
 		"level-blockout-play": 120,
 		"private-scene-catalog": 240,

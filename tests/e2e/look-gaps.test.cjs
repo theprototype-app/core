@@ -11,9 +11,11 @@
 //   §3 a 3 s chain of calls: far more calls than frames, and the view still draws now and then
 //   §4 after the chain every frame draws again
 //   §5 set_sky and set_post answer fast too
+//   §6 bold flat 3D text loads its weight 700 font from the app's own files (it was a 404 and a console error)
+//   §7 set_sky preset "space": a star map all around as the background, no sky photo, no ground
 //
 // Counterfactual: without the gap §2 takes about 46 frames (7 s at 150 ms a frame) and §3 fits a call or two.
-// Run: e2e-slot --dev <lane> <port> -- env APP_URL=https://theprototype.app:<port>/ npm run e2e -- ai-draw-gap
+// Run: e2e-slot --dev <lane> <port> -- env APP_URL=https://theprototype.app:<port>/ npm run e2e -- look-gaps
 const h = require('./helpers.cjs');
 
 const SPIN_MS = 150;
@@ -97,5 +99,53 @@ h.run(async () => {
 	h.check(out.afterDrawn >= Math.max(2, out.idleDrawn - 4), `§4 with no call running every frame draws again (${out.afterDrawn} in 2 s, ${out.idleDrawn} before)`);
 	h.check(out.skyOk && out.skyMs < 4000, `§5 set_sky answers fast (${out.skyMs} ms)`);
 	h.check(out.postOk && out.postMs < 4000, `§5 set_post answers fast (${out.postMs} ms)`);
+
+	// ---- §6 bold text -----------------------------------------------------------------------
+	/** @type {{url: string, status: number}[]} */
+	const fontHits = [];
+	/** @type {string[]} */
+	const fontErrors = [];
+	A.page.on('response', (/** @type {any} */ r) => /sans-serif\.normal\.700\.woff/.test(r.url()) && fontHits.push({ url: r.url(), status: r.status() }));
+	A.page.on('console', (/** @type {any} */ m) => /Failure loading font/i.test(m.text()) && fontErrors.push(m.text().slice(0, 160)));
+	const text = await A.page.evaluate(() => window.__tp.test.v1.aiTools.executeAiTool('create_text', { text: 'Bold sign', bold: true, position: [0, 3, 0] }));
+	const textUuid = text?.created?.uuid ?? text?.uuid ?? null;
+	h.check(!!textUuid && !text?.error, `§6 create_text bold made a text (${JSON.stringify(text).slice(0, 160)})`);
+	await h.eventually(
+		() => A.page.evaluate(async (u) => (await window.__tp.test.v1.textPath).textPathDebug().find((/** @type {any} */ d) => d.uuid === u) ?? null, textUuid),
+		(/** @type {any} */ d) => !!d && d.synced && d.glyphs === 8,
+		'§6 the bold text is laid out (8 glyphs)',
+		30000
+	);
+	await h.eventually(async () => fontHits.length, (n) => n > 0, '§6 the weight 700 font was asked for', 15000);
+	const own = new URL(h.URL).origin;
+	h.check(fontHits.length > 0 && fontHits.every((f) => f.status === 200 && f.url.startsWith(own)), `§6 it came from the app itself, status 200 (${JSON.stringify(fontHits.map((f) => f.status))})`);
+	h.check(fontErrors.length === 0, `§6 no "Failure loading font" in the console (${fontErrors.length}${fontErrors[0] ? ': ' + fontErrors[0] : ''})`);
+
+	// ---- §7 the Space sky ---------------------------------------------------------------------
+	const space = await A.page.evaluate(async () => {
+		const v1 = window.__tp.test.v1;
+		const answer = await v1.aiTools.executeAiTool('set_sky', { preset: 'space' });
+		await new Promise((r) => setTimeout(r, 1500));
+		const env = await v1.environment;
+		/** @type {any} */
+		let state;
+		env.environment.subscribe((/** @type {any} */ v) => (state = v))();
+		/** @type {any} */
+		let group;
+		v1.objectsGroup.subscribe((/** @type {any} */ v) => (group = v))();
+		let scene = group;
+		while (scene.parent) scene = scene.parent;
+		const bg = scene.background;
+		let bright = 0;
+		let dark = 0;
+		if (bg?.image?.getContext) {
+			const px = bg.image.getContext('2d').getImageData(0, 0, bg.image.width, bg.image.height).data;
+			for (let i = 0; i < px.length; i += 4) px[i] + px[i + 1] + px[i + 2] > 240 ? bright++ : dark++;
+		}
+		return { error: answer?.error ?? null, preset: state?.preset, isTexture: !!bg?.isTexture, mapping: bg?.mapping, equirect: (await v1.THREE).EquirectangularReflectionMapping, w: bg?.image?.width, h: bg?.image?.height, bright, dark, stars: env.starField().length };
+	});
+	h.check(!space.error && space.preset === 'space', `§7 set_sky preset "space" is taken (${space.preset}${space.error ? ', ' + space.error : ''})`);
+	h.check(space.isTexture && space.mapping === space.equirect && space.w === 2 * space.h, `§7 the background is a star map that stays put when the camera turns (${space.w} x ${space.h})`);
+	h.check(space.bright > 500 && space.dark > space.bright * 20, `§7 stars on black: ${space.bright} bright pixels, ${space.dark} dark (${space.stars} stars)`);
 	await h.finish(browser);
 });

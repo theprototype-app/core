@@ -290,7 +290,10 @@ async function startPlay(here, by, from = null) {
 	for (let i = 0; i < 30 && !playing(); i++) await sleep(50);
 	// a Play that enters late (a slow device) still meets the hold: it ends with that Play (the subscriber above), or
 	// after TRAVEL_LATE_MS when no Play came
-	if (!playing()) setTimeout(() => !playing() && endTravelHold(), TRAVEL_LATE_MS);
+	if (!playing()) {
+		const waiting = travelHold; // only this start's hold: a later start or check has its own
+		setTimeout(() => !playing() && travelHold === waiting && endTravelHold(), TRAVEL_LATE_MS);
+	}
 	if (!playing()) return fail('Play did not start (the person may have pressed something at the same time): play {action: "play", do: "status"}');
 	started = { view, selection, by, here };
 	debug.starts++;
@@ -460,6 +463,7 @@ async function runCheck(plan, places, by, owner) {
 	const wait = checkPace.check();
 	if (wait) return fail('too many Play checks: wait ' + wait + ' s', { refused: true, retryAfter: wait });
 	checking = true; // before the first await: a second app's check cannot start beside this one
+	let begun = false; // a check whose Play did not start leaves the hold to that start (it waits for a late Play)
 	try {
 		const busy = busyReason() || (await busyCamera());
 		if (busy) return fail(busy + ': try again in a moment', { refused: true, busy: true });
@@ -476,6 +480,7 @@ async function runCheck(plan, places, by, owner) {
 		const t0 = structuredClone(get(flowStore.flowTriggers));
 		const began = await startPlay(false, by, null);
 		if (!began.changed) return began;
+		begun = true;
 		startedOwner = ownerOf(owner);
 		const hold = travelHold; // held through the put-back below (the finally ends it)
 		const nodeOf = () => {
@@ -600,7 +605,7 @@ async function runCheck(plan, places, by, owner) {
 		};
 	} finally {
 		checking = false;
-		if (!playing()) endTravelHold(TRAVEL_GRACE_MS);
+		if (begun && !playing()) endTravelHold(TRAVEL_GRACE_MS);
 	}
 }
 

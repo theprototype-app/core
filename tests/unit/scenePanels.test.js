@@ -269,6 +269,14 @@ describe('S2 boot store without the spec core', () => {
 		m.scenePanels.set({ list: [{ ...good, script: '// early' }], changedAt: Date.now() + 5 * 60_000 });
 		await m.applyRemoteScenePanels({ list: [{ ...good, script: '// room' }], changedAt: Date.now() + 50 }, 'Kim');
 		expect(read().list[0].script).toBe('// room');
+		// ...and an honest edit made a moment BEFORE it arrives wins too (its stamp is under this device's "now"),
+		// while the held stamp is a fixed number afterwards, not a moving "now"
+		m.scenePanels.set({ list: [{ ...good, script: '// early' }], changedAt: Date.now() + 5 * 60_000 });
+		await m.applyRemoteScenePanels({ list: [{ ...good, script: '// a moment ago' }], changedAt: Date.now() - 50 }, 'Kim');
+		expect(read().list[0].script).toBe('// a moment ago');
+		m.scenePanels.set({ list: [{ ...good, script: '// early' }], changedAt: Date.now() + 5 * 60_000 });
+		await m.scenePanelsRestore([{ ...good, script: '// loaded' }]);
+		expect(read().list[0].script).toBe('// loaded');
 		expect(m.roomStamp(NaN, 5000)).toBe(0);
 		expect(m.roomStamp(-Infinity, 5000)).toBe(5000);
 	});

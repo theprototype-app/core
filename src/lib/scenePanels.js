@@ -41,6 +41,8 @@ export const openScenePanels = writable([]);
 /** the Scene panels list window is up (local) */
 export const scenePanelsListOpen = writable(false);
 
+/** how far ahead of this device's session clock a room stamp may be and still be kept as sent */
+const STAMP_AHEAD_MS = 10_000;
 let lastStamp = 0;
 function stamp() {
 	// this device's own stamps are read the way a room stamp is: one left far ahead (made before the session clock
@@ -48,8 +50,20 @@ function stamp() {
 	lastStamp = Math.max(sessionNow(), roomStamp(lastStamp) + 1, heldStamp() + 1);
 	return lastStamp;
 }
-/** the stamp of the list this device holds, as roomStamp reads it */
-const heldStamp = () => roomStamp(get(scenePanels).changedAt);
+/**
+ * The stamp of the list this device holds. One left far ahead of the session clock (made before the clock was set,
+ * then the clock stepped back) is rewritten once to a fixed stamp a little in the past: read as "now" on every
+ * compare it would beat each honest edit from the room for as long as this device made no edit of its own.
+ */
+function heldStamp() {
+	const held = get(scenePanels);
+	const now = sessionNow();
+	const at = roomStamp(held.changedAt, now);
+	if (at === held.changedAt) return at;
+	const fixed = Math.max(0, now - STAMP_AHEAD_MS);
+	scenePanels.set({ ...held, changedAt: fixed });
+	return fixed;
+}
 
 /** drop open ids whose panel is gone @param {any[]} list */
 function pruneOpen(list) {
@@ -74,8 +88,6 @@ export function setScenePanels(list, opts = {}) {
 	if (peer) peer.send({ type: 'scenepanels', ...state });
 }
 
-/** how far ahead of this device's session clock a room stamp may be and still be kept as sent */
-const STAMP_AHEAD_MS = 10_000;
 /**
  * A room message's stamp as this device keeps it. A stamp far ahead of the session clock (or not a finite number)
  * would win against every later edit, the next `+ 1` included: it counts as now, so the next edit anywhere is newer.

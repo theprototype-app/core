@@ -16,7 +16,7 @@ hand, see its header); `gpu` `local` `software` `built` `built-also` `built-serv
 `lock.json`; `quarantine` has a check in `quarantine.json`; `host-skip:<platform>` and
 `host-only:<platform>` come from `battery-host-skip.json`. No tag: an ordinary battery suite.
 
-1494 suites.
+1495 suites.
 
 ## a11y (5)
 a11y-axe: THE AXE GATE. axe-core (via @axe-core/playwright) over...
@@ -236,7 +236,7 @@ connect-pin-slide-43 [exclude]: THE CONNECT PILL KEEPS CLEAR OF THE CORNERS WHEN
 connect-row-phone: the Connect row on a phone: 1. idle, folded (353x681...
 connect-states [optional tier1]: the Connect pill state machine + invite ~srv param
 
-## connector (56)
+## connector (57)
 connector-ai-building: ai-window-wording, THE AI BUILDING SWITCH, two tabs
 connector-allow-all-114: "ALLOW EVERYTHING", ONE QUESTION, through a real...
 connector-assistant-108: HAND A TASK TO THE PERSON'S OWN ASSISTANT through a real...

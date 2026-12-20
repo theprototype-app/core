@@ -2310,7 +2310,7 @@ async function dispatchCases(name, args, opts, rawName, physics) {
 
 		case 'set_npc':
 			// 61-nav G10 (npcTools.js): the navigation module's enemy recipe
-			return await npcTool(name, args);
+			return await npcTool(name, args, opts);
 
 		case 'set_dialogue':
 			// 92-dialogue GC6 (dialogueTools.js): a talk on an object

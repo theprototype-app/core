@@ -51,7 +51,12 @@ async function marksFor(raw, owner, A) {
 	const THREE = await import('three');
 	owner.updateMatrixWorld(true);
 	const v = new THREE.Vector3();
-	return { marks: A.mapMarkPoints(checked.marks, (/** @type {number[]} */ p) => owner.worldToLocal(v.set(p[0], p[1], p[2])).toArray()) };
+	const local = A.mapMarkPoints(checked.marks, (/** @type {number[]} */ p) => owner.worldToLocal(v.set(p[0], p[1], p[2])).toArray());
+	// the note keeps owner-frame points, and its normaliser checks THOSE: on a small or scaled object the same drawing can
+	// fall outside the limits there, so check them as they will be kept (never count a mark the save would drop)
+	const kept = A.checkNoteMarks(local);
+	if ('error' in kept) return { error: kept.error.replace('nothing was drawn: ', 'nothing was drawn (on this object\'s own scale): '), problems: kept.problems };
+	return { marks: kept.marks };
 }
 
 /** ai-marks: a note's marks as the tool reads them, in world points @param {any} a @param {any} A */

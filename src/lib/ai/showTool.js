@@ -1374,7 +1374,8 @@ async function guideMarksAction(a, by) {
 	marksGate(by, 'draw'); // the app's first marks here: the one-time toast
 	setMarks(checked.marks, { by, life, current });
 	await waitFrames(2);
-	const hidden = hiddenReason();
+	// a glow-only set in a headset is drawn (a box in the 3D view): the DOM layer's "hidden in a headset" is not about it
+	const hidden = allGlow && inVR() ? '' : hiddenReason();
 	return {
 		shown: checked.marks.length,
 		life_s: life,
@@ -1382,6 +1383,7 @@ async function guideMarksAction(a, by) {
 		...(current !== null ? { current } : {}),
 		marks: placedNow(),
 		...(hidden ? { hidden: hidden + ': the marks come back when it closes' } : {}),
+		...(allGlow && inVR() ? { vr: 'In the headset the glow is a box round the object; it ends with its life (Clear and Esc are not in reach there), never in Play' } : {}),
 		seen: 'Only on this person\'s screen, nobody else\'s; never in a recording, photo or export. They take no clicks. A chip "' + guideMarksDebug().chip + '" with Clear is up while they are; Esc clears. A new call replaces them. The person can turn Guide marks off in Settings ▸ Privacy.'
 	};
 }

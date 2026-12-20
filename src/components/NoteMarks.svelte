@@ -13,7 +13,7 @@
 	import { annotations, notePinFilter, noteStatusFilter, showNotePins, annotationOwner, DEFAULT_NOTE_COLOR } from '$lib/annotationsHandler'
 	import { matchesNoteFilter } from '$lib/noteReplies'
 	import { isLocked, editorMode } from '../stores/sceneStore'
-	import { recordingClean } from '$lib/helperLayer'
+	import { recordingClean, markHelper } from '$lib/helperLayer'
 	import { studioIsolating } from '$lib/avatars/avatarState'
 	import { safeStorage } from '$lib/safeStorage'
 
@@ -25,10 +25,15 @@
 	const GHOST_ORDER = 860
 	const SOLID_ORDER = 861
 
-	const root = new THREE.Group()
+	// the helper layer: no camera snapshot, clean view or play camera draws it (water skips it by name too)
+	const root = markHelper(new THREE.Group())
 	root.name = 'note-marks'
+	/** at most this many marked notes are drawn (the newest): a hostile save or peer cannot stack thousands */
+	const DRAWN_MAX = 64
+	/** a scaling owner rebuilds its drawing at most this often */
+	const REBUILD_MS = 250
 
-	type Entry = { group: THREE.Group; sig: string; scale: THREE.Vector3; meshes: THREE.Mesh[] }
+	type Entry = { group: THREE.Group; sig: any; scale: THREE.Vector3; meshes: THREE.Mesh[]; at: number }
 	const entries = new Map<string, Entry>()
 
 	const pos = new THREE.Vector3()
@@ -42,7 +47,7 @@
 	// the play app pins only visitor notes (notePinFilter): it draws no marks at all
 	const shown = $derived(
 		$showNotePins && !playing && !$notePinFilter
-			? $annotations.filter((a: any) => Array.isArray(a.marks) && a.marks.length && ($noteStatusFilter === 'all' || matchesNoteFilter($noteStatusFilter)(a)))
+			? $annotations.filter((a: any) => Array.isArray(a.marks) && a.marks.length && ($noteStatusFilter === 'all' || matchesNoteFilter($noteStatusFilter)(a))).slice(-DRAWN_MAX)
 			: []
 	)
 
@@ -107,8 +112,9 @@
 				meshes.push(ghost, solid)
 			}
 		}
+		markHelper(group)
 		root.add(group)
-		return { group, sig: JSON.stringify([note.marks, note.color]), scale: s.clone(), meshes }
+		return { group, sig: note.marks, scale: s.clone(), meshes, at: performance.now() }
 	}
 
 	useTask(() => {
@@ -121,14 +127,16 @@
 			wanted.add(note.id)
 			owner.updateWorldMatrix(true, false)
 			owner.matrixWorld.decompose(pos, quat, scl)
-			const sig = JSON.stringify([note.marks, note.color])
+			// a note write is a new normalised object, so its marks array is new too: identity is the change signal
 			let e = entries.get(note.id)
-			if (e && (e.sig !== sig || e.scale.distanceTo(scl) > 1e-3 * Math.max(1, scl.length()))) {
+			const rescaled = !!e && e.scale.distanceTo(scl) > 1e-3 * Math.max(1, scl.length()) && performance.now() - e.at > REBUILD_MS
+			if (e && (e.sig !== note.marks || e.group.userData.color !== note.color || rescaled)) {
 				dispose(e)
 				e = undefined
 			}
 			if (!e) {
 				e = build(note, scl)
+				e.group.userData.color = note.color
 				entries.set(note.id, e)
 			}
 			e.group.matrix.compose(pos, quat, one).premultiply(parentInv)

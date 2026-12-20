@@ -2,8 +2,9 @@
 	// @ts-ignore - no bundled three type declarations (project-wide)
 	import * as THREE from 'three';
 	import { T, useTask } from '@threlte/core';
-	import { objectsGroup, isVRMode } from '../stores/sceneStore';
+	import { objectsGroup, isVRMode, isLocked, editorMode } from '../stores/sceneStore';
 	import { aiGlow } from '../stores/appStore';
+	import { recordingClean } from '$lib/helperLayer';
 	import { pings, PING_TTL } from '$lib/ping';
 
 	// Object pings (U-1): a ping that carries a `uuid` flashes a highlight box
@@ -33,7 +34,8 @@
 			}
 		}
 		// ai-marks: in a headset the outline pass does not draw, so a guide mark's glow is a steady box here (this tab only)
-		if (scene && $isVRMode) {
+		// never over a game: not in Play, Interact or a clean recording (Outline.svelte's rule)
+		if (scene && $isVRMode && !$isLocked && $editorMode !== 'interact' && !$recordingClean) {
 			for (const uuid of $aiGlow) {
 				const target = scene.getObjectByProperty('uuid', uuid);
 				if (target) wanted.set('glow:' + uuid, { ping: { color: GLOW_COLOR, ts: now, glow: true }, target });

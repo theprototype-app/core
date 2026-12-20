@@ -44,8 +44,7 @@ import {
 	toggleExpand
 } from '../stores/appStore';
 import { canEditObject, warnViewerReadOnly, draftUuids, clearInboundDraftFlags } from './objectPermissions';
-import { lockMessage, dropMyLocks, heldByOther, lockedView as lockedViewStore } from './lockHeld'; // 80a K3 / K4
-import { busyAsk, allowEditAnyway, BUSY_WORDS } from './busyMarkers.js'; // plan 90 A2
+import { lockMessage, dropMyLocks, heldByOther, lockedView as lockedViewStore, busyHooks } from './lockHeld'; // 80a K3 / K4 (busyHooks: plan 90 A2)
 import { lockOnEdit, editLocksToDrop } from './lockMode'; // 80a K15
 import { isAgentPinned } from './agentLocks.js'; // 113-consent row 6
 import { stripEditOverlays, isEditOverlay } from './editOverlays';
@@ -413,10 +412,10 @@ export function selectObject(uuid, openProperties = false, additive = false) {
 	const isLockedByPeer = heldByOther(uuid);
 
 	// plan 90 A2: an agent is building it (a soft hold): the person is asked first, and Edit anyway lets them in
-	const busy = isLockedByPeer ? null : busyAsk(uuid);
+	const busy = isLockedByPeer ? null : busyHooks.ask?.(uuid) ?? null;
 	if (busy) {
-		showConfirm({ title: busy.who + ' (agent)', message: busy.text, confirmLabel: BUSY_WORDS.editAnyway, cancelLabel: BUSY_WORDS.leaveIt }).then((ok) => {
-			if (ok) (allowEditAnyway(uuid), selectObject(uuid, openProperties, additive));
+		showConfirm({ title: busy.who + ' (agent)', message: busy.text, confirmLabel: busy.yes, cancelLabel: busy.no }).then((ok) => {
+			if (ok) (busyHooks.allow?.(uuid), selectObject(uuid, openProperties, additive));
 		});
 		return;
 	}

@@ -8,7 +8,7 @@
 import { writable, get } from 'svelte/store';
 import { peers } from '../stores/appStore';
 import { objectsGroup } from '../stores/sceneStore';
-import { holderNow, nameOf } from './lockHeld';
+import { holderNow, nameOf, busyHooks } from './lockHeld';
 import { isAgentPinned, remoteAgentOf } from './agentLocks.js';
 import { isAgentSession, isAgentPeer } from './inviteStore';
 import { together3On } from './ai/together3.js';
@@ -214,7 +214,7 @@ export const allowEditAnyway = (uuid) => void editAnyway.add(uuid);
 export function busyAsk(uuid) {
 	if (isAgentSession() || editAnyway.has(uuid)) return null;
 	const w = together3On() ? workingMarker(table, uuid) : null;
-	return w ? { who: w.m.by, text: BUSY_WORDS.editAsk(w.m.by, objectName(uuid)) } : null;
+	return w ? { who: w.m.by, text: BUSY_WORDS.editAsk(w.m.by, objectName(uuid)), yes: BUSY_WORDS.editAnyway, no: BUSY_WORDS.leaveIt } : null;
 }
 
 /** every marker to show: [uuid, marker, owner peer ('' = ours, '~' = left)] */
@@ -390,3 +390,6 @@ function speak(shown) {
 
 /** tests: the table and the spoken line @returns {any} */
 export const busyDebug = () => ({ mine: wireRows(table), remote: [...table.remote].map(([p, s]) => [p, [...s.keys()]]), left: [...leftovers.keys()], said: lastSaid });
+
+// the wire and the select ask reach this module through lockHeld's hooks (peerHandler / objectActions stay off it)
+Object.assign(busyHooks, { apply: applyBusy, sendTo: sendBusyTo, gone: busyPeerGone, ask: busyAsk, allow: allowEditAnyway });

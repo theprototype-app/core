@@ -77,7 +77,12 @@ export function cleanProgress(p) {
 
 /** a fresh table: our own markers, and each peer's set by the connection it came on */
 export function createBusyTable() {
-	return { /** @type {Map<string, Marker>} */ mine: new Map(), /** @type {Map<string, Map<string, Marker>>} */ remote: new Map() };
+	return {
+		/** @type {Map<string, Marker>} */ mine: new Map(),
+		/** @type {Map<string, Map<string, Marker>>} */ remote: new Map(),
+		/** a peer's markers this person cancelled, or that ran past MAX_MS here: hidden until that peer drops the row (key peer + '\n' + uuid) @type {Set<string>} */
+		hushed: new Set()
+	};
 }
 /** @typedef {ReturnType<typeof createBusyTable>} BusyTable */
 
@@ -210,13 +215,42 @@ export function acceptRows(rows) {
  * A peer's whole set arrived on ITS connection (`from`): it replaces what we had from that peer, nothing else.
  * @param {BusyTable} t @param {string} from @param {unknown} rows @returns {boolean} accepted
  */
-export function applyPeerRows(t, from, rows) {
+export function applyPeerRows(t, from, rows, now = 0) {
 	if (!from) return false;
 	const set = acceptRows(rows);
 	if (!set) return false;
+	const prev = t.remote.get(from);
+	// a hushed marker stays hidden while the peer keeps sending it; once the peer drops the row, a later one shows again
+	for (const k of t.hushed) if (k.startsWith(from + '\n') && !set.has(k.slice(from.length + 1))) t.hushed.delete(k);
+	for (const [u, m] of set) {
+		if (t.hushed.has(from + '\n' + u)) {
+			set.delete(u);
+			continue;
+		}
+		// the receiver's own clock: first seen here, kept across the peer's resends (its `at` is never trusted)
+		m.at = prev?.get(u)?.at || now;
+		m.touched = now;
+	}
 	if (set.size) t.remote.set(from, set);
 	else t.remote.delete(from);
 	return true;
+}
+
+/** hide one peer marker here until that peer drops it (a person's Cancel / Keep block-out) @param {BusyTable} t @param {string} peer @param {string} uuid */
+export function hushPeerMarker(t, peer, uuid) {
+	t.hushed.add(peer + '\n' + uuid);
+	const set = t.remote.get(peer);
+	set?.delete(uuid);
+	if (set && !set.size) t.remote.delete(peer);
+}
+
+/** a peer's WORKING marker seen here for MAX_MS stops blocking (hushed), whatever the peer keeps sending @param {BusyTable} t @param {number} now @returns {string[]} */
+export function capPeerMarkers(t, now) {
+	/** @type {string[]} */
+	const out = [];
+	for (const [peer, set] of [...t.remote])
+		for (const [u, m] of [...set]) if (!m.failed && m.at && now - m.at >= MAX_MS) (hushPeerMarker(t, peer, u), out.push(u));
+	return out;
 }
 
 /** that peer left: its markers go with it (each peer shows its own "left" only for the delegator's task) @param {BusyTable} t @param {string} peer */

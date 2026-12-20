@@ -20,6 +20,8 @@ import {
 	sweepMarkers,
 	wireRows,
 	applyPeerRows,
+	hushPeerMarker,
+	capPeerMarkers,
 	forgetPeer,
 	workingMarker,
 	anyMarker,
@@ -110,6 +112,8 @@ function tick() {
 	const t = now();
 	let dirty = false;
 	if (sweepMarkers(table, t).length) (sendSoon(), (dirty = true));
+	// plan 90 A9: a peer marker seen here for MAX_MS stops blocking, whatever that peer keeps sending
+	if (capPeerMarkers(table, t).length) dirty = true;
 	for (const [u, m] of leftovers) if (t - m.touched >= FAILED_SHOW_MS) (leftovers.delete(u), (dirty = true));
 	// a peer that stopped sending: its working rows end here as timed out (its own clock would have sent that)
 	for (const [peer, set] of table.remote)
@@ -218,6 +222,8 @@ export const busyOf = (by) => markersOf(table, cleanLine(by, 64) || 'The assista
 export function busyRefusal(uuid, by) {
 	const w = together3On() ? workingMarker(table, uuid) : null;
 	if (!w) return '';
+	// plan 90 A9: the person chose Edit anyway on this object: this page's edits (their own AI apps too) go ahead
+	if (editAnyway.has(uuid) && !isAgentSession()) return '';
 	if (w.peer === '' && (by === undefined || w.m.by === (cleanLine(markerBy(by), 64) || 'The assistant'))) return '';
 	return BUSY_WORDS.refusedAgent(objectName(uuid), w.m.by);
 }
@@ -267,7 +273,8 @@ export function dismissBusy(uuid) {
 		else endMarkers(table, (m) => m.uuid === uuid, { reason: REASON.cancelled, now: now() });
 		sendSoon();
 	} else {
-		table.remote.get(a.peer)?.delete(uuid);
+		// plan 90 A9: hidden here until that peer drops the row (its next whole set does not bring it back)
+		hushPeerMarker(table, a.peer, uuid);
 		try {
 			get(peers)?.connections?.[a.peer]?.send?.({ type: 'busy', cancel: uuid });
 		} catch {}
@@ -388,7 +395,7 @@ function applyRowsNow(from) {
 	const rows = Array.isArray(p.rows)
 		? p.rows.filter((/** @type {any} */ r) => Array.isArray(r)).map((/** @type {any[]} */ r) => [r[0], agentPage ? who : cleanLine(String(r[1] ?? '')) + ' via ' + who, ...r.slice(2)])
 		: p.rows;
-	if (applyPeerRows(table, from, rows)) {
+	if (applyPeerRows(table, from, rows, now())) {
 		heard.set(from, now());
 		for (const u of table.remote.get(from)?.keys() ?? []) leftovers.delete(u);
 		armClock();

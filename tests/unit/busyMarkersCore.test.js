@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-	createBusyTable, markBusy, endMarkers, sweepMarkers, wireRows, applyPeerRows, forgetPeer, workingMarker, anyMarker,
+	createBusyTable, markBusy, endMarkers, sweepMarkers, wireRows, applyPeerRows, forgetPeer, hushPeerMarker, capPeerMarkers, workingMarker, anyMarker,
 	cleanLine, labelLines, srAnnouncement, PER_AGENT, IDLE_MS, MAX_MS, FAILED_SHOW_MS, SR_GAP_MS, ROWS_PER_PEER, REASON
 } from '../../src/lib/busyMarkersCore.js';
 
@@ -129,3 +129,28 @@ describe('plan 90 A10 caption', () => {
 		expect(lastLineOf(5)).toBe('');
 	});
 });
+
+describe('plan 90 A9: a person\'s Cancel sticks, and a peer marker cannot hold past MAX_MS here', () => {
+	const row = (/** @type {string} */ u) => [u, 'Bot', '', -1, '', '', ''];
+	it('a hushed peer marker stays hidden while the peer resends it, and shows again after the peer dropped it', () => {
+		const t = createBusyTable();
+		applyPeerRows(t, 'p1', [row('u1'), row('u2')], 1000);
+		hushPeerMarker(t, 'p1', 'u1');
+		applyPeerRows(t, 'p1', [row('u1'), row('u2')], 2000);
+		expect(workingMarker(t, 'u1')).toBeFalsy();
+		expect(workingMarker(t, 'u2')).toBeTruthy();
+		applyPeerRows(t, 'p1', [row('u2')], 3000);
+		applyPeerRows(t, 'p1', [row('u1'), row('u2')], 4000);
+		expect(workingMarker(t, 'u1')).toBeTruthy();
+	});
+	it('the receiver keeps its first-seen time across resends and hushes a marker after MAX_MS', () => {
+		const t = createBusyTable();
+		applyPeerRows(t, 'p1', [row('u1')], 1000);
+		applyPeerRows(t, 'p1', [row('u1')], 1000 + MAX_MS - 1);
+		expect(capPeerMarkers(t, 1000 + MAX_MS - 1)).toEqual([]);
+		expect(capPeerMarkers(t, 1000 + MAX_MS)).toEqual(['u1']);
+		applyPeerRows(t, 'p1', [row('u1')], 2000 + MAX_MS);
+		expect(workingMarker(t, 'u1')).toBeFalsy();
+	});
+});
+

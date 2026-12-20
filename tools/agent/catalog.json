@@ -119,7 +119,8 @@
 		"update_flow_nodes": {
 			"default": "free",
 			"cases": {
-				"save_to_my_nodes: keep a node in the person's My nodes": "prepare only"
+				"save_to_my_nodes: keep a node in the person's My nodes": "prepare only",
+				"remove_from_my_nodes: take a node out of the person's My nodes": "prepare only"
 			}
 		},
 		"update_objects": {
@@ -9158,6 +9159,24 @@
 								"type": "number"
 							}
 						}
+					},
+					"remove_from_my_nodes": {
+						"type": "object",
+						"description": "only when the person asks: offer to take one of their My nodes out of their account: {id: \"mine/<name>\"} (every version) or {id, old_versions: true} (keep the newest) puts a card on their screen and only their press removes; {confirmId, wait} (up to 60 s) reads their answer. Scenes keep their own copy. Alone in the call",
+						"properties": {
+							"id": {
+								"type": "string"
+							},
+							"old_versions": {
+								"type": "boolean"
+							},
+							"confirmId": {
+								"type": "string"
+							},
+							"wait": {
+								"type": "number"
+							}
+						}
 					}
 				},
 				"required": [
@@ -13641,6 +13660,24 @@
 								"type": "number"
 							}
 						}
+					},
+					"remove_from_my_nodes": {
+						"type": "object",
+						"description": "only when the person asks: offer to take one of their My nodes out of their account: {id: \"mine/<name>\"} (every version) or {id, old_versions: true} (keep the newest) puts a card on their screen and only their press removes; {confirmId, wait} (up to 60 s) reads their answer. Scenes keep their own copy. Alone in the call",
+						"properties": {
+							"id": {
+								"type": "string"
+							},
+							"old_versions": {
+								"type": "boolean"
+							},
+							"confirmId": {
+								"type": "string"
+							},
+							"wait": {
+								"type": "number"
+							}
+						}
 					}
 				},
 				"required": [
@@ -17779,6 +17816,15 @@
 							"description": "offer to keep a node({...}) node you wrote in the person's My nodes (their account), for any scene: {id} puts a card on their screen and only their Save keeps it; {confirmId, wait} (up to 60 s) reads their answer. Offer it for a node that is useful again, never on your own for every node. Alone in the call",
 							"properties": {
 								"id": {},
+								"confirmId": {},
+								"wait": {}
+							}
+						},
+						"remove_from_my_nodes": {
+							"description": "only when the person asks: offer to take one of their My nodes out of their account: {id: \"mine/<name>\"} (every version) or {id, old_versions: true} (keep the newest) puts a card on their screen and only their press removes; {confirmId, wait} (up to 60 s) reads their answer. Scenes keep their own copy. Alone in the call",
+							"properties": {
+								"id": {},
+								"old_versions": {},
 								"confirmId": {},
 								"wait": {}
 							}

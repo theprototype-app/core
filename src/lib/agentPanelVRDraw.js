@@ -147,7 +147,7 @@ const fmt = (n) => (Number.isInteger(n) ? String(n) : String(Math.round(n * 1000
 /**
  * Paint one panel. Returns the pressable rects in canvas px.
  * @param {CanvasRenderingContext2D} g
- * @param {{spec: any, values: Record<string, any>, agentName?: string, machine?: string, live?: boolean, waiting?: string}} panel
+ * @param {{spec: any, values: Record<string, any>, agentName?: string, machine?: string, live?: boolean, waiting?: string, note?: string, mark?: string}} panel
  * @param {{tab?: number, page?: number, hover?: string | null, images?: Record<string, HTMLImageElement | null>, count?: number, index?: number}} [opts]
  * @returns {VRHit[]}
  */
@@ -193,7 +193,7 @@ export function drawAgentPanel(g, panel, opts = {}) {
 	g.fillText(fit(g, count > 1 ? title + '  (' + ((opts.index ?? 0) + 1) + '/' + count + ')' : title, W - PAD * 2 - 240), PAD, 40);
 	g.fillStyle = C.dim;
 	g.font = '22px system-ui, sans-serif';
-	g.fillText(fit(g, ownershipLabel(panel), W - PAD * 2 - 240), PAD, 74);
+	g.fillText(fit(g, panel.mark || ownershipLabel(panel), W - PAD * 2 - 240), PAD, 74);
 	if (count > 1) button('next-panel', 'Next', W - PAD - 220, 20, 100, 52);
 	button('close', 'Close', W - PAD - 110, 20, 110, 52);
 
@@ -347,7 +347,7 @@ export function drawAgentPanel(g, panel, opts = {}) {
 	g.fillRect(PAD, fy, W - PAD * 2, 2);
 	g.fillStyle = panel.live === false ? C.warn : C.dim;
 	g.font = '22px system-ui, sans-serif';
-	const note = panel.live === false ? panel.waiting || 'The agent is not here. Changes wait for it' : 'Changes go to the agent; it answers with its tools';
+	const note = panel.note ? panel.note : panel.live === false ? panel.waiting || 'The agent is not here. Changes wait for it' : 'Changes go to the agent; it answers with its tools';
 	g.fillText(fit(g, note, W - PAD * 2 - 260), PAD, fy + FOOT_H / 2);
 	if (layout.pages.length > 1) {
 		if (page > 0) button('page:prev', '▲', W - PAD - 250, fy + 12, 80, FOOT_H - 24);

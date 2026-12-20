@@ -61,6 +61,7 @@
 	import { undo, redo } from '$lib/history';
 	import { toolbarSlots, TOP_DEFAULT, TOUCH_DEFAULT, TOP_NATIVE, TOUCH_NATIVE, registerClusterSetter } from '$lib/toolbarSlots';
 	import { previewDrawerOpen } from '$lib/previewPill.js'; // 103 H11: the optional Preview toolbar item
+	import { scenePanels, openScenePanels, scenePanelsListOpen } from '$lib/scenePanels.js'; // 67 S2: the optional Scene panels toolbar item
 	import { canvasCenter } from '$lib/canvasRect';
 	import { micActive, pttActive, toggleMic } from '$lib/voiceChat';
 	import { phoneShell } from '$lib/ui/phoneShell.js';
@@ -1429,6 +1430,19 @@
 			pressed: () => $previewDrawerOpen,
 			run: () => previewDrawerOpen.update((v) => !v)
 		},
+		// 67 S2: SCENE PANELS - an OPTIONAL roster button (Customize toolbar / the "+" list). Panels pinned
+		// in a scene open and close together from here; with none pinned it opens the Scene panels list.
+		scenepanels: {
+			get title() {
+				return $scenePanels.list.some((p) => p.pinned) ? 'Scene panels: show or hide the panels you pinned' : 'Scene panels: your own tools for this scene';
+			},
+			label: 'Scene panels',
+			slot: 'scene-panels-button',
+			icon: 'pin',
+			tint: () => ($openScenePanels.length || $scenePanelsListOpen ? ICON_ON : ICON_OFF),
+			pressed: () => $openScenePanels.length > 0 || $scenePanelsListOpen,
+			run: () => toggleScenePanelsButton()
+		},
 		multiselect: {
 			get title() {
 				return $multiSelectMode
@@ -1452,11 +1466,18 @@
 	 *  may only live in the top-right group (moved, removed, re-added there — never elsewhere) */
 	const HOME_ONLY: Record<string, Region> = { notifications: 'top', peers: 'top' };
 	/** 60 Q1: optional tool buttons (listed in Customize unchecked, like the optional views) */
-	const OPTIONAL_TOOLS = ['playhere', 'animateedit', 'preview'];
+	const OPTIONAL_TOOLS = ['playhere', 'animateedit', 'preview', 'scenepanels'];
 	const ROSTER_IDS = [...DEFAULT_ORDER, ...OPTIONAL_VIEWS, ...OPTIONAL_TOOLS, ...CORNER_LEFT, ...CORNER_RIGHT, ...TOP_DEFAULT, ...TOUCH_DEFAULT];
 	/** 42 I7: the name a MENU prints for a button (its short label, else its title) */
 	function labelOf(id: string) {
 		return id === SPACER ? 'Play' : (BUTTONS[id]?.label ?? BUTTONS[id]?.title ?? id);
+	}
+
+	/** 67 S2: pinned scene panels open together (or close if any is open); none pinned = the list window */
+	function toggleScenePanelsButton() {
+		const pinned = $scenePanels.list.filter((p) => p.pinned).map((p) => p.id);
+		if (!pinned.length) return scenePanelsListOpen.update((v) => !v);
+		openScenePanels.update((o) => (o.length ? [] : pinned.slice(0, 6)));
 	}
 
 	/** the AI button press — AiHudButton's own path (I3). 86-fix N1: it always opens the window; with no

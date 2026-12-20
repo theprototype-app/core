@@ -675,7 +675,7 @@
 					<p class="ap-help" data-tip="scene-panels">Try the Tree tool example, then press the pencil on its window to change its controls and script.</p>
 				{/if}
 				{#if !$scenePanels.list.length}
-					<p class="ap-help">This scene has no panels yet. A panel is a small tool window with sliders and buttons that change the scene.</p>
+					<p class="ap-help">This scene has no panels yet. A panel is a small tool window with sliders and buttons that change the scene. Try the Tree tool example, then Pin it to the toolbar from its window.</p>
 				{/if}
 				<ul class="sp-rows">
 					{#each $scenePanels.list as sp (sp.id)}

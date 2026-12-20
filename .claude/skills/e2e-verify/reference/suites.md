@@ -16,7 +16,7 @@ hand, see its header); `gpu` `local` `software` `built` `built-also` `built-serv
 `lock.json`; `quarantine` has a check in `quarantine.json`; `host-skip:<platform>` and
 `host-only:<platform>` come from `battery-host-skip.json`. No tag: an ordinary battery suite.
 
-1509 suites.
+1510 suites.
 
 ## a11y (5)
 a11y-axe: THE AXE GATE. axe-core (via @axe-core/playwright) over...
@@ -986,7 +986,7 @@ scatter-select: the scatter SELECT tool, two peers (brushes: scatter-edit)
 scatter-sources: A a desktop, B an emulated OPPO Find N6 (folded, touch...
 scatter-surface [optional]: the "Add scatter" row sits in the Inspector right after...
 
-## scene (37)
+## scene (38)
 scene-adopt [exclude]: A SAVE NAMES THE ROOM: REPORTED: a peer connects to a...
 scene-assets [exclude]: Scene manifest, the Explorer's Scene folder derives from...
 scene-budget [optional]: the scene budget, the meter and the desktop Statistics panel
@@ -1003,6 +1003,7 @@ scene-panel-help-preview: Configure Scene's Environment, Lights, Grid, Snapping.
 scene-panel-keyboard: CONFIGURE SCENE AND THE INSPECTOR BY KEYBOARD ONLY
 scene-panel-polish [optional]: scene panel polish: One suite for the eight items: PL18...
 scene-panels-edit-67: SCENE PANELS FOR THE AI, AND EDIT PANEL
+scene-panels-reach: SCENE PANELS REACH: One person (A): 1 Scene panels list...
 scene-physics-state [optional]: the widened shared physics state
 scene-poke [exclude]: poke coalescing, time-sliced ingest, list virtualisation
 scene-post [optional]: the scene POST-PROCESSING STACK

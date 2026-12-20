@@ -126,7 +126,7 @@ import * as testSeams from './testPlayers/seams.js'; // 61 G3: peerWrap / botAdm
 export const AGENT_UNANSWERED = wireSet('agentAnswers', false);
 import { wireSet } from './wire/registry.js';
 import { sendToPeer, sendStats, setPrivateProbe } from './wire/send.js';
-import { agentPanelsLazy, sessionVolumesMod } from './wire/apply.js'; // NET-14: the appliers
+import { agentPanelsLazy, sessionVolumesMod, sessionVolumesNow } from './wire/apply.js'; // NET-14: the appliers
 import * as handshake from './wire/handshake.js'; // NET-14: the handshake and the late-join push list
 import { createReceiver } from './wire/receive.js'; // NET-14: the receive pipeline
 import { handleConnection } from './wire/admit.js';

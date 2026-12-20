@@ -207,6 +207,17 @@ export default {
 			],
 			// B6: the physics ACTION nodes feed an Object Selector
 			sockets: { out: 'effect', in: { trigger: 'event', force: 'vector3', target: 'object' } },
+			// NODE-01 part D: what it does on a rising trigger (updatePhysicsActions keeps the edge, the stale-pulse refusal
+			// and the no-simulation warning); initiator-gated by physics.js, so no message of its own
+			fire: {
+				gate: 'physics',
+				run(node, { data, target }, rt) {
+					const vector = rt.vectorFrom(data.force, [data.x, data.y, data.z]);
+					const world = (data.space ?? 'world') === 'local' ? rt.toWorldVector(/** @type {string} */ (target), vector) : vector;
+					if ((data.mode ?? 'impulse') === 'torque') rt.physicsRef?.applyTorqueImpulse?.(target, world);
+					else rt.physicsRef?.applyImpulse?.(target, world);
+				}
+			},
 			// B6
 			card: 'AnimationNode'
 		},
@@ -225,6 +236,16 @@ export default {
 			},
 			params: [{ key: 'mode', kind: 'select', options: ['once', 'continuous'] }],
 			sockets: { out: 'effect', in: { trigger: 'event', linear: 'vector3', angular: 'vector3', target: 'object' } },
+			// NODE-01 part D: `continuous` REPLACES the velocity every tick the trigger is high (no edge needed)
+			fire: {
+				gate: 'physics',
+				continuous: (data) => (data.mode ?? 'once') === 'continuous',
+				run(node, { data, target }, rt) {
+					const linear = rt.vectorFrom(data.linear, [data.x, data.y, data.z]);
+					const angular = Array.isArray(data.angular) ? data.angular.map(rt.num) : null;
+					rt.physicsRef?.setBodyVelocity?.(target, linear, angular);
+				}
+			},
 			// B6
 			card: 'AnimationNode'
 		},
@@ -245,6 +266,17 @@ export default {
 				{ key: 'maxForce', kind: 'range', min: 0, max: 500, step: 5 }
 			],
 			sockets: { out: 'effect', in: { trigger: 'event', a: 'object', b: 'object' } },
+			// NODE-01 part D: joints are SCENE DATA (sceneJoints / jointcreate), so this goes through the same createJoint
+			// every other path uses: one undo entry, one message
+			fire: {
+				gate: 'physics',
+				run(node, { data, target }, rt) {
+					const a = typeof data.a === 'string' && data.a !== '-None-' ? data.a : target;
+					const b = typeof data.b === 'string' && data.b !== '-None-' ? data.b : null;
+					if (!b || a === b) return;
+					rt.jointsRef?.createJoint?.(data.kind ?? 'revolute', a, b, data.axis ?? 'y', data.vel ? { vel: rt.num(data.vel), maxForce: rt.num(data.maxForce ?? 100) } : null);
+				}
+			},
 			// B6
 			card: 'AnimationNode'
 		}

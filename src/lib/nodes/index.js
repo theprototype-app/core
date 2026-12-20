@@ -72,6 +72,11 @@ export function nodeFireOf(type) {
 	return registry.defs.get(type)?.fire ?? undefined;
 }
 
+/** NODE-01 part D: the core types whose `fire` runs in the given gate's loop, in palette order @param {'seen' | 'historic' | 'physics'} gate @returns {string[]} */
+export function coreFireTypes(gate) {
+	return [...registry.defs].filter(([, def]) => def.fire?.gate === gate).map(([type]) => type);
+}
+
 /** NODE-01: what a core HUD type says on its element at the HUD publish; undefined = it says nothing there @param {string} type */
 export function nodeHudStateOf(type) {
 	return registry.defs.get(type)?.hudState ?? undefined;

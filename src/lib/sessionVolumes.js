@@ -454,7 +454,7 @@ const lastSaveAsk = new Map();
 /** The guest pressed Save on host. @param {string} from @param {any} data */
 async function answerVolumeSave(from, data) {
 	const id = String(data?.id ?? '');
-	/** @type {{ok: boolean, name?: string, error?: string}} */
+	/** @type {{ok: boolean, name?: string, error?: string, objectCount?: number, bytes?: number, warning?: string}} */
 	let result;
 	const now = Date.now();
 	if (!hostOf(from) || !sentTo.has(from)) result = { ok: false, error: 'only the session host can save on the host' };

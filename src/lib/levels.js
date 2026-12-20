@@ -104,7 +104,8 @@ import { peerFacts } from './inviteStore';
 // loose-scenes fix: the prompt is for an EDITOR, so it stands down in play mode (see
 // armSaveIntoProject). sceneStore is a leaf; sceneEntry answers "does the project know
 // this exact file", which is what makes a dragged-in .tpscene loose.
-import { isLocked } from '../stores/sceneStore';
+import { isLocked, objectsGroup } from '../stores/sceneStore';
+import { nodeTravelHeld } from './travelHold.js';
 import { registerPerfContext } from './perf/perfMarks.js';
 import { ensureGameId } from './gameIdentity.js';
 import { beginPrivateOpen } from './privateHold.js'; // a leaf
@@ -1025,9 +1026,9 @@ export function renameScene(from, to) {
  * 21-G2 TRAVEL BY NAME: resolve a scene NAME through the replicated manifest to its
  * CURRENT pointer at fire time. Deterministic across peers — the manifest is the one
  * shared truth about where "the latest of Arena" is, unlike any local folder order.
- * @param {string} name @returns {Promise<boolean>}
+ * @param {string} name @param {{node?: boolean}} [opts] @returns {Promise<boolean>}
  */
-export async function travelToScene(name) {
+export async function travelToScene(name, opts = {}) {
 	// R5: a Travel node authored before a rename — in a saved graph nobody rewrote — names
 	// the scene as it was. The record is replicated, so every peer resolves it the same.
 	const scene = resolveProjectSceneName(String(name ?? '').trim());
@@ -1037,7 +1038,20 @@ export async function travelToScene(name) {
 		showToast('No scene called "' + scene + '" in this project yet.');
 		return false;
 	}
-	return travelToLevel(hash, scene);
+	return travelToLevel(hash, scene, opts);
+}
+
+/**
+ * A Travel node (or the Levels kit) asked for a scene. Not a person's own open: there is no question, so it is not followed while a hold is on,
+ * and work that only this device holds is kept as a backup before the scene goes (travelToLevel, `node`).
+ * @param {{sceneName?: string, hash?: string, levelName?: string}} to @returns {Promise<boolean>}
+ */
+export async function travelFromNode(to) {
+	const sceneName = String(to?.sceneName ?? '').trim();
+	const hash = String(to?.hash ?? '').trim();
+	if (!sceneName && !hash) return false;
+	if (nodeTravelHeld(sceneName || String(to?.levelName ?? '').trim())) return false;
+	return sceneName ? travelToScene(sceneName, { node: true }) : travelToLevel(hash, String(to?.levelName ?? ''), { node: true });
 }
 
 /**
@@ -1244,7 +1258,7 @@ export function registerTravelCarry(carry) {
  * the load. `gameStateRestore` stamps a fresh changedAt on purpose — each peer stamps
  * its own, the content is identical, and latest-wins converges.
  * @param {string} hash @param {string} [name] display name for the toast/store
- * @param {{private?: boolean, askModules?: boolean, freshGame?: boolean}} [opts] R22 round 35: open it PRIVATELY — no C4 consent, no
+ * @param {{private?: boolean, askModules?: boolean, freshGame?: boolean, node?: boolean}} [opts] `node`: a Travel node asked (travelFromNode). R22 round 35: open it PRIVATELY — no C4 consent, no
  *   "save into project" nag, no arrival re-sync, and the record carries the flag that
  *   isolates it. Absent means today's behaviour byte for byte, which is what keeps the
  *   travel NODE and every other caller untouched.
@@ -1297,6 +1311,18 @@ export async function travelToLevel(hash, name = '', opts = {}) {
 			if (!go || !isLive(job)) return false;
 			go.run();
 		}
+		// a Travel node on the device that holds the scene: work no publish kept (never saved, a loose file, private,
+		// versions off) goes into Sessions first. No backup written = no travel (sessionApply 141.2).
+		let keep = false;
+		if (opts.node === true && get(sessionHost) === null) {
+			try {
+				const at = get(currentLevel);
+				keep = at?.name && typeof at.signature === 'string' ? (await import('./sceneIdentity.js')).recomputeSceneDirty() : (get(objectsGroup)?.children?.length ?? 0) > 0;
+			} catch {
+				keep = true;
+			}
+			if (!isLive(job)) return false;
+		}
 		// fork 3: capture the LIVE game before the world is replaced… (33 L4: unless a person
 		// is opening this scene fresh — then the file's own game state applies)
 		const fresh = opts.freshGame === true;
@@ -1309,7 +1335,7 @@ export async function travelToLevel(hash, name = '', opts = {}) {
 		adopted = true;
 		// a private open holds from before its content loads, so no request in between is answered with it
 		if (opts.private === true) endPrivateOpen = beginPrivateOpen(sceneOfHash(key) || name || payload.name || item.name);
-		if (!(await applySession(payload, { backup: false, replicate: false, game: fresh, workspace: false, job }))) return false;
+		if (!(await applySession(payload, { backup: keep, replicate: false, game: fresh, workspace: false, job }))) return false;
 		// 93 LP4: a game with a keep list carries only what the list names
 		try {
 			if (carried && extra && travelCarry?.shapeGame) carried = travelCarry.shapeGame(carried, extra);

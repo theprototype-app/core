@@ -5,6 +5,8 @@
 //   3. THE PROOF ROW: go: [pad] puts the player on the pad, its On Enter fires and the stop names it; the tab is back in
 //      the editor, the editor view is exactly where it was, and an object moved during the run is back in its place
 //      Always answered on the check is a grant of its own, and the Play grant stays as it was
+//   3b. a Travel node (On Play start) does not replace the open scene in a check or in the AI's own Play: the answer
+//      names the scene the game asked for; in the editor the node travels as before and a never-saved scene is kept
 //   4. refused on top of the person's own Play, and while somebody else is connected (nothing starts)
 // The crate's move during Play is staged from the page (the stand-in for game logic that moves things): the put-back
 // is the app's own.
@@ -103,6 +105,33 @@ h.run(async () => {
 	h.check((await grantsNow()).join() === [by + ':play:start and stop Play for you', by + ':playcheck:run a Play check'].sort().join(), `Always on the check stored a grant of its own, the Play grant as it was (${(await grantsNow()).join()})`);
 	const badPlace = await call('play_mode', { do: 'check', go: ['No such object PC'] });
 	h.check(!!err(badPlace) && !/too many/.test(err(badPlace)) && (await locked()) !== true, `an unknown place is refused before anything starts (${short(badPlace)})`);
+
+	// ---- 3b: a Travel node in a Play the AI starts ------------------------------------------------------------
+	console.log('\n=== 3b. a Travel node never replaces the open scene in the AI\'s own Play; in the editor the unsaved scene is kept ===');
+	const other = await page.evaluate(() => window.__tp.test.v1.levels.newLevel('Elsewhere PC'));
+	const levelName = () => page.evaluate(() => { let v; window.__tp.test.v1.levels.currentLevel.subscribe((x) => (v = x))(); return v?.name ?? null; });
+	const backups = () => page.evaluate(() => new Promise((r) => window.__tp.test.v1.sessions.sessions.subscribe((l) => r(l.filter((x) => /^Backup before "Elsewhere PC"/.test(x.name)).length))()));
+	const nameBefore = await levelName();
+	const hop = await call('create_flow_nodes', { text: 's = onplaystart\nk = onclick\nt = travel {level: "' + other.hash + '", levelName: "Elsewhere PC"}\ns -> t\nk -> t' });
+	const clickNode = (hop?.result?.created ?? []).find((n) => n.type === 'onclick')?.id;
+	h.check(!!other?.hash && (hop?.result?.created ?? []).some((n) => n.type === 'travel') && !!clickNode, `premise: On Play start and On Click feed a Travel node to another scene (${short(hop)})`);
+	const tr = await call('play_mode', { do: 'check', seconds: 2 });
+	await h.sleep(2500); // past the hold's grace: nothing travels late either
+	h.check(tr?.result?.checked === true && (tr.result.travel?.held ?? []).includes('Elsewhere PC'), `the check ran and says the game asked to travel (${short(tr?.result?.travel)})`);
+	h.check((await placeOf(crate)) !== null && (await placeOf(pad)) !== null && (await levelName()) === nameBefore, `the open scene is still here after the check (${await levelName()})`);
+	h.check(tr?.result?.restored?.scene === true && JSON.stringify(await placeOf(crate)) === JSON.stringify(crateHome), `and it is back as it was (${short(tr?.result?.restored)})`);
+	const st = await call('play_mode', { do: 'start' });
+	await h.eventually(locked, (v) => v === true, `the AI started Play (${short(st)})`, 10000);
+	await h.sleep(1200);
+	const sp = await call('play_mode', { do: 'stop' });
+	await h.sleep(2500);
+	h.check((sp?.result?.travel?.held ?? []).includes('Elsewhere PC') && (await placeOf(crate)) !== null && (await levelName()) === nameBefore, `the AI's own Play: Travel held, the scene stays, stop says so (${short(sp?.result?.travel)})`);
+	// in the editor the node travels as before (the game's own pulse), and a never-saved scene goes into Sessions first
+	h.check((await backups()) === 0, 'premise: no backup of this scene yet');
+	await page.evaluate((id) => window.__tp.test.v1.flowRuntime.applyNodeTrigger(id, (Date.now() % 86400000) / 1000, true), clickNode);
+	await h.eventually(() => placeOf(crate), (v) => v === null, 'a pulse in the editor: the Travel node opens the other scene', 30000);
+	await h.eventually(backups, (n) => n === 1, 'the never-saved scene it left is kept in Sessions', 15000);
+	// back to a scene with the pad and the crate for the rows below is not needed: section 4 only starts and refuses
 
 	// ---- 4 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 4. never on top of a Play, never with somebody else connected ===');

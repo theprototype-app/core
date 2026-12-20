@@ -348,8 +348,7 @@ export default {
 					const levels = rt.levelsRef;
 					const sceneName = typeof data.sceneName === 'string' ? data.sceneName : '';
 					const hash = typeof data.level === 'string' ? data.level : '';
-					if (sceneName && levels?.travelToScene) levels.travelToScene(sceneName);
-					else if (hash && levels) levels.travelToLevel(hash, String(data.levelName ?? ''));
+					if (levels && (sceneName || hash)) levels.travelFromNode({ sceneName, hash, levelName: String(data.levelName ?? '') });
 				}
 			}
 		},

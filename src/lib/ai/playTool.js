@@ -33,6 +33,7 @@ import { ownerOf } from '../agent/confirmCore.js';
 import { sessionAnswers, alwaysAllowed, setAlways } from './showGrants.js';
 import { busyReason, busyCamera, inVR } from './showTool.js';
 import { createRateLimit } from './filesCore.js';
+import { holdNodeTravel } from '../travelHold.js';
 import { isHeadsetUA } from '../hdri/hdriCore.js';
 import { PLAY_KIND, PRESS_KIND, CHECK_KIND, PLAY_PER_MINUTE, PRESS_PER_MINUTE, SETTLE_MS, findElement, pressPlan, pressTarget, playDo, sameView, firedSince, gameFacts, hudFacts, checkPlan, standAt, stateDiff, CHECK_PER_MINUTE } from './playToolCore.js';
 
@@ -46,8 +47,25 @@ let started = null;
 /** whose call started that Play (its own identity: an app with no name of its own is its connection) */
 let startedOwner = '';
 // ...and only while that Play runs: once it has ended, by this tool or by the person's own Esc, nobody started the next one
+/** while a Play this tool started runs (and through a check's put-back), Travel nodes are held on this device: the
+ * person did not press Play, so the game never replaces their open scene @type {{asked: string[], release: () => void} | null} */
+let travelHold = null;
+/** an On Play stop that travels fires on the frames after Play ends: the hold outlives Play by this much */
+const TRAVEL_GRACE_MS = 1500;
+/** @param {number} [after] ms */
+function endTravelHold(after = 0) {
+	const hold = travelHold;
+	if (!hold) return;
+	travelHold = null;
+	if (after > 0) setTimeout(hold.release, after);
+	else hold.release();
+}
+/** what a held Travel node asked for, for the answer @param {{asked: string[]} | null} hold */
+const heldTravel = (hold) =>
+	hold?.asked.length ? { travel: { held: hold.asked.slice(0, 20), note: 'A Travel node fired. A Play the AI starts never opens another scene: the open scene stayed. The person follows it in their own Play.' } } : {};
 isLocked.subscribe((v) => {
 	if (v !== true) startedOwner = '';
+	if (v !== true && travelHold && !checking) endTravelHold(TRAVEL_GRACE_MS); // a check ends its own hold, after the put-back
 });
 const debug = { starts: 0, stops: 0, presses: 0, refused: 0, last: /** @type {any} */ (null) };
 
@@ -246,6 +264,8 @@ async function startPlay(here, by, from = null) {
 	const selection = selectionNow();
 	// from: 'here' / 'look' = that start for this run; 'start' = the scene's start point (no start point: where they are);
 	// here: true = Play here (the person's own last pick); neither = an ordinary press (their own preference applies)
+	// from before the press: a Travel node that fires on Play start meets the hold
+	travelHold ??= holdNodeTravel();
 	const started_ =
 		from === 'here' || from === 'look'
 			? ph.playFrom(from, { flat: true })
@@ -256,8 +276,10 @@ async function startPlay(here, by, from = null) {
 						? ph.playFrom('here', { flat: true })
 						: (playMode.requestPlay({ flat: true, asIs: true }), true)
 					: (playMode.requestPlay({ flat: true }), true);
+	if (!started_) endTravelHold();
 	if (!started_) return fail('Play here could not start (the 3D view is not ready, or the person is in a headset)');
 	for (let i = 0; i < 30 && !playing(); i++) await sleep(50);
+	if (!playing()) endTravelHold(TRAVEL_GRACE_MS);
 	if (!playing()) return fail('Play did not start (the person may have pressed something at the same time): play {action: "play", do: "status"}');
 	started = { view, selection, by, here };
 	debug.starts++;
@@ -280,6 +302,7 @@ async function stopPlay(by) {
 	playPace.note();
 	const playMode = await import('../playMode');
 	const was = started;
+	const hold = travelHold;
 	playMode.exitPlay();
 	for (let i = 0; i < 30 && playing(); i++) await sleep(50);
 	if (playing()) return fail('Play did not stop: ask the person to press Esc');
@@ -302,7 +325,7 @@ async function stopPlay(by) {
 	debug.stops++;
 	debug.last = { did: 'stop' };
 	line('play-line', by + ' stopped Play.');
-	return { playing: false, changed: true, startedBy: was ? was.by : 'person', ...(viewBack !== null ? { viewBack } : {}), say: 'Play stopped; you are back in the editor' + (viewBack ? ' with your view where it was.' : '.') };
+	return { playing: false, changed: true, startedBy: was ? was.by : 'person', ...(viewBack !== null ? { viewBack } : {}), ...heldTravel(hold), say: 'Play stopped; you are back in the editor' + (viewBack ? ' with your view where it was.' : '.') };
 }
 
 // ---------------------------------------------------------------- the Play check (gaps-play-check G3)
@@ -443,6 +466,7 @@ async function runCheck(plan, places, by, owner) {
 		const began = await startPlay(false, by, null);
 		if (!began.changed) return began;
 		startedOwner = ownerOf(owner);
+		const hold = travelHold; // held through the put-back below (the finally ends it)
 		const nodeOf = () => {
 			const byId = new Map(flowStore.allNodes().map((/** @type {any} */ n) => [n.id, n]));
 			return (/** @type {string} */ id) => byId.get(id);
@@ -549,6 +573,7 @@ async function runCheck(plan, places, by, owner) {
 			game: { before: gameFacts(gameBefore), after: gameAfter },
 			hud: hudAfter,
 			...(errors.length ? { errors } : {}),
+			...heldTravel(hold),
 			restored: {
 				scene: sceneBack,
 				putBack,
@@ -564,6 +589,7 @@ async function runCheck(plan, places, by, owner) {
 		};
 	} finally {
 		checking = false;
+		if (!playing()) endTravelHold(TRAVEL_GRACE_MS);
 	}
 }
 
@@ -665,6 +691,7 @@ async function doPress(act, words, by) {
 /** unit / e2e */
 export function playToolResetForTest() {
 	started = null;
+	endTravelHold();
 	checking = false;
 	checkPace.reset();
 	playPace.reset();

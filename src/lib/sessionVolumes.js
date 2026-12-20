@@ -39,9 +39,9 @@ import { currentLevel, levelItems } from './levels';
 import { amPrivate, peerScenes, sameRoomOrUnknown } from './peerScenes';
 import { sceneFilesRoomOnly, sceneFilesScope } from './sceneFilesScope';
 import { activeSessionProject, activeProjectId } from './sessionProjectState';
-import { cleanVolumeProject, awayLabel, projectRoot, projectName, inProjectFolder, projectVolumeName, freeRootName, neverShared, returnsAs, validSyncNonce, cleanSyncFiles, projectFolderName } from './sessionProjectCore.js';
+import { cleanVolumeProject, awayLabel, projectRoot, projectName, inProjectFolder, projectVolumeName, freeRootName, neverShared, returnsAs, validSyncNonce, cleanSyncFiles, projectFolderName, readsAsBackups, SYNC_HOST_BACKUP_FOLDER } from './sessionProjectCore.js';
 import { initProjectSync, handleSyncAnswer, signSyncAnswer, syncSoon, bindCopy, boundCopyFolder } from './sessionProjectSync';
-export { projectSyncDebug, answerSyncQuestion, spendSyncAllowance, syncNow } from './sessionProjectSync';
+export { projectSyncDebug, answerSyncQuestion, answerSyncWaiting, spendSyncAllowance, syncNow } from './sessionProjectSync';
 import { sceneHashesNow, sessionGuestJoined } from './sessionProject';
 // session projects P1: the runtime rides this lazy chunk (Connect's Work in and the suites reach it here)
 export { makeSessionProject, useRememberedProject, workInLibrary, sessionProjectDebug, deactivateSessionProject } from './sessionProject';
@@ -454,7 +454,8 @@ function myPeerId() {
  * @param {string} from @param {any} data
  */
 async function answerSync(from, data) {
-	const refuse = () => void sendTo(from, { type: 'volhash', handle: 'sync' });
+	// a refusal echoes the ask's nonce (the guest drops anything that does not)
+	const refuse = () => void sendTo(from, { type: 'volhash', handle: 'sync', ...(validSyncNonce(data?.nonce) ? { nonce: data.nonce } : {}) });
 	try {
 		const sent = hostOf(from) ? sentTo.get(from) : null;
 		const act = projectOnly() ? activeProjectNow() : null;
@@ -470,12 +471,15 @@ async function answerSync(from, data) {
 			return cleanSyncFiles(now.proj.items.filter((/** @type {any} */ r) => live.has(r.id + ' ' + r.hash)).map((/** @type {any} */ r) => [r.id, r.hash]));
 		};
 		const files = rowsNow();
-		const signed = files ? await signSyncAnswer(act.id, data.nonce, from, files) : null;
+		// fewer rows than the project holds = this guest is shown only part of it (another scene, a listing on its
+		// way): signed, so the guest does not take a file it is not shown for a deleted one
+		const partial = !!files && files.size < currentProjection().items.length;
+		const signed = files ? await signSyncAnswer(act.id, data.nonce, from, files, partial) : null;
 		// read again AFTER the awaits: a row that left this guest's view meanwhile is not sent (the guest asks again
 		// with the next listing)
 		const after = signed ? rowsNow() : null;
 		if (!files || !signed || !after || JSON.stringify([...after]) !== JSON.stringify([...files])) return refuse();
-		sendTo(from, { type: 'volhash', handle: 'sync', project: act.id, nonce: data.nonce, pub: signed.pub, proof: signed.proof, files: [...files] });
+		sendTo(from, { type: 'volhash', handle: 'sync', project: act.id, nonce: data.nonce, pub: signed.pub, proof: signed.proof, ...(partial ? { part: true } : {}), files: [...files] });
 		note('out sync to ' + from + ' ' + files.size + ' files');
 	} catch (e) {
 		console.warn('session project sync answer', e);
@@ -760,6 +764,9 @@ function libraryFolderFor(vol, volFolderId, into) {
 		chain.unshift(f.name);
 		at = f.parentId;
 	}
+	// session projects P2: "Backups" inside a project copy keeps the guest's own versions; a host folder that reads
+	// as that name lands beside it under another
+	if (vol.project && chain.length && readsAsBackups(chain[0])) chain[0] = SYNC_HOST_BACKUP_FOLDER;
 	let parent = into;
 	// session projects P1: a copy from a project's volume goes into a NEW private Library folder named after the
 	// project ("Castle (2)" when the name is taken), never one of ours that already exists (it could be shared,

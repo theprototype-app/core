@@ -485,13 +485,14 @@ export function validSyncPub(v) {
 
 /**
  * THE SAME-HOST CHECK signs exactly this: the project, the guest's fresh nonce, BOTH ends of the link the answer
- * travels on, and a digest of the file rows the answer carries. An answer passed on by somebody else names the
- * wrong peers; an old one has the wrong nonce; and whoever carries it cannot change what it says the project
- * holds (the guest applies bytes on its own only when they hash to a signed row).
- * @param {{project: string, nonce: string, host: string, asker: string, files: string}} s
+ * travels on, a digest of the file rows the answer carries, and whether those rows are only PART of the project
+ * (the asker stands where it is shown less). An answer passed on by somebody else names the wrong peers; an old
+ * one has the wrong nonce; and whoever carries it cannot change what it says the project holds (the guest
+ * applies bytes on its own only when they hash to a signed row).
+ * @param {{project: string, nonce: string, host: string, asker: string, files: string, partial?: boolean}} s
  */
 export function syncSignText(s) {
-	return JSON.stringify(['tp-project-sync-2', String(s.project), String(s.nonce), String(s.host), String(s.asker), String(s.files)]);
+	return JSON.stringify(['tp-project-sync-3', String(s.project), String(s.nonce), String(s.host), String(s.asker), String(s.files), s.partial ? 'part' : 'whole']);
 }
 
 /**
@@ -596,7 +597,10 @@ export function cleanSyncRecord(v) {
  * "Unchanged here" is judged against `m`, never against the base: the base is only the host's word, so a host
  * that names the hash of the guest's own edit (a settle) cannot turn that edit into a silent update next time.
  *
- * @param {{base: Record<string, SyncFile>, host: Map<string, string>, mine: (localId: string) => string | null}} s
+ * `partial` = the host showed this guest only part of the project: a file missing from the answer is then not
+ * known to be deleted, and nothing is asked or forgotten for it.
+ *
+ * @param {{base: Record<string, SyncFile>, host: Map<string, string>, mine: (localId: string) => string | null, partial?: boolean}} s
  * @returns {{update: {id: string, local: string, hash: string}[], add: {id: string, hash: string}[], settle: {id: string, hash: string}[], forget: string[], ask: {id: string, kind: 'both' | 'deleted', local: string, hash: string | null}[]}}
  */
 export function syncPlan(s) {
@@ -608,6 +612,7 @@ export function syncPlan(s) {
 		const mine = f.l ? s.mine(f.l) : null;
 		const local = mine ? /** @type {string} */ (f.l) : null;
 		if (host === null) {
+			if (s.partial) continue;
 			if (local) plan.ask.push({ id, kind: 'deleted', local, hash: null });
 			else plan.forget.push(id);
 		} else if (!local) {
@@ -685,6 +690,18 @@ function someNames(names) {
 
 /** The Library folder (inside the copy) that keeps the guest's versions when the host's are taken. */
 export const SYNC_BACKUP_FOLDER = 'Backups';
+/** A HOST folder that reads as that name lands under this one instead (the guest's kept versions stay apart). */
+export const SYNC_HOST_BACKUP_FOLDER = 'Backups (host)';
+/** Does a host's folder name read as the guest's Backups folder? @param {unknown} name */
+export function readsAsBackups(name) {
+	return plainName(name, 200).normalize('NFKC').toLowerCase() === SYNC_BACKUP_FOLDER.toLowerCase();
+}
+
+/** A host's file name as an automatic add may carry it: cleaned like every name in our sentences, and without
+ * the characters a path could be made of. @param {unknown} name */
+export function syncFileName(name) {
+	return plainName(String(name ?? '').replace(/[*\\/]/g, ' '), 200, 'file');
+}
 /** The question's buttons: fixed words (a host's name never stands on a button). */
 export const SYNC_TAKE_LABEL = "Take the host's version";
 export const SYNC_KEEP_LABEL = 'Keep mine';
@@ -725,7 +742,7 @@ export function syncOtherHostText(project) {
 
 /** Said once a visit when the copy folder was shared or made a project: it is no longer a private copy. @param {string} project */
 export function syncNotPrivateText(project) {
-	return '"' + plainName(project, 60, 'Project') + '": your copy is shared or is a project now, so it is no longer updated from the host.';
+	return '"' + plainName(project, 60, 'Project') + '": your copy was moved, shared or made a project, so it is no longer updated from the host.';
 }
 
 /** Is this folder still what Copy made: a root folder of the guest's own, never shared, not a project? @param {any} folder */

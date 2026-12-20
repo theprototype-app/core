@@ -697,9 +697,10 @@ export const VALIDATORS = {
 			? (d.project == null || (typeof d.project === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(d.project))) &&
 				(d.nonce == null || (typeof d.nonce === 'string' && /^[a-f0-9]{32}$/.test(d.nonce))) &&
 				(d.pub == null || shortStr(d.pub)) &&
+				(d.part == null || d.part === true) &&
 				(d.proof == null || shortStr(d.proof)) &&
 				(d.files == null || (isArray(d.files) && d.files.length <= 5000 && d.files.every((/** @type {any} */ r) => isArray(r) && r.length === 2 && shortStr(r[0]) && shortStr(r[1]))))
-			: d.project == null && d.nonce == null && d.pub == null && d.proof == null && d.files == null),
+			: d.project == null && d.nonce == null && d.pub == null && d.proof == null && d.files == null && d.part == null),
 	volcancel: (d) => typeof d.hash === 'string' && d.hash.length > 0 && d.hash.length <= 128,
 	disconnected: (d) => typeof d.peerId === 'string',
 	// 55 A9: remove / remove-and-block / allow back. WHO may send it is decided by the

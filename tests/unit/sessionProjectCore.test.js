@@ -343,7 +343,7 @@ describe('sharing placement checks, round 2: lookalike volume names', () => {
 // Session projects P2: the guest's copy follows the host's project (3-way compare against the last agreed hashes).
 import {
 	projectFolderName, syncPlan, syncBudget, cleanSyncRecord, cleanSyncFiles, validSyncNonce, validSyncPub, syncSignText, newSyncKeyPair, syncSign, syncVerify, syncAskKey, syncQuestionText,
-	syncDoneText, syncWaitingText, syncOtherHostText, syncNotPrivateText, syncHostLine, syncFilesDigest, privateCopyRoot, syncPullMs, plainName, backupName, SYNC_FILES_MAX,
+	syncDoneText, syncWaitingText, syncOtherHostText, syncNotPrivateText, syncHostLine, syncFilesDigest, privateCopyRoot, syncPullMs, readsAsBackups, syncFileName, plainName, backupName, SYNC_FILES_MAX,
 	SYNC_UNKNOWN_BYTES, SYNC_TAKE_LABEL
 } from '../../src/lib/sessionProjectCore.js';
 
@@ -391,6 +391,16 @@ describe('session projects P2: syncPlan', () => {
 		expect(plan({ f1: f('A') }, {}, { L1: 'C' }).ask).toEqual([{ id: 'f1', kind: 'deleted', local: 'L1', hash: null }]);
 		expect(plan({ f1: f('A') }, {}, {}).forget).toEqual(['f1']);
 		expect(plan({ f1: f('A', null) }, {}, {}).forget).toEqual(['f1']);
+	});
+	it('a partial view (the guest is shown less than the project) deletes and forgets nothing', () => {
+		const base = { f1: f('A'), f2: f('A', 'L2'), f3: f('A', null) };
+		const part = syncPlan({ base, host: new Map([['f1', 'B']]), mine: mineOf({ L1: 'A', L2: 'A' }), partial: true });
+		expect(part.ask).toEqual([]);
+		expect(part.forget).toEqual([]);
+		expect(part.update).toEqual([{ id: 'f1', local: 'L1', hash: 'B' }]);
+		const whole = syncPlan({ base, host: new Map([['f1', 'B']]), mine: mineOf({ L1: 'A', L2: 'A' }) });
+		expect(whole.ask).toEqual([{ id: 'f2', kind: 'deleted', local: 'L2', hash: null }]);
+		expect(whole.forget).toEqual(['f3']);
 	});
 	it('a file the guest deleted or never took is not brought back, whatever the host does', () => {
 		const gone = plan({ f1: f('A'), f2: f('A', null), f3: f('A', null) }, { f1: 'B', f2: 'B', f3: 'A' }, {});
@@ -451,6 +461,11 @@ describe('session projects P2: syncPlan', () => {
 		expect(await syncVerify(H.pub, proof, { ...ask, files: await syncFilesDigest(new Map([['f2', 'B'], ['f1', 'A']])) })).toBe(false);
 		expect(await syncVerify(H.pub, proof, { ...ask, files: await syncFilesDigest(new Map(rows)) })).toBe(true);
 		expect(await syncVerify(H.pub, proof, { ...ask, files: '' })).toBe(false);
+		// "this is the whole project" cannot be turned into "part of it", nor the other way round
+		expect(await syncVerify(H.pub, proof, { ...ask, partial: true })).toBe(false);
+		const part = await syncSign(H.priv, { ...ask, partial: true });
+		expect(await syncVerify(H.pub, part, { ...ask, partial: true })).toBe(true);
+		expect(await syncVerify(H.pub, part, ask)).toBe(false);
 		// another project, another key, junk
 		expect(await syncVerify(H.pub, proof, { ...ask, project: 'p7654321' })).toBe(false);
 		expect(await syncVerify(M.pub, proof, ask)).toBe(false);
@@ -491,7 +506,12 @@ describe('session projects P2: syncPlan', () => {
 		expect(syncPullMs(0)).toBe(syncPullMs(SYNC_UNKNOWN_BYTES));
 		expect(syncPullMs(1000)).toBe(30020);
 		expect(syncPullMs(1e12)).toBe(syncPullMs(SYNC_UNKNOWN_BYTES));
-		expect(syncNotPrivateText('Castle')).toBe('"Castle": your copy is shared or is a project now, so it is no longer updated from the host.');
+		expect(syncNotPrivateText('Castle')).toBe('"Castle": your copy was moved, shared or made a project, so it is no longer updated from the host.');
+		for (const yes of ['Backups', ' backups ', 'BACKUPS', 'Back\u200bups', '\uff22ackups']) expect(readsAsBackups(yes)).toBe(true);
+		for (const no of ['Backups 2', 'Backup', '', null]) expect(readsAsBackups(no)).toBe(false);
+		expect(syncFileName('a/b\\c*.png')).toBe('a b c .png');
+		expect(syncFileName('x\u202egnp.exe')).toBe('xgnp.exe');
+		expect(syncFileName('')).toBe('file');
 	});
 	it('a project name can always be a Library folder name', () => {
 		expect(projectFolderName('a/b\\c*d')).toBe('a b c d');
@@ -531,5 +551,9 @@ describe('session projects P2: the wire rows', () => {
 		expect(WIRE.volhash({ handle: 'vabc', hash: 'h' })).toBe(true);
 		expect(WIRE.volhash({ handle: 'vabc', hash: 'h', files: [] })).toBe(false);
 		expect(WIRE.volhash({ handle: 'vabc', proof: 's' })).toBe(false);
+		expect(WIRE.volhash({ handle: 'sync', nonce: N })).toBe(true);
+		expect(WIRE.volhash({ handle: 'sync', nonce: N, part: true })).toBe(true);
+		expect(WIRE.volhash({ handle: 'sync', nonce: N, part: 'yes' })).toBe(false);
+		expect(WIRE.volhash({ handle: 'vabc', hash: 'h', part: true })).toBe(false);
 	});
 });

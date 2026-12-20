@@ -29,7 +29,7 @@ import { explorerFolders, explorerItems, itemById, itemBlob, addItemFromBytes, r
 import { sharerStamp } from './sharerStamp.js';
 import {
 	cleanSyncRecord, cleanSyncFiles, validSyncNonce, validSyncPub, validProjectId, newSyncKeyPair, syncSign, syncVerify, syncFilesDigest, syncPlan, syncBudget, syncAskKey,
-	syncQuestionText, syncDoneText, syncWaitingText, syncOtherHostText, syncNotPrivateText, syncHostLine, backupName, folderInSubtree, privateCopyRoot, syncPullMs,
+	syncQuestionText, syncDoneText, syncWaitingText, syncOtherHostText, syncNotPrivateText, syncHostLine, backupName, folderInSubtree, privateCopyRoot, syncPullMs, syncFileName, neverShared,
 	SYNC_BACKUP_FOLDER, SYNC_TAKE_LABEL, SYNC_KEEP_LABEL, SYNC_DOWNLOAD_LABEL, SYNC_DAY_BYTES, SYNC_DAY_FILES, SYNC_UNKNOWN_BYTES
 } from './sessionProjectCore.js';
 
@@ -38,6 +38,8 @@ const KEY = 'session:sync:';
 const HOST_KEYS = 'session:synckeys';
 const HOST_KEYS_MAX = 16;
 const ANSWER_MS = 8000;
+/** a pull that brought nothing after this long counts as out of time (the run ends) */
+const NOTHING_MS = 5000;
 const SOON_MS = 400;
 /** our asks to one host are at least this far apart (the host's own limit is shorter) */
 const ASK_GAP_MS = 800;
@@ -118,19 +120,20 @@ function hostKey(projectId) {
  * HOST: sign one guest's ask. The signature names this device's peer id and the asker's, the asker's fresh
  * nonce, and the file rows the answer carries.
  * @param {string} projectId @param {string} nonce @param {string} asker @param {Map<string, string>} files
+ * @param {boolean} partial the rows are only part of the project (this guest is shown less)
  * @returns {Promise<{pub: string, proof: string} | null>}
  */
-export async function signSyncAnswer(projectId, nonce, asker, files) {
+export async function signSyncAnswer(projectId, nonce, asker, files, partial) {
 	const me = deps?.me();
 	if (!me || !validProjectId(projectId) || !validSyncNonce(nonce) || !asker) return null;
 	const key = await hostKey(projectId);
 	if (!key) return null;
-	return { pub: key.pub, proof: await syncSign(key.priv, { project: projectId, nonce, host: me, asker, files: await syncFilesDigest(files) }) };
+	return { pub: key.pub, proof: await syncSign(key.priv, { project: projectId, nonce, host: me, asker, files: await syncFilesDigest(files), partial }) };
 }
 
 /** GUEST: is this answer (its rows included) signed by `pub` for OUR ask on THIS link? @param {string} pub @param {SyncAnswer} answer @param {SessionVolume} vol */
 async function signedBy(pub, answer, vol) {
-	return syncVerify(pub, answer.proof, { project: answer.project, nonce: answer.nonce, host: vol.peerId, asker: deps?.me() ?? '', files: await syncFilesDigest(answer.files) });
+	return syncVerify(pub, answer.proof, { project: answer.project, nonce: answer.nonce, host: vol.peerId, asker: deps?.me() ?? '', files: await syncFilesDigest(answer.files), partial: answer.partial });
 }
 
 // ---- the guest's bindings ---------------------------------------------------------------------------------------
@@ -169,7 +172,8 @@ async function boundPubs(projectId) {
 		const rec = await load(projectId, k.slice(prefix.length));
 		if (!rec) continue;
 		if (copyFolderLives(rec)) out.push(rec.pub);
-		else await idbDelete(k).catch(() => {});
+		// an EMPTY Library may be one that failed to load: only a Library that is there proves the folder is gone
+		else if (get(explorerFolders).length || get(explorerItems).length) await idbDelete(k).catch(() => {});
 	}
 	return out;
 }
@@ -178,7 +182,9 @@ function newNonce() {
 	return [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-/** @typedef {{pub: string, proof: string, nonce: string, project: string, files: Map<string, string>}} SyncAnswer */
+/** @typedef {{pub: string, proof: string, nonce: string, project: string, files: Map<string, string>, partial: boolean}} SyncAnswer */
+/** peer id -> our asks to that host, one after the other @type {Map<string, Promise<any>>} */
+const askLine = new Map();
 /** peer id -> the ask waiting on that host @type {Map<string, {nonce: string, project: string, done: (a: SyncAnswer | null) => void}>} */
 const asks = new Map();
 
@@ -187,14 +193,22 @@ const asks = new Map();
  * @param {SessionVolume} vol
  * @returns {Promise<SyncAnswer | null>}
  */
-async function askHost(vol) {
+function askHost(vol) {
+	// one ask at a time per host: a second one waits for the first (it never ends it)
+	const job = (askLine.get(vol.peerId) ?? Promise.resolve()).then(() => askHostNow(vol));
+	askLine.set(vol.peerId, job.catch(() => null));
+	if (askLine.size > 64) for (const k of [...askLine.keys()].slice(0, 32)) askLine.delete(k);
+	return job;
+}
+
+/** @param {SessionVolume} vol @returns {Promise<SyncAnswer | null>} */
+async function askHostNow(vol) {
 	const project = vol.project?.id ?? '';
 	if (!deps || !project) return null;
 	// the host answers one ask a moment per guest: ours keep that distance
 	const wait = (lastAsk.get(vol.peerId) ?? 0) + ASK_GAP_MS - Date.now();
 	if (wait > 0) await new Promise((r) => setTimeout(r, wait));
 	lastAsk.set(vol.peerId, Date.now());
-	asks.get(vol.peerId)?.done(null);
 	const nonce = newNonce();
 	if (!deps.send(vol.peerId, { type: 'volresolve', handle: 'sync', project, nonce })) return null;
 	return new Promise((resolve) => {
@@ -218,11 +232,11 @@ async function askHost(vol) {
 export function handleSyncAnswer(from, data) {
 	const ask = asks.get(from);
 	if (!ask) return;
-	// a refusal carries no nonce: it ends the open ask
-	if (data?.nonce == null && data?.proof == null) return ask.done(null);
-	if (data.nonce !== ask.nonce) return;
+	// only what echoes the open ask's nonce counts, a refusal (no signature) included
+	if (data?.nonce !== ask.nonce) return;
+	if (data.proof == null) return ask.done(null);
 	if (typeof data.proof !== 'string' || !data.proof || data.proof.length > 128 || data.project !== ask.project || !validSyncPub(data.pub)) ask.done(null);
-	else ask.done({ pub: data.pub, proof: data.proof, nonce: ask.nonce, project: ask.project, files: cleanSyncFiles(data.files) });
+	else ask.done({ pub: data.pub, proof: data.proof, nonce: ask.nonce, project: ask.project, files: cleanSyncFiles(data.files), partial: data.part === true });
 }
 
 
@@ -300,12 +314,18 @@ export function bindCopy(vol, folderId, copies) {
 			return false;
 		}
 		const old = await load(project.id, answer.pub);
+		// a binding whose copy folder lives is never replaced: files copied elsewhere are a plain copy
+		if (old && old.folderId !== folderId && copyFolderLives(old)) {
+			note('no binding: this host already has a living copy in another folder');
+			return false;
+		}
 		const kept = old && old.folderId === folderId ? old : null;
 		const mine = copies.filter((c) => answer.files.get(c.id) === c.hash);
 		if (!kept && !mine.length) return false;
 		/** @type {SyncRecord} */
 		const rec = kept ?? { project: project.id, name: project.name, folderId, pub: answer.pub, at: 0, auto: { day: 0, bytes: 0, files: 0 }, files: Object.create(null) };
-		for (const [id, hash] of answer.files) if (!(id in rec.files)) rec.files[id] = { h: hash, l: null, m: null };
+		// a FIRST Copy leaves the rest "not taken"; a later one leaves files the copy does not know yet to the sync
+		if (!kept) for (const [id, hash] of answer.files) if (!(id in rec.files)) rec.files[id] = { h: hash, l: null, m: null };
 		// `m`: these bytes came from the host just now and were hashed here (copySessionItems checked them)
 		for (const c of mine) rec.files[c.id] = { h: c.hash, l: c.local, m: c.hash };
 		await save(rec);
@@ -330,9 +350,9 @@ export function syncSoon(volumeId) {
 	);
 }
 
-/** the question that is up @type {{id: number, project: string, key: string, at: number} | null} */
-let asking = null;
-/** the "files are waiting" line that is up, one per project @type {Map<string, {id: number, key: string, at: number}>} */
+/** the question that is up, one per project @type {Map<string, {id: number, project: string, key: string, at: number}>} */
+const asking = new Map();
+/** the "files are waiting" line that is up, one per project @type {Map<string, {id: number, key: string, at: number, press?: () => void}>} */
 const waiting = new Map();
 let askSeq = 0;
 /** what the suites read */
@@ -459,7 +479,7 @@ async function compare(volumeId) {
 	}
 	verified.set(id, { peer: vol.peerId, pub: rec.pub });
 	if (vol.project.name !== rec.name) rec.name = vol.project.name;
-	const plan = syncPlan({ base: rec.files, host: answer.files, mine: (local) => inCopy(rec, local, view)?.hash ?? null });
+	const plan = syncPlan({ base: rec.files, host: answer.files, partial: answer.partial, mine: (local) => inCopy(rec, local, view)?.hash ?? null });
 	/** the listing's rows by id, as they are now @type {Map<string, any>} */
 	const rows = new Map(vol.items.map((i) => [i.id, i]));
 	return { vol, rec, plan, rows };
@@ -477,6 +497,7 @@ async function hostBytes(got, id, hash, max) {
 	let late = false;
 	/** @type {any} */
 	let timer;
+	const t0 = Date.now();
 	const blob = await Promise.race([
 		deps.pull(got.vol.id, row.id, max),
 		new Promise((/** @type {(v: null) => void} */ r) => {
@@ -488,7 +509,8 @@ async function hostBytes(got, id, hash, max) {
 		})
 	]);
 	clearTimeout(timer);
-	if (late) return 'late';
+	// nothing at all after a long wait (a host that does not answer) ends the run like a pull out of time
+	if (late || (!blob && Date.now() - t0 > NOTHING_MS)) return 'late';
 	const buffer = blob ? await blob.arrayBuffer() : null;
 	if (!buffer || buffer.byteLength > max) return null;
 	return (await hashBytes(buffer)) === hash ? buffer : null;
@@ -501,8 +523,9 @@ async function updateFromHost(got, a, max) {
 	const buffer = await hostBytes(got, a.id, a.hash, max);
 	if (buffer === 'late') return 'late';
 	// the guest may have edited (or removed) its copy while the bytes travelled: then it is a question, next time
-	const mine = inCopy(rec, a.local);
-	if (!buffer || !was || !mine || mine.hash !== was) return 'no';
+	const view = libView();
+	const mine = inCopy(rec, a.local, view);
+	if (!buffer || !was || !mine || mine.hash !== was || !hostMayWrite(rec, mine.folderId ?? null, view) || mine.share === 'mine') return 'no';
 	const next = await replaceItemBytes(a.local, buffer);
 	if (!next) return 'no';
 	// the base is the signed row; `m` is what is in the record now, hashed here
@@ -510,17 +533,21 @@ async function updateFromHost(got, a, max) {
 	return 'ok';
 }
 
-/** the name of the top folder of a listing path ('' = the project's root) @param {SessionVolume} vol @param {string | null} folderId */
-function topFolderName(vol, folderId) {
-	let name = '';
+/**
+ * May host bytes land in (or be replaced in) this folder of the copy? Only while every folder from it up to the
+ * copy root is the guest's own and was never shared, and the root is still a private root folder.
+ * @param {SyncRecord} rec @param {string | null} folderId @param {ReturnType<typeof libView>} view
+ */
+function hostMayWrite(rec, folderId, view) {
+	if (!privateCopyRoot(view.folders.get(rec.folderId))) return false;
 	let at = folderId;
 	for (let n = 0; at && n < 64; n++) {
-		const f = vol.folders.find((x) => x.id === at);
-		if (!f) break;
-		name = String(f.name ?? '');
-		at = f.parentId;
+		if (at === rec.folderId) return true;
+		const f = view.folders.get(at);
+		if (!f || !neverShared(f)) return false;
+		at = f.parentId ?? null;
 	}
-	return name;
+	return false;
 }
 
 /** @param {Compared} got @param {{id: string, hash: string}} a @param {number} max @returns {Promise<'ok' | 'no' | 'late'>} */
@@ -528,19 +555,15 @@ async function addFromHost(got, a, max) {
 	const { vol, rec } = got;
 	const row = got.rows.get('sv:' + a.id);
 	if (!row) return 'no';
-	// "Backups" inside the copy holds the guest's own kept versions: a host folder of that name is not taken
-	if (topFolderName(vol, row.folderId).trim().toLowerCase() === SYNC_BACKUP_FOLDER.toLowerCase()) {
-		rec.files[a.id] = { h: a.hash, l: null, m: null };
-		return 'no';
-	}
 	const buffer = await hostBytes(got, a.id, a.hash, max);
 	if (buffer === 'late') return 'late';
 	if (!buffer || !privateCopyRoot(folderMap().get(rec.folderId))) return 'no';
+	// (a host folder that reads as "Backups" lands under another name: sessionVolumes.libraryFolderFor)
 	const folder = /** @type {SyncDeps} */ (deps).folderFor(vol, row.folderId, rec.folderId);
-	if (folder == null) return 'no';
+	if (folder == null || !hostMayWrite(rec, folder, libView())) return 'no';
 	const sharedBy = sharerStamp(vol.peerId, vol.host);
 	/** @type {any} */
-	const item = await addItemFromBytes(buffer, row.name, folder, { imported: true, allowDuplicate: true, ...(sharedBy ? { sharedBy } : {}) });
+	const item = await addItemFromBytes(buffer, syncFileName(row.name), folder, { imported: true, allowDuplicate: true, ...(sharedBy ? { sharedBy } : {}) });
 	if (!item) return 'no';
 	rec.files[a.id] = { h: a.hash, l: item.id, m: item.hash };
 	return 'ok';
@@ -560,21 +583,14 @@ function offerWaiting(vol, rec, list, bytes) {
 	waiting.set(rec.project, mine);
 	stats.waited++;
 	const offered = list.map((a) => ({ id: a.id, hash: a.hash, size: a.size }));
-	showToast(
-		syncWaitingText(list.length, bytes, rec.name),
-		[
-			{
-				label: SYNC_DOWNLOAD_LABEL,
-				action: () => {
-					// a button of an older line does nothing
-					if (waiting.get(rec.project) !== mine) return;
-					waiting.delete(rec.project);
-					quiet(fetchWaiting(vol.id, offered));
-				}
-			}
-		],
-		{ keep: true, sub: syncHostLine(vol.host) }
-	);
+	const press = () => {
+		// a button of an older line does nothing
+		if (waiting.get(rec.project) !== mine) return;
+		waiting.delete(rec.project);
+		quiet(fetchWaiting(vol.id, offered));
+	};
+	Object.assign(mine, { press });
+	showToast(syncWaitingText(list.length, bytes, rec.name), [{ label: SYNC_DOWNLOAD_LABEL, action: press }], { keep: true, sub: syncHostLine(vol.host) });
 }
 
 /** The person pressed Download: exactly the files that were offered (same id, same signed hash), if they are
@@ -633,15 +649,16 @@ async function backupCopy(rec, item) {
  */
 function ask(vol, rec, list) {
 	const key = syncAskKey(list);
-	if (asking && asking.project === rec.project && Date.now() - asking.at < REASK_MS) return;
+	const up = asking.get(rec.project);
+	if (up && Date.now() - up.at < REASK_MS) return;
 	const mine = { id: ++askSeq, project: rec.project, key, at: Date.now() };
-	asking = mine;
+	asking.set(rec.project, mine);
 	stats.asked++;
 	const nameOf = (/** @type {{local: string}} */ a) => String(/** @type {any} */ (itemById(a.local))?.name ?? 'a file');
 	const answer = (/** @type {boolean} */ take) => {
 		// a button of an older question (left in the notification history) does nothing
-		if (asking !== mine) return;
-		asking = null;
+		if (asking.get(rec.project) !== mine) return;
+		asking.delete(rec.project);
 		quiet(settle(vol.id, list, take));
 	};
 	showToast(
@@ -719,7 +736,7 @@ export async function projectSyncDebug(projectId) {
 	const pub = projectId ? (verified.get(projectId)?.pub ?? pubs[0]) : null;
 	return {
 		stats: { ...stats },
-		asking: asking ? { ...asking } : null,
+		asking: [...asking.values()].map((a) => ({ ...a })),
 		waiting: [...waiting.keys()],
 		verified: [...verified].map(([id, v]) => [id, v.peer]),
 		bindings: pubs.length,
@@ -730,9 +747,16 @@ export async function projectSyncDebug(projectId) {
 /** debug: answer the question that is up, as its buttons would @param {string} volumeId @param {boolean} take */
 export async function answerSyncQuestion(volumeId, take) {
 	const got = await queued(() => compare(volumeId));
-	if (!got || !asking || asking.project !== got.rec.project) return -1;
-	asking = null;
+	if (!got || !asking.delete(got.rec.project)) return -1;
 	return settle(volumeId, got.plan.ask, take);
+}
+
+/** debug: press Download on a project's waiting line, as its button would (the line may have left the screen
+ * for the notification history) @param {string} projectId */
+export function answerSyncWaiting(projectId) {
+	const up = waiting.get(projectId);
+	up?.press?.();
+	return !!up;
 }
 
 /** debug: mark today's allowance of the binding checked this visit as used up, or hand it back (the suites'

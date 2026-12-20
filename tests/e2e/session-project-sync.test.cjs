@@ -68,6 +68,15 @@ const add = (p, name, text, folderId) =>
 	p.page.evaluate(([n, t, f]) => window.__tp.test.v1.explorer.addItemFromBytes(new TextEncoder().encode(t).buffer, n, f, { allowDuplicate: true }).then((r) => r.id), [name, text, folderId]);
 const stats = async (p, project) => sv(p, 'projectSyncDebug', project);
 const pressToast = (p, label) => p.page.locator('.tp-toast button', { hasText: label }).first().click();
+// A lasting line leaves the screen for the notification history after 15 s. On a loaded machine the press can
+// come later than that: then the question is answered through the debug hook, which runs what the button runs.
+const answerQuestion = async (p, take) => {
+	const onScreen = await p.page.locator('.tp-toast button', { hasText: take ? 'Take ' : 'Keep mine' }).first().click({ timeout: 6000 }).then(() => true, () => false);
+	if (onScreen) return;
+	const vol = (await vols(p)).find((x) => !x.away && x.project);
+	const n = await sv(p, 'answerSyncQuestion', vol.id, take);
+	h.check(n >= 0, `(${take ? 'Take' : 'Keep mine'} answered after the question left the screen)`);
+};
 const questions = (p) => p.page.locator('.tp-toast', { hasText: 'Yours are kept in "Backups"' }).count();
 const leave = (p) =>
 	p.page.evaluate(() => {
@@ -155,7 +164,7 @@ h.run(async () => {
 	h.check(/"b\.txt" was changed by you and by /.test(words) && /"c\.txt" was deleted by /.test(words), `…naming b (changed by both) and c (deleted by H): ${words.replace(/\s+/g, ' ').slice(0, 200)}`);
 	L = await lib(G);
 	h.check(L['Castle/b.txt'] === 'b-mine' && L['Castle/c.txt'] === 'c-mine' && !('Castle/d.txt' in L), '…until answered b and c are untouched, and d (never taken) is not fetched');
-	await pressToast(G, 'Take ');
+	await answerQuestion(G, true);
 	await h.eventually(() => lib(G), (x) => x['Castle/b.txt'] === 'b-host' && x['Castle/Backups/b.txt'] === 'b-mine' && x['Castle/Backups/c.txt'] === 'c-mine' && !('Castle/c.txt' in x), "Take: b is H's; G's b and c are in Backups", 30000);
 	st = await stats(G, PID);
 	h.check(st.stats.taken === 2 && st.stats.asked === 1, `…one question, two files taken (${JSON.stringify(st.stats)})`);
@@ -167,7 +176,7 @@ h.run(async () => {
 	await write(G, 'Castle/b.txt', 'b-mine2');
 	await write(H, 'Castle/b.txt', 'b-host2');
 	await h.eventually(() => questions(G), (n) => n === 1, 'both change b again: asked', 30000);
-	await pressToast(G, 'Keep mine');
+	await answerQuestion(G, false);
 	await h.eventually(() => stats(G, PID), (s) => s.stats.kept === 1, 'Keep mine', 15000);
 	await write(H, 'Castle/a.txt', 'a4');
 	await h.eventually(() => lib(G), (x) => x['Castle/a.txt'] === 'a4', '…a still follows', 30000);
@@ -175,7 +184,7 @@ h.run(async () => {
 	h.check(L['Castle/b.txt'] === 'b-mine2' && (await questions(G)) === 0 && (await stats(G, PID)).stats.asked === 2, "…G's b is left alone and the same change is not asked again");
 	await write(H, 'Castle/b.txt', 'b-host3');
 	await h.eventually(() => stats(G, PID), (s) => s.stats.asked === 3, 'H changes b once more: asked again', 30000);
-	await pressToast(G, 'Keep mine');
+	await answerQuestion(G, false);
 	await h.eventually(() => stats(G, PID), (s) => s.stats.kept === 2, '…kept again', 15000);
 
 	// ---- 6. a file G deleted stays deleted ------------------------------------------------------------------
@@ -209,7 +218,7 @@ h.run(async () => {
 	await h.eventually(() => stats(G, PID), (s) => s.stats.asked === askedBefore + 1, 'H then changes e: G is ASKED', 30000);
 	L = await lib(G);
 	h.check(L['Castle/e.txt'] === 'e-same' && (await stats(G, PID)).stats.updated === updatedBefore, "…and G's own e is not replaced on its own");
-	await pressToast(G, 'Take ');
+	await answerQuestion(G, true);
 	await h.eventually(() => lib(G), (x) => x['Castle/e.txt'] === 'e-next' && x['Castle/Backups/e.txt'] === 'e-same', "Take: e is H's and G's e is in Backups", 30000);
 
 	// ---- 9. over the day's allowance nothing is fetched unasked ---------------------------------------------
@@ -218,7 +227,9 @@ h.run(async () => {
 	await h.eventually(() => stats(G, PID), (s) => s.stats.waited === 1, 'H adds g: G is told a file is waiting', 30000);
 	h.check(await h.toastShown(G.page, /"Castle": 1 more file from the host is waiting/), '…in one line with a Download button');
 	h.check(!('Castle/g.txt' in (await lib(G))), '…and g is not fetched on its own');
-	await pressToast(G, 'Download');
+	// the line leaves the screen for the notification history after a while: on a loaded machine press it there
+	const onScreen = await G.page.locator('.tp-toast button', { hasText: 'Download' }).first().click({ timeout: 6000 }).then(() => true, () => false);
+	if (!onScreen) h.check((await sv(G, 'answerSyncWaiting', PID)) === true, '(Download pressed after the line left the screen)');
 	await h.eventually(() => lib(G), (x) => x['Castle/g.txt'] === 'g1', 'Download: g arrives', 30000);
 
 	// ---- 10. the same project id from another host ----------------------------------------------------------
@@ -227,14 +238,16 @@ h.run(async () => {
 	await leave(G);
 	await leave(X);
 	await h.eventually(() => vols(G), (x) => x.length === 0 || x.every((y) => y.away), 'G and X leave', 15000);
-	await X.page.evaluate(async (pid) => {
+	const xRoot = await X.page.evaluate(async (pid) => {
 		const s = window.__tp.test.v1;
 		const root = s.explorer.createFolder('Castle', null, { project: pid });
 		const enc = new TextEncoder();
 		await s.explorer.addItemFromBytes(enc.encode('not from H').buffer, 'e.txt', root.id, { allowDuplicate: true });
 		await s.explorer.addItemFromBytes(enc.encode('new from X').buffer, 'x.txt', root.id, { allowDuplicate: true });
 		s.sessionVolumes.setSessionProjectRecord({ id: pid, name: 'Castle' });
+		return root.id;
 	}, PID);
+	const hPub = (await stats(G, PID)).record.pub;
 	const before = await lib(G);
 	const unverifiedBefore = (await stats(G, PID)).stats.unverified;
 	await h.connect(G, X);
@@ -245,6 +258,26 @@ h.run(async () => {
 	const after = await lib(G);
 	h.check(JSON.stringify(after) === JSON.stringify(before), "…and G's copy does not move (no update, no new file)");
 	h.check((await questions(G)) === 0, '…and nothing is asked');
+	// X answers under H's PUBLIC key (every guest of H can know it): the signature is still X's, so nothing moves
+	await X.page.evaluate((pub) => {
+		let x;
+		window.__tp.test.v1.peers.subscribe((v) => (x = v))();
+		for (const conn of Object.values(x.connections ?? {})) {
+			const send = conn.send.bind(conn);
+			conn.send = (m, ...rest) => send(m && m.type === 'volhash' && m.handle === 'sync' && m.pub ? { ...m, pub } : m, ...rest);
+		}
+	}, hPub);
+	const unverifiedMid = (await stats(G, PID)).stats.unverified;
+	await add(X, 'y.txt', 'forged', xRoot);
+	await h.eventually(() => vols(G), (x) => x.some((y) => !y.away && y.items.some((i) => i.name === 'y.txt')), "X lists a new file and answers under H's public key", 30000);
+	await h.eventually(() => stats(G, PID), (s) => s.stats.unverified > unverifiedMid, '…the signature does not check out', 20000);
+	await h.sleep(1500);
+	h.check(JSON.stringify(await lib(G)) === JSON.stringify(before), "…and G's copy does not move");
+	await X.page.evaluate(() => {
+		let x;
+		window.__tp.test.v1.peers.subscribe((v) => (x = v))();
+		for (const conn of Object.values(x.connections ?? {})) delete conn.send;
+	});
 	// a Copy from X: its own folder, its own binding; H's copy and binding are untouched
 	const xv = (await vols(G)).find((y) => !y.away && y.project?.id === PID);
 	const xCopied = await sv(G, 'copySessionItems', xv.id, xv.items.filter((i) => i.name === 'x.txt').map((i) => i.id));

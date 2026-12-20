@@ -185,6 +185,7 @@ export function licenseVerdict(asset, kit) {
 
 /** The credit lines a kit owes, made from its assets' licence fields. @param {any[]} assets @param {string} kit */
 export function creditLines(assets, kit) {
+	/** @type {string[]} */
 	const out = [];
 	for (const a of assets ?? []) {
 		if (licenseVerdict(a?.license, kit) !== 'credit') continue;
@@ -1003,6 +1004,7 @@ function excerptOf(hit, severity) {
 
 /** @param {string} text @param {string} where @returns {{rule: string, severity: 'block' | 'warn', where: string, excerpt: string}[]} */
 export function scanText(text, where) {
+	/** @type {{rule: string, severity: 'block' | 'warn', where: string, excerpt: string}[]} */
 	const out = [];
 	if (typeof text !== 'string' || !text) return out;
 	for (const r of SCAN_RULES) {

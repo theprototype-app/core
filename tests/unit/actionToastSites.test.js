@@ -104,6 +104,7 @@ const SITES = {
 	'src/lib/sessionFormat.js': { person: 1 },
 	'src/lib/sessionHandshake.js': { person: 1, 'scene-share': 1 },
 	'src/lib/sessionProject.js': { person: 2 }, // session projects P1: Make project / Not now, and Copy into project / Not now (sharing choices: never an agent's)
+	'src/lib/sessionProjectSync.js': { person: 1 }, // session projects P2: Take host's version / Keep mine (the person's own files: never an agent's)
 	'src/lib/settings/settingsImportNotice.js': { person: 1 }, // settings-export-import: Undo import (settings tier: never an agent's)
 	'src/lib/shortcuts.js': { person: 1 },
 	'src/lib/staleModules.js': { person: 1 },

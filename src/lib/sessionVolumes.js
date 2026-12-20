@@ -31,15 +31,17 @@ import { sessionHost } from './connectionState';
 import { rolesInfo, knownRoleOf } from './cloudHooks';
 import { shareScope, setShareScope } from './shareScope';
 import { sessionVolumes, sessionVolumeById, isSessionVolumeId } from './sessionVolumeState';
-import { explorerItems, explorerFolders, addItemFromBytes, createFolder, itemByHash, itemsByHash } from './explorer';
+import { explorerItems, explorerFolders, addItemFromBytes, createFolder, itemByHash, itemsByHash, hashBytes } from './explorer';
 import { sharerStamp } from './sharerStamp.js';
 import { projectManifest, isScenePrivateHere } from './projectManifest';
 import { sceneAssets } from './sceneAssets';
 import { currentLevel, levelItems } from './levels';
 import { amPrivate, peerScenes, sameRoomOrUnknown } from './peerScenes';
 import { sceneFilesRoomOnly, sceneFilesScope } from './sceneFilesScope';
-import { activeSessionProject, activeProjectId } from './sessionProjectState';
-import { cleanVolumeProject, awayLabel, projectRoot, projectName, inProjectFolder, projectVolumeName, freeRootName, neverShared, returnsAs } from './sessionProjectCore.js';
+import { activeSessionProject, activeProjectId, sessionProjectRecord } from './sessionProjectState';
+import { cleanVolumeProject, awayLabel, projectRoot, projectName, inProjectFolder, projectVolumeName, freeRootName, neverShared, returnsAs, validSyncNonce } from './sessionProjectCore.js';
+import { initProjectSync, handleSyncAnswer, syncSoon, bindCopy, boundCopyFolder } from './sessionProjectSync';
+export { projectSyncDebug, answerSyncQuestion, syncNow } from './sessionProjectSync';
 import { sceneHashesNow, sessionGuestJoined } from './sessionProject';
 // session projects P1: the runtime rides this lazy chunk (Connect's Work in and the suites reach it here)
 export { makeSessionProject, useRememberedProject, workInLibrary, sessionProjectDebug, deactivateSessionProject } from './sessionProject';
@@ -436,9 +438,45 @@ export async function answerAssetAsk(from, data) {
 	});
 }
 
+/** when each guest's last sync ask was answered (one a second is plenty) @type {Map<string, number>} */
+const syncAnswered = new Map();
+
+/**
+ * Session projects P2: a guest's copy of THIS project asks what the project holds now (file id -> hash) and for
+ * the same-host proof for its nonce. Answered only for the project we work in, only with rows this guest was sent
+ * and would be sent now (the listing's own boundary). The proof is sha256 over this device's project secret, the
+ * project id and the guest's nonce: the secret never travels.
+ * @param {string} from @param {any} data
+ */
+async function answerSync(from, data) {
+	const sent = hostOf(from) ? sentTo.get(from) : null;
+	const act = projectOnly() ? activeProjectNow() : null;
+	const rec = get(sessionProjectRecord);
+	const key = act && rec?.id === act.id ? rec.key : '';
+	const last = syncAnswered.get(from) ?? 0;
+	if (!sent || !act || !key || data?.project !== act.id || !validSyncNonce(data?.nonce) || Date.now() - last < 1000) {
+		sendTo(from, { type: 'volhash', handle: 'sync' });
+		return;
+	}
+	if (syncAnswered.size > 256) syncAnswered.clear();
+	syncAnswered.set(from, Date.now());
+	const proof = await hashBytes(new TextEncoder().encode(key + ' ' + act.id + ' ' + data.nonce).buffer);
+	// read AFTER the await: what this guest may see right now
+	const now = sentTo.get(from);
+	const live = projectionFor(from);
+	if (!now || !projectOnly() || activeProjectNow()?.id !== act.id) {
+		sendTo(from, { type: 'volhash', handle: 'sync' });
+		return;
+	}
+	const files = now.proj.items.filter((/** @type {any} */ r) => live.items.some((/** @type {any} */ l) => l.id === r.id && l.hash === r.hash)).map((/** @type {any} */ r) => [r.id, r.hash]);
+	sendTo(from, { type: 'volhash', handle: 'sync', project: act.id, proof, files });
+	note('out sync to ' + from + ' ' + files.length + ' files');
+}
+
 /** The guest opens or copies a listed file: tell it which file that is. @param {string} from @param {any} data */
 function answerVolumeResolve(from, data) {
 	const handle = String(data?.handle ?? '');
+	if (handle === 'sync') return void answerSync(from, data);
 	const sent = hostOf(from) ? sentTo.get(from) : null;
 	const hash = sent ? [...sent.handles].find(([, h]) => h === handle)?.[0] : null;
 	const shown = !!hash && projectionHas(/** @type {any} */ (sent).proj, hash) && projectionHas(projectionFor(from), hash);
@@ -545,6 +583,8 @@ function applyVolumeIndex(from, data) {
 	};
 	sessionVolumes.update((list) => (prior ? list.map((v) => (v.id === id ? vol : v)) : [...list, vol]));
 	note('in volidx from ' + from + ' ' + vol.items.length + ' rows, scope ' + vol.scope);
+	// session projects P2: our copy of this project (if we made one) is compared with what the host holds now
+	if (project) syncSoon(id);
 }
 
 /** what one volume's thumbnails may hold */
@@ -735,6 +775,15 @@ export async function copySessionItems(volumeId, itemIds, into = null) {
 	const rows = vol.items.filter((i) => itemIds.includes(i.id));
 	if (!rows.length) return 0;
 	if (!(await confirmPull(totalBytes(rows), vol))) return 0;
+	// session projects P2: a copy of a project lands in the folder our earlier copy of it made (same host only),
+	// and what lands there is followed from now on
+	const follows = into == null && !!vol.project;
+	if (follows) {
+		const bound = await boundCopyFolder(vol);
+		if (bound) copyFolders.set(/** @type {any} */ (vol.project).id, bound);
+	}
+	/** @type {{id: string, hash: string, local: string}[]} */
+	const bind = [];
 	let copied = 0;
 	let missing = 0;
 	let stopped = 0;
@@ -747,9 +796,18 @@ export async function copySessionItems(volumeId, itemIds, into = null) {
 		}
 		// the bytes are the host's: the copy keeps who they came from (shareDownload.js)
 		const sharedBy = sharerStamp(vol.peerId, vol.host);
-		await addItemFromBytes(await blob.arrayBuffer(), row.name, libraryFolderFor(vol, row.folderId, into), { imported: true, ...(sharedBy ? { sharedBy } : {}) });
+		const folder = libraryFolderFor(vol, row.folderId, into);
+		const hash = knownHashes.get(vol.peerId + ' ' + row.hash) ?? '';
+		// a followed copy is its own record in the copy folder (a same-bytes Library file elsewhere is never the
+		// one that gets updated); bytes already in that folder are not doubled
+		const there = follows && hash ? get(explorerItems).find((i) => i.hash === hash && (i.folderId ?? null) === folder) : null;
+		/** @type {any} */
+		const item = there ?? (await addItemFromBytes(await blob.arrayBuffer(), row.name, folder, { imported: true, ...(follows ? { allowDuplicate: true } : {}), ...(sharedBy ? { sharedBy } : {}) }));
+		if (follows && item?.id && item.hash === hash) bind.push({ id: row.id.slice(3), hash, local: item.id });
 		copied++;
 	}
+	const copyFolder = follows ? copyFolders.get(/** @type {any} */ (vol.project).id) : null;
+	if (copyFolder && bind.length) await bindCopy(vol, copyFolder, bind);
 	if (copied)
 		showToast(copied + ' file' + (copied === 1 ? '' : 's') + ' copied into your Library from ' + vol.host + (missing ? ' (' + missing + ' could not be fetched)' : ''));
 	else if (stopped === missing && missing) showToast('Stopped by the host: ' + vol.host + ' no longer shares ' + (missing === 1 ? 'that file' : 'those files'));
@@ -837,6 +895,7 @@ export function handleVolumeMessage(from, data) {
 			else holdForHost(from, data);
 		} else if (data.type === 'volget') answerVolumeGet(from, data);
 		else if (data.type === 'volresolve') answerVolumeResolve(from, data);
+		else if (data.type === 'volhash' && data.handle === 'sync') handleSyncAnswer(from, data);
 		else if (data.type === 'volhash') {
 			const key = from + ' ' + String(data.handle);
 			if (data.hash) knownHashes.set(key, String(data.hash));
@@ -856,6 +915,15 @@ export function handleVolumeMessage(from, data) {
 		console.warn('session volume', e);
 	}
 }
+
+initProjectSync({
+	send: sendTo,
+	volume: sessionVolumeById,
+	pull: (volumeId, itemId) => sessionVolumeBlob(volumeId, itemId, { confirmed: true }),
+	confirm: confirmPull,
+	folderFor: libraryFolderFor,
+	note
+});
 
 /** what the e2e reads (the debug hook row exposes the module): this page's pull count and log */
 export function volumeDebug() {

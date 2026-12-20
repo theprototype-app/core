@@ -1,23 +1,23 @@
 // @ts-nocheck
 // NODE-01 (Game family): what an action node does on a fresh trigger stamp lives in its definition
-// (`act`), not in flowRuntime. The gate (seen, consumed, stale) stays in updateGameNodes. These rows pin
+// (`fire`), not in flowRuntime. The gate (seen, consumed, stale) stays in updateGameNodes. These rows pin
 // the moved bodies, the set of types the game loop takes, and keep the runtime free of their type compares.
 import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import game from '../../src/lib/nodes/families/game.js';
-import { nodeActOf, nodeTickOf, coreNodeTypes, coreRegistryErrors } from '../../src/lib/nodes/index.js';
+import { nodeFireOf, nodeTickOf, coreNodeTypes, coreRegistryErrors } from '../../src/lib/nodes/index.js';
 import { registryErrors } from '../../src/lib/nodes/registry.js';
 import { GAME_FEEL_ACTIONS } from '../../src/lib/gameFeelActions.js';
 
 const def = (/** @type {string} */ type) => /** @type {any} */ (game.nodes.find((n) => n.type === type));
-const run = (type, node, x, rt) => def(type).act.run(node, { data: {}, stamp: 0, time: 0, ctx: {}, ...x }, rt);
+const run = (type, node, x, rt) => def(type).fire.run(node, { data: {}, stamp: 0, time: 0, ctx: {}, ...x }, rt);
 
 /** the core types the game loop took before the move (its old filter, minus playseq and the kit's) */
 const SEEN = ['setgamestate', 'setcamera', 'setvariable', 'setlook', 'setlookpreset', 'setform', 'travel', 'storevalue', 'sendtopage', 'setvariant', ...GAME_FEEL_ACTIONS, 'camerashake', 'screenflash', 'hitpause', 'vibrate'];
 
 describe('Game family: an action fires through its definition', () => {
 	it('the seen-gate types are exactly the old loop filter, and the registry is whole', () => {
-		const seen = coreNodeTypes().filter((t) => nodeActOf(t)?.gate === 'seen');
+		const seen = coreNodeTypes().filter((t) => nodeFireOf(t)?.gate === 'seen');
 		expect([...seen].sort()).toEqual([...SEEN].sort());
 		expect(coreRegistryErrors()).toEqual([]);
 	});
@@ -26,16 +26,16 @@ describe('Game family: an action fires through its definition', () => {
 		const src = readFileSync(new URL('../../src/lib/flowRuntime.js', import.meta.url), 'utf8');
 		const from = src.indexOf('function updateGameNodes(');
 		const loop = src.slice(from, src.indexOf('1a. 30b', from));
-		expect(loop).toMatch(/nodeActOf\(type\)/);
+		expect(loop).toMatch(/nodeFireOf\(type\)/);
 		for (const t of SEEN) expect(loop.includes(`'${t}'`), t).toBe(false);
 		expect(src).not.toMatch(/GAME_FEEL_FX|GAME_FEEL_ACTIONS/);
 	});
 
-	it('the registry refuses an act without run or with an unknown gate', () => {
+	it('the registry refuses a fire without run or with an unknown gate', () => {
 		const fam = (/** @type {any} */ extra) => [{ group: 'T', nodes: [{ type: 'tx', label: 'Tx', defaults: {}, sockets: { out: 'effect' }, card: 'AnimationNode', ...extra }] }];
-		expect(registryErrors(fam({ act: { gate: 'seen' } })).join()).toMatch(/act needs/);
-		expect(registryErrors(fam({ act: { gate: 'later', run() {} } })).join()).toMatch(/act needs/);
-		expect(registryErrors(fam({ act: { gate: 'historic', run() {} } }))).toEqual([]);
+		expect(registryErrors(fam({ fire: { gate: 'seen' } })).join()).toMatch(/fire needs/);
+		expect(registryErrors(fam({ fire: { gate: 'later', run() {} } })).join()).toMatch(/fire needs/);
+		expect(registryErrors(fam({ fire: { gate: 'historic', run() {} } }))).toEqual([]);
 	});
 
 	it('setvariable: a name is needed, text keeps words only when value is wired, the request id carries the stamp', () => {

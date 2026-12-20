@@ -11,4 +11,4 @@ Node families for the flow runtime. Flow and game rules load from `.claude/rules
 - **The held re-stamp of a keypress skips `edge: up` nodes.** `up` is the falling edge that hold-to-show needs. (`families/triggers.js`)
 
 ## Runtime slots
-- **An action's gate stays in the runtime loop; `act.run` is only what the node does.** The seen / consumed / stale checks and the node order decide when every peer fires, so a family move keeps them in `updateGameNodes` or `fireHistoricActs` and never in the definition. (`flowRuntime.js`: `fireAct`)
+- **An action's gate stays in the runtime loop; `fire.run` is only what the node does.** The seen / consumed / stale checks and the node order decide when every peer fires, so a family move keeps them in `updateGameNodes` or `fireHistoric` and never in the definition. (`flowRuntime.js`: `fireNode`)

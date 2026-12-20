@@ -35,7 +35,7 @@ const EFFECTS = process.argv.includes('--effects');
 // --music: each chain also drives a Note Trigger (from its click) and a Device Param (from its Map Range) on its
 // box, so the Music family's effect apply (NODE-01: the definition's `tick`) is in the measured tick too
 const MUSIC = process.argv.includes('--music');
-// --game: each chain also drives the Game and HUD families' fires (NODE-01: the definitions' `act` and `hudState`):
+// --game: each chain also drives the Game and HUD families' fires (NODE-01: the definitions' `fire` and `hudState`):
 // Set Variable, Set Game State, HUD Set, HUD Rows, HUD Screen and Show / Hide Element from its click, HUD Text from its
 // Counter and HUD Bar from its Map Range (published at the HUD's 10 Hz)
 const GAME = process.argv.includes('--game');

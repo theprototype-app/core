@@ -27,7 +27,7 @@ export default {
 			card: 'HudNode',
 			// NODE-01: LOCAL on every peer (showHudScreen writes the per-peer override, so one player can be on the
 			// menu while another plays); each peer gets the same replicated pulse and decides the same
-			act: {
+			fire: {
 				gate: 'historic',
 				run: (node, { data }, rt) => {
 					// 21-E2.2: the SAME resolution the node card uses. Inline it was the graph id, which in an
@@ -124,7 +124,7 @@ export default {
 			card: 'HudNode',
 			// NODE-01: the trigger half (a wired `visible` input follows the value in the runtime loop instead).
 			// Reads the node's OWN data: the runtime does not resolve inputs on this path.
-			act: {
+			fire: {
 				gate: 'historic',
 				run: (node, { data }, rt) => {
 					const element = String(node.data?.element ?? '').trim();
@@ -203,7 +203,7 @@ export default {
 			card: 'HudNode',
 			// NODE-01: 21-E7.1, set / append / clear a list's rows on the stamp edge (an `append` per frame would
 			// add the same row sixty times a second); the row is the wired value, else the node's own `text`
-			act: {
+			fire: {
 				gate: 'historic',
 				run: (node, { data, stamp }, rt) => {
 					const element = String(data.element ?? '').trim();
@@ -308,7 +308,7 @@ export default {
 			sockets: { out: 'effect', in: { trigger: 'event', value: 'number', options: 'number' } },
 			card: 'HudNode',
 			// NODE-01: 21-D4, a graph MOVING a control (a Reset button, a difficulty the host sets), on the stamp edge
-			act: {
+			fire: {
 				gate: 'historic',
 				run: (node, { data, stamp }, rt) => {
 					const element = String(data.element ?? '').trim();

@@ -16,8 +16,8 @@ import { GAME_VALUE_FORMATS, formatGameValue, asNumber } from '../../gameValueFo
 
 /** 102b-hud (row 19): shake / flash / hit pause: LOCAL presentation inside the `seen` gate. `who: me`
  * (the default) acts only where the pulse was MADE (this peer's press, its hit); `everyone` acts on every
- * peer from the replicated stamp. @type {import('../registry.js').NodeAct} */
-const GAME_FEEL_FX_ACT = {
+ * peer from the replicated stamp. @type {import('../registry.js').NodeFire} */
+const GAME_FEEL_FX_FIRE = {
 	gate: 'seen',
 	run: (node, { data, stamp }, rt) => {
 		if (data.who === 'everyone' || rt.localStamps.has(stamp)) rt.runGameFeelFx(node.type, data);
@@ -25,8 +25,8 @@ const GAME_FEEL_FX_ACT = {
 };
 /** 30b (core-games): a banner, a sound, a burst or a buzz: LOCAL on every peer from the replicated
  * stamp, inside the `seen` gate like storevalue (a fresh node adopting an old stamp must not announce on
- * connect). @type {import('../registry.js').NodeAct} */
-const GAME_FEEL_ACT = { gate: 'seen', run: (node, { data }, rt) => rt.runGameFeelAction(node.type, data, node) };
+ * connect). @type {import('../registry.js').NodeFire} */
+const GAME_FEEL_FIRE = { gate: 'seen', run: (node, { data }, rt) => rt.runGameFeelAction(node.type, data, node) };
 
 /** 102b-hud: the Game Value node's sources (the select's order) */
 const GAME_VALUE_READS = [
@@ -76,7 +76,7 @@ export default {
 			// 21-D6: the game shell. AnimationNode renders them from their catalog params;
 			// setcamera/gamestart/setlook get their own card for the camera picker.
 			card: 'AnimationNode',
-			act: {
+			fire: {
 				gate: 'seen',
 				run: (node, { data, stamp }, rt) => {
 					// EVERY peer runs this from the same replicated stamp, so the write is
@@ -129,7 +129,7 @@ export default {
 			type: 'setcamera', label: 'Set Active Camera', defaults: { camera: '' },
 			sockets: { out: 'effect', in: { trigger: 'event', camera: 'object' } },
 			card: 'GameCameraNode',
-			act: {
+			fire: {
 				gate: 'seen',
 				run: (node, { data }, rt) => {
 					const uuid = typeof data.camera === 'string' ? data.camera : '';
@@ -211,7 +211,7 @@ export default {
 			inputs: ['trigger', 'object'],
 			sockets: { out: 'effect', in: { trigger: 'event', object: 'object' } },
 			card: 'AnimationNode', // the generic parameter card: form (a picker), seconds, ease
-			act: {
+			fire: {
 				gate: 'seen',
 				// 111 deform: "Set form" for games. The wired object, else the graph's owner, blends to one of
 				// its named forms over `seconds`. LOCAL per peer and RUNTIME only, the setlook rule: the
@@ -230,7 +230,7 @@ export default {
 			type: 'setlook', label: 'Set Look', defaults: { camera: '', on: true, activate: true },
 			sockets: { out: 'effect', in: { trigger: 'event', camera: 'object', on: 'boolean' } },
 			card: 'GameCameraNode',
-			act: {
+			fire: {
 				gate: 'seen',
 				run: (node, { data }, rt) => {
 					// which document: the wired camera's, or the scene's when nothing is wired
@@ -277,7 +277,7 @@ export default {
 			note: 'Blends to a named look in Play. Each peer blends its own view; the scene look comes back when Play ends.',
 			sockets: { out: 'effect', in: { trigger: 'event' } },
 			card: 'AnimationNode',
-			act: {
+			fire: {
 				gate: 'seen',
 				// tpenv-v1: LOCAL per peer (the setlook rule): a play layer over the authored look, gone when Play ends
 				run: (node, { data }, rt) => rt.runPlayLook(String(data.look ?? '').trim(), data.blend)
@@ -331,7 +331,7 @@ export default {
 			sockets: { out: 'effect', in: { trigger: 'event' } },
 			// 21-F4: travel gets its own card for the level picker; allplayers is spec-driven
 			card: 'TravelNode',
-			act: {
+			fire: {
 				gate: 'seen',
 				run: (node, { data }, rt) => {
 					// 21-F4: LEVEL TRAVEL: every peer loads the level ITSELF from the replicated
@@ -392,7 +392,7 @@ export default {
 			],
 			sockets: { out: 'effect', in: { trigger: 'event', value: 'any' } },
 			card: 'AnimationNode',
-			act: {
+			fire: {
 				gate: 'seen',
 				run: (node, { data, stamp }, rt) => {
 					const name = String(data.name ?? '');
@@ -451,7 +451,7 @@ export default {
 			sockets: { out: 'effect', in: { trigger: 'event', value: 'number' } },
 			// 30 P4: the device-local pair (the second registry — the catalog is the first)
 			card: 'AnimationNode',
-			act: {
+			fire: {
 				gate: 'seen',
 				// 30 P4: a LOCAL write on the stamp edge, inside the `seen` gate (a fresh node adopting an
 				// old stamp must not overwrite a best on connect). It sends NOTHING: every peer that sees
@@ -506,7 +506,7 @@ export default {
 			note: 'Tells the embedding web page. Not in the editor.',
 			sockets: { out: 'effect', in: { trigger: 'event', value: 'any' } },
 			card: 'AnimationNode',
-			act: {
+			fire: {
 				gate: 'seen',
 				// 102b-embed: tell the page around an embed (embedSettings' seam: a no-op unless the
 				// play entry installed the handler, and the handler drops a name that is not public)
@@ -524,7 +524,7 @@ export default {
 			note: 'Shows a saved variant on the wired object.',
 			sockets: { out: 'effect', in: { trigger: 'event', object: 'object', variant: 'any' } },
 			card: 'AnimationNode',
-			act: {
+			fire: {
 				gate: 'seen',
 				// 102b-embed row 16: show a saved material variant, LOCAL per peer (the setcamera rule)
 				run: (node, { data }, rt) => {
@@ -594,7 +594,7 @@ export default {
 			note: 'Shakes the Play camera on this device (never in VR). me = the player who made the pulse.',
 			sockets: { out: 'effect', in: { trigger: 'event' } },
 			card: 'AnimationNode',
-			act: GAME_FEEL_FX_ACT
+			fire: GAME_FEEL_FX_FIRE
 		},
 		{
 			type: 'screenflash',
@@ -611,7 +611,7 @@ export default {
 			note: 'A colour over the screen that fades out, on this device. Reduced motion keeps it faint.',
 			sockets: { out: 'effect', in: { trigger: 'event' } },
 			card: 'AnimationNode',
-			act: GAME_FEEL_FX_ACT
+			fire: GAME_FEEL_FX_FIRE
 		},
 		{
 			type: 'hitpause',
@@ -626,7 +626,7 @@ export default {
 			note: 'Holds this device\'s picture for a moment. The game and physics keep running.',
 			sockets: { out: 'effect', in: { trigger: 'event' } },
 			card: 'AnimationNode',
-			act: GAME_FEEL_FX_ACT
+			fire: GAME_FEEL_FX_FIRE
 		},
 		// 30b (core-games): GAME FEEL — the flow half of 30b-vr-play's module kit, so a
 		// graph-authored game (Towers, Stars Room, Jam Room) can say "Ring 2 reached",
@@ -653,7 +653,7 @@ export default {
 			sockets: { out: 'effect', in: { trigger: 'event', value: 'number', sub: 'any' } },
 			// 30b (core-games): Game Feel — spec-driven like the rest of the game shell
 			card: 'AnimationNode',
-			act: GAME_FEEL_ACT
+			fire: GAME_FEEL_FIRE
 		},
 		{
 			type: 'gamesound',
@@ -669,7 +669,7 @@ export default {
 			note: 'Built-in sounds, no files. Played on each device, at the wired object when there is one.',
 			sockets: { out: 'effect', in: { trigger: 'event', at: 'object' } },
 			card: 'AnimationNode',
-			act: GAME_FEEL_ACT
+			fire: GAME_FEEL_FIRE
 		},
 		{
 			type: 'effectburst',
@@ -686,7 +686,7 @@ export default {
 			note: 'A short particle burst, pooled. Any number of these costs nothing between pulses.',
 			sockets: { out: 'effect', in: { trigger: 'event', at: 'object' } },
 			card: 'AnimationNode',
-			act: GAME_FEEL_ACT
+			fire: GAME_FEEL_FIRE
 		},
 		{
 			type: 'hapticpulse',
@@ -700,7 +700,7 @@ export default {
 			note: 'VR controllers, on every player. Vibrate does more: gamepads, phones, one player only.',
 			sockets: { out: 'effect', in: { trigger: 'event' } },
 			card: 'AnimationNode',
-			act: GAME_FEEL_ACT
+			fire: GAME_FEEL_FIRE
 		},
 		// 103 (H6): VIBRATE — a pattern or a custom buzz on whatever this device has (VR controllers, a
 		// gamepad's motors and trigger motors, an Android phone). LOCAL like the rest of Game Feel, and
@@ -722,7 +722,7 @@ export default {
 			note: 'Gamepads, phones (Android) and VR controllers, in Interact or Play only. me = the player who made the pulse.',
 			sockets: { out: 'effect', in: { trigger: 'event', strength: 'number' } },
 			card: 'AnimationNode',
-			act: {
+			fire: {
 				gate: 'seen',
 				// 103 (H6): a buzz is aimed: `who: me` (the default) only on the player whose pulse it was
 				run: (node, { data, stamp, ctx }, rt) => {

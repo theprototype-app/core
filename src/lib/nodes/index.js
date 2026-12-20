@@ -68,8 +68,8 @@ export function nodeTickOf(type) {
 }
 
 /** NODE-01: a core action type's fire (what it does on a fresh trigger stamp); undefined = not a core action, or its fire still lives in flowRuntime @param {string} type */
-export function nodeActOf(type) {
-	return registry.defs.get(type)?.act ?? undefined;
+export function nodeFireOf(type) {
+	return registry.defs.get(type)?.fire ?? undefined;
 }
 
 /** NODE-01: what a core HUD type says on its element at the HUD publish; undefined = it says nothing there @param {string} type */

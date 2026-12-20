@@ -18,7 +18,7 @@ import { objectsGroup, isLocked, sceneRevision, globalScene, noteVisibility } fr
 import { peers, showToast, showInfoToast, dismissToastById} from '../stores/appStore';
 import { animationTypes, findNodeSpec } from './nodeCatalog';
 import { num, bool } from './nodes/coerce.js'; // NODE-13: the built-ins' value rules, one copy
-import { nodeEvalOf, nodeTickOf, nodeActOf, nodeHudStateOf, corePairTicks, coreTypesFlagged } from './nodes/index.js'; // 2.0 N1: evalNodeBody dispatches through the definitions
+import { nodeEvalOf, nodeTickOf, nodeFireOf, nodeHudStateOf, corePairTicks, coreTypesFlagged } from './nodes/index.js'; // 2.0 N1: evalNodeBody dispatches through the definitions
 // 21-E7.6: hudKinds is a leaf (it reads only moduleHudKinds, itself svelte/store-only)
 import { isIndexValuedKind } from './hudKinds';
 import { moduleEffects, moduleFrameTasks } from './moduleSDK';
@@ -1728,8 +1728,8 @@ function updateHudRuntime(time, ctx, now) {
 		return;
 	}
 
-	// NODE-01: Show / hide / toggle a screen (the `act` of hudscreen, families/hud.js). LOCAL on every peer.
-	fireHistoricActs('hudscreen', hudScreenActed, time, ctx);
+	// NODE-01: Show / hide / toggle a screen (the `fire` of hudscreen, families/hud.js). LOCAL on every peer.
+	fireHistoric('hudscreen', hudScreenActed, time, ctx);
 	for (const id of [...hudScreenActed.keys()])
 		if (!nodes.some((/** @type {any} */ n) => n.id === id)) hudScreenActed.delete(id);
 	// 102b-hud (row 14, DEVX #26): show / hide ONE element. A trigger acts on its stamp edge (the
@@ -1748,7 +1748,7 @@ function updateHudRuntime(time, ctx, now) {
 		hudScreenActed.set(node.id, stamp);
 		if (historicTrigger(stamp)) continue;
 		// NODE-01: the trigger half lives on the definition; it reads the node's own data (no input resolve here)
-		fireAct(node, node.data ?? {}, stamp, time, ctx);
+		fireNode(node, node.data ?? {}, stamp, time, ctx);
 	}
 
 	if (now - lastHudAt < 100) return; // ~10Hz
@@ -1796,7 +1796,7 @@ function updateHudRuntime(time, ctx, now) {
 
 /** 102b-hud: recent trigger stamps made on THIS peer (not received) @type {Set<number>} */
 const localStamps = new Set();
-/** 102b-hud (row 19): the game-feel presentation actions (camerashake, screenflash, hitpause: their `act`) @param {string} type @param {any} data */
+/** 102b-hud (row 19): the game-feel presentation actions (camerashake, screenflash, hitpause: their `fire`) @param {string} type @param {any} data */
 function runGameFeelFx(type, data) {
 	if (type === 'camerashake') cameraShake({ strength: num(data.strength), seconds: num(data.seconds), frequency: num(data.frequency) });
 	else if (type === 'screenflash') screenFlash({ color: String(data.color ?? ''), seconds: num(data.seconds), strength: num(data.strength) });
@@ -1887,7 +1887,7 @@ function lookThroughCamera(uuid) {
  * per-frame write would fight the player's own pointer at 60Hz - the hudscreen rule.
  * @param {number} time @param {any} ctx */
 function updateHudSetNodes(time, ctx) {
-	fireHistoricActs('hudset', hudSetActed, time, ctx);
+	fireHistoric('hudset', hudSetActed, time, ctx);
 	for (const id of [...hudSetActed.keys()])
 		if (!nodes.some((/** @type {any} */ n) => n.id === id)) hudSetActed.delete(id);
 }
@@ -1908,7 +1908,7 @@ const hudRowsActed = new Map();
  * @param {number} time @param {any} ctx
  */
 function updateHudRowsNodes(time, ctx) {
-	fireHistoricActs('hudrows', hudRowsActed, time, ctx);
+	fireHistoric('hudrows', hudRowsActed, time, ctx);
 	for (const id of [...hudRowsActed.keys()])
 		if (!nodes.some((/** @type {any} */ n) => n.id === id)) hudRowsActed.delete(id);
 }
@@ -2316,10 +2316,10 @@ function updateGameNodes(time, ctx) {
 	// 1. the ACTIONS, on a fresh trigger stamp only
 	for (const node of nodes) {
 		const type = node.type;
-		// NODE-01: a Game-family action fires through its definition (`act`, families/game.js); the gate
+		// NODE-01: a Game-family action fires through its definition (`fire`, families/game.js); the gate
 		// below (seen, consumed, stale) and the node order stay here, so every peer acts on the same edge
-		const act = nodeActOf(type);
-		if (act?.gate !== 'seen' && type !== 'playseq' && !KIT_ACTION_TYPES.has(type)) continue;
+		const fire = nodeFireOf(type);
+		if (fire?.gate !== 'seen' && type !== 'playseq' && !KIT_ACTION_TYPES.has(type)) continue;
 		seeActionNode(node, time);
 		const stamp = triggerStampFor(node.id, ctx);
 		if (stamp === null) continue;
@@ -2333,7 +2333,7 @@ function updateGameNodes(time, ctx) {
 		// and its action node together, so the first press comes after both cutoffs.
 		if (staleTrigger(node, stamp)) continue;
 		const data = resolveInputs(node, nodes, edges, time, ctx);
-		if (act?.gate === 'seen') fireAct(node, data, stamp, time, ctx);
+		if (fire?.gate === 'seen') fireNode(node, data, stamp, time, ctx);
 		else if (KIT_ACTION_TYPES.has(type)) {
 			// 34 R2: a kit action. EVERY peer that sees the stamp asks the kit with an id derived
 			// from it (node + stamp), so the authority applies one press once however many peers
@@ -5460,21 +5460,21 @@ export function poseStageDebug() {
 
 /** NODE-01: the locals applyAnimation hands a definition's `tick`, reused @type {import('./nodes/registry.js').TickLocals} */
 const tickLocals = { object: null, base: null, data: null, time: 0, ctx: null };
-/** NODE-01: the locals an action loop hands a definition's `act.run`, reused @type {import('./nodes/registry.js').ActLocals} */
-const actLocals = { data: null, stamp: 0, time: 0, ctx: null };
+/** NODE-01: the locals an action loop hands a definition's `fire.run`, reused @type {import('./nodes/registry.js').FireLocals} */
+const fireLocals = { data: null, stamp: 0, time: 0, ctx: null };
 /** NODE-01: the locals the HUD publish hands a definition's `hudState`, reused @type {import('./nodes/registry.js').HudStateLocals} */
 const hudLocals = { data: null, element: '', prev: undefined, time: 0, ctx: null };
 
-/** NODE-01: run one action node's `act` with this fire's locals @param {any} node @param {any} data @param {number} stamp @param {number} time @param {any} ctx */
-function fireAct(node, data, stamp, time, ctx) {
-	const act = nodeActOf(node.type);
-	if (!act) return;
+/** NODE-01: run one action node's `fire` with this fire's locals @param {any} node @param {any} data @param {number} stamp @param {number} time @param {any} ctx */
+function fireNode(node, data, stamp, time, ctx) {
+	const fire = nodeFireOf(node.type);
+	if (!fire) return;
 	// one locals object, refilled per call: a run reads it and never keeps it
-	actLocals.data = data;
-	actLocals.stamp = stamp;
-	actLocals.time = time;
-	actLocals.ctx = ctx;
-	act.run(node, actLocals, RT);
+	fireLocals.data = data;
+	fireLocals.stamp = stamp;
+	fireLocals.time = time;
+	fireLocals.ctx = ctx;
+	fire.run(node, fireLocals, RT);
 }
 
 /**
@@ -5485,7 +5485,7 @@ function fireAct(node, data, stamp, time, ctx) {
  * family carries no `actionSeenAt` cutoff, so the epoch is checked on its own.
  * @param {string} type @param {Map<string, number>} acted @param {number} time @param {any} ctx
  */
-function fireHistoricActs(type, acted, time, ctx) {
+function fireHistoric(type, acted, time, ctx) {
 	for (const node of nodes) {
 		if (node.type !== type) continue;
 		const stamp = triggerStampFor(node.id, ctx);
@@ -5493,7 +5493,7 @@ function fireHistoricActs(type, acted, time, ctx) {
 		if (acted.get(node.id) === stamp) continue;
 		acted.set(node.id, stamp);
 		if (historicTrigger(stamp)) continue;
-		fireAct(node, resolveInputs(node, nodes, edges, time, ctx), stamp, time, ctx);
+		fireNode(node, resolveInputs(node, nodes, edges, time, ctx), stamp, time, ctx);
 	}
 }
 /** NODE-01: the core types with a keyed runtime (sound, particle), palette order */
@@ -7128,7 +7128,7 @@ const RT = {
 	tweenStamps,
 	updateParticles,
 	updateSounds,
-	// NODE-01: what the Game family's `act` / `tick` reach
+	// NODE-01: what the Game family's `fire` / `tick` reach
 	aimedHere,
 	applyCameraRig,
 	applyFollow2d,
@@ -7152,7 +7152,7 @@ const RT = {
 	storeValue,
 	withVariants,
 	writeGameVar,
-	// NODE-01: what the HUD family's `act` / `hudState` reach
+	// NODE-01: what the HUD family's `fire` / `hudState` reach
 	hudDocKeyFor,
 	hudDocOf,
 	hudElementShown,

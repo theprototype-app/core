@@ -12,7 +12,7 @@ import { similarKey, matchesSimilar, renamePlan, randomisePlan, spreadPlan } fro
 import { linkOf } from './prefabSync';
 import { materialIdOf } from './materialSharing';
 import { carrierKindOf } from './proxyCarrier.js'; // 102-int-2
-import { heldInTree, lockHolder } from './ai/lockNote.js';
+import { heldInTree } from './ai/lockNote.js';
 
 // 102b-arrange row 2 — TIDY BIG SCENES, the write path (a lazy chunk: the Inspector's Layers and Tidy
 // sections, the object menu and the agent reach it). Layers: the table rides the scenePhysics
@@ -272,8 +272,8 @@ export function spreadParts(uuids) {
 	});
 }
 
-/** editable here and not held (dragged, edited) by another peer @param {any} o */
-const canMove = (o) => canEditObject(o) && !lockHolder(o.uuid);
+/** editable here and not held (dragged, edited) by another peer, itself or above or inside it @param {any} o */
+const canMove = (o) => canEditObject(o) && !heldInTree(o);
 
 /** the most parts one spread moves: one move message each, under the peers' rate gate */
 export const SPREAD_PARTS_MAX = 300;
@@ -281,10 +281,11 @@ export const SPREAD_PARTS_MAX = 300;
 /**
  * Spread the parts out (factor > 1, an exploded view) or pull them in (factor < 1) about their common
  * centre: each part's distance from it is multiplied by `factor` (clamped 0.1-10). Moves only, ONE undo
- * and ONE envelope, like Randomise. Returns how many parts moved.
- * @param {string[]} uuids @param {number} factor
+ * and ONE envelope, like Randomise. Returns how many parts moved. `check` (the AI's comfort rule) runs after the parts
+ * moved here and before anything is recorded or sent: a refusal puts every part back exactly and is returned.
+ * @param {string[]} uuids @param {number} factor @param {() => string | null} [check] @returns {number | {refused: string}}
  */
-export function spread(uuids, factor) {
+export function spread(uuids, factor, check) {
 	const parts = spreadParts(uuids);
 	if (parts.length < 2) {
 		showToast('Spread: select a group, or two or more objects');
@@ -315,6 +316,17 @@ export function spread(uuids, factor) {
 		items.push({ uuid: o.uuid, before, after: { pos: o.position.toArray(), rot: o.rotation.toArray(), scale: o.scale.toArray() } });
 	});
 	if (!items.length) return 0;
+	const refused = check?.() ?? null;
+	if (refused) {
+		for (const it of items) {
+			const o = objectOf(it.uuid);
+			if (!o) continue;
+			o.position.fromArray(it.before.pos);
+			o.updateMatrixWorld(true);
+		}
+		pokeScene();
+		return { refused };
+	}
 	recordTransformSet(items);
 	/** @type {any} */
 	const peer = get(peers);

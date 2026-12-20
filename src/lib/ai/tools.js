@@ -1293,14 +1293,15 @@ async function updateOne(spec) {
 		else if (object.type !== 'Group' || object.children.length < 2) errors.push('spread: works on a group with two or more parts');
 		else {
 			const tidy = await import('../tidyActions.js');
-			spreadMoved = tidy.spread([uuid], f);
-			// the comfort rule of a move: parts spread into a headset wearer's head space or body go back (exact: the centre stays)
-			const near = spreadMoved ? comfortRefusal(object) : null;
-			if (near) {
-				tidy.spread([uuid], 1 / f);
-				return { uuid, ok: false, errors: [...errors, 'spread ' + near + ' (the parts were put back)'] };
+			// the comfort rule of a move, checked before the spread is recorded or sent: parts spread into a headset wearer's
+			// head space or body go back exactly, and so does a move given in the same row (it was already applied)
+			const res = tidy.spread([uuid], f, () => comfortRefusal(object));
+			if (typeof res === 'object') {
+				if (moves) applyAiTransform(object, was);
+				return { uuid, ok: false, errors: [...errors, 'spread ' + res.refused + ' (it was put back)'] };
 			}
-			if (!spreadMoved && f !== 1) errors.push('spread: no part moved (parts held by someone else or locked are skipped; up to ' + tidy.SPREAD_PARTS_MAX + ' parts)');
+			spreadMoved = res;
+			if (!spreadMoved && f !== 1) errors.push('spread: no part moved (parts someone else is holding are skipped; up to ' + tidy.SPREAD_PARTS_MAX + ' parts)');
 		}
 	}
 	// 102b-flows: the object's tags (what an Object Selector set to pick: tag finds); [] clears them

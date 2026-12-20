@@ -228,7 +228,7 @@ export function startModuleHandles(uuid) {
 		if (!drag || e.pointerId !== drag.pointerId) return;
 		e.preventDefault();
 		e.stopImmediatePropagation();
-		if (e.type === 'pointercancel') return revert();
+		if (e.type === 'pointercancel' || !isSelected()) return revert();
 		const { dot, value, start } = drag;
 		drag = null;
 		if (value === start) return;
@@ -251,6 +251,10 @@ export function startModuleHandles(uuid) {
 		else if (!drag) rebuild();
 	});
 	const reread = setInterval(() => !drag && rebuild(), 500);
+	// a deselect ends the handles at once (a release after it must not write)
+	const unsel = selectedObjects.subscribe(() => {
+		if (!isSelected()) queueMicrotask(() => teardown === own && stopModuleHandles());
+	});
 	window.addEventListener('pointerdown', onDown, true);
 	window.addEventListener('pointermove', onMove, true);
 	window.addEventListener('pointerup', onUp, true);
@@ -264,6 +268,7 @@ export function startModuleHandles(uuid) {
 		cancelAnimationFrame(raf);
 		clearInterval(reread);
 		unsub();
+		unsel();
 		window.removeEventListener('pointerdown', onDown, true);
 		window.removeEventListener('pointermove', onMove, true);
 		window.removeEventListener('pointerup', onUp, true);

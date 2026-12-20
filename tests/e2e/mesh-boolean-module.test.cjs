@@ -100,7 +100,7 @@ const moduleFiles = () => {
 h.run(async () => {
 	h.check(fs.existsSync(path.join(DIR, 'manifest.json')), 'premise: the module folder is there (MODULES_REPO)');
 	const browser = await h.launch();
-	const A = await h.setupPage(browser, 'A');
+	const A = await h.setupPage(browser, 'A', { officialOffers: true });
 	const p = A.page;
 	/** page console lines about the boolean or the module (printed when a row is red) */
 	const logs = [];
@@ -108,14 +108,17 @@ h.run(async () => {
 	listen(p, 'A');
 	await p.locator('#restore-session-dismiss').click({ timeout: 3000 }).catch(() => {});
 
-	// ------------------------------------------------------------------ 1. worker path, nothing listed
+	// ------------------------------------------------------------------ 1. worker path, offers switched off on this device
+	// (what every other suite's page has: helpers set the stored 'never' unless options.officialOffers)
+	await p.evaluate(() => localStorage.setItem('tp:officialModulesAuto', 'never'));
 	let [a, b] = await twoBoxes(p, 0.5);
 	await startMenu(p, a, b, 'Subtract');
 	let m = await menuDone(p);
 	let after = await info(p, a);
 	h.check(m.result === true && Math.abs(after.volume - 0.5) < 1e-4 && after.open === 0, `1. Subtract: closed, volume ${after?.volume?.toFixed(4)} = 0.5`);
 	h.check((await thread(p)) === 'worker', '1. the cut ran on the mesh worker: ' + (await thread(p)));
-	h.check((await dialog(p).count()) === 0 && !(await loaded(p)), '1. nothing was asked and no module loaded (the app version does not list it)');
+	h.check((await dialog(p).count()) === 0 && !(await loaded(p)), '1. nothing was asked and no module loaded (offers are switched off on this device)');
+	await p.evaluate(() => localStorage.removeItem('tp:officialModulesAuto'));
 	await p.evaluate(() => window.__tp.test.v1.history.undo());
 	const back = await info(p, a);
 	h.check(Math.abs(back.volume - 1) < 1e-6, '1. one undo brings the box back');
@@ -164,7 +167,7 @@ h.run(async () => {
 	h.check((await dialog(p).count()) === 0, '3. nothing is asked once it is loaded');
 
 	// ------------------------------------------------------------------ 4. a connected AI, on a device without the module
-	const C = await h.setupPage(browser, 'C');
+	const C = await h.setupPage(browser, 'C', { officialOffers: true });
 	const q = C.page;
 	listen(q, 'C');
 	await q.locator('#restore-session-dismiss').click({ timeout: 3000 }).catch(() => {});
@@ -228,7 +231,7 @@ h.run(async () => {
 	await q.close();
 
 	// ------------------------------------------------------------------ 5. chip, Cancel, busy, re-check (stand-in worker)
-	const D = await h.setupPage(browser, 'D');
+	const D = await h.setupPage(browser, 'D', { officialOffers: true });
 	const d = D.page;
 	await d.locator('#restore-session-dismiss').click({ timeout: 3000 }).catch(() => {});
 	await d.evaluate(() => {

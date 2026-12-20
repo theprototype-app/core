@@ -16,6 +16,7 @@ function world(over = {}) {
 		installed: () => w.installed,
 		off: () => w.off,
 		auto: () => w.auto,
+		never: () => !!w.never,
 		confirm: async (opts) => (w.asked.push(opts), w.answer),
 		install: async (id, onStatus) => {
 			w.installs++;
@@ -95,6 +96,26 @@ describe('officialOffer', () => {
 		expect([a, b, w.asked.length, w.installs]).toEqual(['loaded', 'loaded', 1, 1]);
 	});
 
+	it('11. offers switched off on this device: nothing asked, nothing loaded; Always still loads', async () => {
+		const w = world({ never: true });
+		expect(await go(w)).toBe('none');
+		expect(w.asked.length + w.installs).toBe(0);
+		const v = world({ never: true, auto: true });
+		expect(await go(v)).toBe('loaded');
+	});
+	it("12. the stored 'never' is read, and the Ask row does not wipe it", async () => {
+		const { officialOffersOff, storeOfficialAuto, OFFICIAL_AUTO_KEY } = await import('../../src/lib/officialOffer.js');
+		const { safeStorage } = await import('../../src/lib/safeStorage');
+		expect(officialOffersOff()).toBe(false);
+		safeStorage.setItem(OFFICIAL_AUTO_KEY, 'never');
+		expect(officialOffersOff()).toBe(true);
+		storeOfficialAuto(false);
+		expect(safeStorage.getItem(OFFICIAL_AUTO_KEY)).toBe('never');
+		storeOfficialAuto(true);
+		expect(officialOffersOff()).toBe(false);
+		storeOfficialAuto(false);
+		expect(safeStorage.getItem(OFFICIAL_AUTO_KEY)).toBe(null);
+	});
 	it('9. a throwing dependency answers failed, never throws', async () => {
 		const w = world();
 		w.deps.confirm = async () => { throw new Error('x'); };

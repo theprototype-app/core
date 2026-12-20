@@ -15,6 +15,7 @@ vi.mock('../../src/lib/officialOffer.js', async (orig) => ({
 		checked: () => state.loaded && state.checked !== false,
 		off: () => state.off,
 		auto: () => false,
+		never: () => !!state.never,
 		confirm: async () => false,
 		install: async (id, onStatus) => {
 			state.installs++;
@@ -212,6 +213,12 @@ describe('99 K7: the gate (showTool.gateOfficialModule)', () => {
 		expect(await gate()).toEqual({ ok: true, module: 'Mesh booleans is not an official module. Only the person can install it, in Modules.' });
 		expect(state.installs).toBe(1);
 		state.checked = true;
+	});
+	it('offers switched off on this device: the AI is not asked and the tool runs with what is loaded', async () => {
+		state.never = true;
+		expect(await gate()).toEqual({ ok: true });
+		expect(state.installs).toBe(0);
+		state.never = false;
 	});
 	it('a copy that is not official: never asked about, never loaded; the AI reads why', async () => {
 		state.installed = true;

@@ -16,6 +16,9 @@ vi.mock('$lib/geometries.svelte', async () =>
 	(await import('./helpers/geometriesStub.js')).geometriesStub()
 );
 vi.mock('$lib/physics', () => ({ setPhysicsFor: () => {}, physicsShapeChanged: () => {} }));
+// plan 99 K7: these rows test the built-in cut: a build that lists no Mesh booleans module asks nothing first
+// (the module question has its own suite, officialModuleGate.test.js)
+vi.mock('$lib/moduleIntegrity.js', async (orig) => ({ ...(await orig()), officialEntry: () => null }));
 
 const { objectsGroup, isLocked, globalScene, TControls } =
 	await import('../../src/stores/sceneStore');

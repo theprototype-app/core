@@ -17,15 +17,31 @@ function readAuto() {
 
 /** true = "Load official modules when a tool needs them: Always" @type {import('svelte/store').Writable<boolean>} */
 export const officialModulesAuto = writable(typeof localStorage === 'undefined' ? false : readAuto());
-officialModulesAuto.subscribe((on) => {
-	if (typeof localStorage === 'undefined') return;
+/** write the row's choice; Ask removes only an Always (a stored 'never', officialOffersOff, stays) @param {boolean} on */
+export function storeOfficialAuto(on) {
 	try {
 		if (on) safeStorage.setItem(OFFICIAL_AUTO_KEY, 'always');
-		else safeStorage.removeItem(OFFICIAL_AUTO_KEY);
+		else if (safeStorage.getItem(OFFICIAL_AUTO_KEY) === 'always') safeStorage.removeItem(OFFICIAL_AUTO_KEY);
 	} catch {
 		// storage refused: the choice holds for this page
 	}
+}
+officialModulesAuto.subscribe((on) => {
+	if (typeof localStorage !== 'undefined') storeOfficialAuto(on);
 });
+
+/**
+ * Offers switched off on this device: the stored value 'never'. No row writes it (the Modules row is Ask or Always);
+ * the e2e helpers set it for every test page, so a suite about something else is never asked, by the person's path
+ * or an AI's, and the tool goes on with what is loaded. Choosing Always in Modules replaces it.
+ */
+export function officialOffersOff() {
+	try {
+		return safeStorage.getItem(OFFICIAL_AUTO_KEY) === 'never';
+	} catch {
+		return false;
+	}
+}
 
 /** ids the person answered "Not now" for on this page */
 const declined = new Set();
@@ -102,6 +118,7 @@ export const AI_MODULE_WORDS = {
  * @property {(id: string) => boolean} official the installed copy came through the official path
  * @property {(id: string) => boolean} checked the RUNNING copy's content passed the official check (userModules.officialModuleIds)
  * @property {() => boolean} auto
+ * @property {() => boolean} [never] offers are switched off on this device (officialOffersOff)
  * @property {(opts: {title: string, message: string, confirmLabel: string, cancelLabel: string}) => Promise<boolean>} confirm
  * @property {(id: string, onStatus: (kind: string, text: string, detail?: string) => void) => Promise<boolean>} install
  * @property {(text: string) => void} toast
@@ -154,7 +171,7 @@ async function offer(id, about, deps) {
 		loaded: deps.loaded(id),
 		installed: deps.installed(id),
 		off: deps.off(id),
-		declined: declined.has(id),
+		declined: declined.has(id) || (!deps.auto() && !!deps.never?.()),
 		auto: deps.auto()
 	});
 	if (step === 'ready') return 'ready';
@@ -203,6 +220,7 @@ export async function appOfferDeps() {
 		checked: (id) => get(user.officialModuleIds).includes(id),
 		off: (id) => get(sdk.disabledModules).includes(id),
 		auto: () => get(officialModulesAuto),
+		never: officialOffersOff,
 		confirm: (opts) => dialog.showConfirm(opts),
 		install: (id, onStatus) => user.installOfficial(id, { onStatus: /** @type {any} */ (onStatus) }),
 		toast: (text) => app.showToast(text)

@@ -1700,7 +1700,7 @@ export async function gateOfficialModule(id, args, by, run, o = {}) {
 	const deps = await appOfferDeps();
 	const entry = deps.entry(id);
 	const name = String(entry?.name || id);
-	const stepNow = () => aiOfferStep({ listed: !!deps.entry(id), loaded: deps.loaded(id), checked: deps.checked(id), installed: deps.installed(id), official: deps.official(id), off: deps.off(id), failed: moduleFailed.has(id) });
+	const stepNow = () => aiOfferStep({ listed: !!deps.entry(id), loaded: deps.loaded(id), checked: deps.checked(id), installed: deps.installed(id), official: deps.official(id), off: deps.off(id), failed: moduleFailed.has(id) || !!deps.never?.() });
 	const step = stepNow();
 	if (step === 'ready' || step === 'none') return run({});
 	if (step === 'unofficial') return run({ module: W.unofficial(name) });

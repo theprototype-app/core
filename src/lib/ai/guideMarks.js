@@ -101,7 +101,7 @@ function controlBox(id) {
 	// the point the person would press: is it this control (scrolled out of its panel or under another window = not seen)
 	const hit = document.elementFromPoint(cx, cy);
 	if (hit && hit !== el && !el.contains(hit) && !hit.closest('#guide-marks-host')) return { hidden: true };
-	return { x: cx, y: cy, rx: Math.max(18, (r.width / 2) * 1.15 + 8), ry: Math.max(16, (r.height / 2) * 1.3 + 8) };
+	return { x: cx, y: cy, rx: Math.max(18, (r.width / 2) * 1.15 + 8), ry: Math.max(16, (r.height / 2) * 1.3 + 8), box: { l: r.left, t: r.top, w: r.width, h: r.height } };
 }
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -374,6 +374,20 @@ export function computeFrame() {
 			continue;
 		}
 		const ctl = /** @type {any} */ (m.anchor).control;
+		if (m.kind === 'path') {
+			// card-ai-screen-marks: a line in its control's box (drawn over the panels, following the control) or in the view
+			const pts = /** @type {number[][]} */ (m.points ?? []);
+			if (ctl === undefined) {
+				items.push({ i, kind: m.kind, text: m.text, head: m.head, x: view.w / 2, y: view.h / 2, rx: view.w, ry: view.h, pts: pts.map(([x, y]) => [x * view.w, y * view.h]), dim, strong });
+				continue;
+			}
+			const b = controlBox(String(ctl));
+			if ('box' in b && b.box) {
+				const { l, t, w, h } = b.box;
+				items.push({ i, kind: m.kind, text: m.text, head: m.head, ui: true, x: l, y: t, rx: w, ry: h, pts: pts.map(([x, y]) => [l + x * w, t + y * h]), dim, strong });
+			} else items.push({ i, kind: m.kind, text: m.text, ui: true, gone: true, ...(b.hidden ? { unseen: true } : {}) });
+			continue;
+		}
 		if (ctl !== undefined) {
 			const b = controlBox(String(ctl));
 			if ('x' in b) items.push({ i, kind: m.kind, n: m.n, text: m.text, ui: true, x: b.x, y: b.y, rx: b.rx, ry: b.ry, dim, strong, badgeR: BADGE_R });

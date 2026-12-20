@@ -16,7 +16,9 @@ import {
 	MARKS_MAX,
 	TEXT_MAX,
 	LIFE_DEFAULT_S,
-	LIFE_MAX_S
+	LIFE_MAX_S,
+	PATH_POINTS_MAX,
+	SET_POINTS_MAX
 } from '../../src/lib/ai/guideMarksCore.js';
 
 const objectExists = (/** @type {string} */ u) => u === 'cube-1';
@@ -248,5 +250,62 @@ describe('guide marks: the Guide marks switch, no question', async () => {
 		expect(r.error).toMatch(/no control/);
 		expect(r.needsConfirm).toBeUndefined();
 		expect(get(toastStore)).toEqual([]);
+	});
+});
+
+// card-ai-screen-marks: a hand-drawn line over the screen, in a control's box or in the view
+describe('the path kind (card-ai-screen-marks)', () => {
+	const controlOk = (/** @type {string} */ id) => (id === 'c1' ? true : 'no control "' + id + '"');
+	it('takes points in a control box (-1..2) or in the view (0..1), head and text', () => {
+		const r = /** @type {any} */ (
+			normalizeMarks(
+				[
+					{ kind: 'path', control: 'c1', points: [[-0.1, 1.2], [1.1, 1.2]], head: true, text: 'under this' },
+					{ kind: 'path', points: [[0.1, 0.1], [0.5, 0.2], [0.9, 0.1]] }
+				],
+				{ controlOk }
+			)
+		);
+		expect(r.marks).toEqual([
+			{ kind: 'path', anchor: { control: 'c1' }, points: [[-0.1, 1.2], [1.1, 1.2]], head: true, text: 'under this' },
+			{ kind: 'path', anchor: { view: true }, points: [[0.1, 0.1], [0.5, 0.2], [0.9, 0.1]] }
+		]);
+	});
+	it('refuses a wrong path with its reason', () => {
+		const many = Array.from({ length: PATH_POINTS_MAX + 1 }, (_, i) => [i / 40, 0.5]);
+		for (const bad of [
+			{ kind: 'path', points: [[0.5, 0.5]] },
+			{ kind: 'path', points: many },
+			{ kind: 'path', points: [[0, 0], [1.2, 0.5]] },
+			{ kind: 'path', control: 'c1', points: [[0, 0], [2.5, 0]] },
+			{ kind: 'path', points: [[0, 0], ['a', 0]] },
+			{ kind: 'path', object: 'cube-1', points: [[0, 0], [1, 1]] },
+			{ kind: 'path', screen: [0.5, 0.5], points: [[0, 0], [1, 1]] },
+			{ kind: 'path', control: 'nope', points: [[0, 0], [1, 1]] },
+			{ kind: 'path', points: [[0, 0], [1, 1]], head: 'yes' },
+			{ kind: 'path', points: [[0, 0], [1, 1]], n: 2 },
+			{ kind: 'arrow', screen: [0.5, 0.5], points: [[0, 0], [1, 1]] }
+		]) {
+			const r = /** @type {any} */ (normalizeMarks([bad], { controlOk, objectExists: () => true }));
+			expect(r.error, JSON.stringify(bad)).toMatch(/nothing was drawn/);
+		}
+	});
+	it('caps the points of a whole set', () => {
+		const line = Array.from({ length: PATH_POINTS_MAX }, (_, i) => [i / PATH_POINTS_MAX, 0.5]);
+		const n = Math.ceil(SET_POINTS_MAX / PATH_POINTS_MAX) + 1;
+		const r = /** @type {any} */ (normalizeMarks(Array.from({ length: n }, () => ({ kind: 'path', points: line }))));
+		expect(r.error).toMatch(/points in one set/);
+	});
+	it('lays out one stroke through the points, a head on the last one, the words at its end', () => {
+		const it0 = { kind: 'path', pts: [[10, 10], [60, 40], [120, 20]], head: true, text: 'here' };
+		const g = layoutMark(it0, 400, 300, seedOf('p'));
+		expect(g.strokes.length).toBe(2);
+		expect(g.strokes[0].startsWith('M10')).toBe(true);
+		expect(g.strokes[1]).toMatch(/L120 20/);
+		expect(g.label).toMatchObject({ y: expect.any(Number) });
+		expect(Math.abs(/** @type {any} */ (g.label).x - 120)).toBeLessThan(20);
+		const plain = layoutMark({ kind: 'path', pts: [[10, 10], [60, 40]] }, 400, 300, 1);
+		expect(plain.strokes.length).toBe(1);
+		expect(plain.label).toBe(null);
 	});
 });

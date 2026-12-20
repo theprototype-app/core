@@ -15,7 +15,14 @@ import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
 // Never the app's own buttons, cards or toasts.
 
 // ai-marks: 'glow' outlines an object in the 3D view (the selection outline's pass, in this tab only; a box in a headset)
-export const MARK_KINDS = /** @type {const} */ (['arrow', 'ring', 'number', 'label', 'glow']);
+// card-ai-screen-marks: 'path' is a hand-drawn line (a few points, an optional head) in a control's box or in the view
+export const MARK_KINDS = /** @type {const} */ (['arrow', 'ring', 'number', 'label', 'glow', 'path']);
+/** a path's points, and every path's points in one set together */
+export const PATH_POINTS_MIN = 2;
+export const PATH_POINTS_MAX = 32;
+export const SET_POINTS_MAX = 96;
+/** a path in a control's box may reach this far round it (0..1 = the box itself) */
+export const BOX_REACH = [-1, 2];
 export const MARKS_MAX = 12;
 export const TEXT_MAX = 80;
 export const LIFE_DEFAULT_S = 20;
@@ -27,7 +34,7 @@ export const BADGE_R = 12.5;
 /** an edge arrow sits this far inside the viewport's border */
 export const EDGE_INSET = 30;
 
-/** @typedef {{kind: 'arrow'|'ring'|'number'|'label'|'glow', anchor: {object: string} | {at: number[]} | {screen: number[]} | {control: string}, n?: number, text?: string}} Mark */
+/** @typedef {{kind: 'arrow'|'ring'|'number'|'label'|'glow'|'path', anchor: {object: string} | {at: number[]} | {screen: number[]} | {control: string} | {view: true}, n?: number, text?: string, points?: number[][], head?: boolean}} Mark */
 
 const URLISH = /(https?:|www\.|[a-z0-9-]+\.(com|org|net|io|app|dev|ai)\b|mailto:|javascript:)/i;
 const MARKUP = /[<>]|&[a-z#0-9]+;|\[[^\]]*\]\(/i;
@@ -69,6 +76,7 @@ export function normalizeMarks(input, check = {}) {
 	const problems = [];
 	/** @type {Mark[]} */
 	const marks = [];
+	let setPoints = 0;
 	input.forEach((raw, i) => {
 		const at = 'marks[' + i + ']';
 		const m = raw && typeof raw === 'object' ? /** @type {any} */ (raw) : null;
@@ -76,6 +84,13 @@ export function normalizeMarks(input, check = {}) {
 		const kind = String(m.kind ?? '');
 		if (!MARK_KINDS.includes(/** @type {any} */ (kind))) return void problems.push(at + '.kind: one of ' + MARK_KINDS.join(', '));
 		const given = ['object', 'at', 'screen', 'control'].filter((k) => m[k] !== undefined && m[k] !== null);
+		if (kind === 'path') {
+			const p = pathMark(m, given, at, check);
+			if ('error' in p) return void problems.push(p.error);
+			setPoints += /** @type {number[][]} */ (p.mark.points).length;
+			return void marks.push(p.mark);
+		}
+		if (m.points !== undefined || m.head !== undefined) return void problems.push(at + ': points and head belong to a path (kind "path")');
 		if (given.length !== 1) return void problems.push(at + ': exactly one anchor: object (a uuid), at ([x, y, z] in the world) or screen ([x, y], 0..1 of the view)');
 		/** @type {any} */
 		let anchor;
@@ -113,8 +128,71 @@ export function normalizeMarks(input, check = {}) {
 		if (kind === 'label' && !mark.text) return void problems.push(at + ': a label needs text');
 		marks.push(mark);
 	});
+	if (setPoints > SET_POINTS_MAX) problems.push('at most ' + SET_POINTS_MAX + ' points in one set, all paths together (got ' + setPoints + ')');
 	if (problems.length) return { error: 'nothing was drawn: ' + problems[0] + (problems.length > 1 ? ' (and ' + (problems.length - 1) + ' more)' : ''), problems };
 	return { marks };
+}
+
+/**
+ * One path mark, or its reason. Points are [x, y]: in a control's box (control given: 0,0 its top-left, 1,1 its
+ * bottom-right, -1..2 to reach round it), else 0..1 of the view. No object, world or screen anchor; no badge number.
+ * @param {any} m @param {string[]} given @param {string} at @param {{controlOk?: (id: string) => true | string}} check
+ * @returns {{mark: Mark} | {error: string}}
+ */
+function pathMark(m, given, at, check) {
+	if (given.some((k) => k !== 'control')) return { error: at + ': a path takes points, and control (a ui_tree id) to draw in that control\'s box; no object, at or screen' };
+	const pts = m.points;
+	if (!Array.isArray(pts) || pts.length < PATH_POINTS_MIN || pts.length > PATH_POINTS_MAX) return { error: at + '.points: ' + PATH_POINTS_MIN + ' to ' + PATH_POINTS_MAX + ' points [x, y]' };
+	const boxed = given.length === 1;
+	const [lo, hi] = boxed ? BOX_REACH : [0, 1];
+	const bad = pts.findIndex((/** @type {unknown} */ p) => !isVec(p, 2) || /** @type {number[]} */ (p).some((n) => n < lo || n > hi));
+	if (bad >= 0) return { error: at + '.points[' + bad + ']: [x, y], each ' + lo + '..' + hi + (boxed ? ' of the control\'s box (0,0 its top-left, 1,1 its bottom-right)' : ' of the view from its top-left') };
+	if (m.head !== undefined && m.head !== null && typeof m.head !== 'boolean') return { error: at + '.head: true or false (an arrow head on the last point)' };
+	if (m.n !== undefined && m.n !== null) return { error: at + ': a path takes no n (add a number mark for a step)' };
+	/** @type {any} */
+	let anchor = { view: true };
+	if (boxed) {
+		const id = String(m.control);
+		const ok = check.controlOk ? check.controlOk(id) : 'control anchors are not available in this build';
+		if (ok !== true) return { error: at + '.control: ' + ok };
+		anchor = { control: id };
+	}
+	/** @type {Mark} */
+	const mark = { kind: 'path', anchor, points: pts.map((/** @type {number[]} */ p) => [Number(p[0]), Number(p[1])]) };
+	if (m.head === true) mark.head = true;
+	const t = plainText(m.text);
+	if ('error' in t) return { error: at + '.text: ' + t.error };
+	if (t.text) mark.text = t.text;
+	return { mark };
+}
+
+/**
+ * A hand-drawn line through view points: a smooth curve (midpoint quadratics) with a seeded wobble of about a pixel,
+ * and an arrow head on the last point when asked. @param {number[][]} pts @param {boolean} head @param {number} seed
+ * @returns {string[]}
+ */
+export function strokePath(pts, head, seed) {
+	const r = rng(seed);
+	const q = pts.map(([x, y], i) => (i === 0 || i === pts.length - 1 ? [x, y] : [x + (r() - 0.5) * 2, y + (r() - 0.5) * 2]));
+	let d = 'M' + f1(q[0][0]) + ' ' + f1(q[0][1]);
+	if (q.length === 2) d += 'L' + f1(q[1][0]) + ' ' + f1(q[1][1]);
+	else {
+		for (let i = 1; i < q.length - 1; i++) {
+			const mx = (q[i][0] + q[i + 1][0]) / 2, my = (q[i][1] + q[i + 1][1]) / 2;
+			d += 'Q' + f1(q[i][0]) + ' ' + f1(q[i][1]) + ' ' + f1(i === q.length - 2 ? q[i + 1][0] : mx) + ' ' + f1(i === q.length - 2 ? q[i + 1][1] : my);
+		}
+	}
+	const out = [d];
+	if (head) {
+		const [ex, ey] = q[q.length - 1], [px, py] = q[q.length - 2];
+		const ang = Math.atan2(ey - py, ex - px), hl = 13;
+		out.push(
+			'M' + f1(ex - hl * Math.cos(ang - 0.45)) + ' ' + f1(ey - hl * Math.sin(ang - 0.45)) +
+			'L' + f1(ex) + ' ' + f1(ey) +
+			'L' + f1(ex - hl * Math.cos(ang + 0.45)) + ' ' + f1(ey - hl * Math.sin(ang + 0.45))
+		);
+	}
+	return out;
 }
 
 /** the life of a set, s: default 20, at most 120 @param {unknown} v @returns {{life: number, capped: boolean}} */
@@ -263,6 +341,18 @@ export function layoutMark(it, w, h, seed) {
 	/** @type {null | {x: number, y: number}} */
 	let dot = null;
 	const hasN = it.n !== undefined && it.n !== null;
+	if (it.kind === 'path') {
+		const pts = /** @type {number[][]} */ (it.pts ?? []);
+		if (pts.length < 2) return { strokes, badge, label, dot };
+		strokes.push(...strokePath(pts, !!it.head, seed));
+		if (it.text) {
+			const [ex, ey] = pts[pts.length - 1];
+			const lx = ex + 12;
+			const anchor = sideOf(it.text, lx, w);
+			label = { x: anchor === 'end' ? ex - 12 : lx, y: clampY(ey - 12, h), anchor };
+		}
+		return { strokes, badge, label, dot };
+	}
 	if (it.edge) {
 		// off screen: a short arrow on the border pointing out at it, the badge and the words behind it
 		const ux = Math.cos(it.angle), uy = Math.sin(it.angle);

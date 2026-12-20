@@ -206,3 +206,55 @@ describe('destructive relay: the owner answers first', () => {
 		expect(relayLine('Blender', 'Builder', 'clear the whole scene')).toBe('Blender was asked by Builder to clear the whole scene. If you say No, it is not done.');
 	});
 });
+
+describe('plan 90 A3 / D2: a delegated task covers one replace of its target', () => {
+	const T = 'b1a2c3d4-0000-4000-8000-000000000001';
+	const OTHER = 'b1a2c3d4-0000-4000-8000-000000000002';
+	const task = async (/** @type {any} */ extra) => {
+		const a = fake();
+		a.inbox.receive('host1', req('t1', 'make it a real sofa', { from: 'host1', via: 'ai', name: 'Claude', ...extra }));
+		await a.inbox.next(10);
+		return a;
+	};
+	it('import_asset with replace is destructive (the same words as files replace); a plain import is not', () => {
+		expect(destructiveCall('import_asset', { data: 'x', replace: T })).toBe('replace the model of an object');
+		expect(destructiveCall('import_asset', { data: 'x' })).toBeNull();
+		expect(destructiveCall('import_asset', { data: 'x', chunk: { id: 'c', index: 0, total: 2 } })).toBeNull(); // only the last part carries replace
+	});
+	it('ONE replace of the target runs without a card; a second one asks', async () => {
+		const a = await task({ target: T });
+		expect(a.inbox.gate('import_asset', true, { data: 'x', replace: T })).toBeNull();
+		expect(a.inbox.gate('import_asset', true, { data: 'x', replace: T })?.relayConfirm).toBe(true);
+	});
+	it('files replace of the target is covered the same way', async () => {
+		const a = await task({ target: T });
+		expect(a.inbox.gate('files', true, { action: 'replace', object: T, asset: 'lib:h' })).toBeNull();
+	});
+	it('another object, or anything else destructive, still asks', async () => {
+		const a = await task({ target: T });
+		expect(a.inbox.gate('import_asset', true, { data: 'x', replace: OTHER })?.relayConfirm).toBe(true);
+		expect(a.inbox.gate('delete_objects', true, { uuids: [T] })?.relayConfirm).toBe(true);
+		expect(a.inbox.gate('import_asset', true, { data: 'x', replace: T })).toBeNull(); // the cover was not spent by those
+	});
+	it('a task with no target asks', async () => {
+		const a = await task({});
+		expect(a.inbox.gate('import_asset', true, { data: 'x', replace: T })?.relayConfirm).toBe(true);
+	});
+	it('a task from another agent peer (not an AI app) asks', async () => {
+		const a = fake();
+		a.inbox.receive('agent2', req('t2', 'swap it', { from: 'agent2', target: T }));
+		await a.inbox.next(10);
+		expect(a.inbox.gate('import_asset', true, { data: 'x', replace: T })?.relayConfirm).toBe(true);
+	});
+	it('after the final reply the cover is gone', async () => {
+		const a = await task({ target: T });
+		a.inbox.reply({ text: 'done', final: true });
+		expect(a.inbox.gate('import_asset', true, { data: 'x', replace: T })?.relayConfirm).toBe(true);
+	});
+	it('a viewer\'s task never replaces', async () => {
+		const a = fake();
+		a.inbox.receive('view1', req('t3', 'swap it', { from: 'view1', via: 'ai', target: T }));
+		await a.inbox.next(10);
+		expect(a.inbox.gate('import_asset', true, { data: 'x', replace: T })).toMatchObject({ refused: true, role: 'viewer' });
+	});
+});

@@ -11,6 +11,7 @@ import { similarKey, matchesSimilar, renamePlan, randomisePlan } from './tidyCor
 import { linkOf } from './prefabSync';
 import { materialIdOf } from './materialSharing';
 import { carrierKindOf } from './proxyCarrier.js'; // 102-int-2
+import { heldInTree } from './ai/lockNote.js';
 
 // 102b-arrange row 2 — TIDY BIG SCENES, the write path (a lazy chunk: the Inspector's Layers and Tidy
 // sections, the object menu and the agent reach it). Layers: the table rides the scenePhysics
@@ -216,8 +217,14 @@ export function renameMany(uuids, pattern, start = 1, pad = 0) {
  * @param {string[]} uuids @param {{rot?: number[], scale?: number[], offset?: number[], seed?: number}} opts
  */
 export function randomise(uuids, opts) {
-	const objects = uuids.map(objectOf).filter((o) => o && canEditObject(o));
-	if (!objects.length) return 0;
+	const editable = uuids.map(objectOf).filter((o) => o && canEditObject(o));
+	// card-maker-2: objects another peer holds (itself, a parent or a part inside it) stay put, the same rule as Spread out
+	const objects = editable.filter((o) => !heldInTree(o));
+	const held = editable.length - objects.length;
+	if (!objects.length) {
+		if (held) showToast(`Randomise: ${held === 1 ? 'that object is' : 'those objects are'} held by someone else`);
+		return 0;
+	}
 	const before = objects.map((o) => ({ pos: o.position.toArray(), rot: o.rotation.toArray().slice(0, 3), scale: o.scale.toArray() }));
 	const after = randomisePlan(before, opts);
 	/** @type {{uuid: string, before: any, after: any}[]} */
@@ -240,6 +247,6 @@ export function randomise(uuids, opts) {
 	const peer = get(peers);
 	if (peer) withWireBatch(() => items.forEach((it) => peer.send({ type: 'move', uuid: it.uuid, pos: it.after.pos, rot: it.after.rot, scale: it.after.scale })));
 	pokeScene();
-	showToast(`Randomised ${items.length} object${items.length === 1 ? '' : 's'} (one undo)`);
+	showToast(`Randomised ${items.length} object${items.length === 1 ? '' : 's'} (one undo)${held ? `; ${held} held by someone else stayed put` : ''}`);
 	return items.length;
 }

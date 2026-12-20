@@ -25,9 +25,10 @@ export const KNOWN_SENT = 512;
 const edits = new Map();
 /** @type {Map<string, Stamp>} id -> when it was removed */
 const gone = new Map();
-/** removals a heal's ask stands for (never a wire field): one that cannot run now is dropped, not kept for later
- * @type {WeakSet<object>} */
-const healRemovals = new WeakSet();
+/** removals a heal's ask stands for (never a wire field), each with the time the asker removed it: one that cannot
+ * run now is dropped, not kept for later, and one that runs is stamped with that time, not the time of the heal
+ * @type {WeakMap<object, number>} */
+const healRemovals = new WeakMap();
 
 /** @param {Map<string, Stamp>} map @param {string} id @param {number} at @param {string} from */
 function put(map, id, at, from) {
@@ -43,7 +44,7 @@ function put(map, id, at, from) {
  * @param {number} at session time
  * @param {{from?: string, holds?: (uuid: string) => boolean, running?: boolean}} [opts]
  *   `from` + `holds` for an INBOUND message (who sent it, and does this page hold that id): a plain create of an
- *   object this page already holds changes nothing here, and neither does an edit of one it does not hold;
+ *   object this page already holds changes nothing here, and neither does an edit or a removal of one it does not hold;
  *   `running`: a simulation or Play is running, whose stream of moves is the world moving, not somebody's change
  */
 export function noteEditMessage(data, at, opts = {}) {
@@ -56,6 +57,9 @@ export function noteEditMessage(data, at, opts = {}) {
 	if (data.type === 'clearscene') return clearEditStamps();
 	if (data.type === 'delete') {
 		if (typeof data.uuid !== 'string' || !data.uuid) return;
+		if (holds && !holds(data.uuid)) return;
+		const removedAt = healRemovals.get(data);
+		if (removedAt !== undefined) at = Math.min(at, removedAt);
 		// a model replaced in place is removed and made again under the same id: the create that follows stamps it
 		edits.delete(data.uuid);
 		put(gone, data.uuid, at, from);
@@ -75,7 +79,7 @@ export function noteEditMessage(data, at, opts = {}) {
 	if (running && data.type === 'move') return;
 	const id = gatedUuid(data);
 	if (!id) return;
-	if (holds && !holds(id)) return;
+	if (holds && !edits.has(id) && !holds(id)) return; // a stamped id was held when it was stamped: no scene walk per move
 	gone.delete(id);
 	put(edits, id, at, from);
 }
@@ -85,9 +89,9 @@ export const editedAt = (id) => edits.get(id)?.at;
 /** @param {string} id @returns {number | undefined} */
 export const goneAt = (id) => gone.get(id)?.at;
 
-/** Mark a removal as one a heal's ask stands for. @template {object} T @param {T} message @returns {T} */
-export function markHealRemoval(message) {
-	healRemovals.add(message);
+/** Mark a removal as one a heal's ask stands for. @template {object} T @param {T} message @param {number} at when the asker removed it @returns {T} */
+export function markHealRemoval(message, at) {
+	healRemovals.set(message, at);
 	return message;
 }
 /** @param {unknown} message */
@@ -96,7 +100,8 @@ export const isHealRemoval = (message) => !!message && typeof message === 'objec
 /**
  * What a heal's ask says this page knows: the newest changes and removals, as [id, session time] rows.
  * Absent when there is nothing to say, so an ask with no news is the ask it always was.
- * @param {string} [peerId] the peer being asked: what was heard from it is its own news, and is left out
+ * @param {string} [peerId] the peer being asked: a change heard from it is its own news, and is left out (a removal
+ *   heard from it is still said: a page that reloaded may hold the object again, from an older copy)
  * @param {(uuid: string) => boolean} [holds] a change of an object this page no longer holds is left out
  * @returns {{e?: [string, number][], g?: [string, number][]} | undefined}
  */
@@ -105,7 +110,7 @@ export function knownForAsk(peerId, holds) {
 		/** @type {[string, number][]} */
 		const out = [];
 		for (const [id, stamp] of map) {
-			if (peerId && stamp.from === peerId) continue;
+			if (held && peerId && stamp.from === peerId) continue;
 			if (held && holds && !holds(id)) continue;
 			out.push([id, stamp.at]);
 		}
@@ -124,17 +129,18 @@ export function knownForAsk(peerId, holds) {
  * @param {{uuid: string, ids: string[]}[]} roots our top-level objects, each with every id in its tree
  * @param {boolean} askerWinsTie the asker's id is the lower one
  * @param {string} [asker] the asker's id: a stamp we heard from it is not held against it
- * @returns {{skip: Set<string>, remove: string[]}}
+ * @returns {{skip: Set<string>, remove: string[], removedAt: Map<string, number>}} `removedAt`: when the asker removed each
  */
 export function healVerdict(known, roots, askerWinsTie, asker) {
 	/** @type {Set<string>} */
 	const skip = new Set();
 	/** @type {string[]} */
 	const remove = [];
-	if (!known) return { skip, remove };
+	/** @type {Map<string, number>} */
+	const theirGone = new Map(known?.g ?? []);
+	if (!known) return { skip, remove, removedAt: theirGone };
 	const theirs = new Map(known.e ?? []);
-	const theirGone = new Map(known.g ?? []);
-	if (!theirs.size && !theirGone.size) return { skip, remove };
+	if (!theirs.size && !theirGone.size) return { skip, remove, removedAt: theirGone };
 	const newer = (/** @type {number} */ their, /** @type {number | undefined} */ mine) => mine === undefined || their > mine || (their === mine && askerWinsTie);
 	const own = (/** @type {string} */ id) => {
 		const stamp = edits.get(id);
@@ -155,17 +161,21 @@ export function healVerdict(known, roots, askerWinsTie, asker) {
 			remove.push(root.uuid);
 			continue;
 		}
-		// a part the asker removed from inside the tree, later than the asker's and our own last change of that part
+		// a part the asker removed from inside the tree, later than the asker's last change of that part and than
+		// our own of the part and of the tree's top (a tree we made again holds the part again)
+		const top = own(root.uuid);
 		for (const id of root.ids) {
 			if (id === root.uuid) continue;
 			const partGone = theirGone.get(id);
 			if (partGone === undefined) continue;
 			const remade = theirs.get(id);
-			if ((remade === undefined || partGone > remade) && newer(partGone, own(id))) remove.push(id);
+			const part = own(id);
+			const mineOfPart = part === undefined ? top : top === undefined ? part : Math.max(part, top);
+			if ((remade === undefined || partGone > remade) && newer(partGone, mineOfPart)) remove.push(id);
 		}
 		if (their !== undefined && newer(their, mine)) skip.add(root.uuid);
 	}
-	return { skip, remove };
+	return { skip, remove, removedAt: theirGone };
 }
 
 /** Another scene is on screen (a load, a clear, leaving the session): what was known is about the old one. */

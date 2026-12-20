@@ -141,10 +141,10 @@ export function applyAskKnown(sender, context) {
 		return { uuid: o.uuid, ids };
 	});
 	const me = String(/** @type {any} */ (get(peers))?.peer?.id ?? '');
-	const { skip, remove } = healVerdict(context.known, roots, String(sender) < me, String(sender));
+	const { skip, remove, removedAt } = healVerdict(context.known, roots, String(sender) < me, String(sender));
 	for (const uuid of remove) {
 		try {
-			context.remove?.(uuid);
+			context.remove?.(uuid, removedAt.get(uuid));
 		} catch {
 			/* a removal that could not run leaves the object, which is then sent */
 		}
@@ -364,7 +364,7 @@ async function stashAndJoin(opts = {}) {
  *      both sides non-empty is the classic Share/Stash merge, anything else replies.
  *
  * @param {'objects'|'nodes'} kind @param {string} sender
- * @param {{otherCount?: number, theirScene?: string, theirName?: string, theirHash?: string, fromHost?: boolean, mineScene?: string, mineName?: string, arriving?: boolean, back?: boolean, known?: any, theyReloaded?: boolean, remove?: (uuid: string) => void}|number} [opts]
+ * @param {{otherCount?: number, theirScene?: string, theirName?: string, theirHash?: string, fromHost?: boolean, mineScene?: string, mineName?: string, arriving?: boolean, back?: boolean, known?: any, theyReloaded?: () => boolean, remove?: (uuid: string, at?: number) => void}|number} [opts]
  *   a bare number is read as `otherCount` — the pre-A1 shape, kept so no call site can
  *   silently pass a count into a field that ignores it. R22 round 36 (rooms):
  *   `mineScene`/`theirScene` are ROOMS and `mineName`/`theirName` are scene NAMES; a
@@ -372,11 +372,9 @@ async function stashAndJoin(opts = {}) {
  *   DEFAULT to the rooms and a build that never sends the token never sees one.
  */
 export function deferUntilShareChoice(kind, sender, opts = {}) {
-	/** @type {{otherCount?: number, theirScene?: string, theirName?: string, theirHash?: string, fromHost?: boolean, mineScene?: string, mineName?: string, arriving?: boolean, back?: boolean, known?: any, theyReloaded?: boolean, remove?: (uuid: string) => void}} */
+	/** @type {{otherCount?: number, theirScene?: string, theirName?: string, theirHash?: string, fromHost?: boolean, mineScene?: string, mineName?: string, arriving?: boolean, back?: boolean, known?: any, theyReloaded?: () => boolean, remove?: (uuid: string, at?: number) => void}} */
 	const context = typeof opts === 'number' ? { otherCount: opts } : opts || {};
 	const { otherCount = 0, theirScene = '', theirHash = '', fromHost = false, mineScene = '', arriving = false, back = false } = context;
-	// we saw this peer go away and prove itself back (peerHandler, once per return): its copy is the older one
-	const askerReloaded = context.theyReloaded === true;
 	// `??`, never `||`: an explicit empty NAME beside a non-empty room is the whole point
 	// of the pair (we are standing in the session's world, which has no name).
 	const theirName = String(context.theirName ?? theirScene ?? '').trim();
@@ -464,7 +462,8 @@ export function deferUntilShareChoice(kind, sender, opts = {}) {
 	// a later heal of this link, the reply replaces, so a host that restored an older copy ends with the session's
 	// scene; the page that reloaded answers add-only as before, and takes the removals the asker names.
 	if (back && !split) {
-		replyTo(kind, sender, kind === 'objects' ? healOpts(sender, context, arriving || askerReloaded) : {});
+		// `theyReloaded` (peerHandler): we saw this peer go away and prove itself back; taken here, by the reply it shapes
+		replyTo(kind, sender, kind === 'objects' ? healOpts(sender, context, context.theyReloaded?.() === true || arriving) : {});
 		askDeferredState(sender);
 		return;
 	}

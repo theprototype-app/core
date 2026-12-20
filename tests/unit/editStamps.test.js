@@ -53,7 +53,8 @@ describe('editStamps', () => {
 		noteEditMessage(move('theirs'), 205, { from: 'p' }); // p changed it at 200; it reached us at 205
 		noteEditMessage(move('ours'), 300);
 		noteEditMessage({ type: 'delete', uuid: 'theirgone' }, 310, { from: 'p' });
-		expect(knownForAsk('p')).toEqual({ e: [['ours', 300]] });
+		// a change heard from p is not said back to p; a removal is (p may have reloaded into an older copy that holds it)
+		expect(knownForAsk('p')).toEqual({ e: [['ours', 300]], g: [['theirgone', 310]] });
 		expect(knownForAsk('q')).toEqual({ e: [['theirs', 205], ['ours', 300]], g: [['theirgone', 310]] });
 		// p asks with its own, earlier stamp of the change we heard from it: its copy is the one to keep
 		const roots = [root('theirs'), root('ours')];
@@ -80,8 +81,12 @@ describe('editStamps', () => {
 		noteEditMessage({ type: 'delete', uuid: 'b' }, 100);
 		noteEditMessage({ type: 'clearscene', peerId: 'p' }, 200, { from: 'p' });
 		expect(knownForAsk()).toBeUndefined();
-		const removal = markHealRemoval({ type: 'delete', uuid: 'x', peerId: 'p' });
+		const removal = markHealRemoval({ type: 'delete', uuid: 'x', peerId: 'p' }, 150);
 		expect(isHealRemoval(removal)).toBe(true);
+		noteEditMessage(removal, 900, { from: 'p', holds: () => true });
+		expect(goneAt('x')).toBe(150); // stamped when the asker removed it, not when the heal ran
+		noteEditMessage({ type: 'delete', uuid: 'never' }, 900, { from: 'p', holds: () => false });
+		expect(goneAt('never')).toBeUndefined(); // a removal of what this page never held is no news
 		expect(Object.keys(removal)).toEqual(['type', 'uuid', 'peerId']);
 		expect(isHealRemoval({ ...removal })).toBe(false);
 		expect(isHealRemoval(null)).toBe(false);
@@ -131,7 +136,10 @@ describe('editStamps', () => {
 		const roots = [root('box', ['inner', 'again', 'old'])];
 		const v = healVerdict({ g: [['inner', 700], ['again', 300], ['old', 400]], e: [['again', 500]] }, roots, false, 'p');
 		expect(v.remove).toEqual(['old']);
+		expect(v.removedAt.get('old')).toBe(400);
 		expect([...v.skip]).toEqual([]); // our change of `inner` (800) is newer than their `again` (500): the tree is sent
+		noteEditMessage({ type: 'object', element: { object: { uuid: 'box' } } }, 900); // we made the whole tree again
+		expect(healVerdict({ g: [['old', 400]] }, roots, false, 'p').remove).toEqual([]);
 	});
 
 	it('refuses a wrong `known` on the wire', () => {

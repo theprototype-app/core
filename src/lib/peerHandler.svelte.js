@@ -23,7 +23,7 @@ import { partsFromWire } from '$lib/meshPartsBase.js'; // 110-named-parts
 import { applySplineEdit } from '$lib/splineTool';
 import { initVoiceChat, attachVoiceToPeer, voicePeerConnected, releaseMic } from '$lib/voiceChat';
 import { resolvePeerOptions, describePeerServer, peerServerStatus, parseInviteHash, decodeInviteServer, applyInviteServerOverride, inviteServerOverride } from '$lib/peerServer';
-import { admitRate, applyRateNotice, noteSentEdit } from '$lib/peerRateGate';
+import { admitRate, applyRateNotice, noteSentEdit, chargeHealRemoval } from '$lib/peerRateGate';
 import { sendPacer } from '$lib/peerRateLimit';
 import { admitPlayGuest, playGuestPose, playGuestLeave } from '$lib/playGuest';
 import { hideMyIp, applyHideMyIp, whenRelayReady, relayDialWait, RELAY_DIAL_FAILED } from '$lib/hideMyIp';
@@ -282,11 +282,13 @@ const HOST_DIAL_STEP_MS = 15000;
 const HOST_RETURN_MS = 60000;
 /** how long after that first answer the rest of the same ask is still answered */
 const HOST_RETURN_ANSWER_MS = 10000;
-/** a scene load that starts puts another scene on screen: what was known about each object's last change is about the old one */
-let stampsLoadAt = 0;
+/** a scene load that reaches its apply puts another scene on screen: what was known about each object's last change is
+ * about the old one (a click still fetching, which may yet be declined or fail, has changed nothing) */
+let stampsLoadId = 0;
 sceneLoad.subscribe((job) => {
-	if (job && job.startedAt !== stampsLoadAt) clearEditStamps();
-	stampsLoadAt = job ? job.startedAt : 0;
+	if (!job || job.id === stampsLoadId || job.phase === 'fetching') return;
+	stampsLoadId = job.id;
+	clearEditStamps();
 });
 /** does this page hold an object under this id? @param {string} uuid */
 const holdsObject = (uuid) => !!get(objectsGroup)?.getObjectByProperty('uuid', uuid);
@@ -1039,10 +1041,10 @@ const APPLY = {
 			arriving: !!data.arriving,
 			back: self.cameBack.has(conn.peer),
 			// reconnect keeps the newest copy: what the asker changed and removed last, and whether this page saw it go
-			// away and prove itself back (once per return: its page reloaded, so its copy is the older one).
+			// away and prove itself back (its page reloaded, so its copy is the older one; taken by the reply it shapes).
 			// A removal it made later than our last change goes through the whole chain as the `delete` it stands for.
 			known: data.known,
-			theyReloaded: self.sawReturn.delete(conn.peer),
+			theyReloaded: () => self.sawReturn.delete(conn.peer),
 			remove: self.healRemover(conn, dispatch)
 		});
 	},
@@ -2640,7 +2642,7 @@ export class PeerConnection {
 				// a peer speaks for itself: presence and chat are read as the sender's own (rosterTrust.js)
 				data = asSendersOwn(data, conn.peer);
 				// 71 TR7: per-peer edit and chat limits (peerRateLimit.js)
-				if (data && !admitRate(conn, data.type, data)) return;
+				if (data && !(healRemoval ? chargeHealRemoval(conn.peer) : admitRate(conn, data.type, data))) return;
 				// A2: the ROOM gate. A message describing the content of a scene is not
 				// applied when its sender is demonstrably standing in a different one.
 				//
@@ -4243,10 +4245,10 @@ export class PeerConnection {
 	 * A removal a heal's ask stands for, as the `delete` from that peer it is: through the whole receive chain, marked
 	 * so that a gate that would keep it for later drops it instead (editStamps.markHealRemoval).
 	 * @param {any} conn @param {(data: any) => void} dispatch
-	 * @returns {(uuid: string) => void}
+	 * @returns {(uuid: string, at?: number) => void} `at`: when the asker removed it (never later than now)
 	 */
 	healRemover(conn, dispatch) {
-		return (uuid) => dispatch(markHealRemoval({ type: 'delete', uuid, peerId: conn.peer }));
+		return (uuid, at) => dispatch(markHealRemoval({ type: 'delete', uuid, peerId: conn.peer }, Math.min(at ?? Infinity, sessionNow())));
 	}
 
 	/** The host answered: we are in its session again. @param {string} hostId @param {'reload' | 'away'} why */

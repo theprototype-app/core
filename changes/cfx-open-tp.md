@@ -1,0 +1,1 @@
+- Connected AI: the AI can now offer to open a project file (.tp) from your device. You always get a card first, and Choose file opens your own file picker. The file you pick still asks Open project before it replaces anything, and the AI never sees the file.

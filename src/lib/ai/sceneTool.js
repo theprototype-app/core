@@ -30,7 +30,7 @@ import { createRateLimit, pathOfItem, sceneVersionRows, resolveVersionId, CHECKP
 /** switches a minute: a scene replace is the heaviest thing the tool can do */
 export const SWITCHES_PER_MINUTE = 4;
 const switches = createRateLimit(SWITCHES_PER_MINUTE);
-const debug = { opened: 0, refused: 0, last: /** @type {any} */ (null) };
+const debug = { opened: 0, refused: 0, picker: 0, last: /** @type {any} */ (null) };
 
 /** @param {string} msg @param {any} [extra] */
 const fail = (msg, extra) => {
@@ -717,6 +717,7 @@ export async function sceneTool(args, ctx = {}) {
 	if (action === 'list') return list(a);
 	if (action === 'templates') return templatesAction(a);
 	if (action === 'open') {
+		if (a.file !== undefined && a.file !== null && a.file !== false) return openFileAction(a, by, ctx.owner);
 		if (a.template !== undefined && a.template !== null && a.template !== '') return openTemplate(a, by, ctx.owner);
 		if (!a.name && !a.path && !a.id) return fail('open: name (a scene from scene {action: "list"}) or template (a slug from scene {action: "templates"})');
 		let resolved = /** @type {any} */ (null);
@@ -788,6 +789,72 @@ async function exportAction(args, by, owner) {
 			return { exported: true, file: '.tp', note: 'The file went to the person\'s downloads on this device; nothing left the device.' };
 		}
 	});
+}
+
+/**
+ * card-fixlists: open {file: true} = a project file (.tp) from the person's device, PREPARE ONLY. The AI asks; the
+ * person's press on the card opens their own file picker (in that press: a browser opens a picker only for a click),
+ * and the file they pick goes through the app's own Open project, whose confirm (replaces the project) is theirs too.
+ * The AI never names, reads or sees the file: nothing opens without both presses. @param {any} args @param {string} by
+ * @param {string | undefined} owner
+ */
+async function openFileAction(args, by, owner) {
+	if (args.file !== true) return fail('file: true (the person picks a .tp project file on their device), or leave it out');
+	if (args.name || args.id || args.path || args.template) return fail('open: file: true OR name / id / template, not both');
+	const refused = switchRefusal();
+	if (refused) return fail(refused, { refused: true });
+	return askPerson('scene', args, {
+		owner,
+		// it replaces the person's whole project: kept a question under Allow everything (a removing-work question)
+		destructive: true,
+		summary: 'open a project file (.tp) from this device',
+		prompt: by + ' wants to open a project file (.tp) from this device. You pick the file; it replaces your current project after one more check.',
+		choices: [
+			{ label: 'Choose file', value: 'go' },
+			{ label: 'Cancel', value: 'cancel', cancel: true }
+		],
+		// the picker opens IN the press (onAnswer runs inside the click); a level's answer has no click, so it gets a button
+		onAnswer: (value, how) => {
+			if (value !== 'go') return;
+			if (how?.byLevel) pickButton(by);
+			else pickProjectFile();
+		},
+		apply: (_value, how) => ({
+			picking: true,
+			note: (how?.byLevel ? 'A Choose file button is on the person\'s screen (their file picker opens only for their own click).' : 'The person\'s file picker is open on their device.') + ' Nothing opens until they pick a .tp file and press Open project; you never see the file. Call scene {action: "list"} later to see what opened.'
+		})
+	});
+}
+
+/** a level answered (no click): the person still presses to pick @param {string} by */
+function pickButton(by) {
+	showToastById('scene-open-file', by + ' asked to open a project file (.tp).', [
+		{ label: 'Choose file', action: () => pickProjectFile() },
+		{ label: 'Not now', action: () => {} }
+	]);
+}
+
+/** the person's own file picker, .tp only; the pick goes through the app's Open project (its confirm included) */
+function pickProjectFile() {
+	if (typeof document === 'undefined') return;
+	const input = document.createElement('input');
+	input.type = 'file';
+	input.accept = '.tp';
+	input.style.display = 'none';
+	input.onchange = async () => {
+		const file = input.files?.[0];
+		input.remove();
+		if (!file) return;
+		if (!file.name.toLowerCase().endsWith('.tp')) {
+			showToastById('scene-open-file', 'Not a project file (.tp): nothing opened.', []);
+			return;
+		}
+		const { load } = await import('../fileHandler.svelte.js');
+		await load(file);
+	};
+	document.body.appendChild(input);
+	input.click();
+	debug.picker++;
 }
 
 /** unit / e2e */

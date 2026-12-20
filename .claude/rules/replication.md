@@ -29,6 +29,8 @@ state. The step-by-step checklist is the `peer-feature` skill.
 - **Reply over the stable `peer.connections[peerId]`, never over the incoming conn.** The incoming one can be a stale
   duplicate from the connect dance. binarypack delivers `Uint8Array` views: slice `byteOffset..byteLength` before
   hashing. (`assetShare.js`)
+- **A reply over a link that came back keeps the newest copy.** The ask carries what the asker changed and removed last (`known`); the answer leaves out objects the asker holds newer and applies its removals through the receive chain. (`editStamps.js`, `sessionHandshake.js`: `healOpts`; suite `reconnect-newest`)
+- **An agent's page answers a full-state request only from its own host that proved it is back and holds nothing.** (`peerHandler.svelte.js`: `answersReturnedHost`; suite `agent-host-reload`)
 
 ## What replicates and how
 

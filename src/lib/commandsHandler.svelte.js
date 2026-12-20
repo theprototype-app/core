@@ -1477,7 +1477,7 @@ async function applyCreateObject(object, uuid, override, groupuuid, pos, rot, sc
  * Sends all objects in the scene to the given peer.
  * @param {string} peerId - The ID of the peer to send the objects to.
  * @param {any} [element] - subtree to send (the null-peerId group path); absent = the whole scene
- * @param {{override?: boolean, groupparent?: string}} [opts] - R22 round 32: `override` marks this send as an
+ * @param {{override?: boolean, groupparent?: string, skipUuids?: Set<string>}} [opts] - R22 round 32: `override` marks this send as an
  *   ARRIVAL HEAL, so the receiver REPLACES the objects it already holds instead of
  *   deduping them away. Set by exactly one caller (the `arriving` row of
  *   `deferUntilShareChoice`); absent everywhere else, and when absent every message this
@@ -1523,7 +1523,8 @@ export function sendObjects(peerId, element, opts = {}) {
     // the first joiner's objects too and its progress bar read "12/40" forever, while
     // `count` itself was the RUNNING TOTAL rather than this send's.
     const uuidList = /** @type {string[]} */ ([]);
-    const count = countObjects(element, uuidList);
+    // `skipUuids` (a reply over a link that came back): top-level objects the asker holds a newer copy of
+    const count = countObjects(element, uuidList, element ? undefined : opts.skipUuids);
     console.log("Sending " + count + " objects to " + peerId);
 
     // Wait 500ms to ensure the connection is established before sending the objects
@@ -1856,8 +1857,8 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
 
 }
 
-/** @param {any} element @param {string[]} sink the CALLER's uuid list (audit M1) */
-function countObjects(element, sink) {
+/** @param {any} element @param {string[]} sink the CALLER's uuid list (audit M1) @param {Set<string>} [skip] top-level objects left out */
+function countObjects(element, sink, skip) {
     let objects = [];
     if (typeof element !== 'undefined') {
         objects = element.children;
@@ -1865,6 +1866,7 @@ function countObjects(element, sink) {
         objects = sceneObjects.children;
     }
     objects.forEach(element => {
+        if (skip?.has(element.uuid)) return;
         // 30c: a kit-piece stub is ONE message; its children are refilled, never sent
         if (element.type == "Group" && !hasAnimatedImport(element.uuid) && !isPristinePackRef(element)) {
             countObjects(element, sink);

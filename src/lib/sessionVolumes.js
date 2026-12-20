@@ -23,11 +23,13 @@
 //   volidx     host -> guest  {rev, scope, host, role, folders, items}
 //   volthumbs  host -> guest  {thumbs: {hash: dataURL}}
 //   volget     guest -> host  {hash}            -> the ordinary assetstart/assetchunk/assetfile or assetmissing
-//   volsave    guest -> host  {id, name?}       -> volsaveack {id, ok, name?, error?, objectCount?, bytes?, warning?}
+//   volsave    guest -> host  {id, name?, count?}       -> volsaveack {id, ok, name?, error?, objectCount?, bytes?, warning?}
 
 import { get } from 'svelte/store';
 import { peers, userdata, showToast, waitingForApproval } from '../stores/appStore';
 import { sessionHost } from './connectionState';
+import { objectsGroup } from '../stores/sceneStore';
+import { emptyHostRefusal } from './hostSave';
 import { rolesInfo, knownRoleOf } from './cloudHooks';
 import { shareScope, setShareScope } from './shareScope';
 import { sessionVolumes, sessionVolumeById, isSessionVolumeId } from './sessionVolumeState';
@@ -504,6 +506,9 @@ let hostSaving = false;
 /** @type {Map<string, number>} */
 const lastSaveAsk = new Map();
 
+/** the objects on this page a peer can hold too (a draft never leaves its page) */
+const sharedObjectCount = () => (get(objectsGroup)?.children ?? []).filter((/** @type {any} */ o) => !o.userData?.__localOnly).length;
+
 /** The guest pressed Save on host. @param {string} from @param {any} data */
 async function answerVolumeSave(from, data) {
 	const id = String(data?.id ?? '');
@@ -513,6 +518,8 @@ async function answerVolumeSave(from, data) {
 	if (!hostOf(from) || !sentTo.has(from)) result = { ok: false, error: 'only the session host can save on the host' };
 	else if (roleOf(from) === 'viewer') result = { ok: false, error: 'view-only peers cannot save on the host. Copy to my library instead' };
 	else if (!sameRoomOrUnknown(from)) result = { ok: false, error: 'you are in another scene than the host' };
+	// an empty page here beside a full one there is a host that lost the scene: never an empty file that reads as saved
+	else if (emptyHostRefusal(sharedObjectCount(), data?.count)) result = { ok: false, error: /** @type {string} */ (emptyHostRefusal(sharedObjectCount(), data?.count)) };
 	else if (hostSaving || now - (lastSaveAsk.get(from) ?? 0) < SAVE_GAP_MS) result = { ok: false, error: 'the host is busy saving, try again in a moment' };
 	else {
 		hostSaving = true;
@@ -869,7 +876,7 @@ export function saveOnHost(volumeId, opts = {}) {
 	}
 	const id = 's' + Date.now().toString(36) + '-' + ++saveSeq;
 	/** @type {any} */
-	const msg = { type: 'volsave', id };
+	const msg = { type: 'volsave', id, count: sharedObjectCount() }; // `count`: what this page holds, so an empty host page refuses
 	if (!sendTo(vol.peerId, msg)) return Promise.resolve({ ok: false, error: vol.host + ' is not connected' });
 	note('out volsave to ' + vol.peerId);
 	// say so straight away: the answer can take a while on a big scene

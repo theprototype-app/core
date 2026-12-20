@@ -29,6 +29,8 @@ import { addProvenance } from './provenance';
 import { APP_VERSION } from './version';
 import { sanityIssues, fixMatrix } from './modelSanity';
 import { showChoiceEx } from './confirmDialog';
+import { canEditObject, warnViewerReadOnly } from './objectPermissions';
+import { rebuildLoses, takeRebuildLoss, REBUILD_LOSES } from './moduleWorldItems.js';
 
 // 59 T1 — REPLACE MODEL FROM A FILE: only the model bytes change.
 //
@@ -416,6 +418,10 @@ export async function replaceModelFromFile(uuid, file, opts = {}) {
 		showToast('That object is no longer in the scene.');
 		return null;
 	}
+	if (!canEditObject(live)) {
+		warnViewerReadOnly();
+		return null;
+	}
 	const holder = lockedByOther(uuid);
 	if (holder) {
 		showToast('"' + (live.name || 'This object') + '" is being edited by someone else. Ask for control first.');
@@ -602,6 +608,7 @@ export function replaceModuleModel(moduleId, uuid, parsed, opts = {}) {
 	const current = objectOf(uuid);
 	if (!current) throw new Error('replaceModel: no object ' + uuid + ' in the scene');
 	if (current.userData?.moduleModel?.module !== moduleId) throw new Error('replaceModel: that object was not placed by this module');
+	if (!canEditObject(current)) throw new Error('replaceModel: this person can only view the scene');
 	if (lockedByOther(uuid)) throw new Error('replaceModel: another person is editing that object');
 	if (get(simulating)) throw new Error('replaceModel: stop the simulation first');
 	let root = parsed;
@@ -609,6 +616,12 @@ export function replaceModuleModel(moduleId, uuid, parsed, opts = {}) {
 		const wrap = new THREE.Group();
 		wrap.add(root);
 		root = wrap;
+	}
+	const lost = rebuildLoses(current, root);
+	if (lost && !takeRebuildLoss(uuid)) {
+		const err = /** @type {any} */ (new Error('replaceModel: not rebuilt: ' + lost));
+		err.code = REBUILD_LOSES;
+		throw err;
 	}
 	keepChildIdentity(current, root);
 	carryMaterialOverrides(current, root);

@@ -98,7 +98,8 @@ export function sdkModels(ctx) {
 		 * `history: false` when the edit that caused it is already an undo step of yours (your
 		 * node's data). `data` replaces the object's module data rows (absent = kept).
 		 * Rejects for an object this module did not place, one another person holds, or while
-		 * the simulation runs. Static meshes only (no animations, no skin).
+		 * the simulation runs, and (error code `rebuild-loses-work`) a rebuild that would replace hand
+		 * work: a hand-edited mesh under it or objects parented under it. Static meshes only.
 		 * @param {string} uuid @param {ArrayBuffer | Uint8Array} bytes
 		 * @param {{data?: any, label?: string, history?: boolean}} [opts]
 		 * @returns {Promise<string>} the uuid (unchanged)

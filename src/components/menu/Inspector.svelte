@@ -3815,7 +3815,7 @@
 			{/if}
 			{#if !multiCount && isReplaceableModel($selectedObject) && !$selectedObject.userData?.decal}
 				<!-- 59 T1/T2/T7a: Replace model… / Edit in Blender… / the watched file -->
-				<ModelSourceSection object={$selectedObject} />
+				<ModelSourceSection object={$selectedObject} locked={!canEditObject($selectedObject)} />
 			{/if}
 
 						{#if $animatedObjects[$selectedObject.uuid]?.clips?.length}

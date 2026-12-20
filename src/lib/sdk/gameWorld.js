@@ -18,6 +18,7 @@
 //   registerObjectAction(spec)      a row in the object menu + a UI-less `apply` for the agent tools.
 //   registerAddItem(spec)           a row in the Add menu (module group): place(point) makes the object.
 //   registerRecipeMaker(spec)       objects from a text recipe: the agent's create_part / set_geometry {recipe}.
+//   registerObjectControls(spec)    sliders / toggles / buttons for one object in Inspector > Model + viewport drag handles.
 
 import * as THREE from 'three';
 import { get } from 'svelte/store';
@@ -25,7 +26,7 @@ import { objectsGroup, globalScene, globalCamera } from '../../stores/sceneStore
 import { peers, peerPlayModes } from '../../stores/appStore';
 import { pathOf, pathObjectsIn } from '../path/pathRuntime.js';
 import { exportMode } from '../export/exportBoot.js';
-import { addViewToggle, addObjectAction, addAddItem, addRecipeMaker } from '../moduleWorldItems.js';
+import { addViewToggle, addObjectAction, addAddItem, addRecipeMaker, addObjectControls } from '../moduleWorldItems.js';
 
 /** `api.colliderGeometry` — the reader lives in a lazy chunk (gameWorldColliders.js)
  * @param {{exclude?: string[], maxTriangles?: number, signatureOnly?: boolean}} [opts] */
@@ -198,6 +199,38 @@ export function sdkGameWorld(ctx) {
 				edit: (uuid, s) => spec.edit(uuid, s)
 			});
 			onDispose(off, 'recipeMaker', { key: 'recipeMaker:' + moduleId });
+		},
+		/**
+		 * Controls for objects `when` accepts, shown in the Inspector's Model section: `rows(uuid)` gives
+		 * [{key, kind: 'range' | 'toggle' | 'button', label, group?, min?, max?, step?, value?, icon?, tooltip?}]
+		 * (read on every render, at most 64). `preview(uuid, key, value)` runs while a slider or handle
+		 * moves (show it LOCALLY), `commit(uuid, key, value)` once on release (your replicated, undoable
+		 * write; a button commits true). `handles(uuid)` gives viewport drag points for range rows:
+		 * [{key, origin: [x, y, z], dir: [x, y, z], perUnit?}] in the object's local space (at most 16),
+		 * shown while the person turns Handles on. The key is `<moduleId>:<id>`.
+		 * @param {{id?: string, label?: string, when?: (uuid: string) => boolean, rows: (uuid: string) => any[],
+		 *   preview?: (uuid: string, key: string, value: any) => any, commit: (uuid: string, key: string, value: any) => any,
+		 *   handles?: (uuid: string) => any[]}} spec
+		 * @returns {string}
+		 */
+		registerObjectControls(spec) {
+			if (typeof spec?.rows !== 'function' || typeof spec?.commit !== 'function')
+				throw new Error('registerObjectControls: rows(uuid) and commit(uuid, key, value) are required');
+			const id = String(spec?.id ?? 'controls');
+			const key = moduleId + ':' + id;
+			const off = addObjectControls({
+				key,
+				moduleId,
+				id,
+				label: String(spec?.label ?? moduleName ?? moduleId).slice(0, 60),
+				when: typeof spec?.when === 'function' ? spec.when : undefined,
+				rows: spec.rows,
+				preview: typeof spec?.preview === 'function' ? spec.preview : undefined,
+				commit: spec.commit,
+				handles: typeof spec?.handles === 'function' ? spec.handles : undefined
+			});
+			onDispose(off, 'objectControls', { key: 'objectControls:' + key });
+			return key;
 		}
 	};
 }
@@ -213,5 +246,6 @@ sdkGameWorld.surface = {
 	registerViewToggle: 'registers',
 	registerObjectAction: 'registers',
 	registerAddItem: 'registers',
-	registerRecipeMaker: 'registers'
+	registerRecipeMaker: 'registers',
+	registerObjectControls: 'registers'
 };

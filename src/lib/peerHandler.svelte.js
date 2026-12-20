@@ -124,7 +124,7 @@ import * as testSeams from './testPlayers/seams.js'; // 61 G3: peerWrap / botAdm
  * (see the dispatch gate). Not getasset/getproject/getchat/getmodulestate: bytes, the manifest,
  * chat and module versions are not a world, and a getasset answer is how a scene's files reach the room. */
 export const AGENT_UNANSWERED = wireSet('agentAnswers', false);
-import { wireSet } from './wire/registry.js';
+import { wireSet, STATE_PULLS } from './wire/registry.js';
 import { sendToPeer, sendStats, setPrivateProbe } from './wire/send.js';
 import { agentPanelsLazy, sessionVolumesMod, sessionVolumesNow } from './wire/apply.js'; // NET-14: the appliers
 import * as handshake from './wire/handshake.js'; // NET-14: the handshake and the late-join push list

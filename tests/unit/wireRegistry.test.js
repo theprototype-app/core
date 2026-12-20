@@ -138,7 +138,7 @@ describe('the agent family (NET-18)', () => {
 		// the authority and pull rules are asked there, not spelled at the site
 		for (const f of ['physics.js', 'levels.js', 'kit/runtime.js']) expect(src(f).match(/myKind\(\) [!=]== 'agent'/g), f).toBe(null);
 		// (one exception sits beside it: an agent's page answers its own host that came back from a reload empty)
-		expect(handler).toContain('if (data && !peerFacts.answersPull(data.type) && !this.answersReturnedHost(conn.peer, data)) {');
+		expect(handler).toContain('if (data && !peerFacts.answersPull(data.type) && !self.answersReturnedHost(conn.peer, data)) {');
 	});
 
 	test('protocol 2: no sender writes its own id into a type the link names (NET-13)', () => {

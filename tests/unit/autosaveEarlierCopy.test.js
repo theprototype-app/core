@@ -110,6 +110,19 @@ describe('the earlier copy', () => {
 		expect(stored.get('latest-previous')).toBe(big);
 	});
 
+	it('a write while the restore question is open stops it naming a copy that was replaced', async () => {
+		const older = { ts: Date.now() - 2 * 60_000, objects: 3, scene: { nodes: [] } };
+		const last = { ts: Date.now() - 60_000, objects: 6, scene: { nodes: [] } };
+		stored.set('latest-previous', older);
+		stored.set('latest', last);
+		autosave.restoreAvailable.set({ ts: last.ts, objects: 6, snapshot: last, earlier: { ts: older.ts, objects: 3 } });
+		sceneOf(1);
+		await autosave.debugRequestSave();
+		expect(stored.get('latest-previous')).toBe(last);
+		expect(get(autosave.restoreAvailable).earlier).toBe(null);
+		autosave.restoreAvailable.set(null);
+	});
+
 	it('a copy that holds as much or more takes the place of the earlier one', async () => {
 		const older = { ts: Date.now() - 2 * 60_000, objects: 3, scene: { nodes: [] } };
 		const last = { ts: Date.now() - 60_000, objects: 6, scene: { nodes: [] } };
@@ -140,6 +153,9 @@ describe('the earlier copy', () => {
 		expect(autosave.keepsEarlier({ ts: now - DAY, objects: 3 }, out(3), now)).toBe(false);
 		// the same copy is not written twice
 		expect(autosave.keepsEarlier({ ts: 77, objects: 3 }, out(3, 77), now)).toBe(true);
+		// a larger copy the person was shown and passed over rotates like any other
+		expect(autosave.keepsEarlier({ ts: now - DAY, objects: 40 }, out(1), now, now - DAY)).toBe(false);
+		expect(autosave.keepsEarlier({ ts: now - DAY, objects: 40 }, out(1), now, 12345)).toBe(true);
 	});
 
 	it('holdsWork: objects or nodes in any graph', () => {

@@ -113,6 +113,9 @@ const CHANGE_STAMP_KEY = 'autosaveChangedAt';
 const EARLIER_KEY = 'latest-previous';
 /** a smaller copy does not push out a larger earlier one for this long (see `keepsEarlier`) */
 const EARLIER_KEEP_MS = 7 * 24 * 3600_000;
+/** the `ts` of the earlier copy the person has been shown and passed over (a restore question that
+ * named it, answered with the newest copy or dismissed): that one rotates like any other */
+const EARLIER_SEEN_KEY = 'autosaveEarlierSeen';
 
 /**
  * What autosave is doing and what it last cost. Rendered by the Storage panel, because
@@ -409,7 +412,14 @@ async function writeSnapshot() {
 	// the store reads the root the renderer draws, before anything is counted or exported: a store
 	// left on an emptier root would export nothing while the scene shows objects (the scene-file
 	// save does the same). First, so the change it signals is one this write covers.
-	rebindSceneRoot();
+	// (the move is not the person's change: the change stamp stays where their last change left it)
+	const quiet = stampQuiet;
+	stampQuiet = true;
+	try {
+		rebindSceneRoot();
+	} finally {
+		stampQuiet = quiet;
+	}
 	// What has changed BEFORE any of this runs. It has to be read HERE rather than
 	// beside the write: the GLTF export below is the slow part, so a change made
 	// during it is precisely the one that is NOT in the bytes we are about to store,
@@ -670,15 +680,19 @@ export function holdsWork(snapshot) {
  * take its place? It stays when the outgoing copy holds nothing, when both are the same copy, and
  * when the earlier one holds MORE objects and is not yet old: a small copy written over a big one
  * (a fresh start made while the restore question was open, a restore that did not finish) is the
- * case the earlier copy exists for, and a second reload must not rotate the big one away.
+ * case the earlier copy exists for, and a second reload must not rotate the big one away. That
+ * hold ends once the person has SEEN it offered and passed it over (`seenTs`): a scene cut down on
+ * purpose must not pin an old copy, or ask the restore question at every boot.
  * PURE, exported for the unit.
  * @param {any} earlier `{ts, objects}` of the copy kept now, or null
- * @param {any} outgoing the snapshot about to be replaced @param {number} now @returns {boolean}
+ * @param {any} outgoing the snapshot about to be replaced @param {number} now
+ * @param {number} [seenTs] the `ts` of the earlier copy the person passed over @returns {boolean}
  */
-export function keepsEarlier(earlier, outgoing, now) {
+export function keepsEarlier(earlier, outgoing, now, seenTs = 0) {
 	if (!holdsWork(outgoing)) return true;
 	if (!earlier) return false;
 	if (Number(earlier.ts) === Number(outgoing.ts)) return true;
+	if (seenTs > 0 && Number(earlier.ts) === seenTs) return false;
 	const more = (Number(earlier.objects) || 0) > (Number(outgoing.objects) || 0);
 	return more && now - (Number(earlier.ts) || 0) < EARLIER_KEEP_MS;
 }
@@ -688,6 +702,24 @@ export function keepsEarlier(earlier, outgoing, now) {
 let earlierMeta;
 /** this page has made its first write (the earlier copy is settled for this boot) */
 let earlierSettled = false;
+/** the person restored the EARLIER copy: the newest one is kept as the earlier copy, whatever its size */
+let keepNewestAsEarlier = false;
+
+function earlierSeenTs() {
+	try {
+		return Number(safeStorage.getItem(EARLIER_SEEN_KEY)) || 0;
+	} catch {
+		return 0;
+	}
+}
+
+/** The restore question that named the earlier copy was answered without taking it. @param {any} offer */
+function noteEarlierPassedOver(offer) {
+	if (!offer?.earlier?.ts) return;
+	try {
+		safeStorage.setItem(EARLIER_SEEN_KEY, String(offer.earlier.ts));
+	} catch {}
+}
 
 /** @param {any} snapshot */
 const metaOf = (snapshot) => (holdsWork(snapshot) ? { ts: Number(snapshot.ts) || 0, objects: Number(snapshot.objects) || 0 } : null);
@@ -703,9 +735,11 @@ async function keepEarlierCopy() {
 	try {
 		const outgoing = await idbGet('latest');
 		if (earlierMeta === undefined) earlierMeta = metaOf(await idbGet(EARLIER_KEY));
-		if (keepsEarlier(earlierMeta, outgoing, Date.now())) return;
+		if (!(keepNewestAsEarlier && holdsWork(outgoing)) && keepsEarlier(earlierMeta, outgoing, Date.now(), earlierSeenTs())) return;
 		await idbPut(EARLIER_KEY, outgoing);
 		earlierMeta = metaOf(outgoing);
+		// a restore question still open names a copy that is no longer there: it stops offering it
+		restoreAvailable.update((/** @type {any} */ offer) => (offer?.earlier ? { ...offer, earlier: null } : offer));
 	} catch (error) {
 		log('warn', 'autosave', 'earlier copy not kept', String(error));
 	}
@@ -720,6 +754,7 @@ export function debugAutoSave() {
 export function debugNewBoot() {
 	earlierSettled = false;
 	earlierMeta = undefined;
+	keepNewestAsEarlier = false;
 }
 
 /**
@@ -843,7 +878,8 @@ async function checkRestore() {
 			// user cannot escape, so it always goes to the PROMPT, which says why.
 			// an earlier copy that holds MORE than the newest one is the person's call as well: the
 			// newest copy may be the short one (a fresh start, a restore that did not finish)
-			const earlierHoldsMore = !!earlier && earlier.objects > (offer.objects || 0);
+			// (once: a copy the person has been shown and passed over no longer asks)
+			const earlierHoldsMore = !!earlier && earlier.objects > (offer.objects || 0) && earlier.ts !== earlierSeenTs();
 			if (get(autoRestoreEnabled) && !armed && !earlierHoldsMore) autoRestore(offer).finally(settleRestore);
 			else {
 				restoreAvailable.set(offer);
@@ -1156,6 +1192,7 @@ export async function restoreSnapshot() {
 	/** @type {any} */
 	const offer = get(restoreAvailable);
 	if (!offer) return;
+	noteEarlierPassedOver(offer);
 	restoreAvailable.set(null);
 	restoreJob = applyRestore(offer.snapshot, offer);
 	const ok = await restoreJob;
@@ -1170,8 +1207,8 @@ export async function restoreSnapshot() {
 
 /**
  * The restore question's second answer: restore the EARLIER copy instead of the newest one. The
- * newest copy stays where it is until this page's first write, which then keeps it as the earlier one
- * unless it is the smaller of the two (`keepsEarlier`).
+ * newest copy stays where it is until this page's first write, which then keeps it as the earlier
+ * one: the two swap, nothing is dropped.
  */
 export async function restoreEarlier() {
 	/** @type {any} */
@@ -1187,6 +1224,8 @@ export async function restoreEarlier() {
 	if (!holdsWork(snapshot)) return showToast('Could not read the earlier copy');
 	if (get(restoreAvailable) !== offer) return; // answered while the read ran
 	restoreAvailable.set(null);
+	// the newest copy is the one passed over now: this page's first write keeps it as the earlier copy
+	if (!earlierSettled) keepNewestAsEarlier = true;
 	restoreJob = applyRestore(snapshot, offer);
 	const ok = await restoreJob;
 	if (ok === null) return;
@@ -1194,6 +1233,7 @@ export async function restoreEarlier() {
 }
 
 export function dismissRestore() {
+	noteEarlierPassedOver(get(restoreAvailable));
 	restoreAvailable.set(null);
 }
 
@@ -1235,6 +1275,7 @@ export async function clearSavedSession() {
 	await idbDelete(EARLIER_KEY);
 	earlierMeta = null;
 	try {
+		safeStorage.removeItem(EARLIER_SEEN_KEY);
 		safeStorage.removeItem(CHANGE_STAMP_KEY);
 	} catch {}
 	dirty = false;

@@ -2,7 +2,8 @@
 //   1. an edit made while the restore question is open: the copy that was offered is kept as the
 //      EARLIER copy, the next boot offers it beside the newest one, and "Restore earlier copy" brings
 //      it back (before: the one edit replaced the only copy)
-//   2. a second boot does not rotate the larger earlier copy away
+//   2. a second boot does not rotate the larger earlier copy away; restoring the earlier copy swaps the
+//      two (the newest one, passed over, is kept)
 //   3. a page that goes hidden MID-LOAD writes nothing until the load settles (before: a picture of
 //      half a scene replaced the full copy), and writes at once when it has
 //   4. an export that fails with objects on screen keeps the copy on disk and says so (before: a
@@ -83,23 +84,32 @@ h.run(async () => {
 	h.check(newest?.objects === 1, `the newest copy holds the fresh start (${newest?.objects} object)`);
 	h.check(kept?.objects === 3 && kept?.ts === first?.ts, `the copy that was offered is kept as the earlier copy (${JSON.stringify(kept)})`);
 
+	// --- 2. a second boot does not rotate the larger earlier copy away -------------------------------
 	const o2 = await closeAndReopen();
 	h.check(o2.objects === 1, `the next boot offers the newest copy (${o2.objects} object)`);
 	h.check(o2.earlier?.objects === 3, `and names the earlier copy beside it (${JSON.stringify(o2.earlier)})`);
+	// again no answer, again one edit written while the question is open
+	await boxes(1);
+	await saveNow();
+	const still = await copyOf('latest-previous');
+	h.check(still?.objects === 3 && still?.ts === first?.ts, `the one-object copy did not push the three-object earlier copy out (${JSON.stringify(still)})`);
+
+	const o3 = await closeAndReopen();
+	h.check(o3.objects === 1 && o3.earlier?.objects === 3, `a third boot still offers both (${JSON.stringify(o3)})`);
 	const note = page.locator('#restore-session-earlier-note');
 	h.check((await note.count()) === 1 && /3 objects/.test((await note.textContent().catch(() => '')) ?? ''), 'the restore question says an earlier copy with 3 objects is kept');
 	const earlierButton = page.locator('#restore-session-earlier');
 	h.check((await earlierButton.count()) === 1, 'the restore question has a "Restore earlier copy" button');
+	const passedOver = await copyOf('latest');
 	if (await earlierButton.count()) await earlierButton.click();
 	await h.eventually(count, (n) => n === 3, 'the earlier copy came back: three objects', 30000);
-
-	// --- 2. the next write does not rotate the larger earlier copy away ------------------------------
+	// the two copies swap: the newest one, passed over, is kept as the earlier copy at the next write
 	await boxes(1);
 	await saveNow();
 	const after = await copyOf('latest');
-	const still = await copyOf('latest-previous');
+	const swapped = await copyOf('latest-previous');
 	h.check(after?.objects === 4, `the restored scene and its new object are the newest copy (${after?.objects})`);
-	h.check(still?.objects === 3 && still?.ts === first?.ts, `the one-object copy did not push the three-object earlier copy out (${JSON.stringify(still)})`);
+	h.check(swapped?.objects === 1 && swapped?.ts === passedOver?.ts, `the copy that was passed over is kept as the earlier one (${JSON.stringify(swapped)})`);
 
 	// --- 3. hidden mid-load: nothing is written until the load settles ------------------------------
 	const beforeLoad = await copyOf('latest');

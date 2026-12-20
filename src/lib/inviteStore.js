@@ -466,7 +466,7 @@ export const takeJobsInvites = writable(new Set());
 /** the switch's words */
 export const TAKE_JOBS_WORDS = {
 	label: 'Let my AI apps give this agent tasks without asking me',
-	help: 'This session only. A task may swap the model of the one object it is about; I am still asked before anything else is removed or replaced.',
+	help: 'This session only. Each task may swap the model of the one object it names, once; every new task is a new swap. I am still asked before anything else is removed or replaced.',
 	stop: 'Ask again',
 	stopTip: 'Your AI apps ask you again before they give this agent a task'
 };

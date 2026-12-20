@@ -85,7 +85,7 @@ describe('Activity Stop: halt stops the work whatever started it', () => {
 	});
 });
 
-import { destructiveCall } from '../../src/lib/agent/agentInboxCore.js';
+import { destructiveCall, COVER_MAX } from '../../src/lib/agent/agentInboxCore.js';
 import { relayLine } from '../../src/lib/agent/confirmGate.js';
 
 describe('fable-read-870: Stop holds, and halt rides alone on the wire', () => {
@@ -235,6 +235,25 @@ describe('plan 90 A3 / D2: a delegated task covers one replace of its target', (
 		expect(a.inbox.gate('import_asset', true, { data: 'x', replace: OTHER })?.relayConfirm).toBe(true);
 		expect(a.inbox.gate('delete_objects', true, { uuids: [T] })?.relayConfirm).toBe(true);
 		expect(a.inbox.gate('import_asset', true, { data: 'x', replace: T })).toBeNull(); // the cover was not spent by those
+	});
+	it('plan 90 D2: a second task on the SAME object within the window asks; a stream of tasks is capped', async () => {
+		const a = await task({ target: T });
+		expect(a.inbox.gate('import_asset', true, { data: 'x', replace: T })).toBeNull();
+		a.inbox.reply({ text: 'done', final: true });
+		a.inbox.receive('host1', req('t1b', 'again', { from: 'host1', via: 'ai', name: 'Claude', target: T }));
+		await a.inbox.next(10);
+		expect(a.inbox.gate('import_asset', true, { data: 'x', replace: T })?.relayConfirm).toBe(true);
+		const b = fake();
+		const ids = Array.from({ length: COVER_MAX + 1 }, (_, i) => 'b1a2c3d4-0000-4000-8000-0000000001' + String(i).padStart(2, '0'));
+		const got = [];
+		for (const [i, id] of ids.entries()) {
+			b.inbox.receive('host1', req('s' + i, 'swap', { from: 'host1', via: 'ai', name: 'Claude', target: id }));
+			await b.inbox.next(10);
+			got.push(b.inbox.gate('import_asset', true, { data: 'x', replace: id }) === null);
+			b.inbox.reply({ text: 'done', final: true });
+		}
+		expect(got.filter(Boolean).length).toBe(COVER_MAX);
+		expect(got.at(-1)).toBe(false);
 	});
 	it('a task with no target asks', async () => {
 		const a = await task({});

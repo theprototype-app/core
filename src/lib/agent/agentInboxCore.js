@@ -66,6 +66,10 @@ export const AGENT_NOTE = "an agent's request, not the person's: the person's wo
 /** 113-consent row 5 (Q6): at most this many session Chat lines a minute from one agent (together3's CHAT_PER_MIN) */
 export const CHAT_SAY_PER_MIN = 6;
 
+/** plan 90 D2: a task's one covered model swap, bounded per page: the same object once per window, COVER_MAX in all */
+export const COVER_WINDOW_MS = 10 * 60_000;
+export const COVER_MAX = 5;
+
 /**
  * 113 row 2: one `theprototype-agent watch inbox` line for an arrival (onArrive's row). It only says a message is
  * waiting: wait_for_message takes it (the queue is untouched).
@@ -224,6 +228,10 @@ export function createInbox(deps) {
 	const waiters = new Map();
 	/** the request the agent is working on (67: or a panel event) @type {null | {id: string, chatId: string, from: string, role: string|null, via?: string, cancelled: boolean, done: boolean, fromKind?: string, name?: string, allowed?: Set<string>, panel?: boolean, askerAgent?: boolean, target?: string, replaceSpent?: boolean}} */
 	let current = null;
+	/** plan 90 D2: the task covers this page used lately ({target, at}): the cover is one swap per task, and also at most
+	 * once per object and COVER_MAX swaps per COVER_WINDOW_MS here, so a stream of tasks cannot swap a scene unasked */
+	/** @type {{target: string, at: number}[]} */
+	let covers = [];
 	/** relay-no-agent: answers to an asking agent whose link was down when they were given: peer id -> messages, sent
 	 * on that link when it opens again (linkOpened). Bounded: OWED_PER_PEER each, OWED_PEERS_MAX agents, OWED_TTL_MS long
 	 * (a link that never comes back holds nothing for ever). `direct` = the host refused it: only its own link will do
@@ -972,8 +980,14 @@ export function createInbox(deps) {
 		// from an agent peer still asks
 		const fromHost = String(current.from ?? '').toLowerCase() === String(deps.host() ?? '').toLowerCase();
 		if (what && fromHost && !current.done && current.target && !current.replaceSpent && replacedObject(name, args) === current.target) {
-			current.replaceSpent = true;
-			return null;
+			const t = now();
+			const target = current.target;
+			covers = covers.filter((c) => t - c.at < COVER_WINDOW_MS);
+			if (covers.length < COVER_MAX && !covers.some((c) => c.target === target)) {
+				current.replaceSpent = true;
+				covers.push({ target, at: t });
+				return null;
+			}
 		}
 		// team-demo-fixes: another agent (or an AI app) asked for something destructive — the agent's owner answers first.
 		// Allow once is THIS call (tool + arguments), never the rest of the request

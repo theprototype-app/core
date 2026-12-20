@@ -703,32 +703,36 @@ export function sharpEdges(positions, angleDeg) {
 	return { convex, concave };
 }
 
-/** A uniform grid over segments (6 numbers each) for "the nearest one within r". @param {ArrayLike<number>} segs
+/** More sharp edges than this is refused, and so is a rule that would test more segment distances than
+ * RULE_MAX_WORK (a page must not freeze on a small, detailed object or a wide rule). */
+export const RULE_MAX_EDGES = 50000;
+export const RULE_MAX_WORK = 2e8;
+
+/** A uniform grid over segments (6 numbers each) for "the nearest one within r". A segment goes into the cells it
+ * passes through (walked in steps under a cell), never its whole bounding box. @param {ArrayLike<number>} segs
  * @param {number} cell */
 export function segmentGrid(segs, cell) {
 	const s = cell > 1e-9 ? cell : 1;
 	/** @type {Map<string, number[]>} */
 	const cells = new Map();
 	for (let i = 0; i + 5 < segs.length; i += 6) {
-		const x0 = Math.floor(Math.min(segs[i], segs[i + 3]) / s), x1 = Math.floor(Math.max(segs[i], segs[i + 3]) / s);
-		const y0 = Math.floor(Math.min(segs[i + 1], segs[i + 4]) / s), y1 = Math.floor(Math.max(segs[i + 1], segs[i + 4]) / s);
-		const z0 = Math.floor(Math.min(segs[i + 2], segs[i + 5]) / s), z1 = Math.floor(Math.max(segs[i + 2], segs[i + 5]) / s);
-		if ((x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1) > 4096) {
-			const list = cells.get('*');
-			if (list) list.push(i);
-			else cells.set('*', [i]);
-			continue;
+		const len = Math.hypot(segs[i + 3] - segs[i], segs[i + 4] - segs[i + 1], segs[i + 5] - segs[i + 2]);
+		const steps = Math.min(Math.ceil((len / s) * 2), 4096);
+		let last = '';
+		for (let k = 0; k <= steps; k++) {
+			const t = steps ? k / steps : 0;
+			const key =
+				Math.floor((segs[i] + (segs[i + 3] - segs[i]) * t) / s) + ',' +
+				Math.floor((segs[i + 1] + (segs[i + 4] - segs[i + 1]) * t) / s) + ',' +
+				Math.floor((segs[i + 2] + (segs[i + 5] - segs[i + 2]) * t) / s);
+			if (key === last) continue;
+			last = key;
+			const list = cells.get(key);
+			if (!list) cells.set(key, [i]);
+			else if (list[list.length - 1] !== i) list.push(i);
 		}
-		for (let x = x0; x <= x1; x++)
-			for (let y = y0; y <= y1; y++)
-				for (let z = z0; z <= z1; z++) {
-					const key = x + ',' + y + ',' + z;
-					const list = cells.get(key);
-					if (list) list.push(i);
-					else cells.set(key, [i]);
-				}
 	}
-	return { cell: s, cells, segs };
+	return { cell: s, cells, segs, work: 0 };
 }
 
 /** Distance from p to segment i. @param {ArrayLike<number>} S @param {number} i @param {number[]} p */
@@ -748,12 +752,12 @@ export function nearestSegment(grid, p, r) {
 	let best = Infinity;
 	const check = (/** @type {number[] | undefined} */ list) => {
 		if (!list) return;
+		grid.work += list.length;
 		for (const i of list) {
 			const d = segDist(grid.segs, i, p);
 			if (d < best) best = d;
 		}
 	};
-	check(grid.cells.get('*'));
 	const ax = Math.floor((p[0] - r) / s), bx = Math.floor((p[0] + r) / s);
 	const ay = Math.floor((p[1] - r) / s), by = Math.floor((p[1] + r) / s);
 	const az = Math.floor((p[2] - r) / s), bz = Math.floor((p[2] + r) / s);

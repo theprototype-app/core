@@ -88,7 +88,9 @@ import {
 	segmentGrid,
 	nearestSegment,
 	ruleAlpha,
-	RULE_MAX_TRIS
+	RULE_MAX_TRIS,
+	RULE_MAX_EDGES,
+	RULE_MAX_WORK
 } from './meshPaintCore.js';
 import { quantizePoint } from './meshPaintWire.js';
 import { notePointer, mayDraw } from './penInput';
@@ -863,6 +865,7 @@ function mapDims(mesh, slot, ch) {
  * @param {{uuid: string, slot?: number, sp: 'uv'|'obj', at: number[], w?: number, normal?: number[], tri?: number}} opts
  */
 export async function beginStroke(opts) {
+	if (ruleBusy) return false; // a Paint by rule is opening this layer: its undo image must stay its own
 	if (stroke) endStroke();
 	const object = objectOf(opts.uuid);
 	if (!object?.geometry) return false;
@@ -1150,7 +1153,7 @@ function ruleColor(v) {
 	const s = v.trim().toLowerCase();
 	if (/^#[0-9a-f]{6}$/.test(s)) return s;
 	if (/^#[0-9a-f]{3}$/.test(s)) return '#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3];
-	if (!(s in THREE.Color.NAMES)) return null;
+	if (!Object.hasOwn(THREE.Color.NAMES, s)) return null;
 	return '#' + new THREE.Color(/** @type {any} */ (THREE.Color.NAMES)[s]).getHexString();
 }
 
@@ -1218,7 +1221,8 @@ export async function paintByRule(opts) {
 		object.updateMatrixWorld(true);
 		const sc = new THREE.Vector3().setFromMatrixScale(object.matrixWorld);
 		const scale = (Math.abs(sc.x) + Math.abs(sc.y) + Math.abs(sc.z)) / 3 || 1;
-		const w = rule.width / scale;
+		// never wider than the object itself: a wide rule on a small prop would make every texel test every edge
+		const w = Math.min(rule.width / scale, model.diag);
 		const nm = new THREE.Matrix3().getNormalMatrix(object.matrixWorld).elements;
 		const upY = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ z) => {
 			const wx = nm[0] * x + nm[3] * y + nm[6] * z;
@@ -1233,6 +1237,11 @@ export async function paintByRule(opts) {
 			const edges = sharpEdges(model.positions, rule.angle);
 			const segs = rule.rule === 'edges' ? edges.convex : edges.concave;
 			edgeCount = segs.length / 6;
+			if (edgeCount > RULE_MAX_EDGES) {
+				cancelOpened(s);
+				release(s);
+				return { error: 'too many sharp edges (' + edgeCount + ', at most ' + RULE_MAX_EDGES + '): raise angle or simplify it first' };
+			}
 			grid = segmentGrid(segs, Math.max(w, model.diag / 64));
 		}
 		let painted = 0;
@@ -1245,6 +1254,11 @@ export async function paintByRule(opts) {
 			for (let i = 0; i * 3 < P.length; i++) {
 				const p = [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]];
 				const a = ruleAlpha(rule, p, N ? upY(N[i * 3], N[i * 3 + 1], N[i * 3 + 2]) : 0, grid, w);
+				if (grid && grid.work > RULE_MAX_WORK) {
+					cancelOpened(s);
+					release(s);
+					return { error: 'this rule is too much work for this object: use a smaller width, a higher angle, or simplify it first' };
+				}
 				if (a > 0) {
 					v.acc[i] = a;
 					touched.push(i);
@@ -1257,6 +1271,11 @@ export async function paintByRule(opts) {
 			painted = touched.length;
 		} else {
 			painted = rasterRule(s, model, rule, grid, w, upY);
+			if (painted < 0) {
+				cancelOpened(s);
+				release(s);
+				return { error: 'this rule is too much work for this object: use a smaller width, a higher angle, or simplify it first' };
+			}
 			if (painted) composite(s.layer, s.rgb, opacity);
 		}
 		if (!painted) {
@@ -1315,6 +1334,7 @@ function rasterRule(s, model, rule, grid, w, upY) {
 				let rad = 0;
 				for (let k = 0; k < 3; k++) rad = Math.max(rad, Math.hypot(Q[o + k * 3] - c[0], Q[o + k * 3 + 1] - c[1], Q[o + k * 3 + 2] - c[2]));
 				if (nearestSegment(grid, c, w + rad) === Infinity) continue;
+				if (grid.work > RULE_MAX_WORK) return -1;
 			}
 			const x0 = Math.max(0, Math.floor(Math.min(pts[0][0], pts[1][0], pts[2][0])));
 			const x1 = Math.min(W - 1, Math.ceil(Math.max(pts[0][0], pts[1][0], pts[2][0])));
@@ -1336,6 +1356,7 @@ function rasterRule(s, model, rule, grid, w, upY) {
 					p[1] = f.o[1] + f.e1[1] * qx + f.e2[1] * qy;
 					p[2] = f.o[2] + f.e1[2] * qx + f.e2[2] * qy;
 					const a = ruleAlpha(rule, p, up, grid, w);
+					if (grid && grid.work > RULE_MAX_WORK) return -1;
 					if (a <= 0) continue;
 					touch(layer, x, y, a);
 					painted++;

@@ -2700,12 +2700,17 @@ async function paintByRuleTool(args) {
 	let mesh = object.isMesh ? object : null;
 	if (!mesh) object.traverse((/** @type {any} */ o) => { if (!mesh && o.isMesh && o.geometry?.attributes?.position) mesh = o; });
 	if (!mesh) return { error: 'that object is not a mesh: it has no faces to paint' };
+	const meshLocked = mesh === object ? null : lockSkip(mesh.uuid, mesh);
+	if (meshLocked) return { error: meshLocked };
 	const slot = args?.slot === undefined ? 0 : Number(args.slot);
 	if (!Number.isInteger(slot) || slot < 0) return { error: 'slot: a material slot index from 0' };
 	const channel = args?.channel === undefined ? 'color' : args.channel;
 	if (args?.erase !== true && channel === 'color' && args?.color === undefined) return { error: 'color: the paint colour, hex or a CSS name ("#6b4a2b" for dirt)' };
 	if (args?.erase !== true && channel !== 'color' && args?.value === undefined) return { error: 'value: 0 to 1, what the ' + channel + ' map becomes there' };
 	const { paintByRule } = await import('$lib/meshPaint');
+	// the import can take a moment: a peer may have taken the object meanwhile
+	const lockedNow = lockSkip(uuid, object) ?? (mesh === object ? null : lockSkip(mesh.uuid, mesh));
+	if (lockedNow) return { error: lockedNow };
 	const res = await paintByRule({
 		uuid: mesh.uuid,
 		slot,

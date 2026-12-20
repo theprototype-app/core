@@ -91,3 +91,16 @@ describe('ruleAlpha', () => {
 		expect(mid).toBeLessThan(1);
 	});
 });
+
+describe('segmentGrid bounds its work', () => {
+	it('a long diagonal edge fills only the cells it passes, not its box', () => {
+		const g = segmentGrid([0, 0, 0, 10, 10, 10], 0.1);
+		expect(g.cells.size).toBeLessThan(400);
+		expect(nearestSegment(g, [5, 5.05, 5], 0.2)).toBeCloseTo(Math.hypot(0.05 * Math.sqrt(2 / 3), 0), 3);
+	});
+	it('counts the distances it tested', () => {
+		const g = segmentGrid([0, 0, 0, 1, 0, 0], 0.25);
+		nearestSegment(g, [0.5, 0.1, 0], 0.2);
+		expect(g.work).toBeGreaterThan(0);
+	});
+});

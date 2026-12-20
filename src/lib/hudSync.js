@@ -21,10 +21,10 @@
 // No `handleDisconnected` cleanup: documents are SCENE data, not per-peer state.
 
 import { get } from 'svelte/store';
-import { sessionNow } from './sessionClock'; // 25-E: stamps another peer compares
 import { peers } from '../stores/appStore';
 import { registerHistoryKind, recordEntry } from './history';
 import { retryUntilOpen } from './netBackoff.js';
+import { createDocSync } from './docSync.js';
 import {
 	hudDocs,
 	hudDocOf,
@@ -39,81 +39,31 @@ import {
 } from './hudDocs';
 import { sendToPeer } from './wire/send.js';
 
-/** @param {any} doc */
-function wireDoc(doc) {
-	// send the NORMALIZED doc, so a peer on an older build gets every field it knows and
-	// nothing it cannot parse — and a field a newer peer added rides through untouched
-	return doc ? normalizeHudDoc(doc) : null;
-}
 
-// ---- outbound -------------------------------------------------------------------
+// NET-06: the four messages, latest-wins, the late joiner's reply and the gesture are the shared document shape.
+// A HUD gesture holds its broadcasts and sends the final document once at its end.
+const docs = createDocSync({
+	type: 'hud',
+	deleteType: 'huddelete',
+	allType: 'huds',
+	allField: 'huds',
+	normalize: normalizeHudDoc,
+	docOf: hudDocOf,
+	all: () => get(hudDocs),
+	write: setHudDocFor,
+	kind: 'hud',
+	record: recordEntry,
+	holdInGesture: true
+});
 
-/** @param {string} key @param {any} doc */
-function broadcast(key, doc) {
-	/** @type {any} */
-	const peer = get(peers);
-	if (!peer) return;
-	if (doc) peer.send({ type: 'hud', key, doc: wireDoc(doc) });
-	else peer.send({ type: 'huddelete', key, changedAt: sessionNow() });
-}
-
-/**
- * Full-state reply for a late joiner (golden rule 3). Retry until the conn is OPEN —
- * peerjs silently DROPS anything sent before that (golden rule 2, the sendNodes pattern).
- * @param {string} peerId @param {number} [tries]
- */
-export function sendHuds(peerId, tries = 0) {
-	/** @type {any} */
-	const peer = get(peers);
-	const conn = peer?.peer?.connections?.[peerId]?.[0] ?? peer?.connections?.[peerId];
-	if (!conn) return;
-	if (!conn.open) {
-		retryUntilOpen(tries, 40, 250, (n) => sendHuds(peerId, n));
-		return;
-	}
-	/** @type {Record<string, any>} */
-	const all = get(hudDocs);
-	/** @type {Record<string, any>} */
-	const huds = {};
-	for (const [key, doc] of Object.entries(all)) huds[key] = wireDoc(doc);
-	sendToPeer(conn, { type: 'huds', huds });
-}
-
-// ---- inbound --------------------------------------------------------------------
-
-/**
- * One document from a peer. Latest-wins on `changedAt`, so two authors converge instead
- * of ping-ponging (golden rule 7).
- * @param {any} data
- */
-export function applyRemoteHud(data) {
-	const key = data?.key;
-	if (!key || !data?.doc) return;
-	const incoming = normalizeHudDoc(data.doc);
-	const mine = hudDocOf(key);
-	// refuse only a STRICTLY older document. A DataConnection is ORDERED, so an equal
-	// stamp means "arrived later, same millisecond" and must be accepted — refusing it
-	// killed every write of a fast gesture after the first in the shader round.
-	if (mine && (mine.changedAt ?? 0) > (incoming.changedAt ?? 0)) return;
-	// silent: a receiver must not re-broadcast, and a remote edit is not OUR undo step
-	setHudDocFor(key, incoming, { silent: true, stamp: incoming.changedAt });
-}
-
+/** Full-state reply for a late joiner (retries until the conn is open). @param {string} peerId @param {number} [tries] */
+export const sendHuds = docs.sendAll;
+/** One document from a peer, latest-wins on `changedAt`. @param {any} data */
+export const applyRemoteHud = docs.applyOne;
 /** @param {any} data */
-export function applyRemoteHudDelete(data) {
-	const key = data?.key;
-	if (!key) return;
-	const mine = hudDocOf(key);
-	if (mine && (mine.changedAt ?? 0) > (data?.changedAt ?? 0)) return;
-	setHudDocFor(key, null, { silent: true });
-}
-
+export const applyRemoteHudDelete = docs.applyDelete;
 /** The whole map, from a `gethuds` reply. @param {any} data */
-export function applyRemoteHuds(data) {
-	const huds = data?.huds;
-	if (!huds || typeof huds !== 'object') return;
-	for (const [key, doc] of Object.entries(huds)) applyRemoteHud({ key, doc });
-}
+export const applyRemoteHuds = docs.applyAll;
 
 // ---- 21-D4: the SHARED INPUT VALUE channel -------------------------------------
 //
@@ -164,30 +114,12 @@ export function applyRemoteHudValues(data) {
 
 // A drag writes many times a second; ONE undo step should cover the whole gesture (the
 // `anim` / `shadergraph` precedent).
-/** @type {Map<string, any>} */
-const gestures = new Map();
-
 /** @param {string} key */
-export function beginHudGesture(key) {
-	if (!gestures.has(key)) gestures.set(key, hudDocOf(key));
-}
-
+export const beginHudGesture = docs.beginGesture;
 /** @param {string} key */
-export function endHudGesture(key) {
-	if (!gestures.has(key)) return;
-	const before = gestures.get(key);
-	gestures.delete(key);
-	const after = hudDocOf(key);
-	if (JSON.stringify(before) === JSON.stringify(after)) return;
-	recordEntry({ kind: 'hud', key, before, after });
-	// the gesture suppressed the per-write broadcast, so send the settled doc ONCE
-	broadcast(key, after);
-}
-
-/** Is a gesture open? (tests/debug) @param {string} key */
-export function hudGestureActive(key) {
-	return gestures.has(key);
-}
+export const endHudGesture = docs.endGesture;
+/** Is a gesture open for this key? (tests/debug) @param {string} key */
+export const hudGestureActive = docs.gestureActive;
 
 registerHistoryKind('hud', (/** @type {any} */ entry, /** @type {any} */ state) => {
 	// `state` IS the doc history handed us (applyState passes entry.before or
@@ -212,21 +144,13 @@ let disposers = [];
 export function startHudSync() {
 	if (disposers.length) return;
 	disposers.push(
-		registerHudBroadcast((key, doc) => {
-			// inside a gesture the broadcast is deferred to endHudGesture — ONE message per
-			// drag, not one per pointermove
-			if (gestures.has(key)) return;
-			broadcast(key, doc);
-		})
+		// inside a gesture the broadcast is deferred to endHudGesture: ONE message per drag, not one per pointermove
+		registerHudBroadcast(docs.onWrite)
 	);
 	disposers.push(registerHudValueBroadcast(broadcastValue));
 	disposers.push(
-		registerHudHistory((key, before, after) => {
-			// inside a gesture the entry is deferred to endHudGesture
-			if (gestures.has(key)) return;
-			if (JSON.stringify(before) === JSON.stringify(after)) return;
-			recordEntry({ kind: 'hud', key, before, after });
-		})
+		// inside a gesture the entry is deferred to endHudGesture
+		registerHudHistory(docs.onHistory)
 	);
 }
 
@@ -234,10 +158,10 @@ export function startHudSync() {
 export function stopHudSync() {
 	for (const dispose of disposers) dispose();
 	disposers = [];
-	gestures.clear();
+	docs.clearGestures();
 }
 
 /** test/debug view */
 export function hudSyncDebug() {
-	return { wired: disposers.length > 0, gestures: [...gestures.keys()] };
+	return { wired: disposers.length > 0, gestures: docs.gestureKeys() };
 }

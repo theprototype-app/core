@@ -338,9 +338,11 @@ export function createAgentCore(deps) {
 		const readOnly = READ_ONLY_TOOLS.has(real);
 		// 85 R6: history takes steps back and makes none, and an open batch would keep the line of the
 		// call just before it from settling (agentLogRecorder waits for "no batch open")
-		const batched = !readOnly && real !== 'history';
+		// LIB-06: offering a node for My nodes edits no scene (it waits for the person's card), so it holds no turn or batch
+		const mineOnly = real === 'update_flow_nodes' && args?.save_to_my_nodes !== undefined;
+		const batched = !readOnly && real !== 'history' && !mineOnly;
 		// two-writers: an editing call is one turn (the other writer's call ends first; history too: it moves steps)
-		if (!readOnly && deps.turn) return deps.turn(call, real, () => work(name, args, call, real, readOnly, batched));
+		if (!readOnly && !mineOnly && deps.turn) return deps.turn(call, real, () => work(name, args, call, real, readOnly, batched));
 		return work(name, args, call, real, readOnly, batched);
 	}
 

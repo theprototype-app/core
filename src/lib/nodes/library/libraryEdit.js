@@ -31,20 +31,30 @@ export function importLibraryNodeNow(id) {
 	return { ok: true, data: plan.data, name: item.name, use: item.use, item };
 }
 
+const MINE_FRESH_MS = 3000;
 /**
  * LIB-04: the person's My nodes, newest version of each, read from their account through the cloud plugin. [] when
  * no plugin or nobody is signed in (`signedIn: false`), and on a failed read (`error`), so the palette never blanks.
  * @returns {Promise<{ items: any[], signedIn: boolean, error?: string }>}
  */
-export async function myNodesLibrary() {
+let mineAt = 0;
+/** @type {any} */
+let mineFrom = null;
+/** @param {{ force?: boolean }} [opts] a read within MINE_FRESH_MS of the last one (same account) answers from it */
+export async function myNodesLibrary(opts = {}) {
 	const m = await ensureCodeNodes().catch(() => null);
 	const provider = get(myNodesProvider);
 	if (!m || !provider) {
 		m?.setMineRows([]);
+		mineFrom = null;
 		return { items: [], signedIn: false };
 	}
+	if (!opts.force && mineFrom === provider && Date.now() - mineAt < MINE_FRESH_MS) return { items: m.mineCatalog(), signedIn: true };
 	try {
-		return { items: m.setMineRows(await provider.list()), signedIn: true };
+		const items = m.setMineRows(await provider.list());
+		mineFrom = provider;
+		mineAt = Date.now();
+		return { items, signedIn: true };
 	} catch (e) {
 		return { items: m.mineCatalog(), signedIn: true, error: 'My nodes could not be read: ' + String(/** @type {any} */ (e)?.message ?? e).slice(0, 120) };
 	}
@@ -58,7 +68,7 @@ export async function planMyNodeSave(code) {
 	const m = await ensureCodeNodes().catch(() => null);
 	if (!m) return /** @type {const} */ ({ ok: false, error: 'The node library did not load: reload the tab.' });
 	if (!get(myNodesProvider)) return /** @type {const} */ ({ ok: false, error: 'My nodes needs you to be signed in.', signedIn: false });
-	await myNodesLibrary(); // the next version follows the newest one the account holds now
+	await myNodesLibrary({ force: true }); // the next version follows the newest one the account holds now
 	return m.planMineSave(code);
 }
 
@@ -80,7 +90,7 @@ export async function saveToMyNodes(code) {
 	} catch (e) {
 		return { ok: false, error: 'My nodes could not save it: ' + String(/** @type {any} */ (e)?.message ?? e).slice(0, 120) };
 	}
-	await myNodesLibrary();
+	await myNodesLibrary({ force: true });
 	return done;
 }
 

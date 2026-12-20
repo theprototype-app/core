@@ -110,6 +110,25 @@ describe('import embeds and pins, like a library node', () => {
 	});
 });
 
+describe('updates only move the person\'s own pins', () => {
+	it('another person\'s node of the same name is never offered your newer version', () => {
+		const theirs = libraryEntry(saved(LOCAL, 'mine/rolling-door', '1.0.0').code.replace('? 2', '? 7'));
+		setMineRows([saved(LOCAL, 'mine/rolling-door', '1.0.0'), saved(LOCAL_2, 'mine/rolling-door', '1.0.1')]);
+		const node = { id: 'n1', type: 'script', data: { type: 'script', use: theirs.use, hash: theirs.entry.hash, params: {}, values: {}, sockets: { in: ['a'], out: [] } } };
+		expect(libraryUpdates([node], mineCatalog())).toEqual([]);
+		expect(planLibraryUpdate({ g: { nodes: [node] } }, { [theirs.use]: theirs.entry }, {}, mineCatalog()).items).toEqual([]);
+	});
+});
+
+describe('a large account', () => {
+	it('reads at most 5 MB of text', () => {
+		const pad = '\n// ' + 'x'.repeat(90_000) + '\n';
+		const many = Array.from({ length: 60 }, (_, i) => saved(LOCAL.replace('});\n', '});' + pad).replace('"Rolling Door"', `"Door ${i}"`), `mine/door-${i}`, '1.0.0'));
+		expect(setMineRows(many).length).toBeLessThan(60);
+		expect(setMineRows(many).length).toBeGreaterThan(40);
+	});
+});
+
 describe('the save plan', () => {
 	it('names it from the node, starts at 1.0.0 and moves one patch per changed save', () => {
 		const first = planMineSave(LOCAL);

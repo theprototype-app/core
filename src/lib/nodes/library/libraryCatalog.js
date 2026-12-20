@@ -107,7 +107,7 @@ export function planImport(item, sceneLibrary) {
 export function libraryUpdates(nodes, catalog = libraryCatalog()) {
 	/** @type {Map<string, number>} */
 	const used = new Map();
-	for (const n of nodes) if (isInstance(n)) used.set(n.data.use, (used.get(n.data.use) ?? 0) + 1);
+	for (const n of nodes) if (isInstance(n) && updatable(n)) used.set(n.data.use, (used.get(n.data.use) ?? 0) + 1);
 	const out = [];
 	for (const [use, count] of [...used].sort()) {
 		const { lib, version } = splitUse(use);
@@ -174,7 +174,7 @@ export function planLibraryUpdate(graphs, sceneLibrary, opts = {}, catalog = lib
 	const shapes = new Map();
 	for (const [graphId, g] of Object.entries(graphs ?? {})) {
 		for (const n of Array.isArray(g?.nodes) ? g.nodes : []) {
-			if (!isInstance(n) || (only && !only.has(n.id))) continue;
+			if (!isInstance(n) || (only && !only.has(n.id)) || !updatable(n)) continue;
 			const { lib, version } = splitUse(n.data.use);
 			if (opts.lib && opts.lib !== lib) continue;
 			const to = catalog.find((i) => i.lib === lib);
@@ -207,6 +207,9 @@ export function planLibraryUpdate(graphs, sceneLibrary, opts = {}, catalog = lib
 export const MINE_PREFIX = 'mine/';
 const MAX_MINE = 500;
 const MAX_MINE_CODE = 100_000;
+const MAX_MINE_BYTES = 5_000_000;
+/** @type {Map<string, LibraryItem | null>} one read per text: a list is read again on every save and every AI read */
+const mineRead = new Map();
 /** @type {(LibraryItem & { source: 'mine' })[]} every version the account listed */
 let mineRows = [];
 
@@ -215,17 +218,30 @@ let mineRows = [];
 export function setMineRows(rows) {
 	/** @type {(LibraryItem & { source: 'mine' })[]} */
 	const out = [];
+	let bytes = 0;
 	for (const r of Array.isArray(rows) ? rows.slice(0, MAX_MINE) : []) {
 		if (!r || typeof r.code !== 'string' || r.code.length > MAX_MINE_CODE) continue;
-		const code = canonical(r.code);
-		const p = parseNodeModule(code);
-		if (!p.ok || p.problems.length || !p.lib?.startsWith(MINE_PREFIX)) continue;
-		if ((r.lib !== undefined && r.lib !== p.lib) || (r.version !== undefined && r.version !== p.version)) continue;
-		const item = itemOf(p.lib + '@' + p.version, code, hashOf(code));
-		if (item && !out.some((o) => o.use === item.use)) out.push({ ...item, source: 'mine' });
+		if ((bytes += r.code.length) > MAX_MINE_BYTES) break;
+		let item = mineRead.get(r.code);
+		if (item === undefined) {
+			const code = canonical(r.code);
+			const p = parseNodeModule(code);
+			item = p.ok && !p.problems.length && p.lib?.startsWith(MINE_PREFIX) ? itemOf(p.lib + '@' + p.version, code, hashOf(code)) : null;
+			if (mineRead.size > 1000) mineRead.clear();
+			mineRead.set(r.code, item);
+		}
+		if (!item || (r.lib !== undefined && r.lib !== item.lib) || (r.version !== undefined && r.version !== item.version)) continue;
+		if (!out.some((o) => o.use === item.use)) out.push({ ...item, source: 'mine' });
 	}
 	mineRows = out;
 	return mineCatalog();
+}
+
+/** May this instance be moved to a newer version? A `mine/` pin only when it is one of the person's own saved texts:
+ * another person's node of the same name is never re-pinned onto yours. @param {any} n */
+function updatable(n) {
+	if (!String(n.data.use).startsWith(MINE_PREFIX)) return true;
+	return mineRows.some((r) => r.use === n.data.use && r.hash === n.data.hash);
 }
 
 /** The person's My nodes, the NEWEST version of each, by name ([] when nobody is signed in or nothing is saved).

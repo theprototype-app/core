@@ -3,6 +3,8 @@ import { refProblem } from './objectRefScene.js';
 import { graphOf, graphExists, SCENE_GRAPH, findNodeAnyGraph, flowGraphs } from '../../stores/flowStore';
 import { objectsGroup, lockedObjects } from '../../stores/sceneStore.js';
 import { peers, preparedCard } from '../../stores/appStore.js';
+import { ownerOf, SELF_OWNER } from '../agent/confirmCore.js';
+import { connectorState } from '../connector/connectorStore.js'; // a leaf
 import {
 	createFlowNode,
 	createFlowEdge,
@@ -1658,7 +1660,7 @@ export async function flowDebugTool(args) {
 
 /** placeholder words: the owner's OK is relayed before merge (STATUS "Owner words needed") */
 export const MY_NODES_WORDS = Object.freeze({
-	prompt: '<agent name> wants to save the node "<node>" to your My nodes as <id> <version>. Save it?',
+	prompt: '<agent name> wants to save the node "<node>" (<lines> lines of code) to your My nodes as <id> <version>. Save it?',
 	save: 'Save',
 	notNow: 'Not now'
 });
@@ -1703,7 +1705,7 @@ function mineAnswer(p) {
  * @param {any} want @param {{ by?: string, owner?: string }} [opts]
  */
 export async function saveToMyNodesTool(want, opts) {
-	const owner = String(opts?.owner ?? opts?.by ?? '');
+	const owner = ownerOf(opts?.owner);
 	const by = String(opts?.by || 'The AI').slice(0, 60);
 	if (!want || typeof want !== 'object') return { error: 'save_to_my_nodes: {id: "<a node id>"} offers the person to keep that node in My nodes' };
 	if (want.confirmId !== undefined) {
@@ -1740,7 +1742,9 @@ export async function saveToMyNodesTool(want, opts) {
 		/** @type {any} */ (p).version = r.version;
 		mineAnswerClose(p, 'saved');
 	};
-	const text = MY_NODES_WORDS.prompt.replace('<agent name>', by).replace('<node>', plan.name.slice(0, 60)).replace('<id>', plan.lib).replace('<version>', plan.version);
+	/** @type {Record<string, string>} */
+	const fill = { '<agent name>': by, '<node>': plan.name.slice(0, 60), '<lines>': String(plan.code.split('\n').length - 1), '<id>': plan.lib, '<version>': plan.version };
+	const text = MY_NODES_WORDS.prompt.replace(/<agent name>|<node>|<lines>|<id>|<version>/g, (k) => fill[k]);
 	preparedCard.set({ id: p.id, text, apply: MY_NODES_WORDS.save, notNow: MY_NODES_WORDS.notNow, press });
 	return mineAnswer(p);
 }
@@ -1753,6 +1757,15 @@ function mineAnswerClose(p, status) {
 	preparedCard.update((c) => (c && c.id === p.id ? null : c));
 	for (const wake of p.waiters.splice(0)) wake();
 }
+
+// a connected app that goes away takes its open card down (nobody is left to read the answer); the in-app assistant's stays
+let mineConnectorPhase = '';
+connectorState.subscribe((s) => {
+	const was = mineConnectorPhase;
+	mineConnectorPhase = String(s?.phase ?? '');
+	if (!['connected', 'reconnecting'].includes(was) || ['connected', 'reconnecting'].includes(mineConnectorPhase)) return;
+	for (const p of mineCards.values()) if (p.owner !== SELF_OWNER) mineAnswerClose(p, 'expired');
+});
 
 /** tests: forget every My nodes card */
 export function myNodesCardsResetForTest() {

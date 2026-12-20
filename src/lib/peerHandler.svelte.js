@@ -2899,25 +2899,18 @@ export class PeerConnection {
 			noteNodeSyncHandshake(conn.peer)
 			return
 		}
-		sendToPeer(conn, {type: 'gettriggers'})
-		// a reply never reverts a data write we make after this ask; `ask` = the id the reply echoes (ggp-reply-mark)
-		sendToPeer(conn, {type: 'getnodes', ask: noteNodesAsked(conn.peer)})
-		noteNodeSyncHandshake(conn.peer) // 54i row g: a deferred ask re-arms the nodesync join window
-		sendToPeer(conn, {type: 'getannotations'})
-		sendToPeer(conn, {type: 'getjoints'})
-		sendToPeer(conn, {type: 'getanim'})
-		sendToPeer(conn, {type: 'getscenepost'})
-		sendToPeer(conn, {type: 'getscenebake'}) // 98 P1
-		// CO1: a REQUEST rather than a push, because a scene that never colocated must
-		// send nothing at all — `sendRoomAnchor` returns early on a null anchor, so the
-		// handshake of a non-colocated session is byte-identical to what it always was.
-		sendToPeer(conn, {type: 'getroomanchor'})
-		sendToPeer(conn, {type: 'getshadergraphs'})
-		sendToPeer(conn, {type: 'gethuds'})
-		sendToPeer(conn, {type: 'gethudvalues'})
-		sendToPeer(conn, {type: 'getseqs'}) // 48 S2
-		sendToPeer(conn, {type: 'gettpchats'}) // 56 C10
-		sendToPeer(conn, {type: 'getunderlays'}) // 60 Q5
+		// NET-05: the same requests, one by one, from the same list a `getstate` stands for (wire/registry.js
+		// STATE_PULLS: its order is the order here, `gettriggers` ahead of `getnodes`). `getroomanchor` is a REQUEST
+		// rather than a push (CO1): a scene that never colocated answers nothing at all.
+		for (const type of STATE_PULLS) {
+			if (type !== 'getnodes') {
+				sendToPeer(conn, {type})
+				continue
+			}
+			// a reply never reverts a data write we make after this ask; `ask` = the id the reply echoes (ggp-reply-mark)
+			sendToPeer(conn, {type: 'getnodes', ask: noteNodesAsked(conn.peer)})
+			noteNodeSyncHandshake(conn.peer) // 54i row g: a deferred ask re-arms the nodesync join window
+		}
 	}
 
 	// Send the initial handshake (locks, known hosts, whitelist, object/node sync requests).
@@ -3037,22 +3030,10 @@ export class PeerConnection {
 		// …and neither does a link that came back through the reconnect check: what both sides hold is this session's scene
 		const holdContent = secret || (getobjects && !opts.heal && !this.cameBack.has(peerId) && connectDecisionApplies(get(sessionHost) === peerId, myScene()?.scene ?? ''));
 		if (holdContent && !secret) noteHandshakeDeferred(peerId);
-		if (!holdContent) {
-			sendToPeer(conn, environmentState())
-			sendToPeer(conn, musicState())
-			if (soundEditsState().changedAt) sendToPeer(conn, soundEditsState()) // 102b-sound
-			if (scenePanelsState().changedAt) sendToPeer(conn, scenePanelsState()) // 67 S2
-			sendToPeer(conn, scenePhysicsState())
-			// 23-A2/A4: the musical transport and the patch are scene singletons like the
-			// three above, so they are withheld by the same condition — a joiner's fresher
-			// `changedAt` would otherwise clobber the host's tempo and routing
-			sendToPeer(conn, transportState())
-			sendToPeer(conn, patchState())
-			// L-C: one per post DOCUMENT — the scene look and any camera looks
-			for (const state of scenePostStates()) sendToPeer(conn, state)
-			// 98 P1: the bake, only once this scene has ever had one (an unbaked scene says nothing)
-			if (sceneBakeState().changedAt) sendToPeer(conn, sceneBakeState())
-		}
+		// NET-05: the scene singletons, from the one list (WORLD_PUSH, bottom of this file): sky, music, sound edits,
+		// scene panels, physics, tempo, routing, the looks, the bake. Withheld together: a joiner's fresher `changedAt` would
+		// otherwise clobber the host's (23-A2/A4 for tempo and routing)
+		if (!holdContent) pushWorldRows(conn, (row) => !row.late)
 		sendToPeer(conn, handModelState())
 		sendToPeer(conn, envPresetsState())
 		sendToPeer(conn, materialPresetsState())
@@ -3060,14 +3041,10 @@ export class PeerConnection {
 		// scene, so it is not two worlds merging: without the flag the far side asked share-or-stash
 		// and its gate DROPPED everything we sent (net-reconnect / net-drop: open both ways, edits lost)
 		if (getobjects && !holdContent) this.requestFullState(conn, opts.heal ? { arriving: true, known: true } : this.cameBack.has(peerId) ? { known: true } : {})
-		// singleton PUSH, like environmentState/scenePhysicsState above
-		if (!holdContent) sendToPeer(conn, gameStatePayload())
-		// 34 R2: the kit document, the same singleton push (its events are NOT sent: history fires nothing)
-		if (!holdContent) sendToPeer(conn, kitPayload())
-		// 34 R2 (kit-entities): the entity set, from every peer that holds one (kit.snapshots)
-		if (!holdContent) for (const msg of kitEntityPayloads()) sendToPeer(conn, msg)
-		// 34 R3 (D1): every behaviour document this peer holds (a joiner takes the newer)
-		if (!holdContent) for (const msg of behaviourPayloads()) sendToPeer(conn, msg)
+		// NET-05: the documents that follow the asks, from the same list: the game, the kit document (34 R2: its
+		// events are NOT sent, history fires nothing), the kit's entity set from every peer that holds one, and
+		// every behaviour document this peer holds (34 R3 D1: a joiner takes the newer)
+		if (!holdContent) pushWorldRows(conn, (row) => !!row.late)
 		// 24-A A2: WHETHER A SIM IS RUNNING HERE, for a late joiner. `simulate` went out at
 		// start/stop only, so a peer joining mid-run kept `remoteSimulating` null and neither
 		// the knock probes nor play-mode grab armed until the sim restarted (A1's finding;
@@ -4449,6 +4426,46 @@ export class PeerConnection {
 }
 
 /**
+ * NET-05: THE LATE-JOIN PUSH LIST. The scene documents a peer STATES when a link opens (`sendHandshake`: join,
+ * room arrival, heal) and repeats with a consented objects reply (`pushWorldState`), in the order they go out.
+ * One list, so the two cannot drift: a new scene document is one row here.
+ *
+ * `late`: the handshake sends the row AFTER its asks (`requestFullState`), the others before.
+ * `handshakeOnly`: the objects reply leaves the row out (tempo and routing, as it always did).
+ * `msgs`: what to send now; empty when the document has never been written (sound edits, the bake).
+ * `simulate` is not a row: each of the two callers has its own condition for it.
+ * @type {ReadonlyArray<{name: string, late?: boolean, handshakeOnly?: boolean, msgs: () => Iterable<any>}>}
+ */
+const WORLD_PUSH = Object.freeze([
+	{ name: 'environment', msgs: () => [environmentState()] },
+	{ name: 'music', msgs: () => [musicState()] },
+	// 102b-sound: only once a sound was ever edited
+	{ name: 'sound edits', msgs: () => (soundEditsState().changedAt ? [soundEditsState()] : []) },
+	// 67 S2: the scene panels, only once a panel was ever made
+	{ name: 'scene panels', msgs: () => (scenePanelsState().changedAt ? [scenePanelsState()] : []) },
+	{ name: 'physics', msgs: () => [scenePhysicsState()] },
+	{ name: 'transport', handshakeOnly: true, msgs: () => [transportState()] },
+	{ name: 'patch', handshakeOnly: true, msgs: () => [patchState()] },
+	// L-C: one per post DOCUMENT, the scene look and any camera looks
+	{ name: 'looks', msgs: () => scenePostStates() },
+	// 98 P1: the bake, only once this scene has ever had one (an unbaked scene says nothing)
+	{ name: 'bake', msgs: () => (sceneBakeState().changedAt ? [sceneBakeState()] : []) },
+	{ name: 'game', late: true, msgs: () => [gameStatePayload()] },
+	{ name: 'kit', late: true, msgs: () => [kitPayload()] },
+	{ name: 'kit entities', late: true, msgs: () => kitEntityPayloads() },
+	{ name: 'behaviours', late: true, msgs: () => behaviourPayloads() }
+]);
+
+/** Send the rows of WORLD_PUSH that `pick` keeps, in list order, down one link.
+ * @param {any} conn @param {(row: {late?: boolean, handshakeOnly?: boolean}) => boolean} pick */
+function pushWorldRows(conn, pick) {
+	for (const row of WORLD_PUSH) {
+		if (!pick(row)) continue;
+		for (const msg of row.msgs()) sendToPeer(conn, msg);
+	}
+}
+
+/**
  * R22 round 33 — WHAT A CONSENTED OBJECTS REPLY OWES BESIDE THE OBJECTS.
  *
  * The five scene singletons below are PUSHED by `sendHandshake` and never requested:
@@ -4476,18 +4493,8 @@ function pushWorldState(peerId) {
 	const peer = get(peers);
 	const conn = peer?.connections?.[peerId];
 	if (!conn?.open) return;
-	sendToPeer(conn, environmentState());
-	sendToPeer(conn, musicState());
-	if (soundEditsState().changedAt) sendToPeer(conn, soundEditsState()); // 102b-sound
-	if (scenePanelsState().changedAt) sendToPeer(conn, scenePanelsState()); // 67 S2
-	sendToPeer(conn, scenePhysicsState());
-	// L-C: one per post DOCUMENT — the scene look and any camera looks
-	for (const state of scenePostStates()) sendToPeer(conn, state);
-	if (sceneBakeState().changedAt) sendToPeer(conn, sceneBakeState()); // 98 P1
-	sendToPeer(conn, gameStatePayload());
-	sendToPeer(conn, kitPayload());
-	for (const msg of kitEntityPayloads()) sendToPeer(conn, msg);
-	for (const msg of behaviourPayloads()) sendToPeer(conn, msg);
+	// NET-05: the handshake's own rows in the handshake's order, minus the two it alone sends (tempo, routing)
+	pushWorldRows(conn, (row) => !row.handshakeOnly);
 	// mac-play-sim-successor-3: A RUNNING WORLD IS PART OF THE WORLD. The handshake's `simulate` push is ROOM content,
 	// so a peer whose own share-or-stash question (or round 33's connect decision) held us DROPPED it, and nothing else
 	// re-states a run: it got our world and our moves, believed nobody steps, and on Play started a second world (the

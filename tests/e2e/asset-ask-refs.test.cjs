@@ -6,6 +6,7 @@
 //   2. G makes the scene name another file of H's (a synced rename): refused, no bytes, and H is asked;
 //   3. Keep private: still refused, and H is not asked about that file again;
 //   4. another file, Share: it reaches G without a new ask;
+//   4b. G gives a decal an image of H's (a push on assign, not an ask): the push is held, no bytes, no share mark;
 //   5. the setting back on "Any the scene uses": the file from 2 is answered (the behaviour before).
 //
 // Run: APP_URL='https://localhost:5990/' npm run e2e -- asset-ask-refs
@@ -77,6 +78,12 @@ h.run(async () => {
 			secret: await add('secret.txt', 'private: only a guest points the scene at this'),
 			second: await add('second.txt', 'private until the host says Share')
 		};
+		// a real image: a decal decodes what it is given
+		const c = document.createElement('canvas');
+		c.width = c.height = 4;
+		c.getContext('2d').fillRect(0, 0, 4, 4);
+		const png = await new Promise((r) => c.toBlob(r, 'image/png'));
+		out.picture = (await s.explorer.addItemFromBytes(await png.arrayBuffer(), 'picture.png', null)).hash;
 		s.commandsHandler.sceneCommand('/create box');
 		await new Promise((r) => setTimeout(r, 1300));
 		s.objectActions.deselectObject();
@@ -88,7 +95,7 @@ h.run(async () => {
 		s.sessionVolumes.setShareScope('none');
 		return out;
 	});
-	h.check(!!f.before && !!f.secret && !!f.second && !!f.scene, 'premise: H holds its files and the saved scene');
+	h.check(!!f.before && !!f.secret && !!f.second && !!f.picture && !!f.scene, 'premise: H holds its files and the saved scene');
 
 	await h.connect(G, H);
 	await h.eventually(() => debug(H), (d) => d.sentTo.includes(G.id), "premise: G is H's guest", 30000);
@@ -125,6 +132,36 @@ h.run(async () => {
 	h.check(!(await holds(G, f.second)), '...no bytes before the answer');
 	h.check(await press(H, 'Share'), 'premise: the question has a Share button');
 	await h.eventually(() => holds(G, f.second), (x) => x === true, 'Share: the file reaches G without a new ask', 20000);
+
+	// ---- 4b. a push on assign --------------------------------------------------------------------------
+	// G puts a decal on the box and gives it H's picture: H's own scene code would push the image on assign
+	const decal = await G.page.evaluate(async (x) => {
+		const s = window.__tp.test.v1;
+		let group;
+		s.objectsGroup.subscribe((v) => (group = v))();
+		const box = group.children.find((c) => c.isMesh);
+		const e = await s.decalEdit;
+		const made = e.placeDecalOn(box, [box.position.x + 0.5, box.position.y, box.position.z], [1, 0, 0], { size: [0.3, 0.3, 0.25], quiet: true });
+		if (!made) return 'refused: ' + e.lastDecalRefusal();
+		e.setDecalFor(made.uuid, { image: x });
+		return made.uuid;
+	}, f.picture);
+	h.check(!!decal && !decal.startsWith('refused'), `premise: G placed a decal with H's picture (${decal})`);
+	await h.eventually(
+		() =>
+			H.page.evaluate((u) => {
+				let group;
+				window.__tp.test.v1.objectsGroup.subscribe((v) => (group = v))();
+				return group.getObjectByProperty('uuid', u)?.userData?.decal?.image ?? '';
+			}, decal),
+		(x) => x === f.picture,
+		"premise: the decal and its image name reached H's scene",
+		20000
+	);
+	await h.eventually(() => lines(H, 'held push ' + f.picture.slice(0, 12)), (n) => n >= 1, 'a push of a file only a guest assigned is held', 20000);
+	await G.page.waitForTimeout(2500);
+	h.check(!(await holds(G, f.picture)), '...and no bytes reached G');
+	h.check(!(await H.page.evaluate((x) => window.__tp.test.v1.explorer.itemByHash(x)?.share, f.picture)), '...and the file got no share mark');
 
 	// ---- 5. the setting off: the behaviour before --------------------------------------------------------
 	await H.page.evaluate(() => window.__tp.test.v1.sessionVolumes.setSceneRefs('any'));

@@ -2,22 +2,27 @@
 // (set_look {action: "paint"} through a real connector tab and a fake relay) and for a person (the UV editor's
 // Paint panel row). Asserted on PIXELS and colours, on the painter and on a second peer:
 //   1. AI, a map: edges on a box-unwrapped textured slab paint red near its edges only (not the face middles),
-//      ONE undo step, B has the same pixels (meshPaint.mapHash), undo takes it back on both.
+//      ONE undo step, B has the same committed map (its bytes) and red share, undo takes it back on both.
 //   2. AI, vertex colours: top on a plain box (overlapping UVs) paints the up-facing corners green only, B the same.
 //   3. AI refusals and "nothing painted": unknown rule, no colour, roughness on a mesh with no usable UVs, cavity on a
 //      box (no inner edges): an answer that says why, and no undo step.
 //   4. the person: Paint by rule ▸ Top in the panel paints the selected object, one undo step.
 // Run: APP_URL='https://localhost:7435/' node tests/e2e/paint-rule.test.cjs
+const path = require('path');
+const { pathToFileURL } = require('url');
 const h = require('./helpers.cjs');
 const { installProvider, fakeRelay, connectorPhase } = require('./connectorFake.cjs');
 
 const undoDepth = (peer) => peer.page.evaluate(() => new Promise((r) => window.__tp.test.v1.history.undoStack.subscribe((v) => r(v.length))()));
 const undo = (peer) => peer.page.evaluate(() => window.__tp.test.v1.history.undo());
-/** the colour map's pixel hash (the painter's own read), or null before it has one */
-const hashOf = (peer, uuid) => peer.page.evaluate(async (uuid) => {
-	const w = window.__tp.test.v1;
-	return w.meshPaint ? w.meshPaint.mapHash(uuid, 0, 'color') : null;
-}, uuid);
+/** the committed colour map (its data URL: the same bytes on every peer once the commit has landed) */
+const urlOf = (peer, uuid) =>
+	peer.page.evaluate((uuid) => {
+		let g;
+		window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))();
+		return g?.getObjectByProperty('uuid', uuid)?.material?.userData?.mapDataUrl ?? null;
+	}, uuid);
+const sized = (u) => (u ? u.slice(0, 22) + '..' + u.length : String(u));
 /** share of the colour map's pixels that are red (painted) */
 const redShare = (peer, uuid) =>
 	peer.page.evaluate((uuid) => {
@@ -58,7 +63,12 @@ const coloursOf = (peer, uuid) =>
 		return { key: out.join(','), green, corners: n, vertexColors: !!o.material?.vertexColors };
 	}, uuid);
 
+const agentDir = path.join(__dirname, '../../tools/agent');
+
 h.run(async () => {
+	// the agent package's own listing: set_look {action: "paint"} resolves to the tab's paint_by_rule
+	const catalog = require(path.join(agentDir, 'catalog.json'));
+	const { resolveFamilyCall } = await import(pathToFileURL(path.join(agentDir, 'src/catalog.js')).href);
 	const browser = await h.launch();
 	const A = await h.setupPage(browser, 'A');
 	await A.page.evaluate(() => window.__tp.test.v1.aiAssistantHidden.set(''));
@@ -79,7 +89,15 @@ h.run(async () => {
 		const a = await raw(tool, args);
 		return a?.result ?? a;
 	};
-	const paint = (args) => call('set_look', { action: 'paint', ...args });
+	/** a family call as the agent package sends it: resolved to the fine tool, then to the tab */
+	const family = async (name, args) => {
+		const r = resolveFamilyCall(catalog.connector.families, name, args);
+		if (r && r.error) return { error: r.error };
+		return call(r ? r.tool : name, r ? r.args : args);
+	};
+	const paint = (args) => family('set_look', { action: 'paint', ...args });
+	h.check(catalog.connector.tools.some((t) => t.name === 'set_look'), 'set_look is in the connector listing');
+	h.check(JSON.stringify(resolveFamilyCall(catalog.connector.families, 'set_look', { action: 'paint', rule: 'top' })) === '{"tool":"paint_by_rule","args":{"rule":"top"}}', 'set_look {paint} resolves to paint_by_rule');
 	const short = (x) => String(JSON.stringify(x)).slice(0, 300);
 
 	const made = await call('create_objects', {
@@ -99,19 +117,21 @@ h.run(async () => {
 
 	// ---- 1. edges on a map -----------------------------------------------------------------------------------------
 	console.log('\n=== 1. AI: edges on a textured, unwrapped slab ===');
-	const hash0 = await hashOf(A, slab);
+	const url0 = await urlOf(A, slab);
 	const d0 = await undoDepth(A);
 	const edges = await paint({ object: slab, rule: 'edges', color: '#ff0000', width: 0.1, hardness: 1 });
 	h.check(edges?.ok === true && edges.mode === 'map' && edges.edges === 12 && edges.painted > 0, `edges: a map, 12 outer edges, texels painted (${short(edges)})`);
 	h.check((await undoDepth(A)) === d0 + 1, 'one undo step');
 	const share = await redShare(A, slab);
 	h.check(share > 0.02 && share < 0.6, `red near the edges only, not the whole map (${share.toFixed(3)})`);
-	const hash1 = await hashOf(A, slab);
-	h.check(!!hash1 && hash1 !== hash0, 'A: the map changed');
-	await h.eventually(() => hashOf(B, slab), (x) => x === hash1, '1. B has exactly the painted pixels', 20000);
+	const url1 = await urlOf(A, slab);
+	h.check(!!url1 && url1 !== url0, `A: a new map was committed (${sized(url0)} -> ${sized(url1)})`);
+	await h.eventually(() => urlOf(B, slab), (x) => x === url1, '1. B has exactly the committed map', 20000);
+	await h.eventually(() => redShare(B, slab), (x) => Math.abs(x - share) < 0.02, '1. B shows the same red share', 20000);
 	await undo(A);
-	await h.eventually(() => hashOf(A, slab), (x) => x === hash0, '1. undo: A is back to the map before', 15000);
-	await h.eventually(() => hashOf(B, slab), (x) => x === hash0, '1. undo: B is back too', 20000);
+	await h.eventually(() => urlOf(A, slab), (x) => x === url0, '1. undo: A is back to the map before', 15000);
+	await h.eventually(() => urlOf(B, slab), (x) => x === url0, '1. undo: B is back too', 20000);
+	await h.eventually(() => redShare(B, slab), (x) => x >= 0 && x < 0.001, '1. undo: no red left on B', 20000);
 
 	// ---- 2. top on vertex colours ----------------------------------------------------------------------------------
 	console.log('\n=== 2. AI: top on a plain box (vertex colours) ===');
@@ -154,13 +174,13 @@ h.run(async () => {
 	const titled = await A.page.evaluate(() => [...document.querySelectorAll('#paint-rule button')].map((b) => !!b.getAttribute('title')));
 	h.check(titled.length === 3 && titled.every(Boolean), `three rule buttons, each with a tooltip (${short(titled)})`);
 	const d3 = await undoDepth(A);
-	const before = await hashOf(A, slab);
+	const before = await urlOf(A, slab);
 	await A.page.locator('#paint-rule button[data-rule="top"]').click();
 	await h.eventually(() => undoDepth(A), (n) => n === d3 + 1, '4. one undo step from the panel', 15000);
-	const after = await hashOf(A, slab);
-	h.check(!!after && after !== before, '4. the slab map changed');
-	await h.eventually(() => hashOf(B, slab), (x) => x === after, '4. B has the panel paint', 20000);
+	const after = await urlOf(A, slab);
+	h.check(!!after && after !== before, '4. a new map was committed');
+	await h.eventually(() => urlOf(B, slab), (x) => x === after, '4. B has the panel paint', 20000);
+	await h.eventually(() => redShare(B, slab), (x) => x > 0.05, '4. B shows red on the top', 20000);
 
-	await browser.close();
-	h.finish();
+	await h.finish(browser);
 });

@@ -1700,7 +1700,7 @@ async function dispatchCases(name, args, opts, rawName, physics) {
 			if (start && (args?.action ?? 'parts') !== 'parts') return { error: 'start goes with action "parts"' };
 			if (!start) return await animateParts(args ?? {});
 			const made = await animateParts({ ...args, loop: false, play: false });
-			if (!made?.ok) return made;
+			if (!('ok' in made)) return made;
 			const radius = Math.min(50, Math.max(0.5, Number(args.radius) || 3));
 			const from = start === 'near' ? { ref: 'w', type: 'onarea', data: { to: 'player', radius, once: true } } : { ref: 'w', type: 'onclick', data: {} };
 			const wired = createFlowNodesTool({

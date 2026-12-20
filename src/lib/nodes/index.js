@@ -67,6 +67,16 @@ export function nodeTickOf(type) {
 	return registry.defs.get(type)?.tick ?? undefined;
 }
 
+/** NODE-01: a core action type's fire (what it does on a fresh trigger stamp); undefined = not a core action, or its fire still lives in flowRuntime @param {string} type */
+export function nodeFireOf(type) {
+	return registry.defs.get(type)?.fire ?? undefined;
+}
+
+/** NODE-01: what a core HUD type says on its element at the HUD publish; undefined = it says nothing there @param {string} type */
+export function nodeHudStateOf(type) {
+	return registry.defs.get(type)?.hudState ?? undefined;
+}
+
 /** NODE-01: the core types with their own keyed runtime, palette order, each with its `tickPairs` @returns {[string, import('./registry.js').NodePairTick][]} */
 export function corePairTicks() {
 	/** @type {[string, import('./registry.js').NodePairTick][]} */

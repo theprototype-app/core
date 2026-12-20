@@ -88,6 +88,7 @@ const leave = (p) =>
 h.run(async () => {
 	const browser = await h.launch();
 	const H = await h.setupPage(browser, 'H');
+	H.keepProjectAsk = true; // this suite answers the first-join question itself (helpers.connect answers Not now otherwise)
 	const G = await h.setupPage(browser, 'G');
 	const X = await h.setupPage(browser, 'X');
 	for (const peer of [H, G, X]) {

@@ -18,10 +18,12 @@
 import { get } from 'svelte/store';
 import { peers, userdata, showToast } from '../stores/appStore';
 import { sessionHost } from './connectionState';
-import { explorerFolders, explorerItems, createFolder, addItemFromBytes, itemBlob, itemByHash, registerLandingFolder } from './explorer';
+import { explorerFolders, explorerItems, hiddenItems, createFolder, addItemFromBytes, itemBlob, itemByHash, registerLandingFolder } from './explorer';
 import { setShareScope, shareScope } from './shareScope';
 import { sessionProjectRecord, setSessionProjectRecord, activeSessionProject, clearOpenedRecords } from './sessionProjectState';
-import { projectRoot, projectHashSet, projectNameForScene, projectName, shouldAskMakeProject, markAsked, resumesProject, fallbackShareScope, sweepPlan, vouchedHashes, sceneOwnFiles, createCopyQuestions, copyQuestionText, mergeBefore } from './sessionProjectCore.js';
+import { projectRoot, projectHashSet, projectNameForScene, projectName, shouldAskMakeProject, markAsked, resumesProject, fallbackShareScope, sweepPlan, vouchedHashes, sceneOwnFiles, createCopyQuestions, copyQuestionText, mergeBefore, cleanHeldRefs, addHeldRefs, dropHeldRefs, unvouchedNamed } from './sessionProjectCore.js';
+import { recordShared } from './sessionVolumeCore.js';
+import { safeStorage } from './safeStorage';
 import { currentLevel, levelItems } from './levels';
 import { sceneAssets } from './sceneAssets';
 import { REJOIN_WINDOW_MS } from './rejoin';
@@ -75,11 +77,75 @@ function linkedNow() {
 	return Object.values(p?.connections ?? {}).some((/** @type {any} */ c) => !!c?.open);
 }
 
+// ---- strict "My files in a scene": the files a scene named while we did not vouch for them ----------------
+// Device-local and kept: the answer "Keep private" (or no answer, or a reference nobody asked about yet) holds
+// after a reload, in a new room and on another day. Only the person's own Share takes a file off the list.
+export const HELD_REFS_KEY = 'session:heldRefs';
+
+function savedHeld() {
+	try {
+		return cleanHeldRefs(JSON.parse(safeStorage.getItem(HELD_REFS_KEY) ?? 'null'));
+	} catch {
+		return cleanHeldRefs(null);
+	}
+}
+let heldRefs = typeof localStorage !== 'undefined' ? savedHeld() : cleanHeldRefs(null);
+// another tab of this device added to the list: both lists count
+if (typeof window !== 'undefined')
+	window.addEventListener('storage', (e) => {
+		if (e.key !== HELD_REFS_KEY) return;
+		const theirs = savedHeld();
+		heldRefs = { ...addHeldRefs(heldRefs, theirs.hashes), full: heldRefs.full || theirs.full };
+	});
+
+/** @param {{hashes: string[], full: boolean}} next */
+function setHeld(next) {
+	if (next === heldRefs) return;
+	heldRefs = next;
+	try {
+		safeStorage.setItem(HELD_REFS_KEY, JSON.stringify(next));
+	} catch {}
+}
+
+/** Is a record of ours that nobody shared holding these bytes (visible or on the hidden shelf)? A file somebody
+ * sent us is theirs to have named. @param {string} hash */
+function heldPrivately(hash) {
+	const mine = (/** @type {any} */ i) => i?.hash === hash && i.share !== 'peer' && !i.sharedBy && !recordShared(i);
+	return get(explorerItems).some(mine) || get(hiddenItems).some(mine);
+}
+
+/**
+ * Strict setting: remember the files of ours the scene names that we do not vouch for (`named` = the scene's
+ * files, and the ones its free text names). `everything`: the scene came from a file somebody handed us, so
+ * nothing in it counts as "the scene as I left it". @param {Iterable<string>} named
+ * @param {{allowed?: {has: (h: string) => boolean}, everything?: boolean}} [o] @returns {string[]} the files added
+ */
+export function holdUnvouched(named, o = {}) {
+	if (!sceneRefsStrict()) return [];
+	const none = { has: () => false };
+	const add = unvouchedNamed({ named, sceneFile: sceneFileHashes(false), vouched: o.everything ? none : hostVouched(), allowed: o.allowed ?? none, mine: heldPrivately });
+	const before = heldRefs;
+	setHeld(addHeldRefs(heldRefs, add));
+	return before === heldRefs ? [] : add;
+}
+
+/** The person shared these files: off the held list. @param {Iterable<string>} hashes */
+export function releaseHeld(hashes) {
+	setHeld(dropHeldRefs(heldRefs, hashes));
+}
+
+/** debug + tests: the held list */
+export function heldRefsDebug() {
+	return { hashes: [...heldRefs.hashes], full: heldRefs.full };
+}
+
 /** The scene's files the host vouches for without a question: the scene's own file and the files from before
- * the guests came, or the whole scene while nobody is linked (every edit is the host's own then). */
+ * the guests came, or the whole scene while nobody is linked (every edit is the host's own then). The strict
+ * setting never vouches for a file on the held list. */
 export function hostVouched() {
+	const strict = sceneRefsStrict();
 	// the scene's files when this room's first guest arrived, kept with the session record (a reload keeps them)
-	return vouchedHashes({ room: myRoom(), linked: linkedNow(), before: get(sessionProjectRecord)?.before, scene: sceneHashesNow(), sceneFile: sceneFileHashes(!sceneRefsStrict()) });
+	return vouchedHashes({ room: myRoom(), linked: linkedNow(), before: get(sessionProjectRecord)?.before, scene: sceneHashesNow(), sceneFile: sceneFileHashes(!strict), held: strict ? heldRefs : null });
 }
 
 /**

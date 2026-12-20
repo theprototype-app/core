@@ -55,3 +55,12 @@ export const editorFilesText = (v) =>
 	v === 'mine' ? 'Editors can use the files you added or shared. You are asked about any other.' : 'Editors can use any file the scene can reference.';
 
 export const editorFilesNote = derived(sceneRefs, editorFilesText);
+
+/** The files the scene file read last brought its own bytes for (their real content hashes): the writer of that
+ * file held them, so naming them tells nobody anything about this device's files. @type {Set<string>} */
+let fileCarried = new Set();
+/** @param {Set<string>} hashes the reader's own set, filled while it reads */
+export function noteFileCarried(hashes) {
+	fileCarried = hashes;
+}
+export const carriedByFile = () => fileCarried;

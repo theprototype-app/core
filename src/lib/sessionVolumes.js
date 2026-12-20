@@ -44,8 +44,8 @@ import { activeSessionProject, activeProjectId } from './sessionProjectState';
 import { cleanVolumeProject, awayLabel, projectRoot, projectName, inProjectFolder, projectVolumeName, freeRootName, neverShared, returnsAs, validSyncNonce, cleanSyncFiles, projectFolderName, readsAsBackups, SYNC_HOST_BACKUP_FOLDER } from './sessionProjectCore.js';
 import { initProjectSync, handleSyncAnswer, signSyncAnswer, syncSoon, bindCopy, boundCopyFolder } from './sessionProjectSync';
 export { projectSyncDebug, answerSyncQuestion, answerSyncWaiting, spendSyncAllowance, syncNow } from './sessionProjectSync';
-import { sceneHashesNow, sessionGuestJoined, hostVouched, onBeforeCaptured, extendBefore } from './sessionProject';
-import { sceneRefs, sceneRefsStrict, setSceneRefs } from './sceneRefTrust';
+import { sceneHashesNow, sessionGuestJoined, hostVouched, onBeforeCaptured, extendBefore, holdUnvouched, releaseHeld } from './sessionProject';
+import { sceneRefs, sceneRefsStrict, setSceneRefs, carriedByFile } from './sceneRefTrust';
 import { createCopyQuestions } from './sessionProjectCore.js';
 // session projects P1: the runtime rides this lazy chunk (Connect's Work in and the suites reach it here)
 export { makeSessionProject, useRememberedProject, workInLibrary, sessionProjectDebug, deactivateSessionProject } from './sessionProject';
@@ -61,6 +61,7 @@ import {
 	recordShared,
 	sceneRefTrusted,
 	sceneRefQuestionText,
+	sceneFileLeftOutText,
 	REF_QUESTION_MAX,
 	refusedAsUnvouched,
 	ownOffer,
@@ -366,8 +367,8 @@ function answerVolumeGet(from, data) {
 }
 
 /** Every hash-shaped word in the open scene, at most a few seconds old. Only a request for a file we hold that
- * nothing else explains comes here, because reading the whole scene is not free. The chats stay out: their
- * text is not a reference, and anybody in a session may write in them.
+ * nothing else explains comes here, because reading the whole scene is not free. The chats and the game's
+ * state (outcome, variables) stay out: their text is not a reference, and people below Editor may write them.
  * @type {{words: Set<string>, at: number, running: Promise<Set<string>> | null}} */
 const sceneWords = { words: new Set(), at: 0, running: null };
 const SCENE_WORDS_MS = 5000;
@@ -377,7 +378,8 @@ function readSceneWords() {
 	if (Date.now() - sceneWords.at < SCENE_WORDS_MS) return Promise.resolve(sceneWords.words);
 	sceneWords.running ??= import('./sessions')
 		.then((m) => {
-			const { chats: _chats, ...scene } = m.buildSessionPayload('', { thumbnail: false, refsOnly: true });
+			// the game's state stays out like the chats: anybody playing may write its outcome and variables
+			const { chats: _chats, game: _game, ...scene } = m.buildSessionPayload('', { thumbnail: false, refsOnly: true });
 			sceneWords.words = new Set(JSON.stringify(scene)?.match(/[0-9a-f]{32,}/g) ?? []);
 			sceneWords.at = Date.now();
 			return sceneWords.words;
@@ -427,6 +429,45 @@ function assetFacts(from, hash, wordsAge = SCENE_WORDS_MS) {
 	};
 }
 
+/** the left-out notice last shown (the same files are not announced again for a while) */
+const leftOutSaid = { key: '', at: 0 };
+const LEFT_OUT_AGAIN_MS = 10 * 60 * 1000;
+
+/**
+ * The files a scene file written now may carry, when this device narrows it (else null):
+ *   "My files in a scene: Only ones I added or shared": a file we vouch for, one the person said Share for, or a
+ *     record that is shared. A file on the held list never rides on a reference alone.
+ *   "This project" while we host: a record of the project, or a file we vouch for (the sweep copies those in).
+ * `leftOut` tells the person here, by the names on their own records; nobody else is told which files.
+ * @returns {Promise<{may: (hash: string) => boolean, leftOut: (hashes: string[]) => void} | null>}
+ */
+export async function sceneFileCarries() {
+	const strict = sceneRefsStrict();
+	const project = projectOnly();
+	if (!strict && !project) return null;
+	// what the scene names right now is known before the file is written
+	if (strict) holdScanFiles();
+	const vouched = hostVouched();
+	/** @type {any[]} */
+	const items = get(explorerItems) ?? [];
+	const inProject = project ? new Set(projectRecords().map((i) => i.hash)) : null;
+	const strictMay = (/** @type {string} */ h) => allowedRefs.has(h) || vouched.has(h) || fileSharedFor(items, h, false);
+	return {
+		may: (hash) => (inProject ? inProject.has(hash) || vouched.has(hash) : strictMay(hash)),
+		leftOut: (hashes) => {
+			const held = hashes.filter((h) => !!itemByHash(h));
+			if (!held.length) return;
+			note('scene file left out ' + held.map((h) => h.slice(0, 12)).join(' '));
+			const key = [...held].sort().join(' ');
+			if (leftOutSaid.key === key && Date.now() - leftOutSaid.at < LEFT_OUT_AGAIN_MS) return;
+			leftOutSaid.key = key;
+			leftOutSaid.at = Date.now();
+			const own = (/** @type {string} */ h) => items.find((i) => i?.hash === h && i.share !== 'peer') ?? itemByHash(h);
+			showToast(sceneFileLeftOutText(held.map((h) => String(own(h)?.name ?? 'a file')), !!inProject));
+		}
+	};
+}
+
 /** the "Send it to people in this session?" questions: one open at a time, each file asked once
  * @type {{q: ReturnType<typeof createCopyQuestions>, waiting: Set<string>, later: any}} */
 const refAsk = { q: createCopyQuestions(), waiting: new Set(), later: null };
@@ -452,6 +493,8 @@ export function scenePushTrusted(hash) {
 
 /** A peer asked for a file the scene names and we do not vouch for, or a push of one was held. @param {string} hash */
 function askSceneRef(hash) {
+	// kept on this device until the person shares it: a reload or a new room does not make it "the scene as I left it"
+	holdUnvouched([hash], { allowed: allowedRefs });
 	if (refAsk.q.covered(hash) || refAsk.waiting.size >= 200) return;
 	refAsk.waiting.add(hash);
 	openRefQuestion();
@@ -485,6 +528,7 @@ function openRefQuestion() {
 				for (const h of list) {
 					if (!scene.has(h) && !words.has(h)) continue;
 					allowedRefs.add(h);
+					releaseHeld([h]);
 					note('scene ref allowed ' + h.slice(0, 12));
 					// the person's own Share: a session share like any file they add to the scene
 					void sendAsset(h).catch(() => {});
@@ -513,10 +557,103 @@ sceneRefs.subscribe((v) => {
 onBeforeCaptured((room) => {
 	if (!sceneRefsStrict()) return;
 	sceneWords.at = 0;
+	wordsBefore = room;
 	void readSceneWords()
 		.then((words) => extendBefore(room, [...words].filter((h) => !!itemByHash(h))))
-		.catch(() => {});
+		.catch(() => {})
+		.finally(() => {
+			if (wordsBefore === room) wordsBefore = '';
+		});
 });
+
+// ---- strict setting: the held list (sessionProject.holdUnvouched) is kept current while anybody is linked ----
+// A reference is written by whoever edits; the list has to know it before a reload or a new room could take the
+// scene as it stands for "the scene as I left it", whether or not anybody asked for the file meanwhile.
+/** the room whose "before the guests" free-text read is still running (its words are not held meanwhile) */
+let wordsBefore = '';
+const HOLD_SCAN_MS = 15000;
+/** @type {any} */ let holdTick = null;
+/** @type {any} */ let holdWordsTimer = null;
+let holdLinked = false;
+
+/** The scene's own file list, now (cheap). */
+function holdScanFiles() {
+	if (!sceneRefsStrict()) return;
+	const added = holdUnvouched(sceneHashes(), { allowed: allowedRefs });
+	if (added.length) note('held ' + added.map((h) => h.slice(0, 12)).join(' '));
+}
+
+/** The files the scene names in free text too (reads the scene). */
+function holdScanWords() {
+	if (!sceneRefsStrict()) return;
+	holdScanFiles();
+	if (wordsBefore) return;
+	sceneWords.at = 0;
+	void readSceneWords()
+		.then((words) => {
+			if (wordsBefore) return;
+			const added = holdUnvouched([...words].filter((h) => !!itemByHash(h)), { allowed: allowedRefs });
+			if (added.length) note('held (text) ' + added.map((h) => h.slice(0, 12)).join(' '));
+		})
+		.catch(() => {});
+}
+
+if (typeof window !== 'undefined') {
+	peers.subscribe(() => {
+		const linked = anyLinked();
+		if (linked && !holdTick) holdTick = setInterval(holdScanWords, HOLD_SCAN_MS);
+		if (!linked && holdTick) {
+			clearInterval(holdTick);
+			holdTick = null;
+		}
+		// the last link closed: what the scene names now is read once more
+		if (holdLinked && !linked) holdScanWords();
+		holdLinked = linked;
+	});
+	sceneAssets.subscribe(() => {
+		if (!sceneRefsStrict()) return;
+		// a loose file's own list may fill a moment after the file opened
+		if (Date.now() - openedFileAt < OPENED_FILE_MS) holdOpenedFile();
+		if (!anyLinked()) return;
+		holdScanFiles();
+		clearTimeout(holdWordsTimer);
+		holdWordsTimer = setTimeout(holdScanWords, 2000);
+	});
+	window.addEventListener('pagehide', () => {
+		if (holdLinked) holdScanWords();
+	});
+	// a scene file somebody handed us (opened from disk): its references are not ours until we share the files
+	currentLevel.subscribe((/** @type {any} */ level) => {
+		if (!level?.unsaved || level.adopted || !sceneRefsStrict()) return;
+		openedFileAt = Date.now();
+		setTimeout(() => holdOpenedFile(true), 0);
+		setTimeout(() => holdOpenedFile(true), 3000);
+	});
+}
+
+/** when a loose scene file was last opened on this page */
+let openedFileAt = 0;
+const OPENED_FILE_MS = 5000;
+
+/** A loose scene file was opened: every file of ours it names without bringing the bytes is held (nothing in it
+ * is "the scene as I left it"). @param {boolean} [text] read the scene's free text too */
+function holdOpenedFile(text = false) {
+	/** @type {any} */
+	const level = get(currentLevel);
+	if (!level?.unsaved || level.adopted || !sceneRefsStrict()) return;
+	const carried = carriedByFile();
+	const allowed = { has: (/** @type {string} */ h) => allowedRefs.has(h) || carried.has(h) };
+	const hold = (/** @type {Iterable<string>} */ named) => {
+		const added = holdUnvouched(named, { allowed, everything: true });
+		if (added.length) note('held (opened file) ' + added.map((h) => h.slice(0, 12)).join(' '));
+	};
+	hold(sceneHashes());
+	if (!text) return;
+	sceneWords.at = 0;
+	void readSceneWords()
+		.then((words) => hold([...words].filter((h) => !!itemByHash(h))))
+		.catch(() => {});
+}
 
 // "This project": a pushed scene file reaches a peer only when that peer's ask for it would be answered
 setPushScope((peerId, hash) => assetAnswerable(assetFacts(peerId, hash)));

@@ -17,6 +17,8 @@ import { payloadForDoor } from './chat/tpchatCore.js';
 import { localThumb } from './loadGuardCore.js';
 import { objectToJSON } from './slotGroups.js'; // 105: one serializer for slot groups
 import { confirmModuleRequirements, confirmSessionFormat, finishImport, parseSessionJson } from './sessionFormat.js';
+import { sceneRefsStrict, noteFileCarried } from './sceneRefTrust';
+import { shareScope } from './shareScope';
 
 // ---- session ZIP: session.json + the scene's binary assets (127) ----
 
@@ -47,6 +49,22 @@ function noteBundledVersions(entries) {
 			' not loaded. Unzip the file to open ' + (n === 1 ? 'it' : 'one') + '.'
 	);
 	return n;
+}
+
+
+/**
+ * The rule for the files a scene file may carry, when a setting of this device narrows it (else null). The rule
+ * lives with the session's sharing rules (sessionVolumes.sceneFileCarries); if it cannot be read, nothing rides.
+ * @returns {Promise<{may: (hash: string) => boolean, leftOut: (hashes: string[]) => void} | null>}
+ */
+async function sceneFileRule() {
+	if (!sceneRefsStrict() && get(shareScope) !== 'thisProject') return null;
+	try {
+		return await (await import('./sessionVolumes')).sceneFileCarries();
+	} catch (e) {
+		console.warn('scene file rule', e);
+		return { may: () => false, leftOut: () => showToast('The scene file was written without its files: the sharing rules could not be read') };
+	}
 }
 
 /**
@@ -138,9 +156,19 @@ export async function exportSessionZip(payload, opts = { assets: true, packs: fa
 	/** @type {Array<{hash: string, name: string, kind: string, file: string}>} */
 	const index = [];
 	const seen = new Set();
+	// A file the scene names rides along only when this device lets it leave ("My files in a scene: Only ones I
+	// added or shared", "This project"): whoever edits can write a reference, and a file written from the scene is
+	// what the session, a publish and an export hand on. No rule (the default) = every file the scene names.
+	const carries = opts.assets !== false ? await sceneFileRule() : null;
+	/** @type {string[]} */
+	const leftOut = [];
 	if (opts.assets !== false)
 		for (const asset of sceneAssetList()) {
 			if (!asset.hash || seen.has(asset.hash)) continue;
+			if (carries && !carries.may(asset.hash)) {
+				if (!leftOut.includes(asset.hash)) leftOut.push(asset.hash);
+				continue;
+			}
 			const item = /** @type {any} */ (itemByHash(asset.hash));
 			if (!item) continue;
 			const blob = await itemBlob(item.id);
@@ -152,6 +180,7 @@ export async function exportSessionZip(payload, opts = { assets: true, packs: fa
 			index.push({ hash: asset.hash, name: item.name, kind: asset.kind, file });
 		}
 	files['assets/index.json'] = strToU8(JSON.stringify(index));
+	if (leftOut.length) carries?.leftOut(leftOut);
 	if (opts.packs) {
 		// bundle the IMPORTED packs (built-ins are bundled/CDN — nothing to carry):
 		// pack metadata + each item's Explorer blob, re-registered on import
@@ -205,11 +234,22 @@ async function restoreZipAssets(entries, strFromU8) {
 	} catch {
 		index = [];
 	}
+	// strict "My files in a scene": which files this scene file really carries (by their bytes, never by the
+	// name the index gives them), so the ones it only names can be told apart
+	const strict = sceneRefsStrict();
+	/** @type {Set<string>} */
+	const carried = new Set();
+	if (strict) noteFileCarried(carried);
 	if (!index.length) return;
 	const { applyAssetFile } = await import('./assetShare');
+	const hashBytes = strict ? (await import('./explorer')).hashBytes : null;
 	for (const entry of index) {
 		const bytes = entries[entry.file];
 		if (!bytes) continue;
+		if (hashBytes) {
+			const real = await hashBytes(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+			if (real === entry.hash) carried.add(real);
+		}
 		// pass the Uint8Array VIEW — applyAssetFile slices byteOffset..length
 		// so fflate's shared buffers don't corrupt the content hash
 		await applyAssetFile({ hash: entry.hash, name: entry.name, buffer: bytes });

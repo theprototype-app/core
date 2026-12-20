@@ -1,0 +1,1 @@
+- **Sessions**: two music or environment changes made in the same instant (one gesture) both reach the other people now; the second one was dropped on their side.

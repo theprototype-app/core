@@ -52,6 +52,7 @@
 	};
 	/** @param {any} entry @param {string} key @param {any} value @param {boolean} [rest] */
 	function setControl(entry, key, value, rest = false) {
+		if (locked) return; // a viewer (or a locked object) changes nothing, not even locally
 		const uuid = object.uuid;
 		if (rest) {
 			try {

@@ -13,7 +13,15 @@ import {
 } from '../../src/lib/moduleWorldItems.js';
 import { handleValue, axisParam } from '../../src/lib/moduleHandles.js';
 
-const entry = (/** @type {any} */ over = {}) => ({ key: 'm:c', moduleId: 'm', id: 'c', label: 'M', rows: () => [], commit: () => {}, ...over });
+const entry = (/** @type {any} */ over = {}) => ({
+	key: 'm:c',
+	moduleId: 'm',
+	id: 'c',
+	label: 'M',
+	rows: () => [],
+	commit: () => {},
+	...over
+});
 
 describe('object controls registry', () => {
 	test('add replaces by key, the disposer removes only its own entry', () => {
@@ -29,29 +37,67 @@ describe('object controls registry', () => {
 	});
 
 	test('rows are cleaned: bad kinds, ranges without numbers and keyless rows are left out', () => {
-		expect(cleanControlRow({ key: 'k', kind: 'range', min: 0, max: 1, value: 0.5 })).toMatchObject({ kind: 'range', step: 0.01, group: '' });
+		expect(cleanControlRow({ key: 'k', kind: 'range', min: 0, max: 1, value: 0.5 })).toMatchObject({
+			kind: 'range',
+			step: 0.01,
+			group: ''
+		});
 		expect(cleanControlRow({ key: 'k', kind: 'range', min: 0, max: 1 })).toBeNull();
 		expect(cleanControlRow({ key: 'k', kind: 'script' })).toBeNull();
 		expect(cleanControlRow({ kind: 'button' })).toBeNull();
-		expect(cleanControlRow({ key: 'k', kind: 'toggle', value: 'yes' })).toMatchObject({ value: true });
-		expect(cleanControlRow({ key: 'k', kind: 'button', label: 'x'.repeat(500) })?.label.length).toBe(80);
+		expect(cleanControlRow({ key: 'k', kind: 'toggle', value: 'yes' })).toMatchObject({
+			value: true
+		});
+		expect(
+			cleanControlRow({ key: 'k', kind: 'button', label: 'x'.repeat(500) })?.label.length
+		).toBe(80);
+	});
+
+	test('a reversed range is put the right way round; a repeated key shows once', () => {
+		expect(cleanControlRow({ key: 'k', kind: 'range', min: 5, max: 1, value: 2 })).toMatchObject({ min: 1, max: 5 });
+		const long = 'x'.repeat(90);
+		const out = objectControlsFor(/** @type {any[]} */ ([entry({ rows: () => [{ key: long + 'a', kind: 'button' }, { key: long + 'b', kind: 'button' }, { key: 'k', kind: 'button' }, { key: 'k', kind: 'button' }] })]), 'u');
+		expect(out[0].rows.map((r) => r.key)).toEqual(['x'.repeat(80), 'k']);
 	});
 
 	test('a handle must name a range row and have a direction; dir is normalised', () => {
-		const rows = /** @type {any[]} */ ([cleanControlRow({ key: 'w', kind: 'range', min: 0, max: 5, value: 1 }), cleanControlRow({ key: 'b', kind: 'button' })]);
-		expect(cleanControlHandle({ key: 'w', origin: [0.5, 0, 0], dir: [2, 0, 0], perUnit: 2 }, rows)).toMatchObject({ dir: [1, 0, 0], perUnit: 2, min: 0, max: 5, value: 1 });
+		const rows = /** @type {any[]} */ ([
+			cleanControlRow({ key: 'w', kind: 'range', min: 0, max: 5, value: 1 }),
+			cleanControlRow({ key: 'b', kind: 'button' })
+		]);
+		expect(
+			cleanControlHandle({ key: 'w', origin: [0.5, 0, 0], dir: [2, 0, 0], perUnit: 2 }, rows)
+		).toMatchObject({ dir: [1, 0, 0], perUnit: 2, min: 0, max: 5, value: 1 });
 		expect(cleanControlHandle({ key: 'b', origin: [0, 0, 0], dir: [1, 0, 0] }, rows)).toBeNull();
 		expect(cleanControlHandle({ key: 'nope', origin: [0, 0, 0], dir: [1, 0, 0] }, rows)).toBeNull();
 		expect(cleanControlHandle({ key: 'w', origin: [0, 0, 0], dir: [0, 0, 0] }, rows)).toBeNull();
 		expect(cleanControlHandle({ key: 'w', origin: [0, NaN, 0], dir: [1, 0, 0] }, rows)).toBeNull();
-		expect(cleanControlHandle({ key: 'w', origin: [0, 0, 0], dir: [1, 0, 0], perUnit: 0 }, rows)?.perUnit).toBe(1);
+		expect(
+			cleanControlHandle({ key: 'w', origin: [0, 0, 0], dir: [1, 0, 0], perUnit: 0 }, rows)?.perUnit
+		).toBe(1);
 	});
 
 	test('objectControlsFor: when, caps, and a module that throws is left out', () => {
-		const many = Array.from({ length: 100 }, (_, i) => ({ key: 'r' + i, kind: 'range', min: 0, max: 1, value: 0 }));
+		const many = Array.from({ length: 100 }, (_, i) => ({
+			key: 'r' + i,
+			kind: 'range',
+			min: 0,
+			max: 1,
+			value: 0
+		}));
 		const list = /** @type {any[]} */ ([
-			entry({ key: 'a', when: (/** @type {string} */ u) => u === 'yes', rows: () => many, handles: () => many.map((r) => ({ key: r.key, origin: [0, 0, 0], dir: [0, 1, 0] })) }),
-			entry({ key: 'b', rows: () => { throw new Error('boom'); } }),
+			entry({
+				key: 'a',
+				when: (/** @type {string} */ u) => u === 'yes',
+				rows: () => many,
+				handles: () => many.map((r) => ({ key: r.key, origin: [0, 0, 0], dir: [0, 1, 0] }))
+			}),
+			entry({
+				key: 'b',
+				rows: () => {
+					throw new Error('boom');
+				}
+			}),
 			entry({ key: 'c', rows: () => [] })
 		]);
 		expect(objectControlsFor(list, 'no')).toEqual([]);

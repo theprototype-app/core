@@ -7,7 +7,13 @@
 // (never replicated, never saved) and are not pickable by the scene's raycasts.
 import { writable, get } from 'svelte/store';
 import * as THREE from 'three';
-import { globalCamera, globalRenderer, globalScene, objectsGroup, selectedObjects } from '../stores/sceneStore';
+import {
+	globalCamera,
+	globalRenderer,
+	globalScene,
+	objectsGroup,
+	selectedObjects
+} from '../stores/sceneStore';
 import { moduleObjectControls, objectControlsFor } from './moduleWorldItems.js';
 
 /** uuid whose handles are shown, or null (drives the Inspector toggle) */
@@ -62,9 +68,11 @@ export function startModuleHandles(uuid) {
 	/** @type {any} */ const canvas = get(globalRenderer)?.domElement;
 	/** @type {any} */ const root = get(globalScene);
 	if (!canvas || !root) return false;
-	const objectOf = () => /** @type {any} */ (get(objectsGroup))?.getObjectByProperty?.('uuid', uuid) ?? null;
+	const objectOf = () =>
+		/** @type {any} */ (get(objectsGroup))?.getObjectByProperty?.('uuid', uuid) ?? null;
 	const current = () => objectControlsFor(get(moduleObjectControls), uuid);
-	const isSelected = () => (get(selectedObjects) ?? []).some((/** @type {any} */ o) => (o?.uuid ?? o) === uuid);
+	const isSelected = () =>
+		(get(selectedObjects) ?? []).some((/** @type {any} */ o) => (o?.uuid ?? o) === uuid);
 	if (!objectOf() || !current().some((c) => c.handles.length)) return false;
 
 	const group = new THREE.Group();
@@ -72,7 +80,12 @@ export function startModuleHandles(uuid) {
 	group.userData.noPick = true;
 	root.add(group);
 	const geo = new THREE.SphereGeometry(1, 12, 8);
-	const mat = new THREE.MeshBasicMaterial({ color: 0xffb020, depthTest: false, transparent: true, opacity: 0.95 });
+	const mat = new THREE.MeshBasicMaterial({
+		color: 0xffb020,
+		depthTest: false,
+		transparent: true,
+		opacity: 0.95
+	});
 	const hot = new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false });
 	/** @type {{mesh: THREE.Mesh, entry: any, h: any, step: number}[]} */
 	let dots = [];
@@ -105,7 +118,9 @@ export function startModuleHandles(uuid) {
 		if (!obj) return null;
 		obj.updateWorldMatrix(true, false);
 		const p = new THREE.Vector3(...h.origin).applyMatrix4(obj.matrixWorld);
-		const q = new THREE.Vector3(...h.origin).add(new THREE.Vector3(...h.dir)).applyMatrix4(obj.matrixWorld);
+		const q = new THREE.Vector3(...h.origin)
+			.add(new THREE.Vector3(...h.dir))
+			.applyMatrix4(obj.matrixWorld);
 		const axis = q.sub(p);
 		const scale = axis.length(); // world units per local unit along the axis
 		return { p, d: axis.normalize(), scale };
@@ -121,7 +136,8 @@ export function startModuleHandles(uuid) {
 			const w = worldOf(d.h);
 			if (!w) continue;
 			// while dragging, the dot follows the pointer along the axis (the mesh catches up on rebuild)
-			if (drag?.dot === d) w.p.addScaledVector(w.d, ((drag.value - drag.start) / d.h.perUnit) * w.scale);
+			if (drag?.dot === d)
+				w.p.addScaledVector(w.d, ((drag.value - drag.start) / d.h.perUnit) * w.scale);
 			d.mesh.position.copy(w.p);
 			const dist = camera ? camera.position.distanceTo(w.p) : 5;
 			d.mesh.scale.setScalar(Math.max(0.004, dist * 0.012));
@@ -136,7 +152,10 @@ export function startModuleHandles(uuid) {
 		/** @type {any} */ const camera = get(globalCamera);
 		if (!camera) return null;
 		const rect = canvas.getBoundingClientRect();
-		ndc.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+		ndc.set(
+			((e.clientX - rect.left) / rect.width) * 2 - 1,
+			-((e.clientY - rect.top) / rect.height) * 2 + 1
+		);
 		ray.setFromCamera(ndc, camera);
 		return { camera, rect, o: ray.ray.origin.toArray(), r: ray.ray.direction.toArray() };
 	};
@@ -150,8 +169,11 @@ export function startModuleHandles(uuid) {
 		for (const d of dots) {
 			v3.copy(d.mesh.position).project(rr.camera);
 			if (v3.z > 1) continue;
-			const px = Math.hypot(((v3.x + 1) / 2) * rr.rect.width - (e.clientX - rr.rect.left), ((1 - v3.y) / 2) * rr.rect.height - (e.clientY - rr.rect.top));
-			if (px < bestPx) (best = d), (bestPx = px);
+			const px = Math.hypot(
+				((v3.x + 1) / 2) * rr.rect.width - (e.clientX - rr.rect.left),
+				((1 - v3.y) / 2) * rr.rect.height - (e.clientY - rr.rect.top)
+			);
+			if (px < bestPx) ((best = d), (bestPx = px));
 		}
 		if (!best) return;
 		const w = worldOf(best.h);
@@ -176,7 +198,12 @@ export function startModuleHandles(uuid) {
 		if (!rr || !w) return;
 		const t = axisParam(w.p.toArray(), w.d.toArray(), rr.o, rr.r);
 		if (t === null) return;
-		const value = handleValue(drag.dot.h, drag.start, (t - drag.t0) / (w.scale || 1), drag.dot.step);
+		const value = handleValue(
+			drag.dot.h,
+			drag.start,
+			(t - drag.t0) / (w.scale || 1),
+			drag.dot.step
+		);
 		if (value === drag.value) return;
 		drag.value = value;
 		try {
@@ -185,11 +212,23 @@ export function startModuleHandles(uuid) {
 			console.warn('[module] handle preview failed', err);
 		}
 	};
+	/** the drag ends without a write: the module shows the start value again */
+	const revert = () => {
+		if (!drag) return;
+		const { dot, start } = drag;
+		drag = null;
+		try {
+			dot.entry.preview?.(uuid, dot.h.key, start);
+		} catch {
+			/* the module's preview */
+		}
+	};
 	/** @param {PointerEvent} e */
 	const onUp = (e) => {
 		if (!drag || e.pointerId !== drag.pointerId) return;
 		e.preventDefault();
 		e.stopImmediatePropagation();
+		if (e.type === 'pointercancel') return revert();
 		const { dot, value, start } = drag;
 		drag = null;
 		if (value === start) return;
@@ -199,20 +238,18 @@ export function startModuleHandles(uuid) {
 	};
 	/** @param {KeyboardEvent} e */
 	const onKey = (e) => {
-		if (e.key !== 'Escape') return;
-		if (drag) {
-			const { dot, start } = drag;
-			drag = null;
-			try {
-				dot.entry.preview?.(uuid, dot.h.key, start);
-			} catch {
-				/* the module's preview */
-			}
-		} else stopModuleHandles();
+		// Esc belongs to the drag only: otherwise menus and dialogs get it
+		if (e.key !== 'Escape' || !drag) return;
+		revert();
 		e.stopPropagation();
 	};
 	// a rebuild (the module's commit) or a peer's edit changes the rows: re-read the handles
-	const unsub = moduleObjectControls.subscribe(() => !drag && rebuild());
+	// the module unloaded (or stopped offering handles for this object): cancel any drag and hide
+	const unsub = moduleObjectControls.subscribe(() => {
+		if (!current().some((c) => c.handles.length))
+			queueMicrotask(() => teardown === own && stopModuleHandles());
+		else if (!drag) rebuild();
+	});
 	const reread = setInterval(() => !drag && rebuild(), 500);
 	window.addEventListener('pointerdown', onDown, true);
 	window.addEventListener('pointermove', onMove, true);
@@ -222,7 +259,8 @@ export function startModuleHandles(uuid) {
 	rebuild();
 	tick();
 	moduleHandlesOn.set(uuid);
-	teardown = () => {
+	const own = () => {
+		revert(); // a deselect, delete, scene switch or unload mid-drag never leaves the preview standing
 		cancelAnimationFrame(raf);
 		clearInterval(reread);
 		unsub();
@@ -236,6 +274,8 @@ export function startModuleHandles(uuid) {
 		mat.dispose();
 		hot.dispose();
 	};
+	teardown = own;
+
 	return true;
 }
 
@@ -250,6 +290,10 @@ export function moduleHandlePoints() {
 	const v = new THREE.Vector3();
 	return group.children.map((/** @type {any} */ m) => {
 		v.copy(m.position).project(camera);
-		return { key: m.userData.handleKey, x: rect.left + ((v.x + 1) / 2) * rect.width, y: rect.top + ((1 - v.y) / 2) * rect.height };
+		return {
+			key: m.userData.handleKey,
+			x: rect.left + ((v.x + 1) / 2) * rect.width,
+			y: rect.top + ((1 - v.y) / 2) * rect.height
+		};
 	});
 }

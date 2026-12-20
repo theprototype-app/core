@@ -186,7 +186,7 @@ export function cleanControlRow(r) {
 		kind,
 		label: String(r.label ?? r.key).slice(0, 80),
 		group: String(r.group ?? '').slice(0, 40),
-		...(kind === 'range' ? { min: r.min, max: r.max, step: num(r.step) && r.step > 0 ? r.step : 0.01, value: r.value } : {}),
+		...(kind === 'range' ? { min: Math.min(r.min, r.max), max: Math.max(r.min, r.max), step: num(r.step) && r.step > 0 ? r.step : 0.01, value: r.value } : {}),
 		...(kind === 'toggle' ? { value: !!r.value } : {}),
 		icon: typeof r.icon === 'string' ? r.icon.slice(0, 40) : undefined,
 		tooltip: typeof r.tooltip === 'string' ? r.tooltip.slice(0, 200) : undefined
@@ -228,7 +228,11 @@ export function objectControlsFor(list, uuid) {
 		try {
 			if (entry.when && !entry.when(uuid)) continue;
 			const raw = entry.rows(uuid);
-			const rows = (Array.isArray(raw) ? raw : []).map(cleanControlRow).filter((r) => !!r).slice(0, MAX_CONTROL_ROWS);
+			const seen = new Set();
+			const rows = (Array.isArray(raw) ? raw : [])
+				.map(cleanControlRow)
+				.filter((r) => !!r && !seen.has(r.key) && !!seen.add(r.key)) // one row per key (the panel keys by it)
+				.slice(0, MAX_CONTROL_ROWS);
 			const rawH = entry.handles ? entry.handles(uuid) : [];
 			const handles = (Array.isArray(rawH) ? rawH : [])
 				.map((h) => cleanControlHandle(h, /** @type {ControlRow[]} */ (rows)))

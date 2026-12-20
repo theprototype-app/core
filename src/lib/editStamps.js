@@ -42,14 +42,16 @@ function put(map, id, at, from) {
  * A message that went out or was applied: stamp what it changes.
  * @param {any} data a wire message (a `batch` counts each item)
  * @param {number} at session time
- * @param {{from?: string, holds?: (uuid: string) => boolean, running?: boolean}} [opts]
+ * @param {{from?: string, holds?: (uuid: string) => boolean, live?: (uuid: string) => boolean, running?: boolean}} [opts]
  *   `from` + `holds` for an INBOUND message (who sent it, and does this page hold that id): a plain create of an
  *   object this page already holds changes nothing here, and neither does an edit or a removal of one it does not hold;
+ *   `live` (default `holds`): is the id in the scene now, asked only about an id this page knows as removed;
  *   `running`: a simulation or Play is running, whose stream of moves is the world moving, not somebody's change
  */
 export function noteEditMessage(data, at, opts = {}) {
 	if (!data || typeof data.type !== 'string') return;
 	const { from = '', holds, running = false } = opts;
+	const live = opts.live ?? holds;
 	if (data.type === 'batch') {
 		if (Array.isArray(data.items)) for (const item of data.items) noteEditMessage(item, at, opts);
 		return;
@@ -80,8 +82,11 @@ export function noteEditMessage(data, at, opts = {}) {
 	const id = gatedUuid(data);
 	if (!id) return;
 	// only making it again brings a removed object back: what follows its removal about the same id (its flow going,
-	// a lock let go) is not a change of it
-	if (gone.has(id)) return;
+	// a lock let go) is not a change of it. A part that came back inside its parent is in the scene: then it is one.
+	if (gone.has(id)) {
+		if (!live || !live(id)) return;
+		gone.delete(id);
+	}
 	if (holds && !edits.has(id) && !holds(id)) return; // a stamped id was held when it was stamped: no scene walk per move
 	put(edits, id, at, from);
 }

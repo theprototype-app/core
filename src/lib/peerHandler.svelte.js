@@ -1,7 +1,7 @@
 import Peer from 'peerjs';
 import { peerSerializers, setFrameRefusalHandler } from './peerCodec.js';
 import { backoffDelay } from '$lib/netBackoff';
-import { sceneCommand, lockRestore, checkLocks, createObject, sendObjects, healObjectTo, deleteObject, colorObject, createLoader, userData, handleDisconnected, spectator, cameraSettings, objectParameters, applyClearScene, ROSTER_GRACE_MS, quietLeaveOnce } from './commandsHandler.svelte';
+import { sceneCommand, lockRestore, checkLocks, createObject, sendObjects, healObjectTo, noteLoadFailed, deleteObject, colorObject, createLoader, userData, handleDisconnected, spectator, cameraSettings, objectParameters, applyClearScene, ROSTER_GRACE_MS, quietLeaveOnce } from './commandsHandler.svelte';
 import { gateCreationBroadcast, gateDraftsOutbound, gateDraftsInbound, isViewer } from './objectPermissions';
 import { scrubOutbound } from './userDataKeys.js'; // fix-autosave-stamp: a leaf
 import { createGroup, changeName, moveGeometry, moveCamera } from '$lib/geometries.svelte';
@@ -280,8 +280,6 @@ const HOST_BACK_WAITS = [5000, 5000, 8000, 10000, 15000, 20000, 25000];
 const HOST_DIAL_STEP_MS = 15000;
 /** how long after its host proved it is back an agent's page waits for that host's first, empty-handed ask (answersReturnedHost) */
 const HOST_RETURN_MS = 60000;
-/** how long after a peer proved itself back its plain creates are read as its older copy coming back (staleRecreate) */
-const RETURN_STALE_MS = 10 * 60000;
 /** how long after that first answer the rest of the same ask is still answered */
 const HOST_RETURN_ANSWER_MS = 10000;
 /** a scene load that reaches its apply puts another scene on screen: what was known about each object's last change is
@@ -1583,7 +1581,7 @@ export class PeerConnection {
 		this.hostReturned = new Map();
 		/** @type {Set<string>} peers this page saw go away and prove themselves back; taken by their first objects ask */
 		this.sawReturn = new Set();
-		/** @type {Map<string, number>} when each peer proved itself back from a reload (staleRecreate) */
+		/** @type {Map<string, number>} when (session time) each peer proved itself back from a reload (staleRecreate) */
 		this.returnedAt = new Map();
 		/** F-3: when a peer last left or dropped (or we left) — peer-level errors right after
 		 * one are its symptoms, not news (peerDrop.quietPeerError) */
@@ -3930,7 +3928,7 @@ export class PeerConnection {
 		sendPacer.note(payload);
 		noteSentEdit(payload);
 		// when each object last changed here (editStamps.js); the moves of a running world are not somebody's change
-		noteEditMessage(payload, sessionNow(), { running: get(simulating) || !!get(remoteSimulating) || myPlayMode() === 'playing' });
+		noteEditMessage(payload, sessionNow(), { live: holdsObject, running: get(simulating) || !!get(remoteSimulating) || myPlayMode() === 'playing' });
 		// 37 R1: inside a multi-object edit, room content is HELD and leaves as one envelope
 		// when the edit closes (wireBatch.js); anything else flushes the held edit first
 		if (holdForWireBatch(payload, ROOM_SCOPED.has(payload?.type), (out) => this.broadcast(out))) return;
@@ -4253,22 +4251,23 @@ export class PeerConnection {
 	/**
 	 * A PAGE THAT CAME BACK FROM A RELOAD SENDS ITS OLDER COPY. Restoring its last session, it adds every saved object
 	 * it does not hold and sends each as a plain create. One that was removed in the session since that copy was
-	 * written would come back on every page. So for a while after a peer PROVED itself back (the reconnect secret), a
-	 * plain create from it of an object this page knows as removed is not applied, and the removal is said again, as
-	 * the ordinary `delete` of this page (the far side's roles and locks judge it as ever). A create that says it is
-	 * new work (`made`) or replaces (`override`, `replace`) is applied as ever; a view-only page takes it as ever too.
+	 * written would come back on every page. So from a peer that PROVED itself back (the reconnect secret), a plain
+	 * create of an object this page knows was removed BEFORE that return is not applied, and the removal is said
+	 * again, as the ordinary `delete` of this page (the far side's roles and locks judge it as ever). Saying it stamps
+	 * the removal anew, later than the return, so it is said once; and what that peer removes and makes again after
+	 * its return (its own Undo) is applied as ever. So is a create that says it is new work (`made`) or replaces
+	 * (`override`, `replace`); a view-only page takes everything as ever.
 	 * @param {string} peerId @param {any} data
 	 */
 	staleRecreate(peerId, data) {
-		const at = this.returnedAt.get(peerId);
-		if (at === undefined) return false;
-		if (Date.now() - at > RETURN_STALE_MS) {
-			this.returnedAt.delete(peerId);
-			return false;
-		}
+		const returned = this.returnedAt.get(peerId);
+		if (returned === undefined) return false;
 		if (data?.type !== 'object' || data.made === true || data.override === true || data.replace === true) return false;
 		const ids = namedUuids(data);
-		if (ids.length !== 1 || goneAt(ids[0]) === undefined || isViewer() || holdsObject(ids[0])) return false;
+		if (ids.length !== 1) return false;
+		const removed = goneAt(ids[0]);
+		if (removed === undefined || removed >= returned || isViewer() || holdsObject(ids[0])) return false;
+		noteLoadFailed(ids[0]); // an announced object that will not arrive: the progress does not wait for it
 		this.broadcast({ type: 'delete', uuid: ids[0], peerId: this.peer?.id });
 		return true;
 	}
@@ -4296,7 +4295,7 @@ export class PeerConnection {
 		if (why === 'away') {
 			this.hostReturned.set(hostId, { at: Date.now(), until: Infinity, empty: null });
 			this.sawReturn.add(hostId);
-			this.returnedAt.set(hostId, Date.now());
+			this.returnedAt.set(hostId, sessionNow());
 		}
 		confirmRosterRows(hostId); // 80a R1
 		this.announceJoinedHost(hostId, undefined, this.connections[hostId]);

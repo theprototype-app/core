@@ -22,6 +22,11 @@ describe('editStamps', () => {
 		noteEditMessage(move('a'), 250); // what follows a removal about the same id is not a change of it
 		noteEditMessage({ type: 'graphdelete', uuid: 'a' }, 260);
 		expect([editedAt('a'), goneAt('a')]).toEqual([undefined, 200]);
+		noteEditMessage(move('a'), 270, { live: () => false });
+		expect(goneAt('a')).toBe(200);
+		noteEditMessage(move('a'), 280, { live: () => true }); // it is in the scene again (it came back inside its parent)
+		expect([editedAt('a'), goneAt('a')]).toEqual([280, undefined]);
+		noteEditMessage({ type: 'delete', uuid: 'a' }, 290);
 		noteEditMessage({ type: 'object', element: { object: { uuid: 'a' } } }, 300);
 		expect(goneAt('a')).toBeUndefined();
 		expect(editedAt('a')).toBe(300);

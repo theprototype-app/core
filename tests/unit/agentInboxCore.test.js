@@ -376,29 +376,46 @@ describe('agent inbox: empty partials', () => {
 
 describe('agent inbox: plan 90 busy marker hooks', () => {
 	const U = '7d2f0c4e-1111-4a2b-9c3d-123456789abc';
-	it('a delegated task with a target marks it when taken; a viewer\'s or a plain one does not', async () => {
+	it('a task a person\'s AI app hands over with a target marks it when taken; a viewer\'s or one with no target does not', async () => {
 		/** @type {any[]} */ const taken = [];
 		const { inbox } = fake({ onTaskTaken: (/** @type {string} */ u, /** @type {string} */ id) => taken.push([u, id]) });
 		let p = inbox.next(5000);
-		inbox.receive('ed1', req({ target: U }));
+		inbox.receive('ed1', req({ target: U, via: 'ai' }));
 		await p;
 		expect(taken).toEqual([[U, 'r1']]);
 		inbox.reply({ text: 'done', final: true });
 		p = inbox.next(5000);
-		inbox.receive('view1', req({ id: 'r2', target: U }));
+		inbox.receive('view1', req({ id: 'r2', target: U, via: 'ai' }));
 		await p;
 		inbox.reply({ text: 'no', final: true });
 		p = inbox.next(5000);
-		inbox.receive('ed1', req({ id: 'r3' }));
+		inbox.receive('ed1', req({ id: 'r3', via: 'ai' }));
 		await p;
 		expect(taken).toEqual([[U, 'r1']]);
+	});
+
+	it('a plain message that names a target marks nothing, whoever sent it; nor does another agent\'s', async () => {
+		/** @type {any[]} */ const taken = [];
+		const { inbox } = fake({ onTaskTaken: (/** @type {string} */ u, /** @type {string} */ id) => taken.push([u, id]), peerList: () => [{ id: 'agent2', kind: 'agent' }] });
+		let p = inbox.next(5000);
+		inbox.receive('ed1', req({ target: U }));
+		expect(await p).toMatchObject({ id: 'r1' });
+		inbox.reply({ text: 'ok', final: true });
+		p = inbox.next(5000);
+		inbox.receive('host1', req({ id: 'r2', target: U }));
+		expect(await p).toMatchObject({ id: 'r2' });
+		inbox.reply({ text: 'ok', final: true });
+		p = inbox.next(5000);
+		inbox.receive('agent2', req({ id: 'r3', target: U }));
+		expect(await p).toMatchObject({ id: 'r3' });
+		expect(taken).toEqual([]);
 	});
 
 	it('a target that is not an id is dropped', async () => {
 		/** @type {any[]} */ const taken = [];
 		const { inbox } = fake({ onTaskTaken: (/** @type {string} */ u) => taken.push(u) });
 		const p = inbox.next(5000);
-		inbox.receive('ed1', req({ target: '<b>x</b>' }));
+		inbox.receive('ed1', req({ target: '<b>x</b>', via: 'ai' }));
 		await p;
 		expect(taken).toEqual([]);
 	});
@@ -407,7 +424,7 @@ describe('agent inbox: plan 90 busy marker hooks', () => {
 		/** @type {any[]} */ const got = [];
 		const { inbox } = fake({ onTaskReply: (/** @type {string} */ id, /** @type {string} */ text, /** @type {boolean} */ fin) => got.push([id, text, fin]) });
 		const p = inbox.next(5000);
-		inbox.receive('ed1', req({ target: U }));
+		inbox.receive('ed1', req({ target: U, via: 'ai' }));
 		await p;
 		inbox.reply({ text: 'walls up' });
 		inbox.reply({ text: 'roof on', final: true });

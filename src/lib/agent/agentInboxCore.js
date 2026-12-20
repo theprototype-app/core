@@ -451,8 +451,9 @@ export function createInbox(deps) {
 		lastChat = msg.chatId;
 		current = { id: msg.id, chatId: msg.chatId, from: msg.from, role: msg.role, cancelled: false, done: false, ...(msg.fromKind ? { fromKind: msg.fromKind, name: msg.name ?? '' } : {}), ...(msg.askerAgent ? { askerAgent: true } : {}), ...(msg.target && msg.fromKind === 'agent' && !msg.askerAgent ? { target: msg.target } : {}) };
 		if (msg.fromKind !== 'agent') halted = null; // fable-read-870: a person says go, never another agent
-		// plan 90 A1/A10: a delegated task names its object (`target`): this page marks it busy for the task (an editor's only: not a viewer's or a player's)
-		if (msg.target && (msg.role == null || msg.role === 'editor' || msg.role === 'admin')) deps.onTaskTaken?.(msg.target, msg.id);
+		// plan 90 A1/A10: a delegated task names its object (`target`): this page marks it busy for the task. Only a task a
+		// person's AI app handed over (receive() keeps `target` on nothing else), and an editor's only: not a viewer's or a player's
+		if (current.target && (msg.role == null || msg.role === 'editor' || msg.role === 'admin')) deps.onTaskTaken?.(current.target, msg.id);
 		lastActive = now();
 		if (switched) {
 			const all = await threadOf(msg.chatId);
@@ -567,6 +568,9 @@ export function createInbox(deps) {
 			times.push(now());
 			agentTimes.set(from, times);
 		}
+		// a target belongs to a task handed over by a person's AI app: on a plain message or another agent's it is dropped
+		// here, before the log and the queue, so nothing later can act on it
+		if (msg.target && !(agentWhole && !msg.askerAgent)) delete msg.target;
 		// fable-read-939: a streamed copy (`partial`) is a reply in progress (agentChatCore.kindOf), never a request: without
 		// this line one addressed to us with no replyTo was queued as a person's request, whoever sent it
 		if (!agentWhole && (!toMe || msg.replyTo || msg.kind || msg.partial)) {

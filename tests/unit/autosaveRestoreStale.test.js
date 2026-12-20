@@ -66,12 +66,14 @@ describe('restore copy older than the last change', () => {
 		const group = new THREE.Group();
 		group.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial()));
 		objectsGroup.set(group);
+		const started = Date.now();
 		await autosave.debugRequestSave();
 		const snap = stored.get('latest');
 		expect(snap).toBeTruthy();
-		expect('changedAt' in snap).toBe(true);
-		// no change since boot: it covers up to the time it was written
-		expect(autosave.snapshotCovers(snap)).toBe(snap.ts);
+		// no change since boot: it covers up to when the write STARTED (a change during the export is not in it)
+		expect(snap.changedAt).toBeGreaterThanOrEqual(started);
+		expect(snap.changedAt).toBeLessThanOrEqual(snap.ts);
+		expect(autosave.snapshotCovers(snap)).toBe(snap.changedAt);
 	});
 
 	it('a snapshot covering the last change is current', () => {

@@ -211,6 +211,8 @@ let stampQuiet = false;
 let bootChangeStamp = 0;
 /** the last stamp value written (writes are skipped within STAMP_WRITE_MS of it) */
 let stampWritten = 0;
+/** the one immediate re-save a hidden page gets (cleared when it is visible again) */
+let hiddenResaved = false;
 const STAMP_WRITE_MS = 200;
 /** @type {any} */ let debounceTimer = null;
 /** when the pending save for a new object is due (0 = none) */
@@ -362,8 +364,11 @@ function saveSnapshot() {
 				queuedWhileSaving = false;
 				// dataloss-restore: a change asked for while a write ran, on a HIDDEN page, is written now:
 				// a debounce there may never fire before the close, and the page would keep the older copy
-				if (pageHidden()) void saveSnapshot();
-				else schedule();
+				// once per hide: a stream of edits on a hidden tab must not run full exports back to back
+				if (pageHidden() && !hiddenResaved) {
+					hiddenResaved = true;
+					void saveSnapshot();
+				} else schedule();
 			}
 		}
 	})();
@@ -391,7 +396,9 @@ async function writeSnapshot() {
 	// and clearing `dirty` unconditionally at the end would mark it saved.
 	const markAtStart = get(dirtyPulse);
 	// dataloss-restore: the last change these bytes cover (a change during the export is not in them)
-	const covers = lastChangeAt;
+	// no change since boot (a load, a restore): it covers up to when this write STARTED, not when it
+	// ended (a change during the export is not in it)
+	const covers = lastChangeAt || Date.now();
 	// this write covers every root there is now; a root added during the export is new again
 	soonAt = 0;
 	savedRoots = rootUuids();
@@ -547,7 +554,10 @@ function schedule() {
 	clearTimeout(debounceTimer);
 	const cadence = get(autosaveStatus).debounceMs;
 	let wait = soonAt ? Math.min(cadence, Math.max(0, soonAt - Date.now())) : cadence;
-	if (pageHidden()) wait = Math.min(wait, HIDDEN_SAVE_MS); // dataloss-restore
+	// dataloss-restore: hidden = soon, but never faster than twice what an export costs, and not while
+	// the last write failed (the quota or failure backoff stays)
+	const st = get(autosaveStatus);
+	if (pageHidden() && !st.lastError) wait = Math.min(wait, Math.max(HIDDEN_SAVE_MS, 2 * (st.lastExportMs || 0)));
 	debounceTimer = setTimeout(scheduledSave, wait);
 }
 
@@ -579,8 +589,8 @@ function writeChangeStamp(at, exact) {
 }
 
 /**
- * The last change a snapshot holds. One from before the stamp existed (no `changedAt`) or one
- * written with no change since boot covers up to the time it was written. PURE, exported for the unit.
+ * The last change a snapshot holds. One from before the stamp existed (no `changedAt`)
+ * covers up to the time it was written. PURE, exported for the unit.
  * @param {any} snapshot @returns {number}
  */
 export function snapshotCovers(snapshot) {
@@ -1104,6 +1114,7 @@ export function startAutosave() {
 		void saveSnapshot();
 	};
 	document.addEventListener('visibilitychange', () => {
+		if (document.visibilityState !== 'hidden') hiddenResaved = false;
 		if (document.visibilityState === 'hidden') flushOnHide();
 	});
 	window.addEventListener('pagehide', flushOnHide);

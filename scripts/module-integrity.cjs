@@ -24,7 +24,7 @@ const sha256 = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex'
  * The same rule as `safeModulePath` in src/lib/moduleIntegrity.js. @param {unknown} p */
 function safeModulePath(p) {
 	if (typeof p !== 'string' || !p || p.length > 512) return false;
-	if (/[\u0000-\u001f\\]/.test(p) || p.startsWith('/')) return false;
+	if (/[\u0000-\u001f\\%?#]/.test(p) || p.startsWith('/')) return false;
 	return p.split('/').every((seg) => seg && seg !== '.' && seg !== '..');
 }
 

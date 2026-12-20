@@ -1983,8 +1983,9 @@ const pageEval = (page, fn, arg) => page.evaluate(fn, arg);
  * trusts its own table alone, so a suite on a build installs real modules.
  * `files` = what the suite's route serves for the module folder, manifest.json included
  * (name -> string | Buffer), byte for byte. Call it again when the served files change.
- * Lists on the page now and on every later load of it.
- * @param {import('playwright').Page} page
+ * Lists on the page now and on every later load of it. Given a browser CONTEXT instead, lists on
+ * every page it opens from then on.
+ * @param {import('playwright').Page | import('playwright').BrowserContext} page
  * @param {string} id
  * @param {Record<string, string | Uint8Array>} files
  * @param {{path?: string}} [opts] the folder in the modules repo (default `modules/<id>`)
@@ -2001,7 +2002,7 @@ async function listOfficialModule(page, id, files, opts = {}) {
 		w.__TP_DEV_OFFICIAL__ = { ...(w.__TP_DEV_OFFICIAL__ ?? {}), [key]: value };
 	};
 	await page.addInitScript(set, [id, entry]);
-	await page.evaluate(set, [id, entry]);
+	if (typeof (/** @type {any} */ (page).evaluate) === 'function') await /** @type {any} */ (page).evaluate(set, [id, entry]);
 	return entry;
 }
 

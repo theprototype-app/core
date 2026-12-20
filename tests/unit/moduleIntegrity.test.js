@@ -57,10 +57,11 @@ describe('module digest', () => {
 	});
 
 	test('path rule is the same in the app and the script', () => {
-		for (const p of ['module.js', 'assets/a.bin', '', '/abs', '../up', 'a/../b', 'a//b', './a', 'a\\b', 'a\nb', 7, null])
+		for (const p of ['module.js', 'assets/a.bin', '', '/abs', '../up', 'a/../b', 'a//b', './a', 'a\\b', 'a\nb', 'a/%2e%2e/b', 'a.js?x=1', 'a.js#b', 7, null])
 			expect(safeModulePath(p), String(p)).toBe(script.safeModulePath(p));
 		expect(safeModulePath('assets/a.bin')).toBe(true);
 		expect(safeModulePath('a/../b')).toBe(false);
+		for (const p of ['a/%2e%2e/b', 'a.js?x=1', 'a.js#b']) expect(safeModulePath(p), p).toBe(false);
 	});
 });
 
@@ -137,7 +138,11 @@ describe('official by content only', () => {
 			'https://fastly.jsdelivr.net/gh/theprototype-app/modules@main/modules/avatar',
 			'https://cdn.jsdelivr.net/gh/theprototype-app/modules/modules/avatar',
 			'https://cdn.jsdelivr.net/gh/theprototype-app/modules%40main/modules/avatar',
-			'https://cdn.jsdelivr.net:443/gh/ThePrototype-App/Modules@main/modules/avatar'
+			'https://cdn.jsdelivr.net:443/gh/ThePrototype-App/Modules@main/modules/avatar',
+			'https://raw.githack.com/theprototype-app/modules/main/modules/avatar',
+			'https://cdn.statically.io/gh/theprototype-app/modules@main/modules/avatar',
+			'https://codeload.github.com/theprototype-app/modules/zip/refs/heads/main',
+			'https://theprototype-app.github.io/modules/modules/avatar'
 		])
 			expect(isOfficialSource(url), url).toBe(true);
 		expect(isOfficialSource('https://cdn.jsdelivr.net/gh/theprototype-app/modules-fork@main/x')).toBe(false);

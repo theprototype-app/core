@@ -72,6 +72,9 @@ export function isOfficialSource(url) {
 		path = path.toLowerCase();
 		if (host === 'jsdelivr.net' || host.endsWith('.jsdelivr.net')) return /^\/gh\/theprototype-app\/modules(@|\/|$)/.test(path);
 		if (host === 'github.com' || host === 'raw.githubusercontent.com' || host === 'raw.github.com') return /^\/theprototype-app\/modules(\/|$)/.test(path);
+		// the repo's own pages host, and any mirror that keeps the owner/repo pair in its path
+		if (host === 'theprototype-app.github.io') return /^\/modules(\/|$)/.test(path);
+		if (/(^|\/)theprototype-app\/modules(@|\/|$)/.test(path)) return true;
 	} catch {
 		/* not a URL ('zip', 'export'): not an official source */
 	}
@@ -82,7 +85,8 @@ export function isOfficialSource(url) {
  * character. The same rule as scripts/module-integrity.cjs. @param {unknown} p */
 export function safeModulePath(p) {
 	if (typeof p !== 'string' || !p || p.length > 512) return false;
-	if (/[\u0000-\u001f\\]/.test(p) || p.startsWith('/')) return false;
+	// no escape, query or fragment either: a fetch would resolve them to another address
+	if (/[\u0000-\u001f\\%?#]/.test(p) || p.startsWith('/')) return false;
 	return p.split('/').every((seg) => seg && seg !== '.' && seg !== '..');
 }
 

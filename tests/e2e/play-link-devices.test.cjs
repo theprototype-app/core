@@ -81,13 +81,18 @@ async function playPage(browser, name, opts = {}) {
 		await ctx.route('**/e2e-scenes/*.tpscene', (route) =>
 			route.fulfill({ status: 200, contentType: 'application/octet-stream', body: route.request().url().includes('-mod.tpscene') ? modded : fs.readFileSync(plain) })
 		);
+		// the app runs an official module only when its bytes are the copy the app version lists:
+		// the mocked module is listed with the bytes the route serves
+		await h.listOfficialModule(ctx, MOD.id, { 'manifest.json': MANIFEST, 'module.js': MODULE_JS });
 		ctx.__gallery = opts.gallery ?? 'empty';
+		ctx.__manifestFetches = 0;
 		await ctx.route('**/cdn.jsdelivr.net/**', (route) => {
 			const url = route.request().url();
 			if (!url.includes('/theprototype-app/modules@')) return route.continue();
 			if (ctx.__gallery === 'down') return route.abort('failed');
 			if (url.endsWith('/index.json'))
 				return route.fulfill({ json: ctx.__gallery === 'official' ? [{ id: MOD.id, name: 'Gizmo Module', version: MOD.version, author: 'theprototype-app', source: `modules/${MOD.id}`, zip: `${MOD.id}.zip` }] : [] });
+			if (url.endsWith(`/modules/${MOD.id}/manifest.json`)) ctx.__manifestFetches++;
 			if (url.endsWith(`/modules/${MOD.id}/manifest.json`)) return route.fulfill({ body: MANIFEST, contentType: 'application/json' });
 			if (url.endsWith(`/modules/${MOD.id}/module.js`)) return route.fulfill({ body: MODULE_JS, contentType: 'text/javascript' });
 			return route.continue();
@@ -180,18 +185,27 @@ h.run(async () => {
 	check(!serif(startFont), `F: the start card text is not serif on the unfolded phone ("${String(startFont).slice(0, 40)}")`);
 	await U.ctx.close();
 
-	// ------------------------------------------------------------- B. official module: no ask, restored
+	// ------------------------------------------------------------- B. official module: no ask, this page only
+	// A link opened the page and nobody was asked, so on the app's own address the module runs for
+	// THIS page and nothing is kept: the editor on the same address does not start it later.
+	const storedIds = (page) => page.evaluate((r) => (eval(r)(window.__tp.test.v1.userModules.userModules) ?? []).map((m) => m.id), read);
 	const B = await playPage(browser, 'B', { gallery: 'official', query: modQ });
 	await waitApi(B.page);
 	const bLoaded = await loadedOf(B.page);
 	const bState = await B.page.evaluate(() => ({ asked: window.__askSeen, mods: window.__tp.test.v1.moduleSDK.loadedModules.map((m) => m.id) }));
-	check(bLoaded === true && !bState.asked && bState.mods.includes(MOD.id), `B: an official module installs without the ask (asked ${bState.asked}, loaded ${bState.mods.includes(MOD.id)})`);
-	B.ctx.__gallery = 'down';
+	check(bLoaded === true && !bState.asked && bState.mods.includes(MOD.id), `B: an official module runs without the ask (asked ${bState.asked}, loaded ${bState.mods.includes(MOD.id)})`);
+	const bStored = await storedIds(B.page);
+	check(!bStored.includes(MOD.id), `B: nothing is stored on this device (${bStored.join(',') || 'none'})`);
+	const fetchesB = B.ctx.__manifestFetches;
 	const B2 = await playPage(browser, 'B2', { ctx: B.ctx, query: modQ });
 	await waitApi(B2.page);
 	const b2Loaded = await loadedOf(B2.page);
 	const b2 = await B2.page.evaluate(() => ({ asked: window.__askSeen, mods: window.__tp.test.v1.moduleSDK.loadedModules.map((m) => m.id) }));
-	check(b2Loaded === true && !b2.asked && b2.mods.includes(MOD.id), `B: the next visit restores it from this device with the gallery down (asked ${b2.asked}, loaded ${b2.mods.includes(MOD.id)})`);
+	check(
+		b2Loaded === true && !b2.asked && b2.mods.includes(MOD.id) && B.ctx.__manifestFetches > fetchesB,
+		`B: the next visit fetches it again, still without the ask (asked ${b2.asked}, loaded ${b2.mods.includes(MOD.id)}, manifest fetches ${fetchesB} -> ${B.ctx.__manifestFetches})`
+	);
+	check(!(await storedIds(B2.page)).includes(MOD.id), 'B: and still stores nothing');
 	await B.ctx.close();
 
 	// ------------------------------------------------------------- C. headset: no flat autoplay, Enter VR first

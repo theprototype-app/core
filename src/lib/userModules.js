@@ -9,6 +9,7 @@ import { fetchIndex } from './contentBase';
 import {
 	initModules,
 	isModuleLoaded,
+	loadedModulesChanged,
 	disabledModules,
 	registerModuleAssets,
 	deactivateModule
@@ -32,6 +33,9 @@ const OFFICIAL_MAX_BYTES = 128 * 1024 * 1024;
 /** ids of the running modules whose content passed the official check (the digest, never the id)
  * @type {import('svelte/store').Writable<string[]>} */
 export const officialModuleIds = writable([]);
+
+// the list follows what RUNS: a module that was switched off or unloaded is not in it
+loadedModulesChanged.subscribe(() => officialModuleIds.update((ids) => (ids.every(isModuleLoaded) ? ids : ids.filter(isModuleLoaded))));
 
 /** @param {string} id @param {boolean} on */
 function markOfficial(id, on) {
@@ -216,8 +220,27 @@ function registerRecordAssets(record) {
 	registerModuleAssets(record.id, assets);
 }
 
-/** Register one stored record with the SDK @param {any} record */
-export async function activateUserModule(record) {
+/** starts in flight, by id @type {Map<string, Promise<boolean>>} */
+const starting = new Map();
+
+/** Register one stored record with the SDK. One start per id at a time: a second record of the
+ * same id waits, finds the id running and is not started (so it is never marked official on the
+ * strength of the first one's check).
+ * @param {any} record @param {{pageOnly?: boolean}} [opts] pageOnly: a failed start is not remembered
+ * @returns {Promise<boolean>} */
+export function activateUserModule(record, opts = {}) {
+	const id = String(record?.id);
+	const run = (starting.get(id) ?? Promise.resolve(false)).catch(() => false).then(() => startUserModule(record, opts));
+	starting.set(id, run);
+	const clear = () => {
+		if (starting.get(id) === run) starting.delete(id);
+	};
+	run.then(clear, clear);
+	return run;
+}
+
+/** @param {any} record @param {{pageOnly?: boolean}} opts */
+async function startUserModule(record, opts) {
 	if (isModuleLoaded(record.id)) return true;
 	// checked at EVERY start, not only at install: an official copy whose stored bytes were changed
 	// is not started. (A record rewritten into "the person's own copy" runs as one: not official.)
@@ -239,7 +262,8 @@ export async function activateUserModule(record) {
 		console.log('user module ' + record.id + ' failed', error);
 		// mac-play-notices-2: the words after the colon are the module's (what it threw): in Play it is the module's notice
 		apiToast({ kind: 'module', name: String(record.name ?? record.id) })('Module "' + record.name + '" failed to load: ' + error.message, undefined, { play: true });
-		disabledModules.update((list) => [...new Set([...list, record.id])]);
+		// (a page-only start leaves nothing behind on this device, a switched-off entry included)
+		if (!opts.pageOnly) disabledModules.update((list) => [...new Set([...list, record.id])]);
 		return false;
 	}
 }
@@ -276,7 +300,7 @@ async function storeAndActivate(record, opts = {}) {
 			return true;
 		}
 	}
-	return activateUserModule(record);
+	return activateUserModule(record, { pageOnly: !!opts.pageOnly });
 }
 
 /**
@@ -654,10 +678,14 @@ async function restoreUserModules() {
 		const disabled = get(disabledModules);
 		for (const record of stored) {
 			if (disabled.includes(record.id)) continue;
-			// an official copy stored before the check existed has no manifest bytes to check: fetch
-			// this build's copy once in its place (when that fails, the start below refuses it in words)
-			if (officialEntry(record?.id) && !isCoreModuleId(record.id) && !record.files?.['manifest.json'] && isOfficialSource(String(record.source ?? ''))) {
-				if (await installOfficial(record.id, { onStatus: () => {} }).catch(() => false)) continue;
+			// a stored official copy that is not THIS build's copy (stored by an older app version,
+			// stored before the check existed, or changed on disk): fetch this build's copy once in
+			// its place. When that fails, the start below refuses the stored one in words.
+			const officialPath = record?.official === true || isOfficialSource(String(record?.source ?? ''));
+			if (officialPath && officialEntry(record?.id) && !isCoreModuleId(record.id) && (await officialStatus(record).catch(() => 'mismatch')) !== 'official') {
+				await installOfficial(record.id, { onStatus: () => {} }).catch(() => false);
+				// replaced in the store: the fresh copy was started (or said why not) by the install
+				if (get(userModules).find((m) => m.id === record.id) !== record) continue;
 			}
 			await activateUserModule(record);
 		}

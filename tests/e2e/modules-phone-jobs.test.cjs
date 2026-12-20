@@ -28,7 +28,16 @@ export default {
 	id: '${id}', name: '${id}', version: '9.0.0', description: 'e2e',
 	sdk: 2, register(api) { (window.__jobsLoaded ??= []).push('${id}'); api.registerMenu('${id} action', () => {}); }
 };`;
-	await p.route('**/gh/theprototype-app/modules@format-2/**', (route) => {
+	// what the route serves per module folder, byte for byte: the app checks an official module
+	// against the copy its version lists, so each stand-in is listed with these same bytes
+	const moduleFiles = (id) => ({
+		'manifest.json': JSON.stringify({ id, name: id, version: '9.0.0', entry: 'module.js', files: ['module.js', 'assets/a.bin'] }),
+		'module.js': moduleSource(id),
+		'assets/a.bin': 'x'.repeat(64)
+	});
+	for (const id of IDS) await h.listOfficialModule(p, id, moduleFiles(id));
+	// any ref: the list comes from the gallery ref, an install from the commit the app version lists
+	await p.route('**/gh/theprototype-app/modules@*/**', (route) => {
 		const url = route.request().url();
 		if (url.includes('index.json'))
 			return route.fulfill({
@@ -47,13 +56,10 @@ export default {
 			});
 		const id = IDS.find((x) => url.includes('/modules/' + x + '/'));
 		if (url.includes('manifest.json'))
-			return route.fulfill({
-				contentType: 'application/json',
-				body: JSON.stringify({ id, name: id, version: '9.0.0', entry: 'module.js', files: ['module.js', 'assets/a.bin'] })
-			});
+			return route.fulfill({ contentType: 'application/json', body: moduleFiles(id)['manifest.json'] });
 		if (id === 'jobs-fail' && failing && url.endsWith('assets/a.bin')) return route.fulfill({ status: 404, body: 'nope' });
-		if (url.endsWith('.bin')) return route.fulfill({ contentType: 'application/octet-stream', body: 'x'.repeat(64) });
-		return route.fulfill({ contentType: 'text/javascript', body: moduleSource(id) });
+		if (url.endsWith('.bin')) return route.fulfill({ contentType: 'application/octet-stream', body: moduleFiles(id)['assets/a.bin'] });
+		return route.fulfill({ contentType: 'text/javascript', body: moduleFiles(id)['module.js'] });
 	});
 	// hold the module fetches IN THE PAGE: Waves (nine files in real life) slowest
 	await p.evaluate(() => {

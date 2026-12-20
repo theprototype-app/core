@@ -4,7 +4,7 @@ import { describe, test, expect, vi, beforeEach } from 'vitest';
 import { get } from 'svelte/store';
 import { zipSync } from 'fflate';
 
-const calls = vi.hoisted(() => ({ put: /** @type {any[]} */ ([]), toasts: /** @type {string[]} */ ([]), scopes: /** @type {string[]} */ ([]), loaded: /** @type {string[]} */ ([]) }));
+const calls = vi.hoisted(() => ({ stored: /** @type {any[]} */ ([]), put: /** @type {any[]} */ ([]), toasts: /** @type {string[]} */ ([]), scopes: /** @type {string[]} */ ([]), loaded: /** @type {string[]} */ ([]) }));
 
 vi.mock('../../src/stores/appStore.js', () => ({
 	showToast: (/** @type {string} */ t) => calls.toasts.push(String(t)),
@@ -13,13 +13,14 @@ vi.mock('../../src/stores/appStore.js', () => ({
 vi.mock('../../src/lib/confirmDialog.js', () => ({ showConfirm: async () => true }));
 vi.mock('../../src/lib/undoToast.js', () => ({ offerUndo: () => {} }));
 vi.mock('../../src/lib/version.js', () => ({ APP_VERSION: 'test' }));
-vi.mock('../../src/lib/idb.js', () => ({ idbGet: async () => [], idbPut: async (/** @type {string} */ k, /** @type {any} */ v) => void calls.put.push([k, v]) }));
+vi.mock('../../src/lib/idb.js', () => ({ idbGet: async () => calls.stored, idbPut: async (/** @type {string} */ k, /** @type {any} */ v) => void calls.put.push([k, v]) }));
 vi.mock('../../src/lib/moduleSDK.js', async () => {
 	const { writable } = await import('svelte/store');
 	return {
 		initModules: (/** @type {any[]} */ mods) => mods.forEach((m) => calls.loaded.push(m.id)),
 		isModuleLoaded: (/** @type {string} */ id) => calls.loaded.includes(id),
 		disabledModules: writable([]),
+		loadedModulesChanged: writable(0),
 		registerModuleAssets: () => {},
 		deactivateModule: () => {}
 	};
@@ -36,7 +37,8 @@ vi.mock('../../src/lib/sdk/moduleScope.js', () => ({
 }));
 
 import { OFFICIAL_MODULES, officialInstallUrl, moduleDigest } from '../../src/lib/moduleIntegrity.js';
-import { installUrl, installZip, activateUserModule, userModules, officialModuleIds } from '../../src/lib/userModules.js';
+import { installUrl, installZip, activateUserModule, loadUserModules, userModules, officialModuleIds } from '../../src/lib/userModules.js';
+import { disabledModules, loadedModulesChanged } from '../../src/lib/moduleSDK.js';
 
 const bytes = (/** @type {string} */ t) => new TextEncoder().encode(t);
 const ID = 'avatar';
@@ -69,6 +71,7 @@ beforeEach(() => {
 	calls.put.length = calls.toasts.length = calls.scopes.length = calls.loaded.length = 0;
 	userModules.set([]);
 	officialModuleIds.set([]);
+	disabledModules.set([]);
 });
 
 describe('official install', () => {
@@ -219,6 +222,66 @@ describe('a stored copy is checked when it starts', () => {
 		await activateUserModule(record(evil, { source: 'zip' }));
 		expect(calls.scopes).toEqual([ID]);
 		expect(get(officialModuleIds)).toEqual([]);
+	});
+});
+
+describe('what a start leaves behind', () => {
+	const record = (/** @type {Record<string, Uint8Array>} */ files, /** @type {any} */ extra) => ({ ...manifest, files, installedAt: 1, ...extra });
+
+	test('a failed start is remembered as switched off, except for a page-only one', async () => {
+		// (the import always fails in this file: the scope mock throws)
+		expect(await activateUserModule(record(evil, { source: 'zip' }), { pageOnly: true })).toBe(false);
+		expect(get(disabledModules)).toEqual([]);
+		expect(await activateUserModule(record(evil, { source: 'zip' }))).toBe(false);
+		expect(get(disabledModules)).toEqual([ID]);
+	});
+
+	test('a page-only install that fails to start leaves nothing on the device', async () => {
+		const restore = await expectInTable(good);
+		try {
+			serve(good);
+			expect(await installUrl(officialInstallUrl(ID), { official: true, id: ID, pageOnly: true, onStatus: () => {} })).toBe(false);
+			expect(calls.put).toEqual([]);
+			expect(get(disabledModules)).toEqual([]);
+		} finally {
+			restore();
+		}
+	});
+
+	test('the official list follows what runs', () => {
+		officialModuleIds.set([ID, 'health']);
+		calls.loaded.push('health');
+		loadedModulesChanged.update((n) => n + 1);
+		expect(get(officialModuleIds)).toEqual(['health']);
+	});
+
+	test('two starts of one id run one after the other', async () => {
+		const order = /** @type {string[]} */ ([]);
+		const a = activateUserModule(record(evil, { source: 'zip', name: 'first' })).then(() => order.push('a'));
+		const b = activateUserModule(record(evil, { source: 'zip', name: 'second' })).then(() => order.push('b'));
+		await Promise.all([a, b]);
+		expect(order).toEqual(['a', 'b']);
+		expect(calls.toasts.map((t) => (/"(first|second)"/.exec(t) ?? [])[1])).toEqual(['first', 'second']);
+	});
+});
+
+describe('boot', () => {
+	test('a stored official copy that is not this build\'s copy is replaced by a fresh one, never started', async () => {
+		const restore = await expectInTable(good);
+		try {
+			vi.stubGlobal('indexedDB', {});
+			calls.stored = [{ ...manifest, files: evil, installedAt: 1, official: true, source: officialInstallUrl(ID) }];
+			const fetched = serve(good);
+			await loadUserModules();
+			expect(fetched.some((u) => u.includes('/manifest.json'))).toBe(true);
+			const now = get(userModules).find((m) => m.id === ID);
+			expect(Array.from(now.files['module.js'])).toEqual(Array.from(good['module.js']));
+			expect(calls.put.length).toBe(1);
+			expect(calls.toasts.join('\n')).not.toContain('did not match');
+		} finally {
+			calls.stored = [];
+			restore();
+		}
 	});
 });
 

@@ -20,8 +20,19 @@ export default {
 		api.registerMenu('Gallerymod ping', () => api.toast('gallerymod alive'));
 	}
 };`;
-	// only the modules repo — the packs/scenes CDN fetches must fall through
-	await A.page.route('**/gh/theprototype-app/modules@format-2/**', (route) => {
+	// what the route serves for the module folder, byte for byte: the app checks an official
+	// module against the copy its version lists, so the stand-in is listed with these same bytes
+	const moduleFiles = (version) => ({
+		'manifest.json': JSON.stringify({
+			id: 'gallerymod', name: 'Gallery Mod', version,
+			description: 'installed from the Browse tab', entry: 'module.js'
+		}),
+		'module.js': moduleSource(version)
+	});
+	await h.listOfficialModule(A.page, 'gallerymod', moduleFiles(indexVersion));
+	// only the modules repo — the packs/scenes CDN fetches must fall through. Any ref: the list
+	// comes from the gallery ref, an install from the commit the app version lists
+	await A.page.route('**/gh/theprototype-app/modules@*/**', (route) => {
 		const url = route.request().url();
 		if (indexDown) return route.abort();
 		if (url.includes('index.json'))
@@ -78,14 +89,8 @@ export default {
 				])
 			});
 		if (url.includes('manifest.json'))
-			return route.fulfill({
-				contentType: 'application/json',
-				body: JSON.stringify({
-					id: 'gallerymod', name: 'Gallery Mod', version: indexVersion,
-					description: 'installed from the Browse tab', entry: 'module.js'
-				})
-			});
-		return route.fulfill({ contentType: 'text/javascript', body: moduleSource(indexVersion) });
+			return route.fulfill({ contentType: 'application/json', body: moduleFiles(indexVersion)['manifest.json'] });
+		return route.fulfill({ contentType: 'text/javascript', body: moduleFiles(indexVersion)['module.js'] });
 	});
 
 	// open the manager, Browse tab
@@ -138,12 +143,14 @@ export default {
 			)
 	);
 	h.check(
-		typeof record.source === 'string' && record.source.includes('modules@format-2/modules/gallerymod'),
+		typeof record.source === 'string' && /modules@[^/]+\/modules\/gallerymod/.test(record.source),
 		'record keeps the CDN source URL (Update + dev reload keep working)'
 	);
 
 	// a newer index version grows an Update button; clicking it updates live
+	// (the offered version is the one the app version lists, so the stand-in listing moves too)
 	indexVersion = '1.1.0';
+	await h.listOfficialModule(A.page, 'gallerymod', moduleFiles(indexVersion));
 	await A.page.evaluate(() => window.__tp.test.v1.moduleGallery.loadModuleGallery(true));
 	await h.eventually(
 		() => A.page.locator('#gallery-card-gallerymod').textContent(),

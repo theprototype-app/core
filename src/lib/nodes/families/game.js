@@ -529,8 +529,8 @@ export default {
 				// 102b-embed row 16: show a saved material variant, LOCAL per peer (the setcamera rule)
 				run: (node, { data }, rt) => {
 					const name = String(data.variant ?? '').trim();
-					const scene = rt.sceneObjects;
-					if (name && scene) rt.withVariants((/** @type {any} */ m) => m.showVariantNodes(scene, data.object, name));
+					// the scene is read again inside the callback (it runs after the lazy import on first use)
+					if (name && rt.sceneObjects) rt.withVariants((/** @type {any} */ m) => m.showVariantNodes(rt.sceneObjects, data.object, name));
 				}
 			}
 		},

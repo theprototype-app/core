@@ -82,7 +82,8 @@ h.run(async () => {
 		s.objectActions.deselectObject();
 		const saved = await s.levels.saveSceneAsLevel('Castle', null);
 		// a second scene of this device, outside any project (its name must stay here under This project)
-		await s.levels.newLevel('Vault', null);
+		const vault = await s.levels.newLevel('Vault', null);
+		if (vault) s.projectManifest.publishSceneVersion('Vault', vault.hash);
 		return { diary: diary.hash, diaryId: diary.id, hand: hand.hash, plan: plan.hash, scene: saved && saved.hash };
 	});
 	h.check(!!fx.diary && !!fx.plan && !!fx.scene, `premise: H holds diary.txt (Library root), plan.txt (another project) and the scene Castle`);

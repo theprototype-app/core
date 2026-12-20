@@ -112,12 +112,17 @@ h.run(async () => {
 	const levelName = () => page.evaluate(() => { let v; window.__tp.test.v1.levels.currentLevel.subscribe((x) => (v = x))(); return v?.name ?? null; });
 	const backups = () => page.evaluate(() => new Promise((r) => window.__tp.test.v1.sessions.sessions.subscribe((l) => r(l.filter((x) => /^Backup before "Elsewhere PC"/.test(x.name)).length))()));
 	const nameBefore = await levelName();
-	const hop = await call('create_flow_nodes', { text: 's = onplaystart\nk = onclick\nt = travel {level: "' + other.hash + '", levelName: "Elsewhere PC"}\ns -> t\nk -> t' });
+	const hop = await call('create_flow_nodes', { graph: crate, text: 's = onplaystart\nk = onclick\nt = travel {level: "' + other.hash + '", levelName: "Elsewhere PC"}\ns -> t\nk -> t' });
 	const clickNode = (hop?.result?.created ?? []).find((n) => n.type === 'onclick')?.id;
 	h.check(!!other?.hash && (hop?.result?.created ?? []).some((n) => n.type === 'travel') && !!clickNode, `premise: On Play start and On Click feed a Travel node to another scene (${short(hop)})`);
-	const tr = await call('play_mode', { do: 'check', seconds: 2 });
+	let tr = await call('play_mode', { do: 'check', seconds: 2 });
+	const paced = /too many Play checks: wait (\d+) s/.exec(err(tr)); // the suite's earlier checks used this minute's two
+	if (paced) {
+		await h.sleep((Number(paced[1]) + 1) * 1000);
+		tr = await call('play_mode', { do: 'check', seconds: 2 });
+	}
 	await h.sleep(2500); // past the hold's grace: nothing travels late either
-	h.check(tr?.result?.checked === true && (tr.result.travel?.held ?? []).includes('Elsewhere PC'), `the check ran and says the game asked to travel (${short(tr?.result?.travel)})`);
+	h.check(tr?.result?.checked === true && (tr.result.travel?.held ?? []).includes('Elsewhere PC'), `the check ran and says the game asked to travel (${short(tr?.result?.travel ?? tr?.error)})`);
 	h.check((await placeOf(crate)) !== null && (await placeOf(pad)) !== null && (await levelName()) === nameBefore, `the open scene is still here after the check (${await levelName()})`);
 	h.check(tr?.result?.restored?.scene === true && JSON.stringify(await placeOf(crate)) === JSON.stringify(crateHome), `and it is back as it was (${short(tr?.result?.restored)})`);
 	const st = await call('play_mode', { do: 'start' });

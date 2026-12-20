@@ -131,10 +131,35 @@ h.run(async () => {
 	const sp = await call('play_mode', { do: 'stop' });
 	await h.sleep(2500);
 	h.check((sp?.result?.travel?.held ?? []).includes('Elsewhere PC') && (await placeOf(crate)) !== null && (await levelName()) === nameBefore, `the AI's own Play: Travel held, the scene stays, stop says so (${short(sp?.result?.travel)})`);
-	// in the editor the node travels as before (the game's own pulse), and a never-saved scene goes into Sessions first
+	// in the editor the node only asks (Go / Stay). No answer and Stay keep the scene; the person's Go opens the other
+	// one, and a never-saved scene goes into Sessions first
 	h.check((await backups()) === 0, 'premise: no backup of this scene yet');
-	await page.evaluate((id) => window.__tp.test.v1.flowRuntime.applyNodeTrigger(id, (Date.now() % 86400000) / 1000, true), clickNode);
-	await h.eventually(() => placeOf(crate), (v) => v === null, 'a pulse in the editor: the Travel node opens the other scene', 30000);
+	const pulse = () => page.evaluate((id) => window.__tp.test.v1.flowRuntime.applyNodeTrigger(id, (Date.now() % 86400000) / 1000, true), clickNode);
+	const card = h.toast(page, 'The game wants to go to "Elsewhere PC".').first();
+	await pulse();
+	await card.waitFor({ state: 'visible', timeout: 15000 });
+	await h.sleep(1500);
+	h.check((await placeOf(crate)) !== null && (await levelName()) === nameBefore && (await backups()) === 0, 'a pulse in the editor: the card asks, the scene stays open');
+	h.check(JSON.stringify(await card.locator('button.tp-toast-action').allTextContents()) === JSON.stringify(['Go', 'Stay']), 'the card has Go and Stay');
+	// the AI cannot answer it: it is not among the questions the app lists for an agent, and a level does not press it
+	const offers = await page.evaluate(() => {
+		let list;
+		window.__tp.test.v1.toastStore?.subscribe((v) => (list = v))();
+		return (list ?? []).filter((t) => t && typeof t === 'object' && String(t.id ?? '').startsWith('node-travel:')).map((t) => ({ offer: t.offer ?? null, ask: t.ask ?? null }));
+	});
+	h.check(offers.length === 1 && offers[0].offer === null, `the card carries no agent kind: a person's question (${JSON.stringify(offers)})`);
+	const st2 = await call('status', {});
+	h.check((await placeOf(crate)) !== null && (await levelName()) === nameBefore, `an AI call meanwhile changes nothing (${short(st2).slice(0, 80)})`);
+	await card.locator('button', { hasText: /^Stay$/ }).click();
+	await h.sleep(1200);
+	h.check((await placeOf(crate)) !== null && (await levelName()) === nameBefore && !(await card.isVisible().catch(() => false)), 'Stay: the card goes, the scene stays');
+	await pulse();
+	await h.sleep(1500);
+	h.check(!(await card.isVisible().catch(() => false)) && (await placeOf(crate)) !== null, 'a second pulse right after does not ask again (one question per scene per 20 s)');
+	await h.sleep(20000);
+	await pulse();
+	await h.travelGo(page, 'Elsewhere PC');
+	await h.eventually(() => placeOf(crate), (v) => v === null, 'Go, pressed by the person: the Travel node opens the other scene', 30000);
 	await h.eventually(backups, (n) => n === 1, 'the never-saved scene it left is kept in Sessions', 15000);
 	// back to a scene with the pad and the crate for the rows below is not needed: section 4 only starts and refuses
 

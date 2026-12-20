@@ -129,6 +129,7 @@ h.run(async () => {
 	);
 	await B.page.waitForTimeout(700); // the stale-stamp settle
 	await B.page.evaluate((id) => window.__tp.test.v1.flowRuntime.applyNodeTrigger(id, (Date.now() % 86400000) / 1000, true), node);
+	for (const p of [A, B]) await h.travelGo(p.page, 'Hunt'); // in the editor each peer is asked first
 	for (const p of [A, B])
 		await h.eventually(
 			() => p.page.evaluate(() => {

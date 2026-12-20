@@ -287,6 +287,14 @@ h.run(async () => {
 	// comes seconds after wiring; the guard is doing its 21-E job, so the suite waits.
 	await A.page.waitForTimeout(600);
 	await A.page.evaluate((id) => window.__tp.test.v1.flowRuntime.applyNodeTrigger(id, (Date.now() % 86400000) / 1000, true), built.click);
+	// outside Play the pulse opens nothing by itself: each peer is asked, and the scene it stands in stays until its own Go
+	for (const p of [A, B]) await h.toast(p.page, 'The game wants to go to "Level One".').first().waitFor({ state: 'visible', timeout: 15000 });
+	await A.page.waitForTimeout(1500);
+	h.check(
+		JSON.stringify(await childUuids(A)) === JSON.stringify([...three].sort()) && JSON.stringify(await childUuids(B)) === JSON.stringify([...three].sort()),
+		'outside Play the pulse only ASKS: both peers still stand in Level Three with the Go / Stay card up'
+	);
+	for (const p of [A, B]) await h.travelGo(p.page, 'Level One');
 	await h.eventually(
 		() => childUuids(B),
 		(ids) => JSON.stringify(ids) === JSON.stringify([...one].sort()),

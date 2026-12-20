@@ -1,5 +1,5 @@
-// @ts-nocheck — fixture rigs built inline (copied from poseCore.test.js)
-// card motion clip — a character MOTION by joint name: several pose keys in one humanoid .tpanim, each starting from
+// @ts-nocheck: fixture rigs built inline (copied from poseCore.test.js)
+// card motion clip: a character MOTION by joint name: several pose keys in one humanoid .tpanim, each starting from
 // the key before, eased between keys, retargeted like any clip file; a later call edits the keys by time.
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';

@@ -1,4 +1,4 @@
-// card motion clip — A CHARACTER MOTION BY JOINT NAME through the Claude connector (fake relay), two tabs.
+// card motion clip: A CHARACTER MOTION BY JOINT NAME through the Claude connector (fake relay), two tabs.
 //   1. animate_parts {action: "motion"} writes a wave on a Mixamo rig: the right arm up at every key (key 0 holds), the
 //      forearm swinging between the keys; tab B plays the same clip (one clip file + one clipRefs message);
 //   2. EDIT: a second motion call on the same clip changes the key at its time and adds a key at a new time, the

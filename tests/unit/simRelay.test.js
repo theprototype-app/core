@@ -29,7 +29,7 @@ describe('NET-19: one host relay module', () => {
 		await m.handleHostRelay('x', { type: 'agentsimack', id: 'none', ok: true });
 		await m.handleHostRelay('x', { type: 'meshgenack', id: 'none', ok: true });
 		const src = fs.readFileSync(new URL('../../src/lib/agent/hostRelay.js', import.meta.url), 'utf8');
-		expect(src.match(/^const pending = new Map\(\);$/gm)?.length).toBe(1);
+		expect(src.match(/^const pending = createAsks\(\);$/gm)?.length).toBe(1);
 		expect(fs.existsSync(new URL('../../src/lib/agent/simRelay.js', import.meta.url))).toBe(false);
 		expect(fs.existsSync(new URL('../../src/lib/agent/meshRelay.js', import.meta.url))).toBe(false);
 	});

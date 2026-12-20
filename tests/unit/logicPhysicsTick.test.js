@@ -5,7 +5,9 @@ import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import logic from '../../src/lib/nodes/families/logic.js';
-import { nodeTickOf, coreRegistryErrors } from '../../src/lib/nodes/index.js';
+import physics from '../../src/lib/nodes/families/physics.js';
+import { nodeTickOf, nodeBodyOf, coreBodyTypes, coreRegistryErrors } from '../../src/lib/nodes/index.js';
+import { registryErrors } from '../../src/lib/nodes/registry.js';
 
 const def = (/** @type {string} */ type) => /** @type {any} */ (logic.nodes.find((n) => n.type === type));
 const LOGIC_EFFECTS = ['lookat', 'setcolor', 'visibility', 'setuniform', 'constraintweight', 'constrainttarget', 'walkonlegs'];
@@ -89,5 +91,53 @@ describe('Logic family: the effect apply lives in the definition', () => {
 		rt.shaderRef = null;
 		def('setuniform').tick({}, { object: o, data: { uniform: 'u_b' } }, rt);
 		expect(write.mock.calls.map((c) => c[0])).toEqual([['one', 'o1', 'u_a', 'slot1'], 'r1', 'r2', ['one', 'o1', 'u_b']]);
+	});
+});
+
+describe('Physics family: what a node writes onto a body lives in the definition', () => {
+	const BODY = ['mass', 'bounciness', 'friction', 'angularvelocity', 'collider', 'motor'];
+	const body = (/** @type {string} */ t) => /** @type {any} */ (physics.nodes.find((n) => n.type === t)).body;
+	const none = { edges: [], byId: new Map() };
+
+	it('the six body nodes, in palette order; physics.js keeps no type compare of them', () => {
+		expect(coreBodyTypes()).toEqual(BODY);
+		for (const t of BODY) expect(typeof nodeBodyOf(t), t).toBe('function');
+		const src = readFileSync(new URL('../../src/lib/physics.js', import.meta.url), 'utf8');
+		for (const t of BODY) expect(src.match(new RegExp(`type [!=]== '${t}'`, 'g')) ?? [], t).toEqual([]);
+	});
+
+	it('the registry refuses a bad body, a body with a tick, a body without needsPhysics', () => {
+		const fam = (/** @type {any} */ extra) => [{ group: 'T', nodes: [{ type: 'tx', label: 'Tx', defaults: {}, sockets: { out: 'effect' }, flags: ['needsPhysics'], card: 'AnimationNode', ...extra }] }];
+		expect(registryErrors(fam({ body() {} }))).toEqual([]);
+		expect(registryErrors(fam({ body: 1 })).join()).toMatch(/body is not a function/);
+		expect(registryErrors(fam({ body() {}, tick() {} })).join()).toMatch(/pick one/);
+		expect(registryErrors(fam({ body() {}, flags: [] })).join()).toMatch(/needsPhysics/);
+	});
+
+	it('mass re-dynamicizes; spin implies mass 1 unless static or set; the defaults hold', () => {
+		const e = /** @type {any} */ ({ forceStatic: true });
+		body('angularvelocity')({ data: {} }, e, none);
+		expect(e).toEqual({ forceStatic: true, angvel: { axis: 'y', speed: 2 } });
+		body('mass')({ data: { kg: 4 } }, e, none);
+		body('angularvelocity')({ data: { axis: 'x', speed: -1 } }, e, none);
+		expect(e).toEqual({ mass: 4, angvel: { axis: 'x', speed: -1 } });
+		const f = /** @type {any} */ ({});
+		body('angularvelocity')({ data: {} }, f, none);
+		body('bounciness')({}, f, none);
+		body('friction')({ data: { value: 0 } }, f, none);
+		body('motor')({ data: { vel: -2 } }, f, none);
+		expect(f).toEqual({ angvel: { axis: 'y', speed: 2 }, mass: 1, restitution: 0.3, friction: 0, motor: { vel: -2, maxForce: 100, side: 'all' } });
+	});
+
+	it('collider wins shape, group, scale, sensor and hulls the object wired into `source`', () => {
+		const sel = { id: 's', type: 'objectselector', data: { selected: 'u9' } };
+		const x = { edges: [{ source: 's', target: 'c', targetHandle: 'source' }], byId: new Map([['s', sel]]) };
+		const e = /** @type {any} */ ({ group: 'a' });
+		body('collider')({ id: 'c', data: { shape: 'object', group: 'inherit', scale: 2, sensor: true } }, e, x);
+		expect(e).toEqual({ group: 'a', collider: 'object', colliderScale: 2, sensor: true, colliderSource: 'u9' });
+		const g = /** @type {any} */ ({});
+		sel.data.selected = '-None-';
+		body('collider')({ id: 'c', data: { group: 'water' } }, g, x);
+		expect(g).toEqual({ collider: 'box', group: 'water' });
 	});
 });

@@ -92,6 +92,13 @@
  */
 
 /**
+ * NODE-01 part D: what a physics node writes onto the body entry of each object it is wired to (physics.js
+ * physicsMap, at sim start and on every graph change mid-sim): `entry` is that object's entry, `edges` / `byId`
+ * the live graph (a node that reads its own wiring, Collider's `source`). Flow wiring wins over the Inspector.
+ * @typedef {(node: any, entry: any, x: { edges: any[], byId: Map<string, any> }) => void} NodeBody
+ */
+
+/**
  * `out` = the type of the node's unnamed output (`effect` = it drives an Object Selector, the old
  * fallback, now said out loud); `in` = typed named inputs (`_default` = an unnamed target handle);
  * `outHandles` = named outputs whose type is not the node's.
@@ -115,7 +122,7 @@
  * (ai/nodeTypeMatch.js), with whitespace, `_` and `-` already removed from the agent's word: so an alias
  * is written flattened, and it may not be a real type's name (the type would always win).
  * @typedef {{ stamp: boolean, run: (pairs: { node: any, uuid: string, trigger?: number | null }[], time: number, rt: import('../flowRuntime.js').FlowRuntimeHelpers) => void }} NodePairTick
- * @typedef {NodeSpec & { sockets: NodeSockets, card: string, eval?: NodeEval | null, tick?: NodeTick, tickPairs?: NodePairTick, fire?: NodeFire, hudState?: NodeHudState, trigger?: NodeTrigger, drive?: NodeDrive, referenceJs?: true, v?: number, upgrade?: Record<number, (node: any) => any>, aliases?: string[], flags?: NodeFlag[] }} NodeDef
+ * @typedef {NodeSpec & { sockets: NodeSockets, card: string, eval?: NodeEval | null, tick?: NodeTick, tickPairs?: NodePairTick, fire?: NodeFire, hudState?: NodeHudState, body?: NodeBody, trigger?: NodeTrigger, drive?: NodeDrive, referenceJs?: true, v?: number, upgrade?: Record<number, (node: any) => any>, aliases?: string[], flags?: NodeFlag[] }} NodeDef
  * @typedef {{ group: string, nodes: NodeDef[] }} NodeFamily
  */
 
@@ -134,7 +141,7 @@ export const NODE_FLAGS = /** @type {const} */ (['constraintEffect', 'poseFree',
 /** @typedef {(typeof NODE_FLAGS)[number]} NodeFlag */
 
 /** the keys of a definition that are NOT its palette spec */
-export const HALVES = ['sockets', 'card', 'eval', 'tick', 'tickPairs', 'fire', 'hudState', 'trigger', 'drive', 'referenceJs', 'v', 'aliases', 'flags'];
+export const HALVES = ['sockets', 'card', 'eval', 'tick', 'tickPairs', 'fire', 'hudState', 'body', 'trigger', 'drive', 'referenceJs', 'v', 'aliases', 'flags'];
 
 /** the socket types a definition may name */
 export const SOCKET_TYPES = [
@@ -329,6 +336,9 @@ export function registryErrors(families) {
 				}
 			}
 			if (def.drive !== undefined && typeof def.drive !== 'function') errors.push(`${where}: drive is not a function`);
+			if (def.body !== undefined && typeof def.body !== 'function') errors.push(`${where}: body is not a function`);
+			if (def.body && (def.tick || def.tickPairs)) errors.push(`${where}: body and a tick are two runtimes for one node; pick one`);
+			if (def.body && !def.flags?.includes('needsPhysics')) errors.push(`${where}: a body node needs the needsPhysics flag`);
 			if (def.aliases !== undefined && !Array.isArray(def.aliases)) errors.push(`${where}: aliases is not an array`);
 			else
 				for (const alias of def.aliases ?? []) {

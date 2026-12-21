@@ -106,6 +106,12 @@ h.run(async () => {
 	const P = await ctx.newPage();
 	P.on('pageerror', (e) => console.log('[play pageerror]', e.message));
 	await P.goto(h.URL + 'play', { waitUntil: 'domcontentloaded', timeout: 90000 });
+	// a dev-server /play boot can stop on a module-order TDZ elsewhere in the app (seen at the base too): one logged reload
+	const up = await P.waitForFunction(() => !!window.__tp?.test.v1?.sessions && !!window.__tp.test.v1.cloudHooks, null, { timeout: 45000 }).then(() => true, () => false);
+	if (!up) {
+		console.log('play page: no facade after 45 s, one reload (dev boot order)');
+		await P.reload({ waitUntil: 'domcontentloaded', timeout: 90000 });
+	}
 	await ready(P);
 	await P.evaluate(() => window.__tp.test.v1.sandbox.loadSandbox());
 	await provide(P, [stamp(BAD)]);

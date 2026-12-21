@@ -247,7 +247,7 @@ async function restoreZipAssets(entries, strFromU8) {
 		const bytes = entries[entry.file];
 		if (!bytes) continue;
 		if (hashBytes) {
-			const real = await hashBytes(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+			const real = await hashBytes(/** @type {ArrayBuffer} */ (bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)));
 			if (real === entry.hash) carried.add(real);
 		}
 		// pass the Uint8Array VIEW — applyAssetFile slices byteOffset..length

@@ -2400,6 +2400,18 @@ it from Math and Compare nodes.
 From an AI tool: `create_flow_nodes` with a `script` node for a value or a motion, `create_behaviour` for
 game rules, `describe_node_types` for the sockets of anything you wire to them.
 
+### Library ids
+
+A code node from a library carries a `lib` id and a version (`<lib>@<x.y.z>`); a scene keeps its own copy of
+each. The prefix says where it came from:
+
+- `std/...`: the shipped library;
+- `mine/...`: the person's own My nodes (never travels in a published kit);
+- `by-<handle>-<itemId>/<name>`: a node published to the community library. The prefix is reserved: the shipped
+  library never lists such an id and My nodes never saves one. It is display only; a published node is known by its
+  listing id and its kit's digest, and its code runs as foreign code (sandbox verdicts for code from someone else)
+  until the person edits and saves a copy.
+
 ## For node authors
 
 Every built-in node type is defined once, in `src/lib/nodes/families/<group>.js`: its palette entry, its socket

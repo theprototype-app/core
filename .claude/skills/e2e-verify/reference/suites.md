@@ -16,7 +16,7 @@ hand, see its header); `gpu` `local` `software` `built` `built-also` `built-serv
 `lock.json`; `quarantine` has a check in `quarantine.json`; `host-skip:<platform>` and
 `host-only:<platform>` come from `battery-host-skip.json`. No tag: an ordinary battery suite.
 
-1532 suites.
+1533 suites.
 
 ## a11y (8)
 a11y-250: ACCESSIBILITY PASS over the UI new since v2.3.0, one...
@@ -242,7 +242,8 @@ colocation-nudge [exclude]: the fine-tune nudge: the maths, the persistence, the
 colocation-phone: A PHONE JOINS A CO-LOCATED QUEST ROOM
 colocation-presence [exclude]: COLOCATED PRESENCE: two peers in one physical room stop...
 
-## community (5)
+## community (6)
+community-deny [optional]: a deny-listed piece is paused at open and does not start...
 community-install [optional]: the community install path and its card, with a stand-in...
 community-library [optional]: the community library in the app, core half: Templates >...
 community-sandbox [optional]: code from elsewhere runs apart

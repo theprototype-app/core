@@ -109,6 +109,9 @@
   // constructor exactly as in the app (94-routes A4).
   import { createPeer, PeerConnection } from '$lib/peerHandler.svelte';
   import { peers } from './stores/appStore';
+  import { noKeepRunning } from '$lib/sandbox/engine.js';
+  // 116 moderation: a play page never offers Keep running for code the community library removed
+  noKeepRunning();
 
   // before children mount: node components / effects must exist when the runtime first looks them up.
   // Not under the Node prerender (see App.svelte): no module load is attempted there

@@ -65,6 +65,12 @@ function moduleOf(code) {
 	return m;
 }
 
+/** 116 moderation: the runnable body cut from a module text ('' when it does not parse) @param {string} code */
+export function codeNodeBody(code) {
+	const m = moduleOf(String(code ?? ''));
+	return 'body' in m ? m.body : '';
+}
+
 /** @type {WeakMap<object, { rev: number, node: CodeNode }>} */
 const resolved = new WeakMap();
 

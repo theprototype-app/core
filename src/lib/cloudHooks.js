@@ -556,7 +556,8 @@ export function setMyNodesProvider(provider) {
  *     get(itemId) -> Promise<listing | null>
  *     versions(itemId) -> Promise<version[]>                  // newest first
  *     fetchBundle(versionId) -> Promise<Uint8Array>           // the .tpkit bytes; only the install path calls it
- *     publish?(draft), report?(itemId, reason, text), mine?(), canPublish?() }
+ *     publish?(draft), report?(itemId, reason, text), mine?(), canPublish?(),
+ *     denylist?() -> Promise<{digests: string[], pieces: string[]}> }   // read at scene open, join and on play pages
  * @type {import('svelte/store').Writable<any>} */
 export const libraryProvider = writable(null);
 

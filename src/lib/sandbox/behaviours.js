@@ -210,6 +210,7 @@ export async function compileBehaviourInGuest(source) {
 	if (foreign && !slot) throw new Error('Code that was not made on this device cannot start: the sandbox is not ready');
 	const guest = new BehaviourGuest(slot ? slot.rt : main);
 	if (slot) guest.slot = slot;
+	guest.source = source; // 116 moderation: removed code stops here too (Guest.slotGate)
 	const token = 'g' + ++seq;
 	const scope = {
 		token,

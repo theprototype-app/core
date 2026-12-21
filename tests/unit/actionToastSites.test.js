@@ -60,6 +60,7 @@ const SITES = {
 	'src/lib/autosave.js': { person: 1 },
 	'src/lib/checkpoints.js': { person: 1 },
 	'src/lib/chunkReload.js': { person: 1 },
+	'src/lib/community/denyCheck.js': { person: 1 },
 	'src/lib/connector/handover.js': { person: 2 },
 	'src/lib/explorerDrop.js': { person: 1 },
 	// 81 X3: a 2:1 picture asks sky or picture (the person drops it)

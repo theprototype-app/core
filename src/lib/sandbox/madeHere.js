@@ -85,6 +85,7 @@ export function registerAppCode(code) {
  */
 export function deriveOrigin(derived, source) {
 	const h = codeHash(derived);
+	if (h && isDenied(source)) denied.add(h);
 	if (h && isMadeHere(source)) appCode.add(h);
 	// a kit's runnable body is that kit's code too (page memory: the source's record is the stored one)
 	const kit = h ? kitOfCode(source) : null;
@@ -104,6 +105,7 @@ export function isMadeHere(code) {
  */
 export function originOf(code) {
 	const h = codeHash(code);
+	if (h && denied.has(h)) return 'foreign';
 	if (!h || trustAll || here.has(h) || appCode.has(h)) return 'here';
 	seenForeign.add(h);
 	return 'foreign';
@@ -244,8 +246,27 @@ export function kitOfCode(code) {
  */
 export function foreignKeyOf(code) {
 	const kit = kitOfCode(code);
+	// 116 moderation: removed code that is no installed kit's runs (never, until Keep running) in its own slot
+	if (!kit && isDenied(code)) return { key: 'removed', name: 'Removed code', item: null };
 	return kit ? { key: 'kit:' + kit.item, name: kit.name || 'A community kit', item: kit.item } : { key: 'elsewhere', name: '', item: null };
 }
+
+/** 116 moderation (SR M9): code the community library took down, by list hash (page memory) @type {Set<string>} */
+const denied = new Set();
+/** @param {Iterable<unknown>} codes */
+export function denyCodes(codes) {
+	for (const c of codes) {
+		const h = codeHash(c);
+		if (h) denied.add(h);
+	}
+}
+/** @param {unknown} code */
+export const isDenied = (code) => {
+	const h = codeHash(code);
+	return !!h && denied.has(h);
+};
+/** Keep running (editor only) */
+export const clearDenied = () => denied.clear();
 
 /** tests and the debug facade only */
 export const madeHereDebug = {
@@ -262,6 +283,7 @@ export const madeHereDebug = {
 		here = new Set();
 		trustAll = false;
 		seenForeign.clear();
+		denied.clear();
 		memo.clear();
 		safeStorage.removeItem(KEY);
 		kits = new Map();

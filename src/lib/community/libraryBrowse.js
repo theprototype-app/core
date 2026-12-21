@@ -254,7 +254,7 @@ export async function searchLibrary(provider, opts = {}) {
 		const rule = pictureRule(provider);
 		const items = uniqueById(rows.slice(0, 60).map((/** @type {any} */ r) => libraryRow(r, rule)))
 			// the chip is a promise to the person: a row of another kind is not shown under it
-			.filter((r) => !kind || r.kind === kind);
+			.filter((/** @type {any} */ r) => !kind || r.kind === kind);
 		return { items, more: !Array.isArray(answer) && answer?.more === true, error: false };
 	} catch (e) {
 		console.warn('library search failed:', e);

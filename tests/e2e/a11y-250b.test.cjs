@@ -2,7 +2,7 @@
 // then the OPPO Find N6 folded (390x896) and unfolded (770x850) on a touch screen:
 //   1. the guide-mark chip (an AI's marks on screen): axe clean, "Clear the marks" named and reachable by Tab, Esc clears
 //   2. the node palette's My nodes group (a signed-in stand-in): axe clean (a palette item has its list), every item is
-//      ONE tab stop with arrows inside, Enter on a My nodes item places it
+//      ONE tab stop with arrows inside, Shift+F10 opens a My nodes node's menu, Enter on it places it
 //   3. Inspector > Tidy > Spread out / Pull in on a selection: axe clean, both buttons named
 //   4. touch: the chip's Clear, Spread out / Pull in, a tool window's header buttons (the reference images window,
 //      standing for every ToolboxWindow) and, on the folded phone, the sheet's grab bar all take a 44 px press
@@ -117,7 +117,7 @@ h.run(async () => {
 		// ---- 2. My nodes in the node palette ---------------------------------------------------------------------
 		if (theme === 'dark') {
 			await page.evaluate((seed) => {
-				window.__tp.test.v1.cloudHooks.setMyNodesProvider({ list: async () => [{ lib: 'mine/halver', version: '1.0.0', code: seed }], save: async () => ({ ok: true }) });
+				window.__tp.test.v1.cloudHooks.setMyNodesProvider({ list: async () => [{ lib: 'mine/halver', version: '1.0.0', code: seed }], save: async () => ({ ok: true }), remove: async () => ({ ok: true, removed: 0 }), removeOld: async () => ({ ok: true, removed: 0 }) });
 			}, SEED);
 		}
 		{
@@ -142,6 +142,16 @@ h.run(async () => {
 			await page.keyboard.press('Tab');
 			const out = await page.evaluate(() => !document.activeElement?.closest('aside:has(#palette-filter)'));
 			h.check(!!first && first !== 'BODY' && /:|^[a-z]/i.test(first) && !!second && second !== first && out, `2. the palette is one Tab stop, arrows move inside (${first} -> ${second}, Tab leaves: ${out})`);
+			// the keyboard's way to a My nodes node's menu (right-click / long press): Shift+F10 on the focused node
+			await item.focus();
+			await page.keyboard.press('Shift+F10');
+			const menu = page.locator('[role="menu"]').filter({ hasText: 'Remove from My nodes' });
+			await menu.waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
+			h.check((await menu.count()) === 1, '2. Shift+F10 on a focused My nodes node opens its menu (Remove from My nodes)');
+			await page.keyboard.press('Escape');
+			await menu.waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
+			const back = await page.evaluate(() => document.activeElement?.getAttribute('data-palette'));
+			h.check((await menu.count()) === 0 && back === 'library:mine/halver', `2. Escape closes it and the keyboard is back on the node (${back})`);
 			// Enter on the My nodes item places it (the same as a tap)
 			const count = () => page.evaluate(() => new Promise((r) => window.__tp.test.v1.flowNodes.subscribe((l) => r(l.length))()));
 			const before = await count();

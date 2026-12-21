@@ -2,7 +2,7 @@
 // OFFICIAL module lends (a module built into the app, or an installed module whose running copy passed the official
 // check); a piece any other module lends stays refused and unnamed, and a community kit's own code reaches none.
 import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest';
-import { loadSandbox, foreignPlay, foreignSlots, resumeForeign } from '../../src/lib/sandbox/engine.js';
+import { loadSandbox, foreignPlay, foreignSlots, resumeForeign, foreignFrame, ELSEWHERE, FOREIGN_FRAME_MS, ENGINE_EXCUSED_FRAME_MS } from '../../src/lib/sandbox/engine.js';
 import { madeHereDebug, noteKitCode } from '../../src/lib/sandbox/madeHere.js';
 import { compileBehaviourInGuest, pieceKey } from '../../src/lib/sandbox/behaviours.js';
 import { OFFICIAL_ENGINE_KEY, ENGINE_CALLS_PER_SECOND, verdictFor } from '../../src/lib/sandbox/capabilities.js';
@@ -127,5 +127,31 @@ export default behaviour({ name: 'R', on: { load() {
 		expect(ctx.state.n).toBe(ENGINE_CALLS_PER_SECOND);
 		expect(hits.golftest).toBe(ENGINE_CALLS_PER_SECOND);
 		expect(ctx.state.stop).toMatch(/too many engine calls/);
+	});
+
+	it('an official engine\'s own work is not charged to the calling code; past the excused share a frame it is', async () => {
+		const spin = (/** @type {number} */ ms) => { const t = performance.now(); while (performance.now() - t < ms) { /* host work */ } };
+		const src = `// a stage builder
+export default behaviour({ name: 'R', on: { load() { kit.golftest.hit(); this.state.ran = (this.state.ran || 0) + 1; } } });`;
+		const { def, scope } = await compileBehaviourInGuest(src);
+		const run = (/** @type {number} */ ms, /** @type {number} */ frames) => {
+			const face = { golftest: { hit: () => (spin(ms), true) } };
+			const ctx = { id: 'b4', params: {}, state: /** @type {any} */ ({}), object: null, kit: face };
+			scope.bind(face);
+			for (let f = 0; f < frames; f++) {
+				try { def.on.load.call(ctx); } catch { /* paused */ }
+				foreignFrame();
+			}
+			return ctx.state.ran ?? 0;
+		};
+		const paused = () => !!foreignSlots().find((s) => s.key === ELSEWHERE)?.paused;
+		// three times the frame budget in the engine, four frames: the guest's own time is tiny, so no pause
+		expect(run(FOREIGN_FRAME_MS * 3, 4)).toBe(4);
+		expect(paused()).toBe(false);
+		// past the excused share every frame: the rest counts, three overruns pause the slot
+		run(ENGINE_EXCUSED_FRAME_MS + FOREIGN_FRAME_MS * 3, 4);
+		expect(paused()).toBe(true);
+		resumeForeign(ELSEWHERE);
+		scope.dispose();
 	});
 });

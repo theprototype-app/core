@@ -15,7 +15,7 @@
 // dispatch) — the host answers with its state only when the re-entry changed it, so a handler
 // holding a nested state object across an ordinary kit call keeps writing into the live one.
 
-import { loadSandbox, Guest, fromGuestJson, foreignSlot, kitOfSlot, inKitScope } from './engine.js';
+import { loadSandbox, Guest, fromGuestJson, foreignSlot, kitOfSlot, inKitScope, excusedHostWork } from './engine.js';
 import { verdictFor, capOf, refusalText, CAPS, MESSAGES_PER_SECOND, OFFICIAL_ENGINE_KEY, ENGINE_CALLS_PER_SECOND } from './capabilities.js';
 import { engineModuleOf, engineModuleOfficialInstalled } from '../behaviours/engines.js';
 import { isCoreModuleId } from '../moduleIntegrity.js';
@@ -155,13 +155,16 @@ class BehaviourGuest extends Guest {
 
 	/** @param {string} piece @param {string} name @param {any[]} args @param {any} guestState */
 	kitCall(piece, name, args, guestState) {
-		this.gate(pieceKey(piece));
+		const key = pieceKey(piece);
+		this.gate(key);
 		const face = this.boundKit ?? this.hostCtx?.kit;
 		if (!face) throw new Error('kit is available inside handlers and methods (not at the top of the file)');
 		const api = face[piece];
 		const fn = api?.[name];
 		if (typeof fn !== 'function') throw new TypeError('kit.' + piece + '.' + name + ' is not a function');
-		return this.synced(guestState, () => fn(...(Array.isArray(args) ? args : [])));
+		const run = () => fn(...(Array.isArray(args) ? args : []));
+		// 116: an official game engine's own work (a stage built, bodies spawned) is not the calling code's time
+		return this.synced(guestState, key === OFFICIAL_ENGINE_KEY && this.slot ? () => excusedHostWork(run) : run);
 	}
 
 	/** the kit face's shape: `{piece: {name: 'fn' | value}}` */

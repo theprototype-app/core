@@ -16,7 +16,7 @@
 // holding a nested state object across an ordinary kit call keeps writing into the live one.
 
 import { loadSandbox, Guest, fromGuestJson, foreignSlot, kitOfSlot, inKitScope } from './engine.js';
-import { verdictFor, capOf, refusalText, CAPS, MESSAGES_PER_SECOND, OFFICIAL_ENGINE_KEY } from './capabilities.js';
+import { verdictFor, capOf, refusalText, CAPS, MESSAGES_PER_SECOND, OFFICIAL_ENGINE_KEY, ENGINE_CALLS_PER_SECOND } from './capabilities.js';
 import { engineModuleOf, engineModuleOfficialInstalled } from '../behaviours/engines.js';
 import { isCoreModuleId } from '../moduleIntegrity.js';
 import { originOf, foreignKeyOf } from './madeHere.js';
@@ -118,6 +118,13 @@ class BehaviourGuest extends Guest {
 			this.sends = (this.sends ?? []).filter((/** @type {number} */ t) => now - t < 1000);
 			if (this.sends.length >= MESSAGES_PER_SECOND) throw new Error('too many messages: at most ' + MESSAGES_PER_SECOND + ' a second for code that was not made on this device');
 			this.sends.push(now);
+		}
+		// 116: an official engine piece may tell peers things (a banner, a walk): its calls are counted, so a loop cannot flood them
+		if (key === OFFICIAL_ENGINE_KEY) {
+			const now = performance.now();
+			this.engineCalls = (this.engineCalls ?? []).filter((/** @type {number} */ t) => now - t < 1000);
+			if (this.engineCalls.length >= ENGINE_CALLS_PER_SECOND) throw new Error('too many engine calls: at most ' + ENGINE_CALLS_PER_SECOND + ' a second for code that was not made on this device');
+			this.engineCalls.push(now);
 		}
 	}
 

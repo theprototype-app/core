@@ -123,6 +123,9 @@ export const CAPABILITIES = Object.freeze(
 	})
 );
 
+/** calls into official engine pieces, per guest, per second (a frame-rate game needs ~60; a loop that sends to peers does not get further) */
+export const ENGINE_CALLS_PER_SECOND = 240;
+
 /** the row an official module's engine piece is read by (see the table) */
 export const OFFICIAL_ENGINE_KEY = 'kit.official_engine';
 

@@ -5,7 +5,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest';
 import { loadSandbox, foreignPlay, foreignSlots, resumeForeign } from '../../src/lib/sandbox/engine.js';
 import { madeHereDebug, noteKitCode } from '../../src/lib/sandbox/madeHere.js';
 import { compileBehaviourInGuest, pieceKey } from '../../src/lib/sandbox/behaviours.js';
-import { OFFICIAL_ENGINE_KEY, verdictFor } from '../../src/lib/sandbox/capabilities.js';
+import { OFFICIAL_ENGINE_KEY, ENGINE_CALLS_PER_SECOND, verdictFor } from '../../src/lib/sandbox/capabilities.js';
 import { provideEngine, setEngineOfficialCheck } from '../../src/lib/behaviours/engines.js';
 
 const spec = (/** @type {string} */ piece) => ({ piece, group: piece + ' (engine)', calls: [{ name: 'hit', kind: 'action', label: 'Hit' }] });
@@ -108,5 +108,24 @@ export default behaviour({ name: 'R', on: { load() {
 		scope.dispose();
 		expect(hits).toEqual({ golftest: 0, boardtest: 0, linktest: 0 });
 		expect(ctx.state.golftestNamed).toBe('undefined');
+	});
+
+	it('calls into an official engine are counted: a loop that would flood peers is stopped', async () => {
+		for (const k of Object.keys(hits)) hits[k] = 0;
+		const src = `// a flood
+export default behaviour({ name: 'R', on: { load() {
+	let n = 0;
+	try { for (let i = 0; i < ${ENGINE_CALLS_PER_SECOND} * 4; i++) { kit.golftest.hit(); n++; } this.state.stop = 'none'; } catch (e) { this.state.stop = String(e.message); }
+	this.state.n = n;
+} } });`;
+		const { def, scope } = await compileBehaviourInGuest(src);
+		const face = { golftest: { hit: () => (hits.golftest++, true) } };
+		const ctx = { id: 'b3', params: {}, state: /** @type {any} */ ({}), object: null, kit: face };
+		scope.bind(face);
+		def.on.load.call(ctx);
+		scope.dispose();
+		expect(ctx.state.n).toBe(ENGINE_CALLS_PER_SECOND);
+		expect(hits.golftest).toBe(ENGINE_CALLS_PER_SECOND);
+		expect(ctx.state.stop).toMatch(/too many engine calls/);
 	});
 });

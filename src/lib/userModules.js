@@ -202,6 +202,10 @@ async function importModuleObject(files, entry, id) {
 		const mod = imported.default;
 		if (!mod?.id || typeof mod.register !== 'function')
 			throw new Error('entry must default-export { id, name, version, register }');
+		// 116: the id is read ONCE and pinned as plain data: a getter could answer the record's id to the callers'
+		// check and another (a built-in module's) when the module registers and lends engine pieces under it
+		const firstId = mod.id;
+		Object.defineProperty(mod, 'id', { value: firstId, writable: false, configurable: false, enumerable: true });
 		if (scope) attachModuleScope(mod, scope);
 		return mod;
 	} catch (error) {

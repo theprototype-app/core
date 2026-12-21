@@ -134,8 +134,26 @@ h.run(async () => {
 	const base = await fps(A);
 	await setPlay(A, true);
 	const z4 = (await pos(A, box4))[2];
+	// the slow script may run only a few frames before its overruns pause it (and Play puts the box back),
+	// so read z on every frame instead of polling for it
+	await A.page.evaluate((id) => {
+		const seen = (window.__csSeen = []);
+		const tick = () => {
+			let g;
+			window.__tp.test.v1.objectsGroup.subscribe((v) => (g = v))();
+			const o = g?.getObjectByProperty('uuid', id);
+			if (o) seen.push(o.position.z);
+			if (seen.length < 5000) requestAnimationFrame(tick);
+		};
+		requestAnimationFrame(tick);
+	}, box4);
 	await addScript(A, 'slow', SLOW, box4);
-	await h.eventually(() => pos(A, box4), (p) => p && Math.abs(p[2] - z4 - 1) < 1e-6, '3. premise: the slow script runs (z = base + 1)', 20000);
+	await h.eventually(
+		() => A.page.evaluate(() => window.__csSeen),
+		(zs) => zs.some((z) => Math.abs(z - z4 - 1) < 1e-6),
+		'3. premise: the slow script runs (z = base + 1)',
+		20000
+	);
 	await h.eventually(() => slots(A), (s) => s.some((x) => x.key === 'elsewhere' && x.paused), '3. the foreign runtime is paused after its overruns', 30000);
 	// the Play notice card (Play hides the editor toast)
 	const noticeShown = async () => {

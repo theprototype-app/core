@@ -14,7 +14,7 @@
 
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
-import { newGuest, guestSources, sandboxNow } from './engine.js';
+import { newGuest, guestSources, sandboxNow, ownFunction } from './engine.js';
 import { isDroppedKey } from '../userDataKeys.js'; // fix-autosave-stamp: a leaf
 import { registerParkHook } from '../parkHooks.js';
 
@@ -302,6 +302,7 @@ export function solveScriptIk(rig, job) {
 }
 
 const ops = {
+	__proto__: null,
 	/** 96 R2: the bones of the running script's object @param {number} have the rig id the guest already holds (-1 = none) */
 	bones: (have) => {
 		const rig = current ? rigOf(current) : null;
@@ -328,8 +329,9 @@ const ops = {
 	/** @param {string} name @param {any[]} args */
 	api: (name, args) => {
 		if (!currentApi) throw new Error('api is not available in this script');
-		const fn = currentApi[String(name)];
-		if (typeof fn !== 'function') throw new TypeError('api.' + name + ' is not a function');
+		// the guest names the member: an OWN function of the api object only
+		const fn = ownFunction(currentApi, name);
+		if (!fn) throw new TypeError('api.' + String(name) + ' is not a function');
 		return fn(...(Array.isArray(args) ? args : []));
 	}
 };
@@ -355,7 +357,7 @@ function scriptGuest() {
 	}
 	// boot-diet-191: the guest sources load with the engine (engine.js); null = still loading, as before
 	const src = guestSources();
-	guest = src ? newGuest(ops, [src.GUEST_MATH, src.GUEST_RIG, SCRIPT_PRELUDE]) : (sandboxNow(), null);
+	guest = src ? newGuest(ops, [src.GUEST_MATH, src.GUEST_RIG, SCRIPT_PRELUDE], { shared: true }) : (sandboxNow(), null);
 	sent.clear();
 	elapsedSent = NaN;
 	if (guest) syncElapsed(guest);
@@ -586,6 +588,7 @@ const SCRIPT_PRELUDE = String.raw`
 (function () {
 	'use strict';
 	const B = __bridge;
+	const RIG = __rig; // the globals of the preludes are gone once the context is locked (engine.js LOCKDOWN_PRELUDE)
 	const { Vector3, Quaternion, Euler, Color, matOf, fin } = __guestMath;
 	const SIG = {
 		v1: ['object', 'base', 'data', 'time', 'params'],
@@ -624,12 +627,12 @@ const SCRIPT_PRELUDE = String.raw`
 		self: () => B.call('api', 'self', []),
 		stamp: (input) => B.call('api', 'stamp', [input]),
 		// 96 R2 (version 3): the bones of the object this effect runs on, and what a walk needs to know
-		bone: (name) => __rig.bone(name),
-		bones: () => __rig.names(),
-		ik: (spec) => __rig.ik(spec),
+		bone: (name) => RIG.bone(name),
+		bones: () => RIG.names(),
+		ik: (spec) => RIG.ik(spec),
 		// one point -> one answer; a list of points -> a list, in ONE crossing (a walk asks for a dozen a frame)
-		ground: (point, max) => B.call('api', 'ground', max === undefined ? [point, __rig.uuid()] : [point, __rig.uuid(), max]),
-		motion: () => B.call('api', 'motion', [__rig.uuid()])
+		ground: (point, max) => B.call('api', 'ground', max === undefined ? [point, RIG.uuid()] : [point, RIG.uuid(), max]),
+		motion: () => B.call('api', 'motion', [RIG.uuid()])
 	});
 	const guarded = new Proxy(api, { get: (t, k) => (typeof k === 'symbol' || k in t || k === 'then' || k === 'toJSON' ? t[k] : missing(k)) });
 
@@ -754,6 +757,12 @@ const SCRIPT_PRELUDE = String.raw`
 			return this.__mat;
 		}
 	};
+	// what scene code is handed without a global naming it: frozen with the rest when the context is locked
+	const LX = globalThis.__lockdownExtra;
+	if (LX) {
+		LX.protos.push(VIEW);
+		LX.roots.push(X, Y, Z, ORD, SIG, dist, lerp, clamp, api, guarded, random);
+	}
 	const hidden = (o, k, v) => Object.defineProperty(o, k, { value: v, writable: true, enumerable: false });
 	const fixed = (o, k, v) => Object.defineProperty(o, k, { value: v, enumerable: true });
 	// ONE view per object, kept across frames the way the live object was (a script that keeps a
@@ -869,15 +878,15 @@ const SCRIPT_PRELUDE = String.raw`
 			// a fresh top level per call, as resolveInputs built one per frame
 			const data = shared && typeof shared === 'object' && !Array.isArray(shared) ? Object.assign({}, shared) : shared;
 			// 96 R2: the bones this call may reach are this object's; a script that throws keeps none of its pose
-			__rig.begin(uuid, object);
+			RIG.begin(uuid, object);
 			let result, bn;
 			try {
 				result = v2
 					? fn(object, base, data, time, data, inputsJ ? JSON.parse(inputsJ) : undefined, dist, lerp, clamp, withApi ? guarded : undefined)
 					: fn(object, base, data, time, data);
-				bn = __rig.patch();
+				bn = RIG.patch();
 			} finally {
-				__rig.drop();
+				RIG.drop();
 			}
 			const t = object ? transformPatch(object) : '';
 			const extra = object ? extraPatch(object, {}) : {};
@@ -887,9 +896,11 @@ const SCRIPT_PRELUDE = String.raw`
 		}
 	});
 	// a global and not a parameter: a parameter would make an old script's own \`const elapsed\` a syntax error
-	globalThis.elapsed = 0;
+	// (read through a getter the prelude owns: one script cannot change what the others read)
+	let elapsedNow = 0;
+	Object.defineProperty(globalThis, 'elapsed', { get: () => elapsedNow, enumerable: true });
 	def('__setElapsed', (seconds) => {
-		globalThis.elapsed = +seconds;
+		elapsedNow = +seconds;
 	});
 	def('__runValue', (key, inputs, time, withApi, seed) => {
 		const fn = fnOf(key);

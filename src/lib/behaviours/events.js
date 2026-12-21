@@ -84,13 +84,15 @@ export const SPECIAL_EVENTS = {
  *   label: string, payload: Record<string, string>, input?: boolean} | null} null = unknown event
  */
 export function resolveEvent(name, specs, inputs = []) {
-	if (inputs.includes(name) && !(name in SPECIAL_EVENTS)) return { name, key: 'input.' + name, piece: null, event: null, local: false, label: 'On ' + name + ' (wired in)', payload: {}, input: true };
-	const special = /** @type {Record<string, {label: string, local: boolean}>} */ (SPECIAL_EVENTS)[name];
+	// own names only: an event called `constructor` is not a built-in event
+	const own = (/** @type {any} */ t) => (Object.hasOwn(t, name) ? t[name] : undefined);
+	if (inputs.includes(name) && !Object.hasOwn(SPECIAL_EVENTS, name)) return { name, key: 'input.' + name, piece: null, event: null, local: false, label: 'On ' + name + ' (wired in)', payload: {}, input: true };
+	const special = /** @type {{label: string, local: boolean} | undefined} */ (own(SPECIAL_EVENTS));
 	if (special)
-		return { name, key: name, piece: null, event: null, local: special.local, label: special.label, payload: { ...(/** @type {any} */ (PAYLOAD_TYPES)[name] ?? {}) } };
+		return { name, key: name, piece: null, event: null, local: special.local, label: special.label, payload: { ...(own(PAYLOAD_TYPES) ?? {}) } };
 	/** @type {[string, string] | null} */
 	let pair = null;
-	const alias = ALIASES[name];
+	const alias = own(ALIASES);
 	if (alias) pair = alias;
 	else if (name.includes('.')) {
 		const [piece, event] = name.split('.');

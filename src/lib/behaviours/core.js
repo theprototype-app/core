@@ -31,8 +31,13 @@
 // fired (replicated in the document, so every peer's view glows), kit calls, state writes,
 // method calls, errors.
 
-import { paramsOf, initialState, methodsOf, problems, inputsOf, outputsOf, CONTEXT_MEMBERS } from './define.js';
+import { paramsOf, initialState, methodsOf, problems, inputsOf, outputsOf, CONTEXT_MEMBERS, behaviourContexts } from './define.js';
 import { resolveEvent, grabPayload, kitPayload } from './events.js';
+
+/** a definition's OWN method by name, else null: `name` can come from scene code or a peer's document
+ * (an `after` target, a timer row), so nothing inherited (`constructor`, `toString`) is ever a method
+ * @param {any} def @param {any} name @returns {Function | null} */
+const methodOf = (def, name) => (typeof name === 'string' && def && Object.hasOwn(def, name) && typeof def[name] === 'function' ? def[name] : null);
 
 /** the wire type */
 export const BHV = 'bhv';
@@ -191,7 +196,7 @@ export function createBehaviourRuntime(host) {
 		const state = msg.state && typeof msg.state === 'object' && !Array.isArray(msg.state) ? clone(msg.state) : {};
 		// a key the definition declares and the document lacks (a newer source) starts at its initial
 		const init = initialState(inst.def);
-		for (const k of Object.keys(init)) if (!(k in state)) state[k] = init[k];
+		for (const k of Object.keys(init)) if (!Object.hasOwn(state, k)) state[k] = init[k];
 		// keep the SAME object (a handler holding `this.state` across an await sees the update)
 		for (const k of Object.keys(inst.state)) delete inst.state[k];
 		Object.assign(inst.state, state);
@@ -314,15 +319,17 @@ export function createBehaviourRuntime(host) {
 	/** wrap a kit face so the view sees each call @param {any} inst @param {any} face */
 	const traceKit = (inst, face) => {
 		if (!face) return null;
+		// no prototype on the face or its pieces: scene code names `piece` and `name` (sandbox/behaviours.js
+		// kitCall), and only what the app put here may answer
 		/** @type {Record<string, any>} */
-		const out = {};
+		const out = Object.create(null);
 		for (const [piece, api] of Object.entries(face)) {
 			if (!api || typeof api !== 'object') {
 				out[piece] = api;
 				continue;
 			}
 			/** @type {Record<string, any>} */
-			const wrapped = {};
+			const wrapped = Object.create(null);
 			for (const [name, fn] of Object.entries(api)) {
 				if (typeof fn !== 'function') {
 					wrapped[name] = fn;
@@ -343,6 +350,8 @@ export function createBehaviourRuntime(host) {
 	const makeContext = (inst, opts) => {
 		/** @type {Record<string, any>} */
 		const ctx = {
+			// no prototype: scene code names the member it calls (sandbox/behaviours.js ctxCall)
+			__proto__: null,
 			id: inst.id,
 			get params() {
 				return inst.values;
@@ -367,7 +376,7 @@ export function createBehaviourRuntime(host) {
 				const at = (heldSince(inst) || host.now()) + Math.max(0, Number(seconds) || 0) * 1000;
 				const k = 't' + (++inst.timerSeq).toString(36) + '-' + (host.me() ?? 'local');
 				if (typeof target === 'string') {
-					if (typeof inst.def[target] !== 'function') throw new Error('after: no method "' + target + '"');
+					if (!methodOf(inst.def, target)) throw new Error('after: no method "' + target + '"');
 					if (inst.doc.timers.length >= MAX_TIMERS) throw new Error('after: more than ' + MAX_TIMERS + ' timers pending');
 					inst.doc.timers = [...inst.doc.timers, { k, at, m: target, a: clone(args) ?? [] }];
 				} else if (typeof target === 'function') inst.closures.push({ k, at, fn: target, args });
@@ -424,7 +433,8 @@ export function createBehaviourRuntime(host) {
 			ctx[m] = (/** @type {any[]} */ ...a) => {
 				inst.trace.methods[m] = { at: host.now(), n: (inst.trace.methods[m]?.n ?? 0) + 1 };
 				// a method called from outside a handler (a test, the console) is a dispatch of its own
-				return inst.depth > 0 ? inst.def[m].apply(ctx, a) : dispatch(inst, m, inst.def[m], a);
+				const fn = /** @type {Function} */ (methodOf(inst.def, m));
+				return inst.depth > 0 ? fn.apply(ctx, a) : dispatch(inst, m, fn, a);
 			};
 		}
 		return ctx;
@@ -474,6 +484,7 @@ export function createBehaviourRuntime(host) {
 		};
 		for (const [k, p] of Object.entries(inst.params)) inst.values[k] = p.value;
 		inst.ctx = makeContext(inst, opts);
+		behaviourContexts.add(inst.ctx);
 		const kept = carried ? messageOf(carried) : parked.get(id);
 		parked.delete(id);
 		if (kept && (kept.rev > 0 || kept.started)) adopt(inst, kept);
@@ -504,7 +515,8 @@ export function createBehaviourRuntime(host) {
 				continue;
 			}
 			const method = 'on' + String(ev.event).charAt(0).toUpperCase() + String(ev.event).slice(1);
-			const sub = ev.piece ? opts.kit?.[ev.piece]?.[method] : null;
+			const piece = ev.piece && opts.kit && Object.hasOwn(opts.kit, ev.piece) ? opts.kit[ev.piece] : null;
+			const sub = piece && typeof piece === 'object' && Object.hasOwn(piece, method) ? piece[method] : null;
 			if (typeof sub !== 'function') {
 				inst.problems.push(label + ': kit.' + ev.piece + ' is not available');
 				continue;
@@ -553,7 +565,7 @@ export function createBehaviourRuntime(host) {
 	 * knows it was handled. @param {any} inst @param {string} name @param {any} payload @param {number | undefined} stamp
 	 */
 	const runInput = (inst, name, payload, stamp) => {
-		const fn = inst.def.on?.[name];
+		const fn = methodOf(inst.def.on, name);
 		if (typeof fn !== 'function') return;
 		if (typeof stamp === 'number') inst.doc.inputs = { ...inst.doc.inputs, [name]: stamp };
 		dispatch(inst, 'on.' + name, fn, [payload ?? {}]);
@@ -644,7 +656,7 @@ export function createBehaviourRuntime(host) {
 				const due = inst.doc.timers.filter((/** @type {any} */ t) => t.at <= now).sort((/** @type {any} */ a, /** @type {any} */ b) => a.at - b.at)[0];
 				if (!due) break;
 				inst.doc.timers = inst.doc.timers.filter((/** @type {any} */ t) => t !== due);
-				const method = inst.def[due.m];
+				const method = methodOf(inst.def, due.m);
 				if (typeof method === 'function') dispatch(inst, 'after:' + due.m, method, due.a ?? []);
 				else flush(inst);
 			}
@@ -690,7 +702,7 @@ export function createBehaviourRuntime(host) {
 	 */
 	const setParam = (id, key, value) => {
 		const inst = instances.get(id);
-		if (!inst || !(key in inst.params)) return false;
+		if (!inst || !Object.hasOwn(inst.params, key)) return false;
 		const p = inst.params[key];
 		if (p.type === 'number') {
 			const n = Number(value);
@@ -756,7 +768,7 @@ export function createBehaviourRuntime(host) {
 		input(id, name, payload = {}, stamp = undefined) {
 			const inst = instances.get(id);
 			if (!inst || !inputsOf(inst.def).includes(name)) return false;
-			if (typeof inst.def.on?.[name] !== 'function') return false;
+			if (!methodOf(inst.def.on, name)) return false;
 			if (handled(inst, name, stamp)) return true; // already run (here, or by a previous authority)
 			if (!acts(inst)) {
 				// not the authority right now: hold it a moment (the authority may be moving)
@@ -786,8 +798,9 @@ export function createBehaviourRuntime(host) {
 		/** run a method by name from outside (tests, the console): one dispatch @param {string} id @param {string} method @param {...any} args */
 		call(id, method, ...args) {
 			const inst = instances.get(id);
-			if (!inst || typeof inst.def[method] !== 'function') return undefined;
-			return dispatch(inst, method, inst.def[method], args);
+			const fn = inst ? methodOf(inst.def, method) : null;
+			if (!fn) return undefined;
+			return dispatch(inst, method, fn, args);
 		}
 	};
 }

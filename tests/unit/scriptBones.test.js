@@ -12,7 +12,8 @@ import {
 	restoreScriptBones,
 	setScriptBoneStage,
 	scriptBonesPosed,
-	loadScriptIk
+	loadScriptIk,
+	scriptGuestForTest
 } from '../../src/lib/sandbox/scripts.js';
 import { runParkHooks } from '../../src/lib/parkHooks.js';
 import { applyFollowPath, motionOf, tickMotionNodes, resetMotionNodes } from '../../src/lib/motion/motionNodes.js';
@@ -285,26 +286,26 @@ describe('96 R2: what the guest sends is checked on the host', () => {
 	it('a job written by hand (bad indices, a huge chain, a missing pose) is refused in words, never run', async () => {
 		await loadScriptIk();
 		const { root, hip, knee } = leg();
-		const key = compiled(
-			`if (typeof __bridge === 'undefined') return 'no bridge';
-			api.bones();
-			const j = { target: [0, 0, 0], root: [0, 0, 0, 0, 0, 0, 1, 1], loc: {} };
-			return [
-				__bridge.call('ik', { ...j, chain: [0, 99] }),
-				__bridge.call('ik', { ...j, chain: new Array(5000).fill(0) }),
-				__bridge.call('ik', { ...j, chain: [0, 2] }),
-				__bridge.call('ik', { ...j, chain: [0, 1, 2] }),
-				__bridge.call('ik', { ...j, chain: [0, 1, 2], target: ['x', 0, 0] }),
-				__bridge.call('ik', null)
-			].map((r) => (r && r.error) || 'ran');`
-		);
-		const out = run(key, root);
-		expect(out).not.toBe('no bridge');
-		if (out !== 'no bridge') {
-			expect(out).toHaveLength(6);
-			for (const words of out) expect(words).toMatch(/^ik: /);
-			expect(out[3]).toMatch(/missing the pose/);
-		}
+		// scene code has no name for the bridge, so the hand-written jobs go to the host's ik op directly,
+		// while a script runs on the rig (api.keys() is the moment: the host answers it mid-run)
+		const g = /** @type {any} */ (scriptGuestForTest());
+		const j = { target: [0, 0, 0], root: [0, 0, 0, 0, 0, 0, 1, 1], loc: {} };
+		const jobs = [{ ...j, chain: [0, 99] }, { ...j, chain: new Array(5000).fill(0) }, { ...j, chain: [0, 2] }, { ...j, chain: [0, 1, 2] }, { ...j, chain: [0, 1, 2], target: ['x', 0, 0] }, null];
+		/** @type {any[]} */
+		let out = [];
+		const api = {
+			keys: () => {
+				out = jobs.map((job) => {
+					const r = g.ops.ik(job);
+					return (r && r.error) || 'ran';
+				});
+				return {};
+			}
+		};
+		run(compiled(`api.bones(); api.keys();`), root, api);
+		expect(out).toHaveLength(6);
+		for (const words of out) expect(words).toMatch(/^ik: /);
+		expect(out[3]).toMatch(/missing the pose/);
 		expect(hip.quaternion.toArray()).toEqual([0, 0, 0, 1]);
 		expect(knee.quaternion.toArray()).toEqual([0, 0, 0, 1]);
 	});

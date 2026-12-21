@@ -28,7 +28,7 @@ const ops = {
 
 function hudGuest() {
 	if (guest && !guest.disposed) return guest;
-	guest = newGuest(ops, [HUD_PRELUDE]);
+	guest = newGuest(ops, [HUD_PRELUDE], { shared: true }); // every custom element of the page runs here: sealed like the scripts context
 	return guest;
 }
 

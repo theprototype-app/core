@@ -23,15 +23,16 @@ export function hostSaveRefusal(facts) {
 }
 
 /**
- * A peer asked for a save while this page holds no object and the peer's page does: the host's page lost the scene
- * (a reload that has not got it back yet), and the file would be an empty one that reads as saved. Pure.
+ * A peer asked for a save while this page holds under half the objects the peer's page does: the host's page lost
+ * the scene (a reload that has not got it all back yet), and the file would be a thin one that reads as saved. Pure.
  * @param {number} here objects on this page @param {unknown} asker objects on the asking page (absent on an older peer)
  * @returns {string | null} the refusal, or null to go on
  */
 export function emptyHostRefusal(here, asker) {
 	const n = Number(asker);
-	if (here > 0 || !Number.isFinite(n) || n < 1) return null;
-	return `not saved: the host's page holds none of the ${Math.floor(n)} objects on your page. Wait until the scene is back on the host, then save again`;
+	if (!Number.isFinite(n) || n < 1 || here * 2 >= n) return null;
+	const held = here > 0 ? `only ${here} of` : 'none of';
+	return `not saved: the host's page holds ${held} the ${Math.floor(n)} objects on your page. Wait until the scene is back on the host, then save again`;
 }
 
 /**

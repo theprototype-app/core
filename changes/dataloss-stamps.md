@@ -1,0 +1,2 @@
+- **Reconnects keep your newer copy in big scenes and after painting**: a page now remembers when it last changed each object for far more objects (8192, was 512), so after a short drop in a large scene your earlier change is not traded for a peer's older copy; paint strokes on an object now count as a change of it too.
+- **Save on the host waits for a half-restored scene**: a save asked of a host whose page holds under half of the objects on your page (a reload still getting the scene back) is refused with the reason, where before only a host holding none was.

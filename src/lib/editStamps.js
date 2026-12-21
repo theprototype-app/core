@@ -15,8 +15,10 @@
 
 import { namedUuids, gatedUuid } from './lockTrust';
 
-/** how many ids each table keeps (the oldest leave first) */
-export const STAMPS_KEPT = 512;
+/** how many ids each table keeps (the oldest leave first). Far more than an ask sends: the answering side looks up
+ * its OWN stamp of every object, and an id that left the table reads as never changed here, so an older copy on the
+ * asking page would win. A few hundred KB at most. */
+export const STAMPS_KEPT = 8192;
 /** how many of each an ask carries, newest first (the wire shape allows as many) */
 export const KNOWN_SENT = 512;
 
@@ -29,6 +31,8 @@ const gone = new Map();
  * run now is dropped, not kept for later, and one that runs is stamped with that time, not the time of the heal
  * @type {WeakMap<object, number>} */
 const healRemovals = new WeakMap();
+/** edits outside the lock gate that still change an object's saved state (a paint stroke): type -> its id field */
+const STAMPED_TOO = /** @type {Record<string, string>} */ ({ meshpaint: 'uuid', uvpaint: 'uuid' });
 
 /** @param {Map<string, Stamp>} map @param {string} id @param {number} at @param {string} from */
 function put(map, id, at, from) {
@@ -79,7 +83,8 @@ export function noteEditMessage(data, at, opts = {}) {
 		return;
 	}
 	if (running && data.type === 'move') return;
-	const id = gatedUuid(data);
+	const field = Object.prototype.hasOwnProperty.call(STAMPED_TOO, data.type) ? STAMPED_TOO[data.type] : null;
+	const id = gatedUuid(data) ?? (field && typeof data[field] === 'string' && data[field] ? data[field] : null);
 	if (!id) return;
 	// only making it again brings a removed object back: what follows its removal about the same id (its flow going,
 	// a lock let go) is not a change of it. A part that came back inside its parent is in the scene: then it is one.

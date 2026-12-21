@@ -4,7 +4,7 @@
 	"pages": {
 		"play": {
 			"html": "play.html",
-			"maxJsGzBytes": 1773568,
+			"maxJsGzBytes": 1777664,
 			"maxCssGzBytes": 35840,
 			"maxFirstFrameMs": 20000
 		},
@@ -407,6 +407,13 @@
 			"play": "unchanged (1710.6 KB at node 24)",
 			"editor": "9 panels load on first open (annotation popover, phone shell, connect drawer, post stack, LOD, water, sculpt toolbox, VR settings, piano roll): initial JS -54.3 KB gz (node 26 measure, 2435.4 -> 2381.1) and boot CSS 90.5 -> 85.5 KB -> lines 2632 -> 2578 KB and 94 -> 90 KB",
 			"note": "lines move DOWN with the code: a part that comes back to the boot raises the red again."
+		},
+		{
+			"date": "2026-12-21",
+			"lane": "clib-sandbox (2.5.0)",
+			"play": "main 1728.2 KB -> 1732.7 KB (+4.5) -> line 1732 -> 1736 KB",
+			"editor": "2457.9 KB -> 2462.3 KB (+4.4), line unchanged",
+			"note": "kit sandbox gates run in Play (synchronous security checks, must not lazy-load): the made-here list, the per-kit runtime slots and the capability table"
 		}
 	],
 	"throttle": {

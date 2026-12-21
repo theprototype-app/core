@@ -437,7 +437,7 @@ export function holdForeign(p, ms = 4000) {
 }
 export const foreignHeld = () => denyWait > 0;
 
-/** @typedef {{key: string, rt: any, name: string, used: number, open: number, started: number, excused?: number, overruns: number[], paused: boolean, frameAt?: number}} ForeignSlot */
+/** @typedef {{key: string, rt: any, name: string, used: number, open: number, started: number, excused?: number, excusing?: boolean, overruns: number[], paused: boolean, frameAt?: number}} ForeignSlot */
 /** @type {Map<string, ForeignSlot>} */
 const slots = new Map();
 /** the slot of every guest call on the stack, innermost last (null = a made-here guest) @type {any[]} */
@@ -529,14 +529,18 @@ export function foreignFrame(now = performance.now()) {
  */
 export function excusedHostWork(fn) {
 	const slot = active[active.length - 1];
-	if (!slot || !slot.open) return fn();
+	// a kit call inside a kit call of the same slot (a listener that re-entered it): the outer one excuses the time once
+	if (!slot || !slot.open || slot.excusing) return fn();
 	const t = performance.now();
+	slot.excusing = true;
 	try {
 		return fn();
 	} finally {
-		const give = Math.min(performance.now() - t, Math.max(0, ENGINE_EXCUSED_FRAME_MS - (slot.excused ?? 0)));
+		slot.excusing = false;
+		const now = performance.now();
+		const give = Math.min(now - t, Math.max(0, ENGINE_EXCUSED_FRAME_MS - (slot.excused ?? 0)));
 		slot.excused = (slot.excused ?? 0) + give;
-		slot.started += give;
+		slot.started = Math.min(slot.started + give, now);
 	}
 }
 

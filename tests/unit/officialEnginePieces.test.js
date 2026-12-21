@@ -7,6 +7,7 @@ import { madeHereDebug, noteKitCode } from '../../src/lib/sandbox/madeHere.js';
 import { compileBehaviourInGuest, pieceKey } from '../../src/lib/sandbox/behaviours.js';
 import { OFFICIAL_ENGINE_KEY, ENGINE_CALLS_PER_SECOND, verdictFor } from '../../src/lib/sandbox/capabilities.js';
 import { provideEngine, setEngineOfficialCheck } from '../../src/lib/behaviours/engines.js';
+import { behaviourContexts } from '../../src/lib/behaviours/define.js';
 
 const spec = (/** @type {string} */ piece) => ({ piece, group: piece + ' (engine)', calls: [{ name: 'hit', kind: 'action', label: 'Hit' }] });
 
@@ -44,6 +45,7 @@ export default behaviour({ name: 'R', on: { load() {
 	const { def, scope } = await compileBehaviourInGuest(src);
 	const face = { golftest: { hit: () => (hits.golftest++, true) }, boardtest: { hit: () => (hits.boardtest++, true) }, linktest: { hit: () => (hits.linktest++, true) } };
 	const ctx = { id: 'b1', params: {}, state: /** @type {any} */ ({}), object: null, kit: face };
+	behaviourContexts.add(ctx); // the app registers every handler context (behaviours/core.js)
 	scope.bind(face);
 	def.on.load.call(ctx);
 	scope.dispose();
@@ -103,6 +105,7 @@ export default behaviour({ name: 'R', on: { load() {
 		const { def, scope } = await compileBehaviourInGuest(src);
 		const face = { golftest: { hit: () => (hits.golftest++, true) }, boardtest: { hit: () => (hits.boardtest++, true) }, linktest: { hit: () => (hits.linktest++, true) } };
 		const ctx = { id: 'b2', params: {}, state: /** @type {any} */ ({}), object: null, kit: face };
+		behaviourContexts.add(ctx); // the app registers every handler context (behaviours/core.js)
 		scope.bind(face);
 		def.on.load.call(ctx);
 		scope.dispose();
@@ -121,6 +124,7 @@ export default behaviour({ name: 'R', on: { load() {
 		const { def, scope } = await compileBehaviourInGuest(src);
 		const face = { golftest: { hit: () => (hits.golftest++, true) } };
 		const ctx = { id: 'b3', params: {}, state: /** @type {any} */ ({}), object: null, kit: face };
+		behaviourContexts.add(ctx); // the app registers every handler context (behaviours/core.js)
 		scope.bind(face);
 		def.on.load.call(ctx);
 		scope.dispose();
@@ -137,6 +141,7 @@ export default behaviour({ name: 'R', on: { load() { kit.golftest.hit(); this.st
 		const run = (/** @type {number} */ ms, /** @type {number} */ frames) => {
 			const face = { golftest: { hit: () => (spin(ms), true) } };
 			const ctx = { id: 'b4', params: {}, state: /** @type {any} */ ({}), object: null, kit: face };
+			behaviourContexts.add(ctx); // the app registers every handler context (behaviours/core.js)
 			scope.bind(face);
 			for (let f = 0; f < frames; f++) {
 				try { def.on.load.call(ctx); } catch { /* paused */ }

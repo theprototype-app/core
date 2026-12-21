@@ -82,6 +82,7 @@
 			templatesModalOpen.set(false);
 			characterModalOpen.set(false);
 			meshGenModalOpen.set(null);
+			kitInstallWanted.set(false); // a later proposal asks for the chunk again
 		});
 	});
 	onMount(() => startCheckpoints());

@@ -30,6 +30,8 @@ const SELF_APP = 'The assistant';
 const PROPOSAL_MAX_MS = 10 * 60 * 1000;
 /** how long a proposal waits for the install card's chunk to load and register itself */
 const INSTALL_LOAD_MS = 8000;
+/** calls that may wait on one open question at a time */
+const MAX_WAITERS = 4;
 
 /** the install path's entry; its chunk (Menu's modals) is asked for first and registers itself when it loads */
 async function installEntry() {
@@ -98,6 +100,10 @@ function present(who) {
 			// a real click the browser made, nothing that only looks like one
 			if (q.status !== 'pending' || !(event instanceof Event) || event.isTrusted !== true || event.type !== 'click') return;
 			if (performance.now() - q.shownAt < ARM_MS) return;
+			// a click made on this card's own buttons, after they armed: not a real click kept from elsewhere or earlier
+			if (!(Number(event.timeStamp) >= q.shownAt + ARM_MS)) return;
+			const at = /** @type {any} */ (event.target);
+			if (!at || typeof at.closest !== 'function' || !at.closest('#library-question')) return;
 			consent.answer(who.app, who.owner, yes === true);
 			publishRows();
 			close(q, yes === true ? 'yes' : 'no');
@@ -117,6 +123,8 @@ async function gate(who) {
 	if (q && q.key !== consent.key(who.app, who.owner)) return { error: 'another question is on the person\'s screen: one at a time. Ask again after they answer it.', busy: true };
 	if (!q) q = present(who);
 	const asked = q;
+	// a few calls may wait on one question; more get the same answer at once (no pile of parked calls)
+	if (asked.status === 'pending' && asked.waiters.length >= MAX_WAITERS) return { status: 'pending', waitingFor: 'the person', note: 'A question about the community library is on the person\'s screen. Nothing was read yet: tell them, then make the same call again.' };
 	if (asked.status === 'pending')
 		await new Promise((resolve) => {
 			const t = setTimeout(resolve, WAIT_S * 1000);
@@ -269,6 +277,8 @@ async function propose(p, who, args) {
 	if (answer === 'busy') return { busy: true, error: 'another card is on the person\'s screen: one at a time. Ask again after they answer it.' };
 	if (answer === 'waiting') return { status: 'pending', waitingFor: 'the person', note: 'The card is on the person\'s screen. Nothing was added yet: tell them, then make the same call again to read their answer.' };
 	const code = /** @type {any} */ (answer)?.refused;
+	// the app stops waiting; the card stays up and is still the person's to press
+	if (code === 'unanswered') return { status: 'unanswered', note: 'Nobody answered the card for 10 minutes. Nothing was added by this call; the card may still be on the person\'s screen, and if they press Add the kit is in the scene (list_scene shows it).' };
 	return { error: (typeof code === 'string' && Object.hasOwn(REFUSALS, code) ? REFUSALS[code] : 'This kit could not be checked, so it was not added.') };
 }
 

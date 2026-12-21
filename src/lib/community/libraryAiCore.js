@@ -1,4 +1,4 @@
-// Plan 116 (lane clib-ai) — WHAT A CONNECTED AI MAY READ OF THE COMMUNITY LIBRARY, as pure functions (no imports:
+// Plan 116 (lane clib-ai): WHAT A CONNECTED AI MAY READ OF THE COMMUNITY LIBRARY, as pure functions (no imports:
 // tests/unit/libraryAiCore.test.js runs it in plain Node).
 //
 // Text in the library is written by other people, so for a model it is hostile input. Three rules live here:

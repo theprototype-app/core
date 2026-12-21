@@ -1907,7 +1907,6 @@
 		"connector-physics": true,
 		"connector-plan-102b": true,
 		"connector-play-107b": true,
-		"connector-library": true,
 		"connector-play-check": true,
 		"connector-prefs-110": true,
 		"connector-prop-paths": true,

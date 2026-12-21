@@ -124,17 +124,19 @@ describe('libraryAiCore', () => {
 const CLAUDE = { by: 'Claude', owner: 'connector:g1' };
 // a real press cannot be made in Node (isTrusted is the browser's to set), so the rows stand in a class for the
 // global Event: the module asks `instanceof Event`, so a plain object that only looks like one is still refused
+const ON_CARD = { closest: (sel) => (sel === '#library-question' ? {} : null) };
 class PressEvent {
-	constructor(type = 'click', isTrusted = true) {
+	constructor(type = 'click', isTrusted = true, target = ON_CARD) {
 		this.type = type;
 		this.isTrusted = isTrusted;
+		this.target = target;
+		this.timeStamp = performance.now();
 	}
 }
-const trusted = new PressEvent();
-/** press the open question as the person would (after the buttons armed) */
-async function press(yes, event = trusted) {
+/** press the open question as the person would (after the buttons armed, on the card's own button) */
+async function press(yes, event) {
 	await vi.advanceTimersByTimeAsync(ARM_MS + 10);
-	get(libraryQuestion).press(yes, event);
+	get(libraryQuestion).press(yes, event ?? new PressEvent());
 }
 const provider = () => {
 	const calls = [];
@@ -200,8 +202,12 @@ describe('communityTool', () => {
 		const calls = provider();
 		const going = communityTool('search_assets', { source: 'community' }, CLAUDE);
 		await vi.advanceTimersByTimeAsync(1);
-		get(libraryQuestion).press(true, trusted); // too early
+		const early = new PressEvent(); // a real click made before the buttons armed
+		get(libraryQuestion).press(true, early); // too early
 		await vi.advanceTimersByTimeAsync(ARM_MS + 10);
+		get(libraryQuestion).press(true, early); // the same click, kept and handed in later
+		get(libraryQuestion).press(true, new PressEvent('click', true, { closest: () => null })); // a click elsewhere on the page
+		get(libraryQuestion).press(true, new PressEvent('click', true, null));
 		get(libraryQuestion).press(true, new PressEvent('click', false));
 		get(libraryQuestion).press(true, undefined);
 		get(libraryQuestion).press(true, { isTrusted: true, type: 'click' }); // only looks like one
@@ -381,9 +387,31 @@ describe('communityTool', () => {
 		await vi.advanceTimersByTimeAsync(46_000);
 		expect((await a).status).toBe('pending');
 		expect(n).toBe(1);
-		await vi.advanceTimersByTimeAsync(10 * 60_000);
+		// a call still waiting when the cap fires is told the card may still be up (no "could not be checked")
+		await vi.advanceTimersByTimeAsync(9 * 60_000);
+		const late = communityTool('place_asset', { asset: 'community:abc123@1.2.0' }, CLAUDE);
+		await vi.advanceTimersByTimeAsync(46_000);
+		const lr = await late;
+		expect(lr.status).toBe('unanswered');
+		expect(lr.note).toMatch(/may still be on the person's screen/);
+		expect(lr.error).toBeUndefined();
+		await vi.advanceTimersByTimeAsync(60_000);
 		setKitProposer(async () => (n++, 'added'));
 		expect((await communityTool('place_asset', { asset: 'community:abc123@1.2.0' }, CLAUDE)).added).toBe(true);
+	});
+
+	it('at most four calls wait on one question; more answer at once', async () => {
+		const calls = provider();
+		const waiting = [];
+		for (let i = 0; i < 4; i++) waiting.push(communityTool('search_assets', { source: 'community' }, CLAUDE));
+		await vi.advanceTimersByTimeAsync(1);
+		let fifth = null;
+		communityTool('search_assets', { source: 'community' }, CLAUDE).then((r) => (fifth = r));
+		await vi.advanceTimersByTimeAsync(1);
+		expect(fifth?.status).toBe('pending');
+		expect(calls).toEqual([]);
+		await press(true);
+		for (const w of waiting) expect((await w).status).not.toBe('pending');
 	});
 
 	it('a question left unanswered twice is a Not now for the page', async () => {
@@ -407,7 +435,7 @@ describe('communityTool', () => {
 		const going = communityTool('search_assets', { source: 'community' }, CLAUDE);
 		await vi.advanceTimersByTimeAsync(1);
 		await vi.advanceTimersByTimeAsync(ARM_MS + 10);
-		get(libraryQuestion).press(true, trusted);
+		get(libraryQuestion).press(true, new PressEvent());
 		revokeLibraryGrant(); // before the waiting call runs on
 		const r = await going;
 		expect(r.error).toMatch(/took the permission back/);

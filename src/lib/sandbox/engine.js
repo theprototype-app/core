@@ -122,7 +122,18 @@ function hostError(error) {
  * One guest context: its own globals, the shared heap.
  * `ops` = what the guest may ask the host: `name -> (...args) => value`.
  */
+/** 116: a call into a paused foreign slot (the code used too much time; the person may resume it) */
+export class SandboxPaused extends Error {
+	/** @param {string} name */
+	constructor(name) {
+		super(name + ' was ' + PAUSED_TEXT);
+		this.name = 'SandboxPaused';
+	}
+}
+
 export class Guest {
+	/** the foreign slot this context belongs to (null = made here, the main runtime) @type {any} */
+	slot = null;
 	/** @param {any} rt @param {Record<string, (...args: any[]) => any>} ops @param {string[]} preludes guest source evaluated in order */
 	constructor(rt, ops, preludes) {
 		this.vm = rt.newContext();
@@ -266,6 +277,8 @@ export class Guest {
 	 */
 	callRaw(name, args) {
 		if (this.disposed) throw new Error('the sandbox was disposed');
+		// 116: a paused foreign slot runs nothing (only the bookkeeping entries that free its own handles)
+		if (this.slot?.paused && name !== '__release' && name !== '__forgetAll') throw new SandboxPaused(this.slot.name);
 		const vm = this.vm;
 		const fn = this.entryHandle(name);
 		const handles = args.map((a) => vm.newString(a));
@@ -285,6 +298,8 @@ export class Guest {
 	 */
 	callEntry(name, ...args) {
 		if (this.disposed) throw new Error('the sandbox was disposed');
+		// 116: a paused foreign slot runs nothing (only the bookkeeping entries that free its own handles)
+		if (this.slot?.paused && name !== '__release' && name !== '__forgetAll') throw new SandboxPaused(this.slot.name);
 		const vm = this.vm;
 		const fn = this.entryHandle(name);
 		const arg = vm.newString(this.encode(args));
@@ -298,10 +313,16 @@ export class Guest {
 	}
 
 	enter() {
+		const slot = this.slot;
+		active.push(slot);
+		if (slot && slot.open++ === 0) slot.started = performance.now();
 		if (depth++ === 0) deadline = performance.now() + ENTRY_DEADLINE_MS;
 	}
 
 	exit() {
+		const slot = this.slot;
+		active.pop();
+		if (slot && --slot.open === 0) slot.used += performance.now() - slot.started;
 		if (--depth === 0) deadline = 0;
 	}
 
@@ -326,6 +347,118 @@ export function newGuest(ops, preludes) {
 	const rt = sandboxNow();
 	return rt ? new Guest(rt, ops, preludes) : null;
 }
+
+// ---- 116: code that was not made on this device (madeHere.js) ----------------------------------
+// Foreign code never shares the main runtime: each foreign slot ('elsewhere', or one item's key) gets
+// its OWN runtime with a small heap, at most FOREIGN_RUNTIMES per page (a slot past that joins
+// 'elsewhere', never the main pool). Each slot has a time budget per frame; the wall time of its
+// outermost guest calls counts, host work done for those calls included. Over budget OVERRUNS_TO_PAUSE
+// times within OVERRUN_WINDOW_MS = the slot is paused: its calls throw SandboxPaused until resumed.
+
+export const FOREIGN_MEMORY_LIMIT = 32 * 1024 * 1024;
+export const FOREIGN_RUNTIMES = 8;
+export const FOREIGN_FRAME_MS = 8;
+export const OVERRUNS_TO_PAUSE = 3;
+export const OVERRUN_WINDOW_MS = 10000;
+export const ELSEWHERE = 'elsewhere';
+export const PAUSED_TEXT = 'paused: it used too much time';
+
+/** @typedef {{key: string, rt: any, name: string, used: number, open: number, started: number, overruns: number[], paused: boolean}} ForeignSlot */
+/** @type {Map<string, ForeignSlot>} */
+const slots = new Map();
+/** the slot of every guest call on the stack, innermost last (null = a made-here guest) @type {any[]} */
+const active = [];
+
+/** 116: the foreign slot whose code is running right now (innermost guest call), else null. Host work
+ * done inside a guest call (storage, messages) reads it to apply that code's caps.
+ * @returns {{key: string, name: string} | null} */
+export function runningForeign() {
+	const top = active.length ? active[active.length - 1] : null;
+	return top ? { key: top.key, name: top.name } : null;
+}
+
+/** @type {Set<(slot: {key: string, name: string}) => void>} */
+const pausedListeners = new Set();
+
+/** The runtime for foreign slot `key` (null while the engine loads). A new key past the cap shares 'elsewhere'.
+ * @param {string} key @param {string} [name] what the pause notice calls it @returns {ForeignSlot | null} */
+export function foreignSlot(key, name) {
+	if (!sandboxNow() || !engine) return null;
+	let k = String(key || ELSEWHERE);
+	if (!slots.has(k) && k !== ELSEWHERE && slots.size >= FOREIGN_RUNTIMES - (slots.has(ELSEWHERE) ? 0 : 1)) k = ELSEWHERE;
+	let slot = slots.get(k);
+	if (!slot) {
+		const rt = engine.newRuntime();
+		rt.setMemoryLimit(FOREIGN_MEMORY_LIMIT);
+		rt.setMaxStackSize(STACK_LIMIT);
+		rt.setInterruptHandler(() => deadline > 0 && performance.now() > deadline);
+		slot = { key: k, rt, name: k === ELSEWHERE ? 'Code by someone else' : String(name || k), used: 0, open: 0, started: 0, overruns: [], paused: false };
+		slots.set(k, slot);
+	}
+	return slot;
+}
+
+/** a guest context in a foreign slot's runtime (null while the engine loads)
+ * @param {string} key @param {Record<string, (...args: any[]) => any>} ops @param {string[]} preludes @param {string} [name] */
+export function newForeignGuest(key, ops, preludes, name) {
+	const slot = foreignSlot(key, name);
+	if (!slot) return null;
+	const g = new Guest(slot.rt, ops, preludes);
+	g.slot = slot;
+	return g;
+}
+
+let inPlay = false;
+/** the scene is in Play (the flow tick sets it once a frame): the `play` cap reads it @param {boolean} [on] */
+export function foreignPlay(on) {
+	if (on !== undefined) inPlay = on === true;
+	return inPlay;
+}
+
+/** how many foreign runtimes this page holds (the install card refuses a kit past the cap) */
+export const foreignRuntimeCount = () => slots.size;
+
+/** Once a frame (the flow tick): close the frame's tally for every foreign slot, pause a slot that ran
+ * over its budget too often. @param {number} [now] */
+export function foreignFrame(now = performance.now()) {
+	for (const slot of slots.values()) {
+		const used = slot.used;
+		slot.used = 0;
+		if (slot.paused || used <= FOREIGN_FRAME_MS) continue;
+		slot.overruns = slot.overruns.filter((t) => now - t < OVERRUN_WINDOW_MS);
+		slot.overruns.push(now);
+		if (slot.overruns.length >= OVERRUNS_TO_PAUSE) {
+			slot.paused = true;
+			slot.overruns = [];
+			for (const fn of pausedListeners) {
+				try {
+					fn({ key: slot.key, name: slot.name });
+				} catch {
+					// a listener's failure is its own
+				}
+			}
+		}
+	}
+}
+
+/** resume a paused slot (the notice's Resume) @param {string} key */
+export function resumeForeign(key) {
+	const slot = slots.get(String(key));
+	if (!slot) return false;
+	slot.paused = false;
+	slot.overruns = [];
+	slot.used = 0;
+	return true;
+}
+
+/** @param {(slot: {key: string, name: string}) => void} fn @returns {() => void} */
+export function onForeignPaused(fn) {
+	pausedListeners.add(fn);
+	return () => pausedListeners.delete(fn);
+}
+
+/** tests and the debug facade: each slot's state */
+export const foreignSlots = () => [...slots.values()].map((s) => ({ key: s.key, name: s.name, used: s.used, overruns: s.overruns.length, paused: s.paused }));
 
 // ---- the guest side of the bridge (evaluated first in every context) ---------------------------
 // `__bridge.call(op, ...args)` asks the host; `__invoke(json)` is how the host calls a guest

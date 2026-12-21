@@ -5,6 +5,7 @@
 // the host global).
 import { describe, it, expect } from 'vitest';
 import { createBehaviourSim } from './behaviourSim.js';
+// 116: not on the made-here list: these rows also prove the guest works as code by someone else
 
 const HOSTILE = `
 export default behaviour({

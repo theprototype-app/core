@@ -7,18 +7,20 @@ import { CAPABILITIES, CAPS, capabilityRow, verdictFor, capOf, foreignMay } from
 
 const src = (/** @type {string} */ p) => readFileSync(new URL('../../' + p, import.meta.url), 'utf8');
 
-/** the lines of the block that opens on the first line matching `open`, up to the line that closes it at the same indent */
+/** the lines of the block that opens on the first line matching `open`, up to the line that closes it at the same indent
+ * @param {string} text @param {RegExp} open */
 function block(text, open) {
 	const lines = text.split('\n');
-	const at = lines.findIndex((l) => open.test(l));
+	const at = lines.findIndex((/** @type {string} */ l) => open.test(l));
 	if (at < 0) throw new Error('block not found: ' + open);
 	const indent = /^\t*/.exec(lines[at])?.[0] ?? '';
-	const end = lines.findIndex((l, i) => i > at && (l.startsWith(indent + '}') || l.startsWith(indent + ']') || l.startsWith(indent + ')')));
+	const end = lines.findIndex((/** @type {string} */ l, /** @type {number} */ i) => i > at && (l.startsWith(indent + '}') || l.startsWith(indent + ']') || l.startsWith(indent + ')')));
 	if (end < 0) throw new Error('unclosed block: ' + open);
 	return lines.slice(at + 1, end).join('\n');
 }
 
-/** the keys of an object literal written one member per line at `tabs` tabs of indent */
+/** the keys of an object literal written one member per line at `tabs` tabs of indent
+ * @param {string} body @param {number} tabs */
 function keysOf(body, tabs) {
 	const re = new RegExp('^\\t{' + tabs + '}(?:async |get )?([A-Za-z_$][\\w$]*)\\s*(?::|\\(|,|$)', 'gm');
 	return [...new Set([...body.matchAll(re)].map((m) => m[1]))];
@@ -72,7 +74,7 @@ describe('every op and piece has a row', () => {
 
 describe('verdicts', () => {
 	it('every row is well formed', () => {
-		const caps = new Set(Object.values(CAPS));
+		const caps = new Set(/** @type {string[]} */ (Object.values(CAPS)));
 		for (const [key, r] of Object.entries(CAPABILITIES)) {
 			expect(['allow', 'cap', 'refuse'], key).toContain(r.foreign);
 			expect(r.why.length, key).toBeGreaterThan(3);

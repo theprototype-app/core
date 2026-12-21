@@ -69,6 +69,8 @@ if (typeof window !== 'undefined') {
 
 /** starter texts the app itself ships (a new behaviour's code, a new HUD element's code): made here on every device */
 const appCode = new Set();
+/** unit tests of the guests that predate the list: every text counts as made here (madeHereDebug.trustAll) */
+let trustAll = false;
 
 /** The app's own starter text, registered by the module that ships it. @param {string} code */
 export function registerAppCode(code) {
@@ -76,10 +78,20 @@ export function registerAppCode(code) {
 	if (h) appCode.add(h);
 }
 
+/**
+ * A text the app derives from another (a code node's runnable body cut from its module text) has the
+ * origin of its source: made here only when the source is. Page memory, never stored.
+ * @param {string} derived @param {string} source
+ */
+export function deriveOrigin(derived, source) {
+	const h = codeHash(derived);
+	if (h && isMadeHere(source)) appCode.add(h);
+}
+
 /** was this code made on this device? Empty code counts as made here (nothing runs). @param {unknown} code */
 export function isMadeHere(code) {
 	const h = codeHash(code);
-	return !h || here.has(h) || appCode.has(h);
+	return !h || trustAll || here.has(h) || appCode.has(h);
 }
 
 /**
@@ -89,7 +101,7 @@ export function isMadeHere(code) {
  */
 export function originOf(code) {
 	const h = codeHash(code);
-	if (!h || here.has(h) || appCode.has(h)) return 'here';
+	if (!h || trustAll || here.has(h) || appCode.has(h)) return 'here';
 	seenForeign.add(h);
 	return 'foreign';
 }
@@ -151,10 +163,15 @@ export const madeHereDebug = {
 	KEY,
 	CAP,
 	list: () => [...here],
+	/** @param {boolean} on */
+	trustAll(on) {
+		trustAll = on === true;
+	},
 	seenForeign: () => [...seenForeign],
 	/** forget everything (this page and the stored list) */
 	reset() {
 		here = new Set();
+		trustAll = false;
 		seenForeign.clear();
 		memo.clear();
 		safeStorage.removeItem(KEY);

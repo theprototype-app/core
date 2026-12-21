@@ -7,7 +7,9 @@
 // add a script, a handler, a link or anything that loads a URL. Not covered (documented): event
 // listeners (accepted and ignored), timers, images by URL, reading layout.
 
-import { newGuest, loadSandbox } from './engine.js';
+import { newGuest, newForeignGuest, loadSandbox, foreignPlay, ELSEWHERE } from './engine.js';
+import { verdictFor, refusalText } from './capabilities.js';
+import { originOf } from './madeHere.js';
 import { buildSanitized, sanitizeCss } from './sanitize.js';
 
 /** @type {import('./engine.js').Guest | null} */
@@ -26,7 +28,16 @@ const ops = {
 	}
 };
 
-function hudGuest() {
+/** 116: HUD code that was not made here renders in a foreign runtime @type {any} */
+let foreignGuest = null;
+
+/** @param {boolean} [foreign] */
+function hudGuest(foreign = false) {
+	if (foreign) {
+		if (foreignGuest && !foreignGuest.disposed) return foreignGuest;
+		foreignGuest = newForeignGuest(ELSEWHERE, ops, [HUD_PRELUDE]);
+		return foreignGuest;
+	}
 	if (guest && !guest.disposed) return guest;
 	guest = newGuest(ops, [HUD_PRELUDE]);
 	return guest;
@@ -43,7 +54,11 @@ export function hudSandboxReady() {
  * @param {string} code @param {any} element @param {any} runtime
  */
 export function renderCustomInGuest(code, element, runtime) {
-	const g = hudGuest();
+	// 116: drawn on the play surface in Play only, when the code was not made on this device
+	const foreign = originOf(code) !== 'here';
+	if (foreign && verdictFor('hud.render', true) === 'cap' && !foreignPlay()) return { error: 'This HUD code was not made on this device: it draws in Play only' };
+	if (foreign && verdictFor('hud.render', true) === 'refuse') return { error: refusalText('HUD code') };
+	const g = hudGuest(foreign);
 	if (!g) return null;
 	try {
 		const out = g.callEntry('__render', String(code ?? ''), element ?? null, runtime ?? null);

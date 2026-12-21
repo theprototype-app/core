@@ -9,7 +9,8 @@ import { cameraShake, screenFlash, hitPause } from './gameFeelFx.js'; // 102b-hu
 import { sessionNow, onSessionClockJump } from './sessionClock'; // 25-E: the synced clock is the SESSION's
 import { elapsedNow } from './scriptElapsed.js';
 import { autostartElapsed, wiredElapsed } from './hudTimerClock.js'; // 92-correct row 1: a leaf
-import { setScriptElapsed, restoreScriptBones, setScriptBoneStage } from './sandbox/scripts.js'; // 96 R2: bones a script posed go back each tick
+import { setScriptElapsed, setScriptPlaying, restoreScriptBones, setScriptBoneStage } from './sandbox/scripts.js'; // 96 R2: bones a script posed go back each tick
+import { foreignFrame, onForeignPaused, resumeForeign } from './sandbox/engine.js';
 import { get } from 'svelte/store';
 import { phaseBegin, phaseEnd, PHASE_INPUT, PHASE_FLOW, PHASE_MODULES, PHASE_PHYSICS } from './perf/perfMarks.js'; // 34 PF: an import-free leaf
 import { flowGraphs, mutedFlowObjects, syncedAnimations, flowValues, flowTriggers, SCENE_GRAPH, startGraphMirror, allNodes, allEdges, flowPaused, runtimeGraph, orphanGraphIds } from '../stores/flowStore';
@@ -159,6 +160,12 @@ import { newTracker, trackPose } from './avatars/locomotion.js'; // 57 M3: a str
 import { setConstraintOverride, setServoCommand, servoStatus, servoOwners } from './rig/constraintHub.js'; // 102 M7 (the solver loads on first use); 65-servo
 import { isManySelector, resolveTargets, selectorKey, selectorCoreNow, loadSelectorCore } from './selectorPick.js'; // 102b-flows (a leaf; the resolver is lazy)
 import { sendToPeer } from './wire/send.js';
+
+// 116: a foreign runtime that ran over its frame budget too often is paused; the person may resume it
+onForeignPaused(({ key, name }) => {
+	showToast(name + ' was paused: it used too much time.', [{ label: 'Resume', action: () => void resumeForeign(key) }], { play: true });
+});
+
 
 // H3: inputRuntime is reached via a PRIMED dynamic import (the moduleSDK
 // pattern) — a static edge would close the TDZ cycle history -> flowRuntime ->
@@ -6143,7 +6150,11 @@ function runTick(now) {
 	// paused: the GRAPH evaluates over the frozen clock and the copy of the log
 	const time = paused ? viewTime : liveTime;
 	// 15+16: a script's `elapsed`; a debugger pause holds it with the rest of the graph
-	if (!paused) setScriptElapsed(elapsedNow({ round: viewGame().startedAt ? gameElapsed() : null, playing: get(isLocked) === true, now: now / 1000 }, elapsedAnchor));
+	const inPlay = get(isLocked) === true;
+	if (!paused) setScriptElapsed(elapsedNow({ round: viewGame().startedAt ? gameElapsed() : null, playing: inPlay, now: now / 1000 }, elapsedAnchor));
+	// 116: code not made here: the Play-only rows read this, and each foreign runtime's frame budget closes here
+	setScriptPlaying(inPlay);
+	foreignFrame();
 	const ctx = runtimeCtx(viewTriggers ?? undefined); // 134: scene + trigger state for the evaluators
 	if (paused) toView();
 	// what other players depend on stays LIVE through a pause that holds a sandbox (they are connected)

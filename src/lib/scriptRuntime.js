@@ -5,8 +5,8 @@ import { instrument } from './loopGuard';
 import { SCRIPT_HELPERS, harvestOutputs } from './scriptIO';
 import { compileInGuest, forgetCompiled, runEffectInGuest, runValueInGuest, runPlayerInGuest, setScriptCallSeed } from './sandbox/scripts.js';
 import { sessionSeed, nodeSeedOf, onSessionSeed } from './sessionSeed.js';
-import { originOf } from './sandbox/madeHere.js';
-import { ELSEWHERE } from './sandbox/engine.js';
+import { originOf, foreignKeyOf } from './sandbox/madeHere.js';
+import { foreignSlot } from './sandbox/engine.js';
 
 // Compiles and runs user script code for Script nodes and custom node defs.
 // Scripts run on EVERY peer independently — they must be pure functions of
@@ -71,7 +71,13 @@ function compile(code, shape = 'v1') {
 	}
 	const id = 's' + ++compileSeq;
 	// 116: code that was not made on this device compiles in its own runtime, with the community verdicts
-	const slot = originOf(code) === 'here' ? '' : ELSEWHERE;
+	// a kit this device installed runs in its own slot (its own storage, budget and reach), the rest shares one
+	let slot = '';
+	if (originOf(code) !== 'here') {
+		const fk = foreignKeyOf(code);
+		slot = fk.key;
+		if (fk.item) foreignSlot(fk.key, fk.name); // names the pause notice; null while the engine loads
+	}
 	let failed;
 	try {
 		failed = compileInGuest(id, shape, '"use strict";\n' + guarded.code, slot);

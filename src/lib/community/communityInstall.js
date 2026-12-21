@@ -14,6 +14,7 @@
 //
 // The kit's code stays foreign on every device: nothing here marks it as made here.
 
+import { noteKitCode, codeTextsIn } from '../sandbox/madeHere.js';
 import { get, writable } from 'svelte/store';
 import * as THREE from 'three';
 import { readBundle, bundleDigest, validateBundle } from './bundleCore.js';
@@ -142,6 +143,27 @@ async function moduleNames() {
 
 /** a part element as the object loader reads it (a bare object row is wrapped) @param {any} el */
 const asElement = (el) => (el && typeof el === 'object' && el.object && typeof el.object === 'object' ? el : { metadata: { version: 4.6, type: 'Object', generator: 'Object3D.toJSON' }, object: el });
+
+/**
+ * The person pressed Add: the kit's checked code texts (node files, panel scripts, every `code` inside its
+ * part) run in THIS kit's own slot on this device: its own runtime, budget, storage and reach.
+ * @param {any} kit
+ */
+async function noteKit(kit) {
+	const dec = new TextDecoder();
+	/** @type {string[]} */
+	const texts = (kit.code ?? []).map((/** @type {any} */ c) => String(c.text ?? ''));
+	for (const n of Object.values(kit.nodes ?? {})) texts.push(String(/** @type {any} */ (n)?.code ?? ''));
+	for (const f of ['part.json', 'session.json']) {
+		if (!kit.files?.has?.(f)) continue;
+		try {
+			texts.push(...codeTextsIn(JSON.parse(dec.decode(kit.files.get(f)))));
+		} catch {
+			// validated before the card; a text that does not parse has no code to record
+		}
+	}
+	noteKitCode(texts, String(kit.listing?.id ?? ''), String(kit.from?.name || kit.manifest?.name || ''));
+}
 
 /**
  * Write a verified kit into the scene as ONE undo step. @param {any} kit
@@ -290,6 +312,7 @@ export async function requestKitInstall(ask, opts = {}) {
 	const choice = await answer;
 	if (choice !== 'add') return { result: 'declined' };
 	if (!mayAdd()) return refused('viewer');
+	await noteKit(kit);
 	const missed = await write(kit);
 	showToast(I.sceneLine(kit.from) + (missed.length ? '. Not added: ' + missed.join(', ') + '.' : ''));
 	void offerNeeds(kit).catch((e) => console.log('kit needs offer failed', e));

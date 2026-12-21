@@ -397,12 +397,17 @@ export function runningForeign() {
 /** @type {Set<(slot: {key: string, name: string}) => void>} */
 const pausedListeners = new Set();
 
-/** The runtime for foreign slot `key` (null while the engine loads). A new key past the cap shares 'elsewhere'.
+/** The runtime for foreign slot `key` (null while the engine loads). A new key past the cap shares 'elsewhere',
+ * except a kit's key: that one gets null (its code does not start).
  * @param {string} key @param {string} [name] what the pause notice calls it @returns {ForeignSlot | null} */
 export function foreignSlot(key, name) {
 	if (!sandboxNow() || !engine) return null;
 	let k = String(key || ELSEWHERE);
-	if (!slots.has(k) && k !== ELSEWHERE && slots.size >= FOREIGN_RUNTIMES - (slots.has(ELSEWHERE) ? 0 : 1)) k = ELSEWHERE;
+	if (!slots.has(k) && k !== ELSEWHERE && slots.size >= FOREIGN_RUNTIMES - (slots.has(ELSEWHERE) ? 0 : 1)) {
+		// a kit's code never joins the shared slot (whose reach is the scene): past the cap it does not start
+		if (kitOfSlot(k)) return null;
+		k = ELSEWHERE;
+	}
 	let slot = slots.get(k);
 	if (!slot) {
 		const rt = engine.newRuntime();
@@ -473,6 +478,36 @@ export function resumeForeign(key) {
 export function onForeignPaused(fn) {
 	pausedListeners.add(fn);
 	return () => pausedListeners.delete(fn);
+}
+
+// ---- reach of a kit's code: its own placed group ----
+// A slot keyed 'kit:<item>' (madeHere.foreignKeyOf: this device installed that kit) reaches only objects
+// under a group tagged from that item. Foreign code in the shared slot came with the scene, the file or
+// the peer that could edit the whole scene anyway, so its reach is the scene.
+/** @type {((uuid: string) => any) | null} */
+let sceneLookup = null;
+/** the flow runtime hands its scene lookup in @param {((uuid: string) => any) | null} fn */
+export function setSceneLookup(fn) {
+	sceneLookup = typeof fn === 'function' ? fn : null;
+}
+/** the kit item of a slot key, else null @param {unknown} key */
+export const kitOfSlot = (key) => (typeof key === 'string' && key.startsWith('kit:') ? key.slice(4) : null);
+/** the kit item of the foreign code running now, else null */
+export const runningKit = () => kitOfSlot(runningForeign()?.key);
+/**
+ * is object `uuid` (or a uuid-carrying object) inside a group placed from kit `item`? Unknown = no.
+ * @param {string} item @param {unknown} ref
+ */
+export function inKitScope(item, ref) {
+	const uuid = ref && typeof ref === 'object' ? /** @type {any} */ (ref).uuid : ref;
+	if (!item || typeof uuid !== 'string' || !uuid || !sceneLookup) return false;
+	let o = sceneLookup(uuid);
+	for (let d = 0; o && d < 256; d++, o = o.parent) {
+		const ud = o.userData;
+		const from = ud && Object.hasOwn(ud, 'from') ? ud.from : null;
+		if (from && typeof from === 'object' && from.item === item) return true;
+	}
+	return false;
 }
 
 /** tests and the debug facade: each slot's state */

@@ -7,9 +7,9 @@
 // add a script, a handler, a link or anything that loads a URL. Not covered (documented): event
 // listeners (accepted and ignored), timers, images by URL, reading layout.
 
-import { newGuest, newForeignGuest, loadSandbox, foreignPlay, ELSEWHERE } from './engine.js';
+import { newGuest, newForeignGuest, loadSandbox, foreignPlay } from './engine.js';
 import { verdictFor, refusalText } from './capabilities.js';
-import { originOf } from './madeHere.js';
+import { originOf, foreignKeyOf } from './madeHere.js';
 import { buildSanitized, sanitizeCss } from './sanitize.js';
 
 /** @type {import('./engine.js').Guest | null} */
@@ -28,15 +28,18 @@ const ops = {
 	}
 };
 
-/** 116: HUD code that was not made here renders in a foreign runtime @type {any} */
-let foreignGuest = null;
+/** 116: HUD code that was not made here renders in a foreign runtime: its kit's own, or the shared one
+ * @type {Map<string, any>} */
+const foreignGuests = new Map();
 
-/** @param {boolean} [foreign] */
-function hudGuest(foreign = false) {
-	if (foreign) {
-		if (foreignGuest && !foreignGuest.disposed) return foreignGuest;
-		foreignGuest = newForeignGuest(ELSEWHERE, ops, [HUD_PRELUDE]);
-		return foreignGuest;
+/** @param {string} [foreignKey] the foreign slot key ('' = made here) @param {string} [name] */
+function hudGuest(foreignKey = '', name) {
+	if (foreignKey) {
+		const have = foreignGuests.get(foreignKey);
+		if (have && !have.disposed) return have;
+		const g = newForeignGuest(foreignKey, ops, [HUD_PRELUDE], name);
+		if (g) foreignGuests.set(foreignKey, g);
+		return g;
 	}
 	if (guest && !guest.disposed) return guest;
 	guest = newGuest(ops, [HUD_PRELUDE]);
@@ -58,7 +61,8 @@ export function renderCustomInGuest(code, element, runtime) {
 	const foreign = originOf(code) !== 'here';
 	if (foreign && verdictFor('hud.render', true) === 'cap' && !foreignPlay()) return { error: 'This HUD code was not made on this device: it draws in Play only' };
 	if (foreign && verdictFor('hud.render', true) === 'refuse') return { error: refusalText('HUD code') };
-	const g = hudGuest(foreign);
+	const fk = foreign ? foreignKeyOf(code) : null;
+	const g = hudGuest(fk ? fk.key : '', fk?.name || undefined);
 	if (!g) return null;
 	try {
 		const out = g.callEntry('__render', String(code ?? ''), element ?? null, runtime ?? null);

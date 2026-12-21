@@ -10,7 +10,7 @@ import { sessionNow, onSessionClockJump } from './sessionClock'; // 25-E: the sy
 import { elapsedNow } from './scriptElapsed.js';
 import { autostartElapsed, wiredElapsed } from './hudTimerClock.js'; // 92-correct row 1: a leaf
 import { setScriptElapsed, setScriptPlaying, restoreScriptBones, setScriptBoneStage } from './sandbox/scripts.js'; // 96 R2: bones a script posed go back each tick
-import { foreignFrame, onForeignPaused, resumeForeign } from './sandbox/engine.js';
+import { foreignFrame, onForeignPaused, resumeForeign, setSceneLookup } from './sandbox/engine.js';
 import { get } from 'svelte/store';
 import { phaseBegin, phaseEnd, PHASE_INPUT, PHASE_FLOW, PHASE_MODULES, PHASE_PHYSICS } from './perf/perfMarks.js'; // 34 PF: an import-free leaf
 import { flowGraphs, mutedFlowObjects, syncedAnimations, flowValues, flowTriggers, SCENE_GRAPH, startGraphMirror, allNodes, allEdges, flowPaused, runtimeGraph, orphanGraphIds } from '../stores/flowStore';
@@ -6767,6 +6767,8 @@ export function startFlowRuntime() {
 	});
 	objectsGroup.subscribe((value) => {
 		sceneObjects = value;
+		// 116: a kit's code reaches its own placed group: engine.inKitScope looks objects up here
+		setSceneLookup(value ? (uuid) => value.getObjectByProperty?.('uuid', uuid) ?? null : null);
 		rebuildRuntimeGraph();
 	});
 	// 92-correct row 2: a kit entity drawn or gone changes the copy instances

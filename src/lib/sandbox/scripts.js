@@ -14,7 +14,7 @@
 
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
-import { newGuest, newForeignGuest, guestSources, sandboxNow, foreignPlay } from './engine.js';
+import { newGuest, newForeignGuest, guestSources, sandboxNow, foreignPlay, runningKit, inKitScope } from './engine.js';
 import { verdictFor, capOf, refusalText, CAPS } from './capabilities.js';
 import { isDroppedKey } from '../userDataKeys.js'; // fix-autosave-stamp: a leaf
 import { registerParkHook } from '../parkHooks.js';
@@ -373,7 +373,15 @@ const foreignOps = Object.assign(Object.create(null), {
 	api: (name, args) => {
 		gate('script.api');
 		gate('script.api.' + String(name));
-		return ops.api(name, args);
+		// 116: a kit's code reaches its own placed group: other objects are not found, a ray past them hits a
+		// plain surface, and a spawn (which lands at the scene's top) is not available to it
+		const item = runningKit();
+		if (!item) return ops.api(name, args);
+		if (name === 'spawn') throw new Error(refusalText('api.spawn'));
+		const out = ops.api(name, args);
+		if (name === 'object') return out && inKitScope(item, out) ? out : null;
+		if (name === 'raycast' && out && typeof out === 'object' && !inKitScope(item, out)) return { point: out.point, distance: out.distance };
+		return out;
 	}
 });
 

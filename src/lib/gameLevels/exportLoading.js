@@ -3,6 +3,15 @@
 // loading.normalizeLoading cleans it again at use), and a library image (an Explorer hash) is copied into the
 // bundle as `assets/loading/<hash>.<ext>` so the export needs no library to draw it.
 
+/** May a library image ride in the export? The rule every scene file follows (sessionZip.sceneFileRule): a
+ * setting of this device can keep a file the scene only names at home. @param {string} ref */
+async function mayCarry(ref) {
+	const rule = await (await import('../sessionZip.js')).sceneFileRule();
+	if (!rule || rule.may(ref)) return true;
+	rule.leftOut([ref]);
+	return false;
+}
+
 /**
  * @param {Record<string, Uint8Array>} out the bundle's files @param {any} payload the scene's payload
  * @param {string[]} warnings @returns {Promise<any | null>} the config for play.js (null = none authored)
@@ -16,6 +25,11 @@ export async function exportLoadingScreen(out, payload, warnings) {
 	for (const key of ['image', 'logo']) {
 		const ref = cfg[key];
 		if (!ref || /^(https?:|data:)/.test(ref)) continue;
+		if (!(await mayCarry(ref))) {
+			delete cfg[key];
+			warnings.push(`The loading screen's ${key} is a file you have not shared. The export shows the screen without it.`);
+			continue;
+		}
 		try {
 			const { itemByHash, itemBlob } = await import('../explorer');
 			const item = itemByHash(ref);
@@ -49,6 +63,10 @@ export async function exportTitleImage(out, payload, warnings) {
 	const title = payload?.physics?.play?.menus?.title;
 	const ref = title && title.background === 'image' && typeof title.image === 'string' ? title.image.trim() : '';
 	if (!ref || /^(https?:|data:)/.test(ref)) return '';
+	if (!(await mayCarry(ref))) {
+		warnings.push('The title screen’s image is a file you have not shared. The export shows the title without it.');
+		return null;
+	}
 	try {
 		const { itemByHash, itemBlob } = await import('../explorer');
 		const item = itemByHash(ref);

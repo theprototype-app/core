@@ -56,6 +56,31 @@ async function nameIt(G, H, hash) {
 	await H.page.waitForTimeout(5500);
 }
 
+/** G presses Save on host (a raw `volsave`); resolves with the asset entries of the scene file H wrote */
+async function savedFiles(G, H, id) {
+	const before = (await debug(H)).log.filter((l) => /^volsave from .+: saved /.test(l)).length;
+	await G.page.evaluate(
+		([host, x]) => {
+			let peers;
+			window.__tp.test.v1.peers.subscribe((v) => (peers = v))();
+			peers.connections[host].send({ type: 'volsave', id: x, count: 1 });
+		},
+		[H.id, id]
+	);
+	await h.eventually(() => debug(H), (d) => d.log.filter((l) => /^volsave from .+: saved /.test(l)).length > before, `premise: H saved the scene for G (${id})`, 120000);
+	return H.page.evaluate(async () => {
+		const s = window.__tp.test.v1;
+		let level;
+		s.levels.currentLevel.subscribe((v) => (level = v))();
+		const item = s.explorer.itemByHash(level?.hash);
+		if (!item) return null;
+		const bytes = new Uint8Array(await (await s.explorer.itemBlob(item.id)).arrayBuffer());
+		// the zip's central directory names every entry in plain text
+		const text = new TextDecoder('latin1').decode(bytes);
+		return [...new Set(text.match(/assets\/[0-9a-f]{16,}/g) ?? [])];
+	});
+}
+
 h.run(async () => {
 	const browser = await h.launch();
 	const H = await h.setupPage(browser, 'H');
@@ -163,11 +188,39 @@ h.run(async () => {
 	h.check(!(await holds(G, f.picture)), '...and no bytes reached G');
 	h.check(!(await H.page.evaluate((x) => window.__tp.test.v1.explorer.itemByHash(x)?.share, f.picture)), '...and the file got no share mark');
 
+	// ---- 4c. Save on host: the scene file leaves out what the host did not let leave ----------------------
+	// a scene file carries what the scene asset list names (a sample, a texture): name the three files there,
+	// as a sound device or a material would, so the writer has to choose
+	await H.page.evaluate((x) => {
+		const s = window.__tp.test.v1;
+		s.sceneAssets.registerSceneAssetSource(() => [
+			{ hash: x.before, name: 'before.txt', kind: 'audio' },
+			{ hash: x.secret, name: 'secret.txt', kind: 'audio' },
+			{ hash: x.picture, name: 'picture.png', kind: 'image' }
+		]);
+		s.sceneAssets.refreshSceneAssets();
+	}, f);
+	await h.eventually(
+		() => H.page.evaluate((x) => window.__tp.test.v1.sceneAssets.sceneAssetList().filter((a) => [x.before, x.secret, x.picture].includes(a.hash)).length, f),
+		(n) => n === 3,
+		'premise: the scene asset list names the three files',
+		10000
+	);
+	const kept = await savedFiles(G, H, 'strict');
+	h.check(Array.isArray(kept), `premise: H's saved scene file was read (${JSON.stringify(kept)})`);
+	h.check(!!kept && kept.some((x) => x.includes(f.before)), "the saved scene file carries the host's own file");
+	h.check(!!kept && !kept.some((x) => x.includes(f.picture)), '...and not the picture only a guest assigned');
+	h.check(!!kept && !kept.some((x) => x.includes(f.secret)), '...nor the file the host kept private');
+	h.check(!(await holds(G, f.picture)) && !(await holds(G, f.secret)), '...and neither reached G by the save');
+
 	// ---- 5. the setting off: the behaviour before --------------------------------------------------------
 	await H.page.evaluate(() => window.__tp.test.v1.sessionVolumes.setSceneRefs('any'));
 	await nameIt(G, H, f.secret);
 	await ask(G, H, f.secret);
 	await h.eventually(() => holds(G, f.secret), (x) => x === true, 'Any the scene uses: the guest-named file is answered, as before', 20000);
+	await G.page.waitForTimeout(11000); // the host takes one Save on host per guest every few seconds
+	const all = await savedFiles(G, H, 'any');
+	h.check(!!all && all.some((x) => x.includes(f.picture)), 'Any the scene uses: the saved scene file carries the picture, as before');
 
 	const errs = [...(await h.pageErrors(H)), ...(await h.pageErrors(G))];
 	h.check(errs.length === 0, `no page errors (${JSON.stringify(errs)})`);

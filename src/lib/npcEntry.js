@@ -41,13 +41,18 @@ function waitForAction(ms) {
 	});
 }
 
+/** The enemy action when the module is running now, else null (a connected AI's tool never starts it here). */
+export const enemyActionNow = () => enemyAction();
+/** The enemy action once a module that was just loaded has registered it. @param {number} ms */
+export const enemyActionSoon = (ms) => waitForAction(ms);
+
 /**
- * Make sure the navigation module is loaded: already registered → its action; installed but
- * switched off → enabled; missing → installed from the gallery (asked first unless `ask: false`).
- * @param {{ask?: boolean}} [opts]
+ * THE PERSON'S OWN PATH (the object menu's row; never a connected AI's tool, which asks through
+ * showTool.gateOfficialModule): make sure the navigation module is loaded: already registered → its action;
+ * installed but switched off → enabled; missing → installed from the gallery, asked first.
  * @returns {Promise<{action: any} | {error: string}>}
  */
-export async function ensureNavigationModule(opts = {}) {
+export async function ensureNavigationModule() {
 	const ready = enemyAction();
 	if (ready) return { action: ready };
 	const { userModules } = await import('./userModules');
@@ -60,7 +65,7 @@ export async function ensureNavigationModule(opts = {}) {
 			? { action: a }
 			: { error: 'The Navigation module is installed but did not start. Reload and try again.' };
 	}
-	if (opts.ask !== false) {
+	{
 		const { showChoice } = await import('./confirmDialog');
 		const answer = await showChoice({
 			title: 'Make this an enemy',

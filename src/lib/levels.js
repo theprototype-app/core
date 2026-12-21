@@ -167,7 +167,7 @@ export function payloadHoldsDrafts(payload) {
  * never leaves this machine and no scene content crosses in either direction. It rides
  * HERE rather than in a store of its own so that every later writer of this record clears
  * it by construction: travelling elsewhere, or `set(null)`, is leaving the private scene.
- * @type {import('svelte/store').Writable<{hash: string, name: string, signature?: string, unsaved?: boolean, private?: boolean} | null>} */
+ * @type {import('svelte/store').Writable<{hash: string, name: string, signature?: string, unsaved?: boolean, adopted?: boolean, private?: boolean} | null>} */
 export const currentLevel = writable(null);
 
 /**
@@ -1530,7 +1530,9 @@ export function adoptSceneIdentity(name, hash) {
 	// joiner unasked, and consent must be an act the user performed — and it would buy
 	// nothing anyway, because the name arrived in the host's manifest and is therefore
 	// already inside `sessionSceneNames`.
-	currentLevel.set({ hash: '', name: scene, unsaved: true });
+	// `adopted`: the name came from the session (the host's manifest), unlike a file opened from disk, which
+	// merely carries one (sessionProjectCore.sceneOwnFiles)
+	currentLevel.set({ hash: '', name: scene, unsaved: true, adopted: true });
 	return true;
 }
 

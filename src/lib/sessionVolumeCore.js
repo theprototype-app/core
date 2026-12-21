@@ -84,6 +84,19 @@ export function sceneRefQuestionText(names) {
 }
 
 /**
+ * Told to the person whose device wrote a scene file without some files the scene names (a setting of theirs kept
+ * them back). Names at most REF_QUESTION_MAX of them. @param {string[]} names @param {boolean} project
+ */
+export function sceneFileLeftOutText(names, project) {
+	const list = (names ?? []).map((n) => '"' + String(n || 'a file').replace(/[\u0000-\u001f"]/g, '').slice(0, 60) + '"');
+	const why = project ? 'not in the project' : 'not shared by you';
+	const how = project ? 'Copy them into the project to include them.' : 'Share them to include them.';
+	if (list.length <= 1) return 'The scene file was written without ' + (list[0] ?? 'a file') + ' (' + why + '). ' + how.replace('them', 'it').replace('them', 'it');
+	const shown = list.slice(0, REF_QUESTION_MAX).join(', ') + (list.length > REF_QUESTION_MAX ? ' and ' + (list.length - REF_QUESTION_MAX) + ' more' : '');
+	return 'The scene file was written without ' + list.length + ' files (' + why + '): ' + shown + '. ' + how;
+}
+
+/**
  * Did these bytes come to us from another participant? `sharedBy` is stamped when bytes land from the peer that
  * SENT them (never from the owner a row claims). A copy of bytes that landed before the stamp existed carries an
  * unnamed one (empty id): that says nothing about who sent them, so it does not count.

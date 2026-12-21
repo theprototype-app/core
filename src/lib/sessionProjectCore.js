@@ -230,30 +230,109 @@ export function mergeBefore(have, more) {
 	return out;
 }
 
+/** Most files remembered as "named in a scene, not vouched for" on one device. */
+export const HELD_REFS_MAX = 3000;
+
+/**
+ * The files of ours a scene named while we did not vouch for them (strict "My files in a scene"): kept on this
+ * device, so a reload, a new room or another day does not turn a reference somebody else wrote into "the scene as
+ * I left it". `full` = more than the list holds were seen: nothing is vouched from a scene's content then.
+ * @param {any} v @returns {{hashes: string[], full: boolean}}
+ */
+export function cleanHeldRefs(v) {
+	const list = Array.isArray(v?.hashes) ? v.hashes : [];
+	/** @type {string[]} */
+	const hashes = [];
+	const seen = new Set();
+	for (const h of list) {
+		if (typeof h !== 'string' || !h || h.length > 128 || seen.has(h)) continue;
+		seen.add(h);
+		hashes.push(h);
+	}
+	const over = hashes.length > HELD_REFS_MAX;
+	return { hashes: over ? hashes.slice(0, HELD_REFS_MAX) : hashes, full: v?.full === true || over };
+}
+
+/** The list with more files. Over the cap nothing is dropped to make room: the list says `full` instead.
+ * @param {{hashes: string[], full: boolean}} state @param {Iterable<string>} more @returns {{hashes: string[], full: boolean}} the same object when nothing changed */
+export function addHeldRefs(state, more) {
+	const have = new Set(state.hashes);
+	/** @type {string[]} */
+	const add = [];
+	let full = state.full;
+	for (const h of more ?? []) {
+		if (typeof h !== 'string' || !h || h.length > 128 || have.has(h)) continue;
+		if (have.size >= HELD_REFS_MAX) {
+			full = true;
+			break;
+		}
+		have.add(h);
+		add.push(h);
+	}
+	if (!add.length && full === state.full) return state;
+	return { hashes: [...state.hashes, ...add], full };
+}
+
+/** The list without these files (the person shared them). `full` stays: what it could not hold is not known.
+ * @param {{hashes: string[], full: boolean}} state @param {Iterable<string>} gone @returns {{hashes: string[], full: boolean}} the same object when nothing changed */
+export function dropHeldRefs(state, gone) {
+	const out = new Set(gone ?? []);
+	const hashes = state.hashes.filter((h) => !out.has(h));
+	return hashes.length === state.hashes.length ? state : { hashes, full: state.full };
+}
+
+/**
+ * The files of a scene that go on the held list: named by the scene, not its own file, not vouched for, not
+ * allowed by the person, and a record of ours that nobody shared holds the bytes. Pure.
+ * @param {{named: Iterable<string>, sceneFile: {has: (h: string) => boolean}, vouched: {has: (h: string) => boolean}, allowed: {has: (h: string) => boolean}, mine: (h: string) => boolean}} s
+ * @returns {string[]}
+ */
+export function unvouchedNamed(s) {
+	/** @type {string[]} */
+	const out = [];
+	for (const h of s.named ?? []) {
+		if (typeof h !== 'string' || !h || out.includes(h)) continue;
+		if (s.sceneFile.has(h) || s.vouched.has(h) || s.allowed.has(h) || !s.mine(h)) continue;
+		out.push(h);
+	}
+	return out;
+}
+
 /**
  * The scene files the host vouches for without a question. While this room has had no guest and nobody is linked,
  * every edit was the host's: the whole scene. Once a guest came (`before` for this room, kept across a reload):
  * the scene's own file and the files from before the guests. Linked with nothing known: the scene's own file only
- * (the rest is asked about). @param {{room: string, linked: boolean, before: {room: string, hashes: string[]} | null | undefined, scene: Iterable<string>, sceneFile: Iterable<string>}} s
+ * (the rest is asked about). `held` (strict "My files in a scene" only): the files a scene named while we did not
+ * vouch for them are never vouched from a scene's content again, in any room, until the person shares them; a
+ * `held.full` list vouches for the scene's own file alone.
+ * @param {{room: string, linked: boolean, before: {room: string, hashes: string[]} | null | undefined, scene: Iterable<string>, sceneFile: Iterable<string>, held?: {hashes: string[], full: boolean} | null}} s
  */
 export function vouchedHashes(s) {
 	const known = !!s.before && s.before.room === s.room;
-	if (!s.linked && !known) return new Set(s.scene);
 	const out = new Set(s.sceneFile);
-	if (known && s.before) for (const h of s.before.hashes) out.add(h);
+	if (s.held?.full) return out;
+	const not = new Set(s.held?.hashes ?? []);
+	/** @param {Iterable<string>} list */
+	const take = (list) => {
+		for (const h of list) if (!not.has(h)) out.add(h);
+	};
+	if (!s.linked && !known) take(s.scene);
+	else if (known && s.before) take(s.before.hashes);
 	return out;
 }
 
 /**
  * The open scene's own file: the pointer's hash and, with `byName`, the CURRENT version of the file of that name.
  * The strict "My files in a scene" rule goes by the pointer's hash only: bytes this device loaded or saved.
- * @param {{hash?: string, name?: string} | null | undefined} level @param {Array<{hash: string, name: string}>} files @param {boolean} byName
+ * By name only for a scene of this Library or a name adopted from the session: a file opened from disk
+ * (`unsaved`, not `adopted`) merely carries a name, and a Library scene that happens to share it is another scene.
+ * @param {{hash?: string, name?: string, unsaved?: boolean, adopted?: boolean} | null | undefined} level @param {Array<{hash: string, name: string}>} files @param {boolean} byName
  */
 export function sceneOwnFiles(level, files, byName) {
 	/** @type {Set<string>} */
 	const out = new Set();
 	if (level?.hash) out.add(String(level.hash));
-	if (byName && level?.name) {
+	if (byName && level?.name && (!level.unsaved || level.adopted)) {
 		const file = (files ?? []).find((i) => String(i.name).replace(/\.tpscene$/i, '') === level.name);
 		if (file) out.add(file.hash);
 	}

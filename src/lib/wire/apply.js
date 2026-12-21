@@ -152,14 +152,6 @@ function agentMadeObject(uuid) {
 /** @typedef {import('../peerHandler.svelte.js').PeerConnection} PeerConnection (a type only: no import at run time) */
 
 /**
- * 2.0 NET-01: THE APPLIERS, one per registered type (the rows and their gates are in wire/registry.js; the
- * shape tests in wireValidate.js). `dispatch` in `handleData` calls the one for `data.type` after every gate has
- * passed. `self` is the PeerConnection, `conn` the link the message came on, `dispatch` puts a message back
- * through the whole chain (a batch's items). In registry order; tests/unit/wireRegistry.test.js fails when a row
- * has no applier here or an applier has no row.
- * @type {Record<string, (self: PeerConnection, conn: any, data: any, dispatch: (data: any) => void) => void>}
- */
-/**
  * An agent's page's heal ask is heard only with positive proof that it is about the scene on screen here: the link to
  * it came back a moment ago, no other scene was put on screen here since this page last heard it before the drop, and
  * both stand in the same room.
@@ -170,6 +162,14 @@ function agentHealProof(peerId) {
 	return heard !== null && stampsClearedAt() <= heard && sameRoomOrUnknown(peerId);
 }
 
+/**
+ * 2.0 NET-01: THE APPLIERS, one per registered type (the rows and their gates are in wire/registry.js; the
+ * shape tests in wireValidate.js). `dispatch` in `handleData` calls the one for `data.type` after every gate has
+ * passed. `self` is the PeerConnection, `conn` the link the message came on, `dispatch` puts a message back
+ * through the whole chain (a batch's items). In registry order; tests/unit/wireRegistry.test.js fails when a row
+ * has no applier here or an applier has no row.
+ * @type {Record<string, (self: PeerConnection, conn: any, data: any, dispatch: (data: any) => void) => void>}
+ */
 export const APPLY = {
 	cloud(self, conn, data, dispatch) {
 		// open-core (M1): the cloud plugin's own replicated channel

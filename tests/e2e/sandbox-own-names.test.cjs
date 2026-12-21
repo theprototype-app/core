@@ -35,6 +35,15 @@ const PROBE = () => {
 	return !!(/** @type {any} */ (window).__oApi?.kit);
 };
 
+/** the suite writes its code straight into the stores: mark it typed on this device (as the editors do), since code
+ * from elsewhere runs with the community verdicts (Play-only keys and HUD) and this suite asks what code made HERE can name */
+const markHere = (page, codes) =>
+	page.evaluate(async (list) => {
+		let mh;
+		for (let i = 0; i < 200 && !(mh = window.__tp?.test?.v1?.madeHere); i++) await new Promise((r) => setTimeout(r, 100));
+		for (const c of list) if (!mh?.markMadeHere(c)) throw new Error('sandbox-own-names: could not mark the fixture made here');
+	}, codes);
+
 h.run(async () => {
 	const browser = await h.launch();
 	const A = await h.setupPage(browser, 'A');
@@ -84,6 +93,7 @@ h.run(async () => {
 	// and one that does not catch it (its run reports the error, its writes are dropped)
 	const deeperCode = `(function g() { g(); })(); object.userData.deeper = 'no error';`;
 	const readerCode = `object.userData.ticks = (object.userData.ticks || 0) + 1; object.userData.honest = [[1, 2].map((x) => x * 2).join('+'), Math.max(1, 5), String(NaN), new THREE.Vector3(1, 2, 3).add(new THREE.Vector3(1, 1, 1)).x].join(' ');`;
+	await markHere(page, [scriptCode, readerCode, deepCode, deeperCode]);
 	await page.evaluate(
 		({ uuid, scriptCode, readerCode, deepCode, deeperCode }) => {
 			window.__tp.test.v1.flowNodes.set([
@@ -126,6 +136,8 @@ h.run(async () => {
 	h.check(s.honest === '2+4 5 NaN 2', `the next script computes with the real built-ins after the first tried to replace them (${s.honest})`);
 
 	// ---- 2. a custom HUD element ---------------------------------------------------------------
+	const hudCode = `container.textContent = 'hud:' + (${sweep('')}.join(',') || 'none');`;
+	await markHere(page, [hudCode]);
 	await page.evaluate(
 		({ code }) => {
 			window.__tp.test.v1.hudDocs.setHudDocFor('scene', {
@@ -133,7 +145,7 @@ h.run(async () => {
 				active: 'probe'
 			});
 		},
-		{ code: `container.textContent = 'hud:' + (${sweep('')}.join(',') || 'none');` }
+		{ code: hudCode }
 	);
 	const readHud = () => page.evaluate(() => document.querySelector('[data-hud-id="seen"] .hud-custom-slot')?.textContent?.trim() ?? null);
 	await h.eventually(readHud, (v) => typeof v === 'string' && v.startsWith('hud:'), 'the custom HUD element drew its line', 20000);
@@ -160,6 +172,7 @@ h.run(async () => {
 		}
 	}
 });`;
+	await markHere(page, [behaviour]);
 	const [bid] = await page.evaluate((code) => /** @type {any} */ (window).__oApi.flow.addNodes({ nodes: [{ type: 'behaviour', x: 40, y: 500, data: { name: 'Own names', code } }] }), behaviour);
 	const live = () => page.evaluate((i) => {
 		const d = /** @type {any} */ (window).__tp.test.v1.behaviours.behavioursDebug();

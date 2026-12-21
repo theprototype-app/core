@@ -3,7 +3,7 @@
 // what it changed itself (editStamps.knownForAsk ownSince, ownChangedSince, stampsClearedAt; lockHeld.heardBeforeHeal)
 import { describe, it, expect, beforeEach } from 'vitest';
 import { noteEditMessage, knownForAsk, healVerdict, ownChangedSince, clearEditStamps, stampsClearedAt } from '../../src/lib/editStamps';
-import { noteHeard, noteLinkHealed, heardBeforeHeal, forgetLink, LOCK_HEAL_FLOOR_MS } from '../../src/lib/lockHeld';
+import { noteHeard, noteLinkHealed, noteLinkOpened, heardBeforeHeal, forgetLink, LOCK_HEAL_FLOOR_MS } from '../../src/lib/lockHeld';
 import { validateWireMessage } from '../../src/lib/wireValidate';
 
 const move = (/** @type {string} */ uuid) => ({ type: 'move', uuid, pos: [0, 0, 0], rot: [0, 0, 0], scale: [1, 1, 1] });
@@ -21,6 +21,14 @@ describe("the agent's heal ask", () => {
 		expect(knownForAsk('H', all, { ownSince: null })?.e).toBeUndefined();
 		// a person's ask is as it was
 		expect(knownForAsk('H', all)?.e).toEqual([['before', 100], ['mine', 300]]);
+	});
+
+	it("says only its own removals after the drop, never one heard from the host", () => {
+		noteEditMessage({ type: 'delete', uuid: 'old' }, 100);
+		noteEditMessage({ type: 'delete', uuid: 'theirs' }, 300, { from: 'H', holds: all });
+		noteEditMessage({ type: 'delete', uuid: 'mine' }, 320);
+		expect(knownForAsk('H', all, { ownSince: 200 })?.g).toEqual([['mine', 320]]);
+		expect(knownForAsk('H', all, { ownSince: null })).toBeUndefined();
 	});
 });
 
@@ -76,6 +84,21 @@ describe('heardBeforeHeal', () => {
 		noteLinkHealed('H', 900);
 		expect(heardBeforeHeal('H', 1000)).toBe(500);
 		expect(heardBeforeHeal('H', 900 + LOCK_HEAL_FLOOR_MS + 1)).toBeNull();
+		forgetLink('H');
+	});
+
+	it('is not hidden by heal messages heard over the new link before the heal handshake runs', () => {
+		forgetLink('H');
+		noteHeard('H', 500); // the last message before the drop
+		noteLinkOpened('H'); // the new link's first message...
+		noteHeard('H', 880); // ...heard before this page runs its heal
+		noteLinkHealed('H', 900);
+		expect(heardBeforeHeal('H', 1000)).toBe(500);
+		// a later heal with no new link in between dates from what was heard last
+		forgetLink('H');
+		noteHeard('H', 2000);
+		noteLinkHealed('H', 2100);
+		expect(heardBeforeHeal('H', 2200)).toBe(2000);
 		forgetLink('H');
 	});
 });

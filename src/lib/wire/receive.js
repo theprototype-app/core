@@ -23,13 +23,12 @@ import { noteWire } from '$lib/sceneBudget';
 import { peerPlayModes } from '$lib/gamePresence';
 import { canApplyByRoom, ROOM_SCOPED, sameRoomOrUnknown } from '$lib/peerScenes';
 import { gateLockedEdit } from '$lib/lockControl';
-import { noteHeard } from '$lib/lockHeld';
+import { noteHeard, noteLinkOpened, heardBeforeHeal } from '$lib/lockHeld';
 import { addressedUuids, gatedUuids, namedUuids } from '$lib/lockTrust';
 import { viewerHeldWorld, VIEWER_WORLD_TEXT } from '$lib/viewerHeldWorld';
 import { showToast } from '../../stores/appStore';
 import { simulating, remoteSimulating } from '$lib/physics';
 import { gateHolds, applyAskKnown, pushOwnChanged } from '$lib/sessions';
-import { heardBeforeHeal } from '$lib/lockHeld';
 import { objectsGroup } from '../../stores/sceneStore';
 import { get } from 'svelte/store';
 import { APPLY } from './apply.js';
@@ -38,8 +37,8 @@ import { boundStamps } from './stamps.js';
 /** @typedef {import('../peerHandler.svelte.js').PeerConnection} PeerConnection (a type only: no import at run time) */
 /** does this page hold an object under this id? (as peerHandler's) @param {string} uuid */
 const holdsObject = (uuid) => !!get(objectsGroup)?.getObjectByProperty('uuid', uuid);
-/** an agent's page: what each heal of the link to its host already gave back (each object once per heal)
- * @type {Map<string, {since: number, sent: Set<string>}>} */
+/** an agent's page: the heal (its `since`) whose ask back from its host was answered; its own host only
+ * @type {Map<string, number>} */
 const healPushes = new Map();
 
 
@@ -52,9 +51,15 @@ const healPushes = new Map();
 export function createReceiver(self, conn) {
 	// The dispatch chain itself, called from the guarded handler below. Naming it is
 	// what lets a try/catch wrap 440 lines without re-indenting any of them.
+	let firstHeard = true;
 	const dispatch = (/** @type {any} */ data) => {
-		// 80a K6: when we last heard this peer (a heal dates its lost claims no further back; lockHeld.raceFloor)
-		if (data?.type !== 'relink') noteHeard(conn.peer);
+		// 80a K6: when we last heard this peer (a heal dates its lost claims no further back; lockHeld.raceFloor);
+		// the first message over this link keeps when it was heard before it (the drop's start, for a heal)
+		if (data?.type !== 'relink') {
+			if (firstHeard) noteLinkOpened(conn.peer);
+			firstHeard = false;
+			noteHeard(conn.peer);
+		}
 		// a removal a heal's ask stands for runs now or not at all: held for later it would land after the
 		// object was sent back to the asker
 		const healRemoval = isHealRemoval(data);
@@ -132,11 +137,11 @@ export function createReceiver(self, conn) {
 		// that is answered with those objects only, never with the rest of its world
 		if (data?.type === 'getobjects' && Array.isArray(data.want) && !peerFacts.answersPull(data.type)) {
 			const since = heardBeforeHeal(conn.peer);
-			if (get(sessionHost) === conn.peer && since !== null && sameRoomOrUnknown(conn.peer)) {
-				const heal = healPushes.get(conn.peer);
-				const sent = heal && heal.since === since ? heal.sent : new Set();
-				healPushes.set(conn.peer, { since, sent });
-				pushOwnChanged(conn.peer, data.want, since, sent);
+			// one ask back per heal (a repeat walks nothing and sends nothing)
+			if (get(sessionHost) === conn.peer && since !== null && healPushes.get(conn.peer) !== since && sameRoomOrUnknown(conn.peer)) {
+				healPushes.clear();
+				healPushes.set(conn.peer, since);
+				pushOwnChanged(conn.peer, data.want, since);
 			}
 			return;
 		}

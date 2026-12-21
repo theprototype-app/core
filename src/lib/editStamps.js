@@ -119,7 +119,7 @@ export const isHealRemoval = (message) => !!message && typeof message === 'objec
  * @param {string} [peerId] the peer being asked: a change heard from it is its own news, and is left out (a removal
  *   heard from it is still said: a page that reloaded may hold the object again, from an older copy)
  * @param {(uuid: string) => boolean} [holds] a change of an object this page no longer holds is left out
- * @param {{ownSince?: number | null}} [opts] an agent's page asking its own host: only the changes it made itself after
+ * @param {{ownSince?: number | null}} [opts] an agent's page asking its own host: only the changes and removals it made itself after
  *   `ownSince` (when it last heard the host before the drop; null: none), the ones it can give back (ownChangedSince)
  * @returns {{e?: [string, number][], g?: [string, number][]} | undefined}
  */
@@ -136,7 +136,7 @@ export function knownForAsk(peerId, holds, opts = {}) {
 			const stamp = /** @type {Stamp} */ (map.get(id));
 			if (held && peerId && stamp.from === peerId) continue;
 			if (held && holds && !holds(id)) continue;
-			if (held && agent && (since === null || since === undefined || stamp.from !== '' || stamp.at <= since)) continue;
+			if (agent && (since === null || since === undefined || stamp.from !== '' || stamp.at <= since)) continue;
 			out.push([id, stamp.at]);
 		}
 		return out.reverse();

@@ -148,12 +148,15 @@ export function applyAskKnown(sender, context) {
 	// an agent asking its own host: what it holds newer is left out here, and asked back (`want`, pushOwnChanged)
 	const gone = new Set(remove);
 	const want = [...skip].filter((uuid) => !gone.has(uuid));
+	// ...and when it cannot be asked back, the reply carries our copy after all (both pages end the same)
 	if (want.length && context.want) {
+		let asked = false;
 		try {
-			context.want(want);
+			asked = context.want(want) === true;
 		} catch {
-			/* a want that could not go out leaves both copies as they are */
+			asked = false;
 		}
+		if (!asked) for (const uuid of want) skip.delete(uuid);
 	}
 	return skip;
 }
@@ -174,18 +177,17 @@ function rootsWithIds(group) {
  * tells its host what it changed itself since; the host, the one side that decides (healVerdict, the same per-tree
  * rule as between two people), leaves those out of its reply and asks them back by id (`want`). Of what is asked,
  * the page sends only top-level objects it holds and changed itself after it last heard the host (ownChangedSince),
- * each once per heal, as a replacing reply: the host's gates (roles, locks) judge each as ever.
+ * once per heal (wire/receive), as a replacing reply: the host's gates (roles, locks) judge each as ever.
  * @param {string} sender its host @param {string[]} want ids the host asked back @param {number} since
- * @param {Set<string>} sent what this heal already sent (each goes once)
  * @returns {number} how many objects were sent
  */
-export function pushOwnChanged(sender, want, since, sent) {
-	const group = get(objectsGroup);
-	const roots = rootsWithIds(group);
-	const push = new Set(ownChangedSince(want, roots, since).filter((uuid) => !sent.has(uuid)));
+export function pushOwnChanged(sender, want, since) {
+	const asked = new Set(want);
+	const roots = rootsWithIds({ children: (get(objectsGroup)?.children ?? []).filter((/** @type {any} */ o) => asked.has(o.uuid)) });
+	const push = new Set(ownChangedSince(want, roots, since));
 	if (!push.size) return 0;
-	for (const uuid of push) sent.add(uuid);
-	sendObjectsTo(sender, undefined, { override: true, skipUuids: new Set(roots.map((r) => r.uuid).filter((u) => !push.has(u))) });
+	const all = (get(objectsGroup)?.children ?? []).map((/** @type {any} */ o) => o.uuid);
+	sendObjectsTo(sender, undefined, { override: true, skipUuids: new Set(all.filter((/** @type {string} */ u) => !push.has(u))) });
 	return push.size;
 }
 
@@ -400,7 +402,7 @@ async function stashAndJoin(opts = {}) {
  *      both sides non-empty is the classic Share/Stash merge, anything else replies.
  *
  * @param {'objects'|'nodes'} kind @param {string} sender
- * @param {{otherCount?: number, theirScene?: string, theirName?: string, theirHash?: string, fromHost?: boolean, mineScene?: string, mineName?: string, arriving?: boolean, back?: boolean, known?: any, theyReloaded?: () => boolean, remove?: (uuid: string, at?: number) => void, want?: (uuids: string[]) => void}|number} [opts]
+ * @param {{otherCount?: number, theirScene?: string, theirName?: string, theirHash?: string, fromHost?: boolean, mineScene?: string, mineName?: string, arriving?: boolean, back?: boolean, known?: any, theyReloaded?: () => boolean, remove?: (uuid: string, at?: number) => void, want?: (uuids: string[]) => boolean}|number} [opts]
  *   a bare number is read as `otherCount` — the pre-A1 shape, kept so no call site can
  *   silently pass a count into a field that ignores it. R22 round 36 (rooms):
  *   `mineScene`/`theirScene` are ROOMS and `mineName`/`theirName` are scene NAMES; a
@@ -408,7 +410,7 @@ async function stashAndJoin(opts = {}) {
  *   DEFAULT to the rooms and a build that never sends the token never sees one.
  */
 export function deferUntilShareChoice(kind, sender, opts = {}) {
-	/** @type {{otherCount?: number, theirScene?: string, theirName?: string, theirHash?: string, fromHost?: boolean, mineScene?: string, mineName?: string, arriving?: boolean, back?: boolean, known?: any, theyReloaded?: () => boolean, remove?: (uuid: string, at?: number) => void, want?: (uuids: string[]) => void}} */
+	/** @type {{otherCount?: number, theirScene?: string, theirName?: string, theirHash?: string, fromHost?: boolean, mineScene?: string, mineName?: string, arriving?: boolean, back?: boolean, known?: any, theyReloaded?: () => boolean, remove?: (uuid: string, at?: number) => void, want?: (uuids: string[]) => boolean}} */
 	const context = typeof opts === 'number' ? { otherCount: opts } : opts || {};
 	const { otherCount = 0, theirScene = '', theirHash = '', fromHost = false, mineScene = '', arriving = false, back = false } = context;
 	// `??`, never `||`: an explicit empty NAME beside a non-empty room is the whole point

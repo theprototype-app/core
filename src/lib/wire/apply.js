@@ -159,6 +159,17 @@ function agentMadeObject(uuid) {
  * has no applier here or an applier has no row.
  * @type {Record<string, (self: PeerConnection, conn: any, data: any, dispatch: (data: any) => void) => void>}
  */
+/**
+ * An agent's page's heal ask is heard only with positive proof that it is about the scene on screen here: the link to
+ * it came back a moment ago, no other scene was put on screen here since this page last heard it before the drop, and
+ * both stand in the same room.
+ * @param {string} peerId
+ */
+function agentHealProof(peerId) {
+	const heard = heardBeforeHeal(peerId);
+	return heard !== null && stampsClearedAt() <= heard && sameRoomOrUnknown(peerId);
+}
+
 export const APPLY = {
 	cloud(self, conn, data, dispatch) {
 		// open-core (M1): the cloud plugin's own replicated channel
@@ -757,17 +768,16 @@ export const APPLY = {
 			// reconnect keeps the newest copy: what the asker changed and removed last, and whether this page saw it go
 			// away and prove itself back (its page reloaded, so its copy is the older one; taken by the reply it shapes).
 			// A removal it made later than our last change goes through the whole chain as the `delete` it stands for.
-			known: data.known,
+			// An agent's page says only what it changed itself during a drop, and is heard only with positive proof that
+			// it is the same scene (agentHealProof): else its ask is the plain ask it was before
+			known: isAgentPeer(conn.peer) && !agentHealProof(conn.peer) ? undefined : data.known,
 			theyReloaded: () => self.sawReturn.delete(conn.peer),
 			remove: self.healRemover(conn, dispatch),
-			// an agent's page back from a short drop holds newer copies of these: ask them back (pushOwnChanged), only
-			// with positive proof it is the same scene: this link healed a moment ago, no other scene was put on screen
-			// here since this page last heard it before the drop, and both stand in the same room
+			// an agent's page back from a short drop holds newer copies of these: ask them back (pushOwnChanged)
 			want: (/** @type {string[]} */ uuids) => {
-				if (!isAgentPeer(conn.peer)) return;
-				const heard = heardBeforeHeal(conn.peer);
-				if (heard === null || stampsClearedAt() > heard || !sameRoomOrUnknown(conn.peer)) return;
+				if (!isAgentPeer(conn.peer) || !agentHealProof(conn.peer)) return false;
 				sendToPeer(conn, { type: 'getobjects', count: get(objectsGroup)?.children.length ?? 0, want: uuids.slice(0, KNOWN_SENT) });
+				return true;
 			}
 		});
 	},

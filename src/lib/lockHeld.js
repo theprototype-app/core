@@ -197,6 +197,17 @@ export function noteHeard(peerId, now = sessionNow()) {
 	trim(heardAt);
 }
 
+/** peer -> when it was last heard before the link now open (taken by a heal, so a heal handshake heard first does not hide the drop) */
+const heardBeforeLink = new Map();
+
+/** The first message over a new link from `peerId`, before it is noted as heard @param {string} peerId */
+export function noteLinkOpened(peerId) {
+	const at = heardAt.get(peerId);
+	heardBeforeLink.delete(peerId);
+	if (at !== undefined) heardBeforeLink.set(peerId, at);
+	trim(heardBeforeLink);
+}
+
 /** The link to `peerId` came back (a heal handshake) @param {string} peerId @param {number} [now] */
 export function noteLinkHealed(peerId, now = sessionNow()) {
 	const cur = healFloor.get(peerId);
@@ -205,8 +216,10 @@ export function noteLinkHealed(peerId, now = sessionNow()) {
 		cur.until = now + LOCK_HEAL_FLOOR_MS;
 		return;
 	}
+	const before = heardBeforeLink.get(peerId);
+	heardBeforeLink.delete(peerId);
 	healFloor.delete(peerId);
-	healFloor.set(peerId, { heard: heardAt.get(peerId) ?? null, until: now + LOCK_HEAL_FLOOR_MS });
+	healFloor.set(peerId, { heard: before ?? heardAt.get(peerId) ?? null, until: now + LOCK_HEAL_FLOOR_MS });
 	trim(healFloor);
 }
 
@@ -222,6 +235,7 @@ export function heardBeforeHeal(peerId, now = sessionNow()) {
 /** The peer is gone for good @param {string} peerId */
 export function forgetLink(peerId) {
 	heardAt.delete(peerId);
+	heardBeforeLink.delete(peerId);
 	healFloor.delete(peerId);
 }
 

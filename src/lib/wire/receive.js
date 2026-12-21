@@ -74,7 +74,8 @@ export function createReceiver(self, conn) {
 		// drops disallowed message types from a peer (e.g. a viewer's mutations).
 		if (data && !canApply(conn.peer, data.type)) {
 			// a hosting page back without the scene, and a view-only peer's copy of it dropped here: say so once
-			if (viewerHeldWorld({ peerId: conn.peer, hosting: !get(sessionHost), held: heldObjects(), makes: madeIn(data), now: Date.now() }))
+			// (cheap checks first: a view-only peer can send many refused messages)
+			if (!get(sessionHost) && heldObjects() === 0 && viewerHeldWorld({ peerId: conn.peer, hosting: true, held: 0, makes: madeIn(data), now: Date.now() }))
 				showToast(VIEWER_WORLD_TEXT);
 			// play-viewer-plays: while WE are in Play, a play guest's refused pickup / zone message gets ONE
 			// second look against our own world (playGuestGate.js). What comes back is a REBUILT message

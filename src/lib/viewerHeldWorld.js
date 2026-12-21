@@ -11,7 +11,7 @@ const KEPT = 32;
 const warned = new Map();
 
 export const VIEWER_WORLD_TEXT =
-	'This page came back without the scene. A view-only person still has it, but view-only cannot send it back. Restore your last version in Version history before you save.';
+	'This page came back without the scene. A view-only person still has it, but view-only cannot send it back. If you did not clear it on purpose, restore your last version in Version history before you save.';
 
 /**
  * A message the role gate refused: is it a view-only peer's copy of a scene this hosting page lost?

@@ -129,6 +129,7 @@ const CSS = `
 	border: 1px solid var(--border-input); font: inherit; cursor: pointer; }
 #guide-marks-host .gm-chip-clear:hover { background: var(--accent-muted); }
 @media (max-width: 640px) { #guide-marks-host .gm-chip { top: 120px; } #guide-marks-host .gm-chip-clear { min-height: 36px; } }
+@media (pointer: coarse) { #guide-marks-host .gm-chip-clear { min-height: 44px; } }
 `;
 
 /** @param {string} tag @param {Record<string, string | number>} [attrs] */

@@ -1,0 +1,3 @@
+- **The Library list is safer with two tabs open**: when two tabs of the app save to the Library, each save now keeps what the other tab added, renamed or removed, instead of the last tab to save replacing the whole list. The same holds for scene versions in the project.
+- **A Library list that could not be read is never written over**: if the browser storage was slow or unavailable at start, the app now reads it again later instead of saving a nearly empty list over your files. A save the Library could not record says so, tries again, and keeps old scene versions until it lands.
+- **An older tab no longer replaces a newer recovery copy**: a tab left open in the background does not write its older scene over the crash-recovery copy of a newer change made in another tab.

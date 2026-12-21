@@ -14,6 +14,11 @@ vi.mock('../../src/lib/idb.js', () => ({
 		store.set(k, v);
 	},
 	idbDelete: async (/** @type {string} */ k) => void store.delete(k),
+	idbUpdate: async (/** @type {string} */ k, /** @type {(v: any) => any} */ fn) => {
+		const next = fn(store.get(k));
+		if (next !== undefined) store.set(k, next);
+		return store.get(k);
+	},
 	idbKeys: async () => [...store.keys()]
 }));
 vi.mock('../../src/lib/cameraBookmarks', () => ({ bookmarks: writable([]) }));
@@ -96,5 +101,23 @@ describe('Open project failure path', () => {
 		await held.rollback();
 		expect(store.has('explorer:index-detached')).toBe(false);
 		expect(get(explorer.explorerItems).map((/** @type {any} */ r) => r.id)).toEqual(ids);
+	});
+
+	it('4. a tab closed mid-open: the next load brings the held library back beside the new one', async () => {
+		const hadIdb = 'indexedDB' in globalThis;
+		// the load reads the store only where IndexedDB exists (the idb module itself is mocked)
+		/** @type {any} */ (globalThis).indexedDB ??= {};
+		explorer.resetLibraryIndexForTest();
+		explorer.explorerItems.set([]);
+		explorer.hiddenItems.set([]);
+		explorer.explorerFolders.set([]);
+		store.set('explorer:index', { folders: [], items: [{ id: 'n1', name: 'new.txt' }], hidden: [] });
+		store.set('explorer:index-detached', { folders: [], items: [{ id: 'o1', name: 'old.txt' }], hidden: [] });
+		await explorer.loadExplorer();
+		const ids = get(explorer.explorerItems).map((/** @type {any} */ r) => r.id);
+		expect(ids).toEqual(['o1', 'n1']);
+		expect(store.get('explorer:index').items.map((/** @type {any} */ r) => r.id)).toEqual(['o1', 'n1']);
+		expect(store.has('explorer:index-detached')).toBe(false);
+		if (!hadIdb) delete (/** @type {any} */ (globalThis).indexedDB);
 	});
 });

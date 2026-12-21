@@ -53,6 +53,7 @@ import {
 	createFolder,
 	addItemFromBytes,
 	itemByHash,
+	libraryIndexAtRisk,
 	itemBlob,
 	deleteItem,
 	setItemHidden,
@@ -732,6 +733,14 @@ export async function saveSceneAsLevel(name, folderId = null, opts = {}) {
 	if (opts.label) setVersionLabel(payload.name, item.hash, opts.label);
 	// 21-G7: one visible card per scene name — the pointer we just wrote
 	hideOldVersions(payload.name);
+	// dataloss-index: the Library index did not take this save (it retries): old versions keep
+	// their bytes, and the toast does not call the scene saved in the Library until it is
+	if (libraryIndexAtRisk()) {
+		showToast(
+			'Scene saved in this tab, but the Library could not record it yet. It will try again: keep this tab open until it does.'
+		);
+		return item;
+	}
 	if (opts.prune !== false) pruneSceneVersions(payload.name);
 	showToast(
 		'Scene saved: ' + payload.name + ' (' + (payload.count ?? 0) + ' objects, ' + sizeText(bytes.byteLength) + ')' + announced.note
@@ -866,7 +875,8 @@ export async function publishCurrentIfChanged(opts = {}) {
 		// this too, right after a restore checkpoint) has nothing left to publish
 		currentLevel.set({ hash: item.hash, name: at.name, signature });
 		hideOldVersions(at.name);
-		pruneSceneVersions(at.name);
+		// dataloss-index: never delete old bytes while the index that names the new one is unwritten
+		if (!libraryIndexAtRisk()) pruneSceneVersions(at.name);
 	}
 	return published;
 }

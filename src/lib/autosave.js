@@ -457,6 +457,16 @@ async function writeSnapshot() {
 			);
 			return;
 		}
+		// dataloss-index (two tabs): the change stamp is shared by every tab of the origin. A stamp
+		// NEWER than every change this copy holds, and not written by this tab, is another tab's
+		// later change: its copy is the one recovery should keep, so this older copy is not put over
+		// it, and the stamp is left alone (the "older copy" notice stays true). Still dirty: this
+		// tab's next change is newer again and saves.
+		const shared = Number(safeStorage.getItem(CHANGE_STAMP_KEY)) || 0;
+		if (shared > covers && shared > stampWritten) {
+			log('info', 'autosave', 'another tab changed later, snapshot not written', {});
+			return;
+		}
 		await idbPut('latest', snapshot);
 		// a change made DURING the export is not in the bytes just written (the held-body
 		// `lastWritten` rule): clearing unconditionally would mark it saved when it isn't

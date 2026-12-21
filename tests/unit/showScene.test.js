@@ -73,7 +73,7 @@ describe('show + scene: schemas', () => {
 		expect(s.description).toMatch(/Settings dialog is never opened or read/);
 		// 108 U1b: a mark's words are a label (at most 80, plain), never text written into anything
 		expect(s.parameters.properties.guide_marks.properties.marks.maxItems).toBe(12);
-		expect(s.parameters.properties.guide_marks.properties.marks.items.properties.kind.enum).toEqual(['arrow', 'ring', 'number', 'label', 'glow']);
+		expect(s.parameters.properties.guide_marks.properties.marks.items.properties.kind.enum).toEqual(['arrow', 'ring', 'number', 'label', 'glow', 'path']); // card-ai-screen-marks: path
 		expect(s.description).toMatch(/never sent, never in a recording, photo or export, and they take no clicks/);
 		expect(s.description).toMatch(/WITHOUT moving the camera/);
 		expect(s.description).toMatch(/without focusing their editor/);

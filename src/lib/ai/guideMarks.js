@@ -54,6 +54,8 @@ export function hiddenReason() {
 	if ((get(toastStore) ?? []).some(isQuestion)) return 'a question card is open';
 	if (get(anyModalOpen)) return 'a dialog is open';
 	if (typeof document !== 'undefined' && document.querySelector('[aria-modal="true"], dialog[open]')) return 'a dialog is open';
+	// card-ai-screen-marks: a card that asks without being modal (Allow everything, a prepared step, a confirm) hides them too
+	if (typeof document !== 'undefined' && document.querySelector('[role="alertdialog"]')) return 'a card asks the person something';
 	/** @type {any} */
 	const r = get(globalRenderer);
 	if (r?.xr?.isPresenting || get(isVRMode)) return 'the person is in a headset';
@@ -65,7 +67,7 @@ export function hiddenReason() {
 // card, a refused surface, a secret field's panel): it registers ONE resolver here, and a mark never resolves a control
 // any other way. Until it does, a control anchor is refused with the reason.
 
-/** @typedef {{element: (id: string) => Element | null, check: (id: string) => true | string}} ControlResolver */
+/** @typedef {{element: (id: string) => Element | null, check: (id: string) => true | string, refusedIn?: (box: {x0: number, y0: number, x1: number, y1: number}) => boolean}} ControlResolver */
 /** @type {null | ControlResolver} */
 let resolver = null;
 
@@ -101,7 +103,7 @@ function controlBox(id) {
 	// the point the person would press: is it this control (scrolled out of its panel or under another window = not seen)
 	const hit = document.elementFromPoint(cx, cy);
 	if (hit && hit !== el && !el.contains(hit) && !hit.closest('#guide-marks-host')) return { hidden: true };
-	return { x: cx, y: cy, rx: Math.max(18, (r.width / 2) * 1.15 + 8), ry: Math.max(16, (r.height / 2) * 1.3 + 8) };
+	return { x: cx, y: cy, rx: Math.max(18, (r.width / 2) * 1.15 + 8), ry: Math.max(16, (r.height / 2) * 1.3 + 8), box: { l: r.left, t: r.top, w: r.width, h: r.height } };
 }
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -352,6 +354,50 @@ function place(m, camera, view) {
 }
 
 /** what the layer draws: the frame for this camera and view (exported for the suites) */
+/** what a path never draws over: ui_tree's refused controls (trust, Revoke, the bypass badge, connect), any asking card */
+const KEEP_CLEAR = '[data-tree-skip], [role="alertdialog"], [data-consent]';
+/** keepsClear's answers for a moment (a page walk per frame would cost layout): set id + mark -> {at, blocked} */
+const clearCache = new Map();
+const CLEAR_MS = 150;
+/**
+ * card-ai-screen-marks: would a path (page px, with its head and words) touch a refused control? Then it is not drawn:
+ * a mark never sits on what the AI may not point at, so it cannot tick, cross out or caption a permission.
+ * @param {number[][]} pts @param {string | undefined} text
+ */
+function keepsClear(pts, text, ui = false, who = '') {
+	if (typeof document === 'undefined' || !pts.length) return false;
+	// the words' width is a generous guess (bold italic capitals run wide), so a label never reaches past the box
+	const pad = 20, words = text ? String(text).length * 13 + 16 : 0;
+	const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+	const box = { x0: Math.min(...xs) - pad - words, x1: Math.max(...xs) + pad + words, y0: Math.min(...ys) - pad - (text ? 18 : 0), y1: Math.max(...ys) + pad };
+	// one walk per mark every CLEAR_MS at most, even while its box moves every frame (a scroll, a dragged window)
+	const key = (ui ? 'u' : 'v') + who;
+	const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+	const hit = clearCache.get(key);
+	if (hit && now - hit.at < CLEAR_MS) return hit.blocked;
+	let blocked = false;
+	for (const el of document.querySelectorAll(KEEP_CLEAR)) {
+		if (el.closest('#guide-marks-host')) continue;
+		const r = el.getBoundingClientRect();
+		if (r.width < 1 || r.height < 1) continue;
+		if (r.right > box.x0 && r.left < box.x1 && r.bottom > box.y0 && r.top < box.y1) {
+			blocked = true;
+			break;
+		}
+	}
+	// over the panels: every control ui_tree itself refuses (by id, an ancestor's id or its words) counts as well
+	if (!blocked && ui) {
+		try {
+			blocked = resolver?.refusedIn ? !!resolver.refusedIn(box) : true;
+		} catch {
+			blocked = true;
+		}
+	}
+	if (clearCache.size > 64) clearCache.clear();
+	clearCache.set(key, { at: now, blocked });
+	return blocked;
+}
+
 export function computeFrame() {
 	const st = get(marksState);
 	if (!st) return null;
@@ -374,6 +420,24 @@ export function computeFrame() {
 			continue;
 		}
 		const ctl = /** @type {any} */ (m.anchor).control;
+		if (m.kind === 'path') {
+			// card-ai-screen-marks: a line in its control's box (drawn over the panels, following the control) or in the view
+			const pts = /** @type {number[][]} */ (m.points ?? []);
+			if (ctl === undefined) {
+				const at = pts.map(([x, y]) => [x * view.w, y * view.h]);
+				if (keepsClear(at.map(([x, y]) => [view.x + x, view.y + y]), m.text, false, st.id + ':' + i)) items.push({ i, kind: m.kind, gone: true, unseen: true, blocked: true });
+				else items.push({ i, kind: m.kind, text: m.text, head: m.head, x: view.w / 2, y: view.h / 2, rx: view.w, ry: view.h, pts: at, dim, strong });
+				continue;
+			}
+			const b = controlBox(String(ctl));
+			if ('box' in b && b.box) {
+				const { l, t, w, h } = b.box;
+				const at = pts.map(([x, y]) => [l + x * w, t + y * h]);
+				if (keepsClear(at, m.text, true, st.id + ':' + i)) items.push({ i, kind: m.kind, ui: true, gone: true, unseen: true, blocked: true });
+				else items.push({ i, kind: m.kind, text: m.text, head: m.head, ui: true, x: l, y: t, rx: w, ry: h, pts: at, dim, strong });
+			} else items.push({ i, kind: m.kind, text: m.text, ui: true, gone: true, ...(b.hidden ? { unseen: true } : {}) });
+			continue;
+		}
 		if (ctl !== undefined) {
 			const b = controlBox(String(ctl));
 			if ('x' in b) items.push({ i, kind: m.kind, n: m.n, text: m.text, ui: true, x: b.x, y: b.y, rx: b.rx, ry: b.ry, dim, strong, badgeR: BADGE_R });
@@ -415,7 +479,7 @@ function tick() {
 export function placedNow() {
 	const f = computeFrame();
 	if (!f) return [];
-	return f.items.map((it) => ({ i: it.i, kind: it.kind, ...(it.n !== undefined ? { n: it.n } : {}), where: it.glow && !it.gone ? 'outlined in the 3D view' : it.unseen ? 'not visible now (scrolled away or covered): it shows again when the control does' : it.gone ? 'gone' : it.edge ? 'off screen (an edge arrow points at it)' : 'on screen' }));
+	return f.items.map((it) => ({ i: it.i, kind: it.kind, ...(it.n !== undefined ? { n: it.n } : {}), where: it.glow && !it.gone ? 'outlined in the 3D view' : it.blocked ? 'not drawn: it would touch a permission or trust control (draw it away from them)' : it.unseen ? 'not visible now (scrolled away or covered): it shows again when the control does' : it.gone ? 'gone' : it.edge ? 'off screen (an edge arrow points at it)' : 'on screen' }));
 }
 
 /** the suites' view */

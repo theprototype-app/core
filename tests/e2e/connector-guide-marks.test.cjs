@@ -338,6 +338,45 @@ h.run(async () => {
 	await h.eventually(() => page.evaluate(() => !!document.querySelector('#guide-marks-chip')), (v) => v === false, 'both controls gone: the set and the chip go', 3000);
 	h.check((await dbg(page)).cleared.gone >= 1, 'cleared as "gone"');
 	await page.evaluate(([a, b]) => { document.querySelector(a).style.display = ''; document.querySelector(b).style.display = ''; }, [elOf(c1), elOf(c2)]);
+	// ---- 11 (card-ai-screen-marks) a path: a hand-drawn line under a control, and one across the view --------------
+	const pathAns = await show({ action: 'guide_marks', guide_marks: { marks: [{ kind: 'path', control: c1, points: [[0, 1.2], [0.5, 1.25], [1, 1.2]], head: true, text: 'this row' }, { kind: 'path', points: [[0.2, 0.3], [0.5, 0.25], [0.8, 0.3]] }], clear_after_s: 30 } });
+	h.check(pathAns?.shown === 2 && pathAns.marks.every((m) => m.kind === 'path' && m.where === 'on screen'), `two paths drawn, both on screen (${short(pathAns)})`);
+	const c1Box = await page.evaluate((sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return { l: r.left, t: r.top, w: r.width, h: r.height }; }, elOf(c1));
+	const pathGroups = await page.evaluate(() => [...document.querySelectorAll('[data-guide-marks] [data-mark]')].map((g) => ({ i: +g.getAttribute('data-mark'), paths: g.querySelectorAll('path').length, text: g.querySelector('text')?.textContent ?? '', pe: getComputedStyle(g).pointerEvents, svg: g.ownerSVGElement?.parentElement?.className ?? '' })));
+	const under = (await items(page)).find((it) => it.i === 0);
+	h.check(!!under && Math.abs(under.x - (c1Box.l + c1Box.w / 2)) < 16 && under.y > c1Box.t + c1Box.h * 0.95 && under.y < c1Box.t + c1Box.h * 1.6 && under.w > c1Box.w * 0.8 && under.w < c1Box.w * 1.4, `the line sits under ${c1}, its width (${short({ under, c1Box })})`);
+	const g0 = pathGroups.find((g) => g.i === 0), g1 = pathGroups.find((g) => g.i === 1);
+	h.check(g0?.paths === 4 && g0.text === 'this row' && g1?.paths === 2 && !g1.text, `a halo and ink line each, a head on the first, its words at the end (${short(pathGroups)})`);
+	h.check(!!g0 && !!g1 && g0.svg !== g1.svg, `the control's line is on the interface layer, the view's on the view layer (${short(pathGroups)})`);
+	await page.evaluate(() => { window.__q3 = window.__tp.test.v1.personAsk.askPerson('files', { n: 3 }, { summary: 'e2e', prompt: 'Let e2e do a third thing?', choices: [{ label: 'Allow', value: 'yes' }, { label: 'Deny', value: 'no', cancel: true }], apply: () => ({ ok: true }) }); });
+	await nap(300);
+	h.check(!(await marksUp(page)), 'a question card: the paths hide');
+	await page.getByRole('button', { name: 'Deny', exact: true }).first().click();
+	await h.eventually(() => marksUp(page), (v) => v, 'the paths are back after the card', 3000);
+	// a card that asks without being modal (role alertdialog, e.g. Allow everything): every mark hides while it is up
+	await page.evaluate(() => { const d = document.createElement('div'); d.id = 'e2e-alert'; d.setAttribute('role', 'alertdialog'); d.textContent = 'e2e asks'; Object.assign(d.style, { position: 'fixed', top: '4px', right: '4px', width: '120px', height: '40px' }); document.body.appendChild(d); });
+	await nap(300);
+	h.check(!(await marksUp(page)) && /asks the person/.test((await dbg(page)).hidden), `an alert card (not modal): the marks hide (${short((await dbg(page)).hidden)})`);
+	await page.evaluate(() => document.getElementById('e2e-alert').remove());
+	await h.eventually(() => marksUp(page), (v) => v, 'back after the alert card', 3000);
+	// a refused control (data-tree-skip, as the trust block and the bypass badge) right under the line: that path is not drawn
+	await page.evaluate((b) => { const d = document.createElement('div'); d.id = 'e2e-skip'; d.setAttribute('data-tree-skip', ''); Object.assign(d.style, { position: 'fixed', left: b.l + 'px', top: b.t + b.h * 1.3 + 'px', width: b.w + 'px', height: '12px', pointerEvents: 'none' }); document.body.appendChild(d); }, c1Box);
+	await nap(300);
+	const blocked = await page.evaluate(() => window.__tp.test.v1.showTool.guideMarksDebug && [...document.querySelectorAll('[data-guide-marks] [data-mark]')].map((g) => +g.getAttribute('data-mark')));
+	h.check(Array.isArray(blocked) && !blocked.includes(0) && blocked.includes(1), `the line that would touch a refused control is not drawn, the other stays (${short(blocked)})`);
+	await page.evaluate(() => document.getElementById('e2e-skip').remove());
+	// a control refused by its id alone (no attribute: "invite"), under the line: not drawn either (ui_tree's own rule)
+	await page.evaluate((b) => { const d = document.createElement('button'); d.id = 'invite-e2e'; d.textContent = 'x'; Object.assign(d.style, { position: 'fixed', left: b.l + 'px', top: b.t + b.h * 1.3 + 'px', width: b.w + 'px', height: '12px', pointerEvents: 'none', zIndex: '1' }); document.body.appendChild(d); }, c1Box);
+	await nap(500);
+	const byId = await page.evaluate(() => [...document.querySelectorAll('[data-guide-marks] [data-mark]')].map((g) => +g.getAttribute('data-mark')));
+	h.check(!byId.includes(0) && byId.includes(1), `a control ui_tree refuses by id under the line: the line is not drawn (${short(byId)})`);
+	await page.evaluate(() => document.getElementById('invite-e2e').remove());
+	await h.eventually(() => page.evaluate(() => [...document.querySelectorAll('[data-guide-marks] [data-mark]')].map((g) => +g.getAttribute('data-mark')).includes(0)), (v) => v, 'the line is back once the refused control is gone', 3000);
+	await show({ action: 'clear_guide_marks' });
+	await refuse([{ kind: 'path', points: [[0.5, 0.5]] }], /points/, 'a path of one point is refused');
+	await refuse([{ kind: 'path', control: c1, points: [[0, 0], [1.8, 0]] }], /control's box/, 'a path reaching more than half its control beyond it is refused');
+	await refuse([{ kind: 'path', object: cube, points: [[0, 0], [1, 1]] }], /no object, at or screen/, 'a path on an object is refused');
+	await refuse(Array.from({ length: 4 }, () => ({ kind: 'path', points: Array.from({ length: 32 }, (_, k) => [k / 32, 0.5]) })), /points in one set/, '128 path points in one set are refused (96 at most)');
 	// refused targets: nothing drawn
 	await refuse([{ kind: 'ring', control: 'settings#ai-key' }], /no control/, 'an id made up to look like a refused surface is not a mark target');
 	await refuse([{ kind: 'ring', control: 'inspector#no-such-control' }], /no control/, 'a made-up control id is refused (only ids a ui_tree read issued)');

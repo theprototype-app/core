@@ -30,6 +30,7 @@ import {
 	srAnnouncement,
 	cleanLine,
 	IDLE_MS,
+	PEER_FORGET_MS,
 	FAILED_SHOW_MS,
 	REASON,
 	BUSY_WORDS
@@ -94,7 +95,16 @@ export function sendBusyTo(conn) {
 }
 
 function changed() {
-	for (const u of editAnyway) if (!workingMarker(table, u)) editAnyway.delete(u);
+	// an Edit anyway answer follows ITS marker (that peer's, on that object): kept while the marker is there and until it
+	// has been gone PEER_FORGET_MS, so a marker that leaves and comes straight back does not ask again
+	const t = now();
+	for (const [k, e] of editAnyway) {
+		const cut = k.indexOf('\n');
+		const w = workingMarker(table, k.slice(cut + 1));
+		const here = !!w && w.peer === k.slice(0, cut);
+		if (!e.here && t - e.at >= PEER_FORGET_MS) editAnyway.delete(k);
+		else if (here || e.here) ((e.here = here), (e.at = t));
+	}
 	busyRevision.update((n) => n + 1);
 	draw();
 	armClock();
@@ -224,21 +234,30 @@ export function busyRefusal(uuid, by) {
 	const w = together3On() ? workingMarker(table, uuid) : null;
 	if (!w) return '';
 	// plan 90 A9: the person chose Edit anyway on this object: this page's edits (their own AI apps too) go ahead
-	if (editAnyway.has(uuid) && !isAgentSession()) return '';
+	if (editAnyway.has(w.peer + '\n' + uuid) && !isAgentSession()) return '';
 	if (w.peer === '' && (by === undefined || w.m.by === (cleanLine(markerBy(by), 64) || 'The assistant'))) return '';
 	return BUSY_WORDS.refusedAgent(objectName(uuid), w.m.by);
 }
 
-/** objects this person chose "Edit anyway" on (until that marker ends) @type {Set<string>} */
-const editAnyway = new Set();
-/** the person pressed Edit anyway on `uuid` @param {string} uuid */
-export const allowEditAnyway = (uuid) => void editAnyway.add(uuid);
+/** the markers this person chose "Edit anyway" on: key = owner peer ('' = ours) + '\n' + uuid (see changed() for how long)
+ * @type {Map<string, {at: number, here: boolean}>} */
+const editAnyway = new Map();
+/** the person pressed Edit anyway on `uuid`: the answer is for the marker that is on it now @param {string} uuid */
+export function allowEditAnyway(uuid) {
+	// the answer goes to the marker the question was about, also when it left or another took its place before the press
+	const peer = asked?.uuid === uuid ? asked.peer : (workingMarker(table, uuid)?.peer ?? null);
+	if (peer != null) editAnyway.set(peer + '\n' + uuid, { at: now(), here: true });
+}
+/** the marker the last Edit anyway question was about @type {{uuid: string, peer: string} | null} */
+let asked = null;
 
 /** the working marker a PERSON is asked about before editing `uuid` (null = none, or already answered) @param {string} uuid */
 export function busyAsk(uuid) {
-	if (isAgentSession() || editAnyway.has(uuid)) return null;
+	if (isAgentSession()) return null;
 	const w = together3On() ? workingMarker(table, uuid) : null;
-	return w ? { who: w.m.by, text: BUSY_WORDS.editAsk(w.m.by, objectName(uuid)), yes: BUSY_WORDS.editAnyway, no: BUSY_WORDS.leaveIt } : null;
+	if (!w || editAnyway.has(w.peer + '\n' + uuid)) return null;
+	asked = { uuid, peer: w.peer };
+	return { who: w.m.by, text: BUSY_WORDS.editAsk(w.m.by, objectName(uuid)), yes: BUSY_WORDS.editAnyway, no: BUSY_WORDS.leaveIt };
 }
 
 /** every marker to show: [uuid, marker, owner peer ('' = ours, '~' = left)] */
@@ -263,9 +282,9 @@ export function markerFor(uuid) {
 /**
  * A person's Cancel (working) or Keep block-out (failed) on `uuid`. Ours end at once; a peer's goes from our view at
  * once and the owner is asked to end it (a courtesy: the marker never waits for the agent to agree).
- * @param {string} uuid
+ * @param {string} uuid @param {boolean} [cancel] the person pressed Cancel on a working marker (sticky, whatever the row is by now)
  */
-export function dismissBusy(uuid) {
+export function dismissBusy(uuid, cancel) {
 	const a = markerFor(uuid);
 	if (!a) return;
 	if (a.peer === '~') leftovers.delete(uuid);
@@ -275,7 +294,7 @@ export function dismissBusy(uuid) {
 		sendSoon();
 	} else {
 		// plan 90 A9: hidden here until that peer drops the row (its next whole set does not bring it back)
-		hushPeerMarker(table, a.peer, uuid);
+		hushPeerMarker(table, a.peer, uuid, cancel || undefined);
 		try {
 			sendToPeer(a.peer, { type: 'busy', cancel: uuid });
 		} catch {}
@@ -299,7 +318,7 @@ export function busyMenuRows(uuid) {
 	const a = markerFor(uuid);
 	if (!a) return [];
 	const m = a.m;
-	if (!m.failed) return [{ label: BUSY_WORDS.cancel(m.by), icon: 'circle-x', tooltip: BUSY_WORDS.building(m.by, objectName(uuid)), action: () => dismissBusy(uuid) }];
+	if (!m.failed) return [{ label: BUSY_WORDS.cancel(m.by), icon: 'circle-x', tooltip: BUSY_WORDS.building(m.by, objectName(uuid)), action: () => dismissBusy(uuid, true) }];
 	const taskId = m.taskId ?? '';
 	const canRetry = !!taskId && taskHooks?.stateOf(taskId) != null;
 	return [
@@ -407,7 +426,7 @@ function applyRowsNow(from) {
 /** a peer left for good: its working markers stay here as "failed: the agent left the session" @param {string} peerId */
 export function busyPeerGone(peerId) {
 	const had = table.remote.get(peerId);
-	forgetPeer(table, peerId);
+	forgetPeer(table, peerId, now());
 	const p = paced.get(peerId);
 	if (p?.timer) clearTimeout(p.timer);
 	paced.delete(peerId);

@@ -124,9 +124,9 @@ function hostError(error) {
  */
 /** 116: a call into a paused foreign slot (the code used too much time; the person may resume it) */
 export class SandboxPaused extends Error {
-	/** @param {string} name */
-	constructor(name) {
-		super(name + ' was ' + PAUSED_TEXT);
+	/** @param {string} name @param {string} [text] the whole message (a moderation hold) */
+	constructor(name, text) {
+		super(text || name + ' was ' + PAUSED_TEXT);
 		this.name = 'SandboxPaused';
 	}
 }
@@ -320,6 +320,9 @@ export class Guest {
 		const slot = this.slot;
 		if (!slot) return;
 		if (slot.paused) throw new SandboxPaused(slot.name);
+		// 116 moderation: nothing foreign starts while the scene's deny-list read runs; a removed kit's code stays paused
+		if (denyWait) throw new SandboxPaused(slot.name, WAIT_TEXT);
+		if (removed.has(slot.key)) throw new SandboxPaused(slot.name, REMOVED_TEXT);
 		if (slot.open !== 0 || slot.used <= FOREIGN_FRAME_HARD_MS) return;
 		// only inside a live frame: with no frame for 100 ms (a hidden tab, a slow device, no render loop) the
 		// 250 ms entry deadline and the overrun pause still hold, and a host's handlers keep running
@@ -379,6 +382,47 @@ export const OVERRUNS_TO_PAUSE = 3;
 export const OVERRUN_WINDOW_MS = 10000;
 export const ELSEWHERE = 'elsewhere';
 export const PAUSED_TEXT = 'paused: it used too much time';
+
+// 116 moderation (SR M9): the slot keys whose code the community library took down. Their code is paused until
+// the person chooses Keep running (editor); a play page never offers it (noKeepRunning).
+export const REMOVED = 'removed';
+export const REMOVED_TEXT = 'This kit was removed from the community library';
+const WAIT_TEXT = 'Waiting for the community library check';
+/** @type {Set<string>} */
+const removed = new Set();
+let canKeep = true;
+/** @type {Promise<void> | null} */
+let denyWait = null;
+/** pause these slot keys for good on this page (until Keep running) @param {Iterable<string>} keys */
+export function removeSlots(keys) {
+	for (const k of keys) removed.add(String(k));
+}
+/** the person chose Keep running: false on a play page (nothing is lifted there) */
+export function keepRemoved() {
+	if (!canKeep) return false;
+	removed.clear();
+	return true;
+}
+/** a play page: removed code never runs again on it */
+export function noKeepRunning() {
+	canKeep = false;
+}
+export const keepAllowed = () => canKeep;
+export const removedSlots = () => [...removed];
+/** Foreign code waits (as it does while the engine loads) until `p` settles, at most `ms`. @param {Promise<any>} p */
+export function holdForeign(p, ms = 4000) {
+	/** @type {Promise<void>} */
+	const w = Promise.race([p, new Promise((r) => setTimeout(r, ms))]).then(
+		() => {},
+		() => {}
+	);
+	denyWait = w;
+	void w.then(() => {
+		if (denyWait === w) denyWait = null;
+	});
+	return w;
+}
+export const foreignHeld = () => denyWait;
 
 /** @typedef {{key: string, rt: any, name: string, used: number, open: number, started: number, overruns: number[], paused: boolean, frameAt?: number}} ForeignSlot */
 /** @type {Map<string, ForeignSlot>} */

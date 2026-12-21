@@ -1,2 +1,0 @@
-- **Cleaner wording**: app messages, Settings search rows and the AI tool descriptions no longer use em dashes (a colon, comma or brackets instead). No behaviour changed.
-- **Dependency**: the `semver` copy pulled in by the image tools moves to 7.8.6 (a fix for slow parsing of crafted version ranges).

@@ -1,1 +1,0 @@
-- **Bigger meshes edit in VR**: measured on a Quest 3, the face edit limit is now 5000 triangles (was 2500) and the vertex edit limit 1600 vertices (was 800), so denser models open in Edit Mesh in the headset and on desktop. A device that still holds the old default moves to the new one; a limit you picked yourself in Settings > VR stays.

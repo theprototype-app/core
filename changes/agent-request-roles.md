@@ -1,1 +1,0 @@
-- **Agents and roles**: an agent keeps the role of the person who asked while it works on their request, also when it hands part of the work to another agent.

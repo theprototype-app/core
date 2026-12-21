@@ -1,1 +1,0 @@
-- Shared settings stay in step when a peer's clock runs far ahead.

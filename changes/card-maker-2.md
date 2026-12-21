@@ -1,2 +1,0 @@
-- **Randomise leaves held objects alone**: Inspector > Tidy > **Randomise** no longer moves an object someone else in the session is holding (dragging or editing it, or a part inside it); the message says how many stayed put.
-- **AI**: `update_objects` now says which fields it did not use. A field it does not know (a typo such as `Visible`, or a field from another tool) is named in the answer's `ignored`, with the close spelling when there is one; the known fields in the same row still apply. A row with only unknown fields changes nothing and says so.

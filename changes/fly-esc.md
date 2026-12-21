@@ -1,1 +1,0 @@
-- **Fly mode: Esc goes back, Enter keeps**: in fly mode (Shift+F), Esc now cancels the flight and puts the camera back exactly where it was when fly mode started. Enter, Shift+F or a click keep the new view. Switching tab or window while flying keeps the view too. The fly chip says which is which.

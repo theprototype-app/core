@@ -1,2 +1,0 @@
-- **Spread out and Pull in (an exploded view)**: select a group, or two or more objects, and Inspector > Tidy > **Spread out** moves the parts apart from their common centre so you can see how a model fits together; **Pull in** brings them back by the same amount. **Spread by** sets how far (1.5 = each part one and a half times as far out). It only moves the parts, as one undo step that everyone in the session sees.
-- **AI**: `update_objects {uuid: <group>, spread: 2}` spreads a group's parts (0.5 pulls them in, 0.1 to 10); the answer says how many parts moved.

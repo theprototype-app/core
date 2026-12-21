@@ -1,3 +1,0 @@
-- "My files in a scene: Only ones I added or shared" remembers your answers after a reload, and a saved or exported scene file holds only the files you let leave. You are told which files were left out.
-- A scene file opened from disk no longer counts a Library scene with the same name as its own file.
-- The assistant asks before it loads the Navigation module for an enemy ("Let APP load the Navigation module?").

@@ -1,1 +1,0 @@
-- **Open project keeps your Explorer if the open fails**: the old library is removed only after the project file's contents are in. A file that cannot be restored (for example when storage is full) leaves the Explorer exactly as it was and says so, where before it was emptied first.

@@ -1,1 +1,0 @@
-- **Restore after a reload keeps the session's newer settings**: a host that reloads and presses Restore while others are still connected no longer rolls the room's sky, look, physics or sound patch back to its older draft. Each of those comes back only when the draft's copy is newer than the session's. Alone, Restore puts everything back as before.

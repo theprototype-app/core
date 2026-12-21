@@ -1,2 +1,0 @@
-- Clean-up with no change in the app: every message for one peer now leaves through one send function, with a check that keeps it that way. The wire panel's outbound counts now include replies and handshake lines.
-- Clean-up with no change in the app: what a peer states and asks when a link opens (join, heal, the objects reply) is built from one ordered list, and a new suite pins that order.

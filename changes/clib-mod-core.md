@@ -1,1 +1,0 @@
-- Community library: a scene that holds code the community library has taken down is checked when it opens, when you join a session and on play pages. That code is paused with the note "This kit was removed from the community library". In the editor you can choose Keep running; on play pages it does not start.

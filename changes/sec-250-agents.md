@@ -1,2 +1,0 @@
-- **Busy markers keep a person's answer**: a Cancel or an Edit anyway on another page's busy marker now holds when that marker leaves and comes straight back, and the one hour limit of a marker counts across such a return. A marker that was gone for ten minutes is a new one.
-- **Only a handed-over task marks its object**: an agent marks an object busy for a task only when the task was handed over by a person's AI app; an ordinary message to the agent marks nothing.

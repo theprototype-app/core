@@ -1,1 +1,0 @@
-- **Connected AI**: when no row of an update applies (a bone of a rigged character, a locked object), the error answer now also carries each row's fields (the character, the joint to pose, denied), not only the words.

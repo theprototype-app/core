@@ -427,6 +427,7 @@ h.run(async () => {
 
 	console.log('\n=== 10. one level for every AI (the default): Permissions first, the Assistant included ===');
 	await openSettings('ai');
+	await page.waitForSelector('dialog.settings-dialog #ai-permissions', { timeout: 15000 }); // the AI page mounts lazily
 	const order = await page.evaluate(() => {
 		const p = document.getElementById('ai-permissions');
 		const j = document.getElementById('ai-jump');

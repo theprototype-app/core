@@ -29,6 +29,7 @@ import {
 } from '../stores/flowStore';
 import { codeWorkspaceClose, showToast, focusFlowNode } from '../stores/appStore';
 import { setNodeData, serializeNode, serializeEdge } from './nodesHandler';
+import { markMadeHere } from './sandbox/madeHere.js';
 import { recordFlowNodesEntry } from './flowGraphs';
 import { safeStorage } from './safeStorage';
 import { serializeTpenv, parseTpenv, lookFromState, stateFromLook, sceneTpenvName } from './tpenvCore.js'; // tpenv-v1
@@ -668,7 +669,10 @@ async function saveNow(id, opts) {
 		return { ok: false, error };
 	}
 
+	// 116: the person saved this text in an editor on this device, so it counts as made here (a
+	// foreign text saved unchanged stays foreign: markMadeHere compares with the text it replaces)
 	if (tab.kind === 'file') {
+		markMadeHere(code, { prev: tab.saved });
 		const out = await saveScriptFile({ hash: tab.hash ?? '', name: tab.name ?? tab.title, itemId: tab.itemId }, code);
 		patchTab(id, (t) => ({ ...t, hash: out.hash, itemId: out.itemId, saved: code, error: null, stale: false, external: undefined }));
 		markNodes(ids, null);
@@ -684,6 +688,7 @@ async function saveNow(id, opts) {
 	}
 	const ref = assetSrcOf(target.node);
 	if (ref) {
+		markMadeHere(code, { prev: tab.saved });
 		const out = await saveScriptFile({ hash: ref.hash, name: ref.name }, code);
 		patchTab(id, (t) => ({ ...t, saved: code, error: null, stale: false, external: undefined }));
 		markNodes(ids, null);
@@ -692,6 +697,7 @@ async function saveNow(id, opts) {
 	}
 	const before = String(target.node.data?.code ?? '');
 	if (before !== code) {
+		markMadeHere(code, { prev: before });
 		setNodeData(target.node.id, { code }, target.graphId);
 		recordFlowNodesEntry({ op: 'data', graphId: target.graphId, items: [{ id: target.node.id, before: { code: before }, after: { code } }] });
 	}

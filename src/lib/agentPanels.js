@@ -430,5 +430,5 @@ userdata.subscribe(() => queueMicrotask(retryWaiting));
 export { default as AgentPanelsView } from '../components/menu/AgentPanels.svelte';
 export { mountAgentPanelsVR, pressAgentPanelVR, setAgentPanelHead, agentPanelVRFrame, agentPanelsVRDebug } from './agentPanelsVR.js';
 export { panelHost, setPanelIdentity, receivePanelMessage, panelsPeerOpened } from './agent/panelHost.js';
-export { controlsOf } from './agentPanelCore.js';
+export { controlsOf, serializeTppanel } from './agentPanelCore.js'; // 116: the install path adds a kit's panels through the panel import
 export { scenePanelsDebug, aiScenePanel, scenePanelEvent } from './scenePanelRun.js'; // 67: the e2e face of the scene panel runner

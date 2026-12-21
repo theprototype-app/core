@@ -630,6 +630,17 @@
 		border-radius: 6px;
 		color: var(--tbx-text);
 	}
+	/* a11y-250b: on touch every header (and row) icon button is a full finger press (44 px); a header with
+	   more buttons than its width holds wraps them onto a second line rather than shrinking them */
+	@media (pointer: coarse) {
+		.toolbox :global(.tbx-hbtn) {
+			width: 44px;
+			height: 44px;
+		}
+		.toolbox-header {
+			flex-wrap: wrap;
+		}
+	}
 	.toolbox :global(.tbx-hbtn:hover) {
 		background: var(--tbx-hover);
 	}

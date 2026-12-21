@@ -96,6 +96,7 @@ import { LEVELS_TOOL_NAMES, LEVELS_AI_TOOLS, LEVELS_PROMPT, levelsTool } from '.
 import { MENUS_TOOL_NAMES, MENUS_AI_TOOLS, MENUS_PROMPT, menusTool } from './menusTools.js'; // 92: title / pause / saves
 import { NPC_TOOL_NAMES, NPC_AI_TOOLS, NPC_PROMPT, npcTool } from './npcTools.js'; // 61-nav G10
 import { DIALOGUE_TOOL_NAMES, DIALOGUE_AI_TOOLS, DIALOGUE_PROMPT, dialogueTool } from './dialogueTools.js'; // 92-dialogue GC6
+import { communityTool } from '../community/libraryAi.js'; // plan 116
 import { WORLD_TOOL_NAMES, WORLD_AI_TOOLS, WORLD_PROMPT, worldTool, resolvePatterns } from './worldTools.js';
 import { RUNTIME_TOOL_NAMES, RUNTIME_AI_TOOLS, RUNTIME_PROMPT, runtimeTool } from './runtimeTools.js';
 import { sayTool, sayCall } from '../agent/toolFamilies.js'; // result-hints-profile
@@ -2124,6 +2125,8 @@ async function dispatchCases(name, args, opts, rawName, physics) {
 			return createFlowNodesTool({ graph: args?.graph, text: args?.text }, { physics });
 
 		case 'describe_node_types':
+			// plan 116: kits by other people (their own question, capped fields; community/libraryAi.js)
+			if (args?.source === 'community') return communityTool(name, args, opts);
 			return await describeNodeTypesTool(args, { physics });
 
 		case 'update_flow_nodes':
@@ -2231,6 +2234,10 @@ async function dispatchCases(name, args, opts, rawName, physics) {
 
 		case 'search_assets':
 		case 'place_asset':
+			// plan 116: source "community" = kits by other people: search and read after their own question, place = a
+			// proposal the person's install card answers (community/libraryAi.js)
+			if (args?.source === 'community' || (name === 'place_asset' && typeof args?.asset === 'string' && args.asset.startsWith('community:'))) return communityTool(name, args, opts);
+		// falls through
 		case 'prefab':
 		case 'create_particles':
 		case 'scatter':
@@ -2279,6 +2286,7 @@ async function dispatchCases(name, args, opts, rawName, physics) {
 		case 'transform_uv': // 108 V1
 		case 'set_look_preset': // 98 P5 pro presets
 		case 'bake_light': // 98 P1: set_look {action: 'bake'}
+		case 'paint_by_rule': // card ai-paint-rule: set_look {action: 'paint'}
 		case 'set_quality': // diorama2 item 7 (owner add-on): this device's quality, asked on its own screen
 			// 85 L1-L5: materials, shaders, the look stack, UVs (lookTools.js); 107: opts names who asks (set_quality's card)
 			return await lookTool(name, args, opts);

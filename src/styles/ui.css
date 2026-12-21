@@ -96,6 +96,8 @@ input.tp-check:disabled {
 	/* transient popups portalled to <body> — dropdowns, context menus, tooltips, drag ghosts. Above
 	   modals because a modal opens them; they close on the next outside press. */
 	--z-portal: 1180;
+	/* the community install card: a consent card no HUD, modal or popup may cover (check:zindex holds the order) */
+	--z-consent: 1190;
 	/* action toasts (connection approvals) are never missed, whatever is open; + the GPU-lost
 	   overlays at calc(var(--z-toast) + n) */
 	--z-toast: 1200;

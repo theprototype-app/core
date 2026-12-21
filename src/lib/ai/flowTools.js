@@ -1,4 +1,5 @@
 import { get } from 'svelte/store';
+import { markMadeHere } from '../sandbox/madeHere.js';
 import { refProblem } from './objectRefScene.js';
 import { graphOf, graphExists, SCENE_GRAPH, findNodeAnyGraph, flowGraphs } from '../../stores/flowStore';
 import { objectsGroup, lockedObjects } from '../../stores/sceneStore.js';
@@ -469,7 +470,10 @@ function buildNodeData(type, spec, raw, errors) {
 			continue;
 		}
 		if (key === 'code' && type === 'script') {
-			if (typeof value === 'string' && value) data.code = value;
+			if (typeof value === 'string' && value) {
+				data.code = value;
+				markMadeHere(value); // 116: the person's own connected AI wrote it on this device
+			}
 			const problem = codeModuleProblem(value);
 			if (problem) errors.push('script code: ' + problem + ' (the node will not run until its code is fixed)');
 			continue;
@@ -1015,6 +1019,8 @@ function updateFlowNodes(args, convertNode, graphLayout) {
 			errors.push('no valid data keys for node "' + u?.id + '"');
 			continue;
 		}
+		// 116: code the person's AI wrote here counts as made here; the same foreign text sent back stays foreign
+		if (typeof patch.code === 'string') markMadeHere(patch.code, { prev: before.code });
 		// ALWAYS pass the graph — setNodeData defaults to the active editor graph
 		setNodeData(node.id, patch, graphId);
 		items.push({ id: node.id, before, after: patch });

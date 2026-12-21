@@ -109,3 +109,25 @@ export function registerAssistantState(s) {
 }
 /** the registered Assistant state, or null on a page without the Assistant @returns {AssistantState | null} */
 export const assistantStateOf = () => assistantState;
+
+/** Plan 116 (kept out of appStore: the play page never loads it): the open library question ("Let <app> search the community library?"), or null. community/libraryAi.js
+ * writes it and nothing else may; LibraryQuestion renders it. `press(yes, event)` is the ONLY way it is answered: it
+ * takes the button's own event and drops one that is not a real press, and any press before the buttons armed.
+ * @type {import('svelte/store').Writable<null | {id: string, title: string, body: string, session: string, notNow: string, armMs: number, press: (yes: boolean, event: Event) => void}>} */
+export const libraryQuestion = writable(null);
+
+/** Plan 116: the apps that may search the community library on this page, as the Settings rows show them
+ * (libraryAi.js writes the list with its words; empty until an app was allowed)
+ * @type {import('svelte/store').Writable<{key: string, app: string, label: string, desc: string}[]>} */
+export const libraryGrantRows = writable([]);
+
+/** @type {null | ((key?: string) => void)} */
+let libraryRevoker = null;
+/** libraryAi.js hands in its Revoke, once: a later call changes nothing @param {(key?: string) => void} fn */
+export function setLibraryRevoker(fn) {
+	if (!libraryRevoker && typeof fn === 'function') libraryRevoker = fn;
+}
+/** the person's Revoke (one row, or every row with no key): that app asks again @param {string} [key] */
+export function revokeLibraryGrant(key) {
+	libraryRevoker?.(key);
+}

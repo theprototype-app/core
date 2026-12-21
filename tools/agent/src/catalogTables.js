@@ -108,6 +108,10 @@ export const TOOL_ANNOTATIONS = freeze({
 		"destructive": true,
 		"openWorld": true
 	},
+	"paint_by_rule": {
+		"title": "Paint an object by a rule",
+		"destructive": true
+	},
 	"list_materials": {
 		"title": "Read materials",
 		"read": true
@@ -718,6 +722,7 @@ export const ACTION_BRIEF = freeze({
 	"uv_islands": "An object's UV islands and their overlaps.",
 	"transform_uv": "Move, turn, scale or flip the UVs of faces or islands (UV-view numbers).",
 	"set_material": "Colour, roughness, metalness, emissive, opacity and texture maps on many objects; faces = only some faces (the front); from = copy another object's whole material onto them. maps = a library image hash or an https URL; cc0 = a free material by name or words (\"brown planks\"); preset = Wood, Metal, Glass ….",
+	"paint_by_rule": "Paint a whole object by a rule on its paint layer: edges (worn paint, rust), cavity (dirt in inner corners), top (snow or dust on up-facing faces). One undo step.",
 	"list_materials": "What objects wear: the material slots of each object.",
 	"get_material": "One object's material in full, every slot.",
 	"create_shader": "A node shader on objects, written as text like a flow graph.",

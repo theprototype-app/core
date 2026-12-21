@@ -15,9 +15,11 @@
 // dispatch) — the host answers with its state only when the re-entry changed it, so a handler
 // holding a nested state object across an ordinary kit call keeps writing into the live one.
 
-import { loadSandbox, Guest, fromGuestJson, ownFunction, ownValue } from './engine.js';
+import { loadSandbox, Guest, fromGuestJson, ownFunction, ownValue, foreignSlot, kitOfSlot, inKitScope } from './engine.js';
+import { verdictFor, capOf, refusalText, CAPS, MESSAGES_PER_SECOND } from './capabilities.js';
+import { originOf, foreignKeyOf } from './madeHere.js';
 import { wrapSource } from '../behaviours/source.js';
-import { behaviour as markBehaviour, behaviourContexts } from '../behaviours/define.js';
+import { behaviour as markBehaviour, behaviourContexts, methodsOf } from '../behaviours/define.js';
 
 /** context members that only READ (no state sync around them) */
 const PURE = new Set(['rand', 'randInt', 'pick', 'now', 'log', 'isAuthority', 'me', 'players', 'find', 'findAll', 'cancel']);
@@ -40,6 +42,12 @@ const json = (v) => (v === undefined ? null : JSON.parse(JSON.stringify(v)));
  * The host half of one behaviour's guest. `hostCtx` is the core.js context of the instance, learnt
  * from the `this` of the first stub call (core.js always calls handlers with it).
  */
+/** kit pieces that act on the whole scene (its entities, its one round and race): not for a kit's code yet
+ * @type {Set<string>} */
+const SCENE_WIDE_PIECES = new Set(['kit.round', 'kit.race']);
+/** @param {string} key */
+const kitWide = (key) => key.startsWith('kit.') && ((verdictFor(key, true) === 'cap' && capOf(key) === CAPS.group) || SCENE_WIDE_PIECES.has(key));
+
 class BehaviourGuest extends Guest {
 	/** @param {any} rt */
 	constructor(rt) {
@@ -61,6 +69,8 @@ class BehaviourGuest extends Guest {
 		self = this;
 		/** @type {any} */ this.hostCtx = null;
 		/** @type {any} */ this.boundKit = null;
+		/** 116: the definition's own method names (set after the file is described) @type {Set<string> | null} */
+		this.methodNames = null;
 	}
 
 	/** @param {any} guestState */
@@ -80,20 +90,52 @@ class BehaviourGuest extends Guest {
 		return now !== sent ? { v, s: json(state) } : { v };
 	}
 
+	/** 116: code not made here: every member and piece goes through its row (no row = refused)
+	 * @param {string} key */
+	gate(key) {
+		if (!this.slot) return;
+		const verdict = verdictFor(key, true);
+		if (verdict === 'refuse') throw new Error(refusalText(key.replace(/^behaviour\.ctx\./, 'this.')));
+		const c = verdict === 'cap' ? capOf(key) : '';
+		// 116: a kit's code reaches its own group only; a kit piece that acts on entities scene-wide cannot be
+		// narrowed to that group yet, so a kit's code may not use it (code that came with the scene may)
+		if (kitOfSlot(this.slot.key) && kitWide(key)) throw new Error(refusalText(key));
+		if (c === CAPS.messages) {
+			const now = performance.now();
+			this.sends = (this.sends ?? []).filter((/** @type {number} */ t) => now - t < 1000);
+			if (this.sends.length >= MESSAGES_PER_SECOND) throw new Error('too many messages: at most ' + MESSAGES_PER_SECOND + ' a second for code that was not made on this device');
+			this.sends.push(now);
+		}
+	}
+
 	/** @param {string} name @param {any[]} args @param {any} guestState */
 	ctxCall(name, args, guestState) {
 		const ctx = this.hostCtx;
+		// the behaviour's own methods (its definition's names) are its own code; every host member goes through its row
+		if (!this.methodNames?.has(name)) this.gate('behaviour.ctx.' + String(name));
 		if (!ctx) throw new Error('this.' + name + ' is available inside handlers and methods');
 		// the guest names the member: an OWN function of the context only (never an inherited one, never a getter)
 		const fn = DATA.has(name) ? null : ownFunction(ctx, name);
 		if (!fn) throw new TypeError('this.' + String(name) + ' is not a function');
 		const list = Array.isArray(args) ? args : [];
-		if (PURE.has(name)) return { v: fn.apply(ctx, list) };
+		if (PURE.has(name)) {
+			const v = fn.apply(ctx, list);
+			// 116: a kit's code finds only objects inside its own placed group
+			const item = this.slot ? kitOfSlot(this.slot.key) : null;
+			if (item && name === 'findAll') return { v: Array.isArray(v) ? v.filter((/** @type {any} */ o) => inKitScope(item, o)) : [] };
+			if (item && name === 'find') {
+				// the first match INSIDE the group, not the first match in the scene
+				const all = typeof ctx.findAll === 'function' ? ctx.findAll(...list) : [v];
+				return { v: (Array.isArray(all) ? all : []).find((/** @type {any} */ o) => inKitScope(item, o)) ?? null };
+			}
+			return { v };
+		}
 		return this.synced(guestState, () => fn.apply(ctx, list));
 	}
 
 	/** @param {string} piece @param {string} name @param {any[]} args @param {any} guestState */
 	kitCall(piece, name, args, guestState) {
+		this.gate('kit.' + String(piece));
 		const face = this.boundKit ?? this.hostCtx?.kit;
 		if (!face) throw new Error('kit is available inside handlers and methods (not at the top of the file)');
 		// the guest names both: an OWN piece of the face, then an OWN function of that piece
@@ -111,6 +153,9 @@ class BehaviourGuest extends Guest {
 		/** @type {Record<string, any>} */
 		const shape = Object.create(null);
 		for (const [piece, api] of Object.entries(face)) {
+			// 116: a piece foreign code may not use is not even named to it
+			if (this.slot && verdictFor('kit.' + piece, true) === 'refuse') continue;
+			if (this.slot && kitOfSlot(this.slot.key) && kitWide('kit.' + piece)) continue;
 			if (!api || typeof api !== 'object') {
 				shape[piece] = { __value: json(api) };
 				continue;
@@ -161,8 +206,16 @@ class BehaviourGuest extends Guest {
  * @returns {Promise<{def: any, scope: {token: string, scope: any, bind: (kit: any) => void, dispose: () => void}}>}
  */
 export async function compileBehaviourInGuest(source) {
-	const rt = await loadSandbox();
-	const guest = new BehaviourGuest(rt);
+	const main = await loadSandbox();
+	// 116: a behaviour that was not made on this device lives in a foreign runtime, with the community verdicts
+	const foreign = originOf(source) !== 'here';
+	const fk = foreign ? foreignKeyOf(source) : null;
+	const slot = fk ? foreignSlot(fk.key, fk.name || undefined) : null;
+	// fail closed: foreign code never falls back to the main runtime and its open verdicts
+	if (foreign && !slot) throw new Error('Code that was not made on this device cannot start: the sandbox is not ready');
+	const guest = new BehaviourGuest(slot ? slot.rt : main);
+	if (slot) guest.slot = slot;
+	guest.source = source; // 116 moderation: removed code stops here too (Guest.slotGate)
 	const token = 'g' + ++seq;
 	const scope = {
 		token,
@@ -185,7 +238,9 @@ export async function compileBehaviourInGuest(source) {
 		const def = described?.def;
 		if (!def || typeof def !== 'object') throw new Error('the file must `export default behaviour({...})`');
 		// define.js's own check + mark, on the host copy (the guest's `behaviour()` only marks)
-		return { def: markBehaviour(def), scope };
+		const marked = markBehaviour(def);
+		guest.methodNames = new Set(methodsOf(marked));
+		return { def: marked, scope };
 	} catch (error) {
 		guest.dispose();
 		throw error;

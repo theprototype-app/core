@@ -1,11 +1,12 @@
 import { describe, it, expect, beforeAll } from 'vitest';
-import { loadSandbox, newGuest, ownFunction, ownValue } from '../../src/lib/sandbox/engine.js';
+import { loadSandbox, newGuest, ownFunction, ownValue, foreignPlay } from '../../src/lib/sandbox/engine.js';
 import { compileInGuest, runValueInGuest, scriptGuestForTest } from '../../src/lib/sandbox/scripts.js';
 import { runPanelScriptInGuest } from '../../src/lib/sandbox/panels.js';
 import { renderCustomInGuest } from '../../src/lib/sandbox/hud.js';
 import { createBehaviourSim } from './sim/behaviourSim.js';
 import { resolveEvent } from '../../src/lib/behaviours/events.js';
 import { problems } from '../../src/lib/behaviours/define.js';
+import { markMadeHere } from '../../src/lib/sandbox/madeHere.js';
 
 // Scene code names the host members it calls (an op, a kit piece and call, a context member, an api
 // call). Every such name is answered from the table the app built and from nothing else: a name that
@@ -167,6 +168,7 @@ export default behaviour({
 	/** @type {any} */
 	let peer = null;
 	beforeAll(async () => {
+		markMadeHere(SOURCE); // the own-name rule is what is read here, not the made-elsewhere gate (116)
 		const sim = createBehaviourSim({ peers: ['a'] });
 		await sim.load('p', SOURCE);
 		sim.advance(2500);
@@ -254,15 +256,28 @@ describe('behaviour definitions: event and handler names', () => {
 });
 
 describe('custom HUD elements: one sealed context', () => {
+	it('made elsewhere (a kit\'s own slot, in Play): the slot\'s context is sealed too', () => {
+		foreignPlay(true);
+		try {
+			const honest = `container.textContent = 'Kit: ' + [1, 2].join('/') + ' ' + typeof planted2;`;
+			const bad = `for (const f of [() => { Array.prototype.join = () => 'spoofed'; }, () => { globalThis.planted2 = 1; }]) { try { f(); } catch (e) {} }
+			container.textContent = 'tried';`;
+			const before = renderCustomInGuest(honest, {}, {});
+			expect(JSON.stringify(before)).toContain('Kit: 1/2 undefined');
+			renderCustomInGuest(bad, {}, {});
+			expect(renderCustomInGuest(honest, {}, {})).toEqual(before);
+		} finally {
+			foreignPlay(false);
+		}
+	});
 	it('an element that replaces a built-in or adds a global changes nothing for the next element', () => {
 		const honest = `container.textContent = 'Score: ' + [10, 20].join('/') + ' ' + typeof planted;`;
+		const bad = `for (const f of [() => { Array.prototype.join = () => 'spoofed'; }, () => { globalThis.planted = 1; }, () => { String.prototype.concat = () => 'x'; }]) { try { f(); } catch (e) {} }
+			container.textContent = 'tried';`;
+		markMadeHere(honest); // made here: the shared context (made-elsewhere code renders in its own slot, 116)
+		markMadeHere(bad);
 		const before = renderCustomInGuest(honest, {}, {});
-		const attack = renderCustomInGuest(
-			`for (const f of [() => { Array.prototype.join = () => 'spoofed'; }, () => { globalThis.planted = 1; }, () => { String.prototype.concat = () => 'x'; }]) { try { f(); } catch (e) {} }
-			container.textContent = 'tried';`,
-			{},
-			{}
-		);
+		const attack = renderCustomInGuest(bad, {}, {});
 		expect(attack?.error).toBe(undefined);
 		expect(renderCustomInGuest(honest, {}, {})).toEqual(before);
 		expect(JSON.stringify(before)).toContain('Score: 10/20 undefined');

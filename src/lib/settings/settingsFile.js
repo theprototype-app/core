@@ -195,6 +195,8 @@ export const SECTIONS = [
 /** key → why it is NEVER in a file and never written from one (checked on build AND on apply) */
 export const NEVER_EXPORT = {
 	'tp:embedPagesAllowedHere': 'the pages this device allowed to embed the app (a trust answer, 1.96 embed)',
+	codeMadeHere: 'the code this device wrote (a trust answer, 116): a file must never mark code as made here',
+	codeKits: 'the kits this device added and their code hashes (a trust answer, 116): a file must never give code a kit slot',
 	scenePanelsMine: 'the scene panels this device made or allowed to run (a trust answer, 67): a file must never mark a panel trusted',
 	'tp:rejoin': 'rejoin ticket for a session (sign-in/session)',
 	'tp:hostrejoin': 'host rejoin ticket (session)',
@@ -299,6 +301,7 @@ export const EXCLUDED = {
 	'budget:thisAuto': 'measured on this device',
 	restoreArmed: 'autosave bookkeeping',
 	autosaveChangedAt: 'autosave bookkeeping (when the last change was made)',
+	autosaveEarlierSeen: 'autosave bookkeeping (which earlier restore copy was already offered)',
 	'settings:section': 'last opened Settings page',
 	'onboard.funnel': 'analytics state',
 	'onboard.choice': 'onboarding state',

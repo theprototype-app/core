@@ -3,6 +3,7 @@
 // needs: sockets by wire id, params, and a body the sandbox guest compiles under today's shapes.
 // verifyEmbed's rules are applied here, before anything runs: anything but ok = `ok: false` with
 // the reason the card shows. Text from a save is only ever run in the guest.
+import { deriveOrigin } from '../../sandbox/madeHere.js';
 import { parseNodeModule } from './nodeModule.js';
 import { verifyEntry, instanceShape, isInstance, EMBED_REASON } from './nodeLibrary.js';
 import { getNodeLibrary, nodeLibraryVersion } from './libraryState.js';
@@ -56,10 +57,18 @@ function moduleOf(code) {
 	else {
 		const bad = [...p.inputs, ...p.outputs].find((s) => !IDENT.test(s.id) || TAKEN.has(s.id) || !IDENT.test(s.name));
 		m = bad ? { error: `socket \`${bad.name}\` needs a plain name and id` } : { parsed: p, body: bodyOf(code, p) };
+		// 116: the runnable body is trusted exactly as far as the module text it was cut from
+		if ('body' in m) deriveOrigin(m.body, code);
 	}
 	if (modules.size > 200) modules.clear();
 	modules.set(code, m);
 	return m;
+}
+
+/** 116 moderation: the runnable body cut from a module text ('' when it does not parse) @param {string} code */
+export function codeNodeBody(code) {
+	const m = moduleOf(String(code ?? ''));
+	return 'body' in m ? m.body : '';
 }
 
 /** @type {WeakMap<object, { rev: number, node: CodeNode }>} */

@@ -5,6 +5,9 @@
 // NODE-01 part D: what an effect node DOES lives here too (`tick`, applyAnimation's per-object case).
 // A LEAF: nothing here imports the runtime. Adding a node = one entry in this file.
 import { BEHAVIOUR_STARTER } from '../../behaviours/starter.js';
+import { registerAppCode } from '../../sandbox/madeHere.js';
+
+registerAppCode(BEHAVIOUR_STARTER);
 import { evalPulseWindow } from '../evalShared.js'; // gaps-logic-nodes: On Enter Area's pulse window
 import { CORE_NODE_VERSIONS } from '../nodeVersions.js'; // 2.0: per-node versions (the steps live there, a leaf)
 

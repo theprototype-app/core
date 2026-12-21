@@ -545,6 +545,46 @@ export function setMyNodesProvider(provider) {
 }
 
 /**
+ * 116: THE COMMUNITY LIBRARY (kits: a node, a system, a scene), as a provider the cloud plugin installs
+ * (cloudApi.setLibraryProvider). NULL is the OSS state: core alone has no library, so no kind chips, no palette
+ * group and no listing view show. Core never learns where the rows live, and it trusts nothing a row says: every
+ * field is shown as text, picture addresses must be https, and kit bytes are checked against the version's digest
+ * by the install path before anything is written (OPEN-CORE.md has the row shapes).
+ *
+ * Shape:
+ *   { search({q, kind, sort, page}) -> Promise<{ items: row[], more?: boolean }>   // kind: 'node' | 'system' | 'scene'
+ *     get(itemId) -> Promise<listing | null>
+ *     versions(itemId) -> Promise<version[]>                  // newest first
+ *     fetchBundle(versionId) -> Promise<Uint8Array>           // the .tpkit bytes; only the install path calls it
+ *     publish?(draft), report?(itemId, reason, text), mine?(), canPublish?(),
+ *     denylist?() -> Promise<{digests: string[], pieces: string[]}> }   // read at scene open, join and on play pages
+ * @type {import('svelte/store').Writable<any>} */
+export const libraryProvider = writable(null);
+
+/** Plugin seam for the above. Anything without `search`, `get`, `versions` and `fetchBundle` reads as null: a
+ * half-built provider must not put an empty library in the app. @param {any} provider */
+export function setLibraryProvider(provider) {
+	const ok = provider && typeof provider === 'object' && ['search', 'get', 'versions', 'fetchBundle'].every((k) => typeof provider[k] === 'function');
+	libraryProvider.set(ok ? provider : null);
+}
+
+/**
+ * Plan 116: the install path's own entry for a proposal (communityInstall.js registers it when it loads). It takes
+ * ids only, shows the person's install card and resolves with what THEY pressed. NULL = this build has no install
+ * path, and a proposal is refused. `refused` is a CODE (mismatch, removed, newer, modules, full), never words: no text
+ * of a kit comes back through this seam.
+ * @typedef {(p: {item: string, version: string, by: string}) => Promise<'added' | 'declined' | 'busy' | {refused: string}>} KitProposer */
+/** @type {KitProposer | null} */
+let kitProposer = null;
+/** @param {KitProposer | null} fn */
+export function setKitProposer(fn) {
+	kitProposer = typeof fn === 'function' ? fn : null;
+}
+export function getKitProposer() {
+	return kitProposer;
+}
+
+/**
  * R22-R1: the owner stamp for a row WE publish. Three tiers, best first, and the
  * `account` key is present ONLY when a plugin vouched for one — its absence is what
  * makes the Explorer's checkmark mean something.

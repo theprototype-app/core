@@ -41,7 +41,8 @@ import { bottomDockActive, dockMinimized } from './bottomDock';
 import { showChoice } from './confirmDialog';
 import { sessionHost } from './connectionState';
 import { isViewer } from './objectPermissions';
-import { idbGet, idbPut } from './idb';
+import { idbGet, idbUpdate } from './idb';
+import { log } from './diagnostics';
 import { safeStorage } from './safeStorage';
 import { shareScope } from './shareScope';
 
@@ -489,13 +490,51 @@ export async function loadProjectManifest() {
 			// so this is a no-op reconcile — but a peer's rows we had adopted need re-adopting
 			notifySharedIndex();
 		}
-	} catch {}
+	} catch (error) {
+		// dataloss-index: not loaded, so the next call retries; a write meanwhile MERGES with
+		// what is stored (persist below), so it cannot replace the project with an empty one
+		loaded = false;
+		log('warn', 'project', 'project load failed', String(error));
+	}
 }
 
-async function persist() {
+/** writes run one at a time @type {Promise<boolean>} */
+let persistQueue = Promise.resolve(true);
+
+/**
+ * dataloss-index: the stored document is shared by every tab of the origin, so a write
+ * MERGES with it (the peer merge, `mergeManifests`) inside the one transaction that puts
+ * the result: another tab's newer scene versions survive this tab's write, and a read
+ * that fails writes nothing. Resolves to whether the write landed.
+ * @returns {Promise<boolean>}
+ */
+function persist() {
+	const run = persistQueue.then(persistNow, persistNow);
+	persistQueue = run;
+	return run;
+}
+
+async function persistNow() {
+	if (!manifestInUse()) return true;
+	/** @type {any} */
+	let mine = null;
+	/** @type {any} */
+	let merged = null;
 	try {
-		if (manifestInUse()) await idbPut(IDB_KEY, get(projectManifest));
-	} catch {}
+		await idbUpdate(IDB_KEY, (stored) => {
+			mine = get(projectManifest);
+			if (stored === undefined || stored === null) return mine;
+			if (typeof stored !== 'object') throw new Error('stored project unreadable');
+			merged = mergeManifests(mine, stored).doc;
+			return sameContent(merged, mine) ? mine : merged;
+		});
+		// the merged document goes to DISK only: this tab's store keeps its own, as before. A scene
+		// another tab keeps private (a per-tab mark) must not reach this tab's room; a reload reads it
+		return true;
+	} catch (error) {
+		log('warn', 'project', 'project write failed', String(error));
+		return false;
+	}
 }
 
 // ---- the write path ------------------------------------------------------------------

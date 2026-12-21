@@ -34,6 +34,8 @@
 // honest: in Safari private mode, a sandboxed frame or a full quota the write falls back to
 // memory for the session instead of throwing.
 
+import { runningForeign } from './sandbox/engine.js';
+import { STORAGE_BYTES } from './sandbox/capabilities.js';
 import { safeStorage } from './safeStorage';
 
 /** bytes (UTF-16 code units, i.e. JSON text length) one module may keep */
@@ -166,6 +168,16 @@ export function copySceneValues(fromId, toId, opts = {}) {
 	return n;
 }
 
+/** 116: storage written while code that was not made here runs lands in that code's own namespace (the
+ * host derives it from the running slot; the code cannot name another one) */
+const FOREIGN_PREFIX = 'tpf:';
+/** @param {string} full */
+function foreignKey(full) {
+	const slot = runningForeign();
+	if (!slot) return full;
+	return FOREIGN_PREFIX + slot.key.replace(/:/g, '_') + ':' + full;
+}
+
 /** Parsed-value cache keyed by the FULL key. Every write through this module keeps it
  * current, so a Stored Value node read every frame costs a Map lookup, not a
  * localStorage read and a JSON.parse. @type {Map<string, {text: string|null, value: any}>} */
@@ -194,21 +206,23 @@ function read(full) {
 /** Read a full key: the parsed value, or `fallback` when it is missing or unreadable.
  * @param {string} full @param {any} [fallback] */
 export function readStored(full, fallback = undefined) {
-	const entry = read(full);
+	const entry = read(foreignKey(full));
 	return entry.text === null ? fallback : entry.value;
 }
 
 /** Does a full key hold a readable value? @param {string} full */
 export function hasStored(full) {
-	return read(full).text !== null;
+	return read(foreignKey(full)).text !== null;
 }
 
 /** Write a full key (JSON). `undefined` removes it. Returns the JSON text written, or
  * null when the value cannot be serialized (a cycle, a BigInt).
  * @param {string} full @param {any} value @returns {string|null} */
 export function writeStored(full, value) {
+	full = foreignKey(full);
 	if (value === undefined) {
-		removeStored(full);
+		safeStorage.removeItem(full);
+		cache.delete(full);
 		return '';
 	}
 	/** @type {string} */
@@ -220,6 +234,8 @@ export function writeStored(full, value) {
 	} catch {
 		return null;
 	}
+	// 116: code not made here has STORAGE_BYTES in its own namespace, never more
+	if (full.startsWith(FOREIGN_PREFIX) && usedBytes(full.slice(0, full.indexOf(':', FOREIGN_PREFIX.length) + 1), full) + full.length + text.length > STORAGE_BYTES) return null;
 	safeStorage.setItem(full, text);
 	cache.set(full, { text, value: JSON.parse(text) });
 	return text;
@@ -227,6 +243,7 @@ export function writeStored(full, value) {
 
 /** @param {string} full */
 export function removeStored(full) {
+	full = foreignKey(full);
 	safeStorage.removeItem(full);
 	cache.delete(full);
 }

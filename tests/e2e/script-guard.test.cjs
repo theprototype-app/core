@@ -30,10 +30,20 @@ const makeBox = (peer) =>
 		);
 	});
 
-/** the script-nodes idiom: script -> objectselector, both stores written, both broadcast */
+/**
+ * the script-nodes idiom: script -> objectselector, both stores written, both broadcast. The text is marked
+ * made here first, as the code editor does on Save: this suite measures the guard on the person's OWN code.
+ * Code written straight into the stores without that mark is someone else's and runs in the shared sandbox
+ * slot, where one runaway pauses that whole slot on purpose (community-sandbox covers that path).
+ */
 const addScript = (peer, id, code, uuid) =>
 	peer.page.evaluate(
-		([nodeId, src, target]) => {
+		async ([nodeId, src, target]) => {
+			const mh = await (async () => {
+				for (let i = 0; i < 200 && !window.__tp?.test?.v1?.madeHere; i++) await new Promise((r) => setTimeout(r, 100));
+				return window.__tp?.test?.v1?.madeHere;
+			})();
+			if (!mh?.markMadeHere(src)) throw new Error('script-guard: could not mark the fixture made here');
 			const nodes = [
 				{
 					id: nodeId,

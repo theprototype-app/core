@@ -66,6 +66,7 @@ const gateFor = (opts) => async (/** @type {string} */ tool, /** @type {any} */ 
 
 export const LOOK_TOOL_NAMES = [
 	'set_material',
+	'paint_by_rule', // card ai-paint-rule
 	'list_materials',
 	'get_material',
 	'create_shader',
@@ -2673,9 +2674,59 @@ export async function lookTool(name, args, opts) {
 			return setLookPresetTool(args ?? {}, opts);
 		case 'bake_light':
 			return bakeLightTool(args ?? {}, opts);
+		case 'paint_by_rule':
+			return paintByRuleTool(args ?? {});
 		default:
 			return { error: 'unknown look tool ' + name };
 	}
+}
+
+
+/**
+ * card ai-paint-rule: paint_by_rule, the panel's "Paint by rule" for the AI. The painter itself (meshPaint.js,
+ * a lazy chunk) does the work; this resolves the object (a model is a group: its first mesh), its lock and the
+ * shared-material answer, which the AI never gets as a dialog: shared true paints every object that wears it,
+ * otherwise the object gets its own copy first (as set_uv does).
+ * @param {any} args
+ */
+async function paintByRuleTool(args) {
+	const uuid = args?.object ?? args?.uuid;
+	if (typeof uuid !== 'string' || !uuid) return { error: 'object: the uuid of one object (list_scene)' };
+	const object = objectOf(uuid);
+	if (!object) return { error: refProblem(uuid) };
+	const locked = lockSkip(uuid, object);
+	if (locked) return { error: locked };
+	/** @type {any} */
+	let mesh = object.isMesh ? object : null;
+	if (!mesh) object.traverse((/** @type {any} */ o) => { if (!mesh && o.isMesh && o.geometry?.attributes?.position) mesh = o; });
+	if (!mesh) return { error: 'that object is not a mesh: it has no faces to paint' };
+	const meshLocked = mesh === object ? null : lockSkip(mesh.uuid, mesh);
+	if (meshLocked) return { error: meshLocked };
+	const slot = args?.slot === undefined ? 0 : Number(args.slot);
+	if (!Number.isInteger(slot) || slot < 0) return { error: 'slot: a material slot index from 0' };
+	const channel = args?.channel === undefined ? 'color' : args.channel;
+	if (args?.erase !== true && channel === 'color' && args?.color === undefined) return { error: 'color: the paint colour, hex or a CSS name ("#6b4a2b" for dirt)' };
+	if (args?.erase !== true && channel !== 'color' && args?.value === undefined) return { error: 'value: 0 to 1, what the ' + channel + ' map becomes there' };
+	const { paintByRule } = await import('$lib/meshPaint');
+	// the import can take a moment: a peer may have taken the object meanwhile
+	const lockedNow = lockSkip(uuid, object) ?? (mesh === object ? null : lockSkip(mesh.uuid, mesh));
+	if (lockedNow) return { error: lockedNow };
+	const res = await paintByRule({
+		uuid: mesh.uuid,
+		slot,
+		rule: args?.rule,
+		width: args?.width,
+		angle: args?.angle,
+		hardness: args?.hardness,
+		color: args?.color,
+		value: args?.value,
+		channel,
+		opacity: args?.opacity === undefined ? 1 : args.opacity,
+		erase: args?.erase === true,
+		shared: args?.shared === true ? 'all' : 'this'
+	});
+	if (res?.ok && mesh !== object) res.mesh = mesh.uuid;
+	return res;
 }
 
 // ---- schemas --------------------------------------------------------------------------------
@@ -2683,6 +2734,7 @@ export async function lookTool(name, args, opts) {
 
 export const LOOK_AI_TOOLS = [
 	aiTool('set_material'),
+	aiTool('paint_by_rule'),
 	aiTool('list_materials'),
 	aiTool('get_material'),
 	aiTool('create_shader'),

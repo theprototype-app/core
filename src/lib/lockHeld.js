@@ -197,6 +197,21 @@ export function noteHeard(peerId, now = sessionNow()) {
 	trim(heardAt);
 }
 
+/** peer -> when it was last heard before the link now open, and when that link's first message came (taken by a
+ * heal that follows soon, so heal messages heard before this page's heal handshake do not hide the drop)
+ * @type {Map<string, {heard: number, at: number}>} */
+const heardBeforeLink = new Map();
+
+/** The first message over a new link from `peerId`, before it is noted as heard @param {string} peerId @param {number} [now] */
+export function noteLinkOpened(peerId, now = sessionNow()) {
+	heardBeforeLink.delete(peerId);
+	const floor = healFloor.get(peerId);
+	if (floor && now <= floor.until) return; // this page's heal ran first: it is dated already
+	const heard = heardAt.get(peerId);
+	if (heard !== undefined) heardBeforeLink.set(peerId, { heard, at: now });
+	trim(heardBeforeLink);
+}
+
 /** The link to `peerId` came back (a heal handshake) @param {string} peerId @param {number} [now] */
 export function noteLinkHealed(peerId, now = sessionNow()) {
 	const cur = healFloor.get(peerId);
@@ -205,14 +220,28 @@ export function noteLinkHealed(peerId, now = sessionNow()) {
 		cur.until = now + LOCK_HEAL_FLOOR_MS;
 		return;
 	}
+	const link = heardBeforeLink.get(peerId);
+	heardBeforeLink.delete(peerId);
+	// only a link that opened a moment ago (an older one's moment is another drop's)
+	const before = link && now - link.at <= LOCK_HEAL_BACKDATE_MS ? link.heard : undefined;
 	healFloor.delete(peerId);
-	healFloor.set(peerId, { heard: heardAt.get(peerId) ?? null, until: now + LOCK_HEAL_FLOOR_MS });
+	healFloor.set(peerId, { heard: before ?? heardAt.get(peerId) ?? null, until: now + LOCK_HEAL_FLOOR_MS });
 	trim(healFloor);
+}
+
+/**
+ * The link to `peerId` came back a moment ago: when this page last heard it before the drop, else null.
+ * @param {string} peerId @param {number} [now] session clock @returns {number | null}
+ */
+export function heardBeforeHeal(peerId, now = sessionNow()) {
+	const s = healFloor.get(peerId);
+	return s && now <= s.until && typeof s.heard === 'number' ? s.heard : null;
 }
 
 /** The peer is gone for good @param {string} peerId */
 export function forgetLink(peerId) {
 	heardAt.delete(peerId);
+	heardBeforeLink.delete(peerId);
 	healFloor.delete(peerId);
 }
 

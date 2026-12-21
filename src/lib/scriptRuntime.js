@@ -5,6 +5,8 @@ import { instrument } from './loopGuard';
 import { SCRIPT_HELPERS, harvestOutputs } from './scriptIO';
 import { compileInGuest, forgetCompiled, runEffectInGuest, runValueInGuest, runPlayerInGuest, setScriptCallSeed } from './sandbox/scripts.js';
 import { sessionSeed, nodeSeedOf, onSessionSeed } from './sessionSeed.js';
+import { originOf, foreignKeyOf } from './sandbox/madeHere.js';
+import { foreignSlot } from './sandbox/engine.js';
 
 // Compiles and runs user script code for Script nodes and custom node defs.
 // Scripts run on EVERY peer independently — they must be pure functions of
@@ -47,6 +49,12 @@ const SIGNATURES = {
 	player: ['settings', 'input', 'time', 'dist', 'lerp', 'clamp']
 };
 
+/** 116: drop every compiled script (a kit's Add moves texts to their own slot: the next run compiles there) */
+export function forgetScriptCompiles() {
+	compiled.clear();
+	forgetCompiled();
+}
+
 /** @param {string} code @param {'v1' | 'effect' | 'value' | 'player'} [shape] */
 function compile(code, shape = 'v1') {
 	const key = shape === 'v1' ? code : shape + ':' + code;
@@ -68,10 +76,20 @@ function compile(code, shape = 'v1') {
 		return entry;
 	}
 	const id = 's' + ++compileSeq;
+	// 116: code that was not made on this device compiles in its own runtime, with the community verdicts
+	// a kit this device installed runs in its own slot (its own storage, budget and reach), the rest shares one
+	let slot = '';
+	if (originOf(code) !== 'here') {
+		const fk = foreignKeyOf(code);
+		slot = fk.key;
+		if (fk.item) foreignSlot(fk.key, fk.name); // names the pause notice; null while the engine loads
+	}
 	let failed;
 	try {
-		failed = compileInGuest(id, shape, '"use strict";\n' + guarded.code);
+		failed = compileInGuest(id, shape, '"use strict";\n' + guarded.code, slot);
 	} catch (error) {
+		// a paused slot compiles nothing now; a later frame tries again after Resume
+		if (/** @type {any} */ (error)?.name === 'SandboxPaused') return { error: String(/** @type {any} */ (error).message) };
 		failed = String(error);
 	}
 	if (failed === null) return PENDING;

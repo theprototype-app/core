@@ -29,7 +29,7 @@
 	// restores the panels); the save dialog and the automatic-checkpoint follower it used to carry stay here, at boot
 	import CheckpointSaveDialog from './menu/checkpoints/CheckpointSaveDialog.svelte';
 	import { startCheckpoints } from '$lib/checkpoints';
-	import { checkpointsOpen, sessionsOpen, templatesModalOpen, characterModalOpen, meshGenModalOpen } from '../stores/appStore.js';
+	import { checkpointsOpen, sessionsOpen, templatesModalOpen, characterModalOpen, meshGenModalOpen, kitInstallWanted } from '../stores/appStore.js';
 	import { registerDebugHook } from '$lib/debugHookRegistry.js';
 	import ViewportMenu from './menu/ViewportMenu.svelte';
 	// 102-boot-diet-3: the mesh toolbox (MeshEditPopup + MeshToolOptions, ~12 KB gz) is a lazy chunk ($lib/lazyPanels),
@@ -75,13 +75,14 @@
 	registerDebugHook('previewPill', previewPill);
 	registerDebugHook('menuModalsLazy', { load: loadMenuModals, loaded: () => !!MenuModals });
 	$effect(() => {
-		if (MenuModals || !($sessionsOpen || $templatesModalOpen || $characterModalOpen || $meshGenModalOpen)) return;
+		if (MenuModals || !($sessionsOpen || $templatesModalOpen || $characterModalOpen || $meshGenModalOpen || $kitInstallWanted)) return;
 		loadMenuModals().catch(() => {
 			if (MenuModals) return;
 			sessionsOpen.set(false);
 			templatesModalOpen.set(false);
 			characterModalOpen.set(false);
 			meshGenModalOpen.set(null);
+			kitInstallWanted.set(false); // a later proposal asks for the chunk again
 		});
 	});
 	onMount(() => startCheckpoints());
@@ -137,6 +138,7 @@
 	import FocusModeExit from './menu/FocusModeExit.svelte'
 	import ViewportPip from './menu/ViewportPip.svelte' // 43 K5
 	import PrepareCard from './menu/PrepareCard.svelte' // 114: an agent's prepared Settings change (flag ai-prepare-card)
+	import LibraryQuestion from './menu/LibraryQuestion.svelte' // plan 116: an AI app asks to search the community library
 	import { phoneShell } from '$lib/ui/phoneShell.js'
 	import { panelAway } from '$lib/windows/panelPlaces.js'
 </script>
@@ -210,6 +212,7 @@
 <SessionPrompts />
 <!-- 114: "<agent> prepared a change", a card of its own (never hidden with the toasts); only the person presses Apply -->
 <PrepareCard />
+<LibraryQuestion />
 <!-- 16-P5: letterbox bars while previewing a camera at a fixed aspect -->
 <FramingGuide />
 <!-- 77 L1: tap-to-focus layer, only while a camera's focus pick is armed -->

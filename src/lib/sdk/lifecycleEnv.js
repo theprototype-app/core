@@ -70,7 +70,8 @@ export async function lifecycleEnv() {
 		gameValues,
 		midiInput,
 		captionEngines,
-		codeWorkspace
+		codeWorkspace,
+		meshBoolean
 	] = await Promise.all([
 		import('../moduleSDK.js'),
 		import('./index.js'),
@@ -124,7 +125,9 @@ export async function lifecycleEnv() {
 		tryLoad(import('../gameValues.js')), // 102b-hud: api.values
 		tryLoad(import('../midiInput')),
 		tryLoad(import('../captionEngines.js')),
-		tryLoad(import('../codeWorkspace')) // api.openDocument (a .svelte chain: browser only, else skipped)
+		tryLoad(import('../codeWorkspace')), // api.openDocument (a .svelte chain: browser only, else skipped)
+		// registerBooleanBackend: the boolean core is reached through meshBoolean.js (its build chunk; browser only, else skipped)
+		tryLoad(import('../meshBoolean'))
 	]);
 	const browser = typeof window !== 'undefined' && typeof document !== 'undefined';
 	return {
@@ -184,7 +187,8 @@ export async function lifecycleEnv() {
 			moduleWorldItems,
 			midiInput,
 			captionEngines,
-			codeWorkspace
+			codeWorkspace,
+			meshBoolean
 		}
 	};
 }

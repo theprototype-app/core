@@ -502,9 +502,8 @@
 	.sp-list .sp-row > button {
 		min-height: 44px;
 	}
-	.toolbox:is(#scene-panels-list, [id^='ap-scene-']) .tbx-hbtn,
-	.toolbox .sp-row .tbx-hbtn {
-		width: 44px;
+	/* a11y-250b: Inspector > Tidy (Spread out, Pull in and the rest) on any touch screen, an unfolded phone included */
+	#tidy-section .btn-sm {
 		height: 44px;
 	}
 }

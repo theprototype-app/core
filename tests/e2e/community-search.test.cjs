@@ -53,7 +53,8 @@ h.run(async () => {
 	// the query survives a tab switch (General filters by the same field)
 	await A.page.locator('#templates-search').fill('zzzz-nothing');
 	await A.page.locator('#templates-tab-general').click();
-	await A.page.waitForTimeout(300);
+	// General shows skeletons until its list loads (about 2 s on a loaded slot): wait for the list, not a fixed time
+	await A.page.locator('#template-blank').waitFor({ timeout: 15000 }).catch(() => {});
 	const general = await A.page.evaluate(() => ({
 		value: /** @type {HTMLInputElement} */ (document.querySelector('#templates-search'))?.value,
 		cards: document.querySelectorAll('#templates-modal [data-scene-slug]').length,

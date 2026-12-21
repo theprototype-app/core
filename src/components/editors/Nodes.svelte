@@ -99,7 +99,7 @@
 	import { createObjectGraph, requestDeleteObjectGraph, recordFlowNodesEntry } from '$lib/flowGraphs';
 	import { nodeLibraryRev } from '$lib/nodes/library/libraryState.js';
 	import { shippedLibrary, libraryUpdatesNow, importLibraryNode, shareLibrary, updateLibrary, myNodesLibrary, saveToMyNodes, planMyNodeRemove, removeFromMyNodes } from '$lib/nodes/library/libraryEdit.js'; // LIB-03, LIB-04, LIB-07
-	import { myNodesProvider } from '$lib/cloudHooks'; // LIB-04: set by the cloud plugin while someone is signed in
+	import { myNodesProvider, libraryProvider } from '$lib/cloudHooks'; // LIB-04: set by the cloud plugin while someone is signed in
 	import { deselectObject, applySelectionSet } from '$lib/objectActions';
 	import { flowMouseBindings } from '$lib/flowPrefs';
 	import Breadcrumbs from '../ui/Breadcrumbs.svelte'; // 41 G15
@@ -123,7 +123,7 @@
 	import { removeVariadicSocket, setSwitcherType, addSwitcherItem } from '$lib/variadicEdit.js'; // 37 (R6)
 	import KitButton from '../ui/Button.svelte'; // 37: the Switcher ⓘ rows on the redesign kit
 	import { moduleNodeGroups, moduleNodeComponents } from '$lib/moduleSDK';
-	import { peers, username, modulesOpen, flowFocus, showToast, showToastById } from '../../stores/appStore';
+	import { peers, username, modulesOpen, flowFocus, showToast, showToastById, openLibraryBrowser } from '../../stores/appStore';
 	import { conversionState } from '$lib/nodes/convertState.js'; // 2.0-int: the applier (convertToCode) loads on the first Convert
 	import { safeStorage } from '$lib/safeStorage';
 	// 48 D1: the node graph debugger — LOCAL breakpoints (a red dot on the card) + the panel
@@ -2083,6 +2083,8 @@
 			})),
 			...(libraryItems.length ? [{ label: 'Library', children: libraryItems.map((m: any) => ({ label: m.name, action: () => void addLibraryNode(m.lib, flowPos) })) }] : []),
 			...(mineItems.length ? [{ label: 'My nodes', children: mineItems.map((m: any) => ({ label: m.name, action: () => void addLibraryNode(m.lib, flowPos) })) }] : []),
+			// 116: the community library opens its browser on Nodes; nothing is added from this menu
+			...($libraryProvider ? [{ label: 'Community', children: [{ label: 'Browse community nodes', action: () => openLibraryBrowser({ kind: 'node' }) }] }] : []),
 			{
 				label: 'Custom',
 				children: [

@@ -446,9 +446,11 @@
 			},
 			// 99 K7: the Boolean tool's engine (the Mesh booleans module's Manifold)
 			registerBooleanBackend: {
-				needs: ['meshBooleanCore'],
+				// the env reaches the boolean core through meshBoolean.js (no chunk of its own): an engine is there while
+				// the module holds it, and none once it is unloaded (no other engine registers in the test page)
+				needs: ['meshBoolean'],
 				call: (api) => api.registerBooleanBackend('lc', 'LC', async () => () => null),
-				present: (t) => M.meshBooleanCore.booleanBackend()?.key === 'mod-' + t.id + '-lc'
+				present: () => M.meshBoolean.hasBooleanEngine()
 			},
 			// 77 C2: a speech-to-text engine (the Captions module's Moonshine)
 			'captions.registerEngine': {

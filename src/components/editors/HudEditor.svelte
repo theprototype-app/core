@@ -69,6 +69,7 @@
 	import { bottomDockable } from '$lib/bottomDockDrop';
 	import { safeStorage } from '$lib/safeStorage';
 	import { minimalScroll } from '$lib/ui/minimalScroll.js';
+	import { markMadeHere } from '$lib/sandbox/madeHere.js';
 
 	// 21-D5: WHICH document is being authored. `hudDocs` was already keyed
 	// `'scene' | objectUuid`, so "attach this HUD to a camera" is simply authoring the
@@ -811,12 +812,16 @@
 	function editElementCode(el) {
 		if (!el || el.kind !== 'custom') return;
 		const sid = screenId;
+		const prev = String(el.code ?? '');
 		openTextEditor({
 			title: 'HUD code · ' + el.id,
 			code: String(el.code ?? ''),
 			// writes through the SAME single path every other element edit uses, so it
 			// replicates, undoes and saves with no special case
-			onSave: (/** @type {string} */ next) => updateHudElement(docKey, sid, el.id, { code: next })
+			onSave: (/** @type {string} */ next) => {
+				markMadeHere(next, { prev }); // 116: the person saved it here
+				return updateHudElement(docKey, sid, el.id, { code: next });
+			}
 		});
 	}
 

@@ -1,0 +1,636 @@
+[
+	{
+		"name": "script tag",
+		"md": "<script>alert(1)</script>",
+		"blocks": [
+			{
+				"t": "p",
+				"spans": [
+					{
+						"t": "text",
+						"v": "<script>alert(1)</script>"
+					}
+				]
+			}
+		]
+	},
+	{
+		"name": "img onerror",
+		"md": "<img src=x onerror=alert(1)>",
+		"blocks": [
+			{
+				"t": "p",
+				"spans": [
+					{
+						"t": "text",
+						"v": "<img src=x onerror=alert(1)>"
+					}
+				]
+			}
+		]
+	},
+	{
+		"name": "raw anchor with javascript",
+		"md": "<a href=\"javascript:alert(1)\">x</a>",
+		"blocks": [
+			{
+				"t": "p",
+				"spans": [
+					{
+						"t": "text",
+						"v": "<a href=\"javascript:alert(1)\">x</a>"
+					}
+				]
+			}
+		]
+	},
+	{
+		"name": "iframe srcdoc",
+		"md": "<iframe srcdoc=\"<script>1</script>\"></iframe>",
+		"blocks": [
+			{
+				"t": "p",
+				"spans": [
+					{
+						"t": "text",
+						"v": "<iframe srcdoc=\"<script>1</script>\"></iframe>"
+					}
+				]
+			}
+		]
+	},
+	{
+		"name": "svg onload",
+		"md": "<svg onload=alert(1)>",
+		"blocks": [
+			{
+				"t": "p",
+				"spans": [
+					{
+						"t": "text",
+						"v": "<svg onload=alert(1)>"
+					}
+				]
+			}
+		]
+	},
+	{
+		"name": "markup in a heading",
+		"md": "# <b onmouseover=x>title</b>",
+		"blocks": [
+			{
+				"t": "h",
+				"level": 1,
+				"spans": [
+					{
+						"t": "text",
+						"v": "<b onmouseover=x>title</b>"
+					}
+				]
+			}
+		]
+	},
+	{
+		"name": "markup in a list item",
+		"md": "- <style>*{display:none}</style>",
+		"blocks": [
+			{
+				"t": "li",
+				"spans": [
+					{
+						"t": "text",
+						"v": "<style>*{display:none}</style>"
+					}
+				]
+			}
+		]
+	},
+	{
+		"name": "markup in bold (nested)",
+		"md": "**<img src=x onerror=1>** and *<i>x</i>* and `<script>1</script>`",
+		"blocks": [
+			{
+				"t": "p",
+				"spans": [
+					{
+						"t": "b",
+						"v": "<img src=x onerror=1>"
+					},
+					{
+						"t": "text",
+						"v": " and "
+					},
+					{
+						"t": "i",
+						"v": "<i>x</i>"
+					},
+					{
+						"t": "text",
+						"v": " and "
+					},
+					{
+						"t": "code",
+						"v": "<script>1</script>"
+					}
+				]
+			}
+		]
+	},
+	{
+		"name": "picture syntax is not a picture",
+		"md": "![pic](https://example.com/a.png)",
+		"blocks": [
+			{
+				"t": "p",
+				"spans": [
+					{
+						"t": "text",
+						"v": "!"
+					},
+					{
+						"t": "a",
+						"v": "pic",
+						"href": "https://example.com/a.png",
+						"host": "example.com"
+					}
+				]
+			}
+		]
+	},
+	{
+		"name": "entities stay as typed",
+		"md": "&lt;script&gt; &#x3C;script&#x3E; &quot;",
+		"blocks": [
+			{
+				"t": "p",
+				"spans": [
+					{
+						"t": "text",
+						"v": "&lt;script&gt; &#x3C;script&#x3E; &quot;"
+					}
+				]
+			}
+		]
+	},
+	{
+		"name": "quotes in text",
+		"md": "say \"hi\" and 'there'",
+		"blocks": [
+			{
+				"t": "p",
+				"spans": [
+					{
+						"t": "text",
+						"v": "say \"hi\" and 'there'"
+					}
+				]
+			}
+		]
+	},
+	{
+		"name": "javascript link",
+		"md": "see [here](javascript:alert) now",
+		"blocks": [
+			{
+				"t": "p",
+				"spans": [
+					{
+						"t": "text",
+						"v": "see here now"
+					}
+				]
+			}
+		]
+	},
+	{
+		"name": "javascript link, mixed case",
+		"md": "[x](JaVaScRiPt:alert)",
+		"blocks": [
+			{
+				"t": "p",
+				"spans": [
+					{
+						"t": "text",
+						"v": "x"
+					}
+				]
+			}
+		]
+	},
+	{
+		"name": "data link",
+		"md": "[x](data:text/html,<script>1</script>)",
+		"blocks": [
+			{
+				"t": "p",
+				"spans": [
+					{
+						"t": "text",
+						"v": "x"
+					}
+				]
+			}
+		]
+	},
+	{
+		"name": "http link",
+		"md": "[x](http://example.com/)",
+		"blocks": [
+			{
+				"t": "p",
+				"spans": [
+					{
+						"t": "text",
+						"v": "x"
+					}
+				]
+			}
+		]
+	},
+	{
+		"name": "mailto link",
+		"md": "[x](mailto:a@example.com)",
+		"blocks": [
+			{
+				"t": "p",
+				"spans": [
+					{
+						"t": "text",
+						"v": "x"
+					}
+				]
+			}
+		]
+	},
+	{
+		"name": "protocol-relative link",
+		"md": "[x](//example.com/)",
+		"blocks": [
+			{
+				"t": "p",
+				"spans": [
+					{
+						"t": "text",
+						"v": "x"
+					}
+				]
+			}
+		]
+	},
+	{
+		"name": "link with a sign-in part",
+		"md": "[x](https://user:pw@example.com/)",
+		"blocks": [
+			{
+				"t": "p",
+				"spans": [
+					{
+						"t": "text",
+						"v": "x"
+					}
+				]
+			}
+		]
+	},
+	{
+		"name": "link with a host look-alike",
+		"md": "[bank.example](https://bank.example@other.example/)",
+		"blocks": [
+			{
+				"t": "p",
+				"spans": [
+					{
+						"t": "text",
+						"v": "bank.example"
+					}
+				]
+			}
+		]
+	},
+	{
+		"name": "quote in a link target",
+		"md": "[x](https://example.com/\"onmouseover=\"alert)",
+		"blocks": [
+			{
+				"t": "p",
+				"spans": [
+					{
+						"t": "a",
+						"v": "x",
+						"href": "https://example.com/%22onmouseover=%22alert",
+						"host": "example.com"
+					}
+				]
+			}
+		]
+	},
+	{
+		"name": "style= in a link target",
+		"md": "[x](https://example.com/?a=\"style=\"position:fixed)",
+		"blocks": [
+			{
+				"t": "p",
+				"spans": [
+					{
+						"t": "a",
+						"v": "x",
+						"href": "https://example.com/?a=%22style=%22position:fixed",
+						"host": "example.com"
+					}
+				]
+			}
+		]
+	},
+	{
+		"name": "on*= in a link target",
+		"md": "[x](https://example.com/'onclick='alert)",
+		"blocks": [
+			{
+				"t": "p",
+				"spans": [
+					{
+						"t": "a",
+						"v": "x",
+						"href": "https://example.com/'onclick='alert",
+						"host": "example.com"
+					}
+				]
+			}
+		]
+	},
+	{
+		"name": "a good link",
+		"md": "docs at [the site](https://Example.com/a?b=1#c).",
+		"blocks": [
+			{
+				"t": "p",
+				"spans": [
+					{
+						"t": "text",
+						"v": "docs at "
+					},
+					{
+						"t": "a",
+						"v": "the site",
+						"href": "https://example.com/a?b=1#c",
+						"host": "example.com"
+					},
+					{
+						"t": "text",
+						"v": "."
+					}
+				]
+			}
+		]
+	},
+	{
+		"name": "an international host is shown as it is sent",
+		"md": "[x](https://bücher.example/)",
+		"blocks": [
+			{
+				"t": "p",
+				"spans": [
+					{
+						"t": "a",
+						"v": "x",
+						"href": "https://xn--bcher-kva.example/",
+						"host": "xn--bcher-kva.example"
+					}
+				]
+			}
+		]
+	},
+	{
+		"name": "label that names another site",
+		"md": "[https://bank.example](https://other.example/path)",
+		"blocks": [
+			{
+				"t": "p",
+				"spans": [
+					{
+						"t": "a",
+						"v": "https://bank.example",
+						"href": "https://other.example/path",
+						"host": "other.example"
+					}
+				]
+			}
+		]
+	},
+	{
+		"name": "dialect",
+		"md": "# Title\n\nSome **bold** and *soft* and `code`.\nSecond line.\n\n- one\n- two\n\n1. first\n2. second\n\n## Sub\n\n### Third\n\n#### not a heading",
+		"blocks": [
+			{
+				"t": "h",
+				"level": 1,
+				"spans": [
+					{
+						"t": "text",
+						"v": "Title"
+					}
+				]
+			},
+			{
+				"t": "p",
+				"spans": [
+					{
+						"t": "text",
+						"v": "Some "
+					},
+					{
+						"t": "b",
+						"v": "bold"
+					},
+					{
+						"t": "text",
+						"v": " and "
+					},
+					{
+						"t": "i",
+						"v": "soft"
+					},
+					{
+						"t": "text",
+						"v": " and "
+					},
+					{
+						"t": "code",
+						"v": "code"
+					},
+					{
+						"t": "text",
+						"v": ". Second line."
+					}
+				]
+			},
+			{
+				"t": "li",
+				"spans": [
+					{
+						"t": "text",
+						"v": "one"
+					}
+				]
+			},
+			{
+				"t": "li",
+				"spans": [
+					{
+						"t": "text",
+						"v": "two"
+					}
+				]
+			},
+			{
+				"t": "oli",
+				"spans": [
+					{
+						"t": "text",
+						"v": "first"
+					}
+				]
+			},
+			{
+				"t": "oli",
+				"spans": [
+					{
+						"t": "text",
+						"v": "second"
+					}
+				]
+			},
+			{
+				"t": "h",
+				"level": 2,
+				"spans": [
+					{
+						"t": "text",
+						"v": "Sub"
+					}
+				]
+			},
+			{
+				"t": "h",
+				"level": 3,
+				"spans": [
+					{
+						"t": "text",
+						"v": "Third"
+					}
+				]
+			},
+			{
+				"t": "p",
+				"spans": [
+					{
+						"t": "text",
+						"v": "#### not a heading"
+					}
+				]
+			}
+		]
+	},
+	{
+		"name": "fenced code keeps markdown as text",
+		"md": "before\n```js\nconst a = \"**not bold**\";\n# not a heading\n[x](https://example.com)\n```\nafter",
+		"blocks": [
+			{
+				"t": "p",
+				"spans": [
+					{
+						"t": "text",
+						"v": "before"
+					}
+				]
+			},
+			{
+				"t": "pre",
+				"spans": [],
+				"text": "const a = \"**not bold**\";\n# not a heading\n[x](https://example.com)"
+			},
+			{
+				"t": "p",
+				"spans": [
+					{
+						"t": "text",
+						"v": "after"
+					}
+				]
+			}
+		]
+	},
+	{
+		"name": "an open fence stays code to the end",
+		"md": "intro\n```\n[x](https://example.com)\n# h",
+		"blocks": [
+			{
+				"t": "p",
+				"spans": [
+					{
+						"t": "text",
+						"v": "intro"
+					}
+				]
+			},
+			{
+				"t": "pre",
+				"spans": [],
+				"text": "[x](https://example.com)\n# h"
+			}
+		]
+	},
+	{
+		"name": "quote and rule and strike are plain text",
+		"md": "> said\n\n---\n\n~~old~~",
+		"blocks": [
+			{
+				"t": "p",
+				"spans": [
+					{
+						"t": "text",
+						"v": "> said"
+					}
+				]
+			},
+			{
+				"t": "p",
+				"spans": [
+					{
+						"t": "text",
+						"v": "---"
+					}
+				]
+			},
+			{
+				"t": "p",
+				"spans": [
+					{
+						"t": "text",
+						"v": "~~old~~"
+					}
+				]
+			}
+		]
+	},
+	{
+		"name": "html comment and cdata",
+		"md": "<!-- x --> <![CDATA[ y ]]>",
+		"blocks": [
+			{
+				"t": "p",
+				"spans": [
+					{
+						"t": "text",
+						"v": "<!-- x --> <![CDATA[ y ]]>"
+					}
+				]
+			}
+		]
+	},
+	{
+		"name": "empty",
+		"md": "",
+		"blocks": []
+	}
+]

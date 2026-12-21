@@ -435,6 +435,45 @@ export const templatesModalOpen = writable(false);
  * shell's Main menu lands on Games. @type {import('svelte/store').Writable<string | null>} */
 export const templatesModalTab = writable(null);
 
+/** 116: what the community library browser (Templates > Community) shows next: `{kind?, item?}`. Read once by the
+ * Templates modal, then cleared. @type {import('svelte/store').Writable<{kind?: string, item?: string} | null>} */
+export const libraryBrowse = writable(null);
+/** Open the library browser on a kind ('node' | 'system' | 'scene') or on one listing (an item id). The node
+ * palette's Community group, a `#kit=` link and "View listing" call this. It only SHOWS: opening a listing never
+ * adds anything, Add is the person's press there. @param {{kind?: string, item?: string}} [target] */
+export function openLibraryBrowser(target = {}) {
+	libraryBrowse.set({ kind: typeof target.kind === 'string' ? target.kind : undefined, item: typeof target.item === 'string' ? target.item : undefined });
+	// the modal picks the Community tab itself when it reads the target (templatesModalTab would reset the listing)
+	templatesModalOpen.set(true);
+}
+/** 116: a `#kit=<itemId>@<version>` link. It only OPENS the listing (never the install card: Add is the person's
+ * press there); the hash is dropped from the URL first, so it is never read as an invite id. Returns whether the hash
+ * was a kit link. @param {string} hash */
+export function openKitLink(hash) {
+	const h = String(hash ?? '');
+	if (!/^#kit=/i.test(h)) return false;
+	try {
+		history.replaceState(history.state, '', location.pathname + location.search);
+	} catch {
+		location.hash = '';
+	}
+	const m = /^#kit=([A-Za-z0-9_-]{1,64})(?:@(?:0|[1-9]\d{0,5})\.(?:0|[1-9]\d{0,5})\.(?:0|[1-9]\d{0,5}))?$/.exec(h);
+	if (m) openLibraryBrowser({ item: m[1] });
+	return true;
+}
+/** 116: the community install card's chunk is wanted (an AI proposal, a kit arriving from a peer): Menu.svelte loads
+ * the editor's modal chunk, which holds the card and the install path. @type {import('svelte/store').Writable<boolean>} */
+export const kitInstallWanted = writable(false);
+/** 116: community kits a peer just added, waiting for this device's own toast: `{peer, from}` rows, the tag as it
+ * arrived (display only; the card chunk verifies it against the library before naming anything). Capped at 8.
+ * @type {import('svelte/store').Writable<{peer: string, from: any}[]>} */
+export const communityArrivals = writable(/** @type {{peer: string, from: any}[]} */ ([]));
+/** @param {string} peer @param {any} from */
+export function noteCommunityArrival(peer, from) {
+	communityArrivals.update((rows) => (rows.length >= 8 ? rows : [...rows, { peer: String(peer ?? ''), from }]));
+	kitInstallWanted.set(true);
+}
+
 /**
  * 15-B6: is ANY app modal open? App modals are non-modal native `<dialog>`s
  * (they must stay non-modal so body-portalled dropdowns/toasts keep working),

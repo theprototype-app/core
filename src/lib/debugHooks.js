@@ -40,6 +40,7 @@ export const DEBUG_HOOKS = [
 	['behaviours', () => import('./behaviours/debugHook.js')],
 	// 69: the sandbox engine (sandboxReady / loadSandbox / sandboxLoadError) — probes on built apps
 	['sandbox', () => import('./sandbox/engine.js')],
+	['madeHere', () => import('./sandbox/madeHere.js')],
 	['meshEdit', () => import('./meshEdit')],
 	['perf', () => import('./perf/recorder')],
 	['perfDetailed', () => import('./perf/detailed')],
@@ -650,6 +651,7 @@ export const DEBUG_HOOKS = [
 	// 107b L1: the Inspector's sections by name (show panel {section})
 	['inspectorSections', () => import('./inspectorSections.js')],
 	['showTool', () => import('./ai/showTool.js')],
+	['guideMarks', () => import('./ai/guideMarks.js')],
 	// 107-ui-state: ui_state / scene_stats and the first-use grants list
 	['uiStateTool', () => import('./ai/uiStateTool.js')],
 	['showGrants', () => import('./ai/showGrants.js')],

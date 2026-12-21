@@ -10,7 +10,8 @@ import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 // @ts-ignore - see above
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 // @ts-ignore - see above
-import { idbGet, idbPut, idbDelete } from './idb';
+import { idbGet, idbPut, idbDelete, idbUpdate } from './idb';
+import { log } from './diagnostics';
 import { showToast } from '../stores/appStore';
 import { heicToJpegFile } from './heic.js';
 import { measureDims } from './placementDims';
@@ -300,30 +301,161 @@ let loaded = false;
  * one such second caller, and folding against an empty library is a silent no-op)
  * @type {Promise<void> | null} */
 let loading = null;
+
+/**
+ * dataloss-index: THE LIBRARY INDEX IS A DOCUMENT SEVERAL WRITERS SHARE (every tab of the
+ * origin), so it is never written blind. Each write reads what is on disk and merges BY ID,
+ * three ways, inside the one transaction that puts the result (`idbUpdate`):
+ *   base  = the index as this tab last read or wrote it,
+ *   local = this tab's stores now,
+ *   disk  = what is stored now (another tab may have written since `base`).
+ * A row this tab added, changed or removed since `base` takes this tab's side; everything
+ * else takes the disk's; a row the disk no longer has is gone (its file was deleted with it, so
+ * keeping our copy would leave a row with nothing behind it). So a second tab's new scene survives our next write, and a read
+ * that failed (base = null: nothing known) can only ADD rows, never drop one: the old
+ * failure, an empty store written over the whole index, cannot happen.
+ * @type {{folders: any[], items: any[], hidden: any[], stamp?: string} | null} */
+let indexBase = null;
+/** the boot read failed: retried by the next load or write (both read the disk) */
+let indexLoadFailed = false;
+/** the last index write failed: callers that would DELETE bytes on the strength of it ask first */
+let indexWriteFailed = false;
+
+/** @param {any} idx @returns {{folders: any[], items: any[], hidden: any[], stamp?: string}} */
+function indexLists(idx) {
+	return {
+		folders: Array.isArray(idx?.folders) ? idx.folders : [],
+		items: Array.isArray(idx?.items) ? idx.items : [],
+		hidden: Array.isArray(idx?.hidden) ? idx.hidden : [],
+		// a fresh token per write: the disk still holding OUR last token means nobody else
+		// wrote since, and the write skips the row-by-row merge
+		...(typeof idx?.stamp === 'string' ? { stamp: idx.stamp } : {})
+	};
+}
+
+/** @param {any[]} a @param {any[]} b */
+function sameRefs(a, b) {
+	return a.length === b.length && a.every((x, i) => x === b[i]);
+}
+
+/** @param {any} a @param {any} b */
+function sameRow(a, b) {
+	return a === b || JSON.stringify(a) === JSON.stringify(b);
+}
+
+/**
+ * Three-way merge of one id-keyed list (see `indexBase`). Order: ours, then rows only
+ * the other side has, in its order. A row either side removed stays removed: a delete
+ * removes the file too, so a row kept because we renamed or moved it would point at nothing.
+ * @param {any[]} base @param {any[]} local @param {any[]} disk @param {(e: any) => any} idOf
+ */
+function mergeRows(base, local, disk, idOf) {
+	const b = new Map(base.map((e) => [idOf(e), e]));
+	const d = new Map(disk.map((e) => [idOf(e), e]));
+	const l = new Set(local.map(idOf));
+	const out = [];
+	for (const e of local) {
+		const id = idOf(e);
+		const be = b.get(id);
+		const de = d.get(id);
+		if (be === undefined) out.push(e);
+		else if (de === undefined) continue;
+		else if (!sameRow(e, be)) out.push(e);
+		// unchanged on both sides: keep our object (the stores do not churn on every write)
+		else out.push(sameRow(de, be) ? e : de);
+	}
+	for (const e of disk) {
+		const id = idOf(e);
+		if (!l.has(id) && !b.has(id)) out.push(e);
+	}
+	return out;
+}
+
+/**
+ * dataloss-index: PURE, exported for the unit. `items` and `hidden` are ONE id space (an
+ * item moves between the shelves and nothing else about it changes), so they merge as
+ * one list tagged with the shelf.
+ * @param {any} base @param {any} local @param {any} disk
+ * @returns {{folders: any[], items: any[], hidden: any[]}}
+ */
+export function mergeLibraryIndex(base, local, disk) {
+	const B = indexLists(base);
+	const L = indexLists(local);
+	const D = indexLists(disk);
+	/** @param {{items: any[], hidden: any[]}} x */
+	const tagged = (x) => [
+		...x.items.map((r) => ({ shelf: 'items', r })),
+		...x.hidden.map((r) => ({ shelf: 'hidden', r }))
+	];
+	const rows = mergeRows(tagged(B), tagged(L), tagged(D), (e) => e.r?.id);
+	return {
+		folders: mergeRows(B.folders, L.folders, D.folders, (f) => f?.id),
+		items: rows.filter((e) => e.shelf === 'items').map((e) => e.r),
+		hidden: rows.filter((e) => e.shelf === 'hidden').map((e) => e.r)
+	};
+}
+
+function localIndex() {
+	return { folders: get(explorerFolders), items: get(explorerItems), hidden: get(hiddenItems) };
+}
+
+/**
+ * Take `merged` (what is on disk now) into the stores, keeping any change this tab made
+ * after `seen` (the local copy the merge was computed from): a write is async, and the
+ * stores can move while it runs. Only stores whose content changed are set.
+ * @param {any} seen @param {{folders: any[], items: any[], hidden: any[]}} merged
+ */
+function adoptIndex(seen, merged) {
+	const now = localIndex();
+	const next = mergeLibraryIndex(seen, now, merged);
+	if (!sameRefs(next.folders, now.folders)) explorerFolders.set(next.folders);
+	if (!sameRefs(next.items, now.items)) explorerItems.set(next.items);
+	if (!sameRefs(next.hidden, now.hidden)) hiddenItems.set(next.hidden);
+}
+
+/** @param {any} stored */
+function readableIndex(stored) {
+	// a stored value that is not an index (damaged, a future shape) is not ours to replace
+	if (stored !== undefined && (stored === null || typeof stored !== 'object'))
+		throw new Error('library index unreadable');
+	return indexLists(stored);
+}
+
 export async function loadExplorer() {
 	if (typeof indexedDB === 'undefined') return;
 	if (loaded) return loading ?? undefined;
 	loaded = true;
-	loading = (async () => {
+	// on the write queue: a write's `indexBase` and this read's can never land out of order
+	loading = indexQueue = indexQueue.then(async () => {
 		try {
-			let index = (await idbGet(INDEX_KEY)) ?? { folders: [], items: [] };
+			const seen = localIndex();
+			const disk = readableIndex(await idbGet(INDEX_KEY));
+			// 21-G7: `hidden` is absent in a pre-G7 index, which is exactly right: nothing was
+			// hidden yet, and the migration (levels.foldSceneVersions) folds the duplicates on boot.
+			// Merged, not set: rows this tab added while a failed read was retried are kept.
+			adoptIndex(seen, mergeLibraryIndex(indexBase, seen, disk));
+			indexBase = disk;
+			indexLoadFailed = false;
+			listenForOtherTabs();
 			// an Open project that never finished (the tab closed mid-restore): the old library comes back beside
-			// whatever the open had already written, so neither is lost
+			// whatever the open had already written, so neither is lost. The held key goes only once the write landed.
 			const held = await idbGet(DETACHED_KEY);
 			if (held && typeof held === 'object') {
-				index = mergeIndex(held, index);
-				await idbPut(INDEX_KEY, index);
-				await idbDelete(DETACHED_KEY);
+				const back = mergeIndex(held, localIndex());
+				explorerFolders.set(back.folders);
+				explorerItems.set(back.items);
+				hiddenItems.set(back.hidden);
+				// already on the write queue: write now (persistIndex would wait for this very load)
+				if (await writeIndexNow()) await idbDelete(DETACHED_KEY);
 			}
-			explorerFolders.set(index.folders ?? []);
-			explorerItems.set(index.items ?? []);
-			// 21-G7: absent in a pre-G7 index, which is exactly right — nothing was hidden
-			// yet, and the migration (levels.foldSceneVersions) folds the duplicates on boot
-			hiddenItems.set(index.hidden ?? []);
 		} catch (error) {
-			console.log('explorer load failed', error);
+			// dataloss-index: NOT loaded. The flag goes back down so the next call retries,
+			// and every write reads the disk first (`indexBase` stays null: it can only add).
+			indexLoadFailed = true;
+			loaded = false;
+			log('warn', 'explorer', 'library index load failed', String(error));
 		}
-	})();
+	});
 	return loading;
 }
 
@@ -338,16 +470,112 @@ function mergeIndex(a, b) {
 	return { folders: join(a.folders, b.folders), items: join(a.items, b.items), hidden: join(a.hidden, b.hidden) };
 }
 
-async function persistIndex() {
+/** @type {BroadcastChannel | null} another tab's write says so here, and this tab re-reads */
+let indexChannel = null;
+function listenForOtherTabs() {
+	if (indexChannel || typeof BroadcastChannel === 'undefined') return;
 	try {
-		await idbPut(INDEX_KEY, {
-			folders: get(explorerFolders),
-			items: get(explorerItems),
-			hidden: get(hiddenItems)
+		indexChannel = new BroadcastChannel('tp-library-index');
+		indexChannel.onmessage = () => void refreshLibraryIndex();
+	} catch {}
+}
+
+/** @type {Promise<any>} writes run one at a time, so `indexBase` always names the last one */
+let indexQueue = Promise.resolve();
+/** @type {ReturnType<typeof setTimeout> | null} */
+let indexRetry = null;
+let indexRetryMs = 0;
+
+async function writeIndexNow() {
+	/** @type {any} */
+	let seen = null;
+	/** @type {any} */
+	let merged = null;
+	try {
+		await idbUpdate(INDEX_KEY, (stored) => {
+			const disk = readableIndex(stored);
+			seen = localIndex();
+			merged =
+				indexBase?.stamp && disk.stamp === indexBase.stamp
+					? { ...seen }
+					: mergeLibraryIndex(indexBase, seen, disk);
+			merged.stamp = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+			return merged;
 		});
+		indexBase = merged;
+		adoptIndex(seen, merged);
+		if (indexLoadFailed) {
+			// the write read the whole disk index: the library is complete again
+			indexLoadFailed = false;
+			loaded = true;
+			loading = null;
+			listenForOtherTabs();
+		}
+		indexWriteFailed = false;
+		indexRetryMs = 0;
+		try {
+			indexChannel?.postMessage('index');
+		} catch {}
+		return true;
 	} catch (error) {
-		console.log('explorer persist failed', error);
+		indexWriteFailed = true;
+		log('warn', 'explorer', 'library index write failed', String(error));
+		// the change is still in this tab's stores: write it again a little later
+		indexRetryMs = Math.min(Math.max(indexRetryMs * 2, 2000), 60_000);
+		if (!indexRetry)
+			indexRetry = setTimeout(() => {
+				indexRetry = null;
+				void persistIndex();
+			}, indexRetryMs);
+		return false;
 	}
+}
+
+/**
+ * Write the index (merged with the disk, see `indexBase`). Never rejects: resolves to
+ * whether the write landed, so a caller about to delete bytes can depend on it.
+ * @returns {Promise<boolean>}
+ */
+function persistIndex() {
+	const run = indexQueue.then(writeIndexNow, writeIndexNow);
+	indexQueue = run;
+	return run;
+}
+
+/** dataloss-index: did the last Library index write fail (or the boot read)? A caller that
+ * would delete old bytes because the index names their replacement checks this first. */
+export function libraryIndexAtRisk() {
+	return indexWriteFailed || indexLoadFailed;
+}
+
+/** dataloss-index: re-read the index another tab wrote (merge, nothing written). */
+export async function refreshLibraryIndex() {
+	if (typeof indexedDB === 'undefined' || !loaded) return;
+	await (indexQueue = indexQueue.then(async () => {
+		try {
+			const seen = localIndex();
+			const disk = readableIndex(await idbGet(INDEX_KEY));
+			if (indexBase?.stamp && disk.stamp === indexBase.stamp) return;
+			adoptIndex(seen, mergeLibraryIndex(indexBase, seen, disk));
+			// rows changed locally since `seen` still differ from this base: the next write keeps them
+			indexBase = disk;
+		} catch {}
+	}));
+}
+
+/** TEST SEAM (unit): forget what this module knows about the stored index. */
+export function resetLibraryIndexForTest() {
+	loaded = false;
+	loading = null;
+	indexBase = null;
+	indexLoadFailed = false;
+	indexWriteFailed = false;
+	indexQueue = Promise.resolve();
+	indexChannel?.close();
+	indexChannel = null;
+	if (indexRetry) clearTimeout(indexRetry);
+	indexRetry = null;
+	indexRetryMs = 0;
 }
 
 // ---- folders ----

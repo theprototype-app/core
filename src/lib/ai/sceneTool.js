@@ -441,7 +441,10 @@ async function restoreAction(args, by, owner) {
 			}
 			const lv = await import('../levels');
 			if (!crowd) {
-				if (!(await lv.restoreSceneVersion(v.name, v.hash))) return fail('that version could not be opened (its file may not be on this device yet: try again once it has arrived)');
+				// nobody is at a dialog for this call: unsaved work with no copy stops the restore
+				const done = await (await import('../sceneOpenGuard')).restoreVersionGuarded(v.name, v.hash, { ask: false });
+				if (done === 'unsaved') return fail('the scene on screen has unsaved changes that could not be kept as a version first: save it (scene {action: "save"}), or ask the person', { refused: true });
+				if (!done) return fail('that version could not be opened (its file may not be on this device yet: try again once it has arrived)');
 				await switched();
 				return { restored: true, scene: v.name, version: v.hash.slice(0, 12), note: 'The scene changed: call list_scene before editing (every uuid from before is gone). Your undo steps and checkpoints (history) from before the switch end here.' };
 			}
@@ -464,6 +467,8 @@ async function proposeVersion(v, lv) {
 	try {
 		await lv.publishCurrentIfChanged({ force: true });
 	} catch {}
+	// the copy above is skipped for a guest and can fail: a proposal never replaces work that has no copy
+	if ((await import('../sceneOpenGuard')).sceneAtRisk()) return fail('the scene on screen has unsaved changes that could not be kept as a version first: save it (scene {action: "save"}), or ask the person', { refused: true });
 	const item = await lv.resolveLevelItem(v.hash);
 	const blob = item ? await ex.itemBlob(item.id) : null;
 	/** @type {any} */

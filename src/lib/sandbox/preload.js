@@ -4,7 +4,9 @@
 // it starts to arrive, so the engine loads while the objects build. A scene with no code loads nothing
 // (no idle preload for every scene). A LEAF beside engine.js: it only reads the payload.
 
-import { sandboxNow, sandboxReady } from './engine.js';
+import { get } from 'svelte/store';
+import { sandboxNow, sandboxReady, holdForeign } from './engine.js';
+import { libraryProvider } from '../cloudHooks.js';
 import { builtinCodeActive } from '../builtinCode.js';
 import { CODE_NODE_TYPES } from '../graphContract.js';
 
@@ -43,6 +45,7 @@ export function payloadCarriesCode(payload) {
 /** Start loading the engine now if this payload will need it. Never throws, never waits.
  * @param {any} payload @returns {boolean} whether a load was started (or the engine is already there) */
 export function preloadSandboxFor(payload) {
+	denyCheckFor(payload);
 	if (sandboxReady()) return true;
 	try {
 		if (!payloadCarriesCode(payload)) return false;
@@ -50,5 +53,17 @@ export function preloadSandboxFor(payload) {
 		return true;
 	} catch {
 		return false;
+	}
+}
+
+/** 116 moderation (SR M9): a scene being opened, joined or played is matched against the library's deny-list
+ * (only when a provider offers `denylist`); foreign code waits for the answer. Never throws. @param {any} payload */
+export function denyCheckFor(payload) {
+	try {
+		const p = get(libraryProvider);
+		if (!p || typeof p.denylist !== 'function' || !payload || typeof payload !== 'object') return;
+		holdForeign(import('../community/denyCheck.js').then((m) => m.checkScene(payload, p)));
+	} catch {
+		// the check is the plugin's; a failure leaves the scene as it was
 	}
 }

@@ -335,6 +335,60 @@ function putRaw(key, value) {
 	});
 }
 
+/**
+ * READ-MODIFY-WRITE one key in ONE readwrite transaction. IndexedDB runs readwrite
+ * transactions on a store one at a time, across every tab of the origin, so no other
+ * tab's write can land between the read and the put: the shape a document several tabs
+ * write (the Library index, the project manifest) needs, where a plain put is last
+ * writer wins. And a read that FAILS writes nothing, so a document that could not be
+ * read is never replaced by a guess.
+ *
+ * `fn` is synchronous (an await would end the transaction) and gets the stored value
+ * (`undefined` when the key is absent); it returns the value to store, or `undefined`
+ * to leave the key as it is. Resolves to what the key holds afterwards. A throw from
+ * `fn` aborts the transaction and rejects with that error. For values with no Blob in
+ * them: the buffer fallback above is not applied here.
+ * @param {string} key @param {(current: any) => any} fn @returns {Promise<any>}
+ */
+export function idbUpdate(key, fn) {
+	if (memoryStore) {
+		try {
+			const next = fn(memoryStore.get(String(key)));
+			if (next !== undefined) memoryStore.set(String(key), next);
+			return Promise.resolve(memoryStore.get(String(key)));
+		} catch (error) {
+			return Promise.reject(error);
+		}
+	}
+	return withDb('update', (db) => {
+		const tx = db.transaction(STORE, 'readwrite');
+		const store = tx.objectStore(STORE);
+		const request = store.get(key);
+		/** @type {any} */
+		let out;
+		/** @type {any} */
+		let thrown = null;
+		request.onsuccess = () => {
+			try {
+				const current = decodeBlobs(request.result);
+				const next = fn(current);
+				out = next === undefined ? current : next;
+				if (next !== undefined) store.put(next, key);
+			} catch (error) {
+				thrown = error ?? new Error('idb update failed');
+				try {
+					tx.abort();
+				} catch {}
+			}
+		};
+		const promise = settle(tx, () => out).catch((error) => {
+			throw thrown ?? error;
+		});
+		applyForcedFailure(tx, request);
+		return promise;
+	});
+}
+
 /** All keys in the store (used to list saved environment presets) */
 export function idbKeys() {
 	if (memoryStore) return Promise.resolve([...memoryStore.keys()]);

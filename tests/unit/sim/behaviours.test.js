@@ -2,6 +2,8 @@
 // session-clock timers that survive the host leaving, seeded rand, the two proof ports.
 import { describe, it, expect, vi } from 'vitest';
 import { createBehaviourSim, exampleSource } from './behaviourSim.js';
+// 116: these behaviours are not on this device's made-here list, so every row here also proves a game's
+// behaviour runs unchanged as code by someone else (own runtime, capability rows, budget)
 
 const WAVES = exampleSource('waves-spawner.js');
 const REACH = exampleSource('towers-reach.js');

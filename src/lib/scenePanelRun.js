@@ -9,6 +9,8 @@
 // WHAT IT REACHES (R3): queued create / copy / move / remove, checked by agentPanelCore.checkRunEdits, applied
 // through the same local paths the AI's free-tier scene tools use (create_objects, its `from` copy, the transform
 // write, delete): role, lock, replication and undo come with them. Nothing else.
+import { isDenied } from './sandbox/madeHere.js';
+import { REMOVED_TEXT } from './sandbox/engine.js';
 import { get, derived } from 'svelte/store';
 import { registerHistoryKind, recordEntry, beginHistoryBatch, endHistoryBatch } from './history';
 import { objectsGroup, lockedObjects, isLocked, selectedObjects } from '../stores/sceneStore.js';
@@ -252,6 +254,8 @@ async function runPress(id, p, ev, opts) {
 	const now = scenePanelById(id);
 	// R2: a script changed while the press was on its way never runs in its place
 	if (!now || now.script !== p.script || !isScenePanelMine(now) || !mayEditPanels()) return 'the panel changed: nothing ran';
+	// 116 moderation: a panel script the community library removed does not run (until Keep running)
+	if (isDenied(now.script)) return (note(id, REMOVED_TEXT + '.', 'warn'), 'removed from the community library');
 	const out = runPanelScriptInGuest(now.script, { control: ev.control, kind: ev.kind, value: ev.value }, now.values, (Date.now() ^ ++seq) >>> 0, readers, RUN_EDITS_MAX);
 	if (!out) return (note(id, 'The script engine is still loading. Try again.', 'warn'), 'the script engine is still loading');
 	if (out.error) return (note(id, 'Script error: ' + out.error, 'error'), 'script error: ' + out.error);

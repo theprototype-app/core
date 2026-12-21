@@ -153,7 +153,7 @@ export function pauseDenied(hit) {
 	showToast(
 		REMOVED_TEXT + (keep ? '. Its code is paused.' : '. Its code does not run here.'),
 		keep ? [{ label: 'Keep running', action: () => void keepRunning() }] : [],
-		keep ? { play: true, keep: true } : { play: true }
+		{ play: true, keep } // only a person presses Keep running
 	);
 	return true;
 }

@@ -11,6 +11,7 @@
 	// Mirror X, stamp, new-map size, channel view, what a stroke paints). A lazy chunk: UvEditor imports it with the
 	// painter (meshPaint.js) when Paint is armed, so none of it is in the boot bundle.
 	import Icon from '../ui/Icon.svelte';
+	import Slider from '../ui/Slider.svelte';
 	import HudImagePicker from '../hud/HudImagePicker.svelte';
 	import {
 		paintChannel, paintValue, paintHardness, paintOpacity, paintFlow, paintErase, paintMirror, paintStamp,
@@ -151,8 +152,8 @@
 	</div>
 	<label class="mt-2 block text-[11px] text-text-muted" title="How far from the edge Edges and Cavity paint">
 		Rule width <span class="tabular-nums text-text-2">{ruleWidthCm} cm</span>
-		<input id="paint-rule-width" type="range" min="1" max="50" step="1" class="mt-1 w-full accent-accent"
-			value={ruleWidthCm} oninput={(e) => (ruleWidthCm = parseInt(e.currentTarget.value, 10) || 5)} />
+		<Slider id="paint-rule-width" class="mt-1" width="100%" min={1} max={50} step={1} readout={false}
+			value={ruleWidthCm} onchange={(/** @type {number} */ v) => (ruleWidthCm = Math.round(v) || 5)} />
 	</label>
 {/if}
 <label class="mt-2 flex items-center gap-2 text-[11px] text-text-muted" title="Show the channel you are painting by itself on the model (only on your screen)">

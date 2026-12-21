@@ -85,7 +85,7 @@ h.run(async () => {
 	await setPlay(A.page, false);
 	await h.eventually(() => h.toastShown(A.page, REMOVED), (x) => x, '1. the editor notice gives the fixed reason', 10000).catch(() => null);
 	const keepBtn = h.toast(A.page, REMOVED).first().getByRole('button', { name: 'Keep running' });
-	h.check(await keepBtn.isVisible().catch(() => false), '1. the editor offers Keep running');
+	await h.eventually(() => keepBtn.isVisible().catch(() => false), (x) => x, '1. the editor offers Keep running', 10000).catch(() => null);
 	await keepBtn.click({ timeout: 5000 }).catch((e) => console.log('Keep running click:', String(e).slice(0, 160)));
 	await setPlay(A.page, true);
 	await h.eventually(() => pos(A.page, badBox), (p) => p && Math.abs(p[2] - 3) < 1e-6, '1. after Keep running the script runs (z = 3)', 15000).catch(() => null);

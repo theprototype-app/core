@@ -318,12 +318,11 @@ h.run(async () => {
 		return { ok: ok !== false, top };
 	}, box2);
 	h.check(grab.ok && grab.top >= 0, `the top face is grabbed and held 0.4 up (premise: ${JSON.stringify(grab)})`);
-	const m1 = await marksNow(A.page, box2);
-	h.check(m1.segments === 4 && m1.off === 0 && Math.abs(m1.maxY - 0.9) < 1e-5, `during the held grab the creased lines sit on the moved edges (y ${m1.maxY?.toFixed(3)}, ${m1.off} ends off the cage; they stayed at y 0.500 before)`);
+	// the marks follow on the tick after each write (syncEditMarks), not inside it: wait for that tick, bounded
+	await h.eventually(() => marksNow(A.page, box2), (m) => m.segments === 4 && m.off === 0 && Math.abs(m.maxY - 0.9) < 1e-5, 'during the held grab the creased lines sit on the moved edges (y 0.900, 0 ends off the cage; they stayed at y 0.500 before)');
 	await call(A.page, 'commitFaceGrab');
 	await A.page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-	const m2 = await marksNow(A.page, box2);
-	h.check(m2.segments === 4 && m2.off === 0 && Math.abs(m2.maxY - 0.9) < 1e-5, `and after the grab is committed (${JSON.stringify(m2)})`);
+	await h.eventually(() => marksNow(A.page, box2), (m) => m.segments === 4 && m.off === 0 && Math.abs(m.maxY - 0.9) < 1e-5, 'and after the grab is committed (4 segments on the cage at y 0.9)');
 	// vertex mode: drag one top corner
 	await call(A.page, 'exitFaceEdit');
 	const from2 = await A.page.evaluate((u) => {
@@ -350,12 +349,10 @@ h.run(async () => {
 			await A.page.evaluate(({ from, i }) => window.__tp.test.v1.meshEdit.vrDragHandleTo({ x: from[0] + 0.05 * i, y: from[1] + 0.1 * i, z: from[2] }), { from: from2, i });
 			await A.page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 		}
-		const m4 = await marksNow(A.page, box2);
-		h.check(m4.segments === 4 && m4.off === 0 && Math.abs(m4.maxY - 1.2) < 1e-4, `during the vertex drag the creased lines follow the corner (y ${m4.maxY?.toFixed(3)}, ${m4.off} ends off the cage)`);
+		await h.eventually(() => marksNow(A.page, box2), (m) => m.segments === 4 && m.off === 0 && Math.abs(m.maxY - 1.2) < 1e-4, 'during the vertex drag the creased lines follow the corner (y 1.200, 0 ends off the cage)');
 		await A.page.evaluate(() => window.__tp.test.v1.meshEdit.vrEndHandleDrag());
 		await A.page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-		const m5 = await marksNow(A.page, box2);
-		h.check(m5.segments === 4 && m5.off === 0 && Math.abs(m5.maxY - 1.2) < 1e-4, `and after the drag ends (${JSON.stringify(m5)})`);
+		await h.eventually(() => marksNow(A.page, box2), (m) => m.segments === 4 && m.off === 0 && Math.abs(m.maxY - 1.2) < 1e-4, 'and after the drag ends (4 segments on the cage at y 1.2)');
 	}
 	await A.page.evaluate(() => window.__tp.test.v1.meshEdit.exitEditMode());
 

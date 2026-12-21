@@ -28,7 +28,7 @@
 	});
 
 	// a11y: the card never takes the focus, so a screen reader is told it is there: its own words, then its answers
-	let spokenFor = '';
+	let spokenFor: number | string = '';
 	$effect(() => {
 		const c = card;
 		if (!c || c.id === spokenFor) return;

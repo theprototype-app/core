@@ -197,14 +197,18 @@ export function noteHeard(peerId, now = sessionNow()) {
 	trim(heardAt);
 }
 
-/** peer -> when it was last heard before the link now open (taken by a heal, so a heal handshake heard first does not hide the drop) */
+/** peer -> when it was last heard before the link now open, and when that link's first message came (taken by a
+ * heal that follows soon, so heal messages heard before this page's heal handshake do not hide the drop)
+ * @type {Map<string, {heard: number, at: number}>} */
 const heardBeforeLink = new Map();
 
-/** The first message over a new link from `peerId`, before it is noted as heard @param {string} peerId */
-export function noteLinkOpened(peerId) {
-	const at = heardAt.get(peerId);
+/** The first message over a new link from `peerId`, before it is noted as heard @param {string} peerId @param {number} [now] */
+export function noteLinkOpened(peerId, now = sessionNow()) {
 	heardBeforeLink.delete(peerId);
-	if (at !== undefined) heardBeforeLink.set(peerId, at);
+	const floor = healFloor.get(peerId);
+	if (floor && now <= floor.until) return; // this page's heal ran first: it is dated already
+	const heard = heardAt.get(peerId);
+	if (heard !== undefined) heardBeforeLink.set(peerId, { heard, at: now });
 	trim(heardBeforeLink);
 }
 
@@ -216,8 +220,10 @@ export function noteLinkHealed(peerId, now = sessionNow()) {
 		cur.until = now + LOCK_HEAL_FLOOR_MS;
 		return;
 	}
-	const before = heardBeforeLink.get(peerId);
+	const link = heardBeforeLink.get(peerId);
 	heardBeforeLink.delete(peerId);
+	// only a link that opened a moment ago (an older one's moment is another drop's)
+	const before = link && now - link.at <= LOCK_HEAL_BACKDATE_MS ? link.heard : undefined;
 	healFloor.delete(peerId);
 	healFloor.set(peerId, { heard: before ?? heardAt.get(peerId) ?? null, until: now + LOCK_HEAL_FLOOR_MS });
 	trim(healFloor);

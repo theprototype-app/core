@@ -149,6 +149,7 @@ export function applyAskKnown(sender, context) {
 	const gone = new Set(remove);
 	const want = [...skip].filter((uuid) => !gone.has(uuid));
 	// ...and when it cannot be asked back, the reply carries our copy after all (both pages end the same)
+	// (`want` is there only for an agent's ask; a person's ask leaves out what it holds newer, as ever)
 	if (want.length && context.want) {
 		let asked = false;
 		try {

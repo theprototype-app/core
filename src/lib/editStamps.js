@@ -205,9 +205,10 @@ export function healVerdict(known, roots, askerWinsTie, asker) {
 
 /**
  * An agent's page, asked by its own host over a link that came back for the objects the host left out of its reply
- * because this page's copy is newer (`want`, decided by the host from this page's ask, healVerdict): of those, the
- * top-level objects this page holds and changed ITSELF after it last heard the host (`since`, before the drop).
- * Only these go back; a host cannot pull anything else of an agent's world this way.
+ * because this page's copy is newer (`want`, decided by the host per tree from this page's ask, healVerdict): those
+ * this page holds, and only when it changed something ITSELF after it last heard the host (`since`, before the drop),
+ * which is all its ask said. The host holds each of them too (it asks only for its own): no other part of an agent's
+ * world goes this way. Every asked one goes, so a part moved to another tree meanwhile cannot leave a tree in neither reply.
  * @param {string[]} want top-level ids the host asked for (already shape-checked)
  * @param {{uuid: string, ids: string[]}[]} roots our top-level objects, each with every id in its tree
  * @param {number} since session time this page last heard the host before the drop
@@ -215,12 +216,9 @@ export function healVerdict(known, roots, askerWinsTie, asker) {
  */
 export function ownChangedSince(want, roots, since) {
 	const asked = new Set(want);
-	return roots
-		.filter((root) => asked.has(root.uuid) && root.ids.some((id) => {
-			const s = edits.get(id);
-			return !!s && s.from === '' && s.at > since;
-		}))
-		.map((root) => root.uuid);
+	const mine = (/** @type {Map<string, Stamp>} */ map) => [...map.values()].some((s) => s.from === '' && s.at > since);
+	if (!mine(edits) && !mine(gone)) return [];
+	return roots.filter((root) => asked.has(root.uuid)).map((root) => root.uuid);
 }
 
 /** @returns {number} session time the scene on screen was put there (the last clear), -Infinity before any */

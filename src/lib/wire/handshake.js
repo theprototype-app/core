@@ -46,7 +46,7 @@ import { kitEntityPayloads } from '$lib/kit/entityApp.js'; // 34 R2 (kit-entitie
 import { behaviourPayloads } from '$lib/behaviours/load.js';
 import { localSceneCount, connectDecisionApplies, noteHandshakeDeferred, registerWorldStatePush } from '$lib/sessions';
 import { isVRMode, lockedObjects, objectsGroup } from '../../stores/sceneStore';
-import { knownForAsk } from '$lib/editStamps'; // reconnect keeps the newest copy
+import { knownForAsk, stampsClearedAt } from '$lib/editStamps'; // reconnect keeps the newest copy
 import { userdata, waitingForApproval, peers } from '../../stores/appStore';
 import { get } from 'svelte/store';
 import { STATE_PULLS } from './registry.js';
@@ -134,7 +134,9 @@ export function requestFullState(self, conn, opts = {}) {
 	// the host leaves those out of its reply and asks for them back (`want`, sessionHandshake.pushOwnChanged)
 	// (a link that did not drop, e.g. a host back from a reload: nothing, as before)
 	const agent = myKind() === 'agent';
-	const since = agent && get(sessionHost) === conn.peer ? heardBeforeHeal(conn.peer) : null;
+	const heard = agent && get(sessionHost) === conn.peer ? heardBeforeHeal(conn.peer) : null;
+	// ...and only about the scene it held then (none put on screen here since)
+	const since = heard !== null && stampsClearedAt() <= heard ? heard : null;
 	const known = opts.known && (!agent || since !== null) ? knownForAsk(conn.peer, holdsObject, agent ? { ownSince: since } : {}) : undefined;
 	sendToPeer(conn, {type: 'getobjects', count: localSceneCount(), ...(opts.arriving ? { arriving: true } : {}), ...(known ? { known } : {})})
 	noteSnapshotAsked(conn.peer)

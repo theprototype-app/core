@@ -54,16 +54,18 @@ describe('the host decides, per tree, as between two people', () => {
 describe('ownChangedSince', () => {
 	beforeEach(() => clearEditStamps(0));
 
-	it('gives back only asked objects this page changed itself after the drop', () => {
+	it('gives back every asked object this page holds, only when it changed something itself after the drop', () => {
 		noteEditMessage(move('before'), 100); // before the drop: the host has it
-		noteEditMessage(move('mine'), 300);
 		noteEditMessage(move('heard'), 300, { from: 'H', holds: all }); // the host's own news
-		noteEditMessage(move('part'), 310); // a part changed inside a tree
-		noteEditMessage(move('notAsked'), 300);
-		const roots = [root('before'), root('mine'), root('heard'), root('tree', ['part']), root('untouched'), root('notAsked')];
-		const want = ['before', 'mine', 'heard', 'tree', 'untouched', 'elsewhere'];
-		expect(ownChangedSince(want, roots, 200)).toEqual(['mine', 'tree']);
+		const roots = [root('before'), root('heard'), root('tree', ['part']), root('untouched')];
+		const want = ['before', 'tree', 'elsewhere'];
+		expect(ownChangedSince(want, roots, 200)).toEqual([]); // nothing of its own since: its ask said nothing
+		noteEditMessage(move('part'), 310); // a part changed inside a tree (or moved out of another one)
+		expect(ownChangedSince(want, roots, 200)).toEqual(['before', 'tree']);
 		expect(ownChangedSince([], roots, 200)).toEqual([]);
+		clearEditStamps(0);
+		noteEditMessage({ type: 'delete', uuid: 'x' }, 320); // a removal of its own counts too
+		expect(ownChangedSince(want, roots, 200)).toEqual(['before', 'tree']);
 	});
 });
 
@@ -99,6 +101,21 @@ describe('heardBeforeHeal', () => {
 		noteHeard('H', 2000);
 		noteLinkHealed('H', 2100);
 		expect(heardBeforeHeal('H', 2200)).toBe(2000);
+		forgetLink('H');
+	});
+
+	it("does not take another drop's moment: a link opened long ago, or one whose heal already ran", () => {
+		forgetLink('H');
+		noteHeard('H', 100);
+		noteLinkOpened('H', 1000); // a link (a reload, a first heal) opened long ago...
+		noteHeard('H', 90000); // ...heard until the next drop
+		noteLinkHealed('H', 95000); // this heal runs before the new link's first message
+		expect(heardBeforeHeal('H', 95100)).toBe(90000);
+		noteLinkOpened('H', 95200); // the new link's first message, after the heal: it leaves nothing behind
+		noteHeard('H', 95300);
+		noteHeard('H', 200000);
+		noteLinkHealed('H', 200000 + LOCK_HEAL_FLOOR_MS + 50000);
+		expect(heardBeforeHeal('H', 200000 + LOCK_HEAL_FLOOR_MS + 50001)).toBe(200000);
 		forgetLink('H');
 	});
 });

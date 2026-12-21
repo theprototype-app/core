@@ -6,7 +6,7 @@
  */
 import { gateDraftsInbound } from '../objectPermissions';
 import { admitRate, chargeHealRemoval } from '$lib/peerRateGate';
-import { noteEditMessage, isHealRemoval } from '$lib/editStamps'; // reconnect keeps the newest copy
+import { noteEditMessage, isHealRemoval, stampsClearedAt } from '$lib/editStamps'; // reconnect keeps the newest copy
 import { sessionNow } from '$lib/sessionClock';
 import { sessionHost } from '$lib/connectionState';
 import { admitPlayGuest } from '$lib/playGuest';
@@ -138,7 +138,7 @@ export function createReceiver(self, conn) {
 		if (data?.type === 'getobjects' && Array.isArray(data.want) && !peerFacts.answersPull(data.type)) {
 			const since = heardBeforeHeal(conn.peer);
 			// one ask back per heal (a repeat walks nothing and sends nothing)
-			if (get(sessionHost) === conn.peer && since !== null && healPushes.get(conn.peer) !== since && sameRoomOrUnknown(conn.peer)) {
+			if (get(sessionHost) === conn.peer && since !== null && stampsClearedAt() <= since && healPushes.get(conn.peer) !== since && sameRoomOrUnknown(conn.peer)) {
 				healPushes.clear();
 				healPushes.set(conn.peer, since);
 				pushOwnChanged(conn.peer, data.want, since);

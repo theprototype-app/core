@@ -171,4 +171,23 @@ export default behaviour({ name: 'R', on: { load() { kit.levels.select(2); this.
 		expect(ctx.state.ran).toBe(4);
 		expect(foreignSlots().find((s) => s.key === ELSEWHERE)?.paused).toBe(false);
 	});
+
+	it('a loop over kit calls is still stopped: past the excused share a frame the kit\'s work counts, and the slot pauses', async () => {
+		const spin = (/** @type {number} */ ms) => { const t = performance.now(); while (performance.now() - t < ms) { /* host work */ } };
+		const src = `// a kit loop
+export default behaviour({ name: 'R', on: { load() { for (let i = 0; i < 10; i++) kit.levels.select(i); this.state.ran = (this.state.ran || 0) + 1; } } });`;
+		const { def, scope } = await compileBehaviourInGuest(src);
+		const face = { levels: { select: () => (spin(ENGINE_EXCUSED_FRAME_MS / 4), true) } };
+		const ctx = { id: 'b6', params: {}, state: /** @type {any} */ ({}), object: null, kit: face };
+		scope.bind(face);
+		for (let f = 0; f < 4; f++) {
+			try { def.on.load.call(ctx); } catch { /* paused */ }
+			foreignFrame();
+		}
+		scope.dispose();
+		// 10 calls of a quarter of the excused share each: 2.5 x the share a frame, so the rest counts and three frames pause it
+		expect(foreignSlots().find((s) => s.key === ELSEWHERE)?.paused).toBe(true);
+		expect(ctx.state.ran ?? 0).toBeLessThan(4);
+		resumeForeign(ELSEWHERE);
+	});
 });

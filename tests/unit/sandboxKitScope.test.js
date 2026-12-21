@@ -9,7 +9,7 @@ import {
 } from '../../src/lib/sandbox/engine.js';
 import { runScriptValue, runScript } from '../../src/lib/scriptRuntime.js';
 import { scriptErrors } from '../../src/stores/flowStore';
-import { madeHereDebug, noteKitCode, kitOfCode, foreignKeyOf, deriveOrigin, codeTextsIn } from '../../src/lib/sandbox/madeHere.js';
+import { madeHereDebug, markMadeHere, isMadeHere, noteKitCode, kitOfCode, foreignKeyOf, deriveOrigin, codeTextsIn } from '../../src/lib/sandbox/madeHere.js';
 import { compileBehaviourInGuest } from '../../src/lib/sandbox/behaviours.js';
 import { newForeignGuest } from '../../src/lib/sandbox/engine.js';
 import { readStored, writeStored } from '../../src/lib/gameStorage.js';
@@ -71,6 +71,12 @@ describe('the device record of kit code', () => {
 		noteKitCode(['odd'], 'a/b c', 'Odd');
 		const k = foreignKeyOf('odd');
 		expect(k.key).toMatch(/^kit:x[0-9a-f]{24}$/);
+	});
+	it('a kit text cannot be made the person\'s by saving or copying it unchanged; an edit can', () => {
+		noteKitCode(['kit text;'], 'doorkit', 'Door system');
+		expect(markMadeHere('kit text;')).toBe(false);
+		expect(isMadeHere('kit text;')).toBe(false);
+		expect(markMadeHere('kit text; // mine')).toBe(true);
 	});
 	it('code texts inside a part are found at any depth', () => {
 		expect(codeTextsIn({ objects: [{ userData: { behaviour: { code: 'a' } } }, { code: 'b' }] })).toEqual(['a', 'b']);

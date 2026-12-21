@@ -63,7 +63,7 @@ const PROVIDER = `(k) => {
 	window.__tp.test.v1.cloudHooks.setLibraryProvider({
 		search: async () => ({ items: [listing] }),
 		get: async (id) => (id === k.item ? { ...listing } : null),
-		versions: async (id) => (id === k.item ? [{ id: 'ver1', item: k.item, owner: k.owner, version: '1.2.0', license: 'MIT', created: '2026-12-01', digest: window.__lib.digest }] : []),
+		versions: async (id) => (id === k.item ? [{ id: 'ver1', item: k.item, owner: k.owner, version: '1.2.0', license: 'MIT', created: '2026-12-01', digest: window.__lib.digest, yanked: !!window.__lib.yank }] : []),
 		fetchBundle: async (vid) => { window.__lib.fetches++; return bytes(k[window.__lib.serve]); }
 	});
 }`;
@@ -191,6 +191,18 @@ h.run(async () => {
 	h.check(m5?.result === 'refused' && m5.code === 'modules', '5. a kit with module code is refused: ' + short(m5));
 	h.check(JSON.stringify(await state(A.page)) === JSON.stringify(s5), '5. nothing was written');
 	await A.page.evaluate((d) => ((window.__lib.serve = 'good'), (window.__lib.digest = d)), K.digest);
+
+	console.log('\n=== 5b. taken down while the card is open: Add writes nothing ===');
+	const s5b = await state(A.page);
+	await ask(A.page);
+	await card(A.page).waitFor({ timeout: 15000 });
+	await A.page.evaluate(() => (window.__lib.yank = true));
+	await A.page.waitForTimeout(800);
+	await A.page.locator('[data-kit-answer="add"]').click();
+	const y5 = await waitAnswer(A.page, '5b. answered');
+	h.check(y5?.result === 'refused' && y5.code === 'removed', '5b. a version taken down after the card opened is refused at Add: ' + short(y5));
+	h.check(JSON.stringify(await state(A.page)) === JSON.stringify(s5b), '5b. nothing was written');
+	await A.page.evaluate(() => (window.__lib.yank = false));
 
 	console.log('\n=== 6. a link opens the listing; a Viewer cannot add ===');
 	const f6 = await A.page.evaluate(() => window.__lib.fetches);

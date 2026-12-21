@@ -144,6 +144,24 @@ async function moduleNames() {
 /** a part element as the object loader reads it (a bare object row is wrapped) @param {any} el */
 const asElement = (el) => (el && typeof el === 'object' && el.object && typeof el.object === 'object' ? el : { metadata: { version: 4.6, type: 'Object', generator: 'Object3D.toJSON' }, object: el });
 
+/** at the Add press: the listing, its version and the deny-list again (no bundle fetch) @param {any} kit */
+async function stillListed(kit) {
+	try {
+		/** @type {any} */
+		const provider = get(libraryProvider);
+		if (!provider || typeof provider.get !== 'function' || typeof provider.versions !== 'function') return false;
+		const listing = await provider.get(kit.listing.id);
+		if (!listing || listing.id !== kit.listing.id || listing.hold) return false;
+		const list = await provider.versions(kit.listing.id);
+		const record = (Array.isArray(list) ? list : []).find((/** @type {any} */ r) => r && r.id === kit.record.id);
+		if (!record || record.yanked) return false;
+		const denied = await deniedHashes(provider, record, kit.listing.id);
+		return !I.pieceHashes(kit.manifest, kit.digest).some((h) => denied.has(h));
+	} catch {
+		return false;
+	}
+}
+
 /**
  * The person pressed Add: the kit's checked code texts (node files, panel scripts, every `code` inside its
  * part) run in THIS kit's own slot on this device: its own runtime, budget, storage and reach.
@@ -312,6 +330,8 @@ export async function requestKitInstall(ask, opts = {}) {
 	const choice = await answer;
 	if (choice !== 'add') return { result: 'declined' };
 	if (!mayAdd()) return refused('viewer');
+	// the card may have stayed open: a version taken down or deny-listed since is not written
+	if (!(await stillListed(kit))) return refused('removed');
 	await noteKit(kit);
 	const missed = await write(kit);
 	showToast(I.sceneLine(kit.from) + (missed.length ? '. Not added: ' + missed.join(', ') + '.' : ''));

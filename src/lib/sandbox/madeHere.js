@@ -123,6 +123,8 @@ export function markMadeHere(code, opts = {}) {
 	if (!h) return true;
 	if (here.has(h)) return true;
 	if (seenForeign.has(h)) return false;
+	// a kit's text stays the kit's: saving it unchanged (or an AI copying it) never makes it the person's
+	if (kits.has(h)) return false;
 	if (opts.prev !== undefined && opts.prev !== null && codeHash(opts.prev) === h) return false; // unchanged and not on the list
 	const next = [...read().filter((x) => x !== h), h].slice(-CAP);
 	here = new Set(next);

@@ -31,6 +31,17 @@
 		event.preventDefault();
 		onMineMenu(type.slice('library:'.length), event.clientX, event.clientY);
 	}
+	// a11y-250b: Enter or Space adds the focused node (a tap); the Menu key or Shift+F10 opens a My nodes node's menu at it
+	function onItemKey(e: KeyboardEvent, type: string) {
+		if (e.key === 'Enter' || e.key === ' ') {
+			e.preventDefault();
+			onPick(type);
+		} else if ((e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) && type.startsWith('library:mine/')) {
+			e.preventDefault();
+			const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+			onMineMenu(type.slice('library:'.length), Math.round(r.left + r.width / 2), Math.round(r.bottom));
+		}
+	}
 
 	const socketNames = (list: any[]) => list.map((s: any) => s.name);
 	const libraryEntry = (m: any) => ({
@@ -186,11 +197,7 @@
 				on:pointerup={onItemPointerUp}
 				on:click={() => onItemClick(node.type)}
 				on:contextmenu={(event) => onItemContextMenu(event, node.type)}
-				on:keydown={(e) => {
-					if (e.key !== 'Enter' && e.key !== ' ') return;
-					e.preventDefault();
-					onPick(node.type);
-				}}
+				on:keydown={(e) => onItemKey(e, node.type)}
 				draggable={true}
 			>
 				<div

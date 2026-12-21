@@ -225,6 +225,12 @@
 		.pn-act kbd {
 			display: none; /* a touch player has no P key; the button is the way */
 		}
+		/* a finger needs 44 px on any touch screen, folded or unfolded */
+		.pn-act,
+		.pn-close {
+			min-height: 44px;
+			min-width: 44px;
+		}
 	}
 	.pn-more {
 		flex: none;

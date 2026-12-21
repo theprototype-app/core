@@ -14,6 +14,32 @@
 	/** @type {{provider: any, kind: string, q?: string, item?: string, quiet?: boolean}} */
 	let { provider, kind, q = '', item = $bindable(''), quiet = false } = $props();
 
+	// a11y: a kit card's press opens its listing with the focus inside it (the card is gone), and Back gives the focus
+	// to that card again (the grid may be a fresh instance that loads first, so the lookup waits a few frames)
+	let fromKit = '';
+	/** @param {string} sel */
+	function focusSoon(sel) {
+		let n = 0;
+		const go = () => {
+			const el = document.querySelector(sel);
+			if (el instanceof HTMLElement) el.focus();
+			else if (++n < 120) requestAnimationFrame(go);
+		};
+		requestAnimationFrame(go);
+	}
+	/** @param {string} id */
+	function openKit(id) {
+		fromKit = id;
+		item = id;
+		focusSoon('#kit-back');
+	}
+	function goBack() {
+		const back = fromKit;
+		fromKit = '';
+		item = '';
+		if (back) focusSoon(`#library-browser [data-kit="${CSS.escape(back)}"]`);
+	}
+
 	// the install path (its own file, its own card). Present = Add works; a build without it can only read.
 	const INSTALL = import.meta.glob('../../../lib/community/communityInstall.js');
 
@@ -181,15 +207,15 @@
 </script>
 
 {#if item}
-	<section id="kit-listing" class="lib-listing" data-item={item} data-phase={listingPhase} aria-live="polite">
-		<button id="kit-back" class="lib-btn" onclick={() => (item = '')}><Icon name="chevron-left" size={16} aria-hidden="true" /> Back</button>
+	<section id="kit-listing" class="lib-listing" data-item={item} data-phase={listingPhase} aria-label={listing?.title || 'Kit'}>
+		<button id="kit-back" class="lib-btn" onclick={goBack}><Icon name="chevron-left" size={16} aria-hidden="true" /> Back</button>
 		{#if listingPhase === 'loading'}
-			<p class="lib-faint">Loading…</p>
+			<p class="lib-faint" role="status">Loading…</p>
 		{:else if listingPhase === 'error'}
-			<p id="kit-error" class="lib-faint">Couldn't reach the community library. Check your connection.</p>
+			<p id="kit-error" class="lib-faint" role="status">Couldn't reach the community library. Check your connection.</p>
 			<button id="kit-retry" class="lib-btn" onclick={readItem}><Icon name="refresh-cw" size={16} aria-hidden="true" /> Retry</button>
 		{:else if !listing}
-			<p id="kit-missing" class="lib-faint">This kit is not in the community library.</p>
+			<p id="kit-missing" class="lib-faint" role="status">This kit is not in the community library.</p>
 		{:else}
 			<header class="lib-head">
 				<h3 id="kit-title" class="lib-title">{listing.title}</h3>
@@ -203,7 +229,8 @@
 				{/if}
 			</header>
 			{#if listing.shots.length}
-				<div id="kit-shots" class="lib-shots tp-noscrollbar overflow-x-auto">
+				<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+				<div id="kit-shots" class="lib-shots tp-noscrollbar overflow-x-auto" role="region" aria-label="Pictures" tabindex="0">
 					{#each listing.shots as shot, i (i)}
 						<img src={shot} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={hidePicture} />
 					{/each}
@@ -289,7 +316,7 @@
 		{:else}
 			<div class="lib-grid">
 				{#each rows as row, i (i)}
-					<button class="lib-card" data-kit={row.id} onclick={() => (item = row.id)}>
+					<button class="lib-card" data-kit={row.id} onclick={() => openKit(row.id)}>
 						<span class="lib-thumb">
 							{#if row.thumb}<img src={row.thumb} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={hidePicture} />{/if}
 						</span>
@@ -509,6 +536,18 @@
 		display: grid;
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 		gap: 12px;
+	}
+	.lib-shots:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 2px;
+	}
+	/* a touch screen wider than the phone breakpoint (Find N6 unfolded, a tablet) still needs 44 px targets:
+	   --control-h-sm is 44 only under 640 px width */
+	@media (pointer: coarse) {
+		.lib-btn,
+		.lib-chip {
+			height: 44px;
+		}
 	}
 	@media (min-width: 768px) {
 		.lib-grid {

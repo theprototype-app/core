@@ -162,7 +162,8 @@
 </script>
 
 <!-- a11y-250b: the palette's nodes are ONE tab stop (arrows move along them, Enter or Space adds the focused one, as a tap does) -->
-<aside class="flex flex-col gap-2 p-2" use:roving={{ item: '[data-palette]', axis: 'both', watch: true }}>
+<!-- a11y: on a phone the scroll box ends under the bottom bar; the pad keeps the last item clear of it -->
+<aside class="flex flex-col gap-2 p-2 pointer-coarse:pb-5" use:roving={{ item: '[data-palette]', axis: 'both', watch: true }}>
 	<input
 		id="palette-filter"
 		class="rounded-sm border border-border-input bg-transparent px-2 py-1 text-xs text-text-2 placeholder:text-text-faint focus:outline-hidden focus:ring-1 focus:ring-accent"
@@ -217,7 +218,7 @@
 		<p class="mt-1 text-xs font-semibold uppercase text-text-muted">Community</p>
 		<button
 			id="palette-community"
-			class="cursor-pointer rounded-2xl border border-solid border-border bg-surface-2 px-3 py-2 text-center text-xs font-semibold text-text-2 hover:border-border-strong"
+			class="cursor-pointer rounded-2xl border border-solid border-border bg-surface-2 px-3 py-2 text-center text-xs font-semibold text-text-2 hover:border-border-strong pointer-coarse:min-h-11"
 			title="Find nodes other people published. Adding one always asks you first"
 			on:click={() => openLibraryBrowser({ kind: 'node' })}>Browse community nodes</button
 		>

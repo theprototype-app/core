@@ -79,6 +79,7 @@
 		"node-palette": "joined from 20-lib-palette (2.0 LIB-03, 2026-12-12): not yet measured on a GitHub runner, so it reports and does not gate",
 		"agent-node-library": "joined from 20-lib-palette (2.0 LIB-03, 2026-12-12): not yet measured on a GitHub runner, so it reports and does not gate",
 		"my-nodes": "joined from mynodes (2.4 LIB-04/LIB-06, 2026-12-20): not yet measured on a GitHub runner, so it reports and does not gate",
+		"a11y-clib": "joined from a11y-clib (2.5 plan 116 accessibility, 2026-12-21): not yet measured on a GitHub runner, so it reports and does not gate",
 		"community-library": "joined from clib-ui (2.5 plan 116, 2026-12-21): not yet measured on a GitHub runner, so it reports and does not gate",
 		"community-install": "joined from clib-sandbox (2.5 plan 116, 2026-12-21): not yet measured on a GitHub runner, so it reports and does not gate",
 		"community-sandbox": "joined from clib-sandbox (2.5 plan 116, 2026-12-21): not yet measured on a GitHub runner, so it reports and does not gate",
@@ -701,6 +702,7 @@
 		"node-palette": 240,
 		"agent-node-library": 150,
 		"my-nodes": 200,
+		"a11y-clib": 240,
 		"community-library": 150,
 		"community-install": 220,
 		"community-sandbox": 240,
@@ -1767,6 +1769,7 @@
 	"rendererNeutral": {
 		"a11y-250": true,
 		"a11y-250b": true,
+		"a11y-clib": true,
 		"a11y-labels-axe": true,
 		"a11y-reader": true,
 		"a11y-roles": true,

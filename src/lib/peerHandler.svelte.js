@@ -1774,6 +1774,7 @@ export class PeerConnection {
 	// state ignore it. checkLocks releases the peer's object locks.
 	/** @param {string} peerId @param {boolean} relay */
 	finalizeDisconnect(peerId, relay) {
+		this.rj.lapsed(peerId); // a guest gone with no goodbye keeps its way back for the window, not for the session
 		this.approvedBy.delete(peerId);
 		this.reconnecting.delete(peerId);
 		this.unavailableStrikes.delete(peerId);

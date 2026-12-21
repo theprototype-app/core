@@ -59,6 +59,8 @@ const imageCache = new Map();
 const sentKeys = new Set();
 /** id -> stamp of a delete, so a stale document cannot resurrect it this session */
 const deletedAt = new Map();
+/** how many removals are remembered (a full-state reply carries at most 500 chats) */
+const DELETED_KEPT = 2000;
 
 /** C10: the list the AI window's history icon reads — newest first */
 export const chatList = derived(chats, ($chats) =>
@@ -286,6 +288,8 @@ export function applyRemoteTpchatDelete(data) {
 	const mine = get(chats)[id];
 	if (mine && mine.changedAt > at) return;
 	deletedAt.set(id, Math.max(at, deletedAt.get(id) ?? 0));
+	// a bounded memory of removals: the oldest goes first (a chat that old is not sent again by a current peer)
+	while (deletedAt.size > DELETED_KEPT) deletedAt.delete(/** @type {string} */ (deletedAt.keys().next().value));
 	if (mine) put(id, null);
 }
 

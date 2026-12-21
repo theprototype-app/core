@@ -74,6 +74,19 @@ h.run(async () => {
 	});
 	h.check(cards === 0, `2.7 the host was not asked to approve B again (${cards} cards)`);
 
+	// ---- 2b. "Require approval to join" covers a guest that comes back as well ----
+	await A.page.evaluate(() => window.__tp.test.v1.peerModeration.setRequireApproval(true, { quiet: true }));
+	await reload(B);
+	const cardsOf = () =>
+		A.page.evaluate(() => {
+			let v;
+			window.__tp.test.v1.pendingApprovals?.subscribe((x) => (v = x))();
+			return (v ?? []).length;
+		});
+	await h.eventually(cardsOf, (n) => n === 1, '2b.1 with Require approval on, the host is asked before B is back', 60000);
+	h.check(!(await linkOf(A)).open.includes(B.id), '2b.2 and B is not in the session until the host answers');
+	await A.page.evaluate(() => window.__tp.test.v1.peerModeration.setRequireApproval(false, { quiet: true }));
+
 	// ---- 3. no live session to go back to: the prompt is offered as before ----
 	// a remembered session whose host is gone (seeded ahead of the app, once)
 	await B.page.addInitScript((id) => {

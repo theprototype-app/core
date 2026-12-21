@@ -243,6 +243,17 @@ function putMessage(state, m) {
 }
 
 /**
+ * A terminal line (`via: 'cli'`) is an agent's: from anyone else the marker is left out and the message is read as
+ * that peer's plain one. The backlog keeps its own rule (applyAgentChat).
+ * @param {any} d @param {boolean} fromAgent
+ */
+export function ownTerminalOnly(d, fromAgent) {
+	if (fromAgent || !d || typeof d !== 'object' || d.via !== 'cli' || Array.isArray(d.backlog)) return d;
+	const { via: _via, role: _role, ...rest } = d;
+	return rest;
+}
+
+/**
  * THE REDUCER: an `agentchat` message from `fromPeer`. Returns the same state when nothing
  * changed (so a store can skip the set).
  * @param {AgentChatState} state @param {string} fromPeer @param {any} d @param {number} [now]

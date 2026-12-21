@@ -1047,6 +1047,8 @@ const DISPATCHED = new Set(dispatchedTypes());
  * @returns {boolean} true when it is safe to hand to the appliers
  */
 export function validateWireMessage(data) {
+	// the table below is read by name, and a list of one name would read as that name: a type is a string
+	if (typeof data.type !== 'string') return false;
 	const check = Object.hasOwn(VALIDATORS, data.type) ? VALIDATORS[data.type] : null;
 	// no shape test: a type this build does not know (a newer peer's) is allowed; a type the registry
 	// dispatches is refused (NET-02: tests/unit/wireRegistry.test.js keeps that branch unreachable)

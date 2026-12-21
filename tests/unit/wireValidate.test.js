@@ -383,3 +383,12 @@ describe('object: the glTF form names one id per node', () => {
 		expect(passed).toBeGreaterThan(20);
 	});
 });
+
+describe('the type of a message is a string', () => {
+	it('a type that only reads like a known one is refused', () => {
+		const uuid = '11111111-1111-4111-8111-111111111111';
+		expect(validateWireMessage({ type: 'delete', uuid })).toBe(true);
+		for (const type of [['delete'], { toString: () => 'delete' }, ['batch'], 7, null, undefined])
+			expect(validateWireMessage({ type, uuid, items: [] }), JSON.stringify(type)).toBe(false);
+	});
+});

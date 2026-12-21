@@ -49,6 +49,12 @@ export function createReceiver(self, conn) {
 	// The dispatch chain itself, called from the guarded handler below. Naming it is
 	// what lets a try/catch wrap 440 lines without re-indenting any of them.
 	const dispatch = (/** @type {any} */ data) => {
+		// every gate below compares `type` as a string: a message put back through the chain (a batch's item, a held
+		// message) is read by the same rule as one that arrived alone
+		if (!data || typeof data.type !== 'string') {
+			noteWireError(conn.peer, 'shape', 'type');
+			return;
+		}
 		// 80a K6: when we last heard this peer (a heal dates its lost claims no further back; lockHeld.raceFloor)
 		if (data?.type !== 'relink') noteHeard(conn.peer);
 		// a removal a heal's ask stands for runs now or not at all: held for later it would land after the

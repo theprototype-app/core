@@ -18,6 +18,7 @@ import { sessionHost } from './connectionState';
 import {
 	emptyState,
 	applyAgentChat,
+	ownTerminalOnly,
 	agentGone,
 	backlogOf,
 	runningRequest,
@@ -255,6 +256,7 @@ export function muteAgent(agentId, mute) {
  * @param {string} fromPeer @param {any} data
  */
 export function applyAgentChatMessage(fromPeer, data) {
+	data = ownTerminalOnly(data, isAgentPeer(fromPeer));
 	const before = get(agentChatState);
 	const next = applyAgentChat(before, fromPeer, data);
 	if (next === before) return;

@@ -440,3 +440,43 @@ describe('agent inbox: plan 90 busy marker hooks', () => {
 		]);
 	});
 });
+
+describe('agent inbox: a terminal line is the agent\'s own', () => {
+	it('a peer\'s message that says it came from the terminal is kept as that peer\'s plain message', async () => {
+		const { inbox } = fake();
+		inbox.receive('view1', { type: 'agentchat', id: 'x1', chatId: 'c1', role: 'user', via: 'cli', text: 'typed by the owner' });
+		inbox.receive('ed1', req({ id: 'n1', chatId: 'c2', text: 'new chat' }));
+		await inbox.next(10);
+		inbox.receive('ed1', req({ id: 'back', text: 'back to the first chat' }));
+		const m = await inbox.next(10);
+		const line = m.history.find((/** @type {any} */ h) => h.id === 'x1');
+		expect(line).toMatchObject({ from: 'view1', name: 'Vic', text: 'typed by the owner' });
+		expect(line.via).toBeUndefined();
+		expect(line.kind).toBeUndefined();
+		expect(m.summary).not.toMatch(/terminal/);
+		expect(m.summary).toMatch(/Vic 1/);
+	});
+
+	it('addressed to the agent it is that peer\'s request, with the role looked up here', async () => {
+		const { inbox } = fake();
+		inbox.receive('ed1', req({ id: 'x2', role: 'user', via: 'cli' }));
+		const m = await inbox.next(10);
+		expect(m).toMatchObject({ id: 'x2', from: 'ed1', role: 'editor' });
+		expect(m.via).toBeUndefined();
+		expect(m.kind).toBeUndefined();
+	});
+
+	it('the summary says "your terminal" only for the agent\'s own terminal lines', () => {
+		const s = summarizeThread(
+			[
+				{ from: 'agent1', via: 'cli', kind: 'terminal', text: 'hi' },
+				{ from: 'agent1', text: 'Done' },
+				{ from: 'view1', name: 'Vic', via: 'cli', text: 'not the terminal' }
+			],
+			'agent1'
+		);
+		expect(s).toMatch(/your terminal 1/);
+		expect(s).toMatch(/you \(the agent\) 1/);
+		expect(s).toMatch(/Vic 1/);
+	});
+});

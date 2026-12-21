@@ -1,0 +1,4 @@
+- A multi-object edit is checked item by item exactly like a single edit, and shared documents (project, game variables, chats, sequences, animation, HUD values) stay in step when a peer's clock runs far ahead.
+- "Require approval to join" now also asks before a guest who reloads comes back, and a guest who came in by an invite link comes back by itself only while that invite is still valid.
+- In the AI assistant, only an agent's own terminal lines are shown and read as terminal lines.
+- System lines from other people in a session are counted like chat lines.

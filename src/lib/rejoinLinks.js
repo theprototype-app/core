@@ -63,15 +63,19 @@ export function createRelinks(deps) {
 	const setTimer = deps.setTimer ?? setTimeout;
 	const clearTimer = deps.clearTimer ?? clearTimeout;
 
-	/** host: guests we greeted -> their secret (+ the role an invite gave them) @type {Map<string, {s: string, role?: string}>} */
+	/** host: guests we greeted -> their secret (+ the role an invite gave them, and that invite's id) @type {Map<string, {s: string, role?: string, inv?: string}>} */
 	const issued = new Map();
-	/** host: guests whose page unloaded, or that were ours before OUR reload @type {Map<string, {s: string, role?: string, at: number}>} */
+	/** host: guests whose page unloaded or whose link ended, or that were ours before OUR reload @type {Map<string, {s: string, role?: string, inv?: string, at: number}>} */
 	const parked = new Map();
+	/** host: the invite a guest that proved its return came by (the greeting after a return names none) @type {Map<string, string>} */
+	const cameBy = new Map();
+	/** what a secret's row says besides the secret @param {{s: string, role?: string, inv?: string}} v */
+	const row = (v) => ({ s: v.s, ...(v.role ? { role: v.role } : {}), ...(v.inv ? { inv: v.inv } : {}) });
 	/** guest: host id -> the secret it gave us @type {Map<string, string>} */
 	const fromHost = new Map();
 	/** links proving themselves @type {Map<string, Proof>} */
 	const proofs = new Map();
-	/** host: a secret a returning dial took and has not proven yet @type {Map<string, {s: string, role?: string, at: number}>} */
+	/** host: a secret a returning dial took and has not proven yet @type {Map<string, {s: string, role?: string, inv?: string, at: number}>} */
 	const taken = new Map();
 
 	const unregister = registerSecretSource(() => [
@@ -129,10 +133,11 @@ export function createRelinks(deps) {
 
 	return {
 		// ---- the host's secrets ----
-		/** Greet an admitted guest with a fresh secret of its own, over its link. @param {string} peerId @param {any} conn @param {string} [role] */
-		issue(peerId, conn, role) {
+		/** Greet an admitted guest with a fresh secret of its own, over its link. `inv` = the invite it came in by
+		 * (a guest back by its secret keeps the one it first came by). @param {string} peerId @param {any} conn @param {string} [role] @param {string | null} [inv] */
+		issue(peerId, conn, role, inv) {
 			const s = mintSecret();
-			issued.set(peerId, role ? { s, role } : { s });
+			issued.set(peerId, row({ s, role, inv: inv || cameBy.get(peerId) }));
 			parked.delete(peerId);
 			send(conn, { type: 'rjs', s });
 		},
@@ -147,9 +152,14 @@ export function createRelinks(deps) {
 			if (v) parked.set(peerId, { ...v, at: now() });
 			prune();
 		},
-		/** Our own reload: the guests we had, from the host record. @param {Record<string, {s: string, role?: string}>} guests @param {number} at */
+		/** A guest's link ended with no goodbye (its window to heal is over): its secret waits out the window like a
+		 * reloading guest's, and no longer. One already waiting keeps the time it had. @param {string} peerId */
+		lapsed(peerId) {
+			this.unloaded(peerId);
+		},
+		/** Our own reload: the guests we had, from the host record. @param {Record<string, {s: string, role?: string, inv?: string}>} guests @param {number} at */
 		restoreReturning(guests, at) {
-			for (const [g, v] of Object.entries(guests ?? {})) if (isSecret(v?.s)) parked.set(g, v.role ? { s: v.s, role: v.role, at } : { s: v.s, at });
+			for (const [g, v] of Object.entries(guests ?? {})) if (isSecret(v?.s)) parked.set(g, { ...row(v), at });
 			prune();
 		},
 		/** Is anyone still due back from before our reload or theirs. */
@@ -167,7 +177,7 @@ export function createRelinks(deps) {
 			parked.delete(peerId);
 			issued.delete(peerId);
 			if (!v) return null;
-			const out = v.role ? { s: v.s, role: v.role } : { s: v.s };
+			const out = row(v);
 			taken.set(peerId, { ...out, at: p?.at ?? now() });
 			return out;
 		},
@@ -177,17 +187,18 @@ export function createRelinks(deps) {
 		putBack(peerId, restore = true) {
 			const v = taken.get(peerId);
 			taken.delete(peerId);
+			if (!restore && v?.inv) cameBy.set(peerId, v.inv);
 			if (!restore || !v || issued.has(peerId) || parked.has(peerId)) return;
 			parked.set(peerId, v);
 			prune();
 		},
 		/** What our pagehide keeps while hosting: the guests among `peerIds` that hold a secret. @param {Iterable<string>} peerIds */
 		hostRecord(peerIds) {
-			/** @type {Record<string, {s: string, role?: string}>} */
+			/** @type {Record<string, {s: string, role?: string, inv?: string}>} */
 			const out = {};
 			for (const id of peerIds) {
 				const v = issued.get(id);
-				if (v) out[id] = v.role ? { s: v.s, role: v.role } : { s: v.s };
+				if (v) out[id] = row(v);
 			}
 			return out;
 		},
@@ -202,6 +213,7 @@ export function createRelinks(deps) {
 
 		/** A removal, a goodbye that was not a reload, the window ending: every secret for that peer goes. @param {string} peerId */
 		forget(peerId) {
+			cameBy.delete(peerId);
 			issued.delete(peerId);
 			parked.delete(peerId);
 			taken.delete(peerId);
@@ -221,6 +233,7 @@ export function createRelinks(deps) {
 		},
 		/** Leaving the session: nothing survives (no callbacks run). */
 		reset() {
+			cameBy.clear();
 			issued.clear();
 			parked.clear();
 			taken.clear();

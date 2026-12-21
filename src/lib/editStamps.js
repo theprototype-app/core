@@ -57,6 +57,9 @@ export function noteEditMessage(data, at, opts = {}) {
 	const { from = '', holds, running = false } = opts;
 	const live = opts.live ?? holds;
 	if (data.type === 'batch') {
+		// a peer's envelope stamps nothing by itself: each item comes back through the receive chain and is stamped
+		// there, once it has passed the gates on its own
+		if (from) return;
 		if (Array.isArray(data.items)) for (const item of data.items) noteEditMessage(item, at, opts);
 		return;
 	}

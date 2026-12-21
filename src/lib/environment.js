@@ -5,8 +5,7 @@ import * as THREE from 'three';
 // 101 F3: tone curve + exposure go through the renderer seam's hooks
 import { setToneMapping, setExposure } from './render/mainRenderer.js';
 import { markShadowsDirty } from './render/shadowUpdates.js';
-import { sessionNow } from './sessionClock'; // 25-E: stamps another peer compares
-import { createSingletonSync } from './singletonSync.js'; // NET-08
+import { createSingletonSync, nextStamp } from './singletonSync.js'; // NET-08
 import { writable, get } from 'svelte/store';
 import { isLocked, globalScene, globalRenderer, objectsGroup, backgroundColor, TControls, passthroughActive, roomLook, skyOverRoom, pokeScene } from '../stores/sceneStore';
 import { peers } from '../stores/appStore';
@@ -790,7 +789,8 @@ export function watchEnvironmentWrites(fn) {
 function commit(partial, replicate = true) {
 	previewState = null;
 	if (replicate) localWrite?.();
-	const state = { ...get(environment), ...partial, changedAt: sessionNow() };
+	// a gesture writes several times inside one millisecond; peers take only a strictly newer stamp
+	const state = { ...get(environment), ...partial, changedAt: nextStamp(get(environment).changedAt || 0) };
 	environment.set(state);
 	applyEnvironment();
 	if (!replicate) return;
@@ -1321,9 +1321,9 @@ export function environmentRestore(payload, replicate = false) {
 				...(lodBiasOf(payload) !== 1 ? { lodBias: lodBiasOf(payload) } : {}),
 				...(shadowLevelOf(payload.shadowLevel) !== 'basic' ? { shadowLevel: shadowLevelOf(payload.shadowLevel) } : {}),
 				...(looksOf(payload) ? { looks: looksOf(payload) } : {}),
-				changedAt: sessionNow()
+				changedAt: nextStamp(get(environment).changedAt || 0)
 			}
-		: { ...defaultState(), ...(looksOf(payload) ? { looks: looksOf(payload) } : {}), changedAt: sessionNow() };
+		: { ...defaultState(), ...(looksOf(payload) ? { looks: looksOf(payload) } : {}), changedAt: nextStamp(get(environment).changedAt || 0) };
 	environment.set(state);
 	applyEnvironment();
 	if (!replicate) return;

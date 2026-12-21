@@ -1,6 +1,6 @@
 import { writable, get } from 'svelte/store';
 import { sessionNow } from './sessionClock'; // 25-E: stamps another peer compares
-import { createSingletonSync } from './singletonSync.js'; // NET-08
+import { createSingletonSync, nextStamp } from './singletonSync.js'; // NET-08
 import { peers } from '../stores/appStore';
 import { ensureAudioContext, bus, resumeAudio, resumable } from './audioEngine';
 import { itemByHash, itemBlob } from './explorer';
@@ -142,7 +142,8 @@ function reconcile() {
 
 /** Apply a change locally + replicate. @param {any} partial */
 export function commitMusic(partial) {
-	const state = { ...get(music), ...partial, changedAt: sessionNow() };
+	// a gesture writes several times inside one millisecond; peers take only a strictly newer stamp
+	const state = { ...get(music), ...partial, changedAt: nextStamp(get(music).changedAt || 0) };
 	music.set(state);
 	reconcile();
 	musicSync.broadcast({ type: 'music', ...state });
@@ -213,9 +214,9 @@ export function musicRestore(payload, replicate = false) {
 				volume: payload.volume ?? 0.8,
 				playing: !!payload.playing,
 				startedAt: payload.playing ? sessionNow() : 0,
-				changedAt: sessionNow()
+				changedAt: nextStamp(get(music).changedAt || 0)
 			}
-		: { ...DEFAULT, changedAt: sessionNow() };
+		: { ...DEFAULT, changedAt: nextStamp(get(music).changedAt || 0) };
 	music.set(state);
 	reconcile();
 	if (!replicate) return;

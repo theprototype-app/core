@@ -1,0 +1,1 @@
+- **Games keep running on a busy device**: when a game's scene came from a file or a session, the work the app does for its kit (selecting a level, restarting a round, building a stage) no longer counts against the scene code's time, so a slow frame does not pause the game.

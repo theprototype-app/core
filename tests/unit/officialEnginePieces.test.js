@@ -159,4 +159,22 @@ export default behaviour({ name: 'R', on: { load() { kit.golftest.hit(); this.st
 		resumeForeign(ELSEWHERE);
 		scope.dispose();
 	});
+
+	it('a built-in kit piece\'s own work is not charged either (a level selected, a round restarted)', async () => {
+		const spin = (/** @type {number} */ ms) => { const t = performance.now(); while (performance.now() - t < ms) { /* host work */ } };
+		const src = `// a stage change
+export default behaviour({ name: 'R', on: { load() { kit.levels.select(2); this.state.ran = (this.state.ran || 0) + 1; } } });`;
+		const { def, scope } = await compileBehaviourInGuest(src);
+		const face = { levels: { select: () => (spin(FOREIGN_FRAME_MS * 3), true) } };
+		const ctx = { id: 'b5', params: {}, state: /** @type {any} */ ({}), object: null, kit: face };
+		behaviourContexts.add(ctx); // the app registers every handler context (behaviours/core.js)
+		scope.bind(face);
+		for (let f = 0; f < 4; f++) {
+			try { def.on.load.call(ctx); } catch { /* paused */ }
+			foreignFrame();
+		}
+		scope.dispose();
+		expect(ctx.state.ran).toBe(4);
+		expect(foreignSlots().find((s) => s.key === ELSEWHERE)?.paused).toBe(false);
+	});
 });

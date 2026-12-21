@@ -167,8 +167,9 @@ class BehaviourGuest extends Guest {
 		if (!fn) throw new TypeError('kit.' + String(piece) + '.' + String(name) + ' is not a function');
 		// a kit call may answer with a function of the app's (the `off` of a listener): that one the guest may hold
 		const run = () => this.allow(fn(...(Array.isArray(args) ? args : [])));
-		// 116: an official game engine's own work (a stage built, bodies spawned) is not the calling code's time
-		return this.synced(guestState, key === OFFICIAL_ENGINE_KEY && this.slot ? () => excusedHostWork(run) : run);
+		// 116: a kit piece is the app's code: its own work (a level selected, a round restarted, a stage built, bodies
+		// spawned) is not the calling code's time, up to the excused share a frame (engine.js excusedHostWork)
+		return this.synced(guestState, this.slot ? () => excusedHostWork(run) : run);
 	}
 
 	/** the kit face's shape: `{piece: {name: 'fn' | value}}` */

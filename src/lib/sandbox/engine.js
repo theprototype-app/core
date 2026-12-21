@@ -488,9 +488,9 @@ export const FOREIGN_RUNTIMES = 8;
 export const FOREIGN_FRAME_MS = 8;
 /** past this in one frame a foreign slot's further entries are refused until the next frame */
 export const FOREIGN_FRAME_HARD_MS = 32;
-/** per slot per frame, the host time spent inside OFFICIAL engine calls (sandbox/behaviours.js) that is not
- * charged to the slot: a game's own engine building a stage is the app's work, not the scene code's; past it the
- * time counts again, so a loop over an expensive engine call is still paused */
+/** per slot per frame, the host time spent inside kit calls (sandbox/behaviours.js: the kit's pieces and official
+ * engines) that is not charged to the slot: a level selected or a stage built is the app's work, not the scene
+ * code's; past it the time counts again, so a loop over an expensive kit call is still paused */
 export const ENGINE_EXCUSED_FRAME_MS = 48;
 export const OVERRUNS_TO_PAUSE = 3;
 export const OVERRUN_WINDOW_MS = 10000;

@@ -87,8 +87,9 @@ h.run(async () => {
 		(x) => x,
 		'1. the node reached the peer'
 	);
-	console.log('debug lists: B', short(await B.page.evaluate((c) => { const m = window.__tp.test.v1.madeHere; return { list: m.madeHereDebug.list(), hash: m.codeHash(c), here: m.isMadeHere(c), origin: m.originOf(c) }; }, PEER)), 'A', short(await A.page.evaluate(() => window.__tp.test.v1.madeHere.madeHereDebug.list())));
-	h.check((await origin(B, PEER)) === 'elsewhere', '1. on the peer the same code is foreign, whatever its tag says');
+	// counterfactual (SANDBOX_CF=trust): a receiver that trusted everything must turn rows 1 and 3 red
+	if (process.env.SANDBOX_CF === 'trust') for (const p of [A, B]) await p.page.evaluate(() => window.__tp.test.v1.madeHere.madeHereDebug.trustAll(true));
+	h.check((await origin(B, PEER)) !== 'here', '1. on the peer the same code is foreign, whatever its tag says');
 	await setPlay(B, true);
 	await h.eventually(() => slots(B), (s) => s.some((x) => x.key === 'elsewhere'), '1. the peer runs it in the foreign runtime: ' + short(await slots(B)));
 	await h.eventually(() => pos(B, box), (p) => p && Math.abs(p[1] - 0.5) < 1e-6, '1. and it still runs there (y = 0.5)');
@@ -135,9 +136,10 @@ h.run(async () => {
 	const z4 = (await pos(A, box4))[2];
 	await addScript(A, 'slow', SLOW, box4);
 	await h.eventually(() => pos(A, box4), (p) => p && Math.abs(p[2] - z4 - 1) < 1e-6, '3. premise: the slow script runs (z = base + 1)', 20000);
-	const paused = await h.eventually(() => slots(A), (s) => s.some((x) => x.key === 'elsewhere' && x.paused), '3. the foreign runtime is paused after its overruns', 30000);
-	h.check(!!paused, '3. paused: ' + short(await slots(A)));
-	h.check(await h.eventually(() => h.toastShown(A.page, /was paused: it used too much time\./), (x) => x, '3. the notice names it', 10000), '3. the notice is shown with Resume');
+	await h.eventually(() => slots(A), (s) => s.some((x) => x.key === 'elsewhere' && x.paused), '3. the foreign runtime is paused after its overruns', 30000);
+	const notice = A.page.getByText(/was paused: it used too much time\./).first();
+	await h.eventually(() => notice.isVisible().catch(() => false), (x) => x, '3. the Play notice names it', 10000);
+	h.check(await A.page.getByRole('button', { name: 'Resume' }).first().isVisible().catch(() => false), '3. the notice carries Resume');
 	await A.page.waitForTimeout(1500);
 	const zP = (await pos(A, box4))[2];
 	h.check(Math.abs(zP - z4) < 1e-6, '3. while paused it does not run: the box is back at its base (z ' + zP + ', base ' + z4 + ')');

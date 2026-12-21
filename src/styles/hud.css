@@ -913,6 +913,12 @@
 	white-space: nowrap;
 	cursor: pointer;
 }
+/* a11y-250: on touch the pill is a full finger press tall */
+@media (pointer: coarse) {
+	.ai-bypass-badge {
+		min-height: 44px;
+	}
+}
 :root.cl-bypass-placed .ai-bypass-badge {
 	left: var(--cl-bypass-x);
 	top: var(--cl-bypass-y);

@@ -495,6 +495,19 @@
 .sp-open:hover {
 	background: var(--surface-hover);
 }
+/* a11y-250: Scene panels on touch: every press target in the list and in a panel's header is 44 px */
+@media (pointer: coarse) {
+	.sp-open,
+	.sp-list .sp-held-btns > button,
+	.sp-list .sp-row > button {
+		min-height: 44px;
+	}
+	.toolbox:is(#scene-panels-list, [id^='ap-scene-']) .tbx-hbtn,
+	.toolbox .sp-row .tbx-hbtn {
+		width: 44px;
+		height: 44px;
+	}
+}
 /* 67 S3 Edit panel: layout and script side by side, one column in a narrow window */
 .sp-ed-cols {
 	display: grid;

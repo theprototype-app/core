@@ -50,12 +50,12 @@
 	import { notesDrawerOpen, inspectorClose } from '../../stores/appStore';
 	import { safeStorage } from '$lib/safeStorage';
 	import { minimalScroll } from '$lib/ui/minimalScroll.js';
-	import { roving } from '$lib/keyboardNav';
+	import { roving, rememberFocus, FOCUSABLE, isShown } from '$lib/keyboardNav';
 
 	/** @type {{ id: string, title: string, key: string,
 	 *   defaultRect?: { left?: number, top?: number, right?: number, bottom?: number },
 	 *   minW?: number, width?: number, tabs?: any, actions?: any, status?: any, children: any,
-	 *   onclose?: () => void, icon?: string, label?: string }} */
+	 *   onclose?: () => void, icon?: string, label?: string, keys?: boolean | string }} */
 	let {
 		id,
 		title,
@@ -74,8 +74,40 @@
 		icon = '',
 		// 67: a toolbox that is a window in its own right (an agent panel) is a named REGION for a screen
 		// reader (53-reader A4, what WindowChrome does for a titled window); absent = as before
-		label = undefined
+		label = undefined,
+		// a11y-250: a window only a PERSON opens (never the AI: AI-opened windows take no focus) may take the
+		// keyboard: focus moves into its body when it opens, Escape closes it, focus goes back where it was (a string =
+		// the selector of the control to land on when that place is gone, as the app menu row that opened it)
+		keys = false
 	} = $props();
+
+	/** a field's own Escape (revert, leave) comes first @param {any} t */
+	const typingIn = (t) => !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName ?? ''));
+	/** @type {import('svelte/action').Action<HTMLElement, boolean | string>} */
+	function windowKeys(node, on) {
+		if (!on) return;
+		const restore = rememberFocus(() => node);
+		const first = [...node.querySelectorAll('.toolbox-body ' + FOCUSABLE.split(', ').join(', .toolbox-body '))].find((el) => isShown(el));
+		/** @type {any} */ (first ?? node.querySelector(FOCUSABLE))?.focus({ preventScroll: true });
+		/** @param {KeyboardEvent} e */
+		const onKey = (e) => {
+			if (e.key !== 'Escape' || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || typingIn(e.target)) return;
+			e.preventDefault();
+			e.stopPropagation();
+			onclose?.();
+		};
+		node.addEventListener('keydown', onKey);
+		return {
+			destroy() {
+				node.removeEventListener('keydown', onKey);
+				queueMicrotask(() => {
+					restore();
+					const now = document.activeElement;
+					if (typeof on === 'string' && (!now || now === document.body)) /** @type {any} */ (document.querySelector(on))?.focus({ preventScroll: true });
+				});
+			}
+		};
+	}
 
 	// 18-C3: the exact 640 breakpoint the Inspector and the notes drawer use for
 	// their sheets — NOT the 820 "narrow drawer" one, or the 641-820 range would
@@ -124,6 +156,7 @@
 	style:--tbx-sheet-h="{sheetH}px"
 	use:dragWindow={{ key, defaultRect, resizable: true, axis: 'x', minW, inert: () => sheetMode, keyScope: 'keep' }}
 	use:focusStack={key}
+	use:windowKeys={keys}
 >
 	{#if sheetMode}
 		<!-- the grab bar never starts a window DRAG (dragWindow is inert in sheet mode) -->

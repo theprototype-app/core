@@ -4,6 +4,9 @@
 	import * as characterLooks from '$lib/avatars/characterLooks';
 	import { registerDebugHook } from '$lib/debugHookRegistry.js';
 	registerDebugHook('characterLooks', characterLooks);
+	// 116: the install path for suites (ids in, the person's card out; answering still needs a trusted press)
+	import * as communityInstall from '$lib/community/communityInstall.js';
+	registerDebugHook('communityInstall', communityInstall);
 </script>
 
 <script lang="ts">
@@ -17,12 +20,16 @@
 	import TemplatesModal from './TemplatesModal.svelte';
 	import CharacterPanel from '../CharacterPanel.svelte'; // 36-avatars: the customise side panel
 	import MeshGenWindow from '../MeshGenWindow.svelte';
+	// 116: the community install card and its install path ride this chunk (no file of their own); `outside` so it
+	// shows in Play too, above the HUD
+	import KitInstallCard from './KitInstallCard.svelte';
 
 	let { part }: { part: 'outside' | 'chrome' } = $props();
 </script>
 
 {#if part === 'outside'}
 	<MeshGenWindow />
+	<KitInstallCard />
 {:else}
 	<SessionsManager />
 	<TemplatesModal />

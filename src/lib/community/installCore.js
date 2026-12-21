@@ -28,7 +28,9 @@ export const REFUSALS = Object.freeze({
 	modules: `This kit has parts ${APP} does not run (modules by other people).`,
 	full: `This scene already runs ${MAX_KITS} community kits. Remove one to add another.`,
 	viewer: `Viewers cannot add kits to this scene.`,
-	unavailable: `The community library is not available right now. Try again later.`
+	unavailable: `The community library is not available right now. Try again later.`,
+	review: `This kit is being reviewed and cannot be added yet.`,
+	later: `This way of adding a kit is not available yet.`
 });
 /** the codes the AI seam may hear (no kit text ever goes back through it) */
 export const SEAM_CODES = Object.freeze(['mismatch', 'removed', 'newer', 'modules', 'full']);

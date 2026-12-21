@@ -118,7 +118,7 @@ import { dropPeerUnderlays } from '$lib/underlays';
 // app.js and the analyzer load when a scene has a behaviour or a `bhv` message arrives, not at boot)
 import { gateHolds } from '$lib/sessions';
 import { isVRMode, objectsGroup } from '../stores/sceneStore';
-import { addMessage, peers, userdata, pendingApprovals, waitingForApproval, showToast, showLastingToast, pushNotification, agentPanelsLive } from '../stores/appStore';
+import { addMessage, peers, userdata, pendingApprovals, waitingForApproval, showToast, showLastingToast, pushNotification, agentPanelsLive, openKitLink } from '../stores/appStore';
 // 41 G21: the signaling link's ups and downs are a STATE on the Connect pill's dot, never toasts
 import { GIVE_UP_ATTEMPTS } from '$lib/connectionStatus';
 import { get } from 'svelte/store';
@@ -521,6 +521,8 @@ export class PeerConnection {
 
 		// 55 A4: an invite link's `&invite=<token>` is read HERE, first, and consumed from the
 		// URL at once (replaceState) — the token lives in inviteStore's memory, never in history.
+		// 116: a `#kit=` link opens the library listing; it never reaches the invite paths below
+		if (typeof location !== 'undefined' && location.hash) openKitLink(location.hash);
 		if (typeof location !== 'undefined' && location.hash) captureInviteHash(location.hash);
 
 		// CN-3: an invite link can name the signaling world (#A1B2C~srv=…). 69 T8: it is

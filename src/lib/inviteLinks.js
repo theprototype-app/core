@@ -16,7 +16,7 @@
 // App.svelte like startTrackpadNav.
 import { get } from 'svelte/store';
 import { showChoice } from './confirmDialog.js';
-import { peers, showToast, waitingForApproval } from '../stores/appStore';
+import { peers, showToast, waitingForApproval, openKitLink } from '../stores/appStore';
 import { parseInviteHash, decodeInviteServer, peerServerStatus, sameServer } from './peerServer';
 import { requestConnect, cancelOutboundRequest } from './peerApproval';
 import { sessionHost } from './connectionState';
@@ -102,6 +102,8 @@ function consumeHash() {
  * @returns {Promise<'none'|'startup'|'self'|'already'|'ask-leave'|'ask-server'|'dial'|'no-switch'>}
  */
 export async function handleInviteHash(hash) {
+	// 116: a kit link opens the library listing and is never an invite
+	if (openKitLink(hash || '')) return 'none';
 	const { peerId: raw, srv } = parseInviteHash(hash || '');
 	const peerId = String(raw || '').trim().toLowerCase();
 	if (!peerId) return 'none';

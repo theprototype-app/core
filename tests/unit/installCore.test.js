@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Plan 116: the pure half of the community install path (installCore.js): the check between verified files and
 // their published record, the card's words, the display-only tag, the receiver's own toast, the AI proposal gate.
 import { describe, test, expect } from 'vitest';
@@ -183,5 +184,15 @@ describe('node entries', () => {
 		const files = new Map(k.read.files);
 		files.set('nodes/door@1.0.0.js', new TextEncoder().encode(CODE + ' '));
 		expect(I.nodeEntries(k.validation.manifest, files, hashOf, tag)).toBe(null);
+	});
+});
+
+describe('the node library keeps the display-only tag', async () => {
+	const { sortedLibrary } = await import('../../src/lib/nodes/library/libraryState.js');
+	test('kept when shaped, dropped when not, never more fields', () => {
+		const from = { item: ITEM, version: '1.2.0', digest: 'sha256-' + 'A'.repeat(43), handle: 'alice', name: 'Door system', extra: 'x' };
+		const out = sortedLibrary({ [LIB + '@1.0.0']: { code: CODE, hash: hashOf(CODE), from }, 'std/a@1.0.0': { code: 'x', hash: 'h', from: { item: '../', version: '1' } } });
+		expect(out[LIB + '@1.0.0'].from).toEqual({ item: ITEM, version: '1.2.0', digest: from.digest, handle: 'alice', name: 'Door system' });
+		expect(out['std/a@1.0.0'].from).toBeUndefined();
 	});
 });

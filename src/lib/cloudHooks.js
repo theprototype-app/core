@@ -568,6 +568,22 @@ export function setLibraryProvider(provider) {
 }
 
 /**
+ * Plan 116: the install path's own entry for a proposal (communityInstall.js registers it when it loads). It takes
+ * ids only, shows the person's install card and resolves with what THEY pressed. NULL = this build has no install
+ * path, and a proposal is refused. `refused` is a CODE (mismatch, removed, newer, modules, full), never words: no text
+ * of a kit comes back through this seam.
+ * @typedef {(p: {item: string, version: string, by: string}) => Promise<'added' | 'declined' | 'busy' | {refused: string}>} KitProposer */
+/** @type {KitProposer | null} */
+let kitProposer = null;
+/** @param {KitProposer | null} fn */
+export function setKitProposer(fn) {
+	kitProposer = typeof fn === 'function' ? fn : null;
+}
+export function getKitProposer() {
+	return kitProposer;
+}
+
+/**
  * R22-R1: the owner stamp for a row WE publish. Three tiers, best first, and the
  * `account` key is present ONLY when a plugin vouched for one — its absence is what
  * makes the Explorer's checkmark mean something.

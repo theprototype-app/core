@@ -539,7 +539,7 @@ export function importObjects(payload, indices) {
  * outside the map belongs to an object the user did not tick.
  * @param {any} payload @param {Map<string, string>} uuidMap
  */
-function carryObjectDocuments(payload, uuidMap) {
+export function carryObjectDocuments(payload, uuidMap) {
 	if (!uuidMap.size) return;
 	for (const [from, to] of uuidMap) {
 		const graph = payload.graphs?.[from];

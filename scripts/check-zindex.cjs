@@ -88,6 +88,13 @@ if (require.main === module) {
 			total += hits.length;
 		}
 	}
+	// 116: the community install card (a consent card) must stay above the game HUD, every app modal and every popup
+	// a modal can open, so nothing a kit draws and nothing the card was opened from can cover it
+	const scale = consentOrder(fs.readFileSync(path.join(ROOT, 'src/styles/ui.css'), 'utf8'));
+	if (scale) {
+		files['src/styles/ui.css (order)'] = [{ line: 0, match: scale }];
+		total++;
+	}
 	if (json) {
 		console.log(JSON.stringify({ total, files }, null, 1));
 	} else {
@@ -102,4 +109,16 @@ if (require.main === module) {
 	process.exit(total ? 1 : 0);
 }
 
-module.exports = { scanText, LOCAL_MAX };
+/** '' when --z-consent sits above --z-hud, --z-modal, --z-onboarding and --z-portal, else why not @param {string} css */
+function consentOrder(css) {
+	const v = (/** @type {string} */ name) => {
+		const m = new RegExp('--' + name + ':\\s*(\\d+)').exec(css);
+		return m ? Number(m[1]) : NaN;
+	};
+	const consent = v('z-consent');
+	if (!(consent >= 0)) return '--z-consent is missing';
+	const under = ['z-hud', 'z-modal', 'z-onboarding', 'z-portal'].filter((n) => !(v(n) < consent));
+	return under.length ? '--z-consent must be above --' + under.join(', --') : '';
+}
+
+module.exports = { scanText, LOCAL_MAX, consentOrder };

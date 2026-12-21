@@ -106,7 +106,7 @@ import { applyObjectFile, dropAnimatedImport } from '$lib/animatedImports';
 import { applyRemoteBehavior } from '$lib/packBehavior';
 import { sendArchBehaviorStates } from '$lib/arch/archParts.js';
 import { objectsGroup, pokeScene, peerHands } from '../../stores/sceneStore';
-import { addMessage, chatHistory, mergeChatHistory, userdata, waitingForApproval, pendingApprovals } from '../../stores/appStore';
+import { addMessage, chatHistory, mergeChatHistory, userdata, waitingForApproval, pendingApprovals, noteCommunityArrival } from '../../stores/appStore';
 import { get } from 'svelte/store';
 import { STATE_PULLS } from './registry.js';
 import { sendToPeer } from './send.js';
@@ -816,8 +816,14 @@ export const APPLY = {
 		// 85b S5: what an agent's page just made fades in, in a headset (a heal or a copy we already hold does not)
 		const fresh = isAgentPeer(conn.peer) && !data.override && data.uuids == null ? data.element?.object?.uuid : null;
 		const news = typeof fresh === 'string' && !get(objectsGroup)?.getObjectByProperty('uuid', fresh);
+		// 116: a community kit a peer just added (its group carries the display-only `from` tag). This device makes the
+		// toast's words itself, from the library, after the object landed; a heal or a copy we already hold says nothing.
+		const kitRoot = data.element?.object;
+		const kitTag = !data.override && kitRoot && Object.hasOwn(kitRoot, 'userData') && kitRoot.userData && Object.hasOwn(kitRoot.userData, 'from') ? kitRoot.userData.from : null;
+		const kitNew = !!kitTag && typeof kitRoot.uuid === 'string' && !get(objectsGroup)?.getObjectByProperty('uuid', kitRoot.uuid);
 		const made = createObject(data, data.uuids, data.override, data.groupuuid, data.pos, data.rot, data.scale, conn.peer);
 		if (news) void made.then(() => agentMadeObject(fresh), () => {});
+		if (kitNew) void made.then(() => noteCommunityArrival(conn.peer, kitTag), () => {});
 	},
 	objectparams(self, conn, data, dispatch) {
 		objectParameters(data, conn.peer);

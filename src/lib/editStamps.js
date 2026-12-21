@@ -14,6 +14,7 @@
 // Pure over its inputs (the clock is passed in), bounded, no stores.
 
 import { namedUuids, gatedUuid } from './lockTrust';
+import { sessionNow } from './sessionClock';
 
 /** how many ids each table keeps (the oldest leave first). Far more than an ask sends: the answering side looks up
  * its OWN stamp of every object, and an id that left the table reads as never changed here, so an older copy on the
@@ -27,6 +28,8 @@ export const KNOWN_SENT = 512;
 const edits = new Map();
 /** @type {Map<string, Stamp>} id -> when it was removed */
 const gone = new Map();
+/** when this page last put another scene on screen (clearEditStamps), session time */
+let clearedAt = -Infinity;
 /** removals a heal's ask stands for (never a wire field), each with the time the asker removed it: one that cannot
  * run now is dropped, not kept for later, and one that runs is stamped with that time, not the time of the heal
  * @type {WeakMap<object, number>} */
@@ -60,7 +63,7 @@ export function noteEditMessage(data, at, opts = {}) {
 		if (Array.isArray(data.items)) for (const item of data.items) noteEditMessage(item, at, opts);
 		return;
 	}
-	if (data.type === 'clearscene') return clearEditStamps();
+	if (data.type === 'clearscene') return clearEditStamps(at);
 	if (data.type === 'delete') {
 		if (typeof data.uuid !== 'string' || !data.uuid) return;
 		if (holds && !holds(data.uuid)) return;
@@ -116,9 +119,13 @@ export const isHealRemoval = (message) => !!message && typeof message === 'objec
  * @param {string} [peerId] the peer being asked: a change heard from it is its own news, and is left out (a removal
  *   heard from it is still said: a page that reloaded may hold the object again, from an older copy)
  * @param {(uuid: string) => boolean} [holds] a change of an object this page no longer holds is left out
+ * @param {{ownSince?: number | null}} [opts] an agent's page asking its own host: only the changes it made itself after
+ *   `ownSince` (when it last heard the host before the drop; null: none), the ones it can give back (ownChangedSince)
  * @returns {{e?: [string, number][], g?: [string, number][]} | undefined}
  */
-export function knownForAsk(peerId, holds) {
+export function knownForAsk(peerId, holds, opts = {}) {
+	const agent = 'ownSince' in opts;
+	const since = opts.ownSince;
 	const rows = (/** @type {Map<string, Stamp>} */ map, /** @type {boolean} */ held) => {
 		/** @type {[string, number][]} */
 		const out = [];
@@ -129,6 +136,7 @@ export function knownForAsk(peerId, holds) {
 			const stamp = /** @type {Stamp} */ (map.get(id));
 			if (held && peerId && stamp.from === peerId) continue;
 			if (held && holds && !holds(id)) continue;
+			if (held && agent && (since === null || since === undefined || stamp.from !== '' || stamp.at <= since)) continue;
 			out.push([id, stamp.at]);
 		}
 		return out.reverse();
@@ -196,36 +204,31 @@ export function healVerdict(known, roots, askerWinsTie, asker) {
 }
 
 /**
- * An agent's page, asked by its own host over a link that came back: the top-level objects THIS page changed itself
- * after it last heard the host (`since`, before the drop) and later than the host's own last change of them, and
- * that the host did not remove later. Only these go back to the host; the rest of the host's copies win as ever.
- * @param {{e?: [string, number][], g?: [string, number][]} | null | undefined} known the host's ask (already shape-checked)
+ * An agent's page, asked by its own host over a link that came back for the objects the host left out of its reply
+ * because this page's copy is newer (`want`, decided by the host from this page's ask, healVerdict): of those, the
+ * top-level objects this page holds and changed ITSELF after it last heard the host (`since`, before the drop).
+ * Only these go back; a host cannot pull anything else of an agent's world this way.
+ * @param {string[]} want top-level ids the host asked for (already shape-checked)
  * @param {{uuid: string, ids: string[]}[]} roots our top-level objects, each with every id in its tree
  * @param {number} since session time this page last heard the host before the drop
  * @returns {string[]}
  */
-export function ownNewerRoots(known, roots, since) {
-	const theirs = new Map(known?.e ?? []);
-	const theirGone = new Map(known?.g ?? []);
-	/** @type {string[]} */
-	const out = [];
-	for (const root of roots) {
-		/** @type {number | undefined} */ let mine;
-		for (const id of root.ids) {
+export function ownChangedSince(want, roots, since) {
+	const asked = new Set(want);
+	return roots
+		.filter((root) => asked.has(root.uuid) && root.ids.some((id) => {
 			const s = edits.get(id);
-			if (!s || s.from !== '' || s.at <= since || s.at <= (theirs.get(id) ?? -Infinity)) continue;
-			if (mine === undefined || s.at > mine) mine = s.at;
-		}
-		if (mine === undefined) continue;
-		const gone = theirGone.get(root.uuid);
-		if (gone !== undefined && gone >= mine) continue;
-		out.push(root.uuid);
-	}
-	return out;
+			return !!s && s.from === '' && s.at > since;
+		}))
+		.map((root) => root.uuid);
 }
 
+/** @returns {number} session time the scene on screen was put there (the last clear), -Infinity before any */
+export const stampsClearedAt = () => clearedAt;
+
 /** Another scene is on screen (a load, a clear, leaving the session): what was known is about the old one. */
-export function clearEditStamps() {
+export function clearEditStamps(at = sessionNow()) {
 	edits.clear();
 	gone.clear();
+	clearedAt = at;
 }

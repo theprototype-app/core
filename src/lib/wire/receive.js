@@ -28,7 +28,7 @@ import { addressedUuids, gatedUuids, namedUuids } from '$lib/lockTrust';
 import { viewerHeldWorld, VIEWER_WORLD_TEXT } from '$lib/viewerHeldWorld';
 import { showToast } from '../../stores/appStore';
 import { simulating, remoteSimulating } from '$lib/physics';
-import { gateHolds, applyAskKnown, pushOwnNewer } from '$lib/sessions';
+import { gateHolds, applyAskKnown, pushOwnChanged } from '$lib/sessions';
 import { heardBeforeHeal } from '$lib/lockHeld';
 import { objectsGroup } from '../../stores/sceneStore';
 import { get } from 'svelte/store';
@@ -38,6 +38,9 @@ import { boundStamps } from './stamps.js';
 /** @typedef {import('../peerHandler.svelte.js').PeerConnection} PeerConnection (a type only: no import at run time) */
 /** does this page hold an object under this id? (as peerHandler's) @param {string} uuid */
 const holdsObject = (uuid) => !!get(objectsGroup)?.getObjectByProperty('uuid', uuid);
+/** an agent's page: what each heal of the link to its host already gave back (each object once per heal)
+ * @type {Map<string, {since: number, sent: Set<string>}>} */
+const healPushes = new Map();
 
 
 /**
@@ -125,14 +128,22 @@ export function createReceiver(self, conn) {
 		// their flows). Its live edits still broadcast as they happen; requests are just unanswered —
 		// the Stay shape, which every requester already handles (a later joiner gets the host's reply).
 		// ...with one exception: its own host, back from a reload and holding nothing (answersReturnedHost)
+		// ...and its own host asking back by id what it changed itself while the link was away (`want`, pushOwnChanged):
+		// that is answered with those objects only, never with the rest of its world
+		if (data?.type === 'getobjects' && Array.isArray(data.want) && !peerFacts.answersPull(data.type)) {
+			const since = heardBeforeHeal(conn.peer);
+			if (get(sessionHost) === conn.peer && since !== null && sameRoomOrUnknown(conn.peer)) {
+				const heal = healPushes.get(conn.peer);
+				const sent = heal && heal.since === since ? heal.sent : new Set();
+				healPushes.set(conn.peer, { since, sent });
+				pushOwnChanged(conn.peer, data.want, since, sent);
+			}
+			return;
+		}
 		if (data && !peerFacts.answersPull(data.type) && !self.answersReturnedHost(conn.peer, data)) {
 			// it sends nothing back, and still takes what its own host removed while the link was away
-			if (data.type === 'getobjects' && get(sessionHost) === conn.peer) {
-				if (data.known) applyAskKnown(conn.peer, { known: { g: data.known.g }, remove: self.healRemover(conn, dispatch) });
-				// ...and gives back only what it changed itself while the link was away (pushOwnNewer), in the same scene
-				const since = heardBeforeHeal(conn.peer);
-				if (since !== null && sameRoomOrUnknown(conn.peer)) pushOwnNewer(conn.peer, data.known, since);
-			}
+			if (data.type === 'getobjects' && data.known && get(sessionHost) === conn.peer)
+				applyAskKnown(conn.peer, { known: { g: data.known.g }, remove: self.healRemover(conn, dispatch) });
 			return;
 		}
 		// 80a K3: THE LOCK GATE. An edit of an object somebody else holds is not applied here;

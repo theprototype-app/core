@@ -3,7 +3,8 @@
  * peerHandler's `dispatch` calls the one for `data.type` after every gate has passed; nothing here checks who
  * may send what. This module never imports peerHandler: the PeerConnection comes in as `self`.
  */
-import { busyHooks } from '$lib/lockHeld'; // plan 90 A2
+import { busyHooks, heardBeforeHeal } from '$lib/lockHeld'; // plan 90 A2
+import { stampsClearedAt, KNOWN_SENT } from '$lib/editStamps'; // an agent's drop-time edits
 import { lockRestore, userData, spectator, cameraSettings, createObject, objectParameters, applyClearScene, deleteObject, colorObject, createLoader, handleDisconnected } from '../commandsHandler.svelte';
 import { createGroup, changeName, moveGeometry, moveCamera } from '$lib/geometries.svelte';
 import { applySeed } from '$lib/sessionSeedSync.js';
@@ -758,7 +759,16 @@ export const APPLY = {
 			// A removal it made later than our last change goes through the whole chain as the `delete` it stands for.
 			known: data.known,
 			theyReloaded: () => self.sawReturn.delete(conn.peer),
-			remove: self.healRemover(conn, dispatch)
+			remove: self.healRemover(conn, dispatch),
+			// an agent's page back from a short drop holds newer copies of these: ask them back (pushOwnChanged), only
+			// with positive proof it is the same scene: this link healed a moment ago, no other scene was put on screen
+			// here since this page last heard it before the drop, and both stand in the same room
+			want: (/** @type {string[]} */ uuids) => {
+				if (!isAgentPeer(conn.peer)) return;
+				const heard = heardBeforeHeal(conn.peer);
+				if (heard === null || stampsClearedAt() > heard || !sameRoomOrUnknown(conn.peer)) return;
+				sendToPeer(conn, { type: 'getobjects', count: get(objectsGroup)?.children.length ?? 0, want: uuids.slice(0, KNOWN_SENT) });
+			}
 		});
 	},
 	objectfile(self, conn, data, dispatch) {

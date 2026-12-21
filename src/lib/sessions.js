@@ -21,7 +21,7 @@ export {
 	deferUntilShareChoice,
 	connectDecisionApplies,
 	applyAskKnown,
-	pushOwnNewer
+	pushOwnChanged
 } from './sessionHandshake.js';
 export {
 	applySession,

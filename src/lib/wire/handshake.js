@@ -25,7 +25,7 @@ import { APP_VERSION, COMMIT_SHA } from '$lib/version.js';
 import { healLinkLocks } from '$lib/lockControl';
 import { lockModeMessage } from '$lib/lockMode';
 import { sceneFilesScopeMessage } from '$lib/sceneFilesScope';
-import { myLockRows, busyHooks } from '$lib/lockHeld'; // busyHooks: plan 90 A2
+import { myLockRows, busyHooks, heardBeforeHeal } from '$lib/lockHeld'; // busyHooks: plan 90 A2
 import { yieldOrphanedRun, simulating, simPaused, simEpoch } from '$lib/physics';
 import { handModelState } from '$lib/handModels';
 import { envPresetsState, environmentState } from '$lib/environment';
@@ -130,9 +130,12 @@ export function sendMyScene(self, conn) {
  */
 export function requestFullState(self, conn, opts = {}) {
 	self.sendMyScene(conn)
-	// an agent's page says it to its own host only, so the host's older copies do not replace what it changed meanwhile
-	// (its own answer to the host's ask gives those back: sessionHandshake.pushOwnNewer)
-	const known = opts.known && (myKind() !== 'agent' || get(sessionHost) === conn.peer) ? knownForAsk(conn.peer, holdsObject) : undefined;
+	// an agent's page says to its own host only what it changed ITSELF since it last heard the host before the drop:
+	// the host leaves those out of its reply and asks for them back (`want`, sessionHandshake.pushOwnChanged)
+	// (a link that did not drop, e.g. a host back from a reload: nothing, as before)
+	const agent = myKind() === 'agent';
+	const since = agent && get(sessionHost) === conn.peer ? heardBeforeHeal(conn.peer) : null;
+	const known = opts.known && (!agent || since !== null) ? knownForAsk(conn.peer, holdsObject, agent ? { ownSince: since } : {}) : undefined;
 	sendToPeer(conn, {type: 'getobjects', count: localSceneCount(), ...(opts.arriving ? { arriving: true } : {}), ...(known ? { known } : {})})
 	noteSnapshotAsked(conn.peer)
 	// the `getstate` FEATURE: toward a peer whose link has it, ONE ask stands for every request below, answered

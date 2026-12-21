@@ -18,7 +18,7 @@ import { mergeOnConnect, pendingConnectDecision, sessionHost } from './connectio
 import { waitForSceneName, modalClosed } from './peerApproval';
 import { embedRestore } from './embedHook.js';
 import { sendObjects } from './commandsHandler.svelte';
-import { healVerdict, ownNewerRoots } from './editStamps';
+import { healVerdict, ownChangedSince } from './editStamps';
 import { nameOf } from './lockControl';
 import { showChoice } from './confirmDialog';
 // 36-community (C4): the scene's permanent game id rides session.json; a load takes it from the file
@@ -145,6 +145,16 @@ export function applyAskKnown(sender, context) {
 		}
 		if ((group?.children ?? []).some((/** @type {any} */ o) => o.uuid === uuid)) skip.delete(uuid);
 	}
+	// an agent asking its own host: what it holds newer is left out here, and asked back (`want`, pushOwnChanged)
+	const gone = new Set(remove);
+	const want = [...skip].filter((uuid) => !gone.has(uuid));
+	if (want.length && context.want) {
+		try {
+			context.want(want);
+		} catch {
+			/* a want that could not go out leaves both copies as they are */
+		}
+	}
 	return skip;
 }
 
@@ -160,18 +170,21 @@ function rootsWithIds(group) {
 
 /**
  * AN AGENT'S EDITS MADE WHILE THE LINK TO ITS HOST WAS AWAY. An agent's page answers no full-state ask, so what it
- * changed during a short drop never reached the host, and the host's older copies came back over it. Asked by its
- * own host right after the link came back, it sends the host only the objects it changed itself since it last heard
- * the host, later than the host's own change of each (ownNewerRoots), as a replacing reply: the host's gates (roles,
- * locks) judge each as ever. Nothing else of its world is sent.
- * @param {string} sender its host @param {any} known the host's ask's `known` (may be absent) @param {number} since
+ * changed during a short drop never reached the host, and the host's older copies came back over it. Its heal ask
+ * tells its host what it changed itself since; the host, the one side that decides (healVerdict, the same per-tree
+ * rule as between two people), leaves those out of its reply and asks them back by id (`want`). Of what is asked,
+ * the page sends only top-level objects it holds and changed itself after it last heard the host (ownChangedSince),
+ * each once per heal, as a replacing reply: the host's gates (roles, locks) judge each as ever.
+ * @param {string} sender its host @param {string[]} want ids the host asked back @param {number} since
+ * @param {Set<string>} sent what this heal already sent (each goes once)
  * @returns {number} how many objects were sent
  */
-export function pushOwnNewer(sender, known, since) {
+export function pushOwnChanged(sender, want, since, sent) {
 	const group = get(objectsGroup);
 	const roots = rootsWithIds(group);
-	const push = new Set(ownNewerRoots(known, roots, since));
+	const push = new Set(ownChangedSince(want, roots, since).filter((uuid) => !sent.has(uuid)));
 	if (!push.size) return 0;
+	for (const uuid of push) sent.add(uuid);
 	sendObjectsTo(sender, undefined, { override: true, skipUuids: new Set(roots.map((r) => r.uuid).filter((u) => !push.has(u))) });
 	return push.size;
 }
@@ -387,7 +400,7 @@ async function stashAndJoin(opts = {}) {
  *      both sides non-empty is the classic Share/Stash merge, anything else replies.
  *
  * @param {'objects'|'nodes'} kind @param {string} sender
- * @param {{otherCount?: number, theirScene?: string, theirName?: string, theirHash?: string, fromHost?: boolean, mineScene?: string, mineName?: string, arriving?: boolean, back?: boolean, known?: any, theyReloaded?: () => boolean, remove?: (uuid: string, at?: number) => void}|number} [opts]
+ * @param {{otherCount?: number, theirScene?: string, theirName?: string, theirHash?: string, fromHost?: boolean, mineScene?: string, mineName?: string, arriving?: boolean, back?: boolean, known?: any, theyReloaded?: () => boolean, remove?: (uuid: string, at?: number) => void, want?: (uuids: string[]) => void}|number} [opts]
  *   a bare number is read as `otherCount` — the pre-A1 shape, kept so no call site can
  *   silently pass a count into a field that ignores it. R22 round 36 (rooms):
  *   `mineScene`/`theirScene` are ROOMS and `mineName`/`theirName` are scene NAMES; a
@@ -395,7 +408,7 @@ async function stashAndJoin(opts = {}) {
  *   DEFAULT to the rooms and a build that never sends the token never sees one.
  */
 export function deferUntilShareChoice(kind, sender, opts = {}) {
-	/** @type {{otherCount?: number, theirScene?: string, theirName?: string, theirHash?: string, fromHost?: boolean, mineScene?: string, mineName?: string, arriving?: boolean, back?: boolean, known?: any, theyReloaded?: () => boolean, remove?: (uuid: string, at?: number) => void}} */
+	/** @type {{otherCount?: number, theirScene?: string, theirName?: string, theirHash?: string, fromHost?: boolean, mineScene?: string, mineName?: string, arriving?: boolean, back?: boolean, known?: any, theyReloaded?: () => boolean, remove?: (uuid: string, at?: number) => void, want?: (uuids: string[]) => void}} */
 	const context = typeof opts === 'number' ? { otherCount: opts } : opts || {};
 	const { otherCount = 0, theirScene = '', theirHash = '', fromHost = false, mineScene = '', arriving = false, back = false } = context;
 	// `??`, never `||`: an explicit empty NAME beside a non-empty room is the whole point

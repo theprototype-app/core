@@ -32,9 +32,9 @@ async function kits() {
 		item: ITEM, owner: OWNER, kind: 'system', name: 'Door system', slug: 'door-system', version: '1.2.0', summary: 'A door.',
 		tags: ['door'], license: 'MIT', appVersion: '2.4.0',
 		nodes: [{ lib: LIB, version: '1.0.0', code: CODE }],
-		panels: [{ id: 'doorpanel', spec: { title: 'Door', rows: [] }, script: 'on("open", () => {});\n' }],
+		panels: [{ id: 'doorpanel', spec: { title: 'Door', controls: [{ type: 'button', id: 'open', label: 'Open' }] }, script: 'on("open", () => {});\n' }],
 		part: { format: 1, objects: [obj('door', [obj('handle')])], graphs: {} },
-		assets: [{ bytes: png(), ext: 'png', name: 'wood.png', kind: 'texture', license: 'MIT' }]
+		assets: [{ bytes: png(), ext: 'png', name: 'wood.png', kind: 'texture', license: 'CC0-1.0' }]
 	};
 	const good = await B.buildBundle(draft);
 	const goodRead = await B.readBundle(good.bytes);
@@ -111,12 +111,12 @@ h.run(async () => {
 	console.log('\n=== 1. Add shows the card ===');
 	await ask(A.page);
 	await card(A.page).waitFor({ timeout: 15000 });
+	h.check(await A.page.locator('[data-kit-answer="add"]').isDisabled(), '1. Add is not armed at once');
 	h.check((await A.page.locator('[data-kit-name]').textContent()).trim() === 'Door system', '1. the name sits in its own box');
 	h.check((await A.page.locator('#kit-card-ask').textContent()).replace(/\s+/g, ' ').trim() === 'Add Door system to this scene?', '1. the question');
 	h.check((await A.page.locator('[data-kit-byline]').textContent()).trim() === 'By @alice (joined Nov 2026), version 1.2.0, licence MIT. From the community library: ThePrototype has not checked it.', '1. the byline from the record');
 	h.check((await A.page.locator('[data-kit-inside]').textContent()).trim() === 'Inside: 1 code node, 1 panel with code, 2 objects, 1 file (1 KB).', '1. what is inside, counted from the files: ' + (await A.page.locator('[data-kit-inside]').textContent()));
 	h.check((await A.page.locator('[data-kit-sandbox]').textContent()).trim() === 'Its code runs in the sandbox. It cannot read your files, your account or the network.', '1. the sandbox line');
-	h.check(await A.page.locator('[data-kit-answer="add"]').isDisabled(), '1. Add is not armed at once');
 	const busy = await A.page.evaluate(() => window.__tp.test.v1.communityInstall.requestKitInstall({ item: 'abc123def456ghi', version: '1.2.0', as: 'scene' }));
 	h.check(busy?.result === 'busy', '1. a second request while the card is open is busy: ' + short(busy));
 	await A.page.waitForTimeout(800);

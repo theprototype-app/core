@@ -137,10 +137,13 @@ h.run(async () => {
 	await addScript(A, 'slow', SLOW, box4);
 	await h.eventually(() => pos(A, box4), (p) => p && Math.abs(p[2] - z4 - 1) < 1e-6, '3. premise: the slow script runs (z = base + 1)', 20000);
 	await h.eventually(() => slots(A), (s) => s.some((x) => x.key === 'elsewhere' && x.paused), '3. the foreign runtime is paused after its overruns', 30000);
-	// Play hides the editor toast (first match); the Play notice is the visible one
-	const noticeShown = async () => { for (const l of await A.page.getByText(/was paused: it used too much time\./).all()) if (await l.isVisible().catch(() => false)) return true; return false; };
+	// the Play notice card (Play hides the editor toast)
+	const noticeShown = async () => {
+		const n = A.page.locator('#play-notice');
+		return (await n.isVisible().catch(() => false)) && /was paused: it used too much time\./.test((await n.textContent().catch(() => '')) ?? '');
+	};
 	await h.eventually(noticeShown, (x) => x, '3. the Play notice names it', 10000);
-	h.check(await A.page.getByRole('button', { name: 'Resume' }).first().isVisible().catch(() => false), '3. the notice carries Resume');
+	h.check(await A.page.locator('#play-notice').getByRole('button', { name: 'Resume' }).isVisible().catch(() => false), '3. the notice carries Resume');
 	await A.page.waitForTimeout(1500);
 	const zP = (await pos(A, box4))[2];
 	h.check(Math.abs(zP - z4) < 1e-6, '3. while paused it does not run: the box is back at its base (z ' + zP + ', base ' + z4 + ')');

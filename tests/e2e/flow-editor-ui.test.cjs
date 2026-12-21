@@ -126,7 +126,7 @@ async function section_1(browser) {
 		await A.page.locator('p[title="Node editor (N)"]').click();
 		await A.page.waitForTimeout(1200);
 		// make sure the palette is open
-		const hasItem = await A.page.evaluate(() => !!document.querySelector('aside [role="listitem"]'));
+		const hasItem = await A.page.evaluate(() => !!document.querySelector('aside [data-palette]'));
 		if (!hasItem) {
 			await A.page.evaluate(() => document.querySelector('#palette-toggle')?.click());
 			await A.page.waitForTimeout(400);
@@ -136,7 +136,7 @@ async function section_1(browser) {
 			const s = window.__tp?.test.v1;
 			let before;
 			s.flowNodes.subscribe((x) => (before = x.length))();
-			const item = document.querySelector('aside [role="listitem"]');
+			const item = document.querySelector('aside [data-palette]');
 			item?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
 			await new Promise((r) => setTimeout(r, 300));
 			let after;
@@ -152,7 +152,7 @@ async function section_1(browser) {
 			const s = window.__tp?.test.v1;
 			let before;
 			s.flowNodes.subscribe((x) => (before = x.length))();
-			const item = document.querySelector('aside [role="listitem"]');
+			const item = document.querySelector('aside [data-palette]');
 			const pane = document.querySelector('.svelte-flow');
 			const ir = item.getBoundingClientRect();
 			const pr = pane.getBoundingClientRect();

@@ -8,6 +8,13 @@ const h = require('./helpers.cjs');
 h.run(async () => {
 	const browser = await h.launch();
 	const A = await h.setupPage(browser, 'A');
+	// the stand-in official module is listed on a dev server only: a built app or the live site trusts its own
+	// table alone and refuses it by design, so the suite is a dev-tier one there
+	if (!(await h.devOfficialListing(A.page))) {
+		h.sectionNotRun('the gallery install and update of a stand-in official module', 'dev', 'a built app trusts its own official table alone');
+		await h.finish(browser);
+		return;
+	}
 
 	let indexVersion = '1.0.0';
 	let indexDown = false;

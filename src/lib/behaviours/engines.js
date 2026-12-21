@@ -96,6 +96,19 @@ export function provideEngine(spec, impl, moduleId = '') {
 	};
 }
 
+/** 116: which RUNNING installed modules passed the official check (userModules sets it; none set = none) @type {(id: string) => boolean} */
+let officialInstalled = () => false;
+/** @param {((id: string) => boolean) | null} fn */
+export function setEngineOfficialCheck(fn) {
+	officialInstalled = typeof fn === 'function' ? fn : () => false;
+}
+/** 116: the module that lends this engine piece ('' when none does) @param {string} name */
+export function engineModuleOf(name) {
+	return pieces.get(String(name))?.moduleId ?? '';
+}
+/** 116: a RUNNING installed module's content passed the official check @param {string} id */
+export const engineModuleOfficialInstalled = (id) => !!id && officialInstalled(id) === true;
+
 /** the specs of every engine piece (the analyzer / event resolver / derived view read these) */
 export function engineSpecs() {
 	return [...pieces.values()].map((p) => p.spec);

@@ -15,8 +15,10 @@
 // dispatch) — the host answers with its state only when the re-entry changed it, so a handler
 // holding a nested state object across an ordinary kit call keeps writing into the live one.
 
-import { loadSandbox, Guest, fromGuestJson, ownFunction, ownValue, foreignSlot, kitOfSlot, inKitScope } from './engine.js';
-import { verdictFor, capOf, refusalText, CAPS, MESSAGES_PER_SECOND } from './capabilities.js';
+import { loadSandbox, Guest, fromGuestJson, ownFunction, ownValue, foreignSlot, kitOfSlot, inKitScope, excusedHostWork } from './engine.js';
+import { verdictFor, capOf, refusalText, CAPS, MESSAGES_PER_SECOND, OFFICIAL_ENGINE_KEY, ENGINE_CALLS_PER_SECOND } from './capabilities.js';
+import { engineModuleOf, engineModuleOfficialInstalled } from '../behaviours/engines.js';
+import { isCoreModuleId } from '../moduleIntegrity.js';
 import { originOf, foreignKeyOf } from './madeHere.js';
 import { wrapSource } from '../behaviours/source.js';
 import { behaviour as markBehaviour, behaviourContexts, methodsOf } from '../behaviours/define.js';
@@ -45,6 +47,19 @@ const json = (v) => (v === undefined ? null : JSON.parse(JSON.stringify(v)));
 /** kit pieces that act on the whole scene (its entities, its one round and race): not for a kit's code yet
  * @type {Set<string>} */
 const SCENE_WIDE_PIECES = new Set(['kit.round', 'kit.race']);
+/**
+ * 116: the capability row a kit piece is read by. A kit piece: its own row. An ENGINE piece (a game module's,
+ * behaviours/engines.js): `kit.official-engine` when the module that lends it is official (built into the app, or
+ * an installed module whose running copy passed the official check), else its own name, which has no row: refused.
+ * @param {string} piece
+ */
+export function pieceKey(piece) {
+	const name = String(piece);
+	const moduleId = engineModuleOf(name);
+	if (!moduleId) return 'kit.' + name;
+	return isCoreModuleId(moduleId) || engineModuleOfficialInstalled(moduleId) ? OFFICIAL_ENGINE_KEY : 'kit.' + name;
+}
+
 /** @param {string} key */
 const kitWide = (key) => key.startsWith('kit.') && ((verdictFor(key, true) === 'cap' && capOf(key) === CAPS.group) || SCENE_WIDE_PIECES.has(key));
 
@@ -106,6 +121,13 @@ class BehaviourGuest extends Guest {
 			if (this.sends.length >= MESSAGES_PER_SECOND) throw new Error('too many messages: at most ' + MESSAGES_PER_SECOND + ' a second for code that was not made on this device');
 			this.sends.push(now);
 		}
+		// 116: an official engine piece may tell peers things (a banner, a walk): its calls are counted, so a loop cannot flood them
+		if (key === OFFICIAL_ENGINE_KEY) {
+			const now = performance.now();
+			this.engineCalls = (this.engineCalls ?? []).filter((/** @type {number} */ t) => now - t < 1000);
+			if (this.engineCalls.length >= ENGINE_CALLS_PER_SECOND) throw new Error('too many engine calls: at most ' + ENGINE_CALLS_PER_SECOND + ' a second for code that was not made on this device');
+			this.engineCalls.push(now);
+		}
 	}
 
 	/** @param {string} name @param {any[]} args @param {any} guestState */
@@ -135,7 +157,8 @@ class BehaviourGuest extends Guest {
 
 	/** @param {string} piece @param {string} name @param {any[]} args @param {any} guestState */
 	kitCall(piece, name, args, guestState) {
-		this.gate('kit.' + String(piece));
+		const key = pieceKey(piece);
+		this.gate(key);
 		const face = this.boundKit ?? this.hostCtx?.kit;
 		if (!face) throw new Error('kit is available inside handlers and methods (not at the top of the file)');
 		// the guest names both: an OWN piece of the face, then an OWN function of that piece
@@ -143,7 +166,10 @@ class BehaviourGuest extends Guest {
 		const fn = api && typeof api === 'object' ? ownFunction(api, name) : null;
 		if (!fn) throw new TypeError('kit.' + String(piece) + '.' + String(name) + ' is not a function');
 		// a kit call may answer with a function of the app's (the `off` of a listener): that one the guest may hold
-		return this.synced(guestState, () => this.allow(fn(...(Array.isArray(args) ? args : []))));
+		const run = () => this.allow(fn(...(Array.isArray(args) ? args : [])));
+		// 116: a kit piece is the app's code: its own work (a level selected, a round restarted, a stage built, bodies
+		// spawned) is not the calling code's time, up to the excused share a frame (engine.js excusedHostWork)
+		return this.synced(guestState, this.slot ? () => excusedHostWork(run) : run);
 	}
 
 	/** the kit face's shape: `{piece: {name: 'fn' | value}}` */
@@ -154,8 +180,8 @@ class BehaviourGuest extends Guest {
 		const shape = Object.create(null);
 		for (const [piece, api] of Object.entries(face)) {
 			// 116: a piece foreign code may not use is not even named to it
-			if (this.slot && verdictFor('kit.' + piece, true) === 'refuse') continue;
-			if (this.slot && kitOfSlot(this.slot.key) && kitWide('kit.' + piece)) continue;
+			if (this.slot && verdictFor(pieceKey(piece), true) === 'refuse') continue;
+			if (this.slot && kitOfSlot(this.slot.key) && kitWide(pieceKey(piece))) continue;
 			if (!api || typeof api !== 'object') {
 				shape[piece] = { __value: json(api) };
 				continue;

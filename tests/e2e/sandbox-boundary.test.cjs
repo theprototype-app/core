@@ -65,9 +65,13 @@ h.run(async () => {
 	h.check(fromScript.hasParent === 'undefined', `and its object is a view with no way up the scene graph (parent: ${fromScript.hasParent})`);
 
 	// ---- 2. a custom HUD element ---------------------------------------------------------
+	// the HUD code is written straight into the store, so it is marked as typed on this device (as the HUD editor
+	// does): code that came from elsewhere is drawn in Play only, and this section asks what code made HERE can see
 	await page.evaluate(
-		({ hudProbe, host }) => {
-			window.__tp.test.v1.hudDocs.setHudDocFor('scene', {
+		async ({ hudProbe, host }) => {
+			let mh;
+			for (let i = 0; i < 200 && !(mh = window.__tp?.test?.v1?.madeHere); i++) await new Promise((r) => setTimeout(r, 100));
+			const doc = {
 				screens: [
 					{
 						id: 'probe',
@@ -88,7 +92,9 @@ h.run(async () => {
 					}
 				],
 				active: 'probe'
-			});
+			};
+			for (const el of doc.screens[0].elements) if (!mh?.markMadeHere(el.code)) throw new Error('sandbox-boundary: could not mark the HUD code made here');
+			window.__tp.test.v1.hudDocs.setHudDocFor('scene', doc);
 		},
 		{ hudProbe: HUD_PROBE, host: UNUSED_HOST }
 	);

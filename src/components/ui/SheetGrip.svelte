@@ -125,6 +125,13 @@
 	.sg[data-bare] .sg-handle {
 		height: 12px;
 	}
+	/* a11y-250b: on touch the bar is a full finger press tall (44 px); a BARE bar (More > Grab handle off) stays thin */
+	@media (pointer: coarse) {
+		.sg:not([data-bare]),
+		.sg:not([data-bare]) .sg-handle {
+			height: 44px;
+		}
+	}
 	.sg-grabber {
 		width: 40px;
 		height: 5px;

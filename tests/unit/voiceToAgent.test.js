@@ -104,6 +104,21 @@ describe('voice-to-agent: show say {to} reaches agents (the person\'s tab)', () 
 		expect(sent.at(-1).text).toBe(long);
 	});
 
+	it('pass-on: a task handed on while this page is on a viewer\'s request carries originRole viewer; otherwise none', async () => {
+		const { setOriginCarry } = await import('../../src/lib/agentChat.js');
+		setAlways('agents', true, 'Claude');
+		try {
+			expect((await say({ to: 'agent-a', text: 'add a red cube' })).said).toBe(true);
+			expect(sent[0].originRole).toBeUndefined();
+			setOriginCarry((m) => ((m.originRole = 'viewer'), m));
+			expect((await say({ to: 'agent-a', text: 'now blue' })).said).toBe(true);
+			expect(sent[1]).toMatchObject({ text: 'now blue', agentId: 'agent-a', originRole: 'viewer' });
+		} finally {
+			setOriginCarry(null);
+			revokeGrant('agents', 'Claude');
+		}
+	});
+
 	it('to "agents": every agent, one thread each; only that agent with its id', async () => {
 		setAlways('agents', true, 'Claude');
 		const all = await say({ to: 'agents', text: 'stop and save' });

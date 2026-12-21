@@ -49,7 +49,7 @@ import { connectorMutedPeer } from '../connectorMute.js'; // 113-final Q6b
 import { pinAgentLock, locksOf, lockingAgents, idleAgentLocks, agentPinned, resetAgentLocksForTest } from '../agentLocks.js';
 import { isAgentSession } from '../inviteStore.js';
 import { agentGone, setTaskHooks } from '../busyMarkers.js'; // plan 90 A8, A10 (Retry + caption state)
-import { agentTargets, sendToAgent, myPeerId, agentMutedPeer, agentChatState, iAmViewer } from '../agentChat.js'; // voice-to-agent: say {to}
+import { agentTargets, sendToAgent, myPeerId, agentMutedPeer, agentChatState, iAmViewer, carryOrigin } from '../agentChat.js'; // voice-to-agent: say {to}
 import { taskState } from '../agentChatCore.js'; // plan 90 A1: where a delegated task is
 import { takesJobs } from '../inviteStore.js'; // plan 90 A6: the host's take-jobs switch
 // 107b-small (S1): the view by voice (notes, saved views, relative moves, view mode, grid, snapping), in this chunk too
@@ -2034,7 +2034,7 @@ async function agentSay(to, args, by, ctx) {
 		const sent = live.filter((a) => {
 			const taskId = newTaskId();
 			const chatId = chatIdFor(by, ctx.owner, a.id);
-			if (!agentSeams.send(text, { agentId: a.id, chatId, aiName: by.slice(0, 32), quiet: true, id: taskId, ...(target ? { target } : {}) })) return false;
+			if (!agentSeams.send(text, carryOrigin({ agentId: a.id, chatId, aiName: by.slice(0, 32), quiet: true, id: taskId, ...(target ? { target } : {}) }))) return false;
 			delegated.set(taskId, { agentId: a.id, name: a.name, chatId, app, by, owner: ctx.owner, text, ...(target ? { target } : {}), at: now });
 			ids.set(a.id, taskId);
 			return true;

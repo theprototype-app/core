@@ -11,7 +11,7 @@ import { peers, userdata } from '../../stores/appStore.js';
 import { sessionHost } from '$lib/connectionState';
 import { knownRoleOf, rolesInfo } from '$lib/cloudHooks';
 import { checkAgentName } from '../agentChatCore.js';
-import { agentChatState, agentNameOf } from '../agentChat.js';
+import { agentChatState, agentNameOf, setOriginCarry } from '../agentChat.js';
 import { isAgentPeer } from '../inviteStore.js';
 import { together3On } from '../ai/together3.js';
 import { inviterChatState, inviterChatAnswer } from './confirmGate.js';
@@ -150,6 +150,7 @@ export function agentInbox() {
 		checkName: checkAgentName,
 		toolNames: () => toolNamesHook?.() ?? []
 	});
+	setOriginCarry(inbox.carry); // a task this agent page hands on says whose request it is on
 	const beat = inbox.heartbeat;
 	// relay-no-agent: an answer held for an asking agent whose link was down leaves when the link is open again
 	const flushOwed = () => {

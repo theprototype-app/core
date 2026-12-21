@@ -158,11 +158,24 @@ export function newChat() {
 	activeChatId.set(newId());
 }
 
+/** the agent page's inbox stamp for messages it sends to other agents (agentInbox sets it; a person's tab has none)
+ * @type {(msg: any) => any} */
+let originCarry = (msg) => msg;
+/** @param {((msg: any) => any) | null} fn */
+export function setOriginCarry(fn) {
+	originCarry = fn ?? ((msg) => msg);
+}
+/** a task this page hands to an agent says whose request this page is on: only ever `originRole: 'viewer'`
+ * @template T @param {T} opts @returns {T & {originRole?: 'viewer'}} */
+export function carryOrigin(opts) {
+	return originCarry({ ...opts });
+}
+
 /**
  * Send a person's message to an agent (C1). Returns false with nothing sent when there is no
  * agent or no link. `answers` = the ask this is a button press for. `quiet` (voice-to-agent: the person's AI app sends
  * through show {say: {to}}): the person's open chat and the voice of the last answer are left as they are.
- * @param {string} text @param {{agentId?: string, chatId?: string, images?: any[], answers?: string, aiName?: string, quiet?: boolean, id?: string, target?: string}} [opts]
+ * @param {string} text @param {{agentId?: string, chatId?: string, images?: any[], answers?: string, aiName?: string, quiet?: boolean, id?: string, target?: string, originRole?: 'viewer'}} [opts]
  * `id` (plan 90 A1: the delegating tab mints the task id) and `target` (the object the task is about) ride the request.
  */
 export function sendToAgent(text, opts = {}) {
@@ -178,6 +191,7 @@ export function sendToAgent(text, opts = {}) {
 	/** @type {any} */
 	const msg = { id: opts.id ?? newId(), chatId, from: me, to: agentId, text: String(text ?? ''), at: Date.now() };
 	if (opts.target) msg.target = opts.target;
+	if (opts.originRole === 'viewer') msg.originRole = 'viewer'; // the receiver reads this one word only, to lower the role
 	const name = String(opts.aiName ?? get(username) ?? '').trim();
 	if (name) msg.name = name.slice(0, 32);
 	// 113: the person's own AI app speaking (connector run say): the agent reads it as an agent's words

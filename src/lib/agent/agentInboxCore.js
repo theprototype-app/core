@@ -1264,6 +1264,8 @@ export function createInbox(deps) {
 			return () => arrivals.delete(fn);
 		},
 		heartbeat: () => publishStatus(true),
+		/** a message this page sends to another agent, stamped with whose request it is on (see `carry`) */
+		carry,
 		/** for status() and tests */
 		state: () => ({
 			viewerHeld,

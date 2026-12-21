@@ -26,7 +26,7 @@
 import { get } from 'svelte/store';
 import { showToast } from '../stores/appStore';
 import { objectsGroup } from '../stores/sceneStore';
-import { currentLevel, publishCurrentIfChanged, saveSceneAsLevel, travelToLevel, travelToScene } from './levels';
+import { currentLevel, publishCurrentIfChanged, restoreSceneVersion, saveSceneAsLevel, travelToLevel, travelToScene } from './levels';
 import { recomputeSceneDirty } from './sceneIdentity';
 import { showChoice } from './confirmDialog';
 import { activeFolder } from './explorer';
@@ -119,6 +119,29 @@ export async function guardSceneReplace(targetLabel) {
 		}
 	}
 	return true;
+}
+
+/**
+ * RESTORE AN EARLIER VERSION, and never over work that has no copy. The restore keeps the scene on
+ * screen as a version first, but that step is skipped for a private scene, a loose file, a scene with
+ * no name, a guest, and when the write fails: the load then replaced unsaved work with nothing kept.
+ * So the copy is tried here, and when the scene is STILL at risk afterwards the person is asked (the
+ * same question every other scene open asks). A caller with nobody at a dialog (`ask: false`, the
+ * connected AI's restore) gets 'unsaved' back instead and nothing is loaded.
+ * @param {string} name @param {string} hash @param {{ask?: boolean}} [opts]
+ * @returns {Promise<boolean | 'unsaved'>} true = restored; false = cancelled or could not be opened
+ */
+export async function restoreVersionGuarded(name, hash, opts = {}) {
+	try {
+		await publishCurrentIfChanged({ force: true });
+	} catch {
+		/* the question below covers a copy that could not be written */
+	}
+	if (sceneAtRisk()) {
+		if (opts.ask === false) return 'unsaved';
+		if (!(await guardSceneReplace(`${name} (earlier version)`))) return false;
+	}
+	return restoreSceneVersion(name, hash);
 }
 
 /**

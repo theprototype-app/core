@@ -19,7 +19,7 @@ import { withTwins, attachTwinsFromGltf } from './ktx2Twins';
 import { restoreGltfNames } from './gltfNames';
 // B7: a spawner's copies must never reach a snapshot — a crash mid-run would otherwise
 // restore them as permanent scene content
-import { isTransient, transientObjects } from './transientObjects';
+import { isTransient, transientObjects, rebindSceneRoot } from './transientObjects';
 import { packStubPatches, fillPackRef, isPristinePackRef, stubElementOf, warmPrograms } from './packRefs';
 import { beginLoad, endLoad, progress, slice, updateLoad, onCancel, isLive, LoadCancelled, throttledPoke, holdFrames, releaseFrames, nextFrames, within, WARM_WAIT_MS, warmComposer, loading as sceneLoading, loadSettled, sceneLoad } from './sceneLoader';
 // 36 L2: the saved view is applied at the START of a restore (startView.js)
@@ -104,6 +104,18 @@ const HIDDEN_SAVE_MS = 1500;
  * out, a close mid-export) and the restore says so instead of looking current.
  */
 const CHANGE_STAMP_KEY = 'autosaveChangedAt';
+/**
+ * THE EARLIER COPY. 'latest' is one key, so the first write of a page replaced the only copy there
+ * was: a single edit made while the restore question was still open, or one bad snapshot, and the
+ * work of the last session was gone. Before a page's first write the copy it is about to replace
+ * is kept here, and the restore question offers it beside the newest one.
+ */
+const EARLIER_KEY = 'latest-previous';
+/** a smaller copy does not push out a larger earlier one for this long (see `keepsEarlier`) */
+const EARLIER_KEEP_MS = 7 * 24 * 3600_000;
+/** the `ts` of the earlier copy the person has been shown and passed over (a restore question that
+ * named it, answered with the newest copy or dismissed): that one rotates like any other */
+const EARLIER_SEEN_KEY = 'autosaveEarlierSeen';
 
 /**
  * What autosave is doing and what it last cost. Rendered by the Storage panel, because
@@ -368,7 +380,7 @@ function saveSnapshot() {
 				// once per hide: a stream of edits on a hidden tab must not run full exports back to back
 				if (pageHidden() && !hiddenResaved) {
 					hiddenResaved = true;
-					void saveSnapshot();
+					saveUnlessLoading();
 				} else schedule();
 			}
 		}
@@ -390,7 +402,24 @@ export function debugRequestSave() {
 	return saveSnapshot();
 }
 
+/** How many objects a snapshot of `group` would hold (a spawner's copies are left out of it).
+ * @param {any} group @returns {number} */
+function unsavedObjects(group) {
+	return (group?.children ?? []).filter((/** @type {any} */ c) => !isTransient(c)).length;
+}
+
 async function writeSnapshot() {
+	// the store reads the root the renderer draws, before anything is counted or exported: a store
+	// left on an emptier root would export nothing while the scene shows objects (the scene-file
+	// save does the same). First, so the change it signals is one this write covers.
+	// (the move is not the person's change: the change stamp stays where their last change left it)
+	const quiet = stampQuiet;
+	stampQuiet = true;
+	try {
+		rebindSceneRoot();
+	} finally {
+		stampQuiet = quiet;
+	}
 	// What has changed BEFORE any of this runs. It has to be read HERE rather than
 	// beside the write: the GLTF export below is the slow part, so a change made
 	// during it is precisely the one that is NOT in the bytes we are about to store,
@@ -408,7 +437,21 @@ async function writeSnapshot() {
 	const group = get(objectsGroup);
 	const graphs = captureGraphs(group);
 	const nodes = graphs[SCENE_GRAPH]?.nodes ?? [];
-	const scene = await exportScene();
+	/** @type {any} */
+	let scene = null;
+	try {
+		scene = await exportScene();
+	} catch (error) {
+		log('warn', 'autosave', 'export failed', String(error));
+	}
+	// AN EXPORT THAT FAILED IS NOT AN EMPTY SCENE. With objects on screen and no export, a scene that
+	// has flow nodes used to be written as `scene: null` over the copy that held the objects, with the
+	// change marked saved and nothing said. The copy on disk stays, the change stays unsaved (so the
+	// next tick tries again) and the failure is said out loud.
+	if (!scene && unsavedObjects(get(objectsGroup)) > 0) {
+		reportSaveFailure('export-failed', 'Autosave could not write this scene, so crash recovery is off for now. Save it yourself.');
+		return;
+	}
 	// never overwrite a good snapshot with emptiness
 	if (!scene && nodes.length === 0 && Object.keys(graphs).length <= 1) return;
 	const snapshot = {
@@ -467,6 +510,8 @@ async function writeSnapshot() {
 			log('info', 'autosave', 'another tab changed later, snapshot not written', {});
 			return;
 		}
+		// the earlier copy moves only when this copy is really written (not when another tab's is newer)
+		await keepEarlierCopy();
 		await idbPut('latest', snapshot);
 		// a change made DURING the export is not in the bytes just written (the held-body
 		// `lastWritten` rule): clearing unconditionally would mark it saved when it isn't
@@ -620,6 +665,99 @@ export function staleSince(snapshot, stamp) {
 }
 
 /**
+ * Does this snapshot hold anything worth offering? Objects, or nodes in any graph (2.0 writes
+ * `graphs`; an older one holds top-level `nodes`). PURE, exported for the unit.
+ * @param {any} snapshot @returns {boolean}
+ */
+export function holdsWork(snapshot) {
+	if (!snapshot) return false;
+	if (snapshot.scene) return true;
+	return !!snapshot.nodes?.length || Object.values(snapshot.graphs ?? {}).some((/** @type {any} */ g) => g?.nodes?.length);
+}
+
+/**
+ * Should the earlier copy on disk STAY when `outgoing` (the copy the next write replaces) could
+ * take its place? It stays when the outgoing copy holds nothing, when both are the same copy, and
+ * when the earlier one holds MORE objects and is not yet old: a small copy written over a big one
+ * (a fresh start made while the restore question was open, a restore that did not finish) is the
+ * case the earlier copy exists for, and a second reload must not rotate the big one away. That
+ * hold ends once the person has SEEN it offered and passed it over (`seenTs`): a scene cut down on
+ * purpose must not pin an old copy, or ask the restore question at every boot.
+ * PURE, exported for the unit.
+ * @param {any} earlier `{ts, objects}` of the copy kept now, or null
+ * @param {any} outgoing the snapshot about to be replaced @param {number} now
+ * @param {number} [seenTs] the `ts` of the earlier copy the person passed over @returns {boolean}
+ */
+export function keepsEarlier(earlier, outgoing, now, seenTs = 0) {
+	if (!holdsWork(outgoing)) return true;
+	if (!earlier) return false;
+	if (Number(earlier.ts) === Number(outgoing.ts)) return true;
+	if (seenTs > 0 && Number(earlier.ts) === seenTs) return false;
+	const more = (Number(earlier.objects) || 0) > (Number(outgoing.objects) || 0);
+	return more && now - (Number(earlier.ts) || 0) < EARLIER_KEEP_MS;
+}
+
+/** `{ts, objects}` of the earlier copy as this page last saw it; null = none; undefined = not read yet
+ * @type {{ts: number, objects: number} | null | undefined} */
+let earlierMeta;
+/** this page has made its first write (the earlier copy is settled for this boot) */
+let earlierSettled = false;
+/** the person restored the EARLIER copy: the newest one is kept as the earlier copy, whatever its size */
+let keepNewestAsEarlier = false;
+
+function earlierSeenTs() {
+	try {
+		return Number(safeStorage.getItem(EARLIER_SEEN_KEY)) || 0;
+	} catch {
+		return 0;
+	}
+}
+
+/** The restore question that named the earlier copy was answered without taking it. @param {any} offer */
+function noteEarlierPassedOver(offer) {
+	if (!offer?.earlier?.ts) return;
+	try {
+		safeStorage.setItem(EARLIER_SEEN_KEY, String(offer.earlier.ts));
+	} catch {}
+}
+
+/** @param {any} snapshot */
+const metaOf = (snapshot) => (holdsWork(snapshot) ? { ts: Number(snapshot.ts) || 0, objects: Number(snapshot.objects) || 0 } : null);
+
+/**
+ * Before this page's FIRST write: keep the copy that write replaces. A failure here is logged and
+ * the write goes on (the newest work still needs its copy); it is not tried again this boot, since
+ * 'latest' no longer holds the last session after that write.
+ */
+async function keepEarlierCopy() {
+	if (earlierSettled) return;
+	earlierSettled = true;
+	try {
+		const outgoing = await idbGet('latest');
+		if (earlierMeta === undefined) earlierMeta = metaOf(await idbGet(EARLIER_KEY));
+		if (!(keepNewestAsEarlier && holdsWork(outgoing)) && keepsEarlier(earlierMeta, outgoing, Date.now(), earlierSeenTs())) return;
+		await idbPut(EARLIER_KEY, outgoing);
+		earlierMeta = metaOf(outgoing);
+		// a restore question still open names a copy that is no longer there: it stops offering it
+		restoreAvailable.update((/** @type {any} */ offer) => (offer?.earlier ? { ...offer, earlier: null } : offer));
+	} catch (error) {
+		log('warn', 'autosave', 'earlier copy not kept', String(error));
+	}
+}
+
+/** TEST SEAM: what the safety-net interval and the page-hidden write call. */
+export function debugAutoSave() {
+	saveUnlessLoading();
+}
+
+/** TEST SEAM: the next write is a new page's first one. */
+export function debugNewBoot() {
+	earlierSettled = false;
+	earlierMeta = undefined;
+	keepNewestAsEarlier = false;
+}
+
+/**
  * 33 L1: the debounced save WAITS OUT a scene load. A snapshot is one export of the whole
  * tree on the main thread, and taken mid-load it is both the longest task of the load and a
  * picture of half a scene. An explicit `saveNow` is not deferred — its promise is "on disk
@@ -632,6 +770,26 @@ function scheduledSave() {
 	}
 	void saveSnapshot();
 }
+
+/**
+ * The same wait for the saves nobody asked for by hand: the safety-net interval, the write when the
+ * page goes hidden and the hidden re-save. A snapshot taken mid-load is a picture of HALF a scene,
+ * and it replaced the full copy the load was reading from: put the app away during a restore and
+ * the next boot offered the half. When the load settles the change is written at once on a page
+ * that is still hidden (a debounce there may never fire), and on the usual cadence otherwise.
+ */
+function saveUnlessLoading() {
+	if (!sceneLoading()) return void saveSnapshot();
+	if (waitingOutLoad) return;
+	waitingOutLoad = true;
+	void loadSettled().then(() => {
+		waitingOutLoad = false;
+		if (!dirty) return;
+		if (pageHidden()) saveUnlessLoading();
+		else schedule();
+	});
+}
+let waitingOutLoad = false;
 
 /** Phase 22 registers its annotations getter/setter here (avoids a hard dependency) */
 /** @type {(() => any[]) | null} */ let annotationsProvider = null;
@@ -670,10 +828,24 @@ export function restoreSettled() {
 
 async function checkRestore() {
 	try {
-		const snapshot = await idbGet('latest');
-		// a snapshot of graphs alone is worth offering (2.0 writes `graphs`; an older one holds top-level `nodes`)
-		const holdsNodes = snapshot?.nodes?.length || Object.values(snapshot?.graphs ?? {}).some((g) => g?.nodes?.length);
-		if (!snapshot || (!snapshot.scene && !holdsNodes)) return settleRestore();
+		let snapshot = await idbGet('latest');
+		// the earlier copy (read once per boot: the first write and the offer both need its date and count)
+		/** @type {any} */
+		let earlierCopy = null;
+		try {
+			earlierCopy = await idbGet(EARLIER_KEY);
+		} catch (error) {
+			log('warn', 'autosave', 'earlier copy unreadable', String(error));
+		}
+		if (earlierMeta === undefined) earlierMeta = metaOf(earlierCopy);
+		// a snapshot of graphs alone is worth offering; with no newest copy the earlier one is the offer
+		if (!holdsWork(snapshot)) {
+			if (!holdsWork(earlierCopy)) return settleRestore();
+			snapshot = earlierCopy;
+		}
+		/** the earlier copy, when it is another one than the copy offered @type {{ts: number, objects: number} | null} */
+		const earlier = snapshot !== earlierCopy && holdsWork(earlierCopy) && earlierCopy.ts !== snapshot.ts ? metaOf(earlierCopy) : null;
+		earlierCopy = null;
 		// fix-agenttest 6: a reload while joined goes back to the session (rejoin.js) — offer our
 		// own copy only when there is no live session to go back to
 		if ((await rejoinOutcome()) === 'joined') return settleRestore();
@@ -694,7 +866,8 @@ async function checkRestore() {
 				objects: snapshot.objects ?? 0,
 				snapshot,
 				risky: armed,
-				newerChangeAt: staleSince(snapshot, bootChangeStamp)
+				newerChangeAt: staleSince(snapshot, bootChangeStamp),
+				earlier
 			};
 			// 18-A: with auto-restore on, restore straight away and REPORT it. The
 			// offer deliberately never reaches `restoreAvailable` — the Toasts mirror
@@ -703,7 +876,11 @@ async function checkRestore() {
 			// 27-D: `risky` means the previous restore of this snapshot never reached a clean
 			// flow tick. Auto-restoring it again is how one bad scene becomes a boot loop the
 			// user cannot escape, so it always goes to the PROMPT, which says why.
-			if (get(autoRestoreEnabled) && !armed) autoRestore(offer).finally(settleRestore);
+			// an earlier copy that holds MORE than the newest one is the person's call as well: the
+			// newest copy may be the short one (a fresh start, a restore that did not finish)
+			// (once: a copy the person has been shown and passed over no longer asks)
+			const earlierHoldsMore = !!earlier && earlier.objects > (offer.objects || 0) && earlier.ts !== earlierSeenTs();
+			if (get(autoRestoreEnabled) && !armed && !earlierHoldsMore) autoRestore(offer).finally(settleRestore);
 			else {
 				restoreAvailable.set(offer);
 				// answered = the offer cleared; a Restore clears it BEFORE its load starts, so
@@ -1015,6 +1192,7 @@ export async function restoreSnapshot() {
 	/** @type {any} */
 	const offer = get(restoreAvailable);
 	if (!offer) return;
+	noteEarlierPassedOver(offer);
 	restoreAvailable.set(null);
 	restoreJob = applyRestore(offer.snapshot, offer);
 	const ok = await restoreJob;
@@ -1027,7 +1205,35 @@ export async function restoreSnapshot() {
 	);
 }
 
+/**
+ * The restore question's second answer: restore the EARLIER copy instead of the newest one. The
+ * newest copy stays where it is until this page's first write, which then keeps it as the earlier
+ * one: the two swap, nothing is dropped.
+ */
+export async function restoreEarlier() {
+	/** @type {any} */
+	const offer = get(restoreAvailable);
+	if (!offer?.earlier) return;
+	/** @type {any} */
+	let snapshot = null;
+	try {
+		snapshot = await idbGet(EARLIER_KEY);
+	} catch (error) {
+		log('warn', 'autosave', 'earlier copy unreadable', String(error));
+	}
+	if (!holdsWork(snapshot)) return showToast('Could not read the earlier copy');
+	if (get(restoreAvailable) !== offer) return; // answered while the read ran
+	restoreAvailable.set(null);
+	// the newest copy is the one passed over now: this page's first write keeps it as the earlier copy
+	if (!earlierSettled) keepNewestAsEarlier = true;
+	restoreJob = applyRestore(snapshot, offer);
+	const ok = await restoreJob;
+	if (ok === null) return;
+	showToast(ok ? 'Earlier copy restored (' + (snapshot.objects ?? 0) + ' objects)' : 'Could not restore the earlier copy');
+}
+
 export function dismissRestore() {
+	noteEarlierPassedOver(get(restoreAvailable));
 	restoreAvailable.set(null);
 }
 
@@ -1058,9 +1264,18 @@ export function isDirty() {
 	return dirty;
 }
 
+/** Storage panel: remove the earlier copy alone (the newest restore point stays). */
+export async function clearEarlierCopy() {
+	await idbDelete(EARLIER_KEY);
+	earlierMeta = null;
+}
+
 export async function clearSavedSession() {
 	await idbDelete('latest');
+	await idbDelete(EARLIER_KEY);
+	earlierMeta = null;
 	try {
+		safeStorage.removeItem(EARLIER_SEEN_KEY);
 		safeStorage.removeItem(CHANGE_STAMP_KEY);
 	} catch {}
 	dirty = false;
@@ -1125,7 +1340,7 @@ export function startAutosave() {
 		// scene that backed off to 5 minutes still pays for a full export every 3
 		// and the backoff buys nothing
 		const state = get(autosaveStatus);
-		if (dirty && Date.now() - state.lastSaveAt >= Math.min(state.debounceMs, INTERVAL_MS)) saveSnapshot();
+		if (dirty && Date.now() - state.lastSaveAt >= Math.min(state.debounceMs, INTERVAL_MS)) saveUnlessLoading();
 	}, INTERVAL_MS);
 	// a page that goes hidden (tab or app switch, a phone putting it away, the start of a reload
 	// or close) writes its change NOW: hidden is the last moment a page is sure to run, and a
@@ -1135,7 +1350,7 @@ export function startAutosave() {
 		if (!dirty) return;
 		// dataloss-restore: the stamp's last value is on disk before the page can go
 		if (lastChangeAt > stampWritten) writeChangeStamp(lastChangeAt, true);
-		void saveSnapshot();
+		saveUnlessLoading();
 	};
 	document.addEventListener('visibilitychange', () => {
 		if (document.visibilityState !== 'hidden') hiddenResaved = false;

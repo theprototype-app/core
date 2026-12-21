@@ -299,6 +299,7 @@ export const EXCLUDED = {
 	'budget:thisAuto': 'measured on this device',
 	restoreArmed: 'autosave bookkeeping',
 	autosaveChangedAt: 'autosave bookkeeping (when the last change was made)',
+	autosaveEarlierSeen: 'autosave bookkeeping (which earlier restore copy was already offered)',
 	'settings:section': 'last opened Settings page',
 	'onboard.funnel': 'analytics state',
 	'onboard.choice': 'onboarding state',

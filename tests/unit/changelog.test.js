@@ -36,6 +36,31 @@ describe('changelog', () => {
 });
 
 // 78-int PL42: the app shows no emoji, even from older emoji-led entries
+describe('changelog quotes', () => {
+	it('a quote in a link target cannot close the href', () => {
+		const [p] = changelogBlocks('[x](https://a.example/"onmouseover="y)');
+		expect(p.html).not.toMatch(/href="[^"]*"\s*onmouseover/);
+		expect(p.html).toContain('&quot;');
+		const [q] = changelogBlocks("say 'hi' and \"there\"");
+		expect(q.html).toBe('say &#39;hi&#39; and &quot;there&quot;');
+	});
+});
+
+describe('changelog links', () => {
+	it('only an https address with a host is a link', () => {
+		for (const md of ['[x](http://plain.example/)', '[x](https:evil)', '[x](https:/evil)', '[x](https://)', '[x](javascript:alert)'])
+			expect(changelogBlocks(md)[0].html, md).not.toContain('<a ');
+		expect(changelogBlocks('[x](https://a.example/?b=1&c=2)')[0].html).toBe('<a href="https://a.example/?b=1&amp;c=2" target="_blank" rel="noopener">x</a>');
+	});
+	it('hostile input costs little', () => {
+		const t0 = Date.now();
+		changelogBlocks('['.repeat(60000));
+		changelogBlocks('<!--'.repeat(200000));
+		expect(Date.now() - t0).toBeLessThan(1500);
+		expect(changelogBlocks('a <!-- b --> c <!-- d')[0].html).toBe('a  c &lt;!-- d');
+	});
+});
+
 describe('changelog emoji', async () => {
 	const { changelogBlocks, stripEmoji } = await import('../../src/lib/changelog.js');
 	it('drops colour emoji and VS16 pictographs, keeps text glyphs', () => {

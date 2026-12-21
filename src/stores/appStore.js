@@ -435,6 +435,18 @@ export const templatesModalOpen = writable(false);
  * shell's Main menu lands on Games. @type {import('svelte/store').Writable<string | null>} */
 export const templatesModalTab = writable(null);
 
+/** 116: what the community library browser (Templates > Community) shows next: `{kind?, item?}`. Read once by the
+ * Templates modal, then cleared. @type {import('svelte/store').Writable<{kind?: string, item?: string} | null>} */
+export const libraryBrowse = writable(null);
+/** Open the library browser on a kind ('node' | 'system' | 'scene') or on one listing (an item id). The node
+ * palette's Community group, a `#kit=` link and "View listing" call this. It only SHOWS: opening a listing never
+ * adds anything, Add is the person's press there. @param {{kind?: string, item?: string}} [target] */
+export function openLibraryBrowser(target = {}) {
+	libraryBrowse.set({ kind: typeof target.kind === 'string' ? target.kind : undefined, item: typeof target.item === 'string' ? target.item : undefined });
+	// the modal picks the Community tab itself when it reads the target (templatesModalTab would reset the listing)
+	templatesModalOpen.set(true);
+}
+
 /**
  * 15-B6: is ANY app modal open? App modals are non-modal native `<dialog>`s
  * (they must stay non-modal so body-portalled dropdowns/toasts keep working),

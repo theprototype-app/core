@@ -26,6 +26,7 @@ import {
 	cloudPluginInfo,
 	sidebarSlot,
 	setCommunityProvider,
+	setLibraryProvider,
 	settleRoles
 } from './cloudHooks';
 import { notifyOn } from './notifyPrefs';
@@ -671,6 +672,10 @@ export function makeCloudApi() {
 		 *  and OPEN-CORE.md for the exact shape) — or null to restore the GitHub gallery
 		 *  (logout). Core never learns what is behind the provider. */
 		setCommunityProvider: (/** @type {any} */ provider) => setCommunityProvider(provider),
+		/** 116: the community library (kits). Pass `{ search, get, versions, fetchBundle, publish?, report?, mine?,
+		 *  canPublish? }` (cloudHooks.libraryProvider, OPEN-CORE.md) or null (logout, switch off). ADDITIVE and
+		 *  typeof-probed, no bump: an older engine has no library and the plugin simply does not offer one. */
+		setLibraryProvider: (/** @type {any} */ provider) => setLibraryProvider(provider),
 
 		// --- v3.1 (roadmap 29 G-3): hosted AI ---
 		/** ONE plugin-managed provider preset in Settings ▸ AI — `userHas(tag)` +

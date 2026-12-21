@@ -1,0 +1,2 @@
+- **Community library, in the app**: with a cloud plugin that offers it, Templates > Community has the chips Scenes / Systems / Nodes, and the node palette has a Community group. A kit's listing shows its author, licence, versions, pictures, what is inside, what it needs and its readme, with Add to scene, Add to My nodes or Open, and Report. Everything in a listing is shown as plain text, and a readme link opens only https addresses and shows where it goes. Adding always asks you first.
+- **Fix**: What's new no longer lets a quote in a link address break out of the link.

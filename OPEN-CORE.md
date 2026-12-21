@@ -81,6 +81,7 @@ export function register(api) {
   api.camera.pose() / setPose(p) / bookmarks() / recall(id)
   api.startPlay() / api.stopPlay()
   api.setCommunityProvider(p)      // swap the Templates ▸ Community source (null restores GitHub)
+  api.setLibraryProvider(p)        // the community library of kits (null = no library)
   api.setProblemReporter(r)        // 37 R20: where "Report a problem" sends ({submit, account}) — typeof-probed
 
   api.toast(message)
@@ -317,6 +318,61 @@ optional provider members widen it on Community:
 Absent = absent: a provider that declares neither is called `list({force})` exactly as before
 and is never re-listed for a query. While a re-list runs the grid stays up and
 `#community-searching` says "Searching…"; an empty answer to a query reads "No scenes match".
+
+#### 116: the community library, `setLibraryProvider(provider | null)` (additive, no bump)
+
+A **kit** is one published thing or a set that works together: a `node`, a `system` (objects, code nodes, panels,
+assets) or a whole `scene`, as a `.tpkit` file (bundle format 1, `src/lib/community/bundleCore.js`). Core has no
+library of its own: without a provider there are no kind chips, no palette group and no listing view. With one,
+Templates > Community shows the chips **Scenes / Systems / Nodes** (`#community-kinds [data-kind]`), the node
+palette gets a **Community** group (`#palette-community`) that opens the same browser on Nodes, and a card opens
+the kit's **listing view** (`#kit-listing`).
+
+```js
+api.setLibraryProvider({
+  // REQUIRED, all four, or the provider reads as null.
+  search: async ({ q, kind, sort, page }) => ({ items: [row], more: false }),
+      // q: lower-case, <= 60 chars ('' = browse); kind: 'node' | 'system' | 'scene'; sort: 'recent' | 'featured';
+      // page: from 1. Throw for the error state (Retry asks again).
+  get: async (itemId) => listing,          // or null when it is not there (or not visible to this person)
+  versions: async (itemId) => [version],   // every version the person may see; core sorts by number
+  fetchBundle: async (versionId) => bytes, // Uint8Array of the .tpkit. ONLY the install path calls it.
+  // OPTIONAL
+  report: async (itemId, reason, text) => ({ ok: true }),   // or { ok: false, error: 'plain words' }
+  pictureHosts: ['cdn.example'],           // the hosts its pictures come from: core then shows pictures from these only
+  publish, mine, canPublish                // the plugin's own Publish panel uses these; core does not call them
+})
+```
+
+| shape | fields core reads |
+|---|---|
+| `row` | `id`, `kind`, `title` (80), `summary` (200), `handle`, `tags` (6), `thumb` (https), `license`, `version` (the newest, x.y.z), `featured`, `official` |
+| `listing` | a row, plus `joined` (the author's date), `shots` (up to 6, https), `hold` (true = under review: it can be read, not added) |
+| `version` | `id`, `version` (x.y.z), `created`, `license`, `changes` (500), `readme` (20,000), `manifest` (the kit's `bundle.json`), `yanked` |
+
+What core does with them, so a provider (or anyone who can write a row) gains nothing by lying:
+
+- **Every field is shown as text.** Strings are capped and have bidi and zero-width control characters removed;
+  ids, kinds, licences and version numbers (x.y.z, no leading zeros) must match fixed patterns or the row is
+  dropped; a name needs a letter or digit; tags, pictures, rows and versions are shown once each. A row of another
+  kind is never shown under a chip. `get` must answer with the id that was asked for.
+- **Pictures** are used only when `new URL()` reads the address as `https:` with no sign-in part, the default port
+  and a dotted public host name (never a literal or local address). With `pictureHosts` only those hosts are shown;
+  without it, any such host except the page's own. Pictures are requested with no referrer.
+- **`official` is the provider's word.** Core cannot check it, so a provider must derive it on its server (from who
+  owns the listing), never from what a publisher sent.
+- **The readme is never HTML.** `libraryReadme.js` parses a small dialect (headings, paragraphs, lists, code, bold,
+  italic, links) to tokens and builds DOM nodes with `createElement` / `textContent`. A link is kept only when
+  `new URL()` reads it as `https:`; it opens in a new tab with `rel="nofollow ugc noopener"` and is followed by its
+  host. No pictures, no other schemes. The vectors are in `tests/unit/fixtures/readme-vectors.json`.
+- **The browser never adds anything.** Add to scene / Add to My nodes / Open hand two values to the install path
+  (`communityInstall.js`): the listing id and the version (its number and its record id), fixed at the press. That path fetches the record and the bytes itself,
+  checks them against the published digest, and shows its own card, which the person answers every time. A build
+  without the install path can read the library and says "Adding kits is not available in this build."
+- **Report** sends the listing id, one reason id (`spam`, `nsfw`, `stolen`, `illegal`, `malicious`, `other`) and
+  optional plain text (500).
+
+`openLibraryBrowser({ kind?, item? })` (appStore) opens the browser on a kind or on one listing; it only shows.
 
 #### 37 R20: "Report a problem" — `setProblemReporter(reporter | null)` — additive, no bump
 

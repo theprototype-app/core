@@ -34,6 +34,7 @@ export default [
 	'shape_form',
 	'simplify_mesh',
 	'set_material',
+	'paint_by_rule',
 	'list_materials',
 	'get_material',
 	'create_shader',

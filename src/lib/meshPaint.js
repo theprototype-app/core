@@ -80,7 +80,17 @@ import {
 	SMOOTH_MAX_PX,
 	accumulate,
 	pressureEffect,
-	pressureModeOf
+	pressureModeOf,
+	isChannelKey,
+	BRUSH_DEFAULTS,
+	normalizeRule,
+	sharpEdges,
+	segmentGrid,
+	nearestSegment,
+	ruleAlpha,
+	RULE_MAX_TRIS,
+	RULE_MAX_EDGES,
+	RULE_MAX_WORK
 } from './meshPaintCore.js';
 import { quantizePoint } from './meshPaintWire.js';
 import { notePointer, mayDraw } from './penInput';
@@ -855,6 +865,7 @@ function mapDims(mesh, slot, ch) {
  * @param {{uuid: string, slot?: number, sp: 'uv'|'obj', at: number[], w?: number, normal?: number[], tri?: number}} opts
  */
 export async function beginStroke(opts) {
+	if (ruleBusy) return false; // a Paint by rule is opening this layer: its undo image must stay its own
 	if (stroke) endStroke();
 	const object = objectOf(opts.uuid);
 	if (!object?.geometry) return false;
@@ -1126,6 +1137,232 @@ function commitVertex(s) {
 		setMaterialParam(object.uuid, 'vertexColors', true);
 	}
 	return commitMeshGeoTriple(object.uuid, before, after);
+}
+
+// ---- paint by rule (card ai-paint-rule) -----------------------------------------------------------------------------
+// Edges, cavity or top over the WHOLE object in one go, for the panel's "Paint by rule" row and the AI's
+// paint_by_rule. It opens a stroke exactly as a brush does (same map or vertex target, same new-map seed, same
+// shared-material answer), fills the stroke layer from the rule's mask instead of dabs, and commits through
+// commit(): one undo step, and peers get the map / meshgeo commit they already know (no live preview message).
+
+let ruleBusy = false;
+
+/** CSS colour name or hex to '#rrggbb', or null. @param {any} v */
+function ruleColor(v) {
+	if (typeof v !== 'string') return null;
+	const s = v.trim().toLowerCase();
+	if (/^#[0-9a-f]{6}$/.test(s)) return s;
+	if (/^#[0-9a-f]{3}$/.test(s)) return '#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3];
+	if (!Object.hasOwn(THREE.Color.NAMES, s)) return null;
+	return '#' + new THREE.Color(/** @type {any} */ (THREE.Color.NAMES)[s]).getHexString();
+}
+
+/**
+ * Paint one object by a rule. opts: {uuid, slot?, rule: 'edges'|'cavity'|'top', width? (m), angle? (deg),
+ * hardness?, color?, value?, channel?, opacity?, erase?, shared?: 'all'|'this'} (no `shared` = ask the person,
+ * as a brush stroke does). Brush colour, value, channel and opacity come from the panel when not given.
+ * @param {any} opts
+ * @returns {Promise<any>} {ok, mode, painted, edges?} or {error} or {cancelled}
+ */
+export async function paintByRule(opts) {
+	if (stroke || ruleBusy) return { error: 'a stroke is being painted on this device; try again when it ends' };
+	const rule = normalizeRule(opts);
+	if ('error' in rule) return rule;
+	const object = objectOf(String(opts?.uuid ?? ''));
+	if (!object?.geometry?.attributes?.position) return { error: 'not a mesh: give the uuid of a mesh object' };
+	const carrier = carrierRefusal(object, 'paint');
+	if (carrier) return { error: carrier };
+	const slot = Number.isInteger(opts.slot) && opts.slot >= 0 ? opts.slot : 0;
+	const ch = opts.channel === undefined ? get(paintChannel) : String(opts.channel);
+	if (!isChannelKey(ch)) return { error: 'channel: color, roughness, metalness or emissive' };
+	let color = get(uvBrushColor);
+	if (opts.color !== undefined) {
+		const c = ruleColor(opts.color);
+		if (!c) return { error: 'color: hex (#7a4a2a) or a CSS colour name' };
+		color = c;
+	}
+	const value = opts.value === undefined ? get(paintValue) : Number(opts.value);
+	if (!(value >= 0 && value <= 1)) return { error: 'value: 0 to 1' };
+	const opacity = opts.opacity === undefined ? get(BRUSH_STORES.opacity) : Number(opts.opacity);
+	if (!(opacity > 0 && opacity <= 1)) return { error: 'opacity: above 0, at most 1' };
+	const model = meshModel(object, slot);
+	if (!model || !model.n) return { error: 'this object has no triangles in material slot ' + slot };
+	if (model.n > RULE_MAX_TRIS) return { error: 'too many triangles (' + model.n + ', at most ' + RULE_MAX_TRIS + '): simplify it first' };
+	const sp = /** @type {'vtx' | 'obj'} */ (model.target.mode === 'vertex' ? 'vtx' : 'obj');
+	if (sp === 'vtx' && ch !== 'color') return { error: channelOf(ch).label + ' needs a UV map, and this mesh has none it can paint on. Paint colour (vertex colours), or unwrap it first.' };
+	const material = materialAt(object, slot);
+	if (!material || (sp === 'vtx' ? Array.isArray(object.material) : !(channelOf(ch).map in material)))
+		return { error: 'this material cannot be painted: switch it to Standard first' };
+
+	ruleBusy = true;
+	try {
+		if (opts.shared === 'all') {
+			/* paint every object that wears it */
+		} else if (opts.shared === 'this') {
+			if (isSharedMaterial(object.uuid)) unlinkForEveryone(object.uuid);
+		} else if (!(await settleSharing(object))) return { cancelled: true };
+		const spec = {
+			id: (get(peers)?.peer?.id ?? 'local') + ':r' + ++seq,
+			uuid: object.uuid,
+			slot,
+			ch,
+			sp,
+			c: paintStyle(ch, color, value, opts.erase === undefined ? !!get(BRUSH_STORES.erase) : opts.erase === true),
+			r: 1,
+			b: brushWire({ ...BRUSH_DEFAULTS, opacity }),
+			pm: 'off',
+			n: null
+		};
+		const before = sp === 'vtx' || ch !== 'color' ? null : colourBefore(object, slot);
+		const s = await openStroke(spec, true);
+		if (!s) return { error: 'could not open this object\'s paint layer' };
+		if (sp !== 'vtx') s.before = ch === 'color' ? before : s.surface.before;
+
+		object.updateMatrixWorld(true);
+		const sc = new THREE.Vector3().setFromMatrixScale(object.matrixWorld);
+		const scale = (Math.abs(sc.x) + Math.abs(sc.y) + Math.abs(sc.z)) / 3 || 1;
+		// never wider than the object itself: a wide rule on a small prop would make every texel test every edge
+		const w = Math.min(rule.width / scale, model.diag);
+		const nm = new THREE.Matrix3().getNormalMatrix(object.matrixWorld).elements;
+		const upY = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ z) => {
+			const wx = nm[0] * x + nm[3] * y + nm[6] * z;
+			const wy = nm[1] * x + nm[4] * y + nm[7] * z;
+			const wz = nm[2] * x + nm[5] * y + nm[8] * z;
+			const len = Math.hypot(wx, wy, wz);
+			return len > 0 ? wy / len : 0;
+		};
+		let grid = null;
+		let edgeCount = 0;
+		if (rule.rule !== 'top') {
+			const edges = sharpEdges(model.positions, rule.angle);
+			const segs = rule.rule === 'edges' ? edges.convex : edges.concave;
+			edgeCount = segs.length / 6;
+			if (edgeCount > RULE_MAX_EDGES) {
+				cancelOpened(s);
+				release(s);
+				return { error: 'too many sharp edges (' + edgeCount + ', at most ' + RULE_MAX_EDGES + '): raise angle or simplify it first' };
+			}
+			grid = segmentGrid(segs, Math.max(w, model.diag / 64));
+		}
+		let painted = 0;
+		if (sp === 'vtx') {
+			const v = s.vertex;
+			const P = v.positions;
+			const N = v.normals;
+			/** @type {number[]} */
+			const touched = [];
+			for (let i = 0; i * 3 < P.length; i++) {
+				const p = [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]];
+				const a = ruleAlpha(rule, p, N ? upY(N[i * 3], N[i * 3 + 1], N[i * 3 + 2]) : 0, grid, w);
+				if (grid && grid.work > RULE_MAX_WORK) {
+					cancelOpened(s);
+					release(s);
+					return { error: 'this rule is too much work for this object: use a smaller width, a higher angle, or simplify it first' };
+				}
+				if (a > 0) {
+					v.acc[i] = a;
+					touched.push(i);
+				}
+			}
+			if (touched.length) {
+				blendVertexColors(v.base, v.target, v.acc, opacity, v.out, touched);
+				v.attr.needsUpdate = true;
+			}
+			painted = touched.length;
+		} else {
+			painted = rasterRule(s, model, rule, grid, w, upY);
+			if (painted < 0) {
+				cancelOpened(s);
+				release(s);
+				return { error: 'this rule is too much work for this object: use a smaller width, a higher angle, or simplify it first' };
+			}
+			if (painted) composite(s.layer, s.rgb, opacity);
+		}
+		if (!painted) {
+			cancelOpened(s);
+			release(s);
+			const why =
+				rule.rule === 'top'
+					? 'no face looks up within ' + rule.angle + ' degrees'
+					: edgeCount
+						? 'no surface lies within ' + rule.width + ' m of its ' + (rule.rule === 'edges' ? 'outer' : 'inner') + ' edges'
+						: 'this mesh has no ' + (rule.rule === 'edges' ? 'outer' : 'inner') + ' edges sharper than ' + rule.angle + ' degrees (try a lower angle)';
+			return { ok: true, painted: 0, note: 'nothing painted: ' + why };
+		}
+		s.dabs = 1;
+		pokeScene();
+		const ok = commit(s);
+		release(s);
+		lastStroke = { id: s.id, uuid: s.uuid, slot, sp, ch, c: s.c, rule: rule.rule, painted, committed: ok };
+		if (!ok) return { error: 'the paint could not be committed' };
+		return { ok: true, mode: sp === 'vtx' ? 'vertex colours' : 'map', channel: ch, painted, ...(grid ? { edges: edgeCount } : {}) };
+	} finally {
+		ruleBusy = false;
+	}
+}
+
+/** Fill the stroke layer from the rule, texel by texel (owner triangles first, then the seam padding nobody owns).
+ * @param {any} s @param {any} model @param {any} rule @param {any} grid @param {number} w
+ * @param {(x: number, y: number, z: number) => number} upY @returns {number} texels painted */
+function rasterRule(s, model, rule, grid, w, upY) {
+	const layer = s.layer;
+	const W = layer.W;
+	const H = layer.H;
+	const flip = s.flip;
+	layer.dab = 1;
+	const cov = coverageOf(model, W, H, flip);
+	let painted = 0;
+	for (let pass = 0; pass < 2; pass++)
+		for (let t = 0; t < model.n; t++) {
+			const f = frameOf(model, t);
+			if (!f) continue;
+			const T = planeToCanvas(f, W, H, flip);
+			const det = T[0] * T[3] - T[2] * T[1];
+			if (Math.abs(det) < 1e-18) continue;
+			const inv = [T[3] / det, -T[2] / det, -T[1] / det, T[0] / det];
+			const P0 = f.uv.map((/** @type {number[]} */ uv) => uvToCanvas(uv, W, H, flip));
+			const pts = pass ? padTri(P0, PAD) : P0;
+			const o = t * 9;
+			const Q = model.positions;
+			const ux = Q[o + 3] - Q[o], uy = Q[o + 4] - Q[o + 1], uz = Q[o + 5] - Q[o + 2];
+			const vx = Q[o + 6] - Q[o], vy = Q[o + 7] - Q[o + 1], vz = Q[o + 8] - Q[o + 2];
+			const up = rule.rule === 'top' ? upY(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) : 0;
+			// a whole triangle the rule cannot reach is skipped (most of a box far from its edges, every side face for top)
+			if (rule.rule === 'top' && ruleAlpha(rule, [0, 0, 0], up, null, w) <= 0) continue;
+			if (grid) {
+				const c = [(Q[o] + Q[o + 3] + Q[o + 6]) / 3, (Q[o + 1] + Q[o + 4] + Q[o + 7]) / 3, (Q[o + 2] + Q[o + 5] + Q[o + 8]) / 3];
+				let rad = 0;
+				for (let k = 0; k < 3; k++) rad = Math.max(rad, Math.hypot(Q[o + k * 3] - c[0], Q[o + k * 3 + 1] - c[1], Q[o + k * 3 + 2] - c[2]));
+				if (nearestSegment(grid, c, w + rad) === Infinity) continue;
+				if (grid.work > RULE_MAX_WORK) return -1;
+			}
+			const x0 = Math.max(0, Math.floor(Math.min(pts[0][0], pts[1][0], pts[2][0])));
+			const x1 = Math.min(W - 1, Math.ceil(Math.max(pts[0][0], pts[1][0], pts[2][0])));
+			const y0 = Math.max(0, Math.floor(Math.min(pts[0][1], pts[1][1], pts[2][1])));
+			const y1 = Math.min(H - 1, Math.ceil(Math.max(pts[0][1], pts[1][1], pts[2][1])));
+			const p = [0, 0, 0];
+			for (let y = y0; y <= y1; y++)
+				for (let x = x0; x <= x1; x++) {
+					const px = x + 0.5;
+					const py = y + 0.5;
+					if (pass === 0) {
+						if (!insideTri(P0, px, py)) continue;
+					} else if (cov[y * W + x] || !insideTri(pts, px, py)) continue;
+					const ex = px - T[4];
+					const ey = py - T[5];
+					const qx = inv[0] * ex + inv[1] * ey;
+					const qy = inv[2] * ex + inv[3] * ey;
+					p[0] = f.o[0] + f.e1[0] * qx + f.e2[0] * qy;
+					p[1] = f.o[1] + f.e1[1] * qx + f.e2[1] * qy;
+					p[2] = f.o[2] + f.e1[2] * qx + f.e2[2] * qy;
+					const a = ruleAlpha(rule, p, up, grid, w);
+					if (grid && grid.work > RULE_MAX_WORK) return -1;
+					if (a <= 0) continue;
+					touch(layer, x, y, a);
+					painted++;
+				}
+		}
+	return painted;
 }
 
 // ---- the receive side ---------------------------------------------------------------------------------------------

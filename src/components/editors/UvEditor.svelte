@@ -208,6 +208,14 @@
 	$effect(() => {
 		if ($uvTool === 'paint') untrack(() => void loadPaint());
 	});
+	/** card ai-paint-rule: the panel's Paint by rule on this editor's object and slot
+	 * @param {string} rule @param {number} width metres */
+	async function paintRule(rule, width) {
+		if (!target || !paintMod) return;
+		const res = await paintMod.paintByRule({ uuid: target.uuid, slot, rule, width });
+		const say = res?.error ?? res?.note;
+		if (say) showToast(say.charAt(0).toUpperCase() + say.slice(1));
+	}
 	/** the brush state the editor needs (channel, channel view, and whether meshPaint owns the stroke) */
 	let paintUi = $state({ channel: 'color', showChannel: false, newBrush: false, smoothPx: 0 });
 	$effect(() => {
@@ -2275,7 +2283,7 @@
 							width, the opacity, or both; a mouse stroke is unchanged.
 						</p>
 						<!-- 102 M6: what the brush paints, and how (a lazy chunk, with the painter) -->
-						{#if PaintPanel}<PaintPanel {uvPenPressure} />{/if}
+						{#if PaintPanel}<PaintPanel {uvPenPressure} onrule={paintRule} />{/if}
 					</div>
 				{/if}
 				<div class="p-2 text-[11px] leading-relaxed text-text-muted">

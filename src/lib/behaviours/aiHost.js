@@ -10,6 +10,7 @@
 // this file is reached from behaviours/app.js, which loads on demand (behaviours/load.js, 102-boot-diet).
 
 import { get } from 'svelte/store';
+import { markMadeHere } from '../sandbox/madeHere.js';
 import { allNodes } from '../../stores/flowStore';
 import { analyze } from './analyze.js';
 import { behaviourSockets } from './sockets.js';
@@ -152,6 +153,7 @@ export function makeBehaviourHost(statusOf, liveOf = () => null) {
 				data: { label: 'Behaviour', type: 'behaviour', enabled: true, name, code: source },
 				class: 'w-[150px]'
 			};
+			markMadeHere(source); // 116: the person's own AI wrote it on this device
 			createFlowNode(node, graphId);
 			/** @type {any} */
 			const peer = get(peers);
@@ -170,6 +172,7 @@ export function makeBehaviourHost(statusOf, liveOf = () => null) {
 			if (before === source) return { ok: true, id: n.id, ...behaviourSockets(source) };
 			const [{ setNodeData }, { recordFlowNodesEntry }] = await Promise.all([import('../nodesHandler'), import('../flowGraphs')]);
 			const graphId = n.__graph ?? 'scene';
+			markMadeHere(source, { prev: before });
 			setNodeData(n.id, { code: source }, graphId);
 			recordFlowNodesEntry({ op: 'data', graphId, items: [{ id: n.id, before: { code: before }, after: { code: source } }] });
 			return { ok: true, id: n.id, ...behaviourSockets(source) };

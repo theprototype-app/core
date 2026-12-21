@@ -67,10 +67,19 @@ if (typeof window !== 'undefined') {
 	});
 }
 
+/** starter texts the app itself ships (a new behaviour's code, a new HUD element's code): made here on every device */
+const appCode = new Set();
+
+/** The app's own starter text, registered by the module that ships it. @param {string} code */
+export function registerAppCode(code) {
+	const h = codeHash(code);
+	if (h) appCode.add(h);
+}
+
 /** was this code made on this device? Empty code counts as made here (nothing runs). @param {unknown} code */
 export function isMadeHere(code) {
 	const h = codeHash(code);
-	return !h || here.has(h);
+	return !h || here.has(h) || appCode.has(h);
 }
 
 /**
@@ -80,7 +89,7 @@ export function isMadeHere(code) {
  */
 export function originOf(code) {
 	const h = codeHash(code);
-	if (!h || here.has(h)) return 'here';
+	if (!h || here.has(h) || appCode.has(h)) return 'here';
 	seenForeign.add(h);
 	return 'foreign';
 }
@@ -104,6 +113,37 @@ export function markMadeHere(code, opts = {}) {
 	here = new Set(next);
 	safeStorage.setItem(KEY, JSON.stringify(next));
 	return true;
+}
+
+/**
+ * A scene the app itself ships (a template or game from the app's own index, never a community or
+ * gallery scene, a play link or a file): every `code` text inside counts as made here, as the app's
+ * own content. Walks plain data only, depth and count capped. @param {unknown} payload @returns {number} texts marked
+ */
+export function markAppShipped(payload) {
+	/** @type {string[]} */
+	const found = [];
+	/** @param {unknown} v @param {number} depth */
+	const walk = (v, depth) => {
+		if (!v || typeof v !== 'object' || depth > 12 || found.length >= 2000) return;
+		if (Array.isArray(v)) {
+			for (const x of v) walk(x, depth + 1);
+			return;
+		}
+		for (const [k, x] of Object.entries(v)) {
+			if (k === 'code' && typeof x === 'string') found.push(x);
+			else walk(x, depth + 1);
+		}
+	};
+	walk(payload, 0);
+	const fresh = found.map((c) => codeHash(c)).filter((h) => h && !here.has(h));
+	if (!fresh.length) return 0;
+	for (const h of fresh) seenForeign.delete(h);
+	const added = new Set(fresh);
+	const next = [...read().filter((x) => !added.has(x)), ...added].slice(-CAP);
+	here = new Set(next);
+	safeStorage.setItem(KEY, JSON.stringify(next));
+	return added.size;
 }
 
 /** tests and the debug facade only */

@@ -417,6 +417,8 @@ export async function loadRemoteScene(entry, opts = {}) {
 		}
 		const origin = String(opts.origin || '');
 		const isTemplate = origin === 'games' || origin === 'general' || origin === 'examples';
+		// 116: a template or game from the app's own index is the app's content: its code counts as made here
+		if (isTemplate) (await import('./sandbox/madeHere.js')).markAppShipped(payload);
 		primeLoadOrigin(payload.id, { remote: true, keep: opts.keepGameId === true, template: isTemplate ? String(entry.slug || '') : '' });
 		const applied = await requestLoadSession(payload.id, { job });
 		if (applied) templateLoaded.set({ entry, origin, at: Date.now() });

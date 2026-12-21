@@ -1,6 +1,6 @@
 // 116: the per-device made-here list. Code not on it is foreign, whatever came with it.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { codeHash, isMadeHere, originOf, markMadeHere, madeHereDebug } from '../../src/lib/sandbox/madeHere.js';
+import { codeHash, isMadeHere, originOf, markMadeHere, markAppShipped, registerAppCode, madeHereDebug } from '../../src/lib/sandbox/madeHere.js';
 import { safeStorage } from '../../src/lib/safeStorage';
 
 beforeEach(() => madeHereDebug.reset());
@@ -92,5 +92,38 @@ describe('the stored list', () => {
 		expect(list.at(-1)).toBe(codeHash('newest'));
 		expect(list).not.toContain(seed[0]);
 		expect(list).toContain(seed[1]);
+	});
+});
+
+describe('the app\'s own code', () => {
+	it('a starter text the app registers counts as made here, and is not stored', () => {
+		expect(isMadeHere('// app starter A')).toBe(false);
+		registerAppCode('// app starter A');
+		expect(isMadeHere('// app starter A')).toBe(true);
+		expect(originOf('// app starter A')).toBe('here');
+		expect(madeHereDebug.list()).not.toContain(codeHash('// app starter A'));
+	});
+	it('a scene from the app index: every code text inside is marked, even one met as foreign before', () => {
+		const payload = {
+			graphs: { scene: { nodes: [{ data: { type: 'script', code: 'tpl.a = 1' } }, { data: { type: 'behaviour', code: 'tpl.b = 2' } }] } },
+			huds: { x: { screens: [{ elements: [{ kind: 'custom', code: 'tpl.c = 3' }] }] } },
+			nodeLibrary: { 'by-x': { code: 'tpl.d = 4', hash: 'sha256-x' } },
+			other: { code: 42 }
+		};
+		expect(originOf('tpl.a = 1')).toBe('foreign');
+		expect(markMadeHere('tpl.a = 1')).toBe(false);
+		expect(markAppShipped(payload)).toBe(4);
+		for (const c of ['tpl.a = 1', 'tpl.b = 2', 'tpl.c = 3', 'tpl.d = 4']) expect(originOf(c)).toBe('here');
+		madeHereDebug.reload();
+		expect(isMadeHere('tpl.d = 4')).toBe(true);
+		expect(markAppShipped(payload)).toBe(0);
+	});
+	it('the walk is capped: a deep or odd payload does not throw', () => {
+		/** @type {any} */
+		let deep = { code: 'too deep' };
+		for (let i = 0; i < 40; i++) deep = { x: deep };
+		expect(markAppShipped(deep)).toBe(0);
+		expect(markAppShipped(null)).toBe(0);
+		expect(markAppShipped('code')).toBe(0);
 	});
 });

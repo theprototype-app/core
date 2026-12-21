@@ -206,8 +206,11 @@ h.run(async () => {
 
 	console.log('\n=== 6. a link opens the listing; a Viewer cannot add ===');
 	const f6 = await A.page.evaluate(() => window.__lib.fetches);
+	// the Templates modal reads the browse target once and clears it, so every value it took is recorded
+	await A.page.evaluate(() => { window.__browseSeen = []; window.__browseStop = window.__tp.test.v1.libraryBrowse.subscribe((x) => x && window.__browseSeen.push(x.item)); });
 	await A.page.evaluate(() => (location.hash = '#kit=abc123def456ghi@1.2.0'));
-	await h.eventually(() => A.page.evaluate(() => { let v; window.__tp.test.v1.libraryBrowse.subscribe((x) => (v = x))(); return v; }), (v) => v?.item === ITEM, '6. the link opens the listing');
+	await h.eventually(() => A.page.evaluate(() => window.__browseSeen.slice()), (v) => v.includes(ITEM), '6. the link opens the listing');
+	await A.page.evaluate(() => window.__browseStop?.());
 	await A.page.waitForTimeout(800);
 	h.check((await card(A.page).count()) === 0 && (await A.page.evaluate(() => window.__lib.fetches)) === f6, '6. no card and no fetch from a link');
 	h.check((await A.page.evaluate(() => location.hash)) === '', '6. the hash is dropped');

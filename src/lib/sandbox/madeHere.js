@@ -175,7 +175,9 @@ export function markAppShipped(payload) {
 // with any code and decides nothing. Code met elsewhere (a peer, a file) with the same text is the same
 // text, so it shares that kit's slot; code with no record runs in the shared 'elsewhere' slot.
 const KIT_KEY = 'codeKits';
-const KIT_CAP = 2000;
+const KIT_CAP = 4000;
+/** code texts one kit may record: the install refuses a kit with more, so none of its code runs unrecorded */
+export const KIT_TEXTS = 400;
 const ITEM = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** @returns {Map<string, {item: string, name: string}>} */
@@ -205,19 +207,27 @@ export function noteKitCode(texts, item, name) {
 	if (typeof item !== 'string' || !item) return 0;
 	// an id outside the plain shape still gets its own slot (by its hash); its group then matches no tag, so
 	// that kit's code reaches nothing: closed, never the shared slot's scene-wide reach
-	if (!ITEM.test(item)) item = 'x' + codeHash(item).slice(1, 25);
+	if (!ITEM.test(item)) item = 'x' + sha256HexSync(item).slice(0, 24);
 	const label = String(name ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '').slice(0, 60);
 	let n = 0;
-	for (const t of Array.isArray(texts) ? texts : []) {
+	for (const t of (Array.isArray(texts) ? texts : []).slice(0, KIT_TEXTS)) {
 		const h = codeHash(t);
 		if (!h) continue;
-		kits.delete(h);
+		// the first kit to bring a text keeps it: a later kit shipping the same text never moves it (or its
+		// storage) into its own slot
+		const had = kits.get(h);
+		if (had && had.item !== item) continue;
 		kits.set(h, { item, name: label });
 		n++;
 	}
 	if (!n) return 0;
-	const rows = [...kits].slice(-KIT_CAP).map(([h, k]) => [h, k.item, k.name]);
-	kits = new Map(rows.map((r) => [r[0], { item: r[1], name: r[2] }]));
+	// eviction takes whole kits, the least recently added first, never single texts of a kit
+	const order = [...new Set([...kits.values()].map((k) => k.item).filter((i) => i !== item)), item];
+	while (kits.size > KIT_CAP && order.length > 1) {
+		const gone = order.shift();
+		for (const [h, k] of [...kits]) if (k.item === gone) kits.delete(h);
+	}
+	const rows = [...kits].map(([h, k]) => [h, k.item, k.name]);
 	safeStorage.setItem(KIT_KEY, JSON.stringify(rows));
 	return n;
 }

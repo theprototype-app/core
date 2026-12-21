@@ -42,6 +42,12 @@ const json = (v) => (v === undefined ? null : JSON.parse(JSON.stringify(v)));
  * The host half of one behaviour's guest. `hostCtx` is the core.js context of the instance, learnt
  * from the `this` of the first stub call (core.js always calls handlers with it).
  */
+/** kit pieces that act on the whole scene (its entities, its one round and race): not for a kit's code yet
+ * @type {Set<string>} */
+const SCENE_WIDE_PIECES = new Set(['kit.round', 'kit.race']);
+/** @param {string} key */
+const kitWide = (key) => key.startsWith('kit.') && ((verdictFor(key, true) === 'cap' && capOf(key) === CAPS.group) || SCENE_WIDE_PIECES.has(key));
+
 class BehaviourGuest extends Guest {
 	/** @param {any} rt */
 	constructor(rt) {
@@ -91,7 +97,7 @@ class BehaviourGuest extends Guest {
 		const c = verdict === 'cap' ? capOf(key) : '';
 		// 116: a kit's code reaches its own group only; a kit piece that acts on entities scene-wide cannot be
 		// narrowed to that group yet, so a kit's code may not use it (code that came with the scene may)
-		if (c === CAPS.group && key.startsWith('kit.') && kitOfSlot(this.slot.key)) throw new Error(refusalText(key));
+		if (kitOfSlot(this.slot.key) && kitWide(key)) throw new Error(refusalText(key));
 		if (c === CAPS.messages) {
 			const now = performance.now();
 			this.sends = (this.sends ?? []).filter((/** @type {number} */ t) => now - t < 1000);
@@ -145,7 +151,7 @@ class BehaviourGuest extends Guest {
 		for (const [piece, api] of Object.entries(face)) {
 			// 116: a piece foreign code may not use is not even named to it
 			if (this.slot && verdictFor('kit.' + piece, true) === 'refuse') continue;
-			if (this.slot && kitOfSlot(this.slot.key) && verdictFor('kit.' + piece, true) === 'cap' && capOf('kit.' + piece) === CAPS.group) continue;
+			if (this.slot && kitOfSlot(this.slot.key) && kitWide('kit.' + piece)) continue;
 			if (!api || typeof api !== 'object') {
 				shape[piece] = { __value: json(api) };
 				continue;

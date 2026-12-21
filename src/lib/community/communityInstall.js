@@ -14,7 +14,8 @@
 //
 // The kit's code stays foreign on every device: nothing here marks it as made here.
 
-import { noteKitCode, codeTextsIn } from '../sandbox/madeHere.js';
+import { noteKitCode, codeTextsIn, KIT_TEXTS } from '../sandbox/madeHere.js';
+import { forgetScriptCompiles } from '../scriptRuntime.js';
 import { get, writable } from 'svelte/store';
 import * as THREE from 'three';
 import { readBundle, bundleDigest, validateBundle } from './bundleCore.js';
@@ -167,7 +168,7 @@ async function stillListed(kit) {
  * part) run in THIS kit's own slot on this device: its own runtime, budget, storage and reach.
  * @param {any} kit
  */
-async function noteKit(kit) {
+function noteKit(kit) {
 	const dec = new TextDecoder();
 	/** @type {string[]} */
 	const texts = (kit.code ?? []).map((/** @type {any} */ c) => String(c.text ?? ''));
@@ -180,7 +181,11 @@ async function noteKit(kit) {
 			// validated before the card; a text that does not parse has no code to record
 		}
 	}
+	if (texts.filter(Boolean).length > KIT_TEXTS) return false;
 	noteKitCode(texts, String(kit.listing?.id ?? ''), String(kit.from?.name || kit.manifest?.name || ''));
+	// a text this page already compiled in the shared slot (a peer's copy) compiles again in the kit's own
+	forgetScriptCompiles();
+	return true;
 }
 
 /**
@@ -332,7 +337,7 @@ export async function requestKitInstall(ask, opts = {}) {
 	if (!mayAdd()) return refused('viewer');
 	// the card may have stayed open: a version taken down or deny-listed since is not written
 	if (!(await stillListed(kit))) return refused('removed');
-	await noteKit(kit);
+	if (!noteKit(kit)) return refused('mismatch', 'too much code');
 	const missed = await write(kit);
 	showToast(I.sceneLine(kit.from) + (missed.length ? '. Not added: ' + missed.join(', ') + '.' : ''));
 	void offerNeeds(kit).catch((e) => console.log('kit needs offer failed', e));

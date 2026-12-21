@@ -47,6 +47,8 @@ function hostApi() {
 		api: {
 			object: (/** @type {string} */ ref) => view(byName(ref) ?? scene.getObjectByProperty('uuid', ref)),
 			raycast: () => ({ uuid: outside.uuid, name: outside.name, point: [1, 2, 3], distance: 4 }),
+			ground: () => ({ uuid: outside.uuid, name: outside.name, height: 0, point: [0, 0, 0], normal: [0, 1, 0] }),
+			motion: (/** @type {string} */ uuid) => ({ speed: 1, uuid }),
 			spawn: () => (calls.spawn++, true),
 			keys: () => [],
 			self: () => '',
@@ -78,6 +80,20 @@ describe('the device record of kit code', () => {
 		expect(isMadeHere('kit text;')).toBe(false);
 		expect(markMadeHere('kit text; // mine')).toBe(true);
 	});
+	it('the first kit keeps a text; a later kit shipping it gets no hold of it', () => {
+		noteKitCode(['shared text;'], 'kita', 'A');
+		noteKitCode(['shared text;', 'own b;'], 'kitb', 'B');
+		expect(kitOfCode('shared text;')?.item).toBe('kita');
+		expect(kitOfCode('own b;')?.item).toBe('kitb');
+	});
+	it('the record drops whole kits, oldest first, never single texts of a kit', () => {
+		for (let i = 0; i < 12; i++) noteKitCode(Array.from({ length: 400 }, (_, j) => 'k' + i + ' t' + j + ';'), 'kit' + i, 'K' + i);
+		madeHereDebug.reload();
+		const kept = (/** @type {number} */ i) => Array.from({ length: 400 }, (_, j) => kitOfCode('k' + i + ' t' + j + ';')).filter(Boolean).length;
+		expect(kept(0)).toBe(0);
+		expect(kept(11)).toBe(400);
+		for (let i = 0; i < 12; i++) expect([0, 400]).toContain(kept(i));
+	});
 	it('code texts inside a part are found at any depth', () => {
 		expect(codeTextsIn({ objects: [{ userData: { behaviour: { code: 'a' } } }, { code: 'b' }] })).toEqual(['a', 'b']);
 	});
@@ -92,16 +108,16 @@ describe('reach of a kit\'s code', () => {
 		expect(inKitScope('doorkit', 'nope')).toBe(false);
 	});
 	it('kit scripts: own slot, objects outside the group are not found, a ray past them hits a plain surface, no spawn', () => {
-		const code = 'return { a: api.object("Door_in") ? 1 : 0, b: api.object("Door_out") ? 1 : 0, c: api.raycast([0,0,0],[0,0,1]).uuid ? 1 : 0, d: api.raycast([0,0,0],[0,0,1]).distance };';
-		const outs = [{ name: 'a', type: 'number' }, { name: 'b', type: 'number' }, { name: 'c', type: 'number' }, { name: 'd', type: 'number' }];
+		const code = `return { a: api.object("Door_in") ? 1 : 0, b: api.object("Door_out") ? 1 : 0, c: api.raycast([0,0,0],[0,0,1]).uuid ? 1 : 0, d: api.raycast([0,0,0],[0,0,1]).distance, e: api.ground([0,0,0]).uuid ? 1 : 0, f: __bridge.call('api', 'motion', ["${outside.uuid}"]) ? 1 : 0 };`;
+		const outs = ['a', 'b', 'c', 'd', 'e', 'f'].map((name) => ({ name, type: 'number' }));
 		noteKitCode([code], 'doorkit', 'Door system');
 		const { api } = hostApi();
 		const out = runScriptValue('kit-reach', code, {}, 0, outs, api);
-		expect(/** @type {any} */ (out).__handles).toEqual({ a: 1, b: 0, c: 0, d: 4 });
+		expect(/** @type {any} */ (out).__handles).toEqual({ a: 1, b: 0, c: 0, d: 4, e: 0, f: 0 });
 		expect(foreignSlots().some((s) => s.key === 'kit:doorkit' && s.name === 'Door system')).toBe(true);
 		// the same text with no record: the shared slot, the scene it came with
 		const out2 = runScriptValue('elsewhere-reach', '// not the kit\n' + code, {}, 0, outs, api);
-		expect(/** @type {any} */ (out2).__handles).toMatchObject({ a: 1, b: 1, c: 1 });
+		expect(/** @type {any} */ (out2).__handles).toMatchObject({ a: 1, b: 1, c: 1, e: 1, f: 1 });
 	});
 	it('a kit script\'s spawn is refused before the host runs it', () => {
 		const code = 'api.spawn("/create cube"); object.position.x = 1;';
@@ -116,7 +132,7 @@ describe('reach of a kit\'s code', () => {
 		const src = `export default behaviour({ name: 'K', on: { load() {
 			this.state.n = this.findAll('Door_*').length;
 			this.state.f = this.find('Door_*') ? this.find('Door_*').name : '';
-			this.state.named = typeof kit.pickups;
+			this.state.named = typeof kit.pickups + typeof kit.round;
 			try { kit.pickups.register([]); this.state.p = 'ran'; } catch (e) { this.state.p = String(e.message); }
 		} } });`;
 		noteKitCode([src], 'doorkit', 'Door system');
@@ -127,12 +143,12 @@ describe('reach of a kit\'s code', () => {
 			id: 'b1', params: {}, state: /** @type {any} */ ({}), object: null,
 			findAll: () => all,
 			find: () => all[0],
-			kit: { pickups: { register: () => (ran++, true) } }
+			kit: { pickups: { register: () => (ran++, true) }, round: { phase: () => 'play' } }
 		};
 		scope.bind(ctx.kit);
 		def.on.load.call(ctx);
 		expect(ran).toBe(0);
-		expect(ctx.state).toMatchObject({ n: 1, f: 'Door_in', named: 'undefined' });
+		expect(ctx.state).toMatchObject({ n: 1, f: 'Door_in', named: 'undefinedundefined' });
 		expect(foreignSlots().some((s) => s.key === 'kit:doorkit')).toBe(true);
 		scope.dispose();
 	});
@@ -152,7 +168,7 @@ describe('reach of a kit\'s code', () => {
 		const read = (/** @type {string} */ p) => readFileSync(new URL('../../' + p, import.meta.url), 'utf8');
 		const enforcers = {
 			[CAPS.play]: [['src/lib/sandbox/scripts.js', 'CAPS.play'], ['src/lib/sandbox/hud.js', 'foreignPlay()']],
-			[CAPS.group]: [['src/lib/sandbox/scripts.js', 'inKitScope(item, out)'], ['src/lib/sandbox/behaviours.js', 'c === CAPS.group'], ['src/lib/sandbox/behaviours.js', 'inKitScope(item, o)']],
+			[CAPS.group]: [['src/lib/sandbox/scripts.js', 'inKitScope(item, out)'], ['src/lib/sandbox/behaviours.js', 'capOf(key) === CAPS.group'], ['src/lib/sandbox/behaviours.js', 'inKitScope(item, o)']],
 			[CAPS.storage]: [['src/lib/gameStorage.js', 'STORAGE_BYTES'], ['src/lib/gameStorage.js', 'runningForeign()']],
 			[CAPS.messages]: [['src/lib/sandbox/behaviours.js', 'CAPS.messages']],
 			[CAPS.session]: [['src/lib/behaviours/core.js', 'playersNow()']],

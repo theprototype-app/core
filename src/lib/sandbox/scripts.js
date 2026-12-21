@@ -378,9 +378,15 @@ const foreignOps = Object.assign(Object.create(null), {
 		const item = runningKit();
 		if (!item) return ops.api(name, args);
 		if (name === 'spawn') throw new Error(refusalText('api.spawn'));
+		// its own object's motion (the uuid the guest passes), or one inside its group: nothing else
+		const target = Array.isArray(args) ? args[0] : null;
+		if (name === 'motion' && !(current && target === current.uuid) && !inKitScope(item, target)) return null;
 		const out = ops.api(name, args);
 		if (name === 'object') return out && inKitScope(item, out) ? out : null;
 		if (name === 'raycast' && out && typeof out === 'object' && !inKitScope(item, out)) return { point: out.point, distance: out.distance };
+		// the surface under a point: outside the group it is a plain surface (no id, no name)
+		const plain = (/** @type {any} */ g) => (g && typeof g === 'object' && !inKitScope(item, g) ? { height: g.height, point: g.point, normal: g.normal } : g);
+		if (name === 'ground') return Array.isArray(out) ? out.map(plain) : plain(out);
 		return out;
 	}
 });

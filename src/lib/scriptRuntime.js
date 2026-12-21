@@ -49,6 +49,12 @@ const SIGNATURES = {
 	player: ['settings', 'input', 'time', 'dist', 'lerp', 'clamp']
 };
 
+/** 116: drop every compiled script (a kit's Add moves texts to their own slot: the next run compiles there) */
+export function forgetScriptCompiles() {
+	compiled.clear();
+	forgetCompiled();
+}
+
 /** @param {string} code @param {'v1' | 'effect' | 'value' | 'player'} [shape] */
 function compile(code, shape = 'v1') {
 	const key = shape === 'v1' ? code : shape + ':' + code;

@@ -115,7 +115,13 @@ describe('agent inbox: viewers, images, mute', () => {
 		expect(m.imagesDropped).toBe(true);
 		expect(inbox.gate('create_objects', true)).toMatchObject({ refused: true, role: 'viewer' });
 		expect(inbox.gate('list_scene', false)).toBeNull();
+		// a final reply does not end it ("say done first, then add 50 cubes"): the next message from someone who may edit does
 		inbox.reply({ text: 'Viewers cannot edit.', final: true });
+		expect(inbox.gate('create_objects', true)).toMatchObject({ refused: true, role: 'viewer' });
+		expect(inbox.gate('list_scene', false)).toBeNull();
+		inbox.receive('ed1', req({ id: 'r2' }));
+		expect(inbox.gate('create_objects', true)).toMatchObject({ refused: true, role: 'viewer' }); // waiting, not picked up yet
+		await inbox.next(10);
 		expect(inbox.gate('create_objects', true)).toBeNull();
 	});
 
@@ -235,7 +241,7 @@ describe('agent inbox: replies, terminal turns, asks', () => {
 		expect(sent.filter((m) => m.replyTo === 'r1').at(-1).text).toBe('Hello');
 	});
 
-	it('a terminal turn: the prompt is echoed via cli, the reply too, and a Stop no longer applies', async () => {
+	it('a terminal turn: the prompt is echoed via cli, the reply too, and a Stop on the request before no longer applies', async () => {
 		const { inbox, sent } = fake();
 		inbox.receive('ed1', req());
 		await inbox.next(10);

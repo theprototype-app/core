@@ -151,8 +151,10 @@ export function toolName(tool) {
  * @property {() => any} [lastShot] what the last screenshot used
  * @property {(answer: any) => void} [shotAnswer] leaves a shot's answer with no picture (a refusal) where lastShot is read
  * @property {() => Promise<void>} leave
- * @property {Record<string, {schema: any, run: (args: any, call?: AgentCall) => Promise<any>|any}>} [extraTools]
- *   agent-only tools (run locally, never batched — they change no shared scene state)
+ * @property {Record<string, {schema: any, edit?: boolean, run: (args: any, call?: AgentCall) => Promise<any>|any}>} [extraTools]
+ *   agent-only tools (run locally, never batched — they change no shared scene state). `edit: true` marks one that
+ *   writes (keeps a scene, presses an offer's button, installs): the gate sees it as an edit, so a viewer's request and
+ *   a Stop refuse it. The page's OWN role is not asked (a viewer agent still accepts the role it is offered)
  * @property {(name: string, isEdit: boolean, args?: any) => any} [gate] 56: the chat inbox's say on a call — null runs
  *   it, anything else is the answer (a Stopped request → `cancelled`; a viewer's request → refused edits)
  * @property {() => number} [now]
@@ -324,7 +326,7 @@ export function createAgentCore(deps) {
 	async function run(name, args, call) {
 		const real = resolved(name, args);
 		// team-demo-fixes: the gate may wait (a destructive call in another agent's request asks this agent's owner)
-		const held = await deps.gate?.(real, !extra[real] && !READ_ONLY_TOOLS.has(real), args);
+		const held = await deps.gate?.(real, extra[real] ? extra[real].edit === true : !READ_ONLY_TOOLS.has(real), args);
 		if (held) return held;
 		// tool-always-answers: a throw, an error with no words or a tool that never settles still answers (and the queue
 		// behind this call moves on); the gate above may wait for a person and is not timed

@@ -7,6 +7,7 @@
 	import { kitCard, answerKitCard, drainArrivals } from '$lib/community/communityInstall.js';
 	import { communityArrivals, openLibraryBrowser } from '../../../stores/appStore';
 	import Button from '../../ui/Button.svelte';
+	import { minimalScroll } from '$lib/ui/minimalScroll.js';
 
 	const card = $derived($kitCard);
 	let armed = $state(false);
@@ -50,7 +51,7 @@
 <svelte:window onkeydown={onKey} />
 
 {#if card}
-	<div class="kit-card" role="alertdialog" aria-labelledby="kit-card-ask" data-kit-card={card.id}>
+	<div class="kit-card" use:minimalScroll role="alertdialog" aria-labelledby="kit-card-ask" data-kit-card={card.id}>
 		{#if card.model.proposed}
 			<p class="kit-proposed" data-kit-proposed>{card.model.proposed}</p>
 		{/if}
@@ -62,7 +63,7 @@
 		{#if card.model.changed}<p>{card.model.changed}</p>{/if}
 		<p data-kit-sandbox>{card.model.sandbox}</p>
 		{#if showCode}
-			<div class="kit-code" data-kit-code>
+			<div class="kit-code" use:minimalScroll data-kit-code>
 				{#each card.code as f (f.file)}
 					<div class="kit-code-file">{f.file}</div>
 					<pre>{visible(f.text)}</pre>

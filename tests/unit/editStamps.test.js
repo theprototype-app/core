@@ -100,13 +100,30 @@ describe('editStamps', () => {
 		expect(isHealRemoval(null)).toBe(false);
 	});
 
+	it('keeps an own change through a big scene of later edits, so a reconnect never prefers an older copy', () => {
+		noteEditMessage(move('first'), 500);
+		for (let i = 0; i < 2000; i++) noteEditMessage(move('o' + i), 1000 + i);
+		expect(editedAt('first')).toBe(500);
+		const v = healVerdict({ e: [['first', 400]] }, [root('first')], true);
+		expect(v.skip.has('first')).toBe(false); // the asker's copy is older: ours goes back to it
+	});
+
+	it('stamps a paint stroke on an object', () => {
+		noteEditMessage({ type: 'meshpaint', id: 's1', uuid: 'p', sp: [], c: '#fff' }, 300);
+		expect(editedAt('p')).toBe(300);
+		noteEditMessage({ type: 'uvpaint', id: 's2', uuid: 'q', seg: [], color: '#fff', size: 4 }, 310);
+		expect(editedAt('q')).toBe(310);
+		noteEditMessage({ type: 'uvpaint', id: 's3', uuid: 'r', seg: [] }, 320, { from: 'B', holds: () => false });
+		expect(editedAt('r')).toBeUndefined(); // a stroke on an object this page does not hold changes nothing here
+	});
+
 	it('keeps a bounded table and sends the newest rows', () => {
 		for (let i = 0; i < STAMPS_KEPT + 40; i++) noteEditMessage(move('o' + i), 1000 + i);
 		expect(editedAt('o0')).toBeUndefined();
 		expect(editedAt('o' + (STAMPS_KEPT + 39))).toBe(1000 + STAMPS_KEPT + 39);
 		const known = knownForAsk();
 		expect(KNOWN_SENT).toBe(512);
-		expect(known?.e?.length).toBe(STAMPS_KEPT);
+		expect(known?.e?.length).toBe(KNOWN_SENT);
 		expect(known?.e?.at(-1)?.[0]).toBe('o' + (STAMPS_KEPT + 39));
 		expect(known?.g).toBeUndefined();
 		expect(validateWireMessage({ type: 'getobjects', count: 3, known })).toBe(true);
@@ -164,11 +181,15 @@ describe('editStamps', () => {
 });
 
 describe('emptyHostRefusal', () => {
-	it('refuses only an empty host page beside a full asking page', () => {
+	it('refuses a host page holding under half of what the asking page holds', () => {
 		expect(emptyHostRefusal(0, 5)).toMatch(/none of the 5 objects/);
 		expect(emptyHostRefusal(0, 0)).toBeNull();
 		expect(emptyHostRefusal(0, undefined)).toBeNull(); // an older peer says nothing
-		expect(emptyHostRefusal(2, 5)).toBeNull();
+		expect(emptyHostRefusal(2, 5)).toMatch(/only 2 of the 5 objects/); // a reload that got part of the scene back
+		expect(emptyHostRefusal(1, 2)).toBeNull();
+		expect(emptyHostRefusal(3, 5)).toBeNull();
+		expect(emptyHostRefusal(5, 5)).toBeNull();
+		expect(emptyHostRefusal(9, 5)).toBeNull();
 		expect(emptyHostRefusal(0, 'many')).toBeNull();
 	});
 });

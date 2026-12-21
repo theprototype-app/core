@@ -650,7 +650,7 @@ async function answerVolumeSave(from, data) {
 	if (!hostOf(from) || !sentTo.has(from)) result = { ok: false, error: 'only the session host can save on the host' };
 	else if (roleOf(from) === 'viewer') result = { ok: false, error: 'view-only peers cannot save on the host. Copy to my library instead' };
 	else if (!sameRoomOrUnknown(from)) result = { ok: false, error: 'you are in another scene than the host' };
-	// an empty page here beside a full one there is a host that lost the scene: never an empty file that reads as saved
+	// a page here holding under half of what the asker holds is a host that lost the scene: never a thin file that reads as saved
 	else if (emptyHostRefusal(sharedObjectCount(), data?.count)) result = { ok: false, error: /** @type {string} */ (emptyHostRefusal(sharedObjectCount(), data?.count)) };
 	else if (hostSaving || now - (lastSaveAsk.get(from) ?? 0) < SAVE_GAP_MS) result = { ok: false, error: 'the host is busy saving, try again in a moment' };
 	else {

@@ -139,9 +139,9 @@ h.run(async () => {
 	await B.page.evaluate(() => window.__tp.test.v1.objectActions.deselectObject());
 	await h.eventually(() => locksOn(A), (l) => !l.some((x) => x[1] === uuid), "SR2.2 (premise) B let go of the box's lock");
 	const carrying = stream(true, 1500);
-	await h.eventually(() => grabAvatars(A), (v) => v.avatars.length === 1, 'SR2.3 A shows ONE grab avatar while B streams the box held');
-	const shown = await grabAvatars(A); // h.eventually returns no value
-	h.check(shown?.avatars[0] === B.id, `SR2.4 ...and it is B's (${shown?.avatars[0]})`);
+	let shown; // h.eventually returns no value: keep the read that passed (the held stream can end before a second read)
+	await h.eventually(() => grabAvatars(A), (v) => v.avatars.length === 1 && (shown = v), 'SR2.3 A shows ONE grab avatar while B streams the box held');
+	h.check(shown?.avatars[0] === B.id, `SR2.4 ...and it is B's (${JSON.stringify(shown?.avatars)})`);
 	h.check((await grabAvatars(B)).avatars.length === 0, 'SR2.5 B draws none over its own carry');
 	await carrying;
 	await stream(false, 200); // the release pose: not held

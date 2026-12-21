@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { get } from 'svelte/store';
 import {
 	loadSandbox, foreignSlot, foreignSlots, foreignFrame, resumeForeign, newForeignGuest, foreignPlay,
-	FOREIGN_RUNTIMES, FOREIGN_FRAME_MS, ELSEWHERE, runningForeign
+	FOREIGN_RUNTIMES, FOREIGN_FRAME_MS, FOREIGN_FRAME_HARD_MS, ELSEWHERE, runningForeign
 } from '../../src/lib/sandbox/engine.js';
 import { runScript, runScriptValue } from '../../src/lib/scriptRuntime.js';
 import { scriptErrors } from '../../src/stores/flowStore';
@@ -127,6 +127,26 @@ describe('storage', () => {
 		g.evalScript(`globalThis.__big = __bridge.call('put', 'huge', ${JSON.stringify(big)});`, 'probe.js');
 		expect(safeStorage.getItem(ns + 'tp:kit:huge')).toBe(null);
 		expect(runningForeign()).toBe(null);
+		g.dispose();
+	});
+});
+
+describe('the gate before every entry', () => {
+	it('a paused slot compiles nothing; inside a live frame entries stop past the hard cap; without frames they run', () => {
+		const g = /** @type {any} */ (newForeignGuest('gate-kit', {}, []));
+		const slot = g.slot;
+		resumeForeign(slot.key);
+		slot.paused = true;
+		expect(() => g.evalScript('globalThis.__x = 1;', 'p.js')).toThrow(/paused/);
+		expect(() => g.evalModule('export const a = 1;', 'm.js', '__none')).toThrow(/paused/);
+		resumeForeign(slot.key);
+		foreignFrame(); // a live frame just began
+		slot.used = FOREIGN_FRAME_HARD_MS + 1;
+		expect(() => g.evalScript('globalThis.__x = 2;', 'p.js')).toThrow(/paused/);
+		expect(slot.paused).toBe(false); // refused for this frame only, not paused
+		slot.frameAt = performance.now() - 500; // no frame for half a second (a hidden tab)
+		expect(() => g.evalScript('globalThis.__x = 3;', 'p.js')).not.toThrow();
+		resumeForeign(slot.key);
 		g.dispose();
 	});
 });

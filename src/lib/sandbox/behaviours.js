@@ -182,7 +182,10 @@ class BehaviourGuest extends Guest {
 export async function compileBehaviourInGuest(source) {
 	const main = await loadSandbox();
 	// 116: a behaviour that was not made on this device lives in a foreign runtime, with the community verdicts
-	const slot = originOf(source) === 'here' ? null : foreignSlot(ELSEWHERE);
+	const foreign = originOf(source) !== 'here';
+	const slot = foreign ? foreignSlot(ELSEWHERE) : null;
+	// fail closed: foreign code never falls back to the main runtime and its open verdicts
+	if (foreign && !slot) throw new Error('Code that was not made on this device cannot start: the sandbox is not ready');
 	const guest = new BehaviourGuest(slot ? slot.rt : main);
 	if (slot) guest.slot = slot;
 	const token = 'g' + ++seq;

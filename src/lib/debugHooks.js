@@ -40,6 +40,7 @@ export const DEBUG_HOOKS = [
 	['behaviours', () => import('./behaviours/debugHook.js')],
 	// 69: the sandbox engine (sandboxReady / loadSandbox / sandboxLoadError) — probes on built apps
 	['sandbox', () => import('./sandbox/engine.js')],
+	['madeHere', () => import('./sandbox/madeHere.js')],
 	['meshEdit', () => import('./meshEdit')],
 	['perf', () => import('./perf/recorder')],
 	['perfDetailed', () => import('./perf/detailed')],

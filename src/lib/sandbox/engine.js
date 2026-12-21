@@ -198,6 +198,7 @@ export class Guest {
 
 	/** run guest code once (a prelude, a module body) @param {string} source @param {string} file */
 	evalScript(source, file) {
+		this.slotGate();
 		this.enter();
 		try {
 			const result = this.vm.evalCode(source, file);
@@ -219,6 +220,7 @@ export class Guest {
 	 */
 	evalModule(source, file, entry) {
 		const vm = this.vm;
+		this.slotGate();
 		this.enter();
 		try {
 			const result = vm.evalCode(source, file, { type: 'module' });
@@ -278,7 +280,7 @@ export class Guest {
 	callRaw(name, args) {
 		if (this.disposed) throw new Error('the sandbox was disposed');
 		// 116: a paused foreign slot runs nothing (only the bookkeeping entries that free its own handles)
-		if (this.slot?.paused && name !== '__release' && name !== '__forgetAll') throw new SandboxPaused(this.slot.name);
+		if (name !== '__release' && name !== '__forgetAll') this.slotGate();
 		const vm = this.vm;
 		const fn = this.entryHandle(name);
 		const handles = args.map((a) => vm.newString(a));
@@ -299,7 +301,7 @@ export class Guest {
 	callEntry(name, ...args) {
 		if (this.disposed) throw new Error('the sandbox was disposed');
 		// 116: a paused foreign slot runs nothing (only the bookkeeping entries that free its own handles)
-		if (this.slot?.paused && name !== '__release' && name !== '__forgetAll') throw new SandboxPaused(this.slot.name);
+		if (name !== '__release' && name !== '__forgetAll') this.slotGate();
 		const vm = this.vm;
 		const fn = this.entryHandle(name);
 		const arg = vm.newString(this.encode(args));
@@ -310,6 +312,19 @@ export class Guest {
 			arg.dispose();
 			this.exit();
 		}
+	}
+
+	/** 116: a paused foreign slot runs nothing, and one frame cannot pile up entries past FRAME_HARD_MS
+	 * (each entry may still run to the 250 ms deadline, so without this N calls cost N x 250 ms) */
+	slotGate() {
+		const slot = this.slot;
+		if (!slot) return;
+		if (slot.paused) throw new SandboxPaused(slot.name);
+		if (slot.open !== 0 || slot.used <= FOREIGN_FRAME_HARD_MS) return;
+		// only inside a live frame: with no frame for 100 ms (a hidden tab, a slow device, no render loop) the
+		// 250 ms entry deadline and the overrun pause still hold, and a host's handlers keep running
+		if (performance.now() - (slot.frameAt || 0) > 100) return;
+		throw new SandboxPaused(slot.name);
 	}
 
 	enter() {
@@ -358,12 +373,14 @@ export function newGuest(ops, preludes) {
 export const FOREIGN_MEMORY_LIMIT = 32 * 1024 * 1024;
 export const FOREIGN_RUNTIMES = 8;
 export const FOREIGN_FRAME_MS = 8;
+/** past this in one frame a foreign slot's further entries are refused until the next frame */
+export const FOREIGN_FRAME_HARD_MS = 32;
 export const OVERRUNS_TO_PAUSE = 3;
 export const OVERRUN_WINDOW_MS = 10000;
 export const ELSEWHERE = 'elsewhere';
 export const PAUSED_TEXT = 'paused: it used too much time';
 
-/** @typedef {{key: string, rt: any, name: string, used: number, open: number, started: number, overruns: number[], paused: boolean}} ForeignSlot */
+/** @typedef {{key: string, rt: any, name: string, used: number, open: number, started: number, overruns: number[], paused: boolean, frameAt?: number}} ForeignSlot */
 /** @type {Map<string, ForeignSlot>} */
 const slots = new Map();
 /** the slot of every guest call on the stack, innermost last (null = a made-here guest) @type {any[]} */
@@ -424,6 +441,7 @@ export function foreignFrame(now = performance.now()) {
 	for (const slot of slots.values()) {
 		const used = slot.used;
 		slot.used = 0;
+		slot.frameAt = now;
 		if (slot.paused || used <= FOREIGN_FRAME_MS) continue;
 		slot.overruns = slot.overruns.filter((t) => now - t < OVERRUN_WINDOW_MS);
 		slot.overruns.push(now);

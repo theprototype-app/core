@@ -133,7 +133,7 @@ describe('the trigger', () => {
 
 describe('no way around the pause', () => {
 	it('a context compiled for one text (a behaviour) stops when that text is removed, made here or not', () => {
-		const g = newGuest({}, []);
+		const g = /** @type {any} */ (newGuest({}, []));
 		g.source = BAD;
 		expect(() => g.evalScript('1 + 1', 'x')).not.toThrow();
 		denyCodes([BAD]);

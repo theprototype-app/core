@@ -32,7 +32,7 @@ const GENERATOR = 'theprototype .tpanim ' + TPANIM_FORMAT;
  *   102 M8: a CUBICSPLINE track (glTF's Hermite) keeps `values` = the key values like every other
  *   track — so every reader that ignores `interp` sees the keys, as before — plus `inT` / `outT`, the
  *   tangents per key in units / second. Absent tangents = LINEAR (the old reader's behaviour).
- * @typedef {{tool?: string, model?: string, version?: string, licence?: string, prompt?: string, date?: string, source?: string}} TpProvenance
+ * @typedef {{tool?: string, model?: string, version?: string, licence?: string, prompt?: string, date?: string, source?: string, keys?: number[], eases?: string[]}} TpProvenance
  * @typedef {{
  *   name: string, duration: number, fps: number, frames: number, loop: boolean,
  *   rootMotion: 'moving'|'inplace', nodes: TpNode[], tracks: TpTrack[],

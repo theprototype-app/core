@@ -12,6 +12,8 @@
 //                 or a clip file as a ref).
 //   · locomotion= the Animation states window's Locomotion preset (that window now calls this one), inside ONE batch.
 //   · joints    = a read: the humanoid joints, what rest looks like, the clips.
+//   · motion    = (card motion clip) a pose over time: several keys in one humanoid .tpanim, the same write as pose;
+//                 a motion call on its own earlier motion clip edits its keys by time.
 
 import { get } from 'svelte/store';
 import { refProblem } from '../ai/objectRefScene.js';
@@ -29,7 +31,7 @@ import {
 	threeClipOf
 } from '../animatedImports';
 import { beginHistoryBatch, endHistoryBatch, historyBatchOpen } from '../history';
-import { restOf, checkJoints, buildPoseClip, poseOfClip, jointFacts, POSE_CLIP } from './poseCore.js';
+import { restOf, checkJoints, buildPoseClip, poseOfClip, jointFacts, POSE_CLIP, checkMotionKeys, buildMotionClip, motionOfClip, MOTION_CLIP } from './poseCore.js';
 import { saveClip } from './clipEdit.js';
 
 /** a top-level object by uuid or exact name (then any case) @param {any} want */
@@ -142,6 +144,58 @@ export async function poseCharacter(spec) {
 		posed: built.posed,
 		...(limits.length ? { limits, limitNote: 'A rig limit on these joints still holds them inside its range every frame.' } : {}),
 		note: 'One clip on ' + label(root) + ' (Animation panel ▸ ' + name + '), saved with the scene; every peer sees it. ' + (spec.play === false ? 'Not playing yet.' : 'It is playing now.') + ' Another pose call with the same clip changes the named joints and keeps the rest.'
+	};
+}
+
+/**
+ * motion: a character MOTION by joint name (a wave, a nod, a jump): keys of poses over time, kept as one clip on the
+ * character, played on every peer. The same write as pose; checked whole before anything is written.
+ * @param {any} spec {object, keys: [{t, joints, ease}], clip?, reset?, loop?, play?, fade?}
+ */
+export async function animateCharacter(spec) {
+	const got = await humanoid(spec?.object);
+	if ('error' in got) return got;
+	const { root, h, hr } = got;
+	const snap = hr.restSnapshotOf(root.uuid);
+	if (!snap) return { error: label(root) + ' has no rest pose recorded yet. Try again once it has loaded' };
+	const rest = restOf(snap);
+	const check = checkMotionKeys(spec.keys, h.map, rest.bones);
+	if (!check.ok) return { error: 'nothing was written: ' + check.errors.slice(0, 8).join('; '), joints: jointFacts(rest, h.map).joints };
+	const big = sizeRefusal(root);
+	if (big) return big;
+	const name = String(spec.clip || MOTION_CLIP).trim().slice(0, 80) || MOTION_CLIP;
+	const ref = clipRefsOf(root).find((r) => r.name === name);
+	if (!ref && clipInfo(root.uuid).some((c) => c.name === name))
+		return { error: label(root) + ' already has its own clip "' + name + '" (from its file or an applied clip): name the motion something else (clip)' };
+	/** @type {ReturnType<typeof motionOfClip>} */
+	let prev = null;
+	if (ref && spec.reset !== true) {
+		const { loadClip } = await import('./clipAssets.js');
+		const tp = await loadClip(ref.hash);
+		if (!tp) return { error: 'the clip "' + name + '" on ' + label(root) + ' is still arriving from a peer. Try again in a moment, or reset: true to start again' };
+		prev = motionOfClip(tp);
+		if (!prev) return { error: '"' + name + '" on ' + label(root) + ' is not a motion made by this action (a pose or a clip file): name the motion something else (clip), or reset: true to replace it' };
+	}
+	const built = buildMotionClip(rest, check.keys, { name, prev, loop: spec.loop !== false });
+	if ('error' in built) return { error: 'nothing was written: ' + built.error };
+	const saved = await saveClip(built.tp, (root.name ? root.name + ' - ' : '') + name);
+	if (!saved) return { error: 'the motion could not be written to the Explorer' };
+	const refs = clipRefsOf(root).filter((r) => r.name !== name);
+	setClipRefs(root.uuid, [...refs, { hash: saved.hash, name, ...(spec.loop === false ? { loop: false } : {}) }]);
+	if (spec.play !== false) setAnimationState(root.uuid, { clip: name, playing: true, ...(Number(spec.fade) > 0 ? { fade: Math.min(5, Number(spec.fade)) } : {}) });
+	const limits = limitsOn(root, h.map, [...new Set(check.keys.flatMap((k) => [...k.specs.keys()]))]);
+	return {
+		ok: true,
+		uuid: root.uuid,
+		object: root.name,
+		clip: name,
+		hash: saved.hash,
+		seconds: built.duration,
+		keys: built.keys,
+		allKeys: built.tp.provenance?.keys,
+		posed: built.posed,
+		...(limits.length ? { limits, limitNote: 'A rig limit on these joints still holds them inside its range every frame.' } : {}),
+		note: 'One clip on ' + label(root) + ' (Animation panel ▸ ' + name + '), saved with the scene; every peer sees it. ' + (spec.play === false ? 'Not playing yet.' : 'It is playing now' + (spec.loop === false ? ', once.' : ', looping (end on the first key\'s pose for a seamless loop).')) + ' Another motion call with the same clip changes the keys at the times it names and keeps the rest; reset: true starts again.'
 	};
 }
 
@@ -374,4 +428,4 @@ export async function characterClipRead(spec) {
 	};
 }
 
-export const CHARACTER_ACTIONS = { pose: poseCharacter, joints: characterJoints, apply: applyCharacterClip, locomotion: characterLocomotion, clip: characterClipRead };
+export const CHARACTER_ACTIONS = { pose: poseCharacter, motion: animateCharacter, joints: characterJoints, apply: applyCharacterClip, locomotion: characterLocomotion, clip: characterClipRead };

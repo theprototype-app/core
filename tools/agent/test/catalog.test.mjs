@@ -690,6 +690,7 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 		['update_objects: wait in updates', 'with the top confirmId vs with a "scene" row\'s confirmId'],
 		['create_objects: name in objects', 'top = the copies\' name (with from); in objects = each new object\'s'],
 		['create_objects: name in groups', 'top = the copies\' name (with from); in groups = a new group\'s (build-one-call)'],
+		['animate_parts: keys in tracks', 'top = a character motion\'s pose keys {t, joints, ease} (action motion); in tracks = one part\'s offset keys {t, rot, pos, scale}'],
 		['create_objects: clip in clip', 'top = the build\'s parts clip; in clip = that clip\'s name (animate_parts\' own field)'],
 		['edit_mesh: select in ops', 'top = the starting selection; in ops = that op\'s own'],
 		['set_pivot: at in updates', 'top = the pivot GROUP\'s point (group: true; also "center" / "bottom" / "top" of the objects together); in updates = that one object\'s own point'],

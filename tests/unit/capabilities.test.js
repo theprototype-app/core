@@ -75,9 +75,12 @@ describe('every op and piece has a row', () => {
 describe('verdicts', () => {
 	it('every row is well formed', () => {
 		const caps = new Set(/** @type {string[]} */ (Object.values(CAPS)));
+		// each row's reason is the comment after it in the source (kept out of the play boot)
+		const why = new Map();
+		for (const m of src('src/lib/sandbox/capabilities.js').matchAll(/^\t\t'?([\w.]+)'?: (?:allow|cap|refuse)\([^)]*\),? \/\/ (.+)$/gm)) why.set(m[1], m[2]);
 		for (const [key, r] of Object.entries(CAPABILITIES)) {
 			expect(['allow', 'cap', 'refuse'], key).toContain(r.foreign);
-			expect(r.why.length, key).toBeGreaterThan(3);
+			expect(why.get(key)?.trim().length ?? 0, key + ' has a reason comment').toBeGreaterThan(3);
 			if (r.foreign === 'cap') expect(caps.has(r.cap ?? ''), key + ' names a known cap').toBe(true);
 			else expect(r.cap, key).toBeUndefined();
 			expect(Object.isFrozen(r), key).toBe(true);

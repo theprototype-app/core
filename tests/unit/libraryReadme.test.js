@@ -27,6 +27,12 @@ function fakeDoc() {
 		},
 		set innerHTML(_v) {
 			throw new Error('innerHTML written');
+		},
+		set outerHTML(_v) {
+			throw new Error('outerHTML written');
+		},
+		insertAdjacentHTML() {
+			throw new Error('insertAdjacentHTML called');
 		}
 	});
 	return {
@@ -103,11 +109,12 @@ describe('readme vectors (shared file)', () => {
 					expect(n.attrs.rel).toBe('nofollow ugc noopener');
 					expect(n.attrs.target).toBe('_blank');
 					expect(new URL(n.attrs.href).protocol).toBe('https:');
-					expect(n.attrs.href).not.toMatch(/["<>\s]/);
+					expect(n.attrs.href).toBe(new URL(n.attrs.href).href);
 				} else expect(keys).toEqual([]);
 			}
 			// every character of prose is still there as text (nothing was eaten as markup)
-			for (const piece of v.md.match(/<[a-z!][^>]*>/gi) || []) if (!/\]\(/.test(v.md)) expect(text(v.md)).toContain(piece);
+			// outside a link target, a tag that was typed is still there to read
+			for (const piece of v.md.replace(/\]\([^)\s]*\)/g, '').match(/<[a-z!][^>]*>/gi) || []) expect(text(v.md)).toContain(piece);
 		});
 	}
 });
@@ -152,6 +159,6 @@ describe('readme renderer', () => {
 		parseReadme('**a'.repeat(6000));
 		parseReadme('_'.repeat(README_MAX));
 		parseReadme('[' .repeat(README_MAX));
-		expect(Date.now() - t0).toBeLessThan(3000);
+		expect(Date.now() - t0).toBeLessThan(600);
 	});
 });

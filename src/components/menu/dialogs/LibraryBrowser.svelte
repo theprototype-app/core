@@ -90,6 +90,8 @@
 		const id = item;
 		listingPhase = 'loading';
 		note = '';
+		adding = false;
+		reportSending = false;
 		reportOpen = false;
 		reason = '';
 		reportText = '';
@@ -104,7 +106,14 @@
 	$effect(() => {
 		void provider;
 		if (item) untrack(() => void readItem());
-		else untrack(() => (listing = null));
+		else
+			untrack(() => {
+				// leaving a listing ends its turn: a late answer to its Add or report is dropped
+				listingTurn++;
+				listing = null;
+				adding = false;
+				reportSending = false;
+			});
 	});
 
 	/** the version Add would take: the newest that was not withdrawn */
@@ -116,6 +125,10 @@
 	/** @param {string} as 'scene' | 'mine' | 'open' */
 	async function add(as) {
 		if (adding || !listing || !latest || listing.hold) return;
+		// what the person pressed on, fixed NOW: nothing read after an await may change what is asked for
+		const mine = listingTurn;
+		const ask = { item: listing.id, version: latest.version, versionId: latest.id, as };
+		if (!kitActions(listing.kind).some((a) => a.as === as)) return;
 		const load = Object.values(INSTALL)[0];
 		if (!load) {
 			note = 'Adding kits is not available in this build.';
@@ -123,26 +136,34 @@
 		}
 		adding = true;
 		note = '';
+		let words = '';
 		try {
 			/** @type {any} */
 			const path = await load();
 			// ids only: the install path reads the record and the bytes itself, and asks the person
-			const answer = await path.requestKitInstall({ item: listing.id, version: latest.version, as });
+			const answer = await path.requestKitInstall(ask);
 			const result = answer?.result;
-			if (result === 'added') note = as === 'mine' ? 'Added to My nodes.' : as === 'open' ? 'Opened.' : 'Added to the scene.';
-			else if (result === 'busy') note = 'Another question is open. Answer it first.';
-			else if (result === 'declined') note = '';
-			else note = typeof answer?.text === 'string' && answer.text ? answer.text.slice(0, 200) : 'This kit was not added.';
+			if (result === 'added') words = as === 'mine' ? 'Added to My nodes.' : as === 'open' ? 'Opened.' : 'Added to the scene.';
+			else if (result === 'busy') words = 'Another question is open. Answer it first.';
+			else if (result !== 'declined') words = typeof answer?.text === 'string' && answer.text ? answer.text.slice(0, 200) : 'This kit was not added.';
 		} catch (e) {
 			console.warn('kit install failed:', e);
-			note = 'This kit was not added.';
+			words = 'This kit was not added.';
 		}
+		// the answer belongs to the listing it was asked on; another listing on screen is not told about it
+		if (mine !== listingTurn) return;
 		adding = false;
+		note = words;
 	}
 
+	let reportSending = $state(false);
 	async function sendReport() {
-		if (reportSent) return;
+		if (reportSent || reportSending || !listing) return;
+		const mine = listingTurn;
+		reportSending = true;
 		const answer = await reportKit(provider, listing.id, reason, reportText);
+		if (mine !== listingTurn) return;
+		reportSending = false;
 		reportNote = answer.text;
 		reportSent = answer.ok;
 	}
@@ -178,12 +199,12 @@
 				</p>
 				{#if listing.summary}<p id="kit-summary" class="lib-summary">{listing.summary}</p>{/if}
 				{#if listing.tags.length}
-					<p class="lib-tags">{#each listing.tags as tag (tag)}<span class="lib-tag">{tag}</span>{/each}</p>
+					<p class="lib-tags">{#each listing.tags as tag, i (i)}<span class="lib-tag">{tag}</span>{/each}</p>
 				{/if}
 			</header>
 			{#if listing.shots.length}
 				<div id="kit-shots" class="lib-shots tp-noscrollbar overflow-x-auto">
-					{#each listing.shots as shot (shot)}
+					{#each listing.shots as shot, i (i)}
 						<img src={shot} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={hidePicture} />
 					{/each}
 				</div>
@@ -213,7 +234,7 @@
 					</div>
 					<textarea id="kit-report-text" class="lib-text" rows="2" maxlength={REPORT_TEXT_MAX} placeholder="What is wrong? (optional)" aria-label="What is wrong? (optional)" disabled={reportSent} bind:value={reportText}></textarea>
 					<div class="lib-actions">
-						<button id="kit-report-send" class="lib-btn" disabled={!reason || reportSent} onclick={sendReport}>Send report</button>
+						<button id="kit-report-send" class="lib-btn" disabled={!reason || reportSent || reportSending} onclick={sendReport}>Send report</button>
 						{#if reportNote}<span id="kit-report-note" class="lib-faint" role="status">{reportNote}</span>{/if}
 					</div>
 				</div>
@@ -222,13 +243,13 @@
 				<h4 class="lib-sub">Inside</h4>
 				<p id="kit-inside" class="lib-meta">{inside || 'Nothing listed.'}</p>
 				{#if shown.contents.needs.length}
-					<p id="kit-needs" class="lib-meta">Needs: {shown.contents.needs.map((/** @type {any} */ m) => m.id + (m.version ? ' ' + m.version : '')).join(', ')} (official {shown.contents.needs.length === 1 ? 'module' : 'modules'}).</p>
+					<p id="kit-needs" class="lib-meta">Needs {shown.contents.needs.length === 1 ? 'the module' : 'the modules'}: {shown.contents.needs.map((/** @type {any} */ m) => m.id + (m.version ? ' ' + m.version : '')).join(', ')}. You are asked before a module is loaded.</p>
 				{/if}
 			{/if}
 			<h4 class="lib-sub">Versions</h4>
 			{#if versions.length}
 				<ul id="kit-versions" class="lib-versions">
-					{#each versions as v (v.id)}
+					{#each versions as v, i (i)}
 						<li data-version={v.version}>
 							<span class="lib-version">{v.version}</span>
 							{#if v.day}<span class="lib-faint">{v.day}</span>{/if}
@@ -242,6 +263,7 @@
 			{/if}
 			{#if shown?.readme}
 				<h4 class="lib-sub">Readme</h4>
+				<p class="lib-faint">Written by the author.</p>
 				<div id="kit-readme" class="lib-readme" use:readme={shown.readme}></div>
 			{/if}
 		{/if}
@@ -266,7 +288,7 @@
 			<p id="library-empty" class="lib-empty">{asked ? `No kits match “${asked}”.` : 'No kits here yet.'}</p>
 		{:else}
 			<div class="lib-grid">
-				{#each rows as row (row.id)}
+				{#each rows as row, i (i)}
 					<button class="lib-card" data-kit={row.id} onclick={() => (item = row.id)}>
 						<span class="lib-thumb">
 							{#if row.thumb}<img src={row.thumb} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={hidePicture} />{/if}

@@ -29,24 +29,64 @@ export const REPORT_REASONS = [
 ];
 export const REPORT_TEXT_MAX = 500;
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
-const VERSION = /^\d{1,6}\.\d{1,6}\.\d{1,6}$/;
-// bidi controls, zero-width characters, other controls: they can make a name read as something else
-const HIDDEN = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF\uFFF9-\uFFFB]/g;
+// x.y.z, no leading zeros (bundleCore's shape): one number has one spelling
+const VERSION = /^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/;
+// bidi controls, zero-width and blank-looking characters, variation selectors, tag characters, other controls:
+// they can make a name read as something else, or as nothing
+const HIDDEN = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\u2800\u3164\uFE00-\uFE0F\uFEFF\uFFA0\uFFF9-\uFFFB]|\uDB40[\uDC00-\uDFFF]/g;
+/** a cut must not leave half a character @param {string} s @param {number} max */
+const cut = (s, max) => {
+	const out = s.slice(0, max);
+	const last = out.charCodeAt(out.length - 1);
+	return last >= 0xd800 && last <= 0xdbff ? out.slice(0, -1) : out;
+};
 
-/** A field as plain text: a string, control characters out, one line unless `lines`, capped.
+/** A field as plain text: a string, hidden characters out, one line unless `lines`, capped. Only the first
+ * part of an over-long value is ever read.
  * @param {unknown} v @param {number} max @param {boolean} [lines] */
 export function plainText(v, max, lines = false) {
 	if (typeof v !== 'string') return '';
-	const s = v.replace(/\r\n?/g, '\n').replace(HIDDEN, '');
-	return (lines ? s : s.replace(/\s+/g, ' ')).trim().slice(0, max);
+	const s = v
+		.slice(0, max * 4 + 64)
+		.replace(/\r\n?/g, '\n')
+		.replace(HIDDEN, '');
+	return cut((lines ? s : s.replace(/\s+/g, ' ')).trim(), max).trim();
 }
 
-/** A picture address a listing may show: https, read through new URL(), no sign-in part. @param {unknown} v */
-export function pictureUrl(v) {
+/**
+ * Which picture addresses a listing may show. `hosts`: the hosts the provider names for its pictures (when it
+ * names any, only those are shown). `own`: this page's host, which is never a picture host unless named.
+ * @typedef {{hosts?: string[], own?: string}} PictureRule
+ */
+
+/** The rule for a provider, read once per call. @param {any} provider @returns {PictureRule} */
+export function pictureRule(provider) {
+	const named = Array.isArray(provider?.pictureHosts) ? provider.pictureHosts : [];
+	return {
+		hosts: named
+			.slice(0, 8)
+			.filter((/** @type {unknown} */ h) => typeof h === 'string' && /^[a-z0-9.-]{1,253}$/.test(h)),
+		own: typeof globalThis.location?.host === 'string' ? globalThis.location.host : ''
+	};
+}
+
+/**
+ * A picture address a listing may show, or ''. Always: https, read through new URL(), no sign-in part, the
+ * default port, a named host (no literal address, no localhost, no single-label or local name). With hosts named
+ * by the provider: one of those. Without: any other public host, but never this page's own.
+ * @param {unknown} v @param {PictureRule} [rule]
+ */
+export function pictureUrl(v, rule = {}) {
 	if (typeof v !== 'string' || v.length > 2000 || !/^https:\/\//i.test(v)) return '';
 	try {
 		const u = new URL(v);
-		return u.protocol === 'https:' && u.hostname && !u.username && !u.password ? u.href : '';
+		if (u.protocol !== 'https:' || u.username || u.password || u.port) return '';
+		const host = u.hostname;
+		// a dotted name (so no bracketed or single-label host), not a literal address, not a local name
+		if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host) || /^\d+$/.test(host.slice(host.lastIndexOf('.') + 1))) return '';
+		if (/(^|\.)(localhost|localdomain|local|internal|lan|home)$/.test(host)) return '';
+		if (rule.hosts?.length) return rule.hosts.includes(host) ? u.href : '';
+		return rule.own && (host === rule.own || host === rule.own.replace(/:\d+$/, '')) ? '' : u.href;
 	} catch {
 		return '';
 	}
@@ -61,11 +101,18 @@ const licenseOf = (v) => (typeof v === 'string' && LICENSES.includes(v) ? v : ''
 /** @param {unknown} v */
 const handleOf = (v) => (typeof v === 'string' && /^[a-z0-9][a-z0-9_-]{0,39}$/i.test(v.replace(/^@/, '')) ? v.replace(/^@/, '') : '');
 /** @param {unknown} v */
-const tagsOf = (v) =>
-	(Array.isArray(v) ? v : [])
-		.map((t) => plainText(t, 24))
-		.filter(Boolean)
-		.slice(0, 6);
+const tagsOf = (v) => [
+	...new Set(
+		(Array.isArray(v) ? v.slice(0, 40) : [])
+			.map((t) => plainText(t, 24))
+			.filter(Boolean)
+	)
+].slice(0, 6);
+/** the first row of each id, in order @template {{id: string}} T @param {(T | null)[]} list @returns {T[]} */
+const uniqueById = (list) => {
+	const seen = new Set();
+	return /** @type {T[]} */ (list.filter((r) => r && !seen.has(r.id) && seen.add(r.id)));
+};
 /** @param {unknown} v @returns {string} a day like 2026-11-03, or '' */
 const dayOf = (v) => {
 	const m = typeof v === 'string' ? /^(\d{4})-(\d{2})-(\d{2})/.exec(v) : null;
@@ -74,14 +121,15 @@ const dayOf = (v) => {
 
 /**
  * One search row -> a card, or null when it has no usable id, kind or name.
- * @param {any} raw
+ * @param {any} raw @param {PictureRule} [rule]
  */
-export function libraryRow(raw) {
+export function libraryRow(raw, rule = {}) {
 	if (!raw || typeof raw !== 'object') return null;
 	const id = idOf(raw.id);
 	const kind = LIBRARY_KINDS.some((k) => k.id === raw.kind) ? String(raw.kind) : '';
 	const title = plainText(raw.title, 80);
-	if (!id || !kind || !title) return null;
+	// a name must have something to read in it
+	if (!id || !kind || !/[\p{L}\p{N}]/u.test(title)) return null;
 	return {
 		id,
 		kind,
@@ -89,7 +137,7 @@ export function libraryRow(raw) {
 		summary: plainText(raw.summary, 200),
 		handle: handleOf(raw.handle),
 		tags: tagsOf(raw.tags),
-		thumb: pictureUrl(raw.thumb),
+		thumb: pictureUrl(raw.thumb, rule),
 		license: licenseOf(raw.license),
 		version: versionOf(raw.version),
 		featured: raw.featured === true,
@@ -105,9 +153,16 @@ export function libraryRow(raw) {
  */
 export function kitContents(manifest) {
 	const s = summarize(manifest);
+	/** a count that is shown: whole, and small enough to be true @param {number} n @param {number} max */
+	const sane = (n, max) => (Number.isInteger(n) && n > 0 && n <= max ? n : 0);
 	return {
-		...s,
+		nodes: sane(s.nodes, 1000),
+		panels: sane(s.panels, 1000),
+		objects: sane(s.objects, 1e6),
+		assets: sane(s.assets, 1000),
+		bytes: sane(s.bytes, 1e9),
 		needs: s.needs
+			.slice(0, 40)
 			.map((/** @type {any} */ m) => ({ id: plainText(m?.id, 60), version: versionOf(m?.version) }))
 			.filter((/** @type {any} */ m) => /^[a-z0-9][a-z0-9-]*$/.test(m.id))
 			.slice(0, 20)
@@ -150,7 +205,7 @@ export function libraryVersion(raw) {
 		day: dayOf(raw.created),
 		license: licenseOf(raw.license),
 		changes: plainText(raw.changes, 500, true),
-		readme: typeof raw.readme === 'string' ? raw.readme.replace(HIDDEN, '').slice(0, 20000) : '',
+		readme: typeof raw.readme === 'string' ? cut(raw.readme.slice(0, 80000).replace(/\r\n?/g, '\n').replace(HIDDEN, ''), 20000) : '',
 		contents: kitContents(raw.manifest),
 		yanked: raw.yanked === true
 	};
@@ -164,14 +219,14 @@ export function compareVersions(a, b) {
 	return 0;
 }
 
-/** A listing (provider.get) -> what the view shows, or null. @param {any} raw */
-export function libraryListing(raw) {
-	const row = libraryRow(raw);
+/** A listing (provider.get) -> what the view shows, or null. @param {any} raw @param {PictureRule} [rule] */
+export function libraryListing(raw, rule = {}) {
+	const row = libraryRow(raw, rule);
 	if (!row) return null;
 	return {
 		...row,
 		joined: dayOf(raw.joined).slice(0, 7), // year and month, as the install card says it
-		shots: (Array.isArray(raw.shots) ? raw.shots : []).map(pictureUrl).filter(Boolean).slice(0, 6),
+		shots: [...new Set((Array.isArray(raw.shots) ? raw.shots.slice(0, 24) : []).map((/** @type {unknown} */ u) => pictureUrl(u, rule)).filter(Boolean))].slice(0, 6),
 		hold: raw.hold === true // under review: it can be read, not added
 	};
 }
@@ -196,11 +251,10 @@ export async function searchLibrary(provider, opts = {}) {
 	try {
 		const answer = await provider.search({ q, kind, sort, page });
 		const rows = Array.isArray(answer) ? answer : Array.isArray(answer?.items) ? answer.items : [];
-		const items = rows
-			.slice(0, 60)
-			.map(libraryRow)
+		const rule = pictureRule(provider);
+		const items = uniqueById(rows.slice(0, 60).map((/** @type {any} */ r) => libraryRow(r, rule)))
 			// the chip is a promise to the person: a row of another kind is not shown under it
-			.filter((/** @type {any} */ r) => r && (!kind || r.kind === kind));
+			.filter((r) => !kind || r.kind === kind);
 		return { items, more: !Array.isArray(answer) && answer?.more === true, error: false };
 	} catch (e) {
 		console.warn('library search failed:', e);
@@ -217,13 +271,13 @@ export async function readListing(provider, itemId) {
 	if (!id) return { listing: null, versions: [], error: false };
 	try {
 		const [rawItem, rawVersions] = await Promise.all([provider.get(id), provider.versions(id)]);
-		const listing = libraryListing(rawItem);
+		const listing = libraryListing(rawItem, pictureRule(provider));
 		// the answer must be the listing that was asked for
 		if (!listing || listing.id !== id) return { listing: null, versions: [], error: false };
-		const versions = (Array.isArray(rawVersions) ? rawVersions : [])
-			.slice(0, 200)
-			.map(libraryVersion)
-			.filter(Boolean)
+		// one row per id and per number: a number names one version, the first the provider gave
+		const numbers = new Set();
+		const versions = uniqueById((Array.isArray(rawVersions) ? rawVersions : []).slice(0, 200).map(libraryVersion))
+			.filter((v) => !numbers.has(v.version) && numbers.add(v.version))
 			.sort((/** @type {any} */ a, /** @type {any} */ b) => Number(a.yanked) - Number(b.yanked) || compareVersions(a.version, b.version));
 		return { listing, versions, error: false };
 	} catch (e) {

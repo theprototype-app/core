@@ -24,13 +24,31 @@ function inline(s) {
 	return esc(stripEmoji(s))
 		.replace(/`([^`]+)`/g, '<code>$1</code>')
 		.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-		.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+		.replace(/\[([^\]]{1,300})\]\((https:\/\/[^)\s]{1,2000})\)/g, (all, label, target) => {
+			// a link is an https address with a host, or it stays the text it was
+			try {
+				if (!new URL(target.replace(/&amp;/g, '&')).hostname) return all;
+			} catch {
+				return all;
+			}
+			return `<a href="${target}" target="_blank" rel="noopener">${label}</a>`;
+		});
 }
 
 /** Markdown -> a flat block list. @param {string} source @returns {Block[]} */
 export function changelogBlocks(source) {
 	// HTML comments carry maintainer notes for the GitHub view — never render them
-	const md = source.replace(/<!--[\s\S]*?-->/g, '');
+	let md = '';
+	for (let at = 0; at < source.length; ) {
+		const open = source.indexOf('<!--', at);
+		const close = open < 0 ? -1 : source.indexOf('-->', open + 4);
+		if (close < 0) {
+			md += source.slice(at); // no closed comment left: the rest is text (escaped like any other)
+			break;
+		}
+		md += source.slice(at, open);
+		at = close + 3;
+	}
 	/** @type {Block[]} */
 	const out = [];
 	/** @type {string[]} */

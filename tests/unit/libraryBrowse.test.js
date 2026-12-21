@@ -4,6 +4,7 @@ import { describe, it, expect, vi } from 'vitest';
 import {
 	plainText,
 	pictureUrl,
+	pictureRule,
 	libraryRow,
 	libraryListing,
 	libraryVersion,
@@ -50,7 +51,9 @@ describe('library rows', () => {
 	it('a listing adds pictures, the joined month and the hold flag', () => {
 		const l = libraryListing({ ...row, joined: '2026-11-03 10:00:00Z', shots: ['https://cdn.example/1.webp', 'http://x/2', 'javascript:x', ...Array(9).fill('https://cdn.example/n.webp')], hold: true });
 		expect(l?.joined).toBe('2026-11');
-		expect(l?.shots.length).toBe(6);
+		expect(l?.shots).toEqual(['https://cdn.example/1.webp', 'https://cdn.example/n.webp']);
+		const many = libraryListing({ ...row, shots: Array.from({ length: 30 }, (_, i) => `https://cdn.example/${i}.webp`) });
+		expect(many?.shots.length).toBe(6);
 		expect(l?.shots.every((s) => s.startsWith('https://cdn.example/'))).toBe(true);
 		expect(l?.hold).toBe(true);
 		expect(libraryListing({ ...row, joined: 'soon' })?.joined).toBe('');
@@ -77,6 +80,55 @@ describe('library rows', () => {
 		expect(kitActions('module')).toEqual([]);
 		expect(LIBRARY_KINDS.map((k) => k.label)).toEqual(['Scenes', 'Systems', 'Nodes']);
 		expect(REPORT_REASONS.map((r) => r.label)).toEqual(['Spam', 'Not safe for work', 'Stolen', 'Illegal', 'Harmful code', 'Other']);
+	});
+});
+
+describe('library rows: what a stranger can do with them', () => {
+	it('nothing shown twice: tags, pictures, rows and versions are unique after cleaning', async () => {
+		expect(libraryRow({ ...row, tags: ['x', 'x ', 'x\u200b', 'y'] })?.tags).toEqual(['x', 'y']);
+		expect(libraryListing({ ...row, shots: ['https://cdn.example/a.webp', 'https://CDN.example/a.webp', 'https://cdn.example/a.webp'] })?.shots).toEqual(['https://cdn.example/a.webp']);
+		const twice = await searchLibrary({ search: async () => [row, { ...row, title: 'Second' }, { ...row, id: 'other1' }] }, {});
+		expect(twice.items.map((i) => [i.id, i.title])).toEqual([[row.id, 'Door system'], ['other1', 'Door system']]);
+		const versions = async () => [{ id: 'v1', version: '1.0.0' }, { id: 'v1', version: '1.1.0' }, { id: 'v2', version: '1.0.0' }, { id: 'v3', version: '01.0.0' }, { id: 'v4', version: '1.2.0' }];
+		const l = await readListing({ get: async () => row, versions }, row.id);
+		expect(l.versions.map((v) => [v.id, v.version])).toEqual([['v4', '1.2.0'], ['v1', '1.0.0']]);
+	});
+	it('a version number has one spelling', () => {
+		for (const bad of ['01.0.0', '1.00.0', '1.0.01', '1.0', '1.0.0.0', 'v1.0.0', '1.0.0 ', '1.0.0-rc1']) expect(libraryVersion({ id: 'v', version: bad }), bad).toBe(null);
+		expect(libraryVersion({ id: 'v', version: '0.0.0' })?.version).toBe('0.0.0');
+		expect(libraryVersion({ id: 'v', version: '10.20.30' })?.version).toBe('10.20.30');
+	});
+	it('pictures: never this page, a literal or local address, or an odd port', () => {
+		const rule = { own: 'app.example' };
+		for (const bad of ['https://app.example/api/logout?x=1', 'https://localhost/x', 'https://localhost:8443/x', 'https://192.168.1.1/', 'https://[::1]/', 'https://0x7f.1/', 'https://2130706433/', 'https://printer.local/a', 'https://nas.lan/a', 'https://intranet/a', 'https://cdn.example:8443/a.webp', 'https://cdn.example.:443@evil/']) // leakcheck: allow (private-address refusal vector)
+			expect(pictureUrl(bad, rule), bad).toBe('');
+		expect(pictureUrl('https://cdn.example/a.webp', rule)).toBe('https://cdn.example/a.webp');
+		expect(pictureUrl('https://cdn.example:443/a.webp', rule)).toBe('https://cdn.example/a.webp');
+		expect(pictureUrl('https://app.example:8443/a', { own: 'app.example:8443' })).toBe('');
+	});
+	it('pictures: when the provider names its picture hosts, only those', async () => {
+		const provider = { pictureHosts: ['cdn.example', 'not a host', 7], search: async () => [{ ...row, thumb: 'https://tracker.example/p.gif' }, { ...row, id: 'two', thumb: 'https://cdn.example/t.webp' }] };
+		expect(pictureRule(provider).hosts).toEqual(['cdn.example']);
+		expect((await searchLibrary(provider, {})).items.map((i) => i.thumb)).toEqual(['', 'https://cdn.example/t.webp']);
+		const l = await readListing({ ...provider, get: async () => ({ ...row, shots: ['https://cdn.example/1.webp', 'https://tracker.example/2.gif'] }), versions: async () => [] }, row.id);
+		expect(l.listing?.shots).toEqual(['https://cdn.example/1.webp']);
+	});
+	it('a name must have something to read in it', () => {
+		for (const blank of ['\u3164\u3164', '\u115F', '\u2800\u2800', '\u034F', '\u{E0041}\u{E0042}', '\uFE0F', '...', ' - ']) expect(libraryRow({ ...row, title: blank }), JSON.stringify(blank)).toBe(null);
+		expect(libraryRow({ ...row, title: 'A\u3164B' })?.title).toBe('AB');
+		expect(plainText('ab\u{1F600}', 3)).toBe('ab');
+	});
+	it('a readme keeps its lines whatever the line ends are', () => {
+		expect(libraryVersion({ id: 'v', version: '1.0.0', readme: '# A\rtext\r\n- b' })?.readme).toBe('# A\ntext\n- b');
+	});
+	it('only the first part of an over-long value is read, and counts must be believable', () => {
+		const t0 = Date.now();
+		expect(plainText('a\u200b'.repeat(4e6), 80).length).toBe(80);
+		const big = kitContents({ contents: { nodes: Array(5000).fill({}), objects: 1e21, assets: [{ bytes: 1e300 }] }, needs: { modules: Array.from({ length: 200000 }, (_, i) => ({ id: 'm' + 'x'.repeat(500) + i, version: '1.0.0' })) } });
+		expect(Date.now() - t0).toBeLessThan(1500);
+		expect(big).toMatchObject({ nodes: 0, objects: 0, assets: 1, bytes: 0 });
+		expect(big.needs.length).toBeLessThanOrEqual(20);
+		expect(insideWords(big)).toBe('1 file');
 	});
 });
 

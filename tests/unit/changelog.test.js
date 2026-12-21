@@ -46,6 +46,21 @@ describe('changelog quotes', () => {
 	});
 });
 
+describe('changelog links', () => {
+	it('only an https address with a host is a link', () => {
+		for (const md of ['[x](http://plain.example/)', '[x](https:evil)', '[x](https:/evil)', '[x](https://)', '[x](javascript:alert)'])
+			expect(changelogBlocks(md)[0].html, md).not.toContain('<a ');
+		expect(changelogBlocks('[x](https://a.example/?b=1&c=2)')[0].html).toBe('<a href="https://a.example/?b=1&amp;c=2" target="_blank" rel="noopener">x</a>');
+	});
+	it('hostile input costs little', () => {
+		const t0 = Date.now();
+		changelogBlocks('['.repeat(60000));
+		changelogBlocks('<!--'.repeat(200000));
+		expect(Date.now() - t0).toBeLessThan(1500);
+		expect(changelogBlocks('a <!-- b --> c <!-- d')[0].html).toBe('a  c &lt;!-- d');
+	});
+});
+
 describe('changelog emoji', async () => {
 	const { changelogBlocks, stripEmoji } = await import('../../src/lib/changelog.js');
 	it('drops colour emoji and VS16 pictographs, keeps text glyphs', () => {

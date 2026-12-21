@@ -35,7 +35,7 @@ const MD = [
 const PROVIDER = `() => {
 	const manifest = { contents: { nodes: [{}, {}, {}, {}], panels: [{}, {}], objects: 12, assets: [{ bytes: 1100000 }, { bytes: 1100000 }, { bytes: 2000 }] }, needs: { modules: [{ id: 'mesh-booleans', version: '1.0.0' }] } };
 	const items = [
-		{ id: 'door00000000001', kind: 'system', title: 'Door system', summary: 'Doors that open. <b id="kit-bold">bold</b>', handle: 'alice', tags: ['door', 'hinge'], thumb: 'https://cdn.example/door.webp', license: 'MIT', version: '1.10.0', joined: '2026-11-03 10:00:00.000Z', shots: ['https://cdn.example/1.webp', 'javascript:window.__kitXss=4', 'http://plain.example/2.webp'] },
+		{ id: 'door00000000001', kind: 'system', title: 'Door system', summary: 'Doors that open. <b id="kit-bold">bold</b>', handle: 'alice', tags: ['door', 'door ', 'door\u200b', 'hinge'], thumb: 'https://cdn.example/door.webp', license: 'MIT', version: '1.10.0', joined: '2026-11-03 10:00:00.000Z', shots: ['https://cdn.example/1.webp', 'https://cdn.example/1.webp', 'javascript:window.__kitXss=4', 'http://plain.example/2.webp', location.origin + '/favicon.png?kit=1', 'https://127.0.0.1/x.png', 'https://tracker.example/p.gif'] },
 		{ id: 'race00000000002', kind: 'system', title: 'Race\\u202E kit <img src=x onerror="window.__kitXss=5">', summary: 'Laps and a timer.', handle: 'bob', license: 'CC0-1.0', version: '0.2.0', featured: true },
 		{ id: 'hinge0000000003', kind: 'node', title: 'Hinge', summary: 'One hinge node.', handle: 'alice', license: 'MIT', version: '1.0.0' },
 		{ id: 'town00000000004', kind: 'scene', title: 'Tiny town', summary: 'A whole scene.', handle: 'cara', license: 'CC-BY-4.0', version: '2.0.0' },
@@ -44,6 +44,7 @@ const PROVIDER = `() => {
 	];
 	const L = (window.__lib = { searches: [], gets: [], fetches: 0, reports: [], fail: false });
 	window.__tp.test.v1.cloudHooks.setLibraryProvider({
+		pictureHosts: ['cdn.example'],
 		async search(o) {
 			L.searches.push(o);
 			if (L.fail) throw new Error('offline');
@@ -62,6 +63,8 @@ const PROVIDER = `() => {
 			return [
 				{ id: 'v1', version: '1.9.0', created: '2026-12-01 09:00:00.000Z', license: 'MIT', changes: 'First.', manifest, readme: 'old' },
 				{ id: 'v2', version: '1.10.0', created: '2026-12-10 09:00:00.000Z', license: 'MIT', changes: 'Fix the hinge.', manifest, readme: ${JSON.stringify(MD)} },
+				{ id: 'v2', version: '1.10.0', created: '2026-12-11 09:00:00.000Z', license: 'MIT', changes: 'A twin of the same id.', manifest },
+				{ id: 'v5', version: '01.10.0', manifest },
 				{ id: 'v3', version: '2.0.0', created: '2026-12-12 09:00:00.000Z', license: 'MIT', yanked: true, manifest },
 				{ id: 'v4', version: 'latest', manifest }
 			];
@@ -72,6 +75,7 @@ const PROVIDER = `() => {
 		},
 		async report(id, reason, text) {
 			L.reports.push({ id, reason, text });
+			if (L.slow) await new Promise((r) => setTimeout(r, 1200));
 			return { ok: true };
 		}
 	});
@@ -190,11 +194,14 @@ h.run(async () => {
 	h.check(by.includes('System by @alice (joined 2026-11), version 1.10.0, licence MIT'), '5. kind, author, joined month, newest version that can be added, licence: ' + by);
 	h.check((await text(page, '#kit-summary')).includes('<b id="kit-bold">bold</b>') && (await page.locator('#kit-bold').count()) === 0, '5. the summary is text');
 	h.check((await text(page, '#kit-inside')) === '4 code nodes, 2 panels with code, 12 objects, 3 files (2.1 MB)', '5. inside, from the manifest: ' + (await text(page, '#kit-inside')));
-	h.check((await text(page, '#kit-needs')) === 'Needs: mesh-booleans 1.0.0 (official module).', '5. needs: ' + (await text(page, '#kit-needs')));
+	h.check((await text(page, '#kit-needs')) === 'Needs the module: mesh-booleans 1.0.0. You are asked before a module is loaded.', '5. needs: ' + (await text(page, '#kit-needs')));
 	const versions = await page.evaluate(() => [...document.querySelectorAll('#kit-versions li')].map((li) => li.textContent.replace(/\s+/g, ' ').trim()));
-	h.check(versions.length === 3 && versions[0].startsWith('1.10.0 2026-12-10') && versions[1].startsWith('1.9.0 2026-12-01') && versions[2].startsWith('2.0.0') && versions[2].includes('Withdrawn'), '5. versions by number, with dates, the withdrawn one last and marked, a bad number dropped: ' + short(versions));
+	h.check(versions.length === 3 && versions[0].startsWith('1.10.0 2026-12-10') && versions[1].startsWith('1.9.0 2026-12-01') && versions[2].startsWith('2.0.0') && versions[2].includes('Withdrawn'), '5. versions by number, with dates, the withdrawn one last and marked; a bad number, a twin id and a second spelling of a number dropped: ' + short(versions));
 	const shots = await page.evaluate(() => [...document.querySelectorAll('#kit-shots img')].map((i) => i.getAttribute('src')));
-	h.check(shots.join() === 'https://cdn.example/1.webp', '5. only https pictures are shown: ' + short(shots));
+	h.check(shots.join() === 'https://cdn.example/1.webp', '5. pictures: once each, https, from the hosts the provider names (not this page, not an address, not another host): ' + short(shots));
+	const tags = await page.evaluate(() => [...document.querySelectorAll('#kit-listing .lib-tags .lib-tag')].map((t) => t.textContent));
+	h.check(tags.join() === 'door,hinge', '5. tags that clean to the same word are shown once (and the listing still draws): ' + short(tags));
+	h.check((await text(page, '#kit-listing')).includes('Written by the author.'), '5. the readme is marked as the author\'s');
 	h.check((await text(page, '#kit-listing')).includes('Pictures supplied by the author.'), '5. the pictures line');
 	const readme = await page.evaluate(() => {
 		const r = document.querySelector('#kit-readme');
@@ -207,7 +214,8 @@ h.run(async () => {
 	h.check(readme.tags === 'a,code,h3,li,p,pre,strong,ul', '5. the readme is built from the known elements only: ' + readme.tags);
 	h.check(readme.links.length === 1 && readme.links[0][0] === 'https://docs.example/door' && readme.links[0][1] === 'nofollow ugc noopener' && readme.links[0][2] === '_blank' && readme.links[0][4].startsWith(' (docs.example)'), '5. one link: https, new tab, nofollow, followed by its host: ' + short(readme.links));
 	h.check(readme.text.includes('<img src=x onerror="window.__kitXss=1">') && readme.text.includes('<script>window.__kitXss=3</script>') && readme.text.includes('bad') && readme.text.includes('plain'), '5. markup and refused links are shown as text');
-	h.check((await page.evaluate(() => window.__kitXss)) === undefined, '5. nothing in a row or readme ran: ' + (await page.evaluate(() => String(window.__kitXss))));
+	h.check((await page.evaluate(() => window.__kitXss)) === undefined, '5. no picture error handler from a row or readme ran: ' + (await page.evaluate(() => String(window.__kitXss))));
+	h.check((await page.evaluate(() => document.querySelectorAll('#kit-listing [onerror], #kit-listing script, #kit-listing a:not([href^="https://"]), #kit-listing img:not([src^="https://cdn.example/"])').length)) === 0, '5. the listing holds no handler attribute, no script, no link that is not https and no picture from another host');
 
 	console.log('\n=== 6. the Add buttons ===');
 	const buttons = await page.evaluate(() => [...document.querySelectorAll('#kit-listing [data-kit-add]')].map((b) => b.getAttribute('data-kit-add') + ':' + b.textContent.trim()));
@@ -239,6 +247,26 @@ h.run(async () => {
 	const reports = (await lib(page)).reports;
 	h.check(reports.length === 1 && reports[0].id === 'hinge0000000003' && reports[0].reason === 'malicious' && reports[0].text === 'reads files', '7. the provider got the id, the reason id and plain text: ' + short(reports));
 	h.check((await text(page, '#kit-report-note')) === 'Report sent. Thank you.' && (await page.locator('#kit-report-send').isDisabled()), '7. it says sent and cannot be sent twice');
+
+	console.log('\n=== 7b. a late report answer stays with its listing ===');
+	await page.evaluate(() => (window.__lib.slow = true));
+	await page.locator('#kit-back').click();
+	await page.locator('#community-kinds [data-kind="system"]').click();
+	await page.locator('[data-kit="race00000000002"]').click();
+	await page.locator('#kit-listing[data-phase="ready"]').waitFor({ timeout: 15000 });
+	await page.locator('#kit-report').click();
+	await page.locator('#kit-report-form [data-reason="spam"]').click();
+	await page.locator('#kit-report-send').click();
+	await page.locator('#kit-report-send').click({ force: true }).catch(() => {});
+	await page.locator('#kit-back').click();
+	await page.locator('[data-kit="door00000000001"]').click();
+	await page.locator('#kit-listing[data-phase="ready"]').waitFor({ timeout: 15000 });
+	await page.locator('#kit-report').click();
+	await page.waitForTimeout(2000);
+	const late = (await lib(page)).reports;
+	h.check(late.length === 2 && late[1].id === 'race00000000002', '7b. two quick presses send one report, for the kit it was pressed on: ' + short(late));
+	h.check((await page.locator('#kit-report-note').count()) === 0 && !(await page.locator('#kit-report-form [data-reason="spam"]').isDisabled()), '7b. the other listing is not told "sent" and can still be reported');
+	await page.evaluate(() => (window.__lib.slow = false));
 
 	console.log('\n=== 8. the palette group and a listing opened by id ===');
 	await page.evaluate(() => window.__tp.test.v1.templatesModalOpen.set(false));

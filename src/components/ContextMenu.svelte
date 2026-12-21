@@ -344,8 +344,13 @@
 		// hands the first printable key to this field and inserts it, so a tablet with
 		// a Bluetooth keyboard behaves exactly like a PC. (The "Search nodes…" row
 		// still focuses on demand — that tap IS the request.)
-		const stopTypeToFocus = autofocusOk() ? null : typeToFocus(() => inputEl);
-		const id = autofocusOk()
+		// a11y-250b: a menu opened FROM THE KEYBOARD (its opener has keyboard focus: Shift+F10 or the Menu key) takes
+		// the keyboard on a touch screen too, or arrows and Escape go nowhere; a text field's own focus does not count
+		const opener = typeof document !== 'undefined' ? document.activeElement : null;
+		const byKeys = !!opener && opener !== document.body && !/^(INPUT|TEXTAREA|SELECT)$/.test(opener.tagName) && !(opener as HTMLElement).isContentEditable && opener.matches(':focus-visible');
+		const auto = autofocusOk() || byKeys;
+		const stopTypeToFocus = auto ? null : typeToFocus(() => inputEl);
+		const id = auto
 			? requestAnimationFrame(() => node.focus({ preventScroll: true }))
 			: 0;
 		return {

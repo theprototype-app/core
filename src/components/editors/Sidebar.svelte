@@ -6,6 +6,7 @@
 	// the ready flag is an argument so the title re-reads when the manual arrives (a comma expression here breaks svelte-check)
 	const nodeDocTitle = (_ready: unknown, node: any) => (node.lib ? node.title : nodeDocOrLoading(node.type));
 	import { moduleNodeGroups } from '$lib/moduleSDK';
+	import { roving } from '$lib/keyboardNav';
 	import { customNodeDefs } from '../../stores/flowStore';
 	// 116: the community library's nodes. A group that only opens the browser (Templates > Community, Nodes); it
 	// lists nothing here, so no kit text is in the palette before the person has added a kit.
@@ -33,6 +34,17 @@
 		if (!type.startsWith('library:mine/')) return;
 		event.preventDefault();
 		onMineMenu(type.slice('library:'.length), event.clientX, event.clientY);
+	}
+	// a11y-250b: Enter or Space adds the focused node (a tap); the Menu key or Shift+F10 opens a My nodes node's menu at it
+	function onItemKey(e: KeyboardEvent, type: string) {
+		if (e.key === 'Enter' || e.key === ' ') {
+			e.preventDefault();
+			onPick(type);
+		} else if ((e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) && type.startsWith('library:mine/')) {
+			e.preventDefault();
+			const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+			onMineMenu(type.slice('library:'.length), Math.round(r.left + r.width / 2), Math.round(r.bottom));
+		}
 	}
 
 	const socketNames = (list: any[]) => list.map((s: any) => s.name);
@@ -149,7 +161,8 @@
 	$: catalog = found ? (found.length ? [{ group: '', items: found }] : []) : groups;
 </script>
 
-<aside class="flex flex-col gap-2 p-2">
+<!-- a11y-250b: the palette's nodes are ONE tab stop (arrows move along them, Enter or Space adds the focused one, as a tap does) -->
+<aside class="flex flex-col gap-2 p-2" use:roving={{ item: '[data-palette]', axis: 'both', watch: true }}>
 	<input
 		id="palette-filter"
 		class="rounded-sm border border-border-input bg-transparent px-2 py-1 text-xs text-text-2 placeholder:text-text-faint focus:outline-hidden focus:ring-1 focus:ring-accent"
@@ -176,10 +189,10 @@
 	{#each catalog as group}
 		{#if group.group}<p class="mt-1 text-xs font-semibold uppercase text-text-muted">{group.group}</p>{/if}
 		{#each group.items as node}
-			<!-- svelte-ignore a11y_click_events_have_key_events a11y_no_noninteractive_element_interactions -->
 			<div
-				class="touch-pan-y cursor-grab rounded-2xl border border-solid border-border bg-surface-2 hover:border-border-strong"
-				role="listitem"
+				class="touch-pan-y cursor-grab rounded-2xl border border-solid border-border bg-surface-2 hover:border-border-strong focus-visible:outline-2 focus-visible:outline-accent"
+				role="button"
+				tabindex="-1"
 				title={nodeDocTitle($nodeDocsReady, node)}
 				data-palette={node.type}
 				on:dragstart={(event) => onDragStart(event, node.type)}
@@ -188,6 +201,7 @@
 				on:pointerup={onItemPointerUp}
 				on:click={() => onItemClick(node.type)}
 				on:contextmenu={(event) => onItemContextMenu(event, node.type)}
+				on:keydown={(e) => onItemKey(e, node.type)}
 				draggable={true}
 			>
 				<div

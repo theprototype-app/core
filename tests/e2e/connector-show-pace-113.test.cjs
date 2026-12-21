@@ -3,7 +3,7 @@
 // 6-per-minute limit. Now one pace per tab (Calm / Normal / Tour, the person's), a batch of steps with one Back, and
 // Back undoes only that app's own step.
 //   1. the agent package lists it: show has the actions steps / pace and the fields steps / pace / open; the
-//      description says the pace is the person's (Settings ▸ AI) and to check remaining
+//      description says it is paced per tab (Settings ▸ AI) and every answer carries remaining (#1236 said it shorter)
 //   2. Normal (the default): 8 back to back, then one every 4 s; ONE bucket per tab (Claude Code is paced too);
 //      every answer carries remaining / retryAfterMs / pace; close and reads are free while paced
 //   3. pace: an app may lower its own pace (Calm: the 2nd call waits) and only its own; raising is refused
@@ -82,7 +82,7 @@ h.run(async () => {
 	const listed = catalog.connector.tools.find((t) => t.name === 'show');
 	const props = listed?.inputSchema?.properties ?? {};
 	h.check(['steps', 'pace'].every((a) => props.action?.enum?.includes(a)) && !!props.steps && !!props.pace && /"open"/.test(JSON.stringify(props)), 'the listing: show has the actions steps / pace, the fields steps / pace, and open inside an action\'s object');
-	h.check(/(pace is set by the person|the person sets it) in Settings ▸ AI; check remaining/.test(listed?.description ?? ''), 'the description: the pace is the person\'s (Settings ▸ AI), check remaining');
+	h.check(/Paced per tab \(Settings ▸ AI\)/.test(listed?.description ?? '') && /answers carry remaining, retryAfterMs, pace/.test(listed?.description ?? ''), 'the description: paced per tab, the pace in Settings ▸ AI, every answer carries remaining');
 	h.check(/close, collapse, back,\s*reads and pace are never counted/.test(listed?.description ?? ''), 'the description says what is free');
 	h.check(resolveFamilyCall(catalog.connector.families, 'show', { action: 'steps', steps: [] }) === null, 'show is a tool of its own: the call goes as it is');
 

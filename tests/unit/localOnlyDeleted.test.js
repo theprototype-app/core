@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { describe, it, expect } from 'vitest';
 import { withoutLocalOnlyDeleted, keepLocalOnlyDeleted, mergeManifests, outboundManifest, setProjectScenesProbe, projectScopedScenes } from '../../src/lib/projectManifest.js';
 import { setShareScope } from '../../src/lib/shareScope.js';

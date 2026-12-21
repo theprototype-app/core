@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { describe, it, expect } from 'vitest';
 import { createInbox, arrivalEvent } from '../../src/lib/agent/agentInboxCore.js';
 import { createChatRelay, acceptRelayed, relayShapeOk } from '../../src/lib/agentChatRelay.js';

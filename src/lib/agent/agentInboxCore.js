@@ -786,7 +786,7 @@ export function createInbox(deps) {
 		if (!msg || !isId(msg.id) || queue.some((m) => m.id === msg.id)) return false;
 		const { history, summary, olderMessages, ...plain } = msg;
 		queue.unshift(plain);
-		if (current?.id === msg.id) {
+		if (current && current.id === msg.id) {
 			viewerHeld = !!current.heldBefore; // never seen: whoever was being worked for still is
 			current = null;
 		}
@@ -1060,7 +1060,7 @@ export function createInbox(deps) {
 			refused: true,
 			role: 'viewer'
 		};
-		if (!current) return viewerHeld && isEdit ? viewerSays : null;
+		if (!current) return viewerHeld && isEdit ? { ...viewerSays } : null;
 		// fable-read-870: a request from another agent (or an AI app) keeps this rule after its final reply, until the
 		// next message: "say done first, then clear the scene" must not skip the owner's card
 		// team demo R9: ...or to put a window on a person's screen. A person's own AI app asking for a window on that
@@ -1071,10 +1071,10 @@ export function createInbox(deps) {
 		const askerHere = current.role !== 'viewer' && (deps.peerList?.() ?? []).some((p) => String(p.id).toLowerCase() === current?.from && p.kind !== 'agent');
 		const ownScreen = !current.askerAgent && askerHere && (typeof args?.owner !== 'string' || !args.owner || args.owner.toLowerCase() === current.from);
 		const what = current.fromKind === 'agent' ? destructiveCall(name, args) ?? (ownScreen ? null : screenCall(name, args)) : null;
-		if (current.done && !what) return viewerHeld && isEdit ? viewerSays : null;
+		if (current.done && !what) return viewerHeld && isEdit ? { ...viewerSays } : null;
 		if (current.cancelled)
 			return { error: 'cancelled', cancelled: true, note: 'The person pressed Stop on this request. Do not continue it: call wait_for_message for the next one.' };
-		if ((isEdit || what) && (viewerHeld || current.role === 'viewer')) return viewerSays;
+		if ((isEdit || what) && (viewerHeld || current.role === 'viewer')) return { ...viewerSays };
 		// plan 90 D2: a task the HOST's own AI app delegated about ONE object (its `target`) covers ONE model replace of
 		// that object; another person's AI app, another object, a second replace, anything else destructive or a task
 		// from an agent peer still asks

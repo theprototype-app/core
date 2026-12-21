@@ -16,7 +16,7 @@ hand, see its header); `gpu` `local` `software` `built` `built-also` `built-serv
 `lock.json`; `quarantine` has a check in `quarantine.json`; `host-skip:<platform>` and
 `host-only:<platform>` come from `battery-host-skip.json`. No tag: an ordinary battery suite.
 
-1526 suites.
+1529 suites.
 
 ## a11y (7)
 a11y-250: ACCESSIBILITY PASS over the UI new since v2.3.0, one...
@@ -240,8 +240,10 @@ colocation-nudge [exclude]: the fine-tune nudge: the maths, the persistence, the
 colocation-phone: A PHONE JOINS A CO-LOCATED QUEST ROOM
 colocation-presence [exclude]: COLOCATED PRESENCE: two peers in one physical room stop...
 
-## community (3)
+## community (5)
+community-install [optional]: the community install path and its card, with a stand-in...
 community-library [optional]: the community library in the app, core half: Templates >...
+community-sandbox [optional]: code from elsewhere runs apart
 community-seams [optional software]: the publish · play · remix seams
 community-search: the Templates modal's search field + the community...
 
@@ -1467,7 +1469,7 @@ wire-hardening [tier1]: ONE BAD MESSAGE USED TO KILL A CONNECTION
 wire-proto [optional]: A SESSION THAT CAN SAY NO: the protocol number in the...
 wire-uuids-shape: An `object` message's id list is one id string per glTF...
 
-## other (341)
+## other (339)
 activity-phone-stop [optional]: in the AI window's Activity tab on a phone, Stop all...
 advanced-mode [exclude]: advanced mode, System filter reveals module/env...
 agents-inbox-113 [optional setup:agent]: two agents in one session talk without files or polling

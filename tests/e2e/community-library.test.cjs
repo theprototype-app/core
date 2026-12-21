@@ -220,12 +220,15 @@ h.run(async () => {
 	console.log('\n=== 6. the Add buttons ===');
 	const buttons = await page.evaluate(() => [...document.querySelectorAll('#kit-listing [data-kit-add]')].map((b) => b.getAttribute('data-kit-add') + ':' + b.textContent.trim()));
 	h.check(buttons.join() === 'scene:Add to scene,open:Open', '6. a system offers Add to scene and Open: ' + short(buttons));
+	h.check((await lib(page)).fetches === 0, '6. the listing view itself reads no kit bytes: ' + (await lib(page)).fetches);
 	await page.locator('#kit-listing [data-kit-add="scene"]').click();
 	await page.waitForTimeout(1500);
 	const state = await lib(page);
-	h.check(state.fetches === 0, '6. the listing view itself reads no kit bytes: ' + state.fetches);
-	const installPath = await page.evaluate(() => !!document.querySelector('#kit-note'));
-	if (installPath) h.check((await text(page, '#kit-note')) === 'Adding kits is not available in this build.', '6. without the install path the press says so: ' + (await text(page, '#kit-note')));
+	const pressNote = (await page.evaluate(() => !!document.querySelector('#kit-note'))) ? await text(page, '#kit-note') : '';
+	if (pressNote === 'Adding kits is not available in this build.') h.check(state.fetches === 0, '6. without the install path the press says so and reads no kit bytes: ' + state.fetches);
+	// with the install path the press hands it ids only; the path reads the bundle once to check it against the
+	// published digest, and this stand-in bundle does not match, so it refuses and adds nothing
+	else h.check(state.fetches <= 1 && /does not match its published version/.test(pressNote), '6. the install path checks the bundle and refuses a kit that does not match: ' + state.fetches + ' ' + pressNote);
 	h.check((await written(page)) === before, '6. nothing was written (scene, node library, asset store): ' + (await written(page)) + ' vs ' + before);
 	await page.locator('#kit-back').click();
 	await page.locator('#community-kinds [data-kind="node"]').click();
@@ -275,9 +278,10 @@ h.run(async () => {
 	await page.waitForFunction(() => document.querySelector('#library-browser')?.getAttribute('data-kind') === 'node', null, { timeout: 15000 });
 	h.check((await page.locator('#community-kinds [data-kind="node"].active').count()) === 1 && (await kits(page)).join() === 'hinge0000000003', '8. the palette group opens Templates > Community on Nodes');
 	await page.evaluate(() => window.__tp.test.v1.templatesModalOpen.set(false));
+	const f8 = (await lib(page)).fetches;
 	await page.evaluate(() => window.__tp.test.v1.openLibraryBrowser({ item: 'door00000000001' }));
 	await page.locator('#kit-listing[data-phase="ready"]').waitFor({ timeout: 15000 });
-	h.check((await text(page, '#kit-title')) === 'Door system' && (await lib(page)).fetches === 0 && (await written(page)) === before, '8. opening by id shows the listing and adds nothing');
+	h.check((await text(page, '#kit-title')) === 'Door system' && (await lib(page)).fetches === f8 && (await written(page)) === before, '8. opening by id shows the listing and adds nothing');
 	await page.evaluate(() => window.__tp.test.v1.openLibraryBrowser({ item: 'nope00000000000' }));
 	await page.locator('#kit-missing').waitFor({ timeout: 15000 });
 	h.check((await text(page, '#kit-missing')) === 'This kit is not in the community library.', '8. an unknown id says so');

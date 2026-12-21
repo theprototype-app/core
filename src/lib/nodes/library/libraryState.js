@@ -33,6 +33,21 @@ export function libraryDigest(nodeLibrary) {
 	return hashOf(keys.map((k) => k + ' ' + /** @type {any} */ (nodeLibrary)[k]?.hash).join('\n'));
 }
 
+/**
+ * 116: the DISPLAY-ONLY origin of a community node ({item, version, digest, handle, name}: "From the community: ...").
+ * It travels with the entry and decides nothing (whether code may run as made here is the device's own list); only
+ * short plain strings of a fixed shape are kept. @param {any} m
+ */
+function tagOf(m) {
+	const f = m && Object.hasOwn(m, 'from') ? m.from : null;
+	if (!f || typeof f !== 'object' || Array.isArray(f)) return null;
+	const s = (/** @type {string} */ k, /** @type {RegExp} */ re) => (Object.hasOwn(f, k) && typeof f[k] === 'string' && re.test(f[k]) ? f[k] : '');
+	const item = s('item', /^[A-Za-z0-9_-]{1,64}$/);
+	const version = s('version', /^\d{1,6}\.\d{1,6}\.\d{1,6}$/);
+	if (!item || !version) return null;
+	return { item, version, digest: s('digest', /^sha256-[A-Za-z0-9_-]{43}$/), handle: s('handle', /^[A-Za-z0-9_-]{1,40}$/), name: s('name', /^[^\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]{1,80}$/) };
+}
+
 /** The stored form of the map: sorted keys, `{ code, hash }` only (two peers write the same bytes).
  * @param {Record<string, any> | null | undefined} nodeLibrary @returns {Record<string, { code: string, hash: string }>} */
 export function sortedLibrary(nodeLibrary) {
@@ -40,7 +55,11 @@ export function sortedLibrary(nodeLibrary) {
 	const out = {};
 	for (const k of Object.keys(nodeLibrary ?? {}).sort()) {
 		const m = /** @type {any} */ (nodeLibrary)[k];
-		if (m && typeof m.code === 'string' && typeof m.hash === 'string') out[k] = { code: m.code, hash: m.hash };
+		if (m && typeof m.code === 'string' && typeof m.hash === 'string') {
+			out[k] = { code: m.code, hash: m.hash };
+			const from = tagOf(m);
+			if (from) /** @type {any} */ (out[k]).from = from;
+		}
 	}
 	return out;
 }
@@ -88,6 +107,8 @@ export function setNodeLibrary(map) {
 			// a broken entry is KEPT (as text): verifyEmbed names it on the card, a save does not lose it
 			if (!m || typeof m !== 'object' || k.length > MAX_KEY || String(m.code ?? '').length > MAX_CODE) continue;
 			next[k] = { code: String(m.code ?? ''), hash: String(m.hash ?? '').slice(0, 80) };
+			const from = tagOf(m);
+			if (from) /** @type {any} */ (next[k]).from = from;
 			if (++count >= MAX_ENTRIES) break;
 		}
 	if (JSON.stringify(next) === JSON.stringify(current)) return false;

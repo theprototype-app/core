@@ -68,7 +68,7 @@ const SITES = {
 	'src/lib/fileHandler.svelte.js': { person: 2 }, // gaps-play-3: a failed save to file says so, with Try again
 	'src/lib/film/filmMode.js': { person: 1 },
 	'src/lib/film/filmPresence.js': { person: 1 },
-	'src/lib/flowRuntime.js': { person: 1 },
+	'src/lib/flowRuntime.js': { person: 2 }, // 116: Resume on the notice of code paused for using too much time
 	'src/lib/gltfLookBake.js': { person: 1 }, // gltf-bake-export: Cancel on the export's progress row
 	'src/lib/importOptimize.js': { person: 1 },
 	'src/lib/launchInbox.js': { person: 1 },

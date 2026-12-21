@@ -1,6 +1,10 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { loadSandbox } from '../../src/lib/sandbox/engine.js';
 import { renderCustomInGuest } from '../../src/lib/sandbox/hud.js';
+import { madeHereDebug } from '../../src/lib/sandbox/madeHere.js';
+
+// 116: these rows are about code the person wrote here (foreign code has its own rows in sandboxForeign.test.js)
+madeHereDebug.trustAll(true);
 
 // 69 T1: a HUD custom element's render function runs in the guest against a DOM proxy; what comes
 // out is a plain tree (the host rebuilds it through sanitize.js — covered by the e2e, it needs a DOM).

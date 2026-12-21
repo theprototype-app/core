@@ -13,6 +13,7 @@
 	// overrides the property (resolveInputs), so editing it would change nothing visible.
 	import { flowEdges, flowValues, activeGraphId } from '../../stores/flowStore';
 	import { setNodeData, previewNodeData } from '$lib/nodesHandler';
+	import { isMadeHere, markMadeHere } from '$lib/sandbox/madeHere.js';
 	import { findNodeSpec } from '$lib/nodeCatalog';
 	import { recordFlowNodesEntry } from '$lib/flowGraphs';
 	import { propertyRows, coerceProp, propPatch, createLiveDrags, type PropRow } from '$lib/nodeProps';
@@ -84,6 +85,8 @@
 			if (!$analyzeLib) return; // a behaviour row exists only once the analyzer has read the source
 			const r = $analyzeLib.setParamLiteral(before, row.key, value);
 			if (!r.changed) return;
+			// 116: a value typed into a row keeps the code's origin (the person did not read the code)
+			if (isMadeHere(before)) markMadeHere(r.source);
 			setNodeData(node.id, { code: r.source }, graphId);
 			recordFlowNodesEntry({ op: 'data', graphId, items: [{ id: node.id, before: { code: before }, after: { code: r.source } }] });
 			return;

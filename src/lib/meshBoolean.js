@@ -26,7 +26,7 @@ export { openEdgeCount } from './meshBooleanCore';
 // question (ai/showTool.js) reach the boolean core and officialOffer.js THROUGH this file, so both stay inside
 // this file's build chunk instead of two chunks of their own
 export { registerBooleanBackend } from './meshBooleanCore';
-export { officialModulesAuto, aiOfferStep, AI_MODULE_WORDS, appOfferDeps } from './officialOffer';
+export { officialModulesAuto, aiOfferStep, AI_MODULE_WORDS, appOfferDeps, offerOfficialModule } from './officialOffer'; // 116: the kit install offer reuses this chunk
 import { offerOfficialModule, appOfferDeps as offerDeps } from './officialOffer';
 import { canEditObject, warnViewerReadOnly } from './objectPermissions';
 

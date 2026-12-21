@@ -14,7 +14,8 @@
 
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
-import { newGuest, guestSources, sandboxNow } from './engine.js';
+import { newGuest, newForeignGuest, guestSources, sandboxNow, foreignPlay, runningKit, inKitScope } from './engine.js';
+import { verdictFor, capOf, refusalText, CAPS } from './capabilities.js';
 import { isDroppedKey } from '../userDataKeys.js'; // fix-autosave-stamp: a leaf
 import { registerParkHook } from '../parkHooks.js';
 
@@ -26,8 +27,26 @@ const LOCAL_KEYS = new Set(['__localOnly']);
 const USERDATA_VALUE_CAP = 20000;
 const ORDERS = new Set(['XYZ', 'YXZ', 'ZXY', 'ZYX', 'YZX', 'XZY']);
 
-/** @type {import('./engine.js').Guest | null} */
+/** the made-here guest (the main runtime) @type {import('./engine.js').Guest | null} */
 let guest = null;
+/** 116: one guest per runtime slot: '' = made here, else a foreign slot (engine.js foreignSlot)
+ * @type {Map<string, {guest: any, sent: Map<string, string>, elapsedSent: number}>} */
+const states = new Map();
+/** 116: compiled id -> the slot it was compiled in (its calls go to the same guest) @type {Map<string, string>} */
+const slotOfId = new Map();
+/** 116: is the scene in Play (flowRuntime sets it once a frame): the `play` cap reads it @param {boolean} on */
+export function setScriptPlaying(on) {
+	foreignPlay(on);
+}
+/** @param {string} slotKey */
+function stateOf(slotKey) {
+	let st = states.get(slotKey);
+	if (!st) {
+		st = { guest: null, sent: new Map(), elapsedSent: NaN };
+		states.set(slotKey, st);
+	}
+	return st;
+}
 /** the object a running effect script is looking at @type {any} */
 let current = null;
 /** the api of the running script (flowRuntime.scriptApi) @type {any} */
@@ -334,6 +353,44 @@ const ops = {
 	}
 };
 
+/** 116: the same ops for code that was not made here: every op and api name goes through its row in
+ * capabilities.js; no row or a refuse row = refused, a `play` cap holds outside Play. */
+/** @param {string} key */
+function gate(key) {
+	const verdict = verdictFor(key, true);
+	if (verdict === 'refuse') throw new Error(refusalText(key.replace(/^script\./, '')));
+	if (verdict === 'cap' && capOf(key) === CAPS.play && !foreignPlay()) throw new Error(key.replace(/^script\./, '') + ' works in Play only for code that was not made on this device');
+}
+/** @type {Record<string, (...args: any[]) => any>} */
+const foreignOps = Object.assign(Object.create(null), {
+	/** @param {number} have */
+	bones: (have) => (gate('script.bones'), ops.bones(have)),
+	/** @param {any} job */
+	ik: (job) => (gate('script.ik'), ops.ik(job)),
+	ud: () => (gate('script.ud'), ops.ud()),
+	mat: () => (gate('script.mat'), ops.mat()),
+	/** @param {string} name @param {any[]} args */
+	api: (name, args) => {
+		gate('script.api');
+		gate('script.api.' + String(name));
+		// 116: a kit's code reaches its own placed group: other objects are not found, a ray past them hits a
+		// plain surface, and a spawn (which lands at the scene's top) is not available to it
+		const item = runningKit();
+		if (!item) return ops.api(name, args);
+		if (name === 'spawn') throw new Error(refusalText('api.spawn'));
+		// its own object's motion (the uuid the guest passes), or one inside its group: nothing else
+		const target = Array.isArray(args) ? args[0] : null;
+		if (name === 'motion' && !(current && target === current.uuid) && !inKitScope(item, target)) return null;
+		const out = ops.api(name, args);
+		if (name === 'object') return out && inKitScope(item, out) ? out : null;
+		if (name === 'raycast' && out && typeof out === 'object' && !inKitScope(item, out)) return { point: out.point, distance: out.distance };
+		// the surface under a point: outside the group it is a plain surface (no id, no name)
+		const plain = (/** @type {any} */ g) => (g && typeof g === 'object' && !inKitScope(item, g) ? { height: g.height, point: g.point, normal: g.normal } : g);
+		if (name === 'ground') return Array.isArray(out) ? out.map(plain) : plain(out);
+		return out;
+	}
+});
+
 /** LIB-01 (c): what the guest's `random()` starts from in the NEXT call: sessionSeed.nodeSeedOf(session seed,
  * node id), set by scriptRuntime before each run (a compiled function is shared by every node with that code,
  * so the seed rides the call, not the compile) */
@@ -343,30 +400,32 @@ export function setScriptCallSeed(seed) {
 	callSeed = seed >>> 0;
 }
 
-/** this frame's `elapsed`, and what the guest last took (NaN = nothing yet) */
+/** this frame's `elapsed` */
 let elapsedValue = 0;
-let elapsedSent = NaN;
 
-/** the scripts guest (null while the engine loads) */
-function scriptGuest() {
-	if (guest && !guest.disposed) {
-		syncElapsed(guest);
-		return guest;
+/** the scripts guest of a slot (null while the engine loads) @param {string} [slotKey] '' = made here */
+function scriptGuest(slotKey = '') {
+	const st = stateOf(slotKey);
+	if (st.guest && !st.guest.disposed) {
+		syncElapsed(st);
+		return st.guest;
 	}
 	// boot-diet-191: the guest sources load with the engine (engine.js); null = still loading, as before
 	const src = guestSources();
-	guest = src ? newGuest(ops, [src.GUEST_MATH, src.GUEST_RIG, SCRIPT_PRELUDE]) : (sandboxNow(), null);
-	sent.clear();
-	elapsedSent = NaN;
-	if (guest) syncElapsed(guest);
-	return guest;
+	const preludes = src ? [src.GUEST_MATH, src.GUEST_RIG, SCRIPT_PRELUDE] : [];
+	st.guest = !src ? (sandboxNow(), null) : slotKey ? newForeignGuest(slotKey, foreignOps, preludes) : newGuest(ops, preludes);
+	if (!slotKey) guest = st.guest;
+	st.sent.clear();
+	st.elapsedSent = NaN;
+	if (st.guest) syncElapsed(st);
+	return st.guest;
 }
 
-/** @param {any} g once a frame at most, and only on a frame that runs a script */
-function syncElapsed(g) {
-	if (elapsedSent === elapsedValue) return;
-	elapsedSent = elapsedValue;
-	g.callEntry('__setElapsed', elapsedValue);
+/** @param {{guest: any, elapsedSent: number}} st once a frame at most, and only on a frame that runs a script */
+function syncElapsed(st) {
+	if (st.elapsedSent === elapsedValue) return;
+	st.elapsedSent = elapsedValue;
+	st.guest.callEntry('__setElapsed', elapsedValue);
 }
 
 /** 15+16: what a script reads as `elapsed` from now on (flowRuntime, once a frame) @param {number} seconds */
@@ -384,17 +443,24 @@ export function scriptSandboxReady() {
  * Returns '' on success, the compile error's text otherwise, or null while the engine loads.
  * @param {string} key @param {string} shape @param {string} body
  */
-export function compileInGuest(key, shape, body) {
-	const g = scriptGuest();
+export function compileInGuest(key, shape, body, slotKey = '') {
+	const g = scriptGuest(slotKey);
 	if (!g) return null;
+	if (slotKey) slotOfId.set(key, slotKey);
 	return String(g.callEntry('__compile', key, shape, body) ?? '');
 }
 
 /** drop every compiled function (scriptRuntime's cache was cleared) */
 export function forgetCompiled() {
-	sent.clear();
-	if (guest && !guest.disposed) guest.callEntry('__forgetAll');
+	slotOfId.clear();
+	for (const st of states.values()) {
+		st.sent.clear();
+		if (st.guest && !st.guest.disposed) st.guest.callEntry('__forgetAll');
+	}
 }
+
+/** 116: the slot a compiled id runs in @param {string} key */
+const slotOf = (key) => slotOfId.get(key) ?? '';
 
 const ORDER_LIST = ['XYZ', 'YXZ', 'ZXY', 'ZYX', 'YZX', 'XZY'];
 
@@ -410,10 +476,9 @@ function numbersOf(object, time) {
 	return [p.x, p.y, p.z, r.x, r.y, r.z, Math.max(0, ORDER_LIST.indexOf(r.order)), s.x, s.y, s.z, q.x, q.y, q.z, q.w, object.visible ? 1 : 0, wp.x, wp.y, wp.z, time].join(',');
 }
 
-/** what each slot last sent the guest, so an unchanged base / data / name travels as '' */
-const sent = new Map();
-/** @param {string} slot @param {string} json */
-function changedOrEmpty(slot, json) {
+/** what each slot last sent the guest, so an unchanged base / data / name travels as '' (per guest: stateOf().sent)
+ * @param {Map<string, string>} sent @param {string} slot @param {string} json */
+function changedOrEmpty(sent, slot, json) {
 	if (sent.get(slot) === json) return '';
 	if (sent.size > 8192) sent.clear();
 	sent.set(slot, json);
@@ -512,14 +577,16 @@ export function applyObjectPatch(object, p) {
  * @param {number} time @param {any} [inputs] @param {any} [api]
  */
 export function runEffectInGuest(key, v2, object, base, data, time, inputs, api) {
-	const g = scriptGuest();
+	const slotKey = slotOf(key);
+	const g = scriptGuest(slotKey);
 	if (!g) return undefined;
+	const sent = stateOf(slotKey).sent;
 	current = object && object.position ? object : null;
 	currentApi = api ?? null;
 	try {
 		const uuid = current ? String(current.uuid ?? '') : '';
 		const slots = ['m\u0000' + uuid, 'b\u0000' + key + '\u0000' + uuid, 'd\u0000' + key];
-		const meta = current ? changedOrEmpty(slots[0], JSON.stringify([String(current.name ?? ''), String(current.type ?? '')])) : '';
+		const meta = current ? changedOrEmpty(sent, slots[0], JSON.stringify([String(current.name ?? ''), String(current.type ?? '')])) : '';
 		let out;
 		try {
 			// one packed argument (U+0001 never appears raw in JSON or in a number list): every string
@@ -531,8 +598,8 @@ export function runEffectInGuest(key, v2, object, base, data, time, inputs, api)
 					v2 ? '1' : '',
 					meta,
 					current ? numbersOf(current, time) : String(time),
-					changedOrEmpty(slots[1], JSON.stringify(base ?? null)),
-					changedOrEmpty(slots[2], JSON.stringify(data ?? null)),
+					changedOrEmpty(sent, slots[1], JSON.stringify(base ?? null)),
+					changedOrEmpty(sent, slots[2], JSON.stringify(data ?? null)),
 					v2 && inputs != null ? JSON.stringify(inputs) : '',
 					api ? '1' : '',
 					String(callSeed)
@@ -559,7 +626,7 @@ export function runEffectInGuest(key, v2, object, base, data, time, inputs, api)
 
 /** a compiled VALUE script @param {string} key @param {any} inputs @param {number} time @param {any} [api] */
 export function runValueInGuest(key, inputs, time, api) {
-	const g = scriptGuest();
+	const g = scriptGuest(slotOf(key));
 	if (!g) return undefined;
 	currentApi = api ?? null;
 	try {
@@ -571,7 +638,7 @@ export function runValueInGuest(key, inputs, time, api) {
 
 /** a compiled built-in "Player" body @param {string} key @param {any} settings @param {any} input @param {number} time */
 export function runPlayerInGuest(key, settings, input, time) {
-	const g = scriptGuest();
+	const g = scriptGuest(slotOf(key));
 	if (!g) return undefined;
 	return g.callEntry('__runPlayer', key, settings ?? null, input ?? null, time, callSeed);
 }

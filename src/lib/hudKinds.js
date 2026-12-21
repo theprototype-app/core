@@ -28,6 +28,15 @@
 //   preview AND the fallback, not a second source of truth.
 
 import { moduleHudKindDef, moduleHudKindList } from './moduleHudKinds';
+import { registerAppCode } from './sandbox/madeHere.js';
+
+// 116: the app's own starter text counts as made here on every device
+const CUSTOM_HUD_STARTER =
+	'// (el, runtime, container) -> void. Runs on every peer; keep it deterministic.\n' +
+				'// el = the element (your own fields too), runtime = what a node is driving,\n' +
+				'// container = your own div. Plain DOM, no imports, no network.\n' +
+				"container.textContent = String(runtime?.text ?? el.label ?? 'custom');";
+registerAppCode(CUSTOM_HUD_STARTER);
 
 /** Palette groups, in display order. `Input` kinds are the ones that hold a VALUE. */
 export const HUD_KIND_GROUPS = ['Display', 'Input', 'Layout'];
@@ -372,11 +381,7 @@ export const HUD_KIND_DEFS = [
 		defaultSize: { w: 200, h: 64 },
 		summary: 'You write the render function. Double-click it on the board to edit the code; it replicates with the document and hot-applies.',
 		defaults: {
-			code:
-				'// (el, runtime, container) -> void. Runs on every peer; keep it deterministic.\n' +
-				'// el = the element (your own fields too), runtime = what a node is driving,\n' +
-				'// container = your own div. Plain DOM, no imports, no network.\n' +
-				"container.textContent = String(runtime?.text ?? el.label ?? 'custom');"
+			code: CUSTOM_HUD_STARTER
 		},
 		styleDefaults: { size: 13 },
 		fields: [

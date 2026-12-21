@@ -1,6 +1,7 @@
 // 81 X5: editor FLY MODE. Shift+F toggles it: the pointer is locked to the viewport, the mouse looks,
 // W A S D move and Q / E go down / up (the same movement as the hold-right-button fly, editorNavigation),
-// the wheel sets the speed, and a small chip shows it. Shift+F, Enter or Esc leaves it with the view kept.
+// the wheel sets the speed, and a small chip shows it. Shift+F, Enter or a click leaves it with the new view
+// kept; Esc CANCELS: the camera goes back exactly where it was when fly mode started.
 // A person's view control: local, never replicated, never saved. A leaf (svelte/store + three).
 import { writable, get } from 'svelte/store';
 
@@ -12,6 +13,8 @@ export const flySpeed = writable(1);
 export const FLY_SPEED_MIN = 0.1;
 export const FLY_SPEED_MAX = 20;
 const LOOK_RAD_PER_PX = 0.0022;
+/** A blur this close to a lost pointer lock means a tab / window switch, not Esc. */
+const BLUR_GRACE_MS = 400;
 
 export function toggleFlyMode() {
 	flyModeOn.update((on) => !on);
@@ -58,6 +61,42 @@ export function lookBy(camera, controls, dx, dy) {
 }
 
 /**
+ * The view to go back to on Esc: camera position + rotation and the orbit target.
+ * @param {any} camera @param {any} controls
+ */
+export function snapshotView(camera, controls) {
+	if (!camera || !controls) return null;
+	return {
+		position: camera.position.clone(),
+		quaternion: camera.quaternion?.clone?.() ?? null,
+		target: controls.target.clone()
+	};
+}
+
+/**
+ * Put the camera back as snapshotView saw it.
+ * @param {any} camera @param {any} controls @param {ReturnType<typeof snapshotView>} view
+ */
+export function restoreView(camera, controls, view) {
+	if (!view || !camera || !controls) return;
+	camera.position.copy(view.position);
+	if (view.quaternion) camera.quaternion.copy(view.quaternion);
+	controls.target.copy(view.target);
+	controls.update?.();
+}
+
+/**
+ * Did the browser take the pointer lock back because the person pressed Esc? The browser eats that
+ * Esc (no keydown reaches the page), so it is told apart from the other ways a lock is lost: a tab
+ * switch, a window switch or a minimised window leave the page hidden or without focus, and those KEEP.
+ * A blur just before or after the loss counts too (the order of the events differs between browsers).
+ * @param {{hidden: boolean, focused: boolean, msSinceBlur: number}} s
+ */
+export function lockLossIsCancel(s) {
+	return !s.hidden && s.focused && s.msSinceBlur > BLUR_GRACE_MS;
+}
+
+/**
  * The DOM half, started while the mode is on. Returns what stops it.
  * @param {HTMLElement} canvas the viewport canvas. The lock goes on its PARENT: play mode treats a locked
  *   canvas as "playing" (PointerLockControls sets isLocked), and fly mode must never start play.
@@ -67,6 +106,20 @@ export function lookBy(camera, controls, dx, dy) {
 export function startFlyDom(canvas, rig, say) {
 	const el = canvas.parentElement ?? document.body;
 	let locked = false;
+	let done = false;
+	let blurAt = -Infinity;
+	const start = rig();
+	const view = snapshotView(start.camera, start.controls);
+	/** @param {boolean} cancel */
+	const leave = (cancel) => {
+		if (done) return;
+		done = true;
+		if (cancel) {
+			const { camera, controls } = rig();
+			restoreView(camera, controls, view);
+		}
+		exitFlyMode();
+	};
 	const onMove = (/** @type {MouseEvent} */ e) => {
 		if (document.pointerLockElement !== el) return;
 		const { camera, controls } = rig();
@@ -79,13 +132,35 @@ export function startFlyDom(canvas, rig, say) {
 	};
 	const onKey = (/** @type {KeyboardEvent} */ e) => {
 		if (e.key !== 'Enter' && e.key !== 'Escape') return;
+		// only fly mode hears this press: an Esc that cancels the flight must not also deselect
 		e.preventDefault();
-		exitFlyMode();
+		e.stopImmediatePropagation();
+		leave(e.key === 'Escape');
+	};
+	// a click keeps the new view (it is not passed on: it must not also pick an object)
+	const onDown = (/** @type {MouseEvent} */ e) => {
+		if (e.button !== 0) return;
+		if (document.pointerLockElement === el) {
+			e.preventDefault();
+			e.stopImmediatePropagation();
+		}
+		leave(false);
+	};
+	const onBlur = () => {
+		blurAt = performance.now();
 	};
 	const onLockChange = () => {
-		if (document.pointerLockElement === el) locked = true;
-		// the browser took the lock back (Esc): that ends the mode, the view stays
-		else if (locked) exitFlyMode();
+		if (document.pointerLockElement === el) {
+			locked = true;
+			return;
+		}
+		if (!locked || done) return;
+		// The browser took the lock back. An Esc press cancels; a tab or window switch keeps the view.
+		// Wait a moment: the blur / visibilitychange of a switch can arrive just after the lock change.
+		setTimeout(() => {
+			if (done) return;
+			leave(lockLossIsCancel({ hidden: document.hidden, focused: document.hasFocus(), msSinceBlur: performance.now() - blurAt }));
+		}, 60);
 	};
 	const onLockError = () => say?.('Mouse look needs pointer lock. The keys still fly.');
 	document.addEventListener('mousemove', onMove);
@@ -93,6 +168,9 @@ export function startFlyDom(canvas, rig, say) {
 	document.addEventListener('pointerlockerror', onLockError);
 	window.addEventListener('wheel', onWheel, { capture: true, passive: false });
 	window.addEventListener('keydown', onKey, true);
+	window.addEventListener('mousedown', onDown, true);
+	window.addEventListener('blur', onBlur);
+	document.addEventListener('visibilitychange', onBlur);
 	try {
 		const asked = /** @type {any} */ (el).requestPointerLock?.();
 		if (asked && typeof asked.catch === 'function') asked.catch(() => onLockError());
@@ -105,6 +183,10 @@ export function startFlyDom(canvas, rig, say) {
 		document.removeEventListener('pointerlockerror', onLockError);
 		window.removeEventListener('wheel', onWheel, true);
 		window.removeEventListener('keydown', onKey, true);
+		window.removeEventListener('mousedown', onDown, true);
+		window.removeEventListener('blur', onBlur);
+		document.removeEventListener('visibilitychange', onBlur);
+		done = true;
 		if (document.pointerLockElement === el) document.exitPointerLock?.();
 	};
 }

@@ -25,11 +25,14 @@ const REMOVED = ['nodedef', 'nodedefdelete', 'nodedefs', 'getnodedefs', 'gettran
 const RENAMED = { specator: 'spectator', sent: 'chat', objectParameters: 'objectparams', cameraSettings: 'camerasettings' };
 // eight more types whose speaker the link names under protocol 2 (NET-13): their senders no longer write the field
 const LINK_NAMED = { simulate: 'peerId', filmpose: 'peerId', nodesync: 'peerId', envpresets: 'from', matpresets: 'from', matpresetpart: 'from', sessionproposal: 'from', sessionanswer: 'from' };
+// gates tightened after 1.99: a system line from anyone is counted like a chat line
+const TIGHTENED = { info: { rate: 'chat' } };
 const base = Object.fromEntries(
 	Object.entries(base199)
 		.filter(([t]) => !REMOVED.includes(t))
 		.map(([t, r]) => /** @type {[string, any]} */ ([/** @type {Record<string, string>} */ (RENAMED)[t] ?? t, r]))
 		.map(([t, r]) => /** @type {[string, any]} */ ([t, /** @type {Record<string, string>} */ (LINK_NAMED)[t] ? { ...r, sender: /** @type {Record<string, string>} */ (LINK_NAMED)[t] } : r]))
+		.map(([t, r]) => /** @type {[string, any]} */ ([t, { ...r, .../** @type {Record<string, object>} */ (TIGHTENED)[t] }]))
 		.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
 );
 const handler = wireSource();

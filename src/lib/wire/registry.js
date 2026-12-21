@@ -50,7 +50,7 @@ export const WIRE = Object.freeze({
 	chat: { sender: 'sender', rate: 'chat', stat: true, floor: 'anyone' },
 	getchat: { ask: true },
 	chathistory: {},
-	info: { sender: 'sender', floor: 'anyone' },
+	info: { sender: 'sender', rate: 'chat', floor: 'anyone' },
 	group: { room: true, replaces: true, create: true, rate: 'edit', stat: true, presence: 'uuid' },
 	name: { room: true, lock: 'uuid', rate: 'edit', stat: true, presence: 'uuid' },
 	move: { room: true, lock: 'uuid', pose: true, presence: 'uuid', floor: 'playing' },

@@ -145,4 +145,21 @@ describe('latest-wins stamps at the receive boundary', () => {
 		const chain = receive.slice(receive.indexOf('const dispatch = ('), receive.indexOf('rolesPending()'));
 		expect(chain).toMatch(/typeof data\.type !== 'string'/);
 	});
+	test('a stamp that only reads like a number is bounded too, and the remaining records', () => {
+		const env = { type: 'environment', changedAt: [9e15] };
+		boundStamps(env);
+		expect(env.changedAt).toBe(NOW);
+		const small = { type: 'environment', changedAt: [5] };
+		boundStamps(small);
+		expect(small.changedAt).toEqual([5]);
+		const refs = { type: 'tprefs', refs: { list: [], changedAt: 9e15 } };
+		const chats = { type: 'tpchats', chats: [], refs: { list: [], changedAt: [9e15] } };
+		const seed = { type: 'seed', seed: [7, 9e15] };
+		const manifest = { type: 'manifest', manifest: { changedAt: NOW, removed: { items: { a: 9e15, b: 3 }, folders: { f: Infinity } } } };
+		for (const m of [refs, chats, seed, manifest]) boundStamps(m);
+		expect(refs.refs.changedAt).toBe(NOW);
+		expect(chats.refs.changedAt).toBe(NOW);
+		expect(seed.seed).toEqual([7, NOW]);
+		expect(manifest.manifest.removed).toEqual({ items: { a: NOW, b: 3 }, folders: { f: NOW } });
+	});
 });

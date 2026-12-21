@@ -449,6 +449,12 @@ describe('a way back ends with what gave it', () => {
 		again.forget('b0b0b');
 		again.issue('b0b0b', { send: (m) => sent.push(m) });
 		expect(again.hostRecord(['b0b0b']).b0b0b.inv).toBeUndefined();
+		again.restoreReturning(rec.guests, rec.at);
+		again.takeReturning('b0b0b');
+		again.putBack('b0b0b', false);
+		again.reset();
+		again.issue('b0b0b', { send: (m) => sent.push(m) });
+		expect(again.hostRecord(['b0b0b']).b0b0b.inv).toBeUndefined();
 	});
 
 	it('a guest whose link ended without a goodbye keeps its way back for the window only', () => {

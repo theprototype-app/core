@@ -172,3 +172,19 @@ describe('emptyHostRefusal', () => {
 		expect(emptyHostRefusal(0, 'many')).toBeNull();
 	});
 });
+
+describe('an envelope from a peer', () => {
+	beforeEach(() => clearEditStamps());
+	it('stamps nothing by itself: each item is stamped when it has passed the gates on its own', () => {
+		const holds = () => true;
+		noteEditMessage({ type: 'batch', items: [{ type: 'delete', uuid: 'held' }, move('m')] }, 100, { from: 'p1', holds });
+		expect(goneAt('held')).toBeUndefined();
+		expect(editedAt('m')).toBeUndefined();
+		noteEditMessage(move('m'), 100, { from: 'p1', holds });
+		noteEditMessage({ type: 'batch', items: [{ type: 'clearscene' }] }, 200, { from: 'p1', holds });
+		expect(editedAt('m')).toBe(100);
+		// our own envelope on the way out still stamps its items
+		noteEditMessage({ type: 'batch', items: [move('own')] }, 300);
+		expect(editedAt('own')).toBe(300);
+	});
+});

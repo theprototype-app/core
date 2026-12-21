@@ -55,8 +55,9 @@ const store = {
 };
 
 const PEER_ID = /^[a-z0-9-]{3,64}$/i;
-/** the shape of a secret rejoinLinks mints (32 bytes, base64) */
+/** an invite's id (inviteCore: short, url-safe) */
 const INVITE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+/** the shape of a secret rejoinLinks mints (32 bytes, base64) */
 const SECRET = /^[A-Za-z0-9+/]{43}=$/;
 /** how many guests a host record may hold (the mesh cap is far below this) */
 const MAX_GUESTS = 64;

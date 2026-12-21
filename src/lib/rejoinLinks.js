@@ -233,6 +233,7 @@ export function createRelinks(deps) {
 		},
 		/** Leaving the session: nothing survives (no callbacks run). */
 		reset() {
+			cameBy.clear();
 			issued.clear();
 			parked.clear();
 			taken.clear();

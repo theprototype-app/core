@@ -20,7 +20,8 @@ const LATEST_WINS_MAPS = Object.freeze({ huds: 'huds', shadergraphs: 'graphs', s
 function readStamp(holder, key, now) {
 	if (!holder || typeof holder !== 'object') return;
 	const v = holder[key];
-	const n = typeof v === 'number' ? v : typeof v === 'string' ? Number(v) : NaN;
+	// read as the records read it (`Number(v)`): a text or a list of one number counts as that number
+	const n = typeof v === 'number' ? v : Number(v);
 	if (n > now + STAMP_AHEAD_MS) holder[key] = now;
 }
 
@@ -47,6 +48,11 @@ function readStampTree(doc, now) {
 		if (!Array.isArray(node)) {
 			readStamp(node, 'at', now);
 			readStamp(node, 'changedAt', now);
+			// what was removed is kept as a stamp per key
+			if (node.removed && typeof node.removed === 'object') {
+				readStampMap(node.removed.items, now);
+				readStampMap(node.removed.folders, now);
+			}
 		}
 		if (depth >= 8) continue;
 		for (const child of Object.values(node)) if (child && typeof child === 'object') todo.push([child, depth + 1]);
@@ -70,7 +76,12 @@ const INNER_STAMPS = {
 	game: (d, now) => readStampMap(d.varsAt, now),
 	tpchat: (d, now) => readStamp(d.doc, 'changedAt', now),
 	tpchatdel: (d, now) => readStamp(d, 'changedAt', now),
-	tpchats: (d, now) => readStampRows(Array.isArray(d.chats) ? d.chats : null, 'changedAt', now),
+	tpchats: (d, now) => {
+		readStampRows(Array.isArray(d.chats) ? d.chats : null, 'changedAt', now);
+		readStamp(d.refs, 'changedAt', now);
+	},
+	tprefs: (d, now) => readStamp(d.refs, 'changedAt', now),
+	seed: (d, now) => readStamp(d.seed, '1', now),
 	seq: (d, now) => readSequenceStamps(d.doc, now),
 	seqs: (d, now) => {
 		if (d.seqs && typeof d.seqs === 'object') for (const doc of Object.values(d.seqs)) readSequenceStamps(doc, now);

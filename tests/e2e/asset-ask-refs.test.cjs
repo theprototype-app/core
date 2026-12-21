@@ -189,6 +189,23 @@ h.run(async () => {
 	h.check(!(await H.page.evaluate((x) => window.__tp.test.v1.explorer.itemByHash(x)?.share, f.picture)), '...and the file got no share mark');
 
 	// ---- 4c. Save on host: the scene file leaves out what the host did not let leave ----------------------
+	// a scene file carries what the scene asset list names (a sample, a texture): name the three files there,
+	// as a sound device or a material would, so the writer has to choose
+	await H.page.evaluate((x) => {
+		const s = window.__tp.test.v1;
+		s.sceneAssets.registerSceneAssetSource(() => [
+			{ hash: x.before, name: 'before.txt', kind: 'audio' },
+			{ hash: x.secret, name: 'secret.txt', kind: 'audio' },
+			{ hash: x.picture, name: 'picture.png', kind: 'image' }
+		]);
+		s.sceneAssets.refreshSceneAssets();
+	}, f);
+	await h.eventually(
+		() => H.page.evaluate((x) => window.__tp.test.v1.sceneAssets.sceneAssetList().filter((a) => [x.before, x.secret, x.picture].includes(a.hash)).length, f),
+		(n) => n === 3,
+		'premise: the scene asset list names the three files',
+		10000
+	);
 	const kept = await savedFiles(G, H, 'strict');
 	h.check(Array.isArray(kept), `premise: H's saved scene file was read (${JSON.stringify(kept)})`);
 	h.check(!!kept && kept.some((x) => x.includes(f.before)), "the saved scene file carries the host's own file");

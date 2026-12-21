@@ -12,7 +12,7 @@ export const confirmDialog = writable(null);
  * close). A second dialog replaces the first, resolving it false — the previous
  * promise must never dangle. (Read-then-set, never write the store from its own
  * subscriber.)
- * @param {{title?: string, message: string, confirmLabel?: string, cancelLabel?: string}} opts
+ * @param {{title?: string, message: string, confirmLabel?: string, cancelLabel?: string, focusCancel?: boolean}} opts
  * @returns {Promise<boolean>}
  */
 export function showConfirm(opts) {
@@ -24,6 +24,7 @@ export function showConfirm(opts) {
 				message: opts.message || '',
 				confirmLabel: opts.confirmLabel || 'OK',
 				cancelLabel: opts.cancelLabel || 'Cancel',
+				...(opts.focusCancel ? { focusCancel: true } : {}),
 				resolve
 			};
 		});

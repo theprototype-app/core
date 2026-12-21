@@ -98,7 +98,7 @@
 	import { flowNodes as flowNodesStore, flowEdges as flowEdgesStore, customNodeDefs, nodeDesignerOpen, flowGraphs, activeGraphId, SCENE_GRAPH, setActiveGraph, updateGraph } from '../../stores/flowStore';
 	import { createObjectGraph, requestDeleteObjectGraph, recordFlowNodesEntry } from '$lib/flowGraphs';
 	import { nodeLibraryRev } from '$lib/nodes/library/libraryState.js';
-	import { shippedLibrary, libraryUpdatesNow, importLibraryNode, shareLibrary, updateLibrary, myNodesLibrary, saveToMyNodes } from '$lib/nodes/library/libraryEdit.js'; // LIB-03, LIB-04
+	import { shippedLibrary, libraryUpdatesNow, importLibraryNode, shareLibrary, updateLibrary, myNodesLibrary, saveToMyNodes, planMyNodeRemove, removeFromMyNodes } from '$lib/nodes/library/libraryEdit.js'; // LIB-03, LIB-04, LIB-07
 	import { myNodesProvider } from '$lib/cloudHooks'; // LIB-04: set by the cloud plugin while someone is signed in
 	import { deselectObject, applySelectionSet } from '$lib/objectActions';
 	import { flowMouseBindings } from '$lib/flowPrefs';
@@ -907,6 +907,51 @@
 		const r = await saveToMyNodes(String(n.data?.code ?? ''));
 		if (!r.ok) return showToast(r.error);
 		showToast(r.same ? `${r.name} is already in My nodes (${r.version})` : `Saved ${r.name} ${r.version} to My nodes`);
+		void readMine();
+	}
+	// LIB-07: the person's own Remove / Delete old versions, from the palette's right-click; one confirm each (the AI's
+	// way is a card in flowTools, never this menu). A scene that uses the node keeps its own copy.
+	async function openMineMenu(lib: string, x: number, y: number) {
+		const plan = await planMyNodeRemove(lib);
+		if (!plan.ok) return showToast(plan.error);
+		const olds = plan.versions.length - 1;
+		menu = {
+			x,
+			y,
+			items: [
+				{ label: 'Remove from My nodes', icon: 'trash-2', tooltip: 'Take this node out of your account. Scenes that use it keep their own copy.', action: () => void removeMine(lib, false) },
+				...(olds > 0
+					? [{ label: `Delete old versions (${olds})`, icon: 'history', tooltip: `Keep only the newest version, ${plan.newest}`, action: () => void removeMine(lib, true) }]
+					: [])
+			]
+		};
+	}
+	async function removeMine(lib: string, old: boolean) {
+		const plan = await planMyNodeRemove(lib, { old });
+		if (!plan.ok) return showToast(plan.error);
+		const { showConfirm } = await import('$lib/confirmDialog.js');
+		const n = plan.count;
+		const yes = await showConfirm(
+			old
+				? {
+						title: 'Delete old versions?',
+						message: `${n} older version${n === 1 ? '' : 's'} of "${plan.name}" will leave your account; ${plan.newest} stays. Scenes that use an older version keep their own copy and still run.`,
+						confirmLabel: 'Delete',
+						cancelLabel: 'Cancel',
+						focusCancel: true
+					}
+				: {
+						title: 'Remove from My nodes?',
+						message: `"${plan.name}" (${n === 1 ? 'its one saved version' : `all ${n} saved versions`}) will leave your account. Scenes that use it keep their own copy and still run.`,
+						confirmLabel: 'Remove',
+						cancelLabel: 'Cancel',
+						focusCancel: true
+					}
+		);
+		if (!yes) return;
+		const r = await removeFromMyNodes(lib, { old, expect: plan });
+		if (!r.ok) showToast(r.error);
+		else showToast(old ? `Deleted ${r.removed} old version${r.removed === 1 ? '' : 's'} of ${r.name}; ${r.kept} stays` : `Removed ${r.name} from My nodes`);
 		void readMine();
 	}
 	async function addLibraryNode(id: string, position: { x: number; y: number }) {
@@ -2245,7 +2290,7 @@
 				paneHeight={paletteColH}
 			/>
 			<div class="min-h-0 flex-1 overflow-y-auto" use:minimalScroll>
-				<Sidebar onPick={addNodeAtCenter} onPlaceAt={addNodeAtScreen} library={libraryItems} mine={mineItems} updates={libraryUpdateRows} onUpdate={runLibraryUpdate} />
+				<Sidebar onPick={addNodeAtCenter} onPlaceAt={addNodeAtScreen} library={libraryItems} mine={mineItems} updates={libraryUpdateRows} onUpdate={runLibraryUpdate} onMineMenu={(lib, x, y) => void openMineMenu(lib, x, y)} />
 			</div>
 		</div>
 	{/if}

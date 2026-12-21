@@ -256,6 +256,11 @@ export function mineCatalog() {
 	return [...newest.values()].sort((a, b) => a.name.localeCompare(b.name) || a.lib.localeCompare(b.lib));
 }
 
+/** Every saved version of one of My nodes, oldest first ([] when the account holds none) @param {string} lib @returns {string[]} */
+export function mineVersions(lib) {
+	return mineRows.filter((i) => i.lib === lib).map((i) => i.version).sort(compareVersions);
+}
+
 /** `Rolling Door` -> `door`-like id part: lower case letters, digits and dashes, starting with a letter @param {string} name */
 export function mineSlug(name) {
 	const s = String(name ?? '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');

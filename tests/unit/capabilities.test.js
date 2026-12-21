@@ -3,7 +3,7 @@
 // someone gives it a verdict for foreign code.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { CAPABILITIES, CAPS, capabilityRow, verdictFor, capOf, foreignMay } from '../../src/lib/sandbox/capabilities.js';
+import { CAPABILITIES, CAPS, capabilityRow, verdictFor, capOf, foreignMay, OFFICIAL_ENGINE_KEY } from '../../src/lib/sandbox/capabilities.js';
 
 const src = (/** @type {string} */ p) => readFileSync(new URL('../../' + p, import.meta.url), 'utf8');
 
@@ -67,7 +67,7 @@ describe('every op and piece has a row', () => {
 		expect(capabilityRow(key), 'no row for ' + key + ' in src/lib/sandbox/capabilities.js').not.toBeNull();
 	});
 	it('has no row for a name that no longer exists', () => {
-		const known = new Set([...expected, 'kit.storage', 'hud.render']);
+		const known = new Set([...expected, 'kit.storage', 'hud.render', OFFICIAL_ENGINE_KEY]);
 		const stale = Object.keys(CAPABILITIES).filter((k) => !k.startsWith('none.') && !known.has(k));
 		expect(stale).toEqual([]);
 	});

@@ -16,6 +16,7 @@ import {
 } from './moduleSDK';
 import { createModuleScope, modulePrologue, attachModuleScope, releasePrologue } from './sdk/moduleScope.js';
 import { isCoreModuleId, officialEntry, officialInstallUrl, officialStatus, isOfficialSource, safeModulePath, mismatchText, unlistedText } from './moduleIntegrity.js';
+import { setEngineOfficialCheck } from './behaviours/engines.js'; // 116: official engine pieces
 
 /** an official module's download is bounded before anything is checked or kept */
 const OFFICIAL_MAX_FILES = 256;
@@ -34,6 +35,9 @@ const OFFICIAL_MAX_BYTES = 128 * 1024 * 1024;
  * @type {import('svelte/store').Writable<string[]>} */
 export const officialModuleIds = writable([]);
 
+// 116: an official module's engine piece (a game's ball, putter, board) is reachable from scene code that came from
+// elsewhere only while the module's RUNNING copy passed the check (sandbox/behaviours.js pieceKey)
+setEngineOfficialCheck((id) => get(officialModuleIds).includes(id));
 // the list follows what RUNS: a module that was switched off or unloaded is not in it
 loadedModulesChanged.subscribe(() => officialModuleIds.update((ids) => (ids.every(isModuleLoaded) ? ids : ids.filter(isModuleLoaded))));
 
@@ -198,6 +202,10 @@ async function importModuleObject(files, entry, id) {
 		const mod = imported.default;
 		if (!mod?.id || typeof mod.register !== 'function')
 			throw new Error('entry must default-export { id, name, version, register }');
+		// 116: the id is read ONCE and pinned as plain data: a getter could answer the record's id to the callers'
+		// check and another (a built-in module's) when the module registers and lends engine pieces under it
+		const firstId = mod.id;
+		Object.defineProperty(mod, 'id', { value: firstId, writable: false, configurable: false, enumerable: true });
 		if (scope) attachModuleScope(mod, scope);
 		return mod;
 	} catch (error) {

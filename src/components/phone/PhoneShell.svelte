@@ -1279,6 +1279,12 @@
 	.ps-dockgrip[data-bare] {
 		height: 12px; /* the panel's 12 px top padding (phone.css .ps-no-grab) */
 	}
+	/* the grip fills this band and no more: SheetGrip's 44 px touch bar would hang 20 px over the docked
+	   panel's top row (its toolbar, the object's name); the band is the dock's full width, 24 px tall */
+	#ps-dock-grip :global(.sg),
+	#ps-dock-grip :global(.sg-handle) {
+		height: 100%;
+	}
 	.ps-scrim {
 		position: fixed;
 		inset: 0 0 calc(76px + env(safe-area-inset-bottom, 0px)) 0; /* #32: the bar stays live */

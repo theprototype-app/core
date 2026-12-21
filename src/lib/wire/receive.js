@@ -24,7 +24,9 @@ import { peerPlayModes } from '$lib/gamePresence';
 import { canApplyByRoom, ROOM_SCOPED } from '$lib/peerScenes';
 import { gateLockedEdit } from '$lib/lockControl';
 import { noteHeard } from '$lib/lockHeld';
-import { addressedUuids, gatedUuids } from '$lib/lockTrust';
+import { addressedUuids, gatedUuids, namedUuids } from '$lib/lockTrust';
+import { viewerHeldWorld, VIEWER_WORLD_TEXT } from '$lib/viewerHeldWorld';
+import { showToast } from '../../stores/appStore';
 import { simulating, remoteSimulating } from '$lib/physics';
 import { gateHolds, applyAskKnown } from '$lib/sessions';
 import { objectsGroup } from '../../stores/sceneStore';
@@ -71,6 +73,10 @@ export function createReceiver(self, conn) {
 		// everything (byte-identical OSS behavior); a cloud plugin's provider
 		// drops disallowed message types from a peer (e.g. a viewer's mutations).
 		if (data && !canApply(conn.peer, data.type)) {
+			// a hosting page back without the scene, and a view-only peer's copy of it dropped here: say so once
+			// (cheap checks first: a view-only peer can send many refused messages)
+			if (!get(sessionHost) && heldObjects() === 0 && viewerHeldWorld({ peerId: conn.peer, hosting: true, held: 0, makes: madeIn(data), now: Date.now() }))
+				showToast(VIEWER_WORLD_TEXT);
 			// play-viewer-plays: while WE are in Play, a play guest's refused pickup / zone message gets ONE
 			// second look against our own world (playGuestGate.js). What comes back is a REBUILT message
 			// (allow-listed fields only) and every gate below still runs on it; nothing = dropped, as before.
@@ -252,3 +258,9 @@ export function createReceiver(self, conn) {
 	};
 	return receive;
 }
+
+/** objects this page holds in the shared scene (not its local-only helpers) */
+const heldObjects = () => (get(objectsGroup)?.children ?? []).filter((/** @type {any} */ o) => !o.userData?.__localOnly).length;
+/** @param {any} data @returns {number} how many objects a message makes (a batch: its items) */
+const madeIn = (data) =>
+	data?.type === 'batch' && Array.isArray(data.items) ? data.items.reduce((/** @type {number} */ n, /** @type {any} */ i) => n + namedUuids(i).length, 0) : namedUuids(data).length;

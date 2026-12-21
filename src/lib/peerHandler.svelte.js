@@ -9,7 +9,13 @@ import { meshRevHooks, clearMeshRevs } from '$lib/meshGeoApply';
 import { sceneLoad } from '$lib/sceneLoader';
 import { simulating, remoteSimulating } from '$lib/physics';
 import { sessionNow } from '$lib/sessionClock';
-import { noteEditMessage, clearEditStamps, markHealRemoval, goneAt } from '$lib/editStamps'; // reconnect keeps the newest copy
+import { noteEditMessage, clearEditStamps as clearStampsOnly, markHealRemoval, goneAt } from '$lib/editStamps'; // reconnect keeps the newest copy
+import { clearViewerWorldWarnings } from '$lib/viewerHeldWorld';
+/** another scene or session: what was known, and warned about, is about the old one */
+const clearEditStamps = () => {
+	clearStampsOnly();
+	clearViewerWorldWarnings();
+};
 // UV3 texture paint: live stroke segments load uvEditor on the first message (boot-diet-191; it registers
 // no history kind at module eval, so loading it late changes nothing else).
 import { initVoiceChat, attachVoiceToPeer, releaseMic } from '$lib/voiceChat';

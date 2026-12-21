@@ -884,6 +884,7 @@
 		"connector-perf-107b": 140,
 		"connector-physics": 100,
 		"connector-play-107b": 140,
+		"connector-library": 90,
 		"connector-play-check": 75,
 		"connector-prefs-110": 72,
 		"connector-prop-paths": 144,

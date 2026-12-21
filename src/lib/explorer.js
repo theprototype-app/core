@@ -445,7 +445,8 @@ export async function loadExplorer() {
 				explorerFolders.set(back.folders);
 				explorerItems.set(back.items);
 				hiddenItems.set(back.hidden);
-				if (await persistIndex()) await idbDelete(DETACHED_KEY);
+				// already on the write queue: write now (persistIndex would wait for this very load)
+				if (await writeIndexNow()) await idbDelete(DETACHED_KEY);
 			}
 		} catch (error) {
 			// dataloss-index: NOT loaded. The flag goes back down so the next call retries,

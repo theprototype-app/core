@@ -12,8 +12,8 @@
 // the install path, whose own card the person answers every time.
 import { get } from 'svelte/store';
 import { libraryProvider, getKitProposer } from '../cloudHooks.js';
-import { connectorState } from '../connector/connectorStore.js';
-import { libraryQuestion, libraryGrantRows, setLibraryRevoker } from '../../stores/appStore';
+import { connectorState, libraryQuestion, libraryGrantRows, setLibraryRevoker } from '../connector/connectorStore.js';
+import { kitInstallWanted } from '../../stores/appStore';
 import {
 	LIBRARY_WORDS, COMMUNITY_NOTE, KIT_KINDS, SEARCH_ROWS, QUESTION_TTL_MS, ARM_MS,
 	isItemId, isVersion, line, block, searchRow, listingText, pageOf, bytesOf, createReadBudget, createLibraryConsent
@@ -28,6 +28,20 @@ const WAIT_S = 45;
 const SELF_APP = 'The assistant';
 /** a proposal whose card nobody answers is dropped after this long */
 const PROPOSAL_MAX_MS = 10 * 60 * 1000;
+/** how long a proposal waits for the install card's chunk to load and register itself */
+const INSTALL_LOAD_MS = 8000;
+
+/** the install path's entry; its chunk (Menu's modals) is asked for first and registers itself when it loads */
+async function installEntry() {
+	let run = getKitProposer();
+	if (run) return run;
+	kitInstallWanted.set(true);
+	for (let t = 0; t < INSTALL_LOAD_MS && !run; t += 100) {
+		await new Promise((r) => setTimeout(r, 100));
+		run = getKitProposer();
+	}
+	return run;
+}
 const NO_LIBRARY = 'the community library is not available here (it comes with an account on the hosted app)';
 const NOT_HERE = 'the community library is asked on the person\'s own screen: only the assistant in their tab or an app they connected there can use source "community"';
 const DENIED = 'The person chose "' + LIBRARY_WORDS.notNow + '" for the community library (or left the question unanswered twice). Do not ask again in this session; build with what is in the scene and the other sources.';
@@ -169,7 +183,7 @@ async function search(p, who, args, onlyKind) {
 		source: 'community',
 		results: rows,
 		page,
-		pages: Math.max(1, Math.min(500, Math.floor(Number(res?.pages) || 1))),
+		more: res?.more === true || (Number(res?.pages) > page),
 		next: 'read one: {source: "community", item, read: "listing" or "readme"}. Suggest one to the person: action place {asset: "community:<item>@<version>"}; their own card decides. Code is not readable here.'
 	});
 }
@@ -214,7 +228,7 @@ async function propose(p, who, args) {
 	const version = m ? m[2] : args.version;
 	if (!isItemId(item) || !isVersion(version)) return { error: 'asset: "community:<item>@<version>", both from a community search (e.g. community:abc123@1.2.0)' };
 	if (consent.declinedItem(item)) return { declined: true, error: 'The person chose "Not now" for this kit: it cannot be suggested again in this session.' };
-	const run = getKitProposer();
+	const run = await installEntry();
 	if (!run) return { error: 'adding kits is not available in this build' };
 	const key = who.owner + '\n' + item + '\n' + version;
 	if (proposal && proposal.key !== key) return { busy: true, error: 'another card is on the person\'s screen: one at a time. Ask again after they answer it.' };

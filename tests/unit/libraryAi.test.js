@@ -8,7 +8,8 @@ import {
 	line, block, searchRow, listingText, pageOf, bytesOf, createReadBudget, createLibraryConsent, isItemId, isVersion
 } from '../../src/lib/community/libraryAiCore.js';
 import { communityTool, libraryAiResetForTest } from '../../src/lib/community/libraryAi.js';
-import { libraryQuestion, libraryGrantRows, revokeLibraryGrant } from '../../src/stores/appStore';
+import { kitInstallWanted } from '../../src/stores/appStore';
+import { libraryQuestion, libraryGrantRows, revokeLibraryGrant } from '../../src/lib/connector/connectorStore.js';
 import { setLibraryProvider, setKitProposer } from '../../src/lib/cloudHooks.js';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -138,7 +139,7 @@ async function press(yes, event = trusted) {
 const provider = () => {
 	const calls = [];
 	setLibraryProvider({
-		search: async (o) => (calls.push(['search', o]), { items: [CARD, { ...CARD, id: 'bad id' }], page: 1, pages: 3 }),
+		search: async (o) => (calls.push(['search', o]), { items: [CARD, { ...CARD, id: 'bad id' }], more: true }),
 		get: async (id) => (calls.push(['get', id]), id === 'abc123' ? CARD : null),
 		versions: async (id) => (calls.push(['versions', id]), id === 'abc123' ? [VERSION] : []),
 		fetchBundle: async () => {
@@ -185,7 +186,7 @@ describe('communityTool', () => {
 		expect(calls[0]).toEqual(['search', { q: 'door', kind: 'system', sort: 'recent', page: 1 }]);
 		expect(r.results).toEqual([searchRow(CARD, VERSION)]);
 		expect(r.note).toBe(COMMUNITY_NOTE);
-		expect(r.pages).toBe(3);
+		expect(r.more).toBe(true);
 		expect(JSON.stringify(r)).not.toMatch(/export default|cdn\.example|secret|# Door/i);
 		expect(get(libraryGrantRows)).toEqual([{ key: 'claude', app: 'Claude', label: 'Search the community library (this session)', desc: expect.stringContaining('Claude') }]);
 		// the next call does not ask
@@ -288,7 +289,7 @@ describe('communityTool', () => {
 	});
 
 	it('at most 32 KB of kit text a minute per caller', async () => {
-		setLibraryProvider({ search: async () => ({ items: [] }), get: async () => CARD, versions: async () => [{ ...VERSION, readme: 'x'.repeat(20000) }] });
+		setLibraryProvider({ search: async () => ({ items: [] }), get: async () => CARD, versions: async () => [{ ...VERSION, readme: 'x'.repeat(20000) }], fetchBundle: async () => new Uint8Array() });
 		await granted();
 		let ok = 0;
 		let refused = null;
@@ -307,7 +308,11 @@ describe('communityTool', () => {
 	it('place is a proposal: ids only reach the install path, and its answer is the person\'s', async () => {
 		provider();
 		await granted();
-		expect((await communityTool('place_asset', { asset: 'community:abc123@1.2.0' }, CLAUDE)).error).toMatch(/not available in this build/);
+		// no install path: the card's chunk is asked for, and a proposal is refused once it has not come
+		const none = communityTool('place_asset', { asset: 'community:abc123@1.2.0' }, CLAUDE);
+		await vi.advanceTimersByTimeAsync(8_100);
+		expect((await none).error).toMatch(/not available in this build/);
+		expect(get(kitInstallWanted)).toBe(true);
 		const seen = [];
 		let answer = 'added';
 		setKitProposer(async (p) => (seen.push(p), answer));
@@ -366,7 +371,7 @@ describe('communityTool', () => {
 	});
 
 	it('one proposal at a time on this page, and one nobody answers is dropped', async () => {
-		setLibraryProvider({ search: async () => ({ items: [] }), get: async () => CARD, versions: async () => [VERSION] });
+		setLibraryProvider({ search: async () => ({ items: [] }), get: async () => CARD, versions: async () => [VERSION], fetchBundle: async () => new Uint8Array() });
 		await granted();
 		let n = 0;
 		setKitProposer(() => (n++, new Promise(() => {})));

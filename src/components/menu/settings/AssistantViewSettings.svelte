@@ -13,7 +13,7 @@
 	import Toggle from '../../ui/Toggle.svelte';
 	import Button from '../../ui/Button.svelte';
 	// plan 116: the apps that may search the community library on this page (no Always exists)
-	import { libraryGrantRows, revokeLibraryGrant } from '../../../stores/appStore';
+	import { libraryGrantRows, revokeLibraryGrant } from '../../../lib/connector/connectorStore.js';
 	// the grants module loads when this page is shown, not with the editor (this component is in a boot chunk)
 	/** @type {typeof import('$lib/ai/showGrants.js') | null} */
 	let G = $state(null);

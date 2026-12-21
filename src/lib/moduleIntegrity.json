@@ -1,7 +1,7 @@
 {
-	"generated": "2026-12-20",
-	"source": "modules@41ca821 (origin/main)",
-	"commit": "41ca8218a3f409e2b38f824e65ab999634f65beb",
+	"generated": "2026-12-21",
+	"source": "modules@cd8061f (format-2)",
+	"commit": "cd8061f0c66909d728129d936b433841640388f9",
 	"modules": {
 		"avatar": {
 			"name": "Avatar Controller",
@@ -119,9 +119,9 @@
 		},
 		"parametric-modelling": {
 			"name": "Parametric modelling",
-			"version": "1.2.0",
+			"version": "1.3.0",
 			"path": "modules/parametric-modelling",
-			"sha256": "af2b8215b5b600b65c902271e90c25ec3f21ffc2b1bec2335e6ab310c7c2ecb1"
+			"sha256": "414149bf320411c14bf694f51fcd451e7f249b4d5309aac7becf3726cd01a94b"
 		},
 		"piano": {
 			"name": "Piano",

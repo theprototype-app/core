@@ -22,6 +22,8 @@ import { localThumb } from './loadGuardCore.js';
 // item so the in-memory store only carries metadata + small thumbnails.
 
 const INDEX_KEY = 'explorer:index';
+/** the library an Open project took off the stores, kept until the open commits or rolls back (detachLibrary) */
+const DETACHED_KEY = 'explorer:index-detached';
 const BLOB_KEY = 'explorer:blob:';
 export const MAX_ITEM_BYTES = 25 * 1024 * 1024;
 /** 77 K1: a video clip may be bigger (a phone take, an agent render) — it travels chunked like
@@ -304,7 +306,15 @@ export async function loadExplorer() {
 	loaded = true;
 	loading = (async () => {
 		try {
-			const index = (await idbGet(INDEX_KEY)) ?? { folders: [], items: [] };
+			let index = (await idbGet(INDEX_KEY)) ?? { folders: [], items: [] };
+			// an Open project that never finished (the tab closed mid-restore): the old library comes back beside
+			// whatever the open had already written, so neither is lost
+			const held = await idbGet(DETACHED_KEY);
+			if (held && typeof held === 'object') {
+				index = mergeIndex(held, index);
+				await idbPut(INDEX_KEY, index);
+				await idbDelete(DETACHED_KEY);
+			}
 			explorerFolders.set(index.folders ?? []);
 			explorerItems.set(index.items ?? []);
 			// 21-G7: absent in a pre-G7 index, which is exactly right — nothing was hidden
@@ -315,6 +325,17 @@ export async function loadExplorer() {
 		}
 	})();
 	return loading;
+}
+
+/** two library indexes as one, the first one's rows first; a row id in both is kept once
+ * @param {any} a @param {any} b */
+function mergeIndex(a, b) {
+	const join = (/** @type {any} */ x, /** @type {any} */ y) => {
+		const list = [...(Array.isArray(x) ? x : []), ...(Array.isArray(y) ? y : [])];
+		const seen = new Set();
+		return list.filter((row) => row && !seen.has(String(row.id)) && seen.add(String(row.id)));
+	};
+	return { folders: join(a.folders, b.folders), items: join(a.items, b.items), hidden: join(a.hidden, b.hidden) };
 }
 
 async function persistIndex() {
@@ -479,6 +500,61 @@ export async function clearLibrary() {
 	activeFolder.set(null);
 	for (const item of doomed) await idbDelete(BLOB_KEY + item.id);
 	await persistIndex();
+}
+
+/** ids of the library an Open project has taken off the stores; null when none is detached.
+ * A record minted FOR one of these ids meanwhile (a peer's bytes landing) would overwrite that record's bytes.
+ * @type {Set<string> | null} */
+let detachedIds = null;
+
+/**
+ * Open project, failure-safe: take the whole library OFF the stores without deleting any
+ * bytes, so a restore that throws can put it back. `commit` deletes the old bytes once the
+ * new project is in; `rollback` drops whatever the failed restore added and returns the
+ * old library exactly as it was. Same scope as `clearLibrary` (prefabs and packs untouched).
+ * @returns {Promise<{commit: () => Promise<void>, rollback: () => Promise<void>}>}
+ */
+export async function detachLibrary() {
+	if (detachedIds) throw new Error('an Open project is already running');
+	const saved = {
+		items: get(explorerItems),
+		hidden: get(hiddenItems),
+		folders: get(explorerFolders),
+		active: get(activeFolder)
+	};
+	const oldIds = new Set([...saved.items, ...saved.hidden].map((r) => String(r.id)));
+	// kept on disk until commit or rollback: a tab that closes mid-restore gets it back at the next load
+	await idbPut(DETACHED_KEY, { folders: saved.folders, items: saved.items, hidden: saved.hidden });
+	detachedIds = oldIds;
+	explorerItems.set([]);
+	hiddenItems.set([]);
+	explorerFolders.set([]);
+	activeFolder.set(null);
+	await persistIndex();
+	let done = false;
+	return {
+		async commit() {
+			if (done) return;
+			done = true;
+			detachedIds = null;
+			const kept = new Set([...get(explorerItems), ...get(hiddenItems)].map((r) => String(r.id)));
+			for (const id of oldIds) if (!kept.has(id)) await idbDelete(BLOB_KEY + id);
+			await idbDelete(DETACHED_KEY);
+		},
+		async rollback() {
+			if (done) return;
+			done = true;
+			const added = [...get(explorerItems), ...get(hiddenItems)].filter((r) => !oldIds.has(String(r.id)));
+			explorerItems.set(saved.items);
+			hiddenItems.set(saved.hidden);
+			explorerFolders.set(saved.folders);
+			activeFolder.set(saved.active);
+			await persistIndex();
+			detachedIds = null;
+			for (const item of added) await idbDelete(BLOB_KEY + item.id);
+			await idbDelete(DETACHED_KEY);
+		}
+	};
 }
 
 /**
@@ -971,6 +1047,8 @@ async function mintOnce(id, fn) {
  * @param {{imported?: boolean, allowDuplicate?: boolean, id?: string, share?: string, owner?: any, sharedBy?: any, thumbnail?: string | null, kind?: string, type?: string, asBytes?: boolean}} opts
  * @param {string} wantId */
 async function addItemFromBytesNow(buffer, name, folderId, opts, wantId) {
+	// an Open project holds this id's bytes until it commits or rolls back: the write waits for a later sweep
+	if (wantId && detachedIds?.has(wantId)) return null;
 	if (wantId) {
 		const held = itemById(wantId);
 		if (held) return held;

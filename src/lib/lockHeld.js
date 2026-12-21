@@ -210,6 +210,15 @@ export function noteLinkHealed(peerId, now = sessionNow()) {
 	trim(healFloor);
 }
 
+/**
+ * The link to `peerId` came back a moment ago: when this page last heard it before the drop, else null.
+ * @param {string} peerId @param {number} [now] session clock @returns {number | null}
+ */
+export function heardBeforeHeal(peerId, now = sessionNow()) {
+	const s = healFloor.get(peerId);
+	return s && now <= s.until && typeof s.heard === 'number' ? s.heard : null;
+}
+
 /** The peer is gone for good @param {string} peerId */
 export function forgetLink(peerId) {
 	heardAt.delete(peerId);

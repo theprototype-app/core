@@ -20,7 +20,8 @@ export {
 	noteHandshakeDeferred,
 	deferUntilShareChoice,
 	connectDecisionApplies,
-	applyAskKnown
+	applyAskKnown,
+	pushOwnNewer
 } from './sessionHandshake.js';
 export {
 	applySession,

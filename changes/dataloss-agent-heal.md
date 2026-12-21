@@ -1,0 +1,1 @@
+- **An AI edit made while its link to the host was away is no longer undone when the link comes back**: the AI's page now tells its host what it changed meanwhile, and gives back only those objects (in the same scene, judged by the host as any edit), so the host's older copy no longer replaces them.

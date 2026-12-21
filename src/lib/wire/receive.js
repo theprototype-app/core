@@ -21,14 +21,15 @@ import { tapPose } from '$lib/fastChannel';
 import { noteWireError } from '$lib/wireErrors';
 import { noteWire } from '$lib/sceneBudget';
 import { peerPlayModes } from '$lib/gamePresence';
-import { canApplyByRoom, ROOM_SCOPED } from '$lib/peerScenes';
+import { canApplyByRoom, ROOM_SCOPED, sameRoomOrUnknown } from '$lib/peerScenes';
 import { gateLockedEdit } from '$lib/lockControl';
 import { noteHeard } from '$lib/lockHeld';
 import { addressedUuids, gatedUuids, namedUuids } from '$lib/lockTrust';
 import { viewerHeldWorld, VIEWER_WORLD_TEXT } from '$lib/viewerHeldWorld';
 import { showToast } from '../../stores/appStore';
 import { simulating, remoteSimulating } from '$lib/physics';
-import { gateHolds, applyAskKnown } from '$lib/sessions';
+import { gateHolds, applyAskKnown, pushOwnNewer } from '$lib/sessions';
+import { heardBeforeHeal } from '$lib/lockHeld';
 import { objectsGroup } from '../../stores/sceneStore';
 import { get } from 'svelte/store';
 import { APPLY } from './apply.js';
@@ -126,8 +127,12 @@ export function createReceiver(self, conn) {
 		// ...with one exception: its own host, back from a reload and holding nothing (answersReturnedHost)
 		if (data && !peerFacts.answersPull(data.type) && !self.answersReturnedHost(conn.peer, data)) {
 			// it sends nothing back, and still takes what its own host removed while the link was away
-			if (data.type === 'getobjects' && data.known && get(sessionHost) === conn.peer)
-				applyAskKnown(conn.peer, { known: { g: data.known.g }, remove: self.healRemover(conn, dispatch) });
+			if (data.type === 'getobjects' && get(sessionHost) === conn.peer) {
+				if (data.known) applyAskKnown(conn.peer, { known: { g: data.known.g }, remove: self.healRemover(conn, dispatch) });
+				// ...and gives back only what it changed itself while the link was away (pushOwnNewer), in the same scene
+				const since = heardBeforeHeal(conn.peer);
+				if (since !== null && sameRoomOrUnknown(conn.peer)) pushOwnNewer(conn.peer, data.known, since);
+			}
 			return;
 		}
 		// 80a K3: THE LOCK GATE. An edit of an object somebody else holds is not applied here;

@@ -18,7 +18,7 @@ import { mergeOnConnect, pendingConnectDecision, sessionHost } from './connectio
 import { waitForSceneName, modalClosed } from './peerApproval';
 import { embedRestore } from './embedHook.js';
 import { sendObjects } from './commandsHandler.svelte';
-import { healVerdict } from './editStamps';
+import { healVerdict, ownNewerRoots } from './editStamps';
 import { nameOf } from './lockControl';
 import { showChoice } from './confirmDialog';
 // 36-community (C4): the scene's permanent game id rides session.json; a load takes it from the file
@@ -134,12 +134,7 @@ function replyTo(kind, sender, opts = {}) {
 export function applyAskKnown(sender, context) {
 	if (!context?.known) return new Set();
 	const group = get(objectsGroup);
-	const roots = (group?.children ?? []).map((/** @type {any} */ o) => {
-		/** @type {string[]} */
-		const ids = [];
-		o.traverse((/** @type {any} */ c) => ids.push(c.uuid));
-		return { uuid: o.uuid, ids };
-	});
+	const roots = rootsWithIds(group);
 	const me = String(/** @type {any} */ (get(peers))?.peer?.id ?? '');
 	const { skip, remove, removedAt } = healVerdict(context.known, roots, String(sender) < me, String(sender));
 	for (const uuid of remove) {
@@ -151,6 +146,34 @@ export function applyAskKnown(sender, context) {
 		if ((group?.children ?? []).some((/** @type {any} */ o) => o.uuid === uuid)) skip.delete(uuid);
 	}
 	return skip;
+}
+
+/** @param {any} group @returns {{uuid: string, ids: string[]}[]} each top-level object with every id in its tree */
+function rootsWithIds(group) {
+	return (group?.children ?? []).map((/** @type {any} */ o) => {
+		/** @type {string[]} */
+		const ids = [];
+		o.traverse((/** @type {any} */ c) => ids.push(c.uuid));
+		return { uuid: o.uuid, ids };
+	});
+}
+
+/**
+ * AN AGENT'S EDITS MADE WHILE THE LINK TO ITS HOST WAS AWAY. An agent's page answers no full-state ask, so what it
+ * changed during a short drop never reached the host, and the host's older copies came back over it. Asked by its
+ * own host right after the link came back, it sends the host only the objects it changed itself since it last heard
+ * the host, later than the host's own change of each (ownNewerRoots), as a replacing reply: the host's gates (roles,
+ * locks) judge each as ever. Nothing else of its world is sent.
+ * @param {string} sender its host @param {any} known the host's ask's `known` (may be absent) @param {number} since
+ * @returns {number} how many objects were sent
+ */
+export function pushOwnNewer(sender, known, since) {
+	const group = get(objectsGroup);
+	const roots = rootsWithIds(group);
+	const push = new Set(ownNewerRoots(known, roots, since));
+	if (!push.size) return 0;
+	sendObjectsTo(sender, undefined, { override: true, skipUuids: new Set(roots.map((r) => r.uuid).filter((u) => !push.has(u))) });
+	return push.size;
 }
 
 /**

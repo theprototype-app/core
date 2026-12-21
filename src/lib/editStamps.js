@@ -195,6 +195,35 @@ export function healVerdict(known, roots, askerWinsTie, asker) {
 	return { skip, remove, removedAt: theirGone };
 }
 
+/**
+ * An agent's page, asked by its own host over a link that came back: the top-level objects THIS page changed itself
+ * after it last heard the host (`since`, before the drop) and later than the host's own last change of them, and
+ * that the host did not remove later. Only these go back to the host; the rest of the host's copies win as ever.
+ * @param {{e?: [string, number][], g?: [string, number][]} | null | undefined} known the host's ask (already shape-checked)
+ * @param {{uuid: string, ids: string[]}[]} roots our top-level objects, each with every id in its tree
+ * @param {number} since session time this page last heard the host before the drop
+ * @returns {string[]}
+ */
+export function ownNewerRoots(known, roots, since) {
+	const theirs = new Map(known?.e ?? []);
+	const theirGone = new Map(known?.g ?? []);
+	/** @type {string[]} */
+	const out = [];
+	for (const root of roots) {
+		/** @type {number | undefined} */ let mine;
+		for (const id of root.ids) {
+			const s = edits.get(id);
+			if (!s || s.from !== '' || s.at <= since || s.at <= (theirs.get(id) ?? -Infinity)) continue;
+			if (mine === undefined || s.at > mine) mine = s.at;
+		}
+		if (mine === undefined) continue;
+		const gone = theirGone.get(root.uuid);
+		if (gone !== undefined && gone >= mine) continue;
+		out.push(root.uuid);
+	}
+	return out;
+}
+
 /** Another scene is on screen (a load, a clear, leaving the session): what was known is about the old one. */
 export function clearEditStamps() {
 	edits.clear();

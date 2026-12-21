@@ -130,8 +130,9 @@ export function sendMyScene(self, conn) {
  */
 export function requestFullState(self, conn, opts = {}) {
 	self.sendMyScene(conn)
-	// an agent's page says nothing: it is never a source of world, so its host's copies replace its own as before
-	const known = opts.known && myKind() !== 'agent' ? knownForAsk(conn.peer, holdsObject) : undefined;
+	// an agent's page says it to its own host only, so the host's older copies do not replace what it changed meanwhile
+	// (its own answer to the host's ask gives those back: sessionHandshake.pushOwnNewer)
+	const known = opts.known && (myKind() !== 'agent' || get(sessionHost) === conn.peer) ? knownForAsk(conn.peer, holdsObject) : undefined;
 	sendToPeer(conn, {type: 'getobjects', count: localSceneCount(), ...(opts.arriving ? { arriving: true } : {}), ...(known ? { known } : {})})
 	noteSnapshotAsked(conn.peer)
 	// the `getstate` FEATURE: toward a peer whose link has it, ONE ask stands for every request below, answered

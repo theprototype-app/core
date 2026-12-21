@@ -2,9 +2,9 @@
 // on play pages; the editor offers Keep running, a play page never does. Matched by content, tag or no tag.
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import { get } from 'svelte/store';
-import { loadSandbox, foreignSlots, resumeForeign, holdForeign, removedSlots, noKeepRunning, REMOVED_TEXT } from '../../src/lib/sandbox/engine.js';
+import { loadSandbox, newGuest, foreignSlots, resumeForeign, holdForeign, removedSlots, noKeepRunning, REMOVED_TEXT } from '../../src/lib/sandbox/engine.js';
 import { runScriptValue } from '../../src/lib/scriptRuntime.js';
-import { madeHereDebug, markMadeHere, noteKitCode, isDenied, originOf } from '../../src/lib/sandbox/madeHere.js';
+import { madeHereDebug, markMadeHere, noteKitCode, isDenied, originOf, denyCodes } from '../../src/lib/sandbox/madeHere.js';
 import { hashOf } from '../../src/lib/nodes/library/libraryState.js';
 import { scanPayload, readList, checkScene, keepRunning, denyCheckDebug, lastDenyCheck } from '../../src/lib/community/denyCheck.js';
 import { denyCheckFor } from '../../src/lib/sandbox/preload.js';
@@ -128,6 +128,16 @@ describe('the trigger', () => {
 		await new Promise((r) => setTimeout(r, 50));
 		expect(isDenied(BAD)).toBe(true);
 		expect(run('t1', BAD)).toBeUndefined();
+	});
+});
+
+describe('no way around the pause', () => {
+	it('a context compiled for one text (a behaviour) stops when that text is removed, made here or not', () => {
+		const g = newGuest({}, []);
+		g.source = BAD;
+		expect(() => g.evalScript('1 + 1', 'x')).not.toThrow();
+		denyCodes([BAD]);
+		expect(() => g.evalScript('1 + 1', 'x')).toThrow(REMOVED_TEXT);
 	});
 });
 

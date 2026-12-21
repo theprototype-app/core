@@ -134,6 +134,8 @@ export class SandboxPaused extends Error {
 export class Guest {
 	/** the foreign slot this context belongs to (null = made here, the main runtime) @type {any} */
 	slot = null;
+	/** 116 moderation: the one code text this context runs, when it runs one (a behaviour) */
+	source = '';
 	/** @param {any} rt @param {Record<string, (...args: any[]) => any>} ops @param {string[]} preludes guest source evaluated in order */
 	constructor(rt, ops, preludes) {
 		this.vm = rt.newContext();
@@ -318,6 +320,8 @@ export class Guest {
 	 * (each entry may still run to the 250 ms deadline, so without this N calls cost N x 250 ms) */
 	slotGate() {
 		const slot = this.slot;
+		// 116 moderation: a guest compiled for one code text (a behaviour) stops when that text is removed, whatever slot
+		if (this.source && deniedCheck(this.source)) throw new SandboxPaused('', REMOVED_TEXT);
 		if (!slot) return;
 		if (slot.paused) throw new SandboxPaused(slot.name);
 		// 116 moderation: nothing foreign starts while the scene's deny-list read runs; a removed kit's code stays paused
@@ -391,8 +395,14 @@ const WAIT_TEXT = 'Waiting for the community library check';
 /** @type {Set<string>} */
 const removed = new Set();
 let canKeep = true;
-/** @type {Promise<void> | null} */
-let denyWait = null;
+/** deny-list reads in flight: foreign code waits while any runs */
+let denyWait = 0;
+/** @type {(code: string) => boolean} the moderation module's isDenied, once it loads */
+let deniedCheck = () => false;
+/** @param {(code: string) => boolean} fn */
+export function setDeniedCheck(fn) {
+	deniedCheck = fn;
+}
 /** pause these slot keys for good on this page (until Keep running) @param {Iterable<string>} keys */
 export function removeSlots(keys) {
 	for (const k of keys) removed.add(String(k));
@@ -412,17 +422,16 @@ export const removedSlots = () => [...removed];
 /** Foreign code waits (as it does while the engine loads) until `p` settles, at most `ms`. @param {Promise<any>} p */
 export function holdForeign(p, ms = 4000) {
 	/** @type {Promise<void>} */
+	denyWait++;
+	/** @type {Promise<void>} */
 	const w = Promise.race([p, new Promise((r) => setTimeout(r, ms))]).then(
 		() => {},
 		() => {}
 	);
-	denyWait = w;
-	void w.then(() => {
-		if (denyWait === w) denyWait = null;
-	});
+	void w.then(() => denyWait--);
 	return w;
 }
-export const foreignHeld = () => denyWait;
+export const foreignHeld = () => denyWait > 0;
 
 /** @typedef {{key: string, rt: any, name: string, used: number, open: number, started: number, overruns: number[], paused: boolean, frameAt?: number}} ForeignSlot */
 /** @type {Map<string, ForeignSlot>} */
@@ -449,7 +458,7 @@ export function foreignSlot(key, name) {
 	let k = String(key || ELSEWHERE);
 	if (!slots.has(k) && k !== ELSEWHERE && slots.size >= FOREIGN_RUNTIMES - (slots.has(ELSEWHERE) ? 0 : 1)) {
 		// a kit's code never joins the shared slot (whose reach is the scene): past the cap it does not start
-		if (kitOfSlot(k)) return null;
+		if (kitOfSlot(k) || k === REMOVED) return null;
 		k = ELSEWHERE;
 	}
 	let slot = slots.get(k);

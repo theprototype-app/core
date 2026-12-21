@@ -9,10 +9,9 @@
 
 import { hashOf } from '../nodes/library/libraryState.js';
 import { codeNodeBody } from '../nodes/library/codeNodes.js';
-import { codeTextsIn, denyCodes, clearDenied, kitOfCode } from '../sandbox/madeHere.js';
-import { removeSlots, keepRemoved, keepAllowed as slotsKeep, noKeepRunning, REMOVED, REMOVED_TEXT } from '../sandbox/engine.js';
+import { codeTextsIn, denyCodes, clearDenied, kitOfCode, isDenied } from '../sandbox/madeHere.js';
+import { removeSlots, removedSlots, keepRemoved, keepAllowed as slotsKeep, setDeniedCheck, REMOVED, REMOVED_TEXT } from '../sandbox/engine.js';
 import { forgetScriptCompiles } from '../scriptRuntime.js';
-import { exportMode } from '../export/exportBoot.js';
 import { showToast } from '../../stores/appStore.js';
 
 /** how long a read deny-list is believed (the Worker caches it 60 s too) */
@@ -36,9 +35,15 @@ export function readList(raw) {
 export async function denylistOf(provider) {
 	if (!provider || typeof provider.denylist !== 'function') return null;
 	if (cache && cache.provider === provider && Date.now() - cache.at < DENY_TTL_MS) return cache.list;
-	const list = readList(await provider.denylist());
-	cache = { at: Date.now(), provider, list };
-	return list;
+	try {
+		const list = readList(await provider.denylist());
+		cache = { at: Date.now(), provider, list };
+		return list;
+	} catch (error) {
+		// offline or failing: the last list this page read still holds (a removal is not undone by a failed read)
+		if (cache && cache.provider === provider) return cache.list;
+		throw error;
+	}
 }
 
 /** the canonical text of a code node file (one trailing line feed), as bundleCore hashes it @param {string} code */
@@ -113,11 +118,10 @@ export function scanPayload(payload, list) {
 	return { codes: [...codes], items: [...items], panels, tagged };
 }
 
-/** an exported page is a play page too: no Keep running there */
-const keepAllowed = () => {
-	if (exportMode) noKeepRunning();
-	return slotsKeep();
-};
+setDeniedCheck(isDenied);
+
+/** play pages (PlayApp, and App.svelte while embedMode: embeds, the play origin, exports) turned Keep running off */
+const keepAllowed = () => slotsKeep();
 
 /** what the last check paused on this page (tests and the debug facade) @type {{codes: number, items: string[], at: number} | null} */
 let last = null;
@@ -128,7 +132,10 @@ export const lastDenyCheck = () => last;
  * @param {{codes: string[], items: string[]}} hit
  */
 export function pauseDenied(hit) {
-	if (!hit.codes.length && !hit.items.length) return false;
+	// a scene checked again (a peer's later message) pauses and tells only what is new
+	const fresh = hit.codes.filter((c) => !isDenied(c));
+	const had = new Set(removedSlots());
+	if (!fresh.length && hit.items.every((i) => had.has('kit:' + i))) return false;
 	const bodies = hit.codes.map((c) => codeNodeBody(c)).filter(Boolean);
 	denyCodes([...hit.codes, ...bodies]);
 	/** @type {Set<string>} */

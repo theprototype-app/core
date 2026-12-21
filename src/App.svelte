@@ -114,6 +114,9 @@
   // 29-E: `?embed=1` — the editor windows and the dock inset stand down for the page's
   // life; a corner link and a ▶ button are the only chrome an embed draws
   import { embedMode, embedSceneId } from './lib/playMode'
+  import { noKeepRunning } from '$lib/sandbox/engine.js'
+  // 116 moderation: an embed, a play link on the play origin and an exported game never offer Keep running
+  $effect(() => { if ($embedMode) noKeepRunning() })
   import EmbedChrome from './components/play/EmbedChrome.svelte'
   import MadeWithBadge from './components/play/MadeWithBadge.svelte'
   // 36-export: the Publish / Export modal (core owns the shell + Export tab; a cloud plugin mounts

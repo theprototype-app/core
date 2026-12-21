@@ -3,8 +3,10 @@
  * peerHandler's `dispatch` calls the one for `data.type` after every gate has passed; nothing here checks who
  * may send what. This module never imports peerHandler: the PeerConnection comes in as `self`.
  */
-import { busyHooks } from '$lib/lockHeld'; // plan 90 A2
-import { lockRestore, userData, spectator, cameraSettings, createObject, objectParameters, applyClearScene, deleteObject, colorObject, createLoader, handleDisconnected } from '../commandsHandler.svelte';
+import { busyHooks, heardBeforeHeal } from '$lib/lockHeld'; // plan 90 A2
+import { sessionNow } from '$lib/sessionClock';
+import { stampsClearedAt, editedAt, KNOWN_SENT } from '$lib/editStamps'; // an agent's drop-time edits
+import { sendObjects, lockRestore, userData, spectator, cameraSettings, createObject, objectParameters, applyClearScene, deleteObject, colorObject, createLoader, handleDisconnected } from '../commandsHandler.svelte';
 import { createGroup, changeName, moveGeometry, moveCamera } from '$lib/geometries.svelte';
 import { applySeed } from '$lib/sessionSeedSync.js';
 import { markLatticesDirty } from '$lib/lattice/latticeMark.js'; // 111 deform
@@ -149,6 +151,33 @@ function agentMadeObject(uuid) {
 }
 
 /** @typedef {import('../peerHandler.svelte.js').PeerConnection} PeerConnection (a type only: no import at run time) */
+
+/** how long a host waits for its agent's newer copies it asked back before it sends its own of the rest */
+const AGENT_WANT_WAIT_MS = 8000;
+
+/**
+ * Of the objects asked back from an agent's page, those that did not come back (nothing heard of them since the ask)
+ * get our copy, replacing the agent's: the two pages then hold the same.
+ * @param {any} conn @param {string[]} asked @param {number} askedAt session time of the ask
+ */
+function sendOursIfNotBack(conn, asked, askedAt) {
+	if (conn.open === false) return;
+	const roots = (get(objectsGroup)?.children ?? []).map((/** @type {any} */ o) => String(o.uuid));
+	const held = new Set(roots);
+	const missing = new Set(asked.filter((uuid) => held.has(uuid) && !((editedAt(uuid) ?? -Infinity) >= askedAt)));
+	if (missing.size) sendObjects(conn.peer, undefined, { override: true, skipUuids: new Set(roots.filter((/** @type {string} */ uuid) => !missing.has(uuid))) });
+}
+
+/**
+ * An agent's page's heal ask is heard only with positive proof that it is about the scene on screen here: the link to
+ * it came back a moment ago, no other scene was put on screen here since this page last heard it before the drop, and
+ * both stand in the same room.
+ * @param {string} peerId
+ */
+function agentHealProof(peerId) {
+	const heard = heardBeforeHeal(peerId);
+	return heard !== null && stampsClearedAt() <= heard && sameRoomOrUnknown(peerId);
+}
 
 /**
  * 2.0 NET-01: THE APPLIERS, one per registered type (the rows and their gates are in wire/registry.js; the
@@ -756,9 +785,23 @@ export const APPLY = {
 			// reconnect keeps the newest copy: what the asker changed and removed last, and whether this page saw it go
 			// away and prove itself back (its page reloaded, so its copy is the older one; taken by the reply it shapes).
 			// A removal it made later than our last change goes through the whole chain as the `delete` it stands for.
-			known: data.known,
+			// An agent's page says only what it changed itself during a drop, and is heard only with positive proof that
+			// it is the same scene (agentHealProof): else its ask is the plain ask it was before
+			known: isAgentPeer(conn.peer) && !agentHealProof(conn.peer) ? undefined : data.known,
 			theyReloaded: () => self.sawReturn.delete(conn.peer),
-			remove: self.healRemover(conn, dispatch)
+			remove: self.healRemover(conn, dispatch),
+			// an agent's page back from a short drop holds newer copies of these: ask them back (pushOwnChanged), and
+			// give it ours of any that did not come back (both pages end the same). Not an agent: no ask back.
+			want: isAgentPeer(conn.peer)
+				? (/** @type {string[]} */ uuids) => {
+						if (!agentHealProof(conn.peer)) return false;
+						const asked = uuids.slice(0, KNOWN_SENT);
+						const askedAt = sessionNow();
+						sendToPeer(conn, { type: 'getobjects', count: get(objectsGroup)?.children.length ?? 0, want: asked });
+						setTimeout(() => sendOursIfNotBack(conn, asked, askedAt), AGENT_WANT_WAIT_MS);
+						return true;
+					}
+				: undefined
 		});
 	},
 	objectfile(self, conn, data, dispatch) {

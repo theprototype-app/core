@@ -914,7 +914,7 @@ export const VALIDATORS = {
 	gettriggers: isPull,
 	getmodulestate: isPull,
 	getannotations: isPull,
-	getobjects: (d) => isPull(d) && optNum(d.count) && isKnown(d.known),
+	getobjects: (d) => isPull(d) && optNum(d.count) && isKnown(d.known) && optWant(d.want),
 	getnodes: (d) => isPull(d) && (d.ask === undefined || d.ask === null || typeof d.ask === 'string' || typeof d.ask === 'number'),
 	// the `getstate` feature: `ask` is the id its `getnodes` part echoes
 	getstate: (d) => isPull(d) && (d.ask === undefined || d.ask === null || typeof d.ask === 'string' || typeof d.ask === 'number'),
@@ -1027,6 +1027,10 @@ function optStampRows(v) {
 /** a heal ask's `known` (editStamps.js): absent, or {e?, g?} of [id, session time] rows @param {any} v */
 function isKnown(v) {
 	return v === undefined || (!!v && typeof v === 'object' && !Array.isArray(v) && optStampRows(v.e) && optStampRows(v.g));
+}
+/** a host's ask back of its agent's newer copies: absent, or at most 512 object ids @param {unknown} v */
+function optWant(v) {
+	return v === undefined || (Array.isArray(v) && v.length <= 512 && v.every((id) => isUuid(id)));
 }
 /** a pull names who asks, or nobody (the dispatcher writes the link's own id over it) @param {any} d */
 function isPull(d) {

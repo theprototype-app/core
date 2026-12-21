@@ -2,7 +2,7 @@
 // OFFICIAL module lends (a module built into the app, or an installed module whose running copy passed the official
 // check); a piece any other module lends stays refused and unnamed, and a community kit's own code reaches none.
 import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest';
-import { loadSandbox, foreignPlay, foreignSlots, resumeForeign, foreignFrame, ELSEWHERE, FOREIGN_FRAME_MS, ENGINE_EXCUSED_FRAME_MS } from '../../src/lib/sandbox/engine.js';
+import { loadSandbox, foreignPlay, foreignSlot, foreignSlots, resumeForeign, foreignFrame, ELSEWHERE, FOREIGN_FRAME_MS, ENGINE_EXCUSED_FRAME_MS } from '../../src/lib/sandbox/engine.js';
 import { madeHereDebug, noteKitCode } from '../../src/lib/sandbox/madeHere.js';
 import { compileBehaviourInGuest, pieceKey } from '../../src/lib/sandbox/behaviours.js';
 import { OFFICIAL_ENGINE_KEY, ENGINE_CALLS_PER_SECOND, verdictFor } from '../../src/lib/sandbox/capabilities.js';
@@ -153,5 +153,62 @@ export default behaviour({ name: 'R', on: { load() { kit.golftest.hit(); this.st
 		expect(paused()).toBe(true);
 		resumeForeign(ELSEWHERE);
 		scope.dispose();
+	});
+
+	it('a built-in kit piece\'s own work is not charged either (a level selected, a round restarted)', async () => {
+		const spin = (/** @type {number} */ ms) => { const t = performance.now(); while (performance.now() - t < ms) { /* host work */ } };
+		const src = `// a stage change
+export default behaviour({ name: 'R', on: { load() { kit.levels.select(2); this.state.ran = (this.state.ran || 0) + 1; } } });`;
+		const { def, scope } = await compileBehaviourInGuest(src);
+		const face = { levels: { select: () => (spin(FOREIGN_FRAME_MS * 3), true) } };
+		const ctx = { id: 'b5', params: {}, state: /** @type {any} */ ({}), object: null, kit: face };
+		scope.bind(face);
+		for (let f = 0; f < 4; f++) {
+			try { def.on.load.call(ctx); } catch { /* paused */ }
+			foreignFrame();
+		}
+		scope.dispose();
+		expect(ctx.state.ran).toBe(4);
+		expect(foreignSlots().find((s) => s.key === ELSEWHERE)?.paused).toBe(false);
+	});
+
+	it('a loop over kit calls is still stopped: past the excused share a frame the kit\'s work counts, and the slot pauses', async () => {
+		const spin = (/** @type {number} */ ms) => { const t = performance.now(); while (performance.now() - t < ms) { /* host work */ } };
+		const src = `// a kit loop
+export default behaviour({ name: 'R', on: { load() { for (let i = 0; i < 10; i++) kit.levels.select(i); this.state.ran = (this.state.ran || 0) + 1; } } });`;
+		const { def, scope } = await compileBehaviourInGuest(src);
+		const face = { levels: { select: () => (spin(ENGINE_EXCUSED_FRAME_MS / 4), true) } };
+		const ctx = { id: 'b6', params: {}, state: /** @type {any} */ ({}), object: null, kit: face };
+		scope.bind(face);
+		for (let f = 0; f < 4; f++) {
+			try { def.on.load.call(ctx); } catch { /* paused */ }
+			foreignFrame();
+		}
+		scope.dispose();
+		// 10 calls of a quarter of the excused share each: 2.5 x the share a frame, so the rest counts and three frames pause it
+		expect(foreignSlots().find((s) => s.key === ELSEWHERE)?.paused).toBe(true);
+		expect(ctx.state.ran ?? 0).toBeLessThan(4);
+		resumeForeign(ELSEWHERE);
+	});
+
+	it('a kit call that re-enters the same code is excused once, never twice', async () => {
+		const spin = (/** @type {number} */ ms) => { const t = performance.now(); while (performance.now() - t < ms) { /* host work */ } };
+		const src = `// re-entry
+export default behaviour({ name: 'R', on: { load() { kit.levels.select(1); }, inner() { kit.levels.current(); } } });`;
+		const { def, scope } = await compileBehaviourInGuest(src);
+		const ctx = { id: 'b7', params: {}, state: /** @type {any} */ ({}), object: null, kit: /** @type {any} */ (null) };
+		// select() runs host work, then a listener re-enters the same code (inner), whose kit call runs more host work
+		const face = { levels: { select: () => { spin(10); def.on.inner.call(ctx); return true; }, current: () => (spin(10), 1) } };
+		ctx.kit = face;
+		scope.bind(face);
+		foreignFrame();
+		def.on.load.call(ctx);
+		const slot = /** @type {any} */ (foreignSlot(ELSEWHERE));
+		scope.dispose();
+		// about 20 ms of host work: excused once (about 20), not 20 + 10
+		expect(slot.excused).toBeGreaterThan(15);
+		expect(slot.excused).toBeLessThan(28);
+		expect(slot.used).toBeGreaterThanOrEqual(0);
+		foreignFrame();
 	});
 });

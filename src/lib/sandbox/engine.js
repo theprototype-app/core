@@ -382,9 +382,9 @@ export const FOREIGN_RUNTIMES = 8;
 export const FOREIGN_FRAME_MS = 8;
 /** past this in one frame a foreign slot's further entries are refused until the next frame */
 export const FOREIGN_FRAME_HARD_MS = 32;
-/** per slot per frame, the host time spent inside OFFICIAL engine calls (sandbox/behaviours.js) that is not
- * charged to the slot: a game's own engine building a stage is the app's work, not the scene code's; past it the
- * time counts again, so a loop over an expensive engine call is still paused */
+/** per slot per frame, the host time spent inside kit calls (sandbox/behaviours.js: the kit's pieces and official
+ * engines) that is not charged to the slot: a level selected or a stage built is the app's work, not the scene
+ * code's; past it the time counts again, so a loop over an expensive kit call is still paused */
 export const ENGINE_EXCUSED_FRAME_MS = 48;
 export const OVERRUNS_TO_PAUSE = 3;
 export const OVERRUN_WINDOW_MS = 10000;
@@ -437,7 +437,7 @@ export function holdForeign(p, ms = 4000) {
 }
 export const foreignHeld = () => denyWait > 0;
 
-/** @typedef {{key: string, rt: any, name: string, used: number, open: number, started: number, excused?: number, overruns: number[], paused: boolean, frameAt?: number}} ForeignSlot */
+/** @typedef {{key: string, rt: any, name: string, used: number, open: number, started: number, excused?: number, excusing?: boolean, overruns: number[], paused: boolean, frameAt?: number}} ForeignSlot */
 /** @type {Map<string, ForeignSlot>} */
 const slots = new Map();
 /** the slot of every guest call on the stack, innermost last (null = a made-here guest) @type {any[]} */
@@ -529,14 +529,18 @@ export function foreignFrame(now = performance.now()) {
  */
 export function excusedHostWork(fn) {
 	const slot = active[active.length - 1];
-	if (!slot || !slot.open) return fn();
+	// a kit call inside a kit call of the same slot (a listener that re-entered it): the outer one excuses the time once
+	if (!slot || !slot.open || slot.excusing) return fn();
 	const t = performance.now();
+	slot.excusing = true;
 	try {
 		return fn();
 	} finally {
-		const give = Math.min(performance.now() - t, Math.max(0, ENGINE_EXCUSED_FRAME_MS - (slot.excused ?? 0)));
+		slot.excusing = false;
+		const now = performance.now();
+		const give = Math.min(now - t, Math.max(0, ENGINE_EXCUSED_FRAME_MS - (slot.excused ?? 0)));
 		slot.excused = (slot.excused ?? 0) + give;
-		slot.started += give;
+		slot.started = Math.min(slot.started + give, now);
 	}
 }
 

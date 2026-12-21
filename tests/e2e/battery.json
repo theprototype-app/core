@@ -614,6 +614,7 @@
 	"suites": {
 		"a11y-axe": 168,
 		"a11y-250": 240,
+		"a11y-250b": 180,
 		"a11y-labels-axe": 120,
 		"a11y-reader": 64,
 		"a11y-roles": 60,
@@ -1756,6 +1757,7 @@
 	},
 	"rendererNeutral": {
 		"a11y-250": true,
+		"a11y-250b": true,
 		"a11y-labels-axe": true,
 		"a11y-reader": true,
 		"a11y-roles": true,

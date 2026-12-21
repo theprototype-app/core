@@ -650,6 +650,7 @@ export const DEBUG_HOOKS = [
 	// 107b L1: the Inspector's sections by name (show panel {section})
 	['inspectorSections', () => import('./inspectorSections.js')],
 	['showTool', () => import('./ai/showTool.js')],
+	['guideMarks', () => import('./ai/guideMarks.js')],
 	// 107-ui-state: ui_state / scene_stats and the first-use grants list
 	['uiStateTool', () => import('./ai/uiStateTool.js')],
 	['showGrants', () => import('./ai/showGrants.js')],

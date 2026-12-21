@@ -8,6 +8,7 @@
 	import { communityArrivals, openLibraryBrowser } from '../../../stores/appStore';
 	import Button from '../../ui/Button.svelte';
 	import { minimalScroll } from '$lib/ui/minimalScroll.js';
+	import { announce } from '$lib/a11y/announce';
 
 	const card = $derived($kitCard);
 	let armed = $state(false);
@@ -24,6 +25,17 @@
 
 	$effect(() => {
 		if ($communityArrivals.length) drainArrivals();
+	});
+
+	// a11y: the card never takes the focus, so a screen reader is told it is there: its own words, then its answers
+	let spokenFor: number | string = '';
+	$effect(() => {
+		const c = card;
+		if (!c || c.id === spokenFor) return;
+		spokenFor = c.id;
+		const m = c.model;
+		const said = [m.proposed, m.ask.before + m.name + m.ask.after, m.byline, m.inside, m.changed, m.sandbox].filter(Boolean).join(' ');
+		announce(said + ' Choices: View code, View listing, Add, Not now.');
 	});
 
 	/** hidden characters in code are shown, never acted on @param {string} text */
@@ -51,19 +63,20 @@
 <svelte:window onkeydown={onKey} />
 
 {#if card}
-	<div class="kit-card" use:minimalScroll role="alertdialog" aria-labelledby="kit-card-ask" data-kit-card={card.id}>
+	<div class="kit-card" use:minimalScroll role="alertdialog" aria-labelledby="kit-card-ask" aria-describedby="kit-card-byline kit-card-inside{card.model.changed ? ' kit-card-changed' : ''} kit-card-sandbox" data-kit-card={card.id}>
 		{#if card.model.proposed}
 			<p class="kit-proposed" data-kit-proposed>{card.model.proposed}</p>
 		{/if}
 		<h2 id="kit-card-ask" class="kit-ask">
 			{card.model.ask.before}<span class="kit-name" data-kit-name>{card.model.name}</span>{card.model.ask.after}
 		</h2>
-		<p data-kit-byline>{card.model.byline}</p>
-		<p data-kit-inside>{card.model.inside}</p>
-		{#if card.model.changed}<p>{card.model.changed}</p>{/if}
-		<p data-kit-sandbox>{card.model.sandbox}</p>
+		<p id="kit-card-byline" data-kit-byline>{card.model.byline}</p>
+		<p id="kit-card-inside" data-kit-inside>{card.model.inside}</p>
+		{#if card.model.changed}<p id="kit-card-changed">{card.model.changed}</p>{/if}
+		<p id="kit-card-sandbox" data-kit-sandbox>{card.model.sandbox}</p>
 		{#if showCode}
-			<div class="kit-code" use:minimalScroll data-kit-code>
+			<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+			<div class="kit-code" use:minimalScroll data-kit-code role="region" aria-label="Code in this kit" tabindex="0">
 				{#each card.code as f (f.file)}
 					<div class="kit-code-file">{f.file}</div>
 					<pre>{visible(f.text)}</pre>
@@ -131,6 +144,16 @@
 		white-space: pre-wrap;
 		overflow-wrap: anywhere;
 		unicode-bidi: plaintext;
+	}
+	.kit-code:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 2px;
+	}
+	/* a touch screen wider than the phone breakpoint still needs 44 px targets (the Button's height is width-based) */
+	@media (pointer: coarse) {
+		.kit-buttons :global(.btn) {
+			height: 44px;
+		}
 	}
 	.kit-code-file {
 		font-weight: 600;

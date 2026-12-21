@@ -382,6 +382,10 @@ export const FOREIGN_RUNTIMES = 8;
 export const FOREIGN_FRAME_MS = 8;
 /** past this in one frame a foreign slot's further entries are refused until the next frame */
 export const FOREIGN_FRAME_HARD_MS = 32;
+/** per slot per frame, the host time spent inside OFFICIAL engine calls (sandbox/behaviours.js) that is not
+ * charged to the slot: a game's own engine building a stage is the app's work, not the scene code's; past it the
+ * time counts again, so a loop over an expensive engine call is still paused */
+export const ENGINE_EXCUSED_FRAME_MS = 48;
 export const OVERRUNS_TO_PAUSE = 3;
 export const OVERRUN_WINDOW_MS = 10000;
 export const ELSEWHERE = 'elsewhere';
@@ -433,7 +437,7 @@ export function holdForeign(p, ms = 4000) {
 }
 export const foreignHeld = () => denyWait > 0;
 
-/** @typedef {{key: string, rt: any, name: string, used: number, open: number, started: number, overruns: number[], paused: boolean, frameAt?: number}} ForeignSlot */
+/** @typedef {{key: string, rt: any, name: string, used: number, open: number, started: number, excused?: number, overruns: number[], paused: boolean, frameAt?: number}} ForeignSlot */
 /** @type {Map<string, ForeignSlot>} */
 const slots = new Map();
 /** the slot of every guest call on the stack, innermost last (null = a made-here guest) @type {any[]} */
@@ -467,7 +471,7 @@ export function foreignSlot(key, name) {
 		rt.setMemoryLimit(FOREIGN_MEMORY_LIMIT);
 		rt.setMaxStackSize(STACK_LIMIT);
 		rt.setInterruptHandler(() => deadline > 0 && performance.now() > deadline);
-		slot = { key: k, rt, name: k === ELSEWHERE ? 'Code by someone else' : String(name || k), used: 0, open: 0, started: 0, overruns: [], paused: false };
+		slot = { key: k, rt, name: k === ELSEWHERE ? 'Code by someone else' : String(name || k), used: 0, open: 0, started: 0, excused: 0, overruns: [], paused: false };
 		slots.set(k, slot);
 	}
 	return slot;
@@ -499,6 +503,7 @@ export function foreignFrame(now = performance.now()) {
 	for (const slot of slots.values()) {
 		const used = slot.used;
 		slot.used = 0;
+		slot.excused = 0;
 		slot.frameAt = now;
 		if (slot.paused || used <= FOREIGN_FRAME_MS) continue;
 		slot.overruns = slot.overruns.filter((t) => now - t < OVERRUN_WINDOW_MS);
@@ -514,6 +519,24 @@ export function foreignFrame(now = performance.now()) {
 				}
 			}
 		}
+	}
+}
+
+/**
+ * 116: run host work for the innermost foreign slot without charging it, up to ENGINE_EXCUSED_FRAME_MS a frame
+ * (the slot's outermost call started later by the excused time). Outside a foreign slot: just runs.
+ * @template T @param {() => T} fn @returns {T}
+ */
+export function excusedHostWork(fn) {
+	const slot = active[active.length - 1];
+	if (!slot || !slot.open) return fn();
+	const t = performance.now();
+	try {
+		return fn();
+	} finally {
+		const give = Math.min(performance.now() - t, Math.max(0, ENGINE_EXCUSED_FRAME_MS - (slot.excused ?? 0)));
+		slot.excused = (slot.excused ?? 0) + give;
+		slot.started += give;
 	}
 }
 

@@ -98,6 +98,10 @@ export const CAPABILITIES = Object.freeze(
 		'kit.health': cap(CAPS.group), // hit points on its own entities
 		'kit.mover': cap(CAPS.group), // steering of its own entities
 		'kit.storage': cap(CAPS.storage), // the kit's saved values: a namespace per item, never the shared one
+		// an ENGINE piece (behaviours/engines.js) lent by an OFFICIAL module: built into the app, or a running copy that
+		// passed the official check (sandbox/behaviours.js pieceKey). A piece any other module lends has no row. The
+		// underscore keeps the key apart from every piece name (kit/spec.js: lowercase letters and digits).
+		'kit.official_engine': cap(CAPS.group), // a game module's engine (ball, putter, board): scene-wide, so a kit's code may not use it
 
 		// ---- HUD code (sandbox/hud.js) -----------------------------------------------------------------
 		'hud.measure': allow(), // the width of a text in a font
@@ -118,6 +122,12 @@ export const CAPABILITIES = Object.freeze(
 		'none.ai': refuse() // the connected AI, its chats and its tools
 	})
 );
+
+/** calls into official engine pieces, per guest, per second (a frame-rate game needs ~60; a loop that sends to peers does not get further) */
+export const ENGINE_CALLS_PER_SECOND = 240;
+
+/** the row an official module's engine piece is read by (see the table) */
+export const OFFICIAL_ENGINE_KEY = 'kit.official_engine';
 
 /** @param {string} key @returns {CapabilityRow | null} */
 export const capabilityRow = (key) => (Object.prototype.hasOwnProperty.call(CAPABILITIES, key) ? CAPABILITIES[key] : null);

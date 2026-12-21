@@ -214,6 +214,24 @@ describe('trust level at the ask point (personAsk)', () => {
 		expect(await askPerson('history', { a: 2 }, q('history'))).toMatchObject({ v: 'once', allowedBy: 'Bypass' });
 		expect((await askPerson('screenshot', { a: 2 }, q('screenshot'))).needsConfirm).toBe(true);
 	});
+	it('a press-only question (a file leaves the app) is put at every level, with no Allow everything', async () => {
+		const save = { pressOnly: true, choices: [{ label: 'Save scene and download', value: 'save' }, { label: 'Download without it', value: 'go' }, { label: 'Cancel', value: 'cancel', cancel: true }] };
+		for (const level of ['all', 'bypass']) {
+			setTrustLevel('Claude', level, 'always');
+			const before = get(toastStore).length;
+			const r = await askPerson('scene', { p: level }, q('scene', save));
+			expect(r.needsConfirm).toBe(true);
+			const toast = get(toastStore).slice(before).find((t) => /Claude wants scene/.test(String(t.message ?? t.text ?? '')));
+			expect(JSON.stringify(toast ?? get(toastStore).at(-1))).not.toMatch(/Allow everything/);
+		}
+		// counterfactual: the same question without the mark is answered by Bypass (its first allowing value is "save")
+		expect(await askPerson('scene', { p: 'plain' }, q('scene', { choices: save.choices }))).toMatchObject({ v: 'save', allowedBy: 'Bypass' });
+		// the project export is such a question
+		const src = fs.readFileSync(path.resolve(__dirname, '../../src/lib/ai/sceneTool.js'), 'utf8');
+		const body = src.slice(src.indexOf('async function exportAction('), src.indexOf('/** unit / e2e */', src.indexOf('async function exportAction(')));
+		expect(body).toMatch(/pressOnly: true/);
+		expect(body).toMatch(/downloadProject\(\)/);
+	});
 	it('a level never answers another app, the in-app assistant, or a card question of its own', async () => {
 		setTrustLevel('Claude', 'bypass', 'always');
 		expect((await askPerson('play', { b: 1 }, q('play', { owner: 'connector:other' }))).needsConfirm).toBe(true);

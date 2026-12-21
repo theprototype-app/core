@@ -7,7 +7,7 @@
 //                           `selected` event it causes carries `solo`, so other peers do not follow
 //   New game / a save (LP3) this player, on load
 //
-// A scene hop goes through levels.travelToScene (the LOCAL silent replace); what it carries besides the game
+// A scene hop goes through levels.travelFromNode (the LOCAL silent replace, held in a Play the AI started); what it carries besides the game
 // state (the table itself, the keep list's kit score) rides the travel-carry seam registered here.
 import { get } from 'svelte/store';
 import { scenePhysicsState_, normalizeScenePhysics } from '../scenePhysics';
@@ -121,7 +121,7 @@ async function hop(target, opts) {
 	if (target.scene && target.scene !== here) {
 		const m = await levelsModule();
 		const load = await import('./loading.js');
-		const ok = await load.withLoadingScreen(target.scene, () => m.travelToScene(target.scene), opts.loading ?? null);
+		const ok = await load.withLoadingScreen(target.scene, () => m.travelFromNode({ sceneName: target.scene }), opts.loading ?? null);
 		if (!ok) return { ok: false, reason: 'the scene "' + target.scene + '" could not be opened' };
 		moved = true;
 		arriving = { id, at: Date.now() };

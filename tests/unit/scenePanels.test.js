@@ -5,6 +5,9 @@ import {
 	normalizeScenePanel,
 	normalizeScenePanels,
 	checkRunEdits,
+	bindRunRefs,
+	countRunRemovals,
+	applyBoundEdits,
 	serializeTppanel,
 	parseTppanel,
 	STARTER_PANEL,
@@ -235,6 +238,48 @@ describe('S2 boot store without the spec core', () => {
 		m.scenePanels.subscribe((v) => (state = v))();
 		expect(state.list.length).toBe(1);
 	});
+
+	it('a room stamp far ahead of the clock counts as now: the next edit anywhere is still newer', async () => {
+		const m = await import('../../src/lib/scenePanels.js');
+		m.registerScenePanelCore(await import('../../src/lib/agentPanelCore.js'));
+		const good = { id: 'k1', ...STARTER_PANEL };
+		const read = () => {
+			let state = { list: /** @type {any[]} */ ([]), changedAt: 0 };
+			m.scenePanels.subscribe((v) => (state = v))();
+			return state;
+		};
+		for (const far of [Number.MAX_VALUE, Infinity, Date.now() + 365 * 86400000]) {
+			await new Promise((r) => setTimeout(r, 30)); // past the stamps the rows above left a few ms ahead
+			await m.applyRemoteScenePanels({ list: [{ ...good, script: '// far ' + far }], changedAt: far }, 'Sam');
+			const held = read();
+			expect(held.list[0].script).toBe('// far ' + far); // the list itself is taken as any newest list
+			expect(held.changedAt).toBeLessThanOrEqual(Date.now() + 10_000);
+			// this device's next edit carries a strictly newer stamp...
+			m.setScenePanels([{ ...good, script: '// mine' }], { silent: true });
+			const mine = read();
+			expect(mine.changedAt).toBeGreaterThan(held.changedAt);
+			// ...and so does a peer's, stamped the same way from what it holds
+			await m.applyRemoteScenePanels({ list: [{ ...good, script: '// theirs' }], changedAt: mine.changedAt + 1 }, 'Kim');
+			expect(read().list[0].script).toBe('// theirs');
+		}
+		expect(m.roomStamp(1000, 5000)).toBe(1000);
+		expect(m.roomStamp(5000 + 9_000, 5000)).toBe(14_000);
+		expect(m.roomStamp(5000 + 11_000, 5000)).toBe(5000);
+		// a stamp this device itself holds from before its clock was set (far ahead) does not freeze it either
+		m.scenePanels.set({ list: [{ ...good, script: '// early' }], changedAt: Date.now() + 5 * 60_000 });
+		await m.applyRemoteScenePanels({ list: [{ ...good, script: '// room' }], changedAt: Date.now() + 50 }, 'Kim');
+		expect(read().list[0].script).toBe('// room');
+		// ...and an honest edit made a moment BEFORE it arrives wins too (its stamp is under this device's "now"),
+		// while the held stamp is a fixed number afterwards, not a moving "now"
+		m.scenePanels.set({ list: [{ ...good, script: '// early' }], changedAt: Date.now() + 5 * 60_000 });
+		await m.applyRemoteScenePanels({ list: [{ ...good, script: '// a moment ago' }], changedAt: Date.now() - 50 }, 'Kim');
+		expect(read().list[0].script).toBe('// a moment ago');
+		m.scenePanels.set({ list: [{ ...good, script: '// early' }], changedAt: Date.now() + 5 * 60_000 });
+		await m.scenePanelsRestore([{ ...good, script: '// loaded' }]);
+		expect(read().list[0].script).toBe('// loaded');
+		expect(m.roomStamp(NaN, 5000)).toBe(0);
+		expect(m.roomStamp(-Infinity, 5000)).toBe(5000);
+	});
 });
 
 describe('S5 R3 each press runs in a fresh context', () => {
@@ -267,5 +312,134 @@ describe('S7 first-use tip', () => {
 		expect(src).toContain("const TIP_SCENE_PANELS = '" + tips.TIP_SCENE_PANELS + "'");
 		expect(src).toContain("safeStorage.getItem('tipsDismissed')");
 		expect(src).not.toMatch(/from '\$lib\/tips/);
+	});
+});
+
+describe('a press acts on the objects it was counted for', () => {
+	const RULE = { scaleGone: 0.001, awayM: 100 };
+	/** a small scene: `group` holds the top-level objects @param {(THREE: any, group: any) => void} build */
+	async function scene(build) {
+		const THREE = await import('three');
+		const { findRef } = await import('../../src/lib/ai/objectRef.js');
+		const group = new THREE.Group();
+		build(THREE, group);
+		const named = (/** @type {any} */ parent, /** @type {string} */ name) => {
+			const o = new THREE.Object3D();
+			o.name = name;
+			parent.add(o);
+			return o;
+		};
+		/** the runner's wiring (scenePanelRun applyEdits), on plain objects @param {any[]} edits */
+		const press = (edits, max = 10) => {
+			const before = new Set();
+			group.traverse((/** @type {any} */ c) => before.add(c.uuid));
+			const bound = bindRunRefs(edits, (ref) => findRef(group, ref));
+			const gone = countRunRemovals(bound, RULE);
+			if (gone > max) return { gone, refused: true, problems: [] };
+			const inScene = (/** @type {any} */ o) => {
+				for (let n = o; n; n = n.parent) if (n === group) return true;
+				return false;
+			};
+			const problems = applyBoundEdits(bound, {
+				create: (spec) => void named(group, spec.name),
+				findMade: (ref) => {
+					const f = findRef(group, ref);
+					return 'node' in f && !before.has(f.node.uuid) ? f.node : null;
+				},
+				inScene,
+				blocked: () => undefined,
+				remove: (o) => o.removeFromParent(),
+				move: (o, e) => e.position && o.position.fromArray(e.position),
+				copy: () => undefined
+			});
+			return { gone, refused: false, problems };
+		};
+		return { group, named, press };
+	}
+	const big = (/** @type {any} */ THREE, /** @type {any} */ parent, /** @type {string} */ name, n = 30) => {
+		const g = new THREE.Group();
+		g.name = name;
+		for (let i = 0; i < n; i++) g.add(new THREE.Object3D());
+		parent.add(g);
+		return g;
+	};
+
+	it('two top-level objects with one name: removing one never frees the name for the other', async () => {
+		/** @type {any} */
+		let level;
+		/** @type {any} */
+		let box;
+		const s = await scene((THREE, group) => {
+			level = big(THREE, group, 'Level');
+			box = new THREE.Object3D();
+			box.name = 'Level';
+			group.add(box);
+		});
+		const r = s.press([
+			{ op: 'remove', ref: box.uuid },
+			{ op: 'remove', ref: 'Level' }
+		]);
+		expect(r.gone).toBe(1);
+		expect(level.parent).toBe(s.group);
+		expect(level.children.length).toBe(30);
+		expect(box.parent).toBe(null);
+		expect(r.problems.length).toBe(1);
+	});
+
+	it('a top-level and a nested object with one name: the name stays with the one that was counted', async () => {
+		/** @type {any} */
+		let nested;
+		/** @type {any} */
+		let top;
+		const s = await scene((THREE, group) => {
+			const world = new THREE.Group();
+			world.name = 'World';
+			group.add(world);
+			nested = big(THREE, world, 'X');
+			top = new THREE.Object3D();
+			top.name = 'X';
+			group.add(top);
+		});
+		const r = s.press([
+			{ op: 'remove', ref: top.uuid },
+			{ op: 'remove', ref: 'X' },
+			{ op: 'move', ref: 'X', position: [0, 5000, 0] }
+		]);
+		expect(r.gone).toBe(1);
+		expect(nested.parent?.name).toBe('World');
+		expect(nested.position.y).toBe(0);
+		expect(r.problems.length).toBe(2);
+	});
+
+	it('a big object named once is counted whole and the press refused', async () => {
+		/** @type {any} */
+		let level;
+		const s = await scene((THREE, group) => (level = big(THREE, group, 'Level')));
+		const r = s.press([{ op: 'remove', ref: 'Level' }]);
+		expect(r.gone).toBe(31);
+		expect(r.refused).toBe(true);
+		expect(level.parent).toBe(s.group);
+	});
+
+	it('a name made in this press can be used later in it; an object removed earlier is not touched again', async () => {
+		/** @type {any} */
+		let a;
+		const s = await scene((THREE, group) => {
+			a = new THREE.Group();
+			a.name = 'A';
+			const kid = new THREE.Object3D();
+			kid.name = 'Kid';
+			a.add(kid);
+			group.add(a);
+		});
+		const r = s.press([
+			{ op: 'create', spec: { name: 'Fresh' } },
+			{ op: 'move', ref: 'Fresh', position: [1, 2, 3] },
+			{ op: 'remove', ref: 'A' },
+			{ op: 'move', ref: 'Kid', position: [9, 9, 9] }
+		]);
+		expect(r.gone).toBe(2);
+		expect(s.group.children.find((/** @type {any} */ c) => c.name === 'Fresh')?.position.toArray()).toEqual([1, 2, 3]);
+		expect(r.problems).toEqual(['move "Kid": not found']);
 	});
 });

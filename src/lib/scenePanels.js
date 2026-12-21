@@ -41,10 +41,28 @@ export const openScenePanels = writable([]);
 /** the Scene panels list window is up (local) */
 export const scenePanelsListOpen = writable(false);
 
+/** how far ahead of this device's session clock a room stamp may be and still be kept as sent */
+const STAMP_AHEAD_MS = 10_000;
 let lastStamp = 0;
 function stamp() {
-	lastStamp = Math.max(sessionNow(), lastStamp + 1, get(scenePanels).changedAt + 1);
+	// this device's own stamps are read the way a room stamp is: one left far ahead (made before the session clock
+	// was set) counts as now, so it neither freezes this device nor is sent on
+	lastStamp = Math.max(sessionNow(), roomStamp(lastStamp) + 1, heldStamp() + 1);
 	return lastStamp;
+}
+/**
+ * The stamp of the list this device holds. One left far ahead of the session clock (made before the clock was set,
+ * then the clock stepped back) is rewritten once to a fixed stamp a little in the past: read as "now" on every
+ * compare it would beat each honest edit from the room for as long as this device made no edit of its own.
+ */
+function heldStamp() {
+	const held = get(scenePanels);
+	const now = sessionNow();
+	const at = roomStamp(held.changedAt, now);
+	if (at === held.changedAt) return at;
+	const fixed = Math.max(0, now - STAMP_AHEAD_MS);
+	scenePanels.set({ ...held, changedAt: fixed });
+	return fixed;
 }
 
 /** drop open ids whose panel is gone @param {any[]} list */
@@ -70,17 +88,27 @@ export function setScenePanels(list, opts = {}) {
 	if (peer) peer.send({ type: 'scenepanels', ...state });
 }
 
+/**
+ * A room message's stamp as this device keeps it. A stamp far ahead of the session clock (or not a finite number)
+ * would win against every later edit, the next `+ 1` included: it counts as now, so the next edit anywhere is newer.
+ * @param {unknown} raw @param {number} [now]
+ */
+export function roomStamp(raw, now = sessionNow()) {
+	const at = Number(raw) || 0;
+	return Number.isFinite(at) && at <= now + STAMP_AHEAD_MS ? at : now;
+}
+
 /** the wire: newest list wins (the sender's role was gated before this) @param {any} data @param {string} [by] the sender's name */
 export function applyRemoteScenePanels(data, by = '') {
-	const at = Number(data?.changedAt) || 0;
+	const at = roomStamp(data?.changedAt);
 	const raw = Array.isArray(data?.list) ? data.list : [];
 	if (!raw.length && !get(scenePanels).list.length) {
-		if (at > get(scenePanels).changedAt) scenePanels.set({ list: [], changedAt: at });
+		if (at > heldStamp()) scenePanels.set({ list: [], changedAt: at });
 		return queue;
 	}
 	return inOrder(async () => {
 		const c = await loadCore();
-		if (at <= get(scenePanels).changedAt) return;
+		if (at <= heldStamp()) return;
 		const list = c.normalizeScenePanels(raw);
 		scenePanels.set({ list, changedAt: at });
 		scenePanelsChangedBy.set(String(by).slice(0, 60));
@@ -116,7 +144,7 @@ export function scenePanelsRestore(payload, replicate = false) {
 	return inOrder(async () => {
 		const c = await loadCore();
 		if (pending === list) pending = null;
-		if (get(scenePanels).changedAt > stamped) return;
+		if (heldStamp() > stamped) return;
 		setScenePanels(list, { silent: !replicate });
 		// the every-release rule: a panel this version cannot read is named, not silently gone
 		if (list.some((p) => Number(p?.spec?.v) > c.SPEC_VERSION))

@@ -767,6 +767,7 @@ async function exportAction(args, by, owner) {
 	return askPerson('scene', args, {
 		owner,
 		summary: 'save the project as a file',
+		pressOnly: true, // the download starts only at the person's press, whatever level the app holds
 		prompt: by + ' wants to save this project as a file (.tp) on this device.' + unsavedWords,
 		choices: now.unsaved
 			? [

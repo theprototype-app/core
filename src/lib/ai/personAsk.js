@@ -152,13 +152,14 @@ function pending(ask) {
  * @param {string} tool the tool name (a confirmId only answers the tool that asked)
  * @param {any} args the call's arguments (`confirmId`, `wait` are read here)
  * @param {{summary: string, prompt: string, choices: Choice[], apply: (value: string, how?: {byLevel: string}) => Promise<any> | any, onAnswer?: (value: string, how?: {byLevel: string}) => void, owner?: string, destructive?: boolean,
- *   sub?: string, who?: string, present?: (id: string, prompt: string, choices: {label: string, action: () => void}[]) => () => void}} q
+ *   sub?: string, who?: string, pressOnly?: boolean, present?: (id: string, prompt: string, choices: {label: string, action: () => void}[]) => () => void}} q
  *   `apply` runs once, with the chosen value, for a non-cancel choice; `onAnswer` (optional) hears every press, when it is made.
  *   When the asker's level answers (no card), both get a second argument `{byLevel}`: keep no page answer then.
  *   `owner`: the asking call's own identity (its connection for a connector call; absent = this tab's own assistant): a
  *   confirmId is read only by its owner, and another owner's is refused in the words of an id that does not exist.
  *   `present` (114): the question goes on a card of its own instead of a toast (toasts can be hidden); it returns
- *   what takes the card down (at the press or at the question's end of life). `sub`: one plain-text line under the
+ *   what takes the card down (at the press or at the question's end of life). `pressOnly`: prepare only (a file
+ *   leaves the app, something is published): no level answers it and it has no Allow everything, the press is the person's. `sub`: one plain-text line under the
  *   question (never markup)
  * @returns {Promise<any>}
  */
@@ -192,7 +193,7 @@ export async function askPerson(tool, args, q) {
 	for (const old of asks.values()) if (old.key === key && old.owner === owner && statusOf(old) === 'pending') return { ...pending(old), reused: true };
 	// ai-trust-toast: the asking app's level (Settings ▸ AI) answers by itself when it covers this question (never a card's
 	// question of its own: those grant); the answer is the question's narrowest allowing choice, never Always
-	if (!q.present) {
+	if (!q.present && !q.pressOnly) {
 		const byLevel = levelAnswer(owner, { tool, destructive: q.destructive, choices: q.choices, who });
 		if (byLevel) {
 			debug.byLevel++;
@@ -232,7 +233,7 @@ export async function askPerson(tool, args, q) {
 	// per ask id) and stays until the press or the ask's own end of life; it used to close after 15 s
 	const buttons = q.choices.map((c) => ({ label: c.label, action: () => answer(ask, c.value) }));
 	// ai-trust-toast: "Allow everything" (this app, this session, then this question as allowed once)
-	const everything = q.present
+	const everything = q.present || q.pressOnly
 		? null
 		: trustToastChoice(
 				owner,
@@ -254,7 +255,7 @@ export async function askPerson(tool, args, q) {
 	// owner 19 Dec: a question a Safety row keeps above the asker's level says where that row is
 	else {
 		// owner mock v10: a removing-work question under Allow everything says so in its own words (no Allow everything button)
-		const row = stillAskedBySafety(owner, { tool, destructive: q.destructive, who }) ? safetyRowOf({ tool, destructive: q.destructive }) : null;
+		const row = q.pressOnly ? null : stillAskedBySafety(owner, { tool, destructive: q.destructive, who }) ? safetyRowOf({ tool, destructive: q.destructive }) : null;
 		const what = String(q.summary ?? '').trim();
 		const still = !row ? '' : row === 'removing' ? fillWords(TRUST_WORDS.removingAsk, { what: what ? what[0].toUpperCase() + what.slice(1) : q.prompt }) : TRUST_WORDS.safety.stillAsked;
 		showAskToast(ask.toastId, q.prompt, buttons, undefined, { holds: 'Your AI app', sub: [q.sub, still].filter(Boolean).join(' ') || undefined });

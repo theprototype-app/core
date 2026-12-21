@@ -612,10 +612,12 @@ h.run(async () => {
 	});
 	h.check(travelledOnHistory === null, `arriving history does NOT travel (currentLevel=${JSON.stringify(travelledOnHistory)})`);
 	h.check((await graphIds(A)).includes('v-travel'), 'premise: the Travel node is still there to have fired');
+	h.check(!(await h.toastShown(A.page, 'The game wants to go to "')), 'arriving history does not ask to travel either (no Go / Stay card)');
 
 	// LOCAL on purpose: travel replaces the whole scene, and having B and C follow us into
 	// a level whose bytes they would have to pull adds nothing to what is under test here
 	await pulse(A, 'v-click', false);
+	await h.travelGo(A.page, 'TriggerLogArena'); // in the editor a live pulse asks first; the person's Go opens it
 	await h.eventually(
 		() =>
 			A.page.evaluate(() => {

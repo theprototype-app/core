@@ -124,6 +124,15 @@ async function toastShown(page, text) {
 	return toast(page, text).first().isVisible().catch(() => false);
 }
 
+/** Outside Play a Travel node asks first ("The game wants to go to ..."): press Go on that card, as a person would
+ * (a real pointer press on the button). `scene` narrows it to one scene's card.
+ * @param {import('playwright').Page} page @param {string} [scene] @param {number} [ms] */
+async function travelGo(page, scene = '', ms = 15000) {
+	const card = toast(page, scene ? 'The game wants to go to "' + scene + '".' : 'The game wants to go to "').first();
+	await card.waitFor({ state: 'visible', timeout: ms });
+	await card.locator('button', { hasText: /^Go$/ }).click();
+}
+
 // Headless Chromium renders WebGL through SwiftShader by default, which makes the
 // viewport the frame-rate bottleneck (measured: ~4.5 fps at 1280x720 with the AO
 // pass on). These flags hand ANGLE the real GPU when there is one — ANGLE falls
@@ -2028,4 +2037,4 @@ async function listOfficialModule(page, id, files, opts = {}) {
 	return entry;
 }
 
-module.exports = { servedIsLocalBuild, finishSection, t, sleep, pageEval, URL, toast, toastShown, paneHandleClick, coverageKey, openDial, GPU_ARGS, WEBGPU_ARGS, webgpuPremise, N6_UA, PATIENT_CLICK_MS, BATTERY_CI, LEAN_DRAW, SLOW_RUNNER_FPS, ciTimeout, ciWait, APPROVE_LABEL, approveButton, watchPress, check, launch, setupPage, setupPageQuiet, connect, leavePlay, eventually, caughtUp, eventuallyAfter, projectPoint, freshReload, waitForBoot, BOOT_CAP_MS, answerRestore, closePeer, finish, run, installModule, moduleZipPath, listOfficialModule, devOfficialListing, makeCollectibleChains, pageErrors, externalErrors, grabFrame, centeredClip, frameDelta, framePixelsOffColor, AUDIO_ARGS, audioMetrics, renderOffline, envelopeDelta, routeSkies, SKIES_DIR, openWsMode, fixtureMissing, sectionNotRun, evidenceOnly, SECTION_TIERS, RUN_TIERS };
+module.exports = { servedIsLocalBuild, finishSection, t, sleep, pageEval, URL, toast, toastShown, travelGo, paneHandleClick, coverageKey, openDial, GPU_ARGS, WEBGPU_ARGS, webgpuPremise, N6_UA, PATIENT_CLICK_MS, BATTERY_CI, LEAN_DRAW, SLOW_RUNNER_FPS, ciTimeout, ciWait, APPROVE_LABEL, approveButton, watchPress, check, launch, setupPage, setupPageQuiet, connect, leavePlay, eventually, caughtUp, eventuallyAfter, projectPoint, freshReload, waitForBoot, BOOT_CAP_MS, answerRestore, closePeer, finish, run, installModule, moduleZipPath, listOfficialModule, devOfficialListing, makeCollectibleChains, pageErrors, externalErrors, grabFrame, centeredClip, frameDelta, framePixelsOffColor, AUDIO_ARGS, audioMetrics, renderOffline, envelopeDelta, routeSkies, SKIES_DIR, openWsMode, fixtureMissing, sectionNotRun, evidenceOnly, SECTION_TIERS, RUN_TIERS };

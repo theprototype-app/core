@@ -64,3 +64,17 @@ export function noteFileCarried(hashes) {
 	fileCarried = hashes;
 }
 export const carriedByFile = () => fileCarried;
+
+/** the files each scene file opened from disk brought the bytes for, by its mark (`currentLevel.fromFile`)
+ * @type {Map<number, Set<string>>} */
+const openedFiles = new Map();
+let openedSeq = 0;
+/** A scene file opened from disk: its mark, holding the set its reader just filled. @returns {number} */
+export function noteOpenedFile() {
+	openedSeq += 1;
+	openedFiles.set(openedSeq, fileCarried);
+	if (openedFiles.size > 8) openedFiles.delete(/** @type {number} */ (openedFiles.keys().next().value));
+	return openedSeq;
+}
+/** the files the scene file with this mark brought the bytes for (null: not a file opened from disk) @param {any} mark */
+export const openedFileCarried = (mark) => (typeof mark === 'number' ? (openedFiles.get(mark) ?? null) : null);

@@ -1492,7 +1492,9 @@ async function markOpenedUnsaved(payload) {
 	const name = String(payload?.name ?? '').trim() || 'Opened scene';
 	// 80a migration: an old file holding drafts is compared as a file sees the scene (drafts out)
 	const signature = payloadNeedsLiveSignature(payload) ? liveSceneSignature(name) : sceneSignature(payload);
-	currentLevel.set({ hash: '', name, unsaved: true, signature });
+	// strict "My files in a scene": a file opened from disk is marked, with the files it brought the bytes for
+	const { noteOpenedFile } = await import('./sceneRefTrust');
+	currentLevel.set({ hash: '', name, unsaved: true, signature, fromFile: noteOpenedFile() });
 	// loose-scenes fix: the offer itself lives in levels.js now, because travel to a
 	// scene file the project does not name reaches the identical state and the two
 	// copies of this prompt would drift

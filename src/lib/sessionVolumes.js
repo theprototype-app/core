@@ -44,8 +44,8 @@ import { activeSessionProject, activeProjectId } from './sessionProjectState';
 import { cleanVolumeProject, awayLabel, projectRoot, projectName, inProjectFolder, projectVolumeName, freeRootName, neverShared, returnsAs, validSyncNonce, cleanSyncFiles, projectFolderName, readsAsBackups, SYNC_HOST_BACKUP_FOLDER } from './sessionProjectCore.js';
 import { initProjectSync, handleSyncAnswer, signSyncAnswer, syncSoon, bindCopy, boundCopyFolder } from './sessionProjectSync';
 export { projectSyncDebug, answerSyncQuestion, answerSyncWaiting, spendSyncAllowance, syncNow } from './sessionProjectSync';
-import { sceneHashesNow, sessionGuestJoined, hostVouched, onBeforeCaptured, extendBefore, holdUnvouched, releaseHeld } from './sessionProject';
-import { sceneRefs, sceneRefsStrict, setSceneRefs, carriedByFile } from './sceneRefTrust';
+import { sceneHashesNow, sessionGuestJoined, hostVouched, onBeforeCaptured, extendBefore, holdUnvouched, releaseHeld, holdingRefs } from './sessionProject';
+import { sceneRefs, sceneRefsStrict, setSceneRefs, openedFileCarried } from './sceneRefTrust';
 import { createCopyQuestions } from './sessionProjectCore.js';
 // session projects P1: the runtime rides this lazy chunk (Connect's Work in and the suites reach it here)
 export { makeSessionProject, useRememberedProject, workInLibrary, sessionProjectDebug, deactivateSessionProject } from './sessionProject';
@@ -446,7 +446,7 @@ export async function sceneFileCarries() {
 	const project = projectOnly();
 	if (!strict && !project) return null;
 	// what the scene names right now is known before the file is written
-	if (strict) holdScanFiles();
+	holdScanFiles();
 	const vouched = hostVouched();
 	/** @type {any[]} */
 	const items = get(explorerItems) ?? [];
@@ -555,7 +555,7 @@ sceneRefs.subscribe((v) => {
 // the files the scene names in free text (a note, a name) when this room's first guest came: read at that
 // moment, so the strict setting knows them as the host's own too
 onBeforeCaptured((room) => {
-	if (!sceneRefsStrict()) return;
+	if (!holdingRefs()) return;
 	sceneWords.at = 0;
 	wordsBefore = room;
 	void readSceneWords()
@@ -575,17 +575,18 @@ const HOLD_SCAN_MS = 15000;
 /** @type {any} */ let holdTick = null;
 /** @type {any} */ let holdWordsTimer = null;
 let holdLinked = false;
+let holdFilesKey = '';
 
 /** The scene's own file list, now (cheap). */
 function holdScanFiles() {
-	if (!sceneRefsStrict()) return;
+	if (!holdingRefs()) return;
 	const added = holdUnvouched(sceneHashes(), { allowed: allowedRefs });
 	if (added.length) note('held ' + added.map((h) => h.slice(0, 12)).join(' '));
 }
 
 /** The files the scene names in free text too (reads the scene). */
 function holdScanWords() {
-	if (!sceneRefsStrict()) return;
+	if (!holdingRefs()) return;
 	holdScanFiles();
 	if (wordsBefore) return;
 	sceneWords.at = 0;
@@ -611,11 +612,15 @@ if (typeof window !== 'undefined') {
 		holdLinked = linked;
 	});
 	sceneAssets.subscribe(() => {
-		if (!sceneRefsStrict()) return;
+		if (!holdingRefs()) return;
 		// a loose file's own list may fill a moment after the file opened
 		if (Date.now() - openedFileAt < OPENED_FILE_MS) holdOpenedFile();
 		if (!anyLinked()) return;
 		holdScanFiles();
+		// the store also fires on a safety tick with nothing changed: read the free text only when the list moved
+		const key = [...sceneHashes()].sort().join(' ');
+		if (key === holdFilesKey) return;
+		holdFilesKey = key;
 		clearTimeout(holdWordsTimer);
 		holdWordsTimer = setTimeout(holdScanWords, 2000);
 	});
@@ -624,7 +629,7 @@ if (typeof window !== 'undefined') {
 	});
 	// a scene file somebody handed us (opened from disk): its references are not ours until we share the files
 	currentLevel.subscribe((/** @type {any} */ level) => {
-		if (!level?.unsaved || level.adopted || !sceneRefsStrict()) return;
+		if (!level?.unsaved || !openedFileCarried(level.fromFile) || !holdingRefs()) return;
 		openedFileAt = Date.now();
 		setTimeout(() => holdOpenedFile(true), 0);
 		setTimeout(() => holdOpenedFile(true), 3000);
@@ -635,13 +640,14 @@ if (typeof window !== 'undefined') {
 let openedFileAt = 0;
 const OPENED_FILE_MS = 5000;
 
-/** A loose scene file was opened: every file of ours it names without bringing the bytes is held (nothing in it
- * is "the scene as I left it"). @param {boolean} [text] read the scene's free text too */
+/** A scene file opened from disk: every file of ours it names without bringing the bytes is held (nothing in it
+ * is "the scene as I left it"). Only a file opened from disk (`fromFile`): the person's own Library and Sessions
+ * scenes are theirs. @param {boolean} [text] read the scene's free text too */
 function holdOpenedFile(text = false) {
 	/** @type {any} */
 	const level = get(currentLevel);
-	if (!level?.unsaved || level.adopted || !sceneRefsStrict()) return;
-	const carried = carriedByFile();
+	const carried = level?.unsaved ? openedFileCarried(level.fromFile) : null;
+	if (!carried || !holdingRefs()) return;
 	const allowed = { has: (/** @type {string} */ h) => allowedRefs.has(h) || carried.has(h) };
 	const hold = (/** @type {Iterable<string>} */ named) => {
 		const added = holdUnvouched(named, { allowed, everything: true });

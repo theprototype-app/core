@@ -114,6 +114,9 @@ function heldPrivately(hash) {
 	return get(explorerItems).some(mine) || get(hiddenItems).some(mine);
 }
 
+/** The held list is kept under the strict setting and under "This project" (both copy or answer from `before`). */
+export const holdingRefs = () => sceneRefsStrict() || get(shareScope) === 'thisProject';
+
 /**
  * Strict setting: remember the files of ours the scene names that we do not vouch for (`named` = the scene's
  * files, and the ones its free text names). `everything`: the scene came from a file somebody handed us, so
@@ -121,7 +124,7 @@ function heldPrivately(hash) {
  * @param {{allowed?: {has: (h: string) => boolean}, everything?: boolean}} [o] @returns {string[]} the files added
  */
 export function holdUnvouched(named, o = {}) {
-	if (!sceneRefsStrict()) return [];
+	if (!holdingRefs()) return [];
 	const none = { has: () => false };
 	const add = unvouchedNamed({ named, sceneFile: sceneFileHashes(false), vouched: o.everything ? none : hostVouched(), allowed: o.allowed ?? none, mine: heldPrivately });
 	const before = heldRefs;
@@ -145,7 +148,7 @@ export function heldRefsDebug() {
 export function hostVouched() {
 	const strict = sceneRefsStrict();
 	// the scene's files when this room's first guest arrived, kept with the session record (a reload keeps them)
-	return vouchedHashes({ room: myRoom(), linked: linkedNow(), before: get(sessionProjectRecord)?.before, scene: sceneHashesNow(), sceneFile: sceneFileHashes(!strict), held: strict ? heldRefs : null });
+	return vouchedHashes({ room: myRoom(), linked: linkedNow(), before: get(sessionProjectRecord)?.before, scene: sceneHashesNow(), sceneFile: sceneFileHashes(!strict), held: holdingRefs() ? heldRefs : null });
 }
 
 /**
@@ -341,7 +344,7 @@ export function sessionGuestJoined(peerId, guestsBefore) {
 	if (!guestsBefore && room && get(sessionProjectRecord)?.before?.room !== room) {
 		// strict "My files in a scene": once this page has had a guest, a new room (our id changed) keeps the list
 		// from before that guest; the scene as it is now may carry what a guest wrote
-		const hashes = sceneRefsStrict() && pageBefore ? pageBefore : [...sceneHashesNow()];
+		const hashes = holdingRefs() && pageBefore ? pageBefore : [...sceneHashesNow()];
 		pageBefore = hashes;
 		setSessionProjectRecord({ ...(get(sessionProjectRecord) ?? {}), before: { room, hashes } });
 		try {

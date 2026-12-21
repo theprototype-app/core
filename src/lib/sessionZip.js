@@ -57,7 +57,7 @@ function noteBundledVersions(entries) {
  * lives with the session's sharing rules (sessionVolumes.sceneFileCarries); if it cannot be read, nothing rides.
  * @returns {Promise<{may: (hash: string) => boolean, leftOut: (hashes: string[]) => void} | null>}
  */
-async function sceneFileRule() {
+export async function sceneFileRule() {
 	if (!sceneRefsStrict() && get(shareScope) !== 'thisProject') return null;
 	try {
 		return await (await import('./sessionVolumes')).sceneFileCarries();
@@ -239,7 +239,7 @@ async function restoreZipAssets(entries, strFromU8) {
 	const strict = sceneRefsStrict();
 	/** @type {Set<string>} */
 	const carried = new Set();
-	if (strict) noteFileCarried(carried);
+	noteFileCarried(carried);
 	if (!index.length) return;
 	const { applyAssetFile } = await import('./assetShare');
 	const hashBytes = strict ? (await import('./explorer')).hashBytes : null;

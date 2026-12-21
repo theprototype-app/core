@@ -16,6 +16,7 @@ import {
 } from './moduleSDK';
 import { createModuleScope, modulePrologue, attachModuleScope, releasePrologue } from './sdk/moduleScope.js';
 import { isCoreModuleId, officialEntry, officialInstallUrl, officialStatus, isOfficialSource, safeModulePath, mismatchText, unlistedText } from './moduleIntegrity.js';
+import { setEngineOfficialCheck } from './behaviours/engines.js'; // 116: official engine pieces
 
 /** an official module's download is bounded before anything is checked or kept */
 const OFFICIAL_MAX_FILES = 256;
@@ -34,6 +35,9 @@ const OFFICIAL_MAX_BYTES = 128 * 1024 * 1024;
  * @type {import('svelte/store').Writable<string[]>} */
 export const officialModuleIds = writable([]);
 
+// 116: an official module's engine piece (a game's ball, putter, board) is reachable from scene code that came from
+// elsewhere only while the module's RUNNING copy passed the check (sandbox/behaviours.js pieceKey)
+setEngineOfficialCheck((id) => get(officialModuleIds).includes(id));
 // the list follows what RUNS: a module that was switched off or unloaded is not in it
 loadedModulesChanged.subscribe(() => officialModuleIds.update((ids) => (ids.every(isModuleLoaded) ? ids : ids.filter(isModuleLoaded))));
 

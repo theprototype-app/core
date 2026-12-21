@@ -27,7 +27,8 @@ import { beginStartView, settleStartView, sceneHoldsCamera } from './startView';
 import { startSimOnLoad } from './sim/simOnLoad.js';
 import { animatedImportsRestore } from './animatedImports';
 import { animations, animationsRestore } from './animationPreview';
-import { scenePost, scenePostRestore } from './scenePost';
+import { scenePost, scenePostRestore, scenePostSnapshot } from './scenePost';
+import { sessionNow } from './sessionClock';
 import { bakeRecord, sceneBakeRestore } from './sceneBake'; // 98 P1
 import { environment, environmentRestore } from './environment';
 import { scenePhysicsState_, scenePhysicsRestore } from './scenePhysics';
@@ -804,12 +805,25 @@ async function applyRestore(snapshot, offer = null) {
 	const refills = [];
 	// 2.0: the side fields as the upgrade steps leave them (a snapshot from an older build says less: format/upgrades.js)
 	let sideFields = upgradeSnapshotFields(snapshot);
+	// a reloaded host pressing Restore while the session is linked: the session may hold newer scene-wide settings
+	// than this draft (a guest changed the sky or the gravity during the reload). A single-stamp block of the draft
+	// goes back only when its saved stamp is newer than the one on screen, so the room is not rolled back
+	const roomPeer = /** @type {any} */ (get(peers));
+	const linked = !!roomPeer && (roomPeer.openedPeers?.size ?? Object.keys(roomPeer.connections ?? {}).length) > 0;
+	// a stamp further ahead of the session clock than a clock can drift is not believed (a peer can send any number)
+	const believed = (/** @type {number} */ at) => (at > sessionNow() + 60000 ? 0 : at);
+	const roomNewer = (/** @type {any} */ saved, /** @type {any} */ current) =>
+		linked && (Number(saved?.changedAt) || 0) <= believed(Number(current?.changedAt) || 0);
+	// the post block is the scene look AND every camera look: its stamp is the newest of them
+	const postStamp = (/** @type {any} */ post) => ({
+		changedAt: Math.max(Number(post?.changedAt) || 0, ...Object.values(post?.stacks ?? {}).map((/** @type {any} */ st) => Number(st?.changedAt) || 0))
+	});
 	try {
 		// 36 L2: the saved view first, before any object exists (startView.js)
 		beginStartView(job, snapshot.camera, { hold: sceneHoldsCamera(sideFields.physics) });
 		// 33 L1: sky and lights before the objects, so pieces warming as their packs land
 		// compile for THIS scene's lights (see sessions.applySession)
-		environmentRestore(sideFields.environment, true);
+		if (!roomNewer(sideFields.environment, get(environment))) environmentRestore(sideFields.environment, true);
 		// the look off-frame, then two near-empty frames for the post stack's own shaders, then
 		// hold for the build (the reasoning is in sessions.applySession)
 		holdFrames();
@@ -818,7 +832,7 @@ async function applyRestore(snapshot, offer = null) {
 			releaseFrames();
 			return null;
 		}
-		scenePostRestore(sideFields.post, true);
+		if (!roomNewer(postStamp(sideFields.post), postStamp(scenePostSnapshot()))) scenePostRestore(sideFields.post, true);
 		sceneBakeRestore(sideFields.bake, true);
 		await within(warmComposer(), WARM_WAIT_MS);
 		releaseFrames();
@@ -941,14 +955,14 @@ async function applyRestore(snapshot, offer = null) {
 		// A6.1: and so do the sky and the gravity (absent = the scene's default, which
 		// is what an older snapshot without these fields means)
 		// (the environment was restored before the objects — see the build loop)
-		scenePhysicsRestore(sideFields.physics, true);
+		if (!roomNewer(sideFields.physics, get(scenePhysicsState_))) scenePhysicsRestore(sideFields.physics, true);
 		embedRestore(sideFields.embed);
 		soundEditsRestore(sideFields.soundEdits, true); // FORM-07b: a trimmed sound survives a reload, as in a saved scene
 		scenePanelsRestore(sideFields.scenePanels ?? null, true); // 67 S2
 		// resume:false — a reload must not start the beat lab on its own, the same
 		// reasoning that keeps MUSIC out of this snapshot entirely
 		transportRestore(sideFields.transport, true, { resume: false });
-		patchRestore(sideFields.patch, true);
+		if (!roomNewer(sideFields.patch, get(patch))) patchRestore(sideFields.patch, true);
 		// same reasoning: replicate, so a restore into a live room brings the HUD too
 		hudDocsRestore(sideFields.hud, true, true);
 		sequencesRestore(sideFields.sequences ?? null, true, true); // 48 S2

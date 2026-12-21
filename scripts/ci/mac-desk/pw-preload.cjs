@@ -57,6 +57,9 @@ if (!global.__macPwPreload) {
 	Module._load = function (request, ...rest) {
 		const r = load.call(this, request, ...rest);
 		if (request === 'playwright' || request === 'playwright-core' || request === '@playwright/test') return patch(r);
+		// an ESM `import('playwright-core')` (tools/agent's browserEngine) reaches the CJS loader as an ABSOLUTE path,
+		// never the bare name, so the agent package's own Chromium got no mDNS flag and two agent pages never linked
+		if (typeof request === 'string' && /[\\/]node_modules[\\/](playwright|playwright-core)[\\/]index\.js$/.test(request)) return patch(r);
 		return r;
 	};
 }

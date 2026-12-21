@@ -15,9 +15,9 @@
 // dispatch) — the host answers with its state only when the re-entry changed it, so a handler
 // holding a nested state object across an ordinary kit call keeps writing into the live one.
 
-import { loadSandbox, Guest, fromGuestJson } from './engine.js';
+import { loadSandbox, Guest, fromGuestJson, ownFunction, ownValue } from './engine.js';
 import { wrapSource } from '../behaviours/source.js';
-import { behaviour as markBehaviour } from '../behaviours/define.js';
+import { behaviour as markBehaviour, behaviourContexts } from '../behaviours/define.js';
 
 /** context members that only READ (no state sync around them) */
 const PURE = new Set(['rand', 'randInt', 'pick', 'now', 'log', 'isAuthority', 'me', 'players', 'find', 'findAll', 'cancel']);
@@ -48,13 +48,15 @@ class BehaviourGuest extends Guest {
 		super(
 			rt,
 			{
+				__proto__: null,
 				// a context member (`this.<name>(…)`), with or without the state sync
 				ctx: (/** @type {string} */ name, /** @type {any[]} */ args, /** @type {any} */ guestState) => self.ctxCall(name, args, guestState),
 				// `this.kit.<piece>.<call>(…)` and the free `kit`
 				kit: (/** @type {string} */ piece, /** @type {string} */ name, /** @type {any[]} */ args, /** @type {any} */ guestState) => self.kitCall(piece, name, args, guestState),
 				kitShape: () => self.kitShape()
 			},
-			[BEHAVIOUR_PRELUDE]
+			[BEHAVIOUR_PRELUDE],
+			{ given: true } // an event payload carries functions of the app's (refuse, entity.is): the guest may hold those
 		);
 		self = this;
 		/** @type {any} */ this.hostCtx = null;
@@ -82,9 +84,9 @@ class BehaviourGuest extends Guest {
 	ctxCall(name, args, guestState) {
 		const ctx = this.hostCtx;
 		if (!ctx) throw new Error('this.' + name + ' is available inside handlers and methods');
-		if (DATA.has(name)) throw new TypeError('this.' + name + ' is not a function');
-		const fn = ctx[name];
-		if (typeof fn !== 'function') throw new TypeError('this.' + name + ' is not a function');
+		// the guest names the member: an OWN function of the context only (never an inherited one, never a getter)
+		const fn = DATA.has(name) ? null : ownFunction(ctx, name);
+		if (!fn) throw new TypeError('this.' + String(name) + ' is not a function');
 		const list = Array.isArray(args) ? args : [];
 		if (PURE.has(name)) return { v: fn.apply(ctx, list) };
 		return this.synced(guestState, () => fn.apply(ctx, list));
@@ -94,10 +96,12 @@ class BehaviourGuest extends Guest {
 	kitCall(piece, name, args, guestState) {
 		const face = this.boundKit ?? this.hostCtx?.kit;
 		if (!face) throw new Error('kit is available inside handlers and methods (not at the top of the file)');
-		const api = face[piece];
-		const fn = api?.[name];
-		if (typeof fn !== 'function') throw new TypeError('kit.' + piece + '.' + name + ' is not a function');
-		return this.synced(guestState, () => fn(...(Array.isArray(args) ? args : [])));
+		// the guest names both: an OWN piece of the face, then an OWN function of that piece
+		const api = ownValue(face, piece);
+		const fn = api && typeof api === 'object' ? ownFunction(api, name) : null;
+		if (!fn) throw new TypeError('kit.' + String(piece) + '.' + String(name) + ' is not a function');
+		// a kit call may answer with a function of the app's (the `off` of a listener): that one the guest may hold
+		return this.synced(guestState, () => this.allow(fn(...(Array.isArray(args) ? args : []))));
 	}
 
 	/** the kit face's shape: `{piece: {name: 'fn' | value}}` */
@@ -105,14 +109,14 @@ class BehaviourGuest extends Guest {
 		const face = this.boundKit ?? this.hostCtx?.kit;
 		if (!face) return null;
 		/** @type {Record<string, any>} */
-		const shape = {};
+		const shape = Object.create(null);
 		for (const [piece, api] of Object.entries(face)) {
 			if (!api || typeof api !== 'object') {
 				shape[piece] = { __value: json(api) };
 				continue;
 			}
 			/** @type {Record<string, any>} */
-			const members = {};
+			const members = Object.create(null);
 			for (const [name, v] of Object.entries(api)) members[name] = typeof v === 'function' ? 'fn' : { __value: json(v) };
 			shape[piece] = members;
 		}
@@ -124,8 +128,8 @@ class BehaviourGuest extends Guest {
 		const ctx = this.hostCtx;
 		if (!ctx) return null;
 		/** @type {Record<string, string>} */
-		const members = {};
-		for (const key of Object.keys(ctx)) if (!DATA.has(key)) members[key] = PURE.has(key) ? 'pure' : 'sync';
+		const members = Object.create(null);
+		for (const key of Object.keys(ctx)) if (!DATA.has(key) && ownFunction(ctx, key)) members[key] = PURE.has(key) ? 'pure' : 'sync';
 		return { id: ctx.id, params: json(ctx.params), state: json(ctx.state), object: json(ctx.object), members };
 	}
 
@@ -134,7 +138,7 @@ class BehaviourGuest extends Guest {
 		const guest = this;
 		const stub = function (/** @type {any[]} */ ...args) {
 			// @ts-ignore core.js calls every handler, method and closure with the instance context
-			if (this && typeof this === 'object' && 'state' in this) guest.hostCtx = this;
+			if (this && typeof this === 'object' && behaviourContexts.has(this)) guest.hostCtx = this;
 			const out = guest.callEntry('__enter', id, guest.entryData(), args);
 			if (out && typeof out === 'object' && 's' in out) guest.takeGuestState(out.s);
 			if (out?.e) {
@@ -146,6 +150,7 @@ class BehaviourGuest extends Guest {
 			return out?.r;
 		};
 		this.released.register(stub, id);
+		this.allowed.add(stub); // it only calls back into this guest
 		return stub;
 	}
 }

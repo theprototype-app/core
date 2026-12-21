@@ -18,6 +18,7 @@ import { newGuest, loadSandbox } from './engine.js';
 let reads = null;
 
 const ops = {
+	__proto__: null,
 	/** @param {string} ref */
 	find: (ref) => (reads ? reads.find(String(ref ?? '').slice(0, 120)) : null),
 	selected: () => (reads ? reads.selected() : [])

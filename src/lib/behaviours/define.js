@@ -50,6 +50,9 @@ export function outputsOf(def) {
 	return Array.isArray(def?.outputs) ? def.outputs.map(String).filter((/** @type {string} */ n) => SOCKET_NAME.test(n)) : [];
 }
 
+/** the handler contexts the runtime (core.js) made: the only `this` a sandboxed handler stub takes its state from */
+export const behaviourContexts = new WeakSet();
+
 /** names a method may not take (they are the handler `this`'s own members) */
 export const CONTEXT_MEMBERS = [
 	'params',
@@ -176,7 +179,7 @@ export function problems(def) {
 	for (const n of inputsOf(def)) {
 		// the runtime's own events keep their names (`on.start` runs once when the behaviour starts)
 		if (RESERVED_INPUTS.includes(n)) out.push('input "' + n + '" is a built-in event name. Call it e.g. "' + n + 'Pressed"');
-		else if (typeof def.on?.[n] !== 'function') out.push('input "' + n + '" has no on.' + n + ' handler');
+		else if (!def.on || !Object.hasOwn(def.on, n) || typeof def.on[n] !== 'function') out.push('input "' + n + '" has no on.' + n + ' handler');
 	}
 	for (const [name, fn] of Object.entries(def.on ?? {})) if (typeof fn !== 'function') out.push('on.' + name + ' is not a function');
 	return out;

@@ -185,6 +185,7 @@ export default behaviour({ name: 'R', on: { load() { for (let i = 0; i < 10; i++
 		const { def, scope } = await compileBehaviourInGuest(src);
 		const face = { levels: { select: () => (spin(ENGINE_EXCUSED_FRAME_MS / 4), true) } };
 		const ctx = { id: 'b6', params: {}, state: /** @type {any} */ ({}), object: null, kit: face };
+		behaviourContexts.add(ctx); // the app registers every handler context (behaviours/core.js)
 		scope.bind(face);
 		for (let f = 0; f < 4; f++) {
 			try { def.on.load.call(ctx); } catch { /* paused */ }
@@ -203,6 +204,7 @@ export default behaviour({ name: 'R', on: { load() { for (let i = 0; i < 10; i++
 export default behaviour({ name: 'R', on: { load() { kit.levels.select(1); }, inner() { kit.levels.current(); } } });`;
 		const { def, scope } = await compileBehaviourInGuest(src);
 		const ctx = { id: 'b7', params: {}, state: /** @type {any} */ ({}), object: null, kit: /** @type {any} */ (null) };
+		behaviourContexts.add(ctx); // the app registers every handler context (behaviours/core.js)
 		// select() runs host work, then a listener re-enters the same code (inner), whose kit call runs more host work
 		const face = { levels: { select: () => { spin(10); def.on.inner.call(ctx); return true; }, current: () => (spin(10), 1) } };
 		ctx.kit = face;

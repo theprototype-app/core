@@ -84,7 +84,8 @@ export function noteEditMessage(data, at, opts = {}) {
 	}
 	if (running && data.type === 'move') return;
 	const field = Object.prototype.hasOwnProperty.call(STAMPED_TOO, data.type) ? STAMPED_TOO[data.type] : null;
-	const id = gatedUuid(data) ?? (field && typeof data[field] === 'string' && data[field] ? data[field] : null);
+	const v = field ? data[field] : null;
+	const id = gatedUuid(data) ?? (typeof v === 'string' && v && v.length <= 128 && !/^(scene|post:.*)$/.test(v) ? v : null);
 	if (!id) return;
 	// only making it again brings a removed object back: what follows its removal about the same id (its flow going,
 	// a lock let go) is not a change of it. A part that came back inside its parent is in the scene: then it is one.
@@ -121,12 +122,16 @@ export function knownForAsk(peerId, holds) {
 	const rows = (/** @type {Map<string, Stamp>} */ map, /** @type {boolean} */ held) => {
 		/** @type {[string, number][]} */
 		const out = [];
-		for (const [id, stamp] of map) {
+		// newest first, and stop at KNOWN_SENT: `holds` walks the scene, so never once per row of a big table
+		const ids = [...map.keys()];
+		for (let i = ids.length - 1; i >= 0 && out.length < KNOWN_SENT; i--) {
+			const id = ids[i];
+			const stamp = /** @type {Stamp} */ (map.get(id));
 			if (held && peerId && stamp.from === peerId) continue;
 			if (held && holds && !holds(id)) continue;
 			out.push([id, stamp.at]);
 		}
-		return out.slice(-KNOWN_SENT);
+		return out.reverse();
 	};
 	const e = rows(edits, true);
 	const g = rows(gone, false);

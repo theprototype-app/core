@@ -44,6 +44,11 @@ export function cutUp(job) {
 		return roughen(piece, { amount: r.amount * one, scale: r.scale * one, times });
 	});
 	const count = all.reduce((n, p) => n + p.mats.length * 3, 0);
+	// the inside has a grain of its own, laid on along the axes; wood's runs along the wood
+	const box = boundsOf(job.corners);
+	const sizes = [0, 1, 2].map((k) => box.max[k] - box.min[k]);
+	const along = job.grain && 'xyz'.includes(job.grain) ? 'xyz'.indexOf(job.grain) : sizes.indexOf(Math.max(...sizes));
+	const tile = Math.max(0.05, one * 2.2);
 	const position = new Float32Array(count * 3);
 	const normal = new Float32Array(count * 3);
 	const uv = new Float32Array(count * 2);
@@ -62,7 +67,14 @@ export function cutUp(job) {
 					// a hair bigger than it is: edges that meet corners halfway would let the light through
 					for (let q = 0; q < 3; q++) position[to * 3 + q] = piece.corners[k + q] + (piece.corners[k + q] - piece.center[q]) * 0.002;
 					normal.set([piece.corners[k + 3], piece.corners[k + 4], piece.corners[k + 5]], to * 3);
-					uv.set([piece.corners[k + 6], piece.corners[k + 7]], to * 2);
+					if (slot < job.slots) uv.set([piece.corners[k + 6], piece.corners[k + 7]], to * 2);
+					else {
+						const n = [3, 4, 5].map((q) => Math.abs(piece.corners[t * 24 + q]));
+						const face = n.indexOf(Math.max(...n));
+						const [a, b] = [0, 1, 2].filter((q) => q !== face);
+						const [u, v] = a === along ? [b, a] : [a, b];
+						uv.set([piece.corners[k + u] / tile + piece.id * 0.37, piece.corners[k + v] / tile + piece.id * 0.61], to * 2);
+					}
 				}
 			}
 			if (to > start) pieces[i].ranges.push([start, to - start]);

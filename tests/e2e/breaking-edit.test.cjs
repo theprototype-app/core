@@ -51,6 +51,11 @@ h.run(async () => {
 	await tp((u) => (window.__be.S.objectActions.selectObject(u), window.__be.S.inspectorClose.set(false)), wall);
 	await A.page.locator('#break-as-glass').waitFor({ state: 'attached', timeout: 20000 });
 	const press = (id) => A.page.locator('#' + id).evaluate((el) => el.click());
+	const mode = () => tp((k) => window.__be.named(k)?.userData.physics?.mode, 'Wall');
+	await tp((u) => window.__be.S.physics.setPhysicsFor(u, { mode: 'dynamic' }), wall);
+	await A.page.locator('#break-static').waitFor({ state: 'attached', timeout: 10000 });
+	await press('break-static');
+	await h.eventually(mode, (m) => m === 'static', '3: a wall that could move is made to stand still', 10000);
 	await press('break-as-glass');
 	await h.eventually(() => cfg('Wall'), (c) => c?.pattern === 'glass' && c.hold === 'edges', '3: a preset', 10000);
 	await tp(() => window.__be.S.history.undo());

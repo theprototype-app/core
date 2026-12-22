@@ -94,7 +94,7 @@ const puffs = [];
 const bits = [];
 
 const DUST_VERTEX = `
-attribute vec4 puff; attribute vec4 tint; varying vec4 vTint; varying float vSeed;
+attribute vec4 puff; attribute vec4 tint; varying vec4 vTint; varying float vSeed; varying vec2 vFoot;
 uniform float tall;
 #include <common>
 #include <logdepthbuf_pars_vertex>
@@ -103,10 +103,12 @@ void main() {
 	gl_Position = projectionMatrix * mv;
 	gl_PointSize = min(512.0, puff.x * projectionMatrix[1][1] * tall / max(0.05, gl_Position.w));
 	vTint = tint; vSeed = puff.y;
+	// how high the middle is over the floor, and how much height one puff covers from here: it thins out before it meets it
+	vFoot = vec2(puff.z, puff.x * abs(viewMatrix[1][1]));
 	#include <logdepthbuf_vertex>
 }`;
 const DUST_FRAGMENT = `
-varying vec4 vTint; varying float vSeed;
+varying vec4 vTint; varying float vSeed; varying vec2 vFoot;
 #include <common>
 #include <logdepthbuf_pars_fragment>
 float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -117,6 +119,7 @@ void main() {
 	vec2 q = gl_PointCoord - 0.5;
 	float cloud = n(q * 5.0 + vSeed * 37.0) * 0.6 + n(q * 11.0 + vSeed * 91.0) * 0.4;
 	float a = smoothstep(0.5, 0.05, length(q) + (cloud - 0.5) * 0.34);
+	a *= smoothstep(0.0, 0.3 * vFoot.y + 0.02, vFoot.x - q.y * vFoot.y);
 	gl_FragColor = vec4(vTint.rgb * (0.82 + 0.3 * cloud), vTint.a * a);
 	if (gl_FragColor.a < 0.004) discard;
 	#include <tonemapping_fragment>
@@ -159,17 +162,18 @@ export function crashAt(it, at, w, pieces, dv = 0) {
 	const pale = color.clone().lerp(new THREE.Color(0xffffff), 0.35);
 	const rnd = Math.random;
 	const spread = size * (first ? Math.min(4, 1 + Math.sqrt(pieces) * 0.35) : 0.7);
+	const floor = first ? (it.floor ?? at.y - 1) : at.y - 0.05;
 	const clouds = Math.round(cfg.dust * (first ? 6 + hard * 14 : hard * 5));
 	for (let i = 0; i < clouds; i++) {
 		if (puffs.length >= PUFFS) puffs.shift();
 		const v = new THREE.Vector3(rnd() - 0.5, rnd() * 0.6, rnd() - 0.5).multiplyScalar(1.2 + hard * 1.8);
-		puffs.push({ p: at.clone().addScaledVector(v, spread * 0.4), v, age: -rnd() * 0.08, life: 1.1 + rnd() * 1.6 + hard, size: (0.35 + rnd() * 0.7) * (0.35 + spread * 0.7), thick: 0.22 + 0.3 * cfg.dust, ...{ color: pale, seed: rnd() } });
+		puffs.push({ p: at.clone().addScaledVector(v, spread * 0.4), v, age: -rnd() * 0.08, life: 1.1 + rnd() * 1.6 + hard, size: (0.35 + rnd() * 0.7) * (0.35 + spread * 0.7), thick: 0.22 + 0.3 * cfg.dust, ...{ color: pale, seed: rnd(), floor } });
 	}
 	const chips = Math.round((first ? 14 + hard * 40 : hard * 6) * (cfg.pattern === 'glass' ? 1.3 : 1));
 	for (let i = 0; i < chips; i++) {
 		if (bits.length >= CRUMBS) bits.shift();
 		const v = new THREE.Vector3(rnd() - 0.5, rnd() * 0.8, rnd() - 0.5).multiplyScalar(2 + rnd() * 4 * (0.4 + hard));
-		bits.push({ p: at.clone().addScaledVector(v, spread * 0.1), v, r: new THREE.Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize(), w: (rnd() - 0.5) * 30, age: 0, life: 1 + rnd() * 1.6, size: size * (0.03 + rnd() ** 2 * 0.09), ...{ color } });
+		bits.push({ p: at.clone().addScaledVector(v, spread * 0.1), v, r: new THREE.Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize(), w: (rnd() - 0.5) * 30, age: 0, life: 1 + rnd() * 1.6, floor, size: size * (0.03 + rnd() ** 2 * 0.09), ...{ color } });
 	}
 }
 
@@ -201,7 +205,7 @@ export function settle(ms, dt) {
 		c.v.y += dt * 0.12;
 		c.p.addScaledVector(c.v, dt);
 		position.setXYZ(n, c.p.x, c.p.y, c.p.z);
-		puff.setXYZW(n, c.size * (0.45 + 1.5 * Math.sqrt(k)), c.seed, 0, 0);
+		puff.setXYZW(n, c.size * (0.45 + 1.5 * Math.sqrt(k)), c.seed, c.p.y - c.floor, 0);
 		tint.setXYZW(n, c.color.r, c.color.g, c.color.b, c.age < 0 ? 0 : c.thick * Math.min(1, k * 14) * (1 - k) ** 1.6);
 		n++;
 	}
@@ -217,8 +221,8 @@ export function settle(ms, dt) {
 		}
 		c.v.y -= 9.8 * dt;
 		c.p.addScaledVector(c.v, dt);
-		if (c.p.y < c.size) {
-			c.p.y = c.size;
+		if (c.p.y < c.floor + c.size) {
+			c.p.y = c.floor + c.size;
 			c.v.set(c.v.x * 0.5, Math.abs(c.v.y) * 0.25, c.v.z * 0.5);
 			c.w *= 0.5;
 		}

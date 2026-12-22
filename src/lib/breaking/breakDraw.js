@@ -10,6 +10,49 @@ const INSIDE = {
 	wood: { tint: 1, white: 0.28, rough: 0.85 },
 	glass: { tint: 1, white: 0.2, rough: 0.15 }
 };
+/** @type {Map<string, any>} */
+const grains = new Map();
+/** the inside's grain: light and dark that tiles, made once @param {string} pattern */
+function grainOf(pattern) {
+	const had = grains.get(pattern);
+	if (had) return had;
+	const N = 128;
+	const wood = pattern === 'wood';
+	const cell = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ s) => {
+		const v = Math.sin(x * 127.1 + y * 311.7 + s * 74.7) * 43758.5453;
+		return v - Math.floor(v);
+	};
+	// value noise that comes round again after `w` by `h` cells
+	const noise = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ w, /** @type {number} */ h) => {
+		const [u, v] = [(x / N) * w, (y / N) * h];
+		const [i, j] = [Math.floor(u), Math.floor(v)];
+		const [f, g] = [u - i, v - j].map((t) => t * t * (3 - 2 * t));
+		const at = (/** @type {number} */ a, /** @type {number} */ b) => cell((i + a) % w, (j + b) % h, w * 3 + h);
+		return (at(0, 0) * (1 - f) + at(1, 0) * f) * (1 - g) + (at(0, 1) * (1 - f) + at(1, 1) * f) * g;
+	};
+	const data = new Uint8Array(N * N * 4);
+	for (let y = 0; y < N; y++)
+		for (let x = 0; x < N; x++) {
+			let v = wood ? noise(x, y, 14, 2) * 0.45 + noise(x, y, 40, 3) * 0.35 + noise(x, y, 64, 12) * 0.2 : noise(x, y, 5, 5) * 0.35 + noise(x, y, 17, 17) * 0.3 + noise(x, y, 64, 64) * 0.35;
+			v = wood ? 0.5 + v * 0.6 : 0.55 + v * 0.55;
+			// grit in stone and brick: a few dark grains, a few bright ones
+			const g = wood ? 0.5 : noise(x, y, 43, 43);
+			if (g > 0.86) v *= 0.66;
+			else if (g < 0.1) v *= 1.22;
+			data.set([v, v, v].map((c) => Math.min(255, Math.round(c * 255))), (y * N + x) * 4);
+			data[(y * N + x) * 4 + 3] = 255;
+		}
+	const map = new THREE.DataTexture(data, N, N);
+	map.wrapS = map.wrapT = THREE.RepeatWrapping;
+	map.magFilter = THREE.LinearFilter;
+	map.minFilter = THREE.LinearMipmapLinearFilter;
+	map.generateMipmaps = true;
+	map.anisotropy = 4;
+	map.colorSpace = THREE.SRGBColorSpace;
+	map.needsUpdate = true;
+	grains.set(pattern, map);
+	return map;
+}
 /** @param {any} material the outside's @param {import('./breakCore.js').Breakable} cfg */
 export function insideMaterial(material, cfg) {
 	const how = INSIDE[cfg.pattern] ?? INSIDE.stone;
@@ -21,7 +64,7 @@ export function insideMaterial(material, cfg) {
 		if (material?.map) color.multiply(new THREE.Color(cfg.pattern === 'wood' ? 0xb98d5a : cfg.pattern === 'brick' ? 0xa65a40 : 0x9a948a));
 		color.multiplyScalar(how.tint).lerp(new THREE.Color(cfg.pattern === 'wood' ? 0xf0d9ae : 0xffffff), how.white);
 	}
-	const m = new THREE.MeshStandardMaterial({ color, roughness: how.rough, metalness: 0 });
+	const m = new THREE.MeshStandardMaterial({ color, roughness: how.rough, metalness: 0, map: cfg.pattern === 'glass' ? null : grainOf(cfg.pattern) });
 	if (material?.transparent) Object.assign(m, { transparent: true, opacity: Math.min(1, (material.opacity ?? 1) + 0.25), depthWrite: material.depthWrite });
 	return m;
 }

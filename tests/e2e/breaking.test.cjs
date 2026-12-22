@@ -59,8 +59,8 @@ h.run(async () => {
 			return out;
 		},
 		[
-			['wall', 'box', [0, 1, 0], [3, 2, 0.3], {}],
-			['pane', 'box', [6, 1, 0], [2, 2, 0.03], {}],
+			['wall', 'box', [0, 1, 0], [3, 2, 0.3], { physics: { mode: 'static' } }],
+			['pane', 'box', [6, 1, 0], [2, 2, 0.03], { physics: { mode: 'static' } }],
 			['vase', 'sphere', [-5, 5, 0], [0.4, 0.4, 0.4], { physics: { mode: 'dynamic', mass: 1 } }],
 			['ball', 'sphere', [0, 1.2, 4], [0.35, 0.35, 0.35], { physics: { mode: 'dynamic', mass: 8 } }]
 		]

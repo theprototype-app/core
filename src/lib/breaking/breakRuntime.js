@@ -250,6 +250,7 @@ function take(it, raw) {
 	// (a new day starts at 0, and nothing broke in the future)
 	const since = (now() - hit.t + 86400) % 86400;
 	const age = since > 43200 ? 0 : since;
+	shake(it, hit);
 	if (age > it.cfg.debris || !rubble) return vanish(it, [...loose, ...falls.flat()]);
 	const b = budget();
 	const speed = Math.min(14, Math.sqrt(hit.w) * speedToBreak(it.cfg.strength) * 0.55);
@@ -273,6 +274,27 @@ function take(it, raw) {
 	for (const ids of falls) rubble.add(it, ids, { v: [own.x + along.x * 0.15, own.y, own.z + along.z * 0.15], w: [0, 0, 0] }, b, undefined, undefined, age);
 	it.loose++;
 	if (age < 1) crashAt(it, at, hit.w, loose.length + falls.flat().length);
+}
+const _shift = new THREE.Vector3();
+const _turn = new THREE.Quaternion();
+const _tilt = new THREE.Euler();
+const _one = new THREE.Vector3(1, 1, 1);
+/** what stays around a hole is knocked a little out of place: cracks. Only drawn @param {any} it @param {{p: number[], d: number[], w: number}} hit */
+function shake(it, hit) {
+	const wide = it.web.reach * (1.4 + Math.sqrt(hit.w) * 0.8);
+	const most = Math.min(0.035, it.web.reach * (it.cfg.pattern === 'glass' ? 0.012 : 0.07));
+	for (const [id, piece] of it.cut) {
+		if (it.gone.has(id)) continue;
+		const off = [0, 1, 2].map((k) => piece.center[k] - hit.p[k]);
+		const far = Math.hypot(off[0], off[1], off[2]);
+		const k = 1 - far / wide;
+		if (k <= 0.05) continue;
+		const rnd = random(it.cfg.seed * 31 + id * 17 + 5);
+		const move = most * k * (0.4 + rnd() * 0.8);
+		_shift.fromArray(hit.d).multiplyScalar(move).add(_v.fromArray(off).multiplyScalar((move * 0.35) / (far || 1)));
+		_turn.setFromEuler(_tilt.set((rnd() - 0.5) * 0.09 * k, (rnd() - 0.5) * 0.09 * k, (rnd() - 0.5) * 0.06 * k));
+		writePieces(it.surface, it.mesh, [piece], _m.compose(_shift.add(_v.fromArray(piece.center)), _turn, _one), piece.center, 1);
+	}
 }
 /** @param {any} it @param {number[]} ids */
 function vanish(it, ids) {
@@ -503,6 +525,7 @@ function dress(it) {
 	const s = (it.surface = surfaceOf(it.mesh, [...materials, it.inside]));
 	it.back = new THREE.Matrix4();
 	it.placed = 0;
+	it.floor = new THREE.Box3().setFromObject(it.object).min.y;
 	it.far = 0;
 	s.matrixWorld.copy(standOf(it.object, _m));
 	it.back.copy(s.matrixWorld).invert();

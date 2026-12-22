@@ -5,14 +5,17 @@
 	import SliderRow from '../../ui/SliderRow.svelte';
 	import Chips from '../../ui/Chips.svelte';
 	import ThemedSelect from '../../ui/ThemedSelect.svelte';
+	import Button from '../../ui/Button.svelte';
 	import InsToggle from './InsToggle.svelte';
 	import { sceneRevision } from '../../../stores/sceneStore';
+	import { setPhysicsFor } from '$lib/physics';
 	import { setBreakable, breakableOf, breakNotes, whyNot, BREAK_PRESETS } from '$lib/breaking/index.js';
 
 	/** @type {{object: any}} */
 	let { object } = $props();
 	const cfg = $derived($sceneRevision >= 0 ? breakableOf(object?.userData?.breakable) : null);
 	const why = $derived($sceneRevision >= 0 ? whyNot(object) || $breakNotes[object?.uuid] : '');
+	const moves = $derived($sceneRevision >= 0 && object?.userData?.physics?.mode === 'dynamic');
 	const presets = Object.keys(BREAK_PRESETS).map((k) => ({ value: k, label: k[0].toUpperCase() + k.slice(1), id: 'break-as-' + k }));
 	/** what a preset says about how it breaks (not how long the pieces stay or how loud it is) */
 	const kind = $derived(cfg && (Object.entries(BREAK_PRESETS).find(([, p]) => ['pattern', 'strength', 'hold', 'inside'].every((k) => /** @type {any} */ (p)[k] === /** @type {any} */ (cfg)[k]))?.[0] ?? ''));
@@ -61,6 +64,12 @@
 		<SliderRow id="break-seed" label="Variation" min={0} max={99} step={1} decimals={0} value={cfg.seed} onchange={(seed) => set({ seed })} />
 		<InsToggle id="break-chain" checked={cfg.chain} onchange={(/** @type {any} */ e) => set({ chain: e.currentTarget.checked })}>Falling pieces break other things</InsToggle>
 		<p class="text-[length:var(--fs-badge)] italic text-text-muted">It breaks while the game runs, in the same place for everyone. When the run stops it is whole again.</p>
+	{/if}
+	{#if cfg && moves && cfg.hold !== 'none'}
+		<div id="break-moves" class="ui-row items-center gap-2 text-xs text-text-2">
+			<span class="flex-1">It can move, so a hit breaks all of it at once. A wall that stands still breaks piece by piece.</span>
+			<Button id="break-static" onclick={() => setPhysicsFor(object.uuid, { mode: 'static' })}>Make it stand still</Button>
+		</div>
 	{/if}
 	{#if why}<p id="break-note" class="text-xs text-text-2">{/** @type {any} */ (WHY)[why]}</p>{/if}
 </Section>

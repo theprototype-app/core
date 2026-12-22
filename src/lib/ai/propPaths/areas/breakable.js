@@ -18,7 +18,7 @@ registerArea({
 		const c = (/** @type {any} */ o) => /** @type {any} */ (breakableOf(o?.userData?.breakable ?? {}));
 		const n = (/** @type {string} */ key, /** @type {string} */ label, /** @type {number} */ min, /** @type {number} */ max, note = '', step = 0.01) => ({ key, label, type: /** @type {const} */ ('number'), min, max, step, note, get: (/** @type {any} */ o) => c(o)[key] });
 		return [
-			{ key: 'on', label: 'Breaks when hit hard enough', type: 'bool', note: 'while the game runs; whole again when it stops. Writing any other breakable field turns it on too', get: (o) => !!o?.userData?.breakable },
+			{ key: 'on', label: 'Breaks when hit hard enough', type: 'bool', note: 'while the game runs; piece by piece when its physics is static, all at once when it can move (a new Box can: set physics.mode static for a wall); whole again when it stops. Writing any other breakable field turns it on too', get: (o) => !!o?.userData?.breakable },
 			{ key: 'like', label: 'Breaks like', type: 'enum', options: Object.keys(BREAK_PRESETS), note: 'brings its own pieces, strength, hold, inside, debris and dust', get: (o) => c(o).pattern },
 			n('strength', 'Strength', 0, 1, '0.1 an eggshell, 0.5 a 1 kg thing at 5 m/s, 1 at 30 m/s'),
 			{ key: 'pieces', label: 'Pieces', type: 'int', min: 4, max: 200, get: (o) => c(o).pieces },

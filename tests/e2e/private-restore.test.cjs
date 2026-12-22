@@ -72,6 +72,14 @@ h.run(async () => {
 	await saveNow(A);
 	await h.freshReload(A);
 	await h.eventually(() => state(B), (s) => s.open.includes(hostId), 'premise: B is linked to the host again', 90000);
+	// linked again, the restore question still open: what the host tells of its project leaves the private scene out
+	const told = await A.page.evaluate(() => {
+		const m = window.__tp.test.v1.projectManifest;
+		let doc;
+		m.projectManifest.subscribe((x) => (doc = x))();
+		return { held: Object.keys(doc.scenes ?? {}), sent: Object.keys(m.outboundManifest(doc).scenes ?? {}) };
+	});
+	h.check(told.held.includes(SCENE) && !told.sent.includes(SCENE), `RELOAD: the project the session is sent still leaves the private scene out (${JSON.stringify(told)})`);
 	await h.answerRestore(A, 'restore');
 	await h.eventually(() => state(A), (s) => secretIds.every((id) => s.objects.includes(id)), 'premise: the private scene is back on A’s screen', 40000);
 	await A.page.waitForTimeout(4000);

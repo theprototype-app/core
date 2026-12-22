@@ -140,7 +140,7 @@ describe('the code that did it is stopped', () => {
 		};
 		expect(foreign('return 7;')).toBe(7);
 		expect(foreign(DEEP_PARSE('foreign'))).toBe('SandboxPaused: Code by someone else was paused: it used too much time');
-		expect(told).toEqual([{ key: 'elsewhere', name: 'Code by someone else' }]);
+		expect(told).toEqual([{ key: 'elsewhere', name: 'Code by someone else', text: engine.PAUSED_TEXT }]);
 		await loadSandbox();
 		expect(run(DEPTH)).toBe(full); // code made here goes on
 		expect(foreign('return 7;')).toMatch(/^SandboxPaused/);

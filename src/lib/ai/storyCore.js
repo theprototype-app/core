@@ -13,6 +13,10 @@
 import { propKeys, toolPath, quatToEulerDeg, EASE_BEZIER } from './timelineCore.js';
 import { styleFor, styleValues, styleTrack, squashKeys, unmatchedOverrides } from './animStyleCore.js';
 import { normalizeTrack } from '../sequenceCore.js';
+import { moveKeys, followKeys, lookAtDeg, MOVE_EASES, MAX_ANGLE } from '../cameraMoves.js';
+import { moveFrame, placeMove, thinCurve } from '../cameraMoveFile.js';
+
+export { lookAtDeg };
 
 const r3 = (/** @type {number} */ v) => Math.round(v * 1000) / 1000 + 0;
 const isNum = (/** @type {any} */ v) => typeof v === 'number' && Number.isFinite(v);
@@ -147,7 +151,11 @@ const s0 = (sheet) => !!sheet && typeof sheet === 'object';
 export const SHOTS_FORMAT = 'tp-shot-list';
 export const SHOTS_MAX_BYTES = 32 * 1024;
 export const SHOT_WORDS = ['wide', 'medium', 'close', 'low', 'top', 'over the shoulder'];
-const MOVE_WORDS = ['push in', 'pull out', 'pan left', 'pan right', 'orbit', 'follow', 'still'];
+const MOVE_WORDS = ['push in', 'pull out', 'pan left', 'pan right', 'orbit', 'rise up', 'follow', 'still'];
+/** an orbit with no angle (degrees): gentle enough for a 3 s beat */
+const ORBIT_ANGLE = 45;
+/** keys all the sampled moves of one list may take on a track (a call is capped, timelineCore MAX_KEYS) */
+const ARC_KEYS = 240;
 const DO_WORDS = ['move', 'drop', 'jump', 'hide', 'show'];
 
 /** @param {any} v @param {number} n */
@@ -203,14 +211,20 @@ export function readShots(raw) {
 			shot = 'wide';
 		}
 		const mv = String(cam.move ?? 'still').toLowerCase();
-		const move = MOVE_WORDS.find((w) => mv.includes(w)) ?? (mv.includes('push') ? 'push in' : mv.includes('pull') ? 'pull out' : 'still');
+		// a person's own move, by name: said apart, because "Slow orbit" is a name too
+		const saved = text(/^\s*saved\s*:\s*(.+)$/i.exec(String(cam.move ?? ''))?.[1]?.trim(), 80);
+		const move = saved ? 'saved' : MOVE_WORDS.find((w) => mv.includes(w)) ?? (mv.includes('push') ? 'push in' : mv.includes('pull') ? 'pull out' : /rise|rising|crane|boom/.test(mv) && !/down|lower/.test(mv) ? 'rise up' : 'still');
 		if (cam.move !== undefined && move === 'still' && !mv.includes('still')) notes.push(where + '.camera.move "' + text(cam.move, 40) + '": ' + MOVE_WORDS.join(', ') + ', used still');
+		if (cam.angle !== undefined && !isNum(cam.angle)) notes.push(where + '.camera.angle is not a number: used ' + ORBIT_ANGLE);
+		const angle = isNum(cam.angle) ? clamp(cam.angle, -MAX_ANGLE, MAX_ANGLE) : ORBIT_ANGLE;
+		const ease = MOVE_EASES.includes(cam.ease) ? cam.ease : 'ease-in-out';
+		if (cam.ease !== undefined && ease !== cam.ease) notes.push(where + '.camera.ease "' + text(cam.ease, 40) + '": one of ' + MOVE_EASES.join(', ') + ', used ease-in-out');
 		const action = (Array.isArray(b.action) ? b.action : b.action ? [b.action] : []).slice(0, 16).filter((/** @type {any} */ a) => a && typeof a === 'object').map((/** @type {any} */ a) => {
 			const d = String(a.do ?? 'move').toLowerCase();
 			const verb = DO_WORDS.find((w) => d.includes(w)) ?? 'move';
 			return { who: text(a.who, 40), do: verb, to: a.to, from: a.from, pace: String(a.pace ?? '').toLowerCase(), stagger: isNum(a.stagger) ? clamp(a.stagger, 0, 5) : 0 };
 		});
-		const beat = { id: text(b.id ?? 'b' + (i + 1), 40), t: r3(t), duration, place: text(b.place, 40), what: text(b.what, 300), shot, on: text(cam.on, 40), move, action, caption: text(b.caption, 200), sound: text(b.sound, 200) };
+		const beat = { id: text(b.id ?? 'b' + (i + 1), 40), t: r3(t), duration, place: text(b.place, 40), what: text(b.what, 300), shot, on: text(cam.on, 40), move, ...(saved ? { saved } : {}), angle, ease, action, caption: text(b.caption, 200), sound: text(b.sound, 200) };
 		t += duration;
 		return beat;
 	});
@@ -237,18 +251,6 @@ export function bestByWords(items, words) {
 	return best;
 }
 
-/** yaw/pitch quaternion of a camera at `pos` looking at `at` -> XYZ degrees (the tool's rotation) @param {number[]} pos @param {number[]} at */
-export function lookAtDeg(pos, at) {
-	const d = [at[0] - pos[0], at[1] - pos[1], at[2] - pos[2]];
-	const yaw = Math.atan2(-d[0], -d[2]);
-	const pitch = Math.atan2(d[1], Math.hypot(d[0], d[2]));
-	const qy = [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)];
-	const qx = [Math.sin(pitch / 2), 0, 0, Math.cos(pitch / 2)];
-	// qy * qx
-	const q = [qy[3] * qx[0] + qy[0] * qx[3] + qy[1] * qx[2] - qy[2] * qx[1], qy[3] * qx[1] - qy[0] * qx[2] + qy[1] * qx[3] + qy[2] * qx[0], qy[3] * qx[2] + qy[0] * qx[1] - qy[1] * qx[0] + qy[2] * qx[3], qy[3] * qx[3] - qy[0] * qx[0] - qy[1] * qx[1] - qy[2] * qx[2]];
-	return quatToEulerDeg(q);
-}
-
 /**
  * A camera pose from shot words, framed on a subject's bounds (centre + radius), seen from `az` degrees around it
  * (0 = from +z). @param {string} shot @param {{center: number[], radius: number}} subj @param {number} [az] @param {number} [k] distance factor
@@ -268,7 +270,7 @@ export function shotPose(shot, subj, az = 0, k = 1) {
 /**
  * The tool track specs a checked shot list plays. Who the cast is and where things are come resolved from the scene.
  * @param {any} list from readShots
- * @param {{camera: string, cast: Record<string, {uuid: string, center: number[], radius: number, base: number[]}[]>, places: Record<string, number[]>, sounds: Record<string, string | null>}} scene
+ * @param {{camera: string, cast: Record<string, {uuid: string, center: number[], radius: number, base: number[]}[]>, places: Record<string, number[]>, sounds: Record<string, string | null>, moves?: Record<string, any>}} scene `moves` = the saved moves by name
  * @returns {{tracks: any[], beats: any[], notes: string[], duration: number}}
  */
 export function planShots(list, scene) {
@@ -288,6 +290,11 @@ export function planShots(list, scene) {
 	const now = new Map();
 	for (const members of Object.values(scene.cast)) for (const m of members) now.set(m.uuid, m.base);
 	const firstCast = list.cast[0]?.id;
+	const sampled = list.beats.filter((/** @type {any} */ b) => ['orbit', 'rise up', 'pull out', 'saved'].includes(b.move)).length;
+	/** the most keys one sampled move may put on the story camera's tracks */
+	const share = Math.max(3, Math.floor(ARC_KEYS / Math.max(1, sampled)) - 1);
+	/** a cast member's middle when its position is `at` @param {any} m @param {number[] | undefined} at */
+	const middle = (m, at) => (at ? m.center.map((/** @type {number} */ c, /** @type {number} */ i) => c + at[i] - m.base[i]) : m.center);
 	/** @param {any} ref */
 	const where = (ref) => {
 		if (Array.isArray(ref) && ref.length >= 3 && ref.slice(0, 3).every(isNum)) return ref.slice(0, 3);
@@ -300,7 +307,8 @@ export function planShots(list, scene) {
 		const t0 = b.t;
 		const t1 = b.t + b.duration;
 		const made = { camera: '', keys: 0, items: 0 };
-		// actions first: the camera frames where the subject ends up
+		const before = new Map(now);
+		// actions first: the camera frames where the subject ends up (a follow: where it starts)
 		for (const act of b.action) {
 			const members = scene.cast[act.who];
 			if (!members) {
@@ -343,21 +351,38 @@ export function planShots(list, scene) {
 		const onId = b.on || firstCast;
 		const subj = scene.cast[onId];
 		const placeAt = scene.places[b.place];
-		const framing = subj?.length ? frameOf(subj.map((m) => ({ center: now.get(m.uuid) ?? m.center, radius: m.radius }))) : placeAt ? { center: placeAt, radius: 1 } : { center: [0, 0.5, 0], radius: 2 };
+		const seen = b.move === 'follow' ? before : now;
+		const framing = subj?.length ? frameOf(subj.map((m) => ({ center: middle(m, seen.get(m.uuid)), radius: m.radius }))) : placeAt ? { center: placeAt, radius: 1 } : { center: [0, 0.5, 0], radius: 2 };
 		if (b.on && !subj) notes.push(b.id + '.camera.on "' + b.on + '": not in the cast, framed ' + (placeAt ? 'the place' : 'the middle'));
-		const k1 = b.move === 'push in' ? 0.65 : b.move === 'pull out' ? 1.5 : 1;
-		const az1 = b.move === 'orbit' ? 45 : 0;
-		const A = shotPose(b.shot, framing, 0, 1);
-		const B = b.move === 'pan left' || b.move === 'pan right' ? { position: A.position, rotation: [A.rotation[0], r3(A.rotation[1] + (b.move === 'pan left' ? 20 : -20)), A.rotation[2]] } : shotPose(b.shot, framing, az1, k1);
-		const still = b.move === 'still' || b.move === 'follow';
-		camPos.push({ t: t0, v: A.position, ease: still ? 'stepped' : 'ease-in-out' });
-		camRot.push({ t: t0, v: A.rotation, ease: still ? 'stepped' : 'ease-in-out' });
-		if (!still) {
-			camPos.push({ t: r3(t1 - 0.02), v: B.position, ease: 'stepped' });
-			camRot.push({ t: r3(t1 - 0.02), v: B.rotation, ease: 'stepped' });
+		const A = shotPose(b.shot, framing);
+		// the last key stands just before the cut, so the next shot's first key does not pull on it
+		const end = r3(t1 - 0.02);
+		const own = b.saved ? scene.moves?.[b.saved] : null;
+		/** @type {{position: any[], rotation: any[]}} */
+		let camKeys;
+		if (b.move === 'pan left' || b.move === 'pan right') {
+			const turned = [A.rotation[0], r3(A.rotation[1] + (b.move === 'pan left' ? 20 : -20)), A.rotation[2]];
+			camKeys = { position: [{ t: t0, v: A.position }], rotation: [{ t: t0, v: A.rotation, ease: 'linear' }, { t: end, v: turned }] };
+		} else if (own) {
+			camKeys = savedKeys(own, framing, A.position, t0, end, share);
+			if (Array.isArray(own.fov) || Math.abs((own.fov ?? 50) - 50) > 0.5) notes.push(b.id + ': "' + b.saved + '" also sets a lens: not played, the shots share one camera');
+		} else {
+			camKeys = moveKeys(b.move, { from: A.position, center: framing.center, t0, t1: end, ease: b.ease, angle: b.angle, floor: framing.center[1] - framing.radius + 0.15, steps: share });
+			if (b.move === 'follow') {
+				const lead = subj?.[0];
+				const path = lead ? (moves.get(lead.uuid) ?? []).filter((k) => k.t >= t0 - 1e-6) : [];
+				const start = lead && before.get(lead.uuid);
+				// the first of a group leads
+				if (start && path.length > 1) camKeys.position = followKeys(path, start, A.position).map((k) => ({ ...k, t: Math.min(k.t, end) }));
+				else notes.push(b.id + ': follow: "' + (onId ?? '') + '" does not move in this beat, so the camera holds still');
+			}
+		}
+		for (const [into, keys] of [[camPos, camKeys.position], [camRot, camKeys.rotation]]) {
+			keys[keys.length - 1].ease = 'stepped';
+			into.push(...keys);
 		}
 		camItems.push({ t: t0, dur: b.duration, camera: scene.camera, beat: b.id, note: b.what });
-		made.camera = b.shot + (b.move !== 'still' ? ', ' + b.move : '') + (subj ? ' on ' + onId : '');
+		made.camera = b.shot + (b.move === 'saved' ? ', ' + (own ? 'saved move ' + b.saved : 'still') : b.move !== 'still' ? ', ' + b.move : '') + (b.move === 'orbit' ? ' ' + b.angle : '') + (subj ? ' on ' + onId : '');
 		if (b.caption || b.sound) {
 			const hash = b.sound ? scene.sounds[b.sound] ?? null : null;
 			if (b.sound && !hash) notes.push(b.id + '.sound "' + b.sound + '": not in the Library' + (b.caption ? ', the caption plays alone' : ', skipped'));
@@ -380,6 +405,20 @@ export function planShots(list, scene) {
 	if (captions.length) tracks.push({ kind: 'audio', name: 'Story captions and sound', items: captions, story: true });
 	const duration = list.beats.reduce((/** @type {number} */ s, /** @type {any} */ b) => s + b.duration, 0);
 	return { tracks, beats: beatsOut, notes, duration: r3(duration) };
+}
+
+/**
+ * A saved move in the tool's keys, round a subject and from the side `eye` stands on.
+ * @param {any} move @param {{center: number[], radius: number}} subject @param {number[]} eye @param {number} t0 @param {number} t1 @param {number} max
+ */
+function savedKeys(move, subject, eye, t0, t1, max) {
+	const placed = placeMove(move, moveFrame(subject, eye), t0, t1);
+	const ease = (/** @type {any} */ k) => (k.i === 'linear' ? { ease: 'linear' } : k.i === 'constant' ? { ease: 'stepped' } : {});
+	const position = thinCurve('vec3', placed.position, max).map((k) => ({ t: k.t, v: k.v, in: k.in, out: k.out, ...ease(k) }));
+	const rotation = thinCurve('quat', placed.quaternion, max).map((k) => ({ t: k.t, v: quatToEulerDeg(k.v), ...ease(k) }));
+	// the shots share one camera: a move whose first key comes later holds its start, not the last shot's end
+	for (const keys of /** @type {any[][]} */ ([position, rotation])) if (keys[0].t > t0 + 1e-6) keys.unshift({ t: t0, v: keys[0].v, ease: 'stepped' });
+	return { position, rotation };
 }
 
 /** one frame around several subjects @param {{center: number[], radius: number}[]} ms */

@@ -71,6 +71,8 @@ const ALLOWED = {
 		'src/components/editors/TimelineEditor.svelte': 'the Timeline editor',
 		'src/lib/ai/assistant.js': 'caption jobs from the assistant',
 		'src/lib/ai/timelineRun.js': 'a timeline run',
+		cameraMoves: 'the key tools a timeline run shares with the Timeline\'s Camera move dialog (both lazy)',
+		'src/lib/cameraMoveLibrary.js': 'saved camera moves, with the same key tools (the two camera move dialogs and a shot list load it)',
 		'src/lib/recording/exportAudio.js': 'audio export mixes cuts',
 		'src/lib/vendor/vhacd/vhacd.js': 'shared worker glue, lazy',
 		'src/lib/vendor/wawoff2/decompress.js': 'shared decoder glue, lazy'

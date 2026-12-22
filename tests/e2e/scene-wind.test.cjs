@@ -152,13 +152,13 @@ h.run(async () => {
 	await h.eventually(() => Promise.all([A, B].map(envWind)), (w) => w.every((x) => x?.strength === 3), '6: loading brings it back for both', 15000);
 
 	// ---- 2 again: a scattered plant, and every shader in it
-	await tp(A, () => window.__tp.test.v1.commandsHandler.sceneCommand('/create terrain'));
+	await tp(A, () => window.__tp.test.v1.commandsHandler.sceneCommand('/create Terrain 24 24'));
 	await A.page.waitForTimeout(1500);
 	await tp(A, () => {
 		const S = window.__tp.test.v1;
 		let g;
 		S.objectsGroup.subscribe((x) => (g = x))();
-		const t = g.children.find((o) => o.userData.terrain);
+		const t = g.children[g.children.length - 1];
 		S.terrainPaint.addScatterSet(t.uuid, { source: { kind: 'primitive', type: 'Cone' }, gen: { count: 60, scaleMin: 0.8, scaleMax: 1.2, rot: true }, wind: 1 });
 	});
 	await h.eventually(() => Promise.all([A, B].map((p) => tp(p, () => window.__tp.test.v1.scatterWind.scatterWindDebug()))), (v) => v.every((d) => d.length > 0 && d[0].lean > 0), '2: scattered plants lean in it on both pages', 30000);

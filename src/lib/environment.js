@@ -43,6 +43,8 @@ import { isHeadsetUA } from './hdri/hdriCore.js';
 export { shadowLevelOf, drawnShadowLevel };
 import { stormOf } from './storm/stormState.js';
 import { withStorm } from './storm/stormHook.js'; // the storm itself is a lazy chunk
+import { windOf } from './wind/windOf.js';
+import { setSceneWind } from './wind/windField.js';
 
 // Environment v2 (phase 70). Everything environmental lives under ONE group at
 // the scene root: `environment-root` — the preset rig (hemi+sun) plus any
@@ -804,7 +806,7 @@ export function commit(partial, replicate = true) {
 /**
  * 85 H4 / H5 / H7: a whole environment state through the one write path — the agent's set_sky / set_light
  * and their undo (the `environment` history kind, ai/sceneSetupHistory.js). Persists, applies, replicates.
- * @param {{preset?: string, exposure?: number, customPreset?: any, lights?: any[], lodBias?: number, shadowLevel?: string, looks?: any, rain?: any, storm?: any}} state
+ * @param {{preset?: string, exposure?: number, customPreset?: any, lights?: any[], lodBias?: number, shadowLevel?: string, looks?: any, wind?: any, rain?: any, storm?: any}} state
  */
 export function commitEnvironment(state) {
 	commit({
@@ -818,6 +820,8 @@ export function commitEnvironment(state) {
 		...(state.looks !== undefined ? { looks: looksOf(state) } : {}),
 		// the storm likewise; an undo step names it (null = none)
 		...(state.storm !== undefined ? { storm: stormOf(state.storm) ?? undefined } : {}),
+		// the wind too: only a caller that names it changes it (null = still air)
+		...(state.wind !== undefined ? { wind: windOf(state.wind) ?? undefined } : {}),
 		// the rain rides it the same way: null clears it, a caller that does not name it leaves it alone
 		...(state.rain !== undefined ? { rain: rainOf(state.rain) ?? undefined } : {})
 	});
@@ -994,6 +998,7 @@ export function applyRemoteEnvironment(data) {
 		...(shadowLevelOf(data.shadowLevel) !== 'basic' ? { shadowLevel: shadowLevelOf(data.shadowLevel) } : {}),
 		...stormField(data),
 		...(looksOf(data) ? { looks: looksOf(data) } : {}),
+		...(windOf(data.wind) ? { wind: windOf(data.wind) } : {}),
 		...(rainOf(data.rain) ? { rain: rainOf(data.rain) } : {}),
 		changedAt: data.changedAt
 	});
@@ -1013,6 +1018,18 @@ export function lodBiasOf(state) {
 }
 
 environment.subscribe((state) => sceneLodBias.set(lodBiasOf(state)));
+
+// SCENE WIND: `environment.wind` {direction, strength, gust}, absent = still air. It rides this singleton like the
+// LOD bias (saved, sent in the handshake, latest change wins) and everything it moves is a pure function of the
+// shared clock, so a gust is never sent. Consumers read wind/windField.js, a leaf, not this module.
+environment.subscribe((state) => setSceneWind(windOf(state.wind)));
+
+/** Configure Scene, Wind: set the scene's wind (replicated). @param {any} wind null = still air */
+export function setWind(wind) {
+	const v = windOf(wind);
+	if (JSON.stringify(v) === JSON.stringify(windOf(get(environment).wind))) return;
+	commit({ wind: v ?? undefined });
+}
 environment.subscribe((state) => sceneShadowsOff.set(shadowLevelOf(state.shadowLevel) === 'off'));
 // 106: the Cinematic view (Far drawn as Soft) and an XR session (the headset tier) re-apply through hooks the lazy
 // chunk wires the first time it loads: both only change what a Soft / Far scene draws, and such a scene has
@@ -1103,6 +1120,7 @@ export function environmentSnapshot() {
 		shadowLevelOf(state.shadowLevel) === 'basic' &&
 		!stormOf(state.storm) &&
 		!looksOf(state) &&
+		!windOf(state.wind) &&
 		!rain;
 	if (stock) return null;
 	return {
@@ -1114,6 +1132,7 @@ export function environmentSnapshot() {
 		...(shadowLevelOf(state.shadowLevel) !== 'basic' ? { shadowLevel: shadowLevelOf(state.shadowLevel) } : {}),
 		...stormField(state),
 		...(looksOf(state) ? { looks: looksOf(state) } : {}),
+		...(windOf(state.wind) ? { wind: windOf(state.wind) } : {}),
 		...(rain ? { rain } : {}),
 		changedAt: state.changedAt ?? 0
 	};
@@ -1138,6 +1157,7 @@ export function environmentRestore(payload, replicate = false) {
 				...(shadowLevelOf(payload.shadowLevel) !== 'basic' ? { shadowLevel: shadowLevelOf(payload.shadowLevel) } : {}),
 				...stormField(payload),
 				...(looksOf(payload) ? { looks: looksOf(payload) } : {}),
+				...(windOf(payload.wind) ? { wind: windOf(payload.wind) } : {}),
 				...(rainOf(payload.rain) ? { rain: rainOf(payload.rain) } : {}),
 				changedAt: nextStamp(get(environment).changedAt || 0)
 			}

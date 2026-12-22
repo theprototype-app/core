@@ -7,7 +7,8 @@
 	import UiButton from '../../ui/Button.svelte';
 	import { get } from 'svelte/store';
 	import { environment, setSceneStorm, withStorm } from '$lib/environmentEdit.js';
-	import { stormOf, STORM_PRESETS } from '$lib/storm/stormState.js';
+	import { stormOf } from '$lib/storm/stormState.js';
+	import { STORM_PRESETS } from '$lib/storm/stormPresets.js';
 	import { reducedFlash } from '$lib/motion';
 	import { globalCamera } from '../../../stores/sceneStore';
 

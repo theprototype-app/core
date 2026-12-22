@@ -87,6 +87,7 @@ export default {
 					id: { type: 'string', description: 'a name for the set (default from the first asset); remove takes it' },
 					tint: { type: 'number', description: '0-1 colour variation' },
 					sink: { type: 'number', description: 'metres pushed into the ground' },
+					wind: { type: 'number', description: '0-1 lean in the scene wind (plants: 1)' },
 					collider: { type: 'string', enum: ['none', 'box', 'sphere', 'hull'], description: 'physics for the instances (default none)' },
 					remove: { type: 'string', description: 'a set id to delete instead' }
 				},

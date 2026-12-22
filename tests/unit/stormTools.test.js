@@ -1,8 +1,10 @@
 // @ts-nocheck
 // the storm for the AI (set_look sky {storm}) and in the graph (Lightning, Set Storm, On Lightning)
 import { describe, it, expect } from 'vitest';
-import { planStorm } from '../../src/lib/ai/sceneSetupCore.js';
-import { STORM_PRESETS } from '../../src/lib/storm/stormState.js';
+import { readFileSync } from 'node:fs';
+import { planStorm, planNamedLook } from '../../src/lib/ai/sceneSetupCore.js';
+import { lookKindOf } from '../../src/lib/agent/confirmCore.js';
+import { STORM_PRESETS } from '../../src/lib/storm/stormPresets.js';
 
 import setLook from '../../src/lib/agent/catalog/set_look.js';
 import scene from '../../src/lib/nodes/families/scene.js';
@@ -28,6 +30,20 @@ describe('set_look sky {storm}', () => {
 });
 
 describe('the listing', () => {
+	it('a storm alone is enough to ask for, and it never hides the rain (or the sky) asked for beside it', () => {
+		const more = (/** @type {any} */ args) => /** @type {any} */ (planNamedLook(args, { scene: {}, project: {}, builtins: {} })).more;
+		expect(more({ storm: 'violent' })).toBe(false);
+		expect(more({ storm: 'violent', rain: { level: 1 } })).toBe(true); // planSky checks the rain and names it in the question
+		expect(more({ storm: 'violent', fog: null })).toBe(true);
+		expect(more({})).toBe(true); // nothing asked: planSky says what to give
+	});
+	it('asks as itself: an Always for the sky was given before it could flash on every screen', () => {
+		const tool = readFileSync('src/lib/ai/sceneSetupTools.js', 'utf8');
+		expect(tool).toMatch(/args\?\.storm !== undefined \? \{ askAs: 'set_storm' \}/);
+		expect(tool).toMatch(/LOOK_FIELDS = \[[^\]]*'storm'/); // beside a wind, the storm is still planned
+		expect(lookKindOf('set_sky')).toBe('sky');
+		expect(lookKindOf('set_storm')).toBe(null); // no standing answer covers it
+	});
 	it('has the storm under the sky action, behind the same question as the sky', () => {
 		const sky = JSON.stringify(setLook).match(/"storm":\{"type":\["string","object","null"\]/g);
 		expect(sky?.length).toBe(1);

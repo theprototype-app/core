@@ -255,7 +255,9 @@ function promptHere(text, answer, no = 'Deny', more = [], sub = '', yes = 'Allow
  * @param {{summary: string, apply: () => Promise<any> | any}} change `apply` runs at most once
  * @param {Caller} [caller] who asks: the call's OWN identity (its tool options), so a connector call running beside it
  *   never lends its app, grants or questions to it (absent = the running connector call, as before)
- * @param {{hostOnly?: boolean}} [only] `hostOnly` (roadmap 102b) = when the question is relayed, the host alone is asked (not the admins)
+ * @param {{hostOnly?: boolean, askAs?: string}} [only] `hostOnly` (roadmap 102b) = when the question is relayed, the host alone is asked (not the admins);
+ *   `askAs` = the name the question goes by when this call does more than the tool's standing answers were given for
+ *   (set_sky with a wind): a name with no look kind asks on every call, so an old Always never covers it
  * @returns {Promise<any>} the tool's result
  */
 export async function gateScenewide(tool, args, change, caller, only) {
@@ -282,7 +284,8 @@ export async function gateScenewide(tool, args, change, caller, only) {
 	const host = get(sessionHost);
 	const route = confirmRoute({ agentPage: agentRequested(), connector: me.connector, host, amAdmin: roles?.amAdmin === true });
 	if (route === 'apply') return change.apply();
-	const kind = lookKindOf(tool);
+	const asked = only?.askAs ?? tool;
+	const kind = lookKindOf(asked);
 	const who = whoAsks(me);
 	// apps with no name of their own all show one name: such an app's This session is its own connection's
 	const conn = namedApp(who) ? undefined : owner;
@@ -293,11 +296,11 @@ export async function gateScenewide(tool, args, change, caller, only) {
 	}
 	// ai-trust-toast: the asking app's level (Settings ▸ AI) answers a question in the person's own tab by itself
 	if (route === 'local') {
-		const byLevel = levelAnswer(owner, { tool, who });
+		const byLevel = levelAnswer(owner, { tool: asked, who });
 		if (byLevel) return trustNote(await change.apply(), byLevel.level);
 	}
 	// 107b G1: the same call while its question is open gets that question back, not a second card
-	const key = askKey(tool, args) + '\n' + route + '\n' + who;
+	const key = askKey(asked, args) + '\n' + route + '\n' + who;
 	const already = openAskFor(key, owner);
 	if (already) return { ...pendingResult(already), reused: true };
 	/** @type {Ask} */
@@ -324,7 +327,7 @@ export async function gateScenewide(tool, args, change, caller, only) {
 				]
 			: [];
 		// ai-trust-toast: "Allow everything" (this app, this session, then this question allowed)
-		const everything = trustToastChoice(owner, tool, undefined, () => settle(ask, 'allowed'), who);
+		const everything = trustToastChoice(owner, asked, undefined, () => settle(ask, 'allowed'), who);
 		if (everything) more.push(everything);
 		// owner mock v7: every answer gets the short answer toast (Allow everything shows its own)
 		const entry = promptHere(
@@ -357,7 +360,7 @@ export async function gateScenewide(tool, args, change, caller, only) {
 	});
 	// 107b G1: `kind` + `who` are additive (an older host reads tool + summary, as before)
 	const asker = me.connector ? who : agentRequested() ? 'agent' : 'assistant';
-	const msg = { type: 'agentconfirmreq', id: ask.id, tool, summary: ask.summary, ...(kind ? { kind, who: asker } : {}) };
+	const msg = { type: 'agentconfirmreq', id: ask.id, tool: asked, summary: ask.summary, ...(kind ? { kind, who: asker } : {}) };
 	const reached = targets.filter((id) => sendTo(id, msg));
 	if (!reached.length) return { error: 'the host is not connected, so nobody can allow this: nothing changed' };
 	ask.targets = new Set(reached);

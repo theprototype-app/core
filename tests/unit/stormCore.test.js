@@ -1,6 +1,7 @@
 // @ts-nocheck
 import { describe, it, expect } from 'vitest';
-import { stormOf, STORM_PRESETS, stormFrom } from '../../src/lib/storm/stormState.js';
+import { stormOf } from '../../src/lib/storm/stormState.js';
+import { STORM_PRESETS, stormFrom } from '../../src/lib/storm/stormPresets.js';
 import { strikeInSlot, strikesBetween, nextStrike, strikeMoment, strikeAt, boltShape, skyLevel, boltLevel, thunderFor, SPEED_OF_SOUND } from '../../src/lib/storm/stormCore.js';
 import { createFlashGuard, safeFlashColor, FLASHES_PER_SECOND, REDUCED_GAP_MS } from '../../src/lib/storm/flashGuard.js';
 

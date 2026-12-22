@@ -66,7 +66,7 @@ h.run(async () => {
 				same: JSON.stringify(cat.slice(0, core.length).map((g) => ({ group: g.group, types: g.items.map((i) => i.type) }))) === JSON.stringify(core)
 			};
 		});
-		h.check(reg.types.length === 170 && reg.errors.length === 0, `170 core node types (111 deform Set Form + 102b-embed On Page Event / Send to Page / Set Variant + 148 on int-102-1 + 102 Stamp Decal + 102 M7 constraint weight/target + 102b-flows Fired Object + 92 Dialogue + 103 Vibrate + 64-2d Camera Follow 2D + 65-servo Set Joint Target / Joint Reached Target + 65-walk Walk on Legs + 1150 On Beat / Euclidean Rhythm / Scale Note / Arpeggio / Random in Key + 1169 Set Look Preset + 1197 On Enter Area / Turntable), one whole definition each (${reg.types.length}, errors ${JSON.stringify(reg.errors)})`);
+		h.check(reg.types.length === 176 && reg.errors.length === 0, `176 core node types (wet surfaces + scene wind: Wind Zone / Read Wind / Set Wind + 111 deform Set Form + 102b-embed On Page Event / Send to Page / Set Variant + 148 on int-102-1 + 102 Stamp Decal + 102 M7 constraint weight/target + 102b-flows Fired Object + 92 Dialogue + 103 Vibrate + 64-2d Camera Follow 2D + 65-servo Set Joint Target / Joint Reached Target + 65-walk Walk on Legs + 1150 On Beat / Euclidean Rhythm / Scale Note / Arpeggio / Random in Key + 1169 Set Look Preset + 1197 On Enter Area / Turntable), one whole definition each (${reg.types.length}, errors ${JSON.stringify(reg.errors)})`);
 		h.check(reg.same, 'the palette the app built is the definitions, in family order');
 		await openEditor(A.page);
 		const nodes = reg.types.map((type, i) => ({ id: 'p' + i, type, position: { x: (i % 12) * 260, y: Math.floor(i / 12) * 260 }, data: { type } }));

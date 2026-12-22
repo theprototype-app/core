@@ -26,6 +26,7 @@
 //  36 B3 (weather): shape 'box' + area [w, d] (emit anywhere on the rectangle, falling
 //  down), wind [x, y, z] m/s, fall = metres to the ground below the emitter (0 = none),
 //  ground 'splash' (a growing, fading ring — rain) | 'settle' (lies there and fades — snow)
+//  windFollow 0..1 = how much of the scene wind (and fans) carries the particles; absent = none
 //  37-fx: render 'points' (sprites) | 'stretch' (quads stretched along the motion — sparks;
 //  `stretch` = seconds of path each covers) | 'trails' (each particle draws its own path,
 //  `trail` seconds long in `trailSegments` pieces) | 'ribbon' (one band through the
@@ -58,6 +59,7 @@ export const PARTICLE_DEFAULTS = {
 	fadeOut: 0.4,
 	sprite: 'dot',
 	blending: 'additive',
+	windFollow: 0,
 	spin: 0,
 	space: 'local',
 	aim: 'emitter',
@@ -88,6 +90,7 @@ export const PARTICLE_PRESETS = [
 		key: 'fire',
 		name: 'Fire',
 		config: {
+			windFollow: 0.15,
 			count: 140, lifetime: 0.9, lifeJitter: 0.5,
 			shape: 'cone', angle: 14, radius: 0.18,
 			speed: 1.1, speedJitter: 0.5, gravity: 1.4, drag: 0.3, turbulence: 0.45,
@@ -101,6 +104,7 @@ export const PARTICLE_PRESETS = [
 		key: 'smoke',
 		name: 'Smoke',
 		config: {
+			windFollow: 0.6,
 			count: 60, lifetime: 2.8, lifeJitter: 0.3,
 			shape: 'cone', angle: 18, radius: 0.12,
 			speed: 0.55, speedJitter: 0.3, gravity: 0.25, drag: 0.6, turbulence: 0.35,
@@ -114,6 +118,7 @@ export const PARTICLE_PRESETS = [
 		key: 'dust',
 		name: 'Dust puff',
 		config: {
+			windFollow: 0.5,
 			mode: 'burst',
 			count: 50, lifetime: 0.8, lifeJitter: 0.3,
 			shape: 'disc', angle: 55, radius: 0.3,
@@ -128,6 +133,7 @@ export const PARTICLE_PRESETS = [
 		key: 'confetti',
 		name: 'Confetti',
 		config: {
+			windFollow: 0.7,
 			mode: 'burst',
 			count: 160, lifetime: 2.2, lifeJitter: 0.3,
 			shape: 'cone', angle: 35, radius: 0.1,
@@ -142,6 +148,7 @@ export const PARTICLE_PRESETS = [
 		key: 'sparks',
 		name: 'Sparks',
 		config: {
+			windFollow: 0.2,
 			mode: 'burst',
 			count: 120, lifetime: 0.7, lifeJitter: 0.5,
 			shape: 'sphere', radius: 0.05,
@@ -175,6 +182,7 @@ export const PARTICLE_PRESETS = [
 		key: 'wisps',
 		name: 'Magic wisps',
 		config: {
+			windFollow: 0.6,
 			count: 40, lifetime: 1.6, lifeJitter: 0.3,
 			shape: 'sphere', radius: 0.2,
 			speed: 0.6, speedJitter: 0.6, gravity: 0.4, drag: 0.8, turbulence: 0.9,
@@ -190,6 +198,7 @@ export const PARTICLE_PRESETS = [
 		key: 'fireflies',
 		name: 'Fireflies',
 		config: {
+			windFollow: 0.15,
 			count: 36, lifetime: 3.6, lifeJitter: 0.5,
 			shape: 'sphere', radius: 2.5,
 			speed: 0.2, speedJitter: 1, gravity: 0.05, drag: 1, turbulence: 1,
@@ -204,6 +213,7 @@ export const PARTICLE_PRESETS = [
 		key: 'rain',
 		name: 'Rain',
 		config: {
+			windFollow: 0.6,
 			count: 500, lifetime: 1.05, lifeJitter: 0.15,
 			shape: 'box', area: [8, 8], angle: 2, radius: 0,
 			speed: 5, speedJitter: 0.25, gravity: -9.8, drag: 0, turbulence: 0,
@@ -221,6 +231,7 @@ export const PARTICLE_PRESETS = [
 		key: 'snow',
 		name: 'Snow',
 		config: {
+			windFollow: 0.8,
 			count: 400, lifetime: 7.5, lifeJitter: 0.2,
 			shape: 'box', area: [8, 8], angle: 10, radius: 0,
 			speed: 0.35, speedJitter: 0.5, gravity: -0.28, drag: 0.4, turbulence: 0.7,

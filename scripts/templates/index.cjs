@@ -44,6 +44,10 @@ const TEMPLATE_FILES = [
 	'aquarium',
 	'pool-party',
 	'island-ocean',
+	// scene wind: grass, flags, smoke and washing in one wind
+	'windy-hill',
+	// wind zones: a stage fan and an air grate, no weather
+	'fan-stage',
 	// 36-sim: Jiggle + Fluid tank examples
 	'jelly-room',
 	'fluid-tank-toy',

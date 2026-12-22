@@ -870,6 +870,19 @@ export function softExportGeometry(object) {
 	out.setIndex(new THREE.BufferAttribute(index, 1));
 	return out;
 }
+/** the same, for every cloth and rope under `roots`: added to a file export's patches
+ * @param {any[]} roots @param {Map<any, {geometry: any, userData: any}>} patches */
+export function softExportPatches(roots, patches) {
+	for (const root of roots)
+		root?.traverse?.((/** @type {any} */ o) => {
+			if (!o.userData?.cloth && !o.userData?.rope) return;
+			const geometry = softExportGeometry(o);
+			if (!geometry) return;
+			const { cloth, rope, ...userData } = o.userData;
+			patches.set(o, { geometry, userData });
+		});
+	return patches;
+}
 /** test / bench seam */
 export function softState() {
 	return {

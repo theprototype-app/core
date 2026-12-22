@@ -211,11 +211,13 @@ export async function openKeptPrivate(name, live, load) {
  * @param {(opened?: boolean) => boolean} end */
 async function afterStoppedOpen(end) {
 	const newer = loading();
-	if (newer) await loadSettled();
+	while (loading()) await loadSettled();
 	const standing = end();
 	if (standing) (await import('./commandsHandler.svelte')).clearSceneLocal();
 	if (newer && !standing) return; // the newer load's scene is on screen
 	const { sameRoomOrUnknown } = await import('./peerScenes');
+	// (still holding a scene = it stopped before its clear: asking then would read over there as two scenes meeting)
+	if (loading() || get(objectsGroup)?.children?.length) return;
 	/** @type {any} */
 	const peer = get(peers);
 	for (const [id, conn] of Object.entries(peer?.connections ?? {}))

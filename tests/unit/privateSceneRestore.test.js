@@ -180,6 +180,16 @@ describe('a private open that stops', () => {
 		expect(hold.privateOpenInFlight()).toBe(false);
 		expect(get(currentLevel)).toBe(null);
 	});
+	it('stopped before its clear, with a scene still here: nobody is asked', async () => {
+		const { openKeptPrivate } = await import('../../src/lib/levels');
+		const asked = [];
+		peers.set({ ...guest(), requestFullState: (c) => asked.push(c) });
+		get(objectsGroup).add(box());
+		await openKeptPrivate('Vault', () => false, async () => null);
+		await new Promise((r) => setTimeout(r, 50));
+		expect(asked).toEqual([]);
+		expect(get(objectsGroup).children.length).toBe(1);
+	});
 	it('one that opened keeps them', () => {
 		let undone = 0;
 		const end = hold.beginPrivateOpen('S', () => true, () => undone++);

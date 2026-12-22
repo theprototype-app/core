@@ -744,6 +744,7 @@ async function installRequired(entries, opts = {}) {
 
 /** Store an imported payload as a fresh slot. @param {any} payload */
 export async function finishImport(payload) {
+	delete payload.keptPrivate; // a file's word (parseSessionJson), whichever reader brought it
 	payload.id = crypto.randomUUID(); // never collide with an existing slot
 	payload.name = payload.name || 'Imported session';
 	payload.createdAt = Date.now();

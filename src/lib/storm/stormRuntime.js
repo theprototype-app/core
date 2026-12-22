@@ -203,7 +203,7 @@ const LIT_AIR = [0.2, 0.27, 0.42];
 /** The bolt's ribbons for this eye. @param {any} mesh @param {Strike} strike @param {any} eye @param {number} far */
 function layBolt(mesh, strike, eye, far) {
 	const near = Math.hypot(strike.x - eye.x, strike.z - eye.z) < 150;
-	const turn = near ? 14 : 6;
+	const turn = near ? 5 : 6;
 	const shape = boltShape(strike.seed, phoneLike() ? 280 : 800, near);
 	const metres = Math.max(1, Math.hypot(strike.x - eye.x, strike.z - eye.z));
 	// from far off it runs on below its foot: the ground or the sea in front cuts it, not a loose end over the horizon
@@ -212,7 +212,7 @@ function layBolt(mesh, strike, eye, far) {
 	const squeeze = Math.min(1, (far * 0.8) / metres);
 	const height = cloudBase(strike.distance);
 	const spread = height * 0.9;
-	const half = metres * 0.013 * (near ? 2.2 : Math.min(2.2, 1 + 160 / metres));
+	const half = metres * 0.013 * (near ? 1.5 : Math.min(2.2, 1 + 160 / metres));
 	const n = shape.count;
 	const pos = new Float32Array((n + AIR + SPOT) * 12), uv = new Float32Array((n + AIR + SPOT) * 8), color = new Float32Array((n + AIR + SPOT) * 16);
 	const index = new Uint16Array((n + AIR + SPOT) * 6);
@@ -291,10 +291,10 @@ function layBolt(mesh, strike, eye, far) {
 	const front = squeeze * (1 - Math.min(0.2, 1.5 / metres));
 	const flares = [
 		{ y: strike.y - sink, size: Math.min(45, 2 + metres * 0.035), tall: near ? 1 : 0.7, wide: near ? 1 : 1.8, hot: 0.85, edge: 0.6 },
-		{ y: strike.y + height * 0.97, size: height * 0.34, tall: 0.55, wide: 1.5, hot: 0.8, edge: 0.5 }
+		{ y: strike.y + height * 0.97, size: height * 0.5, tall: 0.6, wide: 1.5, hot: 0.4, edge: 0.4 }
 	];
 	flares.forEach((f, which) => {
-		const rim = Array.from({ length: RIM * 2 }, () => f.size * (0.6 + 0.8 * dice()));
+		const rim = Array.from({ length: RIM * 2 }, () => f.size * (0.85 + 0.3 * dice()));
 		for (let s = 0; s < RIM; s++)
 			for (let k = 0; k < 4; k++) {
 				// k: 0 the middle, 1..3 along the rim
@@ -305,7 +305,7 @@ function layBolt(mesh, strike, eye, far) {
 				pos[v * 3 + 2] = eye.z + (strike.z + SIDEWAYS.z * Math.cos(turn) * out * f.wide - eye.z) * front;
 				uv[v * 2] = k ? 1 : 0.5;
 				uv[v * 2 + 1] = 0.75;
-				color.set(k ? [...LIT_AIR, f.edge] : [0.5, 0.55, 0.6, f.hot], v * 4);
+				color.set(k ? [...LIT_AIR, f.edge] : [0.5, 0.5, 0.58, f.hot], v * 4);
 				if (k === 3) index.set([v - 3, v - 2, v - 1, v - 3, v - 1, v], (shape.main + AIR + which * RIM + s) * 6);
 			}
 	});
@@ -596,13 +596,15 @@ function draw(now, eye, far) {
 		// past the top of the screen's range all three channels end up equal: the light would turn grey
 		k.glow.material.color.copy(TINT).multiplyScalar(level * 1.25);
 		const reach = 1 / (1 + top.strike.distance / 1800);
+		// a strike beside you lights up everything around you
+		const close = Math.exp(-top.strike.distance / 120);
 		k.light.color.copy(TINT);
 		k.light.position.set(top.strike.x, 0, top.strike.z).normalize().multiplyScalar(60).setY(Math.max(13, 70 - top.strike.distance * 0.3)); // low, unless it is overhead: the crests and the wet deck catch it
 		k.light.updateMatrixWorld();
 		stormSun.light = k.light;
-		k.light.intensity = level * (2.2 + 2.5 * Math.exp(-top.strike.distance / 120)) * reach;
+		k.light.intensity = level * (2.2 + 2.5 * close) * reach;
 		const hemi = k.scene.getObjectByName('env-rig-hemi');
-		if (hemi) raise('hemi', hemi, 'intensity', level * 1.5 * reach);
+		if (hemi) raise('hemi', hemi, 'intensity', level * (1.5 + 2.5 * close) * reach);
 		// the haze between here and there lights up too
 		const fog = k.scene.fog?.color;
 		if (fog) for (const c of /** @type {const} */ (['r', 'g', 'b'])) raise('fog' + c, fog, c, TINT[c] * level * 0.09 * reach);

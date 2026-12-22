@@ -96,6 +96,15 @@ describe('boltShape', () => {
 		for (let i = 1; i < main; i++) for (let a = 0; a < 3; a++) expect(data[i * stride + a]).toBe(data[(i - 1) * stride + 3 + a]);
 		expect(count).toBeGreaterThan(main + 40);
 	});
+	it('a strike close by has its whole channel on every budget', () => {
+		for (let seed = 0; seed < 40; seed++)
+			for (const budget of [280, 800]) {
+				const { data, count, stride, main } = boltShape(seed, budget, true);
+				expect(main).toBeGreaterThan(200);
+				expect(count).toBeLessThanOrEqual(budget);
+				expect([...data.slice((main - 1) * stride + 3, (main - 1) * stride + 6)]).toEqual([0, 0, 0]);
+			}
+	});
 	it('a phone budget keeps the same main channel and only drops branches', () => {
 		for (let seed = 0; seed < 40; seed++) {
 			const pc = boltShape(seed, 600);

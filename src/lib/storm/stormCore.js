@@ -139,10 +139,10 @@ export function boltShape(seed, maxSegments, near = false) {
 		for (let i = 0; i < n; i++) data.push(...pts[i], ...pts[i + 1], w0 + ((w1 - w0) * i) / n, u0 + ((u1 - u0) * i) / n);
 		return true;
 	};
-	const trunk = path([0, 1, 0], [0, 0, 0], MAIN_LEVELS, 0.34);
+	const trunk = path([0, 1, 0], [0, 0, 0], MAIN_LEVELS, 0.42);
 	const cut = trunk.length - 33;
 	const own = rng(seed ^ 0x77e1);
-	const fine = near ? trunk.slice(cut + 1).flatMap((q, i) => path(trunk[cut + i], q, 2, 0.36, own).slice(1)) : [];
+	const fine = near ? trunk.slice(cut + 1).flatMap((q, i) => path(trunk[cut + i], q, maxSegments < 500 ? 2 : 3, 0.5, own).slice(1)) : [];
 	emit(near ? [...trunk.slice(0, cut + 1), ...fine] : trunk, 1, 0.8, 0, 1);
 	const main = data.length / BOLT_STRIDE;
 	/** Forks lean away from the channel and keep to their side, so they spread and seldom cross.

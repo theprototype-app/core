@@ -17,8 +17,17 @@ const onHost = (page, uuid) =>
 			return v;
 		};
 		const o = u ? read(s.objectsGroup)?.getObjectByProperty('uuid', u) : null;
-		return { rain: read(s.environment.environment).rain ?? null, own: o?.userData?.wet ?? null, ...(s.wetRuntime?.wetDebug?.() ?? { running: false }) };
+		return { rain: read(s.environment.environment).rain ?? null, own: o?.userData?.wet ?? null, drawn: s.wetRuntime?.wetDebug?.() ?? { running: false, materials: 0 } };
 	}, uuid);
+
+/** the scene's look asks the HOST first: press its real Allow, then call again with the answer's id @param {any} page @param {any} client @param {any} args */
+async function sky(page, client, args) {
+	const ask = json(await call(client, 'set_sky', args));
+	if (!ask.needsConfirm) return ask;
+	const toast = page.locator('.tp-toast').filter({ hasText: /the sky/i }).last();
+	await toast.getByRole('button', { name: 'Allow', exact: true }).click({ timeout: 30000 });
+	return json(await call(client, 'set_sky', { confirmId: ask.confirmId }));
+}
 
 setTimeout(() => {
 	console.error('SCRIPT FAILED: agent-rain passed its 10 min cap');
@@ -46,20 +55,23 @@ h.run(async () => {
 	h.check(!!yard, 'premise: the agent made the yard: ' + short(made));
 
 	// ---- 1. the scene's rain
-	const on = json(await call(B.client, 'set_sky', { rain: { level: 0.8, puddles: 0.6, dry: 5 } }));
-	h.check(!on.error, '1. set_sky (set_look sky) takes rain: ' + short(on));
-	await h.eventually(() => onHost(A.page), (w) => w.rain?.level === 0.8 && w.rain?.puddles === 0.6 && w.running && w.materials > 0, '1. the host draws that rain', 30000);
-	const over = json(await call(B.client, 'set_sky', { rain: { level: 40 } }));
+	const asked = json(await call(B.client, 'set_sky', { rain: { level: 0.3 } }));
+	h.check(asked.needsConfirm === true && (await onHost(A.page)).rain === null, '1. rain asks the host first and changes nothing yet');
+	await A.page.locator('.tp-toast').filter({ hasText: /the sky/i }).last().getByRole('button', { name: 'Deny', exact: true }).click({ timeout: 30000 });
+	const on = await sky(A.page, B.client, { rain: { level: 0.8, puddles: 0.6, dry: 5 } });
+	h.check(!on.error && !on.needsConfirm, '1. set_sky (set_look sky) takes rain: ' + short(on));
+	await h.eventually(() => onHost(A.page), (w) => w.rain?.level === 0.8 && w.rain?.puddles === 0.6 && w.drawn.running && w.drawn.materials > 0, '1. the host draws that rain', 30000);
+	const over = await sky(A.page, B.client, { rain: { level: 40 } });
 	const after = await onHost(A.page);
 	h.check(after.rain?.level >= 0 && after.rain.level <= 1, `1. a level out of range never lands (level ${after.rain?.level}, ${short(over)})`);
-	const off = json(await call(B.client, 'set_sky', { rain: null }));
-	h.check(!off.error, '1. null takes the rain away: ' + short(off));
-	await h.eventually(() => onHost(A.page), (w) => w.rain === null && !w.running, '1. the host is dry and lets go', 30000);
+	const off = await sky(A.page, B.client, { rain: null });
+	h.check(!off.error && !off.needsConfirm, '1. null takes the rain away: ' + short(off));
+	await h.eventually(() => onHost(A.page), (w) => w.rain === null && !w.drawn.running, '1. the host is dry and lets go', 30000);
 
 	// ---- 2. one object of its own
 	const wet = json(await call(B.client, 'update_objects', { updates: [{ uuid: yard, set: { 'object.wetness': 0.7, 'object.rainReaches': false } }] }));
 	h.check(!wet.error, '2. update_objects takes wetness: ' + short(wet));
-	await h.eventually(() => onHost(A.page, yard), (w) => w.own?.amount === 0.7 && w.own?.rain === false && w.running, '2. the yard is wet on the host', 20000);
+	await h.eventually(() => onHost(A.page, yard), (w) => w.own?.amount === 0.7 && w.own?.rain === false && w.drawn.running, '2. the yard is wet on the host', 20000);
 	const undo = json(await call(B.client, 'history', { action: 'undo' }));
 	h.check(!undo.error, '2. the agent takes it back: ' + short(undo));
 	await h.eventually(() => onHost(A.page, yard), (w) => !w.own, '2. the yard is dry again', 20000);

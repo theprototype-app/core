@@ -44,7 +44,7 @@ export function clusters(ids, links, size) {
 
 /**
  * @typedef {{it: any, ids: number[], body: any, at: number[], born: number, life: number, volume: number, radius: number, shapes: number,
- *   was: number[], now: number[], still: boolean, speed: number[], done: boolean, drawn: number}} Chunk at = its middle, in the thing's own axes
+ *   was: number[], now: number[], still: boolean, speed: number[], done: boolean, drawn: number, worn?: (to: number) => boolean}} Chunk at = its middle, in the thing's own axes
  */
 
 /** @param {any} RAPIER */

@@ -97,6 +97,11 @@ let crumbs = null;
 const puffs = [];
 /** @type {any[]} */
 const bits = [];
+const FILMS = 90;
+/** where dust has come down: a thin pale layer on the floor @type {any} */
+let film = null;
+/** @type {{x: number, z: number, ground: {y: number}, turn: number, size: number, age: number, life: number, color: any}[]} */
+const patches = [];
 
 const DUST_VERTEX = `
 attribute vec4 puff; attribute vec4 tint; varying vec4 vTint; varying float vSeed; varying vec2 vFoot;
@@ -155,8 +160,29 @@ function chip() {
 	g.computeVertexNormals();
 	return g;
 }
+/** a soft uneven blot, white with its shape in the alpha */
+function blot() {
+	const N = 64;
+	const data = new Uint8Array(N * N * 4).fill(255);
+	for (let y = 0; y < N; y++)
+		for (let x = 0; x < N; x++) {
+			const [u, v] = [(x + 0.5) / N - 0.5, (y + 0.5) / N - 0.5];
+			const turn = Math.atan2(v, u);
+			const edge = 0.36 + 0.06 * Math.sin(turn * 3 + 1) + 0.04 * Math.sin(turn * 7);
+			const k = Math.max(0, 1 - Math.hypot(u, v) / edge);
+			const speck = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
+			data[(y * N + x) * 4 + 3] = Math.round(255 * k * k * (3 - 2 * k) * (0.75 + 0.25 * (speck - Math.floor(speck))));
+		}
+	const map = new THREE.DataTexture(data, N, N);
+	map.magFilter = map.minFilter = THREE.LinearFilter;
+	map.needsUpdate = true;
+	return map;
+}
 function make() {
 	if (dust) return;
+	film = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: blot(), roughness: 1, transparent: true, opacity: 0.42, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), FILMS);
+	film.setColorAt(0, new THREE.Color(1, 1, 1));
+	film.receiveShadow = true;
 	const g = new THREE.BufferGeometry();
 	for (const [name, n] of /** @type {[string, number][]} */ ([['position', 3], ['puff', 4], ['tint', 4]])) g.setAttribute(name, new THREE.BufferAttribute(new Float32Array(PUFFS * n), n).setUsage(THREE.DynamicDrawUsage));
 	const tall = { value: 600 };
@@ -169,7 +195,7 @@ function make() {
 	crumbs = new THREE.InstancedMesh(chip(), new THREE.MeshStandardMaterial({ roughness: 0.95 }), CRUMBS);
 	crumbs.setColorAt(0, new THREE.Color(1, 1, 1));
 	crumbs.castShadow = true;
-	for (const o of [dust, crumbs]) {
+	for (const o of [dust, crumbs, film]) {
 		o.name = '__breakCrash';
 		o.userData.local = true;
 		o.frustumCulled = false;
@@ -208,6 +234,13 @@ export function crashAt(it, at, w, pieces, dv = 0) {
 		puffs.push({ p: at.clone().addScaledVector(v, spread * 0.4), v, age: -rnd() * 0.08, life: 1.6 + rnd() * 3 + hard * 1.5, size: (0.5 + rnd() * 0.9) * (0.35 + spread * 0.8), thick: 0.17 + 0.26 * cfg.dust, ...{ color: pale, seed: rnd(), ground } });
 	}
 	const few = get(isVRMode) || get(deviceClass) !== 'desktop' ? 0.25 : 1;
+	// what comes down of it, on a floor and not on a phone
+	const layers = few < 1 || cfg.pattern === 'glass' ? 0 : Math.round(cfg.dust * (first ? 5 + hard * 9 : hard * 4));
+	for (let i = 0; i < layers; i++) {
+		if (patches.length >= FILMS) patches.shift();
+		const [turn, far] = [rnd() * 6.283, spread * (0.2 + rnd() * 1.1)];
+		patches.push({ x: at.x + Math.cos(turn) * far, z: at.z + Math.sin(turn) * far, ground, turn: rnd() * 6.283, size: Math.min(2.2, spread * (0.9 + rnd() * 1.1)), age: -rnd() * 0.8, life: LIES + cfg.debris, color: color.clone().lerp(new THREE.Color(0xd8cfc0), 0.4) });
+	}
 	const chips = Math.round((cfg.pattern === 'glass' ? 1.7 : 1) * (first ? 170 + hard * 420 : 14 + hard * 110) * few);
 	// a wall as thin as a pot's breaks into flakes
 	const thin = it.web && it.cut && [...it.cut.values()].reduce((n, p) => n + p.volume, 0) < it.cut.size * size ** 3 * 0.25;
@@ -233,17 +266,20 @@ export function crashAt(it, at, w, pieces, dv = 0) {
 const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
 const _s = new THREE.Vector3();
+const _wide = new THREE.Vector3();
+const _up = new THREE.Vector3(0, 1, 0);
 /** once a frame; `ms` < 0 = the run is over @param {number} ms @param {number} dt seconds */
 export function settle(ms, dt) {
 	if (!dust) return;
-	if (ms < 0) puffs.length = bits.length = 0;
+	if (ms < 0) puffs.length = bits.length = patches.length = 0;
 	const scene = /** @type {any} */ (get(globalScene));
-	if (!puffs.length && !bits.length) {
+	if (!puffs.length && !bits.length && !patches.length) {
+		film.parent?.remove(film);
 		dust.parent?.remove(dust);
 		crumbs.parent?.remove(crumbs);
 		return;
 	}
-	if (dust.parent !== scene) scene?.add(dust, crumbs);
+	if (dust.parent !== scene) scene?.add(dust, crumbs, film);
 	const { position, puff, tint } = dust.geometry.attributes;
 	let n = 0;
 	for (let i = puffs.length - 1; i >= 0; i--) {
@@ -296,5 +332,21 @@ export function settle(ms, dt) {
 		n++;
 	}
 	crumbs.count = n;
+	n = 0;
+	for (let i = patches.length - 1; i >= 0; i--) {
+		const c = patches[i];
+		c.age += dt;
+		if (c.age > c.life) {
+			patches.splice(i, 1);
+			continue;
+		}
+		if (c.age < 0) continue;
+		// it comes down over the first seconds, and goes with the rubble
+		const wide = c.size * (1 - Math.exp(-c.age * 1.3)) * Math.min(1, (c.life - c.age) / 1.5);
+		film.setMatrixAt(n, _m.compose(_s.set(c.x, c.ground.y + 0.004 + n * 0.00004, c.z), _q.setFromAxisAngle(_up, c.turn), _wide.set(wide, 1, wide)));
+		film.setColorAt(n++, c.color);
+	}
+	film.count = n;
+	film.instanceMatrix.needsUpdate = film.instanceColor.needsUpdate = true;
 	crumbs.instanceMatrix.needsUpdate = crumbs.instanceColor.needsUpdate = true;
 }

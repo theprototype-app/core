@@ -279,6 +279,7 @@ export function hairFragment(source, low) {
 const STRAND_HEAD = /* glsl */ `
 #define TP_HAIR_STRANDS
 uniform float hsWet;
+varying float vHsA; // how solid the hair is here
 varying vec3 vHsT;
 varying vec3 vHsN;
 varying vec4 vHsK; // along, across, depth under the coat, width in pixels
@@ -301,7 +302,9 @@ const STRAND_BODY = /* glsl */ `
 	float apart = smoothstep(0.03, 0.4, along) * (1.0 - 0.6 * hrWet); // locks tell apart further down, not where they come up
 	float lockR = (vHsR.y * 2.0 - 1.0) * apart; // shared by a lock
 	vec3 shade = material.diffuseColor * (1.0 + (0.5 * r + 0.6 * lockR) * vary) * mix(vec3(1.0), vec3(1.12, 0.98, 0.84), (vHsR.y - 0.35) * vary * 1.4 * apart);
-	shade *= mix(0.6, 1.0, smoothstep(0.0, 0.6, along)) * mix(0.92, 1.3, along); // dark at the roots, bleached at the tips
+	shade *= mix(0.62, 1.0, smoothstep(0.0, 0.5, along)) * mix(0.95, 1.45, along);
+	// light that gets down between the hairs went through many: darker, and more of the hair's own colour
+	shade = pow(clamp(shade, 1e-4, 1.0), vec3(1.0 + 0.9 * (1.0 - vHsK.z))); // dark at the roots, bleached at the tips
 	shade = pow(max(shade, vec3(1e-4)), vec3(1.0 + 0.15 * hrWet)) * (1.0 - 0.62 * hrWet);
 	material.diffuseColor = shade;
 	material.diffuseContribution = shade;
@@ -314,7 +317,8 @@ const STRAND_BODY = /* glsl */ `
 	// the shine breaks up lock by lock
 	hrGloss *= 0.75 + 0.3 * sin(lockR * 37.0 + along * 3.0 * (1.0 - hrWet)) * (1.0 - 0.5 * hrWet);
 	// how much of the light gets down to it, past the hair above
-	hrOpen = mix(0.13, 1.0, pow(vHsK.z, 1.6));
+	hrOpen = mix(0.1, 1.25, pow(vHsK.z, 1.5));
+	diffuseColor.a = vHsA;
 	material.roughness = clamp(sqrt(hrWide), 0.15, 1.0);
 }
 #include <lights_fragment_begin>
@@ -338,6 +342,7 @@ uniform sampler2D hsTex;
 uniform vec4 hsForm; // width, volume, curl radius, turns
 uniform vec4 hsView; // pixels per unit at 1 m, links, strands, lock pull
 uniform float hsWet;
+uniform float hsLock; // how wide a lock is at its roots
 vec3 hsP, hsT, hsN;
 vec4 hsK;
 bool hsGone;
@@ -395,7 +400,8 @@ void hsStrand() {
 	float keep = clamp(px / 1.1, 0.06, 1.0);
 	float rank = float(gl_InstanceID) / hsView.z;
 	float stay = keep >= 1.0 ? 1.0 : 1.0 - smoothstep(keep * 0.75, keep, rank);
-	float ends = mix(mix(0.86, 0.68, hsWet), 1.0, mix(0.5 * aRand.z + 0.5 * aRand.y, 0.2 * aRand.z + 0.8 * aRand.y, hsWet)); // a lock ends together
+	// and at a hairline they are short and fine
+	float ends = mix(0.3 + 0.35 * aRand.x, 1.0, smoothstep(0.05, 0.6, aBlend.z)) * mix(mix(0.86, 0.68, hsWet), 1.0, mix(0.5 * aRand.z + 0.5 * aRand.y, 0.2 * aRand.z + 0.8 * aRand.y, hsWet)); // a lock ends together
 	float width = hsForm.x / sqrt(keep) * max(1.0, 1.1 / max(px / sqrt(keep), 1e-3)) * stay * (bed ? 3.0 : 0.6 * mix(0.2, 1.0, aBlend.z));
 	// tips narrow, but not under a pixel: there they would break into dots
 	float taper = 1.0 - smoothstep(ends * mix(0.86, 0.7, hsWet), ends, t) * 0.9;
@@ -405,21 +411,25 @@ void hsStrand() {
 	// where it comes up it leans out of the head: lit like that, every root glints by itself
 	hsT = normalize(T - up * dot(T, up) * (1.0 - smoothstep(0.1, 0.5, t)) * (1.0 - smoothstep(0.6, 0.9, dot(T, up))));
 	// round the head, and soaked, round its own lock
-	hsN = normalize(up * 1.15 - T * dot(up, T) * 0.6 - normalize(lock + up * 1e-5) * 0.7 * hsWet * smoothstep(0.1, 0.5, t) * min(1.0, 0.3 * reach / max(length(lock), 1e-5)));
+	// (a lock is a round thing: a bright ridge, dark sides)
+	float rim = min(1.0, length(lock) / hsLock), relief = smoothstep(0.02, 0.25, t);
+	hsN = normalize(up * 1.15 - T * dot(up, T) * 0.6 - normalize(lock + up * 1e-5) * rim * relief * mix(0.75, 1.1, hsWet));
 	// new hair at a crown comes up among the old: it is told apart only further down
 	float under = mix(mix(0.75, 0.34 + 0.36 * aRand.w, aBlend.z), bed ? 0.3 : clamp(high * 0.85 + 0.2 * t, 0.0, 1.0), smoothstep(0.05, 0.45, t));
+	under *= mix(1.0, loose ? 1.0 : mix(1.12, 0.35, rim * rim), relief);
+	hsA = (1.0 - smoothstep(ends * 0.72, ends, t)) * mix(smoothstep(0.0, 0.25, t + 0.15 * aRand.z) * 0.7, 1.0, smoothstep(0.1, 0.7, aBlend.z));
 	hsK = vec4(t, position.x * 2.0, under, px / sqrt(keep));
 }
 `;
 
 /** @param {string} source a physical (or depth) vertex shader @param {boolean} lit */
 export function strandVertex(source, lit) {
-	const vary = lit ? 'varying vec3 vHsT;\nvarying vec3 vHsN;\nvarying vec4 vHsK;\nvarying vec4 vHsR;\n' : '';
-	let s = source.replace('#include <common>', () => '#include <common>\n' + vary + STRAND_VERTEX).replace('#include <begin_vertex>', 'vec3 transformed = hsP;');
+	const vary = lit ? 'varying float vHsA;\nvarying vec3 vHsT;\nvarying vec3 vHsN;\nvarying vec4 vHsK;\nvarying vec4 vHsR;\n' : '';
+	let s = source.replace('#include <common>', () => '#include <common>\nfloat hsA = 1.0;\n' + vary + STRAND_VERTEX).replace('#include <begin_vertex>', 'vec3 transformed = hsP;');
 	if (lit)
 		s = s
 			.replace('#include <beginnormal_vertex>', 'hsStrand();\nvec3 objectNormal = hsN;')
-			.replace('#include <project_vertex>', '#include <project_vertex>\nif (hsGone) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);\nvHsT = (viewMatrix * vec4(hsT, 0.0)).xyz;\nvHsN = (viewMatrix * vec4(hsN, 0.0)).xyz;\nvHsK = hsK;\nvHsR = aRand;')
+			.replace('#include <project_vertex>', '#include <project_vertex>\nif (hsGone) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);\nvHsT = (viewMatrix * vec4(hsT, 0.0)).xyz;\nvHsN = (viewMatrix * vec4(hsN, 0.0)).xyz;\nvHsK = hsK;\nvHsA = hsA;\nvHsR = aRand;')
 			// a shadow is looked up a little off the head: hair would speckle itself, its own depth is hsK.z
 			.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n#if defined( USE_SHADOWMAP ) || NUM_SPOT_LIGHT_COORDS > 0\n\tworldPosition.xyz += normalize(hsN) * (hsForm.y + hsForm.x * 20.0);\n#endif');
 	else s = s.replace('void main() {', 'void main() {\n\thsStrand();').replace('#include <project_vertex>', '#include <project_vertex>\nif (hsGone) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);');

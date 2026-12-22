@@ -171,16 +171,23 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		hsTex: { value: texture },
 		hsForm: { value: new THREE.Vector4() },
 		hsView: { value: new THREE.Vector4(1000, R - 1, n, 0.45) },
-		hsWet: { value: 0 }
+		hsWet: { value: 0 },
+		/** how wide a lock is at its roots, world */
+		hsLock: { value: 1 }
 	};
 	const material = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.5 });
+	// tips and the hairs of a hairline thin out to nothing: by how many samples of a pixel they cover, so nothing is sorted. The
+	// blend keeps the picture's own alpha. Without multisampling they are simply solid
+	material.alphaToCoverage = true;
+	material.blending = THREE.CustomBlending;
+	[material.blendSrc, material.blendDst, material.blendSrcAlpha, material.blendDstAlpha] = [THREE.OneFactor, THREE.ZeroFactor, THREE.ZeroFactor, THREE.OneFactor];
 	material.userData.neverWet = true; // it is told how wet it is
 	material.onBeforeCompile = (/** @type {any} */ s) => {
 		Object.assign(s.uniforms, u);
 		s.vertexShader = strandVertex(s.vertexShader, true);
 		s.fragmentShader = strandFragment(s.fragmentShader);
 	};
-	material.customProgramCacheKey = () => 'hairstrands1';
+	material.customProgramCacheKey = () => 'hairstrands2';
 	const strands = new THREE.Mesh(geometry, material);
 	strands.name = 'hair-strands';
 	strands.userData.local = true;
@@ -320,6 +327,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		texture.needsUpdate = true;
 		u.hsWet.value = wet;
 		const tall = height * scale;
+		u.hsLock.value = Math.sqrt((covered * 0.9 * tall * tall) / Math.min(locks, n));
 		// wide enough that the coat covers: about ten hairs over every place
 		const width = (10 * covered * Math.PI * tall * tall) / (n * Math.min(Math.max(now.length, 0.12), 0.8) * tall) / 1.6;
 		u.hsForm.value.set(width, now.volume * 0.16 * tall * Math.min(1, now.length * 2), now.curl * 0.07 * tall, now.curl > 0 ? now.length * (1.2 + 2.6 * now.curl) : 0);

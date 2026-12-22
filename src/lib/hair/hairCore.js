@@ -28,7 +28,7 @@ export const HAIR_STYLES = Object.freeze([
 	{ value: 'bob', label: 'Bob', hair: { length: 1.1, density: 0.7, curl: 0.05, hold: 0.14, volume: 0.28, cover: 0.55, comb: 'parted' } },
 	{ value: 'long', label: 'Long', hair: { length: 2, density: 0.75, curl: 0.22, hold: 0.12, volume: 0.35, cover: 0.55, comb: 'parted' } },
 	{ value: 'curly', label: 'Curly', hair: { length: 1.35, density: 0.75, curl: 0.75, hold: 0.35, volume: 0.9, cover: 0.55, comb: 'parted' } },
-	{ value: 'spiky', label: 'Spiky', hair: { length: 0.36, density: 0.7, curl: 0, hold: 1, volume: 0.15, cover: 0.5, comb: 'back' } }
+	{ value: 'spiky', label: 'Spiky', hair: { length: 0.36, density: 0.7, curl: 0, hold: 1, volume: 0.15, cover: 0.62, comb: 'back' } }
 ]);
 
 /** @type {ReadonlyArray<{ value: string, label: string, hair: Hair }>} */

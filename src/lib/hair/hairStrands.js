@@ -120,7 +120,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	const sideways = new THREE.Vector3(1, 0, 0).applyMatrix3(new THREE.Matrix3().setFromMatrix4(frame.clone().invert())).normalize();
 	const guideApart = aside(guideAt, ids.length);
 	const rootApart = aside(roots.at, n);
-	const locks = Math.max(8, Math.round(n / (spiky(hair) ? 420 : 70)));
+	const locks = Math.max(8, Math.round(n / (spiky(hair) ? 220 : 70)));
 	const [aRoot, aLock, aGuide, aBlend, aRand] = [new Float32Array(n * 3), new Float32Array(n * 3), new Float32Array(n * 3), new Float32Array(n * 3), new Float32Array(n * 4)];
 	/** @type {number[]} */
 	const near = [];

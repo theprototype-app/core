@@ -67,7 +67,7 @@ float hrRoom() {
 	float edge = 0.015 * sin(round * 9.0) + 0.008 * sin(round * 23.0 + 1.0) - 0.006 * fract(sin(floor(round * 260.0) * 12.9898) * 43758.5453);
 	float room = hrCap.x * (1.0 - 0.6 * front * hrCap.y) + edge - (hrSpan.x - vHrAt.y) / hrSpan.y;
 	// and a parting is a thin line of skin
-	return hrCap.w > 1.5 ? min(room, abs(vHrAt.x / hrSpan.y + 0.004 * sin(vHrAt.z / hrSpan.y * 31.0)) * 11.0 + 1.07 - clamp(0.75 + 1.5 * vHrAt.z / hrCap.z, 0.0, 1.0)) : room;
+	return hrCap.w > 1.5 ? min(room, abs(vHrAt.x / hrSpan.y + 0.004 * sin(vHrAt.z / hrSpan.y * 31.0)) * 11.0 + 1.1 - clamp(0.75 + 1.5 * vHrAt.z / hrCap.z, 0.0, 1.0)) : room;
 }
 bool hrHere() {
 	return hrRoom() > 0.11;
@@ -139,7 +139,7 @@ void RE_Direct_Hair(const in IncidentLight directLight, const in vec3 geometryPo
 	spec += HR_SHEEN * (1.0 - f) * (1.0 - f) * f * lit * pow(colour, vec3(0.6 / cosD)) * hrTint * HR_COLOURED;
 	#ifdef TP_HAIR_STRANDS
 		// water runs round each soaked lock and mirrors the light
-		spec += mix(vec3(1.0), own, 0.6) * hrWet * 0.08 * lit * pow(saturate(dot(geometryNormal, normalize(L + V))), 90.0);
+		spec += mix(vec3(1.0), own, 0.3) * hrWet * 0.13 * lit * pow(saturate(dot(geometryNormal, normalize(L + V))), 90.0);
 	#endif
 	spec *= hrGloss;
 	#ifdef TP_HAIR_STRANDS
@@ -314,7 +314,7 @@ const STRAND_BODY = /* glsl */ `
 	// the shine breaks up lock by lock
 	hrGloss *= 0.75 + 0.3 * sin(lockR * 37.0 + along * 3.0 * (1.0 - hrWet)) * (1.0 - 0.5 * hrWet);
 	// how much of the light gets down to it, past the hair above
-	hrOpen = mix(0.13, 1.0, pow(vHsK.z, 1.25));
+	hrOpen = mix(0.13, 1.0, pow(vHsK.z, 1.6));
 	material.roughness = clamp(sqrt(hrWide), 0.15, 1.0);
 }
 #include <lights_fragment_begin>
@@ -396,10 +396,10 @@ void hsStrand() {
 	float rank = float(gl_InstanceID) / hsView.z;
 	float stay = keep >= 1.0 ? 1.0 : 1.0 - smoothstep(keep * 0.75, keep, rank);
 	float ends = mix(mix(0.86, 0.68, hsWet), 1.0, mix(0.5 * aRand.z + 0.5 * aRand.y, 0.2 * aRand.z + 0.8 * aRand.y, hsWet)); // a lock ends together
-	float width = hsForm.x / sqrt(keep) * max(1.0, 1.1 / max(px / sqrt(keep), 1e-3)) * stay * (bed ? 3.0 : 0.6 * mix(0.35, 1.0, aBlend.z));
+	float width = hsForm.x / sqrt(keep) * max(1.0, 1.1 / max(px / sqrt(keep), 1e-3)) * stay * (bed ? 3.0 : 0.6 * mix(0.2, 1.0, aBlend.z));
 	// tips narrow, but not under a pixel: there they would break into dots
 	float taper = 1.0 - smoothstep(ends * mix(0.86, 0.7, hsWet), ends, t) * 0.9;
-	width *= max(taper, min(1.0, 0.7 * far / max(width * hsView.x, 1e-6))) * (t > ends + 1e-3 ? 0.0 : 1.0);
+	width *= max(taper, min(1.0, 0.9 * far / max(width * hsView.x, 1e-6))) * (t > ends + 1e-3 ? 0.0 : 1.0);
 	hsGone = stay <= 0.0;
 	hsP = p + side * position.x * width;
 	// where it comes up it leans out of the head: lit like that, every root glints by itself
@@ -407,7 +407,7 @@ void hsStrand() {
 	// round the head, and soaked, round its own lock
 	hsN = normalize(up * 1.15 - T * dot(up, T) * 0.6 - normalize(lock + up * 1e-5) * 0.7 * hsWet * smoothstep(0.1, 0.5, t) * min(1.0, 0.3 * reach / max(length(lock), 1e-5)));
 	// new hair at a crown comes up among the old: it is told apart only further down
-	float under = mix(0.34 + 0.36 * aRand.w, bed ? 0.3 : clamp(high * 0.85 + 0.2 * t, 0.0, 1.0), smoothstep(0.05, 0.45, t));
+	float under = mix(mix(0.75, 0.34 + 0.36 * aRand.w, aBlend.z), bed ? 0.3 : clamp(high * 0.85 + 0.2 * t, 0.0, 1.0), smoothstep(0.05, 0.45, t));
 	hsK = vec4(t, position.x * 2.0, under, px / sqrt(keep));
 }
 `;

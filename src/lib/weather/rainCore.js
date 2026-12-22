@@ -49,7 +49,8 @@ export function approach(a, b, dt, seconds) {
  * @param {Rain | null | undefined} rain @param {number} now @returns {[number, number]} */
 export function wetAt(rain, now) {
 	if (!rain) return [0, 0];
-	const dt = (now - rain.at) / 1000;
+	let dt = (now - rain.at) / 1000;
+	if (dt < -10) dt = Infinity; // a stamp from a clock that ran far ahead: settled, or it would hold for good
 	const pool = rain.level * rain.puddles;
 	return [
 		approach(rain.from[0], rain.level, dt, rain.level > rain.from[0] ? rain.soak : rain.dry),
@@ -63,8 +64,12 @@ export function rainPatched(before, patch, now, seconds) {
 	const old = rainOf(before);
 	const next = /** @type {Rain} */ (rainOf({ ...RAIN_DEFAULTS, ...old, ...patch, from: undefined, at: now }));
 	if (seconds === 0) return next; // rainOf's defaults ARE the settled values
-	if (seconds !== undefined) next.soak = next.dry = num(seconds, 0, 600, next.soak);
 	next.from = wetAt(old, now);
+	// the time asked for is this change's: soaking when it gets wetter, drying when it gets drier
+	if (seconds !== undefined) {
+		if (next.level < next.from[0]) next.dry = num(seconds, 0, 3600, next.dry);
+		else next.soak = num(seconds, 0, 600, next.soak);
+	}
 	return next;
 }
 

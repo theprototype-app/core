@@ -41,6 +41,12 @@ describe('rainCore', () => {
 		const again = rainPatched(drying, { level: 1 }, 5000);
 		expect(again.from[0]).toBeCloseTo(wetAt(drying, 5000)[0]);
 	});
+	it('a stamp far in the future reads as settled, and a timed change keeps the other time', () => {
+		expect(wetAt(/** @type {any} */ (rainOf({ level: 0, from: [1, 1], at: 1e15 })), 5000)).toEqual([0, 0]);
+		const r = rainPatched(null, { level: 1, dry: 60 }, 0, 10);
+		expect([r.soak, r.dry]).toEqual([10, 60]);
+		expect(rainPatched(r, { level: 0 }, 10000, 5)).toMatchObject({ soak: 10, dry: 5 });
+	});
 	it('presets are recognised again', () => {
 		for (const p of RAIN_PRESETS) expect(rainPresetOf(rainPatched(null, p.rain, 0, 0))).toBe(p.value);
 		expect(rainPresetOf(null)).toBe('dry');
@@ -105,11 +111,13 @@ describe('an object of its own, and the nodes', () => {
 		expect(rainShown()).toBe(null);
 	});
 	it('zones and driven amounts are clamped, and there is a limit to zones', () => {
-		noteWet('a', 9, true);
+		noteWet({ uuid: 'a' }, 9, true);
 		expect(driven.get('a')?.amount).toBe(1);
-		for (let i = 0; i < 100; i++) noteWetZone('z' + i, {}, 1e9, -9);
+		for (let i = 0; i < 100; i++) noteWetZone('z' + i, {}, 1e9, 9, false);
 		expect(zones.size).toBe(64);
 		expect(zones.get('z0')).toMatchObject({ radius: 200, strength: -1 });
+		noteWetZone('z0', {}, 3, undefined, true);
+		expect(zones.get('z0')?.strength).toBe(1);
 		zones.clear();
 		driven.clear();
 	});

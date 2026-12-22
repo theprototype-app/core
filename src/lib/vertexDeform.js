@@ -161,6 +161,11 @@ export function removeDeformer(mesh, id) {
 	mesh.material = original;
 }
 
+/** Is this material a deformer's clone, one mesh's own? Material sharing must not hand it to another mesh. @param {any} material */
+export function isDeformClone(material) {
+	return origins.has(material);
+}
+
 /** Is `id` deforming `mesh` through its current material? (re-wrap checks, tests) @param {any} mesh @param {string} id */
 export function hasDeformer(mesh, id) {
 	return !!liveRecord(mesh)?.deformers.has(id);

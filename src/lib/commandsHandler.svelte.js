@@ -1022,7 +1022,9 @@ const PARAM_APPLY = {
     bubbles: (data, from) => PARAM_APPLY.water(data, from),
     pour: (data, from) => PARAM_APPLY.water(data, from),
     // an object's own wetness (weather/rainCore.js wetOf clamps it here and at every read)
-    wet: (data, from) => PARAM_APPLY.water({ ...data, wet: wetOf(data.wet) }, from),
+    wet(data, from) {
+        PARAM_APPLY.water({ ...data, wet: wetOf(data.wet) }, from);
+    },
     device(data) {
         // 23-A3: userData.device is a device object's whole configuration ({kind,
         // params}); the runtime rebuilds its WebAudio subgraph from it. null = removed.

@@ -14,7 +14,7 @@ const MAX_ZONES = 64;
 export const sceneRain = { rain: null };
 /** Play's layer over it (the Set Rain node), gone when Play ends @type {any} */
 let playRain = null;
-/** object uuid -> what a Wetness node sets @type {Map<string, { amount: number, rain: boolean, at: number }>} */
+/** object uuid -> what a Wetness node sets @type {Map<string, { object: any, amount: number, rain: boolean, at: number }>} */
 export const driven = new Map();
 /** node + object -> a Wet Zone @type {Map<string, { object: any, radius: number, strength: number, at: number }>} */
 export const zones = new Map();
@@ -37,19 +37,20 @@ export function runPlayRain(level, seconds, at = sessionNow()) {
 	return true;
 }
 
-/** a Wetness node's word for an object, renewed every tick @param {string} uuid @param {any} amount @param {any} rain */
-export function noteWet(uuid, amount, rain) {
+/** a Wetness node's word for an object, renewed every tick @param {any} object @param {any} amount @param {any} rain */
+export function noteWet(object, amount, rain) {
 	const w = wetOf({ amount: Number(amount), rain: rain !== false });
-	driven.set(uuid, { amount: w?.amount ?? 0, rain: rain !== false, at: performance.now() });
+	driven.set(object.uuid, { object, amount: w?.amount ?? 0, rain: rain !== false, at: performance.now() });
 }
 
-/** a Wet Zone node round an object, renewed every tick. strength above 0 wets, below 0 dries
- * @param {string} key @param {any} object @param {any} radius @param {any} strength */
-export function noteWetZone(key, object, radius, strength) {
+/** a Wet Zone node round an object, renewed every tick. stored strength above 0 wets, below 0 dries
+ * @param {string} key @param {any} object @param {any} radius @param {any} strength 0..1 @param {boolean} wets */
+export function noteWetZone(key, object, radius, strength, wets) {
 	if (!zones.has(key) && zones.size >= MAX_ZONES) return;
 	const r = Number(radius);
-	const s = Number(strength);
-	zones.set(key, { object, radius: Number.isFinite(r) ? Math.min(200, Math.max(0.1, r)) : 3, strength: Number.isFinite(s) ? Math.min(1, Math.max(-1, s)) : -1, at: performance.now() });
+	const n = Number(strength);
+	const s = (Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 1) * (wets ? 1 : -1);
+	zones.set(key, { object, radius: Number.isFinite(r) ? Math.min(200, Math.max(0.1, r)) : 3, strength: s, at: performance.now() });
 }
 
 let wanted = true;
@@ -68,7 +69,7 @@ export function tickWetLazy(root, now) {
 		lastLook = now;
 		owned.clear();
 		root.traverse((/** @type {any} */ o) => {
-			if (o.userData?.wet) owned.add(o);
+			if (o.userData?.wet && wetOf(o.userData.wet)) owned.add(o);
 		});
 	}
 	for (const m of [driven, zones]) for (const [k, v] of m) if (now - v.at > HOLD_MS) m.delete(k);

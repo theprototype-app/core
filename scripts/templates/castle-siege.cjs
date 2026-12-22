@@ -31,7 +31,7 @@ const tower = (name, x, seed) => ({
 	]
 });
 /** a pane of the great window @param {number} i @param {number} x @param {number} h @param {string} color */
-const pane = (i, x, h, color) => ({ type: 'box', name: 'Window ' + i, color, roughness: 0.08, transparent: true, opacity: 0.55, size: [1.3, h, 0.05], pos: [x, 4.6 + h / 2, WALL - 4.4], physics: STATIC, breakable: { pattern: 'glass', pieces: 60, strength: 0.12, seed: i, debris: 25 } });
+const pane = (i, x, h, color) => ({ type: 'box', name: 'Window ' + i, color, roughness: 0.08, transparent: true, opacity: 0.55, size: [1.3, h, 0.05], pos: [x, 4.6 + h / 2, WALL - 4.4], physics: STATIC, breakable: { pattern: 'glass', pieces: 80, strength: 0.12, seed: i, debris: 25 } });
 
 /** a cannon, the ball in its mouth, and what a click does @param {number} i @param {number} x @param {number[]} v how the ball leaves */
 const cannon = (i, x, v) => {

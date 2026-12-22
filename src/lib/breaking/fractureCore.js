@@ -406,7 +406,7 @@ export function cellsFor(soup, how) {
 		const [u, v] = [(thin + 1) % 3, (thin + 2) % 3];
 		const at = [0, 1, 2].map((k) => Math.min(b.max[k], Math.max(b.min[k], how.at?.[k] ?? (b.min[k] + b.max[k]) / 2)));
 		const reach = Math.max(...[0, 1, 2, 3].map((q) => Math.hypot((q & 1 ? b.max : b.min)[u] - at[u], (q & 2 ? b.max : b.min)[v] - at[v])));
-		const rings = Math.max(2, Math.round(Math.sqrt(count) * 0.55));
+		const rings = Math.max(2, Math.round(Math.sqrt(count) * 0.5));
 		const spokes = Math.max(5, Math.round(count / rings));
 		/** @type {number[][]} */
 		const seeds = [];
@@ -415,7 +415,7 @@ export function cellsFor(soup, how) {
 			for (const [i, a] of turns.entries()) {
 				// near the hit there is no room for every spoke
 				if (r === 0 && i % 2) continue;
-				const far = reach * ((r + 0.35 + rnd() * 0.45) / rings) ** 1.7;
+				const far = reach * ((r + 0.35 + rnd() * 0.45) / rings) ** 2.3;
 				const p = at.slice();
 				p[u] += Math.cos(a + (rnd() - 0.5) * 0.12) * far;
 				p[v] += Math.sin(a + (rnd() - 0.5) * 0.12) * far;
@@ -425,20 +425,20 @@ export function cellsFor(soup, how) {
 		weight[thin] = 0;
 		return { seeds, weight };
 	}
-	if (how.pattern === 'brick') return { boxes: bricks(b, size, count) };
+	if (how.pattern === 'brick') return { boxes: bricks(b, size, count, rnd) };
 	const weight = [1, 1, 1];
 	if (how.pattern === 'wood') weight[how.grain && 'xyz'.includes(how.grain) ? 'xyz'.indexOf(how.grain) : axisOf(size, true)] = 0.16;
 	// stone: some big, some small; wood: even splinters
 	return { seeds: scatter(soup.corners, count, rnd, weight, how.pattern === 'wood' ? 4 : 2), weight };
 }
 
-/** courses of bricks, every other one half a brick along @param {{min: number[], max: number[]}} b @param {number[]} size @param {number} count @returns {Plane[][]} */
-function bricks(b, size, count) {
+/** courses of bricks, every other one half a brick along @param {{min: number[], max: number[]}} b @param {number[]} size @param {number} count @param {() => number} rnd @returns {Plane[][]} */
+function bricks(b, size, count, rnd) {
 	const [along, deep] = size[0] >= size[2] ? [0, 2] : [2, 0];
 	const layers = (/** @type {number} */ h) => Math.max(1, Math.round(size[deep] / (h * 1.6)));
 	let h = Math.sqrt((size[along] * size[1]) / (2.6 * count)) || 1;
 	const shape = () => [Math.max(1, Math.round(size[1] / h)), Math.max(1, Math.round(size[along] / (h * 2.6))), layers(h)];
-	while (shape()[0] * (shape()[1] + 0.5) * shape()[2] > count * 1.15 && h < size[1] + size[along]) h *= 1.06;
+	while (shape()[0] * (shape()[1] + 0.5) * shape()[2] > count * 0.92 && h < size[1] + size[along]) h *= 1.06;
 	const [rows, cols, deepN] = shape();
 	const wide = size[along] / cols;
 	const tall = size[1] / rows;
@@ -448,8 +448,15 @@ function bricks(b, size, count) {
 	for (let layer = 0; layer < deepN; layer++)
 		for (let row = 0; row < rows; row++) {
 			const half = (row + layer) % 2 === 1;
-			for (let i = 0; i < cols + (half ? 1 : 0); i++)
-				list.push({ row, layer, from: half ? Math.max(0, i - 0.5) * wide : i * wide, to: half ? Math.min(cols, i + 0.5) * wide : (i + 1) * wide });
+			for (let i = 0; i < cols + (half ? 1 : 0); i++) {
+				const from = half ? Math.max(0, i - 0.5) * wide : i * wide;
+				const to = half ? Math.min(cols, i + 0.5) * wide : (i + 1) * wide;
+				// some bricks snap: two pieces, a long and a short one
+				const snaps = rnd() < 0.3 && to - from > wide * 0.8;
+				const mid = snaps ? from + (to - from) * (rnd() < 0.5 ? 0.3 + rnd() * 0.12 : 0.58 + rnd() * 0.12) : to;
+				list.push({ row, layer, from, to: mid });
+				if (snaps) list.push({ row, layer, from: mid, to });
+			}
 		}
 	return list.map((me) => {
 		/** @type {Plane[]} */

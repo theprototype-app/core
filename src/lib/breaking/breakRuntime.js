@@ -312,7 +312,7 @@ function shake(it, hit) {
 		const move = most * k * (0.4 + rnd() * 0.8);
 		_shift.fromArray(hit.d).multiplyScalar(move).add(_v.fromArray(off).multiplyScalar((move * 0.35) / (far || 1)));
 		_turn.setFromEuler(_tilt.set((rnd() - 0.5) * 0.09 * k, (rnd() - 0.5) * 0.09 * k, (rnd() - 0.5) * 0.06 * k));
-		writePieces(it.surface, it.mesh, [piece], _m.compose(_shift.add(_v.fromArray(piece.center)), _turn, _one), piece.center, 1);
+		writePieces(it.surface, it.mesh, [piece], _m.compose(_shift.add(_v.fromArray(piece.center)), _turn, _one), piece.center, 1 - Math.min(0.06, (most * 0.35 * k) / Math.max(0.02, it.web.reach)));
 	}
 }
 /** @param {any} it @param {number[]} ids */

@@ -18,7 +18,7 @@ export const MAX_HITS = 64;
 
 /** a look to start from; every one of these can be changed after @type {Record<string, Partial<Breakable>>} */
 export const BREAK_PRESETS = {
-	glass: { pattern: 'glass', pieces: 60, strength: 0.15, hold: 'edges', inside: 'same', debris: 8, dust: 0.1 },
+	glass: { pattern: 'glass', pieces: 90, strength: 0.15, hold: 'edges', inside: 'same', debris: 8, dust: 0.1 },
 	brick: { pattern: 'brick', pieces: 90, strength: 0.5, hold: 'bottom', inside: 'auto', debris: 20, dust: 0.7 },
 	stone: { pattern: 'stone', pieces: 70, strength: 0.65, hold: 'bottom', inside: 'auto', debris: 20, dust: 0.8 },
 	wood: { pattern: 'wood', pieces: 45, strength: 0.4, hold: 'edges', inside: 'auto', debris: 14, dust: 0.25 },

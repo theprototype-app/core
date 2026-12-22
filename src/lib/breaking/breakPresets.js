@@ -6,7 +6,7 @@ const VASE = [[0, 0], [0.13, 0], [0.2, 0.1], [0.24, 0.24], [0.21, 0.4], [0.11, 0
 
 /** @type {Record<string, {name: string, size?: number[], round?: number[], color: string, look?: any, breakable: any, mass?: number}>} */
 export const BREAKABLES = {
-	pane: { name: 'Glass pane', size: [2, 1.6, 0.02], color: '#d6ecef', look: { roughness: 0.05, transparent: true, opacity: 0.32 }, breakable: { pattern: 'glass' } },
+	pane: { name: 'Glass pane', size: [2, 1.6, 0.02], color: '#d6ecef', look: { roughness: 0.05, transparent: true, opacity: 0.32 }, breakable: { pattern: 'glass', pieces: 90, strength: 0.15, hold: 'edges', inside: 'same', debris: 8, dust: 0.05 } },
 	brick: { name: 'Brick wall', size: [3, 2.2, 0.24], color: '#a4583f', look: { roughness: 0.95 }, breakable: { pattern: 'brick' } },
 	stone: { name: 'Stone pillar', round: [0.35, 0.4, 3, 20], color: '#a39c90', look: { roughness: 0.9 }, breakable: { pattern: 'stone' } },
 	gate: { name: 'Wooden gate', size: [2, 2.4, 0.12], color: '#8a5f3a', look: { roughness: 0.85 }, breakable: { pattern: 'wood' } },

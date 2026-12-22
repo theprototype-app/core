@@ -48,7 +48,7 @@ export function cutUp(job) {
 	const box = boundsOf(job.corners);
 	const sizes = [0, 1, 2].map((k) => box.max[k] - box.min[k]);
 	const along = job.grain && 'xyz'.includes(job.grain) ? 'xyz'.indexOf(job.grain) : sizes.indexOf(Math.max(...sizes));
-	const tile = Math.max(0.05, one * 2.2);
+	const tile = Math.max(0.05, one * 1.3);
 	const position = new Float32Array(count * 3);
 	const normal = new Float32Array(count * 3);
 	const uv = new Float32Array(count * 2);
@@ -65,7 +65,7 @@ export function cutUp(job) {
 				for (let c = 0; c < 3; c++, to++) {
 					const k = (t * 3 + c) * 8;
 					// a hair bigger than it is: edges that meet corners halfway would let the light through
-					for (let q = 0; q < 3; q++) position[to * 3 + q] = piece.corners[k + q] + (piece.corners[k + q] - piece.center[q]) * 0.002;
+					for (let q = 0; q < 3; q++) position[to * 3 + q] = piece.corners[k + q] + (piece.corners[k + q] - piece.center[q]) * 0.0006;
 					normal.set([piece.corners[k + 3], piece.corners[k + 4], piece.corners[k + 5]], to * 3);
 					if (slot < job.slots) uv.set([piece.corners[k + 6], piece.corners[k + 7]], to * 2);
 					else {

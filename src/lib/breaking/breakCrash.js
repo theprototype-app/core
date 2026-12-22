@@ -3,7 +3,8 @@
 
 import * as THREE from 'three';
 import { get } from 'svelte/store';
-import { globalScene } from '../../stores/sceneStore';
+import { globalScene, isVRMode } from '../../stores/sceneStore';
+import { deviceClass } from '../deviceClass.js';
 import { bus, ensureAudioContext, resumeAudio } from '../audioEngine';
 import { sfxLevel } from '../gameSettings';
 import { sfxNoise as noise, sfxTone as tone } from '../gameSfx';
@@ -83,14 +84,18 @@ function sound(pattern, at, hard, volume, first) {
 // ---- dust and crumbs ----------------------------------------------------------------------------------------------
 
 const PUFFS = 160;
-const CRUMBS = 320;
+const CRUMBS = 1400;
+/** the least time a crumb lies there, seconds */
+const LIES = 6;
+/** how a crumb is shaped: thick, tall, long */
+const SHAPE = /** @type {Record<string, number[]>} */ ({ wood: [0.3, 0.22, 3.2], glass: [1, 0.12, 0.8], stone: [1, 0.75, 1.15], brick: [1, 0.7, 1.2] });
 /** @type {any} */
 let dust = null;
 /** @type {any} */
 let crumbs = null;
 /** @type {{p: any, v: any, age: number, life: number, size: number, thick: number}[]} */
 const puffs = [];
-/** @type {{p: any, v: any, r: any, w: number, age: number, life: number, size: number}[]} */
+/** @type {any[]} */
 const bits = [];
 
 const DUST_VERTEX = `
@@ -100,8 +105,14 @@ uniform float tall;
 #include <logdepthbuf_pars_vertex>
 void main() {
 	vec4 mv = modelViewMatrix * vec4(position, 1.0);
+	float wide = puff.x;
+	// in front of what it hangs around: a flat picture that cuts into a wall shows an edge
+	float near = min(wide * 0.55, -mv.z * 0.5);
+	float s = 1.0 - near / max(0.05, -mv.z);
+	mv.xyz *= s;
+	wide *= s;
 	gl_Position = projectionMatrix * mv;
-	gl_PointSize = min(512.0, puff.x * projectionMatrix[1][1] * tall / max(0.05, gl_Position.w));
+	gl_PointSize = min(512.0, wide * projectionMatrix[1][1] * tall / max(0.05, gl_Position.w));
 	vTint = tint; vSeed = puff.y;
 	// how high the middle is over the floor, and how much height one puff covers from here: it thins out before it meets it
 	vFoot = vec2(puff.z, puff.x * abs(viewMatrix[1][1]));
@@ -126,6 +137,18 @@ void main() {
 	#include <colorspace_fragment>
 }`;
 
+/** an uneven little lump */
+function chip() {
+	const g = new THREE.OctahedronGeometry(1).toNonIndexed();
+	const p = g.attributes.position;
+	for (let i = 0; i < p.count; i++) {
+		const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)];
+		const k = 0.72 + 0.5 * Math.abs(Math.sin(x * 12.9 + y * 78.2 + z * 37.7));
+		p.setXYZ(i, x * k + y * 0.2, y * k, z * k + x * 0.25);
+	}
+	g.computeVertexNormals();
+	return g;
+}
 function make() {
 	if (dust) return;
 	const g = new THREE.BufferGeometry();
@@ -135,7 +158,7 @@ function make() {
 		const t = renderer.getRenderTarget?.();
 		dust.material.uniforms.tall.value = (t ? t.height : renderer.getDrawingBufferSize(new THREE.Vector2()).y) || 600;
 	};
-	crumbs = new THREE.InstancedMesh(new THREE.TetrahedronGeometry(1), new THREE.MeshStandardMaterial({ roughness: 0.95 }), CRUMBS);
+	crumbs = new THREE.InstancedMesh(chip(), new THREE.MeshStandardMaterial({ roughness: 0.95 }), CRUMBS);
 	crumbs.setColorAt(0, new THREE.Color(1, 1, 1));
 	crumbs.castShadow = true;
 	for (const o of [dust, crumbs]) {
@@ -159,7 +182,7 @@ export function crashAt(it, at, w, pieces, dv = 0) {
 	if (get(globalScene) == null || !it.inside) return;
 	make();
 	const color = it.inside.color.clone();
-	const pale = color.clone().lerp(new THREE.Color(0xffffff), 0.3).multiplyScalar(0.58);
+	const pale = color.clone().lerp(new THREE.Color(0xd8c8b0), 0.35).multiplyScalar(0.6);
 	const rnd = Math.random;
 	const spread = size * (first ? Math.min(4, 1 + Math.sqrt(pieces) * 0.35) : 0.7);
 	const floor = first ? (it.floor ?? at.y - 1) : at.y - 0.05;
@@ -167,13 +190,22 @@ export function crashAt(it, at, w, pieces, dv = 0) {
 	for (let i = 0; i < clouds; i++) {
 		if (puffs.length >= PUFFS) puffs.shift();
 		const v = new THREE.Vector3(rnd() - 0.5, rnd() * 0.6, rnd() - 0.5).multiplyScalar(1.2 + hard * 1.8);
-		puffs.push({ p: at.clone().addScaledVector(v, spread * 0.4), v, age: -rnd() * 0.08, life: 1.1 + rnd() * 1.6 + hard, size: (0.35 + rnd() * 0.7) * (0.35 + spread * 0.7), thick: 0.22 + 0.3 * cfg.dust, ...{ color: pale, seed: rnd(), floor } });
+		puffs.push({ p: at.clone().addScaledVector(v, spread * 0.4), v, age: -rnd() * 0.08, life: 1.6 + rnd() * 3 + hard * 1.5, size: (0.5 + rnd() * 0.9) * (0.35 + spread * 0.8), thick: 0.14 + 0.2 * cfg.dust, ...{ color: pale, seed: rnd(), floor } });
 	}
-	const chips = Math.round((first ? 14 + hard * 40 : hard * 6) * (cfg.pattern === 'glass' ? 1.3 : 1));
+	const few = get(isVRMode) || get(deviceClass) !== 'desktop' ? 0.25 : 1;
+	const chips = Math.round((first ? 60 + hard * 200 : 4 + hard * 34) * few);
+	const shape = SHAPE[cfg.pattern] ?? SHAPE.stone;
+	const lies = Math.min(cfg.debris, 40);
 	for (let i = 0; i < chips; i++) {
-		if (bits.length >= CRUMBS) bits.shift();
-		const v = new THREE.Vector3(rnd() - 0.5, rnd() * 0.8, rnd() - 0.5).multiplyScalar(2 + rnd() * 4 * (0.4 + hard));
-		bits.push({ p: at.clone().addScaledVector(v, spread * 0.1), v, r: new THREE.Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize(), w: (rnd() - 0.5) * 30, age: 0, life: 1 + rnd() * 1.6, size: size * (0.03 + rnd() ** 2 * 0.09), ...{ color, floor } });
+		if (bits.length >= CRUMBS * few) bits.shift();
+		// many small ones that stay near, a few that fly; most of them hardly bigger than grit
+		const far = rnd() ** 2;
+		const v = new THREE.Vector3(rnd() - 0.5, rnd() * 0.8, rnd() - 0.5).multiplyScalar(0.8 + far * 5 * (0.4 + hard));
+		const p = at.clone().add(new THREE.Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).multiplyScalar(spread * 0.9));
+		p.y = Math.max(p.y, floor + 0.02);
+		const big = Math.min(0.09, size * (0.022 + rnd() ** 4 * 0.16));
+		const tone = color.clone().multiplyScalar(0.7 + rnd() * 0.5);
+		bits.push({ p, v, r: new THREE.Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize(), w: (rnd() - 0.5) * 30, turn: rnd() * 6, age: 0, life: LIES + rnd() * lies, size: big, shape, color: tone, floor, still: false });
 	}
 }
 
@@ -219,15 +251,19 @@ export function settle(ms, dt) {
 			bits.splice(i, 1);
 			continue;
 		}
-		c.v.y -= 9.8 * dt;
-		c.p.addScaledVector(c.v, dt);
-		if (c.p.y < c.floor + c.size) {
-			c.p.y = c.floor + c.size;
-			c.v.set(c.v.x * 0.5, Math.abs(c.v.y) * 0.25, c.v.z * 0.5);
-			c.w *= 0.5;
+		if (!c.still) {
+			c.v.y -= 9.8 * dt;
+			c.p.addScaledVector(c.v, dt);
+			c.turn += c.w * dt;
+			if (c.p.y < c.floor + c.size * 0.5) {
+				c.p.y = c.floor + c.size * 0.5;
+				c.still = Math.abs(c.v.y) < 0.6 && c.v.x ** 2 + c.v.z ** 2 < 0.05;
+				c.v.set(c.v.x * 0.45, Math.abs(c.v.y) * 0.25, c.v.z * 0.45);
+				c.w *= 0.4;
+			}
 		}
-		const gone = Math.min(1, (c.life - c.age) * 4) * c.size;
-		crumbs.setMatrixAt(n, _m.compose(c.p, _q.setFromAxisAngle(c.r, c.w * c.age), _s.set(gone, gone * 0.6, gone * 1.4)));
+		const gone = Math.min(1, (c.life - c.age) * 2) * c.size;
+		crumbs.setMatrixAt(n, _m.compose(c.p, _q.setFromAxisAngle(c.r, c.turn), _s.set(gone * c.shape[0], gone * c.shape[1], gone * c.shape[2])));
 		crumbs.setColorAt(n, c.color);
 		n++;
 	}

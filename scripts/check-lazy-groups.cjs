@@ -27,6 +27,8 @@ const { pageRoots, closure } = require('./boot-size.cjs');
  * the first choice is a group nothing imports statically (see CLAUDE.md, boot-diet notes).
  */
 const ALLOWED = {
+	// tiny modules that only declare and import only boot code: loading one early changes nothing (scripts/editor-bits.cjs)
+	'editor-bits': '*',
 	'vr-game-input': {
 		vrControls: 'the VR controls: Scene starts VR game input when they load (one fetch)',
 		pointer: 'the VR pointer reads the game surface rows',
@@ -128,6 +130,7 @@ function run() {
 		const ks = keysOf.get(g);
 		if (!ks.length) continue; // folded into another chunk or empty: nothing to guard
 		seen.push(g);
+		if (ALLOWED[g] === '*') continue; // any file may import it; the boot half above still holds
 		for (const [k2, r2] of Object.entries(m)) {
 			if (ks.includes(k2) || r2.name === g) continue;
 			const hit = (r2.imports ?? []).filter((x) => ks.includes(x));

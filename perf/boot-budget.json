@@ -4,13 +4,13 @@
 	"pages": {
 		"play": {
 			"html": "play.html",
-			"maxJsGzBytes": 1783808,
+			"maxJsGzBytes": 1766400,
 			"maxCssGzBytes": 35840,
 			"maxFirstFrameMs": 20000
 		},
 		"editor": {
 			"html": "index.html",
-			"maxJsGzBytes": 2639872,
+			"maxJsGzBytes": 2622464,
 			"maxCssGzBytes": 92160,
 			"maxFirstFrameMs": 32000
 		}
@@ -421,6 +421,13 @@
 			"play": "main 1734.0 KB -> 1739.6 KB (+5.6) -> line 1736 -> 1742 KB",
 			"editor": "2464.7 KB -> 2470.7 KB (+6.0), line unchanged",
 			"note": "sandbox hardening runs in Play (synchronous, stays on the boot path); trim back toward 1736 KB in a 2.5.x update by making non-security parts lazy"
+		},
+		{
+			"date": "2026-12-22",
+			"lane": "boot-diet (2.6.0)",
+			"play": "main 1738.4 KB -> 1680.5 KB (-57.9) -> line 1742 -> 1725 KB",
+			"editor": "2469.5 KB -> 2411.6 KB (-57.9) -> line 2578 -> 2561 KB",
+			"note": "SMAA's lookup picture (a 67 KB base64 literal in postprocessing) loads with the first SMAA effect, and comments inside shader text do not ship. The lines keep about 40 KB of room for the 2.6.0 effects"
 		}
 	],
 	"throttle": {

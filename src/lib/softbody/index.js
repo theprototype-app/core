@@ -2,3 +2,4 @@
 export * from './softRuntime.js';
 export { clothOf, FABRICS, PIN_MODES } from './clothCore.js';
 export { ropeOf, ROPE_STYLES } from './ropeCore.js';
+export { placeEnd, fastenTo, pickPins, pickingPins } from './softEdit.js';

@@ -97,6 +97,23 @@ export const primitivesCatalog = [
 		items: [{ label: 'Fluid tank', command: '/create FluidTank 1.2 0.8 0.8' }]
 	},
 	{
+		// softbody/softPresets.js: each peer moves its own; the settings replicate
+		group: 'Cloth and rope',
+		items: [
+			{ label: 'Flag', command: '/create Cloth flag' },
+			{ label: 'Curtain', command: '/create Cloth curtain' },
+			{ label: 'Awning', command: '/create Cloth awning' },
+			{ label: 'Cape', command: '/create Cloth cape' },
+			{ label: 'Tablecloth', command: '/create Cloth tablecloth' },
+			{ label: 'Sail', command: '/create Cloth sail' },
+			{ label: 'Banner', command: '/create Cloth banner' },
+			{ label: 'Rope', command: '/create Rope rope' },
+			{ label: 'Hanging rope', command: '/create Rope hanging' },
+			{ label: 'Chain', command: '/create Rope chain' },
+			{ label: 'Cable', command: '/create Rope cable' }
+		]
+	},
+	{
 		// 64-2d: a sprite (image / sprite sheet on a plane — sprite2d/spriteCore.js); 2D layers are
 		// groups made one in the Inspector, and the 2D scene template sets both up
 		group: '2D',

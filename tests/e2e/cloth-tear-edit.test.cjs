@@ -66,26 +66,30 @@ h.run(async () => {
 	await h.eventually(() => item('Banner'), (i) => i?.drawn && i.torn === rags, '3: and hangs in the same rags', 40000);
 	h.check((await nodes()).length === 1, '3: with its node');
 
-	// ---- 3b: it glows red, so a picture measures its shape. Not by area: folds alone move that by a tenth. What tells
-	// rags from a whole sheet are the holes: red in the photo where the view has none within 6 px
-	const holesFilled = (/** @type {string} */ view, /** @type {string} */ photo) =>
-		tp(async (pngs) => {
-			const [W, H, R] = [1280, 720, 6];
-			const [seen, shot] = await Promise.all(
-				pngs.map(async (t) => {
-					const img = await createImageBitmap(await (await fetch('data:image/png;base64,' + t)).blob());
-					const c = new OffscreenCanvas(W, H).getContext('2d');
-					c.drawImage(img, 0, 0, W, H);
-					const { data } = c.getImageData(0, 0, W, H);
-					return Uint8Array.from({ length: W * H }, (_, k) => +(data[k * 4] >= 60 && data[k * 4] >= 2 * data[k * 4 + 1] && data[k * 4] >= 2 * data[k * 4 + 2]));
-				})
-			);
-			// the view's red, grown by R: along the rows, then down the columns
-			const grow = (from, step) => from.map((_, k) => { for (let d = -R; d <= R; d++) if (from[k + d * step]) return 1; return 0; });
-			const near = grow(grow(seen, 1), W);
-			const sum = (a) => a.reduce((n, v) => n + v, 0);
-			return { seen: sum(seen), shot: sum(shot), filled: sum(shot.map((v, k) => +(v && !near[k]))) };
-		}, [view, photo]);
+	// ---- 3b: it glows red, so a picture measures its shape. Not by area or pixel by pixel: folds and swinging rags move
+	// both. What tells rags from a whole sheet are the gaps: how many a row crosses, in the lower part of the cloth
+	const gapsIn = (/** @type {string} */ png) =>
+		tp(async (t) => {
+			const img = await createImageBitmap(await (await fetch('data:image/png;base64,' + t)).blob());
+			const c = new OffscreenCanvas(img.width, img.height).getContext('2d');
+			c.drawImage(img, 0, 0);
+			const { data, width, height } = c.getImageData(0, 0, img.width, img.height);
+			const rows = [];
+			for (let y = 0; y < height; y++) {
+				let [n, gaps, last] = [0, 0, -1];
+				// the middle only: the blade's box stands at the right, and a photo's grain has red specks there
+				for (let x = Math.round(width * 0.3); x < width * 0.7; x++) {
+					const i = (y * width + x) * 4;
+					if (data[i] < 110 || data[i] < 1.25 * data[i + 1] || data[i] < 1.25 * data[i + 2]) continue;
+					if (last >= 0 && x - last > 4) gaps++;
+					last = x;
+					n++;
+				}
+				if (n > 8) rows.push(gaps);
+			}
+			const low = rows.slice(Math.round(rows.length * 0.65), Math.round(rows.length * 0.92));
+			return { rows: rows.length, gaps: Math.round((low.reduce((a, b) => a + b, 0) / (low.length || 1)) * 100) / 100 };
+		}, png);
 	const photo = async () => {
 		const out = await tp(async () => {
 			const { S } = window.__te;
@@ -127,8 +131,8 @@ h.run(async () => {
 	await ai('update_objects', { updates: [{ uuid: (await tp(() => window.__te.named('Banner').uuid)), set: { 'cloth.tearWorn': 0 } }] });
 	await h.eventually(() => item('Banner'), (i) => i?.drawn && i.torn === 0 && i.age >= 1, '4: mended', 40000);
 	const whole = await photo();
-	const [rag, sheet] = torn.error || whole.error ? [] : [await holesFilled(view, torn.png), await holesFilled(view, whole.png)];
-	h.check(!!rag && rag.seen > 5000 && sheet.filled > 2000 && rag.filled < sheet.filled / 4, '3b: the photo leaves the holes open as the view does, a whole sheet fills them ' + JSON.stringify({ rag, sheet, error: whole.error }));
+	const [seen, rag, sheet] = torn.error || whole.error ? [] : await Promise.all([view, torn.png, whole.png].map(gapsIn));
+	h.check(!!rag && seen.gaps > 1 && rag.gaps > 1 && sheet.rows > 200 && sheet.gaps < 0.2, '3b: the photo shows the gaps between the rags as the view does, a whole sheet has none ' + JSON.stringify({ seen, rag, sheet, error: whole.error }));
 	await tp(() => window.__te.S.playMode.requestPlay());
 	await h.eventually(() => tp(() => window.__te.read(window.__te.S.isLocked) === true), (v) => v, '4: playing', 30000);
 	h.check((await item('Banner')).rips === 0, '4: whole at the start');

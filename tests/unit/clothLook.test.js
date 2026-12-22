@@ -1,0 +1,84 @@
+import { describe, it, expect, vi } from 'vitest';
+import * as THREE from 'three';
+import { clothLook, uvMetres } from '../../src/lib/softbody/clothLook.js';
+import { sheet } from '../../src/lib/softbody/clothCore.js';
+import { tornPlan, THREAD_VERTS } from '../../src/lib/softbody/tearDraw.js';
+
+const compile = (m) => {
+	const L = THREE.ShaderLib.physical;
+	const shader = { uniforms: {}, vertexShader: L.vertexShader, fragmentShader: L.fragmentShader };
+	m.onBeforeCompile(shader, null);
+	return shader;
+};
+
+describe('how cloth looks up close', () => {
+	it('follows its object’s material live and leaves that one alone', () => {
+		const source = new THREE.MeshStandardMaterial({ color: '#ff0000' });
+		const plain = Object.keys(source).join();
+		const m = clothLook('cotton', false).of(source);
+		expect(m).not.toBe(source);
+		source.color.set('#00ff00');
+		source.roughness = 0.31;
+		source.needsUpdate = true;
+		expect([m.color.getHexString(), m.roughness, m.version]).toEqual(['00ff00', 0.31, source.version]);
+		expect(m.id).not.toBe(source.id);
+		expect(Object.keys(source).join()).toBe(plain);
+		m.addEventListener('dispose', () => {});
+		expect(source.hasEventListener('dispose', () => {})).toBe(false);
+		expect(/** @type {any} */ (source)._listeners).toBeUndefined();
+	});
+	it('every place the shader is changed is still there in three', () => {
+		const m = clothLook('canvas', false).of(new THREE.MeshStandardMaterial());
+		const s = compile(m);
+		for (const word of ['tpCloth = vec3', 'attribute float tpFray']) expect(s.vertexShader).toContain(word);
+		for (const word of ['discard', 'float tpCrease', 'normal = normalize(bent)', '#define RE_Direct tpClothDirect']) expect(s.fragmentShader).toContain(word);
+		expect(s.uniforms.tpClothA.value.x).toBeGreaterThan(0);
+		expect(THREE.ShaderChunk.lights_physical_pars_fragment).toMatch(/#define RE_Direct\s+RE_Direct_Physical/);
+	});
+	it('keeps what the object’s own hook does to the shader, and is another program', () => {
+		const source = new THREE.MeshStandardMaterial();
+		source.onBeforeCompile = (s) => (s.fragmentShader += '// mine');
+		source.customProgramCacheKey = () => 'mine';
+		const m = clothLook('cotton', false).of(source);
+		expect(compile(m).fragmentShader).toContain('// mine');
+		expect(m.customProgramCacheKey()).toContain('mine');
+		expect(m.customProgramCacheKey()).not.toBe('mine');
+		expect(clothLook('cotton', true).of(source).customProgramCacheKey()).not.toBe(m.customProgramCacheKey());
+	});
+	it('rubber and materials without light keep their own look; a list keeps its order', () => {
+		const a = new THREE.MeshStandardMaterial();
+		const b = new THREE.MeshBasicMaterial();
+		expect(clothLook('rubber', false).of(a)).toBe(a);
+		const look = clothLook('silk', false);
+		const list = [a, b];
+		const got = look.of(list);
+		expect(got[0]).not.toBe(a);
+		expect(got[1]).toBe(b);
+		expect(look.of(list)).toBe(got);
+	});
+	it('lets its programs go without disposing the object’s material', () => {
+		const source = new THREE.MeshStandardMaterial();
+		const look = clothLook('cotton', false);
+		const [mine, theirs] = [vi.fn(), vi.fn()];
+		source.addEventListener('dispose', theirs);
+		look.of(source).addEventListener('dispose', mine);
+		look.dispose();
+		expect(mine).toHaveBeenCalledTimes(1);
+		expect(theirs).not.toHaveBeenCalled();
+	});
+	it('knows how many metres the uvs cover', () => {
+		const s = sheet(2, 1.4, 9, 7);
+		const [u, v] = uvMetres(s.positions, s.index, (c) => [s.uvs[s.index[c] * 2], s.uvs[s.index[c] * 2 + 1]]);
+		expect(u).toBeCloseTo(2, 4);
+		expect(v).toBeCloseTo(1.4, 4);
+	});
+	it('the weave comes apart only on a torn edge', () => {
+		const triangles = new Uint32Array([0, 1, 2, 2, 1, 3]);
+		const particles = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0]);
+		const plan = tornPlan({ triangles, torn: new Uint32Array([0]), particles }, () => [0, 0], { fray: 1, threads: 20, smooth: true });
+		const rim = [...plan.spot].filter((_, i) => i % 3 === 0).flatMap((a, v) => (plan.loose[v] ? [[a, plan.spot[v * 3 + 1]]] : []));
+		expect(rim.map((r) => r.join()).sort()).toEqual(['0,0', '0,1', '1,1']);
+		expect(plan.loose.length).toBe(plan.verts);
+		expect((plan.verts - plan.count) % THREAD_VERTS).toBe(0);
+	});
+});

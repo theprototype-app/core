@@ -25,6 +25,7 @@ import { ropeOf, hang, ropePoints, frames } from './ropeCore.js';
 import { addCloth, addRope, pushSoft, sane } from './softWorld.js';
 import { refineSheet, softenSheet, softenMesh, normalsOf, quarter, ropeCurve, tubePlan, tubeIndex, writeTube, chainPlan, linkMatrix, linkShape, hemLoops, hemIndex, writeHem, HEM_SIDES } from './softDraw.js';
 import { rimOf, softenRim } from './tearDraw.js';
+import { clothLook, uvMetres } from './clothLook.js';
 import { startTear, followTears, judge, putAway, forgetTears, bladesOf, tickTears, onTearChange, tornDrawing, drawTorn } from './tearRuntime.js';
 
 /** particles: the most one cloth may have, and the most that move at once; steps a second
@@ -196,6 +197,8 @@ function drop(it) {
 		it.surface.geometry.dispose();
 		it.surface.dispose?.();
 	}
+	it.look?.dispose();
+	it.look = null;
 	it.surface = null;
 }
 /** the click on a drawn cloth is a click on its object @param {any} it */
@@ -258,8 +261,9 @@ function surfaceFor(it, geometry, links) {
 
 /** the drawn sheet's buffers: both sides, when its material shows only one, then the hem's roll
  * @param {any} object @param {Float32Array} uvs @param {Uint32Array} index @param {any[] | null} groups
- * @param {number[][]} hem its loops @param {(i: number) => number} vertexOf the drawn vertex of a point of the hem */
-function sheetGeometry(object, uvs, index, groups, hem, vertexOf) {
+ * @param {number[][]} hem its loops @param {(i: number) => number} vertexOf the drawn vertex of a point of the hem
+ * @param {Float32Array | null} [loose] 1 where the weave comes apart */
+function sheetGeometry(object, uvs, index, groups, hem, vertexOf, loose = null) {
 	const count = uvs.length / 2;
 	// a sheet is seen from both sides: a one-sided material draws the back as its own faces
 	const mats = Array.isArray(object.material) ? object.material : [object.material];
@@ -285,6 +289,12 @@ function sheetGeometry(object, uvs, index, groups, hem, vertexOf) {
 	geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(verts * 3), 3).setUsage(THREE.DynamicDrawUsage));
 	geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(verts * 3), 3).setUsage(THREE.DynamicDrawUsage));
 	geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+	const fray = new Float32Array(loose ? verts : 0);
+	if (loose) {
+		fray.set(loose);
+		if (back) fray.set(loose, count);
+		geo.setAttribute('tpFray', new THREE.BufferAttribute(fray, 1));
+	}
 	geo.setIndex(new THREE.BufferAttribute(idx, 1));
 	for (const g of groups ?? []) {
 		geo.addGroup(g.start, g.count, g.materialIndex);
@@ -296,6 +306,15 @@ function sheetGeometry(object, uvs, index, groups, hem, vertexOf) {
 }
 /** @param {any} it */
 const hemThick = (it) => Math.min(0.008, Math.max(0.003, it.reach * 0.0012));
+/** how far in the weave of a torn edge can come apart: half a cell @param {ArrayLike<number>} p @param {ArrayLike<number>} tris */
+function rimWidth(p, tris) {
+	let sum = 0;
+	for (let c = 0; c < tris.length; c++) {
+		const [a, b] = [tris[c] * 3, tris[c % 3 === 2 ? c - 2 : c + 1] * 3];
+		sum += Math.hypot(p[a] - p[b], p[a + 1] - p[b + 1], p[a + 2] - p[b + 2]);
+	}
+	return tris.length ? (sum / tris.length) * 0.43 : 0.01;
+}
 /** a torn sheet has no grid: its own faces, ragged edges and threads @param {any} it */
 function drawnTorn(it) {
 	const plan = tornDrawing(it);
@@ -304,7 +323,7 @@ function drawnTorn(it) {
 	/** @type {Map<number, number>} the drawn vertex on each particle */
 	const seen = new Map();
 	for (let v = plan.count - 1; v >= 0; v--) if (plan.spot[v * 3] === plan.spot[v * 3 + 1]) seen.set(plan.spot[v * 3], v);
-	const { geo, count, back, sheets } = sheetGeometry(it.object, plan.uv, plan.index, null, hem, (i) => seen.get(i) ?? 0);
+	const { geo, count, back, sheets } = sheetGeometry(it.object, plan.uv, plan.index, null, hem, (i) => seen.get(i) ?? 0, plan.loose);
 	// where it tore there is no hem: the roll thins to nothing
 	const thick = new Float32Array(particles.length / 3).fill(hemThick(it));
 	for (const c of torn) thick[triangles[c]] = thick[triangles[c % 3 === 2 ? c - 2 : c + 1]] = 0;
@@ -366,6 +385,10 @@ function buildCloth(it, b) {
 	it.begin = box.getCenter(new THREE.Vector3());
 
 	// ---- drawn
+	it.look = clothLook(cfg.fabric, b.low);
+	const flat = Float32Array.from(shape.particles, (x, i) => x * scale.getComponent(i % 3));
+	const t0 = shape.triangles;
+	it.look.measure(uvMetres(flat, t0, it.whole.uvAt), rimWidth(flat, t0), cfg.tear?.fray ?? 0.5);
 	if (torn) return drawnTorn(it);
 	let { index, uvs, of } = shape;
 	/** @type {{nu: number, nv: number} | null} */
@@ -969,7 +992,7 @@ function onBefore(...args) {
 		if (!it.drawn) continue;
 		if (s.parent !== scene) scene.add(s);
 		s.layers.mask = object.layers.mask;
-		s.material = object.material;
+		s.material = it.look?.of(object.material) ?? object.material;
 		s.castShadow = object.castShadow;
 		s.receiveShadow = object.receiveShadow;
 		s.renderOrder = object.renderOrder;

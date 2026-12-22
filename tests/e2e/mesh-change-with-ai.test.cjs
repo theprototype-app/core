@@ -61,5 +61,5 @@ h.run(async () => {
 	const after = await zsum();
 	h.check(after.filter((n, i) => n !== before[i]).length === 1, 'only the picked side moved: ' + JSON.stringify({ before, after }));
 	h.check(!JSON.stringify(r.changed ?? '').includes('edit-overlay'), 'the answer names no editing helper');
-	await browser.close();
+	await h.finish(browser);
 });

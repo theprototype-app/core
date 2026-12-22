@@ -2585,6 +2585,9 @@
 				 and Scene look (78-int PL17, owner-approved) -->
 			<Section variant="panel" help="camera/#lights" label="Lights" closed aliases={['Shadow quality', 'Shadows', 'Soft shadows', 'Far shadows']}><Lazy load={() => import('./inspector/SceneShadowSection.svelte')} /></Section>
 
+			<!-- rain and wet surfaces: scene data on the environment state, lazy row -->
+			<Section variant="panel" label="Rain and wetness" closed note={sectionNote('Rain and wetness')} aliases={['Rain', 'Wet', 'Puddles', 'Weather']}><Lazy load={() => import('./inspector/SceneRainSection.svelte')} /></Section>
+
 			<!-- P6 — ONE STORY, not three. The post stack, the scene default material and
 				 per-object shaders are three LAYERS of one authored look (the look plan's own
 				 table), and reading them as unrelated sections is what made "must my peers

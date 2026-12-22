@@ -1,0 +1,1 @@
+- **Rain and wetness** in Configure Scene: surfaces turn dark and glossy, puddles gather on level ground, and anything under a roof stays dry. Pick a preset (Damp, Wet street, Downpour) or press Start rain and Stop rain to watch the scene soak and dry. Everyone in the session sees the same.

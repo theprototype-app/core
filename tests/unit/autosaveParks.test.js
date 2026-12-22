@@ -425,6 +425,48 @@ describe('5. a moving object keeps moving while a save is written', () => {
 		}
 	});
 
+	it('while a script poses bones, the moving objects are held for the whole write', async () => {
+		const { flowGraphs } = await import('../../src/stores/flowStore');
+		const { isLocked } = await import('../../src/stores/sceneStore');
+		const { loadSandbox } = await import('../../src/lib/sandbox/engine.js');
+		const scripts = await import('../../src/lib/sandbox/scripts.js');
+		await loadSandbox();
+		const rig = new THREE.Group();
+		const knee = new THREE.Bone();
+		knee.name = 'knee';
+		rig.add(knee);
+		const raf = globalThis.requestAnimationFrame;
+		globalThis.requestAnimationFrame = () => 0;
+		try {
+			isLocked.set(true);
+			globalThis.window = { addEventListener() {}, removeEventListener() {} };
+			flowRuntime.startFlowRuntime();
+			delete globalThis.window;
+			flowGraphs.set({ [other.uuid]: { nodes: [{ id: 'mv', type: 'bounce', position: { x: 0, y: 0 }, data: { height: 3, speed: 1.3 } }], edges: [] } });
+			other.position.set(4, 5, 6);
+			let now = 1_000_000; // later than the ticks of the test before
+			vi.useFakeTimers({ toFake: ['Date', 'performance'], now: 1_700_000_000_000 });
+			const heights = () => [0, 1, 2].map(() => (flowRuntime.pumpFlowTick((now += 100)), vi.advanceTimersByTime(170), other.position.y));
+			expect(new Set(heights()).size, 'premise: it moves').toBeGreaterThan(1);
+			expect(scripts.compileInGuest('hold', 'effect', "api.bone('knee').rotateX(0.7);")).toBeFalsy();
+			scripts.runEffectInGuest('hold', true, rig, null, {}, 0, {}, {});
+			expect(scripts.scriptBonesPosed(), 'premise: a bone is posed').toBe(1);
+			const { saving, open } = await autosaveHeld();
+			const inWindow = heights();
+			open();
+			await saving;
+			expect(inWindow).toEqual([5, 5, 5]);
+		} finally {
+			scripts.restoreScriptBones();
+			vi.useRealTimers();
+			await vi.dynamicImportSettled();
+			delete globalThis.window;
+			isLocked.set(null);
+			flowGraphs.set({});
+			globalThis.requestAnimationFrame = raf;
+		}
+	});
+
 	it('an object that hangs on a bone is left to the old way', async () => {
 		const { withPoses } = await import('../../src/lib/exportView.js');
 		const bone = new THREE.Bone();

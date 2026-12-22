@@ -187,10 +187,9 @@ export function pinned(particles, pin, points) {
 		}
 		out.add(best);
 	};
-	if (pin === 'points') {
-		for (const p of points) nearest(p[0], p[1], p[2]);
-		return [...out].sort((a, b) => a - b);
-	}
+	// single points hold with an edge too (a sail: its mast side, and the corner out on the boom)
+	for (const p of points) nearest(p[0], p[1], p[2]);
+	if (pin === 'points') return [...out].sort((a, b) => a - b);
 	const lo = [Infinity, Infinity, Infinity];
 	const hi = [-Infinity, -Infinity, -Infinity];
 	for (let i = 0; i < count * 3; i++) {

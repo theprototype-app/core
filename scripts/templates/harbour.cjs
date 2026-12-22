@@ -68,9 +68,9 @@ module.exports = {
 			type: 'mesh', ...hull(4.6, 1.9, 0.5), name: 'Boat', color: 0x2d5fa8, side: 'double', pos: [1.2, 0.2, 2.7], rot: [0, Math.PI / 2, 0], roughness: 0.6,
 			physics: { mode: 'dynamic', mass: 260, collider: 'hull', friction: 0.6, linearDamping: 0.4, angularDamping: 0.9, floats: { density: 300 } },
 			children: [
-				{ type: 'box', name: 'Boat floor', color: 0xb98d5c, size: [1.15, 0.05, 3.1], pos: [0, -0.22, 0.35] },
-				{ type: 'box', name: 'Boat seat', color: 0xb98d5c, size: [1.62, 0.06, 0.34], pos: [0, 0.14, 1.35] },
-				{ type: 'box', name: 'Boat bench', color: 0xb98d5c, size: [1.6, 0.06, 0.3], pos: [0, 0.16, -0.62] },
+				{ type: 'box', name: 'Boat floor', color: 0xb98d5c, size: [0.8, 0.05, 2.7], pos: [0, -0.2, 0.45] },
+				{ type: 'box', name: 'Boat seat', color: 0xb98d5c, size: [1.32, 0.06, 0.34], pos: [0, 0.14, 1.35] },
+				{ type: 'box', name: 'Boat bench', color: 0xb98d5c, size: [1.3, 0.06, 0.3], pos: [0, 0.16, -0.62] },
 				{ type: 'cylinder', name: 'Boat mast', color: 0xd9c9a8, r: 0.055, h: 4.7, pos: [0, 2.1, -0.7] },
 				{ type: 'cylinder', name: 'Boat boom', color: 0xd9c9a8, r: 0.035, h: 2.5, pos: [0, 0.93, 0.5], rot: [Math.PI / 2, 0, 0] }
 			]
@@ -78,7 +78,7 @@ module.exports = {
 		{ type: 'cloth', preset: 'sail', name: 'Sail', color: '#f3ead6', pos: [1.55, 2.68, 2.7], rot: [0, 0, 0], on: 'Boat', cloth: { wind: 0.7 } },
 		bollard('Bollard left', -2.2, -0.12),
 		bollard('Bollard right', 4.4, -0.12),
-		{ type: 'rope', preset: 'rope', name: 'Bow rope', pos: [-2.2, 1.4, -0.12], a: { on: 'Bollard left', at: [0, 0.1, 0.19] }, b: { on: 'Boat', at: [0.05, 0.55, -2.15] }, rope: { length: 3.9, radius: 0.03, load: true } },
+		{ type: 'rope', preset: 'rope', name: 'Bow rope', pos: [-2.2, 1.4, -0.12], a: { on: 'Bollard left', at: [0, 0.1, 0.19] }, b: { on: 'Boat', at: [0, 0.6, -2.33] }, rope: { length: 3.9, radius: 0.03, load: true } },
 		{ type: 'rope', preset: 'rope', name: 'Stern rope', pos: [4.4, 1.4, -0.12], a: { on: 'Bollard right', at: [0, 0.1, 0.19] }, b: { on: 'Boat', at: [0.5, 0.36, 2.1] }, rope: { length: 3.7, radius: 0.03, load: true } },
 		// the crane: a chain that carries a crate
 		{ type: 'cylinder', name: 'Crane post', color: DARK, r: 0.14, h: 4.6, pos: [7.2, 3.3, -1.6], physics: { mode: 'static' } },

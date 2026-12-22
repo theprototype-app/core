@@ -8,7 +8,7 @@ export const CLOTH_PRESETS = {
 	awning: { name: 'Awning', size: [2.4, 1.4], tilt: 0.75, color: '#e0c48a', cloth: { fabric: 'canvas', pin: 'corners' } },
 	cape: { name: 'Cape', size: [1, 1.3], color: '#4b2e6b', cloth: { fabric: 'cotton', pin: 'top', gather: 0.45, weight: 0.35, wind: 0.35 } },
 	tablecloth: { name: 'Tablecloth', size: [1.8, 1.8], tilt: 1, color: '#f1ece0', cloth: { fabric: 'cotton', pin: 'none', wind: 0.12 } },
-	sail: { name: 'Sail', size: [2.2, 3.2], tri: true, color: '#efe6d2', cloth: { fabric: 'canvas', pin: 'points', stiff: 0.25 } },
+	sail: { name: 'Sail', size: [2.2, 3.2], tri: true, color: '#efe6d2', cloth: { fabric: 'canvas', pin: 'left', stiff: 0.25, detail: 3 } },
 	banner: { name: 'Banner', size: [0.8, 2], color: '#2d5fa8', cloth: { fabric: 'cotton', pin: 'top', weight: 0.4, wind: 0.35 } }
 };
 /** @type {Record<string, {name: string, color: string, metal?: boolean, rope: any}>} */
@@ -66,6 +66,6 @@ export function stampSoft(object, what, preset, THREE) {
 	object.userData.cloth = { ...p.cloth };
 	if (p.tri) {
 		const [w, h] = p.size;
-		object.userData.cloth.points = [...[0, 1, 2, 3, 4, 5, 6].map((i) => [-w / 2, h / 2 - (h * i) / 6, 0]), [w / 2, -h / 2, 0]];
+		object.userData.cloth.points = [[w / 2, -h / 2, 0]];
 	}
 }

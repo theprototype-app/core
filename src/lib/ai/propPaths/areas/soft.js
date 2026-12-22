@@ -54,6 +54,7 @@ registerArea({
 			if (uuid && !at) errors.push(find(uuid) ? 'cloth.bone: no bone "' + String(bone).slice(0, 60) + '" on that object' : 'cloth.to: no such object');
 			else next.to = at;
 		}
+		if (next.pin && next.pin !== 'points') next.points = []; // the single points of before let go
 		if (!Object.keys(next).length && errors.length) return { errors };
 		if (!(await setSoft(o.uuid, 'cloth', next))) errors.push('cloth: this object cannot be cloth');
 		return { errors };

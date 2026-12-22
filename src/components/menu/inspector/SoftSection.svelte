@@ -103,7 +103,7 @@
 			<Chips id="cloth-fabric" label="Fabric" options={fabrics} value={cloth.fabric} onpress={pickFabric} />
 			<div class="ui-row items-center gap-2">
 				<span class="w-20 shrink-0 text-xs text-text-muted">Held by</span>
-				<ThemedSelect id="cloth-pin" items={PINS} value={cloth.pin} onchange={(/** @type {any} */ pin) => setCloth({ pin })} />
+				<ThemedSelect id="cloth-pin" items={PINS} value={cloth.pin} onchange={(/** @type {any} */ pin) => setCloth(pin === 'points' ? { pin } : { pin, points: [] })} />
 			</div>
 			{#if cloth.pin === 'points'}
 				<UiButton id="cloth-pick" size="sm" variant={picking ? 'primary' : 'ghost'} onclick={() => pickPins(picking ? null : object.uuid)}>{picking ? 'Done' : 'Pick points (' + cloth.points.length + ')'}</UiButton>

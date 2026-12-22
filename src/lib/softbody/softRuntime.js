@@ -30,7 +30,7 @@ import { refineSheet, normalsOf, quarter, ropeCurve, tubePlan, tubeIndex, writeT
 export const BUDGET = {
 	desktop: { one: 1024, all: 2400, rope: 96, hz: 60, low: false },
 	phone: { one: 400, all: 700, rope: 40, hz: 30, low: true },
-	xr: { one: 300, all: 500, rope: 32, hz: 30, low: true }
+	xr: { one: 300, all: 400, rope: 32, hz: 30, low: true }
 };
 const SETTLE_S = 1; // simulated out of sight before it is first shown
 const FELL = 60; // metres from where it began: gone, not falling for ever

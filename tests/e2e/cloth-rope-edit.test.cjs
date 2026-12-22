@@ -91,13 +91,13 @@ h.run(async () => {
 	const graph = (held, length) =>
 		tp(
 			([u, hold, len]) => {
-				const { S } = window.__ce;
+				const { S, read } = window.__ce;
 				for (const [uuid, type, data] of [[u.curtain, 'holdcloth', { held: hold, wind: 1 }], [u.rope, 'ropelength', { length: len, enabled: true }]]) {
-					S.setActiveGraph(uuid);
-					S.flowNodes.set([{ id: 'n-' + type, type, position: { x: 0, y: 0 }, data: { type, ...data }, class: 'w-[150px]' }]);
-					S.flowEdges.set([]);
+					const id = 'n-' + type;
+					const full = { type, label: type, ...data, target: uuid };
+					if (read(S.flowNodes).some((n) => n.id === id)) S.nodesHandler.setNodeData(id, data);
+					else S.nodesHandler.createFlowNode({ id, type, position: { x: 0, y: 0 }, data: full });
 				}
-				S.setActiveGraph(S.SCENE_GRAPH);
 			},
 			[ids, held, length]
 		);

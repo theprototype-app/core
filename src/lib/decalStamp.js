@@ -34,7 +34,7 @@ export function stampRequestOf(id, data, contact, owner) {
 	if (!target || target === 'player') return null;
 	return { id: id.slice(0, 64), target, point: place.point, normal: place.normal, source: named(data.source), size: num(data.size ?? 0.4), depth: num(data.depth ?? 0.3), life: num(data.lifetime ?? 10), cap: num(data.cap ?? 64) };
 }
-/** the node's action (flowRuntime updateDecalStampNodes) @param {string} id @param {any} data @param {any} contact @param {string} owner */
+/** the node's action (flowRuntime updateDecalStampNodes) @param {string} id @param {any} data @param {any} contact @param {string | null} owner */
 export function stampDecalNode(id, data, contact, owner) {
 	const req = stampRequestOf(id, data, contact, owner);
 	return req ? stampDecalFromFlow(req) : null;

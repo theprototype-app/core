@@ -82,6 +82,21 @@ describe('long hair in the Cinematic view', () => {
 		expect(wgsl(bare, h.mesh.geometry).fragment).toContain('vHairT');
 		h.dispose();
 	});
+	it('two heads are two programs, each with its own guides, and get their keys back', () => {
+		const [a, b] = [grown(), grown()];
+		const scene = new THREE.Scene();
+		scene.add(a.mesh, b.mesh);
+		const before = a.mesh.material.customProgramCacheKey();
+		const fx = createFxCover({ W, T, scene, glCanvas: { width: 100, height: 100 } });
+		fx.scan();
+		expect(a.mesh.material.customProgramCacheKey()).not.toBe(b.mesh.material.customProgramCacheKey());
+		scene.remove(a.mesh, b.mesh);
+		fx.scan();
+		for (const h of [a, b]) {
+			expect(h.mesh.material.customProgramCacheKey()).toBe(before);
+			h.dispose();
+		}
+	});
 	it('the cover takes the strands while the view is on and gives the material back', () => {
 		const h = grown();
 		expect(fxCoverKind(h.mesh, h.mesh.material)).toBe('strands');

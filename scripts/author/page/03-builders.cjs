@@ -115,7 +115,8 @@ module.exports = async function sectionBuilders(c) {
 		} else {
 			let geo;
 			if (o.type === 'box' && o.bevel > 0) geo = roundedBox(o.size[0], o.size[1], o.size[2], o.bevelSegments ?? 3, o.bevel);
-			else if (o.type === 'box') geo = new T.BoxGeometry(o.size[0], o.size[1], o.size[2]);
+			// `segments` [x, y, z]: points for a Wind Sway or a Body Wave to bend (a plain box has only its corners)
+			else if (o.type === 'box') geo = new T.BoxGeometry(o.size[0], o.size[1], o.size[2], ...(o.segments ?? []));
 			else if (o.type === 'cylinder') geo = new T.CylinderGeometry(o.r, o.r2 ?? o.r, o.h, 24);
 			else if (o.type === 'sphere') geo = new T.SphereGeometry(o.r, 24, 16);
 			else if (o.type === 'torus') geo = new T.TorusGeometry(o.r, o.tube ?? o.r * 0.2, 16, 40);

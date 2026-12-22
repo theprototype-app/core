@@ -70,7 +70,6 @@ export default {
 			defaults: {},
 			inputs: ['target'],
 			inputLabels: { target: 'target object' },
-			note: 'Speed in m/s; direction in degrees (0 = +x, 90 = -z). With no object it reads the wind at the origin.',
 			sockets: { out: 'number', in: { target: 'object' }, outHandles: { direction: 'number', vector: 'vector3' } },
 			card: 'AnimationNode',
 			eval(node, { input, time }, rt) {
@@ -93,7 +92,6 @@ export default {
 				{ key: 'gust', kind: 'range', min: 0, max: 1, step: 0.05 },
 				{ key: 'enabled', kind: 'toggle', label: 'on' }
 			],
-			note: 'While it is on, this is the wind of the scene; off gives the scene its own wind back.',
 			sockets: { out: 'effect', in: { strength: 'number', direction: 'number', gust: 'number', enabled: 'boolean' } },
 			card: 'AnimationNode'
 		},

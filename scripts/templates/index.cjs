@@ -46,6 +46,8 @@ const TEMPLATE_FILES = [
 	'island-ocean',
 	// scene wind: grass, flags, smoke and washing in one wind
 	'windy-hill',
+	// wind zones: a stage fan and an air grate, no weather
+	'fan-stage',
 	// long hair in the wind and under the shower
 	'hair-salon',
 	// fur on animals made of parts, tall grass on a whole hill, one wind and one rain for all of it

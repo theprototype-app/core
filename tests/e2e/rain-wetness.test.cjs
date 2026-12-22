@@ -12,7 +12,7 @@ const wet = (page) =>
 		const s = window.__tp.test.v1;
 		let env;
 		s.environment.environment.subscribe((x) => (env = x))();
-		return { rain: env.rain ?? null, ...(s.wetRuntime?.wetDebug?.() ?? { running: false }) };
+		return { ...(s.wetRuntime?.wetDebug?.() ?? { running: false }), rain: env.rain ?? null }; // the record, not the runtime's number of that name
 	});
 const setRain = (page, patch, seconds) =>
 	page.evaluate(([p, t]) => window.__tp.test.v1.wetActions.setSceneRain(p, t), [patch, seconds]);
@@ -29,7 +29,7 @@ const lumaAt = (page, point) =>
 		const r = read(s.globalRenderer);
 		const scene = read(s.globalScene);
 		const THREE = s.THREE;
-		const cam = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
+		const cam = new THREE.PerspectiveCamera(20, 1, 0.1, 100); // 2.1 m of ground: well inside the 4 m roof's shade
 		cam.position.set(p[0], p[1] + 6, p[2] + 0.01);
 		cam.lookAt(p[0], p[1], p[2]);
 		cam.updateMatrixWorld(true);

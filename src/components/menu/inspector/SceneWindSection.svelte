@@ -6,15 +6,18 @@
 	import Chips from '../../ui/Chips.svelte';
 	import { environment, setWind } from '$lib/environment';
 	import { windOf, MAX_WIND } from '$lib/wind/windOf.js';
-	import { windPresetOf, WIND_PRESETS } from '$lib/wind/windPresets.js';
+	import { needWind } from '$lib/wind/windField.js';
 
 	let { closed = false, note = '' } = $props();
 	const wind = $derived(windOf($environment.wind));
-	const OPTIONS = Object.keys(WIND_PRESETS).map((k) => ({ value: k, label: k[0].toUpperCase() + k.slice(1), id: 'scene-wind-' + k }));
+	/** the wind's lazy file, presets included @type {any} */
+	let rt = $state.raw(null);
+	needWind().then((m) => (rt = m ?? null));
+	const options = $derived(Object.keys(rt?.WIND_PRESETS ?? {}).map((k) => ({ value: k, label: k[0].toUpperCase() + k.slice(1), id: 'scene-wind-' + k })));
 
 	/** @param {string} key */
 	function pick(key) {
-		const p = WIND_PRESETS[key];
+		const p = rt.WIND_PRESETS[key];
 		setWind(p && { ...p, direction: wind?.direction ?? p.direction });
 	}
 	/** @param {Partial<import('$lib/wind/windCore.js').Wind>} patch */
@@ -22,7 +25,7 @@
 </script>
 
 <Section variant="panel" label="Wind" {closed} {note} aliases={['breeze', 'gusts', 'storm', 'weather', 'sway']}>
-	<Chips id="scene-wind-presets" label="Wind" options={OPTIONS} value={windPresetOf(wind)} onpress={pick} />
+	<Chips id="scene-wind-presets" label="Wind" {options} value={rt?.windPresetOf(wind)} onpress={pick} />
 	{#if wind}
 		<SliderRow id="scene-wind-strength" label="Strength (m/s)" min={0.5} max={MAX_WIND} step={0.5} value={wind.strength} onchange={(v) => edit({ strength: v })} />
 		<SliderRow id="scene-wind-direction" label="Direction (°)" resetValue={0} min={-180} max={180} step={1} value={wind.direction} onchange={(v) => edit({ direction: v })} />

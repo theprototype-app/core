@@ -451,6 +451,11 @@ export default {
 						}
 					},
 					exposure: { type: 'number', minimum: 0.1, maximum: 4 },
+					wind: {
+						type: ['string', 'object', 'null'],
+						description: 'still, breeze, windy, strong, storm; or {strength (m/s), direction (degrees it blows toward: 0 = +x, 90 = -z), gust 0-1} changing only what is given; null = still',
+						properties: { strength: { type: 'number', minimum: 0, maximum: 40 }, direction: { type: 'number', minimum: -180, maximum: 180 }, gust: { type: 'number', minimum: 0, maximum: 1 } }
+					},
 					rain: {
 						type: ['object', 'null'],
 						description: 'wet surfaces for the whole scene: level 0 dry to 1 downpour, puddles 0-1, seconds to get there (default at once), dry = seconds to dry later; ground under a roof stays dry unless shelter is false. null = none. One object: update_objects set object.wetness',
@@ -461,11 +466,6 @@ export default {
 							dry: { type: 'number', minimum: 0, maximum: 3600 },
 							shelter: { type: 'boolean' }
 						}
-					},
-					wind: {
-						type: ['string', 'object', 'null'],
-						description: 'still, breeze, windy, strong, storm; or {strength (m/s), direction (degrees it blows toward: 0 = +x, 90 = -z), gust 0-1} changing only what is given; null = still',
-						properties: { strength: { type: 'number', minimum: 0, maximum: 40 }, direction: { type: 'number', minimum: -180, maximum: 180 }, gust: { type: 'number', minimum: 0, maximum: 1 } }
 					},
 					confirmId: {
 						type: 'string',

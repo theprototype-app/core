@@ -64,7 +64,7 @@ export function createFxCover(o) {
 
 	/** @type {Map<any, any>} source object -> its twin record */
 	const twins = new Map();
-	/** @type {Map<any, { mesh: any, sig: string }>} deformer clone material -> its record */
+	/** @type {Map<any, { mesh: any, sig: string, key: () => string }>} deformer clone material -> its record */
 	const deforms = new Map();
 	/** @type {Set<any>} source materials hidden while the view is on */
 	const hidden = new Set();
@@ -172,7 +172,7 @@ export function createFxCover(o) {
 			const pa = U.uGust.x.sub(now.mul(wa));
 			const pb = U.uGust.y.sub(now.mul(wb));
 			const swing = cos(pa).sub(cos(pa.add(age.mul(wa)))).mul(0.6 / wa).add(cos(pb).sub(cos(pb.add(age.mul(wb)))).mul(0.4 / wb));
-			disp = disp.add(U.uBlow.mul(age.add(U.uGust.z.mul(0.6).mul(swing))));
+			disp = disp.add(U.uBlow.mul(age.add(U.uGust.z.mul(0.6).mul(swing))).mul(float(1).sub(float(1).sub(exp(age.mul(-2))).mul(0.5).div(max(age, 1e-3)))));
 			const p = posBase.add(disp);
 			// the ground: x/z stop where the fall crossed it, the age past it drives the splash / the settled fade
 			const hit = U.uFall.greaterThan(0).and(p.y.lessThan(U.uFall.negate()));
@@ -484,16 +484,36 @@ export function createFxCover(o) {
 			const D = u.wsDrive;
 			const plant = D.x.mul(U).mul(U).mul(sin(D.z.mul(TAU).add(P)).mul(0.35).add(0.65)).add(D.x.mul(D.w).mul(0.15).mul(U).mul(sin(D.z.mul(TAU * 3.7).add(P.mul(7)))));
 			const flag = D.x.mul(U).mul(sin(U.mul(u.wsRange.y).mul(D.y).sub(D.z).mul(TAU))).add(D.x.mul(D.w).mul(0.2).mul(U).mul(sin(D.z.mul(TAU * 2.3).add(P.mul(5)))));
-			return p.add(u.wsFromRoot.mul(u.wsBend.mul(select(u.wsMode.lessThan(0.5), plant, flag))));
+			// a cloth in the scene wind (swayNodes.js wsFold, the position half; its normal stays flat here)
+			const S = u.wsBlow.w.sub(1).mul(TAU);
+			const C = dot(R, u.wsCross).mul(D.y);
+			const L = U.mul(u.wsRange.y).mul(D.y);
+			const warp = sin(C.mul(3.1).add(L.mul(2.3)).add(S).sub(D.z.mul(TAU * 0.4))).mul(0.9);
+			const size = sin(C.mul(4.3).sub(L.mul(1.9)).add(S.mul(2)).add(D.z.mul(TAU * 0.3))).mul(0.4).add(0.75);
+			const fold = D.x.mul(U).mul(size.mul(T.asin(sin(L.add(C.mul(0.35)).sub(D.z).mul(TAU).add(warp)).mul(0.92)).div(1.1681)).add(exp(U.mul(-3)).mul(0.8).mul(sin(C.mul(1.8).add(L.mul(0.6)).mul(TAU).add(S)))).add(sin(L.mul(2.1).add(C.mul(0.9)).sub(D.z.mul(1.7)).mul(TAU).add(S)).mul(0.2)));
+			const off = select(u.wsMode.lessThan(0.5), plant, select(u.wsBlow.w.greaterThan(0.5), fold, flag));
+			return p.add(u.wsFromRoot.mul(u.wsBend.mul(off).add(u.wsCross.mul(select(u.wsBlow.w.greaterThan(0.5), off.mul(0.35), float(0)))).add(u.wsBlow.xyz.mul(pow(U, 1.5)))));
 		},
 		// wind/scatterWind.js: p is already in the host's frame here (three applies the instance matrix first)
 		scatterwind(u, p) {
 			const G = u.swGust;
 			const U = clamp(positionGeometry.y.sub(u.swLeaf.x).mul(u.swLeaf.y), 0, 1);
-			const lag = dot(p, u.swDir.xyz).mul(G.w);
-			const g = sin(G.x.sub(lag.mul(GUST_RATES[0]))).mul(0.6).add(sin(G.y.sub(lag.mul(GUST_RATES[1]))).mul(0.4)).mul(G.z).mul(0.6).add(1);
-			const shiver = sin(u.swLeaf.z.add(dot(p, vec3(2.1, 1.7, 2.6)))).mul(0.2);
-			return p.add(u.swDir.xyz.mul(u.swDir.w.mul(U).mul(U).mul(g.add(shiver))));
+			// where the copy stands and which way it is up. By reference: a set's meshes share one material, and each has its
+			// own matrices (a buffer named here would be the first mesh's for all of them)
+			const m = T.referenceAttribute('instanceMatrix', 'mat4');
+			const upright = m.element(1).xyz;
+			const tall = max(length(upright), 1e-6);
+			const at = { origin: m.element(3).xyz, up: upright.div(tall), tall };
+			const lag = dot(at.origin, u.swDir.xyz).mul(G.w);
+			const g = sin(G.x.sub(lag.mul(GUST_RATES[0]))).mul(0.6).add(sin(G.y.sub(lag.mul(GUST_RATES[1]))).mul(0.4)).mul(G.z).mul(0.6).add(1).pow(2);
+			const S = u.swDir.w.mul(g.add(sin(u.swLeaf.z.add(dot(at.origin, vec3(2.1, 1.7, 2.6)))).mul(0.2)));
+			const H = at.tall.div(u.swLeaf.y);
+			const A = clamp(S.mul(2).div(H), 1e-4, 1.1);
+			const a = A.mul(U);
+			const x = dot(p.sub(at.origin), u.swDir.xyz);
+			const flutter = min(u.swDir.w.mul(0.06), 0.02).mul(U).mul(sin(u.swLeaf.z.mul(3).add(dot(p, vec3(9, 7, 8)))));
+			const along = H.mul(float(1).sub(cos(a))).div(A).add(x.mul(cos(a).sub(1))).add(flutter);
+			return p.add(u.swDir.xyz.mul(along)).add(at.up.mul(H.mul(sin(a).div(A).sub(U)).sub(x.mul(sin(a)))));
 		},
 		waterflow(u, p) {
 			const R = u.wfToRoot.mul(vec4(p, 1)).xyz;
@@ -645,13 +665,20 @@ export function createFxCover(o) {
 			if (rec) undoDeform(m);
 			return;
 		}
-		m.positionNode = deformNode(specs);
+		if (rec) m.customProgramCacheKey = rec.key;
+		const key = m.customProgramCacheKey;
+		const node = (m.positionNode = deformNode(specs));
+		// a deformer's program key says only its kind, and the renderer shares a build (with the FIRST material's uniform
+		// nodes) between equal keys: two swaying objects were both drawn with the settings of one
+		m.customProgramCacheKey = () => key.call(m) + '|node' + node.id;
 		m.needsUpdate = true;
-		deforms.set(m, { mesh, sig });
+		deforms.set(m, { mesh, sig, key });
 	}
 
 	/** @param {any} m */
 	function undoDeform(m) {
+		const rec = deforms.get(m);
+		if (rec) m.customProgramCacheKey = rec.key;
 		for (const k of ['positionNode', 'normalNode', 'colorNode', 'roughnessNode', 'maskNode']) delete m[k];
 		m.needsUpdate = true;
 		deforms.delete(m);
@@ -695,10 +722,13 @@ export function createFxCover(o) {
 			try {
 				if (kind === 'strands' || kind === 'fur') {
 					if (!deforms.has(m)) {
+						const key = m.customProgramCacheKey;
 						const d = m.defines ?? {};
-						Object.assign(m, kind === 'fur' ? furNodes({ T }, obj.furUniforms, obj.name === 'fur-shells', 'FUR_SKIN' in d, 'FUR_FIELD' in d) : strandNodes({ W, T }, obj.strandUniforms));
+						const nodes = kind === 'fur' ? furNodes({ T }, obj.furUniforms, obj.name === 'fur-shells', 'FUR_SKIN' in d, 'FUR_FIELD' in d) : strandNodes({ W, T }, obj.strandUniforms);
+						Object.assign(m, nodes);
+						m.customProgramCacheKey = () => key.call(m) + '|node' + nodes.positionNode.id; // as in coverDeform: each head its own guides, each animal its own coat
 						m.needsUpdate = true;
-						deforms.set(m, { mesh: obj, sig: kind });
+						deforms.set(m, { mesh: obj, sig: kind, key });
 					}
 					liveDeform.add(m);
 					return;

@@ -1,18 +1,40 @@
 // Rain and wet surfaces: all the BOOT carries. The rest is one lazy chunk (wetRuntime.js), asked for the first time a
 // scene has rain, an object has a wetness of its own (arrayTick.js looks) or a wet node ticks.
+import { isLocked } from '../../stores/sceneStore.js';
+
 /** @type {any} */
 let m;
-/** @type {any} */
-let p;
+let busy = false;
+let retryAt = 0;
+/** the newest call of each name: wet nodes call again every frame, so an older one is never missed @type {Map<string, any[]>} */
+const waiting = new Map();
+
+function load() {
+	if (busy || performance.now() < retryAt) return;
+	busy = true;
+	import('./wetRuntime.js')
+		.then((/** @type {any} */ x) => {
+			m = x;
+			for (const [name, args] of waiting) m[name](...args);
+			waiting.clear();
+		})
+		.catch(() => ((busy = false), (retryAt = performance.now() + 5000)));
+}
 
 /** Call an export of the chunk, now or once it is here. @param {string} name @param {any[]} args */
 export function wet(name, ...args) {
-	if (m) m[name](...args);
-	else (p ??= import('./wetRuntime.js')).then((/** @type {any} */ x) => (m = x)[name](...args)).catch(() => (p = null));
+	if (m) return m[name](...args);
+	waiting.set(name, args);
+	load();
 }
 /** every frame, after everything that poses a roof @param {any} root */
-export const tickWetLazy = (root) => m?.tick(root);
+export function tickWetLazy(root) {
+	if (m) m.tick(root);
+	else if (waiting.size) load(); // the last try failed
+}
 /** a bone chain's spring as wet as its object is: heavier, slower, less wind @template T @param {any} o @param {T} p @returns {T} */
 export const soaked = (o, p) => m?.soaked(o, p) ?? p;
 /** the rain has stopped and everything is dry again */
 export const driedOut = () => m?.driedOut();
+// a Set Rain that still waits belongs to the run that fired it
+isLocked.subscribe((on) => on !== true && waiting.delete('runPlayRain'));

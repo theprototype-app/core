@@ -131,6 +131,27 @@ describe('fur in the Cinematic view', () => {
 		expect(Object.keys(parts['fur-coat'].geometry.attributes)).toEqual(['position']);
 		expect(build(parts['fur-coat']).vertex).toContain('textureLoad');
 	});
+	it('two animals are two programs, each with its own coat, and get their keys back', () => {
+		const [a, b] = [ball(), ball()];
+		b.position.x = 3;
+		scene.add(a, b);
+		scene.updateMatrixWorld(true);
+		const at = performance.now();
+		for (let i = 1; i < 6; i++) {
+			vi.spyOn(performance, 'now').mockReturnValue(at + i * 20000); // one grows at a time, with a rest between
+			scanFur([[a, furOf({ color: '#ff0000' }), a], [b, furOf({ color: '#0000ff' }), b]]);
+		}
+		const hairs = scene.children.filter((o) => o.name === 'fur-coat').map((o) => o.material);
+		expect(hairs.length).toBe(2);
+		const before = hairs.map((m) => m.customProgramCacheKey());
+		expect(before[0]).toBe(before[1]); // the standard view shares one program between them
+		const fx = createFxCover({ W, T, scene, glCanvas: { width: 100, height: 100 } });
+		fx.scan();
+		expect(hairs[0].customProgramCacheKey()).not.toBe(hairs[1].customProgramCacheKey());
+		for (const o of [...scene.children]) scene.remove(o);
+		fx.scan();
+		expect(hairs.map((m) => m.customProgramCacheKey())).toEqual(before);
+	});
 	it('the cover takes the coat while the view is on and gives the materials back', () => {
 		const parts = Object.values(coat(ball(), {}));
 		const fx = createFxCover({ W, T, scene, glCanvas: { width: 100, height: 100 } });

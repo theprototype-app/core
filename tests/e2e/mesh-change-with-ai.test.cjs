@@ -21,6 +21,7 @@ h.run(async () => {
 	// ---- 2 the button
 	await page.evaluate(() => window.__tp.test.v1.aiAssistantHidden.set(''));
 	await installProvider(page);
+	await page.evaluate(() => window.__tp.test.v1.aiProviders.aiEnabled.set(true)); // the assistant is opt-in
 	const uuid = await page.evaluate(async () => {
 		const s = window.__tp.test.v1;
 		const r = await s.aiTools.executeAiTool('create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'Vase', position: [0, 1, 0] }] }, { person: true });

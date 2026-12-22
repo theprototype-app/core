@@ -115,11 +115,11 @@ export function furPresetOf(raw) {
  * @param {Fur} f */
 export const paintedCoat = (f) => ({ shine: f.kind === 'grass' ? 0 : f.shine * 0.6, spread: 0.6, strands: Math.round(120 + 260 * f.density), variation: f.kind === 'grass' ? 0 : f.variation, soft: 0.6, clump: 1, along: 'down', length: 0, color: f.kind === 'grass' ? soil(f) : f.color });
 
-/** the ground under grass, and all there is of it far away: between its blade and its tip, a little in the shade @param {Fur} f */
+/** the ground under grass, and all there is of it far away: between its blade and its tip @param {Fur} f */
 function soil({ color, tip }) {
 	if (!color) return null;
 	const part = (/** @type {string} */ c, /** @type {number} */ i) => parseInt(c.slice(i, i + 2), 16);
-	return '#' + [1, 3, 5].map((i) => Math.round((part(color, i) * 0.52 + part(tip ?? color, i) * 0.48) * 0.86).toString(16).padStart(2, '0')).join('');
+	return '#' + [1, 3, 5].map((i) => Math.round((part(color, i) * 0.42 + part(tip ?? color, i) * 0.58)).toString(16).padStart(2, '0')).join('');
 }
 
 /** The parts of an animal without a coat: eyes, claws, a nose. One part has a painted coat: only painted parts have one. Else the ones

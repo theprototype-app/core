@@ -113,12 +113,12 @@ export function toolName(tool) {
  * @property {(name: string, args: any) => {name: string}} [resolveName] repairToolCall
  * @property {() => string} systemPrompt
  * @property {(cap: number) => any} summarize summarizeScene
- * @property {() => void} beginBatch
+ * @property {() => any} beginBatch what it opened, handed back to endBatch
  * @property {(call: AgentCall | undefined, tool: string, fn: () => Promise<any>) => Promise<any>} [turn] two-writers: run one
  *   editing call as this caller's turn in a tab another writer also writes to (the person's Assistant); the answer
  *   is fn's, or a "busy" refusal when the other writer's call did not end in time (fn then never ran)
  * @property {() => any} [writers] two-writers: status.writers (nothing when no call runs or waits)
- * @property {(label: string, call?: AgentCall) => ({left: number, dropped: number} | undefined | void)} endBatch the answer
+ * @property {(label: string, call?: AgentCall, opened?: any) => ({left: number, dropped: number} | undefined | void)} endBatch the answer
  *   (mesh-undo-agents) is set when the commit pushed this caller's own oldest steps off the full undo history
  * @property {() => string|null} peerId
  * @property {() => string|null} role 'admin'|'editor'|'viewer' or null (no roles in this build)
@@ -354,7 +354,7 @@ export function createAgentCore(deps) {
 		// tool-always-answers (#979): the same guard as run()'s (two-writers moved the call here)
 		const guard = (/** @type {() => any} */ fn) => answerAlways(real, fn, { ms: deps.callLimitMs ?? CALL_LIMIT_MS, setTimer, clearTimer });
 		if (!readOnly) selfEditing++;
-		if (batched) deps.beginBatch();
+		const opened = batched ? deps.beginBatch() : undefined;
 		/** @type {any} */
 		let answer;
 		try {
@@ -370,7 +370,7 @@ export function createAgentCore(deps) {
 					try {
 						// mesh-undo-agents: the undo history is full and this call's step pushed the caller's own oldest
 						// ones off: the answer says so (how many of its steps history can still take back)
-						const full = deps.endBatch('Agent: ' + real, call);
+						const full = deps.endBatch('Agent: ' + real, call, opened);
 						if (full && answer && typeof answer === 'object' && !Array.isArray(answer) && answer.undo === undefined)
 							answer.undo = { left: full.left, dropped: full.dropped, note: 'undo history full: your oldest step' + (full.dropped === 1 ? ' was' : 's were') + ' dropped' };
 					} catch {}

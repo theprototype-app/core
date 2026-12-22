@@ -33,6 +33,7 @@ import { trustToastChoice, trustNote, answeredToast } from '$lib/ai/trustToast.j
 import { ownerPictureAsk } from '$lib/ai/referenceAsk.js'; // 110: the owner's half of a reference image's picture question
 import { together3On, TOGETHER3_WORDS } from '$lib/ai/together3.js'; // owner Q6a: an invited agent's Chat question
 import { sendToPeer } from '../wire/send.js';
+import { whileAsking } from '../askWait.js';
 
 /** 107b G1: how long a guest's first call waits for the host's tab to answer by itself (a host-side "This session").
  * The wait ends the moment the answer lands, so only a host with no grant (a person must answer) costs the whole of it;
@@ -238,13 +239,13 @@ export function openQuestions(owner) {
 /** @param {Ask} ask @param {number} seconds */
 function waitFor(ask, seconds) {
 	if (ask.status !== 'pending' || seconds <= 0) return Promise.resolve();
-	return new Promise((resolve) => {
+	return whileAsking(() => new Promise((resolve) => {
 		const timer = setTimeout(resolve, seconds * 1000);
 		ask.waiters.push(() => {
 			clearTimeout(timer);
 			resolve(undefined);
 		});
-	});
+	}), ask.owner);
 }
 
 /** a prompt in THIS tab @param {string} text @param {(allow: boolean) => void} answer @param {string} [no] the refusing button

@@ -18,6 +18,7 @@
 import { showAskToast, withdrawAskToast } from '../../stores/appStore.js';
 import { askKey, callerOf, ownerOf, questionId } from '../agent/confirmCore.js';
 import { announceAsk } from './askVisible.js';
+import { whileAsking } from '../askWait.js';
 import { levelAnswer, stillAskedBySafety, trustAppOf } from './trustLevel.js';
 import { TRUST_WORDS, safetyRowOf, fillWords } from './trustLevelCore.js';
 import { trustToastChoice, trustNote, answeredToast } from './trustToast.js';
@@ -118,13 +119,13 @@ export function withdrawPersonQuestion(id) {
 /** @param {Ask} ask @param {number} seconds */
 function waitFor(ask, seconds) {
 	if (ask.status !== 'pending' || seconds <= 0) return Promise.resolve();
-	return new Promise((resolve) => {
+	return whileAsking(() => new Promise((resolve) => {
 		const timer = setTimeout(resolve, seconds * 1000);
 		ask.waiters.push(() => {
 			clearTimeout(timer);
 			resolve(undefined);
 		});
-	});
+	}), ask.owner);
 }
 
 /** @param {Ask} ask */

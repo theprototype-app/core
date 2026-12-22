@@ -53,8 +53,10 @@ function wordBefore(code, i) {
 	return code.slice(j + 1, end);
 }
 
-/** the characters `instrument` may still look at: loops inside each other make it read the same text again and again */
+/** the characters `instrument` may still look at: loops inside each other,
+ * or a `/` that opens nothing, make it read the same text again and again */
 let left = Infinity;
+const most = (/** @type {string} */ src) => 5e6 + 4 * src.length;
 
 /**
  * Walk `code` from `start`, calling `visit(i, ch)` for every character that is REAL CODE
@@ -115,6 +117,7 @@ function walk(code, start, visit) {
 				}
 				j++;
 			}
+			left -= j - i;
 			if (!closed) return null; // unterminated string
 			prev = quote;
 			i = j + 1;
@@ -140,6 +143,7 @@ function walk(code, start, visit) {
 				}
 				j++;
 			}
+			left -= j - i;
 			if (closed) {
 				prev = '/';
 				i = j + 1;
@@ -165,19 +169,23 @@ function walk(code, start, visit) {
 export function codeMask(code) {
 	const src = String(code ?? '');
 	const out = src.replace(/[^\n]/g, ' ').split('');
+	left = most(src);
 	const bad = walk(src, 0, (i, ch) => {
 		out[i] = ch;
 	});
+	left = Infinity;
 	return bad === null ? null : out.join('');
 }
 
 /**
- * Are brackets nested deeper than `max` anywhere in this source? (malformed source: no, its own error says more)
+ * Are brackets nested deeper than `max` anywhere in this source? (malformed source: no, its own error says more; one
+ * that takes too long to look through: yes)
  * @param {string} code @param {number} max
  */
 export function nestedPast(code, max) {
 	let depth = 0;
 	let past = false;
+	left = most(code);
 	walk(code, 0, (_i, ch) => {
 		if (ch === '(' || ch === '[' || ch === '{') {
 			if (++depth > max) {
@@ -186,6 +194,8 @@ export function nestedPast(code, max) {
 			}
 		} else if (depth > 0 && (ch === ')' || ch === ']' || ch === '}')) depth--;
 	});
+	past ||= left < 0;
+	left = Infinity;
 	return past;
 }
 
@@ -264,10 +274,10 @@ function startsLine(src, i) {
  */
 export function instrument(code) {
 	const src = String(code ?? '');
-	left = 5e6 + 4 * src.length;
+	left = most(src);
 	try {
 		const out = instrumented(src);
-		return left < 0 ? { error: 'it has too many loops inside each other' } : out;
+		return left < 0 ? { error: 'it takes too long to look through for loops (too much inside each other)' } : out;
 	} finally {
 		left = Infinity;
 	}

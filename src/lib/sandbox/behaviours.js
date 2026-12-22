@@ -242,7 +242,7 @@ export async function compileBehaviourInGuest(source) {
 	// fail closed: foreign code never falls back to the main runtime and its open verdicts
 	if (foreign && !slot?.rt) throw new Error('Code that was not made on this device cannot start: the sandbox is not ready');
 	const start = () => startBehaviour(source, slot, main);
-	return slot ? foreignTurn(start) : start();
+	return slot ? foreignTurn(slot, start) : start();
 }
 
 /** the guest of a behaviour file, evaluated @param {string} source @param {any} slot @param {any} main */

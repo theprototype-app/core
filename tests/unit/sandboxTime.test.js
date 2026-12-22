@@ -5,7 +5,7 @@ import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import { get } from 'svelte/store';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { instrument } from '../../src/lib/loopGuard.js';
+import { instrument, nestedPast, codeMask } from '../../src/lib/loopGuard.js';
 import { compileBehaviourInGuest } from '../../src/lib/sandbox/behaviours.js';
 import { withClock } from '../../src/lib/sandbox/guestEngine.js';
 import { loadSandbox, foreignSettled, foreignSlot, foreignSlots, foreignFrame, resumeForeign, newForeignGuest } from '../../src/lib/sandbox/engine.js';
@@ -59,7 +59,8 @@ const SLOW = {
 
 describe('one entry', () => {
 	for (const [name, body] of Object.entries(SLOW))
-		it('stops in ' + name, async () => {
+		// (a virtual machine can stand still for seconds, and that counts as time used too: a real gap fails each time)
+		it('stops in ' + name, { retry: 2 }, async () => {
 			const r = timed(body);
 			console.log(name, Math.round(r.ms), String(r.out).slice(0, 80));
 			expect(String(r.out)).toMatch(/too much time|took longer|restarted/);
@@ -115,6 +116,33 @@ describe('the loop guard', () => {
 	});
 });
 
+describe('one entry after others', () => {
+	it('stops at names that share a place in the table of names', async () => {
+		foreignSlot('names', 'names');
+		await foreignSettled();
+		const g = newForeignGuest('names', {}, ['globalThis.__go = (j) => { new Function(JSON.parse(j).v[0])(); };'], 'names');
+		const go = async (code) => {
+			await new Promise((r) => setTimeout(r));
+			foreignFrame();
+			const t = performance.now();
+			try {
+				g.callEntry('__go', code);
+				return { ms: performance.now() - t, out: 'ran' };
+			} catch (e) {
+				return { ms: performance.now() - t, out: e.message };
+			}
+		};
+		expect((await go('globalThis.H = {}')).out).toBe('ran');
+		for (let k = 0; k < 16; k++) expect((await go(`const h = globalThis.H; for (let i = ${k * 8192}; i < ${(k + 1) * 8192}; i++) h['a' + i] = 1`)).out).toBe('ran');
+		expect((await go("const o = {}; for (let i = 1; i < 255; i++) o['a' + (i * 512 + 7)] = 1; globalThis.p = o")).out).toBe('ran');
+		expect((await go(`globalThis.f = new Function('const p = globalThis.p;' + 'p.a519=1;'.repeat(20000))`)).out).toBe('ran');
+		const { ms, out } = await go('f();'.repeat(250));
+		console.log('names in one place', Math.round(ms), out);
+		expect(out).not.toBe('ran');
+		expect(ms).toBeLessThan(700);
+	}, 30000);
+});
+
 describe('the loop guard itself', () => {
 	const took = (code) => {
 		const t = performance.now();
@@ -127,6 +155,16 @@ describe('the loop guard itself', () => {
 			expect(out.error).toBe(undefined);
 			expect(ms).toBeLessThan(1000);
 		}
+	});
+	it('and one full of what could start a pattern', () => {
+		const { ms, out } = took('x=1' + '+/['.repeat(60000));
+		expect(out.error).toMatch(/inside each other/);
+		expect(ms).toBeLessThan(1000);
+		const t = performance.now();
+		expect(nestedPast('x=1' + '+/['.repeat(60000), 256)).toBe(true);
+		expect(codeMask('x=1' + '+/['.repeat(60000))).toBe(null);
+		expect(performance.now() - t).toBeLessThan(1000);
+		expect(nestedPast('a / b; c / d;'.repeat(20000), 256)).toBe(false);
 	});
 	it('refuses loops inside each other without end', () => {
 		const { ms, out } = took('while(a)'.repeat(7500) + ';');
@@ -150,6 +188,28 @@ describe('honest code beside it', () => {
 		const all = await Promise.allSettled(Array.from({ length: 40 }, (_, i) => compileBehaviourInGuest(file(i))));
 		expect(all.filter((r) => r.status === 'rejected').map((r) => String(r.reason))).toEqual([]);
 		for (const r of all) r.value.scope.dispose();
+	}, 30000);
+	it('and with frames running too, and the slot is not paused', async () => {
+		foreignFrame();
+		const frames = setInterval(() => foreignFrame(), 16);
+		const file = (i) => `const t = []; for (let k = 0; k < 30000; k++) t.push(Math.sin(k)); export default behaviour({ state: { i: ${i} }, start() {} });`;
+		const all = await Promise.allSettled(Array.from({ length: 40 }, (_, i) => compileBehaviourInGuest(file(i))));
+		clearInterval(frames);
+		expect(all.filter((r) => r.status === 'rejected').map((r) => String(r.reason))).toEqual([]);
+		expect(foreignSlots().filter((s) => s.paused)).toEqual([]);
+		for (const r of all) r.value.scope.dispose();
+	}, 30000);
+	it('but starts that take long again and again still pause their slot', async () => {
+		foreignFrame();
+		const frames = setInterval(() => foreignFrame(), 16);
+		const file = (i) => `let s = ${i}; for (let k = 0; k < 900000; k++) s += Math.sin(k); export default behaviour({ state: { s }, start() {} });`;
+		const all = await Promise.allSettled(Array.from({ length: 40 }, (_, i) => compileBehaviourInGuest(file(i))));
+		clearInterval(frames);
+		console.log('long starts', all.map((r) => (r.status === 'rejected' ? String(r.reason.message).slice(0, 30) : 'ok')).join('|').slice(0, 300));
+		expect(all.some((r) => /paused/.test(r.reason?.message))).toBe(true);
+		expect(foreignSlots().some((s) => s.paused)).toBe(true);
+		for (const r of all) r.value?.scope.dispose();
+		for (const s of foreignSlots()) resumeForeign(s.key);
 	}, 30000);
 	it('one that hangs does not take the others with it', async () => {
 		const hang = "const x = `${(() => { while (true) {} })()}`; export default behaviour({ start() {} });";

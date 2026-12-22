@@ -710,12 +710,24 @@ let taskUsed = 0;
 let taskEnd = null;
 /** @type {Promise<any>} */
 let turns = Promise.resolve();
-/** Run `start` (it starts foreign code, at once) when it is its turn: one after the other, and in the next task when much of
- * this one's time is used, so what loads together waits and is not refused. @template T @param {() => T} start @returns {Promise<T>} */
-export function foreignTurn(start) {
+/** what the starts of a slot may take in OVERRUN_WINDOW_MS (ms) before their time counts for its pause too */
+export const STARTS_EXCUSED_MS = 2000;
+/** Run `start` (it starts foreign code of `slot`, at once) when it is its turn: one after the other, and in the next task or
+ * frame when much of this one's time is used, so what loads together waits and is not refused. A scene's files start once:
+ * up to STARTS_EXCUSED_MS that is no reason to pause them. One that failed counts in full.
+ * @template T @param {ForeignSlot} slot @param {() => T} start @returns {Promise<T>} */
+export function foreignTurn(slot, start) {
 	const turn = turns.then(async () => {
-		while (taskUsed > ENTRY_DEADLINE_MS / 2) await taskEnd; // (set by the call that used it)
-		return start();
+		// (a frame's time counts while frames run, as in slotGate)
+		while (taskUsed > ENTRY_DEADLINE_MS / 2 || (!slot.paused && slot.used + (slot.starts ?? 0) > FOREIGN_FRAME_HARD_MS && performance.now() - (slot.frameAt || 0) <= 100)) await (taskEnd ?? sources.nextTask());
+		const before = slot.used;
+		const out = start();
+		const ms = slot.used - before;
+		const now = performance.now();
+		if (now - (slot.startsAt ?? -Infinity) > OVERRUN_WINDOW_MS) (slot.startsAt = now), (slot.startsMs = 0);
+		slot.startsMs = (slot.startsMs ?? 0) + ms;
+		if (slot.startsMs <= STARTS_EXCUSED_MS) (slot.used = before), (slot.starts = (slot.starts ?? 0) + ms);
+		return out;
 	});
 	turns = turn.catch(() => {});
 	return turn;
@@ -781,8 +793,9 @@ export function holdForeign(p, ms = 4000) {
 }
 export const foreignHeld = () => denyWait > 0;
 
-/** @typedef {{key: string, rt: any, name: string, used: number, open: number, started: number, excused?: number, excusing?: boolean, overruns: number[], paused: boolean, life: Life | null, loading: Promise<any> | null, retryAt?: number, frameAt?: number, strikes?: number, tell?: boolean, stale?: boolean}} ForeignSlot
- * `strikes`: blame() (2 = paused); `tell`: say so; `stale`: its guests went with a replaced engine */
+/** @typedef {{key: string, rt: any, name: string, used: number, open: number, started: number, excused?: number, excusing?: boolean, overruns: number[], paused: boolean, life: Life | null, loading: Promise<any> | null, retryAt?: number, frameAt?: number, strikes?: number, tell?: boolean, stale?: boolean, starts?: number, startsMs?: number, startsAt?: number}} ForeignSlot
+ * `strikes`: blame() (2 = paused); `tell`: say so; `stale`: its guests went with a replaced engine;
+ * `starts`: what files that started took of this frame, not in `used`; `startsMs`: the same since `startsAt` */
 /** @type {Map<string, ForeignSlot>} */
 const slots = new Map();
 /** the slot of every guest call on the stack, innermost last (null = a made-here guest) @type {any[]} */
@@ -853,6 +866,7 @@ export function foreignFrame(now = performance.now()) {
 	for (const slot of slots.values()) {
 		const used = slot.used;
 		slot.used = 0;
+		slot.starts = 0;
 		slot.excused = 0;
 		slot.frameAt = now;
 		if (slot.paused || used <= FOREIGN_FRAME_MS) continue;

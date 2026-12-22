@@ -289,8 +289,8 @@ export function withClock(src) {
 
 	// The interpreter is the largest function by far. The loops around its table of instructions take one turn an
 	// instruction and ask the handler themselves (counting them would cost a fifth of every script's speed); they are
-	// found in a first pass over it. Of its other loops those with a loop inside are counted (a name looked up along a
-	// chain of objects); the flat ones go over the arguments or variables of one call, 65,535 at most
+	// found in a first pass over it. Its other loops are counted: how long they are is up to the script
+	// (a name looked up along a chain of objects, or among names that share a place in a table)
 	let interpreter = 0;
 	p = code.rest;
 	for (let i = 0, most = 0; i < code.count; i++) {
@@ -301,8 +301,6 @@ export function withClock(src) {
 	let polls = 0;
 	/** where the interpreter's own two loops start @type {Set<number> | null} */
 	let dispatch = null;
-	/** its loops with a loop inside @type {Set<number>} */
-	const walks = new Set();
 	/** @type {(Uint8Array | number[])[]} */
 	const bodies = [];
 	p = code.rest;
@@ -333,7 +331,7 @@ export function withClock(src) {
 		const around = [];
 		const again = (/** @type {number} */ up) => {
 			const loop = around[around.length - 1 - up];
-			return loop > 0 && (i !== interpreter || (walks.has(loop) && !dispatch?.has(loop)));
+			return loop > 0 && (i !== interpreter || !dispatch?.has(loop));
 		};
 		while (p < end) {
 			const at = p;
@@ -341,7 +339,6 @@ export function withClock(src) {
 			if (op === 0x02 || op === 0x04) skip(), around.push(0);
 			else if (op === 0x03) {
 				skip();
-				if (looking) for (const loop of around) if (loop) walks.add(loop);
 				around.push(at);
 			}
 			else if (op === 0x0b) around.pop();

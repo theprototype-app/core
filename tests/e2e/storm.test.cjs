@@ -150,14 +150,17 @@ h.run(async () => {
 	for (const p of [A, J]) await p.page.evaluate(() => window.__tp.test.v1.isLocked.set(true));
 	await J.page.waitForTimeout(1200);
 	const was = { a: (await storm(A)).strikes, j: (await storm(J)).strikes, t: (await storm(J)).thunder };
-	// Play may still be arriving on a slow device: press until the graph itself saw the key
-	const pressed = () => J.page.evaluate(() => window.__tp.test.v1.flowRuntime.nodeValueOf('kL'));
+	// a press can miss a page that is still arriving in Play; one that reached the graph must strike
+	const stampOf = () => J.page.evaluate(() => window.__tp.test.v1.flowRuntime.nodeTriggerStamp('kL') ?? null);
 	let presses = 0;
-	for (; presses < 10 && (await storm(J)).strikes === was.j; presses++) {
+	let seen = 0;
+	for (; presses < 10 && !seen; presses++) {
+		const before = await stampOf();
 		await J.page.keyboard.press('l');
 		await J.page.waitForTimeout(1500);
+		if ((await stampOf()) !== before) seen++;
 	}
-	console.log('  key presses: ' + presses + ', key node now ' + short(await pressed()));
+	h.check(seen === 1, '4. premise: the key reached the graph (press ' + presses + ')');
 	await h.eventually(() => storm(J), (d) => d.strikes === was.j + 1, '4. the key strikes for the one who pressed it', 10000);
 	await h.eventually(() => storm(A), (d) => d.strikes === was.a + 1, '4. ...and for the other player', 10000);
 	const [la, lj] = [(await storm(A)).last, (await storm(J)).last];

@@ -43,11 +43,11 @@ export function strandNodes({ T }, u) {
 		const T1 = normalize(at(min(k.add(1), last)).sub(at(max(k.sub(1), int(0)))).add(up.mul(1e-6))).toVar();
 		const reach = length(at(int(1)).sub(start)).mul(view.y);
 		const soak = wet.mul(float(1).sub(smoothstep(0.85, 0.95, view.w)));
-		const pull = mix(view.w.mul(smoothstep(0, 0.7, t)).mul(select(loose, 0.15, 1)), smoothstep(0, 0.3, t).mul(t.mul(0.24).add(0.72)), soak).mul(mix(1, min(1, reach.mul(0.3).div(max(length(M.mul(lock)), 1e-5))), soak));
+		const pull = mix(view.w.mul(smoothstep(0, 0.7, t)).mul(select(loose, 0.15, 1)), smoothstep(0, 0.3, t).mul(t.mul(0.24).add(0.72)), soak).mul(mix(1, min(1, reach.mul(0.17).div(max(length(M.mul(lock)), 1e-5))), soak));
 		const high = select(bed, 0.05, select(loose, 1.15, rand.y.mul(0.6).add(rand.w.mul(0.3)).add(0.12))).toVar();
 		const puff = form.y.mul(float(1).sub(wet.mul(0.93))).mul(select(bed.or(loose), high, high.mul(0.35).add(0.4)));
 		/** short soaked hair cannot reach the middle of its lock @param {any} v */
-		const within = (v) => min(1, reach.mul(0.3).div(max(length(v), 1e-5)));
+		const within = (v) => min(1, reach.mul(0.17).div(max(length(v), 1e-5)));
 		off.mulAssign(float(1).sub(soak.mul(0.7).mul(smoothstep(0.05, 0.5, t)).mul(within(off))));
 		const p = at(k).add(off).add(M.mul(lock).mul(pull)).add(up.mul(puff).mul(float(1).sub(exp(t.mul(-5)))).mul(float(1).sub(t.mul(0.35)))).toVar();
 		const radius = form.z.mul(float(1).sub(wet.mul(0.55))).mul(rand.y.mul(0.6).add(0.7)).toVar();

@@ -1,6 +1,6 @@
 // @ts-nocheck: plain fixtures
 // Long hair: where it grows, the guides' motion (length kept, off the head, wind, wet), and the strands' shader on three's own.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import * as THREE from 'three';
 import { POINTS, scatterRoots, pickGuides, nearestThree, fieldOf, fieldAt, hairline, combAt, guidesOf, combGuides, stepGuides } from '../../src/lib/hair/strandsCore.js';
 import { strandFragment, strandVertex } from '../../src/lib/hair/hairShader.js';
@@ -180,6 +180,24 @@ describe('the strands', () => {
 		pc.dispose();
 		quest.dispose();
 		expect(growHair(new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0], 3)), m.material), m, hairOf({ length: 1 }), 'pc', 1)).toBe(null);
+	});
+	it('a head made bigger has longer hair', () => {
+		const m = new THREE.Mesh(new THREE.SphereGeometry(0.5, 16, 12), new THREE.MeshStandardMaterial());
+		const hair = growHair(m, m, hairOf({ length: 1 }), 'quest', 1);
+		const clock = vi.spyOn(performance, 'now');
+		const show = (time) => {
+			clock.mockReturnValue(time);
+			m.updateMatrixWorld(true);
+			hair.mesh.onBeforeRender({ getRenderTarget: () => ({ height: 600 }) }, null, new THREE.PerspectiveCamera());
+		};
+		const far = () => new THREE.Vector3().fromArray(hair.debug().tip).length();
+		for (let i = 1; i < 60; i++) show(i * 30);
+		const small = far();
+		m.scale.setScalar(2);
+		for (let i = 60; i < 200; i++) show(i * 30);
+		clock.mockRestore();
+		expect(far()).toBeGreaterThan(small * 1.7);
+		hair.dispose();
 	});
 	it('styles are known again, and a look is still itself with strands on', () => {
 		for (const s of HAIR_STYLES) expect(hairStyleOf({ ...s.hair })).toBe(s.value);

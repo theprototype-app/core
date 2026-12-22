@@ -439,7 +439,7 @@ export default defineConfig({
 						// maths, the view pose) rides ONE lazy file, fetched on the window's first open or drop menu (plain JS only:
 						// a .svelte file's recursion takes the Svelte runtime, which no boot group holds, and the group lands on boot);
 						// the scripts guest's sources ride the QuickJS core's file, which engine.js loads at the same moment
-						{ name: 'underlay-edit', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](underlayGizmo|underlayEdit|underlayPose)\.js$/ },
+						{ name: 'underlay-edit', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](underlayGizmo|underlayEdit|underlayPose|colliderHelpers)\.js$/ },
 						// 77-video-diet (files: group, never add): the video desk's lazy plain-JS code -- the cut runtime and its clip
 						// media/import, caption jobs + subtitle formats + burn-in, the live-caption capture -- rides ONE lazy file, fetched
 						// the first time a cut plays, a caption job runs or a clip is imported (10 files -> 1). Plain JS only, as above.
@@ -471,7 +471,9 @@ export default defineConfig({
 						{ name: 'kit-sources', priority: 50, test: /[\\/]src[\\/]lib[\\/]kit[\\/][^\\/]+\.js\?raw$/ },
 						// scene wind (files: group, never add): the wind, scattered plants in it, Wind Sway and Flowing Water load together with
 						// the first scene that has any (wind/windField.js needWind is the door). ONE lazy file. Plain JS only.
-						{ name: 'wind-run', priority: 50, test: /[\\/]src[\\/]lib[\\/](wind[\\/](windRuntime|windCore|scatterWind)|motion[\\/](swayNodes|swayCore))\.js$/ },
+						// Cloth and ropes ride it too (softbody/softProps.js loadSoft is the door, and boot code). NOT in the physics engine's
+						// file: the Inspector's Cloth section and the AI's settings import from here and must not fetch the engine.
+						{ name: 'wind-run', priority: 50, test: /[\\/]src[\\/]lib[\\/](wind[\\/](windRuntime|windCore|scatterWind)|motion[\\/](swayNodes|swayCore)|softbody[\\/](?!softProps\.js)[a-zA-Z]+)\.js$/ },
 						{ name: 'sandbox-engine', priority: 50, includeDependenciesRecursively: true, test: /([\\/]node_modules[\\/]quickjs-emscripten-core[\\/]|[\\/]src[\\/]lib[\\/]sandbox[\\/]guest(Sources|Math|Rig)\.js$)/ }
 					]
 				}

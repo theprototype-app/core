@@ -6,7 +6,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 let stalled = false;
 vi.mock('../../src/lib/placeholders.js', () => ({ allPlaceholdersStalled: () => stalled }));
 
-const { globalCamera, orbitControls, isVRMode, isLocked } = await import('../../src/stores/sceneStore.js');
+const { globalCamera, orbitControls, isVRMode, isLocked, objectsGroup } = await import('../../src/stores/sceneStore.js');
 const { specatorMode } = await import('../../src/stores/appStore.js');
 const { beginLoad, endLoad, cancelLoad, updateLoad } = await import('../../src/lib/sceneLoader.js');
 const { placeholderStuckSeconds } = await import('../../src/lib/loadStates.js');
@@ -298,6 +298,14 @@ describe('joining: the host\'s scene settings carry the view its scene opens on'
 		expect(pose()).toEqual([1, 2, 3]);
 		expect(back()).toBe('back');
 		expect(sv.currentStartView()).toEqual(VIEW);
+	});
+	it('a guest who had built something before joining keeps their view too', () => {
+		objectsGroup.set({ children: [{}] });
+		join();
+		objectsGroup.set(null);
+		sv.openJoinedView(VIEW, 'host1');
+		expect(pose()).toEqual([-10, 10, 10]);
+		expect(back()).toBe('back');
 	});
 	it('once per host: a view set later, or a link that came back, moves nobody', () => {
 		join();

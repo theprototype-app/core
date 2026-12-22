@@ -45,7 +45,7 @@
 // replicated scene-settings singleton); this module only reads it out of the payload it loads.
 
 import { writable, get } from 'svelte/store';
-import { globalCamera, orbitControls, isVRMode, isLocked } from '../stores/sceneStore';
+import { globalCamera, orbitControls, isVRMode, isLocked, objectsGroup } from '../stores/sceneStore';
 import { specatorMode } from '../stores/appStore';
 import { sessionHost } from './connectionState';
 import { currentJob } from './sceneLoader';
@@ -246,14 +246,14 @@ function offerBack() {
 
 /** the hosts this page has joined (a second handshake of one is a link that came back) @type {Set<string>} */
 const joined = new Set();
-/** a join whose scene settings have not arrived yet, with the camera as it stood @type {{pose: StartViewPose | null} | null} */
+/** a join whose scene settings have not arrived yet, with the camera as it stood `own`: this page had a scene of its own @type {{pose: StartViewPose | null, own: boolean} | null} */
 let joining = null;
 sessionHost.subscribe((host) => {
 	joining = null;
 	if (!host || joined.has(host)) return;
 	joined.add(host);
 	const { camera, controls } = cameraAndControls();
-	joining = { pose: camera && controls?.target ? { position: camera.position.toArray(), target: controls.target.toArray() } : null };
+	joining = { own: !!view || !!(/** @type {any} */ (get(objectsGroup))?.children?.length), pose: camera && controls?.target ? { position: camera.position.toArray(), target: controls.target.toArray() } : null };
 });
 
 /**
@@ -262,15 +262,14 @@ sessionHost.subscribe((host) => {
  */
 export function openJoinedView(rawView, from) {
 	if (!joining || from !== get(sessionHost)) return;
-	const { pose } = joining;
+	const { pose, own } = joining;
 	joining = null;
 	const opens = normalizeStartView(rawView);
 	if (!opens || job) return;
-	const fresh = !view; // this page opened no scene of its own
 	view = opens; // Home goes there from now on
 	const { camera, controls } = cameraAndControls();
 	if (!camera || get(isVRMode) || notEditorCamera()) return;
-	if (fresh && (!pose || onView(camera, controls, pose))) placeCamera(camera, controls, view);
+	if (!own && (!pose || onView(camera, controls, pose))) placeCamera(camera, controls, view);
 	else offerBack();
 }
 

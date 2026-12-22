@@ -42,6 +42,28 @@ describe('a screen full of hair', () => {
 		expect(Object.values(HEADS)).toContain(hairs(scene).length);
 		expect(hairs(scene).length).toBeLessThan(12);
 	});
+	it('a shape that is replaced again and again grows hair now and then, and ends with the last one', () => {
+		const m = ball();
+		root.add(m);
+		m.userData.hair = { length: 1, density: 0 };
+		scan();
+		const seen = new Set(hairs(scene));
+		for (let i = 0; i < 60; i++) {
+			m.geometry = new THREE.SphereGeometry(0.5 + i * 0.001, 10, 8);
+			scan();
+			for (const h of hairs(scene)) seen.add(h);
+			expect(hairs(scene).length).toBe(1); // what is there stays till then
+			vi.advanceTimersByTime(16);
+		}
+		expect(seen.size).toBeGreaterThan(1);
+		expect(seen.size).toBeLessThan(6);
+		const [before] = hairs(scene);
+		m.geometry = new THREE.SphereGeometry(0.8, 10, 8);
+		scan();
+		vi.advanceTimersByTime(1000);
+		scan();
+		expect(hairs(scene)[0]).not.toBe(before);
+	});
 	it('a dragged shape waits for quiet, length and a softer or firmer hold never grow it anew', () => {
 		const m = ball();
 		root.add(m);

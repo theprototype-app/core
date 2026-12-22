@@ -215,7 +215,8 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	let left = 0;
 	let scale = 1;
 	const was = new THREE.Vector3();
-	/** the length and hold the guides were combed for */
+	/** the length, hold and size of the head the guides were combed for; a size that changes by under 3 % is the same */
+	const combing = () => [now.length, now.hold, ...[0, 4, 8].map((k) => Math.round(30 * Math.log(Math.hypot(...mesh.matrixWorld.elements.slice(k, k + 3)) || 1)))].join('|');
 	let combed = '';
 	let settled = 0;
 	let moved = false;
@@ -266,7 +267,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			cut: (x, y, z) => (now.comb === 'back' ? 1 : Math.max(0.35, 1 - (0.8 * (box.max.y - local(x, y, z).y)) / size.y / Math.max(now.length, 0.1))),
 			grip: (x, y, z) => (now.comb === 'down' ? 0 : Math.min(1, Math.max(0, (local(x, y, z).z - mid.z) / size.z) * 3))
 		}, (length * scale) / (POINTS - 1));
-		combed = now.length + '|' + now.hold;
+		combed = combing();
 		for (let i = keep ? 90 : 0; i < 90; i++) stepGuides(guides, to, back, field, { hold: now.hold, gravity: 1, damping: 6, wind: [0, 0, 0], gap }, STEP);
 	}
 
@@ -288,7 +289,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 				for (let i = 0; i < from.length; i += 16) [from[i + 12], from[i + 13], from[i + 14]] = [from[i + 12] + x, from[i + 13] + y, from[i + 14] + z];
 				for (const list of [guides.points, guides.before]) for (let i = 0; i < list.length; i += 3) [list[i], list[i + 1], list[i + 2]] = [list[i] + x, list[i + 1] + y, list[i + 2] + z];
 			}
-			if (combed !== now.length + '|' + now.hold) comb(true);
+			if (combed !== combing()) comb(true);
 		}
 		if (!guides.points.every(Number.isFinite)) {
 			if (++settled > 3) broken = true;

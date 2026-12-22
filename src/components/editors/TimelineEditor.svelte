@@ -430,8 +430,8 @@
 		addTrack(seqId, kind);
 	}
 	function pickedObject() {
-		const sel = get(selectedObjects) as any[];
-		return sel?.[0]?.uuid ?? null;
+		const first = (get(selectedObjects) as any[])?.[0]; // the store holds plain ids
+		return typeof first === 'string' ? first : (first?.uuid ?? null);
 	}
 	function addItemAt(track: any, t: number) {
 		if (!seqId) return null;

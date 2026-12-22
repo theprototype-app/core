@@ -176,6 +176,11 @@ h.run(async () => {
 	h.check((await pa.locator('#camera-move-orbit').isEnabled()) && (await pa.locator('#camera-move').innerText()).includes('whole scene'), 'the other moves frame the whole scene');
 	await pa.keyboard.press('Escape');
 	await pa.locator('#camera-move').waitFor({ state: 'detached', timeout: 15000 });
+	// the same reading of the selection (a list of ids) feeds the Add track menu
+	await select(pa, free);
+	await pa.locator('#timeline-add-track').click();
+	h.check(await pa.getByText(/^Animate a property of /).isVisible(), 'the Add track menu offers the selected object’s properties');
+	await pa.keyboard.press('Escape');
 
 	console.log('\n=== 5. a phone ===');
 	const P = await h.setupPage(browser, 'P', { context: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } });

@@ -23,7 +23,7 @@
 // away however it does it — a loop the loop guard cannot see, a deep recursion, a huge string — and
 // the runtime has a memory and a stack limit. The thrown error says what happened. The handler is asked every
 // so many steps of guest code only; when that comes too late (the steps are slow built-ins) the engine's own loops
-// see it (guestEngine.js, `tick` below) and the engine ends.
+// see it (guestEngine.js, its `tick`) and the engine ends.
 //
 // MEMORY. The engine's own limit (`setMemoryLimit`) only refuses ONE allocation larger than it: this build cannot
 // ask the allocator how large a block is, so its tally is 8 bytes per block. The limit that holds is the maximum
@@ -77,22 +77,6 @@ function die(of) {
 }
 let depth = 0;
 let deadline = 0;
-/** how long the interrupt handler has to stop an entry an engine's own loop saw past its deadline, before that engine ends (ms) */
-const LATE_MS = 100;
-/** An engine's own loops ask this every few thousand turns. @param {Life} of */
-function tick(of) {
-	if (!of.dead) {
-		const now = deadline > 0 ? performance.now() : 0;
-		if (now <= deadline) return;
-		// each engine on the stack gets its own time to stop
-		if (of.lateFor !== deadline) (of.lateFor = deadline), (of.late = now);
-		if (now - /** @type {number} */ (of.late) < LATE_MS) return;
-		of.slowAt = now;
-		die(of);
-	}
-	throw ENDED;
-}
-
 /** thrown out of a dead engine: made once, the stack may be nearly used up when it is needed */
 const ENDED = new Error('the engine ended');
 
@@ -187,7 +171,7 @@ function load(seat) {
 		const engine = await sources.clockedEngine(isNode ? null : (await import('@jitl/quickjs-wasmfile-release-sync/wasm?url')).default);
 		/** @type {any} */
 		const made = await new Promise((done, failed) => {
-			options.instantiateWasm = sources.instantiateWith(engine, over, () => tick(life), failed);
+			options.instantiateWasm = sources.instantiateWith(engine, over, () => sources.tick(life, deadline, die, ENDED), failed);
 			core.newQuickJSWASMModuleFromVariant(core.newVariant(variant, { emscriptenModule: options })).then(done, failed);
 		});
 		sources.watched(made.ffi, life, die, ENDED);

@@ -136,6 +136,23 @@ export const nextTask = () =>
 		port2.postMessage(0);
 	});
 
+/** how long the interrupt handler has to stop an entry an engine's own loop saw past its deadline, before that engine ends (ms) */
+const LATE_MS = 100;
+/** An engine's own loops ask this every few thousand turns.
+ * @param {import('./engine.js').Life} of @param {number} deadline @param {(of: any) => void} die @param {Error} ended */
+export function tick(of, deadline, die, ended) {
+	if (!of.dead) {
+		const now = deadline > 0 ? performance.now() : 0;
+		if (now <= deadline) return;
+		// each engine on the stack gets its own time to stop
+		if (of.lateFor !== deadline) (of.lateFor = deadline), (of.late = now);
+		if (now - /** @type {number} */ (of.late) < LATE_MS) return;
+		of.slowAt = now;
+		die(of);
+	}
+	throw ended;
+}
+
 /** @type {Promise<any>} */
 let turns = Promise.resolve();
 /** what files asked for in one frame may take to start (ms) before the rest counts as any other time */

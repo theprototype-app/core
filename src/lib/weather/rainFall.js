@@ -1,4 +1,5 @@
-// THE FALLING RAIN (lazy, with wetRuntime.js): streaks in a box that travels with the viewer and splashes where they land.
+// THE FALLING RAIN (lazy, with wetRuntime.js): streaks in a box that travels with the viewer, splashes where they land and
+// (on a computer) the drops a splash throws up and the drips off the edge of a roof. The nearest lamps light all of it.
 // Every drop is a closed form of its seed and the session clock in WORLD space, so walking moves through the rain
 // and does not drag it along, and two people side by side see the same shower. The shelter map stops drops at roofs.
 import * as THREE from 'three';
@@ -11,7 +12,12 @@ const HIGH = 14;
 const FALLS = 650;
 /** the same box for the Cinematic twin (cinematic/wetCover.js); fall in m/s */
 export const RAIN_BOX = Object.freeze({ wide: WIDE, high: HIGH, fall: (FALLS * HIGH) / 1000 });
-const COUNT = { pc: [2600, 700], phone: [700, 160], quest: [600, 140] };
+/** streaks, splash rings, thrown drops, drips off edges */
+const COUNT = { pc: [6500, 900, 700, 900], phone: [700, 160, 0, 0], quest: [600, 140, 0, 0] };
+/** the lamps nearest to the viewer that light the drops: place + reach, colour x strength */
+const LAMPS = 4;
+const LAMP_AT = new Float32Array(LAMPS * 4);
+const LAMP_TONE = new Float32Array(LAMPS * 3);
 
 const HEAD = /* glsl */ `
 	attribute vec4 seed;
@@ -19,6 +25,22 @@ const HEAD = /* glsl */ `
 	uniform sampler2D uMap;
 	varying vec2 vAt;
 	varying float vFade;
+	uniform float uLight;
+	uniform vec4 uLampAt[${LAMPS}];
+	uniform vec3 uLampTone[${LAMPS}];
+	varying vec3 vTone;
+	// the air's light and the lamps': a drop between the viewer and a lamp glows, as in a photo against the light
+	vec3 toneAt(vec3 p) {
+		vec3 tone = vec3(0.86, 0.93, 1.0) * uLight;
+		vec3 ray = normalize(p - cameraPosition);
+		for (int i = 0; i < ${LAMPS}; i++) {
+			vec3 to = uLampAt[i].xyz - p;
+			float d = length(to);
+			float reach = uLampAt[i].w > 0.0 ? max(0.0, 1.0 - d / uLampAt[i].w) : 0.0;
+			tone += uLampTone[i] * reach * reach / (0.6 + d * d) * (0.35 + 1.6 * pow(max(0.0, dot(ray, to / max(d, 1e-3))), 5.0));
+		}
+		return min(tone, vec3(3.0));
+	}
 	// the highest surface under the sky at a point, or far down where the map has nothing
 	float topAt(vec2 xz) {
 		vec2 uv = (xz - tpWet[1].xy) * vec2(1.0, -1.0) * tpWet[1].z + 0.5;
@@ -43,6 +65,7 @@ const STREAK = /* glsl */ `
 		vAt = position.xy * 2.0;
 		vFade = (1.0 - smoothstep(5.0, ${(WIDE / 2).toFixed(1)}, far)) * smoothstep(0.3, 1.2, far) * (0.5 + 0.5 * seed.w);
 		if (tpWet[1].w > 0.5 && p.y < topAt(p.xz)) vFade = 0.0;
+		vTone = toneAt(p);
 		gl_Position = vFade > 0.0 ? projectionMatrix * viewMatrix * vec4(p, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
 	}`;
 
@@ -59,16 +82,71 @@ const SPLASH = /* glsl */ `
 		p.xz += position.xy * (0.03 + 0.1 * age);
 		vAt = position.xy * 2.0;
 		vFade = (1.0 - age) * (1.0 - smoothstep(4.0, ${(WIDE / 2).toFixed(1)}, far)) * step(-9e3, y);
+		vTone = toneAt(p);
+		gl_Position = vFade > 0.0 ? projectionMatrix * viewMatrix * vec4(p, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
+	}`;
+
+// a drop a splash throws up: a short arc beside the ring of the same beat
+const SPRAY = /* glsl */ `
+	${HEAD}
+	void main() {
+		float beat = tpWet[0].z * 3.0 + seed.w;
+		float age = fract(beat);
+		float turn = mod(floor(beat), 97.0);
+		vec2 xz = round_(fract(seed.xz + turn * vec2(0.618034, 0.381966)) * ${WIDE.toFixed(1)});
+		float y = topAt(xz);
+		float way = 6.2832 * fract(seed.y * 7.0 + turn * 0.37);
+		vec3 p = vec3(xz.x, y, xz.y) + vec3(cos(way), 0.0, sin(way)) * (0.02 + 0.13 * age);
+		p.y += (0.16 + 0.16 * fract(seed.y * 13.0)) * 4.0 * age * (1.0 - age);
+		float far = length(p - cameraPosition);
+		vec3 side = normalize(cross(vec3(0.0, 1.0, 0.0), p - cameraPosition) + vec3(1e-5, 0.0, 0.0));
+		p += (side * position.x + vec3(0.0, position.y * 1.7, 0.0)) * (0.009 + 0.001 * far);
+		vAt = position.xy * 2.0;
+		vFade = (1.0 - age * age) * (1.0 - smoothstep(5.0, 10.0, far)) * step(-9e3, y);
+		vTone = toneAt(p);
+		gl_Position = vFade > 0.0 ? projectionMatrix * viewMatrix * vec4(p, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
+	}`;
+
+// a drip: from a spot of its own it looks along one line for the edge of something overhead, and falls from there
+const DRIP = /* glsl */ `
+	${HEAD}
+	void main() {
+		vec2 xz = round_(seed.xz * ${WIDE.toFixed(1)});
+		float turn = 1.5708 * floor(seed.w * 4.0);
+		vec2 step_ = vec2(cos(turn), sin(turn)) * 0.22;
+		float top = topAt(xz);
+		float low = top;
+		bool edge = false;
+		for (int i = 0; i < 10; i++) {
+			xz += step_;
+			low = topAt(xz);
+			if (top - low > 0.5) { edge = true; break; }
+			top = low;
+		}
+		// half the last step again: just clear of the edge
+		for (int i = 0; i < 4 && edge; i++) {
+			step_ *= 0.5;
+			float at = topAt(xz - step_);
+			if (top - at > 0.5) { xz -= step_; low = at; }
+		}
+		float t = fract(tpWet[0].z * 0.625 + seed.y * 5.0) * 1.6;
+		vec3 p = vec3(xz.x, top - 0.03 - 4.9 * t * t, xz.y);
+		float far = length(p - cameraPosition);
+		vec3 side = normalize(cross(vec3(0.0, 1.0, 0.0), p - cameraPosition) + vec3(1e-5, 0.0, 0.0));
+		vAt = position.xy * 2.0;
+		vFade = edge && low > -9e3 && p.y > low ? 1.0 - smoothstep(9.0, ${(WIDE / 2).toFixed(1)}, far) : 0.0;
+		p += side * position.x * (0.008 + 0.0011 * far) + vec3(0.0, position.y * (0.03 + 0.16 * t), 0.0);
+		vTone = toneAt(p) * 1.4;
 		gl_Position = vFade > 0.0 ? projectionMatrix * viewMatrix * vec4(p, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
 	}`;
 
 const fragment = (/** @type {string} */ shape) => /* glsl */ `
-	uniform float uLight;
 	varying vec2 vAt;
 	varying float vFade;
+	varying vec3 vTone;
 	void main() {
 		float a = ${shape};
-		gl_FragColor = vec4(vec3(uLight), a * vFade);
+		gl_FragColor = vec4(vTone, a * vFade);
 		#include <tonemapping_fragment>
 		#include <colorspace_fragment>
 	}`;
@@ -86,15 +164,15 @@ function seeds(n) {
 	return out;
 }
 
-/** @param {number} n @param {string} vertexShader @param {string} shape @param {any} light */
-function layer(n, vertexShader, shape, light) {
+/** @param {string} name @param {number} n @param {string} vertexShader @param {string} shape @param {any} light */
+function layer(name, n, vertexShader, shape, light) {
 	const g = new THREE.InstancedBufferGeometry();
 	g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0]), 3));
 	g.setIndex([0, 1, 2, 0, 2, 3]);
 	g.setAttribute('seed', new THREE.InstancedBufferAttribute(seeds(n), 4));
 	g.instanceCount = 0;
 	const m = new THREE.ShaderMaterial({
-		uniforms: { tpWet: { value: WET }, uMap: { value: null }, uLight: light },
+		uniforms: { tpWet: { value: WET }, uMap: { value: null }, uLight: light, uLampAt: { value: LAMP_AT }, uLampTone: { value: LAMP_TONE } },
 		vertexShader,
 		fragmentShader: fragment(shape),
 		transparent: true,
@@ -105,8 +183,32 @@ function layer(n, vertexShader, shape, light) {
 	mesh.frustumCulled = false;
 	mesh.raycast = () => {};
 	mesh.renderOrder = 5;
-	mesh.name = vertexShader === SPLASH ? 'rain-splashes' : 'rain-streaks';
+	mesh.name = name;
 	return { mesh, n };
+}
+
+const lampPlace = new THREE.Vector3();
+/** Which lamps light the drops: the four that do most for the viewer. @param {any} scene @param {any} eye a world point */
+export function lightRain(scene, eye) {
+	/** @type {{ at: number[], reach: number, tone: number[], by: number }[]} */
+	const found = [];
+	scene.traverseVisible((/** @type {any} */ o) => {
+		if (!(o.isPointLight || o.isSpotLight) || !(o.intensity > 0)) return;
+		const p = lampPlace.setFromMatrixPosition(o.matrixWorld);
+		const reach = o.distance > 0 ? Math.min(o.distance, 40) : 20;
+		const away = p.distanceTo(eye);
+		if (!Number.isFinite(away) || away > reach + WIDE / 2) return;
+		const k = Math.min(o.intensity, 200) * 0.16;
+		found.push({ at: p.toArray(), reach, tone: [o.color.r * k, o.color.g * k, o.color.b * k], by: o.intensity / (4 + away * away) });
+	});
+	found.sort((a, b) => b.by - a.by);
+	LAMP_AT.fill(0);
+	LAMP_TONE.fill(0);
+	found.slice(0, LAMPS).forEach((l, i) => {
+		LAMP_AT.set([...l.at, l.reach], i * 4);
+		LAMP_TONE.set(l.tone, i * 3);
+	});
+	return Math.min(found.length, LAMPS);
 }
 
 /** @type {{ root: any, tier: string, parts: { mesh: any, n: number }[], light: any, shown: number, last: number } | null} */
@@ -118,12 +220,15 @@ export function tickRainFall(scene, tier, level, light, now) {
 	if (fall && (fall.tier !== tier || fall.root.parent !== scene)) stopRainFall();
 	if (!fall) {
 		if (level <= 0) return;
-		const [drops, splashes] = COUNT[tier] ?? COUNT.phone;
+		const [drops, splashes, spray, drips] = COUNT[tier] ?? COUNT.phone;
 		const u = { value: 1 };
+		const bead = '(1.0 - smoothstep(0.4, 1.0, length(vAt))) * 0.6';
 		const parts = [
-			layer(drops, STREAK, '(1.0 - abs(vAt.x)) * (1.0 - vAt.y * vAt.y) * 0.34', u),
-			layer(splashes, SPLASH, '(1.0 - smoothstep(0.1, 0.35, abs(length(vAt) - 0.75))) * 0.4', u)
+			layer('rain-streaks', drops, STREAK, '(1.0 - abs(vAt.x)) * (1.0 - vAt.y * vAt.y) * 0.34', u),
+			layer('rain-splashes', splashes, SPLASH, '(1.0 - smoothstep(0.1, 0.35, abs(length(vAt) - 0.75))) * 0.4', u)
 		];
+		if (spray) parts.push(layer('rain-spray', spray, SPRAY, bead, u));
+		if (drips) parts.push(layer('rain-drips', drips, DRIP, bead, u));
 		const root = new THREE.Group();
 		root.name = 'rain-fall';
 		root.userData.local = true;

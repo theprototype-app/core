@@ -32,7 +32,7 @@ function house(name, x0, wall, floors) {
 			o.push(piece(A, wall + kind, n(name + ' wall'), [x, y, FRONT]));
 			if (c === 'd') o.push(piece(A, 'Door', name + ' door', [x, y, FRONT]));
 			if (c === 'o' || c === 'x') o.push(piece(A, 'Window', n(name + ' window'), [x, y, FRONT]));
-			if (c === 'o') o.push(glowPane([x, y + 1.6, FRONT - 0.17], 0.75 + ((x * 7 + f * 3) % 5) * 0.12));
+			if (c === 'o') o.push(glowPane([x, y + 1.6, FRONT - 0.17], 1.6 + (Math.abs(x * 7 + f * 3) % 5) * 0.35));
 		});
 		if (f) for (let i = 0; i < row.length; i++) o.push(piece(A, 'Beam', n(name + ' beam'), [x0 + i * 2, y - 0.15, FRONT + 0.1]));
 	});
@@ -61,9 +61,9 @@ const lamp = (x, z, power) => [
 	{ type: 'light', name: n('Lamp light'), color: 0xffc27a, intensity: power, distance: 13, decay: 2, pos: [x, 3.05, z + 0.45] }
 ];
 /** a plate to click @param {string} name @param {number} color @param {number} y */
-const plate = (name, color, y) => ({ type: 'box', name, color, size: [1.15, 0.36, 0.05], bevel: 0.02, pos: [6.6, y, -0.93], emissive: color, emissiveIntensity: 0.35, roughness: 0.5 });
+const plate = (name, color, y) => ({ type: 'box', name, color, size: [1.15, 0.36, 0.05], bevel: 0.02, pos: [5.6, y, -0.33], emissive: color, emissiveIntensity: 0.35, roughness: 0.5 });
 /** neon lettering @param {string} name @param {string} text @param {string} neon @param {number} size @param {number[]} position */
-const neon = (name, text, neon, size, position) => ({ tool: 'create_text', on: 'Awning', args: { name, text, font: 'rounded', size, neon, position } });
+const neon = (name, text, neon, size, position) => ({ tool: 'create_text', on: 'Awning', args: { name, text, font: 'rounded', size, neon, emissive: 7, position } });
 /** the words on a plate @param {string} on @param {string} text */
 const label = (on, text) => ({ tool: 'create_text', on, args: { name: on + ' words', text, font: 'rounded', size: 0.17, color: '#14100c', parentUuid: '$' + on, position: [0, 0, 0.035] } });
 
@@ -78,11 +78,11 @@ module.exports = {
 	env: {
 		preset: 'custom',
 		base: 'night',
-		exposure: 1.15,
+		exposure: 1,
 		background: { top: '#0a1024', bottom: '#26304f' },
 		fog: { color: '#1b2440', near: 12, far: 48 },
-		sun: { color: '#8fa6d8', intensity: 0.5, dir: [0.5, 1, 0.7] },
-		hemi: { sky: '#56699c', ground: '#2a211b', intensity: 0.7 }
+		sun: { color: '#8fa6d8', intensity: 0.35, dir: [0.5, 1, 0.7] },
+		hemi: { sky: '#56699c', ground: '#1c1a20', intensity: 0.42 }
 	},
 	post: {
 		enabled: true,
@@ -106,7 +106,7 @@ module.exports = {
 			piece(A, i % 2 ? 'WallPlasterWindow' : 'WallPlaster', n('End wall'), [12, FLOOR, z], -H),
 			piece(A, i % 2 ? 'WallPlaster' : 'WallPlasterWindow', n('End wall'), [12, FLOOR + 3, z], -H),
 			piece(A, 'Window', n('End window'), [12, FLOOR + (i % 2 ? 0 : 3), z], -H),
-			glowPane([12.17, FLOOR + (i % 2 ? 0 : 3) + 1.6, z], 0.9, -H)
+			glowPane([12.17, FLOOR + (i % 2 ? 0 : 3) + 1.6, z], 2, -H)
 		]),
 		{ type: 'box', name: 'End rooms', color: 0x2a2622, size: [3, 6.1, 9], pos: [13.8, 3.05, 1], roughness: 0.95 },
 
@@ -119,18 +119,18 @@ module.exports = {
 		piece(TK, 'BarrelCluster', 'Barrels', [3.5, FLOOR, -2.6], 0.5),
 		piece(P, 'CrateStack', 'Crates', [-4.9, 0, -0.2], 0.25),
 		piece(TK, 'BannerPole', 'Banner', [-3.9, FLOOR, -2.2]),
-		piece(TK, 'LoadedCart', 'Cart', [4.4, 0, 1.4], 0.7),
-		piece(TK, 'NoticeBoard', 'Notice board', [6.6, 0, -1.2]),
+		piece(TK, 'LoadedCart', 'Cart', [2.7, 0, 0.6], 1.9),
+		piece(TK, 'NoticeBoard', 'Notice board', [5.6, 0, -0.6]),
 		piece(TK, 'ParkBench', 'Bench', [9.2, FLOOR, -2.6]),
-		...lamp(-6.2, -1.7, 30),
-		...lamp(8.2, -1.7, 34),
-		{ type: 'light', name: 'Bar light', color: 0xffa95a, intensity: 14, distance: 8, decay: 2, pos: [-0.4, 2.2, -2.7] },
-		{ type: 'light', name: 'Pink glow', color: 0xff3d86, intensity: 16, distance: 11, decay: 2, pos: [0, 4, -2.4] },
+		...lamp(-5.6, -1.7, 16),
+		...lamp(7.6, -1.7, 18),
+		{ type: 'light', name: 'Bar light', color: 0xffa95a, intensity: 9, distance: 7, decay: 2, pos: [-0.4, 2.2, -2.7] },
+		{ type: 'light', name: 'Pink glow', color: 0xff3d86, intensity: 11, distance: 10, decay: 2, pos: [0, 4, -2.6] },
 		{ type: 'light', name: 'Cyan glow', color: 0x2fd8ff, intensity: 12, distance: 10, decay: 2, pos: [8.1, 4.2, -2.5] },
 
 		piece(P, 'Cauldron', 'Fire bowl', [-1.9, 0, 2.6], 0.6),
 		{ type: 'cylinder', name: 'Embers', color: 0x2a0f05, r: 0.3, h: 0.05, pos: [-1.9, 0.52, 2.6], emissive: 0xff5a1a, emissiveIntensity: 2.2, shadow: false, particles: { preset: 'fire' } },
-		{ type: 'light', name: 'Fire light', color: 0xff8a3a, intensity: 14, distance: 8, decay: 2, pos: [-1.9, 1.25, 2.6] },
+		{ type: 'light', name: 'Fire light', color: 0xff8a3a, intensity: 9, distance: 7, decay: 2, pos: [-1.9, 1.25, 2.6] },
 
 		plate('Stop rain', 0xffb02e, 1.5),
 		plate('Start rain', 0x4f9dff, 1.05)
@@ -147,7 +147,7 @@ module.exports = {
 		neon('Neon inn', 'INN', '#23d9ff', 0.6, [8.1, 3.95, -3.78]),
 		label('Stop rain', 'Stop the rain'),
 		label('Start rain', 'Let it rain'),
-		{ tool: 'set_sky', on: 'Awning', args: { rain: { level: 0.9, puddles: 0.62, dry: 25 } } }
+		{ tool: 'set_sky', on: 'Awning', args: { rain: { level: 0.9, puddles: 0.68, dry: 25 } } }
 	],
 	generateWaitMs: 1500
 };

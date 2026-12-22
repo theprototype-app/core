@@ -12,7 +12,7 @@ import { addDeformer, removeDeformer, hasDeformer } from '../vertexDeform.js';
 import { wetOf } from './rainCore.js';
 import { wetAt, rainIdle } from './rainMath.js';
 import { rainShown, owned, driven, zones, lookForWet } from './wetSources.js';
-import { tickRainFall, stopRainFall, rainFallDebug } from './rainFall.js';
+import { tickRainFall, stopRainFall, lightRain, rainFallDebug } from './rainFall.js';
 import { texturesOf, setMirrorGround, scanMirror, tickMirror, stopMirror, mirrorDebug } from './wetMirror.js';
 import { installWetShader, wetDefines, WET, WET_MAP } from './wetShader.js';
 
@@ -395,6 +395,8 @@ function tickWet() {
 	if (!renderer) return;
 	const wantLow = tier !== 'pc';
 	brightness = sceneLight();
+	const viewer = get(globalCamera);
+	if (scene && viewer && WET[3] > 0) lightRain(scene, eye.setFromMatrixPosition(viewer.matrixWorld));
 	if (wantLow !== low) {
 		clearMarks();
 		low = wantLow;

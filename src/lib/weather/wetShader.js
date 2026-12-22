@@ -100,7 +100,7 @@ const BODY = /* glsl */ `
 	for (int i = 0; i < 4; i++) {
 		float force = tpWet[7][i];
 		if (force == 0.0) continue;
-		float reach = abs(force) * (1.0 - smoothstep(0.55, 1.0, distance(wetP, tpWet[3 + i].xyz) / tpWet[3 + i].w + 0.12 * (wetGrain - 0.5)));
+		float reach = abs(force) * (1.0 - smoothstep(0.35, 1.0, distance(wetP, tpWet[3 + i].xyz) / tpWet[3 + i].w + 0.12 * (wetGrain - 0.5)));
 		if (force < 0.0) {
 			wetAmount *= 1.0 - reach;
 			wetStand *= 1.0 - reach;
@@ -129,7 +129,7 @@ const BODY = /* glsl */ `
 		material.sheenColor *= 1.0 - 0.8 * wetFilm;
 	#endif
 	float wetDark = wetFilm * wetPorous;
-	vec3 wetTint = pow(max(material.diffuseColor, vec3(1e-4)), vec3(1.0 + 0.45 * wetDark)) * (1.0 - 0.3 * wetDark) * (1.0 - 0.35 * wetPool);
+	vec3 wetTint = pow(max(material.diffuseColor, vec3(1e-4)), vec3(1.0 + 0.5 * wetDark)) * (1.0 - 0.42 * wetDark) * (1.0 - 0.35 * wetPool);
 	material.diffuseContribution *= wetTint / max(material.diffuseColor, vec3(1e-4));
 	material.diffuseColor = wetTint;
 
@@ -138,7 +138,10 @@ const BODY = /* glsl */ `
 		float wetNear = 1.0 - smoothstep(8.0, 22.0, length(vViewPosition));
 		if (wetPool > 0.01 && tpWet[0].w > 0.0 && wetNear > 0.0) {
 			vec2 rings = tpWetRings(wetP.xz * 2.6, tpWet[0].z, 1.0) + tpWetRings(wetP.xz * 3.7 + 0.37, tpWet[0].z + 0.4, 5.0);
-			wetSlope.xz = rings * 0.35 * wetPool * wetNear * min(1.0, tpWet[0].w * 1.5);
+			// and the shiver the rain gives the whole surface: it is what draws a lamp out into a broken line
+			vec3 shiver = vec3(wetP.x * 7.0, tpWet[0].z * 2.0, wetP.z * 7.0);
+			vec2 lean = vec2(tpWetNoise(shiver), tpWetNoise(shiver + vec3(31.0, 0.0, 17.0))) - 0.5;
+			wetSlope.xz = (rings * 0.35 + lean * 0.05) * wetPool * wetNear * min(1.0, tpWet[0].w * 1.5);
 		}
 		float wetSteep = 1.0 - smoothstep(0.25, 0.6, abs(wetUp));
 		if (wetSteep * wetFilm * wetNear > 0.01) {
@@ -149,7 +152,7 @@ const BODY = /* glsl */ `
 			float run = fract(wetP.y * 0.5 + tpWet[0].z * (0.1 + 0.1 * floor(h * 4.0)) + h);
 			float at = fract(x) - 0.5;
 			float streak = (1.0 - smoothstep(0.1, 0.32, abs(at))) * smoothstep(0.0, 0.03, run) * (1.0 - smoothstep(0.1, 0.55, run)) * step(0.45, h);
-			wetSlope += side * at * 2.2 * streak * wetSteep * wetFilm * wetNear * min(1.0, tpWet[0].w + 0.25);
+			wetSlope += side * at * 3.2 * streak * wetSteep * wetFilm * wetNear * min(1.0, tpWet[0].w + 0.25);
 		}
 	#endif
 	#ifdef TP_WET_MIRROR
@@ -187,6 +190,8 @@ const END = /* glsl */ `
 		mirrorOn *= rim.x * rim.y * step(0.0, at.w);
 		// the picture is half size: four soft taps, or a bright edge in the water shows its steps
 		vec2 px = 0.6 / vec2(textureSize(tpMirrorMap.map, 0));
+		// beaten water spreads what it shows up and down, the more the farther off
+		px.y += 0.007 * min(1.0, tpWet[0].w) * smoothstep(1.0, 12.0, length(vViewPosition));
 		vec3 seen = 0.25 * (tpMirrorAt(uv + px, 0.0, 6.0) + tpMirrorAt(uv - px, 0.0, 6.0) + tpMirrorAt(uv + vec2(px.x, -px.y), 0.0, 6.0) + tpMirrorAt(uv + vec2(-px.x, px.y), 0.0, 6.0));
 		if (mirrorPool < 0.99) {
 			// a rough wet surface seen at a low angle draws lights out towards the viewer

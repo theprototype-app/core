@@ -148,10 +148,10 @@ export function registerLodPass(pass) {
 /** @type {{name: string, pass: BatchPass}[]} */
 const batchPasses = [];
 /** @param {BatchPass} pass @param {string} [name] */
-export function registerBatchPass(pass, name = 'kit') {
+export function registerBatchPass(pass, name = 'kit', first = false) {
 	const at = batchPasses.findIndex((p) => p.name === name);
 	if (at >= 0) batchPasses[at].pass = pass;
-	else batchPasses.push({ name, pass });
+	else batchPasses[first ? 'unshift' : 'push']({ name, pass });
 	installHooks();
 }
 /** every batch pass's `after`, last registered first */

@@ -2316,6 +2316,31 @@ function updateDialogueNodes(time, ctx) {
 	dialogueRef.tickDialogues(list, dialogueSeam, time, ctx);
 }
 
+/** Build In's picture (buildIn.js, lazy: the first such node loads it). Local, a pure function of the stamps. @type {any} */
+let buildInRef = null;
+let buildInLoading = false;
+/** @param {number} time @param {any} ctx */
+function updateBuildInNodes(time, ctx) {
+	const list = nodes.filter((/** @type {any} */ n) => n.type === 'buildin');
+	if (buildInRef)
+		buildInRef.tickBuildIn({
+			list,
+			nodes,
+			time,
+			root: sceneObjects,
+			player: seqRef,
+			stampOf: (/** @type {string} */ id, /** @type {any} */ triggers) => triggerStampFor(id, triggers ? { ...ctx, triggers } : ctx),
+			read: (/** @type {any} */ node) => {
+				const data = resolveInputs(node, nodes, edges, time, ctx);
+				return { data, uuid: directTargetOf({ type: node.type, data }) ?? implicitOwnerOf(node) };
+			}
+		});
+	else if (list.length && !buildInLoading) {
+		buildInLoading = true;
+		import('./buildIn').then((m) => (buildInRef = m), () => (buildInLoading = false));
+	}
+}
+
 /** @param {number} time @param {any} ctx */
 function updateGameNodes(time, ctx) {
 	const game = viewGame(); // 48 D1: the paused view's own state while it holds a sandbox
@@ -3598,7 +3623,7 @@ export const valueTypes = [
 	// the one reader that knew the recipe's shape, and the module owns that shape now
 	// 21-E4: the logic a game LOOP is made of. Sequence's value is a handle MAP,
 	// like objectflow's - unwrapHandle resolves it per reading edge.
-	'latch', 'delay', 'sequence', 'once',
+	'latch', 'delay', 'sequence', 'once', 'buildin',
 	// 21-E6: the readable halves of the character controller. moveinput's value is a
 	// handle MAP, like sequence's — unwrapHandle resolves it per reading edge.
 	'movespeed', 'moveinput'
@@ -6407,6 +6432,7 @@ function runTick(now) {
 	if (!paused) updateAreaNodes(time, ctx); // gaps-logic-nodes: On Enter Area
 	if (!paused) updateJointReached(); // 65-servo: a servo finished its move (derived on every peer)
 	updateDialogueNodes(time, ctx); // 92-dialogue GC6 (lazy)
+	updateBuildInNodes(time, ctx);
 	hoverTargetUuids(); // 78 F2: cached on the graph; starts the hover input the first time one is watched
 	// 48 D1: the kit and the behaviours keep their own (live) clocks through a debugger pause, and
 	// behaviour inputs run on the authority — live with other players connected (ownCtx)

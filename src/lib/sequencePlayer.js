@@ -162,6 +162,7 @@ export function playSequence(ref, opts = {}) {
 	// and the view to give back stays the one from BEFORE the first run
 	if (existing) endRun(existing, { restore: false, keepCamera: true });
 	const mode = opts.mode ?? 'game';
+	scrubHead = null;
 	const from = clamp(Number(opts.from) || 0, 0, seq.duration);
 	/** @type {Run} */
 	const run = {
@@ -531,6 +532,7 @@ export function scrubSequence(id, t) {
 	if (run) endRun(run, { restore: false });
 	const at = clamp(t, 0, seq.duration);
 	setTransport(id, { t: at, playing: false, mode: 'preview' });
+	scrubHead = { id, t: at };
 	showSubtitles(seq, at);
 	for (const { item, offset } of liveItems(seq, at, 'anim')) {
 		const clip = String(item.clip ?? '').trim();
@@ -550,6 +552,25 @@ export function scrubSequence(id, t) {
 	showProgram(seq, at, 'preview', true);
 }
 
+/** where a scrub parked the playhead (an export poses every frame this way) @type {{id: string, t: number} | null} */
+let scrubHead = null;
+
+/**
+ * The events a LOCAL playhead (the Timeline's scrub or preview, a frame-exact export) stands past, newest last,
+ * with how long ago each was. A preview fires no graph event; a purely visual node (Build In) reads this instead.
+ * Null when there is no such playhead.
+ * @returns {{id: string, name: string, events: {name: string, ago: number}[]} | null}
+ */
+export function previewEvents() {
+	/** @type {{id: string, t: number} | null} */
+	let head = scrubHead;
+	for (const run of runs.values()) if (run.mode === 'preview') head = { id: run.id, t: run.lastT };
+	const seq = head && get(sequences)[head.id];
+	if (!head || !seq) return null;
+	const { t } = head;
+	return { id: seq.id, name: String(seq.name ?? ''), events: crossedStarts(seq, -1, t, 'event').map(({ item }) => ({ name: item.name, ago: t - item.t })) };
+}
+
 /** the camera the scrub is looking through */
 let scrubShot = '';
 /** objects a scrub posed — put back at rest when the editor lets go @type {Set<string>} */
@@ -557,6 +578,7 @@ const scrubbed = new Set();
 
 /** The editor closed / the author pressed Stop on a parked playhead: undo the look. */
 export function releaseScrub() {
+	scrubHead = null;
 	for (const uuid of scrubbed) anim.resetPreview(uuid);
 	scrubbed.clear();
 	releaseProps('__scrub');

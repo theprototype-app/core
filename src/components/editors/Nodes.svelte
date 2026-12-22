@@ -46,6 +46,7 @@
 	import GameCameraNode from './nodes/GameCameraNode.svelte';
 	import TravelNode from './nodes/TravelNode.svelte';
 	import SequenceNode from './nodes/SequenceNode.svelte';
+	import BuildInNode from './nodes/BuildInNode.svelte';
 	import MoveInputNode from './nodes/MoveInputNode.svelte';
 	import ScriptNode from './nodes/ScriptNode.svelte';
 	import BehaviourNode from './nodes/BehaviourNode.svelte';
@@ -253,6 +254,7 @@
 		ScriptNode,
 		SelectNode,
 		SequenceNode,
+		BuildInNode,
 		SliderNode,
 		SoundNode,
 		SwitcherNode,

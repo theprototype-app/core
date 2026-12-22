@@ -211,6 +211,7 @@ export const CARD_KEYS = /** @type {const} */ ([
 	'ColorPickerNode',
 	'ColliderNode',
 	'CodeRefNode',
+	'BuildInNode',
 	'BlendSpeedNode',
 	'BehaviourNode',
 	'AnimStateNode'

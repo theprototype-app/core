@@ -234,7 +234,8 @@ void main() {
 }
 `;
 
-function makeModernMaterial() {
+/** the hologram: also what Build In (buildIn.js) draws. `aInfo` = progress 0..1, state, selected, phase */
+export function makeModernMaterial() {
 	const grid = get(placeholderGrid);
 	return new THREE.ShaderMaterial({
 		name: 'placeholder-hologram',

@@ -147,7 +147,7 @@ describe('Logic + Music: a derived (scheduled) stamp lives on the definition', (
 	const rt = { num: Number, handleStamp: vi.fn(() => null) };
 
 	it('Delay, Sequence, On Beat and Euclid are the scheduled types; the runtime keeps no compare of them', () => {
-		expect(coreScheduledTypes().sort()).toEqual(['delay', 'euclid', 'onbeat', 'sequence']);
+		expect(coreScheduledTypes().sort()).toEqual(['buildin', 'delay', 'euclid', 'onbeat', 'sequence']);
 		expect(coreScheduledTypes(true).sort()).toEqual(['euclid', 'onbeat']);
 		expect([sched('onbeat').beat, sched('euclid').beat]).toEqual(['grid', 'euclid']);
 		expect(registryErrors([{ group: 'T', nodes: [{ type: 'tx', label: 'Tx', defaults: {}, sockets: { out: 'event' }, card: 'AnimationNode', eval: null, schedule: { beat: true } }] }]).join()).toMatch(/not grid or euclid/);

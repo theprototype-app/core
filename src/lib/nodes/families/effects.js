@@ -213,6 +213,33 @@ export default {
 			tickPairs: { stamp: false, run: (pairs, time, rt) => rt.updateParticles(pairs, rt.sceneObjects, rt.effectTime(time)) },
 			card: 'ParticleNode'
 		},
+		// Build In: the loading hologram on demand. The picture is buildIn.js (lazy), a pure function of the
+		// trigger's stamp; the output is the moment it is done, derived like Delay's
+		{
+			type: 'buildin',
+			label: 'Build In',
+			defaults: { what: 'object', seconds: 4, order: 'ground up' },
+			inputs: ['trigger', 'target'],
+			inputLabels: { trigger: 'trigger: start building', target: 'target: an object or a group' },
+			params: [
+				{ key: 'what', kind: 'select', options: ['object', 'scene'], label: 'build', doc: 'object: the target (a group builds piece by piece); scene: everything' },
+				{ key: 'seconds', kind: 'number', min: 0.1, max: 120, step: 0.1, doc: 'seconds until the last piece stands' },
+				{ key: 'order', kind: 'select', options: ['ground up', 'near to far', 'all at once'], doc: 'near to far starts at the middle of what is built, the same for everyone' }
+			],
+			note: 'The output fires when it is done.',
+			sockets: { out: 'event', in: { trigger: 'event', target: 'object' } },
+			aliases: ['assemble', 'materialize', 'hologram', 'construct'],
+			flags: ['directTarget'],
+			schedule: {
+				at(node, handle, inT, ctx, seen, rt) {
+					return inT + Math.min(120, Math.max(0.1, rt.num(node.data?.seconds ?? 4)));
+				}
+			},
+			card: 'BuildInNode',
+			eval(node, { ctx, time }, rt) {
+				return rt.pulseAt(rt.scheduledFireAt(node, null, ctx), time, 0.3);
+			}
+		},
 		// 36-sim U2b: secondary motion + soft-body wobble on the connected object (or the
 		// graph owner). LOCAL per peer from the pose every peer sees — the jiggle runtime
 		// (sim/jiggleRuntime.js), not animationTypes: it never writes the transform.

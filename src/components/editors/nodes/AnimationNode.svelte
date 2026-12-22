@@ -228,6 +228,7 @@
 			     node does not need a card of its own just to say its one important thing. -->
 			<span class="node-note">{spec.note}</span>
 		{/if}
+		<slot />
 	</div>
 </NodeWrapper>
 

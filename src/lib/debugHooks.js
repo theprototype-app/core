@@ -821,6 +821,7 @@ export const DEBUG_HOOKS = [
 	['sceneSwitch', () => import('./sceneSwitch')],
 	['sceneScope', () => import('./sceneScope')],
 	['kitInstancing', () => import('./kitInstancing')],
+	['buildIn', () => import('./buildIn')],
 	['scriptSockets', () => import('./scriptSockets')],
 	['scriptLint', () => import('./scriptLint')],
 	// LIB-01 (c): the session seed scene code rolls from (sessionSeedState, forgetSessionSeed)

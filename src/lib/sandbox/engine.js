@@ -76,6 +76,19 @@ function die(of) {
 }
 let depth = 0;
 let deadline = 0;
+/** the entry deadline here: ENTRY_DEADLINE_MS, always, on a page (setWorkerDeadline) */
+let entryMs = ENTRY_DEADLINE_MS;
+
+/**
+ * build_with_code: a longer entry deadline, ONLY where no page can freeze: a dedicated worker (its owner also
+ * terminates it), or node (tests). On a page this throws and the 250 ms stand.
+ * @param {number} ms
+ */
+export function setWorkerDeadline(ms) {
+	if (typeof window !== 'undefined' || typeof document !== 'undefined') throw new Error('the entry deadline is fixed on a page');
+	if (!(ms > 0 && ms <= 60_000)) throw new Error('the entry deadline: 1 to 60000 ms');
+	entryMs = ms;
+}
 
 /** thrown out of a dead engine: made once, the stack may be nearly used up when it is needed */
 const ENDED = new Error('the engine ended');
@@ -236,7 +249,9 @@ export function nestedTooDeep(source) {
 /** the engine's own words for it */
 export const TOO_DEEP = 'stack overflow';
 
-const isNode = typeof window === 'undefined';
+// a dedicated worker has no window either, but it is a browser: the .wasm is the Vite asset there too
+const isWorker = typeof (/** @type {any} */ (globalThis).WorkerGlobalScope) !== 'undefined';
+const isNode = typeof window === 'undefined' && !isWorker;
 
 /** how long a failed load is let be before the app's own calls try again (ms) */
 const RETRY_MS = 3000;
@@ -343,7 +358,7 @@ function hostError(vm, handle) {
 	const message = read('message');
 	const stack = read('stack');
 	const interrupted = name === 'InternalError' && /interrupted/.test(message ?? '');
-	const e = new Error(interrupted ? 'took longer than ' + ENTRY_DEADLINE_MS + ' ms (stopped)' : (message ?? '[object Object]'));
+	const e = new Error(interrupted ? 'took longer than ' + entryMs + ' ms (stopped)' : (message ?? '[object Object]'));
 	e.name = interrupted ? 'Error' : (name ?? 'Error');
 	if (interrupted) /** @type {any} */ (e).interrupted = true;
 	if (stack) e.stack = e.name + ': ' + e.message + '\n' + stack;
@@ -632,6 +647,41 @@ export class Guest {
 		});
 	}
 
+	/**
+	 * build_with_code: the bytes of `table[key]` for each key, as COPIES, read off a global the prelude defined.
+	 * Only a real ArrayBuffer counts; the sum is capped, so guest code cannot make the host hold more.
+	 * @param {string} table @param {string[]} keys @param {number} maxBytes @returns {Uint8Array[]}
+	 */
+	readBuffers(table, keys, maxBytes) {
+		const vm = this.vm;
+		return this.run(() => {
+			const from = vm.getProp(vm.global, table);
+			/** @type {Uint8Array[]} */
+			const out = [];
+			let sum = 0;
+			try {
+				for (const key of keys) {
+					const h = vm.getProp(from, key);
+					try {
+						const life = vm.getArrayBuffer(h);
+						try {
+							sum += life.value.byteLength;
+							if (sum > maxBytes) throw new Error('the output is over ' + Math.round(maxBytes / 1048576) + ' MB');
+							out.push(life.value.slice());
+						} finally {
+							life.dispose();
+						}
+					} finally {
+						h.dispose();
+					}
+				}
+			} finally {
+				from.dispose();
+			}
+			return out;
+		});
+	}
+
 	/** the value handle of an eval / call result; throws the guest's error @param {any} result */
 	valueOf(result) {
 		if (!result.error) return result.value;
@@ -731,7 +781,7 @@ export class Guest {
 		active[active.length] = slot;
 		activeCode[activeCode.length] = code;
 		if (slot && slot.open++ === 0) slot.started = now;
-		if (depth++ === 0) deadline = now + ENTRY_DEADLINE_MS;
+		if (depth++ === 0) deadline = now + entryMs;
 	}
 
 	exit() {

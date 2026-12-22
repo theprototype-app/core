@@ -640,6 +640,8 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 	// avatars: false — it is what the person sees); looking through a camera, its own body is out of the frame too
 	const people = /** @type {any} */ (opts).avatars === true ? false : /** @type {any} */ (opts).avatars === false ? true : !plan.current;
 	const wire = extras.shading === 'wireframe';
+	// shading "studio": neutral light instead of the scene's, for this one render
+	const studio = extras.shading === 'studio' ? (await import('./studioShot.js')).studioLight(renderer, scene, eye) : null;
 	// an Edit Mesh pick stays in a selection shot; the ground's shadow disc is no wire
 	const catcher = wire ? scene.getObjectByName?.('env-shadow-catcher') : null;
 	// fix-autosave-stamp: the helpers (and the camera marker we look through, which IS scene content) are
@@ -679,8 +681,10 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 			scene.overrideMaterial = wireMaterial;
 			scene.background = new THREE.Color(0x15171c);
 		}
+		const unstage = studio?.stage() ?? null;
 		return () => {
 			try {
+				unstage?.();
 				if (wireMaterial) {
 					scene.overrideMaterial = overrideBefore;
 					scene.background = backgroundBefore;
@@ -736,7 +740,7 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 	/** @type {{postEffects: 'applied' | 'unavailable', reason?: string, detail?: string, how?: string | null} | null} */
 	let post = null;
 	try {
-		const wanted = /** @type {any} */ (opts).postEffects === true && !wire ? postState() : null;
+		const wanted = /** @type {any} */ (opts).postEffects === true && !wire && !studio ? postState() : null;
 		if (wanted && !wanted.live) post = { postEffects: 'unavailable', reason: /** @type {string} */ (wanted.reason), detail: wanted.detail ?? undefined, how: wanted.how };
 		if (wanted?.live) {
 			const shot = await renderWithPost(renderer, scene, eye, rw, rh, wanted.entries, hide);
@@ -763,10 +767,11 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 		renderer.setRenderTarget(previous);
 		renderer.autoClear = autoClear;
 		target.dispose();
+		studio?.dispose();
 	}
 	const rgba = linearFrameToSrgb(pixels, rw, rh, {
 		toneMapping: /** @type {any} */ (toneMappingName(renderer)),
-		exposure: Number(renderer.toneMappingExposure) || 1,
+		exposure: studio ? 1 : Number(renderer.toneMappingExposure) || 1,
 		bytes
 	});
 	const big = document.createElement('canvas');
@@ -881,7 +886,7 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 		subject,
 		...(post ?? {}),
 		avatars: !people,
-		...(wire ? { shading: 'wireframe' } : {}),
+		...(wire || studio ? { shading: extras.shading } : {}),
 		...(extras.ortho ? { projection: 'ortho', orthoHeight: Math.round(orthoHeight * 1000) / 1000 } : {}),
 		...(extras.only ? { only: extras.only } : {}),
 		...(dims ? { dims } : {}),

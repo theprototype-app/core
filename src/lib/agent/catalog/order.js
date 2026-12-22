@@ -19,6 +19,7 @@ export default [
 	'boolean_objects',
 	'convert_to_mesh',
 	'create_mesh',
+	'build_with_code',
 	'create_part',
 	'duplicate',
 	'update_mesh',

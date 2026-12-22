@@ -96,9 +96,10 @@ async function bytesOf(args) {
 
 /**
  * The tool. Never throws. `{created: [{uuid, name}], uuid, format, parts: [{name, uuid, type, path}], file}` or `{error}`.
- * @param {any} args `{data?, chunk?, url?, name?, position?, rotation? (radians), scale? (a number or [x, y, z]), parentUuid?, folder?, castShadow?, receiveShadow?, source?, licence?, prompt?}`
+ * `made`: a model this page made itself (build_with_code): its bytes and the tool's name for the record.
+ * @param {any} args `{data?, chunk?, url?, name?, position?, rotation? (radians), scale? (a number or [x, y, z]), parentUuid?, folder?, castShadow?, receiveShadow?, source?, licence?, prompt?}` @param {{bytes: Uint8Array, tool: string} | null} [made]
  */
-export async function importShapeTool(args = {}) {
+export async function importShapeTool(args = {}, made = null) {
 	if (typeof args.scale === 'number') args = { ...args, scale: [args.scale, args.scale, args.scale] };
 	/** @type {any} */
 	const roles = get(rolesInfo);
@@ -109,7 +110,7 @@ export async function importShapeTool(args = {}) {
 	if (target && 'error' in target) return { error: target.error };
 	const pose = shapePose(args, !!target);
 	if ('error' in pose) return { error: pose.error };
-	const got = await bytesOf(args);
+	const got = made ? { bytes: made.bytes, source: 'program' } : await bytesOf(args);
 	if ('partial' in got) return got.partial;
 	if ('error' in got) return got;
 	const kind = sniffModel(got.bytes);
@@ -133,7 +134,7 @@ export async function importShapeTool(args = {}) {
 
 	const who = importer();
 	const provenance = {
-		tool: 'import_asset',
+		tool: made?.tool ?? 'import_asset',
 		model: String(args.model ?? (who.name || 'agent')).slice(0, 120),
 		version: String(APP_VERSION),
 		licence: String(args.licence ?? '').slice(0, 120),
@@ -154,7 +155,7 @@ export async function importShapeTool(args = {}) {
 	let file = null;
 	try {
 		const { fileIntoLibrary } = await import('./importFile.js');
-		file = await fileIntoLibrary(got.bytes, fileName, args.folder ?? 'Imported models');
+		file = await fileIntoLibrary(got.bytes, fileName, args.folder ?? (made ? 'Built models' : 'Imported models'));
 		const { importFile } = await import('$lib/fileHandler.svelte.js');
 		const { gateMessage } = await import('$lib/importGate');
 		const exact = /** @type {ArrayBuffer} */ (got.bytes.buffer.slice(got.bytes.byteOffset, got.bytes.byteOffset + got.bytes.byteLength));
@@ -164,6 +165,8 @@ export async function importShapeTool(args = {}) {
 			scale: s.toArray(),
 			stamp: { provenance: { ...provenance, sha256: file.item.hash } },
 			admit: 'load',
+			// a program's model is placed exactly as it was checked and measured
+			...(made ? { noOptimize: true } : {}),
 			onVerdict: (/** @type {any} */ v) => {
 				if (v?.gate) warnings.push(gateMessage(v, stem) + ' Consider a lighter model (fewer triangles, smaller textures).');
 			}
@@ -285,3 +288,5 @@ export async function importAssetTool(args = {}, opts) {
 
 /** the shared registry schema */
 export const IMPORT_ASSET_TOOL = aiTool('import_asset');
+/** buildWithCode.js: the text only, so listing it loads none of the builder */
+export const BUILD_WITH_CODE_TOOL = aiTool('build_with_code');

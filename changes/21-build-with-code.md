@@ -1,0 +1,2 @@
+- **Build with a program**: a connected AI app can send a short program that computes a detailed object (bevels, cloth, wood grain, small parts). You are asked before every run; it runs shut off from the page and the network and becomes one model in one undo step.
+- **Studio light for an AI's screenshot**: `shading: "studio"` shows an object in neutral light on a plain backdrop.

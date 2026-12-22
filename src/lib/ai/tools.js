@@ -1383,6 +1383,7 @@ const TOOL_NAMES = [
 	'control_simulation',
 	'create_behaviour',
 	'edit_behaviour',
+	'build_with_code', // the agent's own program, one model (buildWithCode.js)
 	'import_asset', // 2.0 AGEN-17: one import, routed by the file's bytes (offered to agents; importShape.js importAssetTool)
 	'upload_asset', // diorama2 items 16 + 24: a sound or an HDR sky as base64 / chunks → the library hash (the connector's assets upload)
 	...GEOMETRY_TOOL_NAMES, // 85 G1-G6 (geometryTools.js)
@@ -2186,6 +2187,10 @@ async function dispatchCases(name, args, opts, rawName, physics) {
 		case 'import_asset':
 			// 2.0 AGEN-17: a model (data / chunks / https url) or, from a local agent, an image, JSON, a clip or a font
 			return await (await import('./importShape.js')).importAssetTool(args, opts);
+
+		case 'build_with_code':
+			// an agent's own program, run in the guest engine: asked first, checked, placed as one model
+			return await (await import('./buildWithCode.js')).buildWithCodeTool(args, opts);
 
 		case 'upload_asset':
 			// diorama2 items 16 + 24: a sound or an HDR sky as bytes → the library, its hash back

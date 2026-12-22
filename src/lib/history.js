@@ -21,6 +21,9 @@ import { markLatticesDirty } from './lattice/latticeMark.js'; // 111 deform
 //   'material' from materialsHandler)
 
 const LIMIT = 50;
+/** build_with_code's own models (up to 150k triangles and their textures): their create and delete stay undoable. The
+ * stack's HISTORY_BYTES counts them like any other entry, so it holds fewer steps, never more memory. */
+export const BUILT_SNAPSHOT_LIMIT = 64_000_000;
 export const SNAPSHOT_LIMIT = 5_000_000; // ~5 MB of serialized object per entry (also the material type entry's copy)
 
 /** @type {Record<string, (entry: any, state: any) => boolean>} */
@@ -847,7 +850,7 @@ export function captureObjectSnapshot(object, quiet = false) {
 		const wire = reference ? null : vectorWireElement(object);
 		const element = reference ?? (wire && !wire.geometries?.[0]?.data?.attributes?.position ? wire : objectToJSON(object)); // 105: slot groups survive undo
 		const chars = JSON.stringify(element).length;
-		if (chars > SNAPSHOT_LIMIT) {
+		if (chars > (object.userData?.provenance?.tool === 'build_with_code' ? BUILT_SNAPSHOT_LIMIT : SNAPSHOT_LIMIT)) {
 			if (!quiet) showToast('Object is too large for undo history. This step will not be undoable');
 			return null;
 		}

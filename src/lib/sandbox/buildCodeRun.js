@@ -1,0 +1,118 @@
+// build_with_code: ONE program in ONE guest of the app's engine (sandbox/engine.js). `runBuildProgram` is what the
+// worker does (and what a unit test calls in node); `runBuildCode` is the page's side: a fresh worker per program,
+// terminated when it answered or after BUILD_KILL_MS, whatever it does.
+//
+// WHY A WORKER around the engine: a program that computes 150 000 triangles and a few textures needs seconds, and
+// the page's 250 ms per guest call must stand (it is what keeps a runaway script from freezing the page). In a
+// worker nothing freezes, so the engine's own deadline is longer THERE only (setWorkerDeadline refuses on a page).
+// The program is still inside QuickJS: it never sees the worker's globals (fetch, importScripts, indexedDB), and it
+// gets no host function at all (the ops table is empty).
+import { BUILD_LIMITS, BUILD_RUN_MS, BUILD_KILL_MS, CODE_FILE, validateBuild, assembleBuild, buildGlb, codeError } from './buildCodeCore.js';
+
+/**
+ * @param {{code: string, seed?: number, name?: string}} job @param {{runMs?: number}} [opts]
+ * @returns {Promise<any>} `{glb, ...facts}` or `{error, line?, source?, log?}`
+ */
+export async function runBuildProgram(job, opts = {}) {
+	const { loadSandbox, setWorkerDeadline, nestedTooDeep, TOO_DEEP, Guest } = await import('./engine.js');
+	const { GUEST_BUILD } = await import('./guestBuild.js');
+	const code = String(job.code);
+	if (nestedTooDeep(code)) return { error: 'the brackets are nested too deep (' + TOO_DEEP + ')' };
+	const rt = await loadSandbox();
+	setWorkerDeadline(opts.runMs ?? BUILD_RUN_MS);
+	const { triangles, vertices, items, texture, textures, pixels } = BUILD_LIMITS;
+	const setup = 'globalThis.__seed = ' + ((Number(job.seed) || 1) >>> 0) + '; globalThis.__limits = Object.freeze(' + JSON.stringify({ triangles, vertices, items, texture, textures, pixels }) + ');';
+	const guest = new Guest(rt, {}, [setup, GUEST_BUILD]);
+	const t0 = performance.now();
+	/** @type {any} */
+	let log;
+	const readLog = () => {
+		try {
+			const lines = JSON.parse(guest.callRaw('__lines', []) ?? '[]');
+			return Array.isArray(lines) && lines.length ? { log: lines.slice(0, 40).map((l) => String(l).slice(0, 300)) } : {};
+		} catch {
+			return {};
+		}
+	};
+	try {
+		/** @type {any} */
+		let meta;
+		/** @type {Uint8Array[]} */
+		let buffers;
+		try {
+			// on ONE line with the wrapper, so a line number is the program's own
+			guest.evalScript('(function () { "use strict"; ' + code + '\n})();', CODE_FILE);
+			log = readLog();
+			const text = guest.callRaw('__finish', []) ?? '';
+			if (text.length > BUILD_LIMITS.meta) return { error: 'the result is too large (use fewer pieces)', ...log };
+			meta = JSON.parse(text);
+			const keys = Array.isArray(meta?.keys) ? meta.keys.map((/** @type {any} */ _k, /** @type {number} */ i) => 'b' + i) : [];
+			if (keys.length > BUILD_LIMITS.items * 4 + 64) return { error: 'over ' + BUILD_LIMITS.items + ' pieces', ...log };
+			buffers = guest.readBuffers('__buffers', keys, BUILD_LIMITS.bytes);
+		} catch (error) {
+			const e = /** @type {any} */ (error);
+			if (e?.interrupted) e.message = 'the program ran longer than ' + (opts.runMs ?? BUILD_RUN_MS) / 1000 + ' s and was stopped (an endless loop, or textures / surfaces too fine)';
+			else if (/out of memory/i.test(String(e?.message))) e.message = 'the program used too much memory and was stopped';
+			return { ...codeError(e, code), ...(log ?? readLog()) };
+		}
+		const runMs = Math.round(performance.now() - t0);
+		const build = validateBuild(meta, buffers);
+		if ('error' in build) return { ...build, ...log };
+		const made = assembleBuild(build);
+		if ('error' in made) return { ...made, ...log };
+		const glb = await buildGlb(build, made, String(job.name || 'Built object'));
+		if (glb.length > BUILD_LIMITS.glb) return { error: 'the result is ' + Math.round(glb.length / 1048576) + ' MB, at most ' + BUILD_LIMITS.glb / 1048576 + ' MB: use smaller textures', ...log };
+		return {
+			glb,
+			triangles: made.triangles,
+			vertices: made.vertices,
+			meshes: made.meshes.length,
+			textures: build.textures.map((t) => t.w + 'x' + t.h),
+			bounds: made.bounds,
+			loose: made.loose,
+			runMs,
+			totalMs: Math.round(performance.now() - t0),
+			...log
+		};
+	} finally {
+		guest.dispose();
+	}
+}
+
+/** test seam (the noiseRun.js shape) */
+export let makeWorker = () => new Worker(new URL('./buildCode.worker.js', import.meta.url), { type: 'module' });
+/** @param {() => Worker} fn */
+export function setBuildWorkerFactory(fn) {
+	makeWorker = fn;
+}
+
+let running = false;
+/** The page's side. One program at a time. @param {{code: string, seed?: number, name?: string}} job @param {{killMs?: number}} [opts] @returns {Promise<any>} */
+export function runBuildCode(job, opts = {}) {
+	if (running) return Promise.resolve({ error: 'another program is still running: try again in a few seconds', busy: true });
+	running = true;
+	return new Promise((resolve) => {
+		/** @type {Worker} */
+		let worker;
+		/** @type {ReturnType<typeof setTimeout>} */
+		let timer;
+		const done = (/** @type {any} */ answer) => {
+			clearTimeout(timer);
+			worker?.terminate();
+			running = false;
+			resolve(answer);
+		};
+		timer = setTimeout(() => done({ error: 'the program took longer than ' + (opts.killMs ?? BUILD_KILL_MS) / 1000 + ' s and was stopped' }), opts.killMs ?? BUILD_KILL_MS);
+		try {
+			worker = makeWorker();
+			worker.onmessage = (event) => done(event.data ?? { error: 'the program returned nothing' });
+			worker.onerror = (event) => {
+				event.preventDefault?.();
+				done({ error: 'the program could not run here: ' + (event?.message || 'its worker failed') });
+			};
+			worker.postMessage({ code: job.code, seed: job.seed, name: job.name });
+		} catch (error) {
+			done({ error: 'the program could not run here: ' + String(/** @type {any} */ (error)?.message ?? error) });
+		}
+	});
+}

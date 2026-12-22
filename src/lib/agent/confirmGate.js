@@ -136,6 +136,10 @@ function settle(ask, status, reason) {
 	for (const wake of ask.waiters.splice(0)) wake();
 }
 
+/** @param {string} tool */
+const whyAsked = (tool) =>
+	tool === 'history' ? 'going back to a checkpoint undoes work other people can see' : tool === 'build_with_code' ? 'this runs a program you wrote' : 'this changes the whole scene\'s look';
+
 /** what a call answers while nothing has run @param {Ask} ask */
 function pendingResult(ask) {
 	if (ask.note) return { needsConfirm: true, status: 'pending', confirmId: ask.id, summary: ask.summary, note: ask.note + ' Call this tool again with the same arguments plus {"confirmId": "' + ask.id + '", "wait": 30} to get the answer.' };
@@ -146,7 +150,7 @@ function pendingResult(ask) {
 			confirmId: ask.id,
 			summary: ask.summary,
 			note:
-				'Nothing has changed yet: this changes the whole scene\'s look, so the person was asked on their own screen' +
+				'Nothing has changed yet: ' + whyAsked(ask.tool) + ', so the person was asked on their own screen' +
 				(lookKindOf(ask.tool) ? ' (Allow / This session / Always / Deny)' : ' (Allow / Deny)') +
 				'. Call this tool again with {"confirmId": "' +
 				ask.id +
@@ -159,7 +163,7 @@ function pendingResult(ask) {
 		summary: ask.summary,
 		note:
 			'Nothing has changed yet: ' +
-			(ask.tool === 'history' ? 'going back to a checkpoint undoes work other people can see' : 'this changes the whole scene\'s look') +
+			whyAsked(ask.tool) +
 			', so the host was asked (Allow / Deny). Call this tool again with {"confirmId": "' +
 			ask.id +
 			'", "wait": 30} to get the answer: it applies the moment they press Allow.'
@@ -171,7 +175,7 @@ function pendingResult(ask) {
  * @param {string} tool @param {string} summary
  */
 export function askLine(tool, summary) {
-	return tool === 'history' ? ' wants to ' + summary : ' wants to change the whole scene: ' + summary;
+	return tool === 'history' || tool === 'build_with_code' ? ' wants to ' + summary : ' wants to change the whole scene: ' + summary;
 }
 
 /** team-demo-fixes: the owner's card, short and plain: "Blender was asked by Builder to clear the whole scene."

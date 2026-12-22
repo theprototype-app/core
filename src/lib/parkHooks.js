@@ -45,6 +45,39 @@ export function outermostPark(park) {
 	};
 }
 
+/** what a park hook took OFF an object for the length of a park (the drawing it swapped for the saved stand-in) */
+const parkedDrawings = new WeakMap();
+/**
+ * A hook that swaps what an object DRAWS for the stand-in a save keeps (solid 3D text: a save rebuilds the letters
+ * from the record) notes the drawing here while it is parked, and drops it (null) when it restores.
+ * @param {any} object @param {{geometry: any, material: any} | null} drawing
+ */
+export function noteParkedDrawing(object, drawing) {
+	if (drawing) parkedDrawings.set(object, drawing);
+	else parkedDrawings.delete(object);
+}
+/**
+ * A FILE export (.glb / .gltf) writes what an object draws: this exporter plugin hands the writer a view of each
+ * parked object with its noted drawing. The shared park is untouched, so a save or a peer send taken meanwhile
+ * still gets the stand-in. Returns the exporter.
+ * @template T @param {T} exporter @returns {T}
+ */
+export function withParkedDrawings(exporter) {
+	/** @type {any} */ (exporter).register((/** @type {any} */ writer) => {
+		const process = writer.processMeshAsync.bind(writer);
+		writer.processMeshAsync = (/** @type {any} */ mesh) => {
+			const drawing = mesh ? parkedDrawings.get(mesh) : null;
+			if (!drawing) return process(mesh);
+			const view = Object.create(mesh);
+			view.geometry = drawing.geometry;
+			view.material = drawing.material;
+			return process(view);
+		};
+		return {};
+	});
+	return exporter;
+}
+
 /** Park every registered runtime; the returned function restores them (idempotent). */
 export const runParkHooks = outermostPark(() => {
 	/** @type {(() => void)[]} */

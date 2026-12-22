@@ -48,9 +48,10 @@ export function breakableGeometry(THREE, preset) {
 	g.dispose();
 	return out;
 }
-/** joints on the front and the back of the wall, where it will come apart @param {any} THREE @param {any} object @param {any} p */
-function mortar(THREE, object, p) {
-	if (typeof document === 'undefined') return;
+/** the picture of the wall, one for all of them @type {any} */
+let painted = null;
+/** @param {any} p */
+function paint(p) {
 	const { rows, cols } = brickGrid(p.size, p.breakable.pieces);
 	const [W, H] = [1024, 768];
 	const c = document.createElement('canvas');
@@ -71,7 +72,15 @@ function mortar(THREE, object, p) {
 		g.fillStyle = rnd() < 0.5 ? 'rgba(30,18,12,0.13)' : 'rgba(255,235,215,0.1)';
 		g.fillRect(rnd() * W, rnd() * H, 1 + rnd() * 4, 1 + rnd() * 3);
 	}
-	const map = new THREE.CanvasTexture(c);
+	return c;
+}
+/** joints on the front and the back of the wall, where it will come apart @param {any} THREE @param {any} object @param {any} p */
+function mortar(THREE, object, p) {
+	if (typeof document === 'undefined') return;
+	const map = painted ? new THREE.Texture() : new THREE.CanvasTexture(paint(p));
+	if (painted) map.source = painted;
+	else painted = map.source;
+	map.needsUpdate = true;
 	map.colorSpace = THREE.SRGBColorSpace;
 	map.anisotropy = 8;
 	object.material.map = map;

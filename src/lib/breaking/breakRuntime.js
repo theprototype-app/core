@@ -104,14 +104,14 @@ function scan(root) {
 		const key = JSON.stringify(cfg);
 		const cut = cutKey(object, cfg);
 		if (had && had.object === object && had.key === key && had.cutKey === cut) continue;
-		const hits = had?.hits;
+		const hits = had?.later ?? had?.hits;
 		if (had) drop(had);
 		const why = whyNot(object);
 		note(object.uuid, why || null);
 		/** @type {any} */
 		const it = {
 			object, cfg, key, cutKey: cut, uuid: object.uuid, why, hits: [], gone: new Set(), blows: [], mesh: null, cut: null, web: null, surface: null, asking: null, open: false, at: null,
-			pose: { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() }, loose: 0, resets: had?.resets, held: !!had?.hits.length, since: performance.now(), gonePieces: (/** @type {number[]} */ ids) => vanish(it, ids)
+			pose: { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() }, loose: 0, held: !!hits?.length, since: performance.now(), gonePieces: (/** @type {number[]} */ ids) => vanish(it, ids)
 		};
 		items.set(object.uuid, it);
 		// changed while it is in pieces: the new pieces take the same hits
@@ -139,9 +139,7 @@ function ready(it, at) {
 	if (weight() > heavy()) {
 		for (const o of items.values()) if (o !== it && o.mesh && !o.hits.length && !o.surface) unglass(o);
 		if (weight() > heavy() * 2) {
-			it.why = 'hard';
-			settleShape(it);
-			return note(it.uuid, 'hard');
+			return tooMuch(it);
 		}
 	}
 	const key = it.cutKey;
@@ -155,6 +153,8 @@ function ready(it, at) {
 				it.why = 'none';
 				return note(it.uuid, 'none');
 			}
+			// (many may have been asked for before the first one came)
+			if (weight() > heavy() * 2) return tooMuch(it);
 			it.mesh = mesh;
 			it.cut = new Map(mesh.pieces.map((/** @type {any} */ p) => [p.id, p]));
 			weigh(it);
@@ -178,6 +178,12 @@ function ready(it, at) {
 			note(it.uuid, 'hard');
 			console.warn('[breakable] could not be cut', err);
 		});
+}
+/** no memory for its pieces in this run: it stays whole until the run ends @param {any} it */
+function tooMuch(it) {
+	it.why = 'heavy';
+	settleShape(it);
+	note(it.uuid, 'hard');
 }
 const heavy = () => (budget().low ? HEAVY / 4 : HEAVY);
 /** what the pieces kept now weigh, drawn ones twice */
@@ -232,6 +238,7 @@ function settleShape(it) {
 function mend(it) {
 	rubble?.forget(it);
 	it.hits = [];
+	it.later = null;
 	it.blows = [];
 	it.gone = new Set();
 	it.open = false;
@@ -398,12 +405,16 @@ export function askBreak(uuid, how, at, radius) {
 
 /** @type {number[]} */
 const resets = [];
+/** a thing keeps its count when its settings are taken away and put back @type {Map<string, number[]>} */
+const resetsOf = new Map();
 /** @param {any} it */
 function mayReset(it) {
 	const t = performance.now();
-	it.resets = (it.resets ?? []).filter((/** @type {number} */ r) => t - r < RESETS_MS);
+	const mine = (resetsOf.get(it.uuid) ?? []).filter((r) => t - r < RESETS_MS);
+	if (resetsOf.size > MAX_THINGS * 4) resetsOf.clear();
+	resetsOf.set(it.uuid, mine);
 	while (resets.length && t - resets[0] > RESETS_MS) resets.shift();
-	return it.resets.length < RESETS && resets.length < ALL_RESETS && !!it.resets.push(t) && !!resets.push(t);
+	return mine.length < RESETS && resets.length < ALL_RESETS && !!mine.push(t) && !!resets.push(t);
 }
 
 /** a received `breakhit` (every field is checked here again) @param {any} data */
@@ -436,7 +447,7 @@ function adopt(it, list) {
 		it.later = null;
 		return false;
 	}
-	if (!kept || it.held) {
+	if (!kept || it.held || list.length - it.hits.length > SHAKEN) {
 		// from the start again, but not over and over: the newest list waits for its turn
 		if (!mayReset(it)) {
 			it.later = list;
@@ -571,6 +582,11 @@ export function tickBreaks(root, camera, ms) {
 function whole() {
 	early.clear();
 	for (const it of items.values()) if (it.hits.length || it.open || it.surface || it.blows.length) mend(it);
+	for (const it of items.values()) if (it.why === 'heavy') {
+		it.why = '';
+		note(it.uuid, null);
+	}
+	resetsOf.clear();
 	rubble?.free();
 	rubble = null;
 	settleCrashes(-1, 0);

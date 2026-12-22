@@ -120,3 +120,16 @@ describe('what a file may bring', () => {
 		world.free();
 	});
 });
+describe('boards', () => {
+	it('one board of many skins too fine to tell apart is still one board', () => {
+		/** @type {number[]} */
+		const corners = [];
+		const small = soup(new BoxGeometry(0.004, 0.004, 0.004)).corners;
+		for (let k = 0; k < 40; k++) for (let i = 0; i < small.length; i += 8) corners.push(small[i] + k * 0.00401, small[i + 1], small[i + 2], ...small.slice(i + 3, i + 8));
+		const far = soup(new BoxGeometry(400, 1, 1)).corners;
+		for (let i = 0; i < far.length; i += 8) corners.push(far[i], far[i + 1] + 5, far[i + 2], ...far.slice(i + 3, i + 8));
+		const pieces = fracture({ corners, mats: Array(corners.length / 24).fill(0) }, { pattern: 'wood', pieces: 120, seed: 1 });
+		expect(pieces.length).toBeLessThanOrEqual(120);
+		expect(new Set(pieces.map((p) => p.id)).size).toBe(pieces.length);
+	});
+});

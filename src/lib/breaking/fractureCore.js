@@ -627,9 +627,10 @@ function signedVolume(c) {
 /**
  * The pieces. A cell with nothing of the mesh in it gives none, so ids can have gaps.
  * @param {Soup} soup @param {{pattern: string, pieces: number, seed: number, grain?: string, at?: number[] | null}} how
+ * @param {boolean} [one] it is one skin: do not look for more
  * @returns {Piece[]}
  */
-export function fracture(soup, how) {
+export function fracture(soup, how, one = false) {
 	const size = boundsOf(soup.corners).size;
 	const snap = snapper(size * 1e-6);
 	const corners = Float64Array.from(soup.corners);
@@ -637,7 +638,7 @@ export function fracture(soup, how) {
 	const whole = { corners, mats: soup.mats };
 	const { seeds, weight = [1, 1, 1], boxes } = cellsFor(whole, how);
 	const n = (seeds ?? boxes ?? []).length;
-	const shells = shellsOf(whole, size);
+	const shells = one ? [whole] : shellsOf(whole, size);
 	if (how.pattern === 'wood' && shells.length > 1) return boards(shells, how, size);
 	/** one shell cut to one cell @param {Soup} shell @param {number} id */
 	const cell = (shell, id) => {
@@ -729,18 +730,23 @@ export function fracture(soup, how) {
 
 /** Something nailed together: every board splits on its own, along its own length @param {Soup[]} shells @param {{pattern: string, pieces: number, seed: number, grain?: string}} how @param {number} size @returns {Piece[]} */
 function boards(shells, how, size) {
-	const long = shells.map((s) => boundsOf(s.corners).size);
+	// (a plain root: every browser gives the same digits)
+	const long = shells.map((s) => {
+		const { min, max } = boundsOf(s.corners);
+		return Math.sqrt((max[0] - min[0]) ** 2 + (max[1] - min[1]) ** 2 + (max[2] - min[2]) ** 2);
+	});
 	const all = long.reduce((a, b) => a + b, 0);
 	const spare = Math.max(0, Math.min(MAX_PIECES, how.pieces) - shells.length);
 	let next = 0;
 	let total = 0;
 	const pieces = shells.flatMap((shell, i) => {
-		const count = 1 + Math.floor((spare * long[i]) / all);
+		const count = 1 + Math.floor((spare * long[i]) / all + 1e-6);
 		const from = next;
 		next += count;
+		if (next > MAX_PIECES) throw new Error('too many pieces');
 		/** @type {Piece[]} */
 		let got;
-		if (count > 1) got = fracture(shell, { ...how, pieces: count, seed: how.seed + i * 17 });
+		if (count > 1) got = fracture(shell, { ...how, pieces: count, seed: how.seed + i * 17 }, true);
 		else {
 			const mass = massOf(shell.corners);
 			got = [{ id: 0, corners: Float64Array.from(shell.corners), mats: Int32Array.from(shell.mats), center: mass.center, volume: mass.volume, touches: [], open: false }];

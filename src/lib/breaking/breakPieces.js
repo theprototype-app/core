@@ -142,7 +142,7 @@ function pump() {
 	busy = { id, ok, no, timer: setTimeout(() => stop('it took too long'), job.low ? LONGEST_LOW : LONGEST) };
 	if (typeof Worker === 'undefined') import('./cutUp.js').then((m) => m.cutUp(job)).then((mesh) => done(mesh), (error) => done(null, error));
 	else if (!worker) {
-		worker = new Worker(new URL('./breakWorker.js', import.meta.url), { type: 'module' });
+		worker = new Worker(new URL('../rig/weightsWorker.js', import.meta.url), { type: 'module' });
 		worker.onmessage = (event) => {
 			const { id, mesh, error } = event.data;
 			if (id === busy?.id) done(mesh, new Error(error));

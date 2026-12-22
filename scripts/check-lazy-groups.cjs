@@ -28,8 +28,7 @@ const { pageRoots, closure } = require('./boot-size.cjs');
  */
 const ALLOWED = {
 	'soft-run': {
-		'src/components/menu/inspector/SoftSection.svelte': 'the rows of a cloth or a rope: the scene has one, so its runtime is there already',
-		'src/components/menu/inspector/BreakSection.svelte': 'the rows of a breakable thing, the same'
+		'src/components/menu/inspector/softSections.js': 'the Inspector rows that make and tune cloth, ropes and breakable things call the runtime'
 	},
 	'vr-game-input': {
 		vrControls: 'the VR controls: Scene starts VR game input when they load (one fetch)',

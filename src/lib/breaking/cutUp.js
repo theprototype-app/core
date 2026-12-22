@@ -1,4 +1,4 @@
-// One thing cut into pieces and laid out as ONE mesh: what the worker does (breakWorker.js) and what the unit tests
+// One thing cut into pieces and laid out as ONE mesh: what the worker does (rig/weightsWorker.js) and what the unit tests
 // run in node. Everything is in the thing's own axes, in metres (its scale is in the numbers).
 
 import { fracture, roughen, chipsOf, hullPoints, boundsOf, massOf } from './fractureCore.js';

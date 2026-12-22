@@ -2,6 +2,7 @@
 // The guest only marks; the host does the work on checked data (sandbox/buildSurfaces.js).
 import { describe, it, expect, vi } from 'vitest';
 import { runBuildProgram } from '../../src/lib/sandbox/buildCodeRun.js';
+import { shapeSurfaces } from '../../src/lib/sandbox/buildSurfaces.js';
 import { validateBuild } from '../../src/lib/sandbox/buildCodeCore.js';
 
 vi.setConfig({ testTimeout: 60_000 }); // whole programs in the guest engine, beside other work
@@ -137,4 +138,24 @@ it('the host checks every mark again', () => {
 		base({ shade: 1 }), base({ shade: { reach: 'x' } }), base({ shade: { strength: 9 } }), base({}, {}, { relief: 3 }), base({}, {}, { relief: { kind: 5 } }), base({}, {}, { relief: { kind: 'grit', scale: '1' } })
 	];
 	for (const [i, b] of bad.entries()) expect(/** @type {any} */ (b).error, 'case ' + i).toBeTypeOf('string');
+});
+
+describe('the work stays bounded', () => {
+	/** many long separate wedges with one kind of wear; how many map entries the host makes for them */
+	const entries = (/** @type {number} */ width, /** @type {number} */ end) => {
+		const pos = [], idx = [];
+		for (let i = 0; i < 200; i++) { const o = pos.length / 3, y = i * 0.01; pos.push(0, y, 0, 1.4, y, 0, 0, y - 0.004, 0.004, 0, y - 0.004, -0.004); idx.push(o + 1, o, o + 2, o, o + 1, o + 3); }
+		const build = /** @type {any} */ ({ items: [{ pos: new Float32Array(pos), idx: new Uint32Array(idx), uv: null, col: null, mat: 0, crease: 35, wrap: null, name: 'w', wear: [0], drape: null }], materials: [{ color: [1, 1, 1], tile: 1, texture: -1, relief: null, normals: -1, doubleSide: false }], textures: [], shade: null, wears: [{ rule: 'edges', color: [1, 0, 0], width, angle: 20, uneven: 0, patch: 0, strength: 1 }] });
+		const set = vi.spyOn(Map.prototype, 'set');
+		try { return { notes: /** @type {any} */ (shapeSurfaces(build, end)).notes.join(), sets: set.mock.calls.length }; } finally { set.mockRestore(); }
+	};
+	it('a very thin wear makes no huge grid', () => {
+		expect(entries(0.05, performance.now() + 60_000).notes).not.toMatch(/found no/);
+		expect(entries(0.0001, performance.now() + 60_000).sets).toBeLessThan(60_000);
+	});
+	it('out of time, a wear is left out before its edges are looked for', () => {
+		const late = entries(0.05, performance.now() - 1);
+		expect(late.notes).toMatch(/left out, it took too long/);
+		expect(late.sets).toBeLessThan(20);
+	});
 });

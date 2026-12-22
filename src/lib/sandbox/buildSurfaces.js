@@ -103,6 +103,7 @@ function wears(build, end, notes) {
 		const what = 'wear "' + wear.rule + '" on ' + label(mine[0]) + ': ';
 		const whole = joined(mine), across = diagonal(whole.position);
 		const width = wear.width || across * 0.03, patch = wear.patch || across / 10;
+		if (performance.now() > end) { notes.push(what + 'left out, it took too long: fewer triangles, or less cloth'); continue; }
 		/** @type {any} */
 		let grid;
 		if (wear.rule === 'contact') {
@@ -116,7 +117,8 @@ function wears(build, end, notes) {
 			const found = sharpEdges(soup, wear.angle), segs = wear.rule === 'edges' ? found.convex : found.concave;
 			if (!segs.length) { notes.push(what + 'found no ' + (wear.rule === 'edges' ? 'outer edge' : 'inner corner') + ' sharper than ' + wear.angle + ' degrees (angle sets it)'); continue; }
 			if (segs.length / 6 > RULE_MAX_EDGES) { notes.push(what + 'left out, over ' + RULE_MAX_EDGES + ' edges: a larger angle finds fewer'); continue; }
-			grid = segmentGrid(segs, width);
+			// the cells never go under a 64th of the part: a hair-thin wear on long edges would fill millions of them
+			grid = segmentGrid(segs, Math.max(width, across / 64));
 		}
 		const rule = { rule: wear.rule, angle: wear.angle, hardness: 0.3, uneven: wear.uneven };
 		const amount = mine.map((it) => new Float32Array(it.pos.length / 3));

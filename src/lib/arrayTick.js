@@ -14,6 +14,8 @@ let carriers = [];
 let tick = null;
 let loading = false;
 let ever = false;
+/** fx-relief: the look below also finds the first material with deep relief @type {any} */
+let relief = null;
 
 objectsGroup.subscribe(() => {
 	wanted = true;
@@ -29,6 +31,7 @@ export function tickArraysLazy(root, now) {
 		const found = [];
 		root.traverse((/** @type {any} */ o) => {
 			if (o !== root && o.userData?.array) found.push(o);
+			if (!relief && [o.material].flat().some((m) => m?.userData?.relief)) relief = import('./relief/reliefRuntime.js').catch(() => (relief = null));
 		});
 		carriers = found;
 	}

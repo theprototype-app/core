@@ -106,7 +106,7 @@ export function checkMaterialParam(material, key, value, opts = {}) {
 }
 
 // ---- 72 LK1: the Inspector's texture map slots -------------------------------------------------
-// The base colour map keeps its own older `map` message; these five travel as `mapSlot`.
+// The base colour map keeps its own older `map` message; these six travel as `mapSlot`.
 
 /** the slots, in the order the Inspector lists them. `srgb` = colour data; the rest are read as numbers */
 export const MAP_SLOTS = Object.freeze([
@@ -114,7 +114,8 @@ export const MAP_SLOTS = Object.freeze([
 	{ key: 'roughnessMap', label: 'Roughness', srgb: false, hint: 'Where the surface is rough or shiny (reads the green channel)' },
 	{ key: 'metalnessMap', label: 'Metalness', srgb: false, hint: 'Where the surface is metal (reads the blue channel)' },
 	{ key: 'emissiveMap', label: 'Emission', srgb: true, hint: 'Where the surface glows' },
-	{ key: 'aoMap', label: 'AO', srgb: false, hint: 'Ambient occlusion: darkens creases (reads the red channel)' }
+	{ key: 'aoMap', label: 'AO', srgb: false, hint: 'Ambient occlusion: darkens creases (reads the red channel)' },
+	{ key: 'bumpMap', label: 'Height', srgb: false, hint: 'White is high, black is deep: bumps, or real depth with Deep relief on' }
 ]);
 const MAP_SLOT_KEYS = new Set(MAP_SLOTS.map((slot) => slot.key));
 
@@ -163,6 +164,10 @@ export function isIdentityTexTransform(t) {
 	return !t || (t.repeat[0] === 1 && t.repeat[1] === 1 && t.offset[0] === 0 && t.offset[1] === 0 && t.rotation === 0);
 }
 
+/** fx-relief: a height map read as real depth. `shadow` = the relief shades itself, `cut` = its low spots cut into the
+ * outline. The depth in metres is the material's bumpScale. Null = off. @param {any} raw @returns {{shadow: boolean, cut: boolean} | null} */
+export const normalizeRelief = (raw) => (raw && typeof raw === 'object' && !Array.isArray(raw) ? { shadow: raw.shadow !== false, cut: raw.cut === true } : null);
+
 export const NORMAL_STRENGTH_MAX = 10;
 
 /** the words a texture file name uses for each map, as the common PBR exporters write them */
@@ -173,6 +178,7 @@ const MAP_NAME_WORDS = /** @type {Record<string, string>} */ (
 		metalness: 'metalnessMap', metallic: 'metalnessMap', metal: 'metalnessMap', mtl: 'metalnessMap',
 		emissive: 'emissiveMap', emission: 'emissiveMap', glow: 'emissiveMap', emit: 'emissiveMap',
 		ao: 'aoMap', occlusion: 'aoMap', ambientocclusion: 'aoMap',
+		height: 'bumpMap', displacement: 'bumpMap', disp: 'bumpMap', bump: 'bumpMap',
 		basecolor: 'map', basecolour: 'map', albedo: 'map', diffuse: 'map', diff: 'map', color: 'map', colour: 'map', col: 'map'
 	})
 );

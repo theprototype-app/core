@@ -66,6 +66,7 @@ export function materialSignature(m) {
 		if (k === 'aoMapIntensity' && bakedAo) continue;
 		parts.push(k + '=' + (v && typeof v === 'object' && 'x' in v ? v.x + ',' + v.y : v));
 	}
+	if (m.bumpMap) parts.push('depth=' + m.bumpScale + JSON.stringify(m.userData?.relief ?? 0));
 	for (const k of COLOR_FIELDS) {
 		const c = m[k];
 		if (c && typeof c.getHex === 'function') parts.push(k + '#' + c.getHex());

@@ -116,14 +116,14 @@ void hsStrand() {
 	vec3 root = (M * vec4(aRoot.xyz, 1.0)).xyz, up = normalize(R * aOut);
 	up = normalize(mix(up, -fuFall, 0.6 * grass)); // grass grows to the sky, also on a slope
 	vec3 lay = normalize(R * aLay), across = cross(up, lay);
-	float len = fuForm.x * aRoot.w * mix(0.72, 1.08, aRand.z) * mix(1.0, 0.6 + 0.6 * aRand.w, grass);
+	float len = fuForm.x * aRoot.w * mix(0.72, 1.08, aRand.z) * mix(1.0, 0.55 + 0.65 * aRand.w, grass) * (1.0 + 0.1 * log2(fuWide));
 	// each hair goes a little its own way, each tuft more so
 	float turn = ((aRand.x - 0.5) * 0.9 + (aRand.y - 0.5) * 1.5) * fuForm.z * mix(1.0, 4.0, grass);
 	lay = lay * cos(turn) + across * sin(turn);
-	float lie = clamp(fuForm.y + (aRand.w - 0.5) * 0.5 * fuForm.z + 0.3 * hsWet, 0.0, 1.0);
+	float lie = clamp(fuForm.y * mix(1.0, 0.5 + 1.6 * aRand.z, grass) + (aRand.w - 0.5) * 0.5 * fuForm.z + 0.3 * hsWet, 0.0, 1.0);
 	lie = mix(1.0, lie, mix(smoothstep(0.02, 0.5, aRoot.w), 1.0, grass)); // short coats lie flat
 	vec3 low = normalize(up * mix(1.0, 0.45, lie) + lay * lie * 0.7);
-	vec3 high = normalize(up * mix(1.0, 0.16, lie) + lay * lie + fuFall * (0.12 + 0.3 * hsWet) * (1.0 - 0.5 * grass) + fuSway(root, up, aRand.x));
+	vec3 high = normalize(up * mix(1.0, 0.16, lie) + lay * lie + fuFall * mix(0.12 + 0.3 * hsWet, 0.75 * lie * aRand.x + 0.2 * hsWet, grass) + fuSway(root, up, aRand.x));
 	high = normalize(high + up * max(0.0, 0.08 + 0.1 * aRand.w - dot(high, up)));
 	vec3 tuft = R * aTuft;
 	float pull = mix(fuForm.w * mix(0.35, 1.1, aRand.w), 1.0, hsWet * (1.0 - 0.5 * grass));
@@ -138,7 +138,9 @@ void hsStrand() {
 		vec3 flat3 = normalize(cross(T, vec3(cos(aRand.x * 44.0), 0.1, sin(aRand.x * 44.0))));
 		side = normalize(mix(dot(flat3, side) < 0.0 ? -flat3 : flat3, side, 0.4));
 	}
-	float full = hsForm.x * fuWide, px = full * hsView.x / far;
+	float full = hsForm.x * fuWide;
+	if (grass > 0.5) full = min(full, len * 0.3); // broader far away, but never a lump
+	float px = full * hsView.x / far;
 #ifdef FUR_FIELD
 	float keep = 1.0; // the rings are that already
 #else
@@ -155,7 +157,7 @@ void hsStrand() {
 	hsP = p + side * position.x * width;
 	hsT = T;
 	hsN = normalize(up + T * 0.25 * (1.0 - grass) - normalize(tuft + up * 1e-5) * t * (0.35 + 0.9 * hsWet));
-	hsK = vec4(t, position.x * 2.0, mix(0.25, 1.0, t) * mix(0.8, 1.0, aRand.w), px / sqrt(keep));
+	hsK = vec4(t, position.x * 2.0, mix(mix(0.25, 0.42, grass), 1.0, t) * mix(0.8, 1.0, aRand.w), px / sqrt(keep));
 }
 `;
 
@@ -183,7 +185,7 @@ void hsStrand() {
 	hsP = root + way * len;
 	hsT = normalize(up * mix(0.9, 0.34, lie) + lay * lie * 1.5 * h);
 	hsN = up;
-	hsGone = aLay.w <= 0.0;
+	hsGone = false; // a bare corner lies on the skin: thrown away, it would drag its triangle across the picture
 	hsK = vec4(h, 0.0, h, 1.0);
 	vFuAt = vec4(position, aLay.w);
 	vFuLay = aLay.xyz;
@@ -208,6 +210,7 @@ float fuDot(vec3 at, vec3 c, vec3 lay, out vec3 luck) {
 }
 `;
 const SHELL_DOT = /* glsl */ `
+	if (vFuAt.w < 0.004) discard;
 	fuK = vHsK;
 	{
 		float h = vHsK.x;

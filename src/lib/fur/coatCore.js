@@ -2,8 +2,9 @@
 import { scatterRoots } from '../hair/strandsCore.js';
 
 /** Vertices at one place share a normal, or the coat splits open along every hard edge. A thin sheet's two sides stay apart.
- * @param {Float32Array} position @param {Float32Array} normal @returns {Float32Array} */
-export function weldNormals(position, normal) {
+ * @param {Float32Array} position @param {Float32Array} normal @param {number} [corner] a real corner (a box) keeps its sides above this, or a flat
+ * ground whose corners lean out would comb its whole coat outwards @returns {Float32Array} */
+export function weldNormals(position, normal, corner = 0.75) {
 	const n = position.length / 3;
 	/** @type {Map<string, number>} */
 	const seen = new Map();
@@ -25,8 +26,7 @@ export function weldNormals(position, normal) {
 		const [x, y, z] = [sum[id[i]], sum[id[i] + 1], sum[id[i] + 2]];
 		const own = normal.subarray(i * 3, i * 3 + 3);
 		const l = Math.hypot(x, y, z);
-		// a real corner (a box) keeps its sides: a flat ground whose corners lean out would comb its whole coat outwards
-		if (l > 0.2 && (x * own[0] + y * own[1] + z * own[2]) / l > 0.75) out.set([x / l, y / l, z / l], i * 3);
+		if (l > 0.2 && (x * own[0] + y * own[1] + z * own[2]) / l > corner) out.set([x / l, y / l, z / l], i * 3);
 		else out.set(own, i * 3);
 	}
 	return out;

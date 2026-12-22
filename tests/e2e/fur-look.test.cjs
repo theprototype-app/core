@@ -145,7 +145,7 @@ h.run(async () => {
 	h.check((await coats(A.page)).length === 5, `3. an array's drawn copies grow none (${(await coats(A.page)).length} coats)`);
 
 	// ---- 4
-	const beast = await A.page.evaluate(() => {
+	const beast = await A.page.evaluate(async () => {
 		const s = window.__tp.test.v1;
 		const { THREE } = s;
 		const group = new THREE.Group();
@@ -162,7 +162,8 @@ h.run(async () => {
 		group.position.set(-4, 1, 0);
 		group.userData.fur = { length: 0.1 };
 		s.objectsGroup.update((x) => (x.add(group), x));
-		s.objectActions.duplicateObject(group.uuid); // the way a real copy goes out to the peer
+		const entry = await s.prefabs.savePrefab(group.uuid, 'beast'); // placed, it goes out to the peer
+		s.prefabs.instantiatePrefab(entry, new THREE.Vector3(-4, 1, 6));
 		return body.uuid;
 	});
 	await h.eventually(() => coats(A.page), grown(beast), '4. painted fur grows', 30000);
@@ -182,7 +183,7 @@ h.run(async () => {
 			g.traverse((o) => /^beast-body/.test(o.name ?? '') && found.push(o.geometry?.attributes?._fur?.itemSize ?? 0));
 			return found;
 		});
-	await h.eventually(() => paint(B.page), (p) => p.length > 0 && p.every((x) => x === 4), '4. the paint arrived at the peer', 30000);
+	await h.eventually(() => paint(B.page), (p) => p.length === 1 && p.every((x) => x === 4), '4. the paint arrived at the peer', 30000);
 	const bones = await A.page.evaluate(() => {
 		const s = window.__tp.test.v1;
 		const { THREE } = s;

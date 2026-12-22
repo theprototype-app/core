@@ -23,20 +23,20 @@ export const FUR_PRESETS = Object.freeze([
 	{ value: 'long', label: 'Long and shaggy', fur: { ...FUR_DEFAULTS, length: 0.13, density: 0.6, lie: 0.7, clump: 0.75, messy: 0.5, comb: 'down' } },
 	{ value: 'plush', label: 'Plush toy', fur: { ...FUR_DEFAULTS, length: 0.03, density: 0.9, lie: 0.15, clump: 0.25, messy: 0.55, shine: 0.12, comb: 'out' } },
 	{ value: 'rug', label: 'Rug', fur: { ...FUR_DEFAULTS, length: 0.035, density: 0.7, lie: 0.35, clump: 0.6, messy: 0.7, shine: 0.15, sway: 0.1, comb: 'out' } },
-	{ value: 'lawn', label: 'Lawn', fur: { ...FUR_DEFAULTS, kind: 'grass', length: 0.06, density: 0.8, lie: 0.2, clump: 0.15, messy: 0.5, shine: 0.15, comb: 'up', color: '#3f6b23', tip: '#8fae4a' } },
-	{ value: 'meadow', label: 'Tall grass', fur: { ...FUR_DEFAULTS, kind: 'grass', length: 0.4, density: 0.7, lie: 0.35, clump: 0.4, messy: 0.8, shine: 0.2, sway: 0.9, comb: 'up', color: '#4b6a28', tip: '#b7b066' } }
+	{ value: 'lawn', label: 'Lawn', fur: { ...FUR_DEFAULTS, kind: 'grass', length: 0.07, density: 0.7, lie: 0.3, clump: 0.15, messy: 0.5, shine: 0.15, comb: 'up', color: '#3d5a22', tip: '#8a9c4c' } },
+	{ value: 'meadow', label: 'Tall grass', fur: { ...FUR_DEFAULTS, kind: 'grass', length: 0.4, density: 0.7, lie: 0.35, clump: 0.4, messy: 0.8, shine: 0.2, sway: 0.9, comb: 'up', color: '#46562a', tip: '#a89d5e' } }
 ]);
 
-/** @typedef {{ strands: number, links: number, shells: number, coats: number, parts: number, full: number, layered: number, shadow: boolean }} Level */
-/** WHAT EACH LEVEL DRAWS. strands, links = ribbons on one coat and corners along each | shells = undercoat layers |
+/** @typedef {{ strands: number, blades: number, links: number, shells: number, coats: number, parts: number, full: number, layered: number, shadow: boolean }} Level */
+/** WHAT EACH LEVEL DRAWS. blades = of grass, on one ground | strands, links = ribbons on one coat and corners along each | shells = undercoat layers |
  * coats = how many animals grow one (the rest are painted) | parts = how many meshes in all | full = how many of them get all their strands; more share | layered = triangles the undercoat of all of them may draw; one past it has hairs alone. `off` = the painted coat alone. Measured in the fur study.
  * @type {Readonly<Record<'off' | 'simple' | 'low' | 'mid' | 'high', Level>>} */
 export const FUR_LEVELS = Object.freeze({
-	off: { strands: 0, links: 0, shells: 0, coats: 0, parts: 0, full: 1, layered: 0, shadow: false },
-	simple: { strands: 16000, links: 2, shells: 0, coats: 1, parts: 8, full: 1, layered: 0, shadow: false },
-	low: { strands: 36000, links: 2, shells: 9, coats: 2, parts: 16, full: 1, layered: 1.5e6, shadow: false },
-	mid: { strands: 66000, links: 3, shells: 13, coats: 8, parts: 64, full: 8, layered: 6e6, shadow: true },
-	high: { strands: 150000, links: 4, shells: 18, coats: 8, parts: 64, full: 4, layered: 9e6, shadow: true }
+	off: { strands: 0, blades: 0, links: 0, shells: 0, coats: 0, parts: 0, full: 1, layered: 0, shadow: false },
+	simple: { strands: 16000, blades: 20000, links: 2, shells: 0, coats: 1, parts: 8, full: 1, layered: 0, shadow: false },
+	low: { strands: 36000, blades: 60000, links: 2, shells: 9, coats: 2, parts: 16, full: 1, layered: 1.5e6, shadow: false },
+	mid: { strands: 66000, blades: 180000, links: 3, shells: 13, coats: 8, parts: 64, full: 8, layered: 6e6, shadow: true },
+	high: { strands: 150000, blades: 320000, links: 4, shells: 18, coats: 8, parts: 64, full: 4, layered: 9e6, shadow: true }
 });
 /** WHERE EACH DEVICE STARTS. pc: mid, timed on a fast desktop card with one animal (1.2 to 1.6 ms a frame, 0.8 without fur)
  * and with eight (5.8, 3.4 without). A weaker one is not timed: furGovernor steps it down. */
@@ -113,7 +113,14 @@ export function furPresetOf(raw) {
 
 /** The coat painted on the mesh, as a hair look (hair/hairCore.js): all there is where nothing grows, and the ground under what does.
  * @param {Fur} f */
-export const paintedCoat = (f) => ({ shine: f.kind === 'grass' ? 0 : f.shine * 0.6, spread: 0.6, strands: Math.round(120 + 260 * f.density), variation: f.variation, soft: 0.6, clump: 1, along: 'down', length: 0, color: f.color });
+export const paintedCoat = (f) => ({ shine: f.kind === 'grass' ? 0 : f.shine * 0.6, spread: 0.6, strands: Math.round(120 + 260 * f.density), variation: f.kind === 'grass' ? 0 : f.variation, soft: 0.6, clump: 1, along: 'down', length: 0, color: f.kind === 'grass' ? soil(f) : f.color });
+
+/** the ground under grass, and all there is of it far away: between its blade and its tip, a little in the shade @param {Fur} f */
+function soil({ color, tip }) {
+	if (!color) return null;
+	const part = (/** @type {string} */ c, /** @type {number} */ i) => parseInt(c.slice(i, i + 2), 16);
+	return '#' + [1, 3, 5].map((i) => Math.round((part(color, i) * 0.7 + part(tip ?? color, i) * 0.3) * 0.86).toString(16).padStart(2, '0')).join('');
+}
 
 /** The parts of an animal without a coat: eyes, claws, a nose. One part has a painted coat: only painted parts have one. Else the ones
  * tiny next to the biggest. A part with a record of its own always has it.

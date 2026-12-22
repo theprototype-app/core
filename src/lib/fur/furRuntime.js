@@ -119,6 +119,8 @@ function grow(mesh, holder, fur, l, many, share, span, layers) {
 	if (uneven)
 		for (let i = 0; i < flat.length; i += 3) q3.fromArray(flat, i).divide(even).normalize().toArray(flat, i);
 	const normal = weldNormals(position, flat);
+	// the layers have to stay one closed skin, a box's too; its hairs stand straight on each side
+	const round = grass ? normal : weldNormals(position, flat, 0.3);
 	const painted = g.attributes._fur?.itemSize === 4 ? read(g.attributes._fur, 4) : null;
 	if (uneven && painted) for (let i = 0; i < painted.length; i++) if (i % 4 < 3) painted[i] *= even.getComponent(i % 4);
 	const box = new THREE.Box3().setFromArray(position);
@@ -138,19 +140,21 @@ function grow(mesh, holder, fur, l, many, share, span, layers) {
 	}
 	const first = pose();
 	if (!(first > 1e-9) || !Number.isFinite(first)) return null;
+	/** how broad a blade of grass is, in the coat's own space: the taller, the finer for its height @param {import('./furCore.js').Fur} f @param {number} scale */
+	const blade = (f, scale) => (0.0042 * (Math.max(f.length, 1e-3) / 0.07) ** 0.45) / scale;
 	/** a hair's length in the coat's own space @param {import('./furCore.js').Fur} f @param {number} scale */
 	const long = (f, scale) => (grass ? f.length : f.length * span * holder.matrixWorld.getMaxScaleOnAxis()) / scale;
-	const most = Math.max(120, Math.round((l.strands * share * (grass ? 1 : 0.25 + 0.75 * fur.density)) / thinner(l, many)));
+	const most = Math.max(120, Math.round(((grass ? l.blades : l.strands * (0.25 + 0.75 * fur.density)) * share) / thinner(l, many)));
 	let want = most;
 	const shells = grass || !layers ? 0 : l.shells;
 	/** @type {ReturnType<typeof ground> | null} */
 	let field = null;
 	const up = grass ? new THREE.Vector3(0, 1, 0).applyMatrix3(new THREE.Matrix3().setFromMatrix4(whole).transpose()).normalize() : null;
 	if (up) {
-		const gap = (long(fur, first) * 0.42) / (0.4 + fur.density);
+		const gap = blade(fur, first) * 2.1 / (0.35 + fur.density);
 		const top = facing({ position, index: g.index?.array ?? null }, up.toArray());
 		const area = areaOf(position, top);
-		if (area > most * 1.5 * gap * gap) field = ground(position, top, painted, up, gap, most);
+		if (area > Math.min(most, 40000) * gap * gap) field = ground(position, top, painted, up, gap, most);
 		if (field) field.area = area;
 		else want = Math.min(most, Math.max(50, Math.round(area / (gap * gap))));
 	}
@@ -268,12 +272,12 @@ function grow(mesh, holder, fur, l, many, share, span, layers) {
 		const geometry = new THREE.InstancedBufferGeometry();
 		geometry.setIndex(g.index);
 		geometry.setAttribute('position', uneven ? new THREE.BufferAttribute(position, 3) : g.attributes.position);
-		geometry.setAttribute('aOut', new THREE.BufferAttribute(normal, 3));
+		geometry.setAttribute('aOut', new THREE.BufferAttribute(round, 3));
 		const lay = new Float32Array(count * 4);
 		for (let i = 0; i < count; i++) {
 			const told = painted && Math.hypot(painted[i * 4], painted[i * 4 + 1], painted[i * 4 + 2]) > 0.01;
 			lay.set(told ? painted.subarray(i * 4, i * 4 + 3) : way, i * 4);
-			const [x, y, z] = [normal[i * 3], normal[i * 3 + 1], normal[i * 3 + 2]];
+			const [x, y, z] = [round[i * 3], round[i * 3 + 1], round[i * 3 + 2]];
 			const d = lay[i * 4] * x + lay[i * 4 + 1] * y + lay[i * 4 + 2] * z;
 			lay.set([lay[i * 4] - x * d, lay[i * 4 + 1] - y * d, lay[i * 4 + 2] - z * d, painted ? Math.min(1, Math.max(0, painted[i * 4 + 3])) : 1], i * 4);
 		}
@@ -400,8 +404,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers) {
 		// wide enough that the coat closes: so many times over every place it covers
 		const hair = Math.max(long(f, scale), 1e-5 * size);
 		const reach = hair * scale;
-		const over = grass ? 3 : shells ? 2.6 : 4;
-		const width = (over * (field ? field.gap ** 2 : roots.area / Math.max(1, want)) * scale * scale) / reach;
+		const width = grass ? blade(f, scale) * scale : ((shells ? 2.6 : 4) * roots.area * scale * scale) / (Math.max(1, want) * reach);
 		u.hsForm.value.set(Math.min(width, reach * (grass ? 0.12 : 0.09)), 0, 0, 0);
 		u.fuCell.value = (0.4 + f.density) / (Math.max(hair, (hair * 0.025) / Math.max(f.length, 1e-3)) * 0.034);
 	}
@@ -428,7 +431,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers) {
 	};
 }
 
-const RINGS = 5;
+const RINGS = 6;
 /** The map of a big ground and the numbers that put blades on it (furShader.js FIELD).
  * @param {Float32Array} position @param {number[]} top the triangles that face up @param {Float32Array | null} painted @param {any} up @param {number} gap
  * between blades @param {number} most blades */

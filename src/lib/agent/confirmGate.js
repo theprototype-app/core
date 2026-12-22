@@ -229,7 +229,7 @@ function waitFor(ask, seconds) {
 			clearTimeout(timer);
 			resolve(undefined);
 		});
-	}));
+	}), ask.owner);
 }
 
 /** a prompt in THIS tab @param {string} text @param {(allow: boolean) => void} answer @param {string} [no] the refusing button

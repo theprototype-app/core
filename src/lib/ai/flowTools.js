@@ -1722,7 +1722,7 @@ export async function saveToMyNodesTool(want, opts) {
 		const p = mineCards.get(String(want.confirmId));
 		if (!p || p.owner !== owner || /** @type {any} */ (p).kind === 'remove') return { error: 'no save to My nodes "' + String(want.confirmId).slice(0, 40) + '" is open for you: nothing was saved' };
 		const wait = Math.max(0, Math.min(60, Number(want.wait) || 0));
-		if (p.status === 'pending' && wait > 0) await whileAsking(() => new Promise((resolve) => { const t = setTimeout(resolve, wait * 1000); p.waiters.push(() => { clearTimeout(t); resolve(undefined); }); }));
+		if (p.status === 'pending' && wait > 0) await whileAsking(() => new Promise((resolve) => { const t = setTimeout(resolve, wait * 1000); p.waiters.push(() => { clearTimeout(t); resolve(undefined); }); }), owner);
 		return mineAnswer(p);
 	}
 	const id = typeof want.id === 'string' ? want.id.trim() : '';
@@ -1791,7 +1791,7 @@ export async function removeFromMyNodesTool(want, opts) {
 		const p = mineCards.get(String(want.confirmId));
 		if (!p || p.owner !== owner || /** @type {any} */ (p).kind !== 'remove') return { error: 'no removal from My nodes "' + String(want.confirmId).slice(0, 40) + '" is open for you: nothing was removed' };
 		const wait = Math.max(0, Math.min(60, Number(want.wait) || 0));
-		if (p.status === 'pending' && wait > 0) await whileAsking(() => new Promise((resolve) => { const t = setTimeout(resolve, wait * 1000); p.waiters.push(() => { clearTimeout(t); resolve(undefined); }); }));
+		if (p.status === 'pending' && wait > 0) await whileAsking(() => new Promise((resolve) => { const t = setTimeout(resolve, wait * 1000); p.waiters.push(() => { clearTimeout(t); resolve(undefined); }); }), owner);
 		return removeAnswer(p);
 	}
 	const id = typeof want.id === 'string' ? want.id.trim() : '';

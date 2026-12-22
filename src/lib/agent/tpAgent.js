@@ -500,11 +500,11 @@ export function createTpAgent(extra = {}) {
 		const opts = { person: true, by: byOf(call), ...(ownerOfCall(call) ? { owner: ownerOfCall(call) } : {}) };
 		// 108 A1: inside a hand-over the run's own batch holds this edit (a second batch would flush it)
 		if (extra.holdsBatch?.()) return executeAiTool(name, args, opts);
-		beginHistoryBatch();
+		const opened = beginHistoryBatch();
 		try {
 			return await executeAiTool(name, args, opts);
 		} finally {
-			endHistoryBatch(String(labelOf(call) ?? 'Agent') + ': ' + name, ownerOfCall(call));
+			endHistoryBatch(String(labelOf(call) ?? 'Agent') + ': ' + name, ownerOfCall(call), opened);
 		}
 	};
 	/** the tools only an agent page has @returns {Record<string, any>} */

@@ -295,19 +295,20 @@ export function closeHistoryLane(id, label = 'AI edit', actor) {
 }
 // card-undo-wait: WAITS. A tool call that waits for the person's answer holds no batch and no lane meanwhile: what the
 // person does while the question is open is their own step, on the stack at once and marked `person` (the action log
-// never takes it for the call's). A batch that already holds steps of the call stays: they are older than those edits.
-/** what stepped aside, one a wait @type {Set<{entries: any[]}>} */
+// never takes it for the call's). What already holds steps of the call stays: they are older than those edits, and undo
+// runs newest first. An app's wait never moves the Assistant's lane, and a wait with nothing to move only marks.
+/** the waits now, each with what stepped aside for it @type {Set<{entries: any[] | null}>} */
 const asides = new Set();
 /** the call ended while it still waited (it ran out of time): nothing opens again after it @param {any[]} entries */
 function unaside(entries) {
 	for (const a of asides) if (a.entries === entries) asides.delete(a);
 }
-registerAskWait(async (wait) => {
-	const lane = laneIn;
-	if (!batch || (!lane && batch.length)) return wait();
-	const aside = { entries: batch };
+registerAskWait(async (wait, owner) => {
+	const entries = batch && !batch.length && (!laneIn || owner === 'self') ? batch : null;
+	const lane = entries && laneIn;
+	const aside = { entries };
 	if (lane) leaveHistoryLane(lane);
-	else batch = null;
+	else if (entries) batch = null;
 	asides.add(aside);
 	try {
 		return await wait();
@@ -316,7 +317,7 @@ registerAskWait(async (wait) => {
 			if (!batch) flushPendingSeals(); // a drag not yet sealed is the person's too
 			asides.delete(aside);
 			if (lane) enterHistoryLane(lane);
-			else if (!batch) batch = aside.entries;
+			else if (!batch) batch = entries;
 		}
 	}
 });

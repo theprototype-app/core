@@ -100,7 +100,7 @@ export async function prepareAction(a, setting, ctx) {
 		const p = cards.get(confirmId);
 		if (!p || p.owner !== owner || p.name !== setting.name) return ctx.fail('no prepared change "' + confirmId.slice(0, 40) + '" is open for ' + setting.label + ': nothing changed.');
 		const wait = Math.max(0, Math.min(60, Number(a.wait) || 0));
-		if (p.status === 'pending' && wait > 0) await whileAsking(() => new Promise((resolve) => { const t = setTimeout(resolve, wait * 1000); p.waiters.push(() => { clearTimeout(t); resolve(undefined); }); }));
+		if (p.status === 'pending' && wait > 0) await whileAsking(() => new Promise((resolve) => { const t = setTimeout(resolve, wait * 1000); p.waiters.push(() => { clearTimeout(t); resolve(undefined); }); }), owner);
 		if (p.status === 'pending' && Date.now() - p.at > PREPARE_TTL_MS) close(p, 'expired');
 		return answer(p);
 	}

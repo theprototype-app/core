@@ -125,7 +125,7 @@ function waitFor(ask, seconds) {
 			clearTimeout(timer);
 			resolve(undefined);
 		});
-	}));
+	}), ask.owner);
 }
 
 /** @param {Ask} ask */

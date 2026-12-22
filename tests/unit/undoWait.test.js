@@ -112,10 +112,10 @@ describe.each(TOOLS)('%s waits with its confirmId (%s gate)', (tool, gate) => {
 
 describe('the wait itself', () => {
 	/** a tool that waits until `go` is called */
-	const waiting = () => {
+	const waiting = (owner) => {
 		let go;
 		const until = new Promise((r) => (go = r));
-		return { go, wait: () => whileAsking(() => until) };
+		return { go, wait: () => whileAsking(() => until, owner) };
 	};
 	it('a batch that already holds steps of the call is left whole', async () => {
 		const w = waiting();
@@ -166,23 +166,62 @@ describe('the wait itself', () => {
 	});
 	it('the Assistant\'s lane steps aside too, and comes back for the rest of the prompt', async () => {
 		const A = history.ASSISTANT_WRITER;
-		const w = waiting();
+		const w = waiting('self');
 		history.openHistoryLane(A);
 		history.enterHistoryLane(A);
-		rec('p1');
 		const waited = w.wait();
 		rec('hand');
 		expect(names(stack())).toBe('hand');
 		w.go();
 		await waited;
+		rec('p1');
+		history.leaveHistoryLane(A);
+		history.closeHistoryLane(A, 'AI: x');
+		expect(names(stack())).toBe('hand,[p1]');
+	});
+	it('a prompt that already made steps is left whole: they are older than the edit, and undo runs newest first', async () => {
+		const A = history.ASSISTANT_WRITER;
+		const w = waiting('self');
+		history.openHistoryLane(A);
+		history.enterHistoryLane(A);
+		rec('p1');
+		const waited = w.wait();
+		rec('hand');
+		w.go();
+		await waited;
 		rec('p2');
 		history.leaveHistoryLane(A);
 		history.closeHistoryLane(A, 'AI: x');
-		expect(names(stack())).toBe('hand,[p1,p2]');
+		expect(names(stack())).toBe('[p1,hand,p2]');
+	});
+	it('an app that waits never moves the Assistant out of its lane', async () => {
+		const A = history.ASSISTANT_WRITER;
+		const w = waiting(OWNER);
+		history.openHistoryLane(A);
+		history.enterHistoryLane(A);
+		const waited = w.wait();
+		rec('p1');
+		w.go();
+		await waited;
+		rec('p2');
+		history.leaveHistoryLane(A);
+		history.closeHistoryLane(A, 'AI: x');
+		expect(names(stack())).toBe('[p1,p2]');
+		expect(stack()[0].person).toBeUndefined();
+	});
+	it('a wait with no batch of its own (a My nodes card) still marks the edits as the person\'s', async () => {
+		const w = waiting(OWNER);
+		const waited = w.wait();
+		rec('hand');
+		w.go();
+		await waited;
+		rec('later');
+		expect(stack().map((e) => !!e.person)).toEqual([true, false]);
+		expect(history.historyBatchOpen()).toBe(false);
 	});
 	it('a lane left or closed during the wait is not entered again', async () => {
 		const A = history.ASSISTANT_WRITER;
-		const w = waiting();
+		const w = waiting('self');
 		history.openHistoryLane(A);
 		history.enterHistoryLane(A);
 		const waited = w.wait();
@@ -201,9 +240,9 @@ describe('the wait itself', () => {
 });
 
 it('every module that lets a call wait for an answer waits through whileAsking', () => {
-	const files = ['src/lib/ai', 'src/lib/agent'].flatMap((d) => readdirSync(d).filter((f) => f.endsWith('.js')).map((f) => d + '/' + f));
+	const files = ['src/lib/ai', 'src/lib/agent', 'src/lib/community'].flatMap((d) => readdirSync(d).filter((f) => f.endsWith('.js')).map((f) => d + '/' + f));
 	const waits = files.filter((f) => /waiters\.push\(/.test(readFileSync(f, 'utf8')));
-	expect(waits.length).toBeGreaterThanOrEqual(4);
+	expect(waits.length).toBeGreaterThanOrEqual(5);
 	for (const f of waits) {
 		const text = readFileSync(f, 'utf8');
 		expect((text.match(/whileAsking\(/g) ?? []).length, f).toBeGreaterThanOrEqual((text.match(/waiters\.push\(/g) ?? []).length);

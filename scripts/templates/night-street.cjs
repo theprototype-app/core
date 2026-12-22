@@ -3,7 +3,7 @@
 // notice board that stop and start the rain. The houses and props are kit pieces, so the file stays small.
 // Authored by scripts/author-templates.cjs; the def schema is the comment block at the top of that file.
 
-const { A, P, I, TK, PI, H, namer, piece, playPhysics } = require('./_level-kit.cjs');
+const { A, N, P, I, TK, PI, H, namer, piece, playPhysics } = require('./_level-kit.cjs');
 
 /** @param {string} id @param {string} type @param {any} data */
 const node = (id, type, data, x = 40, y = 40) => ({ id, type, position: { x, y }, data, class: 'w-[150px]' });
@@ -32,7 +32,12 @@ function house(name, x0, wall, floors) {
 			o.push(piece(A, wall + kind, n(name + ' wall'), [x, y, FRONT]));
 			if (c === 'd') o.push(piece(A, 'Door', name + ' door', [x, y, FRONT]));
 			if (c === 'o' || c === 'x') o.push(piece(A, 'Window', n(name + ' window'), [x, y, FRONT]));
-			if (c === 'o') o.push(glowPane([x, y + 1.6, FRONT - 0.17], 1.6 + (Math.abs(x * 7 + f * 3) % 5) * 0.35));
+			if (c === 'o') {
+				// no two rooms alike: warm, amber or a cold lamp, bright or low, some with a curtain half drawn
+				const k = Math.abs(x * 7 + f * 3) % 5;
+				o.push(glowPane([x, y + 1.6, FRONT - 0.17], [2.6, 1, 1.9, 0.6, 1.5][k], 0, [0xff9a42, 0xff6a2a, 0xffa858, 0xff7a34, 0xd8c8a0][k]));
+				if (k % 2 === 0) o.push({ type: 'box', name: n('Curtain'), color: 0x5a1f18, size: [0.4, 1.3, 0.03], pos: [x + (k ? 0.36 : -0.36), y + 1.6, FRONT - 0.13], emissive: 0x9a2c14, emissiveIntensity: 0.5, shadow: false });
+			}
 		});
 		if (f) for (let i = 0; i < row.length; i++) o.push(piece(A, 'Beam', n(name + ' beam'), [x0 + i * 2, y - 0.15, FRONT + 0.1]));
 	});
@@ -97,7 +102,7 @@ module.exports = {
 		changedAt: 0
 	},
 	physics: playPhysics([-1, 0.1, 7.5], 0),
-	view: { pos: [-3.6, 1.3, 8.6], target: [1.6, 1.55, -2] },
+	view: { pos: [-2.6, 1.45, 8.4], target: [0.9, 1.05, -2] },
 	objects: [
 		...ground(),
 		...house('Corner house', -8, 'WallStone', ['oxo', 'wow', 'owo']),
@@ -119,8 +124,8 @@ module.exports = {
 		piece(P, 'Lantern', 'Table lantern', [-0.9, 0.87, -2.75], 0.3),
 		piece(TK, 'FlowerBoxLong', 'Flowers', [1.6, FLOOR, -3.55]),
 		piece(TK, 'BarrelCluster', 'Barrels', [3.5, FLOOR, -2.6], 0.5),
-		piece(P, 'CrateStack', 'Crates', [-4.9, 0, -0.2], 0.25),
-		piece(TK, 'BannerPole', 'Banner', [-3.9, FLOOR, -2.2]),
+		piece(P, 'CrateStack', 'Crates', [-6.4, 0, 0.2], 0.25),
+		piece(TK, 'BannerPole', 'Banner', [-3.7, FLOOR, -2.6]),
 		piece(TK, 'LoadedCart', 'Cart', [2.2, 0, 0.3], 1.75),
 		piece(TK, 'NoticeBoard', 'Notice board', [6.4, 0, -0.5]),
 		piece(TK, 'ParkBench', 'Bench', [9.2, FLOOR, -2.6]),
@@ -130,9 +135,10 @@ module.exports = {
 		{ type: 'light', name: 'Pink glow', color: 0xff3d86, intensity: 13, distance: 11, decay: 2, pos: [0, 3.9, -2.4] },
 		{ type: 'light', name: 'Cyan glow', color: 0x2fd8ff, intensity: 12, distance: 10, decay: 2, pos: [8.1, 4.2, -2.5] },
 
-		piece(P, 'Cauldron', 'Fire bowl', [-1.9, 0, 2.6], 0.6),
-		{ type: 'cylinder', name: 'Embers', color: 0x2a0f05, r: 0.3, h: 0.05, pos: [-1.9, 0.52, 2.6], emissive: 0xff5a1a, emissiveIntensity: 2.2, shadow: false, particles: { preset: 'fire' } },
-		{ type: 'light', name: 'Fire light', color: 0xff8a3a, intensity: 9, distance: 7, decay: 2, pos: [-1.9, 1.25, 2.6] },
+		piece(P, 'Cauldron', 'Fire bowl', [-4.6, 0.16, 1.5], 0.6),
+		piece(N, 'FlatRock', 'Fire stone', [-4.6, 0, 1.5], 0.4),
+		{ type: 'cylinder', name: 'Embers', color: 0x2a0f05, r: 0.3, h: 0.05, pos: [-4.6, 0.68, 1.5], emissive: 0xff5a1a, emissiveIntensity: 2.2, shadow: false, particles: { preset: 'fire' } },
+		{ type: 'light', name: 'Fire light', color: 0xff8a3a, intensity: 9, distance: 7, decay: 2, pos: [-4.3, 1.4, 1.9] },
 
 		plate('Stop rain', 0x3a2414, 1.5),
 		plate('Start rain', 0x14263f, 1.05)

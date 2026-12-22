@@ -117,7 +117,7 @@ export function createWetCover({ W, T, renderer }) {
 	const outside = (at) => at.x.lessThan(0).or(at.y.lessThan(0)).or(at.x.greaterThan(1)).or(at.y.greaterThan(1));
 
 	const openTo = Fn((/** @type {any[]} */ [p, n]) => {
-		const at = mapUv(p.xz.add(n.xz.mul(0.45))).toVar();
+		const at = mapUv(p.xz.add(n.xz.mul(0.95))).toVar();
 		const h = p.y.sub(V(2).x).add(0.25).div(max(V(2).y, 1e-3)).toVar();
 		const px = vec2(float(1.25).div(vec2(map.size(0)))).toVar();
 		const tap = (/** @type {number} */ x, /** @type {number} */ y) => step(map.sample(at.add(px.mul(vec2(x, y)))).level(0).r, h);
@@ -183,8 +183,8 @@ export function createWetCover({ W, T, renderer }) {
 			const h = hash(vec3(floor(x), 11, 3)).toVar();
 			const run = fract(p.y.mul(0.5).add(V(0).z.mul(floor(h.mul(4)).mul(0.1).add(0.1))).add(h)).toVar();
 			const at = fract(x).sub(0.5).toVar();
-			const streak = smoothstep(0.1, 0.32, abs(at)).oneMinus().mul(smoothstep(0, 0.03, run)).mul(smoothstep(0.1, 0.55, run).oneMinus()).mul(step(0.45, h));
-			slope.addAssign(side.xz.mul(at.mul(2.2).mul(streak).mul(steep).mul(film).mul(near).mul(min(falls.add(0.25), 1))));
+			const streak = smoothstep(0.1, 0.32, abs(at)).oneMinus().mul(smoothstep(0, 0.03, run)).mul(smoothstep(0.1, 0.55, run).oneMinus()).mul(step(0.3, h));
+			slope.addAssign(side.xz.mul(at.mul(4).mul(streak).mul(steep).mul(film).mul(near).mul(min(falls.add(0.25), 1))));
 			return vec4(film, pool, slope);
 		})().toVar();
 
@@ -200,7 +200,7 @@ export function createWetCover({ W, T, renderer }) {
 		const porous = cloth ? float(0.9) : clamp(materialRoughness.sub(0.2).mul(1.5), 0, 1).mul(float(1).sub(materialMetalness));
 		const dark = film.mul(porous);
 		const base = vec4(materialColor);
-		const tint = pow(max(base.rgb, vec3(1e-4)), vec3(dark.mul(0.45).add(1))).mul(float(1).sub(dark.mul(0.3))).mul(float(1).sub(pool.mul(0.35)));
+		const tint = pow(max(base.rgb, vec3(1e-4)), vec3(dark.mul(0.5).add(1))).mul(float(1).sub(dark.mul(0.42))).mul(float(1).sub(pool.mul(0.35)));
 		m.colorNode = vec4(tint, base.a);
 		m.roughnessNode = mix(mix(materialRoughness, materialRoughness.mul(0.3).add(0.1), film), float(0.06), pool);
 		const top = normalize(negateOnBackSide(normalViewGeometry).add(cameraViewMatrix.mul(vec4(water.z, 0, water.w, 0)).xyz));

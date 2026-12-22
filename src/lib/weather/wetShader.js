@@ -54,8 +54,8 @@ float tpWetNoise(vec3 p) {
 // 1 = open to the sky, 0 = something is above
 float tpWetOpen(vec3 p, vec3 n) {
 	if (tpWet[1].w < 0.5) return 1.0;
-	// rain falls at a slant: a wall is dry under a porch, not all the way down below a window sill
-	vec2 uv = (p.xz + n.xz * 0.45 - tpWet[1].xy) * vec2(1.0, -1.0) * tpWet[1].z + 0.5; // the map's v runs along -z
+	// rain falls at a slant: a wall is dry under a porch, not all the way down below the eaves or a window sill
+	vec2 uv = (p.xz + n.xz * 0.95 - tpWet[1].xy) * vec2(1.0, -1.0) * tpWet[1].z + 0.5; // the map's v runs along -z
 	if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return 1.0;
 	float h = (p.y - tpWet[2].x) / tpWet[2].y + 0.25 / tpWet[2].y;
 	vec2 px = 1.25 / vec2(textureSize(tpWetMap.map, 0));
@@ -151,8 +151,8 @@ const BODY = /* glsl */ `
 			float h = tpWetHash(vec3(col, 11.0, 3.0));
 			float run = fract(wetP.y * 0.5 + tpWet[0].z * (0.1 + 0.1 * floor(h * 4.0)) + h);
 			float at = fract(x) - 0.5;
-			float streak = (1.0 - smoothstep(0.1, 0.32, abs(at))) * smoothstep(0.0, 0.03, run) * (1.0 - smoothstep(0.1, 0.55, run)) * step(0.45, h);
-			wetSlope += side * at * 3.2 * streak * wetSteep * wetFilm * wetNear * min(1.0, tpWet[0].w + 0.25);
+			float streak = (1.0 - smoothstep(0.1, 0.32, abs(at))) * smoothstep(0.0, 0.03, run) * (1.0 - smoothstep(0.1, 0.55, run)) * step(0.3, h);
+			wetSlope += side * at * 4.0 * streak * wetSteep * wetFilm * wetNear * min(1.0, tpWet[0].w + 0.25);
 		}
 	#endif
 	#ifdef TP_WET_MIRROR
@@ -165,7 +165,7 @@ const BODY = /* glsl */ `
 	#ifdef USE_CLEARCOAT
 		float wetCoat = max(wetFilm * 0.75, wetPool);
 		material.clearcoatF0 = mix(material.clearcoatF0, vec3(0.02), wetCoat * (1.0 - material.clearcoat));
-		material.clearcoatRoughness = mix(material.clearcoatRoughness, mix(0.22, 0.045, max(wetPool, wetFilm * 0.5)), wetCoat);
+		material.clearcoatRoughness = mix(material.clearcoatRoughness, mix(0.2, 0.045, max(wetPool, wetFilm * 0.5)), wetCoat);
 		material.clearcoat = max(material.clearcoat, wetCoat);
 		clearcoatNormal = wetTop;
 		material.roughness = mix(material.roughness, material.roughness * 0.75, wetFilm);

@@ -13,7 +13,7 @@ const FALLS = 650;
 /** the same box for the Cinematic twin (cinematic/wetCover.js); fall in m/s */
 export const RAIN_BOX = Object.freeze({ wide: WIDE, high: HIGH, fall: (FALLS * HIGH) / 1000 });
 /** streaks, splash rings, thrown drops, drips off edges */
-const COUNT = { pc: [9000, 900, 900, 1200], phone: [700, 160, 0, 0], quest: [600, 140, 0, 0] };
+const COUNT = { pc: [11000, 1800, 2400, 4000], phone: [700, 160, 0, 0], quest: [600, 140, 0, 0] };
 /** the lamps nearest to the viewer that light the drops: place + reach, colour x strength */
 const LAMPS = 4;
 const LAMP_AT = new Float32Array(LAMPS * 4);
@@ -100,9 +100,9 @@ const SPRAY = /* glsl */ `
 		p.y += (0.16 + 0.16 * fract(seed.y * 13.0)) * 4.0 * age * (1.0 - age);
 		float far = length(p - cameraPosition);
 		vec3 side = normalize(cross(vec3(0.0, 1.0, 0.0), p - cameraPosition) + vec3(1e-5, 0.0, 0.0));
-		p += (side * position.x + vec3(0.0, position.y * 1.7, 0.0)) * (0.009 + 0.001 * far);
+		p += (side * position.x + vec3(0.0, position.y * 1.7, 0.0)) * (0.012 + 0.0014 * far);
 		vAt = position.xy * 2.0;
-		vFade = (1.0 - age * age) * (1.0 - smoothstep(5.0, 10.0, far)) * step(-9e3, y);
+		vFade = (1.0 - age * age) * (1.0 - smoothstep(8.0, 12.5, far)) * step(-9e3, y);
 		vTone = toneAt(p);
 		gl_Position = vFade > 0.0 ? projectionMatrix * viewMatrix * vec4(p, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
 	}`;
@@ -113,7 +113,7 @@ const DRIP = /* glsl */ `
 	void main() {
 		vec2 xz = round_(seed.xz * ${WIDE.toFixed(1)});
 		float turn = 1.5708 * floor(seed.w * 4.0);
-		vec2 step_ = vec2(cos(turn), sin(turn)) * 0.22;
+		vec2 step_ = vec2(cos(turn), sin(turn)) * 0.3;
 		float top = topAt(xz);
 		float low = top;
 		bool edge = false;
@@ -134,7 +134,7 @@ const DRIP = /* glsl */ `
 		float far = length(p - cameraPosition);
 		vec3 side = normalize(cross(vec3(0.0, 1.0, 0.0), p - cameraPosition) + vec3(1e-5, 0.0, 0.0));
 		vAt = position.xy * 2.0;
-		vFade = edge && low > -9e3 && p.y > low ? 1.0 - smoothstep(9.0, ${(WIDE / 2).toFixed(1)}, far) : 0.0;
+		vFade = edge && low > -9e3 && p.y > low ? 1.0 - smoothstep(11.5, ${(WIDE / 2).toFixed(1)}, far) : 0.0;
 		p += side * position.x * (0.013 + 0.0013 * far) + vec3(0.0, position.y * (0.03 + 0.16 * t), 0.0);
 		vTone = toneAt(p) * 1.4;
 		gl_Position = vFade > 0.0 ? projectionMatrix * viewMatrix * vec4(p, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
@@ -198,7 +198,7 @@ export function lightRain(scene, eye) {
 		const reach = o.distance > 0 ? Math.min(o.distance, 40) : 20;
 		const away = p.distanceTo(eye);
 		if (!Number.isFinite(away) || away > reach + WIDE / 2) return;
-		const k = Math.min(o.intensity, 200) * 0.16;
+		const k = Math.min(o.intensity, 200) * 0.42;
 		found.push({ at: p.toArray(), reach, tone: [o.color.r * k, o.color.g * k, o.color.b * k], by: o.intensity / (4 + away * away) });
 	});
 	found.sort((a, b) => b.by - a.by);

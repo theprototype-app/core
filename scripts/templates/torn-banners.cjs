@@ -34,10 +34,11 @@ const banner = (name, x, color, worn) => [
 	{ type: 'cylinder', name: name + ' pole', color: WOOD, r: 0.05, h: 1.75, pos: [x, 5.7, WALL + 0.62], rot: [0, 0, Math.PI / 2] },
 	{ type: 'cloth', preset: 'banner', name, color, side: 'double', roughness: 0.95, pos: [x, 4.05, WALL + 0.62], scale: [1.75, 1.6, 1], cloth: { fabric: 'cotton', wind: 0.6, tear: { on: true, strength: 0.32, worn, fray: 0.8 } } }
 ];
-const SWEEP = -1.6; // the plane the blade swings in
+const SWEEP = 0.2; // the plane the blade swings in
+const AXE = 4.4; // and where it hangs
 /** a sheet for the blade @param {string} name @param {number} x */
 const sheet = (name, x) => [
-	{ type: 'cloth', preset: 'banner', name, color: '#e9dfc6', side: 'double', roughness: 0.95, pos: [x, 2.35, SWEEP], scale: [1.75, 1.15, 1], cut: ['Blade edge'], cloth: { fabric: 'canvas', wind: 0.3, tear: { on: true, strength: 0.9, fray: 0.6 } } }
+	{ type: 'cloth', preset: 'banner', name, color: '#e9dfc6', side: 'double', roughness: 0.95, pos: [x, 1.95, SWEEP], scale: [1.4, 1.05, 1], cut: ['Blade edge'], cloth: { fabric: 'canvas', wind: 0.3, tear: { on: true, strength: 0.9, fray: 0.6 } } }
 ];
 
 module.exports = {
@@ -50,13 +51,14 @@ module.exports = {
 	tags: ['cloth', 'tearing', 'wind', 'castle', 'showcase'],
 	env: {
 		preset: 'sunset',
+		exposure: 1.15,
 		background: { top: '#41566f', bottom: '#e2b48c' },
 		fog: { color: '#d8b190', near: 30, far: 110 },
 		ground: { color: '#6b5a45', roughness: 0.95 },
 		sun: { color: '#ffd9a8', intensity: 2.8, dir: [-0.45, 0.6, 0.75] },
-		hemi: { sky: '#c4d4ec', ground: '#6b5a45', intensity: 1 }
+		hemi: { sky: '#c4d4ec', ground: '#8a745a', intensity: 1.5 }
 	},
-	view: { pos: [-4.2, 3, 8.4], target: [0, 2.7, -3] },
+	view: { pos: [-3.4, 2.8, 7.6], target: [0.5, 2.7, -2.5] },
 	physics: { simOnLoad: true },
 	objects: [
 		...castle(),
@@ -68,23 +70,23 @@ module.exports = {
 		{ type: 'cloth', preset: 'curtain', name: 'Gate veil', color: '#3a1f4d', side: 'double', pos: [0, 1.52, WALL], scale: [0.95, 1.36, 1], cloth: { wind: 0.15, gather: 0.1, tear: { on: true, strength: 1, seam: 'strips', fray: 0.5 } } },
 		{ type: 'light', kind: 'point', name: 'Treasure glow', color: 0xffc04d, intensity: 14, distance: 7, pos: [0, 1.4, WALL - 1.2] },
 		// the gantry, its rope of sheets and the blade
-		{ type: 'box', name: 'Gantry left', color: WOOD, size: [0.24, 5.4, 0.24], pos: [-4.6, 2.7, SWEEP], physics: STATIC },
-		{ type: 'box', name: 'Gantry right', color: WOOD, size: [0.24, 5.4, 0.24], pos: [4.6, 2.7, SWEEP], physics: STATIC },
-		{ type: 'box', name: 'Gantry beam', color: WOOD, size: [9.8, 0.28, 0.34], pos: [0, 5.5, SWEEP], physics: STATIC },
-		{ type: 'cylinder', name: 'Sheet rail left', color: IRON, r: 0.03, h: 3, pos: [-3.1, 3.5, SWEEP], rot: [0, 0, Math.PI / 2] },
-		{ type: 'cylinder', name: 'Sheet rail right', color: IRON, r: 0.03, h: 3, pos: [3.1, 3.5, SWEEP], rot: [0, 0, Math.PI / 2] },
-		...sheet('Left sheet', -2.6),
-		...sheet('Right sheet', 2.6),
+		{ type: 'box', name: 'Gantry left', color: WOOD, size: [0.2, 4.3, 0.2], pos: [AXE - 2.6, 2.15, SWEEP], physics: STATIC },
+		{ type: 'box', name: 'Gantry right', color: WOOD, size: [0.2, 4.3, 0.2], pos: [AXE + 2.6, 2.15, SWEEP], physics: STATIC },
+		{ type: 'box', name: 'Gantry beam', color: WOOD, size: [5.8, 0.24, 0.28], pos: [AXE, 4.4, SWEEP], physics: STATIC },
+		{ type: 'cylinder', name: 'Sheet rail left', color: IRON, r: 0.025, h: 1.5, pos: [AXE - 1.85, 3, SWEEP], rot: [0, 0, Math.PI / 2] },
+		{ type: 'cylinder', name: 'Sheet rail right', color: IRON, r: 0.025, h: 1.5, pos: [AXE + 1.85, 3, SWEEP], rot: [0, 0, Math.PI / 2] },
+		...sheet('Left sheet', AXE - 1.75),
+		...sheet('Right sheet', AXE + 1.75),
 		{
-			type: 'group', name: 'Great blade', pos: [0, 5.35, SWEEP],
+			type: 'group', name: 'Great blade', pos: [AXE, 4.28, SWEEP],
 			children: [
-				{ type: 'cylinder', name: 'Blade shaft', color: WOOD, r: 0.05, h: 3.5, pos: [0, -1.75, 0] },
-				{ type: 'cylinder', name: 'Blade head', color: 0xaab0b8, r: 0.62, h: 0.05, pos: [0, -3.5, 0], rot: [Math.PI / 2, 0, 0], metalness: 0.9, roughness: 0.28 },
-				{ type: 'box', name: 'Blade edge', color: 0xd9dee6, size: [0.03, 0.03, 0.9], pos: [0, -3.5, 0], metalness: 0.9, roughness: 0.2 }
+				{ type: 'cylinder', name: 'Blade shaft', color: WOOD, r: 0.045, h: 2.5, pos: [0, -1.25, 0] },
+				{ type: 'cylinder', name: 'Blade head', color: 0xc4cad2, r: 0.5, h: 0.05, pos: [0, -2.5, 0], rot: [Math.PI / 2, 0, 0], metalness: 0.35, roughness: 0.35 },
+				{ type: 'box', name: 'Blade edge', color: 0xe2e6ec, size: [0.03, 0.03, 0.8], pos: [0, -2.5, 0], metalness: 0.35, roughness: 0.3 }
 			]
 		},
-		{ type: 'box', name: 'Button stand', color: 0x5b6068, size: [0.5, 0.9, 0.5], pos: [-2.6, 0.55, 2.6], physics: STATIC },
-		{ type: 'cylinder', name: 'Gale button', color: 0xcc3322, r: 0.2, h: 0.16, pos: [-2.6, 1.08, 2.6], emissive: 0x661a10 }
+		{ type: 'box', name: 'Button stand', color: 0x5b6068, size: [0.5, 0.9, 0.5], pos: [-1.6, 0.55, 2.4], physics: STATIC },
+		{ type: 'cylinder', name: 'Gale button', color: 0xcc3322, r: 0.2, h: 0.16, pos: [-1.6, 1.08, 2.4], emissive: 0x661a10 }
 	],
 	graphs: {
 		'Gale button': {

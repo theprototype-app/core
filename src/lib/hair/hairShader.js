@@ -196,7 +196,7 @@ const BODY = /* glsl */ `
 hrOn = hrHere();
 if (!hrOn) {
 	// skin showing through hair that thins out
-	material.diffuseColor = mix(material.diffuseColor, hrOwn.w > 0.5 ? hrOwn.rgb * 0.45 : material.diffuseColor * 0.45, (hrCap.w > 1.5 ? 0.75 : 0.95) * smoothstep(-0.05, 0.08, hrRoom()));
+	material.diffuseColor = mix(material.diffuseColor, material.diffuseColor * (hrOwn.w > 0.5 ? vec3(0.12 + 0.75 * dot(hrOwn.rgb, vec3(0.2126, 0.7152, 0.0722))) : vec3(0.45)), (hrCap.w > 1.5 ? 0.75 : 0.95) * smoothstep(-0.05, 0.08, hrRoom()));
 	material.diffuseContribution = material.diffuseColor;
 }
 if (hrOn) {

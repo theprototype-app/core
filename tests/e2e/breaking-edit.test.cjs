@@ -62,7 +62,10 @@ h.run(async () => {
 	await tp(() => (window.__be.S.inspectorClose.set(true), window.__be.S.objectActions.deselectObject()));
 
 	// ---- 4
-	const parts = await ai('create_objects', { objects: [{ kind: 'group', name: 'Tower', position: [-6, 0, 0] }, { kind: 'primitive', primitive: 'Box', name: 'Base', parent: 'Tower', position: [0, 1, 0] }, { kind: 'primitive', primitive: 'Box', name: 'Top', parent: 'Tower', position: [0, 1.9, 0] }] });
+	await ai('create_objects', { objects: [{ kind: 'group', name: 'Tower', position: [-6, 0, 0] }, { kind: 'primitive', primitive: 'Box', name: 'Base', position: [-6, 1, 0] }, { kind: 'primitive', primitive: 'Box', name: 'Top', position: [-6, 1.9, 0] }] });
+	const [tower, base, top] = await tp(() => ['Tower', 'Base', 'Top'].map((n) => window.__be.named(n)?.uuid));
+	const parts = await ai('update_objects', { updates: [base, top].map((uuid) => ({ uuid, parentUuid: tower })) });
+	await h.eventually(() => tp(() => window.__be.named('Tower')?.children.length), (n) => n === 2, '4: two boxes in a group', 10000);
 	const got = await tp(async () => {
 		const g = window.__be.named('Tower');
 		const lib = await window.__be.lib();

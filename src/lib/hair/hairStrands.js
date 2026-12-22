@@ -184,18 +184,13 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		hsLock: { value: 1 }
 	};
 	const material = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.5 });
-	// tips and the hairs of a hairline thin out to nothing: by how many samples of a pixel they cover, so nothing is sorted. The
-	// blend keeps the picture's own alpha. Without multisampling they are simply solid
-	material.alphaToCoverage = true;
-	material.blending = THREE.CustomBlending;
-	[material.blendSrc, material.blendDst, material.blendSrcAlpha, material.blendDstAlpha] = [THREE.OneFactor, THREE.ZeroFactor, THREE.ZeroFactor, THREE.OneFactor];
 	material.userData.neverWet = true; // it is told how wet it is
 	material.onBeforeCompile = (/** @type {any} */ s) => {
 		Object.assign(s.uniforms, u);
 		s.vertexShader = strandVertex(s.vertexShader, true);
 		s.fragmentShader = strandFragment(s.fragmentShader);
 	};
-	material.customProgramCacheKey = () => 'hairstrands4';
+	material.customProgramCacheKey = () => 'hairstrands5';
 	const strands = new THREE.Mesh(geometry, material);
 	strands.name = 'hair-strands';
 	strands.userData.local = true;
@@ -215,7 +210,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 				Object.assign(s.uniforms, u);
 				s.vertexShader = strandVertex(s.vertexShader, false);
 			};
-			d.customProgramCacheKey = () => 'hairstrands4' + key;
+			d.customProgramCacheKey = () => 'hairstrands5' + key;
 			/** @type {any} */ (strands)[key] = d;
 			depths.push(d);
 		}

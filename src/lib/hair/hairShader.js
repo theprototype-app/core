@@ -140,7 +140,7 @@ void RE_Direct_Hair(const in IncidentLight directLight, const in vec3 geometryPo
 	spec += HR_SHEEN * (1.0 - f) * (1.0 - f) * f * lit * pow(colour, vec3(0.6 / cosD)) * hrTint * HR_COLOURED * (1.0 - 0.9 * hrWet); // water closes the scales it comes from
 	#ifdef TP_HAIR_STRANDS
 		// water runs round each soaked lock and mirrors the light
-		spec += mix(vec3(1.0), own, 0.3) * hrWet * 0.42 * hrFine * lit * pow(saturate(dot(geometryNormal, normalize(L + V))), 70.0);
+		spec += mix(vec3(1.0), own, 0.3) * hrWet * 0.25 * hrFine * lit * pow(saturate(dot(geometryNormal, normalize(L + V))), 70.0);
 	#endif
 	spec *= hrGloss;
 	#ifdef TP_HAIR_STRANDS
@@ -181,7 +181,7 @@ void RE_IndirectSpecular_Hair(const in vec3 radiance, const in vec3 irradiance, 
 			env += getIBLRadiance(geometryViewDir, normalize(N + hrT * 2.0 * hrShift), min(1.0, rough * 1.4)) * material.diffuseColor * hrTint * 0.12;
 		#endif
 		#ifdef TP_HAIR_STRANDS
-			env *= mix(vec3(1.0), material.diffuseColor / max(max(material.diffuseColor.r, material.diffuseColor.g), max(material.diffuseColor.b, 1e-3)), 0.6) * 0.5; // the sky is no white patch on a crown
+			env *= mix(vec3(1.0), material.diffuseColor / max(max(material.diffuseColor.r, material.diffuseColor.g), max(material.diffuseColor.b, 1e-3)), 0.3) * 0.7; // the sky is no white patch on a crown
 		#endif
 		reflectedLight.indirectSpecular += env * min(hrGloss, 3.0) * hrOpen;
 	#endif
@@ -283,7 +283,7 @@ export function hairFragment(source, low) {
 const STRAND_HEAD = /* glsl */ `
 #define TP_HAIR_STRANDS
 uniform float hsWet;
-varying vec2 vHsA; // how solid the hair is here, its tuft's number
+varying float vHsA; // its tuft's number
 varying vec3 vHsT;
 varying vec3 vHsN;
 varying vec4 vHsK; // along, across, depth under the coat, width in pixels
@@ -305,12 +305,10 @@ const STRAND_BODY = /* glsl */ `
 	vec3 out3 = normalize(vHsN);
 	normal = normalize(out3 * 0.8 + V * 0.25 + side * vHsK.y * 0.5 * own);
 	float apart = smoothstep(0.03, 0.4, along) * (1.0 - 0.25 * hrWet); // locks tell apart further down, not where they come up
-	float lockR = (mix(vHsR.y, vHsA.y, 0.45) * 2.0 - 1.0) * apart; // shared by a lock
+	float lockR = (mix(vHsR.y, vHsA, 0.45) * 2.0 - 1.0) * apart; // shared by a lock
 	vec3 shade = material.diffuseColor * (1.0 + (0.5 * r * (1.0 + 0.7 * hrWet) + 0.6 * lockR) * vary) * mix(vec3(1.0), vec3(1.12, 0.98, 0.84), (vHsR.y - 0.35) * vary * 1.4 * apart);
 	shade *= mix(0.62, 1.0, smoothstep(0.0, 0.5, along)) * mix(0.95, 1.45, along);
-	// light that gets down between the hairs went through many: darker, and more of the hair's own colour
-	shade *= pow(shade / max(max(shade.r, shade.g), max(shade.b, 1e-4)) + 1e-3, vec3(0.4 * (1.0 - vHsK.z)));
-	shade = pow(max(shade, vec3(1e-4)), vec3(1.0 + 0.15 * hrWet)) * (1.0 - 0.45 * hrWet);
+	shade = pow(max(shade, vec3(1e-4)), vec3(1.0 + 0.15 * hrWet)) * (1.0 - 0.6 * hrWet);
 	material.diffuseColor = shade;
 	material.diffuseContribution = shade;
 	hrShift = hrA.z + (0.05 * r + 0.05 * lockR) * vary;
@@ -320,12 +318,11 @@ const STRAND_BODY = /* glsl */ `
 	// soaked, thin glints on single hairs, not a white sheet
 	hrGloss *= mix(1.0, 0.2 + 1.7 * vHsR.z * vHsR.z * vHsR.z, 0.85 * hrWet);
 	// the shine breaks up lock by lock: soaked, some shine and most do not
-	hrGloss *= mix(1.0, 0.12 + 1.5 * smoothstep(0.45, 0.95, fract(vHsR.y * 7.31 + vHsA.y)), 0.9 * hrWet);
+	hrGloss *= mix(1.0, 0.12 + 1.5 * smoothstep(0.45, 0.95, fract(vHsR.y * 7.31 + vHsA)), 0.9 * hrWet);
 	hrGloss *= 0.75 + 0.3 * sin(lockR * 37.0 + along * 3.0 * (1.0 - hrWet)) * (1.0 - 0.5 * hrWet);
 	// how much of the light gets down to it, past the hair above
 	// (dark hair hides its own shadows: there they need less)
 	hrOpen = mix(mix(0.3, 0.1, smoothstep(0.02, 0.3, max(material.diffuseColor.r, material.diffuseColor.g))), 1.25, pow(vHsK.z, 1.4));
-	diffuseColor.a = vHsA.x;
 	material.roughness = clamp(sqrt(hrWide), 0.15, 1.0);
 }
 #include <lights_fragment_begin>
@@ -431,16 +428,15 @@ void hsStrand() {
 	// new hair at a crown comes up among the old: it is told apart only further down
 	float under = mix(mix(0.75, 0.34 + 0.36 * aRand.w, aBlend.z), bed ? 0.3 : clamp(high * 0.85 + 0.2 * t, 0.0, 1.0), smoothstep(0.05, 0.45, t));
 	under *= mix(1.0, loose ? 0.75 : 1.2 * (1.0 - 0.5 * edge * edge) * (1.0 - 0.35 * rim * rim), relief);
-	hsA.y = aTuft.w;
-	hsA.x = (1.0 - smoothstep(ends * 0.72, ends, t)) * mix(smoothstep(0.0, 0.25, t + 0.15 * aRand.z) * 0.7, 1.0, smoothstep(0.1, 0.7, aBlend.z));
+	hsA = aTuft.w;
 	hsK = vec4(t, position.x * 2.0, under, px / sqrt(keep));
 }
 `;
 
 /** @param {string} source a physical (or depth) vertex shader @param {boolean} lit */
 export function strandVertex(source, lit) {
-	const vary = lit ? 'varying vec2 vHsA;\nvarying vec3 vHsT;\nvarying vec3 vHsN;\nvarying vec4 vHsK;\nvarying vec4 vHsR;\n' : '';
-	let s = source.replace('#include <common>', () => '#include <common>\n' + (lit ? '' : '#define HS_SHADOW\n') + 'vec2 hsA = vec2(1.0, 0.0);\n' + vary + STRAND_VERTEX).replace('#include <begin_vertex>', 'vec3 transformed = hsP;');
+	const vary = lit ? 'varying float vHsA;\nvarying vec3 vHsT;\nvarying vec3 vHsN;\nvarying vec4 vHsK;\nvarying vec4 vHsR;\n' : '';
+	let s = source.replace('#include <common>', () => '#include <common>\n' + (lit ? '' : '#define HS_SHADOW\n') + 'float hsA = 0.0;\n' + vary + STRAND_VERTEX).replace('#include <begin_vertex>', 'vec3 transformed = hsP;');
 	if (lit)
 		s = s
 			.replace('#include <beginnormal_vertex>', 'hsStrand();\nvec3 objectNormal = hsN;')

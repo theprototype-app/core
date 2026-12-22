@@ -1449,6 +1449,18 @@ export function groupSelection() {
 // source geometry is normalized down to this triple (extras like color/uv1/
 // tangent/skinning are dropped, a missing normal/uv is generated).
 const MERGE_ATTRIBUTES = ['position', 'normal', 'uv'];
+/** the geometry's vertex colours as float rgb (white where it has none) @param {any} g */
+function colorRgb(g) {
+	const n = g.attributes.position.count;
+	const out = new Float32Array(n * 3).fill(1);
+	const c = g.attributes.color;
+	if (c) for (let i = 0; i < n; i++) {
+		out[i * 3] = c.getX(i);
+		out[i * 3 + 1] = c.getY(i);
+		out[i * 3 + 2] = c.getZ(i);
+	}
+	return new THREE.BufferAttribute(out, 3);
+}
 
 /** @param {any} ancestor @param {any} object */
 function isAncestorOf(ancestor, object) {
@@ -1482,13 +1494,17 @@ function sliceGeometry(geometry, start, count) {
  * it, so a merged mesh would otherwise collapse every slot onto one material.
  * @param {any} mesh @returns {{ geometry: any, material: any }[]}
  */
-function mergePieces(mesh) {
+function mergePieces(mesh, withColor = false) {
 	const source = mesh.geometry;
 	// toNonIndexed() returns a NEW geometry (and copies the groups, whose
 	// start/count map 1:1 onto the expanded vertices)
 	const base = source.index ? source.toNonIndexed() : source.clone();
+	// vertex colours ride along when any source has them; one shape for all (float rgb), white where a source
+	// has none (its material does not read them), since mergeGeometries needs the same attributes on every piece
+	const color = withColor ? colorRgb(base) : null;
 	for (const name of Object.keys(base.attributes))
 		if (!MERGE_ATTRIBUTES.includes(name)) base.deleteAttribute(name);
+	if (color) base.setAttribute('color', color);
 	base.morphAttributes = {};
 	if (!base.attributes.normal) base.computeVertexNormals();
 	if (!base.attributes.uv)
@@ -1597,6 +1613,7 @@ export async function convertToMesh(uuids, options = {}) {
 
 	// serializer rule 10: bake the animation BASE pose, never a mid-swing one
 	const restorePose = parkAnimatedAtBase();
+	const withColor = sources.some(({ mesh }) => !!mesh.geometry?.attributes?.color);
 	/** @type {any[]} */
 	const geometries = [];
 	/** @type {any[]} */
@@ -1613,7 +1630,7 @@ export async function convertToMesh(uuids, options = {}) {
 		for (const { mesh, rootUuid } of sources) {
 			mesh.updateWorldMatrix(true, false);
 			const relative = new THREE.Matrix4().multiplyMatrices(toLocal, mesh.matrixWorld);
-			for (const piece of mergePieces(mesh)) {
+			for (const piece of mergePieces(mesh, withColor)) {
 				piece.geometry.applyMatrix4(relative);
 				geometries.push(piece.geometry);
 				const material = piece.material ?? new THREE.MeshStandardMaterial();

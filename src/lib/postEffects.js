@@ -276,7 +276,9 @@ registerPostEffect('ao', {
 	},
 	// it reads one depth a pixel: hairs and blades a pixel wide come out as dots. They have their own depth, so it steps back for them
 	tick: (pass) => {
-		const want = pass.tpIntensity * (fine.samples ? 0.25 : 1);
+		const to = fine.samples ? 0.25 : 1;
+		pass.tpBack = Math.abs((pass.tpBack ?? to) - to) < 0.01 ? to : pass.tpBack + (to - pass.tpBack) * 0.12; // eased, no jump
+		const want = pass.tpIntensity * pass.tpBack;
 		if (pass.configuration.intensity !== want) pass.configuration.intensity = want;
 	},
 	// third-party passes keep their OWN camera reference, outside the sweep

@@ -7,6 +7,7 @@ import { scanHair } from '../../src/lib/hair/hairRuntime.js';
 import * as furRuntime from '../../src/lib/fur/furRuntime.js';
 import { FUR_LEVELS } from '../../src/lib/fur/furCore.js';
 import { isContentRoot } from '../../src/lib/cleanView.js';
+import { fine } from '../../src/lib/render/view.js';
 import { globalScene } from '../../src/stores/sceneStore';
 
 const PARTS = ['fur-coat', 'fur-shells'];
@@ -16,6 +17,7 @@ const coats = (o) => {
 	return out;
 };
 let scene, root;
+let frame = () => {}; // the page's next frame
 let clock = 0; // each look a second after the one before: growing rests in between
 const scan = (times = 5) => {
 	for (let i = 0; i < times; i++) {
@@ -31,7 +33,7 @@ const animal = () => {
 	return holder;
 };
 beforeEach(async () => {
-	vi.stubGlobal('requestAnimationFrame', () => 0);
+	vi.stubGlobal('requestAnimationFrame', (f) => ((frame = f), 0));
 	const real = performance.now.bind(performance);
 	vi.spyOn(performance, 'now').mockImplementation(() => real() + clock);
 	scene = new THREE.Scene();
@@ -135,6 +137,25 @@ describe('a furry object and its copies', () => {
 		mesh.visible = true;
 		scan(1);
 		expect(drawn()).toBeGreaterThan(0);
+	});
+	it('the picture takes more samples while a coat is in view, and a blink or a glance away does not switch it', () => {
+		const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
+		const renderer = { getRenderTarget: () => ({ height: 800, samples: 4 }) };
+		const run = (ms, z, visible = true) => {
+			camera.position.z = z; // it looks along -z: from -4 the animal is behind it
+			camera.updateMatrixWorld(true);
+			for (let t = 0; t < ms; t += 100) {
+				clock += 100;
+				if (visible) for (const m of coats(scene)) m.onBeforeRender(renderer, scene, camera);
+				frame(performance.now());
+			}
+			return fine.samples;
+		};
+		expect(run(500, 4)).toBe(4);
+		expect(run(1000, 4, false)).toBe(4);
+		expect(run(500, 4)).toBe(4);
+		expect(run(3000, -4)).toBe(0);
+		expect(run(300, 4)).toBe(4);
 	});
 	it('copies drawn as one mesh grow none', () => {
 		const src = root.children[0].children[0];

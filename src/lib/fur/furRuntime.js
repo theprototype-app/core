@@ -18,7 +18,10 @@ import { FUR_LEVELS, furGovernor, furStart } from './furCore.js';
 import { areaOf, facing, groundMap, growCoat, weldNormals } from './coatCore.js';
 import { coatFragment, coatVertex, shellFragment, shellVertex } from './furShader.js';
 
-const MOST_VERTICES = 300000;
+/** a finer mesh stays bare: growing on it would stop the page for a second, on a phone from fewer */
+const most = () => (shadowTier(get(globalRenderer)) === 'phone' ? 100000 : 300000);
+/** @param {any} g */
+const heavy = (g) => g.attributes.position.count > most() || (g.index?.count ?? 0) > most() * 6;
 /** what makes the hairs themselves; the rest is only numbers for the shader */
 const SHAPE = /** @type {const} */ (['kind', 'density', 'comb', 'clump']);
 const QUIET = 300;
@@ -103,7 +106,7 @@ const mown = (grounds) => Math.max(1, grounds / 4);
 function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 	const g = mesh.geometry;
 	const count = g.attributes.position.count;
-	if (count > MOST_VERTICES || (g.index?.count ?? 0) > MOST_VERTICES * 6) return null;
+	if (heavy(g)) return null;
 	const grass = fur.kind === 'grass';
 	const skinned = mesh.isSkinnedMesh && mesh.skeleton && g.attributes.skinIndex && g.attributes.skinWeight;
 	// everything about a hair is measured in the mesh's own space, made even: a box stretched into a rug has no stretched fur
@@ -381,6 +384,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 			u.hsView.value.w = (target ? target.samples > 0 : renderer.getContext?.()?.getContextAttributes?.()?.antialias) ? 0 : 1;
 			ball.copy(around);
 			const seen = shown && frustum.setFromProjectionMatrix(m4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth).intersectsSphere(ball);
+			if (seen) met = performance.now();
 			const far = Math.max(0.05, ball.distanceToPoint(q3.setFromMatrixPosition(camera.matrixWorld)));
 			const wide = camera.isOrthographicCamera ? 1 : (u.hsForm.value.x * u.hsView.value.x) / far;
 			if (m.name === 'fur-coat') {
@@ -423,7 +427,6 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 	return {
 		parts,
 		see,
-		shown: () => visible,
 		write,
 		wear: (/** @type {any} */ skin) => void (under = grass ? null : skin),
 		debug: () => ({ strands: n, reach: long(now, pose()) * pose(), field: !!field, drawn, shells, wet: u.hsWet.value, push: u.fuPush.value.toArray(), length: u.fuForm.value.x, width: u.hsForm.value.x, shown, skinned: !!skinned }),
@@ -482,7 +485,7 @@ const stretched = (mesh) => (mesh.isSkinnedMesh ? '' : stretch(mesh).toArray().m
 const skins = new WeakMap();
 /** @param {any} g */
 function skin(g) {
-	if (g.attributes.position.count > MOST_VERTICES || (g.index?.count ?? 0) > MOST_VERTICES * 6) return 0;
+	if (heavy(g)) return 0;
 	let a = skins.get(g);
 	if (a === undefined) skins.set(g, (a = areaOf(g.attributes.position.array.length === g.attributes.position.count * 3 ? g.attributes.position.array : read(g.attributes.position, 3), g.index?.array ?? null)));
 	return a;
@@ -490,10 +493,13 @@ function skin(g) {
 
 let before = 0;
 let watching = false;
+/** when a camera last had a coat in its view */
+let met = -1e9;
+const LINGER = 2000; // a blinking or passing animal must not switch the picture's samples and shading to and fro
 /** frame times while a coat is out, for the governor */
 function watch() {
 	watching = coats.size > 0;
-	fine.samples = [...coats.values()].some((e) => e.coat?.shown()) && FUR_LEVELS[level()].shadow ? 4 : 0; // not on a phone
+	fine.samples = watching && performance.now() - met < LINGER && FUR_LEVELS[level()].shadow ? 4 : 0; // not on a phone
 	if (!watching) return void (before = 0);
 	requestAnimationFrame((now) => {
 		if (before && governor?.frame(now - before)) arraysChanged();

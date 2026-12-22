@@ -21,7 +21,7 @@ import { applyTextProxyLook, textPlaceholderGeometry } from './textPathObject.js
 import { textPathPolylineOf, textPathSourceKey } from './textPathSources.js';
 import { layoutInPlace, blockAlign, anchorParts } from './text3dCore.js';
 import { bundledFlatUrl, bundledSolidUrl, fontAssetUrl, fontAssetHere, resolveFontAsset, onFontLanded, shareFontAsset } from './textFonts.js';
-import { registerParkHook } from './parkHooks.js';
+import { registerParkHook, noteParkedDrawing } from './parkHooks.js';
 import { coarsePointer } from './inputDevice.js';
 import { isVRMode } from '../stores/sceneStore';
 import { showToast } from '../stores/appStore';
@@ -429,7 +429,9 @@ registerParkHook(() => {
 		const mat = c.material;
 		const parkedGeo = (c.geometry = parkGeometry());
 		const parkedMat = (c.material = parkMaterial());
+		noteParkedDrawing(c, { geometry: geo, material: mat }); // a file export writes the letters (withParkedDrawings)
 		undo.push(() => {
+			noteParkedDrawing(c, null);
 			// fix-bake: an autosave export holds the park across its async encode — a carrier BAKED in
 			// between (a redo, a peer's bake) has its own mesh now; putting the solid back would hand the
 			// baked object the runtime's build (released later) in place of its copy

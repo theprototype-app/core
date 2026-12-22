@@ -13,7 +13,7 @@ import { wetOf } from './rainCore.js';
 import { wetAt, rainIdle } from './rainMath.js';
 import { rainShown, owned, driven, zones, lookForWet } from './wetSources.js';
 import { tickRainFall, stopRainFall, rainFallDebug } from './rainFall.js';
-import { setMirrorGround, scanMirror, tickMirror, stopMirror, mirrorDebug } from './wetMirror.js';
+import { texturesOf, setMirrorGround, scanMirror, tickMirror, stopMirror, mirrorDebug } from './wetMirror.js';
 import { installWetShader, wetDefines, WET, WET_MAP } from './wetShader.js';
 
 /** new and swapped materials are found, and moved roofs noticed, this often (ms) */
@@ -54,13 +54,7 @@ const canBeWet = (m) => (m?.type === 'MeshStandardMaterial' || m?.type === 'Mesh
 let slotsTaken = 0;
 let slotsMax = 16;
 /** @param {any} material */
-function mirrorFits(material) {
-	if (low) return false;
-	let n = slotsTaken + 4; // the shelter map, the mirror, and room for what a feature adds
-	if (Object.hasOwn(material, 'onBeforeCompile')) n += 5; // painted ground, a shader graph
-	for (const k in material) if (material[k]?.isTexture) n++;
-	return n <= slotsMax;
-}
+const mirrorFits = (material) => !low && slotsTaken + texturesOf(material) + 2 <= slotsMax; // + the shelter map and the mirror
 
 /** @param {any} material */
 function mark(material) {
@@ -162,7 +156,8 @@ function scan(everything) {
 	slotsTaken = scene.environment ? 1 : 0;
 	scene.traverseVisible((/** @type {any} */ o) => {
 		if (o.isLight && o.castShadow) slotsTaken++;
-		else if (o.isRectAreaLight) slotsTaken += 2;
+		if (o.isSpotLight && o.map) slotsTaken++;
+		if (o.isRectAreaLight) slotsTaken += 2;
 	});
 	slotsMax = get(globalRenderer)?.capabilities?.maxTextures ?? 16;
 	scanMirror(scene);
@@ -310,16 +305,19 @@ function drawHeights(renderer, list, px, height) {
 	const auto = renderer.shadowMap.autoUpdate;
 	const colour = renderer.getClearColor(new THREE.Color());
 	const alpha = renderer.getClearAlpha();
-	renderer.xr.enabled = false;
-	renderer.shadowMap.autoUpdate = false;
-	renderer.setRenderTarget(target);
-	renderer.setClearColor(0x000000, 0);
-	renderer.clear();
-	renderer.render(scene, camera);
-	renderer.setRenderTarget(was);
-	renderer.setClearColor(colour, alpha);
-	renderer.shadowMap.autoUpdate = auto;
-	renderer.xr.enabled = xr;
+	try {
+		renderer.xr.enabled = false;
+		renderer.shadowMap.autoUpdate = false;
+		renderer.setRenderTarget(target);
+		renderer.setClearColor(0x000000, 0);
+		renderer.clear();
+		renderer.render(scene, camera);
+	} finally {
+		renderer.setRenderTarget(was);
+		renderer.setClearColor(colour, alpha);
+		renderer.shadowMap.autoUpdate = auto;
+		renderer.xr.enabled = xr;
+	}
 	return target.texture;
 }
 
@@ -387,7 +385,7 @@ function tickWet() {
 	const scene = get(globalScene);
 	const tier = shadowTier(get(globalRenderer));
 	if (scene) tickRainFall(scene, tier, rain?.fall === false ? 0 : WET[3], brightness, t);
-	if (scene) tickMirror(scene, tier === 'pc' && !drawer && WET[0] + WET[1] > 0);
+	if (scene) tickMirror(get(globalRenderer), scene, tier === 'pc' && !drawer && !!get(globalRenderer)?.isWebGLRenderer && WET[0] + WET[1] > 0);
 	// an object a node has just taken hold of is wet now, not at the next scan
 	if (t < nextScan && (t - scannedAt < SCAN_FLOOR_MS || [...driven.keys()].every((k) => seen.has(k)))) return;
 	scannedAt = t;

@@ -31,6 +31,12 @@ uniform TpWetMap tpWetMap;
 #ifdef TP_WET_MIRROR
 	uniform vec4 tpMirror[6];
 	uniform TpWetMap tpMirrorMap;
+	// a light too bright for the picture is stored as infinity: such a spot counts as nothing
+	vec3 tpMirrorAt(vec2 uv, float lod, float most) {
+		vec3 c = textureLod(tpMirrorMap.map, uv, lod).rgb;
+		float s = c.r + c.g + c.b;
+		return s >= 0.0 && s < 1.9e5 ? min(c, vec3(most)) : vec3(0.0);
+	}
 #endif
 float tpWetHash(vec3 p) {
 	p = fract(p * 0.1031);
@@ -178,7 +184,7 @@ const END = /* glsl */ `
 		vec2 uv = at.xy / at.w + (viewMatrix * vec4(mirrorSlope, 0.0)).xy * 0.09;
 		vec2 rim = smoothstep(vec2(0.0), vec2(0.04), uv) * smoothstep(vec2(0.0), vec2(0.04), 1.0 - uv);
 		mirrorOn *= rim.x * rim.y * step(0.0, at.w);
-		vec3 seen = textureLod(tpMirrorMap.map, uv, 0.0).rgb;
+		vec3 seen = tpMirrorAt(uv, 0.0, 24.0);
 		if (mirrorPool < 0.99) {
 			// a rough wet surface seen at a low angle draws lights out towards the viewer
 			vec3 smear = vec3(0.0);
@@ -186,12 +192,12 @@ const END = /* glsl */ `
 			for (int i = 0; i < 9; i++) {
 				float t = (float(i) - 4.0) / 4.5;
 				float w = 1.0 - t * t;
-				smear += w * min(textureLod(tpMirrorMap.map, uv + vec2(0.0, t * 0.13), 3.4).rgb, vec3(12.0));
+				smear += w * tpMirrorAt(uv + vec2(0.0, t * 0.13), 3.4, 12.0);
 				sum += w;
 			}
 			seen = mix(smear / sum, seen, mirrorPool);
 		}
-		seen = min(seen, vec3(24.0)) * EnvironmentBRDF(clearcoatNormal, geometryViewDir, material.clearcoatF0, material.clearcoatF90, material.clearcoatRoughness);
+		seen *= EnvironmentBRDF(clearcoatNormal, geometryViewDir, material.clearcoatF0, material.clearcoatF90, material.clearcoatRoughness);
 		clearcoatSpecularIndirect = mix(clearcoatSpecularIndirect, seen, mirrorOn);
 	}
 #endif

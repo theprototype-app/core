@@ -86,11 +86,14 @@ export function createWetCover({ W, T, renderer }) {
 		const was = renderer.getRenderTarget();
 		const colour = renderer.getClearColor(new W.Color());
 		const alpha = renderer.getClearAlpha();
-		renderer.setRenderTarget(target);
-		renderer.setClearColor(0x000000, 0);
-		renderer.render(heights, cam);
-		renderer.setRenderTarget(was);
-		renderer.setClearColor(colour, alpha);
+		try {
+			renderer.setRenderTarget(target);
+			renderer.setClearColor(0x000000, 0);
+			renderer.render(heights, cam);
+		} finally {
+			renderer.setRenderTarget(was);
+			renderer.setClearColor(colour, alpha);
+		}
 		map.value = target.texture;
 		return target.texture;
 	}

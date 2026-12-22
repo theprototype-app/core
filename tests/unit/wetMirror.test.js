@@ -2,7 +2,7 @@
 // The puddles' mirror (weather/wetMirror.js): which ground it lies on, and that its lookup finds what the eye would see there.
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { groundLevels, mirrorCamera } from '../../src/lib/weather/wetMirror.js';
+import { texturesOf, groundLevels, mirrorCamera, setMirrorGround, tickMirror, stopMirror, mirrorDebug } from '../../src/lib/weather/wetMirror.js';
 import { wetDefines } from '../../src/lib/weather/wetShader.js';
 
 const mesh = (size, at, rot = [0, 0, 0]) => {
@@ -70,4 +70,87 @@ it('only the computer look carries the mirror', () => {
 	expect(wetDefines(true, true)).not.toHaveProperty('TP_WET_MIRROR');
 	expect(wetDefines(false, true)).toHaveProperty('TP_WET_MIRROR');
 	expect(wetDefines(false, false)).not.toHaveProperty('TP_WET_MIRROR');
+});
+
+describe('the second drawing', () => {
+	const setup = (render = () => {}) => {
+		const scene = new THREE.Scene();
+		const cam = new THREE.PerspectiveCamera(50, 1.6, 0.1, 100);
+		cam.position.set(0, 2, 5);
+		cam.lookAt(0, 0, 0);
+		cam.updateMatrixWorld(true);
+		const colour = new THREE.Color('#102030');
+		const state = { colour, alpha: 1, target: null, at: [] };
+		const renderer = {
+			isWebGLRenderer: true,
+			xr: { enabled: true, isPresenting: false },
+			shadowMap: { autoUpdate: true },
+			state: { buffers: { depth: { setMask() {} } } },
+			getRenderTarget: () => state.target,
+			setRenderTarget: (t) => (state.target = t),
+			getActiveCubeFace: () => 0,
+			getActiveMipmapLevel: () => 0,
+			getDrawingBufferSize: (v) => v.set(1600, 1000),
+			getClearColor: (c) => c.copy(state.colour),
+			getClearAlpha: () => state.alpha,
+			setClearColor: (c, a) => (state.colour.set(c), (state.alpha = a)),
+			clear() {},
+			render: (...x) => (state.at.push(['#' + state.colour.getHexString(), state.alpha]), render(...x))
+		};
+		setMirrorGround([mesh([20, 0.2, 20], [0, -0.1, 0])]);
+		tickMirror(renderer, scene, true);
+		const go = (c = cam) => scene.getObjectByName('rain-mirror').onBeforeRender(renderer, scene, c);
+		return { scene, cam, renderer, state, go };
+	};
+	it('draws once for a camera and frame, and leaves the renderer as it was', () => {
+		const { go, renderer, state } = setup();
+		go();
+		go();
+		expect(state.at).toHaveLength(1);
+		expect(mirrorDebug().on).toBe(true);
+		expect(mirrorDebug().y).toBeCloseTo(0);
+		expect([renderer.xr.enabled, renderer.shadowMap.autoUpdate, state.target]).toEqual([true, true, null]);
+		stopMirror();
+	});
+	it("inside three's glass pass it draws with the real clear colour and hands the pass its own back", () => {
+		const { go, state } = setup();
+		state.colour.set('#ffffff');
+		state.alpha = 0.5;
+		go();
+		expect(state.at).toEqual([['#102030', 1]]);
+		expect(['#' + state.colour.getHexString(), state.alpha]).toEqual(['#ffffff', 0.5]);
+		stopMirror();
+	});
+	it('not in a pass that swaps the materials, nor for another mirror', () => {
+		const { go, scene, cam, state } = setup();
+		scene.overrideMaterial = new THREE.MeshBasicMaterial();
+		go();
+		scene.overrideMaterial = null;
+		const other = new THREE.PerspectiveCamera();
+		mirrorCamera(other, cam, 0, new Float32Array(24));
+		other.position.y = 3;
+		other.updateMatrixWorld(true);
+		go(other);
+		expect(state.at).toHaveLength(0);
+		stopMirror();
+	});
+	it('a drawing that fails puts everything back and shows no picture', () => {
+		const { go, renderer, state } = setup(() => {
+			throw new Error('lost');
+		});
+		expect(go).toThrow('lost');
+		expect([renderer.xr.enabled, renderer.shadowMap.autoUpdate, state.target, mirrorDebug().on]).toEqual([true, true, null, false]);
+		stopMirror();
+	});
+});
+
+it("counts every texture a material can bind, a shader graph's too", () => {
+	const m = new THREE.MeshPhysicalMaterial({ map: new THREE.Texture(), normalMap: new THREE.Texture() });
+	const plain = texturesOf(m);
+	expect(plain).toBe(4);
+	m.onBeforeCompile = () => {};
+	m.userData.shaderUniforms = Object.fromEntries([...Array(9)].map((_, i) => ['t' + i, { value: i ? new THREE.Texture() : null }]));
+	m.userData.shaderUniforms.speed = { value: 2 };
+	expect(texturesOf(m)).toBe(plain + 5 + 9);
+	expect(texturesOf(new THREE.MeshPhysicalMaterial({ transmission: 1 }))).toBe(3);
 });

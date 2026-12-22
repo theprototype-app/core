@@ -19,6 +19,8 @@ const MIN_OUTER_PX = 480;
 const BUDGET_MS = 5;
 /** and is tried again after this long (ms) */
 const RETRY_MS = 20000;
+/** a scene that was too dear every time waits longer each time, up to this (ms) */
+const RETRY_MAX_MS = 300000;
 /** parts within this height of each other are one ground (m) */
 const STEP = 0.05;
 /** the largest meshes looked at, and the triangles sampled of each */
@@ -30,6 +32,20 @@ const b = new THREE.Vector3();
 const c = new THREE.Vector3();
 const box = new THREE.Box3();
 const world = new THREE.Matrix4();
+
+/** The most texture slots a material can take by itself, features that patch it included. @param {any} material */
+export function texturesOf(material) {
+	let n = 2; // room for what a feature adds
+	for (const k in material) if (material[k]?.isTexture) n++;
+	if (material.transmission > 0) n++; // the picture behind the glass
+	if (Object.hasOwn(material, 'onBeforeCompile')) n += 5; // painted ground: four layers and where they lie
+	// a shader graph brings as many as its author likes; one still loading is null, a cloned material holds plain copies
+	for (const u of Object.values(material.userData?.shaderUniforms ?? {})) {
+		const v = /** @type {any} */ (u)?.value;
+		if (v === null || v?.isTexture || v?.uuid) n++;
+	}
+	return n;
+}
 
 /** The level ground of a scene: heights with the area that lies on them, the largest first.
  * @param {any[]} meshes with fresh world matrices @returns {{ y: number, area: number }[]} */
@@ -146,12 +162,21 @@ const view = new Float32Array(32);
 let inside = false;
 let cost = 0;
 let offUntil = 0;
+let retry = RETRY_MS;
+/** the renderer's clear colour between frames */
+const clearTrue = new THREE.Color();
+let clearTrueAlpha = 1;
+const clearNow = new THREE.Color();
 let draws = 0;
 const size = new THREE.Vector2();
 
 /** @param {any} renderer @param {any} scene @param {any} camera */
 function draw(renderer, scene, camera) {
-	if (inside || !renderer.isWebGLRenderer || renderer.xr.isPresenting || !camera.isPerspectiveCamera) return;
+	// a pass that swaps every material (motion vectors) shows no puddle, and a second drawing would upset its history
+	if (inside || scene.overrideMaterial || !renderer.isWebGLRenderer || renderer.xr.isPresenting || !camera.isPerspectiveCamera) return;
+	// a slanted near plane is another mirror's camera (planar water): no mirror in a mirror
+	const e = camera.projectionMatrix.elements;
+	if (e[2] !== 0 || e[6] !== 0) return;
 	const outer = renderer.getRenderTarget();
 	if (outer) size.set(outer.width, outer.height);
 	else renderer.getDrawingBufferSize(size);
@@ -186,6 +211,9 @@ function draw(renderer, scene, camera) {
 	const mip = renderer.getActiveMipmapLevel();
 	const shadows = renderer.shadowMap.autoUpdate;
 	const xr = renderer.xr.enabled;
+	// inside three's glass pass the colour is a passing white, which a nested glass pass would keep for good
+	renderer.getClearColor(clearNow);
+	const clearNowAlpha = renderer.getClearAlpha();
 	inside = true;
 	MIRROR[19] = 0; // and nothing reads the picture while it is being drawn
 	MIRROR_MAP.map = null;
@@ -193,6 +221,7 @@ function draw(renderer, scene, camera) {
 	try {
 		renderer.xr.enabled = false;
 		renderer.shadowMap.autoUpdate = false;
+		renderer.setClearColor(clearTrue, clearTrueAlpha);
 		renderer.setRenderTarget(target);
 		renderer.state.buffers.depth.setMask(true);
 		renderer.clear();
@@ -202,15 +231,18 @@ function draw(renderer, scene, camera) {
 		draws++;
 	} finally {
 		for (const o of hidden) o.visible = true;
+		renderer.setClearColor(clearNow, clearNowAlpha);
 		renderer.shadowMap.autoUpdate = shadows;
 		renderer.xr.enabled = xr;
 		renderer.setRenderTarget(outer, cube, mip);
 		inside = false;
 	}
 	// the first pictures compile programs: a slow start is not a slow scene
-	cost += (Math.min(performance.now() - began, 25) - cost) * 0.04;
-	if (cost > BUDGET_MS && draws > 60) {
-		offUntil = performance.now() + RETRY_MS;
+	if (draws <= 8) return;
+	cost += (Math.min(performance.now() - began, 25) - cost) * 0.15;
+	if (cost > BUDGET_MS && draws > 24) {
+		offUntil = performance.now() + retry;
+		retry = Math.min(retry * 2, RETRY_MAX_MS);
 		cost = 0;
 		draws = 0;
 	}
@@ -230,9 +262,13 @@ export function scanMirror(scene) {
 	});
 }
 
-/** One frame. @param {any} scene @param {boolean} wanted something here is wet, on a computer, in the standard view */
-export function tickMirror(scene, wanted) {
+/** One frame. @param {any} renderer @param {any} scene @param {boolean} wanted something here is wet, on a computer, in the standard view */
+export function tickMirror(renderer, scene, wanted) {
 	tick++;
+	if (wanted) {
+		renderer.getClearColor(clearTrue);
+		clearTrueAlpha = renderer.getClearAlpha();
+	}
 	const q = get(qualityOverrides);
 	if (!wanted || !levels.length || q.postOff || q.aoOff || q.lookLite || q.dprScale < 0.8 || performance.now() < offUntil) return stopMirror();
 	if (trigger?.parent === scene) return;

@@ -19,16 +19,17 @@ function sockets(map) {
 /**
  * @param {{ group: string, nodes: any[] }[]} families the definitions, palette order
  * @param {(type: string) => string} docOf the manual's line for a type
+ * @param {(type: string) => string} [noteOf] the card's own line for a type
  * @returns {string} the block between (and without) the markers
  */
-export function renderNodeReference(families, docOf) {
+export function renderNodeReference(families, docOf, noteOf = () => '') {
 	const total = families.reduce((n, family) => n + family.nodes.length, 0);
 	const out = [`${total} node types in ${families.length} groups, in palette order. *Out* is the type of the node's own output; named outputs follow it.`, ''];
 	for (const family of families) {
 		out.push(`### ${family.group}`, '', '| Node | Type | Out | Inputs | What it does |', '|---|---|---|---|---|');
 		for (const def of family.nodes) {
 			const outs = [def.sockets.out, ...Object.entries(def.sockets.outHandles ?? {}).map(([name, type]) => `\`${name}\` ${type}`)].join(', ');
-			const marks = [def.referenceJs === true ? '*Converts to code.*' : '', def.note ? `Card note: ${def.note}` : ''].filter(Boolean);
+			const marks = [def.referenceJs === true ? '*Converts to code.*' : '', (def.note ?? noteOf(def.type)) ? `Card note: ${def.note ?? noteOf(def.type)}` : ''].filter(Boolean);
 			out.push(`| ${cell(def.label)} | \`${def.type}\` | ${cell(outs)} | ${cell(sockets(def.sockets.in))} | ${cell([docOf(def.type), ...marks].join(' '))} |`);
 		}
 		out.push('');

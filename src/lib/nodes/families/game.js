@@ -274,13 +274,30 @@ export default {
 				{ key: 'look', kind: 'text', placeholder: 'Dusk', maxLength: 60, doc: 'a look name: the scene\'s looks, then the project\'s, then a preset (Night, Sunset)' },
 				{ key: 'blend', kind: 'number', min: 0, max: 60, step: 0.1, doc: 'seconds to blend from the look now' }
 			],
-			note: 'Blends to a named look in Play. Each peer blends its own view; the scene look comes back when Play ends.',
 			sockets: { out: 'effect', in: { trigger: 'event' } },
 			card: 'AnimationNode',
 			fire: {
 				gate: 'seen',
 				// tpenv-v1: LOCAL per peer (the setlook rule): a play layer over the authored look, gone when Play ends
 				run: (node, { data }, rt) => rt.runPlayLook(String(data.look ?? '').trim(), data.blend)
+			}
+		},
+		// SET RAIN: how hard it rains in Play. A play layer like Set Look Preset: the authored rain comes back when Play ends.
+		{
+			type: 'setrain',
+			label: 'Set Rain',
+			defaults: { level: 0.8, seconds: 8 },
+			inputs: ['trigger'],
+			params: [
+				{ key: 'level', kind: 'range', min: 0, max: 1, step: 0.01, doc: '0 = the rain stops and things dry, 1 = a downpour' },
+				{ key: 'seconds', kind: 'number', min: 0, max: 600, step: 1, doc: 'how long things take to get that wet (or dry); puddles take longer' }
+			],
+			aliases: ['weather'],
+			sockets: { out: 'effect', in: { trigger: 'event', level: 'number' } },
+			card: 'AnimationNode',
+			fire: {
+				gate: 'seen',
+				run: (node, { data, stamp, time }, rt) => rt.runPlayRain(data.level, data.seconds, stamp, time)
 			}
 		},
 		// "which camera does the game start from" — placed in the SCENE graph. Every peer
@@ -445,7 +462,6 @@ export default {
 				{ key: 'key', kind: 'text', placeholder: 'best', maxLength: 60 },
 				{ key: 'mode', kind: 'select', options: ['set', 'max', 'min', 'add'] }
 			],
-			note: 'Saved on this device only. Never sent to other players, never in the scene file.',
 			// 30 P4
 			sockets: { out: 'effect', in: { trigger: 'event', value: 'number' } },
 			// 30 P4: the device-local pair (the second registry — the catalog is the first)
@@ -466,7 +482,6 @@ export default {
 				{ key: 'key', kind: 'text', placeholder: 'best', maxLength: 60 },
 				{ key: 'output', kind: 'select', options: ['number', 'text'] }
 			],
-			note: 'Reads what THIS device saved. Each player sees their own.',
 			// 30 P4: the readable half of Store Value (a number socket; `output: text` carries a
 			// string down the same channel, the hudtext precedent)
 			sockets: { out: 'number' },
@@ -490,7 +505,6 @@ export default {
 			label: 'On Page Event',
 			defaults: { name: 'buy', pulse: 0.3 },
 			params: [pageName('buy', 'sends')],
-			note: 'Fires when the embedding web page sends this event.',
 			sockets: { out: 'event', outHandles: { value: 'any' } },
 			card: 'AnimationNode',
 			eval: (node, ctx, rt) => ({ __default: shared.evalPulseWindow(node, ctx, rt), __handles: { value: pageEventValues.get(node.id) ?? 0 } })
@@ -502,7 +516,6 @@ export default {
 			inputs: ['trigger', 'value'],
 			inputLabels: { value: 'value' },
 			params: [pageName('added', 'hears')],
-			note: 'Tells the embedding web page. Not in the editor.',
 			sockets: { out: 'effect', in: { trigger: 'event', value: 'any' } },
 			card: 'AnimationNode',
 			fire: {
@@ -520,7 +533,6 @@ export default {
 			inputs: ['trigger', 'object', 'variant'],
 			inputLabels: { object: 'object', variant: 'variant' },
 			params: [{ key: 'variant', kind: 'text', placeholder: 'Red', maxLength: 60, doc: 'a name from Inspector > Variants' }],
-			note: 'Shows a saved variant on the wired object.',
 			sockets: { out: 'effect', in: { trigger: 'event', object: 'object', variant: 'any' } },
 			card: 'AnimationNode',
 			fire: {
@@ -560,7 +572,6 @@ export default {
 				// synced map shows each person their own team or score. Absent = everyone (byte-unchanged).
 				{ key: 'who', kind: 'select', options: ['everyone', 'me'], label: 'for', doc: 'everyone = the value as it is; me = your own entry of a per-player value (a map keyed by player)' }
 			],
-			note: 'Reads a game value and writes it as text for HUD Text; the value output feeds HUD Bar. For: me shows each player their own entry of a per-player value.',
 			sockets: { out: 'any', in: { value: 'any', max: 'number' }, outHandles: { value: 'number', max: 'number' } },
 			card: 'AnimationNode',
 			eval(node, { d, input }, rt) {
@@ -590,7 +601,6 @@ export default {
 				// 103 (H6): the default feel — a rumble sized to the shake, where the shake plays
 				{ key: 'vibrate', kind: 'toggle' }
 			],
-			note: 'Shakes the Play camera on this device (never in VR). me = the player who made the pulse.',
 			sockets: { out: 'effect', in: { trigger: 'event' } },
 			card: 'AnimationNode',
 			fire: GAME_FEEL_FX_FIRE
@@ -607,7 +617,6 @@ export default {
 				{ key: 'who', kind: 'select', options: ['me', 'everyone'] },
 				{ key: 'vibrate', kind: 'toggle' }
 			],
-			note: 'A colour over the screen that fades out, on this device. Reduced motion keeps it faint.',
 			sockets: { out: 'effect', in: { trigger: 'event' } },
 			card: 'AnimationNode',
 			fire: GAME_FEEL_FX_FIRE
@@ -622,7 +631,6 @@ export default {
 				{ key: 'who', kind: 'select', options: ['me', 'everyone'] },
 				{ key: 'vibrate', kind: 'toggle' }
 			],
-			note: 'Holds this device\'s picture for a moment. The game and physics keep running.',
 			sockets: { out: 'effect', in: { trigger: 'event' } },
 			card: 'AnimationNode',
 			fire: GAME_FEEL_FX_FIRE
@@ -644,7 +652,6 @@ export default {
 				{ key: 'seconds', kind: 'range', min: 0.3, max: 15, step: 0.1 },
 				{ key: 'color', kind: 'text', placeholder: '#ffd76a', maxLength: 20 }
 			],
-			note: 'A big banner on every screen (and in VR) in Play. Each player sees it from the same pulse. In Edit it goes to the Debugger console instead.',
 			// 30b (core-games): the Game Feel family — an event, a wired number for {v}, a PLACE
 			// (an object: an undeclared handle types as 'number' and would refuse an Object
 			// Selector), and Game Music's on/off
@@ -665,7 +672,6 @@ export default {
 				// 53 (A6): blank = "[sound name]" for players with Captions on; '-' = no caption
 				{ key: 'caption', kind: 'text', placeholder: 'caption (blank = [name], - = none)', maxLength: 120 }
 			],
-			note: 'Built-in sounds, no files. Played on each device, at the wired object when there is one.',
 			sockets: { out: 'effect', in: { trigger: 'event', at: 'object' } },
 			card: 'AnimationNode',
 			fire: GAME_FEEL_FIRE
@@ -682,7 +688,6 @@ export default {
 				{ key: 'lift', kind: 'range', min: -2, max: 4, step: 0.1 },
 				{ key: 'color', kind: 'text', placeholder: 'the kind\'s own colours', maxLength: 20 }
 			],
-			note: 'A short particle burst, pooled. Any number of these costs nothing between pulses.',
 			sockets: { out: 'effect', in: { trigger: 'event', at: 'object' } },
 			card: 'AnimationNode',
 			fire: GAME_FEEL_FIRE
@@ -696,7 +701,6 @@ export default {
 				{ key: 'pattern', kind: 'select', options: [...HAPTIC_PATTERN_NAMES] },
 				{ key: 'hand', kind: 'select', options: ['both', 'left', 'right'] }
 			],
-			note: 'VR controllers, on every player. Vibrate does more: gamepads, phones, one player only.',
 			sockets: { out: 'effect', in: { trigger: 'event' } },
 			card: 'AnimationNode',
 			fire: GAME_FEEL_FIRE
@@ -718,7 +722,6 @@ export default {
 				{ key: 'hand', kind: 'select', options: ['both', 'left', 'right'] },
 				{ key: 'who', kind: 'select', options: ['me', 'everyone'] }
 			],
-			note: 'Gamepads, phones (Android) and VR controllers, in Interact or Play only. me = the player who made the pulse.',
 			sockets: { out: 'effect', in: { trigger: 'event', strength: 'number' } },
 			card: 'AnimationNode',
 			fire: {
@@ -740,7 +743,6 @@ export default {
 				{ key: 'volume', kind: 'range', min: 0, max: 1, step: 0.05 },
 				{ key: 'while', kind: 'select', options: ['always', 'round'] }
 			],
-			note: 'Plays while you are in Interact or Play (never in the editor); each device hears its own.',
 			sockets: { out: 'effect', in: { on: 'boolean' } },
 			card: 'AnimationNode'
 		},
@@ -761,7 +763,6 @@ export default {
 				{ key: 'max', kind: 'range', min: -100, max: 100, step: 1, label: 'max (range)' },
 				{ key: 'options', kind: 'text', placeholder: 'a, b, c (choice)', maxLength: 120 }
 			],
-			note: 'One row in the game\'s Settings, saved on this device for this game. Wire it into anything that takes true/false or a number.',
 			// 31: a player's setting. Typed by its commonest kind (a toggle: true/false); a range's
 			// number or a choice's text rides the same socket — resolveInputs never coerces a value
 			sockets: { out: 'boolean' },
@@ -791,7 +792,6 @@ export default {
 				{ key: 'returnAfter', kind: 'range', min: 0, max: 30, step: 0.5, doc: 'seconds before it glides home' },
 				{ key: 'returnTime', kind: 'range', min: 0.1, max: 5, step: 0.1, doc: 'seconds the glide takes' }
 			],
-			note: 'Works without the simulation. A dynamic body during a run is carried by physics as before.',
 			sockets: { out: 'effect' },
 			// 85 I1
 			aliases: ['grab', 'pickup', 'carry', 'holdable'],
@@ -810,7 +810,6 @@ export default {
 				{ key: 'eyeHeight', kind: 'range', min: 0.2, max: 1.5, step: 0.05, doc: 'eyes above the seat top, in metres' },
 				{ key: 'forward', kind: 'range', min: -1, max: 1, step: 0.05, doc: 'shift the spot toward the front (a sofa\'s cushion edge)' }
 			],
-			note: 'Desktop: in Play. VR: in Interact. A seat with someone on it says so.',
 			sockets: { out: 'effect' },
 			// 85 I3
 			aliases: ['sit', 'seat', 'chair', 'sofa'],
@@ -823,7 +822,6 @@ export default {
 			defaults: {},
 			inputs: ['enabled'],
 			inputLabels: { enabled: 'enabled - unwired = on (pointing picks things up)' },
-			note: 'Off = objects move only when a hand touches them. Each player\'s own switch; the editor is never affected.',
 			// 31: a DECLARATION (the gamemusic shape) — it drives nothing
 			// 31
 			sockets: { out: 'effect', in: { enabled: 'boolean' } },
@@ -843,7 +841,6 @@ export default {
 				{ key: 'hold', kind: 'range', min: 0, max: 1, step: 0.05, label: 'held for (s)' },
 				{ key: 'cooldown', kind: 'range', min: 0.2, max: 5, step: 0.1, label: 'at most one per (s)' }
 			],
-			note: 'VR, in Interact or Play. `point` is where the hands met. Wire it into a Spawn\'s place or an Effect Burst.',
 			// 31: the clap — the pulse unnamed, `point` (vector3) and `byMe` named (OUTPUT_HANDLES)
 			// 31
 			sockets: { out: 'event', in: { enabled: 'boolean' }, outHandles: { point: 'vector3', byMe: 'boolean' } },

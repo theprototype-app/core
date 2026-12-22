@@ -1,1 +1,0 @@
-- Scripts: code in a scene that nests or recurses too deep no longer affects the scripts beside it. The app starts its script engine again, the other scripts, HUD elements and behaviours carry on with their state, and the code that did it stops with a notice on its node.

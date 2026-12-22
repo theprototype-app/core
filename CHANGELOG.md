@@ -6,6 +6,10 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 2.5.1: Scripts carry on when one goes wrong
+
+- **Scripts**: when one script in a scene goes badly wrong, the other scripts, HUD elements and behaviours now carry on with their state. The script that caused it stops, with a notice on its node.
+
 ## 2.5.0: Agents that work together, a community library and safer reconnects
 
 ### Agents that work together

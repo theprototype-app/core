@@ -4,9 +4,9 @@ import { clothLook, uvMetres } from '../../src/lib/softbody/clothLook.js';
 import { sheet } from '../../src/lib/softbody/clothCore.js';
 import { tornPlan, roundCrumples, THREAD_VERTS } from '../../src/lib/softbody/tearDraw.js';
 
-const compile = (m) => {
+const compile = (/** @type {any} */ m) => {
 	const L = THREE.ShaderLib.physical;
-	const shader = { uniforms: {}, vertexShader: L.vertexShader, fragmentShader: L.fragmentShader };
+	const shader = { uniforms: /** @type {any} */ ({}), vertexShader: L.vertexShader, fragmentShader: L.fragmentShader };
 	m.onBeforeCompile(shader, null);
 	return shader;
 };
@@ -74,7 +74,7 @@ describe('how cloth looks up close', () => {
 	});
 	it('a sharp crumple is drawn round, a gentle fold stays', () => {
 		const s = sheet(1, 1, 5, 5);
-		const at = (z) => { const p = Float32Array.from(s.positions); p[12 * 3 + 2] = z; return roundCrumples(p, s.index, [])[12 * 3 + 2]; };
+		const at = (/** @type {number} */ z) => { const p = Float32Array.from(s.positions); p[12 * 3 + 2] = z; return roundCrumples(p, s.index, [])[12 * 3 + 2]; };
 		expect(at(0.03)).toBeCloseTo(0.03, 6);
 		expect(at(0.3)).toBeLessThan(0.15);
 	});

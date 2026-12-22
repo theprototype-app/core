@@ -103,7 +103,8 @@ import { safeStorage } from './safeStorage';
 // 30 P4: the device-local store Store Value / Stored Value read and write (a leaf)
 import { sceneValueKey, sceneReadKey, readStored, writeStored } from './gameStorage';
 import { sendToPage, pageEventValues } from './embedHook.js';
-import { runPlayLook, runStorm, stormMoment } from './playLookHook.js'; // tpenv-v1
+import { runPlayLook } from './playLookHook.js'; // tpenv-v1
+import { runStorm, stormMoment } from './storm/stormHook.js';
 import { lazyOnce } from './lazyOnce.js';
 // 102b-embed row 16: Set Variant's LOCAL switch lives in the LAZY materialVariants chunk (off both boots)
 const withVariants = lazyOnce(() => import('./materialVariants.js'));

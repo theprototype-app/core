@@ -180,14 +180,64 @@ export const NODE_DOCS = {
 	transportbeat: "The shared music transport as a number - beat, bar, phase, bpm or playing - identical on every peer.",
 	notetrigger: "Plays a note on the connected audio device when a pulse arrives - a drum pad, a sampler pad, a synth key. Snap moves the note to the next beat or step of the shared transport.",
 	lightning: "Strikes lightning when a pulse arrives: at the wired point, at the connected object, or at a random place `distance` metres away. Everyone sees the same bolt; thunder follows at the speed of sound for each listener. At most two flashes a second whatever the graph asks, softer with reduced flashing.",
-	setstorm: "Changes the storm for this Play when a pulse arrives: off, distant, rolling, violent, or scene (the storm the scene was saved with). The scene's own storm comes back when Play ends.",
-	onlightning: "Pulses at every strike of the scene's storm, at the same moment for everyone: at the flash, or when the thunder reaches the middle of the scene. within (metres) keeps only close strikes. Needs a storm in the scene or a Set Storm node.",
+	setstorm: "Changes the storm for this Play when a pulse arrives: off, distant, rolling, violent, or scene (the storm the scene was saved with). The scene's own storm comes back when Play ends; someone who joins later sees that one.",
+	onlightning: "Pulses at every strike of the scene's storm, at the same moment for everyone: at the flash, or when the thunder reaches the middle of the scene. within (metres) keeps only close strikes. Needs a storm in the scene or a Set Storm node; Lightning nodes do not count, wire their trigger instead.",
 	onbeat: "Pulses on the shared music transport: every N beats or bars, shifted by an offset in beats. Every peer gets the same beats, and a wired Note Trigger plays exactly on the beat.",
 	euclid: "A Euclidean rhythm on the shared transport: k hits spread as evenly as possible over n steps, turned by a rotation (3 of 8 is x..x..x.).",
 	scalenote: "A MIDI note from a scale degree (0 is the root), or the third, fifth or seventh of the chord built on that degree.",
 	arpeggio: "Plays a chord's notes in turn, one per step of the shared transport (or a wired step): up, down, up and down, or a seeded shuffle.",
 	randomkey: "A random note of a scale, one per step of the shared transport. The seed is part of the node, so every player hears the same notes."
 };
+
+/** the one line a node's CARD shows under its rows (its most important fact, not the manual). Here and not on the
+ * definition: a definition is in every page's boot, a card is drawn by the node editor alone. A module's node says it
+ * with `note` on its own spec. @type {Record<string, string>} */
+export const NODE_NOTES = {
+	hoveranimate: 'energy: each hover adds a swing (a bell) · once · restart · while hovered · stop dead when it ends · in-out holds a hovered pose.',
+	toggleanim: 'Open/closed is shared and saved: everyone, and anyone who joins later, sees the same door.',
+	oscillate: 'Rotation swings about the pivot face: top for a hanging sign or lamp, left / right for a door.',
+	rotateto: 'A door: pivot left (or right), axis y, angle 90. Wire On Click into toggle.',
+	bodywave: 'Bends the look only (a vertex shader): physics and picking see the rest pose.',
+	windsway: 'Moves the look only (a vertex shader): physics and picking see the rest pose.',
+	waterflow: 'Best on the Water material preset; the look only (physics keeps the flat surface).',
+	jointtarget: 'An excavator boom: On Key Press into trigger, target 40.',
+	highlight: 'Each player sees what THEY point at. Works on materials with a glow (standard, physical, lambert, phong).',
+	jiggle: 'Each player sees their own wobble; the settings are shared.',
+	setlookpreset: 'Blends to a named look in Play. Each peer blends its own view; the scene look comes back when Play ends.',
+	storevalue: 'Saved on this device only. Never sent to other players, never in the scene file.',
+	storedvalue: 'Reads what THIS device saved. Each player sees their own.',
+	onpageevent: 'Fires when the embedding web page sends this event.',
+	sendtopage: 'Tells the embedding web page. Not in the editor.',
+	setvariant: 'Shows a saved variant on the wired object.',
+	gamevalue: 'Reads a game value and writes it as text for HUD Text; the value output feeds HUD Bar. For: me shows each player their own entry of a per-player value.',
+	camerashake: 'Shakes the Play camera on this device (never in VR). me = the player who made the pulse.',
+	screenflash: 'A colour over the screen that fades out, on this device. Reduced motion keeps it faint.',
+	hitpause: 'Holds this device\'s picture for a moment. The game and physics keep running.',
+	announce: 'A big banner on every screen (and in VR) in Play. Each player sees it from the same pulse. In Edit it goes to the Debugger console instead.',
+	gamesound: 'Built-in sounds, no files. Played on each device, at the wired object when there is one.',
+	effectburst: 'A short particle burst, pooled. Any number of these costs nothing between pulses.',
+	hapticpulse: 'VR controllers, on every player. Vibrate does more: gamepads, phones, one player only.',
+	vibrate: 'Gamepads, phones (Android) and VR controllers, in Interact or Play only. me = the player who made the pulse.',
+	gamemusic: 'Plays while you are in Interact or Play (never in the editor); each device hears its own.',
+	gamesetting: 'One row in the game\'s Settings, saved on this device for this game. Wire it into anything that takes true/false or a number.',
+	grabbable: 'Works without the simulation. A dynamic body during a run is carried by physics as before.',
+	sitspot: 'Desktop: in Play. VR: in Interact. A seat with someone on it says so.',
+	pointgrab: 'Off = objects move only when a hand touches them. Each player\'s own switch; the editor is never affected.',
+	onclap: 'VR, in Interact or Play. `point` is where the hands met. Wire it into a Spawn\'s place or an Effect Burst.',
+	hudvisible: 'Per player: each peer shows or hides it on its own HUD.',
+	dialogue: 'Lines as Speaker: text. "> choice [set x = 1] -> label" picks; "# label" starts a part; "[if x = 1]" in front of a line, a jump or a choice makes it count only while that holds. Only the player who started it sees it. Pulses when the talk ends.',
+	objectselector: 'Pick by tag, group or name: effects act on every match, a trigger fires for any (Fired Object says which).',
+	firedobject: 'The object the wired trigger fired for last.',
+	spawn: 'Copies exist only while the simulation runs. Never saved. The host spawns; every peer receives the copy.',
+	decalstamp: 'Marks exist only while the game runs. The peer running physics stamps; everyone sees the same marks.',
+	onhover: 'Wire it into an Object Selector, or put it in the object\'s own flow. Mouse in Interact, the crosshair in Play, a tap on a phone, the laser in VR.',
+	lightning: 'One bolt per trigger, for everyone; the thunder arrives later the farther away you are. At most two flashes a second, softer with reduced flashing.',
+	setstorm: "Changes the storm while playing; 'scene' goes back to the scene's own, and so does the end of Play. Someone who joins later sees the scene's own storm.",
+	onlightning: 'Pulses at each strike of the storm, at the same moment for everyone. Thunder = when it reaches the middle of the scene. Lightning nodes do not count: wire their trigger instead.'
+};
+
+/** @param {string} type */
+export const nodeNote = (type) => (Object.hasOwn(NODE_NOTES, type) ? NODE_NOTES[type] : '');
 
 /** the one-line manual for a node type, or '' for a type without one (a module's node) @param {string} type */
 export function nodeDoc(type) {

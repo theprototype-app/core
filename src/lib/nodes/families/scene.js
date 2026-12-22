@@ -16,7 +16,6 @@ export default {
 				{ key: 'pick', kind: 'select', options: ['object', 'tag', 'group', 'name'] },
 				{ key: 'match', kind: 'text', maxLength: 120, doc: 'tag: a tag; group: a group uuid; name: a glob (Star*, ? = one character, no * = contains)' }
 			],
-			note: 'Pick by tag, group or name: effects act on every match, a trigger fires for any (Fired Object says which).',
 			sockets: { out: 'object', in: { _default: 'effect' } },
 			card: 'ObjectSelectorNode',
 			eval(node, { d }, rt) {
@@ -35,7 +34,6 @@ export default {
 			label: 'Fired Object',
 			defaults: {},
 			inputs: ['trigger'],
-			note: 'The object the wired trigger fired for last.',
 			sockets: { out: 'object', in: { trigger: 'event' } },
 			card: 'AnimationNode',
 			eval(node, { allEdges }, rt) {
@@ -132,7 +130,6 @@ export default {
 				{ key: 'spread', kind: 'range', min: 0, max: 5, step: 0.1 }
 			],
 			// the two things that WILL be reported otherwise
-			note: 'Copies exist only while the simulation runs. Never saved. The host spawns; every peer receives the copy.',
 			// B7: a spawner's Object Selector names the TEMPLATE it copies, not a target it
 			// writes to — but the channel is the same one, so no coercion table change
 			// B7: `source` is the alternative to an Object Selector edge (impulse's `target`
@@ -167,7 +164,6 @@ export default {
 				{ key: 'lifetime', kind: 'range', min: 0, max: 600, step: 1, label: 'seconds (0 = for the run)' },
 				{ key: 'cap', kind: 'range', min: 1, max: 64, step: 1, label: 'most at once (oldest go)' }
 			],
-			note: 'Marks exist only while the game runs. The peer running physics stamps; everyone sees the same marks.',
 			sockets: { out: 'effect', in: { trigger: 'event', source: 'object', target: 'object', point: 'vector3', normal: 'vector3' } },
 			card: 'AnimationNode'
 		},
@@ -179,17 +175,16 @@ export default {
 			defaults: { distance: 300, thunder: 0.9, color: '#cfd8ff' },
 			inputs: ['trigger', 'target', 'position'],
 			inputLabels: {
-				target: 'on: the object it strikes',
-				position: 'at: a world point (wins over the object)'
+				target: 'object it strikes',
+				position: 'world point'
 			},
 			params: [
-				{ key: 'distance', kind: 'range', min: 20, max: 5000, step: 10, label: 'how far (m), with no place wired' },
+				{ key: 'distance', kind: 'range', min: 20, max: 5000, step: 10, label: 'how far (m)' },
 				{ key: 'thunder', kind: 'range', min: 0, max: 1, step: 0.05 },
 				{ key: 'color', kind: 'color' }
 			],
-			note: 'One bolt per trigger, for everyone; the thunder arrives later the farther away you are. At most two flashes a second, softer with reduced flashing.',
 			sockets: { out: 'effect', in: { trigger: 'event', target: 'object', position: 'vector3' } },
-			aliases: ['bolt', 'thunder', 'lightningbolt', 'strike', 'thunderbolt'],
+			aliases: ['bolt', 'thunder', 'strike'],
 			card: 'AnimationNode',
 			fire: { gate: 'seen', run: (node, { data, stamp }, rt) => rt.runStorm(node, data, stamp) }
 		},
@@ -199,9 +194,8 @@ export default {
 			defaults: { storm: 'rolling' },
 			inputs: ['trigger'],
 			params: [{ key: 'storm', kind: 'select', options: ['off', 'distant', 'rolling', 'violent', 'scene'] }],
-			note: "Changes the storm while playing; 'scene' goes back to the scene's own, and so does the end of Play. Someone who joins later sees the scene's own storm.",
 			sockets: { out: 'effect', in: { trigger: 'event' } },
-			aliases: ['storm', 'thunderstorm', 'startstorm', 'weather'],
+			aliases: ['storm', 'weather'],
 			card: 'AnimationNode',
 			fire: { gate: 'seen', run: (node, { data, stamp }, rt) => rt.runStorm(node, data, stamp) }
 		},
@@ -213,9 +207,8 @@ export default {
 				{ key: 'on', kind: 'select', options: ['flash', 'thunder'] },
 				{ key: 'within', kind: 'number', min: 0, max: 5000, step: 10, label: 'within (m, 0 = any)' }
 			],
-			note: "Pulses at each strike of the storm, at the same moment for everyone. Thunder = when it reaches the middle of the scene. Lightning nodes do not count: wire their trigger instead.",
 			sockets: { out: 'event' },
-			aliases: ['onstorm', 'onthunder', 'onstrike'],
+			aliases: ['onthunder', 'onstrike'],
 			schedule: { beat: 'storm' },
 			card: 'AnimationNode',
 			eval(node, { ctx, time, d }, rt) {

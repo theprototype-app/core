@@ -6,7 +6,7 @@
 	import Segmented from '../../ui/Segmented.svelte';
 	import UiButton from '../../ui/Button.svelte';
 	import { get } from 'svelte/store';
-	import { environment, setSceneStorm, withStorm } from '$lib/environment';
+	import { environment, setSceneStorm, withStorm } from '$lib/environmentEdit.js';
 	import { stormOf } from '$lib/storm/stormState.js';
 	import { STORM_PRESETS } from '$lib/storm/stormCore.js';
 	import { reducedFlash } from '$lib/motion';

@@ -168,11 +168,11 @@ h.run(async () => {
 	await h.eventually(() => storm(J), (d) => d.thunder > was.t, '4. thunder follows', 10000);
 	h.check((await J.page.evaluate(() => window.__tp.test.v1.captions?.captionsDebug?.()?.last ?? [])).includes('Thunder'), '4. ...with its caption');
 	await J.page.keyboard.press('v');
-	await h.eventually(() => J.page.evaluate(() => window.__tp.test.v1.environment.stormNow()?.rate ?? 0), (r) => r === 14, '4. Set Storm: violent on the joiner', 10000);
+	await h.eventually(() => J.page.evaluate(() => window.__tp.test.v1.storm.stormNow()?.rate ?? 0), (r) => r === 14, '4. Set Storm: violent on the joiner', 10000);
 	await h.eventually(() => J.page.evaluate(() => window.__tp.test.v1.flowRuntime.nodeValueOf('on')), (v) => Number(v) > 0, '4. On Lightning pulses at a strike', 30000);
 	h.check(!(await env(J)).storm && !(await env(A)).storm, "4. the scene's own storm (none) is untouched");
 	for (const p of [A, J]) await p.page.evaluate(() => window.__tp.test.v1.isLocked.set(false));
-	await h.eventually(() => J.page.evaluate(() => window.__tp.test.v1.environment.stormNow()), (s) => s === null, '4. ...and is back when Play ends', 10000);
+	await h.eventually(() => J.page.evaluate(() => window.__tp.test.v1.storm.stormNow()), (s) => s === null, '4. ...and is back when Play ends', 10000);
 
 	console.log('\n=== 5. the AI sets it, after asking ===');
 	let changed = 0;

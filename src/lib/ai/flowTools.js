@@ -531,14 +531,15 @@ export async function describeNodeTypesTool(args, opts) {
 	// descriptions only: the types, sockets and params below come from tables already on the page
 	/** @type {(type: string) => string} */
 	let nodeDoc = () => '';
+	let nodeNote = nodeDoc;
 	let docsMissing = false;
 	await ensureCodeNodes().catch(() => {}); // LIB-03 / LIB-05: the standard library joins every answer (search, cards, the list)
 	try {
-		({ nodeDoc } = await ensureNodeDocs());
+		({ nodeDoc, nodeNote } = await ensureNodeDocs());
 	} catch {
 		docsMissing = true;
 	}
-	const answer = /** @type {any} */ (describeNodeTypesAnswer(args, opts, nodeDoc));
+	const answer = /** @type {any} */ (describeNodeTypesAnswer(args, opts, nodeDoc, nodeNote));
 	if (docsMissing && answer && typeof answer === 'object' && !answer.error) {
 		answer.docs = 'the one-line descriptions did not load (the tab needs a reload); types, inputs, outputs and params are complete';
 	}
@@ -580,14 +581,15 @@ function markModuleRows(answer, mods) {
 	return answer;
 }
 
-/** @param {any} args @param {{physics?: boolean} | undefined} opts @param {(type: string) => string} nodeDoc */
-function describeNodeTypesAnswer(args, opts, nodeDoc) {
+/** @param {any} args @param {{physics?: boolean} | undefined} opts @param {(type: string) => string} nodeDoc @param {(type: string) => string} nodeNote */
+function describeNodeTypesAnswer(args, opts, nodeDoc, nodeNote) {
 	const mods = new Set(moduleNodeTypes());
 	return markModuleRows(describeNodeTypes(args, {
 		vocabulary: aiNodeVocabulary(!!opts?.physics || physicsToolsEnabled()),
 		spec: (t) => withDirectTarget(t, mods.has(t) ? moduleCardSpec(findNodeSpec(t)) : findNodeSpec(t)),
 		// a module row's own doc goes under `moduleDoc` (markModuleRows), marked as the module author's text
 		doc: (t) => (mods.has(t) ? '' : nodeDoc(t)),
+		note: (t) => (mods.has(t) ? '' : nodeNote(t)),
 		// D24's own lists (edgeHandles.js), so what this tool says is exactly what an edge is checked against;
 		// params are listed separately (a wire into a param key drives it)
 		inputs: (t) => {

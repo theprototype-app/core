@@ -53,7 +53,7 @@ import { sessions, loadSessions, deleteSession } from './sessions';
 import { projectManifest, keepableHashes } from './projectManifest';
 import { deletedLog, purgeDeletedItem } from './sharedLibrary';
 import { prefabs, removePrefab } from './prefabs';
-import { envPresets, deleteEnvPreset } from './environment';
+import { envPresets, deleteEnvPreset } from './environmentEdit.js';
 import { deleteMaterialPreset } from './materialPresets'; // 37 R5
 import { userModules, removeUserModule } from './userModules';
 import { sharedThumbs, forgetSharedThumb } from './assetShare';

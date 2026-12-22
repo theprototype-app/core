@@ -217,7 +217,7 @@ export const DEBUG_HOOKS = [
 	['scatterSources', () => import('./scatterSources')],
 	['scatterThin', () => import('./scatterThin')],
 	['userModules', () => import('./userModules')],
-	['environment', () => import('./environment')],
+	['environment', () => import('./environmentEdit.js')],
 	['storm', () => import('./storm/stormRuntime.js')],
 	// 37-hdri: the HDRI layer (hdriDebug, installHdriLayer) + its leaf stores (skyEnv, envToneMapping, hdriStatus) + the pure core
 	['hdri', () => import('./hdri/hdriRuntime.js')],

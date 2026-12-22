@@ -5,7 +5,7 @@ import { planStorm } from '../../src/lib/ai/sceneSetupCore.js';
 import { STORM_PRESETS } from '../../src/lib/storm/stormCore.js';
 import setLook from '../../src/lib/agent/catalog/set_look.js';
 import scene from '../../src/lib/nodes/families/scene.js';
-import { setStormHandler, runStorm, stormMoment } from '../../src/lib/playLookHook.js';
+import { stormMoment } from '../../src/lib/storm/stormHook.js';
 
 describe('set_look sky {storm}', () => {
 	it('takes a preset, fields, null and off', () => {
@@ -34,9 +34,7 @@ describe('the listing', () => {
 });
 
 describe('the nodes hand over the replicated stamp', () => {
-	it('no handler yet (no environment): silent', () => {
-		setStormHandler(null);
-		expect(() => runStorm('lightning', { data: {}, id: 'a', at: 1 })).not.toThrow();
+	it('nothing loaded yet: On Lightning has no moment', () => {
 		expect(stormMoment({}, 5, 0)).toBe(null);
 	});
 	it('Lightning and Set Storm fire on a seen stamp only, On Lightning is derived', () => {

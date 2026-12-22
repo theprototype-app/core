@@ -142,7 +142,7 @@ export function screenFlash(opts = {}) {
 	const seconds = clamp(opts.seconds, 0.05, 3, 0.25);
 	// at most two flashes a second over every source, whatever a scene asks for (photosensitivity)
 	if (!flashGuard.allow(now(), soft)) return false;
-	const color = /^#[0-9a-f]{3,8}$/i.test(String(opts.color ?? '')) ? safeFlashColor(String(opts.color).slice(0, 7)) : '#ffffff';
+	const color = safeFlashColor(opts.color);
 	if (!flashEl || !flashEl.isConnected) {
 		flashEl = document.createElement('div');
 		flashEl.id = 'tp-screen-flash';

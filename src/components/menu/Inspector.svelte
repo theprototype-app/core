@@ -251,22 +251,10 @@
 		envPresets,
 		peerEnvPresets,
 		presetPayload,
-		editRigComponent,
-		addEnvLight,
-		updateEnvLight,
-		removeEnvLight,
-		convertToEnvironment,
-		convertFromEnvironment,
-		snapshotPreset,
-		saveEnvPreset,
-		deleteEnvPreset,
-		exportEnvPreset,
-		importEnvPreset,
-		applyCustomPreset,
 		editEnvSky,
-		resetEnvParts,
 		previewEnvironment
 	} from '$lib/environment';
+	import { editRigComponent, addEnvLight, updateEnvLight, removeEnvLight, convertToEnvironment, convertFromEnvironment, snapshotPreset, saveEnvPreset, deleteEnvPreset, exportEnvPreset, importEnvPreset, applyCustomPreset, resetEnvParts } from '$lib/environmentEdit.js';
 	import {
 		globalScene,
 		objectsGroup,

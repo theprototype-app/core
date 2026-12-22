@@ -2,7 +2,8 @@
 // environment.storm at every boundary: commit, wire, save, restore, undo
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { get } from 'svelte/store';
-import { environment, commitEnvironment, setSceneStorm, applyRemoteEnvironment, environmentSnapshot, environmentRestore, setEnvironment } from '../../src/lib/environment';
+import { environment, commitEnvironment, applyRemoteEnvironment, environmentSnapshot, environmentRestore, setEnvironment } from '../../src/lib/environment';
+import { setSceneStorm } from '../../src/lib/environmentEdit.js';
 import { environmentNow } from '../../src/lib/ai/sceneSetupHistory.js';
 import { STORM_PRESETS } from '../../src/lib/storm/stormCore.js';
 

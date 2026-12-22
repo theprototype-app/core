@@ -1,5 +1,5 @@
-// THE STORM ON SCREEN AND IN THE EARS (a LAZY chunk: environment.js loads it with the first scene that has a storm, the
-// Lightning node with its first strike). Everything hangs in the environment root at the scene root: never saved, never
+// THE STORM ON SCREEN AND IN THE EARS (a LAZY chunk: stormHook.js loads it with the first scene that has a storm, or
+// with a node's first strike). Everything hangs in the environment root at the scene root: never saved, never
 // sent, never picked. Plain unlit materials only, so the Cinematic view draws the same thing.
 //
 // What a strike costs: two draw calls while it lasts (the bolt, the glow in the clouds) over the one the cloud layer
@@ -7,7 +7,9 @@
 // change in the light count recompiles every material in the scene.
 import * as THREE from 'three';
 import { get } from 'svelte/store';
-import { isLocked, editorMode, passthroughActive } from '../../stores/sceneStore';
+import { isLocked, editorMode, passthroughActive, globalScene, objectsGroup } from '../../stores/sceneStore';
+import { environment, envRoot } from '../environment';
+import { stormOf } from './stormState.js';
 import { sessionNow } from '../sessionClock';
 import { exportTime } from '../recording/recordingStores.js';
 import { reducedFlash } from '../motion';
@@ -335,6 +337,7 @@ export function strike(ask) {
 	if (!ask.position.every(Number.isFinite)) return;
 	const s = strikeAt(ask.position, ask.seed, ask.at && ask.at > now - 0.1 ? ask.at : now);
 	s.power = ask.power ?? 1;
+	idle = false;
 	asked = [...asked, { strike: s, storm: ask.storm ?? { intensity: 1, color: '#cfd8ff', thunder: 0.9 }, test: !!ask.test }].slice(-8);
 }
 
@@ -359,14 +362,51 @@ export function strikeFromNode({ data, id, at }, objectOf) {
 	strike({ position, seed, at, storm: /** @type {any} */ ({ intensity: 1, color: safeFlashColor(data.color ?? '#cfd8ff'), thunder: num(data.thunder, 0, 1, 0.9) }) });
 }
 
-export { STORM_PRESETS, strikeMoment };
+// ---- the door (stormHook.js) -------------------------------------------------------------------------------------
+
+/** a storm for this Play only (the Set Storm node): undefined = the scene's own, null = none @type {any} */
+let playStorm;
+/** nothing to draw and nothing coming: a frame costs one test */
+let idle = false;
+environment.subscribe(() => (idle = false));
+isLocked.subscribe((v) => {
+	if (v !== true) playStorm = undefined;
+	idle = false;
+});
+
+/** the storm this device shows now @returns {Storm | null} */
+export const stormNow = () => (playStorm !== undefined ? playStorm : stormOf(get(environment).storm));
+
+/** @param {any} camera */
+export function frame(camera) {
+	if (idle) return;
+	const scene = get(globalScene);
+	idle = !tick({ scene, parent: () => envRoot(scene), camera, storm: stormNow() });
+}
+
+/** Lightning / Set Storm. The setlookpreset rule: a play layer (Interact too for a strike), never an edit. Asked after
+ * the chunk arrived, so a pulse from a Play that is over does nothing.
+ * @param {string} type @param {{data: any, id: string, at: number}} ask */
+export function act(type, ask) {
+	const playing = get(isLocked) === true;
+	if (type === 'lightning') {
+		if (playing || get(editorMode) === 'interact') strikeFromNode(ask, (uuid) => get(objectsGroup)?.getObjectByProperty('uuid', uuid));
+	} else if (playing) {
+		const name = String(ask.data.storm);
+		playStorm = name === 'scene' ? undefined : Object.hasOwn(STORM_PRESETS, name) ? STORM_PRESETS[name] : null;
+		idle = false;
+	}
+}
+
+/** On Lightning @param {any} data @param {number} nowS @param {number} ahead */
+export const moment = (data, nowS, ahead) => strikeMoment(stormNow(), nowS, { ahead, on: data.on, within: typeof data.within === 'number' ? data.within : 0 });
 
 const TINT = new THREE.Color();
 const DARK = new THREE.Color('#3a4150');
 const WHITE = new THREE.Color('#ffffff');
 
 /**
- * Once a frame, before the draw (environment.js tickStorm).
+ * Once a frame, before the draw (frame).
  * @param {{scene: any, parent: () => any, camera: any, storm: Storm | null}} o
  * @returns {boolean} false = nothing left to do, stop calling
  */

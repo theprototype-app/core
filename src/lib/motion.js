@@ -60,11 +60,6 @@ export const reducedMotion = derived([motionPref, systemReducedMotion], ([$p, $s
 // 'reduce' swells instead of flashing; 'standard' flashes, still at most twice a second (storm/flashGuard.js: no setting
 // lifts that).
 export const FLASH_KEY = 'ui:flash';
-export const FLASH_PREFS = [
-	{ value: 'system', label: 'Follow motion' },
-	{ value: 'reduce', label: 'Reduce' },
-	{ value: 'standard', label: 'Standard' }
-];
 /** @param {unknown} v @returns {'system' | 'reduce' | 'standard'} */
 export function normalizeFlash(v) {
 	return v === 'reduce' || v === 'standard' ? v : 'system';

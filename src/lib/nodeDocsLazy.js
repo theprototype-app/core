@@ -44,3 +44,10 @@ export function nodeDocOrLoading(type) {
 export function nodeDocIfLoaded(type) {
 	return mod ? mod.nodeDoc(type) : null;
 }
+
+/** the line a node's card shows under its rows ('' = none, or not here yet: a card asks, so it starts the load). Hand it
+ * `$nodeDocsReady`, so the card asks again on arrival. @param {string} type @param {boolean} [_ready] */
+export function nodeNoteOrLoad(type, _ready) {
+	if (!mod) ensureNodeDocs().catch(() => {});
+	return mod ? mod.nodeNote(type) : '';
+}

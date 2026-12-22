@@ -14,7 +14,12 @@
 	import ThemedSelect from '../../ui/ThemedSelect.svelte';
 	import Segmented from '../../ui/Segmented.svelte';
 	import { uiScale, UI_SCALES, DEFAULT_UI_SCALE } from '$lib/uiScale';
-	import { motionPref, MOTION_PREFS, systemReducedMotion, normalizeMotion, flashPref, FLASH_PREFS, normalizeFlash } from '$lib/motion';
+	import { motionPref, MOTION_PREFS, systemReducedMotion, normalizeMotion, flashPref, normalizeFlash } from '$lib/motion';
+	const FLASH_PREFS = [
+		{ value: 'system', label: 'Follow motion' },
+		{ value: 'reduce', label: 'Reduce' },
+		{ value: 'standard', label: 'Standard' }
+	];
 	import Toggle from '../../ui/Toggle.svelte';
 	import { editorCaptions } from '$lib/captionsPref';
 	import { theme } from '$lib/themes';

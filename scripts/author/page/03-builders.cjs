@@ -262,6 +262,7 @@ module.exports = async function sectionBuilders(c) {
 			const k = Array.isArray(o.scale) ? o.scale : [o.scale, o.scale, o.scale];
 			object.scale.set(k[0], k[1], k[2]);
 		}
+		if (o.breakable && !mirror) object.userData.breakable = structuredClone(o.breakable);
 		if (o.physics && !mirror) object.userData.physics = o.physics;
 		// 36-fb-water F15's `children` on any primitive is the 36-backlog-21c block above (both lanes
 		// added one; the 1.25 union built every child twice — 36-int-125). The parent's collider stays

@@ -112,7 +112,7 @@ export const remoteSimulating = writable(null);
  *   samples: {t: number, pos: THREE.Vector3, quat: THREE.Quaternion}[],
  *   lastWritten: {pos: THREE.Vector3, quat: THREE.Quaternion},
  *   lastSent?: {pos: THREE.Vector3, quat: THREE.Quaternion},
- *   colliders: any[], shapeKey: string,
+ *   colliders: any[], shapeKey: string, fresh?: boolean,
  *   oob?: boolean, restSince?: number | null,
  *   preV?: {x: number, y: number, z: number}, ccd?: boolean,
  *   buoy?: {points: Float32Array, weights: Float32Array, volume: number, cellH: number}}} BodyEntry */

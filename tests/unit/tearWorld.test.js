@@ -189,3 +189,17 @@ describe('the edge of a tear, drawn', () => {
 		expect(same / all).toBeGreaterThan(0.75); // the ones that hang lean over
 	});
 });
+
+describe('damage in a scene file', () => {
+	it('a fan of faces round one corner does not come apart into thousands of particles', () => {
+		const n = 130;
+		const particles = new Float32Array((n + 1) * 3);
+		for (let i = 0; i < n; i++) particles.set([Math.cos((i / n) * 6.283), Math.sin((i / n) * 6.283), 0], (i + 1) * 3);
+		const faces = [];
+		for (let i = 0; i < n; i++) for (let k = i + 1; k < n; k++) faces.push(0, i + 1, k + 1);
+		const triangles = Uint32Array.from(faces.slice(0, 8192 * 3));
+		const cuts = Array.from({ length: 48 }, (_, i) => [-1, -0.5 + i / 48, 0, 1, -0.45 + i / 48, 0]);
+		const prep = prepareTear({ particles, triangles, pins: [1], pinMode: 'top', scale: [1, 1, 1], cloth: clothOf({}), tear: tearOf({ on: true, cuts }) });
+		expect(prep.base.particles.length / 3).toBeLessThanOrEqual((n + 1) * 1.5 + 8);
+	});
+});

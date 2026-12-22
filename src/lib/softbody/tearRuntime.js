@@ -6,7 +6,7 @@
 
 import * as THREE from 'three';
 import { get } from 'svelte/store';
-import { objectsGroup, isLocked } from '../../stores/sceneStore';
+import { isLocked } from '../../stores/sceneStore';
 import { peers, peerPlayModes } from '../../stores/appStore';
 import { simulating, remoteSimulating } from '../physics';
 import { kitAuthorityId } from '../kit/runtime.js';
@@ -22,10 +22,12 @@ const RIP_MS = 60;
 const IDLE_MS = 3000;
 /** at its caps a cloth is not asked again for a while; a list is not replaced more often than this */
 const REST_MS = 1000;
+/** what a node asked for and no step took up in this time is forgotten */
+const ASK_MS = 2000;
 
 /** what each cloth has been torn by in this run @type {Map<string, import('./tearCore.js').Rip[]>} */
 const live = new Map();
-/** asked for by a node, done at the next step @type {{uuid: string, how: string, by: string}[]} */
+/** asked for by a node, done at the next step @type {{uuid: string, how: string, by: string, t: number}[]} */
 let asked = [];
 let wasRunning = false;
 let idleSince = 0;
@@ -43,14 +45,25 @@ function decides() {
 
 /** @type {(uuid: string, all: boolean) => void} the runtime's: this cloth has other rips now (all = fewer, start again) */
 let changed = () => {};
-/** @param {(uuid: string, all: boolean) => void} fn */
-export const onTearChange = (fn) => (changed = fn);
+/** @type {(uuid: string) => any} the scene's object with that id (the runtime has them by id: no walk per question) */
+let objectAt = () => null;
+/** @param {(uuid: string, all: boolean) => void} fn @param {(uuid: string) => any} find */
+export function onTearChange(fn, find) {
+	changed = fn;
+	objectAt = find;
+}
 
 /** @param {string} uuid @returns {any} */
 const clothAt = (uuid) => {
-	const o = /** @type {any} */ (get(objectsGroup))?.getObjectByProperty('uuid', uuid);
+	const o = objectAt(uuid);
 	return o?.userData?.cloth ? o : null;
 };
+/** may this cloth's tears be kept? What is no cloth here any more goes first @param {string} uuid */
+function makeRoom(uuid) {
+	if (live.has(uuid) || live.size < MAX_TORN) return true;
+	for (const id of live.keys()) if (!clothAt(id)) live.delete(id);
+	return live.size < MAX_TORN;
+}
 /** when a cloth's list was last replaced @type {Map<string, number>} */
 const replaced = new Map();
 
@@ -59,9 +72,7 @@ export function applyClothTear(data) {
 	if (typeof data?.uuid !== 'string' || data.uuid.length > 64 || !Number.isInteger(data.n) || data.n < 0) return false;
 	const had = live.get(data.uuid) ?? [];
 	if (data.n > had.length) return false;
-	// room for this one: what is no cloth here any more goes first
-	if (!live.has(data.uuid) && live.size >= MAX_TORN) for (const id of live.keys()) if (!clothAt(id)) live.delete(id);
-	if (!live.has(data.uuid) && live.size >= MAX_TORN) return false;
+	if (!makeRoom(data.uuid)) return false;
 	const more = ripsOf(data.rips, MAX_RIPS - data.n);
 	if (!more.length) return false;
 	if (data.n < had.length) {
@@ -69,11 +80,13 @@ export function applyClothTear(data) {
 		if (more.every((r, i) => had[data.n + i]?.join() === r.join())) return false;
 		const now = performance.now();
 		if (now - (replaced.get(data.uuid) ?? -1e9) < REST_MS) return false;
-		if (replaced.size > MAX_TORN) replaced.clear();
+		for (const [id, t] of replaced) if (now - t >= REST_MS) replaced.delete(id);
+		if (replaced.size >= MAX_TORN) return false;
 		replaced.set(data.uuid, now);
 	}
 	live.set(data.uuid, [...had.slice(0, data.n), ...more]);
-	changed(data.uuid, data.n < had.length);
+	// nobody runs it here (yet): kept for a moment, and no cloth is touched
+	if (running()) changed(data.uuid, data.n < had.length);
 	return true;
 }
 /** for somebody who joins while cloth is torn */
@@ -95,10 +108,19 @@ export function clearTears() {
 /** once a frame: the run ended (or a rip came in after it had) @param {number} now ms */
 export function tickTears(now) {
 	const on = running();
-	if (on) idleSince = 0;
+	frame++;
+	asked = asked.filter((a) => now - a.t < ASK_MS);
+	if (on) {
+		idleSince = 0;
+		// what came in just before the run did
+		if (!wasRunning) for (const uuid of live.keys()) changed(uuid, false);
+	}
 	else if (live.size || asked.length) {
 		idleSince ||= now;
-		if (wasRunning || now - idleSince > IDLE_MS) clearTears();
+		if (wasRunning || now - idleSince > IDLE_MS) {
+			clearTears();
+			idleSince = 0;
+		}
 	}
 	wasRunning = on;
 	tickTearNodes(askTear);
@@ -107,12 +129,15 @@ export function tickTears(now) {
 /** a Tear Cloth node fired: every peer hears it, the one that decides does it @param {string} uuid @param {string} how @param {string} [by] */
 export function askTear(uuid, how, by = '') {
 	if (!running() || !decides() || asked.length >= 32 || !clothAt(uuid)) return false;
-	asked.push({ uuid, how, by });
+	if (!asked.some((a) => a.uuid === uuid && a.how === how && a.by === by)) asked.push({ uuid, how, by, t: performance.now() });
 	changed(uuid, false); // it may be resting
 	return true;
 }
 
 // ---- one cloth ------------------------------------------------------------------------------------------------
+
+/** the rips it has in this run @param {string} uuid */
+const ripsNow = (uuid) => (wasRunning && live.get(uuid)) || [];
 
 /** a cloth that does not tear by itself: a node may still tear it */
 const CALM = { .../** @type {import('./tearCore.js').Tear} */ (tearOf({ on: true })), on: false };
@@ -124,7 +149,7 @@ const CALM = { .../** @type {import('./tearCore.js').Tear} */ (tearOf({ on: true
  */
 export function startTear(it) {
 	it.tear = null;
-	const rips = live.get(it.object.uuid) ?? [];
+	const rips = ripsNow(it.object.uuid);
 	return it.cfg.tear || rips.length ? prepare(it, rips).sheet : null;
 }
 /** @param {any} it @param {import('./tearCore.js').Rip[]} rips */
@@ -133,9 +158,15 @@ function prepare(it, rips) {
 	const prep = prepareTear({ particles, triangles, pins, pinMode: it.cfg.pin, scale, cloth: it.cfg, tear: it.cfg.tear ?? CALM });
 	const sheet = received(prep, rips);
 	keepCut(prep, sheet);
-	it.tear = { prep, sheet, done: rips.length, web: null, low, at: 0, rest: 0, gone: [], blades: new Map(), was: null, plan: null };
+	shorten(it.object.uuid, rips, sheet.count);
+	it.tear = { prep, sheet, done: sheet.count, web: null, low, at: 0, rest: 0, wait: sheet.count < rips.length ? performance.now() + REST_MS : 0, gone: [], blades: new Map(), was: null, plan: null };
 	tornOf.set(it.object.uuid, shareOf(it.tear));
 	return it.tear;
+}
+/** a list its sheet cannot take is not kept: every rip more would be tried again from the start
+ * @param {string} uuid @param {import('./tearCore.js').Rip[]} rips @param {number} n */
+function shorten(uuid, rips, n) {
+	if (n < rips.length) live.set(uuid, rips.slice(0, n));
 }
 /** how much of it has come apart in this run, 0..1 @param {any} t */
 const shareOf = (t) => Math.min(1, t.sheet.live / 2 / Math.max(1, t.prep.edges * 0.25));
@@ -155,12 +186,17 @@ export function drawTorn(it, p, normals, pos, nrm) {
 
 /** the rips there are now, cut into the sheet it moves as. @param {any} RAPIER @param {any} world @param {any} it @param {number} radius @returns {boolean} it is another sheet now */
 export function followTears(RAPIER, world, it, radius) {
-	const rips = live.get(it.object.uuid) ?? [];
-	if (!it.soft || (it.tear?.done ?? 0) === rips.length) return false;
+	const rips = ripsNow(it.object.uuid);
+	if (!it.soft || (it.tear?.done ?? 0) === rips.length || performance.now() < (it.tear?.wait ?? 0)) return false;
 	// with no rips yet the sheet is the one it moves as already, number for number
 	const t = it.tear ?? prepare(it, []);
 	const next = received(t.prep, rips);
-	t.done = rips.length;
+	const n = Math.max(next.count, t.sheet.count); // never fewer than it has
+	t.done = n;
+	if (n < rips.length) {
+		shorten(it.object.uuid, rips, n);
+		t.wait = performance.now() + REST_MS;
+	}
 	if (next.count <= t.sheet.count) return false; // it can take no more
 	const made = carryOn(RAPIER, world, it.soft, t.sheet, next, { matrix: it.whole.matrix, cloth: it.cfg, radius });
 	if (!made) return false;
@@ -183,13 +219,15 @@ export function followTears(RAPIER, world, it, radius) {
 const _box = new THREE.Box3();
 const _a = new THREE.Vector3();
 const _inv = new THREE.Matrix4();
-/** a blade's edge: the longest line through the thing, in its own space @type {WeakMap<any, {key: string, ends: any[]}>} */
+let frame = 0;
+/** a blade's edge: the longest line through the thing, in its own space @type {WeakMap<any, {key: string, ends: any[], frame: number, now: number[][]}>} */
 const edgesOf = new WeakMap();
 /** @param {any} o @returns {number[][]} its two ends in the world */
 function edgeOf(o) {
-	o.updateWorldMatrix(true, true);
-	const key = o.children.length + '|' + (o.geometry?.uuid ?? '');
 	let e = edgesOf.get(o);
+	if (e?.frame === frame) return e.now; // several cloths may share it
+	const key = o.children.length + '|' + (o.geometry?.uuid ?? '');
+	o.updateWorldMatrix(true, e?.key !== key);
 	if (e?.key !== key) {
 		_inv.copy(o.matrixWorld).invert();
 		const box = new THREE.Box3();
@@ -204,10 +242,11 @@ function edgeOf(o) {
 		const ends = [c.clone(), c.clone()];
 		ends[0][k] -= s[k] / 2;
 		ends[1][k] += s[k] / 2;
-		e = { key, ends };
+		e = { key, ends, frame, now: [] };
 		edgesOf.set(o, e);
 	}
-	return e.ends.map((p) => _a.copy(p).applyMatrix4(o.matrixWorld).toArray());
+	e.frame = frame;
+	return (e.now = e.ends.map((p) => _a.copy(p).applyMatrix4(o.matrixWorld).toArray()));
 }
 
 /** @param {any} it @returns {import('./tearCore.js').Rip[]} where the blades went through it since the last look */
@@ -215,13 +254,12 @@ function bladesThrough(it) {
 	const t = it.tear;
 	/** @type {import('./tearCore.js').Rip[]} */
 	const out = [];
-	const group = /** @type {any} */ (get(objectsGroup));
 	// how far the cloth itself went since the last look: it may swing through a blade that stands still
 	let swung = 0;
 	if (t.was) for (let i = 0; i < t.was.length; i++) swung = Math.max(swung, Math.abs(it.points[i] - t.was[i]));
 	let looked = !t.was;
 	for (const uuid of t.prep.tear.blades) {
-		const o = uuid === it.object.uuid ? null : group?.getObjectByProperty('uuid', uuid);
+		const o = uuid === it.object.uuid ? null : objectAt(uuid);
 		if (!o) continue;
 		const now = edgeOf(o);
 		const had = t.blades.get(uuid);
@@ -250,7 +288,7 @@ function wishes(it) {
 	for (const { uuid, how, by } of asked) {
 		if (uuid !== it.object.uuid) continue;
 		if (how === 'blade') {
-			const o = by && /** @type {any} */ (get(objectsGroup))?.getObjectByProperty('uuid', by);
+			const o = by && objectAt(by);
 			if (!o) continue;
 			// a blade has no width: the cut is where a plane through its edge, facing the way the cloth faces, meets it
 			const [p, q] = edgeOf(o);
@@ -288,13 +326,14 @@ export function judge(it, now) {
 		const over = givesAt(t.prep, t.sheet, t.web, it.points, rips);
 		if (now - t.at >= RIP_MS) more.push(...over);
 	}
-	if (!more.length || (!live.has(uuid) && live.size >= MAX_TORN)) return;
+	more = ripsOf(more, 32);
+	if (!more.length || !makeRoom(uuid)) return;
 	const got = admit(t.prep, rips, more, TEAR_BUDGET[t.low ? 'low' : 'high']);
 	t.at = now;
 	if (!got.sheet) return void (t.rest = now + REST_MS);
 	const piece = got.sheet.pieces + got.sheet.scraps > t.sheet.pieces + t.sheet.scraps;
 	const msg = { type: 'clothtear', uuid, n: rips.length, rips: got.rips };
-	if (!applyClothTear(msg)) return;
+	if (!applyClothTear(msg)) return void (t.rest = now + REST_MS);
 	/** @type {any} */ (get(peers))?.send(msg);
 	fireClothTear(uuid, Math.min(1, got.sheet.live / 2 / Math.max(1, t.prep.edges * 0.25)), rips.length === 0, piece);
 }

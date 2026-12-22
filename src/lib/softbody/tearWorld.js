@@ -18,8 +18,13 @@ export const TEAR_BUDGET = { high: { pieces: 12, threads: 1400 }, low: { pieces:
  *   cloth: {stretch: number}, tear: import('./tearCore.js').Tear}} o particles in object space
  */
 export function prepareTear(o) {
-	const made = [...wornRips(o.particles, o.tear.worn, o.pinMode), ...o.tear.cuts];
-	const whole = tearSheet(o.particles, o.triangles, made);
+	let made = [...wornRips(o.particles, o.tear.worn, o.pinMode), ...o.tear.cuts];
+	let whole = tearSheet(o.particles, o.triangles, made);
+	// a mesh with a great many faces round one corner comes apart into as many particles: it takes less damage then
+	while (made.length && whole.particles.length > o.particles.length * 1.5 + 24) {
+		made = made.slice(0, made.length >> 1);
+		whole = tearSheet(o.particles, o.triangles, made);
+	}
 	const all = made.length ? dropLoose(whole, o.pins, o.triangles) : whole;
 	const tris = all.triangles;
 	/** the sheet in metres, for its threads' real length */

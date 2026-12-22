@@ -407,9 +407,10 @@ function buildRope(it, b) {
 // fewer rips than before (the run ended, or another peer's list won): it hangs again as it was made
 onTearChange((uuid, again) => {
 	const it = items.get(uuid);
-	if (it && again) it.stale = true;
+	// (one it had not been cut by yet hangs as it did)
+	if (again && it?.tear?.done) it.stale = true;
 	calm = 0;
-});
+}, (uuid) => byUuid.get(uuid));
 
 /** everything whose change means a new sheet or rope @param {any} object @param {any} cfg */
 function keyOf(object, cfg, /** @type {'cloth' | 'rope'} */ kind) {
@@ -671,8 +672,10 @@ function move(root, camera) {
 		for (const it of rest) it.soft.body.setEnabled(true);
 		calm = 0;
 	}
+	const cutting = performance.now();
 	for (const it of soft)
-		if (it.kind === 'cloth' && followTears(RAPIER, qw.world, it, it.thick)) {
+		// (the rest of them in the next frames)
+		if (it.kind === 'cloth' && performance.now() - cutting < 6 && followTears(RAPIER, qw.world, it, it.thick)) {
 			it.rest = it.tear.sheet.particles;
 			it.pinPlaces = it.tear.sheet.pinOf.map((/** @type {number} */ w) => it.placeOf.get(w));
 			it.held = [];

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import * as THREE from 'three';
-import { clothLook, uvMetres, pullPlan, pullOf } from '../../src/lib/softbody/clothLook.js';
+import { clothLook, uvMetres, pullPlan, pullOf, writePull } from '../../src/lib/softbody/clothLook.js';
 import { sheet } from '../../src/lib/softbody/clothCore.js';
 import { tornPlan, roundCrumples, THREAD_VERTS } from '../../src/lib/softbody/tearDraw.js';
 
@@ -116,5 +116,18 @@ describe('how cloth looks up close', () => {
 		const roots = [...plan.thread].filter((_, i) => i % 3 === 0).map((a) => at.get(a) ?? 0);
 		expect(roots.length).toBeGreaterThan(30);
 		expect(Math.min(...roots)).toBeGreaterThan(0.5);
+	});
+	it('every drawn vertex gets a pull that is a number: threads, both sides, the fine grid', () => {
+		const s = sheet(2, 1.4, 25, 17);
+		const got = Float32Array.from({ length: 25 * 17 * 3 }, () => 0.5);
+		const plan = tornPlan({ triangles: s.index, torn: Uint32Array.from([0, 30, 60, 90, 300, 303, 306, 600, 603]), particles: s.positions }, () => [0, 0], { fray: 1, threads: 400, smooth: true });
+		expect(plan.verts).toBeGreaterThan(plan.count); // it has threads
+		const torn = new Float32Array(plan.verts * 2 * 4);
+		writePull({ count: plan.verts, back: true, spot: plan.spot }, got, torn);
+		expect(torn.every(Number.isFinite)).toBe(true);
+		expect([torn[0], torn[plan.verts * 4], torn[plan.count * 4]]).toEqual([0.5, 0.5, 0]);
+		const fine = new Float32Array(49 * 33 * 4);
+		writePull({ count: 49 * 33, grid: { nu: 25, nv: 17 } }, got, fine);
+		expect(fine.every((x, i) => x === (i % 4 === 3 ? 0 : 0.5))).toBe(true);
 	});
 });

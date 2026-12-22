@@ -26,7 +26,7 @@ import { ropeOf, hang, ropePoints, frames } from './ropeCore.js';
 import { addCloth, addRope, pushSoft, sane } from './softWorld.js';
 import { refineSheet, softenSheet, softenMesh, normalsOf, quarter, ropeCurve, tubePlan, tubeIndex, writeTube, chainPlan, linkMatrix, linkShape, hemLoops, hemIndex, writeHem, HEM_SIDES } from './softDraw.js';
 import { rimOf, softenRim, roundCrumples, nearTear } from './tearDraw.js';
-import { clothLook, uvMetres, pullPlan, pullOf } from './clothLook.js';
+import { clothLook, uvMetres, pullPlan, pullOf, writePull } from './clothLook.js';
 import { startTear, followTears, judge, putAway, forgetTears, bladesOf, tickTears, onTearChange, tornDrawing, drawTorn } from './tearRuntime.js';
 
 /** particles: the most one cloth may have, and the most that move at once; steps a second
@@ -321,27 +321,6 @@ function rimWidth(p, tris) {
 function pullFor(geo, plan) {
 	geo.setAttribute('tpPull', new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count * 4), 4).setUsage(THREE.DynamicDrawUsage));
 	return plan;
-}
-/** @param {any} d what it is drawn with @param {THREE.BufferGeometry} geo @param {ArrayLike<number>} p particles */
-function writePull(d, geo, p) {
-	const got = pullOf(d.pull, p);
-	const at = /** @type {THREE.BufferAttribute} */ (geo.attributes.tpPull);
-	const to = at.array;
-	const mu = d.grid ? d.grid.nu * 2 - 1 : 0;
-	for (let v = 0; v < d.count; v++) {
-		let [a, b] = [v, v];
-		if (d.spot) [a, b] = [d.spot[v * 3], d.spot[v * 3 + 1]];
-		else if (mu) {
-			const [i, j] = [v % mu, (v / mu) | 0];
-			[a, b] = [(j >> 1) * d.grid.nu + (i >> 1), ((j + 1) >> 1) * d.grid.nu + ((i + 1) >> 1)];
-		} else if (d.of) a = b = d.of[v];
-		for (let q = 0; q < 3; q++) {
-			const x = (got[a * 3 + q] + got[b * 3 + q]) / 2;
-			to[v * 4 + q] = x;
-			if (d.back) to[(d.count + v) * 4 + q] = x;
-		}
-	}
-	at.needsUpdate = true;
 }
 /** a torn sheet has no grid: its own faces, ragged edges and threads @param {any} it */
 function drawnTorn(it) {
@@ -888,7 +867,10 @@ function write(it) {
 			for (let i = 0; i < n; i++) nrm.array[n + i] = -nrm.array[i];
 		}
 		if (d.hem.length) writeHem(d.hem, it.fine ?? p, d.normals, d.thick, pos.array, nrm.array, d.sheets);
-		if (d.pull) writePull(d, geo, raw);
+		if (d.pull) {
+			writePull(d, pullOf(d.pull, raw), geo.attributes.tpPull.array);
+			geo.attributes.tpPull.needsUpdate = true;
+		}
 		pos.needsUpdate = nrm.needsUpdate = true;
 		return;
 	}

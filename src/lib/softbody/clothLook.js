@@ -356,3 +356,31 @@ export function pullOf(plan, p) {
 		}
 	return out;
 }
+
+/**
+ * The pull at every drawn vertex, four numbers each (the fourth, how frayed it is there, stays as it is).
+ * @param {{count: number, back?: boolean, spot?: ArrayLike<number>, grid?: {nu: number, nv: number} | null, of?: ArrayLike<number> | null}} d
+ * count = vertices of one side; spot = the two particles each is between (threads come after those and have no pull)
+ * @param {ArrayLike<number>} got pullOf @param {{[i: number]: number}} to
+ */
+export function writePull(d, got, to) {
+	const mu = d.grid && !d.spot ? d.grid.nu * 2 - 1 : 0;
+	const n = d.spot ? d.spot.length / 3 : d.count;
+	for (let v = 0; v < n; v++) {
+		let a = v;
+		let b = v;
+		if (d.spot) {
+			a = d.spot[v * 3];
+			b = d.spot[v * 3 + 1];
+		} else if (mu && d.grid) {
+			const [i, j] = [v % mu, (v / mu) | 0];
+			a = (j >> 1) * d.grid.nu + (i >> 1);
+			b = ((j + 1) >> 1) * d.grid.nu + ((i + 1) >> 1);
+		} else if (d.of) a = b = d.of[v];
+		for (let q = 0; q < 3; q++) {
+			const x = (got[a * 3 + q] + got[b * 3 + q]) / 2;
+			to[v * 4 + q] = x;
+			if (d.back) to[(d.count + v) * 4 + q] = x;
+		}
+	}
+}

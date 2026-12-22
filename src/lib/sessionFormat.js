@@ -545,7 +545,8 @@ export { SESSION_FORMAT, SESSION_FORMAT_MINOR };
 export function parseSessionJson(json) {
 	// 102b: a file's repeated meshes come back where they were used before anything reads the objects;
 	// 2.0: and an old file comes back in the newest shape (format/open.js)
-	return openPayload(json);
+	// (a FILE's word on what is private here counts for nothing: only this device's own stores carry the note)
+	return withoutKeptPrivate(openPayload(json));
 }
 
 /** V4: true when the payload's format is loadable; a NEWER format asks first.

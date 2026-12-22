@@ -58,7 +58,7 @@ vi.mock('../../src/lib/sessions', () => ({
 vi.mock('../../src/lib/levels', async () => {
 	const { writable } = await import('svelte/store');
 	return {
-		currentLevel: writable({ name: 'Castle', signature: 'sig' }),
+		currentLevel: writable({ keptPrivate: () => false, name: 'Castle', signature: 'sig' }),
 		sceneSignature: (/** @type {any} */ p) => JSON.stringify(p?.objects ?? []),
 		publishCurrentIfChanged: async () => h.published,
 		saveSceneAsLevel: async () => h.savedItem,

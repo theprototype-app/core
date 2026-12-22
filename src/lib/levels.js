@@ -33,7 +33,7 @@ import { APP_VERSION } from './version.js';
 import { shareHeldAgentLines } from './agentLog';
 import { sessionNow } from './sessionClock'; // 25-E: stamps another peer compares
 // 36 F20: a hop claims its load before its awaits (a leaf: svelte/store only)
-import { claimLoad, isLive, endLoad, loading } from './sceneLoader';
+import { claimLoad, isLive, endLoad, loading, loadSettled } from './sceneLoader';
 import { showToast, showToastById, showInfoToast, dismissToastById, peers, toastStore } from '../stores/appStore';
 import { TOO_LARGE_TOAST } from './sessionSize.js'; // 141.2: the size toast, a leaf
 // R22 round 34: the adopt message names the peer who saved. `sessions.js` — which this
@@ -202,8 +202,24 @@ export async function openKeptPrivate(name, live, load) {
 		}
 		return done;
 	} finally {
-		if (end(opened) && !loading()) (await import('./commandsHandler.svelte')).clearSceneLocal();
+		end(opened);
+		if (!opened) void afterStoppedOpen(end);
 	}
+}
+/** A kept copy's open stopped. A newer load that applies clears what stands of it; one that does not leaves that to us. With
+ * nothing loading any more, the people here are asked for the scene they still have: the clear was this device's alone.
+ * @param {(opened?: boolean) => boolean} end */
+async function afterStoppedOpen(end) {
+	const newer = loading();
+	if (newer) await loadSettled();
+	const standing = end();
+	if (standing) (await import('./commandsHandler.svelte')).clearSceneLocal();
+	if (newer && !standing) return; // the newer load's scene is on screen
+	const { sameRoomOrUnknown } = await import('./peerScenes');
+	/** @type {any} */
+	const peer = get(peers);
+	for (const [id, conn] of Object.entries(peer?.connections ?? {}))
+		if (/** @type {any} */ (conn)?.open && sameRoomOrUnknown(id)) peer.requestFullState?.(conn);
 }
 /** Share is writing the record: the scene stays, it is not left */
 let sharingRecord = false;
@@ -1774,6 +1790,10 @@ export async function sharePrivateScene() {
 	}
 	try {
 		sendProjectManifest('');
+	} catch {}
+	// the autosave's copy still says private: written again
+	try {
+		(await import('./autosave')).markAnnotationsDirty();
 	} catch {}
 	// what was held back as part of this scene goes with it: its AI activity lines
 	try {

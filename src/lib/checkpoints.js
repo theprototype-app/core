@@ -44,7 +44,7 @@ import { objectsGroup } from '../stores/sceneStore';
 import { showToast, showInfoToast, checkpointSaveOpen, settingsOpen, settingsSection } from '../stores/appStore';
 import { autosaveStatus } from './autosave';
 import { buildSessionPayload, requestLoadPayload } from './sessions';
-import { currentLevel, sceneSignature } from './levels';
+import { currentLevel, sceneSignature, keptPrivate } from './levels';
 import { markKeptPrivate, privateSceneNow } from './privateHold.js'; // a leaf
 import { sceneFileName } from './gameSettings';
 import { loading as sceneLoading } from './sceneLoader';
@@ -331,6 +331,8 @@ export async function restoreCheckpoint(id) {
 	try {
 		// the load's name is the SCENE's name (the game identity rides on it), never the row's
 		const load = { ...payload, name: row.scene || payload.name };
+		// a row cut before the scene was private (or by an older app) says nothing: what the scene is NOW decides
+		if (load.keptPrivate === undefined && row.scene && keptPrivate(row.scene)) load.keptPrivate = row.scene;
 		// 141.2: a scene with content whose checkpoint was NOT written (over the storage limit,
 		// full of pinned rows) falls back to the load's own "Backup before" session, and that
 		// load stops before the clear when its backup cannot be written either

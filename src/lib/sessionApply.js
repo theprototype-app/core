@@ -174,7 +174,7 @@ function reportOldRulesGame(payload) {
  * @param {any} payload
  *   job        36 F20: the claim a person's click opened (`claimLoad`) — adopted, or nothing
  *              happens when a newer load superseded it meanwhile
- * @param {{backup?: boolean, replicate?: boolean, game?: boolean, workspace?: boolean, quiet?: boolean, backedUp?: boolean, job?: any}} [opts]
+ * @param {{backup?: boolean, replicate?: boolean, game?: boolean, workspace?: boolean, quiet?: boolean, backedUp?: boolean, job?: any, kept?: boolean}} [opts]
  * @returns {Promise<boolean>} false when a newer load (or Cancel) took over before it finished, or
  *   (141.2) when the "Backup before" stash could not be written, so nothing was replaced
  */
@@ -245,7 +245,7 @@ async function backupBeforeLoad(payload, job, quiet = false) {
 	return false;
 }
 
-/** @param {any} payload @param {{backup?: boolean, replicate?: boolean, game?: boolean, workspace?: boolean, quiet?: boolean, backedUp?: boolean}} opts
+/** @param {any} payload @param {{backup?: boolean, replicate?: boolean, game?: boolean, workspace?: boolean, quiet?: boolean, backedUp?: boolean, kept?: boolean}} opts
  * @param {import('./sceneLoader').LoadJob} job */
 async function applySessionNow(payload, opts, job) {
 	const { backup = true, replicate = true, game = true, workspace = true, quiet = false, backedUp = false } = opts;
@@ -261,7 +261,7 @@ async function applySessionNow(payload, opts, job) {
 	// Games-tab load is unnamed afterwards, but its session name is the game's title)
 	noteSceneFileName(payload?.name);
 	/** the person's own load: it keeps its drafts and starts its simulation (a private scene's replicates nothing, yet is one) */
-	const own = replicate || typeof payload?.keptPrivate === 'string';
+	const own = replicate || opts.kept === true;
 	const group = get(objectsGroup);
 	// 33 L1: a load that interrupted another one still building finds HALF of that scene on
 	// screen — nothing anybody made, so no "Backup before" of it
@@ -674,7 +674,7 @@ export async function requestLoadPayload(payload, opts = {}) {
 		moduleSwitch.run();
 		const run = (/** @type {any} */ more = {}) => applySession(payload, { ...applyOpts, ...more, backup: false, backedUp: applyOpts.backup ?? true, job });
 		// DYNAMIC: levels imports this module
-		const applied = kept === null ? await run() : (await (await import('./levels')).openKeptPrivate(kept, () => isLive(job), () => run({ replicate: false }))) === true;
+		const applied = kept === null ? await run() : (await (await import('./levels')).openKeptPrivate(kept, () => isLive(job), () => run({ replicate: false, kept: true }))) === true;
 		if (applied) afterApply?.();
 		return applied;
 	}

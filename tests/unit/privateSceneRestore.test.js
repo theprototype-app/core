@@ -38,7 +38,7 @@ const post = await import('../../src/lib/scenePost');
 const physics = await import('../../src/lib/scenePhysics.js');
 const hold = await import('../../src/lib/privateHold.js');
 const sessions = await import('../../src/lib/sessions');
-const { persistSession } = await import('../../src/lib/sessionFormat.js');
+const { persistSession, parseSessionJson } = await import('../../src/lib/sessionFormat.js');
 const explorer = await import('../../src/lib/explorer');
 const { sceneTool } = await import('../../src/lib/ai/sceneTool.js');
 
@@ -144,6 +144,42 @@ describe('a private open that stops', () => {
 		expect(get(env.environment).preset).toBe('night');
 		expect(hold.privateOpenInFlight()).toBe(false);
 	});
+	it('over another that stopped: what was there before the first comes back', () => {
+		env.environment.set({ ...get(env.environment), preset: 'studio', changedAt: 5 });
+		let a = true;
+		const endA = hold.beginPrivateOpen('A', () => a, sessions.keepLook());
+		hold.privateSceneCleared();
+		env.environmentRestore({ preset: 'night' }, false);
+		a = false;
+		endA();
+		let b = true;
+		const endB = hold.beginPrivateOpen('B', () => b, sessions.keepLook());
+		hold.privateSceneCleared();
+		env.environmentRestore({ preset: 'dawn' }, false);
+		b = false;
+		hold.privateSceneCleared();
+		endB();
+		expect(get(env.environment)).toMatchObject({ preset: 'studio', changedAt: 5 });
+	});
+	it('superseded by a load that is then declined: no mark stays, and the people here are asked for their scene', async () => {
+		const { claimLoad, endLoad, isLive, beginLoad } = await import('../../src/lib/sceneLoader');
+		const { openKeptPrivate } = await import('../../src/lib/levels');
+		const asked = [];
+		peers.set({ ...guest(), requestFullState: (c) => asked.push(c) });
+		const job = beginLoad('kept', 0, { phase: 'reading' });
+		let claim;
+		const done = await openKeptPrivate('Vault', () => isLive(job), async () => {
+			hold.privateSceneCleared();
+			claim = claimLoad('other');
+			return null;
+		});
+		expect(done).toBe(null);
+		expect(hold.privateOpenInFlight()).toBe(true);
+		endLoad(claim);
+		await vi.waitFor(() => expect(asked.length).toBe(1));
+		expect(hold.privateOpenInFlight()).toBe(false);
+		expect(get(currentLevel)).toBe(null);
+	});
 	it('one that opened keeps them', () => {
 		let undone = 0;
 		const end = hold.beginPrivateOpen('S', () => true, () => undone++);
@@ -170,6 +206,22 @@ describe("an AI's restore of a version", () => {
 		versions();
 		currentLevel.set({ hash: 'c'.repeat(32), name: 'Hall' });
 		expect(JSON.stringify(await restore())).not.toContain('kept private');
+	});
+});
+
+describe('a scene open privately', () => {
+	const doc = () => ({ ...get(manifest.projectManifest), scenes: { Vault: { history: ['h'], at: 1 }, Hall: { history: ['i'], at: 1 } } });
+	it('stays out of the project the session is sent, through a moment with nobody here', () => {
+		manifest.setScenePrivateHere('Vault', true);
+		currentLevel.set({ hash: 'h', name: 'Vault', private: true });
+		manifest.resetSessionScope();
+		expect(Object.keys(manifest.outboundManifest(doc()).scenes)).toEqual(['Hall']);
+		currentLevel.set({ hash: 'i', name: 'Hall' });
+		expect(manifest.isScenePrivateHere('Vault')).toBe(true);
+	});
+	it('is not what a file says it is', () => {
+		const file = JSON.stringify({ ...sessions.emptySessionPayload('F'), keptPrivate: 'Main' });
+		expect(parseSessionJson(file).keptPrivate).toBe(undefined);
 	});
 });
 

@@ -27,6 +27,8 @@ const opening = new Set();
  * @returns {(opened?: boolean) => boolean} call when the open is over (`true` = its record is written); answers
  * whether its content still stands, unopened */
 export function beginPrivateOpen(scene, loading = () => false, undo = () => {}) {
+	// over a private open that stopped with its content standing: what was there before THAT one is what comes back
+	for (const other of opening) if (other.standing) undo = other.undo;
 	const mark = { scene: String(scene ?? ''), loading, undo, standing: false, over: false };
 	opening.add(mark);
 	return (opened = false) => {

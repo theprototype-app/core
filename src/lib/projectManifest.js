@@ -46,6 +46,7 @@ import { log } from './diagnostics';
 import { safeStorage } from './safeStorage';
 import { shareScope } from './shareScope';
 import { REJOIN_WINDOW_MS } from './rejoin'; // a leaf
+import { privateSceneNow } from './privateHold.js'; // a leaf
 
 const IDB_KEY = 'project:manifest';
 /** versions of ONE scene kept locally beyond the pinned set (fork 4) — the DEFAULT of
@@ -1361,8 +1362,10 @@ export function resetSessionScope() {
 	renamedThisSession = false;
 	// R22 round 35: privacy is a fact about THIS session too. With nobody here there is
 	// nothing to be private FROM, and the next connect re-asks the question the moment the
-	// user opens something the new room has never seen.
-	privateScenes = new Set();
+	// user opens something the new room has never seen. Except the scene still OPEN privately: that promise holds until it
+	// is shared or left, and the person who dropped off a moment ago may be back before either.
+	const open = privateSceneNow();
+	privateScenes = new Set(open ? [open] : []);
 }
 
 /** A received document's scene names are the SESSION's, so they may be carried back. Fed
@@ -1427,7 +1430,9 @@ export function outboundManifest(doc) {
 	// the room the name and the whole version history of the file the user has just said is
 	// theirs. Withholding a scene is safe by C3's own merge rule (a scene only one side has
 	// is carried WHOLE, so an omission can never read as a deletion over there).
-	const hidden = privateScenes;
+	// (the scene open privately NOW is hidden by its record, whatever became of its mark)
+	const open = privateSceneNow();
+	const hidden = open ? new Set([...privateScenes, open]) : privateScenes;
 	const drop = (/** @type {Record<string, SceneEntry>} */ scenes) => {
 		if (!hidden.size) return scenes;
 		/** @type {Record<string, SceneEntry>} */

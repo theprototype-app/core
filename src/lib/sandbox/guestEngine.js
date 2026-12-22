@@ -136,6 +136,38 @@ export const nextTask = () =>
 		port2.postMessage(0);
 	});
 
+/** @type {Promise<any>} */
+let turns = Promise.resolve();
+/** what files asked for in one frame may take to start (ms) before the rest counts as any other time */
+const STARTS_MOST_MS = 10000;
+/** Run `start` (it starts foreign code of `slot`, at once) when it is its turn: one after the other, and in the next task or
+ * frame when much of this one's time is used, so what loads together waits and is not refused. For the pause, all that was
+ * asked for in one frame is one overrun, however many frames it is spread over. One that failed counts in full.
+ * @template T @param {import('./engine.js').ForeignSlot} slot @param {() => T} start
+ * @param {() => boolean} busy is much of this task's time used? @param {() => Promise<void> | null} taskEnd
+ * @param {number} most a slot's time in one frame (ms) @param {number} long what counts as an overrun (ms)
+ * @param {(slot: any, now: number) => void} overrun @returns {Promise<T>} */
+export function inTurn(slot, start, busy, taskEnd, most, long, overrun) {
+	if (!slot.batch || slot.batch.frame !== slot.frameAt) slot.batch = { frame: slot.frameAt, ms: 0, over: false };
+	const batch = slot.batch;
+	const turn = turns.then(async () => {
+		// (a frame's time counts while frames run, as in slotGate)
+		while (busy() || (!slot.paused && slot.used + (slot.starts ?? 0) > most && performance.now() - (slot.frameAt || 0) <= 100)) await (taskEnd() ?? nextTask());
+		const before = slot.used;
+		const out = start();
+		const ms = slot.used - before;
+		batch.ms += ms;
+		if (batch.ms <= STARTS_MOST_MS) {
+			slot.used = before;
+			slot.starts = (slot.starts ?? 0) + ms;
+			if (batch.ms > long && !batch.over) (batch.over = true), overrun(slot, performance.now());
+		}
+		return out;
+	});
+	turns = turn.catch(() => {});
+	return turn;
+}
+
 /** Stop the code that broke the engine: the innermost foreign slot on the stack, else the innermost entry (foreign
  * code can use up the stack and then have the app call code made here); when it was time, the one that used most of it
  * itself. The entries around it get half of that, since the one that used up the stack may be calling another's code

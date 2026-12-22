@@ -277,7 +277,7 @@ export function instrument(code) {
 	left = most(src);
 	try {
 		const out = instrumented(src);
-		return left < 0 ? { error: 'it takes too long to look through for loops (too much inside each other)' } : out;
+		return left < 0 ? { error: 'too much of it is inside each other' } : out;
 	} finally {
 		left = Infinity;
 	}

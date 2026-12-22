@@ -708,34 +708,9 @@ export function unlessReset(make) {
 let taskUsed = 0;
 /** settles when that task is over @type {Promise<void> | null} */
 let taskEnd = null;
-/** @type {Promise<any>} */
-let turns = Promise.resolve();
-/** what files asked for in one frame may take to start (ms) before the rest counts as any other time */
-export const STARTS_MOST_MS = 10000;
-/** Run `start` (it starts foreign code of `slot`, at once) when it is its turn: one after the other, and in the next task or
- * frame when much of this one's time is used, so what loads together waits and is not refused. For the pause, all that was
- * asked for in one frame is one overrun, however many frames it is spread over. One that failed counts in full.
+/** Run `start` (it starts foreign code of `slot`, at once) when it is its turn (`inTurn`, loaded with the engine)
  * @template T @param {ForeignSlot} slot @param {() => T} start @returns {Promise<T>} */
-export function foreignTurn(slot, start) {
-	if (!slot.batch || slot.batch.frame !== slot.frameAt) slot.batch = { frame: slot.frameAt, ms: 0, over: false };
-	const batch = /** @type {{ms: number, over: boolean}} */ (slot.batch);
-	const turn = turns.then(async () => {
-		// (a frame's time counts while frames run, as in slotGate)
-		while (taskUsed > ENTRY_DEADLINE_MS / 2 || (!slot.paused && slot.used + (slot.starts ?? 0) > FOREIGN_FRAME_HARD_MS && performance.now() - (slot.frameAt || 0) <= 100)) await (taskEnd ?? sources.nextTask());
-		const before = slot.used;
-		const out = start();
-		const ms = slot.used - before;
-		batch.ms += ms;
-		if (batch.ms <= STARTS_MOST_MS) {
-			slot.used = before;
-			slot.starts = (slot.starts ?? 0) + ms;
-			if (batch.ms > FOREIGN_FRAME_MS && !batch.over) (batch.over = true), overrun(slot, performance.now());
-		}
-		return out;
-	});
-	turns = turn.catch(() => {});
-	return turn;
-}
+export const foreignTurn = (slot, start) => sources.inTurn(slot, start, () => taskUsed > ENTRY_DEADLINE_MS / 2, () => taskEnd, FOREIGN_FRAME_HARD_MS, FOREIGN_FRAME_MS, overrun);
 
 export const FOREIGN_MEMORY_LIMIT = 32 * 1024 * 1024;
 export const FOREIGN_RUNTIMES = 8;

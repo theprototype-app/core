@@ -70,14 +70,19 @@ export function clothOf(raw) {
 	};
 }
 
+/** metres: a longer side than this is no cloth */
+export const MAX_SHEET = 1000;
+
 /**
  * A sheet's grid: square cells, `detail` cells along the longer side, never over `cap` particles.
  * @param {number} width @param {number} height @param {number} detail 1..3 @param {number} cap
  * @returns {{nu: number, nv: number}} particles across and down (2 at least)
  */
 export function gridFor(width, height, detail, cap) {
-	const w = Math.max(1e-3, Math.abs(width));
-	const h = Math.max(1e-3, Math.abs(height));
+	// a size no scene has (a scale of 1e200, not a number) must not keep the search below going
+	const side = (/** @type {number} */ v) => (Number.isFinite(v) ? Math.min(MAX_SHEET, Math.max(1e-3, Math.abs(v))) : MAX_SHEET);
+	const w = side(width);
+	const h = side(height);
 	const long = [14, 24, 34][Math.min(3, Math.max(1, Math.round(detail))) - 1];
 	let cell = Math.max(w, h) / long;
 	for (;;) {

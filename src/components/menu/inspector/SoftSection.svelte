@@ -39,6 +39,7 @@
 		big: 'This mesh has too many points to be cloth here. Simplify it, or start from a plane.',
 		fell: 'It fell away. Pin it, or put something under it.',
 		budget: 'Too much cloth at once for this device: the far ones hold still.',
+		broke: 'It keeps blowing apart. Try less wind, more weight, or a bigger mesh.',
 		end: 'The thing it was tied to is gone. Pick another.'
 	};
 	const others = $derived.by(() => {

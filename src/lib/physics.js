@@ -3545,7 +3545,7 @@ function dropQueryWorld() {
 }
 
 /** cloth or a rope (softbody/): walked through and drawn elsewhere, never a solid of its own @param {any} object */
-const isSoft = (object) => !!(object.userData?.cloth || object.userData?.rope);
+const isSoft = (object) => object.isMesh && !object.isSkinnedMesh && !!(object.userData?.cloth || object.userData?.rope);
 
 /** the things a cloth can lie on, out of `objects`, each following its object (softbody/softRuntime.js)
  * @param {any} group @param {any[]} objects */

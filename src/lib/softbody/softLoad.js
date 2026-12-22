@@ -50,6 +50,9 @@ function rootOf(object, group) {
 	return object ?? null;
 }
 
+/** ropes that carry something, in one scene */
+const MAX_LOADS = 128;
+
 /**
  * @param {any} group the scene objects @returns {{id: string, key: string, length: number,
  *   ends: {root: string | null, holder: any, at: number[]}[]}[]} root null = fixed to the world where it is
@@ -57,13 +60,22 @@ function rootOf(object, group) {
 export function ropeLoads(group) {
 	/** @type {any[]} */
 	const out = [];
+	/** @type {Map<string, any> | null} */
+	let byUuid = null;
+	const named = (/** @type {string} */ uuid) => {
+		if (!byUuid) {
+			byUuid = new Map();
+			group.traverse((/** @type {any} */ o) => void byUuid?.set(o.uuid, o));
+		}
+		return byUuid.get(uuid) ?? null;
+	};
 	group?.traverse((/** @type {any} */ o) => {
 		const r = o.userData?.rope;
-		if (!r || r.load !== true || !place(r.b?.at)) return;
+		if (!r || r.load !== true || !place(r.b?.at) || out.length >= MAX_LOADS) return;
 		const length = driven.get(o.uuid)?.length ?? r.length;
 		if (typeof length !== 'number' || !(length > 0 && length <= 200)) return;
 		const ends = [r.a, r.b].map((e) => {
-			const holder = e?.uuid ? group.getObjectByProperty('uuid', e.uuid) : o;
+			const holder = e?.uuid ? named(e.uuid) : o;
 			return holder && { root: e?.uuid ? (rootOf(holder, group)?.uuid ?? null) : null, holder, at: place(e?.at) ? e.at : [0, 0, 0] };
 		});
 		// an end that is gone, or a rope from a thing to itself, holds nothing

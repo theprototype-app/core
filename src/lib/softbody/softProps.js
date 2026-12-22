@@ -6,6 +6,7 @@ import { get } from 'svelte/store';
 import { objectsGroup, sceneRevision, pokeScene } from '../../stores/sceneStore';
 import { peers } from '../../stores/appStore';
 import { recordEntry } from '../history';
+import { canEditObject, warnViewerReadOnly } from '../objectPermissions';
 
 /** @type {any} */
 let live = null;
@@ -48,6 +49,10 @@ export async function setSoft(uuid, kind, patch) {
 	const { clothOf, ropeOf } = await loadSoft();
 	const object = /** @type {any} */ (get(objectsGroup))?.getObjectByProperty('uuid', uuid);
 	if (!object?.isMesh || object.isSkinnedMesh) return null;
+	if (!canEditObject(object)) {
+		warnViewerReadOnly();
+		return null;
+	}
 	const had = object.userData[kind];
 	const before = had ? JSON.parse(JSON.stringify(had)) : null;
 	const next = patch === null ? null : (kind === 'cloth' ? clothOf : ropeOf)({ ...before, ...patch });

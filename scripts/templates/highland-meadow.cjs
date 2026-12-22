@@ -52,9 +52,9 @@ function beast(name, size, pos, turn, color, tip, preset, fur, horns) {
 }
 
 const HERD = [
-	beast('Hamish', 1.35, [-0.4, 0, 0.6], 0.55, 0xa9501c, '#e0924a', 'long', { length: 0.12, clump: 0.8 }, true),
-	beast('Morag', 1.2, [-4.6, 0, -2.6], 1.5, 0x5a3420, '#a06a3c', 'long', { length: 0.11, clump: 0.7 }, true),
-	beast('Isla', 0.7, [2.6, 0, 1.9], -0.7, 0xc98a4e, '#f0cf9a', 'fox', { length: 0.09, comb: 'down', lie: 0.4 }, false),
+	beast('Hamish', 1.35, [-0.4, 0, 0.6], 0.55, 0xa9501c, '#c97a38', 'long', { length: 0.12, clump: 0.6, density: 0.95 }, true),
+	beast('Morag', 1.2, [-4.6, 0, -2.6], 1.5, 0x5a3420, '#8a5732', 'long', { length: 0.11, clump: 0.6, density: 0.95 }, true),
+	beast('Isla', 0.7, [2.6, 0, 1.9], -0.7, 0xc98a4e, '#deb07a', 'fox', { length: 0.09, comb: 'down', lie: 0.65 }, false),
 	beast('Skye', 0.62, [3.9, 0, -0.4], -1.9, 0xe9dfcc, '#ffffff', 'plush', { length: 0.06 }, false)
 ];
 

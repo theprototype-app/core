@@ -119,7 +119,7 @@ export const paintedCoat = (f) => ({ shine: f.kind === 'grass' ? 0 : f.shine * 0
 function soil({ color, tip }) {
 	if (!color) return null;
 	const part = (/** @type {string} */ c, /** @type {number} */ i) => parseInt(c.slice(i, i + 2), 16);
-	return '#' + [1, 3, 5].map((i) => Math.round((part(color, i) * 0.7 + part(tip ?? color, i) * 0.3) * 0.86).toString(16).padStart(2, '0')).join('');
+	return '#' + [1, 3, 5].map((i) => Math.round((part(color, i) * 0.52 + part(tip ?? color, i) * 0.48) * 0.86).toString(16).padStart(2, '0')).join('');
 }
 
 /** The parts of an animal without a coat: eyes, claws, a nose. One part has a painted coat: only painted parts have one. Else the ones

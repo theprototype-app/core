@@ -163,7 +163,7 @@ void hsStrand() {
 #ifdef FUR_FIELD
 	// far grass is on its way into the ground: its colour (soil() in furCore.js), its light
 	float plain = 0.88 * clamp(log2(fuGrow) / 4.0, 0.0, 1.0);
-	hsK.x = mix(t, 0.52, plain);
+	hsK.x = mix(t, 0.66, plain);
 	hsK.z = mix(hsK.z, 0.95, plain);
 	hsN = normalize(mix(hsN, normalize(R * aOut), plain));
 	aRand = mix(aRand, vec4(0.5), plain);
@@ -209,6 +209,18 @@ varying vec3 vFuLay;
 uniform float fuCell;
 vec4 fuR, fuK;
 float fuCover;
+float fuHash(vec3 id) {
+	vec3 q = fract(id * vec3(0.1031, 0.1030, 0.0973));
+	q += dot(q, q.yxz + 33.33);
+	return fract((q.x + q.y) * q.z);
+}
+float fuNoise(vec3 p) {
+	vec3 i = floor(p), f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	vec2 o = vec2(0.0, 1.0);
+	return mix(mix(mix(fuHash(i), fuHash(i + o.yxx), f.x), mix(fuHash(i + o.xyx), fuHash(i + o.yyx), f.x), f.y),
+		mix(mix(fuHash(i + o.xxy), fuHash(i + o.yxy), f.x), mix(fuHash(i + o.xyy), fuHash(i + 1.0), f.x), f.y), f.z);
+}
 // how far from the hair of the cell at 'c', drawn long along the way it lies
 float fuDot(vec3 at, vec3 c, vec3 lay, out vec3 luck) {
 	vec3 id = floor(c), q = fract(id * vec3(0.1031, 0.1030, 0.0973));
@@ -232,7 +244,7 @@ const SHELL_DOT = /* glsl */ `
 		// the coat is higher here and lower there, or it would be one flat colour where it points at the eye
 		float lump = 0.5 + 0.25 * (sin(at.x * 0.31 + 2.0 * sin(at.y * 0.23)) + sin(at.y * 0.29 + at.z * 0.33 + 2.0 * sin(at.z * 0.19 + at.x * 0.11)));
 		float tall = mix(0.55, 1.0, luck.x) * mix(0.75, 1.0, lump);
-		float r = mix(0.62, 0.12, h / tall);
+		float r = mix(0.62, 0.12, h / tall) * mix(0.68, 1.0, smoothstep(0.05, 0.4, vFuAt.w)); // a face has fine hair
 		float edge = max(size * 0.7, 0.02);
 		float dot3 = h < tall ? smoothstep(r + edge, r - edge, d) : 0.0;
 		// what the dots cover on average at this height
@@ -240,11 +252,13 @@ const SHELL_DOT = /* glsl */ `
 		float far = smoothstep(0.3, 0.8, size);
 		fuCover = mix(dot3, mean, far);
 		// too fine to tell apart: streaks of several hairs, until those are too fine as well
-		vec3 lock3;
-		fuDot(at * 0.2, at * 0.2, lay, lock3);
-		lock3 = mix(lock3, vec3(0.5), smoothstep(0.3, 0.8, size * 0.2));
-		fuR = vec4(mix(luck, lock3, far), 0.5);
-		fuK.z *= mix(1.0, 0.65 + 0.7 * lock3.z, far);
+		float streak = 0.5;
+		if (far > 0.0) {
+			streak = (fuNoise(at * 0.3) + fuNoise((at + lay * 4.0) * 0.3) + fuNoise((at - lay * 4.0) * 0.3)) / 3.0;
+			streak = mix(clamp(0.5 + (streak - 0.5) * 1.8, 0.0, 1.0), 0.5, smoothstep(0.4, 1.2, size * 0.3));
+		}
+		fuR = vec4(mix(luck, vec3(streak), far), 0.5);
+		fuK.z *= mix(1.0, 0.7 + 0.6 * streak, far);
 		fuK.z *= mix(0.62, 1.0, lump);
 		fuK.w = 1.0 / max(size * mix(3.0, 0.6, far), 1e-3);
 		if (fuCover <= 0.5) discard; // hair or none: alpha to coverage draws lines and dots on some cards
@@ -264,7 +278,7 @@ if (fuTime.z > 0.5) {
 const tipped = (s) =>
 	s
 		.replace('#include <common>', '#include <common>\nuniform vec4 fuTip;\nuniform vec4 fuTime;')
-		.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, fuTip.rgb, fuTip.a * smoothstep(0.25, 1.0, vHsK.x));' + BLADE);
+		.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, fuTip.rgb, fuTip.a * smoothstep(0.25, 1.0, vHsK.x) * mix(0.6, 1.0, smoothstep(1.0, 4.0, vHsK.w)));' + BLADE);
 
 /** @param {string} s @param {boolean} lit */
 export const coatVertex = (s, lit) => strandVertex(s, lit, COAT_VERTEX);

@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import * as THREE from 'three';
 import { clothLook, uvMetres } from '../../src/lib/softbody/clothLook.js';
 import { sheet } from '../../src/lib/softbody/clothCore.js';
-import { tornPlan, THREAD_VERTS } from '../../src/lib/softbody/tearDraw.js';
+import { tornPlan, roundCrumples, THREAD_VERTS } from '../../src/lib/softbody/tearDraw.js';
 
 const compile = (m) => {
 	const L = THREE.ShaderLib.physical;
@@ -72,11 +72,17 @@ describe('how cloth looks up close', () => {
 		expect(u).toBeCloseTo(2, 4);
 		expect(v).toBeCloseTo(1.4, 4);
 	});
+	it('a sharp crumple is drawn round, a gentle fold stays', () => {
+		const s = sheet(1, 1, 5, 5);
+		const at = (z) => { const p = Float32Array.from(s.positions); p[12 * 3 + 2] = z; return roundCrumples(p, s.index, [])[12 * 3 + 2]; };
+		expect(at(0.03)).toBeCloseTo(0.03, 6);
+		expect(at(0.3)).toBeLessThan(0.15);
+	});
 	it('the weave comes apart only on a torn edge', () => {
 		const triangles = new Uint32Array([0, 1, 2, 2, 1, 3]);
 		const particles = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0]);
 		const plan = tornPlan({ triangles, torn: new Uint32Array([0]), particles }, () => [0, 0], { fray: 1, threads: 20, smooth: true });
-		const rim = [...plan.spot].filter((_, i) => i % 3 === 0).flatMap((a, v) => (plan.loose[v] ? [[a, plan.spot[v * 3 + 1]]] : []));
+		const rim = [...plan.spot].filter((_, i) => i % 3 === 0).flatMap((a, v) => (plan.loose[v] > 0 ? [[a, plan.spot[v * 3 + 1]]] : []));
 		expect(rim.map((r) => r.join()).sort()).toEqual(['0,0', '0,1', '1,1']);
 		expect(plan.loose.length).toBe(plan.verts);
 		expect((plan.verts - plan.count) % THREAD_VERTS).toBe(0);

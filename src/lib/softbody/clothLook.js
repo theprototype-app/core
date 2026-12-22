@@ -10,7 +10,7 @@ import * as THREE from 'three';
  * @type {Record<string, {weave: number, yarn: number, crease: number, through: number, fuzz: number}>} */
 const LOOKS = {
 	silk: { weave: 0.0009, yarn: 0.05, crease: 0.35, through: 0.55, fuzz: 0.05 },
-	cotton: { weave: 0.0016, yarn: 0.13, crease: 0.5, through: 0.4, fuzz: 0.2 },
+	cotton: { weave: 0.0016, yarn: 0.13, crease: 0.5, through: 0.5, fuzz: 0.2 },
 	canvas: { weave: 0.0026, yarn: 0.17, crease: 0.32, through: 0.22, fuzz: 0.12 },
 	leather: { weave: 0, yarn: 0, crease: 0.4, through: 0, fuzz: 0 }
 };
@@ -21,7 +21,7 @@ varying vec3 tpCloth;
 uniform vec2 tpClothSize;
 `;
 const PARS = /* glsl */ `
-varying vec3 tpCloth; // metres along the cloth's u and v, 1 on a torn edge falling to 0 one cell in
+varying vec3 tpCloth; // metres along the cloth's u and v, 1 on a torn edge falling to 0 half a cell in, -1 on a thread
 uniform vec4 tpClothA; // yarn pitch, unevenness, crease, light through
 uniform vec4 tpClothB; // fuzz, metres from a torn edge to where tpCloth.z is 0, how far it frays
 float tpCH(vec2 p) {
@@ -39,9 +39,9 @@ float tpCN(vec2 p) {
 float tpCrease(vec2 p) {
 	vec2 bend = vec2(tpCN(p * 3.1), tpCN(p * 3.1 + 17.0)) - 0.5;
 	float a = tpCN(p * vec2(19.0, 4.5) + bend * 3.0);
-	float b = 1.0 - abs(2.0 * tpCN(p * vec2(9.0, 5.0) + bend * 2.4 + 9.0) - 1.0);
+	float b = 1.0 - abs(2.0 * tpCN(p * vec2(9.0, 4.0) + bend * 1.6 + 9.0) - 1.0);
 	float c = tpCN(p * 46.0 + bend * 6.0);
-	return a * 0.007 + b * b * 0.0042 + c * 0.0012;
+	return a * 0.007 + b * b * 0.0026 + c * 0.0012;
 }
 #endif
 `;
@@ -55,7 +55,7 @@ if (tpClothA.x > 0.0) {
 	// yarns come loose in groups, or they would be thinner than a pixel
 	float pitch = tpClothA.x * 2.0;
 	float deep = (1.0 - tpCloth.z) * tpClothB.y;
-	float reach = tpClothB.z * (0.25 + 1.5 * tpCN(tpAt * 23.0) * tpCN(tpAt * 6.0 + 5.0));
+	float reach = tpClothB.z * (0.35 + 1.1 * tpCN(tpAt * 31.0) * tpCN(tpAt * 7.0 + 5.0) + 0.35 * tpCN(tpAt * 90.0));
 	if (tpCloth.z > 0.0 && deep < reach) {
 		// which way is out, in the cloth's own directions
 		vec2 dx = vec2(dFdx(tpAt.x), dFdy(tpAt.x)), dy = vec2(dFdx(tpAt.y), dFdy(tpAt.y)), dz = vec2(dFdx(tpCloth.z), dFdy(tpCloth.z));
@@ -76,9 +76,14 @@ if (tpClothA.x > 0.0) {
 		if (!kept) discard;
 		diffuseColor.rgb *= 1.0 + 0.16 * (1.0 - deep / reach); // dry broken fibre is paler
 	}
+	else if (tpCloth.z > 0.0 && deep < reach * 2.2 && tpPx < pitch * 0.45) {
+		// and behind the fringe the weave has opened up
+		vec2 gap = abs(fract(tpAt.yx / pitch + vec2(tpCN(tpAt.yx * 190.0), tpCN(tpAt.xy * 190.0 + 7.0)) * 0.9) - 0.5);
+		if (min(gap.x, gap.y) > 0.36 + 0.14 * (deep / reach - 1.0) / 1.2) discard;
+	}
 	// slubs: some yarns are thicker or took the dye differently, each for a stretch of its length
-	float slub = tpCN(vec2(tpAt.x * 9.0, tpAt.y / (tpClothA.x * 3.0))) + tpCN(vec2(tpAt.x / (tpClothA.x * 3.0), tpAt.y * 9.0));
-	slub = mix(slub, 1.0, smoothstep(tpClothA.x * 1.5, tpClothA.x * 5.0, tpPx));
+	float slub = tpCN(vec2(tpAt.x * 4.0, tpAt.y / (tpClothA.x * 1.7))) + tpCN(vec2(tpAt.x / (tpClothA.x * 1.7), tpAt.y * 4.0));
+	slub = mix(slub, 1.0, smoothstep(tpClothA.x * 0.8, tpClothA.x * 3.0, tpPx));
 	float wash = tpCN(tpAt * 2.3) * 0.6 + tpCN(tpAt * 9.0) * 0.4;
 	diffuseColor.rgb *= 1.0 + tpClothA.y * ((slub - 1.0) * 1.3 + (wash - 0.5) * 1.2);
 }
@@ -122,10 +127,15 @@ const LIGHT = /* glsl */ `
 #ifdef RE_Direct
 void tpClothDirect(const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight) {
 	RE_Direct_Physical(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+	if (tpCloth.z < -0.5) {
+		// a thread is round: it has a lit side whichever way its ribbon turns
+		reflectedLight.directDiffuse = max(reflectedLight.directDiffuse, 0.55 * directLight.color * material.diffuseColor);
+		return;
+	}
 	float nl = dot(geometryNormal, directLight.direction);
 	// it passes the dye, so it comes out deeper in colour
 	vec3 dyed = material.diffuseColor * sqrt(max(material.diffuseColor, vec3(0.0)));
-	reflectedLight.directDiffuse += tpClothA.w * 1.6 * smoothstep(-0.15, 0.9, -nl) * directLight.color * dyed * RECIPROCAL_PI * PI;
+	reflectedLight.directDiffuse += tpClothA.w * (0.25 + 1.4 * smoothstep(-0.4, 1.0, -nl)) * directLight.color * dyed * RECIPROCAL_PI * PI;
 	float rim = 1.0 - saturate(dot(geometryNormal, geometryViewDir));
 	reflectedLight.directDiffuse += tpClothB.x * rim * rim * rim * saturate(nl * 0.7 + 0.3) * directLight.color * material.diffuseColor;
 }
@@ -182,7 +192,7 @@ export function clothLook(fabric, low) {
 		/** @param {number[]} size metres one uv covers @param {number} rim metres @param {number} fray 0..1 */
 		measure(size, rim, fray) {
 			uni.tpClothSize.value.set(size[0], size[1]);
-			uni.tpClothB.value.set(k?.fuzz ?? 0, rim, Math.min(rim, 0.006 + 0.03 * fray), 0);
+			uni.tpClothB.value.set(k?.fuzz ?? 0, rim, Math.min(rim, 0.008 + 0.03 * fray), 0);
 		},
 		/** @param {any} source a material or a list of them */
 		of(source) {

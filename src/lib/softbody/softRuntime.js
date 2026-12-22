@@ -24,7 +24,7 @@ import { driven, clock as flowClock } from './softLoad.js';
 import { ropeOf, hang, ropePoints, frames } from './ropeCore.js';
 import { addCloth, addRope, pushSoft, sane } from './softWorld.js';
 import { refineSheet, softenSheet, softenMesh, normalsOf, quarter, ropeCurve, tubePlan, tubeIndex, writeTube, chainPlan, linkMatrix, linkShape, hemLoops, hemIndex, writeHem, HEM_SIDES } from './softDraw.js';
-import { rimOf, softenRim } from './tearDraw.js';
+import { rimOf, softenRim, roundCrumples } from './tearDraw.js';
 import { clothLook, uvMetres } from './clothLook.js';
 import { startTear, followTears, judge, putAway, forgetTears, bladesOf, tickTears, onTearChange, tornDrawing, drawTorn } from './tearRuntime.js';
 
@@ -328,7 +328,8 @@ function drawnTorn(it) {
 	const thick = new Float32Array(particles.length / 3).fill(hemThick(it));
 	for (const c of torn) thick[triangles[c]] = thick[triangles[c % 3 === 2 ? c - 2 : c + 1]] = 0;
 	it.fine = null;
-	it.draw = { torn: true, rim: rimOf(it.tear.sheet), count, back, hem, sheets, thick, triangles, normals: new Float32Array(particles.length) };
+	const rim = rimOf(it.tear.sheet);
+	it.draw = { torn: true, rim, keep: [...rim.map((r) => r.at), ...it.soft.pins], count, back, hem, sheets, thick, triangles, normals: new Float32Array(particles.length) };
 	if (it.surface) {
 		it.surface.geometry.dispose();
 		it.surface.geometry = geo;
@@ -821,7 +822,10 @@ function write(it) {
 		if (d.torn || !budget().low) {
 			d.soft = d.soft?.length === p.length ? d.soft : new Float32Array(p.length);
 			p = d.grid ? softenSheet(p, d.grid.nu, d.grid.nv, d.soft, it.soft.pins) : budget().low ? Float32Array.from(p) : softenMesh(p, d.triangles, d.soft, it.soft.pins);
-			if (d.torn) p = softenRim(d.rim, raw, p, it.soft.pins);
+			if (d.torn) {
+				if (!budget().low) roundCrumples(p, d.triangles, d.keep);
+				p = softenRim(d.rim, raw, p, it.soft.pins);
+			}
 		}
 		if (d.torn) drawTorn(it, p, normalsOf(p, d.triangles, d.normals), pos.array, nrm.array);
 		else if (it.fine) {

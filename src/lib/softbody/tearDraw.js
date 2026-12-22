@@ -73,6 +73,35 @@ export function softenRim(rim, p, out, pins) {
 }
 
 /**
+ * Loose cloth crumples tighter than its triangles can follow, and shows as bent card. Where a particle sticks out of its
+ * neighbours by much of a cell it is drawn nearer to them: gentle folds stay as they are, a crease gets a round back.
+ * @param {Float32Array} p particles, changed in place @param {ArrayLike<number>} tris @param {Iterable<number>} keep these stay (the rim, the pins)
+ */
+export function roundCrumples(p, tris, keep) {
+	const n = p.length / 3;
+	const sum = new Float32Array(n * 5); // xyz, length, how many
+	for (let c = 0; c < tris.length; c++) {
+		const [a, b] = [tris[c], tris[c % 3 === 2 ? c - 2 : c + 1]];
+		const l = Math.hypot(p[a * 3] - p[b * 3], p[a * 3 + 1] - p[b * 3 + 1], p[a * 3 + 2] - p[b * 3 + 2]);
+		for (const [i, k] of [[a, b], [b, a]]) {
+			for (let q = 0; q < 3; q++) sum[i * 5 + q] += p[k * 3 + q];
+			sum[i * 5 + 3] += l;
+			sum[i * 5 + 4]++;
+		}
+	}
+	for (const i of keep) sum[i * 5 + 4] = 0;
+	for (let i = 0; i < n; i++) {
+		const many = sum[i * 5 + 4];
+		if (!many) continue;
+		const d = [0, 1, 2].map((q) => sum[i * 5 + q] / many - p[i * 3 + q]);
+		const bend = Math.hypot(d[0], d[1], d[2]) / (sum[i * 5 + 3] / many || 1);
+		const w = Math.min(1, Math.max(0, (bend - 0.2) / 0.35)) * 0.75;
+		if (w) for (let q = 0; q < 3; q++) p[i * 3 + q] += d[q] * w;
+	}
+	return p;
+}
+
+/**
  * What stays the same until the next rip: which drawn vertex sits where, the uvs and the index.
  * @param {{triangles: Uint32Array, torn: Uint32Array, particles?: ArrayLike<number>}} s
  * @param {(corner: number) => number[]} uvAt the uv of corner c of the triangle list
@@ -88,7 +117,7 @@ export function tornPlan(s, uvAt, o) {
 	const uv = [];
 	/** @type {number[]} */
 	const index = [];
-	/** 1 on a torn edge, 0 elsewhere: where the weave comes apart (clothLook.js) @type {number[]} */
+	/** 1 on a torn edge, -1 on a thread, 0 elsewhere: where the weave comes apart (clothLook.js) @type {number[]} */
 	const loose = [];
 	const torn = new Set(s.torn);
 	/** a torn corner is eaten towards the middle of what it still holds @type {Map<number, number>} */
@@ -116,7 +145,7 @@ export function tornPlan(s, uvAt, o) {
 	};
 	/** @type {{a: number, b: number, c: number, uv: number[]}[]} */
 	const edges = [];
-	const rag = EATEN * (0.35 + 0.65 * o.fray);
+	const rag = EATEN * (0.35 + 0.65 * o.fray) * (o.smooth ? 0.5 : 1); // up close the weave itself comes apart (clothLook.js)
 	for (let t = 0; t < s.triangles.length; t += 3) {
 		const p = [s.triangles[t], s.triangles[t + 1], s.triangles[t + 2]];
 		const w = [uvAt(t), uvAt(t + 1), uvAt(t + 2)];
@@ -149,18 +178,18 @@ export function tornPlan(s, uvAt, o) {
 	/** @type {number[]} */
 	const how = [];
 	edges.forEach((e, i) => {
-		const many = Math.floor(per * 3.2 * tuft(e.a) ** 3 + dice(i, 3) * 0.8);
+		const many = Math.floor(per * (0.45 + 2.2 * tuft(e.a) ** 2) + dice(i, 3));
 		for (let k = 0; k < many; k++) {
 			const r = dice(e.a * 13 + e.b, 10 + k);
 			// most are fluff, a few hang out far
-			const long = (0.007 + 0.022 * r * r + 0.11 * r ** 9) * (0.4 + o.fray * 1.2);
+			const long = (0.006 + 0.016 * r * r + 0.1 * r ** 10) * (0.4 + o.fray * 1.2);
 			thread.push(e.a, e.b, e.c);
 			how.push(dice(e.b * 5 + e.a, 20 + k), long, (dice(e.a, 30 + k) - 0.5) * 3, dice(e.b * 7 + e.a, 40 + k));
 			const v = count + (thread.length / 3 - 1) * THREAD_VERTS;
 			// facing the way its sheet faces, so the light finds the same side of both
 			for (let j = 0; j < JOINTS - 1; j++) index.push(v + j * 2, v + j * 2 + 2, v + j * 2 + 1, v + j * 2 + 1, v + j * 2 + 2, v + j * 2 + 3);
 			index.push(v + JOINTS * 2 - 2, v + JOINTS * 2, v + JOINTS * 2 - 1);
-			for (let q = 0; q < THREAD_VERTS; q++) uv.push(e.uv[0], e.uv[1]), loose.push(0);
+			for (let q = 0; q < THREAD_VERTS; q++) uv.push(e.uv[0], e.uv[1]), loose.push(-1);
 		}
 	});
 	return {
@@ -219,10 +248,10 @@ export function writeTorn(plan, p, nr, pos, nrm) {
 		const s = (out[0] * along[0] + out[1] * along[1] + out[2] * along[2]) / (wide * wide);
 		for (let q = 0; q < 3; q++) out[q] -= along[q] * s;
 		const ol = Math.hypot(out[0], out[1], out[2]) || 1;
-		const half = 0.0004 + thick * 0.0005;
+		const half = 0.0006 + thick * 0.0006;
 		// long ones are limp and hang; short ones stand out from the weave
 		const limp = Math.min(1, long / 0.035);
-		const coil = long * (0.1 + 0.12 * thick);
+		const coil = long * (0.14 + 0.16 * thick);
 		const turns = (2.5 + 3.5 * thick) * (lean < 0 ? -1 : 1);
 		for (let j = 0; j <= JOINTS; j++) {
 			// the first joint is inside the ragged edge

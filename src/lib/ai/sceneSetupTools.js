@@ -10,7 +10,7 @@
 // (the `environment` kind) through environment.js's one write path. Spawn and opening view ride the scene-settings
 // singleton (scenePhysics) with the `sceneplay` undo kind; the play camera is the Character Controller node a person
 // would place, so it undoes as the flow edit it is. Heavy modules load on first use.
-import { rainPatched } from '$lib/weather/rainCore.js';
+import { rainPatched } from '$lib/weather/rainMath.js';
 import { sessionNow } from '$lib/sessionClock';
 import { get } from 'svelte/store';
 import * as THREE from 'three';

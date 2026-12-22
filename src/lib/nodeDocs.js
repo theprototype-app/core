@@ -198,3 +198,54 @@ export function nodeDoc(type) {
 	// 34 R2: a kit node's line is its piece spec's `doc` (the one spec the api and the node share)
 	return NODE_DOCS[key] ?? (key.startsWith('kit-') ? kitNodeDoc(key) : '') ?? '';
 }
+
+/** the one line on the node's own CARD, where a socket label cannot carry it. Here and not in the definitions
+ * (nodes/families), because those are in every page's boot and only the editor, the AI and NODES.md read this.
+ * A definition may still carry its own `note`. @type {Record<string, string>} */
+const NODE_NOTES = {
+	hoveranimate: 'energy: each hover adds a swing (a bell) · once · restart · while hovered · stop dead when it ends · in-out holds a hovered pose.',
+	toggleanim: 'Open/closed is shared and saved: everyone, and anyone who joins later, sees the same door.',
+	oscillate: 'Rotation swings about the pivot face: top for a hanging sign or lamp, left / right for a door.',
+	rotateto: 'A door: pivot left (or right), axis y, angle 90. Wire On Click into toggle.',
+	bodywave: 'Bends the look only (a vertex shader): physics and picking see the rest pose.',
+	windsway: 'Moves the look only (a vertex shader): physics and picking see the rest pose.',
+	wetness: 'Changes the look only: darker, smoother, a film of water. Works on Standard and Physical materials.',
+	wetzone: 'Connect it to a fire to keep the ground round it dry in the rain. The four nearest to you are drawn.',
+	waterflow: 'Best on the Water material preset; the look only (physics keeps the flat surface).',
+	jointtarget: 'An excavator boom: On Key Press into trigger, target 40.',
+	highlight: 'Each player sees what THEY point at. Works on materials with a glow (standard, physical, lambert, phong).',
+	jiggle: 'Each player sees their own wobble; the settings are shared.',
+	setlookpreset: 'Blends to a named look in Play. Each peer blends its own view; the scene look comes back when Play ends.',
+	setrain: 'Starts or stops the rain in Play. The scene keeps its own rain, which comes back when Play ends.',
+	storevalue: 'Saved on this device only. Never sent to other players, never in the scene file.',
+	storedvalue: 'Reads what THIS device saved. Each player sees their own.',
+	onpageevent: 'Fires when the embedding web page sends this event.',
+	sendtopage: 'Tells the embedding web page. Not in the editor.',
+	setvariant: 'Shows a saved variant on the wired object.',
+	gamevalue: 'Reads a game value and writes it as text for HUD Text; the value output feeds HUD Bar. For: me shows each player their own entry of a per-player value.',
+	camerashake: 'Shakes the Play camera on this device (never in VR). me = the player who made the pulse.',
+	screenflash: 'A colour over the screen that fades out, on this device. Reduced motion keeps it faint.',
+	hitpause: 'Holds this device\'s picture for a moment. The game and physics keep running.',
+	announce: 'A big banner on every screen (and in VR) in Play. Each player sees it from the same pulse. In Edit it goes to the Debugger console instead.',
+	gamesound: 'Built-in sounds, no files. Played on each device, at the wired object when there is one.',
+	effectburst: 'A short particle burst, pooled. Any number of these costs nothing between pulses.',
+	hapticpulse: 'VR controllers, on every player. Vibrate does more: gamepads, phones, one player only.',
+	vibrate: 'Gamepads, phones (Android) and VR controllers, in Interact or Play only. me = the player who made the pulse.',
+	gamemusic: 'Plays while you are in Interact or Play (never in the editor); each device hears its own.',
+	gamesetting: 'One row in the game\'s Settings, saved on this device for this game. Wire it into anything that takes true/false or a number.',
+	grabbable: 'Works without the simulation. A dynamic body during a run is carried by physics as before.',
+	sitspot: 'Desktop: in Play. VR: in Interact. A seat with someone on it says so.',
+	pointgrab: 'Off = objects move only when a hand touches them. Each player\'s own switch; the editor is never affected.',
+	onclap: 'VR, in Interact or Play. `point` is where the hands met. Wire it into a Spawn\'s place or an Effect Burst.',
+	hudvisible: 'Per player: each peer shows or hides it on its own HUD.',
+	dialogue: 'Lines as Speaker: text. "> choice [set x = 1] -> label" picks; "# label" starts a part; "[if x = 1]" in front of a line, a jump or a choice makes it count only while that holds. Only the player who started it sees it. Pulses when the talk ends.',
+	firedobject: 'The object the wired trigger fired for last.',
+	spawn: 'Copies exist only while the simulation runs. Never saved. The host spawns; every peer receives the copy.',
+	decalstamp: 'Marks exist only while the game runs. The peer running physics stamps; everyone sees the same marks.',
+	onhover: 'Wire it into an Object Selector, or put it in the object\'s own flow. Mouse in Interact, the crosshair in Play, a tap on a phone, the laser in VR.'
+};
+
+/** the card's line, or '' @param {string} type */
+export function nodeNote(type) {
+	return Object.hasOwn(NODE_NOTES, type) ? NODE_NOTES[type] : '';
+}

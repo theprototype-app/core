@@ -15,7 +15,7 @@ const wet = (page) =>
 		return { rain: env.rain ?? null, ...(s.wetRuntime?.wetDebug?.() ?? { running: false }) };
 	});
 const setRain = (page, patch, seconds) =>
-	page.evaluate(([p, t]) => window.__tp.test.v1.environment.setSceneRain(p, t), [patch, seconds]);
+	page.evaluate(([p, t]) => window.__tp.test.v1.wetActions.setSceneRain(p, t), [patch, seconds]);
 
 /** mean brightness of a small patch of the picture round a world point, from two fresh renders */
 const lumaAt = (page, point) =>

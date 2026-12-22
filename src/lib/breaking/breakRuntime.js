@@ -284,7 +284,6 @@ function take(it, raw) {
 const _shift = new THREE.Vector3();
 const _turn = new THREE.Quaternion();
 const _tilt = new THREE.Euler();
-const _one = new THREE.Vector3(1, 1, 1);
 /** what stays around a hole is knocked a little out of place: cracks. Only drawn @param {any} it @param {{p: number[], d: number[], w: number}} hit */
 function shake(it, hit) {
 	const wide = it.web.reach * (1.4 + Math.sqrt(hit.w) * 0.8);

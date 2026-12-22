@@ -97,7 +97,8 @@ import {
 	renameProjectScene,
 	resolveProjectSceneName,
 	sceneRenames,
-	sceneOfHash
+	sceneOfHash,
+	projectWritten
 } from './projectManifest';
 import { copySceneValues } from './gameStorage'; // 1.96 values-by-scene-id (a leaf)
 import { sessionHost } from './connectionState';
@@ -734,6 +735,7 @@ export async function saveSceneAsLevel(name, folderId = null, opts = {}) {
 	if (opts.label) setVersionLabel(payload.name, item.hash, opts.label);
 	// 21-G7: one visible card per scene name — the pointer we just wrote
 	hideOldVersions(payload.name);
+	await projectWritten();
 	// dataloss-index: the Library index did not take this save (it retries): old versions keep
 	// their bytes, and the toast does not call the scene saved in the Library until it is
 	if (libraryIndexAtRisk()) {

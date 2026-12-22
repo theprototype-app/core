@@ -3401,13 +3401,41 @@ export function resumeAnimation(uuid) {
  * suspended are left alone.
  */
 export function parkAnimatedAtBase() {
-	return sharedPark();
+	const poses = sharedPosePark();
+	const rest = sharedPark();
+	return Object.assign(
+		() => {
+			poses();
+			rest();
+		},
+		{ poses }
+	);
 }
+
+/** the objects the pose park holds right now @type {string[]} */
+let posedUuids = [];
+
+/** The objects `parkAnimatedAtBase` holds at their base pose. A reader that has copied those poses lets go of them
+ * early with `restore.poses()`: an export takes many frames, and for all of them the moving things stood still at
+ * their authored place, in the picture and for the physics (a platform jumped there and back under a player).
+ * @returns {any[]} */
+export function parkedPoseObjects() {
+	return posedUuids.map((uuid) => sceneObjects?.getObjectByProperty('uuid', uuid)).filter(Boolean);
+}
+
+// its own depth: a save that starts after an early release parks the poses again
+const sharedPosePark = outermostPark(() => {
+	const parked = [...baseState.keys()].filter((uuid) => !suspended.has(uuid));
+	parked.forEach(suspendAnimation);
+	posedUuids = parked;
+	return () => {
+		posedUuids = [];
+		parked.forEach(resumeAnimation);
+	};
+});
 
 // fix-autosave-stamp-2: outermost-only (parkHooks.outermostPark) — see there for why
 const sharedPark = outermostPark(() => {
-	const parked = [...baseState.keys()].filter((uuid) => !suspended.has(uuid));
-	parked.forEach(suspendAnimation);
 	// 17-E: AUTHORED clips are a second animation runtime with its own base poses,
 	// and since a scrub now survives switching objects a previewed pose can sit in
 	// the scene for minutes. Park those too, through the primed ref, so every
@@ -3428,7 +3456,6 @@ const sharedPark = outermostPark(() => {
 	// 68: the sequencer's property tracks (and any later runtime) through one registry
 	const unpark5 = runParkHooks();
 	return () => {
-		parked.forEach(resumeAnimation);
 		unpark?.();
 		unpark2();
 		unpark3?.();

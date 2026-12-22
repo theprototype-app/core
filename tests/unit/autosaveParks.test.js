@@ -88,6 +88,9 @@ vi.mock('../../src/lib/idb.js', () => ({
 	idbKeys: async () => [...stored.keys()]
 }));
 
+// the flow runtime's lazy parts reach the page router
+vi.mock('$app/navigation', () => ({ pushState() {}, replaceState() {}, goto() {}, beforeNavigate() {}, afterNavigate() {} }));
+
 let autosave, objectsGroup, objectToJSON, packRefs, flowRuntime, layers, objectActions, helperLayer, fileHandler, saveAs;
 beforeAll(async () => {
 	({ objectsGroup } = await import('../../src/stores/sceneStore'));
@@ -379,5 +382,56 @@ describe('2. drafts lifted across an async export', () => {
 		const json = JSON.parse(await written.text());
 		expect(json.nodes.map((n) => n.name)).toEqual(['box']);
 		expect(blob).toBeDefined();
+	});
+});
+
+describe('5. a moving object keeps moving while a save is written', () => {
+	it('the live object goes on in the window, the snapshot holds its authored place', async () => {
+		const { flowGraphs } = await import('../../src/stores/flowStore');
+		const { isLocked } = await import('../../src/stores/sceneStore');
+		const raf = globalThis.requestAnimationFrame;
+		globalThis.requestAnimationFrame = () => 0;
+		try {
+			isLocked.set(true); // the editor rests motion effects; Play runs them
+			globalThis.window = { addEventListener() {}, removeEventListener() {} }; // the runtime starts only in a page
+			flowRuntime.startFlowRuntime();
+			delete globalThis.window;
+			flowGraphs.set({ [other.uuid]: { nodes: [{ id: 'mv', type: 'bounce', position: { x: 0, y: 0 }, data: { height: 3, speed: 1.3 } }], edges: [] } });
+			other.position.set(4, 5, 6);
+			let now = 1000;
+			const tick = () => flowRuntime.pumpFlowTick((now += 100));
+			const heights = () => [0, 1, 2].map(() => (tick(), vi.advanceTimersByTime(170), other.position.y));
+			vi.useFakeTimers({ toFake: ['Date', 'performance'], now: 1_700_000_000_000 });
+			expect(new Set(heights()).size, 'premise: it moves').toBeGreaterThan(1);
+			const { saving, open } = await autosaveHeld();
+			const inWindow = heights();
+			// a second save in the window parks the poses again, and lets go of them after
+			const restore = flowRuntime.parkAnimatedAtBase();
+			const parkedAt = other.position.y;
+			restore();
+			open();
+			await saving;
+			expect(new Set(inWindow).size).toBeGreaterThan(1);
+			expect(parkedAt).toBe(5);
+			const node = (snapshotScene()?.nodes ?? []).find((n) => n.name === 'other');
+			expect(node.matrix.slice(12, 15)).toEqual([4, 5, 6]);
+		} finally {
+			vi.useRealTimers();
+			await vi.dynamicImportSettled(); // the runtime's lazy parts
+			delete globalThis.window;
+			isLocked.set(null);
+			flowGraphs.set({});
+			globalThis.requestAnimationFrame = raf;
+		}
+	});
+
+	it('an object that hangs on a bone is left to the old way', async () => {
+		const { withPoses } = await import('../../src/lib/exportView.js');
+		const bone = new THREE.Bone();
+		const hat = mesh('hat', '00000000-0000-4000-8000-00000000000a');
+		bone.add(hat);
+		group.add(bone);
+		expect(withPoses(group, [hat], new Map())).toBe(null);
+		expect(withPoses(group, [box], new Map()).get(box).pose.position.toArray()).toEqual([1, 2, 3]);
 	});
 });

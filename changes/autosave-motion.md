@@ -1,0 +1,2 @@
+- **Moving things no longer jump while the scene is saved.** During the automatic save, animated objects went back to their start place for a moment, in the picture and for the physics: a platform could leave you, and things on it could be thrown. They keep moving now, and the saved scene still holds their start place.
+- **A scene you save is in the project at once**, also when the page is reloaded right after the save.

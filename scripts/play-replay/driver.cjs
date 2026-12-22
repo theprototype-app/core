@@ -8,7 +8,10 @@
 //  2. Math.random is a seeded generator from the first script on;
 //  3. after EVERY input the driver waits in REAL time with the clock paused: the app's chunked work
 //     (scheduler.yield, promises, wasm) is not on the fake clock, and without the wait it lands at a
-//     different virtual time in each run.
+//     different virtual time in each run. A step of the clock starts such work too (a round's countdown deals the
+//     pieces), so every QUANTUM is followed by a short real wait as well. What a wait cannot guess is a REQUEST: a
+//     part the app loads on first use took longer than the fixed wait on a loaded machine, and a body then woke a few
+//     steps later in one of two runs. So every wait also lasts until the page has no request open (quiet).
 const fs = require('fs');
 const crypto = require('crypto');
 const path = require('path');
@@ -18,6 +21,9 @@ const T0 = Date.UTC(2026, 0, 1, 12, 0, 0);
 const START = 600000; // the pause instant, ms after T0: boot + load must be done by then (10 min)
 const QUANTUM = 50;
 const SAMPLE_EVERY = 250;
+const DRAIN = 12; // real ms after every step
+const QUIET = 150; // real ms after the page's last request, for what it brought to run
+const QUIET_CAP = 15000;
 const SETTLE = { play: 300, hud: 300, call: 100, eval: 100, key: 50, mouse: 50 };
 
 const real = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -153,6 +159,24 @@ class Run {
 		this.mutated = null;
 		/** where close() writes the end frame, or '' */
 		this.shot = '';
+		/** requests of the page still open, and when the last one ended (or started) @type {Set<any>} */
+		this.open = new Set();
+		this.lastNet = 0;
+		page.on('request', (/** @type {any} */ r) => { this.open.add(r); this.lastNet = Date.now(); });
+		for (const ev of ['requestfinished', 'requestfailed']) page.on(ev, (/** @type {any} */ r) => { if (this.open.delete(r)) this.lastNet = Date.now(); });
+	}
+	/** at least `ms` of real time, and until the page has loaded what it asked for @param {number} ms */
+	async quiet(ms) {
+		const t0 = Date.now();
+		await real(ms);
+		while (this.open.size || Date.now() - this.lastNet < QUIET) {
+			if (Date.now() - t0 > QUIET_CAP) {
+				this.notes.push(`t=${this.t} still loading after ${QUIET_CAP / 1000} s of real time: ${[...this.open].slice(0, 2).map((r) => r.url().slice(0, 120)).join(' ')}`);
+				this.open.clear();
+				break;
+			}
+			await real(10);
+		}
 	}
 	sample(deep = false) {
 		return this.page.evaluate(takeSample, { probe: this.session.probe ?? null, deep });
@@ -162,6 +186,7 @@ class Run {
 		while (this.t < t) {
 			const step = Math.min(QUANTUM, t - this.t);
 			await this.page.clock.runFor(step);
+			await this.quiet(DRAIN); // see 3.: what this step started (a spawned body, a script's answer) lands before the next one
 			this.t += step;
 			if (this.t % SAMPLE_EVERY === 0) this.samples.push(await this.sample());
 		}
@@ -196,7 +221,7 @@ class Run {
 			if (input.action === 'move') await page.mouse.move(box.x + box.w * input.x, box.y + box.h * input.y);
 			else await page.mouse[input.action]();
 		} else throw new Error(`play-replay: unknown input kind "${input.kind}"`);
-		await real(input.settleMs ?? SETTLE[/** @type {keyof typeof SETTLE} */ (input.kind)] ?? 100);
+		await this.quiet(input.settleMs ?? SETTLE[/** @type {keyof typeof SETTLE} */ (input.kind)] ?? 100);
 		return result;
 	}
 	/** the script's API: every call is logged with its session time, so a replay needs no script */
@@ -254,6 +279,9 @@ async function open(browser, session, opts) {
 	await page.clock.pauseAt(T0 + START);
 	await page.evaluate(installRecorder);
 	const run = new Run(page, session);
+	// the jump to time 0 fired every timer that was due in those ten minutes at once: what they started must land
+	// before the first input, or it lands at a different step in each run
+	await run.quiet(600);
 	run.mutated = mutated ?? null;
 	run.shot = opts.shot ?? '';
 	return { run, ctx: A.ctx, seed, sceneSha: crypto.createHash('sha256').update(file).digest('hex').slice(0, 16) };
@@ -263,6 +291,7 @@ async function open(browser, session, opts) {
 async function close(run, meta, durationMs) {
 	const end = await run.sample(true);
 	// the last frame, on the paused clock: the picture a person would see at the end of the session
+	await run.quiet(0);
 	if (run.shot) await run.page.screenshot({ path: run.shot });
 	const events = await run.page.evaluate(() => /** @type {any} */ (window).__playReplay.events);
 	return { meta: { tool: 1, ...meta, ...(run.mutated !== null ? { mutated: run.mutated } : {}), T0, quantum: QUANTUM, sampleEvery: SAMPLE_EVERY, durationMs, notes: run.notes }, inputs: run.inputs, samples: run.samples, events, end };

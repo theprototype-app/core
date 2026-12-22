@@ -514,6 +514,12 @@ function persist() {
 	return run;
 }
 
+/** Resolves when every write of the project so far has ended: a save that says "saved" waits for it, so a reload
+ * right after it finds the scene. @returns {Promise<boolean>} whether the last one landed */
+export function projectWritten() {
+	return persistQueue;
+}
+
 async function persistNow() {
 	if (!manifestInUse()) return true;
 	/** @type {any} */

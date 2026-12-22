@@ -14,7 +14,7 @@
 // opened, saved and played is the scenes checkout's, which for jam-room is already saved in the new form.
 // Skip-never-fail when the scenes or the modules checkout is missing.
 //   PLAY_REPLAY_SCENES=<scenes checkout>  MODULES_REPO=<modules checkout with packed zips>
-//   GAMES_CONVERT_ONLY=slug,slug  GAMES_CONVERT_OUT=<dir> keeps traces and frames
+//   GAMES_CONVERT_PART=a|b|c (games-convert-b and -c set it)  GAMES_CONVERT_ONLY=slug,slug  GAMES_CONVERT_OUT=<dir> keeps traces and frames
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -28,7 +28,12 @@ const GAMES = { towers: 0, football: 0, 'jam-room': 15, 'dungeon-realms': 0, unt
 // one deliberate change per converted game: [node id, socket id, value]
 const CHANGE = { 'jam-room': ['enough', 'b', 5] };
 const ONLY = (process.env.GAMES_CONVERT_ONLY || '').split(',').filter(Boolean);
-const SLUGS = Object.keys(GAMES).filter((s) => !ONLY.length || ONLY.includes(s));
+// three suites share this file, so that no one of them holds a battery round for twenty minutes; every game is in one
+const PARTS = { a: ['towers', 'football', 'jam-room', 'untangle'], b: ['dungeon-realms', 'waves', 'marble-maze', 'mini-golf'], c: ['sky-run', 'target-toss', 'race'] };
+const PART = /** @type {keyof typeof PARTS} */ (process.env.GAMES_CONVERT_PART || 'a');
+const SLUGS = ONLY.length ? Object.keys(GAMES).filter((s) => ONLY.includes(s)) : PARTS[PART];
+const listed = Object.values(PARTS).flat();
+if (JSON.stringify([...listed].sort()) !== JSON.stringify(Object.keys(GAMES).sort())) throw new Error('games-convert: every game belongs to exactly one part');
 const OUT = process.env.GAMES_CONVERT_OUT || fs.mkdtempSync(path.join(os.tmpdir(), 'games-convert-'));
 const SIX = ['math', 'compare', 'gate', 'select', 'maprange', 'random'];
 const LOOSE = { pos: 1e-3, rot: 1e-4, num: 1e-3, time: 50 };
@@ -100,13 +105,20 @@ h.run(async () => {
 		await G.page.waitForTimeout(3000);
 		const L = await live(G.page);
 		h.check(JSON.stringify(L.ids.filter((id) => beforeIds.has(id))) === JSON.stringify([...beforeIds].sort()) && L.native.length === L.ids.length && L.refused.length === 0, `${slug} b: ${beforeIds.size} library instances under the old ids, ${L.ids.length} instances in all, every one read natively (${L.uses.join(', ') || 'no module in use'})`);
-		const sameKeys = Object.fromEntries(Object.keys(raw.graphs).map((k) => [k, L.graphs[k] ?? { nodes: [], edges: [] }]));
-		h.check(edgeKey(sameKeys) === edgeKey(raw.graphs), `${slug} b: every wire of the 1.x file is still there, unchanged`);
-		const was = new Map(nodesOf(raw.graphs).map((n) => [n.id, n.type]));
+		// what OPENING changes is asked of the file that is opened: a game may have been edited since 1.x (towers' start
+		// screen has more lines, sky-run reads its run through the module's own node). Of the 1.x file no wire is lost
+		const sameKeys = Object.fromEntries(Object.keys(today.graphs).map((k) => [k, L.graphs[k] ?? { nodes: [], edges: [] }]));
+		h.check(edgeKey(sameKeys) === edgeKey(today.graphs), `${slug} b: every wire of the opened file is still there, unchanged, and no other`);
+		const wires = (/** @type {any} */ g) => JSON.parse(edgeKey(g)).flatMap((/** @type {any} */ [k, list]) => list.map((/** @type {string} */ w) => k + ' ' + w));
+		const have = new Set(wires(sameKeys));
+		const lost = wires(raw.graphs).filter((/** @type {string} */ w) => !have.has(w));
+		h.check(lost.length === 0, `${slug} b: every wire of the 1.x file is among them (${wires(raw.graphs).length})${lost.length ? '; lost: ' + lost.slice(0, 4).join(', ') : ''}`);
+		const was = new Map(nodesOf(today.graphs).map((n) => [n.id, n.type]));
 		// the app adds one reference node per module the scene needs (main-mod-<id>, type coderef): not from the file
 		const refs = nodesOf(sameKeys).filter((n) => !was.has(n.id) && n.type === 'coderef');
 		const moved = nodesOf(sameKeys).filter((n) => !beforeIds.has(n.id) && !refs.includes(n) && was.get(n.id) !== n.type).map((n) => `${n.id} ${was.get(n.id) ?? 'new'} > ${n.type}`);
-		h.check(moved.length === 0 && nodesOf(sameKeys).length - refs.length === nodesOf(raw.graphs).length, `${slug} b: every other node keeps its id and its type (${nodesOf(raw.graphs).length} nodes of the 1.x file, ${refs.length} module reference nodes added by the app${moved.length ? '; changed: ' + moved.slice(0, 8).join(', ') : ''})`);
+		const gone = nodesOf(raw.graphs).filter((n) => !was.has(n.id)).map((n) => n.id);
+		h.check(moved.length === 0 && gone.length === 0 && nodesOf(sameKeys).length - refs.length === was.size, `${slug} b: every other node keeps its id and its type (${was.size} nodes, ${nodesOf(raw.graphs).length} of them from the 1.x file, ${refs.length} module reference nodes added by the app${moved.length ? '; changed: ' + moved.slice(0, 8).join(', ') : ''}${gone.length ? '; gone: ' + gone.slice(0, 8).join(', ') : ''})`);
 		h.check(Object.keys(L.errors).length === 0, `${slug} b: no error on an instance after 3 s: ${JSON.stringify(L.errors).slice(0, 200)}`);
 
 		// c: saved again, and twice = once
@@ -156,7 +168,8 @@ h.run(async () => {
 			h.check(changed.meta.mutated === 1 && !cc.equal, `${slug} e: one changed value in a converted node (${change.join(' ')}) is caught: ${cc.total} differences, first: ${cc.diffs[0] ? `${cc.diffs[0].where} t=${cc.diffs[0].t} ${cc.diffs[0].key}` : 'none'}`);
 		}
 	}
-	if (!ONLY.length) h.check(total === 15, `the eleven kept games hold ${total} graph nodes of the six types between them (jam-room's 15)`);
+	const owed = SLUGS.reduce((n, slug) => n + GAMES[/** @type {keyof typeof GAMES} */ (slug)], 0);
+	h.check(found.length === SLUGS.length && total === owed, `part ${ONLY.length ? ONLY.join(',') : PART}: ${found.length} games, ${total} graph nodes of the six types between them (${owed} listed; jam-room's 15 are all there are)`);
 	console.log(`   traces and frames: ${OUT}`);
 	await h.finish(browser);
 });

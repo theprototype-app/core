@@ -1,0 +1,111 @@
+// FUR AND GRASS AS DATA (`userData.fur`): the clamps, the presets and the ONE table of what each device draws. Pure, lazy (never
+// import it from code a page boots with). The record sits on an object and covers every mesh inside it; the nearest
+// record up the tree wins. Saved, sent and undone like `userData.hair`; every read goes through furOf, so what a peer or
+// a file says is clamped first. Colour is the mesh's own (material, picture, vertex colours) unless the record has one.
+//
+// Where it grows and which way can be painted into the mesh: a vertex attribute `_fur` (x, y, z = the way it lies in
+// the mesh's own space, w = length 0..1 of the record's). Without one it is the same length everywhere, combed by `comb`.
+
+/** @typedef {{ kind: 'fur' | 'grass', length: number, density: number, lie: number, clump: number, messy: number,
+ *   variation: number, shine: number, sway: number, comb: 'back' | 'down' | 'up' | 'out', color: string | null, tip: string | null }} Fur */
+
+export const FUR_KINDS = Object.freeze(['fur', 'grass']);
+export const FUR_COMB = Object.freeze(['back', 'down', 'up', 'out']);
+/** length = of the object's longest side | density | lie = 0 stands up, 1 lies flat | clump = how much it draws into tufts | messy |
+ * variation = how different the hairs are | shine | sway = how much wind and motion move it | comb | color, tip = null for
+ * the mesh's own @type {Readonly<Fur>} */
+export const FUR_DEFAULTS = Object.freeze({ kind: 'fur', length: 0.05, density: 0.6, lie: 0.6, clump: 0.45, messy: 0.3, variation: 0.5, shine: 0.35, sway: 0.5, comb: 'back', color: null, tip: null });
+
+/** @type {ReadonlyArray<{ value: string, label: string, fur: Fur }>} */
+export const FUR_PRESETS = Object.freeze([
+	{ value: 'short', label: 'Short coat', fur: { ...FUR_DEFAULTS, length: 0.018, density: 0.8, lie: 0.75, clump: 0.2, messy: 0.15, shine: 0.5 } },
+	{ value: 'fox', label: 'Thick fur', fur: { ...FUR_DEFAULTS } },
+	{ value: 'long', label: 'Long and shaggy', fur: { ...FUR_DEFAULTS, length: 0.13, density: 0.6, lie: 0.7, clump: 0.75, messy: 0.5, comb: 'down' } },
+	{ value: 'plush', label: 'Plush toy', fur: { ...FUR_DEFAULTS, length: 0.03, density: 0.9, lie: 0.15, clump: 0.25, messy: 0.55, shine: 0.12, comb: 'out' } },
+	{ value: 'rug', label: 'Rug', fur: { ...FUR_DEFAULTS, length: 0.035, density: 0.7, lie: 0.35, clump: 0.6, messy: 0.7, shine: 0.15, sway: 0.1, comb: 'out' } },
+	{ value: 'lawn', label: 'Lawn', fur: { ...FUR_DEFAULTS, kind: 'grass', length: 0.012, density: 0.8, lie: 0.2, clump: 0.15, messy: 0.5, shine: 0.15, comb: 'up', color: '#3f6b23', tip: '#8fae4a' } },
+	{ value: 'meadow', label: 'Tall grass', fur: { ...FUR_DEFAULTS, kind: 'grass', length: 0.06, density: 0.7, lie: 0.35, clump: 0.4, messy: 0.8, shine: 0.2, sway: 0.9, comb: 'up', color: '#4b6a28', tip: '#b7b066' } }
+]);
+
+/** @typedef {{ strands: number, links: number, shells: number, coats: number, shadow: boolean }} Level */
+/** WHAT EACH LEVEL DRAWS. strands, links = ribbons a screen draws in all and corners along each | shells = undercoat layers |
+ * coats = how many meshes grow one (the rest are painted). `off` = the painted coat alone. Measured in the fur study.
+ * @type {Readonly<Record<'off' | 'simple' | 'low' | 'mid' | 'high', Level>>} */
+export const FUR_LEVELS = Object.freeze({
+	off: { strands: 0, links: 0, shells: 0, coats: 0, shadow: false },
+	simple: { strands: 16000, links: 2, shells: 0, coats: 1, shadow: false },
+	low: { strands: 36000, links: 2, shells: 9, coats: 2, shadow: false },
+	mid: { strands: 66000, links: 3, shells: 13, coats: 6, shadow: true },
+	high: { strands: 150000, links: 4, shells: 18, coats: 8, shadow: true }
+});
+/** WHERE EACH DEVICE STARTS (pc is provisional until its timing is in) and how far a slow one may fall. */
+export const FUR_START = Object.freeze({ pc: 'mid', phone: 'low', phoneSimple: 'simple', quest: 'off' });
+const ORDER = /** @type {const} */ (['off', 'simple', 'low', 'mid', 'high']);
+
+/** The level a device starts on. `gpu` = the renderer's own name; a phone nobody measured is a simple one.
+ * @param {'pc' | 'phone' | 'quest'} tier @param {string} gpu @returns {keyof typeof FUR_LEVELS} */
+export function furStart(tier, gpu) {
+	if (tier !== 'phone') return /** @type {any} */ (FUR_START[tier]);
+	const adreno = /adreno[^0-9]*(\d{3})/i.exec(gpu);
+	const strong = (adreno && +adreno[1] >= 800) || /apple (gpu|a1[7-9]|m\d)/i.test(gpu);
+	return /** @type {any} */ (strong ? FUR_START.phone : FUR_START.phoneSimple);
+}
+
+/** Drops a level when frames stay slow, never comes back up by itself (a coat that comes and goes is worse than a plain one).
+ * @param {keyof typeof FUR_LEVELS} start @param {number} [slow] ms */
+export function furGovernor(start, slow = start === 'mid' || start === 'high' ? 24 : 30) {
+	let level = start;
+	let mean = 0;
+	let bad = 0;
+	return {
+		get level() {
+			return level;
+		},
+		/** @param {number} ms since the frame before @returns {boolean} it dropped */
+		frame(ms) {
+			if (!(ms > 0) || ms > 250) return false; // a hidden tab, a loading hitch: says nothing about fur
+			mean = mean ? mean + (ms - mean) * 0.05 : ms;
+			bad = mean > slow ? bad + ms : 0;
+			if (bad < 2500 || level === 'off') return false;
+			level = ORDER[ORDER.indexOf(level) - 1];
+			mean = bad = 0;
+			return true;
+		}
+	};
+}
+
+/** @param {any} v @param {number} lo @param {number} hi @param {number} fallback */
+const num = (v, lo, hi, fallback) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback);
+/** @param {any} v @returns {string | null} */
+const hex = (v) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : null);
+
+/** A stored, received or edited record, clamped; null for anything that is not one. @param {any} v @returns {Fur | null} */
+export function furOf(v) {
+	if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+	const d = FUR_DEFAULTS;
+	return {
+		kind: FUR_KINDS.includes(v.kind) ? v.kind : d.kind,
+		length: num(v.length, 0.002, 0.5, d.length),
+		density: num(v.density, 0, 1, d.density),
+		lie: num(v.lie, 0, 1, d.lie),
+		clump: num(v.clump, 0, 1, d.clump),
+		messy: num(v.messy, 0, 1, d.messy),
+		variation: num(v.variation, 0, 1, d.variation),
+		shine: num(v.shine, 0, 1, d.shine),
+		sway: num(v.sway, 0, 1, d.sway),
+		comb: FUR_COMB.includes(v.comb) ? v.comb : d.comb,
+		color: hex(v.color),
+		tip: hex(v.tip)
+	};
+}
+
+/** the preset a record is; '' for one tuned by hand, 'none' without one @param {any} raw */
+export function furPresetOf(raw) {
+	const f = /** @type {any} */ (furOf(raw));
+	if (!f) return 'none';
+	return FUR_PRESETS.find((p) => Object.keys(FUR_DEFAULTS).every((k) => /** @type {any} */ (p.fur)[k] === f[k]))?.value ?? '';
+}
+
+/** The coat painted on the mesh, as a hair look (hair/hairCore.js): all there is where nothing grows, and the ground under what does.
+ * @param {Fur} f */
+export const paintedCoat = (f) => ({ shine: f.shine * 0.6, spread: 0.6, strands: Math.round(120 + 260 * f.density), variation: f.variation, soft: 0.6, clump: 1, along: 'down', length: 0, color: f.color });

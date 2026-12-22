@@ -1,0 +1,181 @@
+// FUR IN GLSL: how a hair of a coat bends, and the undercoat. The light, the ribbon's varyings and the way they reach three's
+// shader are long hair's own (hair/hairShader.js strandVertex, strandFragment): one strand light for both.
+//
+// Calm in motion: a hair is never drawn thinner than a pixel; with distance there are fewer, wider ones, each leaving by
+// narrowing. The undercoat's dots fade into their own average cover before they get as small as a pixel. So nothing in the
+// coat is finer than the picture can hold, which is what sparkles.
+import { strandFragment, strandVertex } from '../hair/hairShader.js';
+
+/** Where the mesh is: its own matrix, and its bones when it has some. */
+const PLACE = /* glsl */ `
+uniform mat4 fuMat;
+uniform vec4 fuForm; // length in the world, lie, messy, clump
+uniform vec4 fuPush; // wind and motion at the coat, how much it sways
+uniform vec4 fuTime; // seconds, size of the object, 1 = grass, layers
+uniform vec3 fuFall;
+#ifdef FUR_SKIN
+uniform highp sampler2D fuBones;
+uniform mat4 fuBind;
+uniform mat4 fuUnbind;
+attribute vec4 fuIndex;
+attribute vec4 fuWeight;
+mat4 fuBone(float i) {
+	int j = int(i + 0.5) * 4, w = textureSize(fuBones, 0).x, x = j % w, y = j / w;
+	return mat4(texelFetch(fuBones, ivec2(x, y), 0), texelFetch(fuBones, ivec2(x + 1, y), 0), texelFetch(fuBones, ivec2(x + 2, y), 0), texelFetch(fuBones, ivec2(x + 3, y), 0));
+}
+mat4 fuPlace() {
+	return fuMat * fuUnbind * (fuBone(fuIndex.x) * fuWeight.x + fuBone(fuIndex.y) * fuWeight.y + fuBone(fuIndex.z) * fuWeight.z + fuBone(fuIndex.w) * fuWeight.w) * fuBind;
+}
+#else
+mat4 fuPlace() {
+	return fuMat;
+}
+#endif
+// gusts travel over the coat; a hair flutters a little by itself
+vec3 fuSway(vec3 at, vec3 up, float own) {
+	float force = length(fuPush.xyz);
+	if (force < 1e-4) return vec3(0.0);
+	float phase = dot(at, fuPush.xyz / force) * 5.0 / fuTime.y - fuTime.x * (1.5 + min(force, 3.0));
+	float gust = 0.7 + 0.3 * sin(phase) + 0.2 * sin(phase * 2.3 + at.y * 4.0 / fuTime.y) + 0.12 * sin(fuTime.x * 7.0 + own * 40.0);
+	vec3 push = fuPush.xyz * gust * fuPush.w;
+	push -= up * min(0.0, dot(push, up)) * 0.8; // it presses the coat down, not through the skin
+	return push / (1.0 + length(push) * 0.6);
+}
+`;
+
+const COAT_VERTEX = PLACE + /* glsl */ `
+attribute vec4 aRoot; // place, length
+attribute vec3 aOut;
+attribute vec3 aLay;
+attribute vec3 aTuft;
+attribute vec4 aRand;
+uniform vec4 hsForm; // width, 0, 0, 0
+uniform vec4 hsView; // pixels per unit at 1 m, links, strands
+uniform float hsWet;
+vec3 hsP, hsT, hsN;
+vec4 hsK;
+bool hsGone;
+void hsStrand() {
+	mat4 M = fuPlace();
+	mat3 R = mat3(M);
+	float t = position.y / hsView.y, grass = fuTime.z;
+	vec3 root = (M * vec4(aRoot.xyz, 1.0)).xyz, up = normalize(R * aOut), lay = normalize(R * aLay), across = cross(up, lay);
+	float len = fuForm.x * aRoot.w * mix(0.72, 1.08, aRand.z) * mix(1.0, 0.6 + 0.6 * aRand.w, grass);
+	// each hair goes a little its own way, each tuft more so
+	float turn = ((aRand.x - 0.5) * 0.9 + (aRand.y - 0.5) * 1.5) * fuForm.z * mix(1.0, 4.0, grass);
+	lay = lay * cos(turn) + across * sin(turn);
+	float lie = clamp(fuForm.y + (aRand.w - 0.5) * 0.5 * fuForm.z + 0.3 * hsWet, 0.0, 1.0);
+	lie = mix(1.0, lie, mix(smoothstep(0.02, 0.5, aRoot.w), 1.0, grass)); // short coats lie flat
+	vec3 low = normalize(up * mix(1.0, 0.45, lie) + lay * lie * 0.7);
+	vec3 high = normalize(up * mix(1.0, 0.16, lie) + lay * lie + fuFall * (0.12 + 0.3 * hsWet) * (1.0 - 0.5 * grass) + fuSway(root, up, aRand.x));
+	high = normalize(high + up * max(0.0, 0.08 + 0.1 * aRand.w - dot(high, up)));
+	vec3 tuft = R * aTuft;
+	float pull = mix(fuForm.w * mix(0.35, 1.1, aRand.w), 1.0, hsWet * (1.0 - 0.5 * grass));
+	vec3 mid = low * len * 0.45 + tuft * pull * 0.2, tip = mid + high * len * 0.6 + tuft * pull * 0.7;
+	vec3 p = root + 2.0 * t * (1.0 - t) * mid + t * t * tip;
+	vec3 T = normalize((1.0 - t) * mid + t * (tip - mid) + up * 1e-6);
+	vec3 toEye = isOrthographic ? vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]) : cameraPosition - p;
+	float far = isOrthographic ? 1.0 : max(length(toEye), 1e-3);
+	vec3 side = normalize(cross(T, toEye) + vec3(1e-7));
+	if (grass > 0.5) {
+		// a blade keeps its own flat side, but never shows its edge alone
+		vec3 flat3 = normalize(cross(T, vec3(cos(aRand.x * 44.0), 0.1, sin(aRand.x * 44.0))));
+		side = normalize(mix(dot(flat3, side) < 0.0 ? -flat3 : flat3, side, 0.4));
+	}
+	float px = hsForm.x * hsView.x / far;
+	float keep = clamp(px / 1.1, 0.05, 1.0);
+	float stay = keep >= 1.0 ? 1.0 : 1.0 - smoothstep(keep * 0.75, keep, float(gl_InstanceID) / hsView.z);
+	// the far side of the body is never seen
+	if (dot(up, toEye) < -0.55 * far && grass < 0.5) stay = 0.0;
+	float width = hsForm.x / sqrt(keep) * max(1.0, 1.1 / max(px / sqrt(keep), 1e-3)) * stay * mix(0.7, 1.2, aRand.w);
+	float taper = 1.0 - (grass > 0.5 ? pow(t, 2.6) : smoothstep(0.35, 1.0, t)) * 0.92;
+	width *= max(taper, min(1.0, 0.7 * far / max(width * hsView.x, 1e-6)));
+	hsGone = stay <= 0.0;
+	hsP = p + side * position.x * width;
+	hsT = T;
+	hsN = normalize(up + T * 0.25 * (1.0 - grass) - normalize(tuft + up * 1e-5) * t * (0.35 + 0.9 * hsWet));
+	hsK = vec4(t, position.x * 2.0, mix(0.25, 1.0, t) * mix(0.8, 1.0, aRand.w), px / sqrt(keep));
+}
+`;
+
+const SHELL_VERTEX = PLACE + /* glsl */ `
+attribute vec3 aOut;
+attribute vec4 aLay; // the way it lies, length
+uniform vec4 hsForm;
+uniform vec4 hsView;
+uniform float hsWet;
+varying vec4 vFuAt; // the place on the skin, length
+const vec4 aRand = vec4(0.5);
+vec3 hsP, hsT, hsN;
+vec4 hsK;
+bool hsGone;
+void hsStrand() {
+	mat4 M = fuPlace();
+	mat3 R = mat3(M);
+	float h = (float(gl_InstanceID) + 1.0) / fuTime.w;
+	vec3 root = (M * vec4(position, 1.0)).xyz, up = normalize(R * aOut), lay = normalize(R * aLay.xyz + up * 1e-5);
+	// it follows the whole coat while that is short, then stays under the long hairs
+	float len = fuForm.x * aLay.w * (1.0 - 0.42 * smoothstep(0.2, 0.6, aLay.w));
+	float lie = mix(1.0, fuForm.y, smoothstep(0.02, 0.5, aLay.w));
+	vec3 way = up * mix(0.9, 0.34, lie) * h + (lay * lie * 0.75 + fuSway(root, up, 0.5) * 0.4 + fuFall * 0.15) * h * h;
+	hsP = root + way * len;
+	hsT = normalize(up * mix(0.9, 0.34, lie) + lay * lie * 1.5 * h);
+	hsN = up;
+	hsGone = aLay.w <= 0.0;
+	hsK = vec4(h, 0.0, h, 1.0);
+	vFuAt = vec4(position, aLay.w);
+}
+`;
+
+/** One dot of the undercoat: a cell of a grid in the mesh's own space, its hair somewhere in it. */
+const SHELL_DOT = /* glsl */ `
+	fuK = vHsK;
+	{
+		float h = vHsK.x;
+		vec3 at = vFuAt.xyz * fuCell, id = floor(at);
+		float size = max(length(dFdx(at)), length(dFdy(at))); // cells a pixel
+		vec3 q = fract(id * vec3(0.1031, 0.1030, 0.0973));
+		q += dot(q, q.yxz + 33.33);
+		vec3 luck = fract((q.xxy + q.yxx) * q.zyx);
+		float tall = mix(0.55, 1.0, luck.x);
+		float r = mix(0.62, 0.12, h / tall);
+		float d = length(at - id - 0.5 - (luck - 0.5) * 0.35);
+		float edge = max(size * 0.7, 0.02);
+		float dot3 = h < tall ? smoothstep(r + edge, r - edge, d) : 0.0;
+		// what the dots cover on average at this height
+		float mean = (1.0 - smoothstep(0.55, 1.0, h)) * mix(0.95, 0.12, h);
+		float far = smoothstep(0.3, 0.8, size);
+		fuCover = mix(dot3, mean, far);
+		fuR = mix(vec4(luck, 0.5), vec4(0.5), far);
+		fuK.w = 1.0 / max(size * 3.0, 1e-3);
+		// without samples to spread over, a still pattern on the screen stands in
+		if (fuFlat > 0.5) {
+			float grain = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))));
+			if (fuCover <= mix(0.5, grain, far)) discard;
+			fuCover = 1.0;
+		} else if (fuCover < 0.04) discard;
+	}
+`;
+
+/** root to tip: the record's second colour @param {string} s */
+const tipped = (s) =>
+	s
+		.replace('#include <common>', '#include <common>\nuniform vec4 fuTip;')
+		.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, fuTip.rgb, fuTip.a * smoothstep(0.25, 1.0, vHsK.x));');
+
+/** @param {string} s @param {boolean} lit */
+export const coatVertex = (s, lit) => strandVertex(s, lit, COAT_VERTEX);
+/** @param {string} s */
+export const coatFragment = (s) => tipped(strandFragment(s));
+/** @param {string} s */
+export const shellVertex = (s) => strandVertex(s, true, SHELL_VERTEX);
+/** @param {string} s */
+export const shellFragment = (s) =>
+	tipped(strandFragment(s))
+		.replaceAll('vHsR', 'fuR')
+		.replace('varying vec4 fuR;', '')
+		.replace(/float along = vHsK\.x;/, 'float along = fuK.x;')
+		.replaceAll('vHsK.w', 'fuK.w')
+		.replace('#include <common>', '#include <common>\nvarying vec4 vFuAt;\nuniform float fuCell;\nuniform float fuFlat;\nvec4 fuR, fuK;\nfloat fuCover;')
+		.replace('#include <clipping_planes_fragment>', () => '#include <clipping_planes_fragment>\n' + SHELL_DOT)
+		.replace('#include <opaque_fragment>', 'diffuseColor.a = fuCover;\n#include <opaque_fragment>');

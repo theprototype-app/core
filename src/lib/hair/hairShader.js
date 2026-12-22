@@ -390,10 +390,11 @@ void hsStrand() {
 }
 `;
 
-/** @param {string} source a physical (or depth) vertex shader @param {boolean} lit */
-export function strandVertex(source, lit) {
+/** @param {string} source a physical (or depth) vertex shader @param {boolean} lit
+ * @param {string} [body] how one hair bends (its own attributes and hsStrand()); fur has another one (fur/furShader.js) */
+export function strandVertex(source, lit, body = STRAND_VERTEX) {
 	const vary = lit ? 'varying vec3 vHsT;\nvarying vec3 vHsN;\nvarying vec4 vHsK;\nvarying vec4 vHsR;\n' : '';
-	let s = source.replace('#include <common>', () => '#include <common>\n' + vary + STRAND_VERTEX).replace('#include <begin_vertex>', 'vec3 transformed = hsP;');
+	let s = source.replace('#include <common>', () => '#include <common>\n' + vary + body).replace('#include <begin_vertex>', 'vec3 transformed = hsP;');
 	if (lit)
 		s = s
 			.replace('#include <beginnormal_vertex>', 'hsStrand();\nvec3 objectNormal = hsN;')

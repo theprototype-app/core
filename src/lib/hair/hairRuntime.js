@@ -11,6 +11,7 @@ import { arraysChanged } from '../arrayTick.js';
 import { addDeformer, removeDeformer, hasDeformer } from '../vertexDeform.js';
 import { hairOf, hairNumbers } from './hairCore.js';
 import { HAIR_DECL, HAIR_VERTEX, hairFragment } from './hairShader.js';
+import { furOf, paintedCoat } from '../fur/furCore.js';
 import { growHair, strandKey, headFrame, HEADS } from './hairStrands.js';
 
 const ID = 'hair';
@@ -18,6 +19,9 @@ const ID = 'hair';
 let meshes = new Map();
 /** mesh -> the strands on it @type {Map<any, { key: string, next: string, since: number, flat: boolean, geometry: any, holder: any, grown: ReturnType<typeof growHair> }>} */
 const heads = new Map();
+
+/** fur grows by its own rules (fur/furRuntime.js); here it is the painted coat under it @type {any} */
+let fur;
 
 /** @param {any} m */
 const canBeHair = (m) => m?.type === 'MeshStandardMaterial' || m?.type === 'MeshPhysicalMaterial';
@@ -75,12 +79,17 @@ export function scanHair(root) {
 	const low = tier !== 'pc';
 	/** @type {[any, any, any][]} */
 	const long = [];
+	/** @type {[any, any, any][]} */
+	const furry = [];
 	/** @type {typeof meshes} */
 	const next = new Map();
-	/** @param {any} o @param {any} hair @param {any} holder */
-	const walk = (o, hair, holder) => {
+	/** @param {any} o @param {any} hair @param {any} holder @param {any} [coat] */
+	const walk = (o, hair, holder, coat = null) => {
 		const own = o.userData?.hair ? hairOf(o.userData.hair) : null;
-		if (own) [hair, holder] = [own, o];
+		const grown = own ? null : furOf(o.userData?.fur);
+		if (own) [hair, holder, coat] = [own, o, null];
+		if (grown) [hair, holder, coat] = [grown.kind === 'fur' ? hairOf(paintedCoat(grown)) : null, o, grown];
+		if (coat && o.isMesh && o.geometry?.attributes?.position && o.material) furry.push([o, coat, holder]);
 		if (hair && o.isMesh && o.geometry?.attributes?.position && o.material && (Array.isArray(o.material) ? o.material : [o.material]).every(canBeHair)) {
 			let e = meshes.get(o);
 			if (!e || e.low !== low || e.geometry !== o.geometry || e.source !== holder || !hasDeformer(o, ID)) {
@@ -103,12 +112,14 @@ export function scanHair(root) {
 			next.set(o, e);
 			if (hair.length > 0) long.push([o, hair, holder]);
 		}
-		for (const c of o.children) walk(c, hair, holder);
+		for (const c of o.children) walk(c, hair, holder, coat);
 	};
 	if (root) walk(root, null, null);
 	for (const mesh of meshes.keys()) if (!next.has(mesh)) removeDeformer(mesh, ID);
 	meshes = next;
 	grow(long, tier);
+	if (furry.length) fur ??= import('../fur/furRuntime.js').then((m) => ((fur = m), arraysChanged()), () => (fur = null));
+	fur?.scanFur?.(furry);
 }
 
 /** a shape that is still being dragged waits until it has been the same for this long (ms) */

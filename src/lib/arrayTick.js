@@ -33,7 +33,7 @@ export function tickArraysLazy(root, now) {
 		root.traverse((/** @type {any} */ o) => {
 			if (o !== root && o.userData?.array) found.push(o);
 			if (o.userData?.wet) wet('wake'); // the same look finds an object with a wetness of its own
-			if (o.userData?.hair) hair ??= import('./hair/hairRuntime.js').then((m) => ((hair = m), (wanted = true)), () => (hair = null));
+			if (o.userData?.hair || o.userData?.fur) hair ??= import('./hair/hairRuntime.js').then((m) => ((hair = m), (wanted = true)), () => (hair = null));
 		});
 		carriers = found;
 		hair?.scanHair?.(root);

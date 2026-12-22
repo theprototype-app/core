@@ -1,0 +1,437 @@
+// FUR AND GRASS, THE LIVE HALF (lazy: hair/hairRuntime.js asks for it when its look at the tree meets a `userData.fur`). A coat is
+// two things local to this screen (never saved, sent or picked): a short dense undercoat of layers and, where the coat is
+// long, ribbons that bend. Both stand on the mesh as every screen sees it: its pose, the shared wind, how wet it is.
+// How much is drawn is this device's own business (furCore.js FUR_LEVELS); where nothing grows the painted coat stays.
+// @ts-ignore - no bundled three type declarations (project-wide)
+import * as THREE from 'three';
+import { get } from 'svelte/store';
+import { globalRenderer, globalScene } from '../../stores/sceneStore';
+import { shadowTier } from '../environment';
+import { arraysChanged } from '../arrayTick.js';
+import { hasWind, windRt } from '../wind/windField.js';
+import { soaked } from '../weather/wetGate.js';
+import { hairNumbers, HAIR_DEFAULTS } from '../hair/hairCore.js';
+import { headFrame } from '../hair/hairStrands.js';
+import { FUR_LEVELS, furGovernor, furStart } from './furCore.js';
+import { growCoat, weldNormals } from './coatCore.js';
+import { coatFragment, coatVertex, shellFragment, shellVertex } from './furShader.js';
+
+const MOST_VERTICES = 300000;
+/** what makes the hairs themselves; the rest is only numbers for the shader */
+const SHAPE = /** @type {const} */ (['kind', 'density', 'comb', 'clump']);
+const QUIET = 300;
+const dry = Object.freeze({ gravity: 0, damping: 0, stiffness: 1, maxOffset: 1, windFollow: 1 });
+const WAY = { back: [0, -0.35, -1], down: [0, -1, -0.15], up: [0, 1, 0], out: [0.3, 0.2, 0.9] };
+
+/** mesh -> its coat @type {Map<any, { key: string, next: string, since: number, geometry: any, holder: any, coat: ReturnType<typeof grow> }>} */
+const coats = new Map();
+/** @type {ReturnType<typeof furGovernor> | null} */
+let governor = null;
+/** @type {keyof typeof FUR_LEVELS | null} */
+let forced = null;
+let again = 0;
+
+const level = () => {
+	if (forced) return forced;
+	const renderer = get(globalRenderer);
+	const tier = shadowTier(renderer);
+	if (tier === 'quest') return furStart('quest', '');
+	if (!governor) {
+		let gpu = '';
+		try {
+			const gl = /** @type {any} */ (renderer).getContext();
+			const ext = gl.getExtension('WEBGL_debug_renderer_info');
+			gpu = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? '');
+		} catch {
+			/* a phone that does not say is a simple one */
+		}
+		governor = furGovernor(furStart(tier, gpu));
+	}
+	return governor.level;
+};
+
+/** @param {any} a @param {number} size */
+function read(a, size) {
+	const out = new Float32Array(a.count * size);
+	for (let i = 0; i < a.count; i++) for (let k = 0; k < size; k++) {
+		const x = a.getComponent(i, k);
+		out[i * size + k] = Number.isFinite(x) ? x : 0;
+	}
+	return out;
+}
+
+const m4 = new THREE.Matrix4();
+const q3 = new THREE.Vector3();
+const px = new THREE.Vector2();
+const ball = new THREE.Sphere();
+const frustum = new THREE.Frustum();
+
+/** @param {any} mesh @param {any} holder @param {import('./furCore.js').Fur} fur @param {import('./furCore.js').Level} l @param {number} many coats on this screen */
+function grow(mesh, holder, fur, l, many) {
+	const g = mesh.geometry;
+	const count = g.attributes.position.count;
+	if (count > MOST_VERTICES || (g.index?.count ?? 0) > MOST_VERTICES * 6) return null;
+	const grass = fur.kind === 'grass';
+	const position = read(g.attributes.position, 3);
+	let normals = g.attributes.normal;
+	if (!normals) {
+		const c = g.clone();
+		c.computeVertexNormals();
+		normals = c.attributes.normal;
+	}
+	const normal = weldNormals(position, read(normals, 3));
+	const painted = g.attributes._fur?.itemSize === 4 ? read(g.attributes._fur, 4) : null;
+	const box = new THREE.Box3().setFromArray(position);
+	const span = box.getSize(new THREE.Vector3());
+	const size = Math.max(span.x, span.y, span.z);
+	if (!(size > 1e-6) || !Number.isFinite(size)) return null;
+	const inverse = new THREE.Matrix3().setFromMatrix4(headFrame(mesh, holder).invert());
+	const way = q3.fromArray(WAY[fur.comb]).applyMatrix3(inverse).normalize().toArray();
+
+	const skinned = mesh.isSkinnedMesh && mesh.skeleton && g.attributes.skinIndex && g.attributes.skinWeight;
+	const want = Math.max(200, Math.round((l.strands * (0.25 + 0.75 * fur.density)) / Math.max(1, many)));
+	const shells = grass ? 0 : l.shells;
+	const roots = growCoat(
+		{ position, normal, uv: g.attributes.uv ? read(g.attributes.uv, 2) : null, index: g.index?.array ?? null },
+		{ count: want, seed: 11, painted, way, thin: shells > 0, perTuft: grass ? 14 : 26 }
+	);
+	const n = roots.count;
+
+	const u = {
+		hrA: { value: new THREE.Vector4() },
+		hrB: { value: new THREE.Vector4() },
+		hrTint: { value: new THREE.Color('#ffffff') },
+		hsForm: { value: new THREE.Vector4() },
+		hsView: { value: new THREE.Vector4(1000, l.links, Math.max(1, n), 0) },
+		hsWet: { value: 0 },
+		fuMat: { value: new THREE.Matrix4() },
+		fuForm: { value: new THREE.Vector4() },
+		fuPush: { value: new THREE.Vector4() },
+		fuTime: { value: new THREE.Vector4(0, 1, grass ? 1 : 0, Math.max(1, shells)) },
+		fuFall: { value: new THREE.Vector3(0, -1, 0) },
+		fuTip: { value: new THREE.Vector4() },
+		fuCell: { value: 1 },
+		fuFlat: { value: 0 },
+		fuBones: { value: /** @type {any} */ (null) },
+		fuBind: { value: skinned ? mesh.bindMatrix : new THREE.Matrix4() },
+		fuUnbind: { value: skinned ? mesh.bindMatrixInverse : new THREE.Matrix4() }
+	};
+	const colours = g.attributes.color ?? null;
+	const around = new THREE.Sphere(new THREE.Vector3(), 1);
+	/** @type {any[]} */
+	const trash = [];
+	/** @type {any[]} */
+	const parts = [];
+
+	/** @param {any} geometry @param {(s: string, lit: boolean) => string} vertex @param {(s: string) => string} fragment @param {string} name @param {boolean} shadow */
+	function part(geometry, vertex, fragment, name, shadow) {
+		geometry.boundingSphere = around;
+		const defines = skinned ? { FUR_SKIN: '' } : {};
+		const material = new THREE.MeshStandardMaterial({ side: name === 'fur-coat' ? THREE.DoubleSide : THREE.FrontSide, roughness: 0.6, vertexColors: !!colours });
+		material.defines = { ...material.defines, ...defines };
+		material.alphaToCoverage = name === 'fur-shells';
+		material.userData.neverWet = true; // it is told how wet it is
+		material.onBeforeCompile = (/** @type {any} */ s) => {
+			Object.assign(s.uniforms, u);
+			s.vertexShader = vertex(s.vertexShader, true);
+			s.fragmentShader = fragment(s.fragmentShader);
+		};
+		material.customProgramCacheKey = () => name + '1';
+		const m = new THREE.Mesh(geometry, material);
+		m.name = name;
+		m.userData.local = true;
+		m.matrixAutoUpdate = false;
+		m.frustumCulled = false; // its own tick knows where it stands
+		m.raycast = () => {};
+		m.receiveShadow = true;
+		m.castShadow = shadow;
+		if (shadow)
+			for (const [key, M] of /** @type {[string, any][]} */ ([['customDepthMaterial', THREE.MeshDepthMaterial], ['customDistanceMaterial', THREE.MeshDistanceMaterial]])) {
+				const d = new M({ side: THREE.DoubleSide });
+				d.defines = { ...d.defines, ...defines };
+				d.onBeforeCompile = (/** @type {any} */ s) => {
+					Object.assign(s.uniforms, u);
+					s.vertexShader = vertex(s.vertexShader, false);
+				};
+				d.customProgramCacheKey = () => name + '1' + key;
+				/** @type {any} */ (m)[key] = d;
+				trash.push(d);
+			}
+		trash.push(geometry, material);
+		parts.push(m);
+		return m;
+	}
+
+	if (n && l.links) {
+		const geometry = new THREE.InstancedBufferGeometry();
+		const ribbon = [];
+		const index = [];
+		for (let k = 0; k <= l.links; k++) {
+			ribbon.push(-0.5, k, 0, 0.5, k, 0);
+			if (k) index.push(k * 2 - 2, k * 2 - 1, k * 2, k * 2, k * 2 - 1, k * 2 + 1);
+		}
+		geometry.setIndex(index);
+		geometry.setAttribute('position', new THREE.Float32BufferAttribute(ribbon, 3));
+		/** @type {[string, any, number][]} */
+		const list = [['aRoot', roots.root, 4], ['aOut', roots.normal, 3], ['aLay', roots.lay, 3], ['aTuft', roots.tuft, 3], ['aRand', roots.rand, 4], ['uv', roots.uv, 2]];
+		/** the nearest corner's own @param {any} a @param {number} items */
+		const corner = (a, items) => {
+			const out = new Float32Array(n * items);
+			for (let i = 0; i < n; i++) for (let k = 0; k < items; k++) out[i * items + k] = k < a.itemSize ? a.getComponent(roots.vertex[i], k) : 1;
+			return out;
+		};
+		if (colours) list.push(['color', corner(colours, 3), 3]);
+		if (skinned) list.push(['fuIndex', corner(g.attributes.skinIndex, 4), 4], ['fuWeight', corner(g.attributes.skinWeight, 4), 4]);
+		for (const [name, array, items] of list) geometry.setAttribute(name, new THREE.InstancedBufferAttribute(array, items));
+		geometry.instanceCount = n;
+		part(geometry, coatVertex, coatFragment, 'fur-coat', l.shadow);
+	}
+	if (shells) {
+		const geometry = new THREE.InstancedBufferGeometry();
+		geometry.setIndex(g.index);
+		geometry.setAttribute('position', g.attributes.position);
+		geometry.setAttribute('aOut', new THREE.BufferAttribute(normal, 3));
+		const lay = new Float32Array(count * 4);
+		for (let i = 0; i < count; i++) {
+			const told = painted && Math.hypot(painted[i * 4], painted[i * 4 + 1], painted[i * 4 + 2]) > 0.01;
+			lay.set(told ? painted.subarray(i * 4, i * 4 + 3) : way, i * 4);
+			const [x, y, z] = [normal[i * 3], normal[i * 3 + 1], normal[i * 3 + 2]];
+			const d = lay[i * 4] * x + lay[i * 4 + 1] * y + lay[i * 4 + 2] * z;
+			lay.set([lay[i * 4] - x * d, lay[i * 4 + 1] - y * d, lay[i * 4 + 2] - z * d, painted ? Math.min(1, Math.max(0, painted[i * 4 + 3])) : 1], i * 4);
+		}
+		geometry.setAttribute('aLay', new THREE.BufferAttribute(lay, 4));
+		if (g.attributes.uv) geometry.setAttribute('uv', g.attributes.uv);
+		if (colours) geometry.setAttribute('color', colours);
+		if (skinned) {
+			geometry.setAttribute('fuIndex', g.attributes.skinIndex);
+			geometry.setAttribute('fuWeight', g.attributes.skinWeight);
+		}
+		geometry.instanceCount = shells;
+		part(geometry, shellVertex, shellFragment, 'fur-shells', false);
+	}
+	if (!parts.length) return null;
+
+	let now = fur;
+	let last = 0;
+	let shown = true;
+	const was = new THREE.Vector3();
+	const at = new THREE.Vector3();
+	/** the coat trails a body that moves: a soft spring on one push for all of it */
+	const lag = new THREE.Vector3();
+	const mid = box.getCenter(new THREE.Vector3());
+
+	function tick(/** @type {number} */ time) {
+		const dt = last ? (time - last) / 1000 : 0;
+		if (last && dt < 0.002) return; // the second part, eye or mirror: the same frame
+		last = time;
+		shown = mesh.visible;
+		for (let o = mesh.parent; o && shown; o = o.parent) shown = o.visible;
+		if (!shown) return;
+		mesh.updateWorldMatrix(true, false);
+		u.fuMat.value.copy(mesh.matrixWorld);
+		at.copy(mid);
+		if (skinned) {
+			if (!mesh.skeleton.boneTexture) mesh.skeleton.computeBoneTexture();
+			mesh.skeleton.update();
+			u.fuBones.value = mesh.skeleton.boneTexture;
+			const bone = mesh.skeleton.bones[0];
+			if (bone) at.applyMatrix4(mesh.bindMatrix).applyMatrix4(m4.multiplyMatrices(bone.matrixWorld, mesh.skeleton.boneInverses[0])).applyMatrix4(mesh.bindMatrixInverse);
+		}
+		at.applyMatrix4(mesh.matrixWorld);
+		const scale = Math.cbrt(Math.abs(mesh.matrixWorld.determinant()));
+		if (!Number.isFinite(at.x + at.y + at.z) || !(scale > 1e-9)) return void (shown = false);
+		if (dt > 0 && dt < 0.25) {
+			q3.subVectors(was, at).multiplyScalar(0.5 / dt).clampLength(0, 1.5);
+			lag.lerp(q3, Math.min(1, dt * 7));
+		} else lag.set(0, 0, 0);
+		was.copy(at);
+		const spring = soaked(holder, dry);
+		const wet = Math.min(1, spring.gravity / 0.6);
+		const wind = hasWind() && windRt ? windRt.windPush(at.toArray(), spring.windFollow) : [0, 0, 0];
+		u.fuPush.value.set(wind[0] * 0.25 + lag.x, wind[1] * 0.25 + lag.y, wind[2] * 0.25 + lag.z, now.sway * 2 * (1 - 0.6 * wet));
+		const world = size * scale;
+		u.fuTime.value.x = (time / 1000) % 3600;
+		u.fuTime.value.y = world;
+		u.fuForm.value.x = now.length * world;
+		u.hsWet.value = wet;
+		around.center.copy(at);
+		around.radius = world * (0.9 + now.length * 1.5);
+	}
+
+	/** what the mesh wears shows on its coat */
+	function look() {
+		const from = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+		for (const m of parts) {
+			const material = m.material;
+			if (now.color) material.color.set(now.color);
+			else if (from.color) material.color.copy(from.color);
+			const map = g.attributes.uv && !now.color ? (from.map ?? null) : null;
+			if (material.map !== map) {
+				material.map = map;
+				material.needsUpdate = true;
+			}
+			material.envMapIntensity = from.envMapIntensity ?? 1;
+		}
+	}
+
+	let drawn = n;
+	for (const m of parts)
+		m.onBeforeRender = (/** @type {any} */ renderer, /** @type {any} */ _scene, /** @type {any} */ camera) => {
+			const target = renderer.getRenderTarget();
+			const tall = target ? target.height : renderer.getDrawingBufferSize(px).y;
+			tick(performance.now());
+			look();
+			u.hsView.value.x = (camera.projectionMatrix.elements[5] * tall) / 2;
+			u.fuFlat.value = (target ? target.samples > 0 : renderer.getContext().getContextAttributes()?.antialias) ? 0 : 1;
+			ball.copy(around);
+			const seen = shown && frustum.setFromProjectionMatrix(m4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth).intersectsSphere(ball);
+			const far = Math.max(0.05, ball.distanceToPoint(q3.setFromMatrixPosition(camera.matrixWorld)));
+			const wide = camera.isOrthographicCamera ? 1 : (u.hsForm.value.x * u.hsView.value.x) / far;
+			if (m.name === 'fur-coat') {
+				drawn = Math.ceil(n * Math.min(1, Math.max(0.05, wide / 1.1)));
+				m.geometry.instanceCount = seen ? drawn : 0;
+			} else {
+				// all layers or none: a layer less changes how high each one stands, which would show as a step
+				const high = camera.isOrthographicCamera ? 99 : (u.fuForm.value.x * u.hsView.value.x) / far;
+				m.geometry.instanceCount = seen && high > 1.5 ? shells : 0;
+			}
+		};
+	for (const m of parts) if (m.castShadow) m.onAfterRender = () => void (m.geometry.instanceCount = shown ? drawn : 0); // what its shadow is drawn with
+
+	/** @param {import('./furCore.js').Fur} f */
+	function write(f) {
+		now = f;
+		const { a, b } = hairNumbers({ ...HAIR_DEFAULTS, shine: f.shine, spread: 0.55, variation: f.variation, soft: grass ? 1 : 0.55 });
+		u.hrA.value.fromArray(a);
+		u.hrB.value.fromArray(b);
+		u.fuForm.value.set(0, f.lie, f.messy, f.clump);
+		const tip = f.tip ? new THREE.Color(f.tip) : null;
+		u.fuTip.value.set(tip?.r ?? 0, tip?.g ?? 0, tip?.b ?? 0, tip ? 1 : 0);
+		mesh.updateWorldMatrix(true, false);
+		const world = size * Math.cbrt(Math.abs(mesh.matrixWorld.determinant()));
+		// wide enough that the coat closes: so many times over every place it covers
+		const reach = Math.max(f.length, 0.01) * world;
+		const over = grass ? 2.2 : shells ? 2.6 : 4;
+		const width = (over * area(position, g.index?.array ?? null) * (world / size) ** 2) / (Math.max(1, want) * reach);
+		u.hsForm.value.set(Math.min(width, reach * (grass ? 0.12 : 0.09)), 0, 0, 0);
+		u.fuCell.value = 1 / Math.min(size * f.length * 0.16, (size * 0.011) / (0.4 + f.density));
+	}
+	write(fur);
+	return {
+		parts,
+		write,
+		debug: () => ({ strands: n, drawn, shells, wet: u.hsWet.value, push: u.fuPush.value.toArray(), length: u.fuForm.value.x, width: u.hsForm.value.x, shown, skinned: !!skinned }),
+		dispose() {
+			for (const m of parts) {
+				m.removeFromParent();
+				m.material.map = null;
+			}
+			for (const t of trash) t.dispose();
+		}
+	};
+}
+
+/** @type {WeakMap<Float32Array, number>} */
+const areas = new WeakMap();
+/** @param {Float32Array} p @param {ArrayLike<number> | null} index */
+function area(p, index) {
+	const known = areas.get(p);
+	if (known) return known;
+	let sum = 0;
+	const many = index ? index.length : p.length / 3;
+	for (let t = 0; t + 2 < many; t += 3) {
+		const [a, b, c] = [0, 1, 2].map((k) => (index ? index[t + k] : t + k) * 3);
+		const [ux, uy, uz, vx, vy, vz] = [p[b] - p[a], p[b + 1] - p[a + 1], p[b + 2] - p[a + 2], p[c] - p[a], p[c + 1] - p[a + 1], p[c + 2] - p[a + 2]];
+		sum += Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2;
+	}
+	areas.set(p, sum);
+	return sum;
+}
+
+/** @param {any} mesh */
+function big(mesh) {
+	if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
+	return ball.copy(mesh.geometry.boundingSphere).applyMatrix4(mesh.matrixWorld).radius || 0;
+}
+
+let before = 0;
+let watching = false;
+/** frame times while a coat is out, for the governor */
+function watch() {
+	watching = coats.size > 0;
+	if (!watching) return void (before = 0);
+	requestAnimationFrame((now) => {
+		if (before && governor?.frame(now - before)) arraysChanged();
+		before = now;
+		watch();
+	});
+}
+
+/** After each look at the tree. @param {[any, import('./furCore.js').Fur, any][]} list mesh, record, the object with the record */
+export function scanFur(list) {
+	const scene = get(globalScene);
+	const name = level();
+	const l = FUR_LEVELS[name];
+	if (list.length > l.coats) {
+		const size = new Map(list.map(([m]) => [m, big(m) * (coats.has(m) ? 1.5 : 1)]));
+		list = [...list].sort((a, b) => (size.get(b[0]) ?? 0) - (size.get(a[0]) ?? 0)).slice(0, l.coats);
+	}
+	if (!scene) list = [];
+	const wanted = new Set(list.map(([m]) => m));
+	for (const [m, e] of coats)
+		if (!wanted.has(m)) {
+			e.coat?.dispose();
+			coats.delete(m);
+		}
+	let grew = false;
+	for (const [mesh, fur, holder] of list) {
+		const key = SHAPE.map((k) => fur[k]).join() + name + list.length;
+		const e = coats.get(mesh);
+		const same = e && e.geometry === mesh.geometry && e.holder === holder && (!e.coat || e.coat.parts[0].parent === scene);
+		if (e && same) {
+			e.coat?.write(fur);
+			if (e.key === key) {
+				e.next = '';
+				continue;
+			}
+			// a slider still being dragged
+			const now = performance.now();
+			if (e.next !== key) [e.next, e.since] = [key, now];
+			if (now - e.since < QUIET) {
+				later(QUIET + 20);
+				continue;
+			}
+		}
+		if (grew) {
+			later(0);
+			continue;
+		}
+		grew = true;
+		e?.coat?.dispose();
+		/** @type {ReturnType<typeof grow>} */
+		let coat = null;
+		try {
+			coat = grow(mesh, holder, fur, l, list.length);
+		} catch (err) {
+			console.log('fur could not grow', err); // not tried again until its shape changes
+		}
+		coats.set(mesh, { key, next: '', since: 0, geometry: mesh.geometry, holder, coat });
+		if (coat) for (const m of coat.parts) scene.add(m);
+	}
+	if (coats.size && !watching) watch();
+}
+
+/** @param {number} ms */
+function later(ms) {
+	if (again) return;
+	again = /** @type {any} */ (setTimeout(() => ((again = 0), arraysChanged()), ms));
+}
+
+/** draw one level whatever the device (tests, timing); null = its own @param {keyof typeof FUR_LEVELS | null} name */
+export function forceFurLevel(name) {
+	forced = name;
+	arraysChanged();
+}
+
+/** what this screen draws as fur (tests) */
+export const furDebug = () => ({ level: level(), coats: [...coats].map(([mesh, e]) => ({ uuid: mesh.uuid, ...e.coat?.debug() })) });

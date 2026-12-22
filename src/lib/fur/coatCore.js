@@ -1,0 +1,130 @@
+// WHERE EACH HAIR STANDS (pure, lazy): roots spread over a mesh with a length, a way to lie and a tuft each.
+import { scatterRoots } from '../hair/strandsCore.js';
+
+/** Vertices at one place share a normal, or the coat splits open along every hard edge. A thin sheet's two sides stay apart.
+ * @param {Float32Array} position @param {Float32Array} normal @returns {Float32Array} */
+export function weldNormals(position, normal) {
+	const n = position.length / 3;
+	/** @type {Map<string, number>} */
+	const seen = new Map();
+	const id = new Int32Array(n);
+	/** @type {number[]} */
+	const sum = [];
+	for (let i = 0; i < n; i++) {
+		const key = position[i * 3].toFixed(5) + ',' + position[i * 3 + 1].toFixed(5) + ',' + position[i * 3 + 2].toFixed(5);
+		let j = seen.get(key);
+		if (j === undefined) {
+			seen.set(key, (j = sum.length));
+			sum.push(0, 0, 0);
+		}
+		id[i] = j;
+		for (let k = 0; k < 3; k++) sum[j + k] += normal[i * 3 + k];
+	}
+	const out = new Float32Array(n * 3);
+	for (let i = 0; i < n; i++) {
+		const [x, y, z] = [sum[id[i]], sum[id[i] + 1], sum[id[i] + 2]];
+		const own = normal.subarray(i * 3, i * 3 + 3);
+		const l = Math.hypot(x, y, z);
+		if (l > 0.2 && (x * own[0] + y * own[1] + z * own[2]) / l > 0.3) out.set([x / l, y / l, z / l], i * 3);
+		else out.set(own, i * 3);
+	}
+	return out;
+}
+
+/** The nearest of `count` points to each of `many`, on a grid: a coat has too many hairs to ask every tuft.
+ * @param {Float32Array} points @param {number} count @param {number} many @returns {Uint32Array} */
+export function nearestTuft(points, count, many) {
+	const out = new Uint32Array(many);
+	const lo = [Infinity, Infinity, Infinity];
+	const hi = [-Infinity, -Infinity, -Infinity];
+	for (let i = 0; i < count * 3; i++) {
+		lo[i % 3] = Math.min(lo[i % 3], points[i]);
+		hi[i % 3] = Math.max(hi[i % 3], points[i]);
+	}
+	const cell = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / Math.max(1, Math.sqrt(count / 3)) || 1;
+	/** @type {Map<number, number[]>} */
+	const grid = new Map();
+	const key = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ z) => (x + 512) * 4194304 + (y + 512) * 2048 + z + 512;
+	const at = (/** @type {number} */ i, /** @type {number} */ k) => Math.floor((points[i * 3 + k] - lo[k]) / cell);
+	for (let i = 0; i < count; i++) {
+		const k = key(at(i, 0), at(i, 1), at(i, 2));
+		const list = grid.get(k);
+		if (list) list.push(i);
+		else grid.set(k, [i]);
+	}
+	for (let i = 0; i < many; i++) {
+		const [x, y, z] = [at(i, 0), at(i, 1), at(i, 2)];
+		let best = Infinity;
+		for (let r = 1; r < 5 && best === Infinity; r++)
+			for (let a = -r; a <= r; a++)
+				for (let b = -r; b <= r; b++)
+					for (let c = -r; c <= r; c++)
+						for (const j of grid.get(key(x + a, y + b, z + c)) ?? []) {
+							const d = (points[j * 3] - points[i * 3]) ** 2 + (points[j * 3 + 1] - points[i * 3 + 1]) ** 2 + (points[j * 3 + 2] - points[i * 3 + 2]) ** 2;
+							if (d < best) [best, out[i]] = [d, j];
+						}
+		if (best === Infinity) out[i] = i % count;
+	}
+	return out;
+}
+
+/** the way fur lies at a point: along the skin, by the painted way or the comb @param {number[]} n the normal @param {number[]} way mesh space */
+export function layOn(n, way) {
+	const d = n[0] * way[0] + n[1] * way[1] + n[2] * way[2];
+	const x = way[0] - n[0] * d, y = way[1] - n[1] * d, z = way[2] - n[2] * d;
+	const l = Math.hypot(x, y, z);
+	if (l > 0.05) return [x / l, y / l, z / l];
+	// straight against the comb (a nose, a crown): any way along the skin
+	const a = Math.abs(n[0]) < 0.8 ? [1, 0, 0] : [0, 1, 0];
+	const e = n[0] * a[0] + n[1] * a[1] + n[2] * a[2];
+	const f = [a[0] - n[0] * e, a[1] - n[1] * e, a[2] - n[2] * e];
+	const m = Math.hypot(f[0], f[1], f[2]) || 1;
+	return [f[0] / m, f[1] / m, f[2] / m];
+}
+
+/** @param {number} a @param {number} b @param {number} x */
+const smooth = (a, b, x) => {
+	const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+	return t * t * (3 - 2 * t);
+};
+
+/** Where the coat is short there are FEWER long hairs, never shorter ones: those would end in a hard edge round the eyes.
+ * @param {number} length 0..1 */
+export const share = (length) => smooth(0.06, 0.42, length) ** 1.5;
+
+/** @param {{ position: Float32Array, normal: Float32Array, uv: Float32Array | null, index: ArrayLike<number> | null }} surface
+ * @param {{ count: number, seed: number, painted: Float32Array | null, way: number[], thin: boolean, perTuft: number }} o painted = `_fur`, four a vertex
+ * @returns {{ count: number, root: Float32Array, normal: Float32Array, lay: Float32Array, tuft: Float32Array, rand: Float32Array, uv: Float32Array, vertex: Uint32Array }} */
+export function growCoat(surface, o) {
+	const r = scatterRoots(surface, o.count, o.seed, () => true);
+	const luck = (/** @type {number} */ i, /** @type {number} */ k) => (0.5 + (i + 1) * k) % 1;
+	const root = new Float32Array(r.count * 4);
+	const [normal, lay, uv, vertex] = [r.normal, new Float32Array(r.count * 3), r.uv, r.vertex];
+	let n = 0;
+	for (let i = 0; i < r.count; i++) {
+		const v = r.vertex[i] * 4;
+		const said = o.painted ? o.painted[v + 3] : 1;
+		const length = Number.isFinite(said) ? Math.min(1, Math.max(0, said)) : 0;
+		if (length <= 0 || (o.thin && share(length) < luck(i, 0.7548776662))) continue;
+		const nn = [normal[i * 3], normal[i * 3 + 1], normal[i * 3 + 2]];
+		const p = o.painted;
+		const told = p && Math.hypot(p[v], p[v + 1], p[v + 2]) > 0.01;
+		root.set([r.at[i * 3], r.at[i * 3 + 1], r.at[i * 3 + 2], length], n * 4);
+		lay.set(layOn(nn, told ? [p[v], p[v + 1], p[v + 2]] : o.way), n * 3);
+		normal.set(nn, n * 3);
+		uv.copyWithin(n * 2, i * 2, i * 2 + 2);
+		vertex[n] = r.vertex[i];
+		n++;
+	}
+	const flat = new Float32Array(n * 3);
+	for (let i = 0; i < n; i++) flat.set(root.subarray(i * 4, i * 4 + 3), i * 3);
+	const tufts = Math.max(1, Math.min(n, Math.round(n / o.perTuft)));
+	const own = n ? nearestTuft(flat, tufts, n) : new Uint32Array(0);
+	const tuft = new Float32Array(n * 3);
+	const rand = new Float32Array(n * 4);
+	for (let i = 0; i < n; i++) {
+		for (let k = 0; k < 3; k++) tuft[i * 3 + k] = flat[own[i] * 3 + k] - flat[i * 3 + k];
+		rand.set([luck(i, 0.8191725134), luck(own[i], 0.6180339887), luck(i, 0.5497004779), luck(i, 0.4503)], i * 4);
+	}
+	return { count: n, root: root.slice(0, n * 4), normal: normal.slice(0, n * 3), lay: lay.slice(0, n * 3), tuft, rand, uv: uv.slice(0, n * 2), vertex: vertex.slice(0, n) };
+}

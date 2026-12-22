@@ -1,0 +1,67 @@
+// Example def `windy-hill`: one wind for the whole scene (Configure Scene, Wind). Grass, trees, flags, chimney smoke and
+// a washing line all move in it, gust by gust, the same for everyone; the lever starts a storm (Set Wind).
+// Authored by scripts/author-templates.cjs; the def schema is the comment block at the top of that file.
+
+/** @param {string} id @param {string} type @param {any} data */
+const node = (id, type, data, x = 40, y = 40) => ({ id, type, position: { x, y }, data, class: 'w-[150px]' });
+/** cloth held on one side, in the scene wind @param {string} id @param {any} data */
+const sway = (id, data) => ({ nodes: [node(id, 'windsway', { label: 'Wind Sway', source: 'scene', ...data })], edges: [] });
+/** @param {string} name @param {number} x @param {number} z @param {number} color */
+const flag = (name, x, z, color) => [
+	{ type: 'cylinder', name: name + ' pole', color: 0xe8e4da, r: 0.05, h: 5, pos: [x, 4.4, z] },
+	{ type: 'box', name, color, size: [2, 1.2, 0.02], pos: [x + 1.05, 6.2, z], side: 'double', roughness: 0.8 }
+];
+/** @param {string} name @param {number} x @param {number} color */
+const wash = (name, x, color) => ({ type: 'box', name, color, size: [0.9, 1.1, 0.02], pos: [x, 2.55, 6], side: 'double', roughness: 0.95 });
+
+module.exports = {
+	kind: 'example',
+	slug: 'windy-hill',
+	title: 'Windy hill',
+	description: 'Grass, flags, smoke and washing in one wind. Pull the lever for a storm, or set your own in Configure Scene, Wind',
+	license: 'CC0-1.0',
+	author: 'theprototype',
+	tags: ['wind', 'nature', 'toy'],
+	env: { preset: 'meadow' },
+	view: { pos: [-7, 4.6, 15], target: [1, 3, 0] },
+	objects: [
+		{ type: 'terrain', name: 'Hill', color: 0x6f9a4a, terrain: { size: 48, segments: 48, seed: 7, amplitude: 1.6, frequency: 1.6, octaves: 3, falloff: 'flat' }, physics: { mode: 'static' } },
+		...flag('Red flag', -5, 0, 0xd8432f),
+		...flag('Blue flag', -1.5, -3, 0x2f6fd8),
+		{ type: 'box', name: 'House', color: 0xf1e6d2, size: [3.4, 2.6, 3], pos: [5.5, 2.3, -3] },
+		{ type: 'block', shape: 'Wedge', args: [3.8, 1.4, 1.8], name: 'Roof front', color: 0x9c4a34, pos: [5.5, 3.6, -2.1] },
+		{ type: 'block', shape: 'Wedge', args: [3.8, 1.4, 1.8], name: 'Roof back', color: 0x9c4a34, pos: [5.5, 3.6, -3.9], rot: [0, Math.PI, 0] },
+		{ type: 'box', name: 'Chimney', color: 0x7c6a5c, size: [0.5, 1.4, 0.5], pos: [6.5, 5, -3], particles: { preset: 'smoke', windFollow: 0.6 } },
+		{ type: 'cylinder', name: 'Line post left', color: 0x8a6a48, r: 0.06, h: 3, pos: [0.4, 2, 6] },
+		{ type: 'cylinder', name: 'Line post right', color: 0x8a6a48, r: 0.06, h: 3, pos: [5.6, 2, 6] },
+		{ type: 'box', name: 'Washing line', color: 0xf5f5f0, size: [5.2, 0.02, 0.02], pos: [3, 3.12, 6] },
+		wash('Sheet', 1.3, 0xffffff),
+		wash('Shirt', 2.5, 0xf2c14e),
+		wash('Towel', 3.7, 0x58b5a5),
+		wash('Blanket', 4.8, 0xd9728b),
+		{ type: 'cylinder', name: 'Storm button', color: 0xcc3322, r: 0.35, h: 0.3, pos: [-3, 1.9, 6] },
+		{ type: 'light', kind: 'directional', name: 'Sun', color: 0xfff1d8, intensity: 2.4, pos: [-9, 12, 8], target: [0, 0, 0] }
+	],
+	graphs: {
+		'Red flag': sway('wh1', { mode: 'flag', anchor: 'left', strength: 0.16, frequency: 1.2, wavelength: 0.9 }),
+		'Blue flag': sway('wh2', { mode: 'flag', anchor: 'left', strength: 0.16, frequency: 1.2, wavelength: 0.9 }),
+		Sheet: sway('wh3', { mode: 'flag', anchor: 'top', strength: 0.14, frequency: 0.9, wavelength: 1.1 }),
+		Shirt: sway('wh4', { mode: 'flag', anchor: 'top', strength: 0.14, frequency: 0.9, wavelength: 1.1 }),
+		Towel: sway('wh5', { mode: 'flag', anchor: 'top', strength: 0.14, frequency: 0.9, wavelength: 1.1 }),
+		Blanket: sway('wh6', { mode: 'flag', anchor: 'top', strength: 0.14, frequency: 0.9, wavelength: 1.1 }),
+		'Storm button': {
+			nodes: [node('wh7', 'onclick', { label: 'On Click' }), node('wh8', 'latch', { label: 'Latch' }, 240), node('wh9', 'setwind', { label: 'Set Wind', strength: 24, direction: 20, gust: 0.8, enabled: true }, 440)],
+			edges: [
+				{ id: 'e-wh7-wh8.toggle', source: 'wh7', target: 'wh8', targetHandle: 'toggle' },
+				{ id: 'e-wh8-wh9.enabled', source: 'wh8', target: 'wh9', targetHandle: 'enabled' }
+			]
+		}
+	},
+	generate: [
+		{ tool: 'set_sky', on: 'Hill', args: { wind: { strength: 7, direction: 20, gust: 0.6 } } },
+		{ tool: 'scatter', on: 'Hill', args: { surface: '$Hill', asset: 'nature-kit/GrassTuft', count: 2600, scale: [0.8, 1.5], seed: 3, wind: 1 } },
+		{ tool: 'scatter', on: 'Hill', args: { surface: '$Hill', assets: ['nature-kit/Flowers', 'nature-kit/FlowersViolet'], count: 260, seed: 5, wind: 1 } },
+		{ tool: 'scatter', on: 'Hill', args: { surface: '$Hill', assets: ['nature-kit/Birch', 'nature-kit/Bush'], count: 26, spacing: 4, seed: 11, wind: 0.6, avoid: ['$House', '$Sheet', '$Storm button'] } }
+	],
+	generateWaitMs: 1500
+};

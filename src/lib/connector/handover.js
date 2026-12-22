@@ -140,7 +140,7 @@ export function createHandOver(deps) {
 		pace.note();
 		debug.runs++;
 		holding = true;
-		beginHistoryBatch();
+		const opened = beginHistoryBatch();
 		const before = get(undoStack);
 		const top = before[before.length - 1] ?? null;
 		const st = /** @type {import('./connectorStore.js').AssistantState} */ (assistantStateOf()); // run() checked it
@@ -193,7 +193,7 @@ export function createHandOver(deps) {
 					error = err?.noProvider ? 'the person has no AI provider set' : 'the Assistant stopped: its AI provider refused or failed' + (Number(err?.status) ? ' (HTTP ' + Number(err.status) + ')' : '');
 				}
 			} finally {
-				endHistoryBatch(batchLabel);
+				endHistoryBatch(batchLabel, undefined, opened);
 				holding = false;
 				st.aiBusy.set(false);
 				st.aiStatus.set('');

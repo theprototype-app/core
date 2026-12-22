@@ -184,3 +184,13 @@ export function startLightParams() {
 		applyShadowQualityCap();
 	});
 }
+
+/**
+ * A light as it goes on the wire. toJSON writes the stored matrix, which is only as new as the last drawn frame: a light
+ * placed and set in one step went out at its old place, and stood apart from its lamp on every other screen.
+ * @param {any} light
+ */
+export function lightElement(light) {
+	if (light.matrixAutoUpdate) light.updateMatrix();
+	return light.toJSON();
+}

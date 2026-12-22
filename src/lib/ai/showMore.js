@@ -145,6 +145,7 @@ async function selectAction(args, ctx) {
 	const missing = want.filter((u) => !group?.getObjectByProperty('uuid', u));
 	if (missing.length) return ctx.fail(missing.length + ' of those uuids are not in the scene (list_scene gives real ones)', { missing: missing.slice(0, 10) });
 	const prev = /** @type {string[]} */ ([...(get(selectedObjects) ?? [])]);
+	const prevHeld = (await import('../lockHeld')).heldOf(prev);
 	const prevKind = get(inspectorKind);
 	const oa = await import('../objectActions');
 	const { activeGraphId } = await import('../../stores/flowStore');
@@ -158,7 +159,7 @@ async function selectAction(args, ctx) {
 	const now = /** @type {string[]} */ ([...(get(selectedObjects) ?? [])]);
 	const held = next.filter((u) => !now.includes(u));
 	ctx.push(mode === 'clear' ? 'cleared the selection' : 'changed the selection', () => {
-		if (prev.length) oa.applySelectionSet(prev, false);
+		if (prev.length) oa.applySelectionSet(prev, false, prevHeld);
 		else oa.deselectObject();
 		if (get(inspectorKind) !== prevKind && !get(inspectorClose)) inspectorKind.set(prevKind);
 		return 'put the selection back';
@@ -198,6 +199,8 @@ async function flowAction(args, ctx) {
 		if (!group?.getObjectByProperty('uuid', graph)) return ctx.fail('"' + graph + '" is not an object in the scene (list_scene gives uuids; object: "scene" or nothing = the scene flow)');
 	}
 	const prevSel = /** @type {string[]} */ ([...(get(selectedObjects) ?? [])]);
+	const { heldOf, heldByOther } = await import('../lockHeld');
+	const prevHeld = heldOf(prevSel);
 	const prevGraph = get(fs.activeGraphId);
 	const oa = await import('../objectActions');
 	const select = args.select !== false;
@@ -207,7 +210,6 @@ async function flowAction(args, ctx) {
 		// the Code tab's Bound nodes does — a held object is VIEWED (its flow shows view-only)
 		if (graph === SCENE) oa.deselectObject();
 		else {
-			const { heldByOther } = await import('../lockHeld');
 			if (heldByOther(graph)) oa.selectObject(graph);
 			else oa.applySelectionSet([graph], false);
 		}
@@ -222,7 +224,7 @@ async function flowAction(args, ctx) {
 	const graphDoc = /** @type {any} */ (get(fs.flowGraphs))[graph];
 	ctx.push('showed a flow', async () => {
 		if (select) {
-			if (prevSel.length) oa.applySelectionSet(prevSel, false);
+			if (prevSel.length) oa.applySelectionSet(prevSel, false, prevHeld);
 			else oa.deselectObject();
 		}
 		fs.setActiveGraph(prevGraph);

@@ -39,6 +39,27 @@ function head(count = 24, length = 1) {
 }
 const mean = (list, k) => list.reduce((s, p) => s + p[k], 0) / list.length;
 
+describe('a head scaled unevenly', () => {
+	it('firm hair stands straight on every side of it', () => {
+		const roots = scatterRoots(ball(), 2000, 7, (x, y) => y > 0);
+		const ids = pickGuides(roots, 40);
+		const field = fieldOf(scatterRoots(ball(), 700, 3, all), [-0.5, -0.5, -0.5], [0.5, 0.5, 0.5]);
+		const g = guidesOf(ids.length);
+		const m = new THREE.Matrix4().makeScale(0.8, 1, 0.9);
+		const [to, back] = [m, m.clone().invert()].map((e) => Float32Array.from({ length: ids.length * 16 }, (_, i) => e.elements[i % 16]));
+		combGuides(g, roots, ids, to, back, field, { length: 0.4, hold: 1, down: [0, -1, 0], gap: 0.02, height: 1, comb: (x, y, z) => combAt('back', x, z) }, (0.4 * Math.cbrt(0.72)) / (POINTS - 1));
+		for (let i = 0; i < 200; i++) stepGuides(g, to, back, field, { ...MOVE, hold: 1 }, 1 / 90);
+		// how far the hair goes, against how long it is: 1 is a straight line
+		const straight = ids.map((_, i) => {
+			const at = (k) => new THREE.Vector3().fromArray(g.points, (i * POINTS + k) * 3);
+			let long = 0;
+			for (let k = 1; k < POINTS; k++) long += at(k).distanceTo(at(k - 1));
+			return at(0).distanceTo(at(POINTS - 1)) / long;
+		});
+		expect(Math.min(...straight)).toBeGreaterThan(0.97);
+	});
+});
+
 describe('where hair grows', () => {
 	it('only where it may, evenly, the same each time', () => {
 		const a = scatterRoots(ball(), 500, 7, (x, y) => y > 0.1);

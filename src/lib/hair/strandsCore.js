@@ -342,6 +342,7 @@ export function combGuides(g, roots, ids, to, back, field, p, worldStep) {
 		const cl = Math.hypot(c[0], c[1], c[2]) || 1;
 		const at = [roots.at[r], roots.at[r + 1], roots.at[r + 2]];
 		g.rest.set(at, o);
+		let far = 0;
 		const grip = (g.grip[i] = p.grip?.(at[0], at[1], at[2]) ?? 0);
 		for (let k = 1; k < POINTS; k++) {
 			const t = k / (POINTS - 1);
@@ -351,18 +352,22 @@ export function combGuides(g, roots, ids, to, back, field, p, worldStep) {
 			const gone = (k * link) / p.height;
 			const limp = Math.max(0, gone - 0.06 - 0.12 * grip) * 3.2;
 			const fall = Math.min(1, limp + (Math.max(0, t - 0.3 * grip) * 0.4 * (1 - 0.8 * firm) - limp) * Math.min(1, firm * 1.6));
-			const d = [0, 1, 2].map((q) => n[q] * out + (c[q] / cl) * (1 - fall) * (1 - 0.75 * firm) + p.down[q] * (fall - 0.3 * firm * firm));
+			const d = [0, 1, 2].map((q) => n[q] * out + (c[q] / cl) * (1 - fall) * (1 - 0.75 * firm) + p.down[q] * (fall - 0.8 * firm * firm));
 			// along the head, not into it
 			fieldAt(field, at[0], at[1], at[2], hit);
 			const into = d[0] * hit[1] + d[1] * hit[2] + d[2] * hit[3];
 			if (hit[0] < p.height * 0.12 && into < 0) for (let q = 0; q < 3; q++) d[q] -= hit[q + 1] * into;
 			const l = Math.hypot(d[0], d[1], d[2]) || 1;
 			for (let q = 0; q < 3; q++) at[q] += (d[q] / l) * link;
+			// how long this link is in the world: a head squeezed from the side has shorter hair there
+			const m = i * 16;
+			far += Math.hypot(...[0, 1, 2].map((q) => (to[m + q] * d[0] + to[m + 4 + q] * d[1] + to[m + 8 + q] * d[2]) / l)) * link;
 			fieldAt(field, at[0], at[1], at[2], hit);
 			const deep = p.gap - hit[0];
 			if (deep > 0) for (let q = 0; q < 3; q++) at[q] += hit[q + 1] * deep;
 			g.rest.set(at, o + k * 3);
 		}
+		if (far > 0) g.cut[i] = far / (worldStep * (POINTS - 1));
 		// a slider moved: the hair in the air finds its new length and shape by itself
 		for (let k = 0; k < POINTS && !(p.keep && g.ready); k++) {
 			carry(to, i * 16, g.rest[o + k * 3], g.rest[o + k * 3 + 1], g.rest[o + k * 3 + 2], a3);

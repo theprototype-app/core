@@ -304,14 +304,14 @@ const STRAND_BODY = /* glsl */ `
 	vec3 shade = material.diffuseColor * (1.0 + (0.5 * r + 0.6 * lockR) * vary) * mix(vec3(1.0), vec3(1.12, 0.98, 0.84), (vHsR.y - 0.35) * vary * 1.4 * apart);
 	shade *= mix(0.62, 1.0, smoothstep(0.0, 0.5, along)) * mix(0.95, 1.45, along);
 	// light that gets down between the hairs went through many: darker, and more of the hair's own colour
-	shade *= pow(shade / max(max(shade.r, shade.g), max(shade.b, 1e-4)) + 1e-3, vec3(0.8 * (1.0 - vHsK.z))); // dark at the roots, bleached at the tips
+	shade *= pow(shade / max(max(shade.r, shade.g), max(shade.b, 1e-4)) + 1e-3, vec3(0.4 * (1.0 - vHsK.z)));
 	shade = pow(max(shade, vec3(1e-4)), vec3(1.0 + 0.15 * hrWet)) * (1.0 - 0.62 * hrWet);
 	material.diffuseColor = shade;
 	material.diffuseContribution = shade;
 	hrShift = hrA.z + (0.11 * r + 0.05 * lockR) * vary;
 	hrWide = max(hrA.y * (1.0 - 0.4 * hrWet), mix(0.16, 0.05, own));
 	hrGloss = 1.5 * hrA.x * (1.0 + 0.4 * vary * (vHsR.z * 2.0 - 1.0)) * (1.0 + 0.45 * hrWet) + 0.2 * hrWet;
-	hrGloss *= mix(1.0, smoothstep(0.0, 0.3, along), 0.7 * hrWet); // no glitter where soaked locks set in
+	hrGloss *= smoothstep(-0.12, 0.3, along); // the shine sits on the bend, not beside the parting
 	// soaked, thin glints on single hairs, not a white sheet
 	hrGloss *= mix(1.0, 0.2 + 1.7 * vHsR.z * vHsR.z * vHsR.z, 0.85 * hrWet);
 	// the shine breaks up lock by lock

@@ -113,6 +113,9 @@ async function setSkyTool(input, opts) {
 	}, args?.wind !== undefined ? { askAs: 'set_wind' } : undefined);
 }
 
+/** what set_sky changes beside the wind: a call with none of these is a wind alone, whatever else it carries */
+const LOOK_FIELDS = ['preset', 'hdri', 'sky', 'background', 'gradient', 'fog', 'exposure', 'rain', 'saveLook'];
+
 /** set_sky's plan: a named look (tpenv-v1) under planSky's own fields
  * @param {any} args @param {any} layers @returns {{state: any, words: string[], warnings: string[], saveAs: string | null} | {error: string}} */
 function skyPlan(args, layers) {
@@ -121,7 +124,7 @@ function skyPlan(args, layers) {
 	const air = planWind(args.wind, get(environment).wind, windRt.WIND_PRESETS);
 	if ('error' in air) return air;
 	const { wind: _wind, ...rest } = args;
-	const more = Object.keys(rest).some((k) => !['confirmId', 'wait', 'object'].includes(k) && rest[k] !== undefined);
+	const more = LOOK_FIELDS.some((k) => rest[k] !== undefined);
 	const p = more ? lookPlan(rest, layers) : { state: {}, words: [], warnings: [], saveAs: null };
 	return 'error' in p ? p : { ...p, state: { ...p.state, wind: air.wind }, words: [...p.words, air.words] };
 }

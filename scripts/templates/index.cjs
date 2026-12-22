@@ -48,6 +48,8 @@ const TEMPLATE_FILES = [
 	'windy-hill',
 	// long hair in the wind and under the shower
 	'hair-salon',
+	// fur on animals made of parts, tall grass on a whole hill, one wind and one rain for all of it
+	'highland-meadow',
 	// 36-sim: Jiggle + Fluid tank examples
 	'jelly-room',
 	'fluid-tank-toy',

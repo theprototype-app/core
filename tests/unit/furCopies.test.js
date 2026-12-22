@@ -106,4 +106,21 @@ describe('a furry object and its copies', () => {
 		scan(12);
 		expect(coats(scene).length).toBe(PARTS.length);
 	});
+	it('an animal made of parts is one coat: one length, its hairs shared by how much skin each part has', async () => {
+		const herd = new THREE.Group();
+		herd.userData.fur = { length: 0.1 };
+		const part = (r, x) => new THREE.Mesh(new THREE.SphereGeometry(r, 16, 12), new THREE.MeshStandardMaterial()).translateX(x);
+		herd.add(part(1, 0), part(0.5, 1.5), part(0.5, -1.5), part(0.05, 2));
+		root.clear();
+		root.add(herd);
+		scan(8);
+		const made = furRuntime.furDebug().coats.filter((c) => c.strands);
+		expect(made.length).toBe(3); // not the eye
+		const [body, leg] = [made[0], made[1]];
+		expect(body.strands / leg.strands).toBeGreaterThan(3.5);
+		expect(body.strands / leg.strands).toBeLessThan(4.5);
+		expect(made.reduce((n, c) => n + c.strands, 0)).toBeLessThanOrEqual(FUR_LEVELS.mid.strands);
+		expect(body.reach).toBeCloseTo(0.4, 1); // a tenth of the four metres it is long
+		expect(leg.reach).toBeCloseTo(body.reach, 6);
+	});
 });

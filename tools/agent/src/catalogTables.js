@@ -354,6 +354,10 @@ export const TOOL_ANNOTATIONS = freeze({
 		"title": "Show a sequence or clip on the person's screen",
 		"destructive": false
 	},
+	"build_with_code": {
+		"title": "Build with a program",
+		"destructive": false
+	},
 	"list_scene": {
 		"title": "Read the scene",
 		"read": true
@@ -581,6 +585,7 @@ export const GUIDANCE = freeze([
 ]);
 /** @type {readonly string[]} */
 export const CONNECTOR_STANDALONE = freeze([
+	"build_with_code",
 	"list_scene",
 	"create_objects",
 	"update_objects",

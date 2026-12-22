@@ -6,6 +6,16 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 2.5.2: Steadier saves and scene changes
+
+- **Moving things no longer jump while the scene is saved**: during the automatic save, animated objects went back to their start place for a moment, in the picture and for the physics, so a platform could leave you and things on it could be thrown. They keep moving now, and the saved scene still holds their start place.
+- **A scene you save is in the project at once**, also when the page is reloaded right after the save.
+- **A scene keeps its own ground colour** when it is opened again or shared. Since 2.3.0 it was lost on every load.
+- **Scene changes**: leaving a scene you edit privately, opening a project file over one, and changing scenes while files are being sent in a session are handled more reliably.
+- **A second scan placed right after a first one** reaches everyone in the session.
+- **A menu opened by holding a finger** no longer opens a submenu by itself under the finger.
+- **The HUD editor shows text in the font the game uses**, so a label that fits in the game is not cut off in the editor.
+
 ## 2.5.1: Scripts carry on when one goes wrong
 
 - **Scripts**: when one script in a scene goes badly wrong, the other scripts, HUD elements and behaviours now carry on with their state. The script that caused it stops, with a notice on its node.

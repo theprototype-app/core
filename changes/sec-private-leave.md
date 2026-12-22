@@ -1,1 +1,0 @@
-- Leaving a scene you edit privately, or opening a project file over one, is handled more reliably.

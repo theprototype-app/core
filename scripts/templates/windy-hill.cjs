@@ -59,9 +59,9 @@ module.exports = {
 	},
 	generate: [
 		{ tool: 'set_sky', on: 'Hill', args: { wind: { strength: 7, direction: 20, gust: 0.6 } } },
-		{ tool: 'scatter', on: 'Hill', args: { surface: '$Hill', asset: 'nature-kit/GrassTuft', count: 2600, scale: [0.8, 1.5], seed: 3, wind: 1 } },
-		{ tool: 'scatter', on: 'Hill', args: { surface: '$Hill', assets: ['nature-kit/Flowers', 'nature-kit/FlowersViolet'], count: 260, seed: 5, wind: 1 } },
-		{ tool: 'scatter', on: 'Hill', args: { surface: '$Hill', assets: ['nature-kit/Birch', 'nature-kit/Bush'], count: 26, spacing: 4, seed: 11, wind: 0.6, avoid: ['$House', '$Sheet', '$Storm button'] } }
+		{ tool: 'scatter', on: 'Hill', args: { surface: '$Hill', asset: 'pack:nature-kit/GrassTuft', count: 2600, scale: [0.8, 1.5], seed: 3, wind: 1 } },
+		{ tool: 'scatter', on: 'Hill', args: { surface: '$Hill', assets: ['pack:nature-kit/Flowers', 'pack:nature-kit/FlowersViolet'], count: 260, seed: 5, wind: 1 } },
+		{ tool: 'scatter', on: 'Hill', args: { surface: '$Hill', assets: ['pack:nature-kit/Birch', 'pack:nature-kit/Bush'], count: 26, spacing: 4, seed: 11, wind: 0.6, avoid: ['$House', '$Sheet', '$Storm button'] } }
 	],
 	generateWaitMs: 1500
 };

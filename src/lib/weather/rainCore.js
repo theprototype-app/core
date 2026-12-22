@@ -75,5 +75,11 @@ export function rainIdle(rain, now) {
 	return rain.level === 0 && film === 0 && pool === 0;
 }
 
-/** The per-frame hook Scene.svelte calls; the lazy runtime fills it. @type {{ tick: (() => void) | null }} */
-export const wetHook = { tick: null };
+/** An object's own wetness (`userData.wet`), clamped: how wet it always is, and whether rain and zones reach it. null for
+ * the default (dry until it rains), which is never stored. @param {any} v @returns {{ amount: number, rain: boolean } | null} */
+export function wetOf(v) {
+	if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+	const amount = num(v.amount, 0, 1, 0);
+	const rain = v.rain !== false;
+	return amount === 0 && rain ? null : { amount, rain };
+}

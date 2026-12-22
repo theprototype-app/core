@@ -4,9 +4,11 @@ import { get } from 'svelte/store';
 import * as THREE from 'three';
 // environment.js reaches one rune module (geometries.svelte.js), and this runner compiles no runes
 vi.hoisted(() => void (/** @type {any} */ (globalThis).$state = (/** @type {any} */ v) => v));
-import { rainOf, wetAt, rainPatched, rainIdle, approach } from '../../src/lib/weather/rainCore.js';
+import { rainOf, wetOf, wetAt, rainPatched, rainIdle, approach } from '../../src/lib/weather/rainCore.js';
 import { rainPresetOf, RAIN_PRESETS } from '../../src/lib/weather/rainPresets.js';
 import { environment, setSceneRain, environmentSnapshot, environmentRestore, applyRemoteEnvironment, commitEnvironment } from '../../src/lib/environment.js';
+import { sceneRain, driven, zones, rainShown, runPlayRain, noteWet, noteWetZone } from '../../src/lib/weather/wetTick.js';
+import { isLocked } from '../../src/stores/sceneStore.js';
 import { installWetShader } from '../../src/lib/weather/wetShader.js';
 
 describe('rainCore', () => {
@@ -78,5 +80,37 @@ describe('wetShader', () => {
 		expect(added.startsWith('#ifdef TP_WET')).toBe(true);
 		expect(added.endsWith('#endif')).toBe(true);
 		expect(added.match(/float wetOpen/g)).toHaveLength(1);
+	});
+});
+
+describe('an object of its own, and the nodes', () => {
+	it('userData.wet is clamped, and the default is not stored', () => {
+		expect(wetOf({ amount: 0, rain: true })).toBe(null);
+		expect(wetOf({ amount: 7, rain: 'x' })).toEqual({ amount: 1, rain: true });
+		expect(wetOf({ amount: 'soaked', rain: false })).toEqual({ amount: 0, rain: false });
+		expect(wetOf('wet')).toBe(null);
+	});
+	it('Set Rain is a play layer: refused outside Play, gone when Play ends', () => {
+		sceneRain.rain = null;
+		isLocked.set(/** @type {any} */ (false));
+		expect(runPlayRain(1, 5)).toBe(false);
+		expect(rainShown()).toBe(null);
+		isLocked.set(/** @type {any} */ (true));
+		expect(runPlayRain(1, 5, 1000)).toBe(true);
+		expect(rainShown().level).toBe(1);
+		expect(wetAt(rainShown(), 6000)[0]).toBe(1);
+		runPlayRain('lots', NaN, 1000);
+		expect(rainShown().level).toBeGreaterThanOrEqual(0);
+		isLocked.set(/** @type {any} */ (false));
+		expect(rainShown()).toBe(null);
+	});
+	it('zones and driven amounts are clamped, and there is a limit to zones', () => {
+		noteWet('a', 9, true);
+		expect(driven.get('a')?.amount).toBe(1);
+		for (let i = 0; i < 100; i++) noteWetZone('z' + i, {}, 1e9, -9);
+		expect(zones.size).toBe(64);
+		expect(zones.get('z0')).toMatchObject({ radius: 200, strength: -1 });
+		zones.clear();
+		driven.clear();
 	});
 });

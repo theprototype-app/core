@@ -7,6 +7,7 @@ import { setToneMapping, setExposure } from './render/mainRenderer.js';
 import { markShadowsDirty } from './render/shadowUpdates.js';
 import { createSingletonSync, nextStamp } from './singletonSync.js'; // NET-08
 import { rainOf, rainPatched, rainIdle } from './weather/rainCore.js';
+import { sceneRain } from './weather/wetTick.js';
 import { sessionNow } from './sessionClock';
 import { writable, get } from 'svelte/store';
 import { isLocked, globalScene, globalRenderer, objectsGroup, backgroundColor, TControls, passthroughActive, roomLook, skyOverRoom, pokeScene } from '../stores/sceneStore';
@@ -1221,10 +1222,8 @@ export function setSceneRain(patch, seconds) {
 	commit({ rain: patch ? rainPatched(get(environment).rain, patch, sessionNow(), seconds) : undefined });
 }
 
-// the drawing half is a lazy chunk: a scene that never rains never loads it
 environment.subscribe((state) => {
-	if (typeof window === 'undefined' || rainIdle(state.rain, sessionNow())) return;
-	import('./weather/wetRuntime.js').then((m) => m.wakeWet()).catch((err) => console.warn('[rain] unavailable', err));
+	sceneRain.rain = rainOf(state.rain); // drawn by wetTick.js, which loads the shader half when it is wet
 });
 
 /** S0 measurement only (debug hook): draw as another tier would, to price Soft / Far on a capped device. */

@@ -96,6 +96,10 @@ h.run(async () => {
 	await h.eventually(() => wet(A.page), (w) => w.shelter === true, '2. the shelter map is drawn', 15000);
 	const on = await wet(A.page);
 	h.check(on.film === 1 && on.materials > 0 && on.shelter, `2. rain is on (film ${on.film}, ${on.materials} materials, shelter ${on.shelter})`);
+	h.check(on.fall?.drops > 0 && on.fall?.splashes > 0, `2. rain falls (${JSON.stringify(on.fall)})`);
+	// the ground is what is measured: no streaks in front of it
+	await setRain(A.page, { fall: false }, 0);
+	await h.eventually(() => wet(A.page), (w) => w.fall === null, '2. Show falling rain off takes the drops away', 8000);
 	const openWet = await lumaAt(A.page, OPEN);
 	const underWet = await lumaAt(A.page, UNDER);
 	h.check(openWet < openDry * 0.92, `2. open ground turns darker (${openDry.toFixed(1)} to ${openWet.toFixed(1)})`);
@@ -116,6 +120,23 @@ h.run(async () => {
 	const [a, b] = await Promise.all([wet(A.page), wet(B.page)]);
 	h.check(Math.abs(a.film - b.film) < 0.1, `3. both dry in step (${a.film.toFixed(3)} and ${b.film.toFixed(3)})`);
 	h.check(b.film > 0, '3. it dries over time, not at once');
+
+	// ---- an object of its own, and a zone
+	await A.page.evaluate(async () => {
+		const s = window.__tp.test.v1;
+		let g;
+		s.objectsGroup.subscribe((x) => (g = x))();
+		const o = g.getObjectByName('test-floor');
+		const m = s.wetActions;
+		m.setObjectWet(o.uuid, { amount: 0.8 });
+	});
+	await h.eventually(() => wet(B.page), (w) => w.own === 1, "3. an object's own wetness reaches the peer", 10000);
+	await A.page.evaluate(async () => {
+		const s = window.__tp.test.v1;
+		let g;
+		s.objectsGroup.subscribe((x) => (g = x))();
+		s.wetActions.setObjectWet(g.getObjectByName('test-floor').uuid, { amount: 0 });
+	});
 
 	// ---- 4
 	await h.eventually(async () => [await wet(A.page), await wet(B.page)], ([x, y]) => !x.running && !y.running, '4. both stop once dry', 60000);

@@ -28,5 +28,6 @@
 </div>
 <SliderRow id="scene-rain-soak" label="Gets wet in (s)" resetValue={RAIN_DEFAULTS.soak} max={120} step={1} decimals={0} value={rain.soak} onchange={(v) => setSceneRain({ soak: v }, undefined)} />
 <SliderRow id="scene-rain-dry" label="Dries in (s)" resetValue={RAIN_DEFAULTS.dry} max={600} step={1} decimals={0} value={rain.dry} onchange={(v) => setSceneRain({ dry: v }, undefined)} />
+<Toggle id="scene-rain-fall" label="Show falling rain" checked={rain.fall} onchange={(/** @type {boolean} */ v) => setSceneRain({ fall: v }, 0)} />
 <Toggle id="scene-rain-shelter" label="Roofs keep the rain off" checked={rain.shelter} onchange={(/** @type {boolean} */ v) => setSceneRain({ shelter: v }, 0)} />
 <p class="text-[length:var(--fs-badge)] text-text-muted">For everyone in the scene, saved with it. Puddles take three times as long to dry.</p>

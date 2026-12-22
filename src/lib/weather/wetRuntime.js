@@ -1,15 +1,18 @@
-// WET SURFACES, THE LIVE HALF (lazy: environment.js imports it the first time a scene has rain). It marks the scene's
+// WET SURFACES, THE LIVE HALF (lazy: wetTick.js imports it the first time something is wet). It marks the scene's
 // physical materials, writes the shared numbers each frame from the rain record and the session clock, and draws the
 // SHELTER MAP: the height of the highest surface over every point, seen from above, so the ground under a roof stays
 // dry and nothing has to be set up for it. Visual only: no object, material setting or message changes.
 import * as THREE from 'three';
 import { get } from 'svelte/store';
-import { globalScene, globalRenderer, objectsGroup } from '../../stores/sceneStore';
-import { environment, shadowTier } from '../environment';
+import { globalScene, globalRenderer, globalCamera, objectsGroup } from '../../stores/sceneStore';
+import { environment, presetPayload, shadowTier } from '../environment';
 import { sessionNow } from '../sessionClock';
 import { createRenderTarget } from '../render';
-import { wetAt, rainIdle, wetHook } from './rainCore.js';
-import { installWetShader, wetDefines, WET, WET_MAP, WET_KEYS } from './wetShader.js';
+import { addDeformer, removeDeformer, hasDeformer } from '../vertexDeform.js';
+import { wetAt, rainIdle, wetOf } from './rainCore.js';
+import { rainShown, owned, driven, zones } from './wetTick.js';
+import { tickRainFall, stopRainFall, rainFallDebug } from './rainFall.js';
+import { installWetShader, wetDefines, WET, WET_MAP } from './wetShader.js';
 
 /** new and swapped materials are found, and moved roofs noticed, this often (ms) */
 const SCAN_MS = 500;
@@ -20,7 +23,10 @@ const SHELTER_PX = { pc: 1024, phone: 512, quest: 512 };
 /** material -> the define keys WE added @type {Map<any, string[]>} */
 let marked = new Map();
 let low = false;
+let running = false;
 let nextScan = 0;
+/** the driven objects the last scan knew @type {Set<string>} */
+let seen = new Set();
 /** @type {any} */
 let target = null;
 let shelterSig = 0;
@@ -47,17 +53,87 @@ function unmark(material, keys) {
 	material.needsUpdate = true;
 }
 
-function scan() {
+// ---- an object's own wetness ----------------------------------------------------------------------
+const OWN = 'wet';
+const OWN_DECL = '#define TP_WET_OWN\nuniform vec2 woOwn;\n';
+/** mesh -> its uniform value (x = always this wet, y = 1 when rain reaches it) @type {Map<any, any>} */
+let ownMeshes = new Map();
+
+/** Every mesh under an object with its own wetness gets one number of its own (vertexDeform's one clone per mesh); the
+ * nearest such object up the tree decides. */
+function ownWetness() {
+	/** @type {Map<any, any>} */
+	const next = new Map();
+	/** @param {any} o @param {any} from */
+	const walk = (o, from) => {
+		const w = driven.get(o.uuid) ?? wetOf(o.userData?.wet) ?? from;
+		if (w && o.isMesh && o.material && (Array.isArray(o.material) ? o.material : [o.material]).every(canBeWet)) {
+			let value = ownMeshes.get(o);
+			if (!value || !hasDeformer(o, OWN)) {
+				value ??= new THREE.Vector2();
+				addDeformer(o, OWN, { kind: OWN, prefix: 'wo', key: 'wetown1', decl: '', vertex: '#include <begin_vertex>', fragment: OWN_DECL, uniforms: { woOwn: { value } } }, { slots: true });
+			}
+			value.set(w.amount, w.rain ? 1 : 0);
+			next.set(o, value);
+		}
+		for (const c of o.children) walk(c, w);
+	};
+	const group = get(objectsGroup);
+	if (group && (owned.size || driven.size)) walk(group, null);
+	for (const mesh of ownMeshes.keys()) if (!next.has(mesh)) removeDeformer(mesh, OWN);
+	ownMeshes = next;
+}
+
+/** between scans a node moves its number every frame*/
+function pushDriven() {
+	const group = get(objectsGroup);
+	for (const [uuid, w] of driven) {
+		const o = group?.getObjectByProperty('uuid', uuid);
+		o?.traverse?.((/** @type {any} */ m) => {
+			if (m === o || !(driven.has(m.uuid) || m.userData?.wet)) ownMeshes.get(m)?.set(w.amount, w.rain ? 1 : 0);
+		});
+	}
+}
+
+const zoneAt = new THREE.Vector3();
+const eye = new THREE.Vector3();
+/** the four zones nearest to the camera */
+function writeZones() {
+	WET.fill(0, 28, 32);
+	if (!zones.size) return false;
+	const cam = get(globalCamera);
+	if (cam) eye.setFromMatrixPosition(cam.matrixWorld);
+	const list = [...zones.values()]
+		.filter((z) => z.object?.parent && z.strength !== 0)
+		.map((z) => {
+			const p = zoneAt.setFromMatrixPosition(z.object.matrixWorld);
+			return { p: [p.x, p.y, p.z], z, d: p.distanceTo(eye) - z.radius };
+		})
+		.sort((a, b) => a.d - b.d)
+		.slice(0, 4);
+	list.forEach(({ p, z }, i) => {
+		WET.set([p[0], p[1], p[2], z.radius], 12 + i * 4);
+		WET[28 + i] = z.strength;
+	});
+	return list.some(({ z }) => z.strength > 0);
+}
+
+/** @param {boolean} everything rain or a wetting zone: all of the scene; else only the objects wet on their own */
+function scan(everything) {
 	stats.scans++;
 	const scene = get(globalScene);
 	if (!scene) return;
 	/** @type {Map<any, string[]>} */
 	const next = new Map();
-	scene.traverse((/** @type {any} */ o) => {
+	const take = (/** @type {any} */ o) => {
 		if (!o.isMesh || !o.material) return;
 		for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (canBeWet(m) && !next.has(m)) next.set(m, mark(m));
-	});
-	marked = next; // a material no mesh uses any more is dropped with its marks: nothing draws it
+	};
+	ownWetness();
+	if (everything) scene.traverse(take);
+	else for (const m of ownMeshes.keys()) take(m);
+	for (const [m, keys] of marked) if (!next.has(m)) unmark(m, keys);
+	marked = next;
 }
 
 // ---- shelter ------------------------------------------------------------------------------------
@@ -115,11 +191,8 @@ const camera = new THREE.OrthographicCamera();
 
 /** @param {any} renderer @param {boolean} wanted */
 function shelter(renderer, wanted) {
-	if (!wanted) {
-		WET[7] = 0;
-		shelterSig = 0;
-		return;
-	}
+	// drawn even when roofs do not count: the splashes of the falling rain land on what it holds
+	if (target) WET[7] = wanted ? 1 : 0;
 	const list = roofs();
 	const sig = signature(list);
 	if (sig === shelterSig && target) return;
@@ -199,32 +272,59 @@ function shelter(renderer, wanted) {
 	stats.shelterDraws++;
 
 	WET_MAP.map = target.texture;
-	WET.set([centre.x, centre.z, 1 / span, 1, all.min.y, height, 0, 0], 4);
+	WET.set([centre.x, centre.z, 1 / span, wanted ? 1 : 0, all.min.y, height, 0, 0], 4);
 }
 
 // ---- the frame ------------------------------------------------------------------------------------
 
-function tick() {
-	const rain = get(environment).rain ?? null;
+let brightness = 1;
+/** how bright rain reads in this sky, 0.12..1: drops are lit by the air round them, so night rain is dim */
+function sceneLight() {
+	const p = presetPayload(get(environment));
+	const c = new THREE.Color(p?.hemi?.sky ?? '#ffffff');
+	const sky = (0.3 * c.r + 0.6 * c.g + 0.1 * c.b) * (p?.hemi?.intensity ?? 0.5);
+	return Math.min(1, Math.max(0.12, 0.6 * sky + 0.12 * (p?.sun?.intensity ?? 0)));
+}
+
+/** one frame (wetTick.js, after everything that poses a roof) */
+export function tickWet() {
+	const rain = rainShown();
 	const now = sessionNow();
-	if (rainIdle(rain, now)) return stop();
+	const idle = rainIdle(rain, now);
+	const wetting = writeZones();
+	if (idle && !wetting && !owned.size && !driven.size) {
+		if (running) stop();
+		return;
+	}
+	if (!running) {
+		installWetShader();
+		running = true;
+	}
+	pushDriven();
 	const [film, pool] = wetAt(rain, now);
 	WET[0] = film;
 	WET[1] = pool;
 	WET[2] = (now / 1000) % 1000; // the patterns repeat over whole seconds of this
-	WET[3] = rain.level;
+	WET[3] = rain?.level ?? 0;
 	const t = performance.now();
-	if (t < nextScan) return;
+	const scene = get(globalScene);
+	const tier = shadowTier(get(globalRenderer));
+	if (scene) tickRainFall(scene, tier, rain?.fall === false ? 0 : WET[3], brightness, t);
+	// an object a node has just taken hold of is wet now, not at the next scan
+	if (t < nextScan && [...driven.keys()].every((k) => seen.has(k))) return;
+	seen = new Set(driven.keys());
 	nextScan = t + SCAN_MS;
 	const renderer = get(globalRenderer);
 	if (!renderer) return;
-	const wantLow = shadowTier(renderer) !== 'pc';
+	const wantLow = tier !== 'pc';
+	brightness = sceneLight();
 	if (wantLow !== low) {
 		clearMarks();
 		low = wantLow;
 	}
-	scan();
-	if (renderer.isWebGLRenderer) shelter(renderer, rain.shelter);
+	scan(!idle || wetting);
+	if (renderer.isWebGLRenderer && !idle) shelter(renderer, rain.shelter);
+	else WET[7] = 0;
 }
 
 function clearMarks() {
@@ -234,7 +334,10 @@ function clearMarks() {
 
 /** back to the dry scene, byte for byte */
 function stop() {
-	wetHook.tick = null;
+	running = false;
+	stopRainFall();
+	for (const mesh of ownMeshes.keys()) removeDeformer(mesh, OWN);
+	ownMeshes = new Map();
 	clearMarks();
 	WET.fill(0);
 	WET_MAP.map = null;
@@ -244,16 +347,9 @@ function stop() {
 	nextScan = 0;
 }
 
-/** The scene has rain (or is still wet): start drawing it. Safe to call again. */
-export function wakeWet() {
-	installWetShader();
-	nextScan = 0;
-	wetHook.tick = tick;
-}
-
 /** the open-ground wetness this screen draws now, and what the runtime holds (tests, the agent's read) */
 export function wetDebug() {
-	return { film: WET[0], pool: WET[1], rain: WET[3], shelter: WET[7] === 1, low, materials: marked.size, running: !!wetHook.tick, ...stats };
+	return { film: WET[0], pool: WET[1], rain: WET[3], shelter: WET[7] === 1, low, materials: marked.size, own: ownMeshes.size, zones: [...WET.slice(28, 32)].filter(Boolean).length, running, fall: rainFallDebug(), ...stats };
 }
 
 /** is a world point under something, by the drawn map? (tests) @param {number} x @param {number} y @param {number} z */
@@ -267,4 +363,3 @@ export async function shelteredAt(x, y, z) {
 	readPixelsSync(renderer, target, Math.floor(u * target.width), Math.floor(v * target.height), 1, 1, out);
 	return THREE.DataUtils.fromHalfFloat(out[0]) > (y - WET[8]) / WET[9] + 0.25 / WET[9];
 }
-export { WET_KEYS };

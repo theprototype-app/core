@@ -5092,6 +5092,10 @@
 					<!-- 72 LK1: normal, roughness, metalness, emissive, AO + tiling / offset / rotation -->
 					<MaterialMapSlots {material} targets={shaderFree} {matMixed} materialSlot={primaryMulti ? activeSlot : 0} refresh={() => selectedObject.update((s) => s)} />
 
+					{#if (material.type === 'MeshStandardMaterial' || material.type === 'MeshPhysicalMaterial') && $selectedObject?.uuid}
+						<Lazy load={() => import('./inspector/ObjectWetRows.svelte')} uuid={$selectedObject.uuid} />
+					{/if}
+
 					{#if material.type === 'MeshStandardMaterial' || material.type === 'MeshPhysicalMaterial'}
 						<SliderRow label="Roughness" animate={matAnimate(['roughness'])} resetValue={1} min={0} max={1} step={0.05} value={material.roughness}
 							mixed={matMixed((o) => matOf(o).roughness)}

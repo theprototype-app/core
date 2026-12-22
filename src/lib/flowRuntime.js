@@ -104,6 +104,7 @@ import { safeStorage } from './safeStorage';
 import { sceneValueKey, sceneReadKey, readStored, writeStored } from './gameStorage';
 import { sendToPage, pageEventValues } from './embedHook.js';
 import { runPlayLook } from './playLookHook.js'; // tpenv-v1
+import { runPlayRain, noteWet, noteWetZone } from './weather/wetTick.js';
 import { lazyOnce } from './lazyOnce.js';
 // 102b-embed row 16: Set Variant's LOCAL switch lives in the LAZY materialVariants chunk (off both boots)
 const withVariants = lazyOnce(() => import('./materialVariants.js'));
@@ -6929,6 +6930,11 @@ const RT = {
 	runGameFeelAction,
 	runGameFeelFx,
 	runPlayLook,
+	/** Set Rain: the trigger's stamp (flow clock, s) as session time, so every screen starts the same soak
+	 * @param {any} level @param {any} seconds @param {number} stamp @param {number} time */
+	runPlayRain: (level, seconds, stamp, time) => runPlayRain(level, seconds, sessionNow() - Math.max(0, time - stamp) * 1000),
+	noteWet,
+	noteWetZone,
 	runVibrate,
 	sandboxedWrite,
 	sendToPage,

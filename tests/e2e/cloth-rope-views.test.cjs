@@ -77,7 +77,7 @@ h.run(async () => {
 		h.check(film.wide > calm.wide + 60 && film.n > windy.n * 0.4, `the Cinematic view shows the blown cloth (${film.wide} px wide, ${film.n} px of ${windy.n})`);
 		await page.evaluate(() => void window.__tp.test.v1.cinematicState.setCinematic(false));
 		await page.waitForTimeout(1500);
-	} else console.log('SKIP the Cinematic half: not offered in this browser');
+	} else h.fixtureMissing('the Cinematic view in this browser (not offered): a desk.gpu suite, run it on a slot with a real GPU');
 
 	// photo mode, from the front: the flat sheet is tall there, the blown one is not. The photo must show the blown one only
 	await page.evaluate(() => {

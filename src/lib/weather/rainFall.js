@@ -39,7 +39,7 @@ const STREAK = /* glsl */ `
 		// never thinner than about a pixel: a far streak fades instead of flickering
 		p += side * position.x * (0.004 + 0.0011 * far) + vec3(0.0, position.y * (0.35 + 0.35 * seed.w), 0.0);
 		vAt = position.xy * 2.0;
-		vFade = smoothstep(${(WIDE / 2).toFixed(1)}, 5.0, far) * smoothstep(0.3, 1.2, far) * (0.5 + 0.5 * seed.w);
+		vFade = (1.0 - smoothstep(5.0, ${(WIDE / 2).toFixed(1)}, far)) * smoothstep(0.3, 1.2, far) * (0.5 + 0.5 * seed.w);
 		if (tpWet[1].w > 0.5 && p.y < topAt(p.xz)) vFade = 0.0;
 		gl_Position = vFade > 0.0 ? projectionMatrix * viewMatrix * vec4(p, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
 	}`;
@@ -56,7 +56,7 @@ const SPLASH = /* glsl */ `
 		float far = length(p - cameraPosition);
 		p.xz += position.xy * (0.03 + 0.1 * age);
 		vAt = position.xy * 2.0;
-		vFade = (1.0 - age) * smoothstep(${(WIDE / 2).toFixed(1)}, 4.0, far) * step(-9e3, y);
+		vFade = (1.0 - age) * (1.0 - smoothstep(4.0, ${(WIDE / 2).toFixed(1)}, far)) * step(-9e3, y);
 		gl_Position = vFade > 0.0 ? projectionMatrix * viewMatrix * vec4(p, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
 	}`;
 
@@ -119,7 +119,7 @@ export function tickRainFall(scene, tier, level, light, now) {
 		const u = { value: 1 };
 		const parts = [
 			layer(drops, STREAK, '(1.0 - abs(vAt.x)) * (1.0 - vAt.y * vAt.y) * 0.34', u),
-			layer(splashes, SPLASH, 'smoothstep(0.35, 0.1, abs(length(vAt) - 0.75)) * 0.4', u)
+			layer(splashes, SPLASH, '(1.0 - smoothstep(0.1, 0.35, abs(length(vAt) - 0.75))) * 0.4', u)
 		];
 		const root = new THREE.Group();
 		root.name = 'rain-fall';

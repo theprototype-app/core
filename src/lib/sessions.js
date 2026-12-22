@@ -25,6 +25,7 @@ export {
 } from './sessionHandshake.js';
 export {
 	applySession,
+	keepLook,
 	BACKUP_NOT_SAVED,
 	requestLoadSession,
 	countPayloadObjects,

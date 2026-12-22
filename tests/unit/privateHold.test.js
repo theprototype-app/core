@@ -128,7 +128,7 @@ describe('a private open in flight', () => {
 		expect(fin.indexOf('endPrivateOpen?.(opened)')).toBeGreaterThan(0);
 		expect(fin.indexOf('endPrivateOpen?.(opened)')).toBeLessThan(260);
 	// half-built content is held: the mark knows its own load, and only a written record ends it outright
-	expect(body).toContain('item.name, () => isLive(job))');
+	expect(body).toContain('item.name, () => isLive(job), keepLook())');
 	expect(body.indexOf('opened = true;')).toBeGreaterThan(body.indexOf('currentLevel.set({'));
 	});
 	test('the content gates ask the mark too', () => {

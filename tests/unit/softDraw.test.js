@@ -132,3 +132,30 @@ describe('the drawn sheet is smoother than its grid', () => {
 		expect(pinned(s.positions, 'corners', [])).toEqual([0, 8, 36, 44]);
 	});
 });
+
+describe('the hem', () => {
+	it('runs once round a sheet, outside it, facing out; a closed mesh has none', async () => {
+		const { hemLoops, hemIndex, writeHem, normalsOf, HEM_SIDES } = await import('../../src/lib/softbody/softDraw.js');
+		const { sheet } = await import('../../src/lib/softbody/clothCore.js');
+		const s = sheet(2, 1, 5, 4);
+		const loops = hemLoops(s.index);
+		expect(loops.map((l) => l.length)).toEqual([14]);
+		const normals = normalsOf(s.positions, s.index, new Float32Array(s.positions.length));
+		const pos = new Float32Array(14 * HEM_SIDES * 3);
+		const nrm = new Float32Array(pos.length);
+		writeHem(loops, s.positions, normals, 0.01, pos, nrm, 0);
+		let wide = 0;
+		for (let i = 0; i < pos.length; i += 3) wide = Math.max(wide, Math.abs(pos[i]));
+		expect(wide).toBeGreaterThan(1.006);
+		expect(wide).toBeLessThan(1.011);
+		const idx = hemIndex(loops, 0);
+		const at = (/** @type {Float32Array} */ a, /** @type {number} */ i) => [...a.slice(i * 3, i * 3 + 3)];
+		for (let t = 0; t < idx.length; t += 3) {
+			const [a, b, c] = [at(pos, idx[t]), at(pos, idx[t + 1]), at(pos, idx[t + 2])];
+			const [u, v] = [b.map((x, q) => x - a[q]), c.map((x, q) => x - a[q])];
+			const f = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+			expect(at(nrm, idx[t]).reduce((sum, x, q) => sum + x * f[q], 0)).toBeGreaterThan(0);
+		}
+		expect(hemLoops([0, 1, 2, 0, 3, 1, 1, 3, 2, 2, 3, 0])).toEqual([]);
+	});
+});

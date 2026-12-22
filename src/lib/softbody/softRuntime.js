@@ -23,7 +23,7 @@ import { clothOf, gridFor, MAX_SHEET, sheet, weld, pinned, gatherPins } from './
 import { driven, clock as flowClock } from './softLoad.js';
 import { ropeOf, hang, ropePoints, frames } from './ropeCore.js';
 import { addCloth, addRope, pushSoft, sane } from './softWorld.js';
-import { refineSheet, softenSheet, softenMesh, normalsOf, quarter, ropeCurve, tubePlan, tubeIndex, writeTube, chainPlan, linkMatrix, linkShape } from './softDraw.js';
+import { refineSheet, softenSheet, softenMesh, normalsOf, quarter, ropeCurve, tubePlan, tubeIndex, writeTube, chainPlan, linkMatrix, linkShape, hemLoops, hemIndex, writeHem, HEM_SIDES } from './softDraw.js';
 
 /** particles: the most one cloth may have, and the most that move at once; steps a second
  * @type {Record<string, {one: number, all: number, rope: number, hz: number, low: boolean}>} */
@@ -291,10 +291,21 @@ function buildCloth(it, b) {
 	const mats = Array.isArray(object.material) ? object.material : [object.material];
 	const back = mats.some((/** @type {any} */ x) => x?.side !== THREE.DoubleSide);
 	const geo = new THREE.BufferGeometry();
-	const verts = back ? count * 2 : count;
+	const sheets = back ? count * 2 : count;
+	const hem = b.low ? [] : hemLoops(it.fine ? index : shape.triangles);
+	const verts = sheets + hem.reduce((all, l) => all + l.length, 0) * HEM_SIDES;
 	const uv = new Float32Array(verts * 2);
 	uv.set(uvs);
-	const idx = new Uint32Array(back ? index.length * 2 : index.length);
+	const rolled = hemIndex(hem, sheets);
+	const flat = back ? index.length * 2 : index.length;
+	const idx = new Uint32Array(flat + rolled.length);
+	idx.set(rolled, flat);
+	// the hem wears the colour of the cloth beside it
+	const seen = new Map();
+	if (of && !it.fine) for (let v = count - 1; v >= 0; v--) seen.set(of[v], v);
+	let at = sheets;
+	for (const loop of hem)
+		for (const i of loop) for (let s = 0; s < HEM_SIDES; s++, at++) uv.set(uvs.subarray((seen.get(i) ?? i) * 2, (seen.get(i) ?? i) * 2 + 2), at * 2);
 	idx.set(index);
 	if (back) {
 		uv.set(uvs, count * 2);
@@ -308,8 +319,9 @@ function buildCloth(it, b) {
 		geo.addGroup(g.start, g.count, g.materialIndex);
 		if (back) geo.addGroup(g.start + index.length, g.count, g.materialIndex);
 	}
+	if (rolled.length && shape.groups?.length) geo.addGroup(flat, rolled.length, shape.groups[0].materialIndex);
 	if (Array.isArray(object.material) && !shape.groups) geo.addGroup(0, idx.length, 0);
-	it.draw = { grid, of, index, count, back, triangles: shape.triangles, normals: it.fine ? new Float32Array(it.fine.length) : new Float32Array(n * 3) };
+	it.draw = { grid, of, index, count, back, hem, sheets, thick: Math.min(0.008, Math.max(0.003, it.reach * 0.0012)), triangles: shape.triangles, normals: it.fine ? new Float32Array(it.fine.length) : new Float32Array(n * 3) };
 	surfaceFor(it, geo);
 	note(object.uuid, null);
 }
@@ -720,6 +732,7 @@ function write(it) {
 			pos.array.copyWithin(n, 0, n);
 			for (let i = 0; i < n; i++) nrm.array[n + i] = -nrm.array[i];
 		}
+		if (d.hem.length) writeHem(d.hem, it.fine ?? p, d.normals, d.thick, pos.array, nrm.array, d.sheets);
 		pos.needsUpdate = nrm.needsUpdate = true;
 		return;
 	}

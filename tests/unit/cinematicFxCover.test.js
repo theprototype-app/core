@@ -139,6 +139,17 @@ describe('fxCoverKind', () => {
 	});
 });
 
+describe('scattered plants', () => {
+	it.each([40, 3000])('a set of %i copies gets its Cinematic twin material', (n) => {
+		const mesh = new THREE.InstancedMesh(new THREE.ConeGeometry(), new THREE.MeshStandardMaterial(), n);
+		addDeformer(mesh, 'scatterwind', { kind: 'scatterwind', prefix: 'sw', key: 'k', decl: '', vertex: '#include <begin_vertex>', uniforms: { swDir: { value: new THREE.Vector4() }, swGust: { value: new THREE.Vector4() }, swLeaf: { value: new THREE.Vector4() }, swCopies: { matrix: mesh.instanceMatrix } } });
+		const { fx } = coverOf(mesh);
+		fx.scan();
+		expect(fx.stats().errors).toEqual([]);
+		expect(fx.stats().deform).toBe(1);
+	});
+});
+
 describe('createFxCover', () => {
 	it('gives every point effect a twin, hides the source material, and takes it all back', () => {
 		const p = particleObject(true);

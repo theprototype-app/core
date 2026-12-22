@@ -74,7 +74,7 @@ const SWAY_VERTEX = /* glsl */ `
 		wsOff = wsDrive.x * wsU * sin(6.2831853 * (wsU * wsRange.y * wsDrive.y - wsDrive.z))
 			+ wsDrive.x * wsDrive.w * 0.2 * wsU * sin(6.2831853 * wsDrive.z * 2.3 + wsP * 5.0);
 	}
-	transformed += wsFromRoot * (wsBend * wsOff + wsBlow.xyz * pow(wsU, 1.5));
+	transformed += wsFromRoot * (wsBend * wsOff + wsCross * (wsBlow.w > 0.5 ? 0.35 * wsOff : 0.0) + wsBlow.xyz * pow(wsU, 1.5)); // the edges ripple too
 }
 `;
 // the light follows the folds of a cloth in the scene wind (everything else keeps its own normal, as it always did)

@@ -81,6 +81,14 @@ export function createFxCover(o) {
 		return bufferAttribute(a);
 	}
 
+	/**
+	 * One column of an InstancedMesh's matrix for the copy being drawn, bound the way three's own instancing binds it
+	 * (a small set as a uniform buffer, a large one as an instanced attribute). @param {any} matrix @param {number} at 0, 4, 8 or 12 */
+	const instanceColumn = (matrix, at) =>
+		matrix.count <= 1024
+			? T.buffer(matrix.array, 'mat4', Math.max(matrix.count, 1)).element(T.instanceIndex).element(at / 4)
+			: T.instancedBufferAttribute(new W.InterleavedBufferAttribute(matrix, 4, at));
+
 	/** a uniform that follows a GLSL uniform holder (same object, same value, every render) @param {{ value: any }} holder */
 	const bridge = (holder) => uniform(holder.value).onRenderUpdate(() => holder.value);
 	/** bridges for every uniform in a holder map @param {Record<string, { value: any }>} holders */
@@ -486,16 +494,24 @@ export function createFxCover(o) {
 			const size = sin(C.mul(4.3).sub(L.mul(1.9)).add(S.mul(2)).add(D.z.mul(TAU * 0.3))).mul(0.4).add(0.75);
 			const fold = D.x.mul(U).mul(size.mul(sin(L.add(C.mul(0.35)).sub(D.z).mul(TAU).add(warp))).add(sin(L.mul(2.1).add(C.mul(0.9)).sub(D.z.mul(1.7)).mul(TAU).add(S)).mul(0.2)));
 			const off = select(u.wsMode.lessThan(0.5), plant, select(u.wsBlow.w.greaterThan(0.5), fold, flag));
-			return p.add(u.wsFromRoot.mul(u.wsBend.mul(off).add(u.wsBlow.xyz.mul(pow(U, 1.5)))));
+			return p.add(u.wsFromRoot.mul(u.wsBend.mul(off).add(u.wsCross.mul(select(u.wsBlow.w.greaterThan(0.5), off.mul(0.35), float(0)))).add(u.wsBlow.xyz.mul(pow(U, 1.5)))));
 		},
 		// wind/scatterWind.js: p is already in the host's frame here (three applies the instance matrix first)
-		scatterwind(u, p) {
+		scatterwind(u, p, raw) {
 			const G = u.swGust;
 			const U = clamp(positionGeometry.y.sub(u.swLeaf.x).mul(u.swLeaf.y), 0, 1);
-			const lag = dot(p, u.swDir.xyz).mul(G.w);
+			// where the copy stands and which way it is up: its instance matrix, read as the vertex half does
+			const m = raw.swCopies.matrix;
+			const upright = instanceColumn(m, 4).xyz;
+			const tall = max(length(upright), 1e-6);
+			const at = { origin: instanceColumn(m, 12).xyz, up: upright.div(tall), tall };
+			const lag = dot(at.origin, u.swDir.xyz).mul(G.w);
 			const g = sin(G.x.sub(lag.mul(GUST_RATES[0]))).mul(0.6).add(sin(G.y.sub(lag.mul(GUST_RATES[1]))).mul(0.4)).mul(G.z).mul(0.6).add(1);
-			const shiver = sin(u.swLeaf.z.add(dot(p, vec3(2.1, 1.7, 2.6)))).mul(0.2);
-			return p.add(u.swDir.xyz.mul(u.swDir.w.mul(U).mul(U).mul(g.add(shiver))));
+			const S = u.swDir.w.mul(g.add(sin(u.swLeaf.z.add(dot(at.origin, vec3(2.1, 1.7, 2.6)))).mul(0.2)));
+			const tilt = min(S.mul(U).mul(2).mul(u.swLeaf.y).div(at.tall), 1.2);
+			const off = S.mul(U).mul(U);
+			const flutter = u.swDir.w.mul(U).mul(0.04).mul(sin(u.swLeaf.z.mul(3).add(dot(p, vec3(9, 7, 8)))));
+			return p.add(u.swDir.xyz.mul(off.add(flutter))).sub(at.up.mul(tilt).mul(dot(p.sub(at.origin), u.swDir.xyz).add(off.mul(0.4))));
 		},
 		waterflow(u, p) {
 			const R = u.wfToRoot.mul(vec4(p, 1)).xyz;

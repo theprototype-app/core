@@ -252,21 +252,7 @@ export function sdkAudio(ctx) {
 			 * Rejects on no bytes, a name that is not audio, or a file over the limit.
 			 * @param {ArrayBuffer | ArrayBufferView | Blob} bytes @param {string} name
 			 */
-			importSample: async (bytes, name) => {
-				const clean = String(name ?? '').trim();
-				const [{ addItemFromBytes, kindOf }, { sendAsset, MAX_SHARED_BYTES }] = await Promise.all([import('../explorer'), import('../assetShare')]);
-				if (kindOf(clean) !== 'audio') throw new Error('importSample: "' + clean + '" is not an audio file name');
-				/** @type {ArrayBuffer | null} */
-				let buffer = null;
-				if (typeof Blob !== 'undefined' && bytes instanceof Blob) buffer = await bytes.arrayBuffer();
-				else if (bytes instanceof ArrayBuffer) buffer = bytes;
-				else if (ArrayBuffer.isView(bytes)) buffer = /** @type {ArrayBuffer} */ (bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
-				if (!buffer || !buffer.byteLength) throw new Error('importSample: no bytes');
-				if (buffer.byteLength > MAX_SHARED_BYTES) throw new Error('importSample: over the ' + Math.round(MAX_SHARED_BYTES / 1048576) + ' MB sharing limit');
-				const item = await addItemFromBytes(buffer, clean, null, { imported: true });
-				sendAsset(item.hash);
-				return { hash: item.hash, name: item.name };
-			},
+			importSample: async (bytes, name) => (await import('../micCapture')).importSample(bytes, name),
 			/** 75 MU1: the MIDI connection now `{status, inputs: [{id, name, manufacturer}]}` —
 			 * status 'off' | 'asking' | 'on' | 'denied' | 'unsupported' | 'error' */
 			midi: () => import('../midiInput').then((m) => {

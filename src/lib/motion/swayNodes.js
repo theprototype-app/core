@@ -243,17 +243,23 @@ export function applyWindSway(object, data, time, ctx) {
 	object.getWorldQuaternion(qA).invert();
 	vA.set(Math.cos(dir), 0, -Math.sin(dir));
 	let drive = data;
+	let beat = 0;
 	if (data?.source === 'scene' && hasWind()) {
 		// the scene wind (with its gust, and any fan) where the object stands takes over heading and strength
 		const e = object.matrixWorld.elements;
 		windAt(e[12], e[13], e[14], time, air);
 		drive = blownSway(data, air);
 		if (drive.strength > 0) vA.fromArray(air);
+		// where it stands sets its beat, so a row of flags does not wave as one (the same for everyone)
+		beat = (((e[12] * 0.19 + e[14] * 0.27) % 1) + 1) % 1;
 	}
 	const p = swayParams(drive, box, vA.applyQuaternion(qA).normalize().toArray(), time);
+	p.phase += beat;
 	for (const m of d.meshes) {
 		const u = m.uniforms;
-		relTo(m.mesh, object, u.wsToRoot.value);
+		// the object IS the mesh: its own frame, not where it stands (relTo would give its place in its parent)
+		if (m.mesh === object) u.wsToRoot.value.identity();
+		else relTo(m.mesh, object, u.wsToRoot.value);
 		u.wsFromRoot.value.setFromMatrix4(u.wsToRoot.value).invert();
 		u.wsAxis.value.fromArray(p.axis);
 		u.wsRange.value.set(p.base, p.len);

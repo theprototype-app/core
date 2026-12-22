@@ -15,6 +15,8 @@ AI tools that edit the node editors (flow graph, shader graph), drive the flow d
 - **Name a wire in the graph text's own words.** `disconnect` takes `"a.out -> b.in"` or an edge id; no handle means every wire from a to b, and `out` / `in` must also match an edge that stores no handle (the default socket). (`flowEditCore.js`)
 - **Accept data `muted` / `collapsed` on any node.** They are editor flags, valid even when the node does not carry them yet; a filter that keeps only already-set keys drops them. (`flowEditCore.js`: `EDITOR_FLAGS`)
 - **Do not promise a pixel-equal tidy.** `tidy` runs `layeredLayout` headless with the sizes xyflow measured into the graph, else the `cardSize` estimate, so with the editor closed the result is close to the editor's, never identical. A wire into a group member counts as a wire into the group's card. (`flowEditCore.js`: `cardSize`)
+- **A wrong value refuses the whole node; an unknown key is only named.** `bad` keeps a node from being made or changed at all; `ignored` lists keys the type lacks, because older agents send extras. A slider's `min` / `max` never refuse: only `hardMin` / `hardMax` do. (`flowTools.js`: `buildNodeData`, `updateFlowNodes`; `nodeTypesCore.js`: `paramValue`; vitest `nodeValueChecks`)
+- **A module's `validate` reasons are the author's text.** They go under `moduleReasons` with the note, never into `errors[]`. (`flowTools.js`: `askModule`)
 - **Group members of one level only.** `group` is `makeGroup` plus the parent's `children` rewrite; mixing levels breaks the parent lists. `ungroup` leaves the members where they are.
 - **Keep the pure half pure.** Graph maths lives in `flowEditCore.js` with no stores or DOM, so vitest `flowEditCore` can run it.
 

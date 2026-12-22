@@ -6,10 +6,15 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
-## 2.5.3: Private scenes and scene code
+## 2.5.3: Private scenes, scene code and cleaner exports
 
 - **A scene you edit privately** is handled more reliably by Restore previous session, saved sessions and checkpoints.
 - **Scene code that uses too much memory is stopped**, with a notice that says so. The memory it took is given back, and the other scripts, HUD elements and behaviours go on.
+- **Solid 3D text in exported files**: a .glb or .gltf export now carries the letters of solid 3D text; it carried only an empty stand-in. Text the AI names now keeps that name on every device (it read "Text" there).
+- **A texture used on many objects is stored once in an exported file**: a picture or pattern on several objects was written into the .glb once per object, so a scene with one pattern on every plank could come out hundreds of MB.
+- **Smaller GLB files**: meshes built or edited in the app are written with shared corners when you export a .glb or .gltf, about a third fewer vertices for a typical shape. The scene looks the same.
+- **Copies keep a texture set a moment before**: a copy made right after a picture or pattern was put on an object (often by the AI) could stay white on other devices and in their exports.
+- **Convert to mesh keeps vertex colours**: shapes coloured per corner (as the AI often colours them) no longer turn black when merged into one mesh.
 
 ## 2.5.2: Steadier saves and scene changes
 

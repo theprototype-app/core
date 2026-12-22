@@ -184,7 +184,7 @@ h.run(async () => {
 		}
 		const bad = json(await call(B.client, 'set_sky', { storm: 'tornado' }));
 		h.check(/violent/.test(bad.error ?? ''), '5. a name it does not know: ' + short(bad.error));
-		const asked = json(await call(B.client, 'set_sky', { storm: { preset: 'rolling', rate: 9 } }));
+		const asked = json(await call(B.client, 'set_sky', { storm: { style: 'rolling', rate: 9 } }));
 		h.check(!!asked.needsConfirm && !(await env(A)).storm, '5. nothing changes before the host answers: ' + short(asked));
 		await answer(A.page, /storm with lightning/, 'Allow');
 		const done = json(await call(B.client, 'set_sky', { confirmId: asked.confirmId, wait: 30 }));

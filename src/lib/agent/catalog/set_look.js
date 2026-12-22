@@ -406,7 +406,7 @@ export default {
 			full: 'set_sky',
 			title: 'Change the sky and fog',
 			marks: { destructive: true },
-			actionBrief: 'The sky and the air: preset (daylight, sunset, night, clearsky, starlight …), hdri = a sky image by name (never a URL), background, fog, exposure, storm (lightning and thunder). "Make it night": preset night.',
+			actionBrief: 'The sky and air: preset (daylight, sunset, night, clearsky, starlight …), hdri = a sky image by name (never a URL), background, fog, exposure, storm. "Make it night": preset night.',
 			description: 'The sky and the air: a look preset (studio, daylight, sunset, night, classic, clearsky, meadow, sunrise, starlight, space, photostudio, product, cinematic, stylised), a sky image by name (clearsky, meadow, sunrise, starlight, photostudio; a search_assets HDRI id "cc0:polyhaven/<id>" (fetched into the library once) or "lib:<hash>"; or {hash} of an HDR in the library: upload your own .hdr / .exr with assets upload; never a URL) with rotation, intensity, blur and Sky quality (auto / standard / high / max, plus a minimum), a background colour or {top, bottom} gradient, fog ({color, near, far} in metres; {color, density} for distance fog; {color, density, base, thickness} for ground fog lying from base up over thickness metres; null = none) and exposure. "Make it night": preset night or hdri starlight + a dark fog. Changes the whole scene\'s look, so the host is asked first: it answers needsConfirm, then repeat with confirmId. One undo step.',
 			permission: 'prepare only',
 			everyday: true,
@@ -453,9 +453,9 @@ export default {
 					exposure: { type: 'number', minimum: 0.1, maximum: 4 },
 					storm: {
 						type: ['string', 'object', 'null'],
-						description: 'lightning, thunder and storm clouds for everyone: distant, rolling, violent, off (or null), or {preset, and any of the fields}. Looks best on a dark sky (preset night). One bolt on a trigger = a Lightning node; react to strikes = On Lightning',
+						description: 'lightning and thunder for everyone: distant, rolling, violent, off, or {style, fields}. Best on a dark sky. One bolt on a trigger = a Lightning node',
 						properties: {
-							preset: { type: 'string', enum: ['distant', 'rolling', 'violent'] },
+							style: { type: 'string', enum: ['distant', 'rolling', 'violent'] },
 							intensity: { type: 'number', minimum: 0, maximum: 1 },
 							rate: { type: 'number', minimum: 0.5, maximum: 20, description: 'strikes a minute' },
 							near: { type: 'number', minimum: 20, maximum: 5000 },
@@ -463,8 +463,7 @@ export default {
 							bolts: { type: 'number', minimum: 0, maximum: 1, description: 'share seen as a bolt; the rest light the clouds' },
 							thunder: { type: 'number', minimum: 0, maximum: 1 },
 							clouds: { type: 'number', minimum: 0, maximum: 1 },
-							color: { type: 'string', description: '#rrggbb' },
-							seed: { type: 'integer' }
+							color: { type: 'string', description: '#rrggbb' }
 						}
 					},
 					confirmId: {

@@ -53,12 +53,12 @@ export const DENSITY_FAR = 2;
 /** set_sky {storm}: a preset name, fields over a preset, or null = none
  * @param {any} ask @returns {{storm: any, words: string[]} | {error: string}} */
 export function planStorm(ask) {
-	const keys = ['preset', 'intensity', 'rate', 'near', 'far', 'bolts', 'thunder', 'clouds', 'color', 'seed'];
+	const keys = ['style', 'intensity', 'rate', 'near', 'far', 'bolts', 'thunder', 'clouds', 'color'];
 	const odd = ask && typeof ask === 'object' && !Array.isArray(ask) ? Object.keys(ask).find((k) => !keys.includes(k)) : undefined;
 	if (odd !== undefined) return { error: 'storm.' + odd.slice(0, 40) + ': one of ' + keys.join(', ') };
-	const storm = stormFrom(ask);
-	if (storm === undefined) return { error: 'storm: off, ' + Object.keys(STORM_PRESETS).join(', ') + ', or {preset, intensity 0-1, rate (strikes a minute), near, far (m), bolts, thunder, clouds 0-1, color}' };
-	return { storm, words: [storm ? 'a ' + (typeof ask === 'string' ? ask : (ask.preset ?? 'rolling')) + ' storm with lightning, ' + storm.rate + ' strikes a minute' + (storm.thunder ? ', thunder' : '') : 'no storm'] };
+	const storm = stormFrom(ask && typeof ask === 'object' && 'style' in ask ? { ...ask, style: undefined, preset: ask.style } : ask);
+	if (storm === undefined) return { error: 'storm: off, ' + Object.keys(STORM_PRESETS).join(', ') + ', or {style, intensity 0-1, rate (strikes a minute), near, far (m), bolts, thunder, clouds 0-1, color}' };
+	return { storm, words: [storm ? 'a ' + (typeof ask === 'string' ? ask : (ask.style ?? 'rolling')) + ' storm with lightning, ' + storm.rate + ' strikes a minute' + (storm.thunder ? ', thunder' : '') : 'no storm'] };
 }
 
 /**

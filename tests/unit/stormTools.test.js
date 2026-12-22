@@ -10,18 +10,18 @@ import { setStormHandler, runStorm, stormMoment } from '../../src/lib/playLookHo
 describe('set_look sky {storm}', () => {
 	it('takes a preset, fields, null and off', () => {
 		expect(planStorm('violent').storm).toEqual(STORM_PRESETS.violent);
-		expect(planStorm({ preset: 'distant', rate: 2 }).storm).toEqual({ ...STORM_PRESETS.distant, rate: 2 });
+		expect(planStorm({ style: 'distant', rate: 2 }).storm).toEqual({ ...STORM_PRESETS.distant, rate: 2 });
 		expect(planStorm(null).storm).toBe(null);
 		expect(planStorm('off').storm).toBe(null);
 	});
 	it('the question names what is asked for', () => {
-		const w = planStorm({ preset: 'violent', rate: 20 }).words.join();
+		const w = planStorm({ style: 'violent', rate: 20 }).words.join();
 		for (const part of ['violent', '20 strikes a minute', 'thunder']) expect(w).toContain(part);
 	});
 	it('says what it does not know instead of guessing', () => {
 		expect(planStorm('tornado').error).toContain('violent');
 		expect(planStorm({ speed: 3 }).error).toContain('storm.speed');
-		expect(planStorm({ preset: '__proto__' }).error).toBeTruthy();
+		expect(planStorm({ style: '__proto__' }).error).toBeTruthy();
 		expect(planStorm(7).error).toBeTruthy();
 	});
 });

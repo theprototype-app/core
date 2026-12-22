@@ -5918,9 +5918,9 @@
 							"object",
 							"null"
 						],
-						"description": "lightning, thunder and storm clouds for everyone: distant, rolling, violent, off (or null), or {preset, and any of the fields}. Looks best on a dark sky (preset night). One bolt on a trigger = a Lightning node; react to strikes = On Lightning",
+						"description": "lightning and thunder for everyone: distant, rolling, violent, off, or {style, fields}. Best on a dark sky. One bolt on a trigger = a Lightning node",
 						"properties": {
-							"preset": {
+							"style": {
 								"type": "string",
 								"enum": [
 									"distant",
@@ -5968,9 +5968,6 @@
 							"color": {
 								"type": "string",
 								"description": "#rrggbb"
-							},
-							"seed": {
-								"type": "integer"
 							}
 						}
 					},
@@ -16549,7 +16546,7 @@
 								"confirmId": {},
 								"wait": {}
 							},
-							"description": "The sky and the air: preset (daylight, sunset, night, clearsky, starlight …), hdri = a sky image by name (never a URL), background, fog, exposure, storm (lightning and thunder). \"Make it night\": preset night. Changes the whole scene's look, so the host is asked first: it answers needsConfirm, then repeat with confirmId."
+							"description": "The sky and air: preset (daylight, sunset, night, clearsky, starlight …), hdri = a sky image by name (never a URL), background, fog, exposure, storm. \"Make it night\": preset night. Changes the whole scene's look, so the host is asked first: it answers needsConfirm, then repeat with confirmId."
 						},
 						"light": {
 							"properties": {

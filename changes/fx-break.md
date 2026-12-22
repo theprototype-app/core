@@ -3,3 +3,4 @@
 - **Strength**, **Pieces**, **Held by**, the look of the inside, dust, sound and how long the pieces stay are yours to set.
 - **Nodes**: **On Break** (at the first hit, at every hit, or when nothing stands any more) and **Break** (all of it, only a place, or whole again).
 - The connected AI can set all of it: `breakable.on`, `breakable.like`, `breakable.strength` and the rest.
+- The ready-made crate and gate are made of boards, and every board splits along its own length. Rubble that has come to rest stays until its time is over, also when more comes down.

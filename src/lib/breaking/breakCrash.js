@@ -84,7 +84,7 @@ function sound(pattern, at, hard, volume, first) {
 // ---- dust and crumbs ----------------------------------------------------------------------------------------------
 
 const PUFFS = 160;
-const CRUMBS = 1400;
+const CRUMBS = 2600;
 /** the least time a crumb lies there, seconds */
 const LIES = 6;
 /** how a crumb is shaped: thick, tall, long */
@@ -204,7 +204,7 @@ export function crashAt(it, at, w, pieces, dv = 0) {
 		puffs.push({ p: at.clone().addScaledVector(v, spread * 0.4), v, age: -rnd() * 0.08, life: 1.6 + rnd() * 3 + hard * 1.5, size: (0.5 + rnd() * 0.9) * (0.35 + spread * 0.8), thick: 0.17 + 0.26 * cfg.dust, ...{ color: pale, seed: rnd(), ground } });
 	}
 	const few = get(isVRMode) || get(deviceClass) !== 'desktop' ? 0.25 : 1;
-	const chips = Math.round((cfg.pattern === 'glass' ? 1.7 : 1) * (first ? 60 + hard * 200 : 4 + hard * 34) * few);
+	const chips = Math.round((cfg.pattern === 'glass' ? 1.7 : 1) * (first ? 110 + hard * 300 : 10 + hard * 70) * few);
 	// a wall as thin as a pot's breaks into flakes
 	const thin = it.web && it.cut && [...it.cut.values()].reduce((n, p) => n + p.volume, 0) < it.cut.size * size ** 3 * 0.25;
 	const shape = thin && cfg.pattern === 'stone' ? SHAPE.flake : (SHAPE[cfg.pattern] ?? SHAPE.stone);

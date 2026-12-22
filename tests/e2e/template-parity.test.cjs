@@ -6,7 +6,8 @@
 //   TEMPLATE_PARITY_BASELINE=<dir>   the baseline (made by `tools/template-parity.cjs baseline <base-url> <dir>` on
 //                                    the SAME GPU host); without it: FIXTURE MISSING, rc 2
 //   TEMPLATE_PARITY_OUT=<dir>        where the head shots, report.md and index.html go (default: a temp folder)
-//   TEMPLATE_PARITY_ONLY=a,b         some scenes only; TEMPLATE_PARITY_PART=k/n one part of n (parallel slots)
+// THREE PARTS, so three slots share it: this file shoots part 1/3, template-parity-b and -c the other two.
+//   TEMPLATE_PARITY_PART=k/n | all   another part, or every scene in one run; TEMPLATE_PARITY_ONLY=a,b some scenes only
 //   SCENES_DIR / PARITY_SCENES_DIR   the scenes repo tree (else a sibling checkout at origin/main)
 //   MODULES_REPO / PARITY_MODULES_DIR  the packed module zips the games need
 //   PARITY_SHOT_TIMEOUT / PARITY_RUN_TIMEOUT  seconds one scene / the whole row may take (180 / 5400): a scene past
@@ -29,9 +30,16 @@ h.run(async () => {
 		h.fixtureMissing(
 			'TEMPLATE_PARITY_BASELINE: a baseline folder (run1/, run2/, floor.json) made by tests/e2e/tools/template-parity.cjs baseline on this GPU host'
 		);
-	const out =
-		process.env.TEMPLATE_PARITY_OUT || fs.mkdtempSync(path.join(os.tmpdir(), 'template-parity-'));
-	const o = { only: process.env.TEMPLATE_PARITY_ONLY, part: process.env.TEMPLATE_PARITY_PART };
+	const only = process.env.TEMPLATE_PARITY_ONLY;
+	const asked = process.env.TEMPLATE_PARITY_PART || (only ? 'all' : '1/3');
+	const part = asked === 'all' ? undefined : asked;
+	// the parts run side by side: each has a folder of its own under the one the caller named
+	const out = process.env.TEMPLATE_PARITY_OUT
+		? path.join(process.env.TEMPLATE_PARITY_OUT, part ? 'part-' + part.replace('/', 'of') : '')
+		: fs.mkdtempSync(path.join(os.tmpdir(), 'template-parity-'));
+	/** @type {string[]} the whole scene list, whatever this part shoots */
+	const every = [];
+	const o = { only, part, every };
 	const browser = await h.launch({ args: h.GPU_ARGS });
 	/** @type {any[]} */
 	const failures = [];
@@ -49,6 +57,11 @@ h.run(async () => {
 	if (o.only || o.part)
 		process.env.PARITY_ONLY_SHOT =
 			'^(' + shot.map((n) => n.replace(/-(edit|play)\.png$/, '')).join('|') + ')-';
+	// a part compares only what it shot, so a scene that left the app is asked for by name
+	const gone = fs
+		.readdirSync(path.join(base, 'run1'))
+		.filter((n) => /-(edit|play)\.png$/.test(n) && !every.includes(n.replace(/-(edit|play)\.png$/, '')));
+	h.check(gone.length === 0, `every scene of the baseline is still in the app (gone: ${gone.join(', ') || 'none'})`);
 	const r = parity.compare(
 		/** @type {string} */ (base),
 		path.join(out, 'head'),

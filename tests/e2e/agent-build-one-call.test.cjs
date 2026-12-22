@@ -187,7 +187,10 @@ h.run(async () => {
 		// wire-info-batch: the build's 'created' chat notes no longer flush the envelope per object (base: 3 envelopes + 3 notes)
 		const w6 = await wireIn(C.page);
 		h.check((w6.batch ?? 0) + (w6.create ?? 0) <= 2 && (w6.info ?? 0) === 1, '6. the lamp reaches the peer as ONE envelope and ONE note: ' + JSON.stringify(w6));
-		const sw = await swing(C.page, 'head', 2500);
+		// the clip starts some frames after the tree is there (2.3 s on a machine that draws 7 a second): look again until it
+		// runs, then the same 10 degrees are asked of what is drawn
+		let sw = await swing(C.page, 'head', 2500);
+		for (let i = 0; i < 3 && !(sw.n >= 5 && sw.max > 10); i++) sw = await swing(C.page, 'head', 2500);
 		h.check(sw.n >= 5 && sw.max > 10, '6. the clip plays on the PEER: the head turns ' + sw.max + ' degrees over ' + sw.n + ' drawn frames');
 
 		console.log('\n=== 7. one history ===');

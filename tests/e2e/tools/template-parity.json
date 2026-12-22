@@ -21,6 +21,10 @@
 			"editMax": 0.03,
 			"why": "a band at the horizon (far floor against the sky) flips between two runs of one build: 1.338 % on v1.95.0 and on 196-int"
 		},
+		"templates-tavern-interior": {
+			"playFrames": 480,
+			"why": "the player is still settling on the street at 180 frames, by how much depends on the load: four shots of one build were up to 1.724 % apart, at 480 frames 0.067 %"
+		},
 		"templates-wizards-tower": {
 			"playMax": 0.004,
 			"why": "play frame 0.126 % apart between two runs of v1.95.0"

@@ -820,7 +820,10 @@ async function shoot(url, out, o = {}) {
 			}));
 		await ctx.close();
 	}
-	const scenes = pick([...repoScenes(src), ...inapp], o);
+	const every = [...repoScenes(src), ...inapp];
+	// a run of one part still knows the whole list: its caller can say when the baseline holds a scene that is gone
+	if (Array.isArray(o.every)) o.every.push(...every.map((s) => s.name));
+	const scenes = pick(every, o);
 	const t0 = Date.now();
 	const rows = [];
 	for (const scene of scenes) {

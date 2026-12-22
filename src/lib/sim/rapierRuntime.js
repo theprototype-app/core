@@ -59,3 +59,71 @@ export function sweepStep(controller, capsule, want, flags, groups, solid) {
 	if (Math.hypot(level.moved.x, level.moved.z) > went + 1e-4) return { moved: level.moved, grounded: true };
 	return take(want); // the controller's own answers (collisions, grounded) are the first move's again
 }
+
+/**
+ * fix-batch-1 #14: the world-space normal of a contact that just started (its sign is
+ * irrelevant to the caller), or null when rapier holds no manifold for the pair — the
+ * caller then falls back to the vertical, the old landing assumption.
+ * @param {any} world @param {number} h1 @param {number} h2 @returns {{x: number, y: number, z: number} | null}
+ */
+export function contactNormal(world, h1, h2) {
+	const c1 = world?.getCollider(h1);
+	const c2 = world?.getCollider(h2);
+	if (!c1 || !c2) return null;
+	/** @type {{x: number, y: number, z: number} | null} */
+	let n = null;
+	world.contactPair(c1, c2, (/** @type {any} */ manifold) => {
+		if (n || !manifold.numContacts()) return;
+		const v = manifold.normal();
+		n = { x: v.x, y: v.y, z: v.z };
+	});
+	return n;
+}
+
+/**
+ * 102 M3: where a contact that just started touches, in world space, and the normal of the
+ * OTHER collider's surface there (pointing out of it, toward `mover`). Null when rapier holds
+ * no manifold for the pair. Initiator-local (only the stepping peer has contacts).
+ * @param {any} world @param {number} mover @param {number} other @returns {{point: number[], normal: number[]} | null}
+ */
+export function contactPlace(world, mover, other) {
+	const c1 = world?.getCollider(mover);
+	const c2 = world?.getCollider(other);
+	if (!c1 || !c2) return null;
+	/** @type {{point: number[], normal: number[]} | null} */
+	let out = null;
+	try {
+		world.contactPair(c1, c2, (/** @type {any} */ manifold, /** @type {boolean} */ flipped) => {
+			if (out || !manifold.numContacts()) return;
+			const n = manifold.normal();
+			// the manifold's normal points from its first collider to its second: first = the mover
+			// unless flipped, and the surface we want faces the mover
+			const s = flipped ? 1 : -1;
+			// null when a body of the pair is gone (rapier 0.20+): the geometric contact below still knows
+			const v = manifold.numSolverContacts() > 0 ? manifold.solverContactPoint(0) : null;
+			let p = v ? [v.x, v.y, v.z] : null;
+			if (!p) {
+				const first = flipped ? c2 : c1;
+				const l = manifold.localContactPoint1(0);
+				if (l) {
+					const t = first.translation();
+					const q = first.rotation();
+					// rotate the local point by the collider's quaternion, then translate
+					const ix = q.w * l.x + q.y * l.z - q.z * l.y;
+					const iy = q.w * l.y + q.z * l.x - q.x * l.z;
+					const iz = q.w * l.z + q.x * l.y - q.y * l.x;
+					const iw = -q.x * l.x - q.y * l.y - q.z * l.z;
+					p = [
+						ix * q.w + iw * -q.x + iy * -q.z - iz * -q.y + t.x,
+						iy * q.w + iw * -q.y + iz * -q.x - ix * -q.z + t.y,
+						iz * q.w + iw * -q.z + ix * -q.y - iy * -q.x + t.z
+					];
+				}
+			}
+			if (p && p.every(Number.isFinite)) out = { point: p, normal: [n.x * s, n.y * s, n.z * s] };
+		});
+	} catch {
+		return null;
+	}
+	return out;
+}

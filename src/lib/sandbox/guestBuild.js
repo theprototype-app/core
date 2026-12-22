@@ -73,7 +73,7 @@ export const GUEST_BUILD = String.raw`
 		const lo = a + (b - a) * fx + (c - a + (a - b - c + cellOf[m + 3]) * fx) * fy;
 		if (fz === 0) return lo * 2 - 1;
 		if (cellAt[k + 5] === 0) {
-			cellAt[k + 5] = 1;
+			cellAt[k + 5] = cellAt[k + 2] === zi ? 1 : 0; // a z that is no int32 (NaN) is not kept
 			cellOf[m + 4] = hash(x0, y0, zi + 1); cellOf[m + 5] = hash(x1, y0, zi + 1); cellOf[m + 6] = hash(x0, y1, zi + 1); cellOf[m + 7] = hash(x1, y1, zi + 1);
 		}
 		fz = fz * fz * (3 - 2 * fz);

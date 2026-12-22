@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { runBuildProgram, runBuildCode, setBuildWorkerFactory } from '../../src/lib/sandbox/buildCodeRun.js';
+import { runBuildProgram, runBuildCode, setBuildWorkerFactory, readBuffers } from '../../src/lib/sandbox/buildCodeRun.js';
 import { validateBuild, assembleBuild, normalPixels, codeError, BUILD_LIMITS } from '../../src/lib/sandbox/buildCodeCore.js';
 import { setWorkerDeadline, ENTRY_DEADLINE_MS } from '../../src/lib/sandbox/engine.js';
 
@@ -84,7 +84,7 @@ describe('a program builds an object', () => {
 			const guest = new Guest(await loadSandbox(), {}, ['globalThis.__seed = 1; globalThis.__limits = ' + JSON.stringify(BUILD_LIMITS), GUEST_BUILD]);
 			guest.evalScript('add(' + code + ')', 'code.js');
 			const meta = JSON.parse(guest.callRaw('__finish', []) ?? '');
-			const build = /** @type {any} */ (validateBuild(meta, guest.readBuffers('__buffers', meta.keys, 1e9)));
+			const build = /** @type {any} */ (validateBuild(meta, readBuffers(guest, '__buffers', meta.keys, 1e9)));
 			const made = /** @type {any} */ (assembleBuild(build));
 			expect(volume(made) / want).toBeGreaterThan(0.97);
 			expect(volume(made) / want).toBeLessThan(1.03);
@@ -139,6 +139,12 @@ describe('a program that goes wrong', () => {
 		expect((await run('const a = []; for (;;) a.push({ x: [a.length] });')).error).toMatch(/too much memory/);
 		expect((await run('add(box(1, 1, 1))')).triangles).toBe(12);
 	}, 30000);
+
+	it('the engine full while the result is read: the same words, not broken buffers', async () => {
+		const code = 'globalThis.__finish = () => { globalThis.__buffers = { get b0() { const a = []; for (;;) a.push(new Uint8Array(1e6)); } }; return JSON.stringify({ keys: ["b0"], items: [], materials: [], textures: [] }); };';
+		expect((await run(code)).error).toMatch(/^the program used too much memory/);
+		expect((await run('add(box(1, 1, 1))')).triangles).toBe(12);
+	});
 
 	it('refuses NaN and nothing', async () => {
 		expect((await run('add(box(1, 1, 1).warp(([x, y, z]) => [x / 0, y, z]).name("lid"))')).error).toMatch(/line 1: add "lid": point 0 has a x that is not a number/);
@@ -202,7 +208,7 @@ describe('the small things', () => {
 		expect(ENTRY_DEADLINE_MS).toBe(250);
 		/** @type {any} */ (globalThis).window = {};
 		try {
-			expect(() => setWorkerDeadline(1000)).toThrow(/fixed on a page/);
+			expect(() => setWorkerDeadline(1000)).toThrow(/entry deadline/);
 		} finally {
 			delete (/** @type {any} */ (globalThis).window);
 		}

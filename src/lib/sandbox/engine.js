@@ -85,8 +85,7 @@ let entryMs = ENTRY_DEADLINE_MS;
  * @param {number} ms
  */
 export function setWorkerDeadline(ms) {
-	if (typeof window !== 'undefined' || typeof document !== 'undefined') throw new Error('the entry deadline is fixed on a page');
-	if (!(ms > 0 && ms <= 60_000)) throw new Error('the entry deadline: 1 to 60000 ms');
+	if (typeof window !== 'undefined' || typeof document !== 'undefined' || !(ms > 0 && ms <= 60_000)) throw new Error('entry deadline');
 	entryMs = ms;
 }
 
@@ -644,41 +643,6 @@ export class Guest {
 			} finally {
 				ns.dispose();
 			}
-		});
-	}
-
-	/**
-	 * build_with_code: the bytes of `table[key]` for each key, as COPIES, read off a global the prelude defined.
-	 * Only a real ArrayBuffer counts; the sum is capped, so guest code cannot make the host hold more.
-	 * @param {string} table @param {string[]} keys @param {number} maxBytes @returns {Uint8Array[]}
-	 */
-	readBuffers(table, keys, maxBytes) {
-		const vm = this.vm;
-		return this.run(() => {
-			const from = vm.getProp(vm.global, table);
-			/** @type {Uint8Array[]} */
-			const out = [];
-			let sum = 0;
-			try {
-				for (const key of keys) {
-					const h = vm.getProp(from, key);
-					try {
-						const life = vm.getArrayBuffer(h);
-						try {
-							sum += life.value.byteLength;
-							if (sum > maxBytes) throw new Error('the output is over ' + Math.round(maxBytes / 1048576) + ' MB');
-							out.push(life.value.slice());
-						} finally {
-							life.dispose();
-						}
-					} finally {
-						h.dispose();
-					}
-				}
-			} finally {
-				from.dispose();
-			}
-			return out;
 		});
 	}
 

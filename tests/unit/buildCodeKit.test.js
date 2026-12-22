@@ -97,3 +97,9 @@ it('over the triangle limit: what cost what; out of time: what was running', asy
 	const slow = await run(`texture(64, () => ({height: 0}));\ntexture(1024, (u, v) => { let s = 0; for (let i = 0; i < 1e4; i++) s += i; return {height: s}; });`, { runMs: 400 });
 	expect(slow.error).toMatch(/longer than 0\.4 s and was stopped \(in texture 2 \(1024 px\)/);
 });
+
+it('noise at a place that is no number leaves the next call right', async () => {
+	const after = await run('noise(0.2, 0.3, NaN); log(noise(0.2, 0.3, 0.5)); add(box(1, 1, 1));');
+	const plain = await run('log(noise(0.2, 0.3, 0.5)); add(box(1, 1, 1));');
+	expect(after.log).toEqual(plain.log);
+});

@@ -890,9 +890,8 @@ let _notifId = 0;
  * @param {any[]} list @param {Record<string, any>} open @returns {any[]} */
 export function keepNotices(list, open) {
   let over = list.length - 50;
-  if (over <= 0) return list;
-  const kept = list.filter((n, i) => i === list.length - 1 || open[n.id] || over-- <= 0); // the newest is always kept: its buttons come right after
-  return kept.slice(-100);
+  // the newest is always kept: its buttons come right after
+  return list.filter((n, i) => !list[i + 1] || open[n.id] || over-- <= 0).slice(-100);
 }
 /**
  * Append a notification to the history + bump the unread badge.
@@ -908,8 +907,7 @@ export function pushNotification(text, kind = 'info', source, sub) {
   notifications.update((list) => {
     const kept = keepNotices([...list, entry], open);
     // a question that is gone from the history has no buttons left either: whoever asked sees it as dismissed
-    const lost = list.filter((n) => open[n.id] && !kept.includes(n)).map((n) => n.id);
-    if (lost.length) notificationActions.update((m) => Object.fromEntries(Object.entries(m).filter(([id]) => !lost.includes(id))));
+    for (const n of list) if (open[n.id] && !kept.includes(n)) notificationActions.update(({ [n.id]: _gone, ...rest }) => rest);
     return kept;
   });
   notificationsUnread.update((c) => c + 1);

@@ -24,6 +24,42 @@ function shutWorker() {
 }
 
 /**
+ * The bytes of `table[key]` for each key, as COPIES, read off a global the prelude defined (here, not in engine.js: that
+ * one is in the page's first load). Only a real ArrayBuffer counts; the sum is capped, so guest code cannot make the
+ * host hold more.
+ * @param {import('./engine.js').Guest} guest @param {string} table @param {string[]} keys @param {number} maxBytes @returns {Uint8Array[]}
+ */
+export function readBuffers(guest, table, keys, maxBytes) {
+	const vm = guest.vm;
+	return guest.run(() => {
+		const from = vm.getProp(vm.global, table);
+		/** @type {Uint8Array[]} */
+		const out = [];
+		let sum = 0;
+		try {
+			for (const key of keys) {
+				const h = vm.getProp(from, key);
+				try {
+					const life = vm.getArrayBuffer(h);
+					try {
+						sum += life.value.byteLength;
+						if (sum > maxBytes) throw new Error('the output is over ' + Math.round(maxBytes / 1048576) + ' MB');
+						out.push(life.value.slice());
+					} finally {
+						life.dispose();
+					}
+				} finally {
+					h.dispose();
+				}
+			}
+		} finally {
+			from.dispose();
+		}
+		return out;
+	});
+}
+
+/**
  * @param {{code: string, seed?: number, name?: string}} job @param {{runMs?: number}} [opts]
  * @returns {Promise<any>} `{glb, ...facts}` or `{error, line?, source?, log?}`
  */
@@ -64,9 +100,9 @@ export async function runBuildProgram(job, opts = {}) {
 			const keys = Array.isArray(meta?.keys) ? meta.keys.map((/** @type {any} */ _k, /** @type {number} */ i) => 'b' + i) : [];
 			if (keys.length > BUILD_LIMITS.items * 4 + 64) return { error: 'over ' + BUILD_LIMITS.items + ' pieces', ...log };
 			try {
-				buffers = guest.readBuffers('__buffers', keys, BUILD_LIMITS.bytes);
+				buffers = readBuffers(guest, '__buffers', keys, BUILD_LIMITS.bytes);
 			} catch (e) {
-				if (/** @type {any} */ (e)?.interrupted || /MB$/.test(String(/** @type {any} */ (e)?.message))) throw e;
+				if (/** @type {any} */ (e)?.interrupted || /** @type {any} */ (e)?.name === 'SandboxReset' || /MB$/.test(String(/** @type {any} */ (e)?.message))) throw e;
 				return { error: 'the result\'s buffers are not usable', ...log };
 			}
 		} catch (error) {

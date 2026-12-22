@@ -147,6 +147,8 @@ h.run(async () => {
 	h.check(Math.min(...ys) < 0.8 && Math.min(...ys) > 0, `4. its edge hangs down (${Math.min(...ys).toFixed(2)} m)`);
 	h.check(onTop.length > 50 && onTop.every((y) => y > 0.99 && y < 1.1), `4. its middle lies on the table (${Math.min(...onTop).toFixed(3)} to ${Math.max(...onTop).toFixed(3)} m)`);
 	h.check(!a4.at.some((p) => Math.abs(p[0] - 5) < 0.49 && Math.abs(p[2]) < 0.49 && p[1] < 0.99), '4. no corner is inside the table');
+	const mids = a4.at.map((p, i) => { const q = a4.at[i % 3 === 2 ? i - 2 : i + 1]; return p.map((v, k) => (v + q[k]) / 2); });
+	h.check(!mids.some((p) => Math.abs(p[0] - 5) < 0.498 && Math.abs(p[2]) < 0.498 && p[1] < 0.998), '4. the table does not poke through between the corners');
 	await h.eventually(() => read(B, cloth), (b) => alike(a4, b, 'at'), '4. B has the same folds', 20000);
 	await undo(A);
 	await h.eventually(() => read(A, cloth), (r) => alike(flat, r, 'at'), '4. undo lays it flat again', 10000);

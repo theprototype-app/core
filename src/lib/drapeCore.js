@@ -196,6 +196,56 @@ export function drapeCloth(job) {
 			}
 		}
 	};
+	/** keep a point its thickness away from what is near @param {number} i */
+	const pushOut = (i) => {
+		const o = i * 3;
+		P.set(x[o], x[o + 1], x[o + 2]);
+		if (!bvh?.closestPointToPoint(P, hit, 0, thickness)) return;
+		N.subVectors(P, hit.point);
+		if (N.lengthSq() < 1e-18) normalOf(hit.faceIndex);
+		N.normalize();
+		x[o] = hit.point.x + N.x * thickness, x[o + 1] = hit.point.y + N.y * thickness, x[o + 2] = hit.point.z + N.z * thickness;
+		touch[i] = 1;
+	};
+	const from1 = new Vector3(), dir = new Vector3(), in1 = new Vector3(), n1 = new Vector3(), in2 = new Vector3(), n2 = new Vector3();
+	/** where the stretch from corner a to corner b enters something; its side goes to `n` @param {number} a @param {number} b @param {Vector3} at @param {Vector3} n */
+	const enters = (a, b, at, n) => {
+		from1.fromArray(x, a * 3);
+		dir.fromArray(x, b * 3).sub(from1);
+		const len = dir.length();
+		if (len < 1e-9) return false;
+		ray.origin.copy(from1);
+		ray.direction.copy(dir.divideScalar(len));
+		const h = /** @type {any} */ (bvh).raycastFirst(ray, DoubleSide, 0, len);
+		if (!h) return false;
+		at.copy(h.point);
+		n.copy(normalOf(h.faceIndex));
+		if (n.dot(dir) > 0) n.negate();
+		return true;
+	};
+	/**
+	 * Both ends of an edge can be outside while a table's rim cuts through between them: such an edge moves out as a
+	 * whole, between the two sides it crosses. @returns {number} how many edges did
+	 */
+	const edgesOut = () => {
+		let cut = 0;
+		for (let e = 0; e < edges.length; e += 2) {
+			const a = edges[e], b = edges[e + 1];
+			if (!(free[a] || free[b]) || !(touch[a] || touch[b])) continue;
+			if (!enters(a, b, in1, n1) || !enters(b, a, in2, n2)) continue;
+			cut++;
+			n1.add(n2);
+			if (n1.lengthSq() < 1e-6) continue; // a thin sheet crossed head on: no side to go to
+			n1.normalize();
+			in1.add(in2).multiplyScalar(0.5);
+			ray.origin.copy(in1);
+			ray.direction.copy(n1);
+			const h = /** @type {any} */ (bvh).raycastFirst(ray, DoubleSide, 0, meanEdge * 2);
+			const go = (h ? h.distance : 0) + thickness * 0.5;
+			for (const i of [a, b]) if (free[i]) (x[i * 3] += n1.x * go), (x[i * 3 + 1] += n1.y * go), (x[i * 3 + 2] += n1.z * go), (touch[i] = 1);
+		}
+		return cut;
+	};
 	const steps = Math.round(Math.max(1, Math.min(20, job.seconds ?? 6)) / DT);
 	let step = 0, still = 0;
 	for (; step < steps && still < 20; step++) {
@@ -240,14 +290,7 @@ export function drapeCloth(job) {
 						touch[i] = 1;
 					}
 				}
-				P.set(x[o], x[o + 1], x[o + 2]);
-				if (bvh.closestPointToPoint(P, hit, 0, thickness)) {
-					N.subVectors(P, hit.point);
-					if (N.lengthSq() < 1e-18) normalOf(hit.faceIndex);
-					N.normalize();
-					x[o] = hit.point.x + N.x * thickness, x[o + 1] = hit.point.y + N.y * thickness, x[o + 2] = hit.point.z + N.z * thickness;
-					touch[i] = 1;
-				}
+				pushOut(i);
 			}
 			if (job.ground !== null && job.ground !== undefined && x[o + 1] < job.ground + thickness) {
 				x[o + 1] = job.ground + thickness;
@@ -259,7 +302,14 @@ export function drapeCloth(job) {
 			}
 			most = Math.max(most, Math.hypot(x[o] - from[0], x[o + 1] - from[1], x[o + 2] - from[2]));
 		}
+		if (bvh && step % 3 === 2) edgesOut();
 		still = most < meanEdge * 0.004 ? still + 1 : 0;
+	}
+	// at rest: ease the last edges out of what they cross, the lengths nearly held
+	for (let r = 0; bvh && r < 60; r++) {
+		if (!edgesOut()) break;
+		if (r < 40) relax(edges, edgeRest, 0.3);
+		for (let i = 0; i < n; i++) if (free[i]) pushOut(i);
 	}
 	let moved = 0;
 	for (let i = 0; i < n; i++) moved = Math.max(moved, Math.hypot(x[i * 3] - start[i * 3], x[i * 3 + 1] - start[i * 3 + 1], x[i * 3 + 2] - start[i * 3 + 2]));

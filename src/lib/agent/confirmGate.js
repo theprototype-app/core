@@ -43,7 +43,7 @@ const namedApp = (who) => !/^(an )?ai app$/i.test(String(who).trim());
 
 /**
  * @typedef {{id: string, tool: string, summary: string, status: 'pending'|'allowed'|'denied'|'expired'|'dismissed'|'applied', entry?: string,
- *   reason?: string, targets: Set<string>, apply: () => Promise<any> | any, result?: any, at: number, waiters: (() => void)[],
+ *   reason?: string, targets: Set<string>, apply: (call?: any) => Promise<any> | any, result?: any, at: number, waiters: (() => void)[],
  *   app?: string, key?: string, grant?: string, remote?: boolean, owner: string, about?: string, note?: string}} Ask `about` (110): the one
  *   thing an owner question is about (peer + reference), so its confirmId answers nothing else; `note`: its own pending words. `owner`: the identity of the call that asked (a
  *   connector call's own connection, else this tab's assistant / agent page): only a call of the same owner reads it
@@ -268,7 +268,8 @@ function promptHere(text, answer, no = 'Deny', more = [], sub = '', yes = 'Allow
 /**
  * Run a scene-wide change through the question.
  * @param {string} tool @param {any} args the call's args (`confirmId`, `wait` are read here)
- * @param {{summary: string, apply: () => Promise<any> | any, program?: string, name?: string}} change `apply` runs at most once; `program` + `name`: PROGRAM_TOOL's
+ * @param {{summary: string, apply: (call?: any) => Promise<any> | any, call?: any, program?: string, name?: string}} change `apply` runs at most once,
+ *   given the `call` of the call that runs it (which is not the one that asked); `program` + `name`: PROGRAM_TOOL's
  * @param {Caller} [caller] who asks: the call's OWN identity (its tool options), so a connector call running beside it
  *   never lends its app, grants or questions to it (absent = the running connector call, as before)
  * @param {{hostOnly?: boolean}} [only] `hostOnly` (roadmap 102b) = when the question is relayed, the host alone is asked (not the admins)
@@ -290,7 +291,7 @@ export async function gateScenewide(tool, args, change, caller, only) {
 		if (status === 'dismissed') return { error: 'the person dismissed the question without answering: nothing changed; call again without confirmId to ask again', status: 'dismissed', dismissed: true };
 		if (status === 'applied') return withStatus(ask.result, { alreadyApplied: true });
 		ask.status = 'applied';
-		ask.result = await ask.apply();
+		ask.result = await ask.apply(change.call);
 		return withStatus(ask.result, ask.grant ? { allowedFor: grantNote(ask.grant).allowedFor } : {});
 	}
 	/** @type {any} */

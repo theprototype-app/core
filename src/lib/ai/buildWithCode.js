@@ -9,6 +9,7 @@
 
 import { get } from 'svelte/store';
 import { rolesInfo } from '$lib/cloudHooks';
+import { historyBatchSize, setAsidePersonSteps } from '$lib/history';
 import { callerOf, UNSEEN, PROGRAM_TOOL, programSummary } from '$lib/agent/confirmCore.js';
 import { BUILD_LIMITS } from '$lib/sandbox/buildCodeCore.js';
 import { runBuildCode } from '$lib/sandbox/buildCodeRun.js';
@@ -29,24 +30,25 @@ export function buildArgs(args) {
 
 /** @param {any} args `{code, name?, position?, seed?, confirmId?, wait?}` @param {import('./tools.js').ToolOpts} [opts] */
 export async function buildWithCodeTool(args, opts) {
+	// read as THIS call starts, before it waits for an answer: what lands in its empty batch from here on, while it waits or
+	// while the program runs, is the person's. A hand-over run's batch already holds its own steps: left whole
+	const fresh = historyBatchSize() === 0;
 	if (/** @type {any} */ (get(rolesInfo))?.myRole === 'viewer') return { error: 'view-only: this session made you a viewer, and viewers cannot build', refused: true, role: 'viewer' };
 	// the person's own assistant acts without a question in their own tab (confirmRoute), and this must always be asked
 	if (/** @type {any} */ (opts)?.person === true) return { error: 'only a connected app can run a program: the in-app assistant has no question for it yet', refused: true };
 	const { gateScenewide } = await import('$lib/agent/confirmGate');
-	if (args?.confirmId !== undefined) return gateScenewide(BUILD_TOOL, args, { summary: '', apply: () => ({ error: 'no such question' }) }, callerOf(opts));
+	if (args?.confirmId !== undefined) return gateScenewide(BUILD_TOOL, args, { summary: '', call: fresh, apply: () => ({ error: 'no such question' }) }, callerOf(opts));
 	const ready = buildArgs(args);
 	if ('error' in ready) return ready;
-	return gateScenewide(BUILD_TOOL, { code: ready.code, name: ready.name, seed: ready.seed, position: ready.position }, { summary: programSummary(ready.code, ready.name), program: ready.code, name: ready.name, apply: () => build(ready, String(args.model ?? '')) }, callerOf(opts), { hostOnly: true });
+	return gateScenewide(BUILD_TOOL, { code: ready.code, name: ready.name, seed: ready.seed, position: ready.position }, { summary: programSummary(ready.code, ready.name), program: ready.code, name: ready.name, call: fresh, apply: (own) => build(ready, String(args.model ?? ''), own === true) }, callerOf(opts), { hostOnly: true });
 }
 
-/** @param {{code: string, name: string, seed: number, position?: number[]}} job @param {string} model */
-async function build(job, model) {
-	const { historyBatchSize, setAsidePersonSteps } = await import('$lib/history');
-	const fresh = historyBatchSize() === 0; // a hand-over run's batch already holds its own steps: left whole
+/** @param {{code: string, name: string, seed: number, position?: number[]}} job @param {string} model @param {boolean} fresh the call that runs it began with an empty batch */
+async function build(job, model, fresh) {
 	const made = await runBuildCode(job);
 	if (made?.error || !(made?.glb instanceof Uint8Array)) return { ...(made?.error ? made : { error: 'the program returned nothing' }), built: false };
 	const { importShapeTool } = await import('./importShape.js');
-	// what the person did while the program ran is their own step, not part of this one
+	// what the person did while the call waited and the program ran is their own step, not part of this one
 	if (fresh) setAsidePersonSteps();
 	const placed = /** @type {any} */ (
 		await importShapeTool({ name: job.name, position: job.position, ...(model ? { model } : {}), source: 'program' }, { bytes: made.glb, tool: BUILD_TOOL })

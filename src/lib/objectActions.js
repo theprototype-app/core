@@ -1010,29 +1010,14 @@ registerHistoryKind('props', (entry, state) => {
 		if (peer)
 			peer.send({ type: 'objectparams', parameter: 'particles', uuid: entry.uuid, particles: state.particles });
 	}
-	if ('water' in state) {
-		// 36-water: the water volume blob (W1) and a standalone bubble emitter ride the
-		// same kind; the water renderer re-reads both on the poke below
-		if (state.water) object.userData.water = state.water;
-		else delete object.userData.water;
-		if (peer) peer.send({ type: 'objectparams', parameter: 'water', uuid: entry.uuid, water: state.water ?? null });
-	}
-	if ('bubbles' in state) {
-		if (state.bubbles) object.userData.bubbles = state.bubbles;
-		else delete object.userData.bubbles;
-		if (peer) peer.send({ type: 'objectparams', parameter: 'bubbles', uuid: entry.uuid, bubbles: state.bubbles ?? null });
-	}
-	if ('wet' in state) {
-		if (state.wet) object.userData.wet = state.wet;
-		else delete object.userData.wet;
-		if (peer) peer.send({ type: 'objectparams', parameter: 'wet', uuid: entry.uuid, wet: state.wet ?? null });
-	}
-	if ('pour' in state) {
-		// 36-fb-water F17: a pour emitter (userData.pour) on any object
-		if (state.pour) object.userData.pour = state.pour;
-		else delete object.userData.pour;
-		if (peer) peer.send({ type: 'objectparams', parameter: 'pour', uuid: entry.uuid, pour: state.pour ?? null });
-	}
+	// 36-water: the water volume blob (W1), a standalone bubble emitter and a pour emitter (F17); an object's own wetness and
+	// its hair look. Each rides its own kind; their renderers re-read on the poke below
+	for (const k of ['water', 'bubbles', 'wet', 'pour', 'hair'])
+		if (k in state) {
+			if (state[k]) object.userData[k] = state[k];
+			else delete object.userData[k];
+			if (peer) peer.send({ type: 'objectparams', parameter: k, uuid: entry.uuid, [k]: state[k] ?? null });
+		}
 	if ('camera' in state) {
 		// 16-P5: camera-object settings ride the same kind (viz + any live preview
 		// rebuild from the poke below)

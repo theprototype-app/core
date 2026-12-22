@@ -12,5 +12,7 @@ export function wet(name, ...args) {
 }
 /** every frame, after everything that poses a roof @param {any} root */
 export const tickWetLazy = (root) => m?.tick(root);
+/** a bone chain's spring as wet as its object is: heavier, slower, less wind @template T @param {any} o @param {T} p @returns {T} */
+export const soaked = (o, p) => m?.soaked(o, p) ?? p;
 /** the rain has stopped and everything is dry again */
 export const driedOut = () => m?.driedOut();

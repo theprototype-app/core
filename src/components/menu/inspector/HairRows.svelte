@@ -1,0 +1,50 @@
+<script>
+	// Inspector, an object's hair look (userData.hair: saved, sent, undone). Rides ObjectWetRows' lazy file.
+	import Chips from '../../ui/Chips.svelte';
+	import Segmented from '../../ui/Segmented.svelte';
+	import SliderRow from '../../ui/SliderRow.svelte';
+	import PropRow from '../../ui/PropRow.svelte';
+	import { objectsGroup } from '../../../stores/sceneStore';
+	import { setObjectHair } from '$lib/hair/hairActions.js';
+	import { hairOf, hairPresetOf, HAIR_DEFAULTS, HAIR_PRESETS } from '$lib/hair/hairCore.js';
+
+	/** @type {{ uuid: string }} */
+	let { uuid } = $props();
+	/** @param {any} group @param {string} id */
+	const read = (group, id) => group?.getObjectByProperty('uuid', id)?.userData?.hair;
+	const raw = $derived(read($objectsGroup, uuid));
+	const hair = $derived(hairOf(raw));
+	const looks = [{ value: 'none', label: 'None' }, ...HAIR_PRESETS.map(({ value, label }) => ({ value, label }))];
+	const grows = [
+		{ value: 'down', label: 'Down' },
+		{ value: 'u', label: 'Across the texture' },
+		{ value: 'v', label: 'Down the texture' }
+	];
+	/** @type {[keyof typeof HAIR_DEFAULTS, string][]} */
+	const sliders = [
+		['shine', 'Shine'],
+		['spread', 'Highlight width'],
+		['shift', 'Highlights apart'],
+		['variation', 'Strand variation'],
+		['soft', 'Light through hair'],
+		['clump', 'Clumps when wet']
+	];
+</script>
+
+<Chips label="Hair look" options={looks} value={hairPresetOf(raw)} onpress={(/** @type {string} */ v) => setObjectHair(uuid, v === 'none' ? null : { preset: v })} />
+{#if hair}
+	{#each sliders as [key, label] (key)}
+		<SliderRow id={'hair-' + key} {label} resetValue={/** @type {number} */ (HAIR_DEFAULTS[key])} value={/** @type {number} */ (hair[key])} onchange={(v) => setObjectHair(uuid, { [key]: v }, { gesture: true })} />
+	{/each}
+	<SliderRow id="hair-strands" label="Strands across" min={8} max={2000} step={1} decimals={0} resetValue={HAIR_DEFAULTS.strands} value={hair.strands} onchange={(v) => setObjectHair(uuid, { strands: v }, { gesture: true })} />
+	<PropRow label="Second highlight">
+		{#snippet control()}
+		<input type="color" id="hair-tint" class="h-6 w-8 cursor-pointer rounded-sm border border-border-strong bg-transparent" aria-label="Second highlight colour" value={hair.tint ?? '#ffffff'} oninput={(e) => setObjectHair(uuid, { tint: e.currentTarget.value }, { gesture: true })} />
+		{/snippet}
+	</PropRow>
+	<PropRow label="Grows">
+		{#snippet control()}
+		<Segmented id="hair-along" label="Hair grows" options={grows} value={hair.along} onchange={(/** @type {string} */ v) => setObjectHair(uuid, { along: v })} />
+		{/snippet}
+	</PropRow>
+{/if}

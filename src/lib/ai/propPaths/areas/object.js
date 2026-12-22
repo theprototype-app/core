@@ -6,6 +6,8 @@ import { setObjectFlag } from '$lib/multiEdit';
 import { renameObject, setPickThrough } from '$lib/objectActions';
 import { setObjectWet } from '$lib/weather/wetActions.js';
 import { wetOf } from '$lib/weather/rainCore.js';
+import { setObjectHair } from '$lib/hair/hairActions.js';
+import { hairOf, hairPresetOf, HAIR_PRESETS, HAIR_ALONG } from '$lib/hair/hairCore.js';
 import { applyShadowFlags } from '../../shadowFlags.js';
 import { get } from 'svelte/store';
 import { objectsGroup } from '../../../../stores/sceneStore.js';
@@ -18,6 +20,9 @@ function meshesOf(o) {
 	else o?.traverse?.((/** @type {any} */ n) => n.isMesh && out.push(n));
 	return out;
 }
+
+/** the hair look's own numbers: agent key -> record key */
+const HAIR_KEYS = /** @type {const} */ ({ hairShine: 'shine', hairSpread: 'spread', hairStrands: 'strands', hairVariation: 'variation', hairSoft: 'soft', hairClump: 'clump', hairAlong: 'along', hairTint: 'tint' });
 
 /** true only when EVERY mesh has the flag @param {any} o @param {'castShadow'|'receiveShadow'} k */
 const allMeshes = (o, k) => meshesOf(o).every((m) => !!m[k]);
@@ -44,7 +49,19 @@ registerArea({
 		if (!o.isLight && meshesOf(o).length)
 			f.push(
 				{ key: 'wetness', label: 'Wetness', type: 'number', min: 0, max: 1, note: '0 dry, 1 soaked: darker, smoother, a film of water', get: (x) => wetOf(x.userData?.wet)?.amount ?? 0 },
-				{ key: 'rainReaches', label: 'Rain reaches it', type: 'bool', note: 'false = the scene rain leaves it dry', get: (x) => wetOf(x.userData?.wet)?.rain ?? true }
+				{ key: 'rainReaches', label: 'Rain reaches it', type: 'bool', note: 'false = the scene rain leaves it dry', get: (x) => wetOf(x.userData?.wet)?.rain ?? true },
+				{ key: 'hair', label: 'Hair look', type: 'enum', options: ['none', ...HAIR_PRESETS.map((p) => p.value)], note: 'shades the mesh as hair: two highlights, strands, locks when wet. The colour stays the material\'s. Once set, hairShine, hairSpread, hairStrands and the other hair fields tune it', get: (x) => hairPresetOf(x.userData?.hair) || 'custom' }
+			);
+		if (hairOf(o.userData?.hair))
+			f.push(
+				{ key: 'hairShine', label: 'Hair shine', type: 'number', min: 0, max: 1, get: (x) => hairOf(x.userData?.hair)?.shine },
+				{ key: 'hairSpread', label: 'Highlight width', type: 'number', min: 0, max: 1, get: (x) => hairOf(x.userData?.hair)?.spread },
+				{ key: 'hairStrands', label: 'Strands across', type: 'int', min: 8, max: 2000, get: (x) => hairOf(x.userData?.hair)?.strands },
+				{ key: 'hairVariation', label: 'Strand variation', type: 'number', min: 0, max: 1, get: (x) => hairOf(x.userData?.hair)?.variation },
+				{ key: 'hairSoft', label: 'Light through hair', type: 'number', min: 0, max: 1, get: (x) => hairOf(x.userData?.hair)?.soft },
+				{ key: 'hairClump', label: 'Clumps when wet', type: 'number', min: 0, max: 1, get: (x) => hairOf(x.userData?.hair)?.clump },
+				{ key: 'hairAlong', label: 'Hair grows', type: 'enum', options: [...HAIR_ALONG], note: 'down = down the object; u, v = along the texture (hair cards: v)', get: (x) => hairOf(x.userData?.hair)?.along },
+				{ key: 'hairTint', label: 'Second highlight colour', type: 'color', get: (x) => hairOf(x.userData?.hair)?.tint ?? '#ffffff' }
 			);
 		if (!o.isLight)
 			f.push(
@@ -70,6 +87,13 @@ registerArea({
 		if (patch.frustumCulled !== undefined) setObjectFlag(o, 'frustumCulled', patch.frustumCulled);
 		if (patch.wetness !== undefined || patch.rainReaches !== undefined)
 			setObjectWet(o.uuid, { ...(patch.wetness !== undefined ? { amount: patch.wetness } : {}), ...(patch.rainReaches !== undefined ? { rain: patch.rainReaches } : {}) });
+		if (patch.hair === 'none') setObjectHair(o.uuid, null);
+		else {
+			/** @type {any} */
+			const hair = patch.hair !== undefined ? { preset: patch.hair } : {};
+			for (const [k, to] of Object.entries(HAIR_KEYS)) if (patch[k] !== undefined) hair[to] = patch[k];
+			if (Object.keys(hair).length) setObjectHair(o.uuid, hair);
+		}
 		if (patch.clickThrough !== undefined) setPickThrough(o.uuid, patch.clickThrough);
 		return { errors };
 	}

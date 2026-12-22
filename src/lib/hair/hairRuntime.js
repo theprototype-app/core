@@ -1,0 +1,105 @@
+// HAIR LOOKS, THE LIVE HALF (lazy: arrayTick.js asks for it when its look at the tree meets a `userData.hair`). Every mesh
+// under such an object draws through its own clone (vertexDeform.js) with the hair light model in it; nothing about
+// the object, its material settings or its saves changes. Called after each look at the tree: once a scene change, else
+// once a second.
+// @ts-ignore - no bundled three type declarations (project-wide)
+import * as THREE from 'three';
+import { get } from 'svelte/store';
+import { globalRenderer } from '../../stores/sceneStore';
+import { shadowTier } from '../environment';
+import { addDeformer, removeDeformer, hasDeformer } from '../vertexDeform.js';
+import { hairOf, hairNumbers } from './hairCore.js';
+import { HAIR_DECL, HAIR_VERTEX, hairFragment } from './hairShader.js';
+
+const ID = 'hair';
+/** mesh -> what it draws with @type {Map<any, { u: any, low: boolean, geometry: any, source: any }>} */
+let meshes = new Map();
+
+/** @param {any} m */
+const canBeHair = (m) => m?.type === 'MeshStandardMaterial' || m?.type === 'MeshPhysicalMaterial';
+
+const box = new THREE.Box3();
+const v = new THREE.Vector3();
+const m3 = new THREE.Matrix3();
+const m4 = new THREE.Matrix4();
+const CORNERS = 8;
+
+/** Which way is down for this mesh's own vertices, its middle, and how far it reaches along that way. A skinned mesh is
+ * measured through its first bone, so a model made lying down still has its hair falling. @param {any} mesh @param {any} holder @param {any} u */
+function measure(mesh, holder, u) {
+	const g = mesh.geometry;
+	if (!g.boundingBox) g.computeBoundingBox();
+	box.copy(g.boundingBox);
+	if (!Number.isFinite(box.min.x + box.min.y + box.min.z + box.max.x + box.max.y + box.max.z)) box.set(v.set(-1, -1, -1).clone(), new THREE.Vector3(1, 1, 1));
+	holder.updateWorldMatrix(true, false);
+	mesh.updateWorldMatrix(true, false);
+	const down = new THREE.Vector3(0, -1, 0).applyMatrix3(m3.setFromMatrix4(holder.matrixWorld));
+	m4.copy(mesh.matrixWorld);
+	const bone = mesh.isSkinnedMesh ? mesh.skeleton?.bones?.[0] : null;
+	if (bone) {
+		bone.updateWorldMatrix(true, false);
+		m4.multiply(mesh.bindMatrixInverse).multiply(bone.matrixWorld).multiply(mesh.skeleton.boneInverses[0]).multiply(mesh.bindMatrix);
+	}
+	down.applyMatrix3(m3.setFromMatrix4(m4.invert()));
+	if (!(down.lengthSq() > 1e-12) || !Number.isFinite(down.x + down.y + down.z)) down.set(0, -1, 0);
+	down.normalize();
+	u.hrDown.value.copy(down);
+	u.hrSide.value.set(Math.abs(down.x) < 0.8 ? 1 : 0, 0, Math.abs(down.x) < 0.8 ? 0 : 1).addScaledVector(down, -(Math.abs(down.x) < 0.8 ? down.x : down.z)).normalize();
+	box.getCenter(u.hrMid.value);
+	let lo = Infinity;
+	let hi = -Infinity;
+	for (let i = 0; i < CORNERS; i++) {
+		const h = -v.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).sub(u.hrMid.value).dot(down);
+		lo = Math.min(lo, h);
+		hi = Math.max(hi, h);
+	}
+	u.hrSpan.value.set(hi, Math.max(hi - lo, 1e-4));
+}
+
+/** @param {any} u @param {import('./hairCore.js').Hair} h */
+function write(u, h) {
+	const { a, b } = hairNumbers(h);
+	u.hrA.value.fromArray(a);
+	u.hrB.value.fromArray(b);
+	u.hrTint.value.set(h.tint ?? '#ffffff');
+}
+
+/** After each look at the tree. @param {any} root objectsGroup */
+export function scanHair(root) {
+	const low = shadowTier(get(globalRenderer)) !== 'pc';
+	/** @type {typeof meshes} */
+	const next = new Map();
+	/** @param {any} o @param {any} hair @param {any} holder */
+	const walk = (o, hair, holder) => {
+		const own = o.userData?.hair ? hairOf(o.userData.hair) : null;
+		if (own) [hair, holder] = [own, o];
+		if (hair && o.isMesh && o.geometry?.attributes?.position && o.material && (Array.isArray(o.material) ? o.material : [o.material]).every(canBeHair)) {
+			let e = meshes.get(o);
+			if (!e || e.low !== low || e.geometry !== o.geometry || e.source !== holder || !hasDeformer(o, ID)) {
+				const u = e?.u ?? {
+					hrA: { value: new THREE.Vector4() },
+					hrB: { value: new THREE.Vector4() },
+					hrTint: { value: new THREE.Color() },
+					hrSpan: { value: new THREE.Vector2(1, 1) },
+					hrDown: { value: new THREE.Vector3(0, -1, 0) },
+					hrSide: { value: new THREE.Vector3(1, 0, 0) },
+					hrMid: { value: new THREE.Vector3() }
+				};
+				e = { u, low, geometry: o.geometry, source: holder };
+				measure(o, holder, u);
+				addDeformer(o, ID, { kind: ID, prefix: 'hr', key: low ? 'hairlow1' : 'hair1', decl: HAIR_DECL, vertex: HAIR_VERTEX, fragment: (/** @type {string} */ s) => hairFragment(s, low), uniforms: u }, { slots: true });
+			}
+			write(e.u, hair);
+			next.set(o, e);
+		}
+		for (const c of o.children) walk(c, hair, holder);
+	};
+	if (root) walk(root, null, null);
+	for (const mesh of meshes.keys()) if (!next.has(mesh)) removeDeformer(mesh, ID);
+	meshes = next;
+}
+
+/** what this screen draws as hair (tests) */
+export function hairDebug() {
+	return [...meshes].map(([mesh, e]) => ({ uuid: mesh.uuid, low: e.low, live: hasDeformer(mesh, ID), a: e.u.hrA.value.toArray(), b: e.u.hrB.value.toArray(), down: e.u.hrDown.value.toArray(), span: e.u.hrSpan.value.toArray() }));
+}

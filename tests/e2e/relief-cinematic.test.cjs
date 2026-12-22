@@ -19,7 +19,7 @@ const relief = (page, id, patch) => page.evaluate(([u, p]) => window.__tp.test.v
 
 /** the middle of the view's own still, as luminance; kept as a file with SHOTS */
 async function still(page, name) {
-	const { url, px } = await page.evaluate(async () => {
+	const { url, px, red } = await page.evaluate(async () => {
 		const s = window.__tp.test.v1;
 		const data = await (await s.cinematicState.cinematicView()).grabCinematic();
 		const img = new Image();
@@ -30,13 +30,19 @@ async function still(page, name) {
 		const x = c.getContext('2d');
 		x.drawImage(img, img.width / 2 - 160, img.height / 2 - 160, 320, 320, 0, 0, 160, 160);
 		const d = x.getImageData(0, 0, 160, 160).data;
-		return { url: data, px: Array.from({ length: 160 * 160 }, (_, i) => (d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2]) / 3) };
+		// the wall is red and the floor is grey: how red each one's strip of the picture is
+		const red = [30, 130].map((row) => {
+			let r = 0, g = 0;
+			for (let i = row * 160; i < (row + 12) * 160; i++) (r += d[i * 4]), (g += d[i * 4 + 1]);
+			return r / g;
+		});
+		return { url: data, red, px: Array.from({ length: 160 * 160 }, (_, i) => (d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2]) / 3) };
 	});
 	if (process.env.SHOTS) {
 		fs.mkdirSync(process.env.SHOTS, { recursive: true });
 		fs.writeFileSync(path.join(process.env.SHOTS, name + '.png'), Buffer.from(url.split(',')[1], 'base64'));
 	}
-	return px;
+	return Object.assign(px, { red });
 }
 const apart = (a, b) => a.reduce((sum, x, i) => sum + Math.abs(x - b[i]), 0) / a.length;
 
@@ -67,7 +73,7 @@ h.run(async () => {
 		s.selectedObjects?.set?.([]);
 		s.selectedObject?.set?.(null);
 		await s.reliefActions.putSurface([ids[0]], 'cobbles', { seed: 3 });
-		await s.reliefActions.putSurface([ids[1]], 'blocks', { seed: 3 });
+		await s.reliefActions.putSurface([ids[1]], 'blocks', { seed: 3, tint: [0.7, 0.16, 0.1] });
 		const cam = read(s.globalCamera);
 		const controls = read(s.orbitControls ?? { subscribe: (f) => (f(null), () => {}) });
 		cam.position.set(1.6, 1.3, 2.2);
@@ -91,6 +97,7 @@ h.run(async () => {
 	const deep = await still(page, 'cinematic-deep');
 	const d1 = await debug(page);
 	h.check(d1.errors.length === 0 && d1.relief.errors.length === 0, `1. no error (${JSON.stringify([d1.errors, d1.relief.errors]).slice(0, 700)})`);
+	h.check(deep.red[0] > 1.6 && deep.red[1] < 1.4, `1. each keeps its own pictures: a red wall, a grey floor (red against green ${deep.red.map((x) => x.toFixed(2))})`);
 	const again = await still(page, 'cinematic-deep-2');
 	const noise = apart(deep, again);
 

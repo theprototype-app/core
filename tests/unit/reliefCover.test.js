@@ -10,6 +10,20 @@ const tex = () => new W.DataTexture(new Uint8Array(4), 1, 1);
 const nodes = (m) => Object.keys(m).filter((k) => /Node$/.test(k)).sort();
 
 describe('deep relief in the Cinematic view', () => {
+	it('two materials with the same kinds of maps never share one compiled state (it holds the first one\'s pictures)', () => {
+		marks.clear();
+		const own = () => 'mine';
+		const [a, b] = [0, 1].map(() => new W.MeshStandardMaterial({ map: tex(), bumpMap: tex() }));
+		b.customProgramCacheKey = own;
+		for (const m of [a, b]) (m.userData.relief = {}), marks.set(m, {});
+		const cover = createReliefCover({ W, T, scene: new W.Scene() });
+		cover.scan();
+		expect(a.customProgramCacheKey()).not.toBe(b.customProgramCacheKey());
+		cover.undo();
+		expect(Object.hasOwn(a, 'customProgramCacheKey')).toBe(false);
+		expect(b.customProgramCacheKey).toBe(own);
+		marks.clear();
+	});
 	it('builds its nodes, follows changes, and leaves the material as it was', () => {
 		const scene = new W.Scene();
 		const m = new W.MeshStandardMaterial({ map: tex(), bumpMap: tex(), roughnessMap: tex(), metalnessMap: tex(), emissiveMap: tex(), aoMap: tex() });

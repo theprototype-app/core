@@ -2718,6 +2718,8 @@ async function paintByRuleTool(args) {
 		width: args?.width,
 		angle: args?.angle,
 		hardness: args?.hardness,
+		uneven: args?.uneven,
+		patch: args?.patch,
 		color: args?.color,
 		value: args?.value,
 		channel,

@@ -617,14 +617,16 @@ export function hashBytes(bytes) {
 // ---- paint by rule (card ai-paint-rule) ---------------------------------------------------------------------------
 // A rule paints the whole object at once instead of a brush path: EDGES (near the convex sharp edges, where rust and
 // worn paint go), CAVITY (near the concave sharp edges, where dirt gathers) and TOP (the faces that look up, where
-// snow and dust settle). The mask is a pure function of a point and its normal, so the map path (every texel) and
+// snow and dust settle), CONTACT (near the other objects it touches, where grime and wear collect). The mask is a pure function of a point and its normal, so the map path (every texel) and
 // the vertex path (every vertex) share it, and the result commits through the stroke's own path: one undo step.
 
 /** The rules a person or the AI can paint by. */
-export const PAINT_RULES = Object.freeze(['edges', 'cavity', 'top']);
+export const PAINT_RULES = Object.freeze(['edges', 'cavity', 'top', 'contact']);
 /** The defaults: width in metres (edges, cavity), angle in degrees (how sharp an edge is, or how far from straight
  * up a face may turn for top). */
 export const RULE_DEFAULTS = Object.freeze({ width: 0.05, angle: 30 });
+/** Patches of uneven paint: this many across the object when `patch` is not given. */
+export const RULE_PATCHES = 8;
 /** More triangles than this is refused: the edge search and the raster would stall the page. */
 export const RULE_MAX_TRIS = 200000;
 
@@ -748,6 +750,7 @@ function segDist(S, i, p) {
 /** The nearest segment's distance from p, or Infinity when none is within r. @param {any} grid @param {number[]} p
  * @param {number} r */
 export function nearestSegment(grid, p, r) {
+	if (grid.near) return grid.near(p, r); // contact: the distance to the other objects (meshBake.js contactGrid)
 	const s = grid.cell;
 	let best = Infinity;
 	const check = (/** @type {number[] | undefined} */ list) => {
@@ -767,7 +770,7 @@ export function nearestSegment(grid, p, r) {
 
 /**
  * Check and fill a rule request (from the AI or the panel). Returns the rule with defaults or {error}.
- * @param {any} raw {rule, width?, angle?, hardness?}
+ * @param {any} raw {rule, width?, angle?, hardness?, uneven?, patch?}
  */
 export function normalizeRule(raw) {
 	const rule = String(raw?.rule ?? '');
@@ -778,16 +781,60 @@ export function normalizeRule(raw) {
 	if (!(angle >= 1) || angle > 89) return { error: 'angle: degrees, 1 to 89' };
 	const hardness = raw?.hardness === undefined ? 0.3 : Number(raw.hardness);
 	if (!(hardness >= 0) || hardness > 1) return { error: 'hardness: 0 to 1' };
-	return { rule, width, angle, hardness };
+	const uneven = raw?.uneven === undefined ? 0 : Number(raw.uneven);
+	if (!(uneven >= 0) || uneven > 1) return { error: 'uneven: 0 (even) to 1 (broken into patches)' };
+	const patch = raw?.patch === undefined ? 0 : Number(raw.patch);
+	if (!(patch >= 0) || patch > 10) return { error: 'patch: metres, the size of the uneven patches, at most 10' };
+	return { rule, width, angle, hardness, uneven, patch };
+}
+
+/** a repeatable 0..1 number for a lattice point @param {number} x @param {number} y @param {number} z */
+function latticeHash(x, y, z) {
+	let h = Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263) ^ Math.imul(z | 0, 1440662683);
+	h = Math.imul(h ^ (h >>> 13), 1274126177);
+	return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+}
+
+/** smooth 3D value noise, 0..1 @param {number} x @param {number} y @param {number} z */
+export function noise3(x, y, z) {
+	const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
+	const fx = x - xi, fy = y - yi, fz = z - zi;
+	const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy), sz = fz * fz * (3 - 2 * fz);
+	let out = 0;
+	for (let k = 0; k < 8; k++) {
+		const a = k & 1, b = (k >> 1) & 1, c = k >> 2;
+		out += latticeHash(xi + a, yi + b, zi + c) * (a ? sx : 1 - sx) * (b ? sy : 1 - sy) * (c ? sz : 1 - sz);
+	}
+	return out;
+}
+
+/**
+ * How much of the paint stays at a point when it is uneven: 1 everywhere at `uneven` 0, patches with bare gaps at 1.
+ * Three octaves of noise in the object's own space, so it does not depend on UVs and is the same on every run.
+ * @param {number[]} p @param {number} uneven @param {number} patch the size of a patch, in the object's units
+ */
+export function unevenAt(p, uneven, patch) {
+	if (!(uneven > 0) || !(patch > 0)) return 1;
+	const x = p[0] / patch, y = p[1] / patch, z = p[2] / patch;
+	const n = (noise3(x, y, z) * 4 + noise3(x * 2.03 + 19, y * 2.03 + 7, z * 2.03 + 3) * 2 + noise3(x * 4.1 + 5, y * 4.1 + 31, z * 4.1 + 11)) / 7;
+	const t = Math.max(0, Math.min(1, (n - 0.38) / 0.22));
+	return 1 - uneven * (1 - t * t * (3 - 2 * t));
 }
 
 /**
  * How much the rule paints at a point: 0..1. `p` is in the object's own space, `w` the width in the same units,
  * `upY` the world-up part of the point's normal (top only), `grid` the edges or cavity segment grid.
- * @param {{rule: string, angle: number, hardness: number}} rule @param {number[]} p @param {number} upY
- * @param {any} grid @param {number} w
+ * @param {{rule: string, angle: number, hardness: number, uneven?: number}} rule @param {number[]} p @param {number} upY
+ * @param {any} grid @param {number} w @param {number} [patch] patch size of uneven paint, in the object's units
  */
-export function ruleAlpha(rule, p, upY, grid, w) {
+export function ruleAlpha(rule, p, upY, grid, w, patch = 0) {
+	const a = evenAlpha(rule, p, upY, grid, w);
+	return a > 0 && rule.uneven ? a * unevenAt(p, rule.uneven, patch) : a;
+}
+
+/** ruleAlpha before unevenness @param {{rule: string, angle: number, hardness: number}} rule @param {number[]} p
+ * @param {number} upY @param {any} grid @param {number} w */
+function evenAlpha(rule, p, upY, grid, w) {
 	if (rule.rule === 'top') {
 		// full at `angle` from straight up and closer, fading to nothing 15 degrees further
 		const full = Math.cos((rule.angle * Math.PI) / 180);

@@ -3,7 +3,7 @@
 // normal finds the detailed mesh, and the detailed surface there gives the normal-map texel (in the target's tangent
 // space) and the AO texel (how much of the sky the detailed mesh hides). Runs in a worker (meshBake.worker.js) and
 // in plain Node for the unit tests: imports three, three-mesh-bvh and the import-free shaderBakeCore only.
-import { Vector3, Ray, DoubleSide, Matrix3 } from 'three';
+import { Vector3, Ray, DoubleSide, Matrix3, BufferGeometry, BufferAttribute } from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
 
 /** the biggest side a mesh bake writes (the app's texture ceiling) and the smallest */
@@ -144,9 +144,13 @@ function smoothNormals(p, index, out) {
 	for (let i = 0; i < out.length / 3; i++) setUnit(out, i, out[i * 3], out[i * 3 + 1], out[i * 3 + 2]);
 }
 
+/** a BVH over a BakeMesh @param {BakeMesh} mesh */
+export function bvhOf(mesh) {
+	return new MeshBVH(geometryOf(mesh));
+}
+
 /** a BakeMesh as a three geometry the BVH can index (positions shared, not copied) @param {BakeMesh} mesh */
-async function geometryOf(mesh) {
-	const { BufferGeometry, BufferAttribute } = await import('three');
+function geometryOf(mesh) {
 	const g = new BufferGeometry();
 	g.setAttribute('position', new BufferAttribute(mesh.position, 3));
 	g.setIndex(new BufferAttribute(mesh.index ?? Uint32Array.from({ length: mesh.position.length / 3 }, (_, i) => i), 1));
@@ -247,7 +251,7 @@ export async function bakeMeshMaps(job) {
 	const wantNormal = job.want.includes('normal');
 	const wantAo = job.want.includes('ao');
 	const samples = Math.max(1, Math.min(AO_SAMPLES_MAX, Math.round(job.samples ?? AO_SAMPLES)));
-	const bvh = new MeshBVH(await geometryOf(source));
+	const bvh = bvhOf(source);
 	const reach = bakeReach(bvh, source, job.target);
 	const distance = (job.distance ?? 0) > 0 ? /** @type {number} */ (job.distance) : reach.distance;
 	const aoDistance = (job.aoDistance ?? 0) > 0 ? /** @type {number} */ (job.aoDistance) : reach.aoDistance;

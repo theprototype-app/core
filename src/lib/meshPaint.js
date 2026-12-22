@@ -89,6 +89,7 @@ import {
 	nearestSegment,
 	ruleAlpha,
 	RULE_MAX_TRIS,
+	RULE_PATCHES,
 	RULE_MAX_EDGES,
 	RULE_MAX_WORK
 } from './meshPaintCore.js';
@@ -1158,7 +1159,7 @@ function ruleColor(v) {
 }
 
 /**
- * Paint one object by a rule. opts: {uuid, slot?, rule: 'edges'|'cavity'|'top', width? (m), angle? (deg),
+ * Paint one object by a rule. opts: {uuid, slot?, rule: 'edges'|'cavity'|'top'|'contact', width? (m), angle? (deg), uneven?, patch? (m),
  * hardness?, color?, value?, channel?, opacity?, erase?, shared?: 'all'|'this'} (no `shared` = ask the person,
  * as a brush stroke does). Brush colour, value, channel and opacity come from the panel when not given.
  * @param {any} opts
@@ -1213,6 +1214,9 @@ export async function paintByRule(opts) {
 			pm: 'off',
 			n: null
 		};
+		/** @type {any} */
+		const near = rule.rule === 'contact' ? (await import('./meshBake.js')).contactGrid(object, rule.width) : null;
+		if (near?.error) return near;
 		const before = sp === 'vtx' || ch !== 'color' ? null : colourBefore(object, slot);
 		const s = await openStroke(spec, true);
 		if (!s) return { error: 'could not open this object\'s paint layer' };
@@ -1223,6 +1227,7 @@ export async function paintByRule(opts) {
 		const scale = (Math.abs(sc.x) + Math.abs(sc.y) + Math.abs(sc.z)) / 3 || 1;
 		// never wider than the object itself: a wide rule on a small prop would make every texel test every edge
 		const w = Math.min(rule.width / scale, model.diag);
+		const patch = rule.patch > 0 ? rule.patch / scale : model.diag / RULE_PATCHES;
 		const nm = new THREE.Matrix3().getNormalMatrix(object.matrixWorld).elements;
 		const upY = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ z) => {
 			const wx = nm[0] * x + nm[3] * y + nm[6] * z;
@@ -1233,7 +1238,10 @@ export async function paintByRule(opts) {
 		};
 		let grid = null;
 		let edgeCount = 0;
-		if (rule.rule !== 'top') {
+		if (rule.rule === 'contact') {
+			grid = near;
+			edgeCount = near.objects;
+		} else if (rule.rule !== 'top') {
 			const edges = sharpEdges(model.positions, rule.angle);
 			const segs = rule.rule === 'edges' ? edges.convex : edges.concave;
 			edgeCount = segs.length / 6;
@@ -1253,7 +1261,7 @@ export async function paintByRule(opts) {
 			const touched = [];
 			for (let i = 0; i * 3 < P.length; i++) {
 				const p = [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]];
-				const a = ruleAlpha(rule, p, N ? upY(N[i * 3], N[i * 3 + 1], N[i * 3 + 2]) : 0, grid, w);
+				const a = ruleAlpha(rule, p, N ? upY(N[i * 3], N[i * 3 + 1], N[i * 3 + 2]) : 0, grid, w, patch);
 				if (grid && grid.work > RULE_MAX_WORK) {
 					cancelOpened(s);
 					release(s);
@@ -1270,7 +1278,7 @@ export async function paintByRule(opts) {
 			}
 			painted = touched.length;
 		} else {
-			painted = rasterRule(s, model, rule, grid, w, upY);
+			painted = rasterRule(s, model, rule, grid, w, upY, patch);
 			if (painted < 0) {
 				cancelOpened(s);
 				release(s);
@@ -1284,7 +1292,9 @@ export async function paintByRule(opts) {
 			const why =
 				rule.rule === 'top'
 					? 'no face looks up within ' + rule.angle + ' degrees'
-					: edgeCount
+					: rule.rule === 'contact'
+						? 'no other object is within ' + rule.width + ' m of its surface'
+						: edgeCount
 						? 'no surface lies within ' + rule.width + ' m of its ' + (rule.rule === 'edges' ? 'outer' : 'inner') + ' edges'
 						: 'this mesh has no ' + (rule.rule === 'edges' ? 'outer' : 'inner') + ' edges sharper than ' + rule.angle + ' degrees (try a lower angle)';
 			return { ok: true, painted: 0, note: 'nothing painted: ' + why };
@@ -1295,7 +1305,7 @@ export async function paintByRule(opts) {
 		release(s);
 		lastStroke = { id: s.id, uuid: s.uuid, slot, sp, ch, c: s.c, rule: rule.rule, painted, committed: ok };
 		if (!ok) return { error: 'the paint could not be committed' };
-		return { ok: true, mode: sp === 'vtx' ? 'vertex colours' : 'map', channel: ch, painted, ...(grid ? { edges: edgeCount } : {}) };
+		return { ok: true, mode: sp === 'vtx' ? 'vertex colours' : 'map', channel: ch, painted, ...(rule.rule === 'contact' ? { near: edgeCount } : grid ? { edges: edgeCount } : {}) };
 	} finally {
 		ruleBusy = false;
 	}
@@ -1303,8 +1313,8 @@ export async function paintByRule(opts) {
 
 /** Fill the stroke layer from the rule, texel by texel (owner triangles first, then the seam padding nobody owns).
  * @param {any} s @param {any} model @param {any} rule @param {any} grid @param {number} w
- * @param {(x: number, y: number, z: number) => number} upY @returns {number} texels painted */
-function rasterRule(s, model, rule, grid, w, upY) {
+ * @param {(x: number, y: number, z: number) => number} upY @param {number} patch @returns {number} texels painted */
+function rasterRule(s, model, rule, grid, w, upY, patch) {
 	const layer = s.layer;
 	const W = layer.W;
 	const H = layer.H;
@@ -1355,7 +1365,7 @@ function rasterRule(s, model, rule, grid, w, upY) {
 					p[0] = f.o[0] + f.e1[0] * qx + f.e2[0] * qy;
 					p[1] = f.o[1] + f.e1[1] * qx + f.e2[1] * qy;
 					p[2] = f.o[2] + f.e1[2] * qx + f.e2[2] * qy;
-					const a = ruleAlpha(rule, p, up, grid, w);
+					const a = ruleAlpha(rule, p, up, grid, w, patch);
 					if (grid && grid.work > RULE_MAX_WORK) return -1;
 					if (a <= 0) continue;
 					touch(layer, x, y, a);

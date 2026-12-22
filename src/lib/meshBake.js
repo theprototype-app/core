@@ -3,7 +3,9 @@
 // target's own AO is baked. The rays run in workers (meshBake.worker.js, meshBakeCore.js), in row bands; the images
 // go in through setObjectsMapSlot: the path every picked map takes (undo, every peer, the save), both maps as ONE
 // undo step.
+import { Box3, Vector3 } from 'three';
 import { get } from 'svelte/store';
+import { carrierRefusal } from './proxyCarrier.js';
 import { objectsGroup } from '../stores/sceneStore.js';
 import { bakeDesktop } from './shaderBake.js';
 import { isShaderDriven } from './shaderGraph.js';
@@ -18,6 +20,7 @@ import {
 	meshBakeRefusal,
 	meshBakeSizeFor,
 	worldMeshOf,
+	bvhOf,
 	rowBands,
 	mergeRowBands,
 	AO_SAMPLES,
@@ -36,6 +39,83 @@ export let makeWorker = () => new Worker(new URL('./meshBake.worker.js', import.
 /** @param {(() => Worker) | null} f */
 export function setMeshBakeWorker(f) {
 	makeWorker = f ?? (() => new Worker(new URL('./meshBake.worker.js', import.meta.url), { type: 'module' }));
+}
+
+/** at most this many triangles of other objects are looked at (contact paint, soft shading between parts) */
+export const NEAR_MAX_TRIS = 500_000;
+
+/**
+ * The meshes standing within `reach` metres of an object: what it touches or almost touches. Hidden objects, decals,
+ * splats, skinned and instanced meshes are left out (their drawn surface is not their geometry).
+ * @param {any} object @param {number} reach @returns {any[]}
+ */
+export function nearbyMeshes(object, reach) {
+	/** @type {any} */
+	const group = get(objectsGroup);
+	if (!group || !object?.geometry) return [];
+	object.updateWorldMatrix(true, false);
+	const mine = new Box3().setFromBufferAttribute(object.geometry.attributes.position).applyMatrix4(object.matrixWorld).expandByScalar(reach);
+	const box = new Box3();
+	/** @type {any[]} */
+	const out = [];
+	const walk = (/** @type {any} */ o) => {
+		if (o.visible === false) return;
+		if (o !== object && o.isMesh && !o.isSkinnedMesh && !o.isInstancedMesh && o.geometry?.attributes?.position?.count && !carrierRefusal(o, 'bake')) {
+			o.updateWorldMatrix(true, false);
+			if (box.setFromBufferAttribute(o.geometry.attributes.position).applyMatrix4(o.matrixWorld).intersectsBox(mine)) out.push(o);
+		}
+		for (const c of o.children) walk(c);
+	};
+	walk(group);
+	return out;
+}
+
+/** Several meshes as one, in world space; null for none. @param {any[]} meshes @returns {import('./meshBakeCore.js').BakeMesh | null} */
+export function mergedWorldMesh(meshes) {
+	const parts = meshes.map((m) => worldMeshOf(m.geometry, m.matrixWorld.elements));
+	if (!parts.length) return null;
+	const count = parts.reduce((s, p) => s + p.position.length, 0);
+	const position = new Float32Array(count);
+	const normal = new Float32Array(count);
+	const index = new Uint32Array(parts.reduce((s, p) => s + (p.index?.length ?? 0), 0));
+	let at = 0, ix = 0;
+	for (const p of parts) {
+		position.set(p.position, at);
+		normal.set(p.normal, at);
+		for (const i of p.index ?? []) index[ix++] = i + at / 3;
+		at += p.position.length;
+	}
+	return { position, normal, index };
+}
+
+/**
+ * Paint by rule, contact: how far a point of `object` (its own space) is from the other objects near it. Has the
+ * shape nearestSegment (meshPaintCore) reads: near(p, r), and `work` for its limit.
+ * @param {any} object @param {number} width metres
+ * @returns {{error: string} | {near: (p: number[], r: number) => number, work: number, objects: number}}
+ */
+export function contactGrid(object, width) {
+	const meshes = nearbyMeshes(object, width);
+	const tris = meshes.reduce((s, m) => s + trisOf(m.geometry), 0);
+	if (tris > NEAR_MAX_TRIS) return { error: 'the objects around it have ' + tris + ' triangles (at most ' + NEAR_MAX_TRIS + '): hide the heavy ones or use a smaller width' };
+	const merged = mergedWorldMesh(meshes);
+	const bvh = merged ? bvhOf(merged) : null;
+	const m = object.matrixWorld;
+	const scale = new Vector3().setFromMatrixScale(m);
+	const s = (scale.x + scale.y + scale.z) / 3 || 1;
+	const q = new Vector3();
+	/** @type {any} */
+	const hit = {};
+	const grid = {
+		work: 0,
+		objects: meshes.length,
+		near(/** @type {number[]} */ p, /** @type {number} */ r) {
+			if (!bvh) return Infinity;
+			grid.work += 150; // about what one closest-point search costs against one segment distance
+			return bvh.closestPointToPoint(q.fromArray(p).applyMatrix4(m), hit, 0, r * s) && hit.distance <= r * s ? hit.distance / s : Infinity;
+		}
+	};
+	return grid;
 }
 
 /** @param {string} uuid */

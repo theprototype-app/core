@@ -326,7 +326,7 @@ export function linkShape(r, low) {
 }
 
 /** how many points round a hem's roll */
-export const HEM_SIDES = 5;
+export const HEM_SIDES = 4;
 /** a border longer than this many points (a net of holes) has no hem */
 const MAX_HEM = 1200;
 
@@ -384,7 +384,8 @@ export function hemIndex(loops, from) {
 }
 
 /**
- * A thin roll along the edge, so cloth does not end like cut paper.
+ * A folded strip along the edge, so cloth does not end like cut paper. Its two flats are lit as the sheet beside them
+ * is: a round one catches the light all along and reads as piping.
  * @param {number[][]} loops @param {ArrayLike<number>} p @param {ArrayLike<number>} normals both per point of the loops
  * @param {number | ArrayLike<number>} thick metres, or that for each point @param {{[i: number]: number}} pos @param {{[i: number]: number}} nrm @param {number} from first vertex
  */
@@ -401,12 +402,17 @@ export function writeHem(loops, p, normals, thick, pos, nrm, from) {
 			const l = Math.hypot(bx, by, bz) || 1;
 			[bx, by, bz] = [bx / l, by / l, bz / l];
 			for (let s = 0; s < HEM_SIDES; s++, o += 3) {
-				const th = (s / HEM_SIDES) * Math.PI * 2;
+				const th = ((s + 0.5) / HEM_SIDES) * Math.PI * 2;
 				const [cs, sn] = [Math.cos(th), Math.sin(th)];
-				nrm[o] = bx * cs + nx * sn;
-				nrm[o + 1] = by * cs + ny * sn;
-				nrm[o + 2] = bz * cs + nz * sn;
-				for (let q = 0; q < 3; q++) pos[o + q] = p[c + q] + nrm[o + q] * r;
+				const flat = Math.sign(sn);
+				// it tapers outwards: a side a millimetre thick is under a pixel, and glitters
+				const high = cs > 0 ? 0.1 : 1;
+				nrm[o] = bx * cs * 0.2 + nx * flat;
+				nrm[o + 1] = by * cs * 0.2 + ny * flat;
+				nrm[o + 2] = bz * cs * 0.2 + nz * flat;
+				pos[o] = p[c] + (bx * cs + nx * sn * high) * r * 1.4;
+				pos[o + 1] = p[c + 1] + (by * cs + ny * sn * high) * r * 1.4;
+				pos[o + 2] = p[c + 2] + (bz * cs + nz * sn * high) * r * 1.4;
 			}
 		}
 }

@@ -517,9 +517,26 @@ export function applyMap(object, dataURL, slot = 0, source = null) {
 		material.map?.dispose();
 		material.map = texture;
 		material.needsUpdate = true;
+		fillCopiesMadeWhileLoading(material, dataURL, texture);
 		pokeScene();
 		// only while it is still the slot's map: a newer applyMap may have landed first
 		if (material.userData.mapDataUrl === dataURL) tellMapListeners(object, slot, dataURL, texture);
+	});
+}
+
+/**
+ * A copy made while a map was still loading (a duplicate right after the texture was set: on a peer the duplicate
+ * message can land before the image has decoded) cloned the material with the map's data URL and no map, and drew
+ * white. When the map lands every such copy gets its own texture of it.
+ * @param {any} material the one the load was for @param {string} dataURL @param {any} texture
+ */
+function fillCopiesMadeWhileLoading(material, dataURL, texture) {
+	get(objectsGroup)?.traverse?.((/** @type {any} */ node) => {
+		for (const m of materialsOf(node)) {
+			if (!m || m === material || m.map || m.userData?.mapDataUrl !== dataURL) continue;
+			m.map = texture.clone();
+			m.needsUpdate = true;
+		}
 	});
 }
 

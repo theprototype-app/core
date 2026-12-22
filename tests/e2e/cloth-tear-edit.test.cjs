@@ -2,6 +2,7 @@
 //   1  the Inspector: Tears on, a preset, off again
 //   2  the AI: update_objects sets cloth.tear*, a blade that is not there is refused, create_flow_nodes makes a Tear Cloth
 //   3  save and open keep the settings and the node; the rags hang again
+//   3b photo mode draws the rags, not the whole sheet
 //   4  Play, with nothing simulating: the node tears it in strips; back in the editor it is whole
 //   5  Simulate in the editor, with no body in the scene
 const h = require('./helpers.cjs');
@@ -65,9 +66,62 @@ h.run(async () => {
 	await h.eventually(() => item('Banner'), (i) => i?.drawn && i.torn === rags, '3: and hangs in the same rags', 40000);
 	h.check((await nodes()).length === 1, '3: with its node');
 
+	// ---- 3b: it glows red, so a picture measures its shape. The rags have gaps, the whole sheet has none
+	const redIn = (/** @type {string} */ png) =>
+		tp(async (t) => {
+			const img = await createImageBitmap(await (await fetch('data:image/png;base64,' + t)).blob());
+			const c = new OffscreenCanvas(img.width, img.height).getContext('2d');
+			c.drawImage(img, 0, 0);
+			const { data, width, height } = c.getImageData(0, 0, img.width, img.height);
+			let n = 0;
+			for (let y = Math.round(height * 0.13); y < height * 0.8; y++)
+				for (let x = Math.round(width * 0.06); x < width * 0.94; x++) {
+					const i = (y * width + x) * 4;
+					if (data[i] >= 60 && data[i] >= 2 * data[i + 1] && data[i] >= 2 * data[i + 2]) n++;
+				}
+			return n / (width * height);
+		}, png);
+	const photo = async () => {
+		const out = await tp(async () => {
+			const { S } = window.__te;
+			const own = window.__te.named('Banner').geometry;
+			try {
+				const { blob } = await (await S.photo.render()).renderPhoto({ samples: 4, seconds: 60, width: 1280, height: 720, denoise: false });
+				const b = new Uint8Array(await blob.arrayBuffer());
+				let t = '';
+				for (let i = 0; i < b.length; i += 8192) t += String.fromCharCode(...b.subarray(i, i + 8192));
+				return { png: btoa(t), back: window.__te.named('Banner').geometry === own };
+			} catch (e) {
+				return { error: String(e?.message ?? e) };
+			}
+		});
+		return out.error ? out : { ...out, png: '', red: await redIn(out.png) };
+	};
+	await tp(() => {
+		const { S, read, named } = window.__te;
+		const o = named('Banner');
+		o.material.color.set('#ff0000');
+		o.material.emissive?.set('#ff0000');
+		S.environment.setWind(null);
+		S.objectActions.deselectObject();
+		read(S.globalCamera).position.set(o.position.x, o.position.y, o.position.z + 5);
+		const k = read(S.orbitControls);
+		k?.target?.copy(o.position);
+		k?.update?.();
+	});
+	await ai('update_objects', { updates: [{ uuid: await tp(() => window.__te.named('Banner').uuid), set: { 'cloth.tearWorn': 1 } }] });
+	await h.eventually(() => item('Banner'), (i) => i?.drawn && i.torn > rags && i.age >= 1, '3b: worn to shreds', 40000);
+	await A.page.waitForTimeout(1500);
+	const seen = await redIn((await A.page.screenshot()).toString('base64'));
+	const torn = await photo();
+	h.check(!torn.error && torn.back && seen > 0.01, '3b: a photo of it, the stored mesh put back ' + JSON.stringify(torn));
+
 	// ---- 4
 	await ai('update_objects', { updates: [{ uuid: (await tp(() => window.__te.named('Banner').uuid)), set: { 'cloth.tearWorn': 0 } }] });
 	await h.eventually(() => item('Banner'), (i) => i?.drawn && i.torn === 0 && i.age >= 1, '4: mended', 40000);
+	const whole = await photo();
+	// the view also eats the edges away (clothLook.js), the photo does not: nearer to the view than to the whole sheet
+	h.check(!whole.error && torn.red < whole.red * 0.95 && Math.abs(torn.red - seen) < whole.red - torn.red, '3b: the photo shows the rags as the view does, not the whole sheet ' + JSON.stringify({ seen, torn: torn.red, whole: whole.red }));
 	await tp(() => window.__te.S.playMode.requestPlay());
 	await h.eventually(() => tp(() => window.__te.read(window.__te.S.isLocked) === true), (v) => v, '4: playing', 30000);
 	h.check((await item('Banner')).rips === 0, '4: whole at the start');

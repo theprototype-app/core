@@ -20,12 +20,13 @@ import { hasWind, windAt } from '../wind/windField.js';
 import { session as editSession } from '../editSessionState';
 import { deviceClass } from '../deviceClass.js';
 import { clothOf, gridFor, MAX_SHEET, sheet, weld, pinned, gatherPins } from './clothCore.js';
+import { litMaterial, dropLit } from './softLit.js';
 import { driven, clock as flowClock } from './softLoad.js';
 import { ropeOf, hang, ropePoints, frames } from './ropeCore.js';
 import { addCloth, addRope, pushSoft, sane } from './softWorld.js';
 import { refineSheet, softenSheet, softenMesh, normalsOf, quarter, ropeCurve, tubePlan, tubeIndex, writeTube, chainPlan, linkMatrix, linkShape, hemLoops, hemIndex, writeHem, HEM_SIDES } from './softDraw.js';
-import { rimOf, softenRim, roundCrumples } from './tearDraw.js';
-import { clothLook, uvMetres } from './clothLook.js';
+import { rimOf, softenRim, roundCrumples, nearTear } from './tearDraw.js';
+import { clothLook, uvMetres, pullPlan, pullOf, writePull } from './clothLook.js';
 import { startTear, followTears, judge, putAway, forgetTears, bladesOf, tickTears, onTearChange, tornDrawing, drawTorn } from './tearRuntime.js';
 
 /** particles: the most one cloth may have, and the most that move at once; steps a second
@@ -195,6 +196,7 @@ function drop(it) {
 	if (it.surface) {
 		it.surface.parent?.remove(it.surface);
 		it.surface.geometry.dispose();
+		dropLit(it);
 		it.surface.dispose?.();
 	}
 	it.look?.dispose();
@@ -315,21 +317,32 @@ function rimWidth(p, tris) {
 	}
 	return tris.length ? (sum / tris.length) * 0.43 : 0.01;
 }
+/** where the drawn sheet is told how it is pulled (clothLook.js creases it) @param {THREE.BufferGeometry} geo @param {ReturnType<typeof pullPlan>} plan */
+function pullFor(geo, plan) {
+	geo.setAttribute('tpPull', new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count * 4), 4).setUsage(THREE.DynamicDrawUsage));
+	return plan;
+}
 /** a torn sheet has no grid: its own faces, ragged edges and threads @param {any} it */
 function drawnTorn(it) {
 	const plan = tornDrawing(it);
 	const { triangles, torn, particles } = it.tear.sheet;
+	const rim = rimOf(it.tear.sheet);
 	const hem = it.tear.low ? [] : hemLoops(triangles);
 	/** @type {Map<number, number>} the drawn vertex on each particle */
 	const seen = new Map();
 	for (let v = plan.count - 1; v >= 0; v--) if (plan.spot[v * 3] === plan.spot[v * 3 + 1]) seen.set(plan.spot[v * 3], v);
-	const { geo, count, back, sheets } = sheetGeometry(it.object, plan.uv, plan.index, null, hem, (i) => seen.get(i) ?? 0, plan.loose);
+	const { geo, count, back, sheets } = sheetGeometry(it.object, plan.uv, plan.index, null, hem, (i) => seen.get(i) ?? 0, it.tear.low ? plan.loose : nearTear(plan, it.tear.sheet, rim, it.soft.pins, it.whole.scale, it.rim * 2));
 	// where it tore there is no hem: the roll thins to nothing
 	const thick = new Float32Array(particles.length / 3).fill(hemThick(it));
 	for (const c of torn) thick[triangles[c]] = thick[triangles[c % 3 === 2 ? c - 2 : c + 1]] = 0;
 	it.fine = null;
-	const rim = rimOf(it.tear.sheet);
 	it.draw = { torn: true, rim, keep: [...rim.map((r) => r.at), ...it.soft.pins], count, back, hem, sheets, thick, triangles, normals: new Float32Array(particles.length) };
+	if (!it.tear.low) {
+		const { kept } = it.tear.prep;
+		it.draw.pull = pullFor(geo, pullPlan(triangles, particles.length / 3, (c) => it.whole.uvAt(kept[(c / 3) | 0] * 3 + (c % 3)), it.uvSize));
+		it.draw.spot = plan.spot;
+		plan.frayed.forEach((/** @type {number} */ f, /** @type {number} */ v) => (geo.attributes.tpPull.array[v * 4 + 3] = geo.attributes.tpPull.array[(back ? count + v : v) * 4 + 3] = f));
+	}
 	if (it.surface) {
 		it.surface.geometry.dispose();
 		it.surface.geometry = geo;
@@ -380,7 +393,7 @@ function buildCloth(it, b) {
 	// a cell's half: thin enough to lie close, thick enough not to be stepped through
 	const cell = Math.sqrt((it.reach * it.reach) / 8 / Math.max(1, n));
 	// a cloth that lies on something keeps farther off it: an edge between two particles must not come through
-	it.thick = Math.min(0.04, Math.max(0.008, cell * (cfg.pin === 'none' ? 0.4 : 0.25)));
+	it.thick = Math.min(0.04, Math.max(0.008, cell * (cfg.pin === 'none' ? 0.3 : 0.25)));
 	it.soft = addCloth(RAPIER, qw?.world, { particles: world, triangles, pins, cloth: b.low ? { ...cfg, self: false } : cfg, radius: it.thick });
 	if (!it.soft) return note(object.uuid, 'big');
 	it.begin = box.getCenter(new THREE.Vector3());
@@ -389,7 +402,9 @@ function buildCloth(it, b) {
 	it.look = clothLook(cfg.fabric, b.low);
 	const flat = Float32Array.from(shape.particles, (x, i) => x * scale.getComponent(i % 3));
 	const t0 = shape.triangles;
-	it.look.measure(uvMetres(flat, t0, it.whole.uvAt), rimWidth(flat, t0), cfg.tear?.fray ?? 0.5);
+	it.uvSize = uvMetres(flat, t0, it.whole.uvAt);
+	it.rim = rimWidth(flat, t0);
+	it.look.measure(it.uvSize, it.rim, cfg.tear?.fray ?? 0.5);
 	if (torn) return drawnTorn(it);
 	let { index, uvs, of } = shape;
 	/** @type {{nu: number, nv: number} | null} */
@@ -406,6 +421,7 @@ function buildCloth(it, b) {
 	if (of && !it.fine) for (let v = of.length - 1; v >= 0; v--) seen.set(of[v], v);
 	const { geo, count, back, sheets } = sheetGeometry(object, uvs, index, shape.groups, hem, (i) => seen.get(i) ?? i);
 	it.draw = { grid, of, index, count, back, hem, sheets, thick: hemThick(it), triangles: shape.triangles, normals: it.fine ? new Float32Array(it.fine.length) : new Float32Array(n * 3) };
+	if (!b.low) it.draw.pull = pullFor(geo, pullPlan(shape.triangles, n, it.whole.uvAt, it.uvSize));
 	surfaceFor(it, geo);
 	note(object.uuid, null);
 }
@@ -851,6 +867,10 @@ function write(it) {
 			for (let i = 0; i < n; i++) nrm.array[n + i] = -nrm.array[i];
 		}
 		if (d.hem.length) writeHem(d.hem, it.fine ?? p, d.normals, d.thick, pos.array, nrm.array, d.sheets);
+		if (d.pull) {
+			writePull(d, pullOf(d.pull, raw), geo.attributes.tpPull.array);
+			geo.attributes.tpPull.needsUpdate = true;
+		}
 		pos.needsUpdate = nrm.needsUpdate = true;
 		return;
 	}
@@ -996,7 +1016,9 @@ function onBefore(...args) {
 		if (!it.drawn) continue;
 		if (s.parent !== scene) scene.add(s);
 		s.layers.mask = object.layers.mask;
+		// a fabric with a weave lets the light through by itself; any other wears the plain lit copy
 		s.material = it.look?.of(object.material) ?? object.material;
+		if (s.material === object.material && it.kind === 'cloth' && !budget().low) s.material = litMaterial(it, object.material);
 		s.castShadow = object.castShadow;
 		s.receiveShadow = object.receiveShadow;
 		s.renderOrder = object.renderOrder;

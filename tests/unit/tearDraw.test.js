@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { describe, it, expect } from 'vitest';
 import { tearSheet } from '../../src/lib/softbody/tearCore.js';
-import { tornPlan, writeTorn } from '../../src/lib/softbody/tearDraw.js';
+import { nearTear, rimOf, softenRim, tornPlan, writeTorn } from '../../src/lib/softbody/tearDraw.js';
 import { sheet } from '../../src/lib/softbody/clothCore.js';
 import { normalsOf } from '../../src/lib/softbody/softDraw.js';
 
@@ -30,7 +30,8 @@ describe('a torn sheet as drawn', () => {
 	it('torn: a ragged gap with threads across it, and nothing moved elsewhere', () => {
 		const { plan, draw } = make(slit);
 		const whole = make([]).draw().pos;
-		expect(plan.thread.length / 3).toBeGreaterThan(10);
+		// long runs are torn clean: a short slit has a clump or two, not a thread on every edge
+		expect(plan.thread.length / 3).toBeGreaterThan(4);
 		const { pos, nrm } = draw();
 		expect(pos.every(Number.isFinite) && nrm.every(Number.isFinite)).toBe(true);
 		const at = new Set();
@@ -62,5 +63,21 @@ describe('a torn sheet as drawn', () => {
 			flat += Math.abs((bent[a * 3 + 2] + bent[b * 3 + 2]) / 2 - want);
 		}
 		expect(off).toBeLessThan(flat * 0.35);
+	});
+	it('how near the tear is goes by the distance as drawn, not by faces: no steps along a slanting tear', () => {
+		const { torn, plan, draw } = make([[-0.9, -0.35, 0, 0.9, 0.3, 0]]);
+		const wide = 0.08;
+		const near = nearTear(plan, torn, rimOf(torn), [], [1, 1, 1], wide);
+		expect(near.length).toBe(plan.verts);
+		const { pos } = draw(softenRim(rimOf(torn), torn.particles, torn.particles.slice(), []));
+		const [nx, ny] = [-0.65, 1.8].map((v) => v / Math.hypot(0.65, 1.8));
+		let worst = 0;
+		for (let v = 0; v < plan.count; v++) {
+			if (Math.abs(pos[v * 3]) > 0.7) continue; // the ends curve round
+			const off = Math.abs((pos[v * 3] + 0.9) * nx + (pos[v * 3 + 1] + 0.35) * ny);
+			worst = Math.max(worst, Math.abs(near[v] - Math.max(0, 1 - off / wide)));
+		}
+		expect(worst).toBeLessThan(0.45);
+		for (let v = plan.count; v < plan.verts; v++) expect(near[v]).toBe(-1);
 	});
 });

@@ -1522,15 +1522,7 @@ function updateSpawnNodes(time, ctx) {
 			warnNoSimulation('spawn');
 			continue;
 		}
-		spawnerRef?.spawnFrom?.(node.id, template, {
-			at: vectorFrom(data.at, [data.x, data.y, data.z]),
-			// 31: a wired PLACE (the clap's point, objects-group frame) wins over the offset
-			...(isPlace(data.position) ? { position: [num(data.position[0]), num(data.position[1]), num(data.position[2])] } : {}),
-			count: data.count,
-			maxAlive: data.maxAlive,
-			interval: data.interval,
-			spread: data.spread
-		});
+		spawnerRef?.spawnFromNode?.(node.id, template, data);
 	}
 	// forget nodes that no longer exist, so a rebuilt node starts fresh
 	for (const id of [...spawnActed.keys()]) if (!nodes.some((n) => n.id === id)) spawnActed.delete(id);
@@ -1573,11 +1565,6 @@ function updateDecalStampNodes(time, ctx) {
 			.catch((err) => console.log('decal stamp failed', err));
 	}
 	for (const id of [...decalStampActed.keys()]) if (!nodes.some((n) => n.id === id)) decalStampActed.delete(id);
-}
-
-/** a finite [x, y, z] @param {any} v */
-function isPlace(v) {
-	return Array.isArray(v) && v.length >= 3 && v.slice(0, 3).every((n) => Number.isFinite(Number(n)));
 }
 
 /** a wired vector3 wins over the node's own dialled fallback.

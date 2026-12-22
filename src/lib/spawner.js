@@ -27,6 +27,7 @@ import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { objectsGroup } from '../stores/sceneStore';
 import { showToast } from '../stores/appStore';
+import { num } from './nodes/coerce.js';
 import { duplicateObject } from './objectActions';
 import { physicsAddBody, physicsRemoveBody, physicsDebug, isInitiator } from './physics';
 import { transientUuids, removeTransientObject } from './transientObjects';
@@ -92,6 +93,27 @@ function despawn(uuid) {
 	physicsRemoveBody(uuid); // free the body first: the object is about to leave the tree
 	removeTransientObject(uuid);
 }
+
+/**
+ * A Spawn node's inputs as spawnFrom's options (flowRuntime updateSpawnNodes).
+ * @param {any} data
+ */
+export function spawnOptionsOf(data) {
+	const three = (/** @type {any} */ v) => [num(v[0] ?? 0), num(v[1] ?? 0), num(v[2] ?? 0)];
+	const place = Array.isArray(data.position) && data.position.length >= 3 && data.position.slice(0, 3).every((/** @type {any} */ n) => Number.isFinite(Number(n)));
+	return {
+		// a wired vector wins over the dials
+		at: three(Array.isArray(data.at) ? data.at : [data.x, data.y, data.z]),
+		// 31: a wired PLACE (the clap's point, objects-group frame) wins over the offset
+		...(place ? { position: three(data.position) } : {}),
+		count: data.count,
+		maxAlive: data.maxAlive,
+		interval: data.interval,
+		spread: data.spread
+	};
+}
+/** @param {string} nodeId @param {string} templateUuid @param {any} data the node's inputs */
+export const spawnFromNode = (nodeId, templateUuid, data) => spawnFrom(nodeId, templateUuid, spawnOptionsOf(data));
 
 /**
  * Fire one spawn node.

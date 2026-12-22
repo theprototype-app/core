@@ -54,10 +54,14 @@ function wgsl(material, geometry = new W.BoxGeometry(1, 1, 1)) {
 }
 
 let said, scene;
+let clock = 0;
 beforeEach(() => {
 	vi.stubGlobal('requestAnimationFrame', () => 0);
 	globalScene.set((scene = new THREE.Scene()));
 	forceFurLevel('mid');
+	const real = performance.now.bind(performance);
+	const later = (clock += 60000); // growing rests in between
+	vi.spyOn(performance, 'now').mockImplementation(() => real() + later);
 	said = [];
 	for (const k of ['warn', 'error']) vi.spyOn(console, k).mockImplementation((...a) => said.push(a.join(' ').slice(0, 300)));
 });

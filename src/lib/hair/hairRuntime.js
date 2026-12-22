@@ -83,18 +83,16 @@ export function scanHair(root) {
 	const furry = [];
 	/** @type {typeof meshes} */
 	const next = new Map();
-	/** @type {Set<any>} */
-	let bare = new Set();
-	/** @param {any} o @param {any} hair @param {any} holder @param {any} [coat] */
-	const walk = (o, hair, holder, coat = null) => {
+	/** @param {any} o @param {any} hair @param {any} holder @param {any} [coat] @param {Set<any> | null} [bare] its parts without one */
+	const walk = (o, hair, holder, coat = null, bare = null) => {
 		const own = o.userData?.hair ? hairOf(o.userData.hair) : null;
 		const grown = own ? null : furOf(o.userData?.fur);
 		if (own) [hair, holder, coat] = [own, o, null];
 		if (grown) [hair, holder, coat] = [hairOf(paintedCoat(grown)), o, grown];
 		if (grown) bare = bareParts(o);
 		// many copies drawn as one mesh (an array, scatter) keep the painted coat: one that grew would stand on none of them
-		if (coat && bare.has(o)) hair = coat = null; // its own children too: a pupil on an eye
-		if (coat && o.isMesh && !o.isInstancedMesh && o.geometry?.attributes?.position && o.material) furry.push([o, coat, holder]);
+		if (coat && bare?.has(o)) hair = coat = null; // its own children too: a pupil on an eye
+		if (coat && o.isMesh && !o.isInstancedMesh && o.geometry?.attributes?.position && [o.material].flat().every(Boolean) && [o.material].flat().length) furry.push([o, coat, holder]);
 		if (hair && o.isMesh && o.geometry?.attributes?.position && o.material && (Array.isArray(o.material) ? o.material : [o.material]).every(canBeHair)) {
 			let e = meshes.get(o);
 			if (!e || e.low !== low || e.geometry !== o.geometry || e.source !== holder || !hasDeformer(o, ID)) {
@@ -117,7 +115,7 @@ export function scanHair(root) {
 			next.set(o, e);
 			if (hair.length > 0) long.push([o, hair, holder]);
 		}
-		for (const c of o.children) walk(c, hair, holder, coat);
+		for (const c of o.children) walk(c, hair, holder, coat, bare);
 	};
 	if (root) walk(root, null, null);
 	for (const mesh of meshes.keys()) if (!next.has(mesh)) removeDeformer(mesh, ID);

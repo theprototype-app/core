@@ -16,8 +16,10 @@ const coats = (o) => {
 	return out;
 };
 let scene, root;
+let clock = 0; // each look a second after the one before: growing rests in between
 const scan = (times = 5) => {
 	for (let i = 0; i < times; i++) {
+		clock += 10000;
 		scene.updateMatrixWorld(true);
 		scanHair(root);
 	}
@@ -30,6 +32,8 @@ const animal = () => {
 };
 beforeEach(async () => {
 	vi.stubGlobal('requestAnimationFrame', () => 0);
+	const real = performance.now.bind(performance);
+	vi.spyOn(performance, 'now').mockImplementation(() => real() + clock);
 	scene = new THREE.Scene();
 	root = new THREE.Group();
 	scene.add(root);
@@ -44,6 +48,7 @@ afterEach(() => {
 	furRuntime.forceFurLevel(null);
 	globalScene.set(null);
 	vi.unstubAllGlobals();
+	vi.restoreAllMocks();
 });
 
 describe('a furry object and its copies', () => {
@@ -85,11 +90,10 @@ describe('a furry object and its copies', () => {
 		const mesh = root.children[0].children[0];
 		const drawn = () => {
 			const m = coats(scene)[0];
-			vi.spyOn(performance, 'now').mockReturnValue((clock += 16));
+			clock += 16;
 			m.onBeforeRender(renderer, scene, camera);
 			return m.geometry.instanceCount;
 		};
-		let clock = 1e6;
 		scan(1);
 		mesh.visible = false; // inside the render call
 		expect(drawn()).toBeGreaterThan(0);
@@ -98,7 +102,6 @@ describe('a furry object and its copies', () => {
 		mesh.visible = true;
 		scan(1);
 		expect(drawn()).toBeGreaterThan(0);
-		vi.restoreAllMocks();
 	});
 	it('copies drawn as one mesh grow none', () => {
 		const src = root.children[0].children[0];
@@ -122,5 +125,58 @@ describe('a furry object and its copies', () => {
 		expect(made.reduce((n, c) => n + c.strands, 0)).toBeLessThanOrEqual(FUR_LEVELS.mid.strands);
 		expect(body.reach).toBeCloseTo(0.4, 1); // a tenth of the four metres it is long
 		expect(leg.reach).toBeCloseTo(body.reach, 6);
+	});
+	it('fur switched off and on all the time, or a mesh that keeps changing, does not grow every time', () => {
+		const holder = root.children[0];
+		const mesh = holder.children[0];
+		let grew = 0;
+		let seen = coats(scene)[0];
+		scan(1);
+		for (let i = 0; i < 40; i++) {
+			if (i % 2) mesh.geometry = mesh.geometry.clone();
+			holder.userData.fur = i % 4 === 1 ? null : { length: 0.05 };
+			clock += 10;
+			scene.updateMatrixWorld(true);
+			scanHair(root);
+			const now = coats(scene)[0];
+			if (now && now !== seen) grew++;
+			seen = now ?? seen;
+		}
+		expect(grew).toBeLessThan(6);
+		holder.userData.fur = { length: 0.05 };
+		scan(3);
+		expect(coats(scene).length).toBe(PARTS.length); // and it has its coat in the end
+	});
+	it('a heavy model has hairs without an undercoat; one without a material has none', () => {
+		const heavy = animal();
+		heavy.children[0].geometry = new THREE.SphereGeometry(0.5, 700, 400);
+		const broken = animal();
+		broken.children[0].material = [undefined];
+		root.clear();
+		root.add(heavy, broken);
+		scan(6);
+		expect(coats(scene).map((c) => c.name)).toEqual(['fur-coat']);
+	});
+	it('the undercoat gives back what it borrows from the mesh before it goes', () => {
+		const g = root.children[0].children[0].geometry;
+		const under = coats(scene).find((c) => c.name === 'fur-shells').geometry;
+		expect(under.attributes.position).toBe(g.attributes.position);
+		let left = null;
+		under.addEventListener('dispose', () => (left = [under.index, under.attributes.position]));
+		root.children[0].userData.fur = null;
+		scan(1);
+		expect(left).toEqual([null, undefined]);
+	});
+	it('an animal inside an animal does not give the outer one furry eyes', () => {
+		const outer = new THREE.Group();
+		outer.userData.fur = {};
+		const inner = animal();
+		const eye = new THREE.Mesh(new THREE.SphereGeometry(0.02, 8, 6), new THREE.MeshStandardMaterial());
+		outer.add(new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), new THREE.MeshStandardMaterial()), inner, eye);
+		root.clear();
+		root.add(outer);
+		scan(6);
+		expect(furRuntime.furDebug().coats.map((c) => c.uuid)).not.toContain(eye.uuid);
+		expect(furRuntime.furDebug().coats.length).toBe(2);
 	});
 });

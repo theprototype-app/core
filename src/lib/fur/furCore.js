@@ -27,16 +27,16 @@ export const FUR_PRESETS = Object.freeze([
 	{ value: 'meadow', label: 'Tall grass', fur: { ...FUR_DEFAULTS, kind: 'grass', length: 0.4, density: 0.7, lie: 0.35, clump: 0.4, messy: 0.8, shine: 0.2, sway: 0.9, comb: 'up', color: '#4b6a28', tip: '#b7b066' } }
 ]);
 
-/** @typedef {{ strands: number, links: number, shells: number, coats: number, parts: number, full: number, shadow: boolean }} Level */
+/** @typedef {{ strands: number, links: number, shells: number, coats: number, parts: number, full: number, layered: number, shadow: boolean }} Level */
 /** WHAT EACH LEVEL DRAWS. strands, links = ribbons on one coat and corners along each | shells = undercoat layers |
- * coats = how many animals grow one (the rest are painted) | parts = how many meshes in all | full = how many of them get all their strands; more share. `off` = the painted coat alone. Measured in the fur study.
+ * coats = how many animals grow one (the rest are painted) | parts = how many meshes in all | full = how many of them get all their strands; more share | layered = triangles the undercoat of all of them may draw; one past it has hairs alone. `off` = the painted coat alone. Measured in the fur study.
  * @type {Readonly<Record<'off' | 'simple' | 'low' | 'mid' | 'high', Level>>} */
 export const FUR_LEVELS = Object.freeze({
-	off: { strands: 0, links: 0, shells: 0, coats: 0, parts: 0, full: 1, shadow: false },
-	simple: { strands: 16000, links: 2, shells: 0, coats: 1, parts: 8, full: 1, shadow: false },
-	low: { strands: 36000, links: 2, shells: 9, coats: 2, parts: 16, full: 1, shadow: false },
-	mid: { strands: 66000, links: 3, shells: 13, coats: 8, parts: 64, full: 8, shadow: true },
-	high: { strands: 150000, links: 4, shells: 18, coats: 8, parts: 64, full: 4, shadow: true }
+	off: { strands: 0, links: 0, shells: 0, coats: 0, parts: 0, full: 1, layered: 0, shadow: false },
+	simple: { strands: 16000, links: 2, shells: 0, coats: 1, parts: 8, full: 1, layered: 0, shadow: false },
+	low: { strands: 36000, links: 2, shells: 9, coats: 2, parts: 16, full: 1, layered: 1.5e6, shadow: false },
+	mid: { strands: 66000, links: 3, shells: 13, coats: 8, parts: 64, full: 8, layered: 6e6, shadow: true },
+	high: { strands: 150000, links: 4, shells: 18, coats: 8, parts: 64, full: 4, layered: 9e6, shadow: true }
 });
 /** WHERE EACH DEVICE STARTS. pc: mid, timed on a fast desktop card with one animal (1.2 to 1.6 ms a frame, 0.8 without fur)
  * and with eight (5.8, 3.4 without). A weaker one is not timed: furGovernor steps it down. */
@@ -58,13 +58,17 @@ export function furGovernor(start, slow = start === 'mid' || start === 'high' ? 
 	let level = start;
 	let mean = 0;
 	let bad = 0;
+	let stuck = 0;
 	return {
 		get level() {
 			return level;
 		},
 		/** @param {number} ms since the frame before @returns {boolean} it dropped */
 		frame(ms) {
-			if (!(ms > 0) || ms > 250) return false; // a hidden tab, a loading hitch: says nothing about fur
+			// one long frame is a hidden tab or a loading hitch and says nothing about fur; several in a row do
+			stuck = ms > 250 ? stuck + 1 : 0;
+			if (!(ms > 0) || (ms > 250 && stuck < 4)) return false;
+			ms = Math.min(ms, 250);
 			mean = mean ? mean + (ms - mean) * 0.05 : ms;
 			bad = mean > slow ? bad + ms : 0;
 			if (bad < 2500 || level === 'off') return false;
@@ -130,6 +134,6 @@ export function bareParts(holder) {
 		for (const c of o.children) walk(c);
 	};
 	walk(holder);
-	const most = Math.max(0, ...parts.map((p) => p[1]));
+	const most = parts.reduce((m, p) => Math.max(m, p[1]), 0);
 	return new Set(parts.filter(([o, r]) => o !== holder && (painted ? o.geometry.attributes._fur?.itemSize !== 4 : r < most * 0.1)).map((p) => p[0]));
 }

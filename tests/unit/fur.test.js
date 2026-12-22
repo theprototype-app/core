@@ -29,6 +29,11 @@ describe('parts without a coat', () => {
 		const animal = new THREE.Group().add(body, ear, eye, own);
 		expect([...bareParts(animal)]).toEqual([eye]);
 	});
+	it('counts any number of parts', () => {
+		const g = new THREE.SphereGeometry(1, 3, 2);
+		const many = { userData: {}, children: Array.from({ length: 150000 }, () => ({ isMesh: true, geometry: g, userData: {}, children: [], matrixWorld: new THREE.Matrix4(), updateWorldMatrix() {} })) };
+		expect(bareParts(many).size).toBe(0);
+	});
 	it('where one part is painted, only painted parts have a coat', () => {
 		const [body, claws] = [part(1), part(1)];
 		body.geometry.setAttribute('_fur', new THREE.BufferAttribute(new Float32Array(body.geometry.attributes.position.count * 4), 4));
@@ -52,6 +57,11 @@ describe('levels', () => {
 		expect(g.level).toBe('low');
 		for (let i = 0; i < 1000; i++) g.frame(60);
 		expect(g.level).toBe('off');
+	});
+	it('drops when every frame is very slow', () => {
+		const g = furGovernor('mid');
+		for (let i = 0; i < 30; i++) g.frame(900);
+		expect(g.level).not.toBe('mid');
 	});
 });
 
@@ -88,6 +98,12 @@ describe('the coat', () => {
 			for (let j = 1; j < 40; j++) if (d(j) < d(best)) best = j;
 			expect(d(got[i])).toBeCloseTo(d(best), 6);
 		}
+	});
+	it('a dense heap and one far point do not ask every tuft', () => {
+		const p = Float32Array.from({ length: 60000 * 3 }, (_, i) => (i < 3 ? 1000 : Math.abs((Math.sin(i * 12.9898) * 43758.5453) % 1) * 0.001));
+		const t0 = performance.now();
+		nearestTuft(p, 6000, 60000);
+		expect(performance.now() - t0).toBeLessThan(2500); // half a minute without the limit
 	});
 	it('a box keeps its sides, a round thing has no seam, and fur lies along the skin', () => {
 		expect([...weldNormals(s.position, s.normal)]).toEqual([...s.normal]);
@@ -131,6 +147,13 @@ describe('grass on a big ground', () => {
 			expect(a).toBeCloseTo(0.5, 4);
 			expect(b).toBeCloseTo(-0.25, 4);
 		}
+	});
+	it('big triangles laid over each other thousands of times are no ground, and are given up at once', () => {
+		const quad = Float32Array.of(0, 0, 0, 0, 0, 100, 100, 0, 0, 100, 0, 100);
+		const index = Array.from({ length: 2000 }, () => [0, 1, 2, 2, 1, 3]).flat();
+		const t0 = performance.now();
+		expect(groundMap(quad, index, null, base, 0.1)).toBe(null);
+		expect(performance.now() - t0).toBeLessThan(1500); // 24 s without the limit
 	});
 	it('a painted bare half stays bare, a floor under a roof is not seen', () => {
 		const [p, index] = hill();

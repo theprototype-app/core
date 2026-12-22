@@ -31,6 +31,9 @@ let governor = null;
 /** @type {keyof typeof FUR_LEVELS | null} */
 let forced = null;
 let again = 0;
+/** nothing grows before this, and no mesh again before its own @type {WeakMap<any, number>} */
+const rested = new WeakMap();
+let rest = 0;
 
 const level = () => {
 	if (forced) return forced;
@@ -91,8 +94,9 @@ function herd(holder, meshes) {
 const thinner = (l, many) => Math.max(1, Math.ceil(many / l.full));
 
 /** @param {any} mesh @param {any} holder @param {import('./furCore.js').Fur} fur @param {import('./furCore.js').Level} l @param {number} many animals on this screen
- * @param {number} share its share of its animal's hairs @param {number} span how long its animal is, in the holder's units */
-function grow(mesh, holder, fur, l, many, share, span) {
+ * @param {number} share its share of its animal's hairs @param {number} span how long its animal is, in the holder's units
+ * @param {boolean} layers has it an undercoat */
+function grow(mesh, holder, fur, l, many, share, span, layers) {
 	const g = mesh.geometry;
 	const count = g.attributes.position.count;
 	if (count > MOST_VERTICES || (g.index?.count ?? 0) > MOST_VERTICES * 6) return null;
@@ -138,7 +142,7 @@ function grow(mesh, holder, fur, l, many, share, span) {
 	const long = (f, scale) => (grass ? f.length : f.length * span * holder.matrixWorld.getMaxScaleOnAxis()) / scale;
 	const most = Math.max(120, Math.round((l.strands * share * (grass ? 1 : 0.25 + 0.75 * fur.density)) / thinner(l, many)));
 	let want = most;
-	const shells = grass ? 0 : l.shells;
+	const shells = grass || !layers ? 0 : l.shells;
 	/** @type {ReturnType<typeof ground> | null} */
 	let field = null;
 	const up = grass ? new THREE.Vector3(0, 1, 0).applyMatrix3(new THREE.Matrix3().setFromMatrix4(whole).transpose()).normalize() : null;
@@ -342,6 +346,7 @@ function grow(mesh, holder, fur, l, many, share, span) {
 	/** what the mesh wears shows on its coat */
 	function look() {
 		const from = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+		if (!from) return;
 		for (const m of parts) {
 			const material = m.material;
 			if (now.color) material.color.set(now.color);
@@ -412,6 +417,12 @@ function grow(mesh, holder, fur, l, many, share, span) {
 				m.removeFromParent();
 				m.material.map = null;
 			}
+			// what the undercoat borrows from the mesh is the mesh's: freed with the coat, its buffers would be gone from the card
+			for (const m of parts) {
+				const o = m.geometry;
+				if (o.index && o.index === g.index) o.setIndex(null);
+				for (const [k, a] of Object.entries(o.attributes)) if (Object.values(g.attributes).includes(a)) o.deleteAttribute(k);
+			}
 			for (const t of trash) t.dispose();
 		}
 	};
@@ -456,6 +467,7 @@ const stretched = (mesh) => (mesh.isSkinnedMesh ? '' : stretch(mesh).toArray().m
 const skins = new WeakMap();
 /** @param {any} g */
 function skin(g) {
+	if (g.attributes.position.count > MOST_VERTICES || (g.index?.count ?? 0) > MOST_VERTICES * 6) return 0;
 	let a = skins.get(g);
 	if (a === undefined) skins.set(g, (a = areaOf(g.attributes.position.array.length === g.attributes.position.count * 3 ? g.attributes.position.array : read(g.attributes.position, 3), g.index?.array ?? null)));
 	return a;
@@ -495,10 +507,15 @@ export function scanFur(list) {
 			e.coat?.dispose();
 			coats.delete(m);
 		}
+	let layered = l.layered;
 	let until = 0; // one coat a look, and more while they are small: an animal of twenty parts does not come up piece by piece
 	for (const { m: mesh, fur, share, h } of chosen) {
 		const { holder, span } = h;
-		const key = SHAPE.map((k) => fur[k]).join() + name + thinner(l, herds.length) + stretched(mesh) + share.toFixed(2); // one animal more does not grow the others again
+		const made = SHAPE.map((k) => fur[k]).join() + name + thinner(l, herds.length) + stretched(mesh) + share.toFixed(2);
+		const triangles = fur.kind === 'grass' ? 0 : ((mesh.geometry.index?.count ?? mesh.geometry.attributes.position.count) / 3) * l.shells;
+		const layers = triangles <= layered;
+		if (layers) layered -= triangles; // one animal more does not grow the others again
+		const key = made + layers;
 		const e = coats.get(mesh);
 		const same = e && e.geometry === mesh.geometry && e.holder === holder && (!e.coat || e.coat.parts[0].parent === scene);
 		if (e && same) {
@@ -516,7 +533,13 @@ export function scanFur(list) {
 				continue;
 			}
 		}
-		if (until && performance.now() > until) {
+		// growing costs time: somebody who switches fur on and off, or a mesh that keeps changing, does not get it every time
+		const start = performance.now();
+		if (start < Math.max(rest, rested.get(mesh) ?? 0)) {
+			later(Math.max(rest, rested.get(mesh) ?? 0) - start + 5);
+			continue;
+		}
+		if (until && start > until) {
 			later(0);
 			continue;
 		}
@@ -525,10 +548,13 @@ export function scanFur(list) {
 		/** @type {ReturnType<typeof grow>} */
 		let coat = null;
 		try {
-			coat = grow(mesh, holder, fur, l, herds.length, share, span);
+			coat = grow(mesh, holder, fur, l, herds.length, share, span, layers);
 		} catch (err) {
 			console.log('fur could not grow', err); // not tried again until its shape changes
 		}
+		const cost = performance.now() - start;
+		rested.set(mesh, start + cost + Math.max(QUIET, cost * 10));
+		if (cost > 40) rest = start + cost * 3;
 		coats.set(mesh, { key, next: '', since: 0, geometry: mesh.geometry, holder, coat });
 		if (coat) for (const m of coat.parts) scene.add(m);
 	}

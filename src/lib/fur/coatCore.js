@@ -32,6 +32,7 @@ export function weldNormals(position, normal) {
 	return out;
 }
 
+const CROWD = 24;
 /** The nearest of `count` points to each of `many`, on a grid: a coat has too many hairs to ask every tuft.
  * @param {Float32Array} points @param {number} count @param {number} many @returns {Uint32Array} */
 export function nearestTuft(points, count, many) {
@@ -50,7 +51,7 @@ export function nearestTuft(points, count, many) {
 	for (let i = 0; i < count; i++) {
 		const k = key(at(i, 0), at(i, 1), at(i, 2));
 		const list = grid.get(k);
-		if (list) list.push(i);
+		if (list) list.length < CROWD && list.push(i); // points all in one place: any of them will do
 		else grid.set(k, [i]);
 	}
 	for (let i = 0; i < many; i++) {
@@ -127,10 +128,14 @@ export function groundMap(position, index, painted, base, fine) {
 	const [w, h] = span.map((s) => Math.min(512, Math.max(16, Math.ceil(s / fine))));
 	const data = new Float32Array(w * h * 4);
 	const high = new Float32Array(w * h).fill(-Infinity);
+	let work = 0; // a model can lay thousands of big triangles over each other: such a ground is no ground
+	const most = Math.max(16 * w * h, 2e6);
 	const long = (/** @type {number} */ i) => (painted ? Math.min(1, Math.max(0, painted[i * 4 + 3])) : 1);
 	for (let t = 0; t + 2 < index.length; t += 3) {
 		const v = [index[t], index[t + 1], index[t + 2]];
 		const [x, y] = [0, 2].map((k) => v.map((i) => ((at[i * 3 + k] - lo[k / 2]) / span[k / 2]) * (k ? h : w) - 0.5));
+		work += 1 + (Math.min(w, Math.max(...x) + 1) - Math.max(0, Math.min(...x) - 1)) * (Math.min(h, Math.max(...y) + 1) - Math.max(0, Math.min(...y) - 1));
+		if (!(work < most)) return null;
 		const area = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
 		if (!(Math.abs(area) > 1e-9)) continue;
 		const [a, b, c] = v.map((i) => at[i * 3 + 1]);

@@ -2,7 +2,7 @@ import { get } from 'svelte/store';
 import { objectsGroup, pokeScene, noteVisibility } from '../stores/sceneStore';
 import { peers, showToast } from '../stores/appStore';
 import { registerHistoryKind, registerHistoryMerge, recordEntry, sameJson } from './history';
-import { setShadowMapSize } from './lightParams';
+import { lightElement, setShadowMapSize } from './lightParams';
 import { setBaseVisible } from './flowRuntime';
 
 // 37 R1 — MULTI-SELECT v2: the Inspector writes that had NO undo before.
@@ -127,7 +127,7 @@ export function applyLightState(light, state) {
 export function sendLight(light) {
 	/** @type {any} */
 	const peer = get(peers);
-	peer?.send({ type: 'object', element: light.toJSON(), override: true });
+	peer?.send({ type: 'object', element: lightElement(light), override: true });
 }
 
 /** @param {Record<string, any>} a @param {Record<string, any>} b */

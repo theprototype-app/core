@@ -750,6 +750,8 @@
 				outlinedSelected: outlineEffectSelected?.selection.size ?? 0,
 				outlinedLocked: outlineEffectLocked?.selection.size ?? 0,
 				stackPasses: stackPasses.length,
+				// boot-diet: the width of each SMAA effect's lookup picture (160 once its lazy chunk arrived)
+				smaaArea: stackInstances.map((instance: any) => instance.object?.weightsMaterial?.uniforms.areaTexture.value?.image?.naturalWidth ?? 0),
 				// P4: the normal pass is not one of `stackPasses` (it is the chain's, not an
 				// entry's), so the suite needs it named to prove it is added ON DEMAND
 				normals: !!normalPass,

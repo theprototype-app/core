@@ -368,6 +368,7 @@
 	 */
 	async function markOpenedFromSessions(meta) {
 		const payload = await getSession(meta.id);
+		if (typeof payload?.keptPrivate === 'string') return; // opened private: the load named it (levels.openKeptPrivate)
 		const name = String(meta.name ?? '').trim() || 'Opened scene';
 		currentLevel.set({
 			hash: '',

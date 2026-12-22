@@ -156,7 +156,7 @@ describe('the readers of the table', () => {
 	test("a scene coming in calls every row's restore: the session apply, and the snapshot restore for the rows it carries", () => {
 		const door = src('sessionApply.js') + src('format/open.js');
 		expect(SCENE_FIELDS.filter((row) => row.restore && !door.includes(row.restore + '(')).map((row) => row.key)).toEqual([]);
-		const restore = fnBody(autosave, 'async function applyRestore(');
+		const restore = fnBody(autosave, 'async function applyRestoreNow(');
 		expect(SCENE_FIELDS.filter((row) => row.autosave === 'same' && row.restore && !restore.includes(row.restore + '(')).map((row) => row.key)).toEqual([]);
 		// and the snapshot restore reads each such field from the upgraded side fields, never from the raw snapshot
 		const raw = SCENE_FIELDS.filter((row) => row.autosave === 'same' && new RegExp('\\bsnapshot\\.' + row.key + '\\b').test(restore)).map((row) => row.key);

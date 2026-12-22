@@ -85,3 +85,66 @@ export function withPoses(root, nodes, patch) {
 	}
 	return out;
 }
+
+/** the material fields a motion clip drives (animationPreview's look channels) */
+const LOOK = ['opacity', 'transparent', 'metalness', 'roughness', 'emissiveIntensity', 'color', 'emissive'];
+
+/**
+ * What the pose parks hold (`nodes`: clips, the Timeline, constraints, swinging bones), copied out so the live scene can
+ * go on: `patch` with their poses added, the poses of bones and of what hangs on them (never wrapped, see withPoses),
+ * and their materials as they look now.
+ * @param {any} root @param {Iterable<any>} nodes @param {Map<any, any>} patch
+ * @returns {{patch: Map<any, any>, matrices: Map<string, number[]>, looks: Map<any, any>}}
+ */
+export function freezeHeld(root, nodes, patch) {
+	const out = new Map(patch);
+	/** @type {Map<string, number[]>} */
+	const matrices = new Map();
+	/** @type {Map<any, any>} */
+	const looks = new Map();
+	for (const node of new Set(nodes)) {
+		for (const m of [node.material].flat()) {
+			if (!m || looks.has(m)) continue;
+			const look = Object.create(m);
+			for (const key of LOOK) if (m[key] !== undefined) Object.defineProperty(look, key, { value: m[key]?.isColor ? m[key].clone() : m[key], enumerable: true, configurable: true, writable: true });
+			looks.set(m, look);
+		}
+		let bone = false;
+		for (let up = node; up && up !== root; up = up.parent) bone ||= !!up.isBone;
+		if (bone) {
+			node.updateMatrix();
+			matrices.set(node.uuid, node.matrix.toArray());
+			continue;
+		}
+		const own = out.get(node);
+		const userData = own?.userData ?? { ...node.userData };
+		// the lens is written in place; a constraint's weight replaces the list
+		if (!own?.userData && userData.camera) userData.camera = { ...userData.camera };
+		out.set(node, { ...own, userData, pose: own?.pose ?? poseOf(node) });
+	}
+	return { patch: out, matrices, looks };
+}
+
+/**
+ * Write each material in `looks` as it was frozen: another mesh may share it, so it is swapped where the writer reads
+ * materials, not per mesh. Returns the exporter.
+ * @template T @param {T} exporter @param {Map<any, any>} looks @returns {T}
+ */
+export function withLooks(exporter, looks) {
+	if (looks.size)
+		/** @type {any} */ (exporter).register((/** @type {any} */ writer) => {
+			const process = writer.processMaterialAsync.bind(writer);
+			writer.processMaterialAsync = (/** @type {any} */ material, /** @type {any} */ geometry) => process(looks.get(material) ?? material, geometry);
+			return {};
+		});
+	return exporter;
+}
+
+/** Put the frozen matrices into the written nodes (found by the uuid in their extras). @param {any} gltf @param {Map<string, number[]>} matrices */
+export function putMatrices(gltf, matrices) {
+	if (matrices.size)
+		for (const n of gltf?.nodes ?? []) {
+			const m = matrices.get(n.extras?.__uuid);
+			if (m) n.matrix = m;
+		}
+}

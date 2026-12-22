@@ -2,7 +2,7 @@
 // on play pages; the editor offers Keep running, a play page never does. Matched by content, tag or no tag.
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import { get } from 'svelte/store';
-import { loadSandbox, newGuest, foreignSlots, resumeForeign, holdForeign, removedSlots, noKeepRunning, REMOVED_TEXT } from '../../src/lib/sandbox/engine.js';
+import { loadSandbox, foreignSlot, foreignSettled, ELSEWHERE, newGuest, foreignSlots, resumeForeign, holdForeign, removedSlots, noKeepRunning, REMOVED_TEXT } from '../../src/lib/sandbox/engine.js';
 import { runScriptValue } from '../../src/lib/scriptRuntime.js';
 import { madeHereDebug, markMadeHere, noteKitCode, isDenied, originOf, denyCodes } from '../../src/lib/sandbox/madeHere.js';
 import { hashOf } from '../../src/lib/nodes/library/libraryState.js';
@@ -30,6 +30,8 @@ const scene = (/** @type {any} */ extra = {}) => ({
 
 beforeAll(async () => {
 	await loadSandbox();
+	for (const key of [ELSEWHERE, 'kit:doorkit']) foreignSlot(key);
+	await foreignSettled();
 });
 beforeEach(() => {
 	madeHereDebug.reset();

@@ -5,14 +5,16 @@
 // The drawn material INHERITS from the object's (Object.create): a colour, map or wetness changed on the object shows
 // at once and there is nothing to keep in step. It has its own id, listeners and program.
 import * as THREE from 'three';
+import { FABRICS } from './clothCore.js';
 
-/** weave = metres from yarn to yarn (0 = none), yarn = how uneven, crease = depth of the fine creases, through = light let through, fuzz = the soft rim
+/** weave = metres from yarn to yarn (0 = none), yarn = how uneven, crease = depth of the fine creases, through = light let through at the fabric's own weight, fuzz = the soft rim
  * @type {Record<string, {weave: number, yarn: number, crease: number, through: number, fuzz: number}>} */
 const LOOKS = {
 	silk: { weave: 0.0011, yarn: 0.04, crease: 0.9, through: 0.55, fuzz: 0.05 },
 	cotton: { weave: 0.0017, yarn: 0.07, crease: 1.3, through: 0.5, fuzz: 0.2 },
 	canvas: { weave: 0.0021, yarn: 0.07, crease: 0.85, through: 0.22, fuzz: 0.12 },
-	leather: { weave: 0, yarn: 0, crease: 0.4, through: 0, fuzz: 0 }
+	leather: { weave: 0, yarn: 0, crease: 0.4, through: 0.04, fuzz: 0 },
+	rubber: { weave: 0, yarn: 0, crease: 0, through: 0.02, fuzz: 0 }
 };
 
 const VERT_PARS = /* glsl */ `
@@ -245,8 +247,10 @@ export function clothLook(fabric, low) {
 		return m;
 	};
 	return {
-		/** @param {number[]} size metres one uv covers @param {number} rim metres @param {number} fray 0..1 */
-		measure(size, rim, fray) {
+		/** @param {number[]} size metres one uv covers @param {number} rim metres @param {number} fray 0..1 @param {number} [weight] kg a square metre */
+		measure(size, rim, fray, weight) {
+			const own = FABRICS[/** @type {keyof typeof FABRICS} */ (fabric)]?.weight ?? 0;
+			uni.tpClothA.value.w = Math.min(0.8, (k?.through ?? 0) * Math.exp(3 * (own - (weight ?? own))));
 			uni.tpClothSize.value.set(size[0], size[1]);
 			uni.tpClothB.value.set(k?.fuzz ?? 0, rim, Math.min(rim, 0.012 + 0.03 * fray), (k?.crease ?? 0) * 1.2);
 		},

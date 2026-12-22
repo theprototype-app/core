@@ -590,7 +590,7 @@ export function breakDebug(uuid) {
 	const it = items.get(uuid);
 	return {
 		things: items.size, chunks: rubble?.chunks.size ?? 0, stepMs: rubble?.stats.stepMs ?? 0, steps: rubble?.stats.steps ?? 0,
-		...(it && { why: it.why, pieces: it.mesh?.pieces.length ?? 0, gone: [...it.gone].sort((a, b) => a - b), hits: it.hits.length, drawn: !!it.surface, open: it.open, ready: !!it.mesh, flying: rubble ? [...rubble.chunks].filter((c) => c.it === it).length : 0 })
+		...(it && { why: it.why, pieces: it.mesh?.pieces.length ?? 0, gone: [...it.gone].sort((a, b) => a - b), hits: it.hits.length, last: it.hits.slice(-3).map((h) => ({ p: h.p, w: h.w, loose: h.loose.length, falls: h.falls.length })), drawn: !!it.surface, open: it.open, ready: !!it.mesh, flying: rubble ? [...rubble.chunks].filter((c) => c.it === it).length : 0 })
 	};
 }
 /** a thing with only these in it can be simulated */

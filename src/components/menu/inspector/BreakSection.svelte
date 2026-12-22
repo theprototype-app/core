@@ -35,7 +35,7 @@
 	];
 	const WHY = { none: 'There is no solid mesh here to break.', skinned: 'A figure with bones cannot break.', big: 'This mesh has too many triangles to break. Simplify it first.' };
 	const set = (/** @type {any} */ patch) => setBreakable(object.uuid, patch);
-	const color = $derived(cfg?.inside.startsWith('#') ? cfg.inside : '#b8b0a4');
+	const color = $derived(cfg?.inside.startsWith('#') ? cfg.inside : '#b8b0a4'); // tokens-ok: a picker's starting colour
 </script>
 
 {#snippet pick(/** @type {string} */ id, /** @type {string} */ label, /** @type {any[]} */ items, /** @type {string} */ value, /** @type {(v: any) => void} */ onchange)}

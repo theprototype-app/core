@@ -184,7 +184,7 @@ it('empty space cannot push code out of sight', () => {
 	expect(programText('a;' + ' '.repeat(5000) + 'b')).toBe('a; \u2026 5000 spaces \u2026 b');
 });
 it('newer lines do not push an open question out of the history', async () => {
-	const { keepNotices } = await vi.importActual('../../src/stores/appStore.js');
+	const { keepNotices } = /** @type {any} */ (await vi.importActual('../../src/stores/appStore.js'));
 	const list = Array.from({ length: 60 }, (_, i) => ({ id: 'n' + i }));
 	const kept = keepNotices(list, { n0: [] }).map((/** @type {any} */ n) => n.id);
 	expect(kept).toHaveLength(50);

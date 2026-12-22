@@ -4,7 +4,7 @@ import RAPIER from '@dimforge/rapier3d-simd-compat';
 import { addCloth, pushSoft, sane, STEP } from '../../src/lib/softbody/softWorld.js';
 import { clothOf, gridFor, sheet, pinned } from '../../src/lib/softbody/clothCore.js';
 import { tearOf } from '../../src/lib/softbody/tearCore.js';
-import { prepareTear, tornSheet, webOf, admit, givesAt, carryOn, gonePieces, TEAR_BUDGET } from '../../src/lib/softbody/tearWorld.js';
+import { prepareTear, tornSheet, webOf, admit, givesAt, carryOn, gonePieces, received, keepCut, TEAR_BUDGET } from '../../src/lib/softbody/tearWorld.js';
 
 beforeAll(() => RAPIER.init());
 const M = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 3, 0, 1];
@@ -25,6 +25,7 @@ function rig(raw, tear, w = 2, h = 1.4, cap = 1024) {
 		if (!got.sheet) return false;
 		o.soft = carryOn(RAPIER, world, o.soft, o.sheet, got.sheet, { matrix: M, cloth, radius: 0.015 });
 		o.sheet = got.sheet;
+		keepCut(prep, got.sheet);
 		o.rips.push(...got.rips);
 		o.web = webOf(prep, o.sheet);
 		return true;
@@ -102,6 +103,19 @@ describe('tearing in the solver', { timeout: 60000 }, () => {
 		console.log('shredded:', o.rips.length, 'rips', o.sheet.pieces, 'pieces', o.sheet.particles.length / 3, 'particles', each.toFixed(2), 'ms a step, worst', o.slow.toFixed(1));
 		expect(each).toBeLessThan(25);
 		expect(sane(o.soft.body.particlePositions(), 200)).toBe(true);
+	});
+	it('a list from somebody else keeps to the caps as well', () => {
+		const o = rig({ fabric: 'cotton', pin: 'top' }, {});
+		const hostile = Array.from({ length: 160 }, (_, i) => (i & 1 ? [-1, 0.7 - i / 120, 0, 1, 0.7 - i / 120, 0] : [-1 + i / 80, 0.7, 0, -1 + i / 80, -0.7, 0]));
+		const s = received(o.prep, hostile);
+		expect(s.particles.length / 3).toBeLessThanOrEqual(o.prep.most);
+		expect(s.pieces).toBeLessThanOrEqual(24);
+	});
+	it('cut on and on is the same as cut in one go', () => {
+		const o = rig({ fabric: 'silk', pin: 'left' }, { strength: 0.2 });
+		o.run(240, [25, 0, 5]);
+		const fresh = received(rig({ fabric: 'silk', pin: 'left' }, { strength: 0.2 }).prep, o.rips);
+		expect([...o.sheet.triangles]).toEqual([...fresh.triangles]);
 	});
 	it('worn cloth hangs with holes in it and does not fall apart', () => {
 		const o = rig({ fabric: 'cotton', pin: 'top' }, { worn: 0.8 }, 0.8, 2);

@@ -24,7 +24,7 @@ import { driven } from './softLoad.js';
 import { ropeOf, hang, ropePoints, frames } from './ropeCore.js';
 import { addCloth, addRope, pushSoft, sane } from './softWorld.js';
 import { refineSheet, normalsOf, quarter, ropeCurve, tubePlan, tubeIndex, writeTube, chainPlan, linkMatrix, linkShape } from './softDraw.js';
-import { startTear, followTears, judge, putAway, tickTears, onTearChange, tornDrawing, drawTorn } from './tearRuntime.js';
+import { startTear, followTears, judge, putAway, forgetTears, bladesOf, tickTears, onTearChange, tornDrawing, drawTorn } from './tearRuntime.js';
 
 /** particles: the most one cloth may have, and the most that move at once; steps a second
  * @type {Record<string, {one: number, all: number, rope: number, hz: number, low: boolean}>} */
@@ -426,6 +426,7 @@ function scan(root) {
 		if (!live.has(uuid)) {
 			drop(it);
 			items.delete(uuid);
+			forgetTears(uuid);
 			note(uuid, null);
 		}
 }
@@ -454,8 +455,10 @@ function surroundings(root) {
 	const soft = [...items.values()].filter((it) => it.soft && !it.gone && (it.cfg.collide || it.kind === 'rope'));
 	/** @type {{d: number, o: any}[]} */
 	const near = [];
+	const blades = bladesOf(items.values());
 	if (soft.some((it) => it.cfg.collide))
 		for (const o of root.children) {
+			if (blades.has(o.uuid)) continue;
 			const r = reachOf(o);
 			if (r < 0) continue;
 			o.getWorldPosition(_v);

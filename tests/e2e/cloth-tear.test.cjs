@@ -133,8 +133,7 @@ h.run(async () => {
 
 	// ---- 5
 	await h.eventually(() => all(ids.sheet), (v) => v.every((s) => s.rips === 1 && s.pieces === 2), '5: the banner\'s On Tear tore the sheet along its seam, once, on both', 20000);
-	const counted = await Promise.all([A, B].map((p) => tp(p, () => window.__ct.read(window.__ct.S.flowValues)['t-count'] ?? 0)));
-	h.check(counted.every((c) => c === 1), '5: and it counted one first tear on both ' + JSON.stringify(counted));
+	await h.eventually(() => Promise.all([A, B].map((p) => tp(p, () => window.__ct.read(window.__ct.S.flowValues)['t-count'] ?? 0))), (v) => v.every((c) => c === 1), '5: and it counted one first tear on both', 15000);
 
 	// ---- 6
 	const C = await h.setupPage(browser, 'C');

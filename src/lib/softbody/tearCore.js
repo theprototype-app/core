@@ -171,15 +171,11 @@ export function neighbours(tris, count) {
 }
 
 /**
- * The whole sheet cut along the rips. Nothing is taken away: two triangles let go of each other where a rip
- * runs between their middles, and a corner splits when the triangles round it no longer hold together.
- * @param {Float32Array} particles @param {Uint32Array} triangles @param {Rip[]} rips
- * @param {Int32Array} [beside] neighbours(triangles), when it is known already @returns {TornSheet}
+ * What a sheet is cut by, worked out once: who is beside whom, each triangle's middle and normal.
+ * @param {ArrayLike<number>} particles @param {Uint32Array} triangles
  */
-export function tearSheet(particles, triangles, rips, beside = neighbours(triangles, particles.length / 3)) {
-	const count = particles.length / 3;
+export function layout(particles, triangles) {
 	const nt = triangles.length / 3;
-	/** middle of each triangle, and its normal */
 	const mid = new Float32Array(nt * 3);
 	const nrm = new Float32Array(nt * 3);
 	for (let t = 0; t < nt; t++) {
@@ -191,7 +187,16 @@ export function tearSheet(particles, triangles, rips, beside = neighbours(triang
 		const l = Math.hypot(x, y, z) || 1;
 		nrm.set([x / l, y / l, z / l], t * 3);
 	}
-	const parted = new Uint8Array(triangles.length);
+	return { beside: neighbours(triangles, particles.length / 3), mid, nrm };
+}
+
+/**
+ * Marks the edges (by corner) that let go: two triangles part where a rip runs between their middles.
+ * Adds to `parted`, so a cloth that is torn on and on is not cut from the start each time.
+ * @param {Uint32Array} triangles @param {ReturnType<typeof layout>} lay @param {Rip[]} rips @param {Uint8Array} parted
+ */
+export function part(triangles, lay, rips, parted) {
+	const { beside, mid, nrm } = lay;
 	for (const r of rips) {
 		const dx = r[3] - r[0];
 		const dy = r[4] - r[1];
@@ -223,6 +228,20 @@ export function tearSheet(particles, triangles, rips, beside = neighbours(triang
 			for (let k = o * 3; k < o * 3 + 3; k++) if (beside[k] === t) parted[k] = 1;
 		}
 	}
+	return parted;
+}
+
+/**
+ * The sheet with those edges let go. Nothing is taken away; a corner splits when the triangles round it no longer
+ * hold together. A corner no torn edge touches stays one, whatever its mesh looks like there (islands that meet in
+ * a point, three faces on an edge).
+ * @param {Float32Array} particles @param {Uint32Array} triangles @param {Int32Array} beside @param {Uint8Array} parted @returns {TornSheet}
+ */
+export function split(particles, triangles, beside, parted) {
+	const count = particles.length / 3;
+	const nt = triangles.length / 3;
+	const touched = new Uint8Array(count);
+	for (let c = 0; c < triangles.length; c++) if (parted[c]) touched[triangles[c]] = touched[triangles[c % 3 === 2 ? c - 2 : c + 1]] = 1;
 	// corners that still hold together, joined over every edge that is whole
 	const root = new Int32Array(triangles.length);
 	for (let i = 0; i < root.length; i++) root[i] = i;
@@ -251,10 +270,15 @@ export function tearSheet(particles, triangles, rips, beside = neighbours(triang
 	const named = new Map();
 	const taken = new Uint8Array(count);
 	for (let c = 0; c < triangles.length; c++) {
+		const v = triangles[c];
+		if (!touched[v]) {
+			taken[v] = 1;
+			out[c] = v;
+			continue;
+		}
 		const r = find(c);
 		let p = named.get(r);
 		if (p === undefined) {
-			const v = triangles[c];
 			// the first keeps the old number, so pins and most of the sheet stay as they are
 			if (!taken[v]) {
 				taken[v] = 1;
@@ -282,19 +306,34 @@ export function tearSheet(particles, triangles, rips, beside = neighbours(triang
 	return { particles: at, triangles: out, from: new Uint32Array(from), torn: new Uint32Array(torn), pieces, scraps };
 }
 
-/**
- * Damage it is made with leaves holes: whatever hangs on no pin is gone, not lying on the floor (with no pins,
- * the biggest piece stays). @param {TornSheet} s @param {Iterable<number>} pins particles of the whole sheet @returns {TornSheet}
- */
-export function dropLoose(s, pins) {
-	const n = s.particles.length / 3;
+/** the whole sheet cut along the rips, in one go @param {Float32Array} particles @param {Uint32Array} triangles @param {Rip[]} rips @returns {TornSheet} */
+export function tearSheet(particles, triangles, rips) {
+	const lay = layout(particles, triangles);
+	return split(particles, triangles, lay.beside, part(triangles, lay, rips, new Uint8Array(triangles.length)));
+}
+
+/** which particles hold together: find(i) is the same for all of one piece @param {ArrayLike<number>} tris @param {number} n */
+export function groups(tris, n) {
 	const root = Int32Array.from({ length: n }, (_, i) => i);
 	/** @param {number} i */
 	const find = (i) => {
 		while (root[i] !== i) i = root[i] = root[root[i]];
 		return i;
 	};
-	for (let c = 0; c < s.triangles.length; c += 3) for (const k of [1, 2]) root[find(s.triangles[c + k])] = find(s.triangles[c]);
+	for (let c = 0; c < tris.length; c += 3) for (const k of [1, 2]) root[find(tris[c + k])] = find(tris[c]);
+	return find;
+}
+
+/**
+ * Damage it is made with leaves holes: whatever was torn off its pins is gone, not lying on the floor. A part
+ * that never had a pin (a mesh of several islands, a cloth nobody pinned) keeps its biggest piece.
+ * @param {TornSheet} s @param {Iterable<number>} pins particles of the whole sheet @param {ArrayLike<number>} whole its triangles
+ * @returns {TornSheet}
+ */
+export function dropLoose(s, pins, whole) {
+	const n = s.particles.length / 3;
+	const find = groups(s.triangles, n);
+	const island = groups(whole, s.from.reduce((a, b) => Math.max(a, b), 0) + 1);
 	const held = new Set(pins);
 	/** @type {Map<number, number>} */
 	const size = new Map();
@@ -307,7 +346,14 @@ export function dropLoose(s, pins) {
 	}
 	// a pin that holds a corner and nothing else is no cloth
 	for (const r of stay) if (/** @type {number} */ (size.get(r)) < 4) stay.delete(r);
-	if (!stay.size) stay.add([...size].reduce((a, b) => (b[1] > a[1] ? b : a))[0]);
+	/** @type {Map<number, number>} island -> the piece of it that stays */
+	const best = new Map();
+	for (const [r, k] of size) {
+		const land = island(s.from[r]);
+		const had = best.get(land);
+		if (had === undefined || (stay.has(r) ? 1e9 : k) > (stay.has(had) ? 1e9 : (size.get(had) ?? 0))) best.set(land, r);
+	}
+	for (const r of best.values()) stay.add(r);
 	const to = new Int32Array(n).fill(-1);
 	/** @type {number[]} */
 	const from = [];
@@ -477,14 +523,13 @@ export function bladeRip(rest, tris, pos, quad, last = null, near = Infinity) {
 	/** @param {number[]} a @param {number[]} b */
 	const apart = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 	if (last && Math.min(...hits.map((h) => apart(h, /** @type {number[]} */ (last)))) <= near) hits.push(last);
-	let far = 1e-4;
+	const far = 1e-4;
 	/** @type {number[][] | null} */
 	let ends = null;
-	for (let i = 0; i < hits.length; i++)
-		for (let j = i + 1; j < hits.length; j++) {
-			const d = apart(hits[i], hits[j]);
-			if (d > far) [far, ends] = [d, [hits[i], hits[j]]];
-		}
+	// one stroke is nearly straight: the furthest from any of it is an end, and the furthest from that the other
+	const from = hits.reduce((a, b) => (apart(b, hits[0]) > apart(a, hits[0]) ? b : a));
+	const to = hits.reduce((a, b) => (apart(b, from) > apart(a, from) ? b : a));
+	if (apart(from, to) > far) ends = [from, to];
 	if (!ends) return { rip: null, last: hits[0] };
 	// it goes on from the end it has not been at
 	const next = last && apart(ends[0], last) > apart(ends[1], last) ? ends[0] : ends[1];

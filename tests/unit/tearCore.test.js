@@ -1,6 +1,6 @@
 // @ts-nocheck
 import { describe, it, expect } from 'vitest';
-import { tearOf, ripsOf, tearSheet, threads, overloads, seamShare, seamsOf, wornRips, bladeRip, dropLoose, tearLimit, neighbours, MAX_RIPS } from '../../src/lib/softbody/tearCore.js';
+import { tearOf, ripsOf, tearSheet, threads, overloads, seamShare, seamsOf, wornRips, bladeRip, dropLoose, tearLimit, MAX_RIPS } from '../../src/lib/softbody/tearCore.js';
 import { sheet, gridFor, pinned } from '../../src/lib/softbody/clothCore.js';
 
 const make = (w = 2, h = 1, detail = 2, cap = 1024) => {
@@ -77,6 +77,19 @@ describe('a rip', () => {
 		const s = tearSheet(p, t, [[0.1, 0.5, 0, 0.1, -0.5, 0]]);
 		for (const i of pinned(p, 'top', [])) expect(s.from[i]).toBe(i);
 	});
+	it('a mesh with islands that meet in a point, or three faces on an edge, stays number for number as it was', () => {
+		const p = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, -1, 0, 0, 0, -1, 0, 0, 0, 1, 1, 1, 0]);
+		for (const t of [[0, 1, 2, 0, 3, 4], [0, 1, 2, 0, 1, 5, 0, 1, 6]]) expect([...tearSheet(p, new Uint32Array(t), []).triangles]).toEqual(t);
+	});
+	it('damage takes no island that never had a pin', () => {
+		const { p, t } = make(1, 1, 1);
+		const n = p.length / 3;
+		const both = new Float32Array([...p, ...p.map((v, i) => (i % 3 === 0 ? v + 3 : v))]);
+		const tris = new Uint32Array([...t, ...t.map((v) => v + n)]);
+		const s = dropLoose(tearSheet(both, tris, [[-0.5, 0.1, 0, 0.5, 0.1, 0]]), pinned(p, 'top', []), tris);
+		expect(s.pieces).toBe(2);
+		expect(s.triangles.length).toBeGreaterThan(t.length * 1.2);
+	});
 	it('stays on its own layer of a folded mesh', () => {
 		const { p, t } = make(1, 1, 1);
 		const n = p.length / 3;
@@ -87,10 +100,9 @@ describe('a rip', () => {
 	it('is quick on the biggest sheet with the most rips', () => {
 		const { p, t } = make(2, 2, 3);
 		const rips = Array.from({ length: MAX_RIPS }, (_, i) => [Math.sin(i), Math.cos(i * 1.7), 0, Math.sin(i) + 0.1, Math.cos(i * 1.7) + 0.05, 0]);
-		const beside = neighbours(t, p.length / 3);
-		tearSheet(p, t, rips, beside);
+		tearSheet(p, t, rips);
 		const t0 = performance.now();
-		tearSheet(p, t, rips, beside);
+		tearSheet(p, t, rips);
 		expect(performance.now() - t0).toBeLessThan(60);
 	});
 });
@@ -153,7 +165,7 @@ describe('damage it is made with', () => {
 		for (const i of pinned(p, 'top', [])) expect(s.from.filter((v) => v === i).length).toBe(1);
 		// what came right off is a hole, not a scrap that falls when the scene opens
 		expect(s.pieces + s.scraps).toBeGreaterThan(1);
-		const left = dropLoose(s, pinned(p, 'top', []));
+		const left = dropLoose(s, pinned(p, 'top', []), t);
 		expect(left.pieces).toBe(1);
 		expect(pieces(left)).toBe(1);
 		expect(left.triangles.length).toBeLessThan(t.length);

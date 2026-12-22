@@ -1,0 +1,4 @@
+- **Cloth can tear.** Turn on Tears for a cloth (Inspector, Cloth) and it gives way while the game runs: pulled too hard by a gale, hit by something heavy, or cut by an object you pick as its blade. Weak seams give first, torn edges are ragged with loose threads, and everyone in the session sees the same tear in the same place, someone who joins later too. When the run stops the cloth is whole again.
+- **Torn already**: a slider for rags and holes a cloth is made with, for old banners and pirate flags.
+- **Nodes**: **On Tear** (when it starts to tear, at each new tear, or when a piece comes off) and **Tear Cloth**.
+- The connected AI can set all of it: `cloth.tear`, `cloth.tearStrength`, `cloth.tearSeam`, `cloth.tearBlade`, `cloth.tearWorn`, `cloth.tearFray`.

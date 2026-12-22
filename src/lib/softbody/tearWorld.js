@@ -5,7 +5,7 @@
 
 import { addCloth } from './softWorld.js';
 import { normalsOf } from './softDraw.js';
-import { tearSheet, dropLoose, neighbours, threads, seamShare, seamsOf, wornRips, overloads, tearLimit, MAX_RIPS } from './tearCore.js';
+import { tearSheet, dropLoose, layout, part, split, groups, threads, seamShare, seamsOf, wornRips, overloads, tearLimit, MAX_RIPS } from './tearCore.js';
 
 /** particles a cloth may gain by tearing, as a share of its own; loose pieces at once */
 export const MORE_PARTICLES = 0.35;
@@ -18,8 +18,9 @@ export const TEAR_BUDGET = { high: { pieces: 12, threads: 1400 }, low: { pieces:
  *   cloth: {stretch: number}, tear: import('./tearCore.js').Tear}} o particles in object space
  */
 export function prepareTear(o) {
-	const whole = tearSheet(o.particles, o.triangles, [...wornRips(o.particles, o.tear.worn, o.pinMode), ...o.tear.cuts]);
-	const all = whole.pieces + whole.scraps > 1 ? dropLoose(whole, o.pins) : whole;
+	const made = [...wornRips(o.particles, o.tear.worn, o.pinMode), ...o.tear.cuts];
+	const whole = tearSheet(o.particles, o.triangles, made);
+	const all = made.length ? dropLoose(whole, o.pins, o.triangles) : whole;
 	const tris = all.triangles;
 	/** the sheet in metres, for its threads' real length */
 	const metres = all.particles.map((v, i) => v * o.scale[i % 3]);
@@ -37,7 +38,9 @@ export function prepareTear(o) {
 		kept,
 		metres,
 		cell,
-		beside: neighbours(tris, all.particles.length / 3),
+		lay: layout(all.particles, tris),
+		/** the edges the first `n` rips let go: rips are only ever added */
+		cut: /** @type {{n: number, parted: Uint8Array}} */ ({ n: 0, parted: new Uint8Array(tris.length) }),
 		seams: seamsOf(o.particles, o.tear),
 		limit: tearLimit(o.cloth.stretch, o.tear.strength),
 		edges: (tris.length * 3) / 6,
@@ -50,7 +53,10 @@ export function prepareTear(o) {
  * @param {ReturnType<typeof prepareTear>} prep @param {import('./tearCore.js').Rip[]} rips
  */
 export function tornSheet(prep, rips) {
-	const s = tearSheet(prep.base.particles, prep.base.triangles, rips, prep.beside);
+	const tris = prep.base.triangles;
+	const from = prep.cut.n <= rips.length ? prep.cut : { n: 0, parted: new Uint8Array(tris.length) };
+	const parted = part(tris, prep.lay, rips.slice(from.n), from.parted.slice());
+	const s = split(prep.base.particles, tris, prep.lay.beside, parted);
 	/** @type {number[]} */
 	const pins = [];
 	/** @type {number[]} the whole sheet's particle each of those pins is */
@@ -61,9 +67,23 @@ export function tornSheet(prep, rips) {
 		pins.push(i);
 		pinOf.push(was);
 	});
-	return { ...s, torn: new Uint32Array([...prep.base.torn, ...s.torn]), live: s.torn.length, pins, pinOf };
+	return { ...s, parted, count: rips.length, torn: new Uint32Array([...prep.base.torn, ...s.torn]), live: s.torn.length, pins, pinOf };
 }
 /** @typedef {ReturnType<typeof tornSheet>} Sheet */
+
+/** this sheet is the one now: the next rips are cut into it @param {ReturnType<typeof prepareTear>} prep @param {Sheet} s */
+export const keepCut = (prep, s) => void (prep.cut = { n: s.count, parted: s.parted });
+
+/** may a sheet be made like this at all? What another peer sends keeps to it too (twice the pieces: its device may hold more)
+ * @param {ReturnType<typeof prepareTear>} prep @param {Sheet} s @param {number} pieces */
+const fits = (prep, s, pieces) => s.pieces <= pieces && s.scraps <= pieces * 2 && s.particles.length / 3 <= prep.most;
+/** the sheet with as many of the rips as it can take, first ones first @param {ReturnType<typeof prepareTear>} prep @param {import('./tearCore.js').Rip[]} rips @returns {Sheet} */
+export function received(prep, rips) {
+	for (let n = rips.length; ; n = n >> 1) {
+		const s = tornSheet(prep, rips.slice(0, n));
+		if (!n || fits(prep, s, TEAR_BUDGET.high.pieces * 2)) return s;
+	}
+}
 
 /** where the threads are and how loaded, for overloads(); made anew after each rip @param {ReturnType<typeof prepareTear>} prep @param {Sheet} s */
 export function webOf(prep, s) {
@@ -95,7 +115,7 @@ export function admit(prep, rips, more, budget) {
 	let take = more.slice(0, Math.max(0, MAX_RIPS - rips.length));
 	while (take.length) {
 		const sheet = tornSheet(prep, [...rips, ...take]);
-		if (sheet.pieces <= budget.pieces && sheet.scraps <= budget.pieces * 2 && sheet.particles.length / 3 <= prep.most) return { rips: take, sheet, full: false };
+		if (fits(prep, sheet, budget.pieces)) return { rips: take, sheet, full: false };
 		take = take.slice(0, take.length >> 1);
 	}
 	return { rips: [], sheet: null, full: more.length > 0 };
@@ -140,13 +160,7 @@ export function carryOn(RAPIER, world, soft, was, next, o) {
  * @param {Sheet} s @param {ArrayLike<number>} pos @param {number[]} centre @param {number} reach @returns {number[]} */
 export function gonePieces(s, pos, centre, reach) {
 	const n = s.particles.length / 3;
-	const root = Int32Array.from({ length: n }, (_, i) => i);
-	/** @param {number} i */
-	const find = (i) => {
-		while (root[i] !== i) i = root[i] = root[root[i]];
-		return i;
-	};
-	for (let c = 0; c < s.triangles.length; c += 3) for (const k of [1, 2]) root[find(s.triangles[c + k])] = find(s.triangles[c]);
+	const find = groups(s.triangles, n);
 	const held = new Set(s.pins.map(find));
 	/** @type {Set<number>} */
 	const away = new Set();

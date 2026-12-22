@@ -17,6 +17,12 @@ const MB = 1024 * 1024;
 const biggest = () => Math.max(...memories.map((m) => m.buffer.byteLength)) / MB;
 const current = () => memories[memories.length - 1].buffer.byteLength / MB;
 
+// These rows are about memory. Filling it takes a good part of an entry's 250 ms, and more than that on a loaded machine,
+// where the time limit would stop the code first: the clock runs at a tenth of its speed here (sandboxTime.test.js has
+// the time limit)
+const clock = performance.now.bind(performance);
+performance.now = () => clock() / 10;
+
 const engine = await import('../../src/lib/sandbox/engine.js');
 const { compileInGuest, runValueInGuest, forgetCompiled } = await import('../../src/lib/sandbox/scripts.js');
 const { runPanelScriptInGuest } = await import('../../src/lib/sandbox/panels.js');
@@ -66,7 +72,10 @@ beforeEach(async () => {
 	await loadSandbox();
 	forgetCompiled();
 });
-afterAll(() => void (WebAssembly.Memory = RealMemory));
+afterAll(() => {
+	WebAssembly.Memory = RealMemory;
+	performance.now = clock;
+});
 
 describe('the guest heap limit holds', () => {
 	for (const [what, body] of Object.entries({ buffers: BUFFERS, 'small objects': SMALL, text: TEXT, 'buffers, the error caught': CAUGHT })) {

@@ -188,6 +188,47 @@ describe('the engine file', () => {
 	});
 });
 
+describe('one frame', () => {
+	/** @returns {Promise<() => string>} calls code made elsewhere that only stops at its deadline */
+	const hanging = async () => {
+		const slot = 'frame' + ++n;
+		foreignSlot(slot, slot);
+		await foreignSettled();
+		await new Promise((r) => setTimeout(r));
+		const g = newForeignGuest(slot, {}, ['globalThis.__go = () => { for (;;) {} };'], slot);
+		return () => {
+			try {
+				g.callEntry('__go');
+				return 'ran';
+			} catch (e) {
+				return /stopped/.test(e.message) ? 'stopped' : e.name;
+			}
+		};
+	};
+	it('a slow entry does not make room for more by making its frame old', async () => {
+		const call = await hanging();
+		foreignFrame();
+		const t = performance.now();
+		const out = Array.from({ length: 12 }, call);
+		expect(out).toEqual(['stopped', ...Array(11).fill('SandboxPaused')]);
+		expect(performance.now() - t).toBeLessThan(800); // (12 x 250 ms before)
+	});
+	it('and frames made long that way pause the slot', async () => {
+		const call = await hanging();
+		let ms = 0;
+		for (let frame = 0; frame < 6; frame++) {
+			foreignFrame();
+			const t = performance.now();
+			for (let i = 0; i < 42; i++) call();
+			ms += performance.now() - t;
+			await new Promise((r) => setTimeout(r));
+		}
+		foreignFrame();
+		expect(foreignSlots().find((s) => s.key === 'frame' + n).paused).toBe(true);
+		expect(ms).toBeLessThan(2500); // (63 s before)
+	}, 90000);
+});
+
 describe('honest code beside it', () => {
 	it('behaviours that load together all start', async () => {
 		const file = (i) => `let s = ${i}; for (let k = 0; k < 40000; k++) s += k % 7; export default behaviour({ state: { s }, start() {} });`;

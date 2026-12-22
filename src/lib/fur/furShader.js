@@ -255,11 +255,11 @@ const SHELL_DOT = /* glsl */ `
 		float streak = 0.5;
 		if (far > 0.0) {
 			streak = (fuNoise(at * 0.45) + fuNoise((at + lay * 3.0) * 0.45) + fuNoise((at - lay * 3.0) * 0.45)) / 3.0;
-			streak = mix(clamp(0.5 + (streak - 0.5) * 2.4, 0.0, 1.0), 0.5, smoothstep(0.4, 1.2, size * 0.45));
+			streak = mix(clamp(0.5 + (streak - 0.5) * 1.6, 0.0, 1.0), 0.5, smoothstep(0.4, 1.2, size * 0.45));
 		}
 		fuR = vec4(mix(luck, vec3(streak), far), 0.5);
-		fuK.z *= mix(1.0, 0.68 + 0.6 * streak, far);
-		fuK.z *= mix(0.66, 1.06, lump);
+		fuK.z *= mix(1.0, 0.78 + 0.42 * streak, far);
+		fuK.z *= mix(0.76, 1.02, lump);
 		fuK.w = 1.0 / max(size * mix(3.0, 0.6, far), 1e-3);
 		if (fuCover <= 0.5) discard; // hair or none: alpha to coverage draws lines and dots on some cards
 	}
@@ -269,7 +269,7 @@ const SHELL_DOT = /* glsl */ `
 const BLADE = /* glsl */ `
 if (fuTime.z > 0.5) {
 	float near = smoothstep(2.0, 6.0, vHsK.w);
-	diffuseColor.rgb *= mix(1.0, 0.8 + 0.34 * smoothstep(0.0, 0.35, abs(vHsK.y)) + 0.1 * vHsK.y, near);
+	diffuseColor.rgb *= mix(1.0, 0.8 + 0.34 * smoothstep(0.0, 0.35, abs(vHsK.y)) + 0.1 * clamp(vHsK.y, -1.0, 1.0), near);
 	diffuseColor.rgb *= mix(vec3(0.86, 1.0, 0.9), vec3(1.22, 1.04, 0.8), vHsR.x);
 	diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.38, 0.29, 0.12), 0.65 * smoothstep(0.88, 0.94, vHsR.w) * smoothstep(0.1, 0.5, vHsK.x));
 }`;
@@ -291,7 +291,8 @@ export const shellFragment = (s) =>
 	tipped(strandFragment(s))
 		.replaceAll('vHsR', 'fuR')
 		.replace('varying vec4 fuR;', '')
-		.replace(/float along = vHsK\.x;/, 'float along = fuK.x;')
+		.replace('float along = clamp(vHsK.x, 0.0, 1.0);', 'float along = fuK.x;')
+		.replace('hrOpen = mix(0.13', 'hrGloss *= 0.45; // the undercoat is matt: at the rim it would go pale\n	hrOpen = mix(0.13')
 		.replaceAll('vHsK.w', 'fuK.w')
 		.replaceAll('vHsK.z', 'fuK.z')
 		.replace('#include <common>', '#include <common>\n' + SHELL_CELL)

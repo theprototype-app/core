@@ -287,17 +287,18 @@ varying vec4 vHsR;
 
 const STRAND_BODY = /* glsl */ `
 {
-	float along = vHsK.x;
+	// at the rim of a sliver the card reads past its corners, far past them: unclamped, the powers below turn that into black dots
+	float along = clamp(vHsK.x, 0.0, 1.0);
 	hrWet = hsWet * hrB.z;
 	hrT = normalize(vHsT);
 	vec3 V = normalize(vViewPosition);
-	vec3 side = normalize(cross(hrT, V));
+	vec3 side = normalize(cross(hrT, V) + vec3(1e-6));
 	// a hair under a pixel wide is an average of hairs: its own quirks fade, or they would sparkle as it moves
 	float own = smoothstep(0.6, 2.5, vHsK.w);
 	float vary = hrB.x * mix(0.35, 1.0, own);
 	float r = vHsR.x * 2.0 - 1.0;
 	vec3 out3 = normalize(vHsN);
-	normal = normalize(out3 * 0.8 + V * 0.25 + side * vHsK.y * 0.5 * own);
+	normal = normalize(out3 * 0.8 + V * 0.25 + side * clamp(vHsK.y, -1.0, 1.0) * 0.5 * own);
 	float apart = smoothstep(0.03, 0.4, along) * (1.0 - 0.6 * hrWet); // locks tell apart further down, not where they come up
 	float lockR = (vHsR.y * 2.0 - 1.0) * apart; // shared by a lock
 	vec3 shade = material.diffuseColor * (1.0 + (0.5 * r + 0.6 * lockR) * vary) * mix(vec3(1.0), vec3(1.12, 0.98, 0.84), (vHsR.y - 0.35) * vary * 1.4 * apart);
@@ -314,7 +315,7 @@ const STRAND_BODY = /* glsl */ `
 	// the shine breaks up lock by lock
 	hrGloss *= 0.75 + 0.3 * sin(lockR * 37.0 + along * 3.0 * (1.0 - hrWet)) * (1.0 - 0.5 * hrWet);
 	// how much of the light gets down to it, past the hair above
-	hrOpen = mix(0.13, 1.0, pow(vHsK.z, 1.6));
+	hrOpen = mix(0.13, 1.0, pow(clamp(vHsK.z, 0.0, 1.0), 1.6));
 	material.roughness = clamp(sqrt(hrWide), 0.15, 1.0);
 }
 #include <lights_fragment_begin>

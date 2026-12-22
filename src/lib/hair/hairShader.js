@@ -67,7 +67,7 @@ float hrRoom() {
 	float edge = 0.015 * sin(round * 9.0) - 0.02 * fract(sin(floor(round * 260.0) * 12.9898) * 43758.5453);
 	float room = hrCap.x * (1.0 - 0.6 * front * hrCap.y) + edge - (hrSpan.x - vHrAt.y) / hrSpan.y;
 	// and a parting is a thin line of skin
-	return hrCap.w > 1.5 ? min(room, abs(vHrAt.x) / hrSpan.y * 7.0 + 1.0 - clamp(0.75 + 1.5 * vHrAt.z / hrCap.z, 0.0, 1.0)) : room;
+	return hrCap.w > 1.5 ? min(room, abs(vHrAt.x) / hrSpan.y * 7.0 + 1.018 - clamp(0.75 + 1.5 * vHrAt.z / hrCap.z, 0.0, 1.0)) : room;
 }
 bool hrHere() {
 	return hrRoom() > 0.05;
@@ -363,9 +363,12 @@ void hsStrand() {
 	bool loose = aRand.x > 0.94, bed = aRand.w < 0.3 && aBlend.z > 0.85;
 	float pull = mix(hsView.w * smoothstep(0.0, 0.7, t) * (loose ? 0.15 : 1.0), (0.72 + 0.24 * t) * smoothstep(0.0, 0.3, t), hsWet);
 	// locks lie over and under each other
-	float high = bed ? 0.05 : loose ? 1.15 : 0.12 + 0.6 * aRand.y + 0.3 * aRand.w;
-	float puff = hsForm.y * (1.0 - 0.93 * hsWet) * high;
-	off *= 1.0 - 0.7 * hsWet * smoothstep(0.05, 0.5, t); // soaked: the locks draw together too
+	// (mostly the one that comes from further up lies on top, or a crown looks like scales)
+	float high = bed ? 0.05 : loose ? 1.15 : 0.12 + 0.6 * aRand.y + 0.3 * aRand.w, lift = bed || loose ? high : 0.4 + 0.35 * high;
+	float puff = hsForm.y * (1.0 - 0.93 * hsWet) * lift;
+	// short soaked hair cannot reach the middle of its lock: it would lie there like a star
+	pull *= mix(1.0, min(1.0, 0.3 * reach / max(length(lock), 1e-5)), hsWet);
+	off *= 1.0 - 0.7 * hsWet * smoothstep(0.05, 0.5, t) * min(1.0, 0.3 * reach / max(length(off), 1e-5)); // soaked: the locks draw together too
 	vec3 p = hsPoint(k) + off + lock * pull + up * puff * (1.0 - exp(-5.0 * t)) * (1.0 - 0.35 * t);
 	// curls turn together within a lock, and hang out straighter when wet
 	float radius = hsForm.z * (1.0 - 0.55 * hsWet) * (0.7 + 0.6 * aRand.y);

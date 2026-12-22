@@ -66,6 +66,9 @@ const px = new THREE.Vector2();
 const ball = new THREE.Sphere();
 const frustum = new THREE.Frustum();
 
+/** @param {import('./furCore.js').Level} l @param {number} many */
+const thinner = (l, many) => Math.max(1, Math.ceil(many / l.full));
+
 /** @param {any} mesh @param {any} holder @param {import('./furCore.js').Fur} fur @param {import('./furCore.js').Level} l @param {number} many coats on this screen */
 function grow(mesh, holder, fur, l, many) {
 	const g = mesh.geometry;
@@ -89,7 +92,7 @@ function grow(mesh, holder, fur, l, many) {
 	const way = q3.fromArray(WAY[fur.comb]).applyMatrix3(inverse).normalize().toArray();
 
 	const skinned = mesh.isSkinnedMesh && mesh.skeleton && g.attributes.skinIndex && g.attributes.skinWeight;
-	const want = Math.max(200, Math.round((l.strands * (0.25 + 0.75 * fur.density)) / Math.max(1, many)));
+	const want = Math.max(200, Math.round((l.strands * (0.25 + 0.75 * fur.density)) / thinner(l, many)));
 	const shells = grass ? 0 : l.shells;
 	const roots = growCoat(
 		{ position, normal, uv: g.attributes.uv ? read(g.attributes.uv, 2) : null, index: g.index?.array ?? null },
@@ -395,7 +398,7 @@ export function scanFur(list) {
 		}
 	let grew = false;
 	for (const [mesh, fur, holder] of list) {
-		const key = SHAPE.map((k) => fur[k]).join() + name + list.length;
+		const key = SHAPE.map((k) => fur[k]).join() + name + thinner(l, list.length); // one animal more does not grow the others again
 		const e = coats.get(mesh);
 		const same = e && e.geometry === mesh.geometry && e.holder === holder && (!e.coat || e.coat.parts[0].parent === scene);
 		if (e && same) {

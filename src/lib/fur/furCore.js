@@ -27,19 +27,19 @@ export const FUR_PRESETS = Object.freeze([
 	{ value: 'meadow', label: 'Tall grass', fur: { ...FUR_DEFAULTS, kind: 'grass', length: 0.06, density: 0.7, lie: 0.35, clump: 0.4, messy: 0.8, shine: 0.2, sway: 0.9, comb: 'up', color: '#4b6a28', tip: '#b7b066' } }
 ]);
 
-/** @typedef {{ strands: number, links: number, shells: number, coats: number, shadow: boolean }} Level */
-/** WHAT EACH LEVEL DRAWS. strands, links = ribbons a screen draws in all and corners along each | shells = undercoat layers |
- * coats = how many meshes grow one (the rest are painted). `off` = the painted coat alone. Measured in the fur study.
+/** @typedef {{ strands: number, links: number, shells: number, coats: number, full: number, shadow: boolean }} Level */
+/** WHAT EACH LEVEL DRAWS. strands, links = ribbons on one coat and corners along each | shells = undercoat layers |
+ * coats = how many meshes grow one (the rest are painted) | full = how many of them get all their strands; more share. `off` = the painted coat alone. Measured in the fur study.
  * @type {Readonly<Record<'off' | 'simple' | 'low' | 'mid' | 'high', Level>>} */
 export const FUR_LEVELS = Object.freeze({
-	off: { strands: 0, links: 0, shells: 0, coats: 0, shadow: false },
-	simple: { strands: 16000, links: 2, shells: 0, coats: 1, shadow: false },
-	low: { strands: 36000, links: 2, shells: 9, coats: 2, shadow: false },
-	mid: { strands: 66000, links: 3, shells: 13, coats: 6, shadow: true },
-	high: { strands: 150000, links: 4, shells: 18, coats: 8, shadow: true }
+	off: { strands: 0, links: 0, shells: 0, coats: 0, full: 1, shadow: false },
+	simple: { strands: 16000, links: 2, shells: 0, coats: 1, full: 1, shadow: false },
+	low: { strands: 36000, links: 2, shells: 9, coats: 2, full: 1, shadow: false },
+	mid: { strands: 66000, links: 3, shells: 13, coats: 8, full: 8, shadow: true },
+	high: { strands: 150000, links: 4, shells: 18, coats: 8, full: 4, shadow: true }
 });
-/** WHERE EACH DEVICE STARTS. pc: mid, timed with one animal (1.2 to 1.6 ms a frame on a fast desktop card, 0.8 without fur);
- * several animals are not timed yet. */
+/** WHERE EACH DEVICE STARTS. pc: mid, timed on a fast desktop card with one animal (1.2 to 1.6 ms a frame, 0.8 without fur)
+ * and with eight (5.8, 3.4 without). A weaker one is not timed: furGovernor steps it down. */
 export const FUR_START = Object.freeze({ pc: 'mid', phone: 'low', phoneSimple: 'simple', quest: 'off' });
 const ORDER = /** @type {const} */ (['off', 'simple', 'low', 'mid', 'high']);
 

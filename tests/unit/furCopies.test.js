@@ -71,6 +71,10 @@ describe('a furry object and its copies', () => {
 	it('many animals stay inside the level: the rest are painted', () => {
 		for (let i = 0; i < 12; i++) root.add(root.children[0].clone(true));
 		scan(40);
+		const all = furRuntime.furDebug().coats;
+		expect(all.length).toBe(8); // as many as were timed, none thinner than one alone
+		expect(new Set(all.map((c) => c.strands)).size).toBe(1);
+		expect(all[0].strands).toBeGreaterThan(FUR_LEVELS.mid.strands * 0.6);
 		expect(coats(scene).length).toBe(FUR_LEVELS.mid.coats * PARTS.length);
 	});
 	it('kit copies hidden only while they are drawn in one call keep their coats; a hidden animal has none', () => {

@@ -549,18 +549,19 @@ export function tickBreaks(root, camera, ms) {
 		if (ms - rowsAt > ROWS_MS) {
 			rowsAt = ms;
 			surroundings(root);
-			// something that broke as it landed was still a little above the floor
-			for (const it of items.values()) if (it.ground && !it.ground.seen && it.hits.length) {
-				const y = it.hits.at(-1).v ? rubble.under(brokenOf.get(it.uuid)?.at ?? it.pose.position.toArray()) : null;
-				if (y !== null) it.ground.y = Math.min(it.ground.y, y);
-				it.ground.seen = true;
-			}
 		}
 		const at = playerPositions();
 		if (at.length && !get(isLocked) && !get(isVRMode)) at.pop();
 		rubble.people(at);
 		const k = dt ? rubble.step(dt, get(sceneGravity), budget(), landed) : 1;
 		draw(k);
+		// something that broke as it landed was still a little above the floor (only a world that has stepped can say where that is)
+		if (dt) for (const it of items.values()) if (it.surface && !it.ground.seen && it.hits.length) {
+			const y = it.hits.at(-1).v ? rubble.under(brokenOf.get(it.uuid)?.at ?? it.pose.position.toArray()) : it.ground.y;
+			if (y === null) continue;
+			it.ground.y = Math.min(it.ground.y, y);
+			it.ground.seen = true;
+		}
 	}
 	for (const it of items.values()) if (it.surface) place(it);
 	settleCrashes(ms, dt);

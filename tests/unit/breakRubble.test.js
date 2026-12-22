@@ -131,6 +131,13 @@ describe('rubble', () => {
 		expect(r.bodies).toBe(0);
 		r.free();
 	});
+	it('knows the floor under a place, once it has stepped', () => {
+		const { it: thing, r, ids } = setup();
+		r.add(thing, ids.slice(0, 1), { v: [0, 0, 0], w: [0, 0, 0] }, BUDGET.desktop);
+		run(r, 0.1);
+		expect(r.under([3, 0.12, 0])).toBeCloseTo(0, 3);
+		r.free();
+	});
 	it('neighbours that fit exactly do not blow each other away', () => {
 		const { it: thing, r, ids } = setup();
 		for (const id of ids) r.add(thing, [id], { v: [0, 0, 0], w: [0, 0, 0] }, BUDGET.desktop);

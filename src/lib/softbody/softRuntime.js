@@ -220,15 +220,24 @@ function undress(it) {
 	it.dressed = false;
 }
 
-/** cloth folds are a few steps of a shadow map deep, so their shadow on each other comes out as saw teeth: a cloth's shadow
- *  starts SHADE metres behind it. Folds do not shade each other, nor does a cloth what it lies on. */
-const SHADE = 0.1;
-const shade = new THREE.MeshDepthMaterial({ polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 4 });
-shade.onBeforeCompile = (shader) => {
-	shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
-	mvPosition.z -= ${SHADE};
+/**
+ * Cloth folds are only a few steps of a shadow map deep, so their shadow on each other comes out as saw teeth. A cloth's
+ * shadow starts this many metres behind it: folds do not shade each other, what is farther behind is shaded as ever.
+ * @param {number} metres
+ */
+function shadeFrom(metres) {
+	const m = new THREE.MeshDepthMaterial({ polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 4 });
+	m.onBeforeCompile = (shader) => {
+		shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+	mvPosition.z -= ${metres.toFixed(3)};
 	gl_Position = projectionMatrix * mvPosition;`);
-};
+	};
+	m.customProgramCacheKey = () => 'cloth-shade-' + metres;
+	return m;
+}
+/** what hangs has deep folds; what lies on something still shades it; ropes keep three's own */
+const HANGS = shadeFrom(0.25);
+const LIES = shadeFrom(0.04);
 
 /** @param {any} it @param {any} geometry @param {number} [links] */
 function surfaceFor(it, geometry, links) {
@@ -239,7 +248,7 @@ function surfaceFor(it, geometry, links) {
 	s.matrixWorldAutoUpdate = false;
 	s.raycast = () => {};
 	// (a cut-out material keeps three's own, which cuts the shadow too)
-	if (![it.object.material].flat().some((/** @type {any} */ m) => m?.alphaTest > 0)) s.customDepthMaterial = shade;
+	if (it.kind === 'cloth' && ![it.object.material].flat().some((/** @type {any} */ m) => m?.alphaTest > 0)) s.customDepthMaterial = it.cfg.pin === 'none' ? LIES : HANGS;
 	geometry.boundingSphere = new THREE.Sphere();
 	if (links) /** @type {any} */ (s).boundingSphere = new THREE.Sphere();
 	it.surface = s;

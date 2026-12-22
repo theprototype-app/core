@@ -185,6 +185,8 @@
 	}
 	/** Camera move: the dialog that adds a ready shot (push in, orbit...) at the playhead (a lazy part) */
 	let moveOpen = $state(false);
+	/** Save as my move: the shot whose motion is being saved (a lazy part) */
+	let savingMove = $state<{ sequence: string; item: string } | null>(null);
 	/** a move was added: the whole sequence in view, the playhead at the shot's end, so the next one continues */
 	function moveAdded(end: number) {
 		fitView();
@@ -1741,6 +1743,7 @@
 								/>
 							</div>
 						{/if}
+						<Button size="sm" variant="secondary" text="Save as my move" title="Keep this shot's camera motion under a name, to use it on any object from Camera move" id="timeline-item-save-move" onclick={() => seqId && (savingMove = { sequence: seqId, item: it.id })} />
 					{:else if kind === 'anim'}
 						<div class="tl-pick" title="Object">
 							<ThemedSelect
@@ -2047,6 +2050,7 @@
 {/if}
 
 <Lazy load={() => import('./CameraMoveDialog.svelte')} when={moveOpen} hold close={() => (moveOpen = false)} {playhead} onclose={() => (moveOpen = false)} ondone={moveAdded} />
+<Lazy load={() => import('./SaveMoveDialog.svelte')} when={!!savingMove} hold close={() => (savingMove = null)} sequence={savingMove?.sequence ?? ''} item={savingMove?.item ?? ''} onclose={() => (savingMove = null)} />
 
 {#if menu}
 	<ContextMenu

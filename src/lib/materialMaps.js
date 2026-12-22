@@ -9,11 +9,10 @@ import {
 	materialAt,
 	broadcastMaterial,
 	decodeTextureFile,
-	setMaterialParam,
-	setObjectsTexture
+	setMaterialParam
 } from './materialsHandler';
 import { recordEntry, registerHistoryKind, registerHistoryMerge, beginHistoryBatch, endHistoryBatch, historyBatchOpen, sameJson } from '$lib/history';
-import { isMapSlotKey, isMapSlotImage, normalizeTexTransform, guessMapSlot, MAP_SLOTS, NORMAL_STRENGTH_MAX } from './materialParamRules.js';
+import { isMapSlotKey, isMapSlotImage, normalizeTexTransform, MAP_SLOTS, NORMAL_STRENGTH_MAX } from './materialParamRules.js';
 import { applyMapSlotTo, applyTexTransform, applyNormalStrength, mapSlotFilled, mapSlotUrl, normalStrengthOf, texTransformOf } from './materialMapTextures.js';
 import { linkedEdit, linkedOthers } from './slotDraw.js'; // 105-slots LINK (the boot gate of slotLinks.js)
 
@@ -99,7 +98,7 @@ function liftValueFor(object, key, slot = 0) {
 
 /** run `fn` as ONE undo step, inside a caller's open batch when there is one
  * @template T @param {string} label @param {() => Promise<T>} fn @returns {Promise<T>} */
-async function asOneStep(label, fn) {
+export async function asOneStep(label, fn) {
 	const own = !historyBatchOpen();
 	if (own) beginHistoryBatch();
 	try {
@@ -131,12 +130,13 @@ function applyUrlToSlot(uuids, key, url, slot) {
 /**
  * Set one image file as a map slot of many objects: decoded once, one undo step.
  * @param {string[]} uuids @param {string} key @param {File | Blob} file @param {number} [slot]
+ * @param {() => boolean} [allowed] asked once the image is decoded, right before the write
  * @returns {Promise<number>} how many took it
  */
-export async function setObjectsMapSlot(uuids, key, file, slot = 0) {
+export async function setObjectsMapSlot(uuids, key, file, slot = 0, allowed = () => true) {
 	if (!isMapSlotKey(key)) return 0;
 	const url = await decodeTextureFile(file, 0.9);
-	if (!url) return 0;
+	if (!url || !allowed()) return 0;
 	const label = MAP_SLOTS.find((entry) => entry.key === key)?.label ?? 'Map';
 	const applied = await asOneStep(label + ' map', async () => applyUrlToSlot(uuids, key, url, slot));
 	pokeScene();
@@ -233,33 +233,6 @@ function setNormalStrengthOne(uuid, value, slot) {
 	material.userData.tpEdited = true;
 	broadcastMaterial({ type: 'objectparams', parameter: 'normalStrength', uuid, value: next, ...(slot ? { slot } : {}) });
 	return true;
-}
-
-/**
- * A set of images in one go (a PBR export, an AI tool's output): each goes to the slot named by the map
- * given, or by its file name. One undo step for the lot.
- * @param {string[]} uuids
- * @param {{file: File | Blob, name?: string, slot?: string | null}[]} files `slot` = 'map' or a slot key
- * @param {number} [materialSlot] 105-slots: which MATERIAL slot of a slot list (here `slot` names a map)
- * @returns {Promise<{placed: {name: string, slot: string}[], unknown: string[]}>}
- */
-export async function setObjectsMapSet(uuids, files, materialSlot = 0) {
-	/** @type {{name: string, slot: string}[]} */
-	const placed = [];
-	/** @type {string[]} */
-	const unknown = [];
-	await asOneStep('Material maps', async () => {
-		for (const entry of files) {
-			const name = entry.name ?? /** @type {any} */ (entry.file).name ?? 'image';
-			const slot = entry.slot ?? guessMapSlot(name);
-			if (slot === 'map') {
-				if (await setObjectsTexture(uuids, entry.file, materialSlot)) placed.push({ name, slot });
-			} else if (slot && isMapSlotKey(slot)) {
-				if (await setObjectsMapSlot(uuids, slot, entry.file, materialSlot)) placed.push({ name, slot });
-			} else unknown.push(name);
-		}
-	});
-	return { placed, unknown };
 }
 
 // ---- the receive side ----------------------------------------------------------------------------

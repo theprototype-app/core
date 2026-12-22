@@ -222,7 +222,15 @@ export function summarizeToolCall(tool, args, result, nameOf = () => '') {
 		}
 		case 'bake_mesh_maps': {
 			const done = arr(result.updated).filter((r) => r && r.ok);
-			return done.length ? 'baked ' + (args?.from ? 'a detailed mesh into the maps of ' : 'the AO of ') + count(done.length, 'object') : null;
+			return done.length ? 'baked ' + (args?.from ? 'a detailed mesh into the maps of ' : args?.to === 'vertices' ? 'soft shading into the colours of ' : 'the AO of ') + count(done.length, 'object') : null;
+		}
+		case 'add_relief': {
+			const done = arr(result.updated).filter((r) => r && r.ok);
+			return done.length ? 'gave ' + count(done.length, 'surface') + ' a fine relief (' + String(done[0].kind) + ')' : null;
+		}
+		case 'drape_cloth': {
+			const on = nameOf(String(result.object ?? args?.object ?? ''));
+			return 'let ' + (on || 'a cloth') + ' settle into folds';
 		}
 		case 'bake_shader': {
 			const done = arr(result.updated).filter((r) => r && r.ok);

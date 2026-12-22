@@ -209,10 +209,10 @@
 		if ($uvTool === 'paint') untrack(() => void loadPaint());
 	});
 	/** card ai-paint-rule: the panel's Paint by rule on this editor's object and slot
-	 * @param {string} rule @param {number} width metres */
-	async function paintRule(rule, width) {
+	 * @param {string} rule @param {number} width metres @param {number} [uneven] 0 to 1 */
+	async function paintRule(rule, width, uneven = 0) {
 		if (!target || !paintMod) return;
-		const res = await paintMod.paintByRule({ uuid: target.uuid, slot, rule, width });
+		const res = await paintMod.paintByRule({ uuid: target.uuid, slot, rule, width, uneven });
 		const say = res?.error ?? res?.note;
 		if (say) showToast(say.charAt(0).toUpperCase() + say.slice(1));
 	}

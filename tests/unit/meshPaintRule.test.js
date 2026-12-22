@@ -1,7 +1,7 @@
 // @ts-nocheck (plain arrays stand in for geometry)
 // card ai-paint-rule: the pure half of "paint by rule" (edges, cavity, top) in meshPaintCore.js
 import { describe, it, expect } from 'vitest';
-import { sharpEdges, segmentGrid, nearestSegment, normalizeRule, ruleAlpha, PAINT_RULES } from '../../src/lib/meshPaintCore.js';
+import { sharpEdges, segmentGrid, nearestSegment, normalizeRule, ruleAlpha, unevenAt, PAINT_RULES } from '../../src/lib/meshPaintCore.js';
 
 /** a quad as two triangles, corners in order (counter-clockwise seen from the front) */
 const quad = (a, b, c, d) => [...a, ...b, ...c, ...a, ...c, ...d];
@@ -59,8 +59,8 @@ describe('nearestSegment', () => {
 
 describe('normalizeRule', () => {
 	it('fills defaults and refuses bad input', () => {
-		expect(PAINT_RULES).toEqual(['edges', 'cavity', 'top']);
-		expect(normalizeRule({ rule: 'edges' })).toEqual({ rule: 'edges', width: 0.05, angle: 30, hardness: 0.3 });
+		expect(PAINT_RULES).toEqual(['edges', 'cavity', 'top', 'contact']);
+		expect(normalizeRule({ rule: 'edges' })).toEqual({ rule: 'edges', width: 0.05, angle: 30, hardness: 0.3, uneven: 0, patch: 0 });
 		expect(normalizeRule({ rule: 'rust' }).error).toMatch(/rule/);
 		expect(normalizeRule({ rule: 'top', width: 0 }).error).toMatch(/width/);
 		expect(normalizeRule({ rule: 'top', angle: 90 }).error).toMatch(/angle/);
@@ -102,5 +102,35 @@ describe('segmentGrid bounds its work', () => {
 		const g = segmentGrid([0, 0, 0, 1, 0, 0], 0.25);
 		nearestSegment(g, [0.5, 0.1, 0], 0.2);
 		expect(g.work).toBeGreaterThan(0);
+	});
+});
+
+describe('uneven wear', () => {
+	it('uneven 0 changes nothing; 1 leaves full patches and bare gaps, the same on every run', () => {
+		const pts = [];
+		for (let x = 0; x < 20; x++) for (let y = 0; y < 20; y++) pts.push([x * 0.13, y * 0.13, 0.4]);
+		expect(pts.every((p) => unevenAt(p, 0, 0.3) === 1)).toBe(true);
+		const v = pts.map((p) => unevenAt(p, 1, 0.3));
+		expect(v.filter((a) => a > 0.95).length).toBeGreaterThan(60);
+		expect(v.filter((a) => a < 0.05).length).toBeGreaterThan(60);
+		expect(pts.map((p) => unevenAt(p, 1, 0.3))).toEqual(v);
+	});
+	it('half uneven never drops below half', () => {
+		for (let x = 0; x < 200; x++) expect(unevenAt([x * 0.07, 0.2, 0.1], 0.5, 0.2)).toBeGreaterThanOrEqual(0.5);
+	});
+	it('breaks an edge rule along the edge and checks its numbers', () => {
+		const g = segmentGrid([0, 0, 0, 4, 0, 0], 0.25);
+		const rule = normalizeRule({ rule: 'edges', uneven: 1, patch: 0.2 });
+		const along = Array.from({ length: 80 }, (_, i) => ruleAlpha(rule, [i * 0.05, 0, 0], 0, g, 0.05, 0.2));
+		expect(Math.max(...along)).toBeGreaterThan(0.9);
+		expect(Math.min(...along)).toBeLessThan(0.1);
+		expect(normalizeRule({ rule: 'edges', uneven: 2 }).error).toMatch(/uneven/);
+		expect(normalizeRule({ rule: 'edges', patch: -1 }).error).toMatch(/patch/);
+	});
+	it('contact reads the grid\'s own distance', () => {
+		const rule = normalizeRule({ rule: 'contact', hardness: 1 });
+		const grid = { near: (p, r) => (Math.abs(p[1]) <= r ? Math.abs(p[1]) : Infinity) };
+		expect(ruleAlpha(rule, [0, 0.01, 0], 0, grid, 0.05)).toBeGreaterThan(0.9);
+		expect(ruleAlpha(rule, [0, 0.2, 0], 0, grid, 0.05)).toBe(0);
 	});
 });

@@ -70,7 +70,7 @@ export const ASKED_FIRST = Object.freeze(
 		'edit_mesh', 'create_text',
 		// set_look, every action: its line names the fields a first call needs
 		'set_material', 'set_sky', 'set_light',
-		'list_materials', 'get_material', 'create_shader', 'edit_shader', 'assign_shader', 'bake_shader', 'bake_mesh_maps', 'describe_shader_nodes', 'preview_shader', 'shader_code', 'shader_glsl',
+		'list_materials', 'get_material', 'create_shader', 'edit_shader', 'assign_shader', 'bake_shader', 'bake_mesh_maps', 'add_relief', 'describe_shader_nodes', 'preview_shader', 'shader_code', 'shader_glsl',
 		'set_post', 'get_post', 'create_post_graph', 'uv_unwrap', 'set_uv', 'uv_islands', 'transform_uv', 'get_environment', 'set_quality', 'set_look_preset', 'bake_light'
 	])
 );

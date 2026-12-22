@@ -107,7 +107,9 @@ const BODY = /* glsl */ `
 	#ifdef TP_HAIR
 		// hair takes it from here (hair/hairShader.js): no flat film on it, the strands draw together
 		hrWet = wetFilm;
-	#else
+		if (!hrHere())
+	#endif
+	{
 	float wetPorous = clamp((material.roughness - 0.2) * 1.5, 0.0, 1.0) * (1.0 - metalnessFactor);
 	#ifdef USE_SHEEN
 		wetPorous = max(wetPorous, 0.9); // cloth drinks most
@@ -151,7 +153,7 @@ const BODY = /* glsl */ `
 		material.roughness = mix(material.roughness, 0.06, wetPool);
 		normal = normalize(mix(normal, wetTop, max(wetPool, wetFilm * 0.4)));
 	#endif
-	#endif
+	}
 }
 #endif
 `;

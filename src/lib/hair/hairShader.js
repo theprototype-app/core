@@ -53,9 +53,16 @@ float hrWet = 0.0;
 `;
 const HEAD_LOOK = /* glsl */ `
 uniform vec2 hrSpan;
+uniform vec4 hrCap; // with strands on it only the scalp is hair: how far down, is the face free, half the depth, on
+uniform vec4 hrOwn; // the hair's own colour, on
 varying vec3 vHrFlow;
 varying vec3 vHrAt;
 varying vec2 vHrUv;
+bool hrHere() {
+	if (hrCap.w < 0.5) return true;
+	float front = min(1.0, max(0.0, vHrAt.z / hrCap.z * 1.4));
+	return (hrSpan.x - vHrAt.y) / hrSpan.y <= hrCap.x * (1.0 - 0.6 * front * hrCap.y);
+}
 `;
 
 const PARS = /* glsl */ `
@@ -65,6 +72,7 @@ float hrShift = 0.04;
 float hrWide = 0.1;
 float hrGloss = 1.0;
 float hrOpen = 1.0;
+bool hrOn = true;
 float hrHash(vec2 p) {
 	vec3 q = fract(vec3(p.xyx) * 0.1031);
 	q += dot(q, q.yzx + 33.33);
@@ -89,6 +97,10 @@ vec3 hrFacing(vec3 V, vec3 N) {
 	return normalize(mix(normalize(V - hrT * dot(V, hrT) + N * 1e-3), N, 0.4));
 }
 void RE_Direct_Hair(const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight) {
+	if (!hrOn) {
+		RE_Direct_Physical(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+		return;
+	}
 	vec3 L = directLight.direction, V = geometryViewDir;
 	float sL = clamp(dot(hrT, L), -1.0, 1.0), sV = clamp(dot(hrT, V), -1.0, 1.0);
 	float cosD = max(cos(0.5 * abs(asin(sV) - asin(sL))), 0.1);
@@ -124,6 +136,10 @@ void RE_Direct_Hair(const in IncidentLight directLight, const in vec3 geometryPo
 	reflectedLight.directSpecular += directLight.color * spec * hrOpen;
 }
 void RE_IndirectSpecular_Hair(const in vec3 radiance, const in vec3 irradiance, const in vec3 clearcoatRadiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight) {
+	if (!hrOn) {
+		RE_IndirectSpecular_Physical(radiance, irradiance, clearcoatRadiance, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+		return;
+	}
 	reflectedLight.indirectDiffuse += material.diffuseColor * irradiance * RECIPROCAL_PI * hrOpen;
 	#ifdef USE_ENVMAP
 		vec3 N = hrFacing(geometryViewDir, geometryNormal);
@@ -145,7 +161,9 @@ void RE_IndirectSpecular_Hair(const in vec3 radiance, const in vec3 irradiance, 
 `;
 
 const BODY = /* glsl */ `
-{
+hrOn = hrHere();
+if (hrOn) {
+	if (hrOwn.w > 0.5) material.diffuseColor = hrOwn.rgb;
 	float across, wide, tip;
 	vec3 flow = vHrFlow;
 	if (hrB.w < 0.5) {
@@ -194,7 +212,7 @@ const BODY = /* glsl */ `
 	float gap = smoothstep(0.5 - 0.3 * draw, 0.5, abs(at)) * draw;
 
 	vec3 shade = material.diffuseColor * (1.0 + 0.7 * vary * strand);
-	shade = pow(max(shade, vec3(1e-4)), vec3(1.0 + 0.5 * wet)) * (1.0 - 0.25 * wet);
+	shade = pow(max(shade, vec3(1e-4)), vec3(1.0 + 0.15 * wet)) * (1.0 - 0.4 * wet);
 	material.diffuseColor = shade;
 	material.diffuseContribution = shade;
 	normal = normalize(normal + side * (0.35 * vary * (0.6 * mid + 0.4 * fine) * (1.0 - 0.7 * wet) + 1.3 * at * draw));
@@ -202,7 +220,7 @@ const BODY = /* glsl */ `
 	hrShift = hrA.z + 0.09 * vary * strand * (1.0 - 0.5 * wet);
 	hrWide = hrA.y * (1.0 - 0.45 * wet);
 	hrGloss = hrA.x * (1.0 + 0.5 * vary * strand) * (1.0 + 0.8 * wet) + 0.15 * wet;
-	hrOpen = 1.0 - 0.75 * gap;
+	hrOpen = (1.0 - 0.75 * gap) * (hrCap.w > 0.5 ? 0.45 : 1.0); // a scalp lies in the shade of its hair
 	material.roughness = clamp(sqrt(hrWide), 0.15, 1.0);
 	#ifdef USE_CLEARCOAT
 		material.clearcoat = 0.0;
@@ -248,14 +266,14 @@ const STRAND_BODY = /* glsl */ `
 	normal = normalize(out3 * 0.8 + V * 0.25 + side * vHsK.y * 0.5 * own);
 	vec3 shade = material.diffuseColor * (1.0 + 0.45 * vary * r) * mix(vec3(1.0), vec3(1.12, 0.98, 0.84), (vHsR.y - 0.4) * vary);
 	shade *= mix(0.72, 1.0, smoothstep(0.0, 0.35, along)); // roots are darker
-	shade = pow(max(shade, vec3(1e-4)), vec3(1.0 + 0.5 * hrWet)) * (1.0 - 0.25 * hrWet);
+	shade = pow(max(shade, vec3(1e-4)), vec3(1.0 + 0.15 * hrWet)) * (1.0 - 0.4 * hrWet);
 	material.diffuseColor = shade;
 	material.diffuseContribution = shade;
 	hrShift = hrA.z + 0.07 * vary * r;
 	hrWide = max(hrA.y * (1.0 - 0.45 * hrWet), mix(0.16, 0.05, own));
 	hrGloss = hrA.x * (1.0 + 0.4 * vary * (vHsR.z * 2.0 - 1.0)) * (1.0 + 0.8 * hrWet) + 0.15 * hrWet;
 	// how much of the light gets down to it, past the hair above
-	hrOpen = mix(mix(0.3, 0.16, hrWet), 1.0, vHsK.z);
+	hrOpen = mix(mix(0.32, 0.24, hrWet), 1.0, vHsK.z);
 	material.roughness = clamp(sqrt(hrWide), 0.15, 1.0);
 }
 #include <lights_fragment_begin>

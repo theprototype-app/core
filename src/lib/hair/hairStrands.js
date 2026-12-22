@@ -8,10 +8,10 @@ import { hasWind, windRt } from '../wind/windField.js';
 import { soaked } from '../weather/wetGate.js';
 import { hairNumbers } from './hairCore.js';
 import { strandFragment, strandVertex } from './hairShader.js';
-import { POINTS, scatterRoots, pickGuides, nearestThree, fieldOf, combAt, growsAt, guidesOf, combGuides, stepGuides } from './strandsCore.js';
+import { POINTS, smoothGuide, scatterRoots, pickGuides, nearestThree, fieldOf, combAt, growsAt, guidesOf, combGuides, stepGuides } from './strandsCore.js';
 
 /** the most strands one head draws, its guides, and how many heads get that much */
-const LEVEL = { pc: { strands: 26000, guides: 112, heads: 3 }, phone: { strands: 7000, guides: 56, heads: 2 }, quest: { strands: 3000, guides: 36, heads: 1 } };
+const LEVEL = { pc: { strands: 30000, guides: 112, heads: 3, fine: 2 }, phone: { strands: 8000, guides: 56, heads: 2, fine: 1 }, quest: { strands: 3500, guides: 36, heads: 1, fine: 1 } };
 const STEP = 1 / 90;
 /** a jump longer than this (m) is a move, not a motion */
 const JUMP = 1.5;
@@ -19,7 +19,7 @@ const JUMP = 1.5;
 const SHAPE = /** @type {const} */ (['length', 'density', 'hold', 'cover', 'comb']);
 
 /** @param {import('./hairCore.js').Hair} h @param {string} tier @param {number} heads */
-export const strandKey = (h, tier, heads) => SHAPE.map((k) => h[k]).join() + tier + Math.ceil(heads / LEVEL[/** @type {'pc'} */ (tier)].heads);
+export const strandKey = (h, tier, heads) => SHAPE.map((k) => h[k]).join() + (h.curl > 0.3) + tier + Math.ceil(heads / LEVEL[/** @type {'pc'} */ (tier)].heads);
 
 const q3 = new THREE.Vector3();
 const m4 = new THREE.Matrix4();
@@ -88,9 +88,11 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		aRand.set([(0.5 + i * 0.8191725134) % 1, (0.5 + i * 0.6710436067) % 1, (0.5 + i * 0.5497004779) % 1, (0.5 + i * 0.4503) % 1], i * 4);
 	}
 	const geometry = new THREE.InstancedBufferGeometry();
+	// corners along a hair: a curl takes more
+	const R = (POINTS - 1) * (level.fine + (hair.curl > 0.3 ? 1 : 0)) + 1;
 	const ribbon = [];
 	const index = [];
-	for (let k = 0; k < POINTS; k++) {
+	for (let k = 0; k < R; k++) {
 		ribbon.push(-0.5, k, 0, 0.5, k, 0);
 		if (k) index.push(k * 2 - 2, k * 2 - 1, k * 2, k * 2, k * 2 - 1, k * 2 + 1);
 	}
@@ -104,7 +106,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	// ---- the guides, one row each
 	const count = ids.length;
 	const guides = guidesOf(count);
-	const W = POINTS + 3;
+	const W = R + 3;
 	const rows = new Float32Array(W * count * 4);
 	const texture = new THREE.DataTexture(rows, W, count, THREE.RGBAFormat, THREE.FloatType);
 	const to = new Float32Array(count * 16);
@@ -115,7 +117,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		hrTint: { value: new THREE.Color() },
 		hsTex: { value: texture },
 		hsForm: { value: new THREE.Vector4() },
-		hsView: { value: new THREE.Vector4(1000, POINTS - 1, n, 0.45) },
+		hsView: { value: new THREE.Vector4(1000, R - 1, n, 0.45) },
 		hsWet: { value: 0 }
 	};
 	const material = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.5 });
@@ -214,15 +216,15 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		for (; left >= STEP; left -= STEP) stepGuides(guides, to, back, field, p, STEP);
 		for (let i = 0; i < count; i++) {
 			const o = i * W * 4;
-			for (let k = 0; k < POINTS; k++) for (let c = 0; c < 3; c++) rows[o + k * 4 + c] = guides.points[(i * POINTS + k) * 3 + c];
-			for (let c = 0; c < 3; c++) rows.set(to.subarray(i * 16 + c * 4, i * 16 + c * 4 + 3), o + (POINTS + c) * 4);
+			smoothGuide(guides.points, i * POINTS * 3, rows, o, R);
+			for (let c = 0; c < 3; c++) rows.set(to.subarray(i * 16 + c * 4, i * 16 + c * 4 + 3), o + (R + c) * 4);
 		}
 		texture.needsUpdate = true;
 		u.hsWet.value = wet;
 		const tall = height * scale;
-		// wide enough that the coat covers: about four hairs over every place
-		const width = (4 * share * Math.PI * tall * tall) / (n * Math.min(Math.max(now.length, 0.12), 0.8) * tall) / 1.6;
-		u.hsForm.value.set(width, now.volume * 0.16 * tall * Math.min(1, now.length * 2), now.curl * 0.05 * tall, now.curl > 0 ? now.length * (2 + 5 * now.curl) : 0);
+		// wide enough that the coat covers: about ten hairs over every place
+		const width = (10 * share * Math.PI * tall * tall) / (n * Math.min(Math.max(now.length, 0.12), 0.8) * tall) / 1.6;
+		u.hsForm.value.set(width, now.volume * 0.16 * tall * Math.min(1, now.length * 2), now.curl * 0.05 * tall, now.curl > 0 ? now.length * (1.2 + 2.6 * now.curl) : 0);
 		u.hsView.value.w = 0.35 + 0.3 * now.curl;
 		geometry.boundingSphere.center.set(to[12], to[13], to[14]);
 		geometry.boundingSphere.radius = tall * (1 + now.length * 1.2) + size.x + size.z;
@@ -232,8 +234,9 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	/** what is worn on the head shows on the hair: its colour, its picture */
 	function look() {
 		const from = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
-		if (from.color) material.color.copy(from.color);
-		const map = surface.uv ? (from.map ?? null) : null;
+		if (now.color) material.color.set(now.color);
+		else if (from.color) material.color.copy(from.color);
+		const map = surface.uv && !now.color ? (from.map ?? null) : null;
 		if (material.map !== map) {
 			material.map = map;
 			material.needsUpdate = true;

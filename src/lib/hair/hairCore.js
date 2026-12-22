@@ -5,7 +5,7 @@
 
 /** @typedef {{ shine: number, spread: number, shift: number, tint: string | null, strands: number, variation: number,
  *   soft: number, clump: number, along: 'down' | 'u' | 'v', length: number, density: number, curl: number, hold: number,
- *   volume: number, cover: number, comb: 'down' | 'back' | 'parted' }} Hair */
+ *   volume: number, cover: number, color: string | null, comb: 'down' | 'back' | 'parted' }} Hair */
 
 export const HAIR_ALONG = Object.freeze(['down', 'u', 'v']);
 export const HAIR_COMB = Object.freeze(['down', 'back', 'parted']);
@@ -13,9 +13,13 @@ export const HAIR_COMB = Object.freeze(['down', 'back', 'parted']);
  * colour (null = the hair's own) | strands = how many across | variation = how different they are | soft = light coming
  * through and round | clump = how much water draws it into locks | along = which way it grows.
  * The rest is real strands: length = how long, in heights of the object (0 = none, only the look) | density | curl | hold = how
- * stiffly it keeps its shape | volume | cover = how far down the object it grows | comb @type {Readonly<Hair>} */
-export const HAIR_DEFAULTS = Object.freeze({ shine: 0.5, spread: 0.35, shift: 0.5, tint: null, strands: 240, variation: 0.5, soft: 0.5, clump: 1, along: 'down', length: 0, density: 0.5, curl: 0, hold: 0.25, volume: 0.4, cover: 0.55, comb: 'down' });
+ * stiffly it keeps its shape | volume | cover = how far down the object it grows |
+ * color = the hair's (null = the object's own) | comb @type {Readonly<Hair>} */
+export const HAIR_DEFAULTS = Object.freeze({ shine: 0.5, spread: 0.35, shift: 0.5, tint: null, strands: 240, variation: 0.5, soft: 0.5, clump: 1, along: 'down', length: 0, density: 0.5, curl: 0, hold: 0.25, volume: 0.4, cover: 0.55, color: null, comb: 'down' });
 const STRANDS = /** @type {const} */ (['length', 'density', 'curl', 'hold', 'volume', 'cover', 'comb']);
+
+/** strands on an object nobody gave a hair colour: skin and hair are rarely the same */
+export const HAIR_BROWN = '#4a2c17';
 
 /** @type {ReadonlyArray<{ value: string, label: string, hair: Partial<Hair> }>} */
 export const HAIR_STYLES = Object.freeze([
@@ -39,6 +43,9 @@ export const HAIR_PRESETS = Object.freeze([
 /** @param {any} v @param {number} lo @param {number} hi @param {number} fallback */
 const num = (v, lo, hi, fallback) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback);
 
+/** @param {any} v @returns {string | null} */
+const hex = (v) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : null);
+
 /** A stored, received or edited record, clamped; null for anything that is not one (= no hair look). @param {any} v @returns {Hair | null} */
 export function hairOf(v) {
 	if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
@@ -47,7 +54,8 @@ export function hairOf(v) {
 		shine: num(v.shine, 0, 1, d.shine),
 		spread: num(v.spread, 0, 1, d.spread),
 		shift: num(v.shift, 0, 1, d.shift),
-		tint: typeof v.tint === 'string' && /^#[0-9a-f]{6}$/i.test(v.tint) ? v.tint.toLowerCase() : null,
+		tint: hex(v.tint),
+		color: hex(v.color),
 		strands: Math.round(num(v.strands, 8, 2000, d.strands)),
 		variation: num(v.variation, 0, 1, d.variation),
 		soft: num(v.soft, 0, 1, d.soft),
@@ -80,7 +88,7 @@ export function hairStyleOf(raw) {
 export function hairPresetOf(raw) {
 	const h = hairOf(raw);
 	if (!h) return 'none';
-	const same = (/** @type {any} */ p) => Object.keys(HAIR_DEFAULTS).every((k) => k === 'along' || STRANDS.includes(/** @type {any} */ (k)) || p[k] === /** @type {any} */ (h)[k]);
+	const same = (/** @type {any} */ p) => Object.keys(HAIR_DEFAULTS).every((k) => k === 'along' || k === 'color' || STRANDS.includes(/** @type {any} */ (k)) || p[k] === /** @type {any} */ (h)[k]);
 	return HAIR_PRESETS.find((p) => same(p.hair))?.value ?? '';
 }
 

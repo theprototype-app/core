@@ -2,6 +2,8 @@
 // Hair looks: the record's clamps, the clone they draw through, the shader that goes in, and what water does to a bone chain.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as THREE from 'three';
+import { vi } from 'vitest';
+vi.mock('$lib/geometries.svelte', () => ({}));
 import { hairOf, hairNumbers, hairPreset, hairPresetOf, HAIR_DEFAULTS, HAIR_PRESETS } from '../../src/lib/hair/hairCore.js';
 import { hairFragment } from '../../src/lib/hair/hairShader.js';
 import { scanHair, hairDebug } from '../../src/lib/hair/hairRuntime.js';

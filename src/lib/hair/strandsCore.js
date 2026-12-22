@@ -8,6 +8,23 @@ export const POINTS = 12;
 /** cells along one side of the distance grid */
 const GRID = 24;
 
+/** One guide as a smooth line of `rows` points (Catmull-Rom through its own), four numbers each: a curl needs more corners than the
+ * simulation does. @param {ArrayLike<number>} from @param {number} o @param {Float32Array} out @param {number} at @param {number} rows */
+export function smoothGuide(from, o, out, at, rows) {
+	for (let r = 0; r < rows; r++) {
+		const x = (r / (rows - 1)) * (POINTS - 1);
+		const k = Math.min(POINTS - 2, Math.floor(x));
+		const t = x - k;
+		for (let c = 0; c < 3; c++) {
+			const p1 = from[o + k * 3 + c];
+			const p2 = from[o + k * 3 + 3 + c];
+			const p0 = k ? from[o + k * 3 - 3 + c] : 2 * p1 - p2;
+			const p3 = k < POINTS - 2 ? from[o + k * 3 + 6 + c] : 2 * p2 - p1;
+			out[at + r * 4 + c] = p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
+		}
+	}
+}
+
 /** @param {number} seed @returns {() => number} 0..1, the same on every device */
 export function randomOf(seed) {
 	let s = (seed >>> 0) || 1;
@@ -122,6 +139,8 @@ export function fieldOf(on, lo, hi) {
 	const min = lo.map((v) => v - pad);
 	const cell = hi.map((v, i) => (v + pad - min[i]) / (GRID - 1));
 	const data = new Float32Array(GRID ** 3);
+	// close to the surface the nearest point's own plane says it better than the way to the point
+	const close = (Math.max(...cell) * 2) ** 2;
 	for (let k = 0, o = 0; k < GRID; k++)
 		for (let j = 0; j < GRID; j++)
 			for (let i = 0; i < GRID; i++, o++) {
@@ -136,7 +155,7 @@ export function fieldOf(on, lo, hi) {
 						side = dx * on.normal[n] + dy * on.normal[n + 1] + dz * on.normal[n + 2];
 					}
 				}
-				data[o] = side < 0 ? -Math.sqrt(best) : Math.sqrt(best);
+				data[o] = best < close ? side : side < 0 ? -Math.sqrt(best) : Math.sqrt(best);
 			}
 	return { min, cell, data };
 }
@@ -224,7 +243,7 @@ export function stepGuides(g, to, back, field, p, h) {
 			P[q + 1] += (y - B[q + 1]) * keep + gy;
 			P[q + 2] += (z - B[q + 2]) * keep + gz * w;
 			[B[q], B[q + 1], B[q + 2]] = [x, y, z];
-			const pull = k === 1 ? 0.6 : p.hold * p.hold * 0.5 + p.hold * 0.12 * (1 - t);
+			const pull = k === 1 ? 0.6 : p.hold ** 3 * 0.3 + p.hold ** 2 * 0.06 * (1 - t);
 			if (pull > 0) {
 				carry(to, m, rest[q], rest[q + 1], rest[q + 2], a3);
 				for (let c = 0; c < 3; c++) P[q + c] += (a3[c] - P[q + c]) * pull;

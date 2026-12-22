@@ -133,8 +133,8 @@ describe('the strands', () => {
 		const m = new THREE.Mesh(new THREE.SphereGeometry(0.5, 16, 12), new THREE.MeshStandardMaterial({ color: '#803010' }));
 		const pc = growHair(m, m, hairOf({ length: 1, density: 1 }), 'pc', 1);
 		const quest = growHair(m, m, hairOf({ length: 1, density: 1 }), 'quest', 1);
-		expect(pc.debug().strands).toBe(26000);
-		expect(quest.debug().strands).toBe(3000);
+		expect(pc.debug().strands).toBe(30000);
+		expect(quest.debug().strands).toBe(3500);
 		expect(pc.mesh.material.color.getHexString()).toBe('803010');
 		expect(pc.mesh.userData.local).toBe(true);
 		pc.dispose();

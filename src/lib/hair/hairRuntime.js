@@ -23,6 +23,7 @@ const canBeHair = (m) => m?.type === 'MeshStandardMaterial' || m?.type === 'Mesh
 
 const box = new THREE.Box3();
 const v = new THREE.Vector3();
+const own = new THREE.Color();
 const m3 = new THREE.Matrix3();
 const CORNERS = 8;
 
@@ -37,8 +38,14 @@ function measure(mesh, holder, u) {
 	if (!(down.lengthSq() > 1e-12) || !Number.isFinite(down.x + down.y + down.z)) down.set(0, -1, 0);
 	down.normalize();
 	u.hrDown.value.copy(down);
-	u.hrSide.value.set(Math.abs(down.x) < 0.8 ? 1 : 0, 0, Math.abs(down.x) < 0.8 ? 0 : 1).addScaledVector(down, -(Math.abs(down.x) < 0.8 ? down.x : down.z)).normalize();
+	// across the head, so that what is left over (down x side) is the way it faces
+	const side = u.hrSide.value.set(1, 0, 0).applyMatrix3(m3.setFromMatrix4(headFrame(mesh, holder).invert()));
+	side.addScaledVector(down, -side.dot(down));
+	if (!(side.lengthSq() > 1e-12) || !Number.isFinite(side.x + side.y + side.z)) side.set(-down.y, down.x, 0).lengthSq() > 1e-6 || side.set(0, 1, 0);
+	side.normalize();
+	const face = new THREE.Vector3().crossVectors(down, side);
 	box.getCenter(u.hrMid.value);
+	u.hrCap.value.z = Math.max(1e-4, (Math.abs(face.x) * (box.max.x - box.min.x) + Math.abs(face.y) * (box.max.y - box.min.y) + Math.abs(face.z) * (box.max.z - box.min.z)) / 2);
 	let lo = Infinity;
 	let hi = -Infinity;
 	for (let i = 0; i < CORNERS; i++) {
@@ -55,6 +62,10 @@ function write(u, h) {
 	u.hrA.value.fromArray(a);
 	u.hrB.value.fromArray(b);
 	u.hrTint.value.set(h.tint ?? '#ffffff');
+	const cap = u.hrCap.value;
+	[cap.x, cap.y, cap.w] = [h.cover, h.comb === 'down' ? 0 : 1, h.length > 0 ? 1 : 0];
+	own.set(h.color ?? '#ffffff');
+	u.hrOwn.value.set(own.r, own.g, own.b, h.color ? 1 : 0);
 }
 
 /** After each look at the tree. @param {any} root objectsGroup */
@@ -77,6 +88,8 @@ export function scanHair(root) {
 					hrB: { value: new THREE.Vector4() },
 					hrTint: { value: new THREE.Color() },
 					hrSpan: { value: new THREE.Vector2(1, 1) },
+					hrCap: { value: new THREE.Vector4(1, 0, 1, 0) },
+					hrOwn: { value: new THREE.Vector4() },
 					hrDown: { value: new THREE.Vector3(0, -1, 0) },
 					hrSide: { value: new THREE.Vector3(1, 0, 0) },
 					hrMid: { value: new THREE.Vector3() }

@@ -14,13 +14,15 @@
 	const read = (group, id) => group?.getObjectByProperty('uuid', id)?.userData?.hair;
 	const raw = $derived(read($objectsGroup, uuid));
 	const hair = $derived(hairOf(raw));
+	/** @param {any} from @param {string} key @returns {number} */
+	const num = (from, key) => from[key];
 	const looks = [{ value: 'none', label: 'None' }, ...HAIR_PRESETS.map(({ value, label }) => ({ value, label }))];
 	const grows = [
 		{ value: 'down', label: 'Down' },
 		{ value: 'u', label: 'Across the texture' },
 		{ value: 'v', label: 'Down the texture' }
 	];
-	/** @type {[keyof typeof HAIR_DEFAULTS, string][]} */
+	/** @type {[string, string][]} */
 	const sliders = [
 		['shine', 'Shine'],
 		['spread', 'Highlight width'],
@@ -29,7 +31,7 @@
 		['soft', 'Light through hair'],
 		['clump', 'Clumps when wet']
 	];
-	/** @type {[keyof typeof HAIR_DEFAULTS, string][]} */
+	/** @type {[string, string][]} */
 	const cut = [
 		['density', 'Thickness'],
 		['curl', 'Curl'],
@@ -49,7 +51,7 @@
 {#if hair && hair.length > 0}
 	<SliderRow id="hair-length" label="Length" max={4} resetValue={1} value={hair.length} onchange={(v) => setObjectHair(uuid, { length: v }, { gesture: true })} />
 	{#each cut as [key, label] (key)}
-		<SliderRow id={'hair-' + key} {label} resetValue={/** @type {number} */ (HAIR_DEFAULTS[key])} value={/** @type {number} */ (hair[key])} onchange={(v) => setObjectHair(uuid, { [key]: v }, { gesture: true })} />
+		<SliderRow id={'hair-' + key} {label} resetValue={num(HAIR_DEFAULTS, key)} value={num(hair, key)} onchange={(v) => setObjectHair(uuid, { [key]: v }, { gesture: true })} />
 	{/each}
 	<PropRow label="Combed">
 		{#snippet control()}
@@ -58,8 +60,13 @@
 	</PropRow>
 {/if}
 {#if hair}
+	<PropRow label="Hair colour" changed={!!hair.color} onreset={() => setObjectHair(uuid, { color: null })} resetLabel="Use the object's own colour">
+		{#snippet control()}
+		<input type="color" id="hair-color" class="h-6 w-8 cursor-pointer rounded-sm border border-border-strong bg-transparent" aria-label="Hair colour" value={hair.color ?? '#4a2c17'} oninput={(e) => setObjectHair(uuid, { color: e.currentTarget.value }, { gesture: true })} />
+		{/snippet}
+	</PropRow>
 	{#each sliders as [key, label] (key)}
-		<SliderRow id={'hair-' + key} {label} resetValue={/** @type {number} */ (HAIR_DEFAULTS[key])} value={/** @type {number} */ (hair[key])} onchange={(v) => setObjectHair(uuid, { [key]: v }, { gesture: true })} />
+		<SliderRow id={'hair-' + key} {label} resetValue={num(HAIR_DEFAULTS, key)} value={num(hair, key)} onchange={(v) => setObjectHair(uuid, { [key]: v }, { gesture: true })} />
 	{/each}
 	<SliderRow id="hair-strands" label="Strands across" min={8} max={2000} step={1} decimals={0} resetValue={HAIR_DEFAULTS.strands} value={hair.strands} onchange={(v) => setObjectHair(uuid, { strands: v }, { gesture: true })} />
 	<PropRow label="Second highlight">

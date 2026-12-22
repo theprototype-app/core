@@ -195,7 +195,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		s.vertexShader = strandVertex(s.vertexShader, true);
 		s.fragmentShader = strandFragment(s.fragmentShader);
 	};
-	material.customProgramCacheKey = () => 'hairstrands3';
+	material.customProgramCacheKey = () => 'hairstrands4';
 	const strands = new THREE.Mesh(geometry, material);
 	strands.name = 'hair-strands';
 	strands.userData.local = true;
@@ -215,7 +215,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 				Object.assign(s.uniforms, u);
 				s.vertexShader = strandVertex(s.vertexShader, false);
 			};
-			d.customProgramCacheKey = () => 'hairstrands3' + key;
+			d.customProgramCacheKey = () => 'hairstrands4' + key;
 			/** @type {any} */ (strands)[key] = d;
 			depths.push(d);
 		}

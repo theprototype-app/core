@@ -45,7 +45,7 @@ export function strandNodes({ T }, u) {
 		const soak = wet.mul(float(1).sub(smoothstep(0.85, 0.95, view.w)));
 		const tuft = M.mul(tuftOf.xyz).toVar();
 		const rest = M.mul(lock).sub(tuft).toVar();
-		const pull = mix(view.w.mul(smoothstep(0, 0.7, t)).mul(select(loose, 0.15, 1)), smoothstep(0, 0.3, t).mul(t.mul(0.24).add(0.72)), soak).mul(mix(0.8, min(1, reach.mul(0.17).div(max(length(rest), 1e-5))).mul(0.65), soak));
+		const pull = mix(view.w.mul(smoothstep(0, 0.7, t)).mul(select(loose, 0.15, 1)), smoothstep(0, 0.3, t).mul(t.mul(0.24).add(0.72)), soak).mul(mix(mix(0.8, 0.98, smoothstep(0.85, 0.95, view.w)), min(1, reach.mul(0.17).div(max(length(rest), 1e-5))).mul(0.65), soak));
 		const gather = min(0.97, mix(view.w.mul(1.2).mul(smoothstep(0, 0.55, t)).mul(select(loose, 0.15, 1)), t.mul(0.22).add(0.75).mul(smoothstep(0, 0.3, t)).mul(min(1, reach.mul(0.3).div(max(length(tuft), 1e-5)))), soak));
 		const high = select(bed, 0.05, select(loose, 1.15, rand.y.mul(0.6).add(rand.w.mul(0.3)).add(0.12))).toVar();
 		const puff = form.y.mul(float(1).sub(wet.mul(0.93))).mul(select(bed.or(loose), high, high.mul(0.35).add(0.4)));
@@ -85,7 +85,7 @@ export function strandNodes({ T }, u) {
 	const along = varying(t, 'vHairA');
 	const colorNode = Fn(() => {
 		const r = kind.x.mul(2).sub(1);
-		const shade = materialColor.rgb.mul(r.mul(0.5).add(kind.y.mul(2).sub(1).mul(0.6).mul(smoothstep(0.03, 0.4, along)).mul(float(1).sub(own.mul(0.6)))).mul(b.x).add(1)).mul(mix(0.62, 1, smoothstep(0, 0.5, along)).mul(mix(0.95, 1.45, along))).mul(mix(mix(0.6, 0.45, own), 1.7, under)).toVar();
+		const shade = materialColor.rgb.mul(r.mul(0.5).add(kind.y.mul(2).sub(1).mul(0.6).mul(smoothstep(0.03, 0.4, along)).mul(float(1).sub(own.mul(0.25)))).mul(b.x).add(1)).mul(mix(0.62, 1, smoothstep(0, 0.5, along)).mul(mix(0.95, 1.45, along))).mul(mix(mix(0.6, 0.45, own), 1.7, under)).toVar();
 		return pow(max(shade, vec3(1e-4)), vec3(own.mul(0.15).add(1))).mul(float(1).sub(own.mul(0.45)));
 	})();
 	const normalNode = Fn(() => {

@@ -50,6 +50,7 @@ uniform vec4 hrA;
 uniform vec4 hrB;
 uniform vec3 hrTint;
 float hrWet = 0.0;
+float hrFine = 1.0; // less for a hair under a pixel wide: its glint would be a row of dots
 `;
 const HEAD_LOOK = /* glsl */ `
 uniform vec2 hrSpan;
@@ -139,7 +140,7 @@ void RE_Direct_Hair(const in IncidentLight directLight, const in vec3 geometryPo
 	spec += HR_SHEEN * (1.0 - f) * (1.0 - f) * f * lit * pow(colour, vec3(0.6 / cosD)) * hrTint * HR_COLOURED * (1.0 - 0.9 * hrWet); // water closes the scales it comes from
 	#ifdef TP_HAIR_STRANDS
 		// water runs round each soaked lock and mirrors the light
-		spec += mix(vec3(1.0), own, 0.3) * hrWet * 0.42 * lit * pow(saturate(dot(geometryNormal, normalize(L + V))), 70.0);
+		spec += mix(vec3(1.0), own, 0.3) * hrWet * 0.42 * hrFine * lit * pow(saturate(dot(geometryNormal, normalize(L + V))), 70.0);
 	#endif
 	spec *= hrGloss;
 	#ifdef TP_HAIR_STRANDS
@@ -195,7 +196,7 @@ const BODY = /* glsl */ `
 hrOn = hrHere();
 if (!hrOn) {
 	// skin showing through hair that thins out
-	material.diffuseColor = mix(material.diffuseColor, hrOwn.w > 0.5 ? hrOwn.rgb * 0.45 : material.diffuseColor * 0.45, 0.7 * smoothstep(-0.01, 0.11, hrRoom()));
+	material.diffuseColor = mix(material.diffuseColor, hrOwn.w > 0.5 ? hrOwn.rgb * 0.45 : material.diffuseColor * 0.45, (hrCap.w > 1.5 ? 0.75 : 0.95) * smoothstep(-0.05, 0.08, hrRoom()));
 	material.diffuseContribution = material.diffuseColor;
 }
 if (hrOn) {
@@ -298,13 +299,14 @@ const STRAND_BODY = /* glsl */ `
 	vec3 side = normalize(cross(hrT, V));
 	// a hair under a pixel wide is an average of hairs: its own quirks fade, or they would sparkle as it moves
 	float own = smoothstep(0.6, 2.5, vHsK.w);
+	hrFine = mix(0.35, 1.0, own);
 	float vary = hrB.x * mix(0.35, 1.0, own);
 	float r = vHsR.x * 2.0 - 1.0;
 	vec3 out3 = normalize(vHsN);
 	normal = normalize(out3 * 0.8 + V * 0.25 + side * vHsK.y * 0.5 * own);
-	float apart = smoothstep(0.03, 0.4, along) * (1.0 - 0.6 * hrWet); // locks tell apart further down, not where they come up
+	float apart = smoothstep(0.03, 0.4, along) * (1.0 - 0.25 * hrWet); // locks tell apart further down, not where they come up
 	float lockR = (mix(vHsR.y, vHsA.y, 0.45) * 2.0 - 1.0) * apart; // shared by a lock
-	vec3 shade = material.diffuseColor * (1.0 + (0.5 * r + 0.6 * lockR) * vary) * mix(vec3(1.0), vec3(1.12, 0.98, 0.84), (vHsR.y - 0.35) * vary * 1.4 * apart);
+	vec3 shade = material.diffuseColor * (1.0 + (0.5 * r * (1.0 + 0.7 * hrWet) + 0.6 * lockR) * vary) * mix(vec3(1.0), vec3(1.12, 0.98, 0.84), (vHsR.y - 0.35) * vary * 1.4 * apart);
 	shade *= mix(0.62, 1.0, smoothstep(0.0, 0.5, along)) * mix(0.95, 1.45, along);
 	// light that gets down between the hairs went through many: darker, and more of the hair's own colour
 	shade *= pow(shade / max(max(shade.r, shade.g), max(shade.b, 1e-4)) + 1e-3, vec3(0.4 * (1.0 - vHsK.z)));
@@ -388,7 +390,7 @@ void hsStrand() {
 	// short soaked hair cannot reach the middle of its lock: it would lie there like a star
 	vec3 tuft = M * aTuft.xyz, rest = lock - tuft;
 	float gather = min(0.97, mix(hsView.w * 1.2 * smoothstep(0.0, 0.55, t) * (loose ? 0.15 : 1.0), (0.75 + 0.22 * t) * smoothstep(0.0, 0.3, t) * min(1.0, 0.3 * reach / max(length(tuft), 1e-5)), soak));
-	pull *= mix(0.8, 0.65 * min(1.0, 0.17 * reach / max(length(rest), 1e-5)), soak);
+	pull *= mix(mix(0.8, 0.98, smoothstep(0.85, 0.95, hsView.w)), 0.65 * min(1.0, 0.17 * reach / max(length(rest), 1e-5)), soak);
 	off *= 1.0 - 0.7 * soak * smoothstep(0.05, 0.5, t) * min(1.0, 0.17 * reach / max(length(off), 1e-5)); // soaked: the locks draw together too
 	vec3 p = hsPoint(k) + off + tuft * gather + rest * pull + up * puff * (1.0 - exp(-5.0 * t)) * (1.0 - 0.35 * t);
 	// curls turn together within a lock, and hang out straighter when wet
@@ -414,6 +416,9 @@ void hsStrand() {
 	// tips narrow, but not under a pixel: there they would break into dots
 	float taper = 1.0 - smoothstep(ends * mix(0.86, 0.7, hsWet), ends, t) * 0.9;
 	width *= max(taper, min(1.0, 0.9 * far / max(width * hsView.x, 1e-6))) * (t > ends + 1e-3 ? 0.0 : 1.0);
+	#ifdef HS_SHADOW
+		width *= 2.0; // a thin hair's shadow breaks into dots
+	#endif
 	hsGone = stay <= 0.0;
 	hsP = p + side * position.x * width;
 	// where it comes up it leans out of the head: lit like that, every root glints by itself
@@ -435,7 +440,7 @@ void hsStrand() {
 /** @param {string} source a physical (or depth) vertex shader @param {boolean} lit */
 export function strandVertex(source, lit) {
 	const vary = lit ? 'varying vec2 vHsA;\nvarying vec3 vHsT;\nvarying vec3 vHsN;\nvarying vec4 vHsK;\nvarying vec4 vHsR;\n' : '';
-	let s = source.replace('#include <common>', () => '#include <common>\nvec2 hsA = vec2(1.0, 0.0);\n' + vary + STRAND_VERTEX).replace('#include <begin_vertex>', 'vec3 transformed = hsP;');
+	let s = source.replace('#include <common>', () => '#include <common>\n' + (lit ? '' : '#define HS_SHADOW\n') + 'vec2 hsA = vec2(1.0, 0.0);\n' + vary + STRAND_VERTEX).replace('#include <begin_vertex>', 'vec3 transformed = hsP;');
 	if (lit)
 		s = s
 			.replace('#include <beginnormal_vertex>', 'hsStrand();\nvec3 objectNormal = hsN;')

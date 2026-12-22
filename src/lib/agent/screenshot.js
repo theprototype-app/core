@@ -29,6 +29,7 @@ import { planSuggest, candidateViews, scoreView, rankViews, suggestAnswer, clipp
 import { noteAgentView } from '$lib/agentLog';
 import { createRenderTarget, readPixelsSync } from '../render/renderTargets.js'; // 101 F3: the one factory
 import { addRigOverlay } from './screenshotRig.js'; // 96 R4: bones / weights, drawn into this one shot
+import { studioLight } from './studioShot.js'; // shading "studio"
 import { holdCapture } from '../captureHold.js'; // 1.92 int (#820 L3)
 
 /** supersampling factor (the target is not multisampled: an MSAA target reads back as zeros) */
@@ -641,7 +642,7 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 	const people = /** @type {any} */ (opts).avatars === true ? false : /** @type {any} */ (opts).avatars === false ? true : !plan.current;
 	const wire = extras.shading === 'wireframe';
 	// shading "studio": neutral light instead of the scene's, for this one render
-	const studio = extras.shading === 'studio' ? (await import('./studioShot.js')).studioLight(renderer, scene, eye) : null;
+	const studio = extras.shading === 'studio' ? studioLight(renderer, scene, eye) : null;
 	// an Edit Mesh pick stays in a selection shot; the ground's shadow disc is no wire
 	const catcher = wire ? scene.getObjectByName?.('env-shadow-catcher') : null;
 	// fix-autosave-stamp: the helpers (and the camera marker we look through, which IS scene content) are

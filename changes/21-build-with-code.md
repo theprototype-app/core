@@ -1,2 +1,4 @@
-- **Build with a program**: a connected AI app can send a short program that computes a detailed object (bevels, cloth, wood grain, small parts). You are asked before every run; it runs shut off from the page and the network and becomes one model in one undo step.
-- **Studio light for an AI's screenshot**: `shading: "studio"` shows an object in neutral light on a plain backdrop.
+- **Build with a program**: a connected AI app can send a short program that computes one detailed object (bevels, cloth, wood grain, cut-outs, lettering, many small parts). You are asked before every run and can open the whole program on the question; it runs shut off from the page and the network and becomes one model in one undo step.
+- **Studio light for an AI's screenshot**: `shading: "studio"` shows an object in neutral light on a plain backdrop; the scene is not changed.
+- **Undo of large models**: deleting a large model can always be undone, and it comes back for everyone in the session, not only for you.
+- **Autosave**: a model that comes back by undo or redo is saved again within seconds.

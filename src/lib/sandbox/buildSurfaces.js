@@ -28,6 +28,8 @@ function joined(items) {
 	}
 	return { position, index, normal: new Float32Array(0) };
 }
+/** @param {any} a @param {any} b */
+const withFloor = (a, b) => joined(/** @type {any} */ ([{ pos: a.position, idx: a.index }, { pos: b.position, idx: b.index }]));
 /** the box's diagonal @param {Float32Array} p */
 const diagonal = (p) => aoReachOf(p) * 10;
 
@@ -171,6 +173,17 @@ export function shadeSurfaces(build, made, end, notes) {
 	const samples = Math.max(16, Math.min(64, Math.round(2.5e6 / (all.position.length / 3))));
 	const baked = bakeVertexAo({ target: all, near: floor, samples, aoDistance: reach, end });
 	if (!baked.open) { notes.push('shade: left out, it took too long: fewer triangles'); return; }
+	// a sheet seen from both sides has one colour for both: the more open side counts (a cloth on a table is not dark)
+	v = 0;
+	for (const m of meshes) {
+		const n = m.pos.length / 3;
+		if (build.materials[m.material].doubleSide) {
+			const back = bakeVertexAo({ target: { position: m.pos, index: m.idx, normal: m.nor.map((/** @type {number} */ c) => -c) }, near: floor ? withFloor(all, floor) : all, samples, aoDistance: reach, end });
+			if (!back.open) { notes.push('shade: left out, it took too long: fewer triangles'); return; }
+			for (let i = 0; i < n; i++) baked.open[v + i] = Math.max(baked.open[v + i], back.open[i]);
+		}
+		v += n;
+	}
 	const coarse = coarseShare(all, reach);
 	if (coarse > 0.3) notes.push('shade: ' + Math.round(coarse * 100) + ' % of the surface is too coarse to hold it (reach ' + Math.round(reach * 1000) / 1000 + ' m): refine those parts to about that length');
 	v = 0;

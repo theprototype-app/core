@@ -366,19 +366,39 @@ export const GUEST_BUILD = String.raw`
 			}
 			return this;
 		}
-		// split every edge longer than this many metres (wear and shade need points to hold them); the shape stays
+		// split every side longer than this many metres (wear and shade need points to hold them); the shape stays
 		refine(edge) {
 			edge = num(edge, 0.05, 'refine'); if (!(edge > 0)) fail('refine: metres, above 0');
-			for (const it of this.items) for (let pass = 0; pass < 24; pass++) {
+			const most = edge * edge * 1.000001;
+			for (const it of this.items) for (let pass = 0; pass < 80; pass++) {
 				const p = it.pos, t = it.idx, n = p.length / 3, mids = new Map(), from = [], T = [];
-				const mid = (a, b) => {
-					const x = p[a * 3] - p[b * 3], y = p[a * 3 + 1] - p[b * 3 + 1], z = p[a * 3 + 2] - p[b * 3 + 2];
-					if (!(x * x + y * y + z * z > edge * edge * 1.000001)) return -1;
-					const key = a < b ? a * n + b : b * n + a;
-					let m = mids.get(key);
-					if (m === undefined) { m = n + from.length / 2; mids.set(key, m); from.push(a, b); }
-					return m;
-				};
+				const key = (a, b) => (a < b ? a * n + b : b * n + a), mid = (a, b) => mids.get(key(a, b)) ?? -1;
+				const far = (a, b) => { const x = p[a * 3] - p[b * 3], y = p[a * 3 + 1] - p[b * 3 + 1], z = p[a * 3 + 2] - p[b * 3 + 2]; return x * x + y * y + z * z; };
+				// two flat triangles that share their longest edge are a quad: its diagonal is turned when the other one is
+				// shorter, and never cut (cutting it multiplies the triangles of a bevel's long thin strips)
+				const longest = (i) => { const x = far(t[i], t[i + 1]), y = far(t[i + 1], t[i + 2]), z = far(t[i + 2], t[i]); return x >= y && x >= z ? 0 : y >= z ? 1 : 2; };
+				const normal = (a, b, c) => { const at = (v) => [p[v * 3], p[v * 3 + 1], p[v * 3 + 2]], o = at(a); return V.norm(V.cross(V.sub(at(b), o), V.sub(at(c), o))); };
+				const mate = new Map(), diagonal = new Int8Array(t.length / 3).fill(-1);
+				for (let i = 0; i < t.length; i += 3) {
+					const e = longest(i), a = t[i + e], b = t[i + (e + 1) % 3], k = key(a, b), j = mate.get(k);
+					if (j === undefined) { mate.set(k, i); continue; }
+					mate.set(k, -1);
+					if (j < 0) continue;
+					const f = longest(j), c = t[i + (e + 2) % 3], d = t[j + (f + 2) % 3];
+					if (t[j + f] !== b || c === d || !(V.dot(normal(a, b, c), normal(b, a, d)) > 0.9998)) continue;
+					diagonal[i / 3] = e; diagonal[j / 3] = f;
+					if (!(far(c, d) < far(a, b) * 0.999) || !(V.dot(normal(c, a, d), normal(a, b, c)) > 0.9) || !(V.dot(normal(d, b, c), normal(a, b, c)) > 0.9)) continue;
+					t[i] = c; t[i + 1] = a; t[i + 2] = d; t[j] = d; t[j + 1] = b; t[j + 2] = c;
+					diagonal[i / 3] = 2; diagonal[j / 3] = 2;
+				}
+				for (let i = 0; i < t.length; i += 3) {
+					let q = 0, r = 0, l = most;
+					for (let e = 0; e < 3; e++) { const a = t[i + e], b = t[i + (e + 1) % 3], d = far(a, b); if (e !== diagonal[i / 3] && d > l) { l = d; q = a; r = b; } }
+					if (q === r) continue;
+					const k = key(q, r);
+					if (!mids.has(k)) { mids.set(k, n + from.length / 2); from.push(q, r); }
+				}
+				if (!from.length) break;
 				for (let i = 0; i < t.length; i += 3) {
 					let a = t[i], b = t[i + 1], c = t[i + 2], ab = mid(a, b), bc = mid(b, c), ca = mid(c, a);
 					const cuts = (ab >= 0) + (bc >= 0) + (ca >= 0);
@@ -391,7 +411,6 @@ export const GUEST_BUILD = String.raw`
 					}
 					if (T.length / 3 > LIM.triangles) fail('refine: over ' + LIM.triangles + ' triangles: a longer edge than ' + edge);
 				}
-				if (!from.length) break;
 				const grown = (src, k) => { if (!src) return null; const o = new Float32Array((n + from.length / 2) * k); o.set(src); for (let i = 0; i < from.length; i += 2) for (let j = 0; j < k; j++) o[(n + i / 2) * k + j] = (src[from[i] * k + j] + src[from[i + 1] * k + j]) / 2; return o; };
 				Object.assign(it, { pos: grown(p, 3), uv: grown(it.uv, 2), col: grown(it.col, 3), idx: new Uint32Array(T) });
 			}

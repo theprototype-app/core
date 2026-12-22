@@ -26,13 +26,20 @@ const red = (/** @type {any} */ m, /** @type {(p: number[]) => boolean} */ where
 const SOLID = `const solid = (p) => { let v = 0, n = [0, 0, 0]; for (const it of p.items) for (let i = 0; i < it.idx.length; i += 3) { const [a, b, c] = [0, 1, 2].map((k) => Array.from(it.pos.slice(it.idx[i + k] * 3, it.idx[i + k] * 3 + 3))); v += vec.dot(a, vec.cross(b, c)) / 6; n = vec.add(n, vec.cross(vec.sub(b, a), vec.sub(c, a))); } return [v.toFixed(4), vec.len(n).toFixed(4)]; };`;
 
 describe('refine', () => {
-	it('splits every long edge, keeps the shape and leaves no crack', async () => {
+	it('splits every long side (a flat quad keeps its diagonal), keeps the shape and leaves no crack', async () => {
 		const out = await run(SOLID + `const p = box(1, 1, 1).refine(0.2); log(...solid(p)); let long = 0; const seen = new Map();
 			const key = (it, v) => [0, 1, 2].map((k) => Math.round(it.pos[v * 3 + k] * 1e4)).join();
 			for (const it of p.items) for (let i = 0; i < it.idx.length; i += 3) for (let k = 0; k < 3; k++) { const a = it.idx[i + k], b = it.idx[i + (k + 1) % 3]; long = Math.max(long, Math.hypot(...[0, 1, 2].map((c) => it.pos[a * 3 + c] - it.pos[b * 3 + c]))); const e = [key(it, a), key(it, b)].sort().join('|'); seen.set(e, (seen.get(e) || 0) + 1); }
-			log(long <= 0.2001, [...seen.values()].every((n) => n === 2)); add(p);`);
+			log(long <= 0.2001 * Math.SQRT2, [...seen.values()].every((n) => n === 2)); add(p);`);
 		expect(out.error).toBeUndefined();
 		expect(out.log).toEqual(['1.0000 0.0000', 'true true']);
+	});
+	it('a bevelled box does not explode into slivers', async () => {
+		const out = await run(`const n = (p) => p.items.reduce((s, i) => s + i.idx.length / 3, 0), sides = (p, e) => { let l = 0; for (const it of p.items) for (let i = 0; i < it.idx.length; i++) { const a = it.idx[i], b = it.idx[i % 3 === 2 ? i - 2 : i + 1]; l = Math.max(l, Math.hypot(...[0, 1, 2].map((c) => it.pos[a * 3 + c] - it.pos[b * 3 + c]))); } return l <= e * Math.SQRT2 * 1.001 ? 'fine' : l; }; const p = box(1.2, 0.06, 0.7, {bevel: 0.008}).refine(0.04); log(n(p), sides(p, 0.04)); const q = box(0.07, 0.72, 0.07, {bevel: 0.006}).refine(0.035); log(n(q), sides(q, 0.035)); add(p, q);`);
+		expect(out.error).toBeUndefined();
+		expect(Number(out.log[0].split(' ')[0])).toBeLessThan(18000);
+		expect(Number(out.log[1].split(' ')[0])).toBeLessThan(7000);
+		expect(out.log.map((/** @type {string} */ l) => l.split(' ')[1])).toEqual(['fine', 'fine']);
 	});
 	it('names its limit', async () => expect((await run(`add(box(10, 10, 10).refine(0.001))`)).error).toMatch(/refine: over 150000 triangles/));
 });
@@ -104,6 +111,12 @@ describe('shade', () => {
 		expect(near).toBeLessThan(200);
 		expect(red(m, (p) => p[1] > 0.99)).toBe(255);
 		expect(red(m, (p) => Math.abs(p[1]) < 0.001 && Math.abs(p[0]) > 1.5)).toBeGreaterThan(250);
+	});
+	it('a two-sided sheet lying on something takes its open side, whichever way it was wound', async () => {
+		for (const [x, z] of [['u', 'v'], ['v', 'u']]) {
+			const m = open(await run(`add(box(1, 0.5, 1).move(0, 0.25, 0).material("#0000ff")); add(grid((u, v) => [${x} * 0.8 - 0.4, 0.505, ${z} * 0.8 - 0.4], 16, 16).material({color: "#ffffff", doubleSide: true})); shade({reach: 0.3});`)).mesh(1);
+			expect(red(m, (p) => Math.abs(p[0]) < 0.3 && Math.abs(p[2]) < 0.3), x).toBeGreaterThan(245);
+		}
 	});
 	it('a coarse part is named, and a run out of time leaves the shading out, not the object', async () => {
 		expect((await run(`add(box(4, 0.2, 4)); shade({reach: 0.2});`)).surfaces.join()).toMatch(/shade: .*too coarse/);

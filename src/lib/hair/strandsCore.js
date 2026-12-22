@@ -251,15 +251,13 @@ const b3 = [0, 0, 0];
 export function stepGuides(g, to, back, field, p, h) {
 	const { points: P, before: B, rest } = g;
 	const at = p.at ?? to; // where the head is by this step; `to` is where the frame ends
-	const fastest = (p.fastest ?? Infinity) * h;
+	const most = (p.fastest ?? Infinity) * h;
 	const keep = Math.max(0, 1 - p.damping * h);
 	const [gx, gy, gz] = [p.wind[0] * h * h, (p.wind[1] - 9.81 * p.gravity) * h * h, p.wind[2] * h * h];
 	for (let i = 0; i < g.count; i++) {
 		const o = i * POINTS * 3;
 		const m = i * 16;
 		const step = g.step * g.cut[i];
-		// further than about half a link in one step and a short hair is thrown by its own links
-		const most = Math.min(fastest, step * 0.6);
 		carry(at, m, rest[o], rest[o + 1], rest[o + 2], a3);
 		for (let c = 0; c < 3; c++) B[o + c] = P[o + c] = a3[c];
 		// a little of each guide's own time in the wind, so a gust does not move them as one
@@ -274,7 +272,7 @@ export function stepGuides(g, to, back, field, p, h) {
 			const v = Math.hypot(vx, vy, vz);
 			const go = v > most ? (keep * most) / v : keep; // the head pulled it along: that is not a throw
 			P[q] += vx * go + gx * w;
-			P[q + 1] += vy * go + gy;
+			P[q + 1] += Math.min(vy * go, most * 0.25) + gy; // a turning head throws hair out, hardly up over itself
 			P[q + 2] += vz * go + gz * w;
 			[B[q], B[q + 1], B[q + 2]] = [x, y, z];
 			const pull = k === 1 ? 0.6 : p.hold ** 3 * 0.3 + p.hold ** 2 * 0.06 * (1 - t) + g.grip[i] * 0.12 * Math.max(0, 1 - t * 2.2);

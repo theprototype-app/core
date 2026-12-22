@@ -13,6 +13,7 @@ import {
 } from './flowRuntime';
 import { recordEntry, registerHistoryKind, registerHistoryMerge, sameJson } from './history';
 import { retryUntilOpen } from './netBackoff.js';
+import { registerPosePark } from './parkHooks.js';
 import { setLatticeChannel, clearLatticeChannels, latticeChannelApplies, latticeChannelValue } from './lattice/latticeRuntime.js'; // 111 deform
 import { latticeChannelLabel } from './lattice/latticeCore.js'; // 111 deform-motion: the rows' names
 import { normalizePartAddress, partAddressOf, nodeAtAddress, onPartRootLanded } from './partKeys.js'; // 199: a set on an inner node of a re-parsed model carries the node's address
@@ -2937,22 +2938,25 @@ export function setSpeed(uuid, speed, opts = {}) {
  * the user authored, not the frame a scrub happens to be showing. This matters
  * more now that a scrub SURVIVES switching objects — the previewed pose can sit
  * there for minutes, and without this an autosave would bake it.
- * flowRuntime.parkAnimatedAtBase calls in here, so every existing serializer gets
- * it for free.
- * @returns {() => void} idempotent restore
+ * A pose park (parkHooks), so flowRuntime.parkAnimatedAtBase and with it every existing
+ * serializer gets it for free.
+ * @returns {(() => void) & {nodes: any[]}} idempotent restore
  */
 export function parkAuthoredAtBase() {
 	/** @type {string[]} */
 	const parked = [];
+	/** @type {any[]} */
+	const nodes = [];
 	for (const [uuid, base] of bases) {
 		const object = objectFor(uuid);
 		if (!object) continue;
 		followNow(uuid); // a save keeps an edit made since the last pose (it used to park the object back at the stale base)
 		restoreBase(object, base);
 		parked.push(uuid);
+		nodes.push(object, ...(base.nodes?.keys() ?? []));
 	}
 	let done = false;
-	return () => {
+	return Object.assign(() => {
 		if (done) return;
 		done = true;
 		for (const uuid of parked) {
@@ -2964,8 +2968,9 @@ export function parkAuthoredAtBase() {
 			const elapsed = elapsedOf(p, syncedNow());
 			poseAt(object, clip, clipSecondsFor(clip, elapsed, !!p.reverse, p), base);
 		}
-	};
+	}, { nodes });
 }
+registerPosePark(parkAuthoredAtBase);
 
 // F5: where each playing object's playhead was on the PREVIOUS tick, so a marker
 // crossing can be detected as an interval rather than an instant (a marker is a

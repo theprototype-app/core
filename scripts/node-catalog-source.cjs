@@ -11,8 +11,17 @@ const fs = require('fs');
 const path = require('path');
 const acorn = require('acorn');
 
-/** the halves of a definition that are not its palette spec (registry.js HALVES) */
-const HALVES = new Set(['sockets', 'card', 'eval', 'tick', 'trigger', 'wire', 'referenceJs', 'v', 'aliases', 'flags']);
+/**
+ * The halves of a definition that are not its palette spec, read from registry.js `HALVES`. A copy kept
+ * here went stale once (no `fire`, `body`, `drive`...), and the scan then silently dropped those nodes.
+ * @param {string} root @returns {Set<string>}
+ */
+function registryHalves(root) {
+	const src = fs.readFileSync(path.join(root, 'src', 'lib', 'nodes', 'registry.js'), 'utf8');
+	const list = /export const HALVES = \[([^\]]*)\]/.exec(src);
+	if (!list) throw new Error('node-catalog-source: HALVES not found in src/lib/nodes/registry.js');
+	return new Set([...list[1].matchAll(/'(\w+)'/g)].map((m) => m[1]));
+}
 
 /** @param {string} root @returns {string[]} family file paths in palette order */
 function familyFiles(root) {
@@ -39,6 +48,7 @@ function familyFiles(root) {
  * @returns {string}
  */
 function catalogSource(root = path.join(__dirname, '..')) {
+	const halves = registryHalves(root);
 	let out = 'export const nodeCatalog = [\n';
 	for (const file of familyFiles(root)) {
 		const src = fs.readFileSync(file, 'utf8');
@@ -56,7 +66,7 @@ function catalogSource(root = path.join(__dirname, '..')) {
 				(/** @type {any} */ it) =>
 					'\t\t\t{ ' +
 					it.properties
-						.filter((/** @type {any} */ p) => p.type === 'Property' && !HALVES.has(p.key?.name))
+						.filter((/** @type {any} */ p) => p.type === 'Property' && !halves.has(p.key?.name))
 						.map((/** @type {any} */ p) => src.slice(p.start, p.end))
 						.join(', ') +
 					' }'

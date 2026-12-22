@@ -28,6 +28,7 @@ import { refProblem } from './objectRefScene.js';
 import { Box3 } from 'three';
 import { isLocked, editorCam, orbitControls, objectsGroup, selectedObjects, globalCamera, playerCam, pokeScene } from '../../stores/sceneStore';
 import { showToastById, peers } from '../../stores/appStore';
+import { heldOf } from '../lockHeld';
 import { askPerson, askKnown } from './personAsk.js';
 import { ownerOf } from '../agent/confirmCore.js';
 import { sessionAnswers, alwaysAllowed, setAlways } from './showGrants.js';
@@ -42,7 +43,7 @@ const pressPace = createRateLimit(PRESS_PER_MINUTE);
 /** Play checks a minute, whoever asks: an app with Always cannot keep the screen in Play */
 const checkPace = createRateLimit(CHECK_PER_MINUTE);
 /** the editor view when THIS tool started Play (put back on Stop), and who started it */
-/** @type {{view: ReturnType<typeof editorView>, selection: string[], by: string, here: boolean} | null} */
+/** @type {{view: ReturnType<typeof editorView>, selection: string[], held: string[], by: string, here: boolean} | null} */
 let started = null;
 /** whose call started that Play (its own identity: an app with no name of its own is its connection) */
 let startedOwner = '';
@@ -264,6 +265,7 @@ async function startPlay(here, by, from = null) {
 	const [playMode, ph] = await Promise.all([import('../playMode'), import('../playHere.js')]);
 	const view = editorView();
 	const selection = selectionNow();
+	const held = heldOf(selection);
 	// from: 'here' / 'look' = that start for this run; 'start' = the scene's start point (no start point: where they are);
 	// here: true = Play here (the person's own last pick); neither = an ordinary press (their own preference applies)
 	// from before the press: a Travel node that fires on Play start meets the hold
@@ -295,7 +297,7 @@ async function startPlay(here, by, from = null) {
 		setTimeout(() => !playing() && travelHold === waiting && endTravelHold(), TRAVEL_LATE_MS);
 	}
 	if (!playing()) return fail('Play did not start (the person may have pressed something at the same time): play {action: "play", do: "status"}');
-	started = { view, selection, by, here };
+	started = { view, selection, held, by, here };
 	debug.starts++;
 	debug.last = { did: 'start', here, from };
 	line('play-line', by + ' started Play' + (here ? ' here' : '') + '. Esc stops it.', [{ label: 'Stop', action: () => playMode.exitPlay() }]);
@@ -331,7 +333,7 @@ async function stopPlay(by) {
 			if (now.length !== was.selection.length || !was.selection.every((u) => now.includes(u))) {
 				const group = /** @type {any} */ (get(objectsGroup));
 				const live = was.selection.filter((u) => !!group?.getObjectByProperty?.('uuid', u));
-				if (live.length) (await import('../objectActions')).applySelectionSet(live);
+				if (live.length) (await import('../objectActions')).applySelectionSet(live, false, was.held);
 			}
 		}
 	}

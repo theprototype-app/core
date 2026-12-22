@@ -27,6 +27,8 @@ const { pageRoots, closure } = require('./boot-size.cjs');
  * the first choice is a group nothing imports statically (see CLAUDE.md, boot-diet notes).
  */
 const ALLOWED = {
+	// tiny modules that only declare and import only boot code: loading one early changes nothing (scripts/editor-bits.cjs)
+	'editor-bits': '*',
 	'vr-game-input': {
 		vrControls: 'the VR controls: Scene starts VR game input when they load (one fetch)',
 		pointer: 'the VR pointer reads the game surface rows',
@@ -69,6 +71,8 @@ const ALLOWED = {
 		'src/components/editors/TimelineEditor.svelte': 'the Timeline editor',
 		'src/lib/ai/assistant.js': 'caption jobs from the assistant',
 		'src/lib/ai/timelineRun.js': 'a timeline run',
+		cameraMoves: 'the key tools a timeline run shares with the Timeline\'s Camera move dialog (both lazy)',
+		'src/lib/cameraMoveLibrary.js': 'saved camera moves, with the same key tools (the two camera move dialogs and a shot list load it)',
 		'src/lib/recording/exportAudio.js': 'audio export mixes cuts',
 		'src/lib/vendor/vhacd/vhacd.js': 'shared worker glue, lazy',
 		'src/lib/vendor/wawoff2/decompress.js': 'shared decoder glue, lazy'
@@ -126,6 +130,7 @@ function run() {
 		const ks = keysOf.get(g);
 		if (!ks.length) continue; // folded into another chunk or empty: nothing to guard
 		seen.push(g);
+		if (ALLOWED[g] === '*') continue; // any file may import it; the boot half above still holds
 		for (const [k2, r2] of Object.entries(m)) {
 			if (ks.includes(k2) || r2.name === g) continue;
 			const hit = (r2.imports ?? []).filter((x) => ks.includes(x));

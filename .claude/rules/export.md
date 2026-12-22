@@ -17,4 +17,5 @@ How a serializer reads the scene without changing it: the read-only export view 
 ## Park hooks
 - **Park through `outermostPark`.** `parkAnimatedAtBase` and `runParkHooks` nest: the first holder parks, the last one out restores, and a hook is never re-entered. A hand-rolled park inside another restores too early. (`parkHooks.js`)
 - **Register every mode-length look as a park hook.** Isolate, the camera preview marker, recording's marker layers and cinematic stand-in materials do; a new one that does not ends up in exports. (`parkHooks.js`: `registerParkHook`)
+- **Register a park that moves nodes with `registerPosePark`, and name the nodes on its restore.** Autosave copies those poses into its view (`exportView.js`: `freezeHeld`) and lets go before the export's first await; a pose held by `registerParkHook` freezes, or is overwritten by its own tick and saved mid-motion. Unit test `autosaveParks`.
 - **A new serializer performs the `parkAnimatedAtBase` ritual.** Otherwise it writes animated poses and the edit wireframe into the file.

@@ -31,12 +31,13 @@ import { scenePhysicsGround } from './scenePhysics';
 import { resolvePlaySettings, runtimeSpawn } from './playSettings';
 import { charControl, setPlayFloorProbe } from './charController';
 import { sessionHost } from './connectionState';
+import { heldOf } from './lockHeld';
 import { playStartFrom, playHereFrom, setPlayStartFrom, startAtPick, setStartAt, ordinaryStart, isStartPointObject, START_CHOICES, START_LABELS, START_HINTS } from './playStart';
 
 /** true from a Play here press until that Play ends (the toolbar cell's tint, the suites' view) */
 export const playingHere = writable(false);
 
-/** @type {{position: number[], quaternion: number[], target: number[] | null, selection: string[]} | null} */
+/** @type {{position: number[], quaternion: number[], target: number[] | null, selection: string[], held: string[]} | null} */
 let saved = null;
 /** a start round (Play here, or an ordinary Play from the view or a picked start) is running */
 let roundOn = false;
@@ -161,12 +162,13 @@ function snapshotEditor() {
 	// the selection is `selectedObjects` and nothing else: with nothing selected, a `selectedObject` (the primary)
 	// left over from an earlier set must not come back selected at Stop (1.90: an ordinary Play is a round with
 	// this snapshot now, and the 1.89.1 owner rule holds: nothing selected before Play = nothing after)
-	const set = get(selectedObjects);
+	const selection = get(selectedObjects).map((/** @type {any} */ o) => o?.uuid ?? o).filter(Boolean);
 	return {
 		position: cam.position.toArray(),
 		quaternion: cam.quaternion.toArray(),
 		target: controls?.target ? controls.target.toArray() : null,
-		selection: set.map((/** @type {any} */ o) => o?.uuid ?? o).filter(Boolean)
+		selection,
+		held: heldOf(selection) // put back with the locks it had, no new ones
 	};
 }
 
@@ -268,7 +270,7 @@ function restoreEditor() {
 				const live = was.selection.filter((uuid) => !!group?.getObjectByProperty?.('uuid', uuid));
 				const now = get(selectedObjects).map((/** @type {any} */ o) => o?.uuid ?? o);
 				if (!live.length || (live.length === now.length && live.every((uuid) => now.includes(uuid)))) return;
-				m.applySelectionSet(live);
+				m.applySelectionSet(live, false, was.held);
 			})
 			.catch(() => {
 				/* a selection that cannot come back is not worth an error */

@@ -322,6 +322,8 @@ export default defineConfig({
 			guardThrelteXr(), // 54i: null XR frame guard (see the function)
 			usdzUsesAppFflate(), // 102 M2: keeps the USDZ export's zip out of the boot (see the function)
 			importRetry(), // 54i aa: one retry for a failed lazy chunk (see the function)
+			createRequire(import.meta.url)('./scripts/smaa-area.cjs').smaaAreaPlugin(), // boot-diet: SMAA's lookup picture loads with the first SMAA
+			createRequire(import.meta.url)('./scripts/glsl-comments.cjs').glslCommentsPlugin(), // boot-diet: shader comments do not ship
 			healKitHistoryEntry(), // 1.89.1: the router's missing history note (see the function)
 			tailwindcss(),
 			a11yCss(), // 53 A1/A5: after tailwindcss() — see the function
@@ -471,6 +473,8 @@ export default defineConfig({
 						{ name: 'kit-sources', priority: 50, test: /[\\/]src[\\/]lib[\\/]kit[\\/][^\\/]+\.js\?raw$/ },
 						// what a scene's first effect loads, ONE lazy file for the effects that share it (relief/reliefGate.js is the door here).
 						{ name: 'wind-run', priority: 50, test: /[\\/]src[\\/]lib[\\/]relief[\\/](reliefRuntime|reliefShader)\.js$/ },
+						// boot-diet (files: group, never add): 20 tiny editor-only modules of 0.3-3 KB, one lazy file (scripts/editor-bits.cjs has the rules)
+						{ name: 'editor-bits', priority: 50, includeDependenciesRecursively: true, test: createRequire(import.meta.url)('./scripts/editor-bits.cjs').EDITOR_BITS_TEST },
 						{ name: 'sandbox-engine', priority: 50, includeDependenciesRecursively: true, test: /([\\/]node_modules[\\/]quickjs-emscripten-core[\\/]|[\\/]src[\\/]lib[\\/]sandbox[\\/]guest(Sources|Math|Rig)\.js$)/ }
 					]
 				}

@@ -54,7 +54,7 @@ export function strandNodes({ T }, u) {
 		const s2 = cross(T1, s1).toVar();
 		const seed = rand.y.mul(6.2832).add(select(loose, rand.x.mul(40), rand.x.sub(0.5).mul(0.7))).toVar();
 		const turn = t.mul(form.w).mul(6.2832).add(seed).toVar();
-		const grow = smoothstep(0, 0.3, t).mul(radius).toVar();
+		const grow = smoothstep(0, 0.18, t).mul(radius).toVar();
 		p.addAssign(s1.mul(cos(turn).sub(cos(seed))).add(s2.mul(sin(turn).sub(sin(seed)))).mul(grow));
 		T1.assign(normalize(T1.mul(reach).add(s2.mul(cos(turn)).sub(s1.mul(sin(turn))).mul(grow).mul(form.w).mul(6.2832))));
 		const toEye = cameraPosition.sub(p).toVar();
@@ -69,7 +69,7 @@ export function strandNodes({ T }, u) {
 		width.mulAssign(max(taper, min(1, far.mul(0.7).div(max(width.mul(view.x), 1e-6)))).mul(select(t.greaterThan(ends.add(1e-3)), 0, 1)));
 		tangent.assign(normalize(T1.sub(up.mul(dot(T1, up)).mul(float(1).sub(smoothstep(0.1, 0.5, t))).mul(float(1).sub(smoothstep(0.6, 0.9, dot(T1, up)))))));
 		outward.assign(normalize(up.mul(1.15).sub(T1.mul(dot(up, T1)).mul(0.6)).sub(normalize(M.mul(lock).add(up.mul(1e-5))).mul(wet.mul(0.7).mul(smoothstep(0.1, 0.5, t)).mul(within(M.mul(lock)))))));
-		under.assign(mix(0.5, select(bed, 0.3, clamp(high.mul(0.85).add(t.mul(0.2)), 0, 1)), smoothstep(0.05, 0.45, t)));
+		under.assign(mix(rand.w.mul(0.36).add(0.34), select(bed, 0.3, clamp(high.mul(0.85).add(t.mul(0.2)), 0, 1)), smoothstep(0.05, 0.45, t)));
 		return p.add(side.mul(across).mul(width));
 	})();
 

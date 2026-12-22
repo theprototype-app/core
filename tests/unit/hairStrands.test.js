@@ -107,6 +107,21 @@ describe('the guides', () => {
 		h.run(400);
 		expect(mean(h.tips(), 0) - from).toBeCloseTo(0.4, 1);
 	});
+	it('a cut leaves each guide its own length, and the simulation keeps it', () => {
+		const h = head();
+		h.g.cut.fill(1);
+		h.g.cut[0] = 0.5;
+		h.run(120);
+		const long = (i) => {
+			let sum = 0;
+			for (let k = 1; k < POINTS; k++) {
+				const o = (i * POINTS + k) * 3;
+				sum += Math.hypot(h.g.points[o] - h.g.points[o - 3], h.g.points[o + 1] - h.g.points[o - 2], h.g.points[o + 2] - h.g.points[o - 1]);
+			}
+			return sum;
+		};
+		expect(long(0) / long(1)).toBeCloseTo(0.5, 1);
+	});
 	it('blows with the wind', () => {
 		const h = head();
 		h.run(200);

@@ -226,11 +226,11 @@ export function combAt(comb, x, z) {
  * @param {number} cover @param {string} comb @param {number} front */
 export const hairline = (cover, comb, front) => (comb === 'down' ? cover : cover * (1 - 0.6 * Math.min(1, Math.max(0, front * 1.4))));
 
-/** @typedef {{ count: number, points: Float32Array, before: Float32Array, rest: Float32Array, grip: Float32Array, step: number, ready: boolean }} Guides
- * points / before = world, rest = the combed shape in mesh space; grip = how firmly the comb holds a guide there (0..1: hair swept off a face); step = the length of one link, world */
+/** @typedef {{ count: number, points: Float32Array, before: Float32Array, rest: Float32Array, grip: Float32Array, cut: Float32Array, step: number, ready: boolean }} Guides
+ * points / before = world, rest = the combed shape in mesh space; grip = how firmly the comb holds a guide there (0..1: hair swept off a face); step = the length of one link, world; cut = the part of it each guide is left with */
 
 /** @param {number} count @returns {Guides} */
-export const guidesOf = (count) => ({ count, points: new Float32Array(count * POINTS * 3), before: new Float32Array(count * POINTS * 3), rest: new Float32Array(count * POINTS * 3), grip: new Float32Array(count), step: 0.1, ready: false });
+export const guidesOf = (count) => ({ count, points: new Float32Array(count * POINTS * 3), before: new Float32Array(count * POINTS * 3), rest: new Float32Array(count * POINTS * 3), grip: new Float32Array(count), cut: new Float32Array(count).fill(1), step: 0.1, ready: false });
 
 const hit = [0, 0, 0, 0];
 /** mesh space to world (and back) for one guide: three.js column order, 16 numbers @param {ArrayLike<number>} m @param {number} o @param {number} x @param {number} y @param {number} z @param {number[]} out */
@@ -249,7 +249,7 @@ const b3 = [0, 0, 0];
  * wind = m/s^2, gap = how far off the head hair lies, mesh units, at = `to` on the way there, fastest = m/s, cling = how wet it sticks @param {number} h
  */
 export function stepGuides(g, to, back, field, p, h) {
-	const { points: P, before: B, rest, step } = g;
+	const { points: P, before: B, rest } = g;
 	const at = p.at ?? to; // where the head is by this step; `to` is where the frame ends
 	const most = (p.fastest ?? Infinity) * h;
 	const keep = Math.max(0, 1 - p.damping * h);
@@ -257,6 +257,7 @@ export function stepGuides(g, to, back, field, p, h) {
 	for (let i = 0; i < g.count; i++) {
 		const o = i * POINTS * 3;
 		const m = i * 16;
+		const step = g.step * g.cut[i];
 		carry(at, m, rest[o], rest[o + 1], rest[o + 2], a3);
 		for (let c = 0; c < 3; c++) B[o + c] = P[o + c] = a3[c];
 		// a little of each guide's own time in the wind, so a gust does not move them as one
@@ -327,13 +328,14 @@ export function stepGuides(g, to, back, field, p, h) {
 
 /** Comb the guides: from each root along the comb, bending over to hang, round the head; then let them settle.
  * @param {Guides} g @param {Roots} roots @param {number[]} ids the roots that are guides @param {ArrayLike<number>} to @param {ArrayLike<number>} back
- * @param {Field} field @param {{ length: number, hold: number, keep?: boolean, comb: (x: number, y: number, z: number) => number[], grip?: (x: number, y: number, z: number) => number, down: number[], gap: number, height: number }} p mesh units, mesh space; height = the head's
+ * @param {Field} field @param {{ length: number, hold: number, keep?: boolean, comb: (x: number, y: number, z: number) => number[], grip?: (x: number, y: number, z: number) => number, cut?: (x: number, y: number, z: number) => number, down: number[], gap: number, height: number }} p mesh units, mesh space; height = the head's
  * @param {number} worldStep one link in metres */
 export function combGuides(g, roots, ids, to, back, field, p, worldStep) {
 	g.step = worldStep;
-	const link = p.length / (POINTS - 1);
 	for (let i = 0; i < g.count; i++) {
 		const r = ids[i] * 3;
+		g.cut[i] = p.cut?.(roots.at[r], roots.at[r + 1], roots.at[r + 2]) ?? 1;
+		const link = (p.length * g.cut[i]) / (POINTS - 1);
 		const o = i * POINTS * 3;
 		const n = [roots.normal[r], roots.normal[r + 1], roots.normal[r + 2]];
 		const c = p.comb(roots.at[r], roots.at[r + 1], roots.at[r + 2]);

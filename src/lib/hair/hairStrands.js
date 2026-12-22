@@ -262,6 +262,8 @@ export function growHair(mesh, holder, hair, tier, heads) {
 				const p = local(x, y, z).sub(mid);
 				return q3.set(...combAt(now.comb, p.x / size.x, p.z / size.z)).applyMatrix3(inverse).toArray();
 			},
+			// a haircut ends on one line: what grows further down is shorter
+			cut: (x, y, z) => (now.comb === 'back' ? 1 : Math.max(0.35, 1 - (0.8 * (box.max.y - local(x, y, z).y)) / size.y / Math.max(now.length, 0.1))),
 			grip: (x, y, z) => (now.comb === 'down' ? 0 : Math.min(1, Math.max(0, (local(x, y, z).z - mid.z) / size.z) * 3))
 		}, (length * scale) / (POINTS - 1));
 		combed = now.length + '|' + now.hold;
@@ -321,7 +323,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		// wide enough that the coat covers: about ten hairs over every place
 		const width = (10 * covered * Math.PI * tall * tall) / (n * Math.min(Math.max(now.length, 0.12), 0.8) * tall) / 1.6;
 		u.hsForm.value.set(width, now.volume * 0.16 * tall * Math.min(1, now.length * 2), now.curl * 0.07 * tall, now.curl > 0 ? now.length * (1.2 + 2.6 * now.curl) : 0);
-		u.hsView.value.w = Math.min(0.97, 0.45 + 0.38 * now.curl + 0.52 * now.hold ** 4);
+		u.hsView.value.w = Math.min(0.97, (0.45 + 0.38 * now.curl) * Math.min(1, 0.2 + now.length) + 0.75 * now.hold ** 6);
 		around.center.set(to[12], to[13], to[14]);
 		around.radius = tall * (1.5 + now.length * 1.2) + Math.max(size.x, size.z) * (scale / unit);
 	}

@@ -133,7 +133,7 @@ void RE_Direct_Hair(const in IncidentLight directLight, const in vec3 geometryPo
 
 	float f = hrFresnel(sqrt(saturate(0.5 + 0.5 * dot(V, L))));
 	vec3 own = colour / max(max(colour.r, colour.g), colour.b);
-	vec3 spec = mix(vec3(1.0), own, 0.55 - 0.15 * hrWet) * hrLobe(hrWide, s + 2.0 * hrShift) * HR_WHITE * cosHalf * f * lit;
+	vec3 spec = mix(vec3(1.0), own, 0.55 + 0.2 * hrWet) * hrLobe(hrWide, s + 2.0 * hrShift) * HR_WHITE * cosHalf * f * lit;
 
 	f = hrFresnel(cosD * 0.5);
 	spec += HR_SHEEN * (1.0 - f) * (1.0 - f) * f * lit * pow(colour, vec3(0.6 / cosD)) * hrTint * HR_COLOURED;
@@ -383,7 +383,7 @@ void hsStrand() {
 	if (radius > 0.0) {
 		vec3 a = normalize(cross(T, up + vec3(1e-4, 2e-4, 0.0))), b = cross(T, a);
 		float seed = aRand.y * 6.2832 + (loose ? aRand.x * 40.0 : (aRand.x - 0.5) * 0.7);
-		float turn = 6.2832 * hsForm.w * t + seed, grow = smoothstep(0.0, 0.3, t);
+		float turn = 6.2832 * hsForm.w * t + seed, grow = smoothstep(0.0, 0.18, t);
 		p += (a * (cos(turn) - cos(seed)) + b * (sin(turn) - sin(seed))) * radius * grow;
 		T = normalize(T * reach + (b * cos(turn) - a * sin(turn)) * radius * grow * 6.2832 * hsForm.w);
 	}
@@ -407,7 +407,7 @@ void hsStrand() {
 	// round the head, and soaked, round its own lock
 	hsN = normalize(up * 1.15 - T * dot(up, T) * 0.6 - normalize(lock + up * 1e-5) * 0.7 * hsWet * smoothstep(0.1, 0.5, t) * min(1.0, 0.3 * reach / max(length(lock), 1e-5)));
 	// new hair at a crown comes up among the old: it is told apart only further down
-	float under = mix(0.5, bed ? 0.3 : clamp(high * 0.85 + 0.2 * t, 0.0, 1.0), smoothstep(0.05, 0.45, t));
+	float under = mix(0.34 + 0.36 * aRand.w, bed ? 0.3 : clamp(high * 0.85 + 0.2 * t, 0.0, 1.0), smoothstep(0.05, 0.45, t));
 	hsK = vec4(t, position.x * 2.0, under, px / sqrt(keep));
 }
 `;

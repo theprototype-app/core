@@ -274,7 +274,7 @@ function buildCloth(it, b) {
 	const cell = Math.sqrt((it.reach * it.reach) / 8 / Math.max(1, n));
 	// a cloth that lies on something keeps farther off it: an edge between two particles must not come through
 	const off = cfg.pin === 'none' ? 0.4 : 0.25;
-	it.soft = addCloth(RAPIER, qw?.world, { particles: world, triangles: shape.triangles, pins, cloth: cfg, radius: Math.min(0.04, Math.max(0.008, cell * off)) });
+	it.soft = addCloth(RAPIER, qw?.world, { particles: world, triangles: shape.triangles, pins, cloth: b.low ? { ...cfg, self: false } : cfg, radius: Math.min(0.04, Math.max(0.008, cell * off)) });
 	if (!it.soft) return note(object.uuid, 'big');
 	it.begin = box.getCenter(new THREE.Vector3());
 

@@ -37,7 +37,7 @@ h.run(async () => {
 		const uuid = made.uuid;
 		await h.eventually(() => modelOn(A.page, uuid), (m) => m?.meshes === 2 && m.maps >= 3, 'premise: the host has the model', 60000);
 		const first = await modelOn(A.page, uuid);
-		await h.eventually(() => saved(A.page), (s) => s?.objects >= 1, '1. a new model is saved within seconds', 20000);
+		await h.eventually(() => saved(A.page), (s) => s?.objects === 1, '1. a new model is saved within seconds', 20000);
 
 		// --- the studio picture, and nothing else changed
 		const before = await light(A.page);
@@ -47,17 +47,20 @@ h.run(async () => {
 		h.check(pic(studio).length > 1000 && pic(studio) !== pic(plain), '2. shading "studio" gives its own picture');
 		h.check((await light(A.page)) === before, '2. the scene\'s own light is as it was');
 
-		// --- undo, a save, redo: the model is new to that save
+		// --- undo, a save, redo: the scene was empty at that save, so the model is new to it
 		await A.page.evaluate((/** @type {string} */ u) => /** @type {any} */ (window).__tp.test.v1.objectActions.deleteObjectsByUuid([u]), uuid);
 		await A.page.evaluate(() => /** @type {any} */ (window).__tp.test.v1.autosave.saveNow());
 		const without = await saved(A.page);
+		await A.page.waitForTimeout(500);
 		await A.page.evaluate(() => /** @type {any} */ (window).__tp.test.v1.history.undo());
 		await h.eventually(() => modelOn(A.page, uuid), (m) => same(m, first), '3. undo brings the model back', 30000);
-		await h.eventually(() => saved(A.page), (s) => s.ts > without.ts && s.objects > (without.objects ?? 0), '3. and it is saved within 12 s', 12000);
+		await h.eventually(() => saved(A.page), (s) => s.ts > without.ts && s.objects === 1, '3. and it is saved within 12 s', 12000);
 
 		// --- a project file holds it (made before the reload, read after it)
 		const file = await A.page.evaluate(async () => {
-			const out = await /** @type {any} */ (window).__tp.test.v1.projectFile.exportProject({});
+			const t = /** @type {any} */ (window).__tp.test.v1;
+			await t.levels.saveSceneAsLevel('Stone');
+			const out = await t.projectFile.exportProject({});
 			const b = out.bytes;
 			let o = '';
 			for (let i = 0; i < b.length; i += 32768) o += String.fromCharCode(...b.subarray(i, i + 32768));
@@ -83,5 +86,11 @@ h.run(async () => {
 		await close();
 		throw e;
 	}
+	// --- a host whose app cannot show the program is not asked (wireProto FEATURES 'askprogram', switched off)
+	const old = await hostWithAgent(browser, { storage: { debugFeaturesOff: 'askprogram' } });
+	const r = await old.T('build_with_code', { code: 'add(box(1, 1, 1));', name: 'Box' });
+	h.check(r.refused === true && /too old to show the program/.test(r.error), '7. an older host: refused, in words: ' + short(r));
+	h.check((await old.A.page.locator('.tp-toast', { hasText: 'program' }).count()) === 0, '7. and no card there');
+	await old.close();
 	await h.finish(browser);
 });

@@ -21,8 +21,9 @@ describe('the record', () => {
 	});
 });
 
+const part = (r, x = 0) => new THREE.Mesh(new THREE.SphereGeometry(r, 6, 4)).translateX(x);
+
 describe('parts without a coat', () => {
-	const part = (r, x = 0) => new THREE.Mesh(new THREE.SphereGeometry(r, 6, 4)).translateX(x);
 	it('an eye is bare, an ear is not, unless it has its own', () => {
 		const [body, ear, eye, own] = [part(1), part(0.2), part(0.05), part(0.05)];
 		own.userData.fur = {};
@@ -62,6 +63,21 @@ describe('levels', () => {
 		const g = furGovernor('mid');
 		for (let i = 0; i < 30; i++) g.frame(900);
 		expect(g.level).not.toBe('mid');
+	});
+	it('and quickly when a frame takes seconds', () => {
+		const g = furGovernor('mid');
+		for (let i = 0; i < 13; i++) g.frame(2000);
+		expect(g.level).toBe('off');
+	});
+	it('a deep tree is walked once, not once for every mesh', () => {
+		let calls = 0;
+		const holder = new THREE.Group();
+		let at = holder;
+		for (let i = 0; i < 50; i++) at.add((at = new THREE.Group()));
+		for (let i = 0; i < 100; i++) at.add(part(1));
+		holder.traverse((o) => { const own = o.updateWorldMatrix; o.updateWorldMatrix = function (...a) { calls++; return own.apply(this, a); }; });
+		bareParts(holder);
+		expect(calls).toBe(151);
 	});
 });
 

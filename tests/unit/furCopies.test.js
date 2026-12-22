@@ -82,6 +82,39 @@ describe('a furry object and its copies', () => {
 		expect(all[0].strands).toBeGreaterThan(FUR_LEVELS.mid.strands * 0.6);
 		expect(coats(scene).length).toBe(FUR_LEVELS.mid.coats * PARTS.length);
 	});
+	it('many grounds of grass share what two would have', () => {
+		root.clear();
+		scan(1);
+		const blades = (n) => {
+			while (root.children.length < n) {
+				const m = new THREE.Mesh(new THREE.PlaneGeometry(60, 60, 4, 4).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial());
+				m.userData.fur = { kind: 'grass', length: 0.3 };
+				m.position.x = root.children.length * 70;
+				root.add(m);
+			}
+			scan(30);
+			const all = furRuntime.furDebug().coats;
+			expect(all.length).toBe(n);
+			return all.reduce((sum, c) => sum + c.strands, 0);
+		};
+		const two = blades(2);
+		expect(two).toBeGreaterThan(FUR_LEVELS.mid.blades);
+		expect(blades(8)).toBeLessThan(two * 1.05);
+	});
+	it('one that came from beyond all numbers stands where it stands again', () => {
+		const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
+		camera.position.z = 4;
+		camera.updateMatrixWorld(true);
+		const renderer = { getRenderTarget: () => ({ height: 800, samples: 4 }) };
+		const m = coats(scene)[0];
+		for (const x of [0, 1e307, 0, 0]) {
+			root.children[0].position.x = x;
+			scene.updateMatrixWorld(true);
+			clock += 16;
+			m.onBeforeRender(renderer, scene, camera);
+		}
+		expect(furRuntime.furDebug().coats[0].push.every(Number.isFinite)).toBe(true);
+	});
 	it('kit copies hidden only while they are drawn in one call keep their coats; a hidden animal has none', () => {
 		const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
 		camera.position.z = 4;

@@ -68,7 +68,7 @@ export function furGovernor(start, slow = start === 'mid' || start === 'high' ? 
 			// one long frame is a hidden tab or a loading hitch and says nothing about fur; several in a row do
 			stuck = ms > 250 ? stuck + 1 : 0;
 			if (!(ms > 0) || (ms > 250 && stuck < 4)) return false;
-			ms = Math.min(ms, 250);
+			ms = Math.min(ms, 1250); // a second a frame: down a level every two or three, not every ten
 			mean = mean ? mean + (ms - mean) * 0.05 : ms;
 			bad = mean > slow ? bad + ms : 0;
 			if (bad < 2500 || level === 'off') return false;
@@ -131,11 +131,11 @@ export function bareParts(holder) {
 	let painted = false;
 	const walk = (/** @type {any} */ o) => {
 		if (o !== holder && (o.userData?.fur || o.userData?.hair)) return;
+		o.updateWorldMatrix?.(o === holder, false); // from the top down, each once: asked mesh by mesh, a deep tree is walked again for every one
 		const g = o.isMesh ? o.geometry : null;
 		if (g?.attributes?.position) {
 			if (g.attributes._fur?.itemSize === 4) painted = true;
 			if (!g.boundingSphere) g.computeBoundingSphere();
-			o.updateWorldMatrix(true, false);
 			parts.push([o, (g.boundingSphere?.radius || 0) * o.matrixWorld.getMaxScaleOnAxis()]);
 		}
 		for (const c of o.children) walk(c);

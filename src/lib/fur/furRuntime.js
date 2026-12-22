@@ -79,9 +79,10 @@ const box3 = new THREE.Box3();
 function herd(holder, meshes) {
 	const all = new THREE.Box3();
 	let sum = 0;
+	const fresh = new Set(); // bareParts() has just been through all of it
 	const parts = meshes.map(([mesh, fur]) => {
 		if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
-		all.union(box3.copy(mesh.geometry.boundingBox).applyMatrix4(headFrame(mesh, holder)));
+		all.union(box3.copy(mesh.geometry.boundingBox).applyMatrix4(headFrame(mesh, holder, fresh)));
 		const a = skin(mesh.geometry) * mesh.matrixWorld.getMaxScaleOnAxis() ** 2;
 		sum += a;
 		return /** @type {[any, import('./furCore.js').Fur, number]} */ ([mesh, fur, a]);
@@ -93,11 +94,13 @@ function herd(holder, meshes) {
 
 /** @param {import('./furCore.js').Level} l @param {number} many */
 const thinner = (l, many) => Math.max(1, Math.ceil(many / l.full));
+/** two grounds get all their blades, more of them share what two have @param {number} grounds */
+const mown = (grounds) => Math.max(1, grounds / 2);
 
 /** @param {any} mesh @param {any} holder @param {import('./furCore.js').Fur} fur @param {import('./furCore.js').Level} l @param {number} many animals on this screen
  * @param {number} share its share of its animal's hairs @param {number} span how long its animal is, in the holder's units
- * @param {boolean} layers has it an undercoat */
-function grow(mesh, holder, fur, l, many, share, span, layers) {
+ * @param {boolean} layers has it an undercoat @param {number} grounds of grass on this screen */
+function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 	const g = mesh.geometry;
 	const count = g.attributes.position.count;
 	if (count > MOST_VERTICES || (g.index?.count ?? 0) > MOST_VERTICES * 6) return null;
@@ -145,7 +148,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers) {
 	const blade = (f, scale) => (0.0042 * (Math.max(f.length, 1e-3) / 0.07) ** 0.45) / scale;
 	/** a hair's length in the coat's own space @param {import('./furCore.js').Fur} f @param {number} scale */
 	const long = (f, scale) => (grass ? f.length : f.length * span * holder.matrixWorld.getMaxScaleOnAxis()) / scale;
-	const most = Math.max(120, Math.round(((grass ? l.blades : l.strands * (0.25 + 0.75 * fur.density)) * share) / thinner(l, many)));
+	const most = Math.max(120, Math.round((grass ? l.blades / mown(grounds) : (l.strands * (0.25 + 0.75 * fur.density)) / thinner(l, many)) * share));
 	let want = most;
 	const shells = grass || !layers ? 0 : l.shells;
 	/** @type {ReturnType<typeof ground> | null} */
@@ -330,6 +333,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers) {
 		if (dt > 0 && dt < 0.25) {
 			q3.subVectors(was, at).multiplyScalar(0.5 / dt).clampLength(0, 1.5);
 			lag.lerp(q3, Math.min(1, dt * 7));
+			if (!Number.isFinite(lag.x + lag.y + lag.z)) lag.set(0, 0, 0); // it came from so far away that the step had no number
 		} else lag.set(0, 0, 0);
 		if (get(reducedMotion)) lag.set(0, 0, 0);
 		was.copy(at);
@@ -419,6 +423,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers) {
 	return {
 		parts,
 		see,
+		shown: () => visible,
 		write,
 		wear: (/** @type {any} */ skin) => void (under = grass ? null : skin),
 		debug: () => ({ strands: n, reach: long(now, pose()) * pose(), field: !!field, drawn, shells, wet: u.hsWet.value, push: u.fuPush.value.toArray(), length: u.fuForm.value.x, width: u.hsForm.value.x, shown, skinned: !!skinned }),
@@ -488,7 +493,7 @@ let watching = false;
 /** frame times while a coat is out, for the governor */
 function watch() {
 	watching = coats.size > 0;
-	fine.samples = watching && FUR_LEVELS[level()].shadow ? 4 : 0; // not on a phone
+	fine.samples = [...coats.values()].some((e) => e.coat?.shown()) && FUR_LEVELS[level()].shadow ? 4 : 0; // not on a phone
 	if (!watching) return void (before = 0);
 	requestAnimationFrame((now) => {
 		if (before && governor?.frame(now - before)) arraysChanged();
@@ -515,6 +520,7 @@ export function scanFur(list, skinOf = () => null) {
 		.map(([holder, meshes]) => ({ holder, ...herd(holder, meshes), had: meshes.some(([m]) => coats.has(m)) }))
 		.sort((a, b) => b.radius * (b.had ? 1.5 : 1) - a.radius * (a.had ? 1.5 : 1))
 		.slice(0, l.coats);
+	const grounds = herds.filter((h) => h.list.some(([, f]) => f.kind === 'grass')).length;
 	const chosen = herds.flatMap((h) => h.list.map(([m, fur, share]) => ({ m, fur, share, h }))).sort((a, b) => b.share * b.h.radius - a.share * a.h.radius).slice(0, l.parts);
 	const wanted = new Set(chosen.map((c) => c.m));
 	for (const [m, e] of coats)
@@ -527,7 +533,7 @@ export function scanFur(list, skinOf = () => null) {
 	let until = 0; // one coat a look, and more while they are small: an animal of twenty parts does not come up piece by piece
 	for (const { m: mesh, fur, share, h } of chosen) {
 		const { holder, span } = h;
-		const made = SHAPE.map((k) => fur[k]).join() + name + thinner(l, herds.length) + stretched(mesh) + share.toFixed(2);
+		const made = SHAPE.map((k) => fur[k]).join() + name + (fur.kind === 'grass' ? mown(grounds) : thinner(l, herds.length)) + stretched(mesh) + share.toFixed(2);
 		const triangles = fur.kind === 'grass' ? 0 : ((mesh.geometry.index?.count ?? mesh.geometry.attributes.position.count) / 3) * l.shells;
 		const layers = triangles <= layered;
 		if (layers) layered -= triangles; // one animal more does not grow the others again
@@ -565,7 +571,7 @@ export function scanFur(list, skinOf = () => null) {
 		/** @type {ReturnType<typeof grow>} */
 		let coat = null;
 		try {
-			coat = grow(mesh, holder, fur, l, herds.length, share, span, layers);
+			coat = grow(mesh, holder, fur, l, herds.length, share, span, layers, grounds);
 		} catch (err) {
 			console.log('fur could not grow', err); // not tried again until its shape changes
 		}

@@ -125,11 +125,33 @@ describe('a private open in flight', () => {
 		expect(begin).toBeGreaterThan(0);
 		expect(begin).toBeLessThan(apply);
 		const fin = body.slice(body.indexOf('} finally {'));
-		expect(fin.indexOf('endPrivateOpen?.();')).toBeGreaterThan(0);
-		expect(fin.indexOf('endPrivateOpen?.();')).toBeLessThan(200);
+		expect(fin.indexOf('endPrivateOpen?.(opened)')).toBeGreaterThan(0);
+		expect(fin.indexOf('endPrivateOpen?.(opened)')).toBeLessThan(260);
+	// half-built content is held: the mark knows its own load, and only a written record ends it outright
+	expect(body).toContain('item.name, () => isLive(job))');
+	expect(body.indexOf('opened = true;')).toBeGreaterThan(body.indexOf('currentLevel.set({'));
 	});
 	test('the content gates ask the mark too', () => {
 		expect(scenesSrc).toContain('return holdsPrivate() || isPeerPrivate(peerId);');
 		expect(scenesSrc).toContain('return amPrivate() || privateOpenInFlight();');
+	});
+});
+
+describe('leaving a private scene', () => {
+	test('the history empties itself then', async () => {
+		const { recordEntry, undoStack, canRedo } = await import('../../src/lib/history.js');
+		const { privateLeft } = await import('../../src/lib/privateHold.js');
+		recordEntry(/** @type {any} */ ({ kind: 'presence', uuid: 'u', snapshot: {}, before: { present: true }, after: { present: false } }));
+		expect(get(undoStack).length).toBe(1);
+		privateLeft();
+		expect([get(undoStack).length, get(canRedo)]).toEqual([0, false]);
+	});	test('what reopens a scene by itself asks whether it is kept private', () => {
+		const read = (/** @type {string} */ p) => readFileSync(new URL('../../src/lib/' + p, import.meta.url), 'utf8');
+		const tool = read('ai/sceneTool.js');
+		expect(tool).toContain("travelToLevel(target.hash, '', { private: keptPrivate(target.name)");
+		expect(tool).toContain('travelToScene(name, { private: keptPrivate(name) })');
+		expect(tool).toContain('...(secret ? { private: true } : {})');
+		expect(tool).not.toContain('private: false');
+		expect(read('levels.js')).toContain('travelToLevel(key, scene, { private: keptPrivate(scene) })');
 	});
 });

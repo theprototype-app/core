@@ -4,6 +4,7 @@ import { flowGraphs, allNodes } from '../stores/flowStore';
 import { objectsGroup } from '../stores/sceneStore';
 import { itemByHash } from './explorer';
 import { music } from './sceneMusic';
+import { sceneClearHandlers } from './sdk/registries.js';
 
 // Scene asset manifest (108, quiz: DERIVED): the Explorer's 'Scene' folder is
 // a live VIEW computed from what the replicated scene references — sound-node
@@ -16,6 +17,8 @@ import { music } from './sceneMusic';
  * entries: {id, group: 'audio'|'config'|'textures', name, kind,
  *           hash?, itemId?, nodeId?, uuid?, dataUrl?, derived} */
 export const sceneAssets = writable([]);
+/** the pending recompute @type {any} */
+let timer = null;
 
 /**
  * 23-D1: sources OTHER than sound nodes and the music track. The hard-coded branches below
@@ -48,6 +51,11 @@ export function registerSceneEntrySource(fn) {
 		entrySources.delete(fn);
 		schedule();
 	};
+}
+/** recompute NOW: a private scene was just left, and its files must not count for the 400 ms the list lags */
+export function refreshSceneAssetsNow() {
+	clearTimeout(timer);
+	compute();
 }
 /** recompute soon (a source's data changed) */
 export function refreshSceneAssets() {
@@ -163,7 +171,6 @@ function compute() {
 }
 
 let started = false;
-/** @type {any} */ let timer = null;
 function schedule() {
 	clearTimeout(timer);
 	timer = setTimeout(compute, 400);
@@ -172,6 +179,11 @@ function schedule() {
 export function startSceneAssets() {
 	if (started || typeof window === 'undefined') return;
 	started = true;
+	// a cleared scene uses nothing: the list goes with it, not 400 ms later (what loads next is listed as usual)
+	sceneClearHandlers.push(() => {
+		sceneAssets.set([]);
+		schedule();
+	});
 	flowGraphs.subscribe(schedule); // H1: any graph document change
 	objectsGroup.subscribe(schedule);
 	music.subscribe(schedule); // A6: the shared track is a scene asset too

@@ -58,7 +58,8 @@ describe('cutUp', () => {
 		const { corners, mats } = soupOf(mesh);
 		const made = cutUp({ corners, mats, slots: 1, pattern: 'stone', pieces: 130, seed: 5 });
 		expect(made.position.length / 3).toBeLessThan(130000);
-	});
+		// (seconds of cutting on a busy machine; how long it may take is not what this looks at)
+	}, 30000);
 	it('a phone gets plainer faces and the same pieces', () => {
 		const [a, b] = [wall('stone', 30).made, wall('stone', 30, true).made];
 		expect(b.position.length).toBeLessThan(a.position.length);

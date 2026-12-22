@@ -10,10 +10,11 @@
 // the style off, or wearing another, starts from what was written. Tracks the style or the story made say so
 // (`style.made`, `story`), so a rebuild removes exactly those.
 
-import { propKeys, toolPath, EASE_BEZIER } from './timelineCore.js';
+import { propKeys, toolPath, quatToEulerDeg, EASE_BEZIER } from './timelineCore.js';
 import { styleFor, styleValues, styleTrack, squashKeys, unmatchedOverrides } from './animStyleCore.js';
 import { normalizeTrack } from '../sequenceCore.js';
 import { moveKeys, followKeys, lookAtDeg, MOVE_EASES, MAX_ANGLE } from '../cameraMoves.js';
+import { moveFrame, placeMove, thinCurve } from '../cameraMoveFile.js';
 
 export { lookAtDeg };
 
@@ -210,7 +211,9 @@ export function readShots(raw) {
 			shot = 'wide';
 		}
 		const mv = String(cam.move ?? 'still').toLowerCase();
-		const move = MOVE_WORDS.find((w) => mv.includes(w)) ?? (mv.includes('push') ? 'push in' : mv.includes('pull') ? 'pull out' : /rise|rising|crane|boom/.test(mv) && !/down|lower/.test(mv) ? 'rise up' : 'still');
+		// a person's own move, by name: said apart, because "Slow orbit" is a name too
+		const saved = text(/^\s*saved\s*:\s*(.+)$/i.exec(String(cam.move ?? ''))?.[1]?.trim(), 80);
+		const move = saved ? 'saved' : MOVE_WORDS.find((w) => mv.includes(w)) ?? (mv.includes('push') ? 'push in' : mv.includes('pull') ? 'pull out' : /rise|rising|crane|boom/.test(mv) && !/down|lower/.test(mv) ? 'rise up' : 'still');
 		if (cam.move !== undefined && move === 'still' && !mv.includes('still')) notes.push(where + '.camera.move "' + text(cam.move, 40) + '": ' + MOVE_WORDS.join(', ') + ', used still');
 		if (cam.angle !== undefined && !isNum(cam.angle)) notes.push(where + '.camera.angle is not a number: used ' + ORBIT_ANGLE);
 		const angle = isNum(cam.angle) ? clamp(cam.angle, -MAX_ANGLE, MAX_ANGLE) : ORBIT_ANGLE;
@@ -221,7 +224,7 @@ export function readShots(raw) {
 			const verb = DO_WORDS.find((w) => d.includes(w)) ?? 'move';
 			return { who: text(a.who, 40), do: verb, to: a.to, from: a.from, pace: String(a.pace ?? '').toLowerCase(), stagger: isNum(a.stagger) ? clamp(a.stagger, 0, 5) : 0 };
 		});
-		const beat = { id: text(b.id ?? 'b' + (i + 1), 40), t: r3(t), duration, place: text(b.place, 40), what: text(b.what, 300), shot, on: text(cam.on, 40), move, angle, ease, action, caption: text(b.caption, 200), sound: text(b.sound, 200) };
+		const beat = { id: text(b.id ?? 'b' + (i + 1), 40), t: r3(t), duration, place: text(b.place, 40), what: text(b.what, 300), shot, on: text(cam.on, 40), move, ...(saved ? { saved } : {}), angle, ease, action, caption: text(b.caption, 200), sound: text(b.sound, 200) };
 		t += duration;
 		return beat;
 	});
@@ -267,7 +270,7 @@ export function shotPose(shot, subj, az = 0, k = 1) {
 /**
  * The tool track specs a checked shot list plays. Who the cast is and where things are come resolved from the scene.
  * @param {any} list from readShots
- * @param {{camera: string, cast: Record<string, {uuid: string, center: number[], radius: number, base: number[]}[]>, places: Record<string, number[]>, sounds: Record<string, string | null>}} scene
+ * @param {{camera: string, cast: Record<string, {uuid: string, center: number[], radius: number, base: number[]}[]>, places: Record<string, number[]>, sounds: Record<string, string | null>, moves?: Record<string, any>}} scene `moves` = the saved moves by name
  * @returns {{tracks: any[], beats: any[], notes: string[], duration: number}}
  */
 export function planShots(list, scene) {
@@ -287,7 +290,9 @@ export function planShots(list, scene) {
 	const now = new Map();
 	for (const members of Object.values(scene.cast)) for (const m of members) now.set(m.uuid, m.base);
 	const firstCast = list.cast[0]?.id;
-	const sampled = list.beats.filter((/** @type {any} */ b) => ['orbit', 'rise up', 'pull out'].includes(b.move)).length;
+	const sampled = list.beats.filter((/** @type {any} */ b) => ['orbit', 'rise up', 'pull out', 'saved'].includes(b.move)).length;
+	/** the most keys one sampled move may put on the story camera's tracks */
+	const share = Math.max(3, Math.floor(ARC_KEYS / Math.max(1, sampled)) - 1);
 	/** a cast member's middle when its position is `at` @param {any} m @param {number[] | undefined} at */
 	const middle = (m, at) => (at ? m.center.map((/** @type {number} */ c, /** @type {number} */ i) => c + at[i] - m.base[i]) : m.center);
 	/** @param {any} ref */
@@ -352,13 +357,17 @@ export function planShots(list, scene) {
 		const A = shotPose(b.shot, framing);
 		// the last key stands just before the cut, so the next shot's first key does not pull on it
 		const end = r3(t1 - 0.02);
+		const own = b.saved ? scene.moves?.[b.saved] : null;
 		/** @type {{position: any[], rotation: any[]}} */
 		let camKeys;
 		if (b.move === 'pan left' || b.move === 'pan right') {
 			const turned = [A.rotation[0], r3(A.rotation[1] + (b.move === 'pan left' ? 20 : -20)), A.rotation[2]];
 			camKeys = { position: [{ t: t0, v: A.position }], rotation: [{ t: t0, v: A.rotation, ease: 'linear' }, { t: end, v: turned }] };
+		} else if (own) {
+			camKeys = savedKeys(own, framing, A.position, t0, end, share);
+			if (Array.isArray(own.fov) || Math.abs((own.fov ?? 50) - 50) > 0.5) notes.push(b.id + ': "' + b.saved + '" also sets a lens: not played, the shots share one camera');
 		} else {
-			camKeys = moveKeys(b.move, { from: A.position, center: framing.center, t0, t1: end, ease: b.ease, angle: b.angle, floor: framing.center[1] - framing.radius + 0.15, steps: Math.max(3, Math.floor(ARC_KEYS / Math.max(1, sampled)) - 1) });
+			camKeys = moveKeys(b.move, { from: A.position, center: framing.center, t0, t1: end, ease: b.ease, angle: b.angle, floor: framing.center[1] - framing.radius + 0.15, steps: share });
 			if (b.move === 'follow') {
 				const lead = subj?.[0];
 				const path = lead ? (moves.get(lead.uuid) ?? []).filter((k) => k.t >= t0 - 1e-6) : [];
@@ -373,7 +382,7 @@ export function planShots(list, scene) {
 			into.push(...keys);
 		}
 		camItems.push({ t: t0, dur: b.duration, camera: scene.camera, beat: b.id, note: b.what });
-		made.camera = b.shot + (b.move !== 'still' ? ', ' + b.move : '') + (b.move === 'orbit' ? ' ' + b.angle : '') + (subj ? ' on ' + onId : '');
+		made.camera = b.shot + (b.move === 'saved' ? ', ' + (own ? 'saved move ' + b.saved : 'still') : b.move !== 'still' ? ', ' + b.move : '') + (b.move === 'orbit' ? ' ' + b.angle : '') + (subj ? ' on ' + onId : '');
 		if (b.caption || b.sound) {
 			const hash = b.sound ? scene.sounds[b.sound] ?? null : null;
 			if (b.sound && !hash) notes.push(b.id + '.sound "' + b.sound + '": not in the Library' + (b.caption ? ', the caption plays alone' : ', skipped'));
@@ -396,6 +405,20 @@ export function planShots(list, scene) {
 	if (captions.length) tracks.push({ kind: 'audio', name: 'Story captions and sound', items: captions, story: true });
 	const duration = list.beats.reduce((/** @type {number} */ s, /** @type {any} */ b) => s + b.duration, 0);
 	return { tracks, beats: beatsOut, notes, duration: r3(duration) };
+}
+
+/**
+ * A saved move in the tool's keys, round a subject and from the side `eye` stands on.
+ * @param {any} move @param {{center: number[], radius: number}} subject @param {number[]} eye @param {number} t0 @param {number} t1 @param {number} max
+ */
+function savedKeys(move, subject, eye, t0, t1, max) {
+	const placed = placeMove(move, moveFrame(subject, eye), t0, t1);
+	const ease = (/** @type {any} */ k) => (k.i === 'linear' ? { ease: 'linear' } : k.i === 'constant' ? { ease: 'stepped' } : {});
+	const position = thinCurve('vec3', placed.position, max).map((k) => ({ t: k.t, v: k.v, in: k.in, out: k.out, ...ease(k) }));
+	const rotation = thinCurve('quat', placed.quaternion, max).map((k) => ({ t: k.t, v: quatToEulerDeg(k.v), ...ease(k) }));
+	// the shots share one camera: a move whose first key comes later holds its start, not the last shot's end
+	for (const keys of /** @type {any[][]} */ ([position, rotation])) if (keys[0].t > t0 + 1e-6) keys.unshift({ t: t0, v: keys[0].v, ease: 'stepped' });
+	return { position, rotation };
 }
 
 /** one frame around several subjects @param {{center: number[], radius: number}[]} ms */

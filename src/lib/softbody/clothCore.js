@@ -21,6 +21,8 @@ export const PIN_MODES = Object.freeze(['top', 'bottom', 'left', 'right', 'corne
 export const MAX_PIN_POINTS = 64;
 /** most particles one cloth may have, before the device's own lower limit */
 export const MAX_CLOTH_PARTICLES = 1024;
+/** air faster than this pushes no harder: a real sheet would have torn, ours would only stretch (m/s) */
+export const MAX_AIR = 25;
 
 const UUID = /^[\w-]{1,64}$/;
 /** @param {any} v @param {number} lo @param {number} hi @param {number} d */
@@ -107,7 +109,8 @@ export function sheet(width, height, nu, nv) {
 		for (let i = 0; i < nu - 1; i++) {
 			const a = j * nu + i;
 			const b = a + nu;
-			index.set([a, b, a + 1, b, b + 1, a + 1], k);
+			// the diagonal turns from cell to cell, or the cloth would stretch one way and not the other
+			index.set((i + j) & 1 ? [a, b, b + 1, a, b + 1, a + 1] : [a, b, a + 1, b, b + 1, a + 1], k);
 			k += 6;
 		}
 	return { positions, uvs, index };
@@ -236,8 +239,8 @@ export function windForces(pos, vel, tris, windAt, amount, force) {
 		const rx = w[0] - (vel[a] + vel[b] + vel[c]) / 3;
 		const ry = w[1] - (vel[a + 1] + vel[b + 1] + vel[c + 1]) / 3;
 		const rz = w[2] - (vel[a + 2] + vel[b + 2] + vel[c + 2]) / 3;
-		const speed = Math.min(60, Math.hypot(rx, ry, rz));
-		const square = (rx * nx + ry * ny + rz * nz) / len;
+		const speed = Math.min(MAX_AIR, Math.hypot(rx, ry, rz));
+		const square = Math.min(MAX_AIR, Math.max(-MAX_AIR, (rx * nx + ry * ny + rz * nz) / len));
 		// half rho v^2 A, along the normal, plus a little drag along the wind so an edge-on flag still trails
 		const area = len / 2;
 		const push = (0.6 * speed * square * area * amount) / 3 / len;

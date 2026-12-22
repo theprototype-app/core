@@ -106,7 +106,13 @@
 		return map;
 	})();
 
-	function hoverRow(item: any, index: number) {
+	/** what last came over a row of this level. A lifted finger leaves a mouseenter with no pointerenter of a mouse
+	 *  before it, on whatever row lies under it: a menu that a HOLD opened (it opens under the finger) then opened
+	 *  the submenu there by itself, over the rows a person was about to tap. Only a real mouse or pen hovers. */
+	let overKind = '';
+	const cameOver = (e: PointerEvent) => (overKind = e.pointerType);
+	function hoverRow(item: any, index: number, e: MouseEvent) {
+		if (e.isTrusted && overKind !== 'mouse' && overKind !== 'pen') return;
 		clearTimeout(openTimer);
 		onhover(path, index);
 		if (item.children) {
@@ -225,7 +231,8 @@
 			role="menuitem"
 			aria-haspopup="menu"
 			aria-expanded={openChild === item.label}
-			on:mouseenter={() => hoverRow(item, indexOf.get(item) ?? -1)}
+			on:pointerenter={cameOver}
+			on:mouseenter={(e) => hoverRow(item, indexOf.get(item) ?? -1, e)}
 			on:mouseleave={leaveRow}
 			on:click={(e) => tapRow(e, item)}
 		>
@@ -284,7 +291,8 @@
 			aria-disabled={item.disabled ? 'true' : undefined}
 			title={keyLabel((item.tooltip ?? '') + (item.multiPick ? (item.tooltip ? ' — ' : '') + 'Ctrl- or Shift-click to pick several' : ''))}
 			aria-label={item.rowActions ? item.label : undefined}
-			on:mouseenter={() => hoverRow(item, indexOf.get(item) ?? -1)}
+			on:pointerenter={cameOver}
+			on:mouseenter={(e) => hoverRow(item, indexOf.get(item) ?? -1, e)}
 			on:mouseleave={leaveRow}
 			on:click={(e) => onrun(item, e)}
 		>

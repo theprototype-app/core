@@ -29,6 +29,7 @@ import { get } from 'svelte/store';
 import { peers, userdata, showToast, waitingForApproval } from '../stores/appStore';
 import { sessionHost } from './connectionState';
 import { objectsGroup } from '../stores/sceneStore';
+import { isTransient } from './transientObjects';
 import { emptyHostRefusal } from './hostSave';
 import { rolesInfo, knownRoleOf } from './cloudHooks';
 import { shareScope, setShareScope } from './shareScope';
@@ -369,19 +370,34 @@ function answerVolumeGet(from, data) {
 /** Every hash-shaped word in the open scene, at most a few seconds old. Only a request for a file we hold that
  * nothing else explains comes here, because reading the whole scene is not free. The chats and the game's
  * state (outcome, variables) stay out: their text is not a reference, and people below Editor may write them.
- * @type {{words: Set<string>, at: number, running: Promise<Set<string>> | null}} */
-const sceneWords = { words: new Set(), at: 0, running: null };
+ * @type {{words: Set<string>, at: number, stands: string, running: Promise<Set<string>> | null}} */
+const sceneWords = { words: new Set(), at: 0, stands: '', running: null };
 const SCENE_WORDS_MS = 5000;
 
-/** @returns {Promise<Set<string>>} */
-function readSceneWords() {
-	if (Date.now() - sceneWords.at < SCENE_WORDS_MS) return Promise.resolve(sceneWords.words);
-	sceneWords.running ??= import('./sessions')
+/** the least time between two reads that a new object asks for: a "no" inside it waits, reading the scene is not free */
+const SCENE_WORDS_AGAIN_MS = 1000;
+
+/** what stands in the scene, as one cheap mark: it changes with every object added or removed (a spawner's copies
+ * are not part of what is read, so they do not count) */
+function sceneStands() {
+	const children = (/** @type {any} */ (get(objectsGroup))?.children ?? []).filter((/** @type {any} */ c) => !isTransient(c));
+	return children.length + ' ' + (children[children.length - 1]?.uuid ?? '');
+}
+
+/** @param {boolean} [again] the words at hand are not enough: read once more, at most once a second for all askers
+ * @returns {Promise<Set<string>>} */
+function readSceneWords(again = false) {
+	const age = Date.now() - sceneWords.at;
+	if (!again && age < SCENE_WORDS_MS) return Promise.resolve(sceneWords.words);
+	const wait = again ? Math.min(SCENE_WORDS_AGAIN_MS, Math.max(0, SCENE_WORDS_AGAIN_MS - age)) : 0;
+	sceneWords.running ??= (wait ? new Promise((r) => setTimeout(r, wait)) : Promise.resolve())
+		.then(() => import('./sessions'))
 		.then((m) => {
 			// the game's state stays out like the chats: anybody playing may write its outcome and variables
 			const { chats: _chats, game: _game, ...scene } = m.buildSessionPayload('', { thumbnail: false, refsOnly: true });
 			sceneWords.words = new Set(JSON.stringify(scene)?.match(/[0-9a-f]{32,}/g) ?? []);
 			sceneWords.at = Date.now();
+			sceneWords.stands = sceneStands();
 			return sceneWords.words;
 		})
 		.finally(() => {
@@ -711,7 +727,9 @@ export async function answerAssetAsk(from, data) {
 	let facts = assetFacts(from, hash);
 	if (!assetAnswerable(facts) && facts.sceneOpen) {
 		try {
-			const words = await readSceneWords();
+			// a file placed a moment ago is asked for at once, by every peer its object reached: words read before
+			// that object stood here do not know it yet, and a "no" is final for the asker. Read again then
+			const words = await readSceneWords(!sceneWords.words.has(hash) && sceneWords.stands !== sceneStands());
 			const again = assetFacts(from, hash);
 			// the open scene's files are not offered to a peer standing in another scene (as in assetFacts)
 			const named = !again.elsewhere && words.has(hash);

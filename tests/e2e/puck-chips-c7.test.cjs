@@ -609,7 +609,8 @@ h.run(async () => {
 		h.check(r1.every((v) => v === 0) && d1 === d0 + 1 && Math.abs(r2[0] - 0.4) < 1e-3, `${L}.3 Reset rotation: one undo step, undo turns it back (${JSON.stringify({ r1, r2, depth: [d0, d1] })})`);
 		// ---- 2.0 gizmo-menu lane: Object >, Drop to ground, and the 'Hold on gizmo centre opens' setting (a finger)
 		await setStyle(page, 'B');
-		// a fresh box2: an earlier undo in this part may have taken the first one
+		// a fresh box2, alone: the first box stands (turned) where box2 would land in C5.10
+		await page.evaluate((u) => window.__tp.test.v1.objectActions.deleteObjectsByUuid([u]), box);
 		const box2 = await newBox(page, [0, 0.5, 0]);
 		await page.evaluate(() => window.__tp.test.v1.objectActions.selectObject(null)).catch(() => {});
 		await select(page, box2);
@@ -652,8 +653,7 @@ h.run(async () => {
 		const h2 = await gizmoOf();
 		if (h2) await hold(h2);
 		const dropRow = await rowRect(page, 'Drop to ground');
-		// a synthetic click: a CDP tap on a menu row is unreliable on the Mac slots (C5.3 fails the same way at v1.98.0); the hold above is the real touch
-		if (dropRow) await page.evaluate(() => [...document.querySelectorAll('[role="menuitem"]')].find((e) => (e.querySelector('.flex-1')?.textContent ?? '').trim() === 'Drop to ground')?.click());
+		if (dropRow) await tap(dropRow);
 		await page.waitForTimeout(400);
 		const dy1 = await yOf();
 		const dd1 = (await state(page, box2)).depth;

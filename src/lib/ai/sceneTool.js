@@ -415,7 +415,12 @@ async function restoreAction(args, by, owner) {
 	}
 	const wait = askKnown('scene', args.confirmId, owner) ? 0 : switches.check();
 	if (wait) return fail('a scene switch at a time: wait ' + wait + ' s', { retryAfter: wait });
-	const crowd = others();
+	// a version of a scene kept private is nobody else's to accept: over that scene, open privately, it is a restore on
+	// this device; from anywhere else the whole session would receive it
+	// (a checkpoint of it opens on this device alone, private: checkpoints.restoreCheckpoint)
+	const secret = (await import('../levels')).keptPrivate(v.name);
+	const crowd = secret && (v.kind === 'checkpoint' || (now.private && now.name === v.name)) ? 0 : others();
+	if (secret && crowd) return fail('"' + v.name + '" is kept private: a restore here would send it to everyone in the session. The person can open it privately first', { refused: true });
 	const what = v.kind === 'checkpoint' ? 'the checkpoint "' + v.row.label + '"' : (v.label ? 'the version "' + v.label + '"' : 'an earlier version') + ' of ' + v.name;
 	const kept = v.kind === 'checkpoint' ? ' The scene on screen is kept as a checkpoint first.' : ' The scene on screen is kept as a version first.';
 	const crowdWords = !crowd ? '' : ' ' + crowd + (crowd === 1 ? ' other person is' : ' other people are') + ' here: everyone is asked to accept it.';
@@ -480,6 +485,7 @@ async function proposeVersion(v, lv) {
 	}
 	if (!payload) return fail('that version could not be read (its file may not be on this device yet: try again once it has arrived)');
 	const secret = lv.keptPrivate(v.name);
+	if (secret) return fail('"' + v.name + '" is kept private now: nothing was sent', { refused: true }); // since the person was asked
 	const afterApply = () => {
 		publishSceneVersion(v.name, v.hash);
 		lv.currentLevel.set({ hash: v.hash, name: v.name, signature: lv.sceneSignature(payload), ...(secret ? { private: true } : {}) });

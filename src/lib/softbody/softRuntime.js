@@ -220,21 +220,23 @@ function undress(it) {
 /**
  * Cloth folds are only a few steps of a shadow map deep, so their shadow on each other comes out as saw teeth. A cloth's
  * shadow starts this many metres behind it: folds do not shade each other, what is farther behind is shaded as ever.
- * @param {number} metres
+ * Where the light runs along the cloth a fold shades another one much farther on, so there it starts `along` farther still.
+ * @param {number} metres @param {number} along
  */
-function shadeFrom(metres) {
+function shadeFrom(metres, along) {
 	const m = new THREE.MeshDepthMaterial({ polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 4 });
 	m.onBeforeCompile = (shader) => {
 		shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
-	mvPosition.z -= ${metres.toFixed(3)};
+	float edgeOn = 1.0 - abs(normalize(mat3(modelViewMatrix) * normal).z);
+	mvPosition.z -= ${metres.toFixed(3)} + ${along.toFixed(3)} * edgeOn * edgeOn;
 	gl_Position = projectionMatrix * mvPosition;`);
 	};
-	m.customProgramCacheKey = () => 'cloth-shade-' + metres;
+	m.customProgramCacheKey = () => 'cloth-shade-' + metres + '-' + along;
 	return m;
 }
 /** what hangs has deep folds; what lies on something still shades it; ropes keep three's own */
-const HANGS = shadeFrom(0.25);
-const LIES = shadeFrom(0.04);
+const HANGS = shadeFrom(0.25, 1);
+const LIES = shadeFrom(0.04, 0);
 
 /** @param {any} it @param {any} geometry @param {number} [links] */
 function surfaceFor(it, geometry, links) {

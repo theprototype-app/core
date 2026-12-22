@@ -68,7 +68,7 @@ export function furNodes({ T }, u, shells, skinned, field) {
 		const at = vec2(id).add(one.xy).mul(gap).toVar();
 		const off = abs(at.sub(eye.xy));
 		const d = max(off.x, off.y).div(float(across).mul(0.5).mul(gap)).toVar();
-		const here = float(1).sub(smoothstep(0.8, 1, d)).mul(select(ring.equal(0), float(1), smoothstep(0.4, 0.5, d))).toVar();
+		const here = float(1).sub(smoothstep(0.8, 1, d)).mul(select(ring.equal(0), float(1), smoothstep(0.18, 0.4, d))).toVar();
 		const gone = fract(more.y.mul(7.3).add(more.z.mul(3.7))).mul(0.85).toVar();
 		here.assign(smoothstep(gone, gone.add(0.15), here));
 		const { width, height } = u.fuMap.value.image;
@@ -94,7 +94,7 @@ export function furNodes({ T }, u, shells, skinned, field) {
 			lay: normalize(cross(out, B.mul(vec3(0, 0, 1))).add(vec3(1e-6))),
 			tuft: B.mul(vec3(to.x, 0, to.y)),
 			rand: vec4(one.z, mix(more.x, patches, 0.7), more.y, more.z).toVar(),
-			wide: pow(max(1, d.mul(wide).div(0.45)), 0.8).toVar(),
+			wide: pow(max(1, d.mul(wide).div(0.45)), 0.88).toVar(),
 			here
 		};
 	};

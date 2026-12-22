@@ -82,7 +82,7 @@ describe('a furry object and its copies', () => {
 		expect(all[0].strands).toBeGreaterThan(FUR_LEVELS.mid.strands * 0.6);
 		expect(coats(scene).length).toBe(FUR_LEVELS.mid.coats * PARTS.length);
 	});
-	it('many grounds of grass share what two would have', () => {
+	it('many grounds of grass share what four would have', () => {
 		root.clear();
 		scan(1);
 		const blades = (n) => {
@@ -97,9 +97,9 @@ describe('a furry object and its copies', () => {
 			expect(all.length).toBe(n);
 			return all.reduce((sum, c) => sum + c.strands, 0);
 		};
-		const two = blades(2);
-		expect(two).toBeGreaterThan(FUR_LEVELS.mid.blades);
-		expect(blades(8)).toBeLessThan(two * 1.05);
+		const four = blades(4);
+		expect(four).toBeGreaterThan(FUR_LEVELS.mid.blades * 3);
+		expect(blades(8)).toBeLessThan(four * 1.05);
 	});
 	it('one that came from beyond all numbers stands where it stands again', () => {
 		const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 100);

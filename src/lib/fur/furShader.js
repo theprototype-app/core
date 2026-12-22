@@ -70,8 +70,8 @@ void fuBlade() {
 	vec3 luck = fuLuck(uvec3(ivec3(id, ring))), more = fuLuck(uvec3(ivec3(id, ring + 77)));
 	vec2 at = (vec2(id) + luck.xy) * gap, off = abs(at - fuEye.xy);
 	float d = max(off.x, off.y) / (float(across) * 0.5 * gap);
-	fuGrow = pow(max(1.0, d * fuWide / 0.45), 0.8); // by distance, not by ring: no step where two meet
-	fuHere = (1.0 - smoothstep(0.8, 1.0, d)) * (ring == 0 ? 1.0 : smoothstep(0.4, 0.5, d));
+	fuGrow = pow(max(1.0, d * fuWide / 0.45), 0.88); // by distance, not by ring: no step where two meet
+	fuHere = (1.0 - smoothstep(0.8, 1.0, d)) * (ring == 0 ? 1.0 : smoothstep(0.18, 0.4, d)); // well into the ring inside it: alone, a wider ring covers less
 	// where two rings meet, blade after blade goes, each in a short stretch of its own: all of them narrowing at once is a band of dots
 	float turn = 0.85 * fract(more.y * 7.3 + more.z * 3.7);
 	fuHere = smoothstep(turn, turn + 0.15, fuHere);

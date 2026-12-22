@@ -94,8 +94,8 @@ function herd(holder, meshes) {
 
 /** @param {import('./furCore.js').Level} l @param {number} many */
 const thinner = (l, many) => Math.max(1, Math.ceil(many / l.full));
-/** two grounds get all their blades, more of them share what two have @param {number} grounds */
-const mown = (grounds) => Math.max(1, grounds / 2);
+/** four grounds get all their blades, more of them share what four have @param {number} grounds */
+const mown = (grounds) => Math.max(1, grounds / 4);
 
 /** @param {any} mesh @param {any} holder @param {import('./furCore.js').Fur} fur @param {import('./furCore.js').Level} l @param {number} many animals on this screen
  * @param {number} share its share of its animal's hairs @param {number} span how long its animal is, in the holder's units

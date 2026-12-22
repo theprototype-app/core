@@ -970,7 +970,7 @@ const SCRIPT_PRELUDE = String.raw`
 			if (bn) extra.bn = bn;
 			if (result === undefined && !extra.ud && !extra.udDel && !extra.m && !extra.bn) return t;
 			// a value of any depth: the bounded writer (engine.js); plain numbers and text skip it
-			return extra.ud || (typeof result === 'object' && result !== null) ? B.text({ t, p: extra, r: result }) : JSON.stringify({ v: { t, p: extra, r: result } });
+			return typeof result === 'object' && result !== null ? B.text({ t, p: extra, r: result }) : JSON.stringify({ v: { t, p: extra, r: result } });
 		}
 	});
 	// a global and not a parameter: a parameter would make an old script's own \`const elapsed\` a syntax error

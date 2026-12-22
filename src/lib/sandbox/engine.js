@@ -930,20 +930,25 @@ const BRIDGE_PRELUDE = String.raw`
 		fns.set(id, f);
 		return id;
 	};
-	// JSON whose depth is bounded: path holds the objects around the one being written ('this' is the
-	// innermost), and only a nested object costs a look at it
-	const MAX_DEPTH = 1000;
+	// JSON whose depth is bounded. Depth needs objects: the first FREE of them are only counted, after that
+	// path holds the objects around the one being written ('this' is the innermost, a level above FREE at most
+	// starts it), so nothing deeper than twice FREE is written and a small value pays one count per object.
+	const FREE = 500;
 	const stringify = JSON.stringify;
 	const bounded = (value, fnOut) => {
-		const path = [];
+		let count = 0;
+		let path = null;
 		let n = 0;
 		return stringify({ v: value }, function (k, v) {
-			if (typeof v === 'function') return fnOut ? { [FN]: register(v) } : undefined;
-			if (typeof v === 'object' && v !== null) {
-				while (n > 0 && path[n - 1] !== this) n--;
-				if (n >= MAX_DEPTH) throw new InternalError('stack overflow');
-				path[n++] = v;
-			}
+			if (typeof v === 'object') {
+				if (count < FREE) count++;
+				else if (v !== null) {
+					path ??= [];
+					while (n > 0 && path[n - 1] !== this) n--;
+					if (n >= FREE) throw new InternalError('stack overflow');
+					path[n++] = v;
+				}
+			} else if (typeof v === 'function') return fnOut ? { [FN]: register(v) } : undefined;
 			return v;
 		});
 	};

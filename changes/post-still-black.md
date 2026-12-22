@@ -1,0 +1,1 @@
+- Photo mode: the normal still, and screenshots an AI app takes with post effects, show the scene again; they came out black.

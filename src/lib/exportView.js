@@ -17,7 +17,7 @@
 
 /**
  * @param {any} root
- * @param {{skip?: Iterable<any>, patch?: Map<any, {userData?: any, children?: any[], geometry?: any, material?: any}>}} [changes]
+ * @param {{skip?: Iterable<any>, patch?: Map<any, {userData?: any, children?: any[], geometry?: any, material?: any, pose?: ReturnType<typeof poseOf>}>}} [changes]
  *   `skip`: nodes left out (with their subtree); `patch`: nodes shown with their own userData and/or
  *   children list (a kit stub: its stub userData, no children)
  * @returns {any} `root` itself when nothing under it changes, else its view
@@ -52,9 +52,36 @@ export function exportView(root, changes = {}) {
 		if (own?.userData !== undefined) view.userData = own.userData;
 		if (own?.geometry !== undefined) view.geometry = own.geometry; // fw-mesh-features: a subdivided surface
 		if (own?.material !== undefined) view.material = own.material; // gltf-bake-export: the baked look's copy
+		// three defines these as fixed properties of the live object, so an assignment would not make them the view's own
+		if (own?.pose) for (const [key, value] of Object.entries(own.pose)) Object.defineProperty(view, key, { value, enumerable: true, configurable: true, writable: true });
 		const kids = own?.children ?? node.children;
 		view.children = onPath.has(node) ? kids.filter((/** @type {any} */ c) => !skip.has(c)).map(viewOf) : [...kids];
 		return view;
 	};
 	return viewOf(root);
+}
+
+/** A copy of where a node stands now, for a view that keeps it while the live node moves on. @param {any} node */
+export function poseOf(node) {
+	return {
+		position: node.position.clone(),
+		quaternion: node.quaternion.clone(),
+		scale: node.scale.clone(),
+		matrix: node.matrix.clone(),
+		visible: node.visible
+	};
+}
+
+/**
+ * The same `patch` map with the present pose of every node in `nodes` added, or null when a view cannot hold them: a
+ * bone is found by its live object (a skin's joints), so a node that is one, or hangs on one, is never wrapped.
+ * @param {any} root @param {any[]} nodes @param {Map<any, any>} patch @returns {Map<any, any> | null}
+ */
+export function withPoses(root, nodes, patch) {
+	const out = new Map(patch);
+	for (const node of nodes) {
+		for (let up = node; up && up !== root; up = up.parent) if (up.isBone) return null;
+		out.set(node, { ...out.get(node), pose: poseOf(node) });
+	}
+	return out;
 }

@@ -54,6 +54,13 @@ describe('two tabs, one stored project', () => {
 		expect(store.get(KEY).scenes.Mine.history).toContain('h-mine-2');
 	});
 
+	it('a save can wait for its own write', async () => {
+		pm.publishSceneVersion('Mine', 'h-mine-w');
+		expect(store.get(KEY)?.scenes?.Mine?.history ?? []).not.toContain('h-mine-w');
+		expect(await pm.projectWritten()).toBe(true);
+		expect(store.get(KEY).scenes.Mine.history).toContain('h-mine-w');
+	});
+
 	it('a read that fails writes nothing', async () => {
 		store.set(KEY, other(5, 'Kept'));
 		fail.get = true;

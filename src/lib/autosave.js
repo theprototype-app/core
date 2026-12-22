@@ -12,7 +12,7 @@ import { captureGraphs, captureSceneFields, sceneView } from './sceneCapture.js'
 import { writeSceneFields } from './format/sceneFields.js';
 import { mergeNodeLibrary, preloadCodeNodesFor, convertToLibrary, nodeLibrary } from './nodes/library/libraryState.js'; // LIB-01
 import { restoreSessionSeed } from './sessionSeedSync.js';
-import { parkAnimatedAtBase } from './flowRuntime';
+import { parkAnimatedAtBase, parkedPoseObjects } from './flowRuntime';
 import { shaderGraphsRestore } from './shaderGraph';
 import { stripEditOverlays } from './editOverlays';
 import { withTwins, attachTwinsFromGltf } from './ktx2Twins';
@@ -58,7 +58,7 @@ import { safeStorage, storageIsolated } from './safeStorage';
 import { registerMetricSource } from './sceneBudget';
 import { objectToJSON } from './slotGroups.js'; // 105: one serializer for slot groups
 import { withUuidExtras, withoutScratchUserData, savedUuid } from './userDataKeys.js'; // fix-autosave-stamp
-import { exportView } from './exportView.js'; // fix-autosave-stamp-2
+import { exportView, withPoses } from './exportView.js'; // fix-autosave-stamp-2
 import { markLatticesDirty } from './lattice/latticeMark.js'; // 111 deform
 
 // Crash safety: snapshots of the scene (GLTF json), the node graph and the
@@ -314,7 +314,12 @@ function exportScene() {
 		// back after the async node walk, so a sync in that window missed the copies, a delete
 		// of one was undone, and a userData write to a hollowed kit root was lost. The view
 		// also means a frame drawn mid-export can no longer show a hollow castle.
-		const view = exportView(group, { skip: transientObjects(group), patch: packStubPatches(group) });
+		// The moving objects' base poses go into the view too, and the live ones move on at once: held for the
+		// whole export they stood still at their authored place, and the physics threw what touched them.
+		const stubs = packStubPatches(group);
+		const posed = withPoses(group, parkedPoseObjects(), stubs);
+		const view = exportView(group, { skip: transientObjects(group), patch: posed ?? stubs });
+		if (posed) restore.poses();
 		// H1 fix: GLTFLoader assigns NEW uuids on parse, which orphans everything
 		// keyed by object uuid (object flows, annotations). Each node carries its
 		// object's uuid as `extras.__uuid` so restoreSnapshot can re-assign the

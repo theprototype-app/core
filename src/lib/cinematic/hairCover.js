@@ -65,7 +65,7 @@ export function strandNodes({ T }, u) {
 		const stay = select(keep.greaterThanEqual(1), float(1), float(1).sub(smoothstep(keep.mul(0.75), keep, float(instanceIndex).div(view.z))));
 		const ends = mix(mix(0.86, 0.68, wet), 1, mix(rand.z.mul(0.5).add(rand.y.mul(0.5)), rand.z.mul(0.2).add(rand.y.mul(0.8)), wet));
 		const width = form.x.div(sqrt(keep)).mul(max(1, float(1.1).div(max(px.div(sqrt(keep)), 1e-3)))).mul(stay).mul(select(bed, 3, mix(0.35, 1, blend.z).mul(0.6))).toVar();
-		const taper = float(1).sub(smoothstep(ends.mul(0.7), ends, t).mul(0.9));
+		const taper = float(1).sub(smoothstep(ends.mul(mix(0.86, 0.7, wet)), ends, t).mul(0.9));
 		width.mulAssign(max(taper, min(1, far.mul(0.7).div(max(width.mul(view.x), 1e-6)))).mul(select(t.greaterThan(ends.add(1e-3)), 0, 1)));
 		tangent.assign(normalize(T1.sub(up.mul(dot(T1, up)).mul(float(1).sub(smoothstep(0.1, 0.5, t))).mul(float(1).sub(smoothstep(0.6, 0.9, dot(T1, up)))))));
 		outward.assign(normalize(up.mul(1.15).sub(T1.mul(dot(up, T1)).mul(0.6)).sub(normalize(M.mul(lock).add(up.mul(1e-5))).mul(wet.mul(0.7).mul(smoothstep(0.1, 0.5, t)).mul(within(M.mul(lock)))))));

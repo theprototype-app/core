@@ -215,8 +215,8 @@ export function combAt(comb, x, z) {
 		const front = partedAt(z);
 		const side = (x < 0 ? -1.05 : 1.05) * front + Math.max(-0.7, Math.min(0.7, x * 2)) * (1 - front);
 		// at the hairline it goes up and back before it falls: hair does not start flat across a forehead
-		const edge = Math.min(1, Math.max(0, (z - 0.12) * 4));
-		return [side * (1 - 0.3 * edge), -0.3 + 0.9 * edge, -0.45 - 0.55 * (1 - front) - 0.45 * edge];
+		const edge = Math.min(1, Math.max(0, (z - 0.05) * 2.5));
+		return [side * (1 - 0.3 * edge), -0.3 + 0.55 * edge, -0.45 - 0.55 * (1 - front) - 0.2 * edge];
 	}
 	const r = Math.hypot(x, z) || 1;
 	return [(0.5 * x) / r, -1, (0.5 * z) / r];

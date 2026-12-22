@@ -167,14 +167,22 @@ export function tornPlan(s, uvAt, o) {
 		});
 		index.push(corner[0], half[0], half[2], half[0], corner[1], half[1], half[2], half[1], corner[2], half[0], half[1], half[2]);
 	}
-	const count = eat.length;
-	// ---- threads: a limp, curling ribbon each, that thins to nothing
 	/** in tufts, by where on the cloth it is: some places frayed, some torn clean @param {number} i particle */
 	const tuft = (i) => {
 		if (!s.particles) return 0.5;
 		const [x, y, z] = [s.particles[i * 3], s.particles[i * 3 + 1], s.particles[i * 3 + 2]];
 		return 0.5 + 0.25 * Math.sin(x * 17.3 + y * 9.1 + z * 13.7) + 0.25 * Math.sin(y * 23.9 - x * 11.3 + z * 7.9 + 1.7);
 	};
+	const count = eat.length;
+	/** how far a torn edge rolls out of its sheet, and which way: metres, by where it is @type {Float32Array} */
+	const curl = new Float32Array(count);
+	if (o.smooth)
+		for (let v = 0; v < count; v++) {
+			if (loose[v] <= 0) continue;
+			const w = 2 * tuft(spot[v * 3]) - 1;
+			curl[v] = 0.016 * Math.sign(w) * Math.sqrt(Math.abs(w)) * (0.5 + 0.5 * dice(spot[v * 3], 9));
+		}
+	// ---- threads: a limp, curling ribbon each, that thins to nothing
 	const per = o.threads > 0 && edges.length ? Math.min(5, o.threads / edges.length) * Math.min(1, o.fray * 1.6) : 0;
 	/** @type {number[]} */
 	const thread = [];
@@ -209,6 +217,7 @@ export function tornPlan(s, uvAt, o) {
 		how: new Float32Array(how),
 		uv: new Float32Array(uv),
 		loose: new Float32Array(loose),
+		curl,
 		index: new Uint32Array(index)
 	};
 }
@@ -244,6 +253,22 @@ export function writeTorn(plan, p, nr, pos, nrm) {
 		l = Math.sqrt(l) || 1;
 		for (let q = 0; q < 3; q++) nrm[k + q] /= l;
 	}
+	for (let v = 0, k = 0; v < count; v++, k += 3) {
+		const roll = plan.curl[v];
+		if (!roll) continue;
+		const [a, b, c] = [spot[k] * 3, spot[k + 1] * 3, spot[k + 2] * 3];
+		const out = [0, 1, 2].map((q) => (p[a + q] + p[b + q]) / 2 - p[c + q]);
+		const l = Math.hypot(out[0], out[1], out[2]) || 1;
+		const lean = Math.max(-0.7, Math.min(0.7, roll * 45));
+		let m = 0;
+		for (let q = 0; q < 3; q++) {
+			pos[k + q] += nrm[k + q] * roll;
+			nrm[k + q] -= (out[q] / l) * lean;
+			m += nrm[k + q] ** 2;
+		}
+		m = Math.sqrt(m) || 1;
+		for (let q = 0; q < 3; q++) nrm[k + q] /= m;
+	}
 	for (let i = 0, k = count * 3; i < thread.length / 3; i++, k += THREAD_VERTS * 3) {
 		const [a, b, c] = [thread[i * 3] * 3, thread[i * 3 + 1] * 3, thread[i * 3 + 2] * 3];
 		const [t, long, lean, thick] = [how[i * 4], how[i * 4 + 1], how[i * 4 + 2], how[i * 4 + 3]];
@@ -261,6 +286,11 @@ export function writeTorn(plan, p, nr, pos, nrm) {
 		const limp = Math.min(1, long / 0.016);
 		const coil = long * (0.14 + 0.16 * thick);
 		const turns = (1 + 2 * thick) * (lean < 0 ? -1 : 1);
+		// one that hangs back past its edge would show the light its other side: its two rims change places
+		const [N, U, O] = [[0, 1, 2].map((q) => nr[a + q]), along.map((x) => x / wide), out.map((x) => x / ol)];
+		const way = [0, 1, 2].map((q) => O[q] * (1 - limp * 0.55) + U[q] * lean * 0.45 - (q === 1 ? limp * 0.85 : 0));
+		const turn = (/** @type {number[]} */ d) => N[0] * (U[1] * d[2] - U[2] * d[1]) + N[1] * (U[2] * d[0] - U[0] * d[2]) + N[2] * (U[0] * d[1] - U[1] * d[0]);
+		const flip = turn(way) * turn(O) < 0 ? -1 : 1;
 		for (let j = 0; j <= JOINTS; j++) {
 			// the first joint is inside the ragged edge
 			const w = j / JOINTS;
@@ -276,7 +306,7 @@ export function writeTorn(plan, p, nr, pos, nrm) {
 				const at = root[q] + (j ? o * go * long : -o * ol * EATEN) + u * (swing * long + ca) + n * sa - (q === 1 ? sink * long : 0);
 				if (j === JOINTS) pos[v + q] = at;
 				else {
-					const side = u * half * (1 - w * 0.5);
+					const side = u * half * (1 - w * 0.5) * (j ? flip : 1);
 					pos[v + q] = at - side;
 					pos[v + 3 + q] = at + side;
 				}

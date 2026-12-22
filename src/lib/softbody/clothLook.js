@@ -9,9 +9,9 @@ import * as THREE from 'three';
 /** weave = metres from yarn to yarn (0 = none), yarn = how uneven, crease = depth of the fine creases, through = light let through, fuzz = the soft rim
  * @type {Record<string, {weave: number, yarn: number, crease: number, through: number, fuzz: number}>} */
 const LOOKS = {
-	silk: { weave: 0.0009, yarn: 0.03, crease: 0.35, through: 0.55, fuzz: 0.05 },
-	cotton: { weave: 0.0016, yarn: 0.07, crease: 0.5, through: 0.5, fuzz: 0.2 },
-	canvas: { weave: 0.0026, yarn: 0.09, crease: 0.32, through: 0.22, fuzz: 0.12 },
+	silk: { weave: 0.0009, yarn: 0.03, crease: 0.6, through: 0.55, fuzz: 0.05 },
+	cotton: { weave: 0.0016, yarn: 0.07, crease: 0.85, through: 0.5, fuzz: 0.2 },
+	canvas: { weave: 0.0026, yarn: 0.09, crease: 0.5, through: 0.22, fuzz: 0.12 },
 	leather: { weave: 0, yarn: 0, crease: 0.4, through: 0, fuzz: 0 }
 };
 
@@ -50,6 +50,8 @@ float tpCrease(vec2 p) {
 /** after <color_fragment>: what is left of a torn edge, and the yarns' own shades */
 const COLOR = /* glsl */ `
 #ifndef TP_CLOTH_LOW
+// thinner than a pixel a thread is a row of dots: from there on the edge itself is enough
+if (tpCloth.z < -0.5 && length(dFdx(vViewPosition)) > 0.0032) discard;
 vec2 tpAt = tpCloth.xy;
 vec2 tpWide = fwidth(tpAt);
 float tpPx = max(max(tpWide.x, tpWide.y), 1e-6);
@@ -57,7 +59,7 @@ if (tpClothA.x > 0.0) {
 	// yarns come loose in groups, or they would be thinner than a pixel
 	float pitch = tpClothA.x * 2.0;
 	float deep = (1.0 - tpCloth.z) * tpClothB.y;
-	float reach = tpClothB.z * (0.35 + 1.1 * tpCN(tpAt * 31.0) * tpCN(tpAt * 7.0 + 5.0) + 0.35 * tpCN(tpAt * 90.0));
+	float reach = tpClothB.z * (0.12 + 2.0 * tpCN(tpAt * 26.0) * smoothstep(0.25, 0.8, tpCN(tpAt * 7.0 + 5.0)) + 0.35 * tpCN(tpAt * 90.0));
 	if (tpCloth.z > 0.0 && deep < reach) {
 		// which way is out, in the cloth's own directions
 		vec2 dx = vec2(dFdx(tpAt.x), dFdy(tpAt.x)), dy = vec2(dFdx(tpAt.y), dFdy(tpAt.y)), dz = vec2(dFdx(tpCloth.z), dFdy(tpCloth.z));
@@ -74,7 +76,7 @@ if (tpClothA.x > 0.0) {
 		bool kept = far.x < body.x || far.y < body.y;
 		// from far away: a rough line, not a shimmer
 		float grain = tpCH(floor(tpAt / max(tpPx * 1.5, pitch)));
-		if (tpPx > pitch * 0.45) kept = deep > reach * (0.25 + 0.6 * grain);
+		if (tpPx > pitch * 0.45) kept = deep > reach * (0.35 + 0.35 * grain * (1.0 - smoothstep(pitch * 0.6, pitch * 1.5, tpPx)));
 		if (!kept) discard;
 		diffuseColor.rgb *= 1.0 + 0.16 * (1.0 - deep / reach); // dry broken fibre is paler
 	}

@@ -4,7 +4,7 @@
 	// VERBATIM so ANY mesh can carry a Scatter section (the "Add scatter" row); the terrain
 	// renders it in the same place it always did.
 	// Every edit is ONE undo entry + ONE message (terrainPaint.editScatterSet).
-	import { plantWind } from '$lib/wind/windPresets.js';
+	import { needWind } from '$lib/wind/windField.js';
 	import Section from '../../ui/Section.svelte';
 	import DragRow from '../../ui/DragRow.svelte';
 	import UiButton from '../../ui/Button.svelte';
@@ -107,9 +107,10 @@
 		if (ts.enterSculpt(uuid, { scatter: !terrain })) ts.sculptOp.set('scatter');
 	}
 	/** 51-surface: a new FILL set — the brush's current source over the whole surface */
-	function addFill() {
+	async function addFill() {
 		const source = sourceOf($scatterSource) ?? { kind: 'primitive', type: 'Cone' };
-		addScatterSet(uuid, { ...plantWind({ source }), source, gen: { count: 200, scaleMin: 0.8, scaleMax: 1.2, rot: true } });
+		const wind = (await needWind())?.plantWind({ source });
+		addScatterSet(uuid, { ...wind, source, gen: { count: 200, scaleMin: 0.8, scaleMax: 1.2, rot: true } });
 	}
 	const COLLIDER_ITEMS = [
 		{ value: 'none', name: 'None' },

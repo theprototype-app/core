@@ -27,7 +27,7 @@ const { pageRoots, closure } = require('./boot-size.cjs');
  * the first choice is a group nothing imports statically (see CLAUDE.md, boot-diet notes).
  */
 const ALLOWED = {
-	'wind-run': {
+	'soft-run': {
 		tools: 'the AI tools read the cloth and rope presets (editor only, lazy)',
 		'src/lib/ai/propPaths/index.js': 'the AI reads and writes cloth.* and rope.* (editor only, lazy)',
 		'src/components/menu/inspector/SoftSection.svelte': 'the Inspector, Cloth and Rope: it draws and picks through the runtime (lazy)'

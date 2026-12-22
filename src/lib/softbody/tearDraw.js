@@ -180,7 +180,7 @@ export function tornPlan(s, uvAt, o) {
 		for (let v = 0; v < count; v++) {
 			if (loose[v] <= 0) continue;
 			const w = 2 * tuft(spot[v * 3]) - 1;
-			curl[v] = 0.016 * Math.sign(w) * Math.sqrt(Math.abs(w)) * (0.5 + 0.5 * dice(spot[v * 3], 9));
+			curl[v] = 0.006 * Math.sign(w) * Math.sqrt(Math.abs(w)) * (0.5 + 0.5 * dice(spot[v * 3], 9));
 		}
 	// ---- threads: a limp, curling ribbon each, that thins to nothing
 	const per = o.threads > 0 && edges.length ? Math.min(5, o.threads / edges.length) * Math.min(1, o.fray * 1.6) : 0;
@@ -259,7 +259,7 @@ export function writeTorn(plan, p, nr, pos, nrm) {
 		const [a, b, c] = [spot[k] * 3, spot[k + 1] * 3, spot[k + 2] * 3];
 		const out = [0, 1, 2].map((q) => (p[a + q] + p[b + q]) / 2 - p[c + q]);
 		const l = Math.hypot(out[0], out[1], out[2]) || 1;
-		const lean = Math.max(-0.7, Math.min(0.7, roll * 45));
+		const lean = Math.max(-0.7, Math.min(0.7, roll * 90));
 		let m = 0;
 		for (let q = 0; q < 3; q++) {
 			pos[k + q] += nrm[k + q] * roll;
@@ -281,7 +281,7 @@ export function writeTorn(plan, p, nr, pos, nrm) {
 		const s = (out[0] * along[0] + out[1] * along[1] + out[2] * along[2]) / (wide * wide);
 		for (let q = 0; q < 3; q++) out[q] -= along[q] * s;
 		const ol = Math.hypot(out[0], out[1], out[2]) || 1;
-		const half = 0.0006 + thick * 0.0006;
+		const half = 0.0009 + thick * 0.0006;
 		// long ones are limp and hang; short ones stand out from the weave
 		const limp = Math.min(1, long / 0.016);
 		const coil = long * (0.14 + 0.16 * thick);

@@ -9,8 +9,8 @@ import * as THREE from 'three';
 /** weave = metres from yarn to yarn (0 = none), yarn = how uneven, crease = depth of the fine creases, through = light let through, fuzz = the soft rim
  * @type {Record<string, {weave: number, yarn: number, crease: number, through: number, fuzz: number}>} */
 const LOOKS = {
-	silk: { weave: 0.0009, yarn: 0.03, crease: 0.6, through: 0.55, fuzz: 0.05 },
-	cotton: { weave: 0.0016, yarn: 0.07, crease: 0.85, through: 0.5, fuzz: 0.2 },
+	silk: { weave: 0.0013, yarn: 0.05, crease: 0.6, through: 0.55, fuzz: 0.05 },
+	cotton: { weave: 0.0022, yarn: 0.1, crease: 0.85, through: 0.5, fuzz: 0.2 },
 	canvas: { weave: 0.0026, yarn: 0.09, crease: 0.5, through: 0.22, fuzz: 0.12 },
 	leather: { weave: 0, yarn: 0, crease: 0.4, through: 0, fuzz: 0 }
 };
@@ -51,15 +51,16 @@ float tpCrease(vec2 p) {
 const COLOR = /* glsl */ `
 #ifndef TP_CLOTH_LOW
 // thinner than a pixel a thread is a row of dots: from there on the edge itself is enough
-if (tpCloth.z < -0.5 && length(dFdx(vViewPosition)) > 0.0032) discard;
+if (tpCloth.z < -0.5 && length(dFdx(vViewPosition)) > 0.006) discard;
 vec2 tpAt = tpCloth.xy;
 vec2 tpWide = fwidth(tpAt);
 float tpPx = max(max(tpWide.x, tpWide.y), 1e-6);
 if (tpClothA.x > 0.0) {
 	// yarns come loose in groups, or they would be thinner than a pixel
-	float pitch = tpClothA.x * 2.0;
+	// (from farther off in thicker groups: a fringe is seen as far as its cloth is)
+	float pitch = tpClothA.x * 2.0 * exp2(max(0.0, ceil(log2(tpPx * 2.6 / (tpClothA.x * 2.0)))));
 	float deep = (1.0 - tpCloth.z) * tpClothB.y;
-	float reach = tpClothB.z * (0.12 + 2.0 * tpCN(tpAt * 26.0) * smoothstep(0.25, 0.8, tpCN(tpAt * 7.0 + 5.0)) + 0.35 * tpCN(tpAt * 90.0));
+	float reach = tpClothB.z * (0.35 + 1.5 * tpCN(tpAt * 26.0) * tpCN(tpAt * 7.0 + 5.0) + 0.35 * tpCN(tpAt * 90.0));
 	if (tpCloth.z > 0.0 && deep < reach) {
 		// which way is out, in the cloth's own directions
 		vec2 dx = vec2(dFdx(tpAt.x), dFdy(tpAt.x)), dy = vec2(dFdx(tpAt.y), dFdy(tpAt.y)), dz = vec2(dFdx(tpCloth.z), dFdy(tpCloth.z));
@@ -74,13 +75,12 @@ if (tpClothA.x > 0.0) {
 		vec2 starts = reach * mix(vec2(1.0), from, smoothstep(0.35, 0.8, out2));
 		vec2 body = vec2(0.3) * smoothstep(starts - 0.001, starts + 0.004, vec2(deep));
 		bool kept = far.x < body.x || far.y < body.y;
-		// from far away: a rough line, not a shimmer
-		float grain = tpCH(floor(tpAt / max(tpPx * 1.5, pitch)));
-		if (tpPx > pitch * 0.45) kept = deep > reach * (0.35 + 0.35 * grain * (1.0 - smoothstep(pitch * 0.6, pitch * 1.5, tpPx)));
+		// very far away: a rough line, not a shimmer
+		if (tpPx > 0.012) kept = deep > reach * 0.5;
 		if (!kept) discard;
 		diffuseColor.rgb *= 1.0 + 0.16 * (1.0 - deep / reach); // dry broken fibre is paler
 	}
-	else if (tpCloth.z > 0.0 && deep < reach * 2.2 && tpPx < pitch * 0.45) {
+	else if (tpCloth.z > 0.0 && deep < reach * 2.2 && tpPx < 0.006) {
 		// and behind the fringe the weave has opened up
 		vec2 gap = abs(fract(tpAt.yx / pitch + vec2(tpCN(tpAt.yx * 190.0), tpCN(tpAt.xy * 190.0 + 7.0)) * 0.9) - 0.5);
 		if (min(gap.x, gap.y) > 0.36 + 0.14 * (deep / reach - 1.0) / 1.2) discard;
@@ -202,7 +202,7 @@ export function clothLook(fabric, low) {
 		/** @param {number[]} size metres one uv covers @param {number} rim metres @param {number} fray 0..1 */
 		measure(size, rim, fray) {
 			uni.tpClothSize.value.set(size[0], size[1]);
-			uni.tpClothB.value.set(k?.fuzz ?? 0, rim, Math.min(rim, 0.008 + 0.03 * fray), 0);
+			uni.tpClothB.value.set(k?.fuzz ?? 0, rim, Math.min(rim, 0.012 + 0.03 * fray), 0);
 		},
 		/** @param {any} source a material or a list of them */
 		of(source) {

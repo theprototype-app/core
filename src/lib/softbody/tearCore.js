@@ -110,8 +110,8 @@ export function seamsOf(particles, tear) {
 	if (tear.seam === 'down') return [[...at(0.5, 0), ...at(0.5, 1)]];
 	if (tear.seam === 'across') return [[...at(0, 0.5), ...at(1, 0.5)]];
 	if (tear.seam === 'strips') {
-		// a tear wanders, and no strip is as wide as the next. The same bends on every device
-		const bend = (/** @type {number} */ i, /** @type {number} */ k) => i / 5 + 0.05 * Math.sin(i * 12.9 + k * 2.4) + (k ? 0.022 * Math.sin(i * 5.3 + k * 4.1) : 0);
+		// a tear runs along the yarn, near enough straight, and no strip is as wide as the next. The same bends on every device
+		const bend = (/** @type {number} */ i, /** @type {number} */ k) => i / 5 + 0.035 * Math.sin(i * 12.9) + 0.006 * Math.sin(i * 5.3 + k * 4.1);
 		return [1, 2, 3, 4].flatMap((i) => [0, 1, 2, 3].map((k) => /** @type {Rip} */ ([...at(bend(i, k), k / 4), ...at(bend(i, k + 1), (k + 1) / 4)])));
 	}
 	return [];

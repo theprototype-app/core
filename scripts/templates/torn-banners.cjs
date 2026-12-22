@@ -67,7 +67,7 @@ module.exports = {
 		...banner('Blue banner', 2.7, '#2a4f8f', 0.3),
 		...banner('Green banner', 5, '#2f6b45', 0.55),
 		// the veil in the gate: parted by the first banner that gives
-		{ type: 'cloth', preset: 'curtain', name: 'Gate veil', color: '#6d4a8a', side: 'double', opacity: 0.86, pos: [0, 1.52, WALL], scale: [0.95, 1.36, 1], cloth: { wind: 0.15, gather: 0.1, tear: { on: true, strength: 1, seam: 'strips', fray: 0.5 } } },
+		{ type: 'cloth', preset: 'curtain', name: 'Gate veil', color: '#6d4a8a', side: 'double', opacity: 0.94, pos: [0, 1.52, WALL], scale: [0.95, 1.36, 1], cloth: { wind: 0.15, gather: 0.1, tear: { on: true, strength: 1, seam: 'strips', fray: 0.5 } } },
 		{ type: 'light', kind: 'point', name: 'Treasure glow', color: 0xffc04d, intensity: 14, distance: 7, pos: [0, 1.4, WALL - 1.2] },
 		// the gantry, its rope of sheets and the blade
 		{ type: 'box', name: 'Gantry left', color: WOOD, size: [0.2, 4.3, 0.2], pos: [AXE - 2.6, 2.15, SWEEP], physics: STATIC },

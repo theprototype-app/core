@@ -62,7 +62,7 @@ export function createFxCover(o) {
 
 	/** @type {Map<any, any>} source object -> its twin record */
 	const twins = new Map();
-	/** @type {Map<any, { mesh: any, sig: string }>} deformer clone material -> its record */
+	/** @type {Map<any, { mesh: any, sig: string, key: () => string }>} deformer clone material -> its record */
 	const deforms = new Map();
 	/** @type {Set<any>} source materials hidden while the view is on */
 	const hidden = new Set();

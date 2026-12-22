@@ -13,6 +13,7 @@
 //       controls: [{ key: 'amplitude', kind: 'range', min: 0, max: 1.5, step: 0.05 }],
 //       controlsFor(data) { return [{ key: 'size', kind: 'range', min: 0, max: 5, value: 1, live: true,
 //         write: (v) => ({ recipe: '...' }) }]; },        // optional: rows made from THIS node's data (Properties)
+//       validate(patch, data) { return []; },            // optional: reasons an assistant's values are refused
 //       eval(inputs, params, { time, id, graphId, trigger }) { return { out: 1 }; },          // a value node
 //       run(inputs, params, { object, base, data, time, id, graphId, trigger }) { ... }       // an effect node
 //     }
@@ -117,7 +118,7 @@ export function registerNode(moduleId, moduleName, row) {
 	};
 
 	// the palette row. Tagged with its module: moduleRequirements() walks a graph's node types back to their owner
-	const item = { label: type, ...rest, defaults: { ...(def.params ?? {}) }, ...(Array.isArray(def.controls) ? { params: def.controls } : {}), ...(typeof def.controlsFor === 'function' ? { paramsFor: def.controlsFor } : {}), ...(def.doc ? { doc: def.doc } : {}), moduleId };
+	const item = { label: type, ...rest, defaults: { ...(def.params ?? {}) }, ...(Array.isArray(def.controls) ? { params: def.controls } : {}), ...(typeof def.controlsFor === 'function' ? { paramsFor: def.controlsFor } : {}), validate: def.validate, ...(def.doc ? { doc: def.doc } : {}), moduleId };
 	// FORM-23: a row may carry `v` + `upgrade: {1: (node) => node, ...}`; nodes saved before run the steps once
 	const versioned = noteModuleVersion(type, type, row);
 	if (versioned) upgradeLiveNodes([type]);

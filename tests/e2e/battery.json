@@ -653,6 +653,7 @@
 		"agent-light-place": 60,
 		"agent-lock-ask": 150,
 		"agent-delete-lock": 60,
+		"start-view-join": 60,
 		"agent-busy-markers": 200,
 		"agent-busy-rejoin": 200,
 		"agent-relay-answer": 240,

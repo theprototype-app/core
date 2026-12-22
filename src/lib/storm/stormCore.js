@@ -110,21 +110,23 @@ export const BOLT_STRIDE = 8; // ax ay az bx by bz width along
  * A bolt from (0,1,0) to (0,0,0), to be scaled to the cloud height: seeded midpoint displacement, then branches off
  * the main channel and off those. Main first, big branches next: a smaller budget only loses the small ones.
  * `along` 0..1 = how far down the leader has come (a branch starts at its parent's value), for the growth.
- * @param {number} seed @param {number} maxSegments
+ * `near`: seen from close by, the last quarter of the channel is broken up further (its own dice, so the rest of the
+ * bolt is the same for the person far away).
+ * @param {number} seed @param {number} maxSegments @param {boolean} [near]
  */
-export function boltShape(seed, maxSegments) {
+export function boltShape(seed, maxSegments, near = false) {
 	const r = rng(seed ^ 0x51ab);
 	/** @type {number[]} */
 	const data = [];
 	/** @param {number[]} a @param {number[]} b @param {number} levels @param {number} rough */
-	const path = (a, b, levels, rough) => {
+	const path = (a, b, levels, rough, dice = r) => {
 		let pts = [a, b];
 		let amp = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) * rough;
-		for (let l = 0; l < levels; l++, amp *= 0.54) {
+		for (let l = 0; l < levels; l++, amp *= 0.58) {
 			const next = [pts[0]];
 			for (let i = 1; i < pts.length; i++) {
 				const p = pts[i - 1], q = pts[i];
-				next.push([(p[0] + q[0]) / 2 + (r() - 0.5) * amp, (p[1] + q[1]) / 2 + (r() - 0.5) * amp * 0.35, (p[2] + q[2]) / 2 + (r() - 0.5) * amp], q);
+				next.push([(p[0] + q[0]) / 2 + (dice() - 0.5) * amp, (p[1] + q[1]) / 2 + (dice() - 0.5) * amp * 0.35, (p[2] + q[2]) / 2 + (dice() - 0.5) * amp], q);
 			}
 			pts = next;
 		}
@@ -138,25 +140,29 @@ export function boltShape(seed, maxSegments) {
 		return true;
 	};
 	const trunk = path([0, 1, 0], [0, 0, 0], MAIN_LEVELS, 0.34);
-	emit(trunk, 1, 0.8, 0, 1);
+	const cut = trunk.length - 17;
+	const own = rng(seed ^ 0x77e1);
+	const fine = near ? trunk.slice(cut + 1).flatMap((q, i) => path(trunk[cut + i], q, 3, 0.5, own).slice(1)) : [];
+	emit(near ? [...trunk.slice(0, cut + 1), ...fine] : trunk, 1, 0.8, 0, 1);
 	const main = data.length / BOLT_STRIDE;
-	/** @param {number[][]} from @param {number} count @param {number} len @param {number} levels @param {number} width @param {number} u0 @param {number} u1 */
-	const branches = (from, count, len, levels, width, u0, u1) => {
+	/** Forks lean away from the channel and keep to their side, so they spread and seldom cross.
+	 * @param {number[][]} from @param {number} count @param {number} len @param {number} levels @param {number} width @param {number} u0 @param {number} u1 @param {number | null} way */
+	const branches = (from, count, len, levels, width, u0, u1, way = null) => {
 		const out = [];
 		for (let i = 0; i < count; i++) {
 			const at = Math.floor((0.08 + 0.72 * r()) * (from.length - 1));
-			const a = from[at], turn = r() * Math.PI * 2, reach = len * (0.4 + 0.6 * r());
-			const lean = 0.5 + 0.8 * r();
+			const a = from[at], turn = way === null ? r() * Math.PI * 2 : way + (r() - 0.5) * 1.6, reach = len * (0.4 + 0.6 * r());
+			const lean = 0.7 + 0.8 * r();
 			const b = [a[0] + Math.cos(turn) * reach * lean, Math.max(0.02, a[1] - reach), a[2] + Math.sin(turn) * reach * lean];
 			const ua = u0 + ((u1 - u0) * at) / (from.length - 1);
-			out.push({ pts: path(a, b, levels, 0.38), width, ua, ub: Math.min(1, ua + reach) });
+			out.push({ pts: path(a, b, levels, 0.3), way: turn, width, ua, ub: Math.min(1, ua + reach) });
 		}
 		return out.sort((p, q) => q.pts.length - p.pts.length);
 	};
-	const first = branches(trunk, 5 + Math.floor(r() * 4), 0.42, 4, 0.45, 0, 1);
-	const second = first.flatMap((b) => branches(b.pts, 2 + Math.floor(r() * 2), 0.16, 3, 0.22, b.ua, b.ub));
+	const first = branches(trunk, 5 + Math.floor(r() * 4), 0.42, 4, 0.36, 0, 1);
+	const second = first.flatMap((b) => branches(b.pts, 2 + Math.floor(r() * 2), 0.18, 3, 0.16, b.ua, b.ub, b.way));
 	// stop at the first that does not fit, so a smaller budget is always a PREFIX of a larger one
-	for (const b of [...first, ...second]) if (!emit(b.pts, b.width, 0.08, b.ua, b.ub)) break;
+	for (const b of [...first, ...second]) if (!emit(b.pts, b.width, 0.02, b.ua, b.ub)) break;
 	return { data: Float32Array.from(data), count: data.length / BOLT_STRIDE, stride: BOLT_STRIDE, main };
 }
 

@@ -6,6 +6,9 @@ let mod = null;
 /** @type {Promise<typeof import('./stormRuntime.js') | null> | null} */
 let loading = null;
 
+/** the light of the strike showing now, for a shader that keeps its own sun (the water) @type {{light: any}} */
+export const stormSun = { light: null };
+
 /** the runtime, loaded once; null when the chunk did not arrive (the next ask tries again) */
 export function withStorm() {
 	return (loading ??= import('./stormRuntime.js').then(

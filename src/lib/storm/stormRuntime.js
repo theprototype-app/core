@@ -10,6 +10,7 @@ import { get } from 'svelte/store';
 import { isLocked, editorMode, passthroughActive, globalScene, objectsGroup } from '../../stores/sceneStore';
 import { environment, envRoot } from '../environment';
 import { stormOf } from './stormState.js';
+import { stormSun } from './stormHook.js';
 import { sessionNow } from '../sessionClock';
 import { exportTime } from '../recording/recordingStores.js';
 import { reducedFlash } from '../motion';
@@ -76,8 +77,9 @@ function cloudTexture(size) {
 			const v = at(x, y), i = (y * size + x) * 4;
 			const lit = Math.min(1, Math.max(0, 0.5 + (at(x - step, y - step) - at(x + step, y + step)) * 2.6 + (0.5 - v) * 0.9));
 			data[i] = data[i + 1] = data[i + 2] = Math.round(70 + 185 * lit);
-			const cover = Math.min(1, Math.max(0, (v - 0.3) / 0.22));
-			data[i + 3] = Math.round(255 * cover * cover * (3 - 2 * cover));
+			const cover = Math.min(1, Math.max(0, (v - 0.28) / 0.34));
+			// a storm has no holes, only thinner cloud
+			data[i + 3] = Math.round(255 * (0.3 + 0.7 * cover * cover * (3 - 2 * cover)));
 		}
 	const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
 	tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
@@ -89,17 +91,18 @@ function cloudTexture(size) {
 	return tex;
 }
 
-/** Across a bolt: a white-hot core in a soft halo. */
+/** Across a bolt, two rows: a white-hot core in a soft halo; and the wide glow of the lit air around it. */
 function boltTexture() {
 	const n = 64;
-	const data = new Uint8Array(n * 4);
+	const data = new Uint8Array(n * 8);
 	for (let i = 0; i < n; i++) {
 		const d = Math.abs((i + 0.5) / n - 0.5) * 2;
 		const core = Math.exp(-((d / 0.07) ** 2));
 		const halo = 0.3 * Math.exp(-((d / 0.32) ** 2)) * (1 - d);
 		data.set([255, 255, 255, Math.round(255 * Math.min(1, core + halo))], i * 4);
+		data.set([255, 255, 255, Math.round(255 * (0.75 * Math.exp(-((d / 0.16) ** 2)) + 0.25 * Math.exp(-((d / 0.45) ** 2))) * (1 - d * d))], (n + i) * 4);
 	}
-	const tex = new THREE.DataTexture(data, n, 1, THREE.RGBAFormat);
+	const tex = new THREE.DataTexture(data, n, 2, THREE.RGBAFormat);
 	tex.magFilter = tex.minFilter = THREE.LinearFilter;
 	tex.needsUpdate = true;
 	return tex;
@@ -177,6 +180,7 @@ function dispose() {
 		m.material.dispose();
 	}
 	for (const t of k.textures) t.dispose();
+	stormSun.light = null;
 	k.light.dispose();
 	k.root.removeFromParent();
 	kit = null;
@@ -187,24 +191,29 @@ const B = new THREE.Vector3();
 const VIEW = new THREE.Vector3();
 const PREV = new THREE.Vector3();
 const END = new THREE.Vector3();
+const SIDEWAYS = new THREE.Vector3();
+/** strips of lit air around the channel */
+const AIR = 3;
 
 /** The bolt's ribbons for this eye. @param {any} mesh @param {Strike} strike @param {any} eye @param {number} far */
 function layBolt(mesh, strike, eye, far) {
-	const shape = boltShape(strike.seed, phoneLike() ? 200 : 600);
+	const shape = boltShape(strike.seed, phoneLike() ? 200 : 600, Math.hypot(strike.x - eye.x, strike.z - eye.z) < 150);
 	const metres = Math.max(1, Math.hypot(strike.x - eye.x, strike.z - eye.z));
+	// from far off it runs on below its foot: the ground or the sea in front cuts it, not a loose end over the horizon
+	const sink = Math.max(0, metres - 100) * 0.03;
 	// past the far plane it is drawn nearer and smaller by the same factor: the same picture
 	const squeeze = Math.min(1, (far * 0.8) / metres);
 	const height = Math.min(1100, Math.max(140, strike.distance * 0.55));
 	const spread = height * 0.9;
 	const half = metres * 0.016 * Math.min(2.2, 1 + 160 / metres);
 	const n = shape.count;
-	const pos = new Float32Array(n * 12), uv = new Float32Array(n * 8), color = new Float32Array(n * 16);
-	const index = new Uint16Array(n * 6);
+	const pos = new Float32Array((n + AIR) * 12), uv = new Float32Array((n + AIR) * 8), color = new Float32Array((n + AIR) * 16);
+	const index = new Uint16Array((n + AIR) * 6);
 	const d = shape.data;
 	/** joint `s` of the run first..last: where segment s starts, or where the last one ends @param {number} s @param {any} out */
 	const point = (s, out) => {
 		const i = s < last ? s * shape.stride : (last - 1) * shape.stride + 3;
-		return out.set(strike.x + d[i] * spread, strike.y + d[i + 1] * height, strike.z + d[i + 2] * spread);
+		return out.set(strike.x + d[i] * spread, strike.y + d[i + 1] * (height + sink) - sink, strike.z + d[i + 2] * spread);
 	};
 	/** does segment s start where segment s - 1 ends @param {number} s */
 	const joined = (s) => {
@@ -245,11 +254,27 @@ function layBolt(mesh, strike, eye, far) {
 			pos[(v + k) * 3 + 1] = eye.y + (p.y + q.y * wide - eye.y) * squeeze;
 			pos[(v + k) * 3 + 2] = eye.z + (p.z + q.z * wide - eye.z) * squeeze;
 			uv[(v + k) * 2] = sign < 0 ? 0 : 1;
-			uv[(v + k) * 2 + 1] = 0.5;
+			uv[(v + k) * 2 + 1] = 0.25;
 			color.set([1, 1, 1, Math.min(1, e * 1.25)], (v + k) * 4);
 		}
-		index.set([v, v + 1, v + 2, v + 1, v + 3, v + 2], s * 6);
+		// drawn: the channel, the lit air, then the forks (a fading strike loses those first)
+		index.set([v, v + 1, v + 2, v + 1, v + 3, v + 2], (s < shape.main ? s : s + AIR) * 6);
 	}
+	// the air: one broad straight strip, bright at the foot, gone below it
+	const reach = height * 0.42;
+	SIDEWAYS.set(eye.z - strike.z, 0, strike.x - eye.x).normalize();
+	const rows = [[1.05, 0.5], [0.45, 0.6], [0.06, 0.85], [-0.12, 0]];
+	for (let a = 0; a < AIR; a++)
+		for (let k = 0; k < 4; k++) {
+			const [up, glow] = rows[a + (k >> 1)], v = (n + a) * 4 + k, sign = k % 2 ? 1 : -1;
+			pos[v * 3] = eye.x + (strike.x + SIDEWAYS.x * reach * sign - eye.x) * squeeze;
+			pos[v * 3 + 1] = eye.y + (strike.y + up * height - eye.y) * squeeze;
+			pos[v * 3 + 2] = eye.z + (strike.z + SIDEWAYS.z * reach * sign - eye.z) * squeeze;
+			uv[v * 2] = sign < 0 ? 0 : 1;
+			uv[v * 2 + 1] = 0.75;
+			color.set([1, 1, 1, glow * 0.3], v * 4);
+			if (k === 3) index.set([v - 3, v - 2, v - 1, v - 2, v, v - 1], (shape.main + a) * 6);
+		}
 	mesh.geometry.dispose();
 	const g = new THREE.BufferGeometry();
 	g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -258,7 +283,8 @@ function layBolt(mesh, strike, eye, far) {
 	g.setIndex(new THREE.BufferAttribute(index, 1));
 	mesh.geometry = g;
 	mesh.userData.main = shape.main * 6;
-	mesh.userData.all = n * 6;
+	mesh.userData.bare = (shape.main + AIR) * 6;
+	mesh.userData.all = (n + AIR) * 6;
 }
 
 /** The clouds light up around the strike. @param {any} mesh @param {Strike} strike @param {any} eye */
@@ -268,10 +294,10 @@ function layGlow(mesh, strike, eye) {
 	// bright close around the bolt, a wide soft light over the rest; a sheet has no core
 	const core = strike.kind === 'sheet' ? 0.35 : 1;
 	// one that strikes beside you lights the whole sky, not only the part it came from
-	const all = 0.05 + 0.3 * Math.exp(-Math.hypot(strike.x - eye.x, strike.z - eye.z) / 250);
+	const all = 0.02 + 0.3 * Math.exp(-Math.hypot(strike.x - eye.x, strike.z - eye.z) / 250);
 	for (let i = 0; i < pos.count; i++) {
 		const dot = pos.getX(i) * A.x + pos.getY(i) * A.y + pos.getZ(i) * A.z;
-		const near = all + 0.32 * Math.exp((dot - 1) * 2.5) + core * Math.exp((dot - 1) * 22);
+		const near = all + 0.17 * Math.exp((dot - 1) * 4) + core * 0.9 * Math.exp((dot - 1) * 32);
 		// it thins out into the haze at the horizon, never a line
 		const low = Math.min(1, pos.getY(i) / 0.14);
 		color.setW(i, Math.min(1, near) * low * low * (3 - 2 * low));
@@ -300,6 +326,7 @@ function lower() {
 	for (const c of ['r', 'g', 'b']) if (raised.has('fog' + c) && scene.fog?.color) raise('fog' + c, scene.fog.color, c, 0);
 	raised.clear();
 	k.light.intensity = 0;
+	stormSun.light = null;
 }
 
 // ---- strikes -----------------------------------------------------------------------------------------------------
@@ -535,13 +562,15 @@ function draw(now, eye, far) {
 		k.glow.material.color.copy(TINT).multiplyScalar(level * 1.5);
 		const reach = 1 / (1 + top.strike.distance / 1800);
 		k.light.color.copy(TINT);
-		k.light.position.set(top.strike.x, 0, top.strike.z).normalize().multiplyScalar(60).setY(45);
-		k.light.intensity = level * 2.6 * reach;
+		k.light.position.set(top.strike.x, 0, top.strike.z).normalize().multiplyScalar(60).setY(13); // low, as it is: the crests and the wet deck catch it
+		k.light.updateMatrixWorld();
+		stormSun.light = k.light;
+		k.light.intensity = level * 2.2 * reach;
 		const hemi = k.scene.getObjectByName('env-rig-hemi');
 		if (hemi) raise('hemi', hemi, 'intensity', level * 1.5 * reach);
 		// the haze between here and there lights up too
 		const fog = k.scene.fog?.color;
-		if (fog) for (const c of /** @type {const} */ (['r', 'g', 'b'])) raise('fog' + c, fog, c, TINT[c] * level * 0.12 * reach);
+		if (fog) for (const c of /** @type {const} */ (['r', 'g', 'b'])) raise('fog' + c, fog, c, TINT[c] * level * 0.16 * reach);
 		if (k.scene.environment) raise('env', k.scene, 'environmentIntensity', level * 0.5 * reach);
 	} else if (raised.size || k.light.intensity) lower();
 
@@ -552,7 +581,9 @@ function draw(now, eye, far) {
 		TINT.set(safeFlashColor(boltNow.storm.color)).lerp(WHITE, 0.45);
 		k.bolt.material.color.copy(TINT).multiplyScalar(shine * 2.4);
 		const down = reduced ? 1 : Math.min(1, age / 0.05);
-		k.bolt.geometry.setDrawRange(0, down < 1 ? Math.max(6, Math.floor((k.bolt.userData.main / 6) * down) * 6) : k.bolt.userData.all);
+		const { bare, all } = k.bolt.userData;
+		const forks = bare + Math.round(((all - bare) / 6) * (reduced ? 1 : 1 - Math.min(1, Math.max(0, (age - 0.12) / 0.35)))) * 6;
+		k.bolt.geometry.setDrawRange(0, down < 1 ? Math.max(6, Math.floor((k.bolt.userData.main / 6) * down) * 6) : forks);
 	}
 }
 

@@ -204,7 +204,7 @@ export const REASON_MAX = 200;
  * @param {(text: any, max: number) => string} line @returns {string[]}
  */
 export function moduleReasons(spec, patch, data, line) {
-	if (typeof spec?.validate !== 'function') return [];
+	if (spec?.validate === undefined) return [];
 	try {
 		const said = spec.validate(JSON.parse(JSON.stringify(patch)), JSON.parse(JSON.stringify(data)));
 		if (said === undefined || said === null) return [];

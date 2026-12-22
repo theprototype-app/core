@@ -85,7 +85,6 @@ export function nodeRowProblem(row) {
 	const def = row.def;
 	if (!def || typeof def !== 'object') return row.type + ': `def` must be an object in the node shape';
 	if (def.eval !== undefined && typeof def.eval !== 'function') return row.type + ': `def.eval` must be a function';
-	if (def.validate !== undefined && typeof def.validate !== 'function') return row.type + ': `def.validate` must be a function';
 	if (def.run !== undefined && typeof def.run !== 'function' && typeof def.run !== 'string') return row.type + ': `def.run` must be a function, or text for a code-editable node';
 	if (typeof def.run === 'string' && def.eval) return row.type + ': a code-editable node (`run` as text) cannot also have `eval`';
 	if (def.eval && socketsOf(def.outputs).length < 1) return row.type + ': a node with `eval` needs one entry in `def.outputs`';
@@ -119,7 +118,7 @@ export function registerNode(moduleId, moduleName, row) {
 	};
 
 	// the palette row. Tagged with its module: moduleRequirements() walks a graph's node types back to their owner
-	const item = { label: type, ...rest, defaults: { ...(def.params ?? {}) }, ...(Array.isArray(def.controls) ? { params: def.controls } : {}), ...(typeof def.controlsFor === 'function' ? { paramsFor: def.controlsFor } : {}), ...(typeof def.validate === 'function' ? { validate: def.validate } : {}), ...(def.doc ? { doc: def.doc } : {}), moduleId };
+	const item = { label: type, ...rest, defaults: { ...(def.params ?? {}) }, ...(Array.isArray(def.controls) ? { params: def.controls } : {}), ...(typeof def.controlsFor === 'function' ? { paramsFor: def.controlsFor } : {}), validate: def.validate, ...(def.doc ? { doc: def.doc } : {}), moduleId };
 	// FORM-23: a row may carry `v` + `upgrade: {1: (node) => node, ...}`; nodes saved before run the steps once
 	const versioned = noteModuleVersion(type, type, row);
 	if (versioned) upgradeLiveNodes([type]);

@@ -217,8 +217,10 @@ describe('def.validate', () => {
 			expect(r.created).toHaveLength(1);
 			expect(r.moduleReasons).toBeUndefined();
 		});
-	it('a row whose validate is no function is skipped', () => {
-		expect(sdkNodes.nodeRowProblem({ type: 'x', def: { validate: 'no' } })).toBe('x: `def.validate` must be a function');
+	it('a validate that is no function is passed over with a console line', () => {
+		sdkNodes.registerNode('fx', 'Fx', { type: 'fxodd', def: { params: { a: 1 }, validate: 'no', run() {} } });
+		expect(create({ a: 2 }, 'fxodd').created).toHaveLength(1);
+		expect(warn).toHaveBeenCalledWith('[module fx] validate skipped:', expect.anything());
 	});
 });
 

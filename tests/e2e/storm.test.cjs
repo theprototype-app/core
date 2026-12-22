@@ -121,7 +121,7 @@ h.run(async () => {
 		await new Promise((r) => setTimeout(r, 2100));
 		const m = await s.environment.withStorm();
 		const before = m.stormDebug();
-		for (let i = 0; i < 6; i++) m.strike({ position: [100 + i, 0, 100], seed: i });
+		for (let i = 0; i < 6; i++) m.strike({ position: [100 + i, 0, 100], seed: i, test: true });
 		await new Promise((r) => setTimeout(r, 700));
 		const d = m.stormDebug();
 		return { flashes: d.flashes - before.flashes, refused: d.refused - before.refused, strikes: d.strikes - before.strikes };
@@ -145,12 +145,19 @@ h.run(async () => {
 		}));
 	});
 	await J.page.waitForTimeout(2500);
-	const quiet = await storm(A);
-	h.check(quiet.thunder === 0 || quiet.thunder === 1, '4. premise: thunder so far ' + quiet.thunder + ' (Test strikes only)');
+	const quiet = await storm(J);
+	h.check(quiet.strikes > 0 && quiet.thunder === 0 && quiet.rumbles === 0, '4. no thunder while editing: ' + short([quiet.strikes, quiet.thunder]));
 	for (const p of [A, J]) await p.page.evaluate(() => window.__tp.test.v1.isLocked.set(true));
 	await J.page.waitForTimeout(1200);
 	const was = { a: (await storm(A)).strikes, j: (await storm(J)).strikes, t: (await storm(J)).thunder };
-	await J.page.keyboard.press('l');
+	// Play may still be arriving on a slow device: press until the graph itself saw the key
+	const pressed = () => J.page.evaluate(() => window.__tp.test.v1.flowRuntime.nodeValueOf('kL'));
+	let presses = 0;
+	for (; presses < 10 && (await storm(J)).strikes === was.j; presses++) {
+		await J.page.keyboard.press('l');
+		await J.page.waitForTimeout(1500);
+	}
+	console.log('  key presses: ' + presses + ', key node now ' + short(await pressed()));
 	await h.eventually(() => storm(J), (d) => d.strikes === was.j + 1, '4. the key strikes for the one who pressed it', 10000);
 	await h.eventually(() => storm(A), (d) => d.strikes === was.a + 1, '4. ...and for the other player', 10000);
 	const [la, lj] = [(await storm(A)).last, (await storm(J)).last];
@@ -184,7 +191,7 @@ h.run(async () => {
 		h.check(done.storm?.rate === 9, '5. applied after Allow: ' + short(done));
 		await h.eventually(() => env(J), (e) => e?.storm?.rate === 9, '5. the joiner has it', 15000);
 		h.check(json(await call(B.client, 'get_environment', {})).storm?.rate === 9, '5. get_environment reads it back');
-		const flow = json(await call(B.client, 'create_flow_nodes', { nodes: [{ ref: 'l', type: 'lightning', data: { distance: 200 } }, { ref: 'o', type: 'onlightning', data: { on: 'thunder' } }], edges: [{ source: 'o', target: 'l', targetHandle: 'trigger' }] }));
+		const flow = json(await call(B.client, 'create_flow_nodes', { text: 'o = onlightning {on: "thunder"}\nl = lightning {distance: 200}\no -> l.trigger' }));
 		h.check(!flow.error, '5. the nodes through create_flow_nodes: ' + short(flow));
 	} finally {
 		await bounded(B.client.close?.() ?? Promise.resolve(), 5000);

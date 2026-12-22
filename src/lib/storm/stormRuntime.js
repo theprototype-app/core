@@ -11,7 +11,7 @@ import { isLocked, editorMode, passthroughActive } from '../../stores/sceneStore
 import { sessionNow } from '../sessionClock';
 import { exportTime } from '../recording/recordingStores.js';
 import { reducedFlash } from '../motion';
-import { STORM_PRESETS, strikeMoment, strikesBetween, strikeAt, boltShape, skyLevel, boltLevel, thunderFor, rng } from './stormCore.js';
+import { STORM_PRESETS, strikeMoment, strikesBetween, strikeAt, boltShape, skyLevel, boltLevel, thunderFor, rng, LEADER_SECONDS } from './stormCore.js';
 import { flashGuard, createFlashGuard, safeFlashColor } from './flashGuard.js';
 import { playThunder } from './thunder.js';
 
@@ -403,7 +403,14 @@ export function tick(o) {
 	for (const a of asked.filter((x) => x.strike.at <= now)) if (now - a.strike.at < 2) begin(a.strike, a.storm, now, eye, far, a.test);
 	asked = asked.filter((x) => x.strike.at > now);
 	// an age never goes back: the session clock may, and a peak shown twice is a second flash
-	for (const l of live) l.age = Math.max(l.age, (ageMs() - l.born) / 1000);
+	// and it never skips its peak: on a device that draws a few frames a second the first one shows it, then it runs on
+	for (const l of live) {
+		const age = (ageMs() - l.born) / 1000;
+		if (l.age < LEADER_SECONDS && age > LEADER_SECONDS) {
+			l.age = LEADER_SECONDS;
+			l.born = ageMs() - LEADER_SECONDS * 1000;
+		} else l.age = Math.max(l.age, age);
+	}
 	live = live.filter((l) => l.age < LIFE);
 
 	const due = rumbles.filter((r) => r.due <= now && now - r.due < 1);

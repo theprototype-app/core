@@ -115,6 +115,8 @@ async function saveAndOpen(A, name) {
 	const saved = await A.page.evaluate(async (n) => !!(await window.__tp.test.v1.levels.saveSceneAsLevel(n, null)), name);
 	h.check(saved, 'premise: the scene is saved as ' + name);
 	await h.freshReload(A);
+	// the Explorer's list is read after the page is up: a fast machine asked for the scene before it was there
+	await h.eventually(() => A.page.evaluate((n) => window.__tp.test.v1.projectManifest.latestSceneHash(n) || '', name), (v) => !!v, 'premise: the saved scene is in the Explorer after the reload', 30000);
 	await A.page.evaluate((n) => window.__tp.test.v1.levels.travelToLevel(window.__tp.test.v1.projectManifest.latestSceneHash(n), n), name);
 	await A.page.waitForTimeout(3000);
 }

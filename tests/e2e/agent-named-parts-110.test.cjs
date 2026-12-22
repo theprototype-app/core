@@ -20,7 +20,7 @@
 const path = require('path');
 const h = require('./helpers.cjs');
 
-const { startBridge, call, json, bounded } = require('./lib/agentBridge.cjs');
+const { startBridge, call, json, bounded, schemaFault } = require('./lib/agentBridge.cjs');
 const BASE = h.URL.replace(/\/+$/, '');
 
 /** what the HOST holds for one mesh's parts: names, triangles per part, and each part's local z range
@@ -81,7 +81,8 @@ h.run(async () => {
 			const t = window.__tp.test.v1.aiTools.getAiTools().find((x) => (x.function || x).name === 'edit_mesh');
 			return JSON.stringify((t.function || t).parameters);
 		});
-		h.check(JSON.stringify(tool?.inputSchema) === hostSchema, '1. edit_mesh schema = the host registry, verbatim');
+		const fault = await schemaFault(B.client, tool, JSON.parse(hostSchema));
+		h.check(!fault, `1. edit_mesh: what_can_you_do answers the host registry's schema verbatim, the listed form only says less of it (${fault || 'same fields'})`);
 		const props = tool?.inputSchema?.properties ?? {};
 		h.check(!!props.name && !!props.forget && same(props.parts?.enum, ['suggest']) && !!props.select?.properties?.part, '1. edit_mesh takes name, forget, parts: "suggest" and select.part');
 		let st = null;

@@ -8,7 +8,7 @@
 //   1. THE HANDOFF: within ~15 s the world moves to B (A stops stepping, B steps), the boxes carry
 //      their velocity across (a sliding box keeps sliding), and B's sim time keeps pace with wall
 //      time (within 5 %). Reset on B still goes back to the run's START poses (they rode along).
-//   2. THE PACE: the handoff switched off on A (the debug knob), A alone steps throttled, and the
+//   2. THE PACE: the handoff switched off on A (the debug knob), A alone steps with slow frames, and the
 //      adaptive caps keep its sim time within 5 % of wall time.
 const h = require('./helpers.cjs');
 
@@ -162,7 +162,7 @@ h.run(async () => {
 	const undoAfter = await undoSize();
 	h.check(undoBefore === undoAfter, `1.7 the handoff and the reset left no undo entry on A (${undoBefore} -> ${undoAfter})`);
 	}
-	await holdFrames(0); // section 2 measures the CDP throttle alone
+	await holdFrames(0); // section 2 sets its own
 	if ((await pace(A.page))?.running) {
 		// no handoff happened (or it failed), so A still steps: stop it so section 2 starts from the same place, not
 		// toggled OFF by its own start
@@ -171,25 +171,47 @@ h.run(async () => {
 	}
 
 	console.log('\n=== 2. alone and slow: the adaptive caps keep the pace ===');
-	if (stage.rate !== 8) await cdp.send('Emulation.setCPUThrottlingRate', { rate: 8 }); // section 2's premise stays 8x
+	// A SLOW FRAME, HELD: every frame of A takes 150 ms longer than it needs (a wall-clock hold, no CPU throttle). That
+	// is the case the caps are about, on any host: slower than the old caps could follow (8 substeps = 133 ms a frame),
+	// and inside the 0.25 s one frame may feed. An 8x CPU throttle gave 99-187 ms on average with single frames past
+	// 0.25 s on a desktop GPU slot, and what is past the feed is dropped by design (the spiral guard): 0.56-0.88 there.
+	await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+	await holdFrames(150);
 	await phys(A.page, 'return p.setSimHandoffEnabled(false)');
 	await phys(A.page, 'return p.toggleSimulation()');
 	await h.eventually(() => pace(A.page), (p) => !!p && p.running, 'premise: A steps the world again', 20000);
 	await A.page.waitForTimeout(2000); // let the substep cost settle
-	// One 8 s window can straddle a host stall (a loaded slot freezing the throttled page for longer than the 0.25 s
-	// catch-up cap): the app drops that gap by design (spiral guard) and the window reads 0.76-0.89 (seen 1-6 Dec on
-	// a loaded Mac, base and lane alike); idle it reads 1.000 with dropped 0. So the row measures up to 3 windows and
-	// takes the one closest to 1: a stall is a one-window event, a real pace fault (the caps under-feeding, a wrong
-	// clock) is in EVERY window and still reds.
-	let r2 = await ratioOver(A.page, 8000);
+	/** ratioOver beside A's own frame gaps in the same window */
+	const window8 = async () => {
+		await A.page.evaluate(() => {
+			const w = /** @type {any} */ (window);
+			w.__gaps = [];
+			let last = performance.now();
+			const tick = () => {
+				const t = performance.now();
+				w.__gaps?.push(t - last);
+				last = t;
+				if (w.__gaps) requestAnimationFrame(tick);
+			};
+			requestAnimationFrame(tick);
+		});
+		const r = await ratioOver(A.page, 8000);
+		const gaps = await A.page.evaluate(() => { const w = /** @type {any} */ (window); const g = w.__gaps; w.__gaps = null; return g.slice(1); });
+		return { ...r, avgMs: gaps.reduce((/** @type {number} */ a, /** @type {number} */ b) => a + b, 0) / gaps.length, worstMs: Math.max(...gaps) };
+	};
+	// One window can straddle a host stall (a frame past the 0.25 s feed): up to 3 windows, the one closest to 1 counts.
+	// A stall is a one-window event; a real pace fault (the caps under-feeding, a wrong clock) is in EVERY window.
+	let r2 = await window8();
 	for (let w = 2; w <= 3 && !(r2.ratio != null && r2.ratio > 0.95 && r2.ratio < 1.05); w++) {
-		console.log(`  window ${w - 1} read ${r2.ratio?.toFixed(3)} (a host stall straddling it?): measuring again`);
-		const again = await ratioOver(A.page, 8000);
+		console.log(`  window ${w - 1} read ${r2.ratio?.toFixed(3)} (worst frame ${r2.worstMs.toFixed(0)} ms): measuring again`);
+		const again = await window8();
 		if (again.ratio != null && (r2.ratio == null || Math.abs(again.ratio - 1) < Math.abs(r2.ratio - 1))) r2 = again;
 	}
-	console.log('  A over 8 s:', JSON.stringify({ sim: r2.sim, wall: r2.wall, maxSub: r2.b?.maxSub, feed: r2.b?.feed, substepMs: r2.b?.substepMs, frameMs: r2.b?.frameMs, dropped: r2.b?.dropped }));
+	console.log('  A over 8 s:', JSON.stringify({ sim: r2.sim, wall: r2.wall, avgMs: r2.avgMs, worstMs: r2.worstMs, maxSub: r2.b?.maxSub, feed: r2.b?.feed, substepMs: r2.b?.substepMs, dropped: r2.b?.dropped }));
+	await holdFrames(0);
+	h.check(r2.avgMs > 1000 * 8 / 60, `2.0 premise: A's frames are slower than the old caps could follow (${r2.avgMs.toFixed(0)} ms on average, 8 substeps are 133 ms)`);
 	h.check(!!r2.b && r2.b.running, '2.1 A still steps (no handoff while switched off)');
-	h.check(r2.ratio != null && r2.ratio > 0.95 && r2.ratio < 1.05, `2.2 throttled A keeps sim time within 5 % of wall time (ratio ${r2.ratio?.toFixed(3)})`);
+	h.check(r2.ratio != null && r2.ratio > 0.95 && r2.ratio < 1.05, `2.2 slow A keeps sim time within 5 % of wall time (ratio ${r2.ratio?.toFixed(3)})`);
 	const bPace = await pace(B.page);
 	h.check(!!bPace && !bPace.running, '2.3 B did not take the world');
 	await phys(A.page, 'return p.stopSimulation()');

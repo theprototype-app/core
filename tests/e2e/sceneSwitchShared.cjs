@@ -15,9 +15,11 @@ const ROOT = path.resolve(__dirname, '../../..');
 const STAGED = process.env.SCENE_SWITCH_SCENES || path.join(os.homedir(), '.code/lanes-30/after-33/33-scene-switch/scenes');
 const OPEN_MS = 90000;
 
-/** a game's scene bytes: the staged copy, else a sibling scenes checkout @param {string} slug */
+/** a game's scene bytes: the staged copy, else SCENES_DIR, else a sibling scenes checkout @param {string} slug */
 function sceneBytes(slug) {
 	const candidates = [path.join(STAGED, slug + '.tpscene')];
+	// the checkout the battery's environment names (a run tree on another host has no sibling folder)
+	for (const dir of [process.env.SCENES_DIR, process.env.SCENES_REPO]) if (dir) candidates.push(path.join(dir, 'games', slug, 'scene.tpscene'));
 	for (const dir of ['scenes', 'theprototype.app-scenes']) candidates.push(path.join(ROOT, dir, 'games', slug, 'scene.tpscene'));
 	for (const p of candidates) if (fs.existsSync(p)) return fs.readFileSync(p);
 	return null;
@@ -46,7 +48,7 @@ async function setup(slugs, moduleIds) {
 	for (const id of moduleIds) zips[id] = zipBytes(id);
 	const missing = [...Object.entries(scenes), ...Object.entries(zips)].filter(([, b]) => !b).map(([k]) => k);
 	if (missing.length) {
-		h.fixtureMissing('missing sources: ' + missing.join(', ') + ' (set SCENE_SWITCH_SCENES / MODULES_REPO)');
+		h.fixtureMissing('missing sources: ' + missing.join(', ') + ' (set SCENE_SWITCH_SCENES or SCENES_DIR / MODULES_REPO)');
 	}
 	const browser = await h.launch();
 	const A = await h.setupPage(browser, 'A');

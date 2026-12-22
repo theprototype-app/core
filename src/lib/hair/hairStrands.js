@@ -8,7 +8,7 @@ import { hasWind, windRt } from '../wind/windField.js';
 import { soaked } from '../weather/wetGate.js';
 import { hairNumbers } from './hairCore.js';
 import { strandFragment, strandVertex } from './hairShader.js';
-import { POINTS, smoothGuide, scatterRoots, pickGuides, nearestThree, fieldOf, partedAt, lockAt, combAt, hairline, guidesOf, combGuides, stepGuides } from './strandsCore.js';
+import { POINTS, smoothGuide, scatterRoots, pickGuides, nearestThree, fieldOf, partedAt, lockAt, nearestOf, combAt, hairline, guidesOf, combGuides, stepGuides } from './strandsCore.js';
 
 /** the most strands one head draws, its guides, and how many heads get that much (twice as many get half; see HEADS) */
 const LEVEL = { pc: { strands: 42000, guides: 112, heads: 3, fine: 2 }, phone: { strands: 8000, guides: 56, heads: 2, fine: 1 }, quest: { strands: 3500, guides: 36, heads: 1, fine: 1 } };
@@ -122,12 +122,20 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	const rootApart = aside(roots.at, n);
 	const locks = Math.max(8, Math.round(n / (spiky(hair) ? 220 : 70)));
 	const [aRoot, aLock, aGuide, aBlend, aRand] = [new Float32Array(n * 3), new Float32Array(n * 3), new Float32Array(n * 3), new Float32Array(n * 3), new Float32Array(n * 4)];
+	// in every lock, small tufts: hair gathers in points of a few hairs first, and those lean together
+	const aTuft = new Float32Array(n * 4);
+	const owner = Uint32Array.from({ length: n }, (_, i) => lockAt(rootApart, Math.min(locks, n), ...rootApart.subarray(i * 3, i * 3 + 3)));
+	/** @type {number[][]} the tufts' middles, by lock */
+	const tufts = [];
+	for (let i = 0; i < Math.min(n, locks * (spiky(hair) ? 9 : 5)); i++) (tufts[owner[i]] ??= []).push(i);
 	/** @type {number[]} */
 	const near = [];
 	for (let i = 0; i < n; i++) {
 		const [x, y, z] = roots.at.subarray(i * 3, i * 3 + 3);
-		const [ax, ay, az] = rootApart.subarray(i * 3, i * 3 + 3);
-		const own = lockAt(rootApart, Math.min(locks, n), ax, ay, az);
+		const own = owner[i];
+		const tuft = nearestOf(rootApart, tufts[own] ?? [own], i);
+		aTuft.set([0, 1, 2].map((k) => roots.at[tuft * 3 + k] - roots.at[i * 3 + k]), i * 4);
+		aTuft[i * 4 + 3] = (0.5 + tuft * 0.7548776662) % 1;
 		// a lock moves as one: all of it follows the guides of its middle
 		nearestThree(guideApart, ids.length, rootApart[own * 3], rootApart[own * 3 + 1], rootApart[own * 3 + 2], near);
 		aGuide.set(near.slice(0, 3), i * 3);
@@ -147,7 +155,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	}
 	geometry.setIndex(index);
 	geometry.setAttribute('position', new THREE.Float32BufferAttribute(ribbon, 3));
-	for (const [name, array, items] of /** @type {[string, Float32Array, number][]} */ ([['aRoot', aRoot, 3], ['aOut', roots.normal.slice(0, n * 3), 3], ['aLock', aLock, 3], ['aGuide', aGuide, 3], ['aBlend', aBlend, 3], ['aRand', aRand, 4], ['uv', roots.uv.slice(0, n * 2), 2]]))
+	for (const [name, array, items] of /** @type {[string, Float32Array, number][]} */ ([['aRoot', aRoot, 3], ['aOut', roots.normal.slice(0, n * 3), 3], ['aLock', aLock, 3], ['aGuide', aGuide, 3], ['aBlend', aBlend, 3], ['aRand', aRand, 4], ['aTuft', aTuft, 4], ['uv', roots.uv.slice(0, n * 2), 2]]))
 		geometry.setAttribute(name, new THREE.InstancedBufferAttribute(array, items));
 	geometry.instanceCount = n;
 	const around = new THREE.Sphere(new THREE.Vector3(), 1);
@@ -187,7 +195,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		s.vertexShader = strandVertex(s.vertexShader, true);
 		s.fragmentShader = strandFragment(s.fragmentShader);
 	};
-	material.customProgramCacheKey = () => 'hairstrands2';
+	material.customProgramCacheKey = () => 'hairstrands3';
 	const strands = new THREE.Mesh(geometry, material);
 	strands.name = 'hair-strands';
 	strands.userData.local = true;
@@ -207,7 +215,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 				Object.assign(s.uniforms, u);
 				s.vertexShader = strandVertex(s.vertexShader, false);
 			};
-			d.customProgramCacheKey = () => 'hairstrands1' + key;
+			d.customProgramCacheKey = () => 'hairstrands3' + key;
 			/** @type {any} */ (strands)[key] = d;
 			depths.push(d);
 		}

@@ -5,7 +5,8 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { carriedSeconds, gustPhases, gustFactor, GUST_RATES } from '../../src/lib/wind/windCore.js';
 import { PARTICLE_DEFAULTS, PARTICLE_PRESETS, particlePreset } from '../../src/lib/particlePresets.js';
-import { normalizeScatter, isPlantSource } from '../../src/lib/terrainScatterCore.js';
+import { normalizeScatter } from '../../src/lib/terrainScatterCore.js';
+import { isPlantSource } from '../../src/lib/wind/windPresets.js';
 import { scatterSetOf } from '../../src/lib/ai/worldToolsCore.js';
 
 const wind = { direction: 30, strength: 8, gust: 0.8 };
@@ -24,11 +25,12 @@ describe('the gust over a particle life', () => {
 		for (let i = 0; i < 200; i++) expect(at(100 + (i + 1) / 60, (i + 1) / 60) - at(100 + i / 60, i / 60)).toBeLessThan(1.6 / 60 + 1e-6);
 		expect(at(103, 2, 3)).toBeCloseTo(at(102, 2), 6);
 	});
-	it('both shaders carry the same two rates', () => {
+	it('the shaders and the Cinematic view carry the same two rates', () => {
 		const nums = (f, re) => readFileSync(f, 'utf8').match(re).slice(1).map(Number);
 		const a = nums('src/lib/particleShader.js', /GUST_W = vec2\(([\d.]+), ([\d.]+)\)/);
 		const b = nums('src/lib/wind/scatterWind.js', /swGust\.x - ([\d.]+) \* swLag.*swGust\.y - ([\d.]+) \* swLag/);
-		for (const pair of [a, b]) pair.forEach((v, i) => expect(v).toBeCloseTo(GUST_RATES[i], 5));
+		const c = nums('src/lib/cinematic/fxCover.js', /GUST_RATES = \[([\d.]+), ([\d.]+)\]/);
+		for (const pair of [a, b, c]) pair.forEach((v, i) => expect(v).toBeCloseTo(GUST_RATES[i], 5));
 	});
 });
 

@@ -117,3 +117,11 @@ describe('the joints that hold a load', () => {
 		expect(log.length).toBe(4);
 	});
 });
+
+it('the cloth clock is the flow tick\'s, and stands while no time is given', async () => {
+	const { clock } = await import('../../src/lib/softbody/softLoad.js');
+	settleSoftNodes(12.5);
+	expect(clock.now).toBe(12.5);
+	settleSoftNodes();
+	expect(clock.now).toBe(12.5);
+});

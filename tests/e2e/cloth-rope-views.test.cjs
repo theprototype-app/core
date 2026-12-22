@@ -43,19 +43,22 @@ h.run(async () => {
 		S.objectsGroup.subscribe((x) => (g = x))();
 		const o = g.children.at(-1);
 		o.position.set(0, 2, 0);
+		// it glows, so the pictures measure its shape and not how each view lights it
 		o.material.color.set('#ff0000');
+		o.material.emissive?.set('#ff0000');
 		o.updateMatrix();
 		S.environment.setWind(null);
 		S.objectActions.deselectObject();
 		S.globalCamera.subscribe((x) => (c = x))();
 		S.orbitControls.subscribe((x) => (k = x))();
 		// from the side: the flat mesh is a line
-		c.position.set(5, 1.6, 0);
-		k?.target?.set(0, 1.6, 0);
+		c.position.set(6, 2, 0);
+		k?.target?.set(0, 2, 0);
 		k?.update?.();
 	});
 	await h.eventually(drawn, (v) => v.length === 1 && v[0], 'the banner hangs', 30000);
 	await page.waitForTimeout(1500);
+	await page.addStyleTag({ content: 'body *:not(canvas):not(:has(canvas)){visibility:hidden!important}' });
 	const calm = await shot('calm');
 	await page.evaluate(() => window.__tp.test.v1.environment.setWind({ direction: 90, strength: 12, gust: 0 }));
 	await page.waitForTimeout(5000);

@@ -16,11 +16,11 @@ import { createQueryWorld, syncRows, followMoving, setGround, freeQueryWorld } f
 import { GROUND_THICK } from '../sim/groundHoles.js';
 import { simHeld } from '../sim/fluidRuntime.js';
 import { playerPositions } from '../motion/players.js';
-import { hasWind, windAt, onWindTick } from '../wind/windField.js';
+import { hasWind, windAt } from '../wind/windField.js';
 import { session as editSession } from '../editSessionState';
 import { deviceClass } from '../deviceClass.js';
 import { clothOf, gridFor, MAX_SHEET, sheet, weld, pinned, gatherPins } from './clothCore.js';
-import { driven } from './softLoad.js';
+import { driven, clock as flowClock } from './softLoad.js';
 import { ropeOf, hang, ropePoints, frames } from './ropeCore.js';
 import { addCloth, addRope, pushSoft, sane } from './softWorld.js';
 import { refineSheet, softenSheet, softenMesh, normalsOf, quarter, ropeCurve, tubePlan, tubeIndex, writeTube, chainPlan, linkMatrix, linkShape } from './softDraw.js';
@@ -75,9 +75,6 @@ let owed = 0;
 let calm = 0;
 let slow = false;
 const stats = { steps: 0, stepMs: 0, builds: 0 };
-
-let windClock = 0;
-onWindTick((t) => (windClock = t));
 
 const budget = () => BUDGET[get(isVRMode) ? 'xr' : get(deviceClass) === 'desktop' ? 'desktop' : 'phone'];
 const _m = new THREE.Matrix4();
@@ -570,8 +567,8 @@ function step(soft, dt) {
 function move(root, camera) {
 	if (!qw || !RAPIER) return;
 	const b = budget();
-	let dt = windClock - last;
-	last = windClock;
+	let dt = flowClock.now - last;
+	last = flowClock.now;
 	// the shared clock turned over, or this tab slept: carry on from here
 	if (!(dt >= 0 && dt < 0.5)) dt = dt === 0 ? 0 : 1 / 60;
 	if (simHeld()) dt = 0;
@@ -608,7 +605,7 @@ function move(root, camera) {
 		// settling happens out of sight and faster than the clock; what already hangs does not run ahead with it
 		const rest = soft.filter((it) => it.age >= SETTLE_S);
 		for (const it of rest) it.soft.body.setEnabled(false);
-		clock = windClock - SETTLE_S;
+		clock = flowClock.now - SETTLE_S;
 		for (const it of fresh) hold(it);
 		const t0 = performance.now();
 		for (let i = 0; i < 12 && performance.now() - t0 < 10; i++) {
@@ -626,7 +623,7 @@ function move(root, camera) {
 	if (follow || people || pulled || windy) calm = 0;
 	if (!soft.length || calm > 1.2) return;
 	owed = Math.min(owed + dt, tick * 3);
-	clock = windClock - owed;
+	clock = flowClock.now - owed;
 	let stepped = false;
 	let ran = 0;
 	const t0 = performance.now();
@@ -783,7 +780,7 @@ export function tickSoft(root, camera, now) {
 	}
 	if (RAPIER && !qw && needsEngine()) {
 		qw = createQueryWorld(RAPIER);
-		last = windClock;
+		last = flowClock.now;
 	}
 	const g = get(sceneGravity);
 	if (qw && qw.world.gravity.y !== g) {

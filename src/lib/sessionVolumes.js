@@ -384,14 +384,27 @@ function sceneStands() {
 	return children.length + ' ' + (children[children.length - 1]?.uuid ?? '');
 }
 
-/** @param {boolean} [again] the words at hand are not enough: read once more, at most once a second for all askers
+/** the one wait all early askers share @type {Promise<void> | null} */
+let wordsPause = null;
+
+/** The words, read once more although the ones at hand are recent: at most once a second, for all askers together.
+ * The pause stays outside `running`: a reader that needs the scene as it is NOW never waits for it.
  * @returns {Promise<Set<string>>} */
+async function readSceneWordsAgain() {
+	const wait = Math.min(SCENE_WORDS_AGAIN_MS, SCENE_WORDS_AGAIN_MS - (Date.now() - sceneWords.at));
+	if (wait > 0) {
+		wordsPause ??= new Promise((r) => setTimeout(r, wait)).then(() => {
+			wordsPause = null;
+		});
+		await wordsPause;
+	}
+	return readSceneWords(true);
+}
+
+/** @param {boolean} [again] read even when the words at hand are recent @returns {Promise<Set<string>>} */
 function readSceneWords(again = false) {
-	const age = Date.now() - sceneWords.at;
-	if (!again && age < SCENE_WORDS_MS) return Promise.resolve(sceneWords.words);
-	const wait = again ? Math.min(SCENE_WORDS_AGAIN_MS, Math.max(0, SCENE_WORDS_AGAIN_MS - age)) : 0;
-	sceneWords.running ??= (wait ? new Promise((r) => setTimeout(r, wait)) : Promise.resolve())
-		.then(() => import('./sessions'))
+	if (!again && Date.now() - sceneWords.at < SCENE_WORDS_MS) return Promise.resolve(sceneWords.words);
+	sceneWords.running ??= import('./sessions')
 		.then((m) => {
 			// the game's state stays out like the chats: anybody playing may write its outcome and variables
 			const { chats: _chats, game: _game, ...scene } = m.buildSessionPayload('', { thumbnail: false, refsOnly: true });
@@ -729,7 +742,7 @@ export async function answerAssetAsk(from, data) {
 		try {
 			// a file placed a moment ago is asked for at once, by every peer its object reached: words read before
 			// that object stood here do not know it yet, and a "no" is final for the asker. Read again then
-			const words = await readSceneWords(!sceneWords.words.has(hash) && sceneWords.stands !== sceneStands());
+			const words = await (!sceneWords.words.has(hash) && sceneWords.stands !== sceneStands() ? readSceneWordsAgain() : readSceneWords());
 			const again = assetFacts(from, hash);
 			// the open scene's files are not offered to a peer standing in another scene (as in assetFacts)
 			const named = !again.elsewhere && words.has(hash);

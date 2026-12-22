@@ -63,8 +63,8 @@ describe('tearing in the solver', { timeout: 60000 }, () => {
 	});
 	it('a blade drawn across cuts it in two, whatever the pace of the device', () => {
 		const left = [];
-		for (const every of [1, 2, 3, 5]) // steps between two looks
-			for (const pace of [0.4, 0.72, 1.6]) {
+		for (const every of [1, 2, 3, 5, 7]) // steps between two looks
+			for (const pace of [0.4, 0.72, 1.6, 3, 5]) {
 				const o = rig({ fabric: 'cotton', pin: 'top' }, { strength: 1 }, 2, 2, every === 5 ? 400 : 1024);
 				o.run(30);
 				let had = null;

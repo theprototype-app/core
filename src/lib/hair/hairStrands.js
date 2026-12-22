@@ -290,8 +290,8 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		const tall = height * scale;
 		// wide enough that the coat covers: about ten hairs over every place
 		const width = (10 * covered * Math.PI * tall * tall) / (n * Math.min(Math.max(now.length, 0.12), 0.8) * tall) / 1.6;
-		u.hsForm.value.set(width, now.volume * 0.16 * tall * Math.min(1, now.length * 2), now.curl * 0.05 * tall, now.curl > 0 ? now.length * (1.2 + 2.6 * now.curl) : 0);
-		u.hsView.value.w = 0.5 + 0.2 * now.curl;
+		u.hsForm.value.set(width, now.volume * 0.16 * tall * Math.min(1, now.length * 2), now.curl * 0.07 * tall, now.curl > 0 ? now.length * (1.2 + 2.6 * now.curl) : 0);
+		u.hsView.value.w = 0.62 + 0.2 * now.curl;
 		around.center.set(to[12], to[13], to[14]);
 		around.radius = tall * (1.5 + now.length * 1.2) + Math.max(size.x, size.z) * (scale / unit);
 	}

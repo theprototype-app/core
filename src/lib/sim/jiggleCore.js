@@ -63,19 +63,6 @@ const IMPACT_ACCEL = 60;
 const MAX_DT = 1 / 20;
 const SUBSTEP = 1 / 120;
 
-/**
- * The scene wind (m/s) as a push (m/s^2) on something springy: a steady lean downwind with a shiver
- * on top, so hair streams and trembles. Written into `v`. @param {number[]} v @param {number} follow 0..1
- * @param {number} time s @param {number} [phase] a different shiver per bone
- */
-export function airPush(v, follow, time, phase = 0) {
-	const k = 2 * follow * (1 + 0.3 * Math.sin(time * 5.3 + phase) + 0.2 * Math.sin(time * 8.9 + phase * 1.7));
-	v[0] *= k;
-	v[1] *= k;
-	v[2] *= k;
-	return v;
-}
-
 /** @returns {JiggleState} */
 export function jiggleState() {
 	return {
@@ -97,8 +84,8 @@ export function jiggleState() {
  * @param {ReturnType<typeof normalizeJiggle>} p
  * @param {number} dt seconds since the last frame
  * @param {number} [time]
- * @param {number[] | null} [kick] an extra velocity change (m/s): a grab or an impact told to us
- * @param {number[] | null} [air] the scene wind's push on it, m/s^2 (airPush)
+ * @param {number[] | null} [air] the scene wind's push on it, m/s^2 (wind/windRuntime.js windPush)
+ * @param {number[]} [kick] an extra velocity change (m/s) — a grab or an impact told to us
  */
 export function stepJiggle(s, anchor, p, dt, time = 0, kick, air) {
 	if (!(dt > 0)) return s;

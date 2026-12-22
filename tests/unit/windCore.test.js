@@ -1,7 +1,9 @@
 // @ts-nocheck
 import { describe, it, expect, afterEach } from 'vitest';
 import { windOf, gustFactor, windVector, MAX_WIND, MAX_WIND_TOTAL } from '../../src/lib/wind/windCore.js';
-import { windAt, hasWind, setSceneWind, setWindZones } from '../../src/lib/wind/windField.js';
+import { windAt, hasWind, setSceneWind, setWindZones, needWind } from '../../src/lib/wind/windField.js';
+
+await needWind(); // the lazy half; without it the air is still
 
 const zone = (o) => ({ shape: 'fan', pos: [0, 0, 0], dir: [1, 0, 0], strength: 10, length: 10, radius: 2, falloff: 0.5, ...o });
 

@@ -81,7 +81,6 @@ const SIM_COMMON = /* glsl */ `
 		return age + uGust.z * 0.6 * dot(vec2(0.6, 0.4) / GUST_W, cos(b) - cos(b + GUST_W * age));
 	}
 
-	// \`now\` = the slot's age this frame (a trail asks for younger ages of the same particle)
 	// where that particle is at \`age\`, in the Points' frame (the emitter's, or the world in
 	// world mode); landed > 0 once it has reached the ground (36 B3)
 	vec3 simPos(vec4 r, vec4 r2, vec3 origin, vec3 vel, float age, float now, float li, out float landed) {

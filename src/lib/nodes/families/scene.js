@@ -4,7 +4,6 @@
 // Nodes.svelte component key) and `eval` (evalNodeBody's case; runtime helpers come in as `rt`).
 // A LEAF: nothing here imports the runtime. Adding a node = one entry in this file.
 import { CORE_NODE_VERSIONS } from '../nodeVersions.js'; // 2.0: per-node versions (the steps live there, a leaf)
-import { windReading } from '../../wind/windCore.js'; // pure
 
 /** @type {import('../registry.js').NodeFamily} */
 export default {
@@ -77,10 +76,8 @@ export default {
 			card: 'AnimationNode',
 			eval(node, { input, time }, rt) {
 				const target = input('target', null) || rt.implicitOwnerOf(node);
-				const e = typeof target === 'string' ? rt.sceneObjects?.getObjectByProperty('uuid', target)?.matrixWorld?.elements : null;
-				const v = rt.windAt(e ? e[12] : 0, e ? e[13] : 0, e ? e[14] : 0, rt.effectTime(time));
-				const { speed, direction } = windReading(v);
-				return { __default: speed, __handles: { direction, vector: v } };
+				const e = typeof target === 'string' ? rt.sceneObjects?.getObjectByProperty('uuid', target)?.matrixWorld?.elements : undefined;
+				return rt.windNow()?.readWind(e, rt.effectTime(time)) ?? { __default: 0, __handles: { direction: 0, vector: [0, 0, 0] } };
 			}
 		},
 		// the wind of the whole scene from logic (a storm that starts, a slider): over the scene's own wind while it is

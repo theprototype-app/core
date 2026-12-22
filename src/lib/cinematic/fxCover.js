@@ -39,10 +39,10 @@ const TWIN = 'cinematic-fx';
 export const FX_LAYER = 27;
 
 /**
- * @param {{ W: any, T: any, scene: any, glCanvas: HTMLCanvasElement }} o
+ * @param {{ W: any, T: any, scene: any, glCanvas: HTMLCanvasElement, wet?: any }} o wet = wetCover.js (the falling rain's twin)
  */
 export function createFxCover(o) {
-	const { W, T, scene, glCanvas } = o;
+	const { W, T, scene, glCanvas, wet } = o;
 	const {
 		uniform, attribute, bufferAttribute, positionGeometry, modelViewMatrix, cameraProjectionMatrix, cameraViewMatrix,
 		varying, select, texture, screenUV, vec2, vec3, vec4, float, mix, clamp, pow, exp, sin, cos, sqrt, cross, length, dot, min, max,
@@ -611,6 +611,7 @@ export function createFxCover(o) {
 			const { m } = bubbleMaterial(sm);
 			return addTwin(obj, obj.geometry, m, null, kind);
 		}
+		if (kind === 'rain' && wet) return addTwin(obj, obj.geometry, wet.rainMaterial(sm, obj.name === 'rain-splashes', { material: fxMaterial, place }), null, kind);
 		return null;
 	}
 

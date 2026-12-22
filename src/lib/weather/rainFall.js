@@ -9,6 +9,8 @@ const WIDE = 26;
 const HIGH = 14;
 /** fall speed as whole boxes per 1000 s, so nothing jumps when the clock's 1000 s wrap comes round (9.1 m/s) */
 const FALLS = 650;
+/** the same box for the Cinematic twin (cinematic/wetCover.js); fall in m/s */
+export const RAIN_BOX = Object.freeze({ wide: WIDE, high: HIGH, fall: (FALLS * HIGH) / 1000 });
 const COUNT = { pc: [2600, 700], phone: [700, 160], quest: [600, 140] };
 
 const HEAD = /* glsl */ `
@@ -103,6 +105,7 @@ function layer(n, vertexShader, shape, light) {
 	mesh.frustumCulled = false;
 	mesh.raycast = () => {};
 	mesh.renderOrder = 5;
+	mesh.name = vertexShader === SPLASH ? 'rain-splashes' : 'rain-streaks';
 	return { mesh, n };
 }
 

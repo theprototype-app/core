@@ -34,6 +34,10 @@ let nextScan = 0;
 let seen = new Set();
 /** @type {any} */
 let target = null;
+/** who draws the shelter map when the standard view is not drawing (cinematic/wetCover.js) @type {((job: { list: any[], camera: any, min: number, height: number, px: number }) => any) | null} */
+let drawer = null;
+/** is there a map to read? */
+let mapped = false;
 let shelterSig = 0;
 let nextShelter = 0;
 /** when something was last wet, and when the whole scene last was @type {{ any: number, all: number }} */
@@ -201,12 +205,12 @@ const camera = new THREE.OrthographicCamera();
 /** @param {any} renderer @param {boolean} wanted */
 function shelter(renderer, wanted) {
 	// drawn even when roofs do not count: the splashes of the falling rain land on what it holds
-	if (target) WET[7] = wanted ? 1 : 0;
+	if (mapped) WET[7] = wanted ? 1 : 0;
 	const began = performance.now();
-	if (target && began < nextShelter) return;
+	if (mapped && began < nextShelter) return;
 	const list = roofs();
 	const sig = signature(list);
-	if (sig === shelterSig && target) return;
+	if (sig === shelterSig && mapped) return;
 	shelterSig = sig;
 	all.makeEmpty();
 	for (const o of list) {
@@ -230,6 +234,25 @@ function shelter(renderer, wanted) {
 	const height = Math.max(size.y, 0.1);
 
 	const px = SHELTER_PX[shadowTier(renderer)] ?? 512;
+	const half = span / 2;
+	Object.assign(camera, { left: -half, right: half, top: half, bottom: -half, near: 0, far: height + 2 });
+	// looking down with +x right and +z DOWN the picture; the shader's v therefore runs along -z (flipped there)
+	camera.position.set(centre.x, all.max.y + 1, centre.z);
+	camera.up.set(0, 0, -1);
+	camera.lookAt(centre.x, all.max.y - 1, centre.z);
+	camera.updateMatrixWorld(true);
+	camera.updateProjectionMatrix();
+	WET_MAP.map = drawer ? drawer({ list, camera, min: all.min.y, height, px }) : drawHeights(renderer, list, px, height);
+	mapped = true;
+	stats.shelterDraws++;
+
+	// something moving redraws this again and again: a scene where that is dear gets it less often (at most 2% of the time)
+	nextShelter = began + Math.min(5000, (performance.now() - began) * 50);
+	WET.set([centre.x, centre.z, 1 / span, wanted ? 1 : 0, all.min.y, height, 0, 0], 4);
+}
+
+/** the standard view's own draw of the map @param {any} renderer @param {any[]} list @param {number} px @param {number} height */
+function drawHeights(renderer, list, px, height) {
 	if (target && target.width !== px) {
 		target.dispose();
 		target = null;
@@ -256,14 +279,6 @@ function shelter(renderer, wanted) {
 		p.matrixWorld.copy(o.matrixWorld);
 		scene.add(p);
 	}
-	const half = span / 2;
-	Object.assign(camera, { left: -half, right: half, top: half, bottom: -half, near: 0, far: height + 2 });
-	// looking down with +x right and +z DOWN the picture; the shader's v therefore runs along -z (flipped there)
-	camera.position.set(centre.x, all.max.y + 1, centre.z);
-	camera.up.set(0, 0, -1);
-	camera.lookAt(centre.x, all.max.y - 1, centre.z);
-	camera.updateMatrixWorld(true);
-	camera.updateProjectionMatrix();
 	heightMaterial.uniforms.uRange.value.set(all.min.y, height);
 
 	const was = renderer.getRenderTarget();
@@ -281,13 +296,28 @@ function shelter(renderer, wanted) {
 	renderer.setClearColor(colour, alpha);
 	renderer.shadowMap.autoUpdate = auto;
 	renderer.xr.enabled = xr;
-	stats.shelterDraws++;
-
-	// something moving redraws this again and again: a scene where that is dear gets it less often (at most 2% of the time)
-	nextShelter = began + Math.min(5000, (performance.now() - began) * 50);
-	WET_MAP.map = target.texture;
-	WET.set([centre.x, centre.z, 1 / span, wanted ? 1 : 0, all.min.y, height, 0, 0], 4);
+	return target.texture;
 }
+
+/** The Cinematic view draws the map with its own renderer while it is on (null gives it back). Either way the old picture
+ * belongs to the other renderer: forget it. @param {typeof drawer} fn */
+export function setShelterDrawer(fn) {
+	drawer = fn;
+	forgetMap();
+}
+
+function forgetMap() {
+	mapped = false;
+	WET_MAP.map = null;
+	WET.fill(0, 4, 12);
+	target?.dispose();
+	target = null;
+	shelterSig = 0;
+	nextShelter = 0;
+}
+
+/** what is marked wet now, and the meshes with an amount of their own (the Cinematic view dresses the same ones) */
+export const wetMarks = () => ({ materials: marked, own: ownMeshes });
 
 // ---- the frame ------------------------------------------------------------------------------------
 
@@ -347,7 +377,7 @@ function tickWet() {
 		low = wantLow;
 	}
 	scan(t - last.all <= LINGER_MS && last.all > 0);
-	if (renderer.isWebGLRenderer && !idle) shelter(renderer, rain.shelter);
+	if ((drawer || renderer.isWebGLRenderer) && !idle) shelter(renderer, rain.shelter);
 	else WET[7] = 0;
 }
 
@@ -364,11 +394,7 @@ function stop() {
 	ownMeshes = new Map();
 	clearMarks();
 	WET.fill(0);
-	WET_MAP.map = null;
-	target?.dispose();
-	target = null;
-	shelterSig = 0;
-	nextShelter = 0;
+	forgetMap();
 	last.all = 0;
 	nextScan = 0;
 }

@@ -1,4 +1,4 @@
-// Example def `old-courtyard`: deep relief (a material's Height map read as real depth). Six flat boxes and three cylinders
+// Example def `old-courtyard`: deep relief (a material's Height map read as real depth). A dozen flat boxes and three cylinders
 // make a ruined yard at low sun: cobbles, stone blocks, planks and tiles that hide what lies behind them as you walk, and a
 // carved door whose pattern rises out of the stone and sinks back (Relief Depth). No mesh in it has more than a few faces.
 // Authored by scripts/author-templates.cjs; the def schema is the comment block at the top of that file.
@@ -33,11 +33,11 @@ module.exports = {
 	env: {
 		preset: 'custom',
 		base: 'sunset',
-		exposure: 1.05,
+		exposure: 1.25,
 		background: { top: '#5d7fa6', bottom: '#f0c9a0' },
 		fog: { color: '#e3bf9c', near: 22, far: 70 },
-		sun: { color: '#ffd2a0', intensity: 3.4, dir: [-0.8, 0.42, 0.55] },
-		hemi: { sky: '#9db7dc', ground: '#5a4634', intensity: 0.75 }
+		sun: { color: '#ffd9ad', intensity: 4.2, position: [-14, 9, 13] },
+		hemi: { sky: '#9db7dc', ground: '#8a6f55', intensity: 1.25 }
 	},
 	view: { pos: [-2.9, 1.45, 4.6], target: [0.9, 1.05, -1.6] },
 	objects: [
@@ -71,6 +71,8 @@ module.exports = {
 		surface('Pillar left', { surface: 'bricks', seed: 7 }),
 		surface('Pillar right', { surface: 'bricks', seed: 7 }),
 		surface('Fallen drum', { surface: 'bricks', seed: 7 }),
+		surface('Bench foot left', { surface: 'cracked', seed: 3 }),
+		surface('Bench foot right', { surface: 'cracked', seed: 3 }),
 		surface('Bench', { surface: 'planks', seed: 1 })
 	],
 	generateWaitMs: 300

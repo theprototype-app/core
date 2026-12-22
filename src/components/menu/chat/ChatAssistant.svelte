@@ -115,11 +115,12 @@
 	}
 	import { sttConfig, sttReady } from '$lib/ai/stt';
 	import { explainMissing, openToolRow } from '$lib/tools/toolLinks.js'; // 59 T5
+	import { composerSeed } from '$lib/chat/composerSeed.js';
 	import { derived } from 'svelte/store';
 	import { dictation, startDictation, stopDictation } from '$lib/ai/sttCapture';
 	import { phoneFirstDetents } from '$lib/ui/phoneShell.js';
 	import { appleTouchDevice } from '$lib/deviceClass.js'; // voice-hf-vr-phones: no hands-free on iPhone / iPad yet
-	import { onDestroy } from 'svelte';
+	import { onDestroy, untrack } from 'svelte';
 
 	let { visible = true, historyOpen = false, welcome = $bindable(false) }: { visible?: boolean; historyOpen?: boolean; welcome?: boolean } = $props();
 
@@ -211,6 +212,20 @@
 	export function focusComposer() {
 		requestAnimationFrame(() => promptInput?.focus());
 	}
+
+	// "Change with AI" in Edit Mesh: its words start the message (never sent), in front of anything already typed
+	$effect(() => {
+		const seed = $composerSeed;
+		if (!seed || !visible) return;
+		if (agentId) return void chatTarget.set(null); // the pick is in this tab, so it is this tab's Assistant that can read it
+		composerSeed.set('');
+		const typed = untrack(() => prompt);
+		if (!typed.startsWith(seed)) prompt = seed + typed;
+		requestAnimationFrame(() => {
+			promptInput?.focus();
+			promptInput?.setSelectionRange?.(prompt.length, prompt.length);
+		});
+	});
 
 	/** C11: a chat dragged onto the tab opens it here — a Scene ▸ chats card, a Library `.tpchat`, or a desktop file */
 	const isTpchatName = (name: unknown) => /\.tpchat$/i.test(String(name ?? ''));

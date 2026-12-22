@@ -1,0 +1,4 @@
+- **A scene keeps its own ground colour** when it is opened again or shared. Since 2.3.0 it was lost on every load.
+- **A menu opened by holding a finger** no longer opens a submenu by itself under the finger.
+- **A second scan placed right after a first one** reaches everyone in the session.
+- **The HUD editor shows text in the font the game uses**, so a label that fits in the game is not cut off in the editor.

@@ -63,6 +63,11 @@ describe('received looks are data', () => {
 		expect(p).toEqual({ sun: { color: '#fff' }, hemi: { intensity: 1e6 } });
 		expect(problems.length).toBe(5);
 	});
+	it('keeps every sky field the environment draws (gradient, solid ground)', () => {
+		const look = { background: '#dbe8f2', gradient: { top: '#4a7fc0', bottom: '#dbe8f2' }, ground: { color: '#7b8866', roughness: 0.95 } };
+		expect(sanitizePayload(look)).toEqual(look);
+		expect(sanitizePayload({ ground: { color: 'url(x)', roughness: NaN, evil: 1 } })).toEqual({ ground: {} });
+	});
 	it('clamps exposure', () => {
 		expect(sanitizePayload({ exposure: 99 })?.exposure).toBe(20);
 		expect(sanitizePayload({ exposure: -1 })?.exposure).toBe(0);

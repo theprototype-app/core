@@ -1545,6 +1545,9 @@
 	/* E1.3: 1:1 layout, scaled as a whole. transform-origin top-left, so the box maths
 	   above (left/top in stage px) needs no offset. */
 	.hud-stage {
+		/* the page's own font, as the game draws an element with no font of its own: this window's UI font is
+		   another one, wider on Windows, so a label that fits in the game was cut off here */
+		font-family: var(--default-font-family, var(--font-sans));
 		position: absolute;
 		left: 0;
 		top: 0;

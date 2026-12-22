@@ -15,7 +15,7 @@
 const path = require('path');
 const h = require('./helpers.cjs');
 
-const { startBridge, call, json, bounded } = require('./lib/agentBridge.cjs');
+const { startBridge, call, json, bounded, schemaFault } = require('./lib/agentBridge.cjs');
 const BASE = h.URL.replace(/\/+$/, '');
 
 /** what the HOST holds for one mesh: its welded points, triangles, bounds, and whether it is closed
@@ -80,7 +80,8 @@ h.run(async () => {
 			const t = window.__tp.test.v1.aiTools.getAiTools().find((x) => (x.function || x).name === 'edit_mesh');
 			return JSON.stringify((t.function || t).parameters);
 		});
-		h.check(JSON.stringify(tool?.inputSchema) === hostSchema, '1. edit_mesh schema = the host registry, verbatim');
+		const fault = await schemaFault(B.client, tool, JSON.parse(hostSchema));
+		h.check(!fault, `1. edit_mesh: what_can_you_do answers the host registry's schema verbatim, the listed form only says less of it (${fault || 'same fields'})`);
 		h.check(same(tool?.inputSchema?.properties?.select?.properties?.mode?.enum, ['faces', 'vertices', 'edges']), '1. select.mode lists edges');
 		const opEnum = tool?.inputSchema?.properties?.ops?.items?.properties?.op?.enum ?? [];
 		h.check(['transform', 'slide', 'fill', 'dissolve', 'bevel', 'loop_cut'].every((o) => opEnum.includes(o)), '1. the ops list transform, slide, fill beside the old ones');

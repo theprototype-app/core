@@ -13,7 +13,7 @@
 const path = require('path');
 const h = require('./helpers.cjs');
 
-const { startBridge, call, json, bounded } = require('./lib/agentBridge.cjs');
+const { startBridge, call, json, bounded, schemaFault } = require('./lib/agentBridge.cjs');
 const BASE = h.URL.replace(/\/+$/, '');
 const TOOLS = ['set_geometry', 'create_lathe', 'create_tube', 'extrude_shape', 'edit_mesh', 'create_mesh'];
 
@@ -74,7 +74,8 @@ h.run(async () => {
 			const t = window.__tp.test.v1.aiTools.getAiTools().find((x) => (x.function || x).name === 'edit_mesh');
 			return JSON.stringify((t.function || t).parameters);
 		});
-		h.check(JSON.stringify(tools.find((t) => t.name === 'edit_mesh')?.inputSchema) === hostSchema, '1. edit_mesh schema = the host registry, verbatim');
+		const fault = await schemaFault(B.client, tools.find((t) => t.name === 'edit_mesh'), JSON.parse(hostSchema));
+		h.check(!fault, `1. edit_mesh: what_can_you_do answers the host registry's schema verbatim, the listed form only says less of it (${fault || 'same fields'})`);
 		let st = null;
 		for (let i = 0; i < 90 && !(st?.joined && !st.loading); i++) {
 			st = json(await call(B.client, 'status'));

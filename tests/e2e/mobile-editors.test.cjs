@@ -31,6 +31,9 @@ async function touchApi(page) {
 				await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: ax + (bx - ax) * f, y: ay + (by - ay) * f, id: 1 }] });
 			}
 		}
+		// the finger comes to REST before it lifts: lifted in motion it is a flick, and while the flick glides the next
+		// tap only stops it (no click; Chrome on Windows glides for longer than the waits here). A flick is not the claim
+		await page.waitForTimeout(300);
 		await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 	};
 	/** two fingers from (a0, b0) to (a1, b1) */
@@ -42,6 +45,7 @@ async function touchApi(page) {
 			const lerp = (/** @type {number[]} */ p, /** @type {number[]} */ q) => ({ x: p[0] + (q[0] - p[0]) * f, y: p[1] + (q[1] - p[1]) * f });
 			await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...lerp(a0, a1), id: 1 }, { ...lerp(b0, b1), id: 2 }] });
 		}
+		await page.waitForTimeout(300); // both fingers rest before they lift, as in drag above
 		await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 	};
 	const tap = async (/** @type {number} */ x, /** @type {number} */ y) => {

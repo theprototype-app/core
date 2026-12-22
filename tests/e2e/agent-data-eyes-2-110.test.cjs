@@ -70,7 +70,11 @@ h.run(async () => {
 		const tools = (await B.client.listTools()).tools;
 		const tool = (/** @type {string} */ n) => tools.find((t) => t.name === n);
 		h.check(tool('list_scene')?.inputSchema?.properties?.near?.properties?.object?.type === 'string', '1. list_scene lists near.object');
-		h.check(['compare', 'words'].every((k) => tool('screenshot')?.inputSchema?.properties?.[k]) && /compare: "undo"/.test(tool('screenshot')?.description ?? '') && /words: true/.test(tool('screenshot')?.description ?? ''), '1. screenshot lists compare and words, and its text says each');
+		// 2.0: the listed text is the short form; compare: "undo" in full is what_can_you_do's
+		const shot = tool('screenshot');
+		const shotHelp = json(await call(B.client, 'what_can_you_do', { tool: 'screenshot' }));
+		h.check(['compare', 'words'].every((k) => shot?.inputSchema?.properties?.[k] && shotHelp.fields?.properties?.[k]) && /compare "undo"/.test(shot?.description ?? '') && /words: true/.test(shot?.description ?? ''), '1. screenshot lists compare and words, and its text says each');
+		h.check(/compare: "undo"/.test(shotHelp.help ?? '') && /words: true/.test(shotHelp.help ?? ''), '1. ...and what_can_you_do says both in full');
 		h.check(['from', 'limit'].every((k) => tool('edit_mesh')?.inputSchema?.properties?.[k]?.type === 'integer'), '1. edit_mesh lists from and limit (a preview\'s page)');
 		const instructions = String(B.client.getInstructions?.() ?? '');
 		h.check(instructions.length > 100 && !/use screenshot to look at the result/.test(instructions) && /changed block/.test(instructions) && /when the look matters/.test(instructions), '1. the bridge\'s instructions: check an edit by its changed block, a picture when the look matters: ' + short(instructions.slice(instructions.indexOf('call list_scene'), instructions.indexOf('call list_scene') + 220)));

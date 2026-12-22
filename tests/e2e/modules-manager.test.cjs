@@ -14,6 +14,8 @@ h.run(async () => {
 	await A.page.evaluate(() => window.__tp.test.v1.closeMenu.set(false));
 	await A.page.waitForTimeout(500);
 	await A.page.locator('#open-modules-manager').click();
+	// the manager is loaded on its first use: wait for its first card, not for a time
+	await A.page.locator('#module-card-pong').waitFor({ timeout: 10000 }).catch(() => {});
 	await A.page.waitForTimeout(500);
 	h.check(await A.page.locator('#module-card-pong').isVisible(), 'manager opens with module cards');
 

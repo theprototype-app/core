@@ -792,6 +792,9 @@ h.run(async () => {
 				async (arr) => {
 					const s = window.__tp?.test.v1;
 					const payload = await s.sessions.readSessionZip(new Uint8Array(arr).buffer);
+					// the scene starts its simulation when it opens, a moment later on a slow machine: A's P below then
+					// STOPPED that run, or started one, whichever came first. This case is about the run a person starts
+					delete payload.physics.simOnLoad;
 					await s.sessions.applySession(payload, { backup: false });
 				},
 				Array.from(fs.readFileSync(STARTER))

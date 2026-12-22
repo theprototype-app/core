@@ -27,7 +27,7 @@ import('./audioDevices').then((m) => (devicesRef = m));
 
 /** @param {string} command @param {number[] | null | undefined} point */
 export function spawnAtPoint(command, point) {
-	if (/^\/create (Cloth|Rope) /.test(command) && !softNow()) return void loadSoft().then(() => spawnAtPoint(command, point));
+	if (/^\/create (Cloth|Rope|Breakable) /.test(command) && !softNow()) return void loadSoft().then(() => spawnAtPoint(command, point));
 	sceneCommand(command);
 	const object = get(selectedObject);
 	// 37 R3: architecture lands on the 1 m grid (a wall's origin is its end, a door's and a

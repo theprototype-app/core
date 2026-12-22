@@ -80,7 +80,7 @@ export function createGeometry(command, uuid) {
     const archSpec = GEOMETRY_PARAMS[geometry]?.fromArgs ? GEOMETRY_PARAMS[geometry] : null;
     const archParams = archSpec?.fromArgs?.(options) ?? null;
     // `/create Cloth flag`, `/create Rope chain`: the third word is a preset
-    const soft = geometry === 'Cloth' || geometry === 'Rope' ? geometry : null;
+    const soft = /^(Cloth|Rope|Breakable)$/.test(geometry) ? geometry : null;
     const make = soft && softNow();
     // (a caller that needs the object at once awaits loadSoft() first)
     if (soft && !make) {
@@ -91,7 +91,7 @@ export function createGeometry(command, uuid) {
         /** @type {any} */
         let mesh;
         if (make) {
-            mesh = soft === 'Cloth' ? make.clothGeometry(THREE, command.split(' ')[2]) : new THREE.SphereGeometry(0.05, 12, 8);
+            mesh = make.softGeometry(THREE, soft, command.split(' ')[2]);
         } else if (archSpec?.build) {
             mesh = archSpec.build(archParams);
         } else if (customGeometryBuilders[geometry]) {

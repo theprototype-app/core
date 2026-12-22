@@ -22,6 +22,15 @@ describe('breakhit', () => {
 	});
 });
 
+describe('the setting', () => {
+	const send = (breakable) => ok({ type: 'objectparams', parameter: 'breakable', uuid, breakable });
+	it('is a small block, or null', () => {
+		expect(send({ pattern: 'brick', pieces: 60 })).toBe(true);
+		expect(send(null)).toBe(true);
+		for (const bad of ['x', [], { pattern: Array(100).fill('a') }]) expect(send(bad)).toBe(false);
+	});
+});
+
 describe('the Play boot', () => {
 	it('carries none of the breaking code', () => {
 		const read = (f) => readFileSync(new URL('../../src/lib/' + f, import.meta.url), 'utf8');

@@ -71,4 +71,9 @@ describe('hitOf', () => {
 		for (const bad of [null, {}, { ...good, p: [0, 1] }, { ...good, p: [NaN, 0, 0] }, { ...good, d: [9, 0, 0] }, { ...good, loose: 'x' }, { ...good, falls: {} }]) expect(hitOf(bad, new Set())).toBe(null);
 		expect(hitOf({ ...good, loose: [-1, 1.5, '7', 1e9], falls: [] }, new Set())).toBe(null);
 	});
+	it('how it moved itself is kept, or left out when it is nonsense', () => {
+		const raw = { p: [0, 0, 0], d: [0, 0, 1], w: 2, t: 5, loose: [1], falls: [] };
+		expect(hitOf({ ...raw, v: [1, -4, 0] }, new Set())?.v).toEqual([1, -4, 0]);
+		for (const v of [undefined, [1e9, 0, 0], 'x', [NaN, 0, 0]]) expect('v' in /** @type {any} */ (hitOf({ ...raw, v }, new Set()))).toBe(false);
+	});
 });

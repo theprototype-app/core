@@ -41,7 +41,7 @@ export function clusters(ids, links, size) {
 
 /**
  * @typedef {{it: any, ids: number[], body: any, at: number[], born: number, life: number, volume: number, radius: number, shapes: number,
- *   was: number[], now: number[], still: boolean, speed: number[], done: boolean}} Chunk at = its middle, in the thing's own axes
+ *   was: number[], now: number[], still: boolean, speed: number[], done: boolean, drawn: number}} Chunk at = its middle, in the thing's own axes
  */
 
 /** @param {any} RAPIER */
@@ -133,7 +133,7 @@ export function createRubble(RAPIER) {
 		}
 		shapes += made;
 		/** @type {Chunk} */
-		const c = { it, ids, body, at, born: time - age, life: it.cfg.debris * (0.8 + 0.4 * random(it.cfg.seed + ids[0] * 7)()), volume, radius: radius * 1.75, shapes: made, was: [], now: [], still: false, speed: [0, 0, 0], done: false };
+		const c = { it, ids, body, at, born: time - age, life: it.cfg.debris * (0.8 + 0.4 * random(it.cfg.seed + ids[0] * 7)()), volume, radius: radius * 1.75, shapes: made, was: [], now: [], still: false, speed: [0, 0, 0], done: false, drawn: NaN };
 		c.was = c.now = poseOf(c);
 		c.speed = move.v;
 		chunks.add(c);

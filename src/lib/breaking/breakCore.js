@@ -11,8 +11,8 @@ export const MAX_HITS = 64;
 /**
  * @typedef {{pattern: string, pieces: number, strength: number, hold: string, inside: string, seed: number, grain: string,
  *   debris: number, dust: number, sound: number, chain: boolean}} Breakable
- * @typedef {{p: number[], d: number[], w: number, t: number, loose: number[], falls: number[][]}} Hit p and d in the
- *   object's own space; w = how hard, 1 = just enough; loose = knocked out one by one; falls = what nothing holds any
+ * @typedef {{p: number[], d: number[], w: number, t: number, v?: number[], loose: number[], falls: number[][]}} Hit p and d in the
+ *   object's own space; v = how it moved itself, world (left out when it stood); w = how hard, 1 = just enough; loose = knocked out one by one; falls = what nothing holds any
  *   more, each list one chunk
  */
 
@@ -175,5 +175,6 @@ export function hitOf(raw, gone) {
 	const loose = fresh(raw.loose);
 	const falls = raw.falls.map(fresh).filter((/** @type {number[]} */ l) => l.length);
 	if (!loose.length && !falls.length) return null;
-	return { p, d, w: num(raw.w, 0, 20, 1), t: num(raw.t, 0, 1e15, 0), loose, falls };
+	const v = place(raw.v, 200);
+	return { p, d, w: num(raw.w, 0, 20, 1), t: num(raw.t, 0, 1e15, 0), ...(v && { v }), loose, falls };
 }

@@ -2342,14 +2342,14 @@ let pendingBreaks = [];
 /** @param {BodyEntry} entry a dynamic body @param {any} hit what it met @param {number} handle @param {number} other */
 function queueBreak(entry, hit, handle, other) {
 	const breaks = softNow()?.breakNow();
-	if (!breaks || hit?.sensor || pendingBreaks.length >= 64) return;
+	if (!breaks || !entry.preV || hit?.sensor || pendingBreaks.length >= 64) return;
 	const target = hit && hit.uuid !== entry.object.uuid && breaks.isBreakable(hit.uuid);
 	const self = breaks.isBreakable(entry.object.uuid);
 	if (!target && !self) return;
 	const speed = closingSpeed(entry.preV, hit?.entry?.preV ?? null, contactNormal(handle, other));
 	if (speed < 0.8) return;
 	const at = contactPlace(handle, other)?.point ?? null;
-	const { x, y, z } = /** @type {{x: number, y: number, z: number}} */ (entry.preV);
+	const { x, y, z } = entry.preV;
 	const row = { speed, at, v: [x, y, z] };
 	// (two dynamic bodies each come through here once: each asks for the other)
 	if (target) pendingBreaks.push({ ...row, uuid: hit.uuid, other: entry.object.uuid, mass: entry.body.mass(), dynamic: hit.entry?.mode === 'dynamic', by: entry });

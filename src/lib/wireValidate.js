@@ -381,6 +381,7 @@ const PARAM_SHAPES = {
 	// cloth / rope: a small plain object (a few numbers, 64 pins at most), or null = no more
 	cloth: (d) => isUuid(d.uuid) && smallBlock(d.cloth),
 	rope: (d) => isUuid(d.uuid) && smallBlock(d.rope),
+	breakable: (d) => isUuid(d.uuid) && smallBlock(d.breakable),
 	fluidEmitter: hasUuid,
 	flowPath: hasUuid,
 	portal: hasUuid,

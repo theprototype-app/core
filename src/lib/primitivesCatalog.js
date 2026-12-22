@@ -114,6 +114,18 @@ export const primitivesCatalog = [
 		]
 	},
 	{
+		// breaking/breakPresets.js: things that break while the game runs
+		group: 'Breakable',
+		items: [
+			{ label: 'Glass pane', command: '/create Breakable pane' },
+			{ label: 'Brick wall', command: '/create Breakable brick' },
+			{ label: 'Stone pillar', command: '/create Breakable stone' },
+			{ label: 'Wooden gate', command: '/create Breakable gate' },
+			{ label: 'Crate', command: '/create Breakable crate' },
+			{ label: 'Vase', command: '/create Breakable vase' }
+		]
+	},
+	{
 		// 64-2d: a sprite (image / sprite sheet on a plane — sprite2d/spriteCore.js); 2D layers are
 		// groups made one in the Inspector, and the 2D scene template sets both up
 		group: '2D',

@@ -108,7 +108,7 @@ h.run(async () => {
 	// ---- 2
 	await tp(A, () => window.__br.S.physics.toggleSimulation());
 	await h.eventually(() => both(ids.wall), (v) => v.every((s) => s.ready && s.pieces > 40), '2: the wall is cut ahead, on both', 40000);
-	await h.eventually(() => tp(A, (u) => window.__br.S.physics.setBodyVelocity(u, { x: 0, y: 2, z: -16 }) !== false, ids.ball), (v) => v, '2: thrown', 5000);
+	await h.eventually(() => tp(A, (u) => window.__br.S.physics.setBodyVelocity(u, [0, 2, -16]), ids.ball), (v) => v, '2: thrown', 5000);
 	await h.eventually(() => both(ids.wall), (v) => v.every((s) => s.gone.length > 0 && s.drawn) && same(v), '2: bricks are out, the same ones on both', 20000);
 	const wall = await item(A, ids.wall);
 	h.check(wall.gone.length < wall.pieces, '2: and some of it stands (' + wall.gone.length + ' of ' + wall.pieces + ' out)');

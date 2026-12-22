@@ -95,7 +95,7 @@ function scan(root) {
 		/** @type {any} */
 		const it = {
 			object, cfg, key, cutKey: cut, uuid: object.uuid, why, hits: [], gone: new Set(), blows: [], mesh: null, cut: null, web: null, surface: null, asking: null, open: false, at: null,
-			pose: { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() }, loose: 0, /** @param {number[]} ids */ gonePieces: (ids) => vanish(it, ids)
+			pose: { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() }, loose: 0, gonePieces: (/** @type {number[]} */ ids) => vanish(it, ids)
 		};
 		items.set(object.uuid, it);
 		// changed while it is in pieces: the new pieces take the same hits

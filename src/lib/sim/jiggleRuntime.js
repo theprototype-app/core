@@ -11,12 +11,10 @@ import {
 	stepJiggle,
 	wobbleOf,
 	boneMatcher,
-	airPush,
 	JIGGLE_VERTEX,
 	JIGGLE_UNIFORMS_DECL
 } from './jiggleCore.js';
-import { hasWind, windAt } from '../wind/windField.js';
-import { sessionNow } from '../sessionClock';
+import { hasWind, windRt } from '../wind/windField.js';
 
 // 36-sim U2b: the JIGGLE runtime — every peer, every frame, LOCAL.
 //
@@ -218,7 +216,6 @@ export function kickJiggle(uuid, kick) {
 
 const anchorWorld = new THREE.Vector3();
 const anchorArr = [0, 0, 0];
-const air = [0, 0, 0];
 const offWorld = new THREE.Vector3();
 const objQuatInv = new THREE.Quaternion();
 const objScale = new THREE.Vector3();
@@ -280,9 +277,7 @@ function tickEntry(entry, dt, time) {
 	anchorArr[1] = anchorWorld.y;
 	anchorArr[2] = anchorWorld.z;
 	const blown = params.windFollow > 0 && hasWind();
-	// the wind runs on the shared clock (the caller's `time` is this device's own)
-	if (blown) time = (sessionNow() % 86400000) / 1000;
-	stepJiggle(state, anchorArr, params, dt, time, entry.lastKick, blown ? airPush(windAt(anchorArr[0], anchorArr[1], anchorArr[2], time, air), params.windFollow, time) : null);
+	stepJiggle(state, anchorArr, params, dt, time, entry.lastKick ?? undefined, blown ? windRt?.windPush(anchorArr, params.windFollow) : null);
 	entry.lastKick = null;
 	// world offset -> object local (rotation + scale out)
 	object.matrixWorld.decompose(v1, objQuatInv, objScale);
@@ -295,7 +290,7 @@ function tickEntry(entry, dt, time) {
 		m.uniforms.jFalloff.value = params.falloff;
 		m.uniforms.jWobble.value = wobble;
 	}
-	if (entry.bones.length) tickBones(entry, dt, time, blown);
+	if (entry.bones.length) tickBones(entry, dt, blown);
 }
 
 /**
@@ -319,9 +314,8 @@ export function springBoneState(bone) {
  * constraint both run this, nothing else.
  * @param {any} bone @param {ReturnType<typeof springBoneState>} b
  * @param {{stiffness: number, damping: number, gravity: number, maxOffset: number}} params @param {number} dt s
- * @param {number[] | null} [push] the scene wind on it, m/s^2 (jiggleCore airPush)
  */
-export function springBoneStep(bone, b, params, dt, push) {
+export function springBoneStep(bone, b, params, dt) {
 	const k = params.stiffness;
 	const c = 2 * params.damping * Math.sqrt(k);
 	const gy = -9.81 * params.gravity;
@@ -336,7 +330,6 @@ export function springBoneStep(bone, b, params, dt, push) {
 	v2.copy(tipTarget).sub(b.tip).multiplyScalar(k);
 	v2.addScaledVector(b.vel, -c);
 	v2.y += gy;
-	if (push) v2.set(v2.x + push[0], v2.y + push[1], v2.z + push[2]);
 	b.vel.addScaledVector(v2, dt);
 	b.tip.addScaledVector(b.vel, dt);
 	// keep the bone's length; limit the swing by maxOffset
@@ -359,16 +352,15 @@ export function springBoneStep(bone, b, params, dt, push) {
 }
 
 /** a spring per bone tip; the bone turns toward its lagging tip @param {JiggleEntry} entry @param {number} dt
- * @param {number} time s @param {boolean} blown the scene wind reaches it */
-function tickBones(entry, dt, time, blown) {
-	let i = 0;
+ * @param {boolean} blown the scene wind reaches it */
+function tickBones(entry, dt, blown) {
 	for (const b of entry.bones) {
 		const bone = b.bone;
 		// whoever posed the bone this frame (a mixer) owns its base; else back to rest
 		if (!bone.quaternion.equals(b.written)) b.rest.copy(bone.quaternion);
 		else bone.quaternion.copy(b.rest);
-		const push = blown ? airPush(windAt(anchorArr[0], anchorArr[1], anchorArr[2], time, air), entry.params.windFollow, time, i++ * 0.9) : null;
-		springBoneStep(bone, b, entry.params, dt, push);
+		if (blown) b.vel.addScaledVector(v2.fromArray(/** @type {any} */ (windRt).windPush(anchorArr, entry.params.windFollow, entry.bones.indexOf(b))), dt);
+		springBoneStep(bone, b, entry.params, dt);
 		b.written.copy(bone.quaternion);
 	}
 }

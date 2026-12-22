@@ -20,7 +20,7 @@ import { hdriOf } from '$lib/hdri/hdriCore.js';
 import { scenePhysicsState_ } from '$lib/scenePhysics';
 import { callerOf } from '$lib/agent/confirmCore.js';
 import { normalizeStartMark, normalizeStarts, startsValue } from '$lib/startSettings';
-import { windOf } from '$lib/wind/windCore.js';
+import { windOf } from '$lib/wind/windOf.js';
 import { planSky, planWind, planNamedLook, looksWithSaved, planLight, planSpawn, planStarts, planOpeningView, planPlayCamera } from './sceneSetupCore.js';
 import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
 import { aiTool } from '../agent/catalog/index.js';

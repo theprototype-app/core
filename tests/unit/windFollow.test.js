@@ -2,7 +2,8 @@
 // Who follows the scene wind: nodes placed now do, nodes from an old scene keep their own numbers.
 import { describe, it, expect } from 'vitest';
 import { blownSway, windRatio, swayParams, WIND_REF } from '../../src/lib/motion/swayCore.js';
-import { normalizeJiggle, jiggleState, stepJiggle, airPush } from '../../src/lib/sim/jiggleCore.js';
+import { normalizeJiggle, jiggleState, stepJiggle } from '../../src/lib/sim/jiggleCore.js';
+import { airPush } from '../../src/lib/wind/windCore.js';
 import { findNodeSpec, freshData } from '../../src/lib/nodeCatalog.js';
 
 const box = { min: [-0.5, 0, -0.5], max: [0.5, 2, 0.5] };
@@ -41,7 +42,7 @@ describe('jiggle in the scene wind', () => {
 	const settle = (air) => {
 		const s = jiggleState();
 		const p = normalizeJiggle({ gravity: 0, damping: 1 });
-		for (let i = 0; i < 300; i++) stepJiggle(s, [0, 0, 0], p, 1 / 60, i / 60, null, air ? air.slice() : null);
+		for (let i = 0; i < 300; i++) stepJiggle(s, [0, 0, 0], p, 1 / 60, i / 60, undefined, air);
 		return s.d;
 	};
 	it('leans downwind; no air leaves it at rest', () => {

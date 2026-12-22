@@ -32,7 +32,8 @@
 // `scan()` runs every frame (a burst fires and lives for half a second; a once-a-second pass would miss it whole).
 import { fxCoverKind, DEFORM_COVERED } from './cinematicCore.js';
 import { deformSpecsOf } from '../vertexDeform.js';
-import { GUST_RATES } from '../wind/windCore.js';
+/** windCore.js GUST_RATES (rad/s), as the GLSL carries them: an import here would fetch the wind with every Cinematic view */
+const GUST_RATES = [1.9477874, 0.84823];
 
 const TAU = 6.2831853;
 const TWIN = 'cinematic-fx';

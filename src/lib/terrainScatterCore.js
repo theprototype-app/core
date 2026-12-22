@@ -166,14 +166,6 @@ export function sourceOf(s) {
 	return null;
 }
 
-const PLANT = /grass|plant|flower|tree|bush|fern|reed|wheat|corn|leaf|leaves|shrub|palm|pine|birch|willow|bamboo|vine|ivy|tulip|rose|daisy|lily|crop|hedge|sapling|clover|moss/i;
-/** Does a source read as a plant by its name? A NEW set of plants follows the scene wind (absent = it does not, so
- * every saved set stays as it was). @param {any} s */
-export function isPlantSource(s) {
-	const n = sourceOf(s);
-	return !!n && n.kind !== 'primitive' && PLANT.test((n.item || n.name || '') + ' ' + (n.path || '').split('/').pop());
-}
-
 /** A stable key for "the same source" (the brush paints into the set that matches it). @param {any} s */
 export function sourceKey(s) {
 	const n = sourceOf(s);

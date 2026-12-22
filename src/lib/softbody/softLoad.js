@@ -21,8 +21,12 @@ export function driveSoft(uuid, how) {
 	if (Number.isFinite(how.length)) next.length = Math.min(200, Math.max(0.05, /** @type {number} */ (how.length)));
 	said.set(uuid, next);
 }
-/** the end of the flow tick: what no node says any more is the stored setting again */
-export function settleSoftNodes() {
+/** the shared clock of the last flow tick, seconds: cloth moves by it, so everyone's wind agrees */
+export const clock = { now: 0 };
+
+/** the end of the flow tick: what no node says any more is the stored setting again @param {number} [time] the shared clock of this tick */
+export function settleSoftNodes(time = clock.now) {
+	clock.now = time;
 	driven.clear();
 	for (const [k, v] of said) driven.set(k, v);
 	said.clear();

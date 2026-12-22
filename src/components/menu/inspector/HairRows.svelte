@@ -44,6 +44,8 @@
 		{ value: 'back', label: 'Back' },
 		{ value: 'parted', label: 'Parted' }
 	];
+	const BROWN = '#4a2c17'; // tokens-ok: a hair colour default (data, not UI)
+	const WHITE = '#ffffff'; // tokens-ok: a highlight colour default (data, not UI)
 </script>
 
 <Chips label="Hair look" options={looks} value={hairPresetOf(raw)} onpress={(/** @type {string} */ v) => setObjectHair(uuid, v === 'none' ? null : { preset: v })} />
@@ -62,7 +64,7 @@
 {#if hair}
 	<PropRow label="Hair colour" changed={!!hair.color} onreset={() => setObjectHair(uuid, { color: null })} resetLabel="Use the object's own colour">
 		{#snippet control()}
-		<input type="color" id="hair-color" class="h-6 w-8 cursor-pointer rounded-sm border border-border-strong bg-transparent" aria-label="Hair colour" value={hair.color ?? '#4a2c17'} oninput={(e) => setObjectHair(uuid, { color: e.currentTarget.value }, { gesture: true })} />
+		<input type="color" id="hair-color" class="h-6 w-8 cursor-pointer rounded-sm border border-border-strong bg-transparent" aria-label="Hair colour" value={hair.color ?? BROWN} oninput={(e) => setObjectHair(uuid, { color: e.currentTarget.value }, { gesture: true })} />
 		{/snippet}
 	</PropRow>
 	{#each sliders as [key, label] (key)}
@@ -71,7 +73,7 @@
 	<SliderRow id="hair-strands" label="Strands across" min={8} max={2000} step={1} decimals={0} resetValue={HAIR_DEFAULTS.strands} value={hair.strands} onchange={(v) => setObjectHair(uuid, { strands: v }, { gesture: true })} />
 	<PropRow label="Second highlight">
 		{#snippet control()}
-		<input type="color" id="hair-tint" class="h-6 w-8 cursor-pointer rounded-sm border border-border-strong bg-transparent" aria-label="Second highlight colour" value={hair.tint ?? '#ffffff'} oninput={(e) => setObjectHair(uuid, { tint: e.currentTarget.value }, { gesture: true })} />
+		<input type="color" id="hair-tint" class="h-6 w-8 cursor-pointer rounded-sm border border-border-strong bg-transparent" aria-label="Second highlight colour" value={hair.tint ?? WHITE} oninput={(e) => setObjectHair(uuid, { tint: e.currentTarget.value }, { gesture: true })} />
 		{/snippet}
 	</PropRow>
 	<PropRow label="Grows">

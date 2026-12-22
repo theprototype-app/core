@@ -1,0 +1,1 @@
+- **A texture used on many objects is stored once in an exported file**: a picture or pattern on several objects was written into the .glb once per object, so a scene with one pattern on every plank could come out hundreds of MB.

@@ -504,7 +504,7 @@ function watch() {
 	if (!watching) return void (before = 0);
 	requestAnimationFrame((now) => {
 		if (before && governor?.frame(now - before)) arraysChanged();
-		const frame = get(globalRenderer)?.info?.render.frame ?? drew + 1;
+		const frame = /** @type {any} */ (get(globalRenderer))?.info?.render.frame ?? drew + 1;
 		if (before && frame !== drew) unseen += Math.min(now - before, 250);
 		drew = frame;
 		before = now;

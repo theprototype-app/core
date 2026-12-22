@@ -40,6 +40,8 @@ let drawer = null;
 /** is there a map to read? */
 let mapped = false;
 let shelterSig = 0;
+/** is the scene wider than the map? */
+let wide = false;
 let nextShelter = 0;
 /** when something was last wet, and when the whole scene last was @type {{ any: number, all: number }} */
 const last = { any: 0, all: 0 };
@@ -55,6 +57,10 @@ let slotsTaken = 0;
 let slotsMax = 16;
 /** @param {any} material */
 const mirrorFits = (material) => !low && slotsTaken + texturesOf(material) + 2 <= slotsMax; // + the shelter map and the mirror
+
+/** no slot left even for the shelter map: the object stays dry-looking rather than vanish (texturesOf keeps two spare: three's
+ * own table and this one) @param {any} material */
+const wetFits = (material) => slotsTaken + texturesOf(material) <= slotsMax;
 
 /** @param {any} material */
 function mark(material) {
@@ -150,7 +156,7 @@ function scan(everything) {
 	const next = new Map();
 	const take = (/** @type {any} */ o) => {
 		if (!o.isMesh || !o.material) return;
-		for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (canBeWet(m) && !next.has(m)) next.set(m, mark(m));
+		for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (canBeWet(m) && !next.has(m) && wetFits(m)) next.set(m, mark(m));
 	};
 	ownWetness();
 	slotsTaken = scene.environment ? 1 : 0;
@@ -187,6 +193,9 @@ const heightMaterial = new THREE.ShaderMaterial({
 	side: THREE.DoubleSide
 });
 
+/** a place the map can hold: nested transforms can overflow, and a far-off stray is nobody's roof @param {any} matrix */
+const sane = (matrix) => matrix.elements.every((/** @type {number} */ v) => Math.abs(v) < 1e6);
+
 /** the meshes that can keep rain off, as [mesh] in tree order (a hidden branch is out; so is a character) */
 function roofs() {
 	/** @type {any[]} */
@@ -195,7 +204,7 @@ function roofs() {
 		if (!o.visible) return;
 		if (o.isMesh && o.geometry?.attributes?.position && !o.isSkinnedMesh) {
 			const m = Array.isArray(o.material) ? o.material[0] : o.material;
-			if (m && m.visible !== false && !(m.transparent && m.opacity < 0.05)) out.push(o);
+			if (m && m.visible !== false && !(m.transparent && m.opacity < 0.05) && sane(o.matrixWorld)) out.push(o);
 		}
 		for (const c of o.children) walk(c);
 	};
@@ -227,7 +236,13 @@ function shelter(renderer, wanted) {
 	const began = performance.now();
 	if (mapped && began < nextShelter) return;
 	const list = roofs();
-	const sig = signature(list);
+	// a scene wider than the map: the part round the viewer, moved on in steps
+	let sig = signature(list);
+	const viewer = get(globalCamera);
+	if (viewer) eye.setFromMatrixPosition(viewer.matrixWorld);
+	const step = SHELTER_MAX / 4;
+	const [nearX, nearZ] = [eye.x, eye.z].map((v) => (Number.isFinite(v) ? Math.round(v / step) * step : 0));
+	if (wide) sig += nearX * 0.013 + nearZ * 0.017;
 	if (sig === shelterSig && mapped) return;
 	shelterSig = sig;
 	setMirrorGround(list);
@@ -241,7 +256,7 @@ function shelter(renderer, wanted) {
 			box.copy(o.geometry.boundingBox);
 		}
 		box.applyMatrix4(o.matrixWorld);
-		if (Number.isFinite(box.min.x + box.min.y + box.min.z + box.max.x + box.max.y + box.max.z)) all.union(box);
+		if ([...box.min.toArray(), ...box.max.toArray()].every((v) => Math.abs(v) < 1e6)) all.union(box);
 	}
 	if (all.isEmpty() || !Number.isFinite(all.min.x + all.max.x + all.min.y + all.max.y + all.min.z + all.max.z)) {
 		WET[7] = 0;
@@ -250,6 +265,11 @@ function shelter(renderer, wanted) {
 	all.getCenter(centre);
 	all.getSize(size);
 	const span = Math.min(SHELTER_MAX, Math.max(size.x, size.z) + 1);
+	wide = Math.max(size.x, size.z) >= SHELTER_MAX;
+	if (wide) {
+		centre.x = nearX;
+		centre.z = nearZ;
+	}
 	const height = Math.max(size.y, 0.1);
 
 	const px = SHELTER_PX[shadowTier(renderer)] ?? 512;
@@ -269,6 +289,8 @@ function shelter(renderer, wanted) {
 	nextShelter = began + Math.min(5000, (performance.now() - began) * 50);
 	WET.set([centre.x, centre.z, 1 / span, wanted ? 1 : 0, all.min.y, height, 0, 0], 4);
 }
+
+const NO_MATRIX = new THREE.InstancedBufferAttribute(new Float32Array(16), 16);
 
 /** the standard view's own draw of the map @param {any} renderer @param {any[]} list @param {number} px @param {number} height */
 function drawHeights(renderer, list, px, height) {
@@ -317,6 +339,12 @@ function drawHeights(renderer, list, px, height) {
 		renderer.setClearColor(colour, alpha);
 		renderer.shadowMap.autoUpdate = auto;
 		renderer.xr.enabled = xr;
+		// each proxy has a vertex array of its own; three also deletes the buffer it points at, which is the live mesh's: swap it
+		for (const p of /** @type {any[]} */ (scene.children))
+			if (p.isInstancedMesh) {
+				p.instanceMatrix = NO_MATRIX;
+				p.dispose();
+			}
 	}
 	return target.texture;
 }
@@ -325,6 +353,7 @@ function drawHeights(renderer, list, px, height) {
  * belongs to the other renderer: forget it. @param {((job: any) => any) | null} fn */
 export function setShelterDrawer(fn) {
 	drawer = fn;
+	stopRainFall(); // the two views do not draw the same layers: made again with the next frame
 	forgetMap();
 }
 
@@ -384,7 +413,7 @@ function tickWet() {
 	WET[3] = rain?.level ?? 0;
 	const scene = get(globalScene);
 	const tier = shadowTier(get(globalRenderer));
-	if (scene) tickRainFall(scene, tier, rain?.fall === false ? 0 : WET[3], brightness, t);
+	if (scene) tickRainFall(scene, tier, rain?.fall === false ? 0 : WET[3], brightness, t, !!drawer);
 	if (scene) tickMirror(get(globalRenderer), scene, tier === 'pc' && !drawer && !!get(globalRenderer)?.isWebGLRenderer && WET[0] + WET[1] > 0);
 	// an object a node has just taken hold of is wet now, not at the next scan
 	if (t < nextScan && (t - scannedAt < SCAN_FLOOR_MS || [...driven.keys()].every((k) => seen.has(k)))) return;
@@ -412,7 +441,7 @@ function clearMarks() {
 }
 
 /** back to the dry scene, byte for byte */
-function stop() {
+export function stop() {
 	running = false;
 	stopRainFall();
 	stopMirror();

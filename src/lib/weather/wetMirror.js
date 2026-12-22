@@ -100,6 +100,19 @@ export function groundLevels(meshes) {
 		.sort((x, y) => y.area - x.area);
 }
 
+/** Which ground an eye at `height` sees in its puddles: a large one near below it, not a huge plane far down.
+ * @param {{ y: number, area: number }[]} list @param {number} height */
+export function groundFor(list, height) {
+	let best = null;
+	let most = 0;
+	for (const l of list) {
+		const down = height - l.y;
+		const score = down > 0.05 ? Math.min(l.area, 2000) / (1 + (down / 3) ** 2) : 0;
+		if (score > most) [best, most] = [l, score];
+	}
+	return best;
+}
+
 const eye = new THREE.Vector3();
 const up = new THREE.Vector3();
 const look = new THREE.Vector3();
@@ -189,7 +202,7 @@ function draw(renderer, scene, camera) {
 	if (drawnTick === tick && view.every((v, i) => v === drawnView[i])) return;
 	MIRROR[19] = 0;
 	const height = eye.setFromMatrixPosition(camera.matrixWorld).y;
-	const ground = levels.find((l) => l.y < height - 0.05);
+	const ground = groundFor(levels, height);
 	if (!ground || !looksDown(camera)) return;
 	drawnTick = tick;
 	drawnView.set(view);

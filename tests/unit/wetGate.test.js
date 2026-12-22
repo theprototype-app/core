@@ -18,7 +18,10 @@ beforeEach(async () => {
 		await chunk.gate;
 		if (chunk.tries <= chunk.fail) throw new Error('offline');
 		const say = (/** @type {string} */ name) => (/** @type {any[]} */ ...args) => void chunk.calls.push([name, ...args]);
-		return { wake: say('wake'), noteWet: say('noteWet'), runPlayRain: say('runPlayRain'), tick: say('tick'), driedOut: () => true };
+		return { wake: say('wake'), noteWet: say('noteWet'), runPlayRain: say('runPlayRain'), tick: (/** @type {any[]} */ ...a) => {
+			if (chunk.bad) throw new Error('bad frame');
+			chunk.calls.push(['tick', ...a]);
+		}, stop: say('stop'), driedOut: () => true };
 	});
 	({ isLocked } = await import('../../src/stores/sceneStore.js'));
 	gate = await import('../../src/lib/weather/wetGate.js');
@@ -58,4 +61,19 @@ it('rain from a run that ended does not fall in the next one', async () => {
 	gate.wet('wake');
 	chunk.open();
 	await vi.waitFor(() => expect(chunk.calls).toEqual([['wake']]));
+});
+
+it('an error in the effect never reaches the frame: it stops, rests and comes back', async () => {
+	gate.wet('wake');
+	await vi.waitFor(() => expect(chunk.calls).toEqual([['wake']]));
+	const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+	chunk.bad = true;
+	for (let i = 0; i < 10; i++) gate.tickWetLazy(null);
+	expect(log).toHaveBeenCalledTimes(1);
+	expect(chunk.calls).toEqual([['wake'], ['stop']]);
+	chunk.bad = false;
+	now += 6000;
+	gate.tickWetLazy(null);
+	expect(chunk.calls.at(-1)).toEqual(['tick', null]);
+	log.mockRestore();
 });

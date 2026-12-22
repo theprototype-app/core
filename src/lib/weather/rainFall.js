@@ -211,7 +211,7 @@ export function lightRain(scene, eye) {
 		const away = p.distanceTo(eye);
 		if (!Number.isFinite(away) || away > reach + WIDE / 2) return;
 		const k = Math.min(o.intensity, 200) * 1.1;
-		found.push({ at: p.toArray(), reach, tone: [o.color.r * k, o.color.g * k, o.color.b * k], by: o.intensity / (4 + away * away) });
+		found.push({ at: p.toArray(), reach, tone: [o.color.r, o.color.g, o.color.b].map((c) => (Math.min(Math.max(c, 0), 10) || 0) * k), by: o.intensity / (4 + away * away) });
 	});
 	found.sort((a, b) => b.by - a.by);
 	LAMP_AT.fill(0);
@@ -223,13 +223,14 @@ export function lightRain(scene, eye) {
 	return Math.min(found.length, LAMPS);
 }
 
-/** @type {{ root: any, tier: string, parts: { mesh: any, n: number }[], light: any, shown: number, last: number } | null} */
+/** @type {{ root: any, tier: string, plain: boolean, parts: { mesh: any, n: number }[], light: any, shown: number, last: number } | null} */
 let fall = null;
 
 /** One frame: `level` 0..1 is how hard it rains, `light` 0..1 how bright the scene is.
- * @param {any} scene @param {'pc' | 'phone' | 'quest'} tier @param {number} level @param {number} light @param {number} now ms */
-export function tickRainFall(scene, tier, level, light, now) {
-	if (fall && (fall.tier !== tier || fall.root.parent !== scene)) stopRainFall();
+ * @param {any} scene @param {'pc' | 'phone' | 'quest'} tier @param {number} level @param {number} light @param {number} now ms
+ * @param {boolean} [plain] only the streaks and splashes: the Cinematic view draws a twin of those two and of no other */
+export function tickRainFall(scene, tier, level, light, now, plain = false) {
+	if (fall && (fall.tier !== tier || fall.plain !== plain || fall.root.parent !== scene)) stopRainFall();
 	if (!fall) {
 		if (level <= 0) return;
 		const [drops, splashes, spray, drips] = COUNT[tier] ?? COUNT.phone;
@@ -239,14 +240,14 @@ export function tickRainFall(scene, tier, level, light, now) {
 			layer('rain-streaks', drops, STREAK, '(1.0 - abs(vAt.x)) * (1.0 - vAt.y * vAt.y) * 0.42', u),
 			layer('rain-splashes', splashes, SPLASH, '(1.0 - smoothstep(0.1, 0.35, abs(length(vAt) - 0.75))) * 0.4', u)
 		];
-		if (spray) parts.push(layer('rain-spray', spray, SPRAY, CROWN, u));
-		if (drips) parts.push(layer('rain-drips', drips, DRIP, bead, u));
+		if (spray && !plain) parts.push(layer('rain-spray', spray, SPRAY, CROWN, u));
+		if (drips && !plain) parts.push(layer('rain-drips', drips, DRIP, bead, u));
 		const root = new THREE.Group();
 		root.name = 'rain-fall';
 		root.userData.local = true;
 		for (const p of parts) root.add(p.mesh);
 		scene.add(root);
-		fall = { root, tier, parts, light: u, shown: 0, last: now };
+		fall = { root, tier, plain, parts, light: u, shown: 0, last: now };
 	}
 	// the shower comes and goes over about a second, on every screen by itself: the look only
 	const dt = Math.min(0.1, Math.max(0, (now - fall.last) / 1000));
@@ -270,5 +271,7 @@ export function stopRainFall() {
 	fall = null;
 }
 
+/** the layers' names (tests) */
+export const rainLayers = () => fall?.parts.map((p) => p.mesh) ?? [];
 /** what falls now (tests) */
 export const rainFallDebug = () => (fall ? { tier: fall.tier, drops: fall.parts[0].mesh.geometry.instanceCount, splashes: fall.parts[1].mesh.geometry.instanceCount } : null);

@@ -6,6 +6,7 @@ import { isLocked } from '../../stores/sceneStore.js';
 let m;
 let busy = false;
 let retryAt = 0;
+let restUntil = 0;
 /** the newest call of each name: wet nodes call again every frame, so an older one is never missed @type {Map<string, any[]>} */
 const waiting = new Map();
 
@@ -29,8 +30,17 @@ export function wet(name, ...args) {
 }
 /** every frame, after everything that poses a roof @param {any} root */
 export function tickWetLazy(root) {
-	if (m) m.tick(root);
-	else if (waiting.size) load(); // the last try failed
+	if (m) {
+		if (performance.now() < restUntil) return;
+		// a look must never stop the frame: on an error it goes away for a while
+		try {
+			m.tick(root);
+		} catch (e) {
+			restUntil = performance.now() + 5000;
+			console.error('rain:', e);
+			m.stop();
+		}
+	} else if (waiting.size) load(); // the last try failed
 }
 /** the rain has stopped and everything is dry again */
 export const driedOut = () => m?.driedOut();

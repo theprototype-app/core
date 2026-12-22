@@ -2,7 +2,7 @@
 // The puddles' mirror (weather/wetMirror.js): which ground it lies on, and that its lookup finds what the eye would see there.
 import { describe, it, expect, vi } from 'vitest';
 import * as THREE from 'three';
-import { texturesOf, groundLevels, mirrorCamera, setMirrorGround, tickMirror, stopMirror, mirrorDebug } from '../../src/lib/weather/wetMirror.js';
+import { texturesOf, groundFor, groundLevels, mirrorCamera, setMirrorGround, tickMirror, stopMirror, mirrorDebug } from '../../src/lib/weather/wetMirror.js';
 import { wetDefines } from '../../src/lib/weather/wetShader.js';
 
 const mesh = (size, at, rot = [0, 0, 0]) => {
@@ -13,6 +13,13 @@ const mesh = (size, at, rot = [0, 0, 0]) => {
 	return m;
 };
 
+describe('groundFor', () => {
+	it('takes the street, not a huge plane far under it, and nothing above the eye', () => {
+		const street = { y: 0, area: 300 };
+		expect(groundFor([{ y: -100, area: 1e7 }, street, { y: 4, area: 500 }], 1.6)).toBe(street);
+		expect(groundFor([{ y: 4, area: 500 }], 1.6)).toBe(null);
+	});
+});
 describe('groundLevels', () => {
 	it('takes the level the most area lies on, not the tallest thing', () => {
 		const l = groundLevels([mesh([4, 6, 4], [0, 3, 0]), mesh([20, 0.2, 10], [0, -0.1, 0]), mesh([20, 0.16, 2], [0, 0.08, -6])]);

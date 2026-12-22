@@ -309,15 +309,17 @@ export function withClock(src) {
 	const charge = leb(functions + defined.count);
 	const copy = leb(functions + defined.count + 1);
 	const fill = leb(functions + defined.count + 2);
+	// what every count ends with: if (…) charge()
+	const CHARGE = [0x04, 0x40, 0x10, ...charge, 0x0b];
 	// one turn, counted in the function's own `local`: if ((++local & (STEP - 1)) === 0) charge()
-	const turn = (/** @type {number[]} */ local) => [0x20, ...local, 0x41, 1, 0x6a, 0x22, ...local, 0x41, ...sleb(STEP - 1), 0x71, 0x45, 0x04, 0x40, 0x10, ...charge, 0x0b];
+	const turn = (/** @type {number[]} */ local) => [0x20, ...local, 0x41, 1, 0x6a, 0x22, ...local, 0x41, ...sleb(STEP - 1), 0x71, 0x45, ...CHARGE];
 	// F -= STEP; if (F < 0) { F = TURNS; tick() }
 	const chargeBody = [0, 0x23, ...F, 0x41, ...sleb(STEP), 0x6b, 0x24, ...F, 0x23, ...F, 0x41, 0, 0x48, 0x04, 0x40, 0x41, ...sleb(TURNS), 0x24, ...F, 0x41, 0, 0x10, ...leb(interrupt), 0x1a, 0x0b, 0x0b];
 	// (to, value or from, bytes): a large one costs F its bytes >>> 4 and is charged, then the instruction itself
 	const bulk = (/** @type {number[]} */ op) => [0, 0x20, 2, 0x41, ...sleb(LARGE), 0x4f, 0x04, 0x40, 0x23, ...F, 0x20, 2, 0x41, 4, 0x76, 0x6b, 0x24, ...F, 0x10, ...charge, 0x0b, 0x20, 0, 0x20, 1, 0x20, 2, 0xfc, ...op, 0x0b];
 	// built-ins can call each other with no loop (one Proxy inside another): a call through a pointer
 	// is a turn. F -= 1; if (F < 0) charge()
-	const NOW = [0x23, ...F, 0x41, 1, 0x6b, 0x24, ...F, 0x23, ...F, 0x41, 0, 0x48, 0x04, 0x40, 0x10, ...charge, 0x0b];
+	const NOW = [0x23, ...F, 0x41, 1, 0x6b, 0x24, ...F, 0x23, ...F, 0x41, 0, 0x48, ...CHARGE];
 	const added = [chargeBody, bulk([10, 0, 0]), bulk([11, 0])];
 
 	// how many parameters each function has: its locals are numbered after them
@@ -353,6 +355,9 @@ export function withClock(src) {
 	let dispatch = null;
 	/** @type {(Uint8Array | number[])[]} */
 	const bodies = [];
+	/** where each function charges, for the compiler: hardly ever (it then keeps that out of the loop's way: half the cost).
+	 * A browser that does not know this section skips it @type {number[][]} */
+	const hints = [];
 	p = code.rest;
 	for (let i = 0; i < code.count; i++) {
 		const from = p;
@@ -432,7 +437,11 @@ export function withClock(src) {
 		body.push(src.subarray(kept, end));
 		// the count is one more local
 		const own = src.subarray(first, start);
-		bodies.push(...sized(counts && i !== interpreter ? [leb(groups + 1), own, [1, 0x7f], ...body] : [leb(groups), own, ...body]));
+		const whole = joined(counts && i !== interpreter ? [leb(groups + 1), own, [1, 0x7f], ...body] : [leb(groups), own, ...body]);
+		const rare = [];
+		for (let at = whole.indexOf(0x04); at >= 0; at = whole.indexOf(0x04, at + 1)) if (CHARGE.every((b, k) => whole[at + k] === b)) rare.push([...leb(at), 1, 0]);
+		if (rare.length) hints.push([...leb(functions + i), ...leb(rare.length), ...rare.flat()]);
+		bodies.push(...sized([whole]));
 	}
 	if (!polls) throw new Error('the script engine does not ask its interrupt handler');
 	for (const body of added) bodies.push(...sized([body]));
@@ -446,10 +455,15 @@ export function withClock(src) {
 	};
 	/** @type {(Uint8Array | number[])[]} */
 	const out = [src.subarray(0, 8)];
-	for (const { id, from, to } of parts) out.push([id], ...sized(now[id] ?? [src.subarray(from, to)]));
+	for (const { id, from, to } of parts) {
+		if (id === 10) out.push([0], ...sized([leb(HINTS.length), HINTS, leb(hints.length), ...hints]));
+		out.push([id], ...sized(now[id] ?? [src.subarray(from, to)]));
+	}
 	return joined(out);
 }
 
+/** the name of the section with the branch hints */
+const HINTS = [...'metadata.code.branch_hint'].map((c) => c.charCodeAt(0));
 /** @param {(Uint8Array | number[])[]} pieces */
 const sized = (pieces) => [leb(pieces.reduce((n, b) => n + b.length, 0)), ...pieces];
 /** @param {(Uint8Array | number[])[]} pieces */

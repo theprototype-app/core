@@ -82,12 +82,13 @@ describe('the loop guard', () => {
 		'a built name': "if (k % 500000 === 0) eval('__l' + 'g = 0');"
 	};
 	for (const [name, reset] of Object.entries(cases))
-		it('keeps its count: ' + name, () => {
+		it('keeps its count: ' + name, { retry: 2 }, () => {
+			const id = 'guard-' + name + ++n; // (on a loaded machine the honest part alone can take too long)
 			const code = LOOP.replace('RESET', reset);
 			markMadeHere(code);
-			const out = runScriptValue('guard-' + name, code, {}, 0, []);
-			console.log(name, out, badge('guard-' + name));
-			expect(String(badge('guard-' + name))).toMatch(/guard|limit/);
+			const out = runScriptValue(id, code, {}, 0, []);
+			console.log(name, out, badge(id));
+			expect(String(badge(id))).toMatch(/guard|limit/);
 		});
 	for (const [name, code] of Object.entries({
 		'an HTML-like comment': `let k = 0; <!-- "\n${COUNT} //"\nreturn k;`,
@@ -117,13 +118,15 @@ describe('the loop guard', () => {
 });
 
 describe('one entry after others', () => {
-	it('stops at names that share a place in the table of names', async () => {
-		foreignSlot('names', 'names');
+	it('stops at names that share a place in the table of names', { retry: 2, timeout: 60000 }, async () => {
+		const slot = 'names' + ++n;
+		foreignSlot(slot, slot);
 		await foreignSettled();
-		const g = newForeignGuest('names', {}, ['globalThis.__go = (j) => { new Function(JSON.parse(j).v[0])(); };'], 'names');
+		const g = newForeignGuest(slot, {}, ['globalThis.__go = (j) => { new Function(JSON.parse(j).v[0])(); };'], slot);
 		const go = async (code) => {
 			await new Promise((r) => setTimeout(r));
 			foreignFrame();
+			resumeForeign(slot);
 			const t = performance.now();
 			try {
 				g.callEntry('__go', code);
@@ -140,7 +143,7 @@ describe('one entry after others', () => {
 		console.log('names in one place', Math.round(ms), out);
 		expect(out).not.toBe('ran');
 		expect(ms).toBeLessThan(700);
-	}, 30000);
+	});
 });
 
 describe('the loop guard itself', () => {

@@ -6,6 +6,28 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 2.5.3: Private scenes, scene code and cleaner exports
+
+- **A scene you edit privately** is handled more reliably by Restore previous session, saved sessions and checkpoints.
+- **Scene code that uses too much memory is stopped**, with a notice that says so. The memory it took is given back, and the other scripts, HUD elements and behaviours go on.
+- **Solid 3D text in exported files**: a .glb or .gltf export now carries the letters of solid 3D text; it carried only an empty stand-in. Text the AI names now keeps that name on every device (it read "Text" there).
+- **A texture used on many objects is stored once in an exported file**: a picture or pattern on several objects was written into the .glb once per object, so a scene with one pattern on every plank could come out hundreds of MB.
+- **Smaller GLB files**: meshes built or edited in the app are written with shared corners when you export a .glb or .gltf, about a third fewer vertices for a typical shape. The scene looks the same.
+- **Copies keep a texture set a moment before**: a copy made right after a picture or pattern was put on an object (often by the AI) could stay white on other devices and in their exports.
+- **Convert to mesh keeps vertex colours**: shapes coloured per corner (as the AI often colours them) no longer turn black when merged into one mesh.
+
+## 2.5.2: Steadier saves and scene changes
+
+- **Moving things no longer jump while the scene is saved**: during the automatic save, animated objects went back to their start place for a moment, in the picture and for the physics, so a platform could leave you and things on it could be thrown. They keep moving now, and the saved scene still holds their start place.
+- **A scene you save is in the project at once**, also when the page is reloaded right after the save.
+- **Characters moved by a script** no longer keep a bent pose after the scene is saved automatically.
+- **Shapes the AI builds land where it put them for everyone**: a mesh the AI made with a position or a turn sat in the middle of the scene on every other device, and in their saves and exports, while the AI's own view showed it in place.
+- **A scene keeps its own ground colour** when it is opened again or shared. Since 2.3.0 it was lost on every load.
+- **Scene changes**: leaving a scene you edit privately, opening a project file over one, and changing scenes while files are being sent in a session are handled more reliably.
+- **A second scan placed right after a first one** reaches everyone in the session.
+- **A menu opened by holding a finger** no longer opens a submenu by itself under the finger.
+- **The HUD editor shows text in the font the game uses**, so a label that fits in the game is not cut off in the editor.
+
 ## 2.5.1: Scripts carry on when one goes wrong
 
 - **Scripts**: when one script in a scene goes badly wrong, the other scripts, HUD elements and behaviours now carry on with their state. The script that caused it stops, with a notice on its node.

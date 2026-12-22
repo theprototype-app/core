@@ -158,7 +158,7 @@ async function list(args) {
  * @param {{hash: string, name: string}} target @param {'save' | 'discard' | 'none'} unsaved @param {string} by
  */
 async function doSwitch(target, unsaved, by) {
-	const { currentLevel, publishCurrentIfChanged, saveSceneAsLevel, travelToLevel, levelSceneName } = await import('../levels');
+	const { currentLevel, publishCurrentIfChanged, saveSceneAsLevel, travelToLevel, levelSceneName, keptPrivate } = await import('../levels');
 	const { activeFolder } = await import('../explorer');
 	const before = /** @type {any} */ (get(currentLevel));
 	const here = before?.name || 'This scene';
@@ -187,7 +187,7 @@ async function doSwitch(target, unsaved, by) {
 		if (!kept) return fail('the unsaved changes could not be kept in Sessions, so nothing was opened (the scene on screen is as it was)');
 	}
 	switches.note();
-	const ok = await travelToLevel(target.hash, '', { private: false, askModules: false, freshGame: true });
+	const ok = await travelToLevel(target.hash, '', { private: keptPrivate(target.name), askModules: false, freshGame: true });
 	if (!ok) return fail('"' + target.name + '" could not be opened (its file may not be on this device yet)', saved ? { saved } : undefined);
 	debug.opened++;
 	debug.last = { opened: target.name, saved, at: Date.now() };
@@ -210,9 +210,9 @@ async function doSwitch(target, unsaved, by) {
 /** the line's Back: the person's own guarded open of the scene they left @param {string} name */
 async function backTo(name) {
 	const { guardSceneReplace } = await import('../sceneOpenGuard');
-	const { travelToScene } = await import('../levels');
+	const { travelToScene, keptPrivate } = await import('../levels');
 	if (!(await guardSceneReplace(name))) return;
-	await travelToScene(name);
+	await travelToScene(name, { private: keptPrivate(name) });
 }
 
 /** @param {any} args */
@@ -415,7 +415,12 @@ async function restoreAction(args, by, owner) {
 	}
 	const wait = askKnown('scene', args.confirmId, owner) ? 0 : switches.check();
 	if (wait) return fail('a scene switch at a time: wait ' + wait + ' s', { retryAfter: wait });
-	const crowd = others();
+	// a version of a scene kept private is nobody else's to accept: over that scene, open privately, it is a restore on
+	// this device; from anywhere else the whole session would receive it
+	// (a checkpoint of it opens on this device alone, private: checkpoints.restoreCheckpoint)
+	const secret = (await import('../levels')).keptPrivate(v.name);
+	const crowd = secret && (v.kind === 'checkpoint' || (now.private && now.name === v.name)) ? 0 : others();
+	if (secret && crowd) return fail('"' + v.name + '" is kept private: a restore here would send it to everyone in the session. The person can open it privately first', { refused: true });
 	const what = v.kind === 'checkpoint' ? 'the checkpoint "' + v.row.label + '"' : (v.label ? 'the version "' + v.label + '"' : 'an earlier version') + ' of ' + v.name;
 	const kept = v.kind === 'checkpoint' ? ' The scene on screen is kept as a checkpoint first.' : ' The scene on screen is kept as a version first.';
 	const crowdWords = !crowd ? '' : ' ' + crowd + (crowd === 1 ? ' other person is' : ' other people are') + ' here: everyone is asked to accept it.';
@@ -479,9 +484,11 @@ async function proposeVersion(v, lv) {
 		payload = null;
 	}
 	if (!payload) return fail('that version could not be read (its file may not be on this device yet: try again once it has arrived)');
+	const secret = lv.keptPrivate(v.name);
+	if (secret) return fail('"' + v.name + '" is kept private now: nothing was sent', { refused: true }); // since the person was asked
 	const afterApply = () => {
 		publishSceneVersion(v.name, v.hash);
-		lv.currentLevel.set({ hash: v.hash, name: v.name, signature: lv.sceneSignature(payload) });
+		lv.currentLevel.set({ hash: v.hash, name: v.name, signature: lv.sceneSignature(payload), ...(secret ? { private: true } : {}) });
 		lv.hideOldVersions(v.name);
 	};
 	const applied = await requestLoadPayload({ ...payload, name: v.name }, { backup: false, quiet: true, afterApply });

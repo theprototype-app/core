@@ -1,1 +1,0 @@
-- **For contributors:** the test suites added since 2.3.0 are now in the coverage map that picks which tests run first.

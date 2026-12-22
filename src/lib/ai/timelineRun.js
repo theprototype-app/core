@@ -282,7 +282,15 @@ async function storyPlan(v, prev) {
 	let cam = prev?.camera ? findObject(prev.camera) : null;
 	if (!cam?.userData?.camera) cam = tops.find((o) => o.name === 'Story camera' && o.userData?.camera) ?? make({ kind: 'camera', name: 'Story camera' });
 	if (!cam) return { error: 'shots: no story camera could be made here' };
-	const plan = planShots(r.list, { camera: cam.uuid, cast, places, sounds });
+	/** @type {Record<string, any>} a person's own camera moves, by name */
+	const moves = Object.create(null);
+	for (const b of r.list.beats) {
+		if (!b.saved || b.saved in moves) continue;
+		const m = await (await import('../cameraMoveLibrary.js')).loadMoveNamed(b.saved);
+		moves[b.saved] = 'move' in m ? m.move : null;
+		if ('error' in m) notes.push(b.id + '.camera.move "saved: ' + b.saved + '": ' + m.error + ', used still');
+	}
+	const plan = planShots(r.list, { camera: cam.uuid, cast, places, sounds, moves });
 	return { list: r.list, raw: r.raw, from, plan, camera: cam.uuid, standins, unresolved, notes };
 }
 

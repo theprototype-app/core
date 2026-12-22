@@ -24,7 +24,7 @@
 import { get } from 'svelte/store';
 import * as THREE from 'three';
 import { objectsGroup } from '../../stores/sceneStore';
-import { registerParkHook } from '../parkHooks';
+import { registerPosePark } from '../parkHooks';
 import { sessionNow } from '../sessionClock';
 import { servoState, commandServo, forgetServos, noteServoHeld } from './servoCore.js';
 import {
@@ -469,7 +469,7 @@ function park() {
 	parkedAt = performance.now();
 	parkedCount++;
 	let restored = false;
-	return () => {
+	return Object.assign(() => {
 		if (restored) return;
 		restored = true;
 		parkedCount = Math.max(0, parkedCount - 1);
@@ -478,7 +478,7 @@ function park() {
 			e.written = poseOf(n); // the posed pose is ours again: the next frame rebases from it
 		}
 		group?.updateMatrixWorld?.(true);
-	};
+	}, { nodes: lifted.map(([n]) => n) });
 }
 
 /** Is any constraint in the scene? (the export dialog shows "Bake constraints" only then) */
@@ -490,7 +490,7 @@ export function hasConstraints() {
 	return owners.size > 0;
 }
 
-let unregister = registerParkHook(park);
+let unregister = registerPosePark(park, { top: true, still: true });
 
 /** Test seam: forget everything (between unit runs). */
 export function resetConstraintRuntimeForTest() {
@@ -507,7 +507,7 @@ export function resetConstraintRuntimeForTest() {
 	memos.clear();
 	lastTick = 0;
 	unregister();
-	unregister = registerParkHook(park);
+	unregister = registerPosePark(park, { top: true, still: true });
 }
 
 /** Debug: what the runtime holds. */

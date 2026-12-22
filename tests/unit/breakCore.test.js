@@ -1,6 +1,6 @@
 // Settings made safe, what holds a wall up, and what a hit does to it.
 import { describe, expect, it } from 'vitest';
-import { breakableOf, webOf, strike, unheld, powerOf, hitOf, speedToBreak, BREAK_PRESETS } from '../../src/lib/breaking/breakCore.js';
+import { breakableOf, webOf, strike, unheld, weak, powerOf, hitOf, speedToBreak, BREAK_PRESETS } from '../../src/lib/breaking/breakCore.js';
 
 /** a wall of w x h unit blocks */
 function wall(w = 5, h = 4) {
@@ -44,6 +44,24 @@ describe('what holds it up', () => {
 		const got = unheld(webOf(wall(), 'bottom'), new Set([0, 1, 2, 3, 4]));
 		expect(got.length).toBe(1);
 		expect(got[0].length).toBe(15);
+	});
+});
+describe('what cannot stay up though it still touches', () => {
+	const wide = (/** @type {number} */ id, /** @type {number} */ y, /** @type {{to: number, area: number}[]} */ touches) => ({ id, center: [0, y + 0.5, 0], volume: 1, touches, min: [0, y, 0], max: [1, y + 1, 1] });
+	it('a piece that hangs on by a corner lets go, one with a good hold stays', () => {
+		// 1 sits on 0 and holds on to 2 by a corner
+		const web = webOf([wide(0, 0, []), wide(1, 1, [{ to: 0, area: 1 }, { to: 2, area: 0.1 }]), { ...wide(2, 0, []), center: [1, 0.5, 0] }], 'bottom');
+		expect(weak(web, new Set([0]))).toEqual([[1]]);
+		expect(weak(web, new Set([2]))).toEqual([]);
+	});
+	it('all that stands on a thin neck comes down in one, the neck with it', () => {
+		// ten blocks on ten more on ten more, each layer one body; all but one of the middle layer is out
+		const layer = (/** @type {number} */ from, /** @type {number} */ y) =>
+			Array.from({ length: 10 }, (_, i) => ({ ...wide(from + i, y, [...(i ? [{ to: from + i - 1, area: 1 }] : []), ...(y ? [{ to: from + i - 10, area: 1 }] : [])]), center: [i, y + 0.5, 0] }));
+		const web = webOf([...layer(0, 0), ...layer(10, 1), ...layer(20, 2)], 'bottom');
+		const out = (/** @type {number} */ n) => new Set(Array.from({ length: n }, (_, i) => 10 + i));
+		expect(weak(web, out(9)).map((l) => l.length)).toEqual([11]);
+		expect(weak(web, out(5))).toEqual([]);
 	});
 });
 describe('strike', () => {

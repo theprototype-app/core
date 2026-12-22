@@ -59,8 +59,10 @@ export function powerOf(cfg, speed, mass = 1) {
 }
 
 /**
- * @typedef {{ids: number[], center: Map<number, number[]>, links: Map<number, number[]>, held: Set<number>, reach: number}} Web
- *   reach: about the size of one piece
+ * @typedef {{ids: number[], center: Map<number, number[]>, links: Map<number, number[]>, held: Set<number>, reach: number,
+ *   grip: Map<number, Map<number, number>>, high: Map<number, number>, stands: boolean}} Web
+ *   reach: about the size of one piece; grip: by how much area each holds on to each; high: how high its middle is;
+ *   stands: its weight goes down through it, to what it stands on
  */
 
 /**
@@ -88,6 +90,11 @@ export function webOf(pieces, hold, world = {}) {
 			links.get(p.id)?.add(t.to);
 			links.get(t.to)?.add(p.id);
 		}
+	/** @type {Map<number, Map<number, number>>} */
+	const grip = new Map(pieces.map((p) => [p.id, new Map()]));
+	for (const p of pieces)
+		for (const t of p.touches)
+			if (links.get(p.id)?.has(t.to)) for (const [a, b] of [[p.id, t.to], [t.to, p.id]]) grip.get(a)?.set(b, Math.max(t.area, grip.get(a)?.get(b) ?? 0));
 	/** @type {Set<number>} */
 	const held = new Set();
 	// "down" is the face that looks down where the object stands, however it was turned
@@ -101,7 +108,8 @@ export function webOf(pieces, hold, world = {}) {
 	}
 	const volume = size[0] * size[1] * size[2];
 	const flat = size[thin] < Math.cbrt(volume / pieces.length) ? Math.sqrt(volume / Math.max(size[thin], 1e-6) / pieces.length) : Math.cbrt(volume / pieces.length);
-	return { ids: pieces.map((p) => p.id), center: new Map(pieces.map((p) => [p.id, p.center.map((v, i) => v * scale[i])])), links: new Map([...links].map(([id, s]) => [id, [...s].sort((a, b) => a - b)])), held, reach: flat || 0.1 };
+	return { ids: pieces.map((p) => p.id), center: new Map(pieces.map((p) => [p.id, p.center.map((v, i) => v * scale[i])])), links: new Map([...links].map(([id, s]) => [id, [...s].sort((a, b) => a - b)])), held, reach: flat || 0.1,
+		grip, high: new Map(pieces.map((p) => [p.id, p.center.reduce((n, v, i) => n + v * scale[i] * up[i], 0)])), stands: hold === 'bottom' };
 }
 
 /** what nothing holds up any more, as chunks that still hang together @param {Web} web @param {Set<number>} gone @returns {number[][]} */
@@ -128,6 +136,60 @@ export function unheld(web, gone) {
 	return web.ids.filter((id) => !gone.has(id) && !safe.has(id) && !seen.has(id)).map((id) => (seen.has(id) ? [] : spread(id, seen))).filter((l) => l.length);
 }
 
+/** a piece that has lost all but this share of its hold lets go */
+const HANGS = 0.25;
+/** what stands on less than this share of what it stood on comes down */
+const NECK = 0.16;
+
+/**
+ * What cannot stay up though it still touches: pieces that hang on by a corner, and all that stands on a thin neck.
+ * @param {Web} web @param {Set<number>} gone @returns {number[][]} chunks that come down
+ */
+export function weak(web, gone) {
+	const out = new Set(gone);
+	/** @type {number[][]} */
+	const falls = [];
+	for (let again = true; again; ) {
+		again = false;
+		for (const id of web.ids) {
+			if (out.has(id) || web.held.has(id)) continue;
+			let [was, is] = [0, 0];
+			for (const [to, area] of web.grip.get(id) ?? []) {
+				was += area;
+				if (!out.has(to)) is += area;
+			}
+			// (what has nothing left at all is found below, with what hangs on it)
+			if (!is || is >= was * HANGS) continue;
+			out.add(id);
+			falls.push([id]);
+			again = true;
+		}
+	}
+	if (web.stands) {
+		const levels = web.ids.map((id) => web.high.get(id) ?? 0).sort((a, b) => a - b);
+		for (let i = 1; i < 12; i++) {
+			const level = levels[Math.floor((levels.length * i) / 12)];
+			let [was, is] = [0, 0];
+			for (const [id, by] of web.grip) {
+				if ((web.high.get(id) ?? 0) >= level) continue;
+				for (const [to, area] of by) {
+					if ((web.high.get(to) ?? 0) < level) continue;
+					was += area;
+					if (!out.has(id) && !out.has(to)) is += area;
+				}
+			}
+			if (!is || is >= was * NECK) continue;
+			const under = new Set(web.ids.filter((id) => out.has(id) || (web.high.get(id) ?? 0) < level));
+			for (const list of unheld({ ...web, held: new Set() }, under)) {
+				falls.push(list);
+				for (const id of list) out.add(id);
+			}
+			break;
+		}
+	}
+	return [...falls, ...unheld(web, out)];
+}
+
 /**
  * What a hit takes out of it.
  * @param {Web} web @param {Breakable} cfg @param {Set<number>} gone what is out already
@@ -139,10 +201,12 @@ export function strike(web, cfg, gone, blow) {
 	const left = web.ids.filter((id) => !gone.has(id));
 	if (!left.length || (!blow.all && blow.w < 1)) return null;
 	const far = (/** @type {number} */ id) => Math.hypot(.../** @type {number[]} */ (web.center.get(id)).map((v, k) => v - blow.p[k]));
+	// stone and clay come apart into single pieces, boards and glass hold on to each other longer
+	const hard = cfg.pattern === 'stone' || cfg.pattern === 'brick';
 	if (blow.all) {
 		// close by it is in single pieces, further out a few still hang together: a corner of a crate, the neck of a vase
 		const at = left.map((id) => ({ id, far: far(id) })).sort((a, b) => a.far - b.far);
-		const single = Math.ceil(left.length * 0.45);
+		const single = Math.ceil(left.length * (hard ? 0.7 : 0.5));
 		const near = at.slice(0, single).map((p) => p.id);
 		const rest = new Set(at.slice(single).map((p) => p.id));
 		/** @type {number[][]} */
@@ -150,7 +214,7 @@ export function strike(web, cfg, gone, blow) {
 		for (const id of [...rest]) {
 			if (!rest.delete(id)) continue;
 			const list = [id];
-			const most = 2 + ((id * 7 + cfg.seed) % 5);
+			const most = 2 + ((id * 7 + cfg.seed) % (hard ? 2 : 4));
 			for (let i = 0; i < list.length && list.length < most; i++) for (const to of web.links.get(list[i]) ?? []) if (list.length < most && rest.delete(to)) list.push(to);
 			if (list.length > 1) falls.push(list);
 			else near.push(id);
@@ -163,8 +227,10 @@ export function strike(web, cfg, gone, blow) {
 	const near = left.map((id) => ({ id, far: far(id) })).sort((a, b) => a.far - b.far);
 	// a blow far from what is left of it hits nothing
 	if (near[0].far > reach + web.reach * 1.5) return null;
-	const loose = near.filter((p, i) => i === 0 || p.far <= reach).map((p) => p.id);
-	const falls = unheld(web, new Set([...gone, ...loose]));
+	// a few of the pieces that sit in the frame stay in it, as teeth
+	const tooth = (/** @type {{id: number, far: number}} */ p) => cfg.pattern === 'glass' && web.held.has(p.id) && p.far > reach * 0.5 && (p.id * 7 + cfg.seed) % 3 === 0 && !blow.radius;
+	const loose = near.filter((p, i) => i === 0 || (p.far <= reach && !tooth(p))).map((p) => p.id);
+	const falls = weak(web, new Set([...gone, ...loose]));
 	return { loose, falls };
 }
 

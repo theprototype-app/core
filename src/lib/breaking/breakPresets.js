@@ -23,7 +23,7 @@ export const BREAKABLES = {
 	stone: { name: 'Stone pillar', round: [0.35, 0.4, 3, 20], color: '#a39c90', look: { roughness: 0.9 }, breakable: { pattern: 'stone' } },
 	gate: { name: 'Wooden gate', boards: GATE, color: '#8a5f3a', look: { roughness: 0.85 }, breakable: { pattern: 'wood', pieces: 70 } },
 	crate: { name: 'Crate', boards: CRATE, color: '#b08550', look: { roughness: 0.85 }, breakable: { pattern: 'wood', pieces: 70, hold: 'none', strength: 0.35 }, mass: 8 },
-	vase: { name: 'Vase', color: '#c2744a', look: { roughness: 0.45 }, breakable: { pattern: 'stone', pieces: 28, strength: 0.1, hold: 'none', inside: '#dba88a', debris: 12, dust: 0.25 }, mass: 1.5 }
+	vase: { name: 'Vase', color: '#c2744a', look: { roughness: 0.45 }, breakable: { pattern: 'stone', pieces: 28, strength: 0.1, hold: 'none', inside: '#e6cdb4', debris: 12, dust: 0.25 }, mass: 1.5 }
 };
 /** @param {any} preset */
 const own = (preset) => (typeof preset === 'string' && Object.hasOwn(BREAKABLES, preset) ? BREAKABLES[preset] : BREAKABLES.brick);

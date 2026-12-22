@@ -18,7 +18,7 @@ const FADE_S = 0.8;
 const CRACK = 2.2;
 /** a few pieces that hang together take more */
 const SMALL = 7;
-const CRACK_SMALL = 6.5;
+const CRACK_SMALL = 3.6;
 const FELL = -80;
 /** rubble meets the scene and other rubble */
 const GROUPS = 0x0001ffff;
@@ -167,7 +167,7 @@ export function createRubble(RAPIER) {
 	/** it hit something: smaller chunks, each with what it had @param {Chunk} c @param {any} b */
 	function crack(c, b) {
 		const free = Math.max(1, b.bodies - bodies);
-		const lists = clusters(c.ids, c.it.web.links, Math.max(1, Math.ceil(c.ids.length / 6), Math.ceil(c.ids.length / free)));
+		const lists = clusters(c.ids, c.it.web.links, Math.max(1, Math.ceil(c.ids.length / 14), Math.ceil(c.ids.length / free)));
 		if (lists.length < 2) return;
 		const pose = poseOf(c);
 		const spin = c.body.angvel();

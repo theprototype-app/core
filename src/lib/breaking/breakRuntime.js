@@ -336,12 +336,20 @@ function take(it, raw, shaken = true) {
 		const out = _v.set(c[0] - hit.p[0], c[1] - hit.p[1], c[2] - hit.p[2]).applyQuaternion(it.pose.quaternion);
 		const far = out.length() / reach;
 		out.normalize();
-		const push = speed * (1 - 0.65 * far) * (0.7 + rnd() * 0.6);
+		// a third of them only drops: it lies under the hole
+		const push = speed * (1 - 0.65 * far) * (0.7 + rnd() * 0.6) * (rnd() < 0.35 ? 0.12 : 1);
 		const v = [along.x * push + out.x * push * 0.35 + own.x, along.y * push + out.y * push * 0.35 + own.y + rnd() * 0.4, along.z * push + out.z * push * 0.35 + own.z];
 		const spin = push * 1.6;
 		rubble.add(it, ids, { v, w: [(rnd() - 0.5) * spin, (rnd() - 0.5) * spin, (rnd() - 0.5) * spin] }, b, undefined, undefined, age);
 	}
-	for (const ids of falls) rubble.add(it, ids, { v: [own.x + along.x * 0.15, own.y, own.z + along.z * 0.15], w: [0, 0, 0] }, b, undefined, undefined, age);
+	// a small lump of stone does not fall as one: it is in ones and twos before it lands
+	const crumbles = it.cfg.pattern === 'stone' || it.cfg.pattern === 'brick';
+	const parts = falls.flatMap((ids) => (crumbles && ids.length <= 24 ? clusters(ids, it.web.links, b.low ? 4 : 1 + (ids[0] % 2)) : [ids]));
+	for (const ids of parts) {
+		const rnd = random(it.cfg.seed + ids[0] * 17);
+		const off = () => (parts.length > falls.length ? (rnd() - 0.5) * 0.7 : 0);
+		rubble.add(it, ids, { v: [own.x + along.x * 0.15 + off(), own.y, own.z + along.z * 0.15 + off()], w: [off() * 3, off() * 3, off() * 3] }, b, undefined, undefined, age);
+	}
 	it.loose++;
 	if (age < 1) crashAt(it, at, hit.w, loose.length + falls.flat().length);
 }
@@ -352,7 +360,7 @@ const _tilt = new THREE.Euler();
 function shake(it, hit, shaken) {
 	const cracked = (/** @type {number} */ id) => {
 		const c = shaken && it.cut.get(id)?.center;
-		return !!c && Math.hypot(c[0] - hit.p[0], c[1] - hit.p[1], c[2] - hit.p[2]) < it.web.reach * (it.cfg.pattern === 'glass' ? 5 : 2.2);
+		return !!c && Math.hypot(c[0] - hit.p[0], c[1] - hit.p[1], c[2] - hit.p[2]) < it.web.reach * (it.cfg.pattern === 'glass' ? 5 : 3.6);
 	};
 	const wide = it.web.reach * (1.8 + Math.sqrt(hit.w) * 0.9);
 	const most = Math.min(0.035, it.web.reach * (it.cfg.pattern === 'glass' ? 0.012 : it.cfg.pattern === 'brick' ? 0.12 : 0.08));

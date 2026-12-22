@@ -219,13 +219,13 @@ export function crashAt(it, at, w, pieces, dv = 0, under = null) {
 	// crumbs are of what it is made of: its inside, its skin, and the mortar between bricks
 	const tones = [color, color, it.skin ?? color, cfg.pattern === 'brick' ? new THREE.Color(0xb9afa2) : cfg.pattern === 'wood' ? color.clone().lerp(new THREE.Color(0xf3deb4), 0.5) : it.skin ?? color];
 	// ground glass is white
-	if (cfg.pattern === 'glass') color.lerp(new THREE.Color(0xffffff), 0.7);
+	if (cfg.pattern === 'glass') color.lerp(new THREE.Color(0xffffff), 0.4);
 	const pale = color.clone().lerp(new THREE.Color(0xd8c8b0), 0.35).multiplyScalar(0.6);
 	const rnd = Math.random;
-	const spread = size * (first ? Math.min(4, 1 + Math.sqrt(pieces) * 0.35) : 0.7);
+	const spread = size * (first ? Math.min(4, 1 + Math.sqrt(pieces) * 0.35) : Math.min(3, 0.55 + Math.sqrt(pieces) * 0.22));
 	const ground = first ? (it.ground ?? { y: at.y - 1 }) : { y: Math.min(at.y - 0.05, under ?? Infinity) };
 	const floor = ground.y;
-	const clouds = Math.round(cfg.dust * (first ? 6 + hard * 14 : hard * 5));
+	const clouds = Math.round(cfg.dust * (first ? 6 + hard * 14 : hard * (5 + Math.min(16, pieces / 4))));
 	for (let i = 0; i < clouds; i++) {
 		if (puffs.length >= PUFFS) puffs.shift();
 		// most of it rolls out low over the floor, the rest hangs where it broke
@@ -235,7 +235,7 @@ export function crashAt(it, at, w, pieces, dv = 0, under = null) {
 	}
 	const few = get(isVRMode) || get(deviceClass) !== 'desktop' ? 0.25 : 1;
 	// what comes down of it, on a floor and not on a phone
-	const layers = few < 1 || cfg.pattern === 'glass' ? 0 : Math.round(cfg.dust * (first ? 9 + hard * 13 : hard * 5));
+	const layers = few < 1 || cfg.pattern === 'glass' ? 0 : Math.round(cfg.dust * (first ? 9 + hard * 13 : hard * (5 + Math.min(12, pieces / 5))));
 	for (let i = 0; i < layers; i++) {
 		if (patches.length >= FILMS) patches.shift();
 		const [turn, far] = [rnd() * 6.283, spread * (0.2 + rnd() * 1.1)];
@@ -246,7 +246,7 @@ export function crashAt(it, at, w, pieces, dv = 0, under = null) {
 	const thin = it.web && it.cut && [...it.cut.values()].reduce((n, p) => n + p.volume, 0) < it.cut.size * size ** 3 * 0.25;
 	const shape = thin && cfg.pattern === 'stone' ? SHAPE.flake : (SHAPE[cfg.pattern] ?? SHAPE.stone);
 	// between the pieces and the grit: some as big as a fist
-	const fists = Math.round((first ? 18 + hard * 42 : hard * 5) * (few < 1 ? 0.5 : 1));
+	const fists = Math.round((first ? 30 + hard * 60 : hard * 9) * (few < 1 ? 0.5 : 1));
 	const lies = Math.min(cfg.debris, 40);
 	for (let i = 0; i < chips + fists; i++) {
 		if (bits.length >= CRUMBS * few) bits.shift();
@@ -255,7 +255,7 @@ export function crashAt(it, at, w, pieces, dv = 0, under = null) {
 		const v = new THREE.Vector3(rnd() - 0.5, rnd() * 0.8, rnd() - 0.5).multiplyScalar(i < fists ? 0.7 + far * 2.2 : 0.8 + far * 5 * (0.4 + hard));
 		const p = at.clone().add(new THREE.Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).multiplyScalar(spread * 0.9));
 		p.y = Math.max(p.y, floor + 0.02);
-		const big = i < fists ? Math.min(0.1, size * (0.09 + rnd() ** 1.6 * 0.2)) : Math.min(0.09, size * (0.022 + rnd() ** 4 * 0.12));
+		const big = i < fists ? Math.min(0.2, size * (0.1 + rnd() ** 2 * 0.34)) : Math.min(0.09, size * (0.022 + rnd() ** 4 * 0.12));
 		const tone = tones[Math.floor(rnd() * 4)].clone().multiplyScalar(0.7 + rnd() * 0.5);
 		bits.push({ p, v, r: new THREE.Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize(), w: (rnd() - 0.5) * 30, turn: rnd() * 6,
 			// the big ones first, the grit trickles after

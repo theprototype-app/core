@@ -52,6 +52,7 @@ import { sceneJoints, deleteJoint } from '$lib/joints';
 import { graphToText } from '$lib/graphText';
 import { findNodeSpec } from '$lib/nodeCatalog';
 import { SOFT_KINDS, softCommandOf } from '$lib/softbody/softPresets.js'; // cloth and ropes
+import { loadSoft } from '$lib/softbody/softProps.js';
 import { ARCH_KINDS, archCommand, archKindOf } from './archKinds.js'; // 110-arrange (row 14)
 // 2.0 N2: the graph as read-only code (contract 1.10.0)
 import { aiReferences, behaviourHost } from './aiExtensions.js';
@@ -1772,6 +1773,7 @@ async function runBuildCall(args, opts) {
 	};
 	/** gaps-ai-build-tools: rows with a material block, applied once the objects stand @type {{uuid: string, material: any, row: any}[]} */
 	const withMaterial = [];
+	if (plan.objects.some((/** @type {any} */ s) => softCommandOf(s?.primitive))) await loadSoft();
 	try {
 		const done = await runBuild(plan, {
 			sceneRef: sceneRefOf,
@@ -1977,6 +1979,7 @@ async function dispatchCases(name, args, opts, rawName, physics) {
 			if (specs.some((/** @type {any} */ s) => s?.kind === 'decal')) decalEditMod = await import('../decalEdit.js');
 			// 110: Measure's kept item, the same lazy way
 			if (specs.some((/** @type {any} */ s) => s?.kind === 'measurement')) measureItemsMod = await import('$lib/measureItems');
+			if (specs.some((/** @type {any} */ s) => softCommandOf(s?.primitive))) await loadSoft();
 			const results = specs.map((/** @type {any} */ s) => createOne(s));
 			const withMaterial = results.flatMap((/** @type {any} */ r, /** @type {number} */ i) => (!r.error && specs[i]?.material !== undefined ? [{ uuid: r.uuid, material: specs[i].material, row: r }] : []));
 			if (withMaterial.length) await applyCreateMaterials(withMaterial, opts);

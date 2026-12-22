@@ -92,7 +92,7 @@ export default {
 			params: [{ key: 'when', kind: 'select', options: ['first', 'every', 'piece'] }],
 			sockets: { out: 'event', outHandles: { torn: 'number' } },
 			card: 'AnimationNode',
-			eval: (node, at, rt) => ({ ...shared.evalSensorEdge(node, at, rt), __handles: { torn: rt.tornShare.get(node.id) ?? 0 } })
+			eval: (node, at, rt) => ({ ...shared.evalSensorEdge(node, at, rt), __handles: { torn: rt.softNow()?.tornShare.get(node.id) ?? 0 } })
 		},
 		// the other way round: a node tears it
 		{
@@ -116,7 +116,7 @@ export default {
 			card: 'AnimationNode',
 			eval(node, { input }, rt) {
 				const target = input('target', null) || rt.implicitOwnerOf(node);
-				const s = typeof target === 'string' ? rt.ropePull(rt.sceneObjects, rt.sceneObjects?.getObjectByProperty('uuid', target)) : null;
+				const s = typeof target === 'string' ? rt.softNow()?.ropePull(rt.sceneObjects, rt.sceneObjects?.getObjectByProperty('uuid', target)) : null;
 				return { __default: s?.pull ?? 0, __handles: { span: s?.span ?? 0, length: s?.length ?? 0 } };
 			}
 		},

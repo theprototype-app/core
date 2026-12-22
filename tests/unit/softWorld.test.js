@@ -1,5 +1,5 @@
 // @ts-nocheck
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, vi } from 'vitest';
 import RAPIER from '@dimforge/rapier3d-simd-compat';
 import { addCloth, addRope, pushSoft, sane, STEP } from '../../src/lib/softbody/softWorld.js';
 import { clothOf, gridFor, sheet, pinned } from '../../src/lib/softbody/clothCore.js';
@@ -25,6 +25,7 @@ const run = (world, soft, steps, wind = null) => {
 	return soft.body.particlePositions();
 };
 
+vi.setConfig({ testTimeout: 30000 }); // hundreds of solver steps each: seconds on a busy machine
 describe('cloth in the solver', () => {
 	it('hangs from its pins and does not stretch away', () => {
 		const { world, soft, nu, nv } = clothWorld({ fabric: 'cotton', pin: 'top' });

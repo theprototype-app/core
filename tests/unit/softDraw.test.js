@@ -104,3 +104,31 @@ describe('the drawn rope', () => {
 		expect(facing(l.positions, l.normals, l.index)).toBe(0);
 	});
 });
+
+describe('the drawn sheet is smoother than its grid', () => {
+	it('a one-cell zigzag goes, a long fold stays, pins do not move', async () => {
+		const { softenSheet, softenMesh } = await import('../../src/lib/softbody/softDraw.js');
+		const [nu, nv] = [17, 9];
+		const p = new Float32Array(nu * nv * 3);
+		for (let j = 0; j < nv; j++)
+			for (let i = 0; i < nu; i++) p.set([i * 0.1, -j * 0.1, 0.05 * Math.sin((i / 16) * Math.PI * 2) + (i & 1 ? 0.01 : -0.01)], (j * nu + i) * 3);
+		const out = softenSheet(p, nu, nv, new Float32Array(p.length), [5]);
+		const z = (/** @type {ArrayLike<number>} */ a, /** @type {number} */ i) => a[(4 * nu + i) * 3 + 2];
+		for (let i = 2; i < nu - 2; i++) expect(Math.abs(z(out, i) - 0.05 * Math.sin((i / 16) * Math.PI * 2))).toBeLessThan(0.003);
+		expect([...out.slice(15, 18)]).toEqual([...p.slice(15, 18)]);
+		expect(out[(4 * nu) * 3]).toBeCloseTo(0);
+		// a sheet folded over an edge: the fold keeps at least three quarters of its height
+		const fold = new Float32Array(p.length);
+		for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) fold.set([i * 0.1, -Math.abs(i - 8) * 0.1, j * 0.1], (j * nu + i) * 3);
+		expect(softenSheet(fold, nu, nv, new Float32Array(p.length), [])[(4 * nu + 8) * 3 + 1]).toBeGreaterThan(-0.0251);
+		const flat = softenMesh(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), [0, 1, 2], new Float32Array(9), [0, 1, 2]);
+		expect([...flat]).toEqual([0, 0, 0, 1, 0, 0, 0, 1, 0]);
+	});
+	it('the corners of a leaning sheet are its corners', async () => {
+		const { pinned } = await import('../../src/lib/softbody/clothCore.js');
+		const { sheet } = await import('../../src/lib/softbody/clothCore.js');
+		const s = sheet(2, 1, 9, 5);
+		for (let i = 0; i < s.positions.length; i += 3) s.positions[i + 2] = -s.positions[i + 1] * 3;
+		expect(pinned(s.positions, 'corners', [])).toEqual([0, 8, 36, 44]);
+	});
+});

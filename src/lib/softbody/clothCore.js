@@ -74,16 +74,22 @@ export function clothOf(raw) {
 	};
 }
 
+/** metres: a longer side than this is no cloth */
+export const MAX_SHEET = 1000;
+
 /**
  * A sheet's grid: square cells, `detail` cells along the longer side, never over `cap` particles.
  * @param {number} width @param {number} height @param {number} detail 1..3 @param {number} cap
  * @returns {{nu: number, nv: number}} particles across and down (2 at least)
  */
 export function gridFor(width, height, detail, cap) {
-	const w = Math.max(1e-3, Math.abs(width));
-	const h = Math.max(1e-3, Math.abs(height));
+	// a size no scene has (a scale of 1e200, not a number) must not keep the search below going
+	const side = (/** @type {number} */ v) => (Number.isFinite(v) ? Math.min(MAX_SHEET, Math.max(1e-3, Math.abs(v))) : MAX_SHEET);
+	const w = side(width);
+	const h = side(height);
 	const long = [14, 24, 34][Math.min(3, Math.max(1, Math.round(detail))) - 1];
-	let cell = Math.max(w, h) / long;
+	// the coarse one also stops at six centimetres (six cells at least): a pennant does not need a sail's grid
+	let cell = Math.max(w, h) / (long === 14 ? Math.min(14, Math.max(6, Math.max(w, h) / 0.06)) : long);
 	for (;;) {
 		const nu = Math.max(2, Math.round(w / cell) + 1);
 		const nv = Math.max(2, Math.round(h / cell) + 1);
@@ -185,10 +191,9 @@ export function pinned(particles, pin, points) {
 		}
 		out.add(best);
 	};
-	if (pin === 'points') {
-		for (const p of points) nearest(p[0], p[1], p[2]);
-		return [...out].sort((a, b) => a - b);
-	}
+	// single points hold with an edge too (a sail: its mast side, and the corner out on the boom)
+	for (const p of points) nearest(p[0], p[1], p[2]);
+	if (pin === 'points') return [...out].sort((a, b) => a - b);
 	const lo = [Infinity, Infinity, Infinity];
 	const hi = [-Infinity, -Infinity, -Infinity];
 	for (let i = 0; i < count * 3; i++) {
@@ -203,9 +208,14 @@ export function pinned(particles, pin, points) {
 	if (pin === 'corners' || pin === 'topcorners') {
 		for (const x of [lo[0], hi[0]])
 			for (const v of pin === 'corners' ? [top, bottom] : [top]) {
-				const at = [x, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2];
-				at[up] = v;
-				nearest(at[0], at[1], at[2]);
+				// (the depth does not count: on a sheet that leans, the middle of its box is nowhere near a corner)
+				let best = 0;
+				let far = Infinity;
+				for (let i = 0; i < count; i++) {
+					const d = (particles[i * 3] - x) ** 2 + (particles[i * 3 + up] - v) ** 2;
+					if (d < far) [best, far] = [i, d];
+				}
+				out.add(best);
 			}
 		return [...out].sort((a, b) => a - b);
 	}

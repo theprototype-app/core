@@ -174,6 +174,8 @@ export function exportScene(uuids) {
 				o.geometry = surface;
 				delete o.userData.subdiv;
 				delete o.userData.modifiers;
+				delete o.userData.cloth;
+				delete o.userData.rope;
 			});
 			root.matrixWorld.decompose(copy.position, copy.quaternion, copy.scale);
 			/** @type {any[]} */

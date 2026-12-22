@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { get, writable } from 'svelte/store';
 import { globalScene, globalCamera, globalRenderer, objectsGroup } from '../../stores/sceneStore';
-import { setSoft } from './softProps.js';
+import { setSoft } from './softSet.js';
 import { clothOf, MAX_PIN_POINTS } from './clothCore.js';
 import { ropeOf } from './ropeCore.js';
 import { restPlaces, softSurfaceOf } from './softRuntime.js';

@@ -625,7 +625,7 @@ export default {
 			sockets: { out: 'effect', in: { held: 'boolean', wind: 'number' } },
 			flags: ['poseFree', 'directTarget'],
 			tick(anim, { object, data }, rt) {
-				if (object.userData?.cloth) rt.driveSoft(object.uuid, { go: data.held === false || data.held === 0, wind: Number(data.wind) });
+				if (object.userData?.cloth) rt.softNow()?.driveSoft(object.uuid, { go: data.held === false || data.held === 0, wind: Number(data.wind) });
 			},
 			card: 'AnimationNode'
 		},
@@ -645,7 +645,7 @@ export default {
 			aliases: ['winch'],
 			flags: ['poseFree', 'directTarget'],
 			tick(anim, { object, data }, rt) {
-				if (object.userData?.rope && data.enabled !== false && data.enabled !== 0) rt.driveSoft(object.uuid, { length: Number(data.length) });
+				if (object.userData?.rope && data.enabled !== false && data.enabled !== 0) rt.softNow()?.driveSoft(object.uuid, { length: Number(data.length) });
 			},
 			card: 'AnimationNode'
 		},

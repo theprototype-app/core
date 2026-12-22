@@ -19,11 +19,11 @@ import { playerPositions } from '../motion/players.js';
 import { hasWind, windAt, onWindTick } from '../wind/windField.js';
 import { session as editSession } from '../editSessionState';
 import { deviceClass } from '../deviceClass.js';
-import { clothOf, gridFor, sheet, weld, pinned, gatherPins } from './clothCore.js';
+import { clothOf, gridFor, MAX_SHEET, sheet, weld, pinned, gatherPins } from './clothCore.js';
 import { driven } from './softLoad.js';
 import { ropeOf, hang, ropePoints, frames } from './ropeCore.js';
 import { addCloth, addRope, pushSoft, sane } from './softWorld.js';
-import { refineSheet, normalsOf, quarter, ropeCurve, tubePlan, tubeIndex, writeTube, chainPlan, linkMatrix, linkShape } from './softDraw.js';
+import { refineSheet, softenSheet, softenMesh, normalsOf, quarter, ropeCurve, tubePlan, tubeIndex, writeTube, chainPlan, linkMatrix, linkShape } from './softDraw.js';
 import { startTear, followTears, judge, putAway, forgetTears, bladesOf, tickTears, onTearChange, tornDrawing, drawTorn } from './tearRuntime.js';
 
 /** particles: the most one cloth may have, and the most that move at once; steps a second
@@ -31,7 +31,7 @@ import { startTear, followTears, judge, putAway, forgetTears, bladesOf, tickTear
 export const BUDGET = {
 	desktop: { one: 1024, all: 2400, rope: 96, hz: 60, low: false },
 	phone: { one: 400, all: 700, rope: 40, hz: 30, low: true },
-	xr: { one: 300, all: 500, rope: 32, hz: 30, low: true }
+	xr: { one: 300, all: 400, rope: 32, hz: 30, low: true }
 };
 const SETTLE_S = 1; // simulated out of sight before it is first shown
 const FELL = 60; // metres from where it began: gone, not falling for ever
@@ -62,6 +62,8 @@ let RAPIER = null;
 let loading = null;
 /** @type {import('../sim/queryWorld.js').QueryWorld | null} */
 let qw = null;
+/** cloths and ropes one device takes on at all */
+const MAX_SOFT = 256;
 /** @type {any[]} */
 let playerBodies = [];
 let revision = -1;
@@ -72,6 +74,7 @@ let clock = 0;
 let last = 0;
 let owed = 0;
 let calm = 0;
+let slow = false;
 const stats = { steps: 0, stepMs: 0, builds: 0 };
 
 let windClock = 0;
@@ -81,6 +84,9 @@ const budget = () => BUDGET[get(isVRMode) ? 'xr' : get(deviceClass) === 'desktop
 const _m = new THREE.Matrix4();
 const _v = new THREE.Vector3();
 const _o = new THREE.Vector3();
+
+/** the scene's objects by id, as of the last scan (a cloth fastened to something that is gone asks every frame) @type {Map<string, any>} */
+let byUuid = new Map();
 
 /** @param {any} object @param {any} group */
 function shown(object, group) {
@@ -98,7 +104,7 @@ function holdMatrix(it) {
 	const to = it.cfg.to;
 	if (to) {
 		if (!it.holder?.parent) {
-			const target = get(objectsGroup)?.getObjectByProperty('uuid', to.uuid);
+			const target = byUuid.get(to.uuid);
 			it.holder = to.bone ? (target?.getObjectByName(to.bone) ?? null) : (target ?? null);
 		}
 		if (it.holder) {
@@ -117,7 +123,7 @@ function endAt(it, side, out) {
 	const holder = side === 'a' ? 'holdA' : 'holdB';
 	let from = it.object;
 	if (end.uuid) {
-		if (!it[holder]?.parent) it[holder] = get(objectsGroup)?.getObjectByProperty('uuid', end.uuid) ?? null;
+		if (!it[holder]?.parent) it[holder] = byUuid.get(end.uuid) ?? null;
 		if (!it[holder]) return null;
 		from = it[holder];
 	}
@@ -139,7 +145,9 @@ function clothShape(geo, cfg, cap, scale) {
 		across.sub(o);
 		down.sub(o);
 		if (o.clone().add(across).add(down).distanceTo(far) < 1e-4 * (across.length() + down.length()) && across.length() && down.length()) {
-			const { nu, nv } = gridFor(across.clone().multiply(scale).length(), down.clone().multiply(scale).length(), cfg.detail, cap);
+			const [wide, high] = [across.clone().multiply(scale).length(), down.clone().multiply(scale).length()];
+			if (!(wide <= MAX_SHEET && high <= MAX_SHEET)) return null;
+			const { nu, nv } = gridFor(wide, high, cfg.detail, cap);
 			const s = sheet(1, 1, nu, nv);
 			for (let i = 0; i < nu * nv; i++) {
 				const [u, v] = [s.positions[i * 3] + 0.5, 0.5 - s.positions[i * 3 + 1]];
@@ -153,7 +161,9 @@ function clothShape(geo, cfg, cap, scale) {
 		if (a) for (let i = 0; i < pos.count; i++) for (let q = 0; q < n; q++) out[i * n + q] = a.getComponent(i, q);
 		return out;
 	};
-	if (pos.count > cap * 8) return null;
+	// (a small mesh can still name a great many faces, and every cut makes four of each)
+	const most = cap * 8;
+	if (pos.count > most || (geo.index?.count ?? 0) / 3 > most) return null;
 	let positions = plain(pos, 3);
 	let uvs = plain(geo.attributes.uv, 2);
 	/** @type {Uint32Array} */
@@ -163,7 +173,7 @@ function clothShape(geo, cfg, cap, scale) {
 	// a mesh of a few big faces cannot fold: cut its faces until it has cells to fold along
 	const want = Math.min(cap, [120, 300, 700][cfg.detail - 1]);
 	let times = 0;
-	while ((w.particles.length / 3) * 3.6 < want * 1.8 && times < 6) {
+	while ((w.particles.length / 3) * 3.6 < want * 1.8 && times < 6 && (index.length / 3) * 4 <= most) {
 		const q = quarter(positions, uvs, index);
 		const next = weld(q.positions, q.index);
 		if (next.particles.length / 3 > cap) break;
@@ -211,6 +221,16 @@ function undress(it) {
 	it.dressed = false;
 }
 
+/** cloth folds are a few steps of a shadow map deep, so their shadow on each other comes out as saw teeth: a cloth's shadow
+ *  starts SHADE metres behind it. Folds do not shade each other, nor does a cloth what it lies on. */
+const SHADE = 0.1;
+const shade = new THREE.MeshDepthMaterial({ polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 4 });
+shade.onBeforeCompile = (shader) => {
+	shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+	mvPosition.z -= ${SHADE};
+	gl_Position = projectionMatrix * mvPosition;`);
+};
+
 /** @param {any} it @param {any} geometry @param {number} [links] */
 function surfaceFor(it, geometry, links) {
 	const s = links ? new THREE.InstancedMesh(geometry, it.object.material, links) : new THREE.Mesh(geometry, it.object.material);
@@ -219,6 +239,8 @@ function surfaceFor(it, geometry, links) {
 	s.matrixAutoUpdate = false;
 	s.matrixWorldAutoUpdate = false;
 	s.raycast = () => {};
+	// (a cut-out material keeps three's own, which cuts the shadow too)
+	if (![it.object.material].flat().some((/** @type {any} */ m) => m?.alphaTest > 0)) s.customDepthMaterial = shade;
 	geometry.boundingSphere = new THREE.Sphere();
 	if (links) /** @type {any} */ (s).boundingSphere = new THREE.Sphere();
 	it.surface = s;
@@ -308,7 +330,8 @@ function buildCloth(it, b) {
 	it.reach = box.getSize(new THREE.Vector3()).length() * 1.6 + 0.5;
 	// a cell's half: thin enough to lie close, thick enough not to be stepped through
 	const cell = Math.sqrt((it.reach * it.reach) / 8 / Math.max(1, n));
-	it.thick = Math.min(0.04, Math.max(0.008, cell * 0.25));
+	// a cloth that lies on something keeps farther off it: an edge between two particles must not come through
+	it.thick = Math.min(0.04, Math.max(0.008, cell * (cfg.pin === 'none' ? 0.4 : 0.25)));
 	it.soft = addCloth(RAPIER, qw?.world, { particles: world, triangles, pins, cloth: cfg, radius: it.thick });
 	if (!it.soft) return note(object.uuid, 'big');
 	it.begin = box.getCenter(new THREE.Vector3());
@@ -397,7 +420,19 @@ function keyOf(object, cfg, /** @type {'cloth' | 'rope'} */ kind) {
 function scan(root) {
 	/** @type {Set<string>} */
 	const live = new Set();
-	root.traverse((/** @type {any} */ object) => {
+	byUuid = new Map();
+	root.traverse((/** @type {any} */ o) => void byUuid.set(o.uuid, o));
+	for (const object of byUuid.values()) scanOne(object, live);
+	for (const [uuid, it] of items)
+		if (!live.has(uuid)) {
+			drop(it);
+			items.delete(uuid);
+			forgetTears(uuid);
+			note(uuid, null);
+		}
+}
+/** @param {any} object @param {Set<string>} live */
+function scanOne(object, live) {
 		if (!object.isMesh || !(object.userData?.cloth || object.userData?.rope)) return;
 		const kind = object.userData.cloth ? 'cloth' : 'rope';
 		const raw = object.userData[kind];
@@ -414,21 +449,16 @@ function scan(root) {
 			if (it.soft && it.cfg) it.soft.wind = it.cfg.wind;
 		}
 		if (!it.cfg) return;
+		if (live.size >= MAX_SOFT) return note(object.uuid, 'budget');
 		live.add(object.uuid);
 		items.set(object.uuid, it);
 		const key = keyOf(object, it.cfg, kind);
-		if (it.key === key) return;
+		// (a rope whose end was not there yet is tried again)
+		if (it.key === key && !(kind === 'rope' && !it.surface && get(softNotes)[object.uuid] === 'end')) return;
+		if (it.key !== key) it.broke = [];
 		drop(it);
 		it.key = key;
 		it.stale = true;
-	});
-	for (const [uuid, it] of items)
-		if (!live.has(uuid)) {
-			drop(it);
-			items.delete(uuid);
-			forgetTears(uuid);
-			note(uuid, null);
-		}
 }
 
 const needsEngine = () => [...items.values()].some((it) => it.kind === 'cloth' || !it.cfg.still);
@@ -598,9 +628,14 @@ function move(root, camera) {
 	const eye = camera?.getWorldPosition ? camera.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3();
 	all.sort((p, q) => (p.centre ?? p.begin).distanceToSquared(eye) - (q.centre ?? q.begin).distanceToSquared(eye));
 	let used = 0;
+	let settling = 0;
 	for (const it of all) {
-		const fits = used + it.soft.count <= b.all || used === 0;
+		// one that has not settled yet gets its turn over the budget too, a few at a time (that is out of sight, in
+		// slices): then it holds a hung shape, not a flat one
+		const turn = it.age < SETTLE_S && settling + it.soft.count <= b.one * 2;
+		const fits = used + it.soft.count <= b.all || used === 0 || turn;
 		if (it.on && fits) used += it.soft.count;
+		if (it.on && turn) settling += it.soft.count;
 		if (it.on) note(it.object.uuid, fits ? null : 'budget');
 		const run = it.on && fits;
 		if (it.run !== run) {
@@ -611,7 +646,10 @@ function move(root, camera) {
 	}
 	const soft = all.filter((it) => it.run);
 	const fresh = soft.filter((it) => it.age < SETTLE_S);
-	const tick = 1 / b.hz;
+	// a step that costs too much of a frame runs half as often (the drawing between steps stays smooth), and comes back
+	// only when it would clearly fit
+	if (slow ? stats.stepMs < 2.5 : stats.stepMs > 5) slow = !slow;
+	const tick = 1 / (slow ? Math.min(30, b.hz) : b.hz);
 	if (fresh.length && dt > 0) {
 		// settling happens out of sight and faster than the clock; what already hangs does not run ahead with it
 		const rest = soft.filter((it) => it.age >= SETTLE_S);
@@ -633,6 +671,8 @@ function move(root, camera) {
 			it.held = [];
 			it.gone_ = false; // let go by a node: hold() lets the new one go too
 			drawnTorn(it);
+			it.was = it.points;
+			it.shown = it.points.slice();
 			it.fresh = true;
 			calm = 0;
 		}
@@ -646,26 +686,35 @@ function move(root, camera) {
 	owed = Math.min(owed + dt, tick * 3);
 	clock = windClock - owed;
 	let stepped = false;
+	let ran = 0;
 	const t0 = performance.now();
 	while (owed >= tick) {
 		step(soft, tick);
 		owed -= tick;
 		stepped = true;
+		ran++;
 	}
-	if (!stepped) return;
-	stats.stepMs = stats.stepMs * 0.9 + (performance.now() - t0) * 0.1;
+	if (!stepped) return blend(soft, owed / tick);
+	stats.stepMs = stats.stepMs * 0.95 + ((performance.now() - t0) / ran) * 0.05;
 	let quick = 0;
 	for (const it of soft) {
 		const p = it.soft.body.particlePositions();
 		const was = it.points;
 		if (was && was.length === p.length) for (let i = 0; i < p.length; i++) quick = Math.max(quick, Math.abs(p[i] - was[i]));
 		else quick = 1;
+		it.was = was?.length === p.length ? was : p;
 		it.points = p;
-		it.fresh = true;
 		if (it.tear) putAway(it);
 		if (!sane(p, it.reach * 3)) {
-			// it blew apart: hung again from the authored shape
-			it.stale = true;
+			// it blew apart: hung again from the authored shape, unless it keeps doing that
+			const t = performance.now();
+			it.broke = [...(it.broke ?? []).filter((/** @type {number} */ x) => t - x < 5000), t];
+			it.points = it.was = it.shown = null;
+			if (it.broke.length < 4) it.stale = true;
+			else {
+				drop(it);
+				note(it.object.uuid, 'broke');
+			}
 		} else if (Math.hypot(p[0] - it.begin.x, p[1] - it.begin.y, p[2] - it.begin.z) > FELL && !it.soft.pins.length) {
 			it.gone = true;
 			it.soft.body.setEnabled(false);
@@ -675,14 +724,27 @@ function move(root, camera) {
 	// under 3 mm/s everywhere for a while, with nothing pushing: it rests until something does
 	calm = quick < 0.003 * tick * 3 ? calm + dt : 0;
 	const at = performance.now();
-	for (const it of soft) if (it.kind === 'cloth' && !it.stale && it.age >= SETTLE_S) judge(it, at);
+	for (const it of soft) if (it.kind === 'cloth' && it.points && !it.stale && it.age >= SETTLE_S) judge(it, at);
+	blend(soft, owed / tick);
+}
+
+/** what is drawn between two steps: that far from the one before to the last one @param {any[]} soft @param {number} k */
+function blend(soft, k) {
+	const t = Math.min(1, Math.max(0, k));
+	for (const it of soft) {
+		const [a, b] = [it.was, it.points];
+		if (!a || !b) continue;
+		const out = (it.shown = it.shown?.length === b.length ? it.shown : new Float32Array(b.length));
+		for (let i = 0; i < b.length; i++) out[i] = a[i] + (b[i] - a[i]) * t;
+		it.fresh = true;
+	}
 }
 
 // ---- drawing ---------------------------------------------------------------------------------------------------
 
 /** @param {any} it */
 function write(it) {
-	const p = it.points;
+	let p = it.kind === 'rope' && it.cfg.still ? it.points : (it.shown ?? it.points);
 	const s = it.surface;
 	if (!p || !s) return;
 	const geo = s.geometry;
@@ -696,7 +758,11 @@ function write(it) {
 		const d = it.draw;
 		const pos = geo.attributes.position;
 		const nrm = geo.attributes.normal;
-		if (d.torn) drawTorn(it, normalsOf(p, d.triangles, d.normals), pos.array, nrm.array);
+		if (!budget().low) {
+			d.soft = d.soft?.length === p.length ? d.soft : new Float32Array(p.length);
+			p = d.grid ? softenSheet(p, d.grid.nu, d.grid.nv, d.soft, it.soft.pins) : softenMesh(p, d.triangles, d.soft, it.soft.pins);
+		}
+		if (d.torn) drawTorn(it, p, normalsOf(p, d.triangles, d.normals), pos.array, nrm.array);
 		else if (it.fine) {
 			refineSheet(p, d.grid.nu, d.grid.nv, it.fine);
 			normalsOf(it.fine, d.index, d.normals);
@@ -787,14 +853,16 @@ export function tickSoft(root, camera, now) {
 		qw.world.gravity = { x: 0, y: g, z: 0 };
 		calm = 0;
 	}
+	const from = performance.now();
 	for (const it of items.values()) {
+		if (performance.now() - from > 6) break; // the rest of a big scene in the next frames
 		if (!it.stale || (!qw && (it.kind === 'cloth' || !it.cfg.still))) continue;
 		drop(it);
 		it.stale = it.gone = it.gone_ = false;
 		it.age = 0;
 		it.run = undefined;
 		it.held = [];
-		it.points = null;
+		it.points = it.was = it.shown = null;
 		(it.kind === 'cloth' ? buildCloth : buildRope)(it, budget());
 		stats.builds++;
 		calm = 0;
@@ -940,6 +1008,19 @@ export function softExportGeometry(object) {
 	}
 	out.setIndex(new THREE.BufferAttribute(index, 1));
 	return out;
+}
+/** the same, for every cloth and rope under `roots`: added to a file export's patches
+ * @param {any[]} roots @param {Map<any, {geometry: any, userData: any}>} patches */
+export function softExportPatches(roots, patches) {
+	for (const root of roots)
+		root?.traverse?.((/** @type {any} */ o) => {
+			if (!o.userData?.cloth && !o.userData?.rope) return;
+			const geometry = softExportGeometry(o);
+			if (!geometry) return;
+			const { cloth, rope, ...userData } = o.userData;
+			patches.set(o, { geometry, userData });
+		});
+	return patches;
 }
 /** test / bench seam */
 export function softState() {

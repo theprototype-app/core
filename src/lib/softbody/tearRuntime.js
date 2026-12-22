@@ -148,9 +148,9 @@ export function tornDrawing(it) {
 	t.plan = tornPlan(t.sheet, (c) => it.whole.uvAt(t.prep.kept[(c / 3) | 0] * 3 + (c % 3)), { fray: t.prep.tear.fray, threads: hide ? 0 : budget.threads, smooth: !t.low });
 	return t.plan;
 }
-/** @param {any} it @param {Float32Array} normals @param {Float32Array} pos @param {Float32Array} nrm */
-export function drawTorn(it, normals, pos, nrm) {
-	writeTorn(it.tear.plan, it.points, normals, pos, nrm);
+/** @param {any} it @param {ArrayLike<number>} p its particles as drawn @param {Float32Array} normals @param {Float32Array} pos @param {Float32Array} nrm */
+export function drawTorn(it, p, normals, pos, nrm) {
+	writeTorn(it.tear.plan, p, normals, pos, nrm);
 }
 
 /** the rips there are now, cut into the sheet it moves as. @param {any} RAPIER @param {any} world @param {any} it @param {number} radius @returns {boolean} it is another sheet now */

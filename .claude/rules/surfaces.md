@@ -20,6 +20,7 @@ What gives a flat face its structure: deep relief (a height map read as real dep
 - **A driven depth is swapped in for the draw call and put back after it.** A save, an undo or a peer must never meet the driven number. (`reliefRuntime.js`: `noteDepth`)
 - **The Cinematic view has its own walk; change both.** It is TSL and does not read three's shader chunks. Each material needs its own program key, or a second wall wears the first one's pictures. (`cinematic/reliefCover.js`: `ownKey`)
 - **On a phone or headset, save texture reads, not steps.** The walk is cheap there and every other read of a map is not, so the low level shares or drops reads. (`reliefGate.js`: `RELIEF_LEVELS`; `TP_RELIEF_LITE`)
+- **Rain ends the walk; it is not painted on the ground.** `tpRelAt` never answers lower than `tpRelWater`, so the water's flat surface, its slope and its shade follow by themselves. Change the level in one place. (`reliefShader.js`: `tpRelPool`; `weather/wetShader.js` reads it)
 
 ## Loading
 - **Boot code and the Cinematic view import `reliefGate.js` only.** A static import of the runtime takes the shader into a page that has no relief. (`reliefGate.js`: `relief`, `reliefLive`)

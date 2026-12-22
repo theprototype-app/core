@@ -1,3 +1,4 @@
 - **Your scene has wind.** Configure Scene, Wind: pick Breeze, Windy, Strong or Storm, then set how hard it blows, where to and how gusty. New plants, flags, grass you scatter, hair and other jiggle, smoke, rain, snow and confetti move in it together, the gusts roll over a field, and everyone in the session sees the same one. Scenes you already have look the same; set an object's wind to scene and it follows too.
 - **Fans and wind tunnels**: Add, Effects, Fan or Wind tunnel. Wire a lever to switch one on. In the node editor: Wind Zone (a fan, a tunnel or a blast), Read Wind (for a windmill or a weather vane) and Set Wind (a storm that starts when you say so).
 - **The connected AI can set the wind** along with the sky ("make it a stormy night").
+- **Fixed: Wind Sway on a single object** bends it from its own foot or pole wherever it stands. Away from the middle of the scene a flag stayed stiff and a post slid sideways.

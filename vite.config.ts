@@ -458,7 +458,8 @@ export default defineConfig({
 						// recording, video, moment and bake files import them STATICALLY, so a bake applied or a recording opened (and every
 						// test page, whose debug rows preload the bake files) fetched the field clipboard, the Profiler store and the look
 						// writer with them, and a load of this file could never fail on its own.
-						{ name: 'first-use', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](fieldClipboard|perf[\\/]perfStore|gltfLookExport|gltfLookPointers)\.js$/ },
+						// + the wind (wind/windField.js needWind is its door): the runtime, scattered plants in it, Wind Sway and Flowing Water.
+						{ name: 'first-use', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](fieldClipboard|perf[\\/]perfStore|gltfLookExport|gltfLookPointers|wind[\\/](windRuntime|windCore|windPresets|scatterWind)|motion[\\/](swayNodes|swayCore))\.js$/ },
 						// play-boot-room (files: group, never add): VR game input left both boots (Scene starts it when the VR controls load).
 						// It and the small VR game-surface files only it and a few lazy VR / HUD files import ride ONE lazy file, not five.
 						{ name: 'vr-game-input', priority: 50, test: /[\\/]src[\\/]lib[\\/](vr[\\/](vrGameInput|vrGamePanel|vrRecIndicator)|hudCanvasDraw|shellVrRows)\.js$/ },
@@ -469,17 +470,11 @@ export default defineConfig({
 						// build-files-room (files: group, never add): the Code window's kit sources (codeOpen.js globs lib/kit/*.js?raw and loads
 						// them all together on a kit scene's first open), 17 raw-text files of 0.2-2 KB gz each, ride ONE lazy file.
 						{ name: 'kit-sources', priority: 50, test: /[\\/]src[\\/]lib[\\/]kit[\\/][^\\/]+\.js\?raw$/ },
-						// scene wind (files: group, never add): the wind, scattered plants in it, Wind Sway and Flowing Water load together with
-						// the first scene that has any (wind/windField.js needWind is the door). ONE lazy file. Plain JS only.
-						{ name: 'wind-run', priority: 50, test: /[\\/]src[\\/]lib[\\/](wind[\\/](windRuntime|windCore|scatterWind)|motion[\\/](swayNodes|swayCore))\.js$/ },
-						// cloth, ropes, tearing and breaking (files: group, never add), by WHEN they load. The order counts: a group takes its
-						// dependencies with it, so what others read by itself is taken first. soft-presets: the names the Add menu and the AI
-						// tools list, alone, or every AI turn fetched all of it. soft-core: the settings and limits an AI edit and the
-						// Inspector rows read. soft-run: the runtime, behind one door (softbody/softLoad.js), fetched by the first scene that
-						// has any of them. Three lazy files where there were ten. Plain JS only.
-						{ name: 'soft-presets', priority: 52, test: /[\\/]src[\\/]lib[\\/]softbody[\\/]softPresets\.js$/ },
-						{ name: 'soft-core', priority: 51, test: /[\\/]src[\\/]lib[\\/](softbody[\\/](clothCore|tearCore|ropeCore|softSet)|breaking[\\/](fractureCore|breakCore|breakPieces|breakSet))\.js$/ },
-						{ name: 'soft-run', priority: 50, test: /[\\/]src[\\/]lib[\\/](softbody|breaking)[\\/][^\\/]+\.js$/ },
+						// cloth, ropes and breaking (softbody/softProps.js loadSoft is the door; softProps itself is boot code), the shapes of scattered
+						// things and "Show colliders" (files: group, never add): ONE lazy file, all of it about shapes in the physics world. NOT
+						// in the engine's file: the Inspector's Cloth section and the AI's settings import from here and must not fetch the
+						// engine. NOT in first-use: they do so statically.
+						{ name: 'soft-run', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](softbody[\\/](?!softProps\.js)[a-zA-Z]+|breaking[\\/][a-zA-Z]+|scatterColliders|colliderHelpers)\.js$/ },
 						{ name: 'sandbox-engine', priority: 50, includeDependenciesRecursively: true, test: /([\\/]node_modules[\\/]quickjs-emscripten-core[\\/]|[\\/]src[\\/]lib[\\/]sandbox[\\/]guest(Sources|Math|Rig)\.js$)/ }
 					]
 				}

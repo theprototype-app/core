@@ -28,7 +28,9 @@ const { pageRoots, closure } = require('./boot-size.cjs');
  */
 const ALLOWED = {
 	'soft-run': {
-		'src/components/menu/inspector/softSections.js': 'the Inspector rows that make and tune cloth, ropes and breakable things call the runtime'
+		tools: 'the AI tools read the cloth and rope presets (editor only, lazy)',
+		'src/lib/ai/propPaths/index.js': 'the AI reads and writes cloth.*, rope.* and breakable.* (editor only, lazy)',
+		'src/components/menu/inspector/softSections.js': 'the Inspector, Cloth, Rope and Breakable: they draw, pick and check through the runtime (lazy)'
 	},
 	'vr-game-input': {
 		vrControls: 'the VR controls: Scene starts VR game input when they load (one fetch)',

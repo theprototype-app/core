@@ -7,12 +7,13 @@ import { tickScatterWind } from './scatterWind.js';
 import { pruneSwayNodes } from '../motion/swayNodes.js';
 import { sessionNow } from '../sessionClock';
 
-// SCENE WIND, everything that runs only in a scene that has some: one lazy file (vite.config.ts, wind-run) with the
+// SCENE WIND, everything that runs only in a scene that has some: one lazy file (vite.config.ts, first-use) with the
 // Wind Sway / Flowing Water runtime. Doors: windField.js needWind (the scene's wind, a node of the family, a
 // scattered set that follows). Never import this file statically from code a page boots with.
 
 export { windVector } from './windCore.js';
 export { applyWindSway, applyWaterFlow } from '../motion/swayNodes.js';
+export { WIND_PRESETS, windPresetOf, plantWind } from './windPresets.js';
 export { blowScatter, stillScatter } from './scatterWind.js';
 
 /** the Wind Zone (node, object) pairs seen this tick @type {{key: string, zone: import('./windCore.js').WindZone}[]} */

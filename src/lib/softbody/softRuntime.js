@@ -485,10 +485,10 @@ function surroundings(root) {
 	const soft = [...items.values()].filter((it) => it.soft && !it.gone && (it.cfg.collide || it.kind === 'rope'));
 	/** @type {{d: number, o: any}[]} */
 	const near = [];
-	const blades = bladesOf(items.values());
+	const blades = bladesOf(items.values(), byUuid, root);
 	if (soft.some((it) => it.cfg.collide))
 		for (const o of root.children) {
-			if (blades.has(o.uuid)) continue;
+			if (blades.has(o)) continue;
 			const r = reachOf(o);
 			if (r < 0) continue;
 			o.getWorldPosition(_v);

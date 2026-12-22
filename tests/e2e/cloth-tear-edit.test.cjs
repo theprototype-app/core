@@ -34,12 +34,12 @@ h.run(async () => {
 	h.check(/no such object/.test(JSON.stringify(bad)) && (await tear('Banner')).blades[0] === ids.blade, '2: a blade that is not there is refused, the old one stays ' + JSON.stringify(bad).slice(0, 160));
 	const flow = await ai('create_flow_nodes', { graph: 'scene', text: `n1 = keypress {key: "k"}\nn2 = tearcloth {how: "strips", target: "${ids.banner}"}\nn1 -> n2.trigger` });
 	const nodes = () => tp(() => window.__te.read(window.__te.S.flowNodes).filter((n) => n.type === 'tearcloth').map((n) => ({ how: n.data.how, target: n.data.target })));
+	console.log('nodes', JSON.stringify(await tp(() => window.__te.read(window.__te.S.flowNodes).map((n) => [n.type, n.data]))), JSON.stringify(flow).slice(0, 900));
 	await h.eventually(nodes, (v) => v.length === 1 && v[0].how === 'strips' && v[0].target === ids.banner, '2: and makes a Tear Cloth node ' + JSON.stringify(flow).slice(0, 200));
 
 	// ---- 1
 	await tp((u) => (window.__te.S.objectActions.selectObject(u), window.__te.S.inspectorClose.set(false)), ids.banner);
 	const chip = (id) => A.page.locator('#' + id);
-	if (!(await chip('tear-no').isVisible().catch(() => false))) await A.page.getByRole('button', { name: /^Cloth/ }).first().click({ timeout: 20000 });
 	await chip('tear-no').waitFor({ state: 'attached', timeout: 20000 });
 	const press = (id) => chip(id).evaluate((el) => el.click());
 	await press('tear-no');

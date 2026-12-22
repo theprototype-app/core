@@ -3,7 +3,7 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import RAPIER from '@dimforge/rapier3d-simd-compat';
 import { addCloth, pushSoft, sane, STEP } from '../../src/lib/softbody/softWorld.js';
 import { clothOf, gridFor, sheet, pinned } from '../../src/lib/softbody/clothCore.js';
-import { tearOf } from '../../src/lib/softbody/tearCore.js';
+import { tearOf, bladeRip } from '../../src/lib/softbody/tearCore.js';
 import { prepareTear, tornSheet, webOf, admit, givesAt, carryOn, gonePieces, received, keepCut, TEAR_BUDGET } from '../../src/lib/softbody/tearWorld.js';
 
 beforeAll(() => RAPIER.init());
@@ -58,6 +58,33 @@ describe('tearing in the solver', { timeout: 60000 }, () => {
 		expect(o.sheet.pieces).toBeLessThanOrEqual(TEAR_BUDGET.high.pieces);
 		expect(o.sheet.particles.length / 3).toBeLessThanOrEqual(o.prep.most);
 		expect(p.every(Number.isFinite)).toBe(true);
+	});
+	it('a blade drawn across cuts it in two, whatever the pace of the device', () => {
+		const left = [];
+		for (const every of [1, 2, 3, 5]) // steps between two looks
+			for (const pace of [0.4, 0.72, 1.6]) {
+				const o = rig({ fabric: 'cotton', pin: 'top' }, { strength: 1 }, 2, 2, every === 5 ? 400 : 1024);
+				o.run(30);
+				let had = null;
+				let last = null;
+				let was = null;
+				const edge = (x) => [[x, 2.6, -0.75], [x, 2.6, 0.75]];
+				for (let i = 0, x = -1.5; x < 1.6; i++, x += pace * STEP) {
+					o.world.step();
+					if (i % every) continue;
+					const now = edge(x);
+					const pos = o.soft.body.particlePositions();
+					if (had) {
+						const got = bladeRip(o.sheet.particles, o.sheet.triangles, pos, [...had, ...now], last, o.prep.cell * 3, was);
+						last = got.last;
+						if (got.rip) o.apply([got.rip]);
+					}
+					had = now;
+					was = o.soft.body.particlePositions();
+				}
+				if (o.sheet.pieces < 2) left.push([every, pace, o.rips.length, o.rips.at(-1)]);
+			}
+		expect(left).toEqual([]);
 	});
 	it('a heavy ball goes through cotton', () => {
 		const o = rig({ fabric: 'cotton', pin: 'corners' }, {});

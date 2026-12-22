@@ -499,20 +499,23 @@ export function overloads(rest, web, pos, o) {
  * @param {ArrayLike<number>} rest @param {ArrayLike<number>} tris @param {ArrayLike<number>} pos world
  * @param {number[][]} quad the edge then (2 ends), the edge now (2 ends)
  * @param {number[] | null} [last] @param {number} [near] how far `last` may be (rest space)
+ * @param {ArrayLike<number>} [was] pos at the time of the edge then: cloth that swings through a still blade is cut too
  * @returns {{rip: Rip | null, last: number[] | null}}
  */
-export function bladeRip(rest, tris, pos, quad, last = null, near = Infinity) {
+export function bladeRip(rest, tris, pos, quad, last = null, near = Infinity, was = pos) {
 	/** @type {number[][]} */
 	const hits = [];
 	const [p, q, r, s] = quad;
-	const faces = [[p, q, r], [q, s, r]];
 	const lo = [0, 1, 2].map((k) => Math.min(p[k], q[k], r[k], s[k]));
 	const hi = [0, 1, 2].map((k) => Math.max(p[k], q[k], r[k], s[k]));
 	for (let c = 0; c < tris.length; c++) {
 		const a = tris[c] * 3;
 		const b = tris[c % 3 === 2 ? c - 2 : c + 1] * 3;
-		if ([0, 1, 2].some((k) => Math.max(pos[a + k], pos[b + k]) < lo[k] || Math.min(pos[a + k], pos[b + k]) > hi[k])) continue;
-		for (const f of faces) {
+		// seen from the cloth: where the edge was, had this bit of cloth been where it is now
+		const m = [0, 1, 2].map((k) => (pos[a + k] - was[a + k] + pos[b + k] - was[b + k]) / 2);
+		if ([0, 1, 2].some((k) => Math.max(pos[a + k], pos[b + k]) < lo[k] + Math.min(0, m[k]) || Math.min(pos[a + k], pos[b + k]) > hi[k] + Math.max(0, m[k]))) continue;
+		const [p0, q0] = [p, q].map((v) => v.map((x, k) => x + m[k]));
+		for (const f of [[p0, q0, r], [q0, s, r]]) {
 			const t = pierce([pos[a], pos[a + 1], pos[a + 2]], [pos[b], pos[b + 1], pos[b + 2]], f);
 			if (t === null) continue;
 			hits.push([0, 1, 2].map((k) => rest[a + k] + (rest[b + k] - rest[a + k]) * t));

@@ -133,7 +133,7 @@ function prepare(it, rips) {
 	const prep = prepareTear({ particles, triangles, pins, pinMode: it.cfg.pin, scale, cloth: it.cfg, tear: it.cfg.tear ?? CALM });
 	const sheet = received(prep, rips);
 	keepCut(prep, sheet);
-	it.tear = { prep, sheet, done: rips.length, web: null, low, at: 0, rest: 0, gone: [], blades: new Map(), plan: null };
+	it.tear = { prep, sheet, done: rips.length, web: null, low, at: 0, rest: 0, gone: [], blades: new Map(), was: null, plan: null };
 	tornOf.set(it.object.uuid, shareOf(it.tear));
 	return it.tear;
 }
@@ -165,6 +165,12 @@ export function followTears(RAPIER, world, it, radius) {
 	const made = carryOn(RAPIER, world, it.soft, t.sheet, next, { matrix: it.whole.matrix, cloth: it.cfg, radius });
 	if (!made) return false;
 	it.soft = made;
+	// where its corners were at the last look at the blades, on the new sheet
+	if (t.was) {
+		const was = new Float32Array(next.particles.length);
+		next.triangles.forEach((/** @type {number} */ i, /** @type {number} */ c) => was.set(t.was.subarray(t.sheet.triangles[c] * 3, t.sheet.triangles[c] * 3 + 3), i * 3));
+		t.was = was;
+	}
 	t.sheet = next;
 	keepCut(t.prep, next);
 	t.web = null;
@@ -210,6 +216,10 @@ function bladesThrough(it) {
 	/** @type {import('./tearCore.js').Rip[]} */
 	const out = [];
 	const group = /** @type {any} */ (get(objectsGroup));
+	// how far the cloth itself went since the last look: it may swing through a blade that stands still
+	let swung = 0;
+	if (t.was) for (let i = 0; i < t.was.length; i++) swung = Math.max(swung, Math.abs(it.points[i] - t.was[i]));
+	let looked = !t.was;
 	for (const uuid of t.prep.tear.blades) {
 		const o = uuid === it.object.uuid ? null : group?.getObjectByProperty('uuid', uuid);
 		if (!o) continue;
@@ -219,13 +229,16 @@ function bladesThrough(it) {
 		// it has only just been seen, or it was put somewhere else: that is no stroke
 		if (!had || moved > 3) {
 			t.blades.set(uuid, { at: now, last: null });
+			looked = true;
 			continue;
 		}
-		if (moved < 0.002) continue;
-		const got = bladeRip(t.sheet.particles, t.sheet.triangles, it.points, [...had.at, ...now], had.last, t.prep.cell * 3);
+		if (moved < 0.002 && swung < 0.004) continue;
+		looked = true;
+		const got = bladeRip(t.sheet.particles, t.sheet.triangles, it.points, [...had.at, ...now], had.last, t.prep.cell * 3, t.was ?? it.points);
 		t.blades.set(uuid, { at: now, last: got.last });
 		if (got.rip) out.push(got.rip);
 	}
+	if (looked) t.was = Float32Array.from(it.points);
 	return out;
 }
 /** what a node asked of it @param {any} it @returns {import('./tearCore.js').Rip[]} */
@@ -304,10 +317,16 @@ export function putAway(it) {
 	return t.gone.length > 0;
 }
 
-/** what cuts this scene's cloth: it goes through, so it is nothing cloth lies on @param {Iterable<any>} items @returns {Set<string>} */
-export function bladesOf(items) {
-	/** @type {Set<string>} */
+/** what cuts this scene's cloth: it goes through, and so does all of the thing it is part of (an axe with its shaft), so it
+ *  is nothing cloth lies on @param {Iterable<any>} items @param {Map<string, any>} byUuid @param {any} root @returns {Set<any>} */
+export function bladesOf(items, byUuid, root) {
 	const out = new Set();
-	for (const it of items) if (it.cfg?.tear?.on) for (const b of it.cfg.tear.blades) out.add(b);
+	for (const it of items)
+		if (it.cfg?.tear?.on)
+			for (const b of it.cfg.tear.blades) {
+				let o = byUuid.get(b);
+				while (o && o.parent !== root) o = o.parent;
+				if (o) out.add(o);
+			}
 	return out;
 }

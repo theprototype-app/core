@@ -2,3 +2,4 @@
 - **Torn already**: a slider for rags and holes a cloth is made with, for old banners and pirate flags.
 - **Nodes**: **On Tear** (when it starts to tear, at each new tear, or when a piece comes off) and **Tear Cloth**.
 - The connected AI can set all of it: `cloth.tear`, `cloth.tearStrength`, `cloth.tearSeam`, `cloth.tearBlade`, `cloth.tearWorn`, `cloth.tearFray`.
+- **Cloth looks like cloth up close.** You see its weave and uneven yarns, fine creases between the folds, and light coming through from behind; a torn edge comes apart into its own yarns. It goes with the fabric: silk is fine and lets light through, canvas is coarse. Leather and rubber have no weave.

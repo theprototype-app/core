@@ -135,6 +135,19 @@ describe('one head, drawn', () => {
 		expect(h.debug().broken).toBe(0);
 		h.dispose();
 	});
+	it('a head that turns in few, long frames does not fling its hair up', () => {
+		const m = ball();
+		const h = growHair(m, m, hairOf({ length: 1.7, density: 0, hold: 0.12 }), 'quest', 1);
+		let top = 0;
+		for (let i = 0; i < 40; i++) {
+			m.rotation.y = i * 0.6;
+			vi.advanceTimersByTime(300);
+			h.mesh.onBeforeRender(renderer, null, camera(0));
+			if (i > 3) top = Math.max(top, h.debug().high);
+		}
+		expect(top).toBeLessThan(0.62); // the head ends at 0.5
+		h.dispose();
+	});
 	it('numbers that are none hide it, they do not stop the room', () => {
 		const m = ball();
 		const h = growHair(m, m, hairOf({ length: 1, density: 0 }), 'quest', 1);

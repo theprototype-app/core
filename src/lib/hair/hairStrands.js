@@ -26,6 +26,7 @@ const SHAPE = /** @type {const} */ (['density', 'cover', 'comb']);
 export const strandKey = (h, tier, heads) => SHAPE.map((k) => h[k]).join() + (h.curl > 0.3) + tier + Math.ceil(heads / LEVEL[/** @type {'pc'} */ (tier)].heads);
 
 const q3 = new THREE.Vector3();
+const v3 = new THREE.Vector3();
 const m4 = new THREE.Matrix4();
 const s4 = new THREE.Matrix4();
 const b4 = new THREE.Matrix4();
@@ -131,6 +132,9 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	const texture = new THREE.DataTexture(rows, W, count, THREE.RGBAFormat, THREE.FloatType);
 	const to = new Float32Array(count * 16);
 	const back = new Float32Array(count * 16);
+	/** where the head was at the last frame, and on its way to this one */
+	const from = new Float32Array(count * 16);
+	const way = new Float32Array(count * 16);
 	const u = {
 		hrA: { value: new THREE.Vector4() },
 		hrB: { value: new THREE.Vector4() },
@@ -185,6 +189,9 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	/** the length and hold the guides were combed for */
 	let combed = '';
 	let settled = 0;
+	let moved = false;
+	/** how many are worth drawing from here */
+	let drawn = 0;
 	let shown = true;
 	/** no hair is better than a slow room: numbers that never come right, or an error @type {boolean} */
 	let broken = false;
@@ -238,14 +245,17 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		last = time;
 		look();
 		if (!shown) return;
+		from.set(to);
 		place();
 		if (!to.every(Number.isFinite) || !back.every(Number.isFinite)) return void (shown = false);
 		if (!guides.ready) comb(false);
 		else {
 			const [x, y, z] = [to[12] - was.x, to[13] - was.y, to[14] - was.z];
 			// put somewhere else: the hair comes along as it hangs
-			if (Math.hypot(x, y, z) > JUMP * Math.max(1, scale))
+			if (Math.hypot(x, y, z) > JUMP * Math.max(1, scale)) {
+				for (let i = 0; i < from.length; i += 16) [from[i + 12], from[i + 13], from[i + 14]] = [from[i + 12] + x, from[i + 13] + y, from[i + 14] + z];
 				for (const list of [guides.points, guides.before]) for (let i = 0; i < list.length; i += 3) [list[i], list[i + 1], list[i + 2]] = [list[i] + x, list[i + 1] + y, list[i + 2] + z];
+			}
 			if (combed !== now.length + '|' + now.hold) comb(true);
 		}
 		if (!guides.points.every(Number.isFinite)) {
@@ -259,8 +269,17 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		const wet = Math.min(1, spring.gravity / 0.6);
 		const wind = hasWind() && windRt ? windRt.windPush([to[12], to[13], to[14]], spring.windFollow) : [0, 0, 0];
 		left = Math.min(left + dt, STEP * 4);
-		const p = { hold: now.hold * (1 - 0.7 * wet), gravity: 1 + 0.6 * wet, damping: 2.2 + 3 * wet, wind, gap: gap * (1 - 0.5 * wet) };
-		for (; left >= STEP; left -= STEP) stepGuides(guides, to, back, field, p, STEP);
+		const p = { hold: now.hold * (1 - 0.7 * wet), gravity: 1 + 0.6 * wet, damping: 2.2 + 3 * wet, wind, gap: gap * (1 - 0.5 * wet), at: way, fastest: 5 * Math.max(1, height * scale) };
+		// a long frame: the head goes its way step by step, not all of it in the first
+		if (!moved || !from.every(Number.isFinite)) from.set(to);
+		moved = true;
+		const steps = Math.floor(left / STEP);
+		for (let s = 1; s <= steps; s++) {
+			const f = s / steps;
+			for (let i = 0; i < way.length; i++) way[i] = from[i] + (to[i] - from[i]) * f;
+			stepGuides(guides, to, back, field, p, STEP);
+		}
+		left -= steps * STEP;
 		for (let i = 0; i < count; i++) {
 			const o = i * W * 4;
 			smoothGuide(guides.points, i * POINTS * 3, rows, o, R);
@@ -308,11 +327,17 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		// not in this picture: draw none here (it still throws its shadow, which is drawn before this)
 		sphere.copy(around);
 		if (shown && camera.projectionMatrix) shown = frustum.setFromProjectionMatrix(m4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth).intersectsSphere(sphere);
-		geometry.instanceCount = shown ? n : 0;
+		// the shader leaves out the later ones as they get thin with distance (strandVertex `keep`): do not send those at all
+		if (shown) {
+			const far = Math.max(0.05, sphere.distanceToPoint(v3.setFromMatrixPosition(camera.matrixWorld)));
+			const ortho = camera.isOrthographicCamera;
+			drawn = Math.ceil(n * (ortho ? 1 : Math.min(1, Math.max(0.06, (u.hsForm.value.x * u.hsView.value.x) / far / 1.1))));
+		}
+		geometry.instanceCount = shown ? drawn : 0;
 	};
 	strands.onAfterRender = () => {
 		look();
-		geometry.instanceCount = shown ? n : 0;
+		geometry.instanceCount = shown ? drawn || n : 0; // what its shadow is drawn with
 	};
 
 	/** @param {import('./hairCore.js').Hair} h */
@@ -331,10 +356,12 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		/** the lowest guide tip, in metres, and what is drawn (tests) */
 		debug: () => {
 			let low = Infinity;
+			let high = -Infinity;
 			let inside = 0;
 			for (let i = 0; i < count; i++) low = Math.min(low, guides.points[((i + 1) * POINTS - 1) * 3 + 1]);
+			for (let i = 1; i < count * POINTS * 3; i += 3) high = Math.max(high, guides.points[i]);
 			for (let i = 0; i < count * POINTS * 3; i++) if (!Number.isFinite(guides.points[i])) inside++;
-			return { strands: n, guides: count, low, broken: inside, wet: u.hsWet.value, tip: [...guides.points.subarray((POINTS - 1) * 3, POINTS * 3)] };
+			return { strands: n, guides: count, low, high, broken: inside, wet: u.hsWet.value, tip: [...guides.points.subarray((POINTS - 1) * 3, POINTS * 3)] };
 		},
 		dispose() {
 			strands.removeFromParent();

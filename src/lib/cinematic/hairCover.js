@@ -1,7 +1,7 @@
 // LONG HAIR IN THE CINEMATIC VIEW (lazy: the view's chunk): hair/hairShader.js strandVertex as TSL nodes on the strands' own
 // material, which the standard view never reads. Same guides, same strands, same places. The light is this view's own
 // lobe on a normal that faces the eye along the strand, so the shine runs across the hair as it does there; the coloured
-// second highlight is not drawn here.
+// second highlight is not drawn here, and no light comes through the strands: their colour is lifted instead.
 
 /** @param {{ W: any, T: any }} o three/webgpu, three/tsl @param {Record<string, { value: any }>} u hairStrands.js uniforms
  * @returns {{ positionNode: any, normalNode: any, colorNode: any, roughnessNode: any }} */
@@ -62,7 +62,7 @@ export function strandNodes({ T }, u) {
 	const along = varying(t, 'vHairA');
 	const colorNode = Fn(() => {
 		const r = kind.x.mul(2).sub(1);
-		const shade = materialColor.rgb.mul(r.mul(0.4).add(kind.y.mul(2).sub(1).mul(0.3)).mul(b.x).add(1)).mul(mix(0.72, 1, smoothstep(0, 0.35, along))).mul(mix(mix(0.2, 0.18, own), 1, under)).toVar();
+		const shade = materialColor.rgb.mul(r.mul(0.4).add(kind.y.mul(2).sub(1).mul(0.3)).mul(b.x).add(1)).mul(mix(0.72, 1, smoothstep(0, 0.35, along))).mul(mix(mix(0.6, 0.45, own), 1.7, under)).toVar();
 		return pow(max(shade, vec3(1e-4)), vec3(own.mul(0.15).add(1))).mul(float(1).sub(own.mul(0.4)));
 	})();
 	const normalNode = Fn(() => {

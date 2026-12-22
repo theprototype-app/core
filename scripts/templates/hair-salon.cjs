@@ -43,7 +43,7 @@ module.exports = {
 		base: 'studio',
 		exposure: 1.05,
 		background: { top: '#3a3550', bottom: '#8a6f78' },
-		sun: { color: '#fff0dc', intensity: 2.4, dir: [-0.45, -0.8, -0.75] },
+		sun: { color: '#fff0dc', intensity: 2.4, dir: [-0.45, 0.8, 0.75] },
 		hemi: { sky: '#cfd6ff', ground: '#6a4f48', intensity: 0.7 }
 	},
 	view: { pos: [0, 2.35, 7.2], target: [0, 1.45, 0] },

@@ -219,17 +219,19 @@ const b3 = [0, 0, 0];
 /**
  * One step of `h` seconds. Position based: move, pull toward the combed shape, keep the links' length, stay out of the head.
  * @param {Guides} g @param {ArrayLike<number>} to @param {ArrayLike<number>} back per guide: mesh space to world, and its inverse
- * @param {Field} field @param {{ hold: number, gravity: number, damping: number, wind: number[], gap: number }} p
- * wind = m/s^2, gap = how far off the head hair lies, mesh units @param {number} h
+ * @param {Field} field @param {{ hold: number, gravity: number, damping: number, wind: number[], gap: number, at?: ArrayLike<number>, fastest?: number }} p
+ * wind = m/s^2, gap = how far off the head hair lies, mesh units, at = `to` on the way there, fastest = m/s @param {number} h
  */
 export function stepGuides(g, to, back, field, p, h) {
 	const { points: P, before: B, rest, step } = g;
+	const at = p.at ?? to; // where the head is by this step; `to` is where the frame ends
+	const most = (p.fastest ?? Infinity) * h;
 	const keep = Math.max(0, 1 - p.damping * h);
 	const [gx, gy, gz] = [p.wind[0] * h * h, (p.wind[1] - 9.81 * p.gravity) * h * h, p.wind[2] * h * h];
 	for (let i = 0; i < g.count; i++) {
 		const o = i * POINTS * 3;
 		const m = i * 16;
-		carry(to, m, rest[o], rest[o + 1], rest[o + 2], a3);
+		carry(at, m, rest[o], rest[o + 1], rest[o + 2], a3);
 		for (let c = 0; c < 3; c++) B[o + c] = P[o + c] = a3[c];
 		// a little of each guide's own time in the wind, so a gust does not move them as one
 		const own = 0.8 + 0.4 * ((i * 0.618) % 1);
@@ -239,13 +241,16 @@ export function stepGuides(g, to, back, field, p, h) {
 			const [x, y, z] = [P[q], P[q + 1], P[q + 2]];
 			// air drags the tips along and the head shelters the roots
 			const w = own * Math.min(1, t * 2);
-			P[q] += (x - B[q]) * keep + gx * w;
-			P[q + 1] += (y - B[q + 1]) * keep + gy;
-			P[q + 2] += (z - B[q + 2]) * keep + gz * w;
+			const [vx, vy, vz] = [x - B[q], y - B[q + 1], z - B[q + 2]];
+			const v = Math.hypot(vx, vy, vz);
+			const go = v > most ? (keep * most) / v : keep; // the head pulled it along: that is not a throw
+			P[q] += vx * go + gx * w;
+			P[q + 1] += vy * go + gy;
+			P[q + 2] += vz * go + gz * w;
 			[B[q], B[q + 1], B[q + 2]] = [x, y, z];
 			const pull = k === 1 ? 0.6 : p.hold ** 3 * 0.3 + p.hold ** 2 * 0.06 * (1 - t) + g.grip[i] * 0.12 * Math.max(0, 1 - t * 2.2);
 			if (pull > 0) {
-				carry(to, m, rest[q], rest[q + 1], rest[q + 2], a3);
+				carry(at, m, rest[q], rest[q + 1], rest[q + 2], a3);
 				for (let c = 0; c < 3; c++) P[q + c] += (a3[c] - P[q + c]) * pull;
 			}
 		}

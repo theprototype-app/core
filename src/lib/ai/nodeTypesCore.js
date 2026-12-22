@@ -15,7 +15,7 @@ export const MAX_TYPES = 12;
  * @typedef {{
  *   vocabulary: {group: string, types: string[]}[],
  *   spec: (type: string) => any,
- *   doc: (type: string) => string,
+ *   doc: (type: string) => string, note?: (type: string) => string,
  *   inputs: (type: string) => {name: string, type: string}[],
  *   output: (type: string) => string,
  *   namedOutputs: (type: string) => {name: string, type: string}[],
@@ -110,7 +110,8 @@ export function describeType(type, group, src) {
 	if (named.length) card.namedOutputs = named;
 	const params = paramsOf(spec);
 	if (params.length) card.params = params;
-	if (typeof spec.note === 'string') card.note = spec.note;
+	const note = spec.note ?? src.note?.(type);
+	if (typeof note === 'string' && note) card.note = note;
 	// 2.0 N2: how this type reads in the graph's code (list_scene {flow} → code)
 	card.code = codeShape(type, params, inputs, card.output);
 	return card;

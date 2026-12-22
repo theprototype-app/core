@@ -431,7 +431,7 @@ export function cellsFor(soup, how) {
  */
 function cracks(b, size, thin, at, count, rnd) {
 	const [u, v] = [(thin + 1) % 3, (thin + 2) % 3];
-	const more = Math.max(size[u], size[v]) * 0.1 || 1;
+	const more = Math.max(size[u], size[v]) * 1e-3 || 1;
 	const [lu, hu, lv, hv] = [b.min[u] - at[u] - more, b.max[u] - at[u] + more, b.min[v] - at[v] - more, b.max[v] - at[v] + more];
 	/** a corner and the line that leaves it: `side` of a crack, or -1 for the outside. The hit is at 0, 0
 	 * @typedef {{x: number, y: number, line: number, side: number}} Corner */

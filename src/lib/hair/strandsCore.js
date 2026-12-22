@@ -214,7 +214,9 @@ export function combAt(comb, x, z) {
 		// the parting ends at the crown: behind it the hair falls back and down, closed
 		const front = partedAt(z);
 		const side = (x < 0 ? -1.05 : 1.05) * front + Math.max(-0.7, Math.min(0.7, x * 2)) * (1 - front);
-		return [side, -0.3, -0.45 - 0.55 * (1 - front)];
+		// at the hairline it goes up and back before it falls: hair does not start flat across a forehead
+		const edge = Math.min(1, Math.max(0, (z - 0.12) * 4));
+		return [side * (1 - 0.3 * edge), -0.3 + 0.9 * edge, -0.45 - 0.55 * (1 - front) - 0.45 * edge];
 	}
 	const r = Math.hypot(x, z) || 1;
 	return [(0.5 * x) / r, -1, (0.5 * z) / r];
@@ -307,7 +309,7 @@ export function stepGuides(g, to, back, field, p, h) {
 					carry(to, m, a3[0] + hit[1] * by, a3[1] + hit[2] * by, a3[2] + hit[3] * by, b3);
 					// not up under a chin: there it hangs free
 					const [wx, wy, wz] = [b3[0] - P[q], b3[1] - P[q + 1], b3[2] - P[q + 2]];
-					const held = Math.min(1, Math.max(0, 1 - (3 * wy) / (Math.hypot(wx, wy, wz) || 1)));
+					const held = Math.min(1, Math.max(0, 1 - (1.6 * wy) / (Math.hypot(wx, wy, wz) || 1)));
 					P[q] += wx * held;
 					P[q + 1] += wy * held;
 					P[q + 2] += wz * held;
@@ -343,11 +345,11 @@ export function combGuides(g, roots, ids, to, back, field, p, worldStep) {
 			const t = k / (POINTS - 1);
 			// limp hair lies down on the head and turns down within a third of it, however long it is; firm hair stands and keeps its way
 			const firm = p.hold * p.hold;
-			const out = (1 - t) * (0.1 + 1.15 * firm + 0.35 * p.hold * Math.max(0, 1 - k / 2));
+			const out = (1 - t * (1 - 0.7 * firm)) * (0.1 + 1.6 * firm + 0.35 * p.hold * Math.max(0, 1 - k / 2));
 			const gone = (k * link) / p.height;
 			const limp = Math.max(0, gone - 0.06 - 0.12 * grip) * 3.2;
-			const fall = Math.min(1, limp + (Math.max(0, t - 0.3 * grip) * 0.4 - limp) * Math.min(1, firm * 1.6));
-			const d = [0, 1, 2].map((q) => n[q] * out + (c[q] / cl) * (1 - fall) + p.down[q] * fall);
+			const fall = Math.min(1, limp + (Math.max(0, t - 0.3 * grip) * 0.4 * (1 - 0.8 * firm) - limp) * Math.min(1, firm * 1.6));
+			const d = [0, 1, 2].map((q) => n[q] * out + (c[q] / cl) * (1 - fall) * (1 - 0.75 * firm) + p.down[q] * (fall - 0.3 * firm * firm));
 			// along the head, not into it
 			fieldAt(field, at[0], at[1], at[2], hit);
 			const into = d[0] * hit[1] + d[1] * hit[2] + d[2] * hit[3];

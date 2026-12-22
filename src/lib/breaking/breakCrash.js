@@ -84,8 +84,7 @@ function sound(pattern, at, hard, volume, first) {
 // ---- dust and crumbs ----------------------------------------------------------------------------------------------
 
 const PUFFS = 160;
-/** (1023 at most: past 64 KB of places the WebGPU renderer feeds them another way, which does not compile in the Cinematic view) */
-const CRUMBS = 1000;
+const CRUMBS = 1400;
 /** the least time a crumb lies there, seconds */
 const LIES = 6;
 /** how a crumb is shaped: thick, tall, long */
@@ -154,10 +153,12 @@ function make() {
 	if (dust) return;
 	const g = new THREE.BufferGeometry();
 	for (const [name, n] of /** @type {[string, number][]} */ ([['position', 3], ['puff', 4], ['tint', 4]])) g.setAttribute(name, new THREE.BufferAttribute(new Float32Array(PUFFS * n), n).setUsage(THREE.DynamicDrawUsage));
-	dust = new THREE.Points(g, new THREE.ShaderMaterial({ vertexShader: DUST_VERTEX, fragmentShader: DUST_FRAGMENT, uniforms: { tall: { value: 600 } }, transparent: true, depthWrite: false }));
+	const tall = { value: 600 };
+	dust = new THREE.Points(g, new THREE.ShaderMaterial({ vertexShader: DUST_VERTEX, fragmentShader: DUST_FRAGMENT, uniforms: { tall }, transparent: true, depthWrite: false }));
 	dust.onBeforeRender = (/** @type {any} */ renderer) => {
 		const t = renderer.getRenderTarget?.();
-		dust.material.uniforms.tall.value = (t ? t.height : renderer.getDrawingBufferSize(new THREE.Vector2()).y) || 600;
+		// (the Cinematic view draws it with a material of its own)
+		tall.value = (t ? t.height : renderer.getDrawingBufferSize(new THREE.Vector2()).y) || 600;
 	};
 	crumbs = new THREE.InstancedMesh(chip(), new THREE.MeshStandardMaterial({ roughness: 0.95 }), CRUMBS);
 	crumbs.setColorAt(0, new THREE.Color(1, 1, 1));

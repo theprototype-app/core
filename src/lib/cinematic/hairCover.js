@@ -7,7 +7,7 @@
  * @returns {{ positionNode: any, normalNode: any, colorNode: any, roughnessNode: any }} */
 export function strandNodes({ T }, u) {
 	const {
-		Fn, uniform, attribute, textureLoad, varying, select, int, ivec2, float, vec3, mat3, mix, clamp, pow, exp, sin, cos, sqrt, dot, max, min,
+		Fn, uniform, attribute, textureLoad, varying, select, int, ivec2, float, vec2, vec3, mat3, mix, clamp, pow, exp, sin, cos, sqrt, dot, max, min,
 		smoothstep, fract, cross, length, normalize, positionGeometry, cameraPosition, cameraViewMatrix, instanceIndex, materialColor
 	} = T;
 	const [form, view, a, b] = [u.hsForm, u.hsView, u.hrA, u.hrB].map((x) => uniform(x.value));
@@ -19,7 +19,12 @@ export function strandNodes({ T }, u) {
 	const k = int(positionGeometry.y.add(0.5));
 	const row = (/** @type {any} */ g) => int(g.add(0.5));
 	const cell = (/** @type {any} */ x, /** @type {any} */ y) => textureLoad(u.hsTex.value, ivec2(x, y)).xyz;
-	const at = (/** @type {any} */ i) => cell(i, row(guide.x)).mul(float(1).sub(blend.x).sub(blend.y)).add(cell(i, row(guide.y)).mul(blend.x)).add(cell(i, row(guide.z)).mul(blend.y));
+	/** guides that part share no hair @param {any} g */
+	const together = (g) => {
+		const near = row(guide.x);
+		const size = length(cell(int(1), near).sub(cell(int(0), near))).mul(view.y);
+		return float(1).sub(smoothstep(1.4, 2.4, length(cell(last, g).sub(cell(last, near))).div(length(cell(int(0), g).sub(cell(int(0), near))).add(size.mul(0.06)))));
+	};
 
 	const tangent = varying(vec3(0, 1, 0), 'vHairT');
 	const outward = varying(vec3(0, 1, 0), 'vHairN');
@@ -28,6 +33,8 @@ export function strandNodes({ T }, u) {
 	const loose = rand.x.greaterThan(0.94);
 	const bed = rand.w.lessThan(0.3);
 	const positionNode = Fn(() => {
+		const share = blend.mul(vec2(together(row(guide.y)), together(row(guide.z)))).toVar();
+		const at = (/** @type {any} */ i) => cell(i, row(guide.x)).mul(float(1).sub(share.x).sub(share.y)).add(cell(i, row(guide.y)).mul(share.x)).add(cell(i, row(guide.z)).mul(share.y));
 		const M = mat3(cell(last.add(1), row(guide.x)), cell(last.add(2), row(guide.x)), cell(last.add(3), row(guide.x)));
 		const start = at(int(0)).toVar();
 		const off = cell(int(0), row(guide.x)).add(M.mul(root)).sub(start).toVar();
@@ -37,7 +44,7 @@ export function strandNodes({ T }, u) {
 		const pull = mix(view.w.mul(smoothstep(0, 0.7, t)).mul(select(loose, 0.15, 1)), smoothstep(0, 0.3, t).mul(0.93), wet);
 		const high = select(bed, 0.05, select(loose, 1.15, rand.y.mul(0.45).add(rand.w.mul(0.35)).add(0.2))).toVar();
 		const puff = form.y.mul(float(1).sub(wet.mul(0.93))).mul(high);
-		off.mulAssign(float(1).sub(wet.mul(0.6).mul(smoothstep(0.05, 0.5, t))));
+		off.mulAssign(float(1).sub(wet.mul(0.85).mul(smoothstep(0.05, 0.5, t))));
 		const p = at(k).add(off).add(M.mul(lock).mul(pull)).add(up.mul(puff).mul(float(1).sub(exp(t.mul(-5)))).mul(float(1).sub(t.mul(0.35)))).toVar();
 		const radius = form.z.mul(float(1).sub(wet.mul(0.55))).mul(rand.y.mul(0.6).add(0.7)).toVar();
 		const s1 = normalize(cross(T1, up.add(vec3(1e-4, 2e-4, 0)))).toVar();
@@ -69,7 +76,7 @@ export function strandNodes({ T }, u) {
 	const colorNode = Fn(() => {
 		const r = kind.x.mul(2).sub(1);
 		const shade = materialColor.rgb.mul(r.mul(0.4).add(kind.y.mul(2).sub(1).mul(0.3)).mul(b.x).add(1)).mul(mix(0.5, 1, smoothstep(0, 0.45, along)).mul(mix(0.95, 1.2, along))).mul(mix(mix(0.6, 0.45, own), 1.7, under)).toVar();
-		return pow(max(shade, vec3(1e-4)), vec3(own.mul(0.15).add(1))).mul(float(1).sub(own.mul(0.55)));
+		return pow(max(shade, vec3(1e-4)), vec3(own.mul(0.15).add(1))).mul(float(1).sub(own.mul(0.62)));
 	})();
 	const normalNode = Fn(() => {
 		const T2 = normalize(tangent);

@@ -272,7 +272,7 @@ const STRAND_BODY = /* glsl */ `
 	float lockR = vHsR.y * 2.0 - 1.0; // shared by a lock
 	vec3 shade = material.diffuseColor * (1.0 + (0.4 * r + 0.3 * lockR) * vary) * mix(vec3(1.0), vec3(1.12, 0.98, 0.84), (vHsR.y - 0.35) * vary * 1.4);
 	shade *= mix(0.5, 1.0, smoothstep(0.0, 0.45, along)) * mix(0.95, 1.2, along); // dark at the roots, bleached at the tips
-	shade = pow(max(shade, vec3(1e-4)), vec3(1.0 + 0.15 * hrWet)) * (1.0 - 0.55 * hrWet);
+	shade = pow(max(shade, vec3(1e-4)), vec3(1.0 + 0.15 * hrWet)) * (1.0 - 0.62 * hrWet);
 	material.diffuseColor = shade;
 	material.diffuseContribution = shade;
 	hrShift = hrA.z + (0.05 * r + 0.05 * lockR) * vary;
@@ -308,13 +308,22 @@ uniform float hsWet;
 vec3 hsP, hsT, hsN;
 vec4 hsK;
 bool hsGone;
+vec2 hsB; // how much of the second and third guide
+vec3 hsCell(int k, float g) {
+	return texelFetch(hsTex, ivec2(k, int(g + 0.5)), 0).xyz;
+}
 vec3 hsPoint(int k) {
-	ivec3 g = ivec3(aGuide + 0.5);
-	return texelFetch(hsTex, ivec2(k, g.x), 0).xyz * (1.0 - aBlend.x - aBlend.y) + texelFetch(hsTex, ivec2(k, g.y), 0).xyz * aBlend.x + texelFetch(hsTex, ivec2(k, g.z), 0).xyz * aBlend.y;
+	return hsCell(k, aGuide.x) * (1.0 - hsB.x - hsB.y) + hsCell(k, aGuide.y) * hsB.x + hsCell(k, aGuide.z) * hsB.y;
+}
+// two guides that part (one falls left of the face, one right) share no hair: it would hang through the head
+float hsTogether(float g, int last) {
+	float root = length(hsCell(0, g) - hsCell(0, aGuide.x)), size = length(hsCell(1, aGuide.x) - hsCell(0, aGuide.x)) * float(last);
+	return 1.0 - smoothstep(1.4, 2.4, length(hsCell(last, g) - hsCell(last, aGuide.x)) / (root + 0.06 * size));
 }
 void hsStrand() {
 	int last = int(hsView.y + 0.5), k = int(position.y + 0.5), g0 = int(aGuide.x + 0.5);
 	float t = position.y / hsView.y;
+	hsB = aBlend * vec2(hsTogether(aGuide.y, last), hsTogether(aGuide.z, last));
 	mat3 M = mat3(texelFetch(hsTex, ivec2(last + 1, g0), 0).xyz, texelFetch(hsTex, ivec2(last + 2, g0), 0).xyz, texelFetch(hsTex, ivec2(last + 3, g0), 0).xyz);
 	vec3 start = hsPoint(0);
 	vec3 off = texelFetch(hsTex, ivec2(0, g0), 0).xyz + M * aRoot - start;
@@ -330,7 +339,7 @@ void hsStrand() {
 	// locks lie over and under each other
 	float high = bed ? 0.05 : loose ? 1.15 : 0.2 + 0.45 * aRand.y + 0.35 * aRand.w;
 	float puff = hsForm.y * (1.0 - 0.93 * hsWet) * high;
-	off *= 1.0 - 0.6 * hsWet * smoothstep(0.05, 0.5, t); // soaked: a hundred heavy locks
+	off *= 1.0 - 0.85 * hsWet * smoothstep(0.05, 0.5, t); // soaked: a hundred heavy locks
 	vec3 p = hsPoint(k) + off + lock * pull + up * puff * (1.0 - exp(-5.0 * t)) * (1.0 - 0.35 * t);
 	// curls turn together within a lock, and hang out straighter when wet
 	float radius = hsForm.z * (1.0 - 0.55 * hsWet) * (0.7 + 0.6 * aRand.y);

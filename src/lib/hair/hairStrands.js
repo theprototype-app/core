@@ -23,7 +23,7 @@ const JUMP = 1.5;
 const SHAPE = /** @type {const} */ (['density', 'cover', 'comb']);
 
 /** @param {import('./hairCore.js').Hair} h @param {string} tier @param {number} heads */
-export const strandKey = (h, tier, heads) => SHAPE.map((k) => h[k]).join() + (h.curl > 0.3) + tier + Math.ceil(heads / LEVEL[/** @type {'pc'} */ (tier)].heads);
+export const strandKey = (h, tier, heads) => SHAPE.map((k) => h[k]).join() + (h.curl > 0.15) + tier + Math.ceil(heads / LEVEL[/** @type {'pc'} */ (tier)].heads);
 
 const q3 = new THREE.Vector3();
 const v3 = new THREE.Vector3();
@@ -93,7 +93,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	// ---- what each strand is
 	const n = roots.count;
 	const guideAt = new Float32Array(ids.flatMap((i) => [...roots.at.subarray(i * 3, i * 3 + 3)]));
-	const locks = Math.max(8, Math.round(n / 45));
+	const locks = Math.max(8, Math.round(n / 70));
 	const [aRoot, aLock, aGuide, aBlend, aRand] = [new Float32Array(n * 3), new Float32Array(n * 3), new Float32Array(n * 3), new Float32Array(n * 2), new Float32Array(n * 4)];
 	/** @type {number[]} */
 	const near = [];
@@ -109,7 +109,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	}
 	const geometry = new THREE.InstancedBufferGeometry();
 	// corners along a hair: a curl takes more
-	const R = (POINTS - 1) * (level.fine + (hair.curl > 0.3 ? 1 : 0)) + 1;
+	const R = (POINTS - 1) * (level.fine + (hair.curl > 0.15 ? 1 : 0)) + 1;
 	const ribbon = [];
 	const index = [];
 	for (let k = 0; k < R; k++) {

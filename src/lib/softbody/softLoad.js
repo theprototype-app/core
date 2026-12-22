@@ -25,7 +25,7 @@ export function ropeLoads(group) {
 		const r = o.userData?.rope;
 		if (!r || r.load !== true || !place(r.b?.at)) return;
 		const length = driven.get(o.uuid)?.length ?? r.length;
-		if (!(length > 0 && length <= 200)) return;
+		if (typeof length !== 'number' || !(length > 0 && length <= 200)) return;
 		const ends = [r.a, r.b].map((e) => {
 			const holder = e?.uuid ? group.getObjectByProperty('uuid', e.uuid) : o;
 			return holder && { root: e?.uuid ? (rootOf(holder, group)?.uuid ?? null) : null, holder, at: place(e?.at) ? e.at : [0, 0, 0] };

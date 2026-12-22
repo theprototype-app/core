@@ -110,7 +110,7 @@ export function photoDone(s, plan) {
  * What the tracer does with one visible scene object.
  * @param {any} o a three Object3D (duck-typed)
  * @param {{helper?: (o: any) => boolean}} [opts] the editor-helper test (grid, gizmo, edit wireframes)
- * @returns {'trace'|'instances'|'skip-helper'|'skip-text'|'skip-kind'|'skip-shader'|'skip-splat'|'other'}
+ * @returns {'trace'|'instances'|'skip-helper'|'skip-text'|'skip-coat'|'skip-kind'|'skip-shader'|'skip-splat'|'other'}
  */
 export function meshKind(o, opts = {}) {
 	if (!o) return 'other';

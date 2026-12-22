@@ -46,6 +46,10 @@ const TEMPLATE_FILES = [
 	'island-ocean',
 	// scene wind: grass, flags, smoke and washing in one wind
 	'windy-hill',
+	// cloth and ropes: a sail, mooring ropes, a crane chain, an awning, a flag and bunting
+	'harbour',
+	// cloth that tears: a gale, a swinging blade, a veil that parts
+	'torn-banners',
 	// 36-sim: Jiggle + Fluid tank examples
 	'jelly-room',
 	'fluid-tank-toy',

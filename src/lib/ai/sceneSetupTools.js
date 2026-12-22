@@ -20,7 +20,7 @@ import { hdriOf } from '$lib/hdri/hdriCore.js';
 import { scenePhysicsState_ } from '$lib/scenePhysics';
 import { callerOf } from '$lib/agent/confirmCore.js';
 import { normalizeStartMark, normalizeStarts, startsValue } from '$lib/startSettings';
-import { windOf } from '$lib/wind/windCore.js';
+import { windOf } from '$lib/wind/windOf.js';
 import { planSky, planWind, planNamedLook, looksWithSaved, planLight, planSpawn, planStarts, planOpeningView, planPlayCamera } from './sceneSetupCore.js';
 import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
 import { aiTool } from '../agent/catalog/index.js';
@@ -118,7 +118,7 @@ function skyPlan(args, layers) {
 	const air = planWind(args.wind, get(environment).wind);
 	if ('error' in air) return air;
 	const { wind: _wind, ...rest } = args;
-	const more = Object.keys(rest).some((k) => !['confirmId', 'wait'].includes(k) && rest[k] !== undefined);
+	const more = Object.keys(rest).some((k) => !['confirmId', 'wait', 'object'].includes(k) && rest[k] !== undefined);
 	const p = more ? lookPlan(rest, layers) : { state: {}, words: [], warnings: [], saveAs: null };
 	return 'error' in p ? p : { ...p, state: { ...p.state, wind: air.wind }, words: [...p.words, air.words] };
 }

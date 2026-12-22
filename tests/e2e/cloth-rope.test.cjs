@@ -53,11 +53,13 @@ h.run(async () => {
 	for (const [p, n] of [[A, 'A'], [B, 'B']]) p.page.on('console', (m) => /WebGLProgram|shader error|\[cloth\]/i.test(m.text()) && errors.push(n + ': ' + m.text().slice(0, 300)));
 	await h.connect(A, B);
 	await Promise.all([tp(A, init), tp(B, init)]);
+	h.check((await tp(A, () => window.__cr.S.softProps.softNow())) === null, 'setup: nothing of cloth is loaded in a scene without any');
 	const make = (list) =>
 		tp(
 			A,
 			async (rows) => {
 				const { S, read } = window.__cr;
+				await S.softProps.loadSoft();
 				const out = {};
 				for (const [name, cmd, pos, rot, scale] of rows) {
 					S.commandsHandler.sceneCommand('/create ' + cmd);
@@ -76,7 +78,7 @@ h.run(async () => {
 			},
 			list
 		);
-	const set = (uuid, kind, patch) => tp(A, ([u, k, v]) => window.__cr.S.softProps.setSoft(u, k, v), [uuid, kind, patch]);
+	const set = (uuid, kind, patch) => tp(A, async ([u, k, v]) => (await window.__cr.S.softProps.loadSoft()).setSoft(u, k, v), [uuid, kind, patch]);
 
 	const ids = await make([
 		['curtain', 'plane', [-6, 3, 0], null, [2, 2, 1]],
@@ -88,7 +90,6 @@ h.run(async () => {
 		['chain', 'sphere', [3, 3, -4], null, [0.1, 0.1, 0.1]]
 	]);
 	await h.eventually(() => tp(B, (i) => Object.values(i).every((u) => window.__cr.find(u)), ids), (v) => v, 'setup: B has the objects', 20000);
-	h.check((await tp(A, () => window.__cr.S.softProps.softNow())) === null, 'setup: nothing of cloth is loaded in a scene without any');
 
 	// ---- 1
 	const size = (await tp(A, (u) => { const o = window.__cr.find(u); o.geometry.computeBoundingBox(); return o.geometry.boundingBox.max.y - o.geometry.boundingBox.min.y; }, ids.curtain)) * 2;
@@ -162,17 +163,18 @@ h.run(async () => {
 	await A.page.waitForTimeout(4000);
 	const y = await tp(A, (i) => window.__cr.find(i.crate).position.y, load);
 	h.check(y < 3.6 && y > 2.6, '6: the crate drops until the rope is taut, and hangs there (' + y.toFixed(2) + ')');
-	await tp(A, (i) => window.__cr.S.softProps.setSoft(i.tied, 'rope', { load: false }), load);
+	await tp(A, async (i) => (await window.__cr.S.softProps.loadSoft()).setSoft(i.tied, 'rope', { load: false }), load);
 	await h.eventually(() => tp(A, (i) => window.__cr.find(i.crate).position.y, load), (v) => v < 1, '6: let go, it falls', 15000);
 	await tp(A, () => window.__cr.S.physics.stopSimulation());
 
 	// ---- 7
+	await B.page.close(); // two pages at a time is what a busy machine carries
 	const C = await h.setupPage(browser, 'C');
 	await h.connect(A, C);
 	await tp(C, init);
 	await h.eventually(() => Promise.all([shape(C, ids.curtain), shape(C, ids.linen), shape(C, ids.swing)]), (v) => v.every(Boolean) && Math.abs(v[0].hi[1] - (3 + size / 2)) < 0.02 && v[1].hi[1] > 0.99, '7: a late joiner has the curtain, the tablecloth and the rope', 60000);
 	await set(ids.curtain, 'cloth', null);
-	await h.eventually(() => Promise.all([A, B, C].map((p) => tp(p, async (u) => !window.__cr.find(u).userData.cloth && !(await window.__cr.item(u)) && !Object.hasOwn(window.__cr.find(u), 'raycast'), ids.curtain))), (v) => v.every(Boolean), '7: off again it is a plain plane, for all', 20000);
+	await h.eventually(() => Promise.all([A, C].map((p) => tp(p, async (u) => !window.__cr.find(u).userData.cloth && !(await window.__cr.item(u)) && !Object.hasOwn(window.__cr.find(u), 'raycast'), ids.curtain))), (v) => v.every(Boolean), '7: off again it is a plain plane, for all', 20000);
 	const st = await tp(A, () => window.__cr.state());
 	console.log('cost', JSON.stringify({ steps: st.steps, stepMs: st.stepMs, builds: st.builds, colliders: st.colliders }));
 	h.check(errors.length === 0, 'no shader or cloth errors ' + JSON.stringify(errors.slice(0, 2)));

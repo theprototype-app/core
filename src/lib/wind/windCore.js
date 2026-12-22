@@ -1,5 +1,5 @@
-// Scene wind, the PURE half (imports nothing): the normalizer every boundary uses and the wind
-// at a point. Everything is a function of the shared clock, so two peers see the same gust and
+// Scene wind, the PURE half: the wind at a point. Lazy (with windRuntime); the normalizer is windOf.js.
+// Everything is a function of the shared clock, so two peers see the same gust and
 // no gust is ever sent. `time` is the flow tick's shared seconds (seconds of the UTC day).
 
 /**
@@ -9,7 +9,8 @@
  *   length: number, radius: number, falloff: number}} WindZone  world space, dir = a unit vector
  */
 
-export const MAX_WIND = 40;
+import { MAX_WIND, num } from './windOf.js';
+export { MAX_WIND, windOf } from './windOf.js';
 /** scene wind and zones together never pass this (m/s) */
 export const MAX_WIND_TOTAL = 60;
 
@@ -19,22 +20,6 @@ const GUST_A = TAU * 0.31;
 const GUST_B = TAU * 0.135;
 /** the two gust frequencies in rad/s, for a shader that integrates the gust itself */
 export const GUST_RATES = Object.freeze([GUST_A, GUST_B]);
-
-/** @param {any} v @param {number} d @param {number} lo @param {number} hi */
-const num = (v, d, lo, hi) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
-
-/**
- * The one normalizer (wire, save, undo, tool): known keys only, finite and in range.
- * @param {any} raw @returns {Wind | null} null = still air
- */
-export function windOf(raw) {
-	if (!raw || typeof raw !== 'object') return null;
-	const strength = num(raw.strength, 0, 0, MAX_WIND);
-	if (!strength) return null;
-	const deg = num(raw.direction, 0, -1e6, 1e6);
-	const direction = deg >= -180 && deg <= 180 ? deg : ((((deg + 180) % 360) + 360) % 360) - 180;
-	return { direction, strength, gust: num(raw.gust, 0.5, 0, 1) };
-}
 
 /**
  * The gust at a place, a multiplier about 1 (0.4..1.6 at gust 1). Gusts travel downwind at the
@@ -153,4 +138,17 @@ export function windVector(wind, zones, x, y, z, time, out = [0, 0, 0]) {
 	const len = Math.hypot(out[0], out[1], out[2]);
 	if (len > MAX_WIND_TOTAL) for (let i = 0; i < 3; i++) out[i] *= MAX_WIND_TOTAL / len;
 	return out;
+}
+
+/**
+ * The scene wind (m/s) as a push (m/s^2) on something springy: a steady lean downwind with a shiver
+ * on top, so hair streams and trembles. Written into `v`. @param {number[]} v @param {number} follow 0..1
+ * @param {number} time s @param {number} [phase] a different shiver per bone
+ */
+export function airPush(v, follow, time, phase = 0) {
+	const k = 2 * follow * (1 + 0.3 * Math.sin(time * 5.3 + phase) + 0.2 * Math.sin(time * 8.9 + phase * 1.7));
+	v[0] *= k;
+	v[1] *= k;
+	v[2] *= k;
+	return v;
 }

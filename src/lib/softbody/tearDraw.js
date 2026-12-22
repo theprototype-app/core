@@ -12,6 +12,64 @@ const dice = (i, k) => {
 };
 
 /**
+ * The rim of a sheet: every particle on an edge only one triangle has, with those beside it on the rim. A square corner
+ * nothing tore at is left out: it stays a corner.
+ * @param {{particles: ArrayLike<number>, triangles: ArrayLike<number>, torn: ArrayLike<number>}} s
+ * @returns {{at: number, by: number[]}[]}
+ */
+export function rimOf(s) {
+	const n = s.particles.length / 3;
+	const tris = s.triangles;
+	/** @type {Map<number, number[]>} */
+	const edges = new Map();
+	for (let c = 0; c < tris.length; c++) {
+		const [a, b] = [tris[c], tris[c % 3 === 2 ? c - 2 : c + 1]];
+		const key = Math.min(a, b) * n + Math.max(a, b);
+		if (edges.has(key)) edges.set(key, []);
+		else edges.set(key, [a, b]);
+	}
+	/** @type {Map<number, number[]>} */
+	const by = new Map();
+	for (const [a, b] of edges.values()) {
+		if (a === undefined) continue;
+		by.set(a, [...(by.get(a) ?? []), b]);
+		by.set(b, [...(by.get(b) ?? []), a]);
+	}
+	const cut = new Set();
+	for (const c of Array.from(s.torn)) cut.add(tris[c]).add(tris[c % 3 === 2 ? c - 2 : c + 1]);
+	const p = s.particles;
+	const out = [];
+	for (const [at, list] of by) {
+		if (list.length === 2 && !cut.has(at)) {
+			const [u, v] = list.map((k) => [0, 1, 2].map((q) => p[k * 3 + q] - p[at * 3 + q]));
+			const l = Math.hypot(u[0], u[1], u[2]) * Math.hypot(v[0], v[1], v[2]) || 1;
+			if ((u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) / l > -0.6) continue;
+		}
+		out.push({ at, by: list });
+	}
+	return out;
+}
+/**
+ * A tear follows the triangles, so its edge is a saw one cell deep. Along the rim that is averaged away (what the average
+ * shrinks is put back, as the folds are); the ragged edge and the threads come on top.
+ * @param {ReturnType<typeof rimOf>} rim @param {ArrayLike<number>} p particles @param {Float32Array} out p's size, only the rim is written
+ * @param {Iterable<number>} pins
+ */
+export function softenRim(rim, p, out, pins) {
+	const once = new Float32Array(p);
+	/** @param {ArrayLike<number>} from @param {number} i @param {number[]} by @param {number} q */
+	const mid = (from, i, by, q) => {
+		let sum = 0;
+		for (const k of by) sum += from[k * 3 + q];
+		return (from[i * 3 + q] + sum / by.length) / 2;
+	};
+	for (const r of rim) for (let q = 0; q < 3; q++) once[r.at * 3 + q] = mid(p, r.at, r.by, q);
+	for (const r of rim) for (let q = 0; q < 3; q++) out[r.at * 3 + q] = 2 * once[r.at * 3 + q] - mid(once, r.at, r.by, q);
+	for (const i of pins) for (let q = 0; q < 3; q++) out[i * 3 + q] = p[i * 3 + q];
+	return out;
+}
+
+/**
  * What stays the same until the next rip: which drawn vertex sits where, the uvs and the index.
  * @param {{triangles: Uint32Array, torn: Uint32Array}} s
  * @param {(corner: number) => number[]} uvAt the uv of corner c of the triangle list
@@ -88,7 +146,8 @@ export function tornPlan(s, uvAt, o) {
 			thread.push(e.a, e.b, e.c);
 			how.push((k + dice(e.b, 20 + k)) / many, long, (dice(e.a, 30 + k) - 0.5) * 2.4, dice(e.b * 7 + e.a, 40 + k));
 			const v = count + (thread.length / 3 - 1) * 7;
-			index.push(v, v + 1, v + 2, v + 1, v + 3, v + 2, v + 2, v + 3, v + 4, v + 3, v + 5, v + 4, v + 4, v + 5, v + 6);
+			// facing the way its sheet faces, so the light finds the same side of both
+			index.push(v, v + 2, v + 1, v + 1, v + 2, v + 3, v + 2, v + 4, v + 3, v + 3, v + 4, v + 5, v + 4, v + 6, v + 5);
 			for (let q = 0; q < 7; q++) uv.push(e.uv[0], e.uv[1]);
 		}
 	});

@@ -65,7 +65,7 @@ describe('what nodes say', () => {
 	});
 	it('Hold Cloth and Rope Length drive only a cloth and a rope', () => {
 		const { rope, crate } = scene();
-		const rt = { driveSoft };
+		const rt = { softNow: () => ({ driveSoft }) };
 		def(anim, 'ropelength').tick({}, { object: rope, data: { length: 1 } }, rt);
 		def(anim, 'ropelength').tick({}, { object: crate, data: { length: 1 } }, rt);
 		def(anim, 'holdcloth').tick({}, { object: crate, data: { held: false, wind: 1 } }, rt);
@@ -78,8 +78,50 @@ describe('what nodes say', () => {
 		crate.position.set(0, 1, 0);
 		group.updateMatrixWorld(true);
 		expect(ropePull(group, rope)).toMatchObject({ span: 1.5, pull: 0.5, length: 3 });
-		const read = def(sceneFam, 'readrope').eval({}, { input: () => rope.uuid }, { ropePull, sceneObjects: group });
+		const read = def(sceneFam, 'readrope').eval({}, { input: () => rope.uuid }, { softNow: () => ({ ropePull }), sceneObjects: group });
 		expect(read).toEqual({ __default: 0.5, __handles: { span: 1.5, length: 3 } });
 		expect(ropePull(group, crate)).toBeNull();
 	});
+});
+
+describe('the joints that hold a load', () => {
+	it('makes one per rope and world, follows a winch, lets go with the rope', async () => {
+		const { syncRopeLoads } = await import('../../src/lib/softbody/softLoad.js');
+		const { objectsGroup, sceneRevision } = await import('../../src/stores/sceneStore');
+		const group = new THREE.Group();
+		const [a, b, rope] = [new THREE.Mesh(), new THREE.Mesh(), new THREE.Mesh()];
+		group.add(a, b, rope);
+		rope.userData.rope = { load: true, length: 2, a: { uuid: a.uuid, at: [0, 0, 0] }, b: { uuid: b.uuid, at: [0, 1, 0] } };
+		objectsGroup.set(group);
+		const body = { translation: () => ({ x: 0, y: 0, z: 0 }), rotation: () => ({ x: 0, y: 0, z: 0, w: 1 }) };
+		/** @type {any[]} */
+		const log = [];
+		const world = () => ({ createRigidBody: () => body, createImpulseJoint: (/** @type {any} */ d) => (log.push('+' + d), d) });
+		const R = { RigidBodyDesc: { fixed: () => null }, JointData: { rope: (/** @type {number} */ l) => l } };
+		const step = (/** @type {any} */ w, n = 0) => syncRopeLoads(w, R, n, () => body, (j) => log.push('-' + j));
+		const one = world();
+		step(one);
+		step(one);
+		expect(log).toEqual(['+2']);
+		driveSoft(rope.uuid, { length: 1 });
+		settleSoftNodes();
+		step(one, 1);
+		step(one, 4);
+		expect(log).toEqual(['+2', '-2', '+1']);
+		step(world());
+		expect(log.length).toBe(4);
+		settleSoftNodes();
+		group.remove(rope);
+		sceneRevision.update((n) => n + 1);
+		step(one);
+		expect(log.length).toBe(4);
+	});
+});
+
+it('the cloth clock is the flow tick\'s, and stands while no time is given', async () => {
+	const { clock } = await import('../../src/lib/softbody/softLoad.js');
+	settleSoftNodes(12.5);
+	expect(clock.now).toBe(12.5);
+	settleSoftNodes();
+	expect(clock.now).toBe(12.5);
 });

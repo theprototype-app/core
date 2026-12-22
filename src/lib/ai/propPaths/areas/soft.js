@@ -1,7 +1,8 @@
 // Cloth and ropes by path (`cloth.*`, `rope.*`), Inspector, Cloth / Rope. One write is one setSoft: the Inspector's own
 // path (one undo step, one `objectparams`). create_objects makes ready ones (Flag, Curtain, Rope, Chain ...).
 import { registerArea } from '../core.js';
-import { loadSoft, setSoft } from '$lib/softbody/softProps.js';
+import { loadSoft } from '$lib/softbody/softProps.js';
+import { setSoft } from '$lib/softbody/softSet.js';
 import { clothOf, FABRICS, PIN_MODES } from '$lib/softbody/clothCore.js';
 import { tearOf, SEAMS } from '$lib/softbody/tearCore.js';
 import { ropeOf, ROPE_STYLES, MAX_ROPE_LENGTH } from '$lib/softbody/ropeCore.js';
@@ -74,6 +75,7 @@ registerArea({
 			const how = tear ?? (['strength', 'seam', 'blades'].some((k) => k in torn) || had?.on === true);
 			next.tear = { ...had, ...torn, on: how };
 		}
+		if (next.pin && next.pin !== 'points') next.points = []; // the single points of before let go
 		if (!Object.keys(next).length && errors.length) return { errors };
 		if (!(await setSoft(o.uuid, 'cloth', next))) errors.push('cloth: this object cannot be cloth');
 		return { errors };

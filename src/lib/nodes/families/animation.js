@@ -562,10 +562,10 @@ export default {
 			defaults: { mode: 'plant', anchor: 'bottom', strength: 0.15, frequency: 0.6, gust: 0.5, direction: 0, wavelength: 1, flutter: 0.3, source: 'own' },
 			fresh: { source: 'scene' },
 			params: [
-				{ key: 'source', kind: 'select', label: 'wind', options: ['own', 'scene'], doc: 'scene = follow the scene wind and wind zones (own numbers while the scene has none)' },
+				{ key: 'source', kind: 'select', label: 'wind', options: ['own', 'scene'], doc: 'scene = follow the scene wind and wind zones' },
 				{ key: 'mode', kind: 'select', options: ['plant', 'flag'] },
 				{ key: 'anchor', kind: 'select', options: ['bottom', 'top', 'left', 'right', 'front', 'back'], doc: 'the fixed end: bottom for a plant, left for a flag on a pole' },
-				{ key: 'strength', kind: 'range', min: 0, max: 2, step: 0.01, doc: 'metres the free end moves (at 5 m/s when it follows the scene wind)' },
+				{ key: 'strength', kind: 'range', min: 0, max: 2, step: 0.01, doc: 'metres the free end moves (in the scene wind: at 5 m/s)' },
 				{ key: 'frequency', kind: 'range', min: 0, max: 5, step: 0.05 },
 				{ key: 'gust', kind: 'range', min: 0, max: 1, step: 0.05 },
 				{ key: 'direction', kind: 'range', min: -180, max: 180, step: 1, doc: 'wind heading in degrees (0 = +x)' },
@@ -581,7 +581,7 @@ export default {
 			tick(anim, { object, data, time }, rt) {
 				const key = anim.id + '|' + object.uuid;
 				rt.noteLiveSway(key);
-				rt.applyWindSway(object, data, time, { key });
+				rt.windNow()?.applyWindSway(object, data, time, { key });
 			},
 			card: 'AnimationNode'
 		},
@@ -606,7 +606,7 @@ export default {
 			aliases: ['fan', 'windtunnel', 'blower'],
 			flags: ['poseFree', 'directTarget'],
 			tick(anim, { object, data }, rt) {
-				rt.noteWindZone(anim.id + '|' + object.uuid, object, data);
+				rt.windNow()?.noteWindZone(anim.id + '|' + object.uuid, object, data);
 			},
 			card: 'AnimationNode'
 		},
@@ -625,7 +625,7 @@ export default {
 			sockets: { out: 'effect', in: { held: 'boolean', wind: 'number' } },
 			flags: ['poseFree', 'directTarget'],
 			tick(anim, { object, data }, rt) {
-				if (object.userData?.cloth) rt.driveSoft(object.uuid, { go: data.held === false || data.held === 0, wind: Number(data.wind) });
+				if (object.userData?.cloth) rt.softNow()?.driveSoft(object.uuid, { go: data.held === false || data.held === 0, wind: Number(data.wind) });
 			},
 			card: 'AnimationNode'
 		},
@@ -645,7 +645,7 @@ export default {
 			aliases: ['winch'],
 			flags: ['poseFree', 'directTarget'],
 			tick(anim, { object, data }, rt) {
-				if (object.userData?.rope && data.enabled !== false && data.enabled !== 0) rt.driveSoft(object.uuid, { length: Number(data.length) });
+				if (object.userData?.rope && data.enabled !== false && data.enabled !== 0) rt.softNow()?.driveSoft(object.uuid, { length: Number(data.length) });
 			},
 			card: 'AnimationNode'
 		},
@@ -671,7 +671,7 @@ export default {
 			tick(anim, { object, data, time }, rt) {
 				const key = anim.id + '|' + object.uuid;
 				rt.noteLiveSway(key);
-				rt.applyWaterFlow(object, data, time, { key });
+				rt.windNow()?.applyWaterFlow(object, data, time, { key });
 			},
 			card: 'AnimationNode'
 		},

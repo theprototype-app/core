@@ -2,7 +2,9 @@
 // Wind Zone, Read Wind and Set Wind: the data boundary and what each node hands the runtime.
 import { describe, it, expect, afterEach } from 'vitest';
 import { zoneOf, windReading, windVector, MAX_WIND } from '../../src/lib/wind/windCore.js';
-import { setSceneWind, driveWind, sceneWind, hasWind, windAt, setWindZones } from '../../src/lib/wind/windField.js';
+import { setSceneWind, driveWind, sceneWind, hasWind, windAt, setWindZones, needWind, windRt } from '../../src/lib/wind/windField.js';
+
+await needWind(); // the lazy half; without it the air is still
 import { findNodeSpec } from '../../src/lib/nodeCatalog.js';
 import scene from '../../src/lib/nodes/families/scene.js';
 
@@ -53,10 +55,13 @@ describe('Read Wind', () => {
 	it('speed, heading and vector at the object', () => {
 		const def = scene.nodes.find((n) => n.type === 'readwind');
 		setSceneWind({ direction: 90, strength: 6, gust: 0 });
-		const out = def.eval({ id: 'r' }, { input: () => null, time: 1 }, { implicitOwnerOf: () => null, sceneObjects: null, windAt, effectTime: (t) => t });
+		const out = def.eval({ id: 'r' }, { input: () => null, time: 1 }, { implicitOwnerOf: () => null, sceneObjects: null, windNow: () => windRt, effectTime: (t) => t });
 		expect(out.__default).toBeCloseTo(6, 9);
 		expect(out.__handles.direction).toBeCloseTo(90, 9);
 		expect(out.__handles.vector[2]).toBeCloseTo(-6, 9);
+		// before the wind is in, the air is still
+		const early = def.eval({ id: 'r' }, { input: () => null, time: 1 }, { implicitOwnerOf: () => null, sceneObjects: null, windNow: () => undefined, effectTime: (t) => t });
+		expect(early).toEqual({ __default: 0, __handles: { direction: 0, vector: [0, 0, 0] } });
 		expect(windReading([0, 3, 0])).toEqual({ speed: 3, direction: 0 });
 	});
 });

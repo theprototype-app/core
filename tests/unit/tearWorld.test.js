@@ -3,7 +3,9 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import RAPIER from '@dimforge/rapier3d-simd-compat';
 import { addCloth, pushSoft, sane, STEP } from '../../src/lib/softbody/softWorld.js';
 import { clothOf, gridFor, sheet, pinned } from '../../src/lib/softbody/clothCore.js';
-import { tearOf } from '../../src/lib/softbody/tearCore.js';
+import { tearOf, bladeRip, tearSheet } from '../../src/lib/softbody/tearCore.js';
+import { rimOf, softenRim, tornPlan, writeTorn } from '../../src/lib/softbody/tearDraw.js';
+import { normalsOf } from '../../src/lib/softbody/softDraw.js';
 import { prepareTear, tornSheet, webOf, admit, givesAt, carryOn, gonePieces, received, keepCut, TEAR_BUDGET } from '../../src/lib/softbody/tearWorld.js';
 
 beforeAll(() => RAPIER.init());
@@ -58,6 +60,33 @@ describe('tearing in the solver', { timeout: 60000 }, () => {
 		expect(o.sheet.pieces).toBeLessThanOrEqual(TEAR_BUDGET.high.pieces);
 		expect(o.sheet.particles.length / 3).toBeLessThanOrEqual(o.prep.most);
 		expect(p.every(Number.isFinite)).toBe(true);
+	});
+	it('a blade drawn across cuts it in two, whatever the pace of the device', () => {
+		const left = [];
+		for (const every of [1, 2, 3, 5]) // steps between two looks
+			for (const pace of [0.4, 0.72, 1.6]) {
+				const o = rig({ fabric: 'cotton', pin: 'top' }, { strength: 1 }, 2, 2, every === 5 ? 400 : 1024);
+				o.run(30);
+				let had = null;
+				let last = null;
+				let was = null;
+				const edge = (x) => [[x, 2.6, -0.75], [x, 2.6, 0.75]];
+				for (let i = 0, x = -1.5; x < 1.6; i++, x += pace * STEP) {
+					o.world.step();
+					if (i % every) continue;
+					const now = edge(x);
+					const pos = o.soft.body.particlePositions();
+					if (had) {
+						const got = bladeRip(o.sheet.particles, o.sheet.triangles, pos, [...had, ...now], last, o.prep.cell * 3, was);
+						last = got.last;
+						if (got.rip) o.apply([got.rip]);
+					}
+					had = now;
+					was = o.soft.body.particlePositions();
+				}
+				if (o.sheet.pieces < 2) left.push([every, pace, o.rips.length, o.rips.at(-1)]);
+			}
+		expect(left).toEqual([]);
 	});
 	it('a heavy ball goes through cotton', () => {
 		const o = rig({ fabric: 'cotton', pin: 'corners' }, {});
@@ -123,5 +152,40 @@ describe('tearing in the solver', { timeout: 60000 }, () => {
 		expect(o.rips.length).toBeLessThan(6);
 		expect(o.sheet.torn.length).toBeGreaterThan(20);
 		expect(sane(p, 4)).toBe(true);
+	});
+});
+
+describe('the edge of a tear, drawn', () => {
+	const at = (p, i) => [p[i * 3], p[i * 3 + 1]];
+	it('is no saw, and a hem keeps its corners', () => {
+		const s = sheet(2, 2, 25, 25);
+		const torn = tearSheet(s.positions, s.index, [[-1.1, 0.01, 0, 1.1, 0.05, 0]]);
+		const rim = rimOf(torn);
+		const cut = new Set(Array.from(torn.torn).flatMap((c) => [torn.triangles[c], torn.triangles[c % 3 === 2 ? c - 2 : c + 1]]));
+		// how far the rim turns up and down from one particle to the next
+		const rough = (p) => {
+			let sum = 0;
+			for (const r of rim) if (cut.has(r.at) && r.by.length === 2) sum += Math.abs(at(p, r.by[0])[1] + at(p, r.by[1])[1] - 2 * at(p, r.at)[1]);
+			return sum;
+		};
+		const soft = softenRim(rim, torn.particles, Float32Array.from(torn.particles), []);
+		expect(rough(torn.particles)).toBeGreaterThan(1);
+		expect(rough(soft)).toBeLessThan(rough(torn.particles) * 0.35);
+		for (let i = 0; i < soft.length / 3; i++) if (at(torn.particles, i).every((v) => Math.abs(v) > 0.999)) expect(at(soft, i)).toEqual(at(torn.particles, i));
+	});
+	it('threads face the way their sheet does', () => {
+		const s = sheet(1, 1, 9, 9);
+		const torn = tearSheet(s.positions, s.index, [[-0.6, 0.01, 0, 0.6, 0.01, 0]]);
+		const plan = tornPlan(torn, () => [0, 0], { fray: 1, threads: 400, smooth: false });
+		const [pos, nrm] = [new Float32Array(plan.verts * 3), new Float32Array(plan.verts * 3)];
+		writeTorn(plan, torn.particles, normalsOf(torn.particles, torn.triangles, new Float32Array(torn.particles.length)), pos, nrm);
+		const facing = (t) => {
+			const [a, b, c] = [0, 1, 2].map((k) => plan.index[t * 3 + k] * 3);
+			return (pos[b] - pos[a]) * (pos[c + 1] - pos[a + 1]) - (pos[b + 1] - pos[a + 1]) * (pos[c] - pos[a]);
+		};
+		let [same, all] = [0, 0];
+		for (let t = 0; t < plan.index.length / 3; t++) if (plan.index[t * 3] >= plan.count) (all++, (same += facing(t) > 0 === facing(0) > 0 ? 1 : 0));
+		expect(all).toBeGreaterThan(50);
+		expect(same / all).toBeGreaterThan(0.75); // the ones that hang lean over
 	});
 });

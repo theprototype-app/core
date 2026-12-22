@@ -22,8 +22,7 @@ import {
 	smoothEmitterVelocity
 } from './particleStrips';
 import { PARTICLE_DEFAULTS } from './particlePresets';
-import { gustPhases, windVector } from './wind/windCore.js';
-import { sceneWind, windZones } from './wind/windField.js';
+import { windRt } from './wind/windField.js';
 import { qualityOverrides, qualityPreset } from './qualityGovernor';
 import { particleCap } from './particlePresets';
 
@@ -408,54 +407,6 @@ function applyUniforms(entry, cfg) {
 	entry.material.depthTest = !additive;
 }
 
-const blowQ = new THREE.Quaternion();
-const blowV = new THREE.Vector3();
-const blowAt = [0, 0, 0];
-
-/**
- * The scene wind and the fans on one emitter, into its own frame. The gust itself is integrated in the shader; the
- * steady part is eased (drift is speed times age, so a switched fan or a new wind would throw every live particle at once).
- * @param {any} entry @param {any} cfg @param {any} object @param {number} time shared seconds
- */
-function applyBlow(entry, cfg, object, time) {
-	const { uBlow, uGust, uOffset } = entry.material.uniforms;
-	const follow = Math.min(Math.max(Number(cfg.windFollow) || 0, 0), 1);
-	const wind = follow ? sceneWind() : null;
-	const zones = follow ? windZones() : null;
-	if (!wind && !zones?.length && !entry.air) {
-		uBlow.value.set(0, 0, 0);
-		uGust.value.set(0, 0, 0);
-		return;
-	}
-	object.updateWorldMatrix(true, false);
-	const e = object.matrixWorld.elements;
-	windVector(null, zones, e[12], e[13], e[14], time, blowAt);
-	if (wind) {
-		const a = (wind.direction * Math.PI) / 180;
-		blowAt[0] += Math.cos(a) * wind.strength;
-		blowAt[2] -= Math.sin(a) * wind.strength;
-	}
-	const air = (entry.air ??= blowAt.slice());
-	const ease = Math.min(1, Math.max(0, time - (entry.airAt ?? time)) * 2);
-	entry.airAt = time;
-	for (let i = 0; i < 3; i++) air[i] += (blowAt[i] - air[i]) * ease;
-	if (!wind && !zones?.length && Math.hypot(air[0], air[1], air[2]) < 1e-3) entry.air = undefined;
-	uBlow.value.fromArray(air);
-	if (wind) {
-		const [pa, pb] = gustPhases(wind, e[12], e[14], time);
-		uGust.value.set(pa, pb, wind.gust);
-	} else uGust.value.set(0, 0, 0);
-	uBlow.value.multiplyScalar(follow).applyQuaternion(object.getWorldQuaternion(blowQ).invert());
-	// weather over an area starts upwind, so it still lands on the ground it was placed over
-	if (cfg.shape === 'box' && cfg.fall > 0) {
-		const v = Math.max(0, cfg.speed);
-		const g = Math.max(0, -cfg.gravity);
-		const fallTime = g > 0.01 ? (Math.sqrt(v * v + 2 * g * cfg.fall) - v) / g : cfg.fall / Math.max(v, 0.01);
-		blowV.copy(uBlow.value).multiplyScalar(Math.min(fallTime, cfg.lifetime));
-		uOffset.value.sub(blowV);
-	}
-}
-
 /**
  * Called by flowRuntime each tick — `particle` node pairs (PFX-B wires these)
  * plus a sweep of sceneObjects for userData.particles emitters.
@@ -517,7 +468,7 @@ export function updateParticles(pairs, sceneObjects, time) {
 		entry.uuid = uuid;
 		refreshLifeCache(entry, cfg);
 		applyUniforms(entry, cfg);
-		applyBlow(entry, cfg, object, time);
+		windRt?.applyBlow(entry, cfg, object, time);
 		const u = entry.material.uniforms;
 		u.uTime.value = tw;
 		u.uSizeScale.value = sizeScale;

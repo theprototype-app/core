@@ -40,7 +40,7 @@ import { ENV_RIG_SUN } from './shadowFitCore.js';
 import { shadowLevelOf, drawnShadowLevel, shadowTierOf } from './shadows/shadowLevelCore.js';
 import { isHeadsetUA } from './hdri/hdriCore.js';
 export { shadowLevelOf, drawnShadowLevel };
-import { windOf } from './wind/windCore.js';
+import { windOf } from './wind/windOf.js';
 import { setSceneWind } from './wind/windField.js';
 
 // Environment v2 (phase 70). Everything environmental lives under ONE group at

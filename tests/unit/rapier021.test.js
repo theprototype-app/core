@@ -1,7 +1,6 @@
 // @ts-nocheck — fx-rapier: what rapier 0.20+ changed that a player would feel, against the real rapier.
 import { beforeAll, describe, expect, test } from 'vitest';
-import RAPIER from '@dimforge/rapier3d-simd-compat';
-import { sweepStep } from '../../src/lib/charController.js';
+import * as RAPIER from '../../src/lib/sim/rapierRuntime.js';
 import { readFileSync } from 'node:fs';
 
 beforeAll(() => RAPIER.init());
@@ -47,7 +46,7 @@ describe('the walk over flat ground', () => {
 		expect(walk(bare)).toBeLessThan(0.9);
 	});
 	test('sweepStep keeps the pace', () => {
-		expect(walk(sweepStep)).toBeGreaterThan(0.99);
+		expect(walk(RAPIER.sweepStep)).toBeGreaterThan(0.99);
 	});
 	test('a wall still holds', () => {
 		const world = new RAPIER.World({ x: 0, y: 0, z: 0 });
@@ -60,7 +59,7 @@ describe('the walk over flat ground', () => {
 		const p = { x: 0, y: 0.87, z: 0 };
 		for (let i = 0; i < 120; i++) {
 			capsule.setTranslation(p);
-			const { moved } = sweepStep(c, capsule, { x: 0.05, y: -0.01, z: 0 });
+			const { moved } = RAPIER.sweepStep(c, capsule, { x: 0.05, y: -0.01, z: 0 });
 			for (const k of ['x', 'y', 'z']) p[k] += moved[k];
 		}
 		expect(p.x).toBeLessThan(0.6 + 1e-3);
@@ -94,17 +93,17 @@ function ride(hook) {
 
 describe('a body on a turning platform', () => {
 	const src = readFileSync(new URL('../../src/lib/physics.js', import.meta.url), 'utf8');
-	const hook = Number(/const FRESH_CONTACTS = (\d+);/.exec(src)?.[1]);
+	const hook = RAPIER.FRESH_CONTACTS;
 	test('without the hook it slides outward (the premise)', () => {
 		expect(ride(0).r).toBeGreaterThan(1.5);
 	});
-	test('with the hook physics.js sets it stays, and triggers still fire', () => {
+	test('with the hook freshContacts sets it stays, and triggers still fire', () => {
 		const { r, entered } = ride(hook);
 		expect(r).toBeLessThan(1.1);
 		expect(entered).toBeGreaterThan(0);
 		expect(entered).toBe(ride(0).entered);
 	});
 	test('physics.js sets it from the spin of every moving body', () => {
-		expect(src).toMatch(/const spin = body\.angvel\(\);\s*freshContacts\(entry, spin\);/);
+		expect(src).toMatch(/const spin = body\.angvel\(\);\s*RAPIER\.freshContacts\(entry, spin\);/);
 	});
 });

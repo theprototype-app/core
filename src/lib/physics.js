@@ -69,7 +69,7 @@ import { waterHoles, groundSlabs, holesKey, GROUND_THICK, setLiveGroundHoles } f
 // mac-play-walls-guest: the player's query world on a peer that does not step (a leaf: THREE + colliderDescs, both
 // already here — static, so it costs no chunk; the build's file ceiling is exact)
 import * as queryLib from './sim/queryWorld.js';
-import { ropeLoads, driven as softDriven } from './softbody/softLoad.js'; // E6: ropes that carry a load
+import { softNow } from './softbody/softProps.js'; // E6: ropes that carry a load
 import { playerSolidFilter, hiddenKey } from './sim/playerSolid.js'; // 197-walker-hidden: a leaf
 import { singleFlight } from './sim/singleFlight.js'; // mac-walls-load-hold: one rapier warmup at a time
 
@@ -283,29 +283,13 @@ export const PHYSICS_MATERIALS = {
 // B2: MAX_LINVEL / MAX_ANGVEL and the estimator itself live in throwVelocity.js
 // now — the same numbers have to bound a peer's throw on the receive side, and
 // two copies of a clamp is how they drift apart
-// rapier 0.20+ keeps a contact's old points while a pair moved less than 5 cm against each other, and a body on a
-// turning platform then slid outward (1 m to 1.9 m from the middle in 10 s). There is no switch for it in the JS API,
-// but a pair with an active hook is never kept. This is MODIFY_SOLVER_CONTACTS, whose hook the JS build leaves empty;
-// FILTER_INTERSECTION_PAIRS would silence the triggers (no hook object = every pair refused).
-// Set only while a body turns (freshContacts): a resting pile keeps the cheap path.
-const FRESH_CONTACTS = 4;
-const TURNING = 0.02; // rad/s
-
-/** @param {BodyEntry} entry @param {{x: number, y: number, z: number}} spin its angular velocity */
-function freshContacts(entry, spin) {
-	const on = Math.hypot(spin.x, spin.y, spin.z) > TURNING;
-	if (on === !!entry.fresh) return;
-	entry.fresh = on;
-	entry.colliders.forEach((/** @type {any} */ c) => c.setActiveHooks(on ? FRESH_CONTACTS : 0));
-}
 const EXTERNAL_HOLD_MS = 250; // peer-move silence before a held body drops
 const IMPACT_COOLDOWN_MS = 300; // per-body: a roll/settle can't machine-gun impacts
 
 /** mac-walls-load-hold: rapier's init() is not re-entrant (sim/singleFlight.js says what broke): every caller shares
  * the one warmup in flight. */
 const warmupOnce = singleFlight(async () => {
-	// the SIMD build: 0.20+ solves four at a time, and the plain build emulates that (twice as slow in a pile)
-	const module = await import('@dimforge/rapier3d-simd-compat');
+	const module = await import('./sim/rapierRuntime.js');
 	await module.init();
 	RAPIER = module;
 });
@@ -574,41 +558,6 @@ function syncLiveJoints(list) {
 		}
 	}
 	list.forEach((def) => buildLiveJoint(def));
-}
-
-/** E6: the ropes with Load on, as the joints that hold it (derived here from userData.rope, never stored or sent)
- * @type {Map<string, {key: string, joint: any}>} */
-const ropeJoints = new Map();
-/** what an end fixed to the world hangs from @type {any} */
-let ropeAnchor = null;
-const ropeQuat = new THREE.Quaternion();
-/** the load-bearing ropes of the scene, as they are now */
-function syncRopeLoads() {
-	if (!world) return;
-	const loads = ropeLoads(get(objectsGroup));
-	const live = new Set(loads.map((l) => l.id));
-	for (const [id, r] of ropeJoints)
-		if (!live.has(id)) {
-			dropLiveJoint(r.joint);
-			ropeJoints.delete(id);
-		}
-	for (const l of loads) {
-		const had = ropeJoints.get(l.id);
-		if (had?.key === l.key) continue;
-		if (had) dropLiveJoint(had.joint);
-		ropeJoints.delete(l.id);
-		const ends = l.ends.map((e) => {
-			const body = e.root ? (bodies.find((b) => b.object.uuid === e.root)?.body ?? fixedBodies.get(e.root)) : (ropeAnchor ??= world.createRigidBody(RAPIER.RigidBodyDesc.fixed()));
-			if (!body) return null;
-			e.holder.updateWorldMatrix(true, false);
-			const at = e.holder.localToWorld(new THREE.Vector3().fromArray(e.at));
-			const [t, r] = [body.translation(), body.rotation()];
-			at.sub(t).applyQuaternion(ropeQuat.set(r.x, r.y, r.z, r.w).invert());
-			return { body, at };
-		});
-		if (!ends[0] || !ends[1]) continue;
-		ropeJoints.set(l.id, { key: l.key, joint: world.createImpulseJoint(RAPIER.JointData.rope(l.length, ends[0].at, ends[1].at), ends[0].body, ends[1].body, true) });
-	}
 }
 
 /** @param {any} joint */
@@ -1300,7 +1249,7 @@ async function startSimulation(opts = {}) {
 	// Character Controller in the scene, a run with no dynamic body is the player's world (walls,
 	// floors, sensors) — not "nothing to simulate", and never the selection fallback below (which
 	// would turn the platform you last placed into a falling crate the moment you press Play).
-	const levelRun = opts.play === true || get(isLocked) === true || get(charControl) !== null || !!opts.handoff;
+	const levelRun = opts.play === true || get(isLocked) === true || get(charControl) !== null || !!opts.handoff || softNow()?.hasSoft();
 	if (dynamicUuids.length === 0 && !levelRun) {
 		const selected = get(selectedObject);
 		// 33 P2: never a FUNCTIONAL pack item (a door, a chest): its colliders are the frame
@@ -1381,9 +1330,6 @@ async function startSimulation(opts = {}) {
 	liveJoints = new Map();
 	liveJointDefs.clear(); // 102b
 	get(sceneJoints).forEach((def) => buildLiveJoint(def));
-	ropeJoints.clear();
-	ropeAnchor = null;
-	syncRopeLoads();
 
 	// C2: initial angular velocities + graph-driven motors (needs liveJoints).
 	// Node params win over a joint def's own motor — applied last.
@@ -1407,7 +1353,6 @@ async function startSimulation(opts = {}) {
 		flowGraphs.subscribe(onGraphChange), // H1: sees every graph
 		sceneJoints.subscribe(syncLiveJoints), // 37-fx: joints added / detached mid-run
 		sceneRevision.subscribe(() => syncScatterColliders()), // 48 B1: a set edited / undone mid-run
-		sceneRevision.subscribe(syncRopeLoads), // E6: a rope tied, untied or let out mid-run
 		// A6: gravity applies live (world.gravity is a plain setter; dynamics
 		// never sleep, so they notice immediately)
 		sceneGravity.subscribe((g) => {
@@ -2246,7 +2191,7 @@ function stepInner(now) {
 		for (const f of floaters)
 			if (!f.entry.hold && f.entry.buoy)
 				applyBuoyancy(f.entry.body, f.entry.buoy, queryWater, f.floats, gravityY, FIXED_DT, buoyOut);
-		if (softDriven.size && worldSteps % 4 === 0) syncRopeLoads(); // a winch is turning
+		softNow()?.syncRopeLoads(world, RAPIER, worldSteps, (/** @type {string} */ id) => bodies.find((b) => b.object.uuid === id)?.body ?? fixedBodies.get(id), dropLiveJoint);
 		world.step(eventQueue);
 		worldSteps++;
 		// drain per SUBSTEP or events from early substeps get merged/lost
@@ -2294,7 +2239,7 @@ function stepInner(now) {
 		// sleeping body never wakes it).
 		const linear = body.linvel();
 		const spin = body.angvel();
-		freshContacts(entry, spin);
+		RAPIER.freshContacts(entry, spin);
 		const still =
 			Math.hypot(linear.x, linear.y, linear.z) < 0.05 &&
 			Math.hypot(spin.x, spin.y, spin.z) < 0.1;
@@ -3545,7 +3490,7 @@ function dropQueryWorld() {
 }
 
 /** cloth or a rope (softbody/): walked through and drawn elsewhere, never a solid of its own @param {any} object */
-const isSoft = (object) => !!(object.userData?.cloth || object.userData?.rope);
+const isSoft = (object) => object.isMesh && !object.isSkinnedMesh && !!(object.userData?.cloth || object.userData?.rope);
 
 /** the things a cloth can lie on, out of `objects`, each following its object (softbody/softRuntime.js)
  * @param {any} group @param {any[]} objects */

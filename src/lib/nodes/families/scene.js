@@ -5,7 +5,6 @@
 // A LEAF: nothing here imports the runtime. Adding a node = one entry in this file.
 import * as shared from '../evalShared.js';
 import { CORE_NODE_VERSIONS } from '../nodeVersions.js'; // 2.0: per-node versions (the steps live there, a leaf)
-import { windReading } from '../../wind/windCore.js'; // pure
 
 /** @type {import('../registry.js').NodeFamily} */
 export default {
@@ -78,10 +77,8 @@ export default {
 			card: 'AnimationNode',
 			eval(node, { input, time }, rt) {
 				const target = input('target', null) || rt.implicitOwnerOf(node);
-				const e = typeof target === 'string' ? rt.sceneObjects?.getObjectByProperty('uuid', target)?.matrixWorld?.elements : null;
-				const v = rt.windAt(e ? e[12] : 0, e ? e[13] : 0, e ? e[14] : 0, rt.effectTime(time));
-				const { speed, direction } = windReading(v);
-				return { __default: speed, __handles: { direction, vector: v } };
+				const e = typeof target === 'string' ? rt.sceneObjects?.getObjectByProperty('uuid', target)?.matrixWorld?.elements : undefined;
+				return rt.windNow()?.readWind(e, rt.effectTime(time)) ?? { __default: 0, __handles: { direction: 0, vector: [0, 0, 0] } };
 			}
 		},
 		// a cloth came apart (the runtime half of these two is lazy: softbody/tearNodes.js)
@@ -92,7 +89,7 @@ export default {
 			params: [{ key: 'when', kind: 'select', options: ['first', 'every', 'piece'] }],
 			sockets: { out: 'event', outHandles: { torn: 'number' } },
 			card: 'AnimationNode',
-			eval: (node, at, rt) => ({ ...shared.evalSensorEdge(node, at, rt), __handles: { torn: rt.tornShare.get(node.id) ?? 0 } })
+			eval: (node, at, rt) => ({ ...shared.evalSensorEdge(node, at, rt), __handles: { torn: rt.softNow()?.tornShare.get(node.id) ?? 0 } })
 		},
 		// the other way round: a node tears it
 		{
@@ -102,6 +99,7 @@ export default {
 			inputs: ['trigger', 'target', 'blade'],
 			params: [{ key: 'how', kind: 'select', options: ['seam', 'down', 'across', 'strips', 'blade'] }],
 			sockets: { out: 'effect', in: { trigger: 'event', target: 'object', blade: 'object' } },
+			flags: ['directTarget'],
 			card: 'AnimationNode'
 		},
 		// how taut a rope is: a bell pull, a mooring that strains, a tripwire (compare it)
@@ -116,7 +114,7 @@ export default {
 			card: 'AnimationNode',
 			eval(node, { input }, rt) {
 				const target = input('target', null) || rt.implicitOwnerOf(node);
-				const s = typeof target === 'string' ? rt.ropePull(rt.sceneObjects, rt.sceneObjects?.getObjectByProperty('uuid', target)) : null;
+				const s = typeof target === 'string' ? rt.softNow()?.ropePull(rt.sceneObjects, rt.sceneObjects?.getObjectByProperty('uuid', target)) : null;
 				return { __default: s?.pull ?? 0, __handles: { span: s?.span ?? 0, length: s?.length ?? 0 } };
 			}
 		},

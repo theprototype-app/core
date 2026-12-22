@@ -23,7 +23,7 @@ const named = (/** @type {any} */ v) => (typeof v === 'string' && v && v !== '-N
 /**
  * What a Stamp Decal node asks for: a wired point, else where the wired On Impact touched. null = nowhere to stamp.
  * @param {string} id node + stamp @param {any} data its inputs @param {{point: number[], normal: number[], other: string} | undefined} contact
- * @param {string} owner the object whose graph it is in
+ * @param {string | null} owner the object whose graph it is in
  */
 export function stampRequestOf(id, data, contact, owner) {
 	const wired = isPlace(data.point);
@@ -34,7 +34,7 @@ export function stampRequestOf(id, data, contact, owner) {
 	if (!target || target === 'player') return null;
 	return { id: id.slice(0, 64), target, point: place.point, normal: place.normal, source: named(data.source), size: num(data.size ?? 0.4), depth: num(data.depth ?? 0.3), life: num(data.lifetime ?? 10), cap: num(data.cap ?? 64) };
 }
-/** the node's action (flowRuntime updateDecalStampNodes) @param {string} id @param {any} data @param {any} contact @param {string} owner */
+/** the node's action (flowRuntime updateDecalStampNodes) @param {string} id @param {any} data @param {any} contact @param {string | null} owner */
 export function stampDecalNode(id, data, contact, owner) {
 	const req = stampRequestOf(id, data, contact, owner);
 	return req ? stampDecalFromFlow(req) : null;

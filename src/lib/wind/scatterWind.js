@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { addDeformer, removeDeformer } from '../vertexDeform.js';
 import { gustPhases } from './windCore.js';
-import { sceneWind, onWindTick } from './windField.js';
+import { sceneWind } from './windField.js';
 
 // Scattered plants in the scene wind: one vertex deformer per InstancedMesh, no extra draw call. Every copy is turned
 // its own way, so the lean is worked out in the HOST's frame and turned back per instance (the Wind Sway deformer runs
@@ -43,15 +43,25 @@ const d = new THREE.Vector3();
 
 /**
  * @param {any} mesh the set's InstancedMesh @param {any} holder what carries the host's world matrix
- * @param {number} follow 0..1 @param {{min: number, max: number}} span the whole model's foot and tip (all its parts)
- * @param {number} scale the instances' mean scale
+ * @param {number} follow 0..1 @param {any[]} geometries every part of the model: its foot and tip are the whole's
  */
-export function blowScatter(mesh, holder, follow, span, scale) {
-	const height = Math.max(1e-3, span.max - span.min);
+export function blowScatter(mesh, holder, follow, geometries) {
+	let foot = Infinity;
+	let tip = -Infinity;
+	for (const g of geometries) {
+		if (!g.boundingBox) g.computeBoundingBox();
+		foot = Math.min(foot, g.boundingBox.min.y);
+		tip = Math.max(tip, g.boundingBox.max.y);
+	}
+	const height = Math.max(1e-3, tip - foot);
+	// the copies' mean scale
+	const m = mesh.instanceMatrix.array;
+	let scale = 0;
+	for (let i = 0; i < mesh.count; i++) scale += Math.hypot(m[i * 16], m[i * 16 + 1], m[i * 16 + 2]) / mesh.count;
 	const uniforms = {
 		swDir: { value: new THREE.Vector4(1, 0, 0, 0) },
 		swGust: { value: new THREE.Vector4() },
-		swLeaf: { value: new THREE.Vector4(span.min, 1 / height, 0, 0) }
+		swLeaf: { value: new THREE.Vector4(foot, 1 / height, 0, 0) }
 	};
 	if (!addDeformer(mesh, ID, { kind: ID, prefix: 'sw', key: ID + '1', decl: DECL, vertex: VERTEX, uniforms })) return;
 	live.set(mesh, { uniforms, holder, lean: LEAN * follow * height * scale });
@@ -81,7 +91,6 @@ export function tickScatterWind(time) {
 		swLeaf.value.z = (time * 7) % (2 * Math.PI);
 	}
 }
-onWindTick(tickScatterWind);
 
 /** tests / debug: the live numbers of every blown scatter mesh */
 export const scatterWindDebug = () => [...live].map(([mesh, e]) => ({ name: mesh.name, count: mesh.count, lean: e.uniforms.swDir.value.w }));

@@ -43,6 +43,67 @@ export function refineSheet(p, nu, nv, out) {
 	return out;
 }
 
+/** each row and column averaged with its neighbours, an edge only along itself
+ * @param {ArrayLike<number>} p @param {number} nu @param {number} nv @param {Float32Array} out */
+function averageSheet(p, nu, nv, out) {
+	const row = nu * 3;
+	for (let j = 0; j < nv; j++)
+		for (let i = 0; i < nu; i++) {
+			const o = j * row + i * 3;
+			const ends = i === 0 || i === nu - 1;
+			for (let q = o; q < o + 3; q++) out[q] = ends ? p[q] : (p[q - 3] + 2 * p[q] + p[q + 3]) / 4;
+		}
+	// down, in place: `keep` is the row above as it was
+	const keep = out.slice(0, row);
+	for (let j = 1; j < nv - 1; j++)
+		for (let k = 0; k < row; k++) {
+			const o = j * row + k;
+			const was = out[o];
+			out[o] = (keep[k] + 2 * was + out[o + row]) / 4;
+			keep[k] = was;
+		}
+}
+
+/** any mesh: halfway to the middle of its neighbours @param {ArrayLike<number>} p @param {ArrayLike<number>} tris @param {Float32Array} out */
+function averageMesh(p, tris, out) {
+	const n = p.length / 3;
+	const many = new Uint16Array(n);
+	out.fill(0);
+	for (let t = 0; t < tris.length; t += 3)
+		for (let e = 0; e < 3; e++) {
+			const [a, b] = [tris[t + e], tris[t + ((e + 1) % 3)]];
+			many[a]++;
+			many[b]++;
+			for (let q = 0; q < 3; q++) {
+				out[a * 3 + q] += p[b * 3 + q];
+				out[b * 3 + q] += p[a * 3 + q];
+			}
+		}
+	for (let i = 0; i < n; i++) for (let q = 0; q < 3; q++) out[i * 3 + q] = many[i] ? (p[i * 3 + q] + out[i * 3 + q] / many[i]) / 2 : p[i * 3 + q];
+}
+
+/**
+ * The cloth as it is drawn: a wrinkle one particle wide is the grid showing, not the cloth (hems come out as saw teeth,
+ * folds blotchy), so it is averaged away. One average alone also shrinks what is round (a table's corner came through its
+ * cloth), so what a second one takes off is put back: twice the first minus the second.
+ * @param {ArrayLike<number>} p @param {(from: ArrayLike<number>, to: Float32Array) => void} average
+ * @param {Float32Array} out p's size @param {Iterable<number>} pins stay where they are
+ */
+function soften(p, average, out, pins) {
+	average(p, out);
+	const again = new Float32Array(out.length);
+	average(out, again);
+	for (let i = 0; i < out.length; i++) out[i] = 2 * out[i] - again[i];
+	for (const i of pins) for (let q = 0; q < 3; q++) out[i * 3 + q] = p[i * 3 + q];
+	return out;
+}
+
+/** @param {ArrayLike<number>} p @param {number} nu @param {number} nv @param {Float32Array} out @param {Iterable<number>} pins */
+export const softenSheet = (p, nu, nv, out, pins) => soften(p, (a, b) => averageSheet(a, nu, nv, b), out, pins);
+
+/** @param {ArrayLike<number>} p @param {ArrayLike<number>} tris @param {Float32Array} out @param {Iterable<number>} pins */
+export const softenMesh = (p, tris, out, pins) => soften(p, (a, b) => averageMesh(a, tris, b), out, pins);
+
 /** smooth normals @param {ArrayLike<number>} p @param {ArrayLike<number>} tris @param {Float32Array} out */
 export function normalsOf(p, tris, out) {
 	out.fill(0);
@@ -133,9 +194,9 @@ export const STRANDS = 3;
  * @param {string} style @param {number} radius @param {number} length @param {boolean} low */
 export function tubePlan(style, radius, length, low) {
 	const strands = style === 'rope' && !low;
-	const sides = strands ? 12 : low ? 6 : 10;
+	const sides = strands ? 18 : low ? 6 : 10;
 	const lay = radius * 9;
-	const rings = Math.max(8, Math.min(low ? 120 : strands ? 700 : 240, Math.ceil(strands ? (length / lay) * 10 : length / Math.max(0.02, radius * 3)) + 1));
+	const rings = Math.max(8, Math.min(low ? 120 : strands ? 700 : 240, Math.ceil(strands ? (length / lay) * 12 : length / Math.max(0.02, radius * 3)) + 1));
 	// a very long rope has too few rings for its true lay: the strands run longer rather than break up
 	const turns = strands ? Math.min(length / lay, (rings - 1) / 8) : 0;
 	return { sides, rings, turns, strands };
@@ -163,15 +224,24 @@ export function writeTube(c, f, radius, plan, pos, nrm) {
 		const twist = (r / (rings - 1)) * turns * Math.PI * 2;
 		for (let s = 0; s <= sides; s++, k += 3) {
 			const th = (s / sides) * Math.PI * 2;
-			// three strands: the outline swells three times around, and that turns along the rope
-			const lobe = strands ? STRANDS * (th - twist) : 0;
-			const rad = strands ? radius * (0.86 + 0.14 * Math.cos(lobe)) : radius;
-			// how the outline leans: the normal turns towards the groove
-			const lean = strands ? (0.14 * STRANDS * Math.sin(lobe)) / (0.86 + 0.14 * Math.cos(lobe)) : 0;
-			const cs = Math.cos(th);
-			const sn = Math.sin(th);
-			const nx = cs - lean * sn;
-			const ny = sn + lean * cs;
+			const cs = Math.cos(th + twist);
+			const sn = Math.sin(th + twist);
+			let rad = radius;
+			let nx = cs;
+			let ny = sn;
+			if (strands) {
+				// three round strands side by side, turning along the rope: each side of the outline lies on the
+				// strand it faces, with a sharp groove where two meet
+				const third = (Math.PI * 2) / STRANDS;
+				const mid = Math.round(th / third) * third;
+				const off = th - mid;
+				const half = radius / 2;
+				rad = half * Math.cos(off) + Math.sqrt(Math.max(0, half * half * (1 - Math.sin(off) ** 2)));
+				if (Math.abs(Math.abs(off) - third / 2) > 1e-6) {
+					nx = cs * rad - Math.cos(mid + twist) * half;
+					ny = sn * rad - Math.sin(mid + twist) * half;
+				}
+			}
 			const l = Math.hypot(nx, ny);
 			for (let q = 0; q < 3; q++) {
 				const u = f.u[r * 3 + q];
@@ -220,8 +290,8 @@ export function linkMatrix(c, f, s, turned, size, m) {
 export function linkShape(r, low) {
 	const bend = r * 2.5;
 	const straight = r * 1.5;
-	const arc = low ? 4 : 8;
-	const sides = low ? 5 : 8;
+	const arc = low ? 4 : 12;
+	const sides = low ? 5 : 12;
 	/** @type {number[][]} centre line: x, y, outward x, outward y */
 	const path = [];
 	for (let i = 0; i <= arc; i++) {

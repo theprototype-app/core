@@ -7,7 +7,8 @@
 // 49 J4: it MERGES into the page rather than overwriting it. The tables are the generated part;
 // what a writer added around them - a paragraph under the intro, a note under a group heading, a
 // whole section the catalog does not have (the Kit piece table), a row linking a guide page rather
-// than nodes/<type>.md - is kept. Overwriting threw those away, and the guard could not see it.
+// than nodes/<type>.md, a row for a library node the catalog does not have, a note appended after a
+// node's own line - is kept. Overwriting threw those away, and the guard could not see it.
 // `--check` writes nothing and exits 1 when the page is not what a run would write.
 const fs = require('fs');
 const path = require('path');
@@ -33,13 +34,13 @@ function parsePage(page) {
 	const lines = page.replace(/\r\n/g, '\n').split('\n');
 	/** @type {string[]} */
 	const preamble = [];
-	/** @type {{heading: string, prose: string[], raw: string[]}[]} */
+	/** @type {{heading: string, prose: string[], raw: string[], rows: {label: string, line: string}[]}[]} */
 	const sections = [];
 	/** @type {Map<string, string>} label -> link target */
 	const links = new Map();
 	for (const line of lines) {
 		if (line.startsWith('## ')) {
-			sections.push({ heading: line.slice(3).trim(), prose: [], raw: [line] });
+			sections.push({ heading: line.slice(3).trim(), prose: [], raw: [line], rows: [] });
 			continue;
 		}
 		const cur = sections[sections.length - 1];
@@ -51,6 +52,8 @@ function parsePage(page) {
 		if (line.startsWith('|')) {
 			const m = /^\|\s*\[\*\*(.+?)\*\*\]\(([^)]+)\)/.exec(line);
 			if (m) links.set(m[1], m[2]);
+			const row = /^\|\s*\[?\*\*(.+?)\*\*/.exec(line);
+			if (row) cur.rows.push({ label: row[1], line });
 		} else cur.prose.push(line);
 	}
 	return { preamble, sections, links };
@@ -82,14 +85,21 @@ function trimBlank(lines) {
 	let out = TITLE + '\n\n' + INTRO + '\n\n' + (extra.length ? extra.join('\n') + '\n\n' : '');
 
 	const generated = new Set(groups.map((g) => g.group));
+	const catalogLabels = new Set(groups.flatMap((g) => g.items.map((it) => it.label)));
 	for (const g of groups) {
-		const prose = trimBlank(old.sections.find((s) => s.heading === g.group)?.prose ?? []);
+		const section = old.sections.find((s) => s.heading === g.group);
+		const rows = section?.rows ?? [];
+		const prose = trimBlank(section?.prose ?? []);
 		out += `## ${g.group}\n\n` + (prose.length ? prose.join('\n') + '\n\n' : '') + '| Node | What it does |\n|---|---|\n';
 		for (const it of g.items) {
 			const target = pages.has(it.type) ? `nodes/${it.type}.md` : old.links.get(it.label);
 			const name = target ? `[**${it.label}**](${target})` : `**${it.label}**`;
-			out += `| ${name} | ${NODE_DOCS[it.type] ?? ''} |\n`;
+			const doc = NODE_DOCS[it.type] ?? '';
+			// a row that already carries the current line keeps what a writer added after it
+			const cell = rows.find((r) => r.label === it.label)?.line.split('|').slice(2, -1).join('|').trim();
+			out += `| ${name} | ${doc && cell?.startsWith(doc) ? cell : doc} |\n`;
 		}
+		for (const r of rows) if (!catalogLabels.has(r.label)) out += r.line + '\n';
 		out += '\n';
 	}
 	// sections the catalog does not generate (the Kit piece table) stay, in their order

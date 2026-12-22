@@ -866,12 +866,13 @@ async function cameraAction(args, by) {
 	}
 	lastCameraAt = Date.now();
 	const prevSel = /** @type {string[]} */ ([...(get(selectedObjects) ?? [])]);
+	const held = (await import('../lockHeld')).heldOf(prevSel);
 	const select = args.select === true && uuids.length;
 	if (select) applySelectionSet(uuids, false);
 	push('moved the view', async () => {
 		unlens?.();
 		if (noteCard) noteCard.activeAnnotation.set(cardBefore?.draft ? null : cardBefore);
-		if (select) applySelectionSet(prevSel, false);
+		if (select) applySelectionSet(prevSel, false, held);
 		if (preview?.uuid) startCameraPreview(preview.uuid);
 		else flyTo(before.position, before.target, flyMs());
 		return 'moved the view back';

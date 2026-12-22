@@ -82,13 +82,17 @@ export async function renderWithPost(renderer, scene, camera, w, h, entries, hid
 		for (const pass of passes) composer.addPass(pass);
 		composer.inputBuffer.setSize(w, h);
 		composer.outputBuffer.setSize(w, h);
+		// the depth the passes read (ambient occlusion) has its own buffer: left at the canvas size, the copy into it failed
+		// and the shot had no occlusion
+		composer.depthRenderTarget?.setSize(w, h);
 		const alpha = renderer.getContext().getContextAttributes()?.alpha ?? false;
 		for (const pass of passes) {
 			pass.renderToScreen = false;
 			pass.initialize?.(renderer, alpha, THREE.HalfFloatType);
 			pass.setSize?.(w, h);
 		}
-		// CopyPass.initialize gives its target the composer's half floats; the read below wants what it was made with, or it fails and is black
+		// the copy pass takes the frame's half float type on when it starts; read as what we made it for, that is an
+		// invalid operation, and the picture stayed black
 		target.texture.type = float ? THREE.FloatType : THREE.UnsignedByteType;
 		for (const instance of compiled.instances) instance.def?.resize?.(instance.object, w, h, dpr);
 		const pixels = float ? new Float32Array(w * h * 4) : new Uint8Array(w * h * 4);

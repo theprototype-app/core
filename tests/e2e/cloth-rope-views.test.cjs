@@ -79,6 +79,40 @@ h.run(async () => {
 		await page.waitForTimeout(1500);
 	} else console.log('SKIP the Cinematic half: not offered in this browser');
 
+	// photo mode, from the front: the flat sheet is tall there, the blown one is not. The photo must show the blown one only
+	await page.evaluate(() => {
+		let c, k;
+		window.__tp.test.v1.globalCamera.subscribe((x) => (c = x))();
+		window.__tp.test.v1.orbitControls.subscribe((x) => (k = x))();
+		c.position.set(0, 2, 6);
+		k?.target?.set(0, 2, 0);
+		k?.update?.();
+	});
+	await page.waitForTimeout(1000);
+	const front = await shot('front');
+	const photo = await page.evaluate(async () => {
+		const S = window.__tp.test.v1;
+		let g;
+		S.objectsGroup.subscribe((x) => (g = x))();
+		const own = g.children.at(-1).geometry;
+		try {
+			const out = await (await S.photo.render()).renderPhoto({ samples: 4, seconds: 60, width: 1280, height: 720, denoise: false });
+			const b = new Uint8Array(await out.blob.arrayBuffer());
+			let t = '';
+			for (let i = 0; i < b.length; i += 8192) t += String.fromCharCode(...b.subarray(i, i + 8192));
+			return { png: btoa(t), back: g.children.at(-1).geometry === own };
+		} catch (e) {
+			return { error: String(e?.message ?? e) };
+		}
+	});
+	if (photo.error) h.check(false, 'the photo renders (' + photo.error + ')');
+	else {
+		fs.writeFileSync(path.join(OUT, 'photo.png'), Buffer.from(photo.png, 'base64'));
+		const p = await red(page, Buffer.from(photo.png, 'base64'));
+		h.check(p.high > 0 && Math.abs(p.high - front.high) < 60 && Math.abs(p.wide - front.wide) < 60, `photo mode shows the blown cloth and no flat one (${p.wide} x ${p.high} px, the view ${front.wide} x ${front.high})`);
+		h.check(photo.back, 'the photo puts the stored mesh back');
+	}
+
 	await page.evaluate(() => window.__tp.test.v1.playMode.requestPlay());
 	await page.waitForTimeout(3000);
 	h.check((await drawn())[0] === true, 'Play draws the cloth');

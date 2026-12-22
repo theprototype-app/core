@@ -4,6 +4,8 @@
 import { registerArea } from '../core.js';
 import { setObjectFlag } from '$lib/multiEdit';
 import { renameObject, setPickThrough } from '$lib/objectActions';
+import { setObjectWet } from '$lib/weather/wetActions.js';
+import { wetOf } from '$lib/weather/rainCore.js';
 import { applyShadowFlags } from '../../shadowFlags.js';
 import { get } from 'svelte/store';
 import { objectsGroup } from '../../../../stores/sceneStore.js';
@@ -39,6 +41,11 @@ registerArea({
 				{ key: 'receiveShadow', label: 'Receive shadow', type: 'bool', note: o.isMesh ? undefined : 'every mesh inside', get: (x) => allMeshes(x, 'receiveShadow') }
 			);
 		}
+		if (!o.isLight && meshesOf(o).length)
+			f.push(
+				{ key: 'wetness', label: 'Wetness', type: 'number', min: 0, max: 1, note: '0 dry, 1 soaked: darker, smoother, a film of water', get: (x) => wetOf(x.userData?.wet)?.amount ?? 0 },
+				{ key: 'rainReaches', label: 'Rain reaches it', type: 'bool', note: 'false = the scene rain leaves it dry', get: (x) => wetOf(x.userData?.wet)?.rain ?? true }
+			);
 		if (!o.isLight)
 			f.push(
 				{ key: 'renderOrder', label: 'Render order', type: 'int', min: -1000, max: 1000, note: 'higher draws later, over other objects', get: (x) => x.renderOrder ?? 0 },
@@ -61,6 +68,8 @@ registerArea({
 		if (Object.keys(shadows).length) errors.push(...applyShadowFlags(o, shadows).map((e) => 'object.' + e));
 		if (patch.renderOrder !== undefined) setObjectFlag(o, 'renderOrder', patch.renderOrder);
 		if (patch.frustumCulled !== undefined) setObjectFlag(o, 'frustumCulled', patch.frustumCulled);
+		if (patch.wetness !== undefined || patch.rainReaches !== undefined)
+			setObjectWet(o.uuid, { ...(patch.wetness !== undefined ? { amount: patch.wetness } : {}), ...(patch.rainReaches !== undefined ? { rain: patch.rainReaches } : {}) });
 		if (patch.clickThrough !== undefined) setPickThrough(o.uuid, patch.clickThrough);
 		return { errors };
 	}

@@ -1,0 +1,171 @@
+// WETNESS IN THREE'S OWN PHYSICAL SHADER (a lazy chunk: wetRuntime.js). One block at the end of
+// `lights_physical_fragment`, under `#ifdef TP_WET`, so only a material the runtime marked (`material.defines`) runs it
+// and everything else compiles exactly as before. Because the block lives in the CHUNK and not in an
+// onBeforeCompile, it composes with every user of that hook (terrain paint, shader graphs, vertex deformers, bakes)
+// and needs no material clone: kit batches stay batches.
+//
+// The numbers are one Float32Array (UniformsUtils.clone hands a typed array on by reference, as fogShader.js uses),
+// and the shelter map sits in a plain-object struct for the same reason. World position and normal come from the view-space
+// ones, so instancing, skinning and displacement need nothing.
+//
+// The look: water fills the pores, so a rough surface turns darker and more saturated and a metal does not; the film
+// itself is the clearcoat lobe on the UNPERTURBED normal (flat water over a bumpy base). Standing water gathers on
+// near-level parts in the low spots of a noise, with rain rings; steep faces get running streaks.
+import * as THREE from 'three';
+
+/** vec4s: 0 = film, pool, time, rain now | 1 = shelter centre x, centre z, 1 / size, on | 2 = shelter bottom y, height, 0, 0
+ * 3..6 = the zones (centre, radius) | 7 = their strengths (above 0 wets, below 0 dries, 0 = no zone) */
+export const WET = new Float32Array(8 * 4);
+/** @type {{ map: any }} */
+export const WET_MAP = { map: null };
+
+const PARS = /* glsl */ `
+#ifdef TP_WET
+uniform vec4 tpWet[8];
+struct TpWetMap { sampler2D map; };
+uniform TpWetMap tpWetMap;
+float tpWetHash(vec3 p) {
+	p = fract(p * 0.1031);
+	p += dot(p, p.zyx + 31.32);
+	return fract((p.x + p.y) * p.z);
+}
+float tpWetNoise(vec3 p) {
+	vec3 i = floor(p), f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(
+		mix(mix(tpWetHash(i), tpWetHash(i + vec3(1, 0, 0)), f.x), mix(tpWetHash(i + vec3(0, 1, 0)), tpWetHash(i + vec3(1, 1, 0)), f.x), f.y),
+		mix(mix(tpWetHash(i + vec3(0, 0, 1)), tpWetHash(i + vec3(1, 0, 1)), f.x), mix(tpWetHash(i + vec3(0, 1, 1)), tpWetHash(i + vec3(1, 1, 1)), f.x), f.y),
+		f.z);
+}
+// 1 = open to the sky, 0 = something is above
+float tpWetOpen(vec3 p, vec3 n) {
+	if (tpWet[1].w < 0.5) return 1.0;
+	vec2 uv = (p.xz + n.xz * 0.2 - tpWet[1].xy) * vec2(1.0, -1.0) * tpWet[1].z + 0.5; // the map's v runs along -z
+	if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return 1.0;
+	float h = (p.y - tpWet[2].x) / tpWet[2].y + 0.25 / tpWet[2].y;
+	vec2 px = 1.25 / vec2(textureSize(tpWetMap.map, 0));
+	// four taps, each a soft step: the edge of a roof reads as splashed, not cut
+	float open = 0.0;
+	open += step(texture2D(tpWetMap.map, uv + px * vec2(0.4, 1.0)).r, h);
+	open += step(texture2D(tpWetMap.map, uv + px * vec2(-1.0, 0.4)).r, h);
+	open += step(texture2D(tpWetMap.map, uv + px * vec2(-0.4, -1.0)).r, h);
+	open += step(texture2D(tpWetMap.map, uv + px * vec2(1.0, -0.4)).r, h);
+	return open * 0.25;
+}
+// the slope of one layer of rain rings
+vec2 tpWetRings(vec2 p, float t, float seed) {
+	vec2 cell = floor(p);
+	float h = tpWetHash(vec3(cell, seed));
+	float age = fract(t * 1.25 + h);
+	float turn = floor(t * 1.25 + h);
+	vec2 c = 0.3 + 0.4 * vec2(tpWetHash(vec3(cell, seed + turn)), tpWetHash(vec3(cell.yx, seed + 7.0 + turn)));
+	vec2 d = fract(p) - c;
+	float r = length(d);
+	float x = (r - age * 0.3) * 40.0;
+	return d / max(r, 1e-3) * sin(x) * exp(-x * x * 0.08) * (1.0 - age) * (1.0 - age);
+}
+#endif
+`;
+
+const BODY = /* glsl */ `
+#ifdef TP_WET
+{
+	vec3 wetP = (-vViewPosition - viewMatrix[3].xyz) * mat3(viewMatrix);
+	vec3 wetN = normalize(nonPerturbedNormal * mat3(viewMatrix));
+	float wetUp = wetN.y;
+	// rain reaches a wall at a slant, the underside of a thing hardly at all
+	float wetOpen = tpWetOpen(wetP, wetN) * smoothstep(-0.6, 0.35, wetUp);
+	float wetGrain = 0.65 * tpWetNoise(wetP * 1.1) + 0.35 * tpWetNoise(wetP * 4.7);
+	float wetAmount = tpWet[0].x * wetOpen;
+	float wetStand = tpWet[0].y * wetOpen;
+	for (int i = 0; i < 4; i++) {
+		float force = tpWet[7][i];
+		if (force == 0.0) continue;
+		float reach = abs(force) * (1.0 - smoothstep(0.55, 1.0, distance(wetP, tpWet[3 + i].xyz) / tpWet[3 + i].w + 0.12 * (wetGrain - 0.5)));
+		if (force < 0.0) {
+			wetAmount *= 1.0 - reach;
+			wetStand *= 1.0 - reach;
+		} else {
+			wetAmount = max(wetAmount, reach);
+			wetStand = max(wetStand, reach * 0.6);
+		}
+	}
+	#ifdef TP_WET_OWN
+		// x = always this wet, y = rain and zones reach it
+		wetAmount = max(wetAmount * woOwn.y, woOwn.x);
+		wetStand *= woOwn.y;
+	#endif
+	// soaks and dries in patches: 0 stays 0 and 1 is wet everywhere
+	float wetFilm = smoothstep(wetGrain * 0.55, wetGrain * 0.55 + 0.45, wetAmount);
+	float wetPool = 0.0;
+	float wetFlat = smoothstep(0.93, 0.985, wetUp);
+	if (wetFlat > 0.0 && wetStand > 0.0) {
+		float low = 0.7 * tpWetNoise(vec3(wetP.x * 0.45, 3.0, wetP.z * 0.45)) + 0.3 * tpWetNoise(vec3(wetP.x * 1.7, 9.0, wetP.z * 1.7));
+		wetPool = smoothstep(low - 0.03, low + 0.05, wetStand * 0.95) * wetFlat;
+		wetFilm = max(wetFilm, wetPool);
+	}
+	float wetPorous = clamp((material.roughness - 0.2) * 1.5, 0.0, 1.0) * (1.0 - metalnessFactor);
+	#ifdef USE_SHEEN
+		wetPorous = max(wetPorous, 0.9); // cloth drinks most
+		material.sheenColor *= 1.0 - 0.8 * wetFilm;
+	#endif
+	float wetDark = wetFilm * wetPorous;
+	vec3 wetTint = pow(max(material.diffuseColor, vec3(1e-4)), vec3(1.0 + 0.45 * wetDark)) * (1.0 - 0.3 * wetDark) * (1.0 - 0.35 * wetPool);
+	material.diffuseContribution *= wetTint / max(material.diffuseColor, vec3(1e-4));
+	material.diffuseColor = wetTint;
+
+	vec3 wetSlope = vec3(0.0);
+	#ifndef TP_WET_LOW
+		float wetNear = 1.0 - smoothstep(8.0, 22.0, length(vViewPosition));
+		if (wetPool > 0.01 && tpWet[0].w > 0.0 && wetNear > 0.0) {
+			vec2 rings = tpWetRings(wetP.xz * 2.6, tpWet[0].z, 1.0) + tpWetRings(wetP.xz * 3.7 + 0.37, tpWet[0].z + 0.4, 5.0);
+			wetSlope.xz = rings * 0.35 * wetPool * wetNear * min(1.0, tpWet[0].w * 1.5);
+		}
+		float wetSteep = 1.0 - smoothstep(0.25, 0.6, abs(wetUp));
+		if (wetSteep * wetFilm * wetNear > 0.01) {
+			vec3 side = normalize(vec3(wetN.z, 0.0, -wetN.x) + vec3(1e-4, 0.0, 0.0));
+			float x = dot(wetP, side) * 14.0 + 0.6 * tpWetNoise(vec3(wetP.y * 3.0, 2.0, floor(dot(wetP, side) * 14.0)));
+			float col = floor(x);
+			float h = tpWetHash(vec3(col, 11.0, 3.0));
+			float run = fract(wetP.y * 0.5 + tpWet[0].z * (0.1 + 0.1 * floor(h * 4.0)) + h);
+			float at = fract(x) - 0.5;
+			float streak = (1.0 - smoothstep(0.1, 0.32, abs(at))) * smoothstep(0.0, 0.03, run) * (1.0 - smoothstep(0.1, 0.55, run)) * step(0.45, h);
+			wetSlope += side * at * 2.2 * streak * wetSteep * wetFilm * wetNear * min(1.0, tpWet[0].w + 0.25);
+		}
+	#endif
+	vec3 wetTop = normalize(nonPerturbedNormal + (viewMatrix * vec4(wetSlope, 0.0)).xyz);
+	#ifdef USE_CLEARCOAT
+		float wetCoat = max(wetFilm * 0.75, wetPool);
+		material.clearcoatF0 = mix(material.clearcoatF0, vec3(0.02), wetCoat * (1.0 - material.clearcoat));
+		material.clearcoatRoughness = mix(material.clearcoatRoughness, mix(0.22, 0.045, max(wetPool, wetFilm * 0.5)), wetCoat);
+		material.clearcoat = max(material.clearcoat, wetCoat);
+		clearcoatNormal = wetTop;
+		material.roughness = mix(material.roughness, material.roughness * 0.75, wetFilm);
+	#else
+		// the light level: one lobe, so the water replaces the base's own shine
+		material.roughness = mix(material.roughness, 0.1 + 0.3 * material.roughness, wetFilm);
+		material.roughness = mix(material.roughness, 0.06, wetPool);
+		normal = normalize(mix(normal, wetTop, max(wetPool, wetFilm * 0.4)));
+	#endif
+}
+#endif
+`;
+
+let installed = false;
+
+/** Put the block in three's chunks (once). Programs compiled before it are untouched. */
+export function installWetShader() {
+	if (installed) return;
+	installed = true;
+	const C = /** @type {any} */ (THREE.ShaderChunk);
+	C.lights_physical_pars_fragment += PARS;
+	C.lights_physical_fragment += BODY;
+	const u = /** @type {any} */ (THREE.ShaderLib).physical.uniforms;
+	u.tpWet = { value: WET };
+	u.tpWetMap = { value: WET_MAP };
+}
+
+/** the defines a wet material carries @param {boolean} low */
+export function wetDefines(low) {
+	return low ? { TP_WET: '', TP_WET_LOW: '' } : { TP_WET: '', USE_CLEARCOAT: '' };
+}

@@ -472,10 +472,9 @@ export default defineConfig({
 						// scene wind (files: group, never add): the wind, scattered plants in it, Wind Sway and Flowing Water load together with
 						// the first scene that has any (wind/windField.js needWind is the door). ONE lazy file. Plain JS only.
 						{ name: 'wind-run', priority: 50, test: /[\\/]src[\\/]lib[\\/](wind[\\/](windRuntime|windCore|scatterWind)|motion[\\/](swayNodes|swayCore))\.js$/ },
-						// hair and fur (files: group, never add): one light model, one door (hair/hairRuntime.js); the drawing in ONE lazy file, the
-						// records and their edits (Inspector rows, agent fields, the drawing) in another. Plain JS only.
-						{ name: 'coat-run', priority: 50, test: /[\\/]src[\\/]lib[\\/](hair[\\/](hairRuntime|hairStrands|hairShader|strandsCore)|fur[\\/](furRuntime|furShader|coatCore))\.js$/ },
-						{ name: 'coat-data', priority: 50, test: /[\\/]src[\\/]lib[\\/](hair[\\/](hairCore|hairActions)|fur[\\/](furCore|furActions))\.js$/ },
+						// hair and fur (files: group, never add): one light model, one door (hair/hairRuntime.js). The drawing, the records and
+						// their edits in ONE lazy file (its other users, the Inspector's rows and the agent's fields, are lazy too). Plain JS only.
+						{ name: 'coat-run', priority: 50, test: /[\\/]src[\\/]lib[\\/](hair[\\/](hairRuntime|hairStrands|hairShader|strandsCore|hairCore|hairActions)|fur[\\/](furRuntime|furShader|coatCore|furCore|furActions))\.js$/ },
 						{ name: 'sandbox-engine', priority: 50, includeDependenciesRecursively: true, test: /([\\/]node_modules[\\/]quickjs-emscripten-core[\\/]|[\\/]src[\\/]lib[\\/]sandbox[\\/]guest(Sources|Math|Rig)\.js$)/ }
 					]
 				}

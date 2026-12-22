@@ -13,12 +13,12 @@ describe('deep relief in the Cinematic view', () => {
 	it('two materials with the same kinds of maps never share one compiled state (it holds the first one\'s pictures)', () => {
 		marks.clear();
 		const own = () => 'mine';
-		const [a, b] = [0, 1].map(() => new W.MeshStandardMaterial({ map: tex(), bumpMap: tex() }));
+		const [a, b, c] = [0, 1, 2].map(() => new W.MeshStandardMaterial({ map: tex(), bumpMap: tex() }));
 		b.customProgramCacheKey = own;
-		for (const m of [a, b]) (m.userData.relief = {}), marks.set(m, {});
+		for (const m of [a, b, c]) (m.userData.relief = {}), marks.set(m, {});
 		const cover = createReliefCover({ W, T, scene: new W.Scene() });
 		cover.scan();
-		expect(a.customProgramCacheKey()).not.toBe(b.customProgramCacheKey());
+		expect(new Set([a, b, c].map((m) => m.customProgramCacheKey())).size).toBe(3);
 		cover.undo();
 		expect(Object.hasOwn(a, 'customProgramCacheKey')).toBe(false);
 		expect(b.customProgramCacheKey).toBe(own);

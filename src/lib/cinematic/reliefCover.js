@@ -167,9 +167,28 @@ export function createReliefCover({ W, T, scene }) {
 	const dressed = new Map();
 	/** @type {string[]} */
 	const errors = [];
+	/** material -> the program key it came with (undefined = the class's own) @type {Map<any, any>} */
+	const keys = new Map();
+	let built = 0;
+	/** The renderer shares one compiled state between materials whose graphs look alike, pictures included: a second wall
+	 * would wear the first one's stones. @param {any} m */
+	function ownKey(m) {
+		keys.set(m, Object.hasOwn(m, 'customProgramCacheKey') ? m.customProgramCacheKey : undefined);
+		const key = 'relief' + ++built;
+		m.customProgramCacheKey = () => key;
+	}
+	/** @param {any} m */
+	function strip(m) {
+		for (const k of NODES) delete m[k];
+		if (!keys.has(m)) return;
+		const was = keys.get(m);
+		if (was) m.customProgramCacheKey = was;
+		else delete m.customProgramCacheKey;
+		keys.delete(m);
+	}
 	/** @param {any} m */
 	function undress(m) {
-		for (const k of NODES) delete m[k];
+		strip(m);
 		m.needsUpdate = true;
 		dressed.delete(m);
 	}
@@ -191,10 +210,11 @@ export function createReliefCover({ W, T, scene }) {
 				if (dressed.get(m) === sig) continue;
 				if (dressed.has(m)) undress(m);
 				try {
+					ownKey(m);
 					dress(m, relief, !!sun);
 				} catch (e) {
 					// the plain material is still there to draw
-					for (const k of NODES) delete m[k];
+					strip(m);
 					errors.push(String(/** @type {any} */ (e)?.message ?? e).slice(0, 200));
 				}
 				dressed.set(m, sig);

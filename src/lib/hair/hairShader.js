@@ -53,7 +53,7 @@ float hrWet = 0.0;
 `;
 const HEAD_LOOK = /* glsl */ `
 uniform vec2 hrSpan;
-uniform vec4 hrCap; // with strands on it only the scalp is hair: how far down, is the face free, half the depth, on
+uniform vec4 hrCap; // with strands on it only the scalp is hair: how far down, is the face free, half the depth, on (under 0.5: skin all over in the shade of fur, twice this deep)
 uniform vec4 hrOwn; // the hair's own colour, on
 varying vec3 vHrFlow;
 varying vec3 vHrAt;
@@ -253,8 +253,8 @@ if (hrOn) {
 	hrShift = hrA.z + 0.09 * vary * strand * (1.0 - 0.5 * wet);
 	hrWide = hrA.y * (1.0 - 0.45 * wet);
 	hrGloss = hrA.x * (1.0 + 0.5 * vary * strand) * (1.0 + 0.8 * wet) + 0.15 * wet;
-	hrOpen = (1.0 - 0.75 * gap) * (hrCap.w > 0.5 ? 0.33 * (1.0 - 0.6 * wet) : 1.0); // a scalp lies in the shade of its hair
-	if (hrCap.w > 0.5) hrGloss *= 0.1;
+	hrOpen = (1.0 - 0.75 * gap) * (hrCap.w > 0.5 ? 0.33 * (1.0 - 0.6 * wet) : 1.0 - 1.4 * hrCap.w); // a scalp lies in the shade of its hair
+	hrGloss *= hrCap.w > 0.5 ? 0.1 : 1.0 - 1.8 * hrCap.w;
 	material.roughness = clamp(sqrt(hrWide), 0.15, 1.0);
 	#ifdef USE_CLEARCOAT
 		material.clearcoat = 0.0;

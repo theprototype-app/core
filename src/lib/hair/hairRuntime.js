@@ -111,7 +111,9 @@ export function scanHair(root) {
 				measure(o, holder, u);
 				addDeformer(o, ID, { kind: ID, prefix: 'hr', key: low ? 'hairlow1' : 'hair1', decl: HAIR_DECL, vertex: HAIR_VERTEX, fragment: (/** @type {string} */ s) => hairFragment(s, low), uniforms: u }, { slots: true });
 			}
+			const shade = e.u.hrCap.value.w; // its coat's own to say (furRuntime.js)
 			write(e.u, hair);
+			if (coat && shade < 0.5) e.u.hrCap.value.w = shade;
 			next.set(o, e);
 			if (hair.length > 0) long.push([o, hair, holder]);
 		}
@@ -122,7 +124,7 @@ export function scanHair(root) {
 	meshes = next;
 	grow(long, tier);
 	if (furry.length) fur ??= import('../fur/furRuntime.js').then((m) => ((fur = m), arraysChanged()), () => (fur = null));
-	fur?.scanFur?.(furry);
+	fur?.scanFur?.(furry, (/** @type {any} */ mesh) => meshes.get(mesh)?.u.hrCap.value ?? null);
 }
 
 /** a shape that is still being dragged waits until it has been the same for this long (ms) */

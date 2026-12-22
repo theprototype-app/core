@@ -255,11 +255,11 @@ const SHELL_DOT = /* glsl */ `
 		float streak = 0.5;
 		if (far > 0.0) {
 			streak = (fuNoise(at * 0.45) + fuNoise((at + lay * 3.0) * 0.45) + fuNoise((at - lay * 3.0) * 0.45)) / 3.0;
-			streak = mix(streak, 0.5, smoothstep(0.4, 1.2, size * 0.45));
+			streak = mix(clamp(0.5 + (streak - 0.5) * 2.4, 0.0, 1.0), 0.5, smoothstep(0.4, 1.2, size * 0.45));
 		}
 		fuR = vec4(mix(luck, vec3(streak), far), 0.5);
-		fuK.z *= mix(1.0, 0.84 + 0.32 * streak, far);
-		fuK.z *= mix(0.78, 1.0, lump);
+		fuK.z *= mix(1.0, 0.68 + 0.6 * streak, far);
+		fuK.z *= mix(0.66, 1.06, lump);
 		fuK.w = 1.0 / max(size * mix(3.0, 0.6, far), 1e-3);
 		if (fuCover <= 0.5) discard; // hair or none: alpha to coverage draws lines and dots on some cards
 	}

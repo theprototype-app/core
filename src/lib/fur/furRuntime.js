@@ -365,6 +365,8 @@ function grow(mesh, holder, fur, l, many, share, span, layers) {
 	}
 
 	let drawn = n;
+	/** @type {any} */
+	let under = null;
 	for (const m of parts)
 		m.onBeforeRender = (/** @type {any} */ renderer, /** @type {any} */ _scene, /** @type {any} */ camera) => {
 			const target = renderer.getRenderTarget();
@@ -381,6 +383,8 @@ function grow(mesh, holder, fur, l, many, share, span, layers) {
 				drawn = field ? n : Math.ceil(n * Math.min(1, Math.max(0.05, wide / 1.1)));
 				if (field) field.look(q3.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(m4.copy(whole).invert()));
 				m.geometry.instanceCount = seen ? drawn : 0;
+				// what shows between the hairs is dark, or the skin looks bald; far away it is most of what one sees, and is the coat's own colour
+				if (seen && under && !field) under.w = 0.5 * Math.min(1, Math.max(0, (u.fuForm.value.x * u.hsView.value.x) / far / 12 - 0.15));
 			} else {
 				// all layers or none: a layer less changes how high each one stands, which would show as a step
 				const high = camera.isOrthographicCamera ? 99 : (u.fuForm.value.x * u.hsView.value.x) / far;
@@ -416,6 +420,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers) {
 		parts,
 		see,
 		write,
+		wear: (/** @type {any} */ skin) => void (under = grass ? null : skin),
 		debug: () => ({ strands: n, reach: long(now, pose()) * pose(), field: !!field, drawn, shells, wet: u.hsWet.value, push: u.fuPush.value.toArray(), length: u.fuForm.value.x, width: u.hsForm.value.x, shown, skinned: !!skinned }),
 		dispose() {
 			for (const m of parts) {
@@ -493,8 +498,12 @@ function watch() {
 	});
 }
 
-/** After each look at the tree. @param {[any, import('./furCore.js').Fur, any][]} list mesh, record, the object with the record */
-export function scanFur(list) {
+/** a skin without a coat on it: in the light again @param {any} skin */
+const lit = (skin) => skin && skin.w < 0.5 && (skin.w = 0);
+
+/** After each look at the tree. @param {[any, import('./furCore.js').Fur, any][]} list mesh, record, the object with the record
+ * @param {(mesh: any) => any} [skinOf] the numbers its painted coat is drawn with; w = how deep in the shade it lies */
+export function scanFur(list, skinOf = () => null) {
 	const scene = get(globalScene);
 	const name = level();
 	const l = FUR_LEVELS[name];
@@ -511,6 +520,7 @@ export function scanFur(list) {
 	for (const [m, e] of coats)
 		if (!wanted.has(m)) {
 			e.coat?.dispose();
+			lit(skinOf(m));
 			coats.delete(m);
 		}
 	let layered = l.layered;
@@ -527,6 +537,7 @@ export function scanFur(list) {
 		if (e && same) {
 			e.coat?.write(fur, span);
 			e.coat?.see();
+			e.coat?.wear(skinOf(mesh));
 			if (e.key === key) {
 				e.next = '';
 				continue;
@@ -561,6 +572,8 @@ export function scanFur(list) {
 		const cost = performance.now() - start;
 		rested.set(mesh, start + cost + Math.max(QUIET, cost * 10));
 		if (cost > 40) rest = start + cost * 3;
+		lit(skinOf(mesh));
+		coat?.wear(skinOf(mesh));
 		coats.set(mesh, { key, next: '', since: 0, geometry: mesh.geometry, holder, coat });
 		if (coat) for (const m of coat.parts) scene.add(m);
 	}

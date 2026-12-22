@@ -324,7 +324,8 @@ export async function settleCloth(uuid, opts = {}) {
 /**
  * Put a fine relief (reliefCore.js) on a material as its normal map, in real metres on this object. One undo step
  * through the path every picked map takes.
- * @param {string} uuid @param {number} slot @param {{kind?: any, scale?: any, depth?: any, size?: any, replace?: boolean}} opts
+ * @param {string} uuid @param {number} slot @param {{kind?: any, scale?: any, depth?: any, size?: any, replace?: boolean, uvMetres: (tris: any[]) => any}} opts `uvMetres` = lookToolsCore's, handed in
+ *   by the caller that has it: an import here would give that module a file of its own
  * @param {() => string | null} [refused] asked again right before the write (somebody may hold it by then)
  * @returns {Promise<any>} {error} or {kind, scale, depth, size, coarser}
  */
@@ -351,8 +352,7 @@ export async function addRelief(uuid, slot, opts, refused = () => null) {
 		const c = [ix[t], ix[t + 1], ix[t + 2]];
 		tris.push({ p: c.map((i) => [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]]), uv: c.map((i) => [uv[i * 2], uv[i * 2 + 1]]) });
 	}
-	const { uvMetres } = await import('./ai/lookToolsCore.js');
-	const m = uvMetres(tris);
+	const m = opts.uvMetres(tris);
 	const tile = texTransformOf(material).repeat;
 	const plan = reliefPlan(opts, m ? [m.perUv[0] / Math.abs(tile[0] || 1), m.perUv[1] / Math.abs(tile[1] || 1)] : [0, 0]);
 	if ('error' in plan) return plan;

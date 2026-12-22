@@ -1826,7 +1826,7 @@ async function addReliefTool(args) {
 		const slot = args?.slot === undefined || args?.slot === null ? 0 : slotRefIndex(mh.materialsOf(mesh), args.slot);
 		const refused = () => writeRefusal(uuid, object, mesh, wearersOf(mesh, Math.max(0, slot)));
 		const locked = refused();
-		const r = locked ? { error: locked } : slot < 0 ? { error: 'no material slot ' + JSON.stringify(args.slot) + ' (list_materials names them)' } : await addRelief(mesh.uuid, slot, args, refused);
+		const r = locked ? { error: locked } : slot < 0 ? { error: 'no material slot ' + JSON.stringify(args.slot) + ' (list_materials names them)' } : await addRelief(mesh.uuid, slot, { ...args, uvMetres }, refused);
 		if (r.error) skipped.push({ ...who, reason: r.error });
 		else updated.push({ ...who, ...(slot ? { slot } : {}), ok: true, kind: r.kind, scale: r4(r.scale), depth: r4(r.depth), size: r.size, ...(r.coarser ? { note: 'coarser than asked: one texture repeat covers too much of it. Tile the material smaller first (edit_shape uv tileSize), then add the relief.' } : {}) });
 	}

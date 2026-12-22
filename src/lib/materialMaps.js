@@ -1,7 +1,6 @@
 // 72 LK1: Inspector ▸ Material ▸ Maps. Set a material's normal, roughness, metalness, emissive and AO maps
 // plus its tiling / offset / rotation; every edit reaches every peer and undoes as one step. The textures
-// themselves are in materialMapTextures.js, and what a peer's edit runs (receiveMapSlot and its two sisters) is in
-// materialsHandler.js: this file loads with the first editor that needs it, never with a page. Its body registers a history kind, so nothing in history's
+// themselves are in materialMapTextures.js. Its body registers a history kind, so nothing in history's
 // import subtree may reach this module (the shaderSync rule).
 import { get } from 'svelte/store';
 import { objectsGroup, pokeScene } from '../stores/sceneStore';
@@ -10,11 +9,10 @@ import {
 	materialAt,
 	broadcastMaterial,
 	decodeTextureFile,
-	setMaterialParam,
-	setObjectsTexture
+	setMaterialParam
 } from './materialsHandler';
 import { recordEntry, registerHistoryKind, registerHistoryMerge, beginHistoryBatch, endHistoryBatch, historyBatchOpen, sameJson } from '$lib/history';
-import { isMapSlotKey, isMapSlotImage, normalizeTexTransform, guessMapSlot, MAP_SLOTS, NORMAL_STRENGTH_MAX } from './materialParamRules.js';
+import { isMapSlotKey, isMapSlotImage, normalizeTexTransform, MAP_SLOTS, NORMAL_STRENGTH_MAX } from './materialParamRules.js';
 import { applyMapSlotTo, applyTexTransform, applyNormalStrength, mapSlotFilled, mapSlotUrl, normalStrengthOf, texTransformOf } from './materialMapTextures.js';
 import { linkedEdit, linkedOthers } from './slotDraw.js'; // 105-slots LINK (the boot gate of slotLinks.js)
 
@@ -100,7 +98,7 @@ function liftValueFor(object, key, slot = 0) {
 
 /** run `fn` as ONE undo step, inside a caller's open batch when there is one
  * @template T @param {string} label @param {() => Promise<T>} fn @returns {Promise<T>} */
-async function asOneStep(label, fn) {
+export async function asOneStep(label, fn) {
 	const own = !historyBatchOpen();
 	if (own) beginHistoryBatch();
 	try {
@@ -237,29 +235,22 @@ function setNormalStrengthOne(uuid, value, slot) {
 	return true;
 }
 
-/**
- * A set of images in one go (a PBR export, an AI tool's output): each goes to the slot named by the map
- * given, or by its file name. One undo step for the lot.
- * @param {string[]} uuids
- * @param {{file: File | Blob, name?: string, slot?: string | null}[]} files `slot` = 'map' or a slot key
- * @param {number} [materialSlot] 105-slots: which MATERIAL slot of a slot list (here `slot` names a map)
- * @returns {Promise<{placed: {name: string, slot: string}[], unknown: string[]}>}
- */
-export async function setObjectsMapSet(uuids, files, materialSlot = 0) {
-	/** @type {{name: string, slot: string}[]} */
-	const placed = [];
-	/** @type {string[]} */
-	const unknown = [];
-	await asOneStep('Material maps', async () => {
-		for (const entry of files) {
-			const name = entry.name ?? /** @type {any} */ (entry.file).name ?? 'image';
-			const slot = entry.slot ?? guessMapSlot(name);
-			if (slot === 'map') {
-				if (await setObjectsTexture(uuids, entry.file, materialSlot)) placed.push({ name, slot });
-			} else if (slot && isMapSlotKey(slot)) {
-				if (await setObjectsMapSlot(uuids, slot, entry.file, materialSlot)) placed.push({ name, slot });
-			} else unknown.push(name);
-		}
-	});
-	return { placed, unknown };
+// ---- the receive side ----------------------------------------------------------------------------
+
+/** @param {any} data an objectparams message that wireValidate has passed */
+export function receiveMapSlot(data) {
+	const object = objectOf(data.uuid);
+	if (!object || !isMapSlotKey(data.key) || !isMapSlotImage(data.map)) return;
+	applyMapSlotTo(materialAt(object, data.slot ?? 0), data.key, data.map, object);
+}
+
+/** @param {any} data */
+export function receiveTexTransform(data) {
+	applyTexTransform(materialAt(objectOf(data.uuid), data.slot ?? 0), data.transform);
+}
+
+/** @param {any} data */
+export function receiveNormalStrength(data) {
+	const object = objectOf(data.uuid);
+	applyNormalStrength(materialAt(object, data.slot ?? 0), object, Number(data.value));
 }

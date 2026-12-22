@@ -710,23 +710,27 @@ let taskUsed = 0;
 let taskEnd = null;
 /** @type {Promise<any>} */
 let turns = Promise.resolve();
-/** what the starts of a slot may take in OVERRUN_WINDOW_MS (ms) before their time counts for its pause too */
-export const STARTS_EXCUSED_MS = 2000;
+/** what files asked for in one frame may take to start (ms) before the rest counts as any other time */
+export const STARTS_MOST_MS = 10000;
 /** Run `start` (it starts foreign code of `slot`, at once) when it is its turn: one after the other, and in the next task or
- * frame when much of this one's time is used, so what loads together waits and is not refused. A scene's files start once:
- * up to STARTS_EXCUSED_MS that is no reason to pause them. One that failed counts in full.
+ * frame when much of this one's time is used, so what loads together waits and is not refused. For the pause, all that was
+ * asked for in one frame is one overrun, however many frames it is spread over. One that failed counts in full.
  * @template T @param {ForeignSlot} slot @param {() => T} start @returns {Promise<T>} */
 export function foreignTurn(slot, start) {
+	if (!slot.batch || slot.batch.frame !== slot.frameAt) slot.batch = { frame: slot.frameAt, ms: 0, over: false };
+	const batch = /** @type {{ms: number, over: boolean}} */ (slot.batch);
 	const turn = turns.then(async () => {
 		// (a frame's time counts while frames run, as in slotGate)
 		while (taskUsed > ENTRY_DEADLINE_MS / 2 || (!slot.paused && slot.used + (slot.starts ?? 0) > FOREIGN_FRAME_HARD_MS && performance.now() - (slot.frameAt || 0) <= 100)) await (taskEnd ?? sources.nextTask());
 		const before = slot.used;
 		const out = start();
 		const ms = slot.used - before;
-		const now = performance.now();
-		if (now - (slot.startsAt ?? -Infinity) > OVERRUN_WINDOW_MS) (slot.startsAt = now), (slot.startsMs = 0);
-		slot.startsMs = (slot.startsMs ?? 0) + ms;
-		if (slot.startsMs <= STARTS_EXCUSED_MS) (slot.used = before), (slot.starts = (slot.starts ?? 0) + ms);
+		batch.ms += ms;
+		if (batch.ms <= STARTS_MOST_MS) {
+			slot.used = before;
+			slot.starts = (slot.starts ?? 0) + ms;
+			if (batch.ms > FOREIGN_FRAME_MS && !batch.over) (batch.over = true), overrun(slot, performance.now());
+		}
 		return out;
 	});
 	turns = turn.catch(() => {});
@@ -793,9 +797,10 @@ export function holdForeign(p, ms = 4000) {
 }
 export const foreignHeld = () => denyWait > 0;
 
-/** @typedef {{key: string, rt: any, name: string, used: number, open: number, started: number, excused?: number, excusing?: boolean, overruns: number[], paused: boolean, life: Life | null, loading: Promise<any> | null, retryAt?: number, frameAt?: number, strikes?: number, tell?: boolean, stale?: boolean, starts?: number, startsMs?: number, startsAt?: number}} ForeignSlot
+/** @typedef {{key: string, rt: any, name: string, used: number, open: number, started: number, excused?: number, excusing?: boolean, overruns: number[], paused: boolean, life: Life | null, loading: Promise<any> | null, retryAt?: number, frameAt?: number, strikes?: number, tell?: boolean, stale?: boolean, starts?: number, batch?: {frame?: number, ms: number, over: boolean}}} ForeignSlot
  * `strikes`: blame() (2 = paused); `tell`: say so; `stale`: its guests went with a replaced engine;
- * `starts`: what files that started took of this frame, not in `used`; `startsMs`: the same since `startsAt` */
+ * `starts`: what files that started took of this frame, not in `used`;
+ * `batch`: what was asked for in the frame `frame`, how long it took to start, `over`: that it counted as an overrun */
 /** @type {Map<string, ForeignSlot>} */
 const slots = new Map();
 /** the slot of every guest call on the stack, innermost last (null = a made-here guest) @type {any[]} */
@@ -870,14 +875,18 @@ export function foreignFrame(now = performance.now()) {
 		slot.excused = 0;
 		slot.frameAt = now;
 		if (slot.paused || used <= FOREIGN_FRAME_MS) continue;
-		slot.overruns = slot.overruns.filter((t) => now - t < OVERRUN_WINDOW_MS);
-		slot.overruns.push(now);
-		if (slot.overruns.length >= OVERRUNS_TO_PAUSE) {
-			slot.paused = true;
-			slot.overruns = [];
-			tellPaused(slot);
-		}
+		overrun(slot, now);
 	}
+}
+
+/** `slot` took too long once more: the third time in OVERRUN_WINDOW_MS pauses it @param {ForeignSlot} slot @param {number} now */
+function overrun(slot, now) {
+	slot.overruns = slot.overruns.filter((t) => now - t < OVERRUN_WINDOW_MS);
+	slot.overruns.push(now);
+	if (slot.overruns.length < OVERRUNS_TO_PAUSE) return;
+	slot.paused = true;
+	slot.overruns = [];
+	tellPaused(slot);
 }
 
 /** @param {ForeignSlot} slot */

@@ -199,16 +199,19 @@ describe('honest code beside it', () => {
 		expect(foreignSlots().filter((s) => s.paused)).toEqual([]);
 		for (const r of all) r.value.scope.dispose();
 	}, 30000);
-	it('but starts that take long again and again still pause their slot', async () => {
+	it('but files that come one by one and take long pause their slot at the third, as ever', async () => {
 		foreignFrame();
 		const frames = setInterval(() => foreignFrame(), 16);
-		const file = (i) => `let s = ${i}; for (let k = 0; k < 900000; k++) s += Math.sin(k); export default behaviour({ state: { s }, start() {} });`;
-		const all = await Promise.allSettled(Array.from({ length: 40 }, (_, i) => compileBehaviourInGuest(file(i))));
+		const file = (i) => `let s = ${i}; for (let k = 0; k < 500000; k++) s += Math.sin(k); export default behaviour({ state: { s }, start() {} });`;
+		const out = [];
+		for (let i = 0; i < 6; i++) {
+			await compileBehaviourInGuest(file(i)).then((r) => (out.push('ok'), r.scope.dispose()), (e) => out.push(e.message));
+			await new Promise((r) => setTimeout(r, 50));
+		}
 		clearInterval(frames);
-		console.log('long starts', all.map((r) => (r.status === 'rejected' ? String(r.reason.message).slice(0, 30) : 'ok')).join('|').slice(0, 300));
-		expect(all.some((r) => /paused/.test(r.reason?.message))).toBe(true);
+		expect(out.slice(0, 3)).toEqual(['ok', 'ok', 'ok']);
+		expect(out.slice(3).every((m) => /paused/.test(m))).toBe(true);
 		expect(foreignSlots().some((s) => s.paused)).toBe(true);
-		for (const r of all) r.value?.scope.dispose();
 		for (const s of foreignSlots()) resumeForeign(s.key);
 	}, 30000);
 	it('one that hangs does not take the others with it', async () => {

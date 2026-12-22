@@ -518,18 +518,12 @@ export function bladeRip(rest, tris, pos, quad, last = null, near = Infinity, wa
 	for (let c = 0; c < tris.length; c++) {
 		const a = tris[c] * 3;
 		const b = tris[c % 3 === 2 ? c - 2 : c + 1] * 3;
-		// seen from the cloth: where the edge was, had this bit of cloth been where it is now
-		const m = [0, 1, 2].map((k) => (pos[a + k] - was[a + k] + pos[b + k] - was[b + k]) / 2);
-		if ([0, 1, 2].some((k) => Math.max(pos[a + k], pos[b + k]) < lo[k] + Math.min(0, m[k]) || Math.min(pos[a + k], pos[b + k]) > hi[k] + Math.max(0, m[k]))) continue;
-		const [p0, q0] = [p, q].map((v) => v.map((x, k) => x + m[k]));
-		for (const f of [[p0, q0, r], [q0, s, r]]) {
-			const t = pierce([pos[a], pos[a + 1], pos[a + 2]], [pos[b], pos[b + 1], pos[b + 2]], f);
-			if (t === null) continue;
-			const hit = [0, 1, 2].map((k) => rest[a + k] + (rest[b + k] - rest[a + k]) * t);
-			hits.push(hit);
-			behind.set(hit, offLine([0, 1, 2].map((k) => pos[a + k] + (pos[b + k] - pos[a + k]) * t), r, s));
-			break;
-		}
+		if ([0, 1, 2].some((k) => Math.max(pos[a + k], pos[b + k], was[a + k], was[b + k]) < lo[k] || Math.min(pos[a + k], pos[b + k], was[a + k], was[b + k]) > hi[k])) continue;
+		const t = meets(was, pos, a, b, quad);
+		if (t === null) continue;
+		const hit = [0, 1, 2].map((k) => rest[a + k] + (rest[b + k] - rest[a + k]) * t);
+		hits.push(hit);
+		behind.set(hit, offLine([0, 1, 2].map((k) => pos[a + k] + (pos[b + k] - pos[a + k]) * t), r, s));
 	}
 	if (!hits.length) return { rip: null, last };
 	/** @param {number[]} a @param {number[]} b */
@@ -553,22 +547,48 @@ function offLine(x, a, b) {
 	const t = (d[0] * e[0] + d[1] * e[1] + d[2] * e[2]) / (d[0] ** 2 + d[1] ** 2 + d[2] ** 2 || 1);
 	return Math.hypot(e[0] - d[0] * t, e[1] - d[1] * t, e[2] - d[2] * t);
 }
-/** where the segment goes through the triangle, 0..1, or null @param {number[]} a @param {number[]} b @param {number[][]} f */
-function pierce(a, b, f) {
-	const sub = (/** @type {number[]} */ x, /** @type {number[]} */ y) => [x[0] - y[0], x[1] - y[1], x[2] - y[2]];
-	const cross = (/** @type {number[]} */ x, /** @type {number[]} */ y) => [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]];
-	const dot = (/** @type {number[]} */ x, /** @type {number[]} */ y) => x[0] * y[0] + x[1] * y[1] + x[2] * y[2];
-	const d = sub(b, a);
-	const [e, g] = [sub(f[1], f[0]), sub(f[2], f[0])];
-	const h = cross(d, g);
-	const det = dot(e, h);
-	if (Math.abs(det) < 1e-14) return null;
-	const v = sub(a, f[0]);
-	const u = dot(v, h) / det;
-	if (u < 0 || u > 1) return null;
-	const k = cross(v, e);
-	const w = dot(d, k) / det;
-	if (w < 0 || u + w > 1) return null;
-	const t = dot(g, k) / det;
-	return t >= 0 && t <= 1 ? t : null;
+/**
+ * Where along the thread a-b the blade's edge meets it while both move, 0..1, or null. Each end goes its own way:
+ * a thread that swings unevenly is met where it really is, so what one look leaves the next one takes.
+ * @param {ArrayLike<number>} was @param {ArrayLike<number>} pos @param {number} a @param {number} b @param {number[][]} quad
+ */
+function meets(was, pos, a, b, [p, q, r, s]) {
+	const e = [0, 0, 0];
+	const d = [0, 0, 0];
+	const w = [0, 0, 0];
+	/** six times the room between the two lines at that time: none = they meet there @param {number} t */
+	const room = (t) => {
+		for (let k = 0; k < 3; k++) {
+			const o = was[a + k] + (pos[a + k] - was[a + k]) * t;
+			const from = p[k] + (r[k] - p[k]) * t;
+			e[k] = was[b + k] + (pos[b + k] - was[b + k]) * t - o;
+			d[k] = q[k] + (s[k] - q[k]) * t - from;
+			w[k] = from - o;
+		}
+		return (e[1] * d[2] - e[2] * d[1]) * w[0] + (e[2] * d[0] - e[0] * d[2]) * w[1] + (e[0] * d[1] - e[1] * d[0]) * w[2];
+	};
+	const parts = 8;
+	let had = room(0);
+	for (let i = 1; i <= parts; i++) {
+		const now = room(i / parts);
+		if (had < 0 !== now < 0) {
+			let [lo, hi] = [(i - 1) / parts, i / parts];
+			for (let k = 0; k < 24; k++) {
+				const mid = (lo + hi) / 2;
+				if (room(mid) < 0 === had < 0) lo = mid;
+				else hi = mid;
+			}
+			room(hi);
+			const n = [e[1] * d[2] - e[2] * d[1], e[2] * d[0] - e[0] * d[2], e[0] * d[1] - e[1] * d[0]];
+			const l = n[0] ** 2 + n[1] ** 2 + n[2] ** 2;
+			/** how far along one line the other crosses it @param {number[]} v */
+			const along = (v) => ((w[1] * v[2] - w[2] * v[1]) * n[0] + (w[2] * v[0] - w[0] * v[2]) * n[1] + (w[0] * v[1] - w[1] * v[0]) * n[2]) / l;
+			if (l > 1e-20) {
+				const [u, v] = [along(d), along(e)];
+				if (u >= -1e-6 && u <= 1 + 1e-6 && v >= 0 && v <= 1) return Math.min(1, Math.max(0, u));
+			}
+		}
+		had = now;
+	}
+	return null;
 }

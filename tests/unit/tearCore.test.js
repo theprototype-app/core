@@ -202,4 +202,19 @@ describe('a blade', () => {
 		expect(rips.length).toBeLessThan(MAX_RIPS);
 		expect(tearSheet(p, t, rips).pieces).toBe(2);
 	});
+	it('meets cloth that swings towards it unevenly: what one look leaves, the next one takes', () => {
+		// one triangle: its lower corner swings much further than its upper one while the blade comes on
+		const rest = [1, 0, 0, 1, -0.1, 0, 0.9, 0, 0];
+		const t = [0, 1, 2];
+		for (let n = 0; n < 40; n++) {
+			const x = 0.8 + n * 0.005; // where the blade is at the look between the two
+			const at = (up, low) => [up, 0, 0, low, -0.1, 0, up - 0.1, 0, 0];
+			const [one, two, three] = [at(0.95, 0.95), at(0.93, 0.86), at(0.92, 0.7)];
+			const edge = (k) => [[k, -0.09, -0.5], [k, -0.09, 0.5]];
+			const first = bladeRip(rest, t, two, [...edge(0.6), ...edge(x)], null, Infinity, one);
+			const then = bladeRip(rest, t, three, [...edge(x), ...edge(1.2)], first.last, Infinity, two);
+			const reached = [first.rip, then.rip].filter(Boolean).flatMap((r) => [r[0], r[3]]);
+			expect(Math.max(...reached), 'the blade at ' + x).toBeCloseTo(1, 3);
+		}
+	});
 });

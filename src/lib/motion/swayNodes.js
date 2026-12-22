@@ -19,6 +19,7 @@ import { hasWind, windAt } from '../wind/windField.js';
 // ripple map. A serializer's park puts the authored maps back for the save.
 
 const vA = new THREE.Vector3();
+const vB = new THREE.Vector3();
 const qA = new THREE.Quaternion();
 const mA = new THREE.Matrix4();
 const air = [0, 0, 0];
@@ -31,6 +32,20 @@ uniform vec2 wsRange;
 uniform vec3 wsBend;
 uniform vec4 wsDrive;
 uniform float wsMode;
+uniform vec4 wsBlow;
+uniform vec3 wsCross;
+// a cloth in the scene wind (wsBlow.w): folds that run slantwise from the anchor, a finer ripple over them.
+// x = how far off its flat side, yz = the slopes of that along the cloth and across it
+vec3 wsFold(vec3 r, float u) {
+	float k = wsDrive.y;
+	float c = dot(r, wsCross) * k;
+	float a = 6.2831853 * (u * wsRange.y * k + 0.35 * c - wsDrive.z);
+	float b = 6.2831853 * (2.1 * u * wsRange.y * k + 0.9 * c - 1.7 * wsDrive.z);
+	float s = 0.8 * sin(a) + 0.25 * sin(b);
+	return wsDrive.x * vec3(u * s,
+		s / max(wsRange.y, 1e-4) + u * 6.2831853 * k * (0.8 * cos(a) + 0.525 * cos(b)),
+		u * 6.2831853 * k * (0.28 * cos(a) + 0.225 * cos(b)));
+}
 `;
 // u: 0 at the anchor, 1 at the free end. Plant: lean with the wind (u^2, a stem bends most at the
 // tip) with a slow sway and a leaf flutter; flag: a wave running away from the pole, growing
@@ -46,11 +61,24 @@ const SWAY_VERTEX = /* glsl */ `
 	if (wsMode < 0.5) {
 		wsOff = wsDrive.x * wsU * wsU * (0.65 + 0.35 * sin(6.2831853 * wsDrive.z + wsP))
 			+ wsDrive.x * wsDrive.w * 0.15 * wsU * sin(6.2831853 * wsDrive.z * 3.7 + wsP * 7.0);
+	} else if (wsBlow.w > 0.5) {
+		wsOff = wsFold(wsR, wsU).x;
 	} else {
 		wsOff = wsDrive.x * wsU * sin(6.2831853 * (wsU * wsRange.y * wsDrive.y - wsDrive.z))
 			+ wsDrive.x * wsDrive.w * 0.2 * wsU * sin(6.2831853 * wsDrive.z * 2.3 + wsP * 5.0);
 	}
-	transformed += wsFromRoot * (wsBend * wsOff);
+	transformed += wsFromRoot * (wsBend * wsOff + wsBlow.xyz * wsU);
+}
+`;
+// the light follows the folds of a cloth in the scene wind (everything else keeps its own normal, as it always did)
+const SWAY_NORMAL = /* glsl */ `
+#include <beginnormal_vertex>
+if (wsBlow.w > 0.5) {
+	vec3 wsQ = (wsToRoot * vec4(position, 1.0)).xyz;
+	vec3 wsF = wsFold(wsQ, clamp((dot(wsQ, wsAxis) - wsRange.x) / max(wsRange.y, 1e-4), 0.0, 1.0));
+	vec3 wsN = mat3(wsToRoot) * objectNormal;
+	wsN -= dot(wsN, wsBend) * (wsAxis * wsF.y + wsCross * wsF.z) + dot(wsN, wsBlow.xyz) * wsAxis / max(wsRange.y, 1e-4);
+	objectNormal = normalize(wsFromRoot * wsN);
 }
 `;
 
@@ -190,7 +218,9 @@ function attachMesh(mesh, key, kind) {
 					wsRange: { value: new THREE.Vector2(0, 1) },
 					wsBend: { value: new THREE.Vector3(1, 0, 0) },
 					wsDrive: { value: new THREE.Vector4() },
-					wsMode: { value: 0 }
+					wsMode: { value: 0 },
+					wsBlow: { value: new THREE.Vector4() },
+					wsCross: { value: new THREE.Vector3(0, 0, 1) }
 				}
 			: {
 					wfToRoot: { value: new THREE.Matrix4() },
@@ -203,6 +233,7 @@ function attachMesh(mesh, key, kind) {
 		key: kind + '1',
 		decl: kind === 'windsway' ? SWAY_DECL : WATER_DECL,
 		vertex: kind === 'windsway' ? SWAY_VERTEX : WATER_VERTEX,
+		...(kind === 'windsway' ? { extra: [{ anchor: 'beginnormal_vertex', code: SWAY_NORMAL }] } : {}),
 		uniforms
 	});
 	if (!clone) return null;
@@ -244,6 +275,8 @@ export function applyWindSway(object, data, time, ctx) {
 	vA.set(Math.cos(dir), 0, -Math.sin(dir));
 	let drive = data;
 	let beat = 0;
+	/** @type {{speed: number, up: number[]} | undefined} the scene wind here, for a cloth */
+	let blown;
 	if (data?.source === 'scene' && hasWind()) {
 		// the scene wind (with its gust, and any fan) where the object stands takes over heading and strength
 		const e = object.matrixWorld.elements;
@@ -251,9 +284,10 @@ export function applyWindSway(object, data, time, ctx) {
 		drive = blownSway(data, air);
 		if (drive.strength > 0) vA.fromArray(air);
 		// where it stands sets its beat, so a row of flags does not wave as one (the same for everyone)
+		blown = { speed: Math.hypot(air[0], air[1], air[2]), up: vB.set(0, 1, 0).applyQuaternion(qA).toArray() };
 		beat = (((e[12] * 0.19 + e[14] * 0.27) % 1) + 1) % 1;
 	}
-	const p = swayParams(drive, box, vA.applyQuaternion(qA).normalize().toArray(), time);
+	const p = swayParams(drive, box, vA.applyQuaternion(qA).normalize().toArray(), time, blown);
 	p.phase += beat;
 	for (const m of d.meshes) {
 		const u = m.uniforms;
@@ -266,6 +300,8 @@ export function applyWindSway(object, data, time, ctx) {
 		u.wsBend.value.fromArray(p.bend);
 		u.wsDrive.value.set(p.strength, p.k, p.phase, p.flutter);
 		u.wsMode.value = p.mode;
+		u.wsBlow.value.fromArray(p.blow);
+		u.wsCross.value.fromArray(p.cross);
 	}
 	return p;
 }

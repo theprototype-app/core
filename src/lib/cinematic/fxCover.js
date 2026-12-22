@@ -478,7 +478,12 @@ export function createFxCover(o) {
 			const D = u.wsDrive;
 			const plant = D.x.mul(U).mul(U).mul(sin(D.z.mul(TAU).add(P)).mul(0.35).add(0.65)).add(D.x.mul(D.w).mul(0.15).mul(U).mul(sin(D.z.mul(TAU * 3.7).add(P.mul(7)))));
 			const flag = D.x.mul(U).mul(sin(U.mul(u.wsRange.y).mul(D.y).sub(D.z).mul(TAU))).add(D.x.mul(D.w).mul(0.2).mul(U).mul(sin(D.z.mul(TAU * 2.3).add(P.mul(5)))));
-			return p.add(u.wsFromRoot.mul(u.wsBend.mul(select(u.wsMode.lessThan(0.5), plant, flag))));
+			// a cloth in the scene wind (swayNodes.js wsFold, the position half; its normal stays flat here)
+			const C = dot(R, u.wsCross).mul(D.y);
+			const L = U.mul(u.wsRange.y).mul(D.y);
+			const fold = D.x.mul(U).mul(sin(L.add(C.mul(0.35)).sub(D.z).mul(TAU)).mul(0.8).add(sin(L.mul(2.1).add(C.mul(0.9)).sub(D.z.mul(1.7)).mul(TAU)).mul(0.25)));
+			const off = select(u.wsMode.lessThan(0.5), plant, select(u.wsBlow.w.greaterThan(0.5), fold, flag));
+			return p.add(u.wsFromRoot.mul(u.wsBend.mul(off).add(u.wsBlow.xyz.mul(U))));
 		},
 		// wind/scatterWind.js: p is already in the host's frame here (three applies the instance matrix first)
 		scatterwind(u, p) {

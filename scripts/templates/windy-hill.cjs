@@ -9,10 +9,10 @@ const sway = (id, data) => ({ nodes: [node(id, 'windsway', { label: 'Wind Sway',
 /** @param {string} name @param {number} x @param {number} z @param {number} color */
 const flag = (name, x, z, color) => [
 	{ type: 'cylinder', name: name + ' pole', color: 0xe8e4da, r: 0.05, h: 5, pos: [x, 4.4, z] },
-	{ type: 'box', name, color, size: [2, 1.2, 0.02], segments: [24, 8, 1], pos: [x + 1.05, 6.2, z], side: 'double', roughness: 0.8 }
+	{ type: 'box', name, color, size: [2, 1.2, 0.02], segments: [32, 12, 1], shadow: false, pos: [x + 1.05, 6.2, z], side: 'double', roughness: 0.8 }
 ];
 /** @param {string} name @param {number} x @param {number} color */
-const wash = (name, x, color) => ({ type: 'box', name, color, size: [0.9, 1.1, 0.02], segments: [8, 16, 1], pos: [x, 2.55, 6], side: 'double', roughness: 0.95 });
+const wash = (name, x, color) => ({ type: 'box', name, color, size: [0.9, 1.1, 0.02], segments: [12, 20, 1], shadow: false, pos: [x, 2.55, 6], side: 'double', roughness: 0.95 });
 
 module.exports = {
 	kind: 'example',

@@ -16,7 +16,7 @@ hand, see its header); `gpu` `local` `software` `built` `built-also` `built-serv
 `lock.json`; `quarantine` has a check in `quarantine.json`; `host-skip:<platform>` and
 `host-only:<platform>` come from `battery-host-skip.json`. No tag: an ordinary battery suite.
 
-1543 suites.
+1544 suites.
 
 ## a11y (8)
 a11y-250: ACCESSIBILITY PASS over the UI new since v2.3.0, one...
@@ -92,6 +92,7 @@ agent-plan-102b [local setup:agent]: PLAN FIRST, A WHOLE TURN IS ONE UNDO, MASS 
 agent-presence: WHERE AN AI AGENT IS WORKING
 agent-probe-float: PROBE and FLOATING THINGS through the Claude connector...
 agent-proof [optional setup:agent]: THE RELEASE PROOF, end to end, in one session
+agent-rain [exclude]: RAIN AND WETNESS through the agent package: a REAL MCP...
 agent-reference-110 [setup:agent]: "trace this reference image as a flat shape"
 agent-reference-110b [setup:agent]: a REAL MCP stdio client spawns `tools/agent/src/cli.js...
 agent-relay-answer [setup:agent]: THE ASKING AGENT HEARS THE OWNER'S ANSWER, EVERY TIME...

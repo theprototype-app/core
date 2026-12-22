@@ -40,6 +40,7 @@ export function furNodes({ T }, u, shells, skinned, field) {
 	const outward = varying(vec3(0, 1, 0), 'vFurN');
 	const along = varying(float(0), 'vFurA');
 	const kind = varying(vec4(0.5), 'vFurR');
+	const plain = varying(float(0), 'vFurPlain'); // far grass, on its way into the ground's colour
 	const skin = varying(vec4(0), 'vFurP');
 	const lays = varying(vec3(0), 'vFurL');
 
@@ -126,7 +127,7 @@ export function furNodes({ T }, u, shells, skinned, field) {
 		const flat = normalize(cross(T1, vec3(cos(rand.x.mul(44)), 0.1, sin(rand.x.mul(44))))).toVar();
 		side.assign(select(grass.greaterThan(0.5), normalize(mix(select(dot(flat, side).lessThan(0), flat.negate(), flat), side, 0.4)), side));
 		const full = form.x.mul(r.wide).toVar();
-		full.assign(select(grass.greaterThan(0.5), min(full, len.mul(0.3)), full));
+		full.assign(select(grass.greaterThan(0.5), min(full, len.mul(T.log2(r.wide).mul(0.1).add(0.3))), full));
 		const px = full.mul(view.x).div(far).toVar();
 		const keep = (field ? float(1) : clamp(px.div(1.1), 0.05, 1)).toVar();
 		const stay = select(keep.greaterThanEqual(1), float(1), float(1).sub(smoothstep(keep.mul(0.75), keep, float(instanceIndex).div(view.z)))).mul(r.here).toVar();
@@ -138,6 +139,7 @@ export function furNodes({ T }, u, shells, skinned, field) {
 		outward.assign(normalize(up.add(T1.mul(float(1).sub(grass).mul(0.25))).sub(normalize(tuft.add(up.mul(1e-5))).mul(t).mul(wet.mul(0.9).add(0.35)))));
 		along.assign(t);
 		kind.assign(rand);
+		plain.assign(clamp(T.log2(r.wide).div(3), 0, 1).mul(grass));
 		// one that is not here lies in a point under the skin
 		return select(stay.lessThanEqual(0), root.sub(up.mul(len)), p.add(side.mul(positionGeometry.x).mul(width)));
 	});
@@ -195,7 +197,7 @@ export function furNodes({ T }, u, shells, skinned, field) {
 		const luck = (shells ? vec4(dot4().yzw, 0.5) : kind).toVar();
 		const shade = mix(materialColor.rgb, tipColour.xyz, tipColour.w.mul(smoothstep(0.25, 1, along)))
 			.mul(luck.x.mul(2).sub(1).mul(0.5).add(luck.y.mul(2).sub(1).mul(0.6).mul(smoothstep(0.03, 0.4, along))).mul(b.x).add(1))
-			.mul(mix(0.45, 1.15, along));
+			.mul(mix(mix(0.45, 0.95, plain), mix(1.15, 1, plain), along));
 		return pow(max(shade, vec3(1e-4)), vec3(own.mul(0.15).add(1))).mul(float(1).sub(own.mul(0.62)));
 	})();
 	const normalNode = Fn(() => {

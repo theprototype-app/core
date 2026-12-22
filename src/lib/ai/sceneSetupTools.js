@@ -126,7 +126,7 @@ function skyPlan(args, layers) {
 	const air = planWind(args.wind, get(environment).wind);
 	if ('error' in air) return air;
 	const { wind: _wind, ...rest } = args;
-	const more = Object.keys(rest).some((k) => !['confirmId', 'wait', 'uuid', 'uuids'].includes(k) && rest[k] !== undefined);
+	const more = Object.keys(rest).some((k) => !['confirmId', 'wait', 'object', 'uuid', 'uuids'].includes(k) && rest[k] !== undefined);
 	const p = more ? lookPlan(rest, layers) : { state: {}, words: [], warnings: [], saveAs: null };
 	return 'error' in p ? p : { ...p, state: { ...p.state, wind: air.wind }, words: [...p.words, air.words] };
 }

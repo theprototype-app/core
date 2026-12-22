@@ -139,7 +139,7 @@ void hsStrand() {
 		side = normalize(mix(dot(flat3, side) < 0.0 ? -flat3 : flat3, side, 0.4));
 	}
 	float full = hsForm.x * fuWide;
-	if (grass > 0.5) full = min(full, len * 0.3); // broader far away, but never a lump
+	if (grass > 0.5) full = min(full, len * (0.3 + 0.1 * log2(fuWide))); // broader far away, but never a lump
 	float px = full * hsView.x / far;
 #ifdef FUR_FIELD
 	float keep = 1.0; // the rings are that already
@@ -157,7 +157,7 @@ void hsStrand() {
 	hsP = p + side * position.x * width;
 	hsT = T;
 	hsN = normalize(up + T * 0.25 * (1.0 - grass) - normalize(tuft + up * 1e-5) * t * (0.35 + 0.9 * hsWet));
-	hsK = vec4(t, position.x * 2.0, mix(mix(0.25, 0.42, grass), 1.0, t) * mix(0.8, 1.0, aRand.w), px / sqrt(keep));
+	hsK = vec4(t, position.x * 2.0, mix(mix(0.25, mix(0.42, 0.92, clamp(log2(fuWide) / 3.0, 0.0, 1.0)), grass), 1.0, t) * mix(0.8, 1.0, aRand.w), px / sqrt(keep));
 }
 `;
 

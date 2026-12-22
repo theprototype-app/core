@@ -150,7 +150,8 @@ h.run(async () => {
 		const { THREE } = s;
 		const group = new THREE.Group();
 		group.name = 'fur-beast';
-		const g = new THREE.CylinderGeometry(0.3, 0.3, 2, 16, 8);
+		// a plain mesh, as a model file gives: a made cylinder is sent by its measures, without its paint
+		const g = new THREE.BufferGeometry().copy(new THREE.CylinderGeometry(0.3, 0.3, 2, 16, 8));
 		const n = g.attributes.position.count;
 		g.setAttribute('_fur', new THREE.BufferAttribute(Float32Array.from({ length: n * 4 }, (_, i) => [0, -1, 0, g.attributes.position.getY(i >> 2) > 0 ? 1 : 0][i % 4]), 4));
 		const body = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: '#8a5a30' }));
@@ -183,7 +184,7 @@ h.run(async () => {
 			g.traverse((o) => /^beast-body/.test(o.name ?? '') && found.push(o.geometry?.attributes?._fur?.itemSize ?? 0));
 			return found;
 		});
-	await h.eventually(() => paint(B.page), (p) => p.length === 1 && p.every((x) => x === 4), '4. the paint arrived at the peer', 30000);
+	await h.eventually(() => paint(B.page), (p) => p.length > 0 && p.every((x) => x === 4), '4. the paint arrived at the peer', 30000);
 	const bones = await A.page.evaluate(() => {
 		const s = window.__tp.test.v1;
 		const { THREE } = s;

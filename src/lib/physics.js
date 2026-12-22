@@ -289,7 +289,7 @@ const IMPACT_COOLDOWN_MS = 300; // per-body: a roll/settle can't machine-gun imp
  * the one warmup in flight. */
 const warmupOnce = singleFlight(async () => {
 	const module = await import('@dimforge/rapier3d-compat');
-	await initQuietly(module);
+	await module.init();
 	RAPIER = module;
 });
 /** Pre-load the wasm module (also lets tests warm the vite dep cache) */
@@ -303,30 +303,6 @@ export async function warmup() {
 export async function rapierModule() {
 	await warmup();
 	return RAPIER;
-}
-
-// 30 P0: rapier-compat's own `init()` hands wasm-bindgen's init a bare byte array — the
-// pre-0.2.93 calling convention — and wasm-bindgen answers with "using deprecated
-// parameters for the initialization function; pass a single object instead". The call
-// is INSIDE rapier's bundle (`init` takes no arguments and the inner init is not
-// exported), so there is no single-object form for us to pass, and rapier is a FROZEN
-// dependency (solver behaviour). So the one warning is filtered for the length of that
-// call and nothing else: an exact-prefix match, restored in `finally`, every other
-// console.warn passes straight through.
-const RAPIER_INIT_WARNING = 'using deprecated parameters for the initialization function';
-
-/** @param {any} module */
-async function initQuietly(module) {
-	const warn = console.warn;
-	console.warn = (/** @type {any[]} */ ...args) => {
-		if (typeof args[0] === 'string' && args[0].startsWith(RAPIER_INIT_WARNING)) return;
-		warn.apply(console, args);
-	};
-	try {
-		await module.init();
-	} finally {
-		console.warn = warn;
-	}
 }
 
 /** @param {any} object */
@@ -2385,11 +2361,10 @@ function contactPlace(mover, other) {
 			// the manifold's normal points from its first collider to its second: first = the mover
 			// unless flipped, and the surface we want faces the mover
 			const s = flipped ? 1 : -1;
-			let p = null;
-			if (manifold.numSolverContacts() > 0) {
-				const v = manifold.solverContactPoint(0);
-				p = [v.x, v.y, v.z];
-			} else {
+			// null when a body of the pair is gone (rapier 0.20+): the geometric contact below still knows
+			const v = manifold.numSolverContacts() > 0 ? manifold.solverContactPoint(0) : null;
+			let p = v ? [v.x, v.y, v.z] : null;
+			if (!p) {
 				const first = flipped ? c2 : c1;
 				const l = manifold.localContactPoint1(0);
 				if (l) {

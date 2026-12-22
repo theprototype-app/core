@@ -804,7 +804,7 @@ export function commit(partial, replicate = true) {
 /**
  * 85 H4 / H5 / H7: a whole environment state through the one write path — the agent's set_sky / set_light
  * and their undo (the `environment` history kind, ai/sceneSetupHistory.js). Persists, applies, replicates.
- * @param {{preset?: string, exposure?: number, customPreset?: any, lights?: any[], lodBias?: number, shadowLevel?: string, looks?: any, rain?: any, wind?: any}} state
+ * @param {{preset?: string, exposure?: number, customPreset?: any, lights?: any[], lodBias?: number, shadowLevel?: string, looks?: any, wind?: any, rain?: any}} state
  */
 export function commitEnvironment(state) {
 	commit({
@@ -816,10 +816,10 @@ export function commitEnvironment(state) {
 		shadowLevel: shadowLevelOf(state.shadowLevel) === 'basic' ? undefined : shadowLevelOf(state.shadowLevel),
 		// tpenv-v1: the scene's named looks ride the same step (an entry from before them has none and leaves them alone)
 		...(state.looks !== undefined ? { looks: looksOf(state) } : {}),
-		// the rain rides it the same way: null clears it, a caller that does not name it leaves it alone
-		...(state.rain !== undefined ? { rain: rainOf(state.rain) ?? undefined } : {}),
 		// the wind too: only a caller that names it changes it (null = still air)
-		...(state.wind !== undefined ? { wind: windOf(state.wind) ?? undefined } : {})
+		...(state.wind !== undefined ? { wind: windOf(state.wind) ?? undefined } : {}),
+		// the rain rides it the same way: null clears it, a caller that does not name it leaves it alone
+		...(state.rain !== undefined ? { rain: rainOf(state.rain) ?? undefined } : {})
 	});
 }
 
@@ -1178,8 +1178,8 @@ export function applyRemoteEnvironment(data) {
 		...(lodBiasOf(data) !== 1 ? { lodBias: lodBiasOf(data) } : {}),
 		...(shadowLevelOf(data.shadowLevel) !== 'basic' ? { shadowLevel: shadowLevelOf(data.shadowLevel) } : {}),
 		...(looksOf(data) ? { looks: looksOf(data) } : {}),
-		...(rainOf(data.rain) ? { rain: rainOf(data.rain) } : {}),
 		...(windOf(data.wind) ? { wind: windOf(data.wind) } : {}),
+		...(rainOf(data.rain) ? { rain: rainOf(data.rain) } : {}),
 		changedAt: data.changedAt
 	});
 	applyEnvironment();
@@ -1315,8 +1315,8 @@ export function environmentSnapshot() {
 		lodBiasOf(state) === 1 &&
 		shadowLevelOf(state.shadowLevel) === 'basic' &&
 		!looksOf(state) &&
-		!rain &&
-		!windOf(state.wind);
+		!windOf(state.wind) &&
+		!rain;
 	if (stock) return null;
 	return {
 		preset: state.preset,
@@ -1326,8 +1326,8 @@ export function environmentSnapshot() {
 		...(lodBiasOf(state) !== 1 ? { lodBias: lodBiasOf(state) } : {}),
 		...(shadowLevelOf(state.shadowLevel) !== 'basic' ? { shadowLevel: shadowLevelOf(state.shadowLevel) } : {}),
 		...(looksOf(state) ? { looks: looksOf(state) } : {}),
-		...(rain ? { rain } : {}),
 		...(windOf(state.wind) ? { wind: windOf(state.wind) } : {}),
+		...(rain ? { rain } : {}),
 		changedAt: state.changedAt ?? 0
 	};
 }
@@ -1350,8 +1350,8 @@ export function environmentRestore(payload, replicate = false) {
 				...(lodBiasOf(payload) !== 1 ? { lodBias: lodBiasOf(payload) } : {}),
 				...(shadowLevelOf(payload.shadowLevel) !== 'basic' ? { shadowLevel: shadowLevelOf(payload.shadowLevel) } : {}),
 				...(looksOf(payload) ? { looks: looksOf(payload) } : {}),
-				...(rainOf(payload.rain) ? { rain: rainOf(payload.rain) } : {}),
 				...(windOf(payload.wind) ? { wind: windOf(payload.wind) } : {}),
+				...(rainOf(payload.rain) ? { rain: rainOf(payload.rain) } : {}),
 				changedAt: nextStamp(get(environment).changedAt || 0)
 			}
 		: { ...defaultState(), ...(looksOf(payload) ? { looks: looksOf(payload) } : {}), changedAt: nextStamp(get(environment).changedAt || 0) };

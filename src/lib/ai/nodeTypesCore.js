@@ -245,8 +245,9 @@ export function describeType(type, group, src) {
 	if (named.length) card.namedOutputs = named;
 	const params = paramsOf(spec);
 	if (params.length) card.params = params;
-	const note = spec.note ?? src.note?.(type);
-	if (typeof note === 'string' && note) card.note = note;
+	// both: the caller may have added a sentence of its own to the spec (flowTools.js withDirectTarget)
+	const note = [src.note?.(type), spec.note].filter((n) => typeof n === 'string' && n).join(' ');
+	if (note) card.note = note;
 	// 2.0 N2: how this type reads in the graph's code (list_scene {flow} → code)
 	card.code = codeShape(type, params, inputs, card.output);
 	return card;

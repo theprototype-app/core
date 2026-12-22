@@ -78,7 +78,8 @@ const SIM_COMMON = /* glsl */ `
 	const vec2 GUST_W = vec2(1.9477874, 0.8482300);
 	float carried(float age, float now) {
 		vec2 b = uGust.xy - GUST_W * now;
-		return age + uGust.z * 0.6 * dot(vec2(0.6, 0.4) / GUST_W, cos(b) - cos(b + GUST_W * age));
+		// windCore.pickedUp: it takes half a second to be blown along
+		return (age + uGust.z * 0.6 * dot(vec2(0.6, 0.4) / GUST_W, cos(b) - cos(b + GUST_W * age))) * (1.0 - 0.5 * (1.0 - exp(-age * 2.0)) / max(age, 1e-3));
 	}
 
 	// where that particle is at \`age\`, in the Points' frame (the emitter's, or the world in

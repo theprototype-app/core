@@ -46,6 +46,8 @@ const TEMPLATE_FILES = [
 	'island-ocean',
 	// scene wind: grass, flags, smoke and washing in one wind
 	'windy-hill',
+	// wind zones: a stage fan and an air grate, no weather
+	'fan-stage',
 	// long hair in the wind and under the shower
 	'hair-salon',
 	// 36-sim: Jiggle + Fluid tank examples

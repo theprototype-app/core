@@ -595,7 +595,6 @@ export default {
 				{ key: 'axis', kind: 'select', label: 'blows along', options: ['+z', '-z', '+x', '-x', '+y', '-y'], showIf: { shape: ['fan', 'tunnel'] } },
 				{ key: 'enabled', kind: 'toggle', label: 'on' }
 			],
-			note: 'Moves what follows the scene wind: new sway, jiggle and particles. It does not push physics bodies or players.',
 			sockets: { out: 'effect', in: { strength: 'number', length: 'number', radius: 'number', enabled: 'boolean' } },
 			aliases: ['fan', 'windtunnel', 'blower'],
 			flags: ['poseFree', 'directTarget'],

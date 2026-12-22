@@ -71,4 +71,18 @@ describe('deep relief shader blocks', () => {
 		expect(reliefDefines({ shadow: true, cut: false }, true).TP_RELIEF_SHADOWS).toBe(0);
 		expect(RELIEF_LEVELS.low.far).toBeLessThan(RELIEF_LEVELS.full.far);
 	});
+
+	// Quest 3, the whole view relief: every read of a picture costs a headset about a third of a millisecond
+	it('the low level drops the reads a headset pays for', () => {
+		const pars = C.bumpmap_pars_fragment;
+		const lite = (/** @type {string} */ from, /** @type {string} */ to) => {
+			const body = pars.slice(pars.indexOf(from), pars.indexOf(to, pars.indexOf(from)));
+			return body.slice(body.indexOf('#ifdef TP_RELIEF_LITE'), body.indexOf('#else'));
+		};
+		expect(reliefDefines({ shadow: true, cut: false }, true)).toHaveProperty('TP_RELIEF_LITE');
+		expect(reliefDefines({ shadow: true, cut: false }, false)).not.toHaveProperty('TP_RELIEF_LITE');
+		expect(lite('float tpRelOpen()', '\n}')).toMatch(/return/);
+		expect(lite('float tpRelOpen()', '\n}')).not.toMatch(/texture/);
+		expect(lite('vec3 tpRelNormal(', '\n}').match(/tpRelAt\(/g)).toHaveLength(3);
+	});
 });

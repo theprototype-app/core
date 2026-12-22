@@ -11,10 +11,12 @@
 // Depth is in metres (bumpScale), measured down from the mesh's surface, so nothing ever stands outside the mesh.
 import * as THREE from 'three';
 
-/** ambient steps of the walk per level: [looking straight down, at a grazing angle], shadow steps, shaded lights */
+/** steps of the walk per level: near = looking straight down, far = at a grazing angle; then shadow steps, shaded lights.
+ * On a headset the walk is not the cost, every other read of a picture is (Quest 3, the whole view relief: about 1 ms each
+ * for three's own bump, the slope and the hollows). TP_RELIEF_LITE, the low level, shares or drops those. */
 export const RELIEF_LEVELS = Object.freeze({
 	full: Object.freeze({ near: 12, far: 40, refine: 5, shadow: 14, lights: 3, fade: 0 }),
-	low: Object.freeze({ near: 6, far: 12, refine: 2, shadow: 0, lights: 0, fade: 9 })
+	low: Object.freeze({ near: 5, far: 8, refine: 1, shadow: 0, lights: 0, fade: 9 })
 });
 
 const PARS = /* glsl */ `
@@ -26,6 +28,7 @@ vec3 tpRelA, tpRelB; // plane vector -> screen pixels
 vec2 tpRelUv, tpRelDx, tpRelDy;
 float tpRelLod = 0.0;
 float tpRelDeep = 0.0; // the depth drawn here (m), 0 = flat
+float tpRelBump = 0.0; // the depth its slopes are shaded with (m), 0 = leave them to three's bump
 float tpRelH = 1.0; // the height found (0 to 1)
 int tpRelLit = 0;
 #undef tpTex
@@ -52,6 +55,12 @@ void tpRelief( vec3 P ) {
 	tpRelA = ra / dot( px, ra );
 	tpRelB = rb / dot( py, rb );
 
+	vec2 size = vec2( textureSize( bumpMap, 0 ) );
+	tpRelLod = max( 0.0, 0.5 * log2( max( dot( tpRelDx * size, tpRelDx * size ), dot( tpRelDy * size, tpRelDy * size ) ) ) - 0.5 );
+	#ifdef TP_RELIEF_LITE
+		tpRelBump = bumpScale; // also where the walk has faded out: three's bump would read three more times
+	#endif
+
 	bool ortho = isOrthographic;
 	vec3 eye = ortho ? vec3( 0.0, 0.0, 1.0 ) : normalize( - P );
 	float facing = max( dot( eye, tpRelN ), 0.14 ); // a ray along the surface would swim over it
@@ -64,8 +73,9 @@ void tpRelief( vec3 P ) {
 	#endif
 	if ( amount <= 0.0 || bumpScale <= 0.0 ) return;
 	tpRelDeep = bumpScale * amount;
-	vec2 size = vec2( textureSize( bumpMap, 0 ) );
-	tpRelLod = max( 0.0, 0.5 * log2( max( dot( tpRelDx * size, tpRelDx * size ), dot( tpRelDy * size, tpRelDy * size ) ) ) - 0.5 );
+	#ifndef TP_RELIEF_LITE
+		tpRelBump = tpRelDeep;
+	#endif
 
 	vec2 way = ( tpRelDx * full.x + tpRelDy * full.y ) * amount;
 	// never more steps than there are texels on the way
@@ -106,14 +116,19 @@ void tpRelief( vec3 P ) {
 
 // the slope of the relief at the point found, laid over the surface normal
 vec3 tpRelNormal( vec3 n ) {
-	if ( tpRelDeep <= 0.0 ) return n;
 	vec2 at = tpRelUv + tpRelDx * tpRelAB.x + tpRelDy * tpRelAB.y;
 	vec2 e = exp2( tpRelLod ) / vec2( textureSize( bumpMap, 0 ) );
+	#ifdef TP_RELIEF_LITE
+	float h0 = tpRelAt( at );
+	float hu = ( tpRelAt( at + vec2( e.x, 0.0 ) ) - h0 ) / e.x;
+	float hv = ( tpRelAt( at + vec2( 0.0, e.y ) ) - h0 ) / e.y;
+	#else
 	float hu = ( tpRelAt( at + vec2( e.x, 0.0 ) ) - tpRelAt( at - vec2( e.x, 0.0 ) ) ) / ( 2.0 * e.x );
 	float hv = ( tpRelAt( at + vec2( 0.0, e.y ) ) - tpRelAt( at - vec2( 0.0, e.y ) ) ) / ( 2.0 * e.y );
+	#endif
 	vec3 gu = tpRelA * tpRelDx.x + tpRelB * tpRelDy.x;
 	vec3 gv = tpRelA * tpRelDx.y + tpRelB * tpRelDy.y;
-	return normalize( n - ( gu * hu + gv * hv ) * tpRelDeep );
+	return normalize( n - ( gu * hu + gv * hv ) * tpRelBump );
 }
 
 // how much of a light reaches the point found (1 = all of it)
@@ -145,6 +160,11 @@ float tpRelShadow( vec3 toLight ) {
 // a hollow sees less of the sky: this height against the mean height round it, at two sizes
 float tpRelOpen() {
 	if ( tpRelDeep <= 0.0 ) return 1.0;
+	#ifdef TP_RELIEF_LITE
+	// no reads: against the middle height, over the width of a stone
+	float metres = 1.0 / max( length( tpRelA * tpRelDx.x + tpRelB * tpRelDy.x ), 1e-6 );
+	return 1.0 / ( 1.0 + 1.3 * max( 0.0, 0.7 - tpRelH ) * tpRelDeep / ( metres * 0.05 ) );
+	#else
 	vec2 at = tpRelUv + tpRelDx * tpRelAB.x + tpRelDy * tpRelAB.y;
 	float top = log2( float( textureSize( bumpMap, 0 ).x ) );
 	float wide = textureLod( bumpMap, at, max( top - 3.5, tpRelLod ) ).x - tpRelH;
@@ -153,6 +173,7 @@ float tpRelOpen() {
 	float m = 1.0 / max( length( tpRelA * tpRelDx.x + tpRelB * tpRelDy.x ), 1e-6 );
 	float slope = max( 0.0, wide ) * tpRelDeep / ( m * 0.09 ) + max( 0.0, tight ) * tpRelDeep / ( m * 0.022 );
 	return 1.0 / ( 1.0 + 1.3 * slope );
+	#endif
 }
 #endif
 `;
@@ -174,7 +195,7 @@ export function installReliefShader(C = THREE.ShaderChunk) {
 	for (const name of READERS) C[name] = MACRO + C[name].replace(READ, 'tpTex( $1, $2 )');
 	C.bumpmap_pars_fragment += PARS;
 	C.clipping_planes_fragment += ON('tpRelief( - vViewPosition );');
-	C.normal_fragment_maps = C.normal_fragment_maps.replace('normal = perturbNormalArb(', '\n#ifdef TP_RELIEF_ON\n\tif ( tpRelDeep > 0.0 ) normal = tpRelNormal( normal ); else\n#endif\n\tnormal = perturbNormalArb(');
+	C.normal_fragment_maps = C.normal_fragment_maps.replace('normal = perturbNormalArb(', '\n#ifdef TP_RELIEF_ON\n\tif ( tpRelBump > 0.0 ) normal = tpRelNormal( normal ); else\n#endif\n\tnormal = perturbNormalArb(');
 	C.lights_fragment_begin = C.lights_fragment_begin.replaceAll('RE_Direct( directLight,', ON('if ( directLight.visible ) directLight.color *= tpRelShadow( directLight.direction );') + 'RE_Direct( directLight,');
 	C.aomap_fragment += ON('float tpRelAo = tpRelOpen(); reflectedLight.indirectDiffuse *= tpRelAo; reflectedLight.indirectSpecular *= tpRelAo;');
 }
@@ -190,6 +211,7 @@ export function reliefDefines(relief, low) {
 		TP_RELIEF_SHADOWS: relief.shadow ? L.shadow : 0,
 		TP_RELIEF_LIGHTS: L.lights,
 		TP_RELIEF_FADE: L.fade,
+		...(low ? { TP_RELIEF_LITE: '' } : {}),
 		...(relief.cut ? { TP_RELIEF_CUT: '', USE_UV: '' } : {})
 	};
 }

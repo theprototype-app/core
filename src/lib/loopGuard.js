@@ -25,8 +25,8 @@
 /** Iterations per RUN before a loop is called a hang. */
 export const LOOP_LIMIT = 1_000_000;
 
-/** The counter's name. A user script declaring the same name is a duplicate-declaration
- * SyntaxError, which shows up as an ordinary script error badge. */
+/** The counter's name. A script that spells it, escapes included, is refused (an error badge): the count
+ * is the guard's alone. (A name built at run time does not reach it: the guest's `eval` sees globals only.) */
 export const GUARD_VAR = '__lg';
 
 const GUARD = `if(++${GUARD_VAR}>${LOOP_LIMIT})throw new Error("Script loop limit");`;
@@ -249,6 +249,8 @@ function firstCode(code, i) {
  */
 export function instrument(code) {
 	const src = String(code ?? '');
+	if (src.replace(/\\u\{?0*([0-9a-f]{2,4})\}?/gi, (_m, hex) => String.fromCharCode(parseInt(hex, 16))).includes(GUARD_VAR))
+		return { error: GUARD_VAR + ' is the name of its own counter' };
 	/** @type {{ pos: number, text: string }[]} */
 	const edits = [];
 	/** positions of `while` keywords that TERMINATE a do-loop rather than start one */

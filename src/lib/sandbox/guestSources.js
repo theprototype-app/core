@@ -4,3 +4,4 @@
 export { GUEST_MATH } from './guestMath.js';
 export { GUEST_RIG } from './guestRig.js';
 export { BRIDGE_PRELUDE, OPEN_PRELUDE, LOCKDOWN_PRELUDE } from './guestBridge.js';
+export { guestMemory, clockedEngine, instantiateWith } from './guestEngine.js';

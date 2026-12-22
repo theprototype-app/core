@@ -21,7 +21,9 @@
 //
 // LIVENESS. A deadline per outermost entry (the runtime's interrupt handler) stops a guest that runs
 // away however it does it — a loop the loop guard cannot see, a deep recursion, a huge string — and
-// the runtime has a memory and a stack limit. The thrown error says what happened.
+// the runtime has a memory and a stack limit. The thrown error says what happened. The handler is asked every
+// 10,000 steps of guest code only; when that comes too late (the steps are slow built-ins) the engine's own loops
+// see it (guestEngine.js, `tick` below) and the engine ends.
 //
 // MEMORY. The engine's own limit (`setMemoryLimit`) only refuses ONE allocation larger than it: this build cannot
 // ask the allocator how large a block is, so its tally is 8 bytes per block. The limit that holds is the maximum
@@ -44,8 +46,6 @@ import { nestedPast } from '../loopGuard.js';
 export const ENTRY_DEADLINE_MS = 250;
 /** the guest heap limit (bytes) — shared by every context made here */
 const MEMORY_LIMIT = 256 * 1024 * 1024;
-/** what the engine asks for at its start (its build's own number) */
-const FIRST_MEMORY = 16 * 1024 * 1024;
 // the engine's own stack check must fire BEFORE the browser's: it measures the engine's stack, the browser
 // limits its own, and a browser overflow (RangeError "Maximum call stack size exceeded") unwinds through the
 // engine without cleanup and leaves the whole runtime undefined for every later call. Measured (V8): at
@@ -76,6 +76,22 @@ function die(of) {
 }
 let depth = 0;
 let deadline = 0;
+/** when an engine's own loop first saw this entry past its deadline (0 = not yet) */
+let late = 0;
+/** how long the interrupt handler then has to stop it before the engine ends (ms) */
+const LATE_MS = 100;
+/** An engine's own loops ask this every few thousand turns. @param {Life} of */
+function tick(of) {
+	if (!of.dead) {
+		const now = deadline > 0 ? performance.now() : 0;
+		if (now <= deadline) return;
+		late ||= now;
+		if (now - late < LATE_MS) return;
+		late = 0; // the engine around this one, if there is one, gets its own time to stop
+		die(of);
+	}
+	throw ENDED;
+}
 
 /** thrown out of a dead engine: made once, the stack may be nearly used up when it is needed */
 const ENDED = new Error('the engine ended');
@@ -103,46 +119,6 @@ function watched(table, of) {
 			return out;
 		};
 	}
-}
-
-/** The memory of one engine, with a real maximum. When it cannot grow (the maximum, or the device has no more) the
- * engine ends: nothing runs on in one that is half way out of memory.
- * @param {number} limit bytes @param {Life} of */
-function guestMemory(limit, of) {
-	const memory = new WebAssembly.Memory({ initial: FIRST_MEMORY / 65536, maximum: (FIRST_MEMORY + limit) / 65536 });
-	const grow = memory.grow.bind(memory);
-	let misses = 0;
-	const full = () => {
-		of.asking = true;
-		const at = of.table._malloc(limit / 8);
-		of.asking = false;
-		if (at) of.table._free(at);
-		return !at;
-	};
-	memory.grow = (pages) => {
-		if (of.dead || of.asking) throw ENDED;
-		// many pieces of code share the engine of the code made here: as in `blame`, the innermost foreign slot, else the innermost text
-		const who = of.slot ?? active.filter(Boolean).pop() ?? activeCode.filter(Boolean).pop() ?? '';
-		const sum = (of.took.get(who) ?? 0) + pages;
-		try {
-			const was = grow(pages);
-			misses = 0;
-			of.took.set(who, sum);
-			if (memory.buffer.byteLength > (FIRST_MEMORY + limit) / 2) of.full = full;
-			return was;
-		} catch (error) {
-			// the engine asks three times for one need, with 20, 10 and 5 % to spare
-			if (++misses > 2) {
-				of.took.set(who, sum);
-				of.hog = who;
-				// foreign code that had code made here take a good part of it is the one to stop; else who took most
-				if (typeof who === 'string' || (!of.slot && sum * 65536 < limit / 16)) for (const [one, n] of of.took) if (one && n > (of.took.get(of.hog) ?? 0)) of.hog = one;
-				die(of);
-			}
-			throw error;
-		}
-	};
-	return memory;
 }
 
 /** @type {Set<() => void>} */
@@ -250,12 +226,18 @@ function load(seat) {
 		/** @type {Life} */
 		const life = { dead: false, blamed: false, slot, took: new Map() };
 		/** @type {any} */
-		const options = { wasmMemory: guestMemory(limit, life) };
-		// the .wasm as a Vite asset: same origin, cached with the app, no config for a self-hoster
-		if (!isNode) options.wasmLocation = (await import('@jitl/quickjs-wasmfile-release-sync/wasm?url')).default;
-		/** @type {any} */
-		const made = await core.newQuickJSWASMModuleFromVariant(core.newVariant(variant, options));
+		const options = {};
 		sources ??= await import('./guestSources.js'); // boot-diet-191: before the runtime, so a runtime always has them
+		// many pieces of code share the engine of the code made here: as in `blame`, the innermost foreign slot, else the innermost text
+		const who = () => slot ?? active.filter(Boolean).pop() ?? activeCode.filter(Boolean).pop() ?? '';
+		options.wasmMemory = sources.guestMemory(limit, life, who, die, ENDED);
+		// the .wasm as a Vite asset: same origin, cached with the app, no config for a self-hoster
+		const engine = await sources.clockedEngine(isNode ? null : (await import('@jitl/quickjs-wasmfile-release-sync/wasm?url')).default);
+		/** @type {any} */
+		const made = await new Promise((done, failed) => {
+			options.instantiateWasm = sources.instantiateWith(engine, () => tick(life), failed);
+			core.newQuickJSWASMModuleFromVariant(core.newVariant(variant, { emscriptenModule: options })).then(done, failed);
+		});
 		watched(made.ffi, life);
 		watched((life.table = made.module), life);
 		const rt = made.newRuntime();
@@ -717,9 +699,12 @@ export class Guest {
 		// 116 moderation: nothing foreign starts while the scene's deny-list read runs; a removed kit's code stays paused
 		if (denyWait) throw new SandboxPaused(slot.name, WAIT_TEXT);
 		if (removed.has(slot.key)) throw new SandboxPaused(slot.name, REMOVED_TEXT);
-		if (slot.open !== 0 || slot.used <= FOREIGN_FRAME_HARD_MS) return;
+		if (slot.open !== 0) return;
+		// with or without a frame, all slots together: one entry's time is what foreign code gets of one task
+		if (taskUsed > ENTRY_DEADLINE_MS) throw new SandboxPaused(slot.name);
+		if (slot.used <= FOREIGN_FRAME_HARD_MS) return;
 		// only inside a live frame: with no frame for 100 ms (a hidden tab, a slow device, no render loop) the
-		// 250 ms entry deadline and the overrun pause still hold, and a host's handlers keep running
+		// 250 ms entry deadline, the task's and the overrun pause still hold, and a host's handlers keep running
 		if (performance.now() - (slot.frameAt || 0) > 100) return;
 		throw new SandboxPaused(slot.name);
 	}
@@ -731,7 +716,7 @@ export class Guest {
 		active[active.length] = slot;
 		activeCode[activeCode.length] = code;
 		if (slot && slot.open++ === 0) slot.started = now;
-		if (depth++ === 0) deadline = now + ENTRY_DEADLINE_MS;
+		if (depth++ === 0) (deadline = now + ENTRY_DEADLINE_MS), (late = 0);
 	}
 
 	exit() {
@@ -740,8 +725,13 @@ export class Guest {
 		activeCode.length--;
 		this.running = '';
 		if (--depth === 0) deadline = 0;
-		if (slot && --slot.open === 0) slot.used += performance.now() - slot.started;
+		if (slot && --slot.open === 0) {
+			const ms = performance.now() - slot.started;
+			slot.used += ms;
+			taskUsed += ms;
+		}
 		if (depth) return;
+		if (taskUsed > FOREIGN_FRAME_MS && !taskEnd) taskEnd = nextTask().then(() => void (taskEnd = null, taskUsed = 0));
 		if (this.life.full && !this.disposed) this.sweep();
 		replaceDead();
 	}
@@ -805,6 +795,22 @@ export function unlessReset(make) {
 // 'elsewhere', never the main pool). Each slot has a time budget per frame; the wall time of its
 // outermost guest calls counts, host work done for those calls included. Over budget OVERRUNS_TO_PAUSE
 // times within OVERRUN_WINDOW_MS = the slot is paused: its calls throw SandboxPaused until resumed.
+
+/** what foreign code used of the running task (ms, a little may be left from the ones before) */
+let taskUsed = 0;
+/** settles when that task is over @type {Promise<void> | null} */
+let taskEnd = null;
+/** a message, not a timer: a hidden tab's timers wait a second @returns {Promise<void>} */
+const nextTask = () =>
+	new Promise((done) => {
+		const { port1, port2 } = new MessageChannel();
+		port1.onmessage = () => (port1.close(), done());
+		port2.postMessage(0);
+	});
+/** resolves when foreign code may start: now, or in the next task when this one's time is used up */
+export async function foreignTurn() {
+	while (taskUsed > ENTRY_DEADLINE_MS) await (taskEnd ?? nextTask());
+}
 
 export const FOREIGN_MEMORY_LIMIT = 32 * 1024 * 1024;
 export const FOREIGN_RUNTIMES = 8;
@@ -932,6 +938,7 @@ export const foreignRuntimeCount = () => slots.size;
 /** Once a frame (the flow tick): close the frame's tally for every foreign slot, pause a slot that ran
  * over its budget too often. @param {number} [now] */
 export function foreignFrame(now = performance.now()) {
+	taskUsed = 0; // several frames stepped in one task: each has its own
 	for (const slot of slots.values()) {
 		const used = slot.used;
 		slot.used = 0;

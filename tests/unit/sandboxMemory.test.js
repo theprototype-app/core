@@ -51,10 +51,13 @@ const GO = 'globalThis.__go = (json) => { new Function(JSON.parse(json).v[0])();
 /** a foreign guest running plain text, once the slot's engine is there @param {string} key @param {any} [ops] @param {string} [prelude] */
 async function foreign(key, ops = {}, prelude = GO) {
 	await loadSandbox();
+	await nextTask();
 	foreignSlot(key, key);
 	await foreignSettled();
 	return newForeignGuest(key, ops, [prelude], key);
 }
+/** foreign code has one entry's time per task: what needs more goes on in the next one */
+const nextTask = () => new Promise((done) => setTimeout(done));
 const KEEP = '(globalThis.keep ??= []).push(new Uint8Array(1e6));';
 
 beforeAll(async () => void (await loadSandbox()));
@@ -114,6 +117,7 @@ describe('the guest heap limit holds', () => {
 		let held = 0;
 		let error = null;
 		for (let i = 0; i < 12; i++) {
+			await nextTask();
 			churn.callEntry('__go', 'const a = []; for (let i = 0; i < 20; i++) a.push(new Uint8Array(1e6));');
 			expect(run('const a = []; for (let i = 0; i < 60; i++) a.push(new Uint8Array(1e6)); return a.length;', {}, 'honest')).toBe(60);
 			for (let k = 0; k < 10 && !error; k++) {

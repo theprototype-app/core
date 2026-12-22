@@ -23,6 +23,9 @@ export const DEPTH_MAX = 0.5;
 export const MAX_RELIEF_OBJECTS = 24;
 /** objects per message: their pictures together stay far below what a peer takes in one */
 const PER_MESSAGE = 6;
+/** one face this many times wider in the picture than another: stones stretch on its sides (a wall made of a box) */
+const UNEVEN = 1.8;
+const UNEVEN_NOTE = 'the pattern stretches on some faces, they are mapped at different sizes: unwrap it (box, for a boxy shape) and put the surface on again';
 
 /** @param {string} uuid @returns {any} */
 const objectOf = (uuid) => /** @type {any} */ (get(objectsGroup))?.getObjectByProperty?.('uuid', uuid) ?? null;
@@ -96,11 +99,11 @@ function readyMaterial(uuid, slot) {
  * @param {string[]} uuids @param {string} name
  * @param {{slot?: number, seed?: number, tint?: number[] | null, metres?: number, depth?: number, shadow?: boolean, cut?: boolean, allowed?: (uuid: string) => string | null}} [o]
  * `metres` = the width of one repeat; `allowed` = asked again right before the write (drawing takes a moment)
- * @returns {Promise<{done: {uuid: string, repeat: number[]}[], skipped: {uuid: string, reason: string}[]}>}
+ * @returns {Promise<{done: {uuid: string, repeat: number[], note?: string}[], skipped: {uuid: string, reason: string}[]}>}
  */
 export async function putSurface(uuids, name, o = {}) {
 	const { slot = 0, seed = 1, tint = null, shadow, cut, allowed } = o;
-	/** @type {{uuid: string, repeat: number[]}[]} */
+	/** @type {{uuid: string, repeat: number[], note?: string}[]} */
 	const done = [];
 	/** @type {{uuid: string, reason: string}[]} */
 	const skipped = [];
@@ -125,7 +128,9 @@ export async function putSurface(uuids, name, o = {}) {
 		const no = refusal(uuid, allowed);
 		const ready = no ? { error: no } : readyMaterial(uuid, slot);
 		if ('error' in ready) return void skipped.push({ uuid, reason: ready.error });
-		const span = spanOf(uuid) ?? [metres, metres];
+		/** @type {number[]} */
+		const range = [];
+		const span = spanOf(uuid, range) ?? [metres, metres];
 		if (!putTexture([uuid], color, slot)) return void skipped.push({ uuid, reason: 'the picture could not be set' });
 		// maps of the old surface would tell of stones that are gone
 		for (const key of ['normalMap', 'aoMap', ...(drawn.metal ? [] : ['metalnessMap'])]) clearSlot([uuid], key, slot);
@@ -136,17 +141,17 @@ export async function putSurface(uuids, name, o = {}) {
 		setTexTransform(uuid, { repeat, offset: [0, 0], rotation: 0 }, slot);
 		for (const [key, value] of [['color', '#ffffff'], ['roughness', 1], ['metalness', drawn.metal ? 1 : 0], ['bumpScale', depth]]) setMaterialParam(uuid, String(key), value, true, slot);
 		setRelief(uuid, { shadow: shadow ?? true, cut: cut ?? false }, slot);
-		done.push({ uuid, repeat });
+		done.push({ uuid, repeat, ...(range[1] > range[0] * UNEVEN ? { note: UNEVEN_NOTE } : {}) });
 	});
 	return { done, skipped };
 }
 
-/** metres one unit of texture space covers on an object @param {string} uuid */
-function spanOf(uuid) {
+/** metres one unit of texture space covers on an object @param {string} uuid @param {number[]} [range] */
+function spanOf(uuid, range) {
 	const object = objectOf(uuid);
 	object.updateWorldMatrix?.(true, false);
 	const { position, uv } = object.geometry.attributes;
-	return uvMetres({ position, uv, index: object.geometry.index }, object.matrixWorld.elements);
+	return uvMetres({ position, uv, index: object.geometry.index }, object.matrixWorld.elements, range);
 }
 
 /** a map's pixels, `n` by `n` @param {any} texture @param {number} n @returns {Uint8ClampedArray | null} */

@@ -35,7 +35,10 @@
 		}
 	}
 	/** @param {string} name */
-	const surface = (name) => run(async () => (await putSurface(uuids, name, { slot: materialSlot, seed: 1 + Math.floor(Math.random() * 9999) })).skipped[0]?.reason);
+	const surface = (name) => run(async () => {
+			const { done, skipped } = await putSurface(uuids, name, { slot: materialSlot, seed: 1 + Math.floor(Math.random() * 9999) });
+			return skipped[0]?.reason ?? (done.some((d) => d.note) ? 'The pattern stretches on some sides. To even it out: UV editor, Unwrap, Box, then choose the surface again' : null);
+		});
 	/** @param {'normal' | 'color'} from */
 	const make = (from) =>
 		run(async () => (await heightFrom(uuids, from, { slot: materialSlot })).skipped[0]?.reason);

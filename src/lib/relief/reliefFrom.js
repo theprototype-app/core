@@ -115,9 +115,10 @@ export function heightFromColor(px, n) {
 /**
  * How many metres one unit of texture space covers on a mesh, each way: the mean over its area.
  * @param {{position: any, uv: any, index?: any}} g attributes (getX / getY / getZ, count) @param {number[]} m a 4x4 world matrix, by columns
+ * @param {number[]} [range] filled with the smallest and the largest metres any face has
  * @returns {[number, number] | null} null when the UVs have no area
  */
-export function uvMetres({ position, uv, index }, m) {
+export function uvMetres({ position, uv, index }, m, range) {
 	const n = index ? index.count : position.count;
 	const every = 3 * Math.max(1, Math.floor(n / 3 / 20000)); // a big mesh is sampled
 	const P = (/** @type {number} */ i) => {
@@ -133,8 +134,10 @@ export function uvMetres({ position, uv, index }, m) {
 		const det = u1 * v2 - u2 * v1;
 		const w = Math.hypot(e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]);
 		if (Math.abs(det) < 1e-12 || !(w > 0)) continue;
-		us += w * Math.hypot(...e.map((x, d) => (x * v2 - f[d] * v1) / det));
-		vs += w * Math.hypot(...e.map((x, d) => (f[d] * u1 - x * u2) / det));
+		const su = Math.hypot(...e.map((x, d) => (x * v2 - f[d] * v1) / det)), sv = Math.hypot(...e.map((x, d) => (f[d] * u1 - x * u2) / det));
+		us += w * su;
+		vs += w * sv;
+		if (range) (range[0] = Math.min(range[0] ?? su, su, sv)), (range[1] = Math.max(range[1] ?? su, su, sv));
 		area += w;
 	}
 	return area > 0 && Number.isFinite(us + vs) ? [us / area, vs / area] : null;

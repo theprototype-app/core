@@ -43,8 +43,9 @@ module.exports = async function sectionGenerate(c) {
 			const target = byName(step.on);
 			if (!target) throw new Error('tool "' + step.tool + '": no object named "' + step.on + '"');
 			/** @type {Record<string, any>} */
-			const args = { object: target.uuid };
+			const args = step.args?.objects ? {} : { object: target.uuid };
 			for (const [k, v] of Object.entries(step.args ?? {})) {
+				if (k === 'objects') { args[k] = v.map((/** @type {string} */ n) => byName(n)?.uuid ?? n); continue; }
 				if (typeof v !== 'string' || !v.startsWith('$')) { args[k] = v; continue; }
 				const named = byName(v.slice(1));
 				if (!named) throw new Error('tool "' + step.tool + '": no object named "' + v.slice(1) + '"');

@@ -93,13 +93,15 @@ function inBox(x, y, hx, hy, r) {
 
 /**
  * name, what a person reads, metres of one repeat, depth in metres, the function.
- * @type {Record<string, {label: string, metres: number, depth: number, at: (u: number, v: number, s: number) => void}>}
+ * `grit` = how grainy the material is close up (0 = none).
+ * @type {Record<string, {label: string, metres: number, depth: number, grit?: number, at: (u: number, v: number, s: number) => void}>}
  */
 export const PATTERNS = {
 	cobbles: {
 		label: 'Cobblestones',
 		metres: 1.6,
 		depth: 0.05,
+		grit: 1,
 		at(u, v, s) {
 			const wx = (fbm(u, v, 6, 6, 2, s + 90) - 0.5) * 0.5, wy = (fbm(u, v, 6, 6, 2, s + 91) - 0.5) * 0.5;
 			cells(u * 10 + wx, v * 10 + wy, 10, 10, 0.72, s);
@@ -113,15 +115,16 @@ export const PATTERNS = {
 			const on = smooth(0, 0.035, e);
 			P.h = clamp(mix(sand, stone, on));
 			const k = (0.78 + 0.4 * hash(3, 3, id * 1e6)) * (0.82 + 0.36 * grain) * (0.85 + 0.3 * lumps);
-			if (on > 0.5) paint([0.43, 0.42, 0.41], hash(7, 1, id * 1e6) > 0.7 ? [0.5, 0.42, 0.35] : [0.36, 0.38, 0.42], hash(2, 5, id * 1e6), k * (0.75 + 0.3 * dome));
+			if (on > 0.5) paint([0.57, 0.55, 0.53], hash(7, 1, id * 1e6) > 0.7 ? [0.64, 0.54, 0.45] : [0.47, 0.5, 0.55], hash(2, 5, id * 1e6), k * (0.75 + 0.3 * dome));
 			else paint([0.23, 0.2, 0.15], [0.2, 0.24, 0.11], smooth(0.45, 0.65, fbm(u, v, 7, 7, 3, s + 6)), 0.6 + 0.8 * grain);
-			P.rough = on > 0.5 ? 0.62 + 0.22 * grain - 0.14 * dome : 0.97;
+			P.rough = on > 0.5 ? mix(0.92, 0.4 + 0.3 * lumps, dome * dome) + 0.16 * (grain - 0.5) : 0.97; // feet polish the crown
 		}
 	},
 	bricks: {
 		label: 'Brick wall',
 		metres: 1.0,
 		depth: 0.018,
+		grit: 0.9,
 		at(u, v, s) {
 			const rows = 14, cols = 4;
 			const wob = (fbm(u, v, 10, 14, 3, s + 9) - 0.5) * 0.09;
@@ -137,13 +140,14 @@ export const PATTERNS = {
 			P.h = clamp(mix(0.12 + 0.1 * grain, 0.72 + 0.22 * id + 0.1 * (chips - 0.5) + 0.06 * (grain - 0.5) - 0.22 * pit, face));
 			if (face > 0.5) paint([0.56, 0.24, 0.16], id2 > 0.82 ? [0.3, 0.17, 0.15] : [0.66, 0.36, 0.24], id2, (0.78 + 0.3 * id) * (0.78 + 0.44 * grain) * (1 - 0.3 * pit));
 			else paint([0.62, 0.59, 0.54], [0.5, 0.47, 0.42], grain, 0.85 + 0.2 * chips);
-			P.rough = 0.88 + 0.1 * grain;
+			P.rough = face > 0.5 ? 0.66 + 0.24 * chips + 0.14 * (grain - 0.5) - 0.12 * (id2 > 0.82 ? 1 : 0) : 0.96; // a hard-fired brick shines
 		}
 	},
 	blocks: {
 		label: 'Stone blocks',
 		metres: 2.4,
 		depth: 0.05,
+		grit: 1,
 		at(u, v, s) {
 			const rows = 6;
 			const wob = (fbm(u, v, 8, 8, 3, s + 9) - 0.5) * 0.07;
@@ -161,15 +165,16 @@ export const PATTERNS = {
 			const d = inBox((x - (a + b) / 2) * wide, y - row - 0.5, ((b - a) / 2) * wide - 0.045, 0.455, 0.09) - 0.06 * smooth(0.55, 0.8, lumps);
 			const face = smooth(0, 0.13, d);
 			P.h = clamp(mix(0.05 + 0.08 * grain, 0.62 + 0.26 * id + 0.3 * (lumps - 0.5) + 0.1 * (chisel - 0.3) + 0.06 * (grain - 0.5), face * (0.7 + 0.3 * smooth(0, 0.35, d))));
-			if (face > 0.4) paint([0.55, 0.51, 0.44], [0.46, 0.45, 0.43], id, (0.8 + 0.3 * hash(r, mod(col, n), s + 31)) * (0.74 + 0.5 * grain) * (0.86 + 0.28 * lumps));
+			if (face > 0.4) paint([0.66, 0.61, 0.53], [0.56, 0.55, 0.52], id, (0.8 + 0.3 * hash(r, mod(col, n), s + 31)) * (0.74 + 0.5 * grain) * (0.86 + 0.28 * lumps));
 			else paint([0.24, 0.22, 0.18], [0.21, 0.24, 0.14], lumps, 0.8 + 0.4 * grain);
-			P.rough = 0.86 + 0.12 * grain;
+			P.rough = face > 0.4 ? 0.98 - 0.34 * smooth(0.35, 0.7, lumps) + 0.14 * (grain - 0.5) : 0.97;
 		}
 	},
 	planks: {
 		label: 'Wooden planks',
 		metres: 1.2,
 		depth: 0.014,
+		grit: 0.3,
 		at(u, v, s) {
 			const n = 7, x = u * n, col = Math.floor(x), c = mod(col, n), f = x - col - 0.5;
 			const end = hash(c, 1, s), y = mod(v + end, 1), id = hash(c, 2, s);
@@ -198,6 +203,7 @@ export const PATTERNS = {
 		label: 'Roof tiles',
 		metres: 1.2,
 		depth: 0.045,
+		grit: 0.8,
 		at(u, v, s) {
 			const cols = 6, rows = 6;
 			let top = 0, best = -1, id = 0, tone = 0, side = 0;
@@ -232,6 +238,7 @@ export const PATTERNS = {
 		label: 'Cracked earth',
 		metres: 1.8,
 		depth: 0.05,
+		grit: 0.8,
 		at(u, v, s) {
 			const wx = (fbm(u, v, 9, 9, 3, s + 9) - 0.5) * 0.9, wy = (fbm(u, v, 9, 9, 3, s + 10) - 0.5) * 0.9;
 			cells(u * 6 + wx, v * 6 + wy, 6, 6, 0.95, s);
@@ -325,6 +332,7 @@ export const PATTERNS = {
 		label: 'Carved stone',
 		metres: 1.0,
 		depth: 0.05,
+		grit: 0.8,
 		at(u, v, s) {
 			const x = u - 0.5, y = v - 0.5, r = Math.hypot(x, y), a = Math.atan2(y, x);
 			const grain = fbm(u, v, 70, 70, 4, s + 2), worn = fbm(u, v, 10, 10, 4, s + 3);
@@ -349,10 +357,25 @@ export const PATTERNS = {
 			const chip = smooth(0.66, 0.82, worn);
 			P.h = clamp(h - 0.25 * chip * h + 0.05 * (grain - 0.5) + 0.05 * (worn - 0.5));
 			paint([0.68, 0.61, 0.5], [0.52, 0.47, 0.4], worn, (0.62 + 0.42 * smooth(0.05, 0.5, P.h)) * (0.82 + 0.34 * grain));
-			P.rough = 0.88 + 0.1 * grain;
+			P.rough = 0.95 - 0.33 * smooth(0.3, 0.8, P.h) + 0.12 * (grain - 0.5); // hands polish what stands out
 		}
 	}
 };
+
+/** What a stone shows close up: mineral grains, dark and light flecks, pores. Laid over any pattern.
+ * @param {number} u @param {number} v @param {number} s @param {number} k */
+function grit(u, v, s, k) {
+	const fine = noise(u * 330, v * 330, 330, 330, s + 201) - 0.5, mid = noise(u * 150, v * 150, 150, 150, s + 202) - 0.5;
+	const fleck = noise(u * 240, v * 240, 240, 240, s + 203);
+	const pale = smooth(0.8, 0.93, fleck), dark = 1 - smooth(0.06, 0.2, fleck);
+	const pore = smooth(0.78, 0.92, noise(u * 95, v * 95, 95, 95, s + 204));
+	const light = 1 + k * (0.34 * fine + 0.2 * mid + 0.3 * pale - 0.32 * dark - 0.3 * pore);
+	P.r = clamp(P.r * light);
+	P.g = clamp(P.g * light);
+	P.b = clamp(P.b * light);
+	P.h = clamp(P.h + k * (0.028 * fine + 0.024 * mid - 0.05 * pore));
+	P.rough = clamp(P.rough + k * (0.12 * mid - 0.14 * pale + 0.1 * pore));
+}
 export const PATTERN_NAMES = Object.keys(PATTERNS);
 
 /**
@@ -366,11 +389,13 @@ export async function drawPattern(name, { size = 1024, seed = 1, pause, tint = n
 	const n = size * size * 4;
 	const color = new Uint8ClampedArray(n), height = new Uint8ClampedArray(n), surface = new Uint8ClampedArray(n);
 	const s = (Math.abs(Math.trunc(seed)) % 1e6) * 131 + 7;
+	const k = PATTERNS[name].grit ?? 0;
 	let since = Date.now(), metal = false;
 	for (let y = 0, i = 0; y < size; y++) {
 		for (let x = 0; x < size; x++, i += 4) {
 			P.metal = 0;
 			at((x + 0.5) / size, 1 - (y + 0.5) / size, s);
+			if (k) grit((x + 0.5) / size, 1 - (y + 0.5) / size, s, k);
 			if (tint) {
 				const l = (0.3 * P.r + 0.59 * P.g + 0.11 * P.b) / 0.42;
 				P.r = tint[0] * l;

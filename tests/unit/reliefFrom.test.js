@@ -72,3 +72,18 @@ describe('the size of a picture on a mesh', () => {
 		expect([repeatsFor(6.28, 1), repeatsFor(0.5, 1), repeatsFor(1e9, 1), repeatsFor(0, 1)]).toEqual([6, 0.5, 1000, 0.02]);
 	});
 });
+
+it('tells a wall whose sides are mapped at another size', async () => {
+	const { BoxGeometry } = await import('three');
+	const { uvMetres } = await import('../../src/lib/relief/reliefFrom.js');
+	const one = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+	const range = (/** @type {number[]} */ ...size) => {
+		const g = new BoxGeometry(...size), r = [];
+		uvMetres({ position: g.attributes.position, uv: g.attributes.uv, index: g.index }, one, r);
+		return r;
+	};
+	expect(range(1, 1, 1)).toEqual([1, 1]);
+	const [lo, hi] = range(4, 3, 0.5);
+	expect(lo).toBeCloseTo(0.5);
+	expect(hi).toBeCloseTo(4);
+});

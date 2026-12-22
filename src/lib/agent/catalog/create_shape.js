@@ -10,7 +10,7 @@ export default {
 			title: 'Make a lathed shape',
 			marks: { destructive: false },
 			actionBrief: 'ROUND, turned about the Y axis (a vase, a bowl, a bottle, a column): profile = [[radius, height], …] from bottom to top.',
-			description: 'A lathed (turned) object, always ROUND: vase, bowl, bottle, column, lamp shade: revolve a 2D profile around the Y axis. profile = [[radius, height], …] from bottom to top (radius ≥ 0; start and end at radius 0 to close the bottom / top). Editable afterwards with set_geometry (segments, phiLength). Returns the uuid.',
+			description: 'A lathed (turned) object, always ROUND: vase, bowl, bottle, column, lamp shade: revolve a 2D profile around the Y axis. profile = [[radius, height], …] from bottom to top (radius ≥ 0; start and end at radius 0 to close the bottom / top). Editable afterwards with set_geometry (segments, phiLength). For a worn or finely detailed one: build_with_code. Returns the uuid.',
 			parameters: {
 				type: 'object',
 				properties: {

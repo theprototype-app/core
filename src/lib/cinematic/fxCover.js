@@ -458,6 +458,8 @@ export function createFxCover(o) {
 			for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) d = d.add(arr.element(i + nx * (j + ny * k)).mul(wu[i].mul(wv[j]).mul(ww[k])));
 			return p.add(u.latFromOwner.mul(d).mul(u.latMix));
 		},
+		// an object's own wetness rides the deformer clone but moves nothing
+		wet: (_u, p) => p,
 		jiggle(u, p) {
 			const rel = p.sub(u.jPivot);
 			const w = pow(clamp(length(rel).div(max(u.jRadius, 1e-4)), 0, 1), u.jFalloff);

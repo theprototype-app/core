@@ -10,6 +10,8 @@
 // (the `environment` kind) through environment.js's one write path. Spawn and opening view ride the scene-settings
 // singleton (scenePhysics) with the `sceneplay` undo kind; the play camera is the Character Controller node a person
 // would place, so it undoes as the flow edit it is. Heavy modules load on first use.
+import { rainPatched } from '$lib/weather/rainMath.js';
+import { sessionNow } from '$lib/sessionClock';
 import { get } from 'svelte/store';
 import * as THREE from 'three';
 import { objectsGroup, globalCamera, orbitControls } from '../../stores/sceneStore.js';
@@ -104,11 +106,17 @@ async function setSkyTool(input, opts) {
 		/** @type {any} */
 		const after = { ...before, ...now.state };
 		if (now.saveAs) after.looks = looksWithSaved(before.looks, now.saveAs, after);
+		if (args.rain !== undefined) after.rain = args.rain === null ? null : rainPatched(before.rain, rainFields(args.rain), sessionNow(), args.rain.seconds ?? 0);
 		commitEnvironment(after);
 		h.recordEnvironment(before);
 		return { updated: [{ environment: true, ok: true }], ...describeEnvironment(), ...(now.saveAs ? { savedLook: now.saveAs } : {}), ...(ref.fetched ? { fetched: ref.fetched } : {}), ...(now.warnings.length ? { warnings: now.warnings } : {}) };
 		// an answer that stands for the sky was given before it could carry a wind: a wind asks each time
 	}, args?.wind !== undefined ? { askAs: 'set_wind' } : undefined);
+}
+
+/** the rain fields a call may set @param {any} r */
+function rainFields(r) {
+	return Object.fromEntries(['level', 'puddles', 'dry', 'shelter'].filter((k) => r[k] !== undefined).map((k) => [k, r[k]]));
 }
 
 /** set_sky's plan: a named look (tpenv-v1) under planSky's own fields
@@ -198,6 +206,7 @@ function describeEnvironment() {
 			: null,
 		sun: p.sun ? { color: p.sun.color, intensity: p.sun.intensity, position: p.sun.position } : null,
 		ambient: p.hemi ? { sky: p.hemi.sky, ground: p.hemi.ground, intensity: p.hemi.intensity } : null,
+		rain: s.rain ? { level: s.rain.level, puddles: s.rain.puddles, dry: s.rain.dry, shelter: s.rain.shelter } : null,
 		// 106: what the scene asks (everyone) and what this tab draws (its device tier may draw less)
 		shadowQuality: s.shadowLevel ?? 'basic',
 		wind: windOf(s.wind),

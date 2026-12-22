@@ -64,6 +64,7 @@ export function cutUp(job) {
 	const along = job.grain && 'xyz'.includes(job.grain) ? 'xyz'.indexOf(job.grain) : longest;
 	// (a splinter is longest the way its board runs)
 	const longOf = (/** @type {Cut} */ p) => [0, 1, 2].reduce((a, k) => (p.max[k] - p.min[k] > p.max[a] - p.min[a] ? k : a), 0);
+	const grainOf = (/** @type {number} */ i) => (job.pattern === 'wood' && along === longest ? longOf(pieces[i]) : along);
 	const tile = Math.max(0.05, one * 1.3);
 	const look = CHIPS[job.pattern] ?? CHIPS.stone;
 	// (a pane is flat: a piece of it is as wide as its face, not as its volume)
@@ -76,7 +77,7 @@ export function cutUp(job) {
 	// (coarser until the drawn mesh can pay for them)
 	if (!job.same && (!job.low || job.pattern === 'glass'))
 		for (let coarse = 1; coarse < 40; coarse *= 2) {
-			chips = made.map((p) => chipsOf(p, { ...flake, step: flake.step * coarse, lift, even: look.even, along: job.pattern === 'wood' ? along : undefined }));
+			chips = made.map((p, i) => chipsOf(p, { ...flake, step: flake.step * coarse, lift, even: look.even, along: job.pattern === 'wood' ? grainOf(i) : undefined }));
 			if (chips.reduce((n, l) => n + l.reduce((k, x) => k + x.corners.length / 6, 0), 0) <= MOST_CHIPS) break;
 			chips = [];
 		}
@@ -92,7 +93,7 @@ export function cutUp(job) {
 		const from = to;
 		all.forEach((piece, i) => {
 			const start = to;
-			const own = job.pattern === 'wood' && along === longest ? longOf(pieces[i]) : along;
+			const own = grainOf(i);
 			for (let t = 0; t < piece.mats.length; t++) {
 				const m = piece.mats[t];
 				if ((m >= 0 ? Math.min(m, job.slots - 1) : job.same ? 0 : job.slots) !== slot) continue;

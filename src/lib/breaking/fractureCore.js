@@ -919,6 +919,12 @@ export function roughen(piece, how) {
 	return { ...piece, corners: Float64Array.from(out), mats: Int32Array.from(mats), rim: Uint8Array.from(edge) };
 }
 
+/** how far a place is from a line's nearest point @param {number[]} p @param {number[][]} line */
+function awayFrom(p, [a, b]) {
+	const run = b.map((v, k) => v - a[k]);
+	const t = Math.min(1, Math.max(0, dot(p.map((v, k) => v - a[k]), run) / (dot(run, run) || 1)));
+	return Math.hypot(...p.map((v, k) => v - a[k] - run[k] * t));
+}
 /**
  * Where a broken face meets the skin the skin has chipped off: a ragged strip along the edge, a hair above the skin, in
  * the inside's material. Wood tears along its grain, glass only shows a bright line.
@@ -927,7 +933,7 @@ export function roughen(piece, how) {
  */
 export function chipsOf(piece, how) {
 	const c = piece.corners;
-	/** @type {Map<number, {n: number[], d: number, to: number}>} */
+	/** @type {Map<number, {n: number[], d: number, to: number, lines: number[][][]}>} lines = the sides of its triangles */
 	const faces = new Map();
 	/** @type {Map<string, number[]>} edges of the skin only one triangle has: [corner, next, the third] */
 	const free = new Map();
@@ -938,8 +944,10 @@ export function chipsOf(piece, how) {
 		if (m < 0) {
 			if (!faces.has(m)) {
 				const n = [c[i + 3], c[i + 4], c[i + 5]];
-				faces.set(m, { n, d: n[0] * c[i] + n[1] * c[i + 1] + n[2] * c[i + 2], to: piece.faces?.get(m) ?? -1 - m });
+				faces.set(m, { n, d: n[0] * c[i] + n[1] * c[i + 1] + n[2] * c[i + 2], to: piece.faces?.get(m) ?? -1 - m, lines: [] });
 			}
+			const at = [0, W, W * 2].map((q) => [c[i + q], c[i + q + 1], c[i + q + 2]]);
+			for (let q = 0; q < 3; q++) faces.get(m)?.lines.push([at[q], at[(q + 1) % 3]]);
 			continue;
 		}
 		const keys = [key(i), key(i + W), key(i + W * 2)];
@@ -952,10 +960,12 @@ export function chipsOf(piece, how) {
 	/** @type {Map<number, number[]>} */
 	const out = new Map();
 	const near = how.wide * 0.02;
+	const { min, max } = boundsOf(c);
 	for (const [i, j, k] of free.values()) {
 		const [a, b, e] = [i, j, k].map((q) => [c[q], c[q + 1], c[q + 2]]);
-		const face = [...faces.values()].find((f) => Math.abs(dot(f.n, a) - f.d) < near && Math.abs(dot(f.n, b) - f.d) < near);
-		// (an edge of the mesh itself that never had a neighbour)
+		const mid = a.map((v, q) => (v + b[q]) / 2);
+		const face = [...faces.values()].find((f) => Math.abs(dot(f.n, a) - f.d) < near && Math.abs(dot(f.n, b) - f.d) < near && f.lines.some((l) => awayFrom(mid, l) < near));
+		// (an edge of the mesh itself that never had a neighbour, or a seam between two cells of one piece)
 		if (!face) continue;
 		const run = b.map((v, q) => v - a[q]);
 		const long = Math.hypot(run[0], run[1], run[2]);
@@ -974,7 +984,8 @@ export function chipsOf(piece, how) {
 			const f = 1 / how.scale;
 			const w = how.even ? 1 : how.along === undefined ? Math.max(0, 0.42 + bump(p[0] * f, p[1] * f, p[2] * f) * 0.75) : 0.08 + 0.92 * Math.abs(bump(p[0] * f * 3.1, p[1] * f * 3.1, p[2] * f * 3.1)) * (s % 2 ? 1 : 0.25);
 			const base = p.map((v, q) => v + flat[q] * how.lift);
-			return [base, base.map((v, q) => v + into[q] * how.wide * Math.min(1, w))];
+			// (not out over the end of the piece)
+			return [base, base.map((v, q) => Math.min(Math.max(v + into[q] * how.wide * Math.min(1, w), min[q] - how.lift), max[q] + how.lift))];
 		});
 		const list = out.get(face.to) ?? [];
 		out.set(face.to, list);

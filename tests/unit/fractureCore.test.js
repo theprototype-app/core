@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { BoxGeometry, SphereGeometry, TorusKnotGeometry } from 'three';
 import { breakableGeometry } from '../../src/lib/breaking/breakPresets.js';
 import { webOf, unheld } from '../../src/lib/breaking/breakCore.js';
-import { fracture, roughen, hullPoints, massOf, boundsOf, PATTERNS, MAX_PIECES } from '../../src/lib/breaking/fractureCore.js';
+import { fracture, roughen, chipsOf, hullPoints, massOf, boundsOf, PATTERNS, MAX_PIECES } from '../../src/lib/breaking/fractureCore.js';
 
 /** @param {any} geo */
 function soup(geo) {
@@ -90,6 +90,35 @@ describe('fracture', () => {
 		const pieces = fracture(soup(SHAPES.wall), { pattern: 'stone', pieces: 30, seed: 2 });
 		const faces = pieces.reduce((a, p) => a + new Set(p.mats.filter((m) => m < 0)).size, 0);
 		expect(faces).toBeGreaterThan(pieces.reduce((a, p) => a + p.touches.length, 0) * 1.5);
+	});
+	it('the skin chips only along a broken edge, and never out over the end of the piece', () => {
+		for (const [pattern, along, what, count] of /** @type {[string, number | undefined, any, number][]} */ ([['stone', undefined, SHAPES.wall, 12], ['wood', 0, SHAPES.wall, 12], ['wood', undefined, breakableGeometry(THREE, 'crate'), 70]])) {
+			let [over, off, seen] = [0, 0, 0];
+			for (const p of fracture(soup(what), { pattern, pieces: count, seed: 1 })) {
+				const { min, max } = boundsOf(p.corners);
+				/** @type {number[][]} places along the sides of the broken faces */
+				const rims = [];
+				p.mats.forEach((m, t) => {
+					for (let q = 0; m < 0 && q < 3; q++) {
+						const [i, j] = [(t * 3 + q) * 8, (t * 3 + ((q + 1) % 3)) * 8];
+						const n = Math.ceil(Math.hypot(...[0, 1, 2].map((x) => p.corners[j + x] - p.corners[i + x])) / 0.05);
+						for (let k = 0; k <= n; k++) rims.push([0, 1, 2].map((x) => p.corners[i + x] + ((p.corners[j + x] - p.corners[i + x]) * k) / (n || 1)));
+					}
+				});
+				for (const { corners } of chipsOf(p, { wide: 0.05, step: 0.1, lift: 0.001, scale: 0.1, along }))
+					for (let i = 0; i < corners.length; i += 6) {
+						seen++;
+						let near = Infinity;
+						for (const r of rims) near = Math.min(near, (r[0] - corners[i]) ** 2 + (r[1] - corners[i + 1]) ** 2 + (r[2] - corners[i + 2]) ** 2);
+						off = Math.max(off, Math.sqrt(near));
+						for (const k of [0, 1, 2]) over = Math.max(over, min[k] - corners[i + k], corners[i + k] - max[k]);
+					}
+			}
+			expect(seen).toBeGreaterThan(500);
+			expect(over, pattern).toBeLessThan(0.003);
+			// as wide as a chip may be, and a little for the places between the ones measured
+			expect(off, pattern).toBeLessThan(0.065);
+		}
 	});
 	it('a collider gets few points', () => {
 		for (const p of fracture(soup(SHAPES.ball), { pattern: 'stone', pieces: 8, seed: 1 })) expect(hullPoints(p).length / 3).toBeLessThanOrEqual(28);

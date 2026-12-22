@@ -1,7 +1,7 @@
 // The boot half of rain (wetGate.js) while its chunk is slow, or does not come at all.
 import { it, expect, vi, beforeEach } from 'vitest';
 
-const chunk = vi.hoisted(() => ({ fail: 0, tries: 0, calls: /** @type {any[]} */ ([]), open: () => {}, gate: Promise.resolve() }));
+const chunk = vi.hoisted(() => ({ fail: 0, tries: 0, bad: false, calls: /** @type {any[]} */ ([]), open: () => {}, gate: Promise.resolve() }));
 /** @type {any} */
 let gate;
 /** @type {any} */
@@ -10,7 +10,7 @@ let now = 0;
 
 beforeEach(async () => {
 	vi.resetModules();
-	Object.assign(chunk, { fail: 0, tries: 0, calls: [], gate: Promise.resolve() });
+	Object.assign(chunk, { fail: 0, tries: 0, bad: false, calls: [], gate: Promise.resolve() });
 	now = 1000;
 	vi.spyOn(performance, 'now').mockImplementation(() => now);
 	vi.doMock('../../src/lib/weather/wetRuntime.js', async () => {

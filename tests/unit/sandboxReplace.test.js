@@ -138,6 +138,8 @@ describe('the code that did it is stopped', () => {
 				return e.name + ': ' + e.message;
 			}
 		};
+		foreign('return 7;'); // starts the slot's engine
+		await engine.foreignSettled();
 		expect(foreign('return 7;')).toBe(7);
 		expect(foreign(DEEP_PARSE('foreign'))).toBe('SandboxPaused: Code by someone else was paused: it used too much time');
 		expect(told).toEqual([{ key: 'elsewhere', name: 'Code by someone else', text: engine.PAUSED_TEXT }]);
@@ -147,6 +149,8 @@ describe('the code that did it is stopped', () => {
 		expect(resets).toBe(1);
 		engine.resumeForeign('elsewhere');
 		expect(resets).toBe(2); // what could not start meanwhile is built now
+		foreign('return 7;');
+		await engine.foreignSettled();
 		expect(foreign('return 7;')).toBe(7);
 		off();
 		offR();
@@ -165,16 +169,17 @@ describe('the code that did it is stopped', () => {
 
 	it('foreign code that has the app call code made here is the one that is paused', async () => {
 		const slot = engine.foreignSlot('kit:blame', 'A kit');
+		await engine.foreignSettled();
 		const text = DEEP_PARSE('made here, called by the kit');
 		const g = engine.newForeignGuest('kit:blame', { other: () => (run(text), 1) }, [
 			`Object.defineProperty(globalThis, '__p', { value: () => __bridge.encode(__bridge.call('other')) });`
 		]);
-		const old = slot.rt;
-		expect(() => g.callEntry('__p')).toThrow();
+		const old = await loadSandbox();
+		g.callEntry('__p'); // its own engine is whole: this call ends, the next is refused
+		expect(() => g.callEntry('__p')).toThrow(engine.SandboxPaused);
 		expect(slot.paused).toBe(true);
 		expect(engine.codeStopped('"use strict";\n' + text) || engine.codeStopped(text)).toBe(false);
-		expect(slot.rt).not.toBe(old); // the broken engine is let go, also by a paused slot
-		await loadSandbox();
+		expect(await loadSandbox()).not.toBe(old); // the broken engine is let go
 		engine.resumeForeign('kit:blame');
 	});
 

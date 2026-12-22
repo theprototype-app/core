@@ -23,7 +23,7 @@ const { runPanelScriptInGuest } = await import('../../src/lib/sandbox/panels.js'
 const { renderCustomInGuest } = await import('../../src/lib/sandbox/hud.js');
 const { compileBehaviourInGuest } = await import('../../src/lib/sandbox/behaviours.js');
 const { markMadeHere } = await import('../../src/lib/sandbox/madeHere.js');
-const { loadSandbox, newForeignGuest, FOREIGN_MEMORY_LIMIT } = engine;
+const { loadSandbox, newForeignGuest, foreignSlot, foreignSettled, FOREIGN_MEMORY_LIMIT } = engine;
 
 /** mark as written on this device, and give the text back @param {string} code */
 const mine = (code) => (markMadeHere(code), code);
@@ -47,8 +47,15 @@ const CAUGHT = `const a = []; for (;;) { try { for (;;) a.push(new Uint8Array(1e
 const FOREIGN_MOST = 16 + FOREIGN_MEMORY_LIMIT / MB + 1;
 const MAIN_MOST = 16 + 256 + 1;
 
-/** a foreign guest running plain text @param {string} key */
-const foreign = (key) => newForeignGuest(key, {}, ['globalThis.__go = (json) => { new Function(JSON.parse(json).v[0])(); };'], key);
+const GO = 'globalThis.__go = (json) => { new Function(JSON.parse(json).v[0])(); };';
+/** a foreign guest running plain text, once the slot's engine is there @param {string} key @param {any} [ops] @param {string} [prelude] */
+async function foreign(key, ops = {}, prelude = GO) {
+	await loadSandbox();
+	foreignSlot(key, key);
+	await foreignSettled();
+	return newForeignGuest(key, ops, [prelude], key);
+}
+const KEEP = '(globalThis.keep ??= []).push(new Uint8Array(1e6));';
 
 beforeAll(async () => void (await loadSandbox()));
 beforeEach(async () => {
@@ -61,12 +68,12 @@ afterAll(() => void (WebAssembly.Memory = RealMemory));
 describe('the guest heap limit holds', () => {
 	for (const [what, body] of Object.entries({ buffers: BUFFERS, 'small objects': SMALL, text: TEXT, 'buffers, the error caught': CAUGHT })) {
 		it('code made elsewhere: ' + what, async () => {
-			memories.splice(0, memories.length - 1);
-			const before = current();
-			const g = foreign('kit:a');
+			memories.length = 0;
+			engine.resumeForeign('kit:a');
+			const g = await foreign('kit:a');
 			// small objects may meet the 250 ms deadline first
 			expect(() => g.callEntry('__go', body)).toThrow();
-			expect(biggest()).toBeLessThanOrEqual(Math.max(before, 16) + FOREIGN_MEMORY_LIMIT / MB + 1);
+			expect(biggest()).toBeLessThanOrEqual(FOREIGN_MOST);
 			await loadSandbox();
 			expect(run('return 1 + 1;')).toBe(2);
 		});
@@ -86,12 +93,12 @@ describe('the guest heap limit holds', () => {
 	});
 
 	it('what is kept between calls counts too', async () => {
-		memories.splice(0, memories.length - 1);
-		const g = foreign('kit:b');
+		memories.length = 0;
+		const g = await foreign('kit:b');
 		let error = null;
 		for (let i = 0; i < 400 && !error; i++) {
 			try {
-				g.callEntry('__go', '(globalThis.keep ??= []).push(new Uint8Array(1e6));');
+				g.callEntry('__go', KEEP);
 			} catch (e) {
 				error = e;
 			}
@@ -100,17 +107,48 @@ describe('the guest heap limit holds', () => {
 		expect(biggest()).toBeLessThanOrEqual(FOREIGN_MOST);
 	});
 
-	it('every slot at its limit together stays under the whole', async () => {
-		memories.splice(0, memories.length - 1);
-		let slots = 0;
-		for (const { key } of [...engine.foreignSlots(), ...Array.from({ length: 9 }, (_v, i) => ({ key: 'kit:many' + i }))]) {
-			const g = foreign(key);
-			if (g) slots++;
-			for (let k = 0; g && k < 15; k++) g.callEntry('__go', '(globalThis.keep ??= []).push(new Uint8Array(1e6));');
+	it('slots do not share memory: what one lets go no other can take, and none pays for another', async () => {
+		const churn = await foreign('kit:churn');
+		const hoard = await foreign('kit:hoard');
+		const here = memories.length;
+		let held = 0;
+		let error = null;
+		for (let i = 0; i < 12; i++) {
+			churn.callEntry('__go', 'const a = []; for (let i = 0; i < 20; i++) a.push(new Uint8Array(1e6));');
+			expect(run('const a = []; for (let i = 0; i < 60; i++) a.push(new Uint8Array(1e6)); return a.length;', {}, 'honest')).toBe(60);
+			for (let k = 0; k < 10 && !error; k++) {
+				try {
+					hoard.callEntry('__go', KEEP);
+					held++;
+				} catch (e) {
+					error = e;
+				}
+			}
 		}
-		expect(slots).toBeGreaterThan(5);
-		expect(memories.length).toBe(1);
-		expect(biggest()).toBeLessThanOrEqual(16 + 256 + 8 * (FOREIGN_MEMORY_LIMIT / MB));
+		expect(error?.message).toContain('too much memory');
+		expect(held).toBeLessThan(FOREIGN_MOST);
+		expect(memories.length).toBe(here); // no other engine was replaced
+		expect(churn.disposed).toBe(false);
+	});
+
+	it('a slot may hold what its limit says, also beside a full engine of the code made here', async () => {
+		const full = await compileBehaviourInGuest(mine(`const keep = []; for (let i = 0; i < 200; i++) keep.push(new Uint8Array(1e6)); globalThis.keep = keep; export default behaviour({ start() {} });`));
+		for (const key of ['kit:x', 'kit:y', 'kit:z']) {
+			const g = await foreign(key);
+			for (let k = 0; k < 28; k++) g.callEntry('__go', KEEP);
+			expect(g.disposed).toBe(false);
+			g.dispose();
+		}
+		full.scope.dispose();
+	});
+
+	it('an argument that does not fit ends the engine before it is written', async () => {
+		const g = await foreign('kit:z', {}, 'globalThis.__go = () => {}; globalThis.__fill = () => { globalThis.keep = []; for (let i = 0; i < 25; i++) keep.push(new Uint8Array(1e6)); };');
+		g.callEntry('__fill');
+		const own = memories.findLast((m) => m.buffer.byteLength > 30 * MB && m.buffer.byteLength <= FOREIGN_MOST * MB);
+		const low = Buffer.from(own.buffer.slice(0, 4096));
+		expect(() => g.callEntry('__go', 'A'.repeat(3e7))).toThrow('too much memory');
+		expect(Buffer.from(own.buffer, 0, 4096).equals(low)).toBe(true);
 	});
 });
 
@@ -118,19 +156,19 @@ describe('who is stopped', () => {
 	it('the slot that filled its memory is paused, with the reason; the others run', async () => {
 		const seen = [];
 		const off = engine.onForeignPaused((s) => seen.push(s));
-		const other = foreign('kit:a');
+		const other = await foreign('kit:a');
 		expect(other.callEntry('__go', 'return 1;')).toBe(undefined);
-		const g = foreign('kit:b');
+		const g = await foreign('kit:b');
 		expect(() => g.callEntry('__go', BUFFERS)).toThrow('kit:b');
 		off();
 		expect(seen.map((s) => s.key)).toEqual(['kit:b']);
 		expect(seen[0].text).toContain('too much memory');
 		await loadSandbox();
-		expect(() => foreign('kit:b').callEntry('__go', 'return 1;')).toThrow('too much memory');
-		expect(foreign('kit:a').callEntry('__go', 'return 1;')).toBe(undefined);
+		await expect(foreign('kit:b')).rejects.toThrow('too much memory');
+		expect((await foreign('kit:a')).callEntry('__go', 'return 1;')).toBe(undefined);
 		expect(run('return 5;')).toBe(5);
 		engine.resumeForeign('kit:b');
-		expect(foreign('kit:b').callEntry('__go', 'return 1;')).toBe(undefined);
+		expect((await foreign('kit:b')).callEntry('__go', 'return 1;')).toBe(undefined);
 	});
 
 	it('code made here is stopped at the first time and says why; changed code runs', async () => {
@@ -152,14 +190,12 @@ describe('who is stopped', () => {
 	});
 
 	it('code made elsewhere pays for what it has code made here take', async () => {
-		const g = foreign('kit:b');
 		const helper = 'const a = []; for (;;) a.push(new Uint8Array(1e6)); // helper';
-		const caller = newForeignGuest('kit:b', { help: () => run(helper) }, ["globalThis.__go = () => { __bridge.call('help'); };"], 'kit:b');
-		expect(() => caller.callEntry('__go')).toThrow();
+		const caller = await foreign('kit:y', { help: () => run(helper) }, "globalThis.__go = () => { __bridge.call('help'); };");
+		caller.callEntry('__go');
 		await loadSandbox();
-		expect(() => foreign('kit:b').callEntry('__go', 'return 1;')).toThrow('too much memory');
+		expect(() => caller.callEntry('__go')).toThrow('too much memory');
 		expect(engine.codeStopped(helper)).toBe(false);
-		expect(g.disposed).toBe(true);
 	});
 });
 
@@ -184,7 +220,8 @@ describe('every user of the sandbox', () => {
 	});
 	it('a behaviour made elsewhere', async () => {
 		await expect(compileBehaviourInGuest(BUFFERS + '\nexport default { /* elsewhere */ };')).rejects.toThrow('too much memory');
-		await after();
+		expect(biggest()).toBeLessThanOrEqual(FOREIGN_MOST);
+		expect(run('return 3;')).toBe(3);
 	});
 	it('a HUD element', async () => {
 		try {
@@ -208,9 +245,23 @@ describe('honest code', () => {
 		expect(memories.length).toBe(before);
 		expect(current()).toBeLessThan(80);
 	});
+	it('garbage in reference cycles is found before the memory is full', async () => {
+		const g = await foreign('kit:x');
+		for (let i = 0; i < 1500; i++) g.callEntry('__go', 'const a = { b: new Uint8Array(1e5) }; a.self = a;');
+		expect(g.disposed).toBe(false);
+		g.dispose();
+	});
+	it('contexts that held much and are thrown away leave room for the next', async () => {
+		for (let i = 0; i < 100; i++) {
+			const g = await foreign('kit:x');
+			g.callEntry('__go', 'globalThis.x = new Uint8Array(1e6);');
+			g.dispose();
+		}
+		expect((await foreign('kit:x')).disposed).toBe(false);
+	});
 	it('many behaviour files fit', async () => {
 		const before = memories.length;
-		for (let i = 0; i < 250; i++) await compileBehaviourInGuest(`export default behaviour({ /* file ${i} */ start() {} });`);
+		for (let i = 0; i < 250; i++) await compileBehaviourInGuest(mine(`export default behaviour({ /* file ${i} */ start() {} });`));
 		expect(memories.length).toBe(before);
 	});
 });

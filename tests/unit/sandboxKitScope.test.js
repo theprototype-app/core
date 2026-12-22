@@ -4,7 +4,7 @@ import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import * as THREE from 'three';
 import { get } from 'svelte/store';
 import {
-	loadSandbox, foreignSlot, foreignSlots, foreignPlay, resumeForeign, setSceneLookup, inKitScope, kitOfSlot,
+	loadSandbox, foreignSettled, foreignSlot, foreignSlots, foreignPlay, resumeForeign, setSceneLookup, inKitScope, kitOfSlot,
 	FOREIGN_RUNTIMES, ELSEWHERE
 } from '../../src/lib/sandbox/engine.js';
 import { runScriptValue, runScript } from '../../src/lib/scriptRuntime.js';
@@ -30,6 +30,8 @@ scene.add(kitGroup, outside);
 
 beforeAll(async () => {
 	await loadSandbox();
+	for (const key of [ELSEWHERE, 'kit:doorkit', 'kit:alpha', 'kit:beta']) foreignSlot(key, key === 'kit:doorkit' ? 'Door system' : undefined);
+	await foreignSettled();
 	setSceneLookup((uuid) => scene.getObjectByProperty('uuid', uuid) ?? null);
 });
 beforeEach(() => {

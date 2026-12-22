@@ -139,7 +139,7 @@ void RE_Direct_Hair(const in IncidentLight directLight, const in vec3 geometryPo
 	spec += HR_SHEEN * (1.0 - f) * (1.0 - f) * f * lit * pow(colour, vec3(0.6 / cosD)) * hrTint * HR_COLOURED;
 	#ifdef TP_HAIR_STRANDS
 		// water runs round each soaked lock and mirrors the light
-		spec += hrWet * 0.16 * lit * pow(saturate(dot(geometryNormal, normalize(L + V))), 90.0);
+		spec += mix(vec3(1.0), own, 0.6) * hrWet * 0.08 * lit * pow(saturate(dot(geometryNormal, normalize(L + V))), 90.0);
 	#endif
 	spec *= hrGloss;
 	#ifdef TP_HAIR_STRANDS

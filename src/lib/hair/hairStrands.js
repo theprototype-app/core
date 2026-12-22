@@ -93,7 +93,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	// it thins out toward the hairline
 	const grows = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ z) => {
 		const h = Math.sin(x * 1291.7 + y * 7823.3 + z * 3571.9) * 43758.5453;
-		return inside(x, y, z) > (h - Math.floor(h)) ** 2 * 0.06 && !(hair.comb === 'parted' && onParting(x, y, z));
+		return inside(x, y, z) > (h - Math.floor(h)) ** 2 * 0.085 && !(hair.comb === 'parted' && onParting(x, y, z));
 	};
 	const wanted = Math.max(200, Math.round((level.strands * (0.15 + 0.85 * hair.density)) / share));
 	const roots = scatterRoots(surface, wanted, 7, grows);
@@ -120,7 +120,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	const sideways = new THREE.Vector3(1, 0, 0).applyMatrix3(new THREE.Matrix3().setFromMatrix4(frame.clone().invert())).normalize();
 	const guideApart = aside(guideAt, ids.length);
 	const rootApart = aside(roots.at, n);
-	const locks = Math.max(8, Math.round(n / (spiky(hair) ? 260 : 70)));
+	const locks = Math.max(8, Math.round(n / (spiky(hair) ? 420 : 70)));
 	const [aRoot, aLock, aGuide, aBlend, aRand] = [new Float32Array(n * 3), new Float32Array(n * 3), new Float32Array(n * 3), new Float32Array(n * 3), new Float32Array(n * 4)];
 	/** @type {number[]} */
 	const near = [];
@@ -298,7 +298,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		const wet = Math.min(1, spring.gravity / 0.6);
 		const wind = hasWind() && windRt ? windRt.windPush([to[12], to[13], to[14]], spring.windFollow) : [0, 0, 0];
 		left = Math.min(left + dt, STEP * 4);
-		const p = { hold: now.hold * (1 - 0.7 * wet), gravity: 1 + 0.6 * wet, damping: 2.2 + 3 * wet, wind, gap: gap * (1 - 0.5 * wet), at: way, cling: 0.006 * (1 - now.hold) + wet * 0.1, fastest: 5 * Math.max(1, height * scale) };
+		const p = { hold: now.hold * (1 - 0.7 * wet * (1 - 0.75 * now.hold ** 4)), gravity: 1 + 0.6 * wet, damping: 2.2 + 3 * wet, wind, gap: gap * (1 - 0.5 * wet), at: way, cling: 0.006 * (1 - now.hold) + wet * 0.1, fastest: 5 * Math.max(1, height * scale) };
 		// a long frame: the head goes its way step by step, not all of it in the first
 		if (!moved || !from.every(Number.isFinite)) from.set(to);
 		moved = true;

@@ -62,8 +62,8 @@ export function strandNodes({ T }, u) {
 		const px = form.x.mul(view.x).div(far).toVar();
 		const keep = clamp(px.div(1.1), 0.06, 1).toVar();
 		const stay = select(keep.greaterThanEqual(1), float(1), float(1).sub(smoothstep(keep.mul(0.75), keep, float(instanceIndex).div(view.z))));
-		const ends = mix(0.68, 1, mix(rand.z.mul(0.5).add(rand.y.mul(0.5)), rand.z.mul(0.2).add(rand.y.mul(0.8)), wet));
-		const width = form.x.div(sqrt(keep)).mul(max(1, float(1.1).div(max(px.div(sqrt(keep)), 1e-3)))).mul(stay).mul(select(bed, 3, mix(0.55, 1, blend.z).mul(0.6))).toVar();
+		const ends = mix(mix(0.82, 0.68, wet), 1, mix(rand.z.mul(0.5).add(rand.y.mul(0.5)), rand.z.mul(0.2).add(rand.y.mul(0.8)), wet));
+		const width = form.x.div(sqrt(keep)).mul(max(1, float(1.1).div(max(px.div(sqrt(keep)), 1e-3)))).mul(stay).mul(select(bed, 3, mix(0.35, 1, blend.z).mul(0.6))).toVar();
 		const taper = float(1).sub(smoothstep(ends.mul(0.7), ends, t).mul(0.9));
 		width.mulAssign(max(taper, min(1, far.mul(0.7).div(max(width.mul(view.x), 1e-6)))).mul(select(t.greaterThan(ends.add(1e-3)), 0, 1)));
 		tangent.assign(normalize(T1.sub(up.mul(dot(T1, up)).mul(float(1).sub(smoothstep(0.1, 0.5, t))).mul(float(1).sub(smoothstep(0.6, 0.9, dot(T1, up)))))));
@@ -77,7 +77,7 @@ export function strandNodes({ T }, u) {
 	const along = varying(t, 'vHairA');
 	const colorNode = Fn(() => {
 		const r = kind.x.mul(2).sub(1);
-		const shade = materialColor.rgb.mul(r.mul(0.35).add(kind.y.mul(2).sub(1).mul(0.4).mul(smoothstep(0.03, 0.4, along)).mul(float(1).sub(own.mul(0.6)))).mul(b.x).add(1)).mul(mix(0.72, 1, smoothstep(0, 0.6, along)).mul(mix(0.92, 1.3, along))).mul(mix(mix(0.6, 0.45, own), 1.7, under)).toVar();
+		const shade = materialColor.rgb.mul(r.mul(0.35).add(kind.y.mul(2).sub(1).mul(0.6).mul(smoothstep(0.03, 0.4, along)).mul(float(1).sub(own.mul(0.6)))).mul(b.x).add(1)).mul(mix(0.6, 1, smoothstep(0, 0.6, along)).mul(mix(0.92, 1.3, along))).mul(mix(mix(0.6, 0.45, own), 1.7, under)).toVar();
 		return pow(max(shade, vec3(1e-4)), vec3(own.mul(0.15).add(1))).mul(float(1).sub(own.mul(0.62)));
 	})();
 	const normalNode = Fn(() => {

@@ -22,5 +22,8 @@ module.exports = async function sectionReset(c) {
 	// library, and the hash dedupes a re-run; nothing of it reaches the next def)
 	if (s.animationPreview) s.animationPreview.animationsRestore({}, false);
 	if (s.sceneMusic) s.sceneMusic.musicRestore(null, false);
-	return { bytes: Array.from(bytes), thumb, thumbError };
+	// as text: a scene of some MB as a list of numbers is too much for the driver to carry over
+	let text = '';
+	for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode(...bytes.subarray(i, i + 32768));
+	return { bytes: btoa(text), thumb, thumbError };
 };

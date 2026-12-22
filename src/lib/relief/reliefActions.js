@@ -54,6 +54,19 @@ function writeAll(label, uuids, write) {
 	}
 }
 
+/** Half the size, each pixel the mean of four. @param {Uint8ClampedArray} px @param {number} size an even number */
+export function halved(px, size) {
+	const n = size >> 1;
+	const out = new Uint8ClampedArray(n * n * 4);
+	for (let y = 0; y < n; y++)
+		for (let x = 0; x < n; x++)
+			for (let c = 0; c < 4; c++) {
+				const i = (y * 2 * size + x * 2) * 4 + c;
+				out[(y * n + x) * 4 + c] = (px[i] + px[i + 4] + px[i + size * 4] + px[i + size * 4 + 4]) / 4;
+			}
+	return out;
+}
+
 /** @param {Uint8ClampedArray} px @param {number} size @returns {Promise<Blob>} */
 async function pngOf(px, size) {
 	const canvas = document.createElement('canvas');
@@ -101,7 +114,8 @@ export async function putSurface(uuids, name, o = {}) {
 	const [color, height, surface] = await Promise.all([
 		pngOf(drawn.color, size).then((f) => decodeTextureFile(f, 0.9)),
 		pngOf(drawn.height, size).then((f) => decodeTextureFile(f, 1, true)),
-		pngOf(drawn.surface, size).then((f) => decodeTextureFile(f, 0.9))
+		// how rough it is changes slowly over a stone: a quarter of the pixels, and a smaller file
+		pngOf(halved(drawn.surface, size), size >> 1).then((f) => decodeTextureFile(f, 0.9))
 	]);
 	if (!color || !height || !surface) return all('the pictures could not be made');
 	const metres = o.metres ?? drawn.metres;

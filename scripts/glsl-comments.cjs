@@ -1,6 +1,6 @@
 // @ts-nocheck -- a build-time helper over the bundler's syntax tree; svelte-check has no node types here
 // boot-diet: COMMENTS INSIDE SHADER TEXT DO NOT SHIP. A minifier drops JavaScript comments but never looks inside a
-// template literal, so every `// why` in a shader went to every player before the first frame (6 KB gz of the Play
+// template literal, so every `// why` in a shader went to every player before the first frame (8 KB gz of the Play
 // boot, the water surface alone 5.4 KB raw). This takes them out of the shader literals at build time. Only comments
 // go: every line of code keeps its text and its indentation, so the `.replace('#include <...>', ...)` patches still match.
 //

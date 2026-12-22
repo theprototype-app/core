@@ -182,7 +182,7 @@ h.run(async () => {
 		);
 	}
 
-	const smaaFile = Object.entries(man).find(([k]) => k.includes('tp-smaa-area'))?.[1]?.file ?? null;
+	const smaaFile = Object.entries(man.m).find(([k]) => k.includes('tp-smaa-area'))?.[1]?.file ?? null;
 	check(!!smaaFile, `the build keeps SMAA's lookup picture in a chunk of its own (${smaaFile})`);
 	for (const html of ['play.html', 'index.html'])
 		check(!Object.keys(bs.measurePage(html, man).chunks).includes(smaaFile), `${html} boot does not carry it`);

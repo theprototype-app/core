@@ -111,6 +111,9 @@ export function heldByOther(uuid) {
 	return !!h && h !== selfId();
 }
 
+/** the ones of `uuids` we have claimed (what a selection that is put back may claim again) @param {string[]} uuids @returns {string[]} */
+export const heldOf = (uuids) => uuids.filter((u) => get(myLocks).has(u));
+
 /** Do we hold `uuid` (our claim wins)? @param {string} uuid */
 export function heldByMe(uuid) {
 	const h = holderNow(uuid);

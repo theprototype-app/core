@@ -10,7 +10,9 @@
 // never deleted by an older editor):
 //   lookat  — an axis of the owner points at the target; another axis keeps to world up
 //   copy    — copy the target's world position / rotation / scale (per channel); with an
-//             `offset` it is a "Parent": the owner keeps the pose it had relative to the target
+//             `offset` it is a "Parent": the owner keeps the pose it had relative to the target;
+//             `world: true` measures that offset on the world's axes, so a target that turns or
+//             rolls does not swing the owner around (a camera following a ball)
 //   limit   — clamp the owner's local rotation per axis (degrees, Euler XYZ)
 //   ik2     — two-bone IK (arm, leg): the tip reaches the target, the middle joint bends toward
 //             the pole (where it bends now when there is no pole)
@@ -115,6 +117,7 @@ export function normalizeConstraint(c) {
 		out.rotation = typeof c.rotation === 'boolean' ? c.rotation : true;
 		out.scale = typeof c.scale === 'boolean' ? c.scale : false;
 		out.offset = Array.isArray(c.offset) && c.offset.length === 10 && c.offset.every(Number.isFinite) ? c.offset.slice() : null;
+		if (c.world === true) out.world = true; // absent when unset: an older record stays as it was
 	} else if (c.kind === 'limit') {
 		out.axes = bools3(c.axes, true);
 		out.min = [0, 1, 2].map((i) => Math.max(-180, Math.min(180, finite(c.min?.[i], -45))));
@@ -448,6 +451,7 @@ function applySpring(owner, c, weight, opts) {
 /** The world matrix a copy / parent constraint wants. @param {THREE.Object3D} targetNode @param {Constraint} c */
 function copyWorld(targetNode, c) {
 	const m = targetNode.matrixWorld.clone();
+	if (c.world) m.makeTranslation(new THREE.Vector3().setFromMatrixPosition(m));
 	if (c.offset) {
 		const o = c.offset;
 		m.multiply(new THREE.Matrix4().compose(new THREE.Vector3(o[0], o[1], o[2]), new THREE.Quaternion(o[3], o[4], o[5], o[6]).normalize(), new THREE.Vector3(o[7], o[8], o[9])));
@@ -458,10 +462,12 @@ function copyWorld(targetNode, c) {
 /**
  * The "Parent" offset: the owner's pose relative to the target right now (p3 q4 s3), so a
  * copy constraint with it keeps the owner where it is and then follows.
- * @param {THREE.Object3D} owner @param {THREE.Object3D} targetNode @returns {number[]}
+ * `world`: from the target's place only, on the world's axes.
+ * @param {THREE.Object3D} owner @param {THREE.Object3D} targetNode @param {boolean} [world] @returns {number[]}
  */
-export function captureOffset(owner, targetNode) {
-	const rel = targetNode.matrixWorld.clone().invert().multiply(owner.matrixWorld);
+export function captureOffset(owner, targetNode, world = false) {
+	const from = world ? new THREE.Matrix4().makeTranslation(new THREE.Vector3().setFromMatrixPosition(targetNode.matrixWorld)) : targetNode.matrixWorld.clone();
+	const rel = from.invert().multiply(owner.matrixWorld);
 	const p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3();
 	rel.decompose(p, q, s);
 	return [...p.toArray(), ...q.toArray(), ...s.toArray()].map((v) => Math.round(v * 1e6) / 1e6);

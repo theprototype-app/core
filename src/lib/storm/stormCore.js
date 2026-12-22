@@ -142,7 +142,7 @@ export function boltShape(seed, maxSegments, near = false) {
 	const trunk = path([0, 1, 0], [0, 0, 0], MAIN_LEVELS, 0.34);
 	const cut = trunk.length - 17;
 	const own = rng(seed ^ 0x77e1);
-	const fine = near ? trunk.slice(cut + 1).flatMap((q, i) => path(trunk[cut + i], q, 3, 0.5, own).slice(1)) : [];
+	const fine = near ? trunk.slice(cut + 1).flatMap((q, i) => path(trunk[cut + i], q, 3, 0.36, own).slice(1)) : [];
 	emit(near ? [...trunk.slice(0, cut + 1), ...fine] : trunk, 1, 0.8, 0, 1);
 	const main = data.length / BOLT_STRIDE;
 	/** Forks lean away from the channel and keep to their side, so they spread and seldom cross.
@@ -151,15 +151,23 @@ export function boltShape(seed, maxSegments, near = false) {
 		const out = [];
 		for (let i = 0; i < count; i++) {
 			const at = Math.floor((0.08 + 0.72 * r()) * (from.length - 1));
-			const a = from[at], turn = way === null ? r() * Math.PI * 2 : way + (r() - 0.5) * 1.6, reach = len * (0.4 + 0.6 * r());
+			const a = from[at], turn = way === null ? r() * Math.PI * 2 : way + (r() - 0.5) * 2.4, reach = len * (0.4 + 0.6 * r());
 			const lean = 0.7 + 0.8 * r();
 			const b = [a[0] + Math.cos(turn) * reach * lean, Math.max(0.02, a[1] - reach), a[2] + Math.sin(turn) * reach * lean];
 			const ua = u0 + ((u1 - u0) * at) / (from.length - 1);
-			out.push({ pts: path(a, b, levels, 0.3), way: turn, width, ua, ub: Math.min(1, ua + reach) });
+			out.push({ pts: path(a, b, levels, 0.32), way: turn, width: width * (0.5 + 0.9 * r()), ua, ub: Math.min(1, ua + reach) });
 		}
 		return out.sort((p, q) => q.pts.length - p.pts.length);
 	};
-	const first = branches(trunk, 5 + Math.floor(r() * 4), 0.42, 4, 0.36, 0, 1);
+	const first = branches(trunk, 5 + Math.floor(r() * 4), 0.46, 5, 0.34, 0, 1);
+	// close by, a few short forks where the eye is
+	const hair = near
+		? Array.from({ length: 5 }, (_, i) => {
+				const a = fine[Math.floor(fine.length * (0.1 + 0.17 * i))], way = own() * Math.PI * 2, len = 0.03 + 0.05 * own();
+				return path(a, [a[0] + Math.cos(way) * len, Math.max(0, a[1] - len * 0.8), a[2] + Math.sin(way) * len], 4, 0.34, own);
+			})
+		: [];
+	for (const h of hair) emit(h, 0.3, 0.02, 0.9, 1);
 	const second = first.flatMap((b) => branches(b.pts, 2 + Math.floor(r() * 2), 0.18, 3, 0.16, b.ua, b.ub, b.way));
 	// stop at the first that does not fit, so a smaller budget is always a PREFIX of a larger one
 	for (const b of [...first, ...second]) if (!emit(b.pts, b.width, 0.02, b.ua, b.ub)) break;

@@ -7,7 +7,7 @@
 const { graphBuilder } = require('./_builders.cjs');
 
 const WOOD = { color: 0x4a3526, roughness: 0.28, clearcoat: 0.7, clearcoatRoughness: 0.18 }; // wet: dark, with a film
-const DARK = { color: 0x2c211a, roughness: 0.4, clearcoat: 0.4, clearcoatRoughness: 0.3 };
+const DARK = { color: 0x43362c, roughness: 0.4, clearcoat: 0.4, clearcoatRoughness: 0.3 };
 const IRON = { color: 0x24272b, roughness: 0.35, metalness: 0.8 };
 const ROPE = { color: 0x8a7a5c, roughness: 0.9 };
 
@@ -65,7 +65,7 @@ module.exports = {
 		background: { top: '#0b1018', bottom: '#1b242d' },
 		fog: { color: '#1b242d', near: 20, far: 185 },
 		sun: { color: '#8fa6c8', intensity: 0.5, dir: [0.4, 0.7, 0.5] },
-		hemi: { sky: '#5d7391', ground: '#10151c', intensity: 0.75 },
+		hemi: { sky: '#5d7391', ground: '#2a3440', intensity: 0.8 },
 		storm: { intensity: 1, rate: 13, near: 150, far: 1500, bolts: 0.8, thunder: 1, clouds: 0.95, color: '#cfd8ff', seed: 41 }
 	},
 	objects: [
@@ -75,7 +75,7 @@ module.exports = {
 			color: 0x16303c,
 			size: [420, 12, 420],
 			pos: [0, -6, 0],
-			water: { preset: 'ocean', shape: 'plane', look: { shallowColor: '#33474c', deepColor: '#0c1a20', foam: 0.9 }, waves: { amplitude: 0.75, wavelength: 24 } }
+			water: { preset: 'ocean', shape: 'plane', look: { shallowColor: '#33474c', deepColor: '#0c1a20', foam: 0.9, roughness: 0.2 }, waves: { amplitude: 0.75, wavelength: 24 } }
 		},
 		{
 			type: 'box',
@@ -107,7 +107,7 @@ module.exports = {
 				{ type: 'cylinder', name: 'Barrel 2', ...DARK, r: 0.3, h: 0.75, pos: [1.75, 1.2, 0.6] }
 			]
 		},
-		{ type: 'empty', name: 'Rain', pos: [0, 12, 0], particles: { preset: 'rain', area: [46, 46], count: 4000, fall: 11.2, lifetime: 1.4, wind: [2.6, 0, 0.8] } }
+		{ type: 'empty', name: 'Rain', pos: [0, 12, 0], particles: { preset: 'rain', area: [58, 58], count: 4000, fall: 11.2, lifetime: 1.4, wind: [2.6, 0, 0.8] } }
 	],
 	graphs: { Bell: g.done(), 'Lantern light': gutter.done() },
 	view: { pos: [3.2, 3.1, 9.6], target: [-0.6, 3.6, -6] },

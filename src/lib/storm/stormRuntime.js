@@ -50,9 +50,9 @@ const phoneLike = () => typeof matchMedia !== 'undefined' && matchMedia('(pointe
 
 /** Tiling cloud cover: rgb = how lit, alpha = how thick. @param {number} size */
 function cloudTexture(size) {
-	const grids = [4, 8, 16, 32, 64].map((n, o) => {
+	const grids = [4, 8, 16, 32, 64, 128].map((n, o) => {
 		const r = rng(911 + o);
-		return { n, v: Float32Array.from({ length: n * n }, r), amp: 0.5 ** o };
+		return { n, v: Float32Array.from({ length: n * n }, r), amp: 0.56 ** o };
 	});
 	const field = new Float32Array(size * size);
 	for (let y = 0; y < size; y++)
@@ -67,7 +67,7 @@ function cloudTexture(size) {
 				const a = v[iy * n + ix], b = v[iy * n + ((ix + 1) % n)], c = v[((iy + 1) % n) * n + ix], d = v[((iy + 1) % n) * n + ((ix + 1) % n)];
 				sum += amp * (a + (b - a) * fx + (c - a + (a - b - c + d) * fx) * fy);
 			}
-			field[y * size + x] = sum / 1.9375;
+			field[y * size + x] = sum / 2.2026;
 		}
 	const data = new Uint8Array(size * size * 4);
 	const at = (/** @type {number} */ x, /** @type {number} */ y) => field[((y + size) % size) * size + ((x + size) % size)];
@@ -75,8 +75,8 @@ function cloudTexture(size) {
 	for (let y = 0; y < size; y++)
 		for (let x = 0; x < size; x++) {
 			const v = at(x, y), i = (y * size + x) * 4;
-			const lit = Math.min(1, Math.max(0, 0.5 + (at(x - step, y - step) - at(x + step, y + step)) * 2.6 + (0.5 - v) * 0.9));
-			data[i] = data[i + 1] = data[i + 2] = Math.round(70 + 185 * lit);
+			const lit = Math.min(1, Math.max(0, 0.5 + (at(x - step, y - step) - at(x + step, y + step)) * 3.4 + (0.5 - v) * 1.7));
+			data[i] = data[i + 1] = data[i + 2] = Math.round(26 + 229 * lit);
 			const cover = Math.min(1, Math.max(0, (v - 0.28) / 0.34));
 			// a storm has no holes, only thinner cloud
 			data[i + 3] = Math.round(255 * (0.3 + 0.7 * cover * cover * (3 - 2 * cover)));
@@ -192,8 +192,8 @@ const VIEW = new THREE.Vector3();
 const PREV = new THREE.Vector3();
 const END = new THREE.Vector3();
 const SIDEWAYS = new THREE.Vector3();
-/** strips of lit air around the channel */
-const AIR = 3;
+/** strips of lit air around the channel, and the flash where it lands (four, a round one in a ribbon's texture) */
+const AIR = 3, SPOT = 6;
 
 /** The bolt's ribbons for this eye. @param {any} mesh @param {Strike} strike @param {any} eye @param {number} far */
 function layBolt(mesh, strike, eye, far) {
@@ -207,10 +207,10 @@ function layBolt(mesh, strike, eye, far) {
 	const squeeze = Math.min(1, (far * 0.8) / metres);
 	const height = Math.min(1100, Math.max(140, strike.distance * 0.55));
 	const spread = height * 0.9;
-	const half = metres * 0.016 * Math.min(2.2, 1 + 160 / metres);
+	const half = metres * 0.016 * (near ? 1.5 : Math.min(2.2, 1 + 160 / metres));
 	const n = shape.count;
-	const pos = new Float32Array((n + AIR) * 12), uv = new Float32Array((n + AIR) * 8), color = new Float32Array((n + AIR) * 16);
-	const index = new Uint16Array((n + AIR) * 6);
+	const pos = new Float32Array((n + AIR + SPOT) * 12), uv = new Float32Array((n + AIR + SPOT) * 8), color = new Float32Array((n + AIR + SPOT) * 16);
+	const index = new Uint16Array((n + AIR + SPOT) * 6);
 	const d = shape.data;
 	/** joint `s` of the run first..last: where segment s starts, or where the last one ends @param {number} s @param {any} out */
 	const point = (s, out) => {
@@ -260,7 +260,7 @@ function layBolt(mesh, strike, eye, far) {
 			color.set([1, 1, 1, Math.min(1, e * 1.25)], (v + k) * 4);
 		}
 		// drawn: the channel, the lit air, then the forks (a fading strike loses those first)
-		index.set([v, v + 1, v + 2, v + 1, v + 3, v + 2], (s < shape.main ? s : s + AIR) * 6);
+		index.set([v, v + 1, v + 2, v + 1, v + 3, v + 2], (s < shape.main ? s : s + AIR + SPOT) * 6);
 	}
 	// the air: one broad straight strip, bright at the foot, gone below it
 	// close by there is no far air to light, and the strip would cut through what stands there
@@ -275,8 +275,22 @@ function layBolt(mesh, strike, eye, far) {
 			pos[v * 3 + 2] = eye.z + (strike.z + SIDEWAYS.z * reach * sign - eye.z) * squeeze;
 			uv[v * 2] = sign < 0 ? 0 : 1;
 			uv[v * 2 + 1] = 0.75;
-			color.set([1, 1, 1, glow * air], v * 4);
+			color.set([0.5, 0.64, 1, glow * air], v * 4);
 			if (k === 3) index.set([v - 3, v - 2, v - 1, v - 2, v, v - 1], (shape.main + a) * 6);
+		}
+	// where it lands: a fan of quads from the foot outwards, white-hot in the middle
+	const size = Math.min(60, 3 + metres * 0.05);
+	for (let s = 0; s < SPOT; s++)
+		for (let k = 0; k < 4; k++) {
+			// k: 0 the middle, 1..3 along the rim
+			const v = (n + AIR + s) * 4 + k, turn = ((s + (k - 1) / 2) / SPOT) * Math.PI * 2, out = k ? size : 0;
+			pos[v * 3] = eye.x + (strike.x + SIDEWAYS.x * Math.cos(turn) * out - eye.x) * squeeze;
+			pos[v * 3 + 1] = eye.y + (strike.y + Math.sin(turn) * out - eye.y) * squeeze;
+			pos[v * 3 + 2] = eye.z + (strike.z + SIDEWAYS.z * Math.cos(turn) * out - eye.z) * squeeze;
+			uv[v * 2] = k ? 1 : 0.5;
+			uv[v * 2 + 1] = 0.75;
+			color.set([0.8, 0.88, 1, 0.75], v * 4);
+			if (k === 3) index.set([v - 3, v - 2, v - 1, v - 3, v - 1, v], (shape.main + AIR + s) * 6);
 		}
 	mesh.geometry.dispose();
 	const g = new THREE.BufferGeometry();
@@ -286,8 +300,8 @@ function layBolt(mesh, strike, eye, far) {
 	g.setIndex(new THREE.BufferAttribute(index, 1));
 	mesh.geometry = g;
 	mesh.userData.main = shape.main * 6;
-	mesh.userData.bare = (shape.main + AIR) * 6;
-	mesh.userData.all = (n + AIR) * 6;
+	mesh.userData.bare = (shape.main + AIR + SPOT) * 6;
+	mesh.userData.all = (n + AIR + SPOT) * 6;
 }
 
 /** The clouds light up around the strike. @param {any} mesh @param {Strike} strike @param {any} eye */
@@ -297,10 +311,10 @@ function layGlow(mesh, strike, eye) {
 	// bright close around the bolt, a wide soft light over the rest; a sheet has no core
 	const core = strike.kind === 'sheet' ? 0.35 : 1;
 	// one that strikes beside you lights the whole sky, not only the part it came from
-	const all = 0.02 + 0.3 * Math.exp(-Math.hypot(strike.x - eye.x, strike.z - eye.z) / 250);
+	const all = 0.01 + 0.5 * Math.exp(-Math.hypot(strike.x - eye.x, strike.z - eye.z) / 250);
 	for (let i = 0; i < pos.count; i++) {
 		const dot = pos.getX(i) * A.x + pos.getY(i) * A.y + pos.getZ(i) * A.z;
-		const near = all + 0.17 * Math.exp((dot - 1) * 4) + core * 0.9 * Math.exp((dot - 1) * 32);
+		const near = all + 0.1 * Math.exp((dot - 1) * 5) + core * (0.45 * Math.exp((dot - 1) * 16) + 0.75 * Math.exp((dot - 1) * 70));
 		// it thins out into the haze at the horizon, never a line
 		const low = Math.min(1, pos.getY(i) / 0.14);
 		color.setW(i, Math.min(1, near) * low * low * (3 - 2 * low));
@@ -562,13 +576,13 @@ function draw(now, eye, far) {
 		TINT.set(safeFlashColor(top.storm.color));
 		k.glow.position.copy(eye);
 		k.glow.scale.setScalar(sky * 0.99);
-		k.glow.material.color.copy(TINT).multiplyScalar(level * 1.5);
+		k.glow.material.color.copy(TINT).multiplyScalar(level * 2);
 		const reach = 1 / (1 + top.strike.distance / 1800);
 		k.light.color.copy(TINT);
 		k.light.position.set(top.strike.x, 0, top.strike.z).normalize().multiplyScalar(60).setY(Math.max(13, 70 - top.strike.distance * 0.3)); // low, unless it is overhead: the crests and the wet deck catch it
 		k.light.updateMatrixWorld();
 		stormSun.light = k.light;
-		k.light.intensity = level * 2.2 * reach;
+		k.light.intensity = level * (2.2 + 2.5 * Math.exp(-top.strike.distance / 120)) * reach;
 		const hemi = k.scene.getObjectByName('env-rig-hemi');
 		if (hemi) raise('hemi', hemi, 'intensity', level * 1.5 * reach);
 		// the haze between here and there lights up too

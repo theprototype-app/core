@@ -1031,6 +1031,8 @@ export function softExportPatches(roots, patches) {
 		});
 	return patches;
 }
+/** is there any cloth or rope? then a run has something to do, bodies or not (cloth tears only in one) */
+export const hasSoft = () => items.size > 0;
 /** test / bench seam */
 export function softState() {
 	return {

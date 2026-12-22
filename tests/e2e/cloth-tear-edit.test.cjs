@@ -3,6 +3,7 @@
 //   2  the AI: update_objects sets cloth.tear*, a blade that is not there is refused, create_flow_nodes makes a Tear Cloth
 //   3  save and open keep the settings and the node; the rags hang again
 //   4  Play, with nothing simulating: the node tears it in strips; back in the editor it is whole
+//   5  Simulate in the editor, with no body in the scene
 const h = require('./helpers.cjs');
 
 h.run(async () => {
@@ -74,6 +75,15 @@ h.run(async () => {
 	await h.eventually(() => item('Banner'), (i) => i?.rips > 0 && i.torn > 0, '4: the key tears it in strips', 30000);
 	await tp(() => window.__te.S.playMode.exitPlay?.());
 	await h.eventually(() => item('Banner'), (i) => i?.drawn && i.rips === 0 && i.torn === 0, '4: out of Play it is whole again', 40000);
+
+	// ---- 5: nothing here has a body: a run starts all the same, or this cloth could never tear in the editor
+	const sim = () => tp(() => window.__te.read(window.__te.S.physics.simulating));
+	await tp(() => (window.__te.S.objectActions.deselectObject(), window.__te.S.physics.toggleSimulation()));
+	await h.eventually(sim, (v) => v === true, '5: Simulate runs a scene that has only cloth', 30000);
+	await A.page.keyboard.press('k');
+	await h.eventually(() => item('Banner'), (i) => i?.rips > 0, '5: and it tears', 30000);
+	await tp(() => window.__te.S.physics.stopSimulation());
+	await h.eventually(() => item('Banner'), (i) => i?.drawn && i.rips === 0, '5: stopped, whole again', 40000);
 	h.check(errors.length === 0, 'no shader or cloth errors ' + JSON.stringify(errors.slice(0, 2)));
 	await h.finish(browser);
 });

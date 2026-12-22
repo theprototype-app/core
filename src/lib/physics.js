@@ -1249,7 +1249,7 @@ async function startSimulation(opts = {}) {
 	// Character Controller in the scene, a run with no dynamic body is the player's world (walls,
 	// floors, sensors) — not "nothing to simulate", and never the selection fallback below (which
 	// would turn the platform you last placed into a falling crate the moment you press Play).
-	const levelRun = opts.play === true || get(isLocked) === true || get(charControl) !== null || !!opts.handoff;
+	const levelRun = opts.play === true || get(isLocked) === true || get(charControl) !== null || !!opts.handoff || softNow()?.hasSoft();
 	if (dynamicUuids.length === 0 && !levelRun) {
 		const selected = get(selectedObject);
 		// 33 P2: never a FUNCTIONAL pack item (a door, a chest): its colliders are the frame

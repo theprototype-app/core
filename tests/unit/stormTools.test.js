@@ -2,8 +2,8 @@
 // the storm for the AI (set_look sky {storm}) and in the graph (Lightning, Set Storm, On Lightning)
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { planStorm, planNamedLook } from '../../src/lib/ai/sceneSetupCore.js';
-import { lookKindOf } from '../../src/lib/agent/confirmCore.js';
+import { planStorm, planNamedLook, planSky, skyWords } from '../../src/lib/ai/sceneSetupCore.js';
+import { lookKindOf, cleanSummary } from '../../src/lib/agent/confirmCore.js';
 import { STORM_PRESETS } from '../../src/lib/storm/stormPresets.js';
 
 import setLook from '../../src/lib/agent/catalog/set_look.js';
@@ -36,6 +36,21 @@ describe('the listing', () => {
 		expect(more({ storm: 'violent', rain: { level: 1 } })).toBe(true); // planSky checks the rain and names it in the question
 		expect(more({ storm: 'violent', fog: null })).toBe(true);
 		expect(more({})).toBe(true); // nothing asked: planSky says what to give
+	});
+	it('the question names the storm, the wind and the rain however long the rest is (it is cut at a length)', () => {
+		const long = (/** @type {string} */ c) => c.repeat(60);
+		const named = /** @type {any} */ (planNamedLook({ preset: long('a'), saveLook: long('b'), rain: { level: 1 }, fog: null }, { scene: { [long('a')]: { background: '#101010' } }, project: {}, builtins: {} }));
+		expect(named.words.join()).toMatch(/a{23}…/);
+		const storm = /** @type {any} */ (planStorm({ style: 'distant', near: 5000, far: 5000, intensity: 1, rate: 13.5 })).words;
+		const sky = /** @type {any} */ (planSky({ rain: { level: 1 }, fog: null, exposure: 2 }, { presets: {}, hdris: {}, payload: {}, preset: 'studio', exposure: 1 })).words;
+		const asked = cleanSummary('the sky: ' + skyWords({ storm, wind: ['wind 39.5 m/s toward -180°, gusts 100 %'], named: named.words, sky, rain: true }).join(', '));
+		for (const w of ['storm with lightning', '13.5 strikes a minute', 'thunder', 'wind 39.5 m/s', 'the rain']) expect(asked).toContain(w);
+	});
+	it('a style is named only while its distance and strength are its own', () => {
+		expect(planStorm({ style: 'distant' }).words[0]).toContain('a distant storm');
+		const w = planStorm({ style: 'distant', near: 20, far: 20, intensity: 1 }).words[0];
+		expect(w).not.toContain('distant');
+		expect(w).toContain('from 20 m, strength 100 %');
 	});
 	it('asks as itself: an Always for the sky was given before it could flash on every screen', () => {
 		const tool = readFileSync('src/lib/ai/sceneSetupTools.js', 'utf8');

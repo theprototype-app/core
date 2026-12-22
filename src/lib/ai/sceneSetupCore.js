@@ -59,8 +59,21 @@ export function planStorm(ask) {
 	if (odd !== undefined) return { error: 'storm.' + odd.slice(0, 40) + ': one of ' + keys.join(', ') };
 	const storm = stormFrom(ask && typeof ask === 'object' && 'style' in ask ? { ...ask, style: undefined, preset: ask.style } : ask);
 	if (storm === undefined) return { error: 'storm: off, ' + Object.keys(STORM_PRESETS).join(', ') + ', or {style, intensity 0-1, rate (strikes a minute), near, far (m), bolts, thunder, clouds 0-1, color}' };
-	return { storm, words: [storm ? 'a ' + (typeof ask === 'string' ? ask : (ask.style ?? 'rolling')) + ' storm with lightning, ' + storm.rate + ' strikes a minute' + (storm.thunder ? ', thunder' : '') : 'no storm'] };
+	if (!storm) return { storm, words: ['no storm'] };
+	// a style's name says how it is only while nothing else in it was changed (the rate is told anyway); otherwise the numbers do
+	const own = typeof ask === 'string' || Object.keys(ask).every((k) => k === 'style' || k === 'rate' || k === 'color');
+	const how = own ? 'a ' + (typeof ask === 'string' ? ask : (ask.style ?? 'rolling')) + ' storm with lightning' : 'a custom storm with lightning from ' + Math.round(storm.near) + ' m, strength ' + Math.round(storm.intensity * 100) + ' %';
+	return { storm, words: [how + ', ' + storm.rate + ' strikes a minute' + (storm.thunder ? ', thunder' : '')] };
 }
+
+/** set_sky's question, in the order it is read: it is cut at a length, so what moves or flashes for everyone comes
+ * first and a look's name, which the caller chose, comes after. @param {{storm?: string[], wind?: string[], named?: string[], sky?: string[], rain?: boolean}} w */
+export function skyWords({ storm = [], wind = [], named = [], sky = [], rain = false }) {
+	const r = rain ? 1 : 0; // planSky names the rain first
+	return [...storm, ...wind, ...sky.slice(0, r), ...named, ...sky.slice(r)];
+}
+/** a look's name in a question @param {string} name */
+const shortName = (name) => (name.length > 24 ? name.slice(0, 23) + '…' : name);
 
 /**
  * Plan a set_sky call.
@@ -610,7 +623,7 @@ export function planNamedLook(args, layers) {
 		const held = Object.keys(layers.scene ?? {});
 		if (!held.some((k) => k.toLowerCase() === saveAs?.toLowerCase()) && held.length >= MAX_LOOKS) return { error: 'saveLook: the scene already holds ' + MAX_LOOKS + ' looks' };
 		delete a.saveLook;
-		words.push('save it as the look "' + saveAs + '"');
+		words.push('save it as the look "' + shortName(saveAs) + '"');
 	}
 	let base = null;
 	if (typeof a.preset === 'string') {
@@ -618,7 +631,7 @@ export function planNamedLook(args, layers) {
 		if (hit && hit.from !== 'builtin') {
 			base = stateFromLook(hit.look, layers.builtins);
 			delete a.preset;
-			words.unshift('the ' + hit.from + ' look "' + hit.name + '"');
+			words.unshift('the ' + hit.from + ' look "' + shortName(hit.name) + '"');
 		}
 	}
 	// planSky runs when there is more to set, or when nothing named was asked (it then says what to give)

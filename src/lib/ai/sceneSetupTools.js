@@ -24,7 +24,7 @@ import { callerOf } from '$lib/agent/confirmCore.js';
 import { normalizeStartMark, normalizeStarts, startsValue } from '$lib/startSettings';
 import { windOf } from '$lib/wind/windOf.js';
 import { needWind, windRt } from '$lib/wind/windField.js';
-import { planSky, planStorm, planWind, planNamedLook, looksWithSaved, planLight, planSpawn, planStarts, planOpeningView, planPlayCamera } from './sceneSetupCore.js';
+import { planSky, skyWords, planStorm, planWind, planNamedLook, looksWithSaved, planLight, planSpawn, planStarts, planOpeningView, planPlayCamera } from './sceneSetupCore.js';
 import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
 import { aiTool } from '../agent/catalog/index.js';
 
@@ -127,19 +127,19 @@ const LOOK_FIELDS = ['preset', 'hdri', 'sky', 'background', 'gradient', 'fog', '
 /** set_sky's plan: a named look (tpenv-v1) under planSky's own fields
  * @param {any} args @param {any} layers @returns {{state: any, words: string[], warnings: string[], saveAs: string | null} | {error: string}} */
 function skyPlan(args, layers) {
-	if (args?.wind === undefined) return lookPlan(args, layers);
+	if (args?.wind === undefined) return lookPlan(args, layers, []);
 	if (!windRt) return { error: 'the wind did not load: try again in a few seconds' };
 	const air = planWind(args.wind, get(environment).wind, windRt.WIND_PRESETS);
 	if ('error' in air) return air;
 	const { wind: _wind, ...rest } = args;
 	const more = LOOK_FIELDS.some((k) => rest[k] !== undefined);
-	const p = more ? lookPlan(rest, layers) : { state: {}, words: [], warnings: [], saveAs: null };
-	return 'error' in p ? p : { ...p, state: { ...p.state, wind: air.wind }, words: [...p.words, air.words] };
+	const p = more ? lookPlan(rest, layers, [air.words]) : { state: {}, words: [air.words], warnings: [], saveAs: null };
+	return 'error' in p ? p : { ...p, state: { ...p.state, wind: air.wind } };
 }
 
-/** the look half of it @param {any} args @param {any} layers
+/** the look half of it @param {any} args @param {any} layers @param {string[]} wind the wind's words
  * @returns {{state: any, words: string[], warnings: string[], saveAs: string | null} | {error: string}} */
-function lookPlan(args, layers) {
+function lookPlan(args, layers, wind) {
 	/** @type {any} */
 	const storm = args?.storm !== undefined ? planStorm(args.storm) : null;
 	if (storm?.error) return { error: storm.error };
@@ -152,7 +152,7 @@ function lookPlan(args, layers) {
 	/** @type {any} */
 	let state = named_.base ? { ...named_.base } : {};
 	/** @type {string[]} */
-	let words = [...named_.words, ...(storm?.words ?? [])];
+	let sky = [];
 	if (storm) state.storm = storm.storm;
 	/** @type {string[]} */
 	let warnings = [];
@@ -160,10 +160,10 @@ function lookPlan(args, layers) {
 		const p = planSky(named_.rest, { ...from, presets: ENVIRONMENT_PRESETS, hdris: BUNDLED_HDRIS, named });
 		if ('error' in p) return p;
 		state = { ...state, ...p.state };
-		words = [...words, ...p.words];
+		sky = p.words;
 		warnings = p.warnings;
 	}
-	return { state, words, warnings, saveAs: named_.saveAs };
+	return { state, words: skyWords({ storm: storm?.words, wind, named: named_.words, sky, rain: args?.rain !== undefined }), warnings, saveAs: named_.saveAs };
 }
 
 /** @param {any} args @param {import('./tools.js').ToolOpts} [opts] the call's own options */

@@ -399,8 +399,8 @@ function begin(strike, storm, now, eye, far, test) {
 	debug.strikes++;
 	debug[flash ? 'flashes' : 'refused']++;
 	debug.last = { ...strike, flash };
-	live = [...live, { strike, storm, flash, born: ageMs(), age: 0 }].slice(-4);
-	// refused: no light at all, only its thunder
+	// refused: no light at all, only its thunder (and never a place in the list, where it would push a real one out)
+	if (flash) live = [...live, { strike, storm, flash, born: ageMs(), age: 0 }].slice(-4);
 	if (flash && strike.kind === 'bolt') layBolt(kit.bolt, strike, eye, far);
 	if (flash) layGlow(kit.glow, strike, eye);
 	const metres = Math.hypot(strike.x - eye.x, strike.y - eye.y, strike.z - eye.z);

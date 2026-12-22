@@ -306,7 +306,7 @@ export function resetSwayNodes() {
 
 /** debug: what the sway runtime holds */
 export function swayNodesDebug() {
-	return Object.fromEntries([...live].map(([k, d]) => [k, { kind: d.kind, meshes: d.meshes.length, strength: d.meshes[0]?.uniforms.wsDrive?.value.x ?? null, flowing: d.meshes.filter((m) => !!m.maps?.ownNormal || !!m.maps?.ownMap).length }]));
+	return Object.fromEntries([...live].map(([k, d]) => [k, { kind: d.kind, meshes: d.meshes.length, ...(d.kind === 'windsway' ? { strength: d.meshes[0]?.uniforms.wsDrive?.value.x ?? 0 } : {}), flowing: d.meshes.filter((m) => !!m.maps?.ownNormal || !!m.maps?.ownMap).length }]));
 }
 
 // a serializer's park: the authored maps in for the save (the clone keeps the original's uuid,

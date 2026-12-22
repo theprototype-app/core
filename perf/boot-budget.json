@@ -4,7 +4,7 @@
 	"pages": {
 		"play": {
 			"html": "play.html",
-			"maxJsGzBytes": 1783808,
+			"maxJsGzBytes": 1785856,
 			"maxCssGzBytes": 35840,
 			"maxFirstFrameMs": 20000
 		},
@@ -421,6 +421,13 @@
 			"play": "main 1734.0 KB -> 1739.6 KB (+5.6) -> line 1736 -> 1742 KB",
 			"editor": "2464.7 KB -> 2470.7 KB (+6.0), line unchanged",
 			"note": "sandbox hardening runs in Play (synchronous, stays on the boot path); trim back toward 1736 KB in a 2.5.x update by making non-security parts lazy"
+		},
+		{
+			"date": "2026-12-22",
+			"lane": "fx-wind (2.6.0)",
+			"play": "2.5.2 candidate 1739.0 KB -> 1743.2 KB (+4.2) -> line 1742 -> 1744 KB",
+			"editor": "2475.2 KB, line unchanged",
+			"note": "scene wind runs every frame in Play: the field and zones, and what follows it in sway, jiggle and particles. Scattered plants' wind and the presets are lazy (-1.0 KB)"
 		}
 	],
 	"throttle": {

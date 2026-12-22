@@ -1,6 +1,7 @@
 import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
 import { resolveLook, stateFromLook, lookFromState, lookNameOf, sanitizeLooks, MAX_LOOKS } from '../tpenvCore.js'; // tpenv-v1
-import { windOf, WIND_PRESETS, MAX_WIND } from '../wind/windCore.js';
+import { windOf, MAX_WIND } from '../wind/windCore.js';
+import { WIND_PRESETS } from '../wind/windPresets.js';
 // Roadmap 85 H3-H7 — the PURE half of the scene-setup tools (imports nothing; the unit layer runs it).
 //
 //   set_sky          a look preset, an HDRI sky by name (+ rotation, strength, blur, Sky quality, minimum), the

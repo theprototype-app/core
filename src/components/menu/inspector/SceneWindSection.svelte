@@ -5,7 +5,8 @@
 	import SliderRow from '../../ui/SliderRow.svelte';
 	import Chips from '../../ui/Chips.svelte';
 	import { environment, setWind } from '$lib/environment';
-	import { windOf, windPresetOf, WIND_PRESETS, MAX_WIND } from '$lib/wind/windCore.js';
+	import { windOf, MAX_WIND } from '$lib/wind/windCore.js';
+	import { windPresetOf, WIND_PRESETS } from '$lib/wind/windPresets.js';
 
 	let { closed = false, note = '' } = $props();
 	const wind = $derived(windOf($environment.wind));

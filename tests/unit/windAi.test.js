@@ -2,7 +2,8 @@
 // The connected AI's `wind` on set_look sky: names, partial edits, ranges refused.
 import { describe, it, expect } from 'vitest';
 import { planWind } from '../../src/lib/ai/sceneSetupCore.js';
-import { WIND_PRESETS, windPresetOf, windOf } from '../../src/lib/wind/windCore.js';
+import { windOf } from '../../src/lib/wind/windCore.js';
+import { WIND_PRESETS, windPresetOf } from '../../src/lib/wind/windPresets.js';
 
 describe('planWind', () => {
 	it('a name sets the strength and gusts and keeps the heading', () => {

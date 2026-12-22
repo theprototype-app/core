@@ -8,7 +8,6 @@ import { buildSurface, surfaceInstancesOf, maskOf, maskIsEmpty, passesMask, spla
 import { lodObject, releaseOwner } from './lod';
 import { EXPLICIT_MIN_TRIANGLES } from './lodCore';
 import { registerThinMesh, unregisterThinMesh } from './scatterThin';
-import { blowScatter, stillScatter } from './wind/scatterWind.js';
 
 // 47 T1 + T2 — HOW A PAINTED / SCATTERED TERRAIN LOOKS, on every peer. A LEAF: three, the
 // scene store and the two pure cores; no history, no peers (terrainPaint.js is the write
@@ -496,12 +495,26 @@ function makeHolder(terrain) {
 	return holder;
 }
 
+/** scattered plants in the wind load with the first set that has some @type {any} */
+let scatterWind = null;
+/** @param {any} mesh @param {any[]} args blowScatter's other arguments */
+function blow(mesh, ...args) {
+	if (scatterWind) return scatterWind.blowScatter(mesh, ...args);
+	import('./wind/scatterWind.js').then(
+		(m) => {
+			scatterWind = m;
+			if (mesh.parent) m.blowScatter(mesh, .../** @type {[any, number, any, number]} */ (args)); // still drawn
+		},
+		() => {} // not reachable: the plants stand still
+	);
+}
+
 /** @param {any} holder */
 function clearHolder(holder) {
 	releaseOwner(holder); // 47-int: the cells' LOD entries (lod.js holds them until their owner lets go)
 	for (const child of [...holder.children]) {
 		unregisterThinMesh(child);
-		stillScatter(child);
+		scatterWind?.stillScatter(child);
 		holder.remove(child);
 		child.dispose?.();
 	}
@@ -860,7 +873,7 @@ function layoutScatter(object, holder, sets) {
 					if (lodded) lodObject(mesh, {}, holder);
 					// 51: far instances thin to this device's budget (draws only — colliders read the set)
 					registerThinMesh(mesh, trianglesOfGeo(part.geometry));
-					if (set.wind) blowScatter(mesh, holder, set.wind, span, meanScale);
+					if (set.wind) blow(mesh, holder, set.wind, span, meanScale);
 				}
 			}
 		});

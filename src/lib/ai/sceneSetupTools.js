@@ -21,6 +21,7 @@ import { scenePhysicsState_ } from '$lib/scenePhysics';
 import { callerOf } from '$lib/agent/confirmCore.js';
 import { normalizeStartMark, normalizeStarts, startsValue } from '$lib/startSettings';
 import { windOf } from '$lib/wind/windOf.js';
+import { needWind, windRt } from '$lib/wind/windField.js';
 import { planSky, planWind, planNamedLook, looksWithSaved, planLight, planSpawn, planStarts, planOpeningView, planPlayCamera } from './sceneSetupCore.js';
 import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
 import { aiTool } from '../agent/catalog/index.js';
@@ -91,6 +92,7 @@ async function setSkyTool(input, opts) {
 	const args = ref.args;
 	// tpenv-v1: preset may name a scene / project look, saveLook keeps the result as a scene look
 	const layers = () => ({ scene: get(environment).looks ?? null, project: projectLooksNow(), builtins: ENVIRONMENT_PRESETS });
+	if (args?.wind !== undefined) await needWind(); // the named winds are in its lazy file
 	const plan = skyPlan(args, layers());
 	if ('error' in plan && args?.confirmId === undefined) return { error: plan.error };
 	const words = 'error' in plan ? [] : plan.words;
@@ -115,7 +117,8 @@ async function setSkyTool(input, opts) {
  * @param {any} args @param {any} layers @returns {{state: any, words: string[], warnings: string[], saveAs: string | null} | {error: string}} */
 function skyPlan(args, layers) {
 	if (args?.wind === undefined) return lookPlan(args, layers);
-	const air = planWind(args.wind, get(environment).wind);
+	if (!windRt) return { error: 'the wind did not load: try again in a few seconds' };
+	const air = planWind(args.wind, get(environment).wind, windRt.WIND_PRESETS);
 	if ('error' in air) return air;
 	const { wind: _wind, ...rest } = args;
 	const more = Object.keys(rest).some((k) => !['confirmId', 'wait'].includes(k) && rest[k] !== undefined);

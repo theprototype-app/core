@@ -800,6 +800,8 @@ async function createMeshTool(args) {
 		if (pose.scale) mesh.scale.fromArray(pose.scale);
 	}
 	group.add(mesh);
+	// toJSON sends the MATRIX, and no frame has drawn yet: without this every peer got the mesh at the origin
+	mesh.updateMatrix();
 	pokeScene();
 	recordObjectPresence('create', mesh);
 	broadcast({ type: 'object', element: mesh.toJSON() });

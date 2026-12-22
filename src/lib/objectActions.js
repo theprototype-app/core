@@ -9,6 +9,7 @@ import { noteFrame } from './frameVisible'; // frame in the visible area (a no-o
 import { dropToSurface } from './snapping';
 import { startMarkValue } from './startSettings';
 import { recordTransform, recordEntry, recordObjectPresence, registerHistoryKind, registerHistoryMerge, registerPresenceSelection, sameJson, beginHistoryBatch, endHistoryBatch, historyBatchOpen, undoEntry, undoStack } from './history';
+import { lightElement } from './lightParams';
 import { offerUndo } from './undoToast'; // 37 R25 (a leaf)
 import { cascadeJointDeletes, copyJointsWithin } from './joints';
 import { createGroup, sendCreated } from './geometries.svelte';
@@ -1176,7 +1177,7 @@ registerHistoryKind('props', (entry, state) => {
 		// 37 R26: a light's own numbers (intensity, distance, angle…) — replicated the way the
 		// Inspector sends them, the whole light resent with override
 		Object.assign(object, state.light);
-		if (peer) peer.send({ type: 'object', element: object.toJSON(), override: true });
+		if (peer) peer.send({ type: 'object', element: lightElement(object), override: true });
 	}
 	pokeScene();
 	return true;

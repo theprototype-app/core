@@ -23,7 +23,7 @@ const named = (/** @type {any} */ v) => (typeof v === 'string' && v && v !== '-N
 /**
  * What a Stamp Decal node asks for: a wired point, else where the wired On Impact touched. null = nowhere to stamp.
  * @param {string} id node + stamp @param {any} data its inputs @param {{point: number[], normal: number[], other: string} | undefined} contact
- * @param {string} owner the object whose graph it is in
+ * @param {string | null} owner the object whose graph it is in
  */
 export function stampRequestOf(id, data, contact, owner) {
 	const wired = isPlace(data.point);

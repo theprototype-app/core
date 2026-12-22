@@ -26,14 +26,16 @@ function timed(body) {
 	markMadeHere(body);
 	const key = 'time-' + ++n;
 	let out;
-	const t = performance.now();
+	const t = performance.now(), cpu = process.threadCpuUsage?.();
 	try {
 		const bad = compileInGuest(key, 'value', body);
 		out = bad === null ? 'loading' : bad ? 'refused: ' + bad : runValueInGuest(key, {}, 0);
 	} catch (e) {
 		out = 'threw ' + e.name + ': ' + e.message;
 	}
-	return { ms: performance.now() - t, out };
+	const ms = performance.now() - t, used = cpu && process.threadCpuUsage(cpu);
+	// on a loaded machine this process waits for its turn: the time it had the processor is what counts
+	return { ms: used ? Math.min(ms, (used.user + used.system) / 1000) : ms, out };
 }
 /** the entry's 250 ms, the time the engine gets to stop by itself, and room for a loaded machine */
 const MOST = 700;

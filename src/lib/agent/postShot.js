@@ -88,6 +88,8 @@ export async function renderWithPost(renderer, scene, camera, w, h, entries, hid
 			pass.initialize?.(renderer, alpha, THREE.HalfFloatType);
 			pass.setSize?.(w, h);
 		}
+		// CopyPass.initialize gives its target the composer's half floats; the read below wants what it was made with, or it fails and is black
+		target.texture.type = float ? THREE.FloatType : THREE.UnsignedByteType;
 		for (const instance of compiled.instances) instance.def?.resize?.(instance.object, w, h, dpr);
 		const pixels = float ? new Float32Array(w * h * 4) : new Uint8Array(w * h * 4);
 		const unhide = hide?.();

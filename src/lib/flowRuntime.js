@@ -163,8 +163,8 @@ import { isManySelector, resolveTargets, selectorKey, selectorCoreNow, loadSelec
 import { sendToPeer } from './wire/send.js';
 
 // 116: a foreign runtime that ran over its frame budget too often is paused; the person may resume it
-onForeignPaused(({ key, name }) => {
-	showToast(name + ' was paused: it used too much time.', [{ label: 'Resume', action: () => void resumeForeign(key) }], { play: true });
+onForeignPaused(({ key, name, text }) => {
+	showToast(name + ' was ' + text + '.', [{ label: 'Resume', action: () => void resumeForeign(key) }], { play: true });
 });
 
 

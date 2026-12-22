@@ -15,7 +15,7 @@
 // dispatch) — the host answers with its state only when the re-entry changed it, so a handler
 // holding a nested state object across an ordinary kit call keeps writing into the live one.
 
-import { loadSandbox, Guest, fromGuestJson, ownFunction, ownValue, foreignSlot, kitOfSlot, inKitScope, excusedHostWork } from './engine.js';
+import { loadSandbox, foreignSettled, pausedError, Guest, fromGuestJson, ownFunction, ownValue, foreignSlot, kitOfSlot, inKitScope, excusedHostWork } from './engine.js';
 import { verdictFor, capOf, refusalText, CAPS, MESSAGES_PER_SECOND, OFFICIAL_ENGINE_KEY, ENGINE_CALLS_PER_SECOND } from './capabilities.js';
 import { engineModuleOf, engineModuleOfficialInstalled } from '../behaviours/engines.js';
 import { isCoreModuleId } from '../moduleIntegrity.js';
@@ -237,8 +237,10 @@ export async function compileBehaviourInGuest(source) {
 	const foreign = originOf(source) !== 'here';
 	const fk = foreign ? foreignKeyOf(source) : null;
 	const slot = fk ? foreignSlot(fk.key, fk.name || undefined) : null;
+	if (slot && !slot.rt && !slot.paused) await foreignSettled(); // its own engine
+	if (slot?.paused && !slot.rt) throw pausedError(slot);
 	// fail closed: foreign code never falls back to the main runtime and its open verdicts
-	if (foreign && !slot) throw new Error('Code that was not made on this device cannot start: the sandbox is not ready');
+	if (foreign && !slot?.rt) throw new Error('Code that was not made on this device cannot start: the sandbox is not ready');
 	const guest = new BehaviourGuest(slot ? slot.rt : main);
 	if (slot) guest.slot = slot;
 	guest.source = source; // 116 moderation: removed code stops here too (Guest.slotGate)

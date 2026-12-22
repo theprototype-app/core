@@ -482,7 +482,11 @@ export async function bakeMeshMaps(targetUuid, sourceUuid, opts = {}) {
 	if (own) beginHistoryBatch();
 	let applied = 0;
 	try {
-		for (const [key, png] of images) applied += await setObjectsMapSlot([targetUuid], key, png, t.slot, allowed);
+		for (const [key, png] of images) {
+			// a refusal ends it: the next map must not land alone
+			if (!(await setObjectsMapSlot([targetUuid], key, png, t.slot, allowed))) break;
+			applied++;
+		}
 	} finally {
 		if (own) endHistoryBatch(t.want.length > 1 ? 'Bake normal and AO' : t.want[0] === 'ao' ? 'Bake AO' : 'Bake normal map');
 	}

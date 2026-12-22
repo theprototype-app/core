@@ -1050,6 +1050,7 @@ export function endStroke() {
 		const g = s.object.geometry;
 		const floats = (g.index ? g.index.count : g.attributes.position.count) * 3;
 		if (floats > MAX_SNAPSHOT) showToast(tooLargeMessage(floats, 'painted mesh'));
+		else if (g !== s.vertex.geometry) showToast('The mesh was edited while you painted: that stroke was taken back');
 	}
 	release(s);
 	// the stroke as a peer received it (spec + every rounded point), so a suite can REPLAY it and compare pixels
@@ -1073,6 +1074,37 @@ export function cancelStroke() {
 	release(s);
 }
 
+/**
+ * The mesh was edited under the stroke. An edit without colours carried the half-painted ones over: those corners get
+ * the colour they had before the stroke; corners the edit coloured itself stay. @param {any} s
+ */
+function dropCarriedPaint(s) {
+	const v = s.vertex, g = s.object.geometry, now = g.attributes.color, old = v.geometry.index;
+	const count = g.attributes.position?.count ?? 0;
+	const at = old?.count === count ? (/** @type {number} */ i) => old.getX(i) : v.acc.length === count ? (/** @type {number} */ i) => i : null;
+	let own = 0;
+	if (now && at)
+		for (let i = 0; i < count; i++) {
+			const j = at(i) * 3;
+			if (now.getX(i) !== v.out[j] || now.getY(i) !== v.out[j + 1] || now.getZ(i) !== v.out[j + 2]) own++;
+			else now.setXYZ(i, v.base[j], v.base[j + 1], v.base[j + 2]);
+		}
+	const material = s.object.material;
+	if (!v.hadColors && !own) g.deleteAttribute('color');
+	else if (now) {
+		if (v.alpha && at && now.itemSize === 3 && !own) {
+			const out = new Float32Array(count * 4);
+			for (let i = 0; i < count; i++) out.set([now.getX(i), now.getY(i), now.getZ(i), v.alpha[at(i)]], i * 4);
+			g.setAttribute('color', new THREE.BufferAttribute(out, 4));
+		} else now.needsUpdate = true;
+	}
+	if (!v.wasVertexColors && !own && material && !Array.isArray(material)) {
+		material.vertexColors = false;
+		material.needsUpdate = true;
+	}
+	pokeScene();
+}
+
 /** A watched stroke ended: the colours get their fourth part back, so the commit that follows finds it. @param {any} s */
 function giveAlphaBack(s) {
 	const v = s.vertex;
@@ -1092,8 +1124,7 @@ function vertexSendable(s) {
 function cancelOpened(s) {
 	if (s.vertex) {
 		const v = s.vertex;
-		// the mesh was edited under the stroke: its new geometry has its own colours, these belong to the old one
-		if (s.object.geometry !== v.geometry) return;
+		if (s.object.geometry !== v.geometry) return dropCarriedPaint(s);
 		if (v.base) v.out.set(v.base);
 		v.attr.needsUpdate = true;
 		const material = s.object.material;

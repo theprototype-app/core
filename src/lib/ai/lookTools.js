@@ -1698,11 +1698,11 @@ function writeRefusal(uuid, object, mesh, linked = []) {
 }
 
 /** Who else a map written to one slot reaches: objects sharing the material, and slots linked to it.
- * @returns {Promise<(mesh: any, slot: number) => string[]>} */
+ * @returns {Promise<(mesh: any, slot: number, sharers?: boolean) => string[]>} */
 async function mapWearers() {
 	const { objectsSharing, materialIdOf } = await import('$lib/materialSharing');
 	const { linkedOthers } = await import('$lib/slotLinks.js');
-	return (mesh, slot) => [...objectsSharing(materialIdOf(mesh)), ...linkedOthers(mesh, slot).map((/** @type {any} */ h) => h.object)].map((o) => o.uuid);
+	return (mesh, slot, sharers = true) => [...(sharers ? objectsSharing(materialIdOf(mesh)) : []), ...linkedOthers(mesh, slot).map((/** @type {any} */ h) => h.object)].map((o) => o.uuid);
 }
 
 /** how long all the measuring of one call may take (the caller stops waiting at 150 s) */
@@ -2935,7 +2935,8 @@ async function paintByRuleTool(args) {
 	// the import can take a moment: a peer may have taken the object meanwhile
 	const wearersOf = await mapWearers();
 	// `late` = the object has its own copy by then unless it was asked to stay shared: who it still reaches counts
-	const refused = (/** @type {boolean} */ late) => writeRefusal(uuid, object, mesh, late || args?.shared === true ? wearersOf(mesh, slot) : []);
+	const refused = (/** @type {boolean} */ late) =>
+		objectOf(mesh.uuid) !== mesh ? 'the object changed meanwhile; try again' : writeRefusal(uuid, object, mesh, wearersOf(mesh, slot, late || args?.shared === true));
 	const lockedNow = refused(false);
 	if (lockedNow) return { error: lockedNow };
 	const res = await paintByRule({

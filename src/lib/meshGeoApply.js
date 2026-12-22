@@ -62,7 +62,7 @@ export function preserveColors(geometry, previous, colors, peer = false) {
 	const known = old && (previous.index?.count === count || old.count === count);
 	const step = !colors?.length ? 0 : colors.length === count * 4 ? 4 : 3;
 	const size = step === 4 || (known && old.itemSize === 4 && (peer || !step)) ? 4 : 3;
-	carry(geometry, 'color', size, (i, k) => (k < step ? colors?.[i * step + k] : known ? old.getComponent(at(i), k) : 1) ?? 1);
+	carry(geometry, 'color', size, (i, k) => (k < step ? colors?.[i * step + k] : known && at(i) < old.count ? old.getComponent(at(i), k) : 1) ?? 1);
 }
 
 /**

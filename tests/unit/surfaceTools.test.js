@@ -199,6 +199,22 @@ describe('vertex paint', () => {
 			group.remove(p);
 		}
 	});
+	it('a mesh edited under a stroke loses the half-painted colours, not its own', async () => {
+		for (const own of [false, true]) {
+			const p = add(bare(8), [0, 0, 0]);
+			const n = p.geometry.attributes.position.count;
+			if (own) p.geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 4).fill(0.5), 4));
+			await brush(p);
+			expect(greens(p).some((v) => v !== (own ? 0.5 : 1)), 'the brush painted').toBe(true);
+			applyMeshGeo(p.uuid, p.geometry.toNonIndexed().attributes.position.array.slice());
+			paint.endStroke();
+			const c = p.geometry.attributes.color;
+			if (own) expect([c.itemSize, greens(p).every((v) => v === 0.5), c.getW(0)]).toEqual([4, true, 0.5]);
+			else expect(c).toBeUndefined();
+			expect(p.material.vertexColors).toBe(false);
+			group.remove(p);
+		}
+	});
 	it('a mesh edited under a stroke keeps its new shape\'s own colours', async () => {
 		const p = add(bare(8), [0, 0, 0]);
 		await brush(p);

@@ -2,4 +2,4 @@
 - **Fine relief**: a connected AI can give a surface a weave, wood grain, leather, stone, hammered, brushed or gritty structure, sized in real metres.
 - **Cloth that settles**: a connected AI can let a cloth mesh fall onto what is below it, or hang it from its corners, top edge or chosen points. It keeps the folds as an ordinary mesh.
 - **Paint by rule: Contact and Uneven**: Contact paints where an object touches others, Uneven breaks the paint into patches so wear does not look like an outline.
-- **Vertex colours keep their transparency** when an imported model is painted or reshaped, for everyone in the session.
+- **Vertex colours keep their transparency** when an imported model is painted, on every device in the session.

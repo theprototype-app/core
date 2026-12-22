@@ -8,7 +8,7 @@ import * as furRuntime from '../../src/lib/fur/furRuntime.js';
 import { FUR_LEVELS } from '../../src/lib/fur/furCore.js';
 import { isContentRoot } from '../../src/lib/cleanView.js';
 import { fine } from '../../src/lib/render/view.js';
-import { globalScene } from '../../src/stores/sceneStore';
+import { globalScene, globalRenderer } from '../../src/stores/sceneStore';
 
 const PARTS = ['fur-coat', 'fur-shells'];
 const coats = (o) => {
@@ -154,6 +154,9 @@ describe('a furry object and its copies', () => {
 		expect(run(500, 4)).toBe(4);
 		expect(run(1000, 4, false)).toBe(4);
 		expect(run(500, 4)).toBe(4);
+		globalRenderer.set({ info: { render: { frame: 7 } } }); // an idle view draws nothing for a while
+		expect(run(5000, 4, false)).toBe(4);
+		globalRenderer.set(null);
 		expect(run(3000, -4)).toBe(0);
 		expect(run(300, 4)).toBe(4);
 	});

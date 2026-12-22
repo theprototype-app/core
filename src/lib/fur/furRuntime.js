@@ -384,7 +384,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 			u.hsView.value.w = (target ? target.samples > 0 : renderer.getContext?.()?.getContextAttributes?.()?.antialias) ? 0 : 1;
 			ball.copy(around);
 			const seen = shown && frustum.setFromProjectionMatrix(m4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth).intersectsSphere(ball);
-			if (seen) met = performance.now();
+			if (seen) unseen = 0;
 			const far = Math.max(0.05, ball.distanceToPoint(q3.setFromMatrixPosition(camera.matrixWorld)));
 			const wide = camera.isOrthographicCamera ? 1 : (u.hsForm.value.x * u.hsView.value.x) / far;
 			if (m.name === 'fur-coat') {
@@ -493,16 +493,20 @@ function skin(g) {
 
 let before = 0;
 let watching = false;
-/** when a camera last had a coat in its view */
-let met = -1e9;
+/** ms of drawn frames since a camera had a coat in its view; an idle view draws none and does not count */
+let unseen = 1e9;
+let drew = -1;
 const LINGER = 2000; // a blinking or passing animal must not switch the picture's samples and shading to and fro
 /** frame times while a coat is out, for the governor */
 function watch() {
 	watching = coats.size > 0;
-	fine.samples = watching && performance.now() - met < LINGER && FUR_LEVELS[level()].shadow ? 4 : 0; // not on a phone
+	fine.samples = watching && unseen < LINGER && FUR_LEVELS[level()].shadow ? 4 : 0; // not on a phone
 	if (!watching) return void (before = 0);
 	requestAnimationFrame((now) => {
 		if (before && governor?.frame(now - before)) arraysChanged();
+		const frame = get(globalRenderer)?.info?.render.frame ?? drew + 1;
+		if (before && frame !== drew) unseen += Math.min(now - before, 250);
+		drew = frame;
 		before = now;
 		for (const e of coats.values()) e.coat?.see();
 		watch();

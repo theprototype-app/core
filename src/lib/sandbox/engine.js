@@ -170,7 +170,7 @@ function replaceDead() {
 		if (!seat.life?.dead) continue;
 		blame(seat.life);
 		seat.rt = seat.life = seat.loading = null;
-		if ('key' in seat) seat.stale = true;
+		if (seat !== home) /** @type {ForeignSlot} */ (seat).stale = true;
 	}
 	if (!home.rt) load(home).catch(() => {}); // sandboxNow tries again
 	for (const slot of slots.values()) {
@@ -450,7 +450,60 @@ export class Guest {
 		this.life = lifeOf.get(rt) ?? { dead: true, blamed: true, slot: null, took: new Map() };
 		if (this.life.dead) throw new SandboxReset();
 		try {
-			this.open(rt, ops, preludes, opts);
+			this.vm = rt.newContext();
+			this.given = !!opts.given;
+			/** shared context: the table of entry points the lockdown took off the global @type {any} */
+			this.vault = null;
+			this.ops = opsTable(ops);
+			// function handles carry a key name made for this guest: scene code cannot spell one, so a plain
+			// object it builds (or passes on from another script) is never taken for a handle
+			const tag = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
+			this.fnKey = 'f' + tag;
+			this.hfnKey = 'h' + tag;
+			this.gone = false;
+			/** the host functions this guest may be handed @type {WeakSet<Function>} */
+			this.allowed = new WeakSet();
+			/** host functions the guest holds handles to @type {Map<number, Function>} */
+			this.hostFns = new Map();
+			/** @type {WeakMap<Function, number>} */
+			this.hostFnIds = new WeakMap();
+			this.nextHostFn = 1;
+			/** cached handles of the prelude's entry points @type {Map<string, any>} */
+			this.entries = new Map();
+			this.released = new FinalizationRegistry((/** @type {number} */ id) => {
+				try {
+					if (!this.disposed) this.callEntry('__release', id);
+				} catch {
+					// the engine ended here: replaced as after any call
+				}
+			});
+			const vm = this.vm;
+			const host = vm.newFunction('__host', (/** @type {any} */ opH, /** @type {any} */ jsonH) => {
+				// a broken engine runs on until its next interrupt check: nothing it asks for is done
+				if (this.life.dead) return undefined;
+				const op = vm.getString(opH);
+				let out;
+				try {
+					const args = this.decode(vm.getString(jsonH));
+					const isHandle = op === 'hfn';
+					const id = isHandle && Array.isArray(args) && typeof args[0] === 'number' ? args[0] : -1;
+					const fn = isHandle ? this.hostFns.get(id) : ownFunction(this.ops, op);
+					if (typeof fn !== 'function') throw new Error('no such host call: ' + op);
+					const value = isHandle ? fn(...(Array.isArray(args[1]) ? args[1] : [])) : fn(...(Array.isArray(args) ? args : []));
+					out = this.encode(value);
+				} catch (error) {
+					const e = /** @type {any} */ (error);
+					out = JSON.stringify({ e: String(e?.message ?? e), n: String(e?.name ?? 'Error') });
+				}
+				return vm.newString(out);
+			});
+			vm.setProp(vm.global, '__host', host);
+			const tagH = vm.newString(tag);
+			vm.setProp(vm.global, '__tag', tagH);
+			tagH.dispose();
+			host.dispose();
+			for (const source of opts.shared ? [sources.OPEN_PRELUDE, sources.BRIDGE_PRELUDE, ...preludes] : [sources.BRIDGE_PRELUDE, ...preludes]) this.evalScript(source, 'prelude.js');
+			if (opts.shared) this.vault = this.evalScript(sources.LOCKDOWN_PRELUDE, 'prelude.js', true);
 		} catch (error) {
 			const of = this.life;
 			if (!of.dead) throw error;
@@ -460,64 +513,6 @@ export class Guest {
 			}
 			throw new SandboxReset();
 		}
-	}
-
-	/** the constructor's work @param {any} rt @param {Record<string, any>} ops @param {string[]} preludes @param {{shared?: boolean, given?: boolean}} opts */
-	open(rt, ops, preludes, opts) {
-		this.vm = rt.newContext();
-		this.given = !!opts.given;
-		/** shared context: the table of entry points the lockdown took off the global @type {any} */
-		this.vault = null;
-		this.ops = opsTable(ops);
-		// function handles carry a key name made for this guest: scene code cannot spell one, so a plain
-		// object it builds (or passes on from another script) is never taken for a handle
-		const tag = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
-		this.fnKey = 'f' + tag;
-		this.hfnKey = 'h' + tag;
-		this.gone = false;
-		/** the host functions this guest may be handed @type {WeakSet<Function>} */
-		this.allowed = new WeakSet();
-		/** host functions the guest holds handles to @type {Map<number, Function>} */
-		this.hostFns = new Map();
-		/** @type {WeakMap<Function, number>} */
-		this.hostFnIds = new WeakMap();
-		this.nextHostFn = 1;
-		/** cached handles of the prelude's entry points @type {Map<string, any>} */
-		this.entries = new Map();
-		this.released = new FinalizationRegistry((/** @type {number} */ id) => {
-			try {
-				if (!this.disposed) this.callEntry('__release', id);
-			} catch {
-				// the engine ended here: replaced as after any call
-			}
-		});
-		const vm = this.vm;
-		const host = vm.newFunction('__host', (/** @type {any} */ opH, /** @type {any} */ jsonH) => {
-			// a broken engine runs on until its next interrupt check: nothing it asks for is done
-			if (this.life.dead) return undefined;
-			const op = vm.getString(opH);
-			let out;
-			try {
-				const args = this.decode(vm.getString(jsonH));
-				const isHandle = op === 'hfn';
-				const id = isHandle && Array.isArray(args) && typeof args[0] === 'number' ? args[0] : -1;
-				const fn = isHandle ? this.hostFns.get(id) : ownFunction(this.ops, op);
-				if (typeof fn !== 'function') throw new Error('no such host call: ' + op);
-				const value = isHandle ? fn(...(Array.isArray(args[1]) ? args[1] : [])) : fn(...(Array.isArray(args) ? args : []));
-				out = this.encode(value);
-			} catch (error) {
-				const e = /** @type {any} */ (error);
-				out = JSON.stringify({ e: String(e?.message ?? e), n: String(e?.name ?? 'Error') });
-			}
-			return vm.newString(out);
-		});
-		vm.setProp(vm.global, '__host', host);
-		const tagH = vm.newString(tag);
-		vm.setProp(vm.global, '__tag', tagH);
-		tagH.dispose();
-		host.dispose();
-		for (const source of opts.shared ? [sources.OPEN_PRELUDE, sources.BRIDGE_PRELUDE, ...preludes] : [sources.BRIDGE_PRELUDE, ...preludes]) this.evalScript(source, 'prelude.js');
-		if (opts.shared) this.vault = this.evalScript(sources.LOCKDOWN_PRELUDE, 'prelude.js', true);
 	}
 
 	/** no call runs here any more: thrown away, or its engine is */

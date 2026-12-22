@@ -156,7 +156,7 @@ function letGo(mesh) {
 export const reliefMarks = () => marked;
 
 export function reliefDebug() {
-	return { marked: marked.size, driven: driven.size, level: reliefLevel(), scans, compiles };
+	return { marked: marked.size, driven: driven.size, depths: [...driven.values()].map((r) => +r.amount.toFixed(2)), level: reliefLevel(), scans, compiles };
 }
 
 installReliefShader();

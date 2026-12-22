@@ -170,6 +170,21 @@ export const PATTERNS = {
 			P.rough = face > 0.4 ? 0.98 - 0.34 * smooth(0.35, 0.7, lumps) + 0.14 * (grain - 0.5) : 0.97;
 		}
 	},
+	stone: {
+		label: 'Rough stone',
+		metres: 1.5,
+		depth: 0.03,
+		grit: 1,
+		at(u, v, s) {
+			// one hewn face, no joints: broad hollows, a few tool marks and chipped spots
+			const lumps = fbm(u, v, 5, 5, 5, s + 3), grain = fbm(u, v, 40, 40, 4, s + 2), stain = fbm(u, v, 4, 4, 4, s + 5);
+			cells(u * 9 + lumps * 1.5, v * 9 + lumps * 1.5, 9, 9, 0.95, s);
+			const facet = V.id, ridge = smooth(0, 0.16, V.edge), chip = smooth(0.62, 0.78, fbm(u, v, 12, 12, 3, s + 7));
+			P.h = clamp(0.12 + 1.05 * (lumps - 0.2) + 0.14 * facet * ridge - 0.2 * chip + 0.08 * (grain - 0.5));
+			paint([0.67, 0.62, 0.54], [0.5, 0.49, 0.46], stain, (0.8 + 0.34 * lumps) * (0.84 + 0.32 * grain) * (1 - 0.16 * chip));
+			P.rough = 0.94 - 0.3 * smooth(0.4, 0.75, P.h) + 0.12 * (grain - 0.5);
+		}
+	},
 	planks: {
 		label: 'Wooden planks',
 		metres: 1.2,
@@ -363,18 +378,34 @@ export const PATTERNS = {
 };
 
 /** What a stone shows close up: mineral grains, dark and light flecks, pores. Laid over any pattern.
- * @param {number} u @param {number} v @param {number} s @param {number} k */
-function grit(u, v, s, k) {
+ * @param {number} u @param {number} v @param {number} s @param {number} k
+ * @param {{color: Uint8ClampedArray, height: Uint8ClampedArray, surface: Uint8ClampedArray}} d @param {number} i where */
+function grit(u, v, s, k, d, i) {
 	const fine = noise(u * 330, v * 330, 330, 330, s + 201) - 0.5, mid = noise(u * 150, v * 150, 150, 150, s + 202) - 0.5;
 	const fleck = noise(u * 240, v * 240, 240, 240, s + 203);
 	const pale = smooth(0.8, 0.93, fleck), dark = 1 - smooth(0.06, 0.2, fleck);
 	const pore = smooth(0.78, 0.92, noise(u * 95, v * 95, 95, 95, s + 204));
 	const light = 1 + k * (0.34 * fine + 0.2 * mid + 0.3 * pale - 0.32 * dark - 0.3 * pore);
-	P.r = clamp(P.r * light);
-	P.g = clamp(P.g * light);
-	P.b = clamp(P.b * light);
-	P.h = clamp(P.h + k * (0.028 * fine + 0.024 * mid - 0.05 * pore));
-	P.rough = clamp(P.rough + k * (0.12 * mid - 0.14 * pale + 0.1 * pore));
+	for (let c = 0; c < 3; c++) d.color[i + c] *= light;
+	d.height[i] = d.height[i + 1] = d.height[i + 2] = d.height[i] + 255 * k * (0.028 * fine + 0.024 * mid - 0.05 * pore);
+	d.surface[i + 1] += 255 * k * (0.12 * mid - 0.14 * pale + 0.1 * pore);
+}
+
+/** How steep the relief is at every pixel: 0 = a face, 1 = the side of a stone. A side shows a few pixels of the picture
+ * drawn out over its whole height, so whatever is speckled there turns into streaks.
+ * @param {Uint8ClampedArray} height @param {number} size @param {number} k rise over run of one grey level per pixel */
+function steepness(height, size, k) {
+	const out = new Float32Array(size * size);
+	const at = (/** @type {number} */ x, /** @type {number} */ y) => height[(mod(y, size) * size + mod(x, size)) * 4];
+	for (let y = 0, i = 0; y < size; y++) for (let x = 0; x < size; x++, i++) out[i] = smooth(0.45, 1.3, (Math.hypot(at(x + 2, y) - at(x - 2, y), at(x, y + 2) - at(x, y - 2)) / 4) * k);
+	return out;
+}
+
+/** The colour round a pixel, evened out. @param {Uint8ClampedArray} from @param {number} size @param {number} x @param {number} y @param {number} c */
+function around(from, size, x, y, c) {
+	let sum = 0;
+	for (let j = -6; j <= 6; j += 3) for (let i = -6; i <= 6; i += 3) sum += from[(mod(y + j, size) * size + mod(x + i, size)) * 4 + c];
+	return sum / 25;
 }
 export const PATTERN_NAMES = Object.keys(PATTERNS);
 
@@ -395,7 +426,6 @@ export async function drawPattern(name, { size = 1024, seed = 1, pause, tint = n
 		for (let x = 0; x < size; x++, i += 4) {
 			P.metal = 0;
 			at((x + 0.5) / size, 1 - (y + 0.5) / size, s);
-			if (k) grit((x + 0.5) / size, 1 - (y + 0.5) / size, s, k);
 			if (tint) {
 				const l = (0.3 * P.r + 0.59 * P.g + 0.11 * P.b) / 0.42;
 				P.r = tint[0] * l;
@@ -415,6 +445,21 @@ export async function drawPattern(name, { size = 1024, seed = 1, pause, tint = n
 		if (pause && Date.now() - since > 12) {
 			await pause();
 			since = Date.now();
+		}
+	}
+	if (k) {
+		const { metres, depth } = PATTERNS[name];
+		const steep = steepness(height, size, (depth / 255) * (size / metres)), plain = color.slice();
+		for (let y = 0, i = 0; y < size; y++) {
+			for (let x = 0; x < size; x++, i++) {
+				const t = steep[i];
+				if (t > 0) for (let c = 0; c < 3; c++) color[i * 4 + c] = mix(plain[i * 4 + c], around(plain, size, x, y, c), t);
+				if (t < 1) grit((x + 0.5) / size, 1 - (y + 0.5) / size, s, k * (1 - t), { color, height, surface }, i * 4);
+			}
+			if (pause && Date.now() - since > 12) {
+				await pause();
+				since = Date.now();
+			}
 		}
 	}
 	return { size, color, height, surface, metal, metres: PATTERNS[name].metres, depth: PATTERNS[name].depth };

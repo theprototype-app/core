@@ -39,3 +39,18 @@ describe('deep relief surfaces', () => {
 		expect(bl).toBeGreaterThan(r * 2);
 	});
 });
+
+it('the sides of a stone are calm in colour: speckle there is drawn out into streaks', async () => {
+	const n = 512, d = await drawPattern('cobbles', { size: n, seed: 2 });
+	const h = (x, y) => d.height[(((y + n) % n) * n + ((x + n) % n)) * 4];
+	let side = 0, sides = 0, face = 0, faces = 0;
+	for (let y = 0; y < n; y++)
+		for (let x = 0; x < n; x++) {
+			const steep = Math.hypot(h(x + 2, y) - h(x - 2, y), h(x, y + 2) - h(x, y - 2)) / 4 * (0.05 / 255) * (n / 1.6);
+			const i = (y * n + x) * 4, j = (y * n + ((x + 1) % n)) * 4, step = Math.abs(d.color[i] - d.color[j]) / (d.color[i] + 20);
+			if (steep > 1.6) (side += step), sides++;
+			else if (steep < 0.3) (face += step), faces++;
+		}
+	expect(sides).toBeGreaterThan(1000);
+	expect(side / sides).toBeLessThan((face / faces) * 0.6);
+});

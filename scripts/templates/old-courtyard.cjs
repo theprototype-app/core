@@ -7,7 +7,7 @@ const { graphBuilder } = require('./_builders.cjs');
 const door = graphBuilder();
 // the clock everyone shares, held a moment at both ends, so the door looks the same on every screen
 door.N('oc1', 'time', 'Time', 40, 60, { mode: 'sin', rate: 0.6 });
-door.L('oc2', 'std/maprange', 'Wait at both ends', 260, 60, { params: { inMin: -0.6, inMax: 0.6, outMin: 0, outMax: 1, clamp: true } });
+door.L('oc2', 'std/maprange', 'Wait at both ends', 260, 60, { params: { inMin: -0.6, inMax: 0.6, outMin: 0.15, outMax: 1, clamp: true } });
 door.N('oc3', 'reliefdepth', 'Relief Depth', 480, 60, { amount: 1 });
 door.N('oc4', 'objectselector', 'Carved door', 700, 60, { selected: 'Carved door' });
 door.E('oc1', 'oc2', 'a');
@@ -69,7 +69,7 @@ module.exports = {
 		slab('Bench', [1.9, 0.12, 0.6], [3.3, 0.52, -1.6]),
 		slab('Bench foot left', [0.22, 0.46, 0.5], [2.6, 0.23, -1.6]),
 		slab('Bench foot right', [0.22, 0.46, 0.5], [4, 0.23, -1.6]),
-		{ type: 'sphere', name: 'Lamp', color: 0xffe0b0, r: 0.13, pos: [-0.95, 2.05, -3.05], emissive: 0xffb765, emissiveIntensity: 3, shadow: false },
+		{ type: 'sphere', name: 'Lamp', color: 0xffe0b0, r: 0.08, pos: [-0.95, 2.05, -3.05], emissive: 0xffb765, emissiveIntensity: 3, shadow: false },
 		{ type: 'light', name: 'Lamp light', color: 0xffa85a, intensity: 7, distance: 6, decay: 2, pos: [-0.95, 2.05, -2.8] }
 	],
 	graphs: { scene: door.done() },
@@ -78,7 +78,7 @@ module.exports = {
 		{ tool: 'uv_unwrap', on: 'Yard', args: { method: 'box', objects: [...WALLS, ...STONES, ...BRICKS, 'Yard', 'Bench'] } },
 		surface('Yard', { surface: 'cobbles', seed: 4 }),
 		surface(WALLS, { surface: 'blocks', seed: 2 }),
-		surface(STONES, { surface: 'blocks', seed: 11, metres: 3.2, depth: 0.03 }),
+		surface(STONES, { surface: 'stone', seed: 11 }),
 		surface('Lintel', { surface: 'carved', seed: 9, metres: 0.7 }),
 		surface('Carved door', { surface: 'carved', seed: 9, metres: 1, depth: 0.07 }),
 		surface([...BRICKS, 'Pillar left', 'Pillar right'], { surface: 'bricks', seed: 7 }),

@@ -17,6 +17,7 @@ import {
 	pickSource,
 	blockVersion,
 	sourceKey,
+	isPlantSource,
 	MAX_INSTANCES,
 	MAX_SETS
 } from './terrainScatterCore';
@@ -650,6 +651,8 @@ export function addScatterSet(uuid, set) {
 			data: '',
 			count: 0,
 			align: meshHost,
+			// a new set of plants follows the scene wind
+			...((set.sources ?? [{ source: set.source }]).some((/** @type {any} */ x) => isPlantSource(x.source)) ? { wind: 1 } : {}),
 			...set,
 			id,
 			...(meshHost ? { host: 'mesh' } : {}),

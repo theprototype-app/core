@@ -49,6 +49,17 @@ export function gustAt(time, gust) {
 	return 1 + g * 0.6 * w;
 }
 
+/** the wind speed (m/s) at which an object that follows the scene wind moves as much as its own numbers say */
+export const WIND_REF = 5;
+/** how hard it moves in this wind, 0..4: a gale bends a plant, it does not stretch it away @param {number[]} v m/s */
+export const windRatio = (v) => Math.min(4, Math.hypot(v[0], v[1], v[2]) / WIND_REF);
+
+/** the sway numbers of an object that follows the scene wind, for the wind `v` where it stands. The gust is
+ * already in `v`. @param {any} data @param {number[]} v */
+export function blownSway(data, v) {
+	return { ...data, gust: 0, strength: clampNum(data?.strength, SWAY_DEFAULTS.strength, 0, 5) * windRatio(v) };
+}
+
 /**
  * The wind sway's uniforms for one object: the anchor axis and range along it from local bounds,
  * the bend direction in the object's frame, and the per-frame drive. `windLocal` = the wind's

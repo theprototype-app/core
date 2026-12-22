@@ -1,0 +1,87 @@
+// @ts-ignore - no bundled three type declarations (project-wide)
+import * as THREE from 'three';
+import { addDeformer, removeDeformer } from '../vertexDeform.js';
+import { gustPhases } from './windCore.js';
+import { sceneWind, onWindTick } from './windField.js';
+
+// Scattered plants in the scene wind: one vertex deformer per InstancedMesh, no extra draw call. Every copy is turned
+// its own way, so the lean is worked out in the HOST's frame and turned back per instance (the Wind Sway deformer runs
+// before the instance matrix: there every copy would lean its own way). The gust travels over the field.
+
+/** a full-follow plant leans this share of its height at 5 m/s, and at most four times that */
+const LEAN = 0.12;
+
+const DECL = /* glsl */ `
+uniform vec4 swDir;
+uniform vec4 swGust;
+uniform vec4 swLeaf;
+`;
+// swDir = the wind in the host's frame, w = lean in metres at the tip; swGust = its two phases, depth, delay per metre;
+// swLeaf = foot height, 1 / height, shiver phase. The gust line is windCore.gustFactor.
+const VERTEX = /* glsl */ `
+#include <begin_vertex>
+#ifdef USE_INSTANCING
+{
+	mat3 swM = mat3(instanceMatrix);
+	vec3 swH = swM * transformed + instanceMatrix[3].xyz;
+	float swU = clamp((transformed.y - swLeaf.x) * swLeaf.y, 0.0, 1.0);
+	float swLag = dot(swH, swDir.xyz) * swGust.w;
+	float swG = 1.0 + swGust.z * 0.6 * (0.6 * sin(swGust.x - 1.9477874 * swLag) + 0.4 * sin(swGust.y - 0.84823 * swLag));
+	float swOff = swDir.w * swU * swU * (swG + 0.2 * sin(swLeaf.z + dot(swH, vec3(2.1, 1.7, 2.6))));
+	transformed += (swDir.xyz * swOff) * swM / max(dot(swM[0], swM[0]), 1e-6);
+}
+#endif
+`;
+
+const ID = 'scatterwind';
+/** @type {Map<any, {uniforms: any, holder: any, lean: number}>} */
+const live = new Map();
+const q = new THREE.Quaternion();
+const p = new THREE.Vector3();
+const s = new THREE.Vector3();
+const d = new THREE.Vector3();
+
+/**
+ * @param {any} mesh the set's InstancedMesh @param {any} holder what carries the host's world matrix
+ * @param {number} follow 0..1 @param {{min: number, max: number}} span the whole model's foot and tip (all its parts)
+ * @param {number} scale the instances' mean scale
+ */
+export function blowScatter(mesh, holder, follow, span, scale) {
+	const height = Math.max(1e-3, span.max - span.min);
+	const uniforms = {
+		swDir: { value: new THREE.Vector4(1, 0, 0, 0) },
+		swGust: { value: new THREE.Vector4() },
+		swLeaf: { value: new THREE.Vector4(span.min, 1 / height, 0, 0) }
+	};
+	if (!addDeformer(mesh, ID, { kind: ID, prefix: 'sw', key: ID + '1', decl: DECL, vertex: VERTEX, uniforms })) return;
+	live.set(mesh, { uniforms, holder, lean: LEAN * follow * height * scale });
+}
+
+/** the mesh goes away @param {any} mesh */
+export function stillScatter(mesh) {
+	if (live.delete(mesh)) removeDeformer(mesh, ID);
+}
+
+/** @param {number} time shared seconds */
+export function tickScatterWind(time) {
+	if (!live.size) return;
+	const wind = sceneWind();
+	for (const { uniforms, holder, lean } of live.values()) {
+		const { swDir, swGust, swLeaf } = uniforms;
+		if (!wind) {
+			swDir.value.w = 0;
+			continue;
+		}
+		holder.matrixWorld.decompose(p, q, s);
+		const a = (wind.direction * Math.PI) / 180;
+		d.set(Math.cos(a), 0, -Math.sin(a)).applyQuaternion(q.invert());
+		swDir.value.set(d.x, d.y, d.z, lean * Math.min(4, wind.strength / 5));
+		const [pa, pb] = gustPhases(wind, p.x, p.z, time);
+		swGust.value.set(pa, pb, wind.gust, s.x / Math.max(2, wind.strength));
+		swLeaf.value.z = (time * 7) % (2 * Math.PI);
+	}
+}
+onWindTick(tickScatterWind);
+
+/** tests / debug: the live numbers of every blown scatter mesh */
+export const scatterWindDebug = () => [...live].map(([mesh, e]) => ({ name: mesh.name, count: mesh.count, lean: e.uniforms.swDir.value.w }));

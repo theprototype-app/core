@@ -218,6 +218,19 @@
 							/>
 						</div>
 					</div>
+					<DragRow
+						id={`terrain-scatter-wind-${s.id}`}
+						label="Wind"
+						title="How much it leans in the scene wind (0 = stands still)"
+						value={s.wind ?? 0}
+						min={0}
+						max={1}
+						step={0.005}
+						decimals={2}
+						onscrubstart={() => (setBefore = scatterBlockNow(uuid))}
+						onchange={(/** @type {number} */ v) => setField(s, { wind: v })}
+						onscrubend={endField}
+					/>
 					<!-- 48 B1: what a simulation gives each instance (static, built on every peer from this field) -->
 					<div class="flex items-center gap-2">
 						<span class="w-14 shrink-0 text-text-muted">Collider</span>

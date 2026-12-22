@@ -109,7 +109,7 @@
 	import { serializeNode, serializeEdge, deleteFlowNodes, deleteFlowEdges, setNodeData } from '$lib/nodesHandler';
 	import ThemedSelect from '../ui/ThemedSelect.svelte';
 	import { ensureCodeNodes } from '$lib/nodes/library/libraryState.js';
-	import { findNodeSpec, nodeCatalog } from '$lib/nodeCatalog';
+	import { findNodeSpec, freshData, nodeCatalog } from '$lib/nodeCatalog';
 	import { STARTER_RECIPES, insertStarterRecipe } from '$lib/starterRecipes.js'; // 78 F27
 	import { nodeDocOrLoading, nodeDocsReady } from '$lib/nodeDocsLazy.js'; // lazy manual (not in the editor boot)
 	// the ready flag is an argument so the line re-reads when the manual arrives (a comma expression here breaks svelte-check)
@@ -853,7 +853,7 @@
 			data: {
 				label: label,
 				type: type,
-				...(spec?.defaults ?? {}),
+				...freshData(spec),
 				...(extraDefaults ?? {})
 			},
 			class: 'w-[150px]'
@@ -1235,7 +1235,7 @@
 			id: crypto.randomUUID(),
 			type: made ? 'script' : type,
 			position: from.side === 'source' ? { x: Math.round(at.x), y: Math.round(at.y - 20) } : { x: Math.round(at.x - 170), y: Math.round(at.y - 20) },
-			data: made ? made.data : { label, type, ...(spec?.defaults ?? {}) },
+			data: made ? made.data : { label, type, ...freshData(spec) },
 			class: 'w-[150px]'
 		} as any;
 		const conn =

@@ -30,6 +30,8 @@ function particleObject(points = true) {
 	uniforms.uOffset = { value: new THREE.Vector3() };
 	uniforms.uArea = { value: new THREE.Vector2(1, 1) };
 	uniforms.uWind = { value: new THREE.Vector3() };
+	uniforms.uBlow = { value: new THREE.Vector3() };
+	uniforms.uGust = { value: new THREE.Vector3() };
 	uniforms.uQuat = { value: new THREE.Vector4(0, 0, 0, 1) };
 	uniforms.uMap = { value: new THREE.Texture() };
 	uniforms.uColorStart = { value: new THREE.Color('#ffffff') };
@@ -118,7 +120,7 @@ describe('fxCoverKind', () => {
 		expect(fxCoverKind(n, new W.MeshBasicNodeMaterial())).toBe(null);
 	});
 	it('covers a deformed mesh only when every deformer on it has a TSL twin', () => {
-		expect(DEFORM_COVERED).toEqual(['jiggle', 'bodywave', 'windsway', 'waterflow', 'lattice']); // 111 deform: the lattice has a TSL twin (position only)
+		expect(DEFORM_COVERED).toEqual(['jiggle', 'bodywave', 'windsway', 'waterflow', 'lattice', 'scatterwind']); // 111 deform: the lattice has a TSL twin (position only)
 		for (const k of DEFORM_COVERED) {
 			const mesh = deformedMesh([k]);
 			expect(fxCoverKind(mesh, mesh.material, deformKinds)).toBe('deform');

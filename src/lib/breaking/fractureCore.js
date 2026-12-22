@@ -629,6 +629,7 @@ export function fracture(soup, how) {
 	const { seeds, weight = [1, 1, 1], boxes } = cellsFor(whole, how);
 	const n = (seeds ?? boxes ?? []).length;
 	const shells = shellsOf(whole, size);
+	if (how.pattern === 'wood' && shells.length > 1) return boards(shells, how, size);
 	/** one shell cut to one cell @param {Soup} shell @param {number} id */
 	const cell = (shell, id) => {
 		/** @type {Soup & {open?: boolean}} */
@@ -715,6 +716,39 @@ export function fracture(soup, how) {
 		});
 	}
 	return pieces;
+}
+
+/** Something nailed together: every board splits on its own, along its own length @param {Soup[]} shells @param {{pattern: string, pieces: number, seed: number, grain?: string}} how @param {number} size @returns {Piece[]} */
+function boards(shells, how, size) {
+	const long = shells.map((s) => boundsOf(s.corners).size);
+	const all = long.reduce((a, b) => a + b, 0);
+	const spare = Math.max(0, Math.min(MAX_PIECES, how.pieces) - shells.length);
+	let next = 0;
+	let total = 0;
+	const pieces = shells.flatMap((shell, i) => {
+		const count = 1 + Math.round((spare * long[i]) / all);
+		const from = next;
+		next += count;
+		/** @type {Piece[]} */
+		let got;
+		if (count > 1) got = fracture(shell, { ...how, pieces: count, seed: how.seed + i * 17 });
+		else {
+			const mass = massOf(shell.corners);
+			got = [{ id: 0, corners: Float64Array.from(shell.corners), mats: Int32Array.from(shell.mats), center: mass.center, volume: mass.volume, touches: [], open: false }];
+		}
+		total += got.reduce((n, p) => n + p.mats.length, 0);
+		if (total > MAX_MADE) throw new Error('too many triangles');
+		return got.map((p) => ({ ...p, id: p.id + from, board: i, box: boundsOf(p.corners), touches: p.touches.map((t) => ({ ...t, to: t.to + from })) }));
+	});
+	// nailed where they lie against each other
+	const near = size * 0.008;
+	for (const p of pieces)
+		for (const q of pieces) {
+			if (p.board === q.board) continue;
+			const over = [0, 1, 2].map((k) => Math.min(p.box.max[k], q.box.max[k]) - Math.max(p.box.min[k], q.box.min[k]) + near).sort((a, b) => b - a);
+			if (over[2] > 0) p.touches.push({ to: q.id, area: over[0] * over[1] });
+		}
+	return pieces.map(({ board, box, ...p }) => p);
 }
 
 // ---- how a broken face looks ------------------------------------------------------------------------------------

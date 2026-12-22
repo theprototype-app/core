@@ -518,6 +518,12 @@ export function tickBreaks(root, camera, ms) {
 		if (ms - rowsAt > ROWS_MS) {
 			rowsAt = ms;
 			surroundings(root);
+			// something that broke as it landed was still a little above the floor
+			for (const it of items.values()) if (it.ground && !it.ground.seen && it.hits.length) {
+				const y = it.hits.at(-1).v ? rubble.under(brokenOf.get(it.uuid)?.at ?? it.pose.position.toArray()) : null;
+				if (y !== null) it.ground.y = Math.min(it.ground.y, y);
+				it.ground.seen = true;
+			}
 		}
 		const at = playerPositions();
 		if (at.length && !get(isLocked) && !get(isVRMode)) at.pop();
@@ -581,7 +587,7 @@ function dress(it) {
 	const s = (it.surface = surfaceOf(it.mesh, [...materials, it.inside]));
 	it.back = new THREE.Matrix4();
 	it.placed = 0;
-	it.floor = new THREE.Box3().setFromObject(it.object).min.y;
+	it.ground = { y: new THREE.Box3().setFromObject(it.object).min.y, seen: false };
 	it.far = 0;
 	s.matrixWorld.copy(standOf(it.object, _m));
 	it.back.copy(s.matrixWorld).invert();

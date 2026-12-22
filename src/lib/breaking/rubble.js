@@ -259,6 +259,11 @@ export function createRubble(RAPIER) {
 			for (const c of [...chunks]) if (time - c.born > c.life + FADE_S) remove(c);
 			return owed / tick;
 		},
+		/** the height of what lies under a place, null = nothing near @param {number[]} p @returns {number | null} */
+		under(p) {
+			const hit = qw.world.castRay(new RAPIER.Ray({ x: p[0], y: p[1] + 0.05, z: p[2] }, { x: 0, y: -1, z: 0 }), 30, true, RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC | RAPIER.QueryFilterFlags.EXCLUDE_SENSORS);
+			return hit ? p[1] + 0.05 - hit.timeOfImpact : null;
+		},
 		/** its size now, 1 until it goes @param {Chunk} c */
 		sizeOf: (c) => Math.min(1, Math.max(0, 1 - (time - c.born - c.life) / FADE_S)),
 		/** the thing is whole again, or gone @param {any} it */

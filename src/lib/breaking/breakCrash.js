@@ -190,18 +190,21 @@ export function crashAt(it, at, w, pieces, dv = 0) {
 	if (get(globalScene) == null || !it.inside) return;
 	make();
 	const color = it.inside.color.clone();
+	// ground glass is white
+	if (cfg.pattern === 'glass') color.lerp(new THREE.Color(0xffffff), 0.7);
 	const pale = color.clone().lerp(new THREE.Color(0xd8c8b0), 0.35).multiplyScalar(0.6);
 	const rnd = Math.random;
 	const spread = size * (first ? Math.min(4, 1 + Math.sqrt(pieces) * 0.35) : 0.7);
-	const floor = first ? (it.floor ?? at.y - 1) : at.y - 0.05;
+	const ground = first ? (it.ground ?? { y: at.y - 1 }) : { y: at.y - 0.05 };
+	const floor = ground.y;
 	const clouds = Math.round(cfg.dust * (first ? 6 + hard * 14 : hard * 5));
 	for (let i = 0; i < clouds; i++) {
 		if (puffs.length >= PUFFS) puffs.shift();
 		const v = new THREE.Vector3(rnd() - 0.5, rnd() * 0.6, rnd() - 0.5).multiplyScalar(1.2 + hard * 1.8);
-		puffs.push({ p: at.clone().addScaledVector(v, spread * 0.4), v, age: -rnd() * 0.08, life: 1.6 + rnd() * 3 + hard * 1.5, size: (0.5 + rnd() * 0.9) * (0.35 + spread * 0.8), thick: 0.14 + 0.2 * cfg.dust, ...{ color: pale, seed: rnd(), floor } });
+		puffs.push({ p: at.clone().addScaledVector(v, spread * 0.4), v, age: -rnd() * 0.08, life: 1.6 + rnd() * 3 + hard * 1.5, size: (0.5 + rnd() * 0.9) * (0.35 + spread * 0.8), thick: 0.17 + 0.26 * cfg.dust, ...{ color: pale, seed: rnd(), ground } });
 	}
 	const few = get(isVRMode) || get(deviceClass) !== 'desktop' ? 0.25 : 1;
-	const chips = Math.round((first ? 60 + hard * 200 : 4 + hard * 34) * few);
+	const chips = Math.round((cfg.pattern === 'glass' ? 1.7 : 1) * (first ? 60 + hard * 200 : 4 + hard * 34) * few);
 	// a wall as thin as a pot's breaks into flakes
 	const thin = it.web && it.cut && [...it.cut.values()].reduce((n, p) => n + p.volume, 0) < it.cut.size * size ** 3 * 0.25;
 	const shape = thin && cfg.pattern === 'stone' ? SHAPE.flake : (SHAPE[cfg.pattern] ?? SHAPE.stone);
@@ -217,7 +220,7 @@ export function crashAt(it, at, w, pieces, dv = 0) {
 		p.y = Math.max(p.y, floor + 0.02);
 		const big = i < fists ? Math.min(0.1, size * (0.09 + rnd() ** 1.6 * 0.2)) : Math.min(0.09, size * (0.022 + rnd() ** 4 * 0.12));
 		const tone = color.clone().multiplyScalar(0.7 + rnd() * 0.5);
-		bits.push({ p, v, r: new THREE.Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize(), w: (rnd() - 0.5) * 30, turn: rnd() * 6, age: 0, life: LIES + rnd() * lies, size: big, shape: shape.map((s) => s * (0.75 + rnd() * 0.5)), color: tone, floor, still: false });
+		bits.push({ p, v, r: new THREE.Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize(), w: (rnd() - 0.5) * 30, turn: rnd() * 6, age: 0, ground, life: LIES + rnd() * lies, size: big, shape: shape.map((s) => s * (0.75 + rnd() * 0.5)), color: tone, still: false });
 	}
 }
 
@@ -249,7 +252,7 @@ export function settle(ms, dt) {
 		c.v.y += dt * 0.12;
 		c.p.addScaledVector(c.v, dt);
 		position.setXYZ(n, c.p.x, c.p.y, c.p.z);
-		puff.setXYZW(n, c.size * (0.45 + 1.5 * Math.sqrt(k)), c.seed, c.p.y - c.floor, 0);
+		puff.setXYZW(n, c.size * (0.45 + 1.5 * Math.sqrt(k)), c.seed, c.p.y - c.ground.y, 0);
 		tint.setXYZW(n, c.color.r, c.color.g, c.color.b, c.age < 0 ? 0 : c.thick * Math.min(1, k * 14) * (1 - k) ** 1.6);
 		n++;
 	}
@@ -268,7 +271,7 @@ export function settle(ms, dt) {
 			c.p.addScaledVector(c.v, dt);
 			c.turn += c.w * dt;
 			const flat = c.shape[1] < 0.5;
-			const lies = c.floor + c.size * (flat ? c.shape[1] : 0.5);
+			const lies = c.ground.y + c.size * (flat ? c.shape[1] : 0.5);
 			if (c.p.y < lies) {
 				c.p.y = lies;
 				// thin ones come to lie on their side

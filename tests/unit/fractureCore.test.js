@@ -1,7 +1,10 @@
 // The pieces of a broken mesh fill it exactly, are closed, and are the same for everybody.
 import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
 import { BoxGeometry, SphereGeometry, TorusKnotGeometry } from 'three';
-import { fracture, roughen, hullPoints, massOf, PATTERNS, MAX_PIECES } from '../../src/lib/breaking/fractureCore.js';
+import { breakableGeometry } from '../../src/lib/breaking/breakPresets.js';
+import { webOf, unheld } from '../../src/lib/breaking/breakCore.js';
+import { fracture, roughen, hullPoints, massOf, boundsOf, PATTERNS, MAX_PIECES } from '../../src/lib/breaking/fractureCore.js';
 
 /** @param {any} geo */
 function soup(geo) {
@@ -85,5 +88,20 @@ describe('fracture', () => {
 	});
 	it('a collider gets few points', () => {
 		for (const p of fracture(soup(SHAPES.ball), { pattern: 'stone', pieces: 8, seed: 1 })) expect(hullPoints(p).length / 3).toBeLessThanOrEqual(28);
+	});
+});
+describe('a thing nailed together', () => {
+	it('every board splits along its own length and holds on to the ones it lies against', () => {
+		const s = soup(breakableGeometry(THREE, 'crate'));
+		const pieces = fracture(s, { pattern: 'wood', pieces: 70, seed: 1 });
+		expect(pieces.length).toBeGreaterThan(50);
+		expect(pieces.length).toBeLessThanOrEqual(MAX_PIECES);
+		expect(new Set(pieces.map((p) => p.id)).size).toBe(pieces.length);
+		expect(Math.abs(pieces.reduce((a, p) => a + p.volume, 0) / massOf(s.corners).volume - 1)).toBeLessThan(1e-3);
+		// no piece is more than a board thick
+		for (const p of pieces) expect(p.volume).toBeLessThan(0.8 * 0.19 * 0.031);
+		// all of it hangs together
+		const web = webOf(pieces.map((p) => ({ ...p, min: boundsOf(p.corners).min, max: boundsOf(p.corners).max })), 'bottom');
+		expect(unheld(web, new Set())).toEqual([]);
 	});
 });

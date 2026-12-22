@@ -47,7 +47,10 @@ export function cutUp(job) {
 	// the inside has a grain of its own, laid on along the axes; wood's runs along the wood
 	const box = boundsOf(job.corners);
 	const sizes = [0, 1, 2].map((k) => box.max[k] - box.min[k]);
-	const along = job.grain && 'xyz'.includes(job.grain) ? 'xyz'.indexOf(job.grain) : sizes.indexOf(Math.max(...sizes));
+	const longest = sizes.indexOf(Math.max(...sizes));
+	const along = job.grain && 'xyz'.includes(job.grain) ? 'xyz'.indexOf(job.grain) : longest;
+	// (a splinter is longest the way its board runs)
+	const longOf = (/** @type {Cut} */ p) => [0, 1, 2].reduce((a, k) => (p.max[k] - p.min[k] > p.max[a] - p.min[a] ? k : a), 0);
 	const tile = Math.max(0.05, one * 1.3);
 	const position = new Float32Array(count * 3);
 	const normal = new Float32Array(count * 3);
@@ -59,6 +62,7 @@ export function cutUp(job) {
 		const from = to;
 		all.forEach((piece, i) => {
 			const start = to;
+			const own = job.pattern === 'wood' && along === longest ? longOf(pieces[i]) : along;
 			for (let t = 0; t < piece.mats.length; t++) {
 				const m = piece.mats[t];
 				if ((m >= 0 ? Math.min(m, job.slots - 1) : job.same ? 0 : job.slots) !== slot) continue;
@@ -72,7 +76,7 @@ export function cutUp(job) {
 						const n = [3, 4, 5].map((q) => Math.abs(piece.corners[t * 24 + q]));
 						const face = n.indexOf(Math.max(...n));
 						const [a, b] = [0, 1, 2].filter((q) => q !== face);
-						const [u, v] = a === along ? [b, a] : [a, b];
+						const [u, v] = a === own ? [b, a] : [a, b];
 						uv.set([piece.corners[k + u] / tile + piece.id * 0.37, piece.corners[k + v] / tile + piece.id * 0.61], to * 2);
 					}
 				}

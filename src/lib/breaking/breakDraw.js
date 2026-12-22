@@ -53,6 +53,23 @@ function grainOf(pattern) {
 	grains.set(pattern, map);
 	return map;
 }
+/** the colour a picture has on the whole, or null when it cannot be read @param {any} image @returns {any} */
+function meanOf(image) {
+	if (!image || typeof document === 'undefined') return null;
+	try {
+		const c = document.createElement('canvas');
+		c.width = c.height = 8;
+		const g = /** @type {any} */ (c.getContext('2d', { willReadFrequently: true }));
+		g.drawImage(image, 0, 0, 8, 8);
+		const { data } = g.getImageData(0, 0, 8, 8);
+		const sum = [0, 0, 0, 0];
+		for (let i = 0; i < data.length; i++) sum[i & 3] += data[i];
+		if (sum[3] < 64) return null;
+		return new THREE.Color().setRGB(sum[0] / 64 / 255, sum[1] / 64 / 255, sum[2] / 64 / 255, THREE.SRGBColorSpace);
+	} catch {
+		return null;
+	}
+}
 /** @param {any} material the outside's @param {import('./breakCore.js').Breakable} cfg */
 export function insideMaterial(material, cfg) {
 	const how = INSIDE[cfg.pattern] ?? INSIDE.stone;
@@ -61,7 +78,9 @@ export function insideMaterial(material, cfg) {
 	else {
 		if (material?.color?.isColor) color.copy(material.color);
 		// a textured outside says nothing by its (white) colour: what such a thing is usually made of
-		if (material?.map) color.multiply(new THREE.Color(cfg.pattern === 'wood' ? 0xb98d5a : cfg.pattern === 'brick' ? 0xa65a40 : 0x9a948a));
+		const seen = material?.map && meanOf(material.map.image);
+		if (seen) color.multiply(seen);
+		else if (material?.map) color.multiply(new THREE.Color(cfg.pattern === 'wood' ? 0xb98d5a : cfg.pattern === 'brick' ? 0xa65a40 : 0x9a948a));
 		color.multiplyScalar(how.tint).lerp(new THREE.Color(cfg.pattern === 'wood' ? 0xf0d9ae : 0xffffff), how.white);
 	}
 	// the edge of a pane is where its green shows

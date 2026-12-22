@@ -1,0 +1,75 @@
+// The pieces of a broken mesh fill it exactly, are closed, and are the same for everybody.
+import { describe, expect, it } from 'vitest';
+import { BoxGeometry, SphereGeometry, TorusKnotGeometry } from 'three';
+import { fracture, roughen, hullPoints, massOf, PATTERNS, MAX_PIECES } from '../../src/lib/breaking/fractureCore.js';
+
+/** @param {any} geo */
+function soup(geo) {
+	const g = geo.index ? geo.toNonIndexed() : geo;
+	const { position: p, normal: n, uv } = g.attributes;
+	const corners = [];
+	for (let i = 0; i < p.count; i++) corners.push(p.getX(i), p.getY(i), p.getZ(i), n.getX(i), n.getY(i), n.getZ(i), uv.getX(i), uv.getY(i));
+	return { corners, mats: Array(p.count / 3).fill(0) };
+}
+const SHAPES = { wall: new BoxGeometry(4, 2.5, 0.4), pane: new BoxGeometry(2, 2, 0.02), ball: new SphereGeometry(1, 24, 16), knot: new TorusKnotGeometry(1, 0.3, 64, 10) };
+
+describe('fracture', () => {
+	for (const [name, geo] of Object.entries(SHAPES))
+		for (const pattern of PATTERNS)
+			it(`${name} in ${pattern}: nothing lost, every piece closed`, () => {
+				const s = soup(geo);
+				const pieces = fracture(s, { pattern, pieces: 40, seed: 5 });
+				expect(pieces.length).toBeGreaterThan(20);
+				expect(pieces.length).toBeLessThanOrEqual(MAX_PIECES);
+				expect(pieces.filter((p) => p.open).length).toBe(0);
+				const sum = pieces.reduce((a, p) => a + p.volume, 0);
+				expect(Math.abs(sum / massOf(s.corners).volume - 1)).toBeLessThan(5e-4);
+			}, 30000);
+
+	it('is the same twice, and another with another seed', () => {
+		const a = fracture(soup(SHAPES.wall), { pattern: 'stone', pieces: 30, seed: 2 });
+		const b = fracture(soup(SHAPES.wall), { pattern: 'stone', pieces: 30, seed: 2 });
+		const c = fracture(soup(SHAPES.wall), { pattern: 'stone', pieces: 30, seed: 3 });
+		expect(b).toEqual(a);
+		expect(c[0].center).not.toEqual(a[0].center);
+	});
+	it('both sides of a crack know each other and agree on its size', () => {
+		const pieces = fracture(soup(SHAPES.wall), { pattern: 'stone', pieces: 30, seed: 2 });
+		const by = new Map(pieces.map((p) => [p.id, p]));
+		let pairs = 0;
+		for (const p of pieces)
+			for (const t of p.touches) {
+				const back = by.get(t.to)?.touches.find((x) => x.to === p.id);
+				if (t.area < 1e-4) continue;
+				expect(Math.abs((back?.area ?? 0) - t.area)).toBeLessThan(1e-3);
+				pairs++;
+			}
+		expect(pairs).toBeGreaterThan(60);
+	});
+	it('glass cracks out from where it was hit', () => {
+		const near = (/** @type {number[]} */ at) => fracture(soup(SHAPES.pane), { pattern: 'glass', pieces: 50, seed: 1, at }).filter((p) => Math.hypot(p.center[0] - at[0], p.center[1] - at[1]) < 0.35).length;
+		expect(near([0.7, 0.7, 0])).toBeGreaterThan(6);
+		const away = fracture(soup(SHAPES.pane), { pattern: 'glass', pieces: 50, seed: 1, at: [-0.7, -0.7, 0] }).filter((p) => Math.hypot(p.center[0] - 0.7, p.center[1] - 0.7) < 0.35).length;
+		expect(away).toBeLessThan(near([0.7, 0.7, 0]));
+	});
+	it('wood splits along its long side', () => {
+		const pieces = fracture(soup(new BoxGeometry(3, 0.4, 0.4)), { pattern: 'wood', pieces: 20, seed: 1 });
+		const span = (/** @type {any} */ p, /** @type {number} */ k) => {
+			const v = Array.from(p.corners).filter((_, i) => i % 8 === k);
+			return Math.max(.../** @type {number[]} */ (v)) - Math.min(.../** @type {number[]} */ (v));
+		};
+		const mean = (/** @type {number} */ k) => pieces.reduce((a, p) => a + span(p, k), 0) / pieces.length;
+		expect(mean(0)).toBeGreaterThan(mean(1) * 2.5);
+	});
+	it('rough faces still fit: the rim stays, the two sides move together', () => {
+		const pieces = fracture(soup(new BoxGeometry(1, 1, 1)), { pattern: 'stone', pieces: 4, seed: 1 });
+		const rough = pieces.map((p) => roughen(p, { amount: 0.03, times: 2, scale: 0.2 }));
+		expect(rough[0].mats.length).toBeGreaterThan(pieces[0].mats.length);
+		const sum = rough.reduce((a, p) => a + massOf(p.corners).volume, 0);
+		expect(Math.abs(sum - 1)).toBeLessThan(0.01);
+		expect(rough.some((p, i) => Math.abs(massOf(p.corners).volume - pieces[i].volume) > 1e-4)).toBe(true);
+	});
+	it('a collider gets few points', () => {
+		for (const p of fracture(soup(SHAPES.ball), { pattern: 'stone', pieces: 8, seed: 1 })) expect(hullPoints(p).length / 3).toBeLessThanOrEqual(28);
+	});
+});

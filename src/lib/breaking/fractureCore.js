@@ -1,0 +1,662 @@
+// Cutting a mesh into pieces that fit together. Pure numbers in, pure numbers out: it runs in a worker, and the same
+// mesh, pattern and seed give the same pieces on every device (a piece is known by its cell's number).
+//
+// Every pattern is a set of CONVEX CELLS that fill space. A piece is the mesh cut by the planes of its cell, one
+// after the other, each cut closed again with a lid. A lid remembers the cell behind it: that is what a piece holds
+// on to (breakCore.js) and the area it holds by.
+
+import { ShapeUtils, Vector2 } from 'three';
+
+export const PATTERNS = ['stone', 'glass', 'wood', 'brick'];
+export const MAX_PIECES = 200;
+export const MAX_TRIANGLES = 20000;
+
+/** numbers a corner carries: position, normal, uv */
+const W = 8;
+
+/** @param {number} seed */
+export function random(seed) {
+	let a = (seed * 2654435761) >>> 0 || 1;
+	return () => {
+		a = (a + 0x6d2b79f5) | 0;
+		let t = Math.imul(a ^ (a >>> 15), 1 | a);
+		t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+	};
+}
+
+/**
+ * @typedef {{corners: Float64Array | number[], mats: number[]}} Soup corners: W numbers each, three to a triangle;
+ *   mats: the material of each triangle, or -1 - cell for a lid
+ * @typedef {{n: number[], d: number, to: number}} Plane keeps n.x <= d; `to` = the cell behind it
+ * @typedef {{id: number, corners: Float64Array, mats: Int32Array, center: number[], volume: number, touches: {to: number, area: number}[], open: boolean}} Piece
+ */
+
+/** corners in the same place become the same numbers, so a cut meets them alike @param {number} step */
+function snapper(step) {
+	/** @type {Map<string, number[][]>} */
+	const grid = new Map();
+	return (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ z) => {
+		const at = [x, y, z].map((v) => v / step);
+		const lo = at.map((v) => Math.floor(v - 0.5));
+		for (let k = 0; k < 8; k++) {
+			for (const p of grid.get(lo[0] + (k & 1) + '|' + (lo[1] + ((k >> 1) & 1)) + '|' + (lo[2] + (k >> 2))) ?? [])
+				if (Math.abs(p[0] - x) < step && Math.abs(p[1] - y) < step && Math.abs(p[2] - z) < step) return p;
+		}
+		const p = [x, y, z];
+		const key = at.map(Math.floor).join('|');
+		const row = grid.get(key);
+		if (row) row.push(p);
+		else grid.set(key, [p]);
+		return p;
+	};
+}
+
+/** @param {ArrayLike<number>} c @returns {{min: number[], max: number[], size: number}} */
+export function boundsOf(c) {
+	const min = [Infinity, Infinity, Infinity];
+	const max = [-Infinity, -Infinity, -Infinity];
+	for (let i = 0; i < c.length; i += W)
+		for (let k = 0; k < 3; k++) {
+			if (c[i + k] < min[k]) min[k] = c[i + k];
+			if (c[i + k] > max[k]) max[k] = c[i + k];
+		}
+	return { min, max, size: Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) || 1 };
+}
+
+/** @param {number[]} out @param {ArrayLike<number>} c @param {number} i @param {number} j @param {number[]} s the distances of the three @param {number} a @param {number} b */
+function cross(out, c, i, j, s, a, b) {
+	// from the same end whichever triangle asks, or two neighbours would disagree in the last digit
+	let flip = false;
+	for (let k = 0; k < 3; k++)
+		if (c[i + k] !== c[j + k]) {
+			flip = c[i + k] > c[j + k];
+			break;
+		}
+	if (flip) [i, j, a, b] = [j, i, b, a];
+	const t = s[a] / (s[a] - s[b]);
+	const at = out.length;
+	for (let k = 0; k < W; k++) out.push(c[i + k] + (c[j + k] - c[i + k]) * t);
+	return at;
+}
+
+/**
+ * What of a mesh lies behind a plane, closed again.
+ * @param {Soup} soup @param {Plane} plane @param {number} size the whole mesh's, for the tolerances
+ * @returns {Soup & {open: boolean}}
+ */
+export function cut(soup, plane, size) {
+	const { n } = plane;
+	const c = soup.corners;
+	const count = c.length / W;
+	const s = new Float64Array(count);
+	let d = plane.d;
+	let [some, all] = [false, true];
+	// a corner exactly on the plane would leave the lid's outline open: step aside
+	for (let turn = 0; turn < 8; turn++) {
+		let on = false;
+		[some, all] = [false, true];
+		for (let i = 0; i < count; i++) {
+			s[i] = n[0] * c[i * W] + n[1] * c[i * W + 1] + n[2] * c[i * W + 2] - d;
+			if (Math.abs(s[i]) < size * 2e-6) on = true;
+			if (s[i] <= 0) some = true;
+			else all = false;
+		}
+		if (!on) break;
+		d += size * 5.3e-6;
+	}
+	if (all) return { ...soup, open: false };
+	if (!some) return { corners: [], mats: [], open: false };
+	/** @type {number[]} */
+	const out = [];
+	/** @type {number[]} */
+	const mats = [];
+	/** @type {number[][]} pairs of corners along the cut */
+	const edges = [];
+	const node = snapper(size * 1e-6);
+	const copy = (/** @type {number} */ i) => {
+		const at = out.length;
+		for (let k = 0; k < W; k++) out.push(c[i + k]);
+		return at;
+	};
+	for (let t = 0; t * 3 < count; t++) {
+		const v = [t * 3, t * 3 + 1, t * 3 + 2];
+		const inside = v.map((i) => s[i] <= 0);
+		const kept = +inside[0] + +inside[1] + +inside[2];
+		if (!kept) continue;
+		if (kept === 3) {
+			for (const i of v) copy(i * W);
+			mats.push(soup.mats[t]);
+			continue;
+		}
+		const near = v.map((i) => s[i]);
+		// turn it until the odd one out is first
+		const odd = inside.findIndex((on) => on === (kept === 1));
+		const [a, b, e] = [odd, (odd + 1) % 3, (odd + 2) % 3];
+		/** @type {number} */
+		let from;
+		/** @type {number} */
+		let to;
+		if (kept === 1) {
+			copy(v[a] * W);
+			from = cross(out, c, v[a] * W, v[b] * W, near, a, b);
+			to = cross(out, c, v[a] * W, v[e] * W, near, a, e);
+			mats.push(soup.mats[t]);
+		} else {
+			to = cross(out, c, v[a] * W, v[b] * W, near, a, b);
+			copy(v[b] * W);
+			copy(v[e] * W);
+			const again = out.slice(to, to + W);
+			copy(v[e] * W);
+			from = cross(out, c, v[a] * W, v[e] * W, near, a, e);
+			out.push(...again);
+			// (a-b), b, e  and  e, (a-e), (a-b)
+			mats.push(soup.mats[t], soup.mats[t]);
+			// the outline runs from (a-e) to (a-b) along this face
+			edges.push([from, to]);
+			continue;
+		}
+		edges.push([from, to]);
+	}
+	const open = lid(out, mats, edges, plane, node, size);
+	return { corners: out, mats, open };
+}
+
+/** close the cut: loops out of its edges, holes put in what they are holes of
+ * @param {number[]} out @param {number[]} mats @param {number[][]} edges @param {Plane} plane
+ * @param {(x: number, y: number, z: number) => number[]} node @param {number} size @param {boolean} [straight] leave out corners that lie on a straight run @returns {boolean} part of it could not be closed */
+function lid(out, mats, edges, plane, node, size, straight = false) {
+	const { n } = plane;
+	/** @type {Map<number[], number[][]>} the face runs from -> to, so the lid runs to -> from */
+	const next = new Map();
+	for (const [i, j] of edges) {
+		const a = node(out[j], out[j + 1], out[j + 2]);
+		const b = node(out[i], out[i + 1], out[i + 2]);
+		if (a === b) continue;
+		const back = next.get(b);
+		const twin = back?.indexOf(a) ?? -1;
+		if (twin >= 0) {
+			// there and back again: two faces that touch along the cut
+			back?.splice(twin, 1);
+			continue;
+		}
+		const row = next.get(a);
+		if (row) row.push(b);
+		else next.set(a, [b]);
+	}
+	const k = Math.abs(n[0]) > Math.abs(n[1]) ? (Math.abs(n[0]) > Math.abs(n[2]) ? 0 : 2) : Math.abs(n[1]) > Math.abs(n[2]) ? 1 : 2;
+	const help = [0, 0, 0];
+	help[(k + 1) % 3] = 1;
+	const u = unit(crossed(help, n));
+	const v = crossed(n, u);
+	/** @type {{at: number[][], flat: any[], area: number}[]} */
+	const loops = [];
+	let open = false;
+	/** an outline that stops short goes on at the nearest corner, if that is next to it @param {number[]} here @param {number[]} start */
+	const bridge = (here, start) => {
+		let best = null;
+		let near = size * 2e-4;
+		for (const [p, row] of [...next, /** @type {[number[], number[][]]} */ ([start, [start]])]) {
+			if (!row.length) continue;
+			const far = Math.hypot(p[0] - here[0], p[1] - here[1], p[2] - here[2]);
+			if (far < near) [best, near] = [p, far];
+		}
+		return best;
+	};
+	for (const start of next.keys()) {
+		while (next.get(start)?.length) {
+			const at = [start];
+			let here = start;
+			for (;;) {
+				const to = next.get(here)?.pop() ?? bridge(here, start);
+				if (!to) {
+					open = true;
+					at.length = 0;
+					break;
+				}
+				if (to === start) break;
+				at.push(to);
+				here = to;
+			}
+			if (straight)
+				for (let i = at.length - 1; i >= 0 && at.length > 3; i--) {
+					const [p, q, r] = [at[(i + at.length - 1) % at.length], at[i], at[(i + 1) % at.length]];
+					const x = crossed(q.map((v, k) => v - p[k]), r.map((v, k) => v - p[k]));
+					if (Math.hypot(x[0], x[1], x[2]) < size * 1e-5 * Math.hypot(r[0] - p[0], r[1] - p[1], r[2] - p[2])) at.splice(i, 1);
+				}
+			if (at.length < 3) continue;
+			const flat = at.map((p) => new Vector2(dot(p, u), dot(p, v)));
+			loops.push({ at, flat, area: ShapeUtils.area(flat) });
+		}
+	}
+	const rims = loops.filter((l) => l.area > 0);
+	for (const rim of rims) {
+		const holes = loops.filter((l) => {
+			if (l.area >= 0 || -l.area > rim.area || !within(l.flat[0], rim.flat)) return false;
+			return !rims.some((r) => r !== rim && r.area < rim.area && r.area > -l.area && within(l.flat[0], r.flat));
+		});
+		const places = [rim.at, ...holes.map((h) => h.at)].flat();
+		for (const f of ShapeUtils.triangulateShape(rim.flat, holes.map((h) => h.flat))) {
+			const [a, b, c] = f.map((i) => places[i]);
+			if (!a || !b || !c) continue;
+			for (const p of [a, b, c]) out.push(p[0], p[1], p[2], n[0], n[1], n[2], dot(p, u), dot(p, v));
+			mats.push(-1 - plane.to);
+		}
+	}
+	return open;
+}
+
+/**
+ * Every cut splits the lids of the cuts before it, so they end up in slivers. Each is closed again here in as few
+ * triangles as its outline needs. One that would not come out the same size stays as it was.
+ * @param {Soup} soup @param {number} size @returns {Soup}
+ */
+function tidy(soup, size) {
+	/** @type {number[]} */
+	const out = [];
+	/** @type {number[]} */
+	const mats = [];
+	/** @type {Map<number, number[]>} */
+	const lids = new Map();
+	const c = soup.corners;
+	const keep = (/** @type {number} */ t) => {
+		for (let k = t * W * 3; k < (t + 1) * W * 3; k++) out.push(c[k]);
+		mats.push(soup.mats[t]);
+	};
+	for (let t = 0; t < soup.mats.length; t++) {
+		if (soup.mats[t] >= 0) keep(t);
+		else if (lids.has(soup.mats[t])) lids.get(soup.mats[t])?.push(t);
+		else lids.set(soup.mats[t], [t]);
+	}
+	for (const [m, list] of lids) {
+		const at = list[0] * W * 3;
+		const n = [c[at + 3], c[at + 4], c[at + 5]];
+		const node = snapper(size * 1e-6);
+		/** @type {number[][]} */
+		const edges = [];
+		for (const t of list)
+			for (let q = 0; q < 3; q++) edges.push([(t * 3 + ((q + 1) % 3)) * W, (t * 3 + q) * W]);
+		// `lid` reads its corners from what it writes to
+		const made = Array.from(list.length ? c : []);
+		const from = made.length;
+		/** @type {number[]} */
+		const kinds = [];
+		const open = lid(made, kinds, edges, { n, d: 0, to: -1 - m }, node, size, true);
+		const was = areaOf(c, list);
+		const now = areaOf(made, kinds.map((_, i) => from / W / 3 + i));
+		if (open || kinds.length >= list.length || Math.abs(now - was) > was * 1e-3) list.forEach(keep);
+		else {
+			for (let k = from; k < made.length; k++) out.push(made[k]);
+			mats.push(...kinds);
+		}
+	}
+	return { corners: out, mats };
+}
+/** @param {ArrayLike<number>} c @param {number[]} tris */
+function areaOf(c, tris) {
+	let sum = 0;
+	for (const t of tris) {
+		const i = t * W * 3;
+		const x = crossed([0, 1, 2].map((k) => c[i + W + k] - c[i + k]), [0, 1, 2].map((k) => c[i + W * 2 + k] - c[i + k]));
+		sum += Math.hypot(x[0], x[1], x[2]) / 2;
+	}
+	return sum;
+}
+
+const dot = (/** @type {number[]} */ a, /** @type {number[]} */ b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const crossed = (/** @type {number[]} */ a, /** @type {number[]} */ b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const unit = (/** @type {number[]} */ a) => a.map((x) => x / (Math.hypot(a[0], a[1], a[2]) || 1));
+/** @param {{x: number, y: number}} p @param {{x: number, y: number}[]} poly */
+function within(p, poly) {
+	let on = false;
+	for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+		const [a, b] = [poly[i], poly[j]];
+		if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) on = !on;
+	}
+	return on;
+}
+
+/** volume and middle of a closed soup; an open one gets the middle of its corners @param {ArrayLike<number>} c */
+export function massOf(c) {
+	let volume = 0;
+	const m = [0, 0, 0];
+	const mean = [0, 0, 0];
+	const o = [c[0], c[1], c[2]]; // near it, or a far mesh loses the digits
+	for (let i = 0; i < c.length; i += W * 3) {
+		const p = [0, W, W * 2].map((q) => [c[i + q] - o[0], c[i + q + 1] - o[1], c[i + q + 2] - o[2]]);
+		const v = dot(p[0], crossed(p[1], p[2])) / 6;
+		volume += v;
+		for (let k = 0; k < 3; k++) {
+			m[k] += (v * (p[0][k] + p[1][k] + p[2][k])) / 4;
+			mean[k] += p[0][k] + p[1][k] + p[2][k];
+		}
+	}
+	const safe = volume > 1e-12;
+	const b = boundsOf(c);
+	const center = m.map((x, k) => o[k] + (safe ? x / volume : mean[k] / (c.length / W)));
+	const good = center.every((x, k) => x >= b.min[k] && x <= b.max[k]);
+	return { volume: Math.max(0, volume), center: good ? center : b.min.map((x, k) => (x + b.max[k]) / 2) };
+}
+
+// ---- patterns ---------------------------------------------------------------------------------------------------
+
+/** is a place inside the mesh (a ray's crossings) @param {ArrayLike<number>} c @param {number[]} p */
+function insideMesh(c, p) {
+	let hits = 0;
+	for (let i = 0; i < c.length; i += W * 3) {
+		// along +x: the triangle seen from the side
+		const [ay, az, by, bz, cy, cz] = [c[i + 1], c[i + 2], c[i + W + 1], c[i + W + 2], c[i + W * 2 + 1], c[i + W * 2 + 2]].map((v, k) => v - p[1 + (k & 1)]);
+		const [w0, w1, w2] = [by * cz - bz * cy, cy * az - cz * ay, ay * bz - az * by];
+		if (!((w0 > 0 && w1 > 0 && w2 > 0) || (w0 < 0 && w1 < 0 && w2 < 0))) continue;
+		const x = (w0 * c[i] + w1 * c[i + W] + w2 * c[i + W * 2]) / (w0 + w1 + w2);
+		if (x > p[0]) hits++;
+	}
+	return (hits & 1) === 1;
+}
+
+/** places in the mesh, kept apart from each other by `apart` tries @param {ArrayLike<number>} c @param {number} count @param {() => number} rnd @param {number[]} w @param {number} apart */
+function scatter(c, count, rnd, w, apart) {
+	const { min, max } = boundsOf(c);
+	/** @type {number[][]} */
+	const seeds = [];
+	const tris = c.length / (W * 3);
+	const one = () => {
+		for (let i = 0; i < 24; i++) {
+			const p = min.map((a, k) => a + (max[k] - a) * rnd());
+			if (insideMesh(c, p)) return p;
+		}
+		// a shell with no inside to hit: a place on it
+		const t = Math.min(tris - 1, Math.floor(rnd() * tris)) * W * 3;
+		let [a, b] = [rnd(), rnd()];
+		if (a + b > 1) [a, b] = [1 - a, 1 - b];
+		return [0, 1, 2].map((k) => c[t + k] + (c[t + W + k] - c[t + k]) * a + (c[t + W * 2 + k] - c[t + k]) * b);
+	};
+	while (seeds.length < count) {
+		let best = one();
+		let far = -1;
+		for (let i = 0; i < apart; i++) {
+			const p = i ? one() : best;
+			let near = Infinity;
+			for (const q of seeds) near = Math.min(near, ((p[0] - q[0]) * w[0]) ** 2 + ((p[1] - q[1]) * w[1]) ** 2 + ((p[2] - q[2]) * w[2]) ** 2);
+			if (near > far) [best, far] = [p, near];
+		}
+		seeds.push(best);
+	}
+	return seeds;
+}
+
+/** the axis along which it is smallest / largest @param {number[]} size @param {boolean} long */
+const axisOf = (size, long) => [0, 1, 2].reduce((a, k) => (long ? size[k] > size[a] + 1e-9 : size[k] < size[a] - 1e-9) ? k : a, 0);
+
+/**
+ * The cells of a pattern, as planes. `voronoi` = seeds with a weight per axis (0 = that axis does not count).
+ * @param {Soup} soup @param {{pattern: string, pieces: number, seed: number, grain?: string, at?: number[] | null}} how
+ * @returns {{seeds?: number[][], weight?: number[], boxes?: Plane[][]}}
+ */
+export function cellsFor(soup, how) {
+	const b = boundsOf(soup.corners);
+	const size = b.max.map((v, k) => v - b.min[k]);
+	const rnd = random(how.seed + 1);
+	const count = Math.max(2, Math.min(MAX_PIECES, Math.round(how.pieces)));
+	if (how.pattern === 'glass') {
+		// cracks run out from where it was hit, and a few rings join them
+		const thin = axisOf(size, false);
+		const [u, v] = [(thin + 1) % 3, (thin + 2) % 3];
+		const at = [0, 1, 2].map((k) => Math.min(b.max[k], Math.max(b.min[k], how.at?.[k] ?? (b.min[k] + b.max[k]) / 2)));
+		const reach = Math.max(...[0, 1, 2, 3].map((q) => Math.hypot((q & 1 ? b.max : b.min)[u] - at[u], (q & 2 ? b.max : b.min)[v] - at[v])));
+		const rings = Math.max(2, Math.round(Math.sqrt(count) * 0.55));
+		const spokes = Math.max(5, Math.round(count / rings));
+		/** @type {number[][]} */
+		const seeds = [];
+		const turns = Array.from({ length: spokes }, (_, i) => ((i + (rnd() - 0.5) * 0.7) / spokes) * Math.PI * 2);
+		for (let r = 0; r < rings; r++)
+			for (const [i, a] of turns.entries()) {
+				// near the hit there is no room for every spoke
+				if (r === 0 && i % 2) continue;
+				const far = reach * ((r + 0.35 + rnd() * 0.45) / rings) ** 1.7;
+				const p = at.slice();
+				p[u] += Math.cos(a + (rnd() - 0.5) * 0.12) * far;
+				p[v] += Math.sin(a + (rnd() - 0.5) * 0.12) * far;
+				seeds.push(p);
+			}
+		const weight = [1, 1, 1];
+		weight[thin] = 0;
+		return { seeds, weight };
+	}
+	if (how.pattern === 'brick') return { boxes: bricks(b, size, count) };
+	const weight = [1, 1, 1];
+	if (how.pattern === 'wood') weight[how.grain && 'xyz'.includes(how.grain) ? 'xyz'.indexOf(how.grain) : axisOf(size, true)] = 0.16;
+	// stone: some big, some small; wood: even splinters
+	return { seeds: scatter(soup.corners, count, rnd, weight, how.pattern === 'wood' ? 4 : 2), weight };
+}
+
+/** courses of bricks, every other one half a brick along @param {{min: number[], max: number[]}} b @param {number[]} size @param {number} count @returns {Plane[][]} */
+function bricks(b, size, count) {
+	const [along, deep] = size[0] >= size[2] ? [0, 2] : [2, 0];
+	const layers = (/** @type {number} */ h) => Math.max(1, Math.round(size[deep] / (h * 1.6)));
+	let h = Math.sqrt((size[along] * size[1]) / (2.6 * count)) || 1;
+	const shape = () => [Math.max(1, Math.round(size[1] / h)), Math.max(1, Math.round(size[along] / (h * 2.6))), layers(h)];
+	while (shape()[0] * (shape()[1] + 0.5) * shape()[2] > count * 1.15 && h < size[1] + size[along]) h *= 1.06;
+	const [rows, cols, deepN] = shape();
+	const wide = size[along] / cols;
+	const tall = size[1] / rows;
+	const thick = size[deep] / deepN;
+	/** @type {{row: number, layer: number, from: number, to: number}[]} */
+	const list = [];
+	for (let layer = 0; layer < deepN; layer++)
+		for (let row = 0; row < rows; row++) {
+			const half = (row + layer) % 2 === 1;
+			for (let i = 0; i < cols + (half ? 1 : 0); i++)
+				list.push({ row, layer, from: half ? Math.max(0, i - 0.5) * wide : i * wide, to: half ? Math.min(cols, i + 0.5) * wide : (i + 1) * wide });
+		}
+	return list.map((me) => {
+		/** @type {Plane[]} */
+		const planes = [];
+		const add = (/** @type {number} */ axis, /** @type {number} */ sign, /** @type {number} */ at, /** @type {number} */ to) => {
+			const n = [0, 0, 0];
+			n[axis] = sign;
+			planes.push({ n, d: sign * at, to });
+		};
+		list.forEach((o, to) => {
+			if (o === me) return;
+			const over = Math.min(o.to, me.to) - Math.max(o.from, me.from);
+			if (o.row === me.row && o.layer === me.layer && Math.abs(o.from - me.to) < 1e-9) add(along, 1, b.min[along] + me.to, to);
+			else if (o.row === me.row && o.layer === me.layer && Math.abs(o.to - me.from) < 1e-9) add(along, -1, b.min[along] + me.from, to);
+			// two may lie above: one plane, the lid belongs to the one it shares more with (touchesOf adds the other)
+			else if (over > 1e-9 && o.layer === me.layer && o.row === me.row + 1) add(1, 1, b.min[1] + (me.row + 1) * tall, to);
+			else if (over > 1e-9 && o.layer === me.layer && o.row === me.row - 1) add(1, -1, b.min[1] + me.row * tall, to);
+			else if (over > 1e-9 && o.row === me.row && o.layer === me.layer + 1) add(deep, 1, b.min[deep] + (me.layer + 1) * thick, to);
+			else if (over > 1e-9 && o.row === me.row && o.layer === me.layer - 1) add(deep, -1, b.min[deep] + me.layer * thick, to);
+		});
+		return planes;
+	});
+}
+
+/**
+ * The pieces. A cell with nothing of the mesh in it gives none, so ids can have gaps.
+ * @param {Soup} soup @param {{pattern: string, pieces: number, seed: number, grain?: string, at?: number[] | null}} how
+ * @returns {Piece[]}
+ */
+export function fracture(soup, how) {
+	const size = boundsOf(soup.corners).size;
+	const snap = snapper(size * 1e-6);
+	const corners = Float64Array.from(soup.corners);
+	for (let i = 0; i < corners.length; i += W) corners.set(snap(corners[i], corners[i + 1], corners[i + 2]), i);
+	const whole = { corners, mats: soup.mats };
+	const { seeds, weight = [1, 1, 1], boxes } = cellsFor(whole, how);
+	const n = (seeds ?? boxes ?? []).length;
+	/** @type {Piece[]} */
+	const pieces = [];
+	for (let id = 0; id < n; id++) {
+		/** @type {Soup & {open?: boolean}} */
+		let part = whole;
+		let open = false;
+		/** @type {Map<number, number>} planes met twice (two bricks above one): all of them share the lid */
+		const shared = new Map();
+		if (seeds) {
+			const me = seeds[id].map((v, k) => v * weight[k]);
+			const others = seeds
+				.map((s, to) => ({ to, at: s.map((v, k) => v * weight[k]) }))
+				.filter((o) => o.to !== id)
+				.map((o) => ({ ...o, far: Math.hypot(o.at[0] - me[0], o.at[1] - me[1], o.at[2] - me[2]) }))
+				.sort((p, q) => p.far - q.far);
+			for (const o of others) {
+				if (!part.corners.length) break;
+				if (part !== whole) {
+					// nothing of it is nearer to that seed than to its own
+					let reach = 0;
+					for (let i = 0; i < part.corners.length; i += W)
+						reach = Math.max(reach, Math.hypot(part.corners[i] * weight[0] - me[0], part.corners[i + 1] * weight[1] - me[1], part.corners[i + 2] * weight[2] - me[2]));
+					if (o.far > reach * 2) break;
+				}
+				if (o.far < 1e-9) continue;
+				const raw = o.at.map((v, k) => (v - me[k]) * weight[k]);
+				const len = Math.hypot(raw[0], raw[1], raw[2]);
+				const got = cut(part, { n: raw.map((v) => v / len), d: (dot(o.at, o.at) - dot(me, me)) / 2 / len, to: o.to }, size);
+				open ||= got.open;
+				part = got;
+			}
+		} else {
+			/** @type {Map<string, number>} */
+			const done = new Map();
+			for (const p of boxes?.[id] ?? []) {
+				if (!part.corners.length) break;
+				const key = p.n.join() + p.d;
+				const had = done.get(key);
+				if (had !== undefined) {
+					shared.set(p.to, had);
+					continue;
+				}
+				done.set(key, p.to);
+				const got = cut(part, p, size);
+				open ||= got.open;
+				part = got;
+			}
+		}
+		if (part.corners.length < W * 3) continue;
+		part = tidy(part, size);
+		const mass = massOf(part.corners);
+		if (!open && mass.volume < size ** 3 * 1e-9) continue;
+		/** @type {Map<number, number>} */
+		const areas = new Map();
+		for (let t = 0; t < part.mats.length; t++) {
+			if (part.mats[t] >= 0) continue;
+			const i = t * 3 * W;
+			const [p, q, r] = [0, W, W * 2].map((k) => [part.corners[i + k], part.corners[i + k + 1], part.corners[i + k + 2]]);
+			const x = crossed(q.map((v, k) => v - p[k]), r.map((v, k) => v - p[k]));
+			const to = -1 - part.mats[t];
+			areas.set(to, (areas.get(to) ?? 0) + Math.hypot(x[0], x[1], x[2]) / 2);
+		}
+		for (const [to, with_] of shared) if (areas.has(with_)) areas.set(to, /** @type {number} */ (areas.get(with_)) / 2);
+		pieces.push({
+			id,
+			corners: Float64Array.from(part.corners),
+			mats: Int32Array.from(part.mats),
+			center: mass.center,
+			volume: mass.volume,
+			touches: [...areas].map(([to, area]) => ({ to, area })),
+			open
+		});
+	}
+	return pieces;
+}
+
+// ---- how a broken face looks ------------------------------------------------------------------------------------
+
+/** a smooth bump in space, the same for both sides of a crack @param {number} x @param {number} y @param {number} z */
+const bump = (x, y, z) => Math.sin(x * 1.7 + Math.sin(y * 2.3 + z)) * 0.5 + Math.sin(y * 3.1 + Math.sin(z * 2.9 - x)) * 0.3 + Math.sin(z * 5.3 + x * 4.1 + Math.sin(y * 4.7)) * 0.2;
+
+/**
+ * Lids made rough: cut finer, and moved in and out where they do not meet an edge. Two pieces that shared a crack
+ * still fit, because both are moved by the same bump.
+ * @param {Piece} piece @param {{amount: number, times: number, scale: number}} how amount and scale in metres of the mesh
+ * @returns {Piece}
+ */
+export function roughen(piece, how) {
+	if (!how.times || !how.amount) return piece;
+	/** @type {number[]} */
+	const out = [];
+	/** @type {number[]} */
+	const mats = [];
+	/** @type {Map<number, number[][]>} lid -> its triangles, 9 numbers */
+	const lids = new Map();
+	/** @type {Map<number, number[]>} */
+	const normals = new Map();
+	for (let t = 0; t < piece.mats.length; t++) {
+		const i = t * 3 * W;
+		const m = piece.mats[t];
+		if (m >= 0) {
+			for (let k = 0; k < W * 3; k++) out.push(piece.corners[i + k]);
+			mats.push(m);
+			continue;
+		}
+		const tri = [0, W, W * 2].flatMap((q) => [piece.corners[i + q], piece.corners[i + q + 1], piece.corners[i + q + 2]]);
+		const row = lids.get(m);
+		if (row) row.push(tri);
+		else lids.set(m, [tri]);
+		normals.set(m, [piece.corners[i + 3], piece.corners[i + 4], piece.corners[i + 5]]);
+	}
+	for (const [m, list] of lids) {
+		const n = /** @type {number[]} */ (normals.get(m));
+		// the two sides of a crack look opposite ways: count from the one that points up the axes
+		const side = n[0] + n[1] * 1.0001 + n[2] * 1.0002 > 0 ? 1 : -1;
+		let tris = list;
+		for (let turn = 0; turn < how.times; turn++)
+			tris = tris.flatMap((t) => {
+				const mid = (/** @type {number} */ a, /** @type {number} */ b) => [0, 1, 2].map((k) => (t[a * 3 + k] + t[b * 3 + k]) / 2);
+				const [a, b, c] = [t.slice(0, 3), t.slice(3, 6), t.slice(6, 9)];
+				const [ab, bc, ca] = [mid(0, 1), mid(1, 2), mid(2, 0)];
+				return [[...a, ...ab, ...ca], [...ab, ...b, ...bc], [...ca, ...bc, ...c], [...ab, ...bc, ...ca]];
+			});
+		const keyOf = (/** @type {number[]} */ t, /** @type {number} */ q) => [0, 1, 2].map((k) => Math.round((t[q * 3 + k] / how.scale) * 2e4)).join();
+		/** @type {Map<string, number>} an edge only one of them has is the rim */
+		const seen = new Map();
+		for (const t of tris)
+			for (let q = 0; q < 3; q++) {
+				const e = [keyOf(t, q), keyOf(t, (q + 1) % 3)].sort().join('/');
+				seen.set(e, (seen.get(e) ?? 0) + 1);
+			}
+		/** @type {Set<string>} */
+		const rim = new Set();
+		for (const [e, k] of seen) if (k === 1) for (const p of e.split('/')) rim.add(p);
+		for (const t of tris) {
+			for (let q = 0; q < 3; q++) {
+				if (rim.has(keyOf(t, q))) continue;
+				const f = 1 / how.scale;
+				const h = bump(t[q * 3] * f, t[q * 3 + 1] * f, t[q * 3 + 2] * f) * how.amount * side;
+				for (let k = 0; k < 3; k++) t[q * 3 + k] += n[k] * h;
+			}
+			const [a, b, c] = [t.slice(0, 3), t.slice(3, 6), t.slice(6, 9)];
+			let f = unit(crossed(b.map((v, k) => v - a[k]), c.map((v, k) => v - a[k])));
+			if (!f[0] && !f[1] && !f[2]) f = n;
+			const [u, v] = Math.abs(n[1]) > 0.7 ? [0, 2] : Math.abs(n[0]) > 0.7 ? [2, 1] : [0, 1];
+			for (const p of [a, b, c]) out.push(p[0], p[1], p[2], f[0], f[1], f[2], p[u], p[v]);
+			mats.push(m);
+		}
+	}
+	return { ...piece, corners: Float64Array.from(out), mats: Int32Array.from(mats) };
+}
+
+/** the places a collider is made from: no doubles, and no more than it needs @param {Piece} piece @param {number} [most] @returns {Float32Array} */
+export function hullPoints(piece, most = 28) {
+	/** @type {Map<string, number[]>} */
+	const all = new Map();
+	const { size } = boundsOf(piece.corners);
+	for (let i = 0; i < piece.corners.length; i += W) {
+		const p = [piece.corners[i], piece.corners[i + 1], piece.corners[i + 2]];
+		all.set(p.map((v) => Math.round((v / size) * 500)).join(), p);
+	}
+	let list = [...all.values()];
+	if (list.length > most) {
+		/** @type {Set<number[]>} the ones that lie furthest out, in directions spread over a ball */
+		const keep = new Set();
+		for (let i = 0; i < most; i++) {
+			const y = 1 - (2 * (i + 0.5)) / most;
+			const r = Math.sqrt(1 - y * y);
+			const dir = [Math.cos(i * 2.399963) * r, y, Math.sin(i * 2.399963) * r];
+			keep.add(list.reduce((a, p) => (dot(p, dir) > dot(a, dir) ? p : a)));
+		}
+		list = [...keep];
+	}
+	return Float32Array.from(list.flat());
+}

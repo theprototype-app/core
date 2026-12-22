@@ -25,7 +25,7 @@ Scope: a request handed to an agent, what it may do with it, what people see whi
 ## What a task may do
 - **From another agent or AI app, a destructive or screen-moving call asks the agent's owner.** Allow once is that call with those arguments, never the rest of the request. (`agent/agentInboxCore.js`: `destructiveCall`, `screenCall`)
 - **Only the host's own app task covers one model replace of its `target`.** It is bounded per page, so a stream of tasks cannot swap a scene unasked. A `target` on any other message is dropped. (`agent/agentInboxCore.js`: `replacedObject`, `COVER_MAX`)
-- **Stop cancels the running request and its queued ones; a viewer cannot Stop.** Gated calls answer `cancelled` until the next request. (`agent/agentInboxCore.js`; `agentChat.js`: `haltAgent`)
+- **Stop cancels the running request; a viewer may stop only their own, and cannot halt an agent.** Gated calls answer `cancelled` until the next request. (`agent/agentInboxCore.js`; `agentChat.js`: `haltAgent`)
 
 ## What people see
 - **Read a task's state from the thread, and only from the agent it went to.** (`agentChatCore.js`: `taskState`, `agentTaskRows`)

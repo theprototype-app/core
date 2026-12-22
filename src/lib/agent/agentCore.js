@@ -113,12 +113,12 @@ export function toolName(tool) {
  * @property {(name: string, args: any) => {name: string}} [resolveName] repairToolCall
  * @property {() => string} systemPrompt
  * @property {(cap: number) => any} summarize summarizeScene
- * @property {() => any[] | void} beginBatch what it opened, handed back to endBatch
+ * @property {() => any} beginBatch what it opened, handed back to endBatch
  * @property {(call: AgentCall | undefined, tool: string, fn: () => Promise<any>) => Promise<any>} [turn] two-writers: run one
  *   editing call as this caller's turn in a tab another writer also writes to (the person's Assistant); the answer
  *   is fn's, or a "busy" refusal when the other writer's call did not end in time (fn then never ran)
  * @property {() => any} [writers] two-writers: status.writers (nothing when no call runs or waits)
- * @property {(label: string, call?: AgentCall, opened?: any[] | void) => ({left: number, dropped: number} | undefined | void)} endBatch the answer
+ * @property {(label: string, call?: AgentCall, opened?: any) => ({left: number, dropped: number} | undefined | void)} endBatch the answer
  *   (mesh-undo-agents) is set when the commit pushed this caller's own oldest steps off the full undo history
  * @property {() => string|null} peerId
  * @property {() => string|null} role 'admin'|'editor'|'viewer' or null (no roles in this build)

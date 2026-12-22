@@ -76,7 +76,8 @@ const TOOLS = [
 ];
 
 describe.each(TOOLS)('%s waits with its confirmId (%s gate)', (tool, gate) => {
-	const agent = agentOn((name, args) => GATES[gate](name, args));
+	let agent;
+	beforeEach(() => (agent = agentOn((name, args) => GATES[gate](name, args)))); // its own queue: a red row blocks no other
 	const ask = async () => {
 		const first = await agent.exec(tool, {});
 		expect(first.confirmId, JSON.stringify(first)).toBeTruthy();

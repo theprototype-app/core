@@ -44,7 +44,7 @@ import {
 	toggleExpand
 } from '../stores/appStore';
 import { canEditObject, warnViewerReadOnly, draftUuids, clearInboundDraftFlags } from './objectPermissions';
-import { lockMessage, dropMyLocks, heldByOther, heldOf, lockedView as lockedViewStore, busyHooks } from './lockHeld'; // 80a K3 / K4 (busyHooks: plan 90 A2)
+import { lockMessage, dropMyLocks, heldByOther, heldOf, myLocks, lockedView as lockedViewStore, busyHooks } from './lockHeld'; // 80a K3 / K4 (busyHooks: plan 90 A2)
 import { lockOnEdit, editLocksToDrop } from './lockMode'; // 80a K15
 import { isAgentPinned } from './agentLocks.js'; // 113-consent row 6
 import { stripEditOverlays, isEditOverlay } from './editOverlays';
@@ -326,8 +326,8 @@ export function applySelectionSet(uuids, openProperties = false, claim) {
 		} else {
 			const take = claim ? clean.filter((u) => claim.includes(u)) : clean;
 			if (take.length || !claim) peer.send(lockMessage(take, peer.peer.id));
-			// a lock set replaces the one before it; with nothing to take, what left the selection is let go one by one
-			else broadcastSelectionRelease(previous.filter((/** @type {string} */ u) => !clean.includes(u)));
+			// a lock set replaces every hold of ours (an agent's pinned ones stay); one that takes nothing must do the same
+			else broadcastSelectionRelease([...get(myLocks).keys()]);
 		}
 	}
 	// 15-O: explicit request (double-click / context menu / object list), a

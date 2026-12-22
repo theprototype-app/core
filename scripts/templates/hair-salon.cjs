@@ -15,11 +15,11 @@ const WHO = [
 	['Dot', 'curly', 'natural', '#7c2412', 0x8d5a3c, -10],
 	['Eve', 'spiky', 'coarse', '#7fd6c9', 0xd9a27e, 9]
 ];
-const X = (/** @type {number} */ i) => (i - 2) * 2.1;
+const X = (/** @type {number} */ i) => (i - 2) * 1.55;
 const heads = WHO.map(([name, style, preset, color, skin], i) => ({
 	type: 'group',
 	name: `${name} bust`,
-	pos: [X(i), 0, Math.abs(i - 2) * 0.35],
+	pos: [X(i), 0, Math.abs(i - 2) * 0.3],
 	children: [
 		{ type: 'cylinder', name: `${name} stand`, color: 0x2b2e36, r: 0.36, r2: 0.44, h: 0.9, pos: [0, 0.45, 0], roughness: 0.35 },
 		{ type: 'cylinder', name: `${name} neck`, color: skin, r: 0.15, r2: 0.24, h: 0.5, pos: [0, 1.12, -0.03], roughness: 0.6 },
@@ -41,19 +41,20 @@ module.exports = {
 	env: {
 		preset: 'custom',
 		base: 'studio',
-		exposure: 1.05,
-		background: { top: '#3a3550', bottom: '#8a6f78' },
-		sun: { color: '#fff0dc', intensity: 2.4, dir: [-0.45, 0.8, 0.75] },
-		hemi: { sky: '#cfd6ff', ground: '#6a4f48', intensity: 0.7 }
+		exposure: 1.35,
+		background: { top: '#8f86b8', bottom: '#e8c6bd' },
+		sun: { color: '#fff0dc', intensity: 3.6, dir: [-0.45, 0.8, 0.75] },
+		hemi: { sky: '#cfd6ff', ground: '#b08a7c', intensity: 1.7 }
 	},
-	view: { pos: [0, 2.35, 7.2], target: [0, 1.45, 0] },
+	view: { pos: [0, 2.2, 7.6], target: [0, 1.4, 0] },
 	objects: [
-		{ type: 'cylinder', name: 'Floor', color: 0x5a4650, r: 7.5, h: 0.2, pos: [0, -0.1, 0], roughness: 0.7, physics: { mode: 'static' } },
+		{ type: 'cylinder', name: 'Floor', color: 0xb58d90, r: 7.5, h: 0.2, pos: [0, -0.1, 0], roughness: 0.7, physics: { mode: 'static' } },
 		...heads,
 		{ type: 'box', name: 'Dryer switch', color: 0xf0a33c, size: [0.5, 0.5, 0.2], bevel: 0.06, pos: [-1.1, 0.45, 2.7], roughness: 0.4, physics: { mode: 'static' } },
 		{ type: 'box', name: 'Shower switch', color: 0x3c9df0, size: [0.5, 0.5, 0.2], bevel: 0.06, pos: [1.1, 0.45, 2.7], roughness: 0.4, physics: { mode: 'static' } },
 		{ type: 'box', name: 'Dryer label', color: 0xffffff, size: [0.26, 0.06, 0.02], pos: [-1.1, 0.45, 2.81] },
 		{ type: 'box', name: 'Shower label', color: 0xffffff, size: [0.06, 0.26, 0.02], pos: [1.1, 0.45, 2.81] },
+		{ type: 'light', kind: 'spot', name: 'Key light', color: 0xfff2e2, intensity: 90, angle: 0.7, penumbra: 0.7, distance: 16, pos: [-2.5, 4.6, 6], target: [0, 1.5, 0], castShadow: false },
 		{ type: 'light', kind: 'point', name: 'Rim light', color: 0xffb48a, intensity: 14, distance: 9, pos: [-3.6, 3.4, -3] },
 		{ type: 'light', kind: 'point', name: 'Back light', color: 0x8ab4ff, intensity: 14, distance: 9, pos: [3.6, 3.4, -3] }
 	],

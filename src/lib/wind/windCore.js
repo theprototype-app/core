@@ -10,6 +10,19 @@
  */
 
 export const MAX_WIND = 40;
+/** the named winds (the Wind section's chips, the AI's `wind`) @type {Readonly<Record<string, Wind | null>>} */
+export const WIND_PRESETS = Object.freeze({
+	still: null,
+	breeze: { direction: 0, strength: 3, gust: 0.4 },
+	windy: { direction: 0, strength: 8, gust: 0.5 },
+	strong: { direction: 0, strength: 14, gust: 0.6 },
+	storm: { direction: 0, strength: 24, gust: 0.8 }
+});
+/** the preset whose strength and gusts a wind has, or null @param {Wind | null} wind */
+export function windPresetOf(wind) {
+	for (const [k, p] of Object.entries(WIND_PRESETS)) if (p ? wind?.strength === p.strength && wind.gust === p.gust : !wind) return k;
+	return null;
+}
 /** scene wind and zones together never pass this (m/s) */
 export const MAX_WIND_TOTAL = 60;
 
@@ -17,6 +30,8 @@ const TAU = 2 * Math.PI;
 // whole cycles per day, so nothing jumps when the clock wraps at UTC midnight
 const GUST_A = TAU * 0.31;
 const GUST_B = TAU * 0.135;
+/** the two gust frequencies in rad/s, for a shader that integrates the gust itself */
+export const GUST_RATES = Object.freeze([GUST_A, GUST_B]);
 
 /** @param {any} v @param {number} d @param {number} lo @param {number} hi */
 const num = (v, d, lo, hi) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
@@ -44,6 +59,31 @@ export function gustFactor(wind, x, z, time) {
 	const a = (wind.direction * Math.PI) / 180;
 	const lag = (x * Math.cos(a) - z * Math.sin(a)) / Math.max(2, wind.strength);
 	return 1 + wind.gust * 0.6 * (0.6 * Math.sin(GUST_A * (time - lag)) + 0.4 * Math.sin(GUST_B * (time - lag) + 1.7));
+}
+
+/**
+ * The gust's two phases at a place and time, wrapped to 0..2pi: what a shader needs to carry a particle through
+ * its whole life (32-bit floats cannot hold the seconds of a day times a frequency).
+ * @param {Wind} wind @param {number} x @param {number} z @param {number} time @returns {[number, number]}
+ */
+export function gustPhases(wind, x, z, time) {
+	const a = (wind.direction * Math.PI) / 180;
+	const t = time - (x * Math.cos(a) - z * Math.sin(a)) / Math.max(2, wind.strength);
+	const wrap = (/** @type {number} */ v) => ((v % TAU) + TAU) % TAU;
+	return [wrap(GUST_A * t), wrap(GUST_B * t + 1.7)];
+}
+
+/**
+ * How far the air has carried a particle by `age`, in seconds of steady wind: the gust integrated in closed form over
+ * its life, so a live drop never jumps when the gust changes. `now` = its age when `phases` were taken (a trail asks
+ * for younger ages of the same particle). The particle shaders hold the same line (particleShader.js,
+ * cinematic/fxCover.js).
+ * @param {number[]} phases @param {number} gust @param {number} age @param {number} now
+ */
+export function carriedSeconds(phases, gust, age, now = age) {
+	const a = phases[0] - GUST_A * now;
+	const b = phases[1] - GUST_B * now;
+	return age + gust * 0.6 * ((0.6 / GUST_A) * (Math.cos(a) - Math.cos(a + GUST_A * age)) + (0.4 / GUST_B) * (Math.cos(b) - Math.cos(b + GUST_B * age)));
 }
 
 /**
@@ -76,6 +116,35 @@ function addZone(q, x, y, z, out) {
 	out[0] += q.dir[0] * k;
 	out[1] += q.dir[1] * k;
 	out[2] += q.dir[2] * k;
+}
+
+/** at most this many zones blow at once, first by node id, so every device keeps the same ones */
+export const MAX_ZONES = 16;
+export const ZONE_SHAPES = Object.freeze(['fan', 'tunnel', 'blast']);
+/** the way a zone's object faces @type {Record<string, [number, number, number]>} */
+export const ZONE_AXES = Object.freeze({ '+z': [0, 0, 1], '-z': [0, 0, -1], '+x': [1, 0, 0], '-x': [-1, 0, 0], '+y': [0, 1, 0], '-y': [0, -1, 0] });
+
+/**
+ * A Wind Zone node's data as a zone (data from a peer or a file: known shape, finite and in range).
+ * @param {any} data @param {number[]} pos @param {number[]} dir a unit vector, world space @returns {WindZone}
+ */
+export function zoneOf(data, pos, dir) {
+	const d = data ?? {};
+	return {
+		shape: ZONE_SHAPES.includes(d.shape) ? d.shape : 'fan',
+		pos,
+		dir,
+		strength: d.enabled === false || d.enabled === 0 ? 0 : num(d.strength, 8, -MAX_WIND, MAX_WIND),
+		length: num(d.length, 6, 0.1, 200),
+		radius: num(d.radius, 1.5, 0.05, 100),
+		falloff: num(d.falloff, 0.5, 0, 1)
+	};
+}
+
+/** a wind as an outside reader wants it: speed (m/s) and heading (degrees, 0 = +x, 90 = -z) @param {number[]} v */
+export function windReading(v) {
+	const flat = Math.hypot(v[0], v[2]);
+	return { speed: Math.hypot(v[0], v[1], v[2]), direction: flat < 1e-6 ? 0 : (Math.atan2(-v[2], v[0]) * 180) / Math.PI };
 }
 
 /**

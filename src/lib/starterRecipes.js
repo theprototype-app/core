@@ -4,6 +4,7 @@
 //   · Door (walk up)     a sensor zone around the door; On Enter (player) opens, On Exit closes
 //                        (85-nodes Q9 "On Near": shared, because sensor edges replicate)
 //   · Bell               On Click / On Hover / On Hit → Hover Animate (swing + ring)
+//   · Fan / Wind tunnel  a Wind Zone on the object: what follows the scene wind moves in it
 //   · Guard              a closed Path around it + Path patrol; a sensor "sight" box (8 x 8 m) walks the
 //                        same route, and a player stepping into it → Announce "Spotted!" + a whistle
 //                        (shared: sensor edges replicate; a chase waits for 61-nav)
@@ -33,7 +34,9 @@ export const STARTER_RECIPES = [
 	{ id: 'door', label: 'Door (click to open)', icon: 'door-open', tooltip: 'On Click opens and closes it: a quarter turn, shared and saved' },
 	{ id: 'door-walk', label: 'Door (opens when you walk up)', icon: 'door-open', tooltip: 'A sensor zone around the door: walking in opens it, walking out closes it' },
 	{ id: 'bell', label: 'Bell', icon: 'bell', tooltip: 'Click, point at or knock it: it swings and rings for everyone' },
-	{ id: 'guard', label: 'Guard', icon: 'shield', tooltip: 'Walks a loop path around where it stands; says "Spotted!" when a player steps into its sight' }
+	{ id: 'guard', label: 'Guard', icon: 'shield', tooltip: 'Walks a loop path around where it stands; says "Spotted!" when a player steps into its sight' },
+	{ id: 'fan', label: 'Fan (blows air)', icon: 'sparkles', tooltip: 'Blows along the way it faces: flags, plants, hair, smoke and rain that follow the scene wind move in it' },
+	{ id: 'windtunnel', label: 'Wind tunnel', icon: 'sparkles', tooltip: 'An even stream of air from this object: flags, plants, hair, smoke and rain that follow the scene wind move in it' }
 ];
 
 let seq = 0;
@@ -138,7 +141,35 @@ function buildRecipe(id, owner) {
 		const edges = [makeEdge(sightPatrol, sightSel), makeEdge(spot, spotSel), makeEdge(spot, spotted, 'trigger'), makeEdge(spot, alarm, 'trigger')];
 		return { nodes, edges, made: [pathUuid, sight.uuid] };
 	}
+	if (id === 'fan' || id === 'windtunnel') {
+		// a cylinder's face is its top; anything else blows out of its front
+		const axis = owner.userData?.geometryParams?.gtype === 'Cylinder' || owner.geometry?.type === 'CylinderGeometry' ? '+y' : '+z';
+		return { nodes: [makeNode('windzone', 0, 0, { axis, ...(id === 'fan' ? {} : { shape: 'tunnel', length: 10, strength: 14 }) })], edges: [], made: [] };
+	}
 	return { error: 'Unknown recipe.' };
+}
+
+/**
+ * Add menu, Effects: a fan or a wind tunnel standing at `point`, blowing along the ground. One undo step.
+ * @param {'fan' | 'windtunnel'} id @param {number[] | null | undefined} point
+ */
+export function placeWindMaker(id, point) {
+	beginHistoryBatch();
+	try {
+		const fan = spawnAtPoint(id === 'fan' ? '/create Cylinder 0.6 0.6 0.15' : '/create Cylinder 1.2 1.2 0.3', point);
+		if (!fan?.uuid) return null;
+		fan.rotation.set(Math.PI / 2, 0, 0);
+		fan.position.y += id === 'fan' ? 0.7 : 1.3;
+		/** @type {any} */
+		const peer = get(peers);
+		peer?.send({ type: 'move', uuid: fan.uuid, pos: fan.position.toArray(), rot: fan.rotation.toArray(), scale: fan.scale.toArray() });
+		renameObject(fan.uuid, id === 'fan' ? 'Fan' : 'Wind tunnel');
+		setPhysicsFor(fan.uuid, { mode: 'static' }); // scenery: it must not tumble when a simulation starts
+		insertStarterRecipe(id, fan.uuid);
+		return fan;
+	} finally {
+		endHistoryBatch(id === 'fan' ? 'Add fan' : 'Add wind tunnel');
+	}
 }
 
 /**

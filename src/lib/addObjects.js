@@ -129,7 +129,7 @@ export function buildAddChildren(pointOf) {
 		// and saves like any object)
 		{
 			label: 'Effects',
-			children: PARTICLE_PRESETS.map((preset) => ({
+			children: [...PARTICLE_PRESETS.map((preset) => ({
 				label: preset.name,
 				tooltip: 'Place a ' + preset.name + ' particle emitter',
 				action: () => {
@@ -156,7 +156,16 @@ export function buildAddChildren(pointOf) {
 						if (peer) peer.send({ type: 'move', uuid: object.uuid, pos: object.position.toArray(), rot: object.rotation.toArray(), scale: object.scale.toArray() });
 					}
 				}
-			}))
+			})),
+			// scene wind: an object that blows. The recipe module reaches this one, so it loads on the press
+			...(/** @type {const} */ ([['fan', 'Fan'], ['windtunnel', 'Wind tunnel']])).map(([id, label]) => ({
+				label,
+				tooltip: 'Place a ' + label.toLowerCase() + ': flags, plants, hair, smoke and rain that follow the scene wind move in it',
+				action: () => {
+					const point = pointOf();
+					void import('./starterRecipes.js').then((m) => m.placeWindMaker(id, point));
+				}
+			}))]
 		},
 		// 93 LP1 / LP3: the level-change doorway and the save point (records on userData, gameLevels/objects.js)
 		{

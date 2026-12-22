@@ -4,6 +4,7 @@
 // Nodes.svelte component key) and `eval` (evalNodeBody's case; runtime helpers come in as `rt`).
 // A LEAF: nothing here imports the runtime. Adding a node = one entry in this file.
 import { CORE_NODE_VERSIONS } from '../nodeVersions.js'; // 2.0: per-node versions (the steps live there, a leaf)
+import { windReading } from '../../wind/windCore.js'; // pure
 
 /** @type {import('../registry.js').NodeFamily} */
 export default {
@@ -63,6 +64,42 @@ export default {
 				const target = input('target', null) || rt.implicitOwnerOf(node);
 				return typeof target === 'string' && ctx && ctx.speed ? ctx.speed(target) : 0;
 			}
+		},
+		// the air where an object stands: a windmill's speed, a weather vane's heading, a gust as an event (compare it)
+		{
+			type: 'readwind',
+			label: 'Read Wind',
+			defaults: {},
+			inputs: ['target'],
+			inputLabels: { target: 'target object' },
+			note: 'Speed in m/s; direction in degrees (0 = +x, 90 = -z). With no object it reads the wind at the origin.',
+			sockets: { out: 'number', in: { target: 'object' }, outHandles: { direction: 'number', vector: 'vector3' } },
+			card: 'AnimationNode',
+			eval(node, { input, time }, rt) {
+				const target = input('target', null) || rt.implicitOwnerOf(node);
+				const e = typeof target === 'string' ? rt.sceneObjects?.getObjectByProperty('uuid', target)?.matrixWorld?.elements : null;
+				const v = rt.windAt(e ? e[12] : 0, e ? e[13] : 0, e ? e[14] : 0, rt.effectTime(time));
+				const { speed, direction } = windReading(v);
+				return { __default: speed, __handles: { direction, vector: v } };
+			}
+		},
+		// the wind of the whole scene from logic (a storm that starts, a slider): over the scene's own wind while it is
+		// on. State, not a press, so someone who joins later has the same wind
+		{
+			type: 'setwind',
+			label: 'Set Wind',
+			defaults: { strength: 8, direction: 0, gust: 0.5, enabled: true },
+			inputs: ['enabled'],
+			inputLabels: { enabled: 'on' },
+			params: [
+				{ key: 'strength', kind: 'range', min: 0, max: 40, step: 0.5, doc: 'm/s (3 a breeze, 8 windy, 14 strong, 24 a storm)' },
+				{ key: 'direction', kind: 'range', min: -180, max: 180, step: 1, doc: 'degrees it blows toward: 0 = +x, 90 = -z' },
+				{ key: 'gust', kind: 'range', min: 0, max: 1, step: 0.05 },
+				{ key: 'enabled', kind: 'toggle', label: 'on' }
+			],
+			note: 'While it is on, this is the wind of the scene; off gives the scene its own wind back.',
+			sockets: { out: 'effect', in: { strength: 'number', direction: 'number', gust: 'number', enabled: 'boolean' } },
+			card: 'AnimationNode'
 		},
 		// B6: the numbers a rule graph asks for — how tall is this, where is its
 		// top. From colliderSpecOf, the same spec physics builds the body from.

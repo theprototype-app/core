@@ -8,6 +8,7 @@ import { buildSurface, surfaceInstancesOf, maskOf, maskIsEmpty, passesMask, spla
 import { lodObject, releaseOwner } from './lod';
 import { EXPLICIT_MIN_TRIANGLES } from './lodCore';
 import { registerThinMesh, unregisterThinMesh } from './scatterThin';
+import { blowScatter, stillScatter } from './wind/scatterWind.js';
 
 // 47 T1 + T2 — HOW A PAINTED / SCATTERED TERRAIN LOOKS, on every peer. A LEAF: three, the
 // scene store and the two pure cores; no history, no peers (terrainPaint.js is the write
@@ -500,6 +501,7 @@ function clearHolder(holder) {
 	releaseOwner(holder); // 47-int: the cells' LOD entries (lod.js holds them until their owner lets go)
 	for (const child of [...holder.children]) {
 		unregisterThinMesh(child);
+		stillScatter(child);
 		holder.remove(child);
 		child.dispose?.();
 	}
@@ -823,6 +825,16 @@ function layoutScatter(object, holder, sets) {
 				if (inst.src === src) mine.push(k);
 			});
 			if (!mine.length) return;
+			const span = { min: Infinity, max: -Infinity };
+			let meanScale = 0;
+			if (set.wind) {
+				for (const { geometry } of parts) {
+					if (!geometry.boundingBox) geometry.computeBoundingBox();
+					span.min = Math.min(span.min, geometry.boundingBox.min.y);
+					span.max = Math.max(span.max, geometry.boundingBox.max.y);
+				}
+				for (const k of mine) meanScale += (all[k].scale ?? 1) / mine.length;
+			}
 			for (const part of parts) {
 				// 47-int (46 LOD): a dense model takes levels. One centre for instances spread over a
 				// whole terrain means nothing, so a LOD'd part is split into cells — each cell picks
@@ -848,6 +860,7 @@ function layoutScatter(object, holder, sets) {
 					if (lodded) lodObject(mesh, {}, holder);
 					// 51: far instances thin to this device's budget (draws only — colliders read the set)
 					registerThinMesh(mesh, trianglesOfGeo(part.geometry));
+					if (set.wind) blowScatter(mesh, holder, set.wind, span, meanScale);
 				}
 			}
 		});

@@ -166,6 +166,14 @@ export function sourceOf(s) {
 	return null;
 }
 
+const PLANT = /grass|plant|flower|tree|bush|fern|reed|wheat|corn|leaf|leaves|shrub|palm|pine|birch|willow|bamboo|vine|ivy|tulip|rose|daisy|lily|crop|hedge|sapling|clover|moss/i;
+/** Does a source read as a plant by its name? A NEW set of plants follows the scene wind (absent = it does not, so
+ * every saved set stays as it was). @param {any} s */
+export function isPlantSource(s) {
+	const n = sourceOf(s);
+	return !!n && n.kind !== 'primitive' && PLANT.test((n.item || n.name || '') + ' ' + (n.path || '').split('/').pop());
+}
+
 /** A stable key for "the same source" (the brush paints into the set that matches it). @param {any} s */
 export function sourceKey(s) {
 	const n = sourceOf(s);
@@ -188,6 +196,7 @@ export function sourceKey(s) {
  *             seed) keeps them, keyed by the slot
  *   sources   a MIXED set [{source, w}] (2..8, weights > 0); `source` stays sources[0]
  *   pick      one byte per PAINTED instance in a mixed set: which source it drew
+ *   wind      0..1 how much it leans in the scene wind; absent = it stands still
  *   tint      0..1 colour variation, `sink` metres pushed into the ground (x the instance scale)
  *   host+box  51-surface: `host: 'mesh'` = the set lives on a NON-terrain mesh (any rock, sphere,
  *             house): its painted records are 16 bytes (scatterSurfaceCore — xyz over the stored
@@ -249,6 +258,8 @@ export function normalizeScatter(block, decode) {
 		if (tint) set.tint = tint;
 		const sink = clampNum(s.sink, SINK_MIN, SINK_MAX);
 		if (sink) set.sink = sink;
+		const wind = clampNum(s.wind, 0, 1);
+		if (wind) set.wind = wind;
 		sets.push(set);
 	}
 	return { v: blockVersion(sets), sets };
@@ -256,7 +267,7 @@ export function normalizeScatter(block, decode) {
 
 /** @typedef {{id: string, source: any, align: boolean, data: string, count: number, collider?: string,
  *   seed?: number, gen?: Gen, ov?: Record<string, Override>, sources?: {source: any, w: number}[],
- *   pick?: string, tint?: number, sink?: number, host?: 'mesh', box?: number[]}} ScatterSet */
+ *   pick?: string, tint?: number, sink?: number, wind?: number, host?: 'mesh', box?: number[]}} ScatterSet */
 
 /** 51-surface: a stored record box [minX, minY, minZ, sizeX, sizeY, sizeZ] (sizes > 0), else null
  * @param {any} box @returns {number[] | null} */
@@ -272,7 +283,7 @@ function boxOf(box) {
 /** 1 while every set is the 1.38 shape (so an untouched scene saves byte-identical), else 2
  * @param {ScatterSet[]} sets */
 export function blockVersion(sets) {
-	return sets.some((s) => s.gen || s.sources || s.tint || s.sink || s.host) ? 2 : SCATTER_VERSION;
+	return sets.some((s) => s.gen || s.sources || s.tint || s.sink || s.wind || s.host) ? 2 : SCATTER_VERSION;
 }
 
 export const SINK_MIN = -2;

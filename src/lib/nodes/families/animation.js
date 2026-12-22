@@ -585,6 +585,31 @@ export default {
 			},
 			card: 'AnimationNode'
 		},
+		// WIND ZONE: a fan, a wind tunnel or a blast of air on an object; everything that follows the scene wind feels it
+		{
+			type: 'windzone',
+			label: 'Wind Zone',
+			defaults: { shape: 'fan', strength: 8, length: 6, radius: 1.5, falloff: 0.5, axis: '+z', enabled: true },
+			inputs: ['enabled'],
+			inputLabels: { enabled: 'on' },
+			params: [
+				{ key: 'shape', kind: 'select', options: ['fan', 'tunnel', 'blast'], doc: 'fan = strongest at the object, spreading and fading; tunnel = even along its length; blast = outwards in every direction' },
+				{ key: 'strength', kind: 'range', min: -40, max: 40, step: 0.5, doc: 'm/s; negative sucks air in' },
+				{ key: 'length', kind: 'range', min: 0.5, max: 50, step: 0.5, showIf: { shape: ['fan', 'tunnel'] }, doc: 'metres' },
+				{ key: 'radius', kind: 'range', min: 0.1, max: 20, step: 0.1, doc: 'metres' },
+				{ key: 'falloff', kind: 'range', min: 0, max: 1, step: 0.05, doc: 'how soft the edge is' },
+				{ key: 'axis', kind: 'select', label: 'blows along', options: ['+z', '-z', '+x', '-x', '+y', '-y'], showIf: { shape: ['fan', 'tunnel'] } },
+				{ key: 'enabled', kind: 'toggle', label: 'on' }
+			],
+			note: 'Moves what follows the scene wind: new sway, jiggle and particles. It does not push physics bodies or players.',
+			sockets: { out: 'effect', in: { strength: 'number', length: 'number', radius: 'number', enabled: 'boolean' } },
+			aliases: ['fan', 'windtunnel', 'blower'],
+			flags: ['poseFree', 'directTarget'],
+			tick(anim, { object, data }, rt) {
+				rt.noteWindZone(anim.id + '|' + object.uuid, object, data);
+			},
+			card: 'AnimationNode'
+		},
 		// 85 N5: FLOWING WATER — the material's maps scroll with the current and the surface swells;
 		// a mesh with no normal map borrows the procedural ripples (the Water preset's)
 		{

@@ -158,7 +158,7 @@ async function list(args) {
  * @param {{hash: string, name: string}} target @param {'save' | 'discard' | 'none'} unsaved @param {string} by
  */
 async function doSwitch(target, unsaved, by) {
-	const { currentLevel, publishCurrentIfChanged, saveSceneAsLevel, travelToLevel, levelSceneName } = await import('../levels');
+	const { currentLevel, publishCurrentIfChanged, saveSceneAsLevel, travelToLevel, levelSceneName, keptPrivate } = await import('../levels');
 	const { activeFolder } = await import('../explorer');
 	const before = /** @type {any} */ (get(currentLevel));
 	const here = before?.name || 'This scene';
@@ -187,7 +187,7 @@ async function doSwitch(target, unsaved, by) {
 		if (!kept) return fail('the unsaved changes could not be kept in Sessions, so nothing was opened (the scene on screen is as it was)');
 	}
 	switches.note();
-	const ok = await travelToLevel(target.hash, '', { private: false, askModules: false, freshGame: true });
+	const ok = await travelToLevel(target.hash, '', { private: keptPrivate(target.name), askModules: false, freshGame: true });
 	if (!ok) return fail('"' + target.name + '" could not be opened (its file may not be on this device yet)', saved ? { saved } : undefined);
 	debug.opened++;
 	debug.last = { opened: target.name, saved, at: Date.now() };
@@ -210,9 +210,9 @@ async function doSwitch(target, unsaved, by) {
 /** the line's Back: the person's own guarded open of the scene they left @param {string} name */
 async function backTo(name) {
 	const { guardSceneReplace } = await import('../sceneOpenGuard');
-	const { travelToScene } = await import('../levels');
+	const { travelToScene, keptPrivate } = await import('../levels');
 	if (!(await guardSceneReplace(name))) return;
-	await travelToScene(name);
+	await travelToScene(name, { private: keptPrivate(name) });
 }
 
 /** @param {any} args */
@@ -479,9 +479,10 @@ async function proposeVersion(v, lv) {
 		payload = null;
 	}
 	if (!payload) return fail('that version could not be read (its file may not be on this device yet: try again once it has arrived)');
+	const secret = lv.keptPrivate(v.name);
 	const afterApply = () => {
 		publishSceneVersion(v.name, v.hash);
-		lv.currentLevel.set({ hash: v.hash, name: v.name, signature: lv.sceneSignature(payload) });
+		lv.currentLevel.set({ hash: v.hash, name: v.name, signature: lv.sceneSignature(payload), ...(secret ? { private: true } : {}) });
 		lv.hideOldVersions(v.name);
 	};
 	const applied = await requestLoadPayload({ ...payload, name: v.name }, { backup: false, quiet: true, afterApply });

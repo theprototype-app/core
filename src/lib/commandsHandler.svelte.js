@@ -43,6 +43,7 @@ import { applyFlowPathTo } from '$lib/sim/flowPathObject.js'; // 36-fb F24
 import { normalizePortal, normalizeCheckpoint } from '$lib/gameLevels/objects.js'; // 93 LP1 / LP3
 import { applyTextPathTo, bumpTextTurn } from '$lib/textPathObject.js'; // 64 D2
 import { runSceneClearHandlers } from '$lib/moduleSDK'
+import { privateSceneCleared } from '$lib/privateHold.js' // a leaf
 import { annotations } from '$lib/annotationsHandler'
 import { isViewer, warnViewerReadOnly, clearInboundDraftFlags } from '$lib/objectPermissions'
 import { isHeldOut, peerLabel } from '$lib/peerModeration' // 55 A9
@@ -332,6 +333,7 @@ export function clearSceneLocal(opts = {}) {
         for (const child of doomed) disposeTree(child, { keep });
     }
     sceneObjects?.clear();
+    privateSceneCleared(); // a private open that stopped half way: its objects are gone now
     runSceneClearHandlers({ shared: !!opts.shared }); // modules remove their scene-root content
     annotations.set([]);
     lockedObjects.set([]);

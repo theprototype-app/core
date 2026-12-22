@@ -96,7 +96,8 @@ export async function exportSessionZip(payload, opts = { assets: true, packs: fa
 		presetFiles = done.files;
 		opts.report = done.report;
 	}
-	const { sceneAssetList } = await import('./sceneAssets');
+	const { sceneAssetList, refreshSceneAssetsNow } = await import('./sceneAssets');
+	refreshSceneAssetsNow(); // the list lags a change (and a scene switch) by 400 ms: a file is written from what is here now
 	const { itemByHash, itemBlob } = await import('./explorer');
 	// B3 (.tpscene): the include-checkboxes — flow strips nodes/edges, assets
 	// toggles the hash bundle, packs adds the imported-pack section below

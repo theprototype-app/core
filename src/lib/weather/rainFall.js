@@ -13,7 +13,7 @@ const FALLS = 650;
 /** the same box for the Cinematic twin (cinematic/wetCover.js); fall in m/s */
 export const RAIN_BOX = Object.freeze({ wide: WIDE, high: HIGH, fall: (FALLS * HIGH) / 1000 });
 /** streaks, splash rings, thrown drops, drips off edges */
-const COUNT = { pc: [11000, 1800, 2400, 6000], phone: [700, 160, 0, 0], quest: [600, 140, 0, 0] };
+const COUNT = { pc: [12000, 1600, 1600, 6000], phone: [700, 160, 0, 0], quest: [600, 140, 0, 0] };
 /** the lamps nearest to the viewer that light the drops: place + reach, colour x strength */
 const LAMPS = 4;
 const LAMP_AT = new Float32Array(LAMPS * 4);
@@ -63,7 +63,7 @@ const STREAK = /* glsl */ `
 		// never thinner than about a pixel: a far streak fades instead of flickering
 		p += side * position.x * (0.004 + 0.0011 * far) + vec3((seed.x - 0.5) * 0.16, 1.0, (seed.z - 0.5) * 0.16) * position.y * (0.22 + 0.38 * seed.w);
 		vAt = position.xy * 2.0;
-		vFade = (1.0 - smoothstep(5.0, ${(WIDE / 2).toFixed(1)}, far)) * smoothstep(0.3, 1.2, far) * (0.5 + 0.5 * seed.w);
+		vFade = (1.0 - smoothstep(7.0, ${(WIDE / 2).toFixed(1)}, far)) * smoothstep(0.3, 1.2, far) * (0.5 + 0.5 * seed.w);
 		if (tpWet[1].w > 0.5 && p.y < topAt(p.xz)) vFade = 0.0;
 		vTone = toneAt(p);
 		gl_Position = vFade > 0.0 ? projectionMatrix * viewMatrix * vec4(p, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
@@ -86,26 +86,35 @@ const SPLASH = /* glsl */ `
 		gl_Position = vFade > 0.0 ? projectionMatrix * viewMatrix * vec4(p, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
 	}`;
 
-// a drop a splash throws up: a short arc beside the ring of the same beat
+// what a splash throws up: a small crown of drops on one upright card, over the ring of the same beat
 const SPRAY = /* glsl */ `
 	${HEAD}
+	varying float vAge;
 	void main() {
 		float beat = tpWet[0].z * 3.0 + seed.w;
-		float age = fract(beat);
 		float turn = mod(floor(beat), 97.0);
+		vAge = fract(beat);
 		vec2 xz = round_(fract(seed.xz + turn * vec2(0.618034, 0.381966)) * ${WIDE.toFixed(1)});
 		float y = topAt(xz);
-		float way = 6.2832 * fract(seed.y * 7.0 + turn * 0.37);
-		vec3 p = vec3(xz.x, y, xz.y) + vec3(cos(way), 0.0, sin(way)) * (0.02 + 0.13 * age);
-		p.y += (0.16 + 0.16 * fract(seed.y * 13.0)) * 4.0 * age * (1.0 - age);
+		float big = 0.09 + 0.09 * fract(seed.y * 13.0);
+		vec3 p = vec3(xz.x, y, xz.y);
 		float far = length(p - cameraPosition);
 		vec3 side = normalize(cross(vec3(0.0, 1.0, 0.0), p - cameraPosition) + vec3(1e-5, 0.0, 0.0));
-		p += (side * position.x + vec3(0.0, position.y * 1.7, 0.0)) * (0.008 + 0.0012 * far);
+		p += side * position.x * big * 2.0 + vec3(0.0, (position.y + 0.5) * big * 1.6, 0.0);
 		vAt = position.xy * 2.0;
-		vFade = (1.0 - age * age) * (1.0 - smoothstep(5.0, 10.0, far)) * step(-9e3, y);
-		vTone = toneAt(p);
+		vFade = (1.0 - vAge * vAge) * (1.0 - smoothstep(6.0, 12.0, far)) * step(-9e3, y);
+		vTone = toneAt(p) * 1.3;
 		gl_Position = vFade > 0.0 ? projectionMatrix * viewMatrix * vec4(p, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
 	}`;
+const CROWN = /* glsl */ `
+	float a = 0.0;
+	for (int i = -2; i <= 2; i++) {
+		float k = float(i);
+		vec2 at = vec2(k * 0.42 * vAge, -0.95 + (7.4 - 0.9 * k * k) * vAge * (1.0 - vAge));
+		vec2 d = (vAt - at) * vec2(1.0, 0.55);
+		a += 1.0 - smoothstep(0.04, 0.16, length(d));
+	}
+	a = min(a, 1.0) * 0.55;`;
 
 // a drip: from a spot of its own it looks along one line for the edge of something overhead, and falls from there
 const DRIP = /* glsl */ `
@@ -141,11 +150,12 @@ const DRIP = /* glsl */ `
 	}`;
 
 const fragment = (/** @type {string} */ shape) => /* glsl */ `
+	${shape === CROWN ? 'varying float vAge;' : ''}
 	varying vec2 vAt;
 	varying float vFade;
 	varying vec3 vTone;
 	void main() {
-		float a = ${shape};
+		${shape === CROWN ? shape : `float a = ${shape};`}
 		gl_FragColor = vec4(vTone, a * vFade);
 		#include <tonemapping_fragment>
 		#include <colorspace_fragment>
@@ -224,10 +234,10 @@ export function tickRainFall(scene, tier, level, light, now) {
 		const u = { value: 1 };
 		const bead = '(1.0 - smoothstep(0.4, 1.0, length(vAt))) * 0.6';
 		const parts = [
-			layer('rain-streaks', drops, STREAK, '(1.0 - abs(vAt.x)) * (1.0 - vAt.y * vAt.y) * 0.34', u),
+			layer('rain-streaks', drops, STREAK, '(1.0 - abs(vAt.x)) * (1.0 - vAt.y * vAt.y) * 0.42', u),
 			layer('rain-splashes', splashes, SPLASH, '(1.0 - smoothstep(0.1, 0.35, abs(length(vAt) - 0.75))) * 0.4', u)
 		];
-		if (spray) parts.push(layer('rain-spray', spray, SPRAY, bead, u));
+		if (spray) parts.push(layer('rain-spray', spray, SPRAY, CROWN, u));
 		if (drips) parts.push(layer('rain-drips', drips, DRIP, bead, u));
 		const root = new THREE.Group();
 		root.name = 'rain-fall';

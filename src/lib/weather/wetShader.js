@@ -120,6 +120,8 @@ const BODY = /* glsl */ `
 	float wetFlat = smoothstep(0.93, 0.985, wetUp);
 	if (wetFlat > 0.0 && wetStand > 0.0) {
 		float low = 0.7 * tpWetNoise(vec3(wetP.x * 0.45, 3.0, wetP.z * 0.45)) + 0.3 * tpWetNoise(vec3(wetP.x * 1.7, 9.0, wetP.z * 1.7));
+		// joints and dirt are dark and lie low: the water's edge follows the stones
+		low += 0.22 * (clamp(dot(material.diffuseColor, vec3(0.3, 0.6, 0.1)) * 3.0, 0.0, 1.0) - 0.5);
 		wetPool = smoothstep(low - 0.03, low + 0.05, wetStand * 0.95) * wetFlat;
 		wetFilm = max(wetFilm, wetPool);
 	}
@@ -129,7 +131,7 @@ const BODY = /* glsl */ `
 		material.sheenColor *= 1.0 - 0.8 * wetFilm;
 	#endif
 	float wetDark = wetFilm * wetPorous;
-	vec3 wetTint = pow(max(material.diffuseColor, vec3(1e-4)), vec3(1.0 + 0.5 * wetDark)) * (1.0 - 0.42 * wetDark) * (1.0 - 0.35 * wetPool);
+	vec3 wetTint = pow(max(material.diffuseColor, vec3(1e-4)), vec3(1.0 + 0.5 * wetDark)) * (1.0 - 0.42 * wetDark) * (1.0 - 0.5 * wetPool);
 	material.diffuseContribution *= wetTint / max(material.diffuseColor, vec3(1e-4));
 	material.diffuseColor = wetTint;
 
@@ -161,11 +163,12 @@ const BODY = /* glsl */ `
 		mirrorPool = wetPool;
 		mirrorFilm = wetFilm * smoothstep(0.9, 0.985, wetUp);
 	#endif
-	vec3 wetTop = normalize(nonPerturbedNormal + (viewMatrix * vec4(wetSlope, 0.0)).xyz);
+	// standing water is flat; a film clings to the bumps under it and breaks a light into many
+	vec3 wetTop = normalize(mix(nonPerturbedNormal, normal, 0.65 * (1.0 - wetPool)) + (viewMatrix * vec4(wetSlope, 0.0)).xyz);
 	#ifdef USE_CLEARCOAT
 		float wetCoat = max(wetFilm * 0.75, wetPool);
 		material.clearcoatF0 = mix(material.clearcoatF0, vec3(0.02), wetCoat * (1.0 - material.clearcoat));
-		material.clearcoatRoughness = mix(material.clearcoatRoughness, mix(0.2, 0.045, max(wetPool, wetFilm * 0.5)), wetCoat);
+		material.clearcoatRoughness = mix(material.clearcoatRoughness, mix(0.26, 0.045, max(wetPool, wetFilm * 0.5 * smoothstep(0.6, 0.95, wetUp))), wetCoat);
 		material.clearcoat = max(material.clearcoat, wetCoat);
 		clearcoatNormal = wetTop;
 		material.roughness = mix(material.roughness, material.roughness * 0.75, wetFilm);
@@ -196,11 +199,12 @@ const END = /* glsl */ `
 		if (mirrorPool < 0.99) {
 			// a rough wet surface seen at a low angle draws lights out towards the viewer
 			vec3 smear = vec3(0.0);
+			vec2 bump = (clearcoatNormal - nonPerturbedNormal).xy * 0.1;
 			float sum = 0.0;
 			for (int i = 0; i < 9; i++) {
 				float t = (float(i) - 4.0) / 4.5;
 				float w = 1.0 - t * t;
-				smear += w * tpMirrorAt(uv + vec2(0.0, t * 0.13), 3.4, 12.0);
+				smear += w * tpMirrorAt(uv + bump + vec2(0.0, t * 0.13), 2.6, 12.0);
 				sum += w;
 			}
 			seen = mix(smear / sum, seen, mirrorPool);

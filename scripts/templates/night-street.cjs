@@ -49,11 +49,51 @@ function house(name, x0, wall, floors) {
 	return o;
 }
 
+/** the noodle bar: a plank shop front with one wide window, plaster and dark timber above it */
+function noodleBar() {
+	const timber = (/** @type {number[]} */ size, /** @type {number[]} */ pos, roll = 0) => ({ type: 'box', name: n('Timber'), color: 0x2f1f16, size, pos, ...(roll ? { rot: [0, 0, roll] } : {}), roughness: 0.8 });
+	const o = [
+		{ type: 'box', name: 'Shop front', color: 0x3f6a63, size: [8, 3, 3.6], pos: [1, 1.6, -5.8], roughness: 0.75 },
+		{ type: 'box', name: 'Upper floor', color: 0xd9c7a4, size: [8.4, 3, 3.9], pos: [1, 4.6, -5.65], roughness: 0.92 },
+		{ type: 'box', name: 'Shop window', color: 0x2a1a0c, size: [4.4, 1.35, 0.04], pos: [-0.2, 1.75, -3.99], emissive: 0xff9440, emissiveIntensity: 1.5, shadow: false },
+		{ type: 'box', name: 'Counter shadow', color: 0x1a0d06, size: [4.4, 0.4, 0.02], pos: [-0.2, 1.27, -3.96], emissive: 0x6a2408, emissiveIntensity: 0.5, shadow: false },
+		piece(A, 'Door', 'Bar door', [3.6, FLOOR, -3.98])
+	];
+	// what stands in the window: jars, bowls, someone at the stove
+	[[-1.9, 0.34, 0.2], [-1.45, 0.26, 0.26], [-0.6, 0.62, 0.34], [0.5, 0.3, 0.3], [1.05, 0.42, 0.18], [1.5, 0.28, 0.24]].forEach(([x, h, w]) =>
+		o.push({ type: 'box', name: n('Window shelf'), color: 0x140a05, size: [w, h, 0.02], pos: [x, 1.45 + h / 2, -3.95], bevel: 0.008, shadow: false }));
+	for (const x of [-2.45, -1.3, -0.2, 0.9, 2.05]) o.push(timber([0.09, 1.5, 0.12], [x, 1.75, -3.94]));
+	for (const y of [1.02, 2.12, 2.48]) o.push(timber([4.6, 0.09, 0.14], [-0.2, y, -3.94]));
+	// the frame of the upper floor
+	for (const y of [3.18, 4.5, 6]) o.push(timber([8.5, 0.2, 0.12], [1, y, -3.68]));
+	for (const x of [-3.1, -1.1, 1, 3.1, 5.1]) o.push(timber([0.2, 2.9, 0.12], [x, 4.6, -3.68]));
+	for (const [x, r] of [[-2.1, 0.95], [4.1, -0.95]]) o.push(timber([2.1, 0.16, 0.1], [x, 3.85, -3.69], r * 0.6));
+	for (const x of [-2.1, 4.1]) o.push(piece(A, 'Window', n('Bar window'), [x, 3.55, -3.62]), glowPane([x, 5.15, -3.68], x < 0 ? 1 : 2, 0, x < 0 ? 0xff7a34 : 0xff9a42));
+	for (let i = 0; i < 4; i++) o.push(piece(A, 'RoofSlope', n('Bar roof'), [-2 + i * 2, 6.1, -4.6]));
+	o.push(piece(A, 'Chimney', 'Bar chimney', [3.2, 6.7, -5.4]));
+	return o;
+}
+
+/** the alley between the bar and the inn: it runs back to a lit house */
+function alley() {
+	const o = [
+		piece(TK, 'LampPost', 'Alley lamp', [5.7, 0, -8.6]),
+		{ type: 'light', name: 'Alley light', color: 0xffb46a, intensity: 14, distance: 9, decay: 2, pos: [6, 3, -8] },
+		{ type: 'box', name: 'Alley rooms', color: 0x2a2622, size: [6, 6, 2], pos: [6, 3, -13.3], roughness: 0.95 }
+	];
+	for (const x of [4, 6, 8]) for (const f of [0, 3]) {
+		o.push(piece(A, 'WallPlasterWindow', n('Alley wall'), [x, f, -12]), piece(A, 'Window', n('Alley window'), [x, f, -12]));
+		if ((x / 2 + f) % 2) o.push(glowPane([x, f + 1.6, -12.17], 2, 0, 0xff9a42));
+	}
+	for (let z = -6; z >= -10; z -= 2) o.push(piece(TK, 'Road', n('Alley road'), [6, -0.2, z], 0, { physics: { mode: 'static' } }));
+	return o;
+}
+
 /** the street: cobbles with the pavement's kerb behind them, their top at 0 */
 function ground() {
 	const o = [];
-	for (let x = -10; x <= 14; x += 2) {
-		for (let z = 0; z <= 10; z += 2) o.push(piece(TK, 'Road', n('Road'), [x, -0.2, z], ((x + z) / 2) % 2 ? PI : 0, { physics: { mode: 'static' } }));
+	for (let x = -12; x <= 16; x += 2) {
+		for (let z = 0; z <= 12; z += 2) o.push(piece(TK, 'Road', n('Road'), [x, -0.2, z], ((x + z) / 2) % 2 ? PI : 0, { physics: { mode: 'static' } }));
 		o.push(piece(TK, 'RoadCurb', n('Kerb'), [x, -0.2, -2], 0, { physics: { mode: 'static' } }));
 		o.push(piece(TK, 'Sidewalk', n('Pavement'), [x, -0.2, -4], 0, { physics: { mode: 'static' } }));
 	}
@@ -70,7 +110,7 @@ const plate = (name, color, y) => ({ type: 'box', name, color, size: [1.15, 0.36
 /** neon lettering @param {string} name @param {string} text @param {string} neon @param {number} size @param {number[]} position */
 const neon = (name, text, neon, size, position) => ({ tool: 'create_text', on: 'Awning', args: { name, text, font: 'rounded', size, neon, emissive: 4, position } });
 /** the words on a plate @param {string} on @param {string} text @param {string} color */
-const label = (on, text, color) => ({ tool: 'create_text', on, args: { name: on + ' words', text, font: 'rounded', size: 0.17, color, emissive: 1.6, parentUuid: '$' + on, position: [0, 0, 0.035] } });
+const label = (on, text, color) => ({ tool: 'create_text', on, args: { name: on + ' words', text, font: 'rounded', size: 0.17, color, emissive: 0.8, parentUuid: '$' + on, position: [0, 0, 0.035] } });
 
 module.exports = {
 	kind: 'example',
@@ -93,7 +133,7 @@ module.exports = {
 		enabled: true,
 		effects: [
 			{ id: 'ao', kind: 'ao', enabled: true, params: {} },
-			{ id: 'haze', kind: 'volumetricfog', enabled: true, params: { amount: 1, color: '#8fa0c8', density: 0.018, falloff: 0.25, baseHeight: 0, scatter: 1.4, steps: 16, maxDistance: 60 } },
+			{ id: 'haze', kind: 'volumetricfog', enabled: true, params: { amount: 1, color: '#8fa0c8', density: 0.03, falloff: 0.45, baseHeight: 0, scatter: 1.4, steps: 16, maxDistance: 60 } },
 			{ id: 'aa', kind: 'smaa', enabled: true, params: {} },
 			{ id: 'bloom', kind: 'bloom', enabled: true, params: { intensity: 0.9, luminanceThreshold: 0.75, luminanceSmoothing: 0.1, radius: 0.75 } },
 			{ id: 'tone', kind: 'tonemapping', enabled: true, params: { mode: 'ACES_FILMIC' } },
@@ -102,42 +142,46 @@ module.exports = {
 		changedAt: 0
 	},
 	physics: playPhysics([-1, 0.1, 7.5], 0),
-	view: { pos: [-2.9, 1.6, 9.2], target: [0.75, 0.75, -2] },
+	view: { pos: [-2.6, 1.6, 10.4], target: [1.5, 1.75, -2] },
 	objects: [
 		...ground(),
 		...house('Corner house', -8, 'WallStone', ['oxo', 'wow', 'owo']),
-		...house('Noodle bar', -2, 'WallPlaster', ['oood', 'owoo']),
-		...house('Old inn', 6, 'WallStone', ['odow', 'oxow', 'wowo']),
+		...noodleBar(),
+		...house('Old inn', 8, 'WallStone', ['odow', 'oxow', 'wowo']),
+		...alley(),
 		// the street's end, turned to face us
 		...[-3, -1, 1, 3].flatMap((z, i) => [
-			piece(A, i % 2 ? 'WallPlasterWindow' : 'WallPlaster', n('End wall'), [13, FLOOR, z], -H),
-			piece(A, i % 2 ? 'WallPlaster' : 'WallPlasterWindow', n('End wall'), [13, FLOOR + 3, z], -H),
-			piece(A, 'Window', n('End window'), [13, FLOOR + (i % 2 ? 0 : 3), z], -H),
-			glowPane([13.17, FLOOR + (i % 2 ? 0 : 3) + 1.6, z], 2, -H)
+			piece(A, i % 2 ? 'WallPlasterWindow' : 'WallPlaster', n('End wall'), [15, FLOOR, z], -H),
+			piece(A, i % 2 ? 'WallPlaster' : 'WallPlasterWindow', n('End wall'), [15, FLOOR + 3, z], -H),
+			piece(A, 'Window', n('End window'), [15, FLOOR + (i % 2 ? 0 : 3), z], -H),
+			glowPane([15.17, FLOOR + (i % 2 ? 0 : 3) + 1.6, z], 2, -H)
 		]),
-		{ type: 'box', name: 'End rooms', color: 0x2a2622, size: [3, 6.1, 9], pos: [14.8, 3.05, 0], roughness: 0.95 },
+		{ type: 'box', name: 'End rooms', color: 0x2a2622, size: [3, 6.1, 9], pos: [16.8, 3.05, 0], roughness: 0.95 },
 
-		{ type: 'box', name: 'Awning', color: 0xffffff, size: [6, 0.06, 2], pos: [0, 2.86, -3], rot: [0.24, 0, 0], roughness: 0.95, sheen: 0.4, sheenColor: 0xff9d8a, sheenRoughness: 0.6 },
-		{ type: 'box', name: 'Awning edge', color: 0xffffff, size: [6, 0.26, 0.04], pos: [0, 2.5, -2.03], roughness: 0.95 },
-		...[-2.9, 2.9].map((x) => ({ type: 'cylinder', name: n('Awning post'), color: 0x2a2320, r: 0.045, h: 2.45, pos: [x, 1.33, -2.1], metalness: 0.7, roughness: 0.45 })),
+		{ type: 'box', name: 'Awning', color: 0xffffff, size: [5.4, 0.06, 1.9], pos: [-0.2, 2.8, -2.95], rot: [0.24, 0, 0], roughness: 0.95, sheen: 0.4, sheenColor: 0xff9d8a, sheenRoughness: 0.6 },
+		{ type: 'box', name: 'Awning edge', color: 0xffffff, size: [5.4, 0.24, 0.04], pos: [-0.2, 2.47, -2.03], roughness: 0.95 },
+		...[-2.8, 2.4].map((x) => ({ type: 'cylinder', name: n('Awning post'), color: 0x2a2320, r: 0.045, h: 2.45, pos: [x, 1.33, -2.1], metalness: 0.7, roughness: 0.45 })),
 		piece(I, 'TavernTableSet', 'Table', [-0.9, FLOOR, -2.75], 0.4),
 		piece(P, 'Lantern', 'Table lantern', [-0.9, 0.87, -2.75], 0.3),
-		piece(TK, 'FlowerBoxLong', 'Flowers', [1.6, FLOOR, -3.55]),
-		piece(TK, 'BarrelCluster', 'Barrels', [3.5, FLOOR, -2.6], 0.5),
+		piece(TK, 'FlowerBoxLong', 'Flowers', [1.2, FLOOR, -3.6]),
+		piece(TK, 'BarrelCluster', 'Barrels', [4.9, FLOOR, -2.8], 0.5),
 		piece(P, 'CrateStack', 'Crates', [-6.4, 0, 0.2], 0.25),
 		piece(TK, 'BannerPole', 'Banner', [-3.7, FLOOR, -2.6]),
 		piece(TK, 'LoadedCart', 'Cart', [2.2, 0, 0.3], 1.75),
 		piece(TK, 'NoticeBoard', 'Notice board', [6.4, 0, -0.5]),
-		piece(TK, 'ParkBench', 'Bench', [9.2, FLOOR, -2.6]),
+		piece(TK, 'ParkBench', 'Bench', [11.2, FLOOR, -2.6]),
 		...lamp(-5.6, -1.7, 11),
 		...lamp(8.4, -1.7, 13),
+		piece(P, 'Lantern', 'Cart lantern', [3.1, 0, 1.5], 0.4),
+		{ type: 'light', name: 'Cart light', color: 0xffb060, intensity: 5, distance: 5, decay: 2, pos: [3.1, 0.6, 1.8] },
 		{ type: 'light', name: 'Bar light', color: 0xffa95a, intensity: 9, distance: 7, decay: 2, pos: [-0.4, 2.2, -2.7] },
 		{ type: 'light', name: 'Pink glow', color: 0xff3d86, intensity: 13, distance: 11, decay: 2, pos: [0, 3.9, -2.4] },
-		{ type: 'light', name: 'Cyan glow', color: 0x2fd8ff, intensity: 12, distance: 10, decay: 2, pos: [8.1, 4.2, -2.5] },
+		{ type: 'light', name: 'Cyan glow', color: 0x2fd8ff, intensity: 12, distance: 10, decay: 2, pos: [9.4, 4.2, -2.5] },
 
 		piece(P, 'Cauldron', 'Fire bowl', [-3.9, 0.16, 1.2], 0.6),
 		piece(N, 'FlatRock', 'Fire stone', [-3.9, 0, 1.2], 0.4),
-		{ type: 'cylinder', name: 'Embers', color: 0x2a0f05, r: 0.3, h: 0.05, pos: [-3.9, 0.68, 1.2], emissive: 0xff5a1a, emissiveIntensity: 2.2, shadow: false, particles: { preset: 'fire' } },
+		{ type: 'cylinder', name: 'Embers', color: 0x2a0f05, r: 0.3, h: 0.05, pos: [-3.9, 0.68, 1.2], emissive: 0xff5a1a, emissiveIntensity: 2.2, shadow: false, particles: { preset: 'fire', count: 320, sizeStart: 0.15, sizeEnd: 0.02, lifetime: 0.75, speed: 1.5, radius: 0.16, opacity: 0.6 } },
+		{ type: 'sphere', name: 'Fire smoke', color: 0x1a0d08, r: 0.05, pos: [-3.9, 0.95, 1.2], shadow: false, particles: { preset: 'smoke', opacity: 0.12, sizeEnd: 1.1 } },
 		{ type: 'light', name: 'Fire light', color: 0xff8a3a, intensity: 9, distance: 7, decay: 2, pos: [-3.6, 1.4, 1.7] },
 
 		plate('Stop rain', 0x3a2414, 1.5),
@@ -149,12 +193,16 @@ module.exports = {
 		'Start rain': rainButton('ns3', 0.85, 6)
 	},
 	generate: [
+		{ tool: 'set_material', on: 'Shop front', args: { pattern: 'old-planks', color: '#6f9a90' } },
+		{ tool: 'set_uv', on: 'Shop front', args: { tileSize: 1.6 } },
+		{ tool: 'set_material', on: 'Upper floor', args: { pattern: 'plaster', color: '#e6d3ae' } },
+		{ tool: 'set_uv', on: 'Upper floor', args: { tileSize: 2 } },
 		{ tool: 'set_material', on: 'Awning', args: { pattern: { name: 'stripes', colors: ['#a8201f', '#efe3cf'] } } },
 		{ tool: 'set_material', on: 'Awning edge', args: { pattern: { name: 'stripes', colors: ['#a8201f', '#efe3cf'] } } },
 		{ tool: 'set_uv', on: 'Awning', args: { rotation: 1.5708, tiling: [1, 2] } },
 		{ tool: 'set_uv', on: 'Awning edge', args: { rotation: 1.5708, tiling: [1, 2] } },
-		neon('Neon noodles', 'NOODLES', '#ff2f7d', 0.62, [0, 3.62, -3.78]),
-		neon('Neon inn', 'INN', '#23d9ff', 0.6, [8.1, 3.95, -3.78]),
+		neon('Neon noodles', 'NOODLES', '#ff2f7d', 0.62, [0.95, 3.72, -3.52]),
+		neon('Neon inn', 'INN', '#23d9ff', 0.6, [9.4, 3.95, -3.78]),
 		label('Stop rain', 'Stop the rain', '#ffc861'),
 		label('Start rain', 'Let it rain', '#8fd0ff'),
 		{ tool: 'set_sky', on: 'Awning', args: { rain: { level: 0.9, puddles: 0.8, dry: 25 } } }

@@ -200,7 +200,7 @@ export function createWetCover({ W, T, renderer }) {
 		const porous = cloth ? float(0.9) : clamp(materialRoughness.sub(0.2).mul(1.5), 0, 1).mul(float(1).sub(materialMetalness));
 		const dark = film.mul(porous);
 		const base = vec4(materialColor);
-		const tint = pow(max(base.rgb, vec3(1e-4)), vec3(dark.mul(0.5).add(1))).mul(float(1).sub(dark.mul(0.42))).mul(float(1).sub(pool.mul(0.35)));
+		const tint = pow(max(base.rgb, vec3(1e-4)), vec3(dark.mul(0.5).add(1))).mul(float(1).sub(dark.mul(0.42))).mul(float(1).sub(pool.mul(0.5)));
 		m.colorNode = vec4(tint, base.a);
 		m.roughnessNode = mix(mix(materialRoughness, materialRoughness.mul(0.3).add(0.1), film), float(0.06), pool);
 		const top = normalize(negateOnBackSide(normalViewGeometry).add(cameraViewMatrix.mul(vec4(water.z, 0, water.w, 0)).xyz));

@@ -7,7 +7,7 @@
 // add a script, a handler, a link or anything that loads a URL. Not covered (documented): event
 // listeners (accepted and ignored), timers, images by URL, reading layout.
 
-import { newGuest, newForeignGuest, loadSandbox, sandboxReady, foreignPlay, onSandboxReset, nestedTooDeep, SandboxReset, TOO_DEEP } from './engine.js';
+import { newGuest, newForeignGuest, loadSandbox, sandboxReady, foreignSettled, foreignLoading, foreignPlay, onSandboxReset, nestedTooDeep, SandboxReset, TOO_DEEP } from './engine.js';
 import { verdictFor, refusalText } from './capabilities.js';
 import { originOf, foreignKeyOf } from './madeHere.js';
 import { buildSanitized, sanitizeCss } from './sanitize.js';
@@ -51,12 +51,12 @@ function hudGuest(foreignKey = '', name) {
 	return guest;
 }
 
-/** false while the engine loads, the first time or again */
-export const hudSandboxLive = sandboxReady;
+/** false while an engine loads, the first time or again */
+export const hudSandboxLive = () => sandboxReady() && !foreignLoading();
 
 /** resolves once custom elements can render */
 export function hudSandboxReady() {
-	return loadSandbox().then(() => true);
+	return loadSandbox().then(foreignSettled).then(() => true);
 }
 
 /**
@@ -71,10 +71,10 @@ export function renderCustomInGuest(code, element, runtime) {
 	if (foreign && verdictFor('hud.render', true) === 'refuse') return { error: refusalText('HUD code') };
 	const fk = foreign ? foreignKeyOf(code) : null;
 	if (nestedTooDeep(String(code ?? ''))) return { error: TOO_DEEP };
-	const g = hudGuest(fk ? fk.key : '', fk?.name || undefined);
-	if (!g) return null;
-	g.running = String(code ?? '');
 	try {
+		const g = hudGuest(fk ? fk.key : '', fk?.name || undefined);
+		if (!g) return null;
+		g.running = String(code ?? '');
 		const out = g.callEntry('__render', String(code ?? ''), element ?? null, runtime ?? null);
 		if (out?.error) return { error: String(out.error) };
 		return { nodes: Array.isArray(out?.c) ? out.c : [], style: typeof out?.s === 'string' ? out.s : '' };

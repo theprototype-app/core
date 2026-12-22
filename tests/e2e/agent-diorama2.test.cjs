@@ -252,7 +252,7 @@ h.run(async () => {
 		const gltf = { asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ name: 'Wing', mesh: 0 }], meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }], accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0] }], bufferViews: [{ buffer: 0, byteLength: 36 }], buffers: [{ byteLength: 36, uri: 'data:application/octet-stream;base64,' + pos }] };
 		const wing = json(await call(B.client, 'import_asset', { data: b64(JSON.stringify(gltf)), name: 'Glider', position: [2, 0, -4] }));
 		h.check(wing.format === 'gltf' && wing.parts?.some((p) => p.name === 'Wing'), '6. a glTF JSON came in with its Wing: ' + short({ format: wing.format, error: wing.error, parts: wing.parts?.map((p) => p.name) }));
-		const priv = json(await call(B.client, 'import_asset', { url: 'https://192.168.1.5/a.glb' }));
+		const priv = json(await call(B.client, 'import_asset', { url: 'https://192.168.1.5/a.glb' })); // leakcheck: allow (test vector)
 		h.check(/private|local/.test(priv.error || ''), '6. a private address is refused: ' + short(priv.error));
 		const http = json(await call(B.client, 'import_asset', { url: 'http://example.com/a.glb' }));
 		h.check(/https/.test(http.error || ''), '6. http is refused: ' + short(http.error));

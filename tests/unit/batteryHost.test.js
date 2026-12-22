@@ -65,8 +65,8 @@ describe('the queue’s slot plan', () => {
 	});
 	it('a remote slot is never the deck-local tier', () => {
 		const t = /** @type {any} */ ({ desk: { local: ['s'] } });
-		expect(runTiersOf(t, 's', {}, '/home/deck')).toContain('deck-local');
-		expect(runTiersOf(t, 's', { E2E_SLOT_REMOTE: '192.0.2.10:39001' }, '/home/deck')).not.toContain(
+		expect(runTiersOf(t, 's', {}, '/home/x')).toContain('deck-local');
+		expect(runTiersOf(t, 's', { E2E_SLOT_REMOTE: '192.0.2.10:39001' }, '/home/x')).not.toContain(
 			'deck-local'
 		);
 	});

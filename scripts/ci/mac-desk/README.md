@@ -62,7 +62,7 @@ node scripts/ci/battery-desk.cjs hosts <out>/<name>.json                        
    `/etc/hosts` line does, for desk.prod-host and the `-compat` release servers.
    Each launch gets one `--host-resolver-rules` and one `--disable-features` switch, with every value folded in.
    Chromium keeps only the last of each, so before the fold our MAP replaced perf-beacon's own (mac-battery-2).
-4. Sends fs writes to `/home/deck/...` to `MAC_DECK_ROOT`. About 40 suites hard-code that Deck path.
+4. Sends fs calls on `/home/<user>/...` to `MAC_DECK_ROOT`. About 40 suites hard-coded such a Linux path.
 5. With `MAC_CTRL_AS_META=1`, a `Control` in key strings becomes `ControlOrMeta`. Suites written on Linux press
    Ctrl, and on macOS the Cmd shortcuts answer. Mouse modifiers are never changed.
 
@@ -70,7 +70,7 @@ node scripts/ci/battery-desk.cjs hosts <out>/<name>.json                        
 
 - `/home` is autofs (`auto_home`): every lookup of a path under it that does not exist costs about 17.5 ms. A test
   must not stat per item under a `/home/...` path. The levelTemplates unit test's find did that, and fixing it
-  took the test from 27.5 s to 0.37 s (core #708). The preload's `/home/deck` redirect (item 4 above) is for writes;
+  took the test from 27.5 s to 0.37 s (core #708). The preload's `/home/<user>` redirect (item 4 above) is for writes;
   a read or stat loop over `/home` paths pays the autofs cost on every miss.
 
 ## The built-app pass (`built.sh`)

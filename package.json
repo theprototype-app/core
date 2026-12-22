@@ -31,6 +31,7 @@
 		"docs:nodes": "UPDATE_NODES_MD=1 vitest run tests/unit/nodesMd.test.js && node scripts/sync-llms.cjs",
 		"test:unit": "vitest run",
 		"check:emoji": "node scripts/check-emoji.cjs",
+		"check:privacy": "node scripts/ci/check-privacy.cjs",
 		"check:wording": "node scripts/check-wording.cjs",
 		"check:claude-size": "node scripts/check-claude-size.cjs",
 		"e2e:catalog": "node scripts/e2e-catalog.cjs",

@@ -85,13 +85,13 @@ describe('the three messages', () => {
 		stubFetch(async () => {
 			throw new TypeError('Failed to fetch');
 		});
-		const msg = await diagnoseNetwork(cfg('https://192.168.1.20:8443/v1', 'k'));
+		const msg = await diagnoseNetwork(cfg('https://192.168.1.20:8443/v1', 'k')); // leakcheck: allow (test vector)
 		expect(msg).toMatch(/^Could not reach 192\.168\.1\.20:8443/);
 		expect(msg).toContain(PRIVATE_NETWORK_HINT);
 		expect(msg).not.toMatch(/\(CORS\)/);
 		// the same address from a page on this computer: no such rule applies
 		vi.stubGlobal('location', { protocol: 'https:', hostname: 'localhost' });
-		expect(await diagnoseNetwork(cfg('https://192.168.1.20:8443/v1', 'k'))).not.toContain(
+		expect(await diagnoseNetwork(cfg('https://192.168.1.20:8443/v1', 'k'))).not.toContain( // leakcheck: allow (test vector)
 			PRIVATE_NETWORK_HINT
 		);
 	});
@@ -114,11 +114,11 @@ describe('url.js helpers', () => {
 		for (const h of [
 			'localhost',
 			'127.0.0.1',
-			'10.0.0.5',
-			'192.168.0.16',
-			'172.16.0.1',
-			'172.31.9.9',
-			'169.254.1.1',
+			'10.0.0.5', // leakcheck: allow (test vector)
+			'192.168.0.16', // leakcheck: allow (test vector)
+			'172.16.0.1', // leakcheck: allow (test vector)
+			'172.31.9.9', // leakcheck: allow (test vector)
+			'169.254.1.1', // leakcheck: allow (test vector)
 			'[::1]',
 			'fd12:3456::1',
 			'nas.local'
@@ -127,8 +127,8 @@ describe('url.js helpers', () => {
 		for (const h of [
 			'theprototype.app',
 			'8.8.8.8',
-			'172.32.0.1',
-			'192.169.0.1',
+			'172.32.0.1', // leakcheck: allow (test vector)
+			'192.169.0.1', // leakcheck: allow (test vector)
 			'api.openai.com',
 			'',
 			'2001:db8::1'

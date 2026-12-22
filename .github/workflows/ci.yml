@@ -134,6 +134,23 @@ jobs:
       - name: e2e suites skip only through the helpers
         run: npm run check:e2e
 
+  # no private machine details in a public repo: a home folder, an address, a MAC or a listed name in the ADDED lines.
+  # The names are never in the repo: the optional PRIVACY_NAMES secret (empty on a fork = the patterns only).
+  # HEAD^1 = main under a PR's merge commit; on a push it is the merge (or the last commit) that landed.
+  privacy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - name: no private machine details in the added lines
+        env:
+          PRIVACY_NAMES: ${{ secrets.PRIVACY_NAMES }}
+        run: node scripts/ci/check-privacy.cjs HEAD^1
+
   # 34 B3: scene-lint over every scene core ships (the seed) and every scene of the scenes ref
   # the perf budget is about (perf/budgets.json), with the packs checkout for the kit rules.
   # Static, no browser: seconds. Errors fail; warnings print.

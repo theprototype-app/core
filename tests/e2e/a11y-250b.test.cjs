@@ -5,7 +5,7 @@
 //      ONE tab stop with arrows inside, Shift+F10 opens a My nodes node's menu, Enter on it places it
 //   3. Inspector > Tidy > Spread out / Pull in on a selection: axe clean, both buttons named
 //   4. touch: the chip's Clear, Spread out / Pull in, a tool window's header buttons (the reference images window,
-//      standing for every ToolboxWindow) and, on the folded phone, the sheet's grab bar all take a 44 px press
+//      standing for every ToolboxWindow) take a 44 px press; on the folded phone the sheet's grab bar is 24 px tall across the sheet
 // Busy markers have no DOM of their own (a 3D label, read out by the polite live region; their menu rows and the
 // "Edit anyway?" question are the shared ContextMenu and confirm dialog, which a11y-axe covers).
 // Run: APP_URL='https://localhost:7390/' npm run e2e -- a11y-250b
@@ -204,8 +204,16 @@ h.run(async () => {
 		h.check(hb.length > 0 || name === 'folded', `4. ${name}: premise, the reference images window shows header buttons (${hb.length})`);
 		h.check(hb.every((b) => b.ok), `4. ${name}: a tool window's header buttons take a 44 px press (${JSON.stringify(hb)})`);
 		if (name === 'folded') {
-			const grip = await minTarget(page, '.toolbox:has(#underlay-close) [data-sheet-grip]');
-			h.check(grip.length === 1 && grip[0].ok, `4. folded: a sheet's grab bar takes a 44 px press (${JSON.stringify(grip)})`);
+			// the bar stays 24 px tall (a 44 px bar ate the next tap in a phone sheet) and spans the sheet's width:
+			// WCAG 2.5.8's 24 px minimum, met by size, not by a 44 px press
+			const grip = await page.evaluate(() => {
+				const sheet = document.querySelector('.toolbox:has(#underlay-close)');
+				const bar = sheet?.querySelector('[data-sheet-grip]');
+				if (!sheet || !bar) return null;
+				const b = bar.getBoundingClientRect();
+				return { h: Math.round(b.height), w: Math.round(b.width), sheet: Math.round(sheet.getBoundingClientRect().width) };
+			});
+			h.check(!!grip && grip.h >= 24 && grip.w >= grip.sheet * 0.9, `4. folded: a sheet's grab bar is at least 24 px tall and spans the sheet (${JSON.stringify(grip)})`);
 		}
 		await page.evaluate(() => window.__tp.test.v1.underlays.underlayWindowOpen.set(false));
 		await page.waitForTimeout(300);

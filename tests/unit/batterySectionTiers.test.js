@@ -54,11 +54,11 @@ describe('runTiersOf: the tiers one attempt runs in', () => {
 		expect(runTiersOf(b, 'g', { BATTERY_TIER: 'compat' }, '/Users/x')).toEqual(['compat', 'gpu']);
 	});
 	it('deck-local only for a desk.local suite on a Deck with no PC or remote slot', () => {
-		expect(runTiersOf(b, 'l', {}, '/home/deck')).toEqual(['dev', 'deck-local']);
-		expect(runTiersOf(b, 'l', { E2E_PC: 'pc' }, '/home/deck')).toEqual(['dev']);
-		expect(runTiersOf(b, 'l', { E2E_REMOTE: 'r' }, '/home/deck')).toEqual(['dev']);
-		expect(runTiersOf(b, 'l', {}, '/Users/alex')).toEqual(['dev']);
-		expect(runTiersOf(b, 'x', {}, '/home/deck')).toEqual(['dev']);
+		expect(runTiersOf(b, 'l', {}, '/home/x')).toEqual(['dev', 'deck-local']);
+		expect(runTiersOf(b, 'l', { E2E_PC: 'pc' }, '/home/x')).toEqual(['dev']);
+		expect(runTiersOf(b, 'l', { E2E_REMOTE: 'r' }, '/home/x')).toEqual(['dev']);
+		expect(runTiersOf(b, 'l', {}, '/Users/x')).toEqual(['dev']);
+		expect(runTiersOf(b, 'x', {}, '/home/x')).toEqual(['dev']);
 	});
 	it('dev (S5): a run with no pass tier is the dev-server pass; an evidence pass is not', () => {
 		expect(runTiersOf(b, 'x', { BATTERY_TIER: 'evidence' }, '/Users/x')).toEqual(['evidence']);

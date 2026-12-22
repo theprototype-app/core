@@ -111,7 +111,7 @@ h.run(async () => {
 		// browsers are on different machines with a NAT between (a remote slot: the relay in WSL, Chromium on the Windows
 		// host) the check's answer names the NAT's address, and Chromium re-labels the selected relay candidate prflx. It is
 		// still the relay's: it keeps the TURN url and protocol, and its related address is the relay's own (measured:
-		// prflx 192.168.88.209 related 172.26.137.92, url turn:172.26.137.92). A direct path has no TURN url.
+		// prflx 192.0.2.10 related 198.51.100.20, url turn:198.51.100.20). A direct path has no TURN url.
 		const via = a.pair?.via ?? {};
 		const relayedSeenThroughNat = a.pair?.local === 'prflx' && !!via.relayProtocol && String(via.url ?? '').startsWith(`turn:${turn.host}:`) && via.relatedAddress === turn.host;
 		h.check(a.pair?.local === 'relay' || relayedSeenThroughNat, `2.7 the dialler's selected pair is relayed (${JSON.stringify(a.pair)})`);

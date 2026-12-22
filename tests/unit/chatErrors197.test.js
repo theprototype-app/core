@@ -104,7 +104,7 @@ describe('197 error map: reading a body', () => {
 		expect(providerOf(LOCAL.baseUrl)).toBe('other');
 		expect(providerOf('https://notgroq.com.example/v1')).toBe('other');
 		expect(hostOf('https://user:pw@api.groq.com:443/openai/v1?key=1')).toBe('api.groq.com');
-		expect(hostOf('192.168.1.20:8000/v1')).toBe('192.168.1.20');
+		expect(hostOf('192.168.1.20:8000/v1')).toBe('192.168.1.20'); // leakcheck: allow (test vector)
 		expect(hostOf('')).toBe('');
 	});
 	it('limit and requested: exact when whole, "~8k+" when the text was cut in the number', () => {

@@ -116,13 +116,20 @@ describe('one head, drawn', () => {
 		h.dispose();
 	});
 	it('put elsewhere, the hair comes along; a longer hair stays finite', () => {
-		const m = ball();
-		const h = growHair(m, m, hairOf({ length: 1, density: 0 }), 'quest', 1);
-		draw(h, camera(0));
-		const was = h.debug().tip[0];
-		m.position.x = 40;
-		draw(h, camera(40));
-		expect(h.debug().tip[0] - was).toBeCloseTo(40, 0);
+		// two heads take the same quick step; then one is put 40 m on, in mid-swing
+		const [m, twin] = [ball(), ball()];
+		const [h, other] = [m, twin].map((x) => growHair(x, x, hairOf({ length: 1, density: 0 }), 'quest', 1));
+		const both = (a, b) => {
+			[m.position.x, twin.position.x] = [a, b];
+			vi.advanceTimersByTime(16);
+			h.mesh.onBeforeRender(renderer, null, camera(a));
+			other.mesh.onBeforeRender(renderer, null, camera(b));
+		};
+		both(0, 0);
+		both(1.2, 1.2);
+		both(41.2, 1.2);
+		expect(h.debug().tip[0] - other.debug().tip[0]).toBeCloseTo(40, 2);
+		other.dispose();
 		h.write(hairOf({ length: 3, density: 0 }));
 		for (let i = 0; i < 60; i++) draw(h, camera(40));
 		expect(h.debug().broken).toBe(0);

@@ -26,7 +26,27 @@ float tpRelH = 1.0; // the height found (0 to 1)
 int tpRelLit = 0;
 #undef tpTex
 #define tpTex( s, uv ) textureGrad( s, ( uv ) + dFdx( uv ) * tpRelAB.x + dFdy( uv ) * tpRelAB.y, dFdx( uv ), dFdy( uv ) )
-float tpRelAt( vec2 uv ) { return textureLod( bumpMap, uv, tpRelLod ).x; }
+float tpRelWater = 0.0; // rain stands up to here (0 to 1): the walk ends on it, so its surface is flat and hides the ground
+float tpRelAt( vec2 uv ) { return max( textureLod( bumpMap, uv, tpRelLod ).x, tpRelWater ); }
+#ifdef TP_WET
+// how high the water stands (weather/wetShader.js has the numbers): level ground under the open sky, dry near a fire
+float tpRelPool( vec3 P ) {
+	vec3 p = ( P - viewMatrix[3].xyz ) * mat3( viewMatrix ), n = normalize( tpRelN * mat3( viewMatrix ) );
+	float stand = tpWet[0].y * smoothstep( 0.93, 0.985, n.y );
+	#ifdef TP_WET_OWN
+		stand *= woOwn.y;
+	#endif
+	if ( stand > 0.0 ) stand *= tpWetOpen( p, n );
+	for ( int i = 0; i < 4; i ++ ) {
+		float force = tpWet[7][i];
+		if ( force == 0.0 || n.y < 0.93 ) continue;
+		float reach = abs( force ) * ( 1.0 - smoothstep( 0.55, 1.0, distance( p, tpWet[3 + i].xyz ) / tpWet[3 + i].w ) );
+		stand = force < 0.0 ? stand * ( 1.0 - reach ) : max( stand, reach * 0.6 );
+	}
+	// a yard is not level: deeper here, shallower there, over metres
+	return stand > 0.0 ? stand * ( 0.55 + 0.55 * tpWetNoise( vec3( p.x * 0.45, 3.0, p.z * 0.45 ) ) ) : 0.0;
+}
+#endif
 vec2 tpRelShift( vec3 d ) { return vec2( dot( tpRelA, d ), dot( tpRelB, d ) ); }
 
 void tpRelief( vec3 P ) {
@@ -66,6 +86,9 @@ void tpRelief( vec3 P ) {
 	#endif
 	if ( amount <= 0.0 || bumpScale <= 0.0 ) return;
 	tpRelDeep = bumpScale * amount;
+	#ifdef TP_WET
+		tpRelWater = tpRelPool( P );
+	#endif
 	#ifndef TP_RELIEF_LITE
 		tpRelBump = tpRelDeep;
 	#endif

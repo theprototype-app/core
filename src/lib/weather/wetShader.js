@@ -101,11 +101,11 @@ const BODY = /* glsl */ `
 	float wetFlat = smoothstep(0.93, 0.985, wetUp);
 	if (wetFlat > 0.0 && wetStand > 0.0) {
 		float low = 0.7 * tpWetNoise(vec3(wetP.x * 0.45, 3.0, wetP.z * 0.45)) + 0.3 * tpWetNoise(vec3(wetP.x * 1.7, 9.0, wetP.z * 1.7));
-		#ifdef TP_RELIEF_ON
-			// deep relief has low spots of its own: water fills the gaps first and the stones stand out of it
-			if (tpRelDeep > 0.0) low = 0.2 * low + 0.8 * tpRelH;
-		#endif
 		wetPool = smoothstep(low - 0.03, low + 0.05, wetStand * 0.95) * wetFlat;
+		#ifdef TP_RELIEF_ON
+			// deep relief has low spots of its own, and its walk ended on the water in them
+			if (tpRelDeep > 0.0) wetPool = smoothstep(-0.03, -0.005, tpRelWater - tpRelH) * step(0.001, tpRelWater) * wetFlat;
+		#endif
 		wetFilm = max(wetFilm, wetPool);
 	}
 	float wetPorous = clamp((material.roughness - 0.2) * 1.5, 0.0, 1.0) * (1.0 - metalnessFactor);

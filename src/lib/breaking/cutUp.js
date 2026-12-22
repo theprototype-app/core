@@ -12,6 +12,10 @@ const ROUGH = {
 	glass: { amount: 0, scale: 1, times: 0 }
 };
 
+/** corners the broken faces of one thing may have */
+const MOST = 90000;
+const MOST_LOW = 24000;
+
 /**
  * @typedef {{corners: Float64Array | number[], mats: number[] | Int32Array, slots: number, pattern: string, pieces: number, seed: number,
  *   grain?: string, at?: number[] | null, same?: boolean, low?: boolean}} Job slots = how many materials it has; same = a
@@ -28,7 +32,10 @@ export function cutUp(job) {
 	const volume = Math.abs(massOf(job.corners).volume) || boundsOf(job.corners).size ** 3 * 0.01;
 	const one = Math.cbrt(volume / Math.max(1, made.length));
 	const r = ROUGH[job.pattern] ?? ROUGH.stone;
-	const times = job.low ? Math.max(0, r.times - 1) : r.times;
+	// every round makes four faces of one: as many rounds as the drawn mesh can pay for
+	const lids = made.reduce((n, p) => n + p.mats.reduce((/** @type {number} */ k, /** @type {number} */ m) => k + (m < 0 ? 1 : 0), 0), 0);
+	let times = job.low ? Math.max(0, r.times - 1) : r.times;
+	while (times > 0 && lids * 3 * 4 ** times > (job.low ? MOST_LOW : MOST)) times--;
 	/** @type {Cut[]} */
 	const pieces = [];
 	const all = made.map((piece) => {

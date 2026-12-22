@@ -37,6 +37,24 @@ describe('cutUp', () => {
 		expect(owned.every((n) => n === 1)).toBe(true);
 		expect(made.groups.map((g) => g[2])).toEqual([0, 1]);
 	});
+	it('a tower and its crown, one inside the other, come apart into closed pieces', () => {
+		const g = new THREE.Group();
+		for (const [r, h, y] of [[1.25, 6.2, 3.1], [1.55, 0.8, 6.5]]) {
+			const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 24), new THREE.MeshStandardMaterial());
+			m.position.y = y;
+			g.add(m);
+		}
+		g.updateMatrixWorld(true);
+		const { corners, mats } = soupOf(g);
+		const made = cutUp({ corners, mats, slots: 2, pattern: 'stone', pieces: 60, seed: 12 });
+		expect(made.pieces.filter((p) => p.open)).toEqual([]);
+	});
+	it('a round thing with many faces stays drawable', () => {
+		const mesh = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 6, 32), new THREE.MeshStandardMaterial());
+		const { corners, mats } = soupOf(mesh);
+		const made = cutUp({ corners, mats, slots: 1, pattern: 'stone', pieces: 130, seed: 5 });
+		expect(made.position.length / 3).toBeLessThan(110000);
+	});
 	it('a phone gets plainer faces and the same pieces', () => {
 		const [a, b] = [wall('stone', 30).made, wall('stone', 30, true).made];
 		expect(b.position.length).toBeLessThan(a.position.length);

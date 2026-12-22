@@ -473,6 +473,53 @@ function bricks(b, size, count) {
 }
 
 /**
+ * The closed skins a mesh is made of, each cut on its own: where two of them overlap (a tower and its crown) one outline
+ * lies inside the other, and a lid over both would take the inner one for a hole. A skin turned inside out is a real
+ * hollow and stays with the rest.
+ * @param {Soup} soup @param {number} size @returns {Soup[]}
+ */
+export function shellsOf(soup, size) {
+	const n = soup.mats.length;
+	/** @type {number[]} */
+	const up = Array.from({ length: n }, (_, i) => i);
+	const root = (/** @type {number} */ i) => {
+		while (up[i] !== i) i = up[i] = up[up[i]];
+		return i;
+	};
+	/** @type {Map<string, number>} */
+	const at = new Map();
+	const c = soup.corners;
+	for (let t = 0; t < n; t++)
+		for (let q = 0; q < 3; q++) {
+			const i = (t * 3 + q) * W;
+			const key = Math.round((c[i] / size) * 1e5) + ',' + Math.round((c[i + 1] / size) * 1e5) + ',' + Math.round((c[i + 2] / size) * 1e5);
+			const had = at.get(key);
+			if (had === undefined) at.set(key, t);
+			else up[root(t)] = root(had);
+		}
+	/** @type {Map<number, number[]>} */
+	const lists = new Map();
+	for (let t = 0; t < n; t++) {
+		const r = root(t);
+		const l = lists.get(r);
+		if (l) l.push(t);
+		else lists.set(r, [t]);
+	}
+	if (lists.size < 2 || lists.size > 64) return [soup];
+	const out = [...lists.values()].map((list) => ({ corners: Float64Array.from(list.flatMap((t) => Array.from(c.slice(t * 3 * W, (t + 1) * 3 * W)))), mats: list.map((t) => soup.mats[t]) }));
+	return out.some((s) => signedVolume(s.corners) < 0) ? [soup] : out;
+}
+/** @param {ArrayLike<number>} c */
+function signedVolume(c) {
+	let v = 0;
+	for (let i = 0; i < c.length; i += W * 3) {
+		const [a, b, d] = [i, i + W, i + W * 2];
+		v += c[a] * (c[b + 1] * c[d + 2] - c[b + 2] * c[d + 1]) + c[a + 1] * (c[b + 2] * c[d] - c[b] * c[d + 2]) + c[a + 2] * (c[b] * c[d + 1] - c[b + 1] * c[d]);
+	}
+	return v / 6;
+}
+
+/**
  * The pieces. A cell with nothing of the mesh in it gives none, so ids can have gaps.
  * @param {Soup} soup @param {{pattern: string, pieces: number, seed: number, grain?: string, at?: number[] | null}} how
  * @returns {Piece[]}
@@ -485,11 +532,11 @@ export function fracture(soup, how) {
 	const whole = { corners, mats: soup.mats };
 	const { seeds, weight = [1, 1, 1], boxes } = cellsFor(whole, how);
 	const n = (seeds ?? boxes ?? []).length;
-	/** @type {Piece[]} */
-	const pieces = [];
-	for (let id = 0; id < n; id++) {
+	const shells = shellsOf(whole, size);
+	/** one shell cut to one cell @param {Soup} shell @param {number} id */
+	const cell = (shell, id) => {
 		/** @type {Soup & {open?: boolean}} */
-		let part = whole;
+		let part = shell;
 		let open = false;
 		/** @type {Map<number, number>} planes met twice (two bricks above one): all of them share the lid */
 		const shared = new Map();
@@ -502,7 +549,7 @@ export function fracture(soup, how) {
 				.sort((p, q) => p.far - q.far);
 			for (const o of others) {
 				if (!part.corners.length) break;
-				if (part !== whole) {
+				if (part !== shell) {
 					// nothing of it is nearer to that seed than to its own
 					let reach = 0;
 					for (let i = 0; i < part.corners.length; i += W)
@@ -533,8 +580,17 @@ export function fracture(soup, how) {
 				part = got;
 			}
 		}
-		if (part.corners.length < W * 3) continue;
-		part = tidy(part, size);
+		return { part, open, shared };
+	};
+	/** @type {Piece[]} */
+	const pieces = [];
+	for (let id = 0; id < n; id++) {
+		const got = shells.map((shell) => cell(shell, id)).filter((c) => c.part.corners.length >= W * 3);
+		if (!got.length) continue;
+		const open = got.some((c) => c.open);
+		const shared = new Map(got.flatMap((c) => [...c.shared]));
+		const neat = got.map((c) => tidy(c.part, size));
+		const part = neat.length === 1 ? neat[0] : { corners: Float64Array.from(neat.flatMap((c) => Array.from(c.corners))), mats: neat.flatMap((c) => Array.from(c.mats)) };
 		const mass = massOf(part.corners);
 		if (!open && mass.volume < size ** 3 * 1e-9) continue;
 		/** @type {Map<number, number>} */

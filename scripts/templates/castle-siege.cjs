@@ -27,7 +27,7 @@ const tower = (name, x, seed) => ({
 	type: 'group', name, pos: [x, 0, WALL], physics: { mode: 'static', collider: 'compound' }, breakable: { pattern: 'stone', pieces: 130, strength: 0.6, seed, debris: 45, dust: 0.9 },
 	children: [
 		{ type: 'cylinder', name: name + ' shaft', color: STONE_DARK, roughness: 0.95, r: 1.25, h: 6.2, pos: [0, 3.1, 0] },
-		{ type: 'cylinder', name: name + ' crown', color: STONE_DARK, roughness: 0.95, r: 1.55, h: 0.8, pos: [0, 6.6, 0] }
+		{ type: 'cylinder', name: name + ' crown', color: STONE_DARK, roughness: 0.95, r: 1.55, h: 0.8, pos: [0, 6.5, 0] }
 	]
 });
 /** a pane of the great window @param {number} i @param {number} x @param {number} h @param {string} color */

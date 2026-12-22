@@ -32,6 +32,9 @@ const MAX_THINGS = 256;
 const SCAN_MS = 1000;
 const ROWS_MS = 500;
 const IDLE_MS = 3000;
+/** one thing hits another once in this time, and for the first part of it nothing of the other stops it */
+const SAME_MS = 400;
+const THROUGH_MS = 120;
 
 /** uuid -> why a thing cannot break, for the Inspector @type {import('svelte/store').Writable<Record<string, string>>} */
 export const breakNotes = writable({});
@@ -293,11 +296,16 @@ function inside(it, at, dir) {
 export function contact(c) {
 	const it = items.get(c.uuid);
 	if (!it || !running() || !decides()) return 0;
+	// on its way through it touches the pieces around the hole at every step: that is still the one hit
+	const t = performance.now();
+	const same = it.by && it.by.other === c.other ? t - it.by.at : Infinity;
+	if (same < SAME_MS) return same < THROUGH_MS ? 1 : 0;
 	const w = powerOf(it.cfg, c.speed, c.mass);
 	if (w < 1) return 0;
 	const len = Math.hypot(c.v[0], c.v[1], c.v[2]) || 1;
 	const { p, d } = inside(it, c.at ?? it.object.position.toArray(), c.v.map((v) => v / len));
 	if (!blow(it, { p, d, w, all: c.dynamic, v: c.dynamic ? c.v : undefined, by: c.other })) return 0;
+	it.by = { other: c.other, at: t };
 	return Math.sqrt(1 - 1 / (w * w)) * 0.85;
 }
 /** may physics.js ask? @param {string} uuid */

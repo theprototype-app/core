@@ -12,6 +12,8 @@
 //      and still running when Play enters play mode, with no page errors. (A debug page: its hook
 //      table starts behaviours itself, behaviours/debugHook.js, so 3 is the page that proves the
 //      scene is the trigger, by the sandbox guest's engine being fetched.)
+//   6. (boot-diet) SMAA's lookup picture is in neither boot, is not fetched without an SMAA effect, and reaches the
+//      effect once one is added (scripts/smaa-area.cjs).
 //
 // Counterfactual (v1.75.0, the base): 1 fails (both files are boot chunks) and 2 fails (the editor
 // and /play fetch them for an empty scene); 3 and 4 hold there too, which is the point: no change
@@ -179,6 +181,11 @@ h.run(async () => {
 			`${name} boot carries neither the behaviours chunk nor acorn (${boot.length} boot chunks)`
 		);
 	}
+
+	const smaaFile = Object.entries(man.m).find(([k]) => k.includes('tp-smaa-area'))?.[1]?.file ?? null;
+	check(!!smaaFile, `the build keeps SMAA's lookup picture in a chunk of its own (${smaaFile})`);
+	for (const html of ['play.html', 'index.html'])
+		check(!Object.keys(bs.measurePage(html, man).chunks).includes(smaaFile), `${html} boot does not carry it`);
 
 	const browser = await h.launch();
 	try {
@@ -370,6 +377,23 @@ h.run(async () => {
 			`/play probe: no page errors (${P.errors.slice(0, 2).join(' | ')})`
 		);
 		await P.ctx.close();
+
+		// ------------------------------------------------------------ 6. boot-diet: SMAA's picture comes with SMAA
+		const S = await page(browser, 'S', '', { debug: true });
+		await S.page.waitForFunction(() => /** @type {any} */ (window).__postDebug && /** @type {any} */ (window).__tp?.test?.v1?.scenePost, null, { timeout: 120000 });
+		await S.page.waitForTimeout(3000);
+		check(!S.requests.includes(smaaFile), 'no SMAA effect: its picture is not fetched');
+		await S.page.evaluate(() => {
+			const post = /** @type {any} */ (window).__tp.test.v1.scenePost;
+			post.postStacks.set({ scene: { enabled: true, effects: [], changedAt: Date.now() } });
+			post.addPostEffect('smaa');
+		});
+		const width = await S.page
+			.waitForFunction(() => /** @type {any} */ (window).__postDebug().smaaArea.find((w) => w > 0), null, { timeout: 60000 })
+			.then((v) => v.jsonValue(), () => 0);
+		check(S.requests.includes(smaaFile) && width === 160, `an SMAA effect fetches it and draws with it (picture width ${width})`);
+		check(S.errors.length === 0, `SMAA: no page errors (${S.errors.slice(0, 2).join(' | ')})`);
+		await S.ctx.close();
 	} finally {
 		await h.finish(browser);
 	}

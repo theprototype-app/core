@@ -1,0 +1,1 @@
+- **Play and the editor start with a smaller download.** The picture the anti-aliasing effect needs now loads with the first scene that uses it, and notes meant for developers no longer ship inside the shaders.

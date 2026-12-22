@@ -50,6 +50,8 @@ const TEMPLATE_FILES = [
 	'harbour',
 	// cloth that tears: a gale, a swinging blade, a veil that parts
 	'torn-banners',
+	// wind zones: a stage fan and an air grate, no weather
+	'fan-stage',
 	// 36-sim: Jiggle + Fluid tank examples
 	'jelly-room',
 	'fluid-tank-toy',

@@ -410,7 +410,7 @@ export function bakeVertexAo(job) {
 		if (v === undefined) seen.set(key, (v = openAt(P, N, seen.size)));
 		open[i] = v;
 	}
-	return { open, aoDistance };
+	return { open: /** @type {any} */ (open), aoDistance };
 }
 
 /**

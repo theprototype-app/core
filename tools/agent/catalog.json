@@ -5912,6 +5912,68 @@
 						"minimum": 0.1,
 						"maximum": 4
 					},
+					"storm": {
+						"type": [
+							"string",
+							"object",
+							"null"
+						],
+						"description": "lightning, thunder and storm clouds for everyone: distant, rolling, violent, off (or null), or {preset, and any of the fields}. Looks best on a dark sky (preset night). One bolt on a trigger = a Lightning node; react to strikes = On Lightning",
+						"properties": {
+							"preset": {
+								"type": "string",
+								"enum": [
+									"distant",
+									"rolling",
+									"violent"
+								]
+							},
+							"intensity": {
+								"type": "number",
+								"minimum": 0,
+								"maximum": 1
+							},
+							"rate": {
+								"type": "number",
+								"minimum": 0.5,
+								"maximum": 20,
+								"description": "strikes a minute"
+							},
+							"near": {
+								"type": "number",
+								"minimum": 20,
+								"maximum": 5000
+							},
+							"far": {
+								"type": "number",
+								"minimum": 20,
+								"maximum": 5000
+							},
+							"bolts": {
+								"type": "number",
+								"minimum": 0,
+								"maximum": 1,
+								"description": "share seen as a bolt; the rest light the clouds"
+							},
+							"thunder": {
+								"type": "number",
+								"minimum": 0,
+								"maximum": 1
+							},
+							"clouds": {
+								"type": "number",
+								"minimum": 0,
+								"maximum": 1
+							},
+							"color": {
+								"type": "string",
+								"description": "#rrggbb"
+							},
+							"seed": {
+								"type": "integer"
+							}
+						}
+					},
 					"confirmId": {
 						"type": "string",
 						"description": "the id a needsConfirm answer gave: repeat the call with it to get the host's answer and apply. If they answer This session or Always, later calls of that kind apply at once (allowedFor)"
@@ -16487,7 +16549,7 @@
 								"confirmId": {},
 								"wait": {}
 							},
-							"description": "The sky and the air: preset (daylight, sunset, night, clearsky, starlight …), hdri = a sky image by name (never a URL), background, fog, exposure. \"Make it night\": preset night. Changes the whole scene's look, so the host is asked first: it answers needsConfirm, then repeat with confirmId."
+							"description": "The sky and the air: preset (daylight, sunset, night, clearsky, starlight …), hdri = a sky image by name (never a URL), background, fog, exposure, storm (lightning and thunder). \"Make it night\": preset night. Changes the whole scene's look, so the host is asked first: it answers needsConfirm, then repeat with confirmId."
 						},
 						"light": {
 							"properties": {

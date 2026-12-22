@@ -20,7 +20,7 @@ import { hdriOf } from '$lib/hdri/hdriCore.js';
 import { scenePhysicsState_ } from '$lib/scenePhysics';
 import { callerOf } from '$lib/agent/confirmCore.js';
 import { normalizeStartMark, normalizeStarts, startsValue } from '$lib/startSettings';
-import { planSky, planNamedLook, looksWithSaved, planLight, planSpawn, planStarts, planOpeningView, planPlayCamera } from './sceneSetupCore.js';
+import { planSky, planStorm, planNamedLook, looksWithSaved, planLight, planSpawn, planStarts, planOpeningView, planPlayCamera } from './sceneSetupCore.js';
 import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
 import { aiTool } from '../agent/catalog/index.js';
 
@@ -111,6 +111,9 @@ async function setSkyTool(input, opts) {
 /** set_sky's plan: a named look (tpenv-v1) under planSky's own fields
  * @param {any} args @param {any} layers @returns {{state: any, words: string[], warnings: string[], saveAs: string | null} | {error: string}} */
 function skyPlan(args, layers) {
+	/** @type {any} */
+	const storm = args?.storm !== undefined ? planStorm(args.storm) : null;
+	if (storm?.error) return { error: storm.error };
 	const named_ = planNamedLook(args, layers);
 	if ('error' in named_) return named_;
 	const cur = envNow();
@@ -120,10 +123,12 @@ function skyPlan(args, layers) {
 	/** @type {any} */
 	let state = named_.base ? { ...named_.base } : {};
 	/** @type {string[]} */
-	let words = [...named_.words];
+	let words = [...named_.words, ...(storm?.words ?? [])];
+	if (storm) state.storm = storm.storm;
 	/** @type {string[]} */
 	let warnings = [];
-	if (named_.more) {
+	// a storm alone is enough to ask for
+	if (named_.more && (!storm || ['preset', 'hdri', 'sky', 'background', 'gradient', 'fog', 'exposure'].some((k) => named_.rest[k] !== undefined))) {
 		const p = planSky(named_.rest, { ...from, presets: ENVIRONMENT_PRESETS, hdris: BUNDLED_HDRIS, named });
 		if ('error' in p) return p;
 		state = { ...state, ...p.state };
@@ -184,6 +189,7 @@ function describeEnvironment() {
 		sun: p.sun ? { color: p.sun.color, intensity: p.sun.intensity, position: p.sun.position } : null,
 		ambient: p.hemi ? { sky: p.hemi.sky, ground: p.hemi.ground, intensity: p.hemi.intensity } : null,
 		// 106: what the scene asks (everyone) and what this tab draws (its device tier may draw less)
+		storm: s.storm ?? null,
 		shadowQuality: s.shadowLevel ?? 'basic',
 		shadowQualityDrawnHere: drawnSceneShadowLevel(),
 		envLights: (s.lights ?? []).map((/** @type {any} */ l) => ({ id: l.id, kind: l.kind, color: l.color, intensity: l.intensity, position: l.position, ...(l.groundColor ? { groundColor: l.groundColor } : {}) }))

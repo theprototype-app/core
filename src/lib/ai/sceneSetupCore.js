@@ -1,4 +1,5 @@
 import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
+import { stormFrom, STORM_PRESETS } from '../storm/stormCore.js';
 import { resolveLook, stateFromLook, lookFromState, lookNameOf, sanitizeLooks, MAX_LOOKS } from '../tpenvCore.js'; // tpenv-v1
 // Roadmap 85 H3-H7 — the PURE half of the scene-setup tools (imports nothing; the unit layer runs it).
 //
@@ -48,6 +49,17 @@ export function findByName(raw, table) {
 export const SKY_QUALITY_WORDS = ['auto', 'standard', 'high', 'max'];
 /** a FogExp2 density is turned into the linear fog the scene renders: ~98% fogged at 2 / density */
 export const DENSITY_FAR = 2;
+
+/** set_sky {storm}: a preset name, fields over a preset, or null = none
+ * @param {any} ask @returns {{storm: any, words: string[]} | {error: string}} */
+export function planStorm(ask) {
+	const keys = ['preset', 'intensity', 'rate', 'near', 'far', 'bolts', 'thunder', 'clouds', 'color', 'seed'];
+	const odd = ask && typeof ask === 'object' && !Array.isArray(ask) ? Object.keys(ask).find((k) => !keys.includes(k)) : undefined;
+	if (odd !== undefined) return { error: 'storm.' + odd.slice(0, 40) + ': one of ' + keys.join(', ') };
+	const storm = stormFrom(ask);
+	if (storm === undefined) return { error: 'storm: off, ' + Object.keys(STORM_PRESETS).join(', ') + ', or {preset, intensity 0-1, rate (strikes a minute), near, far (m), bolts, thunder, clouds 0-1, color}' };
+	return { storm, words: [storm ? 'a ' + (typeof ask === 'string' ? ask + ' ' : '') + 'storm with lightning' : 'no storm'] };
+}
 
 /**
  * Plan a set_sky call.

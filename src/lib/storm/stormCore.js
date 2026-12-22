@@ -77,6 +77,25 @@ export function nextStrike(storm, now) {
 	return strikesBetween(storm, now, now + 2 * period(storm))[0];
 }
 
+/**
+ * When On Lightning pulses: the newest moment at or before `now`, or with `ahead` > 0 the next one inside that window.
+ * Thunder counts from the middle of the scene, so everyone gets the same moment.
+ * @param {Storm | null} storm @param {number} now @param {{ahead?: number, on?: string, within?: number}} [o] @returns {number | null}
+ */
+export function strikeMoment(storm, now, o = {}) {
+	if (!storm) return null;
+	const thunder = o.on === 'thunder', ahead = o.ahead ?? 0;
+	const from = now - 2 * period(storm) - (thunder ? storm.far / SPEED_OF_SOUND : 0);
+	let best = null;
+	for (const s of strikesBetween(storm, from, now + ahead + 1e-6)) {
+		if (o.within && s.distance > o.within) continue;
+		const at = s.at + (thunder ? s.distance / SPEED_OF_SOUND : 0);
+		if (ahead > 0 ? at <= now || at > now + ahead : at > now) continue;
+		if (best === null || (ahead > 0 ? at < best : at > best)) best = at;
+	}
+	return best;
+}
+
 /** A strike someone asked for (the Lightning node, Test strike) @param {number[]} p @param {number} seed @param {number} at @returns {Strike} */
 export function strikeAt(p, seed, at) {
 	return { slot: -1, at, kind: 'bolt', x: p[0], y: p[1], z: p[2], distance: Math.hypot(p[0], p[2]), seed: seed | 0, power: 1 };

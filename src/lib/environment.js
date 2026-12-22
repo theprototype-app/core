@@ -1,5 +1,5 @@
 import { basedOnOf, skyStarsOf, starField } from './envPresetCore.js'; // 78-int PL16
-import { setPlayLookHandler } from './playLookHook.js';
+import { setPlayLookHandler, setStormHandler } from './playLookHook.js';
 import { sanitizeLooks, sanitizePayload, lookNameOf, stateFromLook, resolveLook, blendPayload, blendSecondsOf, MAX_LOOKS } from './tpenvCore.js'; // tpenv-v1
 import * as THREE from 'three';
 // 101 F3: tone curve + exposure go through the renderer seam's hooks
@@ -7,7 +7,7 @@ import { setToneMapping, setExposure } from './render/mainRenderer.js';
 import { markShadowsDirty } from './render/shadowUpdates.js';
 import { createSingletonSync, nextStamp } from './singletonSync.js'; // NET-08
 import { writable, get } from 'svelte/store';
-import { isLocked, globalScene, globalRenderer, objectsGroup, backgroundColor, TControls, passthroughActive, roomLook, skyOverRoom, pokeScene } from '../stores/sceneStore';
+import { isLocked, editorMode, globalScene, globalRenderer, objectsGroup, backgroundColor, TControls, passthroughActive, roomLook, skyOverRoom, pokeScene } from '../stores/sceneStore';
 import { peers } from '../stores/appStore';
 import { sceneRadius } from './sceneBounds';
 import { fogFarFor, mergeFogPatch } from './fogReach';
@@ -1423,6 +1423,17 @@ export function startEnvironment() {
 	passthroughActive.subscribe(() => applyEnvironment());
 	skyOverRoom.subscribe(() => applyEnvironment()); // fix-film
 	roomLook.subscribe(() => applyEnvironment());
+	setStormHandler({
+		act: (type, ask) => {
+			// the setlookpreset rule: a play layer (Interact too for a strike), never an edit
+			if (get(isLocked) !== true && !(type === 'lightning' && get(editorMode) === 'interact')) return;
+			void withStorm().then((m) => {
+				if (type === 'lightning') m?.strikeFromNode(ask, (/** @type {string} */ uuid) => get(objectsGroup)?.getObjectByProperty('uuid', uuid));
+				else if (m) setPlayStorm(ask.data.storm === 'scene' ? undefined : (m.STORM_PRESETS[ask.data.storm] ?? null));
+			});
+		},
+		moment: (data, nowS, ahead) => stormMod?.strikeMoment(stormNow(), nowS, { ahead, on: data.on, within: Number(data.within) || 0 }) ?? null
+	});
 	setPlayLookHandler(playLookPreset); // tpenv-v1: the Set Look Preset node
 	// tpenv-v1: leaving Play drops the Set Look Preset layer
 	isLocked.subscribe((v) => {

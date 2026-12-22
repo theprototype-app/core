@@ -170,6 +170,57 @@ export default {
 			note: 'Marks exist only while the game runs. The peer running physics stamps; everyone sees the same marks.',
 			sockets: { out: 'effect', in: { trigger: 'event', source: 'object', target: 'object', point: 'vector3', normal: 'vector3' } },
 			card: 'AnimationNode'
+		},
+		// THE STORM: Lightning strikes a place, Set Storm turns the weather for this Play, On Lightning listens to it.
+		// Every device draws from the one replicated stamp (or works the storm's own strikes out): nothing new is sent.
+		{
+			type: 'lightning',
+			label: 'Lightning',
+			defaults: { distance: 300, thunder: 0.9, color: '#cfd8ff' },
+			inputs: ['trigger', 'target', 'position'],
+			inputLabels: {
+				target: 'on: the object it strikes',
+				position: 'at: a world point (wins over the object)'
+			},
+			params: [
+				{ key: 'distance', kind: 'range', min: 20, max: 5000, step: 10, label: 'how far (m), with no place wired' },
+				{ key: 'thunder', kind: 'range', min: 0, max: 1, step: 0.05 },
+				{ key: 'color', kind: 'color' }
+			],
+			note: 'One bolt per trigger, for everyone; the thunder arrives later the farther away you are. At most two flashes a second, softer with reduced flashing.',
+			sockets: { out: 'effect', in: { trigger: 'event', target: 'object', position: 'vector3' } },
+			aliases: ['bolt', 'thunder', 'lightningbolt', 'strike', 'thunderbolt'],
+			card: 'AnimationNode',
+			fire: { gate: 'seen', run: (node, { data, stamp }, rt) => rt.runStorm(node, data, stamp) }
+		},
+		{
+			type: 'setstorm',
+			label: 'Set Storm',
+			defaults: { storm: 'rolling' },
+			inputs: ['trigger'],
+			params: [{ key: 'storm', kind: 'select', options: ['off', 'distant', 'rolling', 'violent', 'scene'] }],
+			note: "Changes the storm while playing; 'scene' goes back to the scene's own, and so does the end of Play. Someone who joins later sees the scene's own storm.",
+			sockets: { out: 'effect', in: { trigger: 'event' } },
+			aliases: ['storm', 'thunderstorm', 'startstorm', 'weather'],
+			card: 'AnimationNode',
+			fire: { gate: 'seen', run: (node, { data, stamp }, rt) => rt.runStorm(node, data, stamp) }
+		},
+		{
+			type: 'onlightning',
+			label: 'On Lightning',
+			defaults: { on: 'flash', within: 0, pulse: 0.3 },
+			params: [
+				{ key: 'on', kind: 'select', options: ['flash', 'thunder'] },
+				{ key: 'within', kind: 'number', min: 0, max: 5000, step: 10, label: 'within (m, 0 = any)' }
+			],
+			note: "Pulses at each strike of the storm, at the same moment for everyone. Thunder = when it reaches the middle of the scene. Lightning nodes do not count: wire their trigger instead.",
+			sockets: { out: 'event' },
+			aliases: ['onstorm', 'onthunder', 'onstrike'],
+			schedule: { beat: 'storm' },
+			card: 'AnimationNode',
+			eval(node, { ctx, time, d }, rt) {
+				return rt.pulseAt(rt.scheduledFireAt(node, null, ctx), time, rt.num(d.pulse ?? 0.3));
+			}
 		}
 	]
 };

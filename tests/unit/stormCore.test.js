@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { describe, it, expect } from 'vitest';
 import { stormOf } from '../../src/lib/storm/stormState.js';
-import { STORM_PRESETS, stormFrom, strikeInSlot, strikesBetween, nextStrike, strikeAt, boltShape, skyLevel, boltLevel, thunderFor, SPEED_OF_SOUND } from '../../src/lib/storm/stormCore.js';
+import { STORM_PRESETS, stormFrom, strikeInSlot, strikesBetween, nextStrike, strikeMoment, strikeAt, boltShape, skyLevel, boltLevel, thunderFor, SPEED_OF_SOUND } from '../../src/lib/storm/stormCore.js';
 import { createFlashGuard, safeFlashColor, FLASHES_PER_SECOND, REDUCED_GAP_MS } from '../../src/lib/storm/flashGuard.js';
 
 const T = 1_798_000_000; // session clock seconds, the size it has today
@@ -165,5 +165,22 @@ describe('thunder', () => {
 		expect(b.cutoff).toBeLessThan(a.cutoff);
 		expect(b.seconds).toBeGreaterThan(a.seconds);
 		expect(thunderFor(NaN).delay).toBe(0);
+	});
+});
+
+describe('On Lightning', () => {
+	const storm = STORM_PRESETS.violent;
+	const list = strikesBetween(storm, T, T + 120);
+	it('the newest flash, the next one ahead, only close ones', () => {
+		expect(strikeMoment(storm, list[3].at + 0.01)).toBe(list[3].at);
+		expect(strikeMoment(storm, list[3].at + 0.01, { ahead: 60 })).toBe(list[4].at);
+		expect(strikeMoment(storm, list[3].at + 0.01, { ahead: 0.001 })).toBe(null);
+		expect(strikeMoment(storm, T, { within: 1 })).toBe(null);
+		expect(strikeMoment(null, T)).toBe(null);
+	});
+	it('thunder follows by the distance to the middle of the scene', () => {
+		const due = list.map((s) => s.at + s.distance / SPEED_OF_SOUND);
+		const now = T + 60;
+		expect(strikeMoment(storm, now, { on: 'thunder' })).toBe(Math.max(...due.filter((d) => d <= now)));
 	});
 });

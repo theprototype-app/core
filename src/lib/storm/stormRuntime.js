@@ -11,7 +11,7 @@ import { isLocked, editorMode, passthroughActive } from '../../stores/sceneStore
 import { sessionNow } from '../sessionClock';
 import { exportTime } from '../recording/recordingStores.js';
 import { reducedFlash } from '../motion';
-import { strikesBetween, strikeAt, boltShape, skyLevel, boltLevel, thunderFor, rng } from './stormCore.js';
+import { STORM_PRESETS, strikeMoment, strikesBetween, strikeAt, boltShape, skyLevel, boltLevel, thunderFor, rng } from './stormCore.js';
 import { flashGuard, safeFlashColor } from './flashGuard.js';
 import { playThunder } from './thunder.js';
 
@@ -317,10 +317,35 @@ function begin(strike, storm, now, eye, far, test) {
  * @param {{position: number[], seed: number, at?: number, storm?: Storm | null, power?: number, test?: boolean}} ask
  */
 export function strike(ask) {
-	const s = strikeAt(ask.position, ask.seed, ask.at ?? stormClock());
+	// the chunk may land after the pulse did: then it strikes now
+	const now = stormClock();
+	const s = strikeAt(ask.position, ask.seed, ask.at && ask.at > now - 0.1 ? ask.at : now);
 	s.power = ask.power ?? 1;
 	asked = [...asked, { strike: s, storm: ask.storm ?? { intensity: 1, color: '#cfd8ff', thunder: 0.9 }, test: !!ask.test }].slice(-8);
 }
+
+/** a Lightning node fired @param {{data: any, id: string, at: number}} ask @param {(uuid: string) => any} objectOf */
+export function strikeFromNode({ data, id, at }, objectOf) {
+	let seed = Math.round(at * 1000) | 0;
+	for (let i = 0; i < id.length; i++) seed = (Math.imul(seed, 31) + id.charCodeAt(i)) | 0;
+	const r = rng(seed);
+	const num = (/** @type {any} */ v, /** @type {number} */ lo, /** @type {number} */ hi, /** @type {number} */ d) => (Number.isFinite(Number(v)) ? Math.min(hi, Math.max(lo, Number(v))) : d);
+	let position = Array.isArray(data.position) && data.position.length >= 3 ? data.position.slice(0, 3).map((/** @type {any} */ v) => num(v, -20000, 20000, 0)) : null;
+	const target = !position && typeof data.target === 'string' ? objectOf(data.target) : null;
+	if (target) {
+		// the top of it, so a mast is struck at its tip
+		const box = new THREE.Box3().setFromObject(target);
+		const c = target.getWorldPosition(new THREE.Vector3());
+		position = [c.x, box.isEmpty() ? c.y : box.max.y, c.z];
+	}
+	if (!position) {
+		const turn = r() * Math.PI * 2, d = num(data.distance, 20, 5000, 300);
+		position = [Math.cos(turn) * d, 0, Math.sin(turn) * d];
+	}
+	strike({ position, seed, at, storm: /** @type {any} */ ({ intensity: 1, color: safeFlashColor(data.color ?? '#cfd8ff'), thunder: num(data.thunder, 0, 1, 0.9) }) });
+}
+
+export { STORM_PRESETS, strikeMoment };
 
 const TINT = new THREE.Color();
 const DARK = new THREE.Color('#3a4150');

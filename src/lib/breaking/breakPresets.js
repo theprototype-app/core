@@ -70,7 +70,7 @@ function skin(wood) {
 	c.width = c.height = N;
 	const g = /** @type {any} */ (c.getContext('2d'));
 	const rnd = random(wood ? 11 : 5);
-	g.fillStyle = wood ? '#d6cfc4' : '#d9d5cc';
+	g.fillStyle = wood ? '#d6cfc4' : '#e9e6df';
 	g.fillRect(0, 0, N, N);
 	/** the same mark on every side it runs over @param {number} x @param {number} y @param {number} far @param {(x: number, y: number) => void} one */
 	const round = (x, y, far, one) => {
@@ -109,23 +109,23 @@ function skin(wood) {
 		const tone = rnd() < 0.55 ? '74,66,54' : '255,250,238';
 		round(x, y, r, (px, py) => {
 			const f = g.createRadialGradient(px, py, 0, px, py, r);
-			f.addColorStop(0, `rgba(${tone},0.13)`);
+			f.addColorStop(0, `rgba(${tone},0.1)`);
 			f.addColorStop(1, `rgba(${tone},0)`);
 			g.fillStyle = f;
 			g.fillRect(px - r, py - r, r * 2, r * 2);
 		});
 	}
 	// pits with a lit lower lip, and grit
-	for (let i = 0; i < 520; i++) {
-		const [x, y, r] = [rnd() * N, rnd() * N, 0.8 + rnd() ** 4 * 5];
+	for (let i = 0; i < 900; i++) {
+		const [x, y, r] = [rnd() * N, rnd() * N, 0.5 + rnd() ** 5 * 2.6];
 		round(x, y, 12, (px, py) => {
-			g.fillStyle = 'rgba(255,252,244,0.4)';
+			g.fillStyle = 'rgba(255,252,244,0.3)';
 			g.beginPath();
-			g.ellipse(px, py + r * 0.35, r * 1.35, r, 0, 0, 7);
+			g.ellipse(px, py + r * 0.35, r * (0.85 + (i % 5) * 0.15), r, i, 0, 7);
 			g.fill();
-			g.fillStyle = 'rgba(58,50,40,0.5)';
+			g.fillStyle = 'rgba(58,50,40,0.36)';
 			g.beginPath();
-			g.ellipse(px, py, r * 1.3, r * 0.85, 0, 0, 7);
+			g.ellipse(px, py, r * (0.8 + (i % 5) * 0.15), r * 0.9, i, 0, 7);
 			g.fill();
 		});
 	}

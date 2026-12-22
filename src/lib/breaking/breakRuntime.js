@@ -512,7 +512,7 @@ export const breakPayloads = () => (running() ? [...items.values()].filter((it) 
 
 /** a chunk landed @param {any} c @param {number} dv @param {string | null} uuid what on */
 function landed(c, dv, uuid) {
-	if (dv > 1.6) crashAt(c.it, _v.set(c.now[0], c.now[1], c.now[2]), 0, c.ids.length, dv);
+	if (dv > 1.6) crashAt(c.it, _v.set(c.now[0], c.now[1], c.now[2]), 0, c.ids.length, dv, rubble?.under(c.now) ?? null);
 	if (!uuid || !c.it.cfg.chain || !decides()) return;
 	const hit = items.get(uuid);
 	if (!hit || hit === c.it) return;

@@ -180,7 +180,7 @@ function blot() {
 }
 function make() {
 	if (dust) return;
-	film = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: blot(), roughness: 1, transparent: true, opacity: 0.42, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), FILMS);
+	film = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: blot(), roughness: 1, transparent: true, opacity: 0.2, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), FILMS);
 	film.setColorAt(0, new THREE.Color(1, 1, 1));
 	film.receiveShadow = true;
 	const g = new THREE.BufferGeometry();
@@ -205,9 +205,9 @@ function make() {
 
 /**
  * Something broke or landed. `at` in the world.
- * @param {any} it {cfg, inside, web} @param {any} at @param {number} w how hard it was hit, 0 = a chunk that landed @param {number} pieces @param {number} [dv] the landing's speed
+ * @param {any} it {cfg, inside, web} @param {any} at @param {number} w how hard it was hit, 0 = a chunk that landed @param {number} pieces @param {number} [dv] the landing's speed @param {number | null} [under] the height of what lies under a landing
  */
-export function crashAt(it, at, w, pieces, dv = 0) {
+export function crashAt(it, at, w, pieces, dv = 0, under = null) {
 	const { cfg } = it;
 	const first = w > 0;
 	const size = it.web?.reach ?? 0.2;
@@ -223,7 +223,7 @@ export function crashAt(it, at, w, pieces, dv = 0) {
 	const pale = color.clone().lerp(new THREE.Color(0xd8c8b0), 0.35).multiplyScalar(0.6);
 	const rnd = Math.random;
 	const spread = size * (first ? Math.min(4, 1 + Math.sqrt(pieces) * 0.35) : 0.7);
-	const ground = first ? (it.ground ?? { y: at.y - 1 }) : { y: at.y - 0.05 };
+	const ground = first ? (it.ground ?? { y: at.y - 1 }) : { y: Math.min(at.y - 0.05, under ?? Infinity) };
 	const floor = ground.y;
 	const clouds = Math.round(cfg.dust * (first ? 6 + hard * 14 : hard * 5));
 	for (let i = 0; i < clouds; i++) {
@@ -235,11 +235,11 @@ export function crashAt(it, at, w, pieces, dv = 0) {
 	}
 	const few = get(isVRMode) || get(deviceClass) !== 'desktop' ? 0.25 : 1;
 	// what comes down of it, on a floor and not on a phone
-	const layers = few < 1 || cfg.pattern === 'glass' ? 0 : Math.round(cfg.dust * (first ? 5 + hard * 9 : hard * 4));
+	const layers = few < 1 || cfg.pattern === 'glass' ? 0 : Math.round(cfg.dust * (first ? 9 + hard * 13 : hard * 5));
 	for (let i = 0; i < layers; i++) {
 		if (patches.length >= FILMS) patches.shift();
 		const [turn, far] = [rnd() * 6.283, spread * (0.2 + rnd() * 1.1)];
-		patches.push({ x: at.x + Math.cos(turn) * far, z: at.z + Math.sin(turn) * far, ground, turn: rnd() * 6.283, size: Math.min(2.2, spread * (0.9 + rnd() * 1.1)), age: -rnd() * 0.8, life: LIES + cfg.debris, color: color.clone().lerp(new THREE.Color(0xd8cfc0), 0.4) });
+		patches.push({ x: at.x + Math.cos(turn) * far, z: at.z + Math.sin(turn) * far, ground, turn: rnd() * 6.283, size: Math.min(3.2, Math.max(0.35, spread * (1.6 + rnd() * 1.8))), age: -rnd() * 0.8, life: LIES + cfg.debris, color: color.clone().lerp(new THREE.Color(0xb9b4aa), 0.65) });
 	}
 	const chips = Math.round((cfg.pattern === 'glass' ? 1.7 : 1) * (first ? 170 + hard * 420 : 14 + hard * 110) * few);
 	// a wall as thin as a pot's breaks into flakes

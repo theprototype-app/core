@@ -5,6 +5,9 @@
 import { lookClipsOf } from './animationPreview';
 import { pointerTracksFor } from './gltfLookPointers.js';
 import * as THREE from 'three';
+// the other plugins only a file export needs, in the same lazy chunk (fileHandler loads it before it parks anything)
+export { withIndexedSoups } from './gltfIndexedExport.js';
+export { withSharedImages } from './gltfSharedImages.js';
 
 const POINTER = 'KHR_animation_pointer';
 const VISIBILITY = 'KHR_node_visibility';

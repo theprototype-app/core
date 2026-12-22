@@ -1,1 +1,0 @@
-- **Solid 3D text in exported files**: a .glb or .gltf export now carries the letters of solid 3D text; it carried only an empty stand-in. Text the AI names now keeps that name on every device (it read "Text" there).

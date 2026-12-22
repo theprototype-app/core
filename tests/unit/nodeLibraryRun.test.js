@@ -3,7 +3,7 @@
 // guest by default, natively only when the instance's pinned hash is in the app's table.
 import { describe, it, expect, beforeAll } from 'vitest';
 import * as THREE from 'three';
-import { loadSandbox } from '../../src/lib/sandbox/engine.js';
+import { loadSandbox, foreignSlot, foreignSettled, ELSEWHERE } from '../../src/lib/sandbox/engine.js';
 import { runScriptValue, runScript } from '../../src/lib/scriptRuntime.js';
 import { codeNode, codeNodeArgs, scriptInputs, scriptOutputs, isScriptV2, isScriptValue, harvestOutputs, isCodeModule, coerceInput, SCRIPT_HELPERS } from '../../src/lib/scriptIO.js';
 import { lintScript } from '../../src/lib/scriptLint.js';
@@ -59,6 +59,8 @@ describe('before the parser half is in', () => {
 describe('node({...}) code nodes run in the guest', () => {
 	beforeAll(async () => {
 		await loadSandbox();
+		foreignSlot(ELSEWHERE); // code not marked as made here: its own engine
+		await foreignSettled();
 		await ensureCodeNodes();
 		setNodeLibrary({});
 	});

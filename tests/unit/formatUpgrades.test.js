@@ -264,7 +264,7 @@ describe('every reader goes through the door', () => {
 	});
 	test('the file, project, stored-session and checkpoint readers call openPayload; every apply upgrades', () => {
 		const sessions = read('sessionFormat.js');
-		expect(sessions).toMatch(/function parseSessionJson\(json\) \{[^}]*return openPayload\(json\);/);
+		expect(sessions).toMatch(/function parseSessionJson\(json\) \{[^}]*return withoutKeptPrivate\(openPayload\(json\)\);/);
 		expect(sessions).toMatch(/async function readPayload\(key\) \{\s+return openPayload\(await readStored\(key\)\);/);
 		expect(sessions).toMatch(/return readPayload\(KEY \+ id\);/); // getSession
 		expect(read('sessionApply.js')).toMatch(/async function applySessionNow\(payload, opts, job\) \{[\s\S]{0,700}?payload = upgradePayload\(payload, \{ apply: true \}\);/);

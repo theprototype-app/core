@@ -50,7 +50,7 @@ describe('environment.rain', () => {
 		environmentRestore(null);
 		expect(environmentSnapshot()).toBe(null);
 		setSceneRain({ level: 0.7, puddles: 0.4 }, 0);
-		const saved = environmentSnapshot();
+		const saved = /** @type {any} */ (environmentSnapshot());
 		expect(saved.rain.level).toBe(0.7);
 		environmentRestore(null);
 		expect(get(environment).rain).toBe(undefined);

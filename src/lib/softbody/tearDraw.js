@@ -178,13 +178,13 @@ export function tornPlan(s, uvAt, o) {
 	/** @type {number[]} */
 	const how = [];
 	edges.forEach((e, i) => {
-		const many = Math.floor(per * (0.45 + 2.2 * tuft(e.a) ** 2) + dice(i, 3));
+		const many = Math.floor(per * (0.2 + 3 * tuft(e.a) ** 3) + dice(i, 3));
 		for (let k = 0; k < many; k++) {
 			const r = dice(e.a * 13 + e.b, 10 + k);
 			// most are fluff, a few hang out far
-			const long = (0.006 + 0.016 * r * r + 0.1 * r ** 10) * (0.4 + o.fray * 1.2);
+			const long = (0.004 + 0.034 * r ** 3 + 0.11 * r ** 9) * (0.4 + o.fray * 1.2);
 			thread.push(e.a, e.b, e.c);
-			how.push(dice(e.b * 5 + e.a, 20 + k), long, (dice(e.a, 30 + k) - 0.5) * 3, dice(e.b * 7 + e.a, 40 + k));
+			how.push(dice(e.b * 5 + e.a, 20 + k), long, (dice(e.a, 30 + k) - 0.5) * 4, dice(e.b * 7 + e.a, 40 + k));
 			const v = count + (thread.length / 3 - 1) * THREAD_VERTS;
 			// facing the way its sheet faces, so the light finds the same side of both
 			for (let j = 0; j < JOINTS - 1; j++) index.push(v + j * 2, v + j * 2 + 2, v + j * 2 + 1, v + j * 2 + 1, v + j * 2 + 2, v + j * 2 + 3);
@@ -250,7 +250,7 @@ export function writeTorn(plan, p, nr, pos, nrm) {
 		const ol = Math.hypot(out[0], out[1], out[2]) || 1;
 		const half = 0.0006 + thick * 0.0006;
 		// long ones are limp and hang; short ones stand out from the weave
-		const limp = Math.min(1, long / 0.035);
+		const limp = Math.min(1, long / 0.016);
 		const coil = long * (0.14 + 0.16 * thick);
 		const turns = (2.5 + 3.5 * thick) * (lean < 0 ? -1 : 1);
 		for (let j = 0; j <= JOINTS; j++) {

@@ -41,7 +41,9 @@ float tpCrease(vec2 p) {
 	float a = tpCN(p * vec2(19.0, 4.5) + bend * 3.0);
 	float b = 1.0 - abs(2.0 * tpCN(p * vec2(9.0, 4.0) + bend * 1.6 + 9.0) - 1.0);
 	float c = tpCN(p * 46.0 + bend * 6.0);
-	return a * 0.007 + b * b * 0.0026 + c * 0.0012;
+	// broad soft folds the simulation is too coarse for, deeper in some places than in others
+	float d = tpCN(p * vec2(8.0, 1.3) + bend * 1.2 + 31.0) * (0.3 + 1.4 * tpCN(p * 1.7 + 4.0));
+	return d * 0.035 + a * 0.008 + b * b * 0.0026 + c * 0.0014;
 }
 #endif
 `;
@@ -82,7 +84,8 @@ if (tpClothA.x > 0.0) {
 		if (min(gap.x, gap.y) > 0.36 + 0.14 * (deep / reach - 1.0) / 1.2) discard;
 	}
 	// slubs: some yarns are thicker or took the dye differently, each for a stretch of its length
-	float slub = tpCN(vec2(tpAt.x * 4.0, tpAt.y / (tpClothA.x * 1.7))) + tpCN(vec2(tpAt.x / (tpClothA.x * 1.7), tpAt.y * 4.0));
+	vec2 yarn = floor(tpAt / (tpClothA.x * 1.5));
+	float slub = tpCN(vec2(tpAt.x * 5.0 + tpCH(yarn.yy) * 40.0, yarn.y)) + tpCN(vec2(yarn.x, tpAt.y * 5.0 + tpCH(yarn.xx + 3.0) * 40.0));
 	slub = mix(slub, 1.0, smoothstep(tpClothA.x * 0.8, tpClothA.x * 3.0, tpPx));
 	float wash = tpCN(tpAt * 2.3) * 0.6 + tpCN(tpAt * 9.0) * 0.4;
 	diffuseColor.rgb *= 1.0 + tpClothA.y * ((slub - 1.0) * 1.3 + (wash - 0.5) * 1.2);
@@ -93,7 +96,7 @@ if (tpClothA.x > 0.0) {
 const NORMAL = /* glsl */ `
 #ifndef TP_CLOTH_LOW
 {
-	float near = 1.0 - smoothstep(0.004, 0.02, tpPx);
+	float near = 1.0 - smoothstep(0.008, 0.03, tpPx);
 	float e = max(0.0012, tpPx);
 	float h0 = tpCrease(tpAt);
 	vec2 slope = vec2(tpCrease(tpAt + vec2(e, 0.0)) - h0, tpCrease(tpAt + vec2(0.0, e)) - h0) / e * tpClothA.z * near;

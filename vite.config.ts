@@ -439,7 +439,7 @@ export default defineConfig({
 						// maths, the view pose) rides ONE lazy file, fetched on the window's first open or drop menu (plain JS only:
 						// a .svelte file's recursion takes the Svelte runtime, which no boot group holds, and the group lands on boot);
 						// the scripts guest's sources ride the QuickJS core's file, which engine.js loads at the same moment
-						{ name: 'underlay-edit', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](underlayGizmo|underlayEdit|underlayPose|colliderHelpers)\.js$/ },
+						{ name: 'underlay-edit', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](underlayGizmo|underlayEdit|underlayPose)\.js$/ },
 						// 77-video-diet (files: group, never add): the video desk's lazy plain-JS code -- the cut runtime and its clip
 						// media/import, caption jobs + subtitle formats + burn-in, the live-caption capture -- rides ONE lazy file, fetched
 						// the first time a cut plays, a caption job runs or a clip is imported (10 files -> 1). Plain JS only, as above.
@@ -468,7 +468,9 @@ export default defineConfig({
 						{ name: 'record-bake', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](recording[\\/](recordingCore|videoExportCore)|bake[\\/](bakeRecordCore|bakeScene))\.js$/ },
 						// build-files-room (files: group, never add): the Code window's kit sources (codeOpen.js globs lib/kit/*.js?raw and loads
 						// them all together on a kit scene's first open), 17 raw-text files of 0.2-2 KB gz each, ride ONE lazy file.
-						{ name: 'kit-sources', priority: 50, test: /[\\/]src[\\/]lib[\\/]kit[\\/][^\\/]+\.js\?raw$/ },
+						// "Show colliders" (colliderViz.js loads it when turned on) rides it: an editor's tool too, and no dependency of its is
+						// pulled along (ConvexGeometry is shared with scatterColliders).
+						{ name: 'kit-sources', priority: 50, test: /[\\/]src[\\/]lib[\\/](kit[\\/][^\\/]+\.js\?raw|colliderHelpers\.js)$/ },
 						// scene wind (files: group, never add): the wind, scattered plants in it, Wind Sway and Flowing Water load together with
 						// the first scene that has any (wind/windField.js needWind is the door). ONE lazy file. Plain JS only.
 						// Cloth and ropes ride it too (softbody/softProps.js loadSoft is the door, and boot code). NOT in the physics engine's

@@ -60,4 +60,18 @@ describe('deep relief, the live half', () => {
 		expect(mesh.onBeforeRender).toBe(before);
 		clock.mockRestore();
 	});
+	it('a hook someone wrapped stops scaling once the node let go', () => {
+		const now = vi.spyOn(performance, 'now').mockReturnValue(1000);
+		noteDepth(mesh, 0);
+		const ours = mesh.onBeforeRender;
+		mesh.onBeforeRender = function (...a) { ours.apply(this, a); }; // a lattice, a light probe
+		mesh.onBeforeRender(null, null, null, null, m);
+		expect(m.bumpScale).toBe(0);
+		mesh.onAfterRender(null, null, null, null, m);
+		now.mockReturnValue(9000);
+		scanRelief();
+		mesh.onBeforeRender(null, null, null, null, m);
+		expect(m.bumpScale).toBe(0.04);
+		now.mockRestore();
+	});
 });

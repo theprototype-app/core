@@ -128,16 +128,18 @@ export function noteDepth(object, amount) {
 		if (![mesh.material].flat().some((m) => m?.userData?.relief)) return;
 		const rec = { amount: Math.min(1, Math.max(0, n)), until, before: mesh.onBeforeRender, after: mesh.onAfterRender, mine: /** @type {any[]} */ ([]) };
 		driven.set(mesh, rec);
-		let own = 0;
+		let own = /** @type {number | undefined} */ (undefined);
 		mesh.onBeforeRender = function (/** @type {any[]} */ ...a) {
 			rec.before.apply(this, a);
+			own = undefined;
+			if (driven.get(mesh) !== rec) return; // let go, but someone's wrapper still calls us
 			own = a[4]?.bumpScale;
 			if (own !== undefined) a[4].bumpScale = own * rec.amount;
 		};
 		mesh.onAfterRender = function (/** @type {any[]} */ ...a) {
 			if (own !== undefined) a[4].bumpScale = own;
 			rec.after.apply(this, a);
-			if (performance.now() > rec.until) letGo(mesh);
+			if (driven.get(mesh) === rec && performance.now() > rec.until) letGo(mesh);
 		};
 		rec.mine = [mesh.onBeforeRender, mesh.onAfterRender];
 	});

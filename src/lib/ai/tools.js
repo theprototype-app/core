@@ -1090,7 +1090,13 @@ async function applyCreateMaterials(made, opts) {
 		block.rows.push(m.row);
 		blocks.set(key, block);
 	}
+	let surfaces = 0;
 	for (const { material, rows } of blocks.values()) {
+		// each different surface is a drawing of its own, a second or so of work
+		if (material.params?.relief && ++surfaces > 4) {
+			for (const r of rows) r.warnings = [...(r.warnings ?? []), 'material: at most 4 different relief surfaces in one call; put this one on with set_material'];
+			continue;
+		}
 		const res = await dispatchAiTool('set_material', { ...material, objects: rows.map((r) => r.uuid) }, opts, 'set_material', false);
 		/** @type {Map<string, string>} */
 		const why = new Map();
@@ -2019,6 +2025,8 @@ async function dispatchCases(name, args, opts, rawName, physics) {
 			const none = results.every((r) => r.error && !r.ok);
 			return { ...(none ? { error: 'nothing was updated: ' + results[0].error } : {}), updated: foldSameErrors(results), warning: failed + ' of ' + results.length + ' update(s) did not fully apply — see errors' };
 			};
+			// each such row draws and sends its own pictures; set_material takes many objects with one drawing. Before busy and lock: they apply the same rows
+			if (Array.isArray(args?.updates) && args.updates.filter((/** @type {any} */ u) => u?.materialParams?.relief).length > 4) return { error: 'materialParams.relief: at most 4 rows in one call; set_material {objects, params: {relief}} puts one surface on up to 24 objects' };
 			// plan 90 A2: {busy: {label, progress, status, failed} | false} marks the rows' objects as being worked on (Free: own markers only)
 			if (args?.busy !== undefined) {
 				const r = await (await import('../busyMarkers.js')).busyObjectsTool(args, agentByOf(opts), applyRows);
@@ -2030,8 +2038,6 @@ async function dispatchCases(name, args, opts, rawName, physics) {
 				return (await import('./showTool.js')).lockObjectsTool(args, { by: agentByOf(opts), owner: opts?.owner, lockSkip }, applyRows); // lockSkip handed in: an import of lockNote in showTool splits it into a build file of its own
 			const updates = Array.isArray(args?.updates) ? args.updates : [];
 			if (!updates.length) return { error: 'no updates provided' };
-			// each such row draws and sends its own pictures; set_material takes many objects with one drawing
-			if (updates.filter((/** @type {any} */ u) => u?.materialParams?.relief).length > 4) return { error: 'materialParams.relief: at most 4 rows in one call; set_material {objects, params: {relief}} puts one surface on up to 24 objects' };
 			return applyRows(updates);
 		}
 

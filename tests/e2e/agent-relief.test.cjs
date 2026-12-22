@@ -52,6 +52,10 @@ h.run(async () => {
 	h.check(/one of cobbles/.test(short(wrong)), '3. a wrong name is told the right ones: ' + short(wrong));
 	const rows = json(await call(B.client, 'update_objects', { updates: Array.from({ length: 6 }, () => ({ uuid: wall, materialParams: { relief: 'bricks' } })) }));
 	h.check(/at most 4 rows/.test(short(rows)), '3. many rows are sent to the tool that draws once: ' + short(rows));
+	const busy = json(await call(B.client, 'update_objects', { busy: { label: 'stones' }, updates: Array.from({ length: 6 }, () => ({ uuid: wall, materialParams: { relief: 'bricks' } })) }));
+	h.check(/at most 4 rows/.test(short(busy)) && !busy.marked, '3. also with a busy marker: ' + short(busy));
+	const five = await call(B.client, 'create_objects', { objects: Array.from({ length: 5 }, (_, i) => ({ kind: 'primitive', primitive: 'Box', name: 'Stone ' + i, position: [i * 2, 0.5, 6], material: { params: { relief: { surface: 'stone', seed: i } } } })) });
+	h.check(/at most 4 different relief surfaces/.test(JSON.stringify(five)), '3. new objects take 4 different surfaces a call, the fifth is told');
 	const off = json(await call(B.client, 'set_material', { objects: [wall], params: { relief: false } }));
 	h.check(!off.error, '4. false takes it off: ' + short(off));
 	await h.eventually(() => onHost(A.page, wall), (w) => !w.relief && !w.drawn && w.maps.length === 3, '4. flat again, its pictures stay', 15000);

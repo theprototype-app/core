@@ -12,7 +12,7 @@ import { normalizeBehavior } from './behaviorCore';
 import { normalizeLayerFields, layersOf, poseLayers, stopLayers } from './tpanim/clipLayers.js';
 import { markLatticesDirty } from './lattice/latticeMark.js'; // 111 deform
 import { setReparsedRootTest, partRootLanded } from './partKeys.js'; // 199: authored sets on a re-parsed model's inner nodes
-import { registerParkHook } from './parkHooks.js'; // gaps-play-4: a playing parts clip is parked at rest for every send/save
+import { registerPosePark } from './parkHooks.js'; // gaps-play-4: a playing parts clip is parked at rest for every send/save
 import { sendToPeer } from './wire/send.js';
 
 // Animated imports (GLTF/GLB and, since 17-D2, FBX). Rigs cannot survive the
@@ -592,7 +592,7 @@ function isUnder(o, root) {
 // (or driven) puts the nodes its mixer animates back on their rest pose, and the live pose returns after. Without it a
 // send or save taken mid-swing carried the swung part as the part's own pose (a door re-sent while opening came back
 // half open for every peer). Only the nodes the clips bind: a part no clip moves keeps what the person set.
-registerParkHook(() => {
+registerPosePark(() => {
 	/** @type {[any, number[], number[], number[]][]} */
 	const live = [];
 	const restore = () => {
@@ -625,7 +625,7 @@ registerParkHook(() => {
 		restore();
 		throw error;
 	}
-	return live.length ? restore : null;
+	return live.length ? Object.assign(restore, { nodes: live.map(([o]) => o) }) : null;
 });
 
 // A peer's clipRefs / animGraph / transport message can land while its OBJECT is still in this

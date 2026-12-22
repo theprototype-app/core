@@ -28,7 +28,7 @@ function ensureHeightFogShader(scene) {
 }
 import { registerSystemGroup } from './moduleSDK';
 import { createLight } from './geometries.svelte';
-import { cappedShadowSize, shadowsDisabled, sceneShadowsOff, contactShadowsMode } from './lightParams';
+import { cappedShadowSize, lightElement, shadowsDisabled, sceneShadowsOff, contactShadowsMode } from './lightParams';
 import { wireframeActive } from './viewMode';
 import { idbGet, idbPut, idbDelete, idbKeys } from './idb';
 import { safeStorage } from './safeStorage';
@@ -1035,7 +1035,7 @@ export function convertFromEnvironment(id) {
 	/** @type {any} */
 	const peer = get(peers);
 	if (peer) {
-		peer.send({ type: 'object', element: light.toJSON(), override: true });
+		peer.send({ type: 'object', element: lightElement(light), override: true });
 	}
 	removeEnvLight(id);
 	return uuid;

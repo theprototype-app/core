@@ -6,6 +6,7 @@ import { notifyExternalMove } from '$lib/flowRuntime';
 import { parkEditOverlays, stripEditOverlays } from '$lib/editOverlays';
 import { fitHistory, stepActor, registerPayloadBytes, forgetPayloadBytes } from '$lib/meshBudget';
 import { withWireBatch } from '$lib/wireBatch';
+import { registerAskWait } from './askWait.js';
 import { vectorWireElement, rebuildVectorFromRecord } from '$lib/vector/vectorGate.js'; // 64-vector (a boot leaf); 108 M3: the heavy record shapes' undo
 import { currentHistoryGesture } from '$lib/historyGesture';
 import { objectToJSON } from './slotGroups.js'; // 105: one serializer for slot groups
@@ -176,20 +177,24 @@ let applying = false;
 /** @type {any[]|null} */
 let batch = null;
 
-/** Open a history batch. Any leftover batch is flushed first (defensive). */
+/** Open a history batch. Any leftover batch is flushed first (defensive).
+ * @returns {any[] | undefined} which batch it is, for the endHistoryBatch that must close this one and no other */
 export function beginHistoryBatch() {
 	// two-writers: inside a writer's lane the lane is the batch (one step per prompt): nothing is flushed, nothing opens
 	if (laneIn) return;
 	if (batch && batch.length) endHistoryBatch('Batch');
-	batch = [];
+	return (batch = []);
 }
 
 /** Commit the open batch as one 'aibatch' entry (no-op if empty).
  * mesh-undo-agents: `actor` = whose step it is in the shared budget (an agent call's own owner; two connections of one
  * app are two actors). The answer is set only when THIS commit pushed steps of the same actor off the stack: how many
  * went and how many of its steps are left, so an agent's tool answer can say so.
- * @param {string} [label] @param {string} [actor] @returns {{left: number, dropped: number} | undefined} */
-export function endHistoryBatch(label = 'AI edit', actor) {
+ * `opened` = what beginHistoryBatch gave: only that batch is closed, never one that another call opened since.
+ * @param {string} [label] @param {string} [actor] @param {any[] | void} [opened] @returns {{left: number, dropped: number} | undefined} */
+export function endHistoryBatch(label = 'AI edit', actor, opened) {
+	if (opened) unaside(opened);
+	if (opened && opened !== batch) return undefined;
 	if (laneIn) return undefined; // two-writers: only closeHistoryLane commits a lane
 	const entries = batch;
 	batch = null;
@@ -256,6 +261,7 @@ export function enterHistoryLane(id) {
 /** @param {string} id */
 export function leaveHistoryLane(id) {
 	const lane = lanes.get(id);
+	if (lane) unaside(lane.entries);
 	if (!lane || laneIn !== id) return;
 	batch = lane.outer;
 	lane.outer = null;
@@ -266,7 +272,7 @@ export function leaveHistoryLane(id) {
 export function closeHistoryLane(id, label = 'AI edit', actor) {
 	const lane = lanes.get(id);
 	if (!lane) return undefined;
-	if (laneIn === id) leaveHistoryLane(id);
+	leaveHistoryLane(id);
 	lanes.delete(id);
 	if (!lane.entries.length) return undefined;
 	const entry = { kind: 'aibatch', label, entries: lane.entries, before: 'before', after: 'after', lane: id, ...(actor ? { actor } : {}) };
@@ -287,6 +293,35 @@ export function closeHistoryLane(id, label = 'AI edit', actor) {
 		laneIn = inLane;
 	}
 }
+// card-undo-wait: WAITS. A tool call that waits for the person's answer holds no batch and no lane meanwhile: what the
+// person does while the question is open is their own step, on the stack at once and marked `person` (the action log
+// never takes it for the call's). What already holds steps of the call stays: they are older than those edits, and undo
+// runs newest first. An app's wait never moves the Assistant's lane, and a wait with nothing to move only marks.
+/** the waits now, each with what stepped aside for it @type {Set<{entries: any[] | null}>} */
+const asides = new Set();
+/** the call ended while it still waited (it ran out of time): nothing opens again after it @param {any[]} entries */
+function unaside(entries) {
+	for (const a of asides) if (a.entries === entries) asides.delete(a);
+}
+registerAskWait(async (wait, owner) => {
+	const entries = batch && !batch.length && (!laneIn || owner === 'self') ? batch : null;
+	const lane = entries && laneIn;
+	const aside = { entries };
+	if (lane) leaveHistoryLane(lane);
+	else if (entries) batch = null;
+	asides.add(aside);
+	try {
+		return await wait();
+	} finally {
+		if (asides.has(aside)) {
+			if (!batch) flushPendingSeals(); // a drag not yet sealed is the person's too
+			asides.delete(aside);
+			if (lane) enterHistoryLane(lane);
+			else if (!batch) batch = entries;
+		}
+	}
+});
+
 /** is this lane open (entered or not)? @param {string} id */
 export function historyLaneOpen(id) {
 	return lanes.has(id);
@@ -653,6 +688,8 @@ export function recordEntry(entry) {
 		batch.push(entry);
 		return; // deferred — redoStack stays until the batch commits
 	}
+	// a step made while a call waits for its answer, that no call made (an agent's step names its actor)
+	if (asides.size && entry && !entry.actor && !entry.call && !entry.lane) entry.person = true;
 	stampStep(entry);
 	// A COUNT is not a budget once a single entry can be megabytes (a meshgeo entry holds a before AND an after, up
 	// to 500k vertices each), so the stack has two limits: LIMIT steps and HISTORY_BYTES (99 K3: a typed array steps

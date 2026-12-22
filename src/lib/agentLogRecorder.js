@@ -113,7 +113,7 @@ export function startAgentRecorder(opts = {}) {
 			if (!text) return;
 			await settled();
 			// two-writers: the Assistant's prompt may commit its lane while this call's line settles: never this line's step
-			const mine = get(undoStack).filter((e) => !before.has(e) && !e?.lane);
+			const mine = get(undoStack).filter((e) => !before.has(e) && !e?.lane && !e?.person); // nor what the person did while it ran
 			/** @type {any} */
 			const p = get(peers);
 			const me = String(p?.peer?.id || 'me').toLowerCase();

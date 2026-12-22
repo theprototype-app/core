@@ -25,7 +25,7 @@ import { driven, clock as flowClock } from './softLoad.js';
 import { ropeOf, hang, ropePoints, frames } from './ropeCore.js';
 import { addCloth, addRope, pushSoft, sane } from './softWorld.js';
 import { refineSheet, softenSheet, softenMesh, normalsOf, quarter, ropeCurve, tubePlan, tubeIndex, writeTube, chainPlan, linkMatrix, linkShape, hemLoops, hemIndex, writeHem, HEM_SIDES } from './softDraw.js';
-import { rimOf, softenRim, roundCrumples } from './tearDraw.js';
+import { rimOf, softenRim, roundCrumples, nearTear } from './tearDraw.js';
 import { clothLook, uvMetres, pullPlan, pullOf } from './clothLook.js';
 import { startTear, followTears, judge, putAway, forgetTears, bladesOf, tickTears, onTearChange, tornDrawing, drawTorn } from './tearRuntime.js';
 
@@ -347,16 +347,16 @@ function writePull(d, geo, p) {
 function drawnTorn(it) {
 	const plan = tornDrawing(it);
 	const { triangles, torn, particles } = it.tear.sheet;
+	const rim = rimOf(it.tear.sheet);
 	const hem = it.tear.low ? [] : hemLoops(triangles);
 	/** @type {Map<number, number>} the drawn vertex on each particle */
 	const seen = new Map();
 	for (let v = plan.count - 1; v >= 0; v--) if (plan.spot[v * 3] === plan.spot[v * 3 + 1]) seen.set(plan.spot[v * 3], v);
-	const { geo, count, back, sheets } = sheetGeometry(it.object, plan.uv, plan.index, null, hem, (i) => seen.get(i) ?? 0, plan.loose);
+	const { geo, count, back, sheets } = sheetGeometry(it.object, plan.uv, plan.index, null, hem, (i) => seen.get(i) ?? 0, it.tear.low ? plan.loose : nearTear(plan, it.tear.sheet, rim, it.soft.pins, it.whole.scale, it.rim * 2));
 	// where it tore there is no hem: the roll thins to nothing
 	const thick = new Float32Array(particles.length / 3).fill(hemThick(it));
 	for (const c of torn) thick[triangles[c]] = thick[triangles[c % 3 === 2 ? c - 2 : c + 1]] = 0;
 	it.fine = null;
-	const rim = rimOf(it.tear.sheet);
 	it.draw = { torn: true, rim, keep: [...rim.map((r) => r.at), ...it.soft.pins], count, back, hem, sheets, thick, triangles, normals: new Float32Array(particles.length) };
 	if (!it.tear.low) {
 		const { kept } = it.tear.prep;
@@ -424,7 +424,8 @@ function buildCloth(it, b) {
 	const flat = Float32Array.from(shape.particles, (x, i) => x * scale.getComponent(i % 3));
 	const t0 = shape.triangles;
 	it.uvSize = uvMetres(flat, t0, it.whole.uvAt);
-	it.look.measure(it.uvSize, rimWidth(flat, t0), cfg.tear?.fray ?? 0.5);
+	it.rim = rimWidth(flat, t0);
+	it.look.measure(it.uvSize, it.rim, cfg.tear?.fray ?? 0.5);
 	if (torn) return drawnTorn(it);
 	let { index, uvs, of } = shape;
 	/** @type {{nu: number, nv: number} | null} */

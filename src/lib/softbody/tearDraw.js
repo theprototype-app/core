@@ -148,6 +148,8 @@ export function tornPlan(s, uvAt, o) {
 	};
 	/** @type {{a: number, b: number, c: number, uv: number[]}[]} */
 	const edges = [];
+	/** the drawn sides that lie on the tear, two vertices each @type {number[]} */
+	const sides = [];
 	const rag = EATEN * (0.35 + 0.65 * o.fray) * (o.smooth ? 0.5 : 1); // up close the weave itself comes apart (clothLook.js)
 	for (let t = 0; t < s.triangles.length; t += 3) {
 		const p = [s.triangles[t], s.triangles[t + 1], s.triangles[t + 2]];
@@ -164,6 +166,9 @@ export function tornPlan(s, uvAt, o) {
 		const half = p.map((q, k) => {
 			const r = p[(k + 1) % 3];
 			return vertex(q, r, p[(k + 2) % 3], open[k] ? rag * dice(q * 31 + r, 2) : 0, [(w[k][0] + w[(k + 1) % 3][0]) / 2, (w[k][1] + w[(k + 1) % 3][1]) / 2], open[k]);
+		});
+		open.forEach((is, k) => {
+			if (is) for (const [a, b] of [[corner[k], half[k]], [half[k], corner[(k + 1) % 3]]]) sides.push(Math.min(a, b), Math.max(a, b));
 		});
 		index.push(corner[0], half[0], half[2], half[0], corner[1], half[1], half[2], half[1], corner[2], half[0], half[1], half[2]);
 	}
@@ -198,9 +203,9 @@ export function tornPlan(s, uvAt, o) {
 		for (let k = 0; k < many; k++) {
 			const r = dice(e.a * 13 + e.b, 11 + k);
 			// those of one clump are about as long as each other and bend the same way
-			const long = (clump ? 0.018 + 0.05 * size ** 2 : 0.015 + 0.09 * size ** 5) * (0.65 + 0.5 * r) * (0.4 + o.fray * 1.2);
+			const long = (clump ? 0.018 + 0.05 * size ** 2 : 0.015 + 0.09 * size ** 5) * (0.25 + 1.1 * r * r) * (0.4 + o.fray * 1.2);
 			thread.push(e.a, e.b, e.c);
-			how.push(clump ? mid + (dice(e.b, 50 + k) - 0.5) * 0.6 : mid, long, lean + (dice(e.a, 70 + k) - 0.5) * 0.7, Math.min(0.999, bend * 0.8 + 0.2 * dice(e.b, 90 + k)));
+			how.push(clump ? mid + (dice(e.b, 50 + k) - 0.5) * 0.95 : mid, long, lean + (dice(e.a, 70 + k) - 0.5) * 1.5, Math.min(0.999, bend * 0.8 + 0.2 * dice(e.b, 90 + k)));
 			const v = count + (thread.length / 3 - 1) * THREAD_VERTS;
 			// facing the way its sheet faces, so the light finds the same side of both
 			for (let j = 0; j < JOINTS - 1; j++) index.push(v + j * 2, v + j * 2 + 2, v + j * 2 + 1, v + j * 2 + 1, v + j * 2 + 2, v + j * 2 + 3);
@@ -214,6 +219,8 @@ export function tornPlan(s, uvAt, o) {
 		count,
 		/** 0..1, how frayed each vertex's place is: the shader keeps a clean edge where no threads hang */
 		frayed,
+		/** the sides on the tear, as low * count + high (smooth sheets only) */
+		open: new Set(sides.flatMap((v, i) => (i % 2 ? [] : [v * count + sides[i + 1]]))),
 		verts: count + (thread.length / 3) * THREAD_VERTS,
 		spot: new Uint32Array(spot),
 		eat: new Float32Array(eat),
@@ -224,6 +231,50 @@ export function tornPlan(s, uvAt, o) {
 		curl,
 		index: new Uint32Array(index)
 	};
+}
+
+/**
+ * How near each drawn vertex is to the tear as it is DRAWN: 1 on it, 0 from `wide` on, -1 on a thread. Counted in faces it
+ * would jump: the tear runs along the faces in steps, and those steps are drawn straight (softenRim).
+ * @param {ReturnType<typeof tornPlan>} plan @param {{triangles: Uint32Array, torn: Uint32Array, particles: ArrayLike<number>}} s
+ * @param {any[]} rim rimOf the sheet @param {Iterable<number>} pins @param {number[]} scale @param {number} wide metres
+ */
+export function nearTear(plan, s, rim, pins, scale, wide) {
+	const flat = Float32Array.from(s.particles, (x, i) => x * scale[i % 3]);
+	const at = new Float32Array(plan.verts * 3);
+	writeTorn({ ...plan, thread: new Uint32Array(0), curl: new Float32Array(plan.count) }, softenRim(rim, flat, flat.slice(), pins), new Float32Array(flat.length), at, new Float32Array(plan.verts * 3));
+	const out = plan.loose.slice();
+	const box = (/** @type {number} */ x) => Math.floor(x / wide);
+	/** the pieces of the tear by where they are @type {Map<string, number[]>} */
+	const near = new Map();
+	for (let i = 0; i < plan.index.length; i += 3)
+		for (let k = 0; k < 3; k++) {
+			const [a, b] = [plan.index[i + k], plan.index[i + ((k + 1) % 3)]];
+			if (a >= plan.count || b >= plan.count || !plan.open.has(Math.min(a, b) * plan.count + Math.max(a, b))) continue;
+			const lo = [0, 1, 2].map((q) => box(Math.min(at[a * 3 + q], at[b * 3 + q]) - wide));
+			const hi = [0, 1, 2].map((q) => box(Math.max(at[a * 3 + q], at[b * 3 + q]) + wide));
+			for (let x = lo[0]; x <= hi[0]; x++)
+				for (let y = lo[1]; y <= hi[1]; y++)
+					for (let z = lo[2]; z <= hi[2]; z++) {
+						const key = x + '_' + y + '_' + z;
+						const list = near.get(key);
+						if (list) list.push(a, b);
+						else near.set(key, [a, b]);
+					}
+		}
+	for (let v = 0; v < plan.count; v++) {
+		const [x, y, z] = [at[v * 3], at[v * 3 + 1], at[v * 3 + 2]];
+		const list = near.get(box(x) + '_' + box(y) + '_' + box(z)) ?? [];
+		let best = wide * wide;
+		for (let i = 0; i < list.length; i += 2) {
+			const [a, b] = [list[i] * 3, list[i + 1] * 3];
+			const [dx, dy, dz] = [at[b] - at[a], at[b + 1] - at[a + 1], at[b + 2] - at[a + 2]];
+			const t = Math.min(1, Math.max(0, ((x - at[a]) * dx + (y - at[a + 1]) * dy + (z - at[a + 2]) * dz) / (dx * dx + dy * dy + dz * dz || 1)));
+			best = Math.min(best, (at[a] + dx * t - x) ** 2 + (at[a + 1] + dy * t - y) ** 2 + (at[a + 2] + dz * t - z) ** 2);
+		}
+		out[v] = 1 - Math.sqrt(best) / wide;
+	}
+	return out;
 }
 
 /**

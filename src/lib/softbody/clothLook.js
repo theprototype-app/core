@@ -9,9 +9,9 @@ import * as THREE from 'three';
 /** weave = metres from yarn to yarn (0 = none), yarn = how uneven, crease = depth of the fine creases, through = light let through, fuzz = the soft rim
  * @type {Record<string, {weave: number, yarn: number, crease: number, through: number, fuzz: number}>} */
 const LOOKS = {
-	silk: { weave: 0.0011, yarn: 0.05, crease: 0.6, through: 0.55, fuzz: 0.05 },
-	cotton: { weave: 0.0017, yarn: 0.1, crease: 0.85, through: 0.5, fuzz: 0.2 },
-	canvas: { weave: 0.0021, yarn: 0.09, crease: 0.5, through: 0.22, fuzz: 0.12 },
+	silk: { weave: 0.0011, yarn: 0.04, crease: 0.9, through: 0.55, fuzz: 0.05 },
+	cotton: { weave: 0.0017, yarn: 0.07, crease: 1.3, through: 0.5, fuzz: 0.2 },
+	canvas: { weave: 0.0021, yarn: 0.07, crease: 0.85, through: 0.22, fuzz: 0.12 },
 	leather: { weave: 0, yarn: 0, crease: 0.4, through: 0, fuzz: 0 }
 };
 
@@ -23,10 +23,10 @@ varying vec4 tpTaut;
 uniform vec2 tpClothSize;
 `;
 const PARS = /* glsl */ `
-varying vec3 tpCloth; // metres along the cloth's u and v, 1 on a torn edge falling to 0 half a cell in, -1 on a thread
+varying vec3 tpCloth; // metres along the cloth's u and v, 1 on a torn edge falling to 0 a cell in, -1 on a thread
 varying vec4 tpTaut; // the pull in the cloth (along u, between, along v: a line has a direction and no sign), how frayed it is here
 uniform vec4 tpClothA; // yarn pitch, unevenness, crease, light through
-uniform vec4 tpClothB; // fuzz, metres from a torn edge to where tpCloth.z is 0, how far it frays
+uniform vec4 tpClothB; // fuzz, half the metres from a torn edge to where tpCloth.z is 0, how far it frays
 float tpCH(vec2 p) {
 	vec3 q = fract(vec3(p.xyx) * 0.1031);
 	q += dot(q, q.yzx + 33.33);
@@ -65,7 +65,7 @@ float tpPulled(vec2 p) {
 		h += w * (a * a * 0.011 + b * b * 0.0032);
 		sum += w;
 	}
-	return sum > 0.0 ? h / max(sum, 0.12) * min(1.0, all) : 0.0;
+	return sum > 0.0 ? h / max(sum, 0.12) * min(1.0, all * (2.0 - min(1.0, all))) : 0.0;
 }
 #endif
 `;
@@ -82,14 +82,14 @@ if (tpClothA.x > 0.0) {
 	// (from farther off in thicker groups: a fringe is seen as far as its cloth is)
 	float pitch = tpClothA.x * 2.0 * exp2(max(0.0, ceil(log2(tpPx * 2.6 / (tpClothA.x * 2.0)))));
 	// long clean runs that wander, then a frayed stretch: the loose threads hang where it is frayed
-	float run = smoothstep(0.5, 0.78, tpTaut.w);
-	float deep = (1.0 - tpCloth.z) * tpClothB.y;
+	float run = smoothstep(0.42, 0.85, tpTaut.w + (tpCN(tpAt * 20.0) - 0.5) * 0.2);
+	float deep = (1.0 - tpCloth.z) * tpClothB.y * 2.0;
 	if (tpCloth.z > 0.0) {
 		float wander = tpCN(tpAt * 11.0 + 3.0) * 0.65 + tpCN(tpAt * 31.0) * 0.25 + tpCN(tpAt * 90.0) * 0.1;
-		deep -= tpClothB.y * (1.0 - run) * 0.85 * smoothstep(0.2, 0.75, wander);
+		deep -= tpClothB.y * (0.75 - 0.45 * run) * smoothstep(0.15, 0.85, wander);
 		if (deep < 0.0) discard;
 	}
-	float reach = tpClothB.z * (0.1 + run * (0.35 + 1.5 * tpCN(tpAt * 26.0) * tpCN(tpAt * 7.0 + 5.0) + 0.35 * tpCN(tpAt * 90.0)));
+	float reach = tpClothB.z * (0.08 + run * (0.15 + 0.9 * tpCN(tpAt * 26.0) * tpCN(tpAt * 7.0 + 5.0) + 0.3 * tpCN(tpAt * 90.0)));
 	if (tpCloth.z > 0.0 && deep < reach) {
 		// which way is out, in the cloth's own directions
 		vec2 dx = vec2(dFdx(tpAt.x), dFdy(tpAt.x)), dy = vec2(dFdx(tpAt.y), dFdy(tpAt.y)), dz = vec2(dFdx(tpCloth.z), dFdy(tpCloth.z));

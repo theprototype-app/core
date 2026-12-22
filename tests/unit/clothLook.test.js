@@ -110,8 +110,10 @@ describe('how cloth looks up close', () => {
 		const torn = Uint32Array.from({ length: s.index.length }, (_, i) => i).filter((c) => c % 3 === 0);
 		const plan = tornPlan({ triangles: s.index, torn, particles: s.positions }, () => [0, 0], { fray: 1, threads: 400, smooth: true });
 		expect(plan.frayed.length).toBe(plan.count);
-		const at = new Map([...plan.frayed].map((f, v) => [plan.spot[v * 3], plan.spot[v * 3] === plan.spot[v * 3 + 1] ? f : null]).filter(([, f]) => f !== null));
-		const roots = [...plan.thread].filter((_, i) => i % 3 === 0).map((a) => at.get(a));
+		/** @type {Map<number, number>} */
+		const at = new Map();
+		plan.frayed.forEach((f, v) => plan.spot[v * 3] === plan.spot[v * 3 + 1] && at.set(plan.spot[v * 3], f));
+		const roots = [...plan.thread].filter((_, i) => i % 3 === 0).map((a) => at.get(a) ?? 0);
 		expect(roots.length).toBeGreaterThan(30);
 		expect(Math.min(...roots)).toBeGreaterThan(0.5);
 	});

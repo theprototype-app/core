@@ -32,13 +32,15 @@ describe('drapeCloth', () => {
 		expect(r.settled).toBe(true);
 	});
 	it('the table does not poke through between the cloth\'s points, coarse or fine', () => {
+		const grid = [];
+		for (let i = 0; i <= 8; i++) for (let j = 0; i + j <= 8; j++) grid.push([i / 8, j / 8, (8 - i - j) / 8]);
 		for (const seg of [16, 20, 26, 33, 40]) {
 			const target = cloth(1.1, seg, 1.8);
 			const p = drapeCloth({ target, near: box, ground: 0, weight: 0.6 }).position;
 			let deep = 0, through = 0;
 			const ix = target.index;
 			for (let t = 0; t < ix.length; t += 3)
-				for (const w of [[0.5, 0.5, 0], [0, 0.5, 0.5], [0.5, 0, 0.5], [0.25, 0.75, 0], [0.75, 0.25, 0], [0, 0.25, 0.75], [0, 0.75, 0.25], [0.34, 0.33, 0.33]]) {
+				for (const w of grid) {
 					const q = [0, 1, 2].map((k) => w[0] * p[ix[t] * 3 + k] + w[1] * p[ix[t + 1] * 3 + k] + w[2] * p[ix[t + 2] * 3 + k]);
 					const inside = Math.min(0.5 - Math.abs(q[0]), 0.5 - Math.abs(q[2]), 1 - q[1], q[1]);
 					if (inside > 0.001) through++;

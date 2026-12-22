@@ -207,28 +207,32 @@ export function drapeCloth(job) {
 		x[o] = hit.point.x + N.x * thickness, x[o + 1] = hit.point.y + N.y * thickness, x[o + 2] = hit.point.z + N.z * thickness;
 		touch[i] = 1;
 	};
-	const from1 = new Vector3(), dir = new Vector3(), in1 = new Vector3(), n1 = new Vector3(), in2 = new Vector3(), n2 = new Vector3();
+	const from1 = new Vector3(), to1 = new Vector3(), dir = new Vector3(), in1 = new Vector3(), n1 = new Vector3(), in2 = new Vector3(), n2 = new Vector3();
 	/** move a point without giving it speed @param {number} i @param {number} dx @param {number} dy @param {number} dz */
 	const shift = (i, dx, dy, dz) => {
 		x[i * 3] += dx, x[i * 3 + 1] += dy, x[i * 3 + 2] += dz;
 		prev[i * 3] += dx, prev[i * 3 + 1] += dy, prev[i * 3 + 2] += dz;
 		touch[i] = 1;
 	};
-	/** where the stretch from corner a to corner b enters something; its side goes to `n` @param {number} a @param {number} b @param {Vector3} at @param {Vector3} n */
-	const enters = (a, b, at, n) => {
-		from1.fromArray(x, a * 3);
-		dir.fromArray(x, b * 3).sub(from1);
+	/** the first surface between two places, and its front side @param {Vector3} p @param {Vector3} q @param {Vector3} at @param {Vector3} n */
+	const crossing = (p, q, at, n) => {
+		dir.subVectors(q, p);
 		const len = dir.length();
 		if (len < 1e-9) return false;
-		ray.origin.copy(from1);
+		ray.origin.copy(p);
 		ray.direction.copy(dir.divideScalar(len));
 		const h = /** @type {any} */ (bvh).raycastFirst(ray, DoubleSide, 0, len);
 		if (!h) return false;
 		at.copy(h.point);
 		n.copy(normalOf(h.faceIndex));
+		return true;
+	};
+	/** where the stretch from corner a to corner b enters something; its side goes to `n` @param {number} a @param {number} b @param {Vector3} at @param {Vector3} n */
+	const enters = (a, b, at, n) => {
+		if (!crossing(from1.fromArray(x, a * 3), to1.fromArray(x, b * 3), at, n)) return false;
 		if (n.dot(dir) > 0) {
 			// it leaves through a front face, so this end is inside: it goes to that face
-			if (free[a]) shift(a, h.point.x + n.x * thickness - x[a * 3], h.point.y + n.y * thickness - x[a * 3 + 1], h.point.z + n.z * thickness - x[a * 3 + 2]);
+			if (free[a]) shift(a, at.x + n.x * thickness - x[a * 3], at.y + n.y * thickness - x[a * 3 + 1], at.z + n.z * thickness - x[a * 3 + 2]);
 			return false;
 		}
 		return true;
@@ -333,8 +337,33 @@ export function drapeCloth(job) {
 	}
 	// at rest: ease the last edges out of what they cross, the lengths nearly held
 	const rounds = Math.min(200, Math.ceil(6e6 / (edges.length || 1)));
+	const mid = new Vector3(), far = new Vector3();
+	/** a corner of what it lies on can stand in the middle of a triangle: three lines from each point to the
+	 * far edge are tried, and the triangle moves out as a whole @returns {number} how many triangles did */
+	const facesOut = () => {
+		let cut = 0;
+		for (let t = 0; t < index.length; t += 3)
+			for (let line = 0; line < 9; line++) {
+				const k = line % 3, share = [0.5, 0.25, 0.75][(line - k) / 3];
+				const a = index[t + k], b = index[t + ((k + 1) % 3)], c = index[t + ((k + 2) % 3)];
+				far.fromArray(x, a * 3);
+				mid.fromArray(x, b * 3).lerp(in1.fromArray(x, c * 3), share);
+				if (!crossing(far, mid, in1, n1) || !crossing(mid, far, in2, n2)) continue;
+				if (n1.dot(from1.subVectors(mid, far)) >= 0 || n2.dot(from1) <= 0) continue; // an end is inside: the edges see to it
+				n1.add(n2);
+				if (n1.lengthSq() < 1e-6) continue;
+				ray.origin.copy(in1.add(in2).multiplyScalar(0.5));
+				ray.direction.copy(n1.normalize());
+				const h = /** @type {any} */ (bvh).raycastFirst(ray, DoubleSide, 0, meanEdge * 2);
+				const go = (h ? h.distance : 0) + thickness;
+				for (const i of [a, b, c]) if (free[i]) shift(i, n1.x * go, n1.y * go, n1.z * go);
+				cut++;
+				break;
+			}
+		return cut;
+	};
 	for (let r = 0; bvh && r < rounds; r++) {
-		if (!edgesOut(true)) break;
+		if (!edgesOut(true) && !facesOut()) break;
 		if (r < 40) relax(edges, edgeRest, 0.3);
 		for (let i = 0; i < n; i++) if (free[i]) pushOut(i);
 	}

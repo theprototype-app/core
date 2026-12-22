@@ -1,4 +1,4 @@
-// @ts-nocheck — fixtures built ad hoc
+// @ts-nocheck: fixtures built ad hoc
 // card-undo-wait: a tool call that waits for the person's answer ({confirmId, wait}) holds no undo step meanwhile. What
 // the person does while the question is open is their own step (never labelled the app's, never taken back with it, never
 // the app's own line in the action log), and what the call does after the answer is the call's step. The calls run through

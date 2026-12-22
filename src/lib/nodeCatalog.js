@@ -65,6 +65,8 @@ export function groupOf(type) {
 	return null;
 }
 
+export { freshData } from './nodes/registry.js';
+
 /** @param {string} type */
 export function findNodeSpec(type) {
 	for (const group of nodeCatalog) {

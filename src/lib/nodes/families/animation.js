@@ -559,11 +559,13 @@ export default {
 		{
 			type: 'windsway',
 			label: 'Wind Sway',
-			defaults: { mode: 'plant', anchor: 'bottom', strength: 0.15, frequency: 0.6, gust: 0.5, direction: 0, wavelength: 1, flutter: 0.3 },
+			defaults: { mode: 'plant', anchor: 'bottom', strength: 0.15, frequency: 0.6, gust: 0.5, direction: 0, wavelength: 1, flutter: 0.3, source: 'own' },
+			fresh: { source: 'scene' },
 			params: [
+				{ key: 'source', kind: 'select', label: 'wind', options: ['own', 'scene'], doc: 'scene = follow the scene wind and wind zones (own numbers while the scene has none)' },
 				{ key: 'mode', kind: 'select', options: ['plant', 'flag'] },
 				{ key: 'anchor', kind: 'select', options: ['bottom', 'top', 'left', 'right', 'front', 'back'], doc: 'the fixed end: bottom for a plant, left for a flag on a pole' },
-				{ key: 'strength', kind: 'range', min: 0, max: 2, step: 0.01, doc: 'metres the free end moves' },
+				{ key: 'strength', kind: 'range', min: 0, max: 2, step: 0.01, doc: 'metres the free end moves (at 5 m/s when it follows the scene wind)' },
 				{ key: 'frequency', kind: 'range', min: 0, max: 5, step: 0.05 },
 				{ key: 'gust', kind: 'range', min: 0, max: 1, step: 0.05 },
 				{ key: 'direction', kind: 'range', min: -180, max: 180, step: 1, doc: 'wind heading in degrees (0 = +x)' },
@@ -588,8 +590,10 @@ export default {
 		{
 			type: 'waterflow',
 			label: 'Flowing Water',
-			defaults: { speed: 0.1, direction: 0, swell: 0.03, swellSize: 2, ripples: true },
+			defaults: { speed: 0.1, direction: 0, swell: 0.03, swellSize: 2, ripples: true, source: 'own' },
+			fresh: { source: 'scene' },
 			params: [
+				{ key: 'source', kind: 'select', label: 'wind', options: ['own', 'scene'], doc: 'scene = the scene wind raises the swell; the current keeps its own direction' },
 				{ key: 'speed', kind: 'range', min: -2, max: 2, step: 0.01, doc: 'texture tiles per second' },
 				{ key: 'direction', kind: 'range', min: -180, max: 180, step: 1 },
 				{ key: 'swell', kind: 'range', min: 0, max: 0.5, step: 0.005, doc: 'metres up and down' },

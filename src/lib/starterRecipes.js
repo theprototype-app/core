@@ -18,7 +18,7 @@ import { flowGraphs } from '../stores/flowStore';
 import { beginHistoryBatch, endHistoryBatch, historyBatchOpen } from './history';
 import { createFlowNode, createFlowEdge, serializeNode, serializeEdge } from './nodesHandler';
 import { recordFlowNodesEntry, createObjectGraph } from './flowGraphs';
-import { findNodeSpec } from './nodeCatalog';
+import { findNodeSpec, freshData } from './nodeCatalog';
 import { freeRegion } from './flowLayout';
 import { spawnAtPoint } from './addObjects';
 import { setPhysicsFor } from './physics';
@@ -46,7 +46,7 @@ function newId(type) {
 /** the editor's node shape: spec defaults, then ours @param {string} type @param {number} x @param {number} y @param {Record<string, any>} [data] */
 function makeNode(type, x, y, data) {
 	const spec = findNodeSpec(type);
-	return { id: newId(type), type, position: { x, y }, data: { label: spec?.label ?? type, type, ...(spec?.defaults ?? {}), ...(data ?? {}) }, class: 'w-[150px]' };
+	return { id: newId(type), type, position: { x, y }, data: { label: spec?.label ?? type, type, ...freshData(spec), ...(data ?? {}) }, class: 'w-[150px]' };
 }
 
 /** the editor's edge-id format (peer dedupe depends on it) @param {any} s @param {any} t @param {string} [handle] */

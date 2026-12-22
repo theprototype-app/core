@@ -15,7 +15,7 @@ const WALL = -6;
 const curtain = (name, x, w, color, seed) => {
 	const teeth = Math.round(w / 1.1);
 	return {
-		type: 'group', name, pos: [x, 0, WALL], physics: STATIC, breakable: { pattern: 'brick', pieces: 150, strength: 0.55, seed, debris: 40, dust: 0.8 },
+		type: 'group', name, skin: 'blocks', pos: [x, 0, WALL], physics: STATIC, breakable: { pattern: 'brick', pieces: 150, strength: 0.55, seed, debris: 40, dust: 0.8 },
 		children: [
 			{ type: 'box', name: name + ' stones', color, roughness: 0.95, size: [w, 4, 0.8], pos: [0, 2, 0] },
 			...Array.from({ length: teeth }, (_, i) => ({ type: 'box', name: name + ' merlon ' + (i + 1), color, roughness: 0.95, size: [0.6, 0.7, 0.45], pos: [((i + 0.5) / teeth - 0.5) * w, 4.35, 0.17] }))
@@ -24,7 +24,7 @@ const curtain = (name, x, w, color, seed) => {
 };
 /** @param {string} name @param {number} x @param {number} seed */
 const tower = (name, x, seed) => ({
-	type: 'group', name, pos: [x, 0, WALL], physics: { mode: 'static', collider: 'compound' }, breakable: { pattern: 'stone', pieces: 130, strength: 0.6, seed, debris: 45, dust: 0.9 },
+	type: 'group', name, skin: 'stone', pos: [x, 0, WALL], physics: { mode: 'static', collider: 'compound' }, breakable: { pattern: 'stone', pieces: 130, strength: 0.6, seed, debris: 45, dust: 0.9 },
 	children: [
 		{ type: 'cylinder', name: name + ' shaft', color: STONE_DARK, roughness: 0.95, r: 1.25, h: 6.2, pos: [0, 3.1, 0] },
 		{ type: 'cylinder', name: name + ' crown', color: STONE_DARK, roughness: 0.95, r: 1.55, h: 0.8, pos: [0, 6.5, 0] }
@@ -101,12 +101,12 @@ module.exports = {
 		curtain('East wall', 6.1, 6, STONE, 8),
 		tower('West gate tower', -2.35, 5),
 		tower('East gate tower', 2.35, 12),
-		{ type: 'box', name: 'Gate', color: WOOD, roughness: 0.85, size: [2.3, 3.4, 0.22], pos: [0, 1.7, WALL], physics: STATIC, breakable: { pattern: 'wood', pieces: 70, strength: 0.4, hold: 'edges', grain: 'y', debris: 40 } },
+		{ type: 'box', name: 'Gate', skin: 'wood', color: 0x8a623f, roughness: 0.85, size: [2.3, 3.4, 0.22], pos: [0, 1.7, WALL], physics: STATIC, breakable: { pattern: 'wood', pieces: 70, strength: 0.4, hold: 'edges', grain: 'y', debris: 40 } },
 		// the keep behind, and the great window in it
-		{ type: 'box', name: 'Keep', color: STONE_DARK, roughness: 0.95, size: [9, 4.6, 3.4], pos: [0, 2.3, WALL - 5.6], physics: STATIC },
-		{ type: 'box', name: 'Keep left', color: STONE_DARK, roughness: 0.95, size: [2.2, 5, 3.4], pos: [-3.4, 7.1, WALL - 5.6], physics: STATIC },
-		{ type: 'box', name: 'Keep right', color: STONE_DARK, roughness: 0.95, size: [2.2, 5, 3.4], pos: [3.4, 7.1, WALL - 5.6], physics: STATIC },
-		{ type: 'box', name: 'Keep roof', color: STONE, roughness: 0.95, size: [9.4, 0.7, 3.8], pos: [0, 9.6, WALL - 5.6], physics: STATIC },
+		{ type: 'box', name: 'Keep', skin: 'stone', color: STONE_DARK, roughness: 0.95, size: [9, 4.6, 3.4], pos: [0, 2.3, WALL - 5.6], physics: STATIC },
+		{ type: 'box', name: 'Keep left', skin: 'stone', color: STONE_DARK, roughness: 0.95, size: [2.2, 5, 3.4], pos: [-3.4, 7.1, WALL - 5.6], physics: STATIC },
+		{ type: 'box', name: 'Keep right', skin: 'stone', color: STONE_DARK, roughness: 0.95, size: [2.2, 5, 3.4], pos: [3.4, 7.1, WALL - 5.6], physics: STATIC },
+		{ type: 'box', name: 'Keep roof', skin: 'stone', color: STONE, roughness: 0.95, size: [9.4, 0.7, 3.8], pos: [0, 9.6, WALL - 5.6], physics: STATIC },
 		pane(1, -1.45, 4.3, '#c2473d'),
 		pane(2, 0, 4.3, '#d9a23a'),
 		pane(3, 1.45, 4.3, '#3f6fb5'),

@@ -185,6 +185,62 @@ function mortar(THREE, object, p) {
 		else if (Math.abs(normal.getY(i)) > 0.5) uv.setY(i, 1 - uv.getY(i) * 0.08);
 	}
 }
+/** the joints of a wall of stone blocks over the weathered stone @param {number[]} size @param {number} pieces */
+function blocks(size, pieces) {
+	const { rows, cols } = brickGrid(size, pieces);
+	const c = document.createElement('canvas');
+	const [W, H] = [(c.width = 1024), (c.height = 768)];
+	const g = /** @type {any} */ (c.getContext('2d'));
+	const stone = skin(false);
+	for (let x = 0; x < W; x += 512) for (let y = 0; y < H; y += 512) g.drawImage(stone, x, y);
+	const rnd = random(9);
+	const [w, h] = [W / cols, H / rows];
+	for (let r = 0; r < rows; r++)
+		for (let i = 0; i <= cols; i++) {
+			const x = (i - (r % 2 ? 0.5 : 0)) * w;
+			const y = H - (r + 1) * h;
+			g.fillStyle = rnd() < 0.5 ? `rgba(70,58,42,${(rnd() * 0.26).toFixed(2)})` : `rgba(255,248,230,${(rnd() * 0.2).toFixed(2)})`;
+			g.fillRect(x, y, w, h);
+			// a dark joint, and the light on the edge under it
+			g.fillStyle = 'rgba(48,40,30,0.62)';
+			g.fillRect(x, y, w, 2.5);
+			g.fillRect(x, y, 2.5, h);
+			g.fillStyle = 'rgba(255,250,236,0.3)';
+			g.fillRect(x + 2.5, y + 2.5, w - 2.5, 1.5);
+		}
+	return c;
+}
+/**
+ * A picture on a thing that breaks: stone, wood (its grain up), or the joints of a wall of blocks where that comes apart.
+ * @param {any} THREE @param {any} root one that stands on its own @param {string} kind stone | wood | blocks
+ */
+export function paintSkin(THREE, root, kind) {
+	root.updateMatrixWorld(true);
+	const back = root.matrixWorld.clone().invert();
+	const box = new THREE.Box3().setFromObject(root).applyMatrix4(back);
+	const size = box.getSize(new THREE.Vector3());
+	const p = new THREE.Vector3();
+	const n = new THREE.Vector3();
+	root.traverse((/** @type {any} */ mesh) => {
+		if (!mesh.isMesh) return;
+		const to = back.clone().multiply(mesh.matrixWorld);
+		const turn = new THREE.Matrix3().getNormalMatrix(to);
+		const { position, normal, uv } = mesh.geometry.attributes;
+		const round = mesh.geometry.type === 'CylinderGeometry';
+		for (let i = 0; i < uv.count; i++) {
+			p.fromBufferAttribute(position, i).applyMatrix4(to);
+			n.fromBufferAttribute(normal, i).applyMatrix3(turn);
+			const [x, y, z] = [Math.abs(n.x), Math.abs(n.y), Math.abs(n.z)];
+			if (kind === 'blocks') uv.setXY(i, ((x > 0.7 ? p.z : p.x) - box.min.x) / size.x, ((y > 0.7 ? p.z : p.y) - box.min.y) / size.y);
+			else if (round && y < 0.7) uv.setXY(i, uv.getX(i) * 4, p.y / 2);
+			else uv.setXY(i, (x > 0.7 ? p.z : p.x) / 2, (y > 0.7 ? p.z : p.y) / 2);
+		}
+		uv.needsUpdate = true;
+		const pieces = root.userData.breakable?.pieces ?? 90;
+		dressIn(THREE, mesh, kind === 'blocks' ? 'blocks' + size.toArray().map((/** @type {number} */ v) => v.toFixed(2)) + pieces : kind, () => (kind === 'blocks' ? blocks(size.toArray(), pieces) : skin(kind === 'wood')));
+		mesh.material.needsUpdate = true;
+	});
+}
 /** @param {any} object the mesh made for it @param {string} preset @param {any} [THREE] */
 export function stampBreakable(object, preset, THREE) {
 	const p = own(preset);

@@ -5,7 +5,7 @@
 // through it, with the hull as the counterfactual that blocks it.
 import { describe, test, expect, beforeAll } from 'vitest';
 import * as THREE from 'three';
-import RAPIER from '@dimforge/rapier3d-compat';
+import RAPIER from '@dimforge/rapier3d-simd-compat';
 import { colliderSpecOf, inferredColliderKind, TRIMESH_MAX_TRIS } from '../../src/lib/colliderSpec.js';
 import { colliderDescsFor, trimeshFlags } from '../../src/lib/colliderDescs.js';
 import { customGeometryBuilders } from '../../src/lib/customGeometries.js';

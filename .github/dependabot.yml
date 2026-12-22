@@ -49,7 +49,7 @@ updates:
       - dependency-name: typescript
         update-types: [version-update:semver-major]
       # physics solver behavior can shift on 0.x bumps (rapier revolute-axis gotcha)
-      - dependency-name: '@dimforge/rapier3d-compat'
+      - dependency-name: '@dimforge/rapier3d-simd-compat'
       # flowbite 4 is a full plugin-CSS redesign ("50% fewer classes", dark-mode
       # variants moved to variables) and flowbite-svelte 1.33 depends on
       # flowbite ^3.1.2 (v3-era markup). The compatible pairing is

@@ -5,7 +5,7 @@
 // the water rises into the slab's underside and stays there; with the holes it surfaces and
 // floats, and a heavy one still comes to rest on the hole's floor.
 import { describe, it, expect, beforeAll } from 'vitest';
-import RAPIER from '@dimforge/rapier3d-compat';
+import RAPIER from '@dimforge/rapier3d-simd-compat';
 import { waterHoles, groundSlabs, holesKey, GROUND_HALF, GROUND_THICK } from '../../src/lib/sim/groundHoles.js';
 import { bodySamples, applyBuoyancy, buoyancyOut, normalizeFloats } from '../../src/lib/sim/buoyancy.js';
 

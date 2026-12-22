@@ -3,10 +3,10 @@
 // wall. Here in a real rapier world with charController's capsule and controller settings: the walker walks at a
 // gem-sized box; hidden, removed or under a hidden parent it walks through, shown again it is stopped again.
 import { describe, test, expect, beforeAll } from 'vitest';
-import RAPIER from '@dimforge/rapier3d-compat';
+import RAPIER from '@dimforge/rapier3d-simd-compat';
 import * as THREE from 'three';
 import { shownInScene, playerSolidFilter, hiddenKey } from '../../src/lib/sim/playerSolid.js';
-import { startLift } from '../../src/lib/charController.js';
+import { startLift, sweepStep } from '../../src/lib/charController.js';
 
 beforeAll(async () => {
 	await RAPIER.init();
@@ -44,8 +44,7 @@ function walk(a, solid) {
 	let feet = 0.02;
 	for (let i = 0; i < 60; i++) {
 		a.capsule.setTranslation({ x: 0, y: feet + EYE / 2, z });
-		a.controller.computeColliderMovement(a.capsule, { x: 0, y: -0.01, z: -4 / 60 }, undefined, undefined, solid);
-		const m = a.controller.computedMovement();
+		const m = sweepStep(a.controller, a.capsule, { x: 0, y: -0.01, z: -4 / 60 }, undefined, undefined, solid).moved;
 		z += m.z;
 		feet += m.y;
 	}

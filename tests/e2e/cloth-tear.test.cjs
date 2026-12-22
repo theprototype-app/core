@@ -137,7 +137,7 @@ h.run(async () => {
 
 	// ---- 6
 	const C = await h.setupPage(browser, 'C');
-	await h.connect(A, C);
+	await h.connect(C, A); // the newcomer dials: A is in the middle of a run
 	await tp(C, init);
 	await h.eventually(() => all(ids.sheet, [A, C]), (v) => v.every((s) => s?.pieces === 2), '6: a late joiner has the parted sheet', 60000);
 	h.check(JSON.stringify(await rips(A, ids.banner)) === JSON.stringify(await rips(C, ids.banner)), '6: and the banner\'s rips');

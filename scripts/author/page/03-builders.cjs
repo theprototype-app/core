@@ -74,7 +74,13 @@ module.exports = async function sectionBuilders(c) {
 					object.userData.shadowMapSize = o.shadowMapSize;
 					object.shadow.mapSize.set(o.shadowMapSize, o.shadowMapSize);
 				}
-				if (o.kind === 'directional' && object.castShadow && o.fit !== false) fitShadows.push(object);
+				if (o.kind === 'directional' && object.castShadow && o.shadowRadius > 0) {
+					// a wide sea or ground must not stretch the map: only this far around its target is in it
+					const cam = object.shadow.camera;
+					const r = o.shadowRadius;
+					Object.assign(cam, { left: -r, right: r, top: r, bottom: -r, near: 0.5, far: object.position.length() + r * 2 });
+					cam.updateProjectionMatrix();
+				} else if (o.kind === 'directional' && object.castShadow && o.fit !== false) fitShadows.push(object);
 			} else throw new Error('light: unknown kind "' + o.kind + '" (point | spot | directional | hemisphere)');
 		} else if (o.type === 'light') {
 			// a point light: a viewpoint's worth of scenery it lights, no shadow map

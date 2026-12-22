@@ -23,7 +23,7 @@ import { clothOf, gridFor, MAX_SHEET, sheet, weld, pinned, gatherPins } from './
 import { driven } from './softLoad.js';
 import { ropeOf, hang, ropePoints, frames } from './ropeCore.js';
 import { addCloth, addRope, pushSoft, sane } from './softWorld.js';
-import { refineSheet, normalsOf, quarter, ropeCurve, tubePlan, tubeIndex, writeTube, chainPlan, linkMatrix, linkShape } from './softDraw.js';
+import { refineSheet, softenSheet, softenMesh, normalsOf, quarter, ropeCurve, tubePlan, tubeIndex, writeTube, chainPlan, linkMatrix, linkShape } from './softDraw.js';
 
 /** particles: the most one cloth may have, and the most that move at once; steps a second
  * @type {Record<string, {one: number, all: number, rope: number, hz: number, low: boolean}>} */
@@ -220,6 +220,9 @@ function undress(it) {
 	it.dressed = false;
 }
 
+/** cloth is thinner than a shadow map's step: its shadow starts a little behind it, or it stripes itself */
+const shade = new THREE.MeshDepthMaterial({ polygonOffset: true, polygonOffsetFactor: 8, polygonOffsetUnits: 16 });
+
 /** @param {any} it @param {any} geometry @param {number} [links] */
 function surfaceFor(it, geometry, links) {
 	const s = links ? new THREE.InstancedMesh(geometry, it.object.material, links) : new THREE.Mesh(geometry, it.object.material);
@@ -228,6 +231,8 @@ function surfaceFor(it, geometry, links) {
 	s.matrixAutoUpdate = false;
 	s.matrixWorldAutoUpdate = false;
 	s.raycast = () => {};
+	// (a cut-out material keeps three's own, which cuts the shadow too)
+	if (![it.object.material].flat().some((/** @type {any} */ m) => m?.alphaTest > 0)) s.customDepthMaterial = shade;
 	geometry.boundingSphere = new THREE.Sphere();
 	if (links) /** @type {any} */ (s).boundingSphere = new THREE.Sphere();
 	it.surface = s;
@@ -252,7 +257,9 @@ function buildCloth(it, b) {
 	it.reach = box.getSize(new THREE.Vector3()).length() * 1.6 + 0.5;
 	// a cell's half: thin enough to lie close, thick enough not to be stepped through
 	const cell = Math.sqrt((it.reach * it.reach) / 8 / Math.max(1, n));
-	it.soft = addCloth(RAPIER, qw?.world, { particles: world, triangles: shape.triangles, pins, cloth: cfg, radius: Math.min(0.04, Math.max(0.008, cell * 0.25)) });
+	// a cloth that lies on something keeps farther off it: an edge between two particles must not come through
+	const off = cfg.pin === 'none' ? 0.4 : 0.25;
+	it.soft = addCloth(RAPIER, qw?.world, { particles: world, triangles: shape.triangles, pins, cloth: cfg, radius: Math.min(0.04, Math.max(0.008, cell * off)) });
 	if (!it.soft) return note(object.uuid, 'big');
 	it.begin = box.getCenter(new THREE.Vector3());
 
@@ -660,7 +667,7 @@ function blend(soft, k) {
 
 /** @param {any} it */
 function write(it) {
-	const p = it.kind === 'rope' && it.cfg.still ? it.points : (it.shown ?? it.points);
+	let p = it.kind === 'rope' && it.cfg.still ? it.points : (it.shown ?? it.points);
 	const s = it.surface;
 	if (!p || !s) return;
 	const geo = s.geometry;
@@ -674,6 +681,10 @@ function write(it) {
 		const d = it.draw;
 		const pos = geo.attributes.position;
 		const nrm = geo.attributes.normal;
+		if (!budget().low) {
+			d.soft = d.soft?.length === p.length ? d.soft : new Float32Array(p.length);
+			p = d.grid ? softenSheet(p, d.grid.nu, d.grid.nv, d.soft, it.soft.pins) : softenMesh(p, d.triangles, d.soft, it.soft.pins);
+		}
 		if (it.fine) {
 			refineSheet(p, d.grid.nu, d.grid.nv, it.fine);
 			normalsOf(it.fine, d.index, d.normals);

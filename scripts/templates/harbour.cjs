@@ -54,7 +54,8 @@ module.exports = {
 		preset: 'sunset',
 		background: { top: '#5d8fc4', bottom: '#f6dcbc' },
 		fog: { color: '#eed9c2', near: 50, far: 170 },
-		sun: { color: '#ffe0b0', intensity: 2.6, dir: [-0.5, 0.55, 0.65] },
+		// the sea is wide, so the sun is a light of the scene with a shadow just around the quay
+		sun: null,
 		hemi: { sky: '#cfe4ff', ground: '#5a5148', intensity: 0.9 }
 	},
 	view: { pos: [-3.2, 3.6, 12.5], target: [0.4, 2, 0] },
@@ -78,14 +79,14 @@ module.exports = {
 		{ type: 'cloth', preset: 'sail', name: 'Sail', color: '#f3ead6', pos: [1.55, 2.68, 2.7], rot: [0, 0, 0], on: 'Boat', cloth: { wind: 0.7 } },
 		bollard('Bollard left', -2.2, -0.12),
 		bollard('Bollard right', 4.4, -0.12),
-		{ type: 'rope', preset: 'rope', name: 'Bow rope', pos: [-2.2, 1.4, -0.12], a: { on: 'Bollard left', at: [0, 0.1, 0.19] }, b: { on: 'Boat', at: [0, 0.6, -2.33] }, rope: { length: 3.9, radius: 0.03, load: true } },
-		{ type: 'rope', preset: 'rope', name: 'Stern rope', pos: [4.4, 1.4, -0.12], a: { on: 'Bollard right', at: [0, 0.1, 0.19] }, b: { on: 'Boat', at: [0.5, 0.36, 2.1] }, rope: { length: 3.7, radius: 0.03, load: true } },
+		{ type: 'rope', preset: 'rope', name: 'Bow rope', pos: [-2.2, 1.4, -0.12], a: { on: 'Bollard left', at: [0, 0.1, 0.19] }, b: { on: 'Boat', at: [0, 0.6, -2.33] }, rope: { length: 3.25, radius: 0.03, load: true } },
+		{ type: 'rope', preset: 'rope', name: 'Stern rope', pos: [4.4, 1.4, -0.12], a: { on: 'Bollard right', at: [0, 0.1, 0.19] }, b: { on: 'Boat', at: [0.5, 0.36, 2.1] }, rope: { length: 3.2, radius: 0.03, load: true } },
 		// the crane: a chain that carries a crate
 		{ type: 'cylinder', name: 'Crane post', color: DARK, r: 0.14, h: 4.6, pos: [7.2, 3.3, -1.6], physics: { mode: 'static' } },
 		{ type: 'box', name: 'Crane arm', color: DARK, size: [0.2, 0.22, 3.6], pos: [7.2, 5.5, -0.3], physics: { mode: 'static' } },
 		{ type: 'cylinder', name: 'Crane brace', color: DARK, r: 0.06, h: 2.3, pos: [7.2, 4.75, -0.85], rot: [0.8, 0, 0] },
-		{ type: 'box', name: 'Crate', color: 0xb0824e, size: [0.9, 0.9, 0.9], bevel: 0.04, pos: [7.2, 2.2, 1.2], physics: { mode: 'dynamic', mass: 40, linearDamping: 0.2, angularDamping: 0.6 } },
-		{ type: 'rope', preset: 'chain', name: 'Crane chain', pos: [7.2, 5.4, 1.2], a: { on: 'Crane arm', at: [0, -0.11, 1.5] }, b: { on: 'Crate', at: [0, 0.46, 0] }, rope: { length: 2.75, radius: 0.022, load: true } },
+		{ type: 'box', name: 'Crate', color: 0xb0824e, size: [0.9, 0.9, 0.9], bevel: 0.04, pos: [7.2, 2.2, 1.2], physics: { mode: 'dynamic', mass: 40, linearDamping: 0.2, angularDamping: 0.6 }, children: [{ type: 'torus', name: 'Crate ring', color: 0x2e3238, r: 0.09, tube: 0.02, pos: [0, 0.52, 0], metalness: 0.7, roughness: 0.4 }] },
+		{ type: 'rope', preset: 'chain', name: 'Crane chain', pos: [7.2, 5.4, 1.2], a: { on: 'Crane arm', at: [0, -0.11, 1.5] }, b: { on: 'Crate', at: [0, 0.6, 0] }, rope: { length: 2.75, radius: 0.022, load: true } },
 		// the fish shop: an awning on two poles, a table with a cloth
 		{ type: 'box', name: 'Shop', color: 0xf1e2c8, size: [5, 3.2, 2.6], pos: [-2.6, 2.6, -5], roughness: 0.95 },
 		{ type: 'block', shape: 'Wedge', args: [1.6, 1.1, 5.4], name: 'Shop roof front', color: 0x9c4a34, pos: [-2.6, 4.2, -4.2], rot: [0, ROOF, 0] },
@@ -107,10 +108,11 @@ module.exports = {
 		{ type: 'rope', preset: 'cable', name: 'Bunting line', color: '#e9e2d2', pos: LINE.from, rope: { length: 8.12, radius: 0.012 }, b: { at: [8, 0, 0] } },
 		...PENNANTS.map((color, i) => {
 			const u = (i + 1) / (PENNANTS.length + 1);
-			return { type: 'cloth', preset: 'banner', name: 'Pennant ' + (i + 1), color, pos: [LINE.from[0] + 8 * u, LINE.from[1] - 0.62 * 4 * u * (1 - u) - 0.24, LINE.from[2]], scale: [0.5, 0.24, 1], cloth: { detail: 1, wind: 0.5, collide: false } };
+			return { type: 'cloth', preset: 'banner', name: 'Pennant ' + (i + 1), color, pos: [LINE.from[0] + 8 * u, LINE.from[1] - 0.6 * 4 * u * (1 - u) - 0.22, LINE.from[2]], scale: [0.5, 0.24, 1], cloth: { detail: 1, wind: 0.5, collide: false } };
 		}),
 		{ type: 'box', name: 'Button stand', color: 0x5b6068, size: [0.5, 0.9, 0.5], pos: [-6.2, 1.45, -0.6] },
-		{ type: 'cylinder', name: 'Storm button', color: 0xcc3322, r: 0.2, h: 0.16, pos: [-6.2, 1.98, -0.6], emissive: 0x661a10 }
+		{ type: 'cylinder', name: 'Storm button', color: 0xcc3322, r: 0.2, h: 0.16, pos: [-6.2, 1.98, -0.6], emissive: 0x661a10 },
+		{ type: 'light', kind: 'directional', name: 'Sun', color: 0xffe0b0, intensity: 2.6, pos: [-10, 13, 14], target: [0.5, 1, -1], shadowRadius: 12, shadowMapSize: 2048 }
 	],
 	graphs: {
 		'Storm button': {

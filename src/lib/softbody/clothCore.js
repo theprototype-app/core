@@ -204,9 +204,14 @@ export function pinned(particles, pin, points) {
 	if (pin === 'corners' || pin === 'topcorners') {
 		for (const x of [lo[0], hi[0]])
 			for (const v of pin === 'corners' ? [top, bottom] : [top]) {
-				const at = [x, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2];
-				at[up] = v;
-				nearest(at[0], at[1], at[2]);
+				// (the depth does not count: on a sheet that leans, the middle of its box is nowhere near a corner)
+				let best = 0;
+				let far = Infinity;
+				for (let i = 0; i < count; i++) {
+					const d = (particles[i * 3] - x) ** 2 + (particles[i * 3 + up] - v) ** 2;
+					if (d < far) [best, far] = [i, d];
+				}
+				out.add(best);
 			}
 		return [...out].sort((a, b) => a - b);
 	}

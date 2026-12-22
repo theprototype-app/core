@@ -192,6 +192,9 @@ const VIEW = new THREE.Vector3();
 const PREV = new THREE.Vector3();
 const END = new THREE.Vector3();
 const SIDEWAYS = new THREE.Vector3();
+/** how high the cloud is that a strike this far away comes out of: low enough to see it do so @param {number} distance */
+const cloudBase = (distance) => Math.min(1100, Math.max(140, distance * 0.38));
+
 /** strips of lit air around the channel, and the flash where it lands (four, a round one in a ribbon's texture) */
 const AIR = 3, SPOT = 6;
 /** its colour, dim enough that the bolt's brightness leaves it blue */
@@ -200,16 +203,16 @@ const LIT_AIR = [0.2, 0.27, 0.42];
 /** The bolt's ribbons for this eye. @param {any} mesh @param {Strike} strike @param {any} eye @param {number} far */
 function layBolt(mesh, strike, eye, far) {
 	const near = Math.hypot(strike.x - eye.x, strike.z - eye.z) < 150;
-	const turn = near ? 14 : 4;
-	const shape = boltShape(strike.seed, phoneLike() ? 200 : 600, near);
+	const turn = near ? 14 : 6;
+	const shape = boltShape(strike.seed, phoneLike() ? 280 : 800, near);
 	const metres = Math.max(1, Math.hypot(strike.x - eye.x, strike.z - eye.z));
 	// from far off it runs on below its foot: the ground or the sea in front cuts it, not a loose end over the horizon
 	const sink = Math.max(0, metres - 100) * 0.03;
 	// past the far plane it is drawn nearer and smaller by the same factor: the same picture
 	const squeeze = Math.min(1, (far * 0.8) / metres);
-	const height = Math.min(1100, Math.max(140, strike.distance * 0.55));
+	const height = cloudBase(strike.distance);
 	const spread = height * 0.9;
-	const half = metres * 0.016 * (near ? 2.2 : Math.min(2.2, 1 + 160 / metres));
+	const half = metres * 0.013 * (near ? 2.2 : Math.min(2.2, 1 + 160 / metres));
 	const n = shape.count;
 	const pos = new Float32Array((n + AIR + SPOT) * 12), uv = new Float32Array((n + AIR + SPOT) * 8), color = new Float32Array((n + AIR + SPOT) * 16);
 	const index = new Uint16Array((n + AIR + SPOT) * 6);
@@ -259,14 +262,16 @@ function layBolt(mesh, strike, eye, far) {
 			pos[(v + k) * 3 + 2] = eye.z + (p.z + q.z * wide - eye.z) * squeeze;
 			uv[(v + k) * 2] = sign < 0 ? 0 : 1;
 			uv[(v + k) * 2 + 1] = 0.25;
-			color.set([1, 1, 1, Math.min(1, e * 1.25)], (v + k) * 4);
+			// it comes out of the cloud: the top of it is still inside
+			const out = Math.min(1, Math.max(0, (1 - d[i + (k < 2 ? 1 : 4)]) / 0.16));
+			color.set([1, 1, 1, Math.min(1, e * 1.25) * out * out], (v + k) * 4);
 		}
 		// drawn: the channel, the lit air, then the forks (a fading strike loses those first)
 		index.set([v, v + 1, v + 2, v + 1, v + 3, v + 2], (s < shape.main ? s : s + AIR + SPOT) * 6);
 	}
 	// the air: one broad straight strip, bright at the foot, gone below it
 	// close by there is no far air to light, and the strip would cut through what stands there
-	const reach = height * 0.7, air = 0.17 * Math.min(1, Math.max(0, (metres - 120) / 250));
+	const reach = height * 0.7, air = 0.26 * Math.min(1, Math.max(0, (metres - 120) / 250));
 	SIDEWAYS.set(eye.z - strike.z, 0, strike.x - eye.x).normalize();
 	const rows = [[1.05, 0.5], [0.45, 0.6], [0.06, 0.85], [-0.12, 0]];
 	for (let a = 0; a < AIR; a++)
@@ -288,9 +293,9 @@ function layBolt(mesh, strike, eye, far) {
 		for (let k = 0; k < 4; k++) {
 			// k: 0 the middle, 1..3 along the rim
 			const v = (n + AIR + s) * 4 + k, turn = ((s + (k - 1) / 2) / SPOT) * Math.PI * 2, out = k ? size : 0;
-			pos[v * 3] = eye.x + (strike.x + SIDEWAYS.x * Math.cos(turn) * out - eye.x) * front;
-			pos[v * 3 + 1] = eye.y + (strike.y + Math.sin(turn) * out - eye.y) * front;
-			pos[v * 3 + 2] = eye.z + (strike.z + SIDEWAYS.z * Math.cos(turn) * out - eye.z) * front;
+			pos[v * 3] = eye.x + (strike.x + SIDEWAYS.x * Math.cos(turn) * out * (near ? 1 : 1.8) - eye.x) * front;
+			pos[v * 3 + 1] = eye.y + (strike.y + Math.sin(turn) * out * (near ? 1 : 0.7) - eye.y) * front;
+			pos[v * 3 + 2] = eye.z + (strike.z + SIDEWAYS.z * Math.cos(turn) * out * (near ? 1 : 1.8) - eye.z) * front;
 			uv[v * 2] = k ? 1 : 0.5;
 			uv[v * 2 + 1] = 0.75;
 			color.set(k ? [...LIT_AIR, 0.75] : [0.5, 0.55, 0.6, 0.85], v * 4);
@@ -310,15 +315,15 @@ function layBolt(mesh, strike, eye, far) {
 
 /** The clouds light up around the strike. @param {any} mesh @param {Strike} strike @param {any} eye */
 function layGlow(mesh, strike, eye) {
-	A.set(strike.x - eye.x, Math.min(1100, Math.max(140, strike.distance * 0.55)) * 0.8, strike.z - eye.z).normalize();
+	A.set(strike.x - eye.x, cloudBase(strike.distance) * 0.92, strike.z - eye.z).normalize();
 	const pos = mesh.geometry.attributes.position, color = mesh.geometry.attributes.color;
 	// bright close around the bolt, a wide soft light over the rest; a sheet has no core
 	const core = strike.kind === 'sheet' ? 0.35 : 1;
 	// one that strikes beside you lights the whole sky, not only the part it came from
-	const all = 0.01 + 0.5 * Math.exp(-Math.hypot(strike.x - eye.x, strike.z - eye.z) / 250);
+	const all = 0.004 + 0.45 * Math.exp(-Math.hypot(strike.x - eye.x, strike.z - eye.z) / 110);
 	for (let i = 0; i < pos.count; i++) {
 		const dot = pos.getX(i) * A.x + pos.getY(i) * A.y + pos.getZ(i) * A.z;
-		const near = all + 0.1 * Math.exp((dot - 1) * 5) + core * (0.45 * Math.exp((dot - 1) * 16) + 0.75 * Math.exp((dot - 1) * 70));
+		const near = all + 0.06 * Math.exp((dot - 1) * 6) + core * (0.4 * Math.exp((dot - 1) * 18) + 0.9 * Math.exp((dot - 1) * 80));
 		// it thins out into the haze at the horizon, never a line
 		const low = Math.min(1, pos.getY(i) / 0.14);
 		color.setW(i, Math.min(1, near) * low * low * (3 - 2 * low));

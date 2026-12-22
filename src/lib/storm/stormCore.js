@@ -103,7 +103,7 @@ export function strikeAt(p, seed, at) {
 	return { slot: -1, at, kind: 'bolt', x: p[0], y: p[1], z: p[2], distance: Math.hypot(p[0], p[2]), seed: seed | 0, power: 1 };
 }
 
-const MAIN_LEVELS = 6; // 64 segments
+const MAIN_LEVELS = 7; // 128 segments
 export const BOLT_STRIDE = 8; // ax ay az bx by bz width along
 
 /**
@@ -140,9 +140,9 @@ export function boltShape(seed, maxSegments, near = false) {
 		return true;
 	};
 	const trunk = path([0, 1, 0], [0, 0, 0], MAIN_LEVELS, 0.34);
-	const cut = trunk.length - 17;
+	const cut = trunk.length - 33;
 	const own = rng(seed ^ 0x77e1);
-	const fine = near ? trunk.slice(cut + 1).flatMap((q, i) => path(trunk[cut + i], q, 3, 0.36, own).slice(1)) : [];
+	const fine = near ? trunk.slice(cut + 1).flatMap((q, i) => path(trunk[cut + i], q, 2, 0.36, own).slice(1)) : [];
 	emit(near ? [...trunk.slice(0, cut + 1), ...fine] : trunk, 1, 0.8, 0, 1);
 	const main = data.length / BOLT_STRIDE;
 	/** Forks lean away from the channel and keep to their side, so they spread and seldom cross.
@@ -151,7 +151,7 @@ export function boltShape(seed, maxSegments, near = false) {
 		const out = [];
 		for (let i = 0; i < count; i++) {
 			const at = Math.floor((0.08 + 0.72 * r()) * (from.length - 1));
-			const a = from[at], turn = way === null ? r() * Math.PI * 2 : way + (r() - 0.5) * 2.4, reach = len * (0.4 + 0.6 * r());
+			const a = from[at], turn = way === null ? r() * Math.PI * 2 : way + (r() - 0.5) * 1.6, reach = len * (0.4 + 0.6 * r());
 			const lean = 0.7 + 0.8 * r();
 			const b = [a[0] + Math.cos(turn) * reach * lean, Math.max(0.02, a[1] - reach), a[2] + Math.sin(turn) * reach * lean];
 			const ua = u0 + ((u1 - u0) * at) / (from.length - 1);
@@ -168,7 +168,7 @@ export function boltShape(seed, maxSegments, near = false) {
 			})
 		: [];
 	for (const h of hair) emit(h, 0.3, 0.02, 0.9, 1);
-	const second = first.flatMap((b) => branches(b.pts, 2 + Math.floor(r() * 2), 0.18, 3, 0.16, b.ua, b.ub, b.way));
+	const second = first.flatMap((b) => branches(b.pts, 1 + Math.floor(r() * 2), 0.18, 3, 0.16, b.ua, b.ub, b.way));
 	// stop at the first that does not fit, so a smaller budget is always a PREFIX of a larger one
 	for (const b of [...first, ...second]) if (!emit(b.pts, b.width, 0.02, b.ua, b.ub)) break;
 	return { data: Float32Array.from(data), count: data.length / BOLT_STRIDE, stride: BOLT_STRIDE, main };

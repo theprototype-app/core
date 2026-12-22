@@ -40,6 +40,7 @@ import { isLocked } from '../stores/sceneStore';
 import { TRAAPass } from './post/traaPass.js';
 import { traaActive } from './post/traaCore.js';
 import { fixHalfResTargets } from './n8aoHalfRes.js';
+import { fine } from './render/view.js';
 
 // 102-boot-diet-2 (Row 2): N8AO (~75 KB gz, most of it an inlined noise texture) loads ON DEMAND -- it was on
 // the boot of both pages, and a phone (shaded by default), a player with AO off and every page before its post
@@ -264,7 +265,7 @@ registerPostEffect('ao', {
 		}
 		const pass = fixHalfResTargets(new N8AOPostPass(ctx.scene, ctx.camera, ctx.width, ctx.height));
 		pass.configuration.aoRadius = num(params.aoRadius, 1.5);
-		pass.configuration.intensity = num(params.intensity, 2.5);
+		pass.configuration.intensity = pass.tpIntensity = num(params.intensity, 2.5);
 		pass.configuration.distanceFalloff = num(params.distanceFalloff, 1.0);
 		// B2/HiDPI: the pass must be sized to the PHYSICAL drawing buffer, which the
 		// ctx carries — the logical CSS size under-sizes the buffer and its output is
@@ -272,6 +273,11 @@ registerPostEffect('ao', {
 		pass.setSize(Math.round(ctx.width * ctx.dpr), Math.round(ctx.height * ctx.dpr));
 		applyAoQuality(pass, params, ctx.prefs ?? {});
 		return pass;
+	},
+	// it reads one depth a pixel: hairs and blades a pixel wide come out as dots. They have their own depth, so it steps back for them
+	tick: (pass) => {
+		const want = pass.tpIntensity * (fine.samples ? 0.25 : 1);
+		if (pass.configuration.intensity !== want) pass.configuration.intensity = want;
 	},
 	// third-party passes keep their OWN camera reference, outside the sweep
 	// composer.setMainCamera does over `pass.mainCamera` (the 16-P5 lesson)

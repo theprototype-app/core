@@ -7,9 +7,9 @@
 /**
  * @typedef {number[]} Rip  ax, ay, az, bx, by, bz
  * @typedef {{on: boolean, strength: number, seam: string, lines: Rip[], worn: number, cuts: Rip[], fray: number, blades: string[]}} Tear
- * @typedef {{particles: Float32Array, triangles: Uint32Array, from: Uint32Array, torn: Uint32Array, pieces: number, kept?: Uint32Array}} TornSheet
- *   from[p] = the whole sheet's particle that p was; torn = pairs of corners along the torn edges, in their triangle's order;
- *   kept[t] = the triangle t was, when some are gone (dropLoose)
+ * @typedef {{particles: Float32Array, triangles: Uint32Array, from: Uint32Array, torn: Uint32Array, pieces: number, scraps: number, kept?: Uint32Array}} TornSheet
+ *   from[p] = the whole sheet's particle that p was; torn = the corners c whose edge (c to the next in its triangle) is torn;
+ *   pieces = the big ones, scraps = those of a few triangles; kept[t] = the triangle t was, when some are gone (dropLoose)
  */
 
 export const SEAMS = Object.freeze(['none', 'down', 'across', 'strips', 'lines']);
@@ -17,6 +17,8 @@ export const MAX_RIPS = 160;
 export const MAX_LINES = 16;
 export const MAX_CUTS = 48;
 export const MAX_BLADES = 8;
+/** a piece of fewer triangles is a scrap */
+export const SCRAP = 8;
 /** how much of its strength a sheet keeps along a weak seam */
 export const SEAM_WEAK = 0.4;
 
@@ -69,10 +71,26 @@ function frameOf(p) {
 		hi[i % 3] = Math.max(hi[i % 3], p[i]);
 	}
 	const flat = hi[1] - lo[1] < 1e-4 * Math.max(hi[0] - lo[0], hi[2] - lo[2]);
+	// an awning leans: how far back it is goes with how high
+	const up = flat ? 2 : 1;
+	const back = 3 - up;
+	let [u, v, uu, uv] = [0, 0, 0, 0];
+	const n = p.length / 3 || 1;
+	for (let i = 0; i < p.length; i += 3) {
+		u += p[i + up] / n;
+		v += p[i + back] / n;
+	}
+	for (let i = 0; i < p.length; i += 3) {
+		uu += (p[i + up] - u) ** 2;
+		uv += (p[i + up] - u) * (p[i + back] - v);
+	}
+	const lean = uu > 0 ? uv / uu : 0;
 	/** a place on it: s across, t down from the top, both 0..1 @param {number} s @param {number} t */
 	const at = (s, t) => {
 		const x = lo[0] + (hi[0] - lo[0]) * s;
-		return flat ? [x, (lo[1] + hi[1]) / 2, lo[2] + (hi[2] - lo[2]) * t] : [x, hi[1] + (lo[1] - hi[1]) * t, (lo[2] + hi[2]) / 2];
+		const h = flat ? lo[2] + (hi[2] - lo[2]) * t : hi[1] + (lo[1] - hi[1]) * t;
+		const b = v + (h - u) * lean;
+		return flat ? [x, b, h] : [x, h, b];
 	};
 	return { at, wide: hi[0] - lo[0], tall: flat ? hi[2] - lo[2] : hi[1] - lo[1] };
 }
@@ -243,14 +261,17 @@ export function tearSheet(particles, triangles, rips, beside = neighbours(triang
 	}
 	/** @type {number[]} */
 	const torn = [];
-	for (let c = 0; c < triangles.length; c++) if (parted[c]) torn.push(out[c], out[c % 3 === 2 ? c - 2 : c + 1]);
+	for (let c = 0; c < triangles.length; c++) if (parted[c]) torn.push(c);
 	const at = new Float32Array(from.length * 3);
 	from.forEach((v, p) => {
 		for (let q = 0; q < 3; q++) at[p * 3 + q] = particles[v * 3 + q];
 	});
+	const big = new Int32Array(nt);
+	for (let i = 0; i < nt; i++) big[whole(i)]++;
 	let pieces = 0;
-	for (let i = 0; i < nt; i++) if (whole(i) === i) pieces++;
-	return { particles: at, triangles: out, from: new Uint32Array(from), torn: new Uint32Array(torn), pieces };
+	let scraps = 0;
+	for (const k of big) if (k) k < SCRAP ? scraps++ : pieces++;
+	return { particles: at, triangles: out, from: new Uint32Array(from), torn: new Uint32Array(torn), pieces, scraps };
 }
 
 /**
@@ -299,10 +320,13 @@ export function dropLoose(s, pins) {
 		kept.push(c / 3);
 		for (let k = 0; k < 3; k++) tris.push(to[s.triangles[c + k]]);
 	}
+	const was = new Set(s.torn);
 	/** @type {number[]} */
 	const torn = [];
-	for (let i = 0; i < s.torn.length; i += 2) if (to[s.torn[i]] >= 0) torn.push(to[s.torn[i]], to[s.torn[i + 1]]);
-	return { particles: new Float32Array(at), triangles: new Uint32Array(tris), from: new Uint32Array(from), torn: new Uint32Array(torn), pieces: stay.size, kept: new Uint32Array(kept) };
+	kept.forEach((t, i) => {
+		for (let k = 0; k < 3; k++) if (was.has(t * 3 + k)) torn.push(i * 3 + k);
+	});
+	return { particles: new Float32Array(at), triangles: new Uint32Array(tris), from: new Uint32Array(from), torn: new Uint32Array(torn), pieces: stay.size, scraps: 0, kept: new Uint32Array(kept) };
 }
 
 /** the threads of a sheet: every edge once, with its length at rest @param {ArrayLike<number>} particles @param {ArrayLike<number>} tris */

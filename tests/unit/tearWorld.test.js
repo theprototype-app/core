@@ -1,0 +1,113 @@
+// @ts-nocheck
+import { describe, it, expect, beforeAll } from 'vitest';
+import RAPIER from '@dimforge/rapier3d-simd-compat';
+import { addCloth, pushSoft, sane, STEP } from '../../src/lib/softbody/softWorld.js';
+import { clothOf, gridFor, sheet, pinned } from '../../src/lib/softbody/clothCore.js';
+import { tearOf } from '../../src/lib/softbody/tearCore.js';
+import { prepareTear, tornSheet, webOf, admit, givesAt, carryOn, gonePieces, TEAR_BUDGET } from '../../src/lib/softbody/tearWorld.js';
+
+beforeAll(() => RAPIER.init());
+const M = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 3, 0, 1];
+
+/** a cloth that decides its own tears, as the stepping peer does */
+function rig(raw, tear, w = 2, h = 1.4, cap = 1024) {
+	const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+	world.timestep = STEP;
+	const cloth = clothOf(raw);
+	const { nu, nv } = gridFor(w, h, 2, cap);
+	const s = sheet(w, h, nu, nv);
+	const prep = prepareTear({ particles: s.positions, triangles: s.index, pins: pinned(s.positions, cloth.pin, []), pinMode: cloth.pin, scale: [1, 1, 1], cloth, tear: tearOf({ on: true, ...tear }) });
+	const o = { world, prep, rips: [], sheet: tornSheet(prep, []), first: null, slow: 0 };
+	o.soft = addCloth(RAPIER, world, { particles: o.sheet.particles.map((v, i) => v + (i % 3 === 1 ? 3 : 0)), triangles: o.sheet.triangles, pins: o.sheet.pins, cloth, radius: 0.015 });
+	o.web = webOf(prep, o.sheet);
+	o.apply = (more) => {
+		const got = admit(prep, o.rips, more, TEAR_BUDGET.high);
+		if (!got.sheet) return false;
+		o.soft = carryOn(RAPIER, world, o.soft, o.sheet, got.sheet, { matrix: M, cloth, radius: 0.015 });
+		o.sheet = got.sheet;
+		o.rips.push(...got.rips);
+		o.web = webOf(prep, o.sheet);
+		return true;
+	};
+	o.run = (steps, wind) => {
+		for (let i = 0; i < steps; i++) {
+			const t0 = performance.now();
+			pushSoft(o.soft, wind && ((x, y, z, out) => ((out[0] = wind[0]), (out[1] = wind[1]), (out[2] = wind[2]), out)));
+			world.step();
+			const more = givesAt(prep, o.sheet, o.web, o.soft.body.particlePositions(), o.rips);
+			if (more.length && i % 4 === 0 && o.apply(more)) o.first ??= i;
+			o.slow = Math.max(o.slow, performance.now() - t0);
+		}
+		return o.soft.body.particlePositions();
+	};
+	return o;
+}
+
+describe('tearing in the solver', () => {
+	it('hangs whole in still air and in a breeze', () => {
+		const o = rig({ fabric: 'cotton', pin: 'left' }, {});
+		o.run(180);
+		o.run(240, [9, 0, 1.5]);
+		expect(o.rips).toEqual([]);
+	});
+	it('a gale tears silk, and it stays in one world with the caps kept', () => {
+		const o = rig({ fabric: 'silk', pin: 'left' }, { strength: 0.2 });
+		const p = o.run(420, [25, 0, 5]);
+		expect(o.rips.length).toBeGreaterThan(3);
+		expect(o.sheet.pieces).toBeLessThanOrEqual(TEAR_BUDGET.high.pieces);
+		expect(o.sheet.particles.length / 3).toBeLessThanOrEqual(o.prep.most);
+		expect(p.every(Number.isFinite)).toBe(true);
+	});
+	it('a heavy ball goes through cotton', () => {
+		const o = rig({ fabric: 'cotton', pin: 'corners' }, {});
+		o.run(60);
+		expect(o.rips).toEqual([]);
+		const b = o.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 3, 0.6).setLinvel(0, 1, -12).setCcdEnabled(true));
+		o.world.createCollider(RAPIER.ColliderDesc.ball(0.15).setMass(20), b);
+		o.run(90);
+		expect(o.rips.length).toBeGreaterThan(0);
+		expect(b.translation().z).toBeLessThan(-1);
+	});
+	it('gives along a weak seam first', () => {
+		const strong = rig({ fabric: 'cotton', pin: 'left' }, {});
+		const weak = rig({ fabric: 'cotton', pin: 'left' }, { seam: 'down', strength: 0.4 });
+		strong.run(240, [15, 0, 3]);
+		weak.run(240, [15, 0, 3]);
+		expect(weak.rips.length).toBeGreaterThan(strong.rips.length);
+		for (const [ax, , , bx] of weak.rips.slice(0, 2)) expect(Math.abs(ax) + Math.abs(bx)).toBeLessThan(0.1);
+	});
+	it('a cut carries on from where it hung: nothing jumps, and the piece falls', () => {
+		const o = rig({ fabric: 'cotton', pin: 'top' }, { strength: 1 });
+		const before = o.run(120);
+		const was = o.sheet;
+		o.apply([[-1, -0.2, 0, 1, -0.2, 0]]);
+		expect(o.sheet.pieces).toBe(2);
+		const after = o.soft.body.particlePositions();
+		for (let c = 0; c < was.triangles.length; c += 7) for (let q = 0; q < 3; q++) expect(after[o.sheet.triangles[c] * 3 + q]).toBeCloseTo(before[was.triangles[c] * 3 + q], 5);
+		const p = o.run(60);
+		const ys = [...p].filter((_, i) => i % 3 === 1);
+		expect(Math.min(...ys)).toBeLessThan(0);
+		expect(Math.max(...ys)).toBeCloseTo(3.7, 1);
+		// what fell far is left out, what hangs is not
+		const gone = gonePieces(o.sheet, p, [0, 3, 0], 3);
+		expect(gone.length).toBeGreaterThan(100);
+		expect(gone.some((i) => o.sheet.pins.includes(i))).toBe(false);
+	});
+	it('shredded as hard as it can be, a step stays cheap', () => {
+		const o = rig({ fabric: 'silk', pin: 'left' }, { strength: 0, seam: 'strips' }, 2, 1.4);
+		o.run(240, [25, 5, 9]);
+		const t0 = performance.now();
+		o.run(60, [25, 5, 9]);
+		const each = (performance.now() - t0) / 60;
+		console.log('shredded:', o.rips.length, 'rips', o.sheet.pieces, 'pieces', o.sheet.particles.length / 3, 'particles', each.toFixed(2), 'ms a step, worst', o.slow.toFixed(1));
+		expect(each).toBeLessThan(25);
+		expect(sane(o.soft.body.particlePositions(), 200)).toBe(true);
+	});
+	it('worn cloth hangs with holes in it and does not fall apart', () => {
+		const o = rig({ fabric: 'cotton', pin: 'top' }, { worn: 0.8 }, 0.8, 2);
+		const p = o.run(180);
+		expect(o.rips.length).toBeLessThan(6);
+		expect(o.sheet.torn.length).toBeGreaterThan(20);
+		expect(sane(p, 4)).toBe(true);
+	});
+});

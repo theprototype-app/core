@@ -8,7 +8,7 @@ import { normalsOf } from '../../src/lib/softbody/softDraw.js';
 const make = (rips, o = {}) => {
 	const s = sheet(2, 1, 25, 13);
 	const torn = tearSheet(s.positions, s.index, rips);
-	const plan = tornPlan(torn, (c) => { const v = torn.from[torn.triangles[c]]; return [s.uvs[v * 2], s.uvs[v * 2 + 1]]; }, { fray: 0.5, threads: 1500, smooth: true, cell: 0.083, ...o });
+	const plan = tornPlan(torn, (c) => { const v = torn.from[torn.triangles[c]]; return [s.uvs[v * 2], s.uvs[v * 2 + 1]]; }, { fray: 0.5, threads: 1500, smooth: true, ...o });
 	const draw = (p = torn.particles) => {
 		const [pos, nrm] = [new Float32Array(plan.verts * 3), new Float32Array(plan.verts * 3)];
 		writeTorn(plan, p, normalsOf(p, torn.triangles, new Float32Array(p.length)), pos, nrm);

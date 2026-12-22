@@ -13,9 +13,9 @@ const dice = (i, k) => {
 
 /**
  * What stays the same until the next rip: which drawn vertex sits where, the uvs and the index.
- * @param {{particles: ArrayLike<number>, triangles: Uint32Array, from: Uint32Array, torn: Uint32Array}} s in world metres (rest)
+ * @param {{triangles: Uint32Array, torn: Uint32Array}} s
  * @param {(corner: number) => number[]} uvAt the uv of corner c of the triangle list
- * @param {{fray: number, threads: number, smooth: boolean, cell: number}} o threads = the most there may be (0 = a hide, not a weave)
+ * @param {{fray: number, threads: number, smooth: boolean}} o threads = the most there may be (0 = a hide, not a weave)
  */
 export function tornPlan(s, uvAt, o) {
 	/** where each vertex is: between a and b (a === b on a corner), eaten towards c by `eat`
@@ -27,16 +27,11 @@ export function tornPlan(s, uvAt, o) {
 	const uv = [];
 	/** @type {number[]} */
 	const index = [];
-	const n = s.particles.length / 3;
-	/** torn edge a>b -> its triangle's third corner */
-	/** @type {Set<number>} */
-	const torn = new Set();
-	for (let i = 0; i < s.torn.length; i += 2) torn.add(s.torn[i] * n + s.torn[i + 1]);
+	const torn = new Set(s.torn);
 	/** a torn corner is eaten towards the middle of what it still holds @type {Map<number, number>} */
 	const bite = new Map();
-	for (let c = 0; c < s.triangles.length; c++) {
+	for (const c of torn) {
 		const [a, b] = [s.triangles[c], s.triangles[c % 3 === 2 ? c - 2 : c + 1]];
-		if (!torn.has(a * n + b)) continue;
 		const third = s.triangles[c % 3 === 0 ? c + 2 : c - 1];
 		for (const p of [a, b]) if (!bite.has(p)) bite.set(p, third);
 	}
@@ -62,7 +57,7 @@ export function tornPlan(s, uvAt, o) {
 		const p = [s.triangles[t], s.triangles[t + 1], s.triangles[t + 2]];
 		const w = [uvAt(t), uvAt(t + 1), uvAt(t + 2)];
 		const corner = p.map((q, k) => vertex(q, q, bite.get(q) ?? q, bite.has(q) ? rag * 0.6 * dice(q, 1) : 0, w[k]));
-		const open = p.map((q, k) => torn.has(q * n + p[(k + 1) % 3]));
+		const open = p.map((_, k) => torn.has(t + k));
 		open.forEach((is, k) => {
 			if (is) edges.push({ a: p[k], b: p[(k + 1) % 3], c: p[(k + 2) % 3], uv: [(w[k][0] + w[(k + 1) % 3][0]) / 2, (w[k][1] + w[(k + 1) % 3][1]) / 2] });
 		});

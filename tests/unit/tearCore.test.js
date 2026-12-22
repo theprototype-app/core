@@ -152,7 +152,7 @@ describe('damage it is made with', () => {
 		const s = tearSheet(p, t, wornRips(p, 1, 'top'));
 		for (const i of pinned(p, 'top', [])) expect(s.from.filter((v) => v === i).length).toBe(1);
 		// what came right off is a hole, not a scrap that falls when the scene opens
-		expect(s.pieces).toBeGreaterThan(1);
+		expect(s.pieces + s.scraps).toBeGreaterThan(1);
 		const left = dropLoose(s, pinned(p, 'top', []));
 		expect(left.pieces).toBe(1);
 		expect(pieces(left)).toBe(1);

@@ -222,7 +222,8 @@ h.run(async () => {
 	const small = await covers(A.page, [20, 1.2, 3], [20, 0.2, 0]);
 	h.check(small > 0.08, `5. it is in the picture (${(small * 100).toFixed(1)} %)`);
 	const ground = await make(A.page, '/create box', [200, 0, 0], 'fur-ground', [200, 0.1, 200]);
-	await setFur(A.page, ground, { preset: 'lawn' });
+	// red roots, green tips: the ground takes the grass's mean colour, blades like it would not be counted
+	await setFur(A.page, ground, { preset: 'lawn', color: '#ff0000', tip: '#00ff00' });
 	await h.eventually(() => coats(A.page), (c) => c.some((x) => x.uuid === ground && x.field), '5. a big ground draws rings of blades', 30000);
 	const [middle, edge] = [await covers(A.page, [200, 1.5, 0], [203, 0, 0]), await covers(A.page, [280, 1.5, 60], [283, 0, 60])];
 	h.check(middle > 0.3 && edge > 0.3, `5. grass wherever one stands (${(middle * 100).toFixed(0)} %, ${(edge * 100).toFixed(0)} %)`);

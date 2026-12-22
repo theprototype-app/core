@@ -408,7 +408,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers) {
 		const under = Math.min(1, 0.05 / Math.max(f.length, 1e-3));
 		const width = grass ? blade(f, scale) * scale : ((shells ? 2.2 + 1.8 * (1 - under) : 4) * roots.area * scale * scale) / (Math.max(1, want) * reach);
 		u.hsForm.value.set(Math.min(width, reach * (grass ? 0.12 : 0.09)), 0, under, 0);
-		u.fuCell.value = (0.4 + f.density) / (Math.max(hair * u.hsForm.value.z, (hair * 0.025) / Math.max(f.length, 1e-3)) * 0.034);
+		u.fuCell.value = (0.4 + f.density) / (Math.max(hair * u.hsForm.value.z, (hair * 0.025) / Math.max(f.length, 1e-3)) * 0.026);
 	}
 	write(fur);
 	see();

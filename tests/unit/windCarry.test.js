@@ -3,7 +3,7 @@
 // what an old emitter or an old scatter set keeps.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { carriedSeconds, gustPhases, gustFactor, GUST_RATES } from '../../src/lib/wind/windCore.js';
+import { carriedSeconds, pickedUp, gustPhases, gustFactor, GUST_RATES } from '../../src/lib/wind/windCore.js';
 import { PARTICLE_DEFAULTS, PARTICLE_PRESETS, particlePreset } from '../../src/lib/particlePresets.js';
 import { normalizeScatter } from '../../src/lib/terrainScatterCore.js';
 import { isPlantSource } from '../../src/lib/wind/windPresets.js';
@@ -58,5 +58,17 @@ describe('who is carried', () => {
 		const src = [{ kind: 'primitive', type: 'Cone' }];
 		expect(scatterSetOf({ count: 5, wind: 0.5 }, src).set.wind).toBe(0.5);
 		expect(scatterSetOf({ count: 5, wind: 2 }, src).error).toMatch(/^wind/);
+	});
+});
+
+describe('smoke picks the wind up', () => {
+	it('leaves with none of it, then has nearly all, and never runs backwards', () => {
+		expect(pickedUp(0.01)).toBeLessThan(0.02);
+		expect(pickedUp(5)).toBeCloseTo(0.9, 5);
+		let last = 0;
+		for (let age = 0.05; age < 6; age += 0.05) {
+			expect(age * pickedUp(age)).toBeGreaterThan(last);
+			last = age * pickedUp(age);
+		}
 	});
 });

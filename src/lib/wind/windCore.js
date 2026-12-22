@@ -58,6 +58,11 @@ export function carriedSeconds(phases, gust, age, now = age) {
 	return age + gust * 0.6 * ((0.6 / GUST_A) * (Math.cos(a) - Math.cos(a + GUST_A * age)) + (0.4 / GUST_B) * (Math.cos(b) - Math.cos(b + GUST_B * age)));
 }
 
+/** seconds a particle takes to be blown along (smoke leaves the chimney upwards, then streams away) */
+export const PICKUP = 0.5;
+/** the part of the air's way a particle of this age has made, 0..1; the particle shaders hold the same line @param {number} age */
+export const pickedUp = (age) => 1 - (PICKUP * (1 - Math.exp(-age / PICKUP))) / Math.max(age, 1e-3);
+
 /**
  * What one zone adds at a point. fan: strongest at the blades, spreading and fading along its
  * length; tunnel: even from end to end; blast: outwards from the middle in every direction.

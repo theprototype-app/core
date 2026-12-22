@@ -13,6 +13,7 @@ import { writeSceneFields } from './format/sceneFields.js';
 import { mergeNodeLibrary, preloadCodeNodesFor, convertToLibrary, nodeLibrary } from './nodes/library/libraryState.js'; // LIB-01
 import { restoreSessionSeed } from './sessionSeedSync.js';
 import { parkAnimatedAtBase, parkedPoseObjects } from './flowRuntime';
+import { scriptBonesPosed } from './sandbox/scripts.js';
 import { shaderGraphsRestore } from './shaderGraph';
 import { stripEditOverlays } from './editOverlays';
 import { withTwins, attachTwinsFromGltf } from './ktx2Twins';
@@ -317,7 +318,9 @@ function exportScene() {
 		// The moving objects' base poses go into the view too, and the live ones move on at once: held for the
 		// whole export they stood still at their authored place, and the physics threw what touched them.
 		const stubs = packStubPatches(group);
-		const posed = withPoses(group, parkedPoseObjects(), stubs);
+		// A script that poses bones runs again as soon as its object moves on, and a bone cannot go into the view:
+		// the file would get the skeleton mid-step, as its rest. Such a scene is held for the whole export.
+		const posed = scriptBonesPosed() ? null : withPoses(group, parkedPoseObjects(), stubs);
 		const view = exportView(group, { skip: transientObjects(group), patch: posed ?? stubs });
 		if (posed) restore.poses();
 		// H1 fix: GLTFLoader assigns NEW uuids on parse, which orphans everything

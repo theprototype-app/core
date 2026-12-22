@@ -80,6 +80,13 @@ float hrWide = 0.1;
 float hrGloss = 1.0;
 float hrOpen = 1.0;
 bool hrOn = true;
+#ifdef TP_HAIR_STRANDS
+	#define HR_WHITE 0.3
+	#define HR_COLOURED 8.0
+#else
+	#define HR_WHITE 0.17
+	#define HR_COLOURED 4.0
+#endif
 float hrHash(vec2 p) {
 	vec3 q = fract(vec3(p.xyx) * 0.1031);
 	q += dot(q, q.yzx + 33.33);
@@ -121,10 +128,10 @@ void RE_Direct_Hair(const in IncidentLight directLight, const in vec3 geometryPo
 
 	float f = hrFresnel(sqrt(saturate(0.5 + 0.5 * dot(V, L))));
 	vec3 own = colour / max(max(colour.r, colour.g), colour.b);
-	vec3 spec = mix(vec3(1.0), own, 0.55 - 0.35 * hrWet) * hrLobe(hrWide, s + 2.0 * hrShift) * 0.17 * cosHalf * f * lit;
+	vec3 spec = mix(vec3(1.0), own, 0.55 - 0.35 * hrWet) * hrLobe(hrWide, s + 2.0 * hrShift) * HR_WHITE * cosHalf * f * lit;
 
 	f = hrFresnel(cosD * 0.5);
-	spec += hrLobe(hrWide * 2.0, s - 4.0 * hrShift) * exp(17.0 * cosPhi - 16.78) * (1.0 - f) * (1.0 - f) * f * lit * pow(colour, vec3(0.6 / cosD)) * hrTint * 4.0;
+	spec += hrLobe(hrWide * 2.0, s - 4.0 * hrShift) * exp(17.0 * cosPhi - 16.78) * (1.0 - f) * (1.0 - f) * f * lit * pow(colour, vec3(0.6 / cosD)) * hrTint * HR_COLOURED;
 	spec *= hrGloss;
 
 	#if defined( DOUBLE_SIDED ) && !defined( TP_HAIR_STRANDS )
@@ -288,7 +295,7 @@ const STRAND_BODY = /* glsl */ `
 	hrWide = max(hrA.y * (1.0 - 0.6 * hrWet), mix(0.16, 0.05, own));
 	hrGloss = 1.5 * hrA.x * (1.0 + 0.4 * vary * (vHsR.z * 2.0 - 1.0)) * (1.0 + 0.9 * hrWet) + 0.25 * hrWet;
 	// the shine breaks up lock by lock
-	hrGloss *= 0.6 + 0.55 * sin(lockR * 37.0 + along * 8.0 * (1.0 - hrWet)) * mix(0.8, 0.6, hrWet);
+	hrGloss *= 0.6 + 0.55 * sin(lockR * 37.0 + along * 8.0 * (1.0 - hrWet)) * mix(0.7, 0.3, hrWet);
 	// how much of the light gets down to it, past the hair above
 	hrOpen = mix(0.13, 1.0, pow(vHsK.z, 1.25));
 	material.roughness = clamp(sqrt(hrWide), 0.15, 1.0);
@@ -344,11 +351,11 @@ void hsStrand() {
 	// hair draws together toward its tips; soaked, all of it at once
 	// a few hairs go their own way; a third are the bed: wide, dark, close to the head, so nothing shows through
 	bool loose = aRand.x > 0.94, bed = aRand.w < 0.3 && aBlend.z > 0.85;
-	float pull = mix(hsView.w * smoothstep(0.0, 0.7, t) * (loose ? 0.15 : 1.0), 0.93 * smoothstep(0.0, 0.3, t), hsWet);
+	float pull = mix(hsView.w * smoothstep(0.0, 0.7, t) * (loose ? 0.15 : 1.0), (0.72 + 0.24 * t) * smoothstep(0.0, 0.3, t), hsWet);
 	// locks lie over and under each other
 	float high = bed ? 0.05 : loose ? 1.15 : 0.12 + 0.6 * aRand.y + 0.3 * aRand.w;
 	float puff = hsForm.y * (1.0 - 0.93 * hsWet) * high;
-	off *= 1.0 - 0.85 * hsWet * smoothstep(0.05, 0.5, t); // soaked: a hundred heavy locks
+	off *= 1.0 - 0.55 * hsWet * smoothstep(0.05, 0.5, t); // soaked: the locks draw together too
 	vec3 p = hsPoint(k) + off + lock * pull + up * puff * (1.0 - exp(-5.0 * t)) * (1.0 - 0.35 * t);
 	// curls turn together within a lock, and hang out straighter when wet
 	float radius = hsForm.z * (1.0 - 0.55 * hsWet) * (0.7 + 0.6 * aRand.y);
@@ -375,7 +382,8 @@ void hsStrand() {
 	hsGone = stay <= 0.0;
 	hsP = p + side * position.x * width;
 	hsT = T;
-	hsN = normalize(up * 1.15 - T * dot(up, T) * 0.6);
+	// round the head, and soaked, round its own lock
+	hsN = normalize(up * 1.15 - T * dot(up, T) * 0.6 - normalize(lock + up * 1e-5) * 0.7 * hsWet);
 	float under = bed ? 0.12 + 0.15 * t : clamp(high * 0.85 + 0.2 * t, 0.0, 1.0);
 	hsK = vec4(t, position.x * 2.0, under, px / sqrt(keep));
 }

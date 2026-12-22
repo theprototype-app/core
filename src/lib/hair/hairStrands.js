@@ -8,7 +8,7 @@ import { hasWind, windRt } from '../wind/windField.js';
 import { soaked } from '../weather/wetGate.js';
 import { hairNumbers } from './hairCore.js';
 import { strandFragment, strandVertex } from './hairShader.js';
-import { POINTS, smoothGuide, scatterRoots, pickGuides, nearestThree, fieldOf, combAt, hairline, guidesOf, combGuides, stepGuides } from './strandsCore.js';
+import { POINTS, smoothGuide, scatterRoots, pickGuides, nearestThree, fieldOf, partedAt, lockAt, combAt, hairline, guidesOf, combGuides, stepGuides } from './strandsCore.js';
 
 /** the most strands one head draws, its guides, and how many heads get that much (twice as many get half; see HEADS) */
 const LEVEL = { pc: { strands: 42000, guides: 112, heads: 3, fine: 2 }, phone: { strands: 8000, guides: 56, heads: 2, fine: 1 }, quest: { strands: 3500, guides: 36, heads: 1, fine: 1 } };
@@ -99,19 +99,33 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	// ---- what each strand is
 	const n = roots.count;
 	const guideAt = new Float32Array(ids.flatMap((i) => [...roots.at.subarray(i * 3, i * 3 + 3)]));
+	/** the two sides of a parting stand apart when neighbours are looked for: a hair follows only its own side's guides and lock */
+	const aside = (/** @type {ArrayLike<number>} */ list, /** @type {number} */ many) => {
+		const out = new Float32Array(many * 3);
+		for (let i = 0; i < many * 3; i += 3) {
+			const p = local(list[i], list[i + 1], list[i + 2]).sub(mid);
+			const by = hair.comb === 'parted' ? (p.x < 0 ? -1 : 1) * partedAt(p.z / size.z) * height : 0;
+			out.set([list[i] + sideways.x * by, list[i + 1] + sideways.y * by, list[i + 2] + sideways.z * by], i);
+		}
+		return out;
+	};
+	const sideways = new THREE.Vector3(1, 0, 0).applyMatrix3(new THREE.Matrix3().setFromMatrix4(frame.clone().invert())).normalize();
+	const guideApart = aside(guideAt, ids.length);
+	const rootApart = aside(roots.at, n);
 	const locks = Math.max(8, Math.round(n / 70));
 	const [aRoot, aLock, aGuide, aBlend, aRand] = [new Float32Array(n * 3), new Float32Array(n * 3), new Float32Array(n * 3), new Float32Array(n * 3), new Float32Array(n * 4)];
 	/** @type {number[]} */
 	const near = [];
 	for (let i = 0; i < n; i++) {
 		const [x, y, z] = roots.at.subarray(i * 3, i * 3 + 3);
-		nearestThree(guideAt, ids.length, x, y, z, near);
+		const [ax, ay, az] = rootApart.subarray(i * 3, i * 3 + 3);
+		nearestThree(guideApart, ids.length, ax, ay, az, near);
 		aGuide.set(near.slice(0, 3), i * 3);
 		aBlend.set([near[4], near[5], Math.min(1, Math.max(0, inside(x, y, z) / 0.1))], i * 3); // and how far from the hairline
 		aRoot.set([x - guideAt[near[0] * 3], y - guideAt[near[0] * 3 + 1], z - guideAt[near[0] * 3 + 2]], i * 3);
-		nearestThree(roots.at, Math.min(locks, n), x, y, z, near);
-		aLock.set([0, 1, 2].map((k) => roots.at[near[0] * 3 + k] - roots.at[i * 3 + k]), i * 3);
-		aRand.set([(0.5 + i * 0.8191725134) % 1, (0.5 + near[0] * 0.6180339887) % 1, (0.5 + i * 0.5497004779) % 1, (0.5 + i * 0.4503) % 1], i * 4);
+		const own = lockAt(rootApart, Math.min(locks, n), ax, ay, az);
+		aLock.set([0, 1, 2].map((k) => roots.at[own * 3 + k] - roots.at[i * 3 + k]), i * 3);
+		aRand.set([(0.5 + i * 0.8191725134) % 1, (0.5 + own * 0.6180339887) % 1, (0.5 + i * 0.5497004779) % 1, (0.5 + i * 0.4503) % 1], i * 4);
 	}
 	const geometry = new THREE.InstancedBufferGeometry();
 	// corners along a hair: a curl takes more
@@ -234,6 +248,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			hold: now.hold,
 			down: down.toArray(),
 			gap,
+			height,
 			comb: (x, y, z) => {
 				const p = local(x, y, z).sub(mid);
 				return q3.set(...combAt(now.comb, p.x / size.x, p.z / size.z)).applyMatrix3(inverse).toArray();
@@ -275,7 +290,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		const wet = Math.min(1, spring.gravity / 0.6);
 		const wind = hasWind() && windRt ? windRt.windPush([to[12], to[13], to[14]], spring.windFollow) : [0, 0, 0];
 		left = Math.min(left + dt, STEP * 4);
-		const p = { hold: now.hold * (1 - 0.7 * wet), gravity: 1 + 0.6 * wet, damping: 2.2 + 3 * wet, wind, gap: gap * (1 - 0.5 * wet), at: way, cling: wet * 0.12, fastest: 5 * Math.max(1, height * scale) };
+		const p = { hold: now.hold * (1 - 0.7 * wet), gravity: 1 + 0.6 * wet, damping: 2.2 + 3 * wet, wind, gap: gap * (1 - 0.5 * wet), at: way, cling: 0.02 * (1 - now.hold) + wet * 0.12, fastest: 5 * Math.max(1, height * scale) };
 		// a long frame: the head goes its way step by step, not all of it in the first
 		if (!moved || !from.every(Number.isFinite)) from.set(to);
 		moved = true;

@@ -56,7 +56,7 @@ h.run(async () => {
 
 	const undo = json(await call(B.client, 'history', { action: 'undo' }));
 	h.check(!undo.error, '3. the agent takes one step back: ' + short(undo));
-	await h.eventually(() => onHost(A.page, head), (w) => w.hair?.length === 1.7 && w.hair?.curl === 0.1, '3. the curl is as it was', 20000);
+	await h.eventually(() => onHost(A.page, head), (w) => w.hair?.length === 1.7 && w.hair?.curl === 0.22, '3. the curl is as it was', 20000);
 	const none = await set({ hair: 'none' });
 	h.check(!none.error, '3. none takes it all off: ' + short(none));
 	await h.eventually(() => onHost(A.page, head), (w) => !w.hair && !w.look && !w.strands.length, '3. nothing is left on the host', 20000);

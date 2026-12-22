@@ -187,15 +187,34 @@ export function fieldAt(f, x, y, z, out) {
 	return out;
 }
 
+/** how much of a parting there is this far forward: all of it over the face, none behind the crown @param {number} z */
+export const partedAt = (z) => Math.min(1, Math.max(0, 0.75 + z * 3));
+
+/** The lock a hair belongs to: the nearest of the first `count` points, where some locks reach further than others: the same size
+ * everywhere looks like feathers. @param {ArrayLike<number>} points @param {number} count @param {number} x @param {number} y @param {number} z */
+export function lockAt(points, count, x, y, z) {
+	let best = 0;
+	let least = Infinity;
+	for (let i = 0; i < count; i++) {
+		const d = ((points[i * 3] - x) ** 2 + (points[i * 3 + 1] - y) ** 2 + (points[i * 3 + 2] - z) ** 2) * (0.4 + 1.8 * ((i * 0.7548776662) % 1));
+		if (d < least) [least, best] = [d, i];
+	}
+	return best;
+}
+
 /** Which way the hair is combed where it leaves the head, in the head's frame (y up, z the face). Unit length is not needed.
  * @param {'down' | 'back' | 'parted'} comb @param {number} x @param {number} z from the middle @returns {[number, number, number]} */
 export function combAt(comb, x, z) {
-	if (comb === 'back') return [x * 0.4, -0.35, -1];
+	if (comb === 'back') {
+		// all of it runs to the crown, and from there out and down like the spokes of a wheel
+		const b = Math.min(1, Math.max(0, (-0.08 - z) * 5));
+		return [x * (0.4 + 1.8 * b) + 0.25 * b * (z + 0.3), -0.35 - 0.5 * b, -1 + 0.4 * b];
+	}
 	if (comb === 'parted') {
 		// the parting ends at the crown: behind it the hair falls back and down, closed
-		const front = Math.min(1, Math.max(0, 0.75 + z * 3));
-		const side = (x < 0 ? -1.4 : 1.4) * front + Math.max(-0.5, Math.min(0.5, x * 1.2)) * (1 - front);
-		return [side, -0.25, -0.5 - 0.7 * (1 - front)];
+		const front = partedAt(z);
+		const side = (x < 0 ? -1 : 1) * front + Math.max(-0.7, Math.min(0.7, x * 2)) * (1 - front);
+		return [side, -0.3, -0.45 - 0.55 * (1 - front)];
 	}
 	const r = Math.hypot(x, z) || 1;
 	return [(0.5 * x) / r, -1, (0.5 * z) / r];
@@ -301,7 +320,7 @@ export function stepGuides(g, to, back, field, p, h) {
 
 /** Comb the guides: from each root along the comb, bending over to hang, round the head; then let them settle.
  * @param {Guides} g @param {Roots} roots @param {number[]} ids the roots that are guides @param {ArrayLike<number>} to @param {ArrayLike<number>} back
- * @param {Field} field @param {{ length: number, hold: number, keep?: boolean, comb: (x: number, y: number, z: number) => number[], grip?: (x: number, y: number, z: number) => number, down: number[], gap: number }} p mesh units, mesh space
+ * @param {Field} field @param {{ length: number, hold: number, keep?: boolean, comb: (x: number, y: number, z: number) => number[], grip?: (x: number, y: number, z: number) => number, down: number[], gap: number, height: number }} p mesh units, mesh space; height = the head's
  * @param {number} worldStep one link in metres */
 export function combGuides(g, roots, ids, to, back, field, p, worldStep) {
 	g.step = worldStep;
@@ -317,9 +336,17 @@ export function combGuides(g, roots, ids, to, back, field, p, worldStep) {
 		const grip = (g.grip[i] = p.grip?.(at[0], at[1], at[2]) ?? 0);
 		for (let k = 1; k < POINTS; k++) {
 			const t = k / (POINTS - 1);
-			const out = (1 - t) * (0.35 + 0.9 * p.hold);
-			const fall = Math.min(1, Math.max(0, t - 0.3 * grip) * (2.6 - 2.2 * p.hold));
+			// limp hair lies down on the head and turns down within a third of it, however long it is; firm hair stands and keeps its way
+			const firm = p.hold * p.hold;
+			const out = (1 - t) * (0.1 + 1.15 * firm + 0.35 * p.hold * Math.max(0, 1 - k / 2));
+			const gone = (k * link) / p.height;
+			const limp = Math.max(0, gone - 0.06 - 0.12 * grip) * 3.2;
+			const fall = Math.min(1, limp + (Math.max(0, t - 0.3 * grip) * 0.4 - limp) * Math.min(1, firm * 1.6));
 			const d = [0, 1, 2].map((q) => n[q] * out + (c[q] / cl) * (1 - fall) + p.down[q] * fall);
+			// along the head, not into it
+			fieldAt(field, at[0], at[1], at[2], hit);
+			const into = d[0] * hit[1] + d[1] * hit[2] + d[2] * hit[3];
+			if (hit[0] < p.height * 0.12 && into < 0) for (let q = 0; q < 3; q++) d[q] -= hit[q + 1] * into;
 			const l = Math.hypot(d[0], d[1], d[2]) || 1;
 			for (let q = 0; q < 3; q++) at[q] += (d[q] / l) * link;
 			fieldAt(field, at[0], at[1], at[2], hit);

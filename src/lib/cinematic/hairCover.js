@@ -41,10 +41,10 @@ export function strandNodes({ T }, u) {
 		const up = normalize(M.mul(out)).toVar();
 		const T1 = normalize(at(min(k.add(1), last)).sub(at(max(k.sub(1), int(0)))).add(up.mul(1e-6))).toVar();
 		const reach = length(at(int(1)).sub(start)).mul(view.y);
-		const pull = mix(view.w.mul(smoothstep(0, 0.7, t)).mul(select(loose, 0.15, 1)), smoothstep(0, 0.3, t).mul(0.93), wet);
+		const pull = mix(view.w.mul(smoothstep(0, 0.7, t)).mul(select(loose, 0.15, 1)), smoothstep(0, 0.3, t).mul(t.mul(0.24).add(0.72)), wet);
 		const high = select(bed, 0.05, select(loose, 1.15, rand.y.mul(0.6).add(rand.w.mul(0.3)).add(0.12))).toVar();
 		const puff = form.y.mul(float(1).sub(wet.mul(0.93))).mul(high);
-		off.mulAssign(float(1).sub(wet.mul(0.85).mul(smoothstep(0.05, 0.5, t))));
+		off.mulAssign(float(1).sub(wet.mul(0.55).mul(smoothstep(0.05, 0.5, t))));
 		const p = at(k).add(off).add(M.mul(lock).mul(pull)).add(up.mul(puff).mul(float(1).sub(exp(t.mul(-5)))).mul(float(1).sub(t.mul(0.35)))).toVar();
 		const radius = form.z.mul(float(1).sub(wet.mul(0.55))).mul(rand.y.mul(0.6).add(0.7)).toVar();
 		const s1 = normalize(cross(T1, up.add(vec3(1e-4, 2e-4, 0)))).toVar();
@@ -65,7 +65,7 @@ export function strandNodes({ T }, u) {
 		const taper = float(1).sub(smoothstep(ends.mul(0.7), ends, t).mul(0.9));
 		width.mulAssign(max(taper, min(1, far.mul(0.7).div(max(width.mul(view.x), 1e-6)))).mul(select(t.greaterThan(ends.add(1e-3)), 0, 1)));
 		tangent.assign(T1);
-		outward.assign(normalize(up.mul(1.15).sub(T1.mul(dot(up, T1)).mul(0.6))));
+		outward.assign(normalize(up.mul(1.15).sub(T1.mul(dot(up, T1)).mul(0.6)).sub(normalize(M.mul(lock).add(up.mul(1e-5))).mul(wet.mul(0.7)))));
 		under.assign(select(bed, t.mul(0.15).add(0.12), clamp(high.mul(0.85).add(t.mul(0.2)), 0, 1)));
 		return p.add(side.mul(across).mul(width));
 	})();

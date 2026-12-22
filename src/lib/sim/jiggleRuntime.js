@@ -4,6 +4,7 @@ import { addDeformer, removeDeformer, hasDeformer } from '../vertexDeform.js';
 import { allNodes, allEdges, SCENE_GRAPH, flowGraphs } from '../../stores/flowStore';
 import { get } from 'svelte/store';
 import { objectsGroup } from '../../stores/sceneStore';
+import { registerPosePark } from '../parkHooks.js';
 import { resolveTargets } from '../selectorPick.js'; // 102b-flows: a selector may name a set
 import {
 	normalizeJiggle,
@@ -366,21 +367,23 @@ function tickBones(entry, dt) {
  * the model's rest pose. Returns an idempotent restore (the parkAnimatedAtBase shape).
  */
 export function parkJiggle() {
-	/** @type {{bone: any, q: THREE.Quaternion}[]} */
+	/** @type {{bone: any, b: any, rest: THREE.Quaternion}[]} */
 	const parked = [];
 	for (const entry of live.values())
 		for (const b of entry.bones) {
-			parked.push({ bone: b.bone, q: b.bone.quaternion.clone() });
+			parked.push({ bone: b.bone, b, rest: b.rest.clone() });
 			b.bone.quaternion.copy(b.rest);
 			b.bone.updateMatrix();
 		}
 	let restored = false;
-	return () => {
+	return Object.assign(() => {
 		if (restored) return;
 		restored = true;
-		for (const p of parked) p.bone.quaternion.copy(p.q);
-	};
+		// what the spring wrote LAST (it may have ticked meanwhile): any other pose would become the bone's rest
+		for (const p of parked) if (p.bone.quaternion.equals(p.rest)) p.bone.quaternion.copy(p.b.written);
+	}, { nodes: parked.map((p) => p.bone) });
 }
+registerPosePark(parkJiggle, { top: true }); // it swings on top of a mixer's pose: lifted before the mixer's park sets the rest
 
 /** TEST/DEBUG: what is jiggling, with its live numbers */
 export function jiggleDebug() {

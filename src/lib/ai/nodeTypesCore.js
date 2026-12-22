@@ -42,6 +42,21 @@ function paramType(p, def) {
 	return typeof def === 'object' ? 'object' : typeof def;
 }
 
+/** a setting described without a control: `dataDocs[key]` as an object in a control's own words (kind, options, hardMin...) @param {any} spec @param {string} key @returns {any} */
+const dataRow = (spec, key) => {
+	const row = Object.hasOwn(spec?.dataDocs ?? {}, key) ? spec.dataDocs[key] : null;
+	return row && typeof row === 'object' && !Array.isArray(row) ? row : null;
+};
+
+/** a param's options, ends, label and doc onto its answer row. min / max are the slider's ends; hardMin / hardMax are
+ * what is allowed (a value outside is refused) @param {any} row @param {any} p */
+function describeInto(row, p) {
+	if (Array.isArray(p.options)) row.options = p.options;
+	for (const k of ['min', 'max', 'hardMin', 'hardMax']) if (Number.isFinite(p[k])) row[k] = p[k];
+	if (typeof p.label === 'string' && p.label !== row.key) row.label = p.label;
+	if (typeof p.doc === 'string') row.doc = p.doc; // 85 N1: units (degrees / metres) an agent cannot guess
+}
+
 /**
  * The data params of a spec: every editor param (with its kind, range, options) plus every default
  * the editor does not draw (e.g. Path patrol's `points`). A param's default is its `defaults` value
@@ -58,20 +73,27 @@ export function paramsOf(spec) {
 		/** @type {any} */
 		const row = { key: p.key, type: paramType(p, def) };
 		if (def !== undefined) row.default = def;
-		if (Array.isArray(p.options)) row.options = p.options;
-		if (Number.isFinite(p.min)) row.min = p.min;
-		if (Number.isFinite(p.max)) row.max = p.max;
-		if (typeof p.label === 'string' && p.label !== p.key) row.label = p.label;
-		if (typeof p.doc === 'string') row.doc = p.doc; // 85 N1: units (degrees / metres) an agent cannot guess
+		describeInto(row, p);
 		out.set(p.key, row);
 	}
 	for (const [key, value] of Object.entries(defaults)) {
 		if (out.has(key) || key === 'label') continue;
 		/** @type {any} */
-		const row = { key, type: paramType(null, value), default: value };
+		const row = { key, type: paramType(dataRow(spec, key), value), default: value };
 		// 110-arrange (row 13d): what an undrawn field holds (Toggle Animation's poses was only "array, default []")
 		const doc = spec?.dataDocs?.[key];
 		if (typeof doc === 'string') row.doc = doc;
+		else if (dataRow(spec, key)) describeInto(row, doc);
+		out.set(key, row);
+	}
+	// a setting only `dataDocs` describes (no control, no default in the spec)
+	for (const key of Object.keys(spec?.dataDocs ?? {})) {
+		const p = dataRow(spec, key);
+		if (!p || out.has(key) || key === 'label') continue;
+		/** @type {any} */
+		const row = { key, type: paramType(p, p.default) };
+		if (p.default !== undefined) row.default = p.default;
+		describeInto(row, p);
 		out.set(key, row);
 	}
 	return [...out.values()];
@@ -81,21 +103,134 @@ export function paramsOf(spec) {
  * 2.0-n3b (N3a star-once): may an agent set `key` on a node of this spec, and to what? Every editor param
  * and every default is settable (create_flow_nodes used to take DEFAULT keys only, so `latch {perRound: true}`
  * arrived as false and On Enter's `who` was dropped). A choice outside its options and a toggle that is not a
- * boolean are refused with the valid values, so the node keeps its default instead of a value it ignores.
- * `null` = not a param of this type (the caller drops it, as before).
- * @param {any} spec @param {string} key @param {any} value
+ * boolean are refused with the valid values, so the node never holds a value it ignores. So is a number that is
+ * none or outside hardMin / hardMax, and a colour that is none. min / max are only the slider's ends: a value beyond
+ * them is taken. A built-in's number with no declared kind (Set Variable's value) may hold other things: not checked.
+ * `null` = not a param of this type (the caller names it, `unknownSetting`).
+ * @param {any} spec @param {string} key @param {any} value @param {Record<string, number>} [colourNames] CSS colour names (three's table)
  * @returns {null | {ok: true, value: any} | {ok: false, error: string}}
  */
-export function paramValue(spec, key, value) {
+export function paramValue(spec, key, value, colourNames = {}) {
 	const row = paramsOf(spec).find((p) => p.key === key);
 	if (!row) return null;
-	if (row.type === 'choice' && Array.isArray(row.options) && !row.options.includes(value))
-		return { ok: false, error: key + ' must be one of ' + row.options.map((/** @type {any} */ o) => JSON.stringify(o)).join(', ') };
+	// its own default is always fine (an empty colour, a number that starts unset)
+	if (value === row.default || (value === null && row.default === undefined && row.type !== 'choice' && row.type !== 'boolean')) return { ok: true, value };
+	if (row.type === 'choice' && Array.isArray(row.options) && !row.options.includes(value)) {
+		// a module's options are its author's text: a long list or a long name does not fill the answer
+		const options = spec?.moduleId ? row.options.slice(0, 40) : row.options;
+		return { ok: false, error: key + ' must be one of ' + options.map((/** @type {any} */ o) => (spec?.moduleId ? String(JSON.stringify(o)).slice(0, 80) : JSON.stringify(o))).join(', ') };
+	}
 	if (row.type === 'boolean' && typeof value !== 'boolean') {
 		if (value === 'true' || value === 'false') return { ok: true, value: value === 'true' };
 		return { ok: false, error: key + ' is true or false' };
 	}
+	if (row.type === 'number') return numberValue(spec, row, value);
+	if (row.type === 'color') return colourValue(spec, row, value, colourNames);
 	return { ok: true, value };
+}
+
+/** what was sent, short @param {any} value */
+const given = (value) => ', given ' + String(JSON.stringify(value)).slice(0, 40);
+
+/** @param {any} spec @param {any} row @param {any} value @returns {{ok: true, value: any} | {ok: false, error: string}} */
+function numberValue(spec, row, value) {
+	const declared = !!spec?.moduleId || !!dataRow(spec, row.key) || (Array.isArray(spec?.params) && spec.params.some((/** @type {any} */ p) => p?.key === row.key));
+	if (!declared) return { ok: true, value };
+	const n = typeof value === 'string' && value.trim() ? Number(value) : value;
+	if (typeof n !== 'number' || !Number.isFinite(n)) return { ok: false, error: row.key + ' must be a number' + given(value) };
+	const { hardMin, hardMax } = row;
+	if ((hardMin !== undefined && n < hardMin) || (hardMax !== undefined && n > hardMax)) {
+		const range = hardMin === undefined ? 'at most ' + hardMax : hardMax === undefined ? 'at least ' + hardMin : 'from ' + hardMin + ' to ' + hardMax;
+		return { ok: false, error: row.key + ' must be ' + range + given(value) };
+	}
+	return { ok: true, value: n };
+}
+
+/** A module's colour is stored as #rrggbb (#rgb and a CSS name are turned into it); a built-in's stays as written, in any
+ * form three.js reads. @param {any} spec @param {any} row @param {any} value @param {Record<string, number>} names
+ * @returns {{ok: true, value: any} | {ok: false, error: string}} */
+function colourValue(spec, row, value, names) {
+	const text = typeof value === 'string' ? value.trim().toLowerCase() : '';
+	const short = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/.exec(text);
+	const hex = /^#[0-9a-f]{6}$/.test(text)
+		? text
+		: short
+			? '#' + short.slice(1).map((c) => c + c).join('')
+			: Object.hasOwn(names, text)
+				? '#' + names[text].toString(16).padStart(6, '0')
+				: '';
+	if (!spec?.moduleId && (hex || /^(rgb|hsl)a?\([^()]+\)$/.test(text))) return { ok: true, value };
+	if (hex) return { ok: true, value: hex };
+	return { ok: false, error: row.key + ' must be a colour like "#3aa0ff"' + given(value) };
+}
+
+/** edit distance of two short keys @param {string} a @param {string} b */
+function editDistance(a, b) {
+	/** @type {number[]} */
+	let before = [];
+	let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+	for (let i = 1; i <= a.length; i++) {
+		const cur = [i];
+		for (let j = 1; j <= b.length; j++) {
+			cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+			// two letters swapped are one slip
+			if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) cur[j] = Math.min(cur[j], before[j - 2] + 1);
+		}
+		before = prev;
+		prev = cur;
+	}
+	return prev[b.length];
+}
+
+/**
+ * What an answer says about a key this type has no setting for: it was not written, with the nearest real name.
+ * @param {any} spec @param {string} type @param {string} key @param {readonly string[]} [inputs] its wire inputs
+ */
+export function unknownSetting(spec, type, key, inputs = []) {
+	const name = type + ' has no setting ' + JSON.stringify(key.slice(0, 40));
+	if (inputs.includes(key)) return name + ': it is an input, wire a node into it';
+	/** @param {any} s */
+	const flat = (s) => String(s ?? '').slice(0, 40).toLowerCase().replace(/[\s_-]+/g, '');
+	const want = flat(key);
+	const rows = paramsOf(spec);
+	const same = rows.find((r) => flat(r.key) === want || flat(r.label) === want);
+	const near = same ?? rows.map((r) => ({ key: r.key, d: editDistance(want, flat(r.key)) })).filter((r) => r.d <= (want.length < 5 ? 1 : 2)).sort((a, b) => a.d - b.d)[0];
+	return name + (near ? ', did you mean ' + JSON.stringify(near.key.slice(0, 40)) + '?' : '');
+}
+
+/** Most reasons one validate() answer passes on, and the most characters of each. */
+export const MAX_REASONS = 8;
+export const REASON_MAX = 200;
+
+/**
+ * A module row's own check, `def.validate(patch, data)`: the reasons it refuses these values for, [] = fine. It is
+ * module code: it gets copies, and a throw or an answer that is no list counts as "no reasons" (core's own checks
+ * have already passed), with one console line. There is no time limit: it runs in the page like the row's `eval`.
+ * The reasons are the module author's text: `line` makes each one short line, the caller marks them.
+ * @param {any} spec @param {any} patch the values asked for @param {any} data the node's settings now (a new node: its defaults)
+ * @param {(text: any, max: number) => string} line @returns {string[]}
+ */
+export function moduleReasons(spec, patch, data, line) {
+	if (spec?.validate === undefined) return [];
+	try {
+		const said = spec.validate(JSON.parse(JSON.stringify(patch)), JSON.parse(JSON.stringify(data)));
+		if (said === undefined || said === null) return [];
+		if (!Array.isArray(said)) {
+			if (typeof said.then === 'function') Promise.resolve(said).catch(() => {});
+			throw new Error('the answer is not a list of reasons');
+		}
+		/** @type {string[]} */
+		const out = [];
+		// a huge list is not walked to its end, nor a huge text cleaned whole
+		for (const s of said.slice(0, 100)) {
+			const text = typeof s === 'string' ? line(s.slice(0, REASON_MAX * 4), REASON_MAX) : '';
+			if (text && out.push(text) >= MAX_REASONS) break;
+		}
+		return out;
+	} catch (e) {
+		console.warn('[module ' + spec.moduleId + '] validate skipped:', e);
+		return [];
+	}
 }
 
 /** the full card for one known type @param {string} type @param {string} group @param {NodeTypeSource} src */
@@ -226,6 +361,7 @@ export function describeNodeTypes(args, src) {
 		if (unknown.length) out.unknown = unknown;
 		if (cards.some((c) => c.library)) out.library = 'a card with library is a library node: its type is what a create_flow_nodes line names (m = std/math {params: {…}, values: {<input>: …}})';
 		if (raw.length > MAX_TYPES) out.note = `only the first ${MAX_TYPES} types are described per call; ask again for the rest`;
+		if (cards.some((c) => c.params?.some((/** @type {any} */ p) => p.hardMin !== undefined || p.hardMax !== undefined))) out.limits = 'hardMin / hardMax: a value outside is refused; min / max are only the ends of the slider';
 		out.code = 'code: how each type reads in list_scene {flow} → code — `const x = type({ params that differ from the defaults }, { input: source, input2: other.namedOutput })`; an unnamed input reads `in`; `// #id` = the node id.';
 		out.wiring = 'wires: a -> b.<input name> (or a param key, which the wire then drives); a.<output name> only for namedOutputs (a alone is the plain output). Types must match, or number→boolean/vector3, boolean→number, event→number/boolean, vector3↔object.';
 		return out;

@@ -285,7 +285,7 @@ const smallValue = (v, deep) =>
 	v == null || typeof v === 'number' || typeof v === 'boolean' || (typeof v === 'string' && v.length <= 128) ||
 	(deep > 0 && typeof v === 'object' && (isArray(v) ? v.length <= 64 && v.every((x) => smallValue(x, deep - 1)) : Object.keys(v).length <= 24 && Object.values(v).every((x) => smallValue(x, deep - 1))));
 /** null, or a plain object of a few settings (its reader clamps every field) @param {any} v */
-const smallBlock = (v) => v === null || (!!v && typeof v === 'object' && !isArray(v) && smallValue(v, 3));
+const smallBlock = (v) => v === null || (!!v && typeof v === 'object' && !isArray(v) && smallValue(v, 4));
 /** @type {Record<string, (d: any) => boolean>} */
 const PARAM_SHAPES = {
 	visible: hasUuid,
@@ -379,7 +379,7 @@ const PARAM_SHAPES = {
 	sprite: hasUuid,
 	layer2d: hasUuid,
 	// cloth / rope: a small plain object (a few numbers, 64 pins at most), or null = no more
-	cloth: (d) => isUuid(d.uuid) && smallBlock(d.cloth) && smallBlock(d.cloth?.tear ?? null),
+	cloth: (d) => isUuid(d.uuid) && smallBlock(d.cloth),
 	rope: (d) => isUuid(d.uuid) && smallBlock(d.rope),
 	fluidEmitter: hasUuid,
 	flowPath: hasUuid,

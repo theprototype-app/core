@@ -31,7 +31,9 @@ describe('cloth.tear', () => {
 	it('a block with endless lists is refused before anybody reads it', () => {
 		const send = (tear) => ok({ type: 'objectparams', parameter: 'cloth', uuid, cloth: { fabric: 'silk', tear } });
 		expect(send({ on: true, cuts: [[0, 0, 0, 1, 0, 0]] })).toBe(true);
-		for (const bad of [{ cuts: Array(65).fill(0) }, { lines: Array(65).fill(0) }, { blades: Array(65).fill('a') }, 7, []]) expect(send(bad)).toBe(false);
+		for (const bad of [{ cuts: Array(65).fill(0) }, { lines: Array(65).fill(0) }, { blades: Array(65).fill('a') }, { cuts: [Array(65).fill(0)] }]) expect(send(bad)).toBe(false);
+		// no block at all is let through and read as nothing
+		for (const none of [7, []]) expect('tear' in clothOf({ tear: none })).toBe(false);
 	});
 	it('every preset is a setting', () => {
 		for (const p of Object.values(TEAR_PRESETS)) expect(tearOf(p)).toMatchObject(p);

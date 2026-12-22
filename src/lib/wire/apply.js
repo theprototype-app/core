@@ -3,6 +3,7 @@
  * peerHandler's `dispatch` calls the one for `data.type` after every gate has passed; nothing here checks who
  * may send what. This module never imports peerHandler: the PeerConnection comes in as `self`.
  */
+import { loadSoft } from '../softbody/softProps.js';
 import { busyHooks, heardBeforeHeal } from '$lib/lockHeld'; // plan 90 A2
 import { sessionNow } from '$lib/sessionClock';
 import { stampsClearedAt, editedAt, KNOWN_SENT } from '$lib/editStamps'; // an agent's drop-time edits
@@ -119,7 +120,6 @@ const confirmRelay = lazyOnce(() => import('$lib/agent/confirmGate.js'));
 const uvEditorLazy = lazyOnce(() => import('$lib/uvEditor'));
 // meshpaint-lazyonce: every other message kind that loads a module per message, likewise (kept once loaded, same task per message)
 const meshPaintLazy = lazyOnce(() => import('$lib/meshPaint'));
-const softLazy = lazyOnce(() => import('$lib/softbody/softProps.js'));
 const decalStampLazy = lazyOnce(() => import('$lib/decalStamp.js'));
 const agentInboxLazy = lazyOnce(() => import('$lib/agent/agentInbox.js'));
 const photoModeLazy = lazyOnce(() => import('$lib/photo/photoMode.js'));
@@ -968,7 +968,7 @@ export const APPLY = {
 	},
 	clothtear(self, conn, data, dispatch) {
 			// where cloth tore in this run: the deciding peer says it, everybody cuts the same place
-			softLazy((m) => m.loadSoft().then((s) => s.applyClothTear(data)));
+			loadSoft().then((s) => s.applyClothTear(data));
 	},
 	particleburst(self, conn, data, dispatch) {
 			// PFX-A: shared-timestamp burst — every peer seeds the identical

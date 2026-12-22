@@ -63,7 +63,7 @@ h.run(async () => {
 			},
 			rows
 		);
-	const set = (uuid, patch) => tp(A, ([u, v]) => window.__ct.S.softProps.setSoft(u, 'cloth', v), [uuid, patch]);
+	const set = (uuid, patch) => tp(A, async ([u, v]) => (await window.__ct.S.softProps.loadSoft()).setSoft(u, 'cloth', v), [uuid, patch]);
 
 	const ids = await make([
 		['rag', 'plane', [-6, 3, 0], [1.4, 2, 1]],

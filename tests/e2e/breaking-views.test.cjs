@@ -30,6 +30,7 @@ h.run(async () => {
 	const browser = await h.launch({ args: ARGS });
 	const A = await h.setupPage(browser, 'A', { storage: { debugCinematicSoftware: '1' } });
 	const page = A.page;
+	page.on('console', (m) => /cinematic|webgpu|WGSL|pipeline/i.test(m.text()) && console.log('C', m.text().slice(0, 400)));
 	const shot = async (name) => red(page, await page.screenshot({ path: path.join(OUT, name + '.png') }));
 	const uuid = await page.evaluate(async () => {
 		const S = window.__tp.test.v1;
@@ -75,6 +76,7 @@ h.run(async () => {
 			window.__tp.test.v1.cinematicState.setCinematic(true);
 		});
 		await h.eventually(() => page.evaluate(() => { let s; window.__tp.test.v1.cinematicState.cinematicState.subscribe((v) => (s = v))(); return s.mode; }), (m) => m === 'on', 'the Cinematic view is on', 90000);
+		console.log('cinematic', await page.evaluate(() => { let s; window.__tp.test.v1.cinematicState.cinematicState.subscribe((v) => (s = v))(); return JSON.stringify(s).slice(0, 600); }));
 		await page.waitForTimeout(3000);
 		const film = await shot('cinematic');
 		h.check(film.middle === 0 && film.n > hole.n * 0.6 && film.n < whole.n * 0.98, 'the Cinematic view shows the hole ' + JSON.stringify(film));

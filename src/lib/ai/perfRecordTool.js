@@ -17,6 +17,7 @@
 
 import { get } from 'svelte/store';
 import { showToastById, dismissToastById } from '../../stores/appStore.js';
+import { whileAsking } from '../askWait.js';
 import {
 	cleanRecName,
 	recordSeconds,
@@ -159,7 +160,7 @@ async function start(args, by) {
 	// wait: seconds (the other tools' shape) or true; the call holds only when the recording ends inside it
 	const waitS = args.wait === true ? WAIT_MAX : Math.min(WAIT_MAX, Number(args.wait) || 0);
 	if (waitS > 0 && seconds && seconds <= waitS) {
-		const done = await waitFor(id, seconds * 1000 + 4000);
+		const done = await whileAsking(() => waitFor(id, seconds * 1000 + 4000));
 		if (done) return { ...answer, finished: true, recording: await wordsFor(id) };
 		return { ...answer, finished: false, note: 'still running: read it in a moment' };
 	}

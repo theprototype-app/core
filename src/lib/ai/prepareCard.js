@@ -16,6 +16,7 @@ import { get } from 'svelte/store';
 import { safeStorage } from '../safeStorage';
 import { preparedCard } from '../../stores/appStore.js';
 import { notePrepared } from './personAsk.js';
+import { whileAsking } from '../askWait.js';
 import { ownerOf } from '../agent/confirmCore.js';
 import { PREPARE_FLAG_KEY, PREPARE_TTL_MS, PREPARE_WORDS, prepareText, findPreparePref, prefValue, saidValue } from './prefsCore.js';
 
@@ -99,7 +100,7 @@ export async function prepareAction(a, setting, ctx) {
 		const p = cards.get(confirmId);
 		if (!p || p.owner !== owner || p.name !== setting.name) return ctx.fail('no prepared change "' + confirmId.slice(0, 40) + '" is open for ' + setting.label + ': nothing changed.');
 		const wait = Math.max(0, Math.min(60, Number(a.wait) || 0));
-		if (p.status === 'pending' && wait > 0) await new Promise((resolve) => { const t = setTimeout(resolve, wait * 1000); p.waiters.push(() => { clearTimeout(t); resolve(undefined); }); });
+		if (p.status === 'pending' && wait > 0) await whileAsking(() => new Promise((resolve) => { const t = setTimeout(resolve, wait * 1000); p.waiters.push(() => { clearTimeout(t); resolve(undefined); }); }));
 		if (p.status === 'pending' && Date.now() - p.at > PREPARE_TTL_MS) close(p, 'expired');
 		return answer(p);
 	}

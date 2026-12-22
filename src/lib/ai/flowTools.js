@@ -44,6 +44,7 @@ import { scriptInputs, scriptOutputs, codeNode, looksLikeNodeModule } from '$lib
 import { ensureCodeNodes, codeNodesNow } from '$lib/nodes/library/libraryState.js'; // LIB-01
 import { importLibraryNodeNow, shareLibrary, updateLibrary, myNodesLibrary, planMyNodeSave, saveToMyNodes, planMyNodeRemove, removeFromMyNodes } from '$lib/nodes/library/libraryEdit.js'; // LIB-03, LIB-04, LIB-07
 import { myNodesProvider } from '$lib/cloudHooks'; // LIB-07: an account change closes My nodes cards
+import { whileAsking } from '$lib/askWait.js';
 import { searchPalette } from '$lib/nodes/library/paletteSearch.js';
 import { INPUT_LETTERS } from '$lib/variadicNodes.js'; // LIB-05
 import { pruneScriptEdges } from '$lib/scriptSockets';
@@ -1721,7 +1722,7 @@ export async function saveToMyNodesTool(want, opts) {
 		const p = mineCards.get(String(want.confirmId));
 		if (!p || p.owner !== owner || /** @type {any} */ (p).kind === 'remove') return { error: 'no save to My nodes "' + String(want.confirmId).slice(0, 40) + '" is open for you: nothing was saved' };
 		const wait = Math.max(0, Math.min(60, Number(want.wait) || 0));
-		if (p.status === 'pending' && wait > 0) await new Promise((resolve) => { const t = setTimeout(resolve, wait * 1000); p.waiters.push(() => { clearTimeout(t); resolve(undefined); }); });
+		if (p.status === 'pending' && wait > 0) await whileAsking(() => new Promise((resolve) => { const t = setTimeout(resolve, wait * 1000); p.waiters.push(() => { clearTimeout(t); resolve(undefined); }); }));
 		return mineAnswer(p);
 	}
 	const id = typeof want.id === 'string' ? want.id.trim() : '';
@@ -1790,7 +1791,7 @@ export async function removeFromMyNodesTool(want, opts) {
 		const p = mineCards.get(String(want.confirmId));
 		if (!p || p.owner !== owner || /** @type {any} */ (p).kind !== 'remove') return { error: 'no removal from My nodes "' + String(want.confirmId).slice(0, 40) + '" is open for you: nothing was removed' };
 		const wait = Math.max(0, Math.min(60, Number(want.wait) || 0));
-		if (p.status === 'pending' && wait > 0) await new Promise((resolve) => { const t = setTimeout(resolve, wait * 1000); p.waiters.push(() => { clearTimeout(t); resolve(undefined); }); });
+		if (p.status === 'pending' && wait > 0) await whileAsking(() => new Promise((resolve) => { const t = setTimeout(resolve, wait * 1000); p.waiters.push(() => { clearTimeout(t); resolve(undefined); }); }));
 		return removeAnswer(p);
 	}
 	const id = typeof want.id === 'string' ? want.id.trim() : '';

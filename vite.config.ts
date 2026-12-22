@@ -458,7 +458,8 @@ export default defineConfig({
 						// recording, video, moment and bake files import them STATICALLY, so a bake applied or a recording opened (and every
 						// test page, whose debug rows preload the bake files) fetched the field clipboard, the Profiler store and the look
 						// writer with them, and a load of this file could never fail on its own.
-						{ name: 'first-use', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](fieldClipboard|perf[\\/]perfStore|gltfLookExport|gltfLookPointers)\.js$/ },
+						// + the wind (wind/windField.js needWind is its door): the runtime, scattered plants in it, Wind Sway and Flowing Water.
+						{ name: 'first-use', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](fieldClipboard|perf[\\/]perfStore|gltfLookExport|gltfLookPointers|wind[\\/](windRuntime|windCore|windPresets|scatterWind)|motion[\\/](swayNodes|swayCore))\.js$/ },
 						// play-boot-room (files: group, never add): VR game input left both boots (Scene starts it when the VR controls load).
 						// It and the small VR game-surface files only it and a few lazy VR / HUD files import ride ONE lazy file, not five.
 						{ name: 'vr-game-input', priority: 50, test: /[\\/]src[\\/]lib[\\/](vr[\\/](vrGameInput|vrGamePanel|vrRecIndicator)|hudCanvasDraw|shellVrRows)\.js$/ },
@@ -469,9 +470,6 @@ export default defineConfig({
 						// build-files-room (files: group, never add): the Code window's kit sources (codeOpen.js globs lib/kit/*.js?raw and loads
 						// them all together on a kit scene's first open), 17 raw-text files of 0.2-2 KB gz each, ride ONE lazy file.
 						{ name: 'kit-sources', priority: 50, test: /[\\/]src[\\/]lib[\\/]kit[\\/][^\\/]+\.js\?raw$/ },
-						// scene wind (files: group, never add): the wind, scattered plants in it, Wind Sway and Flowing Water load together with
-						// the first scene that has any (wind/windField.js needWind is the door). ONE lazy file. Plain JS only.
-						{ name: 'wind-run', priority: 50, test: /[\\/]src[\\/]lib[\\/](wind[\\/](windRuntime|windCore|windPresets|scatterWind)|motion[\\/](swayNodes|swayCore))\.js$/ },
 						{ name: 'sandbox-engine', priority: 50, includeDependenciesRecursively: true, test: /([\\/]node_modules[\\/]quickjs-emscripten-core[\\/]|[\\/]src[\\/]lib[\\/]sandbox[\\/]guest(Sources|Math|Rig)\.js$)/ }
 					]
 				}

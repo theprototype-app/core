@@ -64,17 +64,17 @@ if (!global.__macPwPreload) {
 	};
 }
 
-// 4. Deck-only paths: about 40 suites write evidence (screenshots, perf json) to hard-coded /home/deck/... folders,
+// 4. Linux-only paths: about 40 suites wrote evidence (screenshots, perf json) to hard-coded /home/<user>/... folders,
 //    most with no env override. /home is autofs on macOS (not writable), so every such suite is red on a Mac
-//    for "ENOENT /home/deck/..." (node-ux-groups, measured 2026-11-29). fs calls on a /home/deck/ path are
+//    for "ENOENT /home/<user>/..." (node-ux-groups, measured 2026-11-29). fs calls on a /home/<user>/ path are
 //    sent to MAC_DECK_ROOT instead (a scratch dir OUTSIDE the served tree: an artefact inside it reloads
-//    the app). A read of a /home/deck/ input (an old lane's scene) still finds nothing, as before.
+//    the app). A read of a /home/<user>/ input (an old lane's scene) still finds nothing, as before.
 if (!global.__macDeckRemap && process.env.MAC_DECK_ROOT) {
 	global.__macDeckRemap = true;
 	const fs = require('fs');
-	const DECK = '/home/deck/';
+	const LINUX_HOME = /^\/home\/[^/]+\//;
 	const to = process.env.MAC_DECK_ROOT.replace(/\/?$/, '/');
-	const map = (p) => (typeof p === 'string' && p.startsWith(DECK) ? to + p.slice(DECK.length) : p instanceof URL && p.protocol === 'file:' && p.pathname.startsWith(DECK) ? to + p.pathname.slice(DECK.length) : p);
+	const map = (p) => (typeof p === 'string' ? p.replace(LINUX_HOME, () => to) : p instanceof URL && p.protocol === 'file:' && LINUX_HOME.test(p.pathname) ? p.pathname.replace(LINUX_HOME, () => to) : p);
 	const one = ['existsSync', 'statSync', 'lstatSync', 'mkdirSync', 'writeFileSync', 'appendFileSync', 'openSync', 'readFileSync', 'readdirSync', 'rmSync', 'unlinkSync', 'accessSync', 'createWriteStream', 'createReadStream',
 		'stat', 'lstat', 'mkdir', 'writeFile', 'appendFile', 'open', 'readFile', 'readdir', 'rm', 'unlink', 'access'];
 	const two = ['copyFileSync', 'renameSync', 'copyFile', 'rename', 'cpSync', 'cp'];

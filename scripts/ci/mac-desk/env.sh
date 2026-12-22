@@ -7,7 +7,7 @@
 #
 # Knobs (all optional): THEPROTOTYPE_SIBLINGS; MAC_E2E_ENV = a host env file to source first (e.g. one that sets
 # E2E_CHROMIUM_EXTRA_ARGS); MAC_DESK_STATE (default ~/.local/state/theprototype/mac-desk) holds deck-paths/, the
-# folder the preload sends /home/deck/... writes to. BATTERY_STATE is the caller's (battery-desk's default if unset).
+# folder the preload sends /home/<user>/... writes to. BATTERY_STATE is the caller's (battery-desk's default if unset).
 _T="$(cd "${1:?tree}" && pwd)"; _N="${2:?N}"
 _H="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"   # bash, or zsh ($0 is the sourced file)
 _W="${THEPROTOTYPE_SIBLINGS:-$(dirname "$_T")}"; _S="$_W/scenes"; _G="$_S/games"

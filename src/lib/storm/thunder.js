@@ -26,6 +26,11 @@ function noiseOf(ctx) {
 	return noise;
 }
 
+/** when the voices still sounding end (audio clock) @type {number[]} */
+let voices = [];
+let lastAt = -1;
+const MAX_VOICES = 4;
+
 /**
  * @param {number} metres from this listener @param {number} level 0..1
  * @param {{x: number, z: number, seed: number}} strike @param {any} camera
@@ -43,7 +48,14 @@ export function playThunder(metres, level, strike, camera) {
 		return false;
 	}
 	resumeAudio();
-	const buffer = noiseOf(ctx), r = rng(strike.seed ^ 0x7e1), at = ctx.currentTime + 0.01;
+	// before the first tap the audio clock stands still: everything queued now would go off together later
+	if (ctx.state !== 'running') return false;
+	const at = ctx.currentTime + 0.01;
+	voices = voices.filter((end) => end > at);
+	if (voices.length >= MAX_VOICES || (lastAt >= 0 && at - lastAt < 0.15)) return false;
+	voices.push(at + t.seconds);
+	lastAt = at;
+	const buffer = noiseOf(ctx), r = rng(strike.seed ^ 0x7e1);
 	const out = ctx.createGain();
 	out.gain.value = Math.min(0.9, loud);
 	// left or right of where this listener looks

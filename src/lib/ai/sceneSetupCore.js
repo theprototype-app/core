@@ -58,7 +58,7 @@ export function planStorm(ask) {
 	if (odd !== undefined) return { error: 'storm.' + odd.slice(0, 40) + ': one of ' + keys.join(', ') };
 	const storm = stormFrom(ask);
 	if (storm === undefined) return { error: 'storm: off, ' + Object.keys(STORM_PRESETS).join(', ') + ', or {preset, intensity 0-1, rate (strikes a minute), near, far (m), bolts, thunder, clouds 0-1, color}' };
-	return { storm, words: [storm ? 'a ' + (typeof ask === 'string' ? ask + ' ' : '') + 'storm with lightning' : 'no storm'] };
+	return { storm, words: [storm ? 'a ' + (typeof ask === 'string' ? ask : (ask.preset ?? 'rolling')) + ' storm with lightning, ' + storm.rate + ' strikes a minute' + (storm.thunder ? ', thunder' : '') : 'no storm'] };
 }
 
 /**

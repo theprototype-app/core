@@ -99,7 +99,7 @@ h.run(async () => {
 	h.check(both.length >= 2 && both.every((k) => short(a[k]) === short(j[k])), '1. both saw the same strikes: ' + both.length + ' of ' + Object.keys(a).length + ' / ' + Object.keys(j).length);
 	await A.page.evaluate(() => window.__tp.test.v1.history.undo());
 	await h.eventually(() => env(J), (e) => !e?.storm, '1. one Undo ends the storm for everyone', 15000);
-	await h.eventually(() => storm(A), (d) => d && !d.built, '1. ...and everything drawn for it is gone', 10000);
+	await h.eventually(() => storm(A), (d) => d && !d.clouds && !d.bolt && d.light === 0, '1. ...and nothing of it is drawn', 15000);
 
 	console.log('\n=== 2. a strike on screen ===');
 	await A.page.evaluate(() => window.__tp.test.v1.environment.setEnvironment('night'));

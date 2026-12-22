@@ -20,6 +20,9 @@ describe('stormOf (every boundary: wire, save, undo, agent)', () => {
 		expect(stormOf(s)).toEqual(s);
 		expect(stormOf(JSON.parse(JSON.stringify(s)))).toEqual(s);
 	});
+	it('a colour that is not a string is the default, and never throws', () => {
+		for (const color of [{ toString: 1, valueOf: 1 }, ['#aabbcc'], 7]) expect(stormOf({ intensity: 1, color }).color).toBe('#cfd8ff');
+	});
 	it('does not read through a prototype', () => {
 		expect(stormOf(Object.create({ intensity: 1 }))).toBe(null);
 	});
@@ -48,6 +51,12 @@ describe('the schedule is a function of the storm and the shared clock', () => {
 	});
 	it('a long gap (a tab asleep) does not return a pile', () => {
 		expect(strikesBetween(storm, T - 86400, T).length).toBeLessThanOrEqual(64);
+	});
+	it('an absurd clock gives nothing instead of hanging', () => {
+		for (const t of [3e19, -3e19, 1e300, Infinity, NaN]) {
+			expect(strikesBetween(storm, t - 100, t)).toEqual([]);
+			expect(strikeMoment(storm, t)).toBe(null);
+		}
 	});
 	it('keeps the asked rate and range', () => {
 		const list = strikesBetween({ ...storm, rate: 10 }, T, T + 360);
@@ -111,10 +120,11 @@ const flashes = (fn) => {
 };
 
 describe('flash safety', () => {
-	it('the sky brightens once per strike; the flicker is only in the thin bolt', () => {
+	it('the sky and the bolt brighten once per strike, then only fall', () => {
 		for (let seed = 0; seed < 50; seed++) {
 			expect(flashes((t) => skyLevel(t, false))).toBe(1);
 			expect(skyLevel(-0.01, false)).toBe(0);
+			expect(flashes((t) => boltLevel(t, seed))).toBe(1);
 			expect(boltLevel(0.02, seed)).toBeGreaterThan(0.5);
 			expect(boltLevel(5, seed)).toBe(0);
 		}

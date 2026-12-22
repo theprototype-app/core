@@ -12,7 +12,7 @@ import { sessionNow } from '../sessionClock';
 import { exportTime } from '../recording/recordingStores.js';
 import { reducedFlash } from '../motion';
 import { STORM_PRESETS, strikeMoment, strikesBetween, strikeAt, boltShape, skyLevel, boltLevel, thunderFor, rng } from './stormCore.js';
-import { flashGuard, safeFlashColor } from './flashGuard.js';
+import { flashGuard, createFlashGuard, safeFlashColor } from './flashGuard.js';
 import { playThunder } from './thunder.js';
 
 /** @typedef {import('./stormState.js').Storm} Storm */
@@ -21,12 +21,16 @@ import { playThunder } from './thunder.js';
 export const STORM_ROOT = 'storm-root';
 /** how long a strike can still show anything */
 const LIFE = 2.5;
+/** what was built stays this long after its last use (ms): a strike now and then must not rebuild it, or change the light count */
+const KEEP = 45000;
+/** seconds the cloud layer takes to come or go: switched on and off it would be a flash of its own */
+const CLOUD_FADE = 2;
 
 /** @type {{scene: any, root: any, clouds: any, glow: any, bolt: any, light: any, textures: any[]} | null} */
 let kit = null;
-/** @type {{strike: Strike, storm: {intensity: number, color: string, thunder: number}, flash: boolean, started: number}[]} */
+/** @type {{strike: Strike, storm: {intensity: number, color: string, thunder: number}, flash: boolean, born: number, age: number}[]} */
 let live = [];
-/** @type {{due: number, strike: Strike, metres: number, level: number}[]} */
+/** @type {{due: number, strike: Strike, metres: number, level: number, test: boolean}[]} */
 let rumbles = [];
 /** the session second the schedule has been played up to @type {number | null} */
 let played = null;
@@ -164,13 +168,15 @@ function build(scene, parent) {
 function dispose() {
 	if (!kit) return;
 	lower();
-	for (const m of [kit.clouds, kit.glow, kit.bolt]) {
+	cover = 0;
+	const k = kit;
+	for (const m of [k.clouds, k.glow, k.bolt]) {
 		m.geometry.dispose();
 		m.material.dispose();
 	}
-	for (const t of kit.textures) t.dispose();
-	kit.light.dispose();
-	kit.root.removeFromParent();
+	for (const t of k.textures) t.dispose();
+	k.light.dispose();
+	k.root.removeFromParent();
 	kit = null;
 }
 
@@ -256,6 +262,7 @@ function layGlow(mesh, strike, eye) {
 
 /** @param {string} key @param {any} target @param {string} field @param {number} add */
 function raise(key, target, field, add) {
+	if (!Number.isFinite(add) || !Number.isFinite(target[field])) return;
 	let r = raised.get(key);
 	// an environment apply wrote a new number since: that is the new base
 	if (!r || r.set !== target[field]) raised.set(key, (r = { base: target[field], set: target[field] }));
@@ -263,53 +270,59 @@ function raise(key, target, field, add) {
 }
 
 function lower() {
-	const scene = kit?.scene;
-	if (!scene) return raised.clear();
+	const k = kit;
+	if (!k) return raised.clear();
+	const scene = k.scene;
 	const hemi = scene.getObjectByName('env-rig-hemi');
 	if (raised.has('hemi') && hemi) raise('hemi', hemi, 'intensity', 0);
 	if (raised.has('env')) raise('env', scene, 'environmentIntensity', 0);
 	raised.clear();
-	kit.light.intensity = 0;
+	k.light.intensity = 0;
 }
 
 // ---- strikes -----------------------------------------------------------------------------------------------------
 
 /** seconds on the storm's clock: the session's, or the file's own while a frame-exact export draws */
 let exportBase = 0;
-let guardBase = 0;
 let exporting = false;
 export function stormClock() {
 	const t = exportTime();
 	if (t === null) {
+		if (exporting) live = []; // aged on the file's clock
 		exporting = false;
 		return sessionNow() / 1000;
 	}
 	if (!exporting) {
 		exporting = true;
+		live = [];
 		exportBase = Math.floor(sessionNow() / 1000);
-		guardBase = performance.now();
+		fileGuard.reset();
 	}
 	return exportBase + t;
 }
 
-/** The flash guard's clock, the one Screen Flash uses. A file is guarded on ITS seconds: a slow render must not
- * pack a minute of lightning into a few seconds of video. */
-const guardMs = () => (exporting ? guardBase + /** @type {number} */ (exportTime() ?? 0) * 1000 : performance.now());
+/** A strike's light is aged on this clock, never the session's (that one can step): the device's own, or the file's
+ * seconds during an export, so a slow render cannot pack a minute of lightning into a few seconds of video. */
+const ageMs = () => (exporting ? /** @type {number} */ (exportTime() ?? 0) * 1000 : performance.now());
+const fileGuard = createFlashGuard();
 
 /** @param {Strike} strike @param {any} storm @param {number} now @param {any} eye @param {number} far @param {boolean} test */
 function begin(strike, storm, now, eye, far, test) {
 	if (!kit) return;
-	const flash = flashGuard.allow(guardMs(), get(reducedFlash));
+	const soft = get(reducedFlash);
+	// a file is held to the limit on its own seconds too, and the person exporting it on theirs
+	const flash = (!exporting || fileGuard.allow(ageMs(), soft)) && flashGuard.allow(performance.now(), soft);
 	debug.strikes++;
 	debug[flash ? 'flashes' : 'refused']++;
 	debug.last = { ...strike, flash };
-	live = [...live, { strike, storm, flash, started: strike.at }].slice(-4);
-	if (strike.kind === 'bolt') layBolt(kit.bolt, strike, eye, far);
+	live = [...live, { strike, storm, flash, born: ageMs(), age: 0 }].slice(-4);
+	// refused: no light at all, only its thunder
+	if (flash && strike.kind === 'bolt') layBolt(kit.bolt, strike, eye, far);
 	if (flash) layGlow(kit.glow, strike, eye);
 	const metres = Math.hypot(strike.x - eye.x, strike.y - eye.y, strike.z - eye.z);
 	// thunder belongs to the world being run: silent while someone edits, apart from the Test button
 	if (storm.thunder > 0 && (test || get(isLocked) === true || get(editorMode) === 'interact'))
-		rumbles = [...rumbles, { due: strike.at + thunderFor(metres).delay, strike, metres, level: storm.thunder * strike.power }].slice(-8);
+		rumbles = [...rumbles, { due: strike.at + thunderFor(metres).delay, strike, metres, level: storm.thunder * strike.power, test }].slice(-8);
 }
 
 /**
@@ -319,6 +332,7 @@ function begin(strike, storm, now, eye, far, test) {
 export function strike(ask) {
 	// the chunk may land after the pulse did: then it strikes now
 	const now = stormClock();
+	if (!ask.position.every(Number.isFinite)) return;
 	const s = strikeAt(ask.position, ask.seed, ask.at && ask.at > now - 0.1 ? ask.at : now);
 	s.power = ask.power ?? 1;
 	asked = [...asked, { strike: s, storm: ask.storm ?? { intensity: 1, color: '#cfd8ff', thunder: 0.9 }, test: !!ask.test }].slice(-8);
@@ -336,7 +350,7 @@ export function strikeFromNode({ data, id, at }, objectOf) {
 		// the top of it, so a mast is struck at its tip
 		const box = new THREE.Box3().setFromObject(target);
 		const c = target.getWorldPosition(new THREE.Vector3());
-		position = [c.x, box.isEmpty() ? c.y : box.max.y, c.z];
+		position = [c.x, box.isEmpty() ? c.y : box.max.y, c.z].map((v) => num(v, -20000, 20000, 0));
 	}
 	if (!position) {
 		const turn = r() * Math.PI * 2, d = num(data.distance, 20, 5000, 300);
@@ -359,10 +373,22 @@ const WHITE = new THREE.Color('#ffffff');
 export function tick(o) {
 	const { scene, camera, storm } = o;
 	if (kit && (kit.scene !== scene || !kit.root.parent)) dispose();
-	if (!storm && !asked.length && !live.length && !rumbles.length) {
-		dispose();
+	const real = performance.now();
+	const dt = Math.min(0.1, Math.max(0, (real - tickedAt) / 1000));
+	tickedAt = real;
+	// thunder and strikes on their way belong to the run they started in
+	if (get(isLocked) !== true && get(editorMode) !== 'interact') {
+		rumbles = rumbles.filter((r) => r.test);
+		asked = asked.filter((a) => a.test);
+	}
+	if (storm || asked.length || live.length || rumbles.length || cover > 0) usedAt = real;
+	else {
 		played = null;
-		return false;
+		if (!kit) return false;
+		if (real - usedAt > KEEP) {
+			dispose();
+			return false;
+		}
 	}
 	if (!scene || !camera) return true;
 	kit ??= build(scene, o.parent());
@@ -376,22 +402,39 @@ export function tick(o) {
 	played = now;
 	for (const a of asked.filter((x) => x.strike.at <= now)) if (now - a.strike.at < 2) begin(a.strike, a.storm, now, eye, far, a.test);
 	asked = asked.filter((x) => x.strike.at > now);
-	live = live.filter((l) => now >= l.started && now - l.started < LIFE);
+	// an age never goes back: the session clock may, and a peak shown twice is a second flash
+	for (const l of live) l.age = Math.max(l.age, (ageMs() - l.born) / 1000);
+	live = live.filter((l) => l.age < LIFE);
 
-	for (const r of rumbles) if (r.due <= now && now - r.due < 1) debug.thunder += playThunder(r.metres, r.level, r.strike, camera) ? 1 : 0;
+	const due = rumbles.filter((r) => r.due <= now && now - r.due < 1);
 	rumbles = rumbles.filter((r) => r.due > now && r.due - now < 60);
+	for (const r of due) {
+		try {
+			if (playThunder(r.metres, r.level, r.strike, camera)) debug.thunder++;
+		} catch (err) {
+			console.warn('[storm] thunder', err);
+		}
+	}
 
-	draw(storm, now, eye, far);
+	const want = storm && !get(passthroughActive) ? storm.clouds : 0;
+	const pace = dt / (CLOUD_FADE * (get(reducedFlash) ? 2.5 : 1));
+	cover = cover < want ? Math.min(want, cover + pace) : Math.max(want, cover - pace);
+	draw(now, eye, far);
 	return true;
 }
 
-/** @param {Storm | null} storm @param {number} now @param {any} eye @param {number} far */
-function draw(storm, now, eye, far) {
+/** how much of the cloud layer shows now, 0..1 */
+let cover = 0;
+let tickedAt = 0;
+let usedAt = 0;
+
+/** @param {number} now @param {any} eye @param {number} far */
+function draw(now, eye, far) {
 	const k = /** @type {NonNullable<typeof kit>} */ (kit);
 	const room = get(passthroughActive);
 	const reduced = get(reducedFlash);
 	const sky = far * 0.9;
-	k.clouds.visible = !!storm && storm.clouds > 0 && !room;
+	k.clouds.visible = cover > 0 && !room;
 	if (k.clouds.visible) {
 		k.clouds.position.copy(eye);
 		k.clouds.scale.setScalar(sky);
@@ -400,7 +443,7 @@ function draw(storm, now, eye, far) {
 		if (bg?.isColor) TINT.copy(bg).lerp(DARK, 0.25);
 		else TINT.copy(DARK).multiplyScalar(0.7);
 		k.clouds.material.color.copy(TINT);
-		k.clouds.material.opacity = /** @type {Storm} */ (storm).clouds;
+		k.clouds.material.opacity = cover;
 		const drift = (now % 4000) / 4000;
 		k.clouds.material.map.offset.set(drift * 8, drift * 3);
 	}
@@ -409,12 +452,12 @@ function draw(storm, now, eye, far) {
 	let top = null;
 	let boltNow = null;
 	for (const l of live) {
-		const v = l.flash ? skyLevel(now - l.started, reduced) * l.storm.intensity * l.strike.power : 0;
+		const v = l.flash ? skyLevel(l.age, reduced) * l.storm.intensity * l.strike.power : 0;
 		if (v > level) {
 			level = v;
 			top = l;
 		}
-		if (l.strike.kind === 'bolt') boltNow = l;
+		if (l.flash && l.strike.kind === 'bolt') boltNow = l;
 	}
 	debug.level = level;
 	k.glow.visible = level > 0 && !room;
@@ -432,9 +475,8 @@ function draw(storm, now, eye, far) {
 		if (k.scene.environment) raise('env', k.scene, 'environmentIntensity', level * 0.5 * reach);
 	} else if (raised.size || k.light.intensity) lower();
 
-	const age = boltNow ? now - boltNow.started : 0;
-	// refused or reduced: the bolt still shows, dim and without its flicker
-	const shine = !boltNow ? 0 : reduced ? skyLevel(age, true) * 1.6 : boltLevel(age, boltNow.strike.seed) * (boltNow.flash ? 1 : 0.35);
+	const age = boltNow ? boltNow.age : 0;
+	const shine = !boltNow ? 0 : reduced ? skyLevel(age, true) * 1.6 : boltLevel(age, boltNow.strike.seed);
 	k.bolt.visible = shine > 0.004;
 	if (boltNow && k.bolt.visible) {
 		TINT.set(safeFlashColor(boltNow.storm.color)).lerp(WHITE, 0.45);

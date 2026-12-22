@@ -9,10 +9,11 @@ export function setPlayLookHandler(fn) {
 	handler = fn;
 }
 
+/** @typedef {{act: (type: string, ask: {data: any, id: string, at: number}) => void, moment: (data: any, nowS: number, ahead: number) => number | null}} StormHandler */
 /** the storm nodes' door, the same way: `act` runs Lightning / Set Storm, `moment` answers On Lightning
- * @type {{act: (type: string, ask: {data: any, id: string, at: number}) => void, moment: (data: any, nowS: number, ahead: number) => number | null} | null} */
+ * @type {StormHandler | null} */
 let storm = null;
-/** @param {typeof storm} h */
+/** @param {StormHandler | null} h */
 export function setStormHandler(h) {
 	storm = h;
 }

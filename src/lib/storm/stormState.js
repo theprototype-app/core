@@ -33,7 +33,7 @@ export function stormOf(raw) {
 		bolts: num(raw, 'bolts', 0, 1, 0.6),
 		thunder: num(raw, 'thunder', 0, 1, 0.8),
 		clouds: num(raw, 'clouds', 0, 1, 0.7),
-		color: Object.hasOwn(raw, 'color') && /^#[0-9a-f]{6}$/i.test(raw.color) ? raw.color : STORM_COLOR,
+		color: typeof raw.color === 'string' && Object.hasOwn(raw, 'color') && /^#[0-9a-f]{6}$/i.test(raw.color) ? raw.color : STORM_COLOR,
 		seed: Number.isInteger(raw.seed) && Math.abs(raw.seed) <= 0x7fffffff && Object.hasOwn(raw, 'seed') ? raw.seed : 1
 	};
 }

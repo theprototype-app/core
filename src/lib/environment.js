@@ -1428,11 +1428,12 @@ export function startEnvironment() {
 			// the setlookpreset rule: a play layer (Interact too for a strike), never an edit
 			if (get(isLocked) !== true && !(type === 'lightning' && get(editorMode) === 'interact')) return;
 			void withStorm().then((m) => {
+				if (type === 'lightning' && get(isLocked) !== true && get(editorMode) !== 'interact') return; // left Play while it loaded
 				if (type === 'lightning') m?.strikeFromNode(ask, (/** @type {string} */ uuid) => get(objectsGroup)?.getObjectByProperty('uuid', uuid));
 				else if (m) setPlayStorm(ask.data.storm === 'scene' ? undefined : (m.STORM_PRESETS[ask.data.storm] ?? null));
 			});
 		},
-		moment: (data, nowS, ahead) => stormMod?.strikeMoment(stormNow(), nowS, { ahead, on: data.on, within: Number(data.within) || 0 }) ?? null
+		moment: (data, nowS, ahead) => stormMod?.strikeMoment(stormNow(), nowS, { ahead, on: data.on, within: typeof data.within === 'number' ? data.within : 0 }) ?? null
 	});
 	setPlayLookHandler(playLookPreset); // tpenv-v1: the Set Look Preset node
 	// tpenv-v1: leaving Play drops the Set Look Preset layer

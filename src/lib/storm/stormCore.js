@@ -63,6 +63,8 @@ export function strikesBetween(storm, from, to) {
 	if (!storm || !(to > from)) return [];
 	const p = period(storm);
 	const last = Math.floor(to / p);
+	// a clock beyond whole numbers (a peer's bad one) has no slots
+	if (!Number.isSafeInteger(last)) return [];
 	/** @type {Strike[]} */
 	const out = [];
 	for (let slot = Math.max(Math.floor(from / p), last - 63); slot <= last; slot++) {
@@ -162,7 +164,7 @@ export function boltShape(seed, maxSegments) {
 export const LEADER_SECONDS = 0.05;
 
 /** The SKY and the light on the scene, 0..1, `t` seconds after the strike. It rises ONCE per strike and only falls
- * after that: the return strokes flicker in the bolt alone, a thin line, never over the whole view.
+ * after that, so one strike is one flash (a real one flickers: left out for photosensitive viewers).
  * @param {number} t @param {boolean} reduced */
 export function skyLevel(t, reduced) {
 	if (!(t > 0)) return 0;
@@ -173,17 +175,12 @@ export function skyLevel(t, reduced) {
 	return v < 0.002 ? 0 : v;
 }
 
-/** The bolt's own brightness 0..1: 2 to 4 return strokes, then the channel glows out. @param {number} t @param {number} seed */
+/** The bolt's own brightness 0..1. A close bolt covers enough of the view to count as a flash itself, so it too rises
+ * once and only falls; the seed says how long its channel glows. @param {number} t @param {number} seed */
 export function boltLevel(t, seed) {
 	if (!(t > 0) || t > 1.2) return 0;
-	const r = rng(seed ^ 0x2f1b);
-	let v = Math.min(1, t / 0.01) * Math.exp(-Math.max(0, t - LEADER_SECONDS) / 0.09);
-	let at = LEADER_SECONDS;
-	for (let i = 0, n = 1 + Math.floor(r() * 3); i < n; i++) {
-		at += 0.05 + 0.07 * r();
-		if (t >= at) v = Math.max(v, (0.5 + 0.4 * r()) * Math.exp(-(t - at) / 0.08));
-		else r();
-	}
+	const glow = 0.12 + 0.12 * rng(seed ^ 0x2f1b)();
+	const v = Math.min(1, t / 0.01) * Math.exp(-Math.max(0, t - LEADER_SECONDS * 1.6) / glow);
 	return v < 0.004 ? 0 : v;
 }
 

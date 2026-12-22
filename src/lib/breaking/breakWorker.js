@@ -5,7 +5,7 @@ self.onmessage = (/** @type {MessageEvent} */ event) => {
 	const { id, job } = event.data ?? {};
 	try {
 		const mesh = cutUp(job);
-		/** @type {any} */ (self).postMessage({ id, mesh }, [mesh.position.buffer, mesh.normal.buffer, mesh.uv.buffer]);
+		/** @type {any} */ (self).postMessage({ id, mesh }, [mesh.position.buffer, mesh.normal.buffer, mesh.uv.buffer, mesh.color.buffer]);
 	} catch (error) {
 		/** @type {any} */ (self).postMessage({ id, error: String(/** @type {any} */ (error)?.message ?? error) });
 	}

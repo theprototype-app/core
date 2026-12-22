@@ -31,22 +31,24 @@ export function random(seed) {
  * @typedef {{corners: Float64Array | number[], mats: number[]}} Soup corners: W numbers each, three to a triangle;
  *   mats: the material of each triangle, or -1 - cell for a lid
  * @typedef {{n: number[], d: number, to: number, part?: number}} Plane keeps n.x <= d; `to` = the cell behind it, along `part` of it
- * @typedef {{id: number, corners: Float64Array, mats: Int32Array, center: number[], volume: number, touches: {to: number, area: number}[], open: boolean}} Piece
+ * @typedef {{id: number, corners: Float64Array, mats: Int32Array, center: number[], volume: number, touches: {to: number, area: number}[], open: boolean, faces?: Map<number, number>}} Piece
+ *   faces: for a piece of many cells, the piece each of its lids looks at
  */
 
 /** corners in the same place become the same numbers, so a cut meets them alike @param {number} step */
 function snapper(step) {
-	/** @type {Map<string, number[][]>} */
+	/** @type {Map<number, number[][]>} (places that share a number by chance are told apart by how far they are) */
 	const grid = new Map();
+	const keyOf = (/** @type {number} */ i, /** @type {number} */ j, /** @type {number} */ k) => Math.imul(i, 73856093) ^ Math.imul(j, 19349663) ^ Math.imul(k, 83492791);
 	return (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ z) => {
-		const at = [x, y, z].map((v) => v / step);
-		const lo = at.map((v) => Math.floor(v - 0.5));
-		for (let k = 0; k < 8; k++) {
-			for (const p of grid.get(lo[0] + (k & 1) + '|' + (lo[1] + ((k >> 1) & 1)) + '|' + (lo[2] + (k >> 2))) ?? [])
-				if (Math.abs(p[0] - x) < step && Math.abs(p[1] - y) < step && Math.abs(p[2] - z) < step) return p;
-		}
+		const [i, j, l] = [Math.floor(x / step - 0.5), Math.floor(y / step - 0.5), Math.floor(z / step - 0.5)];
+		if (grid.size)
+			for (let k = 0; k < 8; k++) {
+				const row = grid.get(keyOf(i + (k & 1), j + ((k >> 1) & 1), l + (k >> 2)));
+				if (row) for (const p of row) if (Math.abs(p[0] - x) < step && Math.abs(p[1] - y) < step && Math.abs(p[2] - z) < step) return p;
+			}
 		const p = [x, y, z];
-		const key = at.map(Math.floor).join('|');
+		const key = keyOf(Math.floor(x / step), Math.floor(y / step), Math.floor(z / step));
 		const row = grid.get(key);
 		if (row) row.push(p);
 		else grid.set(key, [p]);
@@ -276,10 +278,12 @@ function tidy(soup, size) {
 		const node = snapper(size * 1e-6);
 		/** @type {number[][]} */
 		const edges = [];
-		for (const t of list)
-			for (let q = 0; q < 3; q++) edges.push([(t * 3 + ((q + 1) % 3)) * W, (t * 3 + q) * W]);
+		for (let i = 0; i < list.length; i++)
+			for (let q = 0; q < 3; q++) edges.push([(i * 3 + ((q + 1) % 3)) * W, (i * 3 + q) * W]);
 		// `lid` reads its corners from what it writes to
-		const made = Array.from(list.length ? c : []);
+		/** @type {number[]} */
+		const made = [];
+		for (const t of list) for (let k = t * W * 3; k < (t + 1) * W * 3; k++) made.push(c[k]);
 		const from = made.length;
 		/** @type {number[]} */
 		const kinds = [];
@@ -393,7 +397,7 @@ const axisOf = (size, long) => [0, 1, 2].reduce((a, k) => (long ? size[k] > size
 /**
  * The cells of a pattern, as planes. `voronoi` = seeds with a weight per axis (0 = that axis does not count).
  * @param {Soup} soup @param {{pattern: string, pieces: number, seed: number, grain?: string, at?: number[] | null}} how
- * @returns {{seeds?: number[][], weight?: number[], boxes?: Plane[][]}}
+ * @returns {{seeds?: number[][], weight?: number[], owner?: number[], boxes?: Plane[][]}} owner = which piece a cell is part of
  */
 export function cellsFor(soup, how) {
 	const b = boundsOf(soup.corners);
@@ -407,7 +411,7 @@ export function cellsFor(soup, how) {
 	if (how.pattern === 'brick') return { boxes: bricks(b, size, count, rnd) };
 	const weight = [1, 1, 1];
 	if (how.pattern === 'wood') weight[how.grain && 'xyz'.includes(how.grain) ? 'xyz'.indexOf(how.grain) : axisOf(size, true)] = 0.16;
-	if (how.pattern === 'wood') return { seeds: scatter(soup.corners, count, rnd, weight, 4), weight };
+	if (how.pattern === 'wood') return finer(soup, scatter(soup.corners, count, rnd, weight, 4), weight, how, rnd);
 	// stone: a few boulders, and nests of smaller pieces between them
 	const seeds = scatter(soup.corners, Math.ceil(count * 0.55), rnd, weight, 3);
 	const big = seeds.length;
@@ -421,7 +425,34 @@ export function cellsFor(soup, how) {
 		}
 		seeds.push(p === q ? scatter(soup.corners, 1, rnd, weight, 1)[0] : p);
 	}
-	return { seeds, weight };
+	return finer(soup, seeds, weight, how, rnd);
+}
+
+/** cells in one piece, and in one thing */
+const CELLS = /** @type {Record<string, number>} */ ({ stone: 5, wood: 6 });
+const MAX_CELLS = 900;
+/** triangles times cells: what the first cuts of all cells may cost */
+const MAX_WORK = 1.5e6;
+/**
+ * A piece is a handful of smaller cells, those nearest to its seed: it breaks along a ragged line and not along a flat
+ * plane, and a splinter ends in fibres.
+ * @param {Soup} soup @param {number[][]} seeds one a piece @param {number[]} weight @param {{pattern: string}} how @param {() => number} rnd
+ */
+function finer(soup, seeds, weight, how, rnd) {
+	const each = Math.min(CELLS[how.pattern] ?? 1, Math.floor(MAX_CELLS / seeds.length), Math.floor(MAX_WORK / (soup.mats.length * seeds.length)));
+	if (each < 2) return { seeds, weight };
+	const all = [...seeds, ...scatter(soup.corners, seeds.length * (each - 1), rnd, weight, 1)];
+	const owner = all.map((p, i) => {
+		if (i < seeds.length) return i;
+		let best = 0;
+		let near = Infinity;
+		seeds.forEach((q, k) => {
+			const far = ((p[0] - q[0]) * weight[0]) ** 2 + ((p[1] - q[1]) * weight[1]) ** 2 + ((p[2] - q[2]) * weight[2]) ** 2;
+			if (far < near) [best, near] = [k, far];
+		});
+		return best;
+	});
+	return { seeds: all, weight, owner };
 }
 
 /**
@@ -636,7 +667,7 @@ export function fracture(soup, how, one = false) {
 	const corners = Float64Array.from(soup.corners);
 	for (let i = 0; i < corners.length; i += W) corners.set(snap(corners[i], corners[i + 1], corners[i + 2]), i);
 	const whole = { corners, mats: soup.mats };
-	const { seeds, weight = [1, 1, 1], boxes } = cellsFor(whole, how);
+	const { seeds, weight = [1, 1, 1], owner, boxes } = cellsFor(whole, how);
 	const n = (seeds ?? boxes ?? []).length;
 	const shells = one ? [whole] : shellsOf(whole, size);
 	if (how.pattern === 'wood' && shells.length > 1) return boards(shells, how, size);
@@ -654,15 +685,19 @@ export function fracture(soup, how, one = false) {
 				.filter((o) => o.to !== id)
 				.map((o) => ({ ...o, far: Math.hypot(o.at[0] - me[0], o.at[1] - me[1], o.at[2] - me[2]) }))
 				.sort((p, q) => p.far - q.far);
+			let reach = Infinity;
+			/** @type {any} */
+			let felt = shell.corners;
 			for (const o of others) {
 				if (!part.corners.length) break;
-				if (part !== shell) {
+				if (part.corners !== felt) {
 					// nothing of it is nearer to that seed than to its own
-					let reach = 0;
+					felt = part.corners;
+					reach = 0;
 					for (let i = 0; i < part.corners.length; i += W)
 						reach = Math.max(reach, Math.hypot(part.corners[i] * weight[0] - me[0], part.corners[i + 1] * weight[1] - me[1], part.corners[i + 2] * weight[2] - me[2]));
-					if (o.far > reach * 2) break;
 				}
+				if (o.far > reach * 2) break;
 				if (o.far < 1e-9) continue;
 				const raw = o.at.map((v, k) => (v - me[k]) * weight[k]);
 				const len = Math.hypot(raw[0], raw[1], raw[2]);
@@ -725,7 +760,44 @@ export function fracture(soup, how, one = false) {
 			open
 		});
 	}
-	return pieces;
+	return owner ? joined(pieces, owner) : pieces;
+}
+
+/** which cell a lid belongs to and which it faces, in one number */
+const FACES = 4096;
+/** the cells of one piece made one: the lids between them go @param {Piece[]} cells @param {number[]} owner @returns {Piece[]} */
+function joined(cells, owner) {
+	const have = new Set(cells.map((c) => c.id));
+	/** @type {Map<number, Piece[]>} */
+	const by = new Map();
+	for (const c of cells) {
+		const row = by.get(owner[c.id]);
+		if (row) row.push(c);
+		else by.set(owner[c.id], [c]);
+	}
+	return [...by].sort((a, b) => a[0] - b[0]).map(([id, list]) => {
+		/** @type {number[]} */
+		const corners = [];
+		/** @type {number[]} */
+		const mats = [];
+		/** @type {Map<number, number>} */
+		const areas = new Map();
+		/** @type {Map<number, number>} */
+		const faces = new Map();
+		for (const c of list) {
+			for (let t = 0; t < c.mats.length; t++) {
+				const to = -1 - c.mats[t];
+				if (to >= 0 && owner[to] === id && have.has(to)) continue;
+				for (let k = t * 3 * W; k < (t + 1) * 3 * W; k++) corners.push(c.corners[k]);
+				if (to >= 0) faces.set(-1 - (c.id * FACES + to), owner[to]);
+				mats.push(to < 0 ? c.mats[t] : -1 - (c.id * FACES + to));
+			}
+			for (const { to, area } of c.touches) if (owner[to] !== id) areas.set(owner[to], (areas.get(owner[to]) ?? 0) + area);
+		}
+		const volume = list.reduce((n, c) => n + c.volume, 0);
+		const center = [0, 1, 2].map((k) => (volume > 0 ? list.reduce((n, c) => n + c.center[k] * c.volume, 0) / volume : list[0].center[k]));
+		return { id, corners: Float64Array.from(corners), mats: Int32Array.from(mats), center, volume, touches: [...areas].map(([to, area]) => ({ to, area })), faces, open: list.some((c) => c.open) };
+	});
 }
 
 /** Something nailed together: every board splits on its own, along its own length @param {Soup[]} shells @param {{pattern: string, pieces: number, seed: number, grain?: string}} how @param {number} size @returns {Piece[]} */
@@ -753,7 +825,7 @@ function boards(shells, how, size) {
 		}
 		total += got.reduce((n, p) => n + p.mats.length, 0);
 		if (total > MAX_MADE) throw new Error('too many triangles');
-		return got.map((p) => ({ ...p, id: p.id + from, board: i, box: boundsOf(p.corners), touches: p.touches.map((t) => ({ ...t, to: t.to + from })) }));
+		return got.map((p) => ({ ...p, id: p.id + from, board: i, box: boundsOf(p.corners), faces: p.faces && new Map([...p.faces].map(([m, to]) => [m, to + from])), touches: p.touches.map((t) => ({ ...t, to: t.to + from })) }));
 	});
 	// nailed where they lie against each other
 	const near = size * 0.008;
@@ -775,10 +847,12 @@ const bump = (x, y, z) => Math.sin(x * 1.7 + Math.sin(y * 2.3 + z)) * 0.5 + Math
  * Lids made rough: cut finer, and moved in and out where they do not meet an edge. Two pieces that shared a crack
  * still fit, because both are moved by the same bump.
  * @param {Piece} piece @param {{amount: number, times: number, scale: number}} how amount and scale in metres of the mesh
- * @returns {Piece}
+ * @returns {Piece & {rim?: Uint8Array}} rim = 1 for a corner on the edge of a broken face
  */
 export function roughen(piece, how) {
 	if (!how.times || !how.amount) return piece;
+	/** @type {number[]} */
+	const edge = [];
 	/** @type {number[]} */
 	const out = [];
 	/** @type {number[]} */
@@ -793,6 +867,7 @@ export function roughen(piece, how) {
 		if (m >= 0) {
 			for (let k = 0; k < W * 3; k++) out.push(piece.corners[i + k]);
 			mats.push(m);
+			edge.push(0, 0, 0);
 			continue;
 		}
 		const tri = [0, W, W * 2].flatMap((q) => [piece.corners[i + q], piece.corners[i + q + 1], piece.corners[i + q + 2]]);
@@ -826,7 +901,9 @@ export function roughen(piece, how) {
 		for (const [e, k] of seen) if (k === 1) for (const p of e.split('/')) rim.add(p);
 		for (const t of tris) {
 			for (let q = 0; q < 3; q++) {
-				if (rim.has(keyOf(t, q))) continue;
+				const on = rim.has(keyOf(t, q));
+				edge.push(on ? 1 : 0);
+				if (on) continue;
 				const f = 1 / how.scale;
 				const h = bump(t[q * 3] * f, t[q * 3 + 1] * f, t[q * 3 + 2] * f) * how.amount * side;
 				for (let k = 0; k < 3; k++) t[q * 3 + k] += n[k] * h;
@@ -839,7 +916,74 @@ export function roughen(piece, how) {
 			mats.push(m);
 		}
 	}
-	return { ...piece, corners: Float64Array.from(out), mats: Int32Array.from(mats) };
+	return { ...piece, corners: Float64Array.from(out), mats: Int32Array.from(mats), rim: Uint8Array.from(edge) };
+}
+
+/**
+ * Where a broken face meets the skin the skin has chipped off: a ragged strip along the edge, a hair above the skin, in
+ * the inside's material. Wood tears along its grain, glass only shows a bright line.
+ * @param {Piece} piece as it was cut @param {{wide: number, step: number, lift: number, scale: number, even?: boolean, along?: number}} how metres; even = the same width all along; along = the axis of the grain
+ * @returns {{to: number, corners: number[]}[]} by the piece on the other side, 6 numbers a corner: place and normal
+ */
+export function chipsOf(piece, how) {
+	const c = piece.corners;
+	/** @type {Map<number, {n: number[], d: number, to: number}>} */
+	const faces = new Map();
+	/** @type {Map<string, number[]>} edges of the skin only one triangle has: [corner, next, the third] */
+	const free = new Map();
+	const key = (/** @type {number} */ i) => Math.round(c[i] * 2e5) + ',' + Math.round(c[i + 1] * 2e5) + ',' + Math.round(c[i + 2] * 2e5);
+	for (let t = 0; t < piece.mats.length; t++) {
+		const m = piece.mats[t];
+		const i = t * 3 * W;
+		if (m < 0) {
+			if (!faces.has(m)) {
+				const n = [c[i + 3], c[i + 4], c[i + 5]];
+				faces.set(m, { n, d: n[0] * c[i] + n[1] * c[i + 1] + n[2] * c[i + 2], to: piece.faces?.get(m) ?? -1 - m });
+			}
+			continue;
+		}
+		const keys = [key(i), key(i + W), key(i + W * 2)];
+		for (let q = 0; q < 3; q++) {
+			const [a, b] = [keys[q], keys[(q + 1) % 3]];
+			if (a === b) continue;
+			if (!free.delete(b + '/' + a)) free.set(a + '/' + b, [i + q * W, i + ((q + 1) % 3) * W, i + ((q + 2) % 3) * W]);
+		}
+	}
+	/** @type {Map<number, number[]>} */
+	const out = new Map();
+	const near = how.wide * 0.02;
+	for (const [i, j, k] of free.values()) {
+		const [a, b, e] = [i, j, k].map((q) => [c[q], c[q + 1], c[q + 2]]);
+		const face = [...faces.values()].find((f) => Math.abs(dot(f.n, a) - f.d) < near && Math.abs(dot(f.n, b) - f.d) < near);
+		// (an edge of the mesh itself that never had a neighbour)
+		if (!face) continue;
+		const run = b.map((v, q) => v - a[q]);
+		const long = Math.hypot(run[0], run[1], run[2]);
+		const flat = unit(crossed(run, e.map((v, q) => v - a[q])));
+		if (long < near || (!flat[0] && !flat[1] && !flat[2])) continue;
+		let into = unit(crossed(flat, run));
+		if (how.along !== undefined) {
+			// fibres pull out along the grain, hardly across it
+			const way = into[how.along];
+			into = into.map((v, q) => (q === how.along ? v : v * 0.12));
+			into[how.along] = way;
+		}
+		const steps = Math.max(1, Math.min(24, Math.round(long / how.step)));
+		const row = Array.from({ length: steps + 1 }, (_, s) => {
+			const p = a.map((v, q) => v + (run[q] * s) / steps);
+			const f = 1 / how.scale;
+			const w = how.even ? 1 : how.along === undefined ? Math.max(0, 0.42 + bump(p[0] * f, p[1] * f, p[2] * f) * 0.75) : 0.08 + 0.92 * Math.abs(bump(p[0] * f * 3.1, p[1] * f * 3.1, p[2] * f * 3.1)) * (s % 2 ? 1 : 0.25);
+			const base = p.map((v, q) => v + flat[q] * how.lift);
+			return [base, base.map((v, q) => v + into[q] * how.wide * Math.min(1, w))];
+		});
+		const list = out.get(face.to) ?? [];
+		out.set(face.to, list);
+		for (let s = 0; s < steps; s++) {
+			const [[p, p2], [r, r2]] = [row[s], row[s + 1]];
+			for (const t of [[p, r, r2], [p, r2, p2]]) for (const v of t) list.push(v[0], v[1], v[2], flat[0], flat[1], flat[2]);
+		}
+	}
+	return [...out].map(([to, corners]) => ({ to, corners }));
 }
 
 /** the places a collider is made from: no doubles, and no more than it needs @param {Piece} piece @param {number} [most] @returns {Float32Array} */

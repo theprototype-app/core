@@ -70,6 +70,12 @@ function meanOf(image) {
 		return null;
 	}
 }
+/** the colour of the outside on the whole @param {any} material */
+export function skinColor(material) {
+	const color = material?.color?.isColor ? material.color.clone() : new THREE.Color(0xb8b0a4);
+	const seen = material?.map && meanOf(material.map.image);
+	return seen ? color.multiply(seen) : color;
+}
 /** @param {any} material the outside's @param {import('./breakCore.js').Breakable} cfg */
 export function insideMaterial(material, cfg) {
 	const how = INSIDE[cfg.pattern] ?? INSIDE.stone;
@@ -85,7 +91,7 @@ export function insideMaterial(material, cfg) {
 	}
 	// the edge of a pane is where its green shows
 	if (cfg.pattern === 'glass' && !cfg.inside.startsWith('#')) color.lerp(new THREE.Color(0x4fb58e), 0.65);
-	const m = new THREE.MeshStandardMaterial({ color, roughness: how.rough, metalness: 0, map: cfg.pattern === 'glass' ? null : grainOf(cfg.pattern) });
+	const m = new THREE.MeshStandardMaterial({ color, roughness: how.rough, metalness: 0, vertexColors: true, map: cfg.pattern === 'glass' ? null : grainOf(cfg.pattern) });
 	if (material?.transparent) Object.assign(m, { transparent: true, opacity: Math.min(1, (material.opacity ?? 1) + (cfg.pattern === 'glass' ? 0.5 : 0.25)), depthWrite: material.depthWrite });
 	return m;
 }
@@ -98,7 +104,9 @@ export function surfaceOf(mesh, materials) {
 	geo.setAttribute('position', new THREE.BufferAttribute(mesh.position.slice(), 3).setUsage(THREE.DynamicDrawUsage));
 	geo.setAttribute('normal', new THREE.BufferAttribute(mesh.normal.slice(), 3).setUsage(THREE.DynamicDrawUsage));
 	geo.setAttribute('uv', new THREE.BufferAttribute(mesh.uv, 2));
-	if (materials.some((m) => m?.vertexColors)) geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(mesh.position.length).fill(1), 3));
+	geo.setAttribute('color', new THREE.BufferAttribute(mesh.color, 3));
+	// no edge is chipped yet
+	for (const piece of mesh.pieces) for (const [start, count] of piece.chips) geo.attributes.position.array.fill(piece.center[0], start * 3, (start + count) * 3);
 	for (const [start, count, slot] of mesh.groups) geo.addGroup(start, count, slot);
 	const s = new THREE.Mesh(geo, materials);
 	s.name = '__brokenVisual';
@@ -117,14 +125,17 @@ const _m = new THREE.Matrix4();
 /**
  * Pieces where they are now.
  * @param {any} surface @param {import('./cutUp.js').CutMesh} mesh @param {import('./cutUp.js').Cut[]} pieces
+ * `worn`: between which pieces the chipped edge shows.
  * @param {any} to their middle's place in the thing's axes (a Matrix4, rigid but for `size`) @param {number[]} at that middle @param {number} size 0 = gone
+ * @param {(to: number) => boolean} [worn]
  */
-export function writePieces(surface, mesh, pieces, to, at, size) {
+export function writePieces(surface, mesh, pieces, to, at, size, worn) {
 	const { position, normal } = surface.geometry.attributes;
 	const [p, n] = [position.array, normal.array];
 	const e = to.elements;
-	for (const piece of pieces)
-		for (const [start, count] of piece.ranges)
+	for (const piece of pieces) {
+		for (const [start, count, other] of piece.chips) if (!size || !worn?.(other)) p.fill(e[12], start * 3, (start + count) * 3);
+		for (const [start, count] of size && worn ? [...piece.ranges, ...piece.chips.filter((c) => worn(c[2]))] : piece.ranges)
 			for (let i = start * 3; i < (start + count) * 3; i += 3) {
 				const [x, y, z] = [(mesh.position[i] - at[0]) * size, (mesh.position[i + 1] - at[1]) * size, (mesh.position[i + 2] - at[2]) * size];
 				p[i] = e[0] * x + e[4] * y + e[8] * z + e[12];
@@ -136,6 +147,7 @@ export function writePieces(surface, mesh, pieces, to, at, size) {
 				n[i + 1] = e[1] * a + e[5] * b + e[9] * c;
 				n[i + 2] = e[2] * a + e[6] * b + e[10] * c;
 			}
+	}
 	position.needsUpdate = normal.needsUpdate = true;
 }
 /** no longer there @param {any} surface @param {import('./cutUp.js').CutMesh} mesh @param {import('./cutUp.js').Cut[]} pieces */

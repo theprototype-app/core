@@ -19,9 +19,13 @@ function wall(pattern = 'brick', pieces = 40, low = false) {
 	const cfg = breakableOf({ pattern, pieces });
 	return { object: mesh, cfg, made: cutUp({ corners, mats, slots: materials.length, pattern, pieces, seed: 1, low }) };
 }
+/** the chipped edges lie on the pieces, they are no part of their bodies */
+const chipped = (m) => new Set(m.pieces.flatMap((p) => p.chips.flatMap(([a, n]) => Array.from({ length: n }, (_, i) => a + i))));
 const volume = (m) => {
 	let v = 0;
+	const skip = chipped(m);
 	for (let i = 0; i < m.position.length; i += 9) {
+		if (skip.has(i / 3)) continue;
 		const [a, b, c] = [0, 3, 6].map((k) => new THREE.Vector3().fromArray(m.position, i + k));
 		v += a.dot(b.cross(c)) / 6;
 	}
@@ -33,7 +37,7 @@ describe('cutUp', () => {
 		const { made } = wall();
 		expect(volume(made)).toBeCloseTo(2.4, 1);
 		const owned = new Uint8Array(made.position.length / 3);
-		for (const p of made.pieces) for (const [s, n] of p.ranges) for (let i = s; i < s + n; i++) owned[i]++;
+		for (const p of made.pieces) for (const [s, n] of [...p.ranges, ...p.chips]) for (let i = s; i < s + n; i++) owned[i]++;
 		expect(owned.every((n) => n === 1)).toBe(true);
 		expect(made.groups.map((g) => g[2])).toEqual([0, 1]);
 	});
@@ -53,7 +57,7 @@ describe('cutUp', () => {
 		const mesh = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 6, 32), new THREE.MeshStandardMaterial());
 		const { corners, mats } = soupOf(mesh);
 		const made = cutUp({ corners, mats, slots: 1, pattern: 'stone', pieces: 130, seed: 5 });
-		expect(made.position.length / 3).toBeLessThan(110000);
+		expect(made.position.length / 3).toBeLessThan(130000);
 	});
 	it('a phone gets plainer faces and the same pieces', () => {
 		const [a, b] = [wall('stone', 30).made, wall('stone', 30, true).made];
@@ -69,10 +73,27 @@ describe('the drawn mesh', () => {
 		const p = made.pieces[3];
 		writePieces(s, made, [p], new THREE.Matrix4().setPosition(p.center[0], p.center[1] + 5, p.center[2]), p.center, 1);
 		const at = s.geometry.attributes.position.array;
+		const hidden = chipped(made);
 		const mine = new Set(p.ranges.flatMap(([a, n]) => Array.from({ length: n }, (_, i) => a + i)));
-		for (let i = 0; i < at.length / 3; i++) expect(at[i * 3 + 1] - made.position[i * 3 + 1]).toBeCloseTo(mine.has(i) ? 5 : 0, 4);
+		for (let i = 0; i < at.length / 3; i++) if (!hidden.has(i)) expect(at[i * 3 + 1] - made.position[i * 3 + 1]).toBeCloseTo(mine.has(i) ? 5 : 0, 4);
 		hidePieces(s, made, [p]);
 		for (const i of mine) expect(at[i * 3]).toBeCloseTo(p.center[0], 5);
+	});
+	it('an edge is chipped only where the piece on its other side came off', () => {
+		for (const pattern of ['stone', 'brick', 'wood', 'glass']) {
+			const { made } = wall(pattern);
+			const s = surfaceOf(made, [new THREE.MeshStandardMaterial(), new THREE.MeshStandardMaterial()]);
+			const at = s.geometry.attributes.position.array;
+			const p = made.pieces.find((q) => q.chips.length > 1);
+			expect(p, pattern).toBeTruthy();
+			const flat = ([from, n]) => Array.from(at.slice(from * 3, (from + n) * 3)).every((v, i) => v === at[from * 3 + (i % 3)]);
+			expect(made.pieces.every((q) => q.chips.every(flat))).toBe(true);
+			const off = p.chips[0][2];
+			writePieces(s, made, [p], new THREE.Matrix4().setPosition(...p.center), p.center, 1, (to) => to === off);
+			for (const c of p.chips) expect(flat(c)).toBe(c[2] !== off);
+			// and every one of them names a neighbour
+			for (const q of made.pieces) for (const c of q.chips) expect(q.touches.some((t) => t.to === c[2]), pattern + ' ' + q.id + ' ' + c[2]).toBe(true);
+		}
 	});
 });
 

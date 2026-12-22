@@ -86,6 +86,11 @@ describe('fracture', () => {
 		expect(Math.abs(sum - 1)).toBeLessThan(0.01);
 		expect(rough.some((p, i) => Math.abs(massOf(p.corners).volume - pieces[i].volume) > 1e-4)).toBe(true);
 	});
+	it('stone breaks along a ragged line: a piece has more broken faces than neighbours', () => {
+		const pieces = fracture(soup(SHAPES.wall), { pattern: 'stone', pieces: 30, seed: 2 });
+		const faces = pieces.reduce((a, p) => a + new Set(p.mats.filter((m) => m < 0)).size, 0);
+		expect(faces).toBeGreaterThan(pieces.reduce((a, p) => a + p.touches.length, 0) * 1.5);
+	});
 	it('a collider gets few points', () => {
 		for (const p of fracture(soup(SHAPES.ball), { pattern: 'stone', pieces: 8, seed: 1 })) expect(hullPoints(p).length / 3).toBeLessThanOrEqual(28);
 	});

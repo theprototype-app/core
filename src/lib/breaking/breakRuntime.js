@@ -21,7 +21,7 @@ import { running, decides } from '../softbody/tearRuntime.js';
 import { standing, clock } from '../softbody/softLoad.js';
 import { breakableOf, webOf, strike, hitOf, powerOf, speedToBreak, MAX_HITS } from './breakCore.js';
 import { cutKey, meshesOf, piecesOf, soupOf, standOf, whyNot } from './breakPieces.js';
-import { insideMaterial, surfaceOf, writePieces, hidePieces } from './breakDraw.js';
+import { insideMaterial, skinColor, surfaceOf, writePieces, hidePieces } from './breakDraw.js';
 import { createRubble, BUDGET, clusters } from './rubble.js';
 import { random } from './fractureCore.js';
 import { fireBreak, tickBreakNodes, brokenOf } from './breakNodes.js';
@@ -188,7 +188,7 @@ function tooMuch(it) {
 const heavy = () => (budget().low ? HEAVY / 4 : HEAVY);
 /** what the pieces kept now weigh, drawn ones twice */
 function weight() {
-	const meshes = new Map([...items.values()].filter((it) => it.mesh).map((it) => [it.mesh, it.mesh.position.byteLength * 2 + it.mesh.uv.byteLength]));
+	const meshes = new Map([...items.values()].filter((it) => it.mesh).map((it) => [it.mesh, it.mesh.position.byteLength * 3 + it.mesh.uv.byteLength]));
 	let sum = 0;
 	for (const v of meshes.values()) sum += v;
 	for (const it of items.values()) if (it.surface) sum += it.mesh.position.byteLength * 2;
@@ -303,7 +303,7 @@ function take(it, raw, shaken = true) {
 	// (a new day starts at 0, and nothing broke in the future)
 	const since = (now() - hit.t + 86400) % 86400;
 	const age = since > 43200 ? 0 : since;
-	if (shaken) shake(it, hit);
+	shake(it, hit, shaken);
 	if (age > it.cfg.debris || !rubble) return vanish(it, [...loose, ...falls.flat()]);
 	const b = budget();
 	const speed = Math.min(14, Math.sqrt(hit.w) * speedToBreak(it.cfg.strength) * 0.55);
@@ -331,21 +331,35 @@ function take(it, raw, shaken = true) {
 const _shift = new THREE.Vector3();
 const _turn = new THREE.Quaternion();
 const _tilt = new THREE.Euler();
-/** what stays around a hole is knocked a little out of place: cracks. Only drawn @param {any} it @param {{p: number[], d: number[], w: number}} hit */
-function shake(it, hit) {
+/** what stays around a hole is knocked a little out of place: cracks. Only drawn @param {any} it @param {{p: number[], d: number[], w: number}} hit @param {boolean} shaken no = only its edges, where something came off */
+function shake(it, hit, shaken) {
+	const cracked = (/** @type {number} */ id) => {
+		const c = shaken && it.cut.get(id)?.center;
+		return !!c && Math.hypot(c[0] - hit.p[0], c[1] - hit.p[1], c[2] - hit.p[2]) < it.web.reach * (it.cfg.pattern === 'glass' ? 5 : 2.2);
+	};
 	const wide = it.web.reach * (1.8 + Math.sqrt(hit.w) * 0.9);
 	const most = Math.min(0.035, it.web.reach * (it.cfg.pattern === 'glass' ? 0.012 : it.cfg.pattern === 'brick' ? 0.12 : 0.08));
 	for (const [id, piece] of it.cut) {
 		if (it.gone.has(id)) continue;
+		// the skin has chipped where something came off, and along the cracks near the hit
+		const worn = (/** @type {number} */ to) => it.gone.has(to) || cracked(id) || cracked(to);
 		const off = [0, 1, 2].map((k) => piece.center[k] - hit.p[k]);
 		const far = Math.hypot(off[0], off[1], off[2]);
-		const k = 1 - far / wide;
-		if (k <= 0.05) continue;
+		const k = shaken ? 1 - far / wide : 0;
+		if (k <= 0.05) {
+			if (piece.chips.some((/** @type {number[]} */ c) => worn(c[2]))) {
+				const was = it.shifted.get(id);
+				writePieces(it.surface, it.mesh, [piece], was?.to ?? _m.makeTranslation(piece.center[0], piece.center[1], piece.center[2]), piece.center, was?.size ?? 1, worn);
+			}
+			continue;
+		}
 		const rnd = random(it.cfg.seed * 31 + id * 17 + 5);
 		const move = most * k * (0.4 + rnd() * 0.8);
 		_shift.fromArray(hit.d).multiplyScalar(move).add(_v.fromArray(off).multiplyScalar((move * 0.35) / (far || 1)));
 		_turn.setFromEuler(_tilt.set((rnd() - 0.5) * 0.09 * k, (rnd() - 0.5) * 0.09 * k, (rnd() - 0.5) * 0.06 * k));
-		writePieces(it.surface, it.mesh, [piece], _m.compose(_shift.add(_v.fromArray(piece.center)), _turn, _one), piece.center, 1 - Math.min(0.06, (most * 0.35 * k) / Math.max(0.02, it.web.reach)));
+		const now = { to: new THREE.Matrix4().compose(_shift.add(_v.fromArray(piece.center)), _turn, _one), size: 1 - Math.min(0.06, (most * 0.35 * k) / Math.max(0.02, it.web.reach)) };
+		it.shifted.set(id, now);
+		writePieces(it.surface, it.mesh, [piece], now.to, piece.center, now.size, worn);
 	}
 }
 /** @param {any} it @param {number[]} ids */
@@ -608,9 +622,14 @@ function draw(k) {
 		qa.set(c.was[3], c.was[4], c.was[5], c.was[6]);
 		_q.set(c.now[3], c.now[4], c.now[5], c.now[6]);
 		_to.compose(_v, qa.slerp(_q, k), _one).premultiply(it.back);
-		writePieces(it.surface, it.mesh, c.ids.map((/** @type {number} */ id) => it.cut.get(id)), _to, c.at, size);
+		writePieces(it.surface, it.mesh, c.ids.map((/** @type {number} */ id) => it.cut.get(id)), _to, c.at, size, c.worn ??= wornOf(c.ids));
 		it.far = Math.max(it.far, _v.applyMatrix4(it.back).distanceTo(it.surface.userData.rest.center) + c.radius);
 	}
+}
+/** a chunk's edges are chipped where it came off its neighbours @param {number[]} ids @returns {(to: number) => boolean} */
+function wornOf(ids) {
+	const own = new Set(ids);
+	return (to) => !own.has(to);
 }
 /** the drawn pieces stand where the thing stands @param {any} it */
 function place(it) {
@@ -632,9 +651,11 @@ function dress(it) {
 	it.meshes = meshesOf(it.object);
 	const { materials } = soupOf(it.object);
 	it.inside = insideMaterial(materials[0], it.cfg);
+	it.skin = skinColor(materials[0]);
 	const s = (it.surface = surfaceOf(it.mesh, [...materials, it.inside]));
 	it.back = new THREE.Matrix4();
 	it.placed = 0;
+	it.shifted = new Map();
 	it.ground = { y: new THREE.Box3().setFromObject(it.object).min.y, seen: false };
 	it.far = 0;
 	s.matrixWorld.copy(standOf(it.object, _m));

@@ -177,7 +177,7 @@ export function piecesOf(key, object, cfg, at, low) {
 	made.set(k, row);
 	row.mesh.then(
 		(mesh) => {
-			row.bytes = mesh.position.byteLength * 2 + mesh.uv.byteLength;
+			row.bytes = mesh.position.byteLength * 3 + mesh.uv.byteLength;
 			let all = 0;
 			for (const r of made.values()) all += r.bytes;
 			for (const [old, r] of made) {

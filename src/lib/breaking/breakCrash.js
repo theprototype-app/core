@@ -84,7 +84,7 @@ function sound(pattern, at, hard, volume, first) {
 // ---- dust and crumbs ----------------------------------------------------------------------------------------------
 
 const PUFFS = 160;
-const CRUMBS = 2600;
+const CRUMBS = 3600;
 /** the least time a crumb lies there, seconds */
 const LIES = 6;
 /** how a crumb is shaped: thick, tall, long */
@@ -190,6 +190,8 @@ export function crashAt(it, at, w, pieces, dv = 0) {
 	if (get(globalScene) == null || !it.inside) return;
 	make();
 	const color = it.inside.color.clone();
+	// crumbs are of what it is made of: its inside, its skin, and the mortar between bricks
+	const tones = [color, color, it.skin ?? color, cfg.pattern === 'brick' ? new THREE.Color(0xb9afa2) : cfg.pattern === 'wood' ? color.clone().lerp(new THREE.Color(0xf3deb4), 0.5) : it.skin ?? color];
 	// ground glass is white
 	if (cfg.pattern === 'glass') color.lerp(new THREE.Color(0xffffff), 0.7);
 	const pale = color.clone().lerp(new THREE.Color(0xd8c8b0), 0.35).multiplyScalar(0.6);
@@ -200,11 +202,13 @@ export function crashAt(it, at, w, pieces, dv = 0) {
 	const clouds = Math.round(cfg.dust * (first ? 6 + hard * 14 : hard * 5));
 	for (let i = 0; i < clouds; i++) {
 		if (puffs.length >= PUFFS) puffs.shift();
-		const v = new THREE.Vector3(rnd() - 0.5, rnd() * 0.6, rnd() - 0.5).multiplyScalar(1.2 + hard * 1.8);
+		// most of it rolls out low over the floor, the rest hangs where it broke
+		const low = i % 3 > 0;
+		const v = new THREE.Vector3(rnd() - 0.5, low ? rnd() * 0.1 - 0.12 : rnd() * 0.6, rnd() - 0.5).multiplyScalar((low ? 2.2 : 1.2) + hard * 1.8);
 		puffs.push({ p: at.clone().addScaledVector(v, spread * 0.4), v, age: -rnd() * 0.08, life: 1.6 + rnd() * 3 + hard * 1.5, size: (0.5 + rnd() * 0.9) * (0.35 + spread * 0.8), thick: 0.17 + 0.26 * cfg.dust, ...{ color: pale, seed: rnd(), ground } });
 	}
 	const few = get(isVRMode) || get(deviceClass) !== 'desktop' ? 0.25 : 1;
-	const chips = Math.round((cfg.pattern === 'glass' ? 1.7 : 1) * (first ? 110 + hard * 300 : 10 + hard * 70) * few);
+	const chips = Math.round((cfg.pattern === 'glass' ? 1.7 : 1) * (first ? 170 + hard * 420 : 14 + hard * 110) * few);
 	// a wall as thin as a pot's breaks into flakes
 	const thin = it.web && it.cut && [...it.cut.values()].reduce((n, p) => n + p.volume, 0) < it.cut.size * size ** 3 * 0.25;
 	const shape = thin && cfg.pattern === 'stone' ? SHAPE.flake : (SHAPE[cfg.pattern] ?? SHAPE.stone);
@@ -219,8 +223,10 @@ export function crashAt(it, at, w, pieces, dv = 0) {
 		const p = at.clone().add(new THREE.Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).multiplyScalar(spread * 0.9));
 		p.y = Math.max(p.y, floor + 0.02);
 		const big = i < fists ? Math.min(0.1, size * (0.09 + rnd() ** 1.6 * 0.2)) : Math.min(0.09, size * (0.022 + rnd() ** 4 * 0.12));
-		const tone = color.clone().multiplyScalar(0.7 + rnd() * 0.5);
-		bits.push({ p, v, r: new THREE.Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize(), w: (rnd() - 0.5) * 30, turn: rnd() * 6, age: 0, ground, life: LIES + rnd() * lies, size: big, shape: shape.map((s) => s * (0.75 + rnd() * 0.5)), color: tone, still: false });
+		const tone = tones[Math.floor(rnd() * 4)].clone().multiplyScalar(0.7 + rnd() * 0.5);
+		bits.push({ p, v, r: new THREE.Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize(), w: (rnd() - 0.5) * 30, turn: rnd() * 6,
+			// the big ones first, the grit trickles after
+			age: i < fists || !first ? 0 : -(rnd() ** 2) * 0.5, ground, life: LIES + rnd() * lies, size: big, shape: shape.map((s) => s * (0.75 + rnd() * 0.5)), color: tone, still: false });
 	}
 }
 
@@ -249,7 +255,9 @@ export function settle(ms, dt) {
 		}
 		const k = Math.max(0, c.age / c.life);
 		c.v.multiplyScalar(Math.exp(-dt * 2.6));
-		c.v.y += dt * 0.12;
+		c.v.y += dt * 0.05;
+		// it does not sink into the floor
+		if (c.p.y < c.ground.y + c.size * 0.22) c.v.y = Math.max(c.v.y, 0);
 		c.p.addScaledVector(c.v, dt);
 		position.setXYZ(n, c.p.x, c.p.y, c.p.z);
 		puff.setXYZW(n, c.size * (0.45 + 1.5 * Math.sqrt(k)), c.seed, c.p.y - c.ground.y, 0);
@@ -266,6 +274,7 @@ export function settle(ms, dt) {
 			bits.splice(i, 1);
 			continue;
 		}
+		if (c.age < 0) continue;
 		if (!c.still) {
 			c.v.y -= 9.8 * dt;
 			c.p.addScaledVector(c.v, dt);

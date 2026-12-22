@@ -18,7 +18,7 @@ const CRATE = [
 
 /** @type {Record<string, {name: string, boards?: number[][], size?: number[], round?: number[], color: string, look?: any, breakable: any, mass?: number}>} */
 export const BREAKABLES = {
-	pane: { name: 'Glass pane', size: [2, 1.6, 0.012], color: '#e2f1f2', look: { roughness: 0.02, transparent: true, opacity: 0.2 }, breakable: { pattern: 'glass', pieces: 90, strength: 0.15, hold: 'edges', inside: 'auto', debris: 8, dust: 0.05 } },
+	pane: { name: 'Glass pane', size: [2, 1.6, 0.012], color: '#e2f1f2', look: { roughness: 0.02, transparent: true, opacity: 0.14 }, breakable: { pattern: 'glass', pieces: 90, strength: 0.15, hold: 'edges', inside: 'auto', debris: 8, dust: 0.05 } },
 	brick: { name: 'Brick wall', size: [3, 2.2, 0.24], color: '#a4583f', look: { roughness: 0.95 }, breakable: { pattern: 'brick', pieces: 90 } },
 	stone: { name: 'Stone pillar', round: [0.35, 0.4, 3, 20], color: '#a39c90', look: { roughness: 0.9 }, breakable: { pattern: 'stone' } },
 	gate: { name: 'Wooden gate', boards: GATE, color: '#8a5f3a', look: { roughness: 0.85 }, breakable: { pattern: 'wood', pieces: 70 } },
@@ -34,7 +34,20 @@ export function breakableGeometry(THREE, preset) {
 	if (p.size) return new THREE.BoxGeometry(...p.size);
 	if (p.round) return new THREE.CylinderGeometry(...p.round);
 	if (p.boards) {
-		const made = p.boards.map(([w, h, d, x, y, z]) => new THREE.BoxGeometry(w, h, d).toNonIndexed().translate(x, y, z));
+		const made = p.boards.map(([w, h, d, x, y, z], b) => {
+			const box = new THREE.BoxGeometry(w, h, d).toNonIndexed();
+			// the picture's grain runs along each board, and each has a part of the picture of its own
+			const { position, normal, uv } = box.attributes;
+			const long = [w, h, d].indexOf(Math.max(w, h, d));
+			for (let i = 0; i < uv.count; i++) {
+				const at = [position.getX(i), position.getY(i), position.getZ(i)];
+				const face = [normal.getX(i), normal.getY(i), normal.getZ(i)].findIndex((v) => Math.abs(v) > 0.5);
+				const [a, c] = [0, 1, 2].filter((k) => k !== face);
+				const [u, v] = a === long ? [c, a] : [a, c];
+				uv.setXY(i, at[u] * 1.2 + b * 0.381 + face * 0.17, at[v] * 0.45 + b * 0.618);
+			}
+			return box.translate(x, y, z);
+		});
 		const all = new THREE.BufferGeometry();
 		for (const name of ['position', 'normal', 'uv']) all.setAttribute(name, new THREE.BufferAttribute(Float32Array.from(made.flatMap((b) => Array.from(b.attributes[name].array))), name === 'uv' ? 2 : 3));
 		return all;
@@ -48,8 +61,95 @@ export function breakableGeometry(THREE, preset) {
 	g.dispose();
 	return out;
 }
-/** the picture of the wall, one for all of them @type {any} */
-let painted = null;
+/** the pictures, one a kind for all things of it @type {Map<string, any>} */
+const painted = new Map();
+/** weathered stone, or planed wood with its grain up the picture: both tile @param {boolean} wood */
+function skin(wood) {
+	const N = 512;
+	const c = document.createElement('canvas');
+	c.width = c.height = N;
+	const g = /** @type {any} */ (c.getContext('2d'));
+	const rnd = random(wood ? 11 : 5);
+	g.fillStyle = wood ? '#d6cfc4' : '#d9d5cc';
+	g.fillRect(0, 0, N, N);
+	/** the same mark on every side it runs over @param {number} x @param {number} y @param {number} far @param {(x: number, y: number) => void} one */
+	const round = (x, y, far, one) => {
+		for (const dx of [-N, 0, N]) for (const dy of [-N, 0, N]) if (x + dx > -far && x + dx < N + far && y + dy > -far && y + dy < N + far) one(x + dx, y + dy);
+	};
+	if (wood) {
+		for (let i = 0; i < 900; i++) {
+			const [x, y, l] = [rnd() * N, rnd() * N, 60 + rnd() * 380];
+			const bend = (rnd() - 0.5) * 7;
+			g.strokeStyle = rnd() < 0.62 ? `rgba(58,34,16,${(0.05 + rnd() * 0.2).toFixed(2)})` : `rgba(255,246,226,${(0.05 + rnd() * 0.16).toFixed(2)})`;
+			g.lineWidth = 0.5 + rnd() ** 3 * 4;
+			round(x, y, N, (px, py) => {
+				g.beginPath();
+				g.moveTo(px, py);
+				g.quadraticCurveTo(px + bend, py + l / 2, px, py + l);
+				g.stroke();
+			});
+		}
+		for (let i = 0; i < 5; i++) {
+			const [x, y, r] = [rnd() * N, rnd() * N, 5 + rnd() * 7];
+			for (let k = 5; k >= 0; k--)
+				round(x, y, 60, (px, py) => {
+					g.strokeStyle = 'rgba(50,28,12,0.3)';
+					g.fillStyle = 'rgba(64,36,16,0.3)';
+					g.lineWidth = 1.2;
+					g.beginPath();
+					g.ellipse(px, py, r * (0.4 + k * 0.28), r * (0.7 + k * 0.75), 0, 0, 7);
+					if (k) g.stroke();
+					else g.fill();
+				});
+		}
+		return c;
+	}
+	for (let i = 0; i < 260; i++) {
+		const [x, y, r] = [rnd() * N, rnd() * N, 14 + rnd() ** 2 * 80];
+		const tone = rnd() < 0.55 ? '74,66,54' : '255,250,238';
+		round(x, y, r, (px, py) => {
+			const f = g.createRadialGradient(px, py, 0, px, py, r);
+			f.addColorStop(0, `rgba(${tone},0.13)`);
+			f.addColorStop(1, `rgba(${tone},0)`);
+			g.fillStyle = f;
+			g.fillRect(px - r, py - r, r * 2, r * 2);
+		});
+	}
+	// pits with a lit lower lip, and grit
+	for (let i = 0; i < 520; i++) {
+		const [x, y, r] = [rnd() * N, rnd() * N, 0.8 + rnd() ** 4 * 5];
+		round(x, y, 12, (px, py) => {
+			g.fillStyle = 'rgba(255,252,244,0.4)';
+			g.beginPath();
+			g.ellipse(px, py + r * 0.35, r * 1.35, r, 0, 0, 7);
+			g.fill();
+			g.fillStyle = 'rgba(58,50,40,0.5)';
+			g.beginPath();
+			g.ellipse(px, py, r * 1.3, r * 0.85, 0, 0, 7);
+			g.fill();
+		});
+	}
+	for (let i = 0; i < 7000; i++) {
+		g.fillStyle = rnd() < 0.5 ? 'rgba(50,44,36,0.13)' : 'rgba(255,252,244,0.15)';
+		g.fillRect(rnd() * N, rnd() * N, 1 + rnd() * 2, 1 + rnd() * 2);
+	}
+	return c;
+}
+/** @param {any} THREE @param {any} object @param {string} kind @param {() => any} make @param {number[]} [times] */
+function dressIn(THREE, object, kind, make, times) {
+	if (typeof document === 'undefined') return false;
+	const had = painted.get(kind);
+	const map = had ? new THREE.Texture() : new THREE.CanvasTexture(make());
+	if (had) map.source = had;
+	else painted.set(kind, map.source);
+	map.needsUpdate = true;
+	map.colorSpace = THREE.SRGBColorSpace;
+	map.anisotropy = 8;
+	map.wrapS = map.wrapT = THREE.RepeatWrapping;
+	if (times) map.repeat.set(times[0], times[1]);
+	object.material.map = map;
+	return true;
+}
 /** @param {any} p */
 function paint(p) {
 	const { rows, cols } = brickGrid(p.size, p.breakable.pieces);
@@ -76,14 +176,7 @@ function paint(p) {
 }
 /** joints on the front and the back of the wall, where it will come apart @param {any} THREE @param {any} object @param {any} p */
 function mortar(THREE, object, p) {
-	if (typeof document === 'undefined') return;
-	const map = painted ? new THREE.Texture() : new THREE.CanvasTexture(paint(p));
-	if (painted) map.source = painted;
-	else painted = map.source;
-	map.needsUpdate = true;
-	map.colorSpace = THREE.SRGBColorSpace;
-	map.anisotropy = 8;
-	object.material.map = map;
+	if (!dressIn(THREE, object, 'brick', () => paint(p))) return;
 	object.material.color.set('#ffffff');
 	// its ends show the ends of the bricks
 	const { uv, normal } = object.geometry.attributes;
@@ -101,5 +194,6 @@ export function stampBreakable(object, preset, THREE) {
 	object.castShadow = object.receiveShadow = true;
 	object.userData.breakable = JSON.parse(JSON.stringify(p.breakable));
 	if (THREE && p.breakable.pattern === 'brick') mortar(THREE, object, p);
+	if (THREE && (p.boards || p.round)) dressIn(THREE, object, p.boards ? 'wood' : 'stone', () => skin(!!p.boards), p.round && [2, 2.5]);
 	if (p.mass) object.userData.physics = { mode: 'dynamic', mass: p.mass, collider: 'hull' };
 }

@@ -24,7 +24,7 @@ export default {
 					transparent: { type: 'boolean' },
 					params: {
 						type: 'object',
-						description: 'any other material number, e.g. {"clearcoat": 1, "transmission": 0.9, "ior": 1.5} (those need type MeshPhysicalMaterial). relief = real depth in the surface: a ready one by name (cobbles, bricks, blocks, stone, planks, rooftiles, cracked, panels, hextiles, carved), or {surface or from: "normal" | "color" (height made from that map), depth and metres (of one repeat), seed, tint, shadow, cut (edges)}, or false'
+						description: 'any other material number, e.g. {"clearcoat": 1, "transmission": 0.9, "ior": 1.5} (those need type MeshPhysicalMaterial). relief = real depth: cobbles, bricks, blocks, stone, planks, rooftiles, cracked, panels, hextiles, carved, or {surface or from: normal | color, depth, metres, seed, tint, shadow, cut}, or false'
 					},
 					pattern: {
 						description: 'a procedural albedo texture by name: wood, planks, brick, tiles, marble, stone, concrete, metal, grass, sand, fabric, checker, stripes, noise; offline CC0 photos: cobbles, plaster, thatch, old-planks, cast-concrete, floor-tiles, or {name, colors: [dark, light], scale, seed, size}; it becomes a library image first'

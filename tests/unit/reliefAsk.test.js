@@ -2,6 +2,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { parseRelief, DEPTH_MAX } from '../../src/lib/relief/reliefActions.js';
 import { PATTERN_NAMES } from '../../src/lib/relief/reliefPatterns.js';
+import { listedTool } from '../../src/lib/agent/toolListing.js';
+import catalog from '../../tools/agent/catalog.json';
 import set_look from '../../src/lib/agent/catalog/set_look.js';
 
 describe('params.relief, as an AI writes it', () => {
@@ -19,5 +21,14 @@ describe('params.relief, as an AI writes it', () => {
 	it('the tool text names every ready surface', () => {
 		const text = set_look.actions.material.parameters.properties.params.description;
 		for (const n of PATTERN_NAMES) expect(text).toContain(n);
+	});
+});
+
+describe('what an agent reads about relief', () => {
+	it('set_material stays under the list\'s cap, so none of its field texts is cut', () => {
+		const t = catalog.tools.find((x) => x.name === 'set_material');
+		const listed = listedTool({ type: 'function', function: { name: t.name, description: t.description, parameters: t.inputSchema } });
+		expect(listed.function.parameters).toBe(t.inputSchema);
+		for (const name of PATTERN_NAMES) expect(t.inputSchema.properties.params.description).toContain(name);
 	});
 });

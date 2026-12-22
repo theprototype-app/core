@@ -13,7 +13,7 @@ const FALLS = 650;
 /** the same box for the Cinematic twin (cinematic/wetCover.js); fall in m/s */
 export const RAIN_BOX = Object.freeze({ wide: WIDE, high: HIGH, fall: (FALLS * HIGH) / 1000 });
 /** streaks, splash rings, thrown drops, drips off edges */
-const COUNT = { pc: [12000, 2000, 2000, 6000], phone: [700, 160, 0, 0], quest: [600, 140, 0, 0] };
+const COUNT = { pc: [14000, 3200, 3200, 6000], phone: [700, 160, 0, 0], quest: [600, 140, 0, 0] };
 /** the lamps nearest to the viewer that light the drops: place + reach, colour x strength */
 const LAMPS = 4;
 const LAMP_AT = new Float32Array(LAMPS * 4);
@@ -31,13 +31,13 @@ const HEAD = /* glsl */ `
 	varying vec3 vTone;
 	// the air's light and the lamps': a drop between the viewer and a lamp glows, as in a photo against the light
 	vec3 toneAt(vec3 p) {
-		vec3 tone = vec3(0.86, 0.93, 1.0) * uLight;
+		vec3 tone = vec3(0.8, 0.9, 1.0) * uLight * (0.35 + 0.65 * uLight); // a night's rain is seen by its lamps
 		vec3 ray = normalize(p - cameraPosition);
 		for (int i = 0; i < ${LAMPS}; i++) {
 			vec3 to = uLampAt[i].xyz - p;
 			float d = length(to);
 			float reach = uLampAt[i].w > 0.0 ? max(0.0, 1.0 - d / uLampAt[i].w) : 0.0;
-			tone += uLampTone[i] * reach * reach / (0.6 + d * d) * (0.35 + 1.6 * pow(max(0.0, dot(ray, to / max(d, 1e-3))), 5.0));
+			tone += uLampTone[i] * reach * reach / (0.6 + d * d) * (0.3 + 1.8 * pow(max(0.0, dot(ray, to / max(d, 1e-3))), 5.0));
 		}
 		return min(tone, vec3(3.0));
 	}
@@ -81,7 +81,7 @@ const SPLASH = /* glsl */ `
 		float y = topAt(xz);
 		vec3 p = vec3(xz.x, y + 0.012, xz.y);
 		float far = length(p - cameraPosition);
-		p.xz += position.xy * (0.03 + 0.1 * age);
+		p.xz += position.xy * (0.03 + (0.05 + 0.13 * fract(seed.y * 11.0)) * age);
 		vAt = position.xy * 2.0;
 		vFade = (1.0 - age) * (1.0 - smoothstep(4.0, ${(WIDE / 2).toFixed(1)}, far)) * step(-9e3, y);
 		vTone = toneAt(p);
@@ -98,14 +98,14 @@ const SPRAY = /* glsl */ `
 		vAge = fract(beat);
 		vec2 xz = round_(landing(turn) * ${WIDE.toFixed(1)});
 		float y = topAt(xz);
-		float big = 0.035 + 0.05 * fract(seed.y * 13.0);
+		float big = 0.02 + 0.045 * pow(fract(seed.y * 13.0), 2.0);
 		vec3 p = vec3(xz.x, y, xz.y);
 		float far = length(p - cameraPosition);
 		vec3 side = normalize(cross(vec3(0.0, 1.0, 0.0), p - cameraPosition) + vec3(1e-5, 0.0, 0.0));
 		p += side * position.x * big * 2.0 + vec3(0.0, (position.y + 0.5) * big * 1.6, 0.0);
 		vAt = position.xy * 2.0;
 		vFade = (1.0 - vAge * vAge) * (1.0 - smoothstep(6.0, 12.0, far)) * step(-9e3, y);
-		vTone = toneAt(p) * 1.3;
+		vTone = toneAt(p);
 		gl_Position = vFade > 0.0 ? projectionMatrix * viewMatrix * vec4(p, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
 	}`;
 const CROWN = /* glsl */ `
@@ -210,7 +210,7 @@ export function lightRain(scene, eye) {
 		const reach = o.distance > 0 ? Math.min(o.distance, 40) : 20;
 		const away = p.distanceTo(eye);
 		if (!Number.isFinite(away) || away > reach + WIDE / 2) return;
-		const k = Math.min(o.intensity, 200) * 0.42;
+		const k = Math.min(o.intensity, 200) * 1.1;
 		found.push({ at: p.toArray(), reach, tone: [o.color.r * k, o.color.g * k, o.color.b * k], by: o.intensity / (4 + away * away) });
 	});
 	found.sort((a, b) => b.by - a.by);

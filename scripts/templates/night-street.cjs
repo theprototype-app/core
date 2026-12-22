@@ -55,7 +55,7 @@ function noodleBar() {
 	const o = [
 		{ type: 'box', name: 'Shop front', color: 0x3f6a63, size: [8, 3, 3.6], pos: [1, 1.6, -5.8], roughness: 0.75 },
 		{ type: 'box', name: 'Upper floor', color: 0xd9c7a4, size: [8.4, 3, 3.9], pos: [1, 4.6, -5.65], roughness: 0.92 },
-		{ type: 'box', name: 'Shop window', color: 0x2a1a0c, size: [4.4, 1.35, 0.04], pos: [-0.2, 1.75, -3.99], emissive: 0xff8a34, emissiveIntensity: 1.05, shadow: false },
+		{ type: 'box', name: 'Shop window', color: 0x2a1a0c, size: [4.4, 1.35, 0.04], pos: [-0.2, 1.75, -3.99], emissive: 0xff8a34, emissiveIntensity: 1.7, shadow: false },
 		{ type: 'box', name: 'Counter shadow', color: 0x1a0d06, size: [4.4, 0.4, 0.02], pos: [-0.2, 1.27, -3.96], emissive: 0x6a2408, emissiveIntensity: 0.5, shadow: false },
 		piece(A, 'Door', 'Bar door', [3.6, FLOOR, -3.98])
 	];
@@ -64,6 +64,7 @@ function noodleBar() {
 	for (const [x, h, r] of [[-2.05, 0.3, 0.05], [-1.88, 0.36, 0.045], [-1.6, 0.16, 0.13], [0.45, 0.14, 0.15], [1.25, 0.34, 0.05], [1.42, 0.28, 0.055], [1.7, 0.15, 0.12]])
 		o.push({ ...shape, type: 'cylinder', name: n('Window ware'), r, r2: r * 0.8, h, pos: [x, 1.46 + h / 2, -3.96], scale: [1, 1, 0.2] });
 	o.push({ ...shape, type: 'capsule', name: 'Cook', r: 0.2, h: 0.35, pos: [-0.72, 1.6, -3.98], scale: [1, 1, 0.15] }, { ...shape, type: 'sphere', name: 'Cook head', r: 0.115, pos: [-0.7, 2, -3.98], scale: [1, 1.1, 0.2] });
+	for (const x of [-1.75, 0.35, 1.5]) o.push({ type: 'sphere', name: n('Shop lamp'), color: 0x2a1a0c, r: 0.1, pos: [x, 2.3, -3.95], scale: [1.3, 0.8, 0.3], emissive: 0xffc070, emissiveIntensity: 5, shadow: false });
 	// paper lanterns under the awning's edge
 	for (const x of [-2.2, -0.9, 0.5, 1.8]) o.push({ type: 'sphere', name: n('Paper lantern'), color: 0x7a1208, r: 0.15, scale: [1, 1.25, 1], pos: [x, 2.14, -2.12], emissive: 0xff3a14, emissiveIntensity: 1.7, shadow: false });
 	for (const x of [-2.45, -1.3, -0.2, 0.9, 2.05]) o.push(timber([0.09, 1.5, 0.12], [x, 1.75, -3.94]));
@@ -197,6 +198,8 @@ module.exports = {
 		'Start rain': rainButton('ns3', 0.85, 6)
 	},
 	generate: [
+		// steam and lamps behind the glass: the light is never even
+		{ tool: 'set_material', on: 'Shop window', args: { maps: { emissive: { noise: { kind: 'perlin', scale: 3, octaves: 3, seed: 7, colors: ['#5a2a10', '#ffe0b0'] } } } } },
 		{ tool: 'set_material', on: 'Shop front', args: { pattern: 'old-planks', color: '#6f9a90' } },
 		{ tool: 'set_uv', on: 'Shop front', args: { tileSize: 1.6 } },
 		{ tool: 'set_material', on: 'Upper floor', args: { pattern: 'plaster', color: '#ffffff' } },
@@ -209,7 +212,7 @@ module.exports = {
 		neon('Neon inn', 'INN', '#23d9ff', 0.6, [9.4, 3.95, -3.78]),
 		label('Stop rain', 'Stop the rain', '#ffc861'),
 		label('Start rain', 'Let it rain', '#8fd0ff'),
-		{ tool: 'set_sky', on: 'Awning', args: { rain: { level: 0.9, puddles: 0.8, dry: 25 } } }
+		{ tool: 'set_sky', on: 'Awning', args: { rain: { level: 0.9, puddles: 0.62, dry: 25 } } }
 	],
 	generateWaitMs: 1500
 };

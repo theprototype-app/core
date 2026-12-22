@@ -122,7 +122,7 @@ const BODY = /* glsl */ `
 		float low = 0.7 * tpWetNoise(vec3(wetP.x * 0.45, 3.0, wetP.z * 0.45)) + 0.3 * tpWetNoise(vec3(wetP.x * 1.7, 9.0, wetP.z * 1.7));
 		// joints and dirt are dark and lie low: the water's edge follows the stones
 		low += 0.22 * (clamp(dot(material.diffuseColor, vec3(0.3, 0.6, 0.1)) * 3.0, 0.0, 1.0) - 0.5);
-		wetPool = smoothstep(low - 0.03, low + 0.05, wetStand * 0.95) * wetFlat;
+		wetPool = smoothstep(low - 0.02, low + 0.03, wetStand * 0.95) * wetFlat;
 		wetFilm = max(wetFilm, wetPool);
 	}
 	float wetPorous = clamp((material.roughness - 0.2) * 1.5, 0.0, 1.0) * (1.0 - metalnessFactor);
@@ -164,9 +164,9 @@ const BODY = /* glsl */ `
 		mirrorFilm = wetFilm * smoothstep(0.9, 0.985, wetUp);
 	#endif
 	// standing water is flat; a film clings to the bumps under it and breaks a light into many
-	vec3 wetTop = normalize(mix(nonPerturbedNormal, normal, 0.65 * (1.0 - wetPool)) + (viewMatrix * vec4(wetSlope, 0.0)).xyz);
+	vec3 wetTop = normalize(mix(nonPerturbedNormal, normal, 0.4 * (1.0 - wetPool)) + (viewMatrix * vec4(wetSlope, 0.0)).xyz);
 	#ifdef USE_CLEARCOAT
-		float wetCoat = max(wetFilm * 0.75, wetPool);
+		float wetCoat = max(wetFilm * 0.65, wetPool);
 		material.clearcoatF0 = mix(material.clearcoatF0, vec3(0.02), wetCoat * (1.0 - material.clearcoat));
 		material.clearcoatRoughness = mix(material.clearcoatRoughness, mix(0.26, 0.045, max(wetPool, wetFilm * 0.5 * smoothstep(0.6, 0.95, wetUp))), wetCoat);
 		material.clearcoat = max(material.clearcoat, wetCoat);
@@ -194,7 +194,7 @@ const END = /* glsl */ `
 		// the picture is half size: four soft taps, or a bright edge in the water shows its steps
 		vec2 px = 0.6 / vec2(textureSize(tpMirrorMap.map, 0));
 		// beaten water spreads what it shows up and down, the more the farther off
-		px.y += 0.007 * min(1.0, tpWet[0].w) * smoothstep(1.0, 12.0, length(vViewPosition));
+		px.y += 0.011 * min(1.0, tpWet[0].w) * smoothstep(1.0, 12.0, length(vViewPosition));
 		vec3 seen = 0.25 * (tpMirrorAt(uv + px, 0.0, 6.0) + tpMirrorAt(uv - px, 0.0, 6.0) + tpMirrorAt(uv + vec2(px.x, -px.y), 0.0, 6.0) + tpMirrorAt(uv + vec2(-px.x, px.y), 0.0, 6.0));
 		if (mirrorPool < 0.99) {
 			// a rough wet surface seen at a low angle draws lights out towards the viewer
@@ -204,7 +204,7 @@ const END = /* glsl */ `
 			for (int i = 0; i < 9; i++) {
 				float t = (float(i) - 4.0) / 4.5;
 				float w = 1.0 - t * t;
-				smear += w * tpMirrorAt(uv + bump + vec2(0.0, t * 0.13), 2.6, 12.0);
+				smear += w * tpMirrorAt(uv + bump + vec2(0.0, t * 0.2), 3.0, 12.0);
 				sum += w;
 			}
 			seen = mix(smear / sum, seen, mirrorPool);

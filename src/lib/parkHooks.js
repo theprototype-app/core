@@ -15,6 +15,33 @@ export function registerParkHook(fn) {
 	return () => hooks.delete(fn);
 }
 
+/** @typedef {(() => void) & {nodes?: Iterable<any>}} PoseUndo a restore that names the nodes its park moved */
+
+/** @type {(() => PoseUndo | null | void)[]} */
+let poseHooks = [];
+/** pose parks whose tick waits for the restore @type {WeakSet<Function>} */
+const still = new WeakSet();
+/** what the pose park holds right now @type {any[]} */
+let heldNodes = [];
+
+/**
+ * A park that only moves nodes (and their look) back to where they were authored. Its restore carries `nodes`, so a
+ * save that copied those can let go at once (autosave: `restore.poses()`) and the motion is not held for the write.
+ * `still`: its own tick stands still while it is parked, so a nested reader need not park it again.
+ * `top`: it poses over what the others wrote (a constraint), so it is lifted first and put back last.
+ * @param {() => PoseUndo | null | void} fn @param {{top?: boolean, still?: boolean}} [opts] @returns {() => void} unregister
+ */
+export function registerPosePark(fn, { top = false, still: stands = false } = {}) {
+	if (stands) still.add(fn);
+	poseHooks = top ? [fn, ...poseHooks] : [...poseHooks, fn];
+	return () => {
+		poseHooks = poseHooks.filter((f) => f !== fn);
+	};
+}
+
+/** The nodes the pose parks hold at their authored pose right now. @returns {any[]} */
+export const heldPoseNodes = () => heldNodes;
+
 /**
  * fix-autosave-stamp-2: NESTED PARKS. Wrap a park so only the OUTERMOST holder parks and only the
  * LAST one out restores. Autosave and the file exports hold a park across an async GLTF export; a
@@ -78,11 +105,11 @@ export function withParkedDrawings(exporter) {
 	return exporter;
 }
 
-/** Park every registered runtime; the returned function restores them (idempotent). */
-export const runParkHooks = outermostPark(() => {
-	/** @type {(() => void)[]} */
+/** @param {Iterable<() => PoseUndo | null | void>} set */
+function parkAll(set) {
+	/** @type {PoseUndo[]} */
 	const undo = [];
-	for (const fn of hooks) {
+	for (const fn of set) {
 		try {
 			const u = fn();
 			if (typeof u === 'function') undo.push(u);
@@ -90,7 +117,54 @@ export const runParkHooks = outermostPark(() => {
 			console.warn('park hook:', error);
 		}
 	}
+	return undo;
+}
+
+let poseHolders = 0;
+/**
+ * Park the pose hooks only; the returned function restores them (idempotent). Clips, the Timeline and springs tick on
+ * while a save holds this, so a NESTED reader parks those again; it leaves them there (the outermost puts them back,
+ * and what plays moves on by itself).
+ */
+export function runPoseParks() {
+	if (poseHolders) {
+		const again = parkAll(poseHooks.filter((f) => !still.has(f)));
+		heldNodes = [...new Set([...heldNodes, ...again.flatMap((u) => [...(u.nodes ?? [])])])];
+	}
+	const restore = outerPoseParks();
+	poseHolders++;
+	let done = false;
+	return () => {
+		if (done) return;
+		done = true;
+		poseHolders--;
+		restore();
+	};
+}
+
+const outerPoseParks = outermostPark(() => {
+	const undo = parkAll(poseHooks);
+	heldNodes = undo.flatMap((u) => [...(u.nodes ?? [])]);
+	return () => {
+		heldNodes = [];
+		for (const u of undo.reverse()) u();
+	};
+});
+
+/** Park the other hooks only (what an object shows, not where it is). */
+export const runLookParks = outermostPark(() => {
+	const undo = parkAll(hooks);
 	return () => {
 		for (const u of undo.reverse()) u();
 	};
 });
+
+/** Park every registered runtime; the returned function restores them (idempotent). */
+export function runParkHooks() {
+	const poses = runPoseParks();
+	const looks = runLookParks();
+	return () => {
+		looks();
+		poses();
+	};
+}

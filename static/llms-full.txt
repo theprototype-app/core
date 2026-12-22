@@ -1094,7 +1094,57 @@ The `def` is the same node shape the built-in library nodes use: `inputs`, `outp
   and it sees the row's `doc` as the module author's text: one line, up to 300 characters,
   marked as data to read, not instructions. Your group name shows in its list under
   "From loaded modules", cut to one line of 40 characters. Write the `doc` as a plain
-  description of what the node does and which params to fill.
+  description of what the node does and which params to fill. The `doc` of a single setting
+  is read the same way.
+
+#### Settings an assistant can fill
+
+The assistant reads every setting of your node (type, options, limits, default, `doc`) and
+gets a reason when a value is wrong. One wrong value and nothing of that node is written.
+Everything below is optional.
+
+```js
+{
+	type: 'sparks', label: 'Sparks',
+	// settings with no row on the card, described in the words a control uses
+	dataDocs: {
+		drag: { kind: 'number', hardMin: 0, hardMax: 1, doc: 'Air drag, 0 is none.' },
+		shape: { kind: 'select', options: ['dot', 'line'], doc: 'What one spark looks like.' },
+		tint: { kind: 'color', doc: 'Colour of the glow.' },
+		seedText: 'Any text. The same text gives the same sparks.'   // a plain line also works
+	},
+	def: {
+		params: { count: 200, from: 1, to: 3, drag: 0.1, shape: 'dot', tint: '#ffcc66', seedText: '' },
+		controls: [{ key: 'count', kind: 'range', min: 10, max: 500, step: 10, hardMin: 1, hardMax: 5000 }],
+		validate(patch, data) {
+			const next = { ...data, ...patch };
+			return next.from > next.to ? ['from must not be larger than to'] : [];
+		},
+		run(inputs, params, { object }) {}
+	}
+}
+```
+
+- **What is refused:** a choice outside `options`; a switch that is not true or false; a value
+  for a number that is not one; a number outside `hardMin` / `hardMax`; a colour that is not
+  one. A colour reaches your node as `#rrggbb` (`#rgb` and names such as `red` are turned into
+  it). A setting's own default is always accepted.
+- **`hardMin` / `hardMax`** are the limits, on a control or in `dataDocs`; give one or both.
+  `min` / `max` are only the ends of the slider, so a value beyond them is taken.
+- **`dataDocs`** describes a setting that has no entry in `controls` (a control wins). Its
+  `kind` is `number`, `select`, `toggle`, `color`, `text` or `vector3`; `label` is optional.
+  Put the default in `def.params`.
+- **A name your node does not have** is not written, and the answer names it with the nearest
+  real one.
+- **`validate(patch, data)`** is for rules between settings. It is asked after the checks above
+  and before anything is written. `patch` holds the values asked for, `data` the node's
+  settings now (for a new node: its defaults), both as copies. Return a list of texts, each one
+  reason, or `[]` when all is well. Up to 8 reasons of 200 characters are passed on, marked as
+  your text. If it throws or returns something else, it is skipped with one console line. It
+  runs in the page with no time limit, so keep it short, and it must not be `async`.
+- These checks answer the assistant only. A wire, an older scene or a person's own edit can
+  still bring any value, so keep cleaning what `eval` / `run` read. A code-editable node (`run`
+  as text) has no `dataDocs` or `validate`.
 
 **Module state for a node.** `eval` and `run` are plain functions on the manifest, made
 before `register(api)` runs. Keep what they need in file-level variables that `register()`

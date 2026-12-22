@@ -5,6 +5,7 @@ import { get } from 'svelte/store';
 import { objectsGroup, TControls, pokeScene } from '../stores/sceneStore';
 import { peers } from '../stores/appStore';
 import { createLight } from './geometries.svelte';
+import { lightElement } from './lightParams';
 import { idbPut } from './idb';
 import { sanitizePayload } from './tpenvCore.js';
 import { stormOf } from './storm/stormState.js';
@@ -130,7 +131,7 @@ export function convertFromEnvironment(id) {
 	/** @type {any} */
 	const peer = get(peers);
 	if (peer) {
-		peer.send({ type: 'object', element: light.toJSON(), override: true });
+		peer.send({ type: 'object', element: lightElement(light), override: true });
 	}
 	removeEnvLight(id);
 	return uuid;

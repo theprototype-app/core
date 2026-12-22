@@ -188,7 +188,6 @@ function grow(mesh, holder, fur, l, many, share, span, layers) {
 		fuFall: { value: new THREE.Vector3(0, -1, 0) },
 		fuTip: { value: new THREE.Vector4() },
 		fuCell: { value: 1 },
-		fuFlat: { value: 0 },
 		...(field ? { fuMap: { value: field.map }, fuArea: { value: field.where }, fuEye: { value: field.eye }, fuBase: { value: field.base } } : {}),
 		fuBones: { value: skinned ? mesh.skeleton.boneTexture : null },
 		fuBind: { value: skinned ? mesh.bindMatrix : new THREE.Matrix4() },
@@ -207,7 +206,6 @@ function grow(mesh, holder, fur, l, many, share, span, layers) {
 		const defines = { ...(skinned ? { FUR_SKIN: '' } : {}), ...(field ? { FUR_FIELD: '' } : {}) };
 		const material = new THREE.MeshStandardMaterial({ side: name === 'fur-coat' ? THREE.DoubleSide : THREE.FrontSide, roughness: 0.6, vertexColors: !!colours && !field });
 		material.defines = { ...material.defines, ...defines };
-		material.alphaToCoverage = name === 'fur-shells';
 		material.userData.neverWet = true; // it is told how wet it is
 		material.onBeforeCompile = (/** @type {any} */ s) => {
 			Object.assign(s.uniforms, u);
@@ -374,8 +372,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers) {
 			tick(performance.now());
 			look();
 			u.hsView.value.x = (camera.projectionMatrix.elements[5] * tall) / 2;
-			u.fuFlat.value = (target ? target.samples > 0 : renderer.getContext?.()?.getContextAttributes?.()?.antialias) ? 0 : 1;
-			u.hsView.value.w = u.fuFlat.value;
+			u.hsView.value.w = (target ? target.samples > 0 : renderer.getContext?.()?.getContextAttributes?.()?.antialias) ? 0 : 1;
 			ball.copy(around);
 			const seen = shown && frustum.setFromProjectionMatrix(m4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth).intersectsSphere(ball);
 			const far = Math.max(0.05, ball.distanceToPoint(q3.setFromMatrixPosition(camera.matrixWorld)));

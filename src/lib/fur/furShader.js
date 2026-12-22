@@ -207,7 +207,6 @@ const SHELL_CELL = /* glsl */ `
 varying vec4 vFuAt;
 varying vec3 vFuLay;
 uniform float fuCell;
-uniform float fuFlat;
 vec4 fuR, fuK;
 float fuCover;
 // how far from the hair of the cell at 'c', drawn long along the way it lies
@@ -240,13 +239,15 @@ const SHELL_DOT = /* glsl */ `
 		float mean = (1.0 - smoothstep(0.55, 1.0, h)) * mix(0.95, 0.12, h);
 		float far = smoothstep(0.3, 0.8, size);
 		fuCover = mix(dot3, mean, far);
-		fuR = mix(vec4(luck, 0.5), vec4(0.5), far);
+		// too fine to tell apart: streaks of several hairs, until those are too fine as well
+		vec3 lock3;
+		fuDot(at * 0.2, at * 0.2, lay, lock3);
+		lock3 = mix(lock3, vec3(0.5), smoothstep(0.3, 0.8, size * 0.2));
+		fuR = vec4(mix(luck, lock3, far), 0.5);
+		fuK.z *= mix(1.0, 0.65 + 0.7 * lock3.z, far);
 		fuK.z *= mix(0.62, 1.0, lump);
-		fuK.w = 1.0 / max(size * 3.0, 1e-3);
-		if (fuFlat > 0.5) {
-			if (fuCover <= 0.5) discard; // without smooth edges: whole pixels, a pattern would show as dots
-			fuCover = 1.0;
-		} else if (fuCover < 0.04) discard;
+		fuK.w = 1.0 / max(size * mix(3.0, 0.6, far), 1e-3);
+		if (fuCover <= 0.5) discard; // hair or none: alpha to coverage draws lines and dots on some cards
 	}
 `;
 
@@ -280,5 +281,4 @@ export const shellFragment = (s) =>
 		.replaceAll('vHsK.w', 'fuK.w')
 		.replaceAll('vHsK.z', 'fuK.z')
 		.replace('#include <common>', '#include <common>\n' + SHELL_CELL)
-		.replace('#include <clipping_planes_fragment>', () => '#include <clipping_planes_fragment>\n' + SHELL_DOT)
-		.replace('#include <opaque_fragment>', 'diffuseColor.a = fuCover;\n#include <opaque_fragment>');
+		.replace('#include <clipping_planes_fragment>', () => '#include <clipping_planes_fragment>\n' + SHELL_DOT);

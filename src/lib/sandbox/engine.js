@@ -351,12 +351,6 @@ export class SandboxReset extends Error {
 	}
 }
 
-/** The engine looks for garbage in reference cycles when its own tally has grown by half, and that tally counts 8
- * bytes a block: a few large buffers in cycles would fill the memory before it looks. This makes it look: enough
- * small cycles, by syntax alone (a script may have replaced the built-ins); they go in the same look, so the next
- * one is as near. */
-const SWEEP = 'for (let i = 0; i < 20000; i++) { const a = [0]; a[0] = a; }';
-
 /** the most text one call may carry from one foreign slot's code into another engine (characters): an event or a value
  * is far below, and the receiver pays for the memory */
 export const MAX_CROSSING = 1024 * 1024;
@@ -694,7 +688,7 @@ export class Guest {
 		if (t < (of.notBefore ?? 0)) return;
 		try {
 			if (!of.full?.()) return;
-			this.valueOf(this.vm.evalCode(SWEEP)).dispose();
+			this.valueOf(this.vm.evalCode(sources.SWEEP)).dispose();
 			const now = performance.now();
 			// a slot that fills its memory again at once pays for the time
 			if (this.slot && t - (of.sweptAt ?? 0) < 100) this.slot.used += now - t;

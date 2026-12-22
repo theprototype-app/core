@@ -103,6 +103,12 @@ export function hostError(vm, handle, most) {
 	return e;
 }
 
+/** The engine looks for garbage in reference cycles when its own tally has grown by half, and that tally counts 8
+ * bytes a block: a few large buffers in cycles would fill the memory before it looks. This makes it look: enough
+ * small cycles, by syntax alone (a script may have replaced the built-ins); they go in the same look, so the next
+ * one is as near. */
+export const SWEEP = 'for (let i = 0; i < 20000; i++) { const a = [0]; a[0] = a; }';
+
 /** loop turns between two looks at the clock (16 bytes of a large copy or fill count as one) */
 const TURNS = 16384;
 /** a function counts its own turns and hands them on this many at a time (a power of 2): most loops never touch memory for it */

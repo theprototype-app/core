@@ -639,8 +639,8 @@ describe('scanBundle', () => {
 		'pii.network': ['192.168.' + '1.20', '10.' + '0.0.5', '172.' + '16.4.4'],
 		'pii.address': ['221 Baker Street', '1600 Pennsylvania Avenue']
 	};
-	const MISSES = ['const speed = 10.5;', 'version 1.2.3.4 of 11.0.0.1', 'sk-short', 'a@b', 'tasks-and-keys', 'eyJ only one part', 'Bearer of news', 'https://example.com/a:b', 'by-alice-abc/door@1.0.0',
-		'position 12 34 56', 'color #AKIA', 'see ?s=1', 'x = 5 Street', '2026-12-21 10:30:00', '172.32.1.1 is public', 'home sweet home', 'begin private key',
+	const MISSES = ['const speed = 10.5;', 'version 1.2.3.4 of 11.0.0.1', 'sk-short', 'a@b', 'tasks-and-keys', 'eyJ only one part', 'Bearer of news', 'https://example.com/a:b', 'by-alice-abc/door@1.0.0', // leakcheck: allow (test vector)
+		'position 12 34 56', 'color #AKIA', 'see ?s=1', 'x = 5 Street', '2026-12-21 10:30:00', '172.32.1.1 is public', 'home sweet home', 'begin private key', // leakcheck: allow (test vector)
 		'password = input.value', 'label: "Password"', 'password: ""', 'Authorization: none', 'x-api-key: short'];
 	test('every rule has a vector that hits', () => {
 		expect(Object.keys(HITS).sort()).toEqual(B.SCAN_RULES.map((r) => r.rule).sort());

@@ -121,7 +121,7 @@ describe('meshTest.js', () => {
 		const r = await testMeshProvider({ kind: 'comfyui', baseUrl: 'https://gw.example.net', apiKey: 'tok' });
 		expect(r.detail).toMatch(REFUSED);
 		calls = stubFetch(() => json({}));
-		const ok = await testMeshProvider({ kind: 'comfyui', baseUrl: 'http://192.168.0.20:8188', apiKey: '', workflowJson: '{"1":{"text":"{{PROMPT}}"}}' });
+		const ok = await testMeshProvider({ kind: 'comfyui', baseUrl: 'http://192.168.0.20:8188', apiKey: '', workflowJson: '{"1":{"text":"{{PROMPT}}"}}' }); // leakcheck: allow (test vector)
 		expect(ok.ok).toBe(true);
 		expect('redirect' in calls[0].init).toBe(false);
 	});
@@ -169,7 +169,7 @@ describe('meshAdapters/meshy.js', () => {
 describe('meshAdapters/comfyui.js', () => {
 	const workflowJson = '{"1":{"inputs":{"text":"{{PROMPT}}"}}}';
 	const keyed = { kind: 'comfyui', label: 'ComfyUI', baseUrl: 'https://gw.example.net', apiKey: 'tok-secret', workflowJson };
-	const lan = { ...keyed, baseUrl: 'http://192.168.0.20:8188', apiKey: '' };
+	const lan = { ...keyed, baseUrl: 'http://192.168.0.20:8188', apiKey: '' }; // leakcheck: allow (test vector)
 	it('submit with a token: stops at a redirect', async () => {
 		const calls = stubFetch(() => REDIRECT);
 		const e = await comfyui.submit(keyed, { prompt: 'a chair', seed: 1 }).catch((x) => x);

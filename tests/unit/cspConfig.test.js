@@ -22,14 +22,14 @@ describe('csp.config', () => {
 				VITE_CSP_SCRIPT_SRC: "https://beacon.example 'self'",
 				VITE_CSP_CONNECT_SRC: 'self https://api.example',
 				VITE_PEER_SECURE: 'false',
-				VITE_PEER_HOST: '10.0.0.5',
+				VITE_PEER_HOST: '10.0.0.5', // leakcheck: allow (test vector)
 				VITE_PEER_PORT: '9000'
 			})
 		);
 		expect(d['script-src']).toEqual(['self', 'wasm-unsafe-eval', 'blob:', 'https://cloud.example', 'https://beacon.example']);
 		expect(d['connect-src']).toEqual(['self', 'https://api.example', 'https://cloud.example']);
-		const lan = /** @type {Record<string, string[]>} */ (cspDirectives({ VITE_PEER_SECURE: 'false', VITE_PEER_HOST: '10.0.0.5', VITE_PEER_PORT: '9000' }));
-		expect(lan['connect-src']).toContain('ws://10.0.0.5:9000');
+		const lan = /** @type {Record<string, string[]>} */ (cspDirectives({ VITE_PEER_SECURE: 'false', VITE_PEER_HOST: '10.0.0.5', VITE_PEER_PORT: '9000' })); // leakcheck: allow (test vector)
+		expect(lan['connect-src']).toContain('ws://10.0.0.5:9000'); // leakcheck: allow (test vector)
 		expect(cspDirectives({ VITE_CSP: 'off' })).toBeNull();
 	});
 

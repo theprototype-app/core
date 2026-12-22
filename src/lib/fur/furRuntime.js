@@ -408,7 +408,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers) {
 		const width = grass ? blade(f, scale) * scale : ((shells ? 2.6 : 4) * roots.area * scale * scale) / (Math.max(1, want) * reach);
 		// a long coat has a short undercoat: its layers would stand too far apart and show as dashes
 		u.hsForm.value.set(Math.min(width, reach * (grass ? 0.12 : 0.09)), 0, Math.min(1, 0.05 / Math.max(f.length, 1e-3)), 0);
-		u.fuCell.value = (0.4 + f.density) / (Math.max(hair, (hair * 0.025) / Math.max(f.length, 1e-3)) * 0.034);
+		u.fuCell.value = (0.4 + f.density) / (Math.max(hair * u.hsForm.value.z, (hair * 0.025) / Math.max(f.length, 1e-3)) * 0.034);
 	}
 	write(fur);
 	see();

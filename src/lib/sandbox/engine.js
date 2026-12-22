@@ -425,14 +425,18 @@ export class Guest {
 			if (this.life.dead) throw new SandboxReset(); // broken by a call inside this one
 			return out;
 		} catch (error) {
-			if (!this.life.dead) throw error;
-			if (this.life.blamed) throw new SandboxReset();
-			sources.blame(this.life, active, activeCode, activeAt, stop, heavy);
-			if (this.slot ? this.slot.paused : codeStopped(code)) throw this.slot ? pausedError(this.slot) : new SandboxPaused('', pausedText(code));
-			throw new SandboxReset();
+			throw this.life.dead ? this.broken(code) : error;
 		} finally {
 			this.exit();
 		}
+	}
+
+	/** the engine ended under a call of `code`: whoever did it is stopped @param {string} code @returns {Error} what the call throws */
+	broken(code) {
+		if (this.life.blamed) return new SandboxReset();
+		sources.blame(this.life, active, activeCode, activeAt, stop, heavy);
+		if (this.slot ? this.slot.paused : codeStopped(code)) return this.slot ? pausedError(this.slot) : new SandboxPaused('', pausedText(code));
+		return new SandboxReset();
 	}
 
 	/**
@@ -623,7 +627,7 @@ export class Guest {
 		const slot = this.slot;
 		active[active.length] = slot;
 		activeCode[activeCode.length] = code;
-		activeAt[activeAt.length] = now;
+		activeAt[active.length - 1] = now;
 		if (slot && slot.open++ === 0) slot.started = now;
 		if (depth++ === 0) deadline = now + ENTRY_DEADLINE_MS;
 	}
@@ -632,7 +636,6 @@ export class Guest {
 		const slot = this.slot;
 		active.length--;
 		activeCode.length--;
-		activeAt.length--;
 		this.running = '';
 		if (--depth === 0) deadline = 0;
 		if (slot && --slot.open === 0) {
@@ -766,7 +769,7 @@ const slots = new Map();
 const active = [];
 /** the code text each of those calls runs ('' = the app's own bookkeeping) @type {string[]} */
 const activeCode = [];
-/** when each of them started @type {number[]} */
+/** when each of them started (what is past their number is old) @type {number[]} */
 const activeAt = [];
 
 /** 116: the foreign slot whose code is running right now (innermost guest call), else null. Host work

@@ -201,7 +201,7 @@ export function blame(of, active, activeCode, activeAt, stop, heavy) {
 	if (of.slowAt) {
 		let most = -1;
 		for (let i = 0; i < active.length; i++) {
-			const own = (activeAt[i + 1] ?? of.slowAt) - activeAt[i];
+			const own = (i + 1 < active.length ? activeAt[i + 1] : of.slowAt) - activeAt[i];
 			if (whose(i) && own > most) (most = own), (at = i);
 		}
 	} else {
@@ -225,7 +225,7 @@ const STEP = 64;
 const LARGE = 1024;
 /** the engine asks its interrupt handler every so many jumps and calls of guest code, whatever lies between two of
  * them: the published count, and the one it gets (code with few jumps ran for seconds) */
-const POLL_WAS = 10000, POLL = 256;
+const POLL_WAS = 10000, POLL = 1024;
 /** the import `tick` is called through: the interrupt handler's, with a runtime that cannot be (a null pointer) */
 const INTERRUPT = 'i';
 
@@ -343,6 +343,7 @@ export function withClock(src) {
 	// instruction and ask the handler themselves (counting them would cost a fifth of every script's speed); they are
 	// found in a first pass over it. Its other loops are counted: how long they are is up to the script
 	// (a name looked up along a chain of objects, or among names that share a place in a table)
+	// Not counted: the flat ones that write. They lay out the arguments and variables of one call, 65,535 at most
 	let interpreter = 0;
 	p = code.rest;
 	for (let i = 0, most = 0; i < code.count; i++) {
@@ -353,6 +354,8 @@ export function withClock(src) {
 	let polls = 0;
 	/** where the interpreter's own two loops start @type {Set<number> | null} */
 	let dispatch = null;
+	/** its loops that write, with no loop or call inside @type {Set<number>} */
+	const copies = new Set();
 	/** @type {(Uint8Array | number[])[]} */
 	const bodies = [];
 	/** where each function charges, for the compiler: hardly ever (it then keeps that out of the loop's way: half the cost).
@@ -384,9 +387,12 @@ export function withClock(src) {
 		const check = (/** @type {number} */ at, more = CHECK, from = at) => ((counts = true), put(at, more, from));
 		/** what is open around the instruction, innermost last: where a loop starts, 0 = a block @type {number[]} */
 		const around = [];
+		// (in the first pass) the last loop that opened, while nothing in it is a loop or a call; does it write?
+		let flat = 0;
+		let writes = false;
 		const again = (/** @type {number} */ up) => {
 			const loop = around[around.length - 1 - up];
-			return loop > 0 && (i !== interpreter || !dispatch?.has(loop));
+			return loop > 0 && (i !== interpreter || !dispatch?.has(loop)) && !copies.has(loop);
 		};
 		while (p < end) {
 			const at = p;
@@ -395,8 +401,10 @@ export function withClock(src) {
 			else if (op === 0x03) {
 				skip();
 				around.push(at);
+				if (looking) flat = at, writes = false;
+			} else if (op === 0x0b) {
+				if (around.pop() === flat && flat && writes) copies.add(flat), (flat = 0);
 			}
-			else if (op === 0x0b) around.pop();
 			else if (op === 0x0c) again(num()) && check(at);
 			else if (op === 0x0d) {
 				// only a turn that is taken counts: if (…) { check; go on }
@@ -408,13 +416,14 @@ export function withClock(src) {
 				for (let n = labels + 1; n > 0; n--) any = again(num()) || any;
 				if (any) check(at);
 				if (labels > 100) for (const loop of around) if (loop) looking?.add(loop);
-			} else if (op === 0x10 || (op >= 0x20 && op <= 0x26)) skip();
+			} else if (op === 0x10) skip(), (flat = 0);
+			else if (op >= 0x20 && op <= 0x26) skip();
 			else if (op === 0x41) {
 				// the engine's own count is set again (a store): sooner
 				if (num() === POLL_WAS && src[p] === 0x36) put(at, [0x41, ...sleb(POLL)], p), polls++;
 			} else if (op === 0x42 || op === 0x3f || op === 0x40 || op === 0xd0 || op === 0xd2) skip();
-			else if (op === 0x11) skip(), skip(), put(at, NOW);
-			else if (op >= 0x28 && op <= 0x3e) skip(), skip();
+			else if (op === 0x11) skip(), skip(), put(at, NOW), (flat = 0);
+			else if (op >= 0x28 && op <= 0x3e) skip(), skip(), (writes ||= op >= 0x36);
 			else if (op === 0x1c) for (let n = num(); n > 0; n--) p++;
 			else if (op === 0x43) p += 4;
 			else if (op === 0x44) p += 8;

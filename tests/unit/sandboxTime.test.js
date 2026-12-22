@@ -53,6 +53,7 @@ const SLOW = {
 	'much code between two jumps': `let x = 0, y = 1; for (let i = 0; i < 20000; i++) { ${'x = x + y;'.repeat(20000)} } return x;`,
 	'a name looked up along a long chain': `let o = {}; for (let i = 0; i < 50000; i++) o = Object.create(o); ${'o.zz;'.repeat(4000)} return 1;`,
 	'built-ins that call each other': `let p = {}; for (let i = 0; i < 300; i++) p = new Proxy(p, {}); const f = () => { ${'p.x;'.repeat(8000)} }; for (let i = 0; i < 20; i++) f(); return 1;`,
+	'calls with many arguments': `const a = Array(60000).fill(1), f = () => 1; const g = new Function('f', 'a', ${JSON.stringify('f(...a);f.apply(null,a);'.repeat(4000))}); for (let i = 0; i < 20; i++) g(f, a); return 1;`,
 	'a pattern that backtracks': `return /^(a+)+$/.test('a'.repeat(29) + 'b') ? 1 : 0;`,
 	'a sort without a compare function': `const a = [], p = 'y'.repeat(20000); for (let i = 0; i < 1500; i++) a.push(p + ((i * 7919) % 1500)); for (let k = 0; k < 20; k++) a.toSorted(); return a.length;`
 };

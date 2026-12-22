@@ -533,6 +533,8 @@ export function capRise(feet, rise, wantY, ground, ny, exempt) {
 /** mac-sun-creep: the most a walker that STARTS inside something is lifted out of it at once (the autostep height:
  * anything taller is a wall, left to the controller) */
 export const START_LIFT = 0.3;
+/** a grounded step that got less than this share of the way it was asked is tried again on the level (sweepStep) */
+const STALL_SHARE = 0.8;
 /** how far the capsule must be from where it was left for a frame to count as a START (a spawn, a respawn, a new capsule) */
 const START_JUMP = 0.25;
 const _noTurn = { x: 0, y: 0, z: 0, w: 1 };
@@ -596,10 +598,36 @@ export function easeRestGap(gap, target, dt) {
 export function startLift(world, collider, centre, offset, flags, groups, solid) {
 	const shape = collider.shape;
 	if (!world.intersectionWithShape(centre, _noTurn, shape, flags, groups, collider, undefined, solid)) return 0;
-	const from = { x: centre.x, y: centre.y + START_LIFT, z: centre.z };
+	// a hair over START_LIFT: a start exactly that deep has its top touching, which rapier 0.21 calls an overlap
+	const reach = START_LIFT + 1e-3;
+	const from = { x: centre.x, y: centre.y + reach, z: centre.z };
 	if (world.intersectionWithShape(from, _noTurn, shape, flags, groups, collider, undefined, solid)) return 0;
-	const hit = world.castShape(from, _noTurn, _down, shape, offset, START_LIFT, false, flags, groups, collider, undefined, solid);
-	return hit ? Math.max(0, START_LIFT - hit.time_of_impact) : 0;
+	const hit = world.castShape(from, _noTurn, _down, shape, offset, reach, false, flags, groups, collider, undefined, solid);
+	return hit ? Math.min(START_LIFT, Math.max(0, reach - hit.time_of_impact)) : 0;
+}
+
+/**
+ * One step of the walker's sweep: rapier's controller, asked again on the level when it stalls. Since rapier 0.20 a
+ * step over flat ground sometimes stops where it touches the ground under it (up to 1 step in 4 on the app's 1000 m
+ * slab, so the walk was a third slower). The level step has no ground to stop at; it is taken only when it gets
+ * further, so a real wall still holds. Exported for the unit tests.
+ * @param {any} controller @param {any} capsule @param {{x: number, y: number, z: number}} want
+ * @param {number} [flags] @param {number} [groups] @param {(collider: any) => boolean} [solid]
+ * @returns {{moved: {x: number, y: number, z: number}, grounded: boolean}}
+ */
+export function sweepStep(controller, capsule, want, flags, groups, solid) {
+	const take = (/** @type {{x: number, y: number, z: number}} */ d) => {
+		controller.computeColliderMovement(capsule, d, flags, groups, solid);
+		const m = controller.computedMovement();
+		return { moved: { x: m.x, y: m.y, z: m.z }, grounded: !!controller.computedGrounded() };
+	};
+	const first = take(want);
+	const asked = Math.hypot(want.x, want.z);
+	const went = Math.hypot(first.moved.x, first.moved.z);
+	if (!(want.y < 0) || !first.grounded || went >= asked * STALL_SHARE) return first;
+	const level = take({ x: want.x, y: 0, z: want.z });
+	if (Math.hypot(level.moved.x, level.moved.z) > went + 1e-4) return { moved: level.moved, grounded: true };
+	return take(want); // the controller's own answers (collisions, grounded) are the first move's again
 }
 
 // ---- tiers 2 and 3: the floor without a world -------------------------------
@@ -849,8 +877,8 @@ export function resolveWalk(feetPos, height, dt, desired, opts = {}) {
 				// a level marks so. Without the flag the sweep treated every one as a wall (measured: the
 				// open front door of the Tavern held the walker at its threshold, a sensor trim there)
 				const want = { x: dx / parts, y: pdy, z: dz / parts };
-				controller.computeColliderMovement(capsule, want, sensorsExcluded, playerInteractionGroups(), solid);
-				let moved = controller.computedMovement();
+				let step = sweepStep(controller, capsule, want, sensorsExcluded, playerInteractionGroups(), solid);
+				let moved = step.moved;
 				let capGround = false; // mac-walker-upkick-2: a capped kick that ends resting on the ground under it
 				// mac-walk-sweep: A MOVE MUST NOT END WITH THE FEET UNDER THE SURFACE BELOW THEM. Rapier's capsule cast
 				// misreads the app's 1000 m ground slab (surfaceUnder), and the controller never resolves what it starts
@@ -866,8 +894,8 @@ export function resolveWalk(feetPos, height, dt, desired, opts = {}) {
 				if (moved.y < want.y - 1e-4 && below !== null && feet + moved.y < below - SNAP_SLOP) {
 					controller.disableSnapToGround?.();
 					try {
-						controller.computeColliderMovement(capsule, want, sensorsExcluded, playerInteractionGroups(), solid);
-						moved = controller.computedMovement();
+						step = sweepStep(controller, capsule, want, sensorsExcluded, playerInteractionGroups(), solid);
+						moved = step.moved;
 					} finally {
 						controller.enableSnapToGround?.(SNAP_TO_GROUND);
 					}
@@ -915,7 +943,7 @@ export function resolveWalk(feetPos, height, dt, desired, opts = {}) {
 					fell += floorNow - feet;
 					feet = floorNow;
 				}
-				grounded = clamped || stoodBack || capGround || !!controller.computedGrounded();
+				grounded = clamped || stoodBack || capGround || step.grounded;
 				if (grounded && vyPart < 0) vyPart = 0;
 			}
 			if (useGravity) vy = vyPart;

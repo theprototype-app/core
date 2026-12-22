@@ -1,4 +1,4 @@
-// @ts-nocheck — plain fixtures
+// @ts-nocheck: plain fixtures
 // Two linked objects that both draw through a clone of their own (wet, swaying) keep an edit made to both: the
 // reconcile used to lend one mesh's clone to the other, which then cloned again from the ORIGINAL, back at the old colour.
 import { describe, it, expect } from 'vitest';

@@ -2,3 +2,4 @@
 - **Fans and wind tunnels**: Add, Effects, Fan or Wind tunnel. Wire a lever to switch one on. In the node editor: Wind Zone (a fan, a tunnel or a blast), Read Wind (for a windmill or a weather vane) and Set Wind (a storm that starts when you say so).
 - **The connected AI can set the wind** along with the sky ("make it a stormy night").
 - **Fixed: Wind Sway on a single object** bends it from its own foot or pole wherever it stands. Away from the middle of the scene a flag stayed stiff and a post slid sideways.
+- **Fixed: two swaying objects in the Cinematic view** each move with their own settings. Two Wind Sways (or two Body Waves) could both be drawn with the settings of one.

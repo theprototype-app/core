@@ -78,8 +78,7 @@ export function blowScatter(mesh, holder, follow, geometries) {
 	const uniforms = {
 		swDir: { value: new THREE.Vector4(1, 0, 0, 0) },
 		swGust: { value: new THREE.Vector4() },
-		swLeaf: { value: new THREE.Vector4(foot, 1 / height, 0, 0) },
-		swCopies: { matrix: mesh.instanceMatrix } // no uniform: the Cinematic twin reads where each copy stands (fxCover.js)
+		swLeaf: { value: new THREE.Vector4(foot, 1 / height, 0, 0) }
 	};
 	if (!addDeformer(mesh, ID, { kind: ID, prefix: 'sw', key: ID + '4', decl: DECL, vertex: VERTEX, uniforms })) return;
 	live.set(mesh, { uniforms, holder, lean: leanOf(height * scale) * follow });

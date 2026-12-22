@@ -142,11 +142,26 @@ describe('fxCoverKind', () => {
 describe('scattered plants', () => {
 	it.each([40, 3000])('a set of %i copies gets its Cinematic twin material', (n) => {
 		const mesh = new THREE.InstancedMesh(new THREE.ConeGeometry(), new THREE.MeshStandardMaterial(), n);
-		addDeformer(mesh, 'scatterwind', { kind: 'scatterwind', prefix: 'sw', key: 'k', decl: '', vertex: '#include <begin_vertex>', uniforms: { swDir: { value: new THREE.Vector4() }, swGust: { value: new THREE.Vector4() }, swLeaf: { value: new THREE.Vector4() }, swCopies: { matrix: mesh.instanceMatrix } } });
+		addDeformer(mesh, 'scatterwind', { kind: 'scatterwind', prefix: 'sw', key: 'k', decl: '', vertex: '#include <begin_vertex>', uniforms: { swDir: { value: new THREE.Vector4() }, swGust: { value: new THREE.Vector4() }, swLeaf: { value: new THREE.Vector4() } } });
 		const { fx } = coverOf(mesh);
 		fx.scan();
 		expect(fx.stats().errors).toEqual([]);
 		expect(fx.stats().deform).toBe(1);
+	});
+});
+
+describe('two objects with the same deformer', () => {
+	it('each keeps its own settings: their programs are not shared, and the key is handed back', () => {
+		const a = deformedMesh(['windsway']);
+		const b = deformedMesh(['windsway']);
+		const before = a.material.customProgramCacheKey();
+		expect(b.material.customProgramCacheKey()).toBe(before);
+		const { fx } = coverOf(a, b);
+		fx.scan();
+		expect(a.material.customProgramCacheKey()).not.toBe(b.material.customProgramCacheKey());
+		fx.undo();
+		expect(a.material.customProgramCacheKey()).toBe(before);
+		expect(b.material.customProgramCacheKey()).toBe(before);
 	});
 });
 

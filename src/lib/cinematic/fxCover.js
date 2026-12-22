@@ -81,14 +81,6 @@ export function createFxCover(o) {
 		return bufferAttribute(a);
 	}
 
-	/**
-	 * One column of an InstancedMesh's matrix for the copy being drawn, bound the way three's own instancing binds it
-	 * (a small set as a uniform buffer, a large one as an instanced attribute). @param {any} matrix @param {number} at 0, 4, 8 or 12 */
-	const instanceColumn = (matrix, at) =>
-		matrix.count <= 1024
-			? T.buffer(matrix.array, 'mat4', Math.max(matrix.count, 1)).element(T.instanceIndex).element(at / 4)
-			: T.instancedBufferAttribute(new W.InterleavedBufferAttribute(matrix, 4, at));
-
 	/** a uniform that follows a GLSL uniform holder (same object, same value, every render) @param {{ value: any }} holder */
 	const bridge = (holder) => uniform(holder.value).onRenderUpdate(() => holder.value);
 	/** bridges for every uniform in a holder map @param {Record<string, { value: any }>} holders */
@@ -497,14 +489,15 @@ export function createFxCover(o) {
 			return p.add(u.wsFromRoot.mul(u.wsBend.mul(off).add(u.wsCross.mul(select(u.wsBlow.w.greaterThan(0.5), off.mul(0.35), float(0)))).add(u.wsBlow.xyz.mul(pow(U, 1.5)))));
 		},
 		// wind/scatterWind.js: p is already in the host's frame here (three applies the instance matrix first)
-		scatterwind(u, p, raw) {
+		scatterwind(u, p) {
 			const G = u.swGust;
 			const U = clamp(positionGeometry.y.sub(u.swLeaf.x).mul(u.swLeaf.y), 0, 1);
-			// where the copy stands and which way it is up: its instance matrix, read as the vertex half does
-			const m = raw.swCopies.matrix;
-			const upright = instanceColumn(m, 4).xyz;
+			// where the copy stands and which way it is up. By reference: a set's meshes share one material, and each has its
+			// own matrices (a buffer named here would be the first mesh's for all of them)
+			const m = T.referenceAttribute('instanceMatrix', 'mat4');
+			const upright = m.element(1).xyz;
 			const tall = max(length(upright), 1e-6);
-			const at = { origin: instanceColumn(m, 12).xyz, up: upright.div(tall), tall };
+			const at = { origin: m.element(3).xyz, up: upright.div(tall), tall };
 			const lag = dot(at.origin, u.swDir.xyz).mul(G.w);
 			const g = sin(G.x.sub(lag.mul(GUST_RATES[0]))).mul(0.6).add(sin(G.y.sub(lag.mul(GUST_RATES[1]))).mul(0.4)).mul(G.z).mul(0.6).add(1).pow(2);
 			const S = u.swDir.w.mul(g.add(sin(u.swLeaf.z.add(dot(at.origin, vec3(2.1, 1.7, 2.6)))).mul(0.2)));
@@ -666,13 +659,20 @@ export function createFxCover(o) {
 			if (rec) undoDeform(m);
 			return;
 		}
-		m.positionNode = deformNode(specs);
+		if (rec) m.customProgramCacheKey = rec.key;
+		const key = m.customProgramCacheKey;
+		const node = (m.positionNode = deformNode(specs));
+		// a deformer's program key says only its kind, and the renderer shares a build (with the FIRST material's uniform
+		// nodes) between equal keys: two swaying objects were both drawn with the settings of one
+		m.customProgramCacheKey = () => key.call(m) + '|node' + node.id;
 		m.needsUpdate = true;
-		deforms.set(m, { mesh, sig });
+		deforms.set(m, { mesh, sig, key });
 	}
 
 	/** @param {any} m */
 	function undoDeform(m) {
+		const rec = deforms.get(m);
+		if (rec) m.customProgramCacheKey = rec.key;
 		delete m.positionNode;
 		m.needsUpdate = true;
 		deforms.delete(m);

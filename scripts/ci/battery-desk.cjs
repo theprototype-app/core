@@ -446,7 +446,8 @@ function previousRelease(root) {
  * The tiers one attempt runs in (mac-skip-is-red-sweep-2, claude:9 ruling 1 Dec): E2E_TIER for h.sectionNotRun, which
  * prints `SECTION NOT RUN` for a section of ANOTHER tier and goes red (rc 2) for a section of this one. BATTERY_TIER is
  * the pass (`built` under --built-only, `compat` under --compat, `production` for the post-deploy checks); `gpu` is a
- * desk.gpu suite on a GPU slot; `deck-local` is a desk.local suite on a Deck's own slot. Pure.
+ * desk.gpu suite on a GPU slot; `deck-local` is a desk.local suite on a Linux desk's own slot
+ * (a home under /home, never a GitHub job; a Mac has none). Pure.
  * @param {DeskBattery} b @param {string} name @param {NodeJS.ProcessEnv} env @param {string} [home]
  * @returns {string[]}
  */
@@ -455,7 +456,7 @@ function runTiersOf(b, name, env, home = require('os').homedir()) {
 	// S5 (claude:9 on #814): no pass tier = the dev-server pass, the tier of a section only a dev server can make
 	if (!out.length) out.push('dev');
 	if (b.desk?.gpu?.includes(name) && env.PW_GPU_ALL !== '0') out.push('gpu');
-	if (b.desk?.local?.includes(name) && !env.E2E_PC && !env.E2E_REMOTE && !onGpuSlot(env) && /^\/home\/deck\b/.test(home)) out.push('deck-local');
+	if (b.desk?.local?.includes(name) && !env.E2E_PC && !env.E2E_REMOTE && !onGpuSlot(env) && !env.GITHUB_ACTIONS && /^\/home\//.test(home)) out.push('deck-local');
 	return [...new Set(out)];
 }
 
@@ -484,7 +485,7 @@ function attempt(b, name, root, logFile) {
 	// the compat pass: the old builds it serves (COMPAT_SERVED, set by run --compat) on the env names desk.compat gives
 	if (compatServed) Object.assign(env, compatEnv(evidenceFlags ? { ...b, desk: { ...b.desk, compat: evidencePlan(b).spec } } : b, name, compatServed.urls, compatServed.dirOf, compatServed.previous));
 	if (evidenceFlags?.[name]) Object.assign(env, evidenceFlags[name]);
-	// MOD:x U2 reads fakeXR.cjs from core: the tree under test is core (it was a /home/deck path, #771 table row 17)
+	// MOD:x U2 reads fakeXR.cjs from core: the tree under test is core (it was a fixed path, #771 table row 17)
 	if (name.startsWith('MOD:')) env.CORE_DIR ||= root;
 	// desk.built-serve: the suite serves build/ itself on APP_URL's port, so it gets a port of its own
 	if (b.desk?.['built-serve']?.includes(name) && process.env.BATTERY_SERVE_PORT) env.APP_URL = servePortUrl(env.APP_URL || 'https://localhost/', process.env.BATTERY_SERVE_PORT);

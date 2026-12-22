@@ -68,7 +68,7 @@ const res = (bytes, headers = {}, status = 200) => new Response(bytes, { status,
 describe('texture sources', () => {
 	it('takes https only, never a local address or a login', () => {
 		expect(core.checkTextureUrl('https://example.com/a.png').ok).toBe(true);
-		for (const bad of ['http://example.com/a.png', 'file:///etc/passwd', 'data:image/png;base64,AAAA', 'https://localhost/a.png', 'https://127.0.0.1/a.png', 'https://192.168.1.2/a.png', 'https://10.0.0.1/a.png', 'https://[::1]/a.png', 'https://printer.local/a.png', 'https://u:p@example.com/a.png'])
+		for (const bad of ['http://example.com/a.png', 'file:///etc/passwd', 'data:image/png;base64,AAAA', 'https://localhost/a.png', 'https://127.0.0.1/a.png', 'https://192.168.1.2/a.png', 'https://10.0.0.1/a.png', 'https://[::1]/a.png', 'https://printer.local/a.png', 'https://u:p@example.com/a.png']) // leakcheck: allow (test vector)
 			expect(core.checkTextureUrl(bad).ok, bad).toBe(false);
 	});
 	it('keeps 1.48.0\'s refusal of a raw string', () => {
@@ -106,7 +106,7 @@ describe('texture sources', () => {
 	});
 	// 85a-int security look: the texture fetch keeps add_image's rules (each red before the 85a-int fix)
 	it('refuses an address it LANDED on after a redirect into the local network', async () => {
-		const landed = Object.defineProperty(res(PNG), 'url', { value: 'https://192.168.1.10/cam.png' });
+		const landed = Object.defineProperty(res(PNG), 'url', { value: 'https://192.168.1.10/cam.png' }); // leakcheck: allow (test vector)
 		expect((await fetchTextureUrl('https://example.com/a.png', async () => landed)).error).toMatch(/redirected/);
 		const fine = Object.defineProperty(res(PNG), 'url', { value: 'https://cdn.example.com/a.png' });
 		expect((await fetchTextureUrl('https://example.com/a.png', async () => fine)).type).toBe('image/png');
@@ -130,9 +130,9 @@ describe('texture sources', () => {
 		}
 	});
 	it('one private-host rule with add_image: .internal and the carrier-grade NAT range are refused too', () => {
-		for (const u of ['https://metadata.google.internal/x.png', 'https://100.64.0.1/x.png', 'https://[::1]/x.png', 'https://2130706433/x.png', 'https://printer.local/x.png'])
+		for (const u of ['https://metadata.google.internal/x.png', 'https://100.64.0.1/x.png', 'https://[::1]/x.png', 'https://2130706433/x.png', 'https://printer.local/x.png']) // leakcheck: allow (test vector)
 			expect(core.checkTextureUrl(u).ok, u).toBe(false);
-		expect(core.checkTextureUrl('https://100.128.0.1/x.png').ok).toBe(true);
+		expect(core.checkTextureUrl('https://100.128.0.1/x.png').ok).toBe(true); // leakcheck: allow (test vector)
 	});
 	it('a stray % in the file name does not throw', async () => {
 		const ok = await fetchTextureUrl('https://example.com/100%25%zz.png', async () => res(PNG));

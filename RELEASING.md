@@ -26,6 +26,9 @@ publishes a GitHub Release with generated notes.
 MAJOR = a breaking file-format or wire-protocol change (`SESSION_FORMAT` /
 `MODULE_FORMAT` bumps, incompatible peer messages).
 
+**No private machine details.** Before the tag, `npm run check:privacy -- --all` reads every line of the tree (CI reads
+only the lines a change adds). Host and user names come from the local leakcheck list, never from this repo.
+
 **Load every script before the tag (claude:9 ruling, 1.91.0).** v1.91.0 was first pushed at 292c20415 with
 `scripts/perf-levels.cjs` reading `os` ten lines above its `require` (205967cc3): every perf-budget part died at
 load, release.yml never released, and the tag was moved to the one-line fix. The Deck batteries never load the CI

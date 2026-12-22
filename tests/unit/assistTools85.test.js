@@ -581,9 +581,9 @@ describe('add_image: the rules', () => {
 
 	it('COUNTERFACTUAL: https only, no logins, nothing on this machine or its network', () => {
 		expect(img.checkImageUrl('https://example.com/a.png')).toEqual({ url: 'https://example.com/a.png' });
-		for (const bad of ['http://example.com/a.png', 'data:image/png;base64,AAAA', 'file:///etc/passwd', 'javascript:alert(1)', 'nope', 'https://me:pw@example.com/a.png', 'https://localhost/a.png', 'https://127.0.0.1/a.png', 'https://10.0.0.8/a.png', 'https://192.168.1.1/a.png', 'https://172.16.0.1/a.png', 'https://169.254.169.254/latest', 'https://[::1]/a.png', 'https://printer.local/a.png'])
+		for (const bad of ['http://example.com/a.png', 'data:image/png;base64,AAAA', 'file:///etc/passwd', 'javascript:alert(1)', 'nope', 'https://me:pw@example.com/a.png', 'https://localhost/a.png', 'https://127.0.0.1/a.png', 'https://10.0.0.8/a.png', 'https://192.168.1.1/a.png', 'https://172.16.0.1/a.png', 'https://169.254.169.254/latest', 'https://[::1]/a.png', 'https://printer.local/a.png']) // leakcheck: allow (test vector)
 			expect(img.checkImageUrl(bad).error, bad).toBeTruthy();
-		expect(img.checkImageUrl('https://172.32.0.1/a.png').url).toBeTruthy();
+		expect(img.checkImageUrl('https://172.32.0.1/a.png').url).toBeTruthy(); // leakcheck: allow (test vector)
 	});
 
 	it('the bytes decide: a web page, an SVG and an empty file are refused by name', () => {

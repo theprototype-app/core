@@ -14,7 +14,7 @@
 
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
-import { newGuest, newForeignGuest, guestSources, sandboxNow, foreignPlay, runningKit, inKitScope, ownFunction, nestedTooDeep, codeStopped, TOO_DEEP, PAUSED_TEXT } from './engine.js';
+import { newGuest, newForeignGuest, guestSources, sandboxNow, foreignPlay, runningKit, inKitScope, ownFunction, nestedTooDeep, codeStopped, TOO_DEEP, pausedText } from './engine.js';
 import { verdictFor, capOf, refusalText, CAPS } from './capabilities.js';
 import { isDroppedKey } from '../userDataKeys.js'; // fix-autosave-stamp: a leaf
 import { registerParkHook } from '../parkHooks.js';
@@ -451,7 +451,7 @@ export function scriptSandboxReady() {
  */
 export function compileInGuest(key, shape, body, slotKey = '') {
 	if (nestedTooDeep(body)) return 'InternalError: ' + TOO_DEEP;
-	if (!slotKey && codeStopped(body)) return PAUSED_TEXT;
+	if (!slotKey && codeStopped(body)) return pausedText(body);
 	const g = scriptGuest(slotKey);
 	if (!g) return null;
 	if (slotKey) slotOfId.set(key, slotKey);

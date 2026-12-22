@@ -129,7 +129,7 @@ const BODY = /* glsl */ `
 			float h = tpWetHash(vec3(col, 11.0, 3.0));
 			float run = fract(wetP.y * 0.5 + tpWet[0].z * (0.1 + 0.1 * floor(h * 4.0)) + h);
 			float at = fract(x) - 0.5;
-			float streak = smoothstep(0.32, 0.1, abs(at)) * smoothstep(0.0, 0.03, run) * smoothstep(0.55, 0.1, run) * step(0.45, h);
+			float streak = (1.0 - smoothstep(0.1, 0.32, abs(at))) * smoothstep(0.0, 0.03, run) * (1.0 - smoothstep(0.1, 0.55, run)) * step(0.45, h);
 			wetSlope += side * at * 2.2 * streak * wetSteep * wetFilm * wetNear * min(1.0, tpWet[0].w + 0.25);
 		}
 	#endif

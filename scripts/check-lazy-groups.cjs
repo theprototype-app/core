@@ -27,6 +27,9 @@ const { pageRoots, closure } = require('./boot-size.cjs');
  * the first choice is a group nothing imports statically (see CLAUDE.md, boot-diet notes).
  */
 const ALLOWED = {
+	'coat-run': {
+		'src/lib/ai/propPaths/index.js': 'the AI\'s object fields (themselves lazy) write hair and fur records with the Inspector\'s own functions'
+	},
 	'vr-game-input': {
 		vrControls: 'the VR controls: Scene starts VR game input when they load (one fetch)',
 		pointer: 'the VR pointer reads the game surface rows',

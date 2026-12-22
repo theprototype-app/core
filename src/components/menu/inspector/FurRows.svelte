@@ -8,6 +8,8 @@
 	import { setObjectFur } from '$lib/fur/furActions.js';
 	import { furOf, furPresetOf, FUR_DEFAULTS, FUR_PRESETS } from '$lib/fur/furCore.js';
 
+	const FOX = '#b06a30'; // tokens-ok: a fur colour default (data, not UI)
+
 	/** @type {{ uuid: string }} */
 	let { uuid } = $props();
 	/** @param {any} group @param {string} id */
@@ -50,7 +52,7 @@
 	{#each colours as [key, label] (key)}
 		<PropRow {label} changed={!!fur[key]} onreset={() => setObjectFur(uuid, { [key]: null })} resetLabel="Use the object's own colour">
 			{#snippet control()}
-			<input type="color" id={'fur-' + key} class="h-6 w-8 cursor-pointer rounded-sm border border-border-strong bg-transparent" aria-label={label} value={fur[key] ?? '#b06a30'} oninput={(e) => setObjectFur(uuid, { [key]: e.currentTarget.value }, { gesture: true })} />
+			<input type="color" id={'fur-' + key} class="h-6 w-8 cursor-pointer rounded-sm border border-border-strong bg-transparent" aria-label={label} value={fur[key] ?? FOX} oninput={(e) => setObjectFur(uuid, { [key]: e.currentTarget.value }, { gesture: true })} />
 			{/snippet}
 		</PropRow>
 	{/each}

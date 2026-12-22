@@ -17,7 +17,7 @@ const FRONT = -4; // where the house fronts stand
 const FLOOR = 0.1; // the pavement's top
 const n = namer();
 /** a glowing sheet behind a window @param {number[]} pos @param {number} glow @param {number} [yaw] @param {number} [color] */
-const glowPane = (pos, glow, yaw = 0, color = 0xffa648) => ({ type: 'box', name: n('Window light'), color: 0x2a1a0c, size: [1.3, 1.5, 0.04], pos, ...(yaw ? { rot: [0, yaw, 0] } : {}), emissive: color, emissiveIntensity: glow, shadow: false });
+const glowPane = (pos, glow, yaw = 0, color = 0xff8c34) => ({ type: 'box', name: n('Window light'), color: 0x2a1a0c, size: [1.3, 1.5, 0.04], pos, ...(yaw ? { rot: [0, yaw, 0] } : {}), emissive: color, emissiveIntensity: glow, shadow: false });
 
 /** one house front along x: `floors` rows of cells, 'w' wall, 'o' lit window, 'x' dark window, 'd' door
  * @param {string} name @param {number} x0 the left cell's middle @param {string} wall @param {string[]} floors from the ground up */
@@ -127,7 +127,7 @@ module.exports = {
 		...lamp(-5.6, -1.7, 11),
 		...lamp(8.4, -1.7, 13),
 		{ type: 'light', name: 'Bar light', color: 0xffa95a, intensity: 9, distance: 7, decay: 2, pos: [-0.4, 2.2, -2.7] },
-		{ type: 'light', name: 'Pink glow', color: 0xff3d86, intensity: 11, distance: 10, decay: 2, pos: [0, 4, -2.6] },
+		{ type: 'light', name: 'Pink glow', color: 0xff3d86, intensity: 13, distance: 11, decay: 2, pos: [0, 3.9, -2.4] },
 		{ type: 'light', name: 'Cyan glow', color: 0x2fd8ff, intensity: 12, distance: 10, decay: 2, pos: [8.1, 4.2, -2.5] },
 
 		piece(P, 'Cauldron', 'Fire bowl', [-1.9, 0, 2.6], 0.6),
@@ -138,20 +138,20 @@ module.exports = {
 		plate('Start rain', 0x14263f, 1.05)
 	],
 	graphs: {
-		'Fire bowl': { nodes: [node('ns1', 'wetzone', { label: 'Wet Zone', does: 'dries', radius: 1.7, strength: 1 })], edges: [] },
+		'Fire bowl': { nodes: [node('ns1', 'wetzone', { label: 'Wet Zone', does: 'dries', radius: 1.5, strength: 1 })], edges: [] },
 		'Stop rain': rainButton('ns2', 0, 3),
 		'Start rain': rainButton('ns3', 0.85, 6)
 	},
 	generate: [
 		{ tool: 'set_material', on: 'Awning', args: { pattern: { name: 'stripes', colors: ['#a8201f', '#efe3cf'] } } },
 		{ tool: 'set_material', on: 'Awning edge', args: { pattern: { name: 'stripes', colors: ['#a8201f', '#efe3cf'] } } },
-		{ tool: 'set_uv', on: 'Awning', args: { rotation: 90, tiling: [1, 2] } },
-		{ tool: 'set_uv', on: 'Awning edge', args: { rotation: 90, tiling: [1, 2] } },
+		{ tool: 'set_uv', on: 'Awning', args: { rotation: 1.5708, tiling: [1, 2] } },
+		{ tool: 'set_uv', on: 'Awning edge', args: { rotation: 1.5708, tiling: [1, 2] } },
 		neon('Neon noodles', 'NOODLES', '#ff2f7d', 0.62, [0, 3.62, -3.78]),
 		neon('Neon inn', 'INN', '#23d9ff', 0.6, [8.1, 3.95, -3.78]),
 		label('Stop rain', 'Stop the rain', '#ffc861'),
 		label('Start rain', 'Let it rain', '#8fd0ff'),
-		{ tool: 'set_sky', on: 'Awning', args: { rain: { level: 0.9, puddles: 0.68, dry: 25 } } }
+		{ tool: 'set_sky', on: 'Awning', args: { rain: { level: 0.9, puddles: 0.8, dry: 25 } } }
 	],
 	generateWaitMs: 1500
 };

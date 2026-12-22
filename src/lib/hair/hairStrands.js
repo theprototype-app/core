@@ -8,7 +8,7 @@ import { hasWind, windRt } from '../wind/windField.js';
 import { soaked } from '../weather/wetGate.js';
 import { hairNumbers } from './hairCore.js';
 import { strandFragment, strandVertex } from './hairShader.js';
-import { POINTS, smoothGuide, scatterRoots, pickGuides, nearestThree, fieldOf, partedAt, lockAt, nearestOf, combAt, hairline, guidesOf, combGuides, stepGuides } from './strandsCore.js';
+import { POINTS, smoothGuide, scatterRoots, pickGuides, nearestThree, fieldOf, partedAt, lockAt, combAt, hairline, guidesOf, combGuides, stepGuides } from './strandsCore.js';
 
 /** the most strands one head draws, its guides, and how many heads get that much (twice as many get half; see HEADS) */
 const LEVEL = { pc: { strands: 42000, guides: 112, heads: 3, fine: 2 }, phone: { strands: 8000, guides: 56, heads: 2, fine: 1 }, quest: { strands: 3500, guides: 36, heads: 1, fine: 1 } };
@@ -122,20 +122,12 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	const rootApart = aside(roots.at, n);
 	const locks = Math.max(8, Math.round(n / (spiky(hair) ? 220 : 70)));
 	const [aRoot, aLock, aGuide, aBlend, aRand] = [new Float32Array(n * 3), new Float32Array(n * 3), new Float32Array(n * 3), new Float32Array(n * 3), new Float32Array(n * 4)];
-	// in every lock, small tufts: hair gathers in points of a few hairs first, and those lean together
-	const aTuft = new Float32Array(n * 4);
-	const owner = Uint32Array.from({ length: n }, (_, i) => lockAt(rootApart, Math.min(locks, n), ...rootApart.subarray(i * 3, i * 3 + 3)));
-	/** @type {number[][]} the tufts' middles, by lock */
-	const tufts = [];
-	for (let i = 0; i < Math.min(n, locks * (spiky(hair) ? 9 : 5)); i++) (tufts[owner[i]] ??= []).push(i);
 	/** @type {number[]} */
 	const near = [];
 	for (let i = 0; i < n; i++) {
 		const [x, y, z] = roots.at.subarray(i * 3, i * 3 + 3);
-		const own = owner[i];
-		const tuft = nearestOf(rootApart, tufts[own] ?? [own], i);
-		aTuft.set([0, 1, 2].map((k) => roots.at[tuft * 3 + k] - roots.at[i * 3 + k]), i * 4);
-		aTuft[i * 4 + 3] = (0.5 + tuft * 0.7548776662) % 1;
+		const [ax, ay, az] = rootApart.subarray(i * 3, i * 3 + 3);
+		const own = lockAt(rootApart, Math.min(locks, n), ax, ay, az);
 		// a lock moves as one: all of it follows the guides of its middle
 		nearestThree(guideApart, ids.length, rootApart[own * 3], rootApart[own * 3 + 1], rootApart[own * 3 + 2], near);
 		aGuide.set(near.slice(0, 3), i * 3);
@@ -155,7 +147,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	}
 	geometry.setIndex(index);
 	geometry.setAttribute('position', new THREE.Float32BufferAttribute(ribbon, 3));
-	for (const [name, array, items] of /** @type {[string, Float32Array, number][]} */ ([['aRoot', aRoot, 3], ['aOut', roots.normal.slice(0, n * 3), 3], ['aLock', aLock, 3], ['aGuide', aGuide, 3], ['aBlend', aBlend, 3], ['aRand', aRand, 4], ['aTuft', aTuft, 4], ['uv', roots.uv.slice(0, n * 2), 2]]))
+	for (const [name, array, items] of /** @type {[string, Float32Array, number][]} */ ([['aRoot', aRoot, 3], ['aOut', roots.normal.slice(0, n * 3), 3], ['aLock', aLock, 3], ['aGuide', aGuide, 3], ['aBlend', aBlend, 3], ['aRand', aRand, 4], ['uv', roots.uv.slice(0, n * 2), 2]]))
 		geometry.setAttribute(name, new THREE.InstancedBufferAttribute(array, items));
 	geometry.instanceCount = n;
 	const around = new THREE.Sphere(new THREE.Vector3(), 1);
@@ -179,9 +171,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		hsTex: { value: texture },
 		hsForm: { value: new THREE.Vector4() },
 		hsView: { value: new THREE.Vector4(1000, R - 1, n, 0.45) },
-		hsWet: { value: 0 },
-		/** how wide a lock is at its roots, world */
-		hsLock: { value: 1 }
+		hsWet: { value: 0 }
 	};
 	const material = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.5 });
 	material.userData.neverWet = true; // it is told how wet it is
@@ -190,7 +180,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		s.vertexShader = strandVertex(s.vertexShader, true);
 		s.fragmentShader = strandFragment(s.fragmentShader);
 	};
-	material.customProgramCacheKey = () => 'hairstrands5';
+	material.customProgramCacheKey = () => 'hairstrands1';
 	const strands = new THREE.Mesh(geometry, material);
 	strands.name = 'hair-strands';
 	strands.userData.local = true;
@@ -210,7 +200,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 				Object.assign(s.uniforms, u);
 				s.vertexShader = strandVertex(s.vertexShader, false);
 			};
-			d.customProgramCacheKey = () => 'hairstrands5' + key;
+			d.customProgramCacheKey = () => 'hairstrands1' + key;
 			/** @type {any} */ (strands)[key] = d;
 			depths.push(d);
 		}
@@ -274,7 +264,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 				return q3.set(...combAt(now.comb, p.x / size.x, p.z / size.z)).applyMatrix3(inverse).toArray();
 			},
 			// a haircut ends on one line: what grows further down is shorter
-			cut: (x, y, z) => (now.comb === 'back' ? (spiky(now) ? Math.max(0.3, 1 - (1.1 * (box.max.y - local(x, y, z).y)) / size.y) * (0.58 + 0.42 * Math.sin(x * 91 + z * 57) ** 2) : 1) : Math.max(0.35, 1 - (0.8 * (box.max.y - local(x, y, z).y)) / size.y / Math.max(now.length, 0.1))),
+			cut: (x, y, z) => (now.comb === 'back' ? 1 : Math.max(0.35, 1 - (0.8 * (box.max.y - local(x, y, z).y)) / size.y / Math.max(now.length, 0.1))),
 			grip: (x, y, z) => (now.comb === 'down' ? 0 : Math.min(1, Math.max(0, (local(x, y, z).z - mid.z) / size.z) * 3))
 		}, (length * scale) / (POINTS - 1));
 		combed = combing();
@@ -312,7 +302,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		const wet = Math.min(1, spring.gravity / 0.6);
 		const wind = hasWind() && windRt ? windRt.windPush([to[12], to[13], to[14]], spring.windFollow) : [0, 0, 0];
 		left = Math.min(left + dt, STEP * 4);
-		const p = { hold: now.hold * (1 - 0.7 * wet * (1 - 0.68 * now.hold ** 4)), gravity: 1 + 0.6 * wet, damping: 2.2 + 3 * wet, wind, gap: gap * (1 - 0.5 * wet), at: way, cling: 0.006 * (1 - now.hold) + wet * 0.1, fastest: 5 * Math.max(1, height * scale) };
+		const p = { hold: now.hold * (1 - 0.7 * wet * (1 - 0.75 * now.hold ** 4)), gravity: 1 + 0.6 * wet, damping: 2.2 + 3 * wet, wind, gap: gap * (1 - 0.5 * wet), at: way, cling: 0.006 * (1 - now.hold) + wet * 0.1, fastest: 5 * Math.max(1, height * scale) };
 		// a long frame: the head goes its way step by step, not all of it in the first
 		if (!moved || !from.every(Number.isFinite)) from.set(to);
 		moved = true;
@@ -331,7 +321,6 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		texture.needsUpdate = true;
 		u.hsWet.value = wet;
 		const tall = height * scale;
-		u.hsLock.value = Math.sqrt((covered * 0.9 * tall * tall) / Math.min(locks, n));
 		// wide enough that the coat covers: about ten hairs over every place
 		const width = (10 * covered * Math.PI * tall * tall) / (n * Math.min(Math.max(now.length, 0.12), 0.8) * tall) / 1.6;
 		u.hsForm.value.set(width, now.volume * 0.16 * tall * Math.min(1, now.length * 2), now.curl * 0.07 * tall, now.curl > 0 ? now.length * (1.2 + 2.6 * now.curl) : 0);

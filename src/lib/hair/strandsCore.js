@@ -190,17 +190,6 @@ export function fieldAt(f, x, y, z, out) {
 /** how much of a parting there is this far forward: all of it over the face, none behind the crown @param {number} z */
 export const partedAt = (z) => Math.min(1, Math.max(0, 0.75 + z * 3));
 
-/** which of `list` lies closest to point `i` @param {ArrayLike<number>} points @param {number[]} list @param {number} i */
-export function nearestOf(points, list, i) {
-	let best = list[0];
-	let least = Infinity;
-	for (const c of list) {
-		const d = (points[c * 3] - points[i * 3]) ** 2 + (points[c * 3 + 1] - points[i * 3 + 1]) ** 2 + (points[c * 3 + 2] - points[i * 3 + 2]) ** 2;
-		if (d < least) [least, best] = [d, c];
-	}
-	return best;
-}
-
 /** The lock a hair belongs to: the nearest of the first `count` points, where some locks reach further than others: the same size
  * everywhere looks like feathers. @param {ArrayLike<number>} points @param {number} count @param {number} x @param {number} y @param {number} z */
 export function lockAt(points, count, x, y, z) {
@@ -363,7 +352,7 @@ export function combGuides(g, roots, ids, to, back, field, p, worldStep) {
 			const gone = (k * link) / p.height;
 			const limp = Math.max(0, gone - 0.06 - 0.12 * grip) * 3.2;
 			const fall = Math.min(1, limp + (Math.max(0, t - 0.3 * grip) * 0.4 * (1 - 0.8 * firm) - limp) * Math.min(1, firm * 1.6));
-			const d = [0, 1, 2].map((q) => n[q] * out + (c[q] / cl) * (1 - fall) * (1 - 0.75 * firm) + p.down[q] * (fall - 0.8 * firm * firm));
+			const d = [0, 1, 2].map((q) => n[q] * out + (c[q] / cl) * (1 - fall) * (1 - 0.75 * firm) + p.down[q] * (fall - 0.3 * firm * firm));
 			// along the head, not into it
 			fieldAt(field, at[0], at[1], at[2], hit);
 			const into = d[0] * hit[1] + d[1] * hit[2] + d[2] * hit[3];

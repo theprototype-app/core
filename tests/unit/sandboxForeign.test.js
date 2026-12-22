@@ -4,7 +4,7 @@ import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import * as THREE from 'three';
 import { get } from 'svelte/store';
 import {
-	loadSandbox, foreignSlot, foreignSlots, foreignFrame, resumeForeign, newForeignGuest, foreignPlay,
+	loadSandbox, foreignSettled, foreignSlot, foreignSlots, foreignFrame, resumeForeign, newForeignGuest, foreignPlay,
 	FOREIGN_RUNTIMES, FOREIGN_FRAME_MS, FOREIGN_FRAME_HARD_MS, ELSEWHERE, runningForeign
 } from '../../src/lib/sandbox/engine.js';
 import { runScript, runScriptValue } from '../../src/lib/scriptRuntime.js';
@@ -32,12 +32,15 @@ function hostApi() {
 const spin = (/** @type {number} */ ms) => `const __t = Date.now ? 0 : 0; let __i = 0; while (__i < ${ms * 40000}) __i++;`;
 
 describe('which runtime', () => {
-	it('code made here runs in the main runtime; code from elsewhere in a foreign one', () => {
+	it('code made here runs in the main runtime; code from elsewhere in a foreign one', async () => {
 		const obj = new THREE.Object3D();
 		markMadeHere('object.position.x = 1;');
 		runScript('rt-here', 'object.position.x = 1;', obj, {}, {}, 0);
 		expect(obj.position.x).toBe(1);
 		expect(foreignSlots().some((s) => s.key === ELSEWHERE)).toBe(false);
+		runScript('rt-foreign', 'object.position.y = 2;', obj, {}, {}, 0);
+		expect(obj.position.y).toBe(0); // its own engine loads now: it runs when that is there
+		await foreignSettled();
 		runScript('rt-foreign', 'object.position.y = 2;', obj, {}, {}, 0);
 		expect(obj.position.y).toBe(2);
 		expect(foreignSlots().some((s) => s.key === ELSEWHERE)).toBe(true);
@@ -115,7 +118,9 @@ describe('the time budget', () => {
 });
 
 describe('storage', () => {
-	it('what foreign code stores lands in its own namespace, capped; the shared one is never touched', () => {
+	it('what foreign code stores lands in its own namespace, capped; the shared one is never touched', async () => {
+		foreignSlot('kit-a');
+		await foreignSettled();
 		const g = /** @type {any} */ (newForeignGuest('kit-a', { put: (/** @type {string} */ k, /** @type {any} */ v) => writeStored('tp:kit:' + k, v) !== null, get: (/** @type {string} */ k) => readStored('tp:kit:' + k, null), who: () => runningForeign()?.key ?? null }, []));
 		g.evalScript("globalThis.__ok = __bridge.call('put', 'best', 5); globalThis.__who = __bridge.call('who');", 'probe.js');
 		const ns = 'tpf:' + g.slot.key + ':'; // kit-a, or elsewhere once the page holds FOREIGN_RUNTIMES
@@ -132,7 +137,9 @@ describe('storage', () => {
 });
 
 describe('the gate before every entry', () => {
-	it('a paused slot compiles nothing; inside a live frame entries stop past the hard cap; without frames they run', () => {
+	it('a paused slot compiles nothing; inside a live frame entries stop past the hard cap; without frames they run', async () => {
+		foreignSlot('gate-kit');
+		await foreignSettled();
 		const g = /** @type {any} */ (newForeignGuest('gate-kit', {}, []));
 		const slot = g.slot;
 		resumeForeign(slot.key);

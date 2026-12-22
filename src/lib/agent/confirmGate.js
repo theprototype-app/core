@@ -44,7 +44,7 @@ const namedApp = (who) => !/^(an )?ai app$/i.test(String(who).trim());
 /**
  * @typedef {{id: string, tool: string, summary: string, status: 'pending'|'allowed'|'denied'|'expired'|'dismissed'|'applied', entry?: string,
  *   reason?: string, targets: Set<string>, apply: () => Promise<any> | any, result?: any, at: number, waiters: (() => void)[],
- *   key?: string, grant?: string, remote?: boolean, owner: string, about?: string, note?: string}} Ask `about` (110): the one
+ *   app?: string, key?: string, grant?: string, remote?: boolean, owner: string, about?: string, note?: string}} Ask `about` (110): the one
  *   thing an owner question is about (peer + reference), so its confirmId answers nothing else; `note`: its own pending words. `owner`: the identity of the call that asked (a
  *   connector call's own connection, else this tab's assistant / agent page): only a call of the same owner reads it
  */
@@ -54,8 +54,14 @@ const asks = new Map();
 export const gateQuestionOwner = (id) => asks.get(String(id))?.owner;
 /** after a No to a program, its app asks for no other one this long */
 const PROGRAM_PAUSE_MS = 20_000;
-/** app -> when the person last said No to its program @type {Map<string, number>} */
+/** app (or, on the host, `peer:` + the asking peer) -> when the person last said No to its program @type {Map<string, number>} */
 const refusedPrograms = new Map();
+/** host side: the peers whose program question is open here @type {Set<string>} */
+const programPeers = new Set();
+/** seconds this app or peer still waits after a No @param {string} key */
+const programPause = (key) => Math.ceil(((refusedPrograms.get(key) ?? 0) + PROGRAM_PAUSE_MS - Date.now()) / 1000);
+/** an app by its name, so a second connection of it does not ask past a No @param {string} who @param {string} owner */
+const programApp = (who, owner) => (namedApp(who) ? 'app:' + who.trim().toLowerCase() : owner);
 /** host side: asker -> how many prompts of theirs are showing @type {Map<string, number>} */
 const showing = new Map();
 
@@ -137,7 +143,7 @@ const expiresIn = (ask, now) => (ask.entry ? undefined : Math.max(0, Math.round(
 function settle(ask, status, reason) {
 	if (ask.status !== 'pending') return;
 	ask.status = status;
-	if (status === 'denied' && ask.tool === PROGRAM_TOOL) refusedPrograms.set(ask.owner, Date.now());
+	if (status === 'denied' && ask.tool === PROGRAM_TOOL) refusedPrograms.set(ask.app ?? ask.owner, Date.now());
 	if (reason) ask.reason = reason;
 	for (const wake of ask.waiters.splice(0)) wake();
 }
@@ -316,11 +322,12 @@ export async function gateScenewide(tool, args, change, caller, only) {
 	const key = askKey(tool, args) + '\n' + route + '\n' + who;
 	const already = openAskFor(key, owner);
 	if (already) return { ...pendingResult(already), reused: true };
+	const app = programApp(who, owner);
 	if (tool === PROGRAM_TOOL) {
 		// one program question at a time for each app, and a pause after a No
-		const open = [...asks.values()].find((a) => a.tool === tool && a.owner === owner && statusOf(a) === 'pending');
-		if (open) return { error: 'your question about another program is still open (confirmId "' + open.id + '"): wait for its answer first', busy: true };
-		const left = Math.ceil(((refusedPrograms.get(owner) ?? 0) + PROGRAM_PAUSE_MS - Date.now()) / 1000);
+		const open = [...asks.values()].find((a) => a.tool === tool && a.app === app && statusOf(a) === 'pending');
+		if (open) return { error: 'your question about another program is still open' + (open.owner === owner ? ' (confirmId "' + open.id + '")' : '') + ': wait for its answer first', busy: true };
+		const left = programPause(app);
 		if (left > 0) return { error: 'the person said no to your last program: ask what they want changed, or wait ' + left + ' s', refused: true };
 		// what is answered and read keeps its program no longer
 		for (const [id, a] of asks) if (a.tool === tool && a.owner === owner && a.status !== 'allowed') asks.delete(id);
@@ -329,6 +336,7 @@ export async function gateScenewide(tool, args, change, caller, only) {
 	const ask = {
 		id: questionId('c'),
 		owner,
+		app,
 		tool,
 		summary: cleanSummary(change.summary),
 		status: 'pending',
@@ -677,11 +685,22 @@ export function handleConfirmRelay(from, data) {
 			sendTo(from, { type: 'agentconfirmans', id, allow: false, error: agentRequested() ? 'the host is an AI app, and only a person can allow a program' : 'the question came without its program' });
 			return;
 		}
+		if (asksProgram) {
+			// the asking page keeps these two rules itself; a changed one does not
+			const left = programPause('peer:' + from);
+			if (left > 0 || programPeers.has(from)) {
+				sendTo(from, { type: 'agentconfirmans', id, allow: false, error: left > 0 ? 'the host said no to the last program: wait ' + left + ' s' : 'a question about another program is still open' });
+				return;
+			}
+			programPeers.add(from);
+		}
 		showing.set(from, (showing.get(from) ?? 0) + 1);
 		let answered = false;
 		const answer = (/** @type {boolean} */ allow, /** @type {boolean | 'task' | 'hour'} */ session = false) => {
 			if (answered) return;
 			answered = true;
+			if (asksProgram) programPeers.delete(from);
+			if (asksProgram && !allow) refusedPrograms.set('peer:' + from, Date.now());
 			showing.set(from, Math.max(0, (showing.get(from) ?? 1) - 1));
 			sendTo(from, { type: 'agentconfirmans', id, allow, ...(session ? { grant: session === true ? 'session' : session } : {}) });
 		};
@@ -700,6 +719,7 @@ export function handleConfirmRelay(from, data) {
 		setTimeout(() => {
 			if (answered) return;
 			answered = true;
+			if (asksProgram) programPeers.delete(from);
 			showing.set(from, Math.max(0, (showing.get(from) ?? 1) - 1));
 		}, CONFIRM_TTL_MS);
 		// "Ana's Claude", "Ana's assistant": the line the host's Settings ▸ Privacy shows for this grant

@@ -1691,7 +1691,9 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
                 groupuuid = element.parent.uuid
                 // console.log("group uuid: " + groupuuid);
             }
-            element.getWorldPosition(test);
+            // under a parent the receiver sets the numbers as the group's LOCAL pose (createGroup), so that is what goes
+            if (groupuuid) test.copy(element.position);
+            else element.getWorldPosition(test);
             sendToPeer(conn, {
                 type: 'group',
                 name: element.name,
@@ -1880,6 +1882,7 @@ function countObjects(element, sink, skip) {
 // an undone delete (or a redone create) of a heavy model: the object itself, sent the way a placed model is
 registerHeldSend((object, parentUuid) => {
     const under = parentUuid ?? undefined;
-    if (object.type === 'Group') sendObjects(/** @type {any} */ (null), object, { groupparent: under });
+    if (hasAnimatedImport(object.uuid)) sendAnimatedImport(peer, object);
+    else if (object.type === 'Group') sendObjects(/** @type {any} */ (null), object, { groupparent: under });
     else sendObject(peer, { children: [object] }, under);
 });

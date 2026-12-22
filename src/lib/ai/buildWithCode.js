@@ -41,11 +41,13 @@ export async function buildWithCodeTool(args, opts) {
 
 /** @param {{code: string, name: string, seed: number, position?: number[]}} job @param {string} model */
 async function build(job, model) {
+	const { historyBatchSize, setAsidePersonSteps } = await import('$lib/history');
+	const fresh = historyBatchSize() === 0; // a hand-over run's batch already holds its own steps: left whole
 	const made = await runBuildCode(job);
 	if (made?.error || !(made?.glb instanceof Uint8Array)) return { ...(made?.error ? made : { error: 'the program returned nothing' }), built: false };
-	const [{ importShapeTool }, { historyBatchOpen, beginHistoryBatch }] = await Promise.all([import('./importShape.js'), import('$lib/history')]);
+	const { importShapeTool } = await import('./importShape.js');
 	// what the person did while the program ran is their own step, not part of this one
-	if (historyBatchOpen()) beginHistoryBatch();
+	if (fresh) setAsidePersonSteps();
 	const placed = /** @type {any} */ (
 		await importShapeTool({ name: job.name, position: job.position, ...(model ? { model } : {}), source: 'program' }, { bytes: made.glb, tool: BUILD_TOOL })
 	);

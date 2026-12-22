@@ -92,15 +92,20 @@ describe('a program is asked about on every run', () => {
 
 describe('one app cannot pile up program questions', () => {
 	it('one at a time, and a pause after a No', async () => {
-		const other = { connector: true, owner: 'connector:g_9', who: 'Claude' };
+		const other = { connector: true, owner: 'connector:g_9', who: 'Nine' };
+		const again = { ...other, owner: 'connector:g_10' }; // the same app on a second connection
 		vi.useFakeTimers();
 		try {
 			const q = await gateScenewide(PROGRAM_TOOL, { n: 'a' }, change(), other);
 			expect(q.needsConfirm).toBe(true);
 			expect(await gateScenewide(PROGRAM_TOOL, { n: 'b' }, change(), other)).toMatchObject({ busy: true });
 			expect(cards).toHaveLength(1);
+			const second = await gateScenewide(PROGRAM_TOOL, { n: 'b' }, change(), again);
+			expect(second).toMatchObject({ busy: true });
+			expect(second.error).not.toContain(q.confirmId);
 			press(cards[0], 'Deny');
 			expect(await gateScenewide(PROGRAM_TOOL, { n: 'c' }, change(), other)).toMatchObject({ refused: true });
+			expect(await gateScenewide(PROGRAM_TOOL, { n: 'c' }, change(), again)).toMatchObject({ refused: true });
 			vi.advanceTimersByTime(20_001);
 			expect(await gateScenewide(PROGRAM_TOOL, { n: 'c' }, change(), other)).toMatchObject({ needsConfirm: true });
 			expect(runs).toBe(0);
@@ -112,7 +117,7 @@ describe('one app cannot pile up program questions', () => {
 		/** @type {any} */ (sessionHost).set('host');
 		link('host');
 		setPeerFeatures('host', ['askprogram']);
-		expect(await gateScenewide(PROGRAM_TOOL, { n: 'g' }, change(), { connector: true, owner: 'connector:g_7', who: 'Claude' }, { hostOnly: true })).toMatchObject({ needsConfirm: true });
+		expect(await gateScenewide(PROGRAM_TOOL, { n: 'g' }, change(), { connector: true, owner: 'connector:g_7', who: 'Seven' }, { hostOnly: true })).toMatchObject({ needsConfirm: true });
 		expect(cards).toHaveLength(1);
 		expect(sent).toEqual([]);
 	});
@@ -137,6 +142,26 @@ describe('the host\'s half', () => {
 		expect(cards).toEqual([]);
 		expect(sent.map((s) => s.msg.allow)).toEqual([false, false, false]);
 	});
+	it('one card a peer, and the same pause after a No, whatever the asking page does', () => {
+		link('guest', 'pushy');
+		vi.useFakeTimers();
+		try {
+			const push = (/** @type {string} */ id) => handleConfirmRelay('pushy', { type: 'agentconfirmreq', id, tool: PROGRAM_TOOL, summary: 'Chair', program: CODE });
+			push('p1');
+			push('p2');
+			expect(cards).toHaveLength(1);
+			expect(sent.at(-1).msg).toMatchObject({ id: 'p2', allow: false });
+			press(cards[0], 'Deny');
+			push('p3');
+			expect(cards).toHaveLength(1);
+			vi.advanceTimersByTime(20_001);
+			push('p4');
+			expect(cards).toHaveLength(2);
+			press(cards[1], 'Allow');
+		} finally {
+			vi.useRealTimers();
+		}
+	});
 	it('the widest standing yes for an invited agent does not cover it', () => {
 		trustGrant('guest', { level: 'all', duration: 'session' });
 		ask();
@@ -151,4 +176,18 @@ it('what draws nothing or turns the text around is written out', () => {
 	expect(programSummary('add(1)', 'ch\u202eair\u200b\u2028')).toBe('run a program it wrote (1 line) to build "chair"');
 	expect(programSummary('add(1)', '\u201c<b>\u201d')).toBe('run a program it wrote (1 line) to build "b"');
 	expect(programSummary('add(1)', '')).toBe('run a program it wrote (1 line)');
+});
+it('empty space cannot push code out of sight', () => {
+	expect(programText('a\n\n\nb')).toBe('a\n\n\nb');
+	expect(programText('a' + '\n'.repeat(9001) + 'b')).toBe('a\n\u2026 9000 empty lines \u2026\nb');
+	expect(programText('a\n' + '  \t\n'.repeat(500) + 'b')).toBe('a\n\u2026 500 empty lines \u2026\nb');
+	expect(programText('a;' + ' '.repeat(5000) + 'b')).toBe('a; \u2026 5000 spaces \u2026 b');
+});
+it('newer lines do not push an open question out of the history', async () => {
+	const { keepNotices } = await vi.importActual('../../src/stores/appStore.js');
+	const list = Array.from({ length: 60 }, (_, i) => ({ id: 'n' + i }));
+	const kept = keepNotices(list, { n0: [] }).map((/** @type {any} */ n) => n.id);
+	expect(kept).toHaveLength(50);
+	expect(kept[0]).toBe('n0');
+	expect(kept[1]).toBe('n11');
 });

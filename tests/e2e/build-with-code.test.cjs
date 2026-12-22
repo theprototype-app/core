@@ -60,6 +60,38 @@ h.run(async () => {
 			for (const [p, who] of [[A, 'host'], [B, 'peer']]) await h.eventually(() => modelOn(/** @type {any} */ (p).page, uuid), (m) => (there ? same(m, onA) : m === null), '4. ' + what + ' (' + who + ')', 60000);
 		}
 
+		// --- a heavy model with a group inside, away from the middle: every part comes back in its place for the peer
+		const nested = await A.page.evaluate(() => {
+			const t = /** @type {any} */ (window).__tp.test.v1, THREE = t.THREE;
+			/** @type {any} */ let g;
+			t.objectsGroup.subscribe((/** @type {any} */ x) => (g = x))();
+			const root = new THREE.Group(), inner = new THREE.Group();
+			root.name = 'Nested';
+			root.position.set(5, 0, 0);
+			inner.position.set(1, 0, 0);
+			inner.add(new THREE.Mesh(new THREE.BufferGeometry().copy(new THREE.SphereGeometry(0.4, 300, 300)), new THREE.MeshStandardMaterial()));
+			root.add(inner);
+			g.add(root);
+			t.commandsHandler.sendObjects(null, root);
+			return root.uuid;
+		});
+		const places = (/** @type {any} */ page) => page.evaluate((/** @type {string} */ u) => {
+			/** @type {any} */ let g;
+			/** @type {any} */ (window).__tp.test.v1.objectsGroup.subscribe((/** @type {any} */ x) => (g = x))();
+			const o = g?.getObjectByProperty('uuid', u);
+			/** @type {string[]} */ const at = [];
+			o?.updateWorldMatrix(true, true);
+			o?.traverse((/** @type {any} */ m) => m !== o && at.push((m.isMesh ? 'mesh ' : 'group ') + m.matrixWorld.elements.slice(12, 15).map((/** @type {number} */ n) => Math.round(n * 100) / 100)));
+			return at.join(' | ');
+		}, nested);
+		const right = 'group 6,0,0 | mesh 6,0,0';
+		await h.eventually(() => places(B.page), (p) => p === right, '5. a model with a group inside: in place for the peer', 30000);
+		await A.page.evaluate((/** @type {string} */ u) => /** @type {any} */ (window).__tp.test.v1.objectActions.deleteObjectsByUuid([u]), nested);
+		await h.eventually(() => places(B.page), (p) => p === '', '5. deleted for the peer', 15000);
+		await stepOn('undo');
+		await h.eventually(() => places(A.page), (p) => p === right, '5. undo: in place here', 15000);
+		await h.eventually(() => places(B.page), (p) => p === right, '5. undo: in place for the peer', 30000);
+
 		// --- a late joiner
 		const D = await h.setupPage(browser, 'D');
 		await h.connect(D, A);

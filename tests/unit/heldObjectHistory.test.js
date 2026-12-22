@@ -1,10 +1,10 @@
-// A heavy model's create / delete step holds the object itself and goes back to the peers as raw bytes: its plain-number
-// form (a toJSON element) overflows the packer past ~40 000 numbers, and the peers were left with nothing. What is
+// A model whose JSON is over the history's limit per step had no undo at all: its create / delete step now holds the
+// object itself, and it goes back to the peers the way a placed model does. Under the limit the exact JSON stays. What is
 // heavy is measured on the object; nothing it says about itself (userData, which any peer writes) changes the limits.
 import { describe, it, expect, beforeEach } from 'vitest';
 import * as THREE from 'three';
 import { get } from 'svelte/store';
-import { recordObjectPresence, heldObjectCost, registerHeldSend, undo, redo, undoStack, SNAPSHOT_LIMIT } from '../../src/lib/history.js';
+import { recordEntry, beginHistoryBatch, endHistoryBatch, historyBatchSize, setAsidePersonSteps, recordObjectPresence, heldObjectCost, registerHeldSend, undo, redo, undoStack, SNAPSHOT_LIMIT } from '../../src/lib/history.js';
 import { historyBytes } from '../../src/lib/meshBudget.js';
 import { peers } from '../../src/stores/appStore.js';
 import { objectsGroup } from '../../src/stores/sceneStore.js';
@@ -12,7 +12,7 @@ import { objectsGroup } from '../../src/stores/sceneStore.js';
 const model = (/** @type {number} */ segs) => {
 	const g = new THREE.Group();
 	g.name = 'Model';
-	g.add(new THREE.Mesh(new THREE.SphereGeometry(1, segs, segs), new THREE.MeshStandardMaterial()));
+	g.add(new THREE.Mesh(new THREE.BufferGeometry().copy(new THREE.SphereGeometry(1, segs, segs)), new THREE.MeshStandardMaterial()));
 	return g;
 };
 /** @type {any[]} */ let sent = [];
@@ -30,7 +30,7 @@ beforeEach(() => {
 
 describe('a heavy model in the undo history', () => {
 	it('delete, undo, redo, undo: the same object comes back each time, sent as itself, never as numbers', async () => {
-		const g = model(150);
+		const g = model(250);
 		scene.add(g);
 		recordObjectPresence('delete', g);
 		scene.remove(g);
@@ -45,7 +45,7 @@ describe('a heavy model in the undo history', () => {
 		expect(sent.map((m) => m.type)).toEqual(['delete', 'delete']);
 	});
 	it('goes back into the group it stood in', async () => {
-		const box = new THREE.Group(), g = model(150);
+		const box = new THREE.Group(), g = model(250);
 		scene.add(box);
 		box.add(g);
 		recordObjectPresence('delete', g);
@@ -55,11 +55,11 @@ describe('a heavy model in the undo history', () => {
 		expect(held[0][1]).toBe(box.uuid);
 	});
 	it('counts the bytes it holds', () => {
-		const g = model(150);
+		const g = model(250);
 		scene.add(g);
 		recordObjectPresence('create', g);
 		const real = heldObjectCost(g)?.bytes ?? 0;
-		expect(real).toBeGreaterThan(151 * 151 * 32);
+		expect(real).toBeGreaterThan(251 * 251 * 32);
 		expect(historyBytes(get(undoStack))).toBe(real);
 	});
 	it('a small one keeps its snapshot; a stamp in userData raises nothing', () => {
@@ -74,9 +74,46 @@ describe('a heavy model in the undo history', () => {
 		recordObjectPresence('delete', text);
 		expect(get(undoStack)).toHaveLength(0);
 	});
+	it('under the limit as JSON: the exact element stays, whatever the model has many of', () => {
+		const g = model(100);
+		scene.add(g);
+		recordObjectPresence('delete', g);
+		const snap = /** @type {any} */ (get(undoStack))[0].snapshot;
+		expect(snap.live).toBeUndefined();
+		expect(snap.element.geometries[0]).toBeTruthy();
+	});
+	it('a fine sphere is its recipe, however many points it draws', () => {
+		const g = new THREE.Mesh(new THREE.SphereGeometry(1, 700, 700), new THREE.MeshStandardMaterial());
+		scene.add(g);
+		recordObjectPresence('delete', g);
+		expect(/** @type {any} */ (get(undoStack))[0].snapshot.element).toBeTruthy();
+	});
+	it('counts userData, nodes and wide pictures too', () => {
+		const base = heldObjectCost(model(8))?.bytes ?? 0;
+		const said = model(8);
+		said.userData.note = 'x'.repeat(1e6);
+		expect((heldObjectCost(said)?.bytes ?? 0) - base).toBeGreaterThan(1e6);
+		const many = model(8);
+		for (let i = 0; i < 500; i++) many.add(new THREE.Group());
+		expect((heldObjectCost(many)?.bytes ?? 0) - base).toBeGreaterThan(400e3);
+		const wide = model(8);
+		/** @type {any} */ (wide.children[0]).material.map = new THREE.DataTexture(new Float32Array(64 * 64 * 4), 64, 64, THREE.RGBAFormat, THREE.FloatType);
+		expect((heldObjectCost(wide)?.bytes ?? 0) - base).toBe(64 * 64 * 16);
+	});
+	it('what the person did while a call waited is their own step, before the call\'s', () => {
+		beginHistoryBatch();
+		expect(historyBatchSize()).toBe(0);
+		recordEntry({ kind: 'transform', uuid: 'a', before: {}, after: {} });
+		setAsidePersonSteps();
+		expect(historyBatchSize()).toBe(0);
+		recordEntry({ kind: 'transform', uuid: 'b', before: {}, after: {} });
+		endHistoryBatch('Claude');
+		const [mine, call] = /** @type {any[]} */ (get(undoStack));
+		expect([mine.uuid, mine.person, call.kind, call.person]).toEqual(['a', true, 'aibatch', undefined]);
+	});
 	it('a rig, a light or a clip in it: its own restore, as before', () => {
 		for (const extra of [new THREE.SkinnedMesh(), new THREE.PointLight(), new THREE.PerspectiveCamera()]) {
-			const g = model(150);
+			const g = model(250);
 			g.add(extra);
 			expect(heldObjectCost(g)).toBeNull();
 		}

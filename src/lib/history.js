@@ -23,7 +23,7 @@ import { markLatticesDirty } from './lattice/latticeMark.js'; // 111 deform
 const LIMIT = 50;
 /** a heavy model's create / delete step holds the OBJECT itself, up to this many bytes of geometry and pictures (what
  * HISTORY_BYTES counts for it) */
-export const HELD_OBJECT_LIMIT = 128 * 1024 * 1024;
+export const HELD_OBJECT_LIMIT = 96 * 1024 * 1024;
 export const SNAPSHOT_LIMIT = 5_000_000; // ~5 MB of serialized object per entry (also the material type entry's copy)
 
 /** @type {Record<string, (entry: any, state: any) => boolean>} */
@@ -226,6 +226,20 @@ export function historyApplying() {
 
 export function historyBatchOpen() {
 	return batch !== null;
+}
+/** how many entries the open batch holds (-1: none is open) */
+export const historyBatchSize = () => (batch && !laneIn ? batch.length : -1);
+/** The person's own edits that landed in a call's still empty batch while the call waited: steps of their own, before
+ * the call's, marked so the action log does not take them for the call's. The batch stays open, empty. */
+export function setAsidePersonSteps() {
+	if (!batch || laneIn) return;
+	const theirs = batch;
+	batch = null;
+	for (const e of theirs) {
+		if (e && typeof e === 'object') e.person = true;
+		recordEntry(e);
+	}
+	batch = [];
 }
 
 // ---- two writers in one tab (the person's Assistant and a connected AI app at once) ----
@@ -830,22 +844,23 @@ export function registerReferenceSnapshot(fn) {
 	referenceSnapshot = fn;
 }
 
-/** one array of a geometry longer than this does not reach a peer as plain numbers (binarypack overflows its stack at
- * about 40 000, fileHandler.swapImport), so the object goes back as it went out: raw bytes */
-const PLAIN_NUMBERS = 30_000;
+/** what an object with nothing in it takes, about */
+const NODE_BYTES = 1000;
 
 /**
  * What a create / delete step would hold if it kept the object itself: its bytes, and whether it must (`heavy`: its
- * plain-number form would not reach the peers). null = never kept as an object: something in it is more than groups,
+ * JSON is sure to be over SNAPSHOT_LIMIT, at two characters a number, so it is not written to find out). null = never kept as an object: something in it is more than groups,
  * meshes and plain textures (a rig, a clip, a splat, a light, a camera), whose own code restores it.
  * Measured on the object, never read from what it says about itself: any peer writes userData.
  * @param {any} root @returns {{bytes: number, heavy: boolean} | null}
  */
 export function heldObjectCost(root) {
-	let bytes = 0, heavy = false, plain = true;
+	let bytes = 0, numbers = 0, said = 0, plain = true;
 	const seen = new Set();
 	const once = (/** @type {any} */ o) => !!o && !seen.has(o) && !!seen.add(o);
 	root.traverse((/** @type {any} */ o) => {
+		bytes += NODE_BYTES;
+		if (o.userData && Object.keys(o.userData).length) said += JSON.stringify(o.userData).length;
 		if (o.isSkinnedMesh || o.isInstancedMesh || o.animations?.length || o.userData?.splat || !['Group', 'Object3D', 'Mesh'].includes(o.type)) plain = false;
 		if (once(o.geometry)) {
 			if (Object.keys(o.geometry.morphAttributes ?? {}).length) plain = false;
@@ -853,13 +868,14 @@ export function heldObjectCost(root) {
 				const array = /** @type {any} */ (a)?.array;
 				if (!once(array)) continue;
 				bytes += array.byteLength ?? 0;
-				if (array.length > PLAIN_NUMBERS) heavy = true;
+				if (!o.geometry.parameters) numbers += array.length; // a sphere's JSON is its recipe, not its numbers
 			}
 		}
 		for (const m of Array.isArray(o.material) ? o.material : [o.material])
-			if (once(m)) for (const t of Object.values(m)) { const image = /** @type {any} */ (t)?.isTexture ? /** @type {any} */ (t).image : null; if (once(image)) bytes += (image.width || 0) * (image.height || 0) * 4; }
+			if (once(m)) for (const t of Object.values(m)) { const image = /** @type {any} */ (t)?.isTexture ? /** @type {any} */ (t).image : null; if (once(image)) bytes += image.data?.byteLength ?? (image.width || 0) * (image.height || 0) * 4; }
 	});
-	return plain ? { bytes, heavy } : null;
+	// its userData alone over the limit is no model to hold (any peer writes that)
+	return plain && said <= SNAPSHOT_LIMIT ? { bytes: bytes + said * 2, heavy: numbers * 2 > SNAPSHOT_LIMIT } : null;
 }
 
 /** @type {((object: any, parentUuid: string | null) => void) | null} */
@@ -889,19 +905,16 @@ export function captureObjectSnapshot(object, quiet = false) {
 		// does), so a loft past the snapshot limit as a mesh still gets its create / delete step
 		const wire = reference ? null : vectorWireElement(object);
 		const cost = reference || wire ? null : heldObjectCost(object);
-		if (cost?.heavy) {
-			if (cost.bytes > HELD_OBJECT_LIMIT) {
-				if (!quiet) showToast('Object is too large for undo history. This step will not be undoable');
-				return null;
-			}
-			return { live: object, parentUuid: parentUuidOf(object), chars: cost.bytes };
-		}
-		const element = reference ?? (wire && !wire.geometries?.[0]?.data?.attributes?.position ? wire : objectToJSON(object)); // 105: slot groups survive undo
-		const chars = JSON.stringify(element).length;
-		if (chars > SNAPSHOT_LIMIT) {
+		// past the limit as JSON: the object itself is kept while it is not too big for that either
+		const held = () => {
+			if (cost && cost.bytes <= HELD_OBJECT_LIMIT) return { live: object, parentUuid: parentUuidOf(object), chars: cost.bytes };
 			if (!quiet) showToast('Object is too large for undo history. This step will not be undoable');
 			return null;
-		}
+		};
+		if (cost?.heavy) return held();
+		const element = reference ?? (wire && !wire.geometries?.[0]?.data?.attributes?.position ? wire : objectToJSON(object)); // 105: slot groups survive undo
+		const chars = JSON.stringify(element).length;
+		if (chars > SNAPSHOT_LIMIT) return held();
 		// chars: what HISTORY_BYTES counts for the entry (the measure the cap already took; never sent)
 		return { element, parentUuid: parentUuidOf(object), chars };
 	} catch (error) {

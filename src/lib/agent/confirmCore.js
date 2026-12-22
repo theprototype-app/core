@@ -84,9 +84,14 @@ export function programSummary(code, name) {
 	return 'run a program it wrote (' + lines + (lines === 1 ? ' line' : ' lines') + ')' + (called ? ' to build "' + called + '"' : '');
 }
 
-/** the program as the person reads it: a character that draws nothing, or turns the text around, is written out @param {string} code */
+/** the program as the person reads it: a character that draws nothing, or turns the text around, is written out,
+ * and empty space long enough to push code out of sight is counted instead @param {string} code */
 export const programText = (code) =>
-	code.replace(/\r\n?/g, '\n').replace(UNSEEN, (c) => (c === '\n' || c === '\t' ? c : '\\u{' + /** @type {number} */ (c.codePointAt(0)).toString(16) + '}'));
+	code
+		.replace(/\r\n?/g, '\n')
+		.replace(UNSEEN, (c) => (c === '\n' || c === '\t' ? c : '\\u{' + /** @type {number} */ (c.codePointAt(0)).toString(16) + '}'))
+		.replace(/\n(?:[^\S\n]*\n){4,}/g, (s) => '\n\u2026 ' + (s.split('\n').length - 2) + ' empty lines \u2026\n')
+		.replace(/[^\S\n]{60,}/g, (s) => ' \u2026 ' + s.length + ' spaces \u2026 ');
 
 // ---------------------------------------------------------------- 107b G1: a session-long Allow for the look kinds
 //

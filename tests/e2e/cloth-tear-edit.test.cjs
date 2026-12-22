@@ -32,9 +32,8 @@ h.run(async () => {
 	await h.eventually(() => tear('Banner'), (t) => t?.on === true && t.strength === 0.9 && t.seam === 'strips' && t.fray === 0.7 && t.blades[0] === ids.blade, '2: the AI sets how it tears ' + JSON.stringify(wrote).slice(0, 200));
 	const bad = await ai('update_objects', { updates: [{ uuid: ids.banner, set: { 'cloth.tearBlade': 'nobody' } }] });
 	h.check(/no such object/.test(JSON.stringify(bad)) && (await tear('Banner')).blades[0] === ids.blade, '2: a blade that is not there is refused, the old one stays ' + JSON.stringify(bad).slice(0, 160));
-	const flow = await ai('create_flow_nodes', { graph: 'scene', text: `n1 = keypress {key: "k"}\nn2 = tearcloth {how: "strips", target: "${ids.banner}"}\nn1 -> n2.trigger` });
+	const flow = await ai('create_flow_nodes', { graph: 'scene', text: `n1 = keypress {code: "KeyK"}\nn2 = tearcloth {how: "strips", target: "${ids.banner}"}\nn1 -> n2.trigger` });
 	const nodes = () => tp(() => window.__te.read(window.__te.S.flowNodes).filter((n) => n.type === 'tearcloth').map((n) => ({ how: n.data.how, target: n.data.target })));
-	console.log('nodes', JSON.stringify(await tp(() => window.__te.read(window.__te.S.flowNodes).map((n) => [n.type, n.data]))), JSON.stringify(flow).slice(0, 900));
 	await h.eventually(nodes, (v) => v.length === 1 && v[0].how === 'strips' && v[0].target === ids.banner, '2: and makes a Tear Cloth node ' + JSON.stringify(flow).slice(0, 200));
 
 	// ---- 1

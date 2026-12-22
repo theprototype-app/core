@@ -99,6 +99,7 @@ export default {
 			inputs: ['trigger', 'target', 'blade'],
 			params: [{ key: 'how', kind: 'select', options: ['seam', 'down', 'across', 'strips', 'blade'] }],
 			sockets: { out: 'effect', in: { trigger: 'event', target: 'object', blade: 'object' } },
+			flags: ['directTarget'],
 			card: 'AnimationNode'
 		},
 		// how taut a rope is: a bell pull, a mooring that strains, a tripwire (compare it)

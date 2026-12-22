@@ -46,8 +46,11 @@ it('the sides of a stone are calm in colour: speckle there is drawn out into str
 	let side = 0, sides = 0, face = 0, faces = 0;
 	for (let y = 0; y < n; y++)
 		for (let x = 0; x < n; x++) {
-			const steep = Math.hypot(h(x + 2, y) - h(x - 2, y), h(x, y + 2) - h(x, y - 2)) / 4 * (0.05 / 255) * (n / 1.6);
-			const i = (y * n + x) * 4, j = (y * n + ((x + 1) % n)) * 4, step = Math.abs(d.color[i] - d.color[j]) / (d.color[i] + 20);
+			const gx = h(x + 2, y) - h(x - 2, y), gy = h(x, y + 2) - h(x, y - 2), g = Math.hypot(gx, gy) || 1;
+			const steep = (g / 4) * (0.05 / 255) * (n / 1.6);
+			// along the side, at one height: down it the colour may change (dirt gathers low)
+			const tx = (x + Math.round((-gy / g) * 2) + n) % n, ty = (y + Math.round((gx / g) * 2) + n) % n;
+			const i = (y * n + x) * 4, j = (ty * n + tx) * 4, step = Math.abs(d.color[i] - d.color[j]) / (d.color[i] + 20);
 			if (steep > 1.6) (side += step), sides++;
 			else if (steep < 0.3) (face += step), faces++;
 		}

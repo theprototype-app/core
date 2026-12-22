@@ -381,6 +381,10 @@ export const PATTERNS = {
  * @param {number} u @param {number} v @param {number} s @param {number} k
  * @param {{color: Uint8ClampedArray, height: Uint8ClampedArray, surface: Uint8ClampedArray}} d @param {number} i where */
 function grit(u, v, s, k, d, i) {
+	// bent a little, or the pores line up with the picture's own rows
+	const bu = (noise(u * 70, v * 70, 70, 70, s + 205) - 0.5) * 0.004, bv = (noise(u * 70, v * 70, 70, 70, s + 206) - 0.5) * 0.004;
+	u += bu;
+	v += bv;
 	const fine = noise(u * 330, v * 330, 330, 330, s + 201) - 0.5, mid = noise(u * 150, v * 150, 150, 150, s + 202) - 0.5;
 	const fleck = noise(u * 240, v * 240, 240, 240, s + 203);
 	const pale = smooth(0.8, 0.93, fleck), dark = 1 - smooth(0.06, 0.2, fleck);
@@ -453,8 +457,8 @@ export async function drawPattern(name, { size = 1024, seed = 1, pause, tint = n
 		for (let y = 0, i = 0; y < size; y++) {
 			for (let x = 0; x < size; x++, i++) {
 				const t = steep[i];
-				if (t > 0) for (let c = 0; c < 3; c++) color[i * 4 + c] = mix(plain[i * 4 + c], around(plain, size, x, y, c), t);
-				if (t < 1) grit((x + 0.5) / size, 1 - (y + 0.5) / size, s, k * (1 - t), { color, height, surface }, i * 4);
+				if (t > 0) for (let c = 0; c < 3; c++) color[i * 4 + c] = mix(plain[i * 4 + c], around(plain, size, x, y, c) * (0.45 + 0.6 * (height[i * 4] / 255)), t); // dirt gathers low on a side
+				grit((x + 0.5) / size, 1 - (y + 0.5) / size, s, k * (1 - 0.92 * t), { color, height, surface }, i * 4);
 			}
 			if (pause && Date.now() - since > 12) {
 				await pause();

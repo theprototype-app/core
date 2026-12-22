@@ -6,7 +6,7 @@
 // The table may not hold a hash whose text is not parity-tested: the last test walks the table.
 import { describe, test, expect, beforeAll } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { loadSandbox } from '../../src/lib/sandbox/engine.js';
+import { loadSandbox, foreignSlot, foreignSettled, ELSEWHERE } from '../../src/lib/sandbox/engine.js';
 import { runScriptValue } from '../../src/lib/scriptRuntime.js';
 import { codeNode, codeNodeArgs, callNative, guestPlain, scriptInputs, scriptOutputs, harvestOutputs, coerceInput, coerceOutput, SCRIPT_HELPERS, RESERVED } from '../../src/lib/scriptIO.js';
 import { setNodeLibrary, ensureCodeNodes, usedNodeLibrary } from '../../src/lib/nodes/library/libraryState.js';
@@ -202,6 +202,8 @@ describe('LIB-02: the standard library v1', () => {
 describe('LIB-02 parity (G5 row 1): built-in eval == native entry == the pinned text in the guest', () => {
 	beforeAll(async () => {
 		await loadSandbox();
+		foreignSlot(ELSEWHERE); // code not marked as made here: its own engine
+		await foreignSettled();
 		await ensureCodeNodes();
 		setNodeLibrary(stdLibrary());
 	});

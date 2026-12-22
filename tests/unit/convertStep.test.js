@@ -20,7 +20,7 @@ import { STD_TYPES, stdLibrary, stdUseOf } from '../../src/lib/nodes/library/std
 import { convertPayload, convertGraph, convertNode } from '../../src/lib/nodes/library/convertStep.js';
 import { codeNode, codeNodeArgs, callNative, guestPlain, scriptInputs, scriptOutputs, harvestOutputs, coerceInput, coerceOutput, SCRIPT_HELPERS } from '../../src/lib/scriptIO.js';
 import { runScriptValue } from '../../src/lib/scriptRuntime.js';
-import { loadSandbox } from '../../src/lib/sandbox/engine.js';
+import { loadSandbox, foreignSlot, foreignSettled, ELSEWHERE } from '../../src/lib/sandbox/engine.js';
 import { convertedFromOk } from '../../src/lib/sceneSchema.js';
 import { cleanFlowNode } from '../../src/lib/flowClean.js';
 import { conversionState } from '../../src/lib/nodes/convertState.js';
@@ -71,6 +71,8 @@ const scene = () => ({
 
 beforeAll(async () => {
 	await loadSandbox();
+	foreignSlot(ELSEWHERE); // code not marked as made here: its own engine
+	await foreignSettled();
 	await ensureCodeNodes(); // the library chunk: from here on the door's U08 is live
 });
 

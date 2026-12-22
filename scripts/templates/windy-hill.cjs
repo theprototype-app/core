@@ -9,10 +9,10 @@ const sway = (id, data) => ({ nodes: [node(id, 'windsway', { label: 'Wind Sway',
 /** @param {string} name @param {number} x @param {number} z @param {number} color */
 const flag = (name, x, z, color) => [
 	{ type: 'cylinder', name: name + ' pole', color: 0xe8e4da, r: 0.05, h: 5, pos: [x, 4.4, z] },
-	{ type: 'box', name, color, size: [2, 1.2, 0.02], pos: [x + 1.05, 6.2, z], side: 'double', roughness: 0.8 }
+	{ type: 'box', name, color, size: [2, 1.2, 0.02], segments: [24, 8, 1], pos: [x + 1.05, 6.2, z], side: 'double', roughness: 0.8 }
 ];
 /** @param {string} name @param {number} x @param {number} color */
-const wash = (name, x, color) => ({ type: 'box', name, color, size: [0.9, 1.1, 0.02], pos: [x, 2.55, 6], side: 'double', roughness: 0.95 });
+const wash = (name, x, color) => ({ type: 'box', name, color, size: [0.9, 1.1, 0.02], segments: [8, 16, 1], pos: [x, 2.55, 6], side: 'double', roughness: 0.95 });
 
 module.exports = {
 	kind: 'example',
@@ -29,9 +29,10 @@ module.exports = {
 		...flag('Red flag', -5, 0, 0xd8432f),
 		...flag('Blue flag', -1.5, -3, 0x2f6fd8),
 		{ type: 'box', name: 'House', color: 0xf1e6d2, size: [3.4, 2.6, 3], pos: [5.5, 2.3, -3] },
-		{ type: 'block', shape: 'Wedge', args: [3.8, 1.4, 1.8], name: 'Roof front', color: 0x9c4a34, pos: [5.5, 3.6, -2.1] },
-		{ type: 'block', shape: 'Wedge', args: [3.8, 1.4, 1.8], name: 'Roof back', color: 0x9c4a34, pos: [5.5, 3.6, -3.9], rot: [0, Math.PI, 0] },
-		{ type: 'box', name: 'Chimney', color: 0x7c6a5c, size: [0.5, 1.4, 0.5], pos: [6.5, 5, -3], particles: { preset: 'smoke', windFollow: 0.6 } },
+		{ type: 'box', name: 'Gable', color: 0xf1e6d2, size: [3.38, 2.1, 2.1], pos: [5.5, 3.6, -3], rot: [Math.PI / 4, 0, 0] },
+		{ type: 'box', name: 'Roof front', color: 0x9c4a34, size: [3.9, 0.12, 2.6], pos: [5.5, 4.26, -2.08], rot: [Math.PI / 4, 0, 0] },
+		{ type: 'box', name: 'Roof back', color: 0x9c4a34, size: [3.9, 0.12, 2.6], pos: [5.5, 4.26, -3.92], rot: [-Math.PI / 4, 0, 0] },
+		{ type: 'box', name: 'Chimney', color: 0x7c6a5c, size: [0.5, 1.6, 0.5], pos: [6.5, 5.1, -3], particles: { preset: 'smoke', offset: [0, 0.9, 0], windFollow: 0.35, count: 110, lifetime: 4, speed: 1.3, sizeStart: 0.4, sizeEnd: 1.9, opacity: 0.6, colorStart: '#e8eaee', colorEnd: '#b9bec6' } },
 		{ type: 'cylinder', name: 'Line post left', color: 0x8a6a48, r: 0.06, h: 3, pos: [0.4, 2, 6] },
 		{ type: 'cylinder', name: 'Line post right', color: 0x8a6a48, r: 0.06, h: 3, pos: [5.6, 2, 6] },
 		{ type: 'box', name: 'Washing line', color: 0xf5f5f0, size: [5.2, 0.02, 0.02], pos: [3, 3.12, 6] },
@@ -39,7 +40,7 @@ module.exports = {
 		wash('Shirt', 2.5, 0xf2c14e),
 		wash('Towel', 3.7, 0x58b5a5),
 		wash('Blanket', 4.8, 0xd9728b),
-		{ type: 'cylinder', name: 'Storm button', color: 0xcc3322, r: 0.35, h: 0.3, pos: [-3, 1.9, 6] },
+		{ type: 'cylinder', name: 'Storm button', color: 0xcc3322, r: 0.35, h: 0.3, pos: [-3, 1.65, 6] },
 		{ type: 'light', kind: 'directional', name: 'Sun', color: 0xfff1d8, intensity: 2.4, pos: [-9, 12, 8], target: [0, 0, 0] }
 	],
 	graphs: {
@@ -61,7 +62,7 @@ module.exports = {
 		{ tool: 'set_sky', on: 'Hill', args: { wind: { strength: 7, direction: 20, gust: 0.6 } } },
 		{ tool: 'scatter', on: 'Hill', args: { surface: '$Hill', asset: 'pack:nature-kit/GrassTuft', count: 2600, scale: [0.8, 1.5], seed: 3, wind: 1 } },
 		{ tool: 'scatter', on: 'Hill', args: { surface: '$Hill', assets: ['pack:nature-kit/Flowers', 'pack:nature-kit/FlowersViolet'], count: 260, seed: 5, wind: 1 } },
-		{ tool: 'scatter', on: 'Hill', args: { surface: '$Hill', assets: ['pack:nature-kit/Birch', 'pack:nature-kit/Bush'], count: 26, spacing: 4, seed: 11, wind: 0.6, avoid: ['$House', '$Sheet', '$Storm button'] } }
+		{ tool: 'scatter', on: 'Hill', args: { surface: '$Hill', assets: ['pack:nature-kit/Birch', 'pack:nature-kit/Bush'], count: 26, spacing: 4, seed: 11, wind: 0.6, avoid: [{ position: [5.5, 0, -3], radius: 3.5 }, { position: [3, 0, 6], radius: 4 }, { position: [-3, 0, 6], radius: 3 }, { position: [-3, 0, -1.5], radius: 3.5 }] } }
 	],
 	generateWaitMs: 1500
 };

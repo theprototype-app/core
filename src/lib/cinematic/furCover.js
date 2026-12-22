@@ -137,9 +137,10 @@ export function furNodes({ T }, u, shells, skinned, field) {
 		width.mulAssign(max(taper, min(1, far.mul(0.7).div(max(width.mul(view.x), 1e-6)))));
 		tangent.assign(T1);
 		outward.assign(normalize(up.add(T1.mul(float(1).sub(grass).mul(0.25))).sub(normalize(tuft.add(up.mul(1e-5))).mul(t).mul(wet.mul(0.9).add(0.35)))));
-		along.assign(t);
-		kind.assign(rand);
-		plain.assign(clamp(T.log2(r.wide).div(3), 0, 1).mul(grass));
+		plain.assign(clamp(T.log2(r.wide).div(4), 0, 1).mul(0.88));
+		along.assign(mix(t, 0.52, plain));
+		kind.assign(mix(rand, vec4(0.5), plain));
+		outward.assign(normalize(mix(outward, up, plain)));
 		// one that is not here lies in a point under the skin
 		return select(stay.lessThanEqual(0), root.sub(up.mul(len)), p.add(side.mul(positionGeometry.x).mul(width)));
 	});

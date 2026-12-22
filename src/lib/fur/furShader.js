@@ -157,7 +157,15 @@ void hsStrand() {
 	hsP = p + side * position.x * width;
 	hsT = T;
 	hsN = normalize(up + T * 0.25 * (1.0 - grass) - normalize(tuft + up * 1e-5) * t * (0.35 + 0.9 * hsWet));
-	hsK = vec4(t, position.x * 2.0, mix(mix(0.25, mix(0.42, 0.92, clamp(log2(fuWide) / 3.0, 0.0, 1.0)), grass), 1.0, t) * mix(0.8, 1.0, aRand.w), px / sqrt(keep));
+	hsK = vec4(t, position.x * 2.0, mix(mix(0.25, 0.42, grass), 1.0, t) * mix(0.8, 1.0, aRand.w), px / sqrt(keep));
+#ifdef FUR_FIELD
+	// far grass is on its way into the ground: its colour (soil() in furCore.js), its light
+	float plain = 0.88 * clamp(log2(fuWide) / 4.0, 0.0, 1.0);
+	hsK.x = mix(t, 0.52, plain);
+	hsK.z = mix(hsK.z, 0.95, plain);
+	hsN = normalize(mix(hsN, normalize(R * aOut), plain));
+	aRand = mix(aRand, vec4(0.5), plain);
+#endif
 }
 `;
 

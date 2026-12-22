@@ -15,6 +15,7 @@
 import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { objectsGroup } from '../../stores/sceneStore.js';
+import { isEditOverlay } from '../editOverlays.js';
 import { changedFrom, mergeChanged, terseChanged } from '../agent/narrowAnswer.js';
 
 /** tools whose answer carries no `changed`: they read, or what they change is not an object in the scene's tree */
@@ -67,7 +68,7 @@ function sceneMaps(group) {
 	/** @type {Map<string, any>} */
 	const byName = new Map();
 	group.traverse((/** @type {any} */ o) => {
-		if (o === group) return;
+		if (o === group || isEditOverlay(o)) return; // Edit Mesh's wireframe is a helper, not something the call made
 		byUuid.set(o.uuid, o);
 		if (o.name && !byName.has(o.name)) byName.set(o.name, o);
 	});

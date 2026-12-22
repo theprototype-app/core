@@ -8,7 +8,7 @@ const INSIDE = {
 	stone: { tint: 0.92, white: 0.1, rough: 0.95 },
 	brick: { tint: 0.85, white: 0.12, rough: 1 },
 	wood: { tint: 1, white: 0.28, rough: 0.85 },
-	glass: { tint: 1, white: 0.2, rough: 0.15 }
+	glass: { tint: 1, white: 0, rough: 0.12 }
 };
 /** @type {Map<string, any>} */
 const grains = new Map();
@@ -64,8 +64,10 @@ export function insideMaterial(material, cfg) {
 		if (material?.map) color.multiply(new THREE.Color(cfg.pattern === 'wood' ? 0xb98d5a : cfg.pattern === 'brick' ? 0xa65a40 : 0x9a948a));
 		color.multiplyScalar(how.tint).lerp(new THREE.Color(cfg.pattern === 'wood' ? 0xf0d9ae : 0xffffff), how.white);
 	}
+	// the edge of a pane is where its green shows
+	if (cfg.pattern === 'glass' && !cfg.inside.startsWith('#')) color.lerp(new THREE.Color(0x4fb58e), 0.65);
 	const m = new THREE.MeshStandardMaterial({ color, roughness: how.rough, metalness: 0, map: cfg.pattern === 'glass' ? null : grainOf(cfg.pattern) });
-	if (material?.transparent) Object.assign(m, { transparent: true, opacity: Math.min(1, (material.opacity ?? 1) + 0.25), depthWrite: material.depthWrite });
+	if (material?.transparent) Object.assign(m, { transparent: true, opacity: Math.min(1, (material.opacity ?? 1) + (cfg.pattern === 'glass' ? 0.5 : 0.25)), depthWrite: material.depthWrite });
 	return m;
 }
 

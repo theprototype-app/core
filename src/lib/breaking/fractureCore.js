@@ -30,7 +30,7 @@ export function random(seed) {
 /**
  * @typedef {{corners: Float64Array | number[], mats: number[]}} Soup corners: W numbers each, three to a triangle;
  *   mats: the material of each triangle, or -1 - cell for a lid
- * @typedef {{n: number[], d: number, to: number}} Plane keeps n.x <= d; `to` = the cell behind it
+ * @typedef {{n: number[], d: number, to: number, part?: number}} Plane keeps n.x <= d; `to` = the cell behind it, along `part` of it
  * @typedef {{id: number, corners: Float64Array, mats: Int32Array, center: number[], volume: number, touches: {to: number, area: number}[], open: boolean}} Piece
  */
 
@@ -401,35 +401,122 @@ export function cellsFor(soup, how) {
 	const rnd = random(how.seed + 1);
 	const count = Math.max(2, Math.min(MAX_PIECES, Math.round(how.pieces)));
 	if (how.pattern === 'glass') {
-		// cracks run out from where it was hit, and a few rings join them
 		const thin = axisOf(size, false);
-		const [u, v] = [(thin + 1) % 3, (thin + 2) % 3];
-		const at = [0, 1, 2].map((k) => Math.min(b.max[k], Math.max(b.min[k], how.at?.[k] ?? (b.min[k] + b.max[k]) / 2)));
-		const reach = Math.max(...[0, 1, 2, 3].map((q) => Math.hypot((q & 1 ? b.max : b.min)[u] - at[u], (q & 2 ? b.max : b.min)[v] - at[v])));
-		const rings = Math.max(2, Math.round(Math.sqrt(count) * 0.5));
-		const spokes = Math.max(5, Math.round(count / rings));
-		/** @type {number[][]} */
-		const seeds = [];
-		const turns = Array.from({ length: spokes }, (_, i) => ((i + (rnd() - 0.5) * 0.7) / spokes) * Math.PI * 2);
-		for (let r = 0; r < rings; r++)
-			for (const [i, a] of turns.entries()) {
-				// near the hit there is no room for every spoke
-				if (r === 0 && i % 2) continue;
-				const far = reach * ((r + 0.35 + rnd() * 0.45) / rings) ** 2.3;
-				const p = at.slice();
-				p[u] += Math.cos(a + (rnd() - 0.5) * 0.12) * far;
-				p[v] += Math.sin(a + (rnd() - 0.5) * 0.12) * far;
-				seeds.push(p);
-			}
-		const weight = [1, 1, 1];
-		weight[thin] = 0;
-		return { seeds, weight };
+		return { boxes: cracks(b, size, thin, [0, 1, 2].map((k) => Math.min(b.max[k], Math.max(b.min[k], how.at?.[k] ?? (b.min[k] + b.max[k]) / 2))), count, rnd) };
 	}
 	if (how.pattern === 'brick') return { boxes: bricks(b, size, count, rnd) };
 	const weight = [1, 1, 1];
 	if (how.pattern === 'wood') weight[how.grain && 'xyz'.includes(how.grain) ? 'xyz'.indexOf(how.grain) : axisOf(size, true)] = 0.16;
-	// stone: some big, some small; wood: even splinters
-	return { seeds: scatter(soup.corners, count, rnd, weight, how.pattern === 'wood' ? 4 : 2), weight };
+	if (how.pattern === 'wood') return { seeds: scatter(soup.corners, count, rnd, weight, 4), weight };
+	// stone: a few boulders, and nests of smaller pieces between them
+	const seeds = scatter(soup.corners, Math.ceil(count * 0.55), rnd, weight, 3);
+	const big = seeds.length;
+	while (seeds.length < count) {
+		const q = seeds[Math.floor(rnd() * big)];
+		const far = Math.sqrt(seeds.reduce((n, s) => (s === q ? n : Math.min(n, (s[0] - q[0]) ** 2 + (s[1] - q[1]) ** 2 + (s[2] - q[2]) ** 2)), Infinity));
+		let p = q;
+		for (let i = 0; i < 12 && p === q; i++) {
+			const near = q.map((v) => v + (rnd() - 0.5) * 1.1 * far);
+			if (insideMesh(soup.corners, near)) p = near;
+		}
+		seeds.push(p === q ? scatter(soup.corners, 1, rnd, weight, 1)[0] : p);
+	}
+	return { seeds, weight };
+}
+
+/**
+ * Glass: cracks run out from the hit, fork, and are joined by short ones across. A flat cell is split in two again and
+ * again, the big ones for their distance first, so they are dust at the hit and daggers further out.
+ * @param {{min: number[], max: number[]}} b @param {number[]} size @param {number} thin @param {number[]} at @param {number} count @param {() => number} rnd @returns {Plane[][]}
+ */
+function cracks(b, size, thin, at, count, rnd) {
+	const [u, v] = [(thin + 1) % 3, (thin + 2) % 3];
+	const more = Math.max(size[u], size[v]) * 0.1 || 1;
+	const [lu, hu, lv, hv] = [b.min[u] - at[u] - more, b.max[u] - at[u] + more, b.min[v] - at[v] - more, b.max[v] - at[v] + more];
+	/** a corner and the line that leaves it: `side` of a crack, or -1 for the outside. The hit is at 0, 0
+	 * @typedef {{x: number, y: number, line: number, side: number}} Corner */
+	/** @type {{n: number[], d: number}[]} */
+	const lines = [];
+	/** the half of a cell on one side of a line @param {Corner[]} cell @param {number} line @param {number} side @returns {Corner[]} */
+	const half = (cell, line, side) => {
+		const { n, d } = lines[line];
+		const far = cell.map((c) => (c.x * n[0] + c.y * n[1] - d) * side);
+		/** @type {Corner[]} */
+		const out = [];
+		cell.forEach((c, i) => {
+			const j = (i + 1) % cell.length;
+			if (far[i] <= 0) out.push(c);
+			if (far[i] <= 0 === far[j] <= 0) return;
+			const t = far[i] / (far[i] - far[j]);
+			const p = { x: c.x + (cell[j].x - c.x) * t, y: c.y + (cell[j].y - c.y) * t };
+			// going out: from here along the new line; coming in: on along the old one
+			out.push(far[i] <= 0 ? { ...p, line, side } : { ...p, line: c.line, side: c.side });
+		});
+		return out;
+	};
+	const areaOf = (/** @type {Corner[]} */ c) => Math.abs(c.reduce((n, p, i) => n + p.x * c[(i + 1) % c.length].y - p.y * c[(i + 1) % c.length].x, 0)) / 2;
+	const around = [[lu, lv], [hu, lv], [hu, hv], [lu, hv]].map(([x, y]) => ({ x, y, line: -1, side: 0 }));
+	const spokes = Math.min(count, 7 + Math.floor(rnd() * 3));
+	const first = rnd() * Math.PI * 2;
+	for (let i = 0; i < spokes; i++) {
+		const a = first + ((i + (rnd() - 0.5) * 0.6) / spokes) * Math.PI * 2;
+		lines.push({ n: [-Math.sin(a), Math.cos(a)], d: 0 });
+	}
+	const reach = Math.hypot(size[u], size[v]);
+	/** @param {Corner[]} cell */
+	const rated = (cell) => {
+		const [x, y] = [cell.reduce((n, c) => n + c.x, 0) / cell.length, cell.reduce((n, c) => n + c.y, 0) / cell.length];
+		return { cell, x, y, score: areaOf(cell) / (Math.hypot(x, y) + reach * 0.012) ** 1.75 };
+	};
+	const cells = Array.from({ length: spokes }, (_, i) => rated(half(half(around, i, -1), (i + 1) % spokes, 1)));
+	for (let tries = 0; cells.length < count && tries < count * 4; tries++) {
+		const k = cells.reduce((a, c, i) => (c.score > cells[a].score ? i : a), 0);
+		const { cell, x, y } = cells[k];
+		const r = Math.hypot(x, y) || 1;
+		const out = [x / r, y / r];
+		const [far, wide] = [cell.map((c) => c.x * out[0] + c.y * out[1]), cell.map((c) => c.y * out[0] - c.x * out[1])];
+		const [near, long] = [Math.min(...far), Math.max(...far) - Math.min(...far)];
+		const across = long > (Math.max(...wide) - Math.min(...wide)) * (1.7 + rnd() * 1.8);
+		const tilt = (rnd() - 0.5) * (across ? 0.9 : 0.24);
+		const [c, s] = [Math.cos(tilt), Math.sin(tilt)];
+		const way = [out[0] * c - out[1] * s, out[0] * s + out[1] * c];
+		const n = across ? way : [-way[1], way[0]];
+		const q = across ? out.map((v) => v * (near + long * (0.28 + rnd() * 0.3))) : [x, y];
+		const line = lines.push({ n, d: q[0] * n[0] + q[1] * n[1] }) - 1;
+		const two = [half(cell, line, 1), half(cell, line, -1)];
+		if (two.some((h) => h.length < 3 || areaOf(h) < reach * reach * 1e-7)) {
+			cells[k].score *= 0.5;
+			continue;
+		}
+		cells.splice(k, 1, ...two.map(rated));
+	}
+	// who lies along the other side of each crack, and along how much of it
+	/** @type {Map<number, {id: number, side: number, from: number, to: number}[]>} */
+	const along = new Map();
+	const edges = cells.map(({ cell }, id) => {
+		/** @type {{line: number, side: number, from: number, to: number}[]} */
+		const list = [];
+		cell.forEach((c, i) => {
+			if (c.line < 0) return;
+			const { n } = lines[c.line];
+			const to = cell[(i + 1) % cell.length];
+			const [p, q] = [c.y * n[0] - c.x * n[1], to.y * n[0] - to.x * n[1]];
+			const e = { line: c.line, side: c.side, from: Math.min(p, q), to: Math.max(p, q) };
+			list.push(e);
+			along.set(c.line, [...(along.get(c.line) ?? []), { id, ...e }]);
+		});
+		return list;
+	});
+	return edges.map((list) =>
+		list.flatMap((e) => {
+			const n = [0, 0, 0];
+			[n[u], n[v]] = [lines[e.line].n[0] * e.side, lines[e.line].n[1] * e.side];
+			const d = lines[e.line].d * e.side + n[u] * at[u] + n[v] * at[v];
+			return (along.get(e.line) ?? [])
+				.map((o) => ({ n, d, to: o.id, part: o.side === e.side ? 0 : (Math.min(o.to, e.to) - Math.max(o.from, e.from)) / (e.to - e.from || 1) }))
+				.filter((p) => p.part > 1e-6);
+		})
+	);
 }
 
 /** courses of bricks, every other one half a brick along @param {{min: number[], max: number[]}} b @param {number[]} size @param {number} count @param {() => number} rnd @returns {Plane[][]} */
@@ -547,7 +634,7 @@ export function fracture(soup, how) {
 		/** @type {Soup & {open?: boolean}} */
 		let part = shell;
 		let open = false;
-		/** @type {Map<number, number>} planes met twice (two bricks above one): all of them share the lid */
+		/** @type {Map<number, {with: number, part: number}>} planes met twice (two bricks above one): all of them share the lid */
 		const shared = new Map();
 		if (seeds) {
 			const me = seeds[id].map((v, k) => v * weight[k]);
@@ -579,8 +666,8 @@ export function fracture(soup, how) {
 				if (!part.corners.length) break;
 				const key = p.n.join() + p.d;
 				const had = done.get(key);
+				if (had !== undefined || p.part !== undefined) shared.set(p.to, { with: had ?? p.to, part: p.part ?? 0.5 });
 				if (had !== undefined) {
-					shared.set(p.to, had);
 					continue;
 				}
 				done.set(key, p.to);
@@ -613,7 +700,8 @@ export function fracture(soup, how) {
 			const to = -1 - part.mats[t];
 			areas.set(to, (areas.get(to) ?? 0) + Math.hypot(x[0], x[1], x[2]) / 2);
 		}
-		for (const [to, with_] of shared) if (areas.has(with_)) areas.set(to, /** @type {number} */ (areas.get(with_)) / 2);
+		const lids = new Map(areas);
+		for (const [to, lid] of shared) if (lids.has(lid.with)) areas.set(to, /** @type {number} */ (lids.get(lid.with)) * lid.part);
 		total += part.mats.length;
 		if (total > MAX_MADE) throw new Error('too many triangles');
 		pieces.push({

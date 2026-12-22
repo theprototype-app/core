@@ -52,6 +52,20 @@ describe('fracture', () => {
 		const away = fracture(soup(SHAPES.pane), { pattern: 'glass', pieces: 50, seed: 1, at: [-0.7, -0.7, 0] }).filter((p) => Math.hypot(p.center[0] - 0.7, p.center[1] - 0.7) < 0.35).length;
 		expect(away).toBeLessThan(near([0.7, 0.7, 0]));
 	});
+	it('glass is dust at the hit and daggers further out, and every crack is known from both sides', () => {
+		const at = [0.2, 0.1, 0];
+		const pieces = fracture(soup(SHAPES.pane), { pattern: 'glass', pieces: 90, seed: 3, at });
+		const by = new Map(pieces.map((p) => [p.id, p]));
+		const far = (/** @type {any} */ p) => Math.hypot(p.center[0] - at[0], p.center[1] - at[1]);
+		const wide = (/** @type {any} */ p) => Math.sqrt(p.volume / 0.02);
+		expect(pieces.filter((p) => far(p) < 0.12 && wide(p) < 0.04).length).toBeGreaterThan(5);
+		expect(pieces.filter((p) => far(p) > 0.7 && wide(p) > 0.12).length).toBeGreaterThan(8);
+		for (const p of pieces)
+			for (const t of p.touches) {
+				const back = by.get(t.to)?.touches.find((x) => x.to === p.id);
+				if (t.area > 1e-3) expect(back?.area ?? 0).toBeGreaterThan(t.area * 0.3);
+			}
+	});
 	it('wood splits along its long side', () => {
 		const pieces = fracture(soup(new BoxGeometry(3, 0.4, 0.4)), { pattern: 'wood', pieces: 20, seed: 1 });
 		const span = (/** @type {any} */ p, /** @type {number} */ k) => {

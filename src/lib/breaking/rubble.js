@@ -53,6 +53,8 @@ export function createRubble(RAPIER) {
 	const people = [];
 	let owed = 0;
 	let shapes = 0;
+	/** chunks that still have a body: the others lie where they came to rest, only drawn */
+	let bodies = 0;
 	/** this world's own clock: it stands still when the run is paused */
 	let time = 0;
 	const _v = new THREE.Vector3();
@@ -68,18 +70,32 @@ export function createRubble(RAPIER) {
 	function remove(c) {
 		if (!chunks.delete(c)) return;
 		c.done = true;
-		shapes -= c.shapes;
 		c.it.gonePieces(c.ids);
+		unbody(c);
+	}
+	/** @param {Chunk} c */
+	function unbody(c) {
+		if (!c.body) return;
+		shapes -= c.shapes;
+		bodies--;
 		try {
 			qw.world.removeRigidBody(c.body);
 		} catch {}
+		c.body = null;
 	}
-	/** make room: what has lain longest goes first @param {number} bodies @param {number} more shapes @param {any} b the budget */
-	function room(bodies, more, b) {
-		for (const c of chunks) {
-			if (chunks.size + bodies <= b.bodies && shapes + more <= b.shapes) return;
-			remove(c);
-		}
+	/** make room: what lies still stays there as a picture, the oldest first; only then does one in the air go @param {number} more shapes @param {any} b the budget */
+	function room(more, b) {
+		for (const slow of [0.02, 0.4, Infinity])
+			for (const c of chunks) {
+				if (bodies + 1 <= b.bodies && shapes + more <= b.shapes) return;
+				if (!c.body || (!c.still && (time - c.born < 0.4 || Math.hypot(...c.speed) > slow) && slow < Infinity)) continue;
+				if (slow === Infinity) remove(c);
+				else {
+					unbody(c);
+					c.was = c.now;
+					c.still = true;
+				}
+			}
 	}
 
 	/**
@@ -106,7 +122,7 @@ export function createRubble(RAPIER) {
 		// a big chunk is felt by some of its pieces only
 		const most = Math.max(1, Math.min(parts.length, b.low ? 10 : 36));
 		const felt = parts.length <= most ? parts : parts.slice().sort((p, q) => q.volume - p.volume).slice(0, most);
-		room(1, felt.length, b);
+		room(felt.length, b);
 		const body = qw.world.createRigidBody(
 			RAPIER.RigidBodyDesc.dynamic().setTranslation(_v.x, _v.y, _v.z).setRotation({ x: _q.x, y: _q.y, z: _q.z, w: _q.w })
 				.setLinvel(move.v[0], move.v[1], move.v[2]).setAngvel({ x: move.w[0], y: move.w[1], z: move.w[2] }).setLinearDamping(0.08).setAngularDamping(0.6)
@@ -136,6 +152,7 @@ export function createRubble(RAPIER) {
 			made = 1;
 		}
 		shapes += made;
+		bodies++;
 		/** @type {Chunk} */
 		const c = { it, ids, body, at, born: time - age, life: it.cfg.debris * (0.8 + 0.4 * random(it.cfg.seed + ids[0] * 7)()), volume, radius: radius * 1.75, shapes: made, was: [], now: [], still: false, speed: [0, 0, 0], done: false, drawn: NaN };
 		c.was = c.now = poseOf(c);
@@ -146,16 +163,15 @@ export function createRubble(RAPIER) {
 
 	/** it hit something: smaller chunks, each with what it had @param {Chunk} c @param {any} b */
 	function crack(c, b) {
-		const free = Math.max(1, b.bodies - chunks.size);
+		const free = Math.max(1, b.bodies - bodies);
 		const lists = clusters(c.ids, c.it.web.links, Math.max(1, Math.ceil(c.ids.length / 6), Math.ceil(c.ids.length / free)));
 		if (lists.length < 2) return;
 		const pose = poseOf(c);
 		const spin = c.body.angvel();
 		const v = c.body.linvel();
 		chunks.delete(c);
-		shapes -= c.shapes;
 		c.done = true;
-		qw.world.removeRigidBody(c.body);
+		unbody(c);
 		for (const [i, ids] of lists.entries()) {
 			const rnd = random(c.it.cfg.seed + ids[0] * 31 + i);
 			const push = () => (rnd() - 0.5) * 1.2;
@@ -177,6 +193,10 @@ export function createRubble(RAPIER) {
 
 	return {
 		chunks, stats, add,
+		/** how many are more than a picture */
+		get bodies() {
+			return bodies;
+		},
 		get world() {
 			return qw.world;
 		},
@@ -187,7 +207,7 @@ export function createRubble(RAPIER) {
 			syncRows(qw, rows);
 			const h = ground?.height ?? 0;
 			setGround(qw, ground?.enabled ? 'g' + h : 'off', ground?.enabled ? [{ cx: 0, cz: 0, hx: 2000, hz: 2000, top: h }] : [], GROUND_THICK);
-			if (qw.builds !== before || qw.rows.size !== had) for (const c of chunks) c.body.wakeUp();
+			if (qw.builds !== before || qw.rows.size !== had) for (const c of chunks) c.body?.wakeUp();
 		},
 		/** a capsule for everybody @param {number[][]} at eye places */
 		people(at) {
@@ -222,7 +242,7 @@ export function createRubble(RAPIER) {
 				stats.steps++;
 				stats.stepMs = stats.stepMs * 0.95 + (performance.now() - t0) * 0.05;
 				for (const c of [...chunks]) {
-					if (c.done) continue;
+					if (c.done || !c.body) continue;
 					const v = c.body.linvel();
 					const dv = Math.hypot(v.x - c.speed[0], v.y - c.speed[1] - gravity * tick, v.z - c.speed[2]);
 					c.speed = [v.x, v.y, v.z];
@@ -231,7 +251,7 @@ export function createRubble(RAPIER) {
 					c.still = c.body.isSleeping();
 					if (dv > CRACK * 0.5 && time - c.born > 0.05) {
 						landed(c, dv, dv > CRACK ? touching(c) : null);
-						if (dv > CRACK && c.ids.length > 1 && !c.done) crack(c, b);
+						if (dv > CRACK && c.ids.length > 1 && !c.done && c.body) crack(c, b);
 					}
 					if (!c.done && (c.now[1] < FELL || !c.now.every(Number.isFinite))) remove(c);
 				}

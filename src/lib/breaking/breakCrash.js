@@ -88,7 +88,7 @@ const CRUMBS = 1400;
 /** the least time a crumb lies there, seconds */
 const LIES = 6;
 /** how a crumb is shaped: thick, tall, long */
-const SHAPE = /** @type {Record<string, number[]>} */ ({ wood: [0.3, 0.22, 3.2], glass: [1, 0.12, 0.8], stone: [1, 0.75, 1.15], brick: [1, 0.7, 1.2] });
+const SHAPE = /** @type {Record<string, number[]>} */ ({ wood: [0.3, 0.22, 3.2], glass: [1, 0.12, 0.8], flake: [1, 0.22, 0.85], stone: [1, 0.75, 1.15], brick: [1, 0.7, 1.2] });
 /** @type {any} */
 let dust = null;
 /** @type {any} */
@@ -196,16 +196,20 @@ export function crashAt(it, at, w, pieces, dv = 0) {
 	}
 	const few = get(isVRMode) || get(deviceClass) !== 'desktop' ? 0.25 : 1;
 	const chips = Math.round((first ? 60 + hard * 200 : 4 + hard * 34) * few);
-	const shape = SHAPE[cfg.pattern] ?? SHAPE.stone;
+	// a wall as thin as a pot's breaks into flakes
+	const thin = it.web && it.cut && [...it.cut.values()].reduce((n, p) => n + p.volume, 0) < it.cut.size * size ** 3 * 0.25;
+	const shape = thin && cfg.pattern === 'stone' ? SHAPE.flake : (SHAPE[cfg.pattern] ?? SHAPE.stone);
+	// between the pieces and the grit: some as big as a fist
+	const fists = Math.round((first ? 10 + hard * 22 : hard * 4) * (few < 1 ? 0.5 : 1));
 	const lies = Math.min(cfg.debris, 40);
-	for (let i = 0; i < chips; i++) {
+	for (let i = 0; i < chips + fists; i++) {
 		if (bits.length >= CRUMBS * few) bits.shift();
 		// many small ones that stay near, a few that fly; most of them hardly bigger than grit
 		const far = rnd() ** 2;
 		const v = new THREE.Vector3(rnd() - 0.5, rnd() * 0.8, rnd() - 0.5).multiplyScalar(0.8 + far * 5 * (0.4 + hard));
 		const p = at.clone().add(new THREE.Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).multiplyScalar(spread * 0.9));
 		p.y = Math.max(p.y, floor + 0.02);
-		const big = Math.min(0.09, size * (0.022 + rnd() ** 4 * 0.16));
+		const big = i < fists ? Math.min(0.1, size * (0.09 + rnd() ** 1.6 * 0.2)) : Math.min(0.09, size * (0.022 + rnd() ** 4 * 0.12));
 		const tone = color.clone().multiplyScalar(0.7 + rnd() * 0.5);
 		bits.push({ p, v, r: new THREE.Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize(), w: (rnd() - 0.5) * 30, turn: rnd() * 6, age: 0, life: LIES + rnd() * lies, size: big, shape, color: tone, floor, still: false });
 	}
@@ -257,8 +261,12 @@ export function settle(ms, dt) {
 			c.v.y -= 9.8 * dt;
 			c.p.addScaledVector(c.v, dt);
 			c.turn += c.w * dt;
-			if (c.p.y < c.floor + c.size * 0.5) {
-				c.p.y = c.floor + c.size * 0.5;
+			const flat = c.shape[1] < 0.5;
+			const lies = c.floor + c.size * (flat ? c.shape[1] : 0.5);
+			if (c.p.y < lies) {
+				c.p.y = lies;
+				// thin ones come to lie on their side
+				if (flat) c.r.set(0, 1, 0);
 				c.still = Math.abs(c.v.y) < 0.6 && c.v.x ** 2 + c.v.z ** 2 < 0.05;
 				c.v.set(c.v.x * 0.45, Math.abs(c.v.y) * 0.25, c.v.z * 0.45);
 				c.w *= 0.4;

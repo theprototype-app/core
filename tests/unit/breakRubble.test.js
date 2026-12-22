@@ -117,6 +117,20 @@ describe('rubble', () => {
 		expect(r.chunks.size).toBeLessThanOrEqual(BUDGET.phone.bodies);
 		r.free();
 	});
+	it('what lies still stays on the ground when new pieces need the room', () => {
+		const { it: thing, r, gone, ids } = setup();
+		const b = { ...BUDGET.desktop, bodies: 12 };
+		for (const id of ids.slice(0, 12)) r.add(thing, [id], { v: [0, 0, 0], w: [0, 0, 0] }, b);
+		run(r, 5, b);
+		for (const id of ids.slice(12, 20)) r.add(thing, [id], { v: [0, 0, 0], w: [0, 0, 0] }, b);
+		expect(gone).toEqual([]);
+		expect(r.chunks.size).toBe(20);
+		expect(r.bodies).toBeLessThanOrEqual(12);
+		run(r, 34, b);
+		expect(r.chunks.size).toBe(0);
+		expect(r.bodies).toBe(0);
+		r.free();
+	});
 	it('neighbours that fit exactly do not blow each other away', () => {
 		const { it: thing, r, ids } = setup();
 		for (const id of ids) r.add(thing, [id], { v: [0, 0, 0], w: [0, 0, 0] }, BUDGET.desktop);

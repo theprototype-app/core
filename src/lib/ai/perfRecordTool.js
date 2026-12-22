@@ -18,6 +18,7 @@
 import { get } from 'svelte/store';
 import { showToastById, dismissToastById } from '../../stores/appStore.js';
 import { whileAsking } from '../askWait.js';
+import { ownerOf } from '../agent/confirmCore.js';
 import {
 	cleanRecName,
 	recordSeconds,
@@ -111,8 +112,8 @@ function runningOf(r) {
 	};
 }
 
-/** @param {string} by @param {any} args */
-async function start(args, by) {
+/** @param {any} args @param {string} by @param {string} [owner] whose call it is (askWait.js) */
+async function start(args, by, owner) {
 	const r = await rec();
 	const running = runningOf(r);
 	if (running)
@@ -160,7 +161,7 @@ async function start(args, by) {
 	// wait: seconds (the other tools' shape) or true; the call holds only when the recording ends inside it
 	const waitS = args.wait === true ? WAIT_MAX : Math.min(WAIT_MAX, Number(args.wait) || 0);
 	if (waitS > 0 && seconds && seconds <= waitS) {
-		const done = await whileAsking(() => waitFor(id, seconds * 1000 + 4000));
+		const done = await whileAsking(() => waitFor(id, seconds * 1000 + 4000), ownerOf(owner));
 		if (done) return { ...answer, finished: true, recording: await wordsFor(id) };
 		return { ...answer, finished: false, note: 'still running: read it in a moment' };
 	}
@@ -313,7 +314,7 @@ export async function perfRecording(args, ctx = {}) {
 	const a = args && typeof args === 'object' ? args : {};
 	const by = String(ctx.by || 'The assistant');
 	const what = String(a.do ?? 'status');
-	if (what === 'start') return start(a, by);
+	if (what === 'start') return start(a, by, ctx.owner);
 	if (what === 'stop') return stop();
 	if (what === 'status') return status();
 	if (what === 'list') return list();

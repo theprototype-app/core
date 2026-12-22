@@ -152,10 +152,10 @@ export function boltShape(seed, maxSegments, near = false) {
 		for (let i = 0; i < count; i++) {
 			const at = Math.floor((0.08 + 0.72 * r()) * (from.length - 1));
 			const a = from[at], turn = way === null ? r() * Math.PI * 2 : way + (r() - 0.5) * 1.6, reach = len * (0.4 + 0.6 * r());
-			const lean = 0.7 + 0.8 * r();
+			const lean = 1 + r();
 			const b = [a[0] + Math.cos(turn) * reach * lean, Math.max(0.02, a[1] - reach), a[2] + Math.sin(turn) * reach * lean];
 			const ua = u0 + ((u1 - u0) * at) / (from.length - 1);
-			out.push({ pts: path(a, b, levels, 0.32), way: turn, width: width * (0.5 + 0.9 * r()), ua, ub: Math.min(1, ua + reach) });
+			out.push({ pts: path(a, b, levels, 0.32), way: turn, width: width * (0.3 + 1.2 * r() * r()), ua, ub: Math.min(1, ua + reach) });
 		}
 		return out.sort((p, q) => q.pts.length - p.pts.length);
 	};
@@ -193,7 +193,7 @@ export function skyLevel(t, reduced) {
  * once and only falls; the seed says how long its channel glows. @param {number} t @param {number} seed */
 export function boltLevel(t, seed) {
 	if (!(t > 0) || t > 1.2) return 0;
-	const glow = 0.12 + 0.12 * rng(seed ^ 0x2f1b)();
+	const glow = 0.08 + 0.08 * rng(seed ^ 0x2f1b)();
 	const v = Math.min(1, t / 0.01) * Math.exp(-Math.max(0, t - LEADER_SECONDS * 1.6) / glow);
 	return v < 0.004 ? 0 : v;
 }

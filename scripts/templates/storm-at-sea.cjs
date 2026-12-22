@@ -75,7 +75,7 @@ module.exports = {
 			color: 0x16303c,
 			size: [420, 12, 420],
 			pos: [0, -6, 0],
-			water: { preset: 'ocean', shape: 'plane', look: { shallowColor: '#33474c', deepColor: '#0c1a20', foam: 0.9, roughness: 0.4 }, waves: { amplitude: 0.75, wavelength: 24 } }
+			water: { preset: 'ocean', shape: 'plane', look: { shallowColor: '#33474c', deepColor: '#0c1a20', foam: 0.9, roughness: 0.3 }, waves: { amplitude: 0.75, wavelength: 24 } }
 		},
 		{
 			type: 'box',

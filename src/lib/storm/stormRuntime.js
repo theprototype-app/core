@@ -195,8 +195,8 @@ const SIDEWAYS = new THREE.Vector3();
 /** how high the cloud is that a strike this far away comes out of: low enough to see it do so @param {number} distance */
 const cloudBase = (distance) => Math.min(1100, Math.max(140, distance * 0.38));
 
-/** strips of lit air around the channel, and the flash where it lands (four, a round one in a ribbon's texture) */
-const AIR = 3, SPOT = 6;
+/** strips of lit air around the channel, and the flash where it lands and where it leaves the cloud (two fans in a ribbon's texture) */
+const AIR = 3, RIM = 6, SPOT = RIM * 2;
 /** its colour, dim enough that the bolt's brightness leaves it blue */
 const LIT_AIR = [0.2, 0.27, 0.42];
 
@@ -263,7 +263,7 @@ function layBolt(mesh, strike, eye, far) {
 			uv[(v + k) * 2] = sign < 0 ? 0 : 1;
 			uv[(v + k) * 2 + 1] = 0.25;
 			// it comes out of the cloud: the top of it is still inside
-			const out = Math.min(1, Math.max(0, (1 - d[i + (k < 2 ? 1 : 4)]) / 0.16));
+			const out = Math.min(1, Math.max(0, (1 - d[i + (k < 2 ? 1 : 4)]) / 0.07));
 			color.set([1, 1, 1, Math.min(1, e * 1.25) * out * out], (v + k) * 4);
 		}
 		// drawn: the channel, the lit air, then the forks (a fading strike loses those first)
@@ -273,7 +273,7 @@ function layBolt(mesh, strike, eye, far) {
 	// close by there is no far air to light, and the strip would cut through what stands there
 	const reach = height * 0.7, air = 0.26 * Math.min(1, Math.max(0, (metres - 120) / 250));
 	SIDEWAYS.set(eye.z - strike.z, 0, strike.x - eye.x).normalize();
-	const rows = [[1.05, 0.5], [0.45, 0.6], [0.06, 0.85], [-0.12, 0]];
+	const rows = [[1.25, 0], [0.6, 0.6], [0.06, 0.85], [-0.12, 0]];
 	for (let a = 0; a < AIR; a++)
 		for (let k = 0; k < 4; k++) {
 			const [up, glow] = rows[a + (k >> 1)], v = (n + a) * 4 + k, sign = k % 2 ? 1 : -1;
@@ -285,22 +285,30 @@ function layBolt(mesh, strike, eye, far) {
 			color.set([...LIT_AIR, glow * air * 1.3], v * 4);
 			if (k === 3) index.set([v - 3, v - 2, v - 1, v - 2, v, v - 1], (shape.main + a) * 6);
 		}
-	// where it lands: a fan of quads from the foot outwards, white-hot in the middle
-	const size = Math.min(60, 3 + metres * 0.05);
-	// a little towards the eye, or the mast it hits would cut it in half
+	// two uneven flares, white-hot in the middle: on what it hits, and in the cloud it comes out of, over its loose end
+	const dice = rng(strike.seed ^ 0x3d1f);
+	// a little towards the eye, or the mast it hits would cut the flare in half
 	const front = squeeze * (1 - Math.min(0.2, 1.5 / metres));
-	for (let s = 0; s < SPOT; s++)
-		for (let k = 0; k < 4; k++) {
-			// k: 0 the middle, 1..3 along the rim
-			const v = (n + AIR + s) * 4 + k, turn = ((s + (k - 1) / 2) / SPOT) * Math.PI * 2, out = k ? size : 0;
-			pos[v * 3] = eye.x + (strike.x + SIDEWAYS.x * Math.cos(turn) * out * (near ? 1 : 1.8) - eye.x) * front;
-			pos[v * 3 + 1] = eye.y + (strike.y + Math.sin(turn) * out * (near ? 1 : 0.7) - eye.y) * front;
-			pos[v * 3 + 2] = eye.z + (strike.z + SIDEWAYS.z * Math.cos(turn) * out * (near ? 1 : 1.8) - eye.z) * front;
-			uv[v * 2] = k ? 1 : 0.5;
-			uv[v * 2 + 1] = 0.75;
-			color.set(k ? [...LIT_AIR, 0.75] : [0.5, 0.55, 0.6, 0.85], v * 4);
-			if (k === 3) index.set([v - 3, v - 2, v - 1, v - 3, v - 1, v], (shape.main + AIR + s) * 6);
-		}
+	const flares = [
+		{ y: strike.y - sink, size: Math.min(45, 2 + metres * 0.035), tall: near ? 1 : 0.7, wide: near ? 1 : 1.8, hot: 0.85, edge: 0.6 },
+		{ y: strike.y + height * 0.97, size: height * 0.34, tall: 0.55, wide: 1.5, hot: 0.8, edge: 0.5 }
+	];
+	flares.forEach((f, which) => {
+		const rim = Array.from({ length: RIM * 2 }, () => f.size * (0.6 + 0.8 * dice()));
+		for (let s = 0; s < RIM; s++)
+			for (let k = 0; k < 4; k++) {
+				// k: 0 the middle, 1..3 along the rim
+				const at = s * 2 + k - 1, turn = (at / RIM) * Math.PI, out = k ? rim[at % rim.length] : 0;
+				const v = (n + AIR + which * RIM + s) * 4 + k;
+				pos[v * 3] = eye.x + (strike.x + SIDEWAYS.x * Math.cos(turn) * out * f.wide - eye.x) * front;
+				pos[v * 3 + 1] = eye.y + (f.y + Math.sin(turn) * out * f.tall - eye.y) * front;
+				pos[v * 3 + 2] = eye.z + (strike.z + SIDEWAYS.z * Math.cos(turn) * out * f.wide - eye.z) * front;
+				uv[v * 2] = k ? 1 : 0.5;
+				uv[v * 2 + 1] = 0.75;
+				color.set(k ? [...LIT_AIR, f.edge] : [0.5, 0.55, 0.6, f.hot], v * 4);
+				if (k === 3) index.set([v - 3, v - 2, v - 1, v - 3, v - 1, v], (shape.main + AIR + which * RIM + s) * 6);
+			}
+	});
 	mesh.geometry.dispose();
 	const g = new THREE.BufferGeometry();
 	g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -597,7 +605,7 @@ function draw(now, eye, far) {
 		if (hemi) raise('hemi', hemi, 'intensity', level * 1.5 * reach);
 		// the haze between here and there lights up too
 		const fog = k.scene.fog?.color;
-		if (fog) for (const c of /** @type {const} */ (['r', 'g', 'b'])) raise('fog' + c, fog, c, TINT[c] * level * 0.16 * reach);
+		if (fog) for (const c of /** @type {const} */ (['r', 'g', 'b'])) raise('fog' + c, fog, c, TINT[c] * level * 0.09 * reach);
 		if (k.scene.environment) raise('env', k.scene, 'environmentIntensity', level * 0.5 * reach);
 	} else if (raised.size || k.light.intensity) lower();
 

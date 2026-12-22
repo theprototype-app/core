@@ -1320,7 +1320,7 @@ function updateSky() {
 		if (d.lengthSq() > 1e-8) shared.uSunDir.value.copy(d.normalize());
 		shared.uSunColor.value
 			.copy(sun.color)
-			.multiplyScalar(Math.min(3, sun.intensity) * (sun === flash ? 0.3 : 0.6));
+			.multiplyScalar(Math.min(3, sun.intensity) * (sun === flash ? 0.16 : 0.6));
 	} else {
 		shared.uSunDir.value.set(0.4, 0.8, 0.3).normalize();
 		shared.uSunColor.value.setRGB(0.8, 0.8, 0.8);

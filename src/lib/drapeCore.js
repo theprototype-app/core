@@ -208,6 +208,12 @@ export function drapeCloth(job) {
 		touch[i] = 1;
 	};
 	const from1 = new Vector3(), dir = new Vector3(), in1 = new Vector3(), n1 = new Vector3(), in2 = new Vector3(), n2 = new Vector3();
+	/** move a point without giving it speed @param {number} i @param {number} dx @param {number} dy @param {number} dz */
+	const shift = (i, dx, dy, dz) => {
+		x[i * 3] += dx, x[i * 3 + 1] += dy, x[i * 3 + 2] += dz;
+		prev[i * 3] += dx, prev[i * 3 + 1] += dy, prev[i * 3 + 2] += dz;
+		touch[i] = 1;
+	};
 	/** where the stretch from corner a to corner b enters something; its side goes to `n` @param {number} a @param {number} b @param {Vector3} at @param {Vector3} n */
 	const enters = (a, b, at, n) => {
 		from1.fromArray(x, a * 3);
@@ -220,18 +226,23 @@ export function drapeCloth(job) {
 		if (!h) return false;
 		at.copy(h.point);
 		n.copy(normalOf(h.faceIndex));
-		if (n.dot(dir) > 0) n.negate();
+		if (n.dot(dir) > 0) {
+			// it leaves through a front face, so this end is inside: it goes to that face
+			if (free[a]) shift(a, h.point.x + n.x * thickness - x[a * 3], h.point.y + n.y * thickness - x[a * 3 + 1], h.point.z + n.z * thickness - x[a * 3 + 2]);
+			return false;
+		}
 		return true;
 	};
 	/**
 	 * Both ends of an edge can be outside while a table's rim cuts through between them: such an edge moves out as a
-	 * whole, between the two sides it crosses. @returns {number} how many edges did
+	 * whole, between the two sides it crosses. While it falls only edges with an end on something are looked at.
+	 * @param {boolean} all @returns {number} how many edges did
 	 */
-	const edgesOut = () => {
+	const edgesOut = (all) => {
 		let cut = 0;
 		for (let e = 0; e < edges.length; e += 2) {
 			const a = edges[e], b = edges[e + 1];
-			if (!(free[a] || free[b]) || !(touch[a] || touch[b])) continue;
+			if (!(free[a] || free[b]) || !(all || touch[a] || touch[b])) continue;
 			if (!enters(a, b, in1, n1) || !enters(b, a, in2, n2)) continue;
 			cut++;
 			n1.add(n2);
@@ -241,19 +252,32 @@ export function drapeCloth(job) {
 			ray.origin.copy(in1);
 			ray.direction.copy(n1);
 			const h = /** @type {any} */ (bvh).raycastFirst(ray, DoubleSide, 0, meanEdge * 2);
-			const go = (h ? h.distance : 0) + thickness * 0.5;
-			for (const i of [a, b]) if (free[i]) (x[i * 3] += n1.x * go), (x[i * 3 + 1] += n1.y * go), (x[i * 3 + 2] += n1.z * go), (touch[i] = 1);
+			const go = (h ? h.distance : 0) + thickness;
+			for (const i of [a, b]) if (free[i]) shift(i, n1.x * go, n1.y * go, n1.z * go);
 		}
 		return cut;
 	};
 	const steps = Math.round(Math.max(1, Math.min(20, job.seconds ?? 6)) / DT);
 	let step = 0, still = 0;
+	const calm = Math.floor((steps * 2) / 3);
+	/** @type {Float64Array | null} */
+	let mark = null;
+	let settled = false;
 	for (; step < steps && still < 20; step++) {
 		const last = x.slice();
+		// the last third calms down, so it comes to rest instead of trembling on its contacts. Whether it HAD settled is
+		// read before that: how far it drifted in the half second up to there
+		if (step === calm - 30) mark = x.slice();
+		if (step === calm && mark) {
+			let drift = 0;
+			for (let i = 0; i < n; i++) drift += Math.hypot(x[i * 3] - mark[i * 3], x[i * 3 + 1] - mark[i * 3 + 1], x[i * 3 + 2] - mark[i * 3 + 2]);
+			settled = drift / n < meanEdge;
+		}
+		const ease = step < calm ? 1 : Math.max(0.05, 1 - (step - calm) / (steps - calm));
 		for (let i = 0; i < n; i++) {
 			if (!free[i]) continue;
 			for (let k = 0; k < 3; k++) {
-				const v = (x[i * 3 + k] - prev[i * 3 + k]) * 0.985;
+				const v = (x[i * 3 + k] - prev[i * 3 + k]) * 0.985 * ease;
 				x[i * 3 + k] += v - (k === 1 ? pull : 0);
 			}
 		}
@@ -262,12 +286,13 @@ export function drapeCloth(job) {
 			relax(bends, bendRest, 0.05);
 			if (bend > 0) straighten();
 		}
-		let most = 0;
+		let sum = 0;
 		for (let i = 0; i < n; i++) {
 			const o = i * 3;
 			prev[o] = last[o], prev[o + 1] = last[o + 1], prev[o + 2] = last[o + 2];
 			if (!free[i]) continue;
 			from[0] = last[o], from[1] = last[o + 1], from[2] = last[o + 2];
+			if (ease < 1) for (let k = 0; k < 3; k++) x[o + k] = from[k] + (x[o + k] - from[k]) * ease;
 			let mx = x[o] - from[0], my = x[o + 1] - from[1], mz = x[o + 2] - from[2];
 			const len = Math.hypot(mx, my, mz);
 			if (len > maxStep) {
@@ -300,14 +325,16 @@ export function drapeCloth(job) {
 				// it grips what it lies on: most of the sliding stops
 				for (let k = 0; k < 3; k++) prev[o + k] = from[k] + (x[o + k] - from[k]) * 0.7;
 			}
-			most = Math.max(most, Math.hypot(x[o] - from[0], x[o + 1] - from[1], x[o + 2] - from[2]));
+			sum += Math.hypot(x[o] - from[0], x[o + 1] - from[1], x[o + 2] - from[2]);
 		}
-		if (bvh && step % 3 === 2) edgesOut();
-		still = most < meanEdge * 0.004 ? still + 1 : 0;
+		if (bvh && step % 3 === 2) edgesOut(false);
+		// at rest when the cloth as a whole hardly moves; a corner may still tremble on its contact
+		still = sum / n < meanEdge * 0.004 ? still + 1 : 0;
 	}
 	// at rest: ease the last edges out of what they cross, the lengths nearly held
-	for (let r = 0; bvh && r < 60; r++) {
-		if (!edgesOut()) break;
+	const rounds = Math.min(200, Math.ceil(6e6 / (edges.length || 1)));
+	for (let r = 0; bvh && r < rounds; r++) {
+		if (!edgesOut(true)) break;
 		if (r < 40) relax(edges, edgeRest, 0.3);
 		for (let i = 0; i < n; i++) if (free[i]) pushOut(i);
 	}
@@ -315,5 +342,5 @@ export function drapeCloth(job) {
 	for (let i = 0; i < n; i++) moved = Math.max(moved, Math.hypot(x[i * 3] - start[i * 3], x[i * 3 + 1] - start[i * 3 + 1], x[i * 3 + 2] - start[i * 3 + 2]));
 	const position = new Float32Array(corners.length);
 	for (let i = 0; i < of.length; i++) for (let k = 0; k < 3; k++) position[i * 3 + k] = x[of[i] * 3 + k];
-	return { position, points: n, touching: touch.reduce((s, v) => s + v, 0), pinned: held.length, moved, settled: still >= 20, steps: step };
+	return { position, points: n, touching: touch.reduce((s, v) => s + v, 0), pinned: held.length, moved, settled: settled || still >= 20, steps: step };
 }

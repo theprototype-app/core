@@ -29,9 +29,10 @@ describe('drapeCloth', () => {
 		expect(Math.min(...ys(p))).toBeLessThan(0.5);
 		expect(Math.min(...ys(p))).toBeGreaterThan(0);
 		expect(r.touching).toBeGreaterThan(50);
+		expect(r.settled).toBe(true);
 	});
 	it('the table does not poke through between the cloth\'s points, coarse or fine', () => {
-		for (const seg of [16, 26, 40]) {
+		for (const seg of [16, 20, 26, 33, 40]) {
 			const target = cloth(1.1, seg, 1.8);
 			const p = drapeCloth({ target, near: box, ground: 0, weight: 0.6 }).position;
 			let deep = 0, through = 0;

@@ -323,6 +323,7 @@ export default defineConfig({
 			usdzUsesAppFflate(), // 102 M2: keeps the USDZ export's zip out of the boot (see the function)
 			importRetry(), // 54i aa: one retry for a failed lazy chunk (see the function)
 			createRequire(import.meta.url)('./scripts/smaa-area.cjs').smaaAreaPlugin(), // boot-diet: SMAA's lookup picture loads with the first SMAA
+			createRequire(import.meta.url)('./scripts/glsl-comments.cjs').glslCommentsPlugin(), // boot-diet: shader comments do not ship
 			healKitHistoryEntry(), // 1.89.1: the router's missing history note (see the function)
 			tailwindcss(),
 			a11yCss(), // 53 A1/A5: after tailwindcss() — see the function

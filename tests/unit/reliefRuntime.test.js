@@ -8,6 +8,7 @@ vi.mock('../../src/stores/sceneStore', async () => {
 });
 vi.mock('../../src/lib/environment', () => ({ shadowTier: () => 'pc' }));
 import { noteDepth, scanRelief, reliefDebug, forceReliefLevel } from '../../src/lib/relief/reliefRuntime.js';
+import { reliefLive } from '../../src/lib/relief/reliefGate.js';
 
 let scene, mesh, m;
 beforeEach(() => {
@@ -22,6 +23,7 @@ beforeEach(() => {
 describe('deep relief, the live half', () => {
 	it('marks a material that asks, by level, and lets go of it', () => {
 		expect(scanRelief()).toBe(1);
+		expect(reliefLive.marks.size).toBe(1); // what the Cinematic view draws from
 		expect(m.defines).toMatchObject({ STANDARD: '', TP_RELIEF: '', TP_RELIEF_FADE: 0 });
 		expect(m.bumpMap.wrapS).toBe(THREE.RepeatWrapping);
 		const v = m.version;

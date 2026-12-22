@@ -3,9 +3,8 @@
 // height map, depth and switches. A marked material gets a colour, roughness, metal, glow, normal and ambient node for as
 // long as the view is on. The relief shades itself from the sun when the sun is the scene's one shadow light (the view
 // has one hook for all shadow lights and it does not say which light it is asked for).
-import { reliefMarks } from '../relief/reliefRuntime.js';
 import { normalizeRelief } from '../materialParamRules.js';
-import { RELIEF_LEVELS } from '../relief/reliefShader.js';
+import { RELIEF_LEVELS, reliefLive } from '../relief/reliefGate.js';
 
 const { near: NEAR, far: FAR, refine: REFINE, shadow: SHADOW } = RELIEF_LEVELS.full;
 
@@ -200,7 +199,7 @@ export function createReliefCover({ W, T, scene }) {
 	return {
 		/** every frame: the materials that took or lost relief, or a map, since */
 		scan() {
-			const marks = reliefMarks();
+			const marks = reliefLive.marks;
 			for (const m of [...dressed.keys()]) if (!marks.has(m)) undress(m);
 			if (!marks.size) return;
 			// a second shadow light that blinks must not rebuild every material at its own pace

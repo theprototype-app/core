@@ -1,7 +1,8 @@
 // @ts-nocheck
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { installReliefShader, reliefDefines, RELIEF_LEVELS } from '../../src/lib/relief/reliefShader.js';
+import { installReliefShader, reliefDefines } from '../../src/lib/relief/reliefShader.js';
+import { RELIEF_LEVELS } from '../../src/lib/relief/reliefGate.js';
 
 const stock = { ...THREE.ShaderChunk };
 const C = { ...stock };

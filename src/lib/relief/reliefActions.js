@@ -10,14 +10,13 @@ import { canEditObject } from '../objectPermissions';
 import { lockHolder, lockNoteText } from '../ai/lockNote.js';
 import { decodeTextureFile, materialAt, putTexture, setMaterialParam, switchMaterialType } from '../materialsHandler';
 import { applyUrlToSlot, clearSlot, setTexTransform, setRelief, DEPTH_START } from '../materialMaps';
-import { texTransformOf } from '../materialMapTextures.js';
+import { takesRelief, texTransformOf } from '../materialMapTextures.js';
 import { normalizeRelief } from '../materialParamRules.js';
 import { localTextureMaxSide } from '../textureCap.js';
 import { PATTERNS, PATTERN_NAMES, drawPattern } from './reliefPatterns.js';
 import { heightFromNormals, heightFromColor, uvMetres, repeatsFor } from './reliefFrom.js';
-import { takesRelief } from './reliefRuntime.js';
 
-export { PATTERNS, PATTERN_NAMES, takesRelief };
+export { PATTERNS, PATTERN_NAMES };
 /** the deepest relief offered (m): beyond it a walk of the ray misses thin things */
 export const DEPTH_MAX = 0.5;
 /** Objects in one go. Each one sends its pictures and keeps them for undo. */

@@ -9,6 +9,7 @@
 	import { showToast } from '../../stores/appStore';
 	import { MAP_SLOTS, NORMAL_STRENGTH_MAX } from '$lib/materialParamRules.js';
 	import { hasAnyMap, mapSlotFilled, mapSlotThumb, normalStrengthOf, texTransformOf } from '$lib/materialMapTextures.js';
+	import ReliefRows from './ReliefRows.svelte';
 	import { removeObjectsMapSlot, setNormalStrength, setObjectsMapSet, setObjectsMapSlot, setTexTransform } from '$lib/materialMaps';
 	import { applyExplorerImageToMapSlot } from '$lib/explorerDrop';
 	import { explorerDropTarget } from '$lib/explorerDropTarget.js';
@@ -186,9 +187,7 @@
 				/>
 			{/if}
 			{#if slot.key === 'bumpMap'}
-				{#await import('./ReliefRows.svelte') then { default: ReliefRows }}
-					<ReliefRows {material} {uuids} filled={slot.filled} {materialSlot} {fan} {refresh} />
-				{/await}
+				<ReliefRows {material} {uuids} filled={slot.filled} {materialSlot} {fan} {refresh} />
 			{/if}
 			{#if slot.key === 'aoMap' && slot.filled}
 				<SliderRow

@@ -1,5 +1,5 @@
 <script>
-	// Inspector > Material > Maps, under the Height row: deep relief (relief/). Lazy with everything it uses.
+	// Inspector > Material > Maps, under the Height row: deep relief (relief/). The surfaces and their drawing load when these rows show.
 	import SliderRow from '../ui/SliderRow.svelte';
 	import Toggle from '../ui/Toggle.svelte';
 	import UiButton from '../ui/Button.svelte';
@@ -8,7 +8,8 @@
 	import { setMaterialParam } from '$lib/materialsHandler';
 	import { setRelief } from '$lib/materialMaps';
 	import { normalizeRelief } from '$lib/materialParamRules.js';
-	import { PATTERNS, PATTERN_NAMES, putSurface, heightFrom, takesRelief } from '$lib/relief/reliefActions.js';
+	import { takesRelief } from '$lib/materialMapTextures.js';
+	import { onMount } from 'svelte';
 
 	/** `fan` = the map rows' own: one write per object as one undo step
 	 * @type {{ material: any, uuids: string[], filled: boolean, materialSlot?: number, fan: (label: string, write: (uuid: string) => void) => void, refresh: () => void }} */
@@ -16,7 +17,10 @@
 
 	const relief = $derived(normalizeRelief(material?.ref?.userData?.relief));
 	const depth = $derived((material?.ref?.bumpScale ?? 0) * 100);
-	const items = PATTERN_NAMES.map((value) => ({ value, name: PATTERNS[value].label }));
+	const actions = () => import('$lib/relief/reliefActions.js');
+	/** @type {{value: string, name: string}[]} */
+	let items = $state([]);
+	onMount(() => void actions().then((m) => (items = m.PATTERN_NAMES.map((value) => ({ value, name: m.PATTERNS[value].label }))), (e) => console.log('deep relief', e)));
 	let busy = $state(false);
 
 	/** @param {() => Promise<string | null | undefined>} work answers what went wrong */
@@ -36,18 +40,18 @@
 	}
 	/** @param {string} name */
 	const surface = (name) => run(async () => {
-			const { done, skipped } = await putSurface(uuids, name, { slot: materialSlot, seed: 1 + Math.floor(Math.random() * 9999) });
+			const { done, skipped } = await (await actions()).putSurface(uuids, name, { slot: materialSlot, seed: 1 + Math.floor(Math.random() * 9999) });
 			return skipped[0]?.reason ?? (done.some((d) => d.note) ? 'The pattern stretches on some sides. To even it out: UV editor, Unwrap, Box, then choose the surface again' : null);
 		});
 	/** @param {'normal' | 'color'} from */
 	const make = (from) =>
-		run(async () => (await heightFrom(uuids, from, { slot: materialSlot })).skipped[0]?.reason);
+		run(async () => (await (await actions()).heightFrom(uuids, from, { slot: materialSlot })).skipped[0]?.reason);
 </script>
 
 <div id="relief-rows" class="flex flex-col gap-1">
 	<div class="flex items-center justify-between gap-2">
 		<span class="text-xs text-text-muted">{busy ? 'Making the surface...' : 'Ready surface'}</span>
-		<ThemedSelect id="relief-surface" {items} value={undefined} placeholder="Choose..." disabled={busy} clip={false} title="Colour, height and shine that belong together, sized in real metres" onchange={surface} />
+		<ThemedSelect id="relief-surface" {items} value={undefined} placeholder="Choose..." disabled={busy || !items.length} clip={false} title="Colour, height and shine that belong together, sized in real metres" onchange={surface} />
 	</div>
 	{#if material?.ref?.normalMap || material?.ref?.map}
 		<div class="flex flex-wrap items-center gap-2">

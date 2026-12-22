@@ -15,9 +15,8 @@ vi.mock('../../src/lib/materialsHandler', () => ({
 	switchMaterialType() {}
 }));
 vi.mock('../../src/lib/materialMaps', () => ({ DEPTH_START: 0.03, clearSlot() {}, setTexTransform() {}, applyUrlToSlot: (u, key) => (calls.slot.push(key), 1), setRelief: (u) => calls.relief.push(u) }));
-vi.mock('../../src/lib/materialMapTextures.js', () => ({ texTransformOf: () => ({ repeat: [1, 1] }) }));
+vi.mock('../../src/lib/materialMapTextures.js', () => ({ takesRelief: () => true, texTransformOf: () => ({ repeat: [1, 1] }) }));
 vi.mock('../../src/lib/textureCap.js', () => ({ localTextureMaxSide: () => 1024 }));
-vi.mock('../../src/lib/relief/reliefRuntime.js', () => ({ takesRelief: () => true }));
 vi.mock('../../src/lib/relief/reliefPatterns.js', () => ({
 	PATTERNS: { bricks: { label: 'Bricks' } },
 	PATTERN_NAMES: ['bricks'],

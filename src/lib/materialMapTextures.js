@@ -345,3 +345,6 @@ export function carryMapSlots(from, to, object) {
 	if (from.normalScale && to.normalScale) to.normalScale.copy(from.normalScale);
 	if (typeof from.aoMapIntensity === 'number' && 'aoMapIntensity' in to) to.aoMapIntensity = from.aoMapIntensity;
 }
+
+/** only three's physical shader has the blocks @param {any} m */
+export const takesRelief = (m) => m?.type === 'MeshStandardMaterial' || m?.type === 'MeshPhysicalMaterial';

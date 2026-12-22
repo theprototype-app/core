@@ -1,6 +1,5 @@
 // @ts-nocheck
 import { describe, it, expect, vi } from 'vitest';
-vi.mock('../../src/lib/relief/reliefRuntime.js', () => ({ takesRelief: () => true }));
 import { parseRelief, DEPTH_MAX } from '../../src/lib/relief/reliefActions.js';
 import { PATTERN_NAMES } from '../../src/lib/relief/reliefPatterns.js';
 import set_look from '../../src/lib/agent/catalog/set_look.js';

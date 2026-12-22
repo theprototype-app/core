@@ -6,6 +6,8 @@ import { get } from 'svelte/store';
 import { globalScene, globalRenderer, objectsGroup } from '../../stores/sceneStore';
 import { shadowTier } from '../environment';
 import { normalizeRelief } from '../materialParamRules.js';
+import { takesRelief } from '../materialMapTextures.js';
+import { reliefLive } from './reliefGate.js';
 import { installReliefShader, reliefDefines } from './reliefShader.js';
 
 /** materials can be cloned or swapped without a scene poke (kit batches, deformers), so look again this often (ms) */
@@ -23,8 +25,6 @@ const REPEAT = 1000, MIRROR = 1002; // three's wrap modes
 let scans = 0;
 let compiles = 0;
 
-/** only three's physical shader has the blocks @param {any} m */
-export const takesRelief = (m) => m?.type === 'MeshStandardMaterial' || m?.type === 'MeshPhysicalMaterial';
 
 /** What this device draws: a PC walks in full, a phone or a headset a short walk near the eye.
  * @returns {'full' | 'low' | 'off'} */
@@ -80,7 +80,7 @@ export function scanRelief() {
 			}
 		});
 	for (const [m, had] of marked) if (!next.has(m)) unmark(m, had);
-	marked = next;
+	marked = reliefLive.marks = next;
 	// a hidden or deleted mesh is never drawn, so it cannot let go by itself
 	for (const [mesh, rec] of driven) if (performance.now() > rec.until + SCAN_MS) letGo(mesh);
 	return next.size + driven.size;
@@ -153,9 +153,6 @@ function letGo(mesh) {
 	if (mesh.onBeforeRender === rec.mine[0]) mesh.onBeforeRender = rec.before;
 	if (mesh.onAfterRender === rec.mine[1]) mesh.onAfterRender = rec.after;
 }
-
-/** the materials drawing relief right now (the Cinematic view reads them) */
-export const reliefMarks = () => marked;
 
 export function reliefDebug() {
 	return { marked: marked.size, driven: driven.size, depths: [...driven.values()].map((r) => +r.amount.toFixed(2)), level: reliefLevel(), scans, compiles };

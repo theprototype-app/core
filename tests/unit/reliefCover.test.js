@@ -2,11 +2,11 @@
 import { describe, it, expect, vi } from 'vitest';
 let now = 0;
 vi.spyOn(performance, 'now').mockImplementation(() => (now += 2000)); // every scan is past the sun's spacing
-const marks = new Map();
-vi.mock('../../src/lib/relief/reliefRuntime.js', () => ({ reliefMarks: () => marks }));
 import * as W from 'three/webgpu';
 import * as T from 'three/tsl';
 import { createReliefCover } from '../../src/lib/cinematic/reliefCover.js';
+import { reliefLive } from '../../src/lib/relief/reliefGate.js';
+const marks = reliefLive.marks;
 
 const tex = () => new W.DataTexture(new Uint8Array(4), 1, 1);
 const nodes = (m) => Object.keys(m).filter((k) => /Node$/.test(k)).sort();

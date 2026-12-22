@@ -10,14 +10,7 @@
 //
 // Depth is in metres (bumpScale), measured down from the mesh's surface, so nothing ever stands outside the mesh.
 import * as THREE from 'three';
-
-/** steps of the walk per level: near = looking straight down, far = at a grazing angle; then shadow steps, shaded lights.
- * On a headset the walk is not the cost, every other read of a picture is (Quest 3, the whole view relief: about 1 ms each
- * for three's own bump, the slope and the hollows). TP_RELIEF_LITE, the low level, shares or drops those. */
-export const RELIEF_LEVELS = Object.freeze({
-	full: Object.freeze({ near: 12, far: 40, refine: 5, shadow: 14, lights: 3, fade: 0 }),
-	low: Object.freeze({ near: 5, far: 8, refine: 1, shadow: 0, lights: 0, fade: 9 })
-});
+import { RELIEF_LEVELS } from './reliefGate.js';
 
 const PARS = /* glsl */ `
 #if defined( TP_RELIEF ) && defined( USE_BUMPMAP )

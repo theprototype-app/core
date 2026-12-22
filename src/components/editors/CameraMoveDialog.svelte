@@ -9,7 +9,7 @@
 	import Segmented from '../ui/Segmented.svelte';
 	import SettingRow from '../ui/SettingRow.svelte';
 	import SliderRow from '../ui/SliderRow.svelte';
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import MoveNameField from './MoveNameField.svelte';
 	import { addCameraMove, addSavedMove, moveSubjects } from '$lib/cameraMoveRun.js';
 	import { movesIn, loadMove, renameMove, deleteMove } from '$lib/cameraMoveLibrary.js';
@@ -59,8 +59,24 @@
 		if (!renaming) return;
 		const r = renameMove(renaming.id, renaming.name);
 		if (r.reason) renaming.error = r.reason;
-		else renaming = null;
+		else endRename();
 	}
+	function endRename() {
+		renaming = null;
+		void keepFocus();
+	}
+
+	let body = $state<HTMLElement>();
+	/** the button that was pressed is gone with its row: focus stays in the dialog, so Escape and Tab still work */
+	async function keepFocus() {
+		await tick();
+		if (body && !body.contains(document.activeElement)) body.focus({ preventScroll: true });
+	}
+	// deleted here, by a peer or from the Explorer
+	$effect(() => {
+		void mine.length;
+		if (document.activeElement === document.body) void keepFocus();
+	});
 
 	async function add(what: () => Promise<{ end: number } | null>) {
 		if (busy) return;
@@ -72,6 +88,8 @@
 			open = false;
 		} finally {
 			busy = false;
+			// a button that was off while it worked has lost the focus
+			void keepFocus();
 		}
 	}
 	const make = (move: string) => add(() => addCameraMove({ move, duration: length, ease, angle, t: playhead }));
@@ -85,7 +103,7 @@
 </script>
 
 <ModalDialog title="Camera move" bind:open width="sm">
-	<div id="camera-move" class="cm">
+	<div id="camera-move" class="cm" bind:this={body} tabindex="-1">
 		<p class="cm-hint">Frames {about}, from the side you see now. The shot goes in at the playhead.</p>
 		<SliderRow label="Length (s)" id="camera-move-length" value={length} min={0.5} max={30} step={0.5} decimals={1} onchange={(v) => (length = v)} />
 		<h3 class="cm-title">Ready moves</h3>
@@ -111,9 +129,9 @@
 				{#each mine as m (m.id)}
 					<li class="cm-row" data-move={m.name}>
 						{#if renaming?.id === m.id}
-							<MoveNameField id="camera-move-rename" label="New name for {m.name}" bind:value={renaming.name} error={renaming.error} onenter={commitRename} onescape={() => (renaming = null)} />
+							<MoveNameField id="camera-move-rename" label="New name for {m.name}" bind:value={renaming.name} error={renaming.error} onenter={commitRename} onescape={endRename} />
 							<Button variant="icon" icon="check" label="Save the name" title="Save the name" onclick={commitRename} />
-							<Button variant="icon" icon="x" label="Keep the old name" title="Keep the old name" onclick={() => (renaming = null)} />
+							<Button variant="icon" icon="x" label="Keep the old name" title="Keep the old name" onclick={endRename} />
 						{:else}
 							<div class="cm-use"><Button full title={m.name} disabled={busy} data-use={m.name} onclick={() => makeMine(m)}><span class="cm-name">{m.name}</span></Button></div>
 							<Button variant="icon" icon="pencil" label="Rename {m.name}" title="Rename" onclick={() => (renaming = { id: m.id, name: m.name, error: '' })} />
@@ -133,6 +151,9 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-3);
+	}
+	.cm:focus {
+		outline: none;
 	}
 	.cm-hint {
 		margin: 0;
@@ -157,6 +178,10 @@
 		display: flex;
 		align-items: center;
 		gap: var(--space-1);
+	}
+	.cm-row > :global(button) {
+		flex: none;
+		min-width: var(--icon-button);
 	}
 	.cm-use {
 		flex: 1 1 auto;

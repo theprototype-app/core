@@ -81,7 +81,9 @@ export function protoVerdict(theirs, mine = WIRE_PROTO) {
 export const FEATURES = Object.freeze([
 	Object.freeze({ id: 'fc', since: '2.0', what: 'the fast movement channel: a second, unordered data channel for pose and cursor updates', without: 'fallback' }),
 	// the answer side sends each kind exactly as its own request would (wire/registry.js STATE_PULLS, peerHandler APPLY.getstate)
-	Object.freeze({ id: 'getstate', since: '2.0', what: 'one request for the current state of a scene, in place of one request per kind of state', without: 'fallback' })
+	Object.freeze({ id: 'getstate', since: '2.0', what: 'one request for the current state of a scene, in place of one request per kind of state', without: 'fallback' }),
+	// agent/confirmGate.js: a peer without it would ask the person about a program it cannot show, so it is not asked
+	Object.freeze({ id: 'askprogram', since: '2.6', what: 'a question that shows the program an AI app wants to run', without: 'skip' })
 ]);
 
 export const FEATURES_MAX = 64;

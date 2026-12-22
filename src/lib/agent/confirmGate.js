@@ -24,7 +24,8 @@ import { connectorState } from '$lib/connector/connectorStore.js';
 /** 89: the AI app whose call asks ("Claude" until the Worker names another): the call's OWN app; the tab-wide name only
  * when a connector call came without one @param {{who?: string}} caller */
 const whoAsks = (caller) => caller.who || get(connectorState).who || 'Claude';
-import { confirmRoute, confirmTargets, askRefusal, cleanSummary, CONFIRM_TTL_MS, CONFIRM_MAX_WAIT_S, lookKindOf, askKey, cleanWho, LOOK_KIND_WORDS, ownerOf, questionId } from './confirmCore.js';
+import { confirmRoute, confirmTargets, askRefusal, cleanSummary, CONFIRM_TTL_MS, CONFIRM_MAX_WAIT_S, lookKindOf, askKey, cleanWho, LOOK_KIND_WORDS, ownerOf, questionId, PROGRAM_TOOL, programSummary, programText } from './confirmCore.js';
+import { peerHas } from '../wireProto.js';
 /** @typedef {{connector: boolean, owner: string, who?: string}} Caller who a gated call is (confirmCore callerOf: its own options) */
 import * as grants from '$lib/ai/showGrants.js';
 import { levelAnswer } from '$lib/ai/trustLevel.js';
@@ -138,7 +139,7 @@ function settle(ask, status, reason) {
 
 /** @param {string} tool */
 const whyAsked = (tool) =>
-	tool === 'history' ? 'going back to a checkpoint undoes work other people can see' : tool === 'build_with_code' ? 'this runs a program you wrote' : 'this changes the whole scene\'s look';
+	tool === 'history' ? 'going back to a checkpoint undoes work other people can see' : tool === PROGRAM_TOOL ? 'this runs a program you wrote' : 'this changes the whole scene\'s look';
 
 /** what a call answers while nothing has run @param {Ask} ask */
 function pendingResult(ask) {
@@ -175,7 +176,7 @@ function pendingResult(ask) {
  * @param {string} tool @param {string} summary
  */
 export function askLine(tool, summary) {
-	return tool === 'history' || tool === 'build_with_code' ? ' wants to ' + summary : ' wants to change the whole scene: ' + summary;
+	return tool === 'history' || tool === PROGRAM_TOOL ? ' wants to ' + summary : ' wants to change the whole scene: ' + summary;
 }
 
 /** team-demo-fixes: the owner's card, short and plain: "Blender was asked by Builder to clear the whole scene."
@@ -239,12 +240,13 @@ function waitFor(ask, seconds) {
  * @param {{label: string, action: () => void}[]} [more] buttons between Allow and the refusing one (107b G1)
  * @param {string} [sub] a second line under the text (1.93: the asking agent's card code)
  * @param {string} [yes] the allowing button (team-demo-fixes: 'Allow once')
- * @param {string} [holds] who waits on this card (agent-status-rows: the Activity tab's "waiting for you" row) */
-function promptHere(text, answer, no = 'Deny', more = [], sub = '', yes = 'Allow', holds = '') {
+ * @param {string} [holds] who waits on this card (agent-status-rows: the Activity tab's "waiting for you" row)
+ * @param {string} [program] build_with_code: the program the question is about, shown on the card and in the bell's list */
+function promptHere(text, answer, no = 'Deny', more = [], sub = '', yes = 'Allow', holds = '', program = '') {
 	return showToast(
 		text,
 		[
-			{ label: yes, action: () => answer(true) },
+			{ label: yes, action: () => answer(true), ...(program ? { program: programText(program) } : {}) },
 			...more,
 			{ label: no, action: () => answer(false) }
 		],
@@ -255,7 +257,7 @@ function promptHere(text, answer, no = 'Deny', more = [], sub = '', yes = 'Allow
 /**
  * Run a scene-wide change through the question.
  * @param {string} tool @param {any} args the call's args (`confirmId`, `wait` are read here)
- * @param {{summary: string, apply: () => Promise<any> | any}} change `apply` runs at most once
+ * @param {{summary: string, apply: () => Promise<any> | any, program?: string, name?: string}} change `apply` runs at most once; `program` + `name`: PROGRAM_TOOL's
  * @param {Caller} [caller] who asks: the call's OWN identity (its tool options), so a connector call running beside it
  *   never lends its app, grants or questions to it (absent = the running connector call, as before)
  * @param {{hostOnly?: boolean}} [only] `hostOnly` (roadmap 102b) = when the question is relayed, the host alone is asked (not the admins)
@@ -284,6 +286,10 @@ export async function gateScenewide(tool, args, change, caller, only) {
 	const roles = get(rolesInfo);
 	const host = get(sessionHost);
 	const route = confirmRoute({ agentPage: agentRequested(), connector: me.connector, host, amAdmin: roles?.amAdmin === true });
+	if (tool === PROGRAM_TOOL) {
+		if (route === 'apply') return { error: 'nobody here can be asked, and a program runs only after a person said yes: nothing was run. Join a session whose host is a person', refused: true };
+		if (route === 'ask' && host && !peerHas(host, 'askprogram')) return { error: 'the host\'s app is too old to show the program in its question: nothing was run. They can reload to update', refused: true };
+	}
 	if (route === 'apply') return change.apply();
 	const kind = lookKindOf(tool);
 	const who = whoAsks(me);
@@ -341,7 +347,8 @@ export async function gateScenewide(tool, args, change, caller, only) {
 			more,
 			'',
 			'Allow',
-			who.trim() || 'Your AI app'
+			who.trim() || 'Your AI app',
+			change.program
 		);
 		// 1.92.1 (4): the history entry holding its buttons is what keeps it open (no entry = the old 10-minute life)
 		if (typeof entry === 'string' && entry) ask.entry = entry;
@@ -360,7 +367,7 @@ export async function gateScenewide(tool, args, change, caller, only) {
 	});
 	// 107b G1: `kind` + `who` are additive (an older host reads tool + summary, as before)
 	const asker = me.connector ? who : agentRequested() ? 'agent' : 'assistant';
-	const msg = { type: 'agentconfirmreq', id: ask.id, tool, summary: ask.summary, ...(kind ? { kind, who: asker } : {}) };
+	const msg = { type: 'agentconfirmreq', id: ask.id, tool, summary: tool === PROGRAM_TOOL ? change.name || 'Built object' : ask.summary, ...(kind ? { kind, who: asker } : {}), ...(tool === PROGRAM_TOOL ? { program: change.program } : {}) };
 	const reached = targets.filter((id) => sendTo(id, msg));
 	if (!reached.length) return { error: 'the host is not connected, so nobody can allow this: nothing changed' };
 	ask.targets = new Set(reached);
@@ -648,6 +655,12 @@ export function handleConfirmRelay(from, data) {
 			sendTo(from, { type: 'agentconfirmans', id, allow: true, grant: 'session' });
 			return;
 		}
+		// a program: the person reads it on the card, whose words are this tab's own; the message's `summary` is the model's name
+		const asksProgram = data.tool === PROGRAM_TOOL;
+		if (asksProgram && (typeof data.program !== 'string' || !data.program.trim() || agentRequested())) {
+			sendTo(from, { type: 'agentconfirmans', id, allow: false, error: agentRequested() ? 'the host is an AI app, and only a person can allow a program' : 'the question came without its program' });
+			return;
+		}
 		showing.set(from, (showing.get(from) ?? 0) + 1);
 		let answered = false;
 		const answer = (/** @type {boolean} */ allow, /** @type {boolean | 'task' | 'hour'} */ session = false) => {
@@ -689,7 +702,7 @@ export function handleConfirmRelay(from, data) {
 					}
 				]
 			: [];
-		promptHere(cardName(from) + askLine(String(data.tool ?? ''), cleanSummary(data.summary)), answer, 'Deny', more, cardCode(from), 'Allow', cardName(from));
+		promptHere(cardName(from) + askLine(String(data.tool ?? ''), asksProgram ? programSummary(data.program, data.summary) : cleanSummary(data.summary)), answer, 'Deny', more, cardCode(from), 'Allow', cardName(from), asksProgram ? data.program : '');
 	} catch (e) {
 		console.warn('confirm relay', e);
 	}

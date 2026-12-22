@@ -23,7 +23,7 @@ describe('the getstate feature', () => {
 	test('the feature row: announced by every build, and a sender falls back toward a peer without it', () => {
 		expect(FEATURES.find((f) => f.id === 'getstate')).toEqual(expect.objectContaining({ since: '2.0', without: 'fallback' }));
 		expect(myFeatures()).toContain('getstate');
-		expect(myFeatures({ fc: true })).toEqual(['fc', 'getstate']);
+		expect(myFeatures({ fc: true })).toEqual(['askprogram', 'fc', 'getstate']);
 	});
 
 	test('a link has it only when it said so; an id nobody knows is kept and changes nothing', () => {

@@ -274,7 +274,9 @@ function autoDismiss(node: any, toast: any) {
     // mac-play-notices-3: a module's / plugin's / scene script's line without buttons is a row (it carries its source)
     // but lives as long as a plain string toast
     const ms = typeof toast === 'string' || (toast?.source && !toast.actions?.length) ? 5000 : 15000;
-    let id = setTimeout(() => dismiss(current), ms);
+    // a card whose program is open is being read: it stays
+    const end = () => { if (node.querySelector('details[open]')) id = setTimeout(end, 5000); else dismiss(current); };
+    let id = setTimeout(end, ms);
     return {
         // 42 I12: an id'd card updated with NEW words gets its full time again to be read
         update(next: any) {
@@ -282,7 +284,7 @@ function autoDismiss(node: any, toast: any) {
             current = next;
             if (!reworded) return;
             clearTimeout(id);
-            id = setTimeout(() => dismiss(current), ms);
+            id = setTimeout(end, ms);
         },
         destroy() { clearTimeout(id); }
     };
@@ -703,6 +705,8 @@ style="z-index: var(--z-toast-low); pointer-events: none;"
             <div class="tp-toast-text">{typeof toast === 'string' ? toast : toast.text}</div>
             {#if toast?.sub}<div class="tp-toast-sub">{toast.sub}</div>{/if}
             {#if typeof toast !== 'string' && toast.actions?.length}
+                {@const program = toast.actions.find((a: any) => a.program)?.program}
+                {#if program}<details class="ask-program" data-tree-skip><summary>Show the program</summary><pre dir="ltr">{program}</pre></details>{/if}
                 <div class="tp-toast-actions" class:tp-toast-actions--row={!!toast?.ask}>
                     {#each toast.actions as entry}
 						<!-- R22 round 7: `keepOpen` is what makes an INLINE CONFIRM possible. Every
@@ -848,6 +852,11 @@ style="z-index: var(--z-toast-low); pointer-events: none;"
     /* mac-play-notices-3: a module's / plugin's / scene script's toast: its source line, neutral icon and plain buttons */
     .tp-toast-src { font-size: var(--fs-badge); color: var(--text-muted); line-height: 1.4; overflow-wrap: anywhere; }
     .tp-toast-sub { font-size: var(--fs-badge); color: var(--text-muted); font-family: var(--font-ui-mono); line-height: 1.4; }
+    /* build_with_code: the program a question is about (also in the bell's list, NotificationCenter) */
+    :global(.ask-program) { margin: 4px 0; min-width: 0; }
+    :global(.ask-program > summary) { cursor: pointer; color: var(--accent-text, var(--accent)); font-size: var(--fs-badge); }
+    :global(.ask-program > pre) { margin: 4px 0 0; padding: 8px; max-height: min(40vh, 320px); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; font: 11px/1.45 var(--font-ui-mono); color: var(--text-2); background: var(--surface-hover); border: 1px solid var(--border); border-radius: var(--radius-input); }
+    @media (pointer: coarse) { :global(.ask-program > summary) { min-height: 44px; display: flex; align-items: center; } }
     .tp-toast--api .tp-toast-body :global(.tp-toast-icon) { color: var(--text-muted); }
     .tp-toast-action--plain { color: var(--text-2); font-weight: 400; padding: 1px 8px; border: 1px solid var(--border); border-radius: var(--radius-input); }
     .tp-toast-action--plain:hover { text-decoration: none; background: var(--surface-hover); }

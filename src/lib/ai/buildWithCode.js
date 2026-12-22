@@ -4,17 +4,17 @@
 // (importShape.importShapeTool): one undo step, one Library file, saved and synced like any imported GLB.
 //
 // THE QUESTION comes first and before the program runs: the host (or the person, for a connected app) is asked with
-// Allow / Deny only. There is no "Always" and no trust level answers it (trustLevelCore.EVERY_LEVEL_TOOLS). The
+// Allow / Deny only, and shows the program itself. There is no "Always" and no trust level answers it (trustLevelCore.EVERY_LEVEL_TOOLS). The
 // question keeps the program it was asked about: a call with confirmId runs THAT code, whatever else it sends.
 
 import { get } from 'svelte/store';
 import { rolesInfo } from '$lib/cloudHooks';
-import { callerOf } from '$lib/agent/confirmCore.js';
+import { callerOf, PROGRAM_TOOL, programSummary } from '$lib/agent/confirmCore.js';
 import { BUILD_LIMITS } from '$lib/sandbox/buildCodeCore.js';
 import { runBuildCode } from '$lib/sandbox/buildCodeRun.js';
 
 /** the tool's name in a question and in the model's provenance */
-export const BUILD_TOOL = 'build_with_code';
+export const BUILD_TOOL = PROGRAM_TOOL;
 
 /** the arguments, checked and trimmed to what is used @param {any} args @returns {{code: string, name: string, seed: number, position?: number[]} | {error: string}} */
 export function buildArgs(args) {
@@ -36,9 +36,7 @@ export async function buildWithCodeTool(args, opts) {
 	if (args?.confirmId !== undefined) return gateScenewide(BUILD_TOOL, args, { summary: '', apply: () => ({ error: 'no such question' }) }, callerOf(opts));
 	const ready = buildArgs(args);
 	if ('error' in ready) return ready;
-	const lines = ready.code.split('\n').length;
-	const summary = 'run a program it wrote (' + lines + (lines === 1 ? ' line' : ' lines') + ') to build "' + ready.name.slice(0, 60) + '"';
-	return gateScenewide(BUILD_TOOL, { code: ready.code, name: ready.name, seed: ready.seed, position: ready.position }, { summary, apply: () => build(ready, String(args.model ?? '')) }, callerOf(opts));
+	return gateScenewide(BUILD_TOOL, { code: ready.code, name: ready.name, seed: ready.seed, position: ready.position }, { summary: programSummary(ready.code, ready.name), program: ready.code, name: ready.name, apply: () => build(ready, String(args.model ?? '')) }, callerOf(opts), { hostOnly: true });
 }
 
 /** @param {{code: string, name: string, seed: number, position?: number[]}} job @param {string} model */

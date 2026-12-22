@@ -24,6 +24,7 @@ import { driven } from './softLoad.js';
 import { ropeOf, hang, ropePoints, frames } from './ropeCore.js';
 import { addCloth, addRope, pushSoft, sane } from './softWorld.js';
 import { refineSheet, normalsOf, quarter, ropeCurve, tubePlan, tubeIndex, writeTube, chainPlan, linkMatrix, linkShape } from './softDraw.js';
+import { startTear, followTears, judge, putAway, tickTears, onTearChange, tornDrawing, drawTorn } from './tearRuntime.js';
 
 /** particles: the most one cloth may have, and the most that move at once; steps a second
  * @type {Record<string, {one: number, all: number, rope: number, hz: number, low: boolean}>} */
@@ -224,38 +225,9 @@ function surfaceFor(it, geometry, links) {
 	dress(it);
 }
 
-/** @param {any} it @param {{one: number, rope: number, low: boolean}} b */
-function buildCloth(it, b) {
-	const { object, cfg } = it;
-	const scale = object.getWorldScale(new THREE.Vector3());
-	const shape = clothShape(object.geometry, cfg, b.one, scale);
-	if (!shape) return note(object.uuid, 'big');
-	const m = holdMatrix(it).clone();
-	const n = shape.particles.length / 3;
-	const world = new Float32Array(n * 3);
-	for (let i = 0; i < n; i++) _v.fromArray(shape.particles, i * 3).applyMatrix4(m).toArray(world, i * 3);
-	const pins = pinned(shape.particles, cfg.pin, cfg.points);
-	it.rest = shape.particles;
-	it.pinPlaces = pins.map((i) => Array.from(shape.particles.subarray(i * 3, i * 3 + 3)));
-	if (cfg.pin === 'top' || cfg.pin === 'bottom' || cfg.pin === 'left' || cfg.pin === 'right') gatherPins(it.pinPlaces, cfg.gather);
-	const box = new THREE.Box3().setFromArray(world);
-	it.reach = box.getSize(new THREE.Vector3()).length() * 1.6 + 0.5;
-	// a cell's half: thin enough to lie close, thick enough not to be stepped through
-	const cell = Math.sqrt((it.reach * it.reach) / 8 / Math.max(1, n));
-	it.soft = addCloth(RAPIER, qw?.world, { particles: world, triangles: shape.triangles, pins, cloth: cfg, radius: Math.min(0.04, Math.max(0.008, cell * 0.25)) });
-	if (!it.soft) return note(object.uuid, 'big');
-	it.begin = box.getCenter(new THREE.Vector3());
-
-	// ---- drawn
-	let { index, uvs, of } = shape;
-	/** @type {{nu: number, nv: number} | null} */
-	const grid = shape.grid;
-	if (grid && !b.low) {
-		const fine = sheet(1, 1, grid.nu * 2 - 1, grid.nv * 2 - 1);
-		index = fine.index;
-		uvs = fine.uvs;
-		it.fine = new Float32Array(fine.positions.length);
-	} else it.fine = null;
+/** the drawn sheet's buffers: both sides, when its material shows only one
+ * @param {any} object @param {Float32Array} uvs @param {Uint32Array} index @param {any[] | null} groups */
+function sheetGeometry(object, uvs, index, groups) {
 	const count = uvs.length / 2;
 	// a sheet is seen from both sides: a one-sided material draws the back as its own faces
 	const mats = Array.isArray(object.material) ? object.material : [object.material];
@@ -274,11 +246,85 @@ function buildCloth(it, b) {
 	geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(verts * 3), 3).setUsage(THREE.DynamicDrawUsage));
 	geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
 	geo.setIndex(new THREE.BufferAttribute(idx, 1));
-	for (const g of shape.groups ?? []) {
+	for (const g of groups ?? []) {
 		geo.addGroup(g.start, g.count, g.materialIndex);
 		if (back) geo.addGroup(g.start + index.length, g.count, g.materialIndex);
 	}
-	if (Array.isArray(object.material) && !shape.groups) geo.addGroup(0, idx.length, 0);
+	if (Array.isArray(object.material) && !groups) geo.addGroup(0, idx.length, 0);
+	return { geo, count, back };
+}
+/** a torn sheet has no grid: its own faces, ragged edges and threads @param {any} it */
+function drawnTorn(it) {
+	const plan = tornDrawing(it);
+	const { geo, count, back } = sheetGeometry(it.object, plan.uv, plan.index, null);
+	it.fine = null;
+	it.draw = { torn: true, count, back, triangles: it.tear.sheet.triangles, normals: new Float32Array(it.tear.sheet.particles.length) };
+	if (it.surface) {
+		it.surface.geometry.dispose();
+		it.surface.geometry = geo;
+		geo.boundingSphere = new THREE.Sphere();
+	} else surfaceFor(it, geo);
+	note(it.object.uuid, null);
+}
+/** the uv at a corner of the simulated triangles @param {any} shape @returns {(corner: number) => number[]} */
+function uvReader(shape) {
+	const { of, index, uvs, triangles } = shape;
+	/** @type {ArrayLike<number>} */
+	let at = triangles;
+	if (of) {
+		// the faces weld() let go (no area once their corners are one) are not among them
+		const list = [];
+		for (let t = 0; t + 2 < index.length; t += 3) {
+			const [a, b, c] = [of[index[t]], of[index[t + 1]], of[index[t + 2]]];
+			if (a !== b && b !== c && a !== c) list.push(index[t], index[t + 1], index[t + 2]);
+		}
+		at = list;
+	}
+	return (c) => [uvs[at[c] * 2], uvs[at[c] * 2 + 1]];
+}
+
+/** @param {any} it @param {{one: number, rope: number, low: boolean}} b */
+function buildCloth(it, b) {
+	const { object, cfg } = it;
+	const scale = object.getWorldScale(new THREE.Vector3());
+	const shape = clothShape(object.geometry, cfg, b.one, scale);
+	if (!shape) return note(object.uuid, 'big');
+	const m = holdMatrix(it).clone();
+	const whole = pinned(shape.particles, cfg.pin, cfg.points);
+	const places = whole.map((i) => Array.from(shape.particles.subarray(i * 3, i * 3 + 3)));
+	if (cfg.pin === 'top' || cfg.pin === 'bottom' || cfg.pin === 'left' || cfg.pin === 'right') gatherPins(places, cfg.gather);
+	it.placeOf = new Map(whole.map((w, k) => [w, places[k]]));
+	it.whole = { particles: shape.particles, triangles: shape.triangles, uvAt: uvReader(shape), pins: whole, scale: scale.toArray(), matrix: m.toArray(), low: b.low };
+	// damaged, or torn in this run already: another sheet, cut from the same one
+	const torn = startTear(it);
+	const { particles, triangles } = torn ?? shape;
+	const pins = torn ? torn.pins : whole;
+	it.rest = particles;
+	it.pinPlaces = torn ? torn.pinOf.map((/** @type {number} */ w) => it.placeOf.get(w)) : places;
+	const n = particles.length / 3;
+	const world = new Float32Array(n * 3);
+	for (let i = 0; i < n; i++) _v.fromArray(particles, i * 3).applyMatrix4(m).toArray(world, i * 3);
+	const box = new THREE.Box3().setFromArray(world);
+	it.reach = box.getSize(new THREE.Vector3()).length() * 1.6 + 0.5;
+	// a cell's half: thin enough to lie close, thick enough not to be stepped through
+	const cell = Math.sqrt((it.reach * it.reach) / 8 / Math.max(1, n));
+	it.thick = Math.min(0.04, Math.max(0.008, cell * 0.25));
+	it.soft = addCloth(RAPIER, qw?.world, { particles: world, triangles, pins, cloth: cfg, radius: it.thick });
+	if (!it.soft) return note(object.uuid, 'big');
+	it.begin = box.getCenter(new THREE.Vector3());
+
+	// ---- drawn
+	if (torn) return drawnTorn(it);
+	let { index, uvs, of } = shape;
+	/** @type {{nu: number, nv: number} | null} */
+	const grid = shape.grid;
+	if (grid && !b.low) {
+		const fine = sheet(1, 1, grid.nu * 2 - 1, grid.nv * 2 - 1);
+		index = fine.index;
+		uvs = fine.uvs;
+		it.fine = new Float32Array(fine.positions.length);
+	} else it.fine = null;
+	const { geo, count, back } = sheetGeometry(object, uvs, index, shape.groups);
 	it.draw = { grid, of, index, count, back, triangles: shape.triangles, normals: it.fine ? new Float32Array(it.fine.length) : new Float32Array(n * 3) };
 	surfaceFor(it, geo);
 	note(object.uuid, null);
@@ -327,6 +373,13 @@ function buildRope(it, b) {
 	it.ends = '';
 	note(object.uuid, null);
 }
+
+// fewer rips than before (the run ended, or another peer's list won): it hangs again as it was made
+onTearChange((uuid, again) => {
+	const it = items.get(uuid);
+	if (it && again) it.stale = true;
+	calm = 0;
+});
 
 /** everything whose change means a new sheet or rope @param {any} object @param {any} cfg */
 function keyOf(object, cfg, /** @type {'cloth' | 'rope'} */ kind) {
@@ -570,6 +623,16 @@ function move(root, camera) {
 		for (const it of rest) it.soft.body.setEnabled(true);
 		calm = 0;
 	}
+	for (const it of soft)
+		if (it.kind === 'cloth' && followTears(RAPIER, qw.world, it, it.thick)) {
+			it.rest = it.tear.sheet.particles;
+			it.pinPlaces = it.tear.sheet.pinOf.map((/** @type {number} */ w) => it.placeOf.get(w));
+			it.held = [];
+			it.gone_ = false; // let go by a node: hold() lets the new one go too
+			drawnTorn(it);
+			it.fresh = true;
+			calm = 0;
+		}
 	const follow = followMoving(qw) > 0;
 	const people = players();
 	let pulled = false;
@@ -596,6 +659,7 @@ function move(root, camera) {
 		else quick = 1;
 		it.points = p;
 		it.fresh = true;
+		if (it.tear) putAway(it);
 		if (!sane(p, it.reach * 3)) {
 			// it blew apart: hung again from the authored shape
 			it.stale = true;
@@ -607,6 +671,8 @@ function move(root, camera) {
 	}
 	// under 3 mm/s everywhere for a while, with nothing pushing: it rests until something does
 	calm = quick < 0.003 * tick * 3 ? calm + dt : 0;
+	const at = performance.now();
+	for (const it of soft) if (it.kind === 'cloth' && !it.stale && it.age >= SETTLE_S) judge(it, at);
 }
 
 // ---- drawing ---------------------------------------------------------------------------------------------------
@@ -627,7 +693,8 @@ function write(it) {
 		const d = it.draw;
 		const pos = geo.attributes.position;
 		const nrm = geo.attributes.normal;
-		if (it.fine) {
+		if (d.torn) drawTorn(it, normalsOf(p, d.triangles, d.normals), pos.array, nrm.array);
+		else if (it.fine) {
 			refineSheet(p, d.grid.nu, d.grid.nv, it.fine);
 			normalsOf(it.fine, d.index, d.normals);
 			pos.array.set(it.fine);
@@ -711,6 +778,7 @@ export function tickSoft(root, camera, now) {
 		qw = createQueryWorld(RAPIER);
 		last = windClock;
 	}
+	tickTears(now);
 	const g = get(sceneGravity);
 	if (qw && qw.world.gravity.y !== g) {
 		qw.world.gravity = { x: 0, y: g, z: 0 };
@@ -877,7 +945,7 @@ export function softState() {
 		calm,
 		engine: !!RAPIER,
 		colliders: qw ? [...qw.rows.values()].filter((r) => r.body).length : 0,
-		items: [...items.values()].map((it) => ({ uuid: it.object.uuid, kind: it.kind, drawn: !!it.drawn, run: !!it.run, age: it.age, particles: it.soft?.count ?? 0, points: it.points ? Array.from(it.points) : null }))
+		items: [...items.values()].map((it) => ({ uuid: it.object.uuid, kind: it.kind, drawn: !!it.drawn, run: !!it.run, age: it.age, particles: it.soft?.count ?? 0, rips: it.tear?.done ?? 0, pieces: it.tear ? it.tear.sheet.pieces : 1, scraps: it.tear?.sheet.scraps ?? 0, torn: it.tear?.sheet.torn.length ?? 0, points: it.points ? Array.from(it.points) : null }))
 	};
 }
 /** test seam: the same three the app draws with */

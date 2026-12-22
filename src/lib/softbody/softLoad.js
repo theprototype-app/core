@@ -41,6 +41,9 @@ export function ropePull(group, object) {
 	return { pull: Math.min(1, span / length), span, length };
 }
 
+/** On Tear node -> how much of its cloth has come apart in this run, 0..1 (tearNodes.js writes it) @type {Map<string, number>} */
+export const tornShare = new Map();
+
 /** @param {any} v @returns {v is number[]} */
 const place = (v) => Array.isArray(v) && v.length === 3 && v.every((k) => Number.isFinite(k) && Math.abs(k) <= 1e4);
 

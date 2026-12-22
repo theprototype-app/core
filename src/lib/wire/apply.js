@@ -119,6 +119,7 @@ const confirmRelay = lazyOnce(() => import('$lib/agent/confirmGate.js'));
 const uvEditorLazy = lazyOnce(() => import('$lib/uvEditor'));
 // meshpaint-lazyonce: every other message kind that loads a module per message, likewise (kept once loaded, same task per message)
 const meshPaintLazy = lazyOnce(() => import('$lib/meshPaint'));
+const softLazy = lazyOnce(() => import('$lib/softbody/softProps.js'));
 const decalStampLazy = lazyOnce(() => import('$lib/decalStamp.js'));
 const agentInboxLazy = lazyOnce(() => import('$lib/agent/agentInbox.js'));
 const photoModeLazy = lazyOnce(() => import('$lib/photo/photoMode.js'));
@@ -964,6 +965,10 @@ export const APPLY = {
 	decalstamp(self, conn, data, dispatch) {
 			// 102 M3: a mark the stepping peer stamped — every peer draws the same one
 			decalStampLazy((m) => m.applyRemoteDecalStamp(data));
+	},
+	clothtear(self, conn, data, dispatch) {
+			// where cloth tore in this run: the deciding peer says it, everybody cuts the same place
+			softLazy((m) => m.loadSoft().then((s) => s.applyClothTear(data)));
 	},
 	particleburst(self, conn, data, dispatch) {
 			// PFX-A: shared-timestamp burst — every peer seeds the identical

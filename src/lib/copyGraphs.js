@@ -21,7 +21,7 @@ import { instanceId } from './copyRegistry.js';
 export { instanceId, instanceBaseId, instanceOwnerOf, instanceKey } from './copyRegistry.js';
 
 /** the per-object EVENT nodes a copy hears (flowRuntime's fire* entry points) */
-export const COPY_EVENT_TYPES = new Set(['onclick', 'onhover', 'ongrab', 'onenter', 'onexit', 'onimpact', 'onhit', 'onrest', 'animfinished', 'animmarker', 'onanimstate']);
+export const COPY_EVENT_TYPES = new Set(['onclick', 'onhover', 'ongrab', 'onenter', 'onexit', 'onimpact', 'onhit', 'onrest', 'ontear', 'animfinished', 'animmarker', 'onanimstate']);
 
 /** the ids of one graph's event part: downstream of an event node, plus everything upstream of that
  * @param {any[]} graphNodes @param {any[]} graphEdges @returns {Set<string>} */

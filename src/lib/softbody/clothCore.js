@@ -1,11 +1,13 @@
-// Cloth, the PURE half (imports nothing): the normalizer every boundary uses, the fabrics, and how a
+// Cloth, the PURE half (imports only tearCore.js): the normalizer every boundary uses, the fabrics, and how a
 // flat sheet or any mesh becomes particles. Pins are kept as PLACES on the object, never as particle
 // numbers, so a phone's coarser sheet hangs from the same points as a desktop's.
+
+import { tearOf } from './tearCore.js';
 
 /**
  * @typedef {{uuid: string, bone?: string, rel: number[]}} ClothAttach  rel = the cloth's matrix in the target's space
  * @typedef {{fabric: string, pin: string, points: number[][], to: ClothAttach | null, gather: number, detail: number, weight: number,
- *   stretch: number, stiff: number, damp: number, wind: number, collide: boolean, self: boolean}} Cloth
+ *   stretch: number, stiff: number, damp: number, wind: number, collide: boolean, self: boolean, tear?: import('./tearCore.js').Tear}} Cloth
  */
 
 /** weight kg/m2, stretch / stiff / damp 0..1, wind = how much of the wind it catches */
@@ -53,7 +55,9 @@ export function clothOf(raw) {
 		to = { uuid: raw.to.uuid, rel };
 		if (typeof raw.to.bone === 'string' && raw.to.bone.length > 0 && raw.to.bone.length <= 128) to.bone = raw.to.bone;
 	}
+	const tear = tearOf(raw.tear);
 	return {
+		...(tear ? { tear } : {}),
 		fabric,
 		pin: PIN_MODES.includes(raw.pin) ? raw.pin : 'top',
 		points,

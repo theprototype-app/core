@@ -83,6 +83,31 @@ export default {
 				return { __default: speed, __handles: { direction, vector: v } };
 			}
 		},
+		// a cloth came apart (the runtime half of these two is lazy: softbody/tearNodes.js)
+		{
+			type: 'ontear',
+			label: 'On Tear',
+			defaults: { pulse: 0.3, when: 'first' },
+			params: [{ key: 'when', kind: 'select', options: ['first', 'every', 'piece'], doc: 'piece = one came off' }],
+			sockets: { out: 'event', outHandles: { torn: 'number' } },
+			card: 'AnimationNode',
+			eval(node, { ctx, time, d }, rt) {
+				const trig = ctx?.triggers?.[node.id];
+				const dt = trig ? time - trig.lastT : Infinity;
+				return { __default: dt >= 0 && dt < rt.num(d.pulse ?? 0.3) ? 1 : 0, __handles: { torn: rt.tornShare.get(node.id) ?? 0 } };
+			}
+		},
+		// the other way round: a node tears it
+		{
+			type: 'tearcloth',
+			label: 'Tear Cloth',
+			defaults: { how: 'seam' },
+			inputs: ['trigger', 'target', 'blade'],
+			inputLabels: { target: 'cloth' },
+			params: [{ key: 'how', kind: 'select', options: ['seam', 'down', 'across', 'strips', 'blade'], doc: 'seam = where it is weak' }],
+			sockets: { out: 'effect', in: { trigger: 'event', target: 'object', blade: 'object' } },
+			card: 'AnimationNode'
+		},
 		// how taut a rope is: a bell pull, a mooring that strains, a tripwire (compare it)
 		{
 			type: 'readrope',

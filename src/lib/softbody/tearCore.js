@@ -22,6 +22,14 @@ export const SCRAP = 8;
 /** how much of its strength a sheet keeps along a weak seam */
 export const SEAM_WEAK = 0.4;
 
+/** ready-made ways to tear, over what a cloth has @type {Record<string, Partial<Tear>>} */
+export const TEAR_PRESETS = {
+	tough: { on: true, strength: 0.8, worn: 0, fray: 0.4 },
+	everyday: { on: true, strength: 0.5, worn: 0, fray: 0.5 },
+	weak: { on: true, strength: 0.2, worn: 0, fray: 0.6 },
+	tattered: { on: true, strength: 0.35, worn: 0.55, fray: 0.85 }
+};
+
 const UUID = /^[\w-]{1,64}$/;
 const REACH = 1e4;
 /** @param {any} v @param {number} lo @param {number} hi @param {number} d */

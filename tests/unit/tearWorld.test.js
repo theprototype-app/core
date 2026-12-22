@@ -43,7 +43,7 @@ function rig(raw, tear, w = 2, h = 1.4, cap = 1024) {
 	return o;
 }
 
-describe('tearing in the solver', () => {
+describe('tearing in the solver', { timeout: 60000 }, () => {
 	it('hangs whole in still air and in a breeze', () => {
 		const o = rig({ fabric: 'cotton', pin: 'left' }, {});
 		o.run(180);

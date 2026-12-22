@@ -175,6 +175,7 @@ export const WIRE = Object.freeze({
 	seed: { room: true },
 	triggers: { room: true, floor: 'player' },
 	decalstamp: { room: true },
+	clothtear: { room: true },
 	particleburst: { room: true },
 	flowcursor: { room: true },
 	ping: { room: true, floor: 'anyone' },

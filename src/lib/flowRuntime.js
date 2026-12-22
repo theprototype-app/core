@@ -137,7 +137,7 @@ import { openEvent } from './motion/tweenCore.js';
 // 85 N5: Wind Sway + Flowing Water (vertex deformers + map scroll, a three leaf)
 import { applyWindSway, applyWaterFlow, pruneSwayNodes } from './motion/swayNodes.js';
 import { tickWind, driveWind, setWindZones, windAt } from './wind/windField.js';
-import { driveSoft, settleSoftNodes, ropePull } from './softbody/softLoad.js'; // cloth and ropes (a leaf)
+import { driveSoft, settleSoftNodes, ropePull, tornShare } from './softbody/softLoad.js'; // cloth and ropes (a leaf)
 import { windOf, zoneOf, ZONE_AXES, MAX_ZONES } from './wind/windCore.js';
 // 85 N3: Ambient Animal (a three leaf over motionNodes' Wander) + where the players are (stores only)
 import { applyAmbientAnimal, ambientRead, tickAmbientNodes } from './motion/ambientNodes.js';
@@ -1535,6 +1535,15 @@ function updateSpawnNodes(time, ctx) {
 	// forget nodes that no longer exist, so a rebuilt node starts fresh
 	for (const id of [...spawnActed.keys()]) if (!nodes.some((n) => n.id === id)) spawnActed.delete(id);
 }
+
+/** what a node whose runtime half is lazy needs from here (softbody/tearNodes.js) */
+export const flowActs = {
+	nodes: () => nodes,
+	inputsOf: (/** @type {any} */ node, /** @type {any} */ ctx) => resolveInputs(node, nodes, edges, syncedNow(), ctx),
+	isOn: (/** @type {any} */ node, /** @type {string} */ uuid) => reachesObjectSelector(node.id, uuid) || implicitOwnerOf(node) === uuid,
+	pulse: (/** @type {any} */ node, /** @type {string} */ uuid) => (noteFired(node, uuid), applyNodeTrigger(node.id, syncedNow(), replicatesPulse(node))),
+	runtimeCtx, syncedNow, seeActionNode, triggerStampFor, staleTrigger, charTargetOf
+};
 
 /**
  * 102 M3: the Stamp Decal node. Acts on the trigger's stamp edge (the spawn shape); while a run is
@@ -3566,6 +3575,7 @@ export const valueTypes = [
 	'gamepadbutton', // 21-E5: pad trigger — the keypress model verbatim
 	'gamepadaxis', // 21-E5: a stick, read LOCALLY (never streamed)
 	'onimpact', // PFX-C: physics impact trigger
+	'ontear', // a cloth tore: a handle map, __default pulse + torn
 	'ongrab', // 30b (core-games): a player picked it up
 	'onhit', // 24-A A2: the knock's trigger — a handle map: __default pulse + speed/byMe
 	'onclap', // 31: two hands brought together — a handle map: __default pulse + point/byMe
@@ -6898,6 +6908,7 @@ const RT = {
 	noteWindZone,
 	driveSoft,
 	ropePull,
+	tornShare,
 	windAt,
 	noteTweenRead,
 	originOffsetOf,

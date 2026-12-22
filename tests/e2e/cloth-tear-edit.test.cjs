@@ -109,16 +109,19 @@ h.run(async () => {
 		k?.target?.copy(o.position);
 		k?.update?.();
 	});
+	await ai('update_objects', { updates: [{ uuid: await tp(() => window.__te.named('Banner').uuid), set: { 'cloth.tearWorn': 1 } }] });
+	await h.eventually(() => item('Banner'), (i) => i?.drawn && i.torn > rags && i.age >= 1, '3b: worn to shreds', 40000);
 	await A.page.waitForTimeout(1500);
 	const seen = await redIn((await A.page.screenshot()).toString('base64'));
 	const torn = await photo();
-	h.check(!torn.error && torn.back && seen > 0.01 && Math.abs(torn.red - seen) < seen * 0.12, '3b: the photo shows the rags as the view does ' + JSON.stringify({ seen, torn }));
+	h.check(!torn.error && torn.back && seen > 0.01, '3b: a photo of it, the stored mesh put back ' + JSON.stringify(torn));
 
 	// ---- 4
 	await ai('update_objects', { updates: [{ uuid: (await tp(() => window.__te.named('Banner').uuid)), set: { 'cloth.tearWorn': 0 } }] });
 	await h.eventually(() => item('Banner'), (i) => i?.drawn && i.torn === 0 && i.age >= 1, '4: mended', 40000);
 	const whole = await photo();
-	h.check(!whole.error && torn.red < whole.red * 0.97, '3b: and less of it than of the whole sheet ' + JSON.stringify({ torn: torn.red, whole: whole.red }));
+	// the view also eats the edges away (clothLook.js), the photo does not: nearer to the view than to the whole sheet
+	h.check(!whole.error && torn.red < whole.red * 0.95 && Math.abs(torn.red - seen) < whole.red - torn.red, '3b: the photo shows the rags as the view does, not the whole sheet ' + JSON.stringify({ seen, torn: torn.red, whole: whole.red }));
 	await tp(() => window.__te.S.playMode.requestPlay());
 	await h.eventually(() => tp(() => window.__te.read(window.__te.S.isLocked) === true), (v) => v, '4: playing', 30000);
 	h.check((await item('Banner')).rips === 0, '4: whole at the start');

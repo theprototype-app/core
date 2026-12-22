@@ -1,6 +1,6 @@
 // @ts-nocheck
 // The puddles' mirror (weather/wetMirror.js): which ground it lies on, and that its lookup finds what the eye would see there.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import * as THREE from 'three';
 import { texturesOf, groundLevels, mirrorCamera, setMirrorGround, tickMirror, stopMirror, mirrorDebug } from '../../src/lib/weather/wetMirror.js';
 import { wetDefines } from '../../src/lib/weather/wetShader.js';
@@ -141,6 +141,33 @@ describe('the second drawing', () => {
 		expect(go).toThrow('lost');
 		expect([renderer.xr.enabled, renderer.shadowMap.autoUpdate, state.target, mirrorDebug().on]).toEqual([true, true, null, false]);
 		stopMirror();
+	});
+	// last: its clock leaves the mirror resting
+	it('a hiccup keeps the puddles, a scene that stays too dear loses them, then gets another try', () => {
+		let now = 1000;
+		let ms = 1;
+		const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+		const { go, renderer, scene } = setup(() => (now += ms));
+		const frames = (n) => {
+			for (let i = 0; i < n; i++) {
+				tickMirror(renderer, scene, true);
+				if (scene.getObjectByName('rain-mirror')) go();
+			}
+			tickMirror(renderer, scene, true);
+			return !!scene.getObjectByName('rain-mirror');
+		};
+		expect(frames(20)).toBe(true);
+		ms = 30;
+		expect(frames(30)).toBe(true); // half a second of trouble
+		ms = 1;
+		expect(frames(30)).toBe(true);
+		ms = 9;
+		expect(frames(60)).toBe(false);
+		now += 21000;
+		ms = 1;
+		expect(frames(5)).toBe(true);
+		stopMirror();
+		clock.mockRestore();
 	});
 });
 

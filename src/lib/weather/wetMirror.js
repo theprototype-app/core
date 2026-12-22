@@ -15,8 +15,10 @@ import { MIRROR, MIRROR_MAP } from './wetShader.js';
 const MAX_PX = 1280;
 /** a smaller outer picture (a thumbnail, a probe) is not worth a mirror of its own */
 const MIN_OUTER_PX = 480;
-/** the second drawing may cost this much script time a frame (ms, smoothed); dearer scenes go without */
-const BUDGET_MS = 5;
+/** the second drawing may cost this much script time (ms); a scene that stays over it goes without */
+const BUDGET_MS = 6;
+/** this many dear drawings in a row turn it off (each cheap one takes back two): a hiccup must not blink the puddles */
+const DEAR = 45;
 /** and is tried again after this long (ms) */
 const RETRY_MS = 20000;
 /** a scene that was too dear every time waits longer each time, up to this (ms) */
@@ -161,6 +163,7 @@ const drawnView = new Float32Array(32);
 const view = new Float32Array(32);
 let inside = false;
 let cost = 0;
+let dear = 0;
 let offUntil = 0;
 let retry = RETRY_MS;
 /** the renderer's clear colour between frames */
@@ -239,8 +242,11 @@ function draw(renderer, scene, camera) {
 	}
 	// the first pictures compile programs: a slow start is not a slow scene
 	if (draws <= 8) return;
-	cost += (Math.min(performance.now() - began, 25) - cost) * 0.15;
-	if (cost > BUDGET_MS && draws > 24) {
+	const ms = performance.now() - began;
+	cost += (Math.min(ms, 25) - cost) * 0.15;
+	dear = ms > BUDGET_MS ? dear + 1 : Math.max(0, dear - 2);
+	if (dear >= DEAR) {
+		dear = 0;
 		offUntil = performance.now() + retry;
 		retry = Math.min(retry * 2, RETRY_MAX_MS);
 		cost = 0;
@@ -301,4 +307,4 @@ export function stopMirror() {
 }
 
 /** (tests) */
-export const mirrorDebug = () => ({ on: MIRROR[19] === 1, y: MIRROR[20], ground: levels[0] ?? null, draws, ms: +cost.toFixed(2), size: target ? [target.width, target.height] : null });
+export const mirrorDebug = () => ({ resting: performance.now() < offUntil, on: MIRROR[19] === 1, y: MIRROR[20], ground: levels[0] ?? null, draws, ms: +cost.toFixed(2), size: target ? [target.width, target.height] : null });

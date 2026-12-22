@@ -180,6 +180,29 @@ describe('a private open that stops', () => {
 		expect(hold.privateOpenInFlight()).toBe(false);
 		expect(get(currentLevel)).toBe(null);
 	});
+	for (const applies of [false, true])
+		it('superseded by a load that ' + (applies ? 'replaces the scene: nobody is asked' : 'is then declined, its Cancel clearing the scene: the people here are asked'), async () => {
+			const { claimLoad, endLoad, isLive, beginLoad, onCancel } = await import('../../src/lib/sceneLoader');
+			const { openKeptPrivate } = await import('../../src/lib/levels');
+			const asked = [];
+			peers.set({ ...guest(), requestFullState: (c) => asked.push(c) });
+			const job = beginLoad('kept', 0, { phase: 'objects' });
+			let claim;
+			await openKeptPrivate('Vault', () => isLive(job), async () => {
+				hold.privateSceneCleared();
+				onCancel(() => hold.privateSceneCleared()); // as sessionApply's: its clear ends the mark
+				claim = claimLoad('other');
+				return null;
+			});
+			if (applies) {
+				claim.orphaned = [];
+				hold.privateSceneCleared();
+			}
+			endLoad(claim);
+			await new Promise((r) => setTimeout(r, 50));
+			expect(asked.length).toBe(applies ? 0 : 1);
+			expect(hold.privateOpenInFlight()).toBe(false);
+		});
 	it('stopped before its clear, with a scene still here: nobody is asked', async () => {
 		const { openKeptPrivate } = await import('../../src/lib/levels');
 		const asked = [];

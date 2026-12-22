@@ -189,7 +189,12 @@ export function keptPrivate(name) {
  */
 export async function openKeptPrivate(name, live, load) {
 	const scene = String(name || 'Private scene');
-	const end = beginPrivateOpen(scene, live, keepLook());
+	const putLookBack = keepLook();
+	let takenBack = false;
+	const end = beginPrivateOpen(scene, live, () => {
+		takenBack = !loading(); // cleared by a Cancel, not by a newer load's own clear
+		putLookBack();
+	});
 	let opened = false;
 	try {
 		const done = await load();
@@ -203,18 +208,18 @@ export async function openKeptPrivate(name, live, load) {
 		return done;
 	} finally {
 		end(opened);
-		if (!opened) void afterStoppedOpen(end);
+		if (!opened) void afterStoppedOpen(end, () => takenBack);
 	}
 }
 /** A kept copy's open stopped. A newer load that applies clears what stands of it; one that does not leaves that to us. With
  * nothing loading any more, the people here are asked for the scene they still have: the clear was this device's alone.
- * @param {(opened?: boolean) => boolean} end */
-async function afterStoppedOpen(end) {
+ * @param {(opened?: boolean) => boolean} end @param {() => boolean} takenBack */
+async function afterStoppedOpen(end, takenBack) {
 	const newer = loading();
 	while (loading()) await loadSettled();
 	const standing = end();
 	if (standing) (await import('./commandsHandler.svelte')).clearSceneLocal();
-	if (newer && !standing) return; // the newer load's scene is on screen
+	if (newer && !standing && !takenBack()) return; // the newer load's scene is on screen
 	const { sameRoomOrUnknown } = await import('./peerScenes');
 	// (still holding a scene = it stopped before its clear: asking then would read over there as two scenes meeting)
 	if (loading() || get(objectsGroup)?.children?.length) return;

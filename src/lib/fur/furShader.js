@@ -280,8 +280,12 @@ const tipped = (s) =>
 		.replace('#include <common>', '#include <common>\nuniform vec4 fuTip;\nuniform vec4 fuTime;')
 		.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, fuTip.rgb, fuTip.a * smoothstep(0.25, 1.0, vHsK.x) * mix(0.6, 1.0, smoothstep(1.0, 4.0, vHsK.w)));' + BLADE);
 
+const SHADE_AT = 'worldPosition.xyz += normalize(hsN) * (hsForm.y + hsForm.x * 20.0);';
 /** @param {string} s @param {boolean} lit */
-export const coatVertex = (s, lit) => strandVertex(s, lit, COAT_VERTEX);
+export const coatVertex = (s, lit) => strandVertex(s, lit, COAT_VERTEX).replace(SHADE_AT, `$&
+// A coat's own shadow on itself is hsK.z. The map's is too coarse for hairs, and its soft filter turns it into dots: so the map is
+// asked just over the coat, where only other things throw a shadow.
+	worldPosition.xyz += (fuTime.z > 0.5 ? -fuFall * (1.2 - 0.7 * hsK.x) : normalize(hsN) * 0.7) * fuForm.x;`);
 /** @param {string} s */
 export const coatFragment = (s) => tipped(strandFragment(s));
 /** @param {string} s */

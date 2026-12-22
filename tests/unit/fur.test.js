@@ -121,6 +121,7 @@ it('every place in three\'s shader the coat hooks into is still there', () => {
 	const { vertexShader: v, fragmentShader: f } = THREE.ShaderLib.physical;
 	for (const s of [coatVertex(v, true), shellVertex(v)]) expect(s).toMatch(/hsStrand\(\);\nvec3 objectNormal = hsN;[\s\S]*vec3 transformed = hsP;/);
 	expect(coatVertex(THREE.ShaderLib.depth.vertexShader, false)).toContain('vec3 transformed = hsP;');
+	expect(coatVertex(v, true), 'its shadow is looked up over the coat').toMatch(/worldPosition\.xyz \+= normalize\(hsN\)[\s\S]*fuFall \* \(1\.2/);
 	for (const s of [coatFragment(f), shellFragment(f)]) {
 		expect(s).toContain('fuTip.a');
 		expect(s).toContain('hrOpen = mix(');

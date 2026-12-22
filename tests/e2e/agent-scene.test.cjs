@@ -146,7 +146,7 @@ h.run(async () => {
 		await h.eventually(() => read(A.page, 'agentLog.agentLog'), (l) => WRITERS.every((t) => (l || []).some((e) => e.tool === t && e.ok !== false)), '5. the host\'s A8 log has a line for each writer', 20000);
 		const log = await read(A.page, 'agentLog.agentLog');
 		for (const e of (log || []).filter((x) => TOOLS.includes(x.tool))) console.log('   · ' + e.tool + ': ' + e.text);
-		h.check((log || []).filter((e) => e.tool === 'set_sky' && e.ok !== false).length === 1, '5. one set_sky line: the question wrote none');
+		h.check((log || []).filter((e) => e.tool === 'set_sky' && e.ok !== false).length === 2, '5. one set_sky line per applied change (the sky, the wind): the questions wrote none');
 		h.check(!(log || []).some((e) => ['list_hud', 'get_environment'].includes(e.tool)), '5. a read writes no line');
 		const lineOf = (tool) => {
 			const line = (log || []).find((e) => e.tool === tool && e.ok !== false);

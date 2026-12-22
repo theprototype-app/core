@@ -1,4 +1,4 @@
-// @ts-nocheck — fake stores and connections built ad hoc
+// @ts-nocheck: fake stores and connections built ad hoc
 // set_sky with a wind asks as itself: an Always or This session given for the sky, before it could carry a wind, does
 // not answer it, here or in the host's tab.
 import { describe, it, expect, vi, beforeEach } from 'vitest';

@@ -97,7 +97,7 @@ export function jiggleState() {
  * @param {ReturnType<typeof normalizeJiggle>} p
  * @param {number} dt seconds since the last frame
  * @param {number} [time]
- * @param {number[] | null} [kick] an extra velocity change (m/s) — a grab or an impact told to us
+ * @param {number[] | null} [kick] an extra velocity change (m/s): a grab or an impact told to us
  * @param {number[] | null} [air] the scene wind's push on it, m/s^2 (airPush)
  */
 export function stepJiggle(s, anchor, p, dt, time = 0, kick, air) {

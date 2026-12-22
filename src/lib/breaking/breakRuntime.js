@@ -20,7 +20,7 @@ import { flowActs as flow } from '../flowRuntime';
 import { running, decides } from '../softbody/tearRuntime.js';
 import { standing, clock } from '../softbody/softLoad.js';
 import { breakableOf, webOf, strike, hitOf, powerOf, speedToBreak, MAX_HITS } from './breakCore.js';
-import { cutKey, meshesOf, piecesOf, soupOf, standOf, whyNot } from './breakPieces.js';
+import { cutKey, meshesOf, piecesOf, soupOf, standOf, whyNot, forgo, NOT_WANTED } from './breakPieces.js';
 import { insideMaterial, skinColor, surfaceOf, writePieces, hidePieces } from './breakDraw.js';
 import { createRubble, BUDGET, clusters } from './rubble.js';
 import { random } from './fractureCore.js';
@@ -40,6 +40,9 @@ const SETTLED_MS = 400;
 /** a thing is made whole, or its list of hits is replaced, by others no more often than so many times in so long */
 const RESETS = 4;
 const RESETS_MS = 8000;
+/** nodes make a thing whole again no more often than this in so long */
+const MENDS = 10;
+const MENDS_MS = 2000;
 /** and all the things together no more often than this */
 const ALL_RESETS = 64;
 /** a list of hits taken at once: only the last ones move the cracks around the hole */
@@ -110,10 +113,12 @@ function scan(root) {
 		note(object.uuid, why || null);
 		/** @type {any} */
 		const it = {
-			object, cfg, key, cutKey: cut, uuid: object.uuid, why, hits: [], gone: new Set(), blows: [], mesh: null, cut: null, web: null, surface: null, asking: null, open: false, at: null,
-			pose: { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() }, loose: 0, held: !!hits?.length, since: performance.now(), gonePieces: (/** @type {number[]} */ ids) => vanish(it, ids)
+			object, cfg, key, cutKey: cut, uuid: object.uuid, why, hits: [], gone: new Set(), blows: [], mends: [], mesh: null, cut: null, web: null, surface: null, asking: null, open: false, at: null,
+			pose: { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() }, loose: 0, held: !!hits?.length || known.has(object.uuid), since: performance.now(), gonePieces: (/** @type {number[]} */ ids) => vanish(it, ids)
 		};
 		items.set(object.uuid, it);
+		if (known.size > MAX_THINGS * 4) known.clear();
+		known.add(object.uuid);
 		// changed while it is in pieces: the new pieces take the same hits
 		const again = hits?.length ? hits : early.get(object.uuid);
 		early.delete(object.uuid);
@@ -130,9 +135,16 @@ function scan(root) {
 /** @param {any} it */
 function drop(it) {
 	mend(it);
+	unask(it);
 	brokenOf.delete(it.uuid);
 }
 
+/** it does not wait for pieces any more @param {any} it */
+function unask(it) {
+	if (!it.asking) return;
+	it.asking = null;
+	forgo(it.uuid);
+}
 /** its pieces, cut when they are not yet @param {any} it @param {number[] | null} at */
 function ready(it, at) {
 	if (it.mesh || it.asking || it.why) return;
@@ -173,6 +185,8 @@ function ready(it, at) {
 		.catch((err) => {
 			if (items.get(it.uuid) !== it || it.asking !== mine) return;
 			it.asking = null;
+			// (it may ask again)
+			if (err?.message === NOT_WANTED) return;
 			it.why = 'hard';
 			settleShape(it);
 			note(it.uuid, 'hard');
@@ -196,7 +210,8 @@ function weight() {
 }
 /** glass nobody has hit is not cut @param {any} it */
 function unglass(it) {
-	it.mesh = it.cut = it.web = it.asking = null;
+	unask(it);
+	it.mesh = it.cut = it.web = null;
 	it.open = false;
 }
 /** what holds it, the way it stands now @param {any} it */
@@ -275,6 +290,8 @@ function blow(it, b) {
 	const got = strike(it.web, it.cfg, it.gone, { p: b.p, w: b.w, radius: b.radius, all });
 	if (!got) return false;
 	const hit = { p: b.p.map(short), d: b.d.map(short), v: b.v?.map(short), w: short(b.w), t: now(), loose: got.loose, falls: got.falls };
+	// the others would not take it: then it did not happen here either
+	if (!hitOf(hit, new Set(it.gone))) return false;
 	const first = !it.gone.size;
 	/** @type {any} */ (get(peers))?.send({ type: 'breakhit', uuid: it.uuid, n: it.hits.length, hits: [hit] });
 	it.hits.push(hit);
@@ -405,6 +422,11 @@ export function askBreak(uuid, how, at, radius) {
 	if (!it || !running() || !decides()) return false;
 	if (how === 'mend') {
 		if (!it.hits.length && !it.open && !it.blows.length) return false;
+		// a graph that breaks and mends in a loop
+		const t = performance.now();
+		it.mends = it.mends.filter((/** @type {number} */ m) => t - m < MENDS_MS);
+		if (it.mends.length >= MENDS) return false;
+		it.mends.push(t);
 		/** @type {any} */ (get(peers))?.send({ type: 'breakhit', uuid, n: 0, hits: [] });
 		mend(it);
 		it.restate = 1;
@@ -412,11 +434,13 @@ export function askBreak(uuid, how, at, radius) {
 	}
 	const box = new THREE.Box3().setFromObject(it.object);
 	const middle = box.getCenter(new THREE.Vector3()).toArray();
-	const { p } = inside(it, at ?? middle, [0, 0, 0]);
+	const p = inside(it, at ?? middle, [0, 0, 0]).p.map((v) => Math.min(9000, Math.max(-9000, v)));
 	const all = how === 'all';
 	return blow(it, { p, d: [0, 0, 0], w: all ? 3 : 2, all, radius: all ? undefined : Math.min(100, Math.max(0.05, radius || 0.5)) });
 }
 
+/** the things of this run: one made anew counts its first list of hits as a reset @type {Set<string>} */
+const known = new Set();
 /** @type {number[]} */
 const resets = [];
 /** a thing keeps its count when its settings are taken away and put back @type {Map<string, number[]>} */
@@ -528,7 +552,7 @@ function restate(ms, lead) {
 			if (!it.restate || ms < it.restate) continue;
 			/** @type {any} */ (get(peers))?.send({ type: 'breakhit', uuid: it.uuid, n: 0, hits: it.hits, full: true });
 			it.restate = it.hits.length && it.again-- > 0 ? ms + 6000 : 0;
-		} else if (it.later) adopt(it, it.later);
+		} else if (it.later && running()) adopt(it, it.later);
 	}
 	wasLead = lead;
 }
@@ -536,6 +560,11 @@ function restate(ms, lead) {
 /** @param {any} root @param {any} camera @param {number} ms */
 export function tickBreaks(root, camera, ms) {
 	if (!root) return;
+	// a frame that was never finished must not leave the whole ones hidden
+	if (depth) {
+		depth = 0;
+		restore();
+	}
 	const rev = get(sceneRevision);
 	const on = running();
 	if (rev !== revision || (on && ms - scannedAt > SCAN_MS)) {
@@ -595,12 +624,16 @@ export function tickBreaks(root, camera, ms) {
 /** the run is over */
 function whole() {
 	early.clear();
-	for (const it of items.values()) if (it.hits.length || it.open || it.surface || it.blows.length) mend(it);
+	for (const it of items.values()) {
+		if (it.hits.length || it.later || it.open || it.surface || it.blows.length) mend(it);
+		unask(it);
+	}
 	for (const it of items.values()) if (it.why === 'heavy') {
 		it.why = '';
 		note(it.uuid, null);
 	}
 	resetsOf.clear();
+	known.clear();
 	rubble?.free();
 	rubble = null;
 	settleCrashes(-1, 0);

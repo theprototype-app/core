@@ -106,7 +106,7 @@ export function cutKey(object, cfg) {
 const made = new Map();
 /** @type {Worker | null} */
 let worker = null;
-/** @type {{who: string, job: () => import('./cutUp.js').Job, ok: (mesh: any) => void, no: (why: any) => void}[]} what waits, one a thing */
+/** @type {{key: string, who: Set<string>, job: () => import('./cutUp.js').Job, ok: (mesh: any) => void, no: (why: any) => void}[]} what waits, one a thing; who = the things that want it (copies share one) */
 let line = [];
 /** @type {{id: number, ok: (mesh: any) => void, no: (why: any) => void, timer: any} | null} */
 let busy = null;
@@ -152,6 +152,16 @@ function pump() {
 	worker?.postMessage({ id, job });
 }
 
+/** why a wish was not granted: nobody wants it any more */
+export const NOT_WANTED = 'changed since';
+/** a thing does not wait for its pieces any more: it is gone, whole again, or wants others @param {string} uuid @param {string} [but] the one it still wants */
+export function forgo(uuid, but) {
+	const left = line.filter((w) => w.key !== but && w.who.delete(uuid) && !w.who.size);
+	if (!left.length) return;
+	line = line.filter((w) => !left.includes(w));
+	for (const w of left) w.no(new Error(NOT_WANTED));
+}
+
 /**
  * The pieces, from the cache or the worker. One thing is cut at a time, and of one thing only the newest wish is.
  * @param {string} key cutKey() @param {any} object @param {import('./breakCore.js').Breakable} cfg
@@ -160,7 +170,10 @@ function pump() {
 export function piecesOf(key, object, cfg, at, low) {
 	const k = key + '|' + (at ? at.map((v) => Math.round(v * 1e4)).join() : '') + low;
 	const had = made.get(k);
+	// its older wish goes, this one it may share
+	forgo(object.uuid, k);
 	if (had) {
+		line.find((w) => w.key === k)?.who.add(object.uuid);
 		made.delete(k);
 		made.set(k, had);
 		return had.mesh;
@@ -169,11 +182,7 @@ export function piecesOf(key, object, cfg, at, low) {
 		const { corners, mats, materials } = soupOf(object);
 		return { corners, mats, slots: materials.length, pattern: cfg.pattern, pieces: cfg.pieces, seed: cfg.seed, grain: cfg.grain === 'auto' ? undefined : cfg.grain, at, same: cfg.inside === 'same', low };
 	};
-	line = line.filter((w) => {
-		if (w.who === object.uuid) w.no(new Error('changed since'));
-		return w.who !== object.uuid;
-	});
-	const row = { mesh: /** @type {Promise<any>} */ (new Promise((ok, no) => line.push({ who: object.uuid, job, ok, no }))), bytes: 0 };
+	const row = { mesh: /** @type {Promise<any>} */ (new Promise((ok, no) => line.push({ key: k, who: new Set([object.uuid]), job, ok, no }))), bytes: 0 };
 	made.set(k, row);
 	row.mesh.then(
 		(mesh) => {

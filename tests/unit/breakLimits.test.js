@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { soupOf, piecesOf } from '../../src/lib/breaking/breakPieces.js';
+import { soupOf, piecesOf, forgo } from '../../src/lib/breaking/breakPieces.js';
 import { hitOf, breakableOf } from '../../src/lib/breaking/breakCore.js';
 
 const box = () => new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), [new THREE.MeshStandardMaterial()]);
@@ -33,6 +33,21 @@ describe('what a file or a peer may ask of breaking', () => {
 		await expect(old).rejects.toThrow(/changed/);
 		expect((await first).pieces.length).toBeGreaterThan(1);
 		expect((await fresh).pieces.length).toBeGreaterThan(1);
+	});
+	it('a thing that is gone does not keep the worker busy, and a copy that waits for the same pieces still gets them', async () => {
+		const cfg = breakableOf({ pattern: 'stone', pieces: 6 });
+		const [a, b, c, gone] = [box(), box(), box(), box()];
+		const first = piecesOf('c1', a, cfg, null, true);
+		const lost = piecesOf('c2', gone, cfg, null, true);
+		const shared = piecesOf('c3', b, cfg, null, true);
+		expect(piecesOf('c3', c, cfg, null, true)).toBe(shared);
+		forgo(gone.uuid);
+		await expect(lost).rejects.toThrow(/changed/);
+		// the first of the two wants others now
+		const other = piecesOf('c4', b, cfg, null, true);
+		expect((await shared).pieces.length).toBeGreaterThan(1);
+		expect((await first).pieces.length).toBeGreaterThan(1);
+		expect((await other).pieces.length).toBeGreaterThan(1);
 	});
 	it('a hit is kept without what does not belong to it, and never in the future', () => {
 		const h = hitOf({ p: [0, 0, 0], d: [0, 0, 1], w: 3, t: 1e15, loose: [1, 1, 2], falls: [[2, 3]], extra: 'x'.repeat(100) }, new Set());

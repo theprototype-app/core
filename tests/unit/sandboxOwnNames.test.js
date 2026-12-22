@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll } from 'vitest';
-import { loadSandbox, newGuest, ownFunction, ownValue, foreignPlay } from '../../src/lib/sandbox/engine.js';
+import { loadSandbox, newGuest, ownFunction, ownValue, foreignPlay, foreignSettled } from '../../src/lib/sandbox/engine.js';
 import { compileInGuest, runValueInGuest, scriptGuestForTest } from '../../src/lib/sandbox/scripts.js';
 import { runPanelScriptInGuest } from '../../src/lib/sandbox/panels.js';
 import { renderCustomInGuest } from '../../src/lib/sandbox/hud.js';
@@ -256,12 +256,14 @@ describe('behaviour definitions: event and handler names', () => {
 });
 
 describe('custom HUD elements: one sealed context', () => {
-	it('made elsewhere (a kit\'s own slot, in Play): the slot\'s context is sealed too', () => {
+	it('made elsewhere (a kit\'s own slot, in Play): the slot\'s context is sealed too', async () => {
 		foreignPlay(true);
 		try {
 			const honest = `container.textContent = 'Kit: ' + [1, 2].join('/') + ' ' + typeof planted2;`;
 			const bad = `for (const f of [() => { Array.prototype.join = () => 'spoofed'; }, () => { globalThis.planted2 = 1; }]) { try { f(); } catch (e) {} }
 			container.textContent = 'tried';`;
+			renderCustomInGuest(honest, {}, {}); // starts the slot's engine
+			await foreignSettled();
 			const before = renderCustomInGuest(honest, {}, {});
 			expect(JSON.stringify(before)).toContain('Kit: 1/2 undefined');
 			renderCustomInGuest(bad, {}, {});

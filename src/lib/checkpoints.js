@@ -44,7 +44,8 @@ import { objectsGroup } from '../stores/sceneStore';
 import { showToast, showInfoToast, checkpointSaveOpen, settingsOpen, settingsSection } from '../stores/appStore';
 import { autosaveStatus } from './autosave';
 import { buildSessionPayload, requestLoadPayload } from './sessions';
-import { currentLevel, sceneSignature } from './levels';
+import { currentLevel, sceneSignature, keptPrivate } from './levels';
+import { markKeptPrivate, privateSceneNow } from './privateHold.js'; // a leaf
 import { sceneFileName } from './gameSettings';
 import { loading as sceneLoading } from './sceneLoader';
 // the pure half (vitest: tests/unit/checkpointsCore)
@@ -63,7 +64,7 @@ export const DEFAULT_INTERVAL_MIN = 10;
 /**
  * @typedef {{
  *   id: string, name: string, note: string, createdAt: number, count: number, bytes: number,
- *   thumbnail: string | null, pinned: boolean, auto: boolean, scene: string, sig: string
+ *   thumbnail: string | null, pinned: boolean, auto: boolean, scene: string, sig: string, private?: boolean
  * }} CheckpointMeta
  */
 
@@ -116,6 +117,7 @@ function metaOf(payload, extra = {}) {
 		count: Number(payload?.count) || 0,
 		bytes: Number(cp.bytes) || 0,
 		thumbnail: payload?.thumbnail ?? null,
+		...(payload?.keptPrivate !== undefined ? { private: true } : {}),
 		pinned: !!cp.pinned,
 		auto: !!cp.auto,
 		scene: String(cp.scene ?? ''),
@@ -211,10 +213,13 @@ export async function saveCheckpoint(opts = {}) {
 		}
 		const sig = fingerprint(sceneSignature(payload));
 		const rows = get(checkpoints);
+		// a row cut before the scene was private is no copy of the private one: it would open for everybody
+		const secret = privateSceneNow() !== null;
 		if (backup) {
-			const same = rows.find((r) => r.sig === sig);
+			const same = rows.find((r) => r.sig === sig && !!r.private === secret);
 			if (same) return same;
-		} else if (auto && rows[0]?.sig === sig) return null; // nothing changed since the newest row
+		} else if (auto && rows[0]?.sig === sig && !!rows[0].private === secret) return null; // nothing changed since the newest row
+		markKeptPrivate(payload); // after the signature: it is no part of the content
 		const bytes = JSON.stringify(payload).length;
 		const capBytes = capOverride ?? get(checkpointCapMb) * 1024 * 1024;
 		if (bytes > capBytes) {
@@ -326,6 +331,8 @@ export async function restoreCheckpoint(id) {
 	try {
 		// the load's name is the SCENE's name (the game identity rides on it), never the row's
 		const load = { ...payload, name: row.scene || payload.name };
+		// a row cut before the scene was private (or by an older app) says nothing: what the scene is NOW decides
+		if (load.keptPrivate === undefined && row.scene && keptPrivate(row.scene)) load.keptPrivate = row.scene;
 		// 141.2: a scene with content whose checkpoint was NOT written (over the storage limit,
 		// full of pinned rows) falls back to the load's own "Backup before" session, and that
 		// load stops before the clear when its backup cannot be written either

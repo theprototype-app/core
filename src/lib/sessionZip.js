@@ -17,6 +17,7 @@ import { payloadForDoor } from './chat/tpchatCore.js';
 import { localThumb } from './loadGuardCore.js';
 import { objectToJSON } from './slotGroups.js'; // 105: one serializer for slot groups
 import { confirmModuleRequirements, confirmSessionFormat, finishImport, parseSessionJson } from './sessionFormat.js';
+import { withoutKeptPrivate } from './privateHold.js'; // a leaf
 import { sceneRefsStrict, noteFileCarried } from './sceneRefTrust';
 import { shareScope } from './shareScope';
 
@@ -113,6 +114,7 @@ export async function exportSessionZip(payload, opts = { assets: true, packs: fa
 		delete payload.edges;
 		delete payload.modules;
 	}
+	payload = withoutKeptPrivate(payload); // this device's own note
 	// 37 R15: a saved session's chat stays on this device — a file is for sharing
 	if (payload.chat) {
 		payload = { ...payload };

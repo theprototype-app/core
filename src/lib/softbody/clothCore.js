@@ -4,7 +4,7 @@
 
 /**
  * @typedef {{uuid: string, bone?: string, rel: number[]}} ClothAttach  rel = the cloth's matrix in the target's space
- * @typedef {{fabric: string, pin: string, points: number[][], to: ClothAttach | null, detail: number, weight: number,
+ * @typedef {{fabric: string, pin: string, points: number[][], to: ClothAttach | null, gather: number, detail: number, weight: number,
  *   stretch: number, stiff: number, damp: number, wind: number, collide: boolean, self: boolean}} Cloth
  */
 
@@ -58,6 +58,7 @@ export function clothOf(raw) {
 		pin: PIN_MODES.includes(raw.pin) ? raw.pin : 'top',
 		points,
 		to,
+		gather: num(raw.gather, 0, 0.7, 0),
 		detail: Math.round(num(raw.detail, 1, 3, 2)),
 		weight: num(raw.weight, 0.02, 5, f.weight),
 		stretch: num(raw.stretch, 0, 1, f.stretch),
@@ -209,6 +210,33 @@ export function pinned(particles, pin, points) {
 	const near = Math.max(1e-6, (hi[axis] - lo[axis]) * 0.01);
 	for (let i = 0; i < count; i++) if (Math.abs(particles[i * 3 + axis] - at) <= near) out.add(i);
 	return [...out].sort((a, b) => a - b);
+}
+
+/**
+ * A gathered edge, as a curtain on its rail: the pinned row drawn together to (1 - gather) of its width, in even
+ * folds that keep its length. Changes `places` (the pins' own) in place.
+ * @param {number[][]} places in object space, along one edge @param {number} gather
+ */
+export function gatherPins(places, gather) {
+	const n = places.length;
+	if (!(gather > 0) || n < 5) return places;
+	const [a, b] = [places[0].slice(), places[n - 1].slice()];
+	const long = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+	if (!(long > 0)) return places;
+	const dir = [(b[0] - a[0]) / long, (b[1] - a[1]) / long, (b[2] - a[2]) / long];
+	// folds stand out level, square to the rail
+	let out = [-dir[2], 0, dir[0]];
+	const l = Math.hypot(out[0], out[2]);
+	out = l > 1e-6 ? [out[0] / l, 0, out[2] / l] : [0, 0, 1];
+	const folds = Math.max(1, Math.min(Math.floor((n - 1) / 4), Math.round(long / 0.2)));
+	const deep = ((long * (1 - gather)) / (Math.PI * folds)) * Math.sqrt(1 / (1 - gather) ** 2 - 1) * 0.6;
+	places.forEach((p, i) => {
+		const s = i / (n - 1);
+		const along = (s - 0.5) * long * (1 - gather);
+		const fold = Math.sin(s * folds * Math.PI * 2) * deep;
+		for (let q = 0; q < 3; q++) p[q] = (a[q] + b[q]) / 2 + dir[q] * along + out[q] * fold;
+	});
+	return places;
 }
 
 /**

@@ -19,7 +19,7 @@ import { playerPositions } from '../motion/players.js';
 import { hasWind, windAt, onWindTick } from '../wind/windField.js';
 import { session as editSession } from '../editSessionState';
 import { deviceClass } from '../deviceClass.js';
-import { clothOf, gridFor, sheet, weld, pinned } from './clothCore.js';
+import { clothOf, gridFor, sheet, weld, pinned, gatherPins } from './clothCore.js';
 import { driven } from './softLoad.js';
 import { ropeOf, hang, ropePoints, frames } from './ropeCore.js';
 import { addCloth, addRope, pushSoft, sane } from './softWorld.js';
@@ -128,15 +128,25 @@ function endAt(it, side, out) {
 
 /** @param {any} geo @param {any} cfg @param {number} cap @param {any} scale */
 function clothShape(geo, cfg, cap, scale) {
-	const p = geo.type === 'PlaneGeometry' ? geo.parameters : null;
-	if (p && p.width && p.height && (p.widthSegments ?? 1) === 1 && (p.heightSegments ?? 1) === 1) {
-		// the cells are square in the WORLD: a stretched plane gets more of them along its long side
-		const { nu, nv } = gridFor(p.width * scale.x, p.height * scale.y, cfg.detail, cap);
-		const s = sheet(p.width, p.height, nu, nv);
-		return { particles: s.positions, triangles: s.index, grid: { nu, nv }, uvs: s.uvs, of: null, index: s.index, groups: null };
-	}
 	const pos = geo.attributes?.position;
 	if (!pos || !pos.count) return null;
+	const corner = (/** @type {number} */ i) => new THREE.Vector3().fromBufferAttribute(pos, i);
+	if (pos.count === 4 && geo.index?.count === 6) {
+		// one flat rectangle, however it is turned or moved: a sheet with square cells in the WORLD, so a
+		// stretched plane gets more of them along its long side
+		const [o, across, down, far] = [corner(0), corner(1), corner(2), corner(3)];
+		across.sub(o);
+		down.sub(o);
+		if (o.clone().add(across).add(down).distanceTo(far) < 1e-4 * (across.length() + down.length()) && across.length() && down.length()) {
+			const { nu, nv } = gridFor(across.clone().multiply(scale).length(), down.clone().multiply(scale).length(), cfg.detail, cap);
+			const s = sheet(1, 1, nu, nv);
+			for (let i = 0; i < nu * nv; i++) {
+				const [u, v] = [s.positions[i * 3] + 0.5, 0.5 - s.positions[i * 3 + 1]];
+				_v.copy(o).addScaledVector(across, u).addScaledVector(down, v).toArray(s.positions, i * 3);
+			}
+			return { particles: s.positions, triangles: s.index, grid: { nu, nv }, uvs: s.uvs, of: null, index: s.index, groups: null };
+		}
+	}
 	const plain = (/** @type {any} */ a, /** @type {number} */ n) => {
 		const out = new Float32Array(pos.count * n);
 		if (a) for (let i = 0; i < pos.count; i++) for (let q = 0; q < n; q++) out[i * n + q] = a.getComponent(i, q);
@@ -225,7 +235,9 @@ function buildCloth(it, b) {
 	const world = new Float32Array(n * 3);
 	for (let i = 0; i < n; i++) _v.fromArray(shape.particles, i * 3).applyMatrix4(m).toArray(world, i * 3);
 	const pins = pinned(shape.particles, cfg.pin, cfg.points);
+	it.rest = shape.particles;
 	it.pinPlaces = pins.map((i) => Array.from(shape.particles.subarray(i * 3, i * 3 + 3)));
+	if (cfg.pin === 'top' || cfg.pin === 'bottom' || cfg.pin === 'left' || cfg.pin === 'right') gatherPins(it.pinPlaces, cfg.gather);
 	const box = new THREE.Box3().setFromArray(world);
 	it.reach = box.getSize(new THREE.Vector3()).length() * 1.6 + 0.5;
 	// a cell's half: thin enough to lie close, thick enough not to be stepped through
@@ -814,6 +826,27 @@ export function softSurfaceOf(uuid) {
 	const it = items.get(uuid);
 	return it?.drawn ? it.surface : null;
 }
+/** a cloth's points: where each sits on the flat mesh, and where it is now @param {string} uuid */
+export function restPlaces(uuid) {
+	const it = items.get(uuid);
+	if (!it?.rest || !it.points) return null;
+	/** @param {ArrayLike<number>} list @param {number[]} p */
+	const closest = (list, p) => {
+		let best = 0;
+		let far = Infinity;
+		for (let i = 0; i < list.length; i += 3) {
+			const d = (list[i] - p[0]) ** 2 + (list[i + 1] - p[1]) ** 2 + (list[i + 2] - p[2]) ** 2;
+			if (d < far) [far, best] = [d, i / 3];
+		}
+		return best;
+	};
+	return {
+		nearest: (/** @type {number[]} */ p) => closest(it.rest, p),
+		under: (/** @type {any} */ v) => closest(it.points, v.toArray()),
+		at: (/** @type {number} */ i) => Array.from(it.rest.subarray(i * 3, i * 3 + 3), (/** @type {number} */ k) => Math.round(k * 1e4) / 1e4),
+		now: (/** @type {number} */ i) => new THREE.Vector3().fromArray(it.points, i * 3)
+	};
+}
 /** the shape seen now, in the object's own space, for a file export @param {any} object @returns {any} */
 export function softExportGeometry(object) {
 	const it = items.get(object?.uuid);
@@ -837,16 +870,6 @@ export function softExportGeometry(object) {
 	out.setIndex(new THREE.BufferAttribute(index, 1));
 	return out;
 }
-/** how hard a rope is pulled, 0 slack .. 1 taut, and how long it is drawn @param {string} uuid */
-export function ropeState(uuid) {
-	const it = items.get(uuid);
-	if (!it || it.kind !== 'rope' || !it.points) return null;
-	const p = it.points;
-	const e = p.length - 3;
-	const span = Math.hypot(p[e] - p[0], p[e + 1] - p[1], p[e + 2] - p[2]);
-	const length = driven.get(uuid)?.length ?? it.cfg.length;
-	return { tension: Math.min(1, Math.max(0, span / length)), length, span };
-}
 /** test / bench seam */
 export function softState() {
 	return {
@@ -857,3 +880,5 @@ export function softState() {
 		items: [...items.values()].map((it) => ({ uuid: it.object.uuid, kind: it.kind, drawn: !!it.drawn, run: !!it.run, age: it.age, particles: it.soft?.count ?? 0, points: it.points ? Array.from(it.points) : null }))
 	};
 }
+/** test seam: the same three the app draws with */
+export const Raycaster = THREE.Raycaster;

@@ -1,6 +1,6 @@
 // @ts-nocheck
 import { describe, it, expect } from 'vitest';
-import { clothOf, gridFor, sheet, weld, pinned, windForces, MAX_PIN_POINTS } from '../../src/lib/softbody/clothCore.js';
+import { clothOf, gridFor, sheet, weld, pinned, gatherPins, windForces, MAX_PIN_POINTS } from '../../src/lib/softbody/clothCore.js';
 import { ropeOf, hang, frames } from '../../src/lib/softbody/ropeCore.js';
 
 const lengthOf = (p) => {
@@ -143,5 +143,23 @@ describe('hanging rope', () => {
 			expect(dot(at(v), at(v))).toBeCloseTo(1, 4);
 			if (i) expect(dot(at(u), [u[i * 3 - 3], u[i * 3 - 2], u[i * 3 - 1]])).toBeGreaterThan(0);
 		}
+	});
+});
+
+describe('a gathered edge', () => {
+	it('is narrower, in folds, and about as long as it was', () => {
+		const row = Array.from({ length: 25 }, (_, i) => [i / 12 - 1, 2, 0]);
+		const g = gatherPins(row.map((p) => p.slice()), 0.4);
+		expect(g[24][0] - g[0][0]).toBeCloseTo(1.2, 6);
+		expect(Math.max(...g.map((p) => p[2]))).toBeGreaterThan(0.03);
+		let long = 0;
+		for (let i = 1; i < 25; i++) long += Math.hypot(...[0, 1, 2].map((q) => g[i][q] - g[i - 1][q]));
+		expect(long).toBeGreaterThan(1.6);
+		expect(long).toBeLessThan(2.1);
+		expect(g.every((p) => p[1] === 2)).toBe(true);
+	});
+	it('no gather, or too few pins to fold: as it was', () => {
+		const row = [[0, 0, 0], [1, 0, 0]];
+		expect(gatherPins(row, 0.5)).toEqual([[0, 0, 0], [1, 0, 0]]);
 	});
 });

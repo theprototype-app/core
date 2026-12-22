@@ -74,6 +74,7 @@ const PINNED = {
 	colourcycle: 'lightcycle',
 	disco: 'lightcycle',
 	wind: 'windsway',
+	winch: 'ropelength',
 	fan: 'windzone',
 	windtunnel: 'windzone',
 	blower: 'windzone',

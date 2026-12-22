@@ -137,6 +137,7 @@ import { openEvent } from './motion/tweenCore.js';
 // 85 N5: Wind Sway + Flowing Water (vertex deformers + map scroll, a three leaf)
 import { applyWindSway, applyWaterFlow, pruneSwayNodes } from './motion/swayNodes.js';
 import { tickWind, driveWind, setWindZones, windAt } from './wind/windField.js';
+import { driveSoft, settleSoftNodes, ropePull } from './softbody/softLoad.js'; // cloth and ropes (a leaf)
 import { windOf, zoneOf, ZONE_AXES, MAX_ZONES } from './wind/windCore.js';
 // 85 N3: Ambient Animal (a three leaf over motionNodes' Wander) + where the players are (stores only)
 import { applyAmbientAnimal, ambientRead, tickAmbientNodes } from './motion/ambientNodes.js';
@@ -6380,6 +6381,7 @@ function runTick(now) {
 	tickIdleSway(effectTime(time));
 	tickWindNodes(time, ctx);
 	tickWind(effectTime(time));
+	settleSoftNodes();
 	// 85 N5: a sway / water node that went away puts the original material back
 	pruneSwayNodes(liveSway);
 	liveSway = new Set();
@@ -6894,6 +6896,8 @@ const RT = {
 	/** @param {string} key a Wind Sway / Flowing Water (node, object) key driven this frame */
 	noteLiveSway: (key) => liveSway.add(key),
 	noteWindZone,
+	driveSoft,
+	ropePull,
 	windAt,
 	noteTweenRead,
 	originOffsetOf,

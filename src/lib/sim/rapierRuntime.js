@@ -20,8 +20,6 @@ export function freshContacts(entry, spin) {
 	entry.colliders.forEach((/** @type {any} */ c) => c.setActiveHooks(on ? FRESH_CONTACTS : 0));
 }
 
-<<<<<<< HEAD
-=======
 // further than anything the app throws goes in one step (20 m/s = 0.33 m; Set Velocity's 60 m/s = 1 m)
 const CCD_REACH = 2;
 /**
@@ -35,7 +33,6 @@ export function setCcd(body, on) {
 	body.setSoftCcdPrediction(on ? CCD_REACH : 0);
 }
 
->>>>>>> origin/lane/fx-rapier
 /** a grounded step that got less than this share of the way it was asked is tried again on the level (sweepStep) */
 const STALL_SHARE = 0.8;
 

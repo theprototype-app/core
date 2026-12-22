@@ -2,5 +2,6 @@
 - **Thick grass.** Lawn and Tall grass cover a ground of any size with blades that stand round wherever you are, on hills too, and move in the same wind.
 - Length, thickness, how flat it lies, tufts, how messy it is, shine, colour and a second colour for the tips are sliders. A model can bring its own fur lengths and directions in a `_FUR` vertex attribute.
 - Copies of a furry object grow their own coat, and a coat is never part of a save. Each device draws what it can: the full coat on a computer, a simpler one on phones, a painted coat in a headset, and one step less when frames are slow. Reduced motion keeps the coat still. It shows in the Cinematic view and in scene pictures.
+- Add menu, Effects: **Fur ball** and **Tall grass**, ready to try.
 - Connected AI apps can set all of it with the fields they already use for objects.
 - New example **Highland meadow**: shaggy cattle in tall grass, a wind lever, a rain button and a sun button.

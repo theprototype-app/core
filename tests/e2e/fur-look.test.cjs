@@ -239,6 +239,22 @@ h.run(async () => {
 	await h.eventually(() => parts(A.page), (p) => p.root === 0, '6. off grows nothing', 20000);
 	const painted = await A.page.evaluate((id) => window.__tp.test.v1.hairRuntime.hairDebug().some((x) => x.uuid === id && x.live), ground);
 	h.check(painted, '6. the painted coat stays');
+
+	// ---- 7. the Add menu
+	await A.page.evaluate(() => window.__tp.test.v1.furRuntime.forceFurLevel('simple'));
+	for (const label of ['Fur ball', 'Tall grass']) {
+		const find = (page) => page.evaluate((n) => { let g; window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))(); const o = g.children.find((c) => c.name === n); return o ? { uuid: o.uuid, fur: o.userData.fur ?? null } : null; }, label);
+		const listed = await A.page.evaluate(async (label) => {
+			const items = window.__tp.test.v1.addObjects.buildAddChildren(() => [0, 0, 40]).flatMap((g) => g.children ?? []);
+			const item = items.find((i) => i.label === label);
+			item?.action();
+			return !!item;
+		}, label);
+		h.check(listed, `7. the Add menu has ${label}`);
+		await h.eventually(() => Promise.all([find(A.page), find(B.page)]), ([a, b]) => !!a?.fur && JSON.stringify(a) === JSON.stringify(b), `7. ${label} stands on both screens, furry`, 15000);
+		await A.page.evaluate(() => window.__tp.test.v1.history.undo());
+		await h.eventually(() => Promise.all([find(A.page), find(B.page)]), ([a, b]) => !a && !b, `7. one undo takes ${label} away`, 10000);
+	}
 	h.check(errors.length === 0, `no shader error (${errors[0] ?? 'none'})`);
 	await h.finish(browser);
 });

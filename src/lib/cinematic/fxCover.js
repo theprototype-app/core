@@ -64,7 +64,7 @@ export function createFxCover(o) {
 	const deforms = new Map();
 	/** @type {Set<any>} source materials hidden while the view is on */
 	const hidden = new Set();
-	const stats = { particles: 0, bursts: 0, bubbles: 0, drops: 0, deform: 0, scanMs: 0 };
+	const stats = { particles: 0, bursts: 0, bubbles: 0, drops: 0, rain: 0, deform: 0, scanMs: 0 };
 	let frame = 0;
 
 	/**
@@ -682,12 +682,13 @@ export function createFxCover(o) {
 		});
 		for (const r of [...twins.values()]) if (r.seen !== frame) dropTwin(r);
 		for (const m of [...deforms.keys()]) if (!liveDeform.has(m)) undoDeform(m);
-		stats.particles = stats.bursts = stats.bubbles = stats.drops = 0;
+		stats.particles = stats.bursts = stats.bubbles = stats.drops = stats.rain = 0;
 		for (const r of twins.values()) {
 			if (r.kind === 'particles') stats.particles++;
 			else if (r.kind === 'burst') stats.bursts++;
 			else if (r.kind === 'bubbles') stats.bubbles++;
 			else if (r.kind === 'drops') stats.drops++;
+			else if (r.kind === 'rain') stats.rain++;
 		}
 		stats.deform = deforms.size;
 		stats.scanMs = performance.now() - t0;

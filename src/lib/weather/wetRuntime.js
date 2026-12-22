@@ -300,7 +300,7 @@ function drawHeights(renderer, list, px, height) {
 }
 
 /** The Cinematic view draws the map with its own renderer while it is on (null gives it back). Either way the old picture
- * belongs to the other renderer: forget it. @param {typeof drawer} fn */
+ * belongs to the other renderer: forget it. @param {((job: any) => any) | null} fn */
 export function setShelterDrawer(fn) {
 	drawer = fn;
 	forgetMap();

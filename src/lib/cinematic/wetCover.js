@@ -96,12 +96,12 @@ export function createWetCover({ W, T, renderer }) {
 	}
 
 	// ---- the surface: wetShader.js, line for line ----------------------------------------------------------------
-	const hash = Fn(([/** @type {any} */ at]) => {
+	const hash = Fn((/** @type {any[]} */ [at]) => {
 		const p = fract(at.mul(0.1031)).toVar();
 		p.addAssign(dot(p, p.zyx.add(31.32)));
 		return fract(p.x.add(p.y).mul(p.z));
 	});
-	const noise = Fn(([/** @type {any} */ p]) => {
+	const noise = Fn((/** @type {any[]} */ [p]) => {
 		const i = floor(p).toVar();
 		const r = fract(p);
 		const f = r.mul(r).mul(float(3).sub(r.mul(2))).toVar();
@@ -113,7 +113,7 @@ export function createWetCover({ W, T, renderer }) {
 	/** @param {any} at */
 	const outside = (at) => at.x.lessThan(0).or(at.y.lessThan(0)).or(at.x.greaterThan(1)).or(at.y.greaterThan(1));
 
-	const openTo = Fn(([/** @type {any} */ p, /** @type {any} */ n]) => {
+	const openTo = Fn((/** @type {any[]} */ [p, n]) => {
 		const at = mapUv(p.xz.add(n.xz.mul(0.2))).toVar();
 		const h = p.y.sub(V(2).x).add(0.25).div(max(V(2).y, 1e-3)).toVar();
 		const px = vec2(float(1.25).div(vec2(map.size(0)))).toVar();
@@ -122,7 +122,7 @@ export function createWetCover({ W, T, renderer }) {
 		return select(V(1).w.lessThan(0.5).or(outside(at)), float(1), open);
 	});
 
-	const rings = Fn(([/** @type {any} */ p, /** @type {any} */ t, /** @type {any} */ seed]) => {
+	const rings = Fn((/** @type {any[]} */ [p, t, seed]) => {
 		const cell = floor(p).toVar();
 		const beat = t.mul(1.25).add(hash(vec3(cell, seed))).toVar();
 		const age = fract(beat).toVar();

@@ -2,7 +2,7 @@
 // RAIN AND WETNESS in the Cinematic view (src/lib/cinematic/wetCover.js): the TSL twin of weather/wetShader.js. The
 // node graph is built to WGSL here with three's own builder over a stub renderer, so a node three cannot resolve is a
 // red unit and not a black object in the view.
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as W from 'three/src/Three.WebGPU.js';
 import * as T from 'three/src/Three.TSL.js';
 import WGSLNodeBuilder from 'three/src/renderers/webgpu/nodes/WGSLNodeBuilder.js';
@@ -51,7 +51,15 @@ function wgsl(material, geometry = new W.BoxGeometry(1, 1, 1)) {
 	return { fragment: b.fragmentShader, vertex: b.vertexShader };
 }
 
+/** three reports a node it cannot resolve on the console and builds on */
+let said;
+afterEach(() => {
+	expect(said).toEqual([]);
+	vi.restoreAllMocks();
+});
 beforeEach(() => {
+	said = [];
+	for (const k of ['error', 'warn']) vi.spyOn(console, k).mockImplementation((...a) => said.push(a.join(' ').slice(0, 200)));
 	marks.materials = new Map();
 	marks.own = new Map();
 });

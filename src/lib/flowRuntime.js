@@ -5205,9 +5205,10 @@ const zoneQ = new THREE.Quaternion();
 function noteWindZone(key, object, data) {
 	object.updateWorldMatrix(true, false);
 	const e = object.matrixWorld.elements;
-	const axis = ZONE_AXES[data?.axis] ?? ZONE_AXES['+z'];
+	const axis = (typeof data?.axis === 'string' && Object.hasOwn(ZONE_AXES, data.axis) && ZONE_AXES[data.axis]) || ZONE_AXES['+z'];
 	const dir = new THREE.Vector3(axis[0], axis[1], axis[2]).applyQuaternion(object.getWorldQuaternion(zoneQ));
-	tickZones.push({ key, zone: zoneOf(data, [e[12], e[13], e[14]], dir.toArray()) });
+	const zone = zoneOf(data, [e[12], e[13], e[14]], dir.toArray());
+	if (zone) tickZones.push({ key, zone });
 }
 /** the zones and the Set Wind node in charge, into the live wind. Both are read from node data and wired values, never
  * from a press, so a late joiner has the same air. @param {number} time @param {any} ctx */

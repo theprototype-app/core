@@ -101,7 +101,7 @@ h.run(async () => {
 		h.check(/^wind\.strength: 0 to 40/.test(gale.error || ''), '3b. a wind out of range is refused: ' + short(gale));
 		const askedW = json(await call(B.client, 'set_sky', { wind: { strength: 9, direction: 90 } }));
 		h.check(askedW.needsConfirm === true && !(await envOnHost(A.page))?.wind, '3b. the wind asks the host first: ' + short(askedW));
-		await answer(A.page, /wind 9 m\/s/, 'Allow');
+		await answer(A.page, /wind 9 m\/s toward 90/, 'Allow');
 		const windy = json(await call(B.client, 'set_sky', { confirmId: askedW.confirmId, wait: 30 }));
 		h.check(windy.wind?.strength === 9 && windy.wind?.direction === 90, '3b. the answer carries the wind: ' + short(windy.wind));
 		await h.eventually(() => envOnHost(A.page), (e) => e?.wind?.strength === 9 && e.wind.direction === 90 && e.preset === 'custom', '3b. the host has the wind, and its dark sky is untouched', 20000);

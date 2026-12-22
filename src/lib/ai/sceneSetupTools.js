@@ -46,10 +46,11 @@ function envNow() {
 }
 
 /** a scene-wide question asked as THIS call (its own options say who it is)
- * @param {import('./tools.js').ToolOpts | undefined} opts @param {string} tool @param {any} args @param {string} summary @param {() => any} apply */
-async function gated(opts, tool, args, summary, apply) {
+ * @param {import('./tools.js').ToolOpts | undefined} opts @param {string} tool @param {any} args @param {string} summary @param {() => any} apply
+ * @param {{askAs?: string}} [only] */
+async function gated(opts, tool, args, summary, apply, only) {
 	const { gateScenewide } = await import('$lib/agent/confirmGate');
-	return gateScenewide(tool, args, { summary, apply }, callerOf(opts));
+	return gateScenewide(tool, args, { summary, apply }, callerOf(opts), only);
 }
 
 /**
@@ -106,7 +107,8 @@ async function setSkyTool(input, opts) {
 		commitEnvironment(after);
 		h.recordEnvironment(before);
 		return { updated: [{ environment: true, ok: true }], ...describeEnvironment(), ...(now.saveAs ? { savedLook: now.saveAs } : {}), ...(ref.fetched ? { fetched: ref.fetched } : {}), ...(now.warnings.length ? { warnings: now.warnings } : {}) };
-	});
+		// an answer that stands for the sky was given before it could carry a wind: a wind asks each time
+	}, args?.wind !== undefined ? { askAs: 'set_wind' } : undefined);
 }
 
 /** set_sky's plan: a named look (tpenv-v1) under planSky's own fields

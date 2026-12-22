@@ -126,10 +126,12 @@ export const ZONE_AXES = Object.freeze({ '+z': [0, 0, 1], '-z': [0, 0, -1], '+x'
 
 /**
  * A Wind Zone node's data as a zone (data from a peer or a file: known shape, finite and in range).
- * @param {any} data @param {number[]} pos @param {number[]} dir a unit vector, world space @returns {WindZone}
+ * @param {any} data @param {number[]} pos @param {number[]} dir a unit vector, world space
+ * @returns {WindZone | null} null for a place that is no place (not finite, or over 1000 km out): its air would be NaN
  */
 export function zoneOf(data, pos, dir) {
 	const d = data ?? {};
+	if (!pos.every((v) => Math.abs(v) <= 1e6) || !dir.every((v) => Math.abs(v) <= 2)) return null;
 	return {
 		shape: ZONE_SHAPES.includes(d.shape) ? d.shape : 'fan',
 		pos,

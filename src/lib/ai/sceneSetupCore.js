@@ -569,7 +569,7 @@ export function planWind(v, now) {
 		}
 		wind = windOf({ ...(cur ?? WIND_PRESETS.breeze), ...v });
 	}
-	return { wind, words: wind ? 'wind ' + wind.strength + ' m/s' : 'no wind' };
+	return { wind, words: wind ? 'wind ' + wind.strength + ' m/s toward ' + wind.direction + '°, gusts ' + Math.round(wind.gust * 100) + ' %' : 'no wind' };
 }
 
 /**

@@ -23,6 +23,12 @@ describe('zoneOf', () => {
 		expect(zoneOf({ strength: 9, enabled: 0 }, [0, 0, 0], [0, 0, 1]).strength).toBe(0);
 		expect(windVector(null, [zoneOf({ strength: -9 }, [0, 0, 0], [0, 0, 1])], 0, 0, 1, 0)[2]).toBeLessThan(0);
 	});
+	it('a zone that is nowhere blows nowhere', () => {
+		for (const bad of [NaN, Infinity, -Infinity, 1e308]) {
+			expect(zoneOf({}, [bad, 0, 0], [0, 0, 1])).toBeNull();
+			expect(zoneOf({}, [0, 0, 0], [0, bad, 1])).toBeNull();
+		}
+	});
 	it("the node's own defaults are zoneOf's", () => {
 		const d = findNodeSpec('windzone').defaults;
 		expect(zoneOf({}, [0, 0, 0], [0, 0, 1])).toEqual(zoneOf(d, [0, 0, 0], [0, 0, 1]));

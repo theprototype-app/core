@@ -95,7 +95,7 @@ export default {
 			card: 'AnimationNode',
 			eval(node, { input }, rt) {
 				const target = input('target', null) || rt.implicitOwnerOf(node);
-				const s = typeof target === 'string' ? rt.ropePull(rt.sceneObjects, rt.sceneObjects?.getObjectByProperty('uuid', target)) : null;
+				const s = typeof target === 'string' ? rt.softNow()?.ropePull(rt.sceneObjects, rt.sceneObjects?.getObjectByProperty('uuid', target)) : null;
 				return { __default: s?.pull ?? 0, __handles: { span: s?.span ?? 0, length: s?.length ?? 0 } };
 			}
 		},

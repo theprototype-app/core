@@ -81,7 +81,7 @@ describe('Animation family: the motion apply lives in the definition', () => {
 			tweenPosition: (key) => (calls.push(['pos', key]), { pos: 0.5 }),
 			noteTweenRead: (key) => calls.push(['read', key]),
 			applyTween: (type, o, b, d, pos, x) => calls.push(['apply', type, pos, x.root]),
-			driveSoft: (uuid, how) => calls.push(['soft', uuid, how]),
+			softNow: () => ({ driveSoft: (uuid, how) => calls.push(['soft', uuid, how]) }),
 			noteWindZone: (key) => calls.push(['zone', key]),
 			noteLiveSway: (key) => calls.push(['sway', key]),
 			applyWaterFlow: () => calls.push(['water']),

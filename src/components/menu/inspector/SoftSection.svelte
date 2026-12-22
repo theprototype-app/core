@@ -8,8 +8,7 @@
 	import ThemedSelect from '../../ui/ThemedSelect.svelte';
 	import InsToggle from './InsToggle.svelte';
 	import { objectsGroup, sceneRevision } from '../../../stores/sceneStore';
-	import { setSoft } from '$lib/softbody/softProps.js';
-	import { clothOf, ropeOf, FABRICS, softNotes, placeEnd, fastenTo, ropePull, pickPins, pickingPins } from '$lib/softbody/index.js';
+	import { setSoft, clothOf, ropeOf, FABRICS, softNotes, placeEnd, fastenTo, ropePull, pickPins, pickingPins } from '$lib/softbody/index.js';
 
 	/** @type {{object: any}} */
 	let { object } = $props();

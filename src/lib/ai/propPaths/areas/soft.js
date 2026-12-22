@@ -1,7 +1,8 @@
 // Cloth and ropes by path (`cloth.*`, `rope.*`), Inspector, Cloth / Rope. One write is one setSoft: the Inspector's own
 // path (one undo step, one `objectparams`). create_objects makes ready ones (Flag, Curtain, Rope, Chain ...).
 import { registerArea } from '../core.js';
-import { loadSoft, setSoft } from '$lib/softbody/softProps.js';
+import { loadSoft } from '$lib/softbody/softProps.js';
+import { setSoft } from '$lib/softbody/softSet.js';
 import { clothOf, FABRICS, PIN_MODES } from '$lib/softbody/clothCore.js';
 import { ropeOf, ROPE_STYLES, MAX_ROPE_LENGTH } from '$lib/softbody/ropeCore.js';
 import { objectsGroup } from '../../../../stores/sceneStore';

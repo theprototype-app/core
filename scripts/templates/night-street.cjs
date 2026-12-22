@@ -55,20 +55,24 @@ function noodleBar() {
 	const o = [
 		{ type: 'box', name: 'Shop front', color: 0x3f6a63, size: [8, 3, 3.6], pos: [1, 1.6, -5.8], roughness: 0.75 },
 		{ type: 'box', name: 'Upper floor', color: 0xd9c7a4, size: [8.4, 3, 3.9], pos: [1, 4.6, -5.65], roughness: 0.92 },
-		{ type: 'box', name: 'Shop window', color: 0x2a1a0c, size: [4.4, 1.35, 0.04], pos: [-0.2, 1.75, -3.99], emissive: 0xff9440, emissiveIntensity: 1.5, shadow: false },
+		{ type: 'box', name: 'Shop window', color: 0x2a1a0c, size: [4.4, 1.35, 0.04], pos: [-0.2, 1.75, -3.99], emissive: 0xff8a34, emissiveIntensity: 1.05, shadow: false },
 		{ type: 'box', name: 'Counter shadow', color: 0x1a0d06, size: [4.4, 0.4, 0.02], pos: [-0.2, 1.27, -3.96], emissive: 0x6a2408, emissiveIntensity: 0.5, shadow: false },
 		piece(A, 'Door', 'Bar door', [3.6, FLOOR, -3.98])
 	];
-	// what stands in the window: jars, bowls, someone at the stove
-	[[-1.9, 0.34, 0.2], [-1.45, 0.26, 0.26], [-0.6, 0.62, 0.34], [0.5, 0.3, 0.3], [1.05, 0.42, 0.18], [1.5, 0.28, 0.24]].forEach(([x, h, w]) =>
-		o.push({ type: 'box', name: n('Window shelf'), color: 0x140a05, size: [w, h, 0.02], pos: [x, 1.45 + h / 2, -3.95], bevel: 0.008, shadow: false }));
+	// what stands in the window: bottles, bowls, the cook
+	const shape = { color: 0x140a05, shadow: false, roughness: 0.9 };
+	for (const [x, h, r] of [[-2.05, 0.3, 0.05], [-1.88, 0.36, 0.045], [-1.6, 0.16, 0.13], [0.45, 0.14, 0.15], [1.25, 0.34, 0.05], [1.42, 0.28, 0.055], [1.7, 0.15, 0.12]])
+		o.push({ ...shape, type: 'cylinder', name: n('Window ware'), r, r2: r * 0.8, h, pos: [x, 1.46 + h / 2, -3.96], scale: [1, 1, 0.2] });
+	o.push({ ...shape, type: 'capsule', name: 'Cook', r: 0.2, h: 0.35, pos: [-0.72, 1.6, -3.98], scale: [1, 1, 0.15] }, { ...shape, type: 'sphere', name: 'Cook head', r: 0.115, pos: [-0.7, 2, -3.98], scale: [1, 1.1, 0.2] });
+	// paper lanterns under the awning's edge
+	for (const x of [-2.2, -0.9, 0.5, 1.8]) o.push({ type: 'sphere', name: n('Paper lantern'), color: 0x7a1208, r: 0.15, scale: [1, 1.25, 1], pos: [x, 2.14, -2.12], emissive: 0xff3a14, emissiveIntensity: 1.7, shadow: false });
 	for (const x of [-2.45, -1.3, -0.2, 0.9, 2.05]) o.push(timber([0.09, 1.5, 0.12], [x, 1.75, -3.94]));
 	for (const y of [1.02, 2.12, 2.48]) o.push(timber([4.6, 0.09, 0.14], [-0.2, y, -3.94]));
 	// the frame of the upper floor
 	for (const y of [3.18, 4.5, 6]) o.push(timber([8.5, 0.2, 0.12], [1, y, -3.68]));
 	for (const x of [-3.1, -1.1, 1, 3.1, 5.1]) o.push(timber([0.2, 2.9, 0.12], [x, 4.6, -3.68]));
 	for (const [x, r] of [[-2.1, 0.95], [4.1, -0.95]]) o.push(timber([2.1, 0.16, 0.1], [x, 3.85, -3.69], r * 0.6));
-	for (const x of [-2.1, 4.1]) o.push(piece(A, 'Window', n('Bar window'), [x, 3.55, -3.62]), glowPane([x, 5.15, -3.68], x < 0 ? 1 : 2, 0, x < 0 ? 0xff7a34 : 0xff9a42));
+	for (const x of [-2.1, 4.1]) o.push(piece(A, 'Window', n('Bar window'), [x, 3.55, -3.62]), { ...glowPane([x, 5.15, -3.68], x < 0 ? 0.8 : 1.3, 0, x < 0 ? 0xff7a34 : 0xff9440), size: [0.8, 1.1, 0.04] });
 	for (let i = 0; i < 4; i++) o.push(piece(A, 'RoofSlope', n('Bar roof'), [-2 + i * 2, 6.1, -4.6]));
 	o.push(piece(A, 'Chimney', 'Bar chimney', [3.2, 6.7, -5.4]));
 	return o;
@@ -142,7 +146,7 @@ module.exports = {
 		changedAt: 0
 	},
 	physics: playPhysics([-1, 0.1, 7.5], 0),
-	view: { pos: [-2.6, 1.6, 10.4], target: [1.5, 1.75, -2] },
+	view: { pos: [-2.6, 1.6, 10.4], target: [1.3, 1.3, -2] },
 	objects: [
 		...ground(),
 		...house('Corner house', -8, 'WallStone', ['oxo', 'wow', 'owo']),
@@ -195,7 +199,7 @@ module.exports = {
 	generate: [
 		{ tool: 'set_material', on: 'Shop front', args: { pattern: 'old-planks', color: '#6f9a90' } },
 		{ tool: 'set_uv', on: 'Shop front', args: { tileSize: 1.6 } },
-		{ tool: 'set_material', on: 'Upper floor', args: { pattern: 'plaster', color: '#e6d3ae' } },
+		{ tool: 'set_material', on: 'Upper floor', args: { pattern: 'plaster', color: '#ffffff' } },
 		{ tool: 'set_uv', on: 'Upper floor', args: { tileSize: 2 } },
 		{ tool: 'set_material', on: 'Awning', args: { pattern: { name: 'stripes', colors: ['#a8201f', '#efe3cf'] } } },
 		{ tool: 'set_material', on: 'Awning edge', args: { pattern: { name: 'stripes', colors: ['#a8201f', '#efe3cf'] } } },

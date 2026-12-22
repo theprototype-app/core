@@ -13,7 +13,7 @@ const FALLS = 650;
 /** the same box for the Cinematic twin (cinematic/wetCover.js); fall in m/s */
 export const RAIN_BOX = Object.freeze({ wide: WIDE, high: HIGH, fall: (FALLS * HIGH) / 1000 });
 /** streaks, splash rings, thrown drops, drips off edges */
-const COUNT = { pc: [12000, 1600, 1600, 6000], phone: [700, 160, 0, 0], quest: [600, 140, 0, 0] };
+const COUNT = { pc: [12000, 2000, 2000, 6000], phone: [700, 160, 0, 0], quest: [600, 140, 0, 0] };
 /** the lamps nearest to the viewer that light the drops: place + reach, colour x strength */
 const LAMPS = 4;
 const LAMP_AT = new Float32Array(LAMPS * 4);
@@ -41,6 +41,8 @@ const HEAD = /* glsl */ `
 		}
 		return min(tone, vec3(3.0));
 	}
+	// where a splash's drop lands this beat: no lattice (the seeds alone would show one)
+	vec2 landing(float turn) { return fract(sin(vec2(dot(seed.xz, vec2(127.1, 311.7)), dot(seed.xz, vec2(269.5, 183.3))) + turn * vec2(1.7, 2.3)) * 4375.85); }
 	// the highest surface under the sky at a point, or far down where the map has nothing
 	float topAt(vec2 xz) {
 		vec2 uv = (xz - tpWet[1].xy) * vec2(1.0, -1.0) * tpWet[1].z + 0.5;
@@ -75,7 +77,7 @@ const SPLASH = /* glsl */ `
 		float beat = tpWet[0].z * 3.0 + seed.w;
 		float age = fract(beat);
 		float turn = mod(floor(beat), 97.0);
-		vec2 xz = round_(fract(seed.xz + turn * vec2(0.618034, 0.381966)) * ${WIDE.toFixed(1)});
+		vec2 xz = round_(landing(turn) * ${WIDE.toFixed(1)});
 		float y = topAt(xz);
 		vec3 p = vec3(xz.x, y + 0.012, xz.y);
 		float far = length(p - cameraPosition);
@@ -94,9 +96,9 @@ const SPRAY = /* glsl */ `
 		float beat = tpWet[0].z * 3.0 + seed.w;
 		float turn = mod(floor(beat), 97.0);
 		vAge = fract(beat);
-		vec2 xz = round_(fract(seed.xz + turn * vec2(0.618034, 0.381966)) * ${WIDE.toFixed(1)});
+		vec2 xz = round_(landing(turn) * ${WIDE.toFixed(1)});
 		float y = topAt(xz);
-		float big = 0.09 + 0.09 * fract(seed.y * 13.0);
+		float big = 0.035 + 0.05 * fract(seed.y * 13.0);
 		vec3 p = vec3(xz.x, y, xz.y);
 		float far = length(p - cameraPosition);
 		vec3 side = normalize(cross(vec3(0.0, 1.0, 0.0), p - cameraPosition) + vec3(1e-5, 0.0, 0.0));
@@ -112,9 +114,9 @@ const CROWN = /* glsl */ `
 		float k = float(i);
 		vec2 at = vec2(k * 0.42 * vAge, -0.95 + (7.4 - 0.9 * k * k) * vAge * (1.0 - vAge));
 		vec2 d = (vAt - at) * vec2(1.0, 0.55);
-		a += 1.0 - smoothstep(0.04, 0.16, length(d));
+		a += 1.0 - smoothstep(0.02, 0.13, length(d));
 	}
-	a = min(a, 1.0) * 0.55;`;
+	a = min(a, 1.0) * 0.5;`;
 
 // a drip: from a spot of its own it looks along one line for the edge of something overhead, and falls from there
 const DRIP = /* glsl */ `

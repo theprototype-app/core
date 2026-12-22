@@ -100,7 +100,7 @@ function boltTexture() {
 		const core = Math.exp(-((d / 0.07) ** 2));
 		const halo = 0.3 * Math.exp(-((d / 0.32) ** 2)) * (1 - d);
 		data.set([255, 255, 255, Math.round(255 * Math.min(1, core + halo))], i * 4);
-		data.set([255, 255, 255, Math.round(255 * (0.75 * Math.exp(-((d / 0.16) ** 2)) + 0.25 * Math.exp(-((d / 0.45) ** 2))) * (1 - d * d))], (n + i) * 4);
+		data.set([255, 255, 255, Math.round(255 * Math.exp(-((d / 0.42) ** 2)) * (1 - d * d) ** 2)], (n + i) * 4);
 	}
 	const tex = new THREE.DataTexture(data, n, 2, THREE.RGBAFormat);
 	tex.magFilter = tex.minFilter = THREE.LinearFilter;
@@ -197,7 +197,9 @@ const AIR = 3;
 
 /** The bolt's ribbons for this eye. @param {any} mesh @param {Strike} strike @param {any} eye @param {number} far */
 function layBolt(mesh, strike, eye, far) {
-	const shape = boltShape(strike.seed, phoneLike() ? 200 : 600, Math.hypot(strike.x - eye.x, strike.z - eye.z) < 150);
+	const near = Math.hypot(strike.x - eye.x, strike.z - eye.z) < 150;
+	const turn = near ? 14 : 4;
+	const shape = boltShape(strike.seed, phoneLike() ? 200 : 600, near);
 	const metres = Math.max(1, Math.hypot(strike.x - eye.x, strike.z - eye.z));
 	// from far off it runs on below its foot: the ground or the sea in front cuts it, not a loose end over the horizon
 	const sink = Math.max(0, metres - 100) * 0.03;
@@ -226,8 +228,8 @@ function layBolt(mesh, strike, eye, far) {
 	 * segment is long, and a ribbon that turned at every joint would fold over itself into bright stars.
 	 * @param {number} s @param {any} out */
 	const across = (s, out) => {
-		point(Math.max(first, s - 4), A);
-		point(Math.min(last, s + 4), B);
+		point(Math.max(first, s - turn), A);
+		point(Math.min(last, s + turn), B);
 		VIEW.copy(eye).sub(A);
 		return out.copy(B).sub(A).cross(VIEW).normalize();
 	};
@@ -261,7 +263,8 @@ function layBolt(mesh, strike, eye, far) {
 		index.set([v, v + 1, v + 2, v + 1, v + 3, v + 2], (s < shape.main ? s : s + AIR) * 6);
 	}
 	// the air: one broad straight strip, bright at the foot, gone below it
-	const reach = height * 0.42;
+	// close by there is no far air to light, and the strip would cut through what stands there
+	const reach = height * 0.7, air = 0.17 * Math.min(1, Math.max(0, (metres - 120) / 250));
 	SIDEWAYS.set(eye.z - strike.z, 0, strike.x - eye.x).normalize();
 	const rows = [[1.05, 0.5], [0.45, 0.6], [0.06, 0.85], [-0.12, 0]];
 	for (let a = 0; a < AIR; a++)
@@ -272,7 +275,7 @@ function layBolt(mesh, strike, eye, far) {
 			pos[v * 3 + 2] = eye.z + (strike.z + SIDEWAYS.z * reach * sign - eye.z) * squeeze;
 			uv[v * 2] = sign < 0 ? 0 : 1;
 			uv[v * 2 + 1] = 0.75;
-			color.set([1, 1, 1, glow * 0.3], v * 4);
+			color.set([1, 1, 1, glow * air], v * 4);
 			if (k === 3) index.set([v - 3, v - 2, v - 1, v - 2, v, v - 1], (shape.main + a) * 6);
 		}
 	mesh.geometry.dispose();
@@ -562,7 +565,7 @@ function draw(now, eye, far) {
 		k.glow.material.color.copy(TINT).multiplyScalar(level * 1.5);
 		const reach = 1 / (1 + top.strike.distance / 1800);
 		k.light.color.copy(TINT);
-		k.light.position.set(top.strike.x, 0, top.strike.z).normalize().multiplyScalar(60).setY(13); // low, as it is: the crests and the wet deck catch it
+		k.light.position.set(top.strike.x, 0, top.strike.z).normalize().multiplyScalar(60).setY(Math.max(13, 70 - top.strike.distance * 0.3)); // low, unless it is overhead: the crests and the wet deck catch it
 		k.light.updateMatrixWorld();
 		stormSun.light = k.light;
 		k.light.intensity = level * 2.2 * reach;

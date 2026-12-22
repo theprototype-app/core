@@ -53,6 +53,7 @@ h.run(async () => {
 	for (const [p, n] of [[A, 'A'], [B, 'B']]) p.page.on('console', (m) => /WebGLProgram|shader error|\[cloth\]/i.test(m.text()) && errors.push(n + ': ' + m.text().slice(0, 300)));
 	await h.connect(A, B);
 	await Promise.all([tp(A, init), tp(B, init)]);
+	h.check((await tp(A, () => window.__cr.S.softProps.softNow())) === null, 'setup: nothing of cloth is loaded in a scene without any');
 	const make = (list) =>
 		tp(
 			A,
@@ -89,7 +90,6 @@ h.run(async () => {
 		['chain', 'sphere', [3, 3, -4], null, [0.1, 0.1, 0.1]]
 	]);
 	await h.eventually(() => tp(B, (i) => Object.values(i).every((u) => window.__cr.find(u)), ids), (v) => v, 'setup: B has the objects', 20000);
-	h.check((await tp(A, () => window.__cr.S.softProps.softNow())) === null, 'setup: nothing of cloth is loaded in a scene without any');
 
 	// ---- 1
 	const size = (await tp(A, (u) => { const o = window.__cr.find(u); o.geometry.computeBoundingBox(); return o.geometry.boundingBox.max.y - o.geometry.boundingBox.min.y; }, ids.curtain)) * 2;

@@ -174,7 +174,7 @@
 	import MaterialPresetsRow from './MaterialPresetsRow.svelte'; // 37 R5
 	import Cc0Credit from '../editors/Cc0Credit.svelte'; // 47-cc0: where a CC0 asset came from
 	import PhotoEntry from '../photo/PhotoEntry.svelte';
-	import { showColliders, colliderVizObjects, setColliderViz } from '$lib/colliderHelpers';
+	import { showColliders, colliderVizObjects, setColliderViz } from '$lib/colliderViz.js';
 	import { enterColliderEdit } from '$lib/colliderEdit';
 	import { inferredColliderKind } from '$lib/colliderSpec';
 	import PhysicsGroupRow from './PhysicsGroupRow.svelte'; // 36 X5

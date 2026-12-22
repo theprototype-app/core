@@ -107,3 +107,32 @@ describe('a body on a turning platform', () => {
 		expect(src).toMatch(/const spin = body\.angvel\(\);\s*RAPIER\.freshContacts\(entry, spin\);/);
 	});
 });
+
+/** 20 shots at 20 m/s against a thin loose wall, both bodies with continuous collision: how many went through */
+function shots(setCcd) {
+	let through = 0;
+	for (let k = 0; k < 20; k++) {
+		const world = new RAPIER.World({ x: 0, y: 0, z: 0 });
+		const wall = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setCanSleep(false));
+		world.createCollider(RAPIER.ColliderDesc.cuboid(0.02, 2, 2).setMass(1000), wall);
+		const ball = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setCanSleep(false).setTranslation(-3 - k * 0.017, 0, 0).setLinvel(20, 0, 0));
+		world.createCollider(RAPIER.ColliderDesc.ball(0.1).setMass(1), ball);
+		for (const body of [wall, ball]) setCcd(body, true);
+		for (let i = 0; i < 40; i++) world.step();
+		if (ball.translation().x > wall.translation().x) through++;
+		world.free();
+	}
+	return through;
+}
+
+describe('continuous collision on both bodies', () => {
+	test("rapier's own switch lets them through each other (the premise)", () => {
+		expect(shots((body, on) => body.enableCcd(on))).toBeGreaterThan(5);
+	});
+	test('setCcd does not, and physics.js uses nothing else', () => {
+		expect(shots(RAPIER.setCcd)).toBe(0);
+		const src = readFileSync(new URL('../../src/lib/physics.js', import.meta.url), 'utf8');
+		expect(src).not.toMatch(/\.enableCcd\(/);
+		expect(src.match(/RAPIER\.setCcd\(/g)?.length).toBeGreaterThan(5);
+	});
+});

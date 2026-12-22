@@ -285,6 +285,18 @@ async function applySessionNow(payload, opts, job) {
 	else clearSceneLocal();
 	scenesCleared(job); // 36 F20: a superseded load's half scene went with the clear
 	updateLoad(job, { phase: 'objects' });
+	// 33 L1: Cancel (the load bar) takes back what this load had added — clearing for the
+	// room as the load itself replicated. A load SUPERSEDED by another one is not cleared
+	// here: the newer load's own clear does that.
+	// (registered with the clear: a load stopped while its programs warm up is taken back too)
+	onCancel(() => {
+		if (replicate) sceneCommand('/clear all');
+		else clearSceneLocal();
+		showToast(
+			'Stopped loading "' + (payload?.name ?? 'scene') + '"' +
+				((backup || backedUp) && hadContent ? '. Your previous scene is in Sessions as "Backup before ' + payload.name + '"' : '')
+		);
+	});
 	// 36 L2: the START VIEW, now — it is in the payload before any object exists. Applied at
 	// the end (as it was) it landed seconds into a heavy scene and overrode the user's moves.
 	beginStartView(job, payload.camera, { hold: sceneHoldsCamera(payload.physics) });
@@ -318,17 +330,6 @@ async function applySessionNow(payload, opts, job) {
 	holdFrames();
 	/** @type {any} */
 	const peer = get(peers);
-	// 33 L1: Cancel (the load bar) takes back what this load had added — clearing for the
-	// room as the load itself replicated. A load SUPERSEDED by another one is not cleared
-	// here: the newer load's own clear does that.
-	onCancel(() => {
-		if (replicate) sceneCommand('/clear all');
-		else clearSceneLocal();
-		showToast(
-			'Stopped loading "' + (payload?.name ?? 'scene') + '"' +
-				((backup || backedUp) && hadContent ? '. Your previous scene is in Sessions as "Backup before ' + payload.name + '"' : '')
-		);
-	});
 	/** @type {Promise<any>[]} kit pieces still refilling from their pack */
 	const refills = [];
 	const poke = throttledPoke(pokeScene);

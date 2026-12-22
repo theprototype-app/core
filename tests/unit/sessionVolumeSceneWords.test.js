@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { writable, get } from 'svelte/store';
 
 const H = 'a'.repeat(64);
-const w = vi.hoisted(() => ({ opening: false, text: '', reads: 0, allow: null, answered: 0, refused: 0, group: { children: [] }, clear: [] }));
+const w = vi.hoisted(() => ({ opening: false, text: '', reads: 0, allow: null, answered: 0, refused: 0, group: { children: [] }, clear: [], uses: [] }));
 
 vi.mock('../../src/stores/appStore', () => ({
 	peers: writable({ peer: { id: 'me' }, connections: { p1: { open: true, send: (m) => void (m?.type === 'assetmissing' && w.refused++) } } }),
@@ -27,7 +27,11 @@ vi.mock('../../src/lib/explorer', () => ({
 	itemsByHash: () => []
 }));
 vi.mock('../../src/lib/projectManifest', () => ({ projectManifest: writable({ scenes: {} }), isScenePrivateHere: () => false, setProjectScenesProbe: () => {}, sendProjectManifest: () => {} }));
-vi.mock('../../src/lib/sceneAssets', () => ({ sceneAssets: writable([]) }));
+vi.mock('../../src/lib/sceneAssets', () => {
+	const sceneAssets = writable([]);
+	return { sceneAssets, refreshSceneAssetsNow: () => sceneAssets.set(w.uses.map((hash) => ({ hash }))) };
+});
+vi.mock('../../src/lib/privateHold.js', () => ({ privateOpenInFlight: () => w.opening }));
 vi.mock('../../src/lib/levels', () => ({ currentLevel: writable(null), levelItems: () => [], levelSceneName: () => '' }));
 vi.mock('../../src/lib/peerScenes', async () => {
 	const { currentLevel } = await import('../../src/lib/levels');
@@ -38,8 +42,8 @@ vi.mock('../../src/lib/sdk/registries.js', () => ({ sceneClearHandlers: w.clear 
 vi.mock('../../src/lib/sceneFilesScope', () => ({ sceneFilesRoomOnly: () => false, sceneFilesScope: writable({ scope: 'session' }) }));
 vi.mock('../../src/lib/sessionProjectState', () => ({ activeSessionProject: writable(null), activeProjectId: () => '', setSessionProjectRecord: () => {} }));
 vi.mock('../../src/lib/sessionProjectSync', () => ({ initProjectSync: () => {} }));
-vi.mock('../../src/lib/sessionProject', () => ({
-	sceneHashesNow: () => new Set(),
+vi.mock('../../src/lib/sessionProject', async () => ({
+	sceneHashesNow: await import('../../src/lib/sceneAssets').then((m) => () => new Set(get(m.sceneAssets).map((e) => e.hash))),
 	sessionGuestJoined: () => {},
 	hostVouched: () => new Set(),
 	onBeforeCaptured: () => {},
@@ -68,7 +72,10 @@ vi.mock('../../src/lib/sessions', () => ({
 }));
 
 const { currentLevel } = await import('../../src/lib/levels');
-const { answerAssetAsk } = await import('../../src/lib/sessionVolumes.js');
+const { answerAssetAsk, currentProjection } = await import('../../src/lib/sessionVolumes.js');
+const { sceneAssets } = await import('../../src/lib/sceneAssets');
+const { explorerItems } = await import('../../src/lib/explorer');
+const { shareScope } = await import('../../src/lib/shareScope');
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
 /** a scene opens: the old one is cleared, then what stands here, then its record */
@@ -146,4 +153,34 @@ describe('the words of the open scene', () => {
 		await settle();
 		expect(w.reads).toBe(before + 1);
 	});
+});
+
+describe('the file list of the open scene', () => {
+	beforeEach(() => {
+		Object.assign(w, { opening: false, answered: 0, refused: 0, text: '', uses: [] });
+		explorerItems.set([{ id: 'i', hash: H, name: 'f.bin' }]);
+		shareScope.set('scene');
+	});
+
+	it('is not shown while a scene is being opened privately', () => {
+		open('', { name: 'A', hash: 'h1' });
+		sceneAssets.set([{ hash: H }]);
+		expect(currentProjection().items.length).toBe(1);
+		w.opening = true;
+		expect(currentProjection().items).toEqual([]);
+	});
+
+	for (const [label, next] of [
+		['another scene', { name: 'B', hash: 'h2' }],
+		['no scene', null]
+	])
+		it('is read again when a private scene is left for ' + label, async () => {
+			open('', { name: 'P', hash: 'h3', private: true });
+			sceneAssets.set([{ hash: H }]);
+			w.uses = []; // what stands here now uses nothing; the list has not caught up
+			currentLevel.set(next);
+			expect(currentProjection().items).toEqual([]);
+			await answerAssetAsk('p1', { hash: H });
+			expect([w.answered, w.refused]).toEqual([0, 1]);
+		});
 });

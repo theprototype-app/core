@@ -1,5 +1,6 @@
 // 33-scenes — the PURE half of kit instancing (kitInstancing.js is the runtime). No three,
 // no stores: the numbers here are what a suite can pin without a GL context.
+import { normalizeRelief } from './materialParamRules.js';
 
 /** Batches are cut into square COLUMNS of this many metres, CENTRED on the origin (a level is
  * authored around it). Since the pass also leaves every OFF-SCREEN member out of its batch
@@ -9,8 +10,6 @@
  * quarter of the batches with one member (224 calls on the 1.18 tavern), 16 m split a building
  * from its own street (148), 32 m 120, 128 m 112 — the same 327k triangles from 32 m up once
  * off-screen members stay out (460k before that). */
-import { normalizeRelief } from './materialParamRules.js';
-
 export const CELL_METRES = 128;
 
 /** A batch is only worth an InstancedMesh with at least this many members — one member is

@@ -150,6 +150,30 @@ h.run(async () => {
 	h.check(ai?.relief?.length === 1 && !ai.error, `4. the AI puts a surface on (${JSON.stringify(ai)?.slice(0, 200)})`);
 	const bad = await A.page.evaluate((id) => window.__tp.test.v1.aiTools.executeAiTool('set_material', { objects: [id], params: { relief: { surface: 'lava' } } }), other);
 	h.check(/one of cobbles/.test(bad?.error ?? ''), `4. a wrong name is answered with the right ones (${bad?.error?.slice(0, 80)})`);
+
+	// ---- 5: a person's hands: the Inspector rows under Height
+	const third = await makeWall(A.page, 'relief-three', -5);
+	await A.page.evaluate((id) => {
+		window.__tp.test.v1.inspectorClose.set(false);
+		window.__tp.test.v1.objectActions.selectObject(id);
+	}, third);
+	await A.page.waitForSelector('#relief-surface', { timeout: 30000, state: 'attached' });
+	h.check((await A.page.locator('#relief-on').count()) === 0, '5. no switches before there is a height map');
+	await A.page.locator('#relief-surface').scrollIntoViewIfNeeded();
+	await A.page.locator('#relief-surface').click();
+	await A.page.getByRole('option', { name: 'Brick wall' }).click();
+	await h.eventually(() => state(A.page, 'relief-three'), (s) => s.relief?.shadow === true && s.defines && s.picture, '5. picking a surface puts it on', 20000);
+	await A.page.waitForSelector('#relief-cut', { timeout: 10000, state: 'attached' });
+	await A.page.locator('#relief-cut').scrollIntoViewIfNeeded();
+	await A.page.locator('#relief-cut').click();
+	await h.eventually(() => state(A.page, 'relief-three'), (s) => s.relief?.cut === true, '5. Cut the edges', 8000);
+	if (process.env.SHOTS) {
+		require('node:fs').mkdirSync(process.env.SHOTS, { recursive: true });
+		await A.page.screenshot({ path: process.env.SHOTS + '/inspector.png' });
+	}
+	await A.page.locator('#relief-on').click();
+	await h.eventually(() => state(A.page, 'relief-three'), (s) => s.relief === null && !s.defines && s.height, '5. the switch takes it off and keeps the height map', 8000);
+	h.check((await A.page.locator('#relief-cut').count()) === 0, '5. and its own switches go');
 	h.check(shaderErrors.length === 0, `no shader error (${shaderErrors[0] ?? 'none'})`);
 	await h.finish(browser);
 });

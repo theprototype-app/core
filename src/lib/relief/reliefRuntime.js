@@ -146,9 +146,10 @@ export function noteDepth(object, amount) {
 /** @param {any} mesh its own draw hooks again, unless someone set newer ones */
 function letGo(mesh) {
 	const rec = driven.get(mesh);
+	if (!rec) return;
 	driven.delete(mesh);
-	if (mesh.onBeforeRender === rec?.mine[0]) mesh.onBeforeRender = rec.before;
-	if (mesh.onAfterRender === rec?.mine[1]) mesh.onAfterRender = rec.after;
+	if (mesh.onBeforeRender === rec.mine[0]) mesh.onBeforeRender = rec.before;
+	if (mesh.onAfterRender === rec.mine[1]) mesh.onAfterRender = rec.after;
 }
 
 /** the materials drawing relief right now (the Cinematic view reads them) */

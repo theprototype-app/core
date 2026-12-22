@@ -120,8 +120,11 @@ h.run(async () => {
 		async (u) => {
 			const { S, read, find } = window.__ct;
 			const o = find(u);
-			for (let k = 0; k <= 90; k++) {
-				o.position.x = 2.2 + (k / 90) * 3.6;
+			// by the clock: a slow page takes bigger steps, and the cut must have no gaps all the same
+			const t0 = performance.now();
+			for (let k = 0; k < 1; ) {
+				k = Math.min(1, (performance.now() - t0) / 5000);
+				o.position.x = 2.2 + k * 3.6;
 				o.updateMatrix();
 				read(S.peers).send({ type: 'move', uuid: u, pos: o.position.toArray(), rot: o.rotation.toArray(), scale: o.scale.toArray() });
 				await new Promise((r) => setTimeout(r, 33));
@@ -129,6 +132,7 @@ h.run(async () => {
 		},
 		ids.blade
 	);
+	console.log('after the blade', JSON.stringify(await all(ids.drape)));
 	await h.eventually(() => all(ids.drape), (v) => v.every((s) => s.rips > 0 && s.pieces === 2 && s.low < 1.5), '4: the blade cuts it in two and the lower half falls, on both', 30000);
 
 	// ---- 5

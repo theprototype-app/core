@@ -2360,12 +2360,13 @@ hand in and on nothing else. Hand in what every peer has: the shared clock's pro
 
 A run gives every item or none, so a picture is never half one motion and half the other. Limits: 4000 characters, 10000
 items, 24 columns in, 24 out and 24 parameters, 250000 numbers in all, 16 batches on a page, values within a million,
-250 ms for one call, 8 ms a frame for all batches together (over it three times in ten seconds = paused). An output
+250 ms for one call, `[` 16 and `%` 32 times in the text, 8 ms a frame for all batches together (over it three times in ten seconds = paused). An output
 column the text does not name costs nothing.
 
 **A slow device** passes those limits sooner. It then shows your own motion while the others see the text's: let both
-start and end in the same place. Nothing about it is sent. An exported video has the same limits as the live scene: what
-the scene shows on the exporting device is what the file shows. Look at `state` before you start an export.
+start and end in the same place. Nothing about it is sent. A video exported frame by frame waits for each frame, so the
+8 ms do not count there: a slow text makes the export longer, not the picture worse. The 250 ms for one call hold there
+too, and a batch that is `paused` before the export stays paused in it: look at `state` first.
 
 **The trust rule.** A batch always runs as code from elsewhere, whoever wrote it. The community library's removals find a
 text by its content under the key `code`, so store it in node data as `code` and nowhere else.

@@ -25,7 +25,7 @@ import { frameCanvas, frameCount } from '../render/view.js'; // 100 C1: the Cine
 import { globalRenderer, globalScene, isVRMode, isLocked } from '../../stores/sceneStore';
 import { isPhoneDevice, qualityState } from '../qualityGovernor';
 import { PHONE_START_LEVEL } from '../qualityGovernorCore';
-import { recordingState, recordingPrefs, IDLE_RECORDING, exportJob } from './recordingStores.js';
+import { recordingState, recordingPrefs, IDLE_RECORDING, exportJob, frameExact } from './recordingStores.js';
 import { coerceRecordingPrefs, coverRect, recordingFileName } from './recordingCore.js';
 import { pathT, timelineTime, sinkHasRoom, rangeTime, rangesDuration } from './frameClock.js';
 import { exportPlan, probeCaps, FORMAT_INFO } from './videoExportCore.js';
@@ -173,6 +173,7 @@ export async function startExport(override) {
 	const restore = takeOverScene({ hideHelpers: prefs.hideHelpers, transparent: plan.alpha }, plan.size);
 	const shotsWere = get(previewShots);
 	if (seq) previewShots.set(true); // an export films the shots, whatever the editor's preview pref says
+	frameExact.set(true);
 	session = {
 		prefs,
 		plan,
@@ -292,6 +293,7 @@ function teardown() {
 	if (!s) return;
 	setFrameHooks(null);
 	session = null;
+	frameExact.set(false);
 	if (s.seq) {
 		releaseScrub();
 		previewShots.set(s.shotsWere);

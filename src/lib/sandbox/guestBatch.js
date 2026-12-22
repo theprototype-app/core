@@ -42,6 +42,9 @@ const REFUSED = new Set(
 );
 /** brackets inside brackets */
 const MAX_DEPTH = 40;
+/** how often a text may use a sign that can be slow for the engine whatever its numbers are (a member by a number that
+ * is not whole, the rest of a division): the engine looks at the clock between steps, not inside one */
+const MOST = /** @type {Record<string, number>} */ ({ '[': 16, '%': 32 });
 const NUMBER = /(?:0[xX][0-9a-fA-F]+|0[bB][01]+|0[oO][0-7]+|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)(?![\w$.])/y;
 const NAME = /[A-Za-z_$][\w$]*/y;
 const SIGN = /[-+*/%=<>!&|^~?:;,.()[\]{}]/y;
@@ -57,6 +60,8 @@ export function plainText(code) {
 	const names = new Set();
 	/** @type {string[]} */
 	const brackets = [];
+	/** @type {Record<string, number>} */
+	const used = { '[': 0, '%': 0 };
 	let text = '';
 	let line = 1;
 	let at = 0;
@@ -83,6 +88,9 @@ export function plainText(code) {
 		else if ('([{'.includes(token)) {
 			if (brackets.push(token) > MAX_DEPTH) return no('too many brackets inside brackets');
 		} else if (CLOSES[token] && brackets.pop() !== CLOSES[token]) return no('"' + token + '" closes nothing');
+		if (token in used && ++used[token] > MOST[token]) return no('"' + token + '" more than ' + MOST[token] + ' times');
+		// `<!--` and `-->` start a comment for the engine, not for this check: apart they are the signs they look like
+		if ((token === '>' && text.endsWith('--')) || (token === '!' && text.endsWith('<'))) text += ' ';
 		if (token === '.' && code.startsWith('..', at + 1)) return no('"..." is not available here');
 		text += token;
 		at += token.length;

@@ -7,6 +7,8 @@ import { loadSandbox, foreignSettled, foreignSlots, foreignFrame, resumeForeign,
 import { Batch, openBatch, openBatches, BATCH_SLOT, MAX_BATCHES, MAX_CODE, MAX_ITEMS, MAX_CELLS, MAX_COLUMNS } from '../../src/lib/sandbox/batch.js';
 import { BATCH_GLOBALS, BATCH_INTRINSICS, BATCH_MATH, batchName, plainText, realmSource, itemSource } from '../../src/lib/sandbox/guestBatch.js';
 import { madeHereDebug, noteKitCode, isMadeHere, markMadeHere, denyCodes, isDenied } from '../../src/lib/sandbox/madeHere.js';
+import { sdkSandbox } from '../../src/lib/sdk/sandbox.js';
+import { frameExact } from '../../src/lib/recording/recordingStores.js';
 import { runSceneClearHandlers } from '../../src/lib/moduleSDK.js';
 
 /** @type {Batch[]} */
@@ -155,6 +157,34 @@ describe('the language', () => {
 		expect(plainText('// a\u2028 "x"')).toHaveProperty('error');
 		expect(plainText('1.5e-3 + .5 + 0x1F + 0b1 + 2.;')).toHaveProperty('text');
 		for (const bad of ['1a', '1.2.3', '0x', '1..a', '3in']) expect(plainText(bad)).toHaveProperty('error');
+	});
+	it('what the engine takes for a comment is none here: a text cannot hide a bracket and close its own function', async () => {
+		const hidden = ['<!-- ( {\n})\nlet s = 0;\n(function (index, count, y, t, out) {\ns = s + 1; out.x = s;\n<!-- } )', 'out.x = 1;\n--> ( {\n})\n(function () {\n--> } )'];
+		for (const code of hidden) {
+			const read = /** @type {any} */ (plainText(code));
+			expect('error' in read || !/<!--|-->/.test(read.text)).toBe(true);
+			expect(await first(open(code))).toBe(null);
+		}
+		const b = open('let i = 3; let n = 0; while (i-->0) { n = n + 1; } out.x = n;');
+		expect((await first(b))?.[0]).toBe(3);
+	});
+	it('signs the engine can be slow with: a few only, and at most they are still quick', async () => {
+		expect(plainText('y%2;'.repeat(33))).toHaveProperty('error');
+		expect(plainText('const o = 1;' + 'o[1];'.repeat(17))).toHaveProperty('error');
+		for (const code of ['let a = 1.7976931348623157e308; const o = [1]; for (;;) { ' + 'o[a]; '.repeat(15) + '}', 'const a = 1.7976931348623157e308, m = 3.1e-308; for (;;) { ' + 'a%m; '.repeat(32) + '}']) {
+			const b = open(code);
+			let most = 0;
+			for (let i = 0; i < 6 && b.state !== 'off'; i++) {
+				await foreignSettled();
+				foreignFrame();
+				const t = performance.now();
+				b.run({ t: 0 });
+				most = Math.max(most, performance.now() - t);
+			}
+			expect(b.state).toBe('off');
+			expect(most).toBeLessThan(1500);
+			resumeForeign(BATCH_SLOT);
+		}
 	});
 	it('a pattern is no part of the engine', async () => {
 		expect(await why('out.x = /a/;')).toMatch(/SyntaxError/);
@@ -331,6 +361,32 @@ describe('the rules for code from elsewhere', () => {
 		resumeForeign(BATCH_SLOT);
 		expect(b.run({ t: 99 })).not.toBe(null);
 		expect(b.state).toBe('ready');
+	});
+	it('a video made frame by frame waits for a slow text: no pause, the picture stays', async () => {
+		const b = open('let s = 0; for (let i = 0; i < 9000; i++) { s = s + Math.sqrt(i); } out.x = t + s * 0;');
+		await first(b);
+		frameExact.set(true);
+		try {
+			for (let i = 1; i <= OVERRUNS_TO_PAUSE + 3; i++) {
+				expect(b.run({ t: i })?.[0]).toBe(i);
+				foreignFrame();
+			}
+			expect(foreignSlots().find((s) => s.key === BATCH_SLOT)?.paused).toBe(false);
+			expect((await first(open('for (;;) {}')))).toBe(null); // the limit of one call holds
+		} finally {
+			frameExact.set(false);
+		}
+	});
+	it('0 and -0 are two parameters', async () => {
+		const b = open('out.x = Math.atan2(0, t);');
+		expect((await first(b, { t: 0 }))?.[0]).toBe(0);
+		expect(b.run({ t: -0 })?.[0]).toBeCloseTo(Math.PI);
+	});
+	it('a scene cleared while the first batch loads closes that batch', async () => {
+		const { sandbox } = sdkSandbox(/** @type {any} */ ({ onDispose: () => () => {} }));
+		const coming = sandbox.batch({ code: 'out.x = 1;', items: 2, output: { x: 0 } });
+		runSceneClearHandlers();
+		expect((await coming).state).toBe('closed');
 	});
 	it('waits while the library check runs, and stops when its text is removed', async () => {
 		const code = 'out.x = t + 77;';

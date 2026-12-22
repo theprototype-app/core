@@ -7,7 +7,8 @@
 //     'batch'), also when its text was written here. So the existing rules apply as they are: 32 MB, 250 ms an entry,
 //     FOREIGN_FRAME_MS a frame over all batches together, the pause with its Resume notice, the wait for the library's
 //     deny-list and the pause of removed code (an installed kit's that is removed, too). While the scene's text runs,
-//     the engine gives it CALL_MEMORY at most, so a greedy text ends itself and not the engine.
+//     the engine gives it little room (CALL_MEMORY). A greedy text nearly always ends itself; one that still breaks the
+//     engine pauses the batches, nothing else, and is not tried again.
 //   · THE LANGUAGE AND THE REALM. Only a small part of JavaScript is let through, and it runs in a context of its own
 //     with no host function and next to nothing in it (guestBatch.js says what and why).
 //   · THE WAY BACK. The result is read from a buffer this file made and holds the handle of; its length is checked,
@@ -17,7 +18,9 @@
 // is `off` until its text changes; while the app pauses code from elsewhere it is `paused`. The caller then shows its
 // own normal motion. What a slow device does stays on that device: nothing here is sent.
 
-import { Guest, excusedHostWork, foreignSlot, removedSlots, sandboxLoadError, SandboxPaused, SandboxReset, FOREIGN_FRAME_HARD_MS, FOREIGN_MEMORY_LIMIT, REMOVED_TEXT } from './engine.js';
+import { get } from 'svelte/store';
+import { frameExact } from '../recording/recordingStores.js';
+import { Guest, excusedHostWork, foreignSlot, removedSlots, sandboxLoadError, SandboxPaused, SandboxReset, pausedError, FOREIGN_FRAME_HARD_MS, FOREIGN_MEMORY_LIMIT, REMOVED_TEXT } from './engine.js';
 import { originOf, foreignKeyOf } from './madeHere.js';
 import { instrument } from '../loopGuard.js';
 import { sceneClearHandlers } from '../sdk/registries.js';
@@ -62,12 +65,19 @@ function room(slot, now) {
 	return spent <= FOREIGN_FRAME_HARD_MS;
 }
 
+/** what the batches used of this frame does not count */
+function forgive() {
+	const slot = foreignSlot(BATCH_SLOT, 'Item code');
+	if (slot?.key === BATCH_SLOT) slot.used = 0;
+}
+
 /** one short plain line. The words may be the guest's own: show them as text @param {unknown} text */
 const line = (text) =>
 	String(text ?? '')
-		.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]+/g, ' ')
+		.replace(/[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]+/g, ' ')
 		.trim()
-		.slice(0, MAX_REASON);
+		.slice(0, MAX_REASON)
+		.replace(/[\ud800-\udbff]$/, '');
 
 /** a caller's mistake (the module's, not the scene's) @param {string} text @returns {never} */
 const wrong = (text) => {
@@ -187,11 +197,13 @@ export class Batch {
 		if (this.#guest?.disposed) this.#free(); // its engine was replaced
 		let guest = this.#guest;
 		const begun = performance.now();
+		const filming = get(frameExact);
+		if (filming) forgive(); // the live frame before the first one
 		try {
 			const slot = this.#slot();
-			if (slot && !room(slot, begun)) throw new SandboxPaused('', 'too much code for one frame');
+			if (slot && !filming && !room(slot, begun)) throw new SandboxPaused('', 'too much code for one frame');
 			if (!guest) {
-				if (slot?.paused) throw new SandboxPaused(slot.name);
+				if (slot?.paused) throw pausedError(slot);
 				if (!slot?.rt) return this.#wait('loading', sandboxLoadError() ?? '');
 				guest = this.#guest = newBatchGuest(slot, this.#code);
 				guest.slotGate();
@@ -199,7 +211,7 @@ export class Batch {
 				return this.#wait('loading', ''); // it runs from the next call on: starting is work enough for one frame
 			}
 			guest.slotGate();
-			if (!this.#made || given.some((v, i) => v !== this.#made?.[i])) {
+			if (!this.#made || given.some((v, i) => !Object.is(v, this.#made?.[i]))) {
 				this.#made = null;
 				guest.run(() => this.#call(guest, given));
 				this.#check();
@@ -212,7 +224,10 @@ export class Batch {
 			return this.#failed(guest, error);
 		} finally {
 			ended = performance.now();
-			spent += ended - begun;
+			// a video being made waits for its frames: there a slow text costs time, not the picture. The limit for one
+			// call and the memory limit hold as ever
+			if (filming) forgive();
+			else spent += ended - begun;
 		}
 	}
 

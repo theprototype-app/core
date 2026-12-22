@@ -468,9 +468,10 @@ export default defineConfig({
 						{ name: 'record-bake', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](recording[\\/](recordingCore|videoExportCore)|bake[\\/](bakeRecordCore|bakeScene))\.js$/ },
 						// build-files-room (files: group, never add): the Code window's kit sources (codeOpen.js globs lib/kit/*.js?raw and loads
 						// them all together on a kit scene's first open), 17 raw-text files of 0.2-2 KB gz each, ride ONE lazy file.
-						// "Show colliders" (colliderViz.js loads it when turned on) rides it: an editor's tool too, and no dependency of its is
-						// pulled along (ConvexGeometry is shared with scatterColliders).
-						{ name: 'kit-sources', priority: 50, test: /[\\/]src[\\/]lib[\\/](kit[\\/][^\\/]+\.js\?raw|colliderHelpers\.js)$/ },
+						{ name: 'kit-sources', priority: 50, test: /[\\/]src[\\/]lib[\\/]kit[\\/][^\\/]+\.js\?raw$/ },
+						// the shapes of scattered things and "Show colliders", both loaded on demand, both with three's ConvexHull: ONE lazy file
+						// instead of three.
+						{ name: 'collider-shapes', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](scatterColliders|colliderHelpers)\.js$/ },
 						// scene wind (files: group, never add): the wind, scattered plants in it, Wind Sway and Flowing Water load together with
 						// the first scene that has any (wind/windField.js needWind is the door). ONE lazy file. Plain JS only.
 						// Cloth and ropes ride it too (softbody/softProps.js loadSoft is the door, and boot code). NOT in the physics engine's

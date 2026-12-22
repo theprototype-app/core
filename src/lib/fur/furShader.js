@@ -72,6 +72,9 @@ void fuBlade() {
 	float d = max(off.x, off.y) / (float(across) * 0.5 * gap);
 	fuGrow = pow(max(1.0, d * fuWide / 0.45), 0.8); // by distance, not by ring: no step where two meet
 	fuHere = (1.0 - smoothstep(0.8, 1.0, d)) * (ring == 0 ? 1.0 : smoothstep(0.4, 0.5, d));
+	// where two rings meet, blade after blade goes, each in a short stretch of its own: all of them narrowing at once is a band of dots
+	float turn = 0.85 * fract(more.y * 7.3 + more.z * 3.7);
+	fuHere = smoothstep(turn, turn + 0.15, fuHere);
 	vec2 m = (at - fuArea.xy) * fuArea.zw, size = vec2(textureSize(fuMap, 0)), s = clamp(m * size - 0.5, vec2(0.0), size - 1.001), f = fract(s);
 	ivec2 c = ivec2(s);
 	vec4 a = texelFetch(fuMap, c, 0), b = texelFetch(fuMap, c + ivec2(1, 0), 0), e = texelFetch(fuMap, c + ivec2(0, 1), 0), g = texelFetch(fuMap, c + 1, 0);
@@ -124,7 +127,7 @@ void hsStrand() {
 	float lie = clamp(fuForm.y * mix(1.0, 0.5 + 1.6 * aRand.z, grass) + (aRand.w - 0.5) * 0.5 * fuForm.z + 0.3 * hsWet, 0.0, 1.0);
 	lie = mix(1.0, lie, mix(smoothstep(0.02, 0.5, aRoot.w), 1.0, grass)); // short coats lie flat
 	vec3 low = normalize(up * mix(1.0, 0.45, lie) + lay * lie * 0.7);
-	vec3 high = normalize(up * mix(1.0, 0.16, lie) + lay * lie + fuFall * mix(0.12 + 0.3 * hsWet, 0.75 * lie * aRand.x + 0.2 * hsWet, grass) + fuSway(root, up, aRand.x));
+	vec3 high = normalize(up * mix(1.0, 0.16, lie) + lay * lie + fuFall * mix(0.12 + 0.5 * (1.0 - hsForm.z) + 0.3 * hsWet, /* long hair hangs */ 0.75 * lie * aRand.x + 0.2 * hsWet, grass) + fuSway(root, up, aRand.x));
 	high = normalize(high + up * max(0.0, 0.08 + 0.1 * aRand.w - dot(high, up)));
 	vec3 tuft = R * aTuft;
 	float pull = mix(fuForm.w * mix(0.35, 1.1, aRand.w), 1.0, hsWet * (1.0 - 0.5 * grass));

@@ -69,6 +69,8 @@ export function furNodes({ T }, u, shells, skinned, field) {
 		const off = abs(at.sub(eye.xy));
 		const d = max(off.x, off.y).div(float(across).mul(0.5).mul(gap)).toVar();
 		const here = float(1).sub(smoothstep(0.8, 1, d)).mul(select(ring.equal(0), float(1), smoothstep(0.4, 0.5, d))).toVar();
+		const gone = fract(more.y.mul(7.3).add(more.z.mul(3.7))).mul(0.85).toVar();
+		here.assign(smoothstep(gone, gone.add(0.15), here));
 		const { width, height } = u.fuMap.value.image;
 		const size = vec2(width, height);
 		const m = at.sub(area.xy).mul(area.zw).toVar();
@@ -114,7 +116,7 @@ export function furNodes({ T }, u, shells, skinned, field) {
 		const lie = clamp(long.y.mul(mix(1, rand.z.mul(1.6).add(0.5), grass)).add(rand.w.sub(0.5).mul(0.5).mul(long.z)).add(wet.mul(0.3)), 0, 1).toVar();
 		lie.assign(mix(1, lie, mix(smoothstep(0.02, 0.5, r.root.w), 1, grass)));
 		const low = normalize(up.mul(mix(1, 0.45, lie)).add(lay.mul(lie).mul(0.7)));
-		const high = normalize(up.mul(mix(1, 0.16, lie)).add(lay.mul(lie)).add(fall.mul(mix(wet.mul(0.3).add(0.12), lie.mul(rand.x).mul(0.75).add(wet.mul(0.2)), grass))).add(sway(root, up, rand.x))).toVar();
+		const high = normalize(up.mul(mix(1, 0.16, lie)).add(lay.mul(lie)).add(fall.mul(mix(wet.mul(0.3).add(float(1).sub(form.z).mul(0.5)).add(0.12), lie.mul(rand.x).mul(0.75).add(wet.mul(0.2)), grass))).add(sway(root, up, rand.x))).toVar();
 		high.assign(normalize(high.add(up.mul(max(0, rand.w.mul(0.1).add(0.08).sub(dot(high, up)))))));
 		const tuft = R(r.tuft).toVar();
 		const pull = mix(long.w.mul(mix(0.35, 1.1, rand.w)), 1, wet.mul(float(1).sub(grass.mul(0.5)))).toVar();

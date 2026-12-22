@@ -117,7 +117,7 @@ export function createWetCover({ W, T, renderer }) {
 	const outside = (at) => at.x.lessThan(0).or(at.y.lessThan(0)).or(at.x.greaterThan(1)).or(at.y.greaterThan(1));
 
 	const openTo = Fn((/** @type {any[]} */ [p, n]) => {
-		const at = mapUv(p.xz.add(n.xz.mul(0.2))).toVar();
+		const at = mapUv(p.xz.add(n.xz.mul(0.45))).toVar();
 		const h = p.y.sub(V(2).x).add(0.25).div(max(V(2).y, 1e-3)).toVar();
 		const px = vec2(float(1.25).div(vec2(map.size(0)))).toVar();
 		const tap = (/** @type {number} */ x, /** @type {number} */ y) => step(map.sample(at.add(px.mul(vec2(x, y)))).level(0).r, h);

@@ -54,7 +54,8 @@ float tpWetNoise(vec3 p) {
 // 1 = open to the sky, 0 = something is above
 float tpWetOpen(vec3 p, vec3 n) {
 	if (tpWet[1].w < 0.5) return 1.0;
-	vec2 uv = (p.xz + n.xz * 0.2 - tpWet[1].xy) * vec2(1.0, -1.0) * tpWet[1].z + 0.5; // the map's v runs along -z
+	// rain falls at a slant: a wall is dry under a porch, not all the way down below a window sill
+	vec2 uv = (p.xz + n.xz * 0.45 - tpWet[1].xy) * vec2(1.0, -1.0) * tpWet[1].z + 0.5; // the map's v runs along -z
 	if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return 1.0;
 	float h = (p.y - tpWet[2].x) / tpWet[2].y + 0.25 / tpWet[2].y;
 	vec2 px = 1.25 / vec2(textureSize(tpWetMap.map, 0));

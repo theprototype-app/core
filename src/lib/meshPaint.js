@@ -1311,6 +1311,42 @@ export async function paintByRule(opts) {
 	}
 }
 
+/**
+ * Soft shading: multiply an object's vertex colours by how open each vertex is (meshBake.measureVertexAo). Commits
+ * the way painted vertex colours do (undo, every peer, the save); a shared material is copied for this object first.
+ * @param {string} uuid @param {{open: Float32Array, stamp: any}} shade @param {number} strength 0 to 1
+ * @returns {Promise<{ok: true, darkest: number} | {error: string}>}
+ */
+export async function shadeVertices(uuid, shade, strength) {
+	if (stroke || ruleBusy) return { error: 'a stroke is being painted on this device; try again when it ends' };
+	const object = objectOf(uuid);
+	const pos = object?.geometry?.attributes?.position;
+	if (!pos || pos !== shade.stamp || pos.count !== shade.open.length) return { error: 'the object changed while it was measured; try again' };
+	if (!object.material || Array.isArray(object.material)) return { error: 'this object has no single material to shade' };
+	ruleBusy = true;
+	try {
+		if (isSharedMaterial(uuid)) unlinkForEveryone(uuid);
+		const s = await openStroke({ id: 'shade:' + ++seq, uuid, slot: 0, ch: 'color', sp: 'vtx', c: '#000000', r: 1, b: brushWire({ ...BRUSH_DEFAULTS }), pm: 'off', n: null }, true);
+		if (!s?.vertex) return { error: 'could not open this object\'s vertex colours' };
+		const v = s.vertex;
+		const size = v.attr.itemSize;
+		let darkest = 1;
+		for (let i = 0; i < shade.open.length; i++) {
+			const k = 1 - strength * (1 - shade.open[i]);
+			darkest = Math.min(darkest, k);
+			for (let c = 0; c < 3; c++) v.out[i * size + c] = v.base[i * size + c] * k;
+		}
+		v.attr.needsUpdate = true;
+		const ok = commit(s);
+		if (!ok) cancelOpened(s);
+		release(s);
+		pokeScene();
+		return ok ? { ok: true, darkest } : { error: 'the shading could not be saved on this object' };
+	} finally {
+		ruleBusy = false;
+	}
+}
+
 /** Fill the stroke layer from the rule, texel by texel (owner triangles first, then the seam padding nobody owns).
  * @param {any} s @param {any} model @param {any} rule @param {any} grid @param {number} w
  * @param {(x: number, y: number, z: number) => number} upY @param {number} patch @returns {number} texels painted */

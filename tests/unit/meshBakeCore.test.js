@@ -1,3 +1,4 @@
+// @ts-nocheck (small meshes stand in for objects)
 // bake-ao-normal: the pure half of "Bake from a detailed mesh" (size, refusals, UV raster, tangent frame, the bake).
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
@@ -12,7 +13,9 @@ import {
 	worldMeshOf,
 	bakeMeshMaps,
 	rowBands,
-	mergeRowBands
+	mergeRowBands,
+	bakeVertexAo,
+	coarseShare
 } from '../../src/lib/meshBakeCore.js';
 
 const I = new THREE.Matrix4().elements;
@@ -172,3 +175,37 @@ function mergeTwo(a, b) {
 	g.setIndex([...Array.from(a.index.array), ...Array.from(b.index.array, (i) => i + n)]);
 	return g;
 }
+
+describe('soft shading in vertex colours and from objects around', () => {
+	const floor = () => worldMeshOf(new THREE.PlaneGeometry(4, 4, 40, 40).rotateX(-Math.PI / 2), I);
+	const box = () => worldMeshOf(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), I);
+	const at = (mesh, open, x, z) => {
+		let best = 0, d = Infinity;
+		for (let i = 0; i < open.length; i++) {
+			const e = Math.hypot(mesh.position[i * 3] - x, mesh.position[i * 3 + 2] - z);
+			if (e < d) (d = e), (best = i);
+		}
+		return open[best];
+	};
+	it('a floor darkens at the foot of a box that stands on it, and not far away', () => {
+		const f = floor();
+		const { open } = bakeVertexAo({ target: f, near: box(), aoDistance: 0.4 });
+		expect(at(f, open, 0.55, 0)).toBeLessThan(0.75);
+		expect(at(f, open, 1.6, 0)).toBe(1);
+		const alone = bakeVertexAo({ target: f, aoDistance: 0.4 });
+		expect(Math.min(...alone.open)).toBe(1);
+	});
+	it('the map path takes the objects around too', async () => {
+		const target = worldMeshOf(new THREE.PlaneGeometry(2, 2, 2, 2), I, { uv: true });
+		const wall = worldMeshOf(new THREE.BoxGeometry(0.4, 2, 1), I);
+		const job = { target, source: target, size: 64, want: ['ao'], aoDistance: 0.5, samples: 32 };
+		const own = await bakeMeshMaps(job);
+		const shaded = await bakeMeshMaps({ ...job, near: wall });
+		expect(meanOf(own.ao, 0)).toBeCloseTo(255, 0);
+		expect(meanOf(shaded.ao, 0)).toBeLessThan(235);
+	});
+	it('a plain box is too coarse for vertex colours, a divided one is not', () => {
+		expect(coarseShare(box(), 0.17)).toBe(1);
+		expect(coarseShare(worldMeshOf(new THREE.BoxGeometry(1, 1, 1, 12, 12, 12), I), 0.17)).toBe(0);
+	});
+});

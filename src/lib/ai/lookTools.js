@@ -74,6 +74,8 @@ export const LOOK_TOOL_NAMES = [
 	'assign_shader',
 	'bake_shader',
 	'bake_mesh_maps',
+	'add_relief',
+	'drape_cloth',
 	'describe_shader_nodes',
 	'preview_shader',
 	'shader_code',
@@ -1620,6 +1622,12 @@ async function bakeMeshMapsTool(args) {
 	}
 	const maps = Array.isArray(args?.maps) ? args.maps.filter((/** @type {any} */ m) => m === 'normal' || m === 'ao') : undefined;
 	if (Array.isArray(args?.maps) && !maps?.length) return { error: 'maps takes "normal", "ao" or both' };
+	if (args?.to !== undefined && args.to !== 'map' && args.to !== 'vertices') return { error: 'to: "map" (default) or "vertices"' };
+	const reach = typeof args?.reach === 'number' && args.reach > 0 ? args.reach : undefined;
+	if (args?.to === 'vertices') {
+		if (from || maps?.includes('normal')) return { error: 'to "vertices" holds soft shading (AO) only: leave out from and normal' };
+		return shadeVerticesTool(uuids, args, reach);
+	}
 	const { bakeMeshMaps, MESH_BAKE_LIMITS } = await import('$lib/meshBake.js');
 	const mh = await import('$lib/materialsHandler');
 	/** @type {any[]} */
@@ -1644,7 +1652,9 @@ async function bakeMeshMapsTool(args) {
 			want: maps,
 			size: typeof args?.size === 'number' ? args.size : undefined,
 			samples: typeof args?.samples === 'number' ? args.samples : undefined,
-			distance: typeof args?.distance === 'number' && args.distance > 0 ? args.distance : undefined
+			distance: typeof args?.distance === 'number' && args.distance > 0 ? args.distance : undefined,
+			reach,
+			around: args?.around === true
 		});
 		if ('error' in done) skipped.push({ uuid, reason: done.error });
 		else updated.push({ uuid, ...(slot ? { slot } : {}), ok: true, maps: done.maps, size: done.size, covered: done.covered, hitShare: done.hitShare, ms: done.ms });
@@ -1653,6 +1663,140 @@ async function bakeMeshMapsTool(args) {
 		updated,
 		...(skipped.length ? { skipped } : {}),
 		...(updated.length ? { note: MESH_BAKE_LIMITS + (from ? ' The detailed object is still in the scene: hide or delete it when the look is right.' : '') } : {})
+	};
+}
+
+/** how many meshes one soft-shading call takes (a model counts each of its parts) */
+const MAX_SHADE_MESHES = 24;
+
+/**
+ * mesh_bake {to: 'vertices'}: soft shading into the vertex colours of objects and whole models, each part shaded by
+ * the parts around it. All are measured first, then written as ONE undo step.
+ * @param {string[]} uuids @param {any} args @param {number | undefined} reach
+ */
+async function shadeVerticesTool(uuids, args, reach) {
+	const strength = args?.strength === undefined ? 1 : Number(args.strength);
+	if (!(strength > 0 && strength <= 1)) return { error: 'strength: above 0, at most 1' };
+	/** @type {any[]} */
+	const skipped = [];
+	/** @type {{uuid: string, object: any, mesh: any}[]} */
+	const rows = [];
+	for (const uuid of uuids) {
+		const object = objectOf(uuid);
+		const locked = object ? lockSkip(uuid, object) : refProblem(uuid);
+		if (locked) skipped.push({ uuid, reason: locked });
+		else object.traverse((/** @type {any} */ o) => {
+			if (o.isMesh && !rows.some((r) => r.mesh === o)) rows.push({ uuid, object, mesh: o });
+		});
+	}
+	if (rows.length > MAX_SHADE_MESHES) return { error: 'that is ' + rows.length + ' meshes; at most ' + MAX_SHADE_MESHES + ' in one call' };
+	const { measureVertexAo } = await import('$lib/meshBake.js');
+	/** @type {any[]} */
+	const measured = [];
+	for (const r of rows) {
+		const m = await measureVertexAo(r.mesh.uuid, { reach, around: args?.around !== false, samples: typeof args?.samples === 'number' ? args.samples : undefined });
+		if ('error' in m) skipped.push({ uuid: r.uuid, ...(r.mesh.uuid !== r.uuid ? { mesh: r.mesh.uuid } : {}), reason: m.error });
+		else measured.push({ ...r, m });
+	}
+	/** @type {any[]} */
+	const updated = [];
+	const { shadeVertices } = await import('$lib/meshPaint');
+	const { beginHistoryBatch, endHistoryBatch, historyBatchOpen } = await import('$lib/history');
+	const own = !historyBatchOpen();
+	if (own) beginHistoryBatch();
+	try {
+		for (const { uuid, object, mesh, m } of measured) {
+			// measuring took a while: somebody may hold it, or have removed it, by now
+			const gone = objectOf(mesh.uuid) !== mesh ? 'it is gone or was replaced while it was measured' : (lockSkip(uuid, object) ?? (mesh === object ? null : lockSkip(mesh.uuid, mesh)));
+			const res = gone ? { error: gone } : await shadeVertices(mesh.uuid, m, strength);
+			const who = { uuid, ...(mesh.uuid !== uuid ? { mesh: mesh.uuid } : {}) };
+			if ('error' in res) skipped.push({ ...who, reason: res.error });
+			else updated.push({ ...who, ok: true, reach: r3(m.reach), near: m.near, darkest: r3(1 - res.darkest) });
+		}
+	} finally {
+		if (own) endHistoryBatch('Soft shading');
+	}
+	return { updated, ...(skipped.length ? { skipped } : {}), ...(updated.length ? { note: 'It is in the vertex colours: a second run darkens it again (undo first), and moving the parts does not update it.' } : {}) };
+}
+
+/** the most materials one add_relief call gives a relief (each is one image) */
+const MAX_RELIEFS = 8;
+
+/** set_look {action: 'relief'}: a fine surface structure as a normal map on objects or whole models. @param {any} args */
+async function addReliefTool(args) {
+	const { uuids, error } = targetsOf(args, MAX_RELIEFS);
+	if (error) return { error };
+	/** @type {any[]} */
+	const updated = [];
+	/** @type {any[]} */
+	const skipped = [];
+	/** @type {{uuid: string, object: any, mesh: any}[]} */
+	const rows = [];
+	const mh = await import('$lib/materialsHandler');
+	const seen = new Set();
+	for (const uuid of uuids) {
+		const object = objectOf(uuid);
+		const locked = object ? lockSkip(uuid, object) : refProblem(uuid);
+		if (locked) skipped.push({ uuid, reason: locked });
+		else object.traverse((/** @type {any} */ o) => {
+			// one image a material: parts of a model that wear the same one get it together
+			const m = o.isMesh ? (Array.isArray(o.material) ? o.material[0] : o.material) : null;
+			if (m && !seen.has(m)) seen.add(m), rows.push({ uuid, object, mesh: o });
+		});
+	}
+	if (rows.length > MAX_RELIEFS) return { error: 'that is ' + rows.length + ' materials; at most ' + MAX_RELIEFS + ' in one call' };
+	const { addRelief } = await import('$lib/meshBake.js');
+	for (const { uuid, object, mesh } of rows) {
+		const who = { uuid, ...(mesh.uuid !== uuid ? { mesh: mesh.uuid } : {}) };
+		const slot = args?.slot === undefined || args?.slot === null ? 0 : slotRefIndex(mh.materialsOf(mesh), args.slot);
+		const locked = lockSkip(uuid, object) ?? (mesh === object ? null : lockSkip(mesh.uuid, mesh));
+		const r = locked ? { error: locked } : slot < 0 ? { error: 'no material slot ' + JSON.stringify(args.slot) + ' (list_materials names them)' } : await addRelief(mesh.uuid, slot, args);
+		if (r.error) skipped.push({ ...who, reason: r.error });
+		else updated.push({ ...who, ...(slot ? { slot } : {}), ok: true, kind: r.kind, scale: r4(r.scale), depth: r4(r.depth), size: r.size, ...(r.coarser ? { note: 'coarser than asked: one texture repeat covers too much of it. Tile the material smaller first (edit_shape uv tileSize), then add the relief.' } : {}) });
+	}
+	return { updated, ...(skipped.length ? { skipped } : {}) };
+}
+
+/** a number between two bounds, or the words that say so @param {any} v @param {string} name @param {number} lo @param {number} hi */
+function numberIn(v, name, lo, hi) {
+	return v === undefined || (typeof v === 'number' && v >= lo && v <= hi) ? null : name + ': ' + lo + ' to ' + hi;
+}
+
+/** edit_shape {action: 'drape'}: a cloth mesh settles onto what is below it, as one mesh edit. @param {any} args */
+async function drapeClothTool(args) {
+	const uuid = String(args?.object ?? '');
+	const object = objectOf(uuid);
+	if (!object) return { error: refProblem(uuid) };
+	const bad = numberIn(args.weight, 'weight', 0, 1) ?? numberIn(args.stiffness, 'stiffness', 0, 1) ?? numberIn(args.thickness, 'thickness (metres)', 0.0005, 0.2) ?? numberIn(args.seconds, 'seconds', 1, 20) ?? numberIn(args.fall, 'fall (metres)', 0, 20);
+	if (bad) return { error: bad };
+	const locked = lockSkip(uuid, object);
+	if (locked) return { error: locked };
+	const fe = await import('$lib/faceEdit');
+	const { settleCloth } = await import('$lib/meshBake.js');
+	const r = await settleCloth(uuid, { pins: args.pins, weight: args.weight, stiffness: args.stiffness, thickness: args.thickness, seconds: args.seconds, fall: args.fall, ground: args.ground });
+	if (r.error) return { error: r.error };
+	if (objectOf(uuid) !== object || object.geometry.attributes.position !== r.stamp) return { error: 'the object changed while the cloth settled; try again' };
+	const lockedNow = lockSkip(uuid, object);
+	if (lockedNow) return { error: lockedNow };
+	const g = object.geometry;
+	const before = fe.trisToPositions(fe.readTriangles(g));
+	const count = g.index ? g.index.count : g.attributes.position.count;
+	const after = new Array(count * 3);
+	for (let i = 0; i < count; i++) {
+		const j = g.index ? g.index.getX(i) : i;
+		for (let k = 0; k < 3; k++) after[i * 3 + k] = r.position[j * 3 + k];
+	}
+	if (!fe.commitMeshGeoSnapshot(uuid, before, after)) return { error: 'the draped mesh is too large to sync' };
+	return {
+		object: uuid,
+		ok: true,
+		points: r.points,
+		touching: r.touching,
+		pinned: r.pinned,
+		landedOn: r.near,
+		moved: r3(r.moved),
+		settled: r.settled,
+		...(r.touching || r.pinned ? {} : { note: 'it touches nothing and nothing holds it: put it above something, or give pins' })
 	};
 }
 
@@ -2646,6 +2790,10 @@ export async function lookTool(name, args, opts) {
 			return bakeShaderTool(args ?? {});
 		case 'bake_mesh_maps':
 			return bakeMeshMapsTool(args ?? {});
+		case 'add_relief':
+			return addReliefTool(args ?? {});
+		case 'drape_cloth':
+			return drapeClothTool(args ?? {});
 		case 'describe_shader_nodes':
 			return describeShaderNodesTool(args ?? {});
 		case 'preview_shader':
@@ -2744,6 +2892,8 @@ export const LOOK_AI_TOOLS = [
 	aiTool('assign_shader'),
 	aiTool('bake_shader'),
 	aiTool('bake_mesh_maps'),
+	aiTool('add_relief'),
+	aiTool('drape_cloth'),
 	aiTool('describe_shader_nodes'),
 	// 108 M2: the picture, your own GLSL, the generated GLSL
 	aiTool('preview_shader'),

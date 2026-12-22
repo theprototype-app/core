@@ -15,12 +15,15 @@ import { texTransformOf, firstMapOf } from './materialMapTextures.js';
 import { isIdentityTexTransform } from './materialParamRules.js';
 import { slotIdsOf, ownMaterialsOf } from './slotDraw.js';
 import { beginHistoryBatch, endHistoryBatch, historyBatchOpen } from '$lib/history';
+import { reliefPlan, reliefNormals } from './reliefCore.js';
 import { padIslands } from './shaderBakeCore.js';
 import {
 	meshBakeRefusal,
 	meshBakeSizeFor,
 	worldMeshOf,
 	bvhOf,
+	aoReachOf,
+	coarseShare,
 	rowBands,
 	mergeRowBands,
 	AO_SAMPLES,
@@ -43,6 +46,8 @@ export function setMeshBakeWorker(f) {
 
 /** at most this many triangles of other objects are looked at (contact paint, soft shading between parts) */
 export const NEAR_MAX_TRIS = 500_000;
+/** a mesh past this is too heavy to send again with its colours */
+export const VERTEX_AO_MAX_TRIS = 200_000;
 
 /**
  * The meshes standing within `reach` metres of an object: what it touches or almost touches. Hidden objects, decals,
@@ -211,11 +216,136 @@ export function cancelMeshBake() {
 	running?.cancel();
 }
 
+/** the other objects around `target`, merged, for a bake they shade @param {any} target @param {number} reach
+ * @param {any} [skip] an object left out (the detailed mesh) @returns {{error: string} | {mesh: any, objects: number}} */
+function nearOf(target, reach, skip) {
+	const meshes = nearbyMeshes(target, reach).filter((m) => m !== skip);
+	const tris = meshes.reduce((s, m) => s + trisOf(m.geometry), 0);
+	if (tris > NEAR_MAX_TRIS) return { error: 'The objects around it have ' + tris + ' triangles (at most ' + NEAR_MAX_TRIS + '): hide the heavy ones, or bake it alone' };
+	return { mesh: mergedWorldMesh(meshes), objects: meshes.length };
+}
+
+/**
+ * Soft shading in the vertex colours: works on any material, tiled textures included, and needs no UVs. The parts
+ * around it shade it too unless `around` is false. Only measures; meshPaint.shadeVertices writes it.
+ * @param {string} uuid @param {{samples?: number, reach?: number, around?: boolean}} [opts]
+ * @returns {Promise<{error: string} | {open: Float32Array, reach: number, near: number, stamp: any}>}
+ */
+export async function measureVertexAo(uuid, opts = {}) {
+	if (running) return { error: 'A bake is already running' };
+	const object = objectOf(uuid);
+	if (!object?.isMesh || !object.geometry?.attributes?.position) return { error: 'The target is not a mesh' };
+	const carrier = carrierRefusal(object, 'shade');
+	if (carrier) return { error: carrier };
+	if (object.isSkinnedMesh || object.isInstancedMesh) return { error: 'A skinned or instanced mesh cannot take shading in its vertex colours' };
+	if (Array.isArray(object.material)) return { error: 'A mesh with several material slots cannot take shading in its vertex colours yet; bake the AO map per slot' };
+	if (trisOf(object.geometry) > VERTEX_AO_MAX_TRIS) return { error: 'More than ' + VERTEX_AO_MAX_TRIS + ' triangles; simplify it first' };
+	object.updateWorldMatrix(true, false);
+	const target = worldMeshOf(object.geometry, object.matrixWorld.elements);
+	const reach = (opts.reach ?? 0) > 0 ? /** @type {number} */ (opts.reach) : aoReachOf(target.position);
+	if (coarseShare(target, reach) > 0.5)
+		return { error: 'Its triangles are too big to hold soft shading in vertex colours: bake the AO map instead (unwrap it first), subdivide it, or give a longer reach' };
+	const near = opts.around === false ? null : nearOf(object, reach);
+	if (near && 'error' in near) return near;
+	const stamp = object.geometry.attributes.position;
+	const result = await oneJob({ vertices: true, target, near: near?.mesh ?? null, samples: opts.samples, aoDistance: reach });
+	return 'error' in result ? result : { open: result.open, reach, near: near?.objects ?? 0, stamp };
+}
+
+/** One job in one worker, stopped by cancelMeshBake. @param {any} job @returns {Promise<any>} the result or {error} */
+async function oneJob(job) {
+	const w = makeWorker();
+	try {
+		return await new Promise((resolve, reject) => {
+			running = { cancel: () => reject(new Error('The bake was cancelled')) };
+			w.onmessage = (e) => (e.data?.error ? reject(new Error(e.data.error)) : e.data?.result ? resolve(e.data.result) : undefined);
+			w.onerror = (e) => reject(new Error(e.message || 'The bake worker failed'));
+			w.postMessage(job);
+		});
+	} catch (error) {
+		return { error: String(/** @type {any} */ (error)?.message ?? error) };
+	} finally {
+		w.terminate();
+		running = null;
+	}
+}
+
+/**
+ * Let a cloth mesh settle under its own weight onto the objects around and below it (drapeCore.js). Only works the
+ * shape out: `position` is in the object's own space, corner by corner in the geometry's order; the caller commits it.
+ * @param {string} uuid @param {{pins?: any, weight?: number, stiffness?: number, thickness?: number, seconds?: number, fall?: number, ground?: boolean}} opts
+ * @returns {Promise<any>} {error} or {position, points, touching, pinned, moved, settled, near, stamp}
+ */
+export async function settleCloth(uuid, opts = {}) {
+	if (running) return { error: 'A bake is already running' };
+	const object = objectOf(uuid);
+	if (!object?.isMesh || !object.geometry?.attributes?.position) return { error: 'Give a mesh object: a cloth with enough segments to fold' };
+	const carrier = carrierRefusal(object, 'drape');
+	if (carrier) return { error: carrier };
+	if (object.isSkinnedMesh || object.isInstancedMesh) return { error: 'A skinned or instanced mesh cannot be draped' };
+	object.updateWorldMatrix(true, false);
+	if (Math.abs(object.matrixWorld.determinant()) < 1e-12) return { error: 'The object is scaled flat to nothing' };
+	const target = worldMeshOf(object.geometry, object.matrixWorld.elements);
+	const near = nearOf(object, opts.fall ?? 2);
+	if ('error' in near) return near;
+	const stamp = object.geometry.attributes.position;
+	// a cloth that already reaches below the ground (a cellar, a pit) has no floor at 0
+	let low = Infinity;
+	for (let i = 1; i < target.position.length; i += 3) low = Math.min(low, target.position[i]);
+	const ground = opts.ground === false || low < 0 ? null : 0;
+	const r = await oneJob({ drape: true, target, near: near.mesh, ground, pins: opts.pins, weight: opts.weight, stiffness: opts.stiffness, thickness: opts.thickness, seconds: opts.seconds });
+	if ('error' in r) return r;
+	const back = object.matrixWorld.clone().invert();
+	const p = new Vector3();
+	for (let i = 0; i < r.position.length; i += 3) p.fromArray(r.position, i).applyMatrix4(back).toArray(r.position, i);
+	return { ...r, near: near.objects, stamp };
+}
+
+/**
+ * Put a fine relief (reliefCore.js) on a material as its normal map, in real metres on this object. One undo step
+ * through the path every picked map takes.
+ * @param {string} uuid @param {number} slot @param {{kind?: any, scale?: any, depth?: any, size?: any, replace?: boolean}} opts
+ * @returns {Promise<any>} {error} or {kind, scale, depth, size, coarser}
+ */
+export async function addRelief(uuid, slot, opts) {
+	const object = objectOf(uuid);
+	const geometry = object?.geometry;
+	if (!object?.isMesh || !geometry?.attributes?.position) return { error: 'The target is not a mesh' };
+	if (!geometry.attributes.uv) return { error: 'It has no UVs to lay the relief on; unwrap it first' };
+	const multi = Array.isArray(object.material);
+	if (multi ? !(slot >= 0 && slot < object.material.length) : slot) return { error: 'That object has no material slot ' + slot };
+	const material = materialAt(object, slot);
+	if (!material || !('normalMap' in material)) return { error: 'This material cannot hold a normal map' };
+	const slotId = multi ? slotIdsOf(ownMaterialsOf(object))[slot] : undefined;
+	if (multi ? isShaderDriven(uuid, slotId) : isShaderDriven(uuid)) return { error: 'A shader drives this material; detach it (or bake it to texture first)' };
+	if (material.normalMap && opts.replace !== true) return { error: 'This material already has a normal map: replace true puts the relief in its place' };
+	object.updateWorldMatrix(true, false);
+	const mesh = worldMeshOf(geometry, object.matrixWorld.elements, { uv: true, slotGroups: multi ? [slot] : null });
+	const ix = /** @type {Uint32Array} */ (mesh.index), uv = /** @type {Float32Array} */ (mesh.uv), pos = mesh.position;
+	/** @type {{p: number[][], uv: number[][]}[]} */
+	const tris = [];
+	const every = Math.max(1, Math.floor(ix.length / 3 / 20000)); // a sample is enough for the size of the texture
+	for (let t = 0; t + 2 < ix.length; t += 3 * every) {
+		const c = [ix[t], ix[t + 1], ix[t + 2]];
+		tris.push({ p: c.map((i) => [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]]), uv: c.map((i) => [uv[i * 2], uv[i * 2 + 1]]) });
+	}
+	const { uvMetres } = await import('./ai/lookToolsCore.js');
+	const m = uvMetres(tris);
+	const tile = texTransformOf(material).repeat;
+	const plan = reliefPlan(opts, m ? [m.perUv[0] / Math.abs(tile[0] || 1), m.perUv[1] / Math.abs(tile[1] || 1)] : [0, 0]);
+	if ('error' in plan) return plan;
+	const flipY = flipYFor(material, 'normalMap');
+	const png = await pngOf(reliefNormals(plan, { flipY, invertGreen: !flipY && !geometry.attributes.tangent }), plan.size);
+	if (!png) return { error: 'The relief image could not be saved' };
+	if (!(await setObjectsMapSlot([uuid], 'normalMap', png, slot))) return { error: 'The relief could not be set on that material' };
+	return { kind: plan.kind, scale: plan.scale, depth: plan.depth, size: plan.size, coarser: plan.coarser };
+}
+
 /**
  * Bake the target's normal and/or AO maps from the detailed mesh, in workers. Both maps are ONE undo step, sent to
  * every peer and saved with the scene.
  * @param {string} targetUuid @param {string | null} sourceUuid null = the target's own AO
- * @param {{slot?: number, size?: number, want?: string[], samples?: number, distance?: number, onProgress?: (share: number) => void}} [opts]
+ * @param {{slot?: number, size?: number, want?: string[], samples?: number, distance?: number, reach?: number, around?: boolean, onProgress?: (share: number) => void}} [opts]
  * @returns {Promise<{error: string} | {size: number, maps: string[], covered: number, hitShare: number, ms: number, distance: number}>}
  */
 export async function bakeMeshMaps(targetUuid, sourceUuid, opts = {}) {
@@ -231,6 +361,8 @@ export async function bakeMeshMaps(targetUuid, sourceUuid, opts = {}) {
 	const multi = Array.isArray(t.target.material);
 	const target = worldMeshOf(t.target.geometry, t.target.matrixWorld.elements, { uv: true, slotGroups: multi ? [t.slot] : null });
 	const source = worldMeshOf(t.source.geometry, t.source.matrixWorld.elements); // all its faces: every slot shades
+	const near = opts.around ? nearOf(t.target, opts.reach ?? aoReachOf(source.position), t.source) : null;
+	if (near && 'error' in near) return near;
 	if (!target.index?.length) return { error: 'That material slot has no faces to bake into' };
 	const flipY = flipYFor(t.material, t.want.includes('normal') ? 'normalMap' : 'aoMap');
 	const samples = Math.max(1, Math.min(AO_SAMPLES_MAX, Math.round(opts.samples ?? AO_SAMPLES)));
@@ -267,7 +399,7 @@ export async function bakeMeshMaps(targetUuid, sourceUuid, opts = {}) {
 								if (e.data?.result) ok(e.data.result);
 							};
 							w.onerror = (e) => no(new Error(e.message || 'The bake worker failed'));
-							w.postMessage({ source, target, size, want: t.want, samples, flipY, rows, distance: opts.distance });
+							w.postMessage({ source, target, near: near?.mesh ?? null, aoDistance: opts.reach, size, want: t.want, samples, flipY, rows, distance: opts.distance });
 						})
 				)
 			).then(resolve, reject);

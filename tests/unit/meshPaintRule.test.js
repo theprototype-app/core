@@ -59,8 +59,8 @@ describe('nearestSegment', () => {
 
 describe('normalizeRule', () => {
 	it('fills defaults and refuses bad input', () => {
-		expect(PAINT_RULES).toEqual(['edges', 'cavity', 'top']);
-		expect(normalizeRule({ rule: 'edges' })).toEqual({ rule: 'edges', width: 0.05, angle: 30, hardness: 0.3 });
+		expect(PAINT_RULES).toEqual(['edges', 'cavity', 'top', 'contact']);
+		expect(normalizeRule({ rule: 'edges' })).toEqual({ rule: 'edges', width: 0.05, angle: 30, hardness: 0.3, uneven: 0, patch: 0 });
 		expect(normalizeRule({ rule: 'rust' }).error).toMatch(/rule/);
 		expect(normalizeRule({ rule: 'top', width: 0 }).error).toMatch(/width/);
 		expect(normalizeRule({ rule: 'top', angle: 90 }).error).toMatch(/angle/);

@@ -24,6 +24,7 @@ import { driven } from './softLoad.js';
 import { ropeOf, hang, ropePoints, frames } from './ropeCore.js';
 import { addCloth, addRope, pushSoft, sane } from './softWorld.js';
 import { refineSheet, softenSheet, softenMesh, normalsOf, quarter, ropeCurve, tubePlan, tubeIndex, writeTube, chainPlan, linkMatrix, linkShape } from './softDraw.js';
+import { rimOf, softenRim } from './tearDraw.js';
 import { startTear, followTears, judge, putAway, forgetTears, bladesOf, tickTears, onTearChange, tornDrawing, drawTorn } from './tearRuntime.js';
 
 /** particles: the most one cloth may have, and the most that move at once; steps a second
@@ -280,7 +281,7 @@ function drawnTorn(it) {
 	const plan = tornDrawing(it);
 	const { geo, count, back } = sheetGeometry(it.object, plan.uv, plan.index, null);
 	it.fine = null;
-	it.draw = { torn: true, count, back, triangles: it.tear.sheet.triangles, normals: new Float32Array(it.tear.sheet.particles.length) };
+	it.draw = { torn: true, rim: rimOf(it.tear.sheet), count, back, triangles: it.tear.sheet.triangles, normals: new Float32Array(it.tear.sheet.particles.length) };
 	if (it.surface) {
 		it.surface.geometry.dispose();
 		it.surface.geometry = geo;
@@ -744,7 +745,8 @@ function blend(soft, k) {
 
 /** @param {any} it */
 function write(it) {
-	let p = it.kind === 'rope' && it.cfg.still ? it.points : (it.shown ?? it.points);
+	const raw = it.kind === 'rope' && it.cfg.still ? it.points : (it.shown ?? it.points);
+	let p = raw;
 	const s = it.surface;
 	if (!p || !s) return;
 	const geo = s.geometry;
@@ -758,9 +760,10 @@ function write(it) {
 		const d = it.draw;
 		const pos = geo.attributes.position;
 		const nrm = geo.attributes.normal;
-		if (!budget().low) {
+		if (d.torn || !budget().low) {
 			d.soft = d.soft?.length === p.length ? d.soft : new Float32Array(p.length);
-			p = d.grid ? softenSheet(p, d.grid.nu, d.grid.nv, d.soft, it.soft.pins) : softenMesh(p, d.triangles, d.soft, it.soft.pins);
+			p = d.grid ? softenSheet(p, d.grid.nu, d.grid.nv, d.soft, it.soft.pins) : budget().low ? Float32Array.from(p) : softenMesh(p, d.triangles, d.soft, it.soft.pins);
+			if (d.torn) p = softenRim(d.rim, raw, p, it.soft.pins);
 		}
 		if (d.torn) drawTorn(it, p, normalsOf(p, d.triangles, d.normals), pos.array, nrm.array);
 		else if (it.fine) {

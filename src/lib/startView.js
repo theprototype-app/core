@@ -36,12 +36,18 @@
 // camera at all — there the view is applied at the end exactly as 1.21 did, and nothing is held;
 // a hold also ends the moment Play starts.
 //
+// JOINING: a guest loads no file, so the view its host chose (scenePhysics.startView) arrives with the host's
+// scene settings instead. The first ones after a join open the scene on it (openJoinedView): once per host, so a
+// view set later, or a link that came back, moves nobody. A guest who already moved, or whose page had opened a
+// scene of its own, keeps their view and gets the "Back to start view" button.
+//
 // LOCAL: nothing here is saved, sent or undone — the scene setting lives in scenePhysics (the
 // replicated scene-settings singleton); this module only reads it out of the payload it loads.
 
 import { writable, get } from 'svelte/store';
 import { globalCamera, orbitControls, isVRMode, isLocked } from '../stores/sceneStore';
 import { specatorMode } from '../stores/appStore';
+import { sessionHost } from './connectionState';
 import { currentJob } from './sceneLoader';
 import { currentStuckMs } from './loadStates';
 import { allPlaceholdersStalled } from './placeholders';
@@ -226,12 +232,46 @@ function finish() {
 	if (holding) releaseHold(ended ? 'loaded' : 'cancelled');
 	job = null;
 	if (!ended || !view || !moved || legacy) return;
+	offerBack();
+}
+
+function offerBack() {
 	const until = clock() + BACK_BUTTON_MS;
 	startViewHint.set({ kind: 'back', until });
 	clearTimeout(backTimer);
 	backTimer = setTimeout(() => {
 		if (get(startViewHint)?.kind === 'back') startViewHint.set(null);
 	}, BACK_BUTTON_MS);
+}
+
+/** the hosts this page has joined (a second handshake of one is a link that came back) @type {Set<string>} */
+const joined = new Set();
+/** a join whose scene settings have not arrived yet, with the camera as it stood @type {{pose: StartViewPose | null} | null} */
+let joining = null;
+sessionHost.subscribe((host) => {
+	joining = null;
+	if (!host || joined.has(host)) return;
+	joined.add(host);
+	const { camera, controls } = cameraAndControls();
+	joining = { pose: camera && controls?.target ? { position: camera.position.toArray(), target: controls.target.toArray() } : null };
+});
+
+/**
+ * Scene settings arrived from `from`. The host's first ones after we joined carry the view its scene opens on.
+ * @param {any} rawView the scene's `startView` @param {string} from the connection they came on
+ */
+export function openJoinedView(rawView, from) {
+	if (!joining || from !== get(sessionHost)) return;
+	const { pose } = joining;
+	joining = null;
+	const opens = normalizeStartView(rawView);
+	if (!opens || job) return;
+	const fresh = !view; // this page opened no scene of its own
+	view = opens; // Home goes there from now on
+	const { camera, controls } = cameraAndControls();
+	if (!camera || get(isVRMode) || notEditorCamera()) return;
+	if (fresh && (!pose || onView(camera, controls, pose))) placeCamera(camera, controls, view);
+	else offerBack();
 }
 
 /** Per frame, from Scene's useTask (last, after every camera input has run). */
@@ -305,7 +345,8 @@ export function setStartViewClockForTest(fn) {
 export function resetStartViewForTest() {
 	releaseHold('reset');
 	clearTimeout(backTimer);
-	view = job = null;
+	view = job = joining = null;
+	joined.clear();
 	moved = legacy = false;
 	releasedBy = '';
 	startViewHint.set(null);

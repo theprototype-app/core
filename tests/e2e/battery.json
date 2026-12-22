@@ -649,6 +649,7 @@
 		"agent-assist": 68,
 		"agent-plan-102b": 100,
 		"agent-lock-ask": 150,
+		"start-view-join": 60,
 		"agent-busy-markers": 200,
 		"agent-busy-rejoin": 200,
 		"agent-relay-answer": 240,

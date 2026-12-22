@@ -11,6 +11,7 @@ const { specatorMode } = await import('../../src/stores/appStore.js');
 const { beginLoad, endLoad, cancelLoad, updateLoad } = await import('../../src/lib/sceneLoader.js');
 const { placeholderStuckSeconds } = await import('../../src/lib/loadStates.js');
 const { navSuppressors, worldGrabDiverts } = await import('../../src/lib/vr/hooks.js');
+const { sessionHost } = await import('../../src/lib/connectionState.js');
 const sv = await import('../../src/lib/startView.js');
 
 /** a vector with the three bits startView touches */
@@ -29,6 +30,9 @@ function vec(x = 0, y = 0, z = 0) {
 			this.x = x;
 			this.y = y;
 			this.z = z;
+		},
+		toArray() {
+			return [this.x, this.y, this.z];
 		}
 	};
 }
@@ -57,6 +61,7 @@ beforeEach(() => {
 	now = 1000;
 	stalled = false;
 	sv.setStartViewClockForTest(() => now);
+	sessionHost.set(null);
 	sv.resetStartViewForTest();
 	cancelLoad({ superseded: true });
 	camera = { position: vec(-10, 10, 10), lookAt() {} };
@@ -262,6 +267,62 @@ describe('playing or spectating: the 1.21 rule, unchanged', () => {
 		expect(sv.startViewDebug().releasedBy).toBe('play');
 		expect(pose()).toEqual([1, 1, 1]);
 		void job;
+	});
+});
+
+describe('joining: the host\'s scene settings carry the view its scene opens on', () => {
+	const join = (host = 'host1') => sessionHost.set(host);
+	const back = () => sv.startViewDebug().hint?.kind;
+	it('a fresh page that joins opens on it, and Home goes there', () => {
+		join();
+		sv.openJoinedView(VIEW, 'host1');
+		expect(pose()).toEqual([4, 3, 8]);
+		expect(sv.currentStartView()).toEqual(VIEW);
+		expect(back()).toBe(undefined);
+	});
+	it('a guest who moved keeps their view and is offered the way back', () => {
+		join();
+		camera.position.set(1, 1, 1);
+		sv.openJoinedView(VIEW, 'host1');
+		expect(pose()).toEqual([1, 1, 1]);
+		expect(back()).toBe('back');
+	});
+	it('a page that had opened a scene of its own keeps its view', () => {
+		const job = beginLoad('Mine', 1);
+		sv.beginStartView(job, { position: [1, 2, 3], target: [0, 0, 0] });
+		sv.settleStartView(job);
+		endLoad(job);
+		sv.tickStartView();
+		join();
+		sv.openJoinedView(VIEW, 'host1');
+		expect(pose()).toEqual([1, 2, 3]);
+		expect(back()).toBe('back');
+		expect(sv.currentStartView()).toEqual(VIEW);
+	});
+	it('once per host: a view set later, or a link that came back, moves nobody', () => {
+		join();
+		sv.openJoinedView(null, 'host1'); // the scene had none when we joined
+		sv.openJoinedView(VIEW, 'host1');
+		expect(pose()).toEqual([-10, 10, 10]);
+		sessionHost.set(null);
+		join();
+		sv.openJoinedView(VIEW, 'host1');
+		expect(pose()).toEqual([-10, 10, 10]);
+	});
+	it('only the host\'s settings count, and a page that joined nobody (the host) never moves', () => {
+		sv.openJoinedView(VIEW, 'guest');
+		join();
+		sv.openJoinedView(VIEW, 'guest');
+		expect(pose()).toEqual([-10, 10, 10]);
+		sv.openJoinedView(VIEW, 'host1');
+		expect(pose()).toEqual([4, 3, 8]);
+	});
+	it('in Play or in VR the camera is not the editor\'s: the view is only remembered', () => {
+		isLocked.set(true);
+		join();
+		sv.openJoinedView(VIEW, 'host1');
+		expect(pose()).toEqual([-10, 10, 10]);
+		expect(sv.currentStartView()).toEqual(VIEW);
 	});
 });
 

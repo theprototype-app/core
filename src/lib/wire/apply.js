@@ -73,6 +73,7 @@ import { applyRemoteMusic } from '$lib/sceneMusic';
 import { applyRemoteSoundEdits } from '$lib/soundEdits';
 import { applyRemoteScenePanels } from '$lib/scenePanels.js'; // 67 S2
 import { applyRemoteScenePhysics } from '$lib/scenePhysics';
+import { openJoinedView } from '$lib/startView';
 import { applyRoomAnchorRemote, sendRoomAnchor } from '$lib/colocation';
 import { dropPeerColocation, sendColocationState, applyRemoteColocation } from '$lib/colocationPresence';
 import { applyRemoteScenePost, sendScenePost } from '$lib/scenePost';
@@ -411,6 +412,7 @@ export const APPLY = {
 	},
 	scenephysics(self, conn, data, dispatch) {
 		applyRemoteScenePhysics(data);
+		openJoinedView(data.startView, conn.peer); // a guest's page opens on the view the scene opens on
 		noteSceneEditFrom(data, conn.peer);
 	},
 	roomanchor(self, conn, data, dispatch) {

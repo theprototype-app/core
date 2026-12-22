@@ -326,6 +326,8 @@ export function applySelectionSet(uuids, openProperties = false, claim) {
 		} else {
 			const take = claim ? clean.filter((u) => claim.includes(u)) : clean;
 			if (take.length || !claim) peer.send(lockMessage(take, peer.peer.id));
+			// a lock set replaces the one before it; with nothing to take, what left the selection is let go one by one
+			else broadcastSelectionRelease(previous.filter((/** @type {string} */ u) => !clean.includes(u)));
 		}
 	}
 	// 15-O: explicit request (double-click / context menu / object list), a
@@ -354,6 +356,8 @@ function followSelection(openProperties) {
 
 /** 41 G13: what Interact took away, given back when it ends @type {string[]} */
 let interactStash = [];
+/** the ones of them we held the lock of @type {string[]} */
+let interactHeld = [];
 
 /** 41 G13: the stashed set (debug hook / tests) */
 export function interactStashed() {
@@ -381,6 +385,7 @@ export function setEditorMode(mode) {
 	const controls = get(TControls);
 	if (next === 'interact') {
 		interactStash = [...get(selectedObjects)];
+		interactHeld = heldOf(interactStash);
 		if (interactStash.length) deselectObject();
 		releaseMultiPivot();
 		if (controls && !get(isVRMode)) controls.detach();
@@ -394,9 +399,10 @@ export function setEditorMode(mode) {
 		}
 	} else {
 		const now = get(selectedObjects);
+		const held = now.length ? heldOf(now) : interactHeld;
 		const back = now.length ? [...now] : interactStash;
 		interactStash = [];
-		if (back.length) applySelectionSet(back);
+		if (back.length) applySelectionSet(back, false, held);
 	}
 	return next;
 }
@@ -604,12 +610,14 @@ export function selectionUuids() {
 
 // 141.18: a history restore of an object that went while selected puts it back INTO the selection (beside whatever
 // is selected now: one undo can restore several), and a history removal takes it out of the set
-registerPresenceSelection((uuid, on) => {
+registerPresenceSelection((uuid, on, held) => {
 	const set = get(selectedObjects);
-	if (on && !set.includes(uuid)) applySelectionSet([...set, uuid], false);
+	if (on && !set.includes(uuid)) applySelectionSet([...set, uuid], false, [...heldOf(set), ...(held ? [uuid] : [])]);
 	else if (!on && set.includes(uuid)) {
-		applySelectionSet(set.filter((u) => u !== uuid), false);
-		return true; // 191-int: it was selected (history keeps that for the step back)
+		const was = heldOf([uuid]).length ? 'held' : 'selected';
+		const rest = set.filter((u) => u !== uuid);
+		applySelectionSet(rest, false, heldOf(rest));
+		return was; // 191-int: it was selected (history keeps that for the step back), with its lock or without
 	}
 	return false;
 });
@@ -623,6 +631,7 @@ export function deleteObjectsByUuid(uuids) {
 	const gone = new Set(uuids);
 	const keep = get(selectedObjects).filter((/** @type {string} */ u) => !gone.has(u));
 	const held = heldOf(keep); // the locks as they were: an agent's delete must not lock what it only just made
+	const wasHeld = new Set(heldOf(get(selectedObjects)));
 	const wasSelected = new Set(get(selectedObjects)); // 141.18: undo gives these back selected
 	deselectObject();
 	/** @type {any} */
@@ -635,7 +644,7 @@ export function deleteObjectsByUuid(uuids) {
 		for (const uuid of uuids) {
 			const object = group?.getObjectByProperty('uuid', uuid);
 			if (!object) continue;
-			recordObjectPresence('delete', object, { selected: wasSelected.has(uuid) });
+			recordObjectPresence('delete', object, { selected: wasSelected.has(uuid), held: wasHeld.has(uuid) });
 			object.parent?.remove(object);
 			if (peer) peer.send({ type: 'delete', uuid, peerId: peer.peer.id });
 		}

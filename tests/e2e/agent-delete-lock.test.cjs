@@ -70,6 +70,19 @@ h.run(async () => {
 	h.check(second.most > 0.3, '1. the pendulum still swings (' + second.most + ' rad)');
 	h.check(!/stays? still/.test(second.answer.warning ?? ''), '1. and the answer names nothing left out');
 
+	const kit = await tool('create_objects', {
+		objects: [
+			{ kind: 'primitive', primitive: 'Box', params: [1, 1, 1], name: 'Crate', position: [8, 0.5, 0] },
+			{ kind: 'primitive', primitive: 'Box', params: [1, 1, 1], name: 'Lid', position: [8, 1.5, 0] }
+		],
+		groups: [{ name: 'Chest', members: ['Crate', 'Lid'] }]
+	});
+	await tool('delete_objects', { uuids: [kit.groups.Chest] });
+	const back = await tool('history', { action: 'undo' });
+	h.check(back.undone?.length === 1, '1. the agent deletes the group it just made and undoes that');
+	await sleep(500);
+	h.check((await locks()).length === 0, '1. the group is back without a lock (' + JSON.stringify(await locks()) + ')');
+
 	console.log('\n=== 2. a person\'s lock survives their own delete of something else ===');
 	await A.page.evaluate((u) => window.__tp.test.v1.objectActions.selectObject(u), bar);
 	const skipped = async () => {
@@ -87,7 +100,7 @@ h.run(async () => {
 	await tool('create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', params: [0.3, 0.3, 0.3], name: 'Faller', position: [3, 4, 0], mass: 1 }] });
 	const held = await swing(pendulum);
 	h.check(held.answer.simulating === true && held.most < 0.01, '3. the run starts and the held pendulum stays still');
-	h.check(/Pendulum stays still/.test(held.answer.warning ?? ''), '3. the answer says so by name (' + (held.answer.warning ?? 'no warning') + ')');
+	h.check(/"Pendulum" stays still/.test(held.answer.warning ?? ''), '3. the answer says so by name (' + (held.answer.warning ?? 'no warning') + ')');
 
 	await bounded(B.client.close().catch(() => {}), 10000);
 	await h.finish(browser);

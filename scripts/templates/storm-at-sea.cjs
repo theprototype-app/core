@@ -81,8 +81,8 @@ module.exports = {
 			type: 'box',
 			name: 'Ship',
 			...DARK,
-			size: [5.2, 1.7, 13],
-			bevel: 0.7,
+			size: [5.2, 1.5, 13],
+			bevel: 0.6,
 			pos: [0, 0.35, 0],
 			physics: { mode: 'dynamic', mass: 9000, collider: 'hull', friction: 0.9, floats: { density: 420 } },
 			children: [

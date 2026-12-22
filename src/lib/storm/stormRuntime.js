@@ -234,9 +234,9 @@ function layBolt(mesh, strike, eye, far) {
 		across(s + 1, END);
 		const w = d[i + 6];
 		// thin and faint towards a tip; the trunk narrows in its last few joints, where it meets the ground
-		const next = s + 1 < last ? d[i + shape.stride + 6] : first === 0 ? 0.15 : 0;
-		const a = first === 0 ? Math.min(w, 0.15 + (last - s) * 0.2) : w;
-		const b = first === 0 ? Math.min(next, 0.15 + (last - s - 1) * 0.2) : next;
+		const next = s + 1 < last ? d[i + shape.stride + 6] : first === 0 ? 0.35 : 0;
+		const a = first === 0 ? Math.min(w, 0.35 + (last - s) * 0.2) : w;
+		const b = first === 0 ? Math.min(next, 0.35 + (last - s - 1) * 0.2) : next;
 		point(s, A);
 		point(s + 1, B);
 		for (const [k, p, q, sign, e] of /** @type {[number, any, any, number, number][]} */ ([[0, A, PREV, -1, a], [1, A, PREV, 1, a], [2, B, END, -1, b], [3, B, END, 1, b]])) {
@@ -267,9 +267,11 @@ function layGlow(mesh, strike, eye) {
 	const pos = mesh.geometry.attributes.position, color = mesh.geometry.attributes.color;
 	// bright close around the bolt, a wide soft light over the rest; a sheet has no core
 	const core = strike.kind === 'sheet' ? 0.35 : 1;
+	// one that strikes beside you lights the whole sky, not only the part it came from
+	const all = 0.05 + 0.3 * Math.exp(-Math.hypot(strike.x - eye.x, strike.z - eye.z) / 250);
 	for (let i = 0; i < pos.count; i++) {
 		const dot = pos.getX(i) * A.x + pos.getY(i) * A.y + pos.getZ(i) * A.z;
-		const near = 0.05 + 0.32 * Math.exp((dot - 1) * 2.5) + core * Math.exp((dot - 1) * 22);
+		const near = all + 0.32 * Math.exp((dot - 1) * 2.5) + core * Math.exp((dot - 1) * 22);
 		// it thins out into the haze at the horizon, never a line
 		const low = Math.min(1, pos.getY(i) / 0.14);
 		color.setW(i, Math.min(1, near) * low * low * (3 - 2 * low));

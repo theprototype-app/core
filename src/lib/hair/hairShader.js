@@ -395,7 +395,8 @@ void hsStrand() {
 	width *= max(taper, min(1.0, 0.7 * far / max(width * hsView.x, 1e-6))) * (t > ends + 1e-3 ? 0.0 : 1.0);
 	hsGone = stay <= 0.0;
 	hsP = p + side * position.x * width;
-	hsT = T;
+	// where it comes up it leans out of the head: lit like that, every root glints by itself
+	hsT = normalize(T - up * dot(T, up) * (1.0 - smoothstep(0.1, 0.5, t)) * (1.0 - smoothstep(0.6, 0.9, dot(T, up))));
 	// round the head, and soaked, round its own lock
 	hsN = normalize(up * 1.15 - T * dot(up, T) * 0.6 - normalize(lock + up * 1e-5) * 0.7 * hsWet * smoothstep(0.1, 0.5, t) * min(1.0, 0.3 * reach / max(length(lock), 1e-5)));
 	// new hair at a crown comes up among the old: it is told apart only further down

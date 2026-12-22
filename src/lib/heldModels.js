@@ -1,5 +1,5 @@
 // A MODEL TOO LARGE FOR A STEP'S JSON keeps its undo: the create / delete step holds the object itself, and it goes back
-// to the peers the way a placed model does. Loaded with the editor only (editorTools.js): it registers itself with
+// to the peers the way a placed model does. Loaded with the editor only (App.svelte): it registers itself with
 // history.js, which is in the play page's first load and stays small.
 import { get } from 'svelte/store';
 import { peers } from '../stores/appStore';

@@ -3,4 +3,3 @@
 import './snapEngine';
 import './terrainSculpt';
 import './scatterEdit';
-import './heldModels.js'; // undo of a model too large for a step's JSON

@@ -43,6 +43,8 @@ import { ENV_RIG_SUN } from './shadowFitCore.js';
 import { shadowLevelOf, drawnShadowLevel, shadowTierOf } from './shadows/shadowLevelCore.js';
 import { isHeadsetUA } from './hdri/hdriCore.js';
 export { shadowLevelOf, drawnShadowLevel };
+import { windOf } from './wind/windOf.js';
+import { setSceneWind } from './wind/windField.js';
 
 // Environment v2 (phase 70). Everything environmental lives under ONE group at
 // the scene root: `environment-root` — the preset rig (hemi+sun) plus any
@@ -803,7 +805,7 @@ function commit(partial, replicate = true) {
 /**
  * 85 H4 / H5 / H7: a whole environment state through the one write path — the agent's set_sky / set_light
  * and their undo (the `environment` history kind, ai/sceneSetupHistory.js). Persists, applies, replicates.
- * @param {{preset?: string, exposure?: number, customPreset?: any, lights?: any[], lodBias?: number, shadowLevel?: string, looks?: any, rain?: any}} state
+ * @param {{preset?: string, exposure?: number, customPreset?: any, lights?: any[], lodBias?: number, shadowLevel?: string, looks?: any, rain?: any, wind?: any}} state
  */
 export function commitEnvironment(state) {
 	commit({
@@ -816,7 +818,9 @@ export function commitEnvironment(state) {
 		// tpenv-v1: the scene's named looks ride the same step (an entry from before them has none and leaves them alone)
 		...(state.looks !== undefined ? { looks: looksOf(state) } : {}),
 		// the rain rides it the same way: null clears it, a caller that does not name it leaves it alone
-		...(state.rain !== undefined ? { rain: rainOf(state.rain) ?? undefined } : {})
+		...(state.rain !== undefined ? { rain: rainOf(state.rain) ?? undefined } : {}),
+		// the wind too: only a caller that names it changes it (null = still air)
+		...(state.wind !== undefined ? { wind: windOf(state.wind) ?? undefined } : {})
 	});
 }
 
@@ -1176,6 +1180,7 @@ export function applyRemoteEnvironment(data) {
 		...(shadowLevelOf(data.shadowLevel) !== 'basic' ? { shadowLevel: shadowLevelOf(data.shadowLevel) } : {}),
 		...(looksOf(data) ? { looks: looksOf(data) } : {}),
 		...(rainOf(data.rain) ? { rain: rainOf(data.rain) } : {}),
+		...(windOf(data.wind) ? { wind: windOf(data.wind) } : {}),
 		changedAt: data.changedAt
 	});
 	applyEnvironment();
@@ -1202,6 +1207,18 @@ export function setSceneLodBias(value) {
 }
 
 environment.subscribe((state) => sceneLodBias.set(lodBiasOf(state)));
+
+// SCENE WIND: `environment.wind` {direction, strength, gust}, absent = still air. It rides this singleton like the
+// LOD bias (saved, sent in the handshake, latest change wins) and everything it moves is a pure function of the
+// shared clock, so a gust is never sent. Consumers read wind/windField.js, a leaf, not this module.
+environment.subscribe((state) => setSceneWind(windOf(state.wind)));
+
+/** Configure Scene, Wind: set the scene's wind (replicated). @param {any} wind null = still air */
+export function setWind(wind) {
+	const v = windOf(wind);
+	if (JSON.stringify(v) === JSON.stringify(windOf(get(environment).wind))) return;
+	commit({ wind: v ?? undefined });
+}
 environment.subscribe((state) => sceneShadowsOff.set(shadowLevelOf(state.shadowLevel) === 'off'));
 // 106: the Cinematic view (Far drawn as Soft) and an XR session (the headset tier) re-apply through hooks the lazy
 // chunk wires the first time it loads: both only change what a Soft / Far scene draws, and such a scene has
@@ -1308,7 +1325,8 @@ export function environmentSnapshot() {
 		lodBiasOf(state) === 1 &&
 		shadowLevelOf(state.shadowLevel) === 'basic' &&
 		!looksOf(state) &&
-		!rain;
+		!rain &&
+		!windOf(state.wind);
 	if (stock) return null;
 	return {
 		preset: state.preset,
@@ -1319,6 +1337,7 @@ export function environmentSnapshot() {
 		...(shadowLevelOf(state.shadowLevel) !== 'basic' ? { shadowLevel: shadowLevelOf(state.shadowLevel) } : {}),
 		...(looksOf(state) ? { looks: looksOf(state) } : {}),
 		...(rain ? { rain } : {}),
+		...(windOf(state.wind) ? { wind: windOf(state.wind) } : {}),
 		changedAt: state.changedAt ?? 0
 	};
 }
@@ -1342,6 +1361,7 @@ export function environmentRestore(payload, replicate = false) {
 				...(shadowLevelOf(payload.shadowLevel) !== 'basic' ? { shadowLevel: shadowLevelOf(payload.shadowLevel) } : {}),
 				...(looksOf(payload) ? { looks: looksOf(payload) } : {}),
 				...(rainOf(payload.rain) ? { rain: rainOf(payload.rain) } : {}),
+				...(windOf(payload.wind) ? { wind: windOf(payload.wind) } : {}),
 				changedAt: nextStamp(get(environment).changedAt || 0)
 			}
 		: { ...defaultState(), ...(looksOf(payload) ? { looks: looksOf(payload) } : {}), changedAt: nextStamp(get(environment).changedAt || 0) };

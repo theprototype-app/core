@@ -1,10 +1,11 @@
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
 import { addDeformer, removeDeformer, hasDeformer } from '../vertexDeform.js';
-import { swayParams, flowOffset, clampNum, SWAY_DEFAULTS, WATER_DEFAULTS } from './swayCore.js';
+import { swayParams, blownSway, windRatio, flowOffset, clampNum, SWAY_DEFAULTS, WATER_DEFAULTS } from './swayCore.js';
 import { localBounds } from './tweenNodes.js';
 import { proceduralMaps } from '../materialPresetMaps.js';
 import { registerParkHook } from '../parkHooks.js';
+import { hasWind, windAt } from '../wind/windField.js';
 
 // 85 N5 — WIND SWAY (plants, flags, banners, curtains) and FLOWING WATER (a river, a fountain
 // basin, an aquarium surface), the THREE half. A LEAF: three, the pure core, vertexDeform (the
@@ -20,6 +21,7 @@ import { registerParkHook } from '../parkHooks.js';
 const vA = new THREE.Vector3();
 const qA = new THREE.Quaternion();
 const mA = new THREE.Matrix4();
+const air = [0, 0, 0];
 
 const SWAY_DECL = /* glsl */ `
 uniform mat4 wsToRoot;
@@ -239,8 +241,16 @@ export function applyWindSway(object, data, time, ctx) {
 	const dir = (clampNum(data?.direction, SWAY_DEFAULTS.direction, -360, 360) * Math.PI) / 180;
 	object.updateWorldMatrix(true, false);
 	object.getWorldQuaternion(qA).invert();
-	vA.set(Math.cos(dir), 0, -Math.sin(dir)).applyQuaternion(qA).normalize();
-	const p = swayParams(data, box, vA.toArray(), time);
+	vA.set(Math.cos(dir), 0, -Math.sin(dir));
+	let drive = data;
+	if (data?.source === 'scene' && hasWind()) {
+		// the scene wind (with its gust, and any fan) where the object stands takes over heading and strength
+		const e = object.matrixWorld.elements;
+		windAt(e[12], e[13], e[14], time, air);
+		drive = blownSway(data, air);
+		if (drive.strength > 0) vA.fromArray(air);
+	}
+	const p = swayParams(drive, box, vA.applyQuaternion(qA).normalize().toArray(), time);
 	for (const m of d.meshes) {
 		const u = m.uniforms;
 		relTo(m.mesh, object, u.wsToRoot.value);
@@ -262,7 +272,13 @@ export function applyWaterFlow(object, data, time, ctx) {
 	const d = deformFor(ctx.key, 'waterflow', object, data);
 	if (!d) return null;
 	const [ou, ov] = flowOffset(data, time);
-	const swell = clampNum(data?.swell, WATER_DEFAULTS.swell, 0, 2);
+	let swell = clampNum(data?.swell, WATER_DEFAULTS.swell, 0, 2);
+	if (data?.source === 'scene' && hasWind()) {
+		object.updateWorldMatrix(true, false);
+		const e = object.matrixWorld.elements;
+		windAt(e[12], e[13], e[14], time, air);
+		swell = Math.min(2, swell * windRatio(air));
+	}
 	const k = (2 * Math.PI) / clampNum(data?.swellSize, WATER_DEFAULTS.swellSize, 0.1, 100);
 	const phase = (time * 0.25) % 1000;
 	for (const m of d.meshes) {
@@ -290,7 +306,7 @@ export function resetSwayNodes() {
 
 /** debug: what the sway runtime holds */
 export function swayNodesDebug() {
-	return Object.fromEntries([...live].map(([k, d]) => [k, { kind: d.kind, meshes: d.meshes.length, flowing: d.meshes.filter((m) => !!m.maps?.ownNormal || !!m.maps?.ownMap).length }]));
+	return Object.fromEntries([...live].map(([k, d]) => [k, { kind: d.kind, meshes: d.meshes.length, ...(d.kind === 'windsway' ? { strength: d.meshes[0]?.uniforms.wsDrive?.value.x ?? 0 } : {}), flowing: d.meshes.filter((m) => !!m.maps?.ownNormal || !!m.maps?.ownMap).length }]));
 }
 
 // a serializer's park: the authored maps in for the save (the clone keeps the original's uuid,

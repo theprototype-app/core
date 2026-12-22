@@ -22,7 +22,8 @@ import { hdriOf } from '$lib/hdri/hdriCore.js';
 import { scenePhysicsState_ } from '$lib/scenePhysics';
 import { callerOf } from '$lib/agent/confirmCore.js';
 import { normalizeStartMark, normalizeStarts, startsValue } from '$lib/startSettings';
-import { planSky, planNamedLook, looksWithSaved, planLight, planSpawn, planStarts, planOpeningView, planPlayCamera } from './sceneSetupCore.js';
+import { windOf } from '$lib/wind/windOf.js';
+import { planSky, planWind, planNamedLook, looksWithSaved, planLight, planSpawn, planStarts, planOpeningView, planPlayCamera } from './sceneSetupCore.js';
 import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
 import { aiTool } from '../agent/catalog/index.js';
 
@@ -47,10 +48,11 @@ function envNow() {
 }
 
 /** a scene-wide question asked as THIS call (its own options say who it is)
- * @param {import('./tools.js').ToolOpts | undefined} opts @param {string} tool @param {any} args @param {string} summary @param {() => any} apply */
-async function gated(opts, tool, args, summary, apply) {
+ * @param {import('./tools.js').ToolOpts | undefined} opts @param {string} tool @param {any} args @param {string} summary @param {() => any} apply
+ * @param {{askAs?: string}} [only] */
+async function gated(opts, tool, args, summary, apply, only) {
 	const { gateScenewide } = await import('$lib/agent/confirmGate');
-	return gateScenewide(tool, args, { summary, apply }, callerOf(opts));
+	return gateScenewide(tool, args, { summary, apply }, callerOf(opts), only);
 }
 
 /**
@@ -108,7 +110,8 @@ async function setSkyTool(input, opts) {
 		commitEnvironment(after);
 		h.recordEnvironment(before);
 		return { updated: [{ environment: true, ok: true }], ...describeEnvironment(), ...(now.saveAs ? { savedLook: now.saveAs } : {}), ...(ref.fetched ? { fetched: ref.fetched } : {}), ...(now.warnings.length ? { warnings: now.warnings } : {}) };
-	});
+		// an answer that stands for the sky was given before it could carry a wind: a wind asks each time
+	}, args?.wind !== undefined ? { askAs: 'set_wind' } : undefined);
 }
 
 /** the rain fields a call may set @param {any} r */
@@ -119,6 +122,18 @@ function rainFields(r) {
 /** set_sky's plan: a named look (tpenv-v1) under planSky's own fields
  * @param {any} args @param {any} layers @returns {{state: any, words: string[], warnings: string[], saveAs: string | null} | {error: string}} */
 function skyPlan(args, layers) {
+	if (args?.wind === undefined) return lookPlan(args, layers);
+	const air = planWind(args.wind, get(environment).wind);
+	if ('error' in air) return air;
+	const { wind: _wind, ...rest } = args;
+	const more = Object.keys(rest).some((k) => !['confirmId', 'wait'].includes(k) && rest[k] !== undefined);
+	const p = more ? lookPlan(rest, layers) : { state: {}, words: [], warnings: [], saveAs: null };
+	return 'error' in p ? p : { ...p, state: { ...p.state, wind: air.wind }, words: [...p.words, air.words] };
+}
+
+/** the look half of it @param {any} args @param {any} layers
+ * @returns {{state: any, words: string[], warnings: string[], saveAs: string | null} | {error: string}} */
+function lookPlan(args, layers) {
 	const named_ = planNamedLook(args, layers);
 	if ('error' in named_) return named_;
 	const cur = envNow();
@@ -194,6 +209,7 @@ function describeEnvironment() {
 		rain: s.rain ? { level: s.rain.level, puddles: s.rain.puddles, dry: s.rain.dry, shelter: s.rain.shelter } : null,
 		// 106: what the scene asks (everyone) and what this tab draws (its device tier may draw less)
 		shadowQuality: s.shadowLevel ?? 'basic',
+		wind: windOf(s.wind),
 		shadowQualityDrawnHere: drawnSceneShadowLevel(),
 		envLights: (s.lights ?? []).map((/** @type {any} */ l) => ({ id: l.id, kind: l.kind, color: l.color, intensity: l.intensity, position: l.position, ...(l.groundColor ? { groundColor: l.groundColor } : {}) }))
 	};

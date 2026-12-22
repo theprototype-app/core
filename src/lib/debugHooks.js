@@ -160,6 +160,9 @@ export const DEBUG_HOOKS = [
 	['tweenCore', () => import('./motion/tweenCore.js')],
 	// 85 N5: Wind Sway + Flowing Water
 	['swayNodes', () => import('./motion/swayNodes.js')],
+	// scene wind: the live field and the scattered plants in it
+	['windField', () => import('./wind/windField.js')],
+	['scatterWind', () => import('./wind/scatterWind.js')],
 	// 85 N3: Ambient Animal
 	['ambientNodes', () => import('./motion/ambientNodes.js')],
 	// 85 I1: a Grabbable's return glides (suites read grabReturnDebug)

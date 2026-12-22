@@ -338,6 +338,8 @@ export function writeTorn(plan, p, nr, pos, nrm) {
 		const ol = Math.hypot(out[0], out[1], out[2]) || 1;
 		const half = 0.0009 + thick * 0.0006;
 		// long ones are limp and hang; short ones stand out from the weave
+		// it starts well inside the cloth: the edge over it is eaten away unevenly (clothLook.js)
+		const root0 = Math.min(ol * 0.75, 0.03);
 		const limp = Math.min(1, long / 0.016);
 		const coil = long * (0.14 + 0.16 * thick);
 		const turns = (1 + 2 * thick) * (lean < 0 ? -1 : 1);
@@ -347,7 +349,6 @@ export function writeTorn(plan, p, nr, pos, nrm) {
 		const turn = (/** @type {number[]} */ d) => N[0] * (U[1] * d[2] - U[2] * d[1]) + N[1] * (U[2] * d[0] - U[0] * d[2]) + N[2] * (U[0] * d[1] - U[1] * d[0]);
 		const flip = turn(way) * turn(O) < 0 ? -1 : 1;
 		for (let j = 0; j <= JOINTS; j++) {
-			// the first joint is inside the ragged edge
 			const w = j / JOINTS;
 			const go = j ? w * (1 - limp * 0.55 * w) : 0;
 			const sink = limp * w * w * 0.85;
@@ -358,7 +359,7 @@ export function writeTorn(plan, p, nr, pos, nrm) {
 				const u = along[q] / wide;
 				const o = out[q] / ol;
 				const n = nr[a + q];
-				const at = root[q] + (j ? o * go * long : -o * ol * EATEN) + u * (swing * long + ca) + n * sa - (q === 1 ? sink * long : 0);
+				const at = root[q] + (j ? o * go * long : -o * root0) + u * (swing * long + ca) + n * sa - (q === 1 ? sink * long : 0);
 				if (j === JOINTS) pos[v + q] = at;
 				else {
 					const side = u * half * (1 - w * 0.5) * (j ? flip : 1);

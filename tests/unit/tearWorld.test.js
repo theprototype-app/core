@@ -174,9 +174,10 @@ describe('the edge of a tear, drawn', () => {
 		for (let i = 0; i < soft.length / 3; i++) if (at(torn.particles, i).every((v) => Math.abs(v) > 0.999)) expect(at(soft, i)).toEqual(at(torn.particles, i));
 	});
 	it('threads face the way their sheet does', () => {
-		const s = sheet(1, 1, 9, 9);
-		const torn = tearSheet(s.positions, s.index, [[-0.6, 0.01, 0, 0.6, 0.01, 0]]);
-		const plan = tornPlan(torn, () => [0, 0], { fray: 1, threads: 400, smooth: false });
+		// many threads: a few clumps are no sample
+		const s = sheet(5, 5, 41, 41);
+		const torn = tearSheet(s.positions, s.index, [-2, -1, 0.01, 1, 2].map((y) => [-3, y, 0, 3, y, 0]));
+		const plan = tornPlan(torn, () => [0, 0], { fray: 1, threads: 4000, smooth: false });
 		const [pos, nrm] = [new Float32Array(plan.verts * 3), new Float32Array(plan.verts * 3)];
 		writeTorn(plan, torn.particles, normalsOf(torn.particles, torn.triangles, new Float32Array(torn.particles.length)), pos, nrm);
 		const facing = (t) => {
@@ -185,8 +186,8 @@ describe('the edge of a tear, drawn', () => {
 		};
 		let [same, all] = [0, 0];
 		for (let t = 0; t < plan.index.length / 3; t++) if (plan.index[t * 3] >= plan.count) (all++, (same += facing(t) > 0 === facing(0) > 0 ? 1 : 0));
-		expect(all).toBeGreaterThan(50);
-		expect(same / all).toBeGreaterThan(0.75); // the ones that hang lean over
+		expect(all).toBeGreaterThan(2000);
+		expect(same / all).toBeGreaterThan(0.8); // the ones that hang lean over
 	});
 });
 

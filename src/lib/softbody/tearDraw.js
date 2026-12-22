@@ -72,28 +72,29 @@ export function tornPlan(s, uvAt, o) {
 		index.push(corner[0], half[0], half[2], half[0], corner[1], half[1], half[2], half[1], corner[2], half[0], half[1], half[2]);
 	}
 	const count = eat.length;
-	// ---- threads: 5 vertices each, a ribbon that thins to nothing
-	const per = o.threads > 0 && edges.length ? Math.min(7, o.threads / edges.length) * Math.min(1, o.fray * 1.6) : 0;
+	// ---- threads: 7 vertices each, a curling ribbon that thins to nothing
+	const per = o.threads > 0 && edges.length ? Math.min(5, o.threads / edges.length) * Math.min(1, o.fray * 1.6) : 0;
 	/** @type {number[]} */
 	const thread = [];
 	/** @type {number[]} */
 	const how = [];
 	edges.forEach((e, i) => {
-		const many = Math.floor(per + dice(i, 3));
+		// in tufts: some places frayed, some torn clean
+		const many = Math.floor(per * 2 * dice(e.a * 3 + e.b, 4) ** 1.5 + dice(i, 3));
 		for (let k = 0; k < many; k++) {
 			const r = dice(e.a * 13 + e.b, 10 + k);
 			// most are short, a few hang out far
-			const long = (0.012 + 0.075 * r * r * r) * (0.4 + o.fray * 1.2);
+			const long = (0.006 + 0.02 * r + 0.09 * r ** 7) * (0.4 + o.fray * 1.2);
 			thread.push(e.a, e.b, e.c);
-			how.push((k + dice(e.b, 20 + k)) / many, long, (dice(e.a, 30 + k) - 0.5) * 1.6, dice(e.b * 7 + e.a, 40 + k));
-			const v = count + (thread.length / 3 - 1) * 5;
-			index.push(v, v + 1, v + 2, v + 1, v + 3, v + 2, v + 2, v + 3, v + 4);
-			for (let q = 0; q < 5; q++) uv.push(e.uv[0], e.uv[1]);
+			how.push((k + dice(e.b, 20 + k)) / many, long, (dice(e.a, 30 + k) - 0.5) * 2.4, dice(e.b * 7 + e.a, 40 + k));
+			const v = count + (thread.length / 3 - 1) * 7;
+			index.push(v, v + 1, v + 2, v + 1, v + 3, v + 2, v + 2, v + 3, v + 4, v + 3, v + 5, v + 4, v + 4, v + 5, v + 6);
+			for (let q = 0; q < 7; q++) uv.push(e.uv[0], e.uv[1]);
 		}
 	});
 	return {
 		count,
-		verts: count + (thread.length / 3) * 5,
+		verts: count + (thread.length / 3) * 7,
 		spot: new Uint32Array(spot),
 		eat: new Float32Array(eat),
 		thread: new Uint32Array(thread),
@@ -134,7 +135,7 @@ export function writeTorn(plan, p, nr, pos, nrm) {
 		l = Math.sqrt(l) || 1;
 		for (let q = 0; q < 3; q++) nrm[k + q] /= l;
 	}
-	for (let i = 0, k = count * 3; i < thread.length / 3; i++, k += 15) {
+	for (let i = 0, k = count * 3; i < thread.length / 3; i++, k += 21) {
 		const [a, b, c] = [thread[i * 3] * 3, thread[i * 3 + 1] * 3, thread[i * 3 + 2] * 3];
 		const [t, long, lean, thick] = [how[i * 4], how[i * 4 + 1], how[i * 4 + 2], how[i * 4 + 3]];
 		const along = [p[b] - p[a], p[b + 1] - p[a + 1], p[b + 2] - p[a + 2]];
@@ -146,20 +147,29 @@ export function writeTorn(plan, p, nr, pos, nrm) {
 		const s = (out[0] * along[0] + out[1] * along[1] + out[2] * along[2]) / (wide * wide);
 		for (let q = 0; q < 3; q++) out[q] -= along[q] * s;
 		const ol = Math.hypot(out[0], out[1], out[2]) || 1;
-		const half = 0.0008 + thick * 0.0009;
+		const half = 0.0005 + thick * 0.0006;
+		// long ones are limp and hang; short ones stand out from the weave
+		const limp = Math.min(1, long / 0.05);
+		const curl = (thick - 0.5) * 0.7;
 		for (let q = 0; q < 3; q++) {
 			const u = along[q] / wide;
 			const o = out[q] / ol;
-			// it starts inside the ragged edge, leans, and its end hangs
+			const n = nr[a + q];
+			const down = q === 1 ? long * limp : 0;
+			const side = u * half;
+			// it starts inside the ragged edge
 			const r0 = root[q] - o * ol * EATEN;
-			const r1 = root[q] + (o + u * lean * 0.5) * long * 0.55 - (q === 1 ? long * 0.08 : 0);
-			const r2 = root[q] + (o * 0.8 + u * lean) * long - (q === 1 ? long * 0.4 : 0);
-			pos[k + q] = r0 - u * half;
-			pos[k + 3 + q] = r0 + u * half;
-			pos[k + 6 + q] = r1 - u * half * 0.8;
-			pos[k + 9 + q] = r1 + u * half * 0.8;
-			pos[k + 12 + q] = r2;
-			for (let v = 0; v < 5; v++) nrm[k + v * 3 + q] = nr[a + q];
+			const r1 = root[q] + (o * 0.4 + u * lean * 0.25 + n * curl * 0.4) * long - down * 0.06;
+			const r2 = root[q] + (o * (0.75 - limp * 0.25) + u * lean * 0.6 + n * curl * 0.3) * long - down * 0.35;
+			const r3 = root[q] + (o * (0.9 - limp * 0.5) + u * lean * 0.75 - n * curl * 0.3) * long - down * 0.8;
+			pos[k + q] = r0 - side;
+			pos[k + 3 + q] = r0 + side;
+			pos[k + 6 + q] = r1 - side;
+			pos[k + 9 + q] = r1 + side;
+			pos[k + 12 + q] = r2 - side * 0.7;
+			pos[k + 15 + q] = r2 + side * 0.7;
+			pos[k + 18 + q] = r3;
+			for (let v = 0; v < 7; v++) nrm[k + v * 3 + q] = n;
 		}
 	}
 }

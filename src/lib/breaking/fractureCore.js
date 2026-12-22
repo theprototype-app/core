@@ -466,7 +466,7 @@ function cracks(b, size, thin, at, count, rnd) {
 	/** @param {Corner[]} cell */
 	const rated = (cell) => {
 		const [x, y] = [cell.reduce((n, c) => n + c.x, 0) / cell.length, cell.reduce((n, c) => n + c.y, 0) / cell.length];
-		return { cell, x, y, score: areaOf(cell) / (Math.hypot(x, y) + reach * 0.012) ** 1.75 };
+		return { cell, x, y, score: areaOf(cell) / (Math.hypot(x, y) + reach * 0.006) ** 1.95 };
 	};
 	const cells = Array.from({ length: spokes }, (_, i) => rated(half(half(around, i, -1), (i + 1) % spokes, 1)));
 	for (let tries = 0; cells.length < count && tries < count * 4; tries++) {

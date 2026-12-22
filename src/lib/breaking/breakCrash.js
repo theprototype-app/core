@@ -139,12 +139,18 @@ void main() {
 
 /** an uneven little lump */
 function chip() {
-	const g = new THREE.OctahedronGeometry(1).toNonIndexed();
+	const g = new THREE.IcosahedronGeometry(1).toNonIndexed();
 	const p = g.attributes.position;
+	// a lump with a few sides knocked flat
+	const flat = [[0.8, 0.5, 0.33, 0.42], [-0.5, 0.8, -0.33, 0.5], [0.1, -0.9, 0.42, 0.46], [-0.6, -0.2, 0.77, 0.55]];
 	for (let i = 0; i < p.count; i++) {
-		const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)];
-		const k = 0.72 + 0.5 * Math.abs(Math.sin(x * 12.9 + y * 78.2 + z * 37.7));
-		p.setXYZ(i, x * k + y * 0.2, y * k, z * k + x * 0.25);
+		const v = [p.getX(i), p.getY(i), p.getZ(i)];
+		const k = 0.85 + 0.35 * Math.abs(Math.sin(v[0] * 12.9 + v[1] * 78.2 + v[2] * 37.7));
+		for (const [a, b, c, d] of flat) {
+			const over = v[0] * a + v[1] * b + v[2] * c - d;
+			if (over > 0) [v[0], v[1], v[2]] = [v[0] - a * over, v[1] - b * over, v[2] - c * over];
+		}
+		p.setXYZ(i, v[0] * k, v[1] * k, v[2] * k);
 	}
 	g.computeVertexNormals();
 	return g;
@@ -211,7 +217,7 @@ export function crashAt(it, at, w, pieces, dv = 0) {
 		p.y = Math.max(p.y, floor + 0.02);
 		const big = i < fists ? Math.min(0.1, size * (0.09 + rnd() ** 1.6 * 0.2)) : Math.min(0.09, size * (0.022 + rnd() ** 4 * 0.12));
 		const tone = color.clone().multiplyScalar(0.7 + rnd() * 0.5);
-		bits.push({ p, v, r: new THREE.Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize(), w: (rnd() - 0.5) * 30, turn: rnd() * 6, age: 0, life: LIES + rnd() * lies, size: big, shape, color: tone, floor, still: false });
+		bits.push({ p, v, r: new THREE.Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize(), w: (rnd() - 0.5) * 30, turn: rnd() * 6, age: 0, life: LIES + rnd() * lies, size: big, shape: shape.map((s) => s * (0.75 + rnd() * 0.5)), color: tone, floor, still: false });
 	}
 }
 

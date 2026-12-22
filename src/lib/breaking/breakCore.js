@@ -141,7 +141,7 @@ export function strike(web, cfg, gone, blow) {
 	const far = (/** @type {number} */ id) => Math.hypot(.../** @type {number[]} */ (web.center.get(id)).map((v, k) => v - blow.p[k]));
 	if (blow.all) return { loose: left, falls: [] };
 	// glass lets go further than brick does
-	const give = cfg.pattern === 'glass' ? 1.5 : cfg.pattern === 'wood' ? 0.95 : 0.8;
+	const give = cfg.pattern === 'glass' ? 1.5 : cfg.pattern === 'wood' ? 0.95 : cfg.pattern === 'stone' ? 1.1 : 0.8;
 	const reach = Math.max(blow.radius ?? 0, web.reach * give * Math.sqrt(blow.w));
 	const near = left.map((id) => ({ id, far: far(id) })).sort((a, b) => a.far - b.far);
 	// a blow far from what is left of it hits nothing

@@ -76,7 +76,7 @@ export async function runBuildProgram(job, opts = {}) {
 				try {
 					where = String(guest.callRaw('__where', []) ?? '').replace(/[^\w .,;()]/g, '').slice(0, 120);
 				} catch {}
-				e.message = 'the program ran longer than ' + (opts.runMs ?? BUILD_RUN_MS) / 1000 + ' s and was stopped' + (where ? ' (' + where + ')' : '') + ': an endless loop, or textures / surfaces too fine';
+				e.message = 'the program ran longer than ' + (opts.runMs ?? BUILD_RUN_MS) / 1000 + ' s and was stopped' + (where ? ' (' + where + ')' : '') + ': an endless loop, or textures / surfaces too fine' + (/in texture/.test(where) ? ' (tileNoise at the texture\'s own u and v is the fastest noise)' : '');
 			}
 			// the engine ends when its memory is full (engine.js guestMemory), and when its stack ran over
 			else if (/out of memory/i.test(String(e?.message)) || (e?.name === 'SandboxReset' && guest.life.hog !== undefined))

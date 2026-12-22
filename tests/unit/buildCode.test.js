@@ -115,6 +115,11 @@ describe('a program that goes wrong', () => {
 		expect((await run('add(box(1, 1, 1))')).triangles).toBe(12);
 	});
 
+	it('a texture that takes too long names the faster noise', async () => {
+		expect((await run('texture(1024, (u, v) => ({ rough: fbm(u * 90, v * 90, 0.5, 8) }));', { runMs: 200 })).error).toMatch(/in texture 1 .*tileNoise/);
+		expect((await run('for (;;) {}', { runMs: 100 })).error).not.toMatch(/tileNoise/);
+	});
+
 	it('has no network, page, storage, clock or unseeded random', async () => {
 		const names = ['fetch', 'XMLHttpRequest', 'WebSocket', 'importScripts', 'indexedDB', 'window', 'document', 'self', 'postMessage', 'process', 'require', 'localStorage', 'setTimeout', '__host', '__limits', '__seed'];
 		const out = await run('log(' + JSON.stringify(names) + '.filter((n) => typeof globalThis[n] !== "undefined")); add(box(1, 1, 1));');

@@ -53,6 +53,9 @@ export const GUEST_BUILD = String.raw`
 	const rand = (a = 1, b) => (b === undefined ? random() * a : a + random() * (b - a));
 	const pick = (list) => list[floor(random() * list.length)];
 	const hash = (x, y, z) => { let h = imul(x, 374761393) ^ imul(y, 668265263) ^ imul(z, 1440662683) ^ SEED; h = imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+	// the corners of the cells drawn last: the next pixel is nearly always in one of them, and four or eight hashes
+	// cost more than the rest of the noise. One line = one cell: x0, y0, z, the wrapped far sides, then its corners
+	const cellAt = new Int32Array(256 * 6).fill(0x7fffffff), cellOf = new Float64Array(256 * 8);
 	// value noise, -1..1; px / py = the period in cells (tileable), 0 = none
 	const vnoise = (x, y, z, px, py) => {
 		const xi = floor(x), yi = floor(y), zi = floor(z);
@@ -61,12 +64,21 @@ export const GUEST_BUILD = String.raw`
 		let x0 = xi, x1 = xi + 1, y0 = yi, y1 = yi + 1;
 		if (px) { x0 = ((x0 % px) + px) % px; x1 = (x0 + 1) % px; }
 		if (py) { y0 = ((y0 % py) + py) % py; y1 = (y0 + 1) % py; }
-		const a = hash(x0, y0, zi), b = hash(x1, y0, zi), c = hash(x0, y1, zi), d = hash(x1, y1, zi);
-		const lo = a + (b - a) * fx + (c - a + (a - b - c + d) * fx) * fy;
+		const line = (x0 * 7 + y0 * 57 + zi * 101) & 255, k = line * 6, m = line * 8;
+		if (cellAt[k] !== x0 || cellAt[k + 1] !== y0 || cellAt[k + 2] !== zi || cellAt[k + 3] !== x1 || cellAt[k + 4] !== y1) {
+			cellAt[k] = x0; cellAt[k + 1] = y0; cellAt[k + 2] = zi; cellAt[k + 3] = x1; cellAt[k + 4] = y1; cellAt[k + 5] = 0;
+			cellOf[m] = hash(x0, y0, zi); cellOf[m + 1] = hash(x1, y0, zi); cellOf[m + 2] = hash(x0, y1, zi); cellOf[m + 3] = hash(x1, y1, zi);
+		}
+		const a = cellOf[m], b = cellOf[m + 1], c = cellOf[m + 2];
+		const lo = a + (b - a) * fx + (c - a + (a - b - c + cellOf[m + 3]) * fx) * fy;
 		if (fz === 0) return lo * 2 - 1;
+		if (cellAt[k + 5] === 0) {
+			cellAt[k + 5] = 1;
+			cellOf[m + 4] = hash(x0, y0, zi + 1); cellOf[m + 5] = hash(x1, y0, zi + 1); cellOf[m + 6] = hash(x0, y1, zi + 1); cellOf[m + 7] = hash(x1, y1, zi + 1);
+		}
 		fz = fz * fz * (3 - 2 * fz);
-		const e = hash(x0, y0, zi + 1), f = hash(x1, y0, zi + 1), g = hash(x0, y1, zi + 1), h = hash(x1, y1, zi + 1);
-		const hi = e + (f - e) * fx + (g - e + (e - f - g + h) * fx) * fy;
+		const e = cellOf[m + 4], f = cellOf[m + 5], g = cellOf[m + 6];
+		const hi = e + (f - e) * fx + (g - e + (e - f - g + cellOf[m + 7]) * fx) * fy;
 		return (lo + (hi - lo) * fz) * 2 - 1;
 	};
 	const noise = (x, y = 0, z = 0) => vnoise(x, y, z, 0, 0);

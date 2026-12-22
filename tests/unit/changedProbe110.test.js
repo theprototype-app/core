@@ -37,6 +37,26 @@ beforeEach(() => {
 	resetChangedProbe();
 });
 
+describe("Edit Mesh's helper wireframe", () => {
+	it('is not reported as an object the call added or removed', () => {
+		const a = box('Vase');
+		const overlay = () => {
+			const o = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial());
+			o.name = 'edit-overlay';
+			return o;
+		};
+		const first = overlay();
+		a.add(first);
+		const r = call('edit_mesh', { uuid: a.uuid }, () => {
+			a.remove(first);
+			a.add(overlay());
+			a.scale.y = 2;
+		}, { updated: [{ uuid: a.uuid, ok: true }] });
+		expect(JSON.stringify(r.changed)).not.toContain('edit-overlay');
+		expect(JSON.stringify(r.changed)).toContain('Vase');
+	});
+});
+
 describe('which tools get a changed block', () => {
 	it('a read tool gets none, and every tool a viewer may run is one of them', () => {
 		box('Box');

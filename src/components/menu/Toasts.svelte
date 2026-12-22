@@ -701,7 +701,8 @@ style="z-index: var(--z-toast-low); pointer-events: none;"
         <div class="tp-toast-main">
             {#if toast?.source}<div class="tp-toast-src">{apiSourceLine(toast.source)}</div>{/if}
             <div class="tp-toast-text">{typeof toast === 'string' ? toast : toast.text}</div>
-            {#if toast?.sub}<div class="tp-toast-sub">{toast.sub}</div>{/if}
+            <!-- a plain-string toast has String.prototype.sub: read the second line off an object only -->
+            {#if typeof toast !== 'string' && toast?.sub}<div class="tp-toast-sub">{toast.sub}</div>{/if}
             {#if typeof toast !== 'string' && toast.actions?.length}
                 <div class="tp-toast-actions" class:tp-toast-actions--row={!!toast?.ask}>
                     {#each toast.actions as entry}

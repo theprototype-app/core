@@ -43,3 +43,12 @@ describe('NODE-24: the node reference is generated', () => {
 		expect(unix(readFileSync(sync.target, 'utf8')) === sync.render(), 'static/llms-full.txt is out of date: run `npm run sync-llms`').toBe(true);
 	});
 });
+
+test('a card note names a node that exists, and no definition puts one back into the boot of every page', () => {
+	const defs = NODE_FAMILIES.flatMap((f) => f.nodes);
+	const known = defs.filter((d) => nodeNote(d.type));
+	expect(known.length).toBeGreaterThanOrEqual(40);
+	expect(nodeNote('nope')).toBe('');
+	expect(nodeNote('constructor')).toBe('');
+	expect(defs.filter((d) => d.note && nodeNote(d.type)).map((d) => d.type)).toEqual([]);
+});

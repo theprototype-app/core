@@ -544,7 +544,8 @@ export async function describeNodeTypesTool(args, opts) {
 	// descriptions only: the types, sockets and params below come from tables already on the page
 	/** @type {(type: string) => string} */
 	let nodeDoc = () => '';
-	let nodeNote = nodeDoc;
+	/** @type {(type: string) => string} */
+	let nodeNote = () => '';
 	let docsMissing = false;
 	await ensureCodeNodes().catch(() => {}); // LIB-03 / LIB-05: the standard library joins every answer (search, cards, the list)
 	try {

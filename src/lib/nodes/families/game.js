@@ -282,6 +282,24 @@ export default {
 				run: (node, { data }, rt) => rt.runPlayLook(String(data.look ?? '').trim(), data.blend)
 			}
 		},
+		// SET RAIN: how hard it rains in Play. A play layer like Set Look Preset: the authored rain comes back when Play ends.
+		{
+			type: 'setrain',
+			label: 'Set Rain',
+			defaults: { level: 0.8, seconds: 8 },
+			inputs: ['trigger'],
+			params: [
+				{ key: 'level', kind: 'range', min: 0, max: 1, step: 0.01, doc: '0 = the rain stops and things dry, 1 = a downpour' },
+				{ key: 'seconds', kind: 'number', min: 0, max: 600, step: 1, doc: 'how long things take to get that wet (or dry); puddles take longer' }
+			],
+			aliases: ['weather'],
+			sockets: { out: 'effect', in: { trigger: 'event', level: 'number' } },
+			card: 'AnimationNode',
+			fire: {
+				gate: 'seen',
+				run: (node, { data, stamp, time }, rt) => rt.runPlayRain(data.level, data.seconds, stamp, time)
+			}
+		},
 		// "which camera does the game start from" — placed in the SCENE graph. Every peer
 		// acts on it when the state enters `playing`, including a late joiner, which is
 		// what makes it the answer rather than a one-shot button action.

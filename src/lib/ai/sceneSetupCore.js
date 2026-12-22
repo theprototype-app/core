@@ -70,12 +70,17 @@ export function planStorm(ask) {
  */
 export function planSky(args, now) {
 	const a = args ?? {};
-	const keys = ['preset', 'hdri', 'sky', 'background', 'gradient', 'fog', 'exposure'];
-	if (!keys.some((k) => a[k] !== undefined)) return { error: 'nothing to set: give preset, hdri, background, fog or exposure' };
+	const keys = ['preset', 'hdri', 'sky', 'background', 'gradient', 'fog', 'exposure', 'rain'];
+	if (!keys.some((k) => a[k] !== undefined)) return { error: 'nothing to set: give preset, hdri, background, fog, exposure or rain' };
 	/** @type {string[]} */
 	const words = [];
 	/** @type {string[]} */
 	const warnings = [];
+	if (a.rain !== undefined && a.rain !== null) {
+		if (typeof a.rain !== 'object' || Array.isArray(a.rain)) return { error: 'rain: {level 0-1, puddles 0-1, seconds} or null for none' };
+		for (const k of ['level', 'puddles', 'dry', 'seconds']) if (a.rain[k] !== undefined && !finite(a.rain[k])) return { error: 'rain.' + k + ' is a number' };
+	}
+	if (a.rain !== undefined) words.push(a.rain === null || a.rain.level === 0 ? 'no rain' : 'the rain');
 	let presetKey = now.preset;
 	let payload = JSON.parse(JSON.stringify(now.payload ?? {}));
 	if (a.preset !== undefined) {
@@ -588,7 +593,7 @@ export function planNamedLook(args, layers) {
 		}
 	}
 	// planSky runs when there is more to set, or when nothing named was asked (it then says what to give)
-	const more = ['preset', 'hdri', 'sky', 'background', 'gradient', 'fog', 'exposure'].some((k) => a[k] !== undefined) || (!base && !saveAs);
+	const more = ['preset', 'hdri', 'sky', 'background', 'gradient', 'fog', 'exposure', 'rain'].some((k) => a[k] !== undefined) || (!base && !saveAs);
 	return { rest: a, base, words, saveAs, more };
 }
 

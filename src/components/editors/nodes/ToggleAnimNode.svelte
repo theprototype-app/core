@@ -8,7 +8,7 @@
 	import NodeWrapper from './NodeWrapper.svelte';
 	import { setNodeData } from '$lib/nodesHandler';
 	import { findNodeSpec } from '$lib/nodeCatalog';
-	import { nodeDocsReady, nodeNoteOrLoad } from '$lib/nodeDocsLazy.js';
+	import { nodeDocsReady, nodeNoteLazy } from '$lib/nodeDocsLazy.js';
 	import { objectsGroup } from '../../../stores/sceneStore';
 	import { flowEdges, flowNodes, flowValues, activeGraphId, SCENE_GRAPH } from '../../../stores/flowStore';
 	import { resolveTargets, isManySelector, selectorCoreVersion } from '$lib/selectorPick';
@@ -18,7 +18,7 @@
 	export let data: any;
 
 	$: spec = findNodeSpec('toggleanim');
-	$: note = spec?.note ?? nodeNoteOrLoad(data.type, $nodeDocsReady);
+	$: note = spec?.note ?? nodeNoteLazy('toggleanim', $nodeDocsReady);
 	const INPUT_LABELS: Record<string, string> = {
 		trigger: 'toggle',
 		open: 'open',

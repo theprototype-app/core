@@ -286,7 +286,7 @@ const STRAND_BODY = /* glsl */ `
 	vec3 out3 = normalize(vHsN);
 	normal = normalize(out3 * 0.8 + V * 0.25 + side * vHsK.y * 0.5 * own);
 	float lockR = vHsR.y * 2.0 - 1.0; // shared by a lock
-	vec3 shade = material.diffuseColor * (1.0 + (0.4 * r + 0.3 * lockR) * vary) * mix(vec3(1.0), vec3(1.12, 0.98, 0.84), (vHsR.y - 0.35) * vary * 1.4);
+	vec3 shade = material.diffuseColor * (1.0 + (0.4 * r + 0.5 * lockR) * vary) * mix(vec3(1.0), vec3(1.12, 0.98, 0.84), (vHsR.y - 0.35) * vary * 1.4);
 	shade *= mix(0.5, 1.0, smoothstep(0.0, 0.45, along)) * mix(0.95, 1.2, along); // dark at the roots, bleached at the tips
 	shade = pow(max(shade, vec3(1e-4)), vec3(1.0 + 0.15 * hrWet)) * (1.0 - 0.62 * hrWet);
 	material.diffuseColor = shade;
@@ -294,6 +294,7 @@ const STRAND_BODY = /* glsl */ `
 	hrShift = hrA.z + (0.05 * r + 0.05 * lockR) * vary;
 	hrWide = max(hrA.y * (1.0 - 0.6 * hrWet), mix(0.16, 0.05, own));
 	hrGloss = 1.5 * hrA.x * (1.0 + 0.4 * vary * (vHsR.z * 2.0 - 1.0)) * (1.0 + 0.9 * hrWet) + 0.25 * hrWet;
+	hrGloss *= mix(1.0, smoothstep(0.0, 0.3, along), 0.7 * hrWet); // no glitter where soaked locks set in
 	// the shine breaks up lock by lock
 	hrGloss *= 0.6 + 0.55 * sin(lockR * 37.0 + along * 8.0 * (1.0 - hrWet)) * mix(0.7, 0.3, hrWet);
 	// how much of the light gets down to it, past the hair above
@@ -383,7 +384,7 @@ void hsStrand() {
 	hsP = p + side * position.x * width;
 	hsT = T;
 	// round the head, and soaked, round its own lock
-	hsN = normalize(up * 1.15 - T * dot(up, T) * 0.6 - normalize(lock + up * 1e-5) * 0.7 * hsWet);
+	hsN = normalize(up * 1.15 - T * dot(up, T) * 0.6 - normalize(lock + up * 1e-5) * 0.7 * hsWet * smoothstep(0.1, 0.5, t));
 	float under = bed ? 0.12 + 0.15 * t : clamp(high * 0.85 + 0.2 * t, 0.0, 1.0);
 	hsK = vec4(t, position.x * 2.0, under, px / sqrt(keep));
 }

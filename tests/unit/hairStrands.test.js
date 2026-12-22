@@ -29,7 +29,7 @@ function head(count = 24, length = 1) {
 		return out;
 	};
 	place(0);
-	combGuides(g, roots, ids, to, back(), field, { length, hold: 0.2, down: [0, -1, 0], gap: 0.02, comb: (x, y, z) => combAt('down', x, z) }, length / (POINTS - 1));
+	combGuides(g, roots, ids, to, back(), field, { length, hold: 0.2, down: [0, -1, 0], gap: 0.02, height: 1, comb: (x, y, z) => combAt('down', x, z) }, length / (POINTS - 1));
 	const run = (n, p = {}) => {
 		const b = back();
 		for (let i = 0; i < n; i++) stepGuides(g, to, b, field, { ...MOVE, ...p }, 1 / 90);

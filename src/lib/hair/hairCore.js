@@ -25,7 +25,7 @@ export const HAIR_BROWN = '#4a2c17';
 export const HAIR_STYLES = Object.freeze([
 	{ value: 'none', label: 'None', hair: { length: 0 } },
 	{ value: 'short', label: 'Short', hair: { length: 0.25, density: 0.7, curl: 0, hold: 0.6, volume: 0.35, cover: 0.5, comb: 'back' } },
-	{ value: 'bob', label: 'Bob', hair: { length: 0.85, density: 0.6, curl: 0.05, hold: 0.3, volume: 0.5, cover: 0.55, comb: 'parted' } },
+	{ value: 'bob', label: 'Bob', hair: { length: 0.85, density: 0.6, curl: 0.05, hold: 0.22, volume: 0.35, cover: 0.55, comb: 'parted' } },
 	{ value: 'long', label: 'Long', hair: { length: 1.7, density: 0.75, curl: 0.22, hold: 0.12, volume: 0.35, cover: 0.55, comb: 'parted' } },
 	{ value: 'curly', label: 'Curly', hair: { length: 1.1, density: 0.7, curl: 0.75, hold: 0.35, volume: 0.9, cover: 0.55, comb: 'parted' } },
 	{ value: 'spiky', label: 'Spiky', hair: { length: 0.5, density: 0.6, curl: 0, hold: 1, volume: 0.3, cover: 0.5, comb: 'back' } }

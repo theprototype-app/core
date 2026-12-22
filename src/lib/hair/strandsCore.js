@@ -208,7 +208,7 @@ export function combAt(comb, x, z) {
 	if (comb === 'back') {
 		// all of it runs to the crown, and from there out and down like the spokes of a wheel
 		const b = Math.min(1, Math.max(0, (-0.08 - z) * 5));
-		return [x * (0.4 + 1.8 * b) + 0.25 * b * (z + 0.3), -0.35 - 0.5 * b, -1 + 0.4 * b];
+		return [x * (0.4 + 1.8 * b) + 0.06 * b, -0.35 - 0.5 * b, -1 + 0.4 * b];
 	}
 	if (comb === 'parted') {
 		// the parting ends at the crown: behind it the hair falls back and down, closed
@@ -305,7 +305,12 @@ export function stepGuides(g, to, back, field, p, h) {
 					if (near <= 0) continue;
 					const by = deep * near * /** @type {number} */ (p.cling);
 					carry(to, m, a3[0] + hit[1] * by, a3[1] + hit[2] * by, a3[2] + hit[3] * by, b3);
-					for (let c = 0; c < 3; c++) P[q + c] = b3[c];
+					// not up under a chin: there it hangs free
+					const [wx, wy, wz] = [b3[0] - P[q], b3[1] - P[q + 1], b3[2] - P[q + 2]];
+					const held = Math.min(1, Math.max(0, 1 - (3 * wy) / (Math.hypot(wx, wy, wz) || 1)));
+					P[q] += wx * held;
+					P[q + 1] += wy * held;
+					P[q + 2] += wz * held;
 					continue;
 				}
 				carry(to, m, a3[0] + hit[1] * deep, a3[1] + hit[2] * deep, a3[2] + hit[3] * deep, b3);

@@ -7,6 +7,7 @@
 	// missed (or dismissed while a modal was open) is still recoverable. Placed in the
 	// top-right chrome next to the peers/profile cluster (Users.svelte), mirroring the
 	// peers popover pattern (absolute dropdown, click-catcher backdrop).
+	import { minimalScroll } from '$lib/ui/minimalScroll.js';
 	import { notifications, notificationsUnread, notificationCenterOpen, notificationActions } from '../../stores/appStore.js';
 
 	function toggle() {
@@ -113,7 +114,7 @@
 									{#if g.sub}<span class="notif-sub">{g.sub}</span>{/if}
 									<span class="notif-time">{ago(g.latest.ts)}</span>
 									{#if liveActionsOf(g.items)}
-										{#if programOf(liveActionsOf(g.items))}<details class="ask-program" data-tree-skip><summary>Show the program</summary><pre dir="ltr">{programOf(liveActionsOf(g.items))}</pre></details>{/if}
+										{#if programOf(liveActionsOf(g.items))}<details class="ask-program" data-tree-skip><summary>Show the program</summary><pre class="ask-program-code" dir="ltr" use:minimalScroll>{programOf(liveActionsOf(g.items))}</pre></details>{/if}
 										<span class="notif-actions">
 											{#each liveActionsOf(g.items) ?? [] as a (a.label)}
 												<button class="notif-act" class:notif-act--plain={!!g.source} onclick={() => a.action()}>{a.label}</button>

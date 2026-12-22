@@ -9,7 +9,7 @@
 
 import { get } from 'svelte/store';
 import { rolesInfo } from '$lib/cloudHooks';
-import { callerOf, PROGRAM_TOOL, programSummary } from '$lib/agent/confirmCore.js';
+import { callerOf, UNSEEN, PROGRAM_TOOL, programSummary } from '$lib/agent/confirmCore.js';
 import { BUILD_LIMITS } from '$lib/sandbox/buildCodeCore.js';
 import { runBuildCode } from '$lib/sandbox/buildCodeRun.js';
 
@@ -23,7 +23,7 @@ export function buildArgs(args) {
 	if (args.seed !== undefined && !(typeof args.seed === 'number' && Number.isFinite(args.seed))) return { error: 'seed: a number' };
 	const p = args.position;
 	if (p !== undefined && !(Array.isArray(p) && p.length === 3 && p.every((v) => typeof v === 'number' && Number.isFinite(v)))) return { error: 'position: [x, y, z] in metres' };
-	const name = String(typeof args.name === 'string' ? args.name : '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 80) || 'Built object';
+	const name = String(typeof args.name === 'string' ? args.name : '').replace(UNSEEN, '').trim().slice(0, 80) || 'Built object';
 	return { code: args.code, name, seed: args.seed === undefined ? 1 : args.seed >>> 0, ...(p ? { position: p } : {}) };
 }
 

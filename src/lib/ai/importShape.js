@@ -17,6 +17,7 @@
 // THE CONNECTOR takes models only here (it has assets image and upload for pictures, sounds and skies): the other
 // kinds stay a local agent's, as before 2.0 (protocol.js). A local `path` is the bridge's: it never reaches here.
 
+import { agentRequested } from '$lib/agent/agentMode.js';
 import { get } from 'svelte/store';
 import { objectsGroup } from '../../stores/sceneStore.js';
 import { peers, userdata } from '../../stores/appStore.js';
@@ -178,6 +179,9 @@ export async function importShapeTool(args = {}, made = null) {
 		/** @type {any} */
 		const placed = uuid ? get(objectsGroup)?.getObjectByProperty?.('uuid', uuid) : null;
 		if (placed) warnings.push(...applyShadowFlags(placed, args));
+		// an import ends selected, and on an agent's page nobody ever lets go of it: the lock would keep every person
+		// from moving or deleting what was just built for them
+		if (made && agentRequested()) (await import('$lib/objectActions')).deselectObject();
 	} catch (e) {
 		if (ownBatch) endHistoryBatch('Import ' + stem);
 		return { error: 'the import failed: ' + String(/** @type {any} */ (e)?.message ?? e) };

@@ -184,7 +184,9 @@ const END = /* glsl */ `
 		vec2 uv = at.xy / at.w + (viewMatrix * vec4(mirrorSlope, 0.0)).xy * 0.09;
 		vec2 rim = smoothstep(vec2(0.0), vec2(0.04), uv) * smoothstep(vec2(0.0), vec2(0.04), 1.0 - uv);
 		mirrorOn *= rim.x * rim.y * step(0.0, at.w);
-		vec3 seen = tpMirrorAt(uv, 0.0, 24.0);
+		// the picture is half size: four soft taps, or a bright edge in the water shows its steps
+		vec2 px = 0.6 / vec2(textureSize(tpMirrorMap.map, 0));
+		vec3 seen = 0.25 * (tpMirrorAt(uv + px, 0.0, 6.0) + tpMirrorAt(uv - px, 0.0, 6.0) + tpMirrorAt(uv + vec2(px.x, -px.y), 0.0, 6.0) + tpMirrorAt(uv + vec2(-px.x, px.y), 0.0, 6.0));
 		if (mirrorPool < 0.99) {
 			// a rough wet surface seen at a low angle draws lights out towards the viewer
 			vec3 smear = vec3(0.0);

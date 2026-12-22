@@ -147,7 +147,9 @@ h.run(async () => {
 		}, [lit, px, aside]);
 	await h.eventually(() => wet(A.page), (w) => w.pool === 1 && !!w.mirror?.ground, '2. the ground for the mirror is known', 8000);
 	const plain = await glow(false);
+	await A.page.waitForTimeout(300); // one mirror per camera and frame: the next picture belongs to a new frame
 	const shown = await glow(true);
+	await A.page.waitForTimeout(300);
 	const small = await glow(true, 256, 0.3);
 	const m = (await wet(A.page)).mirror;
 	h.check(Math.abs(m.ground.y) < 0.01, `2. the mirror lies on the floor (${JSON.stringify(m)})`);

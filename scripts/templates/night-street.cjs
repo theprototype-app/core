@@ -11,8 +11,15 @@ const rainButton = (id, level, seconds) => ({
 });
 /** a tube of neon @param {string} name @param {number} color @param {number[]} size @param {number[]} pos */
 const neon = (name, color, size, pos) => ({ type: 'box', name, color, size, pos, emissive: color, emissiveIntensity: 3.2, shadow: false });
-/** a lit window @param {string} name @param {number[]} pos @param {number} glow */
-const pane = (name, pos, glow) => ({ type: 'box', name, color: 0x2a2018, size: [1.1, 1.3, 0.06], pos, emissive: 0xffb45e, emissiveIntensity: glow, shadow: false });
+/** a bar of a window frame @param {string} name @param {number[]} size @param {number[]} pos */
+const bar = (name, size, pos) => ({ type: 'box', name, color: 0x17120f, size, pos, roughness: 0.7, shadow: false });
+/** a lit window with its frame @param {string} name @param {number[]} pos @param {number} glow */
+const pane = (name, [x, y, z], glow) => [
+	{ type: 'box', name, color: 0x2a2018, size: [1.1, 1.3, 0.06], pos: [x, y, z], emissive: 0xffb45e, emissiveIntensity: glow, shadow: false },
+	bar(name + ' post', [0.06, 1.3, 0.1], [x, y, z + 0.02]),
+	bar(name + ' rail', [1.1, 0.06, 0.1], [x, y + 0.15, z + 0.02]),
+	bar(name + ' sill', [1.3, 0.09, 0.22], [x, y - 0.68, z + 0.06])
+];
 
 module.exports = {
 	kind: 'example',
@@ -43,12 +50,15 @@ module.exports = {
 		{ type: 'box', name: 'Lit doorway', color: 0x2a2018, size: [0.06, 2.4, 1.6], pos: [12.57, 1.2, 0.6], emissive: 0xff7a3c, emissiveIntensity: 1.8, shadow: false },
 		{ type: 'box', name: 'Neon doorway', color: 0x35ffa0, size: [0.08, 0.1, 2.2], pos: [12.55, 2.75, 0.6], emissive: 0x35ffa0, emissiveIntensity: 3, shadow: false },
 		{ type: 'box', name: 'Bar window', color: 0x33210f, size: [3.6, 1.5, 0.08], pos: [1.8, 1.75, -3.98], emissive: 0xffa64d, emissiveIntensity: 1.5, shadow: false },
+		...[0.6, 1.2, 1.8, 2.4, 3].map((x, i) => bar('Bar window post ' + (i + 1), [0.05, 1.5, 0.1], [x, 1.75, -3.95])),
+		bar('Bar window rail', [3.6, 0.05, 0.1], [1.8, 2.15, -3.95]),
+		bar('Bar window sill', [3.8, 0.12, 0.3], [1.8, 0.97, -3.88]),
 		{ type: 'box', name: 'Bar door', color: 0x241a16, size: [1.1, 2.3, 0.1], pos: [4.9, 1.31, -3.97], roughness: 0.5 },
-		pane('Window 1', [-5.6, 2, -3.98], 0.9),
-		pane('Window 2', [-3.4, 4.9, -3.98], 1.2),
-		pane('Window 3', [0.8, 4.6, -3.98], 0.5),
-		pane('Window 4', [4.2, 4.6, -3.98], 1.1),
-		pane('Window 5', [8.4, 2.1, -3.98], 0.8),
+		...pane('Window 1', [-5.6, 2, -3.98], 0.9),
+		...pane('Window 2', [-3.4, 4.9, -3.98], 1.2),
+		...pane('Window 3', [0.8, 4.6, -3.98], 0.5),
+		...pane('Window 4', [4.2, 4.6, -3.98], 1.1),
+		...pane('Window 5', [8.4, 2.1, -3.98], 0.8),
 		{ type: 'box', name: 'Awning', color: 0xb8322c, size: [5.2, 0.08, 2.1], pos: [2.2, 3, -2.95], rot: [0.2, 0, 0], roughness: 0.95, sheen: 0.6, sheenColor: 0xff8d7a, sheenRoughness: 0.6 },
 		{ type: 'cylinder', name: 'Awning post left', color: 0x22242a, r: 0.04, h: 2.7, pos: [-0.2, 1.5, -2], metalness: 0.8, roughness: 0.4 },
 		{ type: 'cylinder', name: 'Awning post right', color: 0x22242a, r: 0.04, h: 2.7, pos: [4.6, 1.5, -2], metalness: 0.8, roughness: 0.4 },
@@ -71,7 +81,7 @@ module.exports = {
 		{ type: 'sphere', name: 'Lamp globe', color: 0xffe2b0, r: 0.24, pos: [-6.4, 4.5, -1.4], emissive: 0xffd9a0, emissiveIntensity: 2.4, shadow: false },
 		{ type: 'light', name: 'Lamp light', color: 0xffcf94, intensity: 30, distance: 15, decay: 2, pos: [-6.4, 4.3, -1.1] },
 
-		{ type: 'cylinder', name: 'Fire barrel', color: 0x6b4630, r: 0.34, h: 0.85, pos: [-2.2, 0.43, 2.4], roughness: 0.75, metalness: 0.35, particles: { preset: 'fire' } },
+		{ type: 'cylinder', name: 'Fire barrel', color: 0x8a5a3c, r: 0.34, h: 0.85, pos: [-2.2, 0.43, 2.4], roughness: 0.75, metalness: 0.35, particles: { preset: 'fire' } },
 		{ type: 'light', name: 'Fire light', color: 0xff8a3a, intensity: 16, distance: 8, decay: 2, pos: [-2.2, 1.35, 2.4] },
 		{ type: 'box', name: 'Crate', color: 0x9a7448, size: [0.7, 0.7, 0.7], pos: [-3.3, 0.35, 1.6], rot: [0, 0.4, 0], roughness: 0.9 },
 
@@ -81,8 +91,8 @@ module.exports = {
 		{ type: 'torus', name: 'Front wheel', color: 0x15161a, r: 0.24, tube: 0.08, pos: [5.2, 0.3, 1.25], rot: [0, Math.PI / 2, 0], roughness: 0.9 },
 		{ type: 'torus', name: 'Back wheel', color: 0x15161a, r: 0.24, tube: 0.08, pos: [5.2, 0.3, 0], rot: [0, Math.PI / 2, 0], roughness: 0.9 },
 
-		{ type: 'cylinder', name: 'Stop rain', color: 0xffb02e, r: 0.24, h: 0.9, pos: [0.4, 0.45, 5.2], emissive: 0xff9a1f, emissiveIntensity: 0.5 },
-		{ type: 'cylinder', name: 'Start rain', color: 0x2f7dff, r: 0.24, h: 0.9, pos: [1.3, 0.45, 5.2], emissive: 0x2f7dff, emissiveIntensity: 0.6 }
+		{ type: 'cylinder', name: 'Stop rain', color: 0xffb02e, r: 0.14, h: 0.6, pos: [1.6, 0.3, 4.6], emissive: 0xff9a1f, emissiveIntensity: 0.5 },
+		{ type: 'cylinder', name: 'Start rain', color: 0x2f7dff, r: 0.14, h: 0.6, pos: [2.2, 0.3, 4.6], emissive: 0x2f7dff, emissiveIntensity: 0.6 }
 	],
 	graphs: {
 		'Fire barrel': { nodes: [node('ns1', 'wetzone', { label: 'Wet Zone', does: 'dries', radius: 2.1, strength: 1 })], edges: [] },

@@ -198,7 +198,7 @@ function draw(renderer, scene, camera) {
 		target.dispose();
 		target = null;
 	}
-	target ??= createRenderTarget(w, h, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
+	target ??= createRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 4, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
 	eyeCamera ??= new THREE.PerspectiveCamera();
 	const began = performance.now();
 	mirrorCamera(eyeCamera, camera, ground.y, MIRROR);

@@ -84,7 +84,8 @@ function sound(pattern, at, hard, volume, first) {
 // ---- dust and crumbs ----------------------------------------------------------------------------------------------
 
 const PUFFS = 160;
-const CRUMBS = 1400;
+/** (1023 at most: past 64 KB of places the WebGPU renderer feeds them another way, which does not compile in the Cinematic view) */
+const CRUMBS = 1000;
 /** the least time a crumb lies there, seconds */
 const LIES = 6;
 /** how a crumb is shaped: thick, tall, long */

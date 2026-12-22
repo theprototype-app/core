@@ -76,6 +76,7 @@ h.run(async () => {
 			window.__tp.test.v1.cinematicState.setCinematic(true);
 		});
 		await h.eventually(() => page.evaluate(() => { let s; window.__tp.test.v1.cinematicState.cinematicState.subscribe((v) => (s = v))(); return s.mode; }), (m) => m === 'on', 'the Cinematic view is on', 90000);
+		console.log('cinematic errors', await page.evaluate(async () => JSON.stringify((await import('/src/lib/cinematic/cinematicView.js')).cinematicDebug().errors ?? null).slice(0, 900)).catch(() => ''));
 		console.log('cinematic', await page.evaluate(() => { let s; window.__tp.test.v1.cinematicState.cinematicState.subscribe((v) => (s = v))(); return JSON.stringify(s).slice(0, 600); }));
 		await page.waitForTimeout(3000);
 		const film = await shot('cinematic');

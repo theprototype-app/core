@@ -6,9 +6,8 @@ import * as THREE from 'three';
 import { setToneMapping, setExposure } from './render/mainRenderer.js';
 import { markShadowsDirty } from './render/shadowUpdates.js';
 import { createSingletonSync, nextStamp } from './singletonSync.js'; // NET-08
-import { rainOf, rainPatched, rainIdle } from './weather/rainCore.js';
-import { sceneRain } from './weather/wetTick.js';
-import { sessionNow } from './sessionClock';
+import { rainOf } from './weather/rainCore.js';
+import { wet, driedOut } from './weather/wetGate.js';
 import { writable, get } from 'svelte/store';
 import { isLocked, globalScene, globalRenderer, objectsGroup, backgroundColor, TControls, passthroughActive, roomLook, skyOverRoom, pokeScene } from '../stores/sceneStore';
 import { peers } from '../stores/appStore';
@@ -789,7 +788,7 @@ export function watchEnvironmentWrites(fn) {
 }
 
 /** Apply a state change locally, persist and replicate @param {any} partial @param {boolean} [replicate] */
-function commit(partial, replicate = true) {
+export function commit(partial, replicate = true) {
 	previewState = null;
 	if (replicate) localWrite?.();
 	// a gesture writes several times inside one millisecond; peers take only a strictly newer stamp
@@ -1215,16 +1214,7 @@ export function setSceneShadowLevel(level) {
 	commit({ shadowLevel: v === 'basic' ? undefined : v });
 }
 
-/** Configure Scene, Rain and wetness (replicated, saved; absent = dry). The change starts from how wet the ground is now.
- * @param {any} patch some of {level, puddles, soak, dry, fall, shelter}, or null for no rain at all
- * @param {number} [seconds] how long it takes; 0 = at once, absent = the scene's own soak and dry times */
-export function setSceneRain(patch, seconds) {
-	commit({ rain: patch ? rainPatched(get(environment).rain, patch, sessionNow(), seconds) : undefined });
-}
-
-environment.subscribe((state) => {
-	sceneRain.rain = rainOf(state.rain); // drawn by wetTick.js, which loads the shader half when it is wet
-});
+environment.subscribe((state) => state.rain && wet('wake')); // weather/wetRuntime.js draws it
 
 /** S0 measurement only (debug hook): draw as another tier would, to price Soft / Far on a capped device. */
 let shadowTierOverride = /** @type {null | 'pc' | 'phone' | 'quest'} */ (null);
@@ -1299,7 +1289,7 @@ contactShadowsMode.subscribe(() => {
  * which is why there is no separate fog field: a custom sky IS a customPreset. */
 export function environmentSnapshot() {
 	const state = get(environment);
-	const rain = rainIdle(state.rain, sessionNow()) ? null : rainOf(state.rain); // a scene that dried out saves as a dry one
+	const rain = driedOut() ? null : rainOf(state.rain); // a scene that dried out saves as a dry one
 	const stock =
 		(state.preset ?? 'studio') === 'studio' &&
 		(state.exposure ?? 1) === 1 &&

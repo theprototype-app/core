@@ -4,10 +4,13 @@ import { get } from 'svelte/store';
 import * as THREE from 'three';
 // environment.js reaches one rune module (geometries.svelte.js), and this runner compiles no runes
 vi.hoisted(() => void (/** @type {any} */ (globalThis).$state = (/** @type {any} */ v) => v));
-import { rainOf, wetOf, wetAt, rainPatched, rainIdle, approach } from '../../src/lib/weather/rainCore.js';
+import { rainOf, wetOf } from '../../src/lib/weather/rainCore.js';
+import { wetAt, rainPatched, rainIdle, approach } from '../../src/lib/weather/rainMath.js';
+import { setSceneRain } from '../../src/lib/weather/wetActions.js';
+import { wet, driedOut } from '../../src/lib/weather/wetGate.js';
 import { rainPresetOf, RAIN_PRESETS } from '../../src/lib/weather/rainPresets.js';
-import { environment, setSceneRain, environmentSnapshot, environmentRestore, applyRemoteEnvironment, commitEnvironment } from '../../src/lib/environment.js';
-import { sceneRain, driven, zones, rainShown, runPlayRain, noteWet, noteWetZone } from '../../src/lib/weather/wetTick.js';
+import { environment, environmentSnapshot, environmentRestore, applyRemoteEnvironment, commitEnvironment } from '../../src/lib/environment.js';
+import { driven, zones, rainShown, runPlayRain, noteWet, noteWetZone } from '../../src/lib/weather/wetSources.js';
 import { isLocked } from '../../src/stores/sceneStore.js';
 import { installWetShader } from '../../src/lib/weather/wetShader.js';
 
@@ -97,7 +100,7 @@ describe('an object of its own, and the nodes', () => {
 		expect(wetOf('wet')).toBe(null);
 	});
 	it('Set Rain is a play layer: refused outside Play, gone when Play ends', () => {
-		sceneRain.rain = null;
+		setSceneRain(null);
 		isLocked.set(/** @type {any} */ (false));
 		expect(runPlayRain(1, 5)).toBe(false);
 		expect(rainShown()).toBe(null);
@@ -120,5 +123,22 @@ describe('an object of its own, and the nodes', () => {
 		expect(zones.get('z0')?.strength).toBe(1);
 		zones.clear();
 		driven.clear();
+	});
+});
+
+describe('wetGate: the boot half', () => {
+	it('a call made before the chunk is here still lands, in order, and a scene that dried out then saves as a dry one', async () => {
+		zones.clear();
+		expect(driedOut()).toBeFalsy(); // nothing loaded: a stopped rain is kept, never guessed dry
+		wet('noteWetZone', 'early', {}, 2, 1, false);
+		wet('noteWetZone', 'early', {}, 5, 1, true);
+		await vi.waitFor(() => expect(zones.get('early')).toMatchObject({ radius: 5, strength: 1 }));
+		setSceneRain({ level: 1 }, 0);
+		expect(driedOut()).toBe(false);
+		expect(/** @type {any} */ (environmentSnapshot()).rain.level).toBe(1);
+		setSceneRain({ level: 0 }, 0);
+		expect(driedOut()).toBe(true);
+		expect(environmentSnapshot()).toBe(null);
+		zones.clear();
 	});
 });

@@ -1,4 +1,4 @@
-// WET SURFACES, THE LIVE HALF (lazy: wetTick.js imports it the first time something is wet). It marks the scene's
+// WET SURFACES, THE LIVE HALF (lazy: wetGate.js imports it the first time something is wet). It marks the scene's
 // physical materials, writes the shared numbers each frame from the rain record and the session clock, and draws the
 // SHELTER MAP: the height of the highest surface over every point, seen from above, so the ground under a roof stays
 // dry and nothing has to be set up for it. Visual only: no object, material setting or message changes.
@@ -9,8 +9,9 @@ import { environment, presetPayload, shadowTier } from '../environment';
 import { sessionNow } from '../sessionClock';
 import { createRenderTarget } from '../render';
 import { addDeformer, removeDeformer, hasDeformer } from '../vertexDeform.js';
-import { wetAt, rainIdle, wetOf } from './rainCore.js';
-import { rainShown, owned, driven, zones } from './wetTick.js';
+import { wetOf } from './rainCore.js';
+import { wetAt, rainIdle } from './rainMath.js';
+import { rainShown, owned, driven, zones, lookForWet } from './wetSources.js';
 import { tickRainFall, stopRainFall, rainFallDebug } from './rainFall.js';
 import { installWetShader, wetDefines, WET, WET_MAP } from './wetShader.js';
 
@@ -299,8 +300,17 @@ function sceneLight() {
 	return Math.min(1, Math.max(0.12, 0.6 * sky + 0.12 * (p?.sun?.intensity ?? 0)));
 }
 
-/** one frame (wetTick.js, after everything that poses a roof) */
-export function tickWet() {
+/** the boot's gate (wetGate.js) calls these by name */
+export { runPlayRain, noteWet, noteWetZone } from './wetSources.js';
+export const wake = () => {};
+export const driedOut = () => rainIdle(get(environment).rain, sessionNow());
+/** one frame (after everything that poses a roof) @param {any} root objectsGroup */
+export function tick(root) {
+	lookForWet(root, performance.now());
+	tickWet();
+}
+
+function tickWet() {
 	const rain = rainShown();
 	const now = sessionNow();
 	const idle = rainIdle(rain, now);

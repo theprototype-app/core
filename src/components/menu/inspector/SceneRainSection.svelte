@@ -6,7 +6,8 @@
 	import SliderRow from '../../ui/SliderRow.svelte';
 	import Toggle from '../../ui/Toggle.svelte';
 	import Button from '../../ui/Button.svelte';
-	import { environment, setSceneRain } from '$lib/environment';
+	import { environment } from '$lib/environment';
+	import { setSceneRain } from '$lib/weather/wetActions.js';
 	import { RAIN_DEFAULTS } from '$lib/weather/rainCore.js';
 	import { RAIN_PRESETS, rainPresetOf } from '$lib/weather/rainPresets.js';
 

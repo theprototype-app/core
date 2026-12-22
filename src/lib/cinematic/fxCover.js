@@ -170,7 +170,7 @@ export function createFxCover(o) {
 			const pa = U.uGust.x.sub(now.mul(wa));
 			const pb = U.uGust.y.sub(now.mul(wb));
 			const swing = cos(pa).sub(cos(pa.add(age.mul(wa)))).mul(0.6 / wa).add(cos(pb).sub(cos(pb.add(age.mul(wb)))).mul(0.4 / wb));
-			disp = disp.add(U.uBlow.mul(age.add(U.uGust.z.mul(0.6).mul(swing))));
+			disp = disp.add(U.uBlow.mul(age.add(U.uGust.z.mul(0.6).mul(swing))).mul(float(1).sub(float(1).sub(exp(age.mul(-2))).mul(0.5).div(max(age, 1e-3)))));
 			const p = posBase.add(disp);
 			// the ground: x/z stop where the fall crossed it, the age past it drives the splash / the settled fade
 			const hit = U.uFall.greaterThan(0).and(p.y.lessThan(U.uFall.negate()));
@@ -479,11 +479,14 @@ export function createFxCover(o) {
 			const plant = D.x.mul(U).mul(U).mul(sin(D.z.mul(TAU).add(P)).mul(0.35).add(0.65)).add(D.x.mul(D.w).mul(0.15).mul(U).mul(sin(D.z.mul(TAU * 3.7).add(P.mul(7)))));
 			const flag = D.x.mul(U).mul(sin(U.mul(u.wsRange.y).mul(D.y).sub(D.z).mul(TAU))).add(D.x.mul(D.w).mul(0.2).mul(U).mul(sin(D.z.mul(TAU * 2.3).add(P.mul(5)))));
 			// a cloth in the scene wind (swayNodes.js wsFold, the position half; its normal stays flat here)
+			const S = u.wsBlow.w.sub(1).mul(TAU);
 			const C = dot(R, u.wsCross).mul(D.y);
 			const L = U.mul(u.wsRange.y).mul(D.y);
-			const fold = D.x.mul(U).mul(sin(L.add(C.mul(0.35)).sub(D.z).mul(TAU)).mul(0.8).add(sin(L.mul(2.1).add(C.mul(0.9)).sub(D.z.mul(1.7)).mul(TAU)).mul(0.25)));
+			const warp = sin(C.mul(3.1).add(L.mul(2.3)).add(S).sub(D.z.mul(TAU * 0.4))).mul(0.9);
+			const size = sin(C.mul(4.3).sub(L.mul(1.9)).add(S.mul(2)).add(D.z.mul(TAU * 0.3))).mul(0.4).add(0.75);
+			const fold = D.x.mul(U).mul(size.mul(sin(L.add(C.mul(0.35)).sub(D.z).mul(TAU).add(warp))).add(sin(L.mul(2.1).add(C.mul(0.9)).sub(D.z.mul(1.7)).mul(TAU).add(S)).mul(0.2)));
 			const off = select(u.wsMode.lessThan(0.5), plant, select(u.wsBlow.w.greaterThan(0.5), fold, flag));
-			return p.add(u.wsFromRoot.mul(u.wsBend.mul(off).add(u.wsBlow.xyz.mul(U))));
+			return p.add(u.wsFromRoot.mul(u.wsBend.mul(off).add(u.wsBlow.xyz.mul(pow(U, 1.5)))));
 		},
 		// wind/scatterWind.js: p is already in the host's frame here (three applies the instance matrix first)
 		scatterwind(u, p) {

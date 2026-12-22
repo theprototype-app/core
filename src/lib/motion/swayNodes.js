@@ -34,17 +34,24 @@ uniform vec4 wsDrive;
 uniform float wsMode;
 uniform vec4 wsBlow;
 uniform vec3 wsCross;
-// a cloth in the scene wind (wsBlow.w): folds that run slantwise from the anchor, a finer ripple over them.
-// x = how far off its flat side, yz = the slopes of that along the cloth and across it
+// a cloth in the scene wind (wsBlow.w = 1 + its own seed): folds that run slantwise from the anchor, bent and uneven so
+// no two are alike, and a finer ripple over them. x = how far off its flat side, yz = the slopes of that along it and across
 vec3 wsFold(vec3 r, float u) {
 	float k = wsDrive.y;
+	float q = (wsBlow.w - 1.0) * 6.2831853;
 	float c = dot(r, wsCross) * k;
-	float a = 6.2831853 * (u * wsRange.y * k + 0.35 * c - wsDrive.z);
-	float b = 6.2831853 * (2.1 * u * wsRange.y * k + 0.9 * c - 1.7 * wsDrive.z);
-	float s = 0.8 * sin(a) + 0.25 * sin(b);
-	return wsDrive.x * vec3(u * s,
-		s / max(wsRange.y, 1e-4) + u * 6.2831853 * k * (0.8 * cos(a) + 0.525 * cos(b)),
-		u * 6.2831853 * k * (0.28 * cos(a) + 0.225 * cos(b)));
+	float l = u * wsRange.y * k;
+	float h = 3.1 * c + 2.3 * l + q - 2.5132741 * wsDrive.z;
+	float e = 4.3 * c - 1.9 * l + 2.0 * q + 1.8849556 * wsDrive.z;
+	float m = 0.75 + 0.4 * sin(e);
+	float a = 6.2831853 * (l + 0.35 * c - wsDrive.z) + 0.9 * sin(h);
+	float b = 6.2831853 * (2.1 * l + 0.9 * c - 1.7 * wsDrive.z) + q;
+	float s = m * sin(a) + 0.2 * sin(b);
+	// d/dl and d/dc of the same line
+	vec2 d = 0.4 * cos(e) * vec2(-1.9, 4.3) * sin(a)
+		+ m * cos(a) * (6.2831853 * vec2(1.0, 0.35) + 0.9 * cos(h) * vec2(2.3, 3.1))
+		+ 0.2 * cos(b) * 6.2831853 * vec2(2.1, 0.9);
+	return wsDrive.x * vec3(u * s, s / max(wsRange.y, 1e-4) + u * k * d.x, u * k * d.y);
 }
 `;
 // u: 0 at the anchor, 1 at the free end. Plant: lean with the wind (u^2, a stem bends most at the
@@ -67,7 +74,7 @@ const SWAY_VERTEX = /* glsl */ `
 		wsOff = wsDrive.x * wsU * sin(6.2831853 * (wsU * wsRange.y * wsDrive.y - wsDrive.z))
 			+ wsDrive.x * wsDrive.w * 0.2 * wsU * sin(6.2831853 * wsDrive.z * 2.3 + wsP * 5.0);
 	}
-	transformed += wsFromRoot * (wsBend * wsOff + wsBlow.xyz * wsU);
+	transformed += wsFromRoot * (wsBend * wsOff + wsBlow.xyz * pow(wsU, 1.5));
 }
 `;
 // the light follows the folds of a cloth in the scene wind (everything else keeps its own normal, as it always did)
@@ -75,9 +82,10 @@ const SWAY_NORMAL = /* glsl */ `
 #include <beginnormal_vertex>
 if (wsBlow.w > 0.5) {
 	vec3 wsQ = (wsToRoot * vec4(position, 1.0)).xyz;
-	vec3 wsF = wsFold(wsQ, clamp((dot(wsQ, wsAxis) - wsRange.x) / max(wsRange.y, 1e-4), 0.0, 1.0));
+	float wsV = clamp((dot(wsQ, wsAxis) - wsRange.x) / max(wsRange.y, 1e-4), 0.0, 1.0);
+	vec3 wsF = wsFold(wsQ, wsV);
 	vec3 wsN = mat3(wsToRoot) * objectNormal;
-	wsN -= dot(wsN, wsBend) * (wsAxis * wsF.y + wsCross * wsF.z) + dot(wsN, wsBlow.xyz) * wsAxis / max(wsRange.y, 1e-4);
+	wsN -= dot(wsN, wsBend) * (wsAxis * wsF.y + wsCross * wsF.z) + dot(wsN, wsBlow.xyz) * 1.5 * sqrt(wsV) * wsAxis / max(wsRange.y, 1e-4);
 	objectNormal = normalize(wsFromRoot * wsN);
 }
 `;
@@ -275,7 +283,7 @@ export function applyWindSway(object, data, time, ctx) {
 	vA.set(Math.cos(dir), 0, -Math.sin(dir));
 	let drive = data;
 	let beat = 0;
-	/** @type {{speed: number, up: number[]} | undefined} the scene wind here, for a cloth */
+	/** @type {{speed: number, up: number[], seed: number} | undefined} the scene wind here, for a cloth */
 	let blown;
 	if (data?.source === 'scene' && hasWind()) {
 		// the scene wind (with its gust, and any fan) where the object stands takes over heading and strength
@@ -284,8 +292,8 @@ export function applyWindSway(object, data, time, ctx) {
 		drive = blownSway(data, air);
 		if (drive.strength > 0) vA.fromArray(air);
 		// where it stands sets its beat, so a row of flags does not wave as one (the same for everyone)
-		blown = { speed: Math.hypot(air[0], air[1], air[2]), up: vB.set(0, 1, 0).applyQuaternion(qA).toArray() };
 		beat = (((e[12] * 0.19 + e[14] * 0.27) % 1) + 1) % 1;
+		blown = { speed: Math.hypot(air[0], air[1], air[2]), up: vB.set(0, 1, 0).applyQuaternion(qA).toArray(), seed: beat };
 	}
 	const p = swayParams(drive, box, vA.applyQuaternion(qA).normalize().toArray(), time, blown);
 	p.phase += beat;

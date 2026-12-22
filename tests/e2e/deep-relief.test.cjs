@@ -174,6 +174,56 @@ h.run(async () => {
 	await A.page.locator('#relief-on').click();
 	await h.eventually(() => state(A.page, 'relief-three'), (s) => s.relief === null && !s.defines && s.height, '5. the switch takes it off and keeps the height map', 8000);
 	h.check((await A.page.locator('#relief-cut').count()) === 0, '5. and its own switches go');
+
+	// ---- 6: rain on relief. Straight down on cobbles: how much each point changes when it rains, low spots against stone tops
+	const floor = await makeWall(A.page, 'relief-floor', 6);
+	const rain = await A.page.evaluate(async (id) => {
+		const s = window.__tp.test.v1;
+		const read = (st) => {
+			let v;
+			st.subscribe((x) => (v = x))();
+			return v;
+		};
+		await s.reliefActions.putSurface([id], 'cobbles', { seed: 3 });
+		const r = read(s.globalRenderer), scene = read(s.globalScene), T = s.THREE;
+		const o = read(s.objectsGroup).getObjectByProperty('uuid', id);
+		o.rotation.set(-Math.PI / 2, 0, 0);
+		o.position.set(6, 0.5, 6);
+		o.updateMatrixWorld(true);
+		const cam = new T.OrthographicCamera(-0.9, 0.9, 0.9, -0.9, 0.1, 20);
+		cam.position.set(6, 5, 6);
+		cam.up.set(0, 0, -1);
+		cam.lookAt(6, 0, 6);
+		cam.updateMatrixWorld(true);
+		const N = 128;
+		const shot = () => {
+			const t = new T.WebGLRenderTarget(N, N), old = r.getRenderTarget(), px = new Uint8Array(N * N * 4);
+			r.setRenderTarget(t);
+			r.render(scene, cam);
+			r.render(scene, cam);
+			r.readRenderTargetPixels(t, 0, 0, N, N, px);
+			r.setRenderTarget(old);
+			t.dispose();
+			return Array.from({ length: N * N }, (_, i) => (px[i * 4] + px[i * 4 + 1] + px[i * 4 + 2]) / 3);
+		};
+		const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+		await wait(1500);
+		const dry = shot();
+		const own = o.material;
+		o.material = new T.MeshBasicMaterial({ map: own.bumpMap, toneMapped: false });
+		const height = shot();
+		o.material = own;
+		await s.wetActions.setSceneRain({ level: 0.8, puddles: 0.5, fall: false, shelter: false }, 0);
+		await wait(2500);
+		const wet = shot();
+		await s.wetActions.setSceneRain(null, 0);
+		const order = height.map((h, i) => [h, i]).sort((p, q) => p[0] - q[0]);
+		const part = Math.floor(order.length / 5);
+		const change = (list) => list.reduce((sum, [, i]) => sum + Math.abs(wet[i] - dry[i]) / Math.max(dry[i], 4), 0) / list.length;
+		return { low: change(order.slice(0, part)), top: change(order.slice(-part)), heights: [order[0][0], order[order.length - 1][0]] };
+	}, floor);
+	console.log('rain on relief', JSON.stringify(rain));
+	h.check(rain.low > rain.top * 1.5, `6. puddles fill the gaps between the stones first (change ${rain.low.toFixed(3)} low, ${rain.top.toFixed(3)} on the tops)`);
 	h.check(shaderErrors.length === 0, `no shader error (${shaderErrors[0] ?? 'none'})`);
 	await h.finish(browser);
 });

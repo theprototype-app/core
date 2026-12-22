@@ -70,7 +70,8 @@ h.run(async () => {
 		['banner', 'plane', [0, 3, 0], [2, 1.4, 1]],
 		['drape', 'plane', [4, 3, -3], [2, 2, 1]],
 		['sheet', 'plane', [8, 3, -3], [2, 2, 1]],
-		['blade', 'box', [2.2, 2.6, -3], [0.02, 0.02, 1.5]]
+		// held in place: a loose box would fall as soon as the run starts
+		['blade', 'box', [2.2, 2.6, -3], [0.02, 0.02, 1.5], { physics: { mode: 'static' } }]
 	]);
 	await h.eventually(() => tp(B, (i) => Object.values(i).every((u) => window.__ct.find(u)), ids), (v) => v, 'setup: B has the objects', 20000);
 
@@ -98,12 +99,22 @@ h.run(async () => {
 		(i) => {
 			const { S } = window.__ct;
 			S.flowGraphsCtl.createObjectGraph(i.banner);
-			const node = (id, type, data, y) => S.nodesHandler.createFlowNode({ id, type, position: { x: y, y }, data: { label: type, type, ...data }, class: 'w-[150px]' }, i.banner);
+			// createFlowNode / createFlowEdge apply here; the editor sends the same message beside them
+			const send = (m) => window.__ct.read(S.peers).send({ ...m, graphId: i.banner });
+			const node = (id, type, data, y) => {
+				const made = { id, type, position: { x: y, y }, data: { label: type, type, ...data }, class: 'w-[150px]' };
+				S.nodesHandler.createFlowNode(made, i.banner);
+				send({ type: 'nodecreate', node: made });
+			};
+			const wire = (edge) => {
+				S.nodesHandler.createFlowEdge(edge, i.banner);
+				send({ type: 'edgecreate', edge });
+			};
 			node('t-on', 'ontear', { pulse: 0.3, when: 'first' }, 0);
 			node('t-count', 'counter', { op: 'up', step: 1 }, 120);
 			node('t-tear', 'tearcloth', { how: 'seam', target: i.sheet }, 240);
-			S.nodesHandler.createFlowEdge({ id: 'e-1', source: 't-on', target: 't-count', targetHandle: 'pulse' }, i.banner);
-			S.nodesHandler.createFlowEdge({ id: 'e-2', source: 't-on', target: 't-tear', targetHandle: 'trigger' }, i.banner);
+			wire({ id: 'e-1', source: 't-on', target: 't-count', targetHandle: 'pulse' });
+			wire({ id: 'e-2', source: 't-on', target: 't-tear', targetHandle: 'trigger' });
 		},
 		ids
 	);

@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { bareParts, furOf, furPresetOf, furStart, furGovernor, FUR_PRESETS, FUR_DEFAULTS, FUR_LEVELS } from '../../src/lib/fur/furCore.js';
-import { growCoat, nearestTuft, weldNormals, layOn, share } from '../../src/lib/fur/coatCore.js';
+import { facing, groundMap, growCoat, nearestTuft, weldNormals, layOn, share } from '../../src/lib/fur/coatCore.js';
 import { coatVertex, coatFragment, shellVertex, shellFragment } from '../../src/lib/fur/furShader.js';
 
 describe('the record', () => {
@@ -110,4 +110,35 @@ it('every place in three\'s shader the coat hooks into is still there', () => {
 	}
 	expect(shellFragment(f)).toContain('diffuseColor.a = fuCover;');
 	expect(shellFragment(f)).not.toContain('vHsR');
+});
+
+describe('grass on a big ground', () => {
+	const base = { along: [1, 0, 0], up: [0, 1, 0], across: [0, 0, 1] };
+	const hill = () => {
+		const g = new THREE.PlaneGeometry(20, 10, 40, 20).rotateX(-Math.PI / 2);
+		const p = g.attributes.position;
+		for (let i = 0; i < p.count; i++) p.setY(i, p.getX(i) * 0.5 - p.getZ(i) * 0.25);
+		return [p.array, facing({ position: p.array, index: g.index.array }, [0, 1, 0])];
+	};
+	it('the map holds height and slope of every place, up to its border', () => {
+		const m = groundMap(...hill(), null, base, 0.25);
+		expect([m.w, m.h]).toEqual([80, 40]);
+		for (let i = 0; i < m.w * m.h; i++) {
+			const x = m.lo[0] + ((i % m.w) + 0.5) * 0.25, z = m.lo[1] + (Math.floor(i / m.w) + 0.5) * 0.25;
+			const [h, a, b, l] = m.data.subarray(i * 4, i * 4 + 4);
+			expect(l).toBe(1);
+			expect(h).toBeCloseTo(x * 0.5 - z * 0.25, 4);
+			expect(a).toBeCloseTo(0.5, 4);
+			expect(b).toBeCloseTo(-0.25, 4);
+		}
+	});
+	it('a painted bare half stays bare, a floor under a roof is not seen', () => {
+		const [p, index] = hill();
+		const painted = new Float32Array((p.length / 3) * 4).map((_, i) => (i % 4 === 3 && p[Math.floor(i / 4) * 3] > 0 ? 1 : 0));
+		const m = groundMap(p, index, painted, base, 0.25);
+		expect(m.data[3]).toBe(0);
+		expect(m.data[(m.w - 1) * 4 + 3]).toBe(1);
+		const two = groundMap(Float32Array.of(0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 5, 0, 0, 5, 1, 1, 5, 0), [0, 1, 2, 3, 4, 5], null, base, 0.05);
+		expect(two.data[0]).toBe(5);
+	});
 });

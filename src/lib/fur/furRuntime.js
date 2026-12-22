@@ -11,9 +11,10 @@ import { arraysChanged } from '../arrayTick.js';
 import { hasWind, windRt } from '../wind/windField.js';
 import { soaked } from '../weather/wetGate.js';
 import { hairNumbers, HAIR_DEFAULTS } from '../hair/hairCore.js';
+import { reducedMotion } from '../motion.js';
 import { headFrame } from '../hair/hairStrands.js';
 import { FUR_LEVELS, furGovernor, furStart } from './furCore.js';
-import { growCoat, weldNormals } from './coatCore.js';
+import { areaOf, facing, groundMap, growCoat, weldNormals } from './coatCore.js';
 import { coatFragment, coatVertex, shellFragment, shellVertex } from './furShader.js';
 
 const MOST_VERTICES = 300000;
@@ -113,9 +114,21 @@ function grow(mesh, holder, fur, l, many) {
 	if (!(first > 1e-9) || !Number.isFinite(first)) return null;
 	/** a hair's length in the coat's own space @param {import('./furCore.js').Fur} f @param {number} scale */
 	const long = (f, scale) => (grass ? f.length / scale : f.length * size);
-	const want = Math.max(200, Math.round((l.strands * (0.25 + 0.75 * fur.density)) / thinner(l, many)));
+	const most = Math.max(200, Math.round((l.strands * (grass ? 1 : 0.25 + 0.75 * fur.density)) / thinner(l, many)));
+	let want = most;
 	const shells = grass ? 0 : l.shells;
-	const roots = growCoat(
+	/** @type {ReturnType<typeof ground> | null} */
+	let field = null;
+	const up = grass ? new THREE.Vector3(0, 1, 0).applyMatrix3(new THREE.Matrix3().setFromMatrix4(whole).transpose()).normalize() : null;
+	if (up) {
+		const gap = (long(fur, first) * 0.42) / (0.4 + fur.density);
+		const top = facing({ position, index: g.index?.array ?? null }, up.toArray());
+		const area = areaOf(position, top);
+		if (area > most * 1.5 * gap * gap) field = ground(position, top, painted, up, gap, most);
+		if (field) field.area = area;
+		else want = Math.min(most, Math.max(50, Math.round(area / (gap * gap))));
+	}
+	const roots = field ?? growCoat(
 		{ position, normal, uv: g.attributes.uv ? read(g.attributes.uv, 2) : null, index: g.index?.array ?? null },
 		{
 			count: want,
@@ -124,7 +137,7 @@ function grow(mesh, holder, fur, l, many) {
 			way,
 			thin: shells > 0,
 			tuft: Math.max(size * 0.008, long(fur, first) * (grass ? 0.5 : 0.38)),
-			up: grass ? new THREE.Vector3(0, 1, 0).applyMatrix3(new THREE.Matrix3().setFromMatrix4(whole).transpose()).normalize().toArray() : null
+			up: up?.toArray() ?? null
 		}
 	);
 	const n = roots.count;
@@ -144,6 +157,7 @@ function grow(mesh, holder, fur, l, many) {
 		fuTip: { value: new THREE.Vector4() },
 		fuCell: { value: 1 },
 		fuFlat: { value: 0 },
+		...(field ? { fuMap: { value: field.map }, fuArea: { value: field.where }, fuEye: { value: field.eye }, fuBase: { value: field.base } } : {}),
 		fuBones: { value: /** @type {any} */ (null) },
 		fuBind: { value: skinned ? mesh.bindMatrix : new THREE.Matrix4() },
 		fuUnbind: { value: skinned ? mesh.bindMatrixInverse : new THREE.Matrix4() }
@@ -151,15 +165,15 @@ function grow(mesh, holder, fur, l, many) {
 	const colours = g.attributes.color ?? null;
 	const around = new THREE.Sphere(new THREE.Vector3(), 1);
 	/** @type {any[]} */
-	const trash = [];
+	const trash = field ? [field.map] : [];
 	/** @type {any[]} */
 	const parts = [];
 
 	/** @param {any} geometry @param {(s: string, lit: boolean) => string} vertex @param {(s: string) => string} fragment @param {string} name @param {boolean} shadow */
 	function part(geometry, vertex, fragment, name, shadow) {
 		geometry.boundingSphere = around;
-		const defines = skinned ? { FUR_SKIN: '' } : {};
-		const material = new THREE.MeshStandardMaterial({ side: name === 'fur-coat' ? THREE.DoubleSide : THREE.FrontSide, roughness: 0.6, vertexColors: !!colours });
+		const defines = { ...(skinned ? { FUR_SKIN: '' } : {}), ...(field ? { FUR_FIELD: '' } : {}) };
+		const material = new THREE.MeshStandardMaterial({ side: name === 'fur-coat' ? THREE.DoubleSide : THREE.FrontSide, roughness: 0.6, vertexColors: !!colours && !field });
 		material.defines = { ...material.defines, ...defines };
 		material.alphaToCoverage = name === 'fur-shells';
 		material.userData.neverWet = true; // it is told how wet it is
@@ -168,7 +182,7 @@ function grow(mesh, holder, fur, l, many) {
 			s.vertexShader = vertex(s.vertexShader, true);
 			s.fragmentShader = fragment(s.fragmentShader);
 		};
-		material.customProgramCacheKey = () => name + '1';
+		material.customProgramCacheKey = () => name + (field ? '1f' : '1');
 		const m = new THREE.Mesh(geometry, material);
 		m.name = name;
 		m.userData.local = true;
@@ -185,13 +199,28 @@ function grow(mesh, holder, fur, l, many) {
 					Object.assign(s.uniforms, u);
 					s.vertexShader = vertex(s.vertexShader, false);
 				};
-				d.customProgramCacheKey = () => name + '1' + key;
+				d.customProgramCacheKey = () => name + (field ? '1f' : '1') + key;
 				/** @type {any} */ (m)[key] = d;
 				trash.push(d);
 			}
 		trash.push(geometry, material);
 		parts.push(m);
 		return m;
+	}
+
+	/** what each hair stands with @param {any} geometry @param {ReturnType<typeof growCoat>} roots */
+	function attributes(geometry, roots) {
+		/** @type {[string, any, number][]} */
+		const list = [['aRoot', roots.root, 4], ['aOut', roots.normal, 3], ['aLay', roots.lay, 3], ['aTuft', roots.tuft, 3], ['aRand', roots.rand, 4], ['uv', roots.uv, 2]];
+		/** the nearest corner's own @param {any} a @param {number} items */
+		const corner = (a, items) => {
+			const out = new Float32Array(n * items);
+			for (let i = 0; i < n; i++) for (let k = 0; k < items; k++) out[i * items + k] = k < a.itemSize ? a.getComponent(roots.vertex[i], k) : 1;
+			return out;
+		};
+		if (colours) list.push(['color', corner(colours, 3), 3]);
+		if (skinned) list.push(['fuIndex', corner(g.attributes.skinIndex, 4), 4], ['fuWeight', corner(g.attributes.skinWeight, 4), 4]);
+		for (const [name, array, items] of list) geometry.setAttribute(name, new THREE.InstancedBufferAttribute(array, items));
 	}
 
 	if (n && l.links) {
@@ -204,17 +233,7 @@ function grow(mesh, holder, fur, l, many) {
 		}
 		geometry.setIndex(index);
 		geometry.setAttribute('position', new THREE.Float32BufferAttribute(ribbon, 3));
-		/** @type {[string, any, number][]} */
-		const list = [['aRoot', roots.root, 4], ['aOut', roots.normal, 3], ['aLay', roots.lay, 3], ['aTuft', roots.tuft, 3], ['aRand', roots.rand, 4], ['uv', roots.uv, 2]];
-		/** the nearest corner's own @param {any} a @param {number} items */
-		const corner = (a, items) => {
-			const out = new Float32Array(n * items);
-			for (let i = 0; i < n; i++) for (let k = 0; k < items; k++) out[i * items + k] = k < a.itemSize ? a.getComponent(roots.vertex[i], k) : 1;
-			return out;
-		};
-		if (colours) list.push(['color', corner(colours, 3), 3]);
-		if (skinned) list.push(['fuIndex', corner(g.attributes.skinIndex, 4), 4], ['fuWeight', corner(g.attributes.skinWeight, 4), 4]);
-		for (const [name, array, items] of list) geometry.setAttribute(name, new THREE.InstancedBufferAttribute(array, items));
+		if (!field) attributes(geometry, /** @type {ReturnType<typeof growCoat>} */ (roots));
 		geometry.instanceCount = n;
 		part(geometry, coatVertex, coatFragment, 'fur-coat', l.shadow);
 	}
@@ -281,10 +300,11 @@ function grow(mesh, holder, fur, l, many) {
 			q3.subVectors(was, at).multiplyScalar(0.5 / dt).clampLength(0, 1.5);
 			lag.lerp(q3, Math.min(1, dt * 7));
 		} else lag.set(0, 0, 0);
+		if (get(reducedMotion)) lag.set(0, 0, 0);
 		was.copy(at);
 		const spring = soaked(holder, dry);
 		const wet = Math.min(1, spring.gravity / 0.6);
-		const wind = hasWind() && windRt ? windRt.windPush(at.toArray(), spring.windFollow) : [0, 0, 0];
+		const wind = hasWind() && windRt && !get(reducedMotion) ? windRt.windPush(at.toArray(), spring.windFollow) : [0, 0, 0];
 		u.fuPush.value.set(wind[0] * 0.25 + lag.x, wind[1] * 0.25 + lag.y, wind[2] * 0.25 + lag.z, now.sway * 2 * (1 - 0.6 * wet));
 		const world = size * scale;
 		u.fuTime.value.x = (time / 1000) % 3600;
@@ -303,7 +323,7 @@ function grow(mesh, holder, fur, l, many) {
 			const material = m.material;
 			if (now.color) material.color.set(now.color);
 			else if (from.color) material.color.copy(from.color);
-			const map = g.attributes.uv && !now.color ? (from.map ?? null) : null;
+			const map = g.attributes.uv && !now.color && !field ? (from.map ?? null) : null;
 			if (material.map !== map) {
 				material.map = map;
 				material.needsUpdate = true;
@@ -326,7 +346,8 @@ function grow(mesh, holder, fur, l, many) {
 			const far = Math.max(0.05, ball.distanceToPoint(q3.setFromMatrixPosition(camera.matrixWorld)));
 			const wide = camera.isOrthographicCamera ? 1 : (u.hsForm.value.x * u.hsView.value.x) / far;
 			if (m.name === 'fur-coat') {
-				drawn = Math.ceil(n * Math.min(1, Math.max(0.05, wide / 1.1)));
+				drawn = field ? n : Math.ceil(n * Math.min(1, Math.max(0.05, wide / 1.1)));
+				if (field) field.look(q3.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(m4.copy(whole).invert()));
 				m.geometry.instanceCount = seen ? drawn : 0;
 			} else {
 				// all layers or none: a layer less changes how high each one stands, which would show as a step
@@ -350,7 +371,7 @@ function grow(mesh, holder, fur, l, many) {
 		// wide enough that the coat closes: so many times over every place it covers
 		const reach = Math.max(long(f, scale), 0.01 * (grass ? 0 : size)) * scale;
 		const over = grass ? 3 : shells ? 2.6 : 4;
-		const width = (over * roots.area * scale * scale) / (Math.max(1, want) * reach);
+		const width = (over * (field ? field.gap ** 2 : roots.area / Math.max(1, want)) * scale * scale) / reach;
 		u.hsForm.value.set(Math.min(width, reach * (grass ? 0.12 : 0.09)), 0, 0, 0);
 		u.fuCell.value = (0.4 + f.density) / (Math.max(f.length, 0.025) * size * 0.034);
 	}
@@ -360,7 +381,7 @@ function grow(mesh, holder, fur, l, many) {
 		parts,
 		see,
 		write,
-		debug: () => ({ strands: n, drawn, shells, wet: u.hsWet.value, push: u.fuPush.value.toArray(), length: u.fuForm.value.x, width: u.hsForm.value.x, shown, skinned: !!skinned }),
+		debug: () => ({ strands: n, field: !!field, drawn, shells, wet: u.hsWet.value, push: u.fuPush.value.toArray(), length: u.fuForm.value.x, width: u.hsForm.value.x, shown, skinned: !!skinned }),
 		dispose() {
 			for (const m of parts) {
 				m.removeFromParent();
@@ -368,6 +389,31 @@ function grow(mesh, holder, fur, l, many) {
 			}
 			for (const t of trash) t.dispose();
 		}
+	};
+}
+
+const RINGS = 5;
+/** The map of a big ground and the numbers that put blades on it (furShader.js FIELD).
+ * @param {Float32Array} position @param {number[]} top the triangles that face up @param {Float32Array | null} painted @param {any} up @param {number} gap
+ * between blades @param {number} most blades */
+function ground(position, top, painted, up, gap, most) {
+	const along = new THREE.Vector3(Math.abs(up.x) < 0.8 ? 1 : 0, 0, Math.abs(up.x) < 0.8 ? 0 : 1).addScaledVector(up, -(Math.abs(up.x) < 0.8 ? up.x : up.z)).normalize();
+	const across = new THREE.Vector3().crossVectors(along, up);
+	const m = groundMap(position, top, painted, { along: along.toArray(), up: up.toArray(), across: across.toArray() }, gap * 3);
+	if (!m) return null;
+	const map = new THREE.DataTexture(m.data, m.w, m.h, THREE.RGBAFormat, THREE.FloatType);
+	map.needsUpdate = true;
+	const wide = Math.max(8, 2 * Math.floor(Math.sqrt(most / RINGS) / 2));
+	const eye = new THREE.Vector4(0, 0, gap, wide);
+	return {
+		map,
+		gap,
+		eye,
+		area: 0,
+		count: RINGS * wide * wide,
+		where: new THREE.Vector4(m.lo[0], m.lo[1], 1 / m.span[0], 1 / m.span[1]),
+		base: new THREE.Matrix3().set(along.x, up.x, across.x, along.y, up.y, across.y, along.z, up.z, across.z),
+		look: (/** @type {any} */ from) => void ((eye.x = from.dot(along)), (eye.y = from.dot(across)))
 	};
 }
 

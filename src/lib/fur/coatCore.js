@@ -107,6 +107,53 @@ export function facing({ position: p, index }, up) {
 	return out;
 }
 
+/** A map of a ground seen from above, for grass that is worked out blade by blade as it is drawn (furShader.js FIELD): height,
+ * the two slopes and the length, the topmost surface where there are several.
+ * @param {Float32Array} position @param {ArrayLike<number>} index what faces up @param {Float32Array | null} painted `_fur`
+ * @param {{ along: number[], up: number[], across: number[] }} base @param {number} fine how small a texel should be */
+export function groundMap(position, index, painted, base, fine) {
+	const n = position.length / 3;
+	const at = new Float32Array(n * 3);
+	const lo = [Infinity, Infinity];
+	const hi = [-Infinity, -Infinity];
+	for (let i = 0; i < n; i++) for (const [k, axis] of [base.along, base.up, base.across].entries()) at[i * 3 + k] = position[i * 3] * axis[0] + position[i * 3 + 1] * axis[1] + position[i * 3 + 2] * axis[2];
+	for (let e = 0; e < index.length; e++) for (const k of [0, 1]) {
+		const x = at[index[e] * 3 + k * 2];
+		lo[k] = Math.min(lo[k], x);
+		hi[k] = Math.max(hi[k], x);
+	}
+	const span = [hi[0] - lo[0], hi[1] - lo[1]];
+	if (!(span[0] > 0) || !(span[1] > 0) || !Number.isFinite(span[0] + span[1])) return null;
+	const [w, h] = span.map((s) => Math.min(512, Math.max(16, Math.ceil(s / fine))));
+	const data = new Float32Array(w * h * 4);
+	const high = new Float32Array(w * h).fill(-Infinity);
+	const long = (/** @type {number} */ i) => (painted ? Math.min(1, Math.max(0, painted[i * 4 + 3])) : 1);
+	for (let t = 0; t + 2 < index.length; t += 3) {
+		const v = [index[t], index[t + 1], index[t + 2]];
+		const [x, y] = [0, 2].map((k) => v.map((i) => ((at[i * 3 + k] - lo[k / 2]) / span[k / 2]) * (k ? h : w) - 0.5));
+		const area = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
+		if (!(Math.abs(area) > 1e-9)) continue;
+		const [a, b, c] = v.map((i) => at[i * 3 + 1]);
+		// height over the two ways, in the coat's own units
+		const slope = [((b - a) * (y[2] - y[0]) - (c - a) * (y[1] - y[0])) / area / (span[0] / w), ((c - a) * (x[1] - x[0]) - (b - a) * (x[2] - x[0])) / area / (span[1] / h)];
+		const l = v.map(long);
+		// half a texel over its edge, so that the middle of a border texel is inside
+		for (let j = Math.max(0, Math.ceil(Math.min(...y) - 0.51)); j <= Math.min(h - 1, Math.floor(Math.max(...y) + 0.51)); j++)
+			for (let i = Math.max(0, Math.ceil(Math.min(...x) - 0.51)); i <= Math.min(w - 1, Math.floor(Math.max(...x) + 0.51)); i++) {
+				const q = ((i - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (j - y[0])) / area;
+				const r = ((x[1] - x[0]) * (j - y[0]) - (i - x[0]) * (y[1] - y[0])) / area;
+				const slack = 0.51 * (Math.abs(x[2] - x[0]) + Math.abs(y[2] - y[0]) + Math.abs(x[1] - x[0]) + Math.abs(y[1] - y[0])) / Math.abs(area);
+				const edge = Math.min(1e-6 + slack, 0.02);
+				if (q < -edge || r < -edge || q + r > 1 + edge) continue;
+				const top = a + (b - a) * q + (c - a) * r;
+				if (!(top > high[j * w + i])) continue;
+				high[j * w + i] = top;
+				data.set([top, slope[0], slope[1], l[0] + (l[1] - l[0]) * q + (l[2] - l[0]) * r], (j * w + i) * 4);
+			}
+	}
+	return { data, w, h, lo, span };
+}
+
 /** @param {Float32Array} p @param {ArrayLike<number> | null} index */
 export function areaOf(p, index) {
 	let sum = 0;

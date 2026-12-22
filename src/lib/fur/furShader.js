@@ -43,12 +43,59 @@ vec3 fuSway(vec3 at, vec3 up, float own) {
 }
 `;
 
-const COAT_VERTEX = PLACE + /* glsl */ `
+/** Grass on a ground too big to cover: no blade is stored. Rings of blades stand round the eye, each ring twice as wide apart and as
+ * broad as the one inside it; where a blade stands is read from a map of the ground (coatCore.js groundMap). A blade belongs to
+ * its place, not to the eye, so nothing swims while you walk. */
+const FIELD = /* glsl */ `
+uniform highp sampler2D fuMap; // height, the slope along both ways, length
+uniform vec4 fuArea; // where the map starts, 1 / its size
+uniform vec4 fuEye; // the eye over the map, blades apart, blades across a ring
+uniform mat3 fuBase; // along the map, up, across it
+vec4 aRoot, aRand;
+vec3 aOut, aLay, aTuft;
+float fuWide, fuHere;
+vec3 fuLuck(uvec3 v) {
+	v = v * 1664525u + 1013904223u;
+	v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+	v ^= v >> 16u;
+	v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+	return vec3(v >> 8u) / 16777216.0;
+}
+void fuBlade() {
+	int across = int(fuEye.w + 0.5), k = gl_InstanceID, ring = k / (across * across);
+	k -= ring * across * across;
+	fuWide = exp2(float(ring));
+	float gap = fuEye.z * fuWide;
+	ivec2 id = ivec2(floor(fuEye.xy / (2.0 * gap))) * 2 + ivec2(k % across, k / across) - across / 2;
+	vec3 luck = fuLuck(uvec3(ivec3(id, ring))), more = fuLuck(uvec3(ivec3(id, ring + 77)));
+	vec2 at = (vec2(id) + luck.xy) * gap, off = abs(at - fuEye.xy);
+	float d = max(off.x, off.y) / (float(across) * 0.5 * gap);
+	fuHere = (1.0 - smoothstep(0.8, 1.0, d)) * (ring == 0 ? 1.0 : smoothstep(0.4, 0.5, d));
+	vec2 m = (at - fuArea.xy) * fuArea.zw, size = vec2(textureSize(fuMap, 0)), s = clamp(m * size - 0.5, vec2(0.0), size - 1.001), f = fract(s);
+	ivec2 c = ivec2(s);
+	vec4 a = texelFetch(fuMap, c, 0), b = texelFetch(fuMap, c + ivec2(1, 0), 0), e = texelFetch(fuMap, c + ivec2(0, 1), 0), g = texelFetch(fuMap, c + 1, 0);
+	vec4 ground = mix(mix(a, b, f.x), mix(e, g, f.x), f.y);
+	if (min(min(a.w, b.w), min(e.w, g.w)) <= 0.0 || any(lessThan(m, vec2(0.0))) || any(greaterThan(m, vec2(1.0)))) fuHere = 0.0;
+	aRoot = vec4(fuBase * vec3(at.x, ground.x, at.y), ground.w);
+	aOut = fuBase * normalize(vec3(-ground.y, 1.0, -ground.z));
+	aLay = normalize(cross(aOut, fuBase[2]) + vec3(1e-6));
+	float tuft = fuEye.z * 5.0;
+	vec2 mid = floor(at / tuft), to = (mid + 0.2 + 0.6 * fuLuck(uvec3(ivec3(mid, 991))).xy) * tuft - at;
+	aTuft = fuBase * vec3(to.x, 0.0, to.y);
+	float patches = 0.5 + 0.25 * sin(at.x / fuEye.z * 0.021 + 2.0 * sin(at.y / fuEye.z * 0.013)) + 0.25 * sin(at.y / fuEye.z * 0.034 + at.x / fuEye.z * 0.011);
+	aRand = vec4(luck.z, mix(more.x, patches, 0.7), more.y, more.z);
+}
+`;
+
+const COAT_VERTEX = PLACE + '#ifdef FUR_FIELD\n' + FIELD + /* glsl */ `
+#else
 attribute vec4 aRoot; // place, length
 attribute vec3 aOut;
 attribute vec3 aLay;
 attribute vec3 aTuft;
 attribute vec4 aRand;
+const float fuWide = 1.0, fuHere = 1.0;
+#endif
 uniform vec4 hsForm; // width, 0, 0, 0
 uniform vec4 hsView; // pixels per unit at 1 m, links, strands
 uniform float hsWet;
@@ -56,10 +103,19 @@ vec3 hsP, hsT, hsN;
 vec4 hsK;
 bool hsGone;
 void hsStrand() {
+#ifdef FUR_FIELD
+	fuBlade();
+	if (fuHere <= 0.0) {
+		hsGone = true;
+		return;
+	}
+#endif
 	mat4 M = fuPlace();
 	mat3 R = mat3(M);
 	float t = position.y / hsView.y, grass = fuTime.z;
-	vec3 root = (M * vec4(aRoot.xyz, 1.0)).xyz, up = normalize(R * aOut), lay = normalize(R * aLay), across = cross(up, lay);
+	vec3 root = (M * vec4(aRoot.xyz, 1.0)).xyz, up = normalize(R * aOut);
+	up = normalize(mix(up, -fuFall, 0.6 * grass)); // grass grows to the sky, also on a slope
+	vec3 lay = normalize(R * aLay), across = cross(up, lay);
 	float len = fuForm.x * aRoot.w * mix(0.72, 1.08, aRand.z) * mix(1.0, 0.6 + 0.6 * aRand.w, grass);
 	// each hair goes a little its own way, each tuft more so
 	float turn = ((aRand.x - 0.5) * 0.9 + (aRand.y - 0.5) * 1.5) * fuForm.z * mix(1.0, 4.0, grass);
@@ -82,12 +138,17 @@ void hsStrand() {
 		vec3 flat3 = normalize(cross(T, vec3(cos(aRand.x * 44.0), 0.1, sin(aRand.x * 44.0))));
 		side = normalize(mix(dot(flat3, side) < 0.0 ? -flat3 : flat3, side, 0.4));
 	}
-	float px = hsForm.x * hsView.x / far;
+	float full = hsForm.x * fuWide, px = full * hsView.x / far;
+#ifdef FUR_FIELD
+	float keep = 1.0; // the rings are that already
+#else
 	float keep = clamp(px / 1.1, 0.05, 1.0);
+#endif
 	float stay = keep >= 1.0 ? 1.0 : 1.0 - smoothstep(keep * 0.75, keep, float(gl_InstanceID) / hsView.z);
 	// the far side of the body is never seen
 	if (dot(up, toEye) < -0.55 * far && grass < 0.5) stay = 0.0;
-	float width = hsForm.x / sqrt(keep) * max(1.0, 1.1 / max(px / sqrt(keep), 1e-3)) * stay * mix(0.7, 1.2, aRand.w);
+	stay *= fuHere;
+	float width = full / sqrt(keep) * max(1.0, 1.1 / max(px / sqrt(keep), 1e-3)) * stay * mix(0.7, 1.2, aRand.w);
 	float taper = 1.0 - (grass > 0.5 ? pow(t, 2.6) : smoothstep(0.35, 1.0, t)) * 0.92;
 	width *= max(taper, min(1.0, 0.7 * far / max(width * hsView.x, 1e-6)));
 	hsGone = stay <= 0.0;

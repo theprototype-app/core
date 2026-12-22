@@ -843,9 +843,10 @@ export function registerReferenceSnapshot(fn) {
 
 /** heldModels.js (the editor's; a player's page keeps the plain limit): what an object would cost held as itself, and
  * how it reaches the peers again. Registered, never imported: this module is in the play page's first load.
- * @type {{cost: (root: any) => {bytes: number, heavy: boolean} | null, limit: number, send: (object: any, parentUuid: string | null) => void} | null} */
+ * @typedef {{cost: (root: any) => {bytes: number, heavy: boolean} | null, limit: number, send: (object: any, parentUuid: string | null) => void}} HeldModels */
+/** @type {HeldModels | null} */
 let heldModels = null;
-/** @param {typeof heldModels} fns */
+/** @param {HeldModels} fns */
 export function registerHeldModels(fns) {
 	heldModels = fns;
 }

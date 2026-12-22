@@ -151,7 +151,7 @@ h.run(async () => {
 	await undo(A);
 	await h.eventually(() => read(A, cloth), (r) => alike(flat, r, 'at'), '4. undo lays it flat again', 10000);
 	const few = await family('edit_shape', { action: 'drape', object: table });
-	h.check(/too few/.test(few?.error ?? ''), `4. a box is no cloth: it says why (${short(few)})`);
+	h.check(/too few/.test(few?.error?.message ?? few?.error ?? ''), `4. a box is no cloth: it says why (${short(few)})`);
 
 	await h.finish(browser);
 });

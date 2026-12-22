@@ -472,6 +472,14 @@ export default defineConfig({
 						// scene wind (files: group, never add): the wind, scattered plants in it, Wind Sway and Flowing Water load together with
 						// the first scene that has any (wind/windField.js needWind is the door). ONE lazy file. Plain JS only.
 						{ name: 'wind-run', priority: 50, test: /[\\/]src[\\/]lib[\\/](wind[\\/](windRuntime|windCore|scatterWind)|motion[\\/](swayNodes|swayCore))\.js$/ },
+						// cloth, ropes, tearing and breaking (files: group, never add), by WHEN they load. The order counts: a group takes its
+						// dependencies with it, so what others read by itself is taken first. soft-presets: the names the Add menu and the AI
+						// tools list, alone, or every AI turn fetched all of it. soft-core: the settings and limits an AI edit and the
+						// Inspector rows read. soft-run: the runtime, behind one door (softbody/softLoad.js), fetched by the first scene that
+						// has any of them. Three lazy files where there were nine. Plain JS only; the breaking worker is its own.
+						{ name: 'soft-presets', priority: 52, test: /[\\/]src[\\/]lib[\\/]softbody[\\/]softPresets\.js$/ },
+						{ name: 'soft-core', priority: 51, test: /[\\/]src[\\/]lib[\\/](softbody[\\/](clothCore|tearCore|ropeCore|softSet)|breaking[\\/](fractureCore|breakCore|breakPieces|breakSet))\.js$/ },
+						{ name: 'soft-run', priority: 50, test: /[\\/]src[\\/]lib[\\/](softbody|breaking)[\\/](?!breakWorker)[^\\/]+\.js$/ },
 						{ name: 'sandbox-engine', priority: 50, includeDependenciesRecursively: true, test: /([\\/]node_modules[\\/]quickjs-emscripten-core[\\/]|[\\/]src[\\/]lib[\\/]sandbox[\\/]guest(Sources|Math|Rig)\.js$)/ }
 					]
 				}

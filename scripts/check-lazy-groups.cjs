@@ -27,6 +27,10 @@ const { pageRoots, closure } = require('./boot-size.cjs');
  * the first choice is a group nothing imports statically (see CLAUDE.md, boot-diet notes).
  */
 const ALLOWED = {
+	'soft-run': {
+		'src/components/menu/inspector/SoftSection.svelte': 'the rows of a cloth or a rope: the scene has one, so its runtime is there already',
+		'src/components/menu/inspector/BreakSection.svelte': 'the rows of a breakable thing, the same'
+	},
 	'vr-game-input': {
 		vrControls: 'the VR controls: Scene starts VR game input when they load (one fetch)',
 		pointer: 'the VR pointer reads the game surface rows',

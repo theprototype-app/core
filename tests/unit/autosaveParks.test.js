@@ -679,4 +679,39 @@ describe('6. the Timeline, motion clips and constraints keep going while a save 
 			undo();
 		}
 	});
+
+	it('a reader that parks while a save is held still gets the authored pose, and the motion comes back', () => {
+		other.position.set(4, 5, 6);
+		let y = 10;
+		const tick = () => props.applyProps('run', [{ target: other.uuid, path: 'position.y', value: ++y }]);
+		tick();
+		const outer = flowRuntime.parkAnimatedAtBase();
+		tick();
+		const inner = flowRuntime.parkAnimatedAtBase();
+		const read = other.position.y;
+		inner();
+		outer();
+		expect(read).toBe(5);
+		expect(other.position.y).toBe(12);
+		props.releaseProps('run');
+		expect(other.position.y).toBe(5);
+	});
+
+	it('an animated import is saved at its authored place', async () => {
+		const rig = mesh('rig', '00000000-0000-4000-8000-00000000000e');
+		const { uuid } = rig;
+		rig.position.set(4, 5, 6);
+		group.add(rig);
+		imports.registerAnimatedImport(rig, [], new ArrayBuffer(8));
+		expect(imports.hasAnimatedImport(uuid), 'premise: it is an animated import').toBe(true);
+		const tick = (value) => props.applyProps('run', [{ target: uuid, path: 'position.y', value }]);
+		tick(11);
+		const { saving, open } = await autosaveHeld();
+		tick(12);
+		open();
+		await saving;
+		props.releaseProps('run');
+		const snap = [...stored.values()].find((v) => v?.scene);
+		expect(snap.animated.find((e) => e.uuid === uuid).pos).toEqual([4, 5, 6]);
+	});
 });

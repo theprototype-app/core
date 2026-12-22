@@ -367,11 +367,11 @@ function tickBones(entry, dt) {
  * the model's rest pose. Returns an idempotent restore (the parkAnimatedAtBase shape).
  */
 export function parkJiggle() {
-	/** @type {{bone: any, q: THREE.Quaternion, rest: THREE.Quaternion}[]} */
+	/** @type {{bone: any, b: any, rest: THREE.Quaternion}[]} */
 	const parked = [];
 	for (const entry of live.values())
 		for (const b of entry.bones) {
-			parked.push({ bone: b.bone, q: b.bone.quaternion.clone(), rest: b.rest.clone() });
+			parked.push({ bone: b.bone, b, rest: b.rest.clone() });
 			b.bone.quaternion.copy(b.rest);
 			b.bone.updateMatrix();
 		}
@@ -379,11 +379,11 @@ export function parkJiggle() {
 	return Object.assign(() => {
 		if (restored) return;
 		restored = true;
-		// a bone the spring moved on meanwhile keeps its new pose: the old one would become its rest
-		for (const p of parked) if (p.bone.quaternion.equals(p.rest)) p.bone.quaternion.copy(p.q);
+		// what the spring wrote LAST (it may have ticked meanwhile): any other pose would become the bone's rest
+		for (const p of parked) if (p.bone.quaternion.equals(p.rest)) p.bone.quaternion.copy(p.b.written);
 	}, { nodes: parked.map((p) => p.bone) });
 }
-registerPosePark(parkJiggle);
+registerPosePark(parkJiggle, { top: true }); // it swings on top of a mixer's pose: lifted before the mixer's park sets the rest
 
 /** TEST/DEBUG: what is jiggling, with its live numbers */
 export function jiggleDebug() {

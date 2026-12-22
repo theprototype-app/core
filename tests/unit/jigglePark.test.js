@@ -1,11 +1,16 @@
-// @ts-nocheck — scene fixtures built ad hoc (the checkJs rule for test fixtures)
+// @ts-nocheck: scene fixtures built ad hoc (the checkJs rule for test fixtures)
 // A save parks a swinging bone chain at rest. It lets go at once, but another serializer may hold the park while
 // the spring ticks on: letting go must not put the old swing back, the runtime would take it for the bone's rest.
 import { it, expect } from 'vitest';
 import * as THREE from 'three';
 import { objectsGroup } from '../../src/stores/sceneStore.js';
 import { flowGraphs } from '../../src/stores/flowStore';
-import { tickJiggle, parkJiggle, resetJiggle, jiggleDebug } from '../../src/lib/sim/jiggleRuntime.js';
+import { registerPosePark, runParkHooks } from '../../src/lib/parkHooks.js';
+
+// the clip mixers register their park before the springs do (the app's import order)
+let mixerPark = () => null;
+registerPosePark(() => mixerPark());
+const { tickJiggle, parkJiggle, resetJiggle, jiggleDebug } = await import('../../src/lib/sim/jiggleRuntime.js');
 
 it('a park the spring ticked under leaves the bones their rest pose', () => {
 	const group = new THREE.Group();
@@ -47,6 +52,15 @@ it('a park the spring ticked under leaves the bones their rest pose', () => {
 		step(0);
 		resetJiggle(); // lets go: every bone back on what the runtime holds as its rest
 		expect(off()).toBeLessThan(1e-6);
+
+		// the mixer's park has the last word on a bone both hold
+		const rest = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), 0.5);
+		mixerPark = () => (bones[1].quaternion.copy(rest), () => {});
+		for (let i = 0; i < 20; i++) step(0.2);
+		const release = runParkHooks();
+		expect(bones[1].quaternion.angleTo(rest)).toBeLessThan(1e-6);
+		release();
+		mixerPark = () => null;
 	} finally {
 		resetJiggle();
 		flowGraphs.set({});

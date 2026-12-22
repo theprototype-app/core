@@ -490,7 +490,7 @@ export function hasConstraints() {
 	return owners.size > 0;
 }
 
-let unregister = registerPosePark(park, { top: true });
+let unregister = registerPosePark(park, { top: true, still: true });
 
 /** Test seam: forget everything (between unit runs). */
 export function resetConstraintRuntimeForTest() {
@@ -507,7 +507,7 @@ export function resetConstraintRuntimeForTest() {
 	memos.clear();
 	lastTick = 0;
 	unregister();
-	unregister = registerPosePark(park, { top: true });
+	unregister = registerPosePark(park, { top: true, still: true });
 }
 
 /** Debug: what the runtime holds. */

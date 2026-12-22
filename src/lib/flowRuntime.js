@@ -3400,7 +3400,12 @@ export function resumeAnimation(uuid) {
  * suspended are left alone.
  */
 export function parkAnimatedAtBase() {
-	const poses = sharedPosePark();
+	const flow = sharedPosePark();
+	const clips = runPoseParks(); // the clips, the Timeline, constraints and swinging bones: they name what they hold (heldPoseNodes)
+	const poses = () => {
+		flow(); // first: it takes the object as it stands for the new base
+		clips();
+	};
 	const rest = sharedPark();
 	return Object.assign(
 		() => {
@@ -3427,12 +3432,9 @@ const sharedPosePark = outermostPark(() => {
 	const parked = [...baseState.keys()].filter((uuid) => !suspended.has(uuid));
 	parked.forEach(suspendAnimation);
 	posedUuids = parked;
-	// the clips, the Timeline, constraints and swinging bones: they name what they hold (heldPoseNodes)
-	const unpark = runPoseParks();
 	return () => {
 		posedUuids = [];
-		parked.forEach(resumeAnimation); // first: it takes the object as it stands for the new base
-		unpark();
+		parked.forEach(resumeAnimation);
 	};
 });
 
@@ -3441,7 +3443,7 @@ const sharedPark = outermostPark(() => {
 	// the mesh-edit WIREFRAME, which is a CHILD of the edited object and so
 	// sits inside the tree every one of these serializers reads. A save taken with
 	// a session open wrote it into the file as a permanent, un-updatable wireframe
-	// (see editOverlays.js). Same reasoning as the two parks above: one ritual, and
+	// (see editOverlays.js). Same reasoning as the pose parks above: one ritual, and
 	// every serializer that already calls in here is covered.
 	const unpark2 = parkEditOverlays(sceneObjects);
 	// ...and any SHADER-DRIVEN material, which no save path can carry: GLTF drops a

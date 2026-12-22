@@ -19,16 +19,20 @@ export function registerParkHook(fn) {
 
 /** @type {(() => PoseUndo | null | void)[]} */
 let poseHooks = [];
+/** pose parks whose tick waits for the restore @type {WeakSet<Function>} */
+const still = new WeakSet();
 /** what the pose park holds right now @type {any[]} */
 let heldNodes = [];
 
 /**
  * A park that only moves nodes (and their look) back to where they were authored. Its restore carries `nodes`, so a
  * save that copied those can let go at once (autosave: `restore.poses()`) and the motion is not held for the write.
+ * `still`: its own tick stands still while it is parked, so a nested reader need not park it again.
  * `top`: it poses over what the others wrote (a constraint), so it is lifted first and put back last.
- * @param {() => PoseUndo | null | void} fn @param {{top?: boolean}} [opts] @returns {() => void} unregister
+ * @param {() => PoseUndo | null | void} fn @param {{top?: boolean, still?: boolean}} [opts] @returns {() => void} unregister
  */
-export function registerPosePark(fn, { top = false } = {}) {
+export function registerPosePark(fn, { top = false, still: stands = false } = {}) {
+	if (stands) still.add(fn);
 	poseHooks = top ? [fn, ...poseHooks] : [...poseHooks, fn];
 	return () => {
 		poseHooks = poseHooks.filter((f) => f !== fn);
@@ -116,8 +120,29 @@ function parkAll(set) {
 	return undo;
 }
 
-/** Park the pose hooks only; the returned function restores them (idempotent). */
-export const runPoseParks = outermostPark(() => {
+let poseHolders = 0;
+/**
+ * Park the pose hooks only; the returned function restores them (idempotent). Clips, the Timeline and springs tick on
+ * while a save holds this, so a NESTED reader parks those again; it leaves them there (the outermost puts them back,
+ * and what plays moves on by itself).
+ */
+export function runPoseParks() {
+	if (poseHolders) {
+		const again = parkAll(poseHooks.filter((f) => !still.has(f)));
+		heldNodes = [...new Set([...heldNodes, ...again.flatMap((u) => [...(u.nodes ?? [])])])];
+	}
+	const restore = outerPoseParks();
+	poseHolders++;
+	let done = false;
+	return () => {
+		if (done) return;
+		done = true;
+		poseHolders--;
+		restore();
+	};
+}
+
+const outerPoseParks = outermostPark(() => {
 	const undo = parkAll(poseHooks);
 	heldNodes = undo.flatMap((u) => [...(u.nodes ?? [])]);
 	return () => {

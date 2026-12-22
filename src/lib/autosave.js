@@ -26,7 +26,7 @@ import { beginLoad, endLoad, progress, slice, updateLoad, onCancel, isLive, Load
 // 36 L2: the saved view is applied at the START of a restore (startView.js)
 import { beginStartView, settleStartView, sceneHoldsCamera } from './startView';
 import { startSimOnLoad } from './sim/simOnLoad.js';
-import { animatedImportsRestore } from './animatedImports';
+import { animatedImportsRestore, hasAnimatedImport } from './animatedImports';
 import { animations, animationsRestore } from './animationPreview';
 import { scenePost, scenePostRestore, scenePostSnapshot } from './scenePost';
 import { sessionNow } from './sessionClock';
@@ -301,7 +301,7 @@ function withLater(atStart, read) {
 	return [...(atStart ?? []), ...read((node) => isTransient(node) || had.has(node.uuid))];
 }
 
-/** @returns {Promise<{scene: any, multiMaterial: any[], lights: any[]} | null>} */
+/** @returns {Promise<{scene: any, multiMaterial: any[], lights: any[], places: Map<string, any>} | null>} */
 function exportScene() {
 	return new Promise((resolve) => {
 		const started = performance.now();
@@ -341,6 +341,11 @@ function exportScene() {
 		// these two read the live scene, so they are taken now, while it stands as authored
 		const multiMaterial = multiMaterialSnapshot();
 		const lights = lightsSnapshot(group, isTransient);
+		// an animated import is restored from its own file and the place in its entry, which is read at the end
+		/** @type {Map<string, any>} */
+		const places = new Map();
+		for (const o of [...parkedPoseObjects(), ...heldPoseNodes()])
+			if (hasAnimatedImport(o.uuid)) places.set(o.uuid, { pos: o.position.toArray(), rot: [o.rotation.x, o.rotation.y, o.rotation.z], scale: o.scale.toArray() });
 		if (posed) restore.poses();
 		// H1 fix: GLTFLoader assigns NEW uuids on parse, which orphans everything
 		// keyed by object uuid (object flows, annotations). Each node carries its
@@ -362,7 +367,7 @@ function exportScene() {
 				for (const n of /** @type {any} */ (result)?.nodes ?? []) if (n.matrix) n.matrix = Array.from(n.matrix);
 				putMatrices(result, matrices);
 				restore();
-				done({ scene: result, multiMaterial, lights });
+				done({ scene: result, multiMaterial, lights, places });
 			},
 			(error) => {
 				restore();
@@ -467,7 +472,7 @@ async function writeSnapshot() {
 	const nodes = graphs[SCENE_GRAPH]?.nodes ?? [];
 	/** @type {any} */
 	let scene = null;
-	/** @type {{scene: any, multiMaterial: any[], lights: any[]} | null} */
+	/** @type {{scene: any, multiMaterial: any[], lights: any[], places: Map<string, any>} | null} */
 	let written = null;
 	try {
 		written = await exportScene();
@@ -485,6 +490,8 @@ async function writeSnapshot() {
 	}
 	// never overwrite a good snapshot with emptiness
 	if (!scene && nodes.length === 0 && Object.keys(graphs).length <= 1) return;
+	const fields = captureSceneFields('autosave', group, { graphs, annotations: annotationsSnapshot() });
+	fields.animated = fields.animated?.map((/** @type {any} */ e) => ({ ...e, ...written?.places.get(e.uuid) }));
 	const snapshot = {
 		ts: Date.now(),
 		// dataloss-restore: the last change this copy holds (0 = none since boot: it holds the loaded scene)
@@ -515,7 +522,7 @@ async function writeSnapshot() {
 			format: SESSION_FORMAT,
 			formatMinor: SESSION_FORMAT_MINOR,
 			appVersion: APP_VERSION,
-			...captureSceneFields('autosave', group, { graphs, annotations: annotationsSnapshot() })
+			...fields
 		}),
 		// where the camera was (the table's 'own': a scene file prefers the authored start view)
 		camera: sceneView(get(globalCamera), get(orbitControls))

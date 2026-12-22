@@ -6,6 +6,8 @@ import { brokenShare } from '../softbody/softLoad.js';
 
 /** thing -> how much of it is out in this run (0..1) and where it was hit last, world @type {Map<string, {share: number, at: number[]}>} */
 export const brokenOf = new Map();
+/** how many are remembered before the ones of deleted nodes go */
+let most = 64;
 /** Break node -> the stamp it acted on @type {Map<string, number>} */
 const acted = new Map();
 
@@ -31,7 +33,11 @@ export function tickBreakNodes(ask) {
 		const at = Array.isArray(data.at) && data.at.length === 3 && data.at.every((/** @type {any} */ v) => Number.isFinite(v)) ? data.at : null;
 		if (uuid) ask(uuid, String(data.how ?? 'all'), at, Number(data.radius));
 	}
-	if (acted.size > 64) for (const id of acted.keys()) if (!flow.nodes().some((/** @type {any} */ n) => n.id === id)) acted.delete(id);
+	if (acted.size > most) {
+		const live = new Set(flow.nodes().map((/** @type {any} */ n) => n.id));
+		for (const id of acted.keys()) if (!live.has(id)) acted.delete(id);
+		most = Math.max(64, acted.size * 2);
+	}
 }
 
 /**

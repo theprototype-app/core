@@ -1022,7 +1022,14 @@ function createCollidersFor(object, body, p, dynamic, entry, knownSpec) {
 		// has to be explicit or a default body (rapier: member of EVERY group)
 		// would slip through any filter that names one group
 		desc.setCollisionGroups(interactionGroups(p?.group ?? 'default', p?.collidesWith));
-		const collider = world.createCollider(desc, body);
+		/** @type {any} */
+		let collider;
+		try {
+			collider = world.createCollider(desc, body);
+		} catch {
+			// a hull with no volume: the thing stands on its other parts
+			return;
+		}
 		colliders.push(collider);
 		colliderOwner.set(collider.handle, { uuid: object.uuid, entry, sensor: !!p?.sensor, object });
 	});

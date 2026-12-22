@@ -40,6 +40,12 @@ const SETTLED_MS = 400;
 /** a thing is made whole, or its list of hits is replaced, by others no more often than so many times in so long */
 const RESETS = 4;
 const RESETS_MS = 8000;
+/** and all the things together no more often than this */
+const ALL_RESETS = 64;
+/** a list of hits taken at once: only the last ones move the cracks around the hole */
+const SHAKEN = 4;
+/** what the pieces of all things may weigh, bytes: past it nothing is cut ahead, at twice as much nothing at all */
+const HEAVY = 256e6;
 
 /** uuid -> why a thing cannot break, for the Inspector @type {import('svelte/store').Writable<Record<string, string>>} */
 export const breakNotes = writable({});
@@ -59,6 +65,7 @@ let rowsAt = -1e9;
 let wasRunning = false;
 let wasLead = false;
 let idleSince = 0;
+let aheadAt = -1e9;
 let last = 0;
 /** a number a changed set of colliders is known by */
 let shapes = 0;
@@ -104,7 +111,7 @@ function scan(root) {
 		/** @type {any} */
 		const it = {
 			object, cfg, key, cutKey: cut, uuid: object.uuid, why, hits: [], gone: new Set(), blows: [], mesh: null, cut: null, web: null, surface: null, asking: null, open: false, at: null,
-			pose: { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() }, loose: 0, since: performance.now(), gonePieces: (/** @type {number[]} */ ids) => vanish(it, ids)
+			pose: { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() }, loose: 0, resets: had?.resets, held: !!had?.hits.length, since: performance.now(), gonePieces: (/** @type {number[]} */ ids) => vanish(it, ids)
 		};
 		items.set(object.uuid, it);
 		// changed while it is in pieces: the new pieces take the same hits
@@ -129,6 +136,14 @@ function drop(it) {
 /** its pieces, cut when they are not yet @param {any} it @param {number[] | null} at */
 function ready(it, at) {
 	if (it.mesh || it.asking || it.why) return;
+	if (weight() > heavy()) {
+		for (const o of items.values()) if (o !== it && o.mesh && !o.hits.length && !o.surface) unglass(o);
+		if (weight() > heavy() * 2) {
+			it.why = 'hard';
+			settleShape(it);
+			return note(it.uuid, 'hard');
+		}
+	}
 	const key = it.cutKey;
 	it.at = at;
 	const mine = (it.asking = piecesOf(key, it.object, it.cfg, at, budget().low));
@@ -143,7 +158,7 @@ function ready(it, at) {
 			it.mesh = mesh;
 			it.cut = new Map(mesh.pieces.map((/** @type {any} */ p) => [p.id, p]));
 			weigh(it);
-			for (const hit of it.hits) take(it, hit);
+			it.hits.forEach((/** @type {any} */ hit, /** @type {number} */ i) => take(it, hit, i >= it.hits.length - SHAKEN));
 			const blows = it.blows;
 			it.blows = [];
 			// (somebody else may decide by now)
@@ -163,6 +178,15 @@ function ready(it, at) {
 			note(it.uuid, 'hard');
 			console.warn('[breakable] could not be cut', err);
 		});
+}
+const heavy = () => (budget().low ? HEAVY / 4 : HEAVY);
+/** what the pieces kept now weigh, drawn ones twice */
+function weight() {
+	const meshes = new Map([...items.values()].filter((it) => it.mesh).map((it) => [it.mesh, it.mesh.position.byteLength * 2 + it.mesh.uv.byteLength]));
+	let sum = 0;
+	for (const v of meshes.values()) sum += v;
+	for (const it of items.values()) if (it.surface) sum += it.mesh.position.byteLength * 2;
+	return sum;
 }
 /** glass nobody has hit is not cut @param {any} it */
 function unglass(it) {
@@ -255,9 +279,11 @@ function blow(it, b) {
 }
 const short = (/** @type {number} */ v) => Math.round(v * 1e4) / 1e4;
 
-/** the pieces of one hit come out, here @param {any} it @param {any} raw */
-function take(it, raw) {
+/** the pieces of one hit come out, here @param {any} it @param {any} raw @param {boolean} [shaken] what stays moves a little */
+function take(it, raw, shaken = true) {
 	const hit = hitOf(raw, it.gone);
+	// (a number no piece has is not a piece that is out)
+	for (const id of hit ? [...hit.loose, ...hit.falls.flat()] : []) if (!it.cut.has(id)) it.gone.delete(id);
 	if (!hit || (!hit.loose.length && !hit.falls.length)) return;
 	const have = (/** @type {number[]} */ l) => l.filter((id) => it.cut.has(id));
 	const loose = have(hit.loose);
@@ -270,7 +296,7 @@ function take(it, raw) {
 	// (a new day starts at 0, and nothing broke in the future)
 	const since = (now() - hit.t + 86400) % 86400;
 	const age = since > 43200 ? 0 : since;
-	shake(it, hit);
+	if (shaken) shake(it, hit);
 	if (age > it.cfg.debris || !rubble) return vanish(it, [...loose, ...falls.flat()]);
 	const b = budget();
 	const speed = Math.min(14, Math.sqrt(hit.w) * speedToBreak(it.cfg.strength) * 0.55);
@@ -370,11 +396,14 @@ export function askBreak(uuid, how, at, radius) {
 	return blow(it, { p, d: [0, 0, 0], w: all ? 3 : 2, all, radius: all ? undefined : Math.min(100, Math.max(0.05, radius || 0.5)) });
 }
 
+/** @type {number[]} */
+const resets = [];
 /** @param {any} it */
 function mayReset(it) {
 	const t = performance.now();
 	it.resets = (it.resets ?? []).filter((/** @type {number} */ r) => t - r < RESETS_MS);
-	return it.resets.length < RESETS && !!it.resets.push(t);
+	while (resets.length && t - resets[0] > RESETS_MS) resets.shift();
+	return it.resets.length < RESETS && resets.length < ALL_RESETS && !!it.resets.push(t) && !!resets.push(t);
 }
 
 /** a received `breakhit` (every field is checked here again) @param {any} data */
@@ -407,18 +436,19 @@ function adopt(it, list) {
 		it.later = null;
 		return false;
 	}
-	if (!kept) {
+	if (!kept || it.held) {
 		// from the start again, but not over and over: the newest list waits for its turn
 		if (!mayReset(it)) {
 			it.later = list;
 			return false;
 		}
-		mend(it);
+		it.held = false;
+		if (!kept) mend(it);
 	}
 	it.later = null;
 	const more = list.slice(it.hits.length);
 	it.hits = list;
-	if (it.mesh) for (const h of more) take(it, h);
+	if (it.mesh) more.forEach((h, i) => take(it, h, i >= more.length - SHAKEN));
 	else if (list.length) {
 		if (it.cfg.pattern === 'glass') it.open = true;
 		ready(it, it.cfg.pattern === 'glass' ? list[0].p : null);
@@ -467,6 +497,7 @@ function surroundings(root) {
 function restate(ms, lead) {
 	for (const it of items.values()) {
 		if (lead) {
+			if (it.later) adopt(it, it.later);
 			if (!wasLead) it.restate = 1;
 			if (it.restate === 1) [it.restate, it.again] = [ms + 1000, 3];
 			if (!it.restate || ms < it.restate) continue;
@@ -506,7 +537,7 @@ export function tickBreaks(root, camera, ms) {
 	// cut ahead, one after the other, so that the first hit finds the pieces
 	let busy = false;
 	for (const it of items.values()) busy ||= !!it.asking;
-	if (!busy && rubble) for (const it of items.values()) if (!it.mesh && !it.why && it.cfg.pattern !== 'glass' && performance.now() - it.since > SETTLED_MS) {
+	if (!busy && rubble && ms - aheadAt > 100 && ((aheadAt = ms), weight() < heavy())) for (const it of items.values()) if (!it.mesh && !it.why && it.cfg.pattern !== 'glass' && performance.now() - it.since > SETTLED_MS) {
 		ready(it, null);
 		break;
 	}

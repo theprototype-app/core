@@ -105,3 +105,18 @@ describe('a thing nailed together', () => {
 		expect(unheld(web, new Set())).toEqual([]);
 	});
 });
+describe('what a file may bring', () => {
+	it('brick is never more pieces than were asked for', () => {
+		for (const pieces of [20, 90, 200]) for (let seed = 1; seed < 9; seed++) for (const g of [new BoxGeometry(3, 2.2, 0.24), new BoxGeometry(6, 3, 1)]) expect(fracture(soup(g), { pattern: 'brick', pieces, seed }).length).toBeLessThanOrEqual(pieces);
+	});
+	it('a sliver on a line or in a plane still has a hull', async () => {
+		const RAPIER = (await import('@dimforge/rapier3d-simd-compat')).default;
+		await RAPIER.init();
+		const world = new RAPIER.World({ x: 0, y: 0, z: 0 });
+		for (const pts of [[[0, 0, 0], [1, 1, 1], [2, 2, 2]], [[0, 0, 0], [1, 0, 0], [0, 1, 0]], [[0, 0, 0], [0, 0, 0], [0, 0, 0]]]) {
+			const hull = hullPoints({ corners: Float64Array.from(pts.flatMap((p) => [...p, 0, 1, 0, 0, 0])) });
+			expect(() => world.createCollider(RAPIER.ColliderDesc.convexHull(hull))).not.toThrow();
+		}
+		world.free();
+	});
+});

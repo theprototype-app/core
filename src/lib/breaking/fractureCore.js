@@ -525,11 +525,13 @@ function bricks(b, size, count, rnd) {
 	const layers = (/** @type {number} */ h) => Math.max(1, Math.round(size[deep] / (h * 1.6)));
 	let h = Math.sqrt((size[along] * size[1]) / (2.6 * count)) || 1;
 	const shape = () => [Math.max(1, Math.round(size[1] / h)), Math.max(1, Math.round(size[along] / (h * 2.6))), layers(h)];
-	while (shape()[0] * (shape()[1] + 0.5) * shape()[2] > count * 0.92 && h < size[1] + size[along]) h *= 1.06;
+	while (shape()[0] * (shape()[1] + 0.5) * shape()[2] > count * 0.8 && h < size[1] + size[along]) h *= 1.06;
 	const [rows, cols, deepN] = shape();
 	const wide = size[along] / cols;
 	const tall = size[1] / rows;
 	const thick = size[deep] / deepN;
+	/** no more pieces than were asked for */
+	let spare = count - Math.ceil(rows * (cols + 0.5)) * deepN - deepN;
 	/** @type {{row: number, layer: number, from: number, to: number}[]} */
 	const list = [];
 	for (let layer = 0; layer < deepN; layer++)
@@ -539,7 +541,8 @@ function bricks(b, size, count, rnd) {
 				const from = half ? Math.max(0, i - 0.5) * wide : i * wide;
 				const to = half ? Math.min(cols, i + 0.5) * wide : (i + 1) * wide;
 				// some bricks snap: two pieces, a long and a short one
-				const snaps = rnd() < 0.3 && to - from > wide * 0.8;
+				const snaps = rnd() < 0.3 && to - from > wide * 0.8 && spare > 0;
+				if (snaps) spare--;
 				const mid = snaps ? from + (to - from) * (rnd() < 0.5 ? 0.3 + rnd() * 0.12 : 0.58 + rnd() * 0.12) : to;
 				list.push({ row, layer, from, to: mid });
 				if (snaps) list.push({ row, layer, from: mid, to });
@@ -726,7 +729,7 @@ function boards(shells, how, size) {
 	let next = 0;
 	let total = 0;
 	const pieces = shells.flatMap((shell, i) => {
-		const count = 1 + Math.round((spare * long[i]) / all);
+		const count = 1 + Math.floor((spare * long[i]) / all);
 		const from = next;
 		next += count;
 		/** @type {Piece[]} */
@@ -847,6 +850,18 @@ export function hullPoints(piece, most = 28) {
 			keep.add(list.reduce((a, p) => (dot(p, dir) > dot(a, dir) ? p : a)));
 		}
 		list = [...keep];
+	}
+	// a sliver with no thickness has no hull: a thin box does for it
+	const [a] = list;
+	const from = (/** @type {number[]} */ p) => p.map((v, k) => v - a[k]);
+	const far = (/** @type {(p: number[]) => number} */ f) => list.reduce((m, p) => (f(p) > f(m) ? p : m), a);
+	const b = from(far((p) => Math.hypot(...from(p))));
+	const n = crossed(b, from(far((p) => Math.hypot(...crossed(b, from(p))))));
+	const wide = Math.hypot(...b);
+	if (list.length < 4 || Math.hypot(...n) < wide * wide * 1e-3 || !(Math.max(...list.map((p) => Math.abs(dot(from(p), n)))) > Math.hypot(...n) * wide * 1e-3)) {
+		const { min, max } = boundsOf(piece.corners);
+		const pad = Math.max(0.001, size * 0.004);
+		list = Array.from({ length: 8 }, (_, i) => [0, 1, 2].map((k) => ((i >> k) & 1 ? max[k] + pad : min[k] - pad)));
 	}
 	return Float32Array.from(list.flat());
 }

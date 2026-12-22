@@ -67,8 +67,8 @@ export function strandNodes({ T }, u) {
 		const taper = float(1).sub(smoothstep(ends.mul(0.7), ends, t).mul(0.9));
 		width.mulAssign(max(taper, min(1, far.mul(0.7).div(max(width.mul(view.x), 1e-6)))).mul(select(t.greaterThan(ends.add(1e-3)), 0, 1)));
 		tangent.assign(T1);
-		outward.assign(normalize(up.mul(1.15).sub(T1.mul(dot(up, T1)).mul(0.6)).sub(normalize(M.mul(lock).add(up.mul(1e-5))).mul(wet.mul(0.7).mul(smoothstep(0.1, 0.5, t))))));
-		under.assign(mix(0.55, select(bed, t.mul(0.15).add(0.12), clamp(high.mul(0.85).add(t.mul(0.2)), 0, 1)), smoothstep(0.05, 0.45, t)));
+		outward.assign(normalize(up.mul(1.15).sub(T1.mul(dot(up, T1)).mul(0.6)).sub(normalize(M.mul(lock).add(up.mul(1e-5))).mul(wet.mul(0.7).mul(smoothstep(0.1, 0.5, t)).mul(within(M.mul(lock)))))));
+		under.assign(mix(0.5, select(bed, 0.3, clamp(high.mul(0.85).add(t.mul(0.2)), 0, 1)), smoothstep(0.05, 0.45, t)));
 		return p.add(side.mul(across).mul(width));
 	})();
 
@@ -77,7 +77,7 @@ export function strandNodes({ T }, u) {
 	const along = varying(t, 'vHairA');
 	const colorNode = Fn(() => {
 		const r = kind.x.mul(2).sub(1);
-		const shade = materialColor.rgb.mul(r.mul(0.35).add(kind.y.mul(2).sub(1).mul(0.4)).mul(b.x).add(1)).mul(mix(0.72, 1, smoothstep(0, 0.6, along)).mul(mix(0.92, 1.3, along))).mul(mix(mix(0.6, 0.45, own), 1.7, under)).toVar();
+		const shade = materialColor.rgb.mul(r.mul(0.35).add(kind.y.mul(2).sub(1).mul(0.4).mul(smoothstep(0.03, 0.4, along)).mul(float(1).sub(own.mul(0.6)))).mul(b.x).add(1)).mul(mix(0.72, 1, smoothstep(0, 0.6, along)).mul(mix(0.92, 1.3, along))).mul(mix(mix(0.6, 0.45, own), 1.7, under)).toVar();
 		return pow(max(shade, vec3(1e-4)), vec3(own.mul(0.15).add(1))).mul(float(1).sub(own.mul(0.62)));
 	})();
 	const normalNode = Fn(() => {

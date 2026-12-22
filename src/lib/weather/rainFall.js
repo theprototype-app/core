@@ -13,7 +13,7 @@ const FALLS = 650;
 /** the same box for the Cinematic twin (cinematic/wetCover.js); fall in m/s */
 export const RAIN_BOX = Object.freeze({ wide: WIDE, high: HIGH, fall: (FALLS * HIGH) / 1000 });
 /** streaks, splash rings, thrown drops, drips off edges */
-const COUNT = { pc: [11000, 1800, 2400, 4000], phone: [700, 160, 0, 0], quest: [600, 140, 0, 0] };
+const COUNT = { pc: [11000, 1800, 2400, 6000], phone: [700, 160, 0, 0], quest: [600, 140, 0, 0] };
 /** the lamps nearest to the viewer that light the drops: place + reach, colour x strength */
 const LAMPS = 4;
 const LAMP_AT = new Float32Array(LAMPS * 4);
@@ -100,9 +100,9 @@ const SPRAY = /* glsl */ `
 		p.y += (0.16 + 0.16 * fract(seed.y * 13.0)) * 4.0 * age * (1.0 - age);
 		float far = length(p - cameraPosition);
 		vec3 side = normalize(cross(vec3(0.0, 1.0, 0.0), p - cameraPosition) + vec3(1e-5, 0.0, 0.0));
-		p += (side * position.x + vec3(0.0, position.y * 1.7, 0.0)) * (0.012 + 0.0014 * far);
+		p += (side * position.x + vec3(0.0, position.y * 1.7, 0.0)) * (0.008 + 0.0012 * far);
 		vAt = position.xy * 2.0;
-		vFade = (1.0 - age * age) * (1.0 - smoothstep(8.0, 12.5, far)) * step(-9e3, y);
+		vFade = (1.0 - age * age) * (1.0 - smoothstep(5.0, 10.0, far)) * step(-9e3, y);
 		vTone = toneAt(p);
 		gl_Position = vFade > 0.0 ? projectionMatrix * viewMatrix * vec4(p, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
 	}`;
@@ -129,14 +129,14 @@ const DRIP = /* glsl */ `
 			float at = topAt(xz - step_);
 			if (top - at > 0.5) { xz -= step_; low = at; }
 		}
-		float t = fract(tpWet[0].z * 0.625 + seed.y * 5.0) * 1.6;
+		float t = fract(tpWet[0].z * 1.25 + seed.y * 5.0) * 0.8;
 		vec3 p = vec3(xz.x, top - 0.03 - 4.9 * t * t, xz.y);
 		float far = length(p - cameraPosition);
 		vec3 side = normalize(cross(vec3(0.0, 1.0, 0.0), p - cameraPosition) + vec3(1e-5, 0.0, 0.0));
 		vAt = position.xy * 2.0;
-		vFade = edge && low > -9e3 && p.y > low ? 1.0 - smoothstep(11.5, ${(WIDE / 2).toFixed(1)}, far) : 0.0;
-		p += side * position.x * (0.013 + 0.0013 * far) + vec3(0.0, position.y * (0.03 + 0.16 * t), 0.0);
-		vTone = toneAt(p) * 1.4;
+		vFade = edge && low > -9e3 && p.y > low ? (1.0 - smoothstep(11.5, 15.0, far)) * (1.0 - smoothstep(0.65, 0.8, t)) : 0.0;
+		p += side * position.x * (0.013 + 0.0013 * far) + vec3(0.0, position.y * (0.05 + 0.3 * t), 0.0);
+		vTone = toneAt(p) * 1.8;
 		gl_Position = vFade > 0.0 ? projectionMatrix * viewMatrix * vec4(p, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
 	}`;
 

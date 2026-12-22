@@ -102,7 +102,7 @@ module.exports = {
 		changedAt: 0
 	},
 	physics: playPhysics([-1, 0.1, 7.5], 0),
-	view: { pos: [-2.6, 1.45, 8.4], target: [0.9, 1.05, -2] },
+	view: { pos: [-2.9, 1.6, 9.2], target: [0.75, 0.75, -2] },
 	objects: [
 		...ground(),
 		...house('Corner house', -8, 'WallStone', ['oxo', 'wow', 'owo']),
@@ -135,10 +135,10 @@ module.exports = {
 		{ type: 'light', name: 'Pink glow', color: 0xff3d86, intensity: 13, distance: 11, decay: 2, pos: [0, 3.9, -2.4] },
 		{ type: 'light', name: 'Cyan glow', color: 0x2fd8ff, intensity: 12, distance: 10, decay: 2, pos: [8.1, 4.2, -2.5] },
 
-		piece(P, 'Cauldron', 'Fire bowl', [-4.6, 0.16, 1.5], 0.6),
-		piece(N, 'FlatRock', 'Fire stone', [-4.6, 0, 1.5], 0.4),
-		{ type: 'cylinder', name: 'Embers', color: 0x2a0f05, r: 0.3, h: 0.05, pos: [-4.6, 0.68, 1.5], emissive: 0xff5a1a, emissiveIntensity: 2.2, shadow: false, particles: { preset: 'fire' } },
-		{ type: 'light', name: 'Fire light', color: 0xff8a3a, intensity: 9, distance: 7, decay: 2, pos: [-4.3, 1.4, 1.9] },
+		piece(P, 'Cauldron', 'Fire bowl', [-3.9, 0.16, 1.2], 0.6),
+		piece(N, 'FlatRock', 'Fire stone', [-3.9, 0, 1.2], 0.4),
+		{ type: 'cylinder', name: 'Embers', color: 0x2a0f05, r: 0.3, h: 0.05, pos: [-3.9, 0.68, 1.2], emissive: 0xff5a1a, emissiveIntensity: 2.2, shadow: false, particles: { preset: 'fire' } },
+		{ type: 'light', name: 'Fire light', color: 0xff8a3a, intensity: 9, distance: 7, decay: 2, pos: [-3.6, 1.4, 1.7] },
 
 		plate('Stop rain', 0x3a2414, 1.5),
 		plate('Start rain', 0x14263f, 1.05)

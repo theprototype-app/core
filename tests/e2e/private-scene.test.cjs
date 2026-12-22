@@ -624,6 +624,25 @@ h.run(async () => {
 		!!strip && strip.rejoin && strip.share && strip.text.includes(SCENE_B),
 		`THE WAY BACK is offered where our own state is spoken to (${JSON.stringify(strip)})`
 	);
+	// what stood on B's screen at the moment its record stopped saying private
+	await B.page.evaluate(() => {
+		window.__left = [];
+		let group;
+		window.__tp.test.v1.objectsGroup.subscribe((g) => (group = g));
+		let was = false;
+		window.__tp.test.v1.levels.currentLevel.subscribe((v) => {
+			if (was && v?.private !== true) window.__left.push(group?.children?.length ?? 0);
+			was = v?.private === true;
+		});
+	});
+	// a step whose undo would bring an object of the private scene back
+	await addBox(B);
+	await B.page.evaluate(() => {
+		let group;
+		window.__tp.test.v1.objectsGroup.subscribe((g) => (group = g))();
+		window.__tp.test.v1.objectActions.deleteObjectsByUuid([group.children[group.children.length - 1].uuid]);
+	});
+	const heldInPrivate = await objectCount(B);
 	await B.page.locator('#peers-rejoin').click();
 	await answerGuardIfAny(B, 'open');
 	await h.eventually(
@@ -632,6 +651,11 @@ h.run(async () => {
 		'REJOIN: the private scene is left behind',
 		25000
 	);
+	const left = await B.page.evaluate(() => window.__left);
+	h.check(
+		heldInPrivate > 0 && left.length === 1 && left[0] === 0,
+		`…and nothing of it stands here any more when it stops being private (held ${heldInPrivate}, then ${JSON.stringify(left)})`
+	);
 	const aNow = await objectCount(A);
 	await h.eventually(
 		() => objectCount(B),
@@ -639,10 +663,65 @@ h.run(async () => {
 		`…and the session’s world is rebuilt from the peers who hold it (${aNow} objects)`,
 		30000
 	);
+	await B.page.evaluate(() => window.__tp.test.v1.history.undo());
+	await B.page.waitForTimeout(2500);
+	h.check(
+		(await objectCount(A)) === aNow && (await objectCount(B)) === aNow,
+		`…and Undo there does not bring the private scene's objects into it (A ${await objectCount(A)}, B ${await objectCount(B)}, were ${aNow})`
+	);
 	await h.eventually(
 		() => rowFor(A, B.id),
 		(r) => r && r.scene === '' && !r.private,
 		'…while A reads them as an ordinary peer in the untitled world again'
+	);
+
+	// =====================================================================
+	// 7. OPENING A PROJECT FILE OVER A PRIVATE SCENE
+	// =====================================================================
+	// The file names no last scene, so the scene on screen stays: it stays private too.
+	await ensureExplorer(B);
+	await dblclickScene(B, SCENE_B);
+	await answerGuardIfAny(B, 'open');
+	h.check(!!(await waitDialog(B, /^Share "/)), 'premise: the second scene asks once more');
+	await answer(B, 'private');
+	await h.eventually(() => at(B), (v) => v?.name === SCENE_B && v?.private === true, 'premise: B is private once more', 20000);
+	// an earlier version of it, loaded from Version history, is the same private scene
+	const restored = await B.page.evaluate(async (n) => {
+		let v;
+		window.__tp.test.v1.levels.currentLevel.subscribe((x) => (v = x))();
+		return window.__tp.test.v1.levels.restoreSceneVersion(n, v.hash);
+	}, SCENE_B);
+	await A.page.waitForTimeout(1500);
+	const seen = await rowFor(A, B.id);
+	h.check(
+		restored === true && (await at(B))?.private === true && seen?.private === true && !seen.scene && !seen.hash,
+		`RESTORE: an earlier version stays private, and the other person is told no name (${JSON.stringify([restored, await at(B), seen])})`
+	);
+	if (!(await at(B))?.private)
+		await B.page.evaluate(() => window.__tp.test.v1.levels.currentLevel.update((v) => ({ ...v, private: true }))); // the next part has its own premise
+	const { zipSync, strToU8 } = require('fflate');
+	const file = zipSync({
+		'project.json': strToU8(JSON.stringify({ format: 1, name: 'Other', manifest: { name: 'Other', scenes: {} }, items: [] }))
+	});
+	await B.page.evaluate((bytes) => {
+		window.__opened = window.__tp.test.v1.projectFile.openProject(new Uint8Array(bytes).buffer).then((v) => !!v);
+	}, [...file]);
+	h.check(!!(await waitDialog(B, /^Open project/)), 'premise: opening a project asks first');
+	await answer(B, true);
+	h.check(await B.page.evaluate(() => window.__opened), 'premise: the project opened');
+	h.check((await at(B))?.private === true, `OPEN PROJECT: the scene still on screen is still private (${JSON.stringify(await at(B))})`);
+	const aHeld = await objectCount(A);
+	const bHeld = await objectCount(B);
+	await addBox(B);
+	await A.page.evaluate((id) => {
+		let p;
+		window.__tp.test.v1.peers.subscribe((v) => (p = v))();
+		p.requestFullState(p.connections[id], { arriving: true });
+	}, B.id);
+	await A.page.waitForTimeout(4000);
+	h.check(
+		(await objectCount(B)) === bHeld + 1 && (await objectCount(A)) === aHeld,
+		`…no edit and no object of it reaches the other person (A ${aHeld} -> ${await objectCount(A)}, B ${bHeld} -> ${await objectCount(B)})`
 	);
 
 	for (const p of [A, B, P])

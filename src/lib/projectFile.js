@@ -57,7 +57,8 @@ import {
 	manifestRestore,
 	keepableHashes,
 	latestSceneHash,
-	projectName
+	projectName,
+	setScenePrivateHere
 } from './projectManifest';
 import { ensureScenesFolder, currentLevel, travelToScene } from './levels';
 import { sceneAtRisk } from './sceneOpenGuard';
@@ -1058,8 +1059,17 @@ export async function openProject(buffer) {
 	manifestRestore(remapSharedIndex(doc.manifest, counts.remap, counts.itemRemap), true);
 	// the open scene belongs to no scene of THIS project — a named currentLevel would
 	// let travel-away publish the old world into the new project's history
-	currentLevel.set(null);
+	// (a PRIVATE scene stays private while it stays on screen: only its tie to the old project's file goes)
+	const at = get(currentLevel);
 	const names = Object.keys(normalizeManifest(doc.manifest).scenes);
+	// a scene of this project may have its name: a save must not land in that one's history
+	let kept = String(at?.name ?? '');
+	while (names.includes(kept)) kept += ' (private)';
+	if (at?.private === true && kept !== at.name) {
+		setScenePrivateHere(at.name, false); // that name is the new project's own scene now
+		setScenePrivateHere(kept, true);
+	}
+	currentLevel.set(at?.private === true ? { hash: '', name: kept, unsaved: true, private: true } : null);
 	const reopened = !!lastScene && !!(await travelToScene(lastScene));
 	showToast(
 		'Project opened' + (name ? ': ' + name : '') + ' — ' + names.length + ' scene' +

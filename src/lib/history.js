@@ -10,6 +10,7 @@ import { vectorWireElement, rebuildVectorFromRecord } from '$lib/vector/vectorGa
 import { currentHistoryGesture } from '$lib/historyGesture';
 import { objectToJSON } from './slotGroups.js'; // 105: one serializer for slot groups
 import { markLatticesDirty } from './lattice/latticeMark.js'; // 111 deform
+import { onPrivateLeft } from './privateHold.js'; // a leaf
 
 // Undo/redo for local edits; remote peers' changes are not recorded, so
 // histories stay per-user.
@@ -698,6 +699,17 @@ export function retractEntry(entry) {
 
 let sessionBase = -1; // undoStack length at session start; -1 = no session
 let sessionRedoBase = 0; // redoStack length at session start (protected below)
+
+/** A private scene was left: an undo or redo of one of its steps would put its objects into the session. */
+onPrivateLeft(() => {
+	for (const list of idleLanes()) list.length = 0;
+	for (const lane of lanes.values()) if (lane.outer) lane.outer.length = 0;
+	if (batch) batch.length = 0;
+	if (sessionBase >= 0) sessionBase = 0;
+	sessionRedoBase = 0;
+	undoStack.set([]);
+	redoStack.set([]);
+});
 
 /** Open the barrier: undo/redo stop at the CURRENT stack tops. */
 export function beginHistorySession() {

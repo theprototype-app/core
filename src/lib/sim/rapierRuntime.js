@@ -20,6 +20,22 @@ export function freshContacts(entry, spin) {
 	entry.colliders.forEach((/** @type {any} */ c) => c.setActiveHooks(on ? FRESH_CONTACTS : 0));
 }
 
+<<<<<<< HEAD
+=======
+// further than anything the app throws goes in one step (20 m/s = 0.33 m; Set Velocity's 60 m/s = 1 m)
+const CCD_REACH = 2;
+/**
+ * Continuous collision on or off. rapier 0.20+ never sweeps two CCD bodies against each other, so with the scene's
+ * switch on (every body has it), or for two thrown things, a fast body went through a thin one again. The contact
+ * looked for ahead (soft CCD) covers that pair.
+ * @param {any} body @param {boolean} on
+ */
+export function setCcd(body, on) {
+	body.enableCcd(on);
+	body.setSoftCcdPrediction(on ? CCD_REACH : 0);
+}
+
+>>>>>>> origin/lane/fx-rapier
 /** a grounded step that got less than this share of the way it was asked is tried again on the level (sweepStep) */
 const STALL_SHARE = 0.8;
 

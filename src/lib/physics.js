@@ -732,7 +732,7 @@ export function physicsShapeChanged(uuid) {
 		// 49 P1: a CCD pick needs no collider rebuild — the body just takes it
 		if (entry.mode === 'dynamic' && entry.ccd !== p.ccd) {
 			entry.ccd = p.ccd;
-			entry.body.enableCcd(p.ccd ?? !!get(scenePhysicsDefaults).ccd);
+			RAPIER.setCcd(entry.body, p.ccd ?? !!get(scenePhysicsDefaults).ccd);
 		}
 		// 102b: gravity scale + damping need no rebuild either — the live body takes them
 		if (entry.mode === 'dynamic') applyBodyTuning(entry.body, p, get(scenePhysicsDefaults));
@@ -1128,7 +1128,7 @@ function createBodyFor(object, p, opts) {
 	// walls tunnel, which is precisely the throw gesture's failure mode.
 	// 49 P1: a body's own pick (userData.physics.ccd) wins over the scene's.
 	const ccd = dynamic && typeof p?.ccd === 'boolean' ? p.ccd : undefined;
-	if (dynamic && (ccd ?? get(scenePhysicsDefaults).ccd)) body.enableCcd(true);
+	if (dynamic && (ccd ?? get(scenePhysicsDefaults).ccd)) RAPIER.setCcd(body, true);
 	/** @type {BodyEntry} */
 	const entry = {
 		object,
@@ -1383,7 +1383,7 @@ async function startSimulation(opts = {}) {
 			bodies.forEach((entry) => {
 				if (entry.mode !== 'dynamic') return;
 				applyBodyTuning(entry.body, own[entry.object.uuid], defaults);
-				entry.body.enableCcd(entry.ccd ?? !!defaults.ccd); // 49 P1: an own pick stays
+				RAPIER.setCcd(entry.body, entry.ccd ?? !!defaults.ccd); // 49 P1: an own pick stays
 			});
 			// a material change is collider state, so it rides the shapeKey drift
 			// path that already exists for the per-object values
@@ -1681,7 +1681,7 @@ function releaseHold(entry, velocity = null) {
 		// B4: CCD unconditionally for a FAST release, whatever the scene toggle
 		// says — a 20 m/s throw travels 0.33 m per step and would tunnel a wall.
 		// B6's rest detector clears it again.
-		if (v.linvel.length() > 5) entry.body.enableCcd(true);
+		if (v.linvel.length() > 5) RAPIER.setCcd(entry.body, true);
 	}
 	// Whoever held this body moved the OBJECT while the write-back was skipping
 	// it, so lastWritten still describes the pose at grab time. Refresh it here or
@@ -1867,7 +1867,7 @@ export function applyThrow(data) {
 	const v = clampThrow(data.linvel, data.angvel);
 	entry.body.setLinvel({ x: v.linvel.x, y: v.linvel.y, z: v.linvel.z }, true);
 	entry.body.setAngvel({ x: v.angvel.x, y: v.angvel.y, z: v.angvel.z }, true);
-	if (v.linvel.length() > 5) entry.body.enableCcd(true); // B4
+	if (v.linvel.length() > 5) RAPIER.setCcd(entry.body, true); // B4
 	// writing the object pose from a message is EXACTLY what the deviation
 	// detector exists to catch, so without this the very next step re-engages an
 	// external kinematic hold and EATS the throw
@@ -1904,7 +1904,7 @@ export function applyHit(data) {
 	if (v.linvel.length() > cap) v.linvel.setLength(cap);
 	entry.body.setLinvel({ x: v.linvel.x, y: v.linvel.y, z: v.linvel.z }, true);
 	entry.body.setAngvel({ x: v.angvel.x, y: v.angvel.y, z: v.angvel.z }, true);
-	if (v.linvel.length() > 5) entry.body.enableCcd(true); // B4: a fast body must not tunnel
+	if (v.linvel.length() > 5) RAPIER.setCcd(entry.body, true); // B4: a fast body must not tunnel
 	return true;
 }
 
@@ -2246,7 +2246,7 @@ function stepInner(now) {
 		if (still) {
 			entry.restSince ??= now;
 			// B4: a body that was thrown fast carries CCD until it settles
-			if (!(entry.ccd ?? sceneCcd) && body.isCcdEnabled?.()) body.enableCcd(false);
+			if (!(entry.ccd ?? sceneCcd) && body.isCcdEnabled?.()) RAPIER.setCcd(body, false);
 			fireObjectRest(object.uuid, (now - entry.restSince) / 1000);
 		} else if (entry.restSince != null) {
 			entry.restSince = null;

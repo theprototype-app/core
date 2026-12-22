@@ -38,7 +38,8 @@ export const FUR_LEVELS = Object.freeze({
 	mid: { strands: 66000, links: 3, shells: 13, coats: 6, shadow: true },
 	high: { strands: 150000, links: 4, shells: 18, coats: 8, shadow: true }
 });
-/** WHERE EACH DEVICE STARTS (pc is provisional until its timing is in) and how far a slow one may fall. */
+/** WHERE EACH DEVICE STARTS. pc: mid, timed with one animal (1.2 to 1.6 ms a frame on a fast desktop card, 0.8 without fur);
+ * several animals are not timed yet. */
 export const FUR_START = Object.freeze({ pc: 'mid', phone: 'low', phoneSimple: 'simple', quest: 'off' });
 const ORDER = /** @type {const} */ (['off', 'simple', 'low', 'mid', 'high']);
 

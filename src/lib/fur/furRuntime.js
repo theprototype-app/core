@@ -220,12 +220,19 @@ function grow(mesh, holder, fur, l, many) {
 	const lag = new THREE.Vector3();
 	const mid = box.getCenter(new THREE.Vector3());
 
+	let visible = true;
+	/** Is it hidden? Asked between frames, never while one is drawn: drawing repeated kit pieces in one call hides each of them
+	 * for that moment (kitInstancing.js), and every copy would lose its coat. */
+	function see() {
+		visible = mesh.visible;
+		for (let o = mesh.parent; o && visible; o = o.parent) visible = o.visible;
+	}
+
 	function tick(/** @type {number} */ time) {
 		const dt = last ? (time - last) / 1000 : 0;
 		if (last && dt < 0.002) return; // the second part, eye or mirror: the same frame
 		last = time;
-		shown = mesh.visible;
-		for (let o = mesh.parent; o && shown; o = o.parent) shown = o.visible;
+		shown = visible;
 		if (!shown) return;
 		mesh.updateWorldMatrix(true, false);
 		u.fuMat.value.copy(mesh.matrixWorld);
@@ -317,8 +324,10 @@ function grow(mesh, holder, fur, l, many) {
 		u.fuCell.value = 1 / Math.min(size * f.length * 0.16, (size * 0.011) / (0.4 + f.density));
 	}
 	write(fur);
+	see();
 	return {
 		parts,
+		see,
 		write,
 		debug: () => ({ strands: n, drawn, shells, wet: u.hsWet.value, push: u.fuPush.value.toArray(), length: u.fuForm.value.x, width: u.hsForm.value.x, shown, skinned: !!skinned }),
 		dispose() {
@@ -363,6 +372,7 @@ function watch() {
 	requestAnimationFrame((now) => {
 		if (before && governor?.frame(now - before)) arraysChanged();
 		before = now;
+		for (const e of coats.values()) e.coat?.see();
 		watch();
 	});
 }
@@ -390,6 +400,7 @@ export function scanFur(list) {
 		const same = e && e.geometry === mesh.geometry && e.holder === holder && (!e.coat || e.coat.parts[0].parent === scene);
 		if (e && same) {
 			e.coat?.write(fur);
+			e.coat?.see();
 			if (e.key === key) {
 				e.next = '';
 				continue;

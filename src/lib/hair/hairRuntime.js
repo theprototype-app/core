@@ -89,7 +89,8 @@ export function scanHair(root) {
 		const grown = own ? null : furOf(o.userData?.fur);
 		if (own) [hair, holder, coat] = [own, o, null];
 		if (grown) [hair, holder, coat] = [grown.kind === 'fur' ? hairOf(paintedCoat(grown)) : null, o, grown];
-		if (coat && o.isMesh && o.geometry?.attributes?.position && o.material) furry.push([o, coat, holder]);
+		// many copies drawn as one mesh (an array, scatter) keep the painted coat: one that grew would stand on none of them
+		if (coat && o.isMesh && !o.isInstancedMesh && o.geometry?.attributes?.position && o.material) furry.push([o, coat, holder]);
 		if (hair && o.isMesh && o.geometry?.attributes?.position && o.material && (Array.isArray(o.material) ? o.material : [o.material]).every(canBeHair)) {
 			let e = meshes.get(o);
 			if (!e || e.low !== low || e.geometry !== o.geometry || e.source !== holder || !hasDeformer(o, ID)) {

@@ -1,0 +1,1 @@
+- Changing scenes while files are being sent in a session is handled more reliably.

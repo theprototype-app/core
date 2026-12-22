@@ -39,7 +39,8 @@ import { sharerStamp } from './sharerStamp.js';
 import { projectManifest, isScenePrivateHere, setProjectScenesProbe, sendProjectManifest } from './projectManifest';
 import { sceneAssets } from './sceneAssets';
 import { currentLevel, levelItems, levelSceneName } from './levels';
-import { amPrivate, peerScenes, sameRoomOrUnknown } from './peerScenes';
+import { amPrivate, holdsPrivate, peerScenes, sameRoomOrUnknown } from './peerScenes';
+import { sceneClearHandlers } from './sdk/registries.js';
 import { sceneFilesRoomOnly, sceneFilesScope } from './sceneFilesScope';
 import { activeSessionProject, activeProjectId } from './sessionProjectState';
 import { cleanVolumeProject, awayLabel, projectRoot, projectName, inProjectFolder, projectVolumeName, freeRootName, neverShared, returnsAs, validSyncNonce, cleanSyncFiles, projectFolderName, readsAsBackups, SYNC_HOST_BACKUP_FOLDER } from './sessionProjectCore.js';
@@ -373,6 +374,8 @@ function answerVolumeGet(from, data) {
  * @type {{words: Set<string>, at: number, stands: string, running: Promise<Set<string>> | null}} */
 const sceneWords = { words: new Set(), at: 0, stands: '', running: null };
 const SCENE_WORDS_MS = 5000;
+// they count for the scene they were read in: every scene switch clears the old scene first (a save or a rename does not)
+sceneClearHandlers.push(() => Object.assign(sceneWords, { words: new Set(), at: 0 }));
 
 /** the least time between two reads that a new object asks for: a "no" inside it waits, reading the scene is not free */
 const SCENE_WORDS_AGAIN_MS = 1000;
@@ -408,10 +411,13 @@ function readSceneWords(again = false) {
 		.then((m) => {
 			// the game's state stays out like the chats: anybody playing may write its outcome and variables
 			const { chats: _chats, game: _game, ...scene } = m.buildSessionPayload('', { thumbnail: false, refsOnly: true });
-			sceneWords.words = new Set(JSON.stringify(scene)?.match(/[0-9a-f]{32,}/g) ?? []);
-			sceneWords.at = Date.now();
+			const words = new Set(JSON.stringify(scene)?.match(/[0-9a-f]{32,}/g) ?? []);
+			// a private scene's words are for the caller alone, never kept for a later ask
+			const keep = !holdsPrivate();
+			sceneWords.words = keep ? words : new Set();
+			sceneWords.at = keep ? Date.now() : 0;
 			sceneWords.stands = sceneStands();
-			return sceneWords.words;
+			return words;
 		})
 		.finally(() => {
 			sceneWords.running = null;
@@ -451,7 +457,8 @@ function assetFacts(from, hash, wordsAge = SCENE_WORDS_MS) {
 			// a travel by name pulls the scene's current version from whoever holds it, wherever that peer stands;
 			// (isOwnCurrentScene: the histories are the session's union, so only OUR scene file of that name counts)
 			(projectScenesTravel(get(shareScope), amPrivate()) && isOwnCurrentScene(doc, hash, itemsByHash(hash), isScenePrivateHere)),
-		sceneOpen: !amPrivate(),
+		// also closed while a private open is still loading: its content stands here before its record does
+		sceneOpen: !holdsPrivate(),
 		inScene: trusted,
 		refHeld: named && !trusted,
 		elsewhere
@@ -764,7 +771,7 @@ export async function answerAssetAsk(from, data) {
 			// between slices of a long send: the scene is read again only when nothing else vouches for
 			// the file, in the background, so a send never waits on it
 			const now = assetFacts(from, hash, SCENE_WORDS_MS * 6);
-			if (!now.shared && !now.inScope && Date.now() - sceneWords.at >= SCENE_WORDS_MS) void readSceneWords().catch(() => {});
+			if (now.sceneOpen && !now.shared && !now.inScope && Date.now() - sceneWords.at >= SCENE_WORDS_MS) void readSceneWords().catch(() => {});
 			return assetAnswerable(now);
 		}
 	});

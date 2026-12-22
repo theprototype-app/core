@@ -1,17 +1,20 @@
-// Rain and wet surfaces, the BOOT half: one line in Scene's task (the decalTick shape). It holds what the flow nodes and
-// environment.js hand over, and loads the drawing chunk only once something is wet. A leaf: flowRuntime imports it.
+// WHAT IS WET, AND WHY (lazy, with wetRuntime.js): the scene's rain, Play's layer over it, what the flow nodes say, and the
+// objects with a wetness of their own. wetGate.js is the boot's way in.
 import { get } from 'svelte/store';
 import { objectsGroup, isLocked } from '../../stores/sceneStore';
 import { sessionNow } from '../sessionClock';
-import { rainPatched, rainIdle, wetOf } from './rainCore.js';
+import { environment } from '../environment';
+import { rainOf, wetOf } from './rainCore.js';
+import { rainPatched } from './rainMath.js';
 
 /** a node that stops ticking lets go after this (ms) */
 const HOLD_MS = 400;
 /** the shader has four zone slots; the runtime takes the nearest to the camera */
 const MAX_ZONES = 64;
 
-/** the scene's own rain, written by environment.js @type {{ rain: any }} */
-export const sceneRain = { rain: null };
+/** the scene's own rain @type {any} */
+let sceneRain = null;
+environment.subscribe((state) => (sceneRain = rainOf(state.rain)));
 /** Play's layer over it (the Set Rain node), gone when Play ends @type {any} */
 let playRain = null;
 /** object uuid -> what a Wetness node sets @type {Map<string, { object: any, amount: number, rain: boolean, at: number }>} */
@@ -22,7 +25,7 @@ export const zones = new Map();
 export const owned = new Set();
 
 /** the rain drawn now: Play's if a node set one, else the scene's */
-export const rainShown = () => playRain ?? sceneRain.rain;
+export const rainShown = () => playRain ?? sceneRain;
 
 isLocked.subscribe((v) => {
 	if (v !== true) playRain = null;
@@ -57,14 +60,9 @@ let wanted = true;
 let lastLook = 0;
 objectsGroup.subscribe(() => (wanted = true));
 
-/** @type {null | (() => void)} */
-let draw = null;
-let loading = false;
-
-/** @param {any} root objectsGroup @param {number} now ms */
-export function tickWetLazy(root, now) {
-	if (!root) return;
-	if (wanted || now - lastLook > 1000) {
+/** once a frame, before anything is drawn from the lists @param {any} root objectsGroup @param {number} now ms */
+export function lookForWet(root, now) {
+	if (root && (wanted || now - lastLook > 1000)) {
 		wanted = false;
 		lastLook = now;
 		owned.clear();
@@ -73,13 +71,4 @@ export function tickWetLazy(root, now) {
 		});
 	}
 	for (const m of [driven, zones]) for (const [k, v] of m) if (now - v.at > HOLD_MS) m.delete(k);
-	if (draw) return draw();
-	// a zone that dries has nothing to do in a dry scene
-	const wets = owned.size || driven.size || [...zones.values()].some((z) => z.strength > 0);
-	if (loading || (!wets && rainIdle(rainShown(), sessionNow()))) return;
-	loading = true;
-	import('./wetRuntime.js')
-		.then((m) => (draw = m.tickWet))
-		.catch((err) => console.warn('[rain] unavailable', err))
-		.finally(() => (loading = false));
 }

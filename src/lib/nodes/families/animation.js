@@ -597,7 +597,7 @@ export default {
 			aliases: ['wet', 'soak', 'dry'],
 			flags: ['poseFree', 'directTarget'],
 			tick(anim, { object, data }, rt) {
-				rt.noteWet(object, data.amount, data.rain);
+				rt.wet('noteWet', object, data.amount, data.rain);
 			},
 			card: 'AnimationNode'
 		},
@@ -616,7 +616,7 @@ export default {
 			aliases: ['heat', 'sprinkler'],
 			flags: ['poseFree', 'directTarget'],
 			tick(anim, { object, data }, rt) {
-				rt.noteWetZone(anim.id + '|' + object.uuid, object, data.radius, data.strength, data.does === 'wets');
+				rt.wet('noteWetZone', anim.id + '|' + object.uuid, object, data.radius, data.strength, data.does === 'wets');
 			},
 			card: 'AnimationNode'
 		},

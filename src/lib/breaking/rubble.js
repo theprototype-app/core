@@ -121,9 +121,13 @@ export function createRubble(RAPIER) {
 					pts[i + k] = (p.hull[i + k] - p.center[k]) * 0.94 + p.center[k] - at[k];
 				}
 			const desc = RAPIER.ColliderDesc.convexHull(pts);
-			if (!desc) continue;
-			qw.world.createCollider(desc.setCollisionGroups(GROUPS).setMass(Math.max(0.01, p.volume * 400)).setFriction(0.8).setRestitution(it.cfg.pattern === 'glass' ? 0.05 : 0.12), body);
-			made++;
+			try {
+				if (!desc) continue;
+				qw.world.createCollider(desc.setCollisionGroups(GROUPS).setMass(Math.max(0.01, p.volume * 400)).setFriction(0.8).setRestitution(it.cfg.pattern === 'glass' ? 0.05 : 0.12), body);
+				made++;
+			} catch {
+				// a sliver with no body to it: the ball below, or its neighbours, do for it
+			}
 		}
 		for (const p of parts) for (let k = 0; k < 3; k++) radius = Math.max(radius, Math.abs(p.min[k] - at[k]), Math.abs(p.max[k] - at[k]));
 		if (!made) {

@@ -63,7 +63,7 @@ function sound(pattern, at, hard, volume, first) {
 		const ctx = ensureAudioContext();
 		if (ctx.state !== 'running') return void resumeAudio();
 		while (ringing.length && ringing[0] <= ctx.currentTime) ringing.shift();
-		if (ringing.length >= MAX_VOICES && !first) return;
+		if (ringing.length >= (first ? MAX_VOICES * 2 : MAX_VOICES)) return;
 		const panner = ctx.createPanner();
 		panner.distanceModel = 'inverse';
 		panner.refDistance = 3;
@@ -159,7 +159,7 @@ export function crashAt(it, at, w, pieces, dv = 0) {
 	if (get(globalScene) == null || !it.inside) return;
 	make();
 	const color = it.inside.color.clone();
-	const pale = color.clone().lerp(new THREE.Color(0xffffff), 0.35);
+	const pale = color.clone().lerp(new THREE.Color(0xffffff), 0.3).multiplyScalar(0.72);
 	const rnd = Math.random;
 	const spread = size * (first ? Math.min(4, 1 + Math.sqrt(pieces) * 0.35) : 0.7);
 	const floor = first ? (it.floor ?? at.y - 1) : at.y - 0.05;

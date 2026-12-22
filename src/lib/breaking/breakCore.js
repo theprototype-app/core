@@ -176,5 +176,5 @@ export function hitOf(raw, gone) {
 	const falls = raw.falls.map(fresh).filter((/** @type {number[]} */ l) => l.length);
 	if (!loose.length && !falls.length) return null;
 	const v = place(raw.v, 200);
-	return { p, d, w: num(raw.w, 0, 20, 1), t: num(raw.t, 0, 1e15, 0), ...(v && { v }), loose, falls };
+	return { p, d, w: num(raw.w, 0, 20, 1), t: num(raw.t, 0, 86400, 0), ...(v && { v }), loose, falls };
 }

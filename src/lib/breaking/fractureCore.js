@@ -10,6 +10,8 @@ import { ShapeUtils, Vector2 } from 'three';
 export const PATTERNS = ['stone', 'glass', 'wood', 'brick'];
 export const MAX_PIECES = 200;
 export const MAX_TRIANGLES = 20000;
+/** and all its pieces together have no more than this */
+const MAX_MADE = 400000;
 
 /** numbers a corner carries: position, normal, uv */
 const W = 8;
@@ -584,6 +586,7 @@ export function fracture(soup, how) {
 	};
 	/** @type {Piece[]} */
 	const pieces = [];
+	let total = 0;
 	for (let id = 0; id < n; id++) {
 		const got = shells.map((shell) => cell(shell, id)).filter((c) => c.part.corners.length >= W * 3);
 		if (!got.length) continue;
@@ -604,6 +607,8 @@ export function fracture(soup, how) {
 			areas.set(to, (areas.get(to) ?? 0) + Math.hypot(x[0], x[1], x[2]) / 2);
 		}
 		for (const [to, with_] of shared) if (areas.has(with_)) areas.set(to, /** @type {number} */ (areas.get(with_)) / 2);
+		total += part.mats.length;
+		if (total > MAX_MADE) throw new Error('too many triangles');
 		pieces.push({
 			id,
 			corners: Float64Array.from(part.corners),

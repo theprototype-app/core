@@ -5,6 +5,12 @@ import { MAX_TRIANGLES } from './fractureCore.js';
 
 /** cut meshes kept, the least used go first */
 const KEEP = 48;
+const KEEP_BYTES = 128e6;
+/** a cut may take this long, ms: a mesh nobody can cut must not hold up the others */
+const LONGEST = 10000;
+const LONGEST_LOW = 25000;
+/** a thing is no further across than this from its own middle, metres */
+const FAR = 1e4;
 
 /** the meshes that make up a thing @param {any} object @returns {any[]} */
 export function meshesOf(object) {
@@ -67,12 +73,17 @@ export function soupOf(object) {
 			const material = list ? (list[g.materialIndex ?? 0] ?? list[0]) : mesh.material;
 			let slot = materials.indexOf(material);
 			if (slot < 0) slot = materials.push(material) - 1;
-			for (let t = g.start; t + 2 < Math.min(count, g.start + g.count); t += 3) {
+			// (groups come from the file: they may say anything)
+			const from = Math.max(0, Math.floor(g.start) || 0);
+			const end = Math.min(count, g.start + g.count);
+			for (let t = from; t + 2 < end; t += 3) {
+				if (mats.length >= MAX_TRIANGLES) throw new Error('too many triangles');
 				for (const c of flip ? [0, 2, 1] : [0, 1, 2]) {
 					const i = index ? index.getX(t + c) : t + c;
 					_v.fromBufferAttribute(position, i).applyMatrix4(_m);
 					if (normal) _n.fromBufferAttribute(normal, i).applyMatrix3(_nm).normalize();
 					else _n.set(0, 1, 0);
+					if (!(Math.abs(_v.x) < FAR && Math.abs(_v.y) < FAR && Math.abs(_v.z) < FAR)) throw new Error('a corner is nowhere');
 					corners.push(_v.x, _v.y, _v.z, _n.x, _n.y, _n.z, uv ? uv.getX(i) : 0, uv ? uv.getY(i) : 0);
 				}
 				mats.push(slot);
@@ -91,42 +102,58 @@ export function cutKey(object, cfg) {
 	].join();
 }
 
-/** @type {Map<string, Promise<import('./cutUp.js').CutMesh>>} */
+/** @type {Map<string, {mesh: Promise<import('./cutUp.js').CutMesh>, bytes: number}>} */
 const made = new Map();
 /** @type {Worker | null} */
 let worker = null;
-/** @type {Map<number, {ok: (mesh: any) => void, no: (why: any) => void}>} */
-const waiting = new Map();
+/** @type {{who: string, job: () => import('./cutUp.js').Job, ok: (mesh: any) => void, no: (why: any) => void}[]} what waits, one a thing */
+let line = [];
+/** @type {{id: number, ok: (mesh: any) => void, no: (why: any) => void, timer: any} | null} */
+let busy = null;
 let next = 1;
 
-/** @param {import('./cutUp.js').Job} job @returns {Promise<import('./cutUp.js').CutMesh>} */
-function run(job) {
-	if (typeof Worker === 'undefined') return import('./cutUp.js').then((m) => m.cutUp(job));
-	if (!worker) {
+/** the one in the worker is done with, one way or the other @param {any} mesh @param {any} [error] */
+function done(mesh, error) {
+	const b = busy;
+	busy = null;
+	clearTimeout(b?.timer);
+	if (mesh) b?.ok(mesh);
+	else b?.no(error);
+	pump();
+}
+/** @param {string} why */
+function stop(why) {
+	worker?.terminate();
+	worker = null;
+	done(null, new Error(why));
+}
+function pump() {
+	if (busy || !line.length) return;
+	const { job: make, ok, no } = /** @type {any} */ (line.shift());
+	/** @type {import('./cutUp.js').Job} */
+	let job;
+	try {
+		job = make();
+	} catch (error) {
+		no(error);
+		return pump();
+	}
+	const id = next++;
+	busy = { id, ok, no, timer: setTimeout(() => stop('it took too long'), job.low ? LONGEST_LOW : LONGEST) };
+	if (typeof Worker === 'undefined') import('./cutUp.js').then((m) => m.cutUp(job)).then((mesh) => done(mesh), (error) => done(null, error));
+	else if (!worker) {
 		worker = new Worker(new URL('./breakWorker.js', import.meta.url), { type: 'module' });
 		worker.onmessage = (event) => {
 			const { id, mesh, error } = event.data;
-			const w = waiting.get(id);
-			waiting.delete(id);
-			if (mesh) w?.ok(mesh);
-			else w?.no(new Error(error));
+			if (id === busy?.id) done(mesh, new Error(error));
 		};
-		worker.onerror = () => {
-			for (const w of waiting.values()) w.no(new Error('the worker stopped'));
-			waiting.clear();
-			worker?.terminate();
-			worker = null;
-		};
+		worker.onerror = () => stop('the worker stopped');
 	}
-	return new Promise((ok, no) => {
-		const id = next++;
-		waiting.set(id, { ok, no });
-		worker?.postMessage({ id, job });
-	});
+	worker?.postMessage({ id, job });
 }
 
 /**
- * The pieces, from the cache or the worker.
+ * The pieces, from the cache or the worker. One thing is cut at a time, and of one thing only the newest wish is.
  * @param {string} key cutKey() @param {any} object @param {import('./breakCore.js').Breakable} cfg
  * @param {number[] | null} at where it is hit first (glass cracks from there) @param {boolean} low
  */
@@ -136,18 +163,32 @@ export function piecesOf(key, object, cfg, at, low) {
 	if (had) {
 		made.delete(k);
 		made.set(k, had);
-		return had;
+		return had.mesh;
 	}
-	const { corners, mats, materials } = soupOf(object);
-	const got = run({
-		corners, mats, slots: materials.length, pattern: cfg.pattern, pieces: cfg.pieces, seed: cfg.seed,
-		grain: cfg.grain === 'auto' ? undefined : cfg.grain, at, same: cfg.inside === 'same', low
+	const job = () => {
+		const { corners, mats, materials } = soupOf(object);
+		return { corners, mats, slots: materials.length, pattern: cfg.pattern, pieces: cfg.pieces, seed: cfg.seed, grain: cfg.grain === 'auto' ? undefined : cfg.grain, at, same: cfg.inside === 'same', low };
+	};
+	line = line.filter((w) => {
+		if (w.who === object.uuid) w.no(new Error('changed since'));
+		return w.who !== object.uuid;
 	});
-	made.set(k, got);
-	got.catch(() => made.delete(k));
-	for (const old of made.keys()) {
-		if (made.size <= KEEP) break;
-		made.delete(old);
-	}
-	return got;
+	const row = { mesh: /** @type {Promise<any>} */ (new Promise((ok, no) => line.push({ who: object.uuid, job, ok, no }))), bytes: 0 };
+	made.set(k, row);
+	row.mesh.then(
+		(mesh) => {
+			row.bytes = mesh.position.byteLength * 2 + mesh.uv.byteLength;
+			let all = 0;
+			for (const r of made.values()) all += r.bytes;
+			for (const [old, r] of made) {
+				if (r === row || (made.size <= KEEP && all <= (low ? KEEP_BYTES / 4 : KEEP_BYTES))) break;
+				if (!r.bytes) continue;
+				all -= r.bytes;
+				made.delete(old);
+			}
+		},
+		() => made.get(k) === row && made.delete(k)
+	);
+	pump();
+	return row.mesh;
 }

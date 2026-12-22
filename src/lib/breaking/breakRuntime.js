@@ -35,6 +35,11 @@ const IDLE_MS = 3000;
 /** one thing hits another once in this time, and for the first part of it nothing of the other stops it */
 const SAME_MS = 400;
 const THROUGH_MS = 120;
+/** cut ahead once its settings have been left alone for this long */
+const SETTLED_MS = 400;
+/** a thing is made whole, or its list of hits is replaced, by others no more often than so many times in so long */
+const RESETS = 4;
+const RESETS_MS = 8000;
 
 /** uuid -> why a thing cannot break, for the Inspector @type {import('svelte/store').Writable<Record<string, string>>} */
 export const breakNotes = writable({});
@@ -98,7 +103,7 @@ function scan(root) {
 		/** @type {any} */
 		const it = {
 			object, cfg, key, cutKey: cut, uuid: object.uuid, why, hits: [], gone: new Set(), blows: [], mesh: null, cut: null, web: null, surface: null, asking: null, open: false, at: null,
-			pose: { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() }, loose: 0, gonePieces: (/** @type {number[]} */ ids) => vanish(it, ids)
+			pose: { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() }, loose: 0, since: performance.now(), gonePieces: (/** @type {number[]} */ ids) => vanish(it, ids)
 		};
 		items.set(object.uuid, it);
 		// changed while it is in pieces: the new pieces take the same hits
@@ -144,9 +149,10 @@ function ready(it, at) {
 		})
 		.catch((err) => {
 			it.asking = null;
-			it.why = 'none';
+			if (items.get(it.uuid) !== it) return;
+			it.why = 'hard';
 			settleShape(it);
-			note(it.uuid, 'none');
+			note(it.uuid, 'hard');
 			console.warn('[breakable] could not be cut', err);
 		});
 }
@@ -350,21 +356,33 @@ export function askBreak(uuid, how, at, radius) {
 	return blow(it, { p, d: [0, 0, 0], w: all ? 3 : 2, all, radius: all ? undefined : Math.min(100, Math.max(0.05, radius || 0.5)) });
 }
 
+/** @param {any} it */
+function mayReset(it) {
+	const t = performance.now();
+	it.resets = (it.resets ?? []).filter((/** @type {number} */ r) => t - r < RESETS_MS);
+	return it.resets.length < RESETS && !!it.resets.push(t);
+}
+
 /** a received `breakhit` (every field is checked here again) @param {any} data */
 export function applyBreakHit(data) {
 	if (typeof data?.uuid !== 'string' || !Number.isInteger(data.n) || data.n < 0 || !Array.isArray(data.hits)) return false;
 	const it = items.get(data.uuid);
+	// only what was checked is kept and passed on
+	const out = new Set();
+	const hits = data.hits.slice(0, MAX_HITS).map((/** @type {any} */ h) => hitOf(h, out)).filter(Boolean);
 	if (!it) {
 		// the scene may still be loading
-		if (early.size < MAX_THINGS || early.has(data.uuid)) early.set(data.uuid, [...(early.get(data.uuid) ?? []).slice(0, data.n), ...data.hits].slice(0, MAX_HITS));
+		if (early.size >= MAX_THINGS && !early.has(data.uuid)) early.delete([...early.keys()][0]);
+		early.set(data.uuid, [...(early.get(data.uuid) ?? []).slice(0, data.n), ...hits].slice(0, MAX_HITS));
 		return false;
 	}
 	if (data.n > it.hits.length) return false;
 	if (data.n === 0 && !data.hits.length) {
+		if (!mayReset(it)) return false;
 		mend(it);
 		return true;
 	}
-	const fresh = data.hits.slice(0, MAX_HITS - data.n).filter((/** @type {any} */ h) => hitOf(h, new Set()));
+	const fresh = hits.slice(0, MAX_HITS - data.n);
 	const same = (/** @type {any} */ a, /** @type {any} */ b) => a && b && a.t === b.t && a.loose.join() === b.loose.join();
 	let skip = 0;
 	while (skip < fresh.length && same(it.hits[data.n + skip], fresh[skip])) skip++;
@@ -372,9 +390,7 @@ export function applyBreakHit(data) {
 	if (!more.length) return false;
 	if (data.n + skip < it.hits.length) {
 		// another peer decided otherwise: its list from the start, but not over and over
-		const t = performance.now();
-		if (t - (it.replaced ?? -1e9) < 1000) return false;
-		it.replaced = t;
+		if (!mayReset(it)) return false;
 		const all = [...it.hits.slice(0, data.n + skip), ...more];
 		mend(it);
 		it.hits = all;
@@ -385,7 +401,7 @@ export function applyBreakHit(data) {
 	}
 	if (!it.mesh) {
 		if (it.cfg.pattern === 'glass') it.open = true;
-		ready(it, it.cfg.pattern === 'glass' ? hitOf(it.hits[0], new Set())?.p ?? null : null);
+		ready(it, it.cfg.pattern === 'glass' ? (it.hits[0]?.p ?? null) : null);
 	}
 	settleShape(it);
 	return true;
@@ -450,7 +466,7 @@ export function tickBreaks(root, camera, ms) {
 	// cut ahead, one after the other, so that the first hit finds the pieces
 	let busy = false;
 	for (const it of items.values()) busy ||= !!it.asking;
-	if (!busy && rubble) for (const it of items.values()) if (!it.mesh && !it.why && it.cfg.pattern !== 'glass') {
+	if (!busy && rubble) for (const it of items.values()) if (!it.mesh && !it.why && it.cfg.pattern !== 'glass' && performance.now() - it.since > SETTLED_MS) {
 		ready(it, null);
 		break;
 	}

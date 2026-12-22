@@ -87,12 +87,12 @@ module.exports = {
 	tags: ['breaking', 'physics', 'cloth', 'castle', 'showcase'],
 	env: {
 		preset: 'daylight',
-		exposure: 1.1,
+		exposure: 1.9,
 		background: { top: '#4f6f96', bottom: '#f0c79a' },
 		fog: { color: '#e2bd96', near: 35, far: 130 },
 		ground: { color: '#6f6a45', roughness: 1 },
-		sun: { color: '#ffdcae', intensity: 3.2, dir: [-0.65, 0.6, 0.5] },
-		hemi: { sky: '#c4d6f0', ground: '#7d7450', intensity: 1.4 }
+		sun: { color: '#ffdcae', intensity: 4.6, dir: [-0.5, 0.62, 0.75] },
+		hemi: { sky: '#c4d6f0', ground: '#7d7450', intensity: 2 }
 	},
 	view: { pos: [-5.5, 3.6, 13.5], target: [0.6, 2.4, -4] },
 	physics: { simOnLoad: true },

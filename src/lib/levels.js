@@ -33,7 +33,7 @@ import { APP_VERSION } from './version.js';
 import { shareHeldAgentLines } from './agentLog';
 import { sessionNow } from './sessionClock'; // 25-E: stamps another peer compares
 // 36 F20: a hop claims its load before its awaits (a leaf: svelte/store only)
-import { claimLoad, isLive, endLoad } from './sceneLoader';
+import { claimLoad, isLive, endLoad, loading, loadSettled } from './sceneLoader';
 import { showToast, showToastById, showInfoToast, dismissToastById, peers, toastStore } from '../stores/appStore';
 import { TOO_LARGE_TOAST } from './sessionSize.js'; // 141.2: the size toast, a leaf
 // R22 round 34: the adopt message names the peer who saved. `sessions.js` — which this
@@ -44,7 +44,8 @@ import {
 	emptySessionPayload,
 	exportSessionZip,
 	readSessionZip,
-	applySession
+	applySession,
+	keepLook
 } from './sessions';
 import {
 	explorerFolders,
@@ -110,7 +111,7 @@ import { isLocked, isVRMode, objectsGroup } from '../stores/sceneStore';
 import { nodeTravelHeld, nodeTravelAsk, travelLabel } from './travelHold.js';
 import { registerPerfContext } from './perf/perfMarks.js';
 import { ensureGameId } from './gameIdentity.js';
-import { beginPrivateOpen } from './privateHold.js'; // a leaf
+import { beginPrivateOpen, privateOpenInFlight, privateLeft } from './privateHold.js'; // a leaf
 import { withoutLocalObjects, noteLocalObjectsExcluded } from './objectPermissions';
 import { liveSceneRoot, rebindSceneRoot, sceneCounts, saveMismatch } from './transientObjects';
 
@@ -171,6 +172,71 @@ export function payloadHoldsDrafts(payload) {
  * it by construction: travelling elsewhere, or `set(null)`, is leaving the private scene.
  * @type {import('svelte/store').Writable<{hash: string, name: string, signature?: string, unsaved?: boolean, adopted?: boolean, private?: boolean} | null>} */
 export const currentLevel = writable(null);
+
+/** Is this scene kept private here: marked so in this session, or open that way now (the marks end with the session,
+ * the record does not)? What reopens it by itself (a version, an AI's switch, Back) opens it private again.
+ * @param {string} name @returns {boolean} */
+export function keptPrivate(name) {
+	const at = get(currentLevel);
+	return isScenePrivateHere(name) || (at?.private === true && at.name === name);
+}
+/**
+ * Bring back what this device kept of a private scene (the autosave's copy, a saved backup): it comes back PRIVATE, whatever
+ * the scene on screen is. Nothing of it is sent while it loads (the mark), and its record says private from there on.
+ * @param {string} name @param {() => boolean} live is its load still the one running?
+ * @param {() => Promise<boolean | null>} load true = it is on screen; null or false = it is not
+ * @returns {Promise<boolean | null>} what `load` answered
+ */
+export async function openKeptPrivate(name, live, load) {
+	const scene = String(name || 'Private scene');
+	const putLookBack = keepLook();
+	let takenBack = false;
+	const end = beginPrivateOpen(scene, live, () => {
+		takenBack = !loading(); // cleared by a Cancel, not by a newer load's own clear
+		putLookBack();
+	});
+	let opened = false;
+	try {
+		const done = await load();
+		if (done) {
+			if (get(currentLevel)?.private === true) privateLeft(); // the undo steps of the one it replaces stay behind
+			setScenePrivateHere(scene, true);
+			currentLevel.set({ hash: '', name: scene, unsaved: true, private: true });
+			opened = true;
+			showToast('"' + scene + '" is still private: only you see it until you share it.');
+		}
+		return done;
+	} finally {
+		end(opened);
+		if (!opened) void afterStoppedOpen(end, () => takenBack);
+	}
+}
+/** A kept copy's open stopped. A newer load that applies clears what stands of it; one that does not leaves that to us. With
+ * nothing loading any more, the people here are asked for the scene they still have: the clear was this device's alone.
+ * @param {(opened?: boolean) => boolean} end @param {() => boolean} takenBack */
+async function afterStoppedOpen(end, takenBack) {
+	const newer = loading();
+	while (loading()) await loadSettled();
+	const standing = end();
+	if (standing) (await import('./commandsHandler.svelte')).clearSceneLocal();
+	if (newer && !standing && !takenBack()) return; // the newer load's scene is on screen
+	const { sameRoomOrUnknown } = await import('./peerScenes');
+	// (still holding a scene = it stopped before its clear: asking then would read over there as two scenes meeting)
+	if (loading() || get(objectsGroup)?.children?.length) return;
+	/** @type {any} */
+	const peer = get(peers);
+	for (const [id, conn] of Object.entries(peer?.connections ?? {}))
+		if (/** @type {any} */ (conn)?.open && sameRoomOrUnknown(id)) peer.requestFullState?.(conn);
+}
+/** Share is writing the record: the scene stays, it is not left */
+let sharingRecord = false;
+/** the private record last seen: one that goes any other way than by Share was left @type {any} */
+let privateRecord = null;
+currentLevel.subscribe((/** @type {any} */ v) => {
+	const was = privateRecord;
+	privateRecord = v?.private === true ? v : null;
+	if (was && !privateRecord && !sharingRecord) privateLeft();
+});
 
 /**
  * 1.96 values-by-scene-id: WHOSE stored values a flow reads and writes — the open scene's
@@ -834,6 +900,8 @@ export async function publishCurrentIfChanged(opts = {}) {
 	// without this a private HOST travelling away would consent to its own secret. The
 	// ordinary autosave still protects the work.
 	if (at.private) return false;
+	// …and one still half loaded on screen is not this scene's content
+	if (privateOpenInFlight()) return false;
 	if (get(sessionHost) !== null) return false; // not the writer
 	// 55 (41): an AI agent's page is never the writer — a host-less agent (its host left) would otherwise
 	// read as one and publish a version of a scene it was only helping with
@@ -901,7 +969,8 @@ export async function restoreSceneVersion(name, hash) {
 	try {
 		await publishCurrentIfChanged({ force: true });
 	} catch {}
-	const loaded = await travelToLevel(key, scene);
+	// an earlier version of a scene kept private is as private as the one it replaces
+	const loaded = await travelToLevel(key, scene, { private: keptPrivate(scene) });
 	if (!loaded) return false;
 	hideOldVersions(scene);
 	showToast('Restored an earlier version of ' + scene + '. Save to keep it as the newest.');
@@ -1038,7 +1107,7 @@ export function renameScene(from, to) {
  * 21-G2 TRAVEL BY NAME: resolve a scene NAME through the replicated manifest to its
  * CURRENT pointer at fire time. Deterministic across peers — the manifest is the one
  * shared truth about where "the latest of Arena" is, unlike any local folder order.
- * @param {string} name @param {{node?: boolean}} [opts] @returns {Promise<boolean>}
+ * @param {string} name @param {{node?: boolean, private?: boolean}} [opts] @returns {Promise<boolean>}
  */
 export async function travelToScene(name, opts = {}) {
 	// R5: a Travel node authored before a rename — in a saved graph nobody rewrote — names
@@ -1340,8 +1409,9 @@ export async function travelToLevel(hash, name = '', opts = {}) {
 	// replaced by this one when its awaits come back
 	const job = claimLoad(name || 'scene');
 	let adopted = false;
-	/** @type {(() => void) | null} */
+	/** @type {((opened?: boolean) => void) | null} */
 	let endPrivateOpen = null;
+	let opened = false;
 	try {
 		// 21-G2 fork 9: the departing scene's edits are PUBLISHED before the world is
 		// replaced (writer-only, signature-gated — see publishCurrentIfChanged)
@@ -1389,7 +1459,9 @@ export async function travelToLevel(hash, name = '', opts = {}) {
 		}
 		// fork 3: capture the LIVE game before the world is replaced… (33 L4: unless a person
 		// is opening this scene fresh — then the file's own game state applies)
-		const fresh = opts.freshGame === true;
+		// (and a private scene's game and look stay behind with it)
+		const leavesPrivate = get(currentLevel)?.private === true;
+		const fresh = opts.freshGame === true || leavesPrivate;
 		let carried = fresh ? null : { ...get(gameState), vars: { ...get(gameState).vars } };
 		/** @type {any} 93 LP4 */
 		let extra = null;
@@ -1398,8 +1470,9 @@ export async function travelToLevel(hash, name = '', opts = {}) {
 		} catch {}
 		adopted = true;
 		// a private open holds from before its content loads, so no request in between is answered with it
-		if (opts.private === true) endPrivateOpen = beginPrivateOpen(sceneOfHash(key) || name || payload.name || item.name);
+		if (opts.private === true) endPrivateOpen = beginPrivateOpen(sceneOfHash(key) || name || payload.name || item.name, () => isLive(job), keepLook());
 		if (!(await applySession(payload, { backup: keep, replicate: false, game: fresh, workspace: false, job }))) return false;
+		if (leavesPrivate && !payload.post) (await import('./scenePost')).postStacks.set({});
 		// 93 LP4: a game with a keep list carries only what the list names
 		try {
 			if (carried && extra && travelCarry?.shapeGame) carried = travelCarry.shapeGame(carried, extra);
@@ -1445,6 +1518,8 @@ export async function travelToLevel(hash, name = '', opts = {}) {
 		// publishes the private shape once — a two-step would broadcast the NAME first and
 		// take it back a tick later, which is a leak with a stack trace.
 		const secret = opts.private === true;
+		// from one private scene into another: the first one's undo steps stay behind too
+		if (secret && get(currentLevel)?.private === true) privateLeft();
 		currentLevel.set({
 			hash: key,
 			name: here,
@@ -1455,6 +1530,7 @@ export async function travelToLevel(hash, name = '', opts = {}) {
 			...(tracked ? {} : { unsaved: true }),
 			...(secret ? { private: true } : {})
 		});
+		opened = true;
 		// C4: travelling INTO a scene is opening it, which is the consent that lets this
 		// machine's copy of that scene's history leave it. Keyed by the name the project
 		// files it under, which is the key the scope is keyed by too.
@@ -1489,7 +1565,8 @@ export async function travelToLevel(hash, name = '', opts = {}) {
 		return true;
 	} finally {
 		inFlight.delete(key);
-		endPrivateOpen?.();
+		// it failed with its content standing and no newer load to replace it: take it off the screen
+		if (endPrivateOpen?.(opened) && !loading()) (await import('./commandsHandler.svelte')).clearSceneLocal();
 		// a hop that stopped before its apply (no item, unreadable, declined, superseded)
 		if (!adopted) endLoad(job);
 	}
@@ -1712,9 +1789,18 @@ export async function sharePrivateScene() {
 	noteSceneOpened(scene);
 	const next = { ...at };
 	delete next.private;
-	currentLevel.set(next);
+	sharingRecord = true;
+	try {
+		currentLevel.set(next);
+	} finally {
+		sharingRecord = false;
+	}
 	try {
 		sendProjectManifest('');
+	} catch {}
+	// the autosave's copy still says private: written again
+	try {
+		(await import('./autosave')).markAnnotationsDirty();
 	} catch {}
 	// what was held back as part of this scene goes with it: its AI activity lines
 	try {

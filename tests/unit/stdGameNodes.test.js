@@ -5,7 +5,7 @@
 // released hashes, and that the native table holds no std text that is not tested here or in
 // stdLibrary.test.js.
 import { describe, test, expect, beforeAll } from 'vitest';
-import { loadSandbox } from '../../src/lib/sandbox/engine.js';
+import { loadSandbox, foreignSlot, foreignSettled, ELSEWHERE } from '../../src/lib/sandbox/engine.js';
 import { runScriptValue } from '../../src/lib/scriptRuntime.js';
 import { codeNode, codeNodeArgs, callNative, scriptInputs, scriptOutputs, harvestOutputs, coerceInput, SCRIPT_HELPERS, RESERVED } from '../../src/lib/scriptIO.js';
 import { setNodeLibrary, ensureCodeNodes } from '../../src/lib/nodes/library/libraryState.js';
@@ -92,6 +92,8 @@ describe('TEMP-24: the shared game nodes are library entries', () => {
 describe('TEMP-24: what the three say, native == the pinned text in the guest', () => {
 	beforeAll(async () => {
 		await loadSandbox();
+		foreignSlot(ELSEWHERE); // code not marked as made here: its own engine
+		await foreignSettled();
 		await ensureCodeNodes();
 		setNodeLibrary(stdLibrary());
 	});

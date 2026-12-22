@@ -41,10 +41,13 @@ function loadLookExport() {
 function withLookAnimation(exporter, roots, exportRoots) {
 	return lookExport ? /** @type {T} */ (lookExport.withLookAnimation(exporter, roots, exportRoots)) : exporter;
 }
+/** a triangle soup written indexed, one picture on many materials stored once @template T @param {T} exporter @returns {T} */
+const withLeanFile = (exporter) => (lookExport ? lookExport.withSharedImages(lookExport.withIndexedSoups(exporter)) : exporter);
 import { createGltfLoader, registerAnimatedImport, recordAnimatedImport, sendAnimatedImport, stampGltfPrimitives } from '$lib/animatedImports';
 import { parseGltfSceneSafe, withTwins } from '$lib/ktx2Twins';
 import { environment } from './environment';
 import { parkAnimatedAtBase } from '$lib/flowRuntime';
+import { withParkedDrawings } from './parkHooks.js'; // a file export writes the letters of solid 3D text
 import { withConstraintsPosed } from '$lib/rig/constraintHub.js'; // 102 M7: GLTF "Bake constraints"
 import { stripEditOverlays } from '$lib/editOverlays';
 import { stampPackRef } from '$lib/packRefs';
@@ -283,7 +286,7 @@ function exportGltfNow(format, input, opts = {}) {
 	if (animations) parseOptions.animations = animations;
 	if (opts.onlyVisible === false) parseOptions.onlyVisible = false;
 	// 72 LK4: look animation + camera markers (KHR_animation_pointer)
-	const exporter = withVariants(withLookAnimation(withoutScratchUserData(new GLTFExporter()), roots, carriesOrigin ? /** @type {any[]} */ (payload) : roots)); // 102b-embed row 16: + KHR_materials_variants
+	const exporter = withVariants(withLookAnimation(withoutScratchUserData(withParkedDrawings(withLeanFile(new GLTFExporter()))), roots, carriesOrigin ? /** @type {any[]} */ (payload) : roots)); // 102b-embed row 16: + KHR_materials_variants
 	exporter.parse(
 		payload,
 		function (result) {
@@ -381,7 +384,7 @@ function gltfBytesNow(roots, opts = {}) {
 	return new Promise((resolve) => {
 		try {
 			// 46: KTX2 twins ride along (KHR_texture_basisu beside the plain image)
-			const exporter = withVariants(withoutScratchUserData(withTwins(new GLTFExporter()))); // 102b-embed row 16: + KHR_materials_variants
+			const exporter = withVariants(withoutScratchUserData(withTwins(withParkedDrawings(withLeanFile(new GLTFExporter()))))); // 102b-embed row 16: + KHR_materials_variants
 			// 72 LK4: look animation + camera markers. The Quest preset's optimizer rewrites the file and
 			// cannot keep pointer channels, so it opts out and says so.
 			if (opts.lookAnimation !== false) withLookAnimation(exporter, list, /** @type {any[]} */ (payload));

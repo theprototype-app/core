@@ -1565,43 +1565,11 @@ function updateDecalStampNodes(time, ctx) {
 		const remote = !!(physicsRef?.remoteSimulating && get(physicsRef.remoteSimulating));
 		if (remote && !initiator) continue;
 		const data = resolveInputs(node, nodes, edges, time, ctx);
-		/** @type {{point: number[], normal: number[], other: string} | null} */
-		let place = null;
-		if (isPlace(data.point)) {
-			place = {
-				point: [num(data.point[0]), num(data.point[1]), num(data.point[2])],
-				normal: isPlace(data.normal) ? [num(data.normal[0]), num(data.normal[1]), num(data.normal[2])] : [0, 1, 0],
-				other: ''
-			};
-		} else {
-			for (const edge of edgesInto(edges, node.id)) {
-				if (edge.targetHandle && edge.targetHandle !== 'trigger') continue;
-				const c = contactPlaces.get(edge.source);
-				if (c) {
-					place = c;
-					break;
-				}
-			}
-		}
-		if (!place) continue;
-		const explicit = typeof data.target === 'string' && data.target && data.target !== '-None-' ? data.target : '';
-		// the ground ('' other) has no surface object to carry a mark
-		const target = explicit || place.other || (isPlace(data.point) ? implicitOwnerOf(node) : '');
-		if (!target || target === 'player') continue;
-		const source = typeof data.source === 'string' && data.source && data.source !== '-None-' ? data.source : '';
-		const stampRequest = {
-			id: (node.id + ':' + stamp.toFixed(3)).slice(0, 64),
-			target,
-			point: place.point,
-			normal: place.normal,
-			source,
-			size: num(data.size ?? 0.4),
-			depth: num(data.depth ?? 0.3),
-			life: num(data.lifetime ?? 10),
-			cap: num(data.cap ?? 64)
-		};
+		// the last contact of what is wired into its trigger, as it is NOW (the rest is lazy)
+		const contact = edgesInto(edges, node.id).filter((/** @type {any} */ e) => !e.targetHandle || e.targetHandle === 'trigger').map((/** @type {any} */ e) => contactPlaces.get(e.source)).find(Boolean);
+		const owner = implicitOwnerOf(node);
 		import('./decalStamp.js')
-			.then((m) => m.stampDecalFromFlow(stampRequest))
+			.then((m) => m.stampDecalNode(node.id + ':' + stamp.toFixed(3), data, contact, owner))
 			.catch((err) => console.log('decal stamp failed', err));
 	}
 	for (const id of [...decalStampActed.keys()]) if (!nodes.some((n) => n.id === id)) decalStampActed.delete(id);

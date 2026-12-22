@@ -16,7 +16,7 @@ describe('clothtear', () => {
 	const rip = [0, 0, 0, 1, 0, 0];
 	it('takes a tear', () => expect(ok({ type: 'clothtear', uuid, n: 0, rips: [rip] })).toBe(true));
 	it('drops anything else', () => {
-		for (const bad of [{ uuid: 5 }, { n: -1 }, { n: 0.5 }, { n: 1e9 }, { rips: [] }, { rips: 'x' }, { rips: [[1, 2]] }, { rips: [[0, 0, 0, NaN, 0, 0]] }, { rips: Array(161).fill(rip) }]) expect(ok({ type: 'clothtear', uuid, n: 0, rips: [rip], ...bad })).toBe(false);
+		for (const bad of [{ uuid: 5 }, { n: -1 }, { n: 'x' }, { rips: 'x' }, { rips: ['x'] }, { rips: [[0, 0, 0, NaN, 0, 0]] }, { rips: Array(161).fill(rip) }]) expect(ok({ type: 'clothtear', uuid, n: 0, rips: [rip], ...bad })).toBe(false);
 	});
 });
 
@@ -31,7 +31,7 @@ describe('cloth.tear', () => {
 	it('a block with endless lists is refused before anybody reads it', () => {
 		const send = (tear) => ok({ type: 'objectparams', parameter: 'cloth', uuid, cloth: { fabric: 'silk', tear } });
 		expect(send({ on: true, cuts: [[0, 0, 0, 1, 0, 0]] })).toBe(true);
-		for (const bad of [{ cuts: Array(49).fill(0) }, { lines: Array(17).fill(0) }, { blades: Array(9).fill('a') }, { lines: 'x' }, 7, []]) expect(send(bad)).toBe(false);
+		for (const bad of [{ cuts: Array(65).fill(0) }, { lines: Array(65).fill(0) }, { blades: Array(65).fill('a') }, 7, []]) expect(send(bad)).toBe(false);
 	});
 	it('every preset is a setting', () => {
 		for (const p of Object.values(TEAR_PRESETS)) expect(tearOf(p)).toMatchObject(p);

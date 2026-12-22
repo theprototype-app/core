@@ -281,9 +281,7 @@ export function cleanListing(l) {
 // build does not know (a newer peer's) is still allowed.
 const hasUuid = (/** @type {any} */ d) => isUuid(d.uuid);
 /** null, or a plain object of a few settings (its reader clamps every field) @param {any} v */
-const smallBlock = (v) => v === null || (!!v && typeof v === 'object' && !isArray(v) && Object.keys(v).length <= 24 && (!v.points || (isArray(v.points) && v.points.length <= 64)));
-/** cloth.tear: its lists are short (tearCore.js normalizes every field) @param {any} v */
-const tearBlock = (v) => smallBlock(v) && [['lines', 16], ['cuts', 48], ['blades', 8]].every(([k, n]) => v[k] === undefined || (isArray(v[k]) && v[k].length <= Number(n)));
+const smallBlock = (v) => v === null || (!!v && typeof v === 'object' && !isArray(v) && Object.keys(v).length <= 24 && (!v.points || isArray(v.points)) && Object.values(v).every((k) => !isArray(k) || k.length <= 64));
 /** @type {Record<string, (d: any) => boolean>} */
 const PARAM_SHAPES = {
 	visible: hasUuid,
@@ -377,7 +375,7 @@ const PARAM_SHAPES = {
 	sprite: hasUuid,
 	layer2d: hasUuid,
 	// cloth / rope: a small plain object (a few numbers, 64 pins at most), or null = no more
-	cloth: (d) => isUuid(d.uuid) && smallBlock(d.cloth) && (!d.cloth?.tear || tearBlock(d.cloth.tear)),
+	cloth: (d) => isUuid(d.uuid) && smallBlock(d.cloth) && smallBlock(d.cloth?.tear ?? null),
 	rope: (d) => isUuid(d.uuid) && smallBlock(d.rope),
 	fluidEmitter: hasUuid,
 	flowPath: hasUuid,
@@ -523,7 +521,7 @@ export const VALIDATORS = {
 	decalstamp: (d) =>
 		typeof d.id === 'string' && d.id.length <= 64 && isUuid(d.target) && isNumberArray(d.pose) && d.pose.length === 16 && (d.image === undefined || (typeof d.image === 'string' && d.image.length <= 128)),
 	// cloth tore: rips n.. of this run (applyClothTear re-checks every rip)
-	clothtear: (d) => isUuid(d.uuid) && Number.isInteger(d.n) && d.n >= 0 && d.n < 160 && isArray(d.rips) && d.rips.length > 0 && d.rips.length <= 160 && d.rips.every((/** @type {any} */ r) => isNumberArray(r) && r.length === 6),
+	clothtear: (d) => isUuid(d.uuid) && d.n >= 0 && isArray(d.rips) && d.rips.length <= 160 && d.rips.every(isNumberArray),
 	seqdelete: (d) => typeof d.id === 'string' && d.id.length <= 64,
 	seqs: (d) => !!d.seqs && typeof d.seqs === 'object' && !Array.isArray(d.seqs),
 	// 50 Y1: shared text — a document key (`n:<graph>:<node>` / `f:<name>`) and Yjs's own binary

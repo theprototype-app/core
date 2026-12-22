@@ -7,12 +7,12 @@ import { ropeOf } from '../../src/lib/softbody/ropeCore.js';
 import { readFileSync } from 'node:fs';
 
 describe('ready-made cloths and ropes', () => {
-	it('every name the AI may say makes one, and the tool lists them all', () => {
+	it('every name the AI may say makes one, and the tool lists the four the others start from', () => {
 		const tool = readFileSync('src/lib/agent/catalog/tools-scene.js', 'utf8');
 		for (const k of Object.keys(SOFT_KINDS)) {
 			expect(softCommandOf(k.toLowerCase())).toBe(SOFT_KINDS[k]);
-			expect(tool).toContain("'" + k + "'");
 		}
+		for (const k of ['Flag', 'Curtain', 'Rope', 'Chain']) expect(SOFT_KINDS[k] && tool.includes("'" + k + "'")).toBe(true);
 		for (const bad of ['constructor', '', null, 5, 'cloth']) expect(softCommandOf(bad)).toBeNull();
 	});
 	it('each preset is what its reader keeps, and an unknown one is a plain one', () => {

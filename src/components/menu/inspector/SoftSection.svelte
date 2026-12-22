@@ -75,7 +75,7 @@
 	</div>
 	{#if rope?.[side] && !rope[side].uuid && side === 'b'}
 		{#each ['X', 'Y', 'Z'] as axis, i (axis)}
-			<SliderRow id={'rope-end-b-' + axis} label={'End ' + axis} min={-10} max={10} step={0.05} value={rope.b.at[i]} onchange={(v) => setRope({ b: { at: rope.b.at.map((/** @type {number} */ k, /** @type {number} */ q) => (q === i ? v : k)) } })} />
+			<SliderRow id={'rope-end-b-' + axis} label={'End ' + axis} min={-10} max={10} step={0.05} value={rope.b?.at[i] ?? 0} onchange={(v) => setRope({ b: { at: (rope.b?.at ?? [0, 0, 0]).map((/** @type {number} */ k, /** @type {number} */ q) => (q === i ? v : k)) } })} />
 		{/each}
 	{/if}
 {/snippet}

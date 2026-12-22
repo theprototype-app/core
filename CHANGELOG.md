@@ -10,6 +10,8 @@
 
 - **Moving things no longer jump while the scene is saved**: during the automatic save, animated objects went back to their start place for a moment, in the picture and for the physics, so a platform could leave you and things on it could be thrown. They keep moving now, and the saved scene still holds their start place.
 - **A scene you save is in the project at once**, also when the page is reloaded right after the save.
+- **Characters moved by a script** no longer keep a bent pose after the scene is saved automatically.
+- **Shapes the AI builds land where it put them for everyone**: a mesh the AI made with a position or a turn sat in the middle of the scene on every other device, and in their saves and exports, while the AI's own view showed it in place.
 - **A scene keeps its own ground colour** when it is opened again or shared. Since 2.3.0 it was lost on every load.
 - **Scene changes**: leaving a scene you edit privately, opening a project file over one, and changing scenes while files are being sent in a session are handled more reliably.
 - **A second scan placed right after a first one** reaches everyone in the session.

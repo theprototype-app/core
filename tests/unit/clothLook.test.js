@@ -105,17 +105,20 @@ describe('how cloth looks up close', () => {
 		expect(slant[0]).toBeCloseTo(slant[2], 4);
 		expect(Math.abs(slant[1])).toBeCloseTo(slant[0], 4);
 	});
-	it('threads hang only where the shader frays the edge', () => {
+	it('threads hang all along a tear, and far more of them where the shader frays the edge', () => {
 		const s = sheet(2, 1.4, 25, 17);
 		const torn = Uint32Array.from({ length: s.index.length }, (_, i) => i).filter((c) => c % 3 === 0);
-		const plan = tornPlan({ triangles: s.index, torn, particles: s.positions }, () => [0, 0], { fray: 1, threads: 400, smooth: true });
+		const plan = tornPlan({ triangles: s.index, torn, particles: s.positions }, () => [0, 0], { fray: 1, threads: 4000, smooth: true });
 		expect(plan.frayed.length).toBe(plan.count);
 		/** @type {Map<number, number>} */
 		const at = new Map();
 		plan.frayed.forEach((f, v) => plan.spot[v * 3] === plan.spot[v * 3 + 1] && at.set(plan.spot[v * 3], f));
-		const roots = [...plan.thread].filter((_, i) => i % 3 === 0).map((a) => at.get(a) ?? 0);
+		const share = (/** @type {number[]} */ of) => of.filter((v) => (at.get(v) ?? 0) > 0.6).length / of.length;
+		const roots = [...plan.thread].filter((_, i) => i % 3 === 0);
+		const edges = [...torn].map((c) => s.index[c]);
 		expect(roots.length).toBeGreaterThan(30);
-		expect(Math.min(...roots)).toBeGreaterThan(0.5);
+		expect(share(roots)).toBeLessThan(0.98);
+		expect(share(roots)).toBeGreaterThan(share(edges) * 1.4);
 	});
 	it('every drawn vertex gets a pull that is a number: threads, both sides, the fine grid', () => {
 		const s = sheet(2, 1.4, 25, 17);

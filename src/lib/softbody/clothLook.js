@@ -73,7 +73,7 @@ float tpPulled(vec2 p) {
 const COLOR = /* glsl */ `
 #ifndef TP_CLOTH_LOW
 // thinner than a pixel a thread is a row of dots: from there on the edge itself is enough
-if (tpCloth.z < -0.5 && length(dFdx(vViewPosition)) > 0.006) discard;
+if (tpCloth.z < -0.5 && length(dFdx(vViewPosition)) > 0.0032) discard;
 vec2 tpAt = tpCloth.xy;
 vec2 tpWide = fwidth(tpAt);
 float tpPx = max(max(tpWide.x, tpWide.y), 1e-6);
@@ -85,11 +85,12 @@ if (tpClothA.x > 0.0) {
 	float run = smoothstep(0.42, 0.85, tpTaut.w + (tpCN(tpAt * 20.0) - 0.5) * 0.2);
 	float deep = (1.0 - tpCloth.z) * tpClothB.y * 2.0;
 	if (tpCloth.z > 0.0) {
-		float wander = tpCN(tpAt * 11.0 + 3.0) * 0.65 + tpCN(tpAt * 31.0) * 0.25 + tpCN(tpAt * 90.0) * 0.1;
-		deep -= tpClothB.y * (0.75 - 0.45 * run) * smoothstep(0.15, 0.85, wander);
+		// long slow waves in one place, small nicks in another, nearly straight in a third: never the same wave twice
+		float wander = tpCN(tpAt * 4.3 + 3.0) * 0.6 + tpCN(tpAt * 15.0) * 0.5 * tpCN(tpAt * 3.1 + 8.0) + tpCN(tpAt * 47.0) * 0.3 * tpCN(tpAt * 5.0 + 21.0);
+		deep -= tpClothB.y * (0.85 - 0.45 * run) * smoothstep(0.15, 0.85, wander);
 		if (deep < 0.0) discard;
 	}
-	float reach = tpClothB.z * (0.08 + run * (0.15 + 0.9 * tpCN(tpAt * 26.0) * tpCN(tpAt * 7.0 + 5.0) + 0.3 * tpCN(tpAt * 90.0)));
+	float reach = tpClothB.z * (0.1 + 0.3 * tpCN(tpAt * 60.0) * tpCN(tpAt * 9.0 + 2.0) + run * (0.15 + 0.9 * tpCN(tpAt * 26.0) * tpCN(tpAt * 7.0 + 5.0) + 0.3 * tpCN(tpAt * 90.0)));
 	if (tpCloth.z > 0.0 && deep < reach) {
 		// which way is out, in the cloth's own directions
 		vec2 dx = vec2(dFdx(tpAt.x), dFdy(tpAt.x)), dy = vec2(dFdx(tpAt.y), dFdy(tpAt.y)), dz = vec2(dFdx(tpCloth.z), dFdy(tpCloth.z));
@@ -107,7 +108,7 @@ if (tpClothA.x > 0.0) {
 		// very far away: a rough line, not a shimmer
 		if (tpPx > 0.006) kept = true;
 		if (!kept) discard;
-		diffuseColor.rgb *= 1.0 + 0.16 * (1.0 - deep / reach); // dry broken fibre is paler
+		diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3333))) * 1.25, 0.22 * (1.0 - deep / reach)); // dry broken fibre is paler
 	}
 	else if (tpCloth.z > 0.0 && deep < reach * 2.2 && tpPx < 0.006) {
 		// and behind the fringe the weave has opened up
@@ -119,9 +120,11 @@ if (tpClothA.x > 0.0) {
 	float slub = tpCN(vec2(tpAt.x * 5.0 + tpCH(yarn.yy) * 40.0, yarn.y)) + tpCN(vec2(yarn.x, tpAt.y * 5.0 + tpCH(yarn.xx + 3.0) * 40.0));
 	slub = mix(slub, 1.0, smoothstep(tpClothA.x * 0.8, tpClothA.x * 3.0, tpPx));
 	float wash = tpCN(tpAt * 2.3) * 0.6 + tpCN(tpAt * 9.0) * 0.4;
-	diffuseColor.rgb *= 1.0 + tpClothA.y * ((slub - 1.0) * 1.3 + (wash - 0.5) * 2.2);
+	diffuseColor.rgb *= 1.0 + tpClothA.y * ((slub - 1.0) * 1.3 + (wash - 0.5) * 3.4);
 	// round a tear it is worn pale and a little dirty
-	diffuseColor.rgb *= 1.0 + 0.22 * max(tpCloth.z, 0.0) * (tpCN(tpAt * 14.0) - 0.35);
+	float worn = max(tpCloth.z, 0.0);
+	diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3333))) * vec3(1.12, 1.05, 0.94), 0.3 * worn * worn * tpCN(tpAt * 14.0));
+	diffuseColor.rgb *= 1.0 - 0.3 * worn * smoothstep(0.55, 0.85, tpCN(tpAt * 6.0 + 40.0));
 }
 #endif
 `;
@@ -136,8 +139,17 @@ const NORMAL = /* glsl */ `
 	vec2 slope = vec2(tpCrease(tpAt + vec2(e, 0.0)) - h0, tpCrease(tpAt + vec2(0.0, e)) - h0) / e * tpClothA.z * (1.0 - 0.5 * taut) * near;
 	float p0 = tpPulled(tpAt);
 	slope += vec2(tpPulled(tpAt + vec2(e, 0.0)) - p0, tpPulled(tpAt + vec2(0.0, e)) - p0) / e * tpClothB.w * near;
-	// little light gets down between two of them
-	diffuseColor.rgb *= 1.0 - 0.3 * taut * near * (1.0 - smoothstep(0.0, 0.006, p0));
+	// little light gets down between two of them, and that shows in the shade too
+	diffuseColor.rgb *= 1.0 - 0.42 * taut * near * (1.0 - smoothstep(0.0, 0.007, p0));
+	diffuseColor.rgb *= 1.0 - 0.34 * near * min(1.0, tpClothA.z) * (1.0 - smoothstep(0.004, 0.03, h0));
+	if (tpCloth.z > 0.0) {
+		// a tear puckers: the threads that let go pulled it up in small folds, and its last bit bends away
+		float hold = tpCloth.z * tpCloth.z * near;
+		vec2 q = tpAt * 38.0;
+		float u0 = tpCN(q);
+		slope += vec2(tpCN(q + vec2(0.15, 0.0)) - u0, tpCN(q + vec2(0.0, 0.15)) - u0) / 0.15 * 0.5 * hold;
+		diffuseColor.rgb *= 1.0 - 0.3 * hold * (1.0 - smoothstep(0.1, 0.5, u0));
+	}
 	if (tpClothA.x > 0.0) {
 		// over and under
 		vec2 w = tpAt / tpClothA.x;

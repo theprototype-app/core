@@ -63,14 +63,24 @@ export function rimOf(s) {
  */
 export function softenRim(rim, p, out, pins) {
 	const once = new Float32Array(p);
+	const next = new Float32Array(p);
 	/** @param {ArrayLike<number>} from @param {number} i @param {number[]} by @param {number} q */
 	const mid = (from, i, by, q) => {
 		let sum = 0;
 		for (const k of by) sum += from[k * 3 + q];
 		return (from[i * 3 + q] + sum / by.length) / 2;
 	};
-	for (const r of rim) for (let q = 0; q < 3; q++) once[r.at * 3 + q] = mid(p, r.at, r.by, q);
-	for (const r of rim) for (let q = 0; q < 3; q++) out[r.at * 3 + q] = 2 * once[r.at * 3 + q] - mid(once, r.at, r.by, q);
+	/** @type {ArrayLike<number>} */
+	let from = p;
+	// a tear at a slant is a staircase two or three faces long: one round leaves its waves
+	for (let round = 0; round < 4; round++) {
+		for (const r of rim) for (let q = 0; q < 3; q++) once[r.at * 3 + q] = mid(from, r.at, r.by, q);
+		for (const r of rim) for (let q = 0; q < 3; q++) next[r.at * 3 + q] = round % 2 ? 2 * once[r.at * 3 + q] - mid(once, r.at, r.by, q) : mid(once, r.at, r.by, q);
+		for (const i of pins) for (let q = 0; q < 3; q++) next[i * 3 + q] = p[i * 3 + q];
+		once.set(next);
+		from = once.slice();
+	}
+	for (const r of rim) for (let q = 0; q < 3; q++) out[r.at * 3 + q] = next[r.at * 3 + q];
 	for (const i of pins) for (let q = 0; q < 3; q++) out[i * 3 + q] = p[i * 3 + q];
 	return out;
 }
@@ -150,7 +160,7 @@ export function tornPlan(s, uvAt, o) {
 	const edges = [];
 	/** the drawn sides that lie on the tear, two vertices each @type {number[]} */
 	const sides = [];
-	const rag = EATEN * (0.35 + 0.65 * o.fray) * (o.smooth ? 0.5 : 1); // up close the weave itself comes apart (clothLook.js)
+	const rag = EATEN * (0.35 + 0.65 * o.fray) * (o.smooth ? 0.15 : 1); // where the weave itself comes apart (clothLook.js) more of it is one bite a cell, a regular wave
 	for (let t = 0; t < s.triangles.length; t += 3) {
 		const p = [s.triangles[t], s.triangles[t + 1], s.triangles[t + 2]];
 		const w = [uvAt(t), uvAt(t + 1), uvAt(t + 2)];
@@ -197,13 +207,14 @@ export function tornPlan(s, uvAt, o) {
 		// real cloth keeps a plain rough line for most of a tear; its threads hang together in clumps, with a stray one between
 		const worn = per * 3 * Math.max(0, tuft(e.a) - 0.5);
 		const clump = dice(i, 3) < worn / CLUMP;
-		const many = clump ? Math.round(CLUMP * (0.7 + 0.6 * dice(i, 5))) : dice(i, 6) < worn * 0.05 ? 1 : 0;
+		// between the clumps a short one or two all along
+		const many = clump ? Math.round(CLUMP * (0.7 + 0.6 * dice(i, 5))) : Math.floor(per * 0.55 * dice(i, 6) + dice(i, 7) * 0.9);
 		const mid = 0.3 + 0.4 * dice(e.b * 5 + e.a, 20);
 		const [lean, bend, size] = [(dice(e.a, 30) - 0.5) * 2.6, dice(e.b * 7 + e.a, 40), dice(e.a * 13 + e.b, 10)];
 		for (let k = 0; k < many; k++) {
 			const r = dice(e.a * 13 + e.b, 11 + k);
 			// those of one clump are about as long as each other and bend the same way
-			const long = (clump ? 0.018 + 0.05 * size ** 2 : 0.015 + 0.09 * size ** 5) * (0.25 + 1.1 * r * r) * (0.4 + o.fray * 1.2);
+			const long = (clump ? 0.018 + 0.05 * size ** 2 : 0.008 + 0.05 * size ** 4) * (0.25 + 1.1 * r * r) * (0.4 + o.fray * 1.2);
 			thread.push(e.a, e.b, e.c);
 			how.push(clump ? mid + (dice(e.b, 50 + k) - 0.5) * 0.95 : mid, long, lean + (dice(e.a, 70 + k) - 0.5) * 0.9, Math.min(0.999, bend * 0.8 + 0.2 * dice(e.b, 90 + k)));
 			const v = count + (thread.length / 3 - 1) * THREAD_VERTS;

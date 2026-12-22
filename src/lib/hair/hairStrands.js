@@ -127,11 +127,12 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	for (let i = 0; i < n; i++) {
 		const [x, y, z] = roots.at.subarray(i * 3, i * 3 + 3);
 		const [ax, ay, az] = rootApart.subarray(i * 3, i * 3 + 3);
-		nearestThree(guideApart, ids.length, ax, ay, az, near);
+		const own = lockAt(rootApart, Math.min(locks, n), ax, ay, az);
+		// a lock moves as one: all of it follows the guides of its middle
+		nearestThree(guideApart, ids.length, rootApart[own * 3], rootApart[own * 3 + 1], rootApart[own * 3 + 2], near);
 		aGuide.set(near.slice(0, 3), i * 3);
 		aBlend.set([near[4], near[5], Math.min(1, Math.max(0, inside(x, y, z) / 0.1))], i * 3); // and how far from the hairline
 		aRoot.set([x - guideAt[near[0] * 3], y - guideAt[near[0] * 3 + 1], z - guideAt[near[0] * 3 + 2]], i * 3);
-		const own = lockAt(rootApart, Math.min(locks, n), ax, ay, az);
 		aLock.set([0, 1, 2].map((k) => roots.at[own * 3 + k] - roots.at[i * 3 + k]), i * 3);
 		aRand.set([(0.5 + i * 0.8191725134) % 1, (0.5 + own * 0.6180339887) % 1, (0.5 + i * 0.5497004779) % 1, (0.5 + i * 0.4503) % 1], i * 4);
 	}

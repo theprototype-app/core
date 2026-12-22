@@ -127,3 +127,56 @@ describe('the app\'s own code', () => {
 		expect(markAppShipped('code')).toBe(0);
 	});
 });
+
+describe('a kit\'s text and the AI\'s writes (audit follow-up)', () => {
+	it('a text listed BEFORE the kit was added is the kit\'s after the Add', async () => {
+		const { noteKitCode, foreignKeyOf } = await import('../../src/lib/sandbox/madeHere.js');
+		const S = 'api.log("kit script")';
+		expect(markMadeHere(S)).toBe(true);
+		expect(originOf(S)).toBe('here');
+		expect(noteKitCode([S], 'kit-1', 'Door system')).toBe(1);
+		expect(isMadeHere(S)).toBe(false);
+		expect(originOf(S)).toBe('foreign');
+		expect(foreignKeyOf(S).key).toBe('kit:kit-1');
+		// saving it again, by hand or by an AI, does not move it back
+		expect(markMadeHere(S)).toBe(false);
+		expect(markMadeHere(S, { ai: true })).toBe(false);
+		expect(originOf(S)).toBe('foreign');
+		// as a new page reads the stored records
+		madeHereDebug.reload();
+		expect(originOf(S)).toBe('foreign');
+	});
+	it('the app\'s own starter text stays made here even when a kit holds it', async () => {
+		const { noteKitCode } = await import('../../src/lib/sandbox/madeHere.js');
+		registerAppCode('// starter kit-proof');
+		noteKitCode(['// starter kit-proof'], 'kit-2', 'K');
+		expect(originOf('// starter kit-proof')).toBe('here');
+	});
+	it('an AI write is marked on a page that met nobody else\'s code', () => {
+		expect(markMadeHere('ai.one()', { ai: true })).toBe(true);
+		expect(originOf('ai.one()')).toBe('here');
+	});
+	it('an AI write is not marked once the page met foreign code; a person\'s save still is', () => {
+		expect(originOf('peer.code()')).toBe('foreign');
+		expect(markMadeHere('peer.code() // changed', { ai: true })).toBe(false);
+		expect(markMadeHere('peer.code() // changed', { prev: 'peer.code()', ai: true })).toBe(false);
+		expect(originOf('peer.code() // changed')).toBe('foreign');
+		expect(markMadeHere('peer.code() // by hand', { prev: 'peer.code()' })).toBe(true);
+	});
+	it('an AI write is not marked after the AI was handed library text', async () => {
+		const { noteOthersText } = await import('../../src/lib/sandbox/madeHere.js');
+		noteOthersText();
+		expect(markMadeHere('from.readme()', { ai: true })).toBe(false);
+		expect(isMadeHere('from.readme()')).toBe(false);
+		madeHereDebug.reload();
+		expect(markMadeHere('from.readme()', { ai: true })).toBe(true);
+	});
+	it('code that arrived and never compiled is remembered as foreign', async () => {
+		const { noteArrivedCode } = await import('../../src/lib/sandbox/madeHere.js');
+		markMadeHere('mine()');
+		noteArrivedCode(['mine()', 'switched.off()', 7, '']);
+		expect(madeHereDebug.seenForeign()).toEqual([codeHash('switched.off()')]);
+		expect(markMadeHere('switched.off()')).toBe(false);
+		expect(markMadeHere('anything.new()', { ai: true })).toBe(false);
+	});
+});

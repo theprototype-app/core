@@ -59,3 +59,19 @@ describe('payloadCarriesCode', () => {
 		expect(sandboxReady()).toBe(false);
 	});
 });
+
+describe('code that arrives is remembered before it runs (audit follow-up)', () => {
+	it('texts of nodes, object graphs and HUD documents not made here are met as foreign', async () => {
+		const { madeHereDebug, codeHash, markMadeHere } = await import('../../src/lib/sandbox/madeHere.js');
+		madeHereDebug.reset();
+		markMadeHere('mine()');
+		preloadSandboxFor({
+			nodes: [{ type: 'script', data: { code: 'mine()' } }, { type: 'script', data: { code: 'off()', enabled: false } }],
+			graphs: { a: { nodes: [{ type: 'behaviour', data: { code: 'bhv()' } }] } },
+			huds: { s: { elements: [{ kind: 'custom', code: 'hud()' }] } },
+			objects: [{ userData: { code: 'not code of a node' } }]
+		});
+		expect(madeHereDebug.seenForeign().sort()).toEqual([codeHash('off()'), codeHash('bhv()'), codeHash('hud()')].sort());
+		madeHereDebug.reset();
+	});
+});

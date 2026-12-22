@@ -95,7 +95,9 @@ export function deriveOrigin(derived, source) {
 /** was this code made on this device? Empty code counts as made here (nothing runs). @param {unknown} code */
 export function isMadeHere(code) {
 	const h = codeHash(code);
-	return !h || trustAll || here.has(h) || appCode.has(h);
+	if (!h || trustAll || appCode.has(h)) return true;
+	// a text an installed kit recorded is that kit's, whatever the list says (a hash listed before the Add)
+	return !kits.has(h) && here.has(h);
 }
 
 /**
@@ -106,7 +108,10 @@ export function isMadeHere(code) {
 export function originOf(code) {
 	const h = codeHash(code);
 	if (h && denied.has(h)) return 'foreign';
-	if (!h || trustAll || here.has(h) || appCode.has(h)) return 'here';
+	if (!h || trustAll || appCode.has(h)) return 'here';
+	// the kit table is asked BEFORE the list: a kit's text runs in the kit's slot even when its hash was
+	// put on the list earlier (an AI write, a save) and the kit was added after
+	if (!kits.has(h) && here.has(h)) return 'here';
 	seenForeign.add(h);
 	return 'foreign';
 }
@@ -118,20 +123,42 @@ export function originOf(code) {
  * `prev` is the text the write replaces (when there is one). The hash goes on the list unless the text is
  * foreign text saved unchanged: the same as `prev` when `prev` was not made here, or a text this page
  * already met as foreign.
- * @param {unknown} code @param {{prev?: unknown}} [opts] @returns {boolean} true when the code now counts as made here
+ *
+ * `ai`: the write is the connected AI's, not the person's hands. An AI can be led by text it read, so its
+ * writes are marked only on a page that has met no code or library text by other people: otherwise a
+ * changed copy of their code would become the person's own. Unmarked code still runs, with the foreign
+ * verdicts; the person makes it theirs by editing and saving it in the editor.
+ * @param {unknown} code @param {{prev?: unknown, ai?: boolean}} [opts] @returns {boolean} true when the code now counts as made here
  */
 export function markMadeHere(code, opts = {}) {
 	const h = codeHash(code);
 	if (!h) return true;
-	if (here.has(h)) return true;
-	if (seenForeign.has(h)) return false;
 	// a kit's text stays the kit's: saving it unchanged (or an AI copying it) never makes it the person's
 	if (kits.has(h)) return false;
+	if (here.has(h)) return true;
+	if (seenForeign.has(h)) return false;
+	if (opts.ai && (othersText || seenForeign.size > 0)) return false;
 	if (opts.prev !== undefined && opts.prev !== null && codeHash(opts.prev) === h) return false; // unchanged and not on the list
 	const next = [...read().filter((x) => x !== h), h].slice(-CAP);
 	here = new Set(next);
 	safeStorage.setItem(KEY, JSON.stringify(next));
 	return true;
+}
+
+/** this page handed its AI text by other people (library listings and readmes): page memory */
+let othersText = false;
+/** The connected AI was given text by other people on this page; its later code writes are not marked. */
+export function noteOthersText() {
+	othersText = true;
+}
+
+/**
+ * Code that arrived on this page (a scene opened or joined, a peer's snapshot), before any of it runs: every
+ * text not made here is remembered as foreign, so a text that never compiles (a node switched off) cannot be
+ * promoted by sending it back unchanged, and an AI write after it is not marked. @param {unknown[]} texts
+ */
+export function noteArrivedCode(texts) {
+	for (const t of Array.isArray(texts) ? texts.slice(0, 2000) : []) if (typeof t === 'string') originOf(t);
 }
 
 /** every `code` text inside plain data (depth and count capped) @param {unknown} payload @returns {string[]} */
@@ -283,6 +310,7 @@ export const madeHereDebug = {
 		here = new Set();
 		trustAll = false;
 		seenForeign.clear();
+		othersText = false;
 		denied.clear();
 		memo.clear();
 		safeStorage.removeItem(KEY);
@@ -294,5 +322,6 @@ export const madeHereDebug = {
 		here = new Set(read());
 		kits = readKits();
 		seenForeign.clear();
+		othersText = false;
 	}
 };

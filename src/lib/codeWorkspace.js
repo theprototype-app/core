@@ -390,6 +390,21 @@ export const tabById = (id) => get(codeTabs).find((t) => t.id === id) ?? null;
 
 /** @type {Map<string, any>} */
 const liveTimers = new Map();
+/** tabs whose shared buffer took a peer's edit since the last Save pressed here */
+const othersTyped = new Set();
+/**
+ * 116: a save in an editor here marks the text as made here, unless others typed into the shared buffer
+ * since the last Save: then the text is not this person's alone and stays unmarked (it still saves and
+ * runs). The quiet apply-live save never clears that; a pressed Save does.
+ * @param {string} id @param {string} code @param {unknown} prev @param {boolean} quiet
+ */
+function markSaved(id, code, prev, quiet) {
+	if (othersTyped.has(id)) {
+		if (!quiet) othersTyped.delete(id);
+		return;
+	}
+	markMadeHere(code, { prev });
+}
 
 /**
  * the editor's text changed. 50 Y1: `remote` = it arrived through the shared buffer (a peer's
@@ -398,6 +413,8 @@ const liveTimers = new Map();
  * @param {string} id @param {string} code @param {{remote?: boolean}} [meta]
  */
 export function setTabCode(id, code, meta = {}) {
+	// a peer's keys changed this buffer: the next save here is not this person's text alone
+	if (meta.remote && tabById(id)?.code !== code) othersTyped.add(id);
 	patchTab(id, (t) => (t.readOnly ? t : { ...t, code }));
 	const tab = tabById(id);
 	if (meta.remote || !tab || !get(codeApplyLive) || (tab.kind !== 'node' && tab.kind !== 'behaviour')) return;
@@ -672,7 +689,7 @@ async function saveNow(id, opts) {
 	// 116: the person saved this text in an editor on this device, so it counts as made here (a
 	// foreign text saved unchanged stays foreign: markMadeHere compares with the text it replaces)
 	if (tab.kind === 'file') {
-		markMadeHere(code, { prev: tab.saved });
+		markSaved(id, code, tab.saved, opts.quiet === true);
 		const out = await saveScriptFile({ hash: tab.hash ?? '', name: tab.name ?? tab.title, itemId: tab.itemId }, code);
 		patchTab(id, (t) => ({ ...t, hash: out.hash, itemId: out.itemId, saved: code, error: null, stale: false, external: undefined }));
 		markNodes(ids, null);
@@ -688,7 +705,7 @@ async function saveNow(id, opts) {
 	}
 	const ref = assetSrcOf(target.node);
 	if (ref) {
-		markMadeHere(code, { prev: tab.saved });
+		markSaved(id, code, tab.saved, opts.quiet === true);
 		const out = await saveScriptFile({ hash: ref.hash, name: ref.name }, code);
 		patchTab(id, (t) => ({ ...t, saved: code, error: null, stale: false, external: undefined }));
 		markNodes(ids, null);
@@ -697,7 +714,7 @@ async function saveNow(id, opts) {
 	}
 	const before = String(target.node.data?.code ?? '');
 	if (before !== code) {
-		markMadeHere(code, { prev: before });
+		markSaved(id, code, before, opts.quiet === true);
 		setNodeData(target.node.id, { code }, target.graphId);
 		recordFlowNodesEntry({ op: 'data', graphId: target.graphId, items: [{ id: target.node.id, before: { code: before }, after: { code } }] });
 	}

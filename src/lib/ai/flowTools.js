@@ -527,7 +527,7 @@ function buildNodeData(type, spec, raw, errors, bad, ignored) {
 	}
 	for (const key of unknown) ignored.push(unknownSetting(spec, type, key, inputNames(type, data)));
 	// 116: the person's own connected AI wrote it on this device
-	if (!bad.length && type === 'script' && typeof raw.code === 'string' && raw.code) markMadeHere(raw.code);
+	if (!bad.length && type === 'script' && typeof raw.code === 'string' && raw.code) markMadeHere(raw.code, { ai: true });
 	// mcp-fix: an assistant that asks for world space means world axes (a person's own nodes default to "with the object")
 	if (type === 'particle' && raw.space === 'world' && raw.aim === undefined) data.aim = 'world';
 	return data;
@@ -1118,7 +1118,7 @@ function updateFlowNodes(args, convertNode, graphLayout) {
 			continue;
 		}
 		// 116: code the person's AI wrote here counts as made here; the same foreign text sent back stays foreign
-		if (typeof patch.code === 'string') markMadeHere(patch.code, { prev: before.code });
+		if (typeof patch.code === 'string') markMadeHere(patch.code, { prev: before.code, ai: true });
 		// ALWAYS pass the graph — setNodeData defaults to the active editor graph
 		setNodeData(node.id, patch, graphId);
 		items.push({ id: node.id, before, after: patch });

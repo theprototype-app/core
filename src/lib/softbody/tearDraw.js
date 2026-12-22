@@ -205,7 +205,7 @@ export function tornPlan(s, uvAt, o) {
 			// those of one clump are about as long as each other and bend the same way
 			const long = (clump ? 0.018 + 0.05 * size ** 2 : 0.015 + 0.09 * size ** 5) * (0.25 + 1.1 * r * r) * (0.4 + o.fray * 1.2);
 			thread.push(e.a, e.b, e.c);
-			how.push(clump ? mid + (dice(e.b, 50 + k) - 0.5) * 0.95 : mid, long, lean + (dice(e.a, 70 + k) - 0.5) * 1.5, Math.min(0.999, bend * 0.8 + 0.2 * dice(e.b, 90 + k)));
+			how.push(clump ? mid + (dice(e.b, 50 + k) - 0.5) * 0.95 : mid, long, lean + (dice(e.a, 70 + k) - 0.5) * 0.9, Math.min(0.999, bend * 0.8 + 0.2 * dice(e.b, 90 + k)));
 			const v = count + (thread.length / 3 - 1) * THREAD_VERTS;
 			// facing the way its sheet faces, so the light finds the same side of both
 			for (let j = 0; j < JOINTS - 1; j++) index.push(v + j * 2, v + j * 2 + 2, v + j * 2 + 1, v + j * 2 + 1, v + j * 2 + 2, v + j * 2 + 3);

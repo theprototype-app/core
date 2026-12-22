@@ -39,9 +39,9 @@ float tpCN(vec2 p) {
 float tpCrease(vec2 p) {
 	vec2 bend = vec2(tpCN(p * 3.1), tpCN(p * 3.1 + 17.0)) - 0.5;
 	float a = tpCN(p * vec2(19.0, 4.5) + bend * 3.0);
-	float b = 1.0 - abs(2.0 * tpCN(p * vec2(7.0, 11.0) + bend * 4.0 + 9.0) - 1.0);
+	float b = 1.0 - abs(2.0 * tpCN(p * vec2(9.0, 5.0) + bend * 2.4 + 9.0) - 1.0);
 	float c = tpCN(p * 46.0 + bend * 6.0);
-	return a * 0.007 + b * b * b * 0.005 + c * 0.0012;
+	return a * 0.007 + b * b * 0.0042 + c * 0.0012;
 }
 #endif
 `;

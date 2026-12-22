@@ -42,6 +42,8 @@ const SLOW = {
 	'long texts compared in a loop': `const a = 'x'.repeat(4e6), b = 'x'.repeat(4e6 - 1); let k = 0; for (let i = 0; i < 3000; i++) if ((a + i) < (b + 'x' + i)) k++; return k;`,
 	'large copies in a loop': `const a = new Uint8Array(3e7); for (let i = 0; i < 3000; i++) a.copyWithin(0, 1); return a[0];`,
 	'large fills in a loop': `const a = new Uint8Array(3e7); for (let i = 0; i < 3000; i++) a.fill(i); return a[0];`,
+	'numbers with a fraction as names': `const o = [1]; let a = 1.7976931348623157e308; for (let i = 0; i < 4000; i++) { ${'o[a];'.repeat(100)} } return 1;`,
+	'much code between two jumps': `let x = 0, y = 1; for (let i = 0; i < 20000; i++) { ${'x = x + y;'.repeat(20000)} } return x;`,
 	'a pattern that backtracks': `return /^(a+)+$/.test('a'.repeat(29) + 'b') ? 1 : 0;`,
 	'a sort without a compare function': `const a = [], p = 'y'.repeat(20000); for (let i = 0; i < 1500; i++) a.push(p + ((i * 7919) % 1500)); for (let k = 0; k < 20; k++) a.toSorted(); return a.length;`
 };
@@ -62,6 +64,7 @@ describe('one entry', () => {
 describe('the loop guard', () => {
 	const badge = (id) => get(scriptErrors)[id];
 	const LOOP = 'let k = 0; while (k < 1500000) { k++; RESET } return k;';
+	const COUNT = 'while (k < 1500000) { k++; }';
 	const cases = {
 		'an assignment': '__lg = 0;',
 		'an escaped name': '\\u005f_lg = 0;',
@@ -76,6 +79,25 @@ describe('the loop guard', () => {
 			console.log(name, out, badge('guard-' + name));
 			expect(String(badge('guard-' + name))).toMatch(/guard|limit/);
 		});
+	for (const [name, code] of Object.entries({
+		'an HTML-like comment': `let k = 0; <!-- "\n${COUNT} //"\nreturn k;`,
+		'the end of an HTML-like comment': `let k = 0;\n --> "\n${COUNT} //"\nreturn k;`,
+		'the same after a comment': `let k = 0; /*\n*/ --> "\n${COUNT} //"\nreturn k;`,
+		'a comment ended by a carriage return': `let k = 0; // \r${COUNT}\nreturn k;`,
+		'a comment ended by a line separator': `let k = 0; // \u2028${COUNT}\nreturn k;`
+	}))
+		it('sees the loop behind ' + name, () => {
+			markMadeHere(code);
+			runScriptValue('hidden-' + name, code, {}, 0, []);
+			console.log(name, String(badge('hidden-' + name)));
+			expect(String(badge('hidden-' + name))).toMatch(/guard|limit/);
+		});
+	it('leaves a countdown alone', () => {
+		const code = 'let n = 5, k = 0; while (n --> 0) k++; return { k };';
+		markMadeHere(code);
+		runScriptValue('countdown', code, {}, 0, []);
+		expect(badge('countdown') ?? null).toBe(null);
+	});
 	it('keeps its count: a second one in an inner block', () => {
 		const code = 'let k = 0; { let __lg = -1e9; while (k < 1500000) { k++; } } return k;';
 		markMadeHere(code);

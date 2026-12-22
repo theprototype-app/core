@@ -237,11 +237,11 @@ describe('behaviours — the runtime rules', () => {
 	it('the loop guard stops a runaway handler without stopping the runtime', async () => {
 		// The sandbox also stops any entry after ENTRY_DEADLINE_MS of performance.now(); under a loaded full run the
 		// 1M guarded iterations took longer than that and the deadline won the race ("took longer than 250 ms").
-		// The engine reads the clock from its interrupt handler, so a clock that moves 0.1 ms per read measures the
-		// run in interrupt checks: the guarded loop is ~300 reads (~30 ms). A guard that never fires would still be
-		// stopped by the deadline (~2500 reads) and this fails on the message instead of hanging.
+		// The engine reads the clock from its interrupt handler, so a clock that moves 0.0025 ms per read measures
+		// the run in interrupt checks (every 256 jumps): the guarded loop is ~12,000 reads (~30 ms). A guard that never fires would still be
+		// stopped by the deadline (~100,000 reads) and this fails on the message instead of hanging.
 		let now = performance.now();
-		const clock = vi.spyOn(performance, 'now').mockImplementation(() => (now += 0.1));
+		const clock = vi.spyOn(performance, 'now').mockImplementation(() => (now += 0.0025));
 		try {
 			const sim = createBehaviourSim({ peers: ['a'] });
 			await sim.load('loop', 'export default behaviour({ state: {x: 0}, on: { start() { while (true) { this.state.x++; } } } });');

@@ -1,10 +1,10 @@
 // WHAT AN ENGINE IS MADE WITH (engine.js loads it with the guest sources, off the boot path): a memory with a real
 // maximum, and a clock in its own loops.
 //
-// THE ENGINE'S OWN LOOPS LOOK AT THE CLOCK. The engine asks its interrupt handler every 10,000 steps of guest code, and
+// THE ENGINE'S OWN LOOPS LOOK AT THE CLOCK. The engine asks its interrupt handler every so many steps of guest code, and
 // a step can be a built-in that works for as long as its input says. So the engine's WebAssembly gets a check of its
-// own when it loads: every loop in it counts down one shared counter, a bulk copy or fill counts by its length, and at
-// zero the host's `tick` is called, which may throw (engine.js: the engine ends and is replaced, as after any throw).
+// own when it loads: every turn of a loop in it is counted, a large copy or fill counts by its length, and every
+// few thousand the host's `tick` is called, which may throw (engine.js: the engine ends and is replaced, as after any throw).
 //
 // The engine file stays the published one (package-lock pins it); the check is added here, in memory, to its bytes. Only
 // instructions are added: no function, type, import or export changes its number, so nothing else in it is touched. What
@@ -53,8 +53,15 @@ export function guestMemory(limit, of, runs, die, ended) {
 	return memory;
 }
 
-/** loop turns between two looks at the clock (a bulk copy of 16 bytes counts as one) */
-const TURNS = 50000;
+/** loop turns between two looks at the clock (16 bytes of a large copy or fill count as one) */
+const TURNS = 16384;
+/** a function counts its own turns and hands them on this many at a time (a power of 2): most loops never touch memory for it */
+const STEP = 64;
+/** a copy or fill of this many bytes is large */
+const LARGE = 1024;
+/** the engine asks its interrupt handler every so many jumps and calls of guest code, whatever lies between two of
+ * them: the published count, and the one it gets (code with few jumps ran for seconds) */
+const POLL_WAS = 10000, POLL = 256;
 /** the import `tick` is called through: the interrupt handler's, with a runtime that cannot be (a null pointer) */
 const INTERRUPT = 'i';
 
@@ -133,19 +140,44 @@ export function withClock(src) {
 	const globals = open(6);
 	const code = open(10);
 	const F = leb(globals.count);
-	const refuel = leb(functions + defined.count);
+	const charge = leb(functions + defined.count);
 	const copy = leb(functions + defined.count + 1);
 	const fill = leb(functions + defined.count + 2);
-	// F -= 1; if (F < 0) refuel()
-	const CHECK = [0x23, ...F, 0x41, 1, 0x6b, 0x24, ...F, 0x23, ...F, 0x41, 0, 0x48, 0x04, 0x40, 0x10, ...refuel, 0x0b];
-	// (to, value or from, bytes): F -= bytes >>> 4, the check, then the instruction itself
-	const bulk = (/** @type {number[]} */ op) => [0, 0x23, ...F, 0x20, 2, 0x41, 4, 0x76, 0x6b, 0x24, ...F, ...CHECK, 0x20, 0, 0x20, 1, 0x20, 2, 0xfc, ...op, 0x0b];
-	const added = [
-		[0, 0x41, ...sleb(TURNS), 0x24, ...F, 0x41, 0, 0x10, ...leb(interrupt), 0x1a, 0x0b],
-		bulk([10, 0, 0]),
-		bulk([11, 0])
-	];
+	// one turn, counted in the function's own `local`: if ((++local & (STEP - 1)) === 0) charge()
+	const turn = (/** @type {number[]} */ local) => [0x20, ...local, 0x41, 1, 0x6a, 0x22, ...local, 0x41, ...sleb(STEP - 1), 0x71, 0x45, 0x04, 0x40, 0x10, ...charge, 0x0b];
+	// F -= STEP; if (F < 0) { F = TURNS; tick() }
+	const chargeBody = [0, 0x23, ...F, 0x41, ...sleb(STEP), 0x6b, 0x24, ...F, 0x23, ...F, 0x41, 0, 0x48, 0x04, 0x40, 0x41, ...sleb(TURNS), 0x24, ...F, 0x41, 0, 0x10, ...leb(interrupt), 0x1a, 0x0b, 0x0b];
+	// (to, value or from, bytes): a large one costs F its bytes >>> 4 and is charged, then the instruction itself
+	const bulk = (/** @type {number[]} */ op) => [0, 0x20, 2, 0x41, ...sleb(LARGE), 0x4f, 0x04, 0x40, 0x23, ...F, 0x20, 2, 0x41, 4, 0x76, 0x6b, 0x24, ...F, 0x10, ...charge, 0x0b, 0x20, 0, 0x20, 1, 0x20, 2, 0xfc, ...op, 0x0b];
+	const added = [chargeBody, bulk([10, 0, 0]), bulk([11, 0])];
 
+	// how many parameters each function has: its locals are numbered after them
+	/** @type {number[]} */
+	const parameters = [];
+	p = types.rest;
+	for (let i = 0; i < types.count; i++) {
+		if (src[p++] !== 0x60) throw new Error('the script engine has a type this cannot read');
+		const n = num();
+		parameters.push(n);
+		p += n;
+		const results = num();
+		p += results;
+	}
+	/** @type {number[]} */
+	const typeOf = [];
+	p = defined.rest;
+	for (let i = 0; i < defined.count; i++) typeOf.push(num());
+
+	// The interpreter is the largest function by far. It asks the handler itself, so its own loops are not counted
+	// (one turn an instruction: that would cost a fifth of every script's speed); what its instructions call is
+	let interpreter = 0;
+	p = code.rest;
+	for (let i = 0, most = 0; i < code.count; i++) {
+		const size = num();
+		if (size > most) (most = size), (interpreter = i);
+		p += size;
+	}
+	let polls = 0;
 	/** @type {(Uint8Array | number[])[]} */
 	const bodies = [];
 	p = code.rest;
@@ -154,35 +186,62 @@ export function withClock(src) {
 		const end = p + size;
 		/** @type {(Uint8Array | number[])[]} */
 		const body = [];
+		const groups = num();
+		const first = p;
+		let locals = parameters[typeOf[i]];
+		for (let n = groups; n > 0; n--) (locals += num()), p++;
+		const CHECK = turn(leb(locals));
+		let counts = false;
+		const start = p;
 		let kept = p;
-		const put = (/** @type {number} */ upTo, /** @type {number[]} */ more) => {
-			body.push(src.subarray(kept, upTo), more);
-			kept = p;
+		/** put `more` at `at`; the original goes on at `from` */
+		const put = (/** @type {number} */ at, /** @type {number[]} */ more, from = at) => {
+			body.push(src.subarray(kept, at), more);
+			kept = from;
 		};
-		for (let n = num(); n > 0; n--) skip(), p++; // locals
+		const check = (/** @type {number} */ at, more = CHECK, from = at) => ((counts = true), put(at, more, from));
+		/** what is open around the instruction, innermost last: true = a loop whose turns count @type {boolean[]} */
+		const around = [];
+		const again = (/** @type {number} */ up) => around[around.length - 1 - up];
 		while (p < end) {
 			const at = p;
 			const op = src[p++];
-			if (op === 0x03) skip(), put(p, CHECK);
-			else if (op === 0x02 || op === 0x04 || op === 0x0c || op === 0x0d || op === 0x10 || (op >= 0x20 && op <= 0x26)) skip();
-			else if (op === 0x41 || op === 0x42 || op === 0x3f || op === 0x40 || op === 0xd0 || op === 0xd2) skip();
+			if (op === 0x02 || op === 0x04) skip(), around.push(false);
+			else if (op === 0x03) skip(), around.push(i !== interpreter);
+			else if (op === 0x0b) around.pop();
+			else if (op === 0x0c) again(num()) && check(at);
+			else if (op === 0x0d) {
+				// only a turn that is taken counts: if (…) { check; go on }
+				const up = num();
+				if (again(up)) check(at, [0x04, 0x40, ...CHECK, 0x0c, ...leb(up + 1), 0x0b], p);
+			} else if (op === 0x0e) {
+				let any = false;
+				for (let n = num() + 1; n > 0; n--) any = again(num()) || any;
+				if (any) check(at);
+			} else if (op === 0x10 || (op >= 0x20 && op <= 0x26)) skip();
+			else if (op === 0x41) {
+				// the engine's own count is set again (a store): sooner
+				if (num() === POLL_WAS && src[p] === 0x36) put(at, [0x41, ...sleb(POLL)], p), polls++;
+			} else if (op === 0x42 || op === 0x3f || op === 0x40 || op === 0xd0 || op === 0xd2) skip();
 			else if (op === 0x11 || (op >= 0x28 && op <= 0x3e)) skip(), skip();
-			else if (op === 0x0e) for (let n = num() + 1; n > 0; n--) skip();
 			else if (op === 0x1c) for (let n = num(); n > 0; n--) p++;
 			else if (op === 0x43) p += 4;
 			else if (op === 0x44) p += 8;
 			else if (op === 0xfc) {
 				const sub = num();
-				if (sub === 10) (p += 2), put(at, [0x10, ...copy]);
-				else if (sub === 11) p++, put(at, [0x10, ...fill]);
+				if (sub === 10) (p += 2), put(at, [0x10, ...copy], p);
+				else if (sub === 11) p++, put(at, [0x10, ...fill], p);
 				else if (sub > 7) throw new Error('the script engine has an instruction this cannot read (fc ' + sub + ')');
 			} else if (!(op <= 0x01 || op === 0x05 || op === 0x0b || op === 0x0f || op === 0x1a || op === 0x1b || (op >= 0x45 && op <= 0xc4) || op === 0xd1))
 				throw new Error('the script engine has an instruction this cannot read (' + op.toString(16) + ')');
 		}
 		if (p !== end) throw new Error('the script engine has a function this cannot read');
 		body.push(src.subarray(kept, end));
-		bodies.push(...sized(body));
+		// the count is one more local
+		const own = src.subarray(first, start);
+		bodies.push(...sized(counts ? [leb(groups + 1), own, [1, 0x7f], ...body] : [leb(groups), own, ...body]));
 	}
+	if (!polls) throw new Error('the script engine does not ask its interrupt handler');
 	for (const body of added) bodies.push(...sized([body]));
 
 	/** what each changed section holds now @type {Record<number, (Uint8Array | number[])[]>} */
@@ -234,12 +293,12 @@ export const clockedEngine = (url) =>
 			throw error;
 		}));
 
-/** what quickjs-emscripten calls to make its instance @param {WebAssembly.Module} module @param {() => void} tick
- * @param {(error: any) => void} failed it has no way to hear of a failure itself */
-export const instantiateWith = (module, tick, failed) => (/** @type {any} */ imports, /** @type {(i: WebAssembly.Instance) => void} */ done) => {
+/** what quickjs-emscripten calls to make its instance @param {WebAssembly.Module} module
+ * @param {() => boolean} over the runtime's interrupt handler, asked without the way through the library
+ * @param {() => void} tick @param {(error: any) => void} failed it has no way to hear of a failure itself */
+export const instantiateWith = (module, over, tick, failed) => (/** @type {any} */ imports, /** @type {(i: WebAssembly.Instance) => void} */ done) => {
 	const env = Object.values(imports)[0];
-	const ask = env[INTERRUPT];
-	env[INTERRUPT] = (/** @type {number} */ rt) => (rt ? ask(rt) : (tick(), 0));
+	env[INTERRUPT] = (/** @type {number} */ rt) => (rt ? +over() : (tick(), 0));
 	WebAssembly.instantiate(module, imports).then(done, failed);
 	return {};
 };

@@ -22,7 +22,7 @@
 // LIVENESS. A deadline per outermost entry (the runtime's interrupt handler) stops a guest that runs
 // away however it does it — a loop the loop guard cannot see, a deep recursion, a huge string — and
 // the runtime has a memory and a stack limit. The thrown error says what happened. The handler is asked every
-// 10,000 steps of guest code only; when that comes too late (the steps are slow built-ins) the engine's own loops
+// so many steps of guest code only; when that comes too late (the steps are slow built-ins) the engine's own loops
 // see it (guestEngine.js, `tick` below) and the engine ends.
 //
 // MEMORY. The engine's own limit (`setMemoryLimit`) only refuses ONE allocation larger than it: this build cannot
@@ -225,6 +225,7 @@ function load(seat) {
 		const limit = slot ? FOREIGN_MEMORY_LIMIT : MEMORY_LIMIT;
 		/** @type {Life} */
 		const life = { dead: false, blamed: false, slot, took: new Map() };
+		const over = () => life.dead || (deadline > 0 && performance.now() > deadline);
 		/** @type {any} */
 		const options = {};
 		sources ??= await import('./guestSources.js'); // boot-diet-191: before the runtime, so a runtime always has them
@@ -235,7 +236,7 @@ function load(seat) {
 		const engine = await sources.clockedEngine(isNode ? null : (await import('@jitl/quickjs-wasmfile-release-sync/wasm?url')).default);
 		/** @type {any} */
 		const made = await new Promise((done, failed) => {
-			options.instantiateWasm = sources.instantiateWith(engine, () => tick(life), failed);
+			options.instantiateWasm = sources.instantiateWith(engine, over, () => tick(life), failed);
 			core.newQuickJSWASMModuleFromVariant(core.newVariant(variant, { emscriptenModule: options })).then(done, failed);
 		});
 		watched(made.ffi, life);
@@ -243,7 +244,7 @@ function load(seat) {
 		const rt = made.newRuntime();
 		rt.setMemoryLimit(limit);
 		rt.setMaxStackSize(STACK_LIMIT);
-		rt.setInterruptHandler(() => life.dead || (deadline > 0 && performance.now() > deadline));
+		rt.setInterruptHandler(over);
 		lifeOf.set(rt, life);
 		seat.life = life;
 		return (seat.rt = rt);

@@ -70,8 +70,10 @@ function walk(code, start, visit) {
 		const next = code[i + 1];
 		// comments
 		if (ch === '/' && next === '/') {
-			i = code.indexOf('\n', i);
-			if (i === -1) return -1; // a trailing line comment is fine
+			// every line end of the language ends it, not only \n
+			const line = code.slice(i).search(/[\n\r\u2028\u2029]/);
+			if (line === -1) return -1; // a trailing line comment is fine
+			i += line;
 			continue;
 		}
 		if (ch === '/' && next === '*') {
@@ -259,6 +261,11 @@ export function instrument(code) {
 	let failure = '';
 
 	const bad = walk(src, 0, (i, ch) => {
+		// the engine reads these two as comments in some code and not in other: what is behind them is unclear
+		if ((ch === '<' && src.startsWith('<!--', i)) || (ch === '-' && src.startsWith('-->', i) && /(^|[\n\r\u2028\u2029]|\*\/)\s*$/.test(src.slice(0, i)))) {
+			failure = 'it has an HTML comment';
+			return 'stop';
+		}
 		if (!isIdent(ch) || isIdent(src[i - 1])) return; // mid-word, or not a word start
 		// read the whole word so `format(` is never mistaken for `for (`
 		let end = i;

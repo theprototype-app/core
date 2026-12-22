@@ -45,6 +45,9 @@ const lumaAt = (page, points) =>
 h.run(async () => {
 	const browser = await h.launch({ args: ARGS });
 	const { page } = await h.setupPage(browser, 'A', { context: { viewport: { width: 1200, height: 800 } }, storage: { debugCinematicSoftware: '1' } });
+	const trouble = [];
+	page.on('pageerror', (e) => trouble.push(String(e.message)));
+	page.on('console', (m) => m.type() === 'error' && /^rain:/.test(m.text()) && trouble.push(m.text()));
 	const offered = await page.evaluate(() => !!navigator.gpu && window.__tp.test.v1.cinematicState.probeCinematic());
 	if (!offered) h.fixtureMissing('the Cinematic view in this browser: a desk.gpu suite, run it on a slot with a real GPU');
 	await page.evaluate(() => window.__tp.test.v1.cinematicState.setCinematicQuality('basic'));
@@ -88,6 +91,11 @@ h.run(async () => {
 	// ---- 1 + 2
 	await setRain(page, { level: 1, puddles: 0 });
 	await h.eventually(async () => [await debug(page), await wet(page)], ([d, w]) => d.wet?.materials > 0 && w.shelter && d.fx?.rain === 2, '1. the view dresses the wet materials and draws both rain layers', 30000);
+	// long enough for the view's next look at the scene (every 60 frames): each layer must be one it can draw
+	const before = trouble.length;
+	await page.waitForTimeout(4000);
+	const falling = await wet(page);
+	h.check(falling.fall?.drops > 0 && trouble.length === before, `1. it goes on raining in the view, no error in the frame (${JSON.stringify([falling.fall, trouble.slice(before)]).slice(0, 300)})`);
 	await setRain(page, { fall: false });
 	await h.eventually(() => wet(page), (w) => w.fall === null, '1. no drops in front of the ground now', 10000);
 	const d1 = await debug(page);

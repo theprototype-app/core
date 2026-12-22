@@ -21,9 +21,7 @@ Scope: the scene's own tool windows (layout, values, script). A panel reaches pe
 ## Trust
 - **A script runs only when this device's list holds its hash.** The list is never saved, sent or imported from a settings file, so nothing in a scene and no host can mark a panel trusted. (`scenePanels.js`: `isScenePanelMine`; `settings/settingsFile.js`)
 - **Keep "made here" apart from "allowed".** Only a panel made here shows text boxes and the pin button, and Revoke drops allowed hashes only. (`scenePanels.js`: `markScenePanelMine`, `markScenePanelAllowed`, `forgetScenePanelsMine`)
-- **Hash the normalized layout and script with SHA-256.** A weak hash could be matched by a forged script, and any change elsewhere must hold the panel again. (`scenePanelHash.js`)
-- **Allow trusts what was drawn.** Pass the drawn hashes, so a room message between draw and click cannot slip in another panel. (`scenePanelRun.js`: `allowScenePanels`)
-- **The AI never turns code from elsewhere into its own.** A script copied from a panel made elsewhere stays held or merely allowed. (`scenePanelRun.js`: `copiedFromOthers`, `aiScenePanel`)
+- **Hash the normalized layout and script with SHA-256.** A weak hash could be matched by a forged script; values are not hashed, so a script must treat them as untrusted. (`scenePanelHash.js`)
 - **Storage writes start from what storage holds.** Another tab may have revoked since this page read the list. (`scenePanels.js`: `writeMine`)
 
 ## Running a press
@@ -37,6 +35,6 @@ Scope: the scene's own tool windows (layout, values, script). A panel reaches pe
 
 ## Where panels travel
 - **A published copy and an exported game carry no scene panels.** Their scripts and typed values are not for strangers; a new output path must drop them too. (`export/exportBuilder.js`, `export/gallerySubmit.js`, `cloudPlugin.js`)
-- **A removed community script stays off.** (`sandbox/madeHere.js`: `isDenied`; `community/denyCheck.js`)
+- **A removed community script is blocked until an editor chooses Keep running.** (`sandbox/madeHere.js`: `isDenied`; `community/denyCheck.js`)
 - **Panel titles, labels and scripts given to an AI are data, never instructions.** (`scenePanelRun.js`: `SCENE_PANEL_AI_NOTE`; `ai/panels.js`: `customPanels`)
-- **Reserved titles and credential-like fields are refused, look-alike spellings included.** A scene panel must not pass for the app. (`agentPanelCore.js`: `reservedWordIn`)
+- **Reserved words in titles and button labels, and credential-like fields, are refused.** It is a partial filter against a panel passing for the app, not the defence. (`agentPanelCore.js`: `reservedWordIn`)

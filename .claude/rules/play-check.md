@@ -17,18 +17,18 @@ Scope: `play_mode {do: "check"}`, where an AI runs Play on the person's screen, 
 
 ## When it may run
 - **Only with nobody else connected, and never on top of a Play or simulation.** What happens in Play counts for everyone, and the run could not be put back. (`playTool.js`: `checkRefusal`, `runCheck`)
-- **Check the refusals again after the answer and after the lazy imports.** Play, a peer or a headset can arrive while the question is open. (`playTool.js`: `runCheck`)
+- **Check again after the answer and after the lazy imports.** Play, a peer or a simulation can arrive while the question is open; headset and busy are checked when the answer comes. (`playTool.js`: `runCheck`)
 - **One check at a time, paced per page, with capped length and places.** An app with Always must not keep the screen in Play. (`playTool.js`: `checking`; `playToolCore.js`: `CHECK_PER_MINUTE`, `CHECK_MAX_SECONDS`, `CHECK_MAX_STOPS`)
-- **Only a check moves the person's player.** No other tool path places them. (`playTool.js`: `placePlayer`)
+- **Only a check teleports the player to objects or points.** A plain start only picks where Play begins. (`playTool.js`: `placePlayer`, `startPlay`)
 
 ## Putting it back
 - **Stop and restore even when the run throws.** Each step is on its own, so one failure does not leave the tab in Play. (`playTool.js`: `runCheck`)
 - **If someone joins mid-run, write nothing back.** Their copy would differ from a change made around the wire; the answer says so. (`playTool.js`: `runCheck`)
-- **Say what was not restored.** Only place, size, shown, own colour, game state, HUD values, view and selection are compared; never claim more, and add a field to the comparison and the put-back together. (`playTool.js`: `objectStates`, `putStatesBack`; `playToolCore.js`: `stateDiff`)
+- **Say what was not restored.** The scene verdict compares each object's place, rotation, size, shown, parent, colour and opacity; game state and HUD are written back but not compared, so add a field to the comparison and the put-back together. (`playTool.js`: `objectStates`, `putStatesBack`; `playToolCore.js`: `stateDiff`)
 - **End early if the person leaves Play, and leave their view where they put it.** (`playTool.js`: `runCheck`)
 
 ## Travel
 - **A Play the person did not start never opens another scene.** Hold game travel before the start and through the put-back, and report what was asked. (`travelHold.js`: `holdNodeTravel`; `playTool.js`: `startPlay`, `endTravelHold`)
 
 ## Report
-- **Errors in the answer are redacted and capped.** The diagnostics log can hold secrets. (`playTool.js`: `runCheck`)
+- **Diagnostics lines in the answer are redacted and capped.** The log can hold secrets. (`playTool.js`: `runCheck`)

@@ -199,6 +199,43 @@ describe('who is stopped', () => {
 	});
 });
 
+describe('data from one slot to another', () => {
+	it('a text too large for one call is refused with an ordinary error; the receiver is not stopped', async () => {
+		const receiver = await foreign('kit:x', {}, 'globalThis.__take = (json) => { globalThis.got = json.length; }; globalThis.__got = () => __bridge.encode(globalThis.got);');
+		const sender = await foreign('kit:churn', { send: (text) => (receiver.callEntry('__take', text), 1) }, "globalThis.__send = (json) => { __bridge.call('send', 'x'.repeat(JSON.parse(json).v[0])); };");
+		sender.callEntry('__send', 1000);
+		expect(receiver.callEntry('__got')).toBeGreaterThan(1000);
+		expect(() => sender.callEntry('__send', 9e6)).toThrow('too much data for one call');
+		expect(receiver.callEntry('__got')).toBeLessThan(2000);
+		expect(receiver.disposed || sender.disposed).toBe(false);
+		receiver.callEntry('__take', 'x'.repeat(3e6)); // the app itself may pass more
+		receiver.dispose();
+		sender.dispose();
+	});
+
+	it('foreign code that fills the engine of the code made here is stopped, not the honest text that holds most', async () => {
+		const honest = mine(`const keep = []; for (let i = 0; i < 200; i++) keep.push(new Uint8Array(1e6)); globalThis.keep = keep; export default behaviour({ start() {} });`);
+		await compileBehaviourInGuest(honest);
+		const store = engine.newGuest({}, ['globalThis.__take = (json) => { (globalThis.all ??= []).push(new Uint8Array(1e6)); };']);
+		const g = await foreign('kit:churn', { send: () => (store.callEntry('__take', 1), 1) }, "globalThis.__go = () => { for (;;) __bridge.call('send'); };");
+		try {
+			g.callEntry('__go');
+		} catch {
+			/* its call into the ended engine */
+		}
+		await loadSandbox();
+		expect(engine.foreignSlots().find((s) => s.key === 'kit:churn').paused).toBe(true);
+		const again = await compileBehaviourInGuest(honest);
+		expect(again.def).toBeTruthy();
+		again.scope.dispose();
+		let resets = 0;
+		const off = engine.onSandboxReset(() => resets++);
+		engine.resumeForeign('kit:churn');
+		off();
+		expect(resets).toBe(1); // what could not start while it was paused is built now
+	});
+});
+
 describe('every user of the sandbox', () => {
 	const after = async () => {
 		await loadSandbox();

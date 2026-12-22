@@ -97,6 +97,8 @@ function watched(table, of) {
 				die(of);
 				throw error;
 			}
+			// a null pointer that got past the memory's own check (its stack was used up): the caller would write there
+			if (name === '_malloc' && !out && !of.asking) die(of);
 			if (of.dead) throw ENDED;
 			return out;
 		};
@@ -133,7 +135,8 @@ function guestMemory(limit, of) {
 			if (++misses > 2) {
 				of.took.set(who, sum);
 				of.hog = who;
-				for (const [one, n] of of.took) if (one && n > (of.took.get(of.hog) ?? 0)) of.hog = one;
+				// foreign code that had code made here take a good part of it is the one to stop; else who took most
+				if (typeof who === 'string' || (!of.slot && sum * 65536 < limit / 16)) for (const [one, n] of of.took) if (one && n > (of.took.get(of.hog) ?? 0)) of.hog = one;
 				die(of);
 			}
 			throw error;
@@ -209,7 +212,8 @@ function blame(of) {
 /** @param {any} who a code text or a foreign slot @param {number} n strikes, 2 stop it */
 function stop(who, n) {
 	if (typeof who === 'string') strikes.set(who, (strikes.get(who) ?? 0) + n);
-	else if ((who.strikes = (who.strikes ?? 0) + n) > 1 && !who.paused) who.paused = who.tell = true;
+	// stale: what cannot start while it is paused is built at Resume, also when its own engine is whole
+	else if ((who.strikes = (who.strikes ?? 0) + n) > 1 && !who.paused) who.paused = who.tell = who.stale = true;
 }
 /** the code texts and slots stopped for their memory @type {Set<any>} */
 const heavy = new Set();
@@ -420,6 +424,14 @@ export class SandboxReset extends Error {
  * one is as near. */
 const SWEEP = 'for (let i = 0; i < 20000; i++) { const a = [0]; a[0] = a; }';
 
+/** the most text one call may carry from one foreign slot's code into another engine (characters): an event or a value
+ * is far below, and the receiver pays for the memory */
+export const MAX_CROSSING = 1024 * 1024;
+/** @param {string} text @param {ForeignSlot | null} slot the receiver's */
+function checkCrossing(text, slot) {
+	if (text.length > MAX_CROSSING && active.some((from) => from && from !== slot)) throw new Error('too much data for one call');
+}
+
 export class Guest {
 	/** the foreign slot this context belongs to (null = made here, the main runtime) @type {any} */
 	slot = null;
@@ -440,7 +452,13 @@ export class Guest {
 		try {
 			this.open(rt, ops, preludes, opts);
 		} catch (error) {
-			throw this.life.dead ? new SandboxReset() : error;
+			const of = this.life;
+			if (!of.dead) throw error;
+			if (of.slot && !of.hog && !of.blamed) {
+				of.blamed = true;
+				stop(of.slot, 1); // no call of it is on the stack for `blame` to find
+			}
+			throw new SandboxReset();
 		}
 	}
 
@@ -661,6 +679,7 @@ export class Guest {
 		// 116: a paused foreign slot runs nothing (only the bookkeeping entries that free its own handles)
 		if (name !== '__release' && name !== '__forgetAll') this.slotGate();
 		const vm = this.vm;
+		for (const a of args) checkCrossing(a, this.slot);
 		return this.run(() => {
 			const handles = args.map((a) => vm.newString(a));
 			try {
@@ -681,6 +700,7 @@ export class Guest {
 		if (name !== '__release' && name !== '__forgetAll') this.slotGate();
 		const vm = this.vm;
 		const json = this.encode(args, this.given);
+		checkCrossing(json, this.slot);
 		return this.run(() => {
 			const arg = vm.newString(json);
 			try {

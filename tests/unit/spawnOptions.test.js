@@ -1,7 +1,7 @@
 // @ts-nocheck
 // The Spawn node's options, moved out of the Play boot: the same values as the flow runtime gave.
 import { describe, it, expect } from 'vitest';
-import { spawnOptionsOf } from '../../src/lib/spawner.js';
+import { spawnOptionsOf } from '../../src/lib/spawnOptions.js';
 
 describe('spawnOptionsOf', () => {
 	it('reads the dials, and a wired vector over them', () => {

@@ -114,8 +114,8 @@ describe('what a file may bring', () => {
 		await RAPIER.init();
 		const world = new RAPIER.World({ x: 0, y: 0, z: 0 });
 		for (const pts of [[[0, 0, 0], [1, 1, 1], [2, 2, 2]], [[0, 0, 0], [1, 0, 0], [0, 1, 0]], [[0, 0, 0], [0, 0, 0], [0, 0, 0]]]) {
-			const hull = hullPoints({ corners: Float64Array.from(pts.flatMap((p) => [...p, 0, 1, 0, 0, 0])) });
-			expect(() => world.createCollider(RAPIER.ColliderDesc.convexHull(hull))).not.toThrow();
+			const hull = hullPoints(/** @type {any} */ ({ corners: Float64Array.from(pts.flatMap((p) => [...p, 0, 1, 0, 0, 0])) }));
+			expect(() => world.createCollider(/** @type {any} */ (RAPIER.ColliderDesc.convexHull(hull)))).not.toThrow();
 		}
 		world.free();
 	});

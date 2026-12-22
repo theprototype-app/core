@@ -11,7 +11,7 @@ import { get, writable } from 'svelte/store';
 import { globalScene, objectsGroup, sceneRevision, isLocked, isVRMode } from '../../stores/sceneStore';
 import { peers } from '../../stores/appStore';
 import { sceneGravity, scenePhysicsGround } from '../scenePhysics';
-import { rapierModule, softRows, physicsShapeChanged } from '../physics';
+import { rapierModule, runMoving, softRows, physicsShapeChanged } from '../physics';
 import { simHeld } from '../sim/fluidRuntime.js';
 import { playerPositions } from '../motion/players.js';
 import { session as editSession } from '../editSessionState';
@@ -57,6 +57,7 @@ let revision = -1;
 let scannedAt = -1e9;
 let rowsAt = -1e9;
 let wasRunning = false;
+let wasLead = false;
 let idleSince = 0;
 let last = 0;
 /** a number a changed set of colliders is known by */
@@ -109,7 +110,7 @@ function scan(root) {
 		// changed while it is in pieces: the new pieces take the same hits
 		const again = hits?.length ? hits : early.get(object.uuid);
 		early.delete(object.uuid);
-		if (again?.length) applyBreakHit({ uuid: object.uuid, n: 0, hits: again });
+		if (again?.length) applyBreakHit({ uuid: object.uuid, n: 0, hits: again, full: true }, true);
 	}
 	for (const [uuid, it] of items)
 		if (!live.has(uuid)) {
@@ -130,10 +131,11 @@ function ready(it, at) {
 	if (it.mesh || it.asking || it.why) return;
 	const key = it.cutKey;
 	it.at = at;
-	it.asking = piecesOf(key, it.object, it.cfg, at, budget().low)
+	const mine = (it.asking = piecesOf(key, it.object, it.cfg, at, budget().low));
+	mine
 		.then((mesh) => {
+			if (items.get(it.uuid) !== it || it.asking !== mine) return;
 			it.asking = null;
-			if (items.get(it.uuid) !== it) return;
 			if (mesh.pieces.length < 2) {
 				it.why = 'none';
 				return note(it.uuid, 'none');
@@ -144,17 +146,28 @@ function ready(it, at) {
 			for (const hit of it.hits) take(it, hit);
 			const blows = it.blows;
 			it.blows = [];
-			for (const b of blows) blow(it, b);
+			// (somebody else may decide by now)
+			if (running() && decides()) for (const b of blows) {
+				blow(it, b);
+				// glass cut for a blow that missed: the next one cuts it anew, from where it lands
+				if (it.mesh && it.cfg.pattern === 'glass' && !it.hits.length) unglass(it);
+			}
+			if (it.mesh && it.cfg.pattern === 'glass' && !it.hits.length) unglass(it);
 			settleShape(it);
 		})
 		.catch((err) => {
+			if (items.get(it.uuid) !== it || it.asking !== mine) return;
 			it.asking = null;
-			if (items.get(it.uuid) !== it) return;
 			it.why = 'hard';
 			settleShape(it);
 			note(it.uuid, 'hard');
 			console.warn('[breakable] could not be cut', err);
 		});
+}
+/** glass nobody has hit is not cut @param {any} it */
+function unglass(it) {
+	it.mesh = it.cut = it.web = it.asking = null;
+	it.open = false;
 }
 /** what holds it, the way it stands now @param {any} it */
 function weigh(it) {
@@ -200,7 +213,7 @@ function mend(it) {
 	it.open = false;
 	it.loose = 0;
 	// glass cracks from where it is hit first: other pieces next time
-	if (it.cfg.pattern === 'glass') it.mesh = it.cut = it.web = null;
+	if (it.cfg.pattern === 'glass') unglass(it);
 	brokenOf.delete(it.uuid);
 	undress(it);
 	settleShape(it);
@@ -223,7 +236,7 @@ function blow(it, b) {
 			it.open = true;
 			settleShape(it);
 		}
-		ready(it, it.cfg.pattern === 'glass' ? b.p : null);
+		ready(it, it.cfg.pattern === 'glass' ? b.p.map(short) : null);
 		return it.open;
 	}
 	// the last hit it can remember takes all that is left
@@ -234,6 +247,7 @@ function blow(it, b) {
 	const first = !it.gone.size;
 	/** @type {any} */ (get(peers))?.send({ type: 'breakhit', uuid: it.uuid, n: it.hits.length, hits: [hit] });
 	it.hits.push(hit);
+	it.restate = 1;
 	take(it, hit);
 	settleShape(it);
 	fireBreak(it.uuid, brokenOf.get(it.uuid), first, it.gone.size >= it.mesh.pieces.length);
@@ -244,7 +258,7 @@ const short = (/** @type {number} */ v) => Math.round(v * 1e4) / 1e4;
 /** the pieces of one hit come out, here @param {any} it @param {any} raw */
 function take(it, raw) {
 	const hit = hitOf(raw, it.gone);
-	if (!hit) return;
+	if (!hit || (!hit.loose.length && !hit.falls.length)) return;
 	const have = (/** @type {number[]} */ l) => l.filter((id) => it.cut.has(id));
 	const loose = have(hit.loose);
 	const falls = hit.falls.map(have).filter((l) => l.length);
@@ -343,9 +357,10 @@ export function askBreak(uuid, how, at, radius) {
 	const it = items.get(uuid);
 	if (!it || !running() || !decides()) return false;
 	if (how === 'mend') {
-		if (!it.gone.size && !it.open) return false;
+		if (!it.hits.length && !it.open && !it.blows.length) return false;
 		/** @type {any} */ (get(peers))?.send({ type: 'breakhit', uuid, n: 0, hits: [] });
 		mend(it);
+		it.restate = 1;
 		return true;
 	}
 	const box = new THREE.Box3().setFromObject(it.object);
@@ -363,7 +378,7 @@ function mayReset(it) {
 }
 
 /** a received `breakhit` (every field is checked here again) @param {any} data */
-export function applyBreakHit(data) {
+export function applyBreakHit(data, own = false) {
 	if (typeof data?.uuid !== 'string' || !Number.isInteger(data.n) || data.n < 0 || !Array.isArray(data.hits)) return false;
 	const it = items.get(data.uuid);
 	// only what was checked is kept and passed on
@@ -372,41 +387,47 @@ export function applyBreakHit(data) {
 	if (!it) {
 		// the scene may still be loading
 		if (early.size >= MAX_THINGS && !early.has(data.uuid)) early.delete([...early.keys()][0]);
-		early.set(data.uuid, [...(early.get(data.uuid) ?? []).slice(0, data.n), ...hits].slice(0, MAX_HITS));
+		early.set(data.uuid, data.full ? hits : [...(early.get(data.uuid) ?? []).slice(0, data.n), ...hits].slice(0, MAX_HITS));
 		return false;
 	}
-	if (data.n > it.hits.length) return false;
-	if (data.n === 0 && !data.hits.length) {
-		if (!mayReset(it)) return false;
-		mend(it);
-		return true;
+	// two that both believe they decide: each keeps its own until one of them yields, then hears the other's whole list
+	if (!own && running() && decides()) return false;
+	const base = it.later ?? it.hits;
+	if (data.full || !data.hits.length) return adopt(it, data.full ? hits : base.slice(0, data.n));
+	// something before it is missing: the whole list comes by itself
+	if (data.n > base.length) return false;
+	if (hits.every((/** @type {any} */ h, /** @type {number} */ i) => same(base[data.n + i], h))) return false;
+	return adopt(it, [...base.slice(0, data.n), ...hits].slice(0, MAX_HITS));
+}
+const same = (/** @type {any} */ a, /** @type {any} */ b) => a && b && a.t === b.t && a.loose.join() === b.loose.join() && a.p.join() === b.p.join();
+/** these are its hits now @param {any} it @param {any[]} list */
+function adopt(it, list) {
+	const kept = it.hits.every((/** @type {any} */ h, /** @type {number} */ i) => same(h, list[i]));
+	if (kept && list.length === it.hits.length) {
+		it.later = null;
+		return false;
 	}
-	const fresh = hits.slice(0, MAX_HITS - data.n);
-	const same = (/** @type {any} */ a, /** @type {any} */ b) => a && b && a.t === b.t && a.loose.join() === b.loose.join();
-	let skip = 0;
-	while (skip < fresh.length && same(it.hits[data.n + skip], fresh[skip])) skip++;
-	const more = fresh.slice(skip);
-	if (!more.length) return false;
-	if (data.n + skip < it.hits.length) {
-		// another peer decided otherwise: its list from the start, but not over and over
-		if (!mayReset(it)) return false;
-		const all = [...it.hits.slice(0, data.n + skip), ...more];
+	if (!kept) {
+		// from the start again, but not over and over: the newest list waits for its turn
+		if (!mayReset(it)) {
+			it.later = list;
+			return false;
+		}
 		mend(it);
-		it.hits = all;
-		if (it.mesh) for (const h of all) take(it, h);
-	} else {
-		it.hits.push(...more);
-		if (it.mesh) for (const h of more) take(it, h);
 	}
-	if (!it.mesh) {
+	it.later = null;
+	const more = list.slice(it.hits.length);
+	it.hits = list;
+	if (it.mesh) for (const h of more) take(it, h);
+	else if (list.length) {
 		if (it.cfg.pattern === 'glass') it.open = true;
-		ready(it, it.cfg.pattern === 'glass' ? (it.hits[0]?.p ?? null) : null);
+		ready(it, it.cfg.pattern === 'glass' ? list[0].p : null);
 	}
 	settleShape(it);
 	return true;
 }
 /** for somebody who joins while things are broken */
-export const breakPayloads = () => (running() ? [...items.values()].filter((it) => it.hits.length).map((it) => ({ type: 'breakhit', uuid: it.uuid, n: 0, hits: it.hits })) : []);
+export const breakPayloads = () => (running() ? [...items.values()].filter((it) => it.hits.length).map((it) => ({ type: 'breakhit', uuid: it.uuid, n: 0, hits: it.hits, full: true })) : []);
 
 // ---- once a frame -----------------------------------------------------------------------------------------------
 
@@ -438,6 +459,24 @@ function surroundings(root) {
 	rubble.around(softRows(root, near), /** @type {any} */ (get(scenePhysicsGround)));
 }
 
+/**
+ * The peer that decides says again, in full, what is out: after a change, a few times more, and when it takes over (who
+ * missed a hit, or heard two peers, has it right again).
+ * @param {number} ms @param {boolean} lead
+ */
+function restate(ms, lead) {
+	for (const it of items.values()) {
+		if (lead) {
+			if (!wasLead) it.restate = 1;
+			if (it.restate === 1) [it.restate, it.again] = [ms + 1000, 3];
+			if (!it.restate || ms < it.restate) continue;
+			/** @type {any} */ (get(peers))?.send({ type: 'breakhit', uuid: it.uuid, n: 0, hits: it.hits, full: true });
+			it.restate = it.hits.length && it.again-- > 0 ? ms + 6000 : 0;
+		} else if (it.later) adopt(it, it.later);
+	}
+	wasLead = lead;
+}
+
 /** @param {any} root @param {any} camera @param {number} ms */
 export function tickBreaks(root, camera, ms) {
 	if (!root) return;
@@ -451,9 +490,11 @@ export function tickBreaks(root, camera, ms) {
 	if (on) idleSince = 0;
 	else if (rubble || early.size || [...items.values()].some((it) => it.hits.length || it.open)) {
 		idleSince ||= ms;
-		if (wasRunning || ms - idleSince > IDLE_MS) whole();
+		// (between two peers that run it, it has not stopped)
+		if ((wasRunning || ms - idleSince > IDLE_MS) && !runMoving()) whole();
 	}
-	wasRunning = on;
+	wasRunning = on || (wasRunning && runMoving());
+	restate(ms, on && decides());
 	tickBreakNodes(askBreak);
 	if (!on || !items.size) return void (last = clock.now);
 	if (!RAPIER) {

@@ -154,6 +154,8 @@ let runMoveAt = 0;
 let stepperSeenAt = 0;
 /** @type {{from: string, name: string, seenAt: number, tries: number, skip: string[], timer: any, away?: boolean, paused?: boolean} | null} */
 let succession = null;
+/** the run is on its way from one peer to another: nobody steps it, and it has not stopped */
+export const runMoving = () => !!(pendingHandoff || succession);
 /** paused-handoff-edges (3): the peers whose votes promised to start a run handed over paused, paused @type {Set<string>} */
 const pausedTakers = new Set();
 /** paused-handoff-edges (3): how often an older build's successor started a paused run running here (debug) */

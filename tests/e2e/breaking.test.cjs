@@ -134,6 +134,23 @@ h.run(async () => {
 	await tp(A, async (u) => (await window.__br.lib()).askBreak(u, 'all', null, 1), ids.wall);
 	await h.eventually(() => both(ids.wall, [A, B, C]), (v) => v.every((s) => s.gone.length === s.pieces), '6: and breaks again, all of it', 15000);
 
+	// ---- 8: who missed something, or was asked too often, has it right again by itself
+	const hear = (p, m) => tp(p, async ([u, m]) => (await window.__br.lib()).applyBreakHit({ uuid: u, ...m }), [ids.wall, m]);
+	const agree = (v) => v.every((s) => s.gone.length === v[0].gone.length && s.hits === v[0].hits) && same(v);
+	const doA = (how, x, r) => tp(A, async ([u, how, x, r]) => (await window.__br.lib()).askBreak(u, how, how === 'place' ? [x, 1, 0] : null, r), [ids.wall, how, x, r]);
+	await doA('mend', 0, 1);
+	await doA('place', -1, 0.3);
+	await doA('place', 1, 0.3);
+	await h.eventually(() => both(ids.wall, [A, B, C]), (v) => v[0].hits === 2 && agree(v), '8: two holes, for all three', 15000);
+	await hear(B, { n: 1, hits: [] });
+	h.check((await item(B, ids.wall)).hits === 1, '8: B lost the second one');
+	await h.eventually(() => both(ids.wall, [A, B, C]), (v) => v[0].hits === 2 && agree(v), '8: and has it again', 20000);
+	for (let k = 0; k < 7; k++) {
+		await doA('mend', 0, 1);
+		await doA('place', k % 2 ? 1 : -1, 0.3);
+	}
+	await h.eventually(() => both(ids.wall, [A, B, C]), (v) => v[0].hits === 1 && agree(v), '8: mended and broken seven times in a moment: the same hole for all', 25000);
+
 	// ---- 7
 	const cost = await item(A, ids.wall);
 	console.log('cost', JSON.stringify({ stepMs: cost.stepMs, chunks: cost.chunks }));

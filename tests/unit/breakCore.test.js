@@ -65,11 +65,11 @@ describe('hitOf', () => {
 		const gone = new Set([2]);
 		expect(hitOf(good, gone)).toEqual({ ...good, loose: [1] });
 		expect(gone.size).toBe(5);
-		expect(hitOf(good, gone)).toBe(null);
+		expect(hitOf(good, gone)).toMatchObject({ loose: [], falls: [] });
 	});
 	it('refuses what is none', () => {
 		for (const bad of [null, {}, { ...good, p: [0, 1] }, { ...good, p: [NaN, 0, 0] }, { ...good, d: [9, 0, 0] }, { ...good, loose: 'x' }, { ...good, falls: {} }]) expect(hitOf(bad, new Set())).toBe(null);
-		expect(hitOf({ ...good, loose: [-1, 1.5, '7', 1e9], falls: [] }, new Set())).toBe(null);
+		expect(hitOf({ ...good, loose: [-1, 1.5, '7', 1e9], falls: [] }, new Set())).toMatchObject({ loose: [], falls: [] });
 	});
 	it('how it moved itself is kept, or left out when it is nonsense', () => {
 		const raw = { p: [0, 0, 0], d: [0, 0, 1], w: 2, t: 5, loose: [1], falls: [] };

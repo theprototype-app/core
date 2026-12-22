@@ -17,7 +17,7 @@
 
 	const relief = $derived(normalizeRelief(material?.ref?.userData?.relief));
 	const depth = $derived((material?.ref?.bumpScale ?? 0) * 100);
-	const actions = () => import('$lib/relief/reliefActions.js');
+	const actions = () => import('$lib/meshBake.js');
 	/** @type {{value: string, name: string}[]} */
 	let items = $state([]);
 	onMount(() => void actions().then((m) => (items = m.PATTERN_NAMES.map((value) => ({ value, name: m.PATTERNS[value].label }))), (e) => console.log('deep relief', e)));

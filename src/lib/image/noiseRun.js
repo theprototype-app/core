@@ -11,6 +11,7 @@
 //
 // No Worker (vitest, a very old browser): the same functions on the page. The pool closes itself after a minute idle.
 import { noiseRaster } from './noiseCore.js';
+export * from './noiseCore.js'; // load the maths through here too: two import() doors would be two build files
 import { resizeRaster, fitSize } from './imageOps.js';
 
 /** @typedef {import('./noiseCore.js').Raster} Raster */

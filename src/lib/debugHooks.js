@@ -142,7 +142,7 @@ export const DEBUG_HOOKS = [
 	['materialsHandler', () => import('./materialsHandler')],
 	['materialMaps', () => import('./materialMaps')],
 	['reliefRuntime', () => import('./relief/reliefRuntime.js')],
-	['reliefActions', () => import('./relief/reliefActions.js')],
+	['reliefActions', () => import('./meshBake.js')],
 	// 105-slots: slotsOf, removeSlot / moveSlot / renameSlot / duplicateSlot / setSlotOff / replaceSlotMaterial
 	['materialSlots', () => import('./materialSlots.js')],
 	['slotDraw', () => import('./slotDraw.js')],
@@ -247,7 +247,7 @@ export const DEBUG_HOOKS = [
 	['imageOps', () => import('./image/imageOps')],
 	['imageVersions', () => import('./image/imageVersions')],
 	// 105-noise: the noise generator, its worker pool and the slot fill (image-noise suite)
-	['noiseCore', () => import('./image/noiseCore.js')],
+	['noiseCore', () => import('./image/noiseRun')],
 	['noiseRun', () => import('./image/noiseRun')],
 	['noiseFill', () => import('./image/noiseFill')],
 	['sceneBounds', () => import('./sceneBounds')],

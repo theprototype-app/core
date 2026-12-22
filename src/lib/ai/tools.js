@@ -661,7 +661,7 @@ async function applyAiMaterialParams(uuid, params) {
 			continue;
 		}
 		if (key === 'relief') {
-			const { askRelief } = await import('$lib/relief/reliefActions.js');
+			const { askRelief } = await import('$lib/meshBake.js');
 			const r = await askRelief([uuid], value, 0, (id) => lockSkip(id, objectOf(id)));
 			if ('error' in r) errors.push(r.error);
 			else errors.push(...r.skipped.map((s) => 'relief: ' + s.reason));

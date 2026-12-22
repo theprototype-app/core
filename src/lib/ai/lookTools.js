@@ -420,7 +420,7 @@ function parseFields(args) {
  * @param {any} args @returns {Promise<any>} */
 async function reliefTool(args) {
 	const { relief, ...params } = args.params;
-	const { askRelief, parseRelief, MAX_RELIEF_OBJECTS } = await import('$lib/relief/reliefActions.js');
+	const { askRelief, parseRelief, MAX_RELIEF_OBJECTS } = await import('$lib/meshBake.js');
 	const { uuids, error } = targetsOf(args, MAX_RELIEF_OBJECTS);
 	if (error) return { error };
 	if (args.faces !== undefined || args.removeSlot) return { error: 'params.relief: give it without faces or removeSlot (name the slot)' };

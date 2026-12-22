@@ -139,7 +139,7 @@ const MAP_ROW_KEYS = { albedo: 'map', normal: 'normalMap', roughness: 'roughness
  * @returns {Promise<{hash: string, name: string, wrote: any} | {error: string}>}
  */
 export async function noiseImage(spec, slot, seen = new Map()) {
-	const { parseNoiseSpec } = await import('$lib/image/noiseCore.js');
+	const { parseNoiseSpec } = await import('$lib/image/noiseRun');
 	const key = /** @type {Record<string, string>} */ (MAP_ROW_KEYS)[slot] ?? 'map';
 	const parsed = parseNoiseSpec(spec, key);
 	if ('error' in parsed) return parsed;

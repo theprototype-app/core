@@ -469,9 +469,6 @@ export default defineConfig({
 						// build-files-room (files: group, never add): the Code window's kit sources (codeOpen.js globs lib/kit/*.js?raw and loads
 						// them all together on a kit scene's first open), 17 raw-text files of 0.2-2 KB gz each, ride ONE lazy file.
 						{ name: 'kit-sources', priority: 50, test: /[\\/]src[\\/]lib[\\/]kit[\\/][^\\/]+\.js\?raw$/ },
-						// deep relief (files: group, never add): the ready surfaces and height-from-a-picture ride the file of Fill with noise, the
-						// other maker of map pictures; both load only when a surface is made (or the Height rows show).
-						{ name: 'surface-makers', priority: 50, test: /[\\/]src[\\/]lib[\\/](image[\\/]noiseFill|relief[\\/](reliefActions|reliefPatterns|reliefFrom))\.js$/ },
 						// what a scene's first effect loads, ONE lazy file for the effects that share it (relief/reliefGate.js is the door here).
 						{ name: 'wind-run', priority: 50, test: /[\\/]src[\\/]lib[\\/]relief[\\/](reliefRuntime|reliefShader)\.js$/ },
 						{ name: 'sandbox-engine', priority: 50, includeDependenciesRecursively: true, test: /([\\/]node_modules[\\/]quickjs-emscripten-core[\\/]|[\\/]src[\\/]lib[\\/]sandbox[\\/]guest(Sources|Math|Rig)\.js$)/ }

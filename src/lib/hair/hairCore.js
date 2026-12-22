@@ -4,13 +4,28 @@
 // file says is clamped before anything uses it. Colour stays the material's own.
 
 /** @typedef {{ shine: number, spread: number, shift: number, tint: string | null, strands: number, variation: number,
- *   soft: number, clump: number, along: 'down' | 'u' | 'v' }} Hair */
+ *   soft: number, clump: number, along: 'down' | 'u' | 'v', length: number, density: number, curl: number, hold: number,
+ *   volume: number, cover: number, comb: 'down' | 'back' | 'parted' }} Hair */
 
 export const HAIR_ALONG = Object.freeze(['down', 'u', 'v']);
+export const HAIR_COMB = Object.freeze(['down', 'back', 'parted']);
 /** shine = strength of both highlights | spread = how wide they are | shift = how far apart | tint = the second one's
  * colour (null = the hair's own) | strands = how many across | variation = how different they are | soft = light coming
- * through and round | clump = how much water draws it into locks | along = which way it grows @type {Readonly<Hair>} */
-export const HAIR_DEFAULTS = Object.freeze({ shine: 0.5, spread: 0.35, shift: 0.5, tint: null, strands: 240, variation: 0.5, soft: 0.5, clump: 1, along: 'down' });
+ * through and round | clump = how much water draws it into locks | along = which way it grows.
+ * The rest is real strands: length = how long, in heights of the object (0 = none, only the look) | density | curl | hold = how
+ * stiffly it keeps its shape | volume | cover = how far down the object it grows | comb @type {Readonly<Hair>} */
+export const HAIR_DEFAULTS = Object.freeze({ shine: 0.5, spread: 0.35, shift: 0.5, tint: null, strands: 240, variation: 0.5, soft: 0.5, clump: 1, along: 'down', length: 0, density: 0.5, curl: 0, hold: 0.25, volume: 0.4, cover: 0.55, comb: 'down' });
+const STRANDS = /** @type {const} */ (['length', 'density', 'curl', 'hold', 'volume', 'cover', 'comb']);
+
+/** @type {ReadonlyArray<{ value: string, label: string, hair: Partial<Hair> }>} */
+export const HAIR_STYLES = Object.freeze([
+	{ value: 'none', label: 'None', hair: { length: 0 } },
+	{ value: 'short', label: 'Short', hair: { length: 0.25, density: 0.7, curl: 0, hold: 0.6, volume: 0.35, cover: 0.5, comb: 'back' } },
+	{ value: 'bob', label: 'Bob', hair: { length: 0.85, density: 0.6, curl: 0.05, hold: 0.3, volume: 0.5, cover: 0.55, comb: 'parted' } },
+	{ value: 'long', label: 'Long', hair: { length: 1.7, density: 0.6, curl: 0.1, hold: 0.2, volume: 0.4, cover: 0.55, comb: 'parted' } },
+	{ value: 'curly', label: 'Curly', hair: { length: 1.1, density: 0.7, curl: 0.75, hold: 0.35, volume: 0.9, cover: 0.55, comb: 'parted' } },
+	{ value: 'spiky', label: 'Spiky', hair: { length: 0.5, density: 0.6, curl: 0, hold: 1, volume: 0.3, cover: 0.5, comb: 'back' } }
+]);
 
 /** @type {ReadonlyArray<{ value: string, label: string, hair: Hair }>} */
 export const HAIR_PRESETS = Object.freeze([
@@ -37,7 +52,14 @@ export function hairOf(v) {
 		variation: num(v.variation, 0, 1, d.variation),
 		soft: num(v.soft, 0, 1, d.soft),
 		clump: num(v.clump, 0, 1, d.clump),
-		along: HAIR_ALONG.includes(v.along) ? v.along : d.along
+		along: HAIR_ALONG.includes(v.along) ? v.along : d.along,
+		length: num(v.length, 0, 4, d.length),
+		density: num(v.density, 0, 1, d.density),
+		curl: num(v.curl, 0, 1, d.curl),
+		hold: num(v.hold, 0, 1, d.hold),
+		volume: num(v.volume, 0, 1, d.volume),
+		cover: num(v.cover, 0.05, 1, d.cover),
+		comb: HAIR_COMB.includes(v.comb) ? v.comb : d.comb
 	};
 }
 
@@ -47,11 +69,18 @@ export const hairPreset = (value) => {
 	return p ? { ...p.hair } : null;
 };
 
-/** the preset a record is, whatever way it grows; '' for one tuned by hand, 'none' without one @param {any} raw */
+/** the strand style a record has; '' for one tuned by hand @param {any} raw */
+export function hairStyleOf(raw) {
+	const h = /** @type {any} */ (hairOf(raw));
+	if (!h?.length) return 'none';
+	return HAIR_STYLES.find((s) => STRANDS.every((k) => /** @type {any} */ (s.hair)[k] === h[k]))?.value ?? '';
+}
+
+/** the preset a record is, whatever way it grows and however long it is; '' for one tuned by hand, 'none' without one @param {any} raw */
 export function hairPresetOf(raw) {
 	const h = hairOf(raw);
 	if (!h) return 'none';
-	const same = (/** @type {any} */ p) => Object.keys(HAIR_DEFAULTS).every((k) => k === 'along' || p[k] === /** @type {any} */ (h)[k]);
+	const same = (/** @type {any} */ p) => Object.keys(HAIR_DEFAULTS).every((k) => k === 'along' || STRANDS.includes(/** @type {any} */ (k)) || p[k] === /** @type {any} */ (h)[k]);
 	return HAIR_PRESETS.find((p) => same(p.hair))?.value ?? '';
 }
 

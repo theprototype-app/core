@@ -5,15 +5,18 @@
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
 import { get } from 'svelte/store';
-import { globalRenderer } from '../../stores/sceneStore';
+import { globalRenderer, globalScene } from '../../stores/sceneStore';
 import { shadowTier } from '../environment';
 import { addDeformer, removeDeformer, hasDeformer } from '../vertexDeform.js';
 import { hairOf, hairNumbers } from './hairCore.js';
 import { HAIR_DECL, HAIR_VERTEX, hairFragment } from './hairShader.js';
+import { growHair, strandKey, headFrame } from './hairStrands.js';
 
 const ID = 'hair';
 /** mesh -> what it draws with @type {Map<any, { u: any, low: boolean, geometry: any, source: any }>} */
 let meshes = new Map();
+/** mesh -> the strands on it @type {Map<any, { key: string, geometry: any, holder: any, grown: ReturnType<typeof growHair> }>} */
+let heads = new Map();
 
 /** @param {any} m */
 const canBeHair = (m) => m?.type === 'MeshStandardMaterial' || m?.type === 'MeshPhysicalMaterial';
@@ -21,7 +24,6 @@ const canBeHair = (m) => m?.type === 'MeshStandardMaterial' || m?.type === 'Mesh
 const box = new THREE.Box3();
 const v = new THREE.Vector3();
 const m3 = new THREE.Matrix3();
-const m4 = new THREE.Matrix4();
 const CORNERS = 8;
 
 /** Which way is down for this mesh's own vertices, its middle, and how far it reaches along that way. A skinned mesh is
@@ -31,16 +33,7 @@ function measure(mesh, holder, u) {
 	if (!g.boundingBox) g.computeBoundingBox();
 	box.copy(g.boundingBox);
 	if (!Number.isFinite(box.min.x + box.min.y + box.min.z + box.max.x + box.max.y + box.max.z)) box.set(v.set(-1, -1, -1).clone(), new THREE.Vector3(1, 1, 1));
-	holder.updateWorldMatrix(true, false);
-	mesh.updateWorldMatrix(true, false);
-	const down = new THREE.Vector3(0, -1, 0).applyMatrix3(m3.setFromMatrix4(holder.matrixWorld));
-	m4.copy(mesh.matrixWorld);
-	const bone = mesh.isSkinnedMesh ? mesh.skeleton?.bones?.[0] : null;
-	if (bone) {
-		bone.updateWorldMatrix(true, false);
-		m4.multiply(mesh.bindMatrixInverse).multiply(bone.matrixWorld).multiply(mesh.skeleton.boneInverses[0]).multiply(mesh.bindMatrix);
-	}
-	down.applyMatrix3(m3.setFromMatrix4(m4.invert()));
+	const down = new THREE.Vector3(0, -1, 0).applyMatrix3(m3.setFromMatrix4(headFrame(mesh, holder).invert()));
 	if (!(down.lengthSq() > 1e-12) || !Number.isFinite(down.x + down.y + down.z)) down.set(0, -1, 0);
 	down.normalize();
 	u.hrDown.value.copy(down);
@@ -66,7 +59,10 @@ function write(u, h) {
 
 /** After each look at the tree. @param {any} root objectsGroup */
 export function scanHair(root) {
-	const low = shadowTier(get(globalRenderer)) !== 'pc';
+	const tier = shadowTier(get(globalRenderer));
+	const low = tier !== 'pc';
+	/** @type {[any, any, any][]} */
+	const long = [];
 	/** @type {typeof meshes} */
 	const next = new Map();
 	/** @param {any} o @param {any} hair @param {any} holder */
@@ -91,13 +87,37 @@ export function scanHair(root) {
 			}
 			write(e.u, hair);
 			next.set(o, e);
+			if (hair.length > 0) long.push([o, hair, holder]);
 		}
 		for (const c of o.children) walk(c, hair, holder);
 	};
 	if (root) walk(root, null, null);
 	for (const mesh of meshes.keys()) if (!next.has(mesh)) removeDeformer(mesh, ID);
 	meshes = next;
+	grow(long, tier);
 }
+
+/** @param {[any, any, any][]} long mesh, record, the object with the record @param {'pc' | 'phone' | 'quest'} tier */
+function grow(long, tier) {
+	const scene = get(globalScene);
+	/** @type {typeof heads} */
+	const next = new Map();
+	for (const [mesh, hair, holder] of scene ? long : []) {
+		const key = strandKey(hair, tier, long.length);
+		let e = heads.get(mesh);
+		if (!e || e.key !== key || e.geometry !== mesh.geometry || e.holder !== holder || (e.grown && e.grown.mesh.parent !== scene)) {
+			e?.grown?.dispose();
+			e = { key, geometry: mesh.geometry, holder, grown: growHair(mesh, holder, hair, tier, long.length) };
+			if (e.grown) scene.add(e.grown.mesh);
+		} else e.grown?.write(hair);
+		next.set(mesh, e);
+	}
+	for (const [mesh, e] of heads) if (!next.has(mesh)) e.grown?.dispose();
+	heads = next;
+}
+
+/** the strands this screen draws (tests) */
+export const strandsDebug = () => [...heads].map(([mesh, e]) => ({ uuid: mesh.uuid, ...e.grown?.debug() }));
 
 /** what this screen draws as hair (tests) */
 export function hairDebug() {

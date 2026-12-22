@@ -1,0 +1,298 @@
+// LONG HAIR, DRAWN (lazy, with hairRuntime.js): one instanced mesh a head, local to this screen like the falling rain (never
+// saved, sent or picked). Its guides are simulated here from what every screen sees anyway: where the head is, the
+// scene's wind, how wet it is. Strands are solid ribbons, not see-through cards: they need no sorting and do not
+// flicker when the head turns.
+// @ts-ignore - no bundled three type declarations (project-wide)
+import * as THREE from 'three';
+import { hasWind, windRt } from '../wind/windField.js';
+import { soaked } from '../weather/wetGate.js';
+import { hairNumbers } from './hairCore.js';
+import { strandFragment, strandVertex } from './hairShader.js';
+import { POINTS, scatterRoots, pickGuides, nearestThree, fieldOf, combAt, growsAt, guidesOf, combGuides, stepGuides } from './strandsCore.js';
+
+/** the most strands one head draws, its guides, and how many heads get that much */
+const LEVEL = { pc: { strands: 26000, guides: 112, heads: 3 }, phone: { strands: 7000, guides: 56, heads: 2 }, quest: { strands: 3000, guides: 36, heads: 1 } };
+const STEP = 1 / 90;
+/** a jump longer than this (m) is a move, not a motion */
+const JUMP = 1.5;
+/** what makes the strands themselves; the rest is only numbers for the shader and the simulation */
+const SHAPE = /** @type {const} */ (['length', 'density', 'hold', 'cover', 'comb']);
+
+/** @param {import('./hairCore.js').Hair} h @param {string} tier @param {number} heads */
+export const strandKey = (h, tier, heads) => SHAPE.map((k) => h[k]).join() + tier + Math.ceil(heads / LEVEL[/** @type {'pc'} */ (tier)].heads);
+
+const q3 = new THREE.Vector3();
+const m4 = new THREE.Matrix4();
+const s4 = new THREE.Matrix4();
+const b4 = new THREE.Matrix4();
+const dry = Object.freeze({ gravity: 0, damping: 0, stiffness: 1, maxOffset: 1, windFollow: 1 });
+
+/** @param {any} mesh a lit mesh to grow from @param {any} holder the object with the record @param {import('./hairCore.js').Hair} hair @param {'pc' | 'phone' | 'quest'} tier @param {number} heads */
+export function growHair(mesh, holder, hair, tier, heads) {
+	const level = LEVEL[tier];
+	const g = mesh.geometry;
+	const read = (/** @type {any} */ a, /** @type {number} */ size) => {
+		const out = new Float32Array(a.count * size);
+		for (let i = 0; i < a.count; i++) for (let k = 0; k < size; k++) out[i * size + k] = a.getComponent(i, k);
+		return out;
+	};
+	let normals = g.attributes.normal;
+	if (!normals) {
+		const c = g.clone();
+		c.computeVertexNormals();
+		normals = c.attributes.normal;
+	}
+	/** @type {import('./strandsCore.js').Surface} */
+	const surface = { position: read(g.attributes.position, 3), normal: read(normals, 3), uv: g.attributes.uv ? read(g.attributes.uv, 2) : null, index: g.index?.array ?? null };
+
+	// the head's own frame, seen from the mesh: +y up and +z the face are the OBJECT's
+	const frame = headFrame(mesh, holder);
+	const local = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ z) => q3.set(x, y, z).applyMatrix4(frame);
+	const box = new THREE.Box3();
+	const meshBox = new THREE.Box3();
+	for (let i = 0; i < surface.position.length; i += 3) {
+		meshBox.expandByPoint(q3.set(surface.position[i], surface.position[i + 1], surface.position[i + 2]));
+		box.expandByPoint(local(surface.position[i], surface.position[i + 1], surface.position[i + 2]));
+	}
+	const size = box.getSize(new THREE.Vector3());
+	const mid = box.getCenter(new THREE.Vector3());
+	if (!(size.y > 1e-6) || !Number.isFinite(size.x + size.y + size.z)) return null;
+	const unit = Math.cbrt(Math.abs(frame.determinant())) || 1; // head units per mesh unit
+	const height = size.y / unit;
+	const grows = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ z) => {
+		const p = local(x, y, z);
+		return growsAt(hair.cover, hair.comb, (box.max.y - p.y) / size.y, ((p.z - mid.z) * 2) / (size.z || 1));
+	};
+	const wanted = Math.max(200, Math.round(level.strands * (0.15 + 0.85 * hair.density) * Math.min(1, level.heads / heads)));
+	const roots = scatterRoots(surface, wanted, 7, grows);
+	const ids = pickGuides(roots, level.guides);
+	if (!ids.length) return null;
+	const whole = scatterRoots(surface, 700, 3, () => true);
+	const field = fieldOf(whole, meshBox.min.toArray(), meshBox.max.toArray());
+
+	// ---- what each strand is
+	const n = roots.count;
+	const guideAt = new Float32Array(ids.flatMap((i) => [...roots.at.subarray(i * 3, i * 3 + 3)]));
+	const locks = Math.max(8, Math.round(n / 45));
+	const [aRoot, aLock, aGuide, aBlend, aRand] = [new Float32Array(n * 3), new Float32Array(n * 3), new Float32Array(n * 3), new Float32Array(n * 2), new Float32Array(n * 4)];
+	/** @type {number[]} */
+	const near = [];
+	for (let i = 0; i < n; i++) {
+		const [x, y, z] = roots.at.subarray(i * 3, i * 3 + 3);
+		nearestThree(guideAt, ids.length, x, y, z, near);
+		aGuide.set(near.slice(0, 3), i * 3);
+		aBlend.set(near.slice(4, 6), i * 2);
+		aRoot.set([x - guideAt[near[0] * 3], y - guideAt[near[0] * 3 + 1], z - guideAt[near[0] * 3 + 2]], i * 3);
+		nearestThree(roots.at, Math.min(locks, n), x, y, z, near);
+		aLock.set([0, 1, 2].map((k) => roots.at[near[0] * 3 + k] - roots.at[i * 3 + k]), i * 3);
+		aRand.set([(0.5 + i * 0.8191725134) % 1, (0.5 + i * 0.6710436067) % 1, (0.5 + i * 0.5497004779) % 1, (0.5 + i * 0.4503) % 1], i * 4);
+	}
+	const geometry = new THREE.InstancedBufferGeometry();
+	const ribbon = [];
+	const index = [];
+	for (let k = 0; k < POINTS; k++) {
+		ribbon.push(-0.5, k, 0, 0.5, k, 0);
+		if (k) index.push(k * 2 - 2, k * 2 - 1, k * 2, k * 2, k * 2 - 1, k * 2 + 1);
+	}
+	geometry.setIndex(index);
+	geometry.setAttribute('position', new THREE.Float32BufferAttribute(ribbon, 3));
+	for (const [name, array, items] of /** @type {[string, Float32Array, number][]} */ ([['aRoot', aRoot, 3], ['aOut', roots.normal.slice(0, n * 3), 3], ['aLock', aLock, 3], ['aGuide', aGuide, 3], ['aBlend', aBlend, 2], ['aRand', aRand, 4], ['uv', roots.uv.slice(0, n * 2), 2]]))
+		geometry.setAttribute(name, new THREE.InstancedBufferAttribute(array, items));
+	geometry.instanceCount = n;
+	geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1);
+
+	// ---- the guides, one row each
+	const count = ids.length;
+	const guides = guidesOf(count);
+	const W = POINTS + 3;
+	const rows = new Float32Array(W * count * 4);
+	const texture = new THREE.DataTexture(rows, W, count, THREE.RGBAFormat, THREE.FloatType);
+	const to = new Float32Array(count * 16);
+	const back = new Float32Array(count * 16);
+	const u = {
+		hrA: { value: new THREE.Vector4() },
+		hrB: { value: new THREE.Vector4() },
+		hrTint: { value: new THREE.Color() },
+		hsTex: { value: texture },
+		hsForm: { value: new THREE.Vector4() },
+		hsView: { value: new THREE.Vector4(1000, POINTS - 1, n, 0.45) },
+		hsWet: { value: 0 }
+	};
+	const material = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.5 });
+	material.userData.neverWet = true; // it is told how wet it is
+	material.onBeforeCompile = (/** @type {any} */ s) => {
+		Object.assign(s.uniforms, u);
+		s.vertexShader = strandVertex(s.vertexShader, true);
+		s.fragmentShader = strandFragment(s.fragmentShader);
+	};
+	material.customProgramCacheKey = () => 'hairstrands1';
+	const strands = new THREE.Mesh(geometry, material);
+	strands.name = 'hair-strands';
+	strands.userData.local = true;
+	strands.matrixAutoUpdate = false;
+	strands.raycast = () => {};
+	strands.castShadow = tier === 'pc';
+	strands.receiveShadow = true;
+	/** @type {any[]} */
+	const depths = [];
+	if (strands.castShadow)
+		for (const [key, M] of /** @type {[string, any][]} */ ([['customDepthMaterial', THREE.MeshDepthMaterial], ['customDistanceMaterial', THREE.MeshDistanceMaterial]])) {
+			const d = new M({ side: THREE.DoubleSide });
+			d.onBeforeCompile = (/** @type {any} */ s) => {
+				Object.assign(s.uniforms, u);
+				s.vertexShader = strandVertex(s.vertexShader, false);
+			};
+			d.customProgramCacheKey = () => 'hairstrands1' + key;
+			/** @type {any} */ (strands)[key] = d;
+			depths.push(d);
+		}
+
+	const down = new THREE.Vector3(0, -1, 0).applyMatrix3(new THREE.Matrix3().setFromMatrix4(frame.clone().invert())).normalize();
+	const inverse = new THREE.Matrix3().setFromMatrix4(frame.clone().invert());
+	const gap = height * 0.018;
+	const share = Math.min(1, hair.cover);
+	/** @type {import('./hairCore.js').Hair} */
+	let now = hair;
+	let last = 0;
+	let left = 0;
+	let scale = 1;
+	const was = new THREE.Vector3();
+
+	function place() {
+		mesh.updateWorldMatrix(true, false);
+		for (let i = 0; i < count; i++) {
+			m4.copy(mesh.matrixWorld);
+			if (mesh.isSkinnedMesh && mesh.skeleton) {
+				const v = roots.vertex[ids[i]];
+				s4.elements.fill(0);
+				for (let k = 0; k < 4; k++) {
+					const w = g.attributes.skinWeight.getComponent(v, k);
+					if (!w) continue;
+					const bone = g.attributes.skinIndex.getComponent(v, k);
+					if (!mesh.skeleton.bones[bone]) continue;
+					b4.multiplyMatrices(mesh.skeleton.bones[bone].matrixWorld, mesh.skeleton.boneInverses[bone]);
+					for (let e = 0; e < 16; e++) s4.elements[e] += b4.elements[e] * w;
+				}
+				if (s4.elements[15] > 0) m4.multiply(mesh.bindMatrixInverse).multiply(s4).multiply(mesh.bindMatrix);
+			}
+			to.set(m4.elements, i * 16);
+			back.set(m4.invert().elements, i * 16);
+		}
+		scale = Math.cbrt(Math.abs(m4.fromArray(to).determinant())) || 1;
+	}
+
+	function comb() {
+		const length = Math.max(0.01, now.length) * height;
+		combGuides(guides, roots, ids, to, back, field, {
+			length,
+			hold: now.hold,
+			down: down.toArray(),
+			gap,
+			comb: (x, y, z) => {
+				const p = local(x, y, z).sub(mid);
+				return q3.set(...combAt(now.comb, p.x / size.x, p.z / size.z)).applyMatrix3(inverse).toArray();
+			}
+		}, (length * scale) / (POINTS - 1));
+		for (let i = 0; i < 90; i++) stepGuides(guides, to, back, field, { hold: now.hold, gravity: 1, damping: 6, wind: [0, 0, 0], gap }, STEP);
+	}
+
+	/** @param {number} time ms */
+	function tick(time) {
+		const dt = last ? Math.min(0.1, (time - last) / 1000) : 0;
+		if (last && dt < 0.002) return; // the second eye, a mirror: the same frame
+		last = time;
+		place();
+		const head = q3.set(to[12], to[13], to[14]);
+		if (!guides.ready || head.distanceTo(was) > JUMP * Math.max(1, scale) || !Number.isFinite(guides.points[count * POINTS * 3 - 1] + guides.points[POINTS * 3 - 1])) comb();
+		was.set(to[12], to[13], to[14]);
+		// how wet, by what the same water does to a bone chain
+		const spring = soaked(holder, dry);
+		const wet = Math.min(1, spring.gravity / 0.6);
+		const wind = hasWind() && windRt ? windRt.windPush([to[12], to[13], to[14]], spring.windFollow) : [0, 0, 0];
+		left = Math.min(left + dt, STEP * 4);
+		const p = { hold: now.hold * (1 - 0.7 * wet), gravity: 1 + 0.6 * wet, damping: 2.2 + 3 * wet, wind, gap: gap * (1 - 0.5 * wet) };
+		for (; left >= STEP; left -= STEP) stepGuides(guides, to, back, field, p, STEP);
+		for (let i = 0; i < count; i++) {
+			const o = i * W * 4;
+			for (let k = 0; k < POINTS; k++) for (let c = 0; c < 3; c++) rows[o + k * 4 + c] = guides.points[(i * POINTS + k) * 3 + c];
+			for (let c = 0; c < 3; c++) rows.set(to.subarray(i * 16 + c * 4, i * 16 + c * 4 + 3), o + (POINTS + c) * 4);
+		}
+		texture.needsUpdate = true;
+		u.hsWet.value = wet;
+		const tall = height * scale;
+		// wide enough that the coat covers: about four hairs over every place
+		const width = (4 * share * Math.PI * tall * tall) / (n * Math.min(Math.max(now.length, 0.12), 0.8) * tall) / 1.6;
+		u.hsForm.value.set(width, now.volume * 0.16 * tall * Math.min(1, now.length * 2), now.curl * 0.05 * tall, now.curl > 0 ? now.length * (2 + 5 * now.curl) : 0);
+		u.hsView.value.w = 0.35 + 0.3 * now.curl;
+		geometry.boundingSphere.center.set(to[12], to[13], to[14]);
+		geometry.boundingSphere.radius = tall * (1 + now.length * 1.2) + size.x + size.z;
+		look();
+	}
+
+	/** what is worn on the head shows on the hair: its colour, its picture */
+	function look() {
+		const from = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+		if (from.color) material.color.copy(from.color);
+		const map = surface.uv ? (from.map ?? null) : null;
+		if (material.map !== map) {
+			material.map = map;
+			material.needsUpdate = true;
+		}
+		material.envMapIntensity = from.envMapIntensity ?? 1;
+		let seen = mesh.visible;
+		for (let o = mesh.parent; o && seen; o = o.parent) seen = o.visible;
+		geometry.instanceCount = seen ? n : 0;
+	}
+
+	const px = new THREE.Vector2();
+	strands.onBeforeRender = (/** @type {any} */ renderer, /** @type {any} */ _scene, /** @type {any} */ camera) => {
+		const target = renderer.getRenderTarget();
+		const tall = target ? target.height : renderer.getDrawingBufferSize(px).y;
+		u.hsView.value.x = (camera.projectionMatrix.elements[5] * tall) / 2;
+		tick(performance.now());
+	};
+
+	/** @param {import('./hairCore.js').Hair} h */
+	function write(h) {
+		now = h;
+		const { a, b } = hairNumbers(h);
+		u.hrA.value.fromArray(a);
+		u.hrB.value.fromArray(b);
+		u.hrTint.value.set(h.tint ?? '#ffffff');
+		look();
+	}
+	write(hair);
+	return {
+		mesh: strands,
+		write,
+		/** the lowest guide tip, in metres, and what is drawn (tests) */
+		debug: () => {
+			let low = Infinity;
+			let inside = 0;
+			for (let i = 0; i < count; i++) low = Math.min(low, guides.points[((i + 1) * POINTS - 1) * 3 + 1]);
+			for (let i = 0; i < count * POINTS * 3; i++) if (!Number.isFinite(guides.points[i])) inside++;
+			return { strands: n, guides: count, low, broken: inside, wet: u.hsWet.value, tip: [...guides.points.subarray((POINTS - 1) * 3, POINTS * 3)] };
+		},
+		dispose() {
+			strands.removeFromParent();
+			geometry.dispose();
+			material.map = null;
+			material.dispose();
+			texture.dispose();
+			for (const d of depths) d.dispose();
+		}
+	};
+}
+
+/** mesh space to the head's own (+y up, +z the face), through the first bone of a skinned one @param {any} mesh @param {any} holder */
+export function headFrame(mesh, holder) {
+	holder.updateWorldMatrix(true, false);
+	mesh.updateWorldMatrix(true, false);
+	const out = new THREE.Matrix4().copy(holder.matrixWorld).invert().multiply(mesh.matrixWorld);
+	const bone = mesh.isSkinnedMesh ? mesh.skeleton?.bones?.[0] : null;
+	if (bone) {
+		bone.updateWorldMatrix(true, false);
+		out.multiply(mesh.bindMatrixInverse).multiply(bone.matrixWorld).multiply(mesh.skeleton.boneInverses[0]).multiply(mesh.bindMatrix);
+	}
+	return out;
+}

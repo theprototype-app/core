@@ -6,7 +6,7 @@
 	import PropRow from '../../ui/PropRow.svelte';
 	import { objectsGroup } from '../../../stores/sceneStore';
 	import { setObjectHair } from '$lib/hair/hairActions.js';
-	import { hairOf, hairPresetOf, HAIR_DEFAULTS, HAIR_PRESETS } from '$lib/hair/hairCore.js';
+	import { hairOf, hairPresetOf, HAIR_DEFAULTS, HAIR_PRESETS, HAIR_STYLES, hairStyleOf } from '$lib/hair/hairCore.js';
 
 	/** @type {{ uuid: string }} */
 	let { uuid } = $props();
@@ -29,9 +29,34 @@
 		['soft', 'Light through hair'],
 		['clump', 'Clumps when wet']
 	];
+	/** @type {[keyof typeof HAIR_DEFAULTS, string][]} */
+	const cut = [
+		['density', 'Thickness'],
+		['curl', 'Curl'],
+		['hold', 'Hold'],
+		['volume', 'Volume'],
+		['cover', 'Grows down to']
+	];
+	const combs = [
+		{ value: 'down', label: 'Down' },
+		{ value: 'back', label: 'Back' },
+		{ value: 'parted', label: 'Parted' }
+	];
 </script>
 
 <Chips label="Hair look" options={looks} value={hairPresetOf(raw)} onpress={(/** @type {string} */ v) => setObjectHair(uuid, v === 'none' ? null : { preset: v })} />
+<Chips label="Long hair" options={HAIR_STYLES.map(({ value, label }) => ({ value, label }))} value={hairStyleOf(raw)} onpress={(/** @type {string} */ v) => setObjectHair(uuid, { style: v })} />
+{#if hair && hair.length > 0}
+	<SliderRow id="hair-length" label="Length" max={4} resetValue={1} value={hair.length} onchange={(v) => setObjectHair(uuid, { length: v }, { gesture: true })} />
+	{#each cut as [key, label] (key)}
+		<SliderRow id={'hair-' + key} {label} resetValue={/** @type {number} */ (HAIR_DEFAULTS[key])} value={/** @type {number} */ (hair[key])} onchange={(v) => setObjectHair(uuid, { [key]: v }, { gesture: true })} />
+	{/each}
+	<PropRow label="Combed">
+		{#snippet control()}
+		<Segmented id="hair-comb" label="Hair combed" options={combs} value={hair.comb} onchange={(/** @type {string} */ v) => setObjectHair(uuid, { comb: v })} />
+		{/snippet}
+	</PropRow>
+{/if}
 {#if hair}
 	{#each sliders as [key, label] (key)}
 		<SliderRow id={'hair-' + key} {label} resetValue={/** @type {number} */ (HAIR_DEFAULTS[key])} value={/** @type {number} */ (hair[key])} onchange={(v) => setObjectHair(uuid, { [key]: v }, { gesture: true })} />

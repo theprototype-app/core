@@ -7,7 +7,7 @@ import { renameObject, setPickThrough } from '$lib/objectActions';
 import { setObjectWet } from '$lib/weather/wetActions.js';
 import { wetOf } from '$lib/weather/rainCore.js';
 import { setObjectHair } from '$lib/hair/hairActions.js';
-import { hairOf, hairPresetOf, HAIR_PRESETS, HAIR_ALONG } from '$lib/hair/hairCore.js';
+import { hairOf, hairPresetOf, hairStyleOf, HAIR_PRESETS, HAIR_STYLES, HAIR_ALONG, HAIR_COMB } from '$lib/hair/hairCore.js';
 import { applyShadowFlags } from '../../shadowFlags.js';
 import { get } from 'svelte/store';
 import { objectsGroup } from '../../../../stores/sceneStore.js';
@@ -22,7 +22,7 @@ function meshesOf(o) {
 }
 
 /** the hair look's own numbers: agent key -> record key */
-const HAIR_KEYS = /** @type {const} */ ({ hairShine: 'shine', hairSpread: 'spread', hairStrands: 'strands', hairVariation: 'variation', hairSoft: 'soft', hairClump: 'clump', hairAlong: 'along', hairTint: 'tint' });
+const HAIR_KEYS = /** @type {const} */ ({ hairShine: 'shine', hairSpread: 'spread', hairStrands: 'strands', hairVariation: 'variation', hairSoft: 'soft', hairClump: 'clump', hairAlong: 'along', hairTint: 'tint', hairLength: 'length', hairDensity: 'density', hairCurl: 'curl', hairHold: 'hold', hairVolume: 'volume', hairCover: 'cover', hairComb: 'comb' });
 
 /** true only when EVERY mesh has the flag @param {any} o @param {'castShadow'|'receiveShadow'} k */
 const allMeshes = (o, k) => meshesOf(o).every((m) => !!m[k]);
@@ -50,7 +50,8 @@ registerArea({
 			f.push(
 				{ key: 'wetness', label: 'Wetness', type: 'number', min: 0, max: 1, note: '0 dry, 1 soaked: darker, smoother, a film of water', get: (x) => wetOf(x.userData?.wet)?.amount ?? 0 },
 				{ key: 'rainReaches', label: 'Rain reaches it', type: 'bool', note: 'false = the scene rain leaves it dry', get: (x) => wetOf(x.userData?.wet)?.rain ?? true },
-				{ key: 'hair', label: 'Hair look', type: 'enum', options: ['none', ...HAIR_PRESETS.map((p) => p.value)], note: 'shades the mesh as hair: two highlights, strands, locks when wet. The colour stays the material\'s. Once set, hairShine, hairSpread, hairStrands and the other hair fields tune it', get: (x) => hairPresetOf(x.userData?.hair) || 'custom' }
+				{ key: 'hair', label: 'Hair look', type: 'enum', options: ['none', ...HAIR_PRESETS.map((p) => p.value)], note: 'shades the mesh as hair: two highlights, strands, locks when wet. The colour stays the material\'s. Once set, hairShine, hairSpread, hairStrands and the other hair fields tune it', get: (x) => hairPresetOf(x.userData?.hair) || 'custom' },
+				{ key: 'hairStyle', label: 'Long hair', type: 'enum', options: HAIR_STYLES.map((s) => s.value), note: 'grows real strands from the mesh that swing, blow in the wind and get wet; the face is +z', get: (x) => hairStyleOf(x.userData?.hair) || 'custom' }
 			);
 		if (hairOf(o.userData?.hair))
 			f.push(
@@ -61,7 +62,14 @@ registerArea({
 				{ key: 'hairSoft', label: 'Light through hair', type: 'number', min: 0, max: 1, get: (x) => hairOf(x.userData?.hair)?.soft },
 				{ key: 'hairClump', label: 'Clumps when wet', type: 'number', min: 0, max: 1, get: (x) => hairOf(x.userData?.hair)?.clump },
 				{ key: 'hairAlong', label: 'Hair grows', type: 'enum', options: [...HAIR_ALONG], note: 'down = down the object; u, v = along the texture (hair cards: v)', get: (x) => hairOf(x.userData?.hair)?.along },
-				{ key: 'hairTint', label: 'Second highlight colour', type: 'color', get: (x) => hairOf(x.userData?.hair)?.tint ?? '#ffffff' }
+				{ key: 'hairTint', label: 'Second highlight colour', type: 'color', get: (x) => hairOf(x.userData?.hair)?.tint ?? '#ffffff' },
+				{ key: 'hairLength', label: 'Hair length', type: 'number', min: 0, max: 4, note: 'in heights of the object; 0 = no strands', get: (x) => hairOf(x.userData?.hair)?.length },
+				{ key: 'hairDensity', label: 'Hair thickness', type: 'number', min: 0, max: 1, get: (x) => hairOf(x.userData?.hair)?.density },
+				{ key: 'hairCurl', label: 'Curl', type: 'number', min: 0, max: 1, get: (x) => hairOf(x.userData?.hair)?.curl },
+				{ key: 'hairHold', label: 'Hold', type: 'number', min: 0, max: 1, note: '0 limp, 1 stands up', get: (x) => hairOf(x.userData?.hair)?.hold },
+				{ key: 'hairVolume', label: 'Volume', type: 'number', min: 0, max: 1, get: (x) => hairOf(x.userData?.hair)?.volume },
+				{ key: 'hairCover', label: 'Grows down to', type: 'number', min: 0.05, max: 1, note: 'share of the height, from the top', get: (x) => hairOf(x.userData?.hair)?.cover },
+				{ key: 'hairComb', label: 'Combed', type: 'enum', options: [...HAIR_COMB], get: (x) => hairOf(x.userData?.hair)?.comb }
 			);
 		if (!o.isLight)
 			f.push(
@@ -90,7 +98,7 @@ registerArea({
 		if (patch.hair === 'none') setObjectHair(o.uuid, null);
 		else {
 			/** @type {any} */
-			const hair = patch.hair !== undefined ? { preset: patch.hair } : {};
+			const hair = { ...(patch.hair !== undefined ? { preset: patch.hair } : {}), ...(patch.hairStyle !== undefined ? { style: patch.hairStyle } : {}) };
 			for (const [k, to] of Object.entries(HAIR_KEYS)) if (patch[k] !== undefined) hair[to] = patch[k];
 			if (Object.keys(hair).length) setObjectHair(o.uuid, hair);
 		}

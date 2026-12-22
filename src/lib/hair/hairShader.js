@@ -49,11 +49,13 @@ const HEAD = /* glsl */ `
 uniform vec4 hrA;
 uniform vec4 hrB;
 uniform vec3 hrTint;
+float hrWet = 0.0;
+`;
+const HEAD_LOOK = /* glsl */ `
 uniform vec2 hrSpan;
 varying vec3 vHrFlow;
 varying vec3 vHrAt;
 varying vec2 vHrUv;
-float hrWet = 0.0;
 `;
 
 const PARS = /* glsl */ `
@@ -105,7 +107,7 @@ void RE_Direct_Hair(const in IncidentLight directLight, const in vec3 geometryPo
 	spec += hrLobe(hrWide * 2.0, s - 4.0 * hrShift) * exp(17.0 * cosPhi - 16.78) * (1.0 - f) * (1.0 - f) * f * lit * pow(colour, vec3(0.8 / cosD)) * hrTint * 2.0;
 	spec *= hrGloss;
 
-	#ifdef DOUBLE_SIDED
+	#if defined( DOUBLE_SIDED ) && !defined( TP_HAIR_STRANDS )
 		float thin = 1.0;
 	#else
 		float thin = (1.0 - NoV) * (1.0 - NoV) * smoothstep(-0.9, 0.0, NoL);
@@ -217,5 +219,126 @@ const BODY = /* glsl */ `
 
 /** @param {string} source a physical fragment shader, its includes not resolved yet @param {boolean} low */
 export function hairFragment(source, low) {
-	return (low ? '#define TP_HAIR_LOW\n' : '') + HEAD + source.replace('#include <lights_physical_pars_fragment>', () => PARS).replace('#include <lights_fragment_begin>', () => BODY);
+	return (low ? '#define TP_HAIR_LOW\n' : '') + HEAD + HEAD_LOOK + source.replace('#include <lights_physical_pars_fragment>', () => PARS).replace('#include <lights_fragment_begin>', () => BODY);
+}
+
+// ---- real strands (hairStrands.js): the same light, each hair with its own direction --------------------------
+
+const STRAND_HEAD = /* glsl */ `
+#define TP_HAIR_STRANDS
+uniform float hsWet;
+varying vec3 vHsT;
+varying vec3 vHsN;
+varying vec4 vHsK; // along, across, depth under the coat, width in pixels
+varying vec4 vHsR;
+`;
+
+const STRAND_BODY = /* glsl */ `
+{
+	float along = vHsK.x;
+	hrWet = hsWet * hrB.z;
+	hrT = normalize(vHsT);
+	vec3 V = normalize(vViewPosition);
+	vec3 side = normalize(cross(hrT, V));
+	// a hair under a pixel wide is an average of hairs: its own quirks fade, or they would sparkle as it moves
+	float own = smoothstep(0.6, 2.5, vHsK.w);
+	float vary = hrB.x * mix(0.35, 1.0, own);
+	float r = vHsR.x * 2.0 - 1.0;
+	vec3 out3 = normalize(vHsN);
+	normal = normalize(out3 * 0.8 + V * 0.25 + side * vHsK.y * 0.5 * own);
+	vec3 shade = material.diffuseColor * (1.0 + 0.45 * vary * r) * mix(vec3(1.0), vec3(1.12, 0.98, 0.84), (vHsR.y - 0.4) * vary);
+	shade *= mix(0.72, 1.0, smoothstep(0.0, 0.35, along)); // roots are darker
+	shade = pow(max(shade, vec3(1e-4)), vec3(1.0 + 0.5 * hrWet)) * (1.0 - 0.25 * hrWet);
+	material.diffuseColor = shade;
+	material.diffuseContribution = shade;
+	hrShift = hrA.z + 0.07 * vary * r;
+	hrWide = max(hrA.y * (1.0 - 0.45 * hrWet), mix(0.16, 0.05, own));
+	hrGloss = hrA.x * (1.0 + 0.4 * vary * (vHsR.z * 2.0 - 1.0)) * (1.0 + 0.8 * hrWet) + 0.15 * hrWet;
+	// how much of the light gets down to it, past the hair above
+	hrOpen = mix(mix(0.3, 0.16, hrWet), 1.0, vHsK.z);
+	material.roughness = clamp(sqrt(hrWide), 0.15, 1.0);
+}
+#include <lights_fragment_begin>
+`;
+
+/** @param {string} source */
+export function strandFragment(source) {
+	return HEAD + STRAND_HEAD + source.replace('#include <lights_physical_pars_fragment>', () => PARS).replace('#include <lights_fragment_begin>', () => STRAND_BODY);
+}
+
+/** One hair: a ribbon turned to the eye along a blend of three guides. `hsTex` holds one guide a row: its points in the
+ * world, then the three columns that turn mesh space to world there. */
+const STRAND_VERTEX = /* glsl */ `
+attribute vec3 aRoot;
+attribute vec3 aOut;
+attribute vec3 aLock;
+attribute vec3 aGuide;
+attribute vec2 aBlend;
+attribute vec4 aRand;
+uniform sampler2D hsTex;
+uniform vec4 hsForm; // width, volume, curl radius, turns
+uniform vec4 hsView; // pixels per unit at 1 m, links, strands, lock pull
+uniform float hsWet;
+vec3 hsP, hsT, hsN;
+vec4 hsK;
+bool hsGone;
+vec3 hsPoint(int k) {
+	ivec3 g = ivec3(aGuide + 0.5);
+	return texelFetch(hsTex, ivec2(k, g.x), 0).xyz * (1.0 - aBlend.x - aBlend.y) + texelFetch(hsTex, ivec2(k, g.y), 0).xyz * aBlend.x + texelFetch(hsTex, ivec2(k, g.z), 0).xyz * aBlend.y;
+}
+void hsStrand() {
+	int last = int(hsView.y + 0.5), k = int(position.y + 0.5), g0 = int(aGuide.x + 0.5);
+	float t = position.y / hsView.y;
+	mat3 M = mat3(texelFetch(hsTex, ivec2(last + 1, g0), 0).xyz, texelFetch(hsTex, ivec2(last + 2, g0), 0).xyz, texelFetch(hsTex, ivec2(last + 3, g0), 0).xyz);
+	vec3 start = hsPoint(0);
+	vec3 off = texelFetch(hsTex, ivec2(0, g0), 0).xyz + M * aRoot - start;
+	vec3 lock = M * aLock;
+	vec3 up = normalize(M * aOut);
+	vec3 line = hsPoint(min(k + 1, last)) - hsPoint(max(k - 1, 0));
+	float reach = length(hsPoint(min(1, last)) - start) * hsView.y;
+	vec3 T = normalize(line + up * 1e-6);
+	// hair draws together toward its tips; soaked, all of it at once
+	float pull = mix(hsView.w * smoothstep(0.1, 1.0, t), 0.97 * smoothstep(0.0, 0.35, t), hsWet);
+	float puff = hsForm.y * (1.0 - 0.8 * hsWet) * (0.15 + 0.85 * aRand.w);
+	vec3 p = hsPoint(k) + off + lock * pull + up * puff * (1.0 - exp(-5.0 * t)) * (1.0 - 0.35 * t);
+	// curls turn together within a lock, and hang out straighter when wet
+	float radius = hsForm.z * (1.0 - 0.55 * hsWet) * (0.7 + 0.6 * aRand.y);
+	if (radius > 0.0) {
+		vec3 a = normalize(cross(T, up + vec3(1e-4, 2e-4, 0.0))), b = cross(T, a);
+		float seed = fract(dot(aOut + aRoot + aLock, vec3(3.1, 5.7, 4.3))) * 0.6 + aRand.x * 0.9;
+		float turn = 6.2832 * hsForm.w * t + seed, grow = smoothstep(0.0, 0.3, t);
+		p += (a * (cos(turn) - cos(seed)) + b * (sin(turn) - sin(seed))) * radius * grow;
+		T = normalize(T * reach + (b * cos(turn) - a * sin(turn)) * radius * grow * 6.2832 * hsForm.w);
+	}
+	vec3 toEye = isOrthographic ? vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]) : cameraPosition - p;
+	float far = isOrthographic ? 1.0 : max(length(toEye), 1e-3);
+	vec3 side = normalize(cross(T, toEye) + vec3(1e-7));
+	// thinner than a pixel would shimmer: from there on fewer hairs, as wide as a pixel, each leaving by narrowing
+	float px = hsForm.x * hsView.x / far;
+	float keep = clamp(px / 1.1, 0.06, 1.0);
+	float rank = float(gl_InstanceID) / hsView.z;
+	float stay = keep >= 1.0 ? 1.0 : 1.0 - smoothstep(keep * 0.75, keep, rank);
+	float ends = mix(0.72, 1.0, aRand.z);
+	float width = hsForm.x / sqrt(keep) * max(1.0, 1.1 / max(px / sqrt(keep), 1e-3)) * stay * (1.0 - smoothstep(ends * 0.7, ends, t) * 0.999);
+	hsGone = stay <= 0.0;
+	hsP = p + side * position.x * width;
+	hsT = T;
+	hsN = normalize(up * 1.15 - T * dot(up, T) * 0.6);
+	float under = clamp(0.05 + aRand.w * 0.75 + 0.3 * t, 0.0, 1.0);
+	hsK = vec4(t, position.x * 2.0, under, px / sqrt(keep));
+}
+`;
+
+/** @param {string} source a physical (or depth) vertex shader @param {boolean} lit */
+export function strandVertex(source, lit) {
+	const vary = lit ? 'varying vec3 vHsT;\nvarying vec3 vHsN;\nvarying vec4 vHsK;\nvarying vec4 vHsR;\n' : '';
+	let s = source.replace('#include <common>', () => '#include <common>\n' + vary + STRAND_VERTEX).replace('#include <begin_vertex>', 'vec3 transformed = hsP;');
+	if (lit)
+		s = s
+			.replace('#include <beginnormal_vertex>', 'hsStrand();\nvec3 objectNormal = hsN;')
+			.replace('#include <project_vertex>', '#include <project_vertex>\nif (hsGone) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);\nvHsT = (viewMatrix * vec4(hsT, 0.0)).xyz;\nvHsN = (viewMatrix * vec4(hsN, 0.0)).xyz;\nvHsK = hsK;\nvHsR = aRand;')
+			// a shadow is looked up a little off the head: hair would speckle itself, its own depth is hsK.z
+			.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n#if defined( USE_SHADOWMAP ) || NUM_SPOT_LIGHT_COORDS > 0\n\tworldPosition.xyz += normalize(hsN) * (hsForm.y + hsForm.x * 20.0);\n#endif');
+	else s = s.replace('void main() {', 'void main() {\n\thsStrand();').replace('#include <project_vertex>', '#include <project_vertex>\nif (hsGone) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);');
+	return s;
 }

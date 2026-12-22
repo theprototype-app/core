@@ -102,8 +102,9 @@ export function addRope(RAPIER, world, o) {
  * @param {any} soft what addCloth / addRope gave
  * @param {((x: number, y: number, z: number, out: number[]) => number[]) | null} windAt null = still air (cloth still
  *   meets the air it moves through)
+ * @param {number} [dt] this step's length
  */
-export function pushSoft(soft, windAt) {
+export function pushSoft(soft, windAt, dt = STEP) {
 	const { body, force } = soft;
 	body.resetForces(false);
 	if (!soft.wind) return;
@@ -138,7 +139,7 @@ export function pushSoft(soft, windAt) {
 		const push = Math.hypot(f.x, f.y, f.z);
 		if (push > 0) {
 			air(pos[k], pos[k + 1], pos[k + 2], w);
-			const most = (Math.hypot(w[0] - vel[k], w[1] - vel[k + 1], w[2] - vel[k + 2]) * 0.5 * soft.mass) / STEP;
+			const most = (Math.hypot(w[0] - vel[k], w[1] - vel[k + 1], w[2] - vel[k + 2]) * 0.5 * soft.mass) / dt;
 			if (push > most) {
 				const s = most / push;
 				f.x *= s;

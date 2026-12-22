@@ -280,6 +280,8 @@ export function cleanListing(l) {
 // entry") now gets the shallow one every kind already had in common: `uuid` is an id string. A kind this
 // build does not know (a newer peer's) is still allowed.
 const hasUuid = (/** @type {any} */ d) => isUuid(d.uuid);
+/** null, or a plain object of a few settings (its reader clamps every field) @param {any} v */
+const smallBlock = (v) => v === null || (!!v && typeof v === 'object' && !isArray(v) && Object.keys(v).length <= 24 && (!v.points || (isArray(v.points) && v.points.length <= 64)));
 /** @type {Record<string, (d: any) => boolean>} */
 const PARAM_SHAPES = {
 	visible: hasUuid,
@@ -372,6 +374,9 @@ const PARAM_SHAPES = {
 	fluid: hasUuid,
 	sprite: hasUuid,
 	layer2d: hasUuid,
+	// cloth / rope: a small plain object (a few numbers, 64 pins at most), or null = no more
+	cloth: (d) => isUuid(d.uuid) && smallBlock(d.cloth),
+	rope: (d) => isUuid(d.uuid) && smallBlock(d.rope),
 	fluidEmitter: hasUuid,
 	flowPath: hasUuid,
 	portal: hasUuid,

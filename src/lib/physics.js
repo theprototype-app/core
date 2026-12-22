@@ -69,6 +69,7 @@ import { waterHoles, groundSlabs, holesKey, GROUND_THICK, setLiveGroundHoles } f
 // mac-play-walls-guest: the player's query world on a peer that does not step (a leaf: THREE + colliderDescs, both
 // already here — static, so it costs no chunk; the build's file ceiling is exact)
 import * as queryLib from './sim/queryWorld.js';
+import { ropeLoads, driven as softDriven } from './softbody/softLoad.js'; // E6: ropes that carry a load
 import { playerSolidFilter, hiddenKey } from './sim/playerSolid.js'; // 197-walker-hidden: a leaf
 import { singleFlight } from './sim/singleFlight.js'; // mac-walls-load-hold: one rapier warmup at a time
 
@@ -573,6 +574,41 @@ function syncLiveJoints(list) {
 		}
 	}
 	list.forEach((def) => buildLiveJoint(def));
+}
+
+/** E6: the ropes with Load on, as the joints that hold it (derived here from userData.rope, never stored or sent)
+ * @type {Map<string, {key: string, joint: any}>} */
+const ropeJoints = new Map();
+/** what an end fixed to the world hangs from @type {any} */
+let ropeAnchor = null;
+const ropeQuat = new THREE.Quaternion();
+/** the load-bearing ropes of the scene, as they are now */
+function syncRopeLoads() {
+	if (!world) return;
+	const loads = ropeLoads(get(objectsGroup));
+	const live = new Set(loads.map((l) => l.id));
+	for (const [id, r] of ropeJoints)
+		if (!live.has(id)) {
+			dropLiveJoint(r.joint);
+			ropeJoints.delete(id);
+		}
+	for (const l of loads) {
+		const had = ropeJoints.get(l.id);
+		if (had?.key === l.key) continue;
+		if (had) dropLiveJoint(had.joint);
+		ropeJoints.delete(l.id);
+		const ends = l.ends.map((e) => {
+			const body = e.root ? (bodies.find((b) => b.object.uuid === e.root)?.body ?? fixedBodies.get(e.root)) : (ropeAnchor ??= world.createRigidBody(RAPIER.RigidBodyDesc.fixed()));
+			if (!body) return null;
+			e.holder.updateWorldMatrix(true, false);
+			const at = e.holder.localToWorld(new THREE.Vector3().fromArray(e.at));
+			const [t, r] = [body.translation(), body.rotation()];
+			at.sub(t).applyQuaternion(ropeQuat.set(r.x, r.y, r.z, r.w).invert());
+			return { body, at };
+		});
+		if (!ends[0] || !ends[1]) continue;
+		ropeJoints.set(l.id, { key: l.key, joint: world.createImpulseJoint(RAPIER.JointData.rope(l.length, ends[0].at, ends[1].at), ends[0].body, ends[1].body, true) });
+	}
 }
 
 /** @param {any} joint */
@@ -1113,6 +1149,7 @@ function createBodyFor(object, p, opts) {
 	// lid — collectParams puts it in the Water group, which is always a SENSOR, so bodies fall
 	// in (buoyancy comes from the water itself) and On Enter / On Exit still fire on it.
 	const { dynamic, kinematic } = opts;
+	if (isSoft(object)) return null; // a curtain is no board: cloth and ropes move in a world of their own
 	const spec = opts.spec ?? specOf(object, p, dynamic);
 	if (!spec) return null; // lights/empties
 	// hull/custom bodies sit at the OBJECT ORIGIN (verts are origin-relative);
@@ -1344,6 +1381,9 @@ async function startSimulation(opts = {}) {
 	liveJoints = new Map();
 	liveJointDefs.clear(); // 102b
 	get(sceneJoints).forEach((def) => buildLiveJoint(def));
+	ropeJoints.clear();
+	ropeAnchor = null;
+	syncRopeLoads();
 
 	// C2: initial angular velocities + graph-driven motors (needs liveJoints).
 	// Node params win over a joint def's own motor — applied last.
@@ -1367,6 +1407,7 @@ async function startSimulation(opts = {}) {
 		flowGraphs.subscribe(onGraphChange), // H1: sees every graph
 		sceneJoints.subscribe(syncLiveJoints), // 37-fx: joints added / detached mid-run
 		sceneRevision.subscribe(() => syncScatterColliders()), // 48 B1: a set edited / undone mid-run
+		sceneRevision.subscribe(syncRopeLoads), // E6: a rope tied, untied or let out mid-run
 		// A6: gravity applies live (world.gravity is a plain setter; dynamics
 		// never sleep, so they notice immediately)
 		sceneGravity.subscribe((g) => {
@@ -2205,6 +2246,7 @@ function stepInner(now) {
 		for (const f of floaters)
 			if (!f.entry.hold && f.entry.buoy)
 				applyBuoyancy(f.entry.body, f.entry.buoy, queryWater, f.floats, gravityY, FIXED_DT, buoyOut);
+		if (softDriven.size && worldSteps % 4 === 0) syncRopeLoads(); // a winch is turning
 		world.step(eventQueue);
 		worldSteps++;
 		// drain per SUBSTEP or events from early substeps get merged/lost
@@ -3502,18 +3544,29 @@ function dropQueryWorld() {
 	queryWorld = null;
 }
 
-/** the rows: every top-level object as startSimulation builds it, minus what the player passes through */
-function queryRows(/** @type {any} */ group) {
+/** cloth or a rope (softbody/): walked through and drawn elsewhere, never a solid of its own @param {any} object */
+const isSoft = (object) => !!(object.userData?.cloth || object.userData?.rope);
+
+/** the things a cloth can lie on, out of `objects`, each following its object (softbody/softRuntime.js)
+ * @param {any} group @param {any[]} objects */
+export function softRows(group, objects) {
+	return queryRows(group, objects);
+}
+
+/** the rows: every top-level object as startSimulation builds it, minus what the player passes through. `only`: just
+ * these, and all of them follow their object @param {any} group @param {any[]} [only] */
+function queryRows(group, only) {
 	const params = collectParams(group);
 	const locked = new Set(get(lockedObjects).map((l) => l[1]));
 	/** @type {import('./sim/queryWorld.js').QueryRow[]} */
 	const rows = [];
-	group.children.forEach((/** @type {any} */ object) => {
+	(only ?? group.children).forEach((/** @type {any} */ object) => {
+		if (isSoft(object)) return;
 		const p = params[object.uuid];
 		if (p?.sensor || p?.group === 'water') return; // the walker sweeps EXCLUDE_SENSORS: nothing to stop it
 		if (object.visible === false) return; // 197-walker-hidden: a hidden object is not there for the player
 		const dynamic = !!p && p.mass != null && !p.forceStatic && !locked.has(object.uuid);
-		const moving = dynamic || isAnimatedTarget(object.uuid);
+		const moving = !!only || dynamic || isAnimatedTarget(object.uuid);
 		const pose = moving
 			? object.scale.toArray().map((/** @type {number} */ v) => Math.round(v * 1e4)).join(',')
 			: [...object.position.toArray(), ...object.quaternion.toArray(), ...object.scale.toArray()].map((v) => Math.round(v * 1e4)).join(',');

@@ -1,0 +1,859 @@
+// Cloth and ropes, LIVE: the lazy half (softProps.js loads it when a scene has one). Every device simulates its
+// own from the same shared inputs: the settings in userData, the shared wind clock, the poses of objects and
+// players. Nothing here is sent or saved, so folds may differ a little between people; where a cloth hangs, its
+// fabric, its size and the wind do not. Cloth lies on things and is pushed by them, it never pushes back.
+//
+// DRAWN LIKE A SUBDIVIDED SURFACE (subdivView.js): a mesh at scene root shown from the render bracket, while the
+// authored mesh's draw is emptied only until the bracket closes. Saves, peers, exports and the edit tools see the
+// authored mesh; a click on the drawn cloth answers for its object (the raycast below).
+
+import * as THREE from 'three';
+import { get, writable } from 'svelte/store';
+import { globalScene, objectsGroup, sceneRevision, isLocked, isVRMode } from '../../stores/sceneStore';
+import { sceneGravity, scenePhysicsGround } from '../scenePhysics';
+import { rapierModule, softRows } from '../physics';
+import { createQueryWorld, syncRows, followMoving, setGround, freeQueryWorld } from '../sim/queryWorld.js';
+import { GROUND_THICK } from '../sim/groundHoles.js';
+import { simHeld } from '../sim/fluidRuntime.js';
+import { playerPositions } from '../motion/players.js';
+import { hasWind, windAt, onWindTick } from '../wind/windField.js';
+import { session as editSession } from '../editSessionState';
+import { deviceClass } from '../deviceClass.js';
+import { clothOf, gridFor, sheet, weld, pinned } from './clothCore.js';
+import { driven } from './softLoad.js';
+import { ropeOf, hang, ropePoints, frames } from './ropeCore.js';
+import { addCloth, addRope, pushSoft, sane } from './softWorld.js';
+import { refineSheet, normalsOf, quarter, ropeCurve, tubePlan, tubeIndex, writeTube, chainPlan, linkMatrix, linkShape } from './softDraw.js';
+
+/** particles: the most one cloth may have, and the most that move at once; steps a second
+ * @type {Record<string, {one: number, all: number, rope: number, hz: number, low: boolean}>} */
+export const BUDGET = {
+	desktop: { one: 1024, all: 2400, rope: 96, hz: 60, low: false },
+	phone: { one: 400, all: 700, rope: 40, hz: 30, low: true },
+	xr: { one: 300, all: 500, rope: 32, hz: 30, low: true }
+};
+const SETTLE_S = 1; // simulated out of sight before it is first shown
+const FELL = 60; // metres from where it began: gone, not falling for ever
+const SCAN_MS = 400;
+const NEAR = 1.5;
+const MAX_ROWS = 64;
+
+/** uuid -> why a cloth or rope is not moving, for the Inspector ('big' | 'fell' | 'budget' | 'end')
+ * @type {import('svelte/store').Writable<Record<string, string>>} */
+export const softNotes = writable({});
+/** @param {string} uuid @param {string | null} why */
+function note(uuid, why) {
+	const had = get(softNotes)[uuid] ?? null;
+	if (had === why) return;
+	softNotes.update((m) => {
+		const next = { ...m };
+		if (why) next[uuid] = why;
+		else delete next[uuid];
+		return next;
+	});
+}
+
+/** @type {Map<string, any>} */
+const items = new Map();
+/** @type {any} */
+let RAPIER = null;
+/** @type {Promise<any> | null} */
+let loading = null;
+/** @type {import('../sim/queryWorld.js').QueryWorld | null} */
+let qw = null;
+/** @type {any[]} */
+let playerBodies = [];
+let revision = -1;
+let scannedAt = -1e9;
+let rowsAt = -1e9;
+let tier = '';
+let clock = 0;
+let last = 0;
+let owed = 0;
+let calm = 0;
+const stats = { steps: 0, stepMs: 0, builds: 0 };
+
+let windClock = 0;
+onWindTick((t) => (windClock = t));
+
+const budget = () => BUDGET[get(isVRMode) ? 'xr' : get(deviceClass) === 'desktop' ? 'desktop' : 'phone'];
+const _m = new THREE.Matrix4();
+const _v = new THREE.Vector3();
+const _o = new THREE.Vector3();
+
+/** @param {any} object @param {any} group */
+function shown(object, group) {
+	let n = object;
+	let on = true;
+	while (n && n !== group) {
+		if (!n.visible) on = false;
+		n = n.parent;
+	}
+	return n === group && on;
+}
+
+/** the matrix a cloth hangs by: its own, or the thing it is fastened to @param {any} it */
+function holdMatrix(it) {
+	const to = it.cfg.to;
+	if (to) {
+		if (!it.holder?.parent) {
+			const target = get(objectsGroup)?.getObjectByProperty('uuid', to.uuid);
+			it.holder = to.bone ? (target?.getObjectByName(to.bone) ?? null) : (target ?? null);
+		}
+		if (it.holder) {
+			it.holder.updateWorldMatrix(true, false);
+			return _m.fromArray(to.rel).premultiply(it.holder.matrixWorld);
+		}
+	}
+	it.object.updateWorldMatrix(true, false);
+	return _m.copy(it.object.matrixWorld);
+}
+
+/** one end of a rope, in the world @param {any} it @param {'a' | 'b'} side @param {any} out */
+function endAt(it, side, out) {
+	const end = it.cfg[side];
+	if (!end) return null;
+	const holder = side === 'a' ? 'holdA' : 'holdB';
+	let from = it.object;
+	if (end.uuid) {
+		if (!it[holder]?.parent) it[holder] = get(objectsGroup)?.getObjectByProperty('uuid', end.uuid) ?? null;
+		if (!it[holder]) return null;
+		from = it[holder];
+	}
+	from.updateWorldMatrix(true, false);
+	return out.fromArray(end.at).applyMatrix4(from.matrixWorld);
+}
+
+// ---- building ---------------------------------------------------------------------------------------------
+
+/** @param {any} geo @param {any} cfg @param {number} cap @param {any} scale */
+function clothShape(geo, cfg, cap, scale) {
+	const p = geo.type === 'PlaneGeometry' ? geo.parameters : null;
+	if (p && p.width && p.height && (p.widthSegments ?? 1) === 1 && (p.heightSegments ?? 1) === 1) {
+		// the cells are square in the WORLD: a stretched plane gets more of them along its long side
+		const { nu, nv } = gridFor(p.width * scale.x, p.height * scale.y, cfg.detail, cap);
+		const s = sheet(p.width, p.height, nu, nv);
+		return { particles: s.positions, triangles: s.index, grid: { nu, nv }, uvs: s.uvs, of: null, index: s.index, groups: null };
+	}
+	const pos = geo.attributes?.position;
+	if (!pos || !pos.count) return null;
+	const plain = (/** @type {any} */ a, /** @type {number} */ n) => {
+		const out = new Float32Array(pos.count * n);
+		if (a) for (let i = 0; i < pos.count; i++) for (let q = 0; q < n; q++) out[i * n + q] = a.getComponent(i, q);
+		return out;
+	};
+	if (pos.count > cap * 8) return null;
+	let positions = plain(pos, 3);
+	let uvs = plain(geo.attributes.uv, 2);
+	/** @type {Uint32Array} */
+	let index = geo.index ? Uint32Array.from(geo.index.array) : Uint32Array.from({ length: pos.count }, (_, i) => i);
+	let w = weld(positions, index);
+	if (w.particles.length / 3 > cap) return null;
+	// a mesh of a few big faces cannot fold: cut its faces until it has cells to fold along
+	const want = Math.min(cap, [120, 300, 700][cfg.detail - 1]);
+	let times = 0;
+	while ((w.particles.length / 3) * 3.6 < want * 1.8 && times < 6) {
+		const q = quarter(positions, uvs, index);
+		const next = weld(q.positions, q.index);
+		if (next.particles.length / 3 > cap) break;
+		({ positions, uvs, index } = q);
+		w = next;
+		times++;
+	}
+	const groups = geo.groups?.length ? geo.groups.map((/** @type {any} */ g) => ({ ...g, start: g.start * 4 ** times, count: g.count * 4 ** times })) : null;
+	return { particles: w.particles, triangles: w.triangles, grid: null, uvs, of: w.of, index, groups };
+}
+
+/** @param {any} it */
+function drop(it) {
+	undress(it);
+	if (it.soft && qw)
+		try {
+			qw.world.removeSoftBody(it.soft.body);
+		} catch {}
+	it.soft = null;
+	if (it.surface) {
+		it.surface.parent?.remove(it.surface);
+		it.surface.geometry.dispose();
+		it.surface.dispose?.();
+	}
+	it.surface = null;
+}
+/** the click on a drawn cloth is a click on its object @param {any} it */
+function dress(it) {
+	const { object } = it;
+	object.raycast = (/** @type {any} */ ray, /** @type {any[]} */ hits) => {
+		const s = it.surface;
+		if (!s || !it.drawn || editSession.uuid === object.uuid) return THREE.Mesh.prototype.raycast.call(object, ray, hits);
+		const n = hits.length;
+		(s.isInstancedMesh ? THREE.InstancedMesh : THREE.Mesh).prototype.raycast.call(s, ray, hits);
+		for (let i = n; i < hits.length; i++) {
+			hits[i].object = object;
+			delete hits[i].instanceId;
+		}
+	};
+	it.dressed = true;
+}
+/** @param {any} it */
+function undress(it) {
+	if (it.dressed) delete it.object.raycast;
+	it.dressed = false;
+}
+
+/** @param {any} it @param {any} geometry @param {number} [links] */
+function surfaceFor(it, geometry, links) {
+	const s = links ? new THREE.InstancedMesh(geometry, it.object.material, links) : new THREE.Mesh(geometry, it.object.material);
+	s.name = '__softVisual';
+	s.userData.local = true;
+	s.matrixAutoUpdate = false;
+	s.matrixWorldAutoUpdate = false;
+	s.raycast = () => {};
+	geometry.boundingSphere = new THREE.Sphere();
+	if (links) /** @type {any} */ (s).boundingSphere = new THREE.Sphere();
+	it.surface = s;
+	dress(it);
+}
+
+/** @param {any} it @param {{one: number, rope: number, low: boolean}} b */
+function buildCloth(it, b) {
+	const { object, cfg } = it;
+	const scale = object.getWorldScale(new THREE.Vector3());
+	const shape = clothShape(object.geometry, cfg, b.one, scale);
+	if (!shape) return note(object.uuid, 'big');
+	const m = holdMatrix(it).clone();
+	const n = shape.particles.length / 3;
+	const world = new Float32Array(n * 3);
+	for (let i = 0; i < n; i++) _v.fromArray(shape.particles, i * 3).applyMatrix4(m).toArray(world, i * 3);
+	const pins = pinned(shape.particles, cfg.pin, cfg.points);
+	it.pinPlaces = pins.map((i) => Array.from(shape.particles.subarray(i * 3, i * 3 + 3)));
+	const box = new THREE.Box3().setFromArray(world);
+	it.reach = box.getSize(new THREE.Vector3()).length() * 1.6 + 0.5;
+	// a cell's half: thin enough to lie close, thick enough not to be stepped through
+	const cell = Math.sqrt((it.reach * it.reach) / 8 / Math.max(1, n));
+	it.soft = addCloth(RAPIER, qw?.world, { particles: world, triangles: shape.triangles, pins, cloth: cfg, radius: Math.min(0.04, Math.max(0.008, cell * 0.25)) });
+	if (!it.soft) return note(object.uuid, 'big');
+	it.begin = box.getCenter(new THREE.Vector3());
+
+	// ---- drawn
+	let { index, uvs, of } = shape;
+	/** @type {{nu: number, nv: number} | null} */
+	const grid = shape.grid;
+	if (grid && !b.low) {
+		const fine = sheet(1, 1, grid.nu * 2 - 1, grid.nv * 2 - 1);
+		index = fine.index;
+		uvs = fine.uvs;
+		it.fine = new Float32Array(fine.positions.length);
+	} else it.fine = null;
+	const count = uvs.length / 2;
+	// a sheet is seen from both sides: a one-sided material draws the back as its own faces
+	const mats = Array.isArray(object.material) ? object.material : [object.material];
+	const back = mats.some((/** @type {any} */ x) => x?.side !== THREE.DoubleSide);
+	const geo = new THREE.BufferGeometry();
+	const verts = back ? count * 2 : count;
+	const uv = new Float32Array(verts * 2);
+	uv.set(uvs);
+	const idx = new Uint32Array(back ? index.length * 2 : index.length);
+	idx.set(index);
+	if (back) {
+		uv.set(uvs, count * 2);
+		for (let t = 0; t < index.length; t += 3) idx.set([index[t] + count, index[t + 2] + count, index[t + 1] + count], index.length + t);
+	}
+	geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(verts * 3), 3).setUsage(THREE.DynamicDrawUsage));
+	geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(verts * 3), 3).setUsage(THREE.DynamicDrawUsage));
+	geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+	geo.setIndex(new THREE.BufferAttribute(idx, 1));
+	for (const g of shape.groups ?? []) {
+		geo.addGroup(g.start, g.count, g.materialIndex);
+		if (back) geo.addGroup(g.start + index.length, g.count, g.materialIndex);
+	}
+	if (Array.isArray(object.material) && !shape.groups) geo.addGroup(0, idx.length, 0);
+	it.draw = { grid, of, index, count, back, triangles: shape.triangles, normals: it.fine ? new Float32Array(it.fine.length) : new Float32Array(n * 3) };
+	surfaceFor(it, geo);
+	note(object.uuid, null);
+}
+
+/** @param {any} it @param {{one: number, rope: number, low: boolean}} b */
+function buildRope(it, b) {
+	const { object, cfg } = it;
+	const a = endAt(it, 'a', new THREE.Vector3());
+	if (!a || (cfg.b && !endAt(it, 'b', _o))) return note(object.uuid, 'end');
+	it.length = cfg.length;
+	const to = cfg.b ? endAt(it, 'b', new THREE.Vector3()) : new THREE.Vector3(a.x, a.y - cfg.length, a.z);
+	const n = ropePoints(cfg.length, b.rope);
+	it.reach = cfg.length * 1.5 + 1;
+	it.begin = a.clone();
+	it.points = hang(a.toArray(), to.toArray(), cfg.length, n);
+	if (!cfg.still) {
+		it.soft = addRope(RAPIER, qw?.world, { points: it.points, rope: cfg, loose: !cfg.b });
+		it.pinPlaces = [];
+	}
+	const geo = new THREE.BufferGeometry();
+	if (cfg.style === 'chain') {
+		const plan = chainPlan(cfg.radius, cfg.length, b.low);
+		const l = linkShape(cfg.radius, b.low);
+		geo.setAttribute('position', new THREE.BufferAttribute(l.positions, 3));
+		geo.setAttribute('normal', new THREE.BufferAttribute(l.normals, 3));
+		geo.setAttribute('uv', new THREE.BufferAttribute(l.uvs, 2));
+		geo.setIndex(new THREE.BufferAttribute(l.index, 1));
+		surfaceFor(it, geo, plan.count);
+		it.surface.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+		it.draw = { chain: plan, curve: new Float32Array(Math.min(400, plan.count * 2 + 2) * 3) };
+	} else {
+		const plan = tubePlan(cfg.style, cfg.radius, cfg.length, b.low);
+		const size = plan.rings * (plan.sides + 1);
+		geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(size * 3), 3).setUsage(THREE.DynamicDrawUsage));
+		geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(size * 3), 3).setUsage(THREE.DynamicDrawUsage));
+		const uv = new Float32Array(size * 2);
+		// square texels: once around is a unit, so along is the length over the outline
+		const along = cfg.length / (Math.PI * 2 * cfg.radius);
+		for (let i = 0; i < size; i++) uv.set([(i % (plan.sides + 1)) / plan.sides, (Math.floor(i / (plan.sides + 1)) / (plan.rings - 1)) * along], i * 2);
+		geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+		geo.setIndex(new THREE.BufferAttribute(tubeIndex(plan.rings, plan.sides), 1));
+		surfaceFor(it, geo);
+		it.draw = { tube: plan, curve: new Float32Array(plan.rings * 3) };
+	}
+	it.ends = '';
+	note(object.uuid, null);
+}
+
+/** everything whose change means a new sheet or rope @param {any} object @param {any} cfg */
+function keyOf(object, cfg, /** @type {'cloth' | 'rope'} */ kind) {
+	const g = object.geometry;
+	object.updateWorldMatrix(true, false);
+	const s = object.getWorldScale(_v);
+	const { wind, ...rest } = cfg;
+	return (
+		kind + tier + JSON.stringify(rest) + '|' + (Array.isArray(object.material) ? object.material.length : (object.material?.side ?? 0)) +
+		(kind === 'cloth' ? '|' + g?.uuid + '|' + (g?.attributes?.position?.version ?? 0) + '|' + [s.x, s.y, s.z].map((v) => Math.round(v * 200)).join() : '')
+	);
+}
+
+/** the scene's cloths and ropes, as they are now @param {any} root */
+function scan(root) {
+	/** @type {Set<string>} */
+	const live = new Set();
+	root.traverse((/** @type {any} */ object) => {
+		if (!object.isMesh || !(object.userData?.cloth || object.userData?.rope)) return;
+		const kind = object.userData.cloth ? 'cloth' : 'rope';
+		const raw = object.userData[kind];
+		let it = items.get(object.uuid);
+		if (it && (it.object !== object || it.kind !== kind)) {
+			drop(it);
+			it = null;
+		}
+		if (!it) it = { object, kind, raw: null, cfg: null, key: '', soft: null, surface: null, age: 0 };
+		if (it.raw !== raw) {
+			it.raw = raw;
+			it.cfg = kind === 'cloth' ? clothOf(raw) : ropeOf(raw);
+			it.holder = it.holdA = it.holdB = null;
+			if (it.soft && it.cfg) it.soft.wind = it.cfg.wind;
+		}
+		if (!it.cfg) return;
+		live.add(object.uuid);
+		items.set(object.uuid, it);
+		const key = keyOf(object, it.cfg, kind);
+		if (it.key === key) return;
+		drop(it);
+		it.key = key;
+		it.stale = true;
+	});
+	for (const [uuid, it] of items)
+		if (!live.has(uuid)) {
+			drop(it);
+			items.delete(uuid);
+			note(uuid, null);
+		}
+}
+
+const needsEngine = () => [...items.values()].some((it) => it.kind === 'cloth' || !it.cfg.still);
+
+// ---- the world around it -------------------------------------------------------------------------------------
+
+/** how far an object reaches from its own origin, measured once per shape @type {Map<string, {key: string, r: number}>} */
+const reaches = new Map();
+/** @param {any} o */
+function reachOf(o) {
+	const key = [o.scale.x, o.scale.y, o.scale.z, o.geometry?.uuid, o.children.length].join();
+	const had = reaches.get(o.uuid);
+	if (had?.key === key) return had.r;
+	const box = new THREE.Box3().setFromObject(o);
+	const at = o.getWorldPosition(_o);
+	const r = box.isEmpty() ? -1 : Math.hypot(...['x', 'y', 'z'].map((k) => Math.max(Math.abs(/** @type {any} */ (box.min)[k] - /** @type {any} */ (at)[k]), Math.abs(/** @type {any} */ (box.max)[k] - /** @type {any} */ (at)[k]))));
+	reaches.set(o.uuid, { key, r });
+	return r;
+}
+
+/** the things near enough to touch, as following colliders @param {any} root */
+function surroundings(root) {
+	if (!qw) return;
+	const soft = [...items.values()].filter((it) => it.soft && !it.gone && (it.cfg.collide || it.kind === 'rope'));
+	/** @type {{d: number, o: any}[]} */
+	const near = [];
+	if (soft.some((it) => it.cfg.collide))
+		for (const o of root.children) {
+			const r = reachOf(o);
+			if (r < 0) continue;
+			o.getWorldPosition(_v);
+			let d = Infinity;
+			for (const it of soft) if (it.cfg.collide) d = Math.min(d, _v.distanceTo(it.centre ?? it.begin) - r - (it.radius ?? it.reach / 2));
+			if (d < NEAR) near.push({ d, o });
+		}
+	near.sort((a, b) => a.d - b.d);
+	const builds = qw.builds;
+	syncRows(qw, softRows(root, near.slice(0, MAX_ROWS).map((n) => n.o)));
+	if (qw.builds !== builds) calm = 0;
+	const g = /** @type {any} */ (get(scenePhysicsGround));
+	const h = g?.height ?? 0;
+	setGround(qw, g?.enabled ? 'g' + h : 'off', g?.enabled ? [{ cx: 0, cz: 0, hx: 2000, hz: 2000, top: h }] : [], GROUND_THICK);
+}
+
+/** people push cloth: a capsule each @returns {boolean} somebody near moved */
+function players() {
+	if (!qw) return false;
+	const at = playerPositions();
+	// this page's own view (the last one) is a body only while playing: a flying editor camera is not
+	if (at.length && !get(isLocked) && !get(isVRMode)) at.pop();
+	while (playerBodies.length > at.length) qw.world.removeRigidBody(playerBodies.pop());
+	let moved = false;
+	at.forEach((p, i) => {
+		const to = { x: p[0], y: p[1] - 0.8, z: p[2] };
+		if (!playerBodies[i]) {
+			playerBodies[i] = qw?.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(to.x, to.y, to.z));
+			qw?.world.createCollider(RAPIER.ColliderDesc.capsule(0.55, 0.26), playerBodies[i]);
+			moved = true;
+			return;
+		}
+		const was = playerBodies[i].translation();
+		const d = Math.hypot(was.x - to.x, was.y - to.y, was.z - to.z);
+		if (d > 0.002) moved = true;
+		// a teleport is not a sweep through everything between
+		if (d > 2) playerBodies[i].setTranslation(to, true);
+		playerBodies[i].setNextKinematicTranslation(to);
+	});
+	return moved;
+}
+
+// ---- stepping -------------------------------------------------------------------------------------------------
+
+/** a winch: the same rope, hanging where it hangs and moving as it moves, but this long. The engine reads a rope's
+ * length from the shape it is made in, so it is made anew and put back in place. @param {any} it @param {number} length */
+function reel(it, length) {
+	if (!qw) return;
+	const old = it.soft.body;
+	const [p, v] = [old.particlePositions(), old.particleVelocities()];
+	const n = it.soft.count;
+	const made = addRope(RAPIER, qw.world, { points: hang([0, 0, 0], [0, -length, 0], length, n), rope: { ...it.cfg, length }, loose: !it.cfg.b });
+	for (let i = 0; i < n; i++) {
+		made.body.setParticlePosition(i, { x: p[i * 3], y: p[i * 3 + 1], z: p[i * 3 + 2] });
+		made.body.setParticleVelocity(i, { x: v[i * 3], y: v[i * 3 + 1], z: v[i * 3 + 2] });
+	}
+	qw.world.removeSoftBody(old);
+	it.soft = made;
+	it.length = length;
+	it.held = [];
+}
+
+/** pins and ends to where they are held now @param {any} it @returns {boolean} moved */
+function hold(it) {
+	const { cfg, object } = it;
+	const { soft } = it;
+	const how = driven.get(object.uuid);
+	let moved = false;
+	/** @param {number} i @param {number} k the pin */
+	const target = (i, k) => {
+		const was = (it.held ??= [])[k];
+		if (was && was.distanceToSquared(_v) < 1e-10) return;
+		// moved further than it could have been carried: it is somewhere else now, so it starts again there
+		if (was && was.distanceTo(_v) > Math.max(2, it.reach)) it.stale = true;
+		(it.held[k] ??= new THREE.Vector3()).copy(_v);
+		it.soft.body.setParticleKinematicTarget(i, _v);
+		moved = true;
+	};
+	if (it.kind === 'cloth') {
+		const go = how?.go === true;
+		if (go !== !!it.gone_) {
+			it.gone_ = go;
+			for (const i of soft.pins) soft.body.setParticlePinned(i, !go);
+			it.held = [];
+			// pinned again: it is put back where it hangs
+			if (!go) it.stale = true;
+			moved = true;
+		}
+		if (go) return moved;
+		if (!soft.pins.length) return moved;
+		const m = holdMatrix(it).clone();
+		soft.pins.forEach((/** @type {number} */ i, /** @type {number} */ k) => {
+			_v.fromArray(it.pinPlaces[k]).applyMatrix4(m);
+			target(i, k);
+		});
+	} else {
+		if (!endAt(it, 'a', _v)) return moved;
+		const length = how?.length ?? cfg.length;
+		if (Math.abs(length - it.length) > it.length * 0.004) reel(it, length);
+		target(0, 0);
+		if (cfg.b && endAt(it, 'b', _v)) target(soft.count - 1, 1);
+	}
+	return moved;
+}
+
+/** the air a step reads @param {number} x @param {number} y @param {number} z @param {number[]} out */
+const air = (x, y, z, out) => windAt(x, y, z, clock, out);
+
+/** @param {any[]} soft @param {number} dt */
+function step(soft, dt) {
+	if (!qw) return;
+	const blow = hasWind() ? air : null;
+	for (const it of soft) {
+		const how = driven.get(it.object.uuid);
+		it.soft.wind = it.cfg.wind * (how?.wind ?? 1);
+		pushSoft(it.soft, blow, dt);
+	}
+	qw.world.timestep = dt;
+	qw.world.step();
+	stats.steps++;
+	clock += dt;
+}
+
+/** @param {any} root @param {any} camera */
+function move(root, camera) {
+	if (!qw || !RAPIER) return;
+	const b = budget();
+	let dt = windClock - last;
+	last = windClock;
+	// the shared clock turned over, or this tab slept: carry on from here
+	if (!(dt >= 0 && dt < 0.5)) dt = dt === 0 ? 0 : 1 / 60;
+	if (simHeld()) dt = 0;
+	const group = get(objectsGroup);
+	const all = [...items.values()].filter((it) => it.soft && !it.gone);
+	for (const it of all) it.on = shown(it.object, group);
+	// over the budget, the ones furthest away hold their shape
+	const eye = camera?.getWorldPosition ? camera.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3();
+	all.sort((p, q) => (p.centre ?? p.begin).distanceToSquared(eye) - (q.centre ?? q.begin).distanceToSquared(eye));
+	let used = 0;
+	for (const it of all) {
+		const fits = used + it.soft.count <= b.all || used === 0;
+		if (it.on && fits) used += it.soft.count;
+		if (it.on) note(it.object.uuid, fits ? null : 'budget');
+		const run = it.on && fits;
+		if (it.run !== run) {
+			it.run = run;
+			it.soft.body.setEnabled(run);
+			calm = 0;
+		}
+	}
+	const soft = all.filter((it) => it.run);
+	const fresh = soft.filter((it) => it.age < SETTLE_S);
+	const tick = 1 / b.hz;
+	if (fresh.length && dt > 0) {
+		// settling happens out of sight and faster than the clock; what already hangs does not run ahead with it
+		const rest = soft.filter((it) => it.age >= SETTLE_S);
+		for (const it of rest) it.soft.body.setEnabled(false);
+		clock = windClock - SETTLE_S;
+		for (const it of fresh) hold(it);
+		const t0 = performance.now();
+		for (let i = 0; i < 12 && performance.now() - t0 < 10; i++) {
+			for (const it of fresh) it.age += tick;
+			step(fresh, tick);
+		}
+		for (const it of rest) it.soft.body.setEnabled(true);
+		calm = 0;
+	}
+	const follow = followMoving(qw) > 0;
+	const people = players();
+	let pulled = false;
+	for (const it of soft) if (hold(it)) pulled = true;
+	const windy = hasWind() && soft.some((it) => it.cfg.wind > 0);
+	if (follow || people || pulled || windy) calm = 0;
+	if (!soft.length || calm > 1.2) return;
+	owed = Math.min(owed + dt, tick * 3);
+	clock = windClock - owed;
+	let stepped = false;
+	const t0 = performance.now();
+	while (owed >= tick) {
+		step(soft, tick);
+		owed -= tick;
+		stepped = true;
+	}
+	if (!stepped) return;
+	stats.stepMs = stats.stepMs * 0.9 + (performance.now() - t0) * 0.1;
+	let quick = 0;
+	for (const it of soft) {
+		const p = it.soft.body.particlePositions();
+		const was = it.points;
+		if (was && was.length === p.length) for (let i = 0; i < p.length; i++) quick = Math.max(quick, Math.abs(p[i] - was[i]));
+		else quick = 1;
+		it.points = p;
+		it.fresh = true;
+		if (!sane(p, it.reach * 3)) {
+			// it blew apart: hung again from the authored shape
+			it.stale = true;
+		} else if (Math.hypot(p[0] - it.begin.x, p[1] - it.begin.y, p[2] - it.begin.z) > FELL && !it.soft.pins.length) {
+			it.gone = true;
+			it.soft.body.setEnabled(false);
+			note(it.object.uuid, 'fell');
+		}
+	}
+	// under 3 mm/s everywhere for a while, with nothing pushing: it rests until something does
+	calm = quick < 0.003 * tick * 3 ? calm + dt : 0;
+}
+
+// ---- drawing ---------------------------------------------------------------------------------------------------
+
+/** @param {any} it */
+function write(it) {
+	const p = it.points;
+	const s = it.surface;
+	if (!p || !s) return;
+	const geo = s.geometry;
+	const box = new THREE.Box3().setFromArray(p);
+	const ball = box.getBoundingSphere(new THREE.Sphere());
+	it.centre = ball.center.clone();
+	it.radius = ball.radius;
+	ball.radius += (it.cfg.radius ?? 0.02) * 4;
+	geo.boundingSphere.copy(ball);
+	if (it.kind === 'cloth') {
+		const d = it.draw;
+		const pos = geo.attributes.position;
+		const nrm = geo.attributes.normal;
+		if (it.fine) {
+			refineSheet(p, d.grid.nu, d.grid.nv, it.fine);
+			normalsOf(it.fine, d.index, d.normals);
+			pos.array.set(it.fine);
+			nrm.array.set(d.normals);
+		} else {
+			normalsOf(p, d.triangles, d.normals);
+			if (!d.of) {
+				pos.array.set(p);
+				nrm.array.set(d.normals);
+			} else
+				for (let v = 0; v < d.count; v++)
+					for (let q = 0; q < 3; q++) {
+						pos.array[v * 3 + q] = p[d.of[v] * 3 + q];
+						nrm.array[v * 3 + q] = d.normals[d.of[v] * 3 + q];
+					}
+		}
+		if (d.back) {
+			const n = d.count * 3;
+			pos.array.copyWithin(n, 0, n);
+			for (let i = 0; i < n; i++) nrm.array[n + i] = -nrm.array[i];
+		}
+		pos.needsUpdate = nrm.needsUpdate = true;
+		return;
+	}
+	const d = it.draw;
+	const m = d.curve.length / 3;
+	ropeCurve(p, m, d.curve);
+	const f = frames(d.curve);
+	if (d.chain) {
+		s.boundingSphere.copy(ball);
+		const mat = /** @type {number[]} */ ([]);
+		for (let i = 0; i < d.chain.count; i++) {
+			linkMatrix(d.curve, f, (i + 0.5) / d.chain.count, !!(i & 1), d.chain.size, mat);
+			s.instanceMatrix.array.set(mat, i * 16);
+		}
+		s.instanceMatrix.needsUpdate = true;
+	} else {
+		writeTube(d.curve, f, it.cfg.radius, d.tube, geo.attributes.position.array, geo.attributes.normal.array);
+		geo.attributes.position.needsUpdate = geo.attributes.normal.needsUpdate = true;
+	}
+}
+
+/** a still rope is a curve and nothing else: drawn again only when an end or its length moves @param {any} it */
+function still(it) {
+	const a = endAt(it, 'a', new THREE.Vector3());
+	const b = it.cfg.b ? endAt(it, 'b', new THREE.Vector3()) : a?.clone().setY(a.y - it.cfg.length);
+	if (!a || !b) return;
+	const length = driven.get(it.object.uuid)?.length ?? it.cfg.length;
+	const key = [...a.toArray(), ...b.toArray(), length].map((v) => Math.round(v * 1e4)).join();
+	if (it.ends === key) return;
+	it.ends = key;
+	it.points = hang(a.toArray(), b.toArray(), length, it.points.length / 3);
+	it.fresh = true;
+}
+
+/**
+ * Once a frame from the simulation tick (sim/runtime.js, behind softProps' check).
+ * @param {any} root @param {any} camera @param {number} now ms
+ */
+export function tickSoft(root, camera, now) {
+	if (!root) return;
+	const nowTier = String(BUDGET.desktop === budget() ? 'd' : BUDGET.phone === budget() ? 'p' : 'x');
+	const rev = get(sceneRevision);
+	if (nowTier !== tier || rev !== revision || now - scannedAt > 2000) {
+		tier = nowTier;
+		revision = rev;
+		scannedAt = now;
+		scan(root);
+	}
+	if (!items.size) {
+		if (qw) stop();
+		return;
+	}
+	if (needsEngine() && !RAPIER) {
+		loading ??= rapierModule().then(
+			(R) => (RAPIER = R),
+			() => (loading = null)
+		);
+	}
+	if (RAPIER && !qw && needsEngine()) {
+		qw = createQueryWorld(RAPIER);
+		last = windClock;
+	}
+	const g = get(sceneGravity);
+	if (qw && qw.world.gravity.y !== g) {
+		qw.world.gravity = { x: 0, y: g, z: 0 };
+		calm = 0;
+	}
+	for (const it of items.values()) {
+		if (!it.stale || (!qw && (it.kind === 'cloth' || !it.cfg.still))) continue;
+		drop(it);
+		it.stale = it.gone = it.gone_ = false;
+		it.age = 0;
+		it.run = undefined;
+		it.held = [];
+		it.points = null;
+		(it.kind === 'cloth' ? buildCloth : buildRope)(it, budget());
+		stats.builds++;
+		calm = 0;
+		rowsAt = -1e9;
+	}
+	if (qw) {
+		if (now - rowsAt > SCAN_MS) {
+			rowsAt = now;
+			surroundings(root);
+		}
+		move(root, camera);
+	}
+	for (const it of items.values()) {
+		if (it.kind === 'rope' && it.cfg.still && it.surface) still(it);
+		if (it.fresh) {
+			it.fresh = false;
+			write(it);
+			it.ready = true;
+		}
+	}
+	hook();
+}
+
+/** the scene has none left */
+function stop() {
+	for (const it of items.values()) drop(it);
+	items.clear();
+	reaches.clear();
+	if (qw) freeQueryWorld(qw);
+	qw = null;
+	playerBodies = [];
+	softNotes.set({});
+}
+
+/** @type {any[]} */
+const hidden = [];
+let depth = 0;
+/** @type {any} */
+let hooked = null;
+/** @type {any} */
+let before = null;
+/** @type {any} */
+let after = null;
+
+function restore() {
+	for (let i = 0; i < hidden.length; i += 2) hidden[i].drawRange.count = hidden[i + 1];
+	hidden.length = 0;
+}
+/** is it what the eye should see now (not while its mesh is being edited)? @param {any} it */
+const visibleNow = (it) => it.surface && it.ready && !it.gone && (it.kind === 'rope' && it.cfg.still ? true : it.age >= SETTLE_S) && editSession.uuid !== it.object.uuid;
+
+/** @param {any[]} args */
+function onBefore(...args) {
+	const scene = args[1];
+	before?.apply(scene, args);
+	if (depth++ > 0) return;
+	restore();
+	const group = get(objectsGroup);
+	for (const it of items.values()) {
+		const s = it.surface;
+		if (!s) continue;
+		const { object } = it;
+		it.drawn = !!visibleNow(it);
+		s.visible = it.drawn && shown(object, group);
+		if (!it.drawn) continue;
+		if (s.parent !== scene) scene.add(s);
+		s.layers.mask = object.layers.mask;
+		s.material = object.material;
+		s.castShadow = object.castShadow;
+		s.receiveShadow = object.receiveShadow;
+		s.renderOrder = object.renderOrder;
+		const dr = object.geometry.drawRange;
+		// two cloths may share one geometry: only its first keeper knows the real count
+		if (hidden.includes(object.geometry)) continue;
+		hidden.push(object.geometry, dr.count);
+		dr.count = 0;
+	}
+}
+/** @param {any[]} args */
+function onAfter(...args) {
+	if (--depth <= 0) {
+		depth = 0;
+		restore();
+	}
+	after?.apply(args[1], args);
+}
+function hook() {
+	const scene = /** @type {any} */ (get(globalScene));
+	if (!scene || hooked === scene) return;
+	const proto = THREE.Object3D.prototype;
+	before = scene.onBeforeRender !== proto.onBeforeRender ? scene.onBeforeRender : null;
+	after = scene.onAfterRender !== proto.onAfterRender ? scene.onAfterRender : null;
+	scene.onBeforeRender = onBefore;
+	scene.onAfterRender = onAfter;
+	hooked = scene;
+}
+
+/** what is drawn for this object now, or null (outline, export) @param {string} uuid */
+export function softSurfaceOf(uuid) {
+	const it = items.get(uuid);
+	return it?.drawn ? it.surface : null;
+}
+/** the shape seen now, in the object's own space, for a file export @param {any} object @returns {any} */
+export function softExportGeometry(object) {
+	const it = items.get(object?.uuid);
+	const s = it?.surface;
+	if (!s || !it.ready) return null;
+	object.updateWorldMatrix(true, false);
+	const back = object.matrixWorld.clone().invert();
+	if (!s.isInstancedMesh) return s.geometry.clone().applyMatrix4(back);
+	/** @type {any} */
+	const one = s.geometry;
+	const n = one.attributes.position.count;
+	const out = new THREE.BufferGeometry();
+	for (const [name, size] of [['position', 3], ['normal', 3], ['uv', 2]]) out.setAttribute(/** @type {string} */ (name), new THREE.BufferAttribute(new Float32Array(n * Number(size) * s.count), Number(size)));
+	const index = new Uint32Array(one.index.count * s.count);
+	for (let i = 0; i < s.count; i++) {
+		const link = one.clone().applyMatrix4(new THREE.Matrix4().fromArray(s.instanceMatrix.array, i * 16).premultiply(back));
+		for (const name of ['position', 'normal', 'uv']) /** @type {any} */ (out.attributes)[name].array.set(link.attributes[name].array, i * link.attributes[name].array.length);
+		for (let k = 0; k < one.index.count; k++) index[i * one.index.count + k] = one.index.array[k] + i * n;
+		link.dispose();
+	}
+	out.setIndex(new THREE.BufferAttribute(index, 1));
+	return out;
+}
+/** how hard a rope is pulled, 0 slack .. 1 taut, and how long it is drawn @param {string} uuid */
+export function ropeState(uuid) {
+	const it = items.get(uuid);
+	if (!it || it.kind !== 'rope' || !it.points) return null;
+	const p = it.points;
+	const e = p.length - 3;
+	const span = Math.hypot(p[e] - p[0], p[e + 1] - p[1], p[e + 2] - p[2]);
+	const length = driven.get(uuid)?.length ?? it.cfg.length;
+	return { tension: Math.min(1, Math.max(0, span / length)), length, span };
+}
+/** test / bench seam */
+export function softState() {
+	return {
+		...stats,
+		calm,
+		engine: !!RAPIER,
+		colliders: qw ? [...qw.rows.values()].filter((r) => r.body).length : 0,
+		items: [...items.values()].map((it) => ({ uuid: it.object.uuid, kind: it.kind, drawn: !!it.drawn, run: !!it.run, age: it.age, particles: it.soft?.count ?? 0, points: it.points ? Array.from(it.points) : null }))
+	};
+}

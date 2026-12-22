@@ -1,0 +1,4 @@
+// The cloth and rope chunk (softProps.js loads it).
+export * from './softRuntime.js';
+export { clothOf, FABRICS, PIN_MODES } from './clothCore.js';
+export { ropeOf, ROPE_STYLES } from './ropeCore.js';

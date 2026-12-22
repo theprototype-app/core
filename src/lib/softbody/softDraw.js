@@ -133,9 +133,9 @@ export const STRANDS = 3;
  * @param {string} style @param {number} radius @param {number} length @param {boolean} low */
 export function tubePlan(style, radius, length, low) {
 	const strands = style === 'rope' && !low;
-	const sides = strands ? 12 : low ? 6 : 10;
+	const sides = strands ? 18 : low ? 6 : 10;
 	const lay = radius * 9;
-	const rings = Math.max(8, Math.min(low ? 120 : strands ? 700 : 240, Math.ceil(strands ? (length / lay) * 10 : length / Math.max(0.02, radius * 3)) + 1));
+	const rings = Math.max(8, Math.min(low ? 120 : strands ? 700 : 240, Math.ceil(strands ? (length / lay) * 12 : length / Math.max(0.02, radius * 3)) + 1));
 	// a very long rope has too few rings for its true lay: the strands run longer rather than break up
 	const turns = strands ? Math.min(length / lay, (rings - 1) / 8) : 0;
 	return { sides, rings, turns, strands };
@@ -163,15 +163,24 @@ export function writeTube(c, f, radius, plan, pos, nrm) {
 		const twist = (r / (rings - 1)) * turns * Math.PI * 2;
 		for (let s = 0; s <= sides; s++, k += 3) {
 			const th = (s / sides) * Math.PI * 2;
-			// three strands: the outline swells three times around, and that turns along the rope
-			const lobe = strands ? STRANDS * (th - twist) : 0;
-			const rad = strands ? radius * (0.86 + 0.14 * Math.cos(lobe)) : radius;
-			// how the outline leans: the normal turns towards the groove
-			const lean = strands ? (0.14 * STRANDS * Math.sin(lobe)) / (0.86 + 0.14 * Math.cos(lobe)) : 0;
-			const cs = Math.cos(th);
-			const sn = Math.sin(th);
-			const nx = cs - lean * sn;
-			const ny = sn + lean * cs;
+			const cs = Math.cos(th + twist);
+			const sn = Math.sin(th + twist);
+			let rad = radius;
+			let nx = cs;
+			let ny = sn;
+			if (strands) {
+				// three round strands side by side, turning along the rope: each side of the outline lies on the
+				// strand it faces, with a sharp groove where two meet
+				const third = (Math.PI * 2) / STRANDS;
+				const mid = Math.round(th / third) * third;
+				const off = th - mid;
+				const half = radius / 2;
+				rad = half * Math.cos(off) + Math.sqrt(Math.max(0, half * half * (1 - Math.sin(off) ** 2)));
+				if (Math.abs(Math.abs(off) - third / 2) > 1e-6) {
+					nx = cs * rad - Math.cos(mid + twist) * half;
+					ny = sn * rad - Math.sin(mid + twist) * half;
+				}
+			}
 			const l = Math.hypot(nx, ny);
 			for (let q = 0; q < 3; q++) {
 				const u = f.u[r * 3 + q];

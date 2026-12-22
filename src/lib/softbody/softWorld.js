@@ -57,7 +57,6 @@ export function addCloth(RAPIER, world, o) {
 	desc
 		// on by default for a mesh, and it holds the whole sheet flat like a board
 		.setShapeMatching(false)
-		.setAdditionalSolverIterations(2)
 		.setMaterial(clothMaterial(RAPIER, cloth))
 		.setMass(Math.max(1e-3, area * cloth.weight))
 		.setPinnedParticles(new Uint32Array(pins))

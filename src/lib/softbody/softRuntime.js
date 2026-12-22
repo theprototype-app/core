@@ -71,6 +71,7 @@ let clock = 0;
 let last = 0;
 let owed = 0;
 let calm = 0;
+let slow = false;
 const stats = { steps: 0, stepMs: 0, builds: 0 };
 
 let windClock = 0;
@@ -543,7 +544,8 @@ function move(root, camera) {
 	all.sort((p, q) => (p.centre ?? p.begin).distanceToSquared(eye) - (q.centre ?? q.begin).distanceToSquared(eye));
 	let used = 0;
 	for (const it of all) {
-		const fits = used + it.soft.count <= b.all || used === 0;
+		// one that has not settled yet always gets to (that is out of sight, in slices): it holds a hung shape, not a flat one
+		const fits = used + it.soft.count <= b.all || used === 0 || it.age < SETTLE_S;
 		if (it.on && fits) used += it.soft.count;
 		if (it.on) note(it.object.uuid, fits ? null : 'budget');
 		const run = it.on && fits;
@@ -555,7 +557,10 @@ function move(root, camera) {
 	}
 	const soft = all.filter((it) => it.run);
 	const fresh = soft.filter((it) => it.age < SETTLE_S);
-	const tick = 1 / b.hz;
+	// a step that costs too much of a frame runs half as often (the drawing between steps stays smooth), and comes back
+	// only when it would clearly fit
+	if (slow ? stats.stepMs < 2.5 : stats.stepMs > 5) slow = !slow;
+	const tick = 1 / (slow ? Math.min(30, b.hz) : b.hz);
 	if (fresh.length && dt > 0) {
 		// settling happens out of sight and faster than the clock; what already hangs does not run ahead with it
 		const rest = soft.filter((it) => it.age >= SETTLE_S);
@@ -580,22 +585,24 @@ function move(root, camera) {
 	owed = Math.min(owed + dt, tick * 3);
 	clock = windClock - owed;
 	let stepped = false;
+	let ran = 0;
 	const t0 = performance.now();
 	while (owed >= tick) {
 		step(soft, tick);
 		owed -= tick;
 		stepped = true;
+		ran++;
 	}
-	if (!stepped) return;
-	stats.stepMs = stats.stepMs * 0.9 + (performance.now() - t0) * 0.1;
+	if (!stepped) return blend(soft, owed / tick);
+	stats.stepMs = stats.stepMs * 0.95 + ((performance.now() - t0) / ran) * 0.05;
 	let quick = 0;
 	for (const it of soft) {
 		const p = it.soft.body.particlePositions();
 		const was = it.points;
 		if (was && was.length === p.length) for (let i = 0; i < p.length; i++) quick = Math.max(quick, Math.abs(p[i] - was[i]));
 		else quick = 1;
+		it.was = was?.length === p.length ? was : p;
 		it.points = p;
-		it.fresh = true;
 		if (!sane(p, it.reach * 3)) {
 			// it blew apart: hung again from the authored shape
 			it.stale = true;
@@ -607,13 +614,26 @@ function move(root, camera) {
 	}
 	// under 3 mm/s everywhere for a while, with nothing pushing: it rests until something does
 	calm = quick < 0.003 * tick * 3 ? calm + dt : 0;
+	blend(soft, owed / tick);
+}
+
+/** what is drawn between two steps: that far from the one before to the last one @param {any[]} soft @param {number} k */
+function blend(soft, k) {
+	const t = Math.min(1, Math.max(0, k));
+	for (const it of soft) {
+		const [a, b] = [it.was, it.points];
+		if (!a || !b) continue;
+		const out = (it.shown = it.shown?.length === b.length ? it.shown : new Float32Array(b.length));
+		for (let i = 0; i < b.length; i++) out[i] = a[i] + (b[i] - a[i]) * t;
+		it.fresh = true;
+	}
 }
 
 // ---- drawing ---------------------------------------------------------------------------------------------------
 
 /** @param {any} it */
 function write(it) {
-	const p = it.points;
+	const p = it.kind === 'rope' && it.cfg.still ? it.points : (it.shown ?? it.points);
 	const s = it.surface;
 	if (!p || !s) return;
 	const geo = s.geometry;
@@ -723,7 +743,7 @@ export function tickSoft(root, camera, now) {
 		it.age = 0;
 		it.run = undefined;
 		it.held = [];
-		it.points = null;
+		it.points = it.was = it.shown = null;
 		(it.kind === 'cloth' ? buildCloth : buildRope)(it, budget());
 		stats.builds++;
 		calm = 0;

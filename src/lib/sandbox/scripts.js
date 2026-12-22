@@ -462,9 +462,11 @@ export function compileInGuest(key, shape, body, slotKey = '') {
 export function forgetCompiled() {
 	slotOfId.clear();
 	textOfId.clear();
+	if (guest?.disposed) guest = null;
 	for (const st of states.values()) {
 		st.sent.clear();
-		if (st.guest && !st.guest.disposed) st.guest.callEntry('__forgetAll');
+		if (st.guest?.disposed) st.guest = null; // its engine is gone: let its memory go too
+		st.guest?.callEntry('__forgetAll');
 	}
 }
 

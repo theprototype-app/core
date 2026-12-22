@@ -304,6 +304,7 @@ async function load(node) {
 	} catch (error) {
 		if (seq !== entry.seq) return;
 		runtime.stop(id);
+		if (entry.scope?.dead) entry.scope = null; // a paused file must not keep the old engine's memory
 		releaseLoadRegs(entry);
 		setStatus(id, { status: 'error', errors: [{ message: String(/** @type {any} */ (error)?.message ?? error), line: 0, col: 0, level: 'error' }] });
 		return;

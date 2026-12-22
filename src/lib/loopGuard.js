@@ -166,6 +166,24 @@ export function codeMask(code) {
 }
 
 /**
+ * Are brackets nested deeper than `max` anywhere in this source? (malformed source: no, its own error says more)
+ * @param {string} code @param {number} max
+ */
+export function nestedPast(code, max) {
+	let depth = 0;
+	let past = false;
+	walk(code, 0, (_i, ch) => {
+		if (ch === '(' || ch === '[' || ch === '{') {
+			if (++depth > max) {
+				past = true;
+				return 'stop';
+			}
+		} else if (depth > 0 && (ch === ')' || ch === ']' || ch === '}')) depth--;
+	});
+	return past;
+}
+
+/**
  * Index of the bracket matching the one at `open`, or -1. Strings and comments inside are
  * skipped, which is the entire point of doing this with the scanner rather than a regex.
  * @param {string} code @param {number} open

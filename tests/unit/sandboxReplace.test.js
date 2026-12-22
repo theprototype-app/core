@@ -152,6 +152,43 @@ describe('the code that did it is stopped', () => {
 		offR();
 	});
 
+	it('code that catches the break gets nothing more from the app', async () => {
+		let acts = 0;
+		const g = engine.newGuest({ brk: () => (run(DEEP_PARSE('caught')), 1), act: () => ++acts }, [
+			`Object.defineProperty(globalThis, '__p', { value: () => { try { __bridge.call('brk'); } catch (e) {} for (;;) { try { __bridge.call('act'); } catch (e) {} } } });`
+		]);
+		expect(() => g.callEntry('__p')).toThrow(engine.SandboxReset);
+		expect(acts).toBe(0);
+		await loadSandbox();
+		expect(run(HONEST)).toBe(HONEST_OUT);
+	});
+
+	it('foreign code that has the app call code made here is the one that is paused', async () => {
+		const slot = engine.foreignSlot('kit:blame', 'A kit');
+		const text = DEEP_PARSE('made here, called by the kit');
+		const g = engine.newForeignGuest('kit:blame', { other: () => (run(text), 1) }, [
+			`Object.defineProperty(globalThis, '__p', { value: () => __bridge.encode(__bridge.call('other')) });`
+		]);
+		const old = slot.rt;
+		expect(() => g.callEntry('__p')).toThrow();
+		expect(slot.paused).toBe(true);
+		expect(engine.codeStopped('"use strict";\n' + text) || engine.codeStopped(text)).toBe(false);
+		expect(slot.rt).not.toBe(old); // the broken engine is let go, also by a paused slot
+		await loadSandbox();
+		engine.resumeForeign('kit:blame');
+	});
+
+	it('the same code twice on the stack counts once', async () => {
+		let deep = 0;
+		const g = engine.newGuest({ again: () => (deep++ ? (run(DEEP_PARSE('twice')), 1) : g.callEntry('__p')) }, [
+			`Object.defineProperty(globalThis, '__p', { value: () => __bridge.encode(__bridge.call('again')) });`
+		]);
+		g.source = 'code that calls itself through the app';
+		expect(() => g.callEntry('__p')).toThrow();
+		expect(engine.codeStopped(g.source)).toBe(false);
+		await loadSandbox();
+	});
+
 	it('a behaviour: its handler is stopped, the file says so, another file loads', async () => {
 		const bad = `export default behaviour({ boom() { return new Function('return ' + '('.repeat(100000) + '1' + ')'.repeat(100000))(); } });`;
 		const good = `export default behaviour({ hi() { return 'hi'; } });`;
@@ -180,6 +217,7 @@ describe('size limits before the engine', () => {
 		expect(renderCustomInGuest((markMadeHere(deep), deep), {}, {})).toEqual({ error: 'stack overflow' });
 		expect(run('return ' + '['.repeat(200) + ']'.repeat(200) + '.length;')).toBe(1);
 		expect(run(`return ${JSON.stringify('([{'.repeat(400))}.length; // ${'('.repeat(400)}`)).toBe(1200); // text and comments do not count
+		expect(engine.nestedTooDeep('f(`https://x.y/${a}`);\n'.repeat(400) + 'const r = /[(]/;\n'.repeat(400))).toBe(false);
 		expect(resets).toBe(0);
 		off();
 	});

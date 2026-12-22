@@ -7,7 +7,7 @@
 // add a script, a handler, a link or anything that loads a URL. Not covered (documented): event
 // listeners (accepted and ignored), timers, images by URL, reading layout.
 
-import { newGuest, newForeignGuest, loadSandbox, sandboxReady, foreignPlay, nestedTooDeep, SandboxReset, TOO_DEEP } from './engine.js';
+import { newGuest, newForeignGuest, loadSandbox, sandboxReady, foreignPlay, onSandboxReset, nestedTooDeep, SandboxReset, TOO_DEEP } from './engine.js';
 import { verdictFor, refusalText } from './capabilities.js';
 import { originOf, foreignKeyOf } from './madeHere.js';
 import { buildSanitized, sanitizeCss } from './sanitize.js';
@@ -31,6 +31,11 @@ const ops = {
 /** 116: HUD code that was not made here renders in a foreign runtime: its kit's own, or the shared one
  * @type {Map<string, any>} */
 const foreignGuests = new Map();
+// a replaced engine's guests are let go with it
+onSandboxReset(() => {
+	if (guest?.disposed) guest = null;
+	for (const [key, g] of foreignGuests) if (g.disposed) foreignGuests.delete(key);
+});
 
 /** @param {string} [foreignKey] the foreign slot key ('' = made here) @param {string} [name] */
 function hudGuest(foreignKey = '', name) {

@@ -583,6 +583,43 @@ export default {
 			},
 			card: 'AnimationNode'
 		},
+		// WETNESS: how wet one object looks (weather/wetRuntime.js draws it); wire a number in to soak or dry it
+		{
+			type: 'wetness',
+			label: 'Wetness',
+			defaults: { amount: 1, rain: true },
+			params: [
+				{ key: 'amount', kind: 'range', min: 0, max: 1, step: 0.01, doc: '0 = dry, 1 = soaked' },
+				{ key: 'rain', kind: 'toggle', label: 'rain reaches it too' }
+			],
+			note: 'Changes the look only: darker, smoother, a film of water. Works on Standard and Physical materials.',
+			sockets: { out: 'effect', in: { amount: 'number' } },
+			aliases: ['wet', 'soak', 'dry'],
+			flags: ['poseFree', 'directTarget'],
+			tick(anim, { object, data }, rt) {
+				rt.noteWet(object.uuid, data.amount, data.rain);
+			},
+			card: 'AnimationNode'
+		},
+		// WET ZONE: a ball round the object where things dry (a fire, a sun lamp) or get wet (a sprinkler, a waterfall)
+		{
+			type: 'wetzone',
+			label: 'Wet Zone',
+			defaults: { does: 'dries', radius: 3, strength: 1 },
+			params: [
+				{ key: 'does', kind: 'select', options: ['dries', 'wets'], doc: 'dries for a fire or a lamp, wets for a sprinkler or a waterfall' },
+				{ key: 'radius', kind: 'range', min: 0.1, max: 50, step: 0.1, doc: 'metres' },
+				{ key: 'strength', kind: 'range', min: 0, max: 1, step: 0.01 }
+			],
+			note: 'Connect it to a fire to keep the ground round it dry in the rain. The four nearest to you are drawn.',
+			sockets: { out: 'effect', in: { radius: 'number', strength: 'number' } },
+			aliases: ['heat', 'sprinkler'],
+			flags: ['poseFree', 'directTarget'],
+			tick(anim, { object, data }, rt) {
+				rt.noteWetZone(anim.id + '|' + object.uuid, object, data.radius, data.does === 'wets' ? data.strength : -data.strength);
+			},
+			card: 'AnimationNode'
+		},
 		// 85 N5: FLOWING WATER — the material's maps scroll with the current and the surface swells;
 		// a mesh with no normal map borrows the procedural ripples (the Water preset's)
 		{

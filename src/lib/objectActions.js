@@ -1022,6 +1022,11 @@ registerHistoryKind('props', (entry, state) => {
 		else delete object.userData.bubbles;
 		if (peer) peer.send({ type: 'objectparams', parameter: 'bubbles', uuid: entry.uuid, bubbles: state.bubbles ?? null });
 	}
+	if ('wet' in state) {
+		if (state.wet) object.userData.wet = state.wet;
+		else delete object.userData.wet;
+		if (peer) peer.send({ type: 'objectparams', parameter: 'wet', uuid: entry.uuid, wet: state.wet ?? null });
+	}
 	if ('pour' in state) {
 		// 36-fb-water F17: a pour emitter (userData.pour) on any object
 		if (state.pour) object.userData.pour = state.pour;

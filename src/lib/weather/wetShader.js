@@ -13,14 +13,15 @@
 // near-level parts in the low spots of a noise, with rain rings; steep faces get running streaks.
 import * as THREE from 'three';
 
-/** vec4s: 0 = film, pool, time, rain now | 1 = shelter centre x, centre z, 1 / size, on | 2 = shelter bottom y, height, 0, 0 */
-export const WET = new Float32Array(3 * 4);
+/** vec4s: 0 = film, pool, time, rain now | 1 = shelter centre x, centre z, 1 / size, on | 2 = shelter bottom y, height, 0, 0
+ * 3..6 = the zones (centre, radius) | 7 = their strengths (above 0 wets, below 0 dries, 0 = no zone) */
+export const WET = new Float32Array(8 * 4);
 /** @type {{ map: any }} */
 export const WET_MAP = { map: null };
 
 const PARS = /* glsl */ `
 #ifdef TP_WET
-uniform vec4 tpWet[3];
+uniform vec4 tpWet[8];
 struct TpWetMap { sampler2D map; };
 uniform TpWetMap tpWetMap;
 float tpWetHash(vec3 p) {
@@ -75,14 +76,32 @@ const BODY = /* glsl */ `
 	// rain reaches a wall at a slant, the underside of a thing hardly at all
 	float wetOpen = tpWetOpen(wetP, wetN) * smoothstep(-0.6, 0.35, wetUp);
 	float wetGrain = 0.65 * tpWetNoise(wetP * 1.1) + 0.35 * tpWetNoise(wetP * 4.7);
+	float wetAmount = tpWet[0].x * wetOpen;
+	float wetStand = tpWet[0].y * wetOpen;
+	for (int i = 0; i < 4; i++) {
+		float force = tpWet[7][i];
+		if (force == 0.0) continue;
+		float reach = abs(force) * (1.0 - smoothstep(0.55, 1.0, distance(wetP, tpWet[3 + i].xyz) / tpWet[3 + i].w + 0.12 * (wetGrain - 0.5)));
+		if (force < 0.0) {
+			wetAmount *= 1.0 - reach;
+			wetStand *= 1.0 - reach;
+		} else {
+			wetAmount = max(wetAmount, reach);
+			wetStand = max(wetStand, reach * 0.6);
+		}
+	}
+	#ifdef TP_WET_OWN
+		// x = always this wet, y = rain and zones reach it
+		wetAmount = max(wetAmount * woOwn.y, woOwn.x);
+		wetStand *= woOwn.y;
+	#endif
 	// soaks and dries in patches: 0 stays 0 and 1 is wet everywhere
-	float wetFilm = tpWet[0].x * wetOpen;
-	wetFilm = smoothstep(wetGrain * 0.55, wetGrain * 0.55 + 0.45, wetFilm);
+	float wetFilm = smoothstep(wetGrain * 0.55, wetGrain * 0.55 + 0.45, wetAmount);
 	float wetPool = 0.0;
 	float wetFlat = smoothstep(0.93, 0.985, wetUp);
-	if (wetFlat > 0.0 && tpWet[0].y > 0.0) {
+	if (wetFlat > 0.0 && wetStand > 0.0) {
 		float low = 0.7 * tpWetNoise(vec3(wetP.x * 0.45, 3.0, wetP.z * 0.45)) + 0.3 * tpWetNoise(vec3(wetP.x * 1.7, 9.0, wetP.z * 1.7));
-		wetPool = smoothstep(low - 0.03, low + 0.05, tpWet[0].y * 0.95 * wetOpen) * wetFlat;
+		wetPool = smoothstep(low - 0.03, low + 0.05, wetStand * 0.95) * wetFlat;
 		wetFilm = max(wetFilm, wetPool);
 	}
 	float wetPorous = clamp((material.roughness - 0.2) * 1.5, 0.0, 1.0) * (1.0 - metalnessFactor);
@@ -150,4 +169,3 @@ export function installWetShader() {
 export function wetDefines(low) {
 	return low ? { TP_WET: '', TP_WET_LOW: '' } : { TP_WET: '', USE_CLEARCOAT: '' };
 }
-export const WET_KEYS = ['TP_WET', 'TP_WET_LOW', 'USE_CLEARCOAT'];

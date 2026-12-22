@@ -506,6 +506,7 @@ export const DEBUG_HOOKS = [
 	['shadowLevelParams', () => import('./shadows/shadowLevelParams.js')],
 	['shadowLevels', () => import('./shadows/shadowLevels.js')],
 	['wetRuntime', () => import('./weather/wetRuntime.js')],
+	['wetActions', () => import('./weather/wetActions.js')],
 	// 106 S2b: the Contact shadows cost meter
 	['contactCost', () => import('./shadows/contactCost.js')],
 	['contactShadows', () => import('./shadows/contactShadows.js')],

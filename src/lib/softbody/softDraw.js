@@ -324,3 +324,89 @@ export function linkShape(r, low) {
 	}
 	return { positions: new Float32Array(pos), normals: new Float32Array(nrm), uvs: new Float32Array(uv), index: new Uint32Array(index) };
 }
+
+/** how many points round a hem's roll */
+export const HEM_SIDES = 5;
+/** a border longer than this many points (a net of holes) has no hem */
+const MAX_HEM = 1200;
+
+/**
+ * The open edges of a sheet as closed loops, in the winding of its triangles.
+ * @param {ArrayLike<number>} tris @returns {number[][]} none for a closed mesh, or one whose edges do not close cleanly
+ */
+export function hemLoops(tris) {
+	/** @type {Map<string, [number, number]>} */
+	const open = new Map();
+	for (let t = 0; t < tris.length; t += 3)
+		for (let e = 0; e < 3; e++) {
+			const [a, b] = [tris[t + e], tris[t + ((e + 1) % 3)]];
+			if (!open.delete(b + ',' + a)) open.set(a + ',' + b, [a, b]);
+		}
+	if (open.size > MAX_HEM) return [];
+	/** @type {Map<number, number>} */
+	const next = new Map();
+	for (const [a, b] of open.values()) {
+		if (next.has(a)) return [];
+		next.set(a, b);
+	}
+	const loops = [];
+	while (next.size) {
+		const loop = [];
+		let at = /** @type {number} */ (next.keys().next().value);
+		while (next.has(at)) {
+			loop.push(at);
+			const to = /** @type {number} */ (next.get(at));
+			next.delete(at);
+			at = to;
+		}
+		if (at !== loop[0] || loop.length < 3) return [];
+		loops.push(loop);
+	}
+	return loops;
+}
+
+/** the hem's triangles, its vertices starting at `from` @param {number[][]} loops @param {number} from @returns {number[]} */
+export function hemIndex(loops, from) {
+	const out = [];
+	for (const loop of loops) {
+		const n = loop.length;
+		for (let i = 0; i < n; i++)
+			for (let s = 0; s < HEM_SIDES; s++) {
+				const a = from + i * HEM_SIDES + s;
+				const b = from + i * HEM_SIDES + ((s + 1) % HEM_SIDES);
+				const c = from + ((i + 1) % n) * HEM_SIDES + s;
+				const d = from + ((i + 1) % n) * HEM_SIDES + ((s + 1) % HEM_SIDES);
+				out.push(a, c, b, b, c, d);
+			}
+		from += n * HEM_SIDES;
+	}
+	return out;
+}
+
+/**
+ * A thin roll along the edge, so cloth does not end like cut paper.
+ * @param {number[][]} loops @param {ArrayLike<number>} p @param {ArrayLike<number>} normals both per point of the loops
+ * @param {number | ArrayLike<number>} thick metres, or that for each point @param {{[i: number]: number}} pos @param {{[i: number]: number}} nrm @param {number} from first vertex
+ */
+export function writeHem(loops, p, normals, thick, pos, nrm, from) {
+	let o = from * 3;
+	for (const loop of loops)
+		for (let i = 0; i < loop.length; i++) {
+			const r = typeof thick === 'number' ? thick : thick[loop[i]];
+			const [c, b, a] = [loop[i] * 3, loop[(i + 1) % loop.length] * 3, loop[(i + loop.length - 1) % loop.length] * 3];
+			const [tx, ty, tz] = [p[b] - p[a], p[b + 1] - p[a + 1], p[b + 2] - p[a + 2]];
+			const [nx, ny, nz] = [normals[c], normals[c + 1], normals[c + 2]];
+			// away from the sheet, in its plane
+			let [bx, by, bz] = [ty * nz - tz * ny, tz * nx - tx * nz, tx * ny - ty * nx];
+			const l = Math.hypot(bx, by, bz) || 1;
+			[bx, by, bz] = [bx / l, by / l, bz / l];
+			for (let s = 0; s < HEM_SIDES; s++, o += 3) {
+				const th = (s / HEM_SIDES) * Math.PI * 2;
+				const [cs, sn] = [Math.cos(th), Math.sin(th)];
+				nrm[o] = bx * cs + nx * sn;
+				nrm[o + 1] = by * cs + ny * sn;
+				nrm[o + 2] = bz * cs + nz * sn;
+				for (let q = 0; q < 3; q++) pos[o + q] = p[c + q] + nrm[o + q] * r;
+			}
+		}
+}

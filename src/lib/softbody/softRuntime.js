@@ -23,7 +23,7 @@ import { clothOf, gridFor, MAX_SHEET, sheet, weld, pinned, gatherPins } from './
 import { driven, clock as flowClock } from './softLoad.js';
 import { ropeOf, hang, ropePoints, frames } from './ropeCore.js';
 import { addCloth, addRope, pushSoft, sane } from './softWorld.js';
-import { refineSheet, softenSheet, softenMesh, normalsOf, quarter, ropeCurve, tubePlan, tubeIndex, writeTube, chainPlan, linkMatrix, linkShape } from './softDraw.js';
+import { refineSheet, softenSheet, softenMesh, normalsOf, quarter, ropeCurve, tubePlan, tubeIndex, writeTube, chainPlan, linkMatrix, linkShape, hemLoops, hemIndex, writeHem, HEM_SIDES } from './softDraw.js';
 import { rimOf, softenRim } from './tearDraw.js';
 import { startTear, followTears, judge, putAway, forgetTears, bladesOf, tickTears, onTearChange, tornDrawing, drawTorn } from './tearRuntime.js';
 
@@ -254,18 +254,27 @@ function surfaceFor(it, geometry, links) {
 	dress(it);
 }
 
-/** the drawn sheet's buffers: both sides, when its material shows only one
- * @param {any} object @param {Float32Array} uvs @param {Uint32Array} index @param {any[] | null} groups */
-function sheetGeometry(object, uvs, index, groups) {
+/** the drawn sheet's buffers: both sides, when its material shows only one, then the hem's roll
+ * @param {any} object @param {Float32Array} uvs @param {Uint32Array} index @param {any[] | null} groups
+ * @param {number[][]} hem its loops @param {(i: number) => number} vertexOf the drawn vertex of a point of the hem */
+function sheetGeometry(object, uvs, index, groups, hem, vertexOf) {
 	const count = uvs.length / 2;
 	// a sheet is seen from both sides: a one-sided material draws the back as its own faces
 	const mats = Array.isArray(object.material) ? object.material : [object.material];
 	const back = mats.some((/** @type {any} */ x) => x?.side !== THREE.DoubleSide);
 	const geo = new THREE.BufferGeometry();
-	const verts = back ? count * 2 : count;
+	const sheets = back ? count * 2 : count;
+	const verts = sheets + hem.reduce((all, l) => all + l.length, 0) * HEM_SIDES;
 	const uv = new Float32Array(verts * 2);
 	uv.set(uvs);
-	const idx = new Uint32Array(back ? index.length * 2 : index.length);
+	const rolled = hemIndex(hem, sheets);
+	const flat = back ? index.length * 2 : index.length;
+	const idx = new Uint32Array(flat + rolled.length);
+	idx.set(rolled, flat);
+	// the hem wears the colour of the cloth beside it
+	let at = sheets;
+	for (const loop of hem)
+		for (const i of loop) for (let s = 0; s < HEM_SIDES; s++, at++) uv.set(uvs.subarray(vertexOf(i) * 2, vertexOf(i) * 2 + 2), at * 2);
 	idx.set(index);
 	if (back) {
 		uv.set(uvs, count * 2);
@@ -279,15 +288,26 @@ function sheetGeometry(object, uvs, index, groups) {
 		geo.addGroup(g.start, g.count, g.materialIndex);
 		if (back) geo.addGroup(g.start + index.length, g.count, g.materialIndex);
 	}
+	if (rolled.length && groups?.length) geo.addGroup(flat, rolled.length, groups[0].materialIndex);
 	if (Array.isArray(object.material) && !groups) geo.addGroup(0, idx.length, 0);
-	return { geo, count, back };
+	return { geo, count, back, sheets };
 }
+/** @param {any} it */
+const hemThick = (it) => Math.min(0.008, Math.max(0.003, it.reach * 0.0012));
 /** a torn sheet has no grid: its own faces, ragged edges and threads @param {any} it */
 function drawnTorn(it) {
 	const plan = tornDrawing(it);
-	const { geo, count, back } = sheetGeometry(it.object, plan.uv, plan.index, null);
+	const { triangles, torn, particles } = it.tear.sheet;
+	const hem = it.tear.low ? [] : hemLoops(triangles);
+	/** @type {Map<number, number>} the drawn vertex on each particle */
+	const seen = new Map();
+	for (let v = plan.count - 1; v >= 0; v--) if (plan.spot[v * 3] === plan.spot[v * 3 + 1]) seen.set(plan.spot[v * 3], v);
+	const { geo, count, back, sheets } = sheetGeometry(it.object, plan.uv, plan.index, null, hem, (i) => seen.get(i) ?? 0);
+	// where it tore there is no hem: the roll thins to nothing
+	const thick = new Float32Array(particles.length / 3).fill(hemThick(it));
+	for (const c of torn) thick[triangles[c]] = thick[triangles[c % 3 === 2 ? c - 2 : c + 1]] = 0;
 	it.fine = null;
-	it.draw = { torn: true, rim: rimOf(it.tear.sheet), count, back, triangles: it.tear.sheet.triangles, normals: new Float32Array(it.tear.sheet.particles.length) };
+	it.draw = { torn: true, rim: rimOf(it.tear.sheet), count, back, hem, sheets, thick, triangles, normals: new Float32Array(particles.length) };
 	if (it.surface) {
 		it.surface.geometry.dispose();
 		it.surface.geometry = geo;
@@ -354,8 +374,12 @@ function buildCloth(it, b) {
 		uvs = fine.uvs;
 		it.fine = new Float32Array(fine.positions.length);
 	} else it.fine = null;
-	const { geo, count, back } = sheetGeometry(object, uvs, index, shape.groups);
-	it.draw = { grid, of, index, count, back, triangles: shape.triangles, normals: it.fine ? new Float32Array(it.fine.length) : new Float32Array(n * 3) };
+	const hem = b.low ? [] : hemLoops(it.fine ? index : shape.triangles);
+	/** @type {Map<number, number>} */
+	const seen = new Map();
+	if (of && !it.fine) for (let v = of.length - 1; v >= 0; v--) seen.set(of[v], v);
+	const { geo, count, back, sheets } = sheetGeometry(object, uvs, index, shape.groups, hem, (i) => seen.get(i) ?? i);
+	it.draw = { grid, of, index, count, back, hem, sheets, thick: hemThick(it), triangles: shape.triangles, normals: it.fine ? new Float32Array(it.fine.length) : new Float32Array(n * 3) };
 	surfaceFor(it, geo);
 	note(object.uuid, null);
 }
@@ -797,6 +821,7 @@ function write(it) {
 			pos.array.copyWithin(n, 0, n);
 			for (let i = 0; i < n; i++) nrm.array[n + i] = -nrm.array[i];
 		}
+		if (d.hem.length) writeHem(d.hem, it.fine ?? p, d.normals, d.thick, pos.array, nrm.array, d.sheets);
 		pos.needsUpdate = nrm.needsUpdate = true;
 		return;
 	}

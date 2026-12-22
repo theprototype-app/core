@@ -2,7 +2,19 @@
 // this module and nothing else does, so all of it is one lazy chunk and none of it is in the boot; the app reaches the
 // functions on the RAPIER object it already passes around.
 // The SIMD build: 0.20+ solves four contacts at a time, and the plain build emulates that (twice as slow in a pile).
+import { World } from '@dimforge/rapier3d-simd-compat';
 export * from '@dimforge/rapier3d-simd-compat';
+
+// how far ahead a contact is looked for, in m: rapier 0.19's value. 0.20+ looks 2 cm ahead, and a ball that rolled into
+// a wall then crept back up to a metre instead of stopping there, contacts fired early, and near misses fired too.
+const CONTACT_REACH = 0.002;
+
+/** The simulation's world. @param {number} gravity along y */
+export function simWorld(gravity) {
+	const world = new World({ x: 0, y: gravity, z: 0 });
+	world.integrationParameters.normalizedPredictionDistance = CONTACT_REACH;
+	return world;
+}
 
 // rapier 0.20+ keeps a contact's old points while a pair moved less than 5 cm against each other, and a body on a
 // turning platform then slid outward (1 m to 1.9 m from the middle in 10 s). There is no switch for it in the JS API,

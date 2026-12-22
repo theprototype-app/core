@@ -1273,7 +1273,7 @@ async function startSimulation(opts = {}) {
 
 	// CL-A A6: scene gravity is a replicated singleton (scenePhysics.js); the
 	// live subscription below applies mid-sim changes on the stepping peer
-	world = new RAPIER.World({ x: 0, y: get(sceneGravity), z: 0 });
+	world = RAPIER.simWorld(get(sceneGravity));
 	worldSteps = 0;
 	groundCollider = null;
 	groundHandle = -1;

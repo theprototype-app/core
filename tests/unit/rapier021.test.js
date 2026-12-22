@@ -136,3 +136,36 @@ describe('continuous collision on both bodies', () => {
 		expect(src.match(/RAPIER\.setCcd\(/g)?.length).toBeGreaterThan(5);
 	});
 });
+
+describe('a ball that rolls into a wall', () => {
+	/** how many of 42 hits roll back more than half a metre */
+	function comeBack(make) {
+		let far = 0;
+		for (let v = 2; v <= 7; v += 0.25)
+			for (const r of [0.2, 0.5]) {
+				const world = make();
+				world.createCollider(RAPIER.ColliderDesc.cuboid(500, 0.5, 500).setTranslation(0, -0.5, 0));
+				world.createCollider(RAPIER.ColliderDesc.cuboid(20, 1.5, 0.1).setTranslation(0, 1.5, 0));
+				const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setCanSleep(false).setTranslation(0, r + 0.02, -2).setAngularDamping(0.05));
+				world.createCollider(RAPIER.ColliderDesc.ball(r).setMass(1), body);
+				for (let i = 0; i < 20; i++) world.step();
+				body.setLinvel({ x: 0, y: 0, z: v }, true);
+				let near = -9;
+				for (let i = 0; i < 480; i++) {
+					world.step();
+					near = Math.max(near, body.translation().z);
+				}
+				if (near - body.translation().z > 0.5) far++;
+				world.free();
+			}
+		return far;
+	}
+
+	test('stops at it in the app\'s world', () => {
+		expect(comeBack(() => RAPIER.simWorld(-9.81))).toBe(0);
+	});
+
+	test('premise: with rapier\'s own contact reach it creeps back', () => {
+		expect(comeBack(() => new RAPIER.World({ x: 0, y: -9.81, z: 0 }))).toBeGreaterThan(5);
+	});
+});

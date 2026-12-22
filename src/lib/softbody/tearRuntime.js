@@ -198,7 +198,7 @@ export function followTears(RAPIER, world, it, radius) {
 		t.wait = performance.now() + REST_MS;
 	}
 	if (next.count <= t.sheet.count) return false; // it can take no more
-	const made = carryOn(RAPIER, world, it.soft, t.sheet, next, { matrix: it.whole.matrix, cloth: it.cfg, radius });
+	const made = carryOn(RAPIER, world, it.soft, t.sheet, next, { matrix: it.whole.matrix, cloth: t.low ? { ...it.cfg, self: false } : it.cfg, radius });
 	if (!made) return false;
 	it.soft = made;
 	// where its corners were at the last look at the blades, on the new sheet

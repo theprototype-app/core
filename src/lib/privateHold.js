@@ -16,14 +16,44 @@ export function setPrivateSceneProbe(fn) {
 	probe = fn;
 }
 /** A private open in flight: from the moment its load starts until its record says private (or the
- * load stops), so a request that arrives in between is treated as it will be a moment later.
- * @type {Set<{scene: string}>} */
+ * load stops), so a request that arrives in between is treated as it will be a moment later. An open that
+ * stopped half way (superseded, failed) keeps its mark until a clear has taken what it had put on screen.
+ * @type {Set<{scene: string, loading: () => boolean, standing: boolean, over: boolean}>} */
 const opening = new Set();
-/** @param {any} scene the name it will have @returns {() => void} call when the open is over, either way */
-export function beginPrivateOpen(scene) {
-	const mark = { scene: String(scene ?? '') };
+/** @param {any} scene the name it will have
+ * @param {() => boolean} [loading] is this open's load still the one running?
+ * @returns {(opened?: boolean) => boolean} call when the open is over (`true` = its record is written); answers
+ * whether its content still stands, unopened */
+export function beginPrivateOpen(scene, loading = () => false) {
+	const mark = { scene: String(scene ?? ''), loading, standing: false, over: false };
 	opening.add(mark);
-	return () => void opening.delete(mark);
+	return (opened = false) => {
+		if (opened || !mark.standing) opening.delete(mark);
+		else mark.over = true;
+		return opening.has(mark);
+	};
+}
+/** The scene was cleared. While an open's own load runs, this is the clear its content follows; once that load
+ * has stopped, whatever it had built is gone and its mark goes too. */
+export function privateSceneCleared() {
+	for (const mark of opening) {
+		if (!mark.over && mark.loading()) mark.standing = true;
+		else opening.delete(mark);
+	}
+}
+/** @type {Set<() => void>} */
+const leftListeners = new Set();
+/** What is kept beside the scene and belongs to a private one only (the undo steps) goes when it is left: not when
+ * it is shared or saved. @param {() => void} fn */
+export function onPrivateLeft(fn) {
+	leftListeners.add(fn);
+}
+export function privateLeft() {
+	for (const fn of leftListeners) {
+		try {
+			fn();
+		} catch {}
+	}
 }
 /** @returns {boolean} */
 export function privateOpenInFlight() {

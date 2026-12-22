@@ -45,13 +45,13 @@ const { openProject } = await import('../../src/lib/projectFile.js');
 const { zipSync, strToU8 } = await import('fflate');
 
 const bytes = (/** @type {number} */ seed) => new Uint8Array(64).map((_, i) => (i * seed + 1) & 255).buffer;
-const tp = () =>
+const tp = (/** @type {any} */ scenes = {}) =>
 	zipSync({
 		'project.json': strToU8(
 			JSON.stringify({
 				format: 1,
 				name: 'New',
-				manifest: { name: 'New', scenes: {} },
+				manifest: { name: 'New', scenes },
 				items: [{ id: 'n1', name: 'new.txt', file: 'items/n1' }]
 			})
 		),
@@ -119,5 +119,20 @@ describe('Open project failure path', () => {
 		expect(store.get('explorer:index').items.map((/** @type {any} */ r) => r.id)).toEqual(['o1', 'n1']);
 		expect(store.has('explorer:index-detached')).toBe(false);
 		if (!hadIdb) delete (/** @type {any} */ (globalThis).indexedDB);
+	});
+});
+
+describe('Open project over a private scene', () => {
+	it('the scene that stays on screen stays private, tied to no file; any other loses its name', async () => {
+		const { currentLevel } = await import('../../src/lib/levels');
+		currentLevel.set(/** @type {any} */ ({ hash: 'h', name: 'Mine', private: true, signature: 's' }));
+		expect(await openProject(tp())).not.toBeNull();
+		expect(get(currentLevel)).toEqual({ hash: '', name: 'Mine', unsaved: true, private: true });
+		currentLevel.set(/** @type {any} */ ({ hash: 'h', name: 'Taken', private: true }));
+		expect(await openProject(tp({ Taken: { current: 'x', history: ['x'] } }))).not.toBeNull();
+		expect(get(currentLevel)).toMatchObject({ name: 'Taken (private)', private: true });
+		currentLevel.set(/** @type {any} */ ({ hash: 'h', name: 'Open' }));
+		expect(await openProject(tp())).not.toBeNull();
+		expect(get(currentLevel)).toBeNull();
 	});
 });

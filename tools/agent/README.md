@@ -119,7 +119,6 @@ the tool catalog by `npm run catalog`, never edited by hand:
 | `hud` | Game HUD | `create`, `list`, `update`, `panel`, `scene_panel`, `select` |
 | `game_setup` | Game setup: spawn, play camera, levels, portals, checkpoints, loading, enemies, title screen, pause, saves, dialogue | `spawn`, `play_camera`, `levels`, `portal`, `checkpoint`, `loading`, `npc`, `title`, `pause`, `saves`, `dialogue` |
 | `timeline` | Timeline, clips and keys | `list`, `create`, `edit`, `keys`, `clips`, `play`, `clip_file`, `open` |
-| `build_with_code` | Build with a program |  |
 | `history` | Undo your last change |  |
 | `playtest` | Play the game as a test player |  |
 | `probe` | Read the ground and water under a point |  |
@@ -132,6 +131,7 @@ the tool catalog by `npm run catalog`, never edited by hand:
 | `set_physics` | Set physics |  |
 | `create_joints` | Add physics joints |  |
 | `control_simulation` | Run or stop the simulation |  |
+| `build_with_code` | Build with a program |  |
 | `install_modules` | Install modules |  |
 | `pending_offers` | List questions the app is asking |  |
 | `panels` | Panels |  |

@@ -96,31 +96,6 @@ function tick(of) {
 /** thrown out of a dead engine: made once, the stack may be nearly used up when it is needed */
 const ENDED = new Error('the engine ended');
 
-/** Mark `of` dead when a call into the engine throws: guest errors come back as values, so a throw is the
- * host's own (a stack overflow, a trap). Only a flag is set here, the stack may be nearly used up. A dead engine
- * is not called, and what a call brings back from one that died in it is not used (a null pointer, for one).
- * @param {any} table @param {Life} of */
-function watched(table, of) {
-	for (const name of Object.keys(table)) {
-		const fn = table[name];
-		if (typeof fn !== 'function' || !/^(QTS_|_malloc$|_free$)/.test(name)) continue;
-		table[name] = (/** @type {any[]} */ ...args) => {
-			if (of.dead) throw ENDED;
-			let out;
-			try {
-				out = fn(...args);
-			} catch (error) {
-				die(of);
-				throw error;
-			}
-			// a null pointer that got past the memory's own check (its stack was used up): the caller would write there
-			if (name === '_malloc' && !out && !of.asking) die(of);
-			if (of.dead) throw ENDED;
-			return out;
-		};
-	}
-}
-
 /** @type {Set<() => void>} */
 const resetListeners = new Set();
 /** the engine was replaced: every compiled thing is gone, build it again @param {() => void} fn @returns {() => void} */
@@ -239,8 +214,8 @@ function load(seat) {
 			options.instantiateWasm = sources.instantiateWith(engine, over, () => tick(life), failed);
 			core.newQuickJSWASMModuleFromVariant(core.newVariant(variant, { emscriptenModule: options })).then(done, failed);
 		});
-		watched(made.ffi, life);
-		watched((life.table = made.module), life);
+		sources.watched(made.ffi, life, die, ENDED);
+		sources.watched((life.table = made.module), life, die, ENDED);
 		const rt = made.newRuntime();
 		rt.setMemoryLimit(limit);
 		rt.setMaxStackSize(STACK_LIMIT);
@@ -306,31 +281,6 @@ export function fromGuestJson(json, revive, key = '__fn') {
 		if (key === '__proto__') return undefined;
 		return revive ? revive(value) : value;
 	});
-}
-
-/** What the guest threw, as a host Error. Only `name`, `message` and `stack` are read, and only as text: the
- * thrown value may be any shape and any depth. @param {any} vm @param {any} handle */
-function hostError(vm, handle) {
-	const kind = vm.typeof(handle);
-	if ((kind !== 'object' && kind !== 'function') || vm.eq(handle, vm.null)) return new Error(String(vm.dump(handle)));
-	const read = (/** @type {string} */ key) => {
-		const h = vm.getProp(handle, key);
-		try {
-			const type = vm.typeof(h);
-			return type === 'string' ? vm.getString(h) : type === 'number' ? String(vm.getNumber(h)) : undefined;
-		} finally {
-			h.dispose();
-		}
-	};
-	const name = read('name');
-	const message = read('message');
-	const stack = read('stack');
-	const interrupted = name === 'InternalError' && /interrupted/.test(message ?? '');
-	const e = new Error(interrupted ? 'took longer than ' + ENTRY_DEADLINE_MS + ' ms (stopped)' : (message ?? '[object Object]'));
-	e.name = interrupted ? 'Error' : (name ?? 'Error');
-	if (interrupted) /** @type {any} */ (e).interrupted = true;
-	if (stack) e.stack = e.name + ': ' + e.message + '\n' + stack;
-	return e;
 }
 
 /** names the guest may never use to pick a host member, whatever the table holds */
@@ -618,7 +568,7 @@ export class Guest {
 	/** the value handle of an eval / call result; throws the guest's error @param {any} result */
 	valueOf(result) {
 		if (!result.error) return result.value;
-		const error = hostError(this.vm, result.error);
+		const error = sources.hostError(this.vm, result.error, ENTRY_DEADLINE_MS);
 		result.error.dispose();
 		throw error;
 	}

@@ -1,5 +1,5 @@
 // WHAT AN ENGINE IS MADE WITH (engine.js loads it with the guest sources, off the boot path): a memory with a real
-// maximum, and a clock in its own loops.
+// maximum, a watch on every call into it, and a clock in its own loops.
 //
 // THE ENGINE'S OWN LOOPS LOOK AT THE CLOCK. The engine asks its interrupt handler every so many steps of guest code, and
 // a step can be a built-in that works for as long as its input says. So the engine's WebAssembly gets a check of its
@@ -51,6 +51,56 @@ export function guestMemory(limit, of, runs, die, ended) {
 		}
 	};
 	return memory;
+}
+
+/** Mark `of` dead when a call into the engine throws: guest errors come back as values, so a throw is the
+ * host's own (a stack overflow, a trap). Only a flag is set here, the stack may be nearly used up. A dead engine
+ * is not called, and what a call brings back from one that died in it is not used (a null pointer, for one).
+ * @param {any} table @param {import('./engine.js').Life} of @param {(of: any) => void} die @param {Error} ended */
+export function watched(table, of, die, ended) {
+	for (const name of Object.keys(table)) {
+		const fn = table[name];
+		if (typeof fn !== 'function' || !/^(QTS_|_malloc$|_free$)/.test(name)) continue;
+		table[name] = (/** @type {any[]} */ ...args) => {
+			if (of.dead) throw ended;
+			let out;
+			try {
+				out = fn(...args);
+			} catch (error) {
+				die(of);
+				throw error;
+			}
+			// a null pointer that got past the memory's own check (its stack was used up): the caller would write there
+			if (name === '_malloc' && !out && !of.asking) die(of);
+			if (of.dead) throw ended;
+			return out;
+		};
+	}
+}
+
+/** What the guest threw, as a host Error. Only `name`, `message` and `stack` are read, and only as text: the
+ * thrown value may be any shape and any depth. @param {any} vm @param {any} handle @param {number} most the time one entry has (ms) */
+export function hostError(vm, handle, most) {
+	const kind = vm.typeof(handle);
+	if ((kind !== 'object' && kind !== 'function') || vm.eq(handle, vm.null)) return new Error(String(vm.dump(handle)));
+	const read = (/** @type {string} */ key) => {
+		const h = vm.getProp(handle, key);
+		try {
+			const type = vm.typeof(h);
+			return type === 'string' ? vm.getString(h) : type === 'number' ? String(vm.getNumber(h)) : undefined;
+		} finally {
+			h.dispose();
+		}
+	};
+	const name = read('name');
+	const message = read('message');
+	const stack = read('stack');
+	const interrupted = name === 'InternalError' && /interrupted/.test(message ?? '');
+	const e = new Error(interrupted ? 'took longer than ' + most + ' ms (stopped)' : (message ?? '[object Object]'));
+	e.name = interrupted ? 'Error' : (name ?? 'Error');
+	if (interrupted) /** @type {any} */ (e).interrupted = true;
+	if (stack) e.stack = e.name + ': ' + e.message + '\n' + stack;
+	return e;
 }
 
 /** loop turns between two looks at the clock (16 bytes of a large copy or fill count as one) */

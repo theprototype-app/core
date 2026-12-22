@@ -6,7 +6,7 @@ import { SCRIPT_HELPERS, harvestOutputs } from './scriptIO';
 import { compileInGuest, forgetCompiled, runEffectInGuest, runValueInGuest, runPlayerInGuest, setScriptCallSeed } from './sandbox/scripts.js';
 import { sessionSeed, nodeSeedOf, onSessionSeed } from './sessionSeed.js';
 import { originOf, foreignKeyOf } from './sandbox/madeHere.js';
-import { foreignSlot } from './sandbox/engine.js';
+import { foreignSlot, onSandboxReset } from './sandbox/engine.js';
 
 // Compiles and runs user script code for Script nodes and custom node defs.
 // Scripts run on EVERY peer independently — they must be pure functions of
@@ -55,6 +55,8 @@ export function forgetScriptCompiles() {
 	forgetCompiled();
 }
 
+onSandboxReset(forgetScriptCompiles); // a new engine holds none of them: each compiles again when it next runs
+
 /** @param {string} code @param {'v1' | 'effect' | 'value' | 'player'} [shape] */
 function compile(code, shape = 'v1') {
 	const key = shape === 'v1' ? code : shape + ':' + code;
@@ -89,6 +91,7 @@ function compile(code, shape = 'v1') {
 		failed = compileInGuest(id, shape, '"use strict";\n' + guarded.code, slot);
 	} catch (error) {
 		// a paused slot compiles nothing now; a later frame tries again after Resume
+		if (/** @type {any} */ (error)?.name === 'SandboxReset') return PENDING;
 		if (/** @type {any} */ (error)?.name === 'SandboxPaused') return { error: String(/** @type {any} */ (error).message) };
 		failed = String(error);
 	}
@@ -213,6 +216,8 @@ function timed(nodeId, code, entry, call) {
 		reportError(nodeId, null);
 		return result;
 	} catch (error) {
+		// the engine was replaced under this call: it runs again when the new one is there
+		if (/** @type {any} */ (error)?.name === 'SandboxReset') return undefined;
 		// 69 T1: the guest's deadline stopped it — retrying every frame would spend the deadline
 		// every frame, so it is paused like a node that ran slow for half a second
 		if (/** @type {any} */ (error)?.interrupted) {

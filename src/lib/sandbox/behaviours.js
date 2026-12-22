@@ -245,6 +245,10 @@ export async function compileBehaviourInGuest(source) {
 	const token = 'g' + ++seq;
 	const scope = {
 		token,
+		/** its engine was replaced: the file has to be compiled again */
+		get dead() {
+			return guest.disposed;
+		},
 		scope: {
 			resetGuard: () => {
 				if (!guest.disposed) guest.callEntry('__resetGuard');

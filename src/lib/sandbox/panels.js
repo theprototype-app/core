@@ -12,7 +12,7 @@
 // Edits are QUEUED here and handed back as data; the host checks them (agentPanelCore checkRunEdits) and
 // applies them after the call as ONE undo step (scenePanelRun.js). The guest's deadline bounds the call.
 
-import { newGuest, loadSandbox } from './engine.js';
+import { newGuest, loadSandbox, nestedTooDeep, SandboxReset, TOO_DEEP } from './engine.js';
 
 /** the reads of the run in progress (host side) @type {{find: (ref: string) => any, selected: () => any[]} | null} */
 let reads = null;
@@ -39,13 +39,16 @@ export function panelSandboxReady() {
 export function runPanelScriptInGuest(code, event, values, seed, readers, cap) {
 	// A FRESH context per run, thrown away after it: a script that patched a built-in (JSON, Object, Map) or left
 	// state on globalThis must never reach a later press, another panel or a revoked one (security read 67-scene)
+	if (nestedTooDeep(String(code ?? ''))) return { error: TOO_DEEP };
 	const g = newGuest(ops, [PANEL_PRELUDE]);
 	if (!g) return null;
+	g.running = String(code ?? '');
 	reads = readers;
 	try {
 		const out = g.callEntry('__panelRun', String(code ?? ''), event ?? null, values ?? {}, seed >>> 0, cap);
 		return out && typeof out === 'object' ? out : { error: 'the script gave no answer' };
 	} catch (error) {
+		if (error instanceof SandboxReset) return null;
 		return { error: String(/** @type {any} */ (error)?.message ?? error) };
 	} finally {
 		reads = null;

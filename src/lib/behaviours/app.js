@@ -38,6 +38,7 @@ import { gameState } from '../gameState';
 import { track, disposeRegistrations, registrationsOf } from '../sdk/lifecycle.js';
 import { createBehaviourRuntime, BHV, behaviourPausedSince } from './core.js';
 import { compileBehaviourInGuest } from '../sandbox/behaviours.js';
+import { onSandboxReset, sandboxNow } from '../sandbox/engine.js';
 import { analyze } from './analyze.js';
 import { globMatch } from './events.js';
 // 36 (U10): module ENGINE pieces a game's rules call as `kit.<piece>.*` (engines.js)
@@ -415,6 +416,11 @@ export function startBehaviours() {
 	};
 	flowGraphs.subscribe(schedule);
 	onEnginesChange(schedule);
+	// the sandbox engine was replaced: every file that lived in it loads again, its document carries on
+	onSandboxReset(() => {
+		for (const entry of loaded.values()) if (!entry.scope || entry.scope.dead) entry.engines = undefined;
+		schedule();
+	});
 	watchSceneArrival(); // fix-agenttest 7
 }
 
@@ -431,6 +437,7 @@ export function behaviourState(nodeId) {
 
 /** per frame (flowRuntime's tick, after the kit) */
 export function tickBehaviours() {
+	if (loaded.size && !sandboxNow()) return; // timers wait for the engine: one that is due fires when it is there
 	runtime.tick();
 }
 

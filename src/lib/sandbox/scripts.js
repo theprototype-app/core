@@ -14,7 +14,7 @@
 
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
-import { newGuest, newForeignGuest, guestSources, sandboxNow, foreignPlay, runningKit, inKitScope, ownFunction } from './engine.js';
+import { newGuest, newForeignGuest, guestSources, sandboxNow, foreignPlay, runningKit, inKitScope, ownFunction, nestedTooDeep, codeStopped, TOO_DEEP, PAUSED_TEXT } from './engine.js';
 import { verdictFor, capOf, refusalText, CAPS } from './capabilities.js';
 import { isDroppedKey } from '../userDataKeys.js'; // fix-autosave-stamp: a leaf
 import { registerParkHook } from '../parkHooks.js';
@@ -34,6 +34,8 @@ let guest = null;
 const states = new Map();
 /** 116: compiled id -> the slot it was compiled in (its calls go to the same guest) @type {Map<string, string>} */
 const slotOfId = new Map();
+/** compiled id -> its text: the engine stops a TEXT (engine.js blame) @type {Map<string, string>} */
+const textOfId = new Map();
 /** 116: is the scene in Play (flowRuntime sets it once a frame): the `play` cap reads it @param {boolean} on */
 export function setScriptPlaying(on) {
 	foreignPlay(on);
@@ -446,15 +448,20 @@ export function scriptSandboxReady() {
  * @param {string} key @param {string} shape @param {string} body
  */
 export function compileInGuest(key, shape, body, slotKey = '') {
+	if (nestedTooDeep(body)) return 'InternalError: ' + TOO_DEEP;
+	if (!slotKey && codeStopped(body)) return PAUSED_TEXT;
 	const g = scriptGuest(slotKey);
 	if (!g) return null;
 	if (slotKey) slotOfId.set(key, slotKey);
+	textOfId.set(key, body);
+	g.running = body;
 	return String(g.callEntry('__compile', key, shape, body) ?? '');
 }
 
 /** drop every compiled function (scriptRuntime's cache was cleared) */
 export function forgetCompiled() {
 	slotOfId.clear();
+	textOfId.clear();
 	for (const st of states.values()) {
 		st.sent.clear();
 		if (st.guest && !st.guest.disposed) st.guest.callEntry('__forgetAll');
@@ -590,6 +597,7 @@ export function runEffectInGuest(key, v2, object, base, data, time, inputs, api)
 		const slots = ['m\u0000' + uuid, 'b\u0000' + key + '\u0000' + uuid, 'd\u0000' + key];
 		const meta = current ? changedOrEmpty(sent, slots[0], JSON.stringify([String(current.name ?? ''), String(current.type ?? '')])) : '';
 		let out;
+		g.running = textOfId.get(key) ?? '';
 		try {
 			// one packed argument (U+0001 never appears raw in JSON or in a number list): every string
 			// handed to the engine is an allocation, and this runs per object per frame
@@ -631,6 +639,7 @@ export function runValueInGuest(key, inputs, time, api) {
 	const g = scriptGuest(slotOf(key));
 	if (!g) return undefined;
 	currentApi = api ?? null;
+	g.running = textOfId.get(key) ?? '';
 	try {
 		return g.callEntry('__runValue', key, inputs ?? null, time, !!api, callSeed);
 	} finally {
@@ -642,6 +651,7 @@ export function runValueInGuest(key, inputs, time, api) {
 export function runPlayerInGuest(key, settings, input, time) {
 	const g = scriptGuest(slotOf(key));
 	if (!g) return undefined;
+	g.running = textOfId.get(key) ?? '';
 	return g.callEntry('__runPlayer', key, settings ?? null, input ?? null, time, callSeed);
 }
 
@@ -959,7 +969,8 @@ const SCRIPT_PRELUDE = String.raw`
 			const extra = object ? extraPatch(object, {}) : {};
 			if (bn) extra.bn = bn;
 			if (result === undefined && !extra.ud && !extra.udDel && !extra.m && !extra.bn) return t;
-			return JSON.stringify({ v: { t, p: extra, r: result } });
+			// a value of any depth: the bounded writer (engine.js); plain numbers and text skip it
+			return extra.ud || (typeof result === 'object' && result !== null) ? B.text({ t, p: extra, r: result }) : JSON.stringify({ v: { t, p: extra, r: result } });
 		}
 	});
 	// a global and not a parameter: a parameter would make an old script's own \`const elapsed\` a syntax error

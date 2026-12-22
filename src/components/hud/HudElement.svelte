@@ -20,7 +20,7 @@
 	import { parseHudRichText } from '$lib/hudRichText';
 	import { moduleHudKindDef, moduleHudKinds } from '$lib/moduleHudKinds';
 	import { subPressIds } from '$lib/hudKinds';
-	import { hudSandboxReady, renderCustomInGuest, paintCustom } from '$lib/sandbox/hud.js';
+	import { hudSandboxReady, hudSandboxLive, renderCustomInGuest, paintCustom } from '$lib/sandbox/hud.js';
 	import { drawHudMinimap, MINIMAP_REFRESH_MS } from '$lib/hudMinimap';
 	// 21-F4: the DEBUG element's sources. All leaves or already-loaded singletons; a
 	// component import closes no history-family cycle (nothing imports components back).
@@ -277,7 +277,11 @@
 			return;
 		}
 		const result = renderCustomInGuest(source, el, rt);
-		if (!result) return;
+		if (!result) {
+			// the engine is being replaced (sandbox/engine.js): wait for it as at the first load
+			if (!hudSandboxLive()) sandboxReady = false;
+			return;
+		}
 		if ('error' in result) {
 			host.replaceChildren();
 			codeError = result.error;

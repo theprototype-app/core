@@ -22,6 +22,15 @@
 // LIVENESS. A deadline per outermost entry (the runtime's interrupt handler) stops a guest that runs
 // away however it does it — a loop the loop guard cannot see, a deep recursion, a huge string — and
 // the runtime has a memory and a stack limit. The thrown error says what happened.
+//
+// A BROKEN ENGINE IS REPLACED. The engine's own stack check cannot see every kind of recursion (its parser and
+// its JSON use the browser's stack), and an exception that leaves the engine unwinds it without cleanup: its
+// state is unknown after that, for every context. So ANY throw out of an engine function marks that engine dead
+// (`watched`): what still runs in it is interrupted, no guest of it is called again, and a new one is loaded
+// (`replaceEngine`). The callers see what they see while the engine loads the first time: scripts compile again
+// on demand, HUD and panel guests are built on the next call, behaviours reload (onSandboxReset). The code that
+// did it is stopped (`blame`), so it cannot do it again. The size limits below (`nestedTooDeep`, the guest's
+// `text`) only keep ordinary mistakes from getting that far.
 
 /** the most a single outermost guest entry may run (ms) before it is interrupted */
 export const ENTRY_DEADLINE_MS = 250;
@@ -45,13 +54,132 @@ let loadError = null;
 
 /** the runtime every context lives in (one heap, one interrupt handler) @type {any} */
 let runtime = null;
+/** one engine's life: `dead` once an exception left it, `blamed` once the code that did it is known
+ * @typedef {{dead: boolean, blamed: boolean}} Life */
+/** the life of `engine` @type {Life | null} */
+let life = null;
+/** which life a runtime belongs to @type {WeakMap<any, Life>} */
+const lifeOf = new WeakMap();
 let depth = 0;
 let deadline = 0;
+
+/** mark `of` dead when a call into the engine throws: guest errors come back as values, so a throw is the
+ * host's own (a stack overflow, a trap). Only a flag is set here, the stack may be nearly used up.
+ * @param {any} table @param {Life} of */
+function watched(table, of) {
+	for (const name of Object.keys(table)) {
+		const fn = table[name];
+		if (typeof fn !== 'function' || !/^(QTS_|_malloc$|_free$)/.test(name)) continue;
+		table[name] = (/** @type {any[]} */ ...args) => {
+			try {
+				return fn(...args);
+			} catch (error) {
+				of.dead = true;
+				throw error;
+			}
+		};
+	}
+}
+
+/** @param {number} memory bytes */
+function newRuntime(memory) {
+	const mine = /** @type {Life} */ (life);
+	const rt = engine.newRuntime();
+	rt.setMemoryLimit(memory);
+	rt.setMaxStackSize(STACK_LIMIT);
+	rt.setInterruptHandler(() => mine.dead || (deadline > 0 && performance.now() > deadline));
+	lifeOf.set(rt, mine);
+	return rt;
+}
+
+/** @type {Set<() => void>} */
+const resetListeners = new Set();
+/** the engine was replaced: every compiled thing is gone, build it again @param {() => void} fn @returns {() => void} */
+export function onSandboxReset(fn) {
+	resetListeners.add(fn);
+	return () => resetListeners.delete(fn);
+}
+function tellReset() {
+	for (const fn of [...resetListeners]) {
+		try {
+			fn();
+		} catch (error) {
+			console.log('sandbox: reset listener', String(error));
+		}
+	}
+}
+
+/** let go of a dead engine and load a new one */
+function replaceEngine() {
+	if (!life?.dead) return;
+	engine = runtime = life = loading = null;
+	loadSandbox().catch(() => {}); // sandboxNow tries again on the next call
+	for (const slot of slots.values()) {
+		slot.stale = true;
+		if (slot.tell) tellPaused(slot);
+		slot.tell = false;
+	}
+	tellReset();
+}
+
+/** code texts stopped for breaking the engine (2 and up), until the code changes @type {Map<string, number>} */
+const strikes = new Map();
+/** @param {string} code */
+export const codeStopped = (code) => (strikes.get(code) ?? 0) > 1;
+
+/** Stop the code that broke the engine: the innermost entry on the stack. The entries around it get half of
+ * that, since the one that used up the stack may be calling another's code again and again.
+ * @param {Life} of */
+function blame(of) {
+	if (of.blamed) return;
+	let n = 2;
+	for (let i = active.length - 1; i >= 0; i--) {
+		const slot = active[i];
+		const code = activeCode[i];
+		if (slot) {
+			slot.strikes = (slot.strikes ?? 0) + n;
+			if (slot.strikes > 1 && !slot.paused) slot.paused = slot.tell = true;
+		} else if (code) {
+			if (strikes.size > 500) strikes.delete(/** @type {string} */ (strikes.keys().next().value));
+			strikes.set(code, (strikes.get(code) ?? 0) + n);
+		} else continue;
+		n = 1;
+	}
+	of.blamed = true;
+}
+
+/** brackets nested deeper than this are refused before the engine parses them (it holds at least twice as many) */
+export const MAX_NESTING = 256;
+/** @type {Map<string, boolean>} */
+const nestingSeen = new Map();
+/** Is this source nested past MAX_NESTING? Text in quotes and comments does not count. @param {string} source */
+export function nestedTooDeep(source) {
+	let deep = nestingSeen.get(source);
+	if (deep !== undefined) return deep;
+	deep = false;
+	for (let i = 0, n = 0; i < source.length && !deep; i++) {
+		const c = source[i];
+		if (c === '(' || c === '[' || c === '{') deep = ++n > MAX_NESTING;
+		else if (c === ')' || c === ']' || c === '}') n = Math.max(0, n - 1);
+		else if (c === '"' || c === "'") {
+			while (++i < source.length && source[i] !== c && source[i] !== '\n') if (source[i] === '\\') i++;
+		} else if (c === '/' && (source[i + 1] === '/' || source[i + 1] === '*')) {
+			const end = source[i + 1] === '/' ? source.indexOf('\n', i) : source.indexOf('*/', i + 2);
+			i = end < 0 ? source.length : end;
+		}
+	}
+	if (nestingSeen.size > 200) nestingSeen.clear();
+	nestingSeen.set(source, deep);
+	return deep;
+}
+/** the engine's own words for it */
+export const TOO_DEEP = 'stack overflow';
 
 const isNode = typeof window === 'undefined';
 
 /** Load the engine (once). Resolves to the runtime; rejects only on a real load failure. */
 export function loadSandbox() {
+	replaceEngine();
 	if (runtime) return Promise.resolve(runtime);
 	loading ??= (async () => {
 		const core = await import('quickjs-emscripten-core');
@@ -62,14 +190,14 @@ export function loadSandbox() {
 			const wasm = await import('@jitl/quickjs-wasmfile-release-sync/wasm?url');
 			variant = core.newVariant(variant, { wasmLocation: wasm.default });
 		}
-		engine = await core.newQuickJSWASMModuleFromVariant(variant);
-		const rt = engine.newRuntime();
-		rt.setMemoryLimit(MEMORY_LIMIT);
-		rt.setMaxStackSize(STACK_LIMIT);
-		rt.setInterruptHandler(() => deadline > 0 && performance.now() > deadline);
+		const made = await core.newQuickJSWASMModuleFromVariant(variant);
 		sources ??= await import('./guestSources.js'); // boot-diet-191: before runtime, so a runtime always has them
-		runtime = rt;
-		return rt;
+		life = { dead: false, blamed: false };
+		watched(/** @type {any} */ (made).ffi, life);
+		watched(/** @type {any} */ (made).module, life);
+		engine = made;
+		runtime = newRuntime(MEMORY_LIMIT);
+		return runtime;
 	})().catch((error) => {
 		loadError = String(error?.message ?? error);
 		loading = null;
@@ -80,11 +208,15 @@ export function loadSandbox() {
 
 /** boot-diet-191: {GUEST_MATH, GUEST_RIG} once the engine is loaded, else null (never starts a load) */
 export function guestSources() {
-	return runtime ? sources : null;
+	return sandboxReady() ? sources : null;
 }
 
 /** the runtime when loaded, else null (and the load is started) */
 export function sandboxNow() {
+	if (life?.dead) {
+		if (depth > 0) return null; // replaced when the outermost call is out
+		replaceEngine();
+	}
 	if (runtime) return runtime;
 	if (!loading) loadSandbox().catch(() => {});
 	return null;
@@ -92,7 +224,7 @@ export function sandboxNow() {
 
 /** true once the engine is loaded — never starts a load (preload checks, probes) */
 export function sandboxReady() {
-	return !!runtime;
+	return !!runtime && !life?.dead;
 }
 
 /** why the engine could not load (null = it did, or has not tried) */
@@ -113,17 +245,29 @@ export function fromGuestJson(json, revive, key = '__fn') {
 	});
 }
 
-/** @param {any} error the dumped guest error */
-function hostError(error) {
-	if (error && typeof error === 'object') {
-		const interrupted = error.name === 'InternalError' && /interrupted/.test(String(error.message));
-		const e = new Error(interrupted ? 'took longer than ' + ENTRY_DEADLINE_MS + ' ms (stopped)' : String(error.message ?? error));
-		e.name = interrupted ? 'Error' : String(error.name ?? 'Error');
-		if (interrupted) /** @type {any} */ (e).interrupted = true;
-		if (error.stack) e.stack = e.name + ': ' + e.message + '\n' + String(error.stack);
-		return e;
-	}
-	return new Error(String(error));
+/** What the guest threw, as a host Error. Only `name`, `message` and `stack` are read, and only as text: the
+ * thrown value may be any shape and any depth. @param {any} vm @param {any} handle */
+function hostError(vm, handle) {
+	const kind = vm.typeof(handle);
+	if ((kind !== 'object' && kind !== 'function') || vm.eq(handle, vm.null)) return new Error(String(vm.dump(handle)));
+	const read = (/** @type {string} */ key) => {
+		const h = vm.getProp(handle, key);
+		try {
+			const type = vm.typeof(h);
+			return type === 'string' ? vm.getString(h) : type === 'number' ? String(vm.getNumber(h)) : undefined;
+		} finally {
+			h.dispose();
+		}
+	};
+	const name = read('name');
+	const message = read('message');
+	const stack = read('stack');
+	const interrupted = name === 'InternalError' && /interrupted/.test(message ?? '');
+	const e = new Error(interrupted ? 'took longer than ' + ENTRY_DEADLINE_MS + ' ms (stopped)' : (message ?? '[object Object]'));
+	e.name = interrupted ? 'Error' : (name ?? 'Error');
+	if (interrupted) /** @type {any} */ (e).interrupted = true;
+	if (stack) e.stack = e.name + ': ' + e.message + '\n' + stack;
+	return e;
 }
 
 /** names the guest may never use to pick a host member, whatever the table holds */
@@ -182,11 +326,22 @@ export class SandboxPaused extends Error {
 	}
 }
 
+/** the engine was replaced under a call that did nothing wrong: nothing to report, it runs again when the new
+ * engine is there */
+export class SandboxReset extends Error {
+	constructor() {
+		super('the sandbox was restarted');
+		this.name = 'SandboxReset';
+	}
+}
+
 export class Guest {
 	/** the foreign slot this context belongs to (null = made here, the main runtime) @type {any} */
 	slot = null;
 	/** 116 moderation: the one code text this context runs, when it runs one (a behaviour) */
 	source = '';
+	/** a context many pieces of code share: the text of the one the next call runs (what `blame` stops) */
+	running = '';
 	/**
 	 * @param {any} rt @param {Record<string, any>} ops @param {string[]} preludes guest source evaluated in order
 	 * @param {{shared?: boolean, given?: boolean}} [opts] `shared`: many pieces of scene code run in this ONE
@@ -194,6 +349,9 @@ export class Guest {
 	 *   arguments of the app's calls into this guest are handed over (a behaviour's event payloads).
 	 */
 	constructor(rt, ops, preludes, opts = {}) {
+		/** @type {Life} */
+		this.life = lifeOf.get(rt) ?? { dead: true, blamed: true };
+		if (this.life.dead) throw new SandboxReset();
 		this.vm = rt.newContext();
 		this.given = !!opts.given;
 		/** shared context: the table of entry points the lockdown took off the global @type {any} */
@@ -204,7 +362,7 @@ export class Guest {
 		const tag = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
 		this.fnKey = 'f' + tag;
 		this.hfnKey = 'h' + tag;
-		this.disposed = false;
+		this.gone = false;
 		/** the host functions this guest may be handed @type {WeakSet<Function>} */
 		this.allowed = new WeakSet();
 		/** host functions the guest holds handles to @type {Map<number, Function>} */
@@ -242,6 +400,36 @@ export class Guest {
 		host.dispose();
 		for (const source of opts.shared ? [OPEN_PRELUDE, BRIDGE_PRELUDE, ...preludes] : [BRIDGE_PRELUDE, ...preludes]) this.evalScript(source, 'prelude.js');
 		if (opts.shared) this.vault = this.evalScript(LOCKDOWN_PRELUDE, 'prelude.js', true);
+	}
+
+	/** no call runs here any more: thrown away, or its engine is */
+	get disposed() {
+		return this.gone || this.life.dead;
+	}
+
+	/**
+	 * Every call into the engine goes through here: the deadline and the slot's clock around `fn`, and the check
+	 * that the engine is whole after it. @template T @param {() => T} fn @returns {T}
+	 */
+	run(fn) {
+		if (this.life.dead) throw new SandboxReset();
+		if (this.gone) throw new Error('the sandbox was disposed');
+		const code = this.source || this.running;
+		if (strikes.size && !this.slot && codeStopped(code)) throw new SandboxPaused('', PAUSED_TEXT);
+		this.enter(code);
+		try {
+			const out = fn();
+			if (this.life.dead) throw new SandboxReset(); // broken by a call inside this one
+			return out;
+		} catch (error) {
+			if (!this.life.dead) throw error;
+			if (this.life.blamed) throw new SandboxReset();
+			blame(this.life);
+			if (this.slot ? this.slot.paused : codeStopped(code)) throw new SandboxPaused(this.slot?.name ?? '', this.slot ? '' : PAUSED_TEXT);
+			throw new SandboxReset();
+		} finally {
+			this.exit();
+		}
 	}
 
 	/**
@@ -304,20 +492,12 @@ export class Guest {
 	/** run guest code once (a prelude, a module body) @param {string} source @param {string} file */
 	evalScript(source, file, keep = false) {
 		this.slotGate();
-		this.enter();
-		try {
-			const result = this.vm.evalCode(source, file);
-			if (result.error) {
-				const dumped = this.vm.dump(result.error);
-				result.error.dispose();
-				throw hostError(dumped);
-			}
-			if (keep) return result.value;
-			result.value.dispose();
+		return this.run(() => {
+			const value = this.valueOf(this.vm.evalCode(source, file));
+			if (keep) return value;
+			value.dispose();
 			return null;
-		} finally {
-			this.exit();
-		}
+		});
 	}
 
 	/**
@@ -328,25 +508,23 @@ export class Guest {
 	evalModule(source, file, entry) {
 		const vm = this.vm;
 		this.slotGate();
-		this.enter();
-		try {
-			const result = vm.evalCode(source, file, { type: 'module' });
-			if (result.error) {
-				const dumped = vm.dump(result.error);
-				result.error.dispose();
-				throw hostError(dumped);
-			}
-			const ns = result.value;
+		if (nestedTooDeep(source)) throw new Error(TOO_DEEP);
+		return this.run(() => {
+			const ns = this.valueOf(vm.evalCode(source, file, { type: 'module' }));
 			try {
-				const fn = this.entryHandle(entry);
-				const out = vm.callFunction(fn, vm.undefined, ns);
-				return this.unwrap(out);
+				return this.unwrap(vm.callFunction(this.entryHandle(entry), vm.undefined, ns));
 			} finally {
 				ns.dispose();
 			}
-		} finally {
-			this.exit();
-		}
+		});
+	}
+
+	/** the value handle of an eval / call result; throws the guest's error @param {any} result */
+	valueOf(result) {
+		if (!result.error) return result.value;
+		const error = hostError(this.vm, result.error);
+		result.error.dispose();
+		throw error;
 	}
 
 	/** @param {string} name */
@@ -361,14 +539,9 @@ export class Guest {
 
 	/** @param {any} result a callFunction result @returns {string | null} the returned string */
 	unwrapText(result) {
-		if (result.error) {
-			const dumped = this.vm.dump(result.error);
-			result.error.dispose();
-			throw hostError(dumped);
-		}
-		const type = this.vm.typeof(result.value);
-		const text = type === 'string' ? this.vm.getString(result.value) : null;
-		result.value.dispose();
+		const value = this.valueOf(result);
+		const text = this.vm.typeof(value) === 'string' ? this.vm.getString(value) : null;
+		value.dispose();
 		return text;
 	}
 
@@ -385,19 +558,17 @@ export class Guest {
 	 * @param {string} name @param {string[]} args @returns {string | null}
 	 */
 	callRaw(name, args) {
-		if (this.disposed) throw new Error('the sandbox was disposed');
 		// 116: a paused foreign slot runs nothing (only the bookkeeping entries that free its own handles)
 		if (name !== '__release' && name !== '__forgetAll') this.slotGate();
 		const vm = this.vm;
-		const fn = this.entryHandle(name);
-		const handles = args.map((a) => vm.newString(a));
-		this.enter();
-		try {
-			return this.unwrapText(vm.callFunction(fn, vm.undefined, handles));
-		} finally {
-			for (const h of handles) h.dispose();
-			this.exit();
-		}
+		return this.run(() => {
+			const handles = args.map((a) => vm.newString(a));
+			try {
+				return this.unwrapText(vm.callFunction(this.entryHandle(name), vm.undefined, handles));
+			} finally {
+				for (const h of handles) h.dispose();
+			}
+		});
 	}
 
 	/**
@@ -406,19 +577,18 @@ export class Guest {
 	 * @param {string} name @param {...any} args
 	 */
 	callEntry(name, ...args) {
-		if (this.disposed) throw new Error('the sandbox was disposed');
 		// 116: a paused foreign slot runs nothing (only the bookkeeping entries that free its own handles)
 		if (name !== '__release' && name !== '__forgetAll') this.slotGate();
 		const vm = this.vm;
-		const fn = this.entryHandle(name);
-		const arg = vm.newString(this.encode(args, this.given));
-		this.enter();
-		try {
-			return this.unwrap(vm.callFunction(fn, vm.undefined, arg));
-		} finally {
-			arg.dispose();
-			this.exit();
-		}
+		const json = this.encode(args, this.given);
+		return this.run(() => {
+			const arg = vm.newString(json);
+			try {
+				return this.unwrap(vm.callFunction(this.entryHandle(name), vm.undefined, arg));
+			} finally {
+				arg.dispose();
+			}
+		});
 	}
 
 	/** 116: a paused foreign slot runs nothing, and one frame cannot pile up entries past FRAME_HARD_MS
@@ -439,9 +609,11 @@ export class Guest {
 		throw new SandboxPaused(slot.name);
 	}
 
-	enter() {
+	/** @param {string} code */
+	enter(code) {
 		const slot = this.slot;
 		active.push(slot);
+		activeCode.push(code);
 		if (slot && slot.open++ === 0) slot.started = performance.now();
 		if (depth++ === 0) deadline = performance.now() + ENTRY_DEADLINE_MS;
 	}
@@ -449,17 +621,23 @@ export class Guest {
 	exit() {
 		const slot = this.slot;
 		active.pop();
+		activeCode.pop();
+		this.running = '';
 		if (slot && --slot.open === 0) slot.used += performance.now() - slot.started;
-		if (--depth === 0) deadline = 0;
+		if (--depth === 0) {
+			deadline = 0;
+			if (life?.dead) replaceEngine();
+		}
 	}
 
 	dispose() {
-		if (this.disposed) return;
-		this.disposed = true;
+		if (this.gone) return;
+		this.gone = true;
+		this.hostFns.clear();
+		if (this.life.dead) return; // nothing is freed in a broken engine: it goes whole
 		for (const h of this.entries.values()) h.dispose();
 		this.entries.clear();
 		this.vault?.dispose();
-		this.hostFns.clear();
 		try {
 			this.vm.dispose();
 		} catch (error) {
@@ -473,7 +651,17 @@ export class Guest {
 /** a new guest context, or null while the engine is still loading @param {Record<string, any>} ops @param {string[]} preludes @param {{shared?: boolean, given?: boolean}} [opts] see Guest */
 export function newGuest(ops, preludes, opts) {
 	const rt = sandboxNow();
-	return rt ? new Guest(rt, ops, preludes, opts) : null;
+	return rt ? unlessReset(() => new Guest(rt, ops, preludes, opts)) : null;
+}
+
+/** null when the engine had to be replaced meanwhile (as while it loads) @template T @param {() => T} make @returns {T | null} */
+export function unlessReset(make) {
+	try {
+		return make();
+	} catch (error) {
+		if (error instanceof SandboxReset || life?.dead) return null;
+		throw error;
+	}
 }
 
 // ---- 116: code that was not made on this device (madeHere.js) ----------------------------------
@@ -543,11 +731,14 @@ export function holdForeign(p, ms = 4000) {
 }
 export const foreignHeld = () => denyWait > 0;
 
-/** @typedef {{key: string, rt: any, name: string, used: number, open: number, started: number, excused?: number, excusing?: boolean, overruns: number[], paused: boolean, frameAt?: number}} ForeignSlot */
+/** @typedef {{key: string, rt: any, name: string, used: number, open: number, started: number, excused?: number, excusing?: boolean, overruns: number[], paused: boolean, frameAt?: number, strikes?: number, tell?: boolean, stale?: boolean}} ForeignSlot
+ * `strikes`: blame() (2 = paused); `tell`: say so; `stale`: its guests went with a replaced engine */
 /** @type {Map<string, ForeignSlot>} */
 const slots = new Map();
 /** the slot of every guest call on the stack, innermost last (null = a made-here guest) @type {any[]} */
 const active = [];
+/** the code text each of those calls runs ('' = the app's own bookkeeping) @type {string[]} */
+const activeCode = [];
 
 /** 116: the foreign slot whose code is running right now (innermost guest call), else null. Host work
  * done inside a guest call (storage, messages) reads it to apply that code's caps.
@@ -573,13 +764,9 @@ export function foreignSlot(key, name) {
 	}
 	let slot = slots.get(k);
 	if (!slot) {
-		const rt = engine.newRuntime();
-		rt.setMemoryLimit(FOREIGN_MEMORY_LIMIT);
-		rt.setMaxStackSize(STACK_LIMIT);
-		rt.setInterruptHandler(() => deadline > 0 && performance.now() > deadline);
-		slot = { key: k, rt, name: k === ELSEWHERE ? 'Code by someone else' : String(name || k), used: 0, open: 0, started: 0, excused: 0, overruns: [], paused: false };
+		slot = { key: k, rt: newRuntime(FOREIGN_MEMORY_LIMIT), name: k === ELSEWHERE ? 'Code by someone else' : String(name || k), used: 0, open: 0, started: 0, excused: 0, overruns: [], paused: false };
 		slots.set(k, slot);
-	}
+	} else if (lifeOf.get(slot.rt) !== life) slot.rt = newRuntime(FOREIGN_MEMORY_LIMIT);
 	return slot;
 }
 
@@ -589,8 +776,8 @@ export function foreignSlot(key, name) {
 export function newForeignGuest(key, ops, preludes, name, opts) {
 	const slot = foreignSlot(key, name);
 	if (!slot) return null;
-	const g = new Guest(slot.rt, ops, preludes, opts);
-	g.slot = slot;
+	const g = unlessReset(() => new Guest(slot.rt, ops, preludes, opts));
+	if (g) g.slot = slot;
 	return g;
 }
 
@@ -618,13 +805,18 @@ export function foreignFrame(now = performance.now()) {
 		if (slot.overruns.length >= OVERRUNS_TO_PAUSE) {
 			slot.paused = true;
 			slot.overruns = [];
-			for (const fn of pausedListeners) {
-				try {
-					fn({ key: slot.key, name: slot.name });
-				} catch {
-					// a listener's failure is its own
-				}
-			}
+			tellPaused(slot);
+		}
+	}
+}
+
+/** @param {ForeignSlot} slot */
+function tellPaused(slot) {
+	for (const fn of pausedListeners) {
+		try {
+			fn({ key: slot.key, name: slot.name });
+		} catch {
+			// a listener's failure is its own
 		}
 	}
 }
@@ -658,6 +850,12 @@ export function resumeForeign(key) {
 	slot.paused = false;
 	slot.overruns = [];
 	slot.used = 0;
+	slot.strikes = 0;
+	// what was built while it was paused could not start: build it again
+	if (slot.stale) {
+		slot.stale = false;
+		tellReset();
+	}
 	return true;
 }
 
@@ -732,8 +930,24 @@ const BRIDGE_PRELUDE = String.raw`
 		fns.set(id, f);
 		return id;
 	};
-	const encode = (value) =>
-		JSON.stringify({ v: value }, (k, v) => (typeof v === 'function' ? { [FN]: register(v) } : v));
+	// JSON whose depth is bounded: path holds the objects around the one being written ('this' is the
+	// innermost), and only a nested object costs a look at it
+	const MAX_DEPTH = 1000;
+	const stringify = JSON.stringify;
+	const bounded = (value, fnOut) => {
+		const path = [];
+		let n = 0;
+		return stringify({ v: value }, function (k, v) {
+			if (typeof v === 'function') return fnOut ? { [FN]: register(v) } : undefined;
+			if (typeof v === 'object' && v !== null) {
+				while (n > 0 && path[n - 1] !== this) n--;
+				if (n >= MAX_DEPTH) throw new InternalError('stack overflow');
+				path[n++] = v;
+			}
+			return v;
+		});
+	};
+	const encode = (value) => bounded(value, true);
 	const hostFn = (id) => (...a) => call('hfn', id, a);
 	const revive = (k, v) =>
 		v && typeof v === 'object' && typeof v[HFN] === 'number' && Object.keys(v).length === 1 ? hostFn(v[HFN]) : v;
@@ -746,7 +960,7 @@ const BRIDGE_PRELUDE = String.raw`
 		if (out && typeof out.e === 'string') throw new (ERRORS[out.n] || Error)(out.e);
 		return out.v;
 	}
-	Object.defineProperty(globalThis, '__bridge', { value: Object.freeze({ call, encode, decode, register, fn: (id) => {
+	Object.defineProperty(globalThis, '__bridge', { value: Object.freeze({ call, encode, text: (value) => bounded(value, false), decode, register, fn: (id) => {
 		const f = fns.get(id);
 		if (typeof f !== 'function') throw new Error('this function is gone');
 		return f;

@@ -7,7 +7,7 @@
 // add a script, a handler, a link or anything that loads a URL. Not covered (documented): event
 // listeners (accepted and ignored), timers, images by URL, reading layout.
 
-import { newGuest, newForeignGuest, loadSandbox, foreignPlay } from './engine.js';
+import { newGuest, newForeignGuest, loadSandbox, sandboxReady, foreignPlay, nestedTooDeep, SandboxReset, TOO_DEEP } from './engine.js';
 import { verdictFor, refusalText } from './capabilities.js';
 import { originOf, foreignKeyOf } from './madeHere.js';
 import { buildSanitized, sanitizeCss } from './sanitize.js';
@@ -46,6 +46,9 @@ function hudGuest(foreignKey = '', name) {
 	return guest;
 }
 
+/** false while the engine loads, the first time or again */
+export const hudSandboxLive = sandboxReady;
+
 /** resolves once custom elements can render */
 export function hudSandboxReady() {
 	return loadSandbox().then(() => true);
@@ -53,7 +56,7 @@ export function hudSandboxReady() {
 
 /**
  * Run a custom element's code. `null` while the engine is loading (the caller waits on
- * hudSandboxReady and re-runs), else `{nodes, style}` (sanitise-ready) or `{error}`.
+ * hudSandboxReady and re-runs; hudSandboxLive tells it from a kit that cannot start), else `{nodes, style}` (sanitise-ready) or `{error}`.
  * @param {string} code @param {any} element @param {any} runtime
  */
 export function renderCustomInGuest(code, element, runtime) {
@@ -62,13 +65,16 @@ export function renderCustomInGuest(code, element, runtime) {
 	if (foreign && verdictFor('hud.render', true) === 'cap' && !foreignPlay()) return { error: 'This HUD code was not made on this device: it draws in Play only' };
 	if (foreign && verdictFor('hud.render', true) === 'refuse') return { error: refusalText('HUD code') };
 	const fk = foreign ? foreignKeyOf(code) : null;
+	if (nestedTooDeep(String(code ?? ''))) return { error: TOO_DEEP };
 	const g = hudGuest(fk ? fk.key : '', fk?.name || undefined);
 	if (!g) return null;
+	g.running = String(code ?? '');
 	try {
 		const out = g.callEntry('__render', String(code ?? ''), element ?? null, runtime ?? null);
 		if (out?.error) return { error: String(out.error) };
 		return { nodes: Array.isArray(out?.c) ? out.c : [], style: typeof out?.s === 'string' ? out.s : '' };
 	} catch (error) {
+		if (error instanceof SandboxReset) return null;
 		return { error: String(/** @type {any} */ (error)?.message ?? error) };
 	}
 }

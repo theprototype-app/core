@@ -55,8 +55,8 @@ module.exports = {
 		background: { top: '#41566f', bottom: '#e2b48c' },
 		fog: { color: '#d8b190', near: 30, far: 110 },
 		ground: { color: '#6b5a45', roughness: 0.95 },
-		sun: { color: '#ffd9a8', intensity: 3, dir: [-0.6, 0.55, 0.6] },
-		hemi: { sky: '#c4d4ec', ground: '#8a745a', intensity: 1.5 }
+		sun: { color: '#ffe6c4', intensity: 4.4, dir: [-0.6, 0.55, 0.6] },
+		hemi: { sky: '#c4d4ec', ground: '#8a745a', intensity: 1.7 }
 	},
 	view: { pos: [-3.4, 2.8, 7.6], target: [0.5, 2.7, -2.5] },
 	physics: { simOnLoad: true },
@@ -67,7 +67,7 @@ module.exports = {
 		...banner('Blue banner', 2.7, '#2a4f8f', 0.12),
 		...banner('Green banner', 5, '#2f6b45', 0.35),
 		// the veil in the gate: parted by the first banner that gives
-		{ type: 'cloth', preset: 'curtain', name: 'Gate veil', color: '#3a1f4d', side: 'double', pos: [0, 1.52, WALL], scale: [0.95, 1.36, 1], cloth: { wind: 0.15, gather: 0.1, tear: { on: true, strength: 1, seam: 'strips', fray: 0.5 } } },
+		{ type: 'cloth', preset: 'curtain', name: 'Gate veil', color: '#6d4a8a', side: 'double', pos: [0, 1.52, WALL], scale: [0.95, 1.36, 1], cloth: { wind: 0.15, gather: 0.1, tear: { on: true, strength: 1, seam: 'strips', fray: 0.5 } } },
 		{ type: 'light', kind: 'point', name: 'Treasure glow', color: 0xffc04d, intensity: 14, distance: 7, pos: [0, 1.4, WALL - 1.2] },
 		// the gantry, its rope of sheets and the blade
 		{ type: 'box', name: 'Gantry left', color: WOOD, size: [0.2, 4.3, 0.2], pos: [AXE - 2.6, 2.15, SWEEP], physics: STATIC },

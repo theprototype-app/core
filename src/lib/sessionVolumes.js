@@ -37,9 +37,11 @@ import { sessionVolumes, sessionVolumeById, isSessionVolumeId } from './sessionV
 import { explorerItems, explorerFolders, addItemFromBytes, createFolder, itemByHash, itemsByHash } from './explorer';
 import { sharerStamp } from './sharerStamp.js';
 import { projectManifest, isScenePrivateHere, setProjectScenesProbe, sendProjectManifest } from './projectManifest';
-import { sceneAssets } from './sceneAssets';
+import { sceneAssets, refreshSceneAssetsNow } from './sceneAssets';
+import { privateOpenInFlight } from './privateHold.js';
 import { currentLevel, levelItems, levelSceneName } from './levels';
-import { amPrivate, peerScenes, sameRoomOrUnknown } from './peerScenes';
+import { amPrivate, holdsPrivate, peerScenes, sameRoomOrUnknown } from './peerScenes';
+import { sceneClearHandlers } from './sdk/registries.js';
 import { sceneFilesRoomOnly, sceneFilesScope } from './sceneFilesScope';
 import { activeSessionProject, activeProjectId } from './sessionProjectState';
 import { cleanVolumeProject, awayLabel, projectRoot, projectName, inProjectFolder, projectVolumeName, freeRootName, neverShared, returnsAs, validSyncNonce, cleanSyncFiles, projectFolderName, readsAsBackups, SYNC_HOST_BACKUP_FOLDER } from './sessionProjectCore.js';
@@ -187,7 +189,7 @@ function projectHashes() {
 /** What this host shows right now (empty while its scene is private). */
 export function currentProjection() {
 	const scope = get(shareScope);
-	if (scope === 'none' || amPrivate()) return { folders: [], items: [] };
+	if (scope === 'none' || holdsPrivate()) return { folders: [], items: [] };
 	return volumeProjection({
 		scope,
 		folders: get(explorerFolders),
@@ -250,6 +252,7 @@ function hosting() {
 /** Send the volume to one guest (and the thumbnails it lacks). @param {string} peerId @param {any} [proj]
  * @returns {boolean} the rows left */
 function sendVolume(peerId, proj = projectionFor(peerId)) {
+	if (privateOpenInFlight()) scheduleRepublish(); // an empty listing now, looked at again once the open is over
 	const prior = sentTo.get(peerId);
 	const thumbs = prior?.thumbs ?? new Set();
 	const handles = prior?.handles ?? new Map();
@@ -296,6 +299,8 @@ function sendVolume(peerId, proj = projectionFor(peerId)) {
 /** Re-send to every guest that has a volume, if what it would see changed. */
 function republish() {
 	if (!hosting()) return;
+	// a private open is loading: the listings wait for how it ends (what they name is not answered meanwhile)
+	if (privateOpenInFlight()) return scheduleRepublish();
 	const all = currentProjection();
 	for (const [peerId, prior] of sentTo) {
 		const proj = projectionFor(peerId, all);
@@ -373,6 +378,8 @@ function answerVolumeGet(from, data) {
  * @type {{words: Set<string>, at: number, stands: string, running: Promise<Set<string>> | null}} */
 const sceneWords = { words: new Set(), at: 0, stands: '', running: null };
 const SCENE_WORDS_MS = 5000;
+// they count for the scene they were read in: every scene switch clears the old scene first (a save or a rename does not)
+sceneClearHandlers.push(() => Object.assign(sceneWords, { words: new Set(), at: 0 }));
 
 /** the least time between two reads that a new object asks for: a "no" inside it waits, reading the scene is not free */
 const SCENE_WORDS_AGAIN_MS = 1000;
@@ -408,10 +415,13 @@ function readSceneWords(again = false) {
 		.then((m) => {
 			// the game's state stays out like the chats: anybody playing may write its outcome and variables
 			const { chats: _chats, game: _game, ...scene } = m.buildSessionPayload('', { thumbnail: false, refsOnly: true });
-			sceneWords.words = new Set(JSON.stringify(scene)?.match(/[0-9a-f]{32,}/g) ?? []);
-			sceneWords.at = Date.now();
+			const words = new Set(JSON.stringify(scene)?.match(/[0-9a-f]{32,}/g) ?? []);
+			// a private scene's words are for the caller alone, never kept for a later ask
+			const keep = !holdsPrivate();
+			sceneWords.words = keep ? words : new Set();
+			sceneWords.at = keep ? Date.now() : 0;
 			sceneWords.stands = sceneStands();
-			return sceneWords.words;
+			return words;
 		})
 		.finally(() => {
 			sceneWords.running = null;
@@ -432,7 +442,7 @@ function assetFacts(from, hash, wordsAge = SCENE_WORDS_MS) {
 	// The project travels to the guests we host and sent it to; under "Only people in that scene" a guest
 	// standing in another scene gets only a project file somebody shared by hand (as everywhere else)
 	if (projectOnly()) {
-		const held = amPrivate() ? [] : projectRecords().filter((i) => i.hash === hash);
+		const held = holdsPrivate() ? [] : projectRecords().filter((i) => i.hash === hash);
 		return {
 			projectOnly: true,
 			inProject: held.length > 0,
@@ -450,8 +460,9 @@ function assetFacts(from, hash, wordsAge = SCENE_WORDS_MS) {
 			(hostOf(from) && sentTo.has(from) && projectionHas(projectionFor(from), hash)) ||
 			// a travel by name pulls the scene's current version from whoever holds it, wherever that peer stands;
 			// (isOwnCurrentScene: the histories are the session's union, so only OUR scene file of that name counts)
-			(projectScenesTravel(get(shareScope), amPrivate()) && isOwnCurrentScene(doc, hash, itemsByHash(hash), isScenePrivateHere)),
-		sceneOpen: !amPrivate(),
+			(projectScenesTravel(get(shareScope), holdsPrivate()) && isOwnCurrentScene(doc, hash, itemsByHash(hash), isScenePrivateHere)),
+		// also closed while a private open is still loading: its content stands here before its record does
+		sceneOpen: !holdsPrivate(),
 		inScene: trusted,
 		refHeld: named && !trusted,
 		elsewhere
@@ -516,7 +527,7 @@ export function scenePushTrusted(hash) {
 	if (!anyLinked()) return false;
 	if (allowedRefs.has(hash) || hostVouched().has(hash)) return true;
 	note('held push ' + hash.slice(0, 12));
-	if (!amPrivate()) askSceneRef(hash);
+	if (!holdsPrivate()) askSceneRef(hash);
 	return false;
 }
 
@@ -552,7 +563,7 @@ function openRefQuestion() {
 		void readSceneWords()
 			.catch(() => new Set())
 			.then((words) => {
-				if (amPrivate()) return;
+				if (holdsPrivate()) return;
 				const scene = sceneHashes();
 				for (const h of list) {
 					if (!scene.has(h) && !words.has(h)) continue;
@@ -627,6 +638,14 @@ function holdScanWords() {
 		})
 		.catch(() => {});
 }
+
+// a private scene was left: the list of the scene's files is read again before any ask is judged by it
+let wasPrivate = typeof window !== 'undefined'; // loaded late: one may have been left just now
+currentLevel.subscribe(() => {
+	const now = amPrivate();
+	if (wasPrivate && !now) refreshSceneAssetsNow();
+	wasPrivate = now;
+});
 
 if (typeof window !== 'undefined') {
 	peers.subscribe(() => {
@@ -764,7 +783,7 @@ export async function answerAssetAsk(from, data) {
 			// between slices of a long send: the scene is read again only when nothing else vouches for
 			// the file, in the background, so a send never waits on it
 			const now = assetFacts(from, hash, SCENE_WORDS_MS * 6);
-			if (!now.shared && !now.inScope && Date.now() - sceneWords.at >= SCENE_WORDS_MS) void readSceneWords().catch(() => {});
+			if (now.sceneOpen && !now.shared && !now.inScope && Date.now() - sceneWords.at >= SCENE_WORDS_MS) void readSceneWords().catch(() => {});
 			return assetAnswerable(now);
 		}
 	});
@@ -793,7 +812,7 @@ async function answerSync(from, data) {
 		const act = projectOnly() ? activeProjectNow() : null;
 		const last = syncAnswered.get(from) ?? 0;
 		// while our scene is private nothing is shown: no answer at all (the guest's copy stays as it is)
-		if (!sent || !act || amPrivate() || data?.project !== act.id || !validSyncNonce(data?.nonce) || Date.now() - last < 400) return refuse();
+		if (!sent || !act || holdsPrivate() || data?.project !== act.id || !validSyncNonce(data?.nonce) || Date.now() - last < 400) return refuse();
 		if (syncAnswered.size > 256) syncAnswered.clear();
 		syncAnswered.set(from, Date.now());
 		// what this guest may see right now: rows in the listing it was sent AND in what it would be sent now

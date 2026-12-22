@@ -20,7 +20,7 @@ import { sessionHost } from '$lib/connectionState';
 import { shareableRosterRows } from '$lib/rosterOrigin';
 import { fastChannelEnabled } from '$lib/fastChannel';
 import { meshHosts } from '$lib/peerDrop';
-import { mySceneWire, amPrivate, HELD_WHILE_PRIVATE, myScene } from '$lib/peerScenes';
+import { mySceneWire, holdsPrivate, HELD_WHILE_PRIVATE, myScene } from '$lib/peerScenes';
 import { moduleVersions } from '$lib/moduleSDK';
 import { APP_VERSION, COMMIT_SHA } from '$lib/version.js';
 import { healLinkLocks } from '$lib/lockControl';
@@ -210,7 +210,7 @@ export function sendHandshake(self, conn, peerId, getobjects, id, opts = {}) {
 	// a scene that stranger cannot see. Our own table is stale while private anyway (every
 	// incoming lock is dropped by the room gate), so forwarding it would be wrong twice.
 	// `hostsPrivate` is read once here and reused by the content hold further down.
-	const hostsPrivate = amPrivate();
+	const hostsPrivate = holdsPrivate();
 	if (!hostsPrivate) sendToPeer(conn, {type: 'locked', lockeditems: locks})
 	// 80a K15: the host tells a joiner the room's lock mode (nothing while it was never changed)
 	const lockModeMsg = get(sessionHost) === null ? lockModeMessage() : null;

@@ -503,8 +503,11 @@ export function overloads(rest, web, pos, o) {
  * @returns {{rip: Rip | null, last: number[] | null}}
  */
 export function bladeRip(rest, tris, pos, quad, last = null, near = Infinity, was = pos) {
-	/** @type {number[][]} */
+	/** in rest space, and how far each is from the edge as it is now (the last place it was at: the furthest)
+	 * @type {number[][]} */
 	const hits = [];
+	/** @type {Map<number[], number>} */
+	const behind = new Map();
 	const [p, q, r, s] = quad;
 	const lo = [0, 1, 2].map((k) => Math.min(p[k], q[k], r[k], s[k]));
 	const hi = [0, 1, 2].map((k) => Math.max(p[k], q[k], r[k], s[k]));
@@ -518,7 +521,9 @@ export function bladeRip(rest, tris, pos, quad, last = null, near = Infinity, wa
 		for (const f of [[p0, q0, r], [q0, s, r]]) {
 			const t = pierce([pos[a], pos[a + 1], pos[a + 2]], [pos[b], pos[b + 1], pos[b + 2]], f);
 			if (t === null) continue;
-			hits.push([0, 1, 2].map((k) => rest[a + k] + (rest[b + k] - rest[a + k]) * t));
+			const hit = [0, 1, 2].map((k) => rest[a + k] + (rest[b + k] - rest[a + k]) * t);
+			hits.push(hit);
+			behind.set(hit, offLine([0, 1, 2].map((k) => pos[a + k] + (pos[b + k] - pos[a + k]) * t), r, s));
 			break;
 		}
 	}
@@ -534,9 +539,15 @@ export function bladeRip(rest, tris, pos, quad, last = null, near = Infinity, wa
 	const to = hits.reduce((a, b) => (apart(b, from) > apart(a, from) ? b : a));
 	if (apart(from, to) > far) ends = [from, to];
 	if (!ends) return { rip: null, last: hits[0] };
-	// it goes on from the end it has not been at
-	const next = last && apart(ends[0], last) > apart(ends[1], last) ? ends[0] : ends[1];
+	// it goes on from the end the edge is at now
+	const next = (behind.get(ends[0]) ?? Infinity) < (behind.get(ends[1]) ?? Infinity) ? ends[0] : ends[1];
 	return { rip: [...ends[0], ...ends[1]].map((k) => Math.round(k * 1e4) / 1e4), last: next };
+}
+/** how far a point is from the line through two others @param {number[]} x @param {number[]} a @param {number[]} b */
+function offLine(x, a, b) {
+	const [d, e] = [[0, 1, 2].map((k) => b[k] - a[k]), [0, 1, 2].map((k) => x[k] - a[k])];
+	const t = (d[0] * e[0] + d[1] * e[1] + d[2] * e[2]) / (d[0] ** 2 + d[1] ** 2 + d[2] ** 2 || 1);
+	return Math.hypot(e[0] - d[0] * t, e[1] - d[1] * t, e[2] - d[2] * t);
 }
 /** where the segment goes through the triangle, 0..1, or null @param {number[]} a @param {number[]} b @param {number[][]} f */
 function pierce(a, b, f) {

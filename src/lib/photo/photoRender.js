@@ -25,6 +25,7 @@ import { globalRenderer, globalScene, globalCamera, backgroundColor } from '../.
 import { isEditorHelper } from '$lib/water/waterRuntime.js';
 import { linearFrameToSrgb } from '$lib/agent/screenshotCore.js';
 import { hideHelpers } from '$lib/agent/screenshot.js';
+import { softNow } from '../softbody/softProps.js';
 import { photoDone, meshKind, materialKind, translateParams, parityNotes, INSTANCE_PROXY_CAP } from './photoCore.js';
 import { createRenderTarget, readPixels, readPixelsSync } from '../render/renderTargets.js'; // 101 F3: the one factory
 
@@ -203,11 +204,20 @@ function prepareScene(scene, renderer, pkg) {
 	const hidden = [];
 	/** @type {{mesh: any, material: any}[]} */
 	const swapped = [];
+	/** cloth and ropes: the stored mesh is flat, what is drawn is a surface of its own. The tracer reads the drawn shape
+	 * as the object's own @type {{mesh: any, geometry: any}[]} */
+	const folded = [];
 	/** @type {any[]} */
 	const twins = [];
 	const proxies = new THREE.Group();
 	proxies.name = 'photo-instance-proxies';
 	scene.traverseVisible((/** @type {any} */ o) => {
+		if (o.name === '__softVisual') return void hidden.push(o);
+		const drawn = o.userData?.cloth || o.userData?.rope ? softNow()?.softExportGeometry(o) : null;
+		if (drawn) {
+			folded.push({ mesh: o, geometry: o.geometry });
+			o.geometry = drawn;
+		}
 		const kind = meshKind(o, { helper: isEditorHelper });
 		if (kind.startsWith('skip')) {
 			if (kind !== 'skip-helper') bump(kind);
@@ -304,6 +314,10 @@ function prepareScene(scene, renderer, pkg) {
 		undo() {
 			for (const o of hidden) o.visible = true;
 			if (proxies.parent) proxies.parent.remove(proxies);
+			for (const { mesh, geometry } of folded) {
+				mesh.geometry.dispose();
+				mesh.geometry = geometry;
+			}
 			for (const s of swapped) s.mesh.material = s.material;
 			for (const t of twins) t.dispose();
 			scene.environment = was.environment;

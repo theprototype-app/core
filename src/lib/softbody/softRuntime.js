@@ -23,8 +23,9 @@ import { clothOf, gridFor, MAX_SHEET, sheet, weld, pinned, gatherPins } from './
 import { driven, clock as flowClock } from './softLoad.js';
 import { ropeOf, hang, ropePoints, frames } from './ropeCore.js';
 import { addCloth, addRope, pushSoft, sane } from './softWorld.js';
-import { refineSheet, softenSheet, softenMesh, normalsOf, quarter, ropeCurve, tubePlan, tubeIndex, writeTube, chainPlan, linkMatrix, linkShape } from './softDraw.js';
-import { rimOf, softenRim } from './tearDraw.js';
+import { refineSheet, softenSheet, softenMesh, normalsOf, quarter, ropeCurve, tubePlan, tubeIndex, writeTube, chainPlan, linkMatrix, linkShape, hemLoops, hemIndex, writeHem, HEM_SIDES } from './softDraw.js';
+import { rimOf, softenRim, roundCrumples } from './tearDraw.js';
+import { clothLook, uvMetres } from './clothLook.js';
 import { startTear, followTears, judge, putAway, forgetTears, bladesOf, tickTears, onTearChange, tornDrawing, drawTorn } from './tearRuntime.js';
 
 /** particles: the most one cloth may have, and the most that move at once; steps a second
@@ -196,6 +197,8 @@ function drop(it) {
 		it.surface.geometry.dispose();
 		it.surface.dispose?.();
 	}
+	it.look?.dispose();
+	it.look = null;
 	it.surface = null;
 }
 /** the click on a drawn cloth is a click on its object @param {any} it */
@@ -222,21 +225,23 @@ function undress(it) {
 /**
  * Cloth folds are only a few steps of a shadow map deep, so their shadow on each other comes out as saw teeth. A cloth's
  * shadow starts this many metres behind it: folds do not shade each other, what is farther behind is shaded as ever.
- * @param {number} metres
+ * Where the light runs along the cloth a fold shades another one much farther on, so there it starts `along` farther still.
+ * @param {number} metres @param {number} along
  */
-function shadeFrom(metres) {
+function shadeFrom(metres, along) {
 	const m = new THREE.MeshDepthMaterial({ polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 4 });
 	m.onBeforeCompile = (shader) => {
 		shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
-	mvPosition.z -= ${metres.toFixed(3)};
+	float edgeOn = 1.0 - abs(normalize(mat3(modelViewMatrix) * normal).z);
+	mvPosition.z -= ${metres.toFixed(3)} + ${along.toFixed(3)} * edgeOn * edgeOn;
 	gl_Position = projectionMatrix * mvPosition;`);
 	};
-	m.customProgramCacheKey = () => 'cloth-shade-' + metres;
+	m.customProgramCacheKey = () => 'cloth-shade-' + metres + '-' + along;
 	return m;
 }
 /** what hangs has deep folds; what lies on something still shades it; ropes keep three's own */
-const HANGS = shadeFrom(0.25);
-const LIES = shadeFrom(0.04);
+const HANGS = shadeFrom(0.25, 1);
+const LIES = shadeFrom(0.04, 0);
 
 /** @param {any} it @param {any} geometry @param {number} [links] */
 function surfaceFor(it, geometry, links) {
@@ -254,18 +259,28 @@ function surfaceFor(it, geometry, links) {
 	dress(it);
 }
 
-/** the drawn sheet's buffers: both sides, when its material shows only one
- * @param {any} object @param {Float32Array} uvs @param {Uint32Array} index @param {any[] | null} groups */
-function sheetGeometry(object, uvs, index, groups) {
+/** the drawn sheet's buffers: both sides, when its material shows only one, then the hem's roll
+ * @param {any} object @param {Float32Array} uvs @param {Uint32Array} index @param {any[] | null} groups
+ * @param {number[][]} hem its loops @param {(i: number) => number} vertexOf the drawn vertex of a point of the hem
+ * @param {Float32Array | null} [loose] 1 where the weave comes apart */
+function sheetGeometry(object, uvs, index, groups, hem, vertexOf, loose = null) {
 	const count = uvs.length / 2;
 	// a sheet is seen from both sides: a one-sided material draws the back as its own faces
 	const mats = Array.isArray(object.material) ? object.material : [object.material];
 	const back = mats.some((/** @type {any} */ x) => x?.side !== THREE.DoubleSide);
 	const geo = new THREE.BufferGeometry();
-	const verts = back ? count * 2 : count;
+	const sheets = back ? count * 2 : count;
+	const verts = sheets + hem.reduce((all, l) => all + l.length, 0) * HEM_SIDES;
 	const uv = new Float32Array(verts * 2);
 	uv.set(uvs);
-	const idx = new Uint32Array(back ? index.length * 2 : index.length);
+	const rolled = hemIndex(hem, sheets);
+	const flat = back ? index.length * 2 : index.length;
+	const idx = new Uint32Array(flat + rolled.length);
+	idx.set(rolled, flat);
+	// the hem wears the colour of the cloth beside it
+	let at = sheets;
+	for (const loop of hem)
+		for (const i of loop) for (let s = 0; s < HEM_SIDES; s++, at++) uv.set(uvs.subarray(vertexOf(i) * 2, vertexOf(i) * 2 + 2), at * 2);
 	idx.set(index);
 	if (back) {
 		uv.set(uvs, count * 2);
@@ -274,20 +289,47 @@ function sheetGeometry(object, uvs, index, groups) {
 	geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(verts * 3), 3).setUsage(THREE.DynamicDrawUsage));
 	geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(verts * 3), 3).setUsage(THREE.DynamicDrawUsage));
 	geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+	const fray = new Float32Array(loose ? verts : 0);
+	if (loose) {
+		fray.set(loose);
+		if (back) fray.set(loose, count);
+		geo.setAttribute('tpFray', new THREE.BufferAttribute(fray, 1));
+	}
 	geo.setIndex(new THREE.BufferAttribute(idx, 1));
 	for (const g of groups ?? []) {
 		geo.addGroup(g.start, g.count, g.materialIndex);
 		if (back) geo.addGroup(g.start + index.length, g.count, g.materialIndex);
 	}
+	if (rolled.length && groups?.length) geo.addGroup(flat, rolled.length, groups[0].materialIndex);
 	if (Array.isArray(object.material) && !groups) geo.addGroup(0, idx.length, 0);
-	return { geo, count, back };
+	return { geo, count, back, sheets };
+}
+/** @param {any} it */
+const hemThick = (it) => Math.min(0.008, Math.max(0.003, it.reach * 0.0012));
+/** how far in the weave of a torn edge can come apart: half a cell @param {ArrayLike<number>} p @param {ArrayLike<number>} tris */
+function rimWidth(p, tris) {
+	let sum = 0;
+	for (let c = 0; c < tris.length; c++) {
+		const [a, b] = [tris[c] * 3, tris[c % 3 === 2 ? c - 2 : c + 1] * 3];
+		sum += Math.hypot(p[a] - p[b], p[a + 1] - p[b + 1], p[a + 2] - p[b + 2]);
+	}
+	return tris.length ? (sum / tris.length) * 0.43 : 0.01;
 }
 /** a torn sheet has no grid: its own faces, ragged edges and threads @param {any} it */
 function drawnTorn(it) {
 	const plan = tornDrawing(it);
-	const { geo, count, back } = sheetGeometry(it.object, plan.uv, plan.index, null);
+	const { triangles, torn, particles } = it.tear.sheet;
+	const hem = it.tear.low ? [] : hemLoops(triangles);
+	/** @type {Map<number, number>} the drawn vertex on each particle */
+	const seen = new Map();
+	for (let v = plan.count - 1; v >= 0; v--) if (plan.spot[v * 3] === plan.spot[v * 3 + 1]) seen.set(plan.spot[v * 3], v);
+	const { geo, count, back, sheets } = sheetGeometry(it.object, plan.uv, plan.index, null, hem, (i) => seen.get(i) ?? 0, plan.loose);
+	// where it tore there is no hem: the roll thins to nothing
+	const thick = new Float32Array(particles.length / 3).fill(hemThick(it));
+	for (const c of torn) thick[triangles[c]] = thick[triangles[c % 3 === 2 ? c - 2 : c + 1]] = 0;
 	it.fine = null;
-	it.draw = { torn: true, rim: rimOf(it.tear.sheet), count, back, triangles: it.tear.sheet.triangles, normals: new Float32Array(it.tear.sheet.particles.length) };
+	const rim = rimOf(it.tear.sheet);
+	it.draw = { torn: true, rim, keep: [...rim.map((r) => r.at), ...it.soft.pins], count, back, hem, sheets, thick, triangles, normals: new Float32Array(particles.length) };
 	if (it.surface) {
 		it.surface.geometry.dispose();
 		it.surface.geometry = geo;
@@ -339,11 +381,15 @@ function buildCloth(it, b) {
 	const cell = Math.sqrt((it.reach * it.reach) / 8 / Math.max(1, n));
 	// a cloth that lies on something keeps farther off it: an edge between two particles must not come through
 	it.thick = Math.min(0.04, Math.max(0.008, cell * (cfg.pin === 'none' ? 0.4 : 0.25)));
-	it.soft = addCloth(RAPIER, qw?.world, { particles: world, triangles, pins, cloth: cfg, radius: it.thick });
+	it.soft = addCloth(RAPIER, qw?.world, { particles: world, triangles, pins, cloth: b.low ? { ...cfg, self: false } : cfg, radius: it.thick });
 	if (!it.soft) return note(object.uuid, 'big');
 	it.begin = box.getCenter(new THREE.Vector3());
 
 	// ---- drawn
+	it.look = clothLook(cfg.fabric, b.low);
+	const flat = Float32Array.from(shape.particles, (x, i) => x * scale.getComponent(i % 3));
+	const t0 = shape.triangles;
+	it.look.measure(uvMetres(flat, t0, it.whole.uvAt), rimWidth(flat, t0), cfg.tear?.fray ?? 0.5);
 	if (torn) return drawnTorn(it);
 	let { index, uvs, of } = shape;
 	/** @type {{nu: number, nv: number} | null} */
@@ -354,8 +400,12 @@ function buildCloth(it, b) {
 		uvs = fine.uvs;
 		it.fine = new Float32Array(fine.positions.length);
 	} else it.fine = null;
-	const { geo, count, back } = sheetGeometry(object, uvs, index, shape.groups);
-	it.draw = { grid, of, index, count, back, triangles: shape.triangles, normals: it.fine ? new Float32Array(it.fine.length) : new Float32Array(n * 3) };
+	const hem = b.low ? [] : hemLoops(it.fine ? index : shape.triangles);
+	/** @type {Map<number, number>} */
+	const seen = new Map();
+	if (of && !it.fine) for (let v = of.length - 1; v >= 0; v--) seen.set(of[v], v);
+	const { geo, count, back, sheets } = sheetGeometry(object, uvs, index, shape.groups, hem, (i) => seen.get(i) ?? i);
+	it.draw = { grid, of, index, count, back, hem, sheets, thick: hemThick(it), triangles: shape.triangles, normals: it.fine ? new Float32Array(it.fine.length) : new Float32Array(n * 3) };
 	surfaceFor(it, geo);
 	note(object.uuid, null);
 }
@@ -407,9 +457,10 @@ function buildRope(it, b) {
 // fewer rips than before (the run ended, or another peer's list won): it hangs again as it was made
 onTearChange((uuid, again) => {
 	const it = items.get(uuid);
-	if (it && again) it.stale = true;
+	// (one it had not been cut by yet hangs as it did)
+	if (again && it?.tear?.done) it.stale = true;
 	calm = 0;
-});
+}, (uuid) => byUuid.get(uuid));
 
 /** everything whose change means a new sheet or rope @param {any} object @param {any} cfg */
 function keyOf(object, cfg, /** @type {'cloth' | 'rope'} */ kind) {
@@ -671,8 +722,10 @@ function move(root, camera) {
 		for (const it of rest) it.soft.body.setEnabled(true);
 		calm = 0;
 	}
+	const cutting = performance.now();
 	for (const it of soft)
-		if (it.kind === 'cloth' && followTears(RAPIER, qw.world, it, it.thick)) {
+		// (the rest of them in the next frames)
+		if (it.kind === 'cloth' && performance.now() - cutting < 6 && followTears(RAPIER, qw.world, it, it.thick)) {
 			it.rest = it.tear.sheet.particles;
 			it.pinPlaces = it.tear.sheet.pinOf.map((/** @type {number} */ w) => it.placeOf.get(w));
 			it.held = [];
@@ -769,7 +822,10 @@ function write(it) {
 		if (d.torn || !budget().low) {
 			d.soft = d.soft?.length === p.length ? d.soft : new Float32Array(p.length);
 			p = d.grid ? softenSheet(p, d.grid.nu, d.grid.nv, d.soft, it.soft.pins) : budget().low ? Float32Array.from(p) : softenMesh(p, d.triangles, d.soft, it.soft.pins);
-			if (d.torn) p = softenRim(d.rim, raw, p, it.soft.pins);
+			if (d.torn) {
+				if (!budget().low) roundCrumples(p, d.triangles, d.keep);
+				p = softenRim(d.rim, raw, p, it.soft.pins);
+			}
 		}
 		if (d.torn) drawTorn(it, p, normalsOf(p, d.triangles, d.normals), pos.array, nrm.array);
 		else if (it.fine) {
@@ -794,6 +850,7 @@ function write(it) {
 			pos.array.copyWithin(n, 0, n);
 			for (let i = 0; i < n; i++) nrm.array[n + i] = -nrm.array[i];
 		}
+		if (d.hem.length) writeHem(d.hem, it.fine ?? p, d.normals, d.thick, pos.array, nrm.array, d.sheets);
 		pos.needsUpdate = nrm.needsUpdate = true;
 		return;
 	}
@@ -939,7 +996,7 @@ function onBefore(...args) {
 		if (!it.drawn) continue;
 		if (s.parent !== scene) scene.add(s);
 		s.layers.mask = object.layers.mask;
-		s.material = object.material;
+		s.material = it.look?.of(object.material) ?? object.material;
 		s.castShadow = object.castShadow;
 		s.receiveShadow = object.receiveShadow;
 		s.renderOrder = object.renderOrder;

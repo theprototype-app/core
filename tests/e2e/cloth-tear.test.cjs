@@ -163,6 +163,9 @@ h.run(async () => {
 	h.check(await tp(A, (i) => [i.banner, i.drape, i.sheet].every((u) => !window.__ct.find(u).userData.cloth.tear.cuts.length), ids), '7: the settings know nothing of it');
 	const st = await tp(A, async () => { const { stepMs, steps, builds } = (await window.__ct.S.softProps.loadSoft()).softState(); return { stepMs, steps, builds }; });
 	console.log('cost', JSON.stringify(st));
+	// how it looks is the drawn sheet's own: the object's material is as the person left it
+	const look = await tp(A, async (u) => { const o = window.__ct.find(u); const s = (await window.__ct.S.softProps.loadSoft()).softSurfaceOf(u); return { other: s.material !== o.material, live: s.material.color === o.material.color, clean: !Object.hasOwn(o.material, 'onBeforeCompile'), key: s.material.customProgramCacheKey?.() }; }, ids.rag);
+	h.check(look.other && look.live && look.clean && /\|cloth/.test(look.key), 'the weave is drawn without touching the material ' + JSON.stringify(look));
 	h.check(errors.length === 0, 'no shader or cloth errors ' + JSON.stringify(errors.slice(0, 2)));
 	await h.finish(browser);
 });

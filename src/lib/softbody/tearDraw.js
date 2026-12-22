@@ -4,6 +4,9 @@
 
 /** how much of a cell a torn edge may be eaten away */
 const EATEN = 0.34;
+/** a loose thread: pieces along it, and its vertices (two a joint, one at the tip) */
+const JOINTS = 5;
+export const THREAD_VERTS = JOINTS * 2 + 1;
 
 /** the same dice for the same place on every device @param {number} i @param {number} k */
 const dice = (i, k) => {
@@ -70,8 +73,37 @@ export function softenRim(rim, p, out, pins) {
 }
 
 /**
+ * Loose cloth crumples tighter than its triangles can follow, and shows as bent card. Where a particle sticks out of its
+ * neighbours by much of a cell it is drawn nearer to them: gentle folds stay as they are, a crease gets a round back.
+ * @param {Float32Array} p particles, changed in place @param {ArrayLike<number>} tris @param {Iterable<number>} keep these stay (the rim, the pins)
+ */
+export function roundCrumples(p, tris, keep) {
+	const n = p.length / 3;
+	const sum = new Float32Array(n * 5); // xyz, length, how many
+	for (let c = 0; c < tris.length; c++) {
+		const [a, b] = [tris[c], tris[c % 3 === 2 ? c - 2 : c + 1]];
+		const l = Math.hypot(p[a * 3] - p[b * 3], p[a * 3 + 1] - p[b * 3 + 1], p[a * 3 + 2] - p[b * 3 + 2]);
+		for (const [i, k] of [[a, b], [b, a]]) {
+			for (let q = 0; q < 3; q++) sum[i * 5 + q] += p[k * 3 + q];
+			sum[i * 5 + 3] += l;
+			sum[i * 5 + 4]++;
+		}
+	}
+	for (const i of keep) sum[i * 5 + 4] = 0;
+	for (let i = 0; i < n; i++) {
+		const many = sum[i * 5 + 4];
+		if (!many) continue;
+		const d = [0, 1, 2].map((q) => sum[i * 5 + q] / many - p[i * 3 + q]);
+		const bend = Math.hypot(d[0], d[1], d[2]) / (sum[i * 5 + 3] / many || 1);
+		const w = Math.min(1, Math.max(0, (bend - 0.2) / 0.35)) * 0.75;
+		if (w) for (let q = 0; q < 3; q++) p[i * 3 + q] += d[q] * w;
+	}
+	return p;
+}
+
+/**
  * What stays the same until the next rip: which drawn vertex sits where, the uvs and the index.
- * @param {{triangles: Uint32Array, torn: Uint32Array}} s
+ * @param {{triangles: Uint32Array, torn: Uint32Array, particles?: ArrayLike<number>}} s
  * @param {(corner: number) => number[]} uvAt the uv of corner c of the triangle list
  * @param {{fray: number, threads: number, smooth: boolean}} o threads = the most there may be (0 = a hide, not a weave)
  */
@@ -85,6 +117,8 @@ export function tornPlan(s, uvAt, o) {
 	const uv = [];
 	/** @type {number[]} */
 	const index = [];
+	/** 1 on a torn edge, -1 on a thread, 0 elsewhere: where the weave comes apart (clothLook.js) @type {number[]} */
+	const loose = [];
 	const torn = new Set(s.torn);
 	/** a torn corner is eaten towards the middle of what it still holds @type {Map<number, number>} */
 	const bite = new Map();
@@ -95,8 +129,8 @@ export function tornPlan(s, uvAt, o) {
 	}
 	/** @type {Map<string, number>} */
 	const seen = new Map();
-	/** @param {number} a @param {number} b @param {number} c @param {number} e @param {number[]} at */
-	const vertex = (a, b, c, e, at) => {
+	/** @param {number} a @param {number} b @param {number} c @param {number} e @param {number[]} at @param {boolean} rim */
+	const vertex = (a, b, c, e, at, rim) => {
 		const key = Math.min(a, b) + '_' + Math.max(a, b) + '_' + Math.round(at[0] * 1e4) + '_' + Math.round(at[1] * 1e4);
 		let v = seen.get(key);
 		if (v === undefined) {
@@ -104,17 +138,18 @@ export function tornPlan(s, uvAt, o) {
 			seen.set(key, v);
 			spot.push(a, b, c);
 			eat.push(e);
+			loose.push(rim ? 1 : 0);
 			uv.push(at[0], at[1]);
 		}
 		return v;
 	};
 	/** @type {{a: number, b: number, c: number, uv: number[]}[]} */
 	const edges = [];
-	const rag = EATEN * (0.35 + 0.65 * o.fray);
+	const rag = EATEN * (0.35 + 0.65 * o.fray) * (o.smooth ? 0.5 : 1); // up close the weave itself comes apart (clothLook.js)
 	for (let t = 0; t < s.triangles.length; t += 3) {
 		const p = [s.triangles[t], s.triangles[t + 1], s.triangles[t + 2]];
 		const w = [uvAt(t), uvAt(t + 1), uvAt(t + 2)];
-		const corner = p.map((q, k) => vertex(q, q, bite.get(q) ?? q, bite.has(q) ? rag * 0.6 * dice(q, 1) : 0, w[k]));
+		const corner = p.map((q, k) => vertex(q, q, bite.get(q) ?? q, bite.has(q) ? rag * 0.6 * dice(q, 1) : 0, w[k], bite.has(q)));
 		const open = p.map((_, k) => torn.has(t + k));
 		open.forEach((is, k) => {
 			if (is) edges.push({ a: p[k], b: p[(k + 1) % 3], c: p[(k + 2) % 3], uv: [(w[k][0] + w[(k + 1) % 3][0]) / 2, (w[k][1] + w[(k + 1) % 3][1]) / 2] });
@@ -125,40 +160,47 @@ export function tornPlan(s, uvAt, o) {
 		}
 		const half = p.map((q, k) => {
 			const r = p[(k + 1) % 3];
-			return vertex(q, r, p[(k + 2) % 3], open[k] ? rag * dice(q * 31 + r, 2) : 0, [(w[k][0] + w[(k + 1) % 3][0]) / 2, (w[k][1] + w[(k + 1) % 3][1]) / 2]);
+			return vertex(q, r, p[(k + 2) % 3], open[k] ? rag * dice(q * 31 + r, 2) : 0, [(w[k][0] + w[(k + 1) % 3][0]) / 2, (w[k][1] + w[(k + 1) % 3][1]) / 2], open[k]);
 		});
 		index.push(corner[0], half[0], half[2], half[0], corner[1], half[1], half[2], half[1], corner[2], half[0], half[1], half[2]);
 	}
 	const count = eat.length;
-	// ---- threads: 7 vertices each, a curling ribbon that thins to nothing
+	// ---- threads: a limp, curling ribbon each, that thins to nothing
+	/** in tufts, by where on the cloth it is: some places frayed, some torn clean @param {number} i particle */
+	const tuft = (i) => {
+		if (!s.particles) return 0.5;
+		const [x, y, z] = [s.particles[i * 3], s.particles[i * 3 + 1], s.particles[i * 3 + 2]];
+		return 0.5 + 0.25 * Math.sin(x * 17.3 + y * 9.1 + z * 13.7) + 0.25 * Math.sin(y * 23.9 - x * 11.3 + z * 7.9 + 1.7);
+	};
 	const per = o.threads > 0 && edges.length ? Math.min(5, o.threads / edges.length) * Math.min(1, o.fray * 1.6) : 0;
 	/** @type {number[]} */
 	const thread = [];
 	/** @type {number[]} */
 	const how = [];
 	edges.forEach((e, i) => {
-		// in tufts: some places frayed, some torn clean
-		const many = Math.floor(per * 2 * dice(e.a * 3 + e.b, 4) ** 1.5 + dice(i, 3));
+		const many = Math.floor(per * (o.smooth ? 0.6 : 1) * (0.1 + 3 * tuft(e.a) ** 3) + dice(i, 3) * (o.smooth ? 0.75 : 1));
 		for (let k = 0; k < many; k++) {
 			const r = dice(e.a * 13 + e.b, 10 + k);
-			// most are short, a few hang out far
-			const long = (0.006 + 0.02 * r + 0.09 * r ** 7) * (0.4 + o.fray * 1.2);
+			// a few hang out far; where the weave itself comes apart (clothLook.js) the short fluff is that
+			const long = ((o.smooth ? 0.016 : 0.006) + 0.03 * r ** 2 + 0.11 * r ** 9) * (0.4 + o.fray * 1.2);
 			thread.push(e.a, e.b, e.c);
-			how.push((k + dice(e.b, 20 + k)) / many, long, (dice(e.a, 30 + k) - 0.5) * 2.4, dice(e.b * 7 + e.a, 40 + k));
-			const v = count + (thread.length / 3 - 1) * 7;
+			how.push(dice(e.b * 5 + e.a, 20 + k), long, (dice(e.a, 30 + k) - 0.5) * 4, dice(e.b * 7 + e.a, 40 + k));
+			const v = count + (thread.length / 3 - 1) * THREAD_VERTS;
 			// facing the way its sheet faces, so the light finds the same side of both
-			index.push(v, v + 2, v + 1, v + 1, v + 2, v + 3, v + 2, v + 4, v + 3, v + 3, v + 4, v + 5, v + 4, v + 6, v + 5);
-			for (let q = 0; q < 7; q++) uv.push(e.uv[0], e.uv[1]);
+			for (let j = 0; j < JOINTS - 1; j++) index.push(v + j * 2, v + j * 2 + 2, v + j * 2 + 1, v + j * 2 + 1, v + j * 2 + 2, v + j * 2 + 3);
+			index.push(v + JOINTS * 2 - 2, v + JOINTS * 2, v + JOINTS * 2 - 1);
+			for (let q = 0; q < THREAD_VERTS; q++) uv.push(e.uv[0], e.uv[1]), loose.push(-1);
 		}
 	});
 	return {
 		count,
-		verts: count + (thread.length / 3) * 7,
+		verts: count + (thread.length / 3) * THREAD_VERTS,
 		spot: new Uint32Array(spot),
 		eat: new Float32Array(eat),
 		thread: new Uint32Array(thread),
 		how: new Float32Array(how),
 		uv: new Float32Array(uv),
+		loose: new Float32Array(loose),
 		index: new Uint32Array(index)
 	};
 }
@@ -194,7 +236,7 @@ export function writeTorn(plan, p, nr, pos, nrm) {
 		l = Math.sqrt(l) || 1;
 		for (let q = 0; q < 3; q++) nrm[k + q] /= l;
 	}
-	for (let i = 0, k = count * 3; i < thread.length / 3; i++, k += 21) {
+	for (let i = 0, k = count * 3; i < thread.length / 3; i++, k += THREAD_VERTS * 3) {
 		const [a, b, c] = [thread[i * 3] * 3, thread[i * 3 + 1] * 3, thread[i * 3 + 2] * 3];
 		const [t, long, lean, thick] = [how[i * 4], how[i * 4 + 1], how[i * 4 + 2], how[i * 4 + 3]];
 		const along = [p[b] - p[a], p[b + 1] - p[a + 1], p[b + 2] - p[a + 2]];
@@ -206,29 +248,32 @@ export function writeTorn(plan, p, nr, pos, nrm) {
 		const s = (out[0] * along[0] + out[1] * along[1] + out[2] * along[2]) / (wide * wide);
 		for (let q = 0; q < 3; q++) out[q] -= along[q] * s;
 		const ol = Math.hypot(out[0], out[1], out[2]) || 1;
-		const half = 0.0005 + thick * 0.0006;
+		const half = 0.0006 + thick * 0.0006;
 		// long ones are limp and hang; short ones stand out from the weave
-		const limp = Math.min(1, long / 0.05);
-		const curl = (thick - 0.5) * 0.7;
-		for (let q = 0; q < 3; q++) {
-			const u = along[q] / wide;
-			const o = out[q] / ol;
-			const n = nr[a + q];
-			const down = q === 1 ? long * limp : 0;
-			const side = u * half;
-			// it starts inside the ragged edge
-			const r0 = root[q] - o * ol * EATEN;
-			const r1 = root[q] + (o * 0.4 + u * lean * 0.25 + n * curl * 0.4) * long - down * 0.06;
-			const r2 = root[q] + (o * (0.75 - limp * 0.25) + u * lean * 0.6 + n * curl * 0.3) * long - down * 0.35;
-			const r3 = root[q] + (o * (0.9 - limp * 0.5) + u * lean * 0.75 - n * curl * 0.3) * long - down * 0.8;
-			pos[k + q] = r0 - side;
-			pos[k + 3 + q] = r0 + side;
-			pos[k + 6 + q] = r1 - side;
-			pos[k + 9 + q] = r1 + side;
-			pos[k + 12 + q] = r2 - side * 0.7;
-			pos[k + 15 + q] = r2 + side * 0.7;
-			pos[k + 18 + q] = r3;
-			for (let v = 0; v < 7; v++) nrm[k + v * 3 + q] = n;
+		const limp = Math.min(1, long / 0.016);
+		const coil = long * (0.14 + 0.16 * thick);
+		const turns = (1 + 2 * thick) * (lean < 0 ? -1 : 1);
+		for (let j = 0; j <= JOINTS; j++) {
+			// the first joint is inside the ragged edge
+			const w = j / JOINTS;
+			const go = j ? w * (1 - limp * 0.55 * w) : 0;
+			const sink = limp * w * w * 0.85;
+			const swing = lean * 0.45 * w;
+			const [ca, sa] = [(Math.cos(turns * w + thick * 6) - Math.cos(thick * 6)) * coil, (Math.sin(turns * w + thick * 6) - Math.sin(thick * 6)) * coil];
+			const v = k + Math.min(j * 6, (THREAD_VERTS - 1) * 3);
+			for (let q = 0; q < 3; q++) {
+				const u = along[q] / wide;
+				const o = out[q] / ol;
+				const n = nr[a + q];
+				const at = root[q] + (j ? o * go * long : -o * ol * EATEN) + u * (swing * long + ca) + n * sa - (q === 1 ? sink * long : 0);
+				if (j === JOINTS) pos[v + q] = at;
+				else {
+					const side = u * half * (1 - w * 0.5);
+					pos[v + q] = at - side;
+					pos[v + 3 + q] = at + side;
+				}
+			}
 		}
+		for (let v = 0; v < THREAD_VERTS; v++) for (let q = 0; q < 3; q++) nrm[k + v * 3 + q] = nr[a + q];
 	}
 }

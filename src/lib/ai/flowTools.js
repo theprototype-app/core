@@ -1561,6 +1561,9 @@ export async function controlSimulationTool(args, ctx) {
 		// mcp-fix: a joint that was not built holds nothing, so never let that pass as a clean start
 		const unbuilt = unbuiltJointIds();
 		const warnings = [...(unbuilt.length ? ['these joints are not in the simulation, because a side has no physics body: ' + unbuilt.join(', ')] : []), ...(inGroups ? [inGroups] : [])];
+		// an object someone else holds gets no body, so it stands still while the rest falls: name it and who holds it
+		if (gaps.lockedOut.length)
+			warnings.push(gaps.lockedOut.join(', ') + (gaps.lockedOut.length > 1 ? ' stay still: they are' : ' stays still: it is') + ' selected or being edited by someone else, so this run gives ' + (gaps.lockedOut.length > 1 ? 'them no bodies' : 'it no body') + '. Start again once they let go.');
 		// 107: say what starting did on its own — a person only gets a toast for the fallback, and nothing at all for
 		// a Spin that physics now overrides
 		const report = simStartReport();

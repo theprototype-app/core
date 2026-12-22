@@ -44,7 +44,7 @@ import {
 	toggleExpand
 } from '../stores/appStore';
 import { canEditObject, warnViewerReadOnly, draftUuids, clearInboundDraftFlags } from './objectPermissions';
-import { lockMessage, dropMyLocks, heldByOther, lockedView as lockedViewStore, busyHooks } from './lockHeld'; // 80a K3 / K4 (busyHooks: plan 90 A2)
+import { lockMessage, dropMyLocks, heldByOther, heldOf, lockedView as lockedViewStore, busyHooks } from './lockHeld'; // 80a K3 / K4 (busyHooks: plan 90 A2)
 import { lockOnEdit, editLocksToDrop } from './lockMode'; // 80a K15
 import { isAgentPinned } from './agentLocks.js'; // 113-consent row 6
 import { stripEditOverlays, isEditOverlay } from './editOverlays';
@@ -284,8 +284,10 @@ export function reseatGizmo() {
 }
 
 /** Make a uuid set the current selection. Primary = last entry.
- * @param {string[]} uuids @param {boolean=} openProperties */
-export function applySelectionSet(uuids, openProperties = false) {
+ * @param {string[]} uuids @param {boolean=} openProperties
+ * @param {string[]=} claim the ones to take the lock of (default: all). A set that is PUT BACK passes the ones it
+ *   held before (heldOf): something just made is selected without a lock, and putting it back must not take one */
+export function applySelectionSet(uuids, openProperties = false, claim) {
 	lockedViewUuid = null; // 36 B1: a real selection ends any locked VIEW
 	lockedViewStore.set(null); // 80a K4
 	const group = get(objectsGroup);
@@ -321,7 +323,10 @@ export function applySelectionSet(uuids, openProperties = false) {
 				dropMyLocks(drop);
 				for (const uuid of drop) peer.send({ type: 'unlock', uuid });
 			}
-		} else peer.send(lockMessage(clean, peer.peer.id));
+		} else {
+			const take = claim ? clean.filter((u) => claim.includes(u)) : clean;
+			if (take.length || !claim) peer.send(lockMessage(take, peer.peer.id));
+		}
 	}
 	// 15-O: explicit request (double-click / context menu / object list), a
 	// PINNED panel (follows every selection), or a panel already showing the
@@ -617,6 +622,7 @@ export function deleteObjectsByUuid(uuids) {
 	// lets go first (it may hold a doomed object); what is still in the scene afterwards is selected again.
 	const gone = new Set(uuids);
 	const keep = get(selectedObjects).filter((/** @type {string} */ u) => !gone.has(u));
+	const held = heldOf(keep); // the locks as they were: an agent's delete must not lock what it only just made
 	const wasSelected = new Set(get(selectedObjects)); // 141.18: undo gives these back selected
 	deselectObject();
 	/** @type {any} */
@@ -635,7 +641,7 @@ export function deleteObjectsByUuid(uuids) {
 		}
 	});
 	// a kept member that was INSIDE a deleted object left with it: applySelectionSet drops what is not in the scene
-	if (keep.length) applySelectionSet(keep, false);
+	if (keep.length) applySelectionSet(keep, false, held);
 	pokeScene();
 	return uuids.length;
 }

@@ -11,7 +11,7 @@ import { arraysChanged } from '../arrayTick.js';
 import { addDeformer, removeDeformer, hasDeformer } from '../vertexDeform.js';
 import { hairOf, hairNumbers } from './hairCore.js';
 import { HAIR_DECL, HAIR_VERTEX, hairFragment } from './hairShader.js';
-import { furOf, paintedCoat } from '../fur/furCore.js';
+import { bareParts, furOf, paintedCoat } from '../fur/furCore.js';
 import { growHair, strandKey, headFrame, HEADS } from './hairStrands.js';
 
 const ID = 'hair';
@@ -83,13 +83,17 @@ export function scanHair(root) {
 	const furry = [];
 	/** @type {typeof meshes} */
 	const next = new Map();
+	/** @type {Set<any>} */
+	let bare = new Set();
 	/** @param {any} o @param {any} hair @param {any} holder @param {any} [coat] */
 	const walk = (o, hair, holder, coat = null) => {
 		const own = o.userData?.hair ? hairOf(o.userData.hair) : null;
 		const grown = own ? null : furOf(o.userData?.fur);
 		if (own) [hair, holder, coat] = [own, o, null];
-		if (grown) [hair, holder, coat] = [grown.kind === 'fur' ? hairOf(paintedCoat(grown)) : null, o, grown];
+		if (grown) [hair, holder, coat] = [hairOf(paintedCoat(grown)), o, grown];
+		if (grown) bare = bareParts(o);
 		// many copies drawn as one mesh (an array, scatter) keep the painted coat: one that grew would stand on none of them
+		if (coat && bare.has(o)) hair = coat = null; // its own children too: a pupil on an eye
 		if (coat && o.isMesh && !o.isInstancedMesh && o.geometry?.attributes?.position && o.material) furry.push([o, coat, holder]);
 		if (hair && o.isMesh && o.geometry?.attributes?.position && o.material && (Array.isArray(o.material) ? o.material : [o.material]).every(canBeHair)) {
 			let e = meshes.get(o);

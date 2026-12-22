@@ -105,6 +105,7 @@ uniform vec4 hsForm;
 uniform vec4 hsView;
 uniform float hsWet;
 varying vec4 vFuAt; // the place on the skin, length
+varying vec3 vFuLay;
 const vec4 aRand = vec4(0.5);
 vec3 hsP, hsT, hsN;
 vec4 hsK;
@@ -124,22 +125,39 @@ void hsStrand() {
 	hsGone = aLay.w <= 0.0;
 	hsK = vec4(h, 0.0, h, 1.0);
 	vFuAt = vec4(position, aLay.w);
+	vFuLay = aLay.xyz;
 }
 `;
 
 /** One dot of the undercoat: a cell of a grid in the mesh's own space, its hair somewhere in it. */
+const SHELL_CELL = /* glsl */ `
+varying vec4 vFuAt;
+varying vec3 vFuLay;
+uniform float fuCell;
+uniform float fuFlat;
+vec4 fuR, fuK;
+float fuCover;
+// how far from the hair of the cell at 'c', drawn long along the way it lies
+float fuDot(vec3 at, vec3 c, vec3 lay, out vec3 luck) {
+	vec3 id = floor(c), q = fract(id * vec3(0.1031, 0.1030, 0.0973));
+	q += dot(q, q.yxz + 33.33);
+	luck = fract((q.xxy + q.yxx) * q.zyx);
+	vec3 d = at - id - 0.5 - (luck - 0.5) * 0.7;
+	return length(d - lay * dot(d, lay) * 0.72);
+}
+`;
 const SHELL_DOT = /* glsl */ `
 	fuK = vHsK;
 	{
 		float h = vHsK.x;
-		vec3 at = vFuAt.xyz * fuCell, id = floor(at);
+		vec3 at = vFuAt.xyz * fuCell, lay = normalize(vFuLay + vec3(1e-6)), luck, l2;
 		float size = max(length(dFdx(at)), length(dFdy(at))); // cells a pixel
-		vec3 q = fract(id * vec3(0.1031, 0.1030, 0.0973));
-		q += dot(q, q.yxz + 33.33);
-		vec3 luck = fract((q.xxy + q.yxx) * q.zyx);
+		float d = fuDot(at, at, lay, luck), d2 = fuDot(at, at - lay * 0.9, lay, l2);
+		if (d2 < d) { d = d2; luck = l2; }
+		d2 = fuDot(at, at + lay * 0.9, lay, l2);
+		if (d2 < d) { d = d2; luck = l2; }
 		float tall = mix(0.55, 1.0, luck.x);
 		float r = mix(0.62, 0.12, h / tall);
-		float d = length(at - id - 0.5 - (luck - 0.5) * 0.35);
 		float edge = max(size * 0.7, 0.02);
 		float dot3 = h < tall ? smoothstep(r + edge, r - edge, d) : 0.0;
 		// what the dots cover on average at this height
@@ -176,6 +194,6 @@ export const shellFragment = (s) =>
 		.replace('varying vec4 fuR;', '')
 		.replace(/float along = vHsK\.x;/, 'float along = fuK.x;')
 		.replaceAll('vHsK.w', 'fuK.w')
-		.replace('#include <common>', '#include <common>\nvarying vec4 vFuAt;\nuniform float fuCell;\nuniform float fuFlat;\nvec4 fuR, fuK;\nfloat fuCover;')
+		.replace('#include <common>', '#include <common>\n' + SHELL_CELL)
 		.replace('#include <clipping_planes_fragment>', () => '#include <clipping_planes_fragment>\n' + SHELL_DOT)
 		.replace('#include <opaque_fragment>', 'diffuseColor.a = fuCover;\n#include <opaque_fragment>');

@@ -25,7 +25,8 @@ export function weldNormals(position, normal) {
 		const [x, y, z] = [sum[id[i]], sum[id[i] + 1], sum[id[i] + 2]];
 		const own = normal.subarray(i * 3, i * 3 + 3);
 		const l = Math.hypot(x, y, z);
-		if (l > 0.2 && (x * own[0] + y * own[1] + z * own[2]) / l > 0.3) out.set([x / l, y / l, z / l], i * 3);
+		// a real corner (a box) keeps its sides: a flat ground whose corners lean out would comb its whole coat outwards
+		if (l > 0.2 && (x * own[0] + y * own[1] + z * own[2]) / l > 0.75) out.set([x / l, y / l, z / l], i * 3);
 		else out.set(own, i * 3);
 	}
 	return out;
@@ -92,10 +93,39 @@ const smooth = (a, b, x) => {
  * @param {number} length 0..1 */
 export const share = (length) => smooth(0.06, 0.42, length) ** 1.5;
 
+/** the triangles that face `up` @param {{ position: Float32Array, index: ArrayLike<number> | null }} s @param {number[]} up */
+export function facing({ position: p, index }, up) {
+	/** @type {number[]} */
+	const out = [];
+	const many = index ? index.length : p.length / 3;
+	for (let t = 0; t + 2 < many; t += 3) {
+		const [i, j, k] = [0, 1, 2].map((e) => (index ? index[t + e] : t + e));
+		const [ux, uy, uz, vx, vy, vz] = [p[j * 3] - p[i * 3], p[j * 3 + 1] - p[i * 3 + 1], p[j * 3 + 2] - p[i * 3 + 2], p[k * 3] - p[i * 3], p[k * 3 + 1] - p[i * 3 + 1], p[k * 3 + 2] - p[i * 3 + 2]];
+		const [x, y, z] = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+		if (x * up[0] + y * up[1] + z * up[2] > 0.35 * Math.hypot(x, y, z)) out.push(i, j, k);
+	}
+	return out;
+}
+
+/** @param {Float32Array} p @param {ArrayLike<number> | null} index */
+export function areaOf(p, index) {
+	let sum = 0;
+	const many = index ? index.length : p.length / 3;
+	for (let t = 0; t + 2 < many; t += 3) {
+		const [a, b, c] = [0, 1, 2].map((k) => (index ? index[t + k] : t + k) * 3);
+		const [ux, uy, uz, vx, vy, vz] = [p[b] - p[a], p[b + 1] - p[a + 1], p[b + 2] - p[a + 2], p[c] - p[a], p[c + 1] - p[a + 1], p[c + 2] - p[a + 2]];
+		const one = Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2;
+		if (Number.isFinite(one)) sum += one;
+	}
+	return sum;
+}
+
 /** @param {{ position: Float32Array, normal: Float32Array, uv: Float32Array | null, index: ArrayLike<number> | null }} surface
- * @param {{ count: number, seed: number, painted: Float32Array | null, way: number[], thin: boolean, perTuft: number }} o painted = `_fur`, four a vertex
- * @returns {{ count: number, root: Float32Array, normal: Float32Array, lay: Float32Array, tuft: Float32Array, rand: Float32Array, uv: Float32Array, vertex: Uint32Array }} */
+ * @param {{ count: number, seed: number, painted: Float32Array | null, way: number[], thin: boolean, tuft: number, up?: number[] | null }} o painted = `_fur`, four a vertex | tuft = how far one reaches | up = grows only on what faces this way
+ * @returns {{ count: number, area: number, root: Float32Array, normal: Float32Array, lay: Float32Array, tuft: Float32Array, rand: Float32Array, uv: Float32Array, vertex: Uint32Array }} */
 export function growCoat(surface, o) {
+	const up = o.up;
+	if (up) surface = { ...surface, index: facing(surface, up) };
 	const r = scatterRoots(surface, o.count, o.seed, () => true);
 	const luck = (/** @type {number} */ i, /** @type {number} */ k) => (0.5 + (i + 1) * k) % 1;
 	const root = new Float32Array(r.count * 4);
@@ -118,7 +148,7 @@ export function growCoat(surface, o) {
 	}
 	const flat = new Float32Array(n * 3);
 	for (let i = 0; i < n; i++) flat.set(root.subarray(i * 4, i * 4 + 3), i * 3);
-	const tufts = Math.max(1, Math.min(n, Math.round(n / o.perTuft)));
+	const tufts = Math.max(1, Math.min(n, Math.round(areaOf(surface.position, surface.index) / (o.tuft * o.tuft))));
 	const own = n ? nearestTuft(flat, tufts, n) : new Uint32Array(0);
 	const tuft = new Float32Array(n * 3);
 	const rand = new Float32Array(n * 4);
@@ -126,5 +156,5 @@ export function growCoat(surface, o) {
 		for (let k = 0; k < 3; k++) tuft[i * 3 + k] = flat[own[i] * 3 + k] - flat[i * 3 + k];
 		rand.set([luck(i, 0.8191725134), luck(own[i], 0.6180339887), luck(i, 0.5497004779), luck(i, 0.4503)], i * 4);
 	}
-	return { count: n, root: root.slice(0, n * 4), normal: normal.slice(0, n * 3), lay: lay.slice(0, n * 3), tuft, rand, uv: uv.slice(0, n * 2), vertex: vertex.slice(0, n) };
+	return { count: n, area: areaOf(surface.position, surface.index), root: root.slice(0, n * 4), normal: normal.slice(0, n * 3), lay: lay.slice(0, n * 3), tuft, rand, uv: uv.slice(0, n * 2), vertex: vertex.slice(0, n) };
 }

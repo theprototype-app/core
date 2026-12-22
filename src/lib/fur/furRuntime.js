@@ -75,28 +75,57 @@ function grow(mesh, holder, fur, l, many) {
 	const count = g.attributes.position.count;
 	if (count > MOST_VERTICES || (g.index?.count ?? 0) > MOST_VERTICES * 6) return null;
 	const grass = fur.kind === 'grass';
+	const skinned = mesh.isSkinnedMesh && mesh.skeleton && g.attributes.skinIndex && g.attributes.skinWeight;
+	// everything about a hair is measured in the mesh's own space, made even: a box stretched into a rug has no stretched fur
+	mesh.updateWorldMatrix(true, false);
+	const even = skinned ? new THREE.Vector3(1, 1, 1) : stretch(mesh);
+	const uneven = Math.min(even.x, even.y, even.z) < 0.999;
 	const position = read(g.attributes.position, 3);
+	if (uneven) for (let i = 0; i < position.length; i++) position[i] *= even.getComponent(i % 3);
 	let normals = g.attributes.normal;
 	if (!normals) {
 		const c = g.clone();
 		c.computeVertexNormals();
 		normals = c.attributes.normal;
 	}
-	const normal = weldNormals(position, read(normals, 3));
+	const flat = read(normals, 3);
+	if (uneven)
+		for (let i = 0; i < flat.length; i += 3) q3.fromArray(flat, i).divide(even).normalize().toArray(flat, i);
+	const normal = weldNormals(position, flat);
 	const painted = g.attributes._fur?.itemSize === 4 ? read(g.attributes._fur, 4) : null;
+	if (uneven && painted) for (let i = 0; i < painted.length; i++) if (i % 4 < 3) painted[i] *= even.getComponent(i % 4);
 	const box = new THREE.Box3().setFromArray(position);
 	const span = box.getSize(new THREE.Vector3());
 	const size = Math.max(span.x, span.y, span.z);
 	if (!(size > 1e-6) || !Number.isFinite(size)) return null;
 	const inverse = new THREE.Matrix3().setFromMatrix4(headFrame(mesh, holder).invert());
-	const way = q3.fromArray(WAY[fur.comb]).applyMatrix3(inverse).normalize().toArray();
-
-	const skinned = mesh.isSkinnedMesh && mesh.skeleton && g.attributes.skinIndex && g.attributes.skinWeight;
+	const way = q3.fromArray(WAY[fur.comb]).applyMatrix3(inverse).multiply(even).normalize().toArray();
+	const undo = new THREE.Matrix4().makeScale(1 / even.x, 1 / even.y, 1 / even.z);
+	const whole = new THREE.Matrix4();
+	/** where the coat is now: the mesh, or its first bone @returns {number} how big one unit is */
+	function pose() {
+		whole.copy(mesh.matrixWorld);
+		const bone = skinned ? mesh.skeleton.bones[0] : null;
+		if (bone) whole.multiply(mesh.bindMatrixInverse).multiply(bone.matrixWorld).multiply(mesh.skeleton.boneInverses[0]).multiply(mesh.bindMatrix);
+		return whole.multiply(undo).getMaxScaleOnAxis();
+	}
+	const first = pose();
+	if (!(first > 1e-9) || !Number.isFinite(first)) return null;
+	/** a hair's length in the coat's own space @param {import('./furCore.js').Fur} f @param {number} scale */
+	const long = (f, scale) => (grass ? f.length / scale : f.length * size);
 	const want = Math.max(200, Math.round((l.strands * (0.25 + 0.75 * fur.density)) / thinner(l, many)));
 	const shells = grass ? 0 : l.shells;
 	const roots = growCoat(
 		{ position, normal, uv: g.attributes.uv ? read(g.attributes.uv, 2) : null, index: g.index?.array ?? null },
-		{ count: want, seed: 11, painted, way, thin: shells > 0, perTuft: grass ? 14 : 26 }
+		{
+			count: want,
+			seed: 11,
+			painted,
+			way,
+			thin: shells > 0,
+			tuft: Math.max(size * 0.008, long(fur, first) * (grass ? 0.5 : 0.38)),
+			up: grass ? new THREE.Vector3(0, 1, 0).applyMatrix3(new THREE.Matrix3().setFromMatrix4(whole).transpose()).normalize().toArray() : null
+		}
 	);
 	const n = roots.count;
 
@@ -192,7 +221,7 @@ function grow(mesh, holder, fur, l, many) {
 	if (shells) {
 		const geometry = new THREE.InstancedBufferGeometry();
 		geometry.setIndex(g.index);
-		geometry.setAttribute('position', g.attributes.position);
+		geometry.setAttribute('position', uneven ? new THREE.BufferAttribute(position, 3) : g.attributes.position);
 		geometry.setAttribute('aOut', new THREE.BufferAttribute(normal, 3));
 		const lay = new Float32Array(count * 4);
 		for (let i = 0; i < count; i++) {
@@ -239,16 +268,14 @@ function grow(mesh, holder, fur, l, many) {
 		if (!shown) return;
 		mesh.updateWorldMatrix(true, false);
 		u.fuMat.value.copy(mesh.matrixWorld);
-		at.copy(mid);
+		if (uneven) u.fuMat.value.multiply(undo);
 		if (skinned) {
 			if (!mesh.skeleton.boneTexture) mesh.skeleton.computeBoneTexture();
 			mesh.skeleton.update();
 			u.fuBones.value = mesh.skeleton.boneTexture;
-			const bone = mesh.skeleton.bones[0];
-			if (bone) at.applyMatrix4(mesh.bindMatrix).applyMatrix4(m4.multiplyMatrices(bone.matrixWorld, mesh.skeleton.boneInverses[0])).applyMatrix4(mesh.bindMatrixInverse);
 		}
-		at.applyMatrix4(mesh.matrixWorld);
-		const scale = Math.cbrt(Math.abs(mesh.matrixWorld.determinant()));
+		const scale = pose();
+		at.copy(mid).applyMatrix4(whole);
 		if (!Number.isFinite(at.x + at.y + at.z) || !(scale > 1e-9)) return void (shown = false);
 		if (dt > 0 && dt < 0.25) {
 			q3.subVectors(was, at).multiplyScalar(0.5 / dt).clampLength(0, 1.5);
@@ -262,10 +289,11 @@ function grow(mesh, holder, fur, l, many) {
 		const world = size * scale;
 		u.fuTime.value.x = (time / 1000) % 3600;
 		u.fuTime.value.y = world;
-		u.fuForm.value.x = now.length * world;
+		const hair = long(now, scale) * scale;
+		u.fuForm.value.x = hair;
 		u.hsWet.value = wet;
 		around.center.copy(at);
-		around.radius = world * (0.9 + now.length * 1.5);
+		around.radius = world * 0.9 + hair * 1.5;
 	}
 
 	/** what the mesh wears shows on its coat */
@@ -318,13 +346,13 @@ function grow(mesh, holder, fur, l, many) {
 		const tip = f.tip ? new THREE.Color(f.tip) : null;
 		u.fuTip.value.set(tip?.r ?? 0, tip?.g ?? 0, tip?.b ?? 0, tip ? 1 : 0);
 		mesh.updateWorldMatrix(true, false);
-		const world = size * Math.cbrt(Math.abs(mesh.matrixWorld.determinant()));
+		const scale = pose();
 		// wide enough that the coat closes: so many times over every place it covers
-		const reach = Math.max(f.length, 0.01) * world;
-		const over = grass ? 2.2 : shells ? 2.6 : 4;
-		const width = (over * area(position, g.index?.array ?? null) * (world / size) ** 2) / (Math.max(1, want) * reach);
+		const reach = Math.max(long(f, scale), 0.01 * (grass ? 0 : size)) * scale;
+		const over = grass ? 3 : shells ? 2.6 : 4;
+		const width = (over * roots.area * scale * scale) / (Math.max(1, want) * reach);
 		u.hsForm.value.set(Math.min(width, reach * (grass ? 0.12 : 0.09)), 0, 0, 0);
-		u.fuCell.value = 1 / Math.min(size * f.length * 0.16, (size * 0.011) / (0.4 + f.density));
+		u.fuCell.value = (0.4 + f.density) / (Math.max(f.length, 0.025) * size * 0.034);
 	}
 	write(fur);
 	see();
@@ -343,22 +371,15 @@ function grow(mesh, holder, fur, l, many) {
 	};
 }
 
-/** @type {WeakMap<Float32Array, number>} */
-const areas = new WeakMap();
-/** @param {Float32Array} p @param {ArrayLike<number> | null} index */
-function area(p, index) {
-	const known = areas.get(p);
-	if (known) return known;
-	let sum = 0;
-	const many = index ? index.length : p.length / 3;
-	for (let t = 0; t + 2 < many; t += 3) {
-		const [a, b, c] = [0, 1, 2].map((k) => (index ? index[t + k] : t + k) * 3);
-		const [ux, uy, uz, vx, vy, vz] = [p[b] - p[a], p[b + 1] - p[a + 1], p[b + 2] - p[a + 2], p[c] - p[a], p[c + 1] - p[a + 1], p[c + 2] - p[a + 2]];
-		sum += Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2;
-	}
-	areas.set(p, sum);
-	return sum;
+/** how much a mesh is stretched along each of its axes, the longest 1 @param {any} mesh */
+function stretch(mesh) {
+	const e = mesh.matrixWorld.elements;
+	const [x, y, z] = [0, 4, 8].map((k) => Math.hypot(e[k], e[k + 1], e[k + 2]));
+	const most = Math.max(x, y, z);
+	return most > 1e-9 && Number.isFinite(most) ? new THREE.Vector3(x, y, z).divideScalar(most).clampScalar(1e-4, 1) : new THREE.Vector3(1, 1, 1);
 }
+/** the same, for telling whether it changed @param {any} mesh */
+const stretched = (mesh) => (mesh.isSkinnedMesh ? '' : stretch(mesh).toArray().map((x) => x.toFixed(2)).join());
 
 /** @param {any} mesh */
 function big(mesh) {
@@ -398,7 +419,7 @@ export function scanFur(list) {
 		}
 	let grew = false;
 	for (const [mesh, fur, holder] of list) {
-		const key = SHAPE.map((k) => fur[k]).join() + name + thinner(l, list.length); // one animal more does not grow the others again
+		const key = SHAPE.map((k) => fur[k]).join() + name + thinner(l, list.length) + stretched(mesh); // one animal more does not grow the others again
 		const e = coats.get(mesh);
 		const same = e && e.geometry === mesh.geometry && e.holder === holder && (!e.coat || e.coat.parts[0].parent === scene);
 		if (e && same) {

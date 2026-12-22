@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { furOf, furPresetOf, furStart, furGovernor, FUR_PRESETS, FUR_DEFAULTS, FUR_LEVELS } from '../../src/lib/fur/furCore.js';
+import { bareParts, furOf, furPresetOf, furStart, furGovernor, FUR_PRESETS, FUR_DEFAULTS, FUR_LEVELS } from '../../src/lib/fur/furCore.js';
 import { growCoat, nearestTuft, weldNormals, layOn, share } from '../../src/lib/fur/coatCore.js';
 import { coatVertex, coatFragment, shellVertex, shellFragment } from '../../src/lib/fur/furShader.js';
 
@@ -18,6 +18,21 @@ describe('the record', () => {
 		for (const p of FUR_PRESETS) expect(furPresetOf(p.fur)).toBe(p.value);
 		expect(furPresetOf({ ...FUR_PRESETS[0].fur, lie: 0.123 })).toBe('');
 		expect(furPresetOf(undefined)).toBe('none');
+	});
+});
+
+describe('parts without a coat', () => {
+	const part = (r, x = 0) => new THREE.Mesh(new THREE.SphereGeometry(r, 6, 4)).translateX(x);
+	it('an eye is bare, an ear is not, unless it has its own', () => {
+		const [body, ear, eye, own] = [part(1), part(0.2), part(0.05), part(0.05)];
+		own.userData.fur = {};
+		const animal = new THREE.Group().add(body, ear, eye, own);
+		expect([...bareParts(animal)]).toEqual([eye]);
+	});
+	it('where one part is painted, only painted parts have a coat', () => {
+		const [body, claws] = [part(1), part(1)];
+		body.geometry.setAttribute('_fur', new THREE.BufferAttribute(new Float32Array(body.geometry.attributes.position.count * 4), 4));
+		expect([...bareParts(new THREE.Group().add(body, claws))]).toEqual([claws]);
 	});
 });
 
@@ -43,7 +58,7 @@ describe('levels', () => {
 describe('the coat', () => {
 	const g = new THREE.BoxGeometry(1, 1, 1);
 	const s = { position: g.attributes.position.array, normal: g.attributes.normal.array, uv: g.attributes.uv.array, index: g.index.array };
-	const o = { count: 3000, seed: 1, painted: null, way: [0, 0, -1], thin: false, perTuft: 20 };
+	const o = { count: 3000, seed: 1, painted: null, way: [0, 0, -1], thin: false, tuft: 0.2 };
 	it('covers the mesh, the same on every screen', () => {
 		const a = growCoat(s, o);
 		expect(a.count).toBe(3000);
@@ -57,6 +72,12 @@ describe('the coat', () => {
 		expect(a.count).toBeGreaterThan(500);
 		expect(a.count).toBeLessThan(2000);
 	});
+	it('grass grows on the top only, and knows how much ground that is', () => {
+		const a = growCoat(s, { ...o, up: [0, 1, 0] });
+		expect(a.count).toBe(3000);
+		for (let i = 0; i < a.count; i++) expect(a.root[i * 4 + 1]).toBeCloseTo(0.5, 5);
+		expect(a.area).toBeCloseTo(1, 5);
+	});
 	it('short coats have fewer long hairs', () => expect([share(0), share(0.2) < 0.4, share(1)]).toEqual([0, true, 1]));
 	it('the grid finds the same tuft as asking every one', () => {
 		const p = Float32Array.from({ length: 1500 }, (_, i) => Math.abs((Math.sin(i * 12.9898) * 43758.5453) % 1));
@@ -68,9 +89,13 @@ describe('the coat', () => {
 			expect(d(got[i])).toBeCloseTo(d(best), 6);
 		}
 	});
-	it('a box has no seam, and fur lies along the skin', () => {
-		const n = weldNormals(s.position, s.normal);
-		expect(Math.abs(n[0])).toBeCloseTo(Math.sqrt(1 / 3), 4);
+	it('a box keeps its sides, a round thing has no seam, and fur lies along the skin', () => {
+		expect([...weldNormals(s.position, s.normal)]).toEqual([...s.normal]);
+		const ball = new THREE.SphereGeometry(1, 8, 6).toNonIndexed();
+		ball.computeVertexNormals(); // flat sides
+		const n = weldNormals(ball.attributes.position.array, ball.attributes.normal.array);
+		const [x, y, z] = [0, 1, 2].map((k) => ball.attributes.position.array[60 * 3 + k]);
+		expect(n[180] * x + n[181] * y + n[182] * z).toBeGreaterThan(0.97);
 		expect(layOn([0, 0, 1], [0, 0, -1]).every(Number.isFinite)).toBe(true);
 	});
 });

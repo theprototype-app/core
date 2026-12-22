@@ -11,7 +11,7 @@
 
 export const FUR_KINDS = Object.freeze(['fur', 'grass']);
 export const FUR_COMB = Object.freeze(['back', 'down', 'up', 'out']);
-/** length = of the object's longest side | density | lie = 0 stands up, 1 lies flat | clump = how much it draws into tufts | messy |
+/** length = of the object's longest side; of grass: metres | density | lie = 0 stands up, 1 lies flat | clump = how much it draws into tufts | messy |
  * variation = how different the hairs are | shine | sway = how much wind and motion move it | comb | color, tip = null for
  * the mesh's own @type {Readonly<Fur>} */
 export const FUR_DEFAULTS = Object.freeze({ kind: 'fur', length: 0.05, density: 0.6, lie: 0.6, clump: 0.45, messy: 0.3, variation: 0.5, shine: 0.35, sway: 0.5, comb: 'back', color: null, tip: null });
@@ -23,8 +23,8 @@ export const FUR_PRESETS = Object.freeze([
 	{ value: 'long', label: 'Long and shaggy', fur: { ...FUR_DEFAULTS, length: 0.13, density: 0.6, lie: 0.7, clump: 0.75, messy: 0.5, comb: 'down' } },
 	{ value: 'plush', label: 'Plush toy', fur: { ...FUR_DEFAULTS, length: 0.03, density: 0.9, lie: 0.15, clump: 0.25, messy: 0.55, shine: 0.12, comb: 'out' } },
 	{ value: 'rug', label: 'Rug', fur: { ...FUR_DEFAULTS, length: 0.035, density: 0.7, lie: 0.35, clump: 0.6, messy: 0.7, shine: 0.15, sway: 0.1, comb: 'out' } },
-	{ value: 'lawn', label: 'Lawn', fur: { ...FUR_DEFAULTS, kind: 'grass', length: 0.012, density: 0.8, lie: 0.2, clump: 0.15, messy: 0.5, shine: 0.15, comb: 'up', color: '#3f6b23', tip: '#8fae4a' } },
-	{ value: 'meadow', label: 'Tall grass', fur: { ...FUR_DEFAULTS, kind: 'grass', length: 0.06, density: 0.7, lie: 0.35, clump: 0.4, messy: 0.8, shine: 0.2, sway: 0.9, comb: 'up', color: '#4b6a28', tip: '#b7b066' } }
+	{ value: 'lawn', label: 'Lawn', fur: { ...FUR_DEFAULTS, kind: 'grass', length: 0.06, density: 0.8, lie: 0.2, clump: 0.15, messy: 0.5, shine: 0.15, comb: 'up', color: '#3f6b23', tip: '#8fae4a' } },
+	{ value: 'meadow', label: 'Tall grass', fur: { ...FUR_DEFAULTS, kind: 'grass', length: 0.4, density: 0.7, lie: 0.35, clump: 0.4, messy: 0.8, shine: 0.2, sway: 0.9, comb: 'up', color: '#4b6a28', tip: '#b7b066' } }
 ]);
 
 /** @typedef {{ strands: number, links: number, shells: number, coats: number, full: number, shadow: boolean }} Level */
@@ -86,7 +86,7 @@ export function furOf(v) {
 	const d = FUR_DEFAULTS;
 	return {
 		kind: FUR_KINDS.includes(v.kind) ? v.kind : d.kind,
-		length: num(v.length, 0.002, 0.5, d.length),
+		length: num(v.length, 0.002, v.kind === 'grass' ? 2 : 0.5, d.length),
 		density: num(v.density, 0, 1, d.density),
 		lie: num(v.lie, 0, 1, d.lie),
 		clump: num(v.clump, 0, 1, d.clump),
@@ -109,4 +109,27 @@ export function furPresetOf(raw) {
 
 /** The coat painted on the mesh, as a hair look (hair/hairCore.js): all there is where nothing grows, and the ground under what does.
  * @param {Fur} f */
-export const paintedCoat = (f) => ({ shine: f.shine * 0.6, spread: 0.6, strands: Math.round(120 + 260 * f.density), variation: f.variation, soft: 0.6, clump: 1, along: 'down', length: 0, color: f.color });
+export const paintedCoat = (f) => ({ shine: f.kind === 'grass' ? 0 : f.shine * 0.6, spread: 0.6, strands: Math.round(120 + 260 * f.density), variation: f.variation, soft: 0.6, clump: 1, along: 'down', length: 0, color: f.color });
+
+/** The parts of an animal without a coat: eyes, claws, a nose. One part has a painted coat: only painted parts have one. Else the ones
+ * tiny next to the biggest. A part with a record of its own always has it.
+ * @param {any} holder the object with the record @returns {Set<any>} */
+export function bareParts(holder) {
+	/** @type {[any, number][]} */
+	const parts = [];
+	let painted = false;
+	const walk = (/** @type {any} */ o) => {
+		if (o !== holder && (o.userData?.fur || o.userData?.hair)) return;
+		const g = o.isMesh ? o.geometry : null;
+		if (g?.attributes?.position) {
+			if (g.attributes._fur?.itemSize === 4) painted = true;
+			if (!g.boundingSphere) g.computeBoundingSphere();
+			o.updateWorldMatrix(true, false);
+			parts.push([o, (g.boundingSphere?.radius || 0) * o.matrixWorld.getMaxScaleOnAxis()]);
+		}
+		for (const c of o.children) walk(c);
+	};
+	walk(holder);
+	const most = Math.max(0, ...parts.map((p) => p[1]));
+	return new Set(parts.filter(([o, r]) => o !== holder && (painted ? o.geometry.attributes._fur?.itemSize !== 4 : r < most * 0.1)).map((p) => p[0]));
+}

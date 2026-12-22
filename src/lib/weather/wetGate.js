@@ -8,7 +8,7 @@ let p;
 /** Call an export of the chunk, now or once it is here. @param {string} name @param {any[]} args */
 export function wet(name, ...args) {
 	if (m) m[name](...args);
-	else (p ??= import('./wetRuntime.js')).then((x) => (m = x)[name](...args)).catch(() => (p = null));
+	else (p ??= import('./wetRuntime.js')).then((/** @type {any} */ x) => (m = x)[name](...args)).catch(() => (p = null));
 }
 /** every frame, after everything that poses a roof @param {any} root */
 export const tickWetLazy = (root) => m?.tick(root);

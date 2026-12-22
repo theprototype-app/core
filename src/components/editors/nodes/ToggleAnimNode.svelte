@@ -18,7 +18,7 @@
 	export let data: any;
 
 	$: spec = findNodeSpec('toggleanim');
-	$: note = spec?.note ?? ($nodeDocsReady, nodeNoteLazy('toggleanim'));
+	$: note = spec?.note ?? nodeNoteLazy('toggleanim', $nodeDocsReady);
 	const INPUT_LABELS: Record<string, string> = {
 		trigger: 'toggle',
 		open: 'open',

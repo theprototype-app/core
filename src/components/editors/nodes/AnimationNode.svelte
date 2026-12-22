@@ -29,7 +29,7 @@
 	$: formChoices = formsOf(data, $activeGraphId, $objectsGroup, $sceneRevision);
 	// Controls are described by the catalog spec for this node type
 	$: spec = findNodeSpec(data.type);
-	$: note = spec?.note ?? ($nodeDocsReady, nodeNoteLazy(data.type));
+	$: note = spec?.note ?? nodeNoteLazy(data.type, $nodeDocsReady);
 	// One-way flow: render from data, write through setNodeData (replicates to peers)
 
 	// A1: range params keep their sockets exactly where they were; a module's

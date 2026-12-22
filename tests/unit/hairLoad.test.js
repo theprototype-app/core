@@ -42,13 +42,13 @@ describe('a screen full of hair', () => {
 		expect(Object.values(HEADS)).toContain(hairs(scene).length);
 		expect(hairs(scene).length).toBeLessThan(12);
 	});
-	it('a dragged shape waits for quiet, length and hold never grow it anew', () => {
+	it('a dragged shape waits for quiet, length and a softer or firmer hold never grow it anew', () => {
 		const m = ball();
 		root.add(m);
 		m.userData.hair = { length: 1, density: 0 };
 		scan();
 		const [first] = hairs(scene);
-		m.userData.hair = { length: 2, density: 0, hold: 0.9 };
+		m.userData.hair = { length: 2, density: 0, hold: 0.7 };
 		scan(3);
 		vi.advanceTimersByTime(1000);
 		scan(2);
@@ -63,6 +63,28 @@ describe('a screen full of hair', () => {
 		scan();
 		expect(hairs(scene).length).toBe(1);
 		expect(hairs(scene)[0]).not.toBe(first);
+	});
+	it('hair firm enough to stand in points is grown once more, when the slider rests', () => {
+		const m = ball();
+		root.add(m);
+		m.userData.hair = { length: 1, density: 0, hold: 0.7 };
+		scan();
+		const [first] = hairs(scene);
+		for (const hold of [0.82, 0.9, 1]) {
+			m.userData.hair = { length: 1, density: 0, hold };
+			scan();
+			if (hold === 0.82) expect(hairs(scene)).toEqual([first]);
+			vi.advanceTimersByTime(150);
+		}
+		vi.advanceTimersByTime(400);
+		scan();
+		const [second] = hairs(scene);
+		expect(second).not.toBe(first);
+		m.userData.hair = { length: 1, density: 0, hold: 0.85 };
+		scan();
+		vi.advanceTimersByTime(1000);
+		scan();
+		expect(hairs(scene)).toEqual([second]);
 	});
 	it('one that cannot grow leaves the others alone and is not tried for ever', () => {
 		const log = vi.spyOn(console, 'log').mockImplementation(() => {});

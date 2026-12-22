@@ -213,8 +213,10 @@ export function combAt(comb, x, z) {
 	if (comb === 'parted') {
 		// the parting ends at the crown: behind it the hair falls back and down, closed
 		const front = partedAt(z);
-		const side = (x < 0 ? -1 : 1) * front + Math.max(-0.7, Math.min(0.7, x * 2)) * (1 - front);
-		return [side, -0.3, -0.45 - 0.55 * (1 - front)];
+		const side = (x < 0 ? -1.05 : 1.05) * front + Math.max(-0.7, Math.min(0.7, x * 2)) * (1 - front);
+		// at the hairline it goes up and back before it falls: hair does not start flat across a forehead
+		const edge = Math.min(1, Math.max(0, (z - 0.05) * 2.5));
+		return [side * (1 - 0.3 * edge), -0.3 + 0.55 * edge, -0.45 - 0.55 * (1 - front) - 0.2 * edge];
 	}
 	const r = Math.hypot(x, z) || 1;
 	return [(0.5 * x) / r, -1, (0.5 * z) / r];
@@ -224,11 +226,11 @@ export function combAt(comb, x, z) {
  * @param {number} cover @param {string} comb @param {number} front */
 export const hairline = (cover, comb, front) => (comb === 'down' ? cover : cover * (1 - 0.6 * Math.min(1, Math.max(0, front * 1.4))));
 
-/** @typedef {{ count: number, points: Float32Array, before: Float32Array, rest: Float32Array, grip: Float32Array, step: number, ready: boolean }} Guides
- * points / before = world, rest = the combed shape in mesh space; grip = how firmly the comb holds a guide there (0..1: hair swept off a face); step = the length of one link, world */
+/** @typedef {{ count: number, points: Float32Array, before: Float32Array, rest: Float32Array, grip: Float32Array, cut: Float32Array, step: number, ready: boolean }} Guides
+ * points / before = world, rest = the combed shape in mesh space; grip = how firmly the comb holds a guide there (0..1: hair swept off a face); step = the length of one link, world; cut = the part of it each guide is left with */
 
 /** @param {number} count @returns {Guides} */
-export const guidesOf = (count) => ({ count, points: new Float32Array(count * POINTS * 3), before: new Float32Array(count * POINTS * 3), rest: new Float32Array(count * POINTS * 3), grip: new Float32Array(count), step: 0.1, ready: false });
+export const guidesOf = (count) => ({ count, points: new Float32Array(count * POINTS * 3), before: new Float32Array(count * POINTS * 3), rest: new Float32Array(count * POINTS * 3), grip: new Float32Array(count), cut: new Float32Array(count).fill(1), step: 0.1, ready: false });
 
 const hit = [0, 0, 0, 0];
 /** mesh space to world (and back) for one guide: three.js column order, 16 numbers @param {ArrayLike<number>} m @param {number} o @param {number} x @param {number} y @param {number} z @param {number[]} out */
@@ -247,7 +249,7 @@ const b3 = [0, 0, 0];
  * wind = m/s^2, gap = how far off the head hair lies, mesh units, at = `to` on the way there, fastest = m/s, cling = how wet it sticks @param {number} h
  */
 export function stepGuides(g, to, back, field, p, h) {
-	const { points: P, before: B, rest, step } = g;
+	const { points: P, before: B, rest } = g;
 	const at = p.at ?? to; // where the head is by this step; `to` is where the frame ends
 	const most = (p.fastest ?? Infinity) * h;
 	const keep = Math.max(0, 1 - p.damping * h);
@@ -255,6 +257,7 @@ export function stepGuides(g, to, back, field, p, h) {
 	for (let i = 0; i < g.count; i++) {
 		const o = i * POINTS * 3;
 		const m = i * 16;
+		const step = g.step * g.cut[i];
 		carry(at, m, rest[o], rest[o + 1], rest[o + 2], a3);
 		for (let c = 0; c < 3; c++) B[o + c] = P[o + c] = a3[c];
 		// a little of each guide's own time in the wind, so a gust does not move them as one
@@ -269,7 +272,7 @@ export function stepGuides(g, to, back, field, p, h) {
 			const v = Math.hypot(vx, vy, vz);
 			const go = v > most ? (keep * most) / v : keep; // the head pulled it along: that is not a throw
 			P[q] += vx * go + gx * w;
-			P[q + 1] += vy * go + gy;
+			P[q + 1] += Math.min(vy * go, most * 0.25) + gy; // a turning head throws hair out, hardly up over itself
 			P[q + 2] += vz * go + gz * w;
 			[B[q], B[q + 1], B[q + 2]] = [x, y, z];
 			const pull = k === 1 ? 0.6 : p.hold ** 3 * 0.3 + p.hold ** 2 * 0.06 * (1 - t) + g.grip[i] * 0.12 * Math.max(0, 1 - t * 2.2);
@@ -307,7 +310,7 @@ export function stepGuides(g, to, back, field, p, h) {
 					carry(to, m, a3[0] + hit[1] * by, a3[1] + hit[2] * by, a3[2] + hit[3] * by, b3);
 					// not up under a chin: there it hangs free
 					const [wx, wy, wz] = [b3[0] - P[q], b3[1] - P[q + 1], b3[2] - P[q + 2]];
-					const held = Math.min(1, Math.max(0, 1 - (3 * wy) / (Math.hypot(wx, wy, wz) || 1)));
+					const held = Math.min(1, Math.max(0, 1 - (1.6 * wy) / (Math.hypot(wx, wy, wz) || 1)));
 					P[q] += wx * held;
 					P[q + 1] += wy * held;
 					P[q + 2] += wz * held;
@@ -325,13 +328,14 @@ export function stepGuides(g, to, back, field, p, h) {
 
 /** Comb the guides: from each root along the comb, bending over to hang, round the head; then let them settle.
  * @param {Guides} g @param {Roots} roots @param {number[]} ids the roots that are guides @param {ArrayLike<number>} to @param {ArrayLike<number>} back
- * @param {Field} field @param {{ length: number, hold: number, keep?: boolean, comb: (x: number, y: number, z: number) => number[], grip?: (x: number, y: number, z: number) => number, down: number[], gap: number, height: number }} p mesh units, mesh space; height = the head's
+ * @param {Field} field @param {{ length: number, hold: number, keep?: boolean, comb: (x: number, y: number, z: number) => number[], grip?: (x: number, y: number, z: number) => number, cut?: (x: number, y: number, z: number) => number, down: number[], gap: number, height: number }} p mesh units, mesh space; height = the head's
  * @param {number} worldStep one link in metres */
 export function combGuides(g, roots, ids, to, back, field, p, worldStep) {
 	g.step = worldStep;
-	const link = p.length / (POINTS - 1);
 	for (let i = 0; i < g.count; i++) {
 		const r = ids[i] * 3;
+		g.cut[i] = p.cut?.(roots.at[r], roots.at[r + 1], roots.at[r + 2]) ?? 1;
+		const link = (p.length * g.cut[i]) / (POINTS - 1);
 		const o = i * POINTS * 3;
 		const n = [roots.normal[r], roots.normal[r + 1], roots.normal[r + 2]];
 		const c = p.comb(roots.at[r], roots.at[r + 1], roots.at[r + 2]);
@@ -343,11 +347,11 @@ export function combGuides(g, roots, ids, to, back, field, p, worldStep) {
 			const t = k / (POINTS - 1);
 			// limp hair lies down on the head and turns down within a third of it, however long it is; firm hair stands and keeps its way
 			const firm = p.hold * p.hold;
-			const out = (1 - t) * (0.1 + 1.15 * firm + 0.35 * p.hold * Math.max(0, 1 - k / 2));
+			const out = (1 - t * (1 - 0.7 * firm)) * (0.1 + 1.6 * firm + 0.35 * p.hold * Math.max(0, 1 - k / 2));
 			const gone = (k * link) / p.height;
 			const limp = Math.max(0, gone - 0.06 - 0.12 * grip) * 3.2;
-			const fall = Math.min(1, limp + (Math.max(0, t - 0.3 * grip) * 0.4 - limp) * Math.min(1, firm * 1.6));
-			const d = [0, 1, 2].map((q) => n[q] * out + (c[q] / cl) * (1 - fall) + p.down[q] * fall);
+			const fall = Math.min(1, limp + (Math.max(0, t - 0.3 * grip) * 0.4 * (1 - 0.8 * firm) - limp) * Math.min(1, firm * 1.6));
+			const d = [0, 1, 2].map((q) => n[q] * out + (c[q] / cl) * (1 - fall) * (1 - 0.75 * firm) + p.down[q] * (fall - 0.3 * firm * firm));
 			// along the head, not into it
 			fieldAt(field, at[0], at[1], at[2], hit);
 			const into = d[0] * hit[1] + d[1] * hit[2] + d[2] * hit[3];

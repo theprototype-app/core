@@ -68,7 +68,7 @@ function write(u, h) {
 	u.hrB.value.fromArray(b);
 	u.hrTint.value.set(h.tint ?? '#ffffff');
 	const cap = u.hrCap.value;
-	[cap.x, cap.y, cap.w] = [h.cover, h.comb === 'down' ? 0 : 1, h.length > 0 ? 1 : 0];
+	[cap.x, cap.y, cap.w] = [h.cover, h.comb === 'down' ? 0 : 1, h.length > 0 ? (h.comb === 'parted' ? 2 : 1) : 0];
 	own.set(h.color ?? '#ffffff');
 	u.hrOwn.value.set(own.r, own.g, own.b, h.color ? 1 : 0);
 }

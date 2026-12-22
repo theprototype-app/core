@@ -22,8 +22,11 @@ const JUMP = 1.5;
 /** what makes the strands themselves; the rest is only numbers for the shader and the simulation */
 const SHAPE = /** @type {const} */ (['density', 'cover', 'comb']);
 
+/** hair this firm stands in points, each of many hairs @param {import('./hairCore.js').Hair} h */
+const spiky = (h) => h.hold > 0.8;
+
 /** @param {import('./hairCore.js').Hair} h @param {string} tier @param {number} heads */
-export const strandKey = (h, tier, heads) => SHAPE.map((k) => h[k]).join() + (h.curl > 0.15) + (h.curl > 0.5) + tier + Math.ceil(heads / LEVEL[/** @type {'pc'} */ (tier)].heads);
+export const strandKey = (h, tier, heads) => SHAPE.map((k) => h[k]).join() + (h.curl > 0.15) + (h.curl > 0.5) + spiky(h) + tier + Math.ceil(heads / LEVEL[/** @type {'pc'} */ (tier)].heads);
 
 const q3 = new THREE.Vector3();
 const v3 = new THREE.Vector3();
@@ -82,10 +85,15 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		const p = local(x, y, z);
 		return hairline(hair.cover, hair.comb, ((p.z - mid.z) * 2) / (size.z || 1)) - (box.max.y - p.y) / size.y - uneven(p.x / size.x, p.z / size.z);
 	};
+	/** the thin line of skin the hair parts from */
+	const onParting = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ z) => {
+		const p = local(x, y, z).sub(mid);
+		return Math.abs(p.x) < size.y * 0.004 * partedAt(p.z / size.z);
+	};
 	// it thins out toward the hairline
 	const grows = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ z) => {
 		const h = Math.sin(x * 1291.7 + y * 7823.3 + z * 3571.9) * 43758.5453;
-		return inside(x, y, z) > (h - Math.floor(h)) ** 2 * 0.09;
+		return inside(x, y, z) > (h - Math.floor(h)) ** 2 * 0.085 && !(hair.comb === 'parted' && onParting(x, y, z));
 	};
 	const wanted = Math.max(200, Math.round((level.strands * (0.15 + 0.85 * hair.density)) / share));
 	const roots = scatterRoots(surface, wanted, 7, grows);
@@ -112,18 +120,19 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	const sideways = new THREE.Vector3(1, 0, 0).applyMatrix3(new THREE.Matrix3().setFromMatrix4(frame.clone().invert())).normalize();
 	const guideApart = aside(guideAt, ids.length);
 	const rootApart = aside(roots.at, n);
-	const locks = Math.max(8, Math.round(n / 70));
+	const locks = Math.max(8, Math.round(n / (spiky(hair) ? 220 : 70)));
 	const [aRoot, aLock, aGuide, aBlend, aRand] = [new Float32Array(n * 3), new Float32Array(n * 3), new Float32Array(n * 3), new Float32Array(n * 3), new Float32Array(n * 4)];
 	/** @type {number[]} */
 	const near = [];
 	for (let i = 0; i < n; i++) {
 		const [x, y, z] = roots.at.subarray(i * 3, i * 3 + 3);
 		const [ax, ay, az] = rootApart.subarray(i * 3, i * 3 + 3);
-		nearestThree(guideApart, ids.length, ax, ay, az, near);
+		const own = lockAt(rootApart, Math.min(locks, n), ax, ay, az);
+		// a lock moves as one: all of it follows the guides of its middle
+		nearestThree(guideApart, ids.length, rootApart[own * 3], rootApart[own * 3 + 1], rootApart[own * 3 + 2], near);
 		aGuide.set(near.slice(0, 3), i * 3);
 		aBlend.set([near[4], near[5], Math.min(1, Math.max(0, inside(x, y, z) / 0.1))], i * 3); // and how far from the hairline
 		aRoot.set([x - guideAt[near[0] * 3], y - guideAt[near[0] * 3 + 1], z - guideAt[near[0] * 3 + 2]], i * 3);
-		const own = lockAt(rootApart, Math.min(locks, n), ax, ay, az);
 		aLock.set([0, 1, 2].map((k) => roots.at[own * 3 + k] - roots.at[i * 3 + k]), i * 3);
 		aRand.set([(0.5 + i * 0.8191725134) % 1, (0.5 + own * 0.6180339887) % 1, (0.5 + i * 0.5497004779) % 1, (0.5 + i * 0.4503) % 1], i * 4);
 	}
@@ -253,6 +262,8 @@ export function growHair(mesh, holder, hair, tier, heads) {
 				const p = local(x, y, z).sub(mid);
 				return q3.set(...combAt(now.comb, p.x / size.x, p.z / size.z)).applyMatrix3(inverse).toArray();
 			},
+			// a haircut ends on one line: what grows further down is shorter
+			cut: (x, y, z) => (now.comb === 'back' ? 1 : Math.max(0.35, 1 - (0.8 * (box.max.y - local(x, y, z).y)) / size.y / Math.max(now.length, 0.1))),
 			grip: (x, y, z) => (now.comb === 'down' ? 0 : Math.min(1, Math.max(0, (local(x, y, z).z - mid.z) / size.z) * 3))
 		}, (length * scale) / (POINTS - 1));
 		combed = now.length + '|' + now.hold;
@@ -290,7 +301,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		const wet = Math.min(1, spring.gravity / 0.6);
 		const wind = hasWind() && windRt ? windRt.windPush([to[12], to[13], to[14]], spring.windFollow) : [0, 0, 0];
 		left = Math.min(left + dt, STEP * 4);
-		const p = { hold: now.hold * (1 - 0.7 * wet), gravity: 1 + 0.6 * wet, damping: 2.2 + 3 * wet, wind, gap: gap * (1 - 0.5 * wet), at: way, cling: 0.006 * (1 - now.hold) + wet * 0.1, fastest: 5 * Math.max(1, height * scale) };
+		const p = { hold: now.hold * (1 - 0.7 * wet * (1 - 0.75 * now.hold ** 4)), gravity: 1 + 0.6 * wet, damping: 2.2 + 3 * wet, wind, gap: gap * (1 - 0.5 * wet), at: way, cling: 0.006 * (1 - now.hold) + wet * 0.1, fastest: 5 * Math.max(1, height * scale) };
 		// a long frame: the head goes its way step by step, not all of it in the first
 		if (!moved || !from.every(Number.isFinite)) from.set(to);
 		moved = true;
@@ -312,7 +323,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		// wide enough that the coat covers: about ten hairs over every place
 		const width = (10 * covered * Math.PI * tall * tall) / (n * Math.min(Math.max(now.length, 0.12), 0.8) * tall) / 1.6;
 		u.hsForm.value.set(width, now.volume * 0.16 * tall * Math.min(1, now.length * 2), now.curl * 0.07 * tall, now.curl > 0 ? now.length * (1.2 + 2.6 * now.curl) : 0);
-		u.hsView.value.w = 0.62 + 0.2 * now.curl;
+		u.hsView.value.w = Math.min(0.97, (0.45 + 0.38 * now.curl) * Math.min(1, 0.2 + now.length) + 0.75 * now.hold ** 6);
 		around.center.set(to[12], to[13], to[14]);
 		around.radius = tall * (1.5 + now.length * 1.2) + Math.max(size.x, size.z) * (scale / unit);
 	}

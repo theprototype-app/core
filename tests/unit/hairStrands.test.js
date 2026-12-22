@@ -60,7 +60,7 @@ describe('where hair grows', () => {
 		expect((0.4 <= hairline(0.6, 'down', 1))).toBe(true);
 	});
 	it('a parting ends at the crown: the back stays closed', () => {
-		expect(combAt('parted', 0.01, 0.3)[0] - combAt('parted', -0.01, 0.3)[0]).toBeGreaterThan(2);
+		expect(combAt('parted', 0.01, 0.1)[0] - combAt('parted', -0.01, 0.1)[0]).toBeGreaterThan(2);
 		expect(combAt('parted', 0.01, -0.35)[0] - combAt('parted', -0.01, -0.35)[0]).toBeLessThan(0.1);
 	});
 	it('three guides share a strand, the nearest first', () => {
@@ -106,6 +106,21 @@ describe('the guides', () => {
 		expect(mean(h.tips(), 0) - from).toBeLessThan(0.3);
 		h.run(400);
 		expect(mean(h.tips(), 0) - from).toBeCloseTo(0.4, 1);
+	});
+	it('a cut leaves each guide its own length, and the simulation keeps it', () => {
+		const h = head();
+		h.g.cut.fill(1);
+		h.g.cut[0] = 0.5;
+		h.run(120);
+		const long = (i) => {
+			let sum = 0;
+			for (let k = 1; k < POINTS; k++) {
+				const o = (i * POINTS + k) * 3;
+				sum += Math.hypot(h.g.points[o] - h.g.points[o - 3], h.g.points[o + 1] - h.g.points[o - 2], h.g.points[o + 2] - h.g.points[o - 1]);
+			}
+			return sum;
+		};
+		expect(long(0) / long(1)).toBeCloseTo(0.5, 1);
 	});
 	it('blows with the wind', () => {
 		const h = head();

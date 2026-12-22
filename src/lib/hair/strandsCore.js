@@ -191,7 +191,12 @@ export function fieldAt(f, x, y, z, out) {
  * @param {'down' | 'back' | 'parted'} comb @param {number} x @param {number} z from the middle @returns {[number, number, number]} */
 export function combAt(comb, x, z) {
 	if (comb === 'back') return [x * 0.4, -0.35, -1];
-	if (comb === 'parted') return [x < 0 ? -1.4 : 1.4, -0.25, -0.5];
+	if (comb === 'parted') {
+		// the parting ends at the crown: behind it the hair falls back and down, closed
+		const front = Math.min(1, Math.max(0, 0.75 + z * 3));
+		const side = (x < 0 ? -1.4 : 1.4) * front + Math.max(-0.5, Math.min(0.5, x * 1.2)) * (1 - front);
+		return [side, -0.25, -0.5 - 0.7 * (1 - front)];
+	}
 	const r = Math.hypot(x, z) || 1;
 	return [(0.5 * x) / r, -1, (0.5 * z) / r];
 }

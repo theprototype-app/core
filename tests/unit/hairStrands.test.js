@@ -59,6 +59,10 @@ describe('where hair grows', () => {
 		expect(growsAt(0.6, 'back', 0.4, -1)).toBe(true);
 		expect(growsAt(0.6, 'down', 0.4, 1)).toBe(true);
 	});
+	it('a parting ends at the crown: the back stays closed', () => {
+		expect(combAt('parted', 0.01, 0.3)[0] - combAt('parted', -0.01, 0.3)[0]).toBeGreaterThan(2);
+		expect(combAt('parted', 0.01, -0.35)[0] - combAt('parted', -0.01, -0.35)[0]).toBeLessThan(0.1);
+	});
 	it('three guides share a strand, the nearest first', () => {
 		const out = [];
 		nearestThree([0, 0, 0, 1, 0, 0, 5, 0, 0, 9, 0, 0], 4, 0.9, 0, 0, out);

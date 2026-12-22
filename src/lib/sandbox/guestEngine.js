@@ -157,10 +157,11 @@ export function inTurn(slot, start, busy, taskEnd, most, long, overrun) {
 		const out = start();
 		const ms = slot.used - before;
 		batch.ms += ms;
-		if (batch.ms <= STARTS_MOST_MS) {
+		// (less than an overrun stays with the slot's other time)
+		if (batch.ms > long && batch.ms <= STARTS_MOST_MS) {
 			slot.used = before;
 			slot.starts = (slot.starts ?? 0) + ms;
-			if (batch.ms > long && !batch.over) (batch.over = true), overrun(slot, performance.now());
+			if (!batch.over) (batch.over = true), overrun(slot, performance.now());
 		}
 		return out;
 	});

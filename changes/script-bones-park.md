@@ -1,0 +1,1 @@
+- A character moved by a script no longer keeps a bent pose after the scene is saved automatically.

@@ -283,29 +283,13 @@ export const PHYSICS_MATERIALS = {
 // B2: MAX_LINVEL / MAX_ANGVEL and the estimator itself live in throwVelocity.js
 // now — the same numbers have to bound a peer's throw on the receive side, and
 // two copies of a clamp is how they drift apart
-// rapier 0.20+ keeps a contact's old points while a pair moved less than 5 cm against each other, and a body on a
-// turning platform then slid outward (1 m to 1.9 m from the middle in 10 s). There is no switch for it in the JS API,
-// but a pair with an active hook is never kept. This is MODIFY_SOLVER_CONTACTS, whose hook the JS build leaves empty;
-// FILTER_INTERSECTION_PAIRS would silence the triggers (no hook object = every pair refused).
-// Set only while a body turns (freshContacts): a resting pile keeps the cheap path.
-const FRESH_CONTACTS = 4;
-const TURNING = 0.02; // rad/s
-
-/** @param {BodyEntry} entry @param {{x: number, y: number, z: number}} spin its angular velocity */
-function freshContacts(entry, spin) {
-	const on = Math.hypot(spin.x, spin.y, spin.z) > TURNING;
-	if (on === !!entry.fresh) return;
-	entry.fresh = on;
-	entry.colliders.forEach((/** @type {any} */ c) => c.setActiveHooks(on ? FRESH_CONTACTS : 0));
-}
 const EXTERNAL_HOLD_MS = 250; // peer-move silence before a held body drops
 const IMPACT_COOLDOWN_MS = 300; // per-body: a roll/settle can't machine-gun impacts
 
 /** mac-walls-load-hold: rapier's init() is not re-entrant (sim/singleFlight.js says what broke): every caller shares
  * the one warmup in flight. */
 const warmupOnce = singleFlight(async () => {
-	// the SIMD build: 0.20+ solves four at a time, and the plain build emulates that (twice as slow in a pile)
-	const module = await import('@dimforge/rapier3d-simd-compat');
+	const module = await import('./sim/rapierRuntime.js');
 	await module.init();
 	RAPIER = module;
 });
@@ -2255,7 +2239,7 @@ function stepInner(now) {
 		// sleeping body never wakes it).
 		const linear = body.linvel();
 		const spin = body.angvel();
-		freshContacts(entry, spin);
+		RAPIER.freshContacts(entry, spin);
 		const still =
 			Math.hypot(linear.x, linear.y, linear.z) < 0.05 &&
 			Math.hypot(spin.x, spin.y, spin.z) < 0.1;

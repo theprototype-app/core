@@ -470,6 +470,8 @@ export default defineConfig({
 						{ name: 'record-bake', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](recording[\\/](recordingCore|videoExportCore)|bake[\\/](bakeRecordCore|bakeScene))\.js$/ },
 						// 2.6.0: weather in one lazy file (fog, rain and wetness, wind, storm). Each is a runtime its own small door in
 						// the boot fetches when a scene uses it; apart they were a build file each, with 9 left under the ceiling.
+						// The rain sums apart: the Inspector and the AI's set_look read them, and must not fetch the runtimes for it.
+						{ name: 'rain-math', priority: 51, test: /[\\/]src[\\/]lib[\\/]weather[\\/]rainMath\.js$/ },
 						{ name: 'weather', priority: 50, test: /[\\/]src[\\/]lib[\\/](fogShader|storm[\\/](stormRuntime|thunder)|weather[\\/](wetRuntime|rainFall|wetShader)|wind[\\/](windRuntime|scatterWind))\.js$/ },
 						// build-files-room (files: group, never add): the Code window's kit sources (codeOpen.js globs lib/kit/*.js?raw and loads
 						// them all together on a kit scene's first open), 17 raw-text files of 0.2-2 KB gz each, ride ONE lazy file.

@@ -40,6 +40,14 @@ export function nodeDocOrLoading(type) {
 	return NODE_DOC_LOADING;
 }
 
+/** a node card's own line: '' until the manual is here (and starts the load). Pass `$nodeDocsReady`, so the
+ * view asks again when it arrives. @param {string} type @param {boolean} [_ready] */
+export function nodeNoteLazy(type, _ready) {
+	if (mod) return mod.nodeNote(type);
+	ensureNodeDocs().catch(() => {});
+	return '';
+}
+
 /** the line if loaded, else null (never starts a load) @param {string} type */
 export function nodeDocIfLoaded(type) {
 	return mod ? mod.nodeDoc(type) : null;

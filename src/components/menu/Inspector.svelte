@@ -2585,6 +2585,9 @@
 				 and Scene look (78-int PL17, owner-approved) -->
 			<Section variant="panel" help="camera/#lights" label="Lights" closed aliases={['Shadow quality', 'Shadows', 'Soft shadows', 'Far shadows']}><Lazy load={() => import('./inspector/SceneShadowSection.svelte')} /></Section>
 
+			<!-- rain and wet surfaces: scene data on the environment state, lazy row -->
+			<Section variant="panel" label="Rain and wetness" closed note={sectionNote('Rain and wetness')} aliases={['Rain', 'Wet', 'Puddles', 'Weather']}><Lazy load={() => import('./inspector/SceneRainSection.svelte')} /></Section>
+
 			<!-- P6 — ONE STORY, not three. The post stack, the scene default material and
 				 per-object shaders are three LAYERS of one authored look (the look plan's own
 				 table), and reading them as unrelated sections is what made "must my peers
@@ -5089,6 +5092,10 @@
 
 					<!-- 72 LK1: normal, roughness, metalness, emissive, AO + tiling / offset / rotation -->
 					<MaterialMapSlots {material} targets={shaderFree} {matMixed} materialSlot={primaryMulti ? activeSlot : 0} refresh={() => selectedObject.update((s) => s)} />
+
+					{#if (material.type === 'MeshStandardMaterial' || material.type === 'MeshPhysicalMaterial') && $selectedObject?.uuid}
+						<Lazy load={() => import('./inspector/ObjectWetRows.svelte')} uuid={$selectedObject.uuid} />
+					{/if}
 
 					{#if material.type === 'MeshStandardMaterial' || material.type === 'MeshPhysicalMaterial'}
 						<SliderRow label="Roughness" animate={matAnimate(['roughness'])} resetValue={1} min={0} max={1} step={0.05} value={material.roughness}

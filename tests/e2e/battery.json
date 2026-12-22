@@ -651,6 +651,7 @@
 		"agent-assist": 68,
 		"agent-plan-102b": 100,
 		"agent-light-place": 60,
+		"agent-shot-post": 60,
 		"agent-lock-ask": 150,
 		"agent-delete-lock": 60,
 		"start-view-join": 60,

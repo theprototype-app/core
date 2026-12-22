@@ -31,8 +31,8 @@ function castle() {
 }
 /** a war banner on the wall @param {string} name @param {number} x @param {string} color @param {number} worn */
 const banner = (name, x, color, worn) => [
-	{ type: 'cylinder', name: name + ' pole', color: WOOD, r: 0.05, h: 1.75, pos: [x, 5.7, WALL + 0.62], rot: [0, 0, Math.PI / 2] },
-	{ type: 'cloth', preset: 'banner', name, color, side: 'double', roughness: 0.95, pos: [x, 4.05, WALL + 0.62], scale: [1.75, 1.6, 1], cloth: { fabric: 'cotton', wind: 0.6, tear: { on: true, strength: 0.32, worn, fray: 0.8 } } }
+	{ type: 'cylinder', name: name + ' pole', color: WOOD, r: 0.05, h: 1.75, pos: [x, 5.7, WALL + 0.8], rot: [0, 0, Math.PI / 2] },
+	{ type: 'cloth', preset: 'banner', name, color, side: 'double', roughness: 0.95, pos: [x, 4.05, WALL + 0.8], scale: [1.75, 1.6, 1], cloth: { fabric: 'cotton', wind: 0.6, tear: { on: true, strength: 0.32, worn, fray: 0.8 } } }
 ];
 const SWEEP = 0.2; // the plane the blade swings in
 const AXE = 4.4; // and where it hangs
@@ -50,12 +50,12 @@ module.exports = {
 	author: 'theprototype',
 	tags: ['cloth', 'tearing', 'wind', 'castle', 'showcase'],
 	env: {
-		preset: 'sunset',
+		preset: 'daylight',
 		exposure: 1.15,
 		background: { top: '#41566f', bottom: '#e2b48c' },
 		fog: { color: '#d8b190', near: 30, far: 110 },
 		ground: { color: '#6b5a45', roughness: 0.95 },
-		sun: { color: '#ffd9a8', intensity: 2.8, dir: [-0.45, 0.6, 0.75] },
+		sun: { color: '#ffd9a8', intensity: 3, dir: [-0.6, 0.55, 0.6] },
 		hemi: { sky: '#c4d4ec', ground: '#8a745a', intensity: 1.5 }
 	},
 	view: { pos: [-3.4, 2.8, 7.6], target: [0.5, 2.7, -2.5] },
@@ -90,7 +90,7 @@ module.exports = {
 	],
 	graphs: {
 		'Gale button': {
-			nodes: [node('tb1', 'onclick', { label: 'On Click' }), node('tb2', 'latch', { label: 'Latch' }, 240), node('tb3', 'setwind', { label: 'Set Wind', strength: 24, direction: 60, gust: 0.8, enabled: true }, 440)],
+			nodes: [node('tb1', 'onclick', { label: 'On Click' }), node('tb2', 'latch', { label: 'Latch' }, 240), node('tb3', 'setwind', { label: 'Set Wind', strength: 24, direction: -25, gust: 0.8, enabled: true }, 440)],
 			edges: [
 				{ id: 'e-tb1-tb2.toggle', source: 'tb1', target: 'tb2', targetHandle: 'toggle' },
 				{ id: 'e-tb2-tb3.enabled', source: 'tb2', target: 'tb3', targetHandle: 'enabled' }
@@ -105,6 +105,6 @@ module.exports = {
 			edges: [{ id: 'e-rb1-rb2.trigger', source: 'rb1', target: 'rb2', targetHandle: 'trigger' }]
 		}
 	},
-	generate: [{ tool: 'set_sky', on: 'Button stand', args: { wind: { strength: 3.5, direction: 40, gust: 0.5 } } }],
+	generate: [{ tool: 'set_sky', on: 'Button stand', args: { wind: { strength: 4, direction: -30, gust: 0.5 } } }],
 	generateWaitMs: 1500
 };

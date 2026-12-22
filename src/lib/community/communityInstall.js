@@ -129,7 +129,22 @@ async function prepare(ask) {
 			}
 		}
 	}
-	return { ok: true, kit: { listing, record, digest, manifest, files: read.files, from, nodes, code } };
+	// code inside the part or scene data (scripts in object graphs, behaviours, HUD code) is listed and counted too
+	const listed = new Set(code.map((c) => c.text));
+	for (const n of Object.values(nodes)) listed.add(String(/** @type {any} */ (n)?.code ?? ''));
+	let scripts = 0;
+	for (const f of ['part.json', 'session.json']) {
+		const b = read.files.get(f);
+		if (!b) continue;
+		try {
+			const inner = I.innerCode(f, JSON.parse(dec.decode(b)), listed);
+			scripts += inner.length;
+			code.push(...inner);
+		} catch {
+			return { ok: false, out: refused('mismatch', f) };
+		}
+	}
+	return { ok: true, kit: { listing, record, digest, manifest, files: read.files, from, nodes, code, scripts } };
 }
 
 /** a namer: "Mesh booleans" for an official id, the id itself otherwise */
@@ -326,7 +341,7 @@ export async function requestKitInstall(ask, opts = {}) {
 	if (!prep.ok) return prep.out;
 	if (open) return { result: 'busy' };
 	const kit = prep.kit;
-	const model = I.cardModel({ listing: kit.listing, record: kit.record, manifest: kit.manifest, as: a.as, by: opts.by ?? '', moduleName: await moduleNames() });
+	const model = I.cardModel({ listing: kit.listing, record: kit.record, manifest: kit.manifest, as: a.as, by: opts.by ?? '', scripts: kit.scripts ?? 0, moduleName: await moduleNames() });
 	const id = ++cardSeq;
 	/** @type {Promise<'add' | 'notnow'>} */
 	const answer = new Promise((resolve) => (open = { id, resolve }));

@@ -91,6 +91,32 @@ describe('the card', () => {
 		expect(c.sandbox).toBe('Its code runs in the sandbox. It cannot read your files, your account or the network.');
 		expect(c.proposed).toBe('');
 	});
+	test('code inside the part data is listed and counted (the same texts the install records)', async () => {
+		const { codeTextsIn } = await import('../../src/lib/sandbox/madeHere.js');
+		const part = {
+			elements: [{ object: { name: 'Door', uuid: 'a' } }],
+			graphs: { a: { nodes: [{ type: 'Script', data: { label: 'Opener', code: 'api.log(1)' } }, { type: 'Script', data: { code: '  ' } }, { type: 'Script', data: { code: 'api.log(2)' } }] } },
+			behaviours: [{ name: 'Spin', code: 'api.log(3)' }, { name: 'Copy', code: 'api.log(1)' }],
+			hud: { elements: [{ title: 'Bar\u202e', code: 'api.log(4)' }] }
+		};
+		const rows = I.innerCode('part.json', part, new Set(['api.log(3)']));
+		expect(rows.map((r) => r.text)).toEqual(['api.log(1)', 'api.log(2)', 'api.log(4)']);
+		expect(rows.map((r) => r.file)).toEqual(['part.json: script 1 (Opener)', 'part.json: script 2 (Script)', 'part.json: script 3 (Bar)']);
+		// nothing the install records is missing from the card (plus the texts already listed)
+		const shown = new Set([...rows.map((r) => r.text), 'api.log(3)']);
+		for (const t of codeTextsIn(part)) if (t.trim()) expect(shown.has(t)).toBe(true);
+		const k = await kit();
+		const c = I.cardModel({ listing, record: k.record, manifest: { ...k.validation.manifest, contents: { objects: 12 } }, as: 'scene', scripts: rows.length });
+		expect(c.inside).toBe('Inside: 3 scripts, 12 objects.');
+		expect(I.cardModel({ listing, record: k.record, manifest: { contents: { objects: 1 } }, as: 'scene', scripts: 1 }).inside).toBe('Inside: 1 script, 1 object.');
+	});
+	test('the inner code walk has the caps of the recording walk', async () => {
+		const { codeTextsIn } = await import('../../src/lib/sandbox/madeHere.js');
+		let deep = { code: 'deep()' };
+		for (let i = 0; i < 14; i++) deep = { x: deep };
+		const many = { list: Array.from({ length: 2100 }, (_, i) => ({ code: 'f(' + i + ')' })), deep };
+		expect(I.innerCode('part.json', many).map((r) => r.text)).toEqual(codeTextsIn(many));
+	});
 	test('variants and the AI line', async () => {
 		const k = await kit();
 		const m = k.validation.manifest;

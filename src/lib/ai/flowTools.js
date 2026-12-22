@@ -1553,9 +1553,11 @@ export async function controlSimulationTool(args, ctx) {
 		const on = get(simulating);
 		const gaps = simulationGaps();
 		const inGroups = gaps.nested.length ? nestedWords(gaps.nested) : '';
+		// peers write these names: quoted, cleaned and cut
+		const heldNames = gaps.lockedOut.slice(0, 8).map((n) => '"' + String(n).replace(/["\p{Cc}]+/gu, ' ').slice(0, 60) + '"').join(', ') + (gaps.lockedOut.length > 8 ? ' and ' + (gaps.lockedOut.length - 8) + ' more' : '');
 		if (!on) {
 			if (inGroups) return { error: 'simulation did not start: ' + inGroups };
-			if (gaps.lockedOut.length) return { error: 'simulation did not start: another person is editing ' + gaps.lockedOut.join(', ') + ', and those are the only objects with dynamic physics.' };
+			if (gaps.lockedOut.length) return { error: 'simulation did not start: another person is editing ' + heldNames + ', and those are the only objects with dynamic physics.' };
 			return { error: 'simulation did not start — no object has dynamic physics yet (use ' + say('set_physics') + ' or a mass node first). A level of only static objects runs by itself when someone presses Play, or here once the scene has a Character Controller node.' };
 		}
 		// mcp-fix: a joint that was not built holds nothing, so never let that pass as a clean start
@@ -1563,7 +1565,7 @@ export async function controlSimulationTool(args, ctx) {
 		const warnings = [...(unbuilt.length ? ['these joints are not in the simulation, because a side has no physics body: ' + unbuilt.join(', ')] : []), ...(inGroups ? [inGroups] : [])];
 		// an object someone else holds gets no body, so it stands still while the rest falls: name it
 		if (gaps.lockedOut.length)
-			warnings.push(gaps.lockedOut.slice(0, 8).map((n) => '"' + String(n).replace(/["\p{Cc}]+/gu, ' ').slice(0, 60) + '"').join(', ') + (gaps.lockedOut.length > 8 ? ' and ' + (gaps.lockedOut.length - 8) + ' more' : '') + (gaps.lockedOut.length > 1 ? ' stay still: they are' : ' stays still: it is') + ' selected or being edited by someone else, so this run gives ' + (gaps.lockedOut.length > 1 ? 'them no bodies' : 'it no body') + '. Start again once they let go.');
+			warnings.push(heldNames + (gaps.lockedOut.length > 1 ? ' stay still: they are' : ' stays still: it is') + ' selected or being edited by someone else, so this run gives ' + (gaps.lockedOut.length > 1 ? 'them no bodies' : 'it no body') + '. Start again once they let go.');
 		// 107: say what starting did on its own — a person only gets a toast for the fallback, and nothing at all for
 		// a Spin that physics now overrides
 		const report = simStartReport();

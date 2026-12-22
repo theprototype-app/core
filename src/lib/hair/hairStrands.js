@@ -271,7 +271,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 				return q3.set(...combAt(now.comb, p.x / size.x, p.z / size.z)).applyMatrix3(inverse).toArray();
 			},
 			// a haircut ends on one line: what grows further down is shorter
-			cut: (x, y, z) => (now.comb === 'back' ? (spiky(now) ? Math.max(0.3, 1 - (1.1 * (box.max.y - local(x, y, z).y)) / size.y) * (0.72 + 0.28 * Math.sin(x * 91 + z * 57) ** 2) : 1) : Math.max(0.35, 1 - (0.8 * (box.max.y - local(x, y, z).y)) / size.y / Math.max(now.length, 0.1))),
+			cut: (x, y, z) => (now.comb === 'back' ? (spiky(now) ? Math.max(0.3, 1 - (1.1 * (box.max.y - local(x, y, z).y)) / size.y) * (0.58 + 0.42 * Math.sin(x * 91 + z * 57) ** 2) : 1) : Math.max(0.35, 1 - (0.8 * (box.max.y - local(x, y, z).y)) / size.y / Math.max(now.length, 0.1))),
 			grip: (x, y, z) => (now.comb === 'down' ? 0 : Math.min(1, Math.max(0, (local(x, y, z).z - mid.z) / size.z) * 3))
 		}, (length * scale) / (POINTS - 1));
 		combed = combing();
@@ -309,7 +309,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		const wet = Math.min(1, spring.gravity / 0.6);
 		const wind = hasWind() && windRt ? windRt.windPush([to[12], to[13], to[14]], spring.windFollow) : [0, 0, 0];
 		left = Math.min(left + dt, STEP * 4);
-		const p = { hold: now.hold * (1 - 0.7 * wet * (1 - 0.75 * now.hold ** 4)), gravity: 1 + 0.6 * wet, damping: 2.2 + 3 * wet, wind, gap: gap * (1 - 0.5 * wet), at: way, cling: 0.006 * (1 - now.hold) + wet * 0.1, fastest: 5 * Math.max(1, height * scale) };
+		const p = { hold: now.hold * (1 - 0.7 * wet * (1 - 0.68 * now.hold ** 4)), gravity: 1 + 0.6 * wet, damping: 2.2 + 3 * wet, wind, gap: gap * (1 - 0.5 * wet), at: way, cling: 0.006 * (1 - now.hold) + wet * 0.1, fastest: 5 * Math.max(1, height * scale) };
 		// a long frame: the head goes its way step by step, not all of it in the first
 		if (!moved || !from.every(Number.isFinite)) from.set(to);
 		moved = true;

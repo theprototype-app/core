@@ -67,7 +67,7 @@ float hrRoom() {
 	float edge = 0.015 * sin(round * 9.0) + 0.008 * sin(round * 23.0 + 1.0) - 0.006 * fract(sin(floor(round * 260.0) * 12.9898) * 43758.5453);
 	float room = hrCap.x * (1.0 - 0.6 * front * hrCap.y) + edge - (hrSpan.x - vHrAt.y) / hrSpan.y;
 	// and a parting is a thin line of skin
-	return hrCap.w > 1.5 ? min(room, abs(vHrAt.x / hrSpan.y + 0.004 * sin(vHrAt.z / hrSpan.y * 31.0)) * 11.0 + 1.1 - clamp(0.75 + 1.5 * vHrAt.z / hrCap.z, 0.0, 1.0)) : room;
+	return hrCap.w > 1.5 ? min(room, abs(vHrAt.x / hrSpan.y + 0.006 * sin(vHrAt.z / hrSpan.y * 31.0) + 0.005 * sin(vHrAt.z / hrSpan.y * 73.0)) * 8.0 + 1.2 - clamp(0.75 + 1.5 * vHrAt.z / hrCap.z, 0.0, 1.0)) : room;
 }
 bool hrHere() {
 	return hrRoom() > 0.11;
@@ -136,7 +136,7 @@ void RE_Direct_Hair(const in IncidentLight directLight, const in vec3 geometryPo
 	vec3 spec = mix(vec3(1.0), own, 0.55 + 0.2 * hrWet) * hrLobe(hrWide, s + 2.0 * hrShift) * HR_WHITE * cosHalf * f * lit;
 
 	f = hrFresnel(cosD * 0.5);
-	spec += HR_SHEEN * (1.0 - f) * (1.0 - f) * f * lit * pow(colour, vec3(0.6 / cosD)) * hrTint * HR_COLOURED;
+	spec += HR_SHEEN * (1.0 - f) * (1.0 - f) * f * lit * pow(colour, vec3(0.6 / cosD)) * hrTint * HR_COLOURED * (1.0 - 0.9 * hrWet); // water closes the scales it comes from
 	#ifdef TP_HAIR_STRANDS
 		// water runs round each soaked lock and mirrors the light
 		spec += mix(vec3(1.0), own, 0.3) * hrWet * 0.42 * lit * pow(saturate(dot(geometryNormal, normalize(L + V))), 70.0);
@@ -179,6 +179,9 @@ void RE_IndirectSpecular_Hair(const in vec3 radiance, const in vec3 irradiance, 
 		#else
 			env += getIBLRadiance(geometryViewDir, normalize(N + hrT * 2.0 * hrShift), min(1.0, rough * 1.4)) * material.diffuseColor * hrTint * 0.12;
 		#endif
+		#ifdef TP_HAIR_STRANDS
+			env *= mix(vec3(1.0), material.diffuseColor / max(max(material.diffuseColor.r, material.diffuseColor.g), max(material.diffuseColor.b, 1e-3)), 0.6) * 0.5; // the sky is no white patch on a crown
+		#endif
 		reflectedLight.indirectSpecular += env * min(hrGloss, 3.0) * hrOpen;
 	#endif
 }
@@ -192,7 +195,7 @@ const BODY = /* glsl */ `
 hrOn = hrHere();
 if (!hrOn) {
 	// skin showing through hair that thins out
-	material.diffuseColor = mix(material.diffuseColor, hrOwn.w > 0.5 ? hrOwn.rgb * 0.45 : material.diffuseColor * 0.45, 0.92 * smoothstep(-0.01, 0.11, hrRoom()));
+	material.diffuseColor = mix(material.diffuseColor, hrOwn.w > 0.5 ? hrOwn.rgb * 0.45 : material.diffuseColor * 0.45, 0.7 * smoothstep(-0.01, 0.11, hrRoom()));
 	material.diffuseContribution = material.diffuseColor;
 }
 if (hrOn) {
@@ -305,16 +308,17 @@ const STRAND_BODY = /* glsl */ `
 	shade *= mix(0.62, 1.0, smoothstep(0.0, 0.5, along)) * mix(0.95, 1.45, along);
 	// light that gets down between the hairs went through many: darker, and more of the hair's own colour
 	shade *= pow(shade / max(max(shade.r, shade.g), max(shade.b, 1e-4)) + 1e-3, vec3(0.4 * (1.0 - vHsK.z)));
-	shade = pow(max(shade, vec3(1e-4)), vec3(1.0 + 0.15 * hrWet)) * (1.0 - 0.62 * hrWet);
+	shade = pow(max(shade, vec3(1e-4)), vec3(1.0 + 0.15 * hrWet)) * (1.0 - 0.45 * hrWet);
 	material.diffuseColor = shade;
 	material.diffuseContribution = shade;
-	hrShift = hrA.z + (0.11 * r + 0.05 * lockR) * vary;
+	hrShift = hrA.z + (0.05 * r + 0.05 * lockR) * vary;
 	hrWide = max(hrA.y * (1.0 - 0.4 * hrWet), mix(0.16, 0.05, own));
 	hrGloss = 1.5 * hrA.x * (1.0 + 0.4 * vary * (vHsR.z * 2.0 - 1.0)) * (1.0 + 0.45 * hrWet) + 0.2 * hrWet;
 	hrGloss *= smoothstep(-0.12, 0.3, along); // the shine sits on the bend, not beside the parting
 	// soaked, thin glints on single hairs, not a white sheet
 	hrGloss *= mix(1.0, 0.2 + 1.7 * vHsR.z * vHsR.z * vHsR.z, 0.85 * hrWet);
-	// the shine breaks up lock by lock
+	// the shine breaks up lock by lock: soaked, some shine and most do not
+	hrGloss *= mix(1.0, 0.12 + 1.5 * smoothstep(0.45, 0.95, fract(vHsR.y * 7.31)), 0.9 * hrWet);
 	hrGloss *= 0.75 + 0.3 * sin(lockR * 37.0 + along * 3.0 * (1.0 - hrWet)) * (1.0 - 0.5 * hrWet);
 	// how much of the light gets down to it, past the hair above
 	// (dark hair hides its own shadows: there they need less)
@@ -414,7 +418,7 @@ void hsStrand() {
 	// round the head, and soaked, round its own lock
 	// (a lock is a round thing: a bright ridge, dark sides)
 	float rim = min(1.0, length(lock) / hsLock), relief = smoothstep(0.02, 0.25, t);
-	hsN = normalize(up * 1.15 - T * dot(up, T) * 0.6 - normalize(lock + up * 1e-5) * rim * relief * mix(0.75, 1.1, hsWet));
+	hsN = normalize(up * 1.15 - T * dot(up, T) * 0.6 - normalize(lock + up * 1e-5) * rim * relief * mix(0.75, 1.1, hsWet) * mix(0.35, 1.0, smoothstep(1.0, 4.0, reach / hsLock)));
 	// new hair at a crown comes up among the old: it is told apart only further down
 	float under = mix(mix(0.75, 0.34 + 0.36 * aRand.w, aBlend.z), bed ? 0.3 : clamp(high * 0.85 + 0.2 * t, 0.0, 1.0), smoothstep(0.05, 0.45, t));
 	under *= mix(1.0, loose ? 0.75 : mix(1.12, 0.4, rim * rim), relief);

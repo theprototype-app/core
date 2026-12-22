@@ -1,0 +1,1 @@
+- **An AI's screenshot with post effects shows the scene again**: it came out black, although the answer said the effects were applied. Ambient occlusion is in the picture now too.

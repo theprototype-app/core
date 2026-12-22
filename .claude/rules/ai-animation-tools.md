@@ -6,6 +6,7 @@ paths:
   - "src/lib/ai/timelineShow.js"
   - "src/lib/ai/animStyleCore.js"
   - "src/lib/ai/storyCore.js"
+  - "src/lib/cameraMove*.js"
   - "src/lib/ai/rigTools.js"
   - "src/lib/ai/rigToolsRun.js"
   - "src/lib/tpanim/animateParts.js"
@@ -35,6 +36,7 @@ Scope: the timeline, clip, rig and character tools an AI calls, and the clip and
 - **Keep `mergePlain` on every key-writing path.** A worn style keeps the keys as written in `style.plain`; without the merge, taking the style off does not restore what was keyed. Made keys are ordinary keys marked `made: 'style'`, so an older peer plays the same motion. (`timelineCore.js`)
 - **Take a style off by writing `style: null`.** `setSequence` merges patches, so leaving the key out keeps the old style.
 - **`edit_sequence {shots}` replaces only the `story: true` tracks.** The camera is `doc.story.camera`. Guard: e2e `agent-style-story`. (`storyCore.js`)
+- **Camera move geometry lives in `cameraMoves.js` only.** Shot lists and the Timeline's Camera move dialog share it. An arc brings its own key handles, because two keys cut through the chord. Guards: unit `cameraMoves`, e2e `camera-move`.
 - **Build `show_timeline` from `show` calls only.** Show's consent, pacing and Back then hold unchanged; its preview asks the camera kind through `showTool.gateShowKind` only when it looks through shots. (`timelineShow.js`)
 - **Filming asks first in the person's tab.** `screenshot {mode: "photo", video}` films directly only on an agent page. Guard: e2e `agent-tour-110`. (`runtimeTools.js`: `takeVideoTool`)
 

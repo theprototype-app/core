@@ -108,17 +108,21 @@ describe('a body on a turning platform', () => {
 	});
 });
 
-/** 20 shots at 20 m/s against a thin loose wall, both bodies with continuous collision: how many went through */
-function shots(setCcd) {
+const { stepWorld } = RAPIER;
+const plain = (world) => world.step();
+const appStep = (world, bodies) => stepWorld(world, bodies.map((body) => (body.entry ??= { body })), undefined, () => {});
+
+/** 20 shots against a thin loose wall, both bodies with continuous collision: how many went through */
+function shots(step, speed, wallSpeed = 0) {
 	let through = 0;
 	for (let k = 0; k < 20; k++) {
-		const world = new RAPIER.World({ x: 0, y: 0, z: 0 });
-		const wall = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setCanSleep(false));
+		const world = RAPIER.simWorld(0);
+		const wall = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setCanSleep(false).setLinvel(-wallSpeed, 0, 0));
 		world.createCollider(RAPIER.ColliderDesc.cuboid(0.02, 2, 2).setMass(1000), wall);
-		const ball = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setCanSleep(false).setTranslation(-3 - k * 0.017, 0, 0).setLinvel(20, 0, 0));
+		const ball = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setCanSleep(false).setTranslation(-3 - k * 0.017, 0, 0).setLinvel(speed, 0, 0));
 		world.createCollider(RAPIER.ColliderDesc.ball(0.1).setMass(1), ball);
-		for (const body of [wall, ball]) setCcd(body, true);
-		for (let i = 0; i < 40; i++) world.step();
+		for (const body of [wall, ball]) body.enableCcd(true);
+		for (let i = 0; i < 40; i++) step(world, [wall, ball]);
 		if (ball.translation().x > wall.translation().x) through++;
 		world.free();
 	}
@@ -126,14 +130,77 @@ function shots(setCcd) {
 }
 
 describe('continuous collision on both bodies', () => {
-	test("rapier's own switch lets them through each other (the premise)", () => {
-		expect(shots((body, on) => body.enableCcd(on))).toBeGreaterThan(5);
+	test('rapier lets them through each other (the premise)', () => {
+		expect(shots(plain, 20)).toBeGreaterThan(5);
 	});
-	test('setCcd does not, and physics.js uses nothing else', () => {
-		expect(shots(RAPIER.setCcd)).toBe(0);
+	test('stepWorld does not: a thrown ball, the fastest one, and two that meet', () => {
+		expect(shots(appStep, 20)).toBe(0);
+		expect(shots(appStep, 60)).toBe(0);
+		for (const [a, b] of [[20, 5], [10, 10], [20, 20], [40, 40]]) expect(shots(appStep, a, b)).toBe(0);
+	});
+});
+
+/** mini golf's hump: how many of 17 putts with continuous collision on get over it (rapier 0.19: 7) */
+function overTheHump(step) {
+	let over = 0;
+	const lean = Math.asin(0.16425);
+	const { cuboid } = RAPIER.ColliderDesc;
+	for (let v = 3; v <= 7; v += 0.25) {
+		const world = RAPIER.simWorld(-9.81);
+		const put = (desc, y, z, a = 0) => world.createCollider(desc.setTranslation(0, y, z).setRotation({ x: Math.sin(a / 2), y: 0, z: 0, w: Math.cos(a / 2) }).setFriction(0.6).setRestitution(0.05));
+		put(cuboid(1.5, 0.05, 6), 0.05, -0.5);
+		put(cuboid(1.5, 0.05, 0.76), 0.175, 0.25, lean);
+		put(cuboid(1.5, 0.05, 0.76), 0.175, -1.25, -lean);
+		const ball = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setCanSleep(false).setTranslation(0, 0.19, 4.4).setLinearDamping(0.3).setAngularDamping(0.8));
+		world.createCollider(RAPIER.ColliderDesc.ball(0.06).setMass(0.05).setFriction(0.5).setRestitution(0.35), ball);
+		ball.enableCcd(true);
+		for (let i = 0; i < 20; i++) step(world, [ball]);
+		ball.setLinvel({ x: 0, y: 0, z: -v }, true);
+		let far = 9;
+		for (let i = 0; i < 420; i++) {
+			step(world, [ball]);
+			far = Math.min(far, ball.translation().z);
+		}
+		if (far < -2) over++;
+		world.free();
+	}
+	return over;
+}
+
+describe('a small ball that rolls fast', () => {
+	test('gets over the hump as it did; rapier alone brakes its spin (the premise)', () => {
+		expect(overTheHump(plain)).toBeLessThan(4);
+		expect(overTheHump(appStep)).toBeGreaterThanOrEqual(6);
+	});
+	test('a platform keeps its own speed in a step that goes in parts', () => {
+		const run = (spin) => {
+			const world = RAPIER.simWorld(-9.81);
+			const deck = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased());
+			world.createCollider(RAPIER.ColliderDesc.cuboid(2, 0.1, 2), deck);
+			const box = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setCanSleep(false).setTranslation(0, 0.35, 0));
+			world.createCollider(RAPIER.ColliderDesc.cuboid(0.25, 0.25, 0.25).setMass(1).setFriction(0.9), box);
+			const top = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setCanSleep(false).setGravityScale(0).setTranslation(50, 5, 0).setAngvel({ x: spin, y: 0, z: 0 }));
+			world.createCollider(RAPIER.ColliderDesc.ball(0.1), top);
+			for (let i = 1; i <= 120; i++) {
+				deck.setNextKinematicTranslation({ x: i / 60, y: 0, z: 0 });
+				appStep(world, [deck, box, top]);
+			}
+			const out = { deck: deck.translation().x, box: box.translation().x, v: box.linvel().x, spin: top.angvel().x, dt: world.timestep };
+			world.free();
+			return out;
+		};
+		const slow = run(0);
+		const fast = run(150);
+		expect(fast.deck).toBeCloseTo(2, 4);
+		expect(fast.box).toBeCloseTo(slow.box, 1);
+		expect(fast.v).toBeCloseTo(1, 2);
+		expect(fast.spin).toBeCloseTo(150, 0);
+		expect(fast.dt).toBeCloseTo(1 / 60, 6);
+	});
+	test('physics.js steps the world through stepWorld and nothing else', () => {
 		const src = readFileSync(new URL('../../src/lib/physics.js', import.meta.url), 'utf8');
-		expect(src).not.toMatch(/\.enableCcd\(/);
-		expect(src.match(/RAPIER\.setCcd\(/g)?.length).toBeGreaterThan(5);
+		expect(src).toMatch(/RAPIER\.stepWorld\(world, bodies, eventQueue,/);
+		expect(src).not.toMatch(/^\s*world\.step\(/m);
 	});
 });
 

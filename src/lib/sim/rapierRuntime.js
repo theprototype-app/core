@@ -2,7 +2,7 @@
 // this module and nothing else does, so all of it is one lazy chunk and none of it is in the boot; the app reaches the
 // functions on the RAPIER object it already passes around.
 // The SIMD build: 0.20+ solves four contacts at a time, and the plain build emulates that (twice as slow in a pile).
-import { World } from '@dimforge/rapier3d-simd-compat';
+import { QueryFilterFlags, World } from '@dimforge/rapier3d-simd-compat';
 export * from '@dimforge/rapier3d-simd-compat';
 
 // how far ahead a contact is looked for, in m: rapier 0.19's value. 0.20+ looks 2 cm ahead, and a ball that rolled into
@@ -32,17 +32,66 @@ export function freshContacts(entry, spin) {
 	entry.colliders.forEach((/** @type {any} */ c) => c.setActiveHooks(on ? FRESH_CONTACTS : 0));
 }
 
-// further than anything the app throws goes in one step (20 m/s = 0.33 m; Set Velocity's 60 m/s = 1 m)
+// rapier 0.20+ lets nothing turn more than an eighth of a circle in a step (47 rad/s at 60 Hz) and the JS API has no switch
+// for it: a golf ball (6 cm) that rolls at 6 m/s spins at 100 rad/s and was braked to 2.7 m/s. The limit is per STEP, so a
+// step with something that fast in it goes in up to four parts (188 rad/s).
+const TURN_PER_STEP = 0.7;
+const MOST_PARTS = 4;
+// rapier 0.20+ never sweeps two CCD bodies against each other, so two thrown things went through one another. The contact
+// looked for ahead (soft CCD) covers that pair. It is on only while such a body is in the way: a ball that looks ahead all
+// the time is braked by every ramp and wall it comes near. Further than anything goes in a step (60 m/s = 1 m).
 const CCD_REACH = 2;
+const FAST = 3; // m/s: 5 cm in a step
+
+const length = (/** @type {{x: number, y: number, z: number}} */ v) => Math.hypot(v.x, v.y, v.z);
+const mix = (/** @type {number} */ a, /** @type {number} */ b, /** @type {number} */ t) => a + (b - a) * t;
+
+/** is another CCD body in the way of this one within four steps: two for one that comes the other way, and rapier widens its search a step after it is told to */
+function meetsCcd(/** @type {any} */ world, /** @type {any} */ body, /** @type {any} */ velocity, /** @type {number} */ dt) {
+	for (let i = 0; i < body.numColliders(); i++) {
+		const c = body.collider(i);
+		if (c.isSensor()) continue;
+		const other = (/** @type {any} */ o) => !!o.parent()?.isCcdEnabled();
+		const flags = QueryFilterFlags.ONLY_DYNAMIC | QueryFilterFlags.EXCLUDE_SENSORS;
+		if (world.castShape(c.translation(), c.rotation(), velocity, c.shape, 0, 4 * dt, true, flags, c.collisionGroups(), undefined, body, other)) return true;
+	}
+	return false;
+}
+
 /**
- * Continuous collision on or off. rapier 0.20+ never sweeps two CCD bodies against each other, so with the scene's
- * switch on (every body has it), or for two thrown things, a fast body went through a thin one again. The contact
- * looked for ahead (soft CCD) covers that pair.
- * @param {any} body @param {boolean} on
+ * One step of the simulation, `world.timestep` long, with what rapier 0.20+ takes away put back (above).
+ * @param {any} world @param {{body: any, ahead?: boolean}[]} entries the moving bodies
+ * @param {any} queue @param {(h1: number, h2: number, started: boolean) => void} onContact
  */
-export function setCcd(body, on) {
-	body.enableCcd(on);
-	body.setSoftCcdPrediction(on ? CCD_REACH : 0);
+export function stepWorld(world, entries, queue, onContact) {
+	const dt = world.timestep;
+	let spin = 0;
+	for (const entry of entries) {
+		const body = entry.body;
+		if (!body.isDynamic()) continue;
+		spin = Math.max(spin, length(body.angvel()));
+		if (!entry.ahead && !body.isCcdEnabled()) continue;
+		const v = body.linvel();
+		const ahead = body.isCcdEnabled() && length(v) > FAST && meetsCcd(world, body, v, dt);
+		if (ahead !== !!entry.ahead) body.setSoftCcdPrediction((entry.ahead = ahead) ? CCD_REACH : 0);
+	}
+	const parts = Math.min(MOST_PARTS, Math.max(1, Math.ceil((spin * dt) / TURN_PER_STEP)));
+	// a platform is told where to be at the END of the step: in parts it goes there in parts, at its own speed
+	const moves = parts === 1 ? [] : entries.filter((e) => e.body.isKinematic()).map(({ body }) => ({ body, p: body.translation(), q: body.rotation(), p2: body.nextTranslation(), q2: body.nextRotation() }));
+	world.timestep = dt / parts;
+	for (let i = 1; i <= parts; i++) {
+		const t = i / parts;
+		for (const { body, p, q, p2, q2 } of moves) {
+			const near = q.x * q2.x + q.y * q2.y + q.z * q2.z + q.w * q2.w < 0 ? -1 : 1;
+			const r = { x: mix(q.x, q2.x * near, t), y: mix(q.y, q2.y * near, t), z: mix(q.z, q2.z * near, t), w: mix(q.w, q2.w * near, t) };
+			const l = Math.hypot(r.x, r.y, r.z, r.w);
+			body.setNextKinematicTranslation({ x: mix(p.x, p2.x, t), y: mix(p.y, p2.y, t), z: mix(p.z, p2.z, t) });
+			body.setNextKinematicRotation({ x: r.x / l, y: r.y / l, z: r.z / l, w: r.w / l });
+		}
+		world.step(queue);
+		queue?.drainCollisionEvents(onContact); // each part: the queue empties itself at the next step
+	}
+	world.timestep = dt;
 }
 
 /** a grounded step that got less than this share of the way it was asked is tried again on the level (sweepStep) */

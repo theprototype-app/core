@@ -112,7 +112,7 @@ export const remoteSimulating = writable(null);
  *   samples: {t: number, pos: THREE.Vector3, quat: THREE.Quaternion}[],
  *   lastWritten: {pos: THREE.Vector3, quat: THREE.Quaternion},
  *   lastSent?: {pos: THREE.Vector3, quat: THREE.Quaternion},
- *   colliders: any[], shapeKey: string, fresh?: boolean,
+ *   colliders: any[], shapeKey: string, fresh?: boolean, ahead?: boolean,
  *   oob?: boolean, restSince?: number | null,
  *   preV?: {x: number, y: number, z: number}, ccd?: boolean,
  *   buoy?: {points: Float32Array, weights: Float32Array, volume: number, cellH: number}}} BodyEntry */
@@ -731,7 +731,7 @@ export function physicsShapeChanged(uuid) {
 		// 49 P1: a CCD pick needs no collider rebuild — the body just takes it
 		if (entry.mode === 'dynamic' && entry.ccd !== p.ccd) {
 			entry.ccd = p.ccd;
-			RAPIER.setCcd(entry.body, p.ccd ?? !!get(scenePhysicsDefaults).ccd);
+			entry.body.enableCcd(p.ccd ?? !!get(scenePhysicsDefaults).ccd);
 		}
 		// 102b: gravity scale + damping need no rebuild either — the live body takes them
 		if (entry.mode === 'dynamic') applyBodyTuning(entry.body, p, get(scenePhysicsDefaults));
@@ -1126,7 +1126,7 @@ function createBodyFor(object, p, opts) {
 	// walls tunnel, which is precisely the throw gesture's failure mode.
 	// 49 P1: a body's own pick (userData.physics.ccd) wins over the scene's.
 	const ccd = dynamic && typeof p?.ccd === 'boolean' ? p.ccd : undefined;
-	if (dynamic && (ccd ?? get(scenePhysicsDefaults).ccd)) RAPIER.setCcd(body, true);
+	if (dynamic && (ccd ?? get(scenePhysicsDefaults).ccd)) body.enableCcd(true);
 	/** @type {BodyEntry} */
 	const entry = {
 		object,
@@ -1381,7 +1381,7 @@ async function startSimulation(opts = {}) {
 			bodies.forEach((entry) => {
 				if (entry.mode !== 'dynamic') return;
 				applyBodyTuning(entry.body, own[entry.object.uuid], defaults);
-				RAPIER.setCcd(entry.body, entry.ccd ?? !!defaults.ccd); // 49 P1: an own pick stays
+				entry.body.enableCcd(entry.ccd ?? !!defaults.ccd); // 49 P1: an own pick stays
 			});
 			// a material change is collider state, so it rides the shapeKey drift
 			// path that already exists for the per-object values
@@ -1679,7 +1679,7 @@ function releaseHold(entry, velocity = null) {
 		// B4: CCD unconditionally for a FAST release, whatever the scene toggle
 		// says — a 20 m/s throw travels 0.33 m per step and would tunnel a wall.
 		// B6's rest detector clears it again.
-		if (v.linvel.length() > 5) RAPIER.setCcd(entry.body, true);
+		if (v.linvel.length() > 5) entry.body.enableCcd(true);
 	}
 	// Whoever held this body moved the OBJECT while the write-back was skipping
 	// it, so lastWritten still describes the pose at grab time. Refresh it here or
@@ -1865,7 +1865,7 @@ export function applyThrow(data) {
 	const v = clampThrow(data.linvel, data.angvel);
 	entry.body.setLinvel({ x: v.linvel.x, y: v.linvel.y, z: v.linvel.z }, true);
 	entry.body.setAngvel({ x: v.angvel.x, y: v.angvel.y, z: v.angvel.z }, true);
-	if (v.linvel.length() > 5) RAPIER.setCcd(entry.body, true); // B4
+	if (v.linvel.length() > 5) entry.body.enableCcd(true); // B4
 	// writing the object pose from a message is EXACTLY what the deviation
 	// detector exists to catch, so without this the very next step re-engages an
 	// external kinematic hold and EATS the throw
@@ -1902,7 +1902,7 @@ export function applyHit(data) {
 	if (v.linvel.length() > cap) v.linvel.setLength(cap);
 	entry.body.setLinvel({ x: v.linvel.x, y: v.linvel.y, z: v.linvel.z }, true);
 	entry.body.setAngvel({ x: v.angvel.x, y: v.angvel.y, z: v.angvel.z }, true);
-	if (v.linvel.length() > 5) RAPIER.setCcd(entry.body, true); // B4: a fast body must not tunnel
+	if (v.linvel.length() > 5) entry.body.enableCcd(true); // B4: a fast body must not tunnel
 	return true;
 }
 
@@ -2189,13 +2189,12 @@ function stepInner(now) {
 		for (const f of floaters)
 			if (!f.entry.hold && f.entry.buoy)
 				applyBuoyancy(f.entry.body, f.entry.buoy, queryWater, f.floats, gravityY, FIXED_DT, buoyOut);
-		world.step(eventQueue);
-		worldSteps++;
-		// drain per SUBSTEP or events from early substeps get merged/lost
-		eventQueue.drainCollisionEvents((/** @type {number} */ h1, /** @type {number} */ h2, /** @type {boolean} */ started) => {
+		// contacts per SUBSTEP or events from early substeps get merged/lost
+		RAPIER.stepWorld(world, bodies, eventQueue, (/** @type {number} */ h1, /** @type {number} */ h2, /** @type {boolean} */ started) => {
 			if (started) queueContact(h1, h2, now);
 			queueSensorEvent(h1, h2, started); // A3: enter/exit edges
 		});
+		worldSteps++;
 	}
 	const perSubstep = (performance.now() - substepsStarted) / substeps;
 	substepEma = substepEma ? substepEma * 0.8 + perSubstep * 0.2 : perSubstep;
@@ -2243,7 +2242,7 @@ function stepInner(now) {
 		if (still) {
 			entry.restSince ??= now;
 			// B4: a body that was thrown fast carries CCD until it settles
-			if (!(entry.ccd ?? sceneCcd) && body.isCcdEnabled?.()) RAPIER.setCcd(body, false);
+			if (!(entry.ccd ?? sceneCcd) && body.isCcdEnabled?.()) body.enableCcd(false);
 			fireObjectRest(object.uuid, (now - entry.restSince) / 1000);
 		} else if (entry.restSince != null) {
 			entry.restSince = null;

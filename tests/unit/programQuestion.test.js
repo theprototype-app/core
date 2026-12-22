@@ -180,6 +180,7 @@ it('what draws nothing or turns the text around is written out', () => {
 it('empty space cannot push code out of sight', () => {
 	expect(programText('a\n\n\nb')).toBe('a\n\n\nb');
 	expect(programText('a' + '\n'.repeat(9001) + 'b')).toBe('a\n\u2026 9000 empty lines \u2026\nb');
+	expect(programText('a\u2800b')).toBe('a\\u{2800}b'); // blank braille draws nothing
 	expect(programText('a\n' + '  \t\n'.repeat(500) + 'b')).toBe('a\n\u2026 500 empty lines \u2026\nb');
 	expect(programText('a;' + ' '.repeat(5000) + 'b')).toBe('a; \u2026 5000 spaces \u2026 b');
 });
@@ -190,4 +191,9 @@ it('newer lines do not push an open question out of the history', async () => {
 	expect(kept).toHaveLength(50);
 	expect(kept[0]).toBe('n0');
 	expect(kept[1]).toBe('n11');
+	// 50 open questions and a new line: the new one stays (its own buttons are stored right after)
+	const open = Object.fromEntries(list.slice(0, 50).map((n) => [n.id, []]));
+	const full = keepNotices(list.slice(0, 51), open).map((/** @type {any} */ n) => n.id);
+	expect(full).toHaveLength(51);
+	expect(full[50]).toBe('n50');
 });

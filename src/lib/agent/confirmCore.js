@@ -74,7 +74,7 @@ export function cleanSummary(text) {
 export const PROGRAM_TOOL = 'build_with_code';
 
 /** characters that draw nothing, or turn the text around them */
-export const UNSEEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cs}\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\uffa0\ufe00-\ufe0f\u{e0100}-\u{e01ef}]/gu;
+export const UNSEEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cs}\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\uffa0\ufe00-\ufe0f\u{e0100}-\u{e01ef}]/gu;
 
 /** what the question says; made on the screen that shows it, from the program it shows (a peer's own words are only the
  * model's name) @param {string} code @param {unknown} name */

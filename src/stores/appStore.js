@@ -891,7 +891,7 @@ let _notifId = 0;
 export function keepNotices(list, open) {
   let over = list.length - 50;
   if (over <= 0) return list;
-  const kept = list.filter((n) => open[n.id] || over-- <= 0);
+  const kept = list.filter((n, i) => i === list.length - 1 || open[n.id] || over-- <= 0); // the newest is always kept: its buttons come right after
   return kept.slice(-100);
 }
 /**

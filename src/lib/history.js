@@ -855,14 +855,16 @@ const NODE_BYTES = 1000;
  * @param {any} root @returns {{bytes: number, heavy: boolean} | null}
  */
 export function heldObjectCost(root) {
+	const saidIn = (/** @type {any} */ o) => (o.userData && Object.keys(o.userData).length ? JSON.stringify(o.userData).length : 0);
 	let bytes = 0, numbers = 0, said = 0, plain = true;
 	const seen = new Set();
 	const once = (/** @type {any} */ o) => !!o && !seen.has(o) && !!seen.add(o);
 	root.traverse((/** @type {any} */ o) => {
 		bytes += NODE_BYTES;
-		if (o.userData && Object.keys(o.userData).length) said += JSON.stringify(o.userData).length;
+		said += saidIn(o);
 		if (o.isSkinnedMesh || o.isInstancedMesh || o.animations?.length || o.userData?.splat || !['Group', 'Object3D', 'Mesh'].includes(o.type)) plain = false;
 		if (once(o.geometry)) {
+			said += saidIn(o.geometry);
 			if (Object.keys(o.geometry.morphAttributes ?? {}).length) plain = false;
 			for (const a of [...Object.values(o.geometry.attributes ?? {}), o.geometry.index]) {
 				const array = /** @type {any} */ (a)?.array;
@@ -872,7 +874,15 @@ export function heldObjectCost(root) {
 			}
 		}
 		for (const m of Array.isArray(o.material) ? o.material : [o.material])
-			if (once(m)) for (const t of Object.values(m)) { const image = /** @type {any} */ (t)?.isTexture ? /** @type {any} */ (t).image : null; if (once(image)) bytes += image.data?.byteLength ?? (image.width || 0) * (image.height || 0) * 4; }
+			if (once(m)) {
+				said += saidIn(m);
+				for (const t of Object.values(m)) {
+					if (!(/** @type {any} */ (t)?.isTexture) || !once(t)) continue;
+					said += saidIn(t);
+					// a cube texture has six
+					for (const image of [/** @type {any} */ (t).image].flat()) if (once(image)) bytes += image.data?.byteLength ?? (image.width || 0) * (image.height || 0) * 4;
+				}
+			}
 	});
 	// its userData alone over the limit is no model to hold (any peer writes that)
 	return plain && said <= SNAPSHOT_LIMIT ? { bytes: bytes + said * 2, heavy: numbers * 2 > SNAPSHOT_LIMIT } : null;

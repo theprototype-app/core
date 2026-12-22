@@ -100,6 +100,16 @@ describe('a heavy model in the undo history', () => {
 		/** @type {any} */ (wide.children[0]).material.map = new THREE.DataTexture(new Float32Array(64 * 64 * 4), 64, 64, THREE.RGBAFormat, THREE.FloatType);
 		expect((heldObjectCost(wide)?.bytes ?? 0) - base).toBe(64 * 64 * 16);
 	});
+	it('text on a material or a geometry counts under the same limit; a cube texture has six pictures', () => {
+		for (const at of ['material', 'geometry']) {
+			const g = model(8);
+			/** @type {any} */ (g.children[0])[at].userData.note = 'x'.repeat(SNAPSHOT_LIMIT + 1);
+			expect(heldObjectCost(g)).toBeNull();
+		}
+		const base = heldObjectCost(model(8))?.bytes ?? 0, cube = model(8);
+		/** @type {any} */ (cube.children[0]).material.envMap = new THREE.CubeTexture(Array.from({ length: 6 }, () => /** @type {any} */ ({ width: 32, height: 32 })));
+		expect((heldObjectCost(cube)?.bytes ?? 0) - base).toBe(6 * 32 * 32 * 4);
+	});
 	it('what the person did while a call waited is their own step, before the call\'s', () => {
 		beginHistoryBatch();
 		expect(historyBatchSize()).toBe(0);

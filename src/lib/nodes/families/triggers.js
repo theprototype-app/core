@@ -33,7 +33,6 @@ export default {
 				{ key: 'who', kind: 'select', options: ['anyone', 'me'] },
 				{ key: 'cooldown', kind: 'range', min: 0, max: 10, step: 0.1 }
 			],
-			note: 'Wire it into an Object Selector, or put it in the object\'s own flow. Mouse in Interact, the crosshair in Play, a tap on a phone, the laser in VR.',
 			// 78 F2
 			// 78 F2 / F3
 			sockets: { out: 'event', in: { enabled: 'boolean' } },

@@ -712,6 +712,7 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 		const dry = addRigOverlay(scene, framed, rigOpts);
 		if ('error' in dry) {
 			target.dispose();
+			studio?.dispose();
 			return refuse(dry.error);
 		}
 		dry.restore();

@@ -73,17 +73,20 @@ export function cleanSummary(text) {
 /** the tool whose question shows a program */
 export const PROGRAM_TOOL = 'build_with_code';
 
+/** characters that draw nothing, or turn the text around them */
+const UNSEEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cs}\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\uffa0\ufe00-\ufe0f\u{e0100}-\u{e01ef}]/gu;
+
 /** what the question says; made on the screen that shows it, from the program it shows (a peer's own words are only the
  * model's name) @param {string} code @param {unknown} name */
 export function programSummary(code, name) {
 	const lines = code.split('\n').length;
-	const called = cleanSummary(name).replace(/["'`\u201c\u201d\u2018\u2019<>]/g, '').slice(0, 40).trim();
+	const called = cleanSummary(name).replace(UNSEEN, '').replace(/["'`\u201c\u201d\u2018\u2019<>]/g, '').slice(0, 40).trim();
 	return 'run a program it wrote (' + lines + (lines === 1 ? ' line' : ' lines') + ')' + (called ? ' to build "' + called + '"' : '');
 }
 
 /** the program as the person reads it: a character that draws nothing, or turns the text around, is written out @param {string} code */
 export const programText = (code) =>
-	code.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u2028-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+	code.replace(/\r\n?/g, '\n').replace(UNSEEN, (c) => (c === '\n' || c === '\t' ? c : '\\u{' + /** @type {number} */ (c.codePointAt(0)).toString(16) + '}'));
 
 // ---------------------------------------------------------------- 107b G1: a session-long Allow for the look kinds
 //

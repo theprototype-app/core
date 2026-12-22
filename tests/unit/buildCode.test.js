@@ -176,6 +176,14 @@ describe('validateBuild', () => {
 	});
 });
 
+it('many pieces that name one buffer are refused, not copied', () => {
+	const pos = new Uint8Array(new Float32Array(300_000 * 3).buffer), idx = new Uint8Array(new Uint32Array([0, 1, 2]).buffer);
+	const items = Array.from({ length: 2000 }, () => ({ pos: 0, idx: 1, uv: -1, col: -1, mat: 0 }));
+	const before = process.memoryUsage().arrayBuffers;
+	expect(validateBuild({ items, materials: [{ texture: -1 }], textures: [] }, [pos, idx])).toHaveProperty('error');
+	expect(process.memoryUsage().arrayBuffers - before).toBeLessThan(50e6);
+});
+
 describe('the small things', () => {
 	it('flat heights give a flat normal map; a slope to the right leans left', () => {
 		expect([...normalPixels({ w: 4, h: 4, bump: 1, has: {}, color: null, orm: null, height: new Float32Array(16) }).slice(0, 3)]).toEqual([128, 128, 255]);

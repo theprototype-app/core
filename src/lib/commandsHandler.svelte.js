@@ -10,7 +10,7 @@ import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createGeometry, createLight, createGroup, sendCreated } from '$lib/geometries.svelte'
 import { applyMap, switchMaterialType, setMaterialParam, applyMaterials, isMultiMaterial, serializeMeshWithGroups } from '$lib/materialsHandler'
-import { recordObjectPresence } from '$lib/history'
+import { recordObjectPresence, registerHeldSend } from '$lib/history'
 import { receiveSubdiv, receiveModifiers } from '$lib/subdivProp'
 import { voicePeerDisconnected } from '$lib/voiceChat'
 import { physicsPeerDisconnected, physicsShapeChanged } from '$lib/physics'
@@ -1876,3 +1876,10 @@ function countObjects(element, sink, skip) {
     })
     return sink.length;
 }
+
+// an undone delete (or a redone create) of a heavy model: the object itself, sent the way a placed model is
+registerHeldSend((object, parentUuid) => {
+    const under = parentUuid ?? undefined;
+    if (object.type === 'Group') sendObjects(/** @type {any} */ (null), object, { groupparent: under });
+    else sendObject(peer, { children: [object] }, under);
+});

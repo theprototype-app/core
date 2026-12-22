@@ -154,8 +154,8 @@ export async function importShapeTool(args = {}, made = null) {
 	/** @type {any} */
 	let file = null;
 	try {
-		const { fileIntoLibrary } = await import('./importFile.js');
-		file = await fileIntoLibrary(got.bytes, fileName, args.folder ?? (made ? 'Built models' : 'Imported models'));
+		// a program's model is the scene's own: no Library file, or every try would leave one behind
+		if (!made) file = await (await import('./importFile.js')).fileIntoLibrary(got.bytes, fileName, args.folder ?? 'Imported models');
 		const { importFile } = await import('$lib/fileHandler.svelte.js');
 		const { gateMessage } = await import('$lib/importGate');
 		const exact = /** @type {ArrayBuffer} */ (got.bytes.buffer.slice(got.bytes.byteOffset, got.bytes.byteOffset + got.bytes.byteLength));
@@ -163,7 +163,7 @@ export async function importShapeTool(args = {}, made = null) {
 		uuid = await importFile(blob, stem, kind.ext, p.toArray(), undefined, {
 			quaternion: q.toArray(),
 			scale: s.toArray(),
-			stamp: { provenance: { ...provenance, sha256: file.item.hash } },
+			stamp: { provenance: { ...provenance, ...(file ? { sha256: file.item.hash } : {}) } },
 			admit: 'load',
 			// a program's model is placed exactly as it was checked and measured
 			...(made ? { noOptimize: true } : {}),
@@ -183,7 +183,7 @@ export async function importShapeTool(args = {}, made = null) {
 		return { error: 'the import failed: ' + String(/** @type {any} */ (e)?.message ?? e) };
 	}
 	if (ownBatch) endHistoryBatch('Import ' + stem);
-	if (!uuid) return { error: 'the model could not be placed (the file may be damaged or use a glTF extension this app does not read); it is in the library as ' + fileName };
+	if (!uuid) return { error: 'the model could not be placed (the file may be damaged or use a glTF extension this app does not read)' + (file ? '; it is in the library as ' + fileName : '') };
 	/** @type {any} */
 	const root = get(objectsGroup)?.getObjectByProperty?.('uuid', uuid);
 	const parts = root ? partsOf(root) : [];
@@ -192,7 +192,7 @@ export async function importShapeTool(args = {}, made = null) {
 		uuid,
 		format: kind.format,
 		parts,
-		file: { name: file.item.name, hash: file.item.hash, folder: file.folder, sharing: file.sharing, ...(file.created ? {} : { existed: true }) },
+		...(file && { file: { name: file.item.name, hash: file.item.hash, folder: file.folder, sharing: file.sharing, ...(file.created ? {} : { existed: true }) } }),
 		...(target ? { parent: target.parent.uuid } : {}),
 		...(warnings.length ? { warnings } : {}),
 		note: 'One undo step; everyone sees it. Move named parts with animate_parts or update_objects by the uuids in parts.'

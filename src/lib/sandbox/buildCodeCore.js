@@ -46,10 +46,14 @@ export function validateBuild(meta, buffers) {
 	if (meta.items.length > L.items) return { error: 'over ' + L.items + ' pieces' };
 	if (meta.materials.length > L.materials) return { error: meta.materials.length + ' materials: at most ' + L.materials + ' (each is one mesh; use vertex colours or a texture for more colours)' };
 	if (meta.textures.length > L.textures) return { error: 'over ' + L.textures + ' textures' };
+	/** @type {Set<number>} */
+	const taken = new Set();
 	/** a buffer as T, null when absent, undefined when wrong @param {any} at @param {any} T @param {number} [length] */
 	const read = (at, T, length) => {
 		if (at === -1) return null;
-		const b = whole(at, buffers.length) ? buffers[at] : null;
+		// each buffer is read once: thousands of pieces naming one would be thousands of copies of it
+		const b = whole(at, buffers.length) && !taken.has(at) ? buffers[at] : null;
+		taken.add(at);
 		if (!b || b.byteLength % T.BYTES_PER_ELEMENT) return undefined;
 		const a = new T(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
 		return length === undefined || a.length === length ? a : undefined;
@@ -196,7 +200,9 @@ export function creasedItem(it, eps) {
 	return { pos: P, nor: N, uv: uv ? U : null, col: col ? C : null, idx: index };
 }
 
-/** connected pieces, and which of them touch nothing: every surface is sampled into a grid about 1 % of the size
+/** floating pieces named in the answer */
+const LOOSE_SHOWN = 12;
+/** connected pieces, and which of them touch nothing (and do not stand on the ground, y = 0 or the lowest point): every surface is sampled into a grid about 1 % of the size
  * wide; pieces that share a cell or a neighbouring one touch. @param {Build} build @param {number[]} lo @param {number} size @param {number} eps */
 export function looseParts(build, lo, size, eps) {
 	const cell = Math.max(size / 100, 1e-6);
@@ -244,9 +250,13 @@ export function looseParts(build, lo, size, eps) {
 	const volume = (/** @type {number[]} */ g) => g.reduce((s, i) => s + pieces[i].tris, 0);
 	const sorted = [...groups.values()].sort((a, b) => volume(b) - volume(a));
 	const r3 = (/** @type {number} */ v) => Math.round(v * 1000) / 1000;
+	// a part that stands on the ground by itself (a second leg, a shoe beside its pair) does not float
+	const ground = Math.max(0, lo[1]) + cell;
+	const apart = sorted.slice(1).filter((g) => !g.some((i) => pieces[i].lo[1] <= ground));
 	return {
 		pieces: pieces.length,
-		loose: sorted.slice(1).map((g) => ({
+		looseCount: apart.length,
+		loose: apart.slice(0, LOOSE_SHOWN).map((g) => ({
 			...(pieces[g[0]].name ? { name: pieces[g[0]].name } : {}),
 			piece: pieces[g[0]].item,
 			center: [0, 1, 2].map((k) => r3((Math.min(...g.map((i) => pieces[i].lo[k])) + Math.max(...g.map((i) => pieces[i].hi[k]))) / 2)),

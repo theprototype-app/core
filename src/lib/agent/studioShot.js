@@ -42,6 +42,15 @@ export function studioLight(renderer, scene, camera) {
 			scene.traverse((/** @type {any} */ o) => {
 				if (o.isLight && o.visible) off.push(o);
 			});
+			const back = () => {
+				scene.remove(rig);
+				for (const l of off) l.visible = true;
+				scene.background = before.background;
+				scene.backgroundIntensity = before.override;
+				scene.environment = before.environment;
+				scene.environmentIntensity = before.intensity;
+				scene.fog = before.fog;
+			};
 			for (const l of off) l.visible = false;
 			scene.background = new THREE.Color(0xc9ccd1);
 			scene.backgroundIntensity = 1;
@@ -52,15 +61,7 @@ export function studioLight(renderer, scene, camera) {
 			}
 			scene.add(rig);
 			rig.updateMatrixWorld(true);
-			return () => {
-				scene.remove(rig);
-				for (const l of off) l.visible = true;
-				scene.background = before.background;
-				scene.backgroundIntensity = before.override;
-				scene.environment = before.environment;
-				scene.environmentIntensity = before.intensity;
-				scene.fog = before.fog;
-			};
+			return back;
 		},
 		dispose() {
 			env?.dispose();

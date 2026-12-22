@@ -72,15 +72,83 @@ export const GUEST_BUILD = String.raw`
 	const noise = (x, y = 0, z = 0) => vnoise(x, y, z, 0, 0);
 	const fbm = (x, y = 0, z = 0, octaves = 4) => { let s = 0, a = 0.5, n = 0; for (let i = 0; i < octaves; i++) { s += a * vnoise(x, y, z, 0, 0); n += a; a /= 2; x *= 2; y *= 2; z *= 2; } return s / n; };
 	// for textures: repeats at the edges. fu / fv = whole cells across the tile
-	const tileNoise = (u, v, fu = 8, octaves = 3, fv = fu) => { fu = max(1, round(fu)); fv = max(1, round(fv)); let s = 0, a = 0.5, n = 0; for (let i = 0; i < octaves; i++) { s += a * vnoise(u * fu, v * fv, i, fu, fv); n += a; a /= 2; fu *= 2; fv *= 2; } return s / n; };
+	const tileNoise = (u, v, fu = 8, octaves = 3, fv = fu) => {
+		// inside a texture, at the pixel being drawn (the usual call): from a row worked out at once, about 6x faster
+		if (u === nowU && v === nowV && (fu | 0) === fu && (fv | 0) === fv && fu > 0 && fv > 0 && fu <= 1024 && fv <= 1024 && octaves >= 1 && octaves <= 8 && (octaves | 0) === octaves) {
+			const key = (octaves * 1025 + fv) * 1025 + fu;
+			let f = rowsOf.get(key);
+			if (!f) rowsOf.set(key, (f = { y: -1, row: new Float32Array(nowW) }));
+			if (f.y !== nowY) { f.y = nowY; noiseRow(f.row, v, fu, fv, octaves); }
+			return f.row[nowX];
+		}
+		fu = max(1, round(fu)); fv = max(1, round(fv));
+		let s = 0, a = 0.5, n = 0;
+		for (let i = 0; i < octaves; i++) {
+			const L = latticeOf(fu, fv, i);
+			if (L) {
+				const x = u * fu, y = v * fv, xi = floor(x), yi = floor(y);
+				let fx = x - xi, fy = y - yi, x0 = xi % fu, y0 = yi % fv;
+				fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
+				if (x0 < 0) x0 += fu; if (y0 < 0) y0 += fv;
+				const x1 = x0 + 1 === fu ? 0 : x0 + 1, r0 = y0 * fu, r1 = y0 + 1 === fv ? 0 : r0 + fu, p = L[r0 + x0], q = L[r0 + x1], c = L[r1 + x0];
+				s += a * ((p + (q - p) * fx + (c - p + (p - q - c + L[r1 + x1]) * fx) * fy) * 2 - 1);
+			} else s += a * vnoise(u * fu, v * fv, i, fu, fv);
+			n += a; a /= 2; fu *= 2; fv *= 2;
+		}
+		return s / n;
+	};
+	// the pixel being drawn (Texture), and the noise rows made for this texture
+	let nowU = NaN, nowV = NaN, nowX = 0, nowY = 0, nowW = 0;
+	const rowsOf = new Map();
+	const noiseRow = (row, v, fu, fv, octaves) => {
+		const w = row.length;
+		let a = 0.5, n = 0;
+		row.fill(0);
+		for (let i = 0; i < octaves; i++) {
+			const y = v * fv, yi = floor(y), y0 = yi % fv, y1 = (y0 + 1) % fv;
+			let fy = y - yi; fy = fy * fy * (3 - 2 * fy);
+			// one line of the lattice, already mixed between its two rows; only as far as the pixels reach
+			for (let x = 0, at = -1, p = 0, q = 0; x < w; x++) {
+				const X = ((x + 0.5) / w) * fu, xi = floor(X);
+				if (xi !== at) {
+					const x1 = (xi + 1) % fu, c = hash(x1, y0, i);
+					if (xi === at + 1 && at >= 0) p = q; else { const b = hash(xi, y0, i); p = b + (hash(xi, y1, i) - b) * fy; }
+					q = c + (hash(x1, y1, i) - c) * fy;
+					at = xi;
+				}
+				const f = X - xi;
+				row[x] += a * ((p + (q - p) * f * f * (3 - 2 * f)) * 2 - 1);
+			}
+			n += a; a /= 2; fu *= 2; fv *= 2;
+		}
+		for (let x = 0; x < w; x++) row[x] /= n;
+	};
+	// the random numbers of one repeating lattice, kept: a lookup instead of four hashes
+	const lattices = new Map();
+	const latticeOf = (fu, fv, z) => {
+		if (fu * fv > 65536) return null;
+		const key = (z * 65537 + fv) * 65537 + fu;
+		let L = lattices.get(key);
+		if (L === undefined) {
+			if (lattices.size >= 48) return null;
+			L = { uses: 0, table: null };
+			lattices.set(key, L);
+		}
+		if (L.table) return L.table;
+		if (++L.uses * 4 < fu * fv) return null; // not worth a table yet
+		const T = (L.table = new Float32Array(fu * fv));
+		for (let y = 0, k = 0; y < fv; y++) for (let x = 0; x < fu; x++) T[k++] = hash(x, y, z);
+		return T;
+	};
 	// tileable cells (leather, pebbles, scales): {d: 0 at a cell's middle, edge: 0 at a border, id: 0..1}
 	const cells = (u, v, f = 8) => {
 		f = max(1, round(f));
 		const x = u * f, y = v * f, xi = floor(x), yi = floor(y);
+		const A = latticeOf(f, f, 77), B = latticeOf(f, f, 78);
 		let d1 = 9, d2 = 9, id = 0;
 		for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) {
-			const cx = (((xi + i) % f) + f) % f, cy = (((yi + j) % f) + f) % f, r = hash(cx, cy, 77);
-			const dx = xi + i + r - x, dy = yi + j + hash(cx, cy, 78) - y, d = dx * dx + dy * dy;
+			const cx = (((xi + i) % f) + f) % f, cy = (((yi + j) % f) + f) % f, r = A ? A[cy * f + cx] : hash(cx, cy, 77);
+			const dx = xi + i + r - x, dy = yi + j + (B ? B[cy * f + cx] : hash(cx, cy, 78)) - y, d = dx * dx + dy * dy;
 			if (d < d1) { d2 = d1; d1 = d; id = r; } else if (d < d2) d2 = d;
 		}
 		return { d: sqrt(d1), edge: sqrt(d2) - sqrt(d1), id };
@@ -103,38 +171,73 @@ export const GUEST_BUILD = String.raw`
 		return out;
 	};
 	const circle = (r = 1, n = 24, ry = r) => Array.from({ length: n }, (_, i) => [r * cos((i / n) * 2 * PI), ry * sin((i / n) * 2 * PI)]);
+	// round the corners of an outline (closed) or a path ({closed: false}); 2D or 3D points
 	const fillet = (points, r, seg = 4, closed = true) => {
-		isPts(points, 2, 3, 'fillet');
-		const n = points.length, out = [];
-		points.forEach((p, i) => {
-			if (!closed && (i === 0 || i === n - 1)) return out.push(p.slice());
-			const a = points[(i + n - 1) % n], b = points[(i + 1) % n];
-			const la = hypot(a[0] - p[0], a[1] - p[1]), lb = hypot(b[0] - p[0], b[1] - p[1]);
-			const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
-			const c = clamp(ua[0] * ub[0] + ua[1] * ub[1], -1, 1), half = Math.acos(c) / 2;
-			if (!(r > 0) || half > PI / 2 - 0.02 || half < 0.02) return out.push(p.slice());
-			const d = min(r / tan(half), la * 0.49, lb * 0.49), rr = d * tan(half);
-			const bis = [ua[0] + ub[0], ua[1] + ub[1]], bl = hypot(bis[0], bis[1]), k = rr / sin(half) / bl;
-			const o = [p[0] + bis[0] * k, p[1] + bis[1] * k];
-			const s = [p[0] + ua[0] * d - o[0], p[1] + ua[1] * d - o[1]], e = [p[0] + ub[0] * d - o[0], p[1] + ub[1] * d - o[1]];
-			let turn = atan2(s[0] * e[1] - s[1] * e[0], s[0] * e[0] + s[1] * e[1]);
-			for (let j = 0; j <= seg; j++) { const t = (turn * j) / seg; out.push([o[0] + s[0] * cos(t) - s[1] * sin(t), o[1] + s[0] * sin(t) + s[1] * cos(t)]); }
+		if (seg && typeof seg === 'object') { if (seg.closed !== undefined) closed = seg.closed !== false; seg = seg.segments; }
+		seg = whole(seg, 4, 1, 64, 'fillet segments');
+		const dim = points?.[0]?.length === 3 ? 3 : 2;
+		isPts(points, dim, closed ? 3 : 2, 'fillet');
+		const n = points.length, out = [], P = points.map((p) => [p[0], p[1], dim === 3 ? p[2] : 0]), put = (q) => out.push(dim === 3 ? q : [q[0], q[1]]);
+		P.forEach((p, i) => {
+			if (!closed && (i === 0 || i === n - 1)) return put(p);
+			const a = V.sub(P[(i + n - 1) % n], p), b = V.sub(P[(i + 1) % n], p), la = V.len(a), lb = V.len(b), ua = V.norm(a), ub = V.norm(b);
+			const half = Math.acos(clamp(V.dot(ua, ub), -1, 1)) / 2;
+			if (!(r > 0) || half > PI / 2 - 0.02 || half < 0.02) return put(p);
+			const d = min(r / tan(half), la * 0.49, lb * 0.49), rr = d * tan(half), o = V.add(p, V.mul(V.norm(V.add(ua, ub)), rr / sin(half)));
+			const s = V.sub(V.add(p, V.mul(ua, d)), o), e = V.sub(V.add(p, V.mul(ub, d)), o), turn = PI - 2 * half, k = sin(turn);
+			for (let j = 0; j <= seg; j++) { const t = (turn * j) / seg; put(V.add(o, V.add(V.mul(s, sin(turn - t) / k), V.mul(e, sin(t) / k)))); }
 		});
+		return out;
+	};
+	// the same line as n points at even distances
+	const resample = (points, n = 32, closed = false) => {
+		const dim = points?.[0]?.length === 3 ? 3 : 2;
+		isPts(points, dim, 2, 'resample'); n = whole(n, 32, 2, 4096, 'resample n');
+		const line = closed ? points.concat([points[0]]) : points, far = [0];
+		for (let i = 1; i < line.length; i++) far.push(far[i - 1] + hypot(...line[i].map((v, k) => v - line[i - 1][k])));
+		const out = [], total = far[far.length - 1];
+		for (let i = 0, j = 1; i < n; i++) {
+			const at = (total * i) / (closed ? n : n - 1);
+			while (j < line.length - 1 && far[j] < at) j++;
+			const t = clamp((at - far[j - 1]) / (far[j] - far[j - 1] || 1));
+			out.push(line[j].map((v, k) => lerp(line[j - 1][k], v, t)));
+		}
 		return out;
 	};
 	const rect = (w, h, r = 0, seg = 4) => fillet([[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]], r, seg);
 	const area2 = (p) => { let a = 0; for (let i = 0; i < p.length; i++) { const q = p[(i + 1) % p.length]; a += p[i][0] * q[1] - q[0] * p[i][1]; } return a / 2; };
+	// an outline and its holes as ONE outline: each hole is joined by a cut to the nearest corner that sees it
+	const bridged = (outer, holes) => {
+		let ring = outer.slice();
+		const inside = (q, l) => { let c = false; for (let i = 0, j = l.length - 1; i < l.length; j = i++) if (l[i][1] > q[1] !== l[j][1] > q[1] && q[0] < ((l[j][0] - l[i][0]) * (q[1] - l[i][1])) / (l[j][1] - l[i][1]) + l[i][0]) c = !c; return c; };
+		const crosses = (a, b, c, d) => { const s = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]); return s(a, b, c) * s(a, b, d) < 0 && s(c, d, a) * s(c, d, b) < 0; };
+		const left = holes.slice().sort((a, b) => max(...b.map((p) => p[0])) - max(...a.map((p) => p[0])));
+		for (const [k, hole] of left.entries()) {
+			const lines = [ring, ...left.slice(k)];
+			if (!hole.every((q) => inside(q, outer))) fail('extrude: hole ' + holes.indexOf(hole) + ' is not inside the outline');
+			let best = null;
+			const tries = [];
+			ring.forEach((p, i) => hole.forEach((q, j) => tries.push([hypot(p[0] - q[0], p[1] - q[1]), i, j])));
+			tries.sort((a, b) => a[0] - b[0]);
+			for (const [, i, j] of tries) if (lines.every((l) => l.every((c, m) => !crosses(ring[i], hole[j], c, l[(m + 1) % l.length])))) { best = [i, j]; break; }
+			if (!best) fail('extrude: hole ' + holes.indexOf(hole) + ' crosses another hole or the outline');
+			const [i, j] = best;
+			ring = [...ring.slice(0, i + 1), ...hole.slice(j), ...hole.slice(0, j + 1), ...ring.slice(i)];
+		}
+		return ring;
+	};
 	// ear clipping of a simple outline -> index triples, wound counter-clockwise
-	const triangulate = (p) => {
+	const triangulate = (p, most = 1024) => {
 		const left = p.map((_, i) => i), out = [];
-		if (p.length > 1024) fail('an outline has at most 1024 points');
+		if (p.length > most) fail('an outline has at most ' + most + ' points');
 		if (area2(p) < 0) left.reverse();
 		const side = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+		const at = (q, r) => q[0] === r[0] && q[1] === r[1];
 		let guard = 0;
 		for (let i = 0; left.length > 3; ) {
 			const n = left.length, ia = left[(i + n - 1) % n], ib = left[i % n], ic = left[(i + 1) % n], a = p[ia], b = p[ib], c = p[ic];
 			let ear = side(a, b, c) > 1e-14;
-			if (ear) for (const k of left) if (k !== ia && k !== ib && k !== ic && side(a, b, p[k]) >= 0 && side(b, c, p[k]) >= 0 && side(c, a, p[k]) >= 0) { ear = false; break; }
+			if (ear) for (const k of left) if (k !== ia && k !== ib && k !== ic && !at(p[k], a) && !at(p[k], b) && !at(p[k], c) && side(a, b, p[k]) >= 0 && side(b, c, p[k]) >= 0 && side(c, a, p[k]) >= 0) { ear = false; break; }
 			if (ear || guard > n) { if (ear || side(a, b, c) !== 0) out.push(ia, ib, ic); left.splice(i % n, 1); guard = 0; i = i % n; } else { i = (i + 1) % n; guard++; }
 		}
 		out.push(left[0], left[1], left[2]);
@@ -408,21 +511,146 @@ export const GUEST_BUILD = String.raw`
 		if (v < 0 && o.open !== true) flip(it[0]);
 		return new Part(it);
 	};
-	// a 2D outline (x, y) given depth along z, centred, with rounded edges
+	// a 2D outline (x, y) given depth along z, centred, with rounded edges; holes = outlines cut right through
 	const extrude = (outline, depth = 0.1, o = {}) => {
 		isPts(outline, 2, 3, 'extrude');
 		const line = area2(outline) < 0 ? outline.slice().reverse() : outline, n = line.length, b = clamp(num(o.bevel, 0, 'bevel'), 0, depth * 0.499), s = b > 0 ? whole(o.segments, 3, 1, 16, 'segments') : 0;
 		const inset = (d) => line.map((p, i) => { const a = line[(i + n - 1) % n], c = line[(i + 1) % n], l1 = hypot(p[0] - a[0], p[1] - a[1]) || 1, l2 = hypot(c[0] - p[0], c[1] - p[1]) || 1, n1 = [-(p[1] - a[1]) / l1, (p[0] - a[0]) / l1], n2 = [-(c[1] - p[1]) / l2, (c[0] - p[0]) / l2], k = d / max(0.3, 1 + n1[0] * n2[0] + n1[1] * n2[1]); return [p[0] + (n1[0] + n2[0]) * k, p[1] + (n1[1] + n2[1]) * k]; });
+		if (o.holes !== undefined) {
+			if (!Array.isArray(o.holes)) fail('extrude holes: a list of outlines');
+			const holes = o.holes.map((q) => { isPts(q, 2, 3, 'extrude hole'); return area2(q) > 0 ? q.slice().reverse() : q; }), z = depth / 2;
+			const wall = (l, d = 0) => new Part([sheet([l.map(([x, y]) => [x, y, -z + d]), l.map(([x, y]) => [x, y, z - d])], true, false)]);
+			const face = bridged(inset(b), holes), t = triangulate(face, 4096), flat = face.flat(), items = [];
+			for (const sign of [1, -1]) { const it = item(face.flatMap(([x, y]) => [x, y, sign * z]), t, flat, [0, 0]); if (sign < 0) flip(it); items.push(it); }
+			const rim = b > 0 ? extrude(line, depth, { bevel: b, segments: o.segments }).items.slice(0, 1) : wall(line).items;
+			return new Part([...items, ...rim, ...holes.flatMap((q) => wall(q).items)]);
+		}
 		const rows = [];
 		for (let i = 0; i <= s; i++) { const a = s ? (i / s) * (PI / 2) : PI / 2; rows.push(inset(b * (1 - sin(a))).map(([x, y]) => [x, y, -depth / 2 + b * (1 - cos(a))])); }
 		for (let i = s; i >= 0; i--) { const a = s ? (i / s) * (PI / 2) : PI / 2; rows.push(inset(b * (1 - sin(a))).map(([x, y]) => [x, y, depth / 2 - b * (1 - cos(a))])); }
 		return new Part([sheet(rows, true, false), cap(rows[0], [0, 0, -1]), cap(rows[rows.length - 1], [0, 0, 1])]);
 	};
-	// copies of a part: at(i) -> {at, normal?, rotate?, scale?} (or an array of those, as points() gives)
+	// copies of a part: at(i) -> {at, normal?, rotate?, scale?, color?} (or an array of those, as points() gives)
 	const scatter = (part, n, at) => {
 		const list = Array.isArray(n) ? n : Array.from({ length: whole(n, 1, 0, 50000, 'scatter n') }, (_, i) => at(i)), size = part.items.reduce((s, it) => s + it.idx.length / 3, 0);
-		if (size * list.length > LIM.triangles) fail('scatter would make ' + size * list.length + ' triangles: at most ' + LIM.triangles + ' in all');
-		return merge(list.filter(Boolean).map((p) => { const c = part.clone(); if (p.scale !== undefined) Array.isArray(p.scale) ? c.scale(...p.scale) : c.scale(p.scale); if (p.rotate) c.rotate(p.rotate); if (p.normal) c.aim(p.normal); return c.move(p.at || [0, 0, 0]); }));
+		if (size * list.length > LIM.triangles) fail('scatter would make ' + list.length + ' x ' + size + ' = ' + size * list.length + ' triangles, at most ' + LIM.triangles + ' in all: fewer copies, or a part with fewer segments');
+		return merge(list.filter(Boolean).map((p) => { const c = part.clone(); if (p.color !== undefined) c.color(p.color); if (p.scale !== undefined) Array.isArray(p.scale) ? c.scale(...p.scale) : c.scale(p.scale); if (p.rotate) c.rotate(p.rotate); if (p.normal) c.aim(p.normal); return c.move(p.at || [0, 0, 0]); }));
+	};
+
+	// a straight bar from a to b: width across, height up (as far as the direction allows)
+	const beam = (a, b, w = 0.05, h = w, o = {}) => {
+		if (h && typeof h === 'object') { o = h; h = w; }
+		isPts([a, b], 3, 2, 'beam');
+		const d = V.sub(b, a), l = V.len(d);
+		if (!(l > 0)) fail('beam: its two ends are at one place');
+		const t = V.norm(d), side = V.norm(V.cross(abs(t[1]) > 0.999 ? [0, 0, 1] : [0, 1, 0], t)), up = V.cross(t, side), m = V.mul(V.add(a, b), 0.5);
+		return box(w, h, l, o).each((p, i) => { const X = p[i], Y = p[i + 1], Z = p[i + 2]; for (let k = 0; k < 3; k++) p[i + k] = m[k] + side[k] * X + up[k] * Y + t[k] * Z; });
+	};
+
+	// ---- cut(part, tool): the part without what is inside the tool (both closed). BSP trees, no recursion ----
+	const cornersOf = (it, src) => {
+		const polys = [];
+		for (let i = 0; i < it.idx.length; i += 3) {
+			const v = [0, 1, 2].map((k) => { const j = it.idx[i + k]; return [it.pos[j * 3], it.pos[j * 3 + 1], it.pos[j * 3 + 2], it.uv ? it.uv[j * 2] : 0, it.uv ? it.uv[j * 2 + 1] : 0, ...(it.col ? it.col.slice(j * 3, j * 3 + 3) : [1, 1, 1])]; });
+			const x = V.cross(V.sub(v[1], v[0]), V.sub(v[2], v[0])), l = V.len(x);
+			if (l > 1e-14) { const n = V.mul(x, 1 / l); polys.push({ v, n, w: V.dot(n, v[0]), src, of: v, id: polys.length }); }
+		}
+		return polys;
+	};
+	const flipped = (q) => ({ ...q, v: q.v.slice().reverse(), n: V.mul(q.n, -1), w: -q.w });
+	const cut = (part, tool) => {
+		const A = partsIn([part])[0], B = partsIn([tool])[0], size = max(...A.bounds().size, ...B.bounds().size), eps = max(size * 2e-6, 1e-8);
+		const count = (q) => q.items.reduce((s, it) => s + it.idx.length / 3, 0);
+		if (count(A) > 6000 || count(B) > 3000) fail('cut: ' + count(A) + ' and ' + count(B) + ' triangles, at most 6000 and 3000: cut before adding detail');
+		const split = (node, q, front, back) => {
+			let kind = 0; const ds = q.v.map((c) => { const d = V.dot(node.n, c) - node.w, k = d < -eps ? 2 : d > eps ? 1 : 0; kind |= k; return d; });
+			if (kind === 0) return (V.dot(node.n, q.n) > 0 ? front : back).push(q);
+			if (kind === 1) return front.push(q);
+			if (kind === 2) return back.push(q);
+			const f = [], b = [];
+			q.v.forEach((c, i) => {
+				const j = (i + 1) % q.v.length, d = ds[i], e = ds[j];
+				if (d >= -eps) f.push(c); if (d <= eps) b.push(c);
+				if ((d > eps && e < -eps) || (d < -eps && e > eps)) { const t = d / (d - e), m = c.map((v, k) => v + (q.v[j][k] - v) * t); f.push(m); b.push(m); }
+			});
+			if (f.length > 2) front.push({ ...q, v: f }); if (b.length > 2) back.push({ ...q, v: b });
+		};
+		const tree = (polys) => {
+			const top = {}, todo = [[top, polys]];
+			while (todo.length) {
+				const [node, list] = todo.pop(), at = list[list.length >> 1], front = [], back = [];
+				node.n = at.n; node.w = at.w;
+				for (const q of list) if (q !== at && (abs(V.dot(node.n, q.v[0]) - node.w) > eps || abs(V.dot(node.n, q.v[1]) - node.w) > eps || q.v.some((c) => abs(V.dot(node.n, c) - node.w) > eps))) split(node, q, front, back);
+				if (front.length) todo.push([(node.front = {}), front]);
+				if (back.length) todo.push([(node.back = {}), back]);
+			}
+			return top;
+		};
+		// what lies outside the tree's solid (or, inside = true, in it)
+		const clip = (top, polys, inside) => {
+			const kept = [], todo = [[top, polys]];
+			while (todo.length) {
+				const [node, list] = todo.pop(), front = [], back = [];
+				for (const q of list) split(node, q, front, back);
+				if (front.length) { if (node.front) todo.push([node.front, front]); else if (!inside) kept.push(...front); }
+				if (back.length) { if (node.back) todo.push([node.back, back]); else if (inside) kept.push(...back); }
+			}
+			return kept;
+		};
+		const pa = A.items.flatMap((it, i) => cornersOf(it, i)), pb = B.items.flatMap((it, i) => cornersOf(it, i));
+		if (!pa.length || !pb.length) return A;
+		const box2 = B.bounds(), near = [], far = [];
+		for (const q of pa) (q.v.every((c) => c[0] < box2.min[0] - eps) || q.v.every((c) => c[0] > box2.max[0] + eps) || q.v.every((c) => c[1] < box2.min[1] - eps) || q.v.every((c) => c[1] > box2.max[1] + eps) || q.v.every((c) => c[2] < box2.min[2] - eps) || q.v.every((c) => c[2] > box2.max[2] + eps) ? far : near).push(q);
+		if (!near.length) return A;
+		const area = (v) => { let s = 0; for (let i = 1; i + 1 < v.length; i++) s += V.len(V.cross(V.sub(v[i], v[0]), V.sub(v[i + 1], v[0]))); return s; };
+		// a triangle the tool only sliced, without taking any of it, goes back in one piece
+		const left = new Map();
+		for (const q of clip(tree(pb), near, false)) { const g = left.get(q.of); if (g) g.push(q); else left.set(q.of, [q]); }
+		const keep = far.slice();
+		for (const [of, g] of left) { const sum = g.reduce((s, q) => s + area(q.v), 0); if (g.length > 1 && sum > area(of) * (1 - 1e-6)) keep.push({ ...g[0], v: of }); else keep.push(...g); }
+		const inner = clip(tree(pa), pb, true).map(flipped);
+		const made = (list, like, mat, hasUv, hasCol) => {
+			const pos = [], uv = [], col = [], idx = [];
+			for (const q of list) { const o0 = pos.length / 3; for (const c of q.v) { pos.push(c[0], c[1], c[2]); uv.push(c[3], c[4]); col.push(c[5], c[6], c[7]); } for (let i = 1; i + 1 < q.v.length; i++) idx.push(o0, o0 + i, o0 + i + 1); }
+			return { ...item(pos, idx, hasUv ? uv : null, like.wrap), col: hasCol ? f32(col) : null, mat, crease: like.crease, name: like.name };
+		};
+		const items = A.items.map((it, i) => made(keep.filter((q) => q.src === i), it, it.mat, !!it.uv, !!it.col)).concat(B.items.map((it, i) => ({ ...made(inner.filter((q) => q.src === i), it, it.mat || A.items[0].mat, !!it.uv, !!it.col), name: it.name || A.items[0].name }))).filter((it) => it.idx.length);
+		if (!items.length) fail('cut: the tool took the whole part away');
+		A.items = items;
+		return A;
+	};
+
+	// ---- lettering: a small single-line alphabet, 4 wide and 6 high. A stroke is points "xy"; strokes are split by a space ----
+	const GLYPHS = { A: '002640 1232', B: '000636454433033342410100', C: '4536160501103041', D: '00062644422000', E: '46060040 0333', F: '460600 0333', G: '45361605011030414323', H: '0006 4046 0343', I: '1030 2026 1636', J: '46413010 1001', K: '0006 4603 1440', L: '060040', M: '0006234640', N: '00064046', O: '103041453616050110', P: '000636454433 3303', Q: '103041453616050110 2240', R: '000636454433 3303 2340', S: '45361605043342413010 1001', T: '0646 2620', U: '060110304146', V: '062046', W: '0610233046', X: '0046 0640', Y: '062346 2320', Z: '06460040', 0: '103041453616050110 0145', 1: '052620 1030', 2: '051636454400 0040', 3: '0516364544334241301001 1333', 4: '30360242', 5: '460603334241301001', 6: '4536160501103041423303', 7: '064610', 8: '133342413010010213040516364544 4433', 9: '4333040516364541301001', '.': '2021', ',': '2110', '-': '1333', '+': '1333 2224', '/': '0046', ':': '2122 2425', '!': '2021 2326', '?': '05163645442322 2021', '&': '4015263514010010203042', "'": '2624', '(': '36151130', ')': '16353110', '#': '1016 3036 0242 0444', '%': '0046 0506 4041', '*': '2125 1234 1432' };
+	// the strokes of a line of text, height tall, starting at x = 0 on the line y = 0: 2D paths
+	const letters = (text, height = 0.1) => {
+		const k = num(height, 0.1, 'letters height') / 6, out = [];
+		let x = 0;
+		for (const ch of String(text).toUpperCase().slice(0, 200)) {
+			const g = GLYPHS[ch];
+			if (g) for (const stroke of g.split(' ')) { const line = []; for (let i = 0; i < stroke.length; i += 2) line.push([(x + +stroke[i]) * k, +stroke[i + 1] * k]); out.push(line); }
+			else if (ch !== ' ') fail('letters: no "' + ch + '" (A to Z, 0 to 9 and . , - + / : ! ? & \' ( ) # % *)');
+			x += ch === ' ' ? 4 : 6;
+		}
+		return out;
+	};
+	// lettering for a texture: (u, v) -> 0..1, 1 on a stroke. The text is centred; width = how much of u it fills,
+	// aspect = the surface's width / height, weight = stroke thickness (of the letter height)
+	const textMask = (text, o = {}) => {
+		const lines = letters(text, 6), wide = max(1, ...lines.flat().map((p) => p[0])), fill = num(o.width, 0.8, 'width'), aspect = num(o.aspect, 1, 'aspect'), r = num(o.weight, 0.14, 'weight') * 3;
+		const k = wide / fill, cu = num(o.u, 0.5, 'u'), cv = num(o.v, 0.5, 'v'), W = wide > 6 ? 1024 : 512, H = max(8, min(1024, round((W * (6 + 4 * r)) / (wide + 4 * r)))), px = (wide + 4 * r) / W, M = new Float32Array(W * H);
+		// drawn once, in a strip round the text
+		for (const l of lines) for (let i = 0; i + 1 < l.length; i++) {
+			const [ax, ay] = l[i], [bx, by] = l[i + 1], dx = bx - ax, dy = by - ay, ll = dx * dx + dy * dy || 1, py = (6 + 4 * r) / H;
+			for (let y = max(0, floor((min(ay, by) + r) / py)); y <= min(H - 1, (max(ay, by) + 3 * r) / py); y++) for (let x = max(0, floor((min(ax, bx) + r) / px)); x <= min(W - 1, (max(ax, bx) + 3 * r) / px); x++) {
+				const X = (x + 0.5) * px - 2 * r, Y = (y + 0.5) * py - 2 * r, t = clamp(((X - ax) * dx + (Y - ay) * dy) / ll), d = hypot(X - ax - dx * t, Y - ay - dy * t), m = clamp((r - d) / (px * 1.5) + 0.5);
+				if (m > M[y * W + x]) M[y * W + x] = m;
+			}
+		}
+		return (u, v) => {
+			const x = floor((((u - cu) * k + wide / 2 + 2 * r) / (wide + 4 * r)) * W), y = floor((((v - cv) * (k / aspect) + 3 + 2 * r) / (6 + 4 * r)) * H);
+			return x < 0 || y < 0 || x >= W || y >= H ? 0 : M[y * W + x];
+		};
 	};
 
 	// ---- materials and textures ----
@@ -445,12 +673,16 @@ export const GUEST_BUILD = String.raw`
 			const n = w * h, has = (k) => first[k] !== undefined;
 			const C = has('color') || has('alpha') ? new Uint8Array(n * 4) : null, R = has('rough') || has('metal') ? new Uint8Array(n * 2) : null, H = has('height') ? new Float32Array(n) : null;
 			this.has = { rough: has('rough'), metal: has('metal'), alpha: has('alpha') };
-			for (let y = 0, i = 0; y < h; y++) { const v = 1 - (y + 0.5) / h; for (let x = 0; x < w; x++, i++) {
-				const q = fn((x + 0.5) / w, v);
+			const outerW = nowW;
+			rowsOf.clear(); nowW = w;
+			for (let y = 0, i = 0; y < h; y++) { const v = (nowV = 1 - (y + 0.5) / h); nowY = y; for (let x = 0; x < w; x++, i++) {
+				nowX = x;
+				const q = fn((nowU = (x + 0.5) / w), v);
 				if (C) { const c = q.color === undefined ? WHITE : typeof q.color === 'string' ? rgb(q.color) : q.color, k = i * 4; C[k] = byte(c[0]); C[k + 1] = byte(c[1]); C[k + 2] = byte(c[2]); C[k + 3] = q.alpha === undefined ? 255 : byte(q.alpha); }
 				if (R) { R[i * 2] = q.rough === undefined ? 255 : byte(q.rough); R[i * 2 + 1] = q.metal === undefined ? 0 : byte(q.metal); }
 				if (H) H[i] = q.height;
 			} }
+			nowU = nowV = NaN; nowW = outerW; rowsOf.clear();
 			this.color = C; this.orm = R; this.height = H;
 		}
 	}
@@ -473,11 +705,25 @@ export const GUEST_BUILD = String.raw`
 		for (let i = 0; i < it.pos.length; i++) if (!isFinite(it.pos[i])) fail(which + 'point ' + floor(i / 3) + ' has a ' + 'xyz'[i % 3] + ' that is not a number (NaN or infinite)');
 		for (let i = 0; i < it.idx.length; i++) if (it.idx[i] >= n) fail(which + 'a triangle uses point ' + it.idx[i] + ' of ' + n);
 	};
-	const add = (...list) => { const part = merge(list); for (const it of part.items) { check(it); tris += it.idx.length / 3; if (tris > LIM.triangles) fail('over ' + LIM.triangles + ' triangles: use fewer segments or copies'); out.push(it); } if (out.length > LIM.items) fail('over ' + LIM.items + ' pieces'); return part; };
+	/** the largest parts by name, with their triangles */
+	const costs = () => {
+		const by = new Map();
+		for (const it of out) { const k = it.name || 'no name', g = by.get(k) || { n: 0, t: 0 }; g.n++; g.t += it.idx.length / 3; by.set(k, g); }
+		const list = [...by].sort((a, b) => b[1].t - a[1].t);
+		return list.slice(0, 6).map(([k, g]) => k + ' ' + g.t + (g.n > 1 ? ' (' + g.n + ' pieces)' : '')).join(', ') + (list.length > 6 ? ', ' + (list.length - 6) + ' more' : '');
+	};
+	const add = (...list) => { const part = merge(list); for (const it of part.items) { check(it); tris += it.idx.length / 3; out.push(it); if (tris > LIM.triangles) fail('over ' + LIM.triangles + ' triangles. So far: ' + costs() + '. Use fewer segments or copies'); } if (out.length > LIM.items) fail('over ' + LIM.items + ' pieces'); return part; };
 	const lines = [];
 	const log = (...a) => { if (lines.length < 40) lines.push(a.map((v) => { try { return typeof v === 'string' ? v : JSON.stringify(v) ?? String(v); } catch { return String(v); } }).join(' ').slice(0, 300)); };
-	const api = { clamp, lerp, smoothstep, vec: V, mix, rgb, random, rand, pick, noise, fbm, tileNoise, cells, curve, circle, rect, fillet, merge, mesh, grid, lathe, cylinder, sphere, torus, box, sweep, tube, loft, extrude, scatter, add, log, texture: (size, fn, o) => new Texture(size, fn, o), material: (o) => new Material(o) };
-	for (const k of Object.keys(api)) def(k, api[k]);
+	const api = { clamp, lerp, smoothstep, vec: V, mix, rgb, random, rand, pick, noise, fbm, tileNoise, cells, curve, circle, rect, fillet, merge, mesh, grid, lathe, cylinder, sphere, torus, box, sweep, tube, loft, extrude, scatter, resample, beam, cut, letters, textMask, add, log, texture: (size, fn, o) => new Texture(size, fn, o), material: (o) => new Material(o) };
+	// which helper is running: what the answer names when the time runs out
+	let step = '', textureNo = 0;
+	for (const k of Object.keys(api)) {
+		const fn = api[k];
+		if (!/^(grid|lathe|cylinder|sphere|torus|box|sweep|tube|loft|extrude|scatter|beam|cut|textMask|merge|add|texture)$/.test(k)) { def(k, fn); continue; }
+		def(k, (...a) => { const before = step; step = k === 'texture' ? 'texture ' + ++textureNo + ' (' + (Array.isArray(a[0]) ? a[0].slice(0, 2).map(Number).join(' x ') : Number(a[0])) + ' px)' : k; const v = fn(...a); step = before; return v; });
+	}
+	def('__where', () => (step ? 'in ' + step + '; ' : '') + (textures.length ? textures.length + ' textures so far, ' : '') + tris + ' triangles added');
 	def('console', { log, info: log, warn: log, error: log });
 	def('__lines', () => JSON.stringify(lines));
 	def('__finish', () => {

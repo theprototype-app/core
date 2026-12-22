@@ -1,7 +1,7 @@
 // build_with_code (create_shape {action: "program"}): the agent sends a short JavaScript program, the app runs it in
 // its guest engine inside a worker (sandbox/buildCodeRun.js), checks every number that comes back
 // (sandbox/buildCodeCore.js) and places the result as ONE model through the ordinary import path
-// (importShape.importShapeTool): one undo step, one Library file, saved and synced like any imported GLB.
+// (importShape.importShapeTool): one undo step, saved and synced like any imported GLB.
 //
 // THE QUESTION comes first and before the program runs: the host (or the person, for a connected app) is asked with
 // Allow / Deny only, and shows the program itself. There is no "Always" and no trust level answers it (trustLevelCore.EVERY_LEVEL_TOOLS). The
@@ -43,7 +43,9 @@ export async function buildWithCodeTool(args, opts) {
 async function build(job, model) {
 	const made = await runBuildCode(job);
 	if (made?.error || !(made?.glb instanceof Uint8Array)) return { ...(made?.error ? made : { error: 'the program returned nothing' }), built: false };
-	const { importShapeTool } = await import('./importShape.js');
+	const [{ importShapeTool }, { historyBatchOpen, beginHistoryBatch }] = await Promise.all([import('./importShape.js'), import('$lib/history')]);
+	// what the person did while the program ran is their own step, not part of this one
+	if (historyBatchOpen()) beginHistoryBatch();
 	const placed = /** @type {any} */ (
 		await importShapeTool({ name: job.name, position: job.position, ...(model ? { model } : {}), source: 'program' }, { bytes: made.glb, tool: BUILD_TOOL })
 	);
@@ -57,7 +59,7 @@ async function build(job, model) {
 		vertices: made.vertices,
 		...(made.textures.length ? { textures: made.textures } : {}),
 		bounds: made.bounds,
-		...(loose === null ? { pieces: 'not measured (too much surface)' } : { pieces: loose.pieces, touchingNothing: loose.loose.slice(0, 12), ...(loose.loose.length > 12 ? { touchingNothingMore: loose.loose.length - 12 } : {}) }),
+		...(loose === null ? { pieces: 'not measured (too much surface)' } : { pieces: loose.pieces, touchingNothing: loose.loose, ...(loose.looseCount > loose.loose.length ? { touchingNothingMore: loose.looseCount - loose.loose.length } : {}) }),
 		...(made.log ? { log: made.log } : {}),
 		ms: made.totalMs,
 		...(placed.warnings ? { warnings: placed.warnings } : {}),

@@ -9,6 +9,20 @@
 // gets no host function at all (the ops table is empty).
 import { BUILD_LIMITS, BUILD_RUN_MS, BUILD_KILL_MS, CODE_FILE, validateBuild, assembleBuild, buildGlb, codeError } from './buildCodeCore.js';
 
+/** The engine is in: this worker needs nothing of the browser any more. The program cannot see these names; without them
+ * a fault in the engine itself would find no network and no storage either. (A page or node is left alone.) */
+function shutWorker() {
+	const G = /** @type {any} */ (globalThis);
+	if (typeof G.WorkerGlobalScope === 'undefined' || typeof G.document !== 'undefined') return;
+	for (const name of ['fetch', 'XMLHttpRequest', 'WebSocket', 'WebSocketStream', 'WebTransport', 'EventSource', 'importScripts', 'indexedDB', 'caches', 'BroadcastChannel', 'Worker', 'SharedWorker', 'navigator', 'cookieStore'])
+		for (let o = G; o; o = Object.getPrototypeOf(o))
+			if (Object.prototype.hasOwnProperty.call(o, name)) {
+				try {
+					delete o[name];
+				} catch {}
+			}
+}
+
 /**
  * @param {{code: string, seed?: number, name?: string}} job @param {{runMs?: number}} [opts]
  * @returns {Promise<any>} `{glb, ...facts}` or `{error, line?, source?, log?}`
@@ -19,6 +33,7 @@ export async function runBuildProgram(job, opts = {}) {
 	const code = String(job.code);
 	if (nestedTooDeep(code)) return { error: 'the brackets are nested too deep (' + TOO_DEEP + ')' };
 	const rt = await loadSandbox();
+	shutWorker();
 	setWorkerDeadline(opts.runMs ?? BUILD_RUN_MS);
 	const { triangles, vertices, items, texture, textures, pixels } = BUILD_LIMITS;
 	const setup = 'globalThis.__seed = ' + ((Number(job.seed) || 1) >>> 0) + '; globalThis.__limits = Object.freeze(' + JSON.stringify({ triangles, vertices, items, texture, textures, pixels }) + ');';
@@ -48,10 +63,21 @@ export async function runBuildProgram(job, opts = {}) {
 			meta = JSON.parse(text);
 			const keys = Array.isArray(meta?.keys) ? meta.keys.map((/** @type {any} */ _k, /** @type {number} */ i) => 'b' + i) : [];
 			if (keys.length > BUILD_LIMITS.items * 4 + 64) return { error: 'over ' + BUILD_LIMITS.items + ' pieces', ...log };
-			buffers = guest.readBuffers('__buffers', keys, BUILD_LIMITS.bytes);
+			try {
+				buffers = guest.readBuffers('__buffers', keys, BUILD_LIMITS.bytes);
+			} catch (e) {
+				if (/** @type {any} */ (e)?.interrupted || /MB$/.test(String(/** @type {any} */ (e)?.message))) throw e;
+				return { error: 'the result\'s buffers are not usable', ...log };
+			}
 		} catch (error) {
 			const e = /** @type {any} */ (error);
-			if (e?.interrupted) e.message = 'the program ran longer than ' + (opts.runMs ?? BUILD_RUN_MS) / 1000 + ' s and was stopped (an endless loop, or textures / surfaces too fine)';
+			if (e?.interrupted) {
+				let where = '';
+				try {
+					where = String(guest.callRaw('__where', []) ?? '').replace(/[^\w .,;()]/g, '').slice(0, 120);
+				} catch {}
+				e.message = 'the program ran longer than ' + (opts.runMs ?? BUILD_RUN_MS) / 1000 + ' s and was stopped' + (where ? ' (' + where + ')' : '') + ': an endless loop, or textures / surfaces too fine';
+			}
 			else if (/out of memory/i.test(String(e?.message))) e.message = 'the program used too much memory and was stopped';
 			return { ...codeError(e, code), ...(log ?? readLog()) };
 		}

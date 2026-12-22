@@ -52,6 +52,10 @@ const namedApp = (who) => !/^(an )?ai app$/i.test(String(who).trim());
 const asks = new Map();
 /** whose question `id` is (undefined: no such question) @param {unknown} id @returns {string | undefined} */
 export const gateQuestionOwner = (id) => asks.get(String(id))?.owner;
+/** after a No to a program, its app asks for no other one this long */
+const PROGRAM_PAUSE_MS = 20_000;
+/** app -> when the person last said No to its program @type {Map<string, number>} */
+const refusedPrograms = new Map();
 /** host side: asker -> how many prompts of theirs are showing @type {Map<string, number>} */
 const showing = new Map();
 
@@ -133,6 +137,7 @@ const expiresIn = (ask, now) => (ask.entry ? undefined : Math.max(0, Math.round(
 function settle(ask, status, reason) {
 	if (ask.status !== 'pending') return;
 	ask.status = status;
+	if (status === 'denied' && ask.tool === PROGRAM_TOOL) refusedPrograms.set(ask.owner, Date.now());
 	if (reason) ask.reason = reason;
 	for (const wake of ask.waiters.splice(0)) wake();
 }
@@ -285,7 +290,9 @@ export async function gateScenewide(tool, args, change, caller, only) {
 	/** @type {any} */
 	const roles = get(rolesInfo);
 	const host = get(sessionHost);
-	const route = confirmRoute({ agentPage: agentRequested(), connector: me.connector, host, amAdmin: roles?.amAdmin === true });
+	let route = confirmRoute({ agentPage: agentRequested(), connector: me.connector, host, amAdmin: roles?.amAdmin === true });
+	// a connected app's program runs on THIS person's computer, whoever hosts the session: they are the one to ask
+	if (tool === PROGRAM_TOOL && me.connector && !agentRequested()) route = 'local';
 	if (tool === PROGRAM_TOOL) {
 		if (route === 'apply') return { error: 'nobody here can be asked, and a program runs only after a person said yes: nothing was run. Join a session whose host is a person', refused: true };
 		if (route === 'ask' && host && !peerHas(host, 'askprogram')) return { error: 'the host\'s app is too old to show the program in its question: nothing was run. They can reload to update', refused: true };
@@ -309,6 +316,15 @@ export async function gateScenewide(tool, args, change, caller, only) {
 	const key = askKey(tool, args) + '\n' + route + '\n' + who;
 	const already = openAskFor(key, owner);
 	if (already) return { ...pendingResult(already), reused: true };
+	if (tool === PROGRAM_TOOL) {
+		// one program question at a time for each app, and a pause after a No
+		const open = [...asks.values()].find((a) => a.tool === tool && a.owner === owner && statusOf(a) === 'pending');
+		if (open) return { error: 'your question about another program is still open (confirmId "' + open.id + '"): wait for its answer first', busy: true };
+		const left = Math.ceil(((refusedPrograms.get(owner) ?? 0) + PROGRAM_PAUSE_MS - Date.now()) / 1000);
+		if (left > 0) return { error: 'the person said no to your last program: ask what they want changed, or wait ' + left + ' s', refused: true };
+		// what is answered and read keeps its program no longer
+		for (const [id, a] of asks) if (a.tool === tool && a.owner === owner && a.status !== 'allowed') asks.delete(id);
+	}
 	/** @type {Ask} */
 	const ask = {
 		id: questionId('c'),

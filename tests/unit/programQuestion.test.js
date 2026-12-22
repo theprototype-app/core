@@ -90,6 +90,34 @@ describe('a program is asked about on every run', () => {
 	});
 });
 
+describe('one app cannot pile up program questions', () => {
+	it('one at a time, and a pause after a No', async () => {
+		const other = { connector: true, owner: 'connector:g_9', who: 'Claude' };
+		vi.useFakeTimers();
+		try {
+			const q = await gateScenewide(PROGRAM_TOOL, { n: 'a' }, change(), other);
+			expect(q.needsConfirm).toBe(true);
+			expect(await gateScenewide(PROGRAM_TOOL, { n: 'b' }, change(), other)).toMatchObject({ busy: true });
+			expect(cards).toHaveLength(1);
+			press(cards[0], 'Deny');
+			expect(await gateScenewide(PROGRAM_TOOL, { n: 'c' }, change(), other)).toMatchObject({ refused: true });
+			vi.advanceTimersByTime(20_001);
+			expect(await gateScenewide(PROGRAM_TOOL, { n: 'c' }, change(), other)).toMatchObject({ needsConfirm: true });
+			expect(runs).toBe(0);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+	it('in a guest\'s tab the person at that computer is asked, not the host', async () => {
+		/** @type {any} */ (sessionHost).set('host');
+		link('host');
+		setPeerFeatures('host', ['askprogram']);
+		expect(await gateScenewide(PROGRAM_TOOL, { n: 'g' }, change(), { connector: true, owner: 'connector:g_7', who: 'Claude' }, { hostOnly: true })).toMatchObject({ needsConfirm: true });
+		expect(cards).toHaveLength(1);
+		expect(sent).toEqual([]);
+	});
+});
+
 describe('the host\'s half', () => {
 	const ask = (/** @type {any} */ over = {}) => handleConfirmRelay('guest', { type: 'agentconfirmreq', id: 'c1', tool: PROGRAM_TOOL, summary: 'Chair', program: CODE, ...over });
 	beforeEach(() => link('guest'));
@@ -118,7 +146,9 @@ describe('the host\'s half', () => {
 });
 
 it('what draws nothing or turns the text around is written out', () => {
-	expect(programText('a\u202eb\u200b\ufeff\r\nc\td\u0007')).toBe('a\\u202eb\\u200b\\ufeff\nc\td\\u0007');
+	expect(programText('a\u202eb\u200b\ufeff\r\nc\td\u0007')).toBe('a\\u{202e}b\\u{200b}\\u{feff}\nc\td\\u{7}');
+	expect(programText('x\u{e0041}\u{e0100}\u2028')).toBe('x\\u{e0041}\\u{e0100}\\u{2028}');
+	expect(programSummary('add(1)', 'ch\u202eair\u200b\u2028')).toBe('run a program it wrote (1 line) to build "chair"');
 	expect(programSummary('add(1)', '\u201c<b>\u201d')).toBe('run a program it wrote (1 line) to build "b"');
 	expect(programSummary('add(1)', '')).toBe('run a program it wrote (1 line)');
 });

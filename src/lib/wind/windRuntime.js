@@ -13,6 +13,7 @@ import { sessionNow } from '../sessionClock';
 
 export { windVector } from './windCore.js';
 export { applyWindSway, applyWaterFlow } from '../motion/swayNodes.js';
+export { WIND_PRESETS, windPresetOf, plantWind } from './windPresets.js';
 export { blowScatter, stillScatter } from './scatterWind.js';
 
 /** the Wind Zone (node, object) pairs seen this tick @type {{key: string, zone: import('./windCore.js').WindZone}[]} */

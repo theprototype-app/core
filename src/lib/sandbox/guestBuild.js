@@ -377,7 +377,15 @@ export const GUEST_BUILD = String.raw`
 				// two flat triangles that share their longest edge are a quad: its diagonal is turned when the other one is
 				// shorter, and never cut (cutting it multiplies the triangles of a bevel's long thin strips)
 				const longest = (i) => { const x = far(t[i], t[i + 1]), y = far(t[i + 1], t[i + 2]), z = far(t[i + 2], t[i]); return x >= y && x >= z ? 0 : y >= z ? 1 : 2; };
-				const normal = (a, b, c) => { const at = (v) => [p[v * 3], p[v * 3 + 1], p[v * 3 + 2]], o = at(a); return V.norm(V.cross(V.sub(at(b), o), V.sub(at(c), o))); };
+				// how alike two triangles face, -1..1 (plain numbers: this runs for every pair)
+				const alike = (a, b, c, d, e, f) => {
+					a *= 3; b *= 3; c *= 3; d *= 3; e *= 3; f *= 3;
+					let ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2], vx = p[c] - p[a], vy = p[c + 1] - p[a + 1], vz = p[c + 2] - p[a + 2];
+					const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
+					ux = p[e] - p[d]; uy = p[e + 1] - p[d + 1]; uz = p[e + 2] - p[d + 2]; vx = p[f] - p[d]; vy = p[f + 1] - p[d + 1]; vz = p[f + 2] - p[d + 2];
+					const X = uy * vz - uz * vy, Y = uz * vx - ux * vz, Z = ux * vy - uy * vx;
+					return (x * X + y * Y + z * Z) / (sqrt((x * x + y * y + z * z) * (X * X + Y * Y + Z * Z)) || 1);
+				};
 				const mate = new Map(), diagonal = new Int8Array(t.length / 3).fill(-1);
 				for (let i = 0; i < t.length; i += 3) {
 					const e = longest(i), a = t[i + e], b = t[i + (e + 1) % 3], k = key(a, b), j = mate.get(k);
@@ -385,9 +393,9 @@ export const GUEST_BUILD = String.raw`
 					mate.set(k, -1);
 					if (j < 0) continue;
 					const f = longest(j), c = t[i + (e + 2) % 3], d = t[j + (f + 2) % 3];
-					if (t[j + f] !== b || c === d || !(V.dot(normal(a, b, c), normal(b, a, d)) > 0.9998)) continue;
+					if (t[j + f] !== b || c === d || !(alike(a, b, c, b, a, d) > 0.9998)) continue;
 					diagonal[i / 3] = e; diagonal[j / 3] = f;
-					if (!(far(c, d) < far(a, b) * 0.999) || !(V.dot(normal(c, a, d), normal(a, b, c)) > 0.9) || !(V.dot(normal(d, b, c), normal(a, b, c)) > 0.9)) continue;
+					if (!(far(c, d) < far(a, b) * 0.999) || !(alike(c, a, d, a, b, c) > 0.9) || !(alike(d, b, c, a, b, c) > 0.9)) continue;
 					t[i] = c; t[i + 1] = a; t[i + 2] = d; t[j] = d; t[j + 1] = b; t[j + 2] = c;
 					diagonal[i / 3] = 2; diagonal[j / 3] = 2;
 				}

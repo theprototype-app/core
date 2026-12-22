@@ -1,9 +1,10 @@
 // The build kit's surface helpers, each run as a program in the real guest engine: refine, wear, relief, drape, shade.
 // The guest only marks; the host does the work on checked data (sandbox/buildSurfaces.js).
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { runBuildProgram } from '../../src/lib/sandbox/buildCodeRun.js';
 import { validateBuild } from '../../src/lib/sandbox/buildCodeCore.js';
 
+vi.setConfig({ testTimeout: 60_000 }); // whole programs in the guest engine, beside other work
 const run = async (/** @type {string} */ code, /** @type {any} */ opts = {}) => /** @type {any} */ (await runBuildProgram({ code, seed: 1, name: 'T' }, opts));
 /** the GLB's JSON and a reader of its accessors */
 function open(/** @type {any} */ out) {

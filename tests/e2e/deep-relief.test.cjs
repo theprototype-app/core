@@ -140,9 +140,9 @@ h.run(async () => {
 		let g;
 		s.objectsGroup.subscribe((v) => (g = v))();
 		for (let i = 0; i < 100 && !g.getObjectByProperty('uuid', id).material.normalMap; i++) await new Promise((r) => setTimeout(r, 50));
-		return s.reliefActions.heightFrom(id, 'normal');
+		return s.reliefActions.heightFrom([id], 'normal');
 	}, other);
-	h.check(made.ok === true && made.depth > 0.002 && made.depth <= 0.12, `3. height from a normal map, with a depth of its own (${JSON.stringify(made)})`);
+	h.check(made.done[0]?.depth > 0.002 && made.done[0]?.depth <= 0.12, `3. height from a normal map, with a depth of its own (${JSON.stringify(made)})`);
 	await h.eventually(() => state(B.page, other), (s) => s.relief && s.height, '3. and the peer has it', 15000);
 
 	// ---- 4

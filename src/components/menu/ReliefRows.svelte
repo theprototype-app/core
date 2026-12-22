@@ -38,12 +38,7 @@
 	const surface = (name) => run(async () => (await putSurface(uuids, name, { slot: materialSlot, seed: 1 + Math.floor(Math.random() * 9999) })).skipped[0]?.reason);
 	/** @param {'normal' | 'color'} from */
 	const make = (from) =>
-		run(async () => {
-			for (const uuid of uuids) {
-				const r = await heightFrom(uuid, from, { slot: materialSlot });
-				if ('error' in r) return r.error;
-			}
-		});
+		run(async () => (await heightFrom(uuids, from, { slot: materialSlot })).skipped[0]?.reason);
 </script>
 
 <div id="relief-rows" class="flex flex-col gap-1">

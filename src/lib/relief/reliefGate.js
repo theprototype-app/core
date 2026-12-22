@@ -2,4 +2,4 @@
 // (arrayTick.js looks) or a Relief Depth node ticks.
 /** @type {Promise<any> | null} */
 let p = null;
-export const relief = () => (p ??= import('./reliefRuntime.js').catch(() => (p = null)));
+export const relief = () => (p ??= import('./reliefRuntime.js').catch(() => void setTimeout(() => (p = null), 5000))); // a node asks every frame: wait before the next try

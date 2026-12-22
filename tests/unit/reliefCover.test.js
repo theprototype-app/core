@@ -1,5 +1,7 @@
 // @ts-nocheck
 import { describe, it, expect, vi } from 'vitest';
+let now = 0;
+vi.spyOn(performance, 'now').mockImplementation(() => (now += 2000)); // every scan is past the sun's spacing
 const marks = new Map();
 vi.mock('../../src/lib/relief/reliefRuntime.js', () => ({ reliefMarks: () => marks }));
 import * as W from 'three/webgpu';

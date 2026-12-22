@@ -4,9 +4,11 @@
 import { get } from 'svelte/store';
 import { objectsGroup } from '../../stores/sceneStore';
 import { beginHistoryBatch, endHistoryBatch, historyBatchOpen } from '../history';
-import { withWireBatchAsync } from '../wireBatch';
-import { materialAt, setMaterialParam, setObjectsTexture, switchMaterialType } from '../materialsHandler';
-import { setObjectsMapSlot, removeObjectsMapSlot, setTexTransform, setRelief, DEPTH_START } from '../materialMaps';
+import { withWireBatch } from '../wireBatch';
+import { canEditObject } from '../objectPermissions';
+import { lockHolder, lockNoteText } from '../ai/lockNote.js';
+import { decodeTextureFile, materialAt, putTexture, setMaterialParam, switchMaterialType } from '../materialsHandler';
+import { applyUrlToSlot, clearSlot, setTexTransform, setRelief, DEPTH_START } from '../materialMaps';
 import { texTransformOf } from '../materialMapTextures.js';
 import { normalizeRelief } from '../materialParamRules.js';
 import { localTextureMaxSide } from '../textureCap.js';
@@ -17,17 +19,36 @@ import { takesRelief } from './reliefRuntime.js';
 export { PATTERNS, PATTERN_NAMES, takesRelief };
 /** the deepest relief offered (m): beyond it a walk of the ray misses thin things */
 export const DEPTH_MAX = 0.5;
+/** Objects in one go. Each one sends its pictures and keeps them for undo. */
+export const MAX_RELIEF_OBJECTS = 24;
+/** objects per message: their pictures together stay far below what a peer takes in one */
+const PER_MESSAGE = 6;
 
 /** @param {string} uuid @returns {any} */
 const objectOf = (uuid) => /** @type {any} */ (get(objectsGroup))?.getObjectByProperty?.('uuid', uuid) ?? null;
 const breathe = () => new Promise((/** @type {(v?: any) => void} */ r) => setTimeout(r));
+/** @param {string[]} uuids */
+const tooMany = (uuids) => (uuids.length > MAX_RELIEF_OBJECTS ? 'at most ' + MAX_RELIEF_OBJECTS + ' objects at once' : null);
 
-/** @template T @param {string} label @param {() => Promise<T>} fn @returns {Promise<T>} */
-async function asOneStep(label, fn) {
+/** Asked right before a write, because the drawing before it takes a moment: may this person still change it?
+ * @param {string} uuid @param {((uuid: string) => string | null) | undefined} allowed the caller's own rule on top */
+function refusal(uuid, allowed) {
+	const object = objectOf(uuid);
+	if (!object) return 'it is gone';
+	if (!canEditObject(object)) return 'you cannot edit it';
+	const holder = lockHolder(uuid);
+	return holder ? lockNoteText(uuid, String(object.name ?? ''), holder) : (allowed?.(uuid) ?? null);
+}
+
+/**
+ * Write many objects as ONE undo step. Everything slow is done before: nothing is awaited in here, so no other edit can
+ * fall into the step. @param {string} label @param {string[]} uuids @param {(uuid: string) => void} write
+ */
+function writeAll(label, uuids, write) {
 	const own = !historyBatchOpen();
 	if (own) beginHistoryBatch();
 	try {
-		return await withWireBatchAsync(fn);
+		for (let i = 0; i < uuids.length; i += PER_MESSAGE) withWireBatch(() => uuids.slice(i, i + PER_MESSAGE).forEach(write));
 	} finally {
 		if (own) endHistoryBatch(label);
 	}
@@ -70,42 +91,48 @@ export async function putSurface(uuids, name, o = {}) {
 	const done = [];
 	/** @type {{uuid: string, reason: string}[]} */
 	const skipped = [];
+	const all = (/** @type {string} */ reason) => ({ done, skipped: uuids.map((uuid) => ({ uuid, reason })) });
+	const many = tooMany(uuids);
+	if (many) return all(many);
 	const size = Math.min(1024, localTextureMaxSide());
 	const drawn = await drawPattern(name, { size, seed, tint, pause: breathe });
-	if (!drawn) return { done, skipped: uuids.map((uuid) => ({ uuid, reason: 'no surface called "' + String(name).slice(0, 40) + '"' })) };
-	const [color, height, surface] = await Promise.all([pngOf(drawn.color, size), pngOf(drawn.height, size), pngOf(drawn.surface, size)]);
+	if (!drawn) return all('no surface called "' + String(name).slice(0, 40) + '"');
+	// each picture is encoded once and shared by every object, in memory and in undo
+	const [color, height, surface] = await Promise.all([
+		pngOf(drawn.color, size).then((f) => decodeTextureFile(f, 0.9)),
+		pngOf(drawn.height, size).then((f) => decodeTextureFile(f, 1, true)),
+		pngOf(drawn.surface, size).then((f) => decodeTextureFile(f, 0.9))
+	]);
+	if (!color || !height || !surface) return all('the pictures could not be made');
 	const metres = o.metres ?? drawn.metres;
 	// a surface drawn bigger is deeper with it
 	const depth = Math.min(DEPTH_MAX, o.depth ?? (drawn.depth * metres) / drawn.metres);
-	await asOneStep('Surface: ' + PATTERNS[name].label, async () => {
-		for (const uuid of uuids) {
-			const no = allowed?.(uuid) ?? null;
-			const ready = no ? { error: no } : readyMaterial(uuid, slot);
-			if ('error' in ready) {
-				skipped.push({ uuid, reason: ready.error });
-				continue;
-			}
-			const object = objectOf(uuid);
-			object.updateWorldMatrix?.(true, false);
-			const { position, uv } = object.geometry.attributes;
-			const span = uvMetres({ position, uv, index: object.geometry.index }, object.matrixWorld.elements) ?? [metres, metres];
-			// maps of the old surface would tell of stones that are gone
-			for (const key of ['normalMap', 'aoMap', ...(drawn.metal ? [] : ['metalnessMap'])]) await removeObjectsMapSlot([uuid], key, slot);
-			if (!(await setObjectsTexture([uuid], color, slot, { lossless: false }))) {
-				skipped.push({ uuid, reason: 'the picture could not be set' });
-				continue;
-			}
-			await setObjectsMapSlot([uuid], 'bumpMap', height, slot);
-			await setObjectsMapSlot([uuid], 'roughnessMap', surface, slot);
-			if (drawn.metal) await setObjectsMapSlot([uuid], 'metalnessMap', surface, slot);
-			const repeat = [repeatsFor(span[0], metres), repeatsFor(span[1], metres)];
-			setTexTransform(uuid, { repeat, offset: [0, 0], rotation: 0 }, slot);
-			for (const [key, value] of [['color', '#ffffff'], ['roughness', 1], ['metalness', drawn.metal ? 1 : 0], ['bumpScale', depth]]) setMaterialParam(uuid, String(key), value, true, slot);
-			setRelief(uuid, { shadow: shadow ?? true, cut: cut ?? false }, slot);
-			done.push({ uuid, repeat });
-		}
+	writeAll('Surface: ' + PATTERNS[name].label, uuids, (uuid) => {
+		const no = refusal(uuid, allowed);
+		const ready = no ? { error: no } : readyMaterial(uuid, slot);
+		if ('error' in ready) return void skipped.push({ uuid, reason: ready.error });
+		const span = spanOf(uuid) ?? [metres, metres];
+		if (!putTexture([uuid], color, slot)) return void skipped.push({ uuid, reason: 'the picture could not be set' });
+		// maps of the old surface would tell of stones that are gone
+		for (const key of ['normalMap', 'aoMap', ...(drawn.metal ? [] : ['metalnessMap'])]) clearSlot([uuid], key, slot);
+		applyUrlToSlot([uuid], 'bumpMap', height, slot);
+		applyUrlToSlot([uuid], 'roughnessMap', surface, slot);
+		if (drawn.metal) applyUrlToSlot([uuid], 'metalnessMap', surface, slot);
+		const repeat = [repeatsFor(span[0], metres), repeatsFor(span[1], metres)];
+		setTexTransform(uuid, { repeat, offset: [0, 0], rotation: 0 }, slot);
+		for (const [key, value] of [['color', '#ffffff'], ['roughness', 1], ['metalness', drawn.metal ? 1 : 0], ['bumpScale', depth]]) setMaterialParam(uuid, String(key), value, true, slot);
+		setRelief(uuid, { shadow: shadow ?? true, cut: cut ?? false }, slot);
+		done.push({ uuid, repeat });
 	});
 	return { done, skipped };
+}
+
+/** metres one unit of texture space covers on an object @param {string} uuid */
+function spanOf(uuid) {
+	const object = objectOf(uuid);
+	object.updateWorldMatrix?.(true, false);
+	const { position, uv } = object.geometry.attributes;
+	return uvMetres({ position, uv, index: object.geometry.index }, object.matrixWorld.elements);
 }
 
 /** a map's pixels, `n` by `n` @param {any} texture @param {number} n @returns {Uint8ClampedArray | null} */
@@ -124,41 +151,58 @@ function pixelsOf(texture, n) {
 }
 
 /**
- * Make the height map from a map the material has, and turn relief on.
- * @param {string} uuid @param {'normal' | 'color'} from @param {{slot?: number, depth?: number, shadow?: boolean, cut?: boolean, allowed?: (uuid: string) => string | null}} [o]
- * @returns {Promise<{ok: true, depth: number} | {error: string}>}
+ * Make the height map from a map each material has, and turn relief on.
+ * @param {string[]} uuids @param {'normal' | 'color'} from
+ * @param {{slot?: number, depth?: number, shadow?: boolean, cut?: boolean, allowed?: (uuid: string) => string | null}} [o]
+ * @returns {Promise<{done: {uuid: string, depth: number}[], skipped: {uuid: string, reason: string}[]}>}
  */
-export async function heightFrom(uuid, from, o = {}) {
+export async function heightFrom(uuids, from, o = {}) {
 	const { slot = 0, allowed } = o;
-	const no = allowed?.(uuid) ?? null;
-	if (no) return { error: no };
-	const object = objectOf(uuid);
-	const texture = object && materialAt(object, slot)?.[from === 'normal' ? 'normalMap' : 'map'];
-	if (!texture) return { error: from === 'normal' ? 'this material has no normal map' : 'this material has no picture' };
 	const n = 512;
-	const px = pixelsOf(texture, n);
-	if (!px) return { error: 'that map cannot be read (a compressed picture)' };
-	await breathe();
-	const { height, range } = from === 'normal' ? heightFromNormals(px, n) : heightFromColor(px, n);
-	const file = await pngOf(height, n);
-	const late = allowed?.(uuid) ?? null;
-	if (late) return { error: late };
-	const ready = readyMaterial(uuid, slot);
-	if ('error' in ready) return ready;
-	let depth = o.depth ?? DEPTH_START;
-	if (o.depth === undefined && from === 'normal') {
-		// the slopes say how deep it really is, once we know how wide one repeat lies on the object
-		object.updateWorldMatrix?.(true, false);
-		const { position, uv } = object.geometry.attributes;
-		const span = uvMetres({ position, uv, index: object.geometry.index }, object.matrixWorld.elements);
-		if (span) depth = Math.min(0.12, Math.max(0.002, (range * span[0]) / Math.abs(texTransformOf(ready.material).repeat[0] || 1)));
+	/** @type {{uuid: string, depth: number}[]} */
+	const done = [];
+	/** @type {{uuid: string, reason: string}[]} */
+	const skipped = [];
+	const many = tooMany(uuids);
+	if (many) return { done, skipped: uuids.map((uuid) => ({ uuid, reason: many })) };
+	/** picture -> its height, made once @type {Map<any, {url: string, range: number} | null>} */
+	const made = new Map();
+	/** @type {Map<string, {url: string, range: number}>} */
+	const ready = new Map();
+	for (const uuid of uuids) {
+		const object = objectOf(uuid);
+		const texture = object && materialAt(object, slot)?.[from === 'normal' ? 'normalMap' : 'map'];
+		if (!texture) {
+			skipped.push({ uuid, reason: from === 'normal' ? 'this material has no normal map' : 'this material has no picture' });
+			continue;
+		}
+		const key = texture.source ?? texture;
+		if (!made.has(key)) {
+			const px = pixelsOf(texture, n);
+			await breathe();
+			const h = px && (from === 'normal' ? heightFromNormals(px, n) : heightFromColor(px, n));
+			const url = h && (await decodeTextureFile(await pngOf(h.height, n), 1, true));
+			made.set(key, url ? { url, range: h.range } : null);
+		}
+		const got = made.get(key);
+		if (got) ready.set(uuid, got);
+		else skipped.push({ uuid, reason: 'that map cannot be read (a compressed picture)' });
 	}
-	await asOneStep('Height from the ' + (from === 'normal' ? 'normal map' : 'picture'), async () => {
-		await setObjectsMapSlot([uuid], 'bumpMap', file, slot);
+	writeAll('Height from the ' + (from === 'normal' ? 'normal map' : 'picture'), [...ready.keys()], (uuid) => {
+		const no = refusal(uuid, allowed);
+		const to = no ? { error: no } : readyMaterial(uuid, slot);
+		if ('error' in to) return void skipped.push({ uuid, reason: to.error });
+		const { url, range } = /** @type {{url: string, range: number}} */ (ready.get(uuid));
+		let depth = o.depth ?? DEPTH_START;
+		// the slopes say how deep it really is, once we know how wide one repeat lies on the object
+		const span = o.depth === undefined && from === 'normal' ? spanOf(uuid) : null;
+		if (span) depth = Math.min(0.12, Math.max(0.002, (range * span[0]) / Math.abs(texTransformOf(to.material).repeat[0] || 1)));
+		applyUrlToSlot([uuid], 'bumpMap', url, slot);
 		setMaterialParam(uuid, 'bumpScale', Math.min(DEPTH_MAX, depth), true, slot);
 		setRelief(uuid, { ...(o.shadow === undefined ? {} : { shadow: o.shadow }), ...(o.cut === undefined ? {} : { cut: o.cut }) }, slot);
+		done.push({ uuid, depth: +depth.toFixed(4) });
 	});
-	return { ok: true, depth };
+	return { done, skipped };
 }
 
 /**
@@ -205,31 +249,23 @@ export async function askRelief(uuids, raw, slot, allowed) {
 	const ask = parseRelief(raw);
 	if (ask.errors.length) return { error: ask.errors.join('; ') };
 	if (ask.surface) return putSurface(uuids, ask.surface, { ...ask.opts, slot, allowed });
+	if (ask.from) return heightFrom(uuids, ask.from, { ...ask.opts, slot, allowed });
 	/** @type {any[]} */
 	const done = [];
 	/** @type {{uuid: string, reason: string}[]} */
 	const skipped = [];
-	await asOneStep('Deep relief', async () => {
-		for (const uuid of uuids) {
-			const no = allowed(uuid);
-			const material = no ? null : materialAt(objectOf(uuid), slot);
-			if (no || !material) {
-				skipped.push({ uuid, reason: no ?? 'it has no material' });
-			} else if (ask.off) {
-				setRelief(uuid, null, slot);
-				done.push({ uuid, off: true });
-			} else if (ask.from) {
-				const r = await heightFrom(uuid, ask.from, { ...ask.opts, slot, allowed });
-				if ('error' in r) skipped.push({ uuid, reason: r.error });
-				else done.push({ uuid, depth: +r.depth.toFixed(4) });
-			} else if (!material.bumpMap) {
-				skipped.push({ uuid, reason: 'it has no height map: give surface, from, or a height picture' });
-			} else {
-				if (ask.opts.depth !== undefined) setMaterialParam(uuid, 'bumpScale', ask.opts.depth, true, slot);
-				setRelief(uuid, ask.opts, slot);
-				done.push({ uuid, depth: material.bumpScale });
-			}
+	writeAll('Deep relief', uuids, (uuid) => {
+		const no = refusal(uuid, allowed);
+		const material = no ? null : materialAt(objectOf(uuid), slot);
+		if (no || !material) return void skipped.push({ uuid, reason: no ?? 'it has no material' });
+		if (ask.off) {
+			setRelief(uuid, null, slot);
+			return void done.push({ uuid, off: true });
 		}
+		if (!material.bumpMap) return void skipped.push({ uuid, reason: 'it has no height map: give surface, from, or a height picture' });
+		if (ask.opts.depth !== undefined) setMaterialParam(uuid, 'bumpScale', ask.opts.depth, true, slot);
+		setRelief(uuid, ask.opts, slot);
+		done.push({ uuid, depth: material.bumpScale });
 	});
 	return { done, skipped };
 }

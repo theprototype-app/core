@@ -1,4 +1,5 @@
 import { keyText } from './keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
+import { normalizeRelief } from './materialParamRules.js';
 import * as THREE from 'three';
 import { handleSet, noteHiddenByTool } from './gizmo/gizmoPrefs';
 import { showConfirm } from './confirmDialog.js';
@@ -1524,7 +1525,7 @@ export function lookKeyOf(m) {
 		if (!t) continue;
 		k[f] = [t.source?.uuid ?? t.image?.src ?? t.uuid, t.repeat?.x, t.repeat?.y, t.offset?.x, t.offset?.y, t.rotation];
 	}
-	if (m.userData?.relief) k.relief = m.userData.relief;
+	if (m.userData?.relief) k.relief = normalizeRelief(m.userData.relief);
 	if (m.isShaderMaterial || m.onBeforeCompile?.toString?.().length > 20) k.own = m.uuid; // a shader is its own look
 	return JSON.stringify(k);
 }

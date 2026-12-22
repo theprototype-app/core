@@ -81,7 +81,9 @@ export function scanRelief() {
 		});
 	for (const [m, had] of marked) if (!next.has(m)) unmark(m, had);
 	marked = next;
-	return next.size;
+	// a hidden or deleted mesh is never drawn, so it cannot let go by itself
+	for (const [mesh, rec] of driven) if (performance.now() > rec.until + SCAN_MS) letGo(mesh);
+	return next.size + driven.size;
 }
 
 /** @param {number} ms @returns {void} */
@@ -103,7 +105,7 @@ export function forceReliefLevel(level) {
 // ---- a node drives the depth (Relief Depth) -----------------------------------------------------------------------
 /** how long a driven depth holds after its node last ticked (ms) */
 const HOLD_MS = 250;
-/** mesh -> the share of its own depth drawn now @type {Map<any, {amount: number, until: number, before: any, after: any}>} */
+/** mesh -> the share of its own depth drawn now @type {Map<any, {amount: number, until: number, before: any, after: any, mine: any[]}>} */
 const driven = new Map();
 
 /**
@@ -124,7 +126,7 @@ export function noteDepth(object, amount) {
 			return;
 		}
 		if (![mesh.material].flat().some((m) => m?.userData?.relief)) return;
-		const rec = { amount: Math.min(1, Math.max(0, n)), until, before: mesh.onBeforeRender, after: mesh.onAfterRender };
+		const rec = { amount: Math.min(1, Math.max(0, n)), until, before: mesh.onBeforeRender, after: mesh.onAfterRender, mine: /** @type {any[]} */ ([]) };
 		driven.set(mesh, rec);
 		let own = 0;
 		mesh.onBeforeRender = function (/** @type {any[]} */ ...a) {
@@ -135,12 +137,18 @@ export function noteDepth(object, amount) {
 		mesh.onAfterRender = function (/** @type {any[]} */ ...a) {
 			if (own !== undefined) a[4].bumpScale = own;
 			rec.after.apply(this, a);
-			if (performance.now() <= rec.until) return;
-			mesh.onBeforeRender = rec.before;
-			mesh.onAfterRender = rec.after;
-			driven.delete(mesh);
+			if (performance.now() > rec.until) letGo(mesh);
 		};
+		rec.mine = [mesh.onBeforeRender, mesh.onAfterRender];
 	});
+}
+
+/** @param {any} mesh its own draw hooks again, unless someone set newer ones */
+function letGo(mesh) {
+	const rec = driven.get(mesh);
+	driven.delete(mesh);
+	if (mesh.onBeforeRender === rec?.mine[0]) mesh.onBeforeRender = rec.before;
+	if (mesh.onAfterRender === rec?.mine[1]) mesh.onAfterRender = rec.after;
 }
 
 /** the materials drawing relief right now (the Cinematic view reads them) */

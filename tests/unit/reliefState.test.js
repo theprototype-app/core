@@ -34,6 +34,11 @@ describe('deep relief on a material', () => {
 		applyRelief(m, {});
 		expect(new Set([a, b, materialSignature(m)]).size).toBe(3);
 	});
+	it('a relief record from a file is read, never carried along whole', () => {
+		const m = new THREE.MeshStandardMaterial({ bumpMap: new THREE.Texture() });
+		m.userData.relief = { cut: true, junk: 'x'.repeat(1e5) };
+		expect(materialSignature(m).length).toBeLessThan(2000);
+	});
 	it('knows a height picture by its file name', () => {
 		for (const n of ['wall_height.png', 'Rock_Displacement.jpg', 'brick_disp_1k.jpg', 'bump.webp']) expect(guessMapSlot(n), n).toBe('bumpMap');
 		expect(guessMapSlot('height_marker_color.png')).toBe('map');

@@ -169,12 +169,12 @@ export function createReliefCover({ W, T, scene }) {
 	const errors = [];
 	/** material -> the program key it came with (undefined = the class's own) @type {Map<any, any>} */
 	const keys = new Map();
-	let built = 0;
 	/** The renderer shares one compiled state between materials whose graphs look alike, pictures included: a second wall
-	 * would wear the first one's stones. @param {any} m */
-	function ownKey(m) {
+	 * would wear the first one's stones. The same material in the same state keeps its key, so going back is free.
+	 * @param {any} m @param {string} sig */
+	function ownKey(m, sig) {
 		keys.set(m, Object.hasOwn(m, 'customProgramCacheKey') ? m.customProgramCacheKey : undefined);
-		const key = 'relief' + ++built;
+		const key = 'relief|' + m.uuid + '|' + sig;
 		m.customProgramCacheKey = () => key;
 	}
 	/** @param {any} m */
@@ -192,6 +192,9 @@ export function createReliefCover({ W, T, scene }) {
 		m.needsUpdate = true;
 		dressed.delete(m);
 	}
+	/** @type {any} */
+	let sun = null;
+	let sunAt = -1e9;
 	const MAPS = ['map', 'bumpMap', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap'];
 
 	return {
@@ -200,7 +203,11 @@ export function createReliefCover({ W, T, scene }) {
 			const marks = reliefMarks();
 			for (const m of [...dressed.keys()]) if (!marks.has(m)) undress(m);
 			if (!marks.size) return;
-			const sun = theSun();
+			// a second shadow light that blinks must not rebuild every material at its own pace
+			if (performance.now() - sunAt > 1000) {
+				sun = theSun();
+				sunAt = performance.now();
+			}
 			if (sun) sunDir.value.setFromMatrixPosition(sun.matrixWorld).sub(new W.Vector3().setFromMatrixPosition(sun.target.matrixWorld)).normalize();
 			for (const m of marks.keys()) {
 				const relief = normalizeRelief(m.userData.relief);
@@ -210,7 +217,7 @@ export function createReliefCover({ W, T, scene }) {
 				if (dressed.get(m) === sig) continue;
 				if (dressed.has(m)) undress(m);
 				try {
-					ownKey(m);
+					ownKey(m, sig);
 					dress(m, relief, !!sun);
 				} catch (e) {
 					// the plain material is still there to draw

@@ -122,8 +122,9 @@ async function asOneStep(label, fn) {
 	}
 }
 
-/** @param {string[]} uuids @param {string} key @param {string} url @param {number} slot @returns {number} */
-function applyUrlToSlot(uuids, key, url, slot) {
+/** The write half of a map slot: one decoded picture on many objects, all at once (nothing awaited).
+ * @param {string[]} uuids @param {string} key @param {string} url @param {number} slot @returns {number} */
+export function applyUrlToSlot(uuids, key, url, slot) {
 	let applied = 0;
 	const asked = new Set(uuids);
 	for (const [uuid, at] of withLinked(uuids, slot)) {
@@ -196,17 +197,20 @@ function commitPaintedMapSlotOne(uuid, key, before, url, slot) {
  */
 export async function removeObjectsMapSlot(uuids, key, slot = 0) {
 	if (!isMapSlotKey(key)) return;
-	await asOneStep('Remove map', async () => {
-		for (const [uuid, at] of withLinked(uuids, slot)) {
-			const object = objectOf(uuid);
-			const material = object && materialAt(object, at);
-			// an image still loading counts as set: the Remove has to beat it
-			if (!mapSlotFilled(material, key)) continue;
-			recordEntry({ kind: 'materialmaps', uuid, param: 'slot', key, ...(at ? { slot: at } : {}), before: { value: mapSlotUrl(material, key) }, after: { value: null } });
-			applyMapSlotTo(material, key, null, object);
-			sendSlot(uuid, key, null, at);
-		}
-	});
+	await asOneStep('Remove map', async () => clearSlot(uuids, key, slot));
+}
+
+/** @param {string[]} uuids @param {string} key @param {number} slot */
+export function clearSlot(uuids, key, slot) {
+	for (const [uuid, at] of withLinked(uuids, slot)) {
+		const object = objectOf(uuid);
+		const material = object && materialAt(object, at);
+		// an image still loading counts as set: the Remove has to beat it
+		if (!mapSlotFilled(material, key)) continue;
+		recordEntry({ kind: 'materialmaps', uuid, param: 'slot', key, ...(at ? { slot: at } : {}), before: { value: mapSlotUrl(material, key) }, after: { value: null } });
+		applyMapSlotTo(material, key, null, object);
+		sendSlot(uuid, key, null, at);
+	}
 }
 
 /**

@@ -2030,6 +2030,8 @@ async function dispatchCases(name, args, opts, rawName, physics) {
 				return (await import('./showTool.js')).lockObjectsTool(args, { by: agentByOf(opts), owner: opts?.owner, lockSkip }, applyRows); // lockSkip handed in: an import of lockNote in showTool splits it into a build file of its own
 			const updates = Array.isArray(args?.updates) ? args.updates : [];
 			if (!updates.length) return { error: 'no updates provided' };
+			// each such row draws and sends its own pictures; set_material takes many objects with one drawing
+			if (updates.filter((/** @type {any} */ u) => u?.materialParams?.relief).length > 4) return { error: 'materialParams.relief: at most 4 rows in one call; set_material {objects, params: {relief}} puts one surface on up to 24 objects' };
 			return applyRows(updates);
 		}
 

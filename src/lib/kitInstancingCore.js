@@ -9,6 +9,8 @@
  * quarter of the batches with one member (224 calls on the 1.18 tavern), 16 m split a building
  * from its own street (148), 32 m 120, 128 m 112 — the same 327k triangles from 32 m up once
  * off-screen members stay out (460k before that). */
+import { normalizeRelief } from './materialParamRules.js';
+
 export const CELL_METRES = 128;
 
 /** A batch is only worth an InstancedMesh with at least this many members — one member is
@@ -66,7 +68,7 @@ export function materialSignature(m) {
 		if (k === 'aoMapIntensity' && bakedAo) continue;
 		parts.push(k + '=' + (v && typeof v === 'object' && 'x' in v ? v.x + ',' + v.y : v));
 	}
-	if (m.bumpMap) parts.push('depth=' + m.bumpScale + JSON.stringify(m.userData?.relief ?? 0));
+	if (m.bumpMap) parts.push('depth=' + m.bumpScale + JSON.stringify(normalizeRelief(m.userData?.relief)));
 	for (const k of COLOR_FIELDS) {
 		const c = m[k];
 		if (c && typeof c.getHex === 'function') parts.push(k + '#' + c.getHex());

@@ -7,16 +7,17 @@ import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { globalRenderer, globalScene } from '../../stores/sceneStore';
 import { shadowTier } from '../environment';
+import { arraysChanged } from '../arrayTick.js';
 import { addDeformer, removeDeformer, hasDeformer } from '../vertexDeform.js';
 import { hairOf, hairNumbers } from './hairCore.js';
 import { HAIR_DECL, HAIR_VERTEX, hairFragment } from './hairShader.js';
-import { growHair, strandKey, headFrame } from './hairStrands.js';
+import { growHair, strandKey, headFrame, HEADS } from './hairStrands.js';
 
 const ID = 'hair';
 /** mesh -> what it draws with @type {Map<any, { u: any, low: boolean, geometry: any, source: any }>} */
 let meshes = new Map();
-/** mesh -> the strands on it @type {Map<any, { key: string, geometry: any, holder: any, grown: ReturnType<typeof growHair> }>} */
-let heads = new Map();
+/** mesh -> the strands on it @type {Map<any, { key: string, next: string, since: number, flat: boolean, geometry: any, holder: any, grown: ReturnType<typeof growHair> }>} */
+const heads = new Map();
 
 /** @param {any} m */
 const canBeHair = (m) => m?.type === 'MeshStandardMaterial' || m?.type === 'MeshPhysicalMaterial';
@@ -110,23 +111,76 @@ export function scanHair(root) {
 	grow(long, tier);
 }
 
-/** @param {[any, any, any][]} long mesh, record, the object with the record @param {'pc' | 'phone' | 'quest'} tier */
+/** a shape that is still being dragged waits until it has been the same for this long (ms) */
+const QUIET = 300;
+/** @type {any} */
+let again = 0;
+let due = 0;
+/** look at the tree once more; the earliest wish wins @param {number} ms */
+const lookAgain = (ms) => {
+	const at = performance.now() + ms;
+	if (again && due <= at) return;
+	clearTimeout(again);
+	due = at;
+	again = setTimeout(() => ((again = 0), arraysChanged()), ms);
+};
+const ball = new THREE.Sphere();
+/** @param {any} mesh */
+function sizeOf(mesh) {
+	if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
+	return ball.copy(mesh.geometry.boundingSphere).applyMatrix4(mesh.matrixWorld).radius || 0;
+}
+
+/** The strands: on the biggest few meshes (HEADS), one grown per look, so a record over a whole building costs no more than
+ * one over a head. @param {[any, any, any][]} long mesh, record, the object with the record @param {'pc' | 'phone' | 'quest'} tier */
 function grow(long, tier) {
 	const scene = get(globalScene);
-	/** @type {typeof heads} */
-	const next = new Map();
+	if (long.length > HEADS[tier]) {
+		// who has hair keeps it unless another is clearly bigger
+		const size = new Map(long.map(([mesh]) => [mesh, sizeOf(mesh) * (heads.has(mesh) ? 1.5 : 1)]));
+		long = [...long].sort((a, b) => size.get(b[0]) - size.get(a[0])).slice(0, HEADS[tier]);
+	}
+	const wanted = new Set(scene ? long.map(([mesh]) => mesh) : []);
+	for (const [mesh, e] of heads)
+		if (!wanted.has(mesh)) {
+			e.grown?.dispose();
+			heads.delete(mesh);
+		}
+	let grew = false;
 	for (const [mesh, hair, holder] of scene ? long : []) {
 		const key = strandKey(hair, tier, long.length);
-		let e = heads.get(mesh);
-		if (!e || e.key !== key || e.geometry !== mesh.geometry || e.holder !== holder || (e.grown && e.grown.mesh.parent !== scene)) {
-			e?.grown?.dispose();
-			e = { key, geometry: mesh.geometry, holder, grown: growHair(mesh, holder, hair, tier, long.length) };
-			if (e.grown) scene.add(e.grown.mesh);
-		} else e.grown?.write(hair);
-		next.set(mesh, e);
+		const e = heads.get(mesh);
+		const flat = !(Math.abs(mesh.matrixWorld.determinant()) > 1e-18);
+		const other = !e || e.geometry !== mesh.geometry || e.holder !== holder || (e.grown && e.grown.mesh.parent !== scene) || (!e.grown && e.flat && !flat);
+		if (e && !other) {
+			e.grown?.write(hair);
+			if (e.key === key) {
+				e.next = '';
+				continue;
+			}
+			const now = performance.now();
+			if (e.next !== key) [e.next, e.since] = [key, now];
+			if (now - e.since < QUIET) {
+				lookAgain(QUIET + 20);
+				continue;
+			}
+		}
+		if (grew) {
+			lookAgain(0);
+			continue;
+		}
+		grew = true;
+		e?.grown?.dispose();
+		/** @type {ReturnType<typeof growHair>} */
+		let grown = null;
+		try {
+			grown = growHair(mesh, holder, hair, tier, long.length);
+		} catch (err) {
+			console.log('long hair could not grow', err); // not tried again until its shape changes
+		}
+		heads.set(mesh, { key, next: '', since: 0, flat, geometry: mesh.geometry, holder, grown });
+		if (grown) scene.add(grown.mesh);
 	}
-	for (const [mesh, e] of heads) if (!next.has(mesh)) e.grown?.dispose();
-	heads = next;
 }
 
 /** the strands this screen draws (tests) */

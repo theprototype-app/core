@@ -1,0 +1,147 @@
+// @ts-nocheck — plain fixtures
+// What long hair may cost: a record over a whole building, a slider being dragged, a mesh that breaks, a head far away.
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import * as THREE from 'three';
+vi.mock('$lib/geometries.svelte', () => ({}));
+import { scanHair, strandsDebug } from '../../src/lib/hair/hairRuntime.js';
+import { growHair, HEADS } from '../../src/lib/hair/hairStrands.js';
+import { hairOf } from '../../src/lib/hair/hairCore.js';
+import { isContentRoot } from '../../src/lib/cleanView.js';
+import { globalScene } from '../../src/stores/sceneStore';
+
+const ball = (r = 0.5) => new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), new THREE.MeshStandardMaterial());
+const hairs = (scene) => scene.children.filter((c) => c.name === 'hair-strands');
+let scene, root;
+beforeEach(() => {
+	vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+	scene = new THREE.Scene();
+	root = new THREE.Group();
+	scene.add(root);
+	globalScene.set(scene);
+});
+afterEach(() => {
+	scanHair(null);
+	globalScene.set(null);
+	vi.useRealTimers();
+	vi.restoreAllMocks();
+});
+const scan = (times = 1) => {
+	for (let i = 0; i < times; i++) {
+		scene.updateMatrixWorld(true);
+		scanHair(root);
+	}
+};
+
+describe('a screen full of hair', () => {
+	it('grows one head a look, and never more than the cap', () => {
+		root.userData.hair = { length: 1, density: 0 };
+		for (let i = 0; i < 12; i++) root.add(ball());
+		scan();
+		expect(hairs(scene).length).toBe(1);
+		scan(20);
+		expect(Object.values(HEADS)).toContain(hairs(scene).length);
+		expect(hairs(scene).length).toBeLessThan(12);
+	});
+	it('a dragged shape waits for quiet, length and hold never grow it anew', () => {
+		const m = ball();
+		root.add(m);
+		m.userData.hair = { length: 1, density: 0 };
+		scan();
+		const [first] = hairs(scene);
+		m.userData.hair = { length: 2, density: 0, hold: 0.9 };
+		scan(3);
+		vi.advanceTimersByTime(1000);
+		scan(2);
+		expect(hairs(scene)).toEqual([first]);
+		for (let i = 1; i < 6; i++) {
+			m.userData.hair = { length: 2, density: 0, cover: 0.6 + i * 0.05 };
+			scan();
+			vi.advanceTimersByTime(150);
+		}
+		expect(hairs(scene)).toEqual([first]);
+		vi.advanceTimersByTime(400);
+		scan();
+		expect(hairs(scene).length).toBe(1);
+		expect(hairs(scene)[0]).not.toBe(first);
+	});
+	it('one that cannot grow leaves the others alone and is not tried for ever', () => {
+		const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+		const [bad, good] = [ball(), ball()];
+		bad.userData.hair = good.userData.hair = { length: 1, density: 0 };
+		bad.geometry.attributes.normal.getComponent = () => {
+			throw new Error('no');
+		};
+		root.add(good, bad);
+		scan(8);
+		expect(hairs(scene).length).toBe(1);
+		expect(log).toHaveBeenCalledTimes(1);
+	});
+	it('a head that starts at no size grows when it has one', () => {
+		const m = ball();
+		m.userData.hair = { length: 1, density: 0 };
+		m.scale.setScalar(0);
+		root.add(m);
+		scan(2);
+		expect(hairs(scene).length).toBe(0);
+		m.scale.setScalar(1);
+		scan();
+		expect(hairs(scene).length).toBe(1);
+	});
+});
+
+describe('one head, drawn', () => {
+	const renderer = { getRenderTarget: () => ({ height: 500 }) };
+	const camera = (x) => {
+		const c = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
+		c.position.set(x, 0, 4);
+		c.updateMatrixWorld(true);
+		return c;
+	};
+	const draw = (h, cam) => {
+		vi.advanceTimersByTime(16);
+		h.mesh.onBeforeRender(renderer, null, cam);
+		const drawn = h.mesh.geometry.instanceCount;
+		h.mesh.onAfterRender();
+		return drawn;
+	};
+	it('far from the origin it is drawn, and only in the picture it is in', () => {
+		const m = ball();
+		m.position.x = 60;
+		const h = growHair(m, m, hairOf({ length: 1, density: 0 }), 'quest', 1);
+		expect(h.mesh.frustumCulled).toBe(false);
+		expect(draw(h, camera(60))).toBeGreaterThan(0);
+		expect(draw(h, camera(0))).toBe(0);
+		m.visible = false;
+		expect(draw(h, camera(60))).toBe(0);
+		h.dispose();
+	});
+	it('put elsewhere, the hair comes along; a longer hair stays finite', () => {
+		const m = ball();
+		const h = growHair(m, m, hairOf({ length: 1, density: 0 }), 'quest', 1);
+		draw(h, camera(0));
+		const was = h.debug().tip[0];
+		m.position.x = 40;
+		draw(h, camera(40));
+		expect(h.debug().tip[0] - was).toBeCloseTo(40, 0);
+		h.write(hairOf({ length: 3, density: 0 }));
+		for (let i = 0; i < 60; i++) draw(h, camera(40));
+		expect(h.debug().broken).toBe(0);
+		h.dispose();
+	});
+	it('numbers that are none hide it, they do not stop the room', () => {
+		const m = ball();
+		const h = growHair(m, m, hairOf({ length: 1, density: 0 }), 'quest', 1);
+		m.position.x = 1e39;
+		expect(draw(h, camera(0))).toBe(0);
+		m.position.x = 0;
+		expect(draw(h, camera(0))).toBeGreaterThan(0);
+		h.dispose();
+		const n = ball();
+		n.geometry.attributes.normal.array.fill(NaN);
+		const g = growHair(n, n, hairOf({ length: 1, density: 0 }), 'quest', 1);
+		if (g) for (let i = 0; i < 6; i++) draw(g, camera(0));
+		expect(g?.debug().broken ?? 0).toBe(0);
+		g?.dispose();
+	});
+	it('a scene picture keeps it', () => expect(isContentRoot({ name: 'hair-strands' }, new Set())).toBe(true));
+});

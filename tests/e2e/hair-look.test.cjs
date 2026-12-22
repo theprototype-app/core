@@ -3,10 +3,12 @@
 //   2. the highlight is a band across the strands, and it is gone again with the look (None = the picture before)
 //   3. a peer gets it, a change too, and undo takes one step back
 //   4. wet: darker, and nothing breaks where both shaders meet; a skinned mesh compiles too
+//   5. long hair: strands on both screens, drawn far from the origin, gone again with None
 //   APP_URL=https://theprototype.app:7208/ e2e-slot --remote-only --dev $PWD 7208 -- node tests/e2e/hair-look.test.cjs
 const h = require('./helpers.cjs');
 
 const hair = (page) => page.evaluate(() => window.__tp.test.v1.hairRuntime?.hairDebug?.() ?? []);
+const setLong = (page, patch) => page.evaluate((p) => window.__tp.test.v1.hairActions.setObjectHair(window.__longId, p), patch);
 const setHair = (page, patch) => page.evaluate((p) => window.__tp.test.v1.hairActions.setObjectHair(window.__hairId, p), patch);
 
 /** mean luma of 24 rows of the test head, top to bottom, lit from the front */
@@ -119,6 +121,64 @@ h.run(async () => {
 	await h.eventually(() => hair(A.page), (x) => x.every((e) => e.uuid === skinned), '2. None takes it off', 10000);
 	const again = await rows(A.page);
 	h.check(again.every((v, i) => Math.abs(v - plain[i]) < 1.5), '2. and the picture is the one from before');
+
+	// ---- 5: long hair, far from the scene's middle (its strands hang in world space: culled by the origin they were never drawn)
+	const strands = (page) => page.evaluate(() => (window.__tp.test.v1.hairRuntime?.strandsDebug?.() ?? []).filter((e) => e.uuid === window.__longId));
+	const far = await A.page.evaluate(() => {
+		const s = window.__tp.test.v1;
+		s.commandsHandler.sceneCommand('/create sphere');
+		let o;
+		s.selectedObject.subscribe((x) => (o = x))();
+		window.__longId = o.uuid;
+		s.selectedObjects?.set?.([]);
+		o.position.set(60, 1, 60);
+		o.updateMatrixWorld(true);
+		s.hairActions.setObjectHair(o.uuid, { style: 'long' });
+		return o.uuid;
+	});
+	await B.page.evaluate((id) => (window.__longId = id), far);
+	await h.eventually(() => strands(A.page), (x) => x.length === 1 && x[0].strands >= 200, '5. a style grows strands', 20000);
+	await h.eventually(() => strands(B.page), (x) => x.length === 1 && x[0].strands >= 200, '5. on the peer too', 30000);
+	/** pixels the strands change in a picture of the far head */
+	const covers = () =>
+		A.page.evaluate(() => {
+			const s = window.__tp.test.v1;
+			const read = (st) => {
+				let v;
+				st.subscribe((x) => (v = x))();
+				return v;
+			};
+			const { THREE } = s;
+			const r = read(s.globalRenderer);
+			const scene = read(s.globalScene);
+			const hair = scene.getObjectByName('hair-strands');
+			const cam = new THREE.PerspectiveCamera(40, 1, 0.1, 50);
+			cam.position.set(60, 1, 64);
+			cam.updateMatrixWorld(true);
+			const N = 128;
+			const t = new THREE.WebGLRenderTarget(N, N);
+			const take = () => {
+				const old = r.getRenderTarget();
+				const px = new Uint8Array(N * N * 4);
+				r.setRenderTarget(t);
+				r.render(scene, cam);
+				r.readRenderTargetPixels(t, 0, 0, N, N, px);
+				r.setRenderTarget(old);
+				return px;
+			};
+			const on = take();
+			hair.visible = false;
+			const off = take();
+			hair.visible = true;
+			t.dispose();
+			let n = 0;
+			for (let i = 0; i < on.length; i += 4) if (Math.abs(on[i] - off[i]) + Math.abs(on[i + 1] - off[i + 1]) + Math.abs(on[i + 2] - off[i + 2]) > 12) n++;
+			return n;
+		});
+	await h.eventually(covers, (n) => n > 400, '5. and they are drawn 85 m from the middle', 15000);
+	h.check((await strands(A.page))[0].broken === 0, '5. every guide is a number');
+	await setLong(A.page, null);
+	await h.eventually(() => strands(B.page), (x) => x.length === 0, '5. None takes them off everywhere', 10000);
 	h.check(shaderErrors.length === 0, `no shader error (${shaderErrors[0] ?? 'none'})`);
 	await h.finish(browser);
 });

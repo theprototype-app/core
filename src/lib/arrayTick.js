@@ -35,8 +35,8 @@ export function tickArraysLazy(root, now) {
 			if (o.userData?.wet) wet('wake'); // the same look finds an object with a wetness of its own
 			if (o.userData?.hair) hair ??= import('./hair/hairRuntime.js').then((m) => ((hair = m), (wanted = true)), () => (hair = null));
 		});
-		hair?.scanHair?.(root);
 		carriers = found;
+		hair?.scanHair?.(root);
 	}
 	if (tick) {
 		// the last array went: one more pass lets the runtime drop its copies, then it rests

@@ -306,6 +306,8 @@ export const wake = () => {};
 
 /** object -> is it under a roof, by the drawn map, asked twice a second @type {WeakMap<any, { open: number, next: number }>} */
 const roofed = new WeakMap();
+/** many chains in the rain share the look at the roofs: one read-back at a time */
+let nextLook = 0;
 /** A bone chain's spring as wet as its object: what a node or the object itself says, else the rain on it.
  * @template T @param {any} object @param {T} params @returns {T} */
 export function soaked(object, params) {
@@ -318,8 +320,9 @@ export function soaked(object, params) {
 		let r = roofed.get(object);
 		if (!r) roofed.set(object, (r = { open: 1, next: 0 }));
 		if (WET[7] !== 1) r.open = 1;
-		else if (now > r.next) {
+		else if (now > r.next && now > nextLook) {
 			r.next = now + 500;
+			nextLook = now + 30;
 			const e = object.matrixWorld.elements;
 			const state = r;
 			shelteredAt(e[12], e[13], e[14], true).then((under) => (state.open = under ? 0 : 1), () => {});

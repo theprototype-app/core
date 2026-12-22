@@ -10,13 +10,17 @@ import { hairNumbers } from './hairCore.js';
 import { strandFragment, strandVertex } from './hairShader.js';
 import { POINTS, smoothGuide, scatterRoots, pickGuides, nearestThree, fieldOf, combAt, growsAt, guidesOf, combGuides, stepGuides } from './strandsCore.js';
 
-/** the most strands one head draws, its guides, and how many heads get that much */
+/** the most strands one head draws, its guides, and how many heads get that much (twice as many get half; see HEADS) */
 const LEVEL = { pc: { strands: 30000, guides: 112, heads: 3, fine: 2 }, phone: { strands: 8000, guides: 56, heads: 2, fine: 1 }, quest: { strands: 3500, guides: 36, heads: 1, fine: 1 } };
+/** how many heads one screen grows; the rest keep the look alone */
+export const HEADS = { pc: 6, phone: 2, quest: 1 };
+/** a mesh with more vertices than this is no head */
+const MOST_VERTICES = 300000;
 const STEP = 1 / 90;
-/** a jump longer than this (m) is a move, not a motion */
+/** a step longer than this (m) is a move, not a motion */
 const JUMP = 1.5;
 /** what makes the strands themselves; the rest is only numbers for the shader and the simulation */
-const SHAPE = /** @type {const} */ (['length', 'density', 'hold', 'cover', 'comb']);
+const SHAPE = /** @type {const} */ (['density', 'cover', 'comb']);
 
 /** @param {import('./hairCore.js').Hair} h @param {string} tier @param {number} heads */
 export const strandKey = (h, tier, heads) => SHAPE.map((k) => h[k]).join() + (h.curl > 0.3) + tier + Math.ceil(heads / LEVEL[/** @type {'pc'} */ (tier)].heads);
@@ -25,15 +29,25 @@ const q3 = new THREE.Vector3();
 const m4 = new THREE.Matrix4();
 const s4 = new THREE.Matrix4();
 const b4 = new THREE.Matrix4();
+/** geometry -> its field: the costly part, the same for every length, style and head that shares it @type {WeakMap<any, { version: number, field: import('./strandsCore.js').Field }>} */
+const fields = new WeakMap();
+const sphere = new THREE.Sphere();
+const frustum = new THREE.Frustum();
 const dry = Object.freeze({ gravity: 0, damping: 0, stiffness: 1, maxOffset: 1, windFollow: 1 });
 
 /** @param {any} mesh a lit mesh to grow from @param {any} holder the object with the record @param {import('./hairCore.js').Hair} hair @param {'pc' | 'phone' | 'quest'} tier @param {number} heads */
 export function growHair(mesh, holder, hair, tier, heads) {
 	const level = LEVEL[tier];
 	const g = mesh.geometry;
+	if (g.attributes.position.count > MOST_VERTICES || (g.index?.count ?? 0) > MOST_VERTICES * 6) return null;
+	const skinned = mesh.isSkinnedMesh && mesh.skeleton && g.attributes.skinIndex && g.attributes.skinWeight;
+	const share = Math.ceil(heads / level.heads);
 	const read = (/** @type {any} */ a, /** @type {number} */ size) => {
 		const out = new Float32Array(a.count * size);
-		for (let i = 0; i < a.count; i++) for (let k = 0; k < size; k++) out[i * size + k] = a.getComponent(i, k);
+		for (let i = 0; i < a.count; i++) for (let k = 0; k < size; k++) {
+				const x = a.getComponent(i, k);
+				out[i * size + k] = Number.isFinite(x) || a === g.attributes.position ? x : 0; // a place that is no number is refused below
+			}
 		return out;
 	};
 	let normals = g.attributes.normal;
@@ -42,6 +56,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		c.computeVertexNormals();
 		normals = c.attributes.normal;
 	}
+	const hasUv = !!g.attributes.uv;
 	/** @type {import('./strandsCore.js').Surface} */
 	const surface = { position: read(g.attributes.position, 3), normal: read(normals, 3), uv: g.attributes.uv ? read(g.attributes.uv, 2) : null, index: g.index?.array ?? null };
 
@@ -65,12 +80,14 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		const p = local(x, y, z);
 		return growsAt(hair.cover, hair.comb, (box.max.y - p.y) / size.y + uneven(p.x / size.x, p.z / size.z), ((p.z - mid.z) * 2) / (size.z || 1));
 	};
-	const wanted = Math.max(200, Math.round(level.strands * (0.15 + 0.85 * hair.density) * Math.min(1, level.heads / heads)));
+	const wanted = Math.max(200, Math.round((level.strands * (0.15 + 0.85 * hair.density)) / share));
 	const roots = scatterRoots(surface, wanted, 7, grows);
-	const ids = pickGuides(roots, level.guides);
+	const ids = pickGuides(roots, Math.ceil(level.guides / share));
 	if (!ids.length) return null;
-	const whole = scatterRoots(surface, 700, 3, () => true);
-	const field = fieldOf(whole, meshBox.min.toArray(), meshBox.max.toArray());
+	const version = g.attributes.position.version ?? 0;
+	let known = fields.get(g);
+	if (known?.version !== version) fields.set(g, (known = { version, field: fieldOf(scatterRoots(surface, 700, 3, () => true), meshBox.min.toArray(), meshBox.max.toArray()) }));
+	const field = /** @type {NonNullable<typeof known>} */ (known).field;
 
 	// ---- what each strand is
 	const n = roots.count;
@@ -136,6 +153,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	/** the Cinematic view's twin reads them (cinematic/hairCover.js) */
 	/** @type {any} */ (strands).strandUniforms = u;
 	strands.matrixAutoUpdate = false;
+	strands.frustumCulled = false; // only its own tick knows where it hangs: it looks for itself below
 	strands.raycast = () => {};
 	strands.castShadow = tier === 'pc';
 	strands.receiveShadow = true;
@@ -156,19 +174,25 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	const down = new THREE.Vector3(0, -1, 0).applyMatrix3(new THREE.Matrix3().setFromMatrix4(frame.clone().invert())).normalize();
 	const inverse = new THREE.Matrix3().setFromMatrix4(frame.clone().invert());
 	const gap = height * 0.018;
-	const share = Math.min(1, hair.cover);
+	const covered = Math.min(1, hair.cover);
 	/** @type {import('./hairCore.js').Hair} */
 	let now = hair;
 	let last = 0;
 	let left = 0;
 	let scale = 1;
 	const was = new THREE.Vector3();
+	/** the length and hold the guides were combed for */
+	let combed = '';
+	let settled = 0;
+	let shown = true;
+	/** no hair is better than a slow room: numbers that never come right, or an error @type {boolean} */
+	let broken = false;
 
 	function place() {
 		mesh.updateWorldMatrix(true, false);
 		for (let i = 0; i < count; i++) {
 			m4.copy(mesh.matrixWorld);
-			if (mesh.isSkinnedMesh && mesh.skeleton) {
+			if (skinned) {
 				const v = roots.vertex[ids[i]];
 				s4.elements.fill(0);
 				for (let k = 0; k < 4; k++) {
@@ -187,10 +211,12 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		scale = Math.cbrt(Math.abs(m4.fromArray(to).determinant())) || 1;
 	}
 
-	function comb() {
+	/** @param {boolean} keep the hair in the air stays where it is */
+	function comb(keep) {
 		const length = Math.max(0.01, now.length) * height;
 		combGuides(guides, roots, ids, to, back, field, {
 			length,
+			keep,
 			hold: now.hold,
 			down: down.toArray(),
 			gap,
@@ -200,7 +226,8 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			},
 			grip: (x, y, z) => (now.comb === 'down' ? 0 : Math.min(1, Math.max(0, (local(x, y, z).z - mid.z) / size.z) * 3))
 		}, (length * scale) / (POINTS - 1));
-		for (let i = 0; i < 90; i++) stepGuides(guides, to, back, field, { hold: now.hold, gravity: 1, damping: 6, wind: [0, 0, 0], gap }, STEP);
+		combed = now.length + '|' + now.hold;
+		for (let i = keep ? 90 : 0; i < 90; i++) stepGuides(guides, to, back, field, { hold: now.hold, gravity: 1, damping: 6, wind: [0, 0, 0], gap }, STEP);
 	}
 
 	/** @param {number} time ms */
@@ -208,9 +235,23 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		const dt = last ? Math.min(0.1, (time - last) / 1000) : 0;
 		if (last && dt < 0.002) return; // the second eye, a mirror: the same frame
 		last = time;
+		look();
+		if (!shown) return;
 		place();
-		const head = q3.set(to[12], to[13], to[14]);
-		if (!guides.ready || head.distanceTo(was) > JUMP * Math.max(1, scale) || !Number.isFinite(guides.points[count * POINTS * 3 - 1] + guides.points[POINTS * 3 - 1])) comb();
+		if (!to.every(Number.isFinite) || !back.every(Number.isFinite)) return void (shown = false);
+		if (!guides.ready) comb(false);
+		else {
+			const [x, y, z] = [to[12] - was.x, to[13] - was.y, to[14] - was.z];
+			// put somewhere else: the hair comes along as it hangs
+			if (Math.hypot(x, y, z) > JUMP * Math.max(1, scale))
+				for (const list of [guides.points, guides.before]) for (let i = 0; i < list.length; i += 3) [list[i], list[i + 1], list[i + 2]] = [list[i] + x, list[i + 1] + y, list[i + 2] + z];
+			if (combed !== now.length + '|' + now.hold) comb(true);
+		}
+		if (!guides.points.every(Number.isFinite)) {
+			if (++settled > 3) broken = true;
+			guides.ready = shown = false;
+			return;
+		}
 		was.set(to[12], to[13], to[14]);
 		// how wet, by what the same water does to a bone chain
 		const spring = soaked(holder, dry);
@@ -228,12 +269,11 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		u.hsWet.value = wet;
 		const tall = height * scale;
 		// wide enough that the coat covers: about ten hairs over every place
-		const width = (10 * share * Math.PI * tall * tall) / (n * Math.min(Math.max(now.length, 0.12), 0.8) * tall) / 1.6;
+		const width = (10 * covered * Math.PI * tall * tall) / (n * Math.min(Math.max(now.length, 0.12), 0.8) * tall) / 1.6;
 		u.hsForm.value.set(width, now.volume * 0.16 * tall * Math.min(1, now.length * 2), now.curl * 0.05 * tall, now.curl > 0 ? now.length * (1.2 + 2.6 * now.curl) : 0);
 		u.hsView.value.w = 0.5 + 0.2 * now.curl;
 		geometry.boundingSphere.center.set(to[12], to[13], to[14]);
-		geometry.boundingSphere.radius = tall * (1 + now.length * 1.2) + size.x + size.z;
-		look();
+		geometry.boundingSphere.radius = tall * (1.5 + now.length * 1.2) + Math.max(size.x, size.z) * (scale / unit);
 	}
 
 	/** what is worn on the head shows on the hair: its colour, its picture */
@@ -241,7 +281,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		const from = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
 		if (now.color) material.color.set(now.color);
 		else if (from.color) material.color.copy(from.color);
-		const map = surface.uv && !now.color ? (from.map ?? null) : null;
+		const map = hasUv && !now.color ? (from.map ?? null) : null;
 		if (material.map !== map) {
 			material.map = map;
 			material.needsUpdate = true;
@@ -249,7 +289,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		material.envMapIntensity = from.envMapIntensity ?? 1;
 		let seen = mesh.visible;
 		for (let o = mesh.parent; o && seen; o = o.parent) seen = o.visible;
-		geometry.instanceCount = seen ? n : 0;
+		shown = seen && !broken;
 	}
 
 	const px = new THREE.Vector2();
@@ -257,7 +297,21 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		const target = renderer.getRenderTarget();
 		const tall = target ? target.height : renderer.getDrawingBufferSize(px).y;
 		u.hsView.value.x = (camera.projectionMatrix.elements[5] * tall) / 2;
-		tick(performance.now());
+		try {
+			if (!broken) tick(performance.now());
+		} catch (e) {
+			broken = true;
+			shown = false;
+			console.log('long hair stopped', e);
+		}
+		// not in this picture: draw none here (it still throws its shadow, which is drawn before this)
+		sphere.copy(geometry.boundingSphere);
+		if (shown && camera.projectionMatrix) shown = frustum.setFromProjectionMatrix(m4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth).intersectsSphere(sphere);
+		geometry.instanceCount = shown ? n : 0;
+	};
+	strands.onAfterRender = () => {
+		look();
+		geometry.instanceCount = shown ? n : 0;
 	};
 
 	/** @param {import('./hairCore.js').Hair} h */

@@ -283,7 +283,7 @@ export function stepGuides(g, to, back, field, p, h) {
 
 /** Comb the guides: from each root along the comb, bending over to hang, round the head; then let them settle.
  * @param {Guides} g @param {Roots} roots @param {number[]} ids the roots that are guides @param {ArrayLike<number>} to @param {ArrayLike<number>} back
- * @param {Field} field @param {{ length: number, hold: number, comb: (x: number, y: number, z: number) => number[], grip?: (x: number, y: number, z: number) => number, down: number[], gap: number }} p mesh units, mesh space
+ * @param {Field} field @param {{ length: number, hold: number, keep?: boolean, comb: (x: number, y: number, z: number) => number[], grip?: (x: number, y: number, z: number) => number, down: number[], gap: number }} p mesh units, mesh space
  * @param {number} worldStep one link in metres */
 export function combGuides(g, roots, ids, to, back, field, p, worldStep) {
 	g.step = worldStep;
@@ -309,7 +309,8 @@ export function combGuides(g, roots, ids, to, back, field, p, worldStep) {
 			if (deep > 0) for (let q = 0; q < 3; q++) at[q] += hit[q + 1] * deep;
 			g.rest.set(at, o + k * 3);
 		}
-		for (let k = 0; k < POINTS; k++) {
+		// a slider moved: the hair in the air finds its new length and shape by itself
+		for (let k = 0; k < POINTS && !(p.keep && g.ready); k++) {
 			carry(to, i * 16, g.rest[o + k * 3], g.rest[o + k * 3 + 1], g.rest[o + k * 3 + 2], a3);
 			g.points.set(a3, o + k * 3);
 			g.before.set(a3, o + k * 3);

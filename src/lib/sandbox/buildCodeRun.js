@@ -60,7 +60,7 @@ export function readBuffers(guest, table, keys, maxBytes) {
 }
 
 /**
- * @param {{code: string, seed?: number, name?: string}} job @param {{runMs?: number}} [opts]
+ * @param {{code: string, seed?: number, name?: string}} job @param {{runMs?: number, surfaceMs?: number}} [opts]
  * @returns {Promise<any>} `{glb, ...facts}` or `{error, line?, source?, log?}`
  */
 export async function runBuildProgram(job, opts = {}) {
@@ -123,8 +123,20 @@ export async function runBuildProgram(job, opts = {}) {
 		const runMs = Math.round(performance.now() - t0);
 		const build = validateBuild(meta, buffers);
 		if ('error' in build) return { ...build, ...log };
+		/** @type {string[] | undefined} what the surface helpers did, or could not do */
+		let surfaces;
+		// three and the solvers come only when a program asks for them
+		const marks = build.shade || build.wears.length || build.materials.some((m) => m.relief) || build.items.some((it) => it.drape);
+		const surface = marks ? await import('./buildSurfaces.js') : null;
+		const end = performance.now() + (opts.surfaceMs ?? surface?.SURFACE_MS ?? 0);
+		if (surface) {
+			const shaped = surface.shapeSurfaces(build, end);
+			if ('error' in shaped) return { ...shaped, ...log };
+			surfaces = shaped.notes;
+		}
 		const made = assembleBuild(build);
 		if ('error' in made) return { ...made, ...log };
+		if (surface && surfaces) surface.shadeSurfaces(build, made, end, surfaces);
 		const glb = await buildGlb(build, made, String(job.name || 'Built object'));
 		if (glb.length > BUILD_LIMITS.glb) return { error: 'the result is ' + Math.round(glb.length / 1048576) + ' MB, at most ' + BUILD_LIMITS.glb / 1048576 + ' MB: use smaller textures', ...log };
 		return {
@@ -135,6 +147,7 @@ export async function runBuildProgram(job, opts = {}) {
 			textures: build.textures.map((t) => t.w + 'x' + t.h),
 			bounds: made.bounds,
 			loose: made.loose,
+			...(surfaces?.length ? { surfaces: surfaces.slice(0, 24) } : {}),
 			runMs,
 			totalMs: Math.round(performance.now() - t0),
 			...log

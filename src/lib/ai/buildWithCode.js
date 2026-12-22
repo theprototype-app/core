@@ -64,6 +64,7 @@ async function build(job, model, fresh) {
 		...(made.textures.length ? { textures: made.textures } : {}),
 		bounds: made.bounds,
 		...(loose === null ? { pieces: 'not measured (too much surface)' } : { pieces: loose.pieces, touchingNothing: loose.loose, ...(loose.looseCount > loose.loose.length ? { touchingNothingMore: loose.looseCount - loose.loose.length } : {}) }),
+		...(made.surfaces ? { surfaces: made.surfaces } : {}),
 		...(made.log ? { log: made.log } : {}),
 		ms: made.totalMs,
 		...(placed.warnings ? { warnings: placed.warnings } : {}),

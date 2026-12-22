@@ -71,6 +71,7 @@ describe('soft shading in vertex colours', () => {
 		const r = await shade(model);
 		expect(r.updated.map((u) => u.mesh)).toEqual([p.uuid]);
 		expect(greens(c).every((v) => v === 1)).toBe(true);
+		expect(r.skipped[0].reason).toMatch(/white vertex colours/);
 	});
 	it('a wearer outside the call keeps the whole set out', async () => {
 		const one = new THREE.MeshStandardMaterial();
@@ -88,6 +89,8 @@ describe('soft shading in vertex colours', () => {
 		expect((await shade(p)).updated[0].ok).toBe(true);
 		const c = p.geometry.attributes.color;
 		for (let i = 0; i < c.count; i++) expect([c.getX(i), c.getY(i), c.getZ(i)]).toEqual([1, 0, 0]);
+		expect(c.itemSize).toBe(4);
+		expect(c.getW(0)).toBe(1);
 	});
 	it('writes nothing when somebody took the object, or what it stands in, meanwhile', async () => {
 		const parent = new THREE.Group();

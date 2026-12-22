@@ -93,7 +93,7 @@ import {
 	RULE_MAX_EDGES,
 	RULE_MAX_WORK
 } from './meshPaintCore.js';
-import { MAX_SNAPSHOT } from './meshBudget';
+import { MAX_SNAPSHOT, tooLargeMessage } from './meshBudget';
 import { quantizePoint } from './meshPaintWire.js';
 import { notePointer, mayDraw } from './penInput';
 
@@ -708,11 +708,17 @@ async function openStroke(spec, local) {
 		if (!pos) return null;
 		let attr = geometry.attributes.color;
 		const hadColors = !!attr;
+		/** an imported model's own attribute (four parts, or packed), put back when the stroke is abandoned */
+		let original = null;
+		/** @type {Float32Array | null} its fourth part, which paint leaves alone */
+		let alpha = null;
 		if (!attr) {
 			attr = new THREE.BufferAttribute(new Float32Array(pos.count * 3).fill(1), 3);
 			geometry.setAttribute('color', attr);
 		} else if (attr.itemSize !== 3 || !(attr.array instanceof Float32Array) || attr.isInterleavedBufferAttribute) {
-			// an imported model's four-part or packed colours: plain red, green, blue numbers, as the commit sends them
+			// painted as plain red, green, blue numbers; the commit puts the fourth part back beside them
+			original = attr;
+			if (attr.itemSize === 4) alpha = Float32Array.from({ length: pos.count }, (_, i) => attr.getW(i));
 			const plain = new Float32Array(pos.count * 3);
 			for (let i = 0; i < pos.count; i++) plain.set([attr.getX(i), attr.getY(i), attr.getZ(i)], i * 3);
 			attr = new THREE.BufferAttribute(plain, 3);
@@ -730,6 +736,8 @@ async function openStroke(spec, local) {
 			normals: geometry.attributes.normal?.array ?? null,
 			attr,
 			hadColors,
+			original,
+			alpha,
 			wasVertexColors,
 			base: new Float32Array(attr.array),
 			out: attr.array,
@@ -1033,6 +1041,13 @@ export function endStroke() {
 	peer?.send({ type: 'meshpaintend', id: s.id });
 	present(s);
 	const ok = s.dabs > 0 ? commit(s) : (cancelOpened(s), false);
+	if (!ok && s.dabs > 0 && s.vertex) {
+		// it could not be sent: nobody else has it, so it does not stay here either
+		cancelOpened(s);
+		const g = s.object.geometry;
+		const floats = (g.index ? g.index.count : g.attributes.position.count) * 3;
+		if (floats > MAX_SNAPSHOT) showToast(tooLargeMessage(floats, 'painted mesh'));
+	}
 	release(s);
 	// the stroke as a peer received it (spec + every rounded point), so a suite can REPLAY it and compare pixels
 	lastStroke = { id: s.id, uuid: s.uuid, slot: s.slot, sp: s.sp, ch: s.ch, c: s.c, r: s.r, b: s.b, pm: s.pm, n: s.n, dabs: s.dabs, committed: ok, points: s.points.length <= 2048 ? s.points.map((/** @type {number[]} */ p) => [...p]) : null };
@@ -1067,6 +1082,7 @@ function cancelOpened(s) {
 			material.needsUpdate = true;
 		}
 		if (!v.hadColors) s.object.geometry.deleteAttribute('color');
+		else if (v.original) s.object.geometry.setAttribute('color', v.original);
 		pokeScene();
 		return;
 	}
@@ -1127,12 +1143,12 @@ function commitVertex(s) {
 	const expand = (/** @type {Float32Array} */ src) => {
 		const index = geometry.index;
 		const count = index ? index.count : geometry.attributes.position.count;
-		const out = new Array(count * 3);
+		const size = v.alpha ? 4 : 3;
+		const out = new Array(count * size);
 		for (let i = 0; i < count; i++) {
 			const j = index ? index.getX(i) : i;
-			out[i * 3] = src[j * 3];
-			out[i * 3 + 1] = src[j * 3 + 1];
-			out[i * 3 + 2] = src[j * 3 + 2];
+			for (let k = 0; k < 3; k++) out[i * size + k] = src[j * 3 + k];
+			if (v.alpha) out[i * size + 3] = v.alpha[j];
 		}
 		return out;
 	};
@@ -1389,8 +1405,9 @@ function rasterRule(s, model, rule, grid, w, upY, patch) {
 				const c = [(Q[o] + Q[o + 3] + Q[o + 6]) / 3, (Q[o + 1] + Q[o + 4] + Q[o + 7]) / 3, (Q[o + 2] + Q[o + 5] + Q[o + 8]) / 3];
 				let rad = 0;
 				for (let k = 0; k < 3; k++) rad = Math.max(rad, Math.hypot(Q[o + k * 3] - c[0], Q[o + k * 3 + 1] - c[1], Q[o + k * 3 + 2] - c[2]));
-				if (nearestSegment(grid, c, w + rad) === Infinity) continue;
+				const near = nearestSegment(grid, c, w + rad);
 				if (grid.work > RULE_MAX_WORK) return -1;
+				if (near === Infinity) continue;
 			}
 			const x0 = Math.max(0, Math.floor(Math.min(pts[0][0], pts[1][0], pts[2][0])));
 			const x1 = Math.min(W - 1, Math.ceil(Math.max(pts[0][0], pts[1][0], pts[2][0])));

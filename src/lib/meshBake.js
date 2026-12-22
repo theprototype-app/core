@@ -118,13 +118,14 @@ export function contactGrid(object, width) {
 	/** @type {any} */
 	const hit = {};
 	let asked = 0;
-	const until = performance.now() + CONTACT_MS;
+	let until = 0; // from the first question: a dialog may stand between this and the painting
 	const grid = {
 		work: 0,
 		objects: meshes.length,
 		near(/** @type {number[]} */ p, /** @type {number} */ r) {
 			if (!bvh) return Infinity;
 			// too long by the clock: past any limit the painter has, so it stops and says so
+			until ||= performance.now() + CONTACT_MS;
 			if ((++asked & 255) === 0 && performance.now() > until) grid.work = Infinity;
 			return bvh.closestPointToPoint(q.fromArray(p).applyMatrix4(m), hit, 0, r * s) && hit.distance <= r * s ? hit.distance / s : Infinity;
 		}
@@ -367,7 +368,7 @@ export async function addRelief(uuid, slot, opts, refused = () => null) {
  * Bake the target's normal and/or AO maps from the detailed mesh, in workers. Both maps are ONE undo step, sent to
  * every peer and saved with the scene.
  * @param {string} targetUuid @param {string | null} sourceUuid null = the target's own AO
- * @param {{slot?: number, size?: number, want?: string[], samples?: number, distance?: number, reach?: number, around?: boolean, onProgress?: (share: number) => void}} [opts]
+ * @param {{slot?: number, size?: number, want?: string[], samples?: number, distance?: number, reach?: number, around?: boolean, ms?: number, refused?: () => string | null, onProgress?: (share: number) => void}} [opts]
  * @returns {Promise<{error: string} | {size: number, maps: string[], covered: number, hitShare: number, ms: number, distance: number}>}
  */
 export async function bakeMeshMaps(targetUuid, sourceUuid, opts = {}) {
@@ -402,9 +403,13 @@ export async function bakeMeshMaps(targetUuid, sourceUuid, opts = {}) {
 		}
 	};
 	let parts;
+	/** @type {any} */
+	let timer;
 	try {
 		parts = await new Promise((resolve, reject) => {
 			stop = (reason) => reject(new Error(reason));
+			// only a call that somebody waits for has a limit; a person sees the progress and can cancel
+			if (opts.ms !== undefined) timer = setTimeout(() => stop('It took too long and was stopped; nothing changed. Use a smaller size, fewer samples or fewer objects'), Math.max(0, opts.ms));
 			Promise.all(
 				bands.map(
 					(rows, i) =>
@@ -429,6 +434,7 @@ export async function bakeMeshMaps(targetUuid, sourceUuid, opts = {}) {
 	} catch (error) {
 		return { error: cancelled ? 'The bake was cancelled' : String(/** @type {any} */ (error)?.message ?? error) };
 	} finally {
+		clearTimeout(timer);
 		for (const w of workers) w.terminate();
 		running = null;
 	}
@@ -454,6 +460,8 @@ export async function bakeMeshMaps(targetUuid, sourceUuid, opts = {}) {
 		if (!png) return { error: 'The baked image could not be saved' };
 		images.push([MAP_KEY[/** @type {'normal' | 'ao'} */ (w)], png]);
 	}
+	const no = objectOf(targetUuid) !== t.target ? 'The object changed meanwhile; try again' : opts.refused?.();
+	if (no) return { error: no };
 	const own = !historyBatchOpen();
 	if (own) beginHistoryBatch();
 	let applied = 0;

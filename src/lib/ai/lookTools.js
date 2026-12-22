@@ -1637,6 +1637,8 @@ async function bakeMeshMapsTool(args) {
 	const updated = [];
 	/** @type {any[]} */
 	const skipped = [];
+	const until = performance.now() + SHADE_CALL_MS;
+	const wearersOf = await mapWearers();
 	for (const uuid of uuids) {
 		const object = objectOf(uuid);
 		const locked = object ? lockSkip(uuid, object) : refProblem(uuid);
@@ -1650,7 +1652,15 @@ async function bakeMeshMapsTool(args) {
 			skipped.push({ uuid, reason: 'no material slot ' + JSON.stringify(args.slot) + ' (list_materials names them)' });
 			continue;
 		}
+		const refused = () => writeRefusal(uuid, object, object, wearersOf(object, slot));
+		const no = refused();
+		if (no) {
+			skipped.push({ uuid, reason: no });
+			continue;
+		}
 		const done = await bakeMeshMaps(uuid, from, {
+			ms: until - performance.now(),
+			refused,
 			slot,
 			want: maps,
 			size: typeof args?.size === 'number' ? args.size : undefined,
@@ -1685,6 +1695,14 @@ function writeRefusal(uuid, object, mesh, linked = []) {
 		if (other && other !== mesh && (lockSkip(id, other) || heldInTree(other))) return 'somebody holds another object that wears the same material';
 	}
 	return null;
+}
+
+/** Who else a map written to one slot reaches: objects sharing the material, and slots linked to it.
+ * @returns {Promise<(mesh: any, slot: number) => string[]>} */
+async function mapWearers() {
+	const { objectsSharing, materialIdOf } = await import('$lib/materialSharing');
+	const { linkedOthers } = await import('$lib/slotLinks.js');
+	return (mesh, slot) => [...objectsSharing(materialIdOf(mesh)), ...linkedOthers(mesh, slot).map((/** @type {any} */ h) => h.object)].map((o) => o.uuid);
 }
 
 /** how long all the measuring of one call may take (the caller stops waiting at 150 s) */
@@ -1738,7 +1756,8 @@ async function shadeVerticesTool(uuids, args, reach) {
 	const all = get(objectsGroup);
 	const wearers = new Map();
 	all?.traverse?.((/** @type {any} */ o) => {
-		if (o.isMesh && o.material && !Array.isArray(o.material) && !o.geometry?.attributes?.color) wearers.set(o.material, [...(wearers.get(o.material) ?? []), o]);
+		if (!o.isMesh || o.geometry?.attributes?.color) return;
+		for (const m of new Set([o.material].flat())) if (m) wearers.set(m, [...(wearers.get(m) ?? []), o]);
 	});
 	/** @type {any[]} */
 	const updated = [];
@@ -1762,7 +1781,10 @@ async function shadeVerticesTool(uuids, args, reach) {
 			const res = gone ? { error: gone } : await shadeVertices(mesh.uuid, m, strength);
 			const who = { uuid, ...(mesh.uuid !== uuid ? { mesh: mesh.uuid } : {}) };
 			if ('error' in res) skipped.push({ ...who, reason: res.error });
-			else if (!plain) updated.push({ ...who, ok: true, reach: r3(m.reach), near: m.near, darkest: r3(1 - res.darkest) });
+			else if (plain) {
+				const row = skipped.find((r) => (r.mesh ?? r.uuid) === mesh.uuid);
+				if (row) row.reason += '. It got plain white vertex colours, because it wears one material with a shaded part';
+			} else updated.push({ ...who, ok: true, reach: r3(m.reach), near: m.near, darkest: r3(1 - res.darkest) });
 		}
 	} finally {
 		if (own) endHistoryBatch('Soft shading');
@@ -1798,11 +1820,11 @@ async function addReliefTool(args) {
 	}
 	if (rows.length > MAX_RELIEFS) return { error: 'that is ' + rows.length + ' materials; at most ' + MAX_RELIEFS + ' in one call' };
 	const { addRelief } = await import('$lib/meshBake.js');
-	const { objectsSharing, materialIdOf } = await import('$lib/materialSharing');
+	const wearersOf = await mapWearers();
 	for (const { uuid, object, mesh } of rows) {
 		const who = { uuid, ...(mesh.uuid !== uuid ? { mesh: mesh.uuid } : {}) };
 		const slot = args?.slot === undefined || args?.slot === null ? 0 : slotRefIndex(mh.materialsOf(mesh), args.slot);
-		const refused = () => writeRefusal(uuid, object, mesh, objectsSharing(String(materialIdOf(mesh) ?? '')).map((o) => o.uuid));
+		const refused = () => writeRefusal(uuid, object, mesh, wearersOf(mesh, Math.max(0, slot)));
 		const locked = refused();
 		const r = locked ? { error: locked } : slot < 0 ? { error: 'no material slot ' + JSON.stringify(args.slot) + ' (list_materials names them)' } : await addRelief(mesh.uuid, slot, args, refused);
 		if (r.error) skipped.push({ ...who, reason: r.error });
@@ -1841,7 +1863,6 @@ async function drapeClothTool(args) {
 		for (let k = 0; k < 3; k++) after[i * 3 + k] = r.position[j * 3 + k];
 	}
 	if (!fe.commitMeshGeoSnapshot(uuid, before, after)) return { error: 'the draped mesh is too large to sync' };
-	import('$lib/physics').then((m) => m.physicsShapeChanged(uuid)); // a running simulation collides with the new folds
 	return {
 		object: uuid,
 		ok: true,

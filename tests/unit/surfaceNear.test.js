@@ -41,6 +41,7 @@ describe('nearbyMeshes and contactGrid', () => {
 	it('stops by the clock', () => {
 		const [a] = scene(box(0, 0, 0), box(1.01, 0, 0));
 		const g = contactGrid(a, 0.1);
+		g.near([0.5, 0, 0], 0.1); // the clock starts here, not when the grid is made
 		const now = vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 60000);
 		for (let i = 0; i < 300; i++) g.near([0.5, 0, 0], 0.1);
 		now.mockRestore();

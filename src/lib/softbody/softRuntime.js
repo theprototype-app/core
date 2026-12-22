@@ -220,8 +220,15 @@ function undress(it) {
 	it.dressed = false;
 }
 
-/** cloth is thinner than a shadow map's step: its shadow starts a little behind it, or it stripes itself */
-const shade = new THREE.MeshDepthMaterial({ polygonOffset: true, polygonOffsetFactor: 8, polygonOffsetUnits: 16 });
+/** cloth folds are a few steps of a shadow map deep, so their shadow on each other comes out as saw teeth: a cloth's shadow
+ *  starts SHADE metres behind it. Folds do not shade each other, nor does a cloth what it lies on. */
+const SHADE = 0.1;
+const shade = new THREE.MeshDepthMaterial({ polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 4 });
+shade.onBeforeCompile = (shader) => {
+	shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+	mvPosition.z -= ${SHADE};
+	gl_Position = projectionMatrix * mvPosition;`);
+};
 
 /** @param {any} it @param {any} geometry @param {number} [links] */
 function surfaceFor(it, geometry, links) {

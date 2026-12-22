@@ -12,6 +12,7 @@
 
 import { get } from 'svelte/store';
 import { peers, userdata, showToast, notificationActions, showAskToast, withdrawAskToast } from '../../stores/appStore.js';
+import { armActions } from '../askArm.js';
 import { rolesInfo } from '$lib/cloudHooks';
 import { sessionHost } from '$lib/connectionState';
 import { isAgentPeer, inviteIdOf, invites, admittedAgent, admittedInviteOf, noteAdmittedLeft } from '$lib/inviteStore';
@@ -238,13 +239,14 @@ function waitFor(ask, seconds) {
  * @param {string} [yes] the allowing button (team-demo-fixes: 'Allow once')
  * @param {string} [holds] who waits on this card (agent-status-rows: the Activity tab's "waiting for you" row) */
 function promptHere(text, answer, no = 'Deny', more = [], sub = '', yes = 'Allow', holds = '') {
+	// the toast's buttons answer after a short wait and only to a real press (askArm.js)
 	return showToast(
 		text,
-		[
+		armActions([
 			{ label: yes, action: () => answer(true) },
 			...more,
 			{ label: no, action: () => answer(false) }
-		],
+		]),
 		{ keep: true, sub, holds }
 	);
 }

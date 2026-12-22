@@ -23,6 +23,7 @@ import { coarsePointer } from '$lib/inputDevice'; // phone-polish item 5: the pa
     import { armExplorerSceneSave, explorerClose } from '../../stores/appStore'
     import { failedInviteJoins } from '$lib/inviteStore'
     import { peers, loading, loadingcount, pendingApprovals, waitingForApproval, userdata, toastStore, fixLight, showSidebar, specatorMode, restorePanels, appNotice, connectDrawerOpen, connectDrawerTab, toastsInDrawerOnly, showInfoToast, dismissToastById } from '../../stores/appStore'
+    import { pressAllowed } from '$lib/askArm.js'
     // P2: the watch banner says when the watched peer's look CANNOT be adopted (the
     // P1 rule: a scoped feature must say on its own surface when it takes no effect)
     import { peerLooks, watchLookNote } from '$lib/lookPresence'
@@ -267,6 +268,19 @@ function dismiss(toast: any) {
     const id = toast && typeof toast === 'object' ? toast.id : undefined;
     $toastStore = $toastStore.filter((t) => t !== toast && !(id && t && typeof t === 'object' && t.id === id));
 }
+/** an armed ask button (askArm.js) is disabled until its wait is over */
+function armWait(node: HTMLButtonElement, entry: any) {
+	let t: any = 0;
+	const set = (e: any) => {
+		clearTimeout(t);
+		const left = typeof e?.armAt === 'number' ? e.armAt - performance.now() : 0;
+		node.disabled = left > 0;
+		if (left > 0) t = setTimeout(() => (node.disabled = false), left + 20);
+	};
+	set(entry);
+	return { update: set, destroy: () => clearTimeout(t) };
+}
+
 function autoDismiss(node: any, toast: any) {
     if (toast?.sticky) return {}; // 15-L: info prompts wait for the user
     if (toast?.kind === 'undo') return {}; // 37 R25: undoToast.js owns this one's lifetime
@@ -713,7 +727,10 @@ style="z-index: var(--z-toast-low); pointer-events: none;"
 						<button
 							class="tp-toast-action"
 							class:tp-toast-action--plain={!!toast?.source}
-							onclick={() => {
+							use:armWait={entry}
+							onclick={(e) => {
+								// an AI app's question: no answer before its wait is over, and only from a real press
+								if (!pressAllowed(entry, e)) return;
 								entry.action();
 								if (!entry.keepOpen) dismiss(toast);
 							}}>{entry.label}</button
@@ -845,6 +862,7 @@ style="z-index: var(--z-toast-low); pointer-events: none;"
     .tp-toast-progress-fill { height: 100%; border-radius: inherit; background: var(--ink-good); transition: width 0.2s ease; }
     .tp-toast-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 6px; }
     .tp-toast-action { font-size: var(--fs-desc); font-weight: 500; color: var(--accent-text); background: transparent; border: 0; cursor: pointer; padding: 0; }
+    .tp-toast-action:disabled { opacity: 0.5; cursor: default; }
     .tp-toast-action:hover { text-decoration: underline; }
     /* mac-play-notices-3: a module's / plugin's / scene script's toast: its source line, neutral icon and plain buttons */
     .tp-toast-src { font-size: var(--fs-badge); color: var(--text-muted); line-height: 1.4; overflow-wrap: anywhere; }

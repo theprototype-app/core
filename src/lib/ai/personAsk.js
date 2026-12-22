@@ -16,6 +16,7 @@
 // questions (a reload forgets them, and the agent then simply asks again).
 
 import { showAskToast, withdrawAskToast } from '../../stores/appStore.js';
+import { armActions } from '../askArm.js';
 import { askKey, callerOf, ownerOf, questionId } from '../agent/confirmCore.js';
 import { announceAsk } from './askVisible.js';
 import { whileAsking } from '../askWait.js';
@@ -259,7 +260,7 @@ export async function askPerson(tool, args, q) {
 		const row = q.pressOnly ? null : stillAskedBySafety(owner, { tool, destructive: q.destructive, who }) ? safetyRowOf({ tool, destructive: q.destructive }) : null;
 		const what = String(q.summary ?? '').trim();
 		const still = !row ? '' : row === 'removing' ? fillWords(TRUST_WORDS.removingAsk, { what: what ? what[0].toUpperCase() + what.slice(1) : q.prompt }) : TRUST_WORDS.safety.stillAsked;
-		showAskToast(ask.toastId, q.prompt, buttons, undefined, { holds: 'Your AI app', sub: [q.sub, still].filter(Boolean).join(' ') || undefined });
+		showAskToast(ask.toastId, q.prompt, armActions(buttons), undefined, { holds: 'Your AI app', sub: [q.sub, still].filter(Boolean).join(' ') || undefined });
 	}
 	setTimeout(() => statusOf(ask), ASK_TTL_MS + 50);
 	// ask-visible: a soft sound, a Chat line, and (hands-free) the question spoken; what is asked is untouched

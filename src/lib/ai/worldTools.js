@@ -130,7 +130,7 @@ async function photoImage(photo) {
 }
 
 /** set_material's map names -> the material's map keys (105-noise: the noise defaults are per row) */
-const MAP_ROW_KEYS = { albedo: 'map', normal: 'normalMap', roughness: 'roughnessMap', metalness: 'metalnessMap', emissive: 'emissiveMap', ao: 'aoMap' };
+const MAP_ROW_KEYS = { albedo: 'map', normal: 'normalMap', roughness: 'roughnessMap', metalness: 'metalnessMap', emissive: 'emissiveMap', ao: 'aoMap', height: 'bumpMap' };
 
 /**
  * 105-noise: a generated noise texture → a library image (the same add_image path as a pattern: encoded, hashed,

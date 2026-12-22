@@ -95,7 +95,9 @@ void tpRelief( vec3 P ) {
 	tpRelAB = full * amount * t;
 	#ifdef TP_RELIEF_CUT
 		// the texture's own 0 to 1 is the face: a ray that leaves it met no stone. A face that repeats past 1 has no edge here
-		if ( all( greaterThanEqual( vUv, vec2( 0.0 ) ) ) && all( lessThanEqual( vUv, vec2( 1.0 ) ) ) ) {
+		// (a pixel on the mesh's edge reads a hair past 0 or 1: it belongs to the face)
+		vec2 rim = fwidth( vUv );
+		if ( all( greaterThanEqual( vUv, - rim ) ) && all( lessThanEqual( vUv, 1.0 + rim ) ) ) {
 			vec2 at = vUv + dFdx( vUv ) * tpRelAB.x + dFdy( vUv ) * tpRelAB.y;
 			if ( any( lessThan( at, vec2( 0.0 ) ) ) || any( greaterThan( at, vec2( 1.0 ) ) ) ) discard;
 		}

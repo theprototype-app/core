@@ -1,4 +1,4 @@
-// DEEP RELIEF, THE LIVE HALF (lazy: arrayTick.js imports it the first time a material in the scene has it). It keeps the
+// DEEP RELIEF, THE LIVE HALF (lazy: reliefGate.js imports it the first time a material in the scene has it). It keeps the
 // shader defines of reliefShader.js on every material that asks for relief, and off the others. Nothing runs per frame:
 // the walk is all in the fragment shader, from state every peer already has. Visual only: no object, message or save
 // changes here (defines are never saved).
@@ -18,13 +18,16 @@ let marked = new Map();
 let forced = null;
 /** @type {any} */
 let timer = null;
+const MAPS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap', 'bumpMap'];
+const REPEAT = 1000, MIRROR = 1002; // three's wrap modes
 let scans = 0;
 let compiles = 0;
 
 /** only three's physical shader has the blocks @param {any} m */
 export const takesRelief = (m) => m?.type === 'MeshStandardMaterial' || m?.type === 'MeshPhysicalMaterial';
 
-/** What this device draws: a PC walks in full, a phone or a headset a short walk near the eye. */
+/** What this device draws: a PC walks in full, a phone or a headset a short walk near the eye.
+ * @returns {'full' | 'low' | 'off'} */
 export function reliefLevel() {
 	return forced ?? (shadowTier(get(globalRenderer)) === 'pc' ? 'full' : 'low');
 }
@@ -43,6 +46,13 @@ function mark(material, relief, level) {
 	material.defines = defines;
 	material.needsUpdate = true;
 	compiles++;
+	// the walk looks past the edge of the picture: it must find the picture again there, not its last pixel drawn out
+	for (const key of MAPS) {
+		const t = material[key];
+		if (!t || (t.wrapS === REPEAT && t.wrapT === REPEAT) || t.wrapS === MIRROR || t.wrapT === MIRROR) continue;
+		t.wrapS = t.wrapT = REPEAT;
+		t.needsUpdate = true;
+	}
 	return { sig, keys };
 }
 
@@ -74,7 +84,7 @@ export function scanRelief() {
 	return next.size;
 }
 
-/** @param {number} ms */
+/** @param {number} ms @returns {void} */
 function later(ms) {
 	clearTimeout(timer);
 	timer = setTimeout(() => {
@@ -84,17 +94,60 @@ function later(ms) {
 	}, ms);
 }
 
-/** @param {typeof forced} level null = by device */
+/** @param {null | 'full' | 'low' | 'off'} level null = by device */
 export function forceReliefLevel(level) {
 	forced = level;
 	scanRelief();
+}
+
+// ---- a node drives the depth (Relief Depth) -----------------------------------------------------------------------
+/** how long a driven depth holds after its node last ticked (ms) */
+const HOLD_MS = 250;
+/** mesh -> the share of its own depth drawn now @type {Map<any, {amount: number, until: number, before: any, after: any}>} */
+const driven = new Map();
+
+/**
+ * Draw this object's relief at `amount` (0 to 1) of its own depth, for as long as the node keeps saying so. The number
+ * is swapped in for the draw call only, so a save, an undo or a peer never meets it.
+ * @param {any} object @param {any} amount
+ */
+export function noteDepth(object, amount) {
+	const n = Number(amount);
+	if (!object?.traverse || !Number.isFinite(n)) return;
+	const until = performance.now() + HOLD_MS;
+	object.traverse((/** @type {any} */ mesh) => {
+		if (!mesh.isMesh) return;
+		const had = driven.get(mesh);
+		if (had) {
+			had.amount = Math.min(1, Math.max(0, n));
+			had.until = until;
+			return;
+		}
+		if (![mesh.material].flat().some((m) => m?.userData?.relief)) return;
+		const rec = { amount: Math.min(1, Math.max(0, n)), until, before: mesh.onBeforeRender, after: mesh.onAfterRender };
+		driven.set(mesh, rec);
+		let own = 0;
+		mesh.onBeforeRender = function (/** @type {any[]} */ ...a) {
+			rec.before.apply(this, a);
+			own = a[4]?.bumpScale;
+			if (own !== undefined) a[4].bumpScale = own * rec.amount;
+		};
+		mesh.onAfterRender = function (/** @type {any[]} */ ...a) {
+			if (own !== undefined) a[4].bumpScale = own;
+			rec.after.apply(this, a);
+			if (performance.now() <= rec.until) return;
+			mesh.onBeforeRender = rec.before;
+			mesh.onAfterRender = rec.after;
+			driven.delete(mesh);
+		};
+	});
 }
 
 /** the materials drawing relief right now (the Cinematic view reads them) */
 export const reliefMarks = () => marked;
 
 export function reliefDebug() {
-	return { marked: marked.size, level: reliefLevel(), scans, compiles };
+	return { marked: marked.size, driven: driven.size, level: reliefLevel(), scans, compiles };
 }
 
 installReliefShader();

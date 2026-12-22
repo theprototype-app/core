@@ -176,6 +176,11 @@
 					onchange={(value) => fan('Normal strength', (uuid) => setNormalStrength(uuid, value, materialSlot))}
 				/>
 			{/if}
+			{#if slot.key === 'bumpMap'}
+				{#await import('./ReliefRows.svelte') then { default: ReliefRows }}
+					<ReliefRows {material} {uuids} filled={slot.filled} {materialSlot} {fan} {refresh} />
+				{/await}
+			{/if}
 			{#if slot.key === 'aoMap' && slot.filled}
 				<SliderRow
 					id="map-ao-strength"

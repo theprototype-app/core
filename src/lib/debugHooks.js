@@ -141,6 +141,8 @@ export const DEBUG_HOOKS = [
 	['historyGesture', () => import('./historyGesture')],
 	['materialsHandler', () => import('./materialsHandler')],
 	['materialMaps', () => import('./materialMaps')],
+	['reliefRuntime', () => import('./relief/reliefRuntime.js')],
+	['reliefActions', () => import('./relief/reliefActions.js')],
 	// 105-slots: slotsOf, removeSlot / moveSlot / renameSlot / duplicateSlot / setSlotOff / replaceSlotMaterial
 	['materialSlots', () => import('./materialSlots.js')],
 	['slotDraw', () => import('./slotDraw.js')],

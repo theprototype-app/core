@@ -660,6 +660,13 @@ async function applyAiMaterialParams(uuid, params) {
 			if (!blob || !(await setObjectsMapSlot([uuid], key, blob))) errors.push(key + ': the image could not be read');
 			continue;
 		}
+		if (key === 'relief') {
+			const { askRelief } = await import('$lib/relief/reliefActions.js');
+			const r = await askRelief([uuid], value, 0, (id) => lockSkip(id, objectOf(id)));
+			if ('error' in r) errors.push(r.error);
+			else errors.push(...r.skipped.map((s) => 'relief: ' + s.reason));
+			continue;
+		}
 		if (key === 'texTransform') {
 			const { setTexTransform } = await import('$lib/materialMaps');
 			if (!setTexTransform(uuid, /** @type {any} */ (value))) errors.push('texTransform: takes { repeat: [u, v], offset: [u, v], rotation: radians }');

@@ -18,7 +18,9 @@ export const MAP_SLOTS = /** @type {Record<string, string>} */ (
 		emissive: 'emissiveMap',
 		emissiveMap: 'emissiveMap',
 		ao: 'aoMap',
-		aoMap: 'aoMap'
+		aoMap: 'aoMap',
+		height: 'bumpMap',
+		bumpMap: 'bumpMap'
 	})
 );
 
@@ -29,7 +31,8 @@ export const SLOT_WORD = /** @type {Record<string, string>} */ ({
 	roughnessMap: 'roughness',
 	metalnessMap: 'metalness',
 	emissiveMap: 'emissive',
-	aoMap: 'ao'
+	aoMap: 'ao',
+	bumpMap: 'height'
 });
 
 /** slots holding COLOUR data (sRGB); the rest are raw numbers */

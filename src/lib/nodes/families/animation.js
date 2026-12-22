@@ -583,6 +583,20 @@ export default {
 			},
 			card: 'AnimationNode'
 		},
+		// RELIEF DEPTH: how much of its own deep relief an object shows (relief/reliefRuntime.js)
+		{
+			type: 'reliefdepth',
+			label: 'Relief Depth',
+			defaults: { amount: 1 },
+			params: [{ key: 'amount', kind: 'range', min: 0, max: 1, step: 0.01, doc: '0 = flat, 1 = its full depth' }],
+			sockets: { out: 'effect', in: { amount: 'number' } },
+			aliases: ['depth', 'emboss'],
+			flags: ['poseFree', 'directTarget'],
+			tick(anim, { object, data }, rt) {
+				rt.relief().then((/** @type {any} */ m) => m?.noteDepth(object, data.amount));
+			},
+			card: 'AnimationNode'
+		},
 		// 85 N5: FLOWING WATER — the material's maps scroll with the current and the surface swells;
 		// a mesh with no normal map borrows the procedural ripples (the Water preset's)
 		{

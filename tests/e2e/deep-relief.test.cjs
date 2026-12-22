@@ -207,6 +207,7 @@ h.run(async () => {
 			return Array.from({ length: N * N }, (_, i) => (px[i * 4] + px[i * 4 + 1] + px[i * 4 + 2]) / 3);
 		};
 		const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+		await wait(2000); // its pictures land
 		const own = o.material;
 		o.material = new T.MeshBasicMaterial({ map: own.bumpMap, toneMapped: false });
 		const height = shot();
@@ -222,7 +223,7 @@ h.run(async () => {
 		const order = height.map((h, i) => [h, i]).sort((p, q) => p[0] - q[0]);
 		const part = Math.floor(order.length / 5);
 		const change = (list) => list.reduce((sum, [, i]) => sum + Math.abs(pools[i] - film[i]) / Math.max(film[i], 4), 0) / list.length;
-		return { low: change(order.slice(0, part)), top: change(order.slice(-part)), heights: [order[0][0], order[order.length - 1][0]] };
+		return { low: change(order.slice(0, part)), top: change(order.slice(-part)), heights: [order[0][0], order[order.length - 1][0]], pool: s.wetRuntime.wetDebug().pool };
 	}, floor);
 	console.log('rain on relief', JSON.stringify(rain));
 	h.check(rain.low > 0.1 && rain.low > rain.top * 4, `6. puddles fill the gaps between the stones first (change ${rain.low.toFixed(3)} low, ${rain.top.toFixed(3)} on the tops)`);

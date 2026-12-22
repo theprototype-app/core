@@ -44,7 +44,8 @@ float tpRelPool( vec3 P ) {
 		stand = force < 0.0 ? stand * ( 1.0 - reach ) : max( stand, reach * 0.6 );
 	}
 	// a yard is not level: deeper here, shallower there, over metres
-	return stand > 0.0 ? stand * ( 0.55 + 0.55 * tpWetNoise( vec3( p.x * 0.45, 3.0, p.z * 0.45 ) ) ) : 0.0;
+	// (the gaps are narrow, so the first water rises fast; the tallest stones stay out)
+	return stand > 0.0 ? ( 1.0 - exp( - 2.4 * stand ) ) * ( 0.7 + 0.3 * tpWetNoise( vec3( p.x * 0.45, 3.0, p.z * 0.45 ) ) ) : 0.0;
 }
 #endif
 vec2 tpRelShift( vec3 d ) { return vec2( dot( tpRelA, d ), dot( tpRelB, d ) ); }

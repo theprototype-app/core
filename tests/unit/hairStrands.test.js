@@ -181,6 +181,16 @@ describe('the strands', () => {
 		quest.dispose();
 		expect(growHair(new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0], 3)), m.material), m, hairOf({ length: 1 }), 'pc', 1)).toBe(null);
 	});
+	it('every hair belongs to a tuft nearer than its lock, all told', () => {
+		const m = new THREE.Mesh(new THREE.SphereGeometry(0.5, 32, 24), new THREE.MeshStandardMaterial());
+		const hair = growHair(m, m, hairOf({ length: 1, comb: 'parted' }), 'quest', 1);
+		const { aTuft, aLock } = hair.mesh.geometry.attributes;
+		const far = (a) => Array.from({ length: a.count }, (_, i) => Math.hypot(a.getX(i), a.getY(i), a.getZ(i))).reduce((x, y) => x + y) / a.count;
+		expect(far(aTuft)).toBeGreaterThan(0);
+		expect(far(aTuft)).toBeLessThan(far(aLock) * 0.7);
+		expect(new Set(aTuft.array.filter((_, i) => i % 4 === 3)).size).toBeGreaterThan(100);
+		hair.dispose();
+	});
 	it('a head made bigger has longer hair', () => {
 		const m = new THREE.Mesh(new THREE.SphereGeometry(0.5, 16, 12), new THREE.MeshStandardMaterial());
 		const hair = growHair(m, m, hairOf({ length: 1 }), 'quest', 1);

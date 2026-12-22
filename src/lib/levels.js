@@ -33,7 +33,7 @@ import { APP_VERSION } from './version.js';
 import { shareHeldAgentLines } from './agentLog';
 import { sessionNow } from './sessionClock'; // 25-E: stamps another peer compares
 // 36 F20: a hop claims its load before its awaits (a leaf: svelte/store only)
-import { claimLoad, isLive, endLoad, loading } from './sceneLoader';
+import { claimLoad, isLive, endLoad, loading, loadSettled } from './sceneLoader';
 import { showToast, showToastById, showInfoToast, dismissToastById, peers, toastStore } from '../stores/appStore';
 import { TOO_LARGE_TOAST } from './sessionSize.js'; // 141.2: the size toast, a leaf
 // R22 round 34: the adopt message names the peer who saved. `sessions.js` — which this
@@ -44,7 +44,8 @@ import {
 	emptySessionPayload,
 	exportSessionZip,
 	readSessionZip,
-	applySession
+	applySession,
+	keepLook
 } from './sessions';
 import {
 	explorerFolders,
@@ -178,6 +179,49 @@ export const currentLevel = writable(null);
 export function keptPrivate(name) {
 	const at = get(currentLevel);
 	return isScenePrivateHere(name) || (at?.private === true && at.name === name);
+}
+/**
+ * Bring back what this device kept of a private scene (the autosave's copy, a saved backup): it comes back PRIVATE, whatever
+ * the scene on screen is. Nothing of it is sent while it loads (the mark), and its record says private from there on.
+ * @param {string} name @param {() => boolean} live is its load still the one running?
+ * @param {() => Promise<boolean | null>} load true = it is on screen; null or false = it is not
+ * @returns {Promise<boolean | null>} what `load` answered
+ */
+export async function openKeptPrivate(name, live, load) {
+	const scene = String(name || 'Private scene');
+	const end = beginPrivateOpen(scene, live, keepLook());
+	let opened = false;
+	try {
+		const done = await load();
+		if (done) {
+			if (get(currentLevel)?.private === true) privateLeft(); // the undo steps of the one it replaces stay behind
+			setScenePrivateHere(scene, true);
+			currentLevel.set({ hash: '', name: scene, unsaved: true, private: true });
+			opened = true;
+			showToast('"' + scene + '" is still private: only you see it until you share it.');
+		}
+		return done;
+	} finally {
+		end(opened);
+		if (!opened) void afterStoppedOpen(end);
+	}
+}
+/** A kept copy's open stopped. A newer load that applies clears what stands of it; one that does not leaves that to us. With
+ * nothing loading any more, the people here are asked for the scene they still have: the clear was this device's alone.
+ * @param {(opened?: boolean) => boolean} end */
+async function afterStoppedOpen(end) {
+	const newer = loading();
+	while (loading()) await loadSettled();
+	const standing = end();
+	if (standing) (await import('./commandsHandler.svelte')).clearSceneLocal();
+	if (newer && !standing) return; // the newer load's scene is on screen
+	const { sameRoomOrUnknown } = await import('./peerScenes');
+	// (still holding a scene = it stopped before its clear: asking then would read over there as two scenes meeting)
+	if (loading() || get(objectsGroup)?.children?.length) return;
+	/** @type {any} */
+	const peer = get(peers);
+	for (const [id, conn] of Object.entries(peer?.connections ?? {}))
+		if (/** @type {any} */ (conn)?.open && sameRoomOrUnknown(id)) peer.requestFullState?.(conn);
 }
 /** Share is writing the record: the scene stays, it is not left */
 let sharingRecord = false;
@@ -1421,7 +1465,7 @@ export async function travelToLevel(hash, name = '', opts = {}) {
 		} catch {}
 		adopted = true;
 		// a private open holds from before its content loads, so no request in between is answered with it
-		if (opts.private === true) endPrivateOpen = beginPrivateOpen(sceneOfHash(key) || name || payload.name || item.name, () => isLive(job));
+		if (opts.private === true) endPrivateOpen = beginPrivateOpen(sceneOfHash(key) || name || payload.name || item.name, () => isLive(job), keepLook());
 		if (!(await applySession(payload, { backup: keep, replicate: false, game: fresh, workspace: false, job }))) return false;
 		if (leavesPrivate && !payload.post) (await import('./scenePost')).postStacks.set({});
 		// 93 LP4: a game with a keep list carries only what the list names
@@ -1748,6 +1792,10 @@ export async function sharePrivateScene() {
 	}
 	try {
 		sendProjectManifest('');
+	} catch {}
+	// the autosave's copy still says private: written again
+	try {
+		(await import('./autosave')).markAnnotationsDirty();
 	} catch {}
 	// what was held back as part of this scene goes with it: its AI activity lines
 	try {

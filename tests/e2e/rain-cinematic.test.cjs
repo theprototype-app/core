@@ -14,7 +14,7 @@ const mode = (page) =>
 	});
 const debug = (page) => page.evaluate(async () => (await window.__tp.test.v1.cinematicState.cinematicView()).cinematicDebug());
 const wet = (page) => page.evaluate(() => window.__tp.test.v1.wetRuntime.wetDebug());
-const setRain = (page, patch) => page.evaluate((p) => window.__tp.test.v1.environment.setSceneRain(p, 0), patch);
+const setRain = (page, patch) => page.evaluate((p) => window.__tp.test.v1.wetActions.setSceneRain(p, 0), patch);
 
 /** mean brightness of the picture round some world points, from the view's own still @param {any} page @param {number[][]} points */
 const lumaAt = (page, points) =>

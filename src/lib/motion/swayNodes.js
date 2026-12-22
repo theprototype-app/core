@@ -46,12 +46,18 @@ vec3 wsFold(vec3 r, float u) {
 	float m = 0.75 + 0.4 * sin(e);
 	float a = 6.2831853 * (l + 0.35 * c - wsDrive.z) + 0.9 * sin(h);
 	float b = 6.2831853 * (2.1 * l + 0.9 * c - 1.7 * wsDrive.z) + q;
-	float s = m * sin(a) + 0.2 * sin(b);
+	// flat faces with sharp creases between them, not a sine: cloth does not stretch
+	float t = 0.92 * sin(a);
+	float f = asin(t) / 1.1681;
+	float g = 6.2831853 * (1.8 * c + 0.6 * l) + q;
+	float n = 0.8 * exp(-3.0 * u); // the pull from where it is held: pleats that fade towards the free end
+	float s = m * f + 0.2 * sin(b) + n * sin(g);
 	// d/dl and d/dc of the same line
-	vec2 d = 0.4 * cos(e) * vec2(-1.9, 4.3) * sin(a)
-		+ m * cos(a) * (6.2831853 * vec2(1.0, 0.35) + 0.9 * cos(h) * vec2(2.3, 3.1))
-		+ 0.2 * cos(b) * 6.2831853 * vec2(2.1, 0.9);
-	return wsDrive.x * vec3(u * s, s / max(wsRange.y, 1e-4) + u * k * d.x, u * k * d.y);
+	vec2 d = 0.4 * cos(e) * vec2(-1.9, 4.3) * f
+		+ m * 0.7876 * cos(a) / sqrt(1.0 - t * t) * (6.2831853 * vec2(1.0, 0.35) + 0.9 * cos(h) * vec2(2.3, 3.1))
+		+ 0.2 * cos(b) * 6.2831853 * vec2(2.1, 0.9)
+		+ n * cos(g) * 6.2831853 * vec2(0.6, 1.8);
+	return wsDrive.x * vec3(u * s, (s - 3.0 * u * n * sin(g)) / max(wsRange.y, 1e-4) + u * k * d.x, u * k * d.y);
 }
 `;
 // u: 0 at the anchor, 1 at the free end. Plant: lean with the wind (u^2, a stem bends most at the
@@ -84,6 +90,11 @@ if (wsBlow.w > 0.5) {
 	vec3 wsQ = (wsToRoot * vec4(position, 1.0)).xyz;
 	float wsV = clamp((dot(wsQ, wsAxis) - wsRange.x) / max(wsRange.y, 1e-4), 0.0, 1.0);
 	vec3 wsF = wsFold(wsQ, wsV);
+	// creases too fine for the mesh, in the light only
+	vec2 wsC = 6.2831853 * wsDrive.y * vec2(dot(wsQ, wsCross), wsV * wsRange.y);
+	float wsW = 0.07 * clamp(wsDrive.x * 8.0, 0.0, 1.0);
+	wsF.y += wsW * asin(0.95 * sin(2.9 * wsC.y + 1.7 * wsC.x + 1.6 * sin(1.3 * wsC.x + 1.8849556 * wsDrive.z) + wsBlow.w * 40.0));
+	wsF.z += wsW * asin(0.95 * sin(3.4 * wsC.x - 1.9 * wsC.y + 1.6 * sin(1.1 * wsC.y - 1.8849556 * wsDrive.z) + wsBlow.w * 60.0));
 	vec3 wsN = mat3(wsToRoot) * objectNormal;
 	wsN -= dot(wsN, wsBend) * (wsAxis * wsF.y + wsCross * wsF.z) + dot(wsN, wsBlow.xyz) * 1.5 * sqrt(wsV) * wsAxis / max(wsRange.y, 1e-4);
 	objectNormal = normalize(wsFromRoot * wsN);

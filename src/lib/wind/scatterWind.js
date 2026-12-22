@@ -9,9 +9,9 @@ import { sceneWind } from './windField.js';
 // before the instance matrix: there every copy would lean its own way). The gust travels over the field.
 
 /** a full-follow plant leans this share of its height at 5 m/s, and never three times that */
-const LEAN = 0.12;
+const LEAN = 0.18;
 /** and a blade of grass this much more: the smaller, the softer */
-const SOFT = 0.2;
+const SOFT = 0.42;
 
 const DECL = /* glsl */ `
 uniform vec4 swDir;
@@ -30,12 +30,18 @@ const VERTEX = /* glsl */ `
 	float swU = clamp((transformed.y - swLeaf.x) * swLeaf.y, 0.0, 1.0);
 	float swLag = dot(swI, swDir.xyz) * swGust.w;
 	float swG = 1.0 + swGust.z * 0.6 * (0.6 * sin(swGust.x - 1.9477874 * swLag) + 0.4 * sin(swGust.y - 0.84823 * swLag));
+	swG *= swG; // the push of the air grows with the square of its speed
 	float swS = swDir.w * (swG + 0.2 * sin(swLeaf.z + dot(swI, vec3(2.1, 1.7, 2.6))));
-	// a stem bends: what is on it tilts with it (sliding each layer sideways would stretch a crown into an oval)
-	float swT = min(2.0 * swS * swU * swLeaf.y / length(swM[1]), 1.2);
-	vec3 swUp = swM[1] / length(swM[1]);
-	vec3 swOff = swDir.xyz * (swS * swU * swU + 0.04 * swDir.w * swU * sin(3.0 * swLeaf.z + dot(swR + swI, vec3(9.0, 7.0, 8.0))))
-		- swUp * swT * (dot(swR, swDir.xyz) + 0.4 * swS * swU * swU);
+	// a stem bends along an arc and what is on it turns with it: nothing is stretched, however hard it blows
+	float swY = length(swM[1]);
+	vec3 swUp = swM[1] / swY;
+	float swH = swY / swLeaf.y;
+	float swA = clamp(2.0 * swS / swH, 1e-4, 1.1);
+	float swT = swA * swU;
+	float swX = dot(swR, swDir.xyz);
+	vec3 swOff = swDir.xyz * (swH * (1.0 - cos(swT)) / swA + swX * (cos(swT) - 1.0)
+			+ min(0.06 * swDir.w, 0.02) * swU * sin(3.0 * swLeaf.z + dot(swR + swI, vec3(9.0, 7.0, 8.0))))
+		+ swUp * (swH * (sin(swT) / swA - swU) - swX * sin(swT));
 	transformed += swOff * swM / max(dot(swM[0], swM[0]), 1e-6);
 }
 #endif
@@ -75,7 +81,7 @@ export function blowScatter(mesh, holder, follow, geometries) {
 		swLeaf: { value: new THREE.Vector4(foot, 1 / height, 0, 0) },
 		swCopies: { matrix: mesh.instanceMatrix } // no uniform: the Cinematic twin reads where each copy stands (fxCover.js)
 	};
-	if (!addDeformer(mesh, ID, { kind: ID, prefix: 'sw', key: ID + '2', decl: DECL, vertex: VERTEX, uniforms })) return;
+	if (!addDeformer(mesh, ID, { kind: ID, prefix: 'sw', key: ID + '4', decl: DECL, vertex: VERTEX, uniforms })) return;
 	live.set(mesh, { uniforms, holder, lean: leanOf(height * scale) * follow });
 }
 

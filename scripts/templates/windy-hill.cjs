@@ -46,7 +46,7 @@ module.exports = {
 		{ type: 'box', name: 'Gable', color: 0xf1e6d2, size: [3.38, 2.1, 2.1], pos: [5.5, 3.6, -3], rot: [Math.PI / 4, 0, 0] },
 		{ type: 'box', name: 'Roof front', color: 0x9c4a34, size: [3.9, 0.12, 2.6], pos: [5.5, 4.26, -2.08], rot: [Math.PI / 4, 0, 0] },
 		{ type: 'box', name: 'Roof back', color: 0x9c4a34, size: [3.9, 0.12, 2.6], pos: [5.5, 4.26, -3.92], rot: [-Math.PI / 4, 0, 0] },
-		{ type: 'box', name: 'Chimney', color: 0x7c6a5c, size: [0.5, 1.6, 0.5], pos: [6.5, 5.1, -3], particles: { preset: 'smoke', offset: [0, 0.9, 0], windFollow: 0.35, count: 400, lifetime: 3.2, speed: 1.5, sizeStart: 0.35, sizeEnd: 2.2, opacity: 0.32, fadeIn: 0.03, fadeOut: 0.7, turbulence: 0.8, colorStart: '#e8eaee', colorEnd: '#b9bec6' } },
+		{ type: 'box', name: 'Chimney', color: 0x7c6a5c, size: [0.5, 1.6, 0.5], pos: [6.5, 5.1, -3], particles: { preset: 'smoke', offset: [0, 0.9, 0], windFollow: 0.35, count: 340, lifetime: 3.2, speed: 1.5, sizeStart: 0.35, sizeEnd: 2.2, opacity: 0.32, fadeIn: 0.03, fadeOut: 0.9, turbulence: 2.2, colorStart: '#e8eaee', colorEnd: '#b9bec6' } },
 		{ type: 'cylinder', name: 'Line post left', color: 0x8a6a48, r: 0.06, h: 3, pos: along(-2.6, 2) },
 		{ type: 'cylinder', name: 'Line post right', color: 0x8a6a48, r: 0.06, h: 3, pos: along(2.6, 2) },
 		...LINE,
@@ -76,7 +76,7 @@ module.exports = {
 		{ tool: 'set_sky', on: 'Hill', args: { wind: { strength: 7, direction: 20, gust: 0.6 } } },
 		{ tool: 'scatter', on: 'Hill', args: { surface: '$Hill', asset: 'pack:nature-kit/GrassTuft', count: 2600, scale: [0.8, 1.5], seed: 3, wind: 1 } },
 		{ tool: 'scatter', on: 'Hill', args: { surface: '$Hill', assets: ['pack:nature-kit/Flowers', 'pack:nature-kit/FlowersViolet'], count: 260, seed: 5, wind: 1 } },
-		{ tool: 'scatter', on: 'Hill', args: { surface: '$Hill', assets: ['pack:nature-kit/Birch', 'pack:nature-kit/Bush'], count: 26, spacing: 4, seed: 11, wind: 0.7, avoid: [{ position: [5.5, 0, -3], radius: 3.5 }, { position: [3, 0, 6], radius: 4 }, { position: [-3, 0, 6], radius: 3 }, { position: [-3, 0, -1.5], radius: 3.5 }] } }
+		{ tool: 'scatter', on: 'Hill', args: { surface: '$Hill', assets: ['pack:nature-kit/Birch', 'pack:nature-kit/Bush'], count: 26, spacing: 4, seed: 11, wind: 1, avoid: [{ position: [5.5, 0, -3], radius: 3.5 }, { position: [3, 0, 6], radius: 4 }, { position: [-3, 0, 6], radius: 3 }, { position: [-3, 0, -1.5], radius: 3.5 }] } }
 	],
 	generateWaitMs: 1500
 };

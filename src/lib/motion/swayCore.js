@@ -127,14 +127,14 @@ export function swayParams(data, box, windLocal, time, air) {
 	// phase wraps on the shared clock so float precision holds on a large session time
 	const phase = (time * frequency) % 1000;
 	const cloth = mode === 'flag' && !!air;
-	const seed = air?.seed ?? 0;
+	const seed = air?.seed ?? 0; // also how heavy this piece is: a row of washing does not lift as one
 	const cross = [0, 0, 0];
 	cross[3 - ai - thin] = 1;
 	return {
 		mode: mode === 'flag' ? 1 : 0, axis, base, len, bend, k, phase, flutter, cross,
 		// a cloth in the scene wind never waves wider than it is long enough for
 		strength: cloth ? Math.min(strength * g, len * 0.22) : strength * g,
-		blow: cloth ? [...clothBlow(axis, side, len, windLocal, air.speed * (1 + 0.22 * Math.sin(2 * Math.PI * ((time * 0.23) % 1000 + seed * 5))), air.up), 1 + seed] : [0, 0, 0, 0]
+		blow: cloth ? [...clothBlow(axis, side, len, windLocal, air.speed * (0.7 + 0.6 * ((seed * 7.3) % 1)) * (1 + 0.22 * Math.sin(2 * Math.PI * ((time * 0.23) % 1000 + seed * 5))), air.up), 1 + seed] : [0, 0, 0, 0]
 	};
 }
 

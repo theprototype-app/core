@@ -3,6 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import { blownSway, windRatio, swayParams, clothBlow, WIND_REF } from '../../src/lib/motion/swayCore.js';
 import { normalizeJiggle, jiggleState, stepJiggle } from '../../src/lib/sim/jiggleCore.js';
+import { leanOf } from '../../src/lib/wind/scatterWind.js';
 import { airPush } from '../../src/lib/wind/windCore.js';
 import { findNodeSpec, freshData } from '../../src/lib/nodeCatalog.js';
 
@@ -82,5 +83,18 @@ describe('cloth in the scene wind', () => {
 		const p = swayParams({ mode: 'flag', anchor: 'left', strength: 3 }, { min: [0, 0, 0], max: [2, 1, 0.02] }, X, 1);
 		expect(p.blow).toEqual([0, 0, 0, 0]);
 		expect(p.strength).toBeGreaterThan(1);
+	});
+});
+
+describe('scattered plants', () => {
+	it('grass bends more of its height than a tree does', () => {
+		expect(leanOf(0.4) / 0.4).toBeGreaterThan(2 * (leanOf(5) / 5));
+		expect(leanOf(5)).toBeGreaterThan(leanOf(0.4));
+	});
+	it('a row of washing does not lift as one: each piece has its own weight', () => {
+		const air = (seed) => ({ speed: 8, up: [0, 1, 0], seed });
+		const lift = (seed) => swayParams({ mode: 'flag', anchor: 'top', source: 'scene', strength: 0.2 }, box, [0, 0, 1], 0, air(seed)).blow[1];
+		// two seeds at the same moment of the gust, so only the weight differs
+		expect(Math.abs(lift(0.4) - lift(0.2))).toBeGreaterThan(0.05);
 	});
 });

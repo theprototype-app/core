@@ -492,7 +492,7 @@ export function createFxCover(o) {
 			const L = U.mul(u.wsRange.y).mul(D.y);
 			const warp = sin(C.mul(3.1).add(L.mul(2.3)).add(S).sub(D.z.mul(TAU * 0.4))).mul(0.9);
 			const size = sin(C.mul(4.3).sub(L.mul(1.9)).add(S.mul(2)).add(D.z.mul(TAU * 0.3))).mul(0.4).add(0.75);
-			const fold = D.x.mul(U).mul(size.mul(sin(L.add(C.mul(0.35)).sub(D.z).mul(TAU).add(warp))).add(sin(L.mul(2.1).add(C.mul(0.9)).sub(D.z.mul(1.7)).mul(TAU).add(S)).mul(0.2)));
+			const fold = D.x.mul(U).mul(size.mul(T.asin(sin(L.add(C.mul(0.35)).sub(D.z).mul(TAU).add(warp)).mul(0.92)).div(1.1681)).add(exp(U.mul(-3)).mul(0.8).mul(sin(C.mul(1.8).add(L.mul(0.6)).mul(TAU).add(S)))).add(sin(L.mul(2.1).add(C.mul(0.9)).sub(D.z.mul(1.7)).mul(TAU).add(S)).mul(0.2)));
 			const off = select(u.wsMode.lessThan(0.5), plant, select(u.wsBlow.w.greaterThan(0.5), fold, flag));
 			return p.add(u.wsFromRoot.mul(u.wsBend.mul(off).add(u.wsCross.mul(select(u.wsBlow.w.greaterThan(0.5), off.mul(0.35), float(0)))).add(u.wsBlow.xyz.mul(pow(U, 1.5)))));
 		},
@@ -506,12 +506,15 @@ export function createFxCover(o) {
 			const tall = max(length(upright), 1e-6);
 			const at = { origin: instanceColumn(m, 12).xyz, up: upright.div(tall), tall };
 			const lag = dot(at.origin, u.swDir.xyz).mul(G.w);
-			const g = sin(G.x.sub(lag.mul(GUST_RATES[0]))).mul(0.6).add(sin(G.y.sub(lag.mul(GUST_RATES[1]))).mul(0.4)).mul(G.z).mul(0.6).add(1);
+			const g = sin(G.x.sub(lag.mul(GUST_RATES[0]))).mul(0.6).add(sin(G.y.sub(lag.mul(GUST_RATES[1]))).mul(0.4)).mul(G.z).mul(0.6).add(1).pow(2);
 			const S = u.swDir.w.mul(g.add(sin(u.swLeaf.z.add(dot(at.origin, vec3(2.1, 1.7, 2.6)))).mul(0.2)));
-			const tilt = min(S.mul(U).mul(2).mul(u.swLeaf.y).div(at.tall), 1.2);
-			const off = S.mul(U).mul(U);
-			const flutter = u.swDir.w.mul(U).mul(0.04).mul(sin(u.swLeaf.z.mul(3).add(dot(p, vec3(9, 7, 8)))));
-			return p.add(u.swDir.xyz.mul(off.add(flutter))).sub(at.up.mul(tilt).mul(dot(p.sub(at.origin), u.swDir.xyz).add(off.mul(0.4))));
+			const H = at.tall.div(u.swLeaf.y);
+			const A = clamp(S.mul(2).div(H), 1e-4, 1.1);
+			const a = A.mul(U);
+			const x = dot(p.sub(at.origin), u.swDir.xyz);
+			const flutter = min(u.swDir.w.mul(0.06), 0.02).mul(U).mul(sin(u.swLeaf.z.mul(3).add(dot(p, vec3(9, 7, 8)))));
+			const along = H.mul(float(1).sub(cos(a))).div(A).add(x.mul(cos(a).sub(1))).add(flutter);
+			return p.add(u.swDir.xyz.mul(along)).add(at.up.mul(H.mul(sin(a).div(A).sub(U)).sub(x.mul(sin(a)))));
 		},
 		waterflow(u, p) {
 			const R = u.wfToRoot.mul(vec4(p, 1)).xyz;

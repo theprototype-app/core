@@ -18,12 +18,20 @@ import * as THREE from 'three';
 export const WET = new Float32Array(8 * 4);
 /** @type {{ map: any }} */
 export const WET_MAP = { map: null };
+/** the ground's mirror picture (wetMirror.js): mat4 lookup, then vec4 eye + on, then the ground's height */
+export const MIRROR = new Float32Array(6 * 4);
+/** @type {{ map: any }} */
+export const MIRROR_MAP = { map: null };
 
 const PARS = /* glsl */ `
 #ifdef TP_WET
 uniform vec4 tpWet[8];
 struct TpWetMap { sampler2D map; };
 uniform TpWetMap tpWetMap;
+#ifdef TP_WET_MIRROR
+	uniform vec4 tpMirror[6];
+	uniform TpWetMap tpMirrorMap;
+#endif
 float tpWetHash(vec3 p) {
 	p = fract(p * 0.1031);
 	p += dot(p, p.zyx + 31.32);
@@ -69,12 +77,16 @@ vec2 tpWetRings(vec2 p, float t, float seed) {
 
 const BODY = /* glsl */ `
 #ifdef TP_WET
+#ifdef TP_WET_MIRROR
+	vec3 mirrorP = vec3(0.0), mirrorSlope = vec3(0.0);
+	float mirrorPool = 0.0, mirrorFilm = 0.0;
+#endif
 {
 	vec3 wetP = (-vViewPosition - viewMatrix[3].xyz) * mat3(viewMatrix);
 	vec3 wetN = normalize(nonPerturbedNormal * mat3(viewMatrix));
 	float wetUp = wetN.y;
 	// rain reaches a wall at a slant, the underside of a thing hardly at all
-	float wetOpen = tpWetOpen(wetP, wetN) * smoothstep(-0.6, 0.35, wetUp);
+	float wetOpen = tpWetOpen(wetP, wetN) * smoothstep(-0.6, 0.05, wetUp);
 	float wetGrain = 0.65 * tpWetNoise(wetP * 1.1) + 0.35 * tpWetNoise(wetP * 4.7);
 	float wetAmount = tpWet[0].x * wetOpen;
 	float wetStand = tpWet[0].y * wetOpen;
@@ -133,6 +145,12 @@ const BODY = /* glsl */ `
 			wetSlope += side * at * 2.2 * streak * wetSteep * wetFilm * wetNear * min(1.0, tpWet[0].w + 0.25);
 		}
 	#endif
+	#ifdef TP_WET_MIRROR
+		mirrorP = wetP;
+		mirrorSlope = wetSlope;
+		mirrorPool = wetPool;
+		mirrorFilm = wetFilm * smoothstep(0.9, 0.985, wetUp);
+	#endif
 	vec3 wetTop = normalize(nonPerturbedNormal + (viewMatrix * vec4(wetSlope, 0.0)).xyz);
 	#ifdef USE_CLEARCOAT
 		float wetCoat = max(wetFilm * 0.75, wetPool);
@@ -151,6 +169,34 @@ const BODY = /* glsl */ `
 #endif
 `;
 
+// after the sky's reflection is known: where the mirror has a picture, the water shows that instead (same Fresnel)
+const END = /* glsl */ `
+#if defined(TP_WET_MIRROR) && defined(USE_CLEARCOAT)
+	float mirrorOn = max(mirrorPool, mirrorFilm) * (1.0 - smoothstep(0.2, 0.5, abs(mirrorP.y - tpMirror[5].x)));
+	if (tpMirror[4].w > 0.5 && mirrorOn > 0.01 && distance(cameraPosition, tpMirror[4].xyz) < 0.001) {
+		vec4 at = mat4(tpMirror[0], tpMirror[1], tpMirror[2], tpMirror[3]) * vec4(mirrorP, 1.0);
+		vec2 uv = at.xy / at.w + (viewMatrix * vec4(mirrorSlope, 0.0)).xy * 0.09;
+		vec2 rim = smoothstep(vec2(0.0), vec2(0.04), uv) * smoothstep(vec2(0.0), vec2(0.04), 1.0 - uv);
+		mirrorOn *= rim.x * rim.y * step(0.0, at.w);
+		vec3 seen = textureLod(tpMirrorMap.map, uv, 0.0).rgb;
+		if (mirrorPool < 0.99) {
+			// a rough wet surface seen at a low angle draws lights out towards the viewer
+			vec3 smear = vec3(0.0);
+			float sum = 0.0;
+			for (int i = 0; i < 9; i++) {
+				float t = (float(i) - 4.0) / 4.5;
+				float w = 1.0 - t * t;
+				smear += w * min(textureLod(tpMirrorMap.map, uv + vec2(0.0, t * 0.13), 3.4).rgb, vec3(12.0));
+				sum += w;
+			}
+			seen = mix(smear / sum, seen, mirrorPool);
+		}
+		seen = min(seen, vec3(24.0)) * EnvironmentBRDF(clearcoatNormal, geometryViewDir, material.clearcoatF0, material.clearcoatF90, material.clearcoatRoughness);
+		clearcoatSpecularIndirect = mix(clearcoatSpecularIndirect, seen, mirrorOn);
+	}
+#endif
+`;
+
 let installed = false;
 
 /** Put the block in three's chunks (once). Programs compiled before it are untouched. */
@@ -160,12 +206,16 @@ export function installWetShader() {
 	const C = /** @type {any} */ (THREE.ShaderChunk);
 	C.lights_physical_pars_fragment += PARS;
 	C.lights_physical_fragment += BODY;
+	C.lights_fragment_end += END;
 	const u = /** @type {any} */ (THREE.ShaderLib).physical.uniforms;
 	u.tpWet = { value: WET };
 	u.tpWetMap = { value: WET_MAP };
+	u.tpMirror = { value: MIRROR };
+	u.tpMirrorMap = { value: MIRROR_MAP };
 }
 
-/** the defines a wet material carries @param {boolean} low */
-export function wetDefines(low) {
-	return low ? { TP_WET: '', TP_WET_LOW: '' } : { TP_WET: '', USE_CLEARCOAT: '' };
+/** the defines a wet material carries @param {boolean} low @param {boolean} [mirror] */
+export function wetDefines(low, mirror) {
+	if (low) return { TP_WET: '', TP_WET_LOW: '' };
+	return mirror ? { TP_WET: '', USE_CLEARCOAT: '', TP_WET_MIRROR: '' } : { TP_WET: '', USE_CLEARCOAT: '' };
 }

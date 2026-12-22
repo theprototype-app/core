@@ -143,7 +143,7 @@ export function createWetCover({ W, T, renderer }) {
 			const p = positionWorld.toVar();
 			const n = negateOnBackSide(normalWorldGeometry).toVar();
 			const up = n.y;
-			const sky = openTo(p, n).mul(smoothstep(-0.6, 0.35, up)).toVar();
+			const sky = openTo(p, n).mul(smoothstep(-0.6, 0.05, up)).toVar();
 			const grain = noise(p.mul(1.1)).mul(0.65).add(noise(p.mul(4.7)).mul(0.35)).toVar();
 			const amount = V(0).x.mul(sky).toVar();
 			const stand = V(0).y.mul(sky).toVar();

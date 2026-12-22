@@ -13,6 +13,7 @@ import { wetOf } from './rainCore.js';
 import { wetAt, rainIdle } from './rainMath.js';
 import { rainShown, owned, driven, zones, lookForWet } from './wetSources.js';
 import { tickRainFall, stopRainFall, rainFallDebug } from './rainFall.js';
+import { setMirrorGround, scanMirror, tickMirror, stopMirror, mirrorDebug } from './wetMirror.js';
 import { installWetShader, wetDefines, WET, WET_MAP } from './wetShader.js';
 
 /** new and swapped materials are found, and moved roofs noticed, this often (ms) */
@@ -48,11 +49,26 @@ const stats = { scans: 0, shelterDraws: 0 };
 /** @param {any} m */
 const canBeWet = (m) => (m?.type === 'MeshStandardMaterial' || m?.type === 'MeshPhysicalMaterial') && !m.userData?.neverWet;
 
+/** texture slots the lights and the sky take of every material's 16 (the mirror needs a free one: a program over the limit
+ * does not link and its object would vanish) */
+let slotsTaken = 0;
+let slotsMax = 16;
+/** @param {any} material */
+function mirrorFits(material) {
+	if (low) return false;
+	let n = slotsTaken + 4; // the shelter map, the mirror, and room for what a feature adds
+	if (Object.hasOwn(material, 'onBeforeCompile')) n += 5; // painted ground, a shader graph
+	for (const k in material) if (material[k]?.isTexture) n++;
+	return n <= slotsMax;
+}
+
 /** @param {any} material */
 function mark(material) {
 	const own = marked.get(material);
-	if (own && own.every((k) => k in (material.defines ?? {}))) return own;
-	const add = wetDefines(low);
+	const mirror = mirrorFits(material);
+	if (own && own.every((k) => k in (material.defines ?? {})) && 'TP_WET_MIRROR' in material.defines === mirror) return own;
+	if (own) unmark(material, own);
+	const add = wetDefines(low, mirror);
 	const keys = Object.keys(add).filter((k) => !(k in (material.defines ?? {})));
 	material.defines = { ...(material.defines ?? {}), ...add };
 	material.needsUpdate = true;
@@ -143,6 +159,13 @@ function scan(everything) {
 		for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (canBeWet(m) && !next.has(m)) next.set(m, mark(m));
 	};
 	ownWetness();
+	slotsTaken = scene.environment ? 1 : 0;
+	scene.traverseVisible((/** @type {any} */ o) => {
+		if (o.isLight && o.castShadow) slotsTaken++;
+		else if (o.isRectAreaLight) slotsTaken += 2;
+	});
+	slotsMax = get(globalRenderer)?.capabilities?.maxTextures ?? 16;
+	scanMirror(scene);
 	if (everything) scene.traverse(take);
 	else for (const m of ownMeshes.keys()) take(m);
 	for (const [m, keys] of marked) if (!next.has(m)) unmark(m, keys);
@@ -212,6 +235,7 @@ function shelter(renderer, wanted) {
 	const sig = signature(list);
 	if (sig === shelterSig && mapped) return;
 	shelterSig = sig;
+	setMirrorGround(list);
 	all.makeEmpty();
 	for (const o of list) {
 		if (o.isInstancedMesh) {
@@ -322,12 +346,12 @@ export const wetMarks = () => ({ materials: marked, own: ownMeshes });
 // ---- the frame ------------------------------------------------------------------------------------
 
 let brightness = 1;
-/** how bright rain reads in this sky, 0.12..1: drops are lit by the air round them, so night rain is dim */
+/** how bright rain reads in this sky, 0.3..1: drops are lit by the air round them, so night rain is dim */
 function sceneLight() {
 	const p = presetPayload(get(environment));
 	const c = new THREE.Color(p?.hemi?.sky ?? '#ffffff');
 	const sky = (0.3 * c.r + 0.6 * c.g + 0.1 * c.b) * (p?.hemi?.intensity ?? 0.5);
-	return Math.min(1, Math.max(0.12, 0.6 * sky + 0.12 * (p?.sun?.intensity ?? 0)));
+	return Math.min(1, Math.max(0.3, 0.6 * sky + 0.12 * (p?.sun?.intensity ?? 0)));
 }
 
 /** the boot's gate (wetGate.js) calls these by name */
@@ -363,6 +387,7 @@ function tickWet() {
 	const scene = get(globalScene);
 	const tier = shadowTier(get(globalRenderer));
 	if (scene) tickRainFall(scene, tier, rain?.fall === false ? 0 : WET[3], brightness, t);
+	if (scene) tickMirror(scene, tier === 'pc' && !drawer && WET[0] + WET[1] > 0);
 	// an object a node has just taken hold of is wet now, not at the next scan
 	if (t < nextScan && (t - scannedAt < SCAN_FLOOR_MS || [...driven.keys()].every((k) => seen.has(k)))) return;
 	scannedAt = t;
@@ -390,6 +415,7 @@ function clearMarks() {
 function stop() {
 	running = false;
 	stopRainFall();
+	stopMirror();
 	for (const mesh of ownMeshes.keys()) removeDeformer(mesh, OWN);
 	ownMeshes = new Map();
 	clearMarks();
@@ -401,7 +427,7 @@ function stop() {
 
 /** the open-ground wetness this screen draws now, and what the runtime holds (tests, the agent's read) */
 export function wetDebug() {
-	return { film: WET[0], pool: WET[1], rain: WET[3], shelter: WET[7] === 1, low, materials: marked.size, own: ownMeshes.size, zones: [...WET.slice(28, 32)].filter(Boolean).length, running, fall: rainFallDebug(), ...stats };
+	return { film: WET[0], pool: WET[1], rain: WET[3], shelter: WET[7] === 1, low, materials: marked.size, own: ownMeshes.size, zones: [...WET.slice(28, 32)].filter(Boolean).length, running, fall: rainFallDebug(), mirror: mirrorDebug(), ...stats };
 }
 
 /** is a world point under something, by the drawn map? (tests) @param {number} x @param {number} y @param {number} z */

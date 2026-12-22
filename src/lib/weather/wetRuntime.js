@@ -16,6 +16,10 @@ import { installWetShader, wetDefines, WET, WET_MAP } from './wetShader.js';
 
 /** new and swapped materials are found, and moved roofs noticed, this often (ms) */
 const SCAN_MS = 500;
+/** the least time between scans, whatever a node takes hold of (ms) */
+const SCAN_FLOOR_MS = 100;
+/** marks stay this long after the last wet frame (ms): a source that flickers must not re-mark the scene each time */
+const LINGER_MS = 5000;
 /** the shelter map covers at most this much (m); a bigger scene gets the part round its middle */
 const SHELTER_MAX = 160;
 const SHELTER_PX = { pc: 1024, phone: 512, quest: 512 };
@@ -30,6 +34,10 @@ let seen = new Set();
 /** @type {any} */
 let target = null;
 let shelterSig = 0;
+let nextShelter = 0;
+/** when something was last wet, and when the whole scene last was @type {{ any: number, all: number }} */
+const last = { any: 0, all: 0 };
+let scannedAt = 0;
 const stats = { scans: 0, shelterDraws: 0 };
 
 /** @param {any} m */
@@ -86,9 +94,8 @@ function ownWetness() {
 
 /** between scans a node moves its number every frame*/
 function pushDriven() {
-	const group = get(objectsGroup);
-	for (const [uuid, w] of driven) {
-		const o = group?.getObjectByProperty('uuid', uuid);
+	for (const w of driven.values()) {
+		const o = w.object;
 		o?.traverse?.((/** @type {any} */ m) => {
 			if (m === o || !(driven.has(m.uuid) || m.userData?.wet)) ownMeshes.get(m)?.set(w.amount, w.rain ? 1 : 0);
 		});
@@ -109,6 +116,7 @@ function writeZones() {
 			const p = zoneAt.setFromMatrixPosition(z.object.matrixWorld);
 			return { p: [p.x, p.y, p.z], z, d: p.distanceTo(eye) - z.radius };
 		})
+		.filter(({ p }) => Number.isFinite(p[0] + p[1] + p[2])) // nested transforms can overflow; one such zone would blacken everything
 		.sort((a, b) => a.d - b.d)
 		.slice(0, 4);
 	list.forEach(({ p, z }, i) => {
@@ -193,6 +201,8 @@ const camera = new THREE.OrthographicCamera();
 function shelter(renderer, wanted) {
 	// drawn even when roofs do not count: the splashes of the falling rain land on what it holds
 	if (target) WET[7] = wanted ? 1 : 0;
+	const began = performance.now();
+	if (target && began < nextShelter) return;
 	const list = roofs();
 	const sig = signature(list);
 	if (sig === shelterSig && target) return;
@@ -206,7 +216,8 @@ function shelter(renderer, wanted) {
 			if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
 			box.copy(o.geometry.boundingBox);
 		}
-		all.union(box.applyMatrix4(o.matrixWorld));
+		box.applyMatrix4(o.matrixWorld);
+		if (Number.isFinite(box.min.x + box.min.y + box.min.z + box.max.x + box.max.y + box.max.z)) all.union(box);
 	}
 	if (all.isEmpty() || !Number.isFinite(all.min.x + all.max.x + all.min.y + all.max.y + all.min.z + all.max.z)) {
 		WET[7] = 0;
@@ -271,6 +282,8 @@ function shelter(renderer, wanted) {
 	renderer.xr.enabled = xr;
 	stats.shelterDraws++;
 
+	// something moving redraws this again and again: a scene where that is dear gets it less often (at most 2% of the time)
+	nextShelter = began + Math.min(5000, (performance.now() - began) * 50);
 	WET_MAP.map = target.texture;
 	WET.set([centre.x, centre.z, 1 / span, wanted ? 1 : 0, all.min.y, height, 0, 0], 4);
 }
@@ -292,10 +305,11 @@ export function tickWet() {
 	const now = sessionNow();
 	const idle = rainIdle(rain, now);
 	const wetting = writeZones();
-	if (idle && !wetting && !owned.size && !driven.size) {
-		if (running) stop();
-		return;
-	}
+	const t = performance.now();
+	if (!idle || wetting) last.all = last.any = t;
+	else if (owned.size || driven.size) last.any = t;
+	else if (!running) return;
+	else if (t - last.any > LINGER_MS) return stop();
 	if (!running) {
 		installWetShader();
 		running = true;
@@ -306,12 +320,12 @@ export function tickWet() {
 	WET[1] = pool;
 	WET[2] = (now / 1000) % 1000; // the patterns repeat over whole seconds of this
 	WET[3] = rain?.level ?? 0;
-	const t = performance.now();
 	const scene = get(globalScene);
 	const tier = shadowTier(get(globalRenderer));
 	if (scene) tickRainFall(scene, tier, rain?.fall === false ? 0 : WET[3], brightness, t);
 	// an object a node has just taken hold of is wet now, not at the next scan
-	if (t < nextScan && [...driven.keys()].every((k) => seen.has(k))) return;
+	if (t < nextScan && (t - scannedAt < SCAN_FLOOR_MS || [...driven.keys()].every((k) => seen.has(k)))) return;
+	scannedAt = t;
 	seen = new Set(driven.keys());
 	nextScan = t + SCAN_MS;
 	const renderer = get(globalRenderer);
@@ -322,7 +336,7 @@ export function tickWet() {
 		clearMarks();
 		low = wantLow;
 	}
-	scan(!idle || wetting);
+	scan(t - last.all <= LINGER_MS && last.all > 0);
 	if (renderer.isWebGLRenderer && !idle) shelter(renderer, rain.shelter);
 	else WET[7] = 0;
 }
@@ -344,6 +358,8 @@ function stop() {
 	target?.dispose();
 	target = null;
 	shelterSig = 0;
+	nextShelter = 0;
+	last.all = 0;
 	nextScan = 0;
 }
 

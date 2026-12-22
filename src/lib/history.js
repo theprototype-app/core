@@ -21,9 +21,6 @@ import { markLatticesDirty } from './lattice/latticeMark.js'; // 111 deform
 //   'material' from materialsHandler)
 
 const LIMIT = 50;
-/** a heavy model's create / delete step holds the OBJECT itself, up to this many bytes of geometry and pictures (what
- * HISTORY_BYTES counts for it) */
-export const HELD_OBJECT_LIMIT = 96 * 1024 * 1024;
 export const SNAPSHOT_LIMIT = 5_000_000; // ~5 MB of serialized object per entry (also the material type entry's copy)
 
 /** @type {Record<string, (entry: any, state: any) => boolean>} */
@@ -844,56 +841,13 @@ export function registerReferenceSnapshot(fn) {
 	referenceSnapshot = fn;
 }
 
-/** what an object with nothing in it takes, about */
-const NODE_BYTES = 1000;
-
-/**
- * What a create / delete step would hold if it kept the object itself: its bytes, and whether it must (`heavy`: its
- * JSON is sure to be over SNAPSHOT_LIMIT, at two characters a number, so it is not written to find out). null = never kept as an object: something in it is more than groups,
- * meshes and plain textures (a rig, a clip, a splat, a light, a camera), whose own code restores it.
- * Measured on the object, never read from what it says about itself: any peer writes userData.
- * @param {any} root @returns {{bytes: number, heavy: boolean} | null}
- */
-export function heldObjectCost(root) {
-	const saidIn = (/** @type {any} */ o) => (o.userData && Object.keys(o.userData).length ? JSON.stringify(o.userData).length : 0);
-	let bytes = 0, numbers = 0, said = 0, plain = true;
-	const seen = new Set();
-	const once = (/** @type {any} */ o) => !!o && !seen.has(o) && !!seen.add(o);
-	root.traverse((/** @type {any} */ o) => {
-		bytes += NODE_BYTES;
-		said += saidIn(o);
-		if (o.isSkinnedMesh || o.isInstancedMesh || o.animations?.length || o.userData?.splat || !['Group', 'Object3D', 'Mesh'].includes(o.type)) plain = false;
-		if (once(o.geometry)) {
-			said += saidIn(o.geometry);
-			if (Object.keys(o.geometry.morphAttributes ?? {}).length) plain = false;
-			for (const a of [...Object.values(o.geometry.attributes ?? {}), o.geometry.index]) {
-				const array = /** @type {any} */ (a)?.array;
-				if (!once(array)) continue;
-				bytes += array.byteLength ?? 0;
-				if (!o.geometry.parameters) numbers += array.length; // a sphere's JSON is its recipe, not its numbers
-			}
-		}
-		for (const m of Array.isArray(o.material) ? o.material : [o.material])
-			if (once(m)) {
-				said += saidIn(m);
-				for (const t of Object.values(m)) {
-					if (!(/** @type {any} */ (t)?.isTexture) || !once(t)) continue;
-					said += saidIn(t);
-					// a cube texture has six
-					for (const image of [/** @type {any} */ (t).image].flat()) if (once(image)) bytes += image.data?.byteLength ?? (image.width || 0) * (image.height || 0) * 4;
-				}
-			}
-	});
-	// its userData alone over the limit is no model to hold (any peer writes that)
-	return plain && said <= SNAPSHOT_LIMIT ? { bytes: bytes + said * 2, heavy: numbers * 2 > SNAPSHOT_LIMIT } : null;
-}
-
-/** @type {((object: any, parentUuid: string | null) => void) | null} */
-let sendHeld = null;
-/** commandsHandler: how a held object reaches the peers again (registered, never imported: it imports this module)
- * @param {(object: any, parentUuid: string | null) => void} fn */
-export function registerHeldSend(fn) {
-	sendHeld = fn;
+/** heldModels.js (the editor's; a player's page keeps the plain limit): what an object would cost held as itself, and
+ * how it reaches the peers again. Registered, never imported: this module is in the play page's first load.
+ * @type {{cost: (root: any) => {bytes: number, heavy: boolean} | null, limit: number, send: (object: any, parentUuid: string | null) => void} | null} */
+let heldModels = null;
+/** @param {typeof heldModels} fns */
+export function registerHeldModels(fns) {
+	heldModels = fns;
 }
 
 /**
@@ -914,10 +868,10 @@ export function captureObjectSnapshot(object, quiet = false) {
 		// 108 M3: a HEAVY vector shape or loft is kept as its record (no triangles; undo rebuilds them, as a peer
 		// does), so a loft past the snapshot limit as a mesh still gets its create / delete step
 		const wire = reference ? null : vectorWireElement(object);
-		const cost = reference || wire ? null : heldObjectCost(object);
+		const cost = reference || wire ? null : heldModels?.cost(object);
 		// past the limit as JSON: the object itself is kept while it is not too big for that either
 		const held = () => {
-			if (cost && cost.bytes <= HELD_OBJECT_LIMIT) return { live: object, parentUuid: parentUuidOf(object), chars: cost.bytes };
+			if (cost && heldModels && cost.bytes <= heldModels.limit) return { live: object, parentUuid: parentUuidOf(object), chars: cost.bytes };
 			if (!quiet) showToast('Object is too large for undo history. This step will not be undoable');
 			return null;
 		};
@@ -1003,7 +957,7 @@ function applyPresence(entry, state) {
 		// receivers take the same ObjectLoader path as light/parent sync
 		// (64-vector: a heavy vector shape re-sends its record without the triangles — vectorGate.js)
 		const record = peer && !entry.snapshot.live ? vectorWireElement(object) : null;
-		if (peer && entry.snapshot.live) sendHeld?.(object, parent ? parent.uuid : null);
+		if (peer && entry.snapshot.live) heldModels?.send(object, parent ? parent.uuid : null);
 		else if (peer) peer.send({ type: 'object', element: record ?? entry.snapshot.element, groupuuid: entry.snapshot.parentUuid ?? undefined });
 		if (entry.selected) presenceSelection?.(entry.uuid, true); // 141.18: back as it went, selected
 		return true;

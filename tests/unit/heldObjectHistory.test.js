@@ -1,13 +1,17 @@
 // A model whose JSON is over the history's limit per step had no undo at all: its create / delete step now holds the
 // object itself, and it goes back to the peers the way a placed model does. Under the limit the exact JSON stays. What is
 // heavy is measured on the object; nothing it says about itself (userData, which any peer writes) changes the limits.
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import * as THREE from 'three';
 import { get } from 'svelte/store';
-import { recordEntry, beginHistoryBatch, endHistoryBatch, historyBatchSize, setAsidePersonSteps, recordObjectPresence, heldObjectCost, registerHeldSend, undo, redo, undoStack, SNAPSHOT_LIMIT } from '../../src/lib/history.js';
+import { recordEntry, beginHistoryBatch, endHistoryBatch, historyBatchSize, setAsidePersonSteps, recordObjectPresence, registerHeldModels, undo, redo, undoStack, SNAPSHOT_LIMIT } from '../../src/lib/history.js';
+import { heldObjectCost, HELD_OBJECT_LIMIT } from '../../src/lib/heldModels.js';
 import { historyBytes } from '../../src/lib/meshBudget.js';
 import { peers } from '../../src/stores/appStore.js';
 import { objectsGroup } from '../../src/stores/sceneStore.js';
+
+// what heldModels.js sends through (runes: not for a unit test)
+vi.mock('../../src/lib/commandsHandler.svelte.js', () => ({ sendObject: () => {}, sendObjects: () => {} }));
 
 const model = (/** @type {number} */ segs) => {
 	const g = new THREE.Group();
@@ -24,7 +28,7 @@ beforeEach(() => {
 	scene = new THREE.Group();
 	/** @type {any} */ (objectsGroup).set(scene);
 	/** @type {any} */ (peers).set({ peer: { id: 'me' }, connections: {}, send: (/** @type {any} */ m) => sent.push(m) });
-	registerHeldSend((object, parentUuid) => void held.push([object, parentUuid]));
+	registerHeldModels({ cost: heldObjectCost, limit: HELD_OBJECT_LIMIT, send: (object, parentUuid) => void held.push([object, parentUuid]) });
 	undoStack.set([]);
 });
 

@@ -7,7 +7,8 @@ import { readFileSync } from 'node:fs';
 import { WIRE, STATE_PULLS } from '../../src/lib/wire/registry.js';
 import { validateWireMessage } from '../../src/lib/wireValidate.js';
 import { canApply, isFloorMessage } from '../../src/lib/cloudHooks.js';
-import { FEATURES, myFeatures, featuresOf, setPeerFeatures, peerHas, dropPeerFeatures } from '../../src/lib/wireProto.js';
+import { myFeatures, featuresOf, setPeerFeatures, peerHas, dropPeerFeatures } from '../../src/lib/wireProto.js';
+import { FEATURES } from '../../src/lib/wireFeatures.js';
 import { wireSource } from './helpers/wireSource.js';
 
 const handler = wireSource();

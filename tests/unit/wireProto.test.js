@@ -6,7 +6,7 @@ import {
 	PROTO_ABSENT,
 	protoOf,
 	protoVerdict,
-	FEATURES,
+	FEATURE_IDS,
 	FEATURES_MAX,
 	FEATURE_ID_MAX,
 	myFeatures,
@@ -24,6 +24,7 @@ import {
 	resetWireProto,
 	setWireProtoForTest
 } from '../../src/lib/wireProto.js';
+import { FEATURES } from '../../src/lib/wireFeatures.js';
 
 describe('wireProto', () => {
 	beforeEach(() => {
@@ -70,6 +71,7 @@ describe('wireProto', () => {
 	it('the registry: every row says id, since, what and what a sender does without it; ids are unique and short', () => {
 		expect(FEATURES.length).toBeGreaterThan(0);
 		const ids = FEATURES.map((f) => f.id);
+		expect(ids).toEqual(FEATURE_IDS);
 		expect(new Set(ids).size).toBe(ids.length);
 		for (const f of FEATURES) {
 			expect(f.id).toMatch(/^[a-z][a-z0-9]{0,31}$/);

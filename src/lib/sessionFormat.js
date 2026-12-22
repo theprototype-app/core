@@ -29,7 +29,7 @@ import { animationsSnapshot } from './animationPreview';
 import { shaderGraphsSnapshot } from './shaderGraph';
 import { showToast, showInfoToast, dismissToastById, modulesOpen, chatHistory } from '../stores/appStore';
 import { annotationsSnapshot } from './autosave';
-import { privateSceneNow } from './privateHold.js'; // a leaf
+import { markKeptPrivate, withoutKeptPrivate } from './privateHold.js'; // a leaf
 import { jointsSnapshot } from './joints';
 import { NEW_SCENE_PHYSICS } from './scenePhysics';
 import { classifyRequirements } from './moduleRequirements';
@@ -354,19 +354,6 @@ export function emptySessionPayload(name) {
 		// walker-feet-above-ground: a new scene walks with the default walker (an older file without it keeps the pin)
 		physics: { play: { ...NEW_SCENE_PHYSICS.play } }
 	});
-}
-
-/** A copy THIS DEVICE keeps (Sessions, a checkpoint, the autosave) of a scene that is private now says so, and opens private
- * again. Local: every download leaves the key out (`withoutKeptPrivate`). @param {any} payload */
-export function markKeptPrivate(payload) {
-	const name = privateSceneNow();
-	if (name !== null && payload && payload.keptPrivate === undefined) payload.keptPrivate = name || 'Private scene';
-}
-/** @param {any} payload @returns {any} the payload as a file */
-export function withoutKeptPrivate(payload) {
-	if (payload?.keptPrivate === undefined) return payload;
-	const { keptPrivate: _local, ...rest } = payload;
-	return rest;
 }
 
 /** Persist a payload as a slot @param {any} payload */

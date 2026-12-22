@@ -45,8 +45,7 @@ import { showToast, showInfoToast, checkpointSaveOpen, settingsOpen, settingsSec
 import { autosaveStatus } from './autosave';
 import { buildSessionPayload, requestLoadPayload } from './sessions';
 import { currentLevel, sceneSignature } from './levels';
-import { markKeptPrivate } from './sessionFormat.js';
-import { privateSceneNow } from './privateHold.js'; // a leaf
+import { markKeptPrivate, privateSceneNow } from './privateHold.js'; // a leaf
 import { sceneFileName } from './gameSettings';
 import { loading as sceneLoading } from './sceneLoader';
 // the pure half (vitest: tests/unit/checkpointsCore)
@@ -65,7 +64,7 @@ export const DEFAULT_INTERVAL_MIN = 10;
 /**
  * @typedef {{
  *   id: string, name: string, note: string, createdAt: number, count: number, bytes: number,
- *   thumbnail: string | null, pinned: boolean, auto: boolean, scene: string, sig: string
+ *   thumbnail: string | null, pinned: boolean, auto: boolean, scene: string, sig: string, private?: boolean
  * }} CheckpointMeta
  */
 

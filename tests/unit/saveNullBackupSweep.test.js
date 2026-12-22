@@ -201,7 +201,7 @@ describe('requestLoadPayload: the backup comes before the module switch, so a st
 		expect(backup).toBeGreaterThan(0);
 		expect(load.slice(backup, load.indexOf('moduleSwitch.run()'))).toMatch(/outcome\.stopped = BACKUP_NOT_SAVED;\s*return false;/);
 		expect(backup).toBeLessThan(load.indexOf('moduleSwitch.run()'));
-		expect(load).toMatch(/applySession\(payload, \{ \.\.\.applyOpts, backup: false, backedUp: applyOpts\.backup \?\? true, job \}\)/);
+		expect(load).toMatch(/applySession\(payload, \{ \.\.\.applyOpts, \.\.\.more, backup: false, backedUp: applyOpts\.backup \?\? true, job \}\)/);
 	});
 	it('a proposal everyone accepted keeps the same order (the module switch waits for the backup)', () => {
 		expect(load).not.toMatch(/proposal\.beforeApply\?\.\(\);\s*applySession/);

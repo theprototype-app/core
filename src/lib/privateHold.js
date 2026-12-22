@@ -99,3 +99,16 @@ export function isAgentLineHeld(id) {
 export function takeHeldAgentLines(scene) {
 	return take(lines, scene);
 }
+
+/** A copy THIS DEVICE keeps (Sessions, a checkpoint, the autosave) of a scene that is private now says so, and opens private
+ * again. Local: every download leaves the key out (`withoutKeptPrivate`). @param {any} payload */
+export function markKeptPrivate(payload) {
+	const name = privateSceneNow();
+	if (name !== null && payload && payload.keptPrivate === undefined) payload.keptPrivate = name || 'Private scene';
+}
+/** @param {any} payload @returns {any} the payload as a file */
+export function withoutKeptPrivate(payload) {
+	if (payload?.keptPrivate === undefined) return payload;
+	const { keptPrivate: _local, ...rest } = payload;
+	return rest;
+}

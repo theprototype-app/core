@@ -71,7 +71,8 @@ export async function lifecycleEnv() {
 		midiInput,
 		captionEngines,
 		codeWorkspace,
-		meshBoolean
+		meshBoolean,
+		sandboxBatch
 	] = await Promise.all([
 		import('../moduleSDK.js'),
 		import('./index.js'),
@@ -127,7 +128,8 @@ export async function lifecycleEnv() {
 		tryLoad(import('../captionEngines.js')),
 		tryLoad(import('../codeWorkspace')), // api.openDocument (a .svelte chain: browser only, else skipped)
 		// registerBooleanBackend: the boolean core is reached through meshBoolean.js (its build chunk; browser only, else skipped)
-		tryLoad(import('../meshBoolean'))
+		tryLoad(import('../meshBoolean')),
+		tryLoad(import('../sandbox/batch.js'))
 	]);
 	const browser = typeof window !== 'undefined' && typeof document !== 'undefined';
 	return {
@@ -183,6 +185,7 @@ export async function lifecycleEnv() {
 			vrSeat,
 			modulePointer,
 			sdkRegistries,
+			sandboxBatch,
 			pointerSeam,
 			moduleWorldItems,
 			midiInput,

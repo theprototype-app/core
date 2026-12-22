@@ -17,7 +17,8 @@ release notes unless they prefer otherwise.
   the privacy policy). Reports about that design are out of scope; ways to learn
   peers' addresses **without** being approved into the session are in scope.
 - Code that travels with a scene — Script nodes, custom node definitions, the
-  Character Controller's player code, behaviour files and custom HUD elements —
+  Character Controller's player code, behaviour files, custom HUD elements and the
+  texts a module hands to `api.sandbox.batch` —
   runs inside a separate JavaScript engine compiled to WebAssembly (QuickJS). It
   has no access to the page: no DOM, storage, cookies, network, timers or
   `import()`. It reaches the scene only through the script API (object views,

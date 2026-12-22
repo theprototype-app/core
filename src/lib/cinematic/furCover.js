@@ -118,6 +118,7 @@ export function furNodes({ T }, u, shells, skinned, field) {
 		const low = normalize(up.mul(mix(1, 0.45, lie)).add(lay.mul(lie).mul(0.7)));
 		const high = normalize(up.mul(mix(1, 0.16, lie)).add(lay.mul(lie)).add(fall.mul(mix(wet.mul(0.3).add(float(1).sub(form.z).mul(0.5)).add(0.12), lie.mul(rand.x).mul(0.75).add(wet.mul(0.2)), grass))).add(sway(root, up, rand.x))).toVar();
 		high.assign(normalize(high.add(up.mul(max(0, rand.w.mul(0.1).add(0.08).sub(dot(high, up)))))));
+		high.assign(normalize(high.add(cross(up, lay).mul(rand.x.sub(0.5)).mul(float(1.3).sub(form.z)).mul(float(1).sub(grass)).mul(float(1).sub(wet.mul(0.7))))));
 		const tuft = R(r.tuft).toVar();
 		const pull = mix(long.w.mul(mix(0.35, 1.1, rand.w)), 1, wet.mul(float(1).sub(grass.mul(0.5)))).toVar();
 		const mid = low.mul(len).mul(0.45).add(tuft.mul(pull).mul(0.2)).toVar();
@@ -130,7 +131,7 @@ export function furNodes({ T }, u, shells, skinned, field) {
 		const flat = normalize(cross(T1, vec3(cos(rand.x.mul(44)), 0.1, sin(rand.x.mul(44))))).toVar();
 		side.assign(select(grass.greaterThan(0.5), normalize(mix(select(dot(flat, side).lessThan(0), flat.negate(), flat), side, 0.4)), side));
 		const full = form.x.mul(r.wide).toVar();
-		full.assign(select(grass.greaterThan(0.5), min(full, len.mul(T.log2(r.wide).mul(0.05).add(0.12))), full.mul(mix(0.35, 1, smoothstep(0, 0.5, r.root.w))).mul(mix(0.55, 1.25, rand.z))));
+		full.assign(select(grass.greaterThan(0.5), min(full, len.mul(T.log2(r.wide).mul(0.05).add(0.12))), full.mul(mix(0.35, 1, smoothstep(0, 0.5, r.root.w))).mul(mix(0.45, 1, rand.z)).mul(mix(0.72, 1, form.z))));
 		const px = full.mul(view.x).div(far).toVar();
 		const keep = (field ? float(1) : clamp(px.div(1.1), 0.05, 1)).toVar();
 		const stay = select(keep.greaterThanEqual(1), float(1), float(1).sub(smoothstep(keep.mul(0.75), keep, float(instanceIndex).div(view.z)))).mul(r.here).toVar();

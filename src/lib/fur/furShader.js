@@ -131,6 +131,8 @@ void hsStrand() {
 	high = normalize(high + up * max(0.0, 0.08 + 0.1 * aRand.w - dot(high, up)));
 	vec3 tuft = R * aTuft;
 	float pull = mix(fuForm.w * mix(0.35, 1.1, aRand.w), 1.0, hsWet * (1.0 - 0.5 * grass));
+	// no hair is a straight wire: each bows a way of its own, the longer the coat the more
+	high = normalize(high + across * (aRand.x - 0.5) * (1.3 - hsForm.z) * (1.0 - grass) * (1.0 - 0.7 * hsWet));
 	vec3 mid = low * len * 0.45 + tuft * pull * 0.2, tip = mid + high * len * 0.6 + tuft * pull * 0.7;
 	vec3 p = root + 2.0 * t * (1.0 - t) * mid + t * t * tip;
 	vec3 T = normalize((1.0 - t) * mid + t * (tip - mid) + up * 1e-6);
@@ -144,7 +146,7 @@ void hsStrand() {
 	}
 	float full = hsForm.x * fuGrow;
 	if (grass > 0.5) full = min(full, len * (0.12 + 0.05 * log2(fuGrow))); // broader far away, but never a lump
-	else full *= mix(0.35, 1.0, smoothstep(0.0, 0.5, aRoot.w)) * mix(0.55, 1.25, aRand.z); // a short coat (a face) is a fine one
+	else full *= mix(0.35, 1.0, smoothstep(0.0, 0.5, aRoot.w)) * mix(0.45, 1.0, aRand.z) * mix(0.72, 1.0, hsForm.z); // a short coat (a face) is a fine one
 	float px = full * hsView.x / far;
 #ifdef FUR_FIELD
 	float keep = 1.0; // the rings are that already

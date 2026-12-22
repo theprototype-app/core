@@ -45,6 +45,7 @@ import { idbGet, idbUpdate } from './idb';
 import { log } from './diagnostics';
 import { safeStorage } from './safeStorage';
 import { shareScope } from './shareScope';
+import { REJOIN_WINDOW_MS } from './rejoin'; // a leaf
 
 const IDB_KEY = 'project:manifest';
 /** versions of ONE scene kept locally beyond the pinned set (fork 4) — the DEFAULT of
@@ -1258,6 +1259,24 @@ let renamedThisSession = false;
  * open, and `sharePrivateScene`), which is what keeps the two from drifting.
  * @type {Set<string>} */
 let privateScenes = new Set();
+/** The marks through a RELOAD: the session goes on (rejoin.js: the host comes back on its id and its people link again, before
+ * anything is restored), so they do too. Per tab, written as the page goes, read once, as long as a session may be rejoined. */
+const MARKS_KEY = 'tp:privatescenes';
+if (typeof window !== 'undefined') {
+	try {
+		const kept = JSON.parse(sessionStorage.getItem(MARKS_KEY) ?? 'null');
+		sessionStorage.removeItem(MARKS_KEY);
+		const age = Date.now() - Number(kept?.at);
+		if (age >= 0 && age <= REJOIN_WINDOW_MS && Array.isArray(kept.names))
+			privateScenes = new Set(kept.names.filter((/** @type {any} */ n) => typeof n === 'string' && n));
+	} catch {}
+	window.addEventListener?.('pagehide', () => {
+		try {
+			if (privateScenes.size) sessionStorage.setItem(MARKS_KEY, JSON.stringify({ at: Date.now(), names: [...privateScenes] }));
+			else sessionStorage.removeItem(MARKS_KEY);
+		} catch {}
+	});
+}
 
 /** Mark (or unmark) a scene as private to this machine for the rest of the session.
  * @param {string} name @param {boolean} on */

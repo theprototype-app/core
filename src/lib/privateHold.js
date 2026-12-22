@@ -18,27 +18,37 @@ export function setPrivateSceneProbe(fn) {
 /** A private open in flight: from the moment its load starts until its record says private (or the
  * load stops), so a request that arrives in between is treated as it will be a moment later. An open that
  * stopped half way (superseded, failed) keeps its mark until a clear has taken what it had put on screen.
- * @type {Set<{scene: string, loading: () => boolean, standing: boolean, over: boolean}>} */
+ * @type {Set<{scene: string, loading: () => boolean, undo: () => void, standing: boolean, over: boolean}>} */
 const opening = new Set();
 /** @param {any} scene the name it will have
  * @param {() => boolean} [loading] is this open's load still the one running?
+ * @param {() => void} [undo] puts back what the load sets that no clear takes away (its sky and look); runs once, with
+ * the clear that ends a stopped open, before a newer load sets its own
  * @returns {(opened?: boolean) => boolean} call when the open is over (`true` = its record is written); answers
  * whether its content still stands, unopened */
-export function beginPrivateOpen(scene, loading = () => false) {
-	const mark = { scene: String(scene ?? ''), loading, standing: false, over: false };
+export function beginPrivateOpen(scene, loading = () => false, undo = () => {}) {
+	const mark = { scene: String(scene ?? ''), loading, undo, standing: false, over: false };
 	opening.add(mark);
 	return (opened = false) => {
-		if (opened || !mark.standing) opening.delete(mark);
+		if (opened || !mark.standing) opening.delete(mark); // (before its clear it has set nothing)
 		else mark.over = true;
 		return opening.has(mark);
 	};
+}
+/** an open is over and nothing of it stays @param {any} mark */
+function drop(mark) {
+	if (!opening.has(mark)) return;
+	try {
+		mark.undo();
+	} catch {}
+	opening.delete(mark);
 }
 /** The scene was cleared. While an open's own load runs, this is the clear its content follows; once that load
  * has stopped, whatever it had built is gone and its mark goes too. */
 export function privateSceneCleared() {
 	for (const mark of opening) {
 		if (!mark.over && mark.loading()) mark.standing = true;
-		else opening.delete(mark);
+		else drop(mark);
 	}
 }
 /** @type {Set<() => void>} */

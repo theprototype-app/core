@@ -29,6 +29,7 @@ import { animationsSnapshot } from './animationPreview';
 import { shaderGraphsSnapshot } from './shaderGraph';
 import { showToast, showInfoToast, dismissToastById, modulesOpen, chatHistory } from '../stores/appStore';
 import { annotationsSnapshot } from './autosave';
+import { privateSceneNow } from './privateHold.js'; // a leaf
 import { jointsSnapshot } from './joints';
 import { NEW_SCENE_PHYSICS } from './scenePhysics';
 import { classifyRequirements } from './moduleRequirements';
@@ -355,6 +356,19 @@ export function emptySessionPayload(name) {
 	});
 }
 
+/** A copy THIS DEVICE keeps (Sessions, a checkpoint, the autosave) of a scene that is private now says so, and opens private
+ * again. Local: every download leaves the key out (`withoutKeptPrivate`). @param {any} payload */
+export function markKeptPrivate(payload) {
+	const name = privateSceneNow();
+	if (name !== null && payload && payload.keptPrivate === undefined) payload.keptPrivate = name || 'Private scene';
+}
+/** @param {any} payload @returns {any} the payload as a file */
+export function withoutKeptPrivate(payload) {
+	if (payload?.keptPrivate === undefined) return payload;
+	const { keptPrivate: _local, ...rest } = payload;
+	return rest;
+}
+
 /** Persist a payload as a slot @param {any} payload */
 /** @param {any} payload @param {{listOnly?: boolean}} [opts] fix-batch-4 B1: `listOnly` adds this one row
  * to the Sessions list instead of re-reading every saved session (see the backup in applySessionNow) */
@@ -366,6 +380,7 @@ export async function persistSession(payload, opts = {}) {
 		const chat = chatHistory();
 		if (chat.length) payload.chat = chat;
 	}
+	markKeptPrivate(payload);
 	if (sessionTooLarge(payload)) {
 		showToast(TOO_LARGE_TOAST);
 		return null;
@@ -532,7 +547,7 @@ export async function writeSessionLibrary(id, library) {
 
 /** JSON string for a .session.json download @param {any} payload */
 export function exportSession(payload) {
-	return JSON.stringify(payload);
+	return JSON.stringify(withoutKeptPrivate(payload));
 }
 
 

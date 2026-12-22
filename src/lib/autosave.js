@@ -46,6 +46,7 @@ import { peers, showToast, showInfoToast, dismissToastById } from '../stores/app
 import { isMultiMaterial, serializeMeshWithGroups } from './materialsHandler';
 import { lightsSnapshot, restoreLights, withoutPunctualLights } from './lightSnapshot';
 import { idbGet, idbPut, idbDelete } from './idb';
+import { privateSceneNow } from './privateHold.js'; // a leaf
 import { SESSION_FORMAT, SESSION_FORMAT_MINOR, payloadMinor, upgradeSnapshotFields, snapshotColliderHint } from './format/upgrades.js';
 import { APP_VERSION } from './version.js';
 // 27-B: recovery paths report through the diagnostics ring instead of console.log,
@@ -430,6 +431,8 @@ async function writeSnapshot() {
 	// during it is precisely the one that is NOT in the bytes we are about to store,
 	// and clearing `dirty` unconditionally at the end would mark it saved.
 	const markAtStart = get(dirtyPulse);
+	// private when the write starts or when it ends: the copy says so, and comes back private (applyRestore)
+	const privateAtStart = privateSceneNow();
 	// dataloss-restore: the last change these bytes cover (a change during the export is not in them)
 	// no change since boot (a load, a restore): it covers up to when this write STARTED, not when it
 	// ended (a change during the export is not in it)
@@ -459,6 +462,7 @@ async function writeSnapshot() {
 	}
 	// never overwrite a good snapshot with emptiness
 	if (!scene && nodes.length === 0 && Object.keys(graphs).length <= 1) return;
+	/** @type {any} */
 	const snapshot = {
 		ts: Date.now(),
 		// dataloss-restore: the last change this copy holds (0 = none since boot: it holds the loaded scene)
@@ -494,6 +498,8 @@ async function writeSnapshot() {
 		// where the camera was (the table's 'own': a scene file prefers the authored start view)
 		camera: sceneView(get(globalCamera), get(orbitControls))
 	};
+	const secret = privateAtStart ?? privateSceneNow();
+	if (secret !== null) snapshot.keptPrivate = secret || 'Private scene';
 	const bytes = estimateSnapshotBytes(snapshot);
 	autosaveStatus.update((state) => ({ ...state, lastBytes: bytes }));
 	try {
@@ -989,10 +995,25 @@ async function applyRestore(snapshot, offer = null) {
 	} catch {
 		/* private mode or a full quota: the guard degrades to the old behaviour */
 	}
-	const group = get(objectsGroup);
 	// 33 L1: the Restore button shows progress and keeps the window alive (see sceneLoader).
 	// The total is unknown until the snapshot is parsed, so the bar starts on "Reading".
 	const job = beginLoad('your last session', snapshot?.objects ?? 0, { phase: 'reading', verb: 'Restoring' });
+	const kept = snapshot?.keptPrivate;
+	if (typeof kept !== 'string') return applyRestoreNow(snapshot, offer, job, true);
+	// the scene was private when this copy was written: it comes back private, over whatever the session put here meanwhile
+	// (that stays with the people in it), and nothing of it is sent
+	const [{ openKeptPrivate }, { clearSceneLocal }] = await Promise.all([import('./levels'), import('./commandsHandler.svelte')]);
+	return openKeptPrivate(kept, () => isLive(job), async () => {
+		if (!isLive(job)) return null;
+		clearSceneLocal();
+		return applyRestoreNow(snapshot, offer, job, false);
+	});
+}
+
+/** @param {any} snapshot @param {any} offer @param {any} job the load applyRestore began
+ * @param {boolean} share does the session get it? (false = a private scene) @returns {Promise<boolean | null>} */
+async function applyRestoreNow(snapshot, offer, job, share) {
+	const group = get(objectsGroup);
 	/** @type {Promise<any>[]} */
 	const refills = [];
 	// 2.0: the side fields as the upgrade steps leave them (a snapshot from an older build says less: format/upgrades.js)
@@ -1001,7 +1022,7 @@ async function applyRestore(snapshot, offer = null) {
 	// than this draft (a guest changed the sky or the gravity during the reload). A single-stamp block of the draft
 	// goes back only when its saved stamp is newer than the one on screen, so the room is not rolled back
 	const roomPeer = /** @type {any} */ (get(peers));
-	const linked = !!roomPeer && (roomPeer.openedPeers?.size ?? Object.keys(roomPeer.connections ?? {}).length) > 0;
+	const linked = share && !!roomPeer && (roomPeer.openedPeers?.size ?? Object.keys(roomPeer.connections ?? {}).length) > 0;
 	// a stamp further ahead of the session clock than a clock can drift is not believed (a peer can send any number)
 	const believed = (/** @type {number} */ at) => (at > sessionNow() + 60000 ? 0 : at);
 	const roomNewer = (/** @type {any} */ saved, /** @type {any} */ current) =>
@@ -1015,7 +1036,7 @@ async function applyRestore(snapshot, offer = null) {
 		beginStartView(job, snapshot.camera, { hold: sceneHoldsCamera(sideFields.physics) });
 		// 33 L1: sky and lights before the objects, so pieces warming as their packs land
 		// compile for THIS scene's lights (see sessions.applySession)
-		if (!roomNewer(sideFields.environment, get(environment))) environmentRestore(sideFields.environment, true);
+		if (!roomNewer(sideFields.environment, get(environment))) environmentRestore(sideFields.environment, share);
 		// the look off-frame, then two near-empty frames for the post stack's own shaders, then
 		// hold for the build (the reasoning is in sessions.applySession)
 		holdFrames();
@@ -1024,8 +1045,8 @@ async function applyRestore(snapshot, offer = null) {
 			releaseFrames();
 			return null;
 		}
-		if (!roomNewer(postStamp(sideFields.post), postStamp(scenePostSnapshot()))) scenePostRestore(sideFields.post, true);
-		sceneBakeRestore(sideFields.bake, true);
+		if (!roomNewer(postStamp(sideFields.post), postStamp(scenePostSnapshot()))) scenePostRestore(sideFields.post, share);
+		sceneBakeRestore(sideFields.bake, share);
 		await within(warmComposer(), WARM_WAIT_MS);
 		releaseFrames();
 		await nextFrames(2);
@@ -1076,13 +1097,13 @@ async function applyRestore(snapshot, offer = null) {
 			// 33 L1: the wire copy is built only when somebody can receive it — a toJSON
 			// re-encodes every texture as a PNG data URL, per child, and a solo restore paid
 			// that for nobody. A pristine kit piece travels as its stub, as on every other path.
-			const connected = !!peer && (peer.openedPeers?.size ?? Object.keys(peer.connections ?? {}).length) > 0;
+			const connected = share && !!peer && (peer.openedPeers?.size ?? Object.keys(peer.connections ?? {}).length) > 0;
 			const children = [...container.children];
 			updateLoad(job, { total: children.length, phase: 'objects' });
 			// Cancel takes back what had been added and offers the restore again — the
 			// snapshot is untouched in storage
 			onCancel(() => {
-				void import('./commandsHandler.svelte').then((m) => m.sceneCommand('/clear all'));
+				void import('./commandsHandler.svelte').then((m) => (share ? m.sceneCommand('/clear all') : m.clearSceneLocal()));
 				if (offer) restoreAvailable.set(offer);
 				showToast('Stopped restoring. Your last session is still saved; press Restore to try again.');
 			});
@@ -1125,14 +1146,14 @@ async function applyRestore(snapshot, offer = null) {
 		shaderGraphsRestore(sideFields.shaderGraphs ?? {});
 		// rigs come back from their ORIGINAL bytes — this also replaces the static
 		// twin the GLTF export wrote — and authored tracks from the snapshot
-		await animatedImportsRestore(sideFields.animated ?? [], true, () => isLive(job));
+		await animatedImportsRestore(sideFields.animated ?? [], share, () => isLive(job));
 		if (!isLive(job)) return null; // superseded while the rigs parsed
 		animationsRestore(sideFields.animations ?? {});
 		// CONV-01: a draft kept by an older app holds graph nodes that have a library form now: the same
 		// step a scene file gets (the door's U08), before its library map and its graphs go in
 		sideFields = await convertToLibrary(sideFields);
 		if (!isLive(job)) return null;
-		restoreSessionSeed(sideFields, true); // LIB-01 (c): a restored draft rolls what it rolled
+		restoreSessionSeed(sideFields, share); // LIB-01 (c): a restored draft rolls what it rolled
 		mergeNodeLibrary(sideFields.nodeLibrary, { theirsWins: true }); // LIB-01: before its instances
 		preloadCodeNodesFor(sideFields);
 		if (sideFields.graphs && typeof sideFields.graphs === 'object') {
@@ -1147,26 +1168,26 @@ async function applyRestore(snapshot, offer = null) {
 		// A6.1: and so do the sky and the gravity (absent = the scene's default, which
 		// is what an older snapshot without these fields means)
 		// (the environment was restored before the objects — see the build loop)
-		if (!roomNewer(sideFields.physics, get(scenePhysicsState_))) scenePhysicsRestore(sideFields.physics, true);
+		if (!roomNewer(sideFields.physics, get(scenePhysicsState_))) scenePhysicsRestore(sideFields.physics, share);
 		embedRestore(sideFields.embed);
-		soundEditsRestore(sideFields.soundEdits, true); // FORM-07b: a trimmed sound survives a reload, as in a saved scene
-		scenePanelsRestore(sideFields.scenePanels ?? null, true); // 67 S2
+		soundEditsRestore(sideFields.soundEdits, share); // FORM-07b: a trimmed sound survives a reload, as in a saved scene
+		scenePanelsRestore(sideFields.scenePanels ?? null, share); // 67 S2
 		// resume:false — a reload must not start the beat lab on its own, the same
 		// reasoning that keeps MUSIC out of this snapshot entirely
-		transportRestore(sideFields.transport, true, { resume: false });
-		if (!roomNewer(sideFields.patch, get(patch))) patchRestore(sideFields.patch, true);
+		transportRestore(sideFields.transport, share, { resume: false });
+		if (!roomNewer(sideFields.patch, get(patch))) patchRestore(sideFields.patch, share);
 		// same reasoning: replicate, so a restore into a live room brings the HUD too
-		hudDocsRestore(sideFields.hud, true, true);
-		sequencesRestore(sideFields.sequences ?? null, true, true); // 48 S2
+		hudDocsRestore(sideFields.hud, true, share);
+		sequencesRestore(sideFields.sequences ?? null, true, share); // 48 S2
 		// 102b: joints come back and replicate like every block above (an older snapshot has no
 		// key: leave the list alone). The sessions.js restore shape: local set, then one jointcreate each.
 		if (Array.isArray(sideFields.joints)) {
 			jointsRestore(sideFields.joints);
 			const jointPeer = /** @type {any} */ (get(peers));
-			if (jointPeer) for (const joint of sideFields.joints) jointPeer.send({ type: 'jointcreate', joint });
+			if (jointPeer && share) for (const joint of sideFields.joints) jointPeer.send({ type: 'jointcreate', joint });
 		}
-		chatsRestore(sideFields.chats ?? null, sideFields.chatRefs ?? null, true, true); // 56 C10
-		gameStateRestore(sideFields.game, true);
+		chatsRestore(sideFields.chats ?? null, sideFields.chatRefs ?? null, true, share); // 56 C10
+		gameStateRestore(sideFields.game, share);
 		// #20 P5: windows, selection and edit mode — the EXPLICIT-restore path. A plain
 		// reload never reaches here, which is exactly the point.
 		if (sideFields.workspace) applyEditResume(sideFields.workspace);

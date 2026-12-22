@@ -23,7 +23,7 @@ import { startSimOnLoad } from './sim/simOnLoad.js';
 import { beginLoad, claimLoad, adoptLoad, scenesCleared, endLoad, progress, slice, updateLoad, onCancel, isLive, LoadCancelled, throttledPoke, holdFrames, releaseFrames, nextFrames, within, WARM_WAIT_MS, warmComposer } from './sceneLoader';
 import { animatedImportsRestore } from './animatedImports';
 import { animationsRestore } from './animationPreview';
-import { shaderGraphsRestore } from './shaderGraph';
+import { shaderGraphsRestore, shaderGraphs } from './shaderGraph';
 import { preloadSandboxFor } from './sandbox/preload.js';
 import { peers, showToast, showInfoToast, dismissToastById, modulesOpen, templatesModalOpen, templatesModalTab, mergeChatHistory } from '../stores/appStore';
 import { annotationsRestore } from './autosave';
@@ -32,14 +32,14 @@ import { annotationsRestore } from './autosave';
 // into faceEdit/meshEdit/terrainSculpt.
 import { applyEditResume } from './editResume';
 import { jointsRestore } from './joints';
-import { scenePostRestore } from './scenePost';
-import { sceneBakeRestore } from './sceneBake'; // 98 P1
+import { scenePostRestore, postStacks } from './scenePost';
+import { sceneBakeRestore, sceneBakeSnapshot } from './sceneBake'; // 98 P1
 // A6.1: the scene's LOOK and RULES ride the file beside its objects. They were
 // missing, so a template loaded into whatever sky and gravity the room happened to
 // have — and a physics scene is unplayable at a peer's edited gravity. Each pair
 // follows scenePost exactly: null when default, and restore stamps a fresh
 // changedAt because a restore is an authoritative local write.
-import { environmentRestore } from './environment';
+import { environmentRestore, environment, applyEnvironment } from './environment';
 import { scenePhysicsRestore } from './scenePhysics';
 import { embedRestore } from './embedHook.js';
 import { musicRestore } from './sceneMusic';
@@ -203,6 +203,18 @@ export async function applySession(payload, opts = {}) {
 	}
 }
 
+/** The sky, look and light bake on screen now, and the shader graphs: a load sets them before it is whole and no clear
+ * takes them away. @returns {() => void} puts them back as they were, stamps included, and sends nothing */
+export function keepLook() {
+	const was = [environment, postStacks, shaderGraphs].map((/** @type {any} */ store) => [store, get(store)]);
+	const bake = sceneBakeSnapshot();
+	return () => {
+		for (const [store, value] of was) store.set(value);
+		applyEnvironment();
+		sceneBakeRestore(bake, false);
+	};
+}
+
 /** 141.2: why a load stopped before replacing anything (requestLoadPayload's `outcome.stopped`) */
 export const BACKUP_NOT_SAVED = 'the backup could not be saved';
 
@@ -248,6 +260,8 @@ async function applySessionNow(payload, opts, job) {
 	// 31 K3: the file's own name is the game's identity for its per-game settings (a
 	// Games-tab load is unnamed afterwards, but its session name is the game's title)
 	noteSceneFileName(payload?.name);
+	/** the person's own load: it keeps its drafts and starts its simulation (a private scene's replicates nothing, yet is one) */
+	const own = replicate || typeof payload?.keptPrivate === 'string';
 	const group = get(objectsGroup);
 	// 33 L1: a load that interrupted another one still building finds HALF of that scene on
 	// screen — nothing anybody made, so no "Backup before" of it
@@ -358,8 +372,8 @@ async function applySessionNow(payload, opts, job) {
 			// 80a migration: a file saved with drafts in it loads them as private drafts — marked
 			// here, before anything is sent, and the draft itself is not sent at all
 			// a load that replicates nothing (a travel node) is everyone's scene: it brings no drafts
-			if (!replicate) clearInboundDraftFlags(object);
-			const draft = replicate ? adoptLoadedDrafts(object) : false;
+			if (!own) clearInboundDraftFlags(object);
+			const draft = own ? adoptLoadedDrafts(object) : false;
 			if (replicate && peer && !draft) peer.send({ type: 'object', element });
 			// a kit piece is not loaded until its pack refilled it: counted when it lands,
 			// and asked for NOW rather than on the scan's next debounce
@@ -410,6 +424,7 @@ async function applySessionNow(payload, opts, job) {
 	// so an import into a live scene keeps what the scene already pins), and the parser half with it
 	mergeNodeLibrary(payload.nodeLibrary, { theirsWins: true });
 	await preloadCodeNodesFor(graphsPayload ? { graphs: graphsPayload } : null)?.catch(() => {});
+	if (!isLive(job)) return; // stopped meanwhile: its graphs and HUD must not land after the clear
 	restoreSessionSeed(payload, replicate); // LIB-01 (c): before the graphs, so the first code node rolls from it
 	if (graphsPayload) {
 		restoreGraphs(graphsPayload, { views: payload.flowViews });
@@ -488,7 +503,7 @@ async function applySessionNow(payload, opts, job) {
 		endLoad(job);
 		if (!quiet) showToast('Session loaded: ' + payload.name + ' (' + (payload.count ?? 0) + ' objects)');
 		// 36-fb-water F14: a simulation scene starts running — on the peer that loaded it
-		if (replicate) void startSimOnLoad(payload.physics);
+		if (own) void startSimOnLoad(payload.physics);
 	};
 	if (refills.length) {
 		updateLoad(job, { phase: 'models' });
@@ -644,6 +659,9 @@ export async function requestLoadPayload(payload, opts = {}) {
 			connected = connected.filter((id) => here.has(id));
 		}
 	} catch {}
+	// a copy this device kept of a PRIVATE scene is no proposal: it opens here alone, private again (levels.openKeptPrivate)
+	const kept = typeof payload.keptPrivate === 'string' ? payload.keptPrivate : null;
+	if (kept !== null) connected = [];
 	if (!stillGo(true)) return false;
 	if (!connected.length) {
 		// 141.2: the backup is written (or found impossible) BEFORE the module switch, so a
@@ -654,7 +672,9 @@ export async function requestLoadPayload(payload, opts = {}) {
 		}
 		if (!stillGo(true)) return false;
 		moduleSwitch.run();
-		const applied = await applySession(payload, { ...applyOpts, backup: false, backedUp: applyOpts.backup ?? true, job });
+		const run = (/** @type {any} */ more = {}) => applySession(payload, { ...applyOpts, ...more, backup: false, backedUp: applyOpts.backup ?? true, job });
+		// DYNAMIC: levels imports this module
+		const applied = kept === null ? await run() : (await (await import('./levels')).openKeptPrivate(kept, () => isLive(job), () => run({ replicate: false }))) === true;
 		if (applied) afterApply?.();
 		return applied;
 	}

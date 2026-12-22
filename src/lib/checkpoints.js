@@ -45,6 +45,8 @@ import { showToast, showInfoToast, checkpointSaveOpen, settingsOpen, settingsSec
 import { autosaveStatus } from './autosave';
 import { buildSessionPayload, requestLoadPayload } from './sessions';
 import { currentLevel, sceneSignature } from './levels';
+import { markKeptPrivate } from './sessionFormat.js';
+import { privateSceneNow } from './privateHold.js'; // a leaf
 import { sceneFileName } from './gameSettings';
 import { loading as sceneLoading } from './sceneLoader';
 // the pure half (vitest: tests/unit/checkpointsCore)
@@ -116,6 +118,7 @@ function metaOf(payload, extra = {}) {
 		count: Number(payload?.count) || 0,
 		bytes: Number(cp.bytes) || 0,
 		thumbnail: payload?.thumbnail ?? null,
+		...(payload?.keptPrivate !== undefined ? { private: true } : {}),
 		pinned: !!cp.pinned,
 		auto: !!cp.auto,
 		scene: String(cp.scene ?? ''),
@@ -211,10 +214,13 @@ export async function saveCheckpoint(opts = {}) {
 		}
 		const sig = fingerprint(sceneSignature(payload));
 		const rows = get(checkpoints);
+		// a row cut before the scene was private is no copy of the private one: it would open for everybody
+		const secret = privateSceneNow() !== null;
 		if (backup) {
-			const same = rows.find((r) => r.sig === sig);
+			const same = rows.find((r) => r.sig === sig && !!r.private === secret);
 			if (same) return same;
-		} else if (auto && rows[0]?.sig === sig) return null; // nothing changed since the newest row
+		} else if (auto && rows[0]?.sig === sig && !!rows[0].private === secret) return null; // nothing changed since the newest row
+		markKeptPrivate(payload); // after the signature: it is no part of the content
 		const bytes = JSON.stringify(payload).length;
 		const capBytes = capOverride ?? get(checkpointCapMb) * 1024 * 1024;
 		if (bytes > capBytes) {

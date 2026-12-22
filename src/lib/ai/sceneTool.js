@@ -415,7 +415,11 @@ async function restoreAction(args, by, owner) {
 	}
 	const wait = askKnown('scene', args.confirmId, owner) ? 0 : switches.check();
 	if (wait) return fail('a scene switch at a time: wait ' + wait + ' s', { retryAfter: wait });
-	const crowd = others();
+	// a version of a scene kept private is nobody else's to accept: over that scene, open privately, it is a restore on
+	// this device; from anywhere else the whole session would receive it
+	const secret = v.kind === 'saved' && (await import('../levels')).keptPrivate(v.name);
+	const crowd = secret && now.private && now.name === v.name ? 0 : others();
+	if (secret && crowd) return fail('"' + v.name + '" is kept private: a restore here would send it to everyone in the session. The person can open it privately first', { refused: true });
 	const what = v.kind === 'checkpoint' ? 'the checkpoint "' + v.row.label + '"' : (v.label ? 'the version "' + v.label + '"' : 'an earlier version') + ' of ' + v.name;
 	const kept = v.kind === 'checkpoint' ? ' The scene on screen is kept as a checkpoint first.' : ' The scene on screen is kept as a version first.';
 	const crowdWords = !crowd ? '' : ' ' + crowd + (crowd === 1 ? ' other person is' : ' other people are') + ' here: everyone is asked to accept it.';

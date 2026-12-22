@@ -44,7 +44,8 @@ import {
 	emptySessionPayload,
 	exportSessionZip,
 	readSessionZip,
-	applySession
+	applySession,
+	keepLook
 } from './sessions';
 import {
 	explorerFolders,
@@ -178,6 +179,31 @@ export const currentLevel = writable(null);
 export function keptPrivate(name) {
 	const at = get(currentLevel);
 	return isScenePrivateHere(name) || (at?.private === true && at.name === name);
+}
+/**
+ * Bring back what this device kept of a private scene (the autosave's copy, a saved backup): it comes back PRIVATE, whatever
+ * the scene on screen is. Nothing of it is sent while it loads (the mark), and its record says private from there on.
+ * @param {string} name @param {() => boolean} live is its load still the one running?
+ * @param {() => Promise<boolean | null>} load true = it is on screen; null or false = it is not
+ * @returns {Promise<boolean | null>} what `load` answered
+ */
+export async function openKeptPrivate(name, live, load) {
+	const scene = String(name || 'Private scene');
+	const end = beginPrivateOpen(scene, live, keepLook());
+	let opened = false;
+	try {
+		const done = await load();
+		if (done) {
+			if (get(currentLevel)?.private === true) privateLeft(); // the undo steps of the one it replaces stay behind
+			setScenePrivateHere(scene, true);
+			currentLevel.set({ hash: '', name: scene, unsaved: true, private: true });
+			opened = true;
+			showToast('"' + scene + '" is still private: only you see it until you share it.');
+		}
+		return done;
+	} finally {
+		if (end(opened) && !loading()) (await import('./commandsHandler.svelte')).clearSceneLocal();
+	}
 }
 /** Share is writing the record: the scene stays, it is not left */
 let sharingRecord = false;
@@ -1421,7 +1447,7 @@ export async function travelToLevel(hash, name = '', opts = {}) {
 		} catch {}
 		adopted = true;
 		// a private open holds from before its content loads, so no request in between is answered with it
-		if (opts.private === true) endPrivateOpen = beginPrivateOpen(sceneOfHash(key) || name || payload.name || item.name, () => isLive(job));
+		if (opts.private === true) endPrivateOpen = beginPrivateOpen(sceneOfHash(key) || name || payload.name || item.name, () => isLive(job), keepLook());
 		if (!(await applySession(payload, { backup: keep, replicate: false, game: fresh, workspace: false, job }))) return false;
 		if (leavesPrivate && !payload.post) (await import('./scenePost')).postStacks.set({});
 		// 93 LP4: a game with a keep list carries only what the list names

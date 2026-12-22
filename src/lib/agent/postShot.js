@@ -91,9 +91,9 @@ export async function renderWithPost(renderer, scene, camera, w, h, entries, hid
 			pass.initialize?.(renderer, alpha, THREE.HalfFloatType);
 			pass.setSize?.(w, h);
 		}
-		// the copy pass takes the frame's half float type on when it starts; read as 32-bit floats that is an invalid
-		// operation, and the picture stayed black
-		if (float) target.texture.type = THREE.FloatType;
+		// the copy pass takes the frame's half float type on when it starts; read as what we made it for, that is an
+		// invalid operation, and the picture stayed black
+		target.texture.type = float ? THREE.FloatType : THREE.UnsignedByteType;
 		for (const instance of compiled.instances) instance.def?.resize?.(instance.object, w, h, dpr);
 		const pixels = float ? new Float32Array(w * h * 4) : new Uint8Array(w * h * 4);
 		const unhide = hide?.();

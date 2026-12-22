@@ -4,3 +4,5 @@
 - **Nodes**: **On Break** (at the first hit, at every hit, or when nothing stands any more) and **Break** (all of it, only a place, or whole again).
 - The connected AI can set all of it: `breakable.on`, `breakable.like`, `breakable.strength` and the rest.
 - The ready-made crate and gate are made of boards, and every board splits along its own length. Rubble that has come to rest stays until its time is over, also when more comes down.
+- Breaks look broken: stone and clay break along ragged lines with chipped edges, wood tears into fibres along each board, cracks show as bright lines in the glass that still stands. Dust rolls out low and settles around the rubble.
+- The example **Castle Siege** and the ready-made pillar, gate and crate have stone, block and plank surfaces.

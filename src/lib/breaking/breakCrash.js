@@ -112,7 +112,7 @@ void main() {
 	vec4 mv = modelViewMatrix * vec4(position, 1.0);
 	float wide = puff.x;
 	// in front of what it hangs around: a flat picture that cuts into a wall shows an edge
-	float near = min(wide * 0.55, -mv.z * 0.5);
+	float near = min(wide, -mv.z * 0.5);
 	float s = 1.0 - near / max(0.05, -mv.z);
 	mv.xyz *= s;
 	wide *= s;

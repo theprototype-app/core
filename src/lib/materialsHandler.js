@@ -7,7 +7,7 @@ import { fanTargets } from './materialSharing';
 import { peers, showToast } from '../stores/appStore';
 import { heicToJpegFile } from './heic.js';
 import { localTextureMaxSide, capTextureImage, TEXTURE_CAP_SMALL } from './textureCap.js';
-import { checkMaterialParam } from './materialParamRules.js'; // 55: one check for every material parameter
+import { checkMaterialParam, isMapSlotKey, isMapSlotImage } from './materialParamRules.js'; // 55: one check for every material parameter
 import {
 	recordEntry,
 	registerHistoryKind,
@@ -21,7 +21,10 @@ import {
 	TEXTURE_PARAMS,
 	copyTextureParams,
 	adoptTexTransform,
-	carryMapSlots
+	carryMapSlots,
+	applyMapSlotTo,
+	applyTexTransform,
+	applyNormalStrength
 } from './materialMapTextures.js'; // 72 LK1
 import { objectToJSON, settleSlotGroups } from './slotGroups.js'; // 105: one serializer for slot groups
 // 105-slots: what a slot draws (off, a seated shader) vs what it IS — every read here goes through the own material
@@ -1075,3 +1078,22 @@ function setMaterialParamOne(uuid, key, value, replicate, slot) {
 	return true;
 }
 
+// ---- map slots, the receive side (materialMaps.js writes them) ----
+
+/** @param {any} data an objectparams message that wireValidate has passed */
+export function receiveMapSlot(data) {
+	const object = objectOf(data.uuid);
+	if (!object || !isMapSlotKey(data.key) || !isMapSlotImage(data.map)) return;
+	applyMapSlotTo(materialAt(object, data.slot ?? 0), data.key, data.map, object);
+}
+
+/** @param {any} data */
+export function receiveTexTransform(data) {
+	applyTexTransform(materialAt(objectOf(data.uuid), data.slot ?? 0), data.transform);
+}
+
+/** @param {any} data */
+export function receiveNormalStrength(data) {
+	const object = objectOf(data.uuid);
+	applyNormalStrength(materialAt(object, data.slot ?? 0), object, Number(data.value));
+}

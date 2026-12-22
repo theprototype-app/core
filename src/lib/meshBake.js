@@ -30,7 +30,8 @@ import {
 	AO_SAMPLES,
 	AO_SAMPLES_MAX,
 	MESH_BAKE_PAD,
-	MESH_BAKE_LIMITS
+	MESH_BAKE_LIMITS,
+	DRAPE_MAX_POINTS
 } from './meshBakeCore.js';
 
 export { MESH_BAKE_LIMITS };
@@ -297,6 +298,8 @@ export async function settleCloth(uuid, opts = {}) {
 	const carrier = carrierRefusal(object, 'drape');
 	if (carrier) return { error: carrier };
 	if (object.isSkinnedMesh || object.isInstancedMesh) return { error: 'A skinned or instanced mesh cannot be draped' };
+	// before anything is copied: a cloth of so many corners has too many points however they are joined
+	if (Math.max(object.geometry.index?.count ?? 0, object.geometry.attributes.position.count) > DRAPE_MAX_POINTS * 12) return { error: 'It is too heavy to drape (at most ' + DRAPE_MAX_POINTS + ' points): simplify it first' };
 	object.updateWorldMatrix(true, false);
 	if (Math.abs(object.matrixWorld.determinant()) < 1e-12) return { error: 'The object is scaled flat to nothing' };
 	const target = worldMeshOf(object.geometry, object.matrixWorld.elements);
@@ -358,9 +361,15 @@ export async function addRelief(uuid, slot, opts, refused = () => null) {
 	if ('error' in drawn) return drawn;
 	const png = await pngOf(drawn.data, plan.size);
 	if (!png) return { error: 'The relief image could not be saved' };
-	const no = objectOf(uuid) !== object || materialAt(object, slot) !== material ? 'the object changed meanwhile; try again' : refused();
-	if (no) return { error: no };
-	if (!(await setObjectsMapSlot([uuid], 'normalMap', png, slot))) return { error: 'The relief could not be set on that material' };
+	const uv0 = geometry.attributes.uv;
+	/** @type {string | null} */
+	let no = null;
+	const allowed = () => {
+		no = objectOf(uuid) !== object || materialAt(object, slot) !== material || object.geometry.attributes.uv !== uv0 ? 'the object changed meanwhile; try again' : refused();
+		return !no;
+	};
+	if (!allowed()) return { error: no };
+	if (!(await setObjectsMapSlot([uuid], 'normalMap', png, slot, allowed))) return { error: no ?? 'The relief could not be set on that material' };
 	return { kind: plan.kind, scale: plan.scale, depth: plan.depth, size: plan.size, coarser: plan.coarser };
 }
 
@@ -378,6 +387,7 @@ export async function bakeMeshMaps(targetUuid, sourceUuid, opts = {}) {
 	if ('error' in t) return t;
 	if (!t.want.length) return { error: 'Nothing to bake: ask for normal, ao or both' };
 	const t0 = performance.now();
+	const stood = { position: t.target.geometry.attributes.position, uv: t.target.geometry.attributes.uv };
 	const size = meshBakeSizeFor(opts.size);
 	t.target.updateWorldMatrix(true, false);
 	t.source.updateWorldMatrix(true, false);
@@ -460,17 +470,23 @@ export async function bakeMeshMaps(targetUuid, sourceUuid, opts = {}) {
 		if (!png) return { error: 'The baked image could not be saved' };
 		images.push([MAP_KEY[/** @type {'normal' | 'ao'} */ (w)], png]);
 	}
-	const no = objectOf(targetUuid) !== t.target ? 'The object changed meanwhile; try again' : opts.refused?.();
-	if (no) return { error: no };
+	/** @type {string | null} */
+	let no = null;
+	const allowed = () => {
+		const same = objectOf(targetUuid) === t.target && t.target.geometry.attributes.position === stood.position && t.target.geometry.attributes.uv === stood.uv && materialAt(t.target, t.slot) === t.material;
+		no = same ? (opts.refused?.() ?? null) : 'The object changed meanwhile; try again';
+		return !no;
+	};
+	if (!allowed()) return { error: /** @type {any} */ (no) };
 	const own = !historyBatchOpen();
 	if (own) beginHistoryBatch();
 	let applied = 0;
 	try {
-		for (const [key, png] of images) applied += await setObjectsMapSlot([targetUuid], key, png, t.slot);
+		for (const [key, png] of images) applied += await setObjectsMapSlot([targetUuid], key, png, t.slot, allowed);
 	} finally {
 		if (own) endHistoryBatch(t.want.length > 1 ? 'Bake normal and AO' : t.want[0] === 'ao' ? 'Bake AO' : 'Bake normal map');
 	}
-	if (applied < images.length) return { error: 'The baked maps could not be set on that material' };
+	if (applied < images.length) return { error: (no ?? 'The baked maps could not be set on that material') + (applied ? '. The first map was set; undo takes it off' : '') };
 	return {
 		size,
 		maps: t.want,

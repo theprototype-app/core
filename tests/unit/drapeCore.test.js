@@ -48,6 +48,17 @@ describe('drapeCloth', () => {
 				}
 			expect({ seg, through, deep: deep.toFixed(4) }).toMatchObject({ seg, through: 0 });
 		}
+	}, 60000);
+	it('never ends under the floor, also after the last touches', () => {
+		const spikes = worldMeshOf(new THREE.ConeGeometry(0.1, 0.4, 5).translate(0, 0.2, 0), I);
+		for (const near of [box, spikes]) expect(Math.min(...ys(drapeCloth({ target: cloth(1.2, 18, 3), near, ground: 0, thickness: 0.02 }).position))).toBeGreaterThan(0.0199);
+	}, 30000);
+	it('takes fewer steps when the time is short, and still answers', () => {
+		const t = performance.now();
+		const r = drapeCloth({ target: cloth(1.2, 40), near: box, ground: 0, seconds: 20, ms: 400 });
+		expect(r.error).toBeUndefined();
+		expect(r.steps).toBeLessThan(1200);
+		expect(performance.now() - t).toBeLessThan(20000);
 	}, 30000);
 	it('pinned corners stay, the middle sags, and the edges keep their length', () => {
 		const target = cloth(2);

@@ -16,6 +16,8 @@ export const AO_SAMPLES_MAX = 128;
 export const MESH_BAKE_PAD = 4;
 /** the most triangles a detailed mesh may have (a bigger one is refused, not baked for minutes) */
 export const MESH_BAKE_MAX_TRIS = 2_000_000;
+/** a cloth with more points than this is not draped (drapeCore.js) */
+export const DRAPE_MAX_POINTS = 20_000;
 
 /** the limits, said once (shaderBakeCore: no imports, so the Inspector reads them without the BVH) */
 export { MESH_BAKE_LIMITS } from './shaderBakeCore.js';

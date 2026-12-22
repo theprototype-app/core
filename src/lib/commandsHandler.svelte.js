@@ -4,12 +4,11 @@ import { noteWireError } from './wireErrors.js';
 import * as THREE from 'three';
 import { notifyOn } from './notifyPrefs';
 import { globalScene, objectsGroup, showGrid, TControls, lockedObjects, selectedObject, globalCamera, peerHands, pokeScene, noteVisibility, beginSceneBatch, endSceneBatch } from '../stores/sceneStore.js';
-import { receiveMapSlot, receiveTexTransform, receiveNormalStrength } from '$lib/materialMaps';
 import { unlinkMaterial } from '$lib/materialSharing';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createGeometry, createLight, createGroup, sendCreated } from '$lib/geometries.svelte'
-import { applyMap, switchMaterialType, setMaterialParam, applyMaterials, isMultiMaterial, serializeMeshWithGroups } from '$lib/materialsHandler'
+import { applyMap, switchMaterialType, setMaterialParam, applyMaterials, isMultiMaterial, serializeMeshWithGroups, receiveMapSlot, receiveTexTransform, receiveNormalStrength } from '$lib/materialsHandler'
 import { recordObjectPresence } from '$lib/history'
 import { receiveSubdiv, receiveModifiers } from '$lib/subdivProp'
 import { voicePeerDisconnected } from '$lib/voiceChat'

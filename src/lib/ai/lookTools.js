@@ -2933,7 +2933,10 @@ async function paintByRuleTool(args) {
 	if (args?.erase !== true && channel !== 'color' && args?.value === undefined) return { error: 'value: 0 to 1, what the ' + channel + ' map becomes there' };
 	const { paintByRule } = await import('$lib/meshPaint');
 	// the import can take a moment: a peer may have taken the object meanwhile
-	const lockedNow = lockSkip(uuid, object) ?? (mesh === object ? null : lockSkip(mesh.uuid, mesh));
+	const wearersOf = await mapWearers();
+	// `late` = the object has its own copy by then unless it was asked to stay shared: who it still reaches counts
+	const refused = (/** @type {boolean} */ late) => writeRefusal(uuid, object, mesh, late || args?.shared === true ? wearersOf(mesh, slot) : []);
+	const lockedNow = refused(false);
 	if (lockedNow) return { error: lockedNow };
 	const res = await paintByRule({
 		uuid: mesh.uuid,
@@ -2949,7 +2952,8 @@ async function paintByRuleTool(args) {
 		channel,
 		opacity: args?.opacity === undefined ? 1 : args.opacity,
 		erase: args?.erase === true,
-		shared: args?.shared === true ? 'all' : 'this'
+		shared: args?.shared === true ? 'all' : 'this',
+		refused
 	});
 	if (res?.ok && mesh !== object) res.mesh = mesh.uuid;
 	return res;

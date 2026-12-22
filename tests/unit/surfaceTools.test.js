@@ -16,6 +16,8 @@ const history = await import('../../src/lib/history.js');
 const { lookTool } = await import('../../src/lib/ai/lookTools.js');
 const { setMeshBakeWorker } = await import('../../src/lib/meshBake.js');
 const { bakeVertexAo } = await import('../../src/lib/meshBakeCore.js');
+const { applyMeshGeo } = await import('../../src/lib/meshGeoApply.js');
+const paint = await import('../../src/lib/meshPaint.js');
 const { drapeCloth } = await import('../../src/lib/drapeCore.js');
 
 let sent, group, during;
@@ -124,11 +126,84 @@ describe('drape_cloth', () => {
 		history.undo();
 		expect(low()).toBeCloseTo(0, 5);
 	});
+	it('keeps the cloth\'s own colours and their fourth part, also after undo and on another device', async () => {
+		for (const flat of [false, true]) {
+			const cloth = add(flat ? plate(20).toNonIndexed() : plate(20), [0, 0.7, 0]);
+			const n = cloth.geometry.attributes.position.count;
+			cloth.geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 4).map((_, i) => [0.5, 0.25, 0.75, 0.25][i % 4]), 4));
+			const kept = () => {
+				const c = cloth.geometry.attributes.color;
+				return c.itemSize === 4 && Array.from({ length: c.count }, (_, i) => c.getY(i) === 0.25 && c.getW(i) === 0.25).every(Boolean);
+			};
+			expect((await lookTool('drape_cloth', { object: cloth.uuid })).ok).toBe(true);
+			expect(kept()).toBe(true);
+			history.undo();
+			expect(kept()).toBe(true);
+			// a peer's paint arrives as red, green, blue: this device keeps the fourth part it has
+			const p = cloth.geometry.attributes.position;
+			applyMeshGeo(cloth.uuid, p.array.slice(), null, null, undefined, undefined, new Float32Array(p.count * 3).fill(0.25));
+			expect(kept()).toBe(true);
+			group.remove(cloth);
+		}
+	});
+	it('a cloth far too heavy is refused before it is copied', async () => {
+		const heavy = add(plate(250), [0, 1, 0]);
+		during = () => { throw new Error('the worker was asked'); };
+		expect((await lookTool('drape_cloth', { object: heavy.uuid })).error).toMatch(/too heavy/);
+	});
 	it('bad numbers and a held cloth are refused', async () => {
 		const cloth = add(plate(20), [0, 1, 0]);
 		for (const bad of [{ weight: 2 }, { stiffness: 'soft' }, { seconds: 1e9 }, { fall: NaN }, { thickness: 0 }, { pins: 'sides' }])
 			expect((await lookTool('drape_cloth', { object: cloth.uuid, ...bad })).error, JSON.stringify(bad)).toBeTruthy();
 		lockedObjects.set([['peer', cloth.uuid]]);
 		expect((await lookTool('drape_cloth', { object: cloth.uuid })).error).toBeTruthy();
+	});
+});
+
+describe('vertex paint', () => {
+	const rule = (o, more = {}) => lookTool('paint_by_rule', { object: o.uuid, rule: 'top', color: '#ff0000', ...more });
+	const bare = (seg) => {
+		const g = plate(seg);
+		g.deleteAttribute('uv');
+		return g;
+	};
+	const brush = async (o) => {
+		expect(await paint.beginStroke({ uuid: o.uuid, sp: 'obj', at: [0, 0, 0], normal: [0, 1, 0] }), 'opened').toBe(true);
+		paint.strokeTo([0, 0, 0], 1);
+	};
+	it('a held parent, a held wearer of a shared material: nothing is painted', async () => {
+		const parent = new THREE.Group();
+		group.add(parent);
+		const one = new THREE.MeshStandardMaterial();
+		const p = add(bare(8), [0, 0, 0], one, parent);
+		const q = add(bare(8), [3, 0, 0], one);
+		p.userData.materialId = q.userData.materialId = 'm1';
+		lockedObjects.set([['peer', parent.uuid]]);
+		expect((await rule(p)).error).toMatch(/moving or editing/);
+		lockedObjects.set([['peer', q.uuid]]);
+		expect((await rule(p, { shared: true })).error).toMatch(/same material/);
+		expect(p.geometry.attributes.color).toBeUndefined();
+		expect(sent.length).toBe(0);
+		lockedObjects.set([]);
+		expect((await rule(p, { shared: true })).ok).toBe(true);
+	});
+	it('a stroke that cannot be sent tells the watchers to take it back', async () => {
+		for (const [seg, cancel] of [[8, undefined], [300, 1]]) {
+			const p = add(bare(seg), [0, 0, 0]);
+			sent.length = 0;
+			await brush(p);
+			paint.endStroke();
+			const end = sent.find((m) => m.type === 'meshpaintend');
+			expect(end?.cancel, seg + ' segments').toBe(cancel);
+			expect(sent.some((m) => m.type === 'meshgeo')).toBe(!cancel);
+			group.remove(p);
+		}
+	});
+	it('a mesh edited under a stroke keeps its new shape\'s own colours', async () => {
+		const p = add(bare(8), [0, 0, 0]);
+		await brush(p);
+		p.geometry = bare(4);
+		paint.endStroke();
+		expect(p.geometry.attributes.color).toBeUndefined();
 	});
 });

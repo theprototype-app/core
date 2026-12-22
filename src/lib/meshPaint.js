@@ -732,6 +732,7 @@ async function openStroke(spec, local) {
 		}
 		const lin = hexToRgb(spec.c).map(srgbToLinear);
 		s.vertex = {
+			geometry,
 			positions: pos.array,
 			normals: geometry.attributes.normal?.array ?? null,
 			attr,
@@ -1038,7 +1039,9 @@ export function endStroke() {
 	flush(s);
 	/** @type {any} */
 	const peer = get(peers);
-	peer?.send({ type: 'meshpaintend', id: s.id });
+	// a stroke that cannot be sent is taken back everywhere: the peers have been watching it too
+	const sendable = !s.vertex || vertexSendable(s);
+	peer?.send({ type: 'meshpaintend', id: s.id, ...(sendable ? {} : { cancel: 1 }) });
 	present(s);
 	const ok = s.dabs > 0 ? commit(s) : (cancelOpened(s), false);
 	if (!ok && s.dabs > 0 && s.vertex) {
@@ -1070,10 +1073,27 @@ export function cancelStroke() {
 	release(s);
 }
 
+/** A watched stroke ended: the colours get their fourth part back, so the commit that follows finds it. @param {any} s */
+function giveAlphaBack(s) {
+	const v = s.vertex;
+	if (!v?.alpha || s.object.geometry !== v.geometry) return;
+	const out = new Float32Array(v.alpha.length * 4);
+	for (let i = 0; i < v.alpha.length; i++) out.set([v.out[i * 3], v.out[i * 3 + 1], v.out[i * 3 + 2], v.alpha[i]], i * 4);
+	v.geometry.setAttribute('color', new THREE.BufferAttribute(out, 4));
+}
+
+/** Whether a vertex stroke can still be committed: small enough to send, on the geometry it began on. @param {any} s */
+function vertexSendable(s) {
+	const g = s.object.geometry;
+	return g === s.vertex.geometry && (g.index ? g.index.count : g.attributes.position.count) * 3 <= MAX_SNAPSHOT;
+}
+
 /** Put an opened stroke's target back: base pixels, the previous map, the lift, the colours. @param {any} s */
 function cancelOpened(s) {
 	if (s.vertex) {
 		const v = s.vertex;
+		// the mesh was edited under the stroke: its new geometry has its own colours, these belong to the old one
+		if (s.object.geometry !== v.geometry) return;
 		if (v.base) v.out.set(v.base);
 		v.attr.needsUpdate = true;
 		const material = s.object.material;
@@ -1138,7 +1158,7 @@ function commitVertex(s) {
 	const geometry = object.geometry;
 	const v = s.vertex;
 	// too large to send: nothing is recorded or told to anyone (the caller puts the colours back)
-	if ((geometry.index ? geometry.index.count : geometry.attributes.position.count) * 3 > MAX_SNAPSHOT) return false;
+	if (!vertexSendable(s)) return false;
 	const tris = readTriangles(geometry);
 	const expand = (/** @type {Float32Array} */ src) => {
 		const index = geometry.index;
@@ -1226,6 +1246,8 @@ export async function paintByRule(opts) {
 		/** @type {any} */
 		const near = rule.rule === 'contact' ? (await import('./meshBake.js')).contactGrid(object, rule.width) : null;
 		if (near?.error) return near;
+		const no = opts.refused?.(false);
+		if (no) return { error: no };
 		if (opts.shared === 'all') {
 			/* paint every object that wears it */
 		} else if (opts.shared === 'this') {
@@ -1246,6 +1268,12 @@ export async function paintByRule(opts) {
 		const before = sp === 'vtx' || ch !== 'color' ? null : colourBefore(object, slot);
 		const s = await openStroke(spec, true);
 		if (!s) return { error: 'could not open this object\'s paint layer' };
+		const late = opts.refused?.(true);
+		if (late) {
+			cancelOpened(s);
+			release(s);
+			return { error: late };
+		}
 		if (sp !== 'vtx') s.before = ch === 'color' ? before : s.surface.before;
 
 		object.updateMatrixWorld(true);
@@ -1466,7 +1494,10 @@ export async function applyMeshPaintEnd(data) {
 	const s = await entry.ready;
 	if (!s) return;
 	if (data.cancel) cancelOpened(s);
-	else present(s);
+	else {
+		present(s);
+		giveAlphaBack(s);
+	}
 	release(s);
 }
 

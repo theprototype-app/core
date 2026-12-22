@@ -3,10 +3,11 @@
 // run once, off the main thread (meshBake.worker.js); nothing moves afterwards. Pure maths in world metres
 // (tests/unit/drapeCore.test.js); lookTools.js drape_cloth calls it and commits the shape as one mesh edit.
 import { Vector3, Ray, DoubleSide } from 'three';
-import { bvhOf } from './meshBakeCore.js';
+import { bvhOf, DRAPE_MAX_POINTS } from './meshBakeCore.js';
 
 export const DRAPE_MIN_POINTS = 60;
-export const DRAPE_MAX_POINTS = 20_000;
+/** how long the fall may take; the last touches at rest may take a third more (the caller's job ends at 90 s) */
+export const DRAPE_MS = 50_000;
 /** a step is a sixtieth of a second */
 const DT = 1 / 60;
 const ROUNDS = 12;
@@ -115,7 +116,8 @@ export function pinnedPoints(points, pins) {
  * (light and airy to heavy: how hard it pulls against its own stiffness), `stiffness` 0..1 (silk to canvas),
  * `thickness` = the gap it keeps to a surface. Points in `pins` never move.
  * @param {{target: import('./meshBakeCore.js').BakeMesh, near?: import('./meshBakeCore.js').BakeMesh | null, ground?: number | null,
- *   pins?: any, weight?: number, stiffness?: number, thickness?: number, seconds?: number}} job
+ *   pins?: any, weight?: number, stiffness?: number, thickness?: number, seconds?: number, ms?: number}} job `ms` = the
+ *   time it may take; a slow device gets fewer steps
  * @returns {{error: string} | {position: Float32Array, points: number, touching: number, pinned: number, moved: number, settled: boolean, steps: number}}
  */
 export function drapeCloth(job) {
@@ -261,14 +263,20 @@ export function drapeCloth(job) {
 		}
 		return cut;
 	};
-	const steps = Math.round(Math.max(1, Math.min(20, job.seconds ?? 6)) / DT);
+	let steps = Math.round(Math.max(1, Math.min(20, job.seconds ?? 6)) / DT);
+	const t0 = performance.now(), budget = job.ms ?? DRAPE_MS;
 	let step = 0, still = 0;
-	const calm = Math.floor((steps * 2) / 3);
+	let calm = Math.floor((steps * 2) / 3);
 	/** @type {Float64Array | null} */
 	let mark = null;
 	let settled = false;
 	for (; step < steps && still < 20; step++) {
 		const last = x.slice();
+		// a heavy cloth on a slow device: fewer steps, so it still comes to rest and answers within the caller's time
+		if (step < calm && step % 10 === 9) {
+			const fit = Math.floor(budget / ((performance.now() - t0) / step));
+			if (fit < steps) (steps = Math.max(step + 30, fit)), (calm = Math.max(step + 1, Math.floor((steps * 2) / 3)));
+		}
 		// the last third calms down, so it comes to rest instead of trembling on its contacts. Whether it HAD settled is
 		// read before that: how far it drifted in the half second up to there
 		if (step === calm - 30) mark = x.slice();
@@ -336,6 +344,7 @@ export function drapeCloth(job) {
 		still = sum / n < meanEdge * 0.004 ? still + 1 : 0;
 	}
 	// at rest: ease the last edges out of what they cross, the lengths nearly held
+	const floor = job.ground === null || job.ground === undefined ? null : job.ground + thickness;
 	const rounds = Math.min(200, Math.ceil(6e6 / (edges.length || 1)));
 	const mid = new Vector3(), far = new Vector3();
 	/** a corner of what it lies on can stand in the middle of a triangle: three lines from each point to the
@@ -364,8 +373,13 @@ export function drapeCloth(job) {
 	};
 	for (let r = 0; bvh && r < rounds; r++) {
 		if (!edgesOut(true) && !facesOut()) break;
+		if (performance.now() - t0 > budget * 1.3) break;
 		if (r < 40) relax(edges, edgeRest, 0.3);
-		for (let i = 0; i < n; i++) if (free[i]) pushOut(i);
+		for (let i = 0; i < n; i++) {
+			if (!free[i]) continue;
+			pushOut(i);
+			if (floor !== null && x[i * 3 + 1] < floor) x[i * 3 + 1] = floor;
+		}
 	}
 	let moved = 0;
 	for (let i = 0; i < n; i++) moved = Math.max(moved, Math.hypot(x[i * 3] - start[i * 3], x[i * 3 + 1] - start[i * 3 + 1], x[i * 3 + 2] - start[i * 3 + 2]));

@@ -1,6 +1,7 @@
 // 72 LK1: Inspector ▸ Material ▸ Maps. Set a material's normal, roughness, metalness, emissive and AO maps
 // plus its tiling / offset / rotation; every edit reaches every peer and undoes as one step. The textures
-// themselves are in materialMapTextures.js. Its body registers a history kind, so nothing in history's
+// themselves are in materialMapTextures.js, and what a peer's edit runs (receiveMapSlot and its two sisters) is in
+// materialsHandler.js: this file loads with the first editor that needs it, never with a page. Its body registers a history kind, so nothing in history's
 // import subtree may reach this module (the shaderSync rule).
 import { get } from 'svelte/store';
 import { objectsGroup, pokeScene } from '../stores/sceneStore';
@@ -131,12 +132,13 @@ function applyUrlToSlot(uuids, key, url, slot) {
 /**
  * Set one image file as a map slot of many objects: decoded once, one undo step.
  * @param {string[]} uuids @param {string} key @param {File | Blob} file @param {number} [slot]
+ * @param {() => boolean} [allowed] asked once the image is decoded, right before the write
  * @returns {Promise<number>} how many took it
  */
-export async function setObjectsMapSlot(uuids, key, file, slot = 0) {
+export async function setObjectsMapSlot(uuids, key, file, slot = 0, allowed = () => true) {
 	if (!isMapSlotKey(key)) return 0;
 	const url = await decodeTextureFile(file, 0.9);
-	if (!url) return 0;
+	if (!url || !allowed()) return 0;
 	const label = MAP_SLOTS.find((entry) => entry.key === key)?.label ?? 'Map';
 	const applied = await asOneStep(label + ' map', async () => applyUrlToSlot(uuids, key, url, slot));
 	pokeScene();
@@ -260,24 +262,4 @@ export async function setObjectsMapSet(uuids, files, materialSlot = 0) {
 		}
 	});
 	return { placed, unknown };
-}
-
-// ---- the receive side ----------------------------------------------------------------------------
-
-/** @param {any} data an objectparams message that wireValidate has passed */
-export function receiveMapSlot(data) {
-	const object = objectOf(data.uuid);
-	if (!object || !isMapSlotKey(data.key) || !isMapSlotImage(data.map)) return;
-	applyMapSlotTo(materialAt(object, data.slot ?? 0), data.key, data.map, object);
-}
-
-/** @param {any} data */
-export function receiveTexTransform(data) {
-	applyTexTransform(materialAt(objectOf(data.uuid), data.slot ?? 0), data.transform);
-}
-
-/** @param {any} data */
-export function receiveNormalStrength(data) {
-	const object = objectOf(data.uuid);
-	applyNormalStrength(materialAt(object, data.slot ?? 0), object, Number(data.value));
 }

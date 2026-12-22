@@ -183,6 +183,13 @@
 	function targetOf(uuid: string) {
 		return ($objectsGroup as any)?.getObjectByProperty?.('uuid', uuid) ?? null;
 	}
+	/** Camera move: the dialog that adds a ready shot (push in, orbit...) at the playhead (a lazy part) */
+	let moveOpen = $state(false);
+	/** a move was added: the whole sequence in view, the playhead at the shot's end, so the next one continues */
+	function moveAdded(end: number) {
+		fitView();
+		scrubTo(end, true);
+	}
 	/** the value a property track's object has NOW (what K keys) */
 	function liveValueOf(track: any) {
 		const v = getProp(targetOf(track.target), track.path);
@@ -1366,6 +1373,7 @@
 			onclick={() => previewShots.set(!$previewShots)}
 		/>
 		<Button size="sm" variant="ghost" icon="maximize-2" title="Fit the whole sequence" id="timeline-fit" onclick={fitView} />
+		<Button size="sm" variant="secondary" icon="camera" text="Camera move" title="Add a ready camera shot of the selected object at the playhead" id="timeline-camera-move" onclick={() => (moveOpen = true)} />
 		<Button size="sm" variant="secondary" icon="plus" text="Track" id="timeline-add-track" onclick={addTrackMenu} />
 	</div>
 {/snippet}
@@ -1378,9 +1386,14 @@
 				icon="video"
 				title="No sequences yet"
 				description="A sequence is a cutscene: camera shots, animation clips, audio and events on a timeline. Play it with the Play Sequence node, or let it autoplay when the game starts."
-				actionLabel="New sequence"
-				onaction={newSequence}
-			/>
+			>
+				{#snippet action()}
+					<span class="tl-empty-actions">
+						<Button variant="secondary" size="sm" onclick={newSequence}>New sequence</Button>
+						<Button variant="secondary" size="sm" id="timeline-camera-move" title="Make a sequence with a ready camera shot of the selected object" onclick={() => (moveOpen = true)}>Camera move</Button>
+					</span>
+				{/snippet}
+			</EmptyState>
 		{:else}
 			<div class="tl-grid" use:wheel use:touchNav use:minimalScroll>
 				<div class="tl-corner"></div>
@@ -2033,6 +2046,8 @@
 	{/if}
 {/if}
 
+<Lazy load={() => import('./CameraMoveDialog.svelte')} when={moveOpen} hold close={() => (moveOpen = false)} {playhead} onclose={() => (moveOpen = false)} ondone={moveAdded} />
+
 {#if menu}
 	<ContextMenu
 		x={menu.x}
@@ -2072,6 +2087,12 @@
 		align-items: center;
 		gap: 4px;
 		padding: 0 6px 6px;
+	}
+	.tl-empty-actions {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
+		gap: var(--space-2);
 	}
 	/* uir-timeline: the side panes */
 	.tl-seqs {

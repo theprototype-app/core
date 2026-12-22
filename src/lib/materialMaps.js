@@ -2,8 +2,7 @@
 // plus its tiling / offset / rotation; every edit reaches every peer and undoes as one step. The textures
 // themselves are in materialMapTextures.js. Its body registers a history kind, so nothing in history's
 // import subtree may reach this module (the shaderSync rule).
-import { get } from 'svelte/store';
-import { objectsGroup, pokeScene } from '../stores/sceneStore';
+import { pokeScene } from '../stores/sceneStore';
 import { showToast } from '../stores/appStore';
 import {
 	materialAt,
@@ -15,6 +14,7 @@ import {
 import { recordEntry, registerHistoryKind, registerHistoryMerge, beginHistoryBatch, endHistoryBatch, historyBatchOpen, sameJson } from '$lib/history';
 import { isMapSlotKey, isMapSlotImage, normalizeTexTransform, normalizeRelief, guessMapSlot, MAP_SLOTS, NORMAL_STRENGTH_MAX } from './materialParamRules.js';
 import { applyMapSlotTo, applyTexTransform, applyNormalStrength, applyRelief, mapSlotFilled, mapSlotUrl, normalStrengthOf, texTransformOf } from './materialMapTextures.js';
+import { objectOf } from './materialMapReceive.js'; // the other half: what a peer's edit runs, and all of this Play boots with
 import { linkedEdit, linkedOthers } from './slotDraw.js'; // 105-slots LINK (the boot gate of slotLinks.js)
 
 /**
@@ -32,13 +32,6 @@ function withLinked(uuids, slot) {
 			if (!seen.has(key)) seen.add(key), out.push([h.object.uuid, h.index]);
 		}
 	return out;
-}
-
-/** @param {string} uuid */
-function objectOf(uuid) {
-	/** @type {any} */
-	const group = get(objectsGroup);
-	return group?.getObjectByProperty?.('uuid', uuid) ?? null;
 }
 
 /** @param {string} uuid @param {string} key @param {string | null} url @param {number} slot */
@@ -298,29 +291,4 @@ export async function setObjectsMapSet(uuids, files, materialSlot = 0) {
 		}
 	});
 	return { placed, unknown };
-}
-
-// ---- the receive side ----------------------------------------------------------------------------
-
-/** @param {any} data an objectparams message that wireValidate has passed */
-export function receiveMapSlot(data) {
-	const object = objectOf(data.uuid);
-	if (!object || !isMapSlotKey(data.key) || !isMapSlotImage(data.map)) return;
-	applyMapSlotTo(materialAt(object, data.slot ?? 0), data.key, data.map, object);
-}
-
-/** @param {any} data */
-export function receiveTexTransform(data) {
-	applyTexTransform(materialAt(objectOf(data.uuid), data.slot ?? 0), data.transform);
-}
-
-/** @param {any} data */
-export function receiveRelief(data) {
-	applyRelief(materialAt(objectOf(data.uuid), data.slot ?? 0), data.relief);
-}
-
-/** @param {any} data */
-export function receiveNormalStrength(data) {
-	const object = objectOf(data.uuid);
-	applyNormalStrength(materialAt(object, data.slot ?? 0), object, Number(data.value));
 }

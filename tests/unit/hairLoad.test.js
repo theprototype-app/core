@@ -1,4 +1,4 @@
-// @ts-nocheck — plain fixtures
+// @ts-nocheck: plain fixtures
 // What long hair may cost: a record over a whole building, a slider being dragged, a mesh that breaks, a head far away.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as THREE from 'three';

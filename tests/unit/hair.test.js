@@ -1,4 +1,4 @@
-// @ts-nocheck — plain fixtures
+// @ts-nocheck: plain fixtures
 // Hair looks: the record's clamps, the clone they draw through, the shader that goes in, and what water does to a bone chain.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as THREE from 'three';

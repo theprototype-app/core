@@ -1,4 +1,4 @@
-// @ts-nocheck — plain fixtures
+// @ts-nocheck: plain fixtures
 // Long hair: where it grows, the guides' motion (length kept, off the head, wind, wet), and the strands' shader on three's own.
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';

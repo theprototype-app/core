@@ -1,0 +1,118 @@
+// @ts-nocheck
+// Pieces laid out as one mesh, and how they fly.
+import { beforeAll, describe, expect, it } from 'vitest';
+import * as THREE from 'three';
+import RAPIER from '@dimforge/rapier3d-simd-compat';
+import { cutUp } from '../../src/lib/breaking/cutUp.js';
+import { breakableOf, webOf } from '../../src/lib/breaking/breakCore.js';
+import { soupOf } from '../../src/lib/breaking/breakPieces.js';
+import { surfaceOf, hidePieces, writePieces } from '../../src/lib/breaking/breakDraw.js';
+import { BUDGET, clusters, createRubble } from '../../src/lib/breaking/rubble.js';
+
+beforeAll(() => RAPIER.init());
+
+function wall(pattern = 'brick', pieces = 40, low = false) {
+	const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial());
+	mesh.scale.set(4, 2, 0.3);
+	mesh.position.set(0, 1, 0);
+	const { corners, mats, materials } = soupOf(mesh);
+	const cfg = breakableOf({ pattern, pieces });
+	return { object: mesh, cfg, made: cutUp({ corners, mats, slots: materials.length, pattern, pieces, seed: 1, low }) };
+}
+const volume = (m) => {
+	let v = 0;
+	for (let i = 0; i < m.position.length; i += 9) {
+		const [a, b, c] = [0, 3, 6].map((k) => new THREE.Vector3().fromArray(m.position, i + k));
+		v += a.dot(b.cross(c)) / 6;
+	}
+	return v;
+};
+
+describe('cutUp', () => {
+	it('is in metres, whole, and every corner belongs to one piece', () => {
+		const { made } = wall();
+		expect(volume(made)).toBeCloseTo(2.4, 1);
+		const owned = new Uint8Array(made.position.length / 3);
+		for (const p of made.pieces) for (const [s, n] of p.ranges) for (let i = s; i < s + n; i++) owned[i]++;
+		expect(owned.every((n) => n === 1)).toBe(true);
+		expect(made.groups.map((g) => g[2])).toEqual([0, 1]);
+	});
+	it('a phone gets plainer faces and the same pieces', () => {
+		const [a, b] = [wall('stone', 30).made, wall('stone', 30, true).made];
+		expect(b.position.length).toBeLessThan(a.position.length);
+		expect(b.pieces.map((p) => p.id)).toEqual(a.pieces.map((p) => p.id));
+	});
+});
+
+describe('the drawn mesh', () => {
+	it('writes a piece where it is and nothing else', () => {
+		const { made } = wall();
+		const s = surfaceOf(made, [new THREE.MeshStandardMaterial(), new THREE.MeshStandardMaterial()]);
+		const p = made.pieces[3];
+		writePieces(s, made, [p], new THREE.Matrix4().setPosition(p.center[0], p.center[1] + 5, p.center[2]), p.center, 1);
+		const at = s.geometry.attributes.position.array;
+		const mine = new Set(p.ranges.flatMap(([a, n]) => Array.from({ length: n }, (_, i) => a + i)));
+		for (let i = 0; i < at.length / 3; i++) expect(at[i * 3 + 1] - made.position[i * 3 + 1]).toBeCloseTo(mine.has(i) ? 5 : 0, 4);
+		hidePieces(s, made, [p]);
+		for (const i of mine) expect(at[i * 3]).toBeCloseTo(p.center[0], 5);
+	});
+});
+
+describe('rubble', () => {
+	const setup = () => {
+		const { object, cfg, made } = wall();
+		const gone = [];
+		const it = { cfg, cut: new Map(made.pieces.map((p) => [p.id, p])), web: webOf(made.pieces, 'bottom'), pose: { position: object.position.clone(), quaternion: object.quaternion.clone() }, gonePieces: (ids) => gone.push(...ids) };
+		const r = createRubble(RAPIER);
+		r.around([], { enabled: true, height: 0 });
+		return { it, r, gone, ids: made.pieces.map((p) => p.id) };
+	};
+	const run = (r, seconds, b = BUDGET.desktop, landed = () => {}) => {
+		for (let i = 0; i < seconds * 60; i++) r.step(1 / 60, -9.81, b, landed);
+	};
+	it('a chunk falls, comes apart where it lands, stays in the room and goes after its time', () => {
+		const { it: thing, r, gone, ids } = setup();
+		thing.pose.position.y = 4;
+		r.add(thing, ids, { v: [0, 0, 0], w: [0, 0, 0] }, BUDGET.desktop);
+		expect(r.chunks.size).toBe(1);
+		let most = 0;
+		run(r, 4, BUDGET.desktop, (c, dv) => (most = Math.max(most, dv)));
+		expect(most).toBeGreaterThan(3);
+		expect(r.chunks.size).toBeGreaterThan(5);
+		expect([...r.chunks].flatMap((c) => c.ids).sort((a, b) => a - b)).toEqual(ids.slice().sort((a, b) => a - b));
+		for (const c of r.chunks) expect(c.now[1]).toBeGreaterThan(-0.05);
+		run(r, 32);
+		expect(r.chunks.size).toBe(0);
+		expect(gone.length).toBe(ids.length);
+		r.free();
+	});
+	it('a paused run ages nothing', () => {
+		const { it: thing, r, ids } = setup();
+		r.add(thing, ids.slice(0, 1), { v: [0, 0, 0], w: [0, 0, 0] }, BUDGET.desktop);
+		for (let i = 0; i < 6000; i++) r.step(0, -9.81, BUDGET.desktop, () => {});
+		expect(r.chunks.size).toBe(1);
+		r.free();
+	});
+	it('keeps to a phone\'s budget', () => {
+		const { it: thing, r, ids } = setup();
+		for (let k = 0; k < 4; k++) for (const id of ids) r.add(thing, [id], { v: [0, 0, 0], w: [0, 0, 0] }, BUDGET.phone);
+		expect(r.chunks.size).toBeLessThanOrEqual(BUDGET.phone.bodies);
+		r.free();
+	});
+	it('neighbours that fit exactly do not blow each other away', () => {
+		const { it: thing, r, ids } = setup();
+		for (const id of ids) r.add(thing, [id], { v: [0, 0, 0], w: [0, 0, 0] }, BUDGET.desktop);
+		let quick = 0;
+		for (let i = 0; i < 30; i++) {
+			r.step(1 / 60, -9.81, BUDGET.desktop, () => {});
+			for (const c of r.chunks) quick = Math.max(quick, Math.hypot(c.speed[0], c.speed[2]));
+		}
+		expect(quick).toBeLessThan(1);
+		r.free();
+	});
+	it('clusters hang together', () => {
+		const links = new Map([[0, [1]], [1, [0, 2]], [2, [1, 3]], [3, [2]]]);
+		expect(clusters([0, 1, 2, 3], links, 2)).toEqual([[0, 1], [2, 3]]);
+		expect(clusters([0, 3], links, 4)).toEqual([[0], [3]]);
+	});
+});

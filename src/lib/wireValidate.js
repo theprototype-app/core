@@ -526,6 +526,10 @@ export const VALIDATORS = {
 		typeof d.id === 'string' && d.id.length <= 64 && isUuid(d.target) && isNumberArray(d.pose) && d.pose.length === 16 && (d.image === undefined || (typeof d.image === 'string' && d.image.length <= 128)),
 	// cloth tore: rips n.. of this run (applyClothTear re-checks every rip)
 	clothtear: (d) => isUuid(d.uuid) && d.n >= 0 && isArray(d.rips) && d.rips.length <= 160 && d.rips.every(isNumberArray),
+	// a thing broke: hits n.. of this run, none from 0 = whole again (hitOf re-checks every field)
+	breakhit: (d) =>
+		isUuid(d.uuid) && d.n >= 0 && isArray(d.hits) && d.hits.length <= 64 &&
+		d.hits.every((/** @type {any} */ h) => isNumberArray(h?.p) && isNumberArray(h.d) && isNumberArray(h.loose) && h.loose.length <= 200 && isArray(h.falls) && h.falls.length <= 200 && h.falls.every((/** @type {any} */ l) => isNumberArray(l) && l.length <= 200)),
 	seqdelete: (d) => typeof d.id === 'string' && d.id.length <= 64,
 	seqs: (d) => !!d.seqs && typeof d.seqs === 'object' && !Array.isArray(d.seqs),
 	// 50 Y1: shared text — a document key (`n:<graph>:<node>` / `f:<name>`) and Yjs's own binary

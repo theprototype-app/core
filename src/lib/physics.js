@@ -693,7 +693,10 @@ function rebuildColliders(entry, p) {
 		world.removeCollider(c, true);
 	});
 	entry.colliders = [];
-	createCollidersFor(entry.object, entry.body, p ?? {}, entry.mode === 'dynamic', entry);
+	const made = createCollidersFor(entry.object, entry.body, p ?? {}, entry.mode === 'dynamic', entry);
+	// nothing of it is left: it stays where it broke
+	entry.body.setEnabled(!!made);
+	if (!made) entry.shapeKey = shapeKeyOf(p ?? {}, entry.object);
 	if (entry.mode === 'dynamic') applyFreeze(entry.body, p?.freeze); // set OR clear
 	// the write-back bookkeeping changed shape: refresh the deviation baseline
 	entry.lastWritten.pos.copy(entry.object.position);
@@ -911,7 +914,8 @@ function shapeKeyOf(p, object) {
 		cs: p?.colliderScale ?? null, // CL-C: node shape scale
 		g: p?.group ?? null, // 36 X5: collision group + filter
 		cw: p?.collidesWith ?? null,
-		src: p?.colliderSource ?? null // CL-C: 'object' shape source uuid
+		src: p?.colliderSource ?? null, // CL-C: 'object' shape source uuid
+		b: softNow()?.standing.get(object?.uuid)?.rev // E7: what of it still stands
 	});
 }
 
@@ -919,6 +923,8 @@ function shapeKeyOf(p, object) {
  * shape — resolve those extras into the shared spec. 36 X2: `dynamic` turns an
  * exact (trimesh) pick into its hull. @param {any} object @param {any} p @param {boolean} dynamic */
 function specOf(object, p, dynamic) {
+	const left = softNow()?.standing.get(object?.uuid);
+	if (left) return left.spec(object); // broken in this run: the pieces that stand, or nothing
 	const sourceObject = p?.colliderSource
 		? get(objectsGroup)?.getObjectByProperty('uuid', p.colliderSource)
 		: null;
@@ -2203,6 +2209,7 @@ function stepInner(now) {
 	const perSubstep = (performance.now() - substepsStarted) / substeps;
 	substepEma = substepEma ? substepEma * 0.8 + perSubstep * 0.2 : perSubstep;
 	dispatchImpacts();
+	dispatchBreaks();
 	dispatchEnterExit();
 
 	/** @type {any} */
@@ -2309,6 +2316,7 @@ function queueContact(h1, h2, now) {
 		const other = handle === h1 ? h2 : h1;
 		const hit = groundHandles.has(other) ? null : colliderOwner.get(other);
 		const uuid = entry.object.uuid;
+		queueBreak(entry, hit, handle, other);
 		const fall = -entry.preV.y;
 		const down = fall >= IMPACT_MIN_DOWN_VY && now - (lastImpactAt.get(uuid) ?? -Infinity) >= IMPACT_COOLDOWN_MS ? fall : null;
 		let speed = null;
@@ -2325,6 +2333,36 @@ function queueContact(h1, h2, now) {
 		pendingImpacts.push({ uuid, down, speed, other: hit?.uuid ?? '', contact: contactPlace(handle, other) });
 		if (hit && !hit.sensor && hit.uuid !== uuid && hit.entry?.mode !== 'dynamic')
 			pendingImpacts.push({ uuid: hit.uuid, down, speed, other: uuid, contact: contactPlace(other, handle) });
+	}
+}
+
+/** E7: a contact that may break something, looked at after the step (colliders cannot change while it reports)
+ * @type {{uuid: string, other: string, speed: number, mass: number, at: number[] | null, v: number[], dynamic: boolean, by: BodyEntry | null}[]} */
+let pendingBreaks = [];
+/** @param {BodyEntry} entry a dynamic body @param {any} hit what it met @param {number} handle @param {number} other */
+function queueBreak(entry, hit, handle, other) {
+	const breaks = softNow()?.breakNow();
+	if (!breaks || hit?.sensor || pendingBreaks.length >= 64) return;
+	const target = hit && hit.uuid !== entry.object.uuid && breaks.isBreakable(hit.uuid);
+	const self = breaks.isBreakable(entry.object.uuid);
+	if (!target && !self) return;
+	const speed = closingSpeed(entry.preV, hit?.entry?.preV ?? null, contactNormal(handle, other));
+	if (speed < 0.8) return;
+	const at = contactPlace(handle, other)?.point ?? null;
+	const { x, y, z } = /** @type {{x: number, y: number, z: number}} */ (entry.preV);
+	const row = { speed, at, v: [x, y, z] };
+	// (two dynamic bodies each come through here once: each asks for the other)
+	if (target) pendingBreaks.push({ ...row, uuid: hit.uuid, other: entry.object.uuid, mass: entry.body.mass(), dynamic: hit.entry?.mode === 'dynamic', by: entry });
+	if (self && hit?.entry?.mode !== 'dynamic') pendingBreaks.push({ ...row, uuid: entry.object.uuid, other: hit?.uuid ?? '', mass: 1, dynamic: true, by: null });
+}
+function dispatchBreaks() {
+	if (!pendingBreaks.length) return;
+	const list = pendingBreaks;
+	pendingBreaks = [];
+	for (const { by, ...c } of list) {
+		const keeps = softNow()?.breakNow()?.contact(c) ?? 0;
+		// it went through: the step had it bounce off a wall that is no longer there
+		if (keeps && by?.body.isValid()) by.body.setLinvel({ x: c.v[0] * keeps, y: c.v[1] * keeps, z: c.v[2] * keeps }, true);
 	}
 }
 

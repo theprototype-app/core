@@ -354,7 +354,8 @@ const WORLD_PUSH = Object.freeze([
 	{ name: 'kit entities', late: true, msgs: () => kitEntityPayloads() },
 	{ name: 'behaviours', late: true, msgs: () => behaviourPayloads() },
 	// cloth torn in the run that is on
-	{ name: 'torn cloth', late: true, msgs: () => softNow()?.clothTearPayloads() ?? [] }
+	{ name: 'torn cloth', late: true, msgs: () => softNow()?.clothTearPayloads() ?? [] },
+	{ name: 'broken things', late: true, msgs: () => softNow()?.breakNow()?.breakPayloads() ?? [] }
 ]);
 
 /** Send the rows of WORLD_PUSH that `pick` keeps, in list order, down one link.

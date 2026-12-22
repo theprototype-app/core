@@ -11,6 +11,7 @@
 // 32 KB a minute, the "content by other people" note, and never a kit's code. An add is a proposal: it hands ids to
 // the install path, whose own card the person answers every time.
 import { get } from 'svelte/store';
+import { whileAsking } from '../askWait.js';
 import { libraryProvider, getKitProposer } from '../cloudHooks.js';
 import { connectorState, libraryQuestion, libraryGrantRows, setLibraryRevoker } from '../connector/connectorStore.js';
 import { kitInstallWanted } from '../../stores/appStore';
@@ -126,13 +127,13 @@ async function gate(who) {
 	// a few calls may wait on one question; more get the same answer at once (no pile of parked calls)
 	if (asked.status === 'pending' && asked.waiters.length >= MAX_WAITERS) return { status: 'pending', waitingFor: 'the person', note: 'A question about the community library is on the person\'s screen. Nothing was read yet: tell them, then make the same call again.' };
 	if (asked.status === 'pending')
-		await new Promise((resolve) => {
+		await whileAsking(() => new Promise((resolve) => {
 			const t = setTimeout(resolve, WAIT_S * 1000);
 			asked.waiters.push(() => {
 				clearTimeout(t);
 				resolve(undefined);
 			});
-		});
+		}), who.owner);
 	if (asked.status === 'yes') return consent.allowed(who.app, who.owner) ? null : { error: 'the person took the permission back: nothing was read. Ask again only if they ask for it.', refused: true };
 	if (asked.status === 'no') return { error: DENIED, refused: true };
 	if (asked.status === 'expired') return { error: 'the person did not answer the community library question: nothing was read. Ask again only if they ask for it.', expired: true };

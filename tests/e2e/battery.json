@@ -1412,6 +1412,7 @@
 		"safari-smoke": 480,
 		"sandbox-boundary": 58,
 		"sandbox-own-names": 80,
+		"sandbox-replace": 40,
 		"save-open-fixes": 68,
 		"save-project-libraries": 468,
 		"save-project-libraries-viewer": 116,

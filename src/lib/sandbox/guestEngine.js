@@ -107,7 +107,34 @@ export function hostError(vm, handle, most) {
  * bytes a block: a few large buffers in cycles would fill the memory before it looks. This makes it look: enough
  * small cycles, by syntax alone (a script may have replaced the built-ins); they go in the same look, so the next
  * one is as near. */
-export const SWEEP = 'for (let i = 0; i < 20000; i++) { const a = [0]; a[0] = a; }';
+const SWEEP = 'for (let i = 0; i < 20000; i++) { const a = [0]; a[0] = a; }';
+
+/** little room is left: have the engine look for garbage. What is left may all be in use: then not again for a while
+ * @param {import('./engine.js').Guest} guest */
+export function sweep(guest) {
+	const of = guest.life;
+	const t = performance.now();
+	if (t < (of.notBefore ?? 0)) return;
+	try {
+		if (!of.full?.()) return;
+		guest.valueOf(guest.vm.evalCode(SWEEP)).dispose();
+		const now = performance.now();
+		// a slot that fills its memory again at once pays for the time
+		if (guest.slot && t - (of.sweptAt ?? 0) < 100) guest.slot.used += now - t;
+		of.sweptAt = now;
+		if (of.full()) of.notBefore = now + 1000;
+	} catch {
+		// no room even for this: the engine ended
+	}
+}
+
+/** a message, not a timer: a hidden tab's timers wait a second @returns {Promise<void>} */
+export const nextTask = () =>
+	new Promise((done) => {
+		const { port1, port2 } = new MessageChannel();
+		port1.onmessage = () => (port1.close(), done());
+		port2.postMessage(0);
+	});
 
 /** loop turns between two looks at the clock (16 bytes of a large copy or fill count as one) */
 const TURNS = 16384;

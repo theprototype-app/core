@@ -676,27 +676,9 @@ export class Guest {
 			taskUsed += ms;
 		}
 		if (depth) return;
-		if (taskUsed > FOREIGN_FRAME_MS && !taskEnd) taskEnd = nextTask().then(() => void (taskEnd = null, taskUsed = 0));
-		if (this.life.full && !this.disposed) this.sweep();
+		if (taskUsed > FOREIGN_FRAME_MS && !taskEnd) taskEnd = sources.nextTask().then(() => void (taskEnd = null, taskUsed = 0));
+		if (this.life.full && !this.disposed) sources.sweep(this);
 		replaceDead();
-	}
-
-	/** little room is left: have the engine look for garbage. What is left may all be in use: then not again for a while */
-	sweep() {
-		const of = this.life;
-		const t = performance.now();
-		if (t < (of.notBefore ?? 0)) return;
-		try {
-			if (!of.full?.()) return;
-			this.valueOf(this.vm.evalCode(sources.SWEEP)).dispose();
-			const now = performance.now();
-			// a slot that fills its memory again at once pays for the time
-			if (this.slot && t - (of.sweptAt ?? 0) < 100) this.slot.used += now - t;
-			of.sweptAt = now;
-			if (of.full()) of.notBefore = now + 1000;
-		} catch {
-			// no room even for this: the engine ended
-		}
 	}
 
 	dispose() {
@@ -745,16 +727,9 @@ export function unlessReset(make) {
 let taskUsed = 0;
 /** settles when that task is over @type {Promise<void> | null} */
 let taskEnd = null;
-/** a message, not a timer: a hidden tab's timers wait a second @returns {Promise<void>} */
-const nextTask = () =>
-	new Promise((done) => {
-		const { port1, port2 } = new MessageChannel();
-		port1.onmessage = () => (port1.close(), done());
-		port2.postMessage(0);
-	});
 /** resolves when foreign code may start: now, or in the next task when this one's time is used up */
 export async function foreignTurn() {
-	while (taskUsed > ENTRY_DEADLINE_MS) await (taskEnd ?? nextTask());
+	while (taskUsed > ENTRY_DEADLINE_MS) await taskEnd; // (set by the call that used it up)
 }
 
 export const FOREIGN_MEMORY_LIMIT = 32 * 1024 * 1024;

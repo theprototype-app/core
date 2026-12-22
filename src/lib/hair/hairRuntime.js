@@ -124,6 +124,9 @@ const lookAgain = (ms) => {
 	due = at;
 	again = setTimeout(() => ((again = 0), arraysChanged()), ms);
 };
+/** growing takes a while: no mesh grows again before its own time, and after a slow one none does @type {WeakMap<any, number>} */
+const rested = new WeakMap();
+let rest = 0;
 const ball = new THREE.Sphere();
 /** @param {any} mesh */
 function sizeOf(mesh) {
@@ -169,6 +172,12 @@ function grow(long, tier) {
 			lookAgain(0);
 			continue;
 		}
+		const start = performance.now();
+		const ready = Math.max(rest, rested.get(mesh) ?? 0);
+		if (start < ready) {
+			lookAgain(ready - start + 5);
+			continue;
+		}
 		grew = true;
 		e?.grown?.dispose();
 		/** @type {ReturnType<typeof growHair>} */
@@ -178,6 +187,9 @@ function grow(long, tier) {
 		} catch (err) {
 			console.log('long hair could not grow', err); // not tried again until its shape changes
 		}
+		const cost = performance.now() - start;
+		rested.set(mesh, start + cost + Math.max(grown ? QUIET : 0, cost * 10));
+		if (cost > 40) rest = start + cost * 2;
 		heads.set(mesh, { key, next: '', since: 0, flat, geometry: mesh.geometry, holder, grown });
 		if (grown) scene.add(grown.mesh);
 	}

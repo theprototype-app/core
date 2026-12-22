@@ -164,6 +164,7 @@ describe('what stays lenient', () => {
 		expect(flow.updateFlowNodesTool({ graph: 'scene', updates: [{ id, data: { free: 3, zzz: 1 } }] })).toMatchObject({ updated: [{ keys: ['free'] }], ignored: ['fxnode has no setting "zzz"'] });
 		expect(flow.updateFlowNodesTool({ graph: 'scene', updates: [{ id, data: { zzz: 1 } }] }).error).toBe('no valid data keys for node "' + id + '": fxnode has no setting "zzz"');
 		expect(create({ spede: 4 }, 'spin').ignored).toEqual(['spin has no setting "spede", did you mean "speed"?']);
+		expect(create({ aixs: 'x' }, 'spin').ignored).toEqual(['spin has no setting "aixs", did you mean "axis"?']); // swapped letters
 	});
 });
 

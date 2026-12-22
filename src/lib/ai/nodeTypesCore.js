@@ -166,10 +166,17 @@ function colourValue(spec, row, value, names) {
 
 /** edit distance of two short keys @param {string} a @param {string} b */
 function editDistance(a, b) {
+	/** @type {number[]} */
+	let before = [];
 	let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
 	for (let i = 1; i <= a.length; i++) {
 		const cur = [i];
-		for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+		for (let j = 1; j <= b.length; j++) {
+			cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+			// two letters swapped are one slip
+			if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) cur[j] = Math.min(cur[j], before[j - 2] + 1);
+		}
+		before = prev;
 		prev = cur;
 	}
 	return prev[b.length];

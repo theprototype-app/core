@@ -1,0 +1,1 @@
+- **Smaller GLB files**: meshes built or edited in the app are written with shared corners when you export a .glb or .gltf, about a third fewer vertices for a typical shape. The scene looks the same.

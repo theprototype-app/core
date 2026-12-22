@@ -213,7 +213,7 @@ export function combAt(comb, x, z) {
 	if (comb === 'parted') {
 		// the parting ends at the crown: behind it the hair falls back and down, closed
 		const front = partedAt(z);
-		const side = (x < 0 ? -1 : 1) * front + Math.max(-0.7, Math.min(0.7, x * 2)) * (1 - front);
+		const side = (x < 0 ? -1.05 : 1.05) * front + Math.max(-0.7, Math.min(0.7, x * 2)) * (1 - front);
 		return [side, -0.3, -0.45 - 0.55 * (1 - front)];
 	}
 	const r = Math.hypot(x, z) || 1;

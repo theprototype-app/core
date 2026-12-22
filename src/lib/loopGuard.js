@@ -53,6 +53,9 @@ function wordBefore(code, i) {
 	return code.slice(j + 1, end);
 }
 
+/** the characters `instrument` may still look at: loops inside each other make it read the same text again and again */
+let left = Infinity;
+
 /**
  * Walk `code` from `start`, calling `visit(i, ch)` for every character that is REAL CODE
  * — never inside a string, template, comment or regex literal. `visit` returns 'stop' to
@@ -66,6 +69,7 @@ function walk(code, start, visit) {
 	// the last code character seen, which is how a regex is told from a division
 	let prev = '';
 	while (i < code.length) {
+		if (--left < 0) return null;
 		const ch = code[i];
 		const next = code[i + 1];
 		// comments
@@ -243,6 +247,15 @@ function firstCode(code, i) {
 	return found;
 }
 
+/** is there only space, or a comment's end, before `i` on its line? @param {string} src @param {number} i */
+function startsLine(src, i) {
+	while (--i >= 0) {
+		if (/[\n\r\u2028\u2029]/.test(src[i])) return true;
+		if (!/\s/.test(src[i])) return src[i] === '/' && src[i - 1] === '*';
+	}
+	return true;
+}
+
 /**
  * Instrument every loop in `code`. Returns the transformed body INCLUDING the counter
  * declaration, ready to hand to `new Function`, or an error explaining the refusal.
@@ -251,6 +264,17 @@ function firstCode(code, i) {
  */
 export function instrument(code) {
 	const src = String(code ?? '');
+	left = 5e6 + 4 * src.length;
+	try {
+		const out = instrumented(src);
+		return left < 0 ? { error: 'it has too many loops inside each other' } : out;
+	} finally {
+		left = Infinity;
+	}
+}
+
+/** @param {string} src @returns {{ code: string, loops: number } | { error: string }} */
+function instrumented(src) {
 	if (src.replace(/\\u\{?0*([0-9a-f]{2,4})\}?/gi, (_m, hex) => String.fromCharCode(parseInt(hex, 16))).includes(GUARD_VAR))
 		return { error: GUARD_VAR + ' is the name of its own counter' };
 	/** @type {{ pos: number, text: string }[]} */
@@ -262,7 +286,7 @@ export function instrument(code) {
 
 	const bad = walk(src, 0, (i, ch) => {
 		// the engine reads these two as comments in some code and not in other: what is behind them is unclear
-		if ((ch === '<' && src.startsWith('<!--', i)) || (ch === '-' && src.startsWith('-->', i) && /(^|[\n\r\u2028\u2029]|\*\/)\s*$/.test(src.slice(0, i)))) {
+		if ((ch === '<' && src.startsWith('<!--', i)) || (ch === '-' && src.startsWith('-->', i) && startsLine(src, i))) {
 			failure = 'it has an HTML comment';
 			return 'stop';
 		}
@@ -334,12 +358,16 @@ export function instrument(code) {
 	// at a LOWER offset than an outer loop's closing one, so applying in push order shifts
 	// the string out from under a later edit — measured as `Unexpected token }` on nested
 	// unbraced loops. Ties keep push order reversed, which nests inner braces innermost.
-	let out = src;
+	let end = src.length;
+	/** @type {string[]} last piece first */
+	const pieces = [];
 	edits
 		.map((e, k) => ({ pos: e.pos, text: e.text, k }))
 		.sort((a, b) => b.pos - a.pos || b.k - a.k)
 		.forEach((e) => {
-			out = out.slice(0, e.pos) + e.text + out.slice(e.pos);
+			pieces.push(src.slice(e.pos, end), e.text);
+			end = e.pos;
 		});
+	const out = src.slice(0, end) + pieces.reverse().join('');
 	return { code: DECL + out, loops };
 }

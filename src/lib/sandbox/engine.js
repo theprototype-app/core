@@ -60,8 +60,9 @@ let loadError = null;
 
 /** One engine's life: `dead` once an exception left it or it ran out of memory, `blamed` once the code that did it
  * is known. `slot`: the foreign slot it belongs to; `took`: how much each code had it grow by; `hog`: who filled it;
+ * `late`: when its own loops first saw the entry with the deadline `lateFor` past it; `slowAt`: it ended for its time, then;
  * `full`: set once it grew past half: is less than an eighth of the limit free? `asking`: `full` only asks, nothing grows
- * @typedef {{dead: boolean, blamed: boolean, slot: ForeignSlot | null, took: Map<any, number>, table?: any, hog?: any, full?: () => boolean, asking?: boolean, sweptAt?: number, notBefore?: number}} Life */
+ * @typedef {{dead: boolean, blamed: boolean, slot: ForeignSlot | null, took: Map<any, number>, table?: any, hog?: any, full?: () => boolean, asking?: boolean, late?: number, lateFor?: number, slowAt?: number, sweptAt?: number, notBefore?: number}} Life */
 /** where an engine lives: its runtime (one heap, one interrupt handler), its life, its load
  * @typedef {{rt: any, life: Life | null, loading: Promise<any> | null, retryAt?: number}} Seat */
 /** the engine of the code made here @type {Seat} */
@@ -76,18 +77,17 @@ function die(of) {
 }
 let depth = 0;
 let deadline = 0;
-/** when an engine's own loop first saw this entry past its deadline (0 = not yet) */
-let late = 0;
-/** how long the interrupt handler then has to stop it before the engine ends (ms) */
+/** how long the interrupt handler has to stop an entry an engine's own loop saw past its deadline, before that engine ends (ms) */
 const LATE_MS = 100;
 /** An engine's own loops ask this every few thousand turns. @param {Life} of */
 function tick(of) {
 	if (!of.dead) {
 		const now = deadline > 0 ? performance.now() : 0;
 		if (now <= deadline) return;
-		late ||= now;
-		if (now - late < LATE_MS) return;
-		late = 0; // the engine around this one, if there is one, gets its own time to stop
+		// each engine on the stack gets its own time to stop
+		if (of.lateFor !== deadline) (of.lateFor = deadline), (of.late = now);
+		if (now - /** @type {number} */ (of.late) < LATE_MS) return;
+		of.slowAt = now;
 		die(of);
 	}
 	throw ENDED;
@@ -119,7 +119,7 @@ function replaceDead() {
 	broken = false;
 	for (const seat of [home, ...slots.values()]) {
 		if (!seat.life?.dead) continue;
-		blame(seat.life);
+		sources.blame(seat.life, active, activeCode, activeAt, stop, heavy);
 		seat.rt = seat.life = seat.loading = null;
 		if (seat !== home) /** @type {ForeignSlot} */ (seat).stale = true;
 	}
@@ -136,30 +136,6 @@ const strikes = new Map();
 /** @param {string} code */
 export const codeStopped = (code) => (strikes.get(code) ?? 0) > 1;
 
-/** Stop the code that broke the engine: the innermost foreign slot on the stack, else the innermost entry (foreign
- * code can use up the stack and then have the app call code made here). The entries around it get half of that,
- * since the one that used up the stack may be calling another's code again and again.
- * @param {Life} of */
-function blame(of) {
-	if (of.blamed) return;
-	if (of.hog) {
-		of.blamed = true;
-		heavy.add(of.hog);
-		stop(of.hog, 2);
-		return;
-	}
-	let at = active.length - 1;
-	while (at >= 0 && !active[at]) at--;
-	if (at < 0) for (at = active.length - 1; at >= 0 && !activeCode[at]; ) at--;
-	/** each slot or text once, however often it is on the stack @type {Map<any, number>} */
-	const due = new Map();
-	for (let i = 0; i < active.length; i++) {
-		const who = active[i] ?? activeCode[i];
-		if (who && due.get(who) !== 2) due.set(who, i === at ? 2 : 1);
-	}
-	for (const [who, n] of due) stop(who, n);
-	of.blamed = true;
-}
 /** @param {any} who a code text or a foreign slot @param {number} n strikes, 2 stop it */
 function stop(who, n) {
 	if (typeof who === 'string') strikes.set(who, (strikes.get(who) ?? 0) + n);
@@ -456,7 +432,10 @@ export class Guest {
 		if (this.gone) throw new Error('the sandbox was disposed');
 		const code = this.source || this.running;
 		if (strikes.size && !this.slot && codeStopped(code)) throw new SandboxPaused('', pausedText(code));
-		this.enter(code, performance.now());
+		const now = performance.now();
+		// the time is up around this call: what it would run is not to blame, so it does not start
+		if (depth && now > deadline) throw new Error('took longer than ' + ENTRY_DEADLINE_MS + ' ms (stopped)');
+		this.enter(code, now);
 		try {
 			const out = fn();
 			if (this.life.dead) throw new SandboxReset(); // broken by a call inside this one
@@ -464,7 +443,7 @@ export class Guest {
 		} catch (error) {
 			if (!this.life.dead) throw error;
 			if (this.life.blamed) throw new SandboxReset();
-			blame(this.life);
+			sources.blame(this.life, active, activeCode, activeAt, stop, heavy);
 			if (this.slot ? this.slot.paused : codeStopped(code)) throw this.slot ? pausedError(this.slot) : new SandboxPaused('', pausedText(code));
 			throw new SandboxReset();
 		} finally {
@@ -660,20 +639,22 @@ export class Guest {
 		const slot = this.slot;
 		active[active.length] = slot;
 		activeCode[activeCode.length] = code;
+		activeAt[activeAt.length] = now;
 		if (slot && slot.open++ === 0) slot.started = now;
-		if (depth++ === 0) (deadline = now + ENTRY_DEADLINE_MS), (late = 0);
+		if (depth++ === 0) deadline = now + ENTRY_DEADLINE_MS;
 	}
 
 	exit() {
 		const slot = this.slot;
 		active.length--;
 		activeCode.length--;
+		activeAt.length--;
 		this.running = '';
 		if (--depth === 0) deadline = 0;
 		if (slot && --slot.open === 0) {
 			const ms = performance.now() - slot.started;
 			slot.used += ms;
-			taskUsed += ms;
+			if (!active.some(Boolean)) taskUsed += ms; // (its time is in that of the foreign call around it)
 		}
 		if (depth) return;
 		if (taskUsed > FOREIGN_FRAME_MS && !taskEnd) taskEnd = sources.nextTask().then(() => void (taskEnd = null, taskUsed = 0));
@@ -727,9 +708,17 @@ export function unlessReset(make) {
 let taskUsed = 0;
 /** settles when that task is over @type {Promise<void> | null} */
 let taskEnd = null;
-/** resolves when foreign code may start: now, or in the next task when this one's time is used up */
-export async function foreignTurn() {
-	while (taskUsed > ENTRY_DEADLINE_MS) await taskEnd; // (set by the call that used it up)
+/** @type {Promise<any>} */
+let turns = Promise.resolve();
+/** Run `start` (it starts foreign code, at once) when it is its turn: one after the other, and in the next task when much of
+ * this one's time is used, so what loads together waits and is not refused. @template T @param {() => T} start @returns {Promise<T>} */
+export function foreignTurn(start) {
+	const turn = turns.then(async () => {
+		while (taskUsed > ENTRY_DEADLINE_MS / 2) await taskEnd; // (set by the call that used it)
+		return start();
+	});
+	turns = turn.catch(() => {});
+	return turn;
 }
 
 export const FOREIGN_MEMORY_LIMIT = 32 * 1024 * 1024;
@@ -800,6 +789,8 @@ const slots = new Map();
 const active = [];
 /** the code text each of those calls runs ('' = the app's own bookkeeping) @type {string[]} */
 const activeCode = [];
+/** when each of them started @type {number[]} */
+const activeAt = [];
 
 /** 116: the foreign slot whose code is running right now (innermost guest call), else null. Host work
  * done inside a guest call (storage, messages) reads it to apply that code's caps.

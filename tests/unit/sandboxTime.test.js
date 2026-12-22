@@ -3,6 +3,11 @@
 // belongs to the guard, and one task cannot add up entry after entry.
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import { get } from 'svelte/store';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { instrument } from '../../src/lib/loopGuard.js';
+import { compileBehaviourInGuest } from '../../src/lib/sandbox/behaviours.js';
+import { withClock } from '../../src/lib/sandbox/guestEngine.js';
 import { loadSandbox, foreignSettled, foreignSlot, foreignSlots, foreignFrame, resumeForeign, newForeignGuest } from '../../src/lib/sandbox/engine.js';
 import { compileInGuest, runValueInGuest } from '../../src/lib/sandbox/scripts.js';
 import { runScriptValue } from '../../src/lib/scriptRuntime.js';
@@ -44,6 +49,8 @@ const SLOW = {
 	'large fills in a loop': `const a = new Uint8Array(3e7); for (let i = 0; i < 3000; i++) a.fill(i); return a[0];`,
 	'numbers with a fraction as names': `const o = [1]; let a = 1.7976931348623157e308; for (let i = 0; i < 4000; i++) { ${'o[a];'.repeat(100)} } return 1;`,
 	'much code between two jumps': `let x = 0, y = 1; for (let i = 0; i < 20000; i++) { ${'x = x + y;'.repeat(20000)} } return x;`,
+	'a name looked up along a long chain': `let o = {}; for (let i = 0; i < 50000; i++) o = Object.create(o); ${'o.zz;'.repeat(4000)} return 1;`,
+	'built-ins that call each other': `let p = {}; for (let i = 0; i < 300; i++) p = new Proxy(p, {}); const f = () => { ${'p.x;'.repeat(8000)} }; for (let i = 0; i < 20; i++) f(); return 1;`,
 	'a pattern that backtracks': `return /^(a+)+$/.test('a'.repeat(29) + 'b') ? 1 : 0;`,
 	'a sort without a compare function': `const a = [], p = 'y'.repeat(20000); for (let i = 0; i < 1500; i++) a.push(p + ((i * 7919) % 1500)); for (let k = 0; k < 20; k++) a.toSorted(); return a.length;`
 };
@@ -104,6 +111,70 @@ describe('the loop guard', () => {
 		runScriptValue('guard-inner', code, {}, 0, []);
 		expect(String(badge('guard-inner'))).toMatch(/guard|limit/);
 	});
+});
+
+describe('the loop guard itself', () => {
+	const took = (code) => {
+		const t = performance.now();
+		const out = instrument(code);
+		return { ms: performance.now() - t, out };
+	};
+	it('reads a long text in one go', () => {
+		for (const code of ['let x = 9;' + 'x-->0;'.repeat(33000), 'while (a) {}'.repeat(20000)]) {
+			const { ms, out } = took(code);
+			expect(out.error).toBe(undefined);
+			expect(ms).toBeLessThan(1000);
+		}
+	});
+	it('refuses loops inside each other without end', () => {
+		const { ms, out } = took('while(a)'.repeat(7500) + ';');
+		expect(out.error).toMatch(/inside each other/);
+		expect(ms).toBeLessThan(1000);
+		expect(took('while (a) { k++; }').out.loops).toBe(1); // and the next text is read as ever
+	});
+});
+
+describe('the engine file', () => {
+	it('is refused when it is not whole', async () => {
+		const file = new Uint8Array(readFileSync(createRequire(import.meta.url).resolve('@jitl/quickjs-wasmfile-release-sync/wasm')));
+		expect(WebAssembly.validate(withClock(file))).toBe(true);
+		for (const part of [0.1, 0.5, 0.9]) expect(() => withClock(file.slice(0, file.length * part))).toThrow();
+	});
+});
+
+describe('honest code beside it', () => {
+	it('behaviours that load together all start', async () => {
+		const file = (i) => `let s = ${i}; for (let k = 0; k < 40000; k++) s += k % 7; export default behaviour({ state: { s }, start() {} });`;
+		const all = await Promise.allSettled(Array.from({ length: 40 }, (_, i) => compileBehaviourInGuest(file(i))));
+		expect(all.filter((r) => r.status === 'rejected').map((r) => String(r.reason))).toEqual([]);
+		for (const r of all) r.value.scope.dispose();
+	}, 30000);
+	it('one that hangs does not take the others with it', async () => {
+		const hang = "const x = `${(() => { while (true) {} })()}`; export default behaviour({ start() {} });";
+		const all = await Promise.allSettled([hang, ...Array.from({ length: 20 }, (_, i) => `export default behaviour({ state: { i: ${i} }, start() {} });`)].map((c) => compileBehaviourInGuest(c)));
+		expect(all.map((r) => r.status === 'fulfilled')).toEqual([false, ...Array(20).fill(true)]);
+		for (const r of all) r.value?.scope.dispose();
+	});
+	it('is not stopped for the time of the code that calls it', async () => {
+		for (const k of ['late-a', 'late-b']) foreignSlot(k, k);
+		await foreignSettled();
+		for (const ms of [150, 200, 230, 245, 260, 300, 340]) {
+			await new Promise((r) => setTimeout(r));
+			for (const s of foreignSlots()) resumeForeign(s.key);
+			await loadSandbox();
+			foreignSlot('late-a'), foreignSlot('late-b');
+			await foreignSettled();
+			const b = newForeignGuest('late-b', {}, ['globalThis.__take = (json) => { globalThis.got = JSON.parse(json); };'], 'late-b');
+			const until = performance.now() + ms;
+			const a = newForeignGuest('late-a', { early: () => performance.now() < until, hand: () => (b.callEntry('__take', 'x'.repeat(900000)), 1) }, ["globalThis.__go = () => { while (__bridge.call('early')) {} __bridge.call('hand'); for (;;) {} };"], 'late-a');
+			try {
+				a.callEntry('__go');
+			} catch {
+				/* stopped */
+			}
+			expect(foreignSlots().find((s) => s.key === 'late-b').paused).toBe(false);
+		}
+	}, 30000);
 });
 
 describe('one task', () => {

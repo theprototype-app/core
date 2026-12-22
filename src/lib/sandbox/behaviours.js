@@ -238,10 +238,16 @@ export async function compileBehaviourInGuest(source) {
 	const fk = foreign ? foreignKeyOf(source) : null;
 	const slot = fk ? foreignSlot(fk.key, fk.name || undefined) : null;
 	if (slot && !slot.rt && !slot.paused) await foreignSettled(); // its own engine
-	if (foreign) await foreignTurn();
 	if (slot?.paused && !slot.rt) throw pausedError(slot);
 	// fail closed: foreign code never falls back to the main runtime and its open verdicts
 	if (foreign && !slot?.rt) throw new Error('Code that was not made on this device cannot start: the sandbox is not ready');
+	const start = () => startBehaviour(source, slot, main);
+	return slot ? foreignTurn(start) : start();
+}
+
+/** the guest of a behaviour file, evaluated @param {string} source @param {any} slot @param {any} main */
+function startBehaviour(source, slot, main) {
+	if (slot && !slot.rt) throw slot.paused ? pausedError(slot) : new Error('Code that was not made on this device cannot start: the sandbox is not ready'); // its engine ended while this waited
 	const guest = new BehaviourGuest(slot ? slot.rt : main);
 	// only the host may start the loop guard's count again: it keeps the function, the file cannot name it
 	guest.entryHandle('__resetGuard');

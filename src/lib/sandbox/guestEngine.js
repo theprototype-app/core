@@ -136,6 +136,37 @@ export const nextTask = () =>
 		port2.postMessage(0);
 	});
 
+/** Stop the code that broke the engine: the innermost foreign slot on the stack, else the innermost entry (foreign
+ * code can use up the stack and then have the app call code made here); when it was time, the one that used most of it
+ * itself. The entries around it get half of that, since the one that used up the stack may be calling another's code
+ * again and again.
+ * @param {import('./engine.js').Life} of @param {any[]} active @param {string[]} activeCode @param {number[]} activeAt
+ * @param {(who: any, n: number) => void} stop @param {Set<any>} heavy */
+export function blame(of, active, activeCode, activeAt, stop, heavy) {
+	if (of.blamed) return;
+	of.blamed = true;
+	if (of.hog) return heavy.add(of.hog), stop(of.hog, 2);
+	const whose = (/** @type {number} */ i) => active[i] ?? activeCode[i];
+	let at = active.length - 1;
+	if (of.slowAt) {
+		let most = -1;
+		for (let i = 0; i < active.length; i++) {
+			const own = (activeAt[i + 1] ?? of.slowAt) - activeAt[i];
+			if (whose(i) && own > most) (most = own), (at = i);
+		}
+	} else {
+		while (at >= 0 && !active[at]) at--;
+		if (at < 0) for (at = active.length - 1; at >= 0 && !activeCode[at]; ) at--;
+	}
+	/** each slot or text once, however often it is on the stack @type {Map<any, number>} */
+	const due = new Map();
+	for (let i = 0; i < active.length; i++) {
+		const who = whose(i);
+		if (who && due.get(who) !== 2) due.set(who, i === at ? 2 : 1);
+	}
+	for (const [who, n] of due) stop(who, n);
+}
+
 /** loop turns between two looks at the clock (16 bytes of a large copy or fill count as one) */
 const TURNS = 16384;
 /** a function counts its own turns and hands them on this many at a time (a power of 2): most loops never touch memory for it */
@@ -175,6 +206,7 @@ export function withClock(src) {
 		let r = 0;
 		for (let s = 0; ; s += 7) {
 			const b = src[p++];
+			if (b === undefined) throw new Error('the script engine file is not whole');
 			r += (b & 127) * 2 ** s;
 			if (b < 128) return r;
 		}
@@ -188,6 +220,7 @@ export function withClock(src) {
 		const id = src[p++];
 		const size = num();
 		parts.push({ id, from: p, to: (p += size) });
+		if (p > src.length) throw new Error('the script engine file is not whole');
 	}
 	const open = (/** @type {number} */ id) => {
 		const part = parts.find((s) => s.id === id);
@@ -232,6 +265,9 @@ export function withClock(src) {
 	const chargeBody = [0, 0x23, ...F, 0x41, ...sleb(STEP), 0x6b, 0x24, ...F, 0x23, ...F, 0x41, 0, 0x48, 0x04, 0x40, 0x41, ...sleb(TURNS), 0x24, ...F, 0x41, 0, 0x10, ...leb(interrupt), 0x1a, 0x0b, 0x0b];
 	// (to, value or from, bytes): a large one costs F its bytes >>> 4 and is charged, then the instruction itself
 	const bulk = (/** @type {number[]} */ op) => [0, 0x20, 2, 0x41, ...sleb(LARGE), 0x4f, 0x04, 0x40, 0x23, ...F, 0x20, 2, 0x41, 4, 0x76, 0x6b, 0x24, ...F, 0x10, ...charge, 0x0b, 0x20, 0, 0x20, 1, 0x20, 2, 0xfc, ...op, 0x0b];
+	// built-ins can call each other with no loop (one Proxy inside another): a call through a pointer
+	// is a turn. F -= 1; if (F < 0) charge()
+	const NOW = [0x23, ...F, 0x41, 1, 0x6b, 0x24, ...F, 0x23, ...F, 0x41, 0, 0x48, 0x04, 0x40, 0x10, ...charge, 0x0b];
 	const added = [chargeBody, bulk([10, 0, 0]), bulk([11, 0])];
 
 	// how many parameters each function has: its locals are numbered after them
@@ -251,8 +287,10 @@ export function withClock(src) {
 	p = defined.rest;
 	for (let i = 0; i < defined.count; i++) typeOf.push(num());
 
-	// The interpreter is the largest function by far. It asks the handler itself, so its own loops are not counted
-	// (one turn an instruction: that would cost a fifth of every script's speed); what its instructions call is
+	// The interpreter is the largest function by far. The loops around its table of instructions take one turn an
+	// instruction and ask the handler themselves (counting them would cost a fifth of every script's speed); they are
+	// found in a first pass over it. Of its other loops those with a loop inside are counted (a name looked up along a
+	// chain of objects); the flat ones go over the arguments or variables of one call, 65,535 at most
 	let interpreter = 0;
 	p = code.rest;
 	for (let i = 0, most = 0; i < code.count; i++) {
@@ -261,19 +299,27 @@ export function withClock(src) {
 		p += size;
 	}
 	let polls = 0;
+	/** where the interpreter's own two loops start @type {Set<number> | null} */
+	let dispatch = null;
+	/** its loops with a loop inside @type {Set<number>} */
+	const walks = new Set();
 	/** @type {(Uint8Array | number[])[]} */
 	const bodies = [];
 	p = code.rest;
 	for (let i = 0; i < code.count; i++) {
+		const from = p;
 		const size = num();
 		const end = p + size;
+		/** the interpreter's first pass @type {Set<number> | null} */
+		const looking = i === interpreter && !dispatch ? new Set() : null;
 		/** @type {(Uint8Array | number[])[]} */
 		const body = [];
 		const groups = num();
 		const first = p;
 		let locals = parameters[typeOf[i]];
 		for (let n = groups; n > 0; n--) (locals += num()), p++;
-		const CHECK = turn(leb(locals));
+		// (the interpreter gets no local: it is slower with one more)
+		const CHECK = i === interpreter ? NOW : turn(leb(locals));
 		let counts = false;
 		const start = p;
 		let kept = p;
@@ -283,14 +329,21 @@ export function withClock(src) {
 			kept = from;
 		};
 		const check = (/** @type {number} */ at, more = CHECK, from = at) => ((counts = true), put(at, more, from));
-		/** what is open around the instruction, innermost last: true = a loop whose turns count @type {boolean[]} */
+		/** what is open around the instruction, innermost last: where a loop starts, 0 = a block @type {number[]} */
 		const around = [];
-		const again = (/** @type {number} */ up) => around[around.length - 1 - up];
+		const again = (/** @type {number} */ up) => {
+			const loop = around[around.length - 1 - up];
+			return loop > 0 && (i !== interpreter || (walks.has(loop) && !dispatch?.has(loop)));
+		};
 		while (p < end) {
 			const at = p;
 			const op = src[p++];
-			if (op === 0x02 || op === 0x04) skip(), around.push(false);
-			else if (op === 0x03) skip(), around.push(i !== interpreter);
+			if (op === 0x02 || op === 0x04) skip(), around.push(0);
+			else if (op === 0x03) {
+				skip();
+				if (looking) for (const loop of around) if (loop) walks.add(loop);
+				around.push(at);
+			}
 			else if (op === 0x0b) around.pop();
 			else if (op === 0x0c) again(num()) && check(at);
 			else if (op === 0x0d) {
@@ -299,14 +352,17 @@ export function withClock(src) {
 				if (again(up)) check(at, [0x04, 0x40, ...CHECK, 0x0c, ...leb(up + 1), 0x0b], p);
 			} else if (op === 0x0e) {
 				let any = false;
-				for (let n = num() + 1; n > 0; n--) any = again(num()) || any;
+				const labels = num();
+				for (let n = labels + 1; n > 0; n--) any = again(num()) || any;
 				if (any) check(at);
+				if (labels > 100) for (const loop of around) if (loop) looking?.add(loop);
 			} else if (op === 0x10 || (op >= 0x20 && op <= 0x26)) skip();
 			else if (op === 0x41) {
 				// the engine's own count is set again (a store): sooner
 				if (num() === POLL_WAS && src[p] === 0x36) put(at, [0x41, ...sleb(POLL)], p), polls++;
 			} else if (op === 0x42 || op === 0x3f || op === 0x40 || op === 0xd0 || op === 0xd2) skip();
-			else if (op === 0x11 || (op >= 0x28 && op <= 0x3e)) skip(), skip();
+			else if (op === 0x11) skip(), skip(), put(at, NOW);
+			else if (op >= 0x28 && op <= 0x3e) skip(), skip();
 			else if (op === 0x1c) for (let n = num(); n > 0; n--) p++;
 			else if (op === 0x43) p += 4;
 			else if (op === 0x44) p += 8;
@@ -319,10 +375,17 @@ export function withClock(src) {
 				throw new Error('the script engine has an instruction this cannot read (' + op.toString(16) + ')');
 		}
 		if (p !== end) throw new Error('the script engine has a function this cannot read');
+		if (looking) {
+			if (!looking.size) throw new Error('the script engine has no interpreter this can read');
+			dispatch = looking;
+			p = from;
+			i--;
+			continue;
+		}
 		body.push(src.subarray(kept, end));
 		// the count is one more local
 		const own = src.subarray(first, start);
-		bodies.push(...sized(counts ? [leb(groups + 1), own, [1, 0x7f], ...body] : [leb(groups), own, ...body]));
+		bodies.push(...sized(counts && i !== interpreter ? [leb(groups + 1), own, [1, 0x7f], ...body] : [leb(groups), own, ...body]));
 	}
 	if (!polls) throw new Error('the script engine does not ask its interrupt handler');
 	for (const body of added) bodies.push(...sized([body]));

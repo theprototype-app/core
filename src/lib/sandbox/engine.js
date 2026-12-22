@@ -43,7 +43,7 @@ import { nestedPast } from '../loopGuard.js';
 /** the most a single outermost guest entry may run (ms) before it is interrupted */
 export const ENTRY_DEADLINE_MS = 250;
 /** the guest heap limit (bytes) — shared by every context made here */
-const MEMORY_LIMIT = 256 * 1024 * 1024;
+export const MEMORY_LIMIT = 256 * 1024 * 1024;
 /** what the engine asks for at its start (its build's own number) */
 const FIRST_MEMORY = 16 * 1024 * 1024;
 // the engine's own stack check must fire BEFORE the browser's: it measures the engine's stack, the browser

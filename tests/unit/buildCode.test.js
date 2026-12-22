@@ -130,7 +130,8 @@ describe('a program that goes wrong', () => {
 		expect((await run('const b = sphere(1, { segments: 256 });\nfor (let i = 0; i < 50; i++) add(b.clone());')).error).toMatch(/line 2: over 150000 triangles/);
 		expect((await run('add(grid((u, v) => [u, v, 0], 5000, 5000))')).error).toMatch(/grid nu: 1 to 1024/);
 		expect((await run('texture(4096, () => ({ color: "#fff" }))')).error).toMatch(/texture size: 4 to 1024/);
-		expect((await run('const a = []; for (;;) a.push(new Uint8Array(1e7));')).error).toMatch(/memory/);
+		expect((await run('const a = []; for (;;) a.push(new Uint8Array(1e7));')).error).toMatch(/too much memory/);
+		expect((await run('const a = []; for (;;) a.push({ x: [a.length] });')).error).toMatch(/too much memory/);
 		expect((await run('add(box(1, 1, 1))')).triangles).toBe(12);
 	}, 30000);
 

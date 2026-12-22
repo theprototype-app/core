@@ -28,7 +28,7 @@ function shutWorker() {
  * @returns {Promise<any>} `{glb, ...facts}` or `{error, line?, source?, log?}`
  */
 export async function runBuildProgram(job, opts = {}) {
-	const { loadSandbox, setWorkerDeadline, nestedTooDeep, TOO_DEEP, Guest } = await import('./engine.js');
+	const { loadSandbox, setWorkerDeadline, nestedTooDeep, TOO_DEEP, Guest, MEMORY_LIMIT } = await import('./engine.js');
 	const { GUEST_BUILD } = await import('./guestBuild.js');
 	const code = String(job.code);
 	if (nestedTooDeep(code)) return { error: 'the brackets are nested too deep (' + TOO_DEEP + ')' };
@@ -78,7 +78,10 @@ export async function runBuildProgram(job, opts = {}) {
 				} catch {}
 				e.message = 'the program ran longer than ' + (opts.runMs ?? BUILD_RUN_MS) / 1000 + ' s and was stopped' + (where ? ' (' + where + ')' : '') + ': an endless loop, or textures / surfaces too fine';
 			}
-			else if (/out of memory/i.test(String(e?.message))) e.message = 'the program used too much memory and was stopped';
+			// the engine ends when its memory is full (engine.js guestMemory), and when its stack ran over
+			else if (/out of memory/i.test(String(e?.message)) || (e?.name === 'SandboxReset' && guest.life.hog !== undefined))
+				return { error: 'the program used too much memory (at most about ' + MEMORY_LIMIT / 1048576 + ' MB) and was stopped: fewer or smaller textures, or less kept in lists', ...(log ?? readLog()) };
+			else if (e?.name === 'SandboxReset') return { error: 'the program broke the engine and was stopped (calls nested too deep?)', ...(log ?? {}) };
 			return { ...codeError(e, code), ...(log ?? readLog()) };
 		}
 		const runMs = Math.round(performance.now() - t0);

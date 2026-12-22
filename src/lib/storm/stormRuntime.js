@@ -9,12 +9,12 @@ import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { isLocked, editorMode, passthroughActive, globalScene, objectsGroup } from '../../stores/sceneStore';
 import { environment, envRoot } from '../environment';
-import { stormOf } from './stormState.js';
+import { stormOf, STORM_PRESETS } from './stormState.js';
 import { stormSun } from './stormHook.js';
 import { sessionNow } from '../sessionClock';
 import { exportTime } from '../recording/recordingStores.js';
 import { reducedFlash } from '../motion';
-import { STORM_PRESETS, strikeMoment, strikesBetween, strikeAt, boltShape, skyLevel, boltLevel, thunderFor, rng, LEADER_SECONDS } from './stormCore.js';
+import { strikeMoment, strikesBetween, strikeAt, boltShape, skyLevel, boltLevel, thunderFor, rng, LEADER_SECONDS } from './stormCore.js';
 import { flashGuard, createFlashGuard, safeFlashColor } from './flashGuard.js';
 import { playThunder } from './thunder.js';
 

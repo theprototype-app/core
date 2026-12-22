@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { describe, it, expect } from 'vitest';
-import { stormOf } from '../../src/lib/storm/stormState.js';
-import { STORM_PRESETS, stormFrom, strikeInSlot, strikesBetween, nextStrike, strikeMoment, strikeAt, boltShape, skyLevel, boltLevel, thunderFor, SPEED_OF_SOUND } from '../../src/lib/storm/stormCore.js';
+import { stormOf, STORM_PRESETS, stormFrom } from '../../src/lib/storm/stormState.js';
+import { strikeInSlot, strikesBetween, nextStrike, strikeMoment, strikeAt, boltShape, skyLevel, boltLevel, thunderFor, SPEED_OF_SOUND } from '../../src/lib/storm/stormCore.js';
 import { createFlashGuard, safeFlashColor, FLASHES_PER_SECOND, REDUCED_GAP_MS } from '../../src/lib/storm/flashGuard.js';
 
 const T = 1_798_000_000; // session clock seconds, the size it has today

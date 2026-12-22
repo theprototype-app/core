@@ -27,7 +27,7 @@ function ensureHeightFogShader(scene) {
 import { registerSystemGroup } from './moduleSDK';
 import { cappedShadowSize, shadowsDisabled, sceneShadowsOff, contactShadowsMode } from './lightParams';
 import { wireframeActive } from './viewMode';
-import { idbGet, idbKeys } from './idb';
+import { idbGet, idbKeys, idbDelete } from './idb';
 import { safeStorage } from './safeStorage';
 import { sceneLodBias } from './lod';
 // 37-hdri: the PURE half only (normalize/merge/rotate) — the loader is a registered layer below
@@ -1185,4 +1185,13 @@ export function startEnvironment() {
 			applyEnvironment();
 		}
 	});
+}
+
+// here, not in environmentEdit.js: the storage list deletes looks too, and that would make the edit half a file of its own
+/** @param {string} name */
+export async function deleteEnvPreset(name) {
+	if (projectLooksApi) await projectLooksApi.remove(name);
+	await idbDelete(PRESET_KEY + name);
+	await loadEnvPresets();
+	broadcastEnvPresets();
 }

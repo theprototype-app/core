@@ -2,7 +2,8 @@
 // the storm for the AI (set_look sky {storm}) and in the graph (Lightning, Set Storm, On Lightning)
 import { describe, it, expect } from 'vitest';
 import { planStorm } from '../../src/lib/ai/sceneSetupCore.js';
-import { STORM_PRESETS } from '../../src/lib/storm/stormCore.js';
+import { STORM_PRESETS } from '../../src/lib/storm/stormState.js';
+
 import setLook from '../../src/lib/agent/catalog/set_look.js';
 import scene from '../../src/lib/nodes/families/scene.js';
 import { stormMoment } from '../../src/lib/storm/stormHook.js';

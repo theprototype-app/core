@@ -1,5 +1,5 @@
 import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
-import { stormFrom, STORM_PRESETS } from '../storm/stormCore.js';
+import { stormFrom, STORM_PRESETS } from '../storm/stormState.js';
 import { resolveLook, stateFromLook, lookFromState, lookNameOf, sanitizeLooks, MAX_LOOKS } from '../tpenvCore.js'; // tpenv-v1
 // Roadmap 85 H3-H7 — the PURE half of the scene-setup tools (imports nothing; the unit layer runs it).
 //

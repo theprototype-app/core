@@ -5,7 +5,7 @@ import { get } from 'svelte/store';
 import { objectsGroup, TControls, pokeScene } from '../stores/sceneStore';
 import { peers } from '../stores/appStore';
 import { createLight } from './geometries.svelte';
-import { idbPut, idbDelete } from './idb';
+import { idbPut } from './idb';
 import { sanitizePayload } from './tpenvCore.js';
 import { stormOf } from './storm/stormState.js';
 import { environment, commit, detachedPayload, presetPayload, PRESET_KEY, projectLooksApi, loadEnvPresets, broadcastEnvPresets, looksOf, lodBiasOf, shadowLevelOf } from './environment';
@@ -162,14 +162,6 @@ export async function saveEnvPreset(name) {
 	}
 	broadcastEnvPresets();
 	return payload;
-}
-
-/** @param {string} name */
-export async function deleteEnvPreset(name) {
-	if (projectLooksApi) await projectLooksApi.remove(name);
-	await idbDelete(PRESET_KEY + name);
-	await loadEnvPresets();
-	broadcastEnvPresets();
 }
 
 /** JSON for a .envpreset.json download @param {any} payload */

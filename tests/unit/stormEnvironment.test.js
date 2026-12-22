@@ -5,7 +5,7 @@ import { get } from 'svelte/store';
 import { environment, commitEnvironment, applyRemoteEnvironment, environmentSnapshot, environmentRestore, setEnvironment } from '../../src/lib/environment';
 import { setSceneStorm } from '../../src/lib/environmentEdit.js';
 import { environmentNow } from '../../src/lib/ai/sceneSetupHistory.js';
-import { STORM_PRESETS } from '../../src/lib/storm/stormCore.js';
+import { STORM_PRESETS } from '../../src/lib/storm/stormState.js';
 
 vi.mock('$lib/geometries.svelte.js', () => ({ createGroup: () => '' }));
 vi.mock('../../src/lib/geometries.svelte.js', () => ({ createGroup: () => '' }));

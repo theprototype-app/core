@@ -37,8 +37,8 @@ function grainOf(pattern) {
 			v = wood ? 0.5 + v * 0.6 : 0.55 + v * 0.55;
 			// grit in stone and brick: a few dark grains, a few bright ones
 			const g = wood ? 0.5 : noise(x, y, 43, 43);
-			if (g > 0.86) v *= 0.66;
-			else if (g < 0.1) v *= 1.22;
+			if (g > 0.88) v *= 0.8;
+			else if (g < 0.1) v *= 1.15;
 			data.set([v, v, v].map((c) => Math.min(255, Math.round(c * 255))), (y * N + x) * 4);
 			data[(y * N + x) * 4 + 3] = 255;
 		}

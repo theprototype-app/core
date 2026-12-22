@@ -159,7 +159,7 @@ export function crashAt(it, at, w, pieces, dv = 0) {
 	if (get(globalScene) == null || !it.inside) return;
 	make();
 	const color = it.inside.color.clone();
-	const pale = color.clone().lerp(new THREE.Color(0xffffff), 0.3).multiplyScalar(0.72);
+	const pale = color.clone().lerp(new THREE.Color(0xffffff), 0.3).multiplyScalar(0.58);
 	const rnd = Math.random;
 	const spread = size * (first ? Math.min(4, 1 + Math.sqrt(pieces) * 0.35) : 0.7);
 	const floor = first ? (it.floor ?? at.y - 1) : at.y - 0.05;
@@ -173,7 +173,7 @@ export function crashAt(it, at, w, pieces, dv = 0) {
 	for (let i = 0; i < chips; i++) {
 		if (bits.length >= CRUMBS) bits.shift();
 		const v = new THREE.Vector3(rnd() - 0.5, rnd() * 0.8, rnd() - 0.5).multiplyScalar(2 + rnd() * 4 * (0.4 + hard));
-		bits.push({ p: at.clone().addScaledVector(v, spread * 0.1), v, r: new THREE.Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize(), w: (rnd() - 0.5) * 30, age: 0, life: 1 + rnd() * 1.6, floor, size: size * (0.03 + rnd() ** 2 * 0.09), ...{ color } });
+		bits.push({ p: at.clone().addScaledVector(v, spread * 0.1), v, r: new THREE.Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize(), w: (rnd() - 0.5) * 30, age: 0, life: 1 + rnd() * 1.6, size: size * (0.03 + rnd() ** 2 * 0.09), ...{ color, floor } });
 	}
 }
 

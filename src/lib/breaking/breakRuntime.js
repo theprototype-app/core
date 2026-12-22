@@ -141,7 +141,7 @@ function ready(it, at) {
 				return note(it.uuid, 'none');
 			}
 			it.mesh = mesh;
-			it.cut = new Map(mesh.pieces.map((p) => [p.id, p]));
+			it.cut = new Map(mesh.pieces.map((/** @type {any} */ p) => [p.id, p]));
 			weigh(it);
 			for (const hit of it.hits) take(it, hit);
 			const blows = it.blows;
@@ -300,8 +300,8 @@ const _turn = new THREE.Quaternion();
 const _tilt = new THREE.Euler();
 /** what stays around a hole is knocked a little out of place: cracks. Only drawn @param {any} it @param {{p: number[], d: number[], w: number}} hit */
 function shake(it, hit) {
-	const wide = it.web.reach * (1.4 + Math.sqrt(hit.w) * 0.8);
-	const most = Math.min(0.035, it.web.reach * (it.cfg.pattern === 'glass' ? 0.012 : 0.07));
+	const wide = it.web.reach * (1.8 + Math.sqrt(hit.w) * 0.9);
+	const most = Math.min(0.035, it.web.reach * (it.cfg.pattern === 'glass' ? 0.012 : it.cfg.pattern === 'brick' ? 0.12 : 0.08));
 	for (const [id, piece] of it.cut) {
 		if (it.gone.has(id)) continue;
 		const off = [0, 1, 2].map((k) => piece.center[k] - hit.p[k]);
@@ -669,7 +669,7 @@ export function breakDebug(uuid) {
 	const it = items.get(uuid);
 	return {
 		things: items.size, chunks: rubble?.chunks.size ?? 0, stepMs: rubble?.stats.stepMs ?? 0, steps: rubble?.stats.steps ?? 0,
-		...(it && { why: it.why, pieces: it.mesh?.pieces.length ?? 0, gone: [...it.gone].sort((a, b) => a - b), hits: it.hits.length, last: it.hits.slice(-3).map((h) => ({ p: h.p, w: h.w, loose: h.loose.length, falls: h.falls.length })), drawn: !!it.surface, open: it.open, ready: !!it.mesh, flying: rubble ? [...rubble.chunks].filter((c) => c.it === it).length : 0 })
+		...(it && { why: it.why, pieces: it.mesh?.pieces.length ?? 0, gone: [...it.gone].sort((a, b) => a - b), hits: it.hits.length, last: it.hits.slice(-3).map((/** @type {any} */ h) => ({ p: h.p, w: h.w, loose: h.loose.length, falls: h.falls.length })), drawn: !!it.surface, open: it.open, ready: !!it.mesh, flying: rubble ? [...rubble.chunks].filter((c) => c.it === it).length : 0 })
 	};
 }
 /** a thing with only these in it can be simulated */

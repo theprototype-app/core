@@ -92,7 +92,7 @@ module.exports = {
 		fog: { color: '#e2bd96', near: 35, far: 130 },
 		ground: { color: '#6f6a45', roughness: 1 },
 		sun: { color: '#ffdcae', intensity: 4.6, dir: [-0.5, 0.62, 0.75] },
-		hemi: { sky: '#c4d6f0', ground: '#7d7450', intensity: 2 }
+		hemi: { sky: '#c4d6f0', ground: '#8f8560', intensity: 2.8 }
 	},
 	view: { pos: [-5.5, 3.6, 13.5], target: [0.6, 2.4, -4] },
 	physics: { simOnLoad: true },

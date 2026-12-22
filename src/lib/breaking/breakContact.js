@@ -17,7 +17,7 @@ export function met(entry, hit, closing, place) {
 	const speed = closing();
 	if (speed < 0.8) return;
 	const { x, y, z } = entry.preV;
-	const row = { speed, at: place() ?? null, v: [x, y, z] };
+	const row = { speed, at: place(), v: [x, y, z] };
 	// (two dynamic bodies each come through here once: each asks for the other)
 	if (target) pending.push({ ...row, uuid: hit.uuid, other: entry.object.uuid, mass: entry.body.mass(), dynamic: hit.entry?.mode === 'dynamic', by: entry });
 	if (self && hit?.entry?.mode !== 'dynamic') pending.push({ ...row, uuid: entry.object.uuid, other: hit?.uuid ?? '', mass: 1, dynamic: true, by: null });

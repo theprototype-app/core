@@ -142,9 +142,12 @@ h.run(async () => {
 	await doA('place', -1, 0.3);
 	await doA('place', 1, 0.3);
 	await h.eventually(() => both(ids.wall, [A, B, C]), (v) => v[0].hits === 2 && agree(v), '8: two holes, for all three', 15000);
+	// (made whole a moment ago: a page takes only so many of those in a row)
+	await B.page.waitForTimeout(8500);
 	await hear(B, { n: 1, hits: [] });
 	h.check((await item(B, ids.wall)).hits === 1, '8: B lost the second one');
 	await h.eventually(() => both(ids.wall, [A, B, C]), (v) => v[0].hits === 2 && agree(v), '8: and has it again', 20000);
+	await B.page.waitForTimeout(8500);
 	for (let k = 0; k < 7; k++) {
 		await doA('mend', 0, 1);
 		await doA('place', k % 2 ? 1 : -1, 0.3);

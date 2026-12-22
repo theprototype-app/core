@@ -2318,7 +2318,7 @@ function queueContact(h1, h2, now) {
 		const other = handle === h1 ? h2 : h1;
 		const hit = groundHandles.has(other) ? null : colliderOwner.get(other);
 		const uuid = entry.object.uuid;
-		softNow()?.breakNow()?.met(entry, hit, () => closingSpeed(entry.preV, hit?.entry?.preV ?? null, contactNormal(handle, other)), () => contactPlace(handle, other)?.point);
+		softNow()?.breakNow()?.met(entry, hit, () => closingSpeed(/** @type {any} */ (entry.preV), hit?.entry?.preV ?? null, contactNormal(handle, other)), () => contactPlace(handle, other)?.point ?? null);
 		const fall = -entry.preV.y;
 		const down = fall >= IMPACT_MIN_DOWN_VY && now - (lastImpactAt.get(uuid) ?? -Infinity) >= IMPACT_COOLDOWN_MS ? fall : null;
 		let speed = null;

@@ -102,6 +102,7 @@ export const NODE_VERDICTS = /** @type {Record<string, 'enter' | 'exit' | 'deny'
 	hudbutton: 'deny',
 	dialogue: 'deny',
 	delay: 'deny',
+	buildin: 'deny', // its output is derived on every peer, like Delay's
 	onbeat: 'deny', // sound-nodes-a: the shared transport's beat, not a contact
 	euclid: 'deny', // sound-nodes-a: the same
 	sequence: 'deny',

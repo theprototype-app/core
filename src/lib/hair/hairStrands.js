@@ -120,7 +120,8 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	for (const [name, array, items] of /** @type {[string, Float32Array, number][]} */ ([['aRoot', aRoot, 3], ['aOut', roots.normal.slice(0, n * 3), 3], ['aLock', aLock, 3], ['aGuide', aGuide, 3], ['aBlend', aBlend, 2], ['aRand', aRand, 4], ['uv', roots.uv.slice(0, n * 2), 2]]))
 		geometry.setAttribute(name, new THREE.InstancedBufferAttribute(array, items));
 	geometry.instanceCount = n;
-	geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1);
+	const around = new THREE.Sphere(new THREE.Vector3(), 1);
+	geometry.boundingSphere = around;
 
 	// ---- the guides, one row each
 	const count = ids.length;
@@ -272,8 +273,8 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		const width = (10 * covered * Math.PI * tall * tall) / (n * Math.min(Math.max(now.length, 0.12), 0.8) * tall) / 1.6;
 		u.hsForm.value.set(width, now.volume * 0.16 * tall * Math.min(1, now.length * 2), now.curl * 0.05 * tall, now.curl > 0 ? now.length * (1.2 + 2.6 * now.curl) : 0);
 		u.hsView.value.w = 0.5 + 0.2 * now.curl;
-		geometry.boundingSphere.center.set(to[12], to[13], to[14]);
-		geometry.boundingSphere.radius = tall * (1.5 + now.length * 1.2) + Math.max(size.x, size.z) * (scale / unit);
+		around.center.set(to[12], to[13], to[14]);
+		around.radius = tall * (1.5 + now.length * 1.2) + Math.max(size.x, size.z) * (scale / unit);
 	}
 
 	/** what is worn on the head shows on the hair: its colour, its picture */
@@ -305,7 +306,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			console.log('long hair stopped', e);
 		}
 		// not in this picture: draw none here (it still throws its shadow, which is drawn before this)
-		sphere.copy(geometry.boundingSphere);
+		sphere.copy(around);
 		if (shown && camera.projectionMatrix) shown = frustum.setFromProjectionMatrix(m4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth).intersectsSphere(sphere);
 		geometry.instanceCount = shown ? n : 0;
 	};

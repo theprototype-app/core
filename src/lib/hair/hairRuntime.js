@@ -138,7 +138,7 @@ function grow(long, tier) {
 	if (long.length > HEADS[tier]) {
 		// who has hair keeps it unless another is clearly bigger
 		const size = new Map(long.map(([mesh]) => [mesh, sizeOf(mesh) * (heads.has(mesh) ? 1.5 : 1)]));
-		long = [...long].sort((a, b) => size.get(b[0]) - size.get(a[0])).slice(0, HEADS[tier]);
+		long = [...long].sort((a, b) => (size.get(b[0]) ?? 0) - (size.get(a[0]) ?? 0)).slice(0, HEADS[tier]);
 	}
 	const wanted = new Set(scene ? long.map(([mesh]) => mesh) : []);
 	for (const [mesh, e] of heads)

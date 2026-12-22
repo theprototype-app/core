@@ -61,7 +61,10 @@ varying vec2 vHrUv;
 bool hrHere() {
 	if (hrCap.w < 0.5) return true;
 	float front = min(1.0, max(0.0, vHrAt.z / hrCap.z * 1.4));
-	return (hrSpan.x - vHrAt.y) / hrSpan.y <= hrCap.x * (1.0 - 0.6 * front * hrCap.y);
+	// the scalp ends hair by hair, a little inside the roots: no ruler line across a forehead
+	float round = atan(vHrAt.x, vHrAt.z);
+	float edge = 0.015 * sin(round * 9.0) - 0.05 * fract(sin(floor(round * 70.0) * 12.9898) * 43758.5453);
+	return (hrSpan.x - vHrAt.y) / hrSpan.y <= hrCap.x * (1.0 - 0.6 * front * hrCap.y) + edge;
 }
 `;
 
@@ -273,7 +276,7 @@ const STRAND_BODY = /* glsl */ `
 	material.diffuseContribution = shade;
 	hrShift = hrA.z + (0.05 * r + 0.05 * lockR) * vary;
 	hrWide = max(hrA.y * (1.0 - 0.45 * hrWet), mix(0.16, 0.05, own));
-	hrGloss = 1.5 * hrA.x * (1.0 + 0.4 * vary * (vHsR.z * 2.0 - 1.0)) * (1.0 + 0.8 * hrWet) + 0.15 * hrWet;
+	hrGloss = 1.5 * hrA.x * (1.0 + 0.4 * vary * (vHsR.z * 2.0 - 1.0)) * (1.0 - 0.45 * hrWet) + 0.05 * hrWet;
 	// how much of the light gets down to it, past the hair above
 	hrOpen = mix(mix(0.2, 0.18, hrWet), 1.0, vHsK.z);
 	material.roughness = clamp(sqrt(hrWide), 0.15, 1.0);
@@ -318,7 +321,7 @@ void hsStrand() {
 	float reach = length(hsPoint(min(1, last)) - start) * hsView.y;
 	vec3 T = normalize(line + up * 1e-6);
 	// hair draws together toward its tips; soaked, all of it at once
-	float pull = mix(hsView.w * smoothstep(0.1, 1.0, t), 0.97 * smoothstep(0.0, 0.35, t), hsWet);
+	float pull = mix(hsView.w * smoothstep(0.1, 1.0, t), 0.88 * smoothstep(0.0, 0.45, t), hsWet);
 	float puff = hsForm.y * (1.0 - 0.8 * hsWet) * (0.15 + 0.85 * aRand.w);
 	vec3 p = hsPoint(k) + off + lock * pull + up * puff * (1.0 - exp(-5.0 * t)) * (1.0 - 0.35 * t);
 	// curls turn together within a lock, and hang out straighter when wet

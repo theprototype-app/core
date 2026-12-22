@@ -32,7 +32,7 @@ export function strandNodes({ T }, u) {
 		const up = normalize(M.mul(out)).toVar();
 		const T1 = normalize(at(min(k.add(1), last)).sub(at(max(k.sub(1), int(0)))).add(up.mul(1e-6))).toVar();
 		const reach = length(at(int(1)).sub(start)).mul(view.y);
-		const pull = mix(view.w.mul(smoothstep(0.1, 1, t)), smoothstep(0, 0.35, t).mul(0.97), wet);
+		const pull = mix(view.w.mul(smoothstep(0.1, 1, t)), smoothstep(0, 0.45, t).mul(0.88), wet);
 		const puff = form.y.mul(float(1).sub(wet.mul(0.8))).mul(rand.w.mul(0.85).add(0.15));
 		const p = at(k).add(off).add(M.mul(lock).mul(pull)).add(up.mul(puff).mul(float(1).sub(exp(t.mul(-5)))).mul(float(1).sub(t.mul(0.35)))).toVar();
 		const radius = form.z.mul(float(1).sub(wet.mul(0.55))).mul(rand.y.mul(0.6).add(0.7)).toVar();

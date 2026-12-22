@@ -1,1 +1,0 @@
-- Restore previous session, saved sessions and checkpoints handle a scene you edit privately more reliably.

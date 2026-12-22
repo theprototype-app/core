@@ -6,6 +6,11 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 2.5.3: Private scenes and scene code
+
+- **A scene you edit privately** is handled more reliably by Restore previous session, saved sessions and checkpoints.
+- **Scene code that uses too much memory is stopped**, with a notice that says so. The memory it took is given back, and the other scripts, HUD elements and behaviours go on.
+
 ## 2.5.2: Steadier saves and scene changes
 
 - **Moving things no longer jump while the scene is saved**: during the automatic save, animated objects went back to their start place for a moment, in the picture and for the physics, so a platform could leave you and things on it could be thrown. They keep moving now, and the saved scene still holds their start place.

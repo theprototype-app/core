@@ -2,7 +2,7 @@
 // Long hair: where it grows, the guides' motion (length kept, off the head, wind, wet), and the strands' shader on three's own.
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { POINTS, scatterRoots, pickGuides, nearestThree, fieldOf, fieldAt, growsAt, combAt, guidesOf, combGuides, stepGuides } from '../../src/lib/hair/strandsCore.js';
+import { POINTS, scatterRoots, pickGuides, nearestThree, fieldOf, fieldAt, hairline, combAt, guidesOf, combGuides, stepGuides } from '../../src/lib/hair/strandsCore.js';
 import { strandFragment, strandVertex } from '../../src/lib/hair/hairShader.js';
 import { growHair } from '../../src/lib/hair/hairStrands.js';
 import { hairOf, hairStyleOf, hairPresetOf, HAIR_STYLES } from '../../src/lib/hair/hairCore.js';
@@ -55,9 +55,9 @@ describe('where hair grows', () => {
 		expect(pickGuides({ count: 0 }, 5)).toEqual([]);
 	});
 	it('a face stays free when the hair is combed back', () => {
-		expect(growsAt(0.6, 'back', 0.4, 1)).toBe(false);
-		expect(growsAt(0.6, 'back', 0.4, -1)).toBe(true);
-		expect(growsAt(0.6, 'down', 0.4, 1)).toBe(true);
+		expect((0.4 <= hairline(0.6, 'back', 1))).toBe(false);
+		expect((0.4 <= hairline(0.6, 'back', -1))).toBe(true);
+		expect((0.4 <= hairline(0.6, 'down', 1))).toBe(true);
 	});
 	it('a parting ends at the crown: the back stays closed', () => {
 		expect(combAt('parted', 0.01, 0.3)[0] - combAt('parted', -0.01, 0.3)[0]).toBeGreaterThan(2);
@@ -137,7 +137,7 @@ describe('the strands', () => {
 		const m = new THREE.Mesh(new THREE.SphereGeometry(0.5, 16, 12), new THREE.MeshStandardMaterial({ color: '#803010' }));
 		const pc = growHair(m, m, hairOf({ length: 1, density: 1 }), 'pc', 1);
 		const quest = growHair(m, m, hairOf({ length: 1, density: 1 }), 'quest', 1);
-		expect(pc.debug().strands).toBe(30000);
+		expect(pc.debug().strands).toBe(42000);
 		expect(quest.debug().strands).toBe(3500);
 		expect(pc.mesh.material.color.getHexString()).toBe('803010');
 		expect(pc.mesh.userData.local).toBe(true);

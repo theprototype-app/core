@@ -58,13 +58,17 @@ uniform vec4 hrOwn; // the hair's own colour, on
 varying vec3 vHrFlow;
 varying vec3 vHrAt;
 varying vec2 vHrUv;
-bool hrHere() {
-	if (hrCap.w < 0.5) return true;
+// how far inside the scalp's edge, in head heights
+float hrRoom() {
+	if (hrCap.w < 0.5) return 1.0;
 	float front = min(1.0, max(0.0, vHrAt.z / hrCap.z * 1.4));
-	// the scalp ends hair by hair, a little inside the roots: no ruler line across a forehead
+	// it ends hair by hair and fades: no ruler line across a forehead
 	float round = atan(vHrAt.x, vHrAt.z);
-	float edge = 0.015 * sin(round * 9.0) - 0.045 * fract(sin(floor(round * 260.0) * 12.9898) * 43758.5453) - 0.01;
-	return (hrSpan.x - vHrAt.y) / hrSpan.y <= hrCap.x * (1.0 - 0.6 * front * hrCap.y) + edge;
+	float edge = 0.015 * sin(round * 9.0) - 0.02 * fract(sin(floor(round * 260.0) * 12.9898) * 43758.5453);
+	return hrCap.x * (1.0 - 0.6 * front * hrCap.y) + edge - (hrSpan.x - vHrAt.y) / hrSpan.y;
+}
+bool hrHere() {
+	return hrRoom() > 0.09;
 }
 `;
 
@@ -166,6 +170,11 @@ void RE_IndirectSpecular_Hair(const in vec3 radiance, const in vec3 irradiance, 
 
 const BODY = /* glsl */ `
 hrOn = hrHere();
+if (!hrOn) {
+	// skin showing through hair that thins out
+	material.diffuseColor = mix(material.diffuseColor, hrOwn.w > 0.5 ? hrOwn.rgb * 0.45 : material.diffuseColor * 0.45, 0.8 * smoothstep(0.0, 0.09, hrRoom()));
+	material.diffuseContribution = material.diffuseColor;
+}
 if (hrOn) {
 	if (hrOwn.w > 0.5) material.diffuseColor = hrOwn.rgb;
 	float across, wide, tip;
@@ -277,9 +286,9 @@ const STRAND_BODY = /* glsl */ `
 	material.diffuseContribution = shade;
 	hrShift = hrA.z + (0.05 * r + 0.05 * lockR) * vary;
 	hrWide = max(hrA.y * (1.0 - 0.6 * hrWet), mix(0.16, 0.05, own));
-	hrGloss = 1.5 * hrA.x * (1.0 + 0.4 * vary * (vHsR.z * 2.0 - 1.0)) * (1.0 - 0.2 * hrWet) + 0.15 * hrWet;
+	hrGloss = 1.5 * hrA.x * (1.0 + 0.4 * vary * (vHsR.z * 2.0 - 1.0)) * (1.0 + 0.9 * hrWet) + 0.25 * hrWet;
 	// the shine breaks up lock by lock
-	hrGloss *= 0.6 + 0.55 * sin(lockR * 37.0 + along * 8.0) * mix(0.8, 1.0, hrWet);
+	hrGloss *= 0.6 + 0.55 * sin(lockR * 37.0 + along * 8.0 * (1.0 - hrWet)) * mix(0.8, 0.6, hrWet);
 	// how much of the light gets down to it, past the hair above
 	hrOpen = mix(0.13, 1.0, pow(vHsK.z, 1.25));
 	material.roughness = clamp(sqrt(hrWide), 0.15, 1.0);
@@ -299,7 +308,7 @@ attribute vec3 aRoot;
 attribute vec3 aOut;
 attribute vec3 aLock;
 attribute vec3 aGuide;
-attribute vec2 aBlend;
+attribute vec3 aBlend;
 attribute vec4 aRand;
 uniform sampler2D hsTex;
 uniform vec4 hsForm; // width, volume, curl radius, turns
@@ -323,7 +332,7 @@ float hsTogether(float g, int last) {
 void hsStrand() {
 	int last = int(hsView.y + 0.5), k = int(position.y + 0.5), g0 = int(aGuide.x + 0.5);
 	float t = position.y / hsView.y;
-	hsB = aBlend * vec2(hsTogether(aGuide.y, last), hsTogether(aGuide.z, last));
+	hsB = aBlend.xy * vec2(hsTogether(aGuide.y, last), hsTogether(aGuide.z, last));
 	mat3 M = mat3(texelFetch(hsTex, ivec2(last + 1, g0), 0).xyz, texelFetch(hsTex, ivec2(last + 2, g0), 0).xyz, texelFetch(hsTex, ivec2(last + 3, g0), 0).xyz);
 	vec3 start = hsPoint(0);
 	vec3 off = texelFetch(hsTex, ivec2(0, g0), 0).xyz + M * aRoot - start;
@@ -334,10 +343,10 @@ void hsStrand() {
 	vec3 T = normalize(line + up * 1e-6);
 	// hair draws together toward its tips; soaked, all of it at once
 	// a few hairs go their own way; a third are the bed: wide, dark, close to the head, so nothing shows through
-	bool loose = aRand.x > 0.94, bed = aRand.w < 0.3;
+	bool loose = aRand.x > 0.94, bed = aRand.w < 0.3 && aBlend.z > 0.85;
 	float pull = mix(hsView.w * smoothstep(0.0, 0.7, t) * (loose ? 0.15 : 1.0), 0.93 * smoothstep(0.0, 0.3, t), hsWet);
 	// locks lie over and under each other
-	float high = bed ? 0.05 : loose ? 1.15 : 0.2 + 0.45 * aRand.y + 0.35 * aRand.w;
+	float high = bed ? 0.05 : loose ? 1.15 : 0.12 + 0.6 * aRand.y + 0.3 * aRand.w;
 	float puff = hsForm.y * (1.0 - 0.93 * hsWet) * high;
 	off *= 1.0 - 0.85 * hsWet * smoothstep(0.05, 0.5, t); // soaked: a hundred heavy locks
 	vec3 p = hsPoint(k) + off + lock * pull + up * puff * (1.0 - exp(-5.0 * t)) * (1.0 - 0.35 * t);
@@ -359,7 +368,7 @@ void hsStrand() {
 	float rank = float(gl_InstanceID) / hsView.z;
 	float stay = keep >= 1.0 ? 1.0 : 1.0 - smoothstep(keep * 0.75, keep, rank);
 	float ends = mix(0.72, 1.0, aRand.z);
-	float width = hsForm.x / sqrt(keep) * max(1.0, 1.1 / max(px / sqrt(keep), 1e-3)) * stay * (bed ? 3.2 : 0.85);
+	float width = hsForm.x / sqrt(keep) * max(1.0, 1.1 / max(px / sqrt(keep), 1e-3)) * stay * (bed ? 3.0 : 0.6 * mix(0.55, 1.0, aBlend.z));
 	// tips narrow, but not under a pixel: there they would break into dots
 	float taper = 1.0 - smoothstep(ends * 0.7, ends, t) * 0.9;
 	width *= max(taper, min(1.0, 0.7 * far / max(width * hsView.x, 1e-6))) * (t > ends + 1e-3 ? 0.0 : 1.0);

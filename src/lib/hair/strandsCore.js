@@ -201,9 +201,9 @@ export function combAt(comb, x, z) {
 	return [(0.5 * x) / r, -1, (0.5 * z) / r];
 }
 
-/** Does hair grow here? `down01` = how far down the head, `front` -1 back .. 1 face. A combed-back or parted head keeps its face free.
- * @param {number} cover @param {string} comb @param {number} down01 @param {number} front */
-export const growsAt = (cover, comb, down01, front) => down01 <= (comb === 'down' ? cover : cover * (1 - 0.6 * Math.min(1, Math.max(0, front * 1.4))));
+/** How far down the head hair grows, on this side of it: `front` -1 back .. 1 face. A combed-back or parted head keeps its face free.
+ * @param {number} cover @param {string} comb @param {number} front */
+export const hairline = (cover, comb, front) => (comb === 'down' ? cover : cover * (1 - 0.6 * Math.min(1, Math.max(0, front * 1.4))));
 
 /** @typedef {{ count: number, points: Float32Array, before: Float32Array, rest: Float32Array, grip: Float32Array, step: number, ready: boolean }} Guides
  * points / before = world, rest = the combed shape in mesh space; grip = how firmly the comb holds a guide there (0..1: hair swept off a face); step = the length of one link, world */
@@ -224,8 +224,8 @@ const b3 = [0, 0, 0];
 /**
  * One step of `h` seconds. Position based: move, pull toward the combed shape, keep the links' length, stay out of the head.
  * @param {Guides} g @param {ArrayLike<number>} to @param {ArrayLike<number>} back per guide: mesh space to world, and its inverse
- * @param {Field} field @param {{ hold: number, gravity: number, damping: number, wind: number[], gap: number, at?: ArrayLike<number>, fastest?: number }} p
- * wind = m/s^2, gap = how far off the head hair lies, mesh units, at = `to` on the way there, fastest = m/s @param {number} h
+ * @param {Field} field @param {{ hold: number, gravity: number, damping: number, wind: number[], gap: number, at?: ArrayLike<number>, fastest?: number, cling?: number }} p
+ * wind = m/s^2, gap = how far off the head hair lies, mesh units, at = `to` on the way there, fastest = m/s, cling = how wet it sticks @param {number} h
  */
 export function stepGuides(g, to, back, field, p, h) {
 	const { points: P, before: B, rest, step } = g;
@@ -280,7 +280,15 @@ export function stepGuides(g, to, back, field, p, h) {
 				carry(back, m, P[q], P[q + 1], P[q + 2], a3);
 				fieldAt(field, a3[0], a3[1], a3[2], hit);
 				const deep = p.gap * (0.4 + 0.6 * Math.min(1, k / 3)) - hit[0];
-				if (deep <= 0) continue;
+				if (deep <= 0) {
+					// soaked hair sticks to what it lies near
+					const near = p.cling ? 1 + deep / (p.gap * 14) : 0;
+					if (near <= 0) continue;
+					const by = deep * near * /** @type {number} */ (p.cling);
+					carry(to, m, a3[0] + hit[1] * by, a3[1] + hit[2] * by, a3[2] + hit[3] * by, b3);
+					for (let c = 0; c < 3; c++) P[q + c] = b3[c];
+					continue;
+				}
 				carry(to, m, a3[0] + hit[1] * deep, a3[1] + hit[2] * deep, a3[2] + hit[3] * deep, b3);
 				for (let c = 0; c < 3; c++) {
 					P[q + c] = b3[c];

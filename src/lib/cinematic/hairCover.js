@@ -12,7 +12,7 @@ export function strandNodes({ T }, u) {
 	} = T;
 	const [form, view, a, b] = [u.hsForm, u.hsView, u.hrA, u.hrB].map((x) => uniform(x.value));
 	const wet = uniform(0).onRenderUpdate(() => u.hsWet.value);
-	const [root, out, lock, guide, blend, rand] = [['aRoot', 'vec3'], ['aOut', 'vec3'], ['aLock', 'vec3'], ['aGuide', 'vec3'], ['aBlend', 'vec2'], ['aRand', 'vec4']].map(([n, t]) => attribute(n, t));
+	const [root, out, lock, guide, blend, rand] = [['aRoot', 'vec3'], ['aOut', 'vec3'], ['aLock', 'vec3'], ['aGuide', 'vec3'], ['aBlend', 'vec3'], ['aRand', 'vec4']].map(([n, t]) => attribute(n, t));
 	const across = positionGeometry.x;
 	const t = positionGeometry.y.div(view.y);
 	const last = int(view.y.add(0.5));
@@ -31,9 +31,9 @@ export function strandNodes({ T }, u) {
 	const under = varying(float(1), 'vHairD');
 
 	const loose = rand.x.greaterThan(0.94);
-	const bed = rand.w.lessThan(0.3);
+	const bed = rand.w.lessThan(0.3).and(blend.z.greaterThan(0.85));
 	const positionNode = Fn(() => {
-		const share = blend.mul(vec2(together(row(guide.y)), together(row(guide.z)))).toVar();
+		const share = blend.xy.mul(vec2(together(row(guide.y)), together(row(guide.z)))).toVar();
 		const at = (/** @type {any} */ i) => cell(i, row(guide.x)).mul(float(1).sub(share.x).sub(share.y)).add(cell(i, row(guide.y)).mul(share.x)).add(cell(i, row(guide.z)).mul(share.y));
 		const M = mat3(cell(last.add(1), row(guide.x)), cell(last.add(2), row(guide.x)), cell(last.add(3), row(guide.x)));
 		const start = at(int(0)).toVar();
@@ -42,7 +42,7 @@ export function strandNodes({ T }, u) {
 		const T1 = normalize(at(min(k.add(1), last)).sub(at(max(k.sub(1), int(0)))).add(up.mul(1e-6))).toVar();
 		const reach = length(at(int(1)).sub(start)).mul(view.y);
 		const pull = mix(view.w.mul(smoothstep(0, 0.7, t)).mul(select(loose, 0.15, 1)), smoothstep(0, 0.3, t).mul(0.93), wet);
-		const high = select(bed, 0.05, select(loose, 1.15, rand.y.mul(0.45).add(rand.w.mul(0.35)).add(0.2))).toVar();
+		const high = select(bed, 0.05, select(loose, 1.15, rand.y.mul(0.6).add(rand.w.mul(0.3)).add(0.12))).toVar();
 		const puff = form.y.mul(float(1).sub(wet.mul(0.93))).mul(high);
 		off.mulAssign(float(1).sub(wet.mul(0.85).mul(smoothstep(0.05, 0.5, t))));
 		const p = at(k).add(off).add(M.mul(lock).mul(pull)).add(up.mul(puff).mul(float(1).sub(exp(t.mul(-5)))).mul(float(1).sub(t.mul(0.35)))).toVar();
@@ -61,7 +61,7 @@ export function strandNodes({ T }, u) {
 		const keep = clamp(px.div(1.1), 0.06, 1).toVar();
 		const stay = select(keep.greaterThanEqual(1), float(1), float(1).sub(smoothstep(keep.mul(0.75), keep, float(instanceIndex).div(view.z))));
 		const ends = mix(0.72, 1, rand.z);
-		const width = form.x.div(sqrt(keep)).mul(max(1, float(1.1).div(max(px.div(sqrt(keep)), 1e-3)))).mul(stay).mul(select(bed, 3.2, 0.85)).toVar();
+		const width = form.x.div(sqrt(keep)).mul(max(1, float(1.1).div(max(px.div(sqrt(keep)), 1e-3)))).mul(stay).mul(select(bed, 3, mix(0.55, 1, blend.z).mul(0.6))).toVar();
 		const taper = float(1).sub(smoothstep(ends.mul(0.7), ends, t).mul(0.9));
 		width.mulAssign(max(taper, min(1, far.mul(0.7).div(max(width.mul(view.x), 1e-6)))).mul(select(t.greaterThan(ends.add(1e-3)), 0, 1)));
 		tangent.assign(T1);

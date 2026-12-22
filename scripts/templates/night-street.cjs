@@ -31,7 +31,7 @@ module.exports = {
 		sun: { color: '#8fa6d8', intensity: 0.35, dir: [0.4, -1, -0.3] },
 		hemi: { sky: '#40507a', ground: '#1a1512', intensity: 0.55 }
 	},
-	view: { pos: [-4.6, 1.75, 8.4], target: [1.1, 1.35, -1.4] },
+	view: { pos: [-3.4, 1.25, 9.2], target: [1.5, 1.3, -1.6] },
 	objects: [
 		{ type: 'box', name: 'Road', color: 0x3a3c42, size: [26, 0.2, 12], pos: [0, -0.1, 3], roughness: 0.92, physics: { mode: 'static' } },
 		{ type: 'box', name: 'Pavement', color: 0x77706a, size: [26, 0.16, 3], pos: [0, 0.08, -2.5], roughness: 0.88, physics: { mode: 'static' } },
@@ -89,6 +89,6 @@ module.exports = {
 		'Stop rain': rainButton('ns2', 0, 3),
 		'Start rain': rainButton('ns3', 0.85, 6)
 	},
-	generate: [{ tool: 'set_sky', on: 'Road', args: { rain: { level: 0.7, puddles: 0.62, dry: 25 } } }],
+	generate: [{ tool: 'set_sky', on: 'Road', args: { rain: { level: 0.9, puddles: 0.72, dry: 25 } } }],
 	generateWaitMs: 1500
 };

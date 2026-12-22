@@ -32,7 +32,6 @@ import { colliderSpecOf } from './colliderSpec'; // B6: pure THREE leaf
 import { impactStrengthFor } from './impactSpeed'; // fix-batch-1 #14: a leaf
 import { updateParticles } from './particleRuntime';
 // 36-sim: jiggle's park (a leaf over three + flowStore; closes no cycle)
-import { parkJiggle } from './sim/jiggleRuntime.js';
 import { startObjectFlowWatcher } from './objectFlow';
 import { parkEditOverlays } from './editOverlays';
 // A3: hudDocs is a LEAF (svelte/store only), so a static edge to it closes no cycle
@@ -153,7 +152,7 @@ import {
 // 37 (R6): variadic math/gate + the Switcher multiplexer (a leaf, no imports)
 import { rigGoal, rigStep, validVec } from './cameraRig.js'; // 37 (R8): a three leaf
 import { sprite2dRuntime, loadSprite2dRuntime, onSprite2dRuntime } from './sprite2d/sprite2dTick.js'; // 64-2d: a boot leaf (the runtime chunk stays lazy)
-import { runParkHooks, outermostPark } from './parkHooks.js'; // 68: extra parks (prop tracks), a leaf
+import { runPoseParks, runLookParks, outermostPark } from './parkHooks.js'; // 68: extra parks (prop tracks), a leaf
 import { INPUT_LETTERS, socketCount, opFolds, foldMath, foldGate, switcherItems, switcherHandle, switcherIndexOf, switcherRadioIndex } from './variadicNodes.js';
 import { blendSpeedWeights, smoothWeights, clipForSlot } from './tpanim/blendSpeed.js'; // 57 M3 (a leaf)
 import { newTracker, trackPose } from './avatars/locomotion.js'; // 57 M3: a stream-safe speed (a leaf)
@@ -3428,20 +3427,18 @@ const sharedPosePark = outermostPark(() => {
 	const parked = [...baseState.keys()].filter((uuid) => !suspended.has(uuid));
 	parked.forEach(suspendAnimation);
 	posedUuids = parked;
+	// the clips, the Timeline, constraints and swinging bones: they name what they hold (heldPoseNodes)
+	const unpark = runPoseParks();
 	return () => {
 		posedUuids = [];
-		parked.forEach(resumeAnimation);
+		parked.forEach(resumeAnimation); // first: it takes the object as it stands for the new base
+		unpark();
 	};
 });
 
 // fix-autosave-stamp-2: outermost-only (parkHooks.outermostPark) — see there for why
 const sharedPark = outermostPark(() => {
-	// 17-E: AUTHORED clips are a second animation runtime with its own base poses,
-	// and since a scrub now survives switching objects a previewed pose can sit in
-	// the scene for minutes. Park those too, through the primed ref, so every
-	// serializer that already calls in here keeps saving base poses.
-	const unpark = animRef?.parkAuthoredAtBase?.() ?? null;
-	// ...and the mesh-edit WIREFRAME, which is a CHILD of the edited object and so
+	// the mesh-edit WIREFRAME, which is a CHILD of the edited object and so
 	// sits inside the tree every one of these serializers reads. A save taken with
 	// a session open wrote it into the file as a permanent, un-updatable wireframe
 	// (see editOverlays.js). Same reasoning as the two parks above: one ritual, and
@@ -3451,15 +3448,11 @@ const sharedPark = outermostPark(() => {
 	// custom shader outright and toJSON would write our injected material as if it
 	// were the object's own. Same one-ritual reasoning as the parks above.
 	const unpark3 = shaderRef?.parkShaderMaterials?.() ?? null;
-	// 36-sim: a jiggling bone chain is posed on top of its rest pose — park it too
-	const unpark4 = parkJiggle();
 	// 68: the sequencer's property tracks (and any later runtime) through one registry
-	const unpark5 = runParkHooks();
+	const unpark5 = runLookParks();
 	return () => {
-		unpark?.();
 		unpark2();
 		unpark3?.();
-		unpark4();
 		unpark5();
 	};
 });

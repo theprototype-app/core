@@ -59,7 +59,8 @@ import { safeStorage, storageIsolated } from './safeStorage';
 import { registerMetricSource } from './sceneBudget';
 import { objectToJSON } from './slotGroups.js'; // 105: one serializer for slot groups
 import { withUuidExtras, withoutScratchUserData, savedUuid } from './userDataKeys.js'; // fix-autosave-stamp
-import { exportView, withPoses } from './exportView.js'; // fix-autosave-stamp-2
+import { heldPoseNodes } from './parkHooks.js';
+import { exportView, withPoses, freezeHeld, withLooks, putMatrices } from './exportView.js'; // fix-autosave-stamp-2
 import { markLatticesDirty } from './lattice/latticeMark.js'; // 111 deform
 
 // Crash safety: snapshots of the scene (GLTF json), the node graph and the
@@ -275,20 +276,32 @@ function hasNewRoot() {
  * no longer one mesh with a slot array, so after a reload the UV editor showed one
  * texture and no slots. These ride alongside and REPLACE their GLTF twin on restore,
  * the same shape animated rigs already use for the same reason.
+ * @param {(node: any) => boolean} [skip]
  */
-function multiMaterialSnapshot() {
+function multiMaterialSnapshot(skip = isTransient) {
 	const group = get(objectsGroup);
 	/** @type {any[]} */
 	const out = [];
 	group?.traverse?.((/** @type {any} */ child) => {
 		// B7: a transient object is not in the GLTF snapshot, so a twin for it would be a
 		// replacement with nothing to replace
-		if (child !== group && isMultiMaterial(child) && !isTransient(child))
+		if (child !== group && isMultiMaterial(child) && !skip(child))
 			out.push({ uuid: child.uuid, element: serializeMeshWithGroups(child) });
 	});
 	return out;
 }
 
+/**
+ * The entries taken when the export began, and those of objects added while it ran (the writer may have reached them).
+ * @param {{uuid: string, element: any}[] | undefined} atStart
+ * @param {(skip: (node: any) => boolean) => {uuid: string, element: any}[]} read
+ */
+function withLater(atStart, read) {
+	const had = new Set(atStart?.map((e) => e.uuid));
+	return [...(atStart ?? []), ...read((node) => isTransient(node) || had.has(node.uuid))];
+}
+
+/** @returns {Promise<{scene: any, multiMaterial: any[], lights: any[]} | null>} */
 function exportScene() {
 	return new Promise((resolve) => {
 		const started = performance.now();
@@ -321,7 +334,13 @@ function exportScene() {
 		// A script that poses bones runs again as soon as its object moves on, and a bone cannot go into the view:
 		// the file would get the skeleton mid-step, as its rest. Such a scene is held for the whole export.
 		const posed = scriptBonesPosed() ? null : withPoses(group, parkedPoseObjects(), stubs);
-		const view = exportView(group, { skip: transientObjects(group), patch: posed ?? stubs });
+		// What a clip, the Timeline or a constraint moves is copied out either way: their ticks do not wait for a save, so
+		// the file used to get the pose of whatever frame the writer reached.
+		const { patch, matrices, looks } = freezeHeld(group, heldPoseNodes(), posed ?? stubs);
+		const view = exportView(group, { skip: transientObjects(group), patch });
+		// these two read the live scene, so they are taken now, while it stands as authored
+		const multiMaterial = multiMaterialSnapshot();
+		const lights = lightsSnapshot(group, isTransient);
 		if (posed) restore.poses();
 		// H1 fix: GLTFLoader assigns NEW uuids on parse, which orphans everything
 		// keyed by object uuid (object flows, annotations). Each node carries its
@@ -334,15 +353,16 @@ function exportScene() {
 		// 46: KTX2 twins are kept across a reload (KHR_texture_basisu beside the plain image)
 		// fix-agenttest 1: lights ride the `lights` sidecar instead (lightSnapshot.js)
 		// scratch `__` keys never reach the file (userDataKeys.js); the uuid plugin goes after it
-		const exporter = withUuidExtras(withoutScratchUserData(withoutPunctualLights(withTwins(new GLTFExporter()))), view);
+		const exporter = withLooks(withUuidExtras(withoutScratchUserData(withoutPunctualLights(withTwins(new GLTFExporter()))), view), looks);
 		exporter.parse(
 			view,
 			(result) => {
 				// 102 M7: GLTFExporter keeps a REFERENCE to each node's live `matrix.elements`; copy them
 				// before anything unparks, or the snapshot stores the re-posed (animated/constrained) pose
 				for (const n of /** @type {any} */ (result)?.nodes ?? []) if (n.matrix) n.matrix = Array.from(n.matrix);
+				putMatrices(result, matrices);
 				restore();
-				done(result);
+				done({ scene: result, multiMaterial, lights });
 			},
 			(error) => {
 				restore();
@@ -447,8 +467,11 @@ async function writeSnapshot() {
 	const nodes = graphs[SCENE_GRAPH]?.nodes ?? [];
 	/** @type {any} */
 	let scene = null;
+	/** @type {{scene: any, multiMaterial: any[], lights: any[]} | null} */
+	let written = null;
 	try {
-		scene = await exportScene();
+		written = await exportScene();
+		scene = written?.scene ?? null;
 	} catch (error) {
 		log('warn', 'autosave', 'export failed', String(error));
 	}
@@ -472,12 +495,12 @@ async function writeSnapshot() {
 		scene,
 		// a MATERIAL ARRAY cannot cross the GLTF round trip (it comes back as a Group of
 		// single-material children)
-		multiMaterial: multiMaterialSnapshot(),
+		multiMaterial: withLater(written?.multiMaterial, multiMaterialSnapshot),
 		// mcp-diorama2: and a GROUP comes back as a plain Object3D (groupRestore.js): its uuids, to rebuild it
 		groups: groupUuidsOf(group),
 		// fix-agenttest 1: and no LIGHT survives it whole: Hemisphere/Ambient/RectArea came
 		// back as empty nodes, the rest without shadows, decay or direction (lightSnapshot.js)
-		lights: lightsSnapshot(group, isTransient),
+		lights: withLater(written?.lights, (skip) => lightsSnapshot(group, skip)),
 		// FORM-07b: THE SIDE FIELDS ARE THE SCENE FILE'S OWN, from the one capture the session builder
 		// uses (sceneCapture.js), written through the field table (format/sceneFields.js): same keys,
 		// same values, an unset optional field left out. The stamp (format, formatMinor, appVersion) is

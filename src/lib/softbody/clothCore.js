@@ -238,8 +238,8 @@ export function gatherPins(places, gather) {
 	let out = [-dir[2], 0, dir[0]];
 	const l = Math.hypot(out[0], out[2]);
 	out = l > 1e-6 ? [out[0] / l, 0, out[2] / l] : [0, 0, 1];
-	const folds = Math.max(1, Math.min(Math.floor((n - 1) / 4), Math.round(long / 0.2)));
-	const deep = ((long * (1 - gather)) / (Math.PI * folds)) * Math.sqrt(1 / (1 - gather) ** 2 - 1) * 0.6;
+	const folds = Math.max(1, Math.min(Math.floor((n - 1) / 4), Math.round((long * (1 - gather)) / 0.13)));
+	const deep = ((long * (1 - gather)) / (Math.PI * folds)) * Math.sqrt(1 / (1 - gather) ** 2 - 1) * 0.8;
 	places.forEach((p, i) => {
 		const s = i / (n - 1);
 		const along = (s - 0.5) * long * (1 - gather);

@@ -20,6 +20,7 @@ import { hasWind, windAt } from '../wind/windField.js';
 import { session as editSession } from '../editSessionState';
 import { deviceClass } from '../deviceClass.js';
 import { clothOf, gridFor, MAX_SHEET, sheet, weld, pinned, gatherPins } from './clothCore.js';
+import { litMaterial, dropLit } from './softLit.js';
 import { driven, clock as flowClock } from './softLoad.js';
 import { ropeOf, hang, ropePoints, frames } from './ropeCore.js';
 import { addCloth, addRope, pushSoft, sane } from './softWorld.js';
@@ -192,6 +193,7 @@ function drop(it) {
 	if (it.surface) {
 		it.surface.parent?.remove(it.surface);
 		it.surface.geometry.dispose();
+		dropLit(it);
 		it.surface.dispose?.();
 	}
 	it.surface = null;
@@ -273,7 +275,7 @@ function buildCloth(it, b) {
 	// a cell's half: thin enough to lie close, thick enough not to be stepped through
 	const cell = Math.sqrt((it.reach * it.reach) / 8 / Math.max(1, n));
 	// a cloth that lies on something keeps farther off it: an edge between two particles must not come through
-	const off = cfg.pin === 'none' ? 0.4 : 0.25;
+	const off = cfg.pin === 'none' ? 0.3 : 0.25;
 	it.soft = addCloth(RAPIER, qw?.world, { particles: world, triangles: shape.triangles, pins, cloth: b.low ? { ...cfg, self: false } : cfg, radius: Math.min(0.04, Math.max(0.008, cell * off)) });
 	if (!it.soft) return note(object.uuid, 'big');
 	it.begin = box.getCenter(new THREE.Vector3());
@@ -879,7 +881,7 @@ function onBefore(...args) {
 		if (!it.drawn) continue;
 		if (s.parent !== scene) scene.add(s);
 		s.layers.mask = object.layers.mask;
-		s.material = object.material;
+		s.material = it.kind === 'cloth' && !budget().low ? litMaterial(it, object.material) : object.material;
 		s.castShadow = object.castShadow;
 		s.receiveShadow = object.receiveShadow;
 		s.renderOrder = object.renderOrder;

@@ -199,7 +199,7 @@ export async function startExport(override) {
 		startedAt: performance.now(),
 		soundNote
 	};
-	setFrameHooks({ before, after, cancel: cancelExport });
+	setFrameHooks({ before, after, cancel: cancelExport, time: () => (session && session.phase !== 'preparing' ? session.i / session.plan.fps : 0) });
 	recordingDriver()?.invalidate?.();
 	return true;
 }

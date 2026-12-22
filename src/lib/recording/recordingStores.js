@@ -86,9 +86,9 @@ export function registerRecordingDriver(d) {
 	};
 }
 /** 65 M4: the frame-exact export (offlineRender.js) borrows both stages while it runs. One take at a time.
- * @type {{before: () => void, after: () => void, cancel: () => void} | null} */
+ * @type {{before: () => void, after: () => void, cancel: () => void, time?: () => number} | null} */
 let frameHooks = null;
-/** @param {{before: () => void, after: () => void, cancel: () => void} | null} hooks */
+/** @param {{before: () => void, after: () => void, cancel: () => void, time?: () => number} | null} hooks */
 export function setFrameHooks(hooks) {
 	frameHooks = hooks;
 }
@@ -96,6 +96,10 @@ export const frameHooksNow = () => frameHooks;
 /** 110-tour: is a frame-exact export running? It asks for every frame, so a draw-rate cap stands aside @returns {boolean} */
 export function exportOwnsFrames() {
 	return frameHooks !== null;
+}
+/** the second of the FILE the export draws now, null while none runs (the storm keeps the file's time) @returns {number | null} */
+export function exportTime() {
+	return frameHooks?.time?.() ?? null;
 }
 /** 95 SM1: the moment buffer's tap, called from the capture stage while no recording runs @type {(() => void) | null} */
 let momentTap = null;

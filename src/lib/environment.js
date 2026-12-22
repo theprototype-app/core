@@ -40,6 +40,7 @@ import { ENV_RIG_SUN } from './shadowFitCore.js';
 import { shadowLevelOf, drawnShadowLevel, shadowTierOf } from './shadows/shadowLevelCore.js';
 import { isHeadsetUA } from './hdri/hdriCore.js';
 export { shadowLevelOf, drawnShadowLevel };
+import { stormOf } from './storm/stormState.js';
 
 // Environment v2 (phase 70). Everything environmental lives under ONE group at
 // the scene root: `environment-root` — the preset rig (hemi+sun) plus any
@@ -775,6 +776,7 @@ export function applyEnvironment() {
 
 	reconcileExtraLights(scene, state.lights ?? []);
 	applySceneShadowLevel(scene, renderer, sun);
+	loadStorm();
 }
 
 /** 107b H1: told BEFORE every local, replicated write (hand edits get an undo step: ai/sceneSetupHistory.js registers
@@ -800,7 +802,7 @@ function commit(partial, replicate = true) {
 /**
  * 85 H4 / H5 / H7: a whole environment state through the one write path — the agent's set_sky / set_light
  * and their undo (the `environment` history kind, ai/sceneSetupHistory.js). Persists, applies, replicates.
- * @param {{preset?: string, exposure?: number, customPreset?: any, lights?: any[], lodBias?: number, shadowLevel?: string, looks?: any}} state
+ * @param {{preset?: string, exposure?: number, customPreset?: any, lights?: any[], lodBias?: number, shadowLevel?: string, looks?: any, storm?: any}} state
  */
 export function commitEnvironment(state) {
 	commit({
@@ -811,7 +813,9 @@ export function commitEnvironment(state) {
 		lodBias: lodBiasOf(state) === 1 ? undefined : lodBiasOf(state),
 		shadowLevel: shadowLevelOf(state.shadowLevel) === 'basic' ? undefined : shadowLevelOf(state.shadowLevel),
 		// tpenv-v1: the scene's named looks ride the same step (an entry from before them has none and leaves them alone)
-		...(state.looks !== undefined ? { looks: looksOf(state) } : {})
+		...(state.looks !== undefined ? { looks: looksOf(state) } : {}),
+		// the storm likewise; an undo step names it (null = none)
+		...(state.storm !== undefined ? { storm: stormOf(state.storm) ?? undefined } : {})
 	});
 }
 
@@ -1158,6 +1162,61 @@ export async function importEnvPreset(json) {
 
 // ---- replication ----------------------------------------------------------
 
+/** a storm for this Play only (the Set Storm node): undefined = the scene's own, null = none @type {any} */
+let playStorm;
+/** @param {any} storm @returns {boolean} */
+export function setPlayStorm(storm) {
+	if (storm !== undefined && get(isLocked) !== true) return false;
+	playStorm = storm === undefined ? undefined : stormOf(storm);
+	loadStorm();
+	return true;
+}
+/** the storm this device shows now @returns {import('./storm/stormState.js').Storm | null} */
+export function stormNow() {
+	return playStorm !== undefined ? playStorm : stormOf(get(environment).storm);
+}
+/** the drawing half, a lazy chunk: a scene that never storms never loads it @type {any} */
+let stormMod = null;
+let stormIdle = true;
+/** @type {Promise<any> | null} */
+let stormLoading = null;
+function loadStorm() {
+	if (stormNow()) void withStorm();
+}
+/** the storm runtime, loaded and ticking (the Lightning node, Test strike) @returns {Promise<any>} */
+export function withStorm() {
+	stormLoading ??= import('./storm/stormRuntime.js').then(
+		(m) => (stormMod = m),
+		(err) => {
+			stormLoading = null;
+			console.warn('[storm] unavailable', err);
+			return null;
+		}
+	);
+	return stormLoading.then((m) => {
+		stormIdle = !m;
+		return m;
+	});
+}
+/** once a frame, before the draw (Scene.svelte) @param {any} camera */
+export function tickStorm(camera) {
+	if (stormIdle || !stormMod) return;
+	const scene = get(globalScene);
+	stormIdle = !stormMod.tick({ scene, parent: () => envRoot(scene), camera, storm: stormNow() });
+}
+
+/** the storm as a state / save field: absent when there is none @param {any} state @returns {{storm?: any}} */
+function stormField(state) {
+	const storm = stormOf(state?.storm);
+	return storm ? { storm } : {};
+}
+
+/** Configure Scene: the scene's storm (null = none); one replicated change @param {any} storm */
+export function setSceneStorm(storm) {
+	const v = stormOf(storm);
+	if (JSON.stringify(v) !== JSON.stringify(stormOf(get(environment).storm))) commit({ storm: v ?? undefined });
+}
+
 /** Remote/handshake apply: newest change wins @param {any} data */
 export function applyRemoteEnvironment(data) {
 	if (!data?.preset) return;
@@ -1169,6 +1228,7 @@ export function applyRemoteEnvironment(data) {
 		lights: lightsOf(data.lights),
 		...(lodBiasOf(data) !== 1 ? { lodBias: lodBiasOf(data) } : {}),
 		...(shadowLevelOf(data.shadowLevel) !== 'basic' ? { shadowLevel: shadowLevelOf(data.shadowLevel) } : {}),
+		...stormField(data),
 		...(looksOf(data) ? { looks: looksOf(data) } : {}),
 		changedAt: data.changedAt
 	});
@@ -1289,6 +1349,7 @@ export function environmentSnapshot() {
 		!(state.lights ?? []).length &&
 		lodBiasOf(state) === 1 &&
 		shadowLevelOf(state.shadowLevel) === 'basic' &&
+		!stormOf(state.storm) &&
 		!looksOf(state);
 	if (stock) return null;
 	return {
@@ -1298,6 +1359,7 @@ export function environmentSnapshot() {
 		lights: state.lights ?? [],
 		...(lodBiasOf(state) !== 1 ? { lodBias: lodBiasOf(state) } : {}),
 		...(shadowLevelOf(state.shadowLevel) !== 'basic' ? { shadowLevel: shadowLevelOf(state.shadowLevel) } : {}),
+		...stormField(state),
 		...(looksOf(state) ? { looks: looksOf(state) } : {}),
 		changedAt: state.changedAt ?? 0
 	};
@@ -1320,6 +1382,7 @@ export function environmentRestore(payload, replicate = false) {
 				lights: lightsOf(payload.lights),
 				...(lodBiasOf(payload) !== 1 ? { lodBias: lodBiasOf(payload) } : {}),
 				...(shadowLevelOf(payload.shadowLevel) !== 'basic' ? { shadowLevel: shadowLevelOf(payload.shadowLevel) } : {}),
+				...stormField(payload),
 				...(looksOf(payload) ? { looks: looksOf(payload) } : {}),
 				changedAt: nextStamp(get(environment).changedAt || 0)
 			}
@@ -1363,7 +1426,10 @@ export function startEnvironment() {
 	setPlayLookHandler(playLookPreset); // tpenv-v1: the Set Look Preset node
 	// tpenv-v1: leaving Play drops the Set Look Preset layer
 	isLocked.subscribe((v) => {
-		if (v !== true) clearPlayLook();
+		if (v !== true) {
+			clearPlayLook();
+			setPlayStorm(undefined);
+		}
 	});
 	// user lights dim the rig so custom lighting reads properly
 	objectsGroup.subscribe((group) => {

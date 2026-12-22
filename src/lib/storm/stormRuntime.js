@@ -1,0 +1,425 @@
+// THE STORM ON SCREEN AND IN THE EARS (a LAZY chunk: environment.js loads it with the first scene that has a storm, the
+// Lightning node with its first strike). Everything hangs in the environment root at the scene root: never saved, never
+// sent, never picked. Plain unlit materials only, so the Cinematic view draws the same thing.
+//
+// What a strike costs: two draw calls while it lasts (the bolt, the glow in the clouds) over the one the cloud layer
+// takes, and NO new light: its one directional light is made with the storm and sits at zero in between, because a
+// change in the light count recompiles every material in the scene.
+import * as THREE from 'three';
+import { get } from 'svelte/store';
+import { isLocked, editorMode, passthroughActive } from '../../stores/sceneStore';
+import { sessionNow } from '../sessionClock';
+import { exportTime } from '../recording/recordingStores.js';
+import { reducedFlash } from '../motion';
+import { strikesBetween, strikeAt, boltShape, skyLevel, boltLevel, thunderFor, rng } from './stormCore.js';
+import { flashGuard, safeFlashColor } from './flashGuard.js';
+import { playThunder } from './thunder.js';
+
+/** @typedef {import('./stormState.js').Storm} Storm */
+/** @typedef {import('./stormCore.js').Strike} Strike */
+
+export const STORM_ROOT = 'storm-root';
+/** how long a strike can still show anything */
+const LIFE = 2.5;
+
+/** @type {{scene: any, root: any, clouds: any, glow: any, bolt: any, light: any, textures: any[]} | null} */
+let kit = null;
+/** @type {{strike: Strike, storm: {intensity: number, color: string, thunder: number}, flash: boolean, started: number}[]} */
+let live = [];
+/** @type {{due: number, strike: Strike, metres: number, level: number}[]} */
+let rumbles = [];
+/** the session second the schedule has been played up to @type {number | null} */
+let played = null;
+/** strikes someone asked for that are still to come @type {{strike: Strike, storm: any, test: boolean}[]} */
+let asked = [];
+/** what this module added to the rig's own numbers, so an environment apply in between is seen @type {Map<string, {base: number, set: number}>} */
+const raised = new Map();
+/** @type {{strikes: number, flashes: number, refused: number, thunder: number, last: any, level: number}} */
+const debug = { strikes: 0, flashes: 0, refused: 0, thunder: 0, last: null, level: 0 };
+
+const phoneLike = () => typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+
+// ---- textures ----------------------------------------------------------------------------------------------------
+
+/** Tiling cloud cover: rgb = how lit, alpha = how thick. @param {number} size */
+function cloudTexture(size) {
+	const grids = [4, 8, 16, 32, 64].map((n, o) => {
+		const r = rng(911 + o);
+		return { n, v: Float32Array.from({ length: n * n }, r), amp: 0.5 ** o };
+	});
+	const field = new Float32Array(size * size);
+	for (let y = 0; y < size; y++)
+		for (let x = 0; x < size; x++) {
+			let sum = 0;
+			for (const { n, v, amp } of grids) {
+				const gx = (x / size) * n, gy = (y / size) * n;
+				const ix = Math.floor(gx), iy = Math.floor(gy);
+				let fx = gx - ix, fy = gy - iy;
+				fx = fx * fx * (3 - 2 * fx);
+				fy = fy * fy * (3 - 2 * fy);
+				const a = v[iy * n + ix], b = v[iy * n + ((ix + 1) % n)], c = v[((iy + 1) % n) * n + ix], d = v[((iy + 1) % n) * n + ((ix + 1) % n)];
+				sum += amp * (a + (b - a) * fx + (c - a + (a - b - c + d) * fx) * fy);
+			}
+			field[y * size + x] = sum / 1.9375;
+		}
+	const data = new Uint8Array(size * size * 4);
+	const at = (/** @type {number} */ x, /** @type {number} */ y) => field[((y + size) % size) * size + ((x + size) % size)];
+	const step = Math.max(1, Math.round(size / 128));
+	for (let y = 0; y < size; y++)
+		for (let x = 0; x < size; x++) {
+			const v = at(x, y), i = (y * size + x) * 4;
+			const lit = Math.min(1, Math.max(0, 0.5 + (at(x - step, y - step) - at(x + step, y + step)) * 2.6 + (0.5 - v) * 0.9));
+			data[i] = data[i + 1] = data[i + 2] = Math.round(70 + 185 * lit);
+			const cover = Math.min(1, Math.max(0, (v - 0.3) / 0.22));
+			data[i + 3] = Math.round(255 * cover * cover * (3 - 2 * cover));
+		}
+	const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+	tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+	tex.magFilter = THREE.LinearFilter;
+	tex.minFilter = THREE.LinearMipmapLinearFilter;
+	tex.generateMipmaps = true;
+	tex.colorSpace = THREE.SRGBColorSpace;
+	tex.needsUpdate = true;
+	return tex;
+}
+
+/** Across a bolt: a white-hot core in a soft halo. */
+function boltTexture() {
+	const n = 64;
+	const data = new Uint8Array(n * 4);
+	for (let i = 0; i < n; i++) {
+		const d = Math.abs((i + 0.5) / n - 0.5) * 2;
+		const core = Math.exp(-((d / 0.07) ** 2));
+		const halo = 0.3 * Math.exp(-((d / 0.32) ** 2)) * (1 - d);
+		data.set([255, 255, 255, Math.round(255 * Math.min(1, core + halo))], i * 4);
+	}
+	const tex = new THREE.DataTexture(data, n, 1, THREE.RGBAFormat);
+	tex.magFilter = tex.minFilter = THREE.LinearFilter;
+	tex.needsUpdate = true;
+	return tex;
+}
+
+// ---- meshes ------------------------------------------------------------------------------------------------------
+
+const RINGS = 14;
+const SIDES = 48;
+
+/** Half a sphere of radius 1 whose uv is a flat cloud layer seen from below, so the clouds run to the horizon. */
+function skyGeometry() {
+	const pos = [], uv = [], color = [], index = [];
+	for (let r = 0; r <= RINGS; r++) {
+		const up = Math.sin(((r / RINGS) ** 1.6 * Math.PI) / 2);
+		const flat = Math.sqrt(1 - up * up);
+		for (let s = 0; s <= SIDES; s++) {
+			const a = (s / SIDES) * Math.PI * 2;
+			const x = Math.cos(a) * flat, z = Math.sin(a) * flat;
+			pos.push(x, up, z);
+			uv.push((x / (up + 0.18)) * 0.32, (z / (up + 0.18)) * 0.32);
+			color.push(1, 1, 1, Math.min(1, up / 0.16));
+		}
+	}
+	const w = SIDES + 1;
+	for (let r = 0; r < RINGS; r++)
+		for (let s = 0; s < SIDES; s++) {
+			const i = r * w + s;
+			index.push(i, i + 1, i + w, i + 1, i + w + 1, i + w);
+		}
+	const g = new THREE.BufferGeometry();
+	g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+	g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+	g.setAttribute('color', new THREE.Float32BufferAttribute(color, 4));
+	g.setIndex(index);
+	return g;
+}
+
+/** @param {any} geometry @param {any} material @param {number} order */
+function prop(geometry, material, order) {
+	const m = new THREE.Mesh(geometry, material);
+	m.frustumCulled = false;
+	m.renderOrder = order;
+	m.visible = false;
+	m.raycast = () => {};
+	return m;
+}
+
+/** @param {any} scene @param {any} parent */
+function build(scene, parent) {
+	const map = cloudTexture(phoneLike() ? 256 : 512);
+	const line = boltTexture();
+	const root = new THREE.Group();
+	root.name = STORM_ROOT;
+	const flat = { map, transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide, vertexColors: true, toneMapped: false };
+	const geometry = skyGeometry();
+	const clouds = prop(geometry, new THREE.MeshBasicMaterial(flat), -20);
+	const glow = prop(geometry.clone(), new THREE.MeshBasicMaterial({ ...flat, blending: THREE.AdditiveBlending }), -19);
+	const bolt = prop(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ map: line, transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide, vertexColors: true, toneMapped: false, blending: THREE.AdditiveBlending }), -18);
+	const light = new THREE.DirectionalLight(0xffffff, 0);
+	light.name = 'storm-light';
+	root.add(clouds, glow, bolt, light, light.target);
+	parent.add(root);
+	return { scene, root, clouds, glow, bolt, light, textures: [map, line] };
+}
+
+/** Everything out again (no storm left, or another scene object). */
+function dispose() {
+	if (!kit) return;
+	lower();
+	for (const m of [kit.clouds, kit.glow, kit.bolt]) {
+		m.geometry.dispose();
+		m.material.dispose();
+	}
+	for (const t of kit.textures) t.dispose();
+	kit.light.dispose();
+	kit.root.removeFromParent();
+	kit = null;
+}
+
+const A = new THREE.Vector3();
+const B = new THREE.Vector3();
+const VIEW = new THREE.Vector3();
+const SIDE = new THREE.Vector3();
+const PREV = new THREE.Vector3();
+
+/** The bolt's ribbons for this eye. @param {any} mesh @param {Strike} strike @param {any} eye @param {number} far */
+function layBolt(mesh, strike, eye, far) {
+	const shape = boltShape(strike.seed, phoneLike() ? 200 : 600);
+	const metres = Math.max(1, Math.hypot(strike.x - eye.x, strike.z - eye.z));
+	// past the far plane it is drawn nearer and smaller by the same factor: the same picture
+	const squeeze = Math.min(1, (far * 0.8) / metres);
+	const height = Math.min(1100, Math.max(140, strike.distance * 0.55));
+	const spread = height * 0.9;
+	const half = metres * 0.016 * Math.min(2.2, 1 + 160 / metres);
+	const n = shape.count;
+	const pos = new Float32Array(n * 12), uv = new Float32Array(n * 8), color = new Float32Array(n * 16);
+	const index = new Uint16Array(n * 6);
+	const d = shape.data;
+	const point = (/** @type {number} */ i, /** @type {any} */ out) => out.set(strike.x + d[i] * spread, strike.y + d[i + 1] * height, strike.z + d[i + 2] * spread);
+	const side = (/** @type {number} */ s) => {
+		const i = s * shape.stride;
+		point(i, A);
+		point(i + 3, B);
+		VIEW.copy(eye).sub(A);
+		return SIDE.copy(B).sub(A).cross(VIEW).normalize();
+	};
+	const joined = (/** @type {number} */ s) => {
+		if (s <= 0 || s >= n) return false;
+		const i = s * shape.stride, p = i - shape.stride;
+		return d[p + 3] === d[i] && d[p + 4] === d[i + 1] && d[p + 5] === d[i + 2];
+	};
+	const end = new THREE.Vector3();
+	for (let s = 0; s < n; s++) {
+		const i = s * shape.stride, v = s * 4;
+		// a joint is shared by both segments, so the ribbon has no gaps and no bright beads
+		const own = side(s).clone();
+		if (joined(s)) PREV.copy(end);
+		else PREV.copy(own);
+		if (joined(s + 1)) end.copy(own).add(side(s + 1)).normalize();
+		else end.copy(own);
+		point(i, A);
+		point(i + 3, B);
+		const w = half * (0.35 + 0.65 * d[i + 6]);
+		for (const [k, p, q, sign] of /** @type {[number, any, any, number][]} */ ([[0, A, PREV, -1], [1, A, PREV, 1], [2, B, end, -1], [3, B, end, 1]])) {
+			pos[(v + k) * 3] = eye.x + (p.x + q.x * w * sign - eye.x) * squeeze;
+			pos[(v + k) * 3 + 1] = eye.y + (p.y + q.y * w * sign - eye.y) * squeeze;
+			pos[(v + k) * 3 + 2] = eye.z + (p.z + q.z * w * sign - eye.z) * squeeze;
+			uv[(v + k) * 2] = sign < 0 ? 0 : 1;
+			uv[(v + k) * 2 + 1] = 0.5;
+			color.set([1, 1, 1, 0.25 + 0.75 * d[i + 6]], (v + k) * 4);
+		}
+		index.set([v, v + 1, v + 2, v + 1, v + 3, v + 2], s * 6);
+	}
+	mesh.geometry.dispose();
+	const g = new THREE.BufferGeometry();
+	g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+	g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+	g.setAttribute('color', new THREE.BufferAttribute(color, 4));
+	g.setIndex(new THREE.BufferAttribute(index, 1));
+	mesh.geometry = g;
+	mesh.userData.main = shape.main * 6;
+	mesh.userData.all = n * 6;
+}
+
+/** The clouds light up around the strike. @param {any} mesh @param {Strike} strike @param {any} eye */
+function layGlow(mesh, strike, eye) {
+	A.set(strike.x - eye.x, Math.min(1100, Math.max(140, strike.distance * 0.55)) * 0.8, strike.z - eye.z).normalize();
+	const pos = mesh.geometry.attributes.position, color = mesh.geometry.attributes.color;
+	const tight = strike.kind === 'sheet' ? 5 : 9;
+	for (let i = 0; i < pos.count; i++) {
+		const dot = pos.getX(i) * A.x + pos.getY(i) * A.y + pos.getZ(i) * A.z;
+		const near = Math.exp((dot - 1) * tight);
+		color.setW(i, Math.min(1, 0.12 + near) * Math.min(1, 0.25 + pos.getY(i) / 0.1));
+	}
+	color.needsUpdate = true;
+}
+
+// ---- the rig's own light -------------------------------------------------------------------------------------------
+
+/** @param {string} key @param {any} target @param {string} field @param {number} add */
+function raise(key, target, field, add) {
+	let r = raised.get(key);
+	// an environment apply wrote a new number since: that is the new base
+	if (!r || r.set !== target[field]) raised.set(key, (r = { base: target[field], set: target[field] }));
+	target[field] = r.set = r.base + add;
+}
+
+function lower() {
+	const scene = kit?.scene;
+	if (!scene) return raised.clear();
+	const hemi = scene.getObjectByName('env-rig-hemi');
+	if (raised.has('hemi') && hemi) raise('hemi', hemi, 'intensity', 0);
+	if (raised.has('env')) raise('env', scene, 'environmentIntensity', 0);
+	raised.clear();
+	kit.light.intensity = 0;
+}
+
+// ---- strikes -----------------------------------------------------------------------------------------------------
+
+/** seconds on the storm's clock: the session's, or the file's own while a frame-exact export draws */
+let exportBase = 0;
+let guardBase = 0;
+let exporting = false;
+export function stormClock() {
+	const t = exportTime();
+	if (t === null) {
+		exporting = false;
+		return sessionNow() / 1000;
+	}
+	if (!exporting) {
+		exporting = true;
+		exportBase = Math.floor(sessionNow() / 1000);
+		guardBase = performance.now();
+	}
+	return exportBase + t;
+}
+
+/** The flash guard's clock, the one Screen Flash uses. A file is guarded on ITS seconds: a slow render must not
+ * pack a minute of lightning into a few seconds of video. */
+const guardMs = () => (exporting ? guardBase + /** @type {number} */ (exportTime() ?? 0) * 1000 : performance.now());
+
+/** @param {Strike} strike @param {any} storm @param {number} now @param {any} eye @param {number} far @param {boolean} test */
+function begin(strike, storm, now, eye, far, test) {
+	if (!kit) return;
+	const flash = flashGuard.allow(guardMs(), get(reducedFlash));
+	debug.strikes++;
+	debug[flash ? 'flashes' : 'refused']++;
+	debug.last = { ...strike, flash };
+	live = [...live, { strike, storm, flash, started: strike.at }].slice(-4);
+	if (strike.kind === 'bolt') layBolt(kit.bolt, strike, eye, far);
+	if (flash) layGlow(kit.glow, strike, eye);
+	const metres = Math.hypot(strike.x - eye.x, strike.y - eye.y, strike.z - eye.z);
+	// thunder belongs to the world being run: silent while someone edits, apart from the Test button
+	if (storm.thunder > 0 && (test || get(isLocked) === true || get(editorMode) === 'interact'))
+		rumbles = [...rumbles, { due: strike.at + thunderFor(metres).delay, strike, metres, level: storm.thunder * strike.power }].slice(-8);
+}
+
+/**
+ * One strike now, or at `at` (session seconds): the Lightning node, Test strike.
+ * @param {{position: number[], seed: number, at?: number, storm?: Storm | null, power?: number, test?: boolean}} ask
+ */
+export function strike(ask) {
+	const s = strikeAt(ask.position, ask.seed, ask.at ?? stormClock());
+	s.power = ask.power ?? 1;
+	asked = [...asked, { strike: s, storm: ask.storm ?? { intensity: 1, color: '#cfd8ff', thunder: 0.9 }, test: !!ask.test }].slice(-8);
+}
+
+const TINT = new THREE.Color();
+const DARK = new THREE.Color('#3a4150');
+const WHITE = new THREE.Color('#ffffff');
+
+/**
+ * Once a frame, before the draw (environment.js tickStorm).
+ * @param {{scene: any, parent: () => any, camera: any, storm: Storm | null}} o
+ * @returns {boolean} false = nothing left to do, stop calling
+ */
+export function tick(o) {
+	const { scene, camera, storm } = o;
+	if (kit && (kit.scene !== scene || !kit.root.parent)) dispose();
+	if (!storm && !asked.length && !live.length && !rumbles.length) {
+		dispose();
+		played = null;
+		return false;
+	}
+	if (!scene || !camera) return true;
+	kit ??= build(scene, o.parent());
+	const now = stormClock();
+	const eye = A.setFromMatrixPosition(camera.matrixWorld).clone();
+	const far = camera.far > 0 && Number.isFinite(camera.far) ? camera.far : 1000;
+
+	// the schedule: only what fell since the last frame, and nothing from before a sleep, a join or a clock change
+	if (played === null || now < played || now - played > 2) played = now;
+	for (const s of strikesBetween(storm, played, now)) begin(s, storm, now, eye, far, false);
+	played = now;
+	for (const a of asked.filter((x) => x.strike.at <= now)) if (now - a.strike.at < 2) begin(a.strike, a.storm, now, eye, far, a.test);
+	asked = asked.filter((x) => x.strike.at > now);
+	live = live.filter((l) => now >= l.started && now - l.started < LIFE);
+
+	for (const r of rumbles) if (r.due <= now && now - r.due < 1) debug.thunder += playThunder(r.metres, r.level, r.strike, camera) ? 1 : 0;
+	rumbles = rumbles.filter((r) => r.due > now && r.due - now < 60);
+
+	draw(storm, now, eye, far);
+	return true;
+}
+
+/** @param {Storm | null} storm @param {number} now @param {any} eye @param {number} far */
+function draw(storm, now, eye, far) {
+	const k = /** @type {NonNullable<typeof kit>} */ (kit);
+	const room = get(passthroughActive);
+	const reduced = get(reducedFlash);
+	const sky = far * 0.9;
+	k.clouds.visible = !!storm && storm.clouds > 0 && !room;
+	if (k.clouds.visible) {
+		k.clouds.position.copy(eye);
+		k.clouds.scale.setScalar(sky);
+		// the clouds take the sky's own colour, so night stays night
+		const bg = k.scene.background;
+		if (bg?.isColor) TINT.copy(bg).lerp(DARK, 0.25);
+		else TINT.copy(DARK).multiplyScalar(0.7);
+		k.clouds.material.color.copy(TINT);
+		k.clouds.material.opacity = /** @type {Storm} */ (storm).clouds;
+		const drift = (now % 4000) / 4000;
+		k.clouds.material.map.offset.set(drift * 8, drift * 3);
+	}
+	// the brightest strike that was allowed to flash
+	let level = 0;
+	let top = null;
+	let boltNow = null;
+	for (const l of live) {
+		const v = l.flash ? skyLevel(now - l.started, reduced) * l.storm.intensity * l.strike.power : 0;
+		if (v > level) {
+			level = v;
+			top = l;
+		}
+		if (l.strike.kind === 'bolt') boltNow = l;
+	}
+	debug.level = level;
+	k.glow.visible = level > 0 && !room;
+	if (top) {
+		TINT.set(safeFlashColor(top.storm.color));
+		k.glow.position.copy(eye);
+		k.glow.scale.setScalar(sky * 0.99);
+		k.glow.material.color.copy(TINT).multiplyScalar(level * 1.1);
+		const reach = 1 / (1 + top.strike.distance / 1800);
+		k.light.color.copy(TINT);
+		k.light.position.set(top.strike.x, 0, top.strike.z).normalize().multiplyScalar(60).setY(45);
+		k.light.intensity = level * 3.2 * reach;
+		const hemi = k.scene.getObjectByName('env-rig-hemi');
+		if (hemi) raise('hemi', hemi, 'intensity', level * 0.7 * reach);
+		if (k.scene.environment) raise('env', k.scene, 'environmentIntensity', level * 0.5 * reach);
+	} else if (raised.size || k.light.intensity) lower();
+
+	const age = boltNow ? now - boltNow.started : 0;
+	// refused or reduced: the bolt still shows, dim and without its flicker
+	const shine = !boltNow ? 0 : reduced ? skyLevel(age, true) * 1.6 : boltLevel(age, boltNow.strike.seed) * (boltNow.flash ? 1 : 0.35);
+	k.bolt.visible = shine > 0.004;
+	if (boltNow && k.bolt.visible) {
+		TINT.set(safeFlashColor(boltNow.storm.color)).lerp(WHITE, 0.45);
+		k.bolt.material.color.copy(TINT).multiplyScalar(shine * 2.4);
+		const down = reduced ? 1 : Math.min(1, age / 0.05);
+		k.bolt.geometry.setDrawRange(0, down < 1 ? Math.max(6, Math.floor((k.bolt.userData.main / 6) * down) * 6) : k.bolt.userData.all);
+	}
+}
+
+/** suites */
+export function stormDebug() {
+	return { ...debug, live: live.length, rumbles: rumbles.length, built: !!kit, clouds: !!kit?.clouds.visible, bolt: !!kit?.bolt.visible, light: kit?.light.intensity ?? 0 };
+}

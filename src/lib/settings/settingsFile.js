@@ -78,7 +78,7 @@ export const SECTIONS = [
 	{
 		id: 'accessibility',
 		label: 'Accessibility',
-		keys: ['ui:scale', 'ui:motion', 'ui:captions', 'captions:engine', 'captions:language', 'captions:liveShow', 'captions:liveTranscribe']
+		keys: ['ui:scale', 'ui:motion', 'ui:flash', 'ui:captions', 'captions:engine', 'captions:language', 'captions:liveShow', 'captions:liveTranscribe']
 	},
 	{
 		id: 'controls',

@@ -75,7 +75,7 @@ function cloudTexture(size) {
 	for (let y = 0; y < size; y++)
 		for (let x = 0; x < size; x++) {
 			const v = at(x, y), i = (y * size + x) * 4;
-			const lit = Math.min(1, Math.max(0, 0.5 + (at(x - step, y - step) - at(x + step, y + step)) * 3.4 + (0.5 - v) * 1.7));
+			const lit = Math.min(1, Math.max(0, 0.5 + (at(x - step, y - step) - at(x + step, y + step)) * 3.4 + (0.5 - v) * 1.1));
 			data[i] = data[i + 1] = data[i + 2] = Math.round(26 + 229 * lit);
 			const cover = Math.min(1, Math.max(0, (v - 0.28) / 0.34));
 			// a storm has no holes, only thinner cloud
@@ -576,7 +576,8 @@ function draw(now, eye, far) {
 		TINT.set(safeFlashColor(top.storm.color));
 		k.glow.position.copy(eye);
 		k.glow.scale.setScalar(sky * 0.99);
-		k.glow.material.color.copy(TINT).multiplyScalar(level * 2);
+		// past the top of the screen's range all three channels end up equal: the light would turn grey
+		k.glow.material.color.copy(TINT).multiplyScalar(level * 1.25);
 		const reach = 1 / (1 + top.strike.distance / 1800);
 		k.light.color.copy(TINT);
 		k.light.position.set(top.strike.x, 0, top.strike.z).normalize().multiplyScalar(60).setY(Math.max(13, 70 - top.strike.distance * 0.3)); // low, unless it is overhead: the crests and the wet deck catch it

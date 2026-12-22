@@ -31,7 +31,7 @@ export function strandNodes({ T }, u) {
 	const outward = varying(vec3(0, 1, 0), 'vHairN');
 	const under = varying(float(1), 'vHairD');
 
-	const loose = rand.x.greaterThan(0.94);
+	const loose = rand.x.greaterThan(0.96);
 	const bed = rand.w.lessThan(0.3).and(blend.z.greaterThan(0.85));
 	const positionNode = Fn(() => {
 		const share = blend.xy.mul(vec2(together(row(guide.y)), together(row(guide.z)))).toVar();
@@ -72,7 +72,7 @@ export function strandNodes({ T }, u) {
 		const relief = smoothstep(0.02, 0.25, t);
 		tangent.assign(normalize(T1.sub(up.mul(dot(T1, up)).mul(float(1).sub(smoothstep(0.1, 0.5, t))).mul(float(1).sub(smoothstep(0.6, 0.9, dot(T1, up)))))));
 		outward.assign(normalize(up.mul(1.15).sub(T1.mul(dot(up, T1)).mul(0.6)).sub(normalize(M.mul(lock).add(up.mul(1e-5))).mul(rim.mul(relief).mul(mix(0.75, 1.1, wet))))));
-		under.assign(mix(mix(0.75, rand.w.mul(0.36).add(0.34), blend.z), select(bed, 0.3, clamp(high.mul(0.85).add(t.mul(0.2)), 0, 1)), smoothstep(0.05, 0.45, t)).mul(mix(1, select(loose, 1, mix(1.12, 0.35, rim.mul(rim))), relief)));
+		under.assign(mix(mix(0.75, rand.w.mul(0.36).add(0.34), blend.z), select(bed, 0.3, clamp(high.mul(0.85).add(t.mul(0.2)), 0, 1)), smoothstep(0.05, 0.45, t)).mul(mix(1, select(loose, 0.75, mix(1.12, 0.4, rim.mul(rim))), relief)));
 		return p.add(side.mul(across).mul(width));
 	})();
 

@@ -61,11 +61,11 @@ const lamp = (x, z, power) => [
 	{ type: 'light', name: n('Lamp light'), color: 0xffc27a, intensity: power, distance: 13, decay: 2, pos: [x, 3.05, z + 0.45] }
 ];
 /** a plate to click @param {string} name @param {number} color @param {number} y */
-const plate = (name, color, y) => ({ type: 'box', name, color, size: [1.15, 0.36, 0.05], bevel: 0.02, pos: [5.6, y, -0.33], emissive: color, emissiveIntensity: 0.35, roughness: 0.5 });
+const plate = (name, color, y) => ({ type: 'box', name, color, size: [1.15, 0.36, 0.05], bevel: 0.02, pos: [6.4, y, -0.23], roughness: 0.5 });
 /** neon lettering @param {string} name @param {string} text @param {string} neon @param {number} size @param {number[]} position */
-const neon = (name, text, neon, size, position) => ({ tool: 'create_text', on: 'Awning', args: { name, text, font: 'rounded', size, neon, emissive: 7, position } });
-/** the words on a plate @param {string} on @param {string} text */
-const label = (on, text) => ({ tool: 'create_text', on, args: { name: on + ' words', text, font: 'rounded', size: 0.17, color: '#14100c', parentUuid: '$' + on, position: [0, 0, 0.035] } });
+const neon = (name, text, neon, size, position) => ({ tool: 'create_text', on: 'Awning', args: { name, text, font: 'rounded', size, neon, emissive: 4, position } });
+/** the words on a plate @param {string} on @param {string} text @param {string} color */
+const label = (on, text, color) => ({ tool: 'create_text', on, args: { name: on + ' words', text, font: 'rounded', size: 0.17, color, emissive: 1.6, parentUuid: '$' + on, position: [0, 0, 0.035] } });
 
 module.exports = {
 	kind: 'example',
@@ -82,15 +82,17 @@ module.exports = {
 		background: { top: '#0a1024', bottom: '#26304f' },
 		fog: { color: '#1b2440', near: 12, far: 48 },
 		sun: { color: '#8fa6d8', intensity: 0.35, dir: [0.5, 1, 0.7] },
-		hemi: { sky: '#56699c', ground: '#1c1a20', intensity: 0.42 }
+		hemi: { sky: '#56699c', ground: '#1c1a20', intensity: 0.6 }
 	},
 	post: {
 		enabled: true,
 		effects: [
 			{ id: 'ao', kind: 'ao', enabled: true, params: {} },
-			{ id: 'tone', kind: 'tonemapping', enabled: true, params: { mode: 'AGX' } },
-			{ id: 'bloom', kind: 'bloom', enabled: true, params: { intensity: 0.9, luminanceThreshold: 0.8 } },
-			{ id: 'aa', kind: 'smaa', enabled: true, params: {} }
+			{ id: 'haze', kind: 'volumetricfog', enabled: true, params: { amount: 1, color: '#8fa0c8', density: 0.018, falloff: 0.25, baseHeight: 0, scatter: 1.4, steps: 16, maxDistance: 60 } },
+			{ id: 'aa', kind: 'smaa', enabled: true, params: {} },
+			{ id: 'bloom', kind: 'bloom', enabled: true, params: { intensity: 0.9, luminanceThreshold: 0.75, luminanceSmoothing: 0.1, radius: 0.75 } },
+			{ id: 'tone', kind: 'tonemapping', enabled: true, params: { mode: 'ACES_FILMIC' } },
+			{ id: 'edge', kind: 'vignette', enabled: true, params: { offset: 0.4, darkness: 0.5, technique: 'DEFAULT' } }
 		],
 		changedAt: 0
 	},
@@ -100,15 +102,15 @@ module.exports = {
 		...ground(),
 		...house('Corner house', -8, 'WallStone', ['oxo', 'wow', 'owo']),
 		...house('Noodle bar', -2, 'WallPlaster', ['oood', 'owoo']),
-		...house('Old inn', 6, 'WallStone', ['odo', 'oxo', 'wow']),
+		...house('Old inn', 6, 'WallStone', ['odow', 'oxow', 'wowo']),
 		// the street's end, turned to face us
-		...[-2, 0, 2, 4].flatMap((z, i) => [
-			piece(A, i % 2 ? 'WallPlasterWindow' : 'WallPlaster', n('End wall'), [12, FLOOR, z], -H),
-			piece(A, i % 2 ? 'WallPlaster' : 'WallPlasterWindow', n('End wall'), [12, FLOOR + 3, z], -H),
-			piece(A, 'Window', n('End window'), [12, FLOOR + (i % 2 ? 0 : 3), z], -H),
-			glowPane([12.17, FLOOR + (i % 2 ? 0 : 3) + 1.6, z], 2, -H)
+		...[-3, -1, 1, 3].flatMap((z, i) => [
+			piece(A, i % 2 ? 'WallPlasterWindow' : 'WallPlaster', n('End wall'), [13, FLOOR, z], -H),
+			piece(A, i % 2 ? 'WallPlaster' : 'WallPlasterWindow', n('End wall'), [13, FLOOR + 3, z], -H),
+			piece(A, 'Window', n('End window'), [13, FLOOR + (i % 2 ? 0 : 3), z], -H),
+			glowPane([13.17, FLOOR + (i % 2 ? 0 : 3) + 1.6, z], 2, -H)
 		]),
-		{ type: 'box', name: 'End rooms', color: 0x2a2622, size: [3, 6.1, 9], pos: [13.8, 3.05, 1], roughness: 0.95 },
+		{ type: 'box', name: 'End rooms', color: 0x2a2622, size: [3, 6.1, 9], pos: [14.8, 3.05, 0], roughness: 0.95 },
 
 		{ type: 'box', name: 'Awning', color: 0xffffff, size: [6, 0.06, 2], pos: [0, 2.86, -3], rot: [0.24, 0, 0], roughness: 0.95, sheen: 0.4, sheenColor: 0xff9d8a, sheenRoughness: 0.6 },
 		{ type: 'box', name: 'Awning edge', color: 0xffffff, size: [6, 0.26, 0.04], pos: [0, 2.5, -2.03], roughness: 0.95 },
@@ -119,11 +121,11 @@ module.exports = {
 		piece(TK, 'BarrelCluster', 'Barrels', [3.5, FLOOR, -2.6], 0.5),
 		piece(P, 'CrateStack', 'Crates', [-4.9, 0, -0.2], 0.25),
 		piece(TK, 'BannerPole', 'Banner', [-3.9, FLOOR, -2.2]),
-		piece(TK, 'LoadedCart', 'Cart', [2.7, 0, 0.6], 1.9),
-		piece(TK, 'NoticeBoard', 'Notice board', [5.6, 0, -0.6]),
+		piece(TK, 'LoadedCart', 'Cart', [2.2, 0, 0.3], 1.75),
+		piece(TK, 'NoticeBoard', 'Notice board', [6.4, 0, -0.5]),
 		piece(TK, 'ParkBench', 'Bench', [9.2, FLOOR, -2.6]),
-		...lamp(-5.6, -1.7, 16),
-		...lamp(7.6, -1.7, 18),
+		...lamp(-5.6, -1.7, 11),
+		...lamp(8.4, -1.7, 13),
 		{ type: 'light', name: 'Bar light', color: 0xffa95a, intensity: 9, distance: 7, decay: 2, pos: [-0.4, 2.2, -2.7] },
 		{ type: 'light', name: 'Pink glow', color: 0xff3d86, intensity: 11, distance: 10, decay: 2, pos: [0, 4, -2.6] },
 		{ type: 'light', name: 'Cyan glow', color: 0x2fd8ff, intensity: 12, distance: 10, decay: 2, pos: [8.1, 4.2, -2.5] },
@@ -132,8 +134,8 @@ module.exports = {
 		{ type: 'cylinder', name: 'Embers', color: 0x2a0f05, r: 0.3, h: 0.05, pos: [-1.9, 0.52, 2.6], emissive: 0xff5a1a, emissiveIntensity: 2.2, shadow: false, particles: { preset: 'fire' } },
 		{ type: 'light', name: 'Fire light', color: 0xff8a3a, intensity: 9, distance: 7, decay: 2, pos: [-1.9, 1.25, 2.6] },
 
-		plate('Stop rain', 0xffb02e, 1.5),
-		plate('Start rain', 0x4f9dff, 1.05)
+		plate('Stop rain', 0x3a2414, 1.5),
+		plate('Start rain', 0x14263f, 1.05)
 	],
 	graphs: {
 		'Fire bowl': { nodes: [node('ns1', 'wetzone', { label: 'Wet Zone', does: 'dries', radius: 1.7, strength: 1 })], edges: [] },
@@ -141,12 +143,14 @@ module.exports = {
 		'Start rain': rainButton('ns3', 0.85, 6)
 	},
 	generate: [
-		{ tool: 'set_material', on: 'Awning', args: { pattern: { name: 'stripes', colors: ['#a8201f', '#efe3cf'] }, patternScale: 2 } },
-		{ tool: 'set_material', on: 'Awning edge', args: { pattern: { name: 'stripes', colors: ['#a8201f', '#efe3cf'] }, patternScale: 2 } },
+		{ tool: 'set_material', on: 'Awning', args: { pattern: { name: 'stripes', colors: ['#a8201f', '#efe3cf'] } } },
+		{ tool: 'set_material', on: 'Awning edge', args: { pattern: { name: 'stripes', colors: ['#a8201f', '#efe3cf'] } } },
+		{ tool: 'set_uv', on: 'Awning', args: { rotation: 90, tiling: [1, 2] } },
+		{ tool: 'set_uv', on: 'Awning edge', args: { rotation: 90, tiling: [1, 2] } },
 		neon('Neon noodles', 'NOODLES', '#ff2f7d', 0.62, [0, 3.62, -3.78]),
 		neon('Neon inn', 'INN', '#23d9ff', 0.6, [8.1, 3.95, -3.78]),
-		label('Stop rain', 'Stop the rain'),
-		label('Start rain', 'Let it rain'),
+		label('Stop rain', 'Stop the rain', '#ffc861'),
+		label('Start rain', 'Let it rain', '#8fd0ff'),
 		{ tool: 'set_sky', on: 'Awning', args: { rain: { level: 0.9, puddles: 0.68, dry: 25 } } }
 	],
 	generateWaitMs: 1500

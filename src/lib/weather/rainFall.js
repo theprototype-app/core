@@ -13,7 +13,7 @@ const FALLS = 650;
 /** the same box for the Cinematic twin (cinematic/wetCover.js); fall in m/s */
 export const RAIN_BOX = Object.freeze({ wide: WIDE, high: HIGH, fall: (FALLS * HIGH) / 1000 });
 /** streaks, splash rings, thrown drops, drips off edges */
-const COUNT = { pc: [6500, 900, 700, 900], phone: [700, 160, 0, 0], quest: [600, 140, 0, 0] };
+const COUNT = { pc: [9000, 900, 900, 1200], phone: [700, 160, 0, 0], quest: [600, 140, 0, 0] };
 /** the lamps nearest to the viewer that light the drops: place + reach, colour x strength */
 const LAMPS = 4;
 const LAMP_AT = new Float32Array(LAMPS * 4);
@@ -61,7 +61,7 @@ const STREAK = /* glsl */ `
 		float far = length(p - cameraPosition);
 		vec3 side = normalize(cross(vec3(0.0, 1.0, 0.0), p - cameraPosition) + vec3(1e-5, 0.0, 0.0));
 		// never thinner than about a pixel: a far streak fades instead of flickering
-		p += side * position.x * (0.004 + 0.0011 * far) + vec3(0.0, position.y * (0.35 + 0.35 * seed.w), 0.0);
+		p += side * position.x * (0.004 + 0.0011 * far) + vec3((seed.x - 0.5) * 0.16, 1.0, (seed.z - 0.5) * 0.16) * position.y * (0.22 + 0.38 * seed.w);
 		vAt = position.xy * 2.0;
 		vFade = (1.0 - smoothstep(5.0, ${(WIDE / 2).toFixed(1)}, far)) * smoothstep(0.3, 1.2, far) * (0.5 + 0.5 * seed.w);
 		if (tpWet[1].w > 0.5 && p.y < topAt(p.xz)) vFade = 0.0;
@@ -135,7 +135,7 @@ const DRIP = /* glsl */ `
 		vec3 side = normalize(cross(vec3(0.0, 1.0, 0.0), p - cameraPosition) + vec3(1e-5, 0.0, 0.0));
 		vAt = position.xy * 2.0;
 		vFade = edge && low > -9e3 && p.y > low ? 1.0 - smoothstep(9.0, ${(WIDE / 2).toFixed(1)}, far) : 0.0;
-		p += side * position.x * (0.008 + 0.0011 * far) + vec3(0.0, position.y * (0.03 + 0.16 * t), 0.0);
+		p += side * position.x * (0.013 + 0.0013 * far) + vec3(0.0, position.y * (0.03 + 0.16 * t), 0.0);
 		vTone = toneAt(p) * 1.4;
 		gl_Position = vFade > 0.0 ? projectionMatrix * viewMatrix * vec4(p, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
 	}`;

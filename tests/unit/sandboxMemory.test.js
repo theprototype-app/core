@@ -209,7 +209,9 @@ describe('data from one slot to another', () => {
 		const sender = await foreign('kit:churn', { send: (text) => (receiver.callEntry('__take', text), 1) }, "globalThis.__send = (json) => { __bridge.call('send', 'x'.repeat(JSON.parse(json).v[0])); };");
 		sender.callEntry('__send', 1000);
 		expect(receiver.callEntry('__got')).toBeGreaterThan(1000);
+		await nextTask();
 		expect(() => sender.callEntry('__send', 9e6)).toThrow('too much data for one call');
+		await nextTask();
 		expect(receiver.callEntry('__got')).toBeLessThan(2000);
 		expect(receiver.disposed || sender.disposed).toBe(false);
 		receiver.callEntry('__take', 'x'.repeat(3e6)); // the app itself may pass more

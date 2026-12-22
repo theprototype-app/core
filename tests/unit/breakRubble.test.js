@@ -152,6 +152,41 @@ describe('rubble', () => {
 		expect(r.bodies).toBe(0);
 		r.free();
 	});
+	/** the lowest point of each chunk that only is a picture now */
+	const feet = (r) => [...r.chunks].filter((c) => !c.body).map((c) => c.now[1] - c.radius);
+	it('what is made a picture for the room does not hang in the air', () => {
+		const { it: thing, r, ids } = setup();
+		const b = { ...BUDGET.desktop, bodies: 12 };
+		thing.pose.position.y = 3;
+		// thrown up: slow at the top of its way, just when others need the room
+		for (const id of ids.slice(0, 12)) r.add(thing, [id], { v: [0, 6, 0], w: [0, 0, 0] }, b);
+		for (let i = 0; i < 42; i++) {
+			run(r, 1 / 60, b);
+			if (i > 31) r.add(thing, [ids[i - 18]], { v: [0, 0, 0], w: [0, 0, 0] }, b);
+		}
+		run(r, 6, b);
+		for (const y of feet(r)) expect(y).toBeLessThan(0.3);
+		r.free();
+	});
+	it('a picture falls when what it lay on goes', () => {
+		const { it: thing, r, ids } = setup();
+		const b = { ...BUDGET.desktop, bodies: 3 };
+		const low = r.add(thing, [ids[0]], { v: [0, 0, 0], w: [0, 0, 0] }, b);
+		run(r, 1.5, b);
+		// one on top of it
+		const top = r.add(thing, [ids[1]], { v: [0, 0, 0], w: [0, 0, 0] }, b, [low.now[0], low.now[1] + 0.45, low.now[2], 0, 0, 0, 1], thing.cut.get(ids[1]).center);
+		run(r, 2.5, b);
+		const lay = [...r.chunks].find((c) => c.ids[0] === ids[1]).now[1];
+		thing.pose.position.x = 5;
+		for (const id of ids.slice(5, 8)) r.add(thing, [id], { v: [0, 0, 0], w: [0, 0, 0] }, b);
+		expect(top.body).toBe(null);
+		expect(lay).toBeGreaterThan(low.now[1] + 0.05);
+		low.life = 0;
+		run(r, 4, b);
+		expect([...r.chunks].some((c) => c === low)).toBe(false);
+		expect([...r.chunks].find((c) => c.ids[0] === ids[1]).now[1]).toBeLessThan(lay - 0.05);
+		r.free();
+	});
 	it('knows the floor under a place, once it has stepped', () => {
 		const { it: thing, r, ids } = setup();
 		r.add(thing, ids.slice(0, 1), { v: [0, 0, 0], w: [0, 0, 0] }, BUDGET.desktop);

@@ -413,14 +413,14 @@ export function cellsFor(soup, how) {
 	if (how.pattern === 'wood') weight[how.grain && 'xyz'.includes(how.grain) ? 'xyz'.indexOf(how.grain) : axisOf(size, true)] = 0.16;
 	if (how.pattern === 'wood') return finer(soup, scatter(soup.corners, count, rnd, weight, 4), weight, how, rnd);
 	// stone: a few boulders, and nests of smaller pieces between them
-	const seeds = scatter(soup.corners, Math.ceil(count * 0.55), rnd, weight, 3);
+	const seeds = scatter(soup.corners, Math.ceil(count * 0.42), rnd, weight, 3);
 	const big = seeds.length;
 	while (seeds.length < count) {
 		const q = seeds[Math.floor(rnd() * big)];
 		const far = Math.sqrt(seeds.reduce((n, s) => (s === q ? n : Math.min(n, (s[0] - q[0]) ** 2 + (s[1] - q[1]) ** 2 + (s[2] - q[2]) ** 2)), Infinity));
 		let p = q;
 		for (let i = 0; i < 12 && p === q; i++) {
-			const near = q.map((v) => v + (rnd() - 0.5) * 1.1 * far);
+			const near = q.map((v) => v + (rnd() - 0.5) * 0.95 * far);
 			if (insideMesh(soup.corners, near)) p = near;
 		}
 		seeds.push(p === q ? scatter(soup.corners, 1, rnd, weight, 1)[0] : p);
@@ -578,7 +578,7 @@ function bricks(b, size, count, rnd) {
 				const from = half ? Math.max(0, i - 0.5) * wide : i * wide;
 				const to = half ? Math.min(cols, i + 0.5) * wide : (i + 1) * wide;
 				// some bricks snap: two pieces, a long and a short one
-				const snaps = rnd() < 0.3 && to - from > wide * 0.8 && spare > 0;
+				const snaps = rnd() < 0.45 && to - from > wide * 0.8 && spare > 0;
 				if (snaps) spare--;
 				const mid = snaps ? from + (to - from) * (rnd() < 0.5 ? 0.3 + rnd() * 0.12 : 0.58 + rnd() * 0.12) : to;
 				list.push({ row, layer, from, to: mid });

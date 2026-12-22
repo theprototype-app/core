@@ -241,12 +241,12 @@ export function crashAt(it, at, w, pieces, dv = 0, under = null) {
 		const [turn, far] = [rnd() * 6.283, spread * (0.2 + rnd() * 1.1)];
 		patches.push({ x: at.x + Math.cos(turn) * far, z: at.z + Math.sin(turn) * far, ground, turn: rnd() * 6.283, size: Math.min(3.2, Math.max(0.35, spread * (1.6 + rnd() * 1.8))), age: -rnd() * 0.8, life: LIES + cfg.debris, color: color.clone().lerp(new THREE.Color(0xb9b4aa), 0.65) });
 	}
-	const chips = Math.round((cfg.pattern === 'glass' ? 1.7 : 1) * (first ? 170 + hard * 420 : 14 + hard * 110) * few);
+	const chips = Math.round((cfg.pattern === 'glass' ? 1.7 : 1) * (first ? 170 + hard * 480 : 14 + hard * (110 + Math.min(160, pieces * 5))) * few);
 	// a wall as thin as a pot's breaks into flakes
 	const thin = it.web && it.cut && [...it.cut.values()].reduce((n, p) => n + p.volume, 0) < it.cut.size * size ** 3 * 0.25;
 	const shape = thin && cfg.pattern === 'stone' ? SHAPE.flake : (SHAPE[cfg.pattern] ?? SHAPE.stone);
 	// between the pieces and the grit: some as big as a fist
-	const fists = Math.round((first ? 30 + hard * 60 : hard * 9) * (few < 1 ? 0.5 : 1));
+	const fists = Math.round((first ? 34 + hard * 86 : hard * (10 + Math.min(40, pieces * 1.4))) * (few < 1 ? 0.5 : 1));
 	const lies = Math.min(cfg.debris, 40);
 	for (let i = 0; i < chips + fists; i++) {
 		if (bits.length >= CRUMBS * few) bits.shift();

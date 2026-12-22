@@ -44,7 +44,8 @@ export function clusters(ids, links, size) {
 
 /**
  * @typedef {{it: any, ids: number[], body: any, at: number[], born: number, life: number, volume: number, radius: number, shapes: number,
- *   was: number[], now: number[], still: boolean, speed: number[], done: boolean, drawn: number, worn?: (to: number) => boolean}} Chunk at = its middle, in the thing's own axes
+ *   was: number[], now: number[], still: boolean, speed: number[], done: boolean, drawn: number, worn?: (to: number) => boolean, turn?: number[],
+ *   on?: {c?: any, body?: any, ground?: any, at: number[]}[] | null}} Chunk at = its middle, in the thing's own axes; on = what it lay on when it became a picture
  */
 
 /** @param {any} RAPIER */
@@ -60,6 +61,7 @@ export function createRubble(RAPIER) {
 	let bodies = 0;
 	/** this world's own clock: it stands still when the run is paused */
 	let time = 0;
+	let looked = 0;
 	const _v = new THREE.Vector3();
 	const _q = new THREE.Quaternion();
 	const stats = { steps: 0, stepMs: 0 };
@@ -86,19 +88,82 @@ export function createRubble(RAPIER) {
 		} catch {}
 		c.body = null;
 	}
-	/** make room: what lies still stays there as a picture, the oldest first; only then does one in the air go @param {number} more shapes @param {any} b the budget */
-	function room(more, b) {
-		for (const slow of [0.02, 0.4, Infinity])
+	/** what a chunk lies on now: what it touches that is no part of the rubble, or lies lower @param {Chunk} c */
+	function lies(c) {
+		/** @type {NonNullable<Chunk['on']>} */
+		const on = [];
+		for (let i = 0; i < c.body.numColliders(); i++) {
+			const mine = c.body.collider(i);
+			qw.world.contactPairsWith(mine, (/** @type {any} */ other) => {
+				const body = other.parent();
+				if (body && (people.includes(body) || on.some((o) => o.body === body || o.c?.body === body))) return;
+				let meets = false;
+				qw.world.contactPair(mine, other, (/** @type {any} */ m) => (meets ||= m.numContacts() > 0));
+				if (!meets) return;
+				// (the ground has no body)
+				if (!body) return void on.push({ ground: other, at: [] });
+				const under = body.userData?.chunk;
+				// (one that sleeps rests, wedged between others too)
+				if (under && under.now[1] >= c.now[1] && !c.body.isSleeping()) return;
+				const t = body.translation();
+				on.push(under ? { c: under, at: under.now.slice(0, 3) } : { body, at: [t.x, t.y, t.z] });
+			});
+		}
+		return on;
+	}
+	/** is one of the things it lay on still there @param {Chunk} c */
+	const rests = (c) =>
+		(c.on ?? []).some(({ c: under, body, ground, at }) => {
+			if (ground) return ground.isValid();
+			if (under) return chunks.has(under) && Math.hypot(under.now[0] - at[0], under.now[1] - at[1], under.now[2] - at[2]) < 0.08;
+			if (!body.isValid()) return false;
+			const t = body.translation();
+			return Math.hypot(t.x - at[0], t.y - at[1], t.z - at[2]) < 0.08;
+		});
+	/** it stays where it lies without a body, and so does what lies on it, or that would fall into it @param {Chunk} c @param {NonNullable<Chunk['on']>} on @param {number} slow */
+	function picture(c, on, slow) {
+		/** @type {Set<Chunk>} */
+		const above = new Set();
+		for (let i = 0; i < c.body.numColliders(); i++)
+			qw.world.contactPairsWith(c.body.collider(i), (/** @type {any} */ other) => {
+				const o = other.parent()?.userData?.chunk;
+				if (o && o !== c && o.body && o.now[1] > c.now[1] && Math.hypot(...o.speed) <= slow) above.add(o);
+			});
+		const next = [...above].map((o) => ({ o, on: lies(o) })).filter((n) => n.on.some((l) => l.c === c));
+		c.on = on;
+		unbody(c);
+		c.was = c.now;
+		c.still = true;
+		for (const n of next) if (n.o.body) picture(n.o, n.on, slow);
+	}
+	/** pictures whose hold is gone fall again, a few at a time @param {any} b */
+	function drop(b) {
+		let few = 6;
+		for (const c of [...chunks]) {
+			if (c.body || c.done || rests(c)) continue;
+			if (few-- <= 0) return;
+			// no room without taking one out of the air: it waits for the next look
+			if (!room(Math.min(c.ids.length, b.low ? 10 : 36), b, false)) return;
+			chunks.delete(c);
+			c.done = true;
+			add(c.it, c.ids, { v: [0, 0, 0], w: [0, 0, 0] }, b, c.now, c.at, time - c.born);
+		}
+	}
+	/** make room: what lies still stays there as a picture, the oldest first; only then does one in the air go @param {number} more shapes @param {any} b the budget @param {boolean} [hard] no = nothing is taken out of the air */
+	function room(more, b, hard = true) {
+		const free = () => bodies + 1 <= b.bodies && shapes + more <= b.shapes;
+		for (const slow of hard ? [0.02, 0.4, Infinity] : [0.02, 0.4])
 			for (const c of chunks) {
-				if (bodies + 1 <= b.bodies && shapes + more <= b.shapes) return;
+				if (free()) return true;
 				if (!c.body || (!c.still && (time - c.born < 0.4 || Math.hypot(...c.speed) > slow) && slow < Infinity)) continue;
 				if (slow === Infinity) remove(c);
 				else {
-					unbody(c);
-					c.was = c.now;
-					c.still = true;
+					// (at the top of its way it is slow too, but lies on nothing)
+					const on = lies(c);
+					if (on.length) picture(c, on, slow);
 				}
 			}
+		return free();
 	}
 
 	/**
@@ -158,8 +223,10 @@ export function createRubble(RAPIER) {
 		bodies++;
 		/** @type {Chunk} */
 		const c = { it, ids, body, at, born: time - age, life: it.cfg.debris * (0.8 + 0.4 * random(it.cfg.seed + ids[0] * 7)()), volume, radius: radius * 1.75, shapes: made, was: [], now: [], still: false, speed: [0, 0, 0], done: false, drawn: NaN };
+		body.userData = { chunk: c };
 		c.was = c.now = poseOf(c);
 		c.speed = move.v;
+		c.turn = move.w;
 		chunks.add(c);
 		return c;
 	}
@@ -247,11 +314,17 @@ export function createRubble(RAPIER) {
 				for (const c of [...chunks]) {
 					if (c.done || !c.body) continue;
 					const v = c.body.linvel();
-					const dv = Math.hypot(v.x - c.speed[0], v.y - c.speed[1] - gravity * tick, v.z - c.speed[2]);
+					const slowed = Math.hypot(v.x - c.speed[0], v.y - c.speed[1] - gravity * tick, v.z - c.speed[2]);
+					// a column that tips over hits with its end, its middle hardly slows down
+					const w = c.body.angvel();
+					const was = c.turn ?? [0, 0, 0];
+					const tip = c.ids.length < SMALL ? 0 : Math.hypot(w.x - was[0], w.y - was[1], w.z - was[2]) * c.radius * 0.4;
+					c.turn = [w.x, w.y, w.z];
 					c.speed = [v.x, v.y, v.z];
 					c.was = c.now;
 					c.now = poseOf(c);
 					c.still = c.body.isSleeping();
+					const dv = Math.max(slowed, tip);
 					if (dv > CRACK * 0.5 && time - c.born > 0.05) {
 						landed(c, dv, dv > CRACK ? touching(c) : null);
 						if (dv > (c.ids.length < SMALL ? CRACK_SMALL : CRACK) && c.ids.length > 1 && !c.done && c.body) crack(c, b);
@@ -260,6 +333,10 @@ export function createRubble(RAPIER) {
 				}
 			}
 			for (const c of [...chunks]) if (time - c.born > c.life + FADE_S) remove(c);
+			if (time - looked > 0.12) {
+				looked = time;
+				drop(b);
+			}
 			return owed / tick;
 		},
 		/** the height of what lies under a place, null = nothing near @param {number[]} p @returns {number | null} */

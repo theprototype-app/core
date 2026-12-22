@@ -370,7 +370,7 @@ void hsStrand() {
 	float high = bed ? 0.05 : loose ? 1.15 : 0.12 + 0.6 * aRand.y + 0.3 * aRand.w, lift = bed || loose ? high : 0.4 + 0.35 * high;
 	float puff = hsForm.y * (1.0 - 0.93 * hsWet) * lift;
 	// short soaked hair cannot reach the middle of its lock: it would lie there like a star
-	pull *= mix(1.0, min(1.0, 0.3 * reach / max(length(lock), 1e-5)), hsWet);
+	pull *= mix(1.0, max(smoothstep(0.85, 0.95, hsView.w), min(1.0, 0.3 * reach / max(length(lock), 1e-5))), hsWet); // (spikes stand: theirs still meet)
 	off *= 1.0 - 0.7 * hsWet * smoothstep(0.05, 0.5, t) * min(1.0, 0.3 * reach / max(length(off), 1e-5)); // soaked: the locks draw together too
 	vec3 p = hsPoint(k) + off + lock * pull + up * puff * (1.0 - exp(-5.0 * t)) * (1.0 - 0.35 * t);
 	// curls turn together within a lock, and hang out straighter when wet

@@ -84,7 +84,8 @@ export function gridFor(width, height, detail, cap) {
 	const w = side(width);
 	const h = side(height);
 	const long = [14, 24, 34][Math.min(3, Math.max(1, Math.round(detail))) - 1];
-	let cell = Math.max(w, h) / long;
+	// the coarse one also stops at six centimetres (six cells at least): a pennant does not need a sail's grid
+	let cell = Math.max(w, h) / (long === 14 ? Math.min(14, Math.max(6, Math.max(w, h) / 0.06)) : long);
 	for (;;) {
 		const nu = Math.max(2, Math.round(w / cell) + 1);
 		const nv = Math.max(2, Math.round(h / cell) + 1);

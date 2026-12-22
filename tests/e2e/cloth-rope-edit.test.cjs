@@ -35,7 +35,7 @@ h.run(async () => {
 	});
 
 	// ---- 1
-	await A.page.mouse.click(200, 300); // the keys go to the scene
+	await tp(() => window.__ce.S.enableShiftAdd.set(true)); // the quick add is a choice in Settings
 	for (const [say, name, kind] of [['flag', 'Flag', 'cloth'], ['chain', 'Chain', 'rope']]) {
 		await A.page.keyboard.press('Shift+KeyA');
 		await A.page.locator('#add-search-input').waitFor({ state: 'visible', timeout: 15000 });

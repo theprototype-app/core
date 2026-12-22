@@ -83,7 +83,10 @@ export function createGeometry(command, uuid) {
     const soft = geometry === 'Cloth' || geometry === 'Rope' ? geometry : null;
     const make = soft && softNow();
     // (a caller that needs the object at once awaits loadSoft() first)
-    if (soft && !make) return void loadSoft().then(() => createGeometry(command, uuid));
+    if (soft && !make) {
+        loadSoft().then(() => createGeometry(command, uuid), () => {});
+        return null;
+    }
     if (make || archSpec || customGeometryBuilders[geometry] || geometryList.includes(geometry)) {
         /** @type {any} */
         let mesh;

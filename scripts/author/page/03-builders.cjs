@@ -147,6 +147,14 @@ module.exports = async function sectionBuilders(c) {
 			// 93: a portal's doorway / a checkpoint's pad (stamped with its record below)
 			else if (o.type === 'portal') geo = levelObjects.portalGeometry();
 			else if (o.type === 'checkpoint') geo = levelObjects.checkpointGeometry();
+			// plain triangles: positions and an index, flat shaded by default
+			else if (o.type === 'mesh') {
+				geo = new T.BufferGeometry();
+				geo.setAttribute('position', new T.Float32BufferAttribute(o.positions, 3));
+				geo.setIndex(o.index);
+				if (o.flatShading !== false) geo = geo.toNonIndexed();
+				geo.computeVertexNormals();
+			}
 			else if (o.type === 'cloth' || o.type === 'rope') {
 				const table = o.type === 'cloth' ? softMake.CLOTH_PRESETS : softMake.ROPE_PRESETS;
 				if (!Object.hasOwn(table, o.preset)) throw new Error('object "' + o.name + '": unknown ' + o.type + ' "' + o.preset + '" (' + Object.keys(table).join(' | ') + ')');

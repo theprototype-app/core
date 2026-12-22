@@ -73,7 +73,13 @@ describe('long hair in the Cinematic view', () => {
 		expect(out.vertex).toContain('aGuide');
 		expect(out.vertex).toContain('textureLoad');
 		expect(out.vertex).toContain('instanceIndex');
-		expect(out.fragment).toContain('vHairT');
+		expect(out.fragment).toContain('vHairA'); // the colour along the strand
+		// the stub has no lights, so nothing above reads the normal: build it as a colour of its own
+		const n = strandNodes({ W, T }, h.mesh.strandUniforms);
+		const bare = new W.MeshBasicNodeMaterial();
+		bare.positionNode = n.positionNode;
+		bare.colorNode = T.vec4(n.normalNode, n.roughnessNode);
+		expect(wgsl(bare, h.mesh.geometry).fragment).toContain('vHairT');
 		h.dispose();
 	});
 	it('the cover takes the strands while the view is on and gives the material back', () => {

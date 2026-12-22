@@ -5,7 +5,7 @@
 // resonated with the short components at its roll period and capsized; with it a rowing boat
 // rides the swell upright. The counterfactual is measured in the same file.
 import { describe, it, expect, beforeAll } from 'vitest';
-import RAPIER from '@dimforge/rapier3d-compat';
+import RAPIER from '@dimforge/rapier3d-simd-compat';
 import { bodySamples, applyBuoyancy, buoyancyOut, normalizeFloats } from '../../src/lib/sim/buoyancy.js';
 import { waterVolumes, normalizeWater } from '../../src/lib/water/volumes.js';
 import { ensureWaterRoot, beginWaterFrame, queryWater, resetWaterQuery } from '../../src/lib/sim/waterQuery.js';

@@ -1,0 +1,1 @@
+- **The physics engine is up to date (Rapier 0.21).** Fast things no longer fly through thin walls, bouncy things bounce evenly, and stacks stand steadier. Walking, riding on turning platforms, joints and sliding feel as before.

@@ -33,6 +33,7 @@
 import { fxCoverKind, DEFORM_COVERED } from './cinematicCore.js';
 import { deformSpecsOf } from '../vertexDeform.js';
 import { strandNodes } from './hairCover.js';
+import { furNodes } from './furCover.js';
 /** windCore.js GUST_RATES (rad/s), as the GLSL carries them: an import here would fetch the wind with every Cinematic view */
 const GUST_RATES = [1.9477874, 0.84823];
 
@@ -651,7 +652,7 @@ export function createFxCover(o) {
 
 	/** @param {any} m */
 	function undoDeform(m) {
-		for (const k of ['positionNode', 'normalNode', 'colorNode', 'roughnessNode']) delete m[k];
+		for (const k of ['positionNode', 'normalNode', 'colorNode', 'roughnessNode', 'maskNode']) delete m[k];
 		m.needsUpdate = true;
 		deforms.delete(m);
 	}
@@ -692,11 +693,12 @@ export function createFxCover(o) {
 				return;
 			}
 			try {
-				if (kind === 'strands') {
+				if (kind === 'strands' || kind === 'fur') {
 					if (!deforms.has(m)) {
-						Object.assign(m, strandNodes({ W, T }, obj.strandUniforms));
+						const d = m.defines ?? {};
+						Object.assign(m, kind === 'fur' ? furNodes({ T }, obj.furUniforms, obj.name === 'fur-shells', 'FUR_SKIN' in d, 'FUR_FIELD' in d) : strandNodes({ W, T }, obj.strandUniforms));
 						m.needsUpdate = true;
-						deforms.set(m, { mesh: obj, sig: 'strands' });
+						deforms.set(m, { mesh: obj, sig: kind });
 					}
 					liveDeform.add(m);
 					return;

@@ -81,6 +81,7 @@ function grow(mesh, holder, fur, l, many) {
 	mesh.updateWorldMatrix(true, false);
 	const even = skinned ? new THREE.Vector3(1, 1, 1) : stretch(mesh);
 	const uneven = Math.min(even.x, even.y, even.z) < 0.999;
+	if (skinned && !mesh.skeleton.boneTexture) mesh.skeleton.computeBoneTexture();
 	const position = read(g.attributes.position, 3);
 	if (uneven) for (let i = 0; i < position.length; i++) position[i] *= even.getComponent(i % 3);
 	let normals = g.attributes.normal;
@@ -158,7 +159,7 @@ function grow(mesh, holder, fur, l, many) {
 		fuCell: { value: 1 },
 		fuFlat: { value: 0 },
 		...(field ? { fuMap: { value: field.map }, fuArea: { value: field.where }, fuEye: { value: field.eye }, fuBase: { value: field.base } } : {}),
-		fuBones: { value: /** @type {any} */ (null) },
+		fuBones: { value: skinned ? mesh.skeleton.boneTexture : null },
 		fuBind: { value: skinned ? mesh.bindMatrix : new THREE.Matrix4() },
 		fuUnbind: { value: skinned ? mesh.bindMatrixInverse : new THREE.Matrix4() }
 	};
@@ -185,6 +186,7 @@ function grow(mesh, holder, fur, l, many) {
 		material.customProgramCacheKey = () => name + (field ? '1f' : '1');
 		const m = new THREE.Mesh(geometry, material);
 		m.name = name;
+		/** @type {any} */ (m).furUniforms = u;
 		m.userData.local = true;
 		m.matrixAutoUpdate = false;
 		m.frustumCulled = false; // its own tick knows where it stands
@@ -340,7 +342,7 @@ function grow(mesh, holder, fur, l, many) {
 			tick(performance.now());
 			look();
 			u.hsView.value.x = (camera.projectionMatrix.elements[5] * tall) / 2;
-			u.fuFlat.value = (target ? target.samples > 0 : renderer.getContext().getContextAttributes()?.antialias) ? 0 : 1;
+			u.fuFlat.value = (target ? target.samples > 0 : renderer.getContext?.()?.getContextAttributes?.()?.antialias) ? 0 : 1;
 			ball.copy(around);
 			const seen = shown && frustum.setFromProjectionMatrix(m4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth).intersectsSphere(ball);
 			const far = Math.max(0.05, ball.distanceToPoint(q3.setFromMatrixPosition(camera.matrixWorld)));

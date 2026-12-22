@@ -472,9 +472,12 @@ export default defineConfig({
 						// scene wind (files: group, never add): the wind, scattered plants in it, Wind Sway and Flowing Water load together with
 						// the first scene that has any (wind/windField.js needWind is the door). ONE lazy file. Plain JS only.
 						{ name: 'wind-run', priority: 50, test: /[\\/]src[\\/]lib[\\/](wind[\\/](windRuntime|windCore|scatterWind)|motion[\\/](swayNodes|swayCore))\.js$/ },
-						// hair and fur (files: group, never add): one light model, one door (hair/hairRuntime.js). The drawing, the records and
-						// their edits in ONE lazy file, with the Inspector's rows for them (they have no styles; alone they would be a file more).
-						{ name: 'coat-run', priority: 50, test: /[\\/]src[\\/](lib[\\/](hair[\\/](hairRuntime|hairStrands|hairShader|strandsCore|hairCore|hairActions)|fur[\\/](furRuntime|furShader|coatCore|furCore|furActions))\.js|components[\\/]menu[\\/]inspector[\\/](ObjectWetRows|HairRows|FurRows)\.svelte)$/ },
+						// hair, fur and wet surfaces (files: group, never add): one light model that reads the wetness, so their drawing rides
+						// ONE lazy file, fetched with the first scene that has any (arrayTick.js, weather/wetGate.js). Plain JS only. Their
+						// records and the rain's sums are read by the Inspector and the agent's fields too: a small file beside it, or those
+						// would fetch the drawing.
+						{ name: 'coat-record', priority: 51, test: /[\\/]src[\\/]lib[\\/](hair[\\/]hairCore|fur[\\/]furCore|weather[\\/]rainMath)\.js$/ },
+						{ name: 'coat-run', priority: 50, test: /[\\/]src[\\/]lib[\\/](hair[\\/](hairRuntime|hairStrands|hairShader|strandsCore)|fur[\\/](furRuntime|furShader|coatCore)|weather[\\/]wetRuntime)\.js$/ },
 						{ name: 'sandbox-engine', priority: 50, includeDependenciesRecursively: true, test: /([\\/]node_modules[\\/]quickjs-emscripten-core[\\/]|[\\/]src[\\/]lib[\\/]sandbox[\\/]guest(Sources|Math|Rig)\.js$)/ }
 					]
 				}

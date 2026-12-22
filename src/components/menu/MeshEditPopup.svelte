@@ -78,6 +78,7 @@
 	} from '$lib/meshEdit';
 	import { undo, redo, canUndo, canRedo } from '$lib/history';
 	import { pathGestureKeys, faceEditObject, faceEditHighlight, faceEditHoverTri, faceEditAmount, faceEditOp, faceAutoApply, faceEditGranularity, faceEditSelectedTris, faceGizmoSpace, meshGizmoEnabled, meshEditWireframe, meshEditHotkeys, meshEditOutline, meshEditTriWire, faceEditSubmode, edgeEditSelected, opAdjustState, meshHealthLine, meshHealthFacts, edgeCreaseAmount } from '$lib/faceEditState';
+	import { aiEnabled } from '$lib/ai/providers';
 	import { faceEditNow, withFaceEdit } from '$lib/faceEditLazy';
 	/** 102-boot-diet-2: an op adjust only opens inside a session (faceEdit loaded); false = refused, as before
 	 * @param {Parameters<typeof import('$lib/faceEdit').beginOpAdjust>} args @returns {boolean} */
@@ -277,6 +278,16 @@
 	/** @param {any} cmd */
 	function runSelectCmd(cmd) {
 		if (cmd.run()) flash(cmd.id);
+	}
+
+	/** something is picked in the current mode, so "Change with AI" has a part to talk about */
+	const hasPick = $derived(mode === 'edges' ? $edgeEditSelected.length > 0 : mode === 'vertices' ? $vertexSelectionSize > 0 : $faceEditSelectedTris.length > 0);
+	/** open the Assistant with the request started; the AI reads the pick itself. Edit Mesh stays open. */
+	async function changeWithAi() {
+		const uuid = $faceEditObject || $editingObject;
+		const name = uuid ? $objectsGroup?.getObjectByProperty('uuid', uuid)?.name : '';
+		const { seedAssistant, pickedRequest } = await import('$lib/chat/composerSeed.js');
+		seedAssistant(pickedRequest(mode === 'edges' ? 'edges' : mode === 'vertices' ? 'vertices' : 'faces', name));
 	}
 
 	// M6: whole-mesh cleanup commands — they act on the OBJECT, not the pick
@@ -1037,6 +1048,17 @@
 				>
 			{/each}
 		</div>
+		{#if $aiEnabled}
+			<div class="tbx-row">
+				<button
+					id="mesh-change-with-ai"
+					class="tbx-cmd"
+					disabled={!hasPick}
+					title={hasPick ? 'Open the Assistant to change only what is picked. A connected AI app sees the pick too: ask it to change what you picked.' : `Pick ${mode === 'edges' ? 'an edge' : mode === 'vertices' ? 'a vertex' : 'a face'} first`}
+					onclick={changeWithAi}>Change with AI…</button
+				>
+			</div>
+		{/if}
 		{#if mode === 'faces'}
 			<!-- 110-named-parts: PARTS = selections saved on the mesh under a name (not a material: a face can be in
 			     several). Select brings a part back as the pick; + / - add or take away the pick; the name renames on

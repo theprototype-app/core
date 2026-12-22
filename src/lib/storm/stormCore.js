@@ -146,7 +146,7 @@ export function boltShape(seed, maxSegments) {
 		for (let i = 0; i < count; i++) {
 			const at = Math.floor((0.08 + 0.72 * r()) * (from.length - 1));
 			const a = from[at], turn = r() * Math.PI * 2, reach = len * (0.4 + 0.6 * r());
-			const lean = 0.35 + 0.5 * r();
+			const lean = 0.5 + 0.8 * r();
 			const b = [a[0] + Math.cos(turn) * reach * lean, Math.max(0.02, a[1] - reach), a[2] + Math.sin(turn) * reach * lean];
 			const ua = u0 + ((u1 - u0) * at) / (from.length - 1);
 			out.push({ pts: path(a, b, levels, 0.38), width, ua, ub: Math.min(1, ua + reach) });

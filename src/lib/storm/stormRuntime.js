@@ -107,8 +107,8 @@ function boltTexture() {
 
 // ---- meshes ------------------------------------------------------------------------------------------------------
 
-const RINGS = 14;
-const SIDES = 48;
+const RINGS = 22;
+const SIDES = 72;
 
 /** Half a sphere of radius 1 whose uv is a flat cloud layer seen from below, so the clouds run to the horizon. */
 function skyGeometry() {
@@ -185,8 +185,8 @@ function dispose() {
 const A = new THREE.Vector3();
 const B = new THREE.Vector3();
 const VIEW = new THREE.Vector3();
-const SIDE = new THREE.Vector3();
 const PREV = new THREE.Vector3();
+const END = new THREE.Vector3();
 
 /** The bolt's ribbons for this eye. @param {any} mesh @param {Strike} strike @param {any} eye @param {number} far */
 function layBolt(mesh, strike, eye, far) {
@@ -201,38 +201,52 @@ function layBolt(mesh, strike, eye, far) {
 	const pos = new Float32Array(n * 12), uv = new Float32Array(n * 8), color = new Float32Array(n * 16);
 	const index = new Uint16Array(n * 6);
 	const d = shape.data;
-	const point = (/** @type {number} */ i, /** @type {any} */ out) => out.set(strike.x + d[i] * spread, strike.y + d[i + 1] * height, strike.z + d[i + 2] * spread);
-	const side = (/** @type {number} */ s) => {
-		const i = s * shape.stride;
-		point(i, A);
-		point(i + 3, B);
-		VIEW.copy(eye).sub(A);
-		return SIDE.copy(B).sub(A).cross(VIEW).normalize();
+	/** joint `s` of the run first..last: where segment s starts, or where the last one ends @param {number} s @param {any} out */
+	const point = (s, out) => {
+		const i = s < last ? s * shape.stride : (last - 1) * shape.stride + 3;
+		return out.set(strike.x + d[i] * spread, strike.y + d[i + 1] * height, strike.z + d[i + 2] * spread);
 	};
-	const joined = (/** @type {number} */ s) => {
+	/** does segment s start where segment s - 1 ends @param {number} s */
+	const joined = (s) => {
 		if (s <= 0 || s >= n) return false;
 		const i = s * shape.stride, p = i - shape.stride;
 		return d[p + 3] === d[i] && d[p + 4] === d[i + 1] && d[p + 5] === d[i + 2];
 	};
-	const end = new THREE.Vector3();
+	let first = 0, last = 0;
+	/** Across the ribbon at joint `s`. Its direction is read over a few joints either way: the halo is wider than one
+	 * segment is long, and a ribbon that turned at every joint would fold over itself into bright stars.
+	 * @param {number} s @param {any} out */
+	const across = (s, out) => {
+		point(Math.max(first, s - 4), A);
+		point(Math.min(last, s + 4), B);
+		VIEW.copy(eye).sub(A);
+		return out.copy(B).sub(A).cross(VIEW).normalize();
+	};
 	for (let s = 0; s < n; s++) {
 		const i = s * shape.stride, v = s * 4;
-		// a joint is shared by both segments, so the ribbon has no gaps and no bright beads
-		const own = side(s).clone();
-		if (joined(s)) PREV.copy(end);
-		else PREV.copy(own);
-		if (joined(s + 1)) end.copy(own).add(side(s + 1)).normalize();
-		else end.copy(own);
-		point(i, A);
-		point(i + 3, B);
-		const w = half * (0.35 + 0.65 * d[i + 6]);
-		for (const [k, p, q, sign] of /** @type {[number, any, any, number][]} */ ([[0, A, PREV, -1], [1, A, PREV, 1], [2, B, end, -1], [3, B, end, 1]])) {
-			pos[(v + k) * 3] = eye.x + (p.x + q.x * w * sign - eye.x) * squeeze;
-			pos[(v + k) * 3 + 1] = eye.y + (p.y + q.y * w * sign - eye.y) * squeeze;
-			pos[(v + k) * 3 + 2] = eye.z + (p.z + q.z * w * sign - eye.z) * squeeze;
+		if (!joined(s)) {
+			first = s;
+			last = s + 1;
+			while (joined(last)) last++;
+			across(s, END);
+		}
+		PREV.copy(END);
+		across(s + 1, END);
+		const w = d[i + 6];
+		// thin and faint towards a tip; the trunk narrows in its last few joints, where it meets the ground
+		const next = s + 1 < last ? d[i + shape.stride + 6] : first === 0 ? 0.15 : 0;
+		const a = first === 0 ? Math.min(w, 0.15 + (last - s) * 0.2) : w;
+		const b = first === 0 ? Math.min(next, 0.15 + (last - s - 1) * 0.2) : next;
+		point(s, A);
+		point(s + 1, B);
+		for (const [k, p, q, sign, e] of /** @type {[number, any, any, number, number][]} */ ([[0, A, PREV, -1, a], [1, A, PREV, 1, a], [2, B, END, -1, b], [3, B, END, 1, b]])) {
+			const wide = half * (0.2 + 0.8 * e) * sign;
+			pos[(v + k) * 3] = eye.x + (p.x + q.x * wide - eye.x) * squeeze;
+			pos[(v + k) * 3 + 1] = eye.y + (p.y + q.y * wide - eye.y) * squeeze;
+			pos[(v + k) * 3 + 2] = eye.z + (p.z + q.z * wide - eye.z) * squeeze;
 			uv[(v + k) * 2] = sign < 0 ? 0 : 1;
 			uv[(v + k) * 2 + 1] = 0.5;
-			color.set([1, 1, 1, 0.25 + 0.75 * d[i + 6]], (v + k) * 4);
+			color.set([1, 1, 1, Math.min(1, e * 1.25)], (v + k) * 4);
 		}
 		index.set([v, v + 1, v + 2, v + 1, v + 3, v + 2], s * 6);
 	}
@@ -251,11 +265,14 @@ function layBolt(mesh, strike, eye, far) {
 function layGlow(mesh, strike, eye) {
 	A.set(strike.x - eye.x, Math.min(1100, Math.max(140, strike.distance * 0.55)) * 0.8, strike.z - eye.z).normalize();
 	const pos = mesh.geometry.attributes.position, color = mesh.geometry.attributes.color;
-	const tight = strike.kind === 'sheet' ? 5 : 9;
+	// bright close around the bolt, a wide soft light over the rest; a sheet has no core
+	const core = strike.kind === 'sheet' ? 0.35 : 1;
 	for (let i = 0; i < pos.count; i++) {
 		const dot = pos.getX(i) * A.x + pos.getY(i) * A.y + pos.getZ(i) * A.z;
-		const near = Math.exp((dot - 1) * tight);
-		color.setW(i, Math.min(1, 0.12 + near) * Math.min(1, 0.25 + pos.getY(i) / 0.1));
+		const near = 0.05 + 0.32 * Math.exp((dot - 1) * 2.5) + core * Math.exp((dot - 1) * 22);
+		// it thins out into the haze at the horizon, never a line
+		const low = Math.min(1, pos.getY(i) / 0.14);
+		color.setW(i, Math.min(1, near) * low * low * (3 - 2 * low));
 	}
 	color.needsUpdate = true;
 }
@@ -278,6 +295,7 @@ function lower() {
 	const hemi = scene.getObjectByName('env-rig-hemi');
 	if (raised.has('hemi') && hemi) raise('hemi', hemi, 'intensity', 0);
 	if (raised.has('env')) raise('env', scene, 'environmentIntensity', 0);
+	for (const c of ['r', 'g', 'b']) if (raised.has('fog' + c) && scene.fog?.color) raise('fog' + c, scene.fog.color, c, 0);
 	raised.clear();
 	k.light.intensity = 0;
 }
@@ -512,13 +530,16 @@ function draw(now, eye, far) {
 		TINT.set(safeFlashColor(top.storm.color));
 		k.glow.position.copy(eye);
 		k.glow.scale.setScalar(sky * 0.99);
-		k.glow.material.color.copy(TINT).multiplyScalar(level * 1.1);
+		k.glow.material.color.copy(TINT).multiplyScalar(level * 1.5);
 		const reach = 1 / (1 + top.strike.distance / 1800);
 		k.light.color.copy(TINT);
 		k.light.position.set(top.strike.x, 0, top.strike.z).normalize().multiplyScalar(60).setY(45);
-		k.light.intensity = level * 3.2 * reach;
+		k.light.intensity = level * 2.6 * reach;
 		const hemi = k.scene.getObjectByName('env-rig-hemi');
-		if (hemi) raise('hemi', hemi, 'intensity', level * 0.7 * reach);
+		if (hemi) raise('hemi', hemi, 'intensity', level * 1.5 * reach);
+		// the haze between here and there lights up too
+		const fog = k.scene.fog?.color;
+		if (fog) for (const c of /** @type {const} */ (['r', 'g', 'b'])) raise('fog' + c, fog, c, TINT[c] * level * 0.12 * reach);
 		if (k.scene.environment) raise('env', k.scene, 'environmentIntensity', level * 0.5 * reach);
 	} else if (raised.size || k.light.intensity) lower();
 

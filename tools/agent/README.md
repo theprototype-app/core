@@ -131,6 +131,7 @@ the tool catalog by `npm run catalog`, never edited by hand:
 | `set_physics` | Set physics |  |
 | `create_joints` | Add physics joints |  |
 | `control_simulation` | Run or stop the simulation |  |
+| `build_with_code` | Build with a program |  |
 | `install_modules` | Install modules |  |
 | `pending_offers` | List questions the app is asking |  |
 | `panels` | Panels |  |
@@ -368,6 +369,7 @@ The `permission` rows today (made from the catalog):
 | tool | needs |
 |---|---|
 | `bake_light` | free; do: bake = prepare only |
+| `build_with_code` | prepare only |
 | `clear_scene` | prepare only |
 | `create_post_graph` | prepare only |
 | `create_shader` | free; scene: true, the default for every object = prepare only |

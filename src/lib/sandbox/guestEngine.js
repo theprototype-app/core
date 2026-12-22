@@ -343,7 +343,7 @@ export function withClock(src) {
 	// instruction and ask the handler themselves (counting them would cost a fifth of every script's speed); they are
 	// found in a first pass over it. Its other loops are counted: how long they are is up to the script
 	// (a name looked up along a chain of objects, or among names that share a place in a table)
-	// Not counted: the flat ones that write. They lay out the arguments and variables of one call, 65,535 at most
+	// Not counted: the flat ones before that table. They lay out the arguments and variables of a call that starts, 65,535 at most
 	let interpreter = 0;
 	p = code.rest;
 	for (let i = 0, most = 0; i < code.count; i++) {
@@ -354,7 +354,7 @@ export function withClock(src) {
 	let polls = 0;
 	/** where the interpreter's own two loops start @type {Set<number> | null} */
 	let dispatch = null;
-	/** its loops that write, with no loop or call inside @type {Set<number>} */
+	/** its loops before those that write, with no loop or call inside @type {Set<number>} */
 	const copies = new Set();
 	/** @type {(Uint8Array | number[])[]} */
 	const bodies = [];
@@ -439,6 +439,7 @@ export function withClock(src) {
 		if (looking) {
 			if (!looking.size) throw new Error('the script engine has no interpreter this can read');
 			dispatch = looking;
+			for (const loop of copies) if (loop > Math.min(...dispatch)) copies.delete(loop);
 			p = from;
 			i--;
 			continue;

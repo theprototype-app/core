@@ -22,9 +22,10 @@ beforeEach(async () => {
 
 let n = 0;
 /** one value script, compiled and run: how long it took and what came of it */
-function timed(body) {
-	markMadeHere(body);
+function timed(text) {
 	const key = 'time-' + ++n;
+	const body = text + '\n// ' + key; // a code that was stopped is refused at once when it comes again: each try is its own
+	markMadeHere(body);
 	let out;
 	const t = performance.now(), cpu = process.threadCpuUsage?.();
 	try {
@@ -38,7 +39,7 @@ function timed(body) {
 	return { ms: used ? Math.min(ms, (used.user + used.system) / 1000) : ms, out };
 }
 /** the entry's 250 ms, the time the engine gets to stop by itself, and room for a loaded machine */
-const MOST = 700;
+const MOST = 450;
 
 // each takes from one to a few seconds without the check (finite, so a red run ends)
 const SLOW = {
@@ -54,6 +55,7 @@ const SLOW = {
 	'a name looked up along a long chain': `let o = {}; for (let i = 0; i < 50000; i++) o = Object.create(o); ${'o.zz;'.repeat(4000)} return 1;`,
 	'built-ins that call each other': `let p = {}; for (let i = 0; i < 300; i++) p = new Proxy(p, {}); const f = () => { ${'p.x;'.repeat(8000)} }; for (let i = 0; i < 20; i++) f(); return 1;`,
 	'calls with many arguments': `const a = Array(60000).fill(1), f = () => 1; const g = new Function('f', 'a', ${JSON.stringify('f(...a);f.apply(null,a);'.repeat(4000))}); for (let i = 0; i < 20; i++) g(f, a); return 1;`,
+	'the bits of a big number turned round': `const p = (1n << 1040000n) - 1n; ${'~p;'.repeat(20000)} return 1;`,
 	'a pattern that backtracks': `return /^(a+)+$/.test('a'.repeat(29) + 'b') ? 1 : 0;`,
 	'a sort without a compare function': `const a = [], p = 'y'.repeat(20000); for (let i = 0; i < 1500; i++) a.push(p + ((i * 7919) % 1500)); for (let k = 0; k < 20; k++) a.toSorted(); return a.length;`
 };
@@ -84,8 +86,8 @@ describe('the loop guard', () => {
 	};
 	for (const [name, reset] of Object.entries(cases))
 		it('keeps its count: ' + name, { retry: 2 }, () => {
-			const id = 'guard-' + name + ++n; // (on a loaded machine the honest part alone can take too long)
-			const code = LOOP.replace('RESET', reset);
+			const id = 'guard-' + name + ++n;
+			const code = LOOP.replace('RESET', reset) + '\n// ' + id; // (on a loaded machine the honest part alone can take too long)
 			markMadeHere(code);
 			const out = runScriptValue(id, code, {}, 0, []);
 			console.log(name, out, badge(id));

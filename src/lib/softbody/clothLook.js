@@ -9,9 +9,9 @@ import * as THREE from 'three';
 /** weave = metres from yarn to yarn (0 = none), yarn = how uneven, crease = depth of the fine creases, through = light let through, fuzz = the soft rim
  * @type {Record<string, {weave: number, yarn: number, crease: number, through: number, fuzz: number}>} */
 const LOOKS = {
-	silk: { weave: 0.0009, yarn: 0.05, crease: 0.35, through: 0.55, fuzz: 0.05 },
-	cotton: { weave: 0.0016, yarn: 0.13, crease: 0.5, through: 0.5, fuzz: 0.2 },
-	canvas: { weave: 0.0026, yarn: 0.17, crease: 0.32, through: 0.22, fuzz: 0.12 },
+	silk: { weave: 0.0009, yarn: 0.03, crease: 0.35, through: 0.55, fuzz: 0.05 },
+	cotton: { weave: 0.0016, yarn: 0.07, crease: 0.5, through: 0.5, fuzz: 0.2 },
+	canvas: { weave: 0.0026, yarn: 0.09, crease: 0.32, through: 0.22, fuzz: 0.12 },
 	leather: { weave: 0, yarn: 0, crease: 0.4, through: 0, fuzz: 0 }
 };
 
@@ -88,7 +88,9 @@ if (tpClothA.x > 0.0) {
 	float slub = tpCN(vec2(tpAt.x * 5.0 + tpCH(yarn.yy) * 40.0, yarn.y)) + tpCN(vec2(yarn.x, tpAt.y * 5.0 + tpCH(yarn.xx + 3.0) * 40.0));
 	slub = mix(slub, 1.0, smoothstep(tpClothA.x * 0.8, tpClothA.x * 3.0, tpPx));
 	float wash = tpCN(tpAt * 2.3) * 0.6 + tpCN(tpAt * 9.0) * 0.4;
-	diffuseColor.rgb *= 1.0 + tpClothA.y * ((slub - 1.0) * 1.3 + (wash - 0.5) * 1.2);
+	diffuseColor.rgb *= 1.0 + tpClothA.y * ((slub - 1.0) * 1.3 + (wash - 0.5) * 2.2);
+	// round a tear it is worn pale and a little dirty
+	diffuseColor.rgb *= 1.0 + 0.22 * max(tpCloth.z, 0.0) * (tpCN(tpAt * 14.0) - 0.35);
 }
 #endif
 `;
@@ -108,7 +110,10 @@ const NORMAL = /* glsl */ `
 		float up = mod(turn.x + turn.y, 2.0);
 		vec2 round2 = cos(fract(w) * PI);
 		slope -= round2 * vec2(up, 1.0 - up) * 0.55 * show;
-		diffuseColor.rgb *= 1.0 - 0.28 * show * (1.0 - sin(fract(w.x) * PI) * sin(fract(w.y) * PI));
+		// the small dark gaps where four yarns meet
+		vec2 meet = abs(fract(w) - 0.5) * 2.0;
+		diffuseColor.rgb *= 1.0 - 0.45 * show * smoothstep(0.72, 0.98, min(meet.x, meet.y));
+		diffuseColor.rgb *= 1.0 - 0.2 * show * (1.0 - sin(fract(w.x) * PI) * sin(fract(w.y) * PI));
 	}
 	// the directions of u and v on screen
 	vec3 px = dFdx(vViewPosition), py = dFdy(vViewPosition);
@@ -138,7 +143,7 @@ void tpClothDirect(const in IncidentLight directLight, const in vec3 geometryPos
 	float nl = dot(geometryNormal, directLight.direction);
 	// it passes the dye, so it comes out deeper in colour
 	vec3 dyed = material.diffuseColor * sqrt(max(material.diffuseColor, vec3(0.0)));
-	reflectedLight.directDiffuse += tpClothA.w * (0.25 + 1.4 * smoothstep(-0.4, 1.0, -nl)) * directLight.color * dyed * RECIPROCAL_PI * PI;
+	reflectedLight.directDiffuse += tpClothA.w * (0.4 + 1.25 * smoothstep(-0.4, 0.8, -nl)) * directLight.color * dyed * RECIPROCAL_PI * PI;
 	float rim = 1.0 - saturate(dot(geometryNormal, geometryViewDir));
 	reflectedLight.directDiffuse += tpClothB.x * rim * rim * rim * saturate(nl * 0.7 + 0.3) * directLight.color * material.diffuseColor;
 }

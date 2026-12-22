@@ -8,6 +8,9 @@ const EATEN = 0.34;
 const JOINTS = 5;
 export const THREAD_VERTS = JOINTS * 2 + 1;
 
+/** threads in a clump, about */
+const CLUMP = 7;
+
 /** the same dice for the same place on every device @param {number} i @param {number} k */
 const dice = (i, k) => {
 	const r = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453;
@@ -178,13 +181,18 @@ export function tornPlan(s, uvAt, o) {
 	/** @type {number[]} */
 	const how = [];
 	edges.forEach((e, i) => {
-		const many = Math.floor(per * (o.smooth ? 0.6 : 1) * (0.1 + 3 * tuft(e.a) ** 3) + dice(i, 3) * (o.smooth ? 0.75 : 1));
+		// real cloth keeps a plain rough line for most of a tear; its threads hang together in clumps, with a stray one between
+		const worn = per * (0.35 + 1.3 * tuft(e.a));
+		const clump = dice(i, 3) < worn / CLUMP;
+		const many = clump ? Math.round(CLUMP * (0.7 + 0.6 * dice(i, 5))) : dice(i, 6) < worn * 0.05 ? 1 : 0;
+		const mid = 0.3 + 0.4 * dice(e.b * 5 + e.a, 20);
+		const [lean, bend, size] = [(dice(e.a, 30) - 0.5) * 2.6, dice(e.b * 7 + e.a, 40), dice(e.a * 13 + e.b, 10)];
 		for (let k = 0; k < many; k++) {
-			const r = dice(e.a * 13 + e.b, 10 + k);
-			// a few hang out far; where the weave itself comes apart (clothLook.js) the short fluff is that
-			const long = ((o.smooth ? 0.016 : 0.006) + 0.03 * r ** 2 + 0.11 * r ** 9) * (0.4 + o.fray * 1.2);
+			const r = dice(e.a * 13 + e.b, 11 + k);
+			// those of one clump are about as long as each other and bend the same way
+			const long = (clump ? 0.018 + 0.05 * size ** 2 : 0.015 + 0.09 * size ** 5) * (0.65 + 0.5 * r) * (0.4 + o.fray * 1.2);
 			thread.push(e.a, e.b, e.c);
-			how.push(dice(e.b * 5 + e.a, 20 + k), long, (dice(e.a, 30 + k) - 0.5) * 4, dice(e.b * 7 + e.a, 40 + k));
+			how.push(clump ? mid + (dice(e.b, 50 + k) - 0.5) * 0.6 : mid, long, lean + (dice(e.a, 70 + k) - 0.5) * 0.7, Math.min(0.999, bend * 0.8 + 0.2 * dice(e.b, 90 + k)));
 			const v = count + (thread.length / 3 - 1) * THREAD_VERTS;
 			// facing the way its sheet faces, so the light finds the same side of both
 			for (let j = 0; j < JOINTS - 1; j++) index.push(v + j * 2, v + j * 2 + 2, v + j * 2 + 1, v + j * 2 + 1, v + j * 2 + 2, v + j * 2 + 3);

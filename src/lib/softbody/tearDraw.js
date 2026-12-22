@@ -190,7 +190,7 @@ export function tornPlan(s, uvAt, o) {
 	const how = [];
 	edges.forEach((e, i) => {
 		// real cloth keeps a plain rough line for most of a tear; its threads hang together in clumps, with a stray one between
-		const worn = per * (0.35 + 1.3 * tuft(e.a));
+		const worn = per * 3 * Math.max(0, tuft(e.a) - 0.5);
 		const clump = dice(i, 3) < worn / CLUMP;
 		const many = clump ? Math.round(CLUMP * (0.7 + 0.6 * dice(i, 5))) : dice(i, 6) < worn * 0.05 ? 1 : 0;
 		const mid = 0.3 + 0.4 * dice(e.b * 5 + e.a, 20);
@@ -208,8 +208,12 @@ export function tornPlan(s, uvAt, o) {
 			for (let q = 0; q < THREAD_VERTS; q++) uv.push(e.uv[0], e.uv[1]), loose.push(-1);
 		}
 	});
+	const frayed = new Float32Array(count);
+	for (let v = 0; v < count; v++) frayed[v] = (tuft(spot[v * 3]) + tuft(spot[v * 3 + 1])) / 2;
 	return {
 		count,
+		/** 0..1, how frayed each vertex's place is: the shader keeps a clean edge where no threads hang */
+		frayed,
 		verts: count + (thread.length / 3) * THREAD_VERTS,
 		spot: new Uint32Array(spot),
 		eat: new Float32Array(eat),

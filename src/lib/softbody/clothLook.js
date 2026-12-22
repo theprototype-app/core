@@ -9,19 +9,22 @@ import * as THREE from 'three';
 /** weave = metres from yarn to yarn (0 = none), yarn = how uneven, crease = depth of the fine creases, through = light let through, fuzz = the soft rim
  * @type {Record<string, {weave: number, yarn: number, crease: number, through: number, fuzz: number}>} */
 const LOOKS = {
-	silk: { weave: 0.0013, yarn: 0.05, crease: 0.6, through: 0.55, fuzz: 0.05 },
-	cotton: { weave: 0.0022, yarn: 0.1, crease: 0.85, through: 0.5, fuzz: 0.2 },
-	canvas: { weave: 0.0026, yarn: 0.09, crease: 0.5, through: 0.22, fuzz: 0.12 },
+	silk: { weave: 0.0011, yarn: 0.05, crease: 0.6, through: 0.55, fuzz: 0.05 },
+	cotton: { weave: 0.0017, yarn: 0.1, crease: 0.85, through: 0.5, fuzz: 0.2 },
+	canvas: { weave: 0.0021, yarn: 0.09, crease: 0.5, through: 0.22, fuzz: 0.12 },
 	leather: { weave: 0, yarn: 0, crease: 0.4, through: 0, fuzz: 0 }
 };
 
 const VERT_PARS = /* glsl */ `
 attribute float tpFray;
+attribute vec4 tpPull;
 varying vec3 tpCloth;
+varying vec4 tpTaut;
 uniform vec2 tpClothSize;
 `;
 const PARS = /* glsl */ `
 varying vec3 tpCloth; // metres along the cloth's u and v, 1 on a torn edge falling to 0 half a cell in, -1 on a thread
+varying vec4 tpTaut; // the pull in the cloth (along u, between, along v: a line has a direction and no sign), how frayed it is here
 uniform vec4 tpClothA; // yarn pitch, unevenness, crease, light through
 uniform vec4 tpClothB; // fuzz, metres from a torn edge to where tpCloth.z is 0, how far it frays
 float tpCH(vec2 p) {
@@ -45,6 +48,25 @@ float tpCrease(vec2 p) {
 	float d = tpCN(p * vec2(8.0, 1.3) + bend * 1.2 + 31.0) * (0.3 + 1.4 * tpCN(p * 1.7 + 4.0));
 	return d * 0.035 + a * 0.008 + b * b * 0.0026 + c * 0.0014;
 }
+// where it is pulled it creases along the pull, out from what holds it and from the ends of its tears
+float tpPulled(vec2 p) {
+	float all = tpTaut.x + tpTaut.z;
+	if (all < 0.03) return 0.0;
+	float sum = 0.0, h = 0.0;
+	for (int k = 0; k < 6; k++) {
+		float turn = float(k) * 0.5235988;
+		vec2 e = vec2(cos(turn), sin(turn));
+		float w = max(0.0, dot(tpTaut.xyz, vec3(e.x * e.x, 2.0 * e.x * e.y, e.y * e.y)) / all - 0.72);
+		if (w <= 0.0) continue;
+		vec2 q = vec2(p.x * e.y - p.y * e.x, dot(p, e));
+		q.x += (tpCN(p * 6.0 + float(k) * 7.0) - 0.5) * 0.05;
+		float a = 1.0 - abs(2.0 * tpCN(q * vec2(17.0, 1.6) + float(k) * 11.0) - 1.0);
+		float b = 1.0 - abs(2.0 * tpCN(q * vec2(41.0, 3.4) + float(k) * 5.0) - 1.0);
+		h += w * (a * a * 0.011 + b * b * 0.0032);
+		sum += w;
+	}
+	return sum > 0.0 ? h / max(sum, 0.12) * min(1.0, all) : 0.0;
+}
 #endif
 `;
 /** after <color_fragment>: what is left of a torn edge, and the yarns' own shades */
@@ -59,8 +81,15 @@ if (tpClothA.x > 0.0) {
 	// yarns come loose in groups, or they would be thinner than a pixel
 	// (from farther off in thicker groups: a fringe is seen as far as its cloth is)
 	float pitch = tpClothA.x * 2.0 * exp2(max(0.0, ceil(log2(tpPx * 2.6 / (tpClothA.x * 2.0)))));
+	// long clean runs that wander, then a frayed stretch: the loose threads hang where it is frayed
+	float run = smoothstep(0.5, 0.78, tpTaut.w);
 	float deep = (1.0 - tpCloth.z) * tpClothB.y;
-	float reach = tpClothB.z * (0.35 + 1.5 * tpCN(tpAt * 26.0) * tpCN(tpAt * 7.0 + 5.0) + 0.35 * tpCN(tpAt * 90.0));
+	if (tpCloth.z > 0.0) {
+		float wander = tpCN(tpAt * 11.0 + 3.0) * 0.65 + tpCN(tpAt * 31.0) * 0.25 + tpCN(tpAt * 90.0) * 0.1;
+		deep -= tpClothB.y * (1.0 - run) * 0.85 * smoothstep(0.2, 0.75, wander);
+		if (deep < 0.0) discard;
+	}
+	float reach = tpClothB.z * (0.1 + run * (0.35 + 1.5 * tpCN(tpAt * 26.0) * tpCN(tpAt * 7.0 + 5.0) + 0.35 * tpCN(tpAt * 90.0)));
 	if (tpCloth.z > 0.0 && deep < reach) {
 		// which way is out, in the cloth's own directions
 		vec2 dx = vec2(dFdx(tpAt.x), dFdy(tpAt.x)), dy = vec2(dFdx(tpAt.y), dFdy(tpAt.y)), dz = vec2(dFdx(tpCloth.z), dFdy(tpCloth.z));
@@ -76,7 +105,7 @@ if (tpClothA.x > 0.0) {
 		vec2 body = vec2(0.3) * smoothstep(starts - 0.001, starts + 0.004, vec2(deep));
 		bool kept = far.x < body.x || far.y < body.y;
 		// very far away: a rough line, not a shimmer
-		if (tpPx > 0.012) kept = deep > reach * 0.5;
+		if (tpPx > 0.006) kept = true;
 		if (!kept) discard;
 		diffuseColor.rgb *= 1.0 + 0.16 * (1.0 - deep / reach); // dry broken fibre is paler
 	}
@@ -103,7 +132,12 @@ const NORMAL = /* glsl */ `
 	float near = 1.0 - smoothstep(0.008, 0.03, tpPx);
 	float e = max(0.0012, tpPx);
 	float h0 = tpCrease(tpAt);
-	vec2 slope = vec2(tpCrease(tpAt + vec2(e, 0.0)) - h0, tpCrease(tpAt + vec2(0.0, e)) - h0) / e * tpClothA.z * near;
+	float taut = min(1.0, tpTaut.x + tpTaut.z);
+	vec2 slope = vec2(tpCrease(tpAt + vec2(e, 0.0)) - h0, tpCrease(tpAt + vec2(0.0, e)) - h0) / e * tpClothA.z * (1.0 - 0.5 * taut) * near;
+	float p0 = tpPulled(tpAt);
+	slope += vec2(tpPulled(tpAt + vec2(e, 0.0)) - p0, tpPulled(tpAt + vec2(0.0, e)) - p0) / e * tpClothB.w * near;
+	// little light gets down between two of them
+	diffuseColor.rgb *= 1.0 - 0.3 * taut * near * (1.0 - smoothstep(0.0, 0.006, p0));
 	if (tpClothA.x > 0.0) {
 		// over and under
 		vec2 w = tpAt / tpClothA.x;
@@ -166,7 +200,7 @@ function dress(source, uni, low) {
 		Object.assign(shader.uniforms, uni);
 		shader.vertexShader = shader.vertexShader
 			.replace('#include <common>', '#include <common>' + VERT_PARS)
-			.replace('#include <begin_vertex>', '#include <begin_vertex>\n\ttpCloth = vec3(uv * tpClothSize, tpFray);');
+			.replace('#include <begin_vertex>', '#include <begin_vertex>\n\ttpCloth = vec3(uv * tpClothSize, tpFray);\n\ttpTaut = tpPull;');
 		shader.fragmentShader = shader.fragmentShader
 			.replace('#include <common>', (low ? '#define TP_CLOTH_LOW\n' : '') + '#include <common>' + PARS)
 			.replace('#include <color_fragment>', '#include <color_fragment>' + COLOR)
@@ -202,7 +236,7 @@ export function clothLook(fabric, low) {
 		/** @param {number[]} size metres one uv covers @param {number} rim metres @param {number} fray 0..1 */
 		measure(size, rim, fray) {
 			uni.tpClothSize.value.set(size[0], size[1]);
-			uni.tpClothB.value.set(k?.fuzz ?? 0, rim, Math.min(rim, 0.012 + 0.03 * fray), 0);
+			uni.tpClothB.value.set(k?.fuzz ?? 0, rim, Math.min(rim, 0.012 + 0.03 * fray), (k?.crease ?? 0) * 1.2);
 		},
 		/** @param {any} source a material or a list of them */
 		of(source) {
@@ -244,4 +278,81 @@ export function uvMetres(p, tris, uvAt) {
 		area += w;
 	}
 	return area ? [su / area, sv / area] : [1, 1];
+}
+
+/**
+ * How each bit of a sheet is pulled, made ready once per sheet: the way from its shape to its stretch.
+ * @param {ArrayLike<number>} tris @param {number} count particles @param {(corner: number) => number[]} uvAt @param {number[]} size metres one uv covers
+ */
+export function pullPlan(tris, count, uvAt, size) {
+	const inv = new Float32Array((tris.length / 3) * 4);
+	const share = new Float32Array(count);
+	for (let t = 0, k = 0; t + 2 < tris.length; t += 3, k += 4) {
+		const [A, B, C] = [uvAt(t), uvAt(t + 1), uvAt(t + 2)];
+		const [bu, bv, cu, cv] = [(B[0] - A[0]) * size[0], (B[1] - A[1]) * size[1], (C[0] - A[0]) * size[0], (C[1] - A[1]) * size[1]];
+		const det = bu * cv - bv * cu;
+		if (Math.abs(det) < 1e-12) continue;
+		inv.set([cv / det, -bv / det, -cu / det, bu / det], k);
+		for (let q = 0; q < 3; q++) share[tris[t + q]]++;
+	}
+	return { tris, inv, share, out: new Float32Array(count * 3), raw: new Float32Array(count * 3), each: new Float32Array(tris.length) };
+}
+/** pull below this is a sheet that only hangs, and this much more is as creased as it gets */
+const SLACK = 0.02;
+const TAUT = 0.09;
+/**
+ * The pull at every particle: a direction (without a sign) times 0..1, as the three numbers of a symmetric tensor.
+ * What counts is how much more it is stretched one way than across, so a stretchy silk is not all creases.
+ * @param {ReturnType<typeof pullPlan>} plan @param {ArrayLike<number>} p particles, world
+ */
+export function pullOf(plan, p) {
+	const { tris, inv, share, raw, each, out } = plan;
+	raw.fill(0);
+	let [sum, many] = [0, 0];
+	for (let t = 0, k = 0; t + 2 < tris.length; t += 3, k += 4) {
+		const [i0, i1, i2, i3] = [inv[k], inv[k + 1], inv[k + 2], inv[k + 3]];
+		const [a, b, c] = [tris[t] * 3, tris[t + 1] * 3, tris[t + 2] * 3];
+		let xx = 0;
+		let xy = 0;
+		let yy = 0;
+		for (let q = 0; q < 3; q++) {
+			const e = p[b + q] - p[a + q];
+			const f = p[c + q] - p[a + q];
+			const u = e * i0 + f * i1;
+			const v = e * i2 + f * i3;
+			xx += u * u;
+			xy += u * v;
+			yy += v * v;
+		}
+		const mid = (xx + yy) / 2;
+		const half = Math.sqrt(((xx - yy) / 2) ** 2 + xy * xy);
+		const more = Math.sqrt(mid + half) - Math.sqrt(Math.max(0, mid - half));
+		// how much, then the direction as cos 2a and sin 2a
+		each[t] = more;
+		each[t + 1] = half > 1e-9 ? (xx - yy) / 2 / half : 0;
+		each[t + 2] = half > 1e-9 ? xy / half : 0;
+		if (mid > 0) (sum += more), many++;
+	}
+	const top = Math.max(TAUT, (sum / Math.max(1, many)) * 1.6) - SLACK;
+	for (let t = 0; t + 2 < tris.length; t += 3) {
+		const w = Math.min(1, (each[t] - SLACK) / top) / 2;
+		if (!(w > 0)) continue;
+		const xx = w * (1 + each[t + 1]);
+		const xy = w * each[t + 2];
+		const yy = w * (1 - each[t + 1]);
+		for (let j = 0; j < 3; j++) {
+			const i = tris[t + j];
+			raw[i * 3] += xx / share[i];
+			raw[i * 3 + 1] += xy / share[i];
+			raw[i * 3 + 2] += yy / share[i];
+		}
+	}
+	// evened out once over the neighbours: a crease does not stop at a triangle
+	out.fill(0);
+	for (let t = 0; t + 2 < tris.length; t += 3)
+		for (let q = 0; q < 3; q++) {
+			const m = (raw[tris[t] * 3 + q] + raw[tris[t + 1] * 3 + q] + raw[tris[t + 2] * 3 + q]) / 3;
+			for (let j = 0; j < 3; j++) out[tris[t + j] * 3 + q] += m / (share[tris[t + j]] || 1);
+		}
+	return out;
 }

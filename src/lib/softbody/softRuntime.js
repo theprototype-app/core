@@ -26,7 +26,7 @@ import { ropeOf, hang, ropePoints, frames } from './ropeCore.js';
 import { addCloth, addRope, pushSoft, sane } from './softWorld.js';
 import { refineSheet, softenSheet, softenMesh, normalsOf, quarter, ropeCurve, tubePlan, tubeIndex, writeTube, chainPlan, linkMatrix, linkShape, hemLoops, hemIndex, writeHem, HEM_SIDES } from './softDraw.js';
 import { rimOf, softenRim, roundCrumples } from './tearDraw.js';
-import { clothLook, uvMetres } from './clothLook.js';
+import { clothLook, uvMetres, pullPlan, pullOf } from './clothLook.js';
 import { startTear, followTears, judge, putAway, forgetTears, bladesOf, tickTears, onTearChange, tornDrawing, drawTorn } from './tearRuntime.js';
 
 /** particles: the most one cloth may have, and the most that move at once; steps a second
@@ -317,6 +317,32 @@ function rimWidth(p, tris) {
 	}
 	return tris.length ? (sum / tris.length) * 0.43 : 0.01;
 }
+/** where the drawn sheet is told how it is pulled (clothLook.js creases it) @param {THREE.BufferGeometry} geo @param {ReturnType<typeof pullPlan>} plan */
+function pullFor(geo, plan) {
+	geo.setAttribute('tpPull', new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count * 4), 4).setUsage(THREE.DynamicDrawUsage));
+	return plan;
+}
+/** @param {any} d what it is drawn with @param {THREE.BufferGeometry} geo @param {ArrayLike<number>} p particles */
+function writePull(d, geo, p) {
+	const got = pullOf(d.pull, p);
+	const at = /** @type {THREE.BufferAttribute} */ (geo.attributes.tpPull);
+	const to = at.array;
+	const mu = d.grid ? d.grid.nu * 2 - 1 : 0;
+	for (let v = 0; v < d.count; v++) {
+		let [a, b] = [v, v];
+		if (d.spot) [a, b] = [d.spot[v * 3], d.spot[v * 3 + 1]];
+		else if (mu) {
+			const [i, j] = [v % mu, (v / mu) | 0];
+			[a, b] = [(j >> 1) * d.grid.nu + (i >> 1), ((j + 1) >> 1) * d.grid.nu + ((i + 1) >> 1)];
+		} else if (d.of) a = b = d.of[v];
+		for (let q = 0; q < 3; q++) {
+			const x = (got[a * 3 + q] + got[b * 3 + q]) / 2;
+			to[v * 4 + q] = x;
+			if (d.back) to[(d.count + v) * 4 + q] = x;
+		}
+	}
+	at.needsUpdate = true;
+}
 /** a torn sheet has no grid: its own faces, ragged edges and threads @param {any} it */
 function drawnTorn(it) {
 	const plan = tornDrawing(it);
@@ -332,6 +358,12 @@ function drawnTorn(it) {
 	it.fine = null;
 	const rim = rimOf(it.tear.sheet);
 	it.draw = { torn: true, rim, keep: [...rim.map((r) => r.at), ...it.soft.pins], count, back, hem, sheets, thick, triangles, normals: new Float32Array(particles.length) };
+	if (!it.tear.low) {
+		const { kept } = it.tear.prep;
+		it.draw.pull = pullFor(geo, pullPlan(triangles, particles.length / 3, (c) => it.whole.uvAt(kept[(c / 3) | 0] * 3 + (c % 3)), it.uvSize));
+		it.draw.spot = plan.spot;
+		plan.frayed.forEach((/** @type {number} */ f, /** @type {number} */ v) => (geo.attributes.tpPull.array[v * 4 + 3] = geo.attributes.tpPull.array[(back ? count + v : v) * 4 + 3] = f));
+	}
 	if (it.surface) {
 		it.surface.geometry.dispose();
 		it.surface.geometry = geo;
@@ -391,7 +423,8 @@ function buildCloth(it, b) {
 	it.look = clothLook(cfg.fabric, b.low);
 	const flat = Float32Array.from(shape.particles, (x, i) => x * scale.getComponent(i % 3));
 	const t0 = shape.triangles;
-	it.look.measure(uvMetres(flat, t0, it.whole.uvAt), rimWidth(flat, t0), cfg.tear?.fray ?? 0.5);
+	it.uvSize = uvMetres(flat, t0, it.whole.uvAt);
+	it.look.measure(it.uvSize, rimWidth(flat, t0), cfg.tear?.fray ?? 0.5);
 	if (torn) return drawnTorn(it);
 	let { index, uvs, of } = shape;
 	/** @type {{nu: number, nv: number} | null} */
@@ -408,6 +441,7 @@ function buildCloth(it, b) {
 	if (of && !it.fine) for (let v = of.length - 1; v >= 0; v--) seen.set(of[v], v);
 	const { geo, count, back, sheets } = sheetGeometry(object, uvs, index, shape.groups, hem, (i) => seen.get(i) ?? i);
 	it.draw = { grid, of, index, count, back, hem, sheets, thick: hemThick(it), triangles: shape.triangles, normals: it.fine ? new Float32Array(it.fine.length) : new Float32Array(n * 3) };
+	if (!b.low) it.draw.pull = pullFor(geo, pullPlan(shape.triangles, n, it.whole.uvAt, it.uvSize));
 	surfaceFor(it, geo);
 	note(object.uuid, null);
 }
@@ -853,6 +887,7 @@ function write(it) {
 			for (let i = 0; i < n; i++) nrm.array[n + i] = -nrm.array[i];
 		}
 		if (d.hem.length) writeHem(d.hem, it.fine ?? p, d.normals, d.thick, pos.array, nrm.array, d.sheets);
+		if (d.pull) writePull(d, geo, raw);
 		pos.needsUpdate = nrm.needsUpdate = true;
 		return;
 	}

@@ -30,7 +30,8 @@ describe('a torn sheet as drawn', () => {
 	it('torn: a ragged gap with threads across it, and nothing moved elsewhere', () => {
 		const { plan, draw } = make(slit);
 		const whole = make([]).draw().pos;
-		expect(plan.thread.length / 3).toBeGreaterThan(10);
+		// long runs are torn clean: a short slit has a clump or two, not a thread on every edge
+		expect(plan.thread.length / 3).toBeGreaterThan(4);
 		const { pos, nrm } = draw();
 		expect(pos.every(Number.isFinite) && nrm.every(Number.isFinite)).toBe(true);
 		const at = new Set();

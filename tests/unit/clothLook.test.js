@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import * as THREE from 'three';
-import { clothLook, uvMetres } from '../../src/lib/softbody/clothLook.js';
+import { clothLook, uvMetres, pullPlan, pullOf } from '../../src/lib/softbody/clothLook.js';
 import { sheet } from '../../src/lib/softbody/clothCore.js';
 import { tornPlan, roundCrumples, THREAD_VERTS } from '../../src/lib/softbody/tearDraw.js';
 
@@ -86,5 +86,33 @@ describe('how cloth looks up close', () => {
 		expect(rim.map((r) => r.join()).sort()).toEqual(['0,0', '0,1', '1,1']);
 		expect(plan.loose.length).toBe(plan.verts);
 		expect((plan.verts - plan.count) % THREAD_VERTS).toBe(0);
+	});
+	it('knows which way each bit is pulled, whatever way the sheet hangs', () => {
+		const s = sheet(2, 1.4, 9, 7);
+		const uvAt = (/** @type {number} */ c) => [s.uvs[s.index[c] * 2], s.uvs[s.index[c] * 2 + 1]];
+		const plan = pullPlan(s.index, 63, uvAt, uvMetres(s.positions, s.index, uvAt));
+		/** @param {(x: number, y: number) => number[]} f */
+		const mid = (f) => { const p = new Float32Array(63 * 3); for (let i = 0; i < 63; i++) p.set(f(s.positions[i * 3], s.positions[i * 3 + 1]), i * 3); return [...pullOf(plan, p).slice(31 * 3, 31 * 3 + 3)]; };
+		expect(mid((x, y) => [x, y, 0])).toEqual([0, 0, 0]); // it only lies there
+		expect(mid((x, y) => [x * 1.4, y * 1.4, 0]).every((v) => Math.abs(v) < 1e-5)).toBe(true); // bigger, not pulled one way
+		const along = mid((x, y) => [0, y, x * 1.2]);
+		expect(along[0]).toBeGreaterThan(0.5);
+		expect(Math.abs(along[1]) + Math.abs(along[2])).toBeLessThan(1e-3);
+		const down = mid((x, y) => [x, y * 1.2, 0]);
+		expect(down[2]).toBeGreaterThan(0.5);
+		expect(Math.abs(down[0]) + Math.abs(down[1])).toBeLessThan(1e-3);
+		const slant = mid((x, y) => [x + (x + y) * 0.1, y + (x + y) * 0.1, 0]);
+		expect(slant[0]).toBeCloseTo(slant[2], 4);
+		expect(Math.abs(slant[1])).toBeCloseTo(slant[0], 4);
+	});
+	it('threads hang only where the shader frays the edge', () => {
+		const s = sheet(2, 1.4, 25, 17);
+		const torn = Uint32Array.from({ length: s.index.length }, (_, i) => i).filter((c) => c % 3 === 0);
+		const plan = tornPlan({ triangles: s.index, torn, particles: s.positions }, () => [0, 0], { fray: 1, threads: 400, smooth: true });
+		expect(plan.frayed.length).toBe(plan.count);
+		const at = new Map([...plan.frayed].map((f, v) => [plan.spot[v * 3], plan.spot[v * 3] === plan.spot[v * 3 + 1] ? f : null]).filter(([, f]) => f !== null));
+		const roots = [...plan.thread].filter((_, i) => i % 3 === 0).map((a) => at.get(a));
+		expect(roots.length).toBeGreaterThan(30);
+		expect(Math.min(...roots)).toBeGreaterThan(0.5);
 	});
 });

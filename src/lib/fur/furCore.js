@@ -14,7 +14,7 @@ export const FUR_COMB = Object.freeze(['back', 'down', 'up', 'out']);
 /** length = of the object's longest side; of grass: metres | density | lie = 0 stands up, 1 lies flat | clump = how much it draws into tufts | messy |
  * variation = how different the hairs are | shine | sway = how much wind and motion move it | comb | color, tip = null for
  * the mesh's own @type {Readonly<Fur>} */
-export const FUR_DEFAULTS = Object.freeze({ kind: 'fur', length: 0.05, density: 0.6, lie: 0.6, clump: 0.45, messy: 0.3, variation: 0.5, shine: 0.35, sway: 0.5, comb: 'back', color: null, tip: null });
+export const FUR_DEFAULTS = Object.freeze({ kind: 'fur', length: 0.05, density: 0.6, lie: 0.6, clump: 0.6, messy: 0.35, variation: 0.6, shine: 0.35, sway: 0.5, comb: 'back', color: null, tip: null });
 
 /** @type {ReadonlyArray<{ value: string, label: string, fur: Fur }>} */
 export const FUR_PRESETS = Object.freeze([
@@ -35,8 +35,8 @@ export const FUR_LEVELS = Object.freeze({
 	off: { strands: 0, blades: 0, links: 0, shells: 0, coats: 0, parts: 0, full: 1, layered: 0, shadow: false },
 	simple: { strands: 16000, blades: 20000, links: 2, shells: 0, coats: 1, parts: 8, full: 1, layered: 0, shadow: false },
 	low: { strands: 36000, blades: 60000, links: 2, shells: 9, coats: 2, parts: 16, full: 1, layered: 1.5e6, shadow: false },
-	mid: { strands: 66000, blades: 180000, links: 3, shells: 13, coats: 8, parts: 64, full: 8, layered: 6e6, shadow: true },
-	high: { strands: 150000, blades: 320000, links: 4, shells: 18, coats: 8, parts: 64, full: 4, layered: 9e6, shadow: true }
+	mid: { strands: 80000, blades: 300000, links: 3, shells: 13, coats: 8, parts: 64, full: 8, layered: 6e6, shadow: true },
+	high: { strands: 160000, blades: 500000, links: 4, shells: 18, coats: 8, parts: 64, full: 4, layered: 9e6, shadow: true }
 });
 /** WHERE EACH DEVICE STARTS. pc: mid, timed on a fast desktop card with one animal (1.2 to 1.6 ms a frame, 0.8 without fur)
  * and with eight (5.8, 3.4 without). A weaker one is not timed: furGovernor steps it down. */

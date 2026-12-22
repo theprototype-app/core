@@ -164,3 +164,33 @@ describe('grass on a big ground', () => {
 		expect(two.data[0]).toBe(5);
 	});
 });
+
+describe('sharp edges', () => {
+	const grow = (/** @type {number} */ lean) => {
+		const g = new THREE.BoxGeometry(2, 1, 2);
+		return growCoat(
+			{ position: /** @type {any} */ (g.attributes.position.array), normal: /** @type {any} */ (g.attributes.normal.array), uv: null, index: /** @type {any} */ (g.index).array },
+			{ count: 3000, seed: 3, painted: null, way: [0, -1, 0], thin: false, tuft: 0.1, lean }
+		);
+	};
+	it('hairs beside one lean out over it, the rest of a side stands straight', () => {
+		const c = grow(0.2);
+		let beside = 0;
+		for (let i = 0; i < c.count; i++) {
+			const [x, y, z] = c.root.subarray(i * 4, i * 4 + 3);
+			if (y < 0.4999) continue;
+			const edge = 1 - Math.max(Math.abs(x), Math.abs(z));
+			if (edge > 0.21) expect(c.normal[i * 3 + 1]).toBeCloseTo(1, 4);
+			if (edge < 0.03) {
+				beside++;
+				expect(c.normal[i * 3 + 1]).toBeLessThan(0.93);
+				expect(c.normal[i * 3] * x + c.normal[i * 3 + 2] * z).toBeGreaterThan(0.3); // outwards
+			}
+		}
+		expect(beside).toBeGreaterThan(20);
+	});
+	it('not asked for: every hair stands as its side says', () => {
+		const c = grow(0);
+		for (let i = 0; i < c.count; i++) expect(Math.max(...[0, 1, 2].map((k) => Math.abs(c.normal[i * 3 + k])))).toBeCloseTo(1, 4);
+	});
+});

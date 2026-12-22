@@ -91,7 +91,7 @@ export function furNodes({ T }, u, shells, skinned, field) {
 			lay: normalize(cross(out, B.mul(vec3(0, 0, 1))).add(vec3(1e-6))),
 			tuft: B.mul(vec3(to.x, 0, to.y)),
 			rand: vec4(one.z, mix(more.x, patches, 0.7), more.y, more.z).toVar(),
-			wide,
+			wide: pow(max(1, d.mul(wide).div(0.45)), 0.8).toVar(),
 			here
 		};
 	};
@@ -127,13 +127,13 @@ export function furNodes({ T }, u, shells, skinned, field) {
 		const flat = normalize(cross(T1, vec3(cos(rand.x.mul(44)), 0.1, sin(rand.x.mul(44))))).toVar();
 		side.assign(select(grass.greaterThan(0.5), normalize(mix(select(dot(flat, side).lessThan(0), flat.negate(), flat), side, 0.4)), side));
 		const full = form.x.mul(r.wide).toVar();
-		full.assign(select(grass.greaterThan(0.5), min(full, len.mul(T.log2(r.wide).mul(0.1).add(0.3))), full));
+		full.assign(select(grass.greaterThan(0.5), min(full, len.mul(T.log2(r.wide).mul(0.05).add(0.12))), full.mul(mix(0.35, 1, smoothstep(0, 0.5, r.root.w))).mul(mix(0.55, 1.25, rand.z))));
 		const px = full.mul(view.x).div(far).toVar();
 		const keep = (field ? float(1) : clamp(px.div(1.1), 0.05, 1)).toVar();
 		const stay = select(keep.greaterThanEqual(1), float(1), float(1).sub(smoothstep(keep.mul(0.75), keep, float(instanceIndex).div(view.z)))).mul(r.here).toVar();
 		stay.assign(select(dot(up, toEye).lessThan(far.mul(-0.55)).and(grass.lessThan(0.5)), float(0), stay));
 		const width = full.div(sqrt(keep)).mul(max(1, float(1.1).div(max(px.div(sqrt(keep)), 1e-3)))).mul(stay).mul(mix(0.7, 1.2, rand.w)).toVar();
-		const taper = float(1).sub(select(grass.greaterThan(0.5), pow(t, 2.6), smoothstep(0.35, 1, t)).mul(0.92));
+		const taper = float(1).sub(select(grass.greaterThan(0.5), pow(t, 2.6), smoothstep(0.1, 1, t)).mul(0.92));
 		width.mulAssign(max(taper, min(1, far.mul(0.7).div(max(width.mul(view.x), 1e-6)))));
 		tangent.assign(T1);
 		outward.assign(normalize(up.add(T1.mul(float(1).sub(grass).mul(0.25))).sub(normalize(tuft.add(up.mul(1e-5))).mul(t).mul(wet.mul(0.9).add(0.35)))));

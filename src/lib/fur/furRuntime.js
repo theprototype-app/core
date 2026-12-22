@@ -8,6 +8,7 @@ import { get } from 'svelte/store';
 import { globalRenderer, globalScene } from '../../stores/sceneStore';
 import { shadowTier } from '../environment';
 import { arraysChanged } from '../arrayTick.js';
+import { fine } from '../render/view.js';
 import { hasWind, windRt } from '../wind/windField.js';
 import { soaked } from '../weather/wetGate.js';
 import { hairNumbers, HAIR_DEFAULTS } from '../hair/hairCore.js';
@@ -166,6 +167,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers) {
 			painted,
 			way,
 			thin: shells > 0,
+			lean: grass ? 0 : long(fur, first) * 0.9,
 			tuft: Math.max(size * 0.004, long(fur, first) * (grass ? 0.5 : 0.38)),
 			up: up?.toArray() ?? null
 		}
@@ -405,7 +407,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers) {
 		// wide enough that the coat closes: so many times over every place it covers
 		const hair = Math.max(long(f, scale), 1e-5 * size);
 		const reach = hair * scale;
-		const width = grass ? blade(f, scale) * scale : ((shells ? 2.6 : 4) * roots.area * scale * scale) / (Math.max(1, want) * reach);
+		const width = grass ? blade(f, scale) * scale : ((shells ? 2.2 : 4) * roots.area * scale * scale) / (Math.max(1, want) * reach);
 		// a long coat has a short undercoat: its layers would stand too far apart and show as dashes
 		u.hsForm.value.set(Math.min(width, reach * (grass ? 0.12 : 0.09)), 0, Math.min(1, 0.05 / Math.max(f.length, 1e-3)), 0);
 		u.fuCell.value = (0.4 + f.density) / (Math.max(hair * u.hsForm.value.z, (hair * 0.025) / Math.max(f.length, 1e-3)) * 0.034);
@@ -433,7 +435,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers) {
 	};
 }
 
-const RINGS = 6;
+const RINGS = 7;
 /** The map of a big ground and the numbers that put blades on it (furShader.js FIELD).
  * @param {Float32Array} position @param {number[]} top the triangles that face up @param {Float32Array | null} painted @param {any} up @param {number} gap
  * between blades @param {number} most blades */
@@ -483,6 +485,7 @@ let watching = false;
 /** frame times while a coat is out, for the governor */
 function watch() {
 	watching = coats.size > 0;
+	fine.samples = watching && FUR_LEVELS[level()].shadow ? 4 : 0; // not on a phone
 	if (!watching) return void (before = 0);
 	requestAnimationFrame((now) => {
 		if (before && governor?.frame(now - before)) arraysChanged();

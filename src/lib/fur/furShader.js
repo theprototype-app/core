@@ -53,7 +53,7 @@ uniform vec4 fuEye; // the eye over the map, blades apart, blades across a ring
 uniform mat3 fuBase; // along the map, up, across it
 vec4 aRoot, aRand;
 vec3 aOut, aLay, aTuft;
-float fuWide, fuHere;
+float fuWide, fuHere, fuGrow;
 vec3 fuLuck(uvec3 v) {
 	v = v * 1664525u + 1013904223u;
 	v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
@@ -70,6 +70,7 @@ void fuBlade() {
 	vec3 luck = fuLuck(uvec3(ivec3(id, ring))), more = fuLuck(uvec3(ivec3(id, ring + 77)));
 	vec2 at = (vec2(id) + luck.xy) * gap, off = abs(at - fuEye.xy);
 	float d = max(off.x, off.y) / (float(across) * 0.5 * gap);
+	fuGrow = pow(max(1.0, d * fuWide / 0.45), 0.8); // by distance, not by ring: no step where two meet
 	fuHere = (1.0 - smoothstep(0.8, 1.0, d)) * (ring == 0 ? 1.0 : smoothstep(0.4, 0.5, d));
 	vec2 m = (at - fuArea.xy) * fuArea.zw, size = vec2(textureSize(fuMap, 0)), s = clamp(m * size - 0.5, vec2(0.0), size - 1.001), f = fract(s);
 	ivec2 c = ivec2(s);
@@ -94,7 +95,7 @@ attribute vec3 aOut;
 attribute vec3 aLay;
 attribute vec3 aTuft;
 attribute vec4 aRand;
-const float fuWide = 1.0, fuHere = 1.0;
+const float fuWide = 1.0, fuHere = 1.0, fuGrow = 1.0;
 #endif
 uniform vec4 hsForm; // width, 0, 0, 0
 uniform vec4 hsView; // pixels per unit at 1 m, links, strands, 1 = no smooth edges (a thinner tip would break into dots)
@@ -116,7 +117,7 @@ void hsStrand() {
 	vec3 root = (M * vec4(aRoot.xyz, 1.0)).xyz, up = normalize(R * aOut);
 	up = normalize(mix(up, -fuFall, 0.6 * grass)); // grass grows to the sky, also on a slope
 	vec3 lay = normalize(R * aLay), across = cross(up, lay);
-	float len = fuForm.x * aRoot.w * mix(0.72, 1.08, aRand.z) * mix(1.0, 0.55 + 0.65 * aRand.w, grass) * (1.0 + 0.1 * log2(fuWide));
+	float len = fuForm.x * aRoot.w * mix(0.72, 1.08, aRand.z) * mix(1.0, 0.55 + 0.65 * aRand.w, grass) * (1.0 + 0.1 * log2(fuGrow));
 	// each hair goes a little its own way, each tuft more so
 	float turn = ((aRand.x - 0.5) * 0.9 + (aRand.y - 0.5) * 1.5) * fuForm.z * mix(1.0, 4.0, grass);
 	lay = lay * cos(turn) + across * sin(turn);
@@ -138,8 +139,9 @@ void hsStrand() {
 		vec3 flat3 = normalize(cross(T, vec3(cos(aRand.x * 44.0), 0.1, sin(aRand.x * 44.0))));
 		side = normalize(mix(dot(flat3, side) < 0.0 ? -flat3 : flat3, side, 0.4));
 	}
-	float full = hsForm.x * fuWide;
-	if (grass > 0.5) full = min(full, len * (0.3 + 0.1 * log2(fuWide))); // broader far away, but never a lump
+	float full = hsForm.x * fuGrow;
+	if (grass > 0.5) full = min(full, len * (0.12 + 0.05 * log2(fuGrow))); // broader far away, but never a lump
+	else full *= mix(0.35, 1.0, smoothstep(0.0, 0.5, aRoot.w)) * mix(0.55, 1.25, aRand.z); // a short coat (a face) is a fine one
 	float px = full * hsView.x / far;
 #ifdef FUR_FIELD
 	float keep = 1.0; // the rings are that already
@@ -151,7 +153,7 @@ void hsStrand() {
 	if (dot(up, toEye) < -0.55 * far && grass < 0.5) stay = 0.0;
 	stay *= fuHere;
 	float width = full / sqrt(keep) * max(1.0, 1.1 / max(px / sqrt(keep), 1e-3)) * stay * mix(0.7, 1.2, aRand.w);
-	float taper = 1.0 - (grass > 0.5 ? pow(t, 2.6) : smoothstep(0.35, 1.0, t)) * 0.92;
+	float taper = 1.0 - (grass > 0.5 ? pow(t, 2.6) : smoothstep(0.1, 1.0, t)) * 0.92;
 	width *= max(taper, min(1.0, mix(0.7, 1.05, hsView.w) * far / max(width * hsView.x, 1e-6)));
 	hsGone = stay <= 0.0;
 	hsP = p + side * position.x * width;
@@ -160,7 +162,7 @@ void hsStrand() {
 	hsK = vec4(t, position.x * 2.0, mix(mix(0.25, 0.42, grass), 1.0, t) * mix(0.8, 1.0, aRand.w), px / sqrt(keep));
 #ifdef FUR_FIELD
 	// far grass is on its way into the ground: its colour (soil() in furCore.js), its light
-	float plain = 0.88 * clamp(log2(fuWide) / 4.0, 0.0, 1.0);
+	float plain = 0.88 * clamp(log2(fuGrow) / 4.0, 0.0, 1.0);
 	hsK.x = mix(t, 0.52, plain);
 	hsK.z = mix(hsK.z, 0.95, plain);
 	hsN = normalize(mix(hsN, normalize(R * aOut), plain));
@@ -228,7 +230,9 @@ const SHELL_DOT = /* glsl */ `
 		if (d2 < d) { d = d2; luck = l2; }
 		d2 = fuDot(at, at + lay * 0.9, lay, l2);
 		if (d2 < d) { d = d2; luck = l2; }
-		float tall = mix(0.55, 1.0, luck.x);
+		// the coat is higher here and lower there, or it would be one flat colour where it points at the eye
+		float lump = 0.5 + 0.25 * (sin(at.x * 0.31 + 2.0 * sin(at.y * 0.23)) + sin(at.y * 0.29 + at.z * 0.33 + 2.0 * sin(at.z * 0.19 + at.x * 0.11)));
+		float tall = mix(0.55, 1.0, luck.x) * mix(0.75, 1.0, lump);
 		float r = mix(0.62, 0.12, h / tall);
 		float edge = max(size * 0.7, 0.02);
 		float dot3 = h < tall ? smoothstep(r + edge, r - edge, d) : 0.0;
@@ -237,6 +241,7 @@ const SHELL_DOT = /* glsl */ `
 		float far = smoothstep(0.3, 0.8, size);
 		fuCover = mix(dot3, mean, far);
 		fuR = mix(vec4(luck, 0.5), vec4(0.5), far);
+		fuK.z *= mix(0.62, 1.0, lump);
 		fuK.w = 1.0 / max(size * 3.0, 1e-3);
 		if (fuFlat > 0.5) {
 			if (fuCover <= 0.5) discard; // without smooth edges: whole pixels, a pattern would show as dots
@@ -245,11 +250,20 @@ const SHELL_DOT = /* glsl */ `
 	}
 `;
 
+/** a blade of grass near the eye: its fold, some of them yellower, a few dry */
+const BLADE = /* glsl */ `
+if (fuTime.z > 0.5) {
+	float near = smoothstep(2.0, 6.0, vHsK.w);
+	diffuseColor.rgb *= mix(1.0, 0.8 + 0.34 * smoothstep(0.0, 0.35, abs(vHsK.y)) + 0.1 * vHsK.y, near);
+	diffuseColor.rgb *= mix(vec3(0.86, 1.0, 0.9), vec3(1.22, 1.04, 0.8), vHsR.x);
+	diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.38, 0.29, 0.12), 0.65 * smoothstep(0.88, 0.94, vHsR.w) * smoothstep(0.1, 0.5, vHsK.x));
+}`;
+
 /** root to tip: the record's second colour @param {string} s */
 const tipped = (s) =>
 	s
-		.replace('#include <common>', '#include <common>\nuniform vec4 fuTip;')
-		.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, fuTip.rgb, fuTip.a * smoothstep(0.25, 1.0, vHsK.x));');
+		.replace('#include <common>', '#include <common>\nuniform vec4 fuTip;\nuniform vec4 fuTime;')
+		.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, fuTip.rgb, fuTip.a * smoothstep(0.25, 1.0, vHsK.x));' + BLADE);
 
 /** @param {string} s @param {boolean} lit */
 export const coatVertex = (s, lit) => strandVertex(s, lit, COAT_VERTEX);
@@ -264,6 +278,7 @@ export const shellFragment = (s) =>
 		.replace('varying vec4 fuR;', '')
 		.replace(/float along = vHsK\.x;/, 'float along = fuK.x;')
 		.replaceAll('vHsK.w', 'fuK.w')
+		.replaceAll('vHsK.z', 'fuK.z')
 		.replace('#include <common>', '#include <common>\n' + SHELL_CELL)
 		.replace('#include <clipping_planes_fragment>', () => '#include <clipping_planes_fragment>\n' + SHELL_DOT)
 		.replace('#include <opaque_fragment>', 'diffuseColor.a = fuCover;\n#include <opaque_fragment>');

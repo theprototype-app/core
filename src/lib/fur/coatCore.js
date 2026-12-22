@@ -172,8 +172,68 @@ export function areaOf(p, index) {
 	return sum;
 }
 
+/** most sharp edges looked at for every hair: a box has 12, a model with many corners closes by itself */
+const EDGES = 64;
+/** Hairs near a sharp edge lean out over it, or a box would have a bald line along each one.
+ * @param {{ position: Float32Array, index?: ArrayLike<number> | null }} surface @param {number} reach how near
+ * @returns {(n: number[], at: Float32Array) => number[]} the normal at a place */
+function leaner({ position: p, index }, reach) {
+	const count = index?.length ?? p.length / 3;
+	const same = (/** @type {number[]} */ n) => n;
+	if (!(reach > 0) || count > 3000) return same;
+	/** @type {Map<string, { a: number, b: number, n: number[] }>} */
+	const open = new Map();
+	/** @type {{ a: number, b: number, n: number[] }[]} */
+	const sharp = [];
+	const key = (/** @type {number} */ v) => [0, 1, 2].map((k) => Math.round(p[v * 3 + k] * 1e4)).join();
+	for (let t = 0; t + 2 < count; t += 3) {
+		const v = [0, 1, 2].map((k) => index?.[t + k] ?? t + k);
+		const [u, w] = [1, 2].map((k) => [0, 1, 2].map((c) => p[v[k] * 3 + c] - p[v[0] * 3 + c]));
+		const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+		const l = Math.hypot(...n);
+		if (!(l > 0)) continue;
+		for (let k = 0; k < 3; k++) n[k] /= l;
+		for (const [a, b] of [[v[0], v[1]], [v[1], v[2]], [v[2], v[0]]]) {
+			const id = [key(a), key(b)].sort().join('|');
+			const other = open.get(id);
+			if (!other) open.set(id, { a, b, n });
+			else if (other.n[0] * n[0] + other.n[1] * n[1] + other.n[2] * n[2] < 0.5) {
+				const m = other.n.map((x, k) => x + n[k]);
+				const h = Math.hypot(...m);
+				if (h > 1e-3) sharp.push({ a, b, n: m.map((x) => x / h) });
+				if (sharp.length > EDGES) return same;
+			}
+		}
+	}
+	if (!sharp.length) return same;
+	return (n, at) => {
+		let best = reach;
+		/** @type {number[] | null} */
+		let to = null;
+		for (const e of sharp) {
+			let [along, whole] = [0, 0];
+			for (let k = 0; k < 3; k++) {
+				const d = p[e.b * 3 + k] - p[e.a * 3 + k];
+				along += (at[k] - p[e.a * 3 + k]) * d;
+				whole += d * d;
+			}
+			const s = Math.min(1, Math.max(0, along / whole));
+			let d = 0;
+			for (let k = 0; k < 3; k++) d += (at[k] - p[e.a * 3 + k] - s * (p[e.b * 3 + k] - p[e.a * 3 + k])) ** 2;
+			d = Math.sqrt(d);
+			// an edge of this side only: one of the far side leans the other way
+			if (d < best && e.n[0] * n[0] + e.n[1] * n[1] + e.n[2] * n[2] > 0.3) [best, to] = [d, e.n];
+		}
+		if (!to) return n;
+		const w = (1 - best / reach) ** 1.5;
+		const m = n.map((x, k) => x * (1 - w) + /** @type {number[]} */ (to)[k] * w);
+		const l = Math.hypot(...m) || 1;
+		return m.map((x) => x / l);
+	};
+}
+
 /** @param {{ position: Float32Array, normal: Float32Array, uv: Float32Array | null, index: ArrayLike<number> | null }} surface
- * @param {{ count: number, seed: number, painted: Float32Array | null, way: number[], thin: boolean, tuft: number, up?: number[] | null }} o painted = `_fur`, four a vertex | tuft = how far one reaches | up = grows only on what faces this way
+ * @param {{ count: number, seed: number, painted: Float32Array | null, way: number[], thin: boolean, tuft: number, lean?: number, up?: number[] | null }} o painted = `_fur`, four a vertex | tuft = how far one reaches | lean = how near a sharp edge a hair leans out over it | up = grows only on what faces this way
  * @returns {{ count: number, area: number, root: Float32Array, normal: Float32Array, lay: Float32Array, tuft: Float32Array, rand: Float32Array, uv: Float32Array, vertex: Uint32Array }} */
 export function growCoat(surface, o) {
 	const up = o.up;
@@ -182,13 +242,14 @@ export function growCoat(surface, o) {
 	const luck = (/** @type {number} */ i, /** @type {number} */ k) => (0.5 + (i + 1) * k) % 1;
 	const root = new Float32Array(r.count * 4);
 	const [normal, lay, uv, vertex] = [r.normal, new Float32Array(r.count * 3), r.uv, r.vertex];
+	const lean = leaner(surface, o.lean ?? 0);
 	let n = 0;
 	for (let i = 0; i < r.count; i++) {
 		const v = r.vertex[i] * 4;
 		const said = o.painted ? o.painted[v + 3] : 1;
 		const length = Number.isFinite(said) ? Math.min(1, Math.max(0, said)) : 0;
 		if (length <= 0 || (o.thin && share(length) < luck(i, 0.7548776662))) continue;
-		const nn = [normal[i * 3], normal[i * 3 + 1], normal[i * 3 + 2]];
+		const nn = lean([normal[i * 3], normal[i * 3 + 1], normal[i * 3 + 2]], r.at.subarray(i * 3, i * 3 + 3));
 		const p = o.painted;
 		const told = p && Math.hypot(p[v], p[v + 1], p[v + 2]) > 0.01;
 		root.set([r.at[i * 3], r.at[i * 3 + 1], r.at[i * 3 + 2], length], n * 4);

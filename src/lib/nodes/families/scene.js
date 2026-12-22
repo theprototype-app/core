@@ -195,7 +195,7 @@ export default {
 			inputs: ['trigger'],
 			params: [{ key: 'storm', kind: 'select', options: ['off', 'distant', 'rolling', 'violent', 'scene'] }],
 			sockets: { out: 'effect', in: { trigger: 'event' } },
-			aliases: ['storm', 'weather'],
+			aliases: ['storm'],
 			card: 'AnimationNode',
 			fire: { gate: 'seen', run: (node, { data, stamp }, rt) => rt.runStorm(node, data, stamp) }
 		},

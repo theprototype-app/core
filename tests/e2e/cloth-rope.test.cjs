@@ -105,7 +105,8 @@ h.run(async () => {
 
 	// ---- 3
 	await set(ids.flag, 'cloth', { fabric: 'silk', pin: 'left' });
-	const reach = (v) => v.map((s) => s && s.hi[0] - s.lo[0]);
+	// how far it stands out sideways (90 degrees blows toward -z)
+	const reach = (v) => v.map((s) => s && Math.hypot(s.hi[0] - s.lo[0], s.hi[2] - s.lo[2]));
 	const slack = await h.eventually(() => both(A, B, ids.flag), (v) => v.every((s) => s && s.age >= 1), '3: the flag is up on both', 60000);
 	await tp(A, () => window.__cr.S.environment.setWind({ direction: 90, strength: 12, gust: 0.2 }));
 	const blown = await h.eventually(() => both(A, B, ids.flag), (v) => reach(v).every((r) => r > size * 0.8), '3: in the wind it streams, on both', 40000);
@@ -157,7 +158,7 @@ h.run(async () => {
 		o.userData.physics = { mode: 'dynamic', mass: 5 };
 	}, load);
 	await set(load.tied, 'rope', { style: 'rope', length: 2.5, load: true, b: { uuid: load.crate, at: [0, 0.5, 0] } });
-	await tp(A, () => window.__cr.S.physics.startSimulation());
+	await tp(A, () => window.__cr.S.physics.toggleSimulation());
 	await A.page.waitForTimeout(4000);
 	const y = await tp(A, (i) => window.__cr.find(i.crate).position.y, load);
 	h.check(y < 3.6 && y > 2.6, '6: the crate drops until the rope is taut, and hangs there (' + y.toFixed(2) + ')');

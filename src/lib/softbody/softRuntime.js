@@ -870,16 +870,6 @@ export function softExportGeometry(object) {
 	out.setIndex(new THREE.BufferAttribute(index, 1));
 	return out;
 }
-/** how hard a rope is pulled, 0 slack .. 1 taut, and how long it is drawn @param {string} uuid */
-export function ropeState(uuid) {
-	const it = items.get(uuid);
-	if (!it || it.kind !== 'rope' || !it.points) return null;
-	const p = it.points;
-	const e = p.length - 3;
-	const span = Math.hypot(p[e] - p[0], p[e + 1] - p[1], p[e + 2] - p[2]);
-	const length = driven.get(uuid)?.length ?? it.cfg.length;
-	return { tension: Math.min(1, Math.max(0, span / length)), length, span };
-}
 /** test / bench seam */
 export function softState() {
 	return {

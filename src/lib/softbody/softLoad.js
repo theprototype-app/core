@@ -5,6 +5,42 @@
  * @type {Map<string, {go?: boolean, wind?: number, length?: number}>} */
 export const driven = new Map();
 
+/** @type {typeof driven} what the nodes said so far this tick */
+let said = new Map();
+/** Hold Cloth / Rope Length, once per node and object a tick; two on one object: the later says over the earlier
+ * @param {string} uuid @param {{go?: boolean, wind?: number, length?: number}} how */
+export function driveSoft(uuid, how) {
+	/** @type {any} */
+	const next = { ...said.get(uuid) };
+	if (typeof how.go === 'boolean') next.go = how.go;
+	if (Number.isFinite(how.wind)) next.wind = Math.min(5, Math.max(0, /** @type {number} */ (how.wind)));
+	if (Number.isFinite(how.length)) next.length = Math.min(200, Math.max(0.05, /** @type {number} */ (how.length)));
+	said.set(uuid, next);
+}
+/** the end of the flow tick: what no node says any more is the stored setting again */
+export function settleSoftNodes() {
+	driven.clear();
+	for (const [k, v] of said) driven.set(k, v);
+	said.clear();
+}
+
+/**
+ * How far a rope's ends are apart, against its length (1 = taut). From the poses everyone has, so logic agrees.
+ * @param {any} group @param {any} object @returns {{pull: number, span: number, length: number} | null}
+ */
+export function ropePull(group, object) {
+	const r = object?.userData?.rope;
+	const length = r && (driven.get(object.uuid)?.length ?? r.length);
+	if (!r || !(length > 0)) return null;
+	const at = [r.a, r.b].map((e) => {
+		const holder = e?.uuid ? group?.getObjectByProperty('uuid', e.uuid) : object;
+		return holder ? holder.localToWorld(object.position.clone().fromArray(place(e?.at) ? e.at : [0, 0, 0])) : null;
+	});
+	if (!r.b || !at[0] || !at[1]) return { pull: 0, span: 0, length };
+	const span = at[0].distanceTo(at[1]);
+	return { pull: Math.min(1, span / length), span, length };
+}
+
 /** @param {any} v @returns {v is number[]} */
 const place = (v) => Array.isArray(v) && v.length === 3 && v.every((k) => Number.isFinite(k) && Math.abs(k) <= 1e4);
 

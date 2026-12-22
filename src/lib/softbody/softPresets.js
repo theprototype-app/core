@@ -19,6 +19,17 @@ export const ROPE_PRESETS = {
 	cable: { name: 'Cable', color: '#23262b', rope: { style: 'cable', radius: 0.012, length: 4.2, still: true, b: { at: [4, 0, 0] } } }
 };
 
+/** the names an AI makes them by (create_objects primitive), to the /create that does it. Short on purpose (the tool's
+ * size is capped): the other presets are these with a field set. @type {Record<string, string>} */
+export const SOFT_KINDS = {
+	...Object.fromEntries(['flag', 'curtain', 'cape', 'tablecloth', 'sail'].map((k) => [CLOTH_PRESETS[k].name, '/create Cloth ' + k])),
+	Rope: '/create Rope rope',
+	Chain: '/create Rope chain',
+	Cable: '/create Rope cable'
+};
+/** @param {any} raw */
+export const softCommandOf = (raw) => (typeof raw === 'string' ? (Object.entries(SOFT_KINDS).find(([k]) => k.toLowerCase() === raw.trim().toLowerCase())?.[1] ?? null) : null);
+
 const own = (/** @type {any} */ table, /** @type {any} */ k) => (typeof k === 'string' && Object.hasOwn(table, k) ? table[k] : null);
 
 /** a cloth's flat mesh @param {any} THREE @param {string} preset */

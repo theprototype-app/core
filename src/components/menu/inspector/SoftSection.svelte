@@ -9,7 +9,7 @@
 	import InsToggle from './InsToggle.svelte';
 	import { objectsGroup, sceneRevision } from '../../../stores/sceneStore';
 	import { setSoft } from '$lib/softbody/softProps.js';
-	import { clothOf, ropeOf, FABRICS, softNotes, placeEnd, fastenTo, ropeState, pickPins, pickingPins } from '$lib/softbody/index.js';
+	import { clothOf, ropeOf, FABRICS, softNotes, placeEnd, fastenTo, ropePull, pickPins, pickingPins } from '$lib/softbody/index.js';
 
 	/** @type {{object: any}} */
 	let { object } = $props();
@@ -57,7 +57,7 @@
 	/** a fabric brings its own numbers; where it hangs stays @param {string} fabric */
 	const pickFabric = (fabric) => setCloth({ fabric, .../** @type {any} */ (FABRICS)[fabric] });
 	const fit = () => {
-		const s = ropeState(object.uuid);
+		const s = ropePull($objectsGroup, object);
 		if (s && s.span > 0.05) setRope({ length: Math.round(s.span * 108) / 100 });
 	};
 	const endValue = (/** @type {any} */ e) => (!e ? 'loose' : (e.uuid ?? 'here'));

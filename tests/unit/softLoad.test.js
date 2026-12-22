@@ -47,3 +47,39 @@ describe('ropes that carry a load', () => {
 		driven.clear();
 	});
 });
+
+import { driveSoft, settleSoftNodes, ropePull } from '../../src/lib/softbody/softLoad.js';
+import anim from '../../src/lib/nodes/families/animation.js';
+import sceneFam from '../../src/lib/nodes/families/scene.js';
+
+describe('what nodes say', () => {
+	const def = (fam, type) => (Array.isArray(fam) ? fam : fam.nodes ?? fam.defs).find((d) => d.type === type);
+	it('holds for as long as a node says it, clamped', () => {
+		driveSoft('a', { length: 1e9 });
+		driveSoft('a', { go: true, wind: NaN });
+		expect(driven.size).toBe(0);
+		settleSoftNodes();
+		expect(driven.get('a')).toEqual({ length: 200, go: true });
+		settleSoftNodes();
+		expect(driven.size).toBe(0);
+	});
+	it('Hold Cloth and Rope Length drive only a cloth and a rope', () => {
+		const { rope, crate } = scene();
+		const rt = { driveSoft };
+		def(anim, 'ropelength').tick({}, { object: rope, data: { length: 1 } }, rt);
+		def(anim, 'ropelength').tick({}, { object: crate, data: { length: 1 } }, rt);
+		def(anim, 'holdcloth').tick({}, { object: crate, data: { held: false, wind: 1 } }, rt);
+		settleSoftNodes();
+		expect([...driven]).toEqual([[rope.uuid, { length: 1 }]]);
+		settleSoftNodes();
+	});
+	it('Read Rope: from the poses everyone has', () => {
+		const { group, rope, crate } = scene();
+		crate.position.set(0, 1, 0);
+		group.updateMatrixWorld(true);
+		expect(ropePull(group, rope)).toMatchObject({ span: 1.5, pull: 0.5, length: 3 });
+		const read = def(sceneFam, 'readrope').eval({}, { input: () => rope.uuid }, { ropePull, sceneObjects: group });
+		expect(read).toEqual({ __default: 0.5, __handles: { span: 1.5, length: 3 } });
+		expect(ropePull(group, crate)).toBeNull();
+	});
+});

@@ -134,9 +134,17 @@ export default [
 									'Staircase',
 									'StairsL',
 									'StairsU',
-									'StairsSpiral'
+									'StairsSpiral',
+									'Flag',
+									'Curtain',
+									'Cape',
+									'Tablecloth',
+									'Sail',
+									'Rope',
+									'Chain',
+									'Cable'
 								],
-								description: 'required when kind=primitive'
+								description: 'required when kind=primitive; the last 8 take set cloth.* / rope.* after'
 							},
 							light: { type: 'string', enum: ['ambient', 'directional', 'hemisphere', 'point', 'spot', 'rectarea'], description: 'required when kind=light' },
 							params: {

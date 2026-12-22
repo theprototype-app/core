@@ -14,4 +14,5 @@ import './script.js';
 import './scene.js';
 import './camera.js';
 import './sectionCut.js'; // section-cut: a section cut's on / flip / visitors
+import './soft.js'; // cloth and ropes
 import './joint.js';

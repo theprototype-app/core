@@ -41,6 +41,7 @@ export function furNodes({ T }, u, shells, skinned, field) {
 	const along = varying(float(0), 'vFurA');
 	const kind = varying(vec4(0.5), 'vFurR');
 	const plain = varying(float(0), 'vFurPlain'); // far grass, on its way into the ground's colour
+	const card = varying(vec2(0), 'vFurC'); // across a blade, its width in pixels
 	const skin = varying(vec4(0), 'vFurP');
 	const lays = varying(vec3(0), 'vFurL');
 
@@ -138,6 +139,7 @@ export function furNodes({ T }, u, shells, skinned, field) {
 		tangent.assign(T1);
 		outward.assign(normalize(up.add(T1.mul(float(1).sub(grass).mul(0.25))).sub(normalize(tuft.add(up.mul(1e-5))).mul(t).mul(wet.mul(0.9).add(0.35)))));
 		plain.assign(clamp(T.log2(r.wide).div(4), 0, 1).mul(0.88));
+		card.assign(vec2(positionGeometry.x.mul(2), px.div(sqrt(keep))));
 		along.assign(mix(t, 0.66, plain));
 		kind.assign(mix(rand, vec4(0.5), plain));
 		outward.assign(normalize(mix(outward, up, plain)));
@@ -164,7 +166,20 @@ export function furNodes({ T }, u, shells, skinned, field) {
 		return root.add(way.mul(len));
 	});
 
-	/** the dot of the undercoat at this pixel: x = is it hair, yzw = its luck */
+	const hash = (/** @type {any} */ id) => {
+		const q = fract(id.mul(vec3(0.1031, 0.103, 0.0973))).toVar();
+		q.addAssign(dot(q, q.yxz.add(33.33)));
+		return fract(q.x.add(q.y).mul(q.z));
+	};
+	const noise = (/** @type {any} */ p) => {
+		const i = floor(p).toVar();
+		const f = fract(p).toVar();
+		f.assign(f.mul(f).mul(vec3(3).sub(f.mul(2))));
+		const row = (/** @type {number} */ y, /** @type {number} */ z) => mix(hash(i.add(vec3(0, y, z))), hash(i.add(vec3(1, y, z))), f.x);
+		return mix(mix(row(0, 0), row(1, 0), f.y), mix(row(0, 1), row(1, 1), f.y), f.z);
+	};
+
+	/** the dot of the undercoat at this pixel: x = 0 no hair, else how light it is there, yzw = its luck */
 	const dot4 = Fn(() => {
 		const cell = live('fuCell');
 		const at = skin.xyz.mul(cell).toVar();
@@ -184,20 +199,33 @@ export function furNodes({ T }, u, shells, skinned, field) {
 			best.assign(select(n.x.lessThan(best.x), n, best));
 		}
 		const h = along;
-		const tall = mix(0.55, 1, best.y);
+		const lump = sin(at.x.mul(0.31).add(sin(at.y.mul(0.23)).mul(2))).add(sin(at.y.mul(0.29).add(at.z.mul(0.33)).add(sin(at.z.mul(0.19).add(at.x.mul(0.11))).mul(2)))).mul(0.25).add(0.5).toVar();
+		const tall = mix(0.55, 1, best.y).mul(mix(0.75, 1, lump));
 		const r = mix(0.62, 0.12, h.div(tall));
 		const on = select(h.lessThan(tall).and(best.x.lessThan(r)), float(1), float(0));
 		const mean = float(1).sub(smoothstep(0.55, 1, h)).mul(mix(0.95, 0.12, h));
 		const far = smoothstep(0.3, 0.8, size);
-		return vec4(select(mix(on, mean, far).greaterThan(0.5), float(1), float(0)), mix(best.yzw, vec3(0.5), far));
+		const fine = noise(at.mul(0.45)).add(noise(at.add(lay.mul(3)).mul(0.45))).add(noise(at.sub(lay.mul(3)).mul(0.45))).div(3);
+		const streak = mix(clamp(fine.sub(0.5).mul(1.6).add(0.5), 0, 1), 0.5, smoothstep(0.4, 1.2, size.mul(0.45))).toVar();
+		const light = mix(1, streak.mul(0.42).add(0.78), far).mul(mix(0.76, 1.02, lump));
+		return vec4(select(mix(on, mean, far).greaterThan(0.5), light, float(0)), mix(best.yzw, vec3(streak), far));
 	});
 
 	const own = wet.mul(b.z);
 	const colorNode = Fn(() => {
-		const luck = (shells ? vec4(dot4().yzw, 0.5) : kind).toVar();
+		const found = shells ? dot4().toVar() : null;
+		const luck = (found ? vec4(found.yzw, 0.5) : kind).toVar();
 		const shade = mix(materialColor.rgb, tipColour.xyz, tipColour.w.mul(smoothstep(0.25, 1, along)))
 			.mul(luck.x.mul(2).sub(1).mul(0.5).add(luck.y.mul(2).sub(1).mul(0.6).mul(smoothstep(0.03, 0.4, along))).mul(b.x).add(1))
-			.mul(mix(mix(0.45, 0.95, plain), mix(1.15, 1, plain), along));
+			.mul(mix(mix(0.45, 0.95, plain), mix(1.15, 1, plain), along))
+			.toVar();
+		if (found) shade.mulAssign(found.x);
+		else {
+			// a blade near the eye: its fold, some yellower, a few dry (furShader.js BLADE)
+			const leaf = shade.mul(mix(1, smoothstep(0, 0.35, abs(card.x)).mul(0.34).add(card.x.mul(0.1)).add(0.8), smoothstep(2, 6, card.y))).mul(mix(vec3(0.86, 1, 0.9), vec3(1.22, 1.04, 0.8), luck.x)).toVar();
+			leaf.assign(mix(leaf, vec3(0.38, 0.29, 0.12), smoothstep(0.88, 0.94, luck.w).mul(smoothstep(0.1, 0.5, along)).mul(0.65)));
+			shade.assign(select(time.z.greaterThan(0.5), leaf, shade));
+		}
 		return pow(max(shade, vec3(1e-4)), vec3(own.mul(0.15).add(1))).mul(float(1).sub(own.mul(0.62)));
 	})();
 	const normalNode = Fn(() => {
@@ -208,5 +236,5 @@ export function furNodes({ T }, u, shells, skinned, field) {
 	})();
 	const roughnessNode = clamp(sqrt(a.y.mul(float(1).sub(own.mul(0.45)))).add(0.15), 0.3, 1);
 	const nodes = { positionNode: shells ? layer() : hair(), normalNode, colorNode, roughnessNode };
-	return shells ? { ...nodes, maskNode: dot4().x.greaterThan(0.5).and(skin.w.greaterThan(0.004)) } : nodes;
+	return shells ? { ...nodes, maskNode: dot4().x.greaterThan(0.1).and(skin.w.greaterThan(0.004)) } : nodes;
 }

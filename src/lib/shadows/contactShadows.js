@@ -13,6 +13,7 @@ import { BufferGeometry, Float32BufferAttribute, LinearFilter, Matrix4, Mesh, Or
 import { createRenderTarget } from '../render/renderTargets.js';
 import { registerPostEffect } from '../scenePost';
 import { ENV_RIG_SUN } from '../shadowFitCore.js';
+import { fine } from '../render/view.js';
 
 export const CONTACT_KIND = 'contactshadows';
 
@@ -59,7 +60,8 @@ float contactFactor(const in vec2 uv, const in float depth) {
 	vec3 start = p + n * (0.01 + 0.002 * -p.z);
 	float eps = max(0.002, stepLen * 0.5);
 	// a per-pixel jitter breaks the banding of a short march (TRAA smooths it where a look runs it)
-	float jitter = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+	// not over hair and grass: each blade is a caster a pixel or two wide, and the jitter turned them into black and yellow dots
+	float jitter = on > 1.5 ? 0.5 : fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
 	float occ = 0.0;
 	for (int i = 1; i <= CONTACT_STEPS; i++) {
 		vec3 q = start + lightView * stepLen * (float(i) - jitter);
@@ -211,7 +213,7 @@ class ContactShadowEffect extends Effect {
 		/** @type {any} */ (u.get('projInv')).value.copy(cam.projectionMatrixInverse);
 		const sun = this.sceneRef?.getObjectByName?.(ENV_RIG_SUN);
 		const lit = !!sun && sun.visible && sun.castShadow && sun.intensity > 0;
-		/** @type {any} */ (u.get('on')).value = lit ? 1 : 0;
+		/** @type {any} */ (u.get('on')).value = lit ? (fine.samples ? 2 : 1) : 0;
 		if (lit) {
 			sun.getWorldPosition(_sun);
 			if (sun.target && !sun.isSunLight) sun.target.getWorldPosition(_target);

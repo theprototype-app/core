@@ -41,6 +41,7 @@ function beast(name, size, pos, turn, color, tip, preset, fur, horns) {
 				...(horns
 					? [
 							{ type: 'cylinder', name: `${name} ${d < 0 ? 'left' : 'right'} horn`, color: 0xe9dcc0, r: 0.05 * size, r2: 0.065 * size, h: 0.45 * size, pos: s([d * 0.42, 1.66, 1.12]), rot: [0, 0, -d * 1.25], roughness: 0.35 },
+							{ type: 'sphere', name: `${name} ${d < 0 ? 'left' : 'right'} horn bend`, color: 0xe2d2b2, r: 0.052 * size, pos: s([d * 0.63, 1.71, 1.13]), roughness: 0.35 },
 							{ type: 'cone', name: `${name} ${d < 0 ? 'left' : 'right'} horn tip`, color: 0xcdb98f, r: 0.05 * size, h: 0.4 * size, pos: s([d * 0.68, 1.88, 1.14]), rot: [0, 0, -d * 0.35], roughness: 0.35 }
 						]
 					: [{ type: 'sphere', name: `${name} ${d < 0 ? 'left' : 'right'} eye`, color: 0x15110f, r: 0.045 * size, pos: s([d * 0.17, 1.5, 1.48]), roughness: 0.1 }])

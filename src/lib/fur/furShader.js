@@ -97,7 +97,7 @@ attribute vec4 aRand;
 const float fuWide = 1.0, fuHere = 1.0;
 #endif
 uniform vec4 hsForm; // width, 0, 0, 0
-uniform vec4 hsView; // pixels per unit at 1 m, links, strands
+uniform vec4 hsView; // pixels per unit at 1 m, links, strands, 1 = no smooth edges (a thinner tip would break into dots)
 uniform float hsWet;
 vec3 hsP, hsT, hsN;
 vec4 hsK;
@@ -152,7 +152,7 @@ void hsStrand() {
 	stay *= fuHere;
 	float width = full / sqrt(keep) * max(1.0, 1.1 / max(px / sqrt(keep), 1e-3)) * stay * mix(0.7, 1.2, aRand.w);
 	float taper = 1.0 - (grass > 0.5 ? pow(t, 2.6) : smoothstep(0.35, 1.0, t)) * 0.92;
-	width *= max(taper, min(1.0, 0.7 * far / max(width * hsView.x, 1e-6)));
+	width *= max(taper, min(1.0, mix(0.7, 1.05, hsView.w) * far / max(width * hsView.x, 1e-6)));
 	hsGone = stay <= 0.0;
 	hsP = p + side * position.x * width;
 	hsT = T;
@@ -187,7 +187,7 @@ void hsStrand() {
 	float h = (float(gl_InstanceID) + 1.0) / fuTime.w;
 	vec3 root = (M * vec4(position, 1.0)).xyz, up = normalize(R * aOut), lay = normalize(R * aLay.xyz + up * 1e-5);
 	// it follows the whole coat while that is short, then stays under the long hairs
-	float len = fuForm.x * aLay.w * (1.0 - 0.42 * smoothstep(0.2, 0.6, aLay.w));
+	float len = fuForm.x * hsForm.z * aLay.w * (1.0 - 0.42 * smoothstep(0.2, 0.6, aLay.w));
 	float lie = mix(1.0, fuForm.y, smoothstep(0.02, 0.5, aLay.w));
 	vec3 way = up * mix(0.9, 0.34, lie) * h + (lay * lie * 0.75 + fuSway(root, up, 0.5) * 0.4 + fuFall * 0.15) * h * h;
 	hsP = root + way * len;
@@ -238,10 +238,8 @@ const SHELL_DOT = /* glsl */ `
 		fuCover = mix(dot3, mean, far);
 		fuR = mix(vec4(luck, 0.5), vec4(0.5), far);
 		fuK.w = 1.0 / max(size * 3.0, 1e-3);
-		// without samples to spread over, a still pattern on the screen stands in
 		if (fuFlat > 0.5) {
-			float grain = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))));
-			if (fuCover <= mix(0.5, grain, far)) discard;
+			if (fuCover <= 0.5) discard; // without smooth edges: whole pixels, a pattern would show as dots
 			fuCover = 1.0;
 		} else if (fuCover < 0.04) discard;
 	}

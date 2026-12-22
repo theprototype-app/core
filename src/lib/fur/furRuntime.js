@@ -373,6 +373,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers) {
 			look();
 			u.hsView.value.x = (camera.projectionMatrix.elements[5] * tall) / 2;
 			u.fuFlat.value = (target ? target.samples > 0 : renderer.getContext?.()?.getContextAttributes?.()?.antialias) ? 0 : 1;
+			u.hsView.value.w = u.fuFlat.value;
 			ball.copy(around);
 			const seen = shown && frustum.setFromProjectionMatrix(m4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth).intersectsSphere(ball);
 			const far = Math.max(0.05, ball.distanceToPoint(q3.setFromMatrixPosition(camera.matrixWorld)));
@@ -405,7 +406,8 @@ function grow(mesh, holder, fur, l, many, share, span, layers) {
 		const hair = Math.max(long(f, scale), 1e-5 * size);
 		const reach = hair * scale;
 		const width = grass ? blade(f, scale) * scale : ((shells ? 2.6 : 4) * roots.area * scale * scale) / (Math.max(1, want) * reach);
-		u.hsForm.value.set(Math.min(width, reach * (grass ? 0.12 : 0.09)), 0, 0, 0);
+		// a long coat has a short undercoat: its layers would stand too far apart and show as dashes
+		u.hsForm.value.set(Math.min(width, reach * (grass ? 0.12 : 0.09)), 0, Math.min(1, 0.05 / Math.max(f.length, 1e-3)), 0);
 		u.fuCell.value = (0.4 + f.density) / (Math.max(hair, (hair * 0.025) / Math.max(f.length, 1e-3)) * 0.034);
 	}
 	write(fur);

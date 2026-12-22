@@ -8,7 +8,7 @@
 export function furNodes({ T }, u, shells, skinned, field) {
 	const {
 		Fn, uniform, attribute, textureLoad, varying, select, int, ivec2, ivec3, uvec3, float, vec2, vec3, vec4, mat3, mat4, mix, clamp, pow, exp2, sin, cos, sqrt, dot, max, min, abs, floor,
-		smoothstep, fract, cross, length, normalize, positionGeometry, cameraPosition, cameraViewMatrix, instanceIndex, materialColor, dFdx, dFdy, screenCoordinate
+		smoothstep, fract, cross, length, normalize, positionGeometry, cameraPosition, cameraViewMatrix, instanceIndex, materialColor, dFdx, dFdy
 	} = T;
 	/** its value now, whatever object it is by then @param {string} k */
 	const live = (k) => uniform(u[k].value).onRenderUpdate(() => u[k].value);
@@ -153,7 +153,7 @@ export function furNodes({ T }, u, shells, skinned, field) {
 		const root = M.mul(vec4(positionGeometry, 1)).xyz.toVar();
 		const up = normalize(R(attribute('aOut', 'vec3'))).toVar();
 		const lay = normalize(R(lay4.xyz).add(up.mul(1e-5))).toVar();
-		const len = long.x.mul(lay4.w).mul(float(1).sub(smoothstep(0.2, 0.6, lay4.w).mul(0.42)));
+		const len = long.x.mul(form.z).mul(lay4.w).mul(float(1).sub(smoothstep(0.2, 0.6, lay4.w).mul(0.42)));
 		const lie = mix(1, long.y, smoothstep(0.02, 0.5, lay4.w)).toVar();
 		const way = up.mul(mix(0.9, 0.34, lie)).mul(h).add(lay.mul(lie).mul(0.75).add(sway(root, up, float(0.5)).mul(0.4)).add(fall.mul(0.15)).mul(h.mul(h)));
 		tangent.assign(normalize(up.mul(mix(0.9, 0.34, lie)).add(lay.mul(lie).mul(1.5).mul(h))));
@@ -188,9 +188,8 @@ export function furNodes({ T }, u, shells, skinned, field) {
 		const r = mix(0.62, 0.12, h.div(tall));
 		const on = select(h.lessThan(tall).and(best.x.lessThan(r)), float(1), float(0));
 		const mean = float(1).sub(smoothstep(0.55, 1, h)).mul(mix(0.95, 0.12, h));
-		const grain = fract(fract(dot(floor(screenCoordinate.xy), vec2(0.06711056, 0.00583715))).mul(52.9829189));
 		const far = smoothstep(0.3, 0.8, size);
-		return vec4(select(mix(on, mean, far).greaterThan(mix(0.5, grain, far)), float(1), float(0)), mix(best.yzw, vec3(0.5), far));
+		return vec4(select(mix(on, mean, far).greaterThan(0.5), float(1), float(0)), mix(best.yzw, vec3(0.5), far));
 	});
 
 	const own = wet.mul(b.z);

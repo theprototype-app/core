@@ -116,7 +116,7 @@ void RE_Direct_Hair(const in IncidentLight directLight, const in vec3 geometryPo
 	vec3 spec = vec3(hrLobe(hrWide, s + 2.0 * hrShift) * 0.25 * cosHalf * f * lit);
 
 	f = hrFresnel(cosD * 0.5);
-	spec += hrLobe(hrWide * 2.0, s - 4.0 * hrShift) * exp(17.0 * cosPhi - 16.78) * (1.0 - f) * (1.0 - f) * f * lit * pow(colour, vec3(0.8 / cosD)) * hrTint * 2.0;
+	spec += hrLobe(hrWide * 2.0, s - 4.0 * hrShift) * exp(17.0 * cosPhi - 16.78) * (1.0 - f) * (1.0 - f) * f * lit * pow(colour, vec3(0.6 / cosD)) * hrTint * 3.0;
 	spec *= hrGloss;
 
 	#if defined( DOUBLE_SIDED ) && !defined( TP_HAIR_STRANDS )
@@ -221,6 +221,7 @@ if (hrOn) {
 	hrWide = hrA.y * (1.0 - 0.45 * wet);
 	hrGloss = hrA.x * (1.0 + 0.5 * vary * strand) * (1.0 + 0.8 * wet) + 0.15 * wet;
 	hrOpen = (1.0 - 0.75 * gap) * (hrCap.w > 0.5 ? 0.45 : 1.0); // a scalp lies in the shade of its hair
+	if (hrCap.w > 0.5) hrGloss *= 0.1;
 	material.roughness = clamp(sqrt(hrWide), 0.15, 1.0);
 	#ifdef USE_CLEARCOAT
 		material.clearcoat = 0.0;
@@ -264,16 +265,17 @@ const STRAND_BODY = /* glsl */ `
 	float r = vHsR.x * 2.0 - 1.0;
 	vec3 out3 = normalize(vHsN);
 	normal = normalize(out3 * 0.8 + V * 0.25 + side * vHsK.y * 0.5 * own);
-	vec3 shade = material.diffuseColor * (1.0 + 0.45 * vary * r) * mix(vec3(1.0), vec3(1.12, 0.98, 0.84), (vHsR.y - 0.4) * vary);
+	float lockR = vHsR.y * 2.0 - 1.0; // shared by a lock
+	vec3 shade = material.diffuseColor * (1.0 + (0.4 * r + 0.3 * lockR) * vary) * mix(vec3(1.0), vec3(1.12, 0.98, 0.84), (vHsR.y - 0.35) * vary * 1.4);
 	shade *= mix(0.72, 1.0, smoothstep(0.0, 0.35, along)); // roots are darker
 	shade = pow(max(shade, vec3(1e-4)), vec3(1.0 + 0.15 * hrWet)) * (1.0 - 0.4 * hrWet);
 	material.diffuseColor = shade;
 	material.diffuseContribution = shade;
-	hrShift = hrA.z + 0.07 * vary * r;
+	hrShift = hrA.z + (0.05 * r + 0.05 * lockR) * vary;
 	hrWide = max(hrA.y * (1.0 - 0.45 * hrWet), mix(0.16, 0.05, own));
-	hrGloss = hrA.x * (1.0 + 0.4 * vary * (vHsR.z * 2.0 - 1.0)) * (1.0 + 0.8 * hrWet) + 0.15 * hrWet;
+	hrGloss = 1.5 * hrA.x * (1.0 + 0.4 * vary * (vHsR.z * 2.0 - 1.0)) * (1.0 + 0.8 * hrWet) + 0.15 * hrWet;
 	// how much of the light gets down to it, past the hair above
-	hrOpen = mix(mix(0.32, 0.24, hrWet), 1.0, vHsK.z);
+	hrOpen = mix(mix(0.2, 0.18, hrWet), 1.0, vHsK.z);
 	material.roughness = clamp(sqrt(hrWide), 0.15, 1.0);
 }
 #include <lights_fragment_begin>
@@ -337,7 +339,7 @@ void hsStrand() {
 	float rank = float(gl_InstanceID) / hsView.z;
 	float stay = keep >= 1.0 ? 1.0 : 1.0 - smoothstep(keep * 0.75, keep, rank);
 	float ends = mix(0.72, 1.0, aRand.z);
-	float width = hsForm.x / sqrt(keep) * max(1.0, 1.1 / max(px / sqrt(keep), 1e-3)) * stay * (1.0 - smoothstep(ends * 0.7, ends, t) * 0.999);
+	float width = hsForm.x / sqrt(keep) * max(1.0, 1.1 / max(px / sqrt(keep), 1e-3)) * stay * (1.0 - smoothstep(ends * 0.8, ends, t) * 0.999);
 	hsGone = stay <= 0.0;
 	hsP = p + side * position.x * width;
 	hsT = T;

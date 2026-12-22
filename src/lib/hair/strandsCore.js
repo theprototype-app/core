@@ -191,7 +191,7 @@ export function fieldAt(f, x, y, z, out) {
  * @param {'down' | 'back' | 'parted'} comb @param {number} x @param {number} z from the middle @returns {[number, number, number]} */
 export function combAt(comb, x, z) {
 	if (comb === 'back') return [x * 0.4, -0.35, -1];
-	if (comb === 'parted') return [x < 0 ? -1 : 1, -0.5, -0.25];
+	if (comb === 'parted') return [x < 0 ? -1.4 : 1.4, -0.25, -0.5];
 	const r = Math.hypot(x, z) || 1;
 	return [(0.5 * x) / r, -1, (0.5 * z) / r];
 }
@@ -200,11 +200,11 @@ export function combAt(comb, x, z) {
  * @param {number} cover @param {string} comb @param {number} down01 @param {number} front */
 export const growsAt = (cover, comb, down01, front) => down01 <= (comb === 'down' ? cover : cover * (1 - 0.6 * Math.min(1, Math.max(0, front * 1.4))));
 
-/** @typedef {{ count: number, points: Float32Array, before: Float32Array, rest: Float32Array, step: number, ready: boolean }} Guides
- * points / before = world, rest = the combed shape in mesh space; step = the length of one link, world */
+/** @typedef {{ count: number, points: Float32Array, before: Float32Array, rest: Float32Array, grip: Float32Array, step: number, ready: boolean }} Guides
+ * points / before = world, rest = the combed shape in mesh space; grip = how firmly the comb holds a guide there (0..1: hair swept off a face); step = the length of one link, world */
 
 /** @param {number} count @returns {Guides} */
-export const guidesOf = (count) => ({ count, points: new Float32Array(count * POINTS * 3), before: new Float32Array(count * POINTS * 3), rest: new Float32Array(count * POINTS * 3), step: 0.1, ready: false });
+export const guidesOf = (count) => ({ count, points: new Float32Array(count * POINTS * 3), before: new Float32Array(count * POINTS * 3), rest: new Float32Array(count * POINTS * 3), grip: new Float32Array(count), step: 0.1, ready: false });
 
 const hit = [0, 0, 0, 0];
 /** mesh space to world (and back) for one guide: three.js column order, 16 numbers @param {ArrayLike<number>} m @param {number} o @param {number} x @param {number} y @param {number} z @param {number[]} out */
@@ -243,7 +243,7 @@ export function stepGuides(g, to, back, field, p, h) {
 			P[q + 1] += (y - B[q + 1]) * keep + gy;
 			P[q + 2] += (z - B[q + 2]) * keep + gz * w;
 			[B[q], B[q + 1], B[q + 2]] = [x, y, z];
-			const pull = k === 1 ? 0.6 : p.hold ** 3 * 0.3 + p.hold ** 2 * 0.06 * (1 - t);
+			const pull = k === 1 ? 0.6 : p.hold ** 3 * 0.3 + p.hold ** 2 * 0.06 * (1 - t) + g.grip[i] * 0.12 * Math.max(0, 1 - t * 2.2);
 			if (pull > 0) {
 				carry(to, m, rest[q], rest[q + 1], rest[q + 2], a3);
 				for (let c = 0; c < 3; c++) P[q + c] += (a3[c] - P[q + c]) * pull;
@@ -283,7 +283,7 @@ export function stepGuides(g, to, back, field, p, h) {
 
 /** Comb the guides: from each root along the comb, bending over to hang, round the head; then let them settle.
  * @param {Guides} g @param {Roots} roots @param {number[]} ids the roots that are guides @param {ArrayLike<number>} to @param {ArrayLike<number>} back
- * @param {Field} field @param {{ length: number, hold: number, comb: (x: number, y: number, z: number) => number[], down: number[], gap: number }} p mesh units, mesh space
+ * @param {Field} field @param {{ length: number, hold: number, comb: (x: number, y: number, z: number) => number[], grip?: (x: number, y: number, z: number) => number, down: number[], gap: number }} p mesh units, mesh space
  * @param {number} worldStep one link in metres */
 export function combGuides(g, roots, ids, to, back, field, p, worldStep) {
 	g.step = worldStep;
@@ -296,10 +296,11 @@ export function combGuides(g, roots, ids, to, back, field, p, worldStep) {
 		const cl = Math.hypot(c[0], c[1], c[2]) || 1;
 		const at = [roots.at[r], roots.at[r + 1], roots.at[r + 2]];
 		g.rest.set(at, o);
+		const grip = (g.grip[i] = p.grip?.(at[0], at[1], at[2]) ?? 0);
 		for (let k = 1; k < POINTS; k++) {
 			const t = k / (POINTS - 1);
 			const out = (1 - t) * (0.35 + 0.9 * p.hold);
-			const fall = Math.min(1, t * (2.6 - 2.2 * p.hold));
+			const fall = Math.min(1, Math.max(0, t - 0.3 * grip) * (2.6 - 2.2 * p.hold));
 			const d = [0, 1, 2].map((q) => n[q] * out + (c[q] / cl) * (1 - fall) + p.down[q] * fall);
 			const l = Math.hypot(d[0], d[1], d[2]) || 1;
 			for (let q = 0; q < 3; q++) at[q] += (d[q] / l) * link;

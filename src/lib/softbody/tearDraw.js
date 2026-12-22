@@ -178,11 +178,11 @@ export function tornPlan(s, uvAt, o) {
 	/** @type {number[]} */
 	const how = [];
 	edges.forEach((e, i) => {
-		const many = Math.floor(per * (0.2 + 3 * tuft(e.a) ** 3) + dice(i, 3));
+		const many = Math.floor(per * (o.smooth ? 0.6 : 1) * (0.1 + 3 * tuft(e.a) ** 3) + dice(i, 3) * (o.smooth ? 0.75 : 1));
 		for (let k = 0; k < many; k++) {
 			const r = dice(e.a * 13 + e.b, 10 + k);
-			// most are fluff, a few hang out far
-			const long = (0.004 + 0.034 * r ** 3 + 0.11 * r ** 9) * (0.4 + o.fray * 1.2);
+			// a few hang out far; where the weave itself comes apart (clothLook.js) the short fluff is that
+			const long = ((o.smooth ? 0.016 : 0.006) + 0.03 * r ** 2 + 0.11 * r ** 9) * (0.4 + o.fray * 1.2);
 			thread.push(e.a, e.b, e.c);
 			how.push(dice(e.b * 5 + e.a, 20 + k), long, (dice(e.a, 30 + k) - 0.5) * 4, dice(e.b * 7 + e.a, 40 + k));
 			const v = count + (thread.length / 3 - 1) * THREAD_VERTS;
@@ -252,7 +252,7 @@ export function writeTorn(plan, p, nr, pos, nrm) {
 		// long ones are limp and hang; short ones stand out from the weave
 		const limp = Math.min(1, long / 0.016);
 		const coil = long * (0.14 + 0.16 * thick);
-		const turns = (2.5 + 3.5 * thick) * (lean < 0 ? -1 : 1);
+		const turns = (1 + 2 * thick) * (lean < 0 ? -1 : 1);
 		for (let j = 0; j <= JOINTS; j++) {
 			// the first joint is inside the ragged edge
 			const w = j / JOINTS;

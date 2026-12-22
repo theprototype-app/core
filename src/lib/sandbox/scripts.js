@@ -14,7 +14,7 @@
 
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
-import { newGuest, newForeignGuest, guestSources, sandboxNow, foreignPlay, runningKit, inKitScope, ownFunction, nestedTooDeep, codeStopped, TOO_DEEP, PAUSED_TEXT } from './engine.js';
+import { newGuest, newForeignGuest, guestSources, sandboxNow, foreignPlay, runningKit, inKitScope, ownFunction, nestedTooDeep, codeStopped, TOO_DEEP, pausedText } from './engine.js';
 import { verdictFor, capOf, refusalText, CAPS } from './capabilities.js';
 import { isDroppedKey } from '../userDataKeys.js'; // fix-autosave-stamp: a leaf
 import { registerParkHook } from '../parkHooks.js';
@@ -207,16 +207,18 @@ export function scriptBonesPosed() {
 // a save, the peer sync and the exports read base poses: lift the script poses for the read
 registerParkHook(() => {
 	if (!posed.size) return null;
-	/** @type {[any, number[]][]} */
+	/** @type {[Map<any, any>, any, any][]} */
 	const lifted = [];
 	for (const bones of posed.values())
 		for (const [bone, e] of bones)
 			if (shows7(bone, e.written)) {
-				lifted.push([bone, e.written]);
+				lifted.push([bones, bone, e]);
 				put7(bone, e.base);
 			}
+	// a save holds this for many frames: a bone a tick let go of or posed again meanwhile is no longer ours to put
+	// back (the old pose would stay on it for good, as its rest)
 	return () => {
-		for (const [bone, w] of lifted) put7(bone, w);
+		for (const [bones, bone, e] of lifted) if (bones.get(bone) === e && shows7(bone, e.base)) put7(bone, e.written);
 	};
 });
 
@@ -449,7 +451,7 @@ export function scriptSandboxReady() {
  */
 export function compileInGuest(key, shape, body, slotKey = '') {
 	if (nestedTooDeep(body)) return 'InternalError: ' + TOO_DEEP;
-	if (!slotKey && codeStopped(body)) return PAUSED_TEXT;
+	if (!slotKey && codeStopped(body)) return pausedText(body);
 	const g = scriptGuest(slotKey);
 	if (!g) return null;
 	if (slotKey) slotOfId.set(key, slotKey);

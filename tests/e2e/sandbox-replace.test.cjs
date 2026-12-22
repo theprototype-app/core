@@ -1,7 +1,8 @@
 // Scene code that recurses where the sandbox engine's own check cannot see it leaves the engine in an unknown
 // state. The app then loads a new engine: every other script, HUD element and behaviour goes on with the same
 // room to recurse as before, and the code that did it stays stopped with a notice on its node. Asked in a real
-// browser, whose stack is not node's. Unit twin: tests/unit/sandboxReplace.test.js.
+// browser, whose stack is not node's. Code that takes more memory than its limit ends the same way.
+// Unit twins: tests/unit/sandboxReplace.test.js, sandboxMemory.test.js.
 const h = require('./helpers.cjs');
 
 /** each breaks the engine another way; none may be seen by the scripts beside it */
@@ -10,7 +11,23 @@ const BREAKERS = {
 	json: `let a = []; for (let i = 0; i < 100000; i++) a = [a]; object.userData.len = JSON.stringify(a).length;`,
 	result: `let a = 1; for (let i = 0; i < 100000; i++) a = [a]; return a;`,
 	thrown: `let a = {}; for (let i = 0; i < 100000; i++) a = { a }; throw a;`,
-	recursion: `const f = () => f(); return f();`
+	recursion: `const f = () => f(); return f();`,
+	memory: `const a = []; for (;;) a.push(new Uint8Array(1e6)); // made here`,
+	foreign: `const a = []; for (;;) a.push(new Uint8Array(1e6)); // made elsewhere`
+};
+/** the most the engine's memory may reach (MB): its first 16 and the limit of the code that ran */
+const MOST = { memory: 16 + 256 + 1, foreign: 16 + 32 + 1 };
+/** record every memory the page makes: the limit is measured from outside the engine */
+const WATCH_MEMORY = () => {
+	const w = /** @type {any} */ (window);
+	w.__memories = [];
+	w.WebAssembly.Memory = new Proxy(w.WebAssembly.Memory, {
+		construct(target, args) {
+			const memory = new target(...args);
+			w.__memories.push(memory);
+			return memory;
+		}
+	});
 };
 const READER = `object.userData.ticks = (object.userData.ticks || 0) + 1;
 	let d = 0; const f = () => { d++; f(); }; try { f(); } catch (e) {}
@@ -39,8 +56,8 @@ const markHere = (page, codes) =>
 
 h.run(async () => {
 	const browser = await h.launch();
-	const { page } = await h.setupPage(browser, 'A');
-	await markHere(page, [READER, HUD, BEHAVIOUR, ...Object.values(BREAKERS)]);
+	const { page } = await h.setupPage(browser, 'A', { init: WATCH_MEMORY });
+	await markHere(page, [READER, HUD, BEHAVIOUR, ...Object.entries(BREAKERS).flatMap(([name, code]) => (name === 'foreign' ? [] : [code]))]);
 
 	const uuid = await page.evaluate(() => {
 		window.__tp.test.v1.commandsHandler.sceneCommand('/create box');
@@ -98,6 +115,8 @@ h.run(async () => {
 
 	let count = 1;
 	for (const [name, code] of Object.entries(BREAKERS)) {
+		// the memory in use now, and every one made from here on
+		await page.evaluate(() => void window.__memories.splice(0, window.__memories.length - 1));
 		await page.evaluate(
 			({ n, edge }) => {
 				window.__tp.test.v1.flowNodes.update((l) => [...l, n]);
@@ -106,6 +125,12 @@ h.run(async () => {
 			{ n: node('bad-' + name, code, 100), edge: { id: 'e-' + name, source: 'bad-' + name, target: 'sel' } }
 		);
 		await h.eventually(read, (v) => !!v.errors['bad-' + name], `${name}: its node carries the notice`, 20000);
+		if (MOST[name]) {
+			const text = (await read()).errors['bad-' + name];
+			h.check(String(text).includes('too much memory'), `${name}: the notice says why (${text})`);
+			const sizes = await page.evaluate(() => window.__memories.map((m) => m.buffer.byteLength / 1048576));
+			h.check(sizes.length > 0 && Math.max(...sizes) <= MOST[name], `${name}: the engine never held more than its limit (${sizes.map((n) => n.toFixed(0)).join(', ')} MB, at most ${MOST[name]})`);
+		}
 		const t0 = (await read()).ticks;
 		await h.eventually(read, (v) => v.ticks > t0 + 5, `${name}: the script beside it keeps running`, 20000);
 		const now = await read();

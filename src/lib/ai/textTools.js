@@ -181,7 +181,8 @@ async function createTextTool(args) {
 	const made = edit.createTextObject(patch, placed ? placed.position : parent ? null : at);
 	if ('error' in made) return { error: made.error };
 	const object = made.object;
-	if (typeof a.name === 'string' && a.name.trim()) object.name = a.name.trim().slice(0, 80);
+	// the create message has already gone out: a rename, so every peer gets the name too (it stayed "Text" there)
+	if (typeof a.name === 'string' && a.name.trim()) (await import('$lib/objectActions')).renameObject(object.uuid, a.name.trim().slice(0, 80));
 	// replicated + recorded like any AI move
 	if (placed) /** @type {any} */ (tools).applyAiTransform(object, { rotation: placed.rotation });
 	else if (rot && !parent) /** @type {any} */ (tools).applyAiTransform(object, { rotation: rot });

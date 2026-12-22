@@ -17,6 +17,7 @@ import { payloadForDoor } from './chat/tpchatCore.js';
 import { localThumb } from './loadGuardCore.js';
 import { objectToJSON } from './slotGroups.js'; // 105: one serializer for slot groups
 import { confirmModuleRequirements, confirmSessionFormat, finishImport, parseSessionJson } from './sessionFormat.js';
+import { withoutKeptPrivate } from './privateHold.js'; // a leaf
 import { sceneRefsStrict, noteFileCarried } from './sceneRefTrust';
 import { shareScope } from './shareScope';
 
@@ -96,7 +97,8 @@ export async function exportSessionZip(payload, opts = { assets: true, packs: fa
 		presetFiles = done.files;
 		opts.report = done.report;
 	}
-	const { sceneAssetList } = await import('./sceneAssets');
+	const { sceneAssetList, refreshSceneAssetsNow } = await import('./sceneAssets');
+	refreshSceneAssetsNow(); // the list lags a change (and a scene switch) by 400 ms: a file is written from what is here now
 	const { itemByHash, itemBlob } = await import('./explorer');
 	// B3 (.tpscene): the include-checkboxes — flow strips nodes/edges, assets
 	// toggles the hash bundle, packs adds the imported-pack section below
@@ -112,6 +114,7 @@ export async function exportSessionZip(payload, opts = { assets: true, packs: fa
 		delete payload.edges;
 		delete payload.modules;
 	}
+	payload = withoutKeptPrivate(payload); // this device's own note
 	// 37 R15: a saved session's chat stays on this device — a file is for sharing
 	if (payload.chat) {
 		payload = { ...payload };

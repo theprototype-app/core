@@ -2008,7 +2008,7 @@ export class PeerConnection {
 				// scatter-sync: an APPROVED joiner whose dial-back is still opening gets this after
 				// its handshake instead of never (dialBackQueue.js). Room content only — streams
 				// are re-derived every frame, and the rest has handshake replies of its own.
-				if (roomScoped && this.approvedDialBacks.has(peerId)) this.dialBackQueue.hold(peerId, payload);
+				if (roomScoped && !holdsPrivate() && this.approvedDialBacks.has(peerId)) this.dialBackQueue.hold(peerId, payload);
 				return;
 			}
 			if (this.withholdFrom(peerId, payload)) return;

@@ -1,1 +1,0 @@
-- **Shapes the AI builds land where it put them for everyone**: a mesh the AI made with a position or a turn (create_mesh) sat at the middle of the scene on every other device, and in their saves and exports, while the AI's own view showed it in place.

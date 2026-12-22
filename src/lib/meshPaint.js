@@ -93,6 +93,7 @@ import {
 	RULE_MAX_EDGES,
 	RULE_MAX_WORK
 } from './meshPaintCore.js';
+import { MAX_SNAPSHOT } from './meshBudget';
 import { quantizePoint } from './meshPaintWire.js';
 import { notePointer, mayDraw } from './penInput';
 
@@ -710,6 +711,12 @@ async function openStroke(spec, local) {
 		if (!attr) {
 			attr = new THREE.BufferAttribute(new Float32Array(pos.count * 3).fill(1), 3);
 			geometry.setAttribute('color', attr);
+		} else if (attr.itemSize !== 3 || !(attr.array instanceof Float32Array) || attr.isInterleavedBufferAttribute) {
+			// an imported model's four-part or packed colours: plain red, green, blue numbers, as the commit sends them
+			const plain = new Float32Array(pos.count * 3);
+			for (let i = 0; i < pos.count; i++) plain.set([attr.getX(i), attr.getY(i), attr.getZ(i)], i * 3);
+			attr = new THREE.BufferAttribute(plain, 3);
+			geometry.setAttribute('color', attr);
 		}
 		const material = object.material;
 		const wasVertexColors = !!material?.vertexColors;
@@ -1114,6 +1121,8 @@ function commitVertex(s) {
 	const object = s.object;
 	const geometry = object.geometry;
 	const v = s.vertex;
+	// too large to send: nothing is recorded or told to anyone (the caller puts the colours back)
+	if ((geometry.index ? geometry.index.count : geometry.attributes.position.count) * 3 > MAX_SNAPSHOT) return false;
 	const tris = readTriangles(geometry);
 	const expand = (/** @type {Float32Array} */ src) => {
 		const index = geometry.index;
@@ -1197,6 +1206,10 @@ export async function paintByRule(opts) {
 
 	ruleBusy = true;
 	try {
+		// before the material is copied for this object: a refusal changes nothing
+		/** @type {any} */
+		const near = rule.rule === 'contact' ? (await import('./meshBake.js')).contactGrid(object, rule.width) : null;
+		if (near?.error) return near;
 		if (opts.shared === 'all') {
 			/* paint every object that wears it */
 		} else if (opts.shared === 'this') {
@@ -1214,9 +1227,6 @@ export async function paintByRule(opts) {
 			pm: 'off',
 			n: null
 		};
-		/** @type {any} */
-		const near = rule.rule === 'contact' ? (await import('./meshBake.js')).contactGrid(object, rule.width) : null;
-		if (near?.error) return near;
 		const before = sp === 'vtx' || ch !== 'color' ? null : colourBefore(object, slot);
 		const s = await openStroke(spec, true);
 		if (!s) return { error: 'could not open this object\'s paint layer' };
@@ -1302,6 +1312,7 @@ export async function paintByRule(opts) {
 		s.dabs = 1;
 		pokeScene();
 		const ok = commit(s);
+		if (!ok && s.vertex) cancelOpened(s);
 		release(s);
 		lastStroke = { id: s.id, uuid: s.uuid, slot, sp, ch, c: s.c, rule: rule.rule, painted, committed: ok };
 		if (!ok) return { error: 'the paint could not be committed' };
@@ -1329,12 +1340,11 @@ export async function shadeVertices(uuid, shade, strength) {
 		const s = await openStroke({ id: 'shade:' + ++seq, uuid, slot: 0, ch: 'color', sp: 'vtx', c: '#000000', r: 1, b: brushWire({ ...BRUSH_DEFAULTS }), pm: 'off', n: null }, true);
 		if (!s?.vertex) return { error: 'could not open this object\'s vertex colours' };
 		const v = s.vertex;
-		const size = v.attr.itemSize;
 		let darkest = 1;
 		for (let i = 0; i < shade.open.length; i++) {
 			const k = 1 - strength * (1 - shade.open[i]);
 			darkest = Math.min(darkest, k);
-			for (let c = 0; c < 3; c++) v.out[i * size + c] = v.base[i * size + c] * k;
+			for (let c = 0; c < 3; c++) v.out[i * 3 + c] = v.base[i * 3 + c] * k;
 		}
 		v.attr.needsUpdate = true;
 		const ok = commit(s);

@@ -5,6 +5,7 @@
 // undo step.
 import { Box3, Vector3 } from 'three';
 import { get } from 'svelte/store';
+import { MAX_SNAPSHOT } from './meshBudget';
 import { carrierRefusal } from './proxyCarrier.js';
 import { objectsGroup } from '../stores/sceneStore.js';
 import { bakeDesktop } from './shaderBake.js';
@@ -15,7 +16,7 @@ import { texTransformOf, firstMapOf } from './materialMapTextures.js';
 import { isIdentityTexTransform } from './materialParamRules.js';
 import { slotIdsOf, ownMaterialsOf } from './slotDraw.js';
 import { beginHistoryBatch, endHistoryBatch, historyBatchOpen } from '$lib/history';
-import { reliefPlan, reliefNormals } from './reliefCore.js';
+import { reliefPlan } from './reliefCore.js';
 import { padIslands } from './shaderBakeCore.js';
 import {
 	meshBakeRefusal,
@@ -46,8 +47,13 @@ export function setMeshBakeWorker(f) {
 
 /** at most this many triangles of other objects are looked at (contact paint, soft shading between parts) */
 export const NEAR_MAX_TRIS = 500_000;
-/** a mesh past this is too heavy to send again with its colours */
-export const VERTEX_AO_MAX_TRIS = 200_000;
+/** a mesh past this is too heavy to send again with its colours (nine numbers a triangle) */
+export const VERTEX_AO_MAX_TRIS = Math.floor(MAX_SNAPSHOT / 9);
+/** contact paint runs on the page itself: fewer triangles around it, and it stops by the clock */
+const CONTACT_MAX_TRIS = 200_000;
+const CONTACT_MS = 2500;
+/** one worker job may take this long, so an AI's call never outlives its own time limit and writes later */
+export const JOB_MS = 90_000;
 
 /**
  * The meshes standing within `reach` metres of an object: what it touches or almost touches. Hidden objects, decals,
@@ -102,7 +108,7 @@ export function mergedWorldMesh(meshes) {
 export function contactGrid(object, width) {
 	const meshes = nearbyMeshes(object, width);
 	const tris = meshes.reduce((s, m) => s + trisOf(m.geometry), 0);
-	if (tris > NEAR_MAX_TRIS) return { error: 'the objects around it have ' + tris + ' triangles (at most ' + NEAR_MAX_TRIS + '): hide the heavy ones or use a smaller width' };
+	if (tris > CONTACT_MAX_TRIS) return { error: 'the objects around it have ' + tris + ' triangles (at most ' + CONTACT_MAX_TRIS + '): hide the heavy ones or use a smaller width' };
 	const merged = mergedWorldMesh(meshes);
 	const bvh = merged ? bvhOf(merged) : null;
 	const m = object.matrixWorld;
@@ -111,12 +117,15 @@ export function contactGrid(object, width) {
 	const q = new Vector3();
 	/** @type {any} */
 	const hit = {};
+	let asked = 0;
+	const until = performance.now() + CONTACT_MS;
 	const grid = {
 		work: 0,
 		objects: meshes.length,
 		near(/** @type {number[]} */ p, /** @type {number} */ r) {
 			if (!bvh) return Infinity;
-			grid.work += 150; // about what one closest-point search costs against one segment distance
+			// too long by the clock: past any limit the painter has, so it stops and says so
+			if ((++asked & 255) === 0 && performance.now() > until) grid.work = Infinity;
 			return bvh.closestPointToPoint(q.fromArray(p).applyMatrix4(m), hit, 0, r * s) && hit.distance <= r * s ? hit.distance / s : Infinity;
 		}
 	};
@@ -228,8 +237,8 @@ function nearOf(target, reach, skip) {
 /**
  * Soft shading in the vertex colours: works on any material, tiled textures included, and needs no UVs. The parts
  * around it shade it too unless `around` is false. Only measures; meshPaint.shadeVertices writes it.
- * @param {string} uuid @param {{samples?: number, reach?: number, around?: boolean}} [opts]
- * @returns {Promise<{error: string} | {open: Float32Array, reach: number, near: number, stamp: any}>}
+ * @param {string} uuid @param {{samples?: number, reach?: number, around?: boolean, ms?: number}} [opts] ms = the time it may take
+ * @returns {Promise<{error: string, coarse?: boolean} | {open: Float32Array, reach: number, near: number, stamp: any}>}
  */
 export async function measureVertexAo(uuid, opts = {}) {
 	if (running) return { error: 'A bake is already running' };
@@ -244,27 +253,31 @@ export async function measureVertexAo(uuid, opts = {}) {
 	const target = worldMeshOf(object.geometry, object.matrixWorld.elements);
 	const reach = (opts.reach ?? 0) > 0 ? /** @type {number} */ (opts.reach) : aoReachOf(target.position);
 	if (coarseShare(target, reach) > 0.5)
-		return { error: 'Its triangles are too big to hold soft shading in vertex colours: bake the AO map instead (unwrap it first), subdivide it, or give a longer reach' };
+		return { coarse: true, error: 'Its triangles are too big to hold soft shading in vertex colours: bake the AO map instead (unwrap it first), subdivide it, or give a longer reach' };
 	const near = opts.around === false ? null : nearOf(object, reach);
 	if (near && 'error' in near) return near;
 	const stamp = object.geometry.attributes.position;
-	const result = await oneJob({ vertices: true, target, near: near?.mesh ?? null, samples: opts.samples, aoDistance: reach });
+	const result = await oneJob({ vertices: true, target, near: near?.mesh ?? null, samples: opts.samples, aoDistance: reach }, opts.ms);
 	return 'error' in result ? result : { open: result.open, reach, near: near?.objects ?? 0, stamp };
 }
 
-/** One job in one worker, stopped by cancelMeshBake. @param {any} job @returns {Promise<any>} the result or {error} */
-async function oneJob(job) {
+/** One job in one worker, stopped by cancelMeshBake or after `ms`. @param {any} job @param {number} [ms] @returns {Promise<any>} the result or {error} */
+async function oneJob(job, ms = JOB_MS) {
 	const w = makeWorker();
+	/** @type {any} */
+	let timer;
 	try {
 		return await new Promise((resolve, reject) => {
 			running = { cancel: () => reject(new Error('The bake was cancelled')) };
 			w.onmessage = (e) => (e.data?.error ? reject(new Error(e.data.error)) : e.data?.result ? resolve(e.data.result) : undefined);
 			w.onerror = (e) => reject(new Error(e.message || 'The bake worker failed'));
+			timer = setTimeout(() => reject(new Error('It took too long and was stopped; nothing changed. Use a lighter mesh or less work in one call')), Math.max(0, ms));
 			w.postMessage(job);
 		});
 	} catch (error) {
 		return { error: String(/** @type {any} */ (error)?.message ?? error) };
 	} finally {
+		clearTimeout(timer);
 		w.terminate();
 		running = null;
 	}
@@ -289,13 +302,16 @@ export async function settleCloth(uuid, opts = {}) {
 	const near = nearOf(object, opts.fall ?? 2);
 	if ('error' in near) return near;
 	const stamp = object.geometry.attributes.position;
+	const stood = object.matrixWorld.clone();
 	// a cloth that already reaches below the ground (a cellar, a pit) has no floor at 0
 	let low = Infinity;
 	for (let i = 1; i < target.position.length; i += 3) low = Math.min(low, target.position[i]);
 	const ground = opts.ground === false || low < 0 ? null : 0;
 	const r = await oneJob({ drape: true, target, near: near.mesh, ground, pins: opts.pins, weight: opts.weight, stiffness: opts.stiffness, thickness: opts.thickness, seconds: opts.seconds });
 	if ('error' in r) return r;
-	const back = object.matrixWorld.clone().invert();
+	object.updateWorldMatrix(true, false);
+	if (!object.matrixWorld.equals(stood)) return { error: 'The cloth was moved while it settled; try again' };
+	const back = stood.invert();
 	const p = new Vector3();
 	for (let i = 0; i < r.position.length; i += 3) p.fromArray(r.position, i).applyMatrix4(back).toArray(r.position, i);
 	return { ...r, near: near.objects, stamp };
@@ -305,9 +321,11 @@ export async function settleCloth(uuid, opts = {}) {
  * Put a fine relief (reliefCore.js) on a material as its normal map, in real metres on this object. One undo step
  * through the path every picked map takes.
  * @param {string} uuid @param {number} slot @param {{kind?: any, scale?: any, depth?: any, size?: any, replace?: boolean}} opts
+ * @param {() => string | null} [refused] asked again right before the write (somebody may hold it by then)
  * @returns {Promise<any>} {error} or {kind, scale, depth, size, coarser}
  */
-export async function addRelief(uuid, slot, opts) {
+export async function addRelief(uuid, slot, opts, refused = () => null) {
+	if (running) return { error: 'A bake is already running' };
 	const object = objectOf(uuid);
 	const geometry = object?.geometry;
 	if (!object?.isMesh || !geometry?.attributes?.position) return { error: 'The target is not a mesh' };
@@ -335,8 +353,12 @@ export async function addRelief(uuid, slot, opts) {
 	const plan = reliefPlan(opts, m ? [m.perUv[0] / Math.abs(tile[0] || 1), m.perUv[1] / Math.abs(tile[1] || 1)] : [0, 0]);
 	if ('error' in plan) return plan;
 	const flipY = flipYFor(material, 'normalMap');
-	const png = await pngOf(reliefNormals(plan, { flipY, invertGreen: !flipY && !geometry.attributes.tangent }), plan.size);
+	const drawn = await oneJob({ relief: plan, flipY, invertGreen: !flipY && !geometry.attributes.tangent });
+	if ('error' in drawn) return drawn;
+	const png = await pngOf(drawn.data, plan.size);
 	if (!png) return { error: 'The relief image could not be saved' };
+	const no = objectOf(uuid) !== object || materialAt(object, slot) !== material ? 'the object changed meanwhile; try again' : refused();
+	if (no) return { error: no };
 	if (!(await setObjectsMapSlot([uuid], 'normalMap', png, slot))) return { error: 'The relief could not be set on that material' };
 	return { kind: plan.kind, scale: plan.scale, depth: plan.depth, size: plan.size, coarser: plan.coarser };
 }

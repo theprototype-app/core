@@ -9,7 +9,7 @@ export const RELIEFS = Object.freeze({
 	leather: { scale: 0.008, depth: 0.0008 },
 	stone: { scale: 0.04, depth: 0.004 },
 	hammered: { scale: 0.03, depth: 0.0025 },
-	brushed: { scale: 0.008, depth: 0.0002 },
+	brushed: { scale: 0.008, depth: 0.0012 },
 	grit: { scale: 0.008, depth: 0.0008 }
 });
 

@@ -262,7 +262,7 @@ export async function bakeMeshMaps(job) {
 	const rowFrom = job.rows?.[0] ?? 0, rowTo = job.rows?.[1] ?? size;
 	const normal = wantNormal ? new Uint8ClampedArray(size * size * 4) : undefined;
 	const ao = wantAo ? new Uint8ClampedArray(size * size * 4) : undefined;
-	const eps = Math.max(aoDistance, distance) * 1e-3 + 1e-6;
+	const eps = Math.min(Math.max(aoDistance, distance), radiusOf(source.position)) * 1e-3 + 1e-6;
 	const openShare = openSampler(job.near ? [bvh, bvhOf(job.near)] : [bvh], samples, aoDistance, eps);
 	const done = new Uint8Array(size * size);
 	const ray = new Ray();
@@ -390,13 +390,13 @@ export function bakeVertexAo(job) {
 	const bvh = bvhOf(target);
 	const aoDistance = (job.aoDistance ?? 0) > 0 ? /** @type {number} */ (job.aoDistance) : aoReachOf(target.position);
 	const samples = Math.max(1, Math.min(AO_SAMPLES_MAX, Math.round(job.samples ?? 64)));
-	const openAt = openSampler(job.near ? [bvh, bvhOf(job.near)] : [bvh], samples, aoDistance, aoDistance * 1e-3 + 1e-6);
+	const openAt = openSampler(job.near ? [bvh, bvhOf(job.near)] : [bvh], samples, aoDistance, Math.min(aoDistance, radiusOf(target.position)) * 1e-3 + 1e-6);
 	const p = target.position, n = target.normal;
 	const open = new Float32Array(p.length / 3);
 	const P = new Vector3(), N = new Vector3();
 	/** @type {Map<string, number>} */
 	const seen = new Map();
-	const q = aoDistance * 1e-3;
+	const q = Math.min(aoDistance, radiusOf(p)) * 1e-3;
 	for (let i = 0; i < open.length; i++) {
 		P.fromArray(p, i * 3);
 		N.fromArray(n, i * 3);

@@ -35,6 +35,7 @@ import { cinematicState, cinematicPrefs, cinematicCosts, disableCinematic, cinem
 import { deformersOf } from '../vertexDeform.js';
 import { createLabelQuads } from './labelQuads.js';
 import { createFxCover } from './fxCover.js';
+import { createReliefCover } from './reliefCover.js';
 import { createWaterCover } from './waterCover.js';
 import { registerParkHook } from '../parkHooks.js'; // fix-autosave-stamp-2
 
@@ -399,6 +400,8 @@ async function enterSteps() {
 	// C2-2 / C2-4: particles, bursts, bubbles and deformers drawn through TSL (before the stand-ins, which skip them)
 	live.fx = createFxCover({ W, T, scene, glCanvas });
 	live.fx.scan();
+	live.relief = createReliefCover({ W, T, scene }); // deep relief: the marked materials' nodes
+	live.relief.scan();
 	// C2-3: water surfaces and tank bodies drawn through TSL (also before the stand-ins)
 	// (debugCinematicNoWater: the water as the plain stand-in, the C2-2 view, for the frame-cost A/B)
 	const viewState = app?.water;
@@ -561,6 +564,7 @@ function draw(_delta) {
 	const a = now();
 	// every frame: a burst fires and is gone in half a second, so its twin must exist the frame it appears
 	g.fx?.scan();
+	g.relief?.scan();
 	try {
 		g.water?.scan();
 		// water added to (or the last of it removed from) the scene: the pipeline with (or without) the water pass
@@ -664,6 +668,7 @@ async function teardown(reason) {
 	g.ro?.disconnect();
 	g.built?.dispose();
 	g.fx?.undo();
+	g.relief?.undo();
 	g.water?.undo();
 	g.swap?.undo();
 	g.mask?.undo();
@@ -818,6 +823,7 @@ export function cinematicDebug(reset = false) {
 		memory: live ? { ...live.r.info.memory } : null,
 		labels: live?.labels ? live.labels.stats() : null,
 		fx: live?.fx ? live.fx.stats() : null,
+		relief: live?.relief ? live.relief.stats() : null,
 		water: live?.water ? live.water.stats() : null,
 		generations: generationStats(),
 		adapter: live?.r?.backend?.adapter?.info ? { vendor: live.r.backend.adapter.info.vendor, architecture: live.r.backend.adapter.info.architecture, description: live.r.backend.adapter.info.description } : null,

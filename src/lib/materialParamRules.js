@@ -110,12 +110,12 @@ export function checkMaterialParam(material, key, value, opts = {}) {
 
 /** the slots, in the order the Inspector lists them. `srgb` = colour data; the rest are read as numbers */
 export const MAP_SLOTS = Object.freeze([
-	{ key: 'normalMap', label: 'Normal', srgb: false, hint: 'Surface detail from a normal map' },
-	{ key: 'roughnessMap', label: 'Roughness', srgb: false, hint: 'Where the surface is rough or shiny (reads the green channel)' },
-	{ key: 'metalnessMap', label: 'Metalness', srgb: false, hint: 'Where the surface is metal (reads the blue channel)' },
-	{ key: 'emissiveMap', label: 'Emission', srgb: true, hint: 'Where the surface glows' },
-	{ key: 'aoMap', label: 'AO', srgb: false, hint: 'Ambient occlusion: darkens creases (reads the red channel)' },
-	{ key: 'bumpMap', label: 'Height', srgb: false, hint: 'White is high, black is deep: bumps, or real depth with Deep relief on' }
+	{ key: 'normalMap', label: 'Normal', srgb: false },
+	{ key: 'roughnessMap', label: 'Roughness', srgb: false },
+	{ key: 'metalnessMap', label: 'Metalness', srgb: false },
+	{ key: 'emissiveMap', label: 'Emission', srgb: true },
+	{ key: 'aoMap', label: 'AO', srgb: false },
+	{ key: 'bumpMap', label: 'Height', srgb: false }
 ]);
 const MAP_SLOT_KEYS = new Set(MAP_SLOTS.map((slot) => slot.key));
 

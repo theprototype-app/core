@@ -163,7 +163,7 @@ export function boltShape(seed, maxSegments, near = false) {
 	// close by, a few short forks where the eye is
 	const hair = near
 		? Array.from({ length: 5 }, (_, i) => {
-				const a = fine[Math.floor(fine.length * (0.1 + 0.17 * i))], way = own() * Math.PI * 2, len = 0.03 + 0.05 * own();
+				const a = fine[Math.floor(fine.length * (0.5 + 0.11 * i))], way = own() * Math.PI * 2, len = 0.015 + 0.035 * own();
 				return path(a, [a[0] + Math.cos(way) * len, Math.max(0, a[1] - len * 0.8), a[2] + Math.sin(way) * len], 4, 0.34, own);
 			})
 		: [];

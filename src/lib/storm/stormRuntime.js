@@ -194,6 +194,8 @@ const END = new THREE.Vector3();
 const SIDEWAYS = new THREE.Vector3();
 /** strips of lit air around the channel, and the flash where it lands (four, a round one in a ribbon's texture) */
 const AIR = 3, SPOT = 6;
+/** its colour, dim enough that the bolt's brightness leaves it blue */
+const LIT_AIR = [0.2, 0.27, 0.42];
 
 /** The bolt's ribbons for this eye. @param {any} mesh @param {Strike} strike @param {any} eye @param {number} far */
 function layBolt(mesh, strike, eye, far) {
@@ -207,7 +209,7 @@ function layBolt(mesh, strike, eye, far) {
 	const squeeze = Math.min(1, (far * 0.8) / metres);
 	const height = Math.min(1100, Math.max(140, strike.distance * 0.55));
 	const spread = height * 0.9;
-	const half = metres * 0.016 * (near ? 1.5 : Math.min(2.2, 1 + 160 / metres));
+	const half = metres * 0.016 * (near ? 2.2 : Math.min(2.2, 1 + 160 / metres));
 	const n = shape.count;
 	const pos = new Float32Array((n + AIR + SPOT) * 12), uv = new Float32Array((n + AIR + SPOT) * 8), color = new Float32Array((n + AIR + SPOT) * 16);
 	const index = new Uint16Array((n + AIR + SPOT) * 6);
@@ -275,21 +277,23 @@ function layBolt(mesh, strike, eye, far) {
 			pos[v * 3 + 2] = eye.z + (strike.z + SIDEWAYS.z * reach * sign - eye.z) * squeeze;
 			uv[v * 2] = sign < 0 ? 0 : 1;
 			uv[v * 2 + 1] = 0.75;
-			color.set([0.5, 0.64, 1, glow * air], v * 4);
+			color.set([...LIT_AIR, glow * air * 1.3], v * 4);
 			if (k === 3) index.set([v - 3, v - 2, v - 1, v - 2, v, v - 1], (shape.main + a) * 6);
 		}
 	// where it lands: a fan of quads from the foot outwards, white-hot in the middle
 	const size = Math.min(60, 3 + metres * 0.05);
+	// a little towards the eye, or the mast it hits would cut it in half
+	const front = squeeze * (1 - Math.min(0.2, 1.5 / metres));
 	for (let s = 0; s < SPOT; s++)
 		for (let k = 0; k < 4; k++) {
 			// k: 0 the middle, 1..3 along the rim
 			const v = (n + AIR + s) * 4 + k, turn = ((s + (k - 1) / 2) / SPOT) * Math.PI * 2, out = k ? size : 0;
-			pos[v * 3] = eye.x + (strike.x + SIDEWAYS.x * Math.cos(turn) * out - eye.x) * squeeze;
-			pos[v * 3 + 1] = eye.y + (strike.y + Math.sin(turn) * out - eye.y) * squeeze;
-			pos[v * 3 + 2] = eye.z + (strike.z + SIDEWAYS.z * Math.cos(turn) * out - eye.z) * squeeze;
+			pos[v * 3] = eye.x + (strike.x + SIDEWAYS.x * Math.cos(turn) * out - eye.x) * front;
+			pos[v * 3 + 1] = eye.y + (strike.y + Math.sin(turn) * out - eye.y) * front;
+			pos[v * 3 + 2] = eye.z + (strike.z + SIDEWAYS.z * Math.cos(turn) * out - eye.z) * front;
 			uv[v * 2] = k ? 1 : 0.5;
 			uv[v * 2 + 1] = 0.75;
-			color.set([0.8, 0.88, 1, 0.75], v * 4);
+			color.set(k ? [...LIT_AIR, 0.75] : [0.5, 0.55, 0.6, 0.85], v * 4);
 			if (k === 3) index.set([v - 3, v - 2, v - 1, v - 3, v - 1, v], (shape.main + AIR + s) * 6);
 		}
 	mesh.geometry.dispose();

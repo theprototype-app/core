@@ -53,7 +53,10 @@ describe('strike', () => {
 		expect(strike(web, cfg, new Set(), { p: at, w: 0.9 })).toBe(null);
 		expect(strike(web, cfg, new Set(), { p: at, w: 1 })?.loose).toEqual([12]);
 		expect(strike(web, cfg, new Set(), { p: at, w: 6 })?.loose.length).toBeGreaterThan(5);
-		expect(strike(web, cfg, new Set(), { p: at, w: 0, all: true })?.loose.length).toBe(20);
+		// all of it: every piece once, some of them still in small groups that hang together
+		const all = strike(web, cfg, new Set(), { p: at, w: 0, all: true });
+		expect([...(all?.loose ?? []), ...(all?.falls.flat() ?? [])].sort((a, b) => a - b)).toEqual(web.ids.slice().sort((a, b) => a - b));
+		expect(all?.falls.some((l) => l.length > 1)).toBe(true);
 	});
 	it('a hit through the hole hits nothing', () => {
 		expect(strike(web, cfg, new Set(web.ids.filter((id) => id !== 0)), { p: [4.5, 3.5, 0.25], w: 1 })).toBe(null);

@@ -519,14 +519,20 @@ function cracks(b, size, thin, at, count, rnd) {
 	);
 }
 
-/** courses of bricks, every other one half a brick along @param {{min: number[], max: number[]}} b @param {number[]} size @param {number} count @param {() => number} rnd @returns {Plane[][]} */
-function bricks(b, size, count, rnd) {
+/** how many courses, bricks in one, and layers @param {number[]} size @param {number} count */
+export function brickGrid(size, count) {
 	const [along, deep] = size[0] >= size[2] ? [0, 2] : [2, 0];
 	const layers = (/** @type {number} */ h) => Math.max(1, Math.round(size[deep] / (h * 1.6)));
 	let h = Math.sqrt((size[along] * size[1]) / (2.6 * count)) || 1;
 	const shape = () => [Math.max(1, Math.round(size[1] / h)), Math.max(1, Math.round(size[along] / (h * 2.6))), layers(h)];
 	while (shape()[0] * (shape()[1] + 0.5) * shape()[2] > count * 0.8 && h < size[1] + size[along]) h *= 1.06;
 	const [rows, cols, deepN] = shape();
+	return { along, deep, rows, cols, deepN };
+}
+
+/** courses of bricks, every other one half a brick along @param {{min: number[], max: number[]}} b @param {number[]} size @param {number} count @param {() => number} rnd @returns {Plane[][]} */
+function bricks(b, size, count, rnd) {
+	const { along, deep, rows, cols, deepN } = brickGrid(size, count);
 	const wide = size[along] / cols;
 	const tall = size[1] / rows;
 	const thick = size[deep] / deepN;

@@ -5,7 +5,7 @@ import * as THREE from 'three';
 
 /** what the inside of a broken thing looks like when nobody says @type {Record<string, {tint: number, white: number, rough: number}>} */
 const INSIDE = {
-	stone: { tint: 0.92, white: 0.1, rough: 0.95 },
+	stone: { tint: 1.12, white: 0.04, rough: 0.95 },
 	brick: { tint: 0.85, white: 0.12, rough: 1 },
 	wood: { tint: 1, white: 0.28, rough: 0.85 },
 	glass: { tint: 1, white: 0, rough: 0.12 }

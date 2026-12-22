@@ -16,6 +16,9 @@ export const BUDGET = {
 const FADE_S = 0.8;
 /** a chunk whose speed changes by this much in one step has hit something: it comes apart */
 const CRACK = 2.2;
+/** a few pieces that hang together take more */
+const SMALL = 7;
+const CRACK_SMALL = 6.5;
 const FELL = -80;
 /** rubble meets the scene and other rubble */
 const GROUPS = 0x0001ffff;
@@ -251,7 +254,7 @@ export function createRubble(RAPIER) {
 					c.still = c.body.isSleeping();
 					if (dv > CRACK * 0.5 && time - c.born > 0.05) {
 						landed(c, dv, dv > CRACK ? touching(c) : null);
-						if (dv > CRACK && c.ids.length > 1 && !c.done && c.body) crack(c, b);
+						if (dv > (c.ids.length < SMALL ? CRACK_SMALL : CRACK) && c.ids.length > 1 && !c.done && c.body) crack(c, b);
 					}
 					if (!c.done && (c.now[1] < FELL || !c.now.every(Number.isFinite))) remove(c);
 				}

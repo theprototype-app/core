@@ -209,13 +209,13 @@ export function crashAt(it, at, w, pieces, dv = 0) {
 	const thin = it.web && it.cut && [...it.cut.values()].reduce((n, p) => n + p.volume, 0) < it.cut.size * size ** 3 * 0.25;
 	const shape = thin && cfg.pattern === 'stone' ? SHAPE.flake : (SHAPE[cfg.pattern] ?? SHAPE.stone);
 	// between the pieces and the grit: some as big as a fist
-	const fists = Math.round((first ? 10 + hard * 22 : hard * 4) * (few < 1 ? 0.5 : 1));
+	const fists = Math.round((first ? 18 + hard * 42 : hard * 5) * (few < 1 ? 0.5 : 1));
 	const lies = Math.min(cfg.debris, 40);
 	for (let i = 0; i < chips + fists; i++) {
 		if (bits.length >= CRUMBS * few) bits.shift();
 		// many small ones that stay near, a few that fly; most of them hardly bigger than grit
 		const far = rnd() ** 2;
-		const v = new THREE.Vector3(rnd() - 0.5, rnd() * 0.8, rnd() - 0.5).multiplyScalar(0.8 + far * 5 * (0.4 + hard));
+		const v = new THREE.Vector3(rnd() - 0.5, rnd() * 0.8, rnd() - 0.5).multiplyScalar(i < fists ? 0.7 + far * 2.2 : 0.8 + far * 5 * (0.4 + hard));
 		const p = at.clone().add(new THREE.Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).multiplyScalar(spread * 0.9));
 		p.y = Math.max(p.y, floor + 0.02);
 		const big = i < fists ? Math.min(0.1, size * (0.09 + rnd() ** 1.6 * 0.2)) : Math.min(0.09, size * (0.022 + rnd() ** 4 * 0.12));

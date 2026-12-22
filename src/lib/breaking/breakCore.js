@@ -139,7 +139,24 @@ export function strike(web, cfg, gone, blow) {
 	const left = web.ids.filter((id) => !gone.has(id));
 	if (!left.length || (!blow.all && blow.w < 1)) return null;
 	const far = (/** @type {number} */ id) => Math.hypot(.../** @type {number[]} */ (web.center.get(id)).map((v, k) => v - blow.p[k]));
-	if (blow.all) return { loose: left, falls: [] };
+	if (blow.all) {
+		// close by it is in single pieces, further out a few still hang together: a corner of a crate, the neck of a vase
+		const at = left.map((id) => ({ id, far: far(id) })).sort((a, b) => a.far - b.far);
+		const single = Math.ceil(left.length * 0.45);
+		const near = at.slice(0, single).map((p) => p.id);
+		const rest = new Set(at.slice(single).map((p) => p.id));
+		/** @type {number[][]} */
+		const falls = [];
+		for (const id of [...rest]) {
+			if (!rest.delete(id)) continue;
+			const list = [id];
+			const most = 2 + ((id * 7 + cfg.seed) % 5);
+			for (let i = 0; i < list.length && list.length < most; i++) for (const to of web.links.get(list[i]) ?? []) if (list.length < most && rest.delete(to)) list.push(to);
+			if (list.length > 1) falls.push(list);
+			else near.push(id);
+		}
+		return { loose: near, falls };
+	}
 	// glass lets go further than brick does
 	const give = cfg.pattern === 'glass' ? 1.5 : cfg.pattern === 'wood' ? 0.95 : cfg.pattern === 'stone' ? 1.1 : 0.8;
 	const reach = Math.max(blow.radius ?? 0, web.reach * give * Math.sqrt(blow.w));

@@ -5,6 +5,7 @@ import { litMaterial, dropLit, throughOf } from '../../src/lib/softbody/softLit.
 describe('light through cloth', () => {
 	const make = () => new MeshStandardMaterial({ color: '#8d3b4a', side: DoubleSide });
 	it('wears a copy that follows the material, which stays untouched', () => {
+		/** @type {any} */
 		const it_ = { cfg: { weight: 0.2 } };
 		const m = make();
 		const copy = litMaterial(it_, m);

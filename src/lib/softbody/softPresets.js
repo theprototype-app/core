@@ -4,7 +4,7 @@
 /** @type {Record<string, {name: string, size: number[], tilt?: number, tri?: boolean, color: string, cloth: any}>} */
 export const CLOTH_PRESETS = {
 	flag: { name: 'Flag', size: [1.8, 1.1], color: '#c8372d', cloth: { fabric: 'silk', pin: 'left', detail: 3 } },
-	curtain: { name: 'Curtain', size: [2, 2.2], color: '#8d3b4a', cloth: { fabric: 'cotton', pin: 'top', gather: 0.5, weight: 0.6, wind: 0.1, detail: 3 } },
+	curtain: { name: 'Curtain', size: [2, 2.2], color: '#8d3b4a', cloth: { fabric: 'cotton', pin: 'top', gather: 0.5, weight: 0.6, wind: 0.1, detail: 2, self: true } },
 	awning: { name: 'Awning', size: [2.4, 1.4], tilt: 0.75, color: '#e0c48a', cloth: { fabric: 'canvas', pin: 'corners' } },
 	cape: { name: 'Cape', size: [1, 1.3], color: '#4b2e6b', cloth: { fabric: 'cotton', pin: 'top', gather: 0.45, weight: 0.35, wind: 0.35 } },
 	tablecloth: { name: 'Tablecloth', size: [1.8, 1.8], tilt: 1, color: '#f1ece0', cloth: { fabric: 'cotton', pin: 'none', stiff: 0.02, weight: 0.5, wind: 0.05, detail: 3, self: true } },

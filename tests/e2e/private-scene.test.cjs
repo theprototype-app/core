@@ -292,7 +292,7 @@ h.run(async () => {
 		() => at(B),
 		(v) => v?.name === SCENE && v?.private === true,
 		'EDIT PRIVATELY: the open lands, and the record says it is private',
-		20000
+		90000 // a loaded Mac took 24 s, 17 of them getting its first picture ready
 	);
 	await h.eventually(
 		() => rowFor(A, B.id),
@@ -453,13 +453,15 @@ h.run(async () => {
 	// =====================================================================
 	await openPopover(A);
 	await A.page.locator('#peers-popover .peer-request').first().click();
-	await A.page.waitForTimeout(1800);
-	const asked = await B.page.evaluate(() => {
-		let list;
-		window.__tp.test.v1.toastStore.subscribe((x) => (list = x))();
-		const row = list.find((t) => String(t.id ?? '').startsWith('scene-access-'));
-		return row ? { text: row.text, actions: (row.actions ?? []).map((a) => a.label) } : null;
-	});
+	const askedCard = () =>
+		B.page.evaluate(() => {
+			let list;
+			window.__tp.test.v1.toastStore.subscribe((x) => (list = x))();
+			const row = list.find((t) => String(t.id ?? '').startsWith('scene-access-'));
+			return row ? { text: row.text, actions: (row.actions ?? []).map((a) => a.label) } : null;
+		});
+	let asked = await askedCard();
+	for (const start = Date.now(); !asked && Date.now() - start < 20000; asked = await askedCard()) await B.page.waitForTimeout(300);
 	h.check(
 		!!asked && asked.text.includes('"' + SCENE + '"'),
 		`THE REQUEST reaches the private peer, naming the scene THEY can see (${JSON.stringify(asked?.text)})`
@@ -686,11 +688,15 @@ h.run(async () => {
 	await answer(B, 'private');
 	await h.eventually(() => at(B), (v) => v?.name === SCENE_B && v?.private === true, 'premise: B is private once more', 20000);
 	// an earlier version of it, loaded from Version history, is the same private scene
-	const restored = await B.page.evaluate(async (n) => {
-		let v;
-		window.__tp.test.v1.levels.currentLevel.subscribe((x) => (v = x))();
-		return window.__tp.test.v1.levels.restoreSceneVersion(n, v.hash);
-	}, SCENE_B);
+	// (its record says private before the open's last steps end, and a version still opening is not opened twice)
+	const restoreIt = () =>
+		B.page.evaluate(async (n) => {
+			let v;
+			window.__tp.test.v1.levels.currentLevel.subscribe((x) => (v = x))();
+			return window.__tp.test.v1.levels.restoreSceneVersion(n, v.hash);
+		}, SCENE_B);
+	let restored = await restoreIt();
+	for (const start = Date.now(); !restored && Date.now() - start < 30000; restored = await restoreIt()) await B.page.waitForTimeout(500);
 	await A.page.waitForTimeout(1500);
 	const seen = await rowFor(A, B.id);
 	h.check(

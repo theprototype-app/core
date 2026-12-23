@@ -180,7 +180,7 @@ export function bodyWeights(parts, bones, opts = {}) {
 	const edge = new Float32Array(n), nb = near.map((s) => Int32Array.from(s));
 	// a knee or a hock takes twice that: a leg is thin, and a deep bend over a short stretch folds the skin behind it inside out
 	const softAt = new Float32Array(n).fill(soft);
-	if (bones.some((b) => b.limb)) for (const v of body) softAt[v] = soft * (1 + (KNEE - 1) * smooth((trunk(v) - 1.8) / 1.5));
+	if (bones.some((b) => b.limb)) for (const v of body) softAt[v] = soft * (1 + (KNEE - 1) * smooth((trunk(v) - 1.8) / 1.35));
 	let need = 0;
 	for (const v of body) { let s = 0; for (const u of nb[v]) s += Math.hypot(Q[v * 3] - Q[u * 3], Q[v * 3 + 1] - Q[u * 3 + 1], Q[v * 3 + 2] - Q[u * 3 + 2]); edge[v] = s / (nb[v].length || 1); need = Math.max(need, (softAt[v] * wide[v]) ** 2 / Math.max(EPS, edge[v] ** 2)); }
 	const steps = Math.max(1, Math.min(MOST, Math.ceil(need / 0.8)));

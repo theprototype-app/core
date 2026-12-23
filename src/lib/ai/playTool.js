@@ -579,7 +579,7 @@ async function runCheck(plan, places, by, owner) {
 		}
 		debug.last = { did: 'check', places: places.length, fired: fired.length, sceneBack, putBack, joined };
 		line('play-line', by + ' ran a Play check' + (sceneBack ? '; objects, game state and HUD are back as they were.' : '; some things could not be put back.'));
-		if (threw) return fail('the Play check failed part way (' + String(/** @type {any} */ (threw)?.message ?? threw).slice(0, 120) + '); Play was stopped' + (sceneBack ? ' and the objects, game state and HUD were put back' : '') + '.', { playing: playing(), restored: { scene: sceneBack, putBack } });
+		if (threw) return fail('the Play check failed part way (' + diag.redactSecrets(String(/** @type {any} */ (threw)?.message ?? threw)).slice(0, 120) + '); Play was stopped' + (sceneBack ? ' and the objects, game state and HUD were put back' : '') + '.', { playing: playing(), restored: { scene: sceneBack, putBack } });
 		return {
 			checked: true,
 			playing: playing(),

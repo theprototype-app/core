@@ -254,6 +254,27 @@ export function ownTerminalOnly(d, fromAgent) {
 }
 
 /**
+ * WHO MAY SAY WHAT, before the reducer (the reducer knows no roles). A backlog is a relay of other people's
+ * messages, so it is believed whole only from the host this page joined; from anyone else only the entries the
+ * sender wrote itself are kept, and a viewer's backlog is dropped. Stop / Stop all from a viewer is dropped too
+ * (the agent would not obey it, so the windows must not show it as stopped).
+ * @param {any} d @param {string} fromPeer @param {{hostId: string | null, viewer: boolean}} who `hostId` = the host this
+ *   page joined (null when this page is the host), `viewer` = the sender is a viewer here
+ * @returns {any} the message to reduce, or null to drop it
+ */
+export function gateAgentChat(d, fromPeer, who) {
+	const kind = kindOf(d);
+	if (kind === 'backlog') {
+		if (who.hostId && samePeer(fromPeer, who.hostId)) return d;
+		if (who.viewer) return null;
+		const own = d.backlog.slice(-BACKLOG_CAP).filter((/** @type {any} */ m) => m && typeof m === 'object' && samePeer(m.from, fromPeer));
+		return own.length ? { ...d, backlog: own } : null;
+	}
+	if ((kind === 'halt' || kind === 'cancel') && who.viewer) return null;
+	return d;
+}
+
+/**
  * THE REDUCER: an `agentchat` message from `fromPeer`. Returns the same state when nothing
  * changed (so a store can skip the set).
  * @param {AgentChatState} state @param {string} fromPeer @param {any} d @param {number} [now]

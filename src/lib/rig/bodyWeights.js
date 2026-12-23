@@ -6,6 +6,12 @@
 const EPS = 1e-9;
 /** how much wider a joint away from the trunk is smoothed */
 const KNEE = 2;
+/** how far round an eye's socket the skin stays with the eye, in socket widths */
+const SOCKET = 1;
+/** an edge with less than this share of the piece's bone would open visibly */
+const LOOSE = 0.85;
+/** how near a hole's edge must lie to a hard piece to count as covered by it, in sizes of the hole */
+const COVER = 0.4;
 /** the most rounds of averaging: a finer mesh than this allows for bends a little sharper */
 const MOST = 700;
 /** trunk distance over limb distance, both in own thicknesses: under the first it is trunk, over the second limb */
@@ -219,7 +225,30 @@ export function bodyWeights(parts, bones, opts = {}) {
 	// loose bits ride on the skin: a speck or a flat card (a scale, a hair) takes the skin's weights where it touches, a strut
 	// lying along the skin (a wing's finger) bends with it, and a solid thing held at one end (a horn, a fang, a claw, an eye)
 	// is hard: it follows ONE bone, the one that leads the skin at its thick end
-	for (const g of loose) {
+	// (the largest first: a scale beside an eye takes the skin as the eye left it)
+	// the holes in the skin: every closed run of open edges, the lips of a cut mouth left out
+	const openings = (() => {
+		const own = new Uint8Array(n), used = new Map(), to = new Map(), out = [];
+		for (const g of skin) for (const v of g.v) own[v] = 1;
+		parts.forEach((p, k) => {
+			const T = p.index, m = T ? T.length : p.positions.length / 3;
+			for (let t = 0; t < m; t += 3) {
+				const q = [0, 1, 2].map((e) => id[base[k] + (T ? T[t + e] : t + e)]);
+				if (!own[q[0]] || q[0] === q[1] || q[1] === q[2] || q[0] === q[2]) continue;
+				for (let e = 0; e < 3; e++) { const a = Math.min(q[e], q[(e + 1) % 3]), b = Math.max(q[e], q[(e + 1) % 3]); used.set(a * n + b, (used.get(a * n + b) ?? 0) + 1); }
+			}
+		});
+		for (const [e, c] of used) if (c === 1) { const a = Math.floor(e / n), b = e % n; if (lip[a] || lip[b]) continue; (to.get(a) ?? to.set(a, []).get(a)).push(b); (to.get(b) ?? to.set(b, []).get(b)).push(a); }
+		const seen = new Set();
+		for (const a of to.keys()) if (!seen.has(a)) {
+			const run = [a];
+			seen.add(a);
+			for (let i = 0; i < run.length; i++) for (const b of to.get(run[i])) if (!seen.has(b)) { seen.add(b); run.push(b); }
+			out.push(run);
+		}
+		return out;
+	})();
+	for (const g of loose.sort((x, y) => y.area - x.area)) {
 		const l = span(g), at = (/** @type {number} */ v) => [Q[v * 3], Q[v * 3 + 1], Q[v * 3 + 2]], to = (/** @type {number[]} */ p, /** @type {number[]} */ q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
 		const c = [0, 1, 2].map((k) => g.v.reduce((x, v) => x + Q[v * 3 + k], 0) / g.v.length), away = (/** @type {number[]} */ p) => { let m = -1, w = p; for (const v of g.v) { const q = at(v), d = to(q, p); if (d > m) { m = d; w = q; } } return w; };
 		const a = away(c), b = away(a), ab = [0, 1, 2].map((k) => b[k] - a[k]), L2 = ab[0] ** 2 + ab[1] ** 2 + ab[2] ** 2 || 1;
@@ -245,6 +274,23 @@ export function bodyWeights(parts, bones, opts = {}) {
 		let one = live[0];
 		for (const j of live) if (sum[j] > sum[one]) one = j;
 		for (const v of g.v) for (let j = 0; j < B; j++) cur[v * B + j] = j === one ? 1 : 0;
+		// a hole in the skin that a hard piece covers (an eye in its socket) goes with that piece, or a slit opens under
+		// the eye when the cheek follows the jaw
+		for (const hole of openings) {
+			if (hole.length < 6) continue;
+			const P = hole.map(at), size = Math.max(...P.map((p) => to(p, P[0]))), wide = size * SOCKET;
+			if (l < size * 0.7 || l > size * 3 || P.filter((p) => g.v.some((u) => to(at(u), p) < size * COVER)).length < P.length * 0.9) continue;
+			// (nothing to do where the edge already moves with it: the coat round a fox's eye stays as smooth as it was)
+			if (hole.every((v) => cur[v * B + one] > LOOSE)) continue;
+			for (const s of skin) for (const v of s.v) {
+				const q = at(v);
+				if (to(q, c) > l + wide) continue;
+				let d = Infinity;
+				for (const p of P) d = Math.min(d, to(q, p));
+				const f = 1 - smooth(d / wide);
+				if (f > 0) for (let j = 0; j < B; j++) cur[v * B + j] += ((j === one ? 1 : 0) - cur[v * B + j]) * f;
+			}
+		}
 	}
 	// four a point
 	const J4 = new Uint16Array(n * 4), W4 = new Float32Array(n * 4);

@@ -51,14 +51,21 @@ export function strandNodes({ T }, u) {
 		const point = soak.mul(mix(0.5, 1, own)).toVar();
 		share.mulAssign(float(1).sub(point.mul(smoothstep(0.15, 0.85, t))));
 		const T1 = normalize(at(min(k.add(1), last)).sub(at(max(k.sub(1), int(0)))).add(up.mul(1e-6))).toVar();
-		const pull = mix(view.w.mul(smoothstep(0, 0.7, t)).mul(select(loose, 0.15, 1)), smoothstep(0, 0.3, t).mul(t.mul(0.45).add(0.55)), soak).mul(mix(1, min(1, reach.mul(0.3).div(max(length(M.mul(lock)), 1e-5))), soak));
+		const pull = mix(view.w.mul(smoothstep(0, 0.7, t)).mul(select(loose, 0.15, 1)), smoothstep(0, 0.3, t).mul(t.mul(0.45).add(0.55)), soak).mul(mix(1, min(1, reach.mul(0.3).div(max(length(M.mul(lock)), 1e-5))), soak)).toVar();
 		const high = select(bed, 0.05, select(loose, 1.15, rand.y.mul(0.6).add(rand.w.mul(0.3)).add(0.12))).toVar();
 		const puff = form.y.mul(float(1).sub(wet.mul(0.93))).mul(select(bed.or(loose), high, high.mul(0.35).add(0.4)));
 		/** short soaked hair cannot reach the middle of its lock @param {any} v */
 		const within = (v) => min(1, reach.mul(0.3).div(max(length(v), 1e-5)));
 		off.mulAssign(float(1).sub(soak.mul(0.3).mul(smoothstep(0.05, 0.4, t)).add(point.mul(0.68).mul(t).mul(t)).mul(within(off))));
+		pull.mulAssign(float(1).sub(smoothstep(0.7, 1, t).mul(0.45).mul(float(1).sub(wet)).mul(float(1).sub(smoothstep(0.85, 0.95, view.w))))); // dry, a lock opens again at its end
 		const p = at(k).add(off).add(M.mul(lock).mul(pull)).add(up.mul(puff).mul(float(1).sub(exp(t.mul(-5)))).mul(float(1).sub(t.mul(0.35)))).toVar();
-		p.addAssign(normalize(cross(T1, up).add(vec3(1e-6))).mul(reach).mul(0.07).mul(soak).mul(own.sub(0.5)).mul(t).mul(t));
+		// neighbouring guides run into one lock (hairShader.js, `lead`)
+		const lead = textureLoad(u.hsTex.value, ivec2(last.add(1), row(guide.x))).w.toVar();
+		const swing = fract(lead.mul(0.618).add(0.31));
+		const join = soak.mul(together(row(lead))).mul(smoothstep(0.35, 1, t)).mul(0.85).toVar();
+		const over = cell(k, row(lead)).sub(cell(k, row(guide.x))).toVar();
+		p.addAssign(over.mul(join).add(up.mul(length(over)).mul(0.3).mul(join)));
+		p.addAssign(normalize(cross(T1, up).add(vec3(1e-6))).mul(reach).mul(soak).mul(swing.sub(0.5).mul(0.11).mul(t).mul(t).add(sin(swing.mul(40).add(t.mul(7))).mul(0.02).mul(t))));
 		const radius = select(fine, 0, form.z.mul(float(1).sub(wet.mul(0.55))).mul(rand.y.mul(0.6).add(0.7))).toVar();
 		const way = M.mul(lock).toVar();
 		way.subAssign(up.mul(dot(way, up)).mul(0.8).mul(wet));
@@ -78,12 +85,12 @@ export function strandNodes({ T }, u) {
 		const px = form.x.mul(view.x).div(far).toVar();
 		const keep = clamp(px.div(1.1), 0.06, 1).toVar();
 		const stay = select(keep.greaterThanEqual(1), float(1), float(1).sub(smoothstep(keep.mul(0.75), keep, float(instanceIndex).div(view.z))));
-		const ends = select(fine, 1, mix(mix(0.86, 0.68, wet), 1, mix(rand.z.mul(0.5).add(rand.y.mul(0.5)), rand.z.mul(0.2).add(rand.y.mul(0.8)), wet)));
+		const ends = select(fine, 1, mix(mix(0.86, 0.68, wet), 1, mix(rand.z.mul(0.75).add(rand.y.mul(0.25)), rand.z.mul(0.2).add(rand.y.mul(0.8)), wet)));
 		// never under a pixel wide; what it lacks in width it gives up in colour where skin is under it
 		const pixel = far.div(view.x);
 		const width = select(fine, form.x.mul(0.5), form.x.div(sqrt(keep)).mul(max(1, float(1.1).div(max(px.div(sqrt(keep)), 1e-3)))).mul(select(bed, 3, mix(0.2, 1, edge).mul(0.6)))).toVar();
 		const thin = clamp(width.div(pixel), 0, 1);
-		fade.assign(select(fine, clamp(float(1).sub(thin.mul(float(1).sub(t.mul(0.6)))), t.mul(0.6).add(0.25), 0.95).mul(float(1).sub(smoothstep(0, 0.03, blend.x.add(blend.y.mul(t))))).mul(float(0.75).sub(wet.mul(0.6))), float(1).sub(edge).mul(float(1).sub(smoothstep(0.02, 0.12, t))).mul(max(0.3, float(1).sub(thin))).mul(float(1).sub(wet.mul(0.5)))));
+		fade.assign(select(fine, clamp(float(1).sub(thin.mul(float(1).sub(t.mul(0.6)))), t.mul(0.6).add(0.25), 0.95).mul(float(1).sub(smoothstep(0, 0.03, blend.x.add(blend.y.mul(t))))).mul(float(0.75).sub(wet.mul(0.6))), float(1).sub(edge).mul(float(1).sub(smoothstep(0.02, 0.12, t))).mul(max(0.55, float(1).sub(thin))).mul(float(1).sub(wet.mul(0.4)))));
 		width.assign(max(width, pixel.mul(0.8)).mul(stay));
 		const taper = float(1).sub(smoothstep(ends.mul(mix(0.86, 0.7, wet)), ends, t).mul(0.9));
 		width.mulAssign(max(taper, min(1, far.mul(0.9).div(max(width.mul(view.x), 1e-6)))).mul(select(t.greaterThan(ends.add(1e-3)), 0, 1)));
@@ -102,7 +109,7 @@ export function strandNodes({ T }, u) {
 		const r = kind.x.mul(2).sub(1);
 		const shade = materialColor.rgb.mul(r.mul(0.5).add(kind.y.mul(2).sub(1).mul(0.6).mul(smoothstep(0.03, 0.4, along)).mul(float(1).sub(own.mul(0.6)))).mul(b.x).add(1)).mul(mix(0.6, 1, smoothstep(0, 0.6, along)).mul(mix(0.92, 1.3, along))).mul(mix(mix(0.6, 0.45, own), 1.7, under)).toVar();
 		// the metal part takes its share of the colour away: give it back, or a soft head is a darker head
-		return mix(pow(max(shade, vec3(1e-4)), vec3(own.mul(0.15).add(1))).mul(float(1).sub(own.mul(0.62))).div(float(1).sub(tinted)), skin.mul(float(1).sub(own.mul(0.4))), fade);
+		return mix(pow(max(shade, vec3(1e-4)), vec3(own.mul(0.15).add(1))).mul(float(1).sub(own.mul(0.52))).div(float(1).sub(tinted)), skin.mul(float(1).sub(own.mul(0.4))), fade);
 	})();
 	const normalNode = Fn(() => {
 		const T2 = normalize(tangent);
@@ -132,7 +139,7 @@ export function scalpColor(T, u) {
 		room.assign(select(cap.w.greaterThan(1.5), min(room, parted), room));
 		const hair = select(u.hrOwn.w.greaterThan(0.5), u.hrOwn.xyz, materialColor.rgb);
 		// 0.33: a scalp lies in the shade of its hair, and this view has no shade of its own for it
-		const under = mix(mix(materialColor.rgb, hair.mul(0.45), smoothstep(-0.01, 0.11, room).mul(0.92)), hair.mul(0.33), smoothstep(0.1, 0.12, room));
+		const under = mix(mix(materialColor.rgb, hair.mul(0.45), smoothstep(-0.05, 0.11, room).pow(2).mul(0.92)), hair.mul(0.33), smoothstep(0.1, 0.12, room));
 		return select(cap.w.greaterThan(0.5).and(u.hrBare.lessThan(0.5)), max(under, vec3(0)), materialColor.rgb);
 	})();
 }

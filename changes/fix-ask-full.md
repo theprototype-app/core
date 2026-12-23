@@ -1,0 +1,1 @@
+- **Too many open questions is no longer reported as a No**: with three questions of a connected AI app still open, the next one is not shown. The app was told that the host said no, and had to wait before it could ask to run a program. It now hears that the earlier questions are still open and which ones they are. The limit of three has not changed.

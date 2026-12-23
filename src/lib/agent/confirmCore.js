@@ -12,6 +12,8 @@ export const CONFIRM_TTL_MS = 10 * 60 * 1000;
 export const CONFIRM_MAX_WAIT_S = 60;
 /** open questions one asker may hold on a host */
 export const CONFIRM_MAX_PENDING = 3;
+/** askRefusal's words past that limit: no card was shown, so it is no answer of a person's */
+export const ASK_FULL = 'too many questions are already waiting for an answer';
 /** longest one-line summary a prompt shows */
 export const CONFIRM_SUMMARY_MAX = 160;
 
@@ -53,7 +55,7 @@ export function confirmTargets(facts) {
  */
 export function askRefusal(facts) {
 	if (facts.role === 'viewer') return 'view-only peers cannot change the look of this scene';
-	if (facts.pending >= CONFIRM_MAX_PENDING) return 'too many questions are already waiting for an answer';
+	if (facts.pending >= CONFIRM_MAX_PENDING) return ASK_FULL;
 	if (typeof facts.summary !== 'string' || !facts.summary.trim()) return 'no summary to show';
 	return null;
 }

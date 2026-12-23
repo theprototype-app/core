@@ -4,6 +4,8 @@
 // may carry limits (planes it fades in behind), and a joint is as soft as the limb is thick.
 
 const EPS = 1e-9;
+/** how much wider a joint away from the trunk is smoothed */
+const KNEE = 2;
 /** the most rounds of averaging: a finer mesh than this allows for bends a little sharper */
 const MOST = 700;
 /** trunk distance over limb distance, both in own thicknesses: under the first it is trunk, over the second limb */
@@ -166,8 +168,11 @@ export function bodyWeights(parts, bones, opts = {}) {
 	}
 	// spread over the surface: as wide as the limb is thick, however fine the mesh is
 	const edge = new Float32Array(n), nb = near.map((s) => Int32Array.from(s));
+	// a knee or a hock takes twice that: a leg is thin, and a deep bend over a short stretch folds the skin behind it inside out
+	const softAt = new Float32Array(n).fill(soft);
+	if (bones.some((b) => b.limb)) for (const v of body) softAt[v] = soft * (1 + (KNEE - 1) * smooth((trunk(v) - 1.3) / 1.2));
 	let need = 0;
-	for (const v of body) { let s = 0; for (const u of nb[v]) s += Math.hypot(Q[v * 3] - Q[u * 3], Q[v * 3 + 1] - Q[u * 3 + 1], Q[v * 3 + 2] - Q[u * 3 + 2]); edge[v] = s / (nb[v].length || 1); need = Math.max(need, (soft * wide[v]) ** 2 / Math.max(EPS, edge[v] ** 2)); }
+	for (const v of body) { let s = 0; for (const u of nb[v]) s += Math.hypot(Q[v * 3] - Q[u * 3], Q[v * 3 + 1] - Q[u * 3 + 1], Q[v * 3 + 2] - Q[u * 3 + 2]); edge[v] = s / (nb[v].length || 1); need = Math.max(need, (softAt[v] * wide[v]) ** 2 / Math.max(EPS, edge[v] ** 2)); }
 	const steps = Math.max(1, Math.min(MOST, Math.ceil(need / 0.8)));
 	// `steps` rounds of averaging, done in about its square root: the same power of the averaging step, written as a short
 	// Chebyshev sum (what is left out weighs under a thousandth)
@@ -177,7 +182,7 @@ export function bodyWeights(parts, bones, opts = {}) {
 	if (steps % 2) c /= 2;
 	for (let k = steps % 2; k <= rounds; k += 2) { part[k] = (k ? 2 : 1) * c; c *= (steps - k) / (steps + k + 2); }
 	const whole1 = part.reduce((x, y) => x + y, 0), rate = new Float32Array(n);
-	for (const v of body) rate[v] = Math.min(0.8, (soft * wide[v]) ** 2 / Math.max(EPS, edge[v] ** 2) / steps);
+	for (const v of body) rate[v] = Math.min(0.8, (softAt[v] * wide[v]) ** 2 / Math.max(EPS, edge[v] ** 2) / steps);
 	const cur = new Float32Array(W.length);
 	let was = W, now = W.slice(), next = new Float32Array(W.length);
 	for (let k = 0; k <= rounds; k++) {

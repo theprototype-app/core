@@ -7,7 +7,7 @@
 // a 30 degree slope and stairs; walking, within 2 cm on the flat and the slope. The capsule itself does not move.
 import { describe, it, expect, beforeAll, afterEach, vi } from 'vitest';
 import * as THREE from 'three';
-import RAPIER from '@dimforge/rapier3d-compat';
+import * as RAPIER from '../../src/lib/sim/rapierRuntime.js';
 
 let rt = null;
 vi.mock('$lib/physics', () => ({ physicsRuntime: () => rt, playerWorldRuntime: () => rt }));

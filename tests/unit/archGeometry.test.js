@@ -5,7 +5,7 @@
 // builds — each against a counterfactual that must fail.
 import { describe, test, expect, beforeAll } from 'vitest';
 import * as THREE from 'three';
-import RAPIER from '@dimforge/rapier3d-compat';
+import * as RAPIER from '../../src/lib/sim/rapierRuntime.js';
 import {
 	ARCH_SPECS,
 	STAIR_SHAPES,

@@ -9,7 +9,7 @@ const { execSync } = require('child_process');
 const FROZEN = [
 	// TS 7 until svelte-check peers ^7; rapier held for solver-behavior stability
 	'typescript',
-	'@dimforge/rapier3d-compat',
+	'@dimforge/rapier3d-simd-compat',
 	// flowbite: only its Tailwind plugin is left (form-control base styles; flowbite-svelte
 	// left in 38 R11) — move to 4 when that base is replaced or re-checked
 	'flowbite'

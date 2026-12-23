@@ -30,12 +30,13 @@ export const TOO_BIG_TO_WRITE_TEXT =
 
 /**
  * True for the engine's own "too big" errors while a file is written (text or a buffer past its limit; Firefox
- * words it as an InternalError). A stack overflow is a RangeError as well and is a different fault.
+ * words it as an InternalError), and for the browser store's refusal of one large value. A stack overflow is a RangeError as well and is a different fault.
  * @param {any} error @returns {boolean}
  */
 export function isTooBigToWrite(error) {
 	const text = String(error?.message ?? '');
 	if (error instanceof RangeError) return !/call stack/i.test(text);
+	if (/value (is|are) too (large|big)/i.test(text)) return true;
 	return error?.name === 'InternalError' && /allocation size overflow/i.test(text);
 }
 
@@ -51,6 +52,11 @@ export function cannotOpenText(name, error) {
 			? 'it is too big for this browser'
 			: 'it is damaged or not a scene file';
 	return '"' + (cleanLabel(name, 80) || 'The file') + '" was not opened: ' + why + '. Your scene did not change.';
+}
+
+/** What a person reads when a scene file was read and then failed while it was put on screen. @param {string} name @param {any} error */
+export function stoppedOpeningText(name, error) {
+	return '"' + (cleanLabel(name, 80) || 'The file') + '" could not be opened completely' + (isTooBigToWrite(error) ? ': it is too big for this browser' : '') + '. The file itself did not change. If your previous scene is gone, look for "Backup before" in Sessions.';
 }
 
 /**

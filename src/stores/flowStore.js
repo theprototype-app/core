@@ -313,8 +313,35 @@ export const mutedFlowObjects = writable([]);
 
 // live output value of each value/logic node (133), for the on-card readouts --
 // the runtime writes it ~6/s; nodeId -> number | boolean | [x,y,z] | string
+// Working it out costs a run of every value node, so the runtime skips it while nobody reads: a READ (a
+// subscriber, or svelte's `get`) first asks the runtime for the readout it still owes, and keeps the readouts
+// coming for as long as it goes on.
+const flowValuesStore = writable(/** @type {Record<string, any>} */ ({}));
+const READ_KEEPS_MS = 5000;
+let valueReaders = 0;
+let valuesReadAt = -Infinity;
+/** @type {() => void} */ let settleValues = () => {};
 /** @type {import('svelte/store').Writable<Record<string, any>>} */
-export const flowValues = writable({});
+export const flowValues = {
+	set: flowValuesStore.set,
+	update: flowValuesStore.update,
+	subscribe(run, invalidate) {
+		valuesReadAt = performance.now();
+		settleValues();
+		const off = flowValuesStore.subscribe(run, invalidate);
+		valueReaders++;
+		let live = true;
+		return () => {
+			if (live) valueReaders--;
+			live = false;
+			off();
+		};
+	}
+};
+/** is the readout read now, or was it a moment ago? */
+export const flowValuesWanted = () => valueReaders > 0 || performance.now() - valuesReadAt < READ_KEEPS_MS;
+/** @param {() => void} fn publishes the readout the runtime owes, before a new reader gets the value */
+export const onFlowValuesRead = (fn) => void (settleValues = fn);
 
 // event-node state (134): OnClick/Counter ride replicated trigger messages, not
 // streamed state. nodeId -> { count, lastT } (lastT = shared synced time of the

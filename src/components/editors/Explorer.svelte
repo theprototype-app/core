@@ -326,7 +326,7 @@
 		rememberThumb,
 		openPackLoading
 	} from '$lib/packs';
-	import { importFile, exportObjectsAsGltf, openScenePayload } from '$lib/fileHandler.svelte';
+	import { importFile, exportObjectsAsGltf, openSceneOrSay } from '$lib/fileHandler.svelte';
 	import { packRefFromUrl } from '$lib/packRefs';
 	// 21-H2: the Explorer is the prefab HOME (the Library modal is gone), so it owns
 	// their whole CRUD — add, export both ways, update, rename, properties, delete.
@@ -6942,7 +6942,7 @@
 			showToast('"' + item.name + '" could not be read as a scene');
 			return;
 		}
-		await openScenePayload(payload);
+		await openSceneOrSay(payload, item.name);
 	}
 	/** P3b: editing a mounted text file writes the volume's BUFFER — its hash moves with
 	 *  its bytes, because a volume is hash-addressed inside itself exactly as the library

@@ -616,8 +616,8 @@
 				if (payload && !payload.name) await renameSession(payload.id, stem);
 			} else await importSession(await file.text());
 		} catch (/** @type {any} */ error) {
-			const { cannotOpenText } = await import('$lib/sessionSize.js');
-			showToast(error?.expandsPastMb ? cannotOpenText(file.name, error) : 'Not a valid session or project file');
+			const { cannotOpenText, isTooBigToWrite } = await import('$lib/sessionSize.js');
+			showToast(error?.expandsPastMb || isTooBigToWrite(error) ? cannotOpenText(file.name, error) : 'Not a valid session or project file');
 		}
 		event.target.value = '';
 	}

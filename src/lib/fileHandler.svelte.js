@@ -1538,6 +1538,19 @@ export async function openScenePayload(payload) {
 	return applied;
 }
 
+/** `openScenePayload` for a file a person opened: a failure is said, never an empty scene without a word.
+ * @param {any} payload @param {string} name the file's name */
+export async function openSceneOrSay(payload, name) {
+	try {
+		return await openScenePayload(payload);
+	} catch (error) {
+		console.error('Error loading scene:', error);
+		const { stoppedOpeningText } = await import('./sessionSize.js');
+		showToast(stoppedOpeningText(name, error));
+		return false;
+	}
+}
+
 export async function load(file) {
 try {
 	// B3: .tpscene bundles restore assets + packs, then apply the session (the
@@ -1558,13 +1571,7 @@ try {
 			return;
 		}
 		if (!payload) return; // V4: user declined a newer-format confirm — silent
-		try {
-			await openScenePayload(payload);
-		} catch (error) {
-			console.error('Error loading scene:', error);
-			const { stoppedOpeningText } = await import('./sessionSize.js');
-			showToast(stoppedOpeningText(file.name, error));
-		}
+		await openSceneOrSay(payload, file.name);
 		return;
 	}
 	// 21-G8 fork 12: a .tp through the Sidebar's Load is OPEN — it REPLACES the

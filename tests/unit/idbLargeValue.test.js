@@ -13,9 +13,11 @@ const sizeOf = (v) => {
 
 let data;
 let puts;
+let failPut; // (n) => an error the n-th write's transaction aborts with, or null
 beforeEach(() => {
 	data = new Map();
 	puts = 0;
+	failPut = () => null;
 	const db = {
 		transaction() {
 			const tx = { error: null };
@@ -23,8 +25,12 @@ beforeEach(() => {
 				put(value, key) {
 					puts++;
 					if (sizeOf(value) > LIMIT) throw Object.assign(new Error('The serialized keys and/or value are too large (size=9, max=3).'), { name: 'UnknownError' });
-					data.set(key, value);
-					queueMicrotask(() => tx.oncomplete?.());
+					const failed = failPut(puts);
+					queueMicrotask(() => {
+						if (failed) return (tx.error = failed), tx.onabort?.();
+						data.set(key, value); // a transaction shows at its end, or not at all
+						tx.oncomplete?.();
+					});
 					return {};
 				},
 				get(key) {
@@ -79,6 +85,38 @@ describe('a value larger than the browser takes as one', () => {
 		await expect(idbPut('k', { objects: ['a'.repeat(4e6), NaN] })).rejects.toThrow('too large');
 		await expect(idbPut('k', { objects: ['a'.repeat(4e6), new Map()] })).rejects.toThrow('too large');
 		expect(data.has('k')).toBe(false);
+	});
+
+	it('a value an older version stored as one piece is read as it is', async () => {
+		const { idbGet } = await fresh();
+		const old = { ...scene(), library: { items: [{ blob: new Blob(['old']) }] } };
+		data.set('session:old', old);
+		const back = await idbGet('session:old');
+		expect(back).toBe(old);
+		expect(back.objects[0].x.length).toBe(2.5e6);
+		expect(await back.library.items[0].blob.text()).toBe('old');
+	});
+
+	it('a write in parts that fails keeps the previous save, whole', async () => {
+		const { idbPut, idbGet } = await fresh();
+		await idbPut('session:a', { ...scene(), name: 'Before' });
+		const kept = data.get('session:a');
+		puts = 0;
+		failPut = (n) => (n === 2 ? new DOMException('The quota has been exceeded.', 'QuotaExceededError') : null);
+		await expect(idbPut('session:a', { ...scene(), name: 'After' })).rejects.toMatchObject({ name: 'QuotaExceededError' });
+		expect(puts).toBe(2); // refused as one value, then the one write in parts: never a second key
+		expect([...data.keys()]).toEqual(['session:a']);
+		expect(data.get('session:a')).toBe(kept);
+		expect(await idbGet('session:a')).toEqual({ ...scene(), name: 'Before' });
+	});
+
+	it('a part that never comes back ends in an error, never an endless wait', async () => {
+		const { idbGet, debugTimeoutMs } = await fresh();
+		const stuck = new Blob(['[]']);
+		stuck.text = () => new Promise(() => {});
+		data.set('session:s', { name: 'x', objects: { __idbJson: 1, json: stuck } });
+		debugTimeoutMs(10);
+		await expect(idbGet('session:s')).rejects.toThrow(/unpack/);
 	});
 
 	it('a full disk is still a full disk', async () => {

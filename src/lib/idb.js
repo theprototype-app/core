@@ -97,15 +97,17 @@ function decodeBlobs(v, seen = new Set()) {
 const PACK_TAG = '__idbJson';
 /** a field shorter than this stays in the value */
 const PACK_MIN_CHARS = 1024 * 1024;
+/** how many op timeouts reading the files of one value may take: they are hundreds of MB, not one record */
+const UNPACK_TIMEOUTS = 6;
 
 /** the browser's own words for "this value is too large" (not a full disk) @param {any} error */
 export const isValueTooLarge = (error) =>
 	error?.name !== 'QuotaExceededError' && /too (large|big)|exceeds the maximum/i.test(String(error?.message ?? ''));
 
-/** true when JSON keeps `v` whole: no file, typed array, Map, NaN or class instance in it @param {any} v @returns {boolean} */
+/** true when JSON keeps `v` whole: no file, typed array, Map, NaN, -0 or class instance in it @param {any} v @returns {boolean} */
 function isJson(v) {
 	if (v === null || typeof v === 'string' || typeof v === 'boolean') return true;
-	if (typeof v === 'number') return Number.isFinite(v);
+	if (typeof v === 'number') return Number.isFinite(v) && !Object.is(v, -0);
 	if (Array.isArray(v)) {
 		for (let i = 0; i < v.length; i++) if (!isJson(v[i])) return false;
 		return true;
@@ -138,7 +140,8 @@ function unpackLarge(value) {
 	if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
 	const packed = Object.keys(value).filter((k) => value[k]?.[PACK_TAG] === 1 && isBlob(value[k].json));
 	if (!packed.length) return value;
-	return Promise.all(packed.map(async (k) => (value[k] = JSON.parse(await value[k].json.text())))).then(() => value);
+	const read = Promise.all(packed.map(async (k) => (value[k] = JSON.parse(await value[k].json.text())))).then(() => value);
+	return withTimeout(read, limit() * UNPACK_TIMEOUTS, 'unpack');
 }
 
 const DB_NAME = 'theprototype';

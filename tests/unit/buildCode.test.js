@@ -66,6 +66,9 @@ describe('a program builds an object', () => {
 		const furs = async (/** @type {string} */ chain) => { const o = await run(`add(${chain});`); return o.error ?? o.fur; };
 		expect(await furs(`box(1, 1, 1).fur([1, 0, 0, 1]).mirror('x').uv('box')`)).toBe(true);
 		expect(await furs(`cut(box(1, 1, 1).fur(0.5), box(0.3, 0.3, 2))`)).toBe(true);
+		expect(await furs(`box(1, 1, 1).fur([1, 0, 0, 1]).refine(0.3)`)).toBe(true);
+		expect(await furs(`grid((u, v) => [u, 1, v], 8, 8).fur(1).drape({ pins: 'corners' })`)).toBe(true);
+		expect(await furs(`box(1, 1, 1, { div: 4 }).fur(1).wear({ rule: 'edges', color: '#ffffff', width: 0.05 })`)).toBe(true);
 		expect(await furs(`box(1, 1, 1)`)).toBe(false);
 		expect(await furs(`box(1, 1, 1).fur([1, 0, 0])`)).toContain('fur: a length 0 to 1');
 		expect(await furs(`box(1, 1, 1).fur(() => NaN)`)).toContain('fur: a length 0 to 1');

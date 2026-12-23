@@ -673,9 +673,8 @@ function lazyLeafGroup({ priority = 40 } = {}) {
 				// build-diet (2.4.0): 12 KB / 48 KB / 4 deps -> 16 KB / 64 KB / 8 deps. Measured on main 809e3a626: 24 -> 28
 				// leaves, the full build 880 -> 874 files, play boot 1713.2 -> 1713.0 KB gz (the boot sets are untouched; only
 				// lazy siblings of one importer share a bigger file, fetched after that importer ran, as before).
-				// fur (2.7.0): 8 -> 12 deps. 28 -> 32 leaves, the full build 883 -> 872 files, play boot unchanged; the vector
-				// tools' shared core joins the mesh and rig tools' leaf file (24 -> 53 KB gz, loaded by editing tools only).
-				names = classifyLazyLeaves(graph, boot.names, { sigs: boot.sigs, maxSize: 16384, maxTotal: 65536, maxLazyDeps: 12 });
+				// 2.6.0: 64 -> 80 KB: one more Inspector section pushed the largest leaf out, and its five lazy deps with it
+				names = classifyLazyLeaves(graph, boot.names, { sigs: boot.sigs, maxSize: 16384, maxTotal: 81920, maxLazyDeps: 8 });
 				if (process.env.TP_BOOT_CHUNKS_DUMP && names.size) require('fs').appendFileSync(process.env.TP_BOOT_CHUNKS_DUMP + '.lazy', JSON.stringify([...names]) + '\n');
 				if (names.size) console.log(`boot-chunk-groups: ${names.size} lazy leaves into ${new Set(names.values()).size} files`);
 			}

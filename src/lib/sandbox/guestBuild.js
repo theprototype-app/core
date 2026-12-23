@@ -289,6 +289,9 @@ export const GUEST_BUILD = String.raw`
 	const flip = (it) => { const t = it.idx; for (let i = 0; i < t.length; i += 3) { const b = t[i + 1]; t[i + 1] = t[i + 2]; t[i + 2] = b; } };
 	const xyz = (x, y, z, what) => (Array.isArray(x) ? isPts([x], 3, 1, what)[0] : [num(x, 0, what), num(y, 0, what), num(z, 0, what)]);
 
+	const only = (o, keys, what) => { const bad = Object.keys(o).find((k) => !keys.includes(k)); if (bad) fail(what + ': no "' + bad + '" (' + keys.join(', ') + ')'); return o; };
+	const span = (o, k, lo, hi, what) => { const v = num(o[k], undefined, what + ' ' + k); if (v !== undefined && !(v >= lo && v <= hi)) fail(what + ' ' + k + ': ' + lo + ' to ' + hi + ', not ' + v); };
+
 	class Part {
 		constructor(items) { this.items = items; }
 		each(fn) { for (const it of this.items) { const p = it.pos; for (let i = 0; i < p.length; i += 3) fn(p, i); } return this; }
@@ -377,6 +380,80 @@ export const GUEST_BUILD = String.raw`
 					it.uv = U; it.wrap = null;
 				}
 			}
+			return this;
+		}
+		// split every side longer than this many metres (wear and shade need points to hold them); the shape stays
+		refine(edge) {
+			edge = num(edge, 0.05, 'refine'); if (!(edge > 0)) fail('refine: metres, above 0');
+			const most = edge * edge * 1.000001;
+			for (const it of this.items) for (let pass = 0; pass < 80; pass++) {
+				const p = it.pos, t = it.idx, n = p.length / 3, mids = new Map(), from = [], T = [];
+				const key = (a, b) => (a < b ? a * n + b : b * n + a), mid = (a, b) => mids.get(key(a, b)) ?? -1;
+				const far = (a, b) => { const x = p[a * 3] - p[b * 3], y = p[a * 3 + 1] - p[b * 3 + 1], z = p[a * 3 + 2] - p[b * 3 + 2]; return x * x + y * y + z * z; };
+				// two flat triangles that share their longest edge are a quad: its diagonal is turned when the other one is
+				// shorter, and never cut (cutting it multiplies the triangles of a bevel's long thin strips)
+				const longest = (i) => { const x = far(t[i], t[i + 1]), y = far(t[i + 1], t[i + 2]), z = far(t[i + 2], t[i]); return x >= y && x >= z ? 0 : y >= z ? 1 : 2; };
+				// how alike two triangles face, -1..1 (plain numbers: this runs for every pair)
+				const alike = (a, b, c, d, e, f) => {
+					a *= 3; b *= 3; c *= 3; d *= 3; e *= 3; f *= 3;
+					let ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2], vx = p[c] - p[a], vy = p[c + 1] - p[a + 1], vz = p[c + 2] - p[a + 2];
+					const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
+					ux = p[e] - p[d]; uy = p[e + 1] - p[d + 1]; uz = p[e + 2] - p[d + 2]; vx = p[f] - p[d]; vy = p[f + 1] - p[d + 1]; vz = p[f + 2] - p[d + 2];
+					const X = uy * vz - uz * vy, Y = uz * vx - ux * vz, Z = ux * vy - uy * vx;
+					return (x * X + y * Y + z * Z) / (sqrt((x * x + y * y + z * z) * (X * X + Y * Y + Z * Z)) || 1);
+				};
+				const mate = new Map(), diagonal = new Int8Array(t.length / 3).fill(-1);
+				for (let i = 0; i < t.length; i += 3) {
+					const e = longest(i), a = t[i + e], b = t[i + (e + 1) % 3], k = key(a, b), j = mate.get(k);
+					if (j === undefined) { mate.set(k, i); continue; }
+					mate.set(k, -1);
+					if (j < 0) continue;
+					const f = longest(j), c = t[i + (e + 2) % 3], d = t[j + (f + 2) % 3];
+					if (t[j + f] !== b || c === d || !(alike(a, b, c, b, a, d) > 0.9998)) continue;
+					diagonal[i / 3] = e; diagonal[j / 3] = f;
+					if (!(far(c, d) < far(a, b) * 0.999) || !(alike(c, a, d, a, b, c) > 0.9) || !(alike(d, b, c, a, b, c) > 0.9)) continue;
+					t[i] = c; t[i + 1] = a; t[i + 2] = d; t[j] = d; t[j + 1] = b; t[j + 2] = c;
+					diagonal[i / 3] = 2; diagonal[j / 3] = 2;
+				}
+				for (let i = 0; i < t.length; i += 3) {
+					let q = 0, r = 0, l = most;
+					for (let e = 0; e < 3; e++) { const a = t[i + e], b = t[i + (e + 1) % 3], d = far(a, b); if (e !== diagonal[i / 3] && d > l) { l = d; q = a; r = b; } }
+					if (q === r) continue;
+					const k = key(q, r);
+					if (!mids.has(k)) { mids.set(k, n + from.length / 2); from.push(q, r); }
+				}
+				if (!from.length) break;
+				for (let i = 0; i < t.length; i += 3) {
+					let a = t[i], b = t[i + 1], c = t[i + 2], ab = mid(a, b), bc = mid(b, c), ca = mid(c, a);
+					const cuts = (ab >= 0) + (bc >= 0) + (ca >= 0);
+					if (cuts === 3) T.push(a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca);
+					else if (!cuts) T.push(a, b, c);
+					else {
+						// turned so that ab is cut, and with two cuts bc as well
+						while (ab < 0 || (cuts === 2 && bc < 0)) { [a, b, c] = [b, c, a]; [ab, bc, ca] = [bc, ca, ab]; }
+						if (cuts === 1) T.push(a, ab, c, ab, b, c); else T.push(ab, b, bc, a, ab, bc, a, bc, c);
+					}
+					if (T.length / 3 > LIM.triangles) fail('refine: over ' + LIM.triangles + ' triangles: a longer edge than ' + edge);
+				}
+				const grown = (src, k) => { if (!src) return null; const o = new Float32Array((n + from.length / 2) * k); o.set(src); for (let i = 0; i < from.length; i += 2) for (let j = 0; j < k; j++) o[(n + i / 2) * k + j] = (src[from[i] * k + j] + src[from[i + 1] * k + j]) / 2; return o; };
+				Object.assign(it, { pos: grown(p, 3), uv: grown(it.uv, 2), col: grown(it.col, 3), fur: grown(it.fur, 4), idx: new Uint32Array(T) });
+			}
+			return this;
+		}
+		// paint that follows the shape, worked out after the program: {rule: "edges" | "cavity" | "contact", color, width, angle, uneven, patch, strength}
+		wear(o = {}) {
+			only(o, ['rule', 'color', 'width', 'angle', 'uneven', 'patch', 'strength'], 'wear');
+			if (!['edges', 'cavity', 'contact'].includes(o.rule)) fail('wear rule: one of edges, cavity, contact');
+			for (const [k, lo, hi] of [['width', 0, 10], ['angle', 1, 89], ['uneven', 0, 1], ['patch', 0, 10], ['strength', 0, 1]]) span(o, k, lo, hi, 'wear');
+			const w = { ...o, color: rgb(o.color === undefined ? '#8a7f70' : o.color).slice(0, 3) };
+			for (const it of this.items) it.wear = [...(it.wear || []), w];
+			return this;
+		}
+		// this part is cloth: after the program it settles on everything added before it
+		drape(o = {}) {
+			only(o, ['pins', 'weight', 'stiffness', 'thickness'], 'drape');
+			for (const k of ['weight', 'stiffness', 'thickness']) span(o, k, 0, 1, 'drape');
+			for (const it of this.items) it.drape = { ...o };
 			return this;
 		}
 		// edges sharper than this many degrees stay hard (35 unless you say); smooth(180) = none, flat() = all
@@ -640,7 +717,7 @@ export const GUEST_BUILD = String.raw`
 		const made = (list, like, mat, hasUv, hasCol) => {
 			const pos = [], uv = [], col = [], fur = [], idx = [];
 			for (const q of list) { const o0 = pos.length / 3; for (const c of q.v) { pos.push(c[0], c[1], c[2]); uv.push(c[3], c[4]); col.push(c[5], c[6], c[7]); if (like.fur) fur.push(c[8], c[9], c[10], c[11]); } for (let i = 1; i + 1 < q.v.length; i++) idx.push(o0, o0 + i, o0 + i + 1); }
-			return { ...item(pos, idx, hasUv ? uv : null, like.wrap), col: hasCol ? f32(col) : null, fur: like.fur ? f32(fur) : null, mat, crease: like.crease, name: like.name };
+			return { ...item(pos, idx, hasUv ? uv : null, like.wrap), col: hasCol ? f32(col) : null, fur: like.fur ? f32(fur) : null, mat, crease: like.crease, name: like.name, wear: like.wear, drape: like.drape };
 		};
 		const items = A.items.map((it, i) => made(keep.filter((q) => q.src === i), it, it.mat, !!it.uv, !!it.col)).concat(B.items.map((it, i) => ({ ...made(inner.filter((q) => q.src === i), it, it.mat || A.items[0].mat, !!it.uv, !!it.col), name: it.name || A.items[0].name }))).filter((it) => it.idx.length);
 		if (!items.length) fail('cut: the tool took the whole part away');
@@ -715,11 +792,12 @@ export const GUEST_BUILD = String.raw`
 		}
 	}
 	const WHITE = [1, 1, 1], textures = [];
-	const MAT_KEYS = ['color', 'rough', 'metal', 'texture', 'tile', 'emissive', 'glow', 'opacity', 'doubleSide', 'bump', 'name'];
+	const MAT_KEYS = ['color', 'rough', 'metal', 'texture', 'tile', 'emissive', 'glow', 'opacity', 'doubleSide', 'bump', 'name', 'relief'];
 	class Material {
 		constructor(o = {}) {
 			const bad = Object.keys(o).find((k) => !MAT_KEYS.includes(k));
 			if (bad) fail('material: no "' + bad + '" (' + MAT_KEYS.join(', ') + ')');
+			if (o.relief !== undefined) { if (!o.relief || typeof o.relief !== 'object') fail('material relief: {kind, scale, depth}'); only(o.relief, ['kind', 'scale', 'depth'], 'material relief'); }
 			if (o.texture !== undefined && !(o.texture instanceof Texture)) fail('material texture: what texture() returned');
 			this.o = { ...o, ...(o.color !== undefined ? { color: rgb(o.color).slice(0, 3) } : {}), ...(o.emissive !== undefined ? { emissive: rgb(o.emissive).slice(0, 3) } : {}) };
 		}
@@ -741,9 +819,12 @@ export const GUEST_BUILD = String.raw`
 		return list.slice(0, 6).map(([k, g]) => k + ' ' + g.t + (g.n > 1 ? ' (' + g.n + ' pieces)' : '')).join(', ') + (list.length > 6 ? ', ' + (list.length - 6) + ' more' : '');
 	};
 	const add = (...list) => { const part = merge(list); for (const it of part.items) { check(it); tris += it.idx.length / 3; out.push(it); if (tris > LIM.triangles) fail('over ' + LIM.triangles + ' triangles. So far: ' + costs() + '. Use fewer segments or copies'); } if (out.length > LIM.items) fail('over ' + LIM.items + ' pieces'); return part; };
+	// soft contact shading over the whole result, worked out after the program
+	let shading = null;
+	const shade = (o = {}) => { only(o, ['reach', 'strength', 'ground'], 'shade'); span(o, 'reach', 0, 10, 'shade'); span(o, 'strength', 0, 1, 'shade'); shading = { ...o }; };
 	const lines = [];
 	const log = (...a) => { if (lines.length < 40) lines.push(a.map((v) => { try { return typeof v === 'string' ? v : JSON.stringify(v) ?? String(v); } catch { return String(v); } }).join(' ').slice(0, 300)); };
-	const api = { clamp, lerp, smoothstep, vec: V, mix, rgb, random, rand, pick, noise, fbm, tileNoise, cells, curve, circle, rect, fillet, merge, mesh, grid, lathe, cylinder, sphere, torus, box, sweep, tube, loft, extrude, scatter, resample, beam, cut, letters, textMask, add, log, texture: (size, fn, o) => new Texture(size, fn, o), material: (o) => new Material(o) };
+	const api = { clamp, lerp, smoothstep, vec: V, mix, rgb, random, rand, pick, noise, fbm, tileNoise, cells, curve, circle, rect, fillet, merge, mesh, grid, lathe, cylinder, sphere, torus, box, sweep, tube, loft, extrude, scatter, resample, beam, cut, letters, textMask, add, shade, log, texture: (size, fn, o) => new Texture(size, fn, o), material: (o) => new Material(o) };
 	// which helper is running: what the answer names when the time runs out
 	let step = '', textureNo = 0;
 	for (const k of Object.keys(api)) {
@@ -757,10 +838,11 @@ export const GUEST_BUILD = String.raw`
 	def('__finish', () => {
 		const table = {}, keys = [];
 		const put = (a) => { if (!a) return -1; const key = 'b' + keys.length; table[key] = a.byteOffset === 0 && a.byteLength === a.buffer.byteLength ? a.buffer : a.slice().buffer; keys.push(key); return keys.length - 1; };
-		const mats = [], texs = [];
-		const items = out.map((it) => { const m = it.mat || DEFAULT; let k = mats.indexOf(m); if (k < 0) k = mats.push(m) - 1; return { pos: put(it.pos), idx: put(it.idx), uv: put(it.uv), col: put(it.col), fur: put(it.fur), mat: k, crease: it.crease, wrap: it.wrap, name: it.name }; });
+		const mats = [], texs = [], wears = [];
+		const worn = (w) => { let k = wears.indexOf(w); if (k < 0) k = wears.push(w) - 1; return k; };
+		const items = out.map((it) => { const m = it.mat || DEFAULT; let k = mats.indexOf(m); if (k < 0) k = mats.push(m) - 1; return { pos: put(it.pos), idx: put(it.idx), uv: put(it.uv), col: put(it.col), fur: put(it.fur), mat: k, crease: it.crease, wrap: it.wrap, name: it.name, ...(it.wear ? { wear: it.wear.map(worn) } : {}), ...(it.drape ? { drape: it.drape } : {}) }; });
 		const materials = mats.map((m) => { const t = m.o.texture; let k = -1; if (t) { k = texs.indexOf(t); if (k < 0) k = texs.push(t) - 1; } return { ...m.o, texture: k }; });
-		const meta = { items, materials, textures: texs.map((t) => ({ w: t.w, h: t.h, bump: t.bump, has: t.has, color: put(t.color), orm: put(t.orm), height: put(t.height) })), keys };
+		const meta = { items, materials, textures: texs.map((t) => ({ w: t.w, h: t.h, bump: t.bump, has: t.has, color: put(t.color), orm: put(t.orm), height: put(t.height) })), wears, shade: shading, keys };
 		def('__buffers', table);
 		return JSON.stringify(meta);
 	});

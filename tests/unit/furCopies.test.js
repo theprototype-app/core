@@ -7,6 +7,7 @@ import { scanHair } from '../../src/lib/hair/hairRuntime.js';
 import * as furRuntime from '../../src/lib/fur/furRuntime.js';
 import { FUR_LEVELS } from '../../src/lib/fur/furCore.js';
 import { isContentRoot } from '../../src/lib/cleanView.js';
+import { REDUCED_LAYER } from '../../src/lib/overloadGuard.js';
 import { fine } from '../../src/lib/render/view.js';
 import { globalScene, globalRenderer } from '../../src/stores/sceneStore';
 
@@ -146,6 +147,14 @@ describe('a furry object and its copies', () => {
 		mesh.visible = true;
 		scan(1);
 		expect(drawn()).toBeGreaterThan(0);
+		const mask = mesh.layers.mask; // broken: its pieces are drawn, the whole one has an empty mask inside the render call
+		mesh.layers.mask = 0;
+		expect(drawn()).toBe(0);
+		mesh.layers.mask = mask; // whole again
+		expect(drawn()).toBeGreaterThan(0);
+		mesh.layers.set(REDUCED_LAYER); // set aside, the scene is too full
+		scan(1);
+		expect(drawn()).toBe(0);
 	});
 	it('the picture takes more samples while a coat is in view, and a blink or a glance away does not switch it', () => {
 		const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 100);

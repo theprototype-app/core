@@ -147,6 +147,7 @@
 //   plain triangles: {type:'mesh', positions: [x, y, z, ...], index: [a, b, c, ...], flatShading?: false}
 //   cloth and ropes: {type:'cloth', preset, cloth?: settings, on?: <object that carries it>, cut?: [<objects that cut it>]} ·
 //   {type:'rope', preset, rope?: settings, a?, b?: {on?: <object>, at}} (softbody/softPresets.js names the presets)
+//   any mesh or group at the top level may be breakable: {pattern, pieces, strength, hold, ...} (breaking/breakCore.js)
 //   36-fb types: fluidemitter (fluidEmitter: settings over the defaults, area merged) · flowpath
 //   (flowPath: {kind river|pipe, points (object-local), width, depth, speed, strength, recycle, show,
 //   color, opacity}) — graphs may carry `rotor` (Rotate / Motor) and `flowfloat` nodes

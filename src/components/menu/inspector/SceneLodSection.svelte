@@ -5,7 +5,7 @@
 	// Explorer ▸ Import settings) or per device (Settings ▸ Import, the quality governor).
 	import Section from '../../ui/Section.svelte';
 	import SliderRow from '../../ui/SliderRow.svelte';
-	import { environment, lodBiasOf, setSceneLodBias } from '$lib/environment';
+	import { environment, lodBiasOf, setSceneLodBias } from '$lib/environmentEdit.js';
 
 	/** 78-int PL17: collapsed by default; the group label (The scene) replaces the Shared badge */
 	let { closed = false, note = '' } = $props();

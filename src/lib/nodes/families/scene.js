@@ -17,7 +17,6 @@ export default {
 				{ key: 'pick', kind: 'select', options: ['object', 'tag', 'group', 'name'] },
 				{ key: 'match', kind: 'text', maxLength: 120, doc: 'tag: a tag; group: a group uuid; name: a glob (Star*, ? = one character, no * = contains)' }
 			],
-			note: 'Pick by tag, group or name: effects act on every match, a trigger fires for any (Fired Object says which).',
 			sockets: { out: 'object', in: { _default: 'effect' } },
 			card: 'ObjectSelectorNode',
 			eval(node, { d }, rt) {
@@ -97,6 +96,32 @@ export default {
 			inputs: ['trigger', 'target', 'blade'],
 			params: [{ key: 'how', kind: 'select', options: ['seam', 'down', 'across', 'strips', 'blade'] }],
 			sockets: { out: 'effect', in: { trigger: 'event', target: 'object', blade: 'object' } },
+			flags: ['directTarget'],
+			card: 'AnimationNode'
+		},
+		// a thing broke, and the other way round (their runtime half is lazy too: breaking/breakNodes.js)
+		{
+			type: 'onbreak',
+			label: 'On Break',
+			defaults: { pulse: 0.3, when: 'first' },
+			params: [{ key: 'when', kind: 'select', options: ['first', 'every', 'gone'] }],
+			sockets: { out: 'event', outHandles: { broken: 'number', place: 'vector3' } },
+			card: 'AnimationNode',
+			eval(node, at, rt) {
+				const b = rt.softNow()?.brokenShare.get(node.id);
+				return { ...shared.evalSensorEdge(node, at, rt), __handles: { broken: b?.share ?? 0, place: b?.at ?? [0, 0, 0] } };
+			}
+		},
+		{
+			type: 'break',
+			label: 'Break',
+			defaults: { how: 'all', radius: 0.5 },
+			inputs: ['trigger', 'target', 'at'],
+			params: [
+				{ key: 'how', kind: 'select', options: ['all', 'place', 'mend'] },
+				{ key: 'radius', kind: 'range', min: 0.05, max: 10, step: 0.05 }
+			],
+			sockets: { out: 'effect', in: { trigger: 'event', target: 'object', at: 'vector3', radius: 'number' } },
 			flags: ['directTarget'],
 			card: 'AnimationNode'
 		},
@@ -237,6 +262,54 @@ export default {
 			],
 			sockets: { out: 'effect', in: { trigger: 'event', source: 'object', target: 'object', point: 'vector3', normal: 'vector3' } },
 			card: 'AnimationNode'
+		},
+		// THE STORM: Lightning strikes a place, Set Storm turns the weather for this Play, On Lightning listens to it.
+		// Every device draws from the one replicated stamp (or works the storm's own strikes out): nothing new is sent.
+		{
+			type: 'lightning',
+			label: 'Lightning',
+			defaults: { distance: 300, thunder: 0.9, color: '#cfd8ff' },
+			inputs: ['trigger', 'target', 'position'],
+			inputLabels: {
+				target: 'object it strikes',
+				position: 'world point'
+			},
+			params: [
+				{ key: 'distance', kind: 'range', min: 20, max: 5000, step: 10, label: 'how far (m)' },
+				{ key: 'thunder', kind: 'range', min: 0, max: 1, step: 0.05 },
+				{ key: 'color', kind: 'color' }
+			],
+			sockets: { out: 'effect', in: { trigger: 'event', target: 'object', position: 'vector3' } },
+			aliases: ['bolt', 'thunder', 'strike'],
+			card: 'AnimationNode',
+			fire: { gate: 'seen', run: (node, { data, stamp }, rt) => rt.runStorm(node, data, stamp) }
+		},
+		{
+			type: 'setstorm',
+			label: 'Set Storm',
+			defaults: { storm: 'rolling' },
+			inputs: ['trigger'],
+			params: [{ key: 'storm', kind: 'select', options: ['off', 'distant', 'rolling', 'violent', 'scene'] }],
+			sockets: { out: 'effect', in: { trigger: 'event' } },
+			aliases: ['storm'],
+			card: 'AnimationNode',
+			fire: { gate: 'seen', run: (node, { data, stamp }, rt) => rt.runStorm(node, data, stamp) }
+		},
+		{
+			type: 'onlightning',
+			label: 'On Lightning',
+			defaults: { on: 'flash', within: 0, pulse: 0.3 },
+			params: [
+				{ key: 'on', kind: 'select', options: ['flash', 'thunder'] },
+				{ key: 'within', kind: 'number', min: 0, max: 5000, step: 10, label: 'within (m, 0 = any)' }
+			],
+			sockets: { out: 'event' },
+			aliases: ['onthunder', 'onstrike'],
+			schedule: { beat: 'storm' },
+			card: 'AnimationNode',
+			eval(node, { ctx, time, d }, rt) {
+				return rt.pulseAt(rt.scheduledFireAt(node, null, ctx), time, rt.num(d.pulse ?? 0.3));
+			}
 		}
 	]
 };

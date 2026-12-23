@@ -16,7 +16,9 @@ export const BUILD_LIMITS = Object.freeze({
 	bytes: 96 * 1024 * 1024, // read back from the guest
 	meta: 8 * 1024 * 1024, // characters of the JSON beside the bytes
 	glb: 24 * 1024 * 1024,
-	metres: 10_000
+	metres: 10_000,
+	wears: 16, // kinds of wear, and at most 4 on one piece
+	drapes: 8 // cloths
 });
 /** how long the program itself may run, and when its worker is terminated whatever it does */
 export const BUILD_RUN_MS = 30_000;
@@ -29,11 +31,53 @@ const linear = (/** @type {number} */ c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.
 const word = (/** @type {any} */ s) => String(typeof s === 'string' ? s : '').replace(/[^\w .,()+-]/g, '').slice(0, 40);
 
 /**
- * @typedef {{pos: Float32Array, idx: Uint32Array, uv: Float32Array | null, col: Float32Array | null, fur: Float32Array | null, mat: number, crease: number, wrap: number[] | null, name: string}} Item
- * @typedef {{color: number[], rough: number, metal: number, texture: number, tile: number, emissive: number[] | null, glow: number, opacity: number, doubleSide: boolean, bump: number, name: string}} Mat
+ * @typedef {{pos: Float32Array, idx: Uint32Array, uv: Float32Array | null, col: Float32Array | null, fur: Float32Array | null, mat: number, crease: number, wrap: number[] | null, name: string, wear: number[], drape: Drape | null}} Item
+ * @typedef {{color: number[], rough: number, metal: number, texture: number, tile: number, emissive: number[] | null, glow: number, opacity: number, doubleSide: boolean, bump: number, name: string, relief: {kind: string, scale?: number, depth?: number} | null, normals: number}} Mat
  * @typedef {{w: number, h: number, bump: number, has: any, color: Uint8Array | null, orm: Uint8Array | null, height: Float32Array | null}} Tex
- * @typedef {{items: Item[], materials: Mat[], textures: Tex[]}} Build
+ * @typedef {{pins: 'none' | 'corners' | 'top' | number[][], weight: number, stiffness: number, thickness: number}} Drape
+ * @typedef {{rule: 'edges' | 'cavity' | 'contact', color: number[], width: number, angle: number, uneven: number, patch: number, strength: number}} Wear
+ * @typedef {{reach: number, strength: number, ground: boolean}} Shade
+ * @typedef {{items: Item[], materials: Mat[], textures: Tex[], wears: Wear[], shade: Shade | null}} Build
  */
+
+/** the numbers of a mark, each absent or inside its range: the first wrong one in words @param {any} o @param {Record<string, [number, number]>} ranges */
+const badNumber = (o, ranges) => {
+	for (const [k, [lo, hi]] of Object.entries(ranges)) if (o[k] !== undefined && !(typeof o[k] === 'number' && o[k] >= lo && o[k] <= hi)) return k + ' is a number from ' + lo + ' to ' + hi;
+	return null;
+};
+const plain = (/** @type {any} */ o) => !!o && typeof o === 'object' && !Array.isArray(o);
+export const WEAR_RULES = Object.freeze(['edges', 'cavity', 'contact']);
+/** the widths and sizes a mark may give, in metres; 0 = from the part's own size */
+const SPAN = /** @type {[number, number]} */ ([0, 10]), SHARE = /** @type {[number, number]} */ ([0, 1]);
+
+/** the wear a program asked for @param {any} list @returns {Wear[] | {error: string}} */
+function wearsOf(list) {
+	if (list === undefined) return [];
+	if (!Array.isArray(list)) return { error: 'wear is not usable' };
+	if (list.length > BUILD_LIMITS.wears) return { error: 'wear: at most ' + BUILD_LIMITS.wears + ' kinds (one call on a merged part is one)' };
+	/** @type {Wear[]} */
+	const out = [];
+	for (const w of list) {
+		if (!plain(w) || !WEAR_RULES.includes(w.rule)) return { error: 'wear: rule is one of ' + WEAR_RULES.join(', ') };
+		const bad = badNumber(w, { width: SPAN, angle: [1, 89], uneven: SHARE, patch: SPAN, strength: SHARE });
+		if (bad) return { error: 'wear: ' + bad };
+		const c = colour(w.color);
+		if (!c) return { error: 'wear: color is not a colour' };
+		out.push({ rule: w.rule, color: c, width: w.width ?? 0, angle: w.angle ?? 20, uneven: w.uneven ?? 0.6, patch: w.patch ?? 0, strength: w.strength ?? 1 });
+	}
+	return out;
+}
+
+/** how a piece settles as cloth @param {any} d @returns {Drape | null | {error: string}} */
+function drapeOf(d) {
+	if (d === undefined || d === null) return null;
+	if (!plain(d)) return { error: 'drape is not usable' };
+	const bad = badNumber(d, { weight: SHARE, stiffness: SHARE, thickness: SHARE });
+	if (bad) return { error: 'drape: ' + bad };
+	const pins = d.pins ?? 'none';
+	if (pins !== 'none' && pins !== 'corners' && pins !== 'top' && !(Array.isArray(pins) && pins.length > 0 && pins.length <= 64 && pins.every((p) => Array.isArray(p) && p.length === 3 && p.every((v) => typeof v === 'number' && Number.isFinite(v))))) return { error: 'drape: pins is "none", "corners", "top" or up to 64 places [x, y, z]' };
+	return { pins: typeof pins === 'string' ? pins : pins.map((/** @type {number[]} */ p) => p.slice()), weight: d.weight ?? 0.5, stiffness: d.stiffness ?? 0.3, thickness: d.thickness ?? 0 };
+}
 
 /**
  * The guest's output -> typed, checked data, or an error in words. Nothing of `meta` is passed on as it came.
@@ -46,6 +90,16 @@ export function validateBuild(meta, buffers) {
 	if (meta.items.length > L.items) return { error: 'over ' + L.items + ' pieces' };
 	if (meta.materials.length > L.materials) return { error: meta.materials.length + ' materials: at most ' + L.materials + ' (each is one mesh; use vertex colours or a texture for more colours)' };
 	if (meta.textures.length > L.textures) return { error: 'over ' + L.textures + ' textures' };
+	const wears = wearsOf(meta.wears);
+	if ('error' in wears) return wears;
+	/** @type {Shade | null} */
+	let shade = null;
+	if (meta.shade !== undefined && meta.shade !== null) {
+		const bad = plain(meta.shade) ? badNumber(meta.shade, { reach: SPAN, strength: SHARE }) : 'not usable';
+		if (bad) return { error: 'shade: ' + bad };
+		shade = { reach: meta.shade.reach ?? 0, strength: meta.shade.strength ?? 0.8, ground: meta.shade.ground !== false };
+	}
+	let drapes = 0;
 	/** @type {Set<number>} */
 	const taken = new Set();
 	/** a buffer as T, null when absent, undefined when wrong @param {any} at @param {any} T @param {number} [length] */
@@ -78,8 +132,11 @@ export function validateBuild(meta, buffers) {
 		for (const k of ['rough', 'metal', 'opacity', 'tile', 'glow', 'bump']) if (m[k] !== undefined && !(typeof m[k] === 'number' && Number.isFinite(m[k]))) return { error: 'material ' + i + ': ' + k + ' is not a number' };
 		for (const k of ['color', 'emissive']) if (m[k] !== undefined && !colour(m[k])) return { error: 'material ' + i + ': ' + k + ' is not a colour' };
 		if (m.texture !== -1 && !whole(m.texture, textures.length)) return { error: 'material ' + i + ': no such texture' };
+		if (m.relief !== undefined && (!plain(m.relief) || typeof m.relief.kind !== 'string' || badNumber(m.relief, { scale: SPAN, depth: SHARE }))) return { error: 'material ' + i + ': relief is {kind, scale, depth}, the last two in metres' };
 		const t = m.texture === -1 ? null : textures[m.texture];
 		materials.push({
+			relief: m.relief ? { kind: word(m.relief.kind), scale: m.relief.scale, depth: m.relief.depth } : null,
+			normals: -1,
 			color: colour(m.color) ?? [1, 1, 1],
 			// a texture that carries roughness / metal is the value; the number then scales it
 			rough: num(m.rough, t?.has.rough ? 1 : 0.7, 0, 1),
@@ -126,9 +183,14 @@ export function validateBuild(meta, buffers) {
 		}
 		if (!whole(it.mat, materials.length)) return { error: where + 'no such material' };
 		const wrap = Array.isArray(it.wrap) && it.wrap.length === 2 && it.wrap.every((/** @type {any} */ v) => typeof v === 'number' && Number.isFinite(v) && v >= 0) ? [it.wrap[0], it.wrap[1]] : null;
-		items.push({ pos, idx, uv, col, fur, mat: it.mat, crease: num(it.crease, 35, 0, 180), wrap, name });
+		const wear = it.wear ?? [];
+		if (!Array.isArray(wear) || wear.length > 4 || !wear.every((w) => whole(w, wears.length))) return { error: where + 'its wear is not usable (at most 4 on one part)' };
+		const drape = drapeOf(it.drape);
+		if (drape && 'error' in drape) return { error: where + drape.error };
+		if (drape && ++drapes > L.drapes) return { error: 'drape: at most ' + L.drapes + ' cloths' };
+		items.push({ pos, idx, uv, col, fur, mat: it.mat, crease: num(it.crease, 35, 0, 180), wrap, name, wear: [...new Set(wear)], drape });
 	}
-	return { items, materials, textures };
+	return { items, materials, textures, wears, shade };
 }
 
 /** one id per place (within `eps`) @param {Float32Array} pos @param {number} eps */
@@ -397,7 +459,9 @@ export async function buildGlb(build, made, name) {
 		g.textures.push({ sampler: 0, source: g.images.length - 1 });
 		return g.textures.length - 1;
 	};
-	const used = new Set(made.meshes.map((/** @type {any} */ m) => build.materials[m.material].texture));
+	const used = new Set(made.meshes.flatMap((/** @type {any} */ m) => [build.materials[m.material].texture, build.materials[m.material].normals]));
+	// a picture whose heights went into a relief needs no normal map of its own
+	const bumped = new Set(made.meshes.map((/** @type {any} */ m) => { const { normals, texture } = build.materials[m.material]; return normals < 0 ? texture : normals; }));
 	/** @type {any[]} */
 	const tex = [];
 	for (const [i, t] of build.textures.entries()) {
@@ -411,18 +475,18 @@ export async function buildGlb(build, made, name) {
 			out.color = await image(t.w, t.h, t.has.alpha ? 4 : 3, px);
 		}
 		if (t.orm) { const px = new Uint8Array(n * 3); for (let k = 0; k < n; k++) { px[k * 3] = 255; px[k * 3 + 1] = t.orm[k * 2]; px[k * 3 + 2] = t.orm[k * 2 + 1]; } out.orm = await image(t.w, t.h, 3, px); }
-		if (t.height) out.normal = await image(t.w, t.h, 3, normalPixels(t));
+		if (t.height && bumped.has(i)) out.normal = await image(t.w, t.h, 3, normalPixels(t));
 		tex.push(out);
 	}
 	for (const m of made.meshes) {
-		const mat = build.materials[m.material], t = mat.texture < 0 ? null : tex[mat.texture];
+		const mat = build.materials[m.material], t = mat.texture < 0 ? null : tex[mat.texture], bump = mat.normals < 0 ? t : tex[mat.normals];
 		/** @type {any} */
 		const pbr = { baseColorFactor: [...mat.color.map(linear), mat.opacity], roughnessFactor: mat.rough, metallicFactor: mat.metal };
 		if (t?.color !== undefined) pbr.baseColorTexture = { index: t.color };
 		if (t?.orm !== undefined) pbr.metallicRoughnessTexture = { index: t.orm };
 		/** @type {any} */
 		const def = { name: m.name, pbrMetallicRoughness: pbr };
-		if (t?.normal !== undefined) def.normalTexture = { index: t.normal, scale: mat.bump };
+		if (bump?.normal !== undefined) def.normalTexture = { index: bump.normal, scale: mat.bump };
 		if (mat.emissive) { def.emissiveFactor = mat.emissive.map(linear); if (mat.glow !== 1) { def.extensions = { KHR_materials_emissive_strength: { emissiveStrength: mat.glow } }; g.extensionsUsed = ['KHR_materials_emissive_strength']; } }
 		if (mat.opacity < 1) def.alphaMode = 'BLEND';
 		else if (mat.texture >= 0 && build.textures[mat.texture].has.alpha) { def.alphaMode = 'MASK'; def.alphaCutoff = 0.5; }

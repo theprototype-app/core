@@ -24,7 +24,7 @@
 		"brief": "090ef3079530"
 	},
 	"build_with_code": {
-		"description": "66d125638855",
+		"description": "f76bedaede23",
 		"brief": "ba4e7e8dc057"
 	},
 	"list_scene": {
@@ -32,12 +32,12 @@
 		"brief": "4d9a91e3f03a"
 	},
 	"create_objects": {
-		"description": "2b4e0087909e",
-		"brief": "e522a1276e58"
+		"description": "bf1aea27d9c5",
+		"brief": "01735272ea16"
 	},
 	"update_objects": {
 		"description": "f5f22076b2e5",
-		"brief": "f79389b6fde5"
+		"brief": "944e466a86d6"
 	},
 	"animate_parts": {
 		"description": "9841e5fcb94b",
@@ -84,7 +84,7 @@
 		"brief": "5af3849ef04e"
 	},
 	"create_lathe": {
-		"description": "5f93c705b3f6",
+		"description": "f48735c405f3",
 		"brief": "834b474bb311"
 	},
 	"create_tube": {
@@ -249,7 +249,7 @@
 	},
 	"set_sky": {
 		"description": "521ea35738c3",
-		"brief": "5106be9a509f"
+		"brief": "edc9f55dc8b7"
 	},
 	"set_light": {
 		"description": "8f1fa8140598",

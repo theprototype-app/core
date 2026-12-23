@@ -151,6 +151,8 @@ export const NODE_DOCS = {
 	windsway: "Makes the connected object sway in the wind - a plant, a tree, grass lean and shiver in gusts from their foot (anchor bottom), a flag or a banner waves from its pole (mode flag, anchor left; it needs points along the cloth, so subdivide a plain box or plane) - identical on every peer. With wind set to scene (a new node is) it follows the scene wind and Wind Zones. A shader effect: physics and picking keep the rest pose.",
 	windzone: "Turns the connected object into a fan, a wind tunnel or a blast of air: sway, jiggle and particles that follow the scene wind move in it. Wire strength or on to switch it. It does not push physics bodies or players.",
 	ontear: "Fires when a cloth starts to tear, at every new tear, or when a piece comes off; torn says how much of it has come apart (0 whole, 1 in rags). Works on an object that moves as cloth with Tears on.",
+	onbreak: "Fires when a breakable object breaks for the first time, at every new hit that takes pieces out, or when nothing of it stands any more; broken says how much of it is out (0 whole, 1 gone), place is where it was hit. Works on an object with Breakable on.",
+	break: "Breaks a breakable object when triggered: all of it, or only what is within radius of a place, or makes it whole again (mend). Works while the game runs; when it stops everything is whole again.",
 	tearcloth: "Tears a cloth when triggered: along its weak seam, down the middle, across, into strips, or where the object wired into blade has its longest edge. Works while the game runs; when it stops the cloth is whole again.",
 	holdcloth: "Lets go of a cloth's pins or takes it up again, and turns up how much wind it catches: a curtain that drops on a press, a banner that unfurls. Works on an object that moves as cloth.",
 	ropelength: "Sets how long a rope, cable or chain is while it is on: wire a tween to wind a winch, lower a swing or lift a crate (Holds weight on).",
@@ -191,6 +193,9 @@ export const NODE_DOCS = {
 	devicelevel: "The live output level of the connected audio device (or a wired one) as a number - a meter you can drive anything with.",
 	transportbeat: "The shared music transport as a number - beat, bar, phase, bpm or playing - identical on every peer.",
 	notetrigger: "Plays a note on the connected audio device when a pulse arrives - a drum pad, a sampler pad, a synth key. Snap moves the note to the next beat or step of the shared transport.",
+	lightning: "Strikes lightning when a pulse arrives: at the wired point, at the connected object, or at a random place `distance` metres away. Everyone sees the same bolt; thunder follows at the speed of sound for each listener. At most two flashes a second whatever the graph asks, softer with reduced flashing.",
+	setstorm: "Changes the storm for this Play when a pulse arrives: off, distant, rolling, violent, or scene (the storm the scene was saved with). The scene's own storm comes back when Play ends; someone who joins later sees that one.",
+	onlightning: "Pulses at every strike of the scene's storm, at the same moment for everyone: at the flash, or when the thunder reaches the middle of the scene. within (metres) keeps only close strikes. Needs a storm in the scene or a Set Storm node; Lightning nodes do not count, wire their trigger instead.",
 	onbeat: "Pulses on the shared music transport: every N beats or bars, shifted by an offset in beats. Every peer gets the same beats, and a wired Note Trigger plays exactly on the beat.",
 	euclid: "A Euclidean rhythm on the shared transport: k hits spread as evenly as possible over n steps, turned by a rotation (3 of 8 is x..x..x.).",
 	scalenote: "A MIDI note from a scale degree (0 is the root), or the third, fifth or seventh of the chord built on that degree.",
@@ -251,7 +256,10 @@ const NODE_NOTES = {
 	firedobject: 'The object the wired trigger fired for last.',
 	spawn: 'Copies exist only while the simulation runs. Never saved. The host spawns; every peer receives the copy.',
 	decalstamp: 'Marks exist only while the game runs. The peer running physics stamps; everyone sees the same marks.',
-	onhover: 'Wire it into an Object Selector, or put it in the object\'s own flow. Mouse in Interact, the crosshair in Play, a tap on a phone, the laser in VR.'
+	onhover: 'Wire it into an Object Selector, or put it in the object\'s own flow. Mouse in Interact, the crosshair in Play, a tap on a phone, the laser in VR.',
+	lightning: 'One bolt per trigger, for everyone; the thunder arrives later the farther away you are. At most two flashes a second, softer with reduced flashing.',
+	setstorm: "Changes the storm while playing; 'scene' goes back to the scene's own, and so does the end of Play. Someone who joins later sees the scene's own storm.",
+	onlightning: 'Pulses at each strike of the storm, at the same moment for everyone. Thunder = when it reaches the middle of the scene. Lightning nodes do not count: wire their trigger instead.'
 };
 
 /** the card's line, or '' @param {string} type */

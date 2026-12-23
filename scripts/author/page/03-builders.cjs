@@ -26,6 +26,7 @@ module.exports = async function sectionBuilders(c) {
 		? { ...(await import('/src/lib/sim/fluidEmitterObject.js')), ...(await import('/src/lib/sim/flowPathObject.js')), ...(await import('/src/lib/sim/fluidEmitterCore.js')) }
 		: null;
 	// cloth and ropes (`/create Cloth flag`, `/create Rope chain`): the app's own mesh and settings
+	const breakPresets = d.objects.some((/** @type {any} */ o) => o.skin) ? await import('/src/lib/breaking/breakPresets.js') : null;
 	const softMake = d.objects.some((/** @type {any} */ o) => o.type === 'cloth' || o.type === 'rope') ? await import('/src/lib/softbody/softPresets.js') : null;
 	// 93: a Portal / a Checkpoint — the app's own geometry, stamp and record (gameLevels/objects.js)
 	const levelObjects = d.objects.some((/** @type {any} */ o) => o.type === 'portal' || o.type === 'checkpoint')
@@ -263,6 +264,9 @@ module.exports = async function sectionBuilders(c) {
 			const k = Array.isArray(o.scale) ? o.scale : [o.scale, o.scale, o.scale];
 			object.scale.set(k[0], k[1], k[2]);
 		}
+		if (o.breakable && !mirror) object.userData.breakable = structuredClone(o.breakable);
+		// the picture of what it is made of (stone | wood | blocks), after its children are in it
+		if (o.skin && !mirror) breakPresets.paintSkin(T, object, o.skin);
 		if (o.physics && !mirror) object.userData.physics = o.physics;
 		// 36-fb-water F15's `children` on any primitive is the 36-backlog-21c block above (both lanes
 		// added one; the 1.25 union built every child twice — 36-int-125). The parent's collider stays

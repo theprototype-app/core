@@ -382,6 +382,7 @@ const PARAM_SHAPES = {
 	// cloth / rope: a small plain object (a few numbers, 64 pins at most), or null = no more
 	cloth: (d) => isUuid(d.uuid) && smallBlock(d.cloth),
 	rope: (d) => isUuid(d.uuid) && smallBlock(d.rope),
+	breakable: (d) => isUuid(d.uuid) && smallBlock(d.breakable),
 	fluidEmitter: hasUuid,
 	flowPath: hasUuid,
 	portal: hasUuid,
@@ -530,6 +531,8 @@ export const VALIDATORS = {
 		typeof d.id === 'string' && d.id.length <= 64 && isUuid(d.target) && isNumberArray(d.pose) && d.pose.length === 16 && (d.image === undefined || (typeof d.image === 'string' && d.image.length <= 128)),
 	// cloth tore: rips n.. of this run (applyClothTear re-checks every rip)
 	clothtear: (d) => isUuid(d.uuid) && d.n >= 0 && isArray(d.rips) && d.rips.length <= 160 && d.rips.every(isNumberArray),
+	// a thing broke: hits n.. of this run, none from 0 = whole again (hitOf re-checks every field)
+	breakhit: (d) => isUuid(d.uuid) && d.n >= 0 && isArray(d.hits) && d.hits.length <= 64 && d.hits.every((/** @type {any} */ h) => isArray(h?.falls) && h.falls.length <= 200 && [h.p, h.d, h.loose, ...h.falls].every((l) => isNumberArray(l) && l.length <= 200)),
 	seqdelete: (d) => typeof d.id === 'string' && d.id.length <= 64,
 	seqs: (d) => !!d.seqs && typeof d.seqs === 'object' && !Array.isArray(d.seqs),
 	// 50 Y1: shared text — a document key (`n:<graph>:<node>` / `f:<name>`) and Yjs's own binary

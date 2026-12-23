@@ -24,7 +24,7 @@ import { callerOf } from '$lib/agent/confirmCore.js';
 import { normalizeStartMark, normalizeStarts, startsValue } from '$lib/startSettings';
 import { windOf } from '$lib/wind/windOf.js';
 import { needWind, windRt } from '$lib/wind/windField.js';
-import { planSky, planWind, planNamedLook, looksWithSaved, planLight, planSpawn, planStarts, planOpeningView, planPlayCamera } from './sceneSetupCore.js';
+import { planSky, skyWords, planStorm, planWind, planNamedLook, looksWithSaved, planLight, planSpawn, planStarts, planOpeningView, planPlayCamera } from './sceneSetupCore.js';
 import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
 import { aiTool } from '../agent/catalog/index.js';
 
@@ -112,8 +112,8 @@ async function setSkyTool(input, opts) {
 		commitEnvironment(after);
 		h.recordEnvironment(before);
 		return { updated: [{ environment: true, ok: true }], ...describeEnvironment(), ...(now.saveAs ? { savedLook: now.saveAs } : {}), ...(ref.fetched ? { fetched: ref.fetched } : {}), ...(now.warnings.length ? { warnings: now.warnings } : {}) };
-		// an answer that stands for the sky was given before it could carry a wind: a wind asks each time
-	}, args?.wind !== undefined ? { askAs: 'set_wind' } : undefined);
+		// an answer that stands for the sky was given before it could carry a wind or a storm (it flashes on every screen): those ask each time
+	}, args?.storm !== undefined ? { askAs: 'set_storm' } : args?.wind !== undefined ? { askAs: 'set_wind' } : undefined);
 }
 
 /** the rain fields a call may set @param {any} r */
@@ -122,24 +122,27 @@ function rainFields(r) {
 }
 
 /** what set_sky changes beside the wind: a call with none of these is a wind alone, whatever else it carries */
-const LOOK_FIELDS = ['preset', 'hdri', 'sky', 'background', 'gradient', 'fog', 'exposure', 'rain', 'saveLook'];
+const LOOK_FIELDS = ['preset', 'hdri', 'sky', 'background', 'gradient', 'fog', 'exposure', 'rain', 'storm', 'saveLook'];
 
 /** set_sky's plan: a named look (tpenv-v1) under planSky's own fields
  * @param {any} args @param {any} layers @returns {{state: any, words: string[], warnings: string[], saveAs: string | null} | {error: string}} */
 function skyPlan(args, layers) {
-	if (args?.wind === undefined) return lookPlan(args, layers);
+	if (args?.wind === undefined) return lookPlan(args, layers, []);
 	if (!windRt) return { error: 'the wind did not load: try again in a few seconds' };
 	const air = planWind(args.wind, get(environment).wind, windRt.WIND_PRESETS);
 	if ('error' in air) return air;
 	const { wind: _wind, ...rest } = args;
 	const more = LOOK_FIELDS.some((k) => rest[k] !== undefined);
-	const p = more ? lookPlan(rest, layers) : { state: {}, words: [], warnings: [], saveAs: null };
-	return 'error' in p ? p : { ...p, state: { ...p.state, wind: air.wind }, words: [...p.words, air.words] };
+	const p = more ? lookPlan(rest, layers, [air.words]) : { state: {}, words: [air.words], warnings: [], saveAs: null };
+	return 'error' in p ? p : { ...p, state: { ...p.state, wind: air.wind } };
 }
 
-/** the look half of it @param {any} args @param {any} layers
+/** the look half of it @param {any} args @param {any} layers @param {string[]} wind the wind's words
  * @returns {{state: any, words: string[], warnings: string[], saveAs: string | null} | {error: string}} */
-function lookPlan(args, layers) {
+function lookPlan(args, layers, wind) {
+	/** @type {any} */
+	const storm = args?.storm !== undefined ? planStorm(args.storm) : null;
+	if (storm?.error) return { error: storm.error };
 	const named_ = planNamedLook(args, layers);
 	if ('error' in named_) return named_;
 	const cur = envNow();
@@ -149,17 +152,18 @@ function lookPlan(args, layers) {
 	/** @type {any} */
 	let state = named_.base ? { ...named_.base } : {};
 	/** @type {string[]} */
-	let words = [...named_.words];
+	let sky = [];
+	if (storm) state.storm = storm.storm;
 	/** @type {string[]} */
 	let warnings = [];
 	if (named_.more) {
 		const p = planSky(named_.rest, { ...from, presets: ENVIRONMENT_PRESETS, hdris: BUNDLED_HDRIS, named });
 		if ('error' in p) return p;
 		state = { ...state, ...p.state };
-		words = [...words, ...p.words];
+		sky = p.words;
 		warnings = p.warnings;
 	}
-	return { state, words, warnings, saveAs: named_.saveAs };
+	return { state, words: skyWords({ storm: storm?.words, wind, named: named_.words, sky, rain: args?.rain !== undefined }), warnings, saveAs: named_.saveAs };
 }
 
 /** @param {any} args @param {import('./tools.js').ToolOpts} [opts] the call's own options */
@@ -214,6 +218,7 @@ function describeEnvironment() {
 		ambient: p.hemi ? { sky: p.hemi.sky, ground: p.hemi.ground, intensity: p.hemi.intensity } : null,
 		rain: s.rain ? { level: s.rain.level, puddles: s.rain.puddles, dry: s.rain.dry, shelter: s.rain.shelter } : null,
 		// 106: what the scene asks (everyone) and what this tab draws (its device tier may draw less)
+		storm: s.storm ?? null,
 		shadowQuality: s.shadowLevel ?? 'basic',
 		wind: windOf(s.wind),
 		shadowQualityDrawnHere: drawnSceneShadowLevel(),

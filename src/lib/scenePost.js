@@ -198,18 +198,46 @@ const EMPTY_STACK = normalizeScenePost(null);
  * @type {import('svelte/store').Writable<Record<string, boolean>>} */
 export const lookOverride = writable(/** @type {Record<string, boolean>} */ ({}));
 
+// PHOTOSENSITIVITY: a switch that turns a document with effects on or off changes the whole view at once, and a
+// look node can flip it every tick. Such a change asks the shared flash guard first (as a document from the room
+// does, further down); a refused one waits, the newest per document, and is made as soon as the guard allows.
+/** @type {Map<string, boolean | null>} the switch changes that wait: null = hand the document back */
+const heldSwitch = new Map();
+/** @type {any} */
+let heldSwitchTimer = null;
+
+/** @param {string} key @param {boolean | null} on */
+function switchLook(key, on) {
+	heldSwitch.delete(key);
+	const doc = postStackFor(key);
+	const map = get(lookOverride);
+	const was = typeof map[key] === 'boolean' ? map[key] : doc.enabled !== false;
+	const seen = doc.effects.length > 0 && was !== (on ?? doc.enabled !== false);
+	const nowMs = typeof performance === 'undefined' ? Date.now() : performance.now();
+	if (seen && !flashGuard.allow(nowMs, get(reducedFlash))) {
+		heldSwitch.set(key, on);
+		heldSwitchTimer ??= setTimeout(() => {
+			heldSwitchTimer = null;
+			for (const [k, v] of [...heldSwitch]) switchLook(k, v);
+		}, HELD_RETRY_MS);
+		return;
+	}
+	lookOverride.update((prev) => {
+		const next = { ...prev };
+		if (on === null) delete next[key];
+		else next[key] = on;
+		return next;
+	});
+}
+
 /** @param {string} key @param {boolean} on */
 export function setLookOverride(key, on) {
-	lookOverride.update((map) => ({ ...map, [key || POST_SCENE_KEY]: !!on }));
+	switchLook(key || POST_SCENE_KEY, !!on);
 }
 
 /** Hand a document back to its own `enabled`. @param {string} key */
 export function clearLookOverride(key) {
-	lookOverride.update((map) => {
-		const next = { ...map };
-		delete next[key || POST_SCENE_KEY];
-		return next;
-	});
+	switchLook(key || POST_SCENE_KEY, null);
 }
 
 /** A document with any runtime override folded in — what the renderer should use.
@@ -775,7 +803,22 @@ export function scenePostRestore(payload, replicate = false) {
 		next[key] = doc;
 	}
 	held.clear(); // a restore replaces every document: nothing from before it waits on
-	postStacks.set(next);
+	// PHOTOSENSITIVITY: a load can come from the room (a replicated travel), again and again. A document it changes
+	// in a way that is drawn goes through the same line as one from the room; the rest, and a camera's document that
+	// is new here, are set at once. The scene's own document is never just dropped: an empty one takes its turn.
+	const now = get(postStacks);
+	if (!Object.hasOwn(next, POST_SCENE_KEY) && Object.hasOwn(now, POST_SCENE_KEY)) next[POST_SCENE_KEY] = { ...normalizeScenePost({}), changedAt: stamp++ };
+	/** @type {Record<string, PostStack>} */
+	const atOnce = {};
+	for (const key of Object.keys(next)) {
+		if (!Object.hasOwn(now, key) || drawnOf(next[key]) === drawnOf(now[key])) atOnce[key] = next[key];
+		else {
+			atOnce[key] = now[key];
+			held.set(key, next[key]);
+		}
+	}
+	postStacks.set(atOnce);
+	showHeld();
 	if (replicate) for (const key of Object.keys(next)) broadcastScenePost(key);
 }
 

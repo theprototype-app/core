@@ -548,6 +548,7 @@ let previewState = null;
  * @param {string | null} key */
 export function previewEnvironment(key) {
 	previewState = key && PRESETS[key] && key !== get(environment).preset ? { ...get(environment), preset: key, customPreset: null } : null;
+	drawFree = true; // the pointer of this device's user
 	applyEnvironment();
 	return !!previewState;
 }
@@ -626,7 +627,8 @@ export function playLookPreset(name, seconds) {
 		toExp: target.exposure ?? 1,
 		lights: target.lights ?? [],
 		t0: typeof performance === 'undefined' ? 0 : performance.now(),
-		dur: blendSecondsOf(seconds) * 1000
+		dur: blendSecondsOf(seconds) * 1000,
+		shown: false // set where it is drawn (drawGate), when the flash guard lets the blend start
 	};
 	tickPlayLook();
 	return true;
@@ -644,13 +646,89 @@ export function playLookNow() {
 	return playLook ? { to: playLook.to, exposure: playLook.toExp, done: performance.now() - playLook.t0 >= playLook.dur } : null;
 }
 
+// PHOTOSENSITIVITY, at the one place the sky is drawn. Whatever asks for a new sky, light, fog or exposure (a look
+// from the room, a look node in Play, a scene load, something not written yet) ends here, and a change that can be
+// seen asks the shared flash guard first. One that is refused is not drawn: the last sky stays, and the newest state
+// is tried again until the guard allows it. Free: a change made by hand on this device (drawFree, set by its writer
+// right before the apply), and the frames of a blend that was allowed to start.
+const DRAW_RETRY_MS = 100;
+const SEEN_KEYS = ['preset', 'customPreset', 'exposure', 'lights', 'shadowLevel', 'storm', 'rain', 'lodBias'];
+/** what a play look does not blend: it comes from the authored state while one runs */
+const UNBLENDED_KEYS = ['shadowLevel', 'storm', 'rain', 'lodBias'];
+/** @type {{state: any, seen: string, end: string} | null} the state the last apply drew; `end`: where its blend goes */
+let drawnLook = null;
+let drawFree = false;
+/** @type {any} */
+let drawRetry = null;
+
+/** what the play look shows once its blend is over, as seenOf tells it */
+function playEnd() {
+	return seenOf({ ...get(environment), preset: 'custom', customPreset: playLook.to, exposure: playLook.toExp, lights: playLook.lights });
+}
+
+/** `state` with the listed fields of `from` @param {any} state @param {any} from @param {string[]} keys */
+function withFields(state, from, keys) {
+	const out = { ...state };
+	for (const key of keys) out[key] = from[key];
+	return out;
+}
+
+/** the state to draw now: the wanted one, or the last drawn while the flash guard refuses the change
+ * @param {boolean} free the change was made by hand on this device, or has asked the guard already */
+function drawGate(free) {
+	const nowMs = typeof performance === 'undefined' ? Date.now() : performance.now();
+	const ask = () => flashGuard.allow(nowMs, get(reducedFlash));
+	const again = () => {
+		drawRetry ??= setTimeout(() => {
+			drawRetry = null;
+			applyEnvironment();
+		}, DRAW_RETRY_MS);
+	};
+	const starting = !previewState && !!playLook && !playLook.shown;
+	let state = previewState ?? playState() ?? get(environment);
+	const last = drawnLook;
+	if (!free && last) {
+		if (starting) {
+			// a look node that asks again for the look on screen, or for the one being blended to, changes nothing
+			const end = playEnd();
+			if (end !== last.seen && end !== last.end && !ask()) return again(), last.state;
+		} else if (!previewState && playLook) {
+			// a blend that runs: its own frames are free, a change under it is not
+			const rest = (/** @type {any} */ s) => JSON.stringify(UNBLENDED_KEYS.map((key) => s[key] ?? null));
+			if (rest(state) !== rest(last.state) && !ask()) {
+				again();
+				state = withFields(state, last.state, UNBLENDED_KEYS);
+			}
+		} else if (seenOf(state) !== last.seen && !ask()) {
+			again();
+			// what is not seen at once (wind, the named looks) is not held back
+			return withFields(state, last.state, SEEN_KEYS);
+		}
+	}
+	if (starting) {
+		// the blend starts now, from the sky on screen
+		playLook.shown = true;
+		playLook.t0 = nowMs;
+		if (last) {
+			playLook.from = presetPayload(last.state);
+			playLook.fromExp = last.state.exposure ?? 1;
+		}
+		state = playState();
+		if (typeof requestAnimationFrame !== 'undefined') tickPlayLook();
+	}
+	drawnLook = { state, seen: seenOf(state), end: !previewState && playLook ? playEnd() : '' };
+	return state;
+}
+
 /** Re-apply the current environment to the scene/renderer */
 export function applyEnvironment() {
 	const scene = get(globalScene);
 	/** @type {any} */
 	const renderer = get(globalRenderer);
+	const free = drawFree;
+	drawFree = false;
 	if (!scene) return;
-	const state = previewState ?? playState() ?? get(environment);
+	const state = drawGate(free);
 	const preset = presetPayload(state);
 
 	// 37-hdri: the HDRI layer first — when its PMREM is ready it owns the sky (unless the payload
@@ -801,6 +879,7 @@ export function commit(partial, replicate = true) {
 	// a gesture writes several times inside one millisecond; peers take only a strictly newer stamp
 	const state = { ...get(environment), ...partial, changedAt: localStamp() };
 	environment.set(state);
+	drawFree = true; // a change made on this device
 	applyEnvironment();
 	if (!replicate) return;
 	environmentSync.broadcast({ type: 'environment', ...state });
@@ -1026,6 +1105,7 @@ function showRemote(state) {
 	const nowMs = typeof performance === 'undefined' ? Date.now() : performance.now();
 	if (seenOf(state) === seenOf(get(environment)) || flashGuard.allow(nowMs, get(reducedFlash))) {
 		environment.set(state);
+		drawFree = true; // asked just above
 		applyEnvironment();
 		return;
 	}

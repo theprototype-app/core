@@ -20,7 +20,10 @@ describe('a post effects document from the room', () => {
 		flashGuard.reset();
 		stamp = Math.max(Date.now(), postStackFor(POST_SCENE_KEY).changedAt) + 1000; // a restore stamps past what was here
 	});
-	afterEach(() => vi.useRealTimers());
+	afterEach(() => {
+		vi.advanceTimersByTime(5000); // nothing waits on into the next row (its timer would be lost with the fake clock)
+		vi.useRealTimers();
+	});
 
 	it('the normalizer keeps the test effect', () => {
 		applyRemoteScenePost(doc(0.25));

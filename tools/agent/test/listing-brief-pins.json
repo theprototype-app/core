@@ -9,7 +9,7 @@
 	},
 	"edit_mesh": {
 		"description": "e8f6c4f676c5",
-		"brief": "57badf153d9d"
+		"brief": "1bd5937d2ff3"
 	},
 	"create_sequence": {
 		"description": "03a9abb9200b",
@@ -24,7 +24,7 @@
 		"brief": "090ef3079530"
 	},
 	"build_with_code": {
-		"description": "0f697ac811ff",
+		"description": "07c89ec4430a",
 		"brief": "ba4e7e8dc057"
 	},
 	"list_scene": {
@@ -129,11 +129,11 @@
 	},
 	"duplicate": {
 		"description": "b79b923f3168",
-		"brief": "9161b3b9cb1b"
+		"brief": "90d7bed5348f"
 	},
 	"set_pivot": {
 		"description": "6566e6558ff8",
-		"brief": "6c2eb78962d9"
+		"brief": "89cea2cb26fb"
 	},
 	"align_objects": {
 		"description": "31c5e190b9d2",
@@ -141,7 +141,7 @@
 	},
 	"boolean_objects": {
 		"description": "8013e3d5534f",
-		"brief": "d21a2907ce6f"
+		"brief": "cc1a8d90d486"
 	},
 	"convert_to_mesh": {
 		"description": "54d6e11be4bd",
@@ -157,7 +157,11 @@
 	},
 	"deform_shape": {
 		"description": "39dd05de5ff3",
-		"brief": "dff389cd55dd"
+		"brief": "b5a343162cc7"
+	},
+	"drape_cloth": {
+		"description": "ad3d1b502e05",
+		"brief": "fe4ab85fdd23"
 	},
 	"shape_form": {
 		"description": "3a5f0db0d650",
@@ -169,7 +173,7 @@
 	},
 	"set_uv": {
 		"description": "681e1bbf064d",
-		"brief": "a144ed8b5011"
+		"brief": "3fa063167ac9"
 	},
 	"uv_islands": {
 		"description": "a514b6ac2102",
@@ -181,15 +185,15 @@
 	},
 	"set_material": {
 		"description": "25149414596f",
-		"brief": "3eabccf11d69"
+		"brief": "acef7d343ee2"
 	},
 	"paint_by_rule": {
-		"description": "6e540b915d14",
-		"brief": "6c2c6909fa53"
+		"description": "a95818f96136",
+		"brief": "001a5eab948c"
 	},
 	"list_materials": {
 		"description": "8f3ece68f93a",
-		"brief": "96ce0cc49c05"
+		"brief": "f78877d40fb0"
 	},
 	"get_material": {
 		"description": "f3e49b9b4b5a",
@@ -205,11 +209,15 @@
 	},
 	"bake_shader": {
 		"description": "85038bdd5de6",
-		"brief": "d14cc5ded807"
+		"brief": "0dbf58a498a9"
 	},
 	"bake_mesh_maps": {
-		"description": "724a4e436d2a",
-		"brief": "380d738e7f07"
+		"description": "3b27829443d4",
+		"brief": "8b09132003bc"
+	},
+	"add_relief": {
+		"description": "43ee4919ce69",
+		"brief": "7c6966fc5839"
 	},
 	"describe_shader_nodes": {
 		"description": "cf267d478b42",
@@ -217,7 +225,7 @@
 	},
 	"preview_shader": {
 		"description": "040a15e3fa6d",
-		"brief": "ad3c389d4c62"
+		"brief": "be8e3c35e2cd"
 	},
 	"shader_code": {
 		"description": "4e31b98510ac",
@@ -225,15 +233,15 @@
 	},
 	"shader_glsl": {
 		"description": "f9b05d1841bf",
-		"brief": "670d2fe9b355"
+		"brief": "1cb0037e6728"
 	},
 	"set_post": {
 		"description": "f7195efce3fc",
-		"brief": "02bda4d31352"
+		"brief": "516e812aef1d"
 	},
 	"get_post": {
 		"description": "1fe2acfebae6",
-		"brief": "252389911610"
+		"brief": "6694a74ae9a6"
 	},
 	"create_post_graph": {
 		"description": "10ad94a0d2be",
@@ -241,7 +249,7 @@
 	},
 	"set_sky": {
 		"description": "521ea35738c3",
-		"brief": "544b98922c7c"
+		"brief": "edc9f55dc8b7"
 	},
 	"set_light": {
 		"description": "8f1fa8140598",
@@ -249,7 +257,7 @@
 	},
 	"get_environment": {
 		"description": "cac950c126f7",
-		"brief": "2d0d58225e22"
+		"brief": "225e201753f1"
 	},
 	"set_quality": {
 		"description": "cb85e90a9653",

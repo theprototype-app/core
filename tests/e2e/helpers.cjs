@@ -278,12 +278,17 @@ async function pressArmed(locator, { timeout = 15000 } = {}) {
 	const page = b.page();
 	const end = Date.now() + timeout;
 	let keys = false;
+	let why = 'never seen';
 	for (;;) {
 		const left = end - Date.now();
-		if (left <= 0) return false;
+		if (left <= 0) {
+			console.log('[pressArmed] no press on ' + b + ': ' + why); // a red row's reason, in the log
+			return false;
+		}
 		try {
 			await b.waitFor({ state: 'visible', timeout: left });
 			if ((await b.getAttribute('data-armed', { timeout: 1000 })) === 'wait' || (await b.isDisabled({ timeout: 1000 }))) {
+				why = 'still waiting or off';
 				await sleep(100);
 				continue;
 			}
@@ -306,8 +311,10 @@ async function pressArmed(locator, { timeout = 15000 } = {}) {
 			// slid just before it (a row above came or went) is not taken: the button waits again where it now is.
 			const got = await el.evaluate((/** @type {any} */ n) => ({ press: n.__armPress, taken: n.__armTook ?? (!n.isConnected || n.dataset.armed !== 'wait') })).catch(() => ({ press: 1, taken: true }));
 			if (got.press === 1 && got.taken) return true;
+			why = got.press !== 1 ? 'the ' + (keys ? 'key' : 'pointer') + ' press did not reach it (' + got.press + ')' : 'the app refused the press (the button had moved)';
 			if (got.press !== 1) keys = !keys;
-		} catch {
+		} catch (e) {
+			why = 'not visible, or gone: ' + String(/** @type {any} */ (e)?.message ?? e).split('\n')[0].slice(0, 120);
 			await sleep(100);
 		}
 	}

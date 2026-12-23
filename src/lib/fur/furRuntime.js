@@ -103,10 +103,11 @@ function herd(holder, meshes) {
  * @param {Float32Array} position @param {Float32Array} normal */
 function ruled(mesh, holder, fur, position, normal) {
 	const { bones, boneInverses } = mesh.skeleton;
+	const back = new THREE.Matrix4().copy(mesh.bindMatrix).invert(); // not bindMatrixInverse: that one follows where the animal stands now
 	const own = bones.map((/** @type {any} */ b, /** @type {number} */ i) => ({
 		name: b.name,
 		parent: bones.indexOf(b.parent),
-		at: q3.setFromMatrixPosition(m4.copy(boneInverses[i]).invert()).applyMatrix4(mesh.bindMatrixInverse).toArray()
+		at: q3.setFromMatrixPosition(m4.copy(boneInverses[i]).invert()).applyMatrix4(back).toArray()
 	}));
 	/** @type {import('./coatRule.js').Eye[]} */
 	const eyes = [];

@@ -44,9 +44,9 @@ export const COAT = Object.freeze({
 	back: 0.43, belly: 0.46, chest: 0.52, neck: 0.5,
 	/** hip or shoulder to toe */ leg: [[0, 0.42], [0.25, 0.36], [0.45, 0.2], [0.6, 0.11], [0.8, 0.075], [1, 0.06]],
 	/** more behind the thigh */ feather: 0.16,
-	tail: [[0, 0.47], [0.12, 0.61], [0.35, 0.83], [0.7, 0.86], [0.9, 0.75], [1, 0.58]],
-	/** skull to nose */ head: [[0, 0.4], [0.15, 0.24], [0.3, 0.14], [0.5, 0.085], [0.75, 0.055], [1, 0.035]],
-	cheek: 0.24,
+	tail: [[0, 0.47], [0.12, 0.61], [0.35, 0.83], [0.7, 0.86], [0.9, 0.7], [1, 0.48]],
+	/** skull to nose */ head: [[0, 0.29], [0.15, 0.2], [0.3, 0.13], [0.5, 0.085], [0.75, 0.055], [1, 0.035]],
+	cheek: 0.27,
 	ear: [[0, 0.17], [0.25, 0.08], [1, 0.055]], inner: [[0, 0.13], [0.55, 0.05], [1, 0.035]]
 });
 
@@ -274,7 +274,7 @@ function weld(position) {
 	return { id, count: seen.size };
 }
 
-/** @param {Float32Array} position @param {ArrayLike<number> | null} index @returns {{ island: Int32Array, size: number[] }} the piece of each point, how big each is */
+/** @param {Float32Array} position @param {ArrayLike<number> | null} index @returns {{ island: Int32Array, size: number[] }} the piece of each point, how big each is; a thin one (a whisker) counts by its skin, not by its length */
 export function pieces(position, index) {
 	const { id, count } = weld(position);
 	const up = Int32Array.from({ length: count }, (_, i) => i);
@@ -306,7 +306,13 @@ export function pieces(position, index) {
 			box[k][e + 3] = Math.max(box[k][e + 3], position[i * 3 + e]);
 		}
 	}
-	return { island, size: box.map((b) => Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2])) };
+	const skin = new Float64Array(box.length);
+	for (let t = 0; t + 2 < many; t += 3) {
+		const [a, b, c] = [0, 1, 2].map((k) => (index ? index[t + k] : t + k));
+		const at = (/** @type {number} */ i) => position.subarray(i * 3, i * 3 + 3);
+		skin[island[a]] += Math.hypot(...cross(sub(at(b), at(a)), sub(at(c), at(a)))) / 2;
+	}
+	return { island, size: box.map((b, k) => Math.min(Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]), 1.8 * Math.sqrt(skin[k]))) };
 }
 
 /** where two parts meet the coat turns softly: each point takes after its neighbours a few times

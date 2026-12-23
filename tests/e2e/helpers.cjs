@@ -281,6 +281,7 @@ async function pressArmed(locator, { timeout = 15000 } = {}) {
 	/** the distinct states on the way, each with when (s) it was first seen @type {string[]} */
 	const trail = [];
 	const t0 = Date.now();
+	let snapped = false;
 	const seen = (/** @type {string} */ w) => {
 		if (trail[trail.length - 1]?.replace(/^\S+ /, '') !== w && trail.length < 14) trail.push(((Date.now() - t0) / 1000).toFixed(1) + 's ' + w);
 	};
@@ -334,6 +335,14 @@ async function pressArmed(locator, { timeout = 15000 } = {}) {
 			if (got.press !== 1) keys = !keys;
 		} catch (e) {
 			seen('not visible, or gone: ' + String(/** @type {any} */ (e)?.message ?? e).split('\n')[0].replace(/\d+ms/, 'Nms').slice(0, 120));
+			if (!snapped) {
+				snapped = true;
+				// what the page shows at the first miss: each card's words and buttons (state, y)
+				const shot = await page
+					.evaluate(() => [...document.querySelectorAll('.tp-toast')].map((t) => String(t.textContent).trim().replace(/\s+/g, ' ').slice(0, 50) + ' [' + [...t.querySelectorAll('button')].map((x) => String(x.textContent).trim().slice(0, 14) + ':' + (x.dataset.armed ?? '-') + (x.disabled ? ':off' : '') + ':' + Math.round(x.getBoundingClientRect().top)).join('|') + ']').join(' ;; ') + ' (h ' + innerHeight + ', ' + document.visibilityState + ')')
+					.catch((/** @type {any} */ x) => 'no page answer: ' + String(x?.message ?? x).slice(0, 60));
+				trail.push('page: ' + shot);
+			}
 			await sleep(100);
 		}
 	}

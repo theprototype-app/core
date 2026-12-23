@@ -162,9 +162,10 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		const way = [0, 1, 2].map((k) => c.getComponent(k) * 0.75 + fine.normal[i * 3 + k] * 0.45 + (fineRand() - 0.5) * 0.7);
 		const l = Math.hypot(way[0], way[1], way[2]) || 1;
 		aGuide.set(near.slice(0, 3), o * 3);
-		// how much of it lies on bare skin (x): past the hairline all of it, on the parting's line too, in under the hair none
-		const [edge, line] = [inside(x, y, z), fromParting(x, y, z)];
-		aBlend.set([Math.min(1, Math.max(0, edge > 0.07 ? 1 - line / 1.8 : 1 - edge / 0.05)), 0, -1], o * 3);
+		// how far in under the hair it starts (x, under 0 = bare skin) and how much further in its end lies (y)
+		const under = (/** @type {number} */ px, /** @type {number} */ py, /** @type {number} */ pz) => Math.max(-0.05, Math.min(0.08, inside(px, py, pz), (fromParting(px, py, pz) - 0.8) * 0.04));
+		const from = under(x, y, z);
+		aBlend.set([from, under(x + (way[0] / l) * long, y + (way[1] / l) * long, z + (way[2] / l) * long) - from, -1], o * 3);
 		aRoot.set([x - guideAt[near[0] * 3], y - guideAt[near[0] * 3 + 1], z - guideAt[near[0] * 3 + 2]], o * 3);
 		aLock.set(way.map((v) => (v / l) * long), o * 3);
 		aRand.set([fineRand(), fineRand(), fineRand(), fineRand()], o * 4);

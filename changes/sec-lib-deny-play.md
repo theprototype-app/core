@@ -1,1 +1,0 @@
-- **Community library**: play pages now check the list of kits removed from the library too, also when the game opens before the rest of the page has loaded.

@@ -164,13 +164,15 @@ h.run(async () => {
 		await h.eventually(() => bonesOn(B.page), (n) => n === four?.bones?.length, '7. the second person has every bone', 60000);
 		if (process.env.JAW_OUT) {
 			// pictures from inside the app, the same cameras for both: at rest, and the jaw open with the neck turned
-			const pose = (deg) => page.evaluate(({ id, deg }) => new Promise((r) => window.__tp.test.v1.objectsGroup.subscribe((g) => {
+			const way = [marks.nose[0] - marks.tail[0][0], marks.nose[2] - marks.tail[0][2]];
+			const front = Math.abs(way[0]) > Math.abs(way[1]) ? (way[0] > 0 ? '+x' : '-x') : way[1] > 0 ? '+z' : '-z';
+			const pose = (deg) => page.evaluate(({ id, deg, way }) => new Promise((r) => window.__tp.test.v1.objectsGroup.subscribe((g) => {
 				const o = g.getObjectByProperty('uuid', id), T = window.__tp.test.v1.THREE;
-				o.getObjectByName('Jaw').quaternion.setFromAxisAngle(new T.Vector3(0, 0, 1), (-deg * Math.PI) / 180);
+				o.getObjectByName('Jaw').quaternion.setFromAxisAngle(new T.Vector3(-way[1], 0, way[0]).normalize(), (-deg * Math.PI) / 180);
 				o.getObjectByName('Neck').quaternion.setFromAxisAngle(new T.Vector3(0, 1, 0), (deg * Math.PI) / 180);
 				o.updateMatrixWorld(true);
 				r(true);
-			})()), { id, deg });
+			})()), { id, deg, way });
 			const picture = (v) => { const go = (x) => { if (!x || typeof x !== 'object') return typeof x === 'string' && x.length > 5000 ? x : ''; for (const y of Object.values(x)) { const f = go(y); if (f) return f; } return ''; }; return go(v).replace(/^data:[^,]*,/, ''); };
 			// the answer's look.hold (a box), as an object or inside a text part
 			const holdIn = (x) => {
@@ -183,7 +185,7 @@ h.run(async () => {
 			let hold;
 			for (const [name, deg] of [['rest', 0], ['open', 24]]) {
 				await pose(deg);
-				const shot = await ex('screenshot', { look: hold ? { hold, front: '+x' } : { front: '+x' }, uuid: id });
+				const shot = await ex('screenshot', { look: hold ? { hold, front } : { front }, uuid: id });
 				hold ??= holdIn(shot);
 				const img = picture(shot);
 				h.check(!!img && !!hold, '7. a look sheet with its cameras, ' + name + (img ? '' : ': ' + short(shot)));

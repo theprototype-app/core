@@ -1,1 +1,0 @@
-- **Joining a scene opens on its opening view**: when the author, or a connected AI, has chosen where a scene opens, a guest who joins by link now starts there too, not only someone who opens the file. If you already moved your camera, it stays, and **Back to start view** takes you there.

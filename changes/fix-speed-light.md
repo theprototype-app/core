@@ -1,1 +1,0 @@
-- **A light an AI adds stands where it was put for everyone**: a light placed and given its brightness in one step appeared at the middle of the scene for the other people in the session, so a lantern's glow stayed away from the lantern when it moved.

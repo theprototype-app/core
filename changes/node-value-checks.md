@@ -1,2 +1,0 @@
-- **Node values are checked for a connected AI**: when it sets a value a flow node cannot take (text for a number, a colour that is none, a number outside its limits), nothing of that node is written and it is told why. A setting name the node does not have is named, with the nearest real one.
-- **Module authors**: `hardMin` / `hardMax` on a control, settings without a control described in `dataDocs`, and an optional `def.validate(patch, data)` that returns the reasons a value is refused (`MODULES.md`).

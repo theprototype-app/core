@@ -1,2 +1,0 @@
-- **Motion keeps going while the scene is saved.** An object moved by the Timeline, a motion clip or a constraint no longer jumps to its starting place when autosave writes the scene.
-- **Autosave keeps the pose you authored.** With a clip or the Timeline playing, the saved copy could hold a moment of the movement, a half-faded material or a dimmed light. It now always holds the pose, look and light you set.

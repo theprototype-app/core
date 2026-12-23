@@ -1,1 +1,0 @@
-- **Scripts keep to their time limit**: a script in a scene that works for too long is stopped after a fraction of a second whatever it is busy with, and the scene goes on. The Script node's loop limit counts every loop.

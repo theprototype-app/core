@@ -6,6 +6,85 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 2.6.0: Weather, cloth and finer surfaces
+
+### Weather
+
+- **Your scene has wind.** Configure Scene, Wind: pick Breeze, Windy, Strong or Storm, then set how hard it blows, where to and how gusty. New plants, flags, grass you scatter, hair and other jiggle, smoke, rain, snow and confetti move in it together, the gusts roll over a field, washing streams out and lifts, a flag droops in a breeze and stands out in a storm, and everyone in the session sees the same one. Scenes you already have look the same; set an object's wind to scene and it follows too.
+- **Fans and wind tunnels**: Add, Effects, Fan or Wind tunnel. Wire a lever to switch one on. In the node editor: Wind Zone (a fan, a tunnel or a blast), Read Wind (for a windmill or a weather vane) and Set Wind (a storm that starts when you say so).
+- **The connected AI can set the wind** along with the sky ("make it a stormy night").
+- **Fixed: Wind Sway on a single object** bends it from its own foot or pole wherever it stands. Away from the middle of the scene a flag stayed stiff and a post slid sideways.
+- **Fixed: two swaying objects in the Cinematic view** each move with their own settings. Two Wind Sways (or two Body Waves) could both be drawn with the settings of one.
+- **Rain and wetness** in Configure Scene: rain falls, surfaces turn dark and glossy, puddles gather on level ground, and anything under a roof stays dry. Pick a preset (Damp, Wet street, Downpour) or press Start rain and Stop rain to watch the scene soak and dry. Everyone in the session sees the same.
+- **Wetness** on any object with a Standard or Physical material (Inspector, Material), and three nodes: Set Rain, Wetness, and Wet Zone (a fire keeps the ground round it dry, a sprinkler wets it). Connected AI apps can set all of it too.
+- **Puddles mirror the scene** on a computer: lit windows, neon and lamps show in standing water and draw out into long lines on wet stone. Nearby lamps light the falling rain, splashes throw up small drops, and water drips off roof edges.
+- **Rain in the Cinematic view**: wet surfaces, puddles and the falling rain are drawn there too.
+- **New example scene: Night street in the rain**, an old town street with neon lettering, a dry spot under the awning and another by the fire.
+- **Storms**: Configure Scene has a Storm section with Distant, Rolling and Violent presets: storm clouds, branching lightning, light that falls on the scene from the strike, and thunder that arrives later the farther away it is. Everyone in the session sees the same strikes, people who join later included. The Lightning, Set Storm and On Lightning nodes put it in a game, and the AI can set it with the sky.
+- **Flashing lights are limited for everyone**: lightning and the Screen Flash node never flash more than twice in one second. Settings, Accessibility, Flashing lights turns them into a slow, soft glow, and follows your reduced motion setting by default.
+
+### Cloth and ropes
+
+- **Cloth.** Add, Cloth and rope: a flag, a curtain, an awning, a cape, a tablecloth, a sail or a banner that hangs, folds and moves in the scene's wind. Or turn any plane or mesh into cloth in the Inspector: pick silk, cotton, canvas, leather or rubber, choose which edge holds it or click the points yourself, gather it like a curtain, fasten it to a figure or one of its bones. It lies on tables and people walk through it. Light comes through thin cloth, so a sail glows with the sun behind it. Everyone sees it hang from the same place in the same wind; the small folds are each device's own, and cloth does not push things.
+- **Ropes, cables and chains.** Tie each end to an object, set the length and it sags and swings. Turn on Holds weight and it carries what hangs on it while the simulation runs. A cable that never swings costs nothing.
+- **Cloth and ropes in the node editor.** Hold Cloth drops a curtain or lets it blow harder, Rope Length is a winch, Read Rope says how taut a rope is.
+- **The connected AI can make and change them** ("hang a red silk flag from the mast and tie the boat to the pier").
+- **Cloth can tear.** Turn on Tears for a cloth (Inspector, Cloth) and it gives way while the game runs: pulled too hard by a gale, hit by something heavy, or cut by an object you pick as its blade. Weak seams give first, torn edges are ragged with loose threads, and everyone in the session sees the same tear in the same place, someone who joins later too. When the run stops the cloth is whole again.
+- **Torn already**: a slider for rags and holes a cloth is made with, for old banners and pirate flags.
+- **Nodes**: **On Tear** (when it starts to tear, at each new tear, or when a piece comes off) and **Tear Cloth**.
+- The connected AI can set all of it: `cloth.tear`, `cloth.tearStrength`, `cloth.tearSeam`, `cloth.tearBlade`, `cloth.tearWorn`, `cloth.tearFray`.
+- **Cloth looks like cloth up close.** You see its weave and uneven yarns, creases that run from its pins and from the ends of its tears the way it is pulled, and light coming through from behind. A torn edge runs clean for a stretch, then frays into its own yarns. It goes with the fabric: silk is fine and lets light through, canvas is coarse. Leather and rubber have no weave.
+
+### Surfaces and modelling
+
+- **Deep relief**: a height picture drawn as real depth. Stones stand out of a flat face, hide each other and shade each other, with ten ready surfaces (cobbles, bricks, stone blocks, rough stone, planks, roof tiles, cracked earth, metal panels, hexagon tiles, carved stone), or a height made from a normal map or a picture. In the Inspector under Material, Maps, Height; a **Relief Depth** node moves it, and a connected AI can put it on. In the rain, water stands flat in the gaps and the stones rise out of it.
+- **Soft shading where parts meet**: a connected AI can bake contact shading into a whole model's vertex colours. It needs no UVs and keeps tiled textures. Baking an AO map can now count the objects around it too.
+- **Fine relief**: a connected AI can give a surface a weave, wood grain, leather, stone, hammered, brushed or gritty structure, sized in real metres.
+- **Cloth that settles**: a connected AI can let a cloth mesh fall onto what is below it, or hang it from its corners, top edge or chosen points. It keeps the folds as an ordinary mesh.
+- **Paint by rule: Contact and Uneven**: Contact paints where an object touches others, Uneven breaks the paint into patches so wear does not look like an outline.
+- **Vertex colours keep their transparency** when an imported model is painted, on every device in the session.
+- **A light inside a group is picked with its group**: a click on a lit lantern took only the light in it, so a drag left the light behind. The first click now selects the whole lantern; click the same spot again, or Alt+click, to reach the light. A light on a locked layer can no longer be picked in the view.
+
+### Build with a program, and the connected AI
+
+- **Build with a program**: a connected AI app can send a short program that computes one detailed object (bevels, cloth, wood grain, cut-outs, lettering, many small parts). You are asked before every run and can open the whole program on the question; it runs shut off from the page and the network and becomes one model in one undo step.
+- **Studio light for an AI's screenshot**: `shading: "studio"` shows an object in neutral light on a plain backdrop; the scene is not changed.
+- **Undo of large models**: deleting a large model can be undone (it was refused over 5 MB before), and it comes back for everyone in the session.
+- **Groups inside a group** arrive in their right place for people who join and after an undo.
+- **Open questions stay in the bell**: newer notices no longer push out a question that waits for your answer.
+- **Autosave**: a model that comes back by undo or redo is saved again within seconds.
+- **Finer surfaces in Build with a program**: a program can wear down edges, put dirt in corners and grime where parts touch, give a material a fine weave, grain, leather or stone structure, let cloth settle on what is below it, and shade the places where parts meet.
+- **Simple or detailed**: the connected AI is told when plain shapes are the right choice and when a detailed program is, and to look at its work from several sides.
+- **Change with AI in Edit Mesh**: pick faces, edges or vertices and press **Change with AI…**. The Assistant opens with the request started, so you only say what to change; the rest of the object stays as it is. A connected AI app sees the pick too.
+- **Fix**: a message in plain words (for example after opening a template) no longer shows a line of code under it.
+- **Fix**: after an edit in Edit Mesh, a connected AI is no longer told that the editor's own wireframe was added or removed.
+- **What you do while an AI app waits for your answer is your own undo step**: with a question open (a new sky, a light bake, opening a scene), your edits used to join the app's step, so taking back the app's change took yours back too. They now stand on their own, Undo reaches them at once, and a question nobody answers leaves no step with the app's name.
+- **Too many open questions is no longer reported as a No**: with three questions of a connected AI app still open, the next one is not shown. The app was told that the host said no, and had to wait before it could ask to run a program. It now hears that the earlier questions are still open and which ones they are. The limit of three has not changed.
+- **An AI's screenshot with post effects shows the scene again**: it came out black, although the answer said the effects were applied. Ambient occlusion is in the picture now too.
+- **A light an AI adds stands where it was put for everyone**: a light placed and given its brightness in one step appeared at the middle of the scene for the other people in the session, so a lantern's glow stayed away from the lantern when it moved.
+- **A deleted object no longer freezes another one**: when a connected AI deleted something, the group it had just made could stay locked, and physics then left that group hanging still in every later run. Deleting, undoing or leaving Play now keeps the locks exactly as they were. If a run leaves an object still because someone else has it selected, the AI's answer says which one.
+- **Node values are checked for a connected AI**: when it sets a value a flow node cannot take (text for a number, a colour that is none, a number outside its limits), nothing of that node is written and it is told why. A setting name the node does not have is named, with the nearest real one.
+- **Module authors**: `hardMin` / `hardMax` on a control, settings without a control described in `dataDocs`, and an optional `def.validate(patch, data)` that returns the reasons a value is refused (`MODULES.md`).
+
+### Camera
+
+- **Camera moves in the Timeline**: the new Camera move button makes a finished shot of what you selected: Push in, Pull back, Orbit, Rise up or Follow. Set the length, the easing and how far the orbit goes; the shot lands at the playhead as normal keys you can edit, and one undo takes it away.
+- **Better camera moves from the AI**: an orbit now travels on a true circle and can go all the way round, Rise up is a new move, and Follow really travels with a subject that moves in the same shot.
+- **Timeline ▸ + Track** lists the selected object's properties again; it always said to select an object first.
+- **Your own camera moves**: animate a camera once in the Timeline, pick its shot and press Save as my move. The move then waits in Camera move, under My moves, and fits itself to the size of any object you select, from the side you see. It makes a normal shot with keys you can edit, and one undo takes it away.
+- **Camera moves are files in your Library** (the Camera moves folder), so you can share them, keep them in a project and rename or delete them. The AI can use them by name in a shot list.
+- **Joining a scene opens on its opening view**: when the author, or a connected AI, has chosen where a scene opens, a guest who joins by link now starts there too, not only someone who opens the file. If you already moved your camera, it stays, and **Back to start view** takes you there.
+
+### Physics, scripts and speed
+
+- **The physics engine is up to date (Rapier 0.21).** Fast things no longer fly through thin walls that stay put, even with **Continuous collision** off, bouncy things bounce evenly, and stacks stand steadier. Walking, riding on turning platforms, joints and sliding feel as before.
+- **Scripts keep to their time limit**: a script in a scene that works for too long is stopped after a fraction of a second whatever it is busy with, and the scene goes on. The Script node's loop limit counts every loop.
+- **Play and the editor start with a smaller download.** The picture the anti-aliasing effect needs now loads with the first scene that uses it, and notes meant for developers no longer ship inside the shaders.
+- **Play starts with a little less to download**: the code for Convert to mesh now loads the first time you use it.
+- **Motion keeps going while the scene is saved.** An object moved by the Timeline, a motion clip or a constraint no longer jumps to its starting place when autosave writes the scene.
+- **Autosave keeps the pose you authored.** With a clip or the Timeline playing, the saved copy could hold a moment of the movement, a half-faded material or a dimmed light. It now always holds the pose, look and light you set.
+- The node reference on the docs site lists every node again; the script that builds it no longer skips some of them.
+
 ## 2.5.3: Private scenes, scene code and cleaner exports
 
 - **A scene you edit privately** is handled more reliably by Restore previous session, saved sessions and checkpoints.

@@ -103,7 +103,7 @@ add(sphere(0.05).move(0.12, 0.75, 0.5).material('#101010').name('eye'));`;
 	const parts = [];
 	for (const p of foxParts()) parts.push(json(await call(B.client, 'create_mesh', { name: p.name, vertices: p.vertices, faces: p.faces, color: p.color })).created?.[0]?.uuid);
 	const fox = json(await call(B.client, 'group_objects', { name: 'Fox', memberUuids: parts })).groupUuid;
-	const rig = json(await call(B.client, 'edit_shape', { action: 'bones', object: fox, space: 'world', ...foxBones() }));
+	const rig = json(await call(B.client, 'create_bones', { object: fox, space: 'world', ...foxBones() }));
 	h.check(!!fox && !rig.error, '5. premise: a fox with bones: ' + short(rig));
 	await set(fox, { fur: 'fox' });
 	/** hair lengths by part of the body, from the hairs that stand on it */

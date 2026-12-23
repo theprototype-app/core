@@ -8,6 +8,16 @@
 	import { setObjectFur } from '$lib/fur/furActions.js';
 	import { furOf, furPresetOf, FUR_DEFAULTS, FUR_PRESETS } from '$lib/fur/furCore.js';
 
+	/** @type {[string, string][]} */
+	const areas = [
+		['face', 'Face'],
+		['ears', 'Ears'],
+		['neck', 'Neck and chest'],
+		['back', 'Back'],
+		['belly', 'Belly'],
+		['legs', 'Legs'],
+		['tail', 'Tail']
+	];
 	const FOX = '#b06a30'; // tokens-ok: a fur colour default (data, not UI)
 
 	/** @type {{ uuid: string }} */
@@ -16,6 +26,13 @@
 	const read = (group, id) => group?.getObjectByProperty('uuid', id)?.userData?.fur;
 	const raw = $derived(read($objectsGroup, uuid));
 	const fur = $derived(furOf(raw));
+	/** lengths by body part need bones to go by @param {any} group @param {string} id */
+	const boned = (group, id) => {
+		let has = false;
+		group?.getObjectByProperty('uuid', id)?.traverse((/** @type {any} */ o) => (has ||= !!o.isSkinnedMesh));
+		return has;
+	};
+	const bones = $derived(boned($objectsGroup, uuid));
 	const grass = $derived(fur?.kind === 'grass');
 	/** @param {any} from @param {string} key @returns {number} */
 	const num = (from, key) => from[key];
@@ -56,7 +73,19 @@
 			{/snippet}
 		</PropRow>
 	{/each}
-	{#if !grass}
+	{#if !grass && bones}
+		<PropRow label="Length and direction">
+			{#snippet control()}
+			<Segmented id="fur-rule" label="Fur length and direction" options={[{ value: 'none', label: 'Same all over' }, { value: 'animal', label: 'By body part' }]} value={fur.rule ?? 'none'} onchange={(/** @type {string} */ v) => setObjectFur(uuid, { rule: v })} />
+			{/snippet}
+		</PropRow>
+		{#if fur.rule}
+			{#each areas as [key, label] (key)}
+				<SliderRow id={'fur-area-' + key} {label} max={2} resetValue={1} value={fur.areas?.[key] ?? 1} onchange={(v) => setObjectFur(uuid, { areas: { [key]: v } }, { gesture: true })} />
+			{/each}
+		{/if}
+	{/if}
+	{#if !grass && !fur.rule}
 		<PropRow label="Combed">
 			{#snippet control()}
 			<Segmented id="fur-comb" label="Fur combed" options={combs} value={fur.comb} onchange={(/** @type {string} */ v) => setObjectFur(uuid, { comb: v })} />

@@ -1,0 +1,1 @@
+- Fur by body part: an animal with bones can have its coat worked out from them, short on the face and the legs, long on the neck and the tail, each part combed its own way. Every part's length can be changed on its own, by you or by a connected AI.

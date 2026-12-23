@@ -261,7 +261,7 @@ export function coatByRule({ position, normal, index, skinIndex, skinWeight, bon
 	return out;
 }
 
-/** points at one place are one point: a seam in the picture layout must not be a parting in the coat @param {Float32Array} position @param {number} [cell] */
+/** points at one place are one point: a seam in the picture layout must not be a parting in the coat @param {Float32Array} position */
 function weld(position) {
 	/** @type {Map<string, number>} */
 	const seen = new Map();

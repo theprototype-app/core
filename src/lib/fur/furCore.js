@@ -87,7 +87,6 @@ const num = (v, lo, hi, fallback) => (typeof v === 'number' && Number.isFinite(v
 /** @param {any} v @returns {string | null} */
 const hex = (v) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : null);
 
-/** A stored, received or edited record, clamped; null for anything that is not one. @param {any} v @returns {Fur | null} */
 /** @param {any} v @returns {{ rule?: 'animal', areas?: Record<string, number> }} */
 function ruleOf(v) {
 	if (v.rule !== 'animal' || v.kind === 'grass') return {};
@@ -95,6 +94,7 @@ function ruleOf(v) {
 	return { rule: 'animal', ...(list.length ? { areas: Object.fromEntries(list) } : {}) };
 }
 
+/** A stored, received or edited record, clamped; null for anything that is not one. @param {any} v @returns {Fur | null} */
 export function furOf(v) {
 	if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
 	const d = FUR_DEFAULTS;

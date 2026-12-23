@@ -299,15 +299,18 @@ h.run(async () => {
 	const joinInPlay = async (P, answer) => {
 		await (await h.openDial(P.page)).fill(A.id);
 		await P.page.getByRole('button', { name: 'Connect', exact: true }).click();
-		const re = new RegExp('^' + answer + '$', 'i');
-		const t0 = Date.now();
-		let clicked = false;
-		while (!clicked && Date.now() - t0 < 30000) {
-			await A.page.waitForTimeout(1000);
-			if (await A.page.locator('#play-join-card').count()) await A.page.locator('#play-join-card button').first().click().catch(() => {});
-			// a join answer waits a moment after its card shows and takes a real press
-			clicked = await h.pressArmed(A.page.locator('button').filter({ hasText: new RegExp('^\\s*' + answer + '\\s*$', 'i') }), { timeout: 2500 });
-		}
+		// Play hides the request card's own buttons (a host answers on the pause menu's page), and this suite is about what
+		// happens after the answer: give it through the same call those buttons make
+		await A.page.waitForFunction((id) => new Promise((r) => window.__tp.test.v1.pendingApprovals.subscribe((v) => r((v || []).some((c) => c.peerId === id)))()), P.id, { timeout: 30000 }).catch(() => {});
+		const clicked = await A.page.evaluate(async ([id, role]) => {
+			const { rolesInfo } = await import('/src/stores/appStore.js');
+			const s = window.__tp.test.v1;
+			const read = (st) => new Promise((r) => st.subscribe(r)());
+			if (!(await read(s.pendingApprovals)).some((c) => c.peerId === id)) return false;
+			s.peerApproval.approvePeer(id);
+			if (role) (await read(rolesInfo))?.setRole?.(id, role);
+			return true;
+		}, [P.id, /editor/i.test(answer) ? 'editor' : null]);
 		h.check(clicked, `premise: the host answered ${P.id}'s join with "${answer}"`);
 		await P.page.waitForTimeout(9000);
 		const deadline = Date.now() + 45000;

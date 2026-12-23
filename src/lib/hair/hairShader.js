@@ -480,7 +480,7 @@ export function strandVertex(source, lit, body = STRAND_VERTEX) {
 			.replace('#include <beginnormal_vertex>', 'hsStrand();\nvec3 objectNormal = hsN;')
 			.replace('#include <project_vertex>', '#include <project_vertex>\nif (hsGone) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);\nvHsT = (viewMatrix * vec4(hsT, 0.0)).xyz;\nvHsN = (viewMatrix * vec4(hsN, 0.0)).xyz;\nvHsK = hsK;\nvHsR = aRand;\nvHsF = hsF;')
 			// a shadow is looked up a little off the head: hair would speckle itself, its own depth is hsK.z
-			.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n#if defined( USE_SHADOWMAP ) || NUM_SPOT_LIGHT_COORDS > 0\n\tworldPosition.xyz += normalize(hsN) * (hsForm.y + hsForm.x * 20.0) * (1.0 + hsWet);\n#endif');
+			.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n#if defined( USE_SHADOWMAP ) || NUM_SPOT_LIGHT_COORDS > 0\n\tworldPosition.xyz += normalize(hsN) * (hsForm.y + hsForm.x * 20.0);' + (body === STRAND_VERTEX ? ' // soaked, locks lie on each other: twice that\n\tworldPosition.xyz += normalize(hsN) * (hsForm.y + hsForm.x * 20.0) * hsWet;' : '') + '\n#endif');
 	else s = s.replace('void main() {', 'void main() {\n\thsStrand();').replace('#include <project_vertex>', '#include <project_vertex>\nif (hsGone) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);');
 	return s;
 }

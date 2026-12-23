@@ -272,6 +272,7 @@ export const OBJECT_PARAMS = Object.freeze({
 	materialUnlink: { fields: [] },
 	mapSlot: { fields: ['key', 'map'], slot: true },
 	texTransform: { fields: ['transform'], slot: true },
+	relief: { fields: ['relief'], slot: true },
 	normalStrength: { fields: ['value'], slot: true },
 	animation: { fields: ['clip', 'playing', 'speed', 'at', 'from', 'fromSpeed', 'fade'] },
 	character: {},

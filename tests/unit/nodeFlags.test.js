@@ -13,8 +13,8 @@ import { FOLD_MATH, FOLD_GATE } from '../../src/lib/variadicNodes.js';
 /** flag -> the hand-kept list as it read before the move */
 const PINNED = {
 	constraintEffect: ['constraintweight', 'constrainttarget', 'jointtarget'],
-	poseFree: ['setcolor', 'setuniform', 'constraintweight', 'constrainttarget', 'walkonlegs', 'deviceparam', 'notetrigger', 'rotor', 'turntable', 'lightswitch', 'lightintensity', 'lightcycle', 'windsway', 'windzone', 'holdcloth', 'ropelength', 'waterflow', 'wetness', 'wetzone', 'highlight', 'jointtarget'],
-	directTarget: ['setcolor', 'visibility', 'spin', 'tearcloth', 'oscillate', 'moveto', 'rotateto', 'scaleto', 'lightswitch', 'lightintensity', 'lightcycle', 'windsway', 'windzone', 'holdcloth', 'ropelength', 'waterflow', 'wetness', 'wetzone', 'ambientanimal', 'grabbable', 'highlight', 'pressbutton', 'sitspot', 'particle', 'sound'],
+	poseFree: ['setcolor', 'setuniform', 'constraintweight', 'constrainttarget', 'walkonlegs', 'deviceparam', 'notetrigger', 'rotor', 'turntable', 'lightswitch', 'lightintensity', 'lightcycle', 'windsway', 'windzone', 'holdcloth', 'ropelength', 'waterflow', 'wetness', 'wetzone', 'reliefdepth', 'highlight', 'jointtarget'],
+	directTarget: ['setcolor', 'visibility', 'spin', 'tearcloth', 'oscillate', 'moveto', 'rotateto', 'scaleto', 'lightswitch', 'lightintensity', 'lightcycle', 'windsway', 'windzone', 'holdcloth', 'ropelength', 'waterflow', 'wetness', 'wetzone', 'reliefdepth', 'ambientanimal', 'grabbable', 'highlight', 'pressbutton', 'sitspot', 'particle', 'sound'],
 	tween: ['moveto', 'rotateto', 'scaleto'],
 	toggleTween: ['moveto', 'rotateto', 'scaleto', 'lightswitch'],
 	needsPhysics: ['mass', 'bounciness', 'friction', 'angularvelocity', 'motor', 'collider', 'onimpact', 'onenter', 'onexit', 'velocity'],

@@ -169,6 +169,38 @@ h.run(async () => {
 		requestAnimationFrame((t) => ((was = t), requestAnimationFrame(f)));
 	}));
 	h.check(slowest < 1000, `6: and the page goes on drawing (slowest of 60 frames ${slowest} ms)`);
+
+	// ---- 7: rain wets a moving cloth and deep relief shows on it (both mark the material; the cloth wears a copy of it)
+	await tp(async () => {
+		const { S, all } = window.__ce;
+		S.commandsHandler.sceneCommand('/clear all');
+		S.commandsHandler.sceneCommand('/create Plane 2 2');
+		const o = all().at(-1);
+		o.position.set(0, 3, 0);
+		o.material.side = 2; // seen from both sides, as the curtain is: light comes through it
+		await S.reliefActions.putSurface([o.uuid], 'cobbles', { seed: 3 });
+		o.userData.cloth = { detail: 2, pin: 'top' };
+		S.objectsGroup.update((g) => g);
+		await S.wetActions.setSceneRain({ level: 1 }, 0);
+	});
+	const worn = () => tp(async () => {
+		const { S, read } = window.__ce;
+		let m = null;
+		let top = read(S.objectsGroup);
+		while (top.parent) top = top.parent;
+		top.traverse((o) => { if (o.name === '__softVisual' && o.visible) m = o.material; });
+		const seen = [];
+		for (let i = 0; i < 20; i++) {
+			await new Promise((r) => requestAnimationFrame(r));
+			seen.push('TP_WET' in (m?.defines ?? {}) && 'TP_RELIEF' in (m?.defines ?? {}));
+		}
+		return { copy: !!m && Object.hasOwn(m, 'onBeforeCompile'), kept: seen.every(Boolean), version: m?.version };
+	});
+	const wornAt = await h.eventually(worn, (v) => v.copy && v.kept, '7: a moving cloth in the rain is wet and shows its relief, frame after frame', 40000);
+	await A.page.waitForTimeout(3000);
+	const wornLater = await worn();
+	h.check(wornLater.kept, '7: and stays so');
+	console.log('  versions', JSON.stringify([wornAt, wornLater]));
 	h.check(errors.length === 0, 'no shader or cloth errors ' + JSON.stringify(errors.slice(0, 2)));
 	await h.finish(browser);
 });

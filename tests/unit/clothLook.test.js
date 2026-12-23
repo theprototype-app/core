@@ -46,6 +46,23 @@ describe('how cloth looks up close', () => {
 		expect(m.customProgramCacheKey()).not.toBe('mine');
 		expect(clothLook('cotton', true).of(source).customProgramCacheKey()).not.toBe(m.customProgramCacheKey());
 	});
+	it('rain and deep relief mark a material, and the cloth keeps the mark', () => {
+		const source = new THREE.MeshStandardMaterial();
+		source.defines.TP_RELIEF = '';
+		const look = clothLook('cotton', false);
+		expect(look.of(source).defines).toHaveProperty('TP_RELIEF'); // marked before it moved
+		source.defines = { ...source.defines, TP_WET: '' };
+		source.needsUpdate = true;
+		expect(look.of(source).defines).toHaveProperty('TP_WET'); // and after
+		look.of(source).defines = { ...look.of(source).defines, TP_WET_MIRROR: '' }; // the scan marks what is drawn, too
+		expect(look.of(source).defines).toHaveProperty('TP_WET_MIRROR');
+		expect(source.defines).not.toHaveProperty('TP_WET_MIRROR');
+		source.defines = { ...source.defines, TP_RELIEF_MORE: '' };
+		delete source.defines.TP_WET;
+		source.needsUpdate = true;
+		expect(look.of(source).defines).toHaveProperty('TP_RELIEF_MORE');
+		expect(look.of(source).defines).not.toHaveProperty('TP_WET');
+	});
 	it("a change to the object's material still reaches the sheet after rain marked the sheet's own", () => {
 		const source = new THREE.MeshStandardMaterial();
 		const m = clothLook('cotton', false).of(source);

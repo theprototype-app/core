@@ -43,6 +43,7 @@ paths:
 ## Tests
 - **Judge folds by picture, state by numbers.** `cloth-rope-views` is the pixel suite and runs on a real GPU; `cloth-rope` and `cloth-rope-edit` run anywhere.
 - **Wait for a cloth to settle, not for a time.** It is simulated out of sight for a second before it is first shown, longer on a slow machine. (`SETTLE_S`)
+- **The drawn cloth wears a copy of the material, and marks reach it from both sides.** Rain and deep relief write `defines` on the object's material and on the drawn one; a copy that kept only one of them stayed dry, or missed a later edit. (`clothLook.js: dress`, section 7 of `cloth-rope-edit`)
 
 ## Tearing
 - **One peer decides where cloth tears, everyone cuts the same rips.** Folds differ from device to device, so a peer that judged its own cloth would tear it elsewhere; a rip goes out as `clothtear` and only the kit's authority adds one. (`tearRuntime.js`: `decides`, `judge`)

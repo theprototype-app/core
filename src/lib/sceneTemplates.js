@@ -600,7 +600,7 @@ async function snapshotForUndo() {
 			import('./gameSettings')
 		]);
 		const name = get(currentLevel)?.name || sceneFileName() || 'Untitled';
-		return buildSessionPayload(name, { thumbnail: false });
+		return buildSessionPayload(name, { thumbnail: false, fullModels: true });
 	} catch (error) {
 		console.warn('[undo] could not snapshot the scene', error);
 		return null;

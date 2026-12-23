@@ -239,10 +239,9 @@ h.run(async () => {
 	await h.eventually(() => facts(A.page, 'Giant'), (f) => f?.rig, `the padded rig (${(big / 1048576).toFixed(1)} MB) is placed`, 60000);
 	const anims = () => A.page.evaluate(() => new Promise((r) => window.__tp.test.v1.explorer.explorerItems.subscribe((l) => r(l.filter((i) => i.kind === 'anim').length))()));
 	const n0 = await anims();
-	const refused = await ex('animate_parts', { action: 'pose', object: 'Giant', joints: { head: 'left' } });
-	h.check(/over the 12 MB a scene saves a rigged model with/.test(refused.error ?? '') && /Nothing was changed/.test(refused.error), `a pose on a rig over the save size is refused with the reason (${refused?.error?.slice(0, 160)})`);
-	const g = await facts(A.page, 'Giant');
-	h.check(!g.refs.length && (await anims()) === n0, 'and nothing was written: no clip ref, no clip file');
+	const posed = await ex('animate_parts', { action: 'pose', object: 'Giant', joints: { head: 'left' } });
+	h.check(!posed.error, `a rig over the save size can be posed: a scene saves it too (${posed?.error?.slice(0, 160) ?? 'ok'})`);
+	h.check((await facts(A.page, 'Giant')).refs.includes('Pose') && (await anims()) === n0 + 1, 'with its clip ref and clip file');
 
 	// ---- 8. after a reload (the connector pairing does not survive it: nothing below calls a tool) -------------------------------------------------------------------------------------
 	await A.page.evaluate(() => window.__tp.test.v1.autosave.saveNow());
@@ -251,6 +250,7 @@ h.run(async () => {
 	await h.answerRestore(A, 'restore', 20000);
 	await h.eventually(() => facts(A.page, 'Ana'), (f) => f?.rig && f.refs.includes('Pose'), 'after a reload Ana is back with her Pose clip', 60000);
 	await h.eventually(() => boneDir(A.page, 'Ana', 'mixamorigRightArm', 'mixamorigRightForeArm'), up, 'and still waves', 60000);
+	await h.eventually(() => facts(A.page, 'Giant'), (f) => f?.rig && f.refs.includes('Pose'), 'and so is the rig over the save size, with its pose', 60000);
 
 	await h.finish(browser);
 });

@@ -140,7 +140,7 @@ void RE_Direct_Hair(const in IncidentLight directLight, const in vec3 geometryPo
 	spec += HR_SHEEN * (1.0 - f) * (1.0 - f) * f * lit * pow(colour, vec3(0.6 / cosD)) * hrTint * HR_COLOURED;
 	#ifdef TP_HAIR_STRANDS
 		// water runs round each soaked lock and mirrors the light
-		spec += mix(vec3(1.0), own, 0.3) * hrWet * 0.13 * lit * pow(saturate(dot(geometryNormal, normalize(L + V))), 90.0);
+		spec += mix(vec3(1.0), own, 0.65) * hrWet * 0.13 * lit * pow(saturate(dot(geometryNormal, normalize(L + V))), 90.0);
 	#endif
 	spec *= hrGloss;
 	#ifdef TP_HAIR_STRANDS
@@ -320,7 +320,8 @@ const STRAND_BODY = /* glsl */ `
 	hrGloss *= 0.75 + 0.3 * sin(lockR * 37.0 + along * 3.0 * (1.0 - hrWet)) * (1.0 - 0.5 * hrWet);
 	// how much of the light gets down to it, past the hair above
 	hrOpen = mix(mix(0.13, 1.0, pow(vHsK.z, 1.6)), 1.0, vHsF);
-	hrGloss *= (1.0 - vHsF) * (1.0 - vHsF);
+	// soaked, a hair that stands for the skin under it has no shine of its own: it showed as pale streaks at the hairline
+	hrGloss *= mix((1.0 - vHsF) * (1.0 - vHsF), 1.0 - smoothstep(0.0, 0.25, vHsF), hrWet);
 	material.roughness = clamp(sqrt(hrWide), 0.15, 1.0);
 }
 #include <lights_fragment_begin>
@@ -426,7 +427,7 @@ void hsStrand() {
 	float pixel = far / hsView.x;
 	float width = fine ? hsForm.x * 0.5 : hsForm.x / sqrt(keep) * max(1.0, 1.1 / max(px / sqrt(keep), 1e-3)) * (bed ? 3.0 : 0.6 * mix(0.2, 1.0, edge));
 	float thin = isOrthographic ? 1.0 : clamp(width / pixel, 0.0, 1.0);
-	hsF = fine ? clamp(1.0 - thin * (1.0 - 0.6 * t), 0.25 + 0.6 * t, 0.95) * (1.0 - smoothstep(0.0, 0.03, aBlend.x + aBlend.y * t)) * (0.75 - 0.6 * hsWet) : (1.0 - edge) * (1.0 - smoothstep(0.02, 0.12, t)) * max(0.3, 1.0 - thin);
+	hsF = fine ? clamp(1.0 - thin * (1.0 - 0.6 * t), 0.25 + 0.6 * t, 0.95) * (1.0 - smoothstep(0.0, 0.03, aBlend.x + aBlend.y * t)) * (0.75 - 0.6 * hsWet) : (1.0 - edge) * (1.0 - smoothstep(0.02, 0.12, t)) * max(0.3, 1.0 - thin) * (1.0 - 0.5 * hsWet);
 	width = (isOrthographic ? width : max(width, 0.8 * pixel)) * stay; // a whole pixel made straw of blond hair from afar
 	// tips narrow, but not under a pixel: there they would break into dots
 	float taper = 1.0 - smoothstep(ends * mix(0.86, 0.7, hsWet), ends, t) * 0.9;

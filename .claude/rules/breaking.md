@@ -15,6 +15,7 @@ A thing with `userData.breakable` comes apart when it is hit hard enough while t
 ## Who decides, what is shared
 - **One peer decides which pieces are out; everybody else takes its list.** That peer steps the physics (`decides()` in `softbody/tearRuntime.js`), runs `strike` and sends `breakhit` with piece numbers. A receiver never works a hit out for itself, or two people get different holes. (`breakRuntime.js`: `blow`, `applyBreakHit`)
 - **How the pieces fly is each device's own; which are out is not.** Rubble has its own small physics world. The scene and people push rubble, rubble never pushes them, so no other code may read where a piece lies on this device. (`rubble.js`)
+- **The rubble world steps with plain `world.step`.** `simWorld` and `stepWorld` (`physics-engine.md`) keep the shared bodies the same after a rapier upgrade; rubble shares nothing, and its sizes were chosen by eye with the plain step.
 - **A break of one thing by another's rubble goes through the deciding peer too.** (`landed`, the `chain` setting)
 - **The same mesh, settings and seed must give the same piece numbers on every device.** In the cutting use `random(seed)`, never `Math.random` (dust and sounds may), and let `low` (phone, headset) make faces plainer but never change the pieces. (`fractureCore.js`, `cutUp.js`; unit `breakRubble`)
 - **Glass is cut from its first hit, so its pieces exist only after that hit.** Everything that needs pieces must cope with none yet: the pane opens at once and the blows wait in `it.blows`. (`ready`, `blow`)

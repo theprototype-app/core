@@ -8,7 +8,7 @@ import { hasWind, windRt } from '../wind/windField.js';
 import { soaked } from '../weather/wetGate.js';
 import { hairNumbers } from './hairCore.js';
 import { strandFragment, strandVertex } from './hairShader.js';
-import { POINTS, smoothGuide, scatterRoots, pickGuides, nearestThree, fieldOf, partedAt, lockAt, combAt, hairline, guidesOf, combGuides, stepGuides } from './strandsCore.js';
+import { POINTS, randomOf, smoothGuide, scatterRoots, pickGuides, nearestThree, fieldOf, partedAt, lockAt, combAt, hairline, guidesOf, combGuides, stepGuides } from './strandsCore.js';
 
 /** the most strands one head draws, its guides, and how many heads get that much (twice as many get half; see HEADS) */
 const LEVEL = { pc: { strands: 42000, guides: 112, heads: 3, fine: 2 }, phone: { strands: 8000, guides: 56, heads: 2, fine: 1 }, quest: { strands: 3500, guides: 36, heads: 1, fine: 1 } };
@@ -86,15 +86,26 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		const p = local(x, y, z);
 		return hairline(hair.cover, hair.comb, ((p.z - mid.z) * 2) / (size.z || 1)) - (box.max.y - p.y) / size.y - uneven(p.x / size.x, p.z / size.z);
 	};
-	/** the thin line of skin the hair parts from */
-	const onParting = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ z) => {
+	/** how far from the parting, in its own widths: under 1 is the strip of skin the hair parts from, which has no ruled edge either */
+	const fromParting = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ z) => {
+		if (hair.comb !== 'parted') return 9;
 		const p = local(x, y, z).sub(mid);
-		return Math.abs(p.x) < size.y * 0.004 * partedAt(p.z / size.z);
+		return Math.abs(p.x) / (size.y * 0.011 * partedAt(p.z / size.z) + 1e-9);
 	};
-	// it thins out toward the hairline
+	const chance = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ z, /** @type {number} */ k) => {
+		const h = Math.sin(x * 1291.7 * k + y * 7823.3 + z * 3571.9 * k) * 43758.5453;
+		return h - Math.floor(h);
+	};
+	// it thins out toward the hairline and toward the parting
 	const grows = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ z) => {
-		const h = Math.sin(x * 1291.7 + y * 7823.3 + z * 3571.9) * 43758.5453;
-		return inside(x, y, z) > (h - Math.floor(h)) ** 2 * 0.085 && !(hair.comb === 'parted' && onParting(x, y, z));
+		const d = fromParting(x, y, z);
+		return inside(x, y, z) > chance(x, y, z, 1) ** 2 * 0.085 && d > 0.3 && d > chance(x, y, z, 1.7) ** 1.5;
+	};
+	// the short fine hairs that every hairline and parting has: most on the line itself, fewer to both sides of it
+	const growsFine = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ z) => {
+		const i = inside(x, y, z);
+		if (i < -0.03 || i > 0.07) return i > 0.07 && fromParting(x, y, z) < 1.8 * chance(x, y, z, 2.3);
+		return chance(x, y, z, 2.3) < (i < 0 ? (1 + i / 0.03) ** 2 : 1 - i / 0.07);
 	};
 	const wanted = Math.max(200, Math.round((level.strands * (0.15 + 0.85 * hair.density)) / share));
 	const roots = scatterRoots(surface, wanted, 7, grows);
@@ -107,6 +118,8 @@ export function growHair(mesh, holder, hair, tier, heads) {
 
 	// ---- what each strand is
 	const n = roots.count;
+	const fine = scatterRoots(surface, Math.round(wanted * 0.07), 11, growsFine);
+	const N = n + fine.count;
 	const guideAt = new Float32Array(ids.flatMap((i) => [...roots.at.subarray(i * 3, i * 3 + 3)]));
 	/** the two sides of a parting stand apart when neighbours are looked for: a hair follows only its own side's guides and lock */
 	const aside = (/** @type {ArrayLike<number>} */ list, /** @type {number} */ many) => {
@@ -122,7 +135,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	const guideApart = aside(guideAt, ids.length);
 	const rootApart = aside(roots.at, n);
 	const locks = Math.max(8, Math.round(n / (spiky(hair) ? 220 : 70)));
-	const [aRoot, aLock, aGuide, aBlend, aRand] = [new Float32Array(n * 3), new Float32Array(n * 3), new Float32Array(n * 3), new Float32Array(n * 3), new Float32Array(n * 4)];
+	const [aRoot, aLock, aGuide, aBlend, aRand] = [new Float32Array(N * 3), new Float32Array(N * 3), new Float32Array(N * 3), new Float32Array(N * 3), new Float32Array(N * 4)];
 	/** @type {number[]} */
 	const near = [];
 	for (let i = 0; i < n; i++) {
@@ -137,6 +150,32 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		aLock.set([0, 1, 2].map((k) => roots.at[own * 3 + k] - roots.at[i * 3 + k]), i * 3);
 		aRand.set([(0.5 + i * 0.8191725134) % 1, (0.5 + own * 0.6180339887) % 1, (0.5 + i * 0.5497004779) % 1, (0.5 + i * 0.4503) % 1], i * 4);
 	}
+	// a fine hair is a few per cent of the head long and stiff: it has its own way (in aLock) and follows the head, not a guide
+	const fineApart = aside(fine.at, fine.count);
+	const fineRand = randomOf(13);
+	for (let i = 0, o = n; i < fine.count; i++, o++) {
+		const [x, y, z] = fine.at.subarray(i * 3, i * 3 + 3);
+		nearestThree(guideApart, ids.length, fineApart[i * 3], fineApart[i * 3 + 1], fineApart[i * 3 + 2], near);
+		const p = local(x, y, z).sub(mid);
+		const c = q3.set(...combAt(hair.comb, p.x / size.x, p.z / size.z)).applyMatrix3(new THREE.Matrix3().setFromMatrix4(frame.clone().invert())).normalize();
+		const long = height * (0.02 + 0.07 * fineRand() ** 2);
+		const way = [0, 1, 2].map((k) => c.getComponent(k) * 0.75 + fine.normal[i * 3 + k] * 0.45 + (fineRand() - 0.5) * 0.7);
+		const l = Math.hypot(way[0], way[1], way[2]) || 1;
+		aGuide.set(near.slice(0, 3), o * 3);
+		// how far in under the hair it starts (x, under 0 = bare skin) and how much further in its end lies (y)
+		const under = (/** @type {number} */ px, /** @type {number} */ py, /** @type {number} */ pz) => Math.max(-0.05, Math.min(0.08, inside(px, py, pz), (fromParting(px, py, pz) - 0.8) * 0.04));
+		const from = under(x, y, z);
+		aBlend.set([from, under(x + (way[0] / l) * long, y + (way[1] / l) * long, z + (way[2] / l) * long) - from, -1], o * 3);
+		aRoot.set([x - guideAt[near[0] * 3], y - guideAt[near[0] * 3 + 1], z - guideAt[near[0] * 3 + 2]], o * 3);
+		aLock.set(way.map((v) => (v / l) * long), o * 3);
+		aRand.set([fineRand(), fineRand(), fineRand(), fineRand()], o * 4);
+	}
+	const both = (/** @type {Float32Array} */ a, /** @type {Float32Array} */ b, /** @type {number} */ items) => {
+		const out = new Float32Array(N * items);
+		out.set(a.subarray(0, n * items));
+		out.set(b.subarray(0, fine.count * items), n * items);
+		return out;
+	};
 	const geometry = new THREE.InstancedBufferGeometry();
 	// corners along a hair: a curl takes more
 	const R = (POINTS - 1) * (level.fine + (hair.curl > 0.15 ? 1 : 0) + (hair.curl > 0.5 ? 1 : 0)) + 1;
@@ -148,9 +187,9 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	}
 	geometry.setIndex(index);
 	geometry.setAttribute('position', new THREE.Float32BufferAttribute(ribbon, 3));
-	for (const [name, array, items] of /** @type {[string, Float32Array, number][]} */ ([['aRoot', aRoot, 3], ['aOut', roots.normal.slice(0, n * 3), 3], ['aLock', aLock, 3], ['aGuide', aGuide, 3], ['aBlend', aBlend, 3], ['aRand', aRand, 4], ['uv', roots.uv.slice(0, n * 2), 2]]))
+	for (const [name, array, items] of /** @type {[string, Float32Array, number][]} */ ([['aRoot', aRoot, 3], ['aOut', both(roots.normal, fine.normal, 3), 3], ['aLock', aLock, 3], ['aGuide', aGuide, 3], ['aBlend', aBlend, 3], ['aRand', aRand, 4], ['uv', both(roots.uv, fine.uv, 2), 2]]))
 		geometry.setAttribute(name, new THREE.InstancedBufferAttribute(array, items));
-	geometry.instanceCount = n;
+	geometry.instanceCount = N;
 	const around = new THREE.Sphere(new THREE.Vector3(), 1);
 	geometry.boundingSphere = around;
 
@@ -159,6 +198,9 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	const guides = guidesOf(count);
 	const W = R + 3;
 	const rows = new Float32Array(W * count * 4);
+	// soaked, neighbours run together into one lock: whose, in the spare number beside the first column of the turn
+	const joined = lockLeaders(guideApart, count);
+	for (let i = 0; i < count; i++) rows[(i * W + R) * 4 + 3] = joined[i];
 	const texture = new THREE.DataTexture(rows, W, count, THREE.RGBAFormat, THREE.FloatType);
 	const to = new Float32Array(count * 16);
 	const back = new Float32Array(count * 16);
@@ -171,7 +213,8 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		hrTint: { value: new THREE.Color() },
 		hsTex: { value: texture },
 		hsForm: { value: new THREE.Vector4() },
-		hsView: { value: new THREE.Vector4(1000, R - 1, n, 0.45) },
+		hsView: { value: new THREE.Vector4(1000, R - 1, N, 0.45) },
+		hsSkin: { value: new THREE.Color() },
 		hsWet: { value: 0 }
 	};
 	const material = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.5 });
@@ -181,7 +224,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		s.vertexShader = strandVertex(s.vertexShader, true);
 		s.fragmentShader = strandFragment(s.fragmentShader);
 	};
-	material.customProgramCacheKey = () => 'hairstrands1';
+	material.customProgramCacheKey = () => 'hairstrands2';
 	const strands = new THREE.Mesh(geometry, material);
 	strands.name = 'hair-strands';
 	strands.userData.local = true;
@@ -201,7 +244,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 				Object.assign(s.uniforms, u);
 				s.vertexShader = strandVertex(s.vertexShader, false);
 			};
-			d.customProgramCacheKey = () => 'hairstrands1' + key;
+			d.customProgramCacheKey = () => 'hairstrands2' + key;
 			/** @type {any} */ (strands)[key] = d;
 			depths.push(d);
 		}
@@ -333,6 +376,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	/** what is worn on the head shows on the hair: its colour, its picture */
 	function look() {
 		const from = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+		if (from.color) u.hsSkin.value.copy(from.color); // a hair too fine to see alone shows as the skin under it
 		if (now.color) material.color.set(now.color);
 		else if (from.color) material.color.copy(from.color);
 		const map = hasUv && !now.color ? (from.map ?? null) : null;
@@ -367,13 +411,13 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		if (shown) {
 			const far = Math.max(0.05, sphere.distanceToPoint(v3.setFromMatrixPosition(camera.matrixWorld)));
 			const ortho = camera.isOrthographicCamera;
-			drawn = Math.ceil(n * (ortho ? 1 : Math.min(1, Math.max(0.06, (u.hsForm.value.x * u.hsView.value.x) / far / 1.1))));
+			drawn = Math.ceil(N * (ortho ? 1 : Math.min(1, Math.max(0.06, (u.hsForm.value.x * u.hsView.value.x) / far / 1.1))));
 		}
 		geometry.instanceCount = shown ? drawn : 0;
 	};
 	strands.onAfterRender = () => {
 		look();
-		geometry.instanceCount = shown ? drawn || n : 0; // what its shadow is drawn with
+		geometry.instanceCount = shown ? drawn || N : 0; // what its shadow is drawn with
 	};
 
 	/** @param {import('./hairCore.js').Hair} h */
@@ -397,7 +441,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			for (let i = 0; i < count; i++) low = Math.min(low, guides.points[((i + 1) * POINTS - 1) * 3 + 1]);
 			for (let i = 1; i < count * POINTS * 3; i += 3) high = Math.max(high, guides.points[i]);
 			for (let i = 0; i < count * POINTS * 3; i++) if (!Number.isFinite(guides.points[i])) inside++;
-			return { strands: n, guides: count, low, high, broken: inside, wet: u.hsWet.value, tip: [...guides.points.subarray((POINTS - 1) * 3, POINTS * 3)] };
+			return { strands: n, fine: fine.count, guides: count, low, high, broken: inside, wet: u.hsWet.value, tip: [...guides.points.subarray((POINTS - 1) * 3, POINTS * 3)] };
 		},
 		dispose() {
 			strands.removeFromParent();
@@ -408,6 +452,25 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			for (const d of depths) d.dispose();
 		}
 	};
+}
+
+/** which guide each guide joins when soaked (itself, if it leads): some lead many, some nobody @param {ArrayLike<number>} at @param {number} count */
+export function lockLeaders(at, count) {
+	const out = new Int32Array(count).fill(-1);
+	const apart = (/** @type {number} */ a, /** @type {number} */ b) => Math.hypot(at[a * 3] - at[b * 3], at[a * 3 + 1] - at[b * 3 + 1], at[a * 3 + 2] - at[b * 3 + 2]);
+	let mean = 0;
+	for (let i = 0; i < count; i++) {
+		let best = Infinity;
+		for (let j = 0; j < count; j++) if (j !== i) best = Math.min(best, apart(i, j));
+		if (best < Infinity) mean += best / count;
+	}
+	for (let i = 0; i < count; i++) {
+		if (out[i] >= 0) continue;
+		out[i] = i;
+		const reach = mean * (0.6 + 1.6 * ((0.5 + i * 0.6180339887) % 1));
+		for (let j = i + 1; j < count; j++) if (out[j] < 0 && apart(i, j) < reach) out[j] = i;
+	}
+	return out;
 }
 
 /** mesh space to the head's own (+y up, +z the face), through the first bone of a skinned one @param {any} mesh @param {any} holder

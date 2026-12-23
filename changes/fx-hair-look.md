@@ -1,0 +1,3 @@
+- Long hair looks finer: short fine hairs along the hairline and the parting that thin out, a parting that is a soft strip of skin, and smooth strand edges from a distance.
+- Wet long hair joins into thick, curved, pointed locks.
+- In the Cinematic view the head under long hair takes the hair's colour and shade, and the highlight takes the hair's colour.

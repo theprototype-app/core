@@ -60,9 +60,10 @@ export function coatByRule({ position, normal, index, skinIndex, skinWeight, bon
 	for (let i = 0; i < bones.length; i++) if (role[i] === 'body' && bones[i].parent >= 0 && bones[i].parent < i && ['head', 'ear', 'tail'].includes(role[bones[i].parent])) role[i] = role[bones[i].parent];
 	const first = (/** @type {string} */ r) => role.findIndex((x, i) => x === r && (bones[i].parent < 0 || role[bones[i].parent] !== r));
 	const head = first('head');
-	const toes = role.flatMap((r, i) => (r === 'toe' ? [i] : []));
-	if (head < 0 || !toes.length) return null;
 	const kids = bones.map((_, i) => bones.flatMap((b, j) => (b.parent === i ? [j] : [])));
+	// a leg that names no toe ends in its last bone
+	const toes = role.flatMap((r, i) => (r === 'toe' || (r === 'leg' && !kids[i].some((k) => role[k] === 'leg' || role[k] === 'toe')) ? [i] : []));
+	if (head < 0 || !toes.length) return null;
 
 	// THE ANIMAL'S OWN AXES: up from its feet, forward to its head
 	const mean = (/** @type {number[]} */ l) => l.reduce((s, i) => mix(s, 1, bones[i].at, 1 / l.length), [0, 0, 0]);

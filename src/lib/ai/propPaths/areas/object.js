@@ -27,7 +27,9 @@ function meshesOf(o) {
 const HAIR_KEYS = /** @type {const} */ ({ hairShine: 'shine', hairSpread: 'spread', hairStrands: 'strands', hairVariation: 'variation', hairSoft: 'soft', hairClump: 'clump', hairAlong: 'along', hairTint: 'tint', hairLength: 'length', hairDensity: 'density', hairCurl: 'curl', hairHold: 'hold', hairVolume: 'volume', hairCover: 'cover', hairComb: 'comb', hairColor: 'color' });
 
 /** the fur's own numbers: agent key -> record key */
-const FUR_KEYS = /** @type {const} */ ({ furLength: 'length', furDensity: 'density', furLie: 'lie', furClump: 'clump', furMessy: 'messy', furVariation: 'variation', furShine: 'shine', furSway: 'sway', furComb: 'comb', furColor: 'color', furTip: 'tip' });
+const FUR_KEYS = /** @type {const} */ ({ furLength: 'length', furDensity: 'density', furLie: 'lie', furClump: 'clump', furMessy: 'messy', furVariation: 'variation', furShine: 'shine', furSway: 'sway', furComb: 'comb', furColor: 'color', furTip: 'tip', furRule: 'rule' });
+/** how long each part of an animal's coat is: agent key -> area */
+const FUR_AREAS = /** @type {const} */ ({ furFace: 'face', furEars: 'ears', furNeck: 'neck', furBack: 'back', furBelly: 'belly', furLegs: 'legs', furTail: 'tail' });
 
 /** true only when EVERY mesh has the flag @param {any} o @param {'castShadow'|'receiveShadow'} k */
 const allMeshes = (o, k) => meshesOf(o).every((m) => !!m[k]);
@@ -74,6 +76,8 @@ registerArea({
 				{ key: 'furColor', label: 'Fur colour', type: 'color', note: 'without one fur has the colour of the object', get: (x) => furOf(x.userData?.fur)?.color },
 				{ key: 'furTip', label: 'Tip colour', type: 'color', get: (x) => furOf(x.userData?.fur)?.tip }
 			);
+			if (!grass) f.push({ key: 'furRule', label: 'Fur by body part', type: 'enum', options: ['none', 'animal'], note: 'animal = length and direction worked out from the bones: short on the face and the legs, long on the neck and the tail. For a four-legged animal with bones', get: (x) => furOf(x.userData?.fur)?.rule ?? 'none' });
+			if (furOf(o.userData?.fur)?.rule) for (const [key, area] of Object.entries(FUR_AREAS)) f.push({ key, label: 'Fur length, ' + area, type: 'number', min: 0, max: 2, note: '1 = as the rule says', get: (x) => furOf(x.userData?.fur)?.areas?.[area] ?? 1 });
 		}
 		if (hairOf(o.userData?.hair))
 			f.push(
@@ -130,6 +134,7 @@ registerArea({
 			/** @type {any} */
 			const fur = patch.fur !== undefined ? { preset: patch.fur } : {};
 			for (const [k, to] of Object.entries(FUR_KEYS)) if (patch[k] !== undefined) fur[to] = patch[k];
+			for (const [k, area] of Object.entries(FUR_AREAS)) if (patch[k] !== undefined) (fur.areas ??= {})[area] = patch[k];
 			if (Object.keys(fur).length) setObjectFur(o.uuid, fur);
 		}
 		if (patch.clickThrough !== undefined) setPickThrough(o.uuid, patch.clickThrough);

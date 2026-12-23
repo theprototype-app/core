@@ -7,5 +7,7 @@ import { furOf, FUR_PRESETS } from './furCore.js';
 export function setObjectFur(uuid, patch, opts = {}) {
 	const { preset, ...rest } = patch ?? {};
 	const base = FUR_PRESETS.find((p) => p.value === preset)?.fur ?? furOf(objectOf(uuid)?.userData?.fur) ?? {};
+	// one part of the body changed leaves the others
+	if (rest.areas) rest.areas = { .../** @type {any} */ (base).areas, ...rest.areas };
 	return writeObjectKey(uuid, 'fur', patch ? furOf({ ...base, ...rest }) : null, { immediate: !opts.gesture });
 }

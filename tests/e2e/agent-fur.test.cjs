@@ -3,6 +3,7 @@
 // Run: e2e-slot --dev <tree> 7231 -- node tests/e2e/agent-fur.test.cjs
 const h = require('./helpers.cjs');
 const { startBridge, call, json, bounded } = require('./lib/agentBridge.cjs');
+const { foxParts, foxBones } = require('./lib/foxFixture.cjs');
 const BASE = h.URL.replace(/\/+$/, '');
 const short = (v) => JSON.stringify(v ?? null).slice(0, 300);
 
@@ -96,6 +97,46 @@ add(sphere(0.05).move(0.12, 0.75, 0.5).material('#101010').name('eye'));`;
 	h.check(where.painted.filter((p) => p[0] === 4 && p[1]).length === 1 && where.painted.length === 2, '4. the marks came through the import, on the body alone: ' + JSON.stringify(where.painted));
 	// the program made everything before 0.69 of the length furry
 	h.check(where.back < 0.1 && where.front > 0.6 && where.front < 0.75, '4. the hair stops where the program said: ' + where.back + ' to ' + where.front + ', ' + where.hairs + ' hairs');
+
+	// 5. a coat by body part: worked out from the bones the agent gave an animal of seven parts
+	/** @type {string[]} */
+	const parts = [];
+	for (const p of foxParts()) parts.push(json(await call(B.client, 'create_mesh', { name: p.name, vertices: p.vertices, faces: p.faces, color: p.color })).created?.[0]?.uuid);
+	const fox = json(await call(B.client, 'group_objects', { name: 'Fox', memberUuids: parts })).groupUuid;
+	const rig = json(await call(B.client, 'edit_shape', { action: 'bones', object: fox, space: 'world', ...foxBones() }));
+	h.check(!!fox && !rig.error, '5. premise: a fox with bones: ' + short(rig));
+	await set(fox, { fur: 'fox' });
+	/** hair lengths by part of the body, from the hairs that stand on it */
+	const lengths = () => A.page.evaluate((u) => {
+		const s = window.__tp.test.v1;
+		let g, scene;
+		s.objectsGroup.subscribe((v) => (g = v))();
+		s.globalScene.subscribe((v) => (scene = v))();
+		const root = g.getObjectByProperty('uuid', u);
+		const bones = [];
+		root?.traverse((o) => o.isSkinnedMesh && bones.push(o.skeleton.bones.map((b) => b.name)));
+		const sum = {};
+		for (const c of scene.children.filter((o) => o.name === 'fur-coat' && o.geometry.attributes.fuIndex)) {
+			const { aRoot, fuIndex, fuWeight } = c.geometry.attributes;
+			for (let i = 0; i < aRoot.count; i++) {
+				let k = 0;
+				for (let e = 1; e < 4; e++) if (fuWeight.getComponent(i, e) > fuWeight.getComponent(i, k)) k = e;
+				const name = /tail|head|spine/i.exec(bones[0]?.[fuIndex.getComponent(i, k)] ?? '')?.[0]?.toLowerCase();
+				if (name) (sum[name] ??= []).push(aRoot.getW(i));
+			}
+		}
+		return { fur: root?.userData?.fur ?? null, ...Object.fromEntries(Object.entries(sum).map(([k, l]) => [k, Math.round((l.reduce((a, b) => a + b, 0) / l.length) * 1000) / 1000])) };
+	}, fox);
+	await h.eventually(lengths, (w) => w.spine === 1 && w.head === 1 && w.tail === 1, '5. without the rule every hair is as long', 40000);
+	const ruled = await set(fox, { furRule: 'animal' });
+	h.check(!ruled.error, '5. the agent asks for the rule: ' + short(ruled));
+	await h.eventually(lengths, (w) => w.fur?.rule === 'animal' && w.head < w.spine * 0.8 && w.tail > w.spine * 1.2, '5. short on the head, long on the tail', 40000);
+	const longer = await lengths();
+	const tail = await set(fox, { furTail: 0.4 });
+	h.check(!tail.error, '5. one part of the body: ' + short(tail));
+	await h.eventually(lengths, (w) => w.fur?.areas?.tail === 0.4 && w.tail < longer.tail * 0.6 && Math.abs(w.spine - longer.spine) < 0.05, '5. the tail alone is shorter', 40000);
+	await set(fox, { furRule: 'none' });
+	await h.eventually(lengths, (w) => w.fur && !w.fur.rule && w.head === 1, '5. and off again', 40000);
 
 	h.check(shaderErrors.length === 0, `no shader error (${shaderErrors[0] ?? 'none'})`);
 	await bounded(h.finish(browser), 30000);

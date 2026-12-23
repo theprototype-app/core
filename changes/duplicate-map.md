@@ -1,0 +1,1 @@
+- **Copies keep a texture set a moment before**: a copy made right after a picture or pattern was put on an object (often by the AI) could stay white on other devices and in their exports.

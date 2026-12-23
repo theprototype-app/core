@@ -109,6 +109,7 @@ export default [
 	'set_physics',
 	'create_joints',
 	'control_simulation',
+	'build_with_code',
 	'import_asset',
 	'upload_asset',
 	'install_modules',

@@ -1,0 +1,1 @@
+- **A light inside a group is picked with its group**: a click on a lit lantern took only the light in it, so a drag left the light behind. The first click now selects the whole lantern; click the same spot again, or Alt+click, to reach the light. A light on a locked layer can no longer be picked in the view.

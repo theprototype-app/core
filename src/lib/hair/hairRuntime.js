@@ -105,7 +105,8 @@ export function scanHair(root) {
 					hrOwn: { value: new THREE.Vector4() },
 					hrDown: { value: new THREE.Vector3(0, -1, 0) },
 					hrSide: { value: new THREE.Vector3(1, 0, 0) },
-					hrMid: { value: new THREE.Vector3() }
+					hrMid: { value: new THREE.Vector3() },
+					hrBare: { value: 0 }
 				};
 				e = { u, low, geometry: o.geometry, source: holder };
 				measure(o, holder, u);
@@ -125,6 +126,7 @@ export function scanHair(root) {
 	grow(long, tier);
 	if (furry.length) fur ??= import('../fur/furRuntime.js').then((m) => ((fur = m), arraysChanged()), () => (fur = null));
 	fur?.scanFur?.(furry, (/** @type {any} */ mesh) => meshes.get(mesh)?.u.hrCap.value ?? null);
+	for (const [o, e] of meshes) e.u.hrBare.value = heads.get(o)?.grown ? 0 : 1;
 }
 
 /** a shape that is still being dragged waits until it has been the same for this long (ms) */

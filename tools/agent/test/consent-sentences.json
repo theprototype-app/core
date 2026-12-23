@@ -42,6 +42,10 @@
 	"timeline.open": [
 		"Asked: call again with the confirmId."
 	],
+	"build_with_code": [
+		"The person reads the program and is asked before every run: the answer is needsConfirm with a confirmId; call again with {confirmId, wait: 30} alone and that same program runs.",
+		"The person reads the program and is asked before every run, one program at a time: the answer is needsConfirm with a confirmId; call again with {confirmId, wait: 30} alone and that same program runs."
+	],
 	"history": [
 		"… person: true with undo / redo presses the PERSON's own Undo / Redo, for \"undo what I did\" (count, or to: a step id = undo back to here; in order only, refused over someone else's newer change); until Always the person is asked (needsConfirm, then call again with confirmId)."
 	],

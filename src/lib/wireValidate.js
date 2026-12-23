@@ -662,7 +662,7 @@ export const VALIDATORS = {
 		typeof d.id === 'string' && typeof d.ok === 'boolean' && (d.gap == null || typeof d.gap === 'boolean') && (d.error == null || (typeof d.error === 'string' && d.error.length <= 300)) &&
 		(d.result == null || (typeof d.result === 'object' && !Array.isArray(d.result))),
 	// 85 rule 7: the Allow / Deny question for a scene-wide look change (agent/confirmGate.js)
-	agentconfirmreq: (d) => typeof d.id === 'string' && d.id.length <= 64 && typeof d.tool === 'string' && d.tool.length <= 40 && typeof d.summary === 'string' && d.summary.length <= 400 && (d.ref == null || (typeof d.ref === 'string' && d.ref.length <= 80)) && (d.own == null || d.own === 'chat') &&
+	agentconfirmreq: (d) => typeof d.id === 'string' && d.id.length <= 64 && typeof d.tool === 'string' && d.tool.length <= 40 && typeof d.summary === 'string' && d.summary.length <= 400 && (d.ref == null || (typeof d.ref === 'string' && d.ref.length <= 80)) && (d.own == null || d.own === 'chat') && (d.program == null || (typeof d.program === 'string' && d.program.length <= 60_000)) &&
 		// settings-map-114 (strict): the additive fields have one shape each, and a question carries NO trust field
 		(d.kind == null || (typeof d.kind === 'string' && d.kind.length <= 24)) && (d.who == null || (typeof d.who === 'string' && d.who.length <= 80)) &&
 		(d.relay == null || (typeof d.relay === 'object' && !Array.isArray(d.relay) && typeof d.relay.asker === 'string' && d.relay.asker.length <= 80)) &&

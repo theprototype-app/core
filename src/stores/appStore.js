@@ -885,6 +885,14 @@ function capPerSource(list, source) {
 }
 
 let _notifId = 0;
+/** The history keeps 50 lines. A question still waiting for its answer is not pushed out by newer lines (its buttons
+ * live here, and whoever asked waits for them), up to 50 of those.
+ * @param {any[]} list @param {Record<string, any>} open @returns {any[]} */
+export function keepNotices(list, open) {
+  let over = list.length - 50;
+  // the newest is always kept: its buttons come right after
+  return list.filter((n, i) => !list[i + 1] || open[n.id] || over-- <= 0).slice(-100);
+}
 /**
  * Append a notification to the history + bump the unread badge.
  * @param {string} text @param {string} [kind]
@@ -895,7 +903,13 @@ export function pushNotification(text, kind = 'info', source, sub) {
   if (!text) return;
   // `sub`: a muted second line under the text (a decision card's peer code)
   const entry = { id: `n${Date.now()}_${++_notifId}`, text, ts: Date.now(), kind, ...(source ? { source } : {}), ...(sub ? { sub } : {}) };
-  notifications.update((list) => [...list, entry].slice(-50));
+  const open = get(notificationActions);
+  notifications.update((list) => {
+    const kept = keepNotices([...list, entry], open);
+    // a question that is gone from the history has no buttons left either: whoever asked sees it as dismissed
+    for (const n of list) if (open[n.id] && !kept.includes(n)) notificationActions.update(({ [n.id]: _gone, ...rest }) => rest);
+    return kept;
+  });
   notificationsUnread.update((c) => c + 1);
   return entry.id;
 }

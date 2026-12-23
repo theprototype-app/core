@@ -12,8 +12,9 @@ import { POINTS, smoothGuide, scatterRoots, pickGuides, nearestThree, fieldOf, p
 
 /** the most strands one head draws, its guides, and how many heads get that much (twice as many get half; see HEADS) */
 const LEVEL = { pc: { strands: 42000, guides: 112, heads: 3, fine: 2 }, phone: { strands: 8000, guides: 56, heads: 2, fine: 1 }, quest: { strands: 3500, guides: 36, heads: 1, fine: 1 } };
-/** how many heads one screen grows; the rest keep the look alone */
-export const HEADS = { pc: 6, phone: 2, quest: 1 };
+/** how many heads one screen grows; the rest keep the look alone. None on a headset until its frame time is measured: a
+ * dropped frame there makes people ill */
+export const HEADS = { pc: 6, phone: 2, quest: 0 };
 /** a mesh with more vertices than this is no head */
 const MOST_VERTICES = 300000;
 const STEP = 1 / 90;

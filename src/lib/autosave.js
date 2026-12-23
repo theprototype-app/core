@@ -468,6 +468,7 @@ async function writeSnapshot() {
 	// this write covers every root there is now; a root added during the export is new again
 	soonAt = 0;
 	savedRoots = rootUuids();
+	seenCount = -1; // measured against THIS snapshot from now on: an undone object that comes back is new to it
 	// H1: persist EVERY graph document; orphan object graphs (owner object gone)
 	// are pruned from the OUTPUT only.
 	const group = get(objectsGroup);

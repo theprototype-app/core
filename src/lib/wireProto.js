@@ -10,7 +10,7 @@
 // no fallback toward a peer that lacks it, because no such peer can hold a link.
 //
 // WIRE_PROTO goes up only when a release changes something BOTH ends must understand. Anything
-// optional is a FEATURE instead: one row in FEATURES below, an id in the list. A new form of a
+// optional is a FEATURE instead: an id in FEATURE_IDS below, its row in wireFeatures.js. A new form of a
 // feature gets a new id (`x2`), never a changed meaning. An id this build does not know is kept
 // in that link's set and otherwise ignored: no error, no refusal, no notice.
 //
@@ -67,22 +67,9 @@ export function protoVerdict(theirs, mine = WIRE_PROTO) {
 	return theirs > mine ? 'stale' : 'older';
 }
 
-/**
- * THE FEATURES REGISTRY: everything optional on the wire, one row each.
- *   id       short, at most 32 characters, never reused for another meaning
- *   since    the release that first announced it
- *   what     one plain sentence
- *   without  what a sender does toward a peer that lacks it:
- *            'fallback' (send the older form), 'skip' (do not send), or
- *            'tell' (the People row says that peer must reload to get it)
- * Every row needs `without` (unit test) and one e2e row with the feature switched off (`debugFeaturesOff`).
- * @type {ReadonlyArray<{id: string, since: string, what: string, without: 'fallback' | 'skip' | 'tell'}>}
- */
-export const FEATURES = Object.freeze([
-	Object.freeze({ id: 'fc', since: '2.0', what: 'the fast movement channel: a second, unordered data channel for pose and cursor updates', without: 'fallback' }),
-	// the answer side sends each kind exactly as its own request would (wire/registry.js STATE_PULLS, peerHandler APPLY.getstate)
-	Object.freeze({ id: 'getstate', since: '2.0', what: 'one request for the current state of a scene, in place of one request per kind of state', without: 'fallback' })
-]);
+/** THE FEATURES: everything optional on the wire, by id. What each one is, since when, and what a sender does without
+ * it: wireFeatures.js, one row each (a unit test keeps the two alike). */
+export const FEATURE_IDS = Object.freeze(['fc', 'getstate', 'askprogram']);
 
 export const FEATURES_MAX = 64;
 export const FEATURE_ID_MAX = 32;
@@ -93,7 +80,7 @@ export const FEATURE_ID_MAX = 32;
  * @param {{fc?: boolean}} [opts] @returns {string[]}
  */
 export function myFeatures(opts = {}) {
-	const on = new Set(FEATURES.map((f) => f.id));
+	const on = new Set(FEATURE_IDS);
 	if (!opts.fc) on.delete('fc');
 	// test seam: `localStorage.debugFeaturesOff = 'fc'` dials as a build without that feature
 	try {

@@ -52,6 +52,8 @@ const TEMPLATE_FILES = [
 	'hair-salon',
 	// fur on animals made of parts, tall grass on a whole hill, one wind and one rain for all of it
 	'highland-meadow',
+	// rain and wet surfaces: neon in the puddles, dry under the awning and by the fire
+	'night-street',
 	// 36-sim: Jiggle + Fluid tank examples
 	'jelly-room',
 	'fluid-tank-toy',

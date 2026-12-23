@@ -895,7 +895,7 @@ export const DEBUG_HOOKS = [
 ];
 
 /** boot-diet-191: rows `debugFirstUse` = 'cold' leaves unloaded, so their real first use runs (tests/e2e/first-use-191) */
-const COLD_191 = new Set(['underlayGizmo', 'underlayEdit', 'underlayPose', 'uvEditor', 'recording', 'videoExport']);
+const COLD_191 = new Set(['underlayGizmo', 'underlayEdit', 'underlayPose', 'uvEditor', 'recording', 'videoExport', 'swayNodes', 'scatterWind']);
 
 /** Load every row and publish the 101 F5 facade `window.__tp.test.v1` over the table (the facade
  * forwards to this same live object, so a later registerDebugHook shows on it; the `window.__stores`

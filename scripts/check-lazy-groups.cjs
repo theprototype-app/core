@@ -60,6 +60,10 @@ const ALLOWED = {
 		'src/lib/moment/momentExport.js': 'a moment export',
 		'src/lib/recording/offlineRender.js': 'an offline render'
 	},
+	// the panels and the AI tools read coat-record; one of them in this list would download the drawing with it
+	'scene-effects': {
+		'src/lib/cinematic/cinematicView.js': 'the Cinematic view, which draws the same wet surfaces'
+	},
 	'underlay-edit': {
 		tools: 'the Reference images window\'s tool chunk',
 		'src/components/menu/UnderlayWindow.svelte': 'the Reference images window'
@@ -135,7 +139,8 @@ function run() {
 			if (ks.includes(k2) || r2.name === g) continue;
 			const hit = (r2.imports ?? []).filter((x) => ks.includes(x));
 			if (!hit.length) continue;
-			const who = name(k2);
+			// a lazy leaf file's name ends in a hash of its members: any new Inspector section changes it
+			const who = name(k2).replace(/^(lazy-\w+)-[a-z0-9]+$/, '$1');
 			if (!Object.prototype.hasOwnProperty.call(ALLOWED[g] ?? {}, who))
 				problems.push(`${g}: imported statically by ${who} (${r2.file}); a lazy group must hold only modules nothing imports statically, move the shared module out of the group or list this door in ALLOWED with a reason`);
 		}

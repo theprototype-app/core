@@ -6,6 +6,9 @@ import {
 	primaryIndex,
 	isRepeatClick,
 	chooseInStack,
+	altCycleIndex,
+	lightPicks,
+	withInnerLights,
 	SEE_THROUGH_OPACITY,
 	DOUBLE_CLICK_MS,
 	CYCLE_WINDOW_MS
@@ -139,5 +142,53 @@ describe('chooseInStack', () => {
 	});
 	it('an empty stack picks nothing', () => {
 		expect(chooseInStack([], { x: 0, y: 0, t: 0 }, null).index).toBe(-1);
+	});
+});
+
+describe('lights: a handle hit stands for its light', () => {
+	const group = node('lantern', undefined);
+	const body = node('body', undefined, { parent: group });
+	const inner = node('inner', undefined, { parent: group, isLight: true });
+	const lone = node('lone', undefined, { isLight: true });
+	const wall = node('wall');
+	/** @type {Record<string, any>} */ const lights = { inner, lone };
+	const handle = (/** @type {string} */ id, /** @type {number} */ d) => hit({ id }, d);
+	const lightOf = (/** @type {any} */ h) => lights[h.id];
+	/** the editor's click: meshes + handles into one stack */
+	const stackOf = (/** @type {any[]} */ meshes, /** @type {any[]} */ handles, /** @type {any} */ pass = undefined) => {
+		const { inner } = lightPicks(handles, lightOf, top, pass);
+		return withInnerLights(pickStack([...meshes, ...inner].sort((a, b) => a.distance - b.distance), top, pass), inner, top);
+	};
+	const ids = (/** @type {any[]} */ stack) => stack.map((e) => e.uuid);
+
+	it('a light on its own takes the click; one in a group does not', () => {
+		expect(lightPicks([handle('inner', 1), handle('lone', 2)], lightOf, top).alone).toBe(lone);
+		expect(lightPicks([handle('inner', 1)], lightOf, top).alone).toBe(null);
+		expect(lightPicks([handle('gone', 1)], lightOf, top)).toEqual({ alone: null, inner: [] });
+	});
+	it('the group first, a repeat or Alt+click takes the light, then what is behind', () => {
+		const stack = stackOf([hit(body, 2), hit(wall, 5)], [handle('inner', 1)]);
+		expect(ids(stack)).toEqual(['lantern', 'inner', 'wall']);
+		expect(chooseInStack(stack, { x: 5, y: 5, t: 0 }, null).index).toBe(0);
+		expect(chooseInStack(stack, { x: 5, y: 5, t: 600 }, { x: 5, y: 5, t: 0, uuid: 'lantern' }).index).toBe(1);
+		expect(altCycleIndex(stack, { x: 5, y: 5 }, { x: 5, y: 5, uuid: 'lantern' }).index).toBe(1);
+	});
+	it('a handle outside every mesh still reaches the group', () => {
+		expect(ids(stackOf([], [handle('inner', 1)]))).toEqual(['lantern', 'inner']);
+	});
+	it('something solid in front of the group keeps the first click', () => {
+		const stack = stackOf([hit(wall, 1), hit(body, 3)], [handle('inner', 2)]);
+		expect(ids(stack)).toEqual(['wall', 'lantern', 'inner']);
+		expect(primaryIndex(stack)).toBe(0);
+	});
+	it('a locked layer refuses the light, its own or its group', () => {
+		const pass = /** @type {any} */ ({ water: true, transparent: false, triggers: false, lockedLayers: new Set(['L']) });
+		lone.userData = { layer: 'L' };
+		expect(lightPicks([handle('lone', 1)], lightOf, top, pass).alone).toBe(null);
+		group.userData = { layer: 'L' };
+		expect(stackOf([hit(body, 2)], [handle('inner', 1)], pass)).toEqual([]);
+		group.userData = {};
+		inner.userData = { layer: 'L' };
+		expect(ids(stackOf([hit(body, 2)], [handle('inner', 1)], pass))).toEqual(['lantern']);
 	});
 });

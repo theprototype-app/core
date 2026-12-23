@@ -43,10 +43,10 @@ const TWIN = 'cinematic-fx';
 export const FX_LAYER = 27;
 
 /**
- * @param {{ W: any, T: any, scene: any, glCanvas: HTMLCanvasElement }} o
+ * @param {{ W: any, T: any, scene: any, glCanvas: HTMLCanvasElement, wet?: any }} o wet = wetCover.js (the falling rain's twin)
  */
 export function createFxCover(o) {
-	const { W, T, scene, glCanvas } = o;
+	const { W, T, scene, glCanvas, wet } = o;
 	const {
 		uniform, attribute, bufferAttribute, positionGeometry, modelViewMatrix, cameraProjectionMatrix, cameraViewMatrix,
 		varying, select, texture, screenUV, vec2, vec3, vec4, float, mix, clamp, pow, exp, sin, cos, sqrt, cross, length, dot, min, max,
@@ -68,7 +68,7 @@ export function createFxCover(o) {
 	const deforms = new Map();
 	/** @type {Set<any>} source materials hidden while the view is on */
 	const hidden = new Set();
-	const stats = { particles: 0, bursts: 0, bubbles: 0, drops: 0, deform: 0, scanMs: 0 };
+	const stats = { particles: 0, bursts: 0, bubbles: 0, drops: 0, rain: 0, deform: 0, scanMs: 0 };
 	let frame = 0;
 
 	/**
@@ -652,6 +652,7 @@ export function createFxCover(o) {
 			const { m } = bubbleMaterial(sm);
 			return addTwin(obj, obj.geometry, m, null, kind);
 		}
+		if (kind === 'rain' && wet) return addTwin(obj, obj.geometry, wet.rainMaterial(sm, obj.name === 'rain-splashes', { material: fxMaterial, place }), null, kind);
 		return null;
 	}
 
@@ -742,12 +743,13 @@ export function createFxCover(o) {
 		});
 		for (const r of [...twins.values()]) if (r.seen !== frame) dropTwin(r);
 		for (const m of [...deforms.keys()]) if (!liveDeform.has(m)) undoDeform(m);
-		stats.particles = stats.bursts = stats.bubbles = stats.drops = 0;
+		stats.particles = stats.bursts = stats.bubbles = stats.drops = stats.rain = 0;
 		for (const r of twins.values()) {
 			if (r.kind === 'particles') stats.particles++;
 			else if (r.kind === 'burst') stats.bursts++;
 			else if (r.kind === 'bubbles') stats.bubbles++;
 			else if (r.kind === 'drops') stats.drops++;
+			else if (r.kind === 'rain') stats.rain++;
 		}
 		stats.deform = deforms.size;
 		stats.scanMs = performance.now() - t0;

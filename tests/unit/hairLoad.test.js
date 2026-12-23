@@ -5,6 +5,7 @@ import * as THREE from 'three';
 vi.mock('$lib/geometries.svelte', () => ({}));
 import { scanHair, strandsDebug } from '../../src/lib/hair/hairRuntime.js';
 import { growHair, HEADS } from '../../src/lib/hair/hairStrands.js';
+import { deformSpecsOf } from '../../src/lib/vertexDeform.js';
 import { hairOf } from '../../src/lib/hair/hairCore.js';
 import { isContentRoot } from '../../src/lib/cleanView.js';
 import { globalScene } from '../../src/stores/sceneStore';
@@ -63,6 +64,17 @@ describe('a screen full of hair', () => {
 		vi.advanceTimersByTime(1000);
 		scan();
 		expect(hairs(scene)[0]).not.toBe(before);
+	});
+	it('a head without strands of its own is lit as hair, not as a scalp under it', () => {
+		root.userData.hair = { length: 1, density: 0 };
+		for (let i = 0; i < 8; i++) root.add(ball());
+		scan(20);
+		const bare = root.children.map((m) => deformSpecsOf(m).find((s) => s.uniforms.hrBare).uniforms.hrBare.value);
+		expect(bare.filter((v) => v === 0).length).toBe(hairs(scene).length);
+		expect(bare.filter((v) => v === 1).length).toBe(8 - hairs(scene).length);
+	});
+	it('a headset grows none', () => {
+		expect(HEADS.quest).toBe(0);
 	});
 	it('a dragged shape waits for quiet, length and a softer or firmer hold never grow it anew', () => {
 		const m = ball();

@@ -107,6 +107,14 @@ describe('fxCoverKind', () => {
 		expect(fxCoverKind(b, b.material)).toBe('burst');
 		const bb = bubbleObject();
 		expect(fxCoverKind(bb, bb.material)).toBe('bubbles');
+		const g = new THREE.PlaneGeometry();
+		g.setAttribute('seed', new THREE.InstancedBufferAttribute(new Float32Array(4), 4));
+		const rain = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: { uLight: { value: 1 } } }));
+		expect(fxCoverKind(rain, rain.material)).toBe(null);
+		for (const n of ['rain-streaks', 'rain-splashes']) {
+			rain.name = n;
+			expect(fxCoverKind(rain, rain.material)).toBe('rain');
+		}
 	});
 	it('leaves look-alikes alone: an unnamed Points, a plain PointsMaterial cloud, a custom ShaderMaterial, a node material', () => {
 		const p = particleObject(true);

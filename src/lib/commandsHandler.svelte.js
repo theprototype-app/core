@@ -1702,7 +1702,9 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
                 groupuuid = element.parent.uuid
                 // console.log("group uuid: " + groupuuid);
             }
-            element.getWorldPosition(test);
+            // under a parent the receiver sets the numbers as the group's LOCAL pose (createGroup), so that is what goes
+            if (groupuuid) test.copy(element.position);
+            else element.getWorldPosition(test);
             sendToPeer(conn, {
                 type: 'group',
                 name: element.name,

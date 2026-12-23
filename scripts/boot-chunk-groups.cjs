@@ -541,9 +541,10 @@ function bootChunkGroups({ slots = 640, base = 100, mergeBelow = Number(process.
 
 /**
  * Lazy modules that must keep a file of their own: a leaf that leans on one is not merged. The vector check gates what a
- * peer sends (vectorGate.js), so it is small, fetched when the first shape arrives, and a test can hold it back.
+ * peer sends (vectorGate.js), so it is small, fetched when the first shape arrives, and a test can hold it back. acorn
+ * (115 KB) is fetched by a played game only when its scene has a behaviour, and then without the editing tools.
  */
-const LAZY_DEP_APART = /[\\/]src[\\/]lib[\\/]vector[\\/]vectorCore\.js$/;
+const LAZY_DEP_APART = /[\\/]src[\\/]lib[\\/]vector[\\/]vectorCore\.js$|[\\/]node_modules[\\/]acorn[\\/]/;
 
 /**
  * 20-file-diet (EDIT-10) — TINY LAZY LEAVES THAT ONE MODULE LOADS RIDE ONE FILE. A lazy leaf is a small module whose
@@ -682,7 +683,7 @@ function lazyLeafGroup({ priority = 40 } = {}) {
 				// lazy siblings of one importer share a bigger file, fetched after that importer ran, as before).
 				// 2.6.0: 64 -> 80 KB: one more Inspector section pushed the largest leaf out, and its five lazy deps with it
 				// 2.7.0 (fur): 8 -> 12 deps: the full build 869 -> 858 files, play boot unchanged; the vector
-				// check stays a file of its own (LAZY_DEP_APART).
+				// check and acorn stay files of their own (LAZY_DEP_APART).
 				names = classifyLazyLeaves(graph, boot.names, { sigs: boot.sigs, maxSize: 16384, maxTotal: 81920, maxLazyDeps: 12 });
 				if (process.env.TP_BOOT_CHUNKS_DUMP && names.size) require('fs').appendFileSync(process.env.TP_BOOT_CHUNKS_DUMP + '.lazy', JSON.stringify([...names]) + '\n');
 				if (names.size) console.log(`boot-chunk-groups: ${names.size} lazy leaves into ${new Set(names.values()).size} files`);

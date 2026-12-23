@@ -103,6 +103,21 @@ describe('every step says what, when and who', () => {
 	});
 });
 
+it('what the person did while a call waited is not the call\'s: its log line does not hold it', async () => {
+	recorder.startAgentRecorder({ name: 'Claude (connector)' });
+	const hand = box('Crate'), made = box('Vase');
+	const done = observer('build_with_code', { name: 'Vase' }, 'Claude', 'connector:g_1');
+	history.beginHistoryBatch();
+	move(hand, 5); // the program is still running
+	history.setAsidePersonSteps();
+	move(made, 1);
+	history.endHistoryBatch('Claude (connector): build_with_code', 'connector:g_1');
+	await done({ created: [{ uuid: made.uuid, name: 'Vase' }], uuid: made.uuid });
+	const [theirs, call] = get(history.undoStack);
+	expect(theirs.uuid).toBe(hand.uuid);
+	expect(recorder.heldSteps()).toEqual([call]);
+});
+
 describe('the list in words (pure)', () => {
 	const name = (u) => ({ a: 'Crate', b: 'Door' })[u] ?? '';
 	it('describes the common kinds', () => {

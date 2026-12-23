@@ -27,6 +27,8 @@ export { openEdgeCount } from './meshBooleanCore';
 // this file's build chunk instead of two chunks of their own
 export { registerBooleanBackend } from './meshBooleanCore';
 export { officialModulesAuto, aiOfferStep, AI_MODULE_WORDS, appOfferDeps, offerOfficialModule } from './officialOffer'; // 116: the kit install offer reuses this chunk
+// and Convert to mesh (objectActions loads it through here on first use), for the same reason
+export { convertToMesh } from './convertToMesh.js';
 import { offerOfficialModule, appOfferDeps as offerDeps } from './officialOffer';
 import { canEditObject, warnViewerReadOnly } from './objectPermissions';
 

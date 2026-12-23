@@ -6,6 +6,7 @@ import { notifyExternalMove } from '$lib/flowRuntime';
 import { parkEditOverlays, stripEditOverlays } from '$lib/editOverlays';
 import { fitHistory, stepActor, registerPayloadBytes, forgetPayloadBytes } from '$lib/meshBudget';
 import { withWireBatch } from '$lib/wireBatch';
+import { registerAskWait } from './askWait.js';
 import { vectorWireElement, rebuildVectorFromRecord } from '$lib/vector/vectorGate.js'; // 64-vector (a boot leaf); 108 M3: the heavy record shapes' undo
 import { currentHistoryGesture } from '$lib/historyGesture';
 import { objectToJSON } from './slotGroups.js'; // 105: one serializer for slot groups
@@ -176,20 +177,24 @@ let applying = false;
 /** @type {any[]|null} */
 let batch = null;
 
-/** Open a history batch. Any leftover batch is flushed first (defensive). */
+/** Open a history batch. Any leftover batch is flushed first (defensive).
+ * @returns {any[] | undefined} which batch it is, for the endHistoryBatch that must close this one and no other */
 export function beginHistoryBatch() {
 	// two-writers: inside a writer's lane the lane is the batch (one step per prompt): nothing is flushed, nothing opens
 	if (laneIn) return;
 	if (batch && batch.length) endHistoryBatch('Batch');
-	batch = [];
+	return (batch = []);
 }
 
 /** Commit the open batch as one 'aibatch' entry (no-op if empty).
  * mesh-undo-agents: `actor` = whose step it is in the shared budget (an agent call's own owner; two connections of one
  * app are two actors). The answer is set only when THIS commit pushed steps of the same actor off the stack: how many
  * went and how many of its steps are left, so an agent's tool answer can say so.
- * @param {string} [label] @param {string} [actor] @returns {{left: number, dropped: number} | undefined} */
-export function endHistoryBatch(label = 'AI edit', actor) {
+ * `opened` = what beginHistoryBatch gave: only that batch is closed, never one that another call opened since.
+ * @param {string} [label] @param {string} [actor] @param {any[] | void} [opened] @returns {{left: number, dropped: number} | undefined} */
+export function endHistoryBatch(label = 'AI edit', actor, opened) {
+	if (opened) unaside(opened);
+	if (opened && opened !== batch) return undefined;
 	if (laneIn) return undefined; // two-writers: only closeHistoryLane commits a lane
 	const entries = batch;
 	batch = null;
@@ -225,6 +230,20 @@ export function historyApplying() {
 export function historyBatchOpen() {
 	return batch !== null;
 }
+/** how many entries the open batch holds (-1: none is open) */
+export const historyBatchSize = () => (batch && !laneIn ? batch.length : -1);
+/** The person's own edits that landed in a call's still empty batch while the call waited: steps of their own, before
+ * the call's, marked so the action log does not take them for the call's. The batch stays open, empty. */
+export function setAsidePersonSteps() {
+	if (!batch || laneIn) return;
+	const theirs = batch;
+	batch = null;
+	for (const e of theirs) {
+		if (e && typeof e === 'object') e.person = true;
+		recordEntry(e);
+	}
+	batch = [];
+}
 
 // ---- two writers in one tab (the person's Assistant and a connected AI app at once) ----
 // LANES: a writer whose step spans many tool calls (the Assistant: one prompt = one step) keeps its entries in a lane
@@ -256,6 +275,7 @@ export function enterHistoryLane(id) {
 /** @param {string} id */
 export function leaveHistoryLane(id) {
 	const lane = lanes.get(id);
+	if (lane) unaside(lane.entries);
 	if (!lane || laneIn !== id) return;
 	batch = lane.outer;
 	lane.outer = null;
@@ -266,7 +286,7 @@ export function leaveHistoryLane(id) {
 export function closeHistoryLane(id, label = 'AI edit', actor) {
 	const lane = lanes.get(id);
 	if (!lane) return undefined;
-	if (laneIn === id) leaveHistoryLane(id);
+	leaveHistoryLane(id);
 	lanes.delete(id);
 	if (!lane.entries.length) return undefined;
 	const entry = { kind: 'aibatch', label, entries: lane.entries, before: 'before', after: 'after', lane: id, ...(actor ? { actor } : {}) };
@@ -287,6 +307,35 @@ export function closeHistoryLane(id, label = 'AI edit', actor) {
 		laneIn = inLane;
 	}
 }
+// card-undo-wait: WAITS. A tool call that waits for the person's answer holds no batch and no lane meanwhile: what the
+// person does while the question is open is their own step, on the stack at once and marked `person` (the action log
+// never takes it for the call's). What already holds steps of the call stays: they are older than those edits, and undo
+// runs newest first. An app's wait never moves the Assistant's lane, and a wait with nothing to move only marks.
+/** the waits now, each with what stepped aside for it @type {Set<{entries: any[] | null}>} */
+const asides = new Set();
+/** the call ended while it still waited (it ran out of time): nothing opens again after it @param {any[]} entries */
+function unaside(entries) {
+	for (const a of asides) if (a.entries === entries) asides.delete(a);
+}
+registerAskWait(async (wait, owner) => {
+	const entries = batch && !batch.length && (!laneIn || owner === 'self') ? batch : null;
+	const lane = entries && laneIn;
+	const aside = { entries };
+	if (lane) leaveHistoryLane(lane);
+	else if (entries) batch = null;
+	asides.add(aside);
+	try {
+		return await wait();
+	} finally {
+		if (asides.has(aside)) {
+			if (!batch) flushPendingSeals(); // a drag not yet sealed is the person's too
+			asides.delete(aside);
+			if (lane) enterHistoryLane(lane);
+			else if (!batch) batch = entries;
+		}
+	}
+});
+
 /** is this lane open (entered or not)? @param {string} id */
 export function historyLaneOpen(id) {
 	return lanes.has(id);
@@ -653,6 +702,8 @@ export function recordEntry(entry) {
 		batch.push(entry);
 		return; // deferred — redoStack stays until the batch commits
 	}
+	// a step made while a call waits for its answer, that no call made (an agent's step names its actor)
+	if (asides.size && entry && !entry.actor && !entry.call && !entry.lane) entry.person = true;
 	stampStep(entry);
 	// A COUNT is not a budget once a single entry can be megabytes (a meshgeo entry holds a before AND an after, up
 	// to 500k vertices each), so the stack has two limits: LIMIT steps and HISTORY_BYTES (99 K3: a typed array steps
@@ -839,6 +890,16 @@ export function registerReferenceSnapshot(fn) {
 	referenceSnapshot = fn;
 }
 
+/** heldModels.js (the editor's; a player's page keeps the plain limit): what an object would cost held as itself, and
+ * how it reaches the peers again. Registered, never imported: this module is in the play page's first load.
+ * @typedef {{cost: (root: any) => {bytes: number, heavy: boolean} | null, limit: number, send: (object: any, parentUuid: string | null) => void}} HeldModels */
+/** @type {HeldModels | null} */
+let heldModels = null;
+/** @param {HeldModels} fns */
+export function registerHeldModels(fns) {
+	heldModels = fns;
+}
+
 /**
  * Serialize an object (ObjectLoader JSON round-trip, same format the
  * `object` peer message uses for lights/parents) for create/delete entries.
@@ -857,16 +918,19 @@ export function captureObjectSnapshot(object, quiet = false) {
 		// 108 M3: a HEAVY vector shape or loft is kept as its record (no triangles; undo rebuilds them, as a peer
 		// does), so a loft past the snapshot limit as a mesh still gets its create / delete step
 		const wire = reference ? null : vectorWireElement(object);
-		const element = reference ?? (wire && !wire.geometries?.[0]?.data?.attributes?.position ? wire : objectToJSON(object)); // 105: slot groups survive undo
-		const chars = JSON.stringify(element).length;
-		if (chars > SNAPSHOT_LIMIT) {
+		const cost = reference || wire ? null : heldModels?.cost(object);
+		// past the limit as JSON: the object itself is kept while it is not too big for that either
+		const held = () => {
+			if (cost && heldModels && cost.bytes <= heldModels.limit) return { live: object, parentUuid: parentUuidOf(object), chars: cost.bytes };
 			if (!quiet) showToast('Object is too large for undo history. This step will not be undoable');
 			return null;
-		}
-		const group = get(objectsGroup);
-		const parentUuid = object.parent && object.parent !== group ? object.parent.uuid : null;
+		};
+		if (cost?.heavy) return held();
+		const element = reference ?? (wire && !wire.geometries?.[0]?.data?.attributes?.position ? wire : objectToJSON(object)); // 105: slot groups survive undo
+		const chars = JSON.stringify(element).length;
+		if (chars > SNAPSHOT_LIMIT) return held();
 		// chars: what HISTORY_BYTES counts for the entry (the measure the cap already took; never sent)
-		return { element, parentUuid, chars };
+		return { element, parentUuid: parentUuidOf(object), chars };
 	} catch (error) {
 		console.log('captureObjectSnapshot failed', error);
 		return null;
@@ -875,7 +939,10 @@ export function captureObjectSnapshot(object, quiet = false) {
 	}
 }
 
-/** @type {((uuid: string, on: boolean) => boolean | void) | null} */
+/** @param {any} object */
+const parentUuidOf = (object) => (object.parent && object.parent !== get(objectsGroup) ? object.parent.uuid : null);
+
+/** @type {((uuid: string, on: boolean, held?: boolean) => 'held' | 'selected' | boolean | void) | null} */
 let presenceSelection = null;
 
 /**
@@ -883,8 +950,9 @@ let presenceSelection = null;
  * layer), so an object deleted while SELECTED came back unselected and the picture moved (~9-10 %, its outline).
  * objectActions registers how to put a uuid into the selection (`on`) or take it out; registered, never imported
  * (objectActions imports this module).
- * objectActions answers, for `on` false, whether the uuid WAS in the selection.
- * @param {((uuid: string, on: boolean) => boolean | void) | null} fn
+ * objectActions answers, for `on` false, whether the uuid WAS in the selection ('held' = with its lock); for `on` true,
+ * `held` says whether to take the lock again.
+ * @param {((uuid: string, on: boolean, held?: boolean) => 'held' | 'selected' | boolean | void) | null} fn
  */
 export function registerPresenceSelection(fn) {
 	presenceSelection = fn;
@@ -894,7 +962,8 @@ export function registerPresenceSelection(fn) {
  * Record a creation or deletion. Call with the object still in the scene
  * (deletions capture the snapshot before removal).
  * @param {'create' | 'delete'} kind @param {any} object
- * @param {{selected?: boolean}} [options] 141.18: the object was selected when it went (undo selects it again)
+ * @param {{selected?: boolean, held?: boolean}} [options] 141.18: the object was selected when it went (undo selects it
+ *   again), and whether we held its lock
  */
 export function recordObjectPresence(kind, object, options = {}) {
 	if (applying || !object) return;
@@ -904,7 +973,7 @@ export function recordObjectPresence(kind, object, options = {}) {
 		kind,
 		uuid: object.uuid,
 		snapshot,
-		...(options.selected ? { selected: true } : {}),
+		...(options.selected ? { selected: true, ...(options.held ? { held: true } : {}) } : {}),
 		before: { present: kind === 'delete' },
 		after: { present: kind === 'create' }
 	});
@@ -923,7 +992,7 @@ function applyPresence(entry, state) {
 		if (existing) return true; // a peer already restored it
 		let object;
 		try {
-			object = parseCheckedObject(entry.snapshot.element, 'device', 'history');
+			object = entry.snapshot.live ?? parseCheckedObject(entry.snapshot.element, 'device', 'history');
 			stripEditOverlays(object); // an entry an older build recorded mid-session
 			rebuildVectorFromRecord(object); // 108 M3: a heavy record shape was kept without its triangles
 		} catch (error) {
@@ -939,9 +1008,10 @@ function applyPresence(entry, state) {
 		pokeScene();
 		// receivers take the same ObjectLoader path as light/parent sync
 		// (64-vector: a heavy vector shape re-sends its record without the triangles — vectorGate.js)
-		const record = peer ? vectorWireElement(object) : null;
-		if (peer) peer.send({ type: 'object', element: record ?? entry.snapshot.element, groupuuid: entry.snapshot.parentUuid ?? undefined });
-		if (entry.selected) presenceSelection?.(entry.uuid, true); // 141.18: back as it went, selected
+		const record = peer && !entry.snapshot.live ? vectorWireElement(object) : null;
+		if (peer && entry.snapshot.live) heldModels?.send(object, parent ? parent.uuid : null);
+		else if (peer) peer.send({ type: 'object', element: record ?? entry.snapshot.element, groupuuid: entry.snapshot.parentUuid ?? undefined });
+		if (entry.selected) presenceSelection?.(entry.uuid, true, entry.held === true); // 141.18: back as it went, selected
 		return true;
 	}
 
@@ -969,9 +1039,11 @@ function applyPresence(entry, state) {
 	existing.parent?.remove(existing);
 	// 141.18: a removed object leaves the selection set too. 191-int: and the entry notes whether it was IN it, so the
 	// step back (redo of a create, undo of a redone delete) restores it as it went, selected or not
-	const wasSelected = presenceSelection?.(entry.uuid, false) === true;
-	if (wasSelected) entry.selected = true;
+	const was = presenceSelection?.(entry.uuid, false);
+	if (was) entry.selected = true;
 	else delete entry.selected;
+	if (was === 'held') entry.held = true;
+	else delete entry.held;
 	pokeScene();
 	if (peer) peer.send({ type: 'delete', uuid: entry.uuid, peerId: peer.peer.id });
 	return true;

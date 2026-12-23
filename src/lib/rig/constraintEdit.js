@@ -115,7 +115,7 @@ function withOffset(uuid, c) {
 	const tn = t ? nodeIn(t, c.target.bone ?? '') : null;
 	if (!owner || !tn) return null;
 	group.updateMatrixWorld(true);
-	return normalizeConstraint({ ...c, offset: captureOffset(owner, tn) });
+	return normalizeConstraint({ ...c, offset: captureOffset(owner, tn, c.world === true) });
 }
 
 /** Patch one entry. @param {string} uuid @param {string} id @param {Record<string, any>} patch */

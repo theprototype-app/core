@@ -10,7 +10,7 @@ import { loadBehaviours, behavioursLoading } from '../behaviours/load.js'; // 10
 import { get } from 'svelte/store';
 import { createAgentCore, missingModulesFrom } from './agentCore.js';
 import { getAiTools, executeAiTool, buildSystemPrompt, summarizeScene, repairToolCall, MESH_TOOL } from '$lib/ai/tools.js';
-import { IMPORT_ASSET_TOOL } from '$lib/ai/importShape.js'; // 2.0 AGEN-17
+import { IMPORT_ASSET_TOOL, BUILD_WITH_CODE_TOOL } from '$lib/ai/importShape.js'; // 2.0 AGEN-17
 import { UPLOAD_ASSET_TOOL } from '$lib/ai/uploadAsset.js'; // diorama2 items 16 + 24
 import { PERSON_AI_TOOLS, runPersonTool, personToolEdits, watchLibraryFile } from '$lib/ai/personTools.js'; // 104 C1-C3; 107b F1: personToolEdits
 import { physicsToolsEnabled, forcePhysicsTools } from '$lib/ai/flowTools.js';
@@ -405,6 +405,7 @@ function hostMeshReady() {
 function agentTools(opts) {
 	const list = getAiTools(opts);
 	if (!meshGenReady() && hostMeshReady() && !list.some((t) => t?.function?.name === 'generate_mesh')) list.push(MESH_TOOL);
+	list.push(BUILD_WITH_CODE_TOOL);
 	list.push(IMPORT_ASSET_TOOL); // 2.0 AGEN-17: a model, or a local tool's sheet + spec / JSON / .tpanim / font (the bridge maps a local `path` to `data`)
 	list.push(UPLOAD_ASSET_TOOL); // diorama2 items 16 + 24: a sound or an HDR sky as bytes (the connector's assets upload)
 	return list;
@@ -500,11 +501,11 @@ export function createTpAgent(extra = {}) {
 		const opts = { person: true, by: byOf(call), ...(ownerOfCall(call) ? { owner: ownerOfCall(call) } : {}) };
 		// 108 A1: inside a hand-over the run's own batch holds this edit (a second batch would flush it)
 		if (extra.holdsBatch?.()) return executeAiTool(name, args, opts);
-		beginHistoryBatch();
+		const opened = beginHistoryBatch();
 		try {
 			return await executeAiTool(name, args, opts);
 		} finally {
-			endHistoryBatch(String(labelOf(call) ?? 'Agent') + ': ' + name, ownerOfCall(call));
+			endHistoryBatch(String(labelOf(call) ?? 'Agent') + ': ' + name, ownerOfCall(call), opened);
 		}
 	};
 	/** the tools only an agent page has @returns {Record<string, any>} */
@@ -567,7 +568,7 @@ export function createTpAgent(extra = {}) {
 		systemPrompt: () => buildSystemPrompt(toolOpts),
 		summarize: (cap) => summarizeScene(cap),
 		beginBatch: () => beginHistoryBatch(),
-		endBatch: (label, call) => endHistoryBatch(label, ownerOfCall(call)),
+		endBatch: (label, call, opened) => endHistoryBatch(label, ownerOfCall(call), opened),
 		peerId: myPeerId,
 		// the LIVE role: `myRole` is a snapshot the plugin republishes on its next change, so in the moment
 		// a join lands it can still hold the fresh tab's own "admin" (alone = owner of its own room);
@@ -792,9 +793,7 @@ export function createConnectorAgent(label = () => CONNECTOR_LABEL, who = () => 
 			},
 			hostAway: () => null,
 			room: () => null,
-			beginBatch: () => {
-				if (!held()) beginHistoryBatch();
-			},
+			beginBatch: () => (held() ? undefined : beginHistoryBatch()),
 			// two-writers: the person's Assistant may be in the middle of a prompt in this tab: one call at a time
 			turn: (call, tool, fn) =>
 				writerTurn(connectorWriter(call), fn, {
@@ -807,9 +806,9 @@ export function createConnectorAgent(label = () => CONNECTOR_LABEL, who = () => 
 				return { writing: w.turn ? word(w.turn) : null, waiting: w.waiting.map(word), ...(w.waiting.length ? { note: 'waiting for the other writer' } : {}) };
 			},
 			// the step carries the app of the call it belongs to (its own context), not whichever app called last
-			endBatch: (batch, call) => {
+			endBatch: (batch, call, opened) => {
 				// mesh-undo-agents: the step's actor in the shared undo budget is the call's own owner (one per connection)
-				if (!held()) return endHistoryBatch(String(batch).replace(/^Agent:/, ((typeof call?.label === 'string' && call.label) || label()) + ':'), (typeof call?.owner === 'string' && call.owner) || 'connector:');
+				if (!held()) return endHistoryBatch(String(batch).replace(/^Agent:/, ((typeof call?.label === 'string' && call.label) || label()) + ':'), (typeof call?.owner === 'string' && call.owner) || 'connector:', opened);
 				return undefined;
 			}
 		}

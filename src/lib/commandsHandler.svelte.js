@@ -1,6 +1,7 @@
 import { parseCheckedObject, embeddedOnlyManager, checkGltf, refusal } from './loadGuard.js';
 import { isObjectUuidList } from './wireValidate.js';
 import { noteWireError } from './wireErrors.js';
+import { wetOf } from './weather/rainCore.js';
 import * as THREE from 'three';
 import { notifyOn } from './notifyPrefs';
 import { globalScene, objectsGroup, showGrid, TControls, lockedObjects, selectedObject, globalCamera, peerHands, pokeScene, noteVisibility, beginSceneBatch, endSceneBatch } from '../stores/sceneStore.js';
@@ -1022,6 +1023,10 @@ const PARAM_APPLY = {
     },
     bubbles: (data, from) => PARAM_APPLY.water(data, from),
     pour: (data, from) => PARAM_APPLY.water(data, from),
+    // an object's own wetness (weather/rainCore.js wetOf clamps it here and at every read)
+    wet(data, from) {
+        PARAM_APPLY.water({ ...data, wet: wetOf(data.wet) }, from);
+    },
     device(data) {
         // 23-A3: userData.device is a device object's whole configuration ({kind,
         // params}); the runtime rebuilds its WebAudio subgraph from it. null = removed.
@@ -1693,7 +1698,9 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
                 groupuuid = element.parent.uuid
                 // console.log("group uuid: " + groupuuid);
             }
-            element.getWorldPosition(test);
+            // under a parent the receiver sets the numbers as the group's LOCAL pose (createGroup), so that is what goes
+            if (groupuuid) test.copy(element.position);
+            else element.getWorldPosition(test);
             sendToPeer(conn, {
                 type: 'group',
                 name: element.name,

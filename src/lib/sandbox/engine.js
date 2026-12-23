@@ -45,7 +45,7 @@ import { nestedPast } from '../loopGuard.js';
 /** the most a single outermost guest entry may run (ms) before it is interrupted */
 export const ENTRY_DEADLINE_MS = 250;
 /** the guest heap limit (bytes) — shared by every context made here */
-const MEMORY_LIMIT = 256 * 1024 * 1024;
+export const MEMORY_LIMIT = 256 * 1024 * 1024;
 // the engine's own stack check must fire BEFORE the browser's: it measures the engine's stack, the browser
 // limits its own, and a browser overflow (RangeError "Maximum call stack size exceeded") unwinds through the
 // engine without cleanup and leaves the whole runtime undefined for every later call. Measured (V8): at
@@ -77,6 +77,19 @@ function die(of) {
 }
 let depth = 0;
 let deadline = 0;
+/** the entry deadline here: ENTRY_DEADLINE_MS, always, on a page (setWorkerDeadline) */
+let entryMs = ENTRY_DEADLINE_MS;
+
+/**
+ * build_with_code: a longer entry deadline, ONLY where no page can freeze: a dedicated worker (its owner also
+ * terminates it), or node (tests). On a page this throws and the 250 ms stand.
+ * @param {number} ms
+ */
+export function setWorkerDeadline(ms) {
+	if (typeof window !== 'undefined' || typeof document !== 'undefined' || !(ms > 0 && ms <= 60_000)) throw new Error('entry deadline');
+	entryMs = ms;
+}
+
 /** thrown out of a dead engine: made once, the stack may be nearly used up when it is needed */
 const ENDED = new Error('the engine ended');
 
@@ -147,7 +160,9 @@ export function nestedTooDeep(source) {
 /** the engine's own words for it */
 export const TOO_DEEP = 'stack overflow';
 
-const isNode = typeof window === 'undefined';
+// a dedicated worker has no window either, but it is a browser: the .wasm is the Vite asset there too
+const isWorker = typeof (/** @type {any} */ (globalThis).WorkerGlobalScope) !== 'undefined';
+const isNode = typeof window === 'undefined' && !isWorker;
 
 /** how long a failed load is let be before the app's own calls try again (ms) */
 const RETRY_MS = 3000;
@@ -418,7 +433,7 @@ export class Guest {
 		if (strikes.size && !this.slot && codeStopped(code)) throw new SandboxPaused('', pausedText(code));
 		const now = performance.now();
 		// the time is up around this call: what it would run is not to blame, so it does not start
-		if (depth && now > deadline) throw new Error('took longer than ' + ENTRY_DEADLINE_MS + ' ms (stopped)');
+		if (depth && now > deadline) throw new Error('took longer than ' + entryMs + ' ms (stopped)');
 		this.enter(code, now);
 		try {
 			const out = fn();
@@ -529,7 +544,7 @@ export class Guest {
 	/** the value handle of an eval / call result; throws the guest's error @param {any} result */
 	valueOf(result) {
 		if (!result.error) return result.value;
-		const error = sources.hostError(this.vm, result.error, ENTRY_DEADLINE_MS);
+		const error = sources.hostError(this.vm, result.error, entryMs);
 		result.error.dispose();
 		throw error;
 	}
@@ -629,7 +644,7 @@ export class Guest {
 		activeCode[activeCode.length] = code;
 		activeAt[active.length - 1] = now;
 		if (slot && slot.open++ === 0) slot.started = now;
-		if (depth++ === 0) deadline = now + ENTRY_DEADLINE_MS;
+		if (depth++ === 0) deadline = now + entryMs;
 	}
 
 	exit() {

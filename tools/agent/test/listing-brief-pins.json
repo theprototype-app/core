@@ -12,7 +12,7 @@
 		"brief": "57badf153d9d"
 	},
 	"create_sequence": {
-		"description": "02b9fc5491af",
+		"description": "03a9abb9200b",
 		"brief": "61643b642e0b"
 	},
 	"edit_sequence": {
@@ -22,6 +22,10 @@
 	"key_object": {
 		"description": "fda3e693e78e",
 		"brief": "090ef3079530"
+	},
+	"build_with_code": {
+		"description": "0f697ac811ff",
+		"brief": "ba4e7e8dc057"
 	},
 	"list_scene": {
 		"description": "020456c554ff",
